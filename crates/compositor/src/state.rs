@@ -39,6 +39,7 @@ use crate::{
     shell::Shell,
     ipc::IpcServer,
     motion::Motion,
+    render::Camera,
     ribbon::Ribbon,
 };
 
@@ -68,6 +69,7 @@ pub struct Subline {
     pub drag: Option<Drag>,
     pub indicator: Indicator,
     pub shell: Shell,
+    pub camera: Camera,
     pub edge: Option<(subline_gesture::Edge, f64)>,
     pub last_touch: Option<(u64, Instant)>,
     pub motion: (Motion, Motion),
@@ -119,6 +121,7 @@ impl Subline {
             drag: None,
             indicator: Indicator::default(),
             shell: Shell::default(),
+            camera: Camera::default(),
             edge: None,
             last_touch: None,
             motion: (Motion::Still, Motion::Still),

@@ -5,13 +5,12 @@ use smithay::{
         renderer::{damage::OutputDamageTracker, gles::GlesRenderer},
         winit::{self, WinitEvent},
     },
-    desktop::space::render_output,
     output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
     reexports::{calloop::EventLoop, winit::monitor::Fullscreen},
     utils::{Rectangle, Transform},
 };
 
-use crate::{action::ModKey, state::Subline};
+use crate::{action::ModKey, render::CLEAR, state::Subline};
 
 const REFRESH_MHZ: i32 = 60_000;
 
@@ -67,21 +66,10 @@ pub fn init(
             state.tick_motion();
             let size = backend.window_size();
             let scale = output.current_scale().fractional_scale();
-            let overlay = state.indicator_elements(scale);
             {
                 let (renderer, mut framebuffer) = backend.bind().unwrap();
-                render_output::<_, _, _, _>(
-                    &output,
-                    renderer,
-                    &mut framebuffer,
-                    scale as f32,
-                    0,
-                    [&state.space],
-                    &overlay,
-                    &mut damage_tracker,
-                    [0.05, 0.05, 0.05, 1.0],
-                )
-                .unwrap();
+                let elements = state.render_elements(renderer, scale);
+                damage_tracker.render_output(renderer, &mut framebuffer, 0, &elements, CLEAR).unwrap();
             }
             backend.submit(Some(&[Rectangle::from_size(size)])).unwrap();
 

@@ -8,6 +8,7 @@ mod ipc;
 mod motion;
 mod msg;
 mod record;
+mod render;
 mod ribbon;
 mod screenshot;
 mod shell;

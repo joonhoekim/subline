@@ -10,7 +10,8 @@ pub enum Motion {
     Spring { spring: Spring, start: Instant },
 }
 
-const SETTLED_PX: f64 = 0.5;
+/// Close enough to rest for an offset in logical pixels.
+pub const SETTLED_PX: f64 = 0.5;
 
 impl Motion {
     pub fn value(&self, now: Instant) -> f64 {
@@ -48,13 +49,14 @@ impl Motion {
 
     pub fn release(&mut self, velocity: f64, now: Instant, omega: f64) {
         *self = Self::Spring { spring: Spring::new(omega, self.value(now), velocity), start: now };
-        self.tick(now);
+        self.tick(now, SETTLED_PX);
     }
 
     /// Returns whether it is still moving.
-    pub fn tick(&mut self, now: Instant) -> bool {
+    /// `settled` is the distance from rest that counts as rest, in this motion's units.
+    pub fn tick(&mut self, now: Instant, settled: f64) -> bool {
         if let Self::Spring { spring, start } = *self
-            && spring.is_done(now.duration_since(start).as_secs_f64(), SETTLED_PX)
+            && spring.is_done(now.duration_since(start).as_secs_f64(), settled)
         {
             *self = Self::Still;
         }

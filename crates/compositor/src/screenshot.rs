@@ -2,14 +2,11 @@ use std::{fs::File, io::BufWriter, path::Path};
 
 use smithay::{
     backend::renderer::{Bind, damage::OutputDamageTracker, pixman::PixmanRenderer},
-    desktop::space::render_output,
     reexports::pixman::{FormatCode, Image},
     utils::Transform,
 };
 
-use crate::state::Subline;
-
-const CLEAR: [f32; 4] = [0.05, 0.05, 0.05, 1.0];
+use crate::{render::CLEAR, state::Subline};
 
 impl Subline {
     /// Renders on the CPU from the clients' shm buffers, so it works the same under every backend.
@@ -21,12 +18,11 @@ impl Subline {
 
         let mut renderer = PixmanRenderer::new().map_err(|e| e.to_string())?;
         let mut image = Image::new(FormatCode::A8R8G8B8, w, h, true).map_err(|_| "pixman image")?;
-        let overlay = self.indicator_elements(scale);
         {
             let mut framebuffer = renderer.bind(&mut image).map_err(|e| e.to_string())?;
+            let elements = self.render_elements(&mut renderer, scale);
             let mut damage = OutputDamageTracker::new(mode.size, scale, Transform::Normal);
-            render_output(&output, &mut renderer, &mut framebuffer, 1.0, 0, [&self.space], &overlay, &mut damage, CLEAR)
-                .map_err(|e| format!("{e:?}"))?;
+            damage.render_output(&mut renderer, &mut framebuffer, 0, &elements, CLEAR).map_err(|e| format!("{e:?}"))?;
         }
 
         let stride = image.stride() / 4;

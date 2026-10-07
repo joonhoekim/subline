@@ -39,6 +39,12 @@ impl Subline {
             _ => return,
         }
         tracing::debug!(?self.shell, "shell");
+        self.shell_changed();
+    }
+
+    fn shell_changed(&mut self) {
+        let omega = self.recognizer.config.spring_omega;
+        self.camera.aim(self.camera_target(), Instant::now(), omega);
     }
 
     pub fn edge_outcome(&mut self, outcome: EdgeOutcome) {
@@ -57,5 +63,6 @@ impl Subline {
             EdgeOutcome::ControlCenter => self.shell.control_center = true,
         }
         tracing::debug!(?outcome, ?self.shell, "edge");
+        self.shell_changed();
     }
 }
