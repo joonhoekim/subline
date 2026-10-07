@@ -29,6 +29,10 @@ fn letter(sym: Keysym) -> Option<Action> {
     match sym {
         Keysym::q => Some(Action::CloseWindow),
         Keysym::r => Some(Action::CycleColumnWidth),
+        Keysym::d => Some(Action::ToggleDock),
+        Keysym::h => Some(Action::Home),
+        Keysym::Tab => Some(Action::Overview),
+        Keysym::c => Some(Action::ControlCenter),
         _ => None,
     }
 }
@@ -52,6 +56,10 @@ impl Subline {
             Action::FocusWorkspaceUp => self.ribbon.focus_workspace(-1),
             Action::FocusWorkspaceDown => self.ribbon.focus_workspace(1),
             Action::CycleColumnWidth => self.ribbon.cycle_active_width(),
+            Action::ToggleDock | Action::Home | Action::Overview | Action::ControlCenter => {
+                self.shell_action(action);
+                false
+            }
             Action::CloseWindow => {
                 if let Some(window) = self.ribbon.active_window() {
                     window.toplevel().unwrap().send_close();

@@ -1,8 +1,10 @@
+mod edge;
 mod recognizer;
 mod spring;
 mod trace;
 mod velocity;
 
+pub use edge::{Edge, EdgeChange, EdgeDrag, EdgeOutcome};
 pub use recognizer::{Axis, Config, Output, Recognizer};
 pub use spring::Spring;
 pub use trace::{Timed, TouchEvent, Trace, TraceHeader};

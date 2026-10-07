@@ -140,6 +140,9 @@ impl Subline {
             active_workspace: self.ribbon.active_workspace(),
             focused_window: self.ribbon.active_window().map(window_id),
             animating: self.motion.0.is_moving() || self.motion.1.is_moving(),
+            view: self.shell.view,
+            dock: self.shell.dock,
+            control_center: self.shell.control_center,
         }
     }
 

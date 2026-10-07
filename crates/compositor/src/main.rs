@@ -10,6 +10,7 @@ mod msg;
 mod record;
 mod ribbon;
 mod screenshot;
+mod shell;
 mod state;
 mod winit;
 

@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::{TouchEvent, VelocityTracker};
+use crate::{Edge, EdgeChange, EdgeDrag, EdgeOutcome, TouchEvent, VelocityTracker};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
@@ -16,6 +16,15 @@ pub struct Config {
     /// Fraction of the step the projection must pass to commit.
     pub commit_fraction: f64,
     pub spring_omega: f64,
+    /// Touches starting this close to the top or bottom edge belong to the shell at once.
+    pub edge_mm: f64,
+    pub dock_threshold_mm: f64,
+    pub control_center_mm: f64,
+    /// An edge drag released closer than this to the edge does nothing.
+    pub edge_cancel_mm: f64,
+    pub hold_us: u64,
+    /// Movement within this much still counts as holding.
+    pub hold_jitter_mm: f64,
 }
 
 impl Default for Config {
@@ -29,6 +38,12 @@ impl Default for Config {
             projection_decel_s: 0.4,
             commit_fraction: 0.5,
             spring_omega: 20.0,
+            edge_mm: 3.5,
+            dock_threshold_mm: 15.0,
+            control_center_mm: 25.0,
+            edge_cancel_mm: 2.0,
+            hold_us: 150_000,
+            hold_jitter_mm: 1.5,
         }
     }
 }
@@ -47,6 +62,11 @@ pub enum Output {
     SwipeBegin { axis: Axis },
     SwipeUpdate { delta: f64 },
     SwipeEnd { delta: f64, velocity: f64 },
+    EdgeBegin { edge: Edge },
+    /// Distance from the edge as a fraction of the screen height.
+    EdgeUpdate { progress: f64 },
+    EdgeChange(EdgeChange),
+    EdgeEnd { outcome: EdgeOutcome },
 }
 
 #[derive(Debug, Clone)]
@@ -55,6 +75,7 @@ enum State {
     Observing { first_down_us: u64 },
     Candidate { slots: Vec<u32>, start: (f64, f64) },
     Swiping { slots: Vec<u32>, start: (f64, f64), axis: Axis, delta: f64, tracker: VelocityTracker },
+    Edge { slot: u32, drag: EdgeDrag },
     Draining,
     AppOnly,
 }
@@ -84,6 +105,14 @@ impl Recognizer {
         }
     }
 
+    /// Advances clock-judged state (an edge hold) while no events arrive.
+    pub fn tick(&mut self, now_us: u64) -> Vec<Output> {
+        match &mut self.state {
+            State::Edge { drag, .. } => drag.tick(now_us, &self.config).map(Output::EdgeChange).into_iter().collect(),
+            _ => Vec::new(),
+        }
+    }
+
     pub fn is_swiping(&self) -> bool {
         matches!(self.state, State::Swiping { .. })
     }
@@ -101,6 +130,22 @@ impl Recognizer {
             TouchEvent::Cancel => self.fingers.clear(),
         }
 
+        if let (State::Idle, TouchEvent::Down { slot, y, .. }) = (&self.state, event) {
+            let edge_frac = self.config.edge_mm / self.config.screen_mm.1;
+            let edge = if y >= 1.0 - edge_frac {
+                Some(Edge::Bottom)
+            } else if y <= edge_frac {
+                Some(Edge::Top)
+            } else {
+                None
+            };
+            if let Some(edge) = edge {
+                let drag = EdgeDrag::new(edge, t_us, y, &self.config);
+                out.extend([Output::EdgeBegin { edge }, Output::EdgeUpdate { progress: drag.progress(&self.config) }]);
+                self.state = State::Edge { slot, drag };
+                return out;
+            }
+        }
         if let State::Observing { first_down_us } = self.state
             && t_us > first_down_us + self.config.decision_window_us
         {
@@ -114,6 +159,10 @@ impl Recognizer {
         self.state = match (state, event) {
             (State::Swiping { delta, .. }, TouchEvent::Cancel) => {
                 out.push(Output::SwipeEnd { delta, velocity: 0.0 });
+                State::Idle
+            }
+            (State::Edge { .. }, TouchEvent::Cancel) => {
+                out.push(Output::EdgeEnd { outcome: EdgeOutcome::Cancel });
                 State::Idle
             }
             (_, TouchEvent::Cancel) => State::Idle,
@@ -157,6 +206,15 @@ impl Recognizer {
             }
             (State::Swiping { slots, delta, tracker, .. }, TouchEvent::Up { slot }) if slots.contains(&slot) => {
                 out.push(Output::SwipeEnd { delta, velocity: tracker.velocity() });
+                State::Draining
+            }
+            (State::Edge { slot, mut drag }, TouchEvent::Motion { slot: s, y, .. }) if s == slot => {
+                out.extend(drag.update(t_us, y, &self.config).into_iter().map(Output::EdgeChange));
+                out.push(Output::EdgeUpdate { progress: drag.progress(&self.config) });
+                State::Edge { slot, drag }
+            }
+            (State::Edge { slot, mut drag }, TouchEvent::Up { slot: s }) if s == slot => {
+                out.push(Output::EdgeEnd { outcome: drag.release(t_us, &self.config) });
                 State::Draining
             }
             (state, _) => state,
@@ -358,6 +416,21 @@ mod tests {
         });
         assert!(!moved, "{out:?}");
         assert!(has(&out, |o| *o == Output::CancelApp));
+    }
+
+    #[test]
+    fn edge_touches_never_reach_the_app() {
+        let mut r = Recognizer::new(Config::default());
+        let out = feed(
+            &mut r,
+            &[(0, Down { slot: 0, x: 0.5, y: 0.995 }), (0, Frame), (50_000, Motion { slot: 0, x: 0.5, y: 0.8 }),
+              (50_000, Frame), (60_000, Up { slot: 0 }), (60_000, Frame)],
+        );
+        assert!(!has(&out, |o| matches!(o, Output::Forward(_))), "{out:?}");
+        assert_eq!(out[0], Output::EdgeBegin { edge: Edge::Bottom });
+        assert!(has(&out, |o| *o == Output::EdgeEnd { outcome: EdgeOutcome::Home }));
+        let out = feed(&mut r, &[(500_000, Down { slot: 0, x: 0.5, y: 0.5 }), (500_000, Frame)]);
+        assert_eq!(out.len(), 2, "the next interior touch goes to the app");
     }
 
     #[test]

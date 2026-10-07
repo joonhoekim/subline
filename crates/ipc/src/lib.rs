@@ -40,6 +40,10 @@ pub enum Action {
     FocusWorkspaceDown,
     CycleColumnWidth,
     CloseWindow,
+    ToggleDock,
+    Home,
+    Overview,
+    ControlCenter,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,6 +61,18 @@ pub struct ShellState {
     pub active_workspace: usize,
     pub focused_window: Option<u64>,
     pub animating: bool,
+    pub view: View,
+    pub dock: bool,
+    pub control_center: bool,
+}
+
+/// What fills the screen; work, starting work and managing work never share it (원칙 3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum View {
+    Ribbon,
+    Home,
+    Overview,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,6 +101,25 @@ pub enum Event {
     WindowClosed { id: u64 },
     FocusChanged { workspace: usize, window: Option<u64> },
     SwipeEnded { axis: SwipeAxis, committed: bool },
+    EdgeEnded { edge: EdgeKind, outcome: EdgeOutcome },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum EdgeKind {
+    Top,
+    Bottom,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum EdgeOutcome {
+    Cancel,
+    Dock,
+    Home,
+    Overview,
+    Strip,
+    ControlCenter,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

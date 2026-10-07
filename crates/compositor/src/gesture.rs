@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use subline_gesture::{Axis, Output, TouchEvent, projected, rubber_band};
+use subline_gesture::{Axis, Edge, EdgeChange, EdgeOutcome, Output, TouchEvent, projected, rubber_band};
 
 use crate::{motion::Motion, state::Subline};
 
@@ -64,7 +64,13 @@ impl Subline {
         if event == TouchEvent::Cancel {
             tracing::debug!(t_us, swiping = self.recognizer.is_swiping(), "touch cancelled by the backend");
         }
-        for output in self.recognizer.handle(t_us, event) {
+        self.last_touch = Some((t_us, Instant::now()));
+        let outputs = self.recognizer.handle(t_us, event);
+        self.handle_outputs(t_us, outputs);
+    }
+
+    fn handle_outputs(&mut self, t_us: u64, outputs: Vec<Output>) {
+        for output in outputs {
             match output {
                 Output::Forward(event) => self.forward_touch(t_us, event),
                 Output::CancelApp => self.seat.get_touch().unwrap().cancel(self),
@@ -77,6 +83,32 @@ impl Subline {
                 }
                 Output::SwipeUpdate { delta } => self.swipe_update(delta),
                 Output::SwipeEnd { delta, velocity } => self.swipe_end(delta, velocity),
+                Output::EdgeBegin { edge } => self.edge = Some((edge, 0.0)),
+                Output::EdgeUpdate { progress } => {
+                    if let Some((_, p)) = &mut self.edge {
+                        *p = progress;
+                    }
+                }
+                Output::EdgeChange(EdgeChange::Threshold { .. } | EdgeChange::Hold { armed: true }) => self.haptic("tick"),
+                Output::EdgeChange(EdgeChange::Hold { armed: false }) => {}
+                Output::EdgeEnd { outcome } => {
+                    let Some((edge, _)) = self.edge.take() else { continue };
+                    self.edge_outcome(outcome);
+                    self.emit(subline_ipc::Event::EdgeEnded {
+                        edge: match edge {
+                            Edge::Top => subline_ipc::EdgeKind::Top,
+                            Edge::Bottom => subline_ipc::EdgeKind::Bottom,
+                        },
+                        outcome: match outcome {
+                            EdgeOutcome::Cancel => subline_ipc::EdgeOutcome::Cancel,
+                            EdgeOutcome::Dock => subline_ipc::EdgeOutcome::Dock,
+                            EdgeOutcome::Home => subline_ipc::EdgeOutcome::Home,
+                            EdgeOutcome::Overview => subline_ipc::EdgeOutcome::Overview,
+                            EdgeOutcome::Strip => subline_ipc::EdgeOutcome::Strip,
+                            EdgeOutcome::ControlCenter => subline_ipc::EdgeOutcome::ControlCenter,
+                        },
+                    });
+                }
             }
         }
     }
@@ -163,6 +195,11 @@ impl Subline {
 
     /// Advances springs; called once per output frame.
     pub fn tick_motion(&mut self) {
+        // Touch timestamps use the device's clock, so extrapolate from the last event.
+        if let Some((t_us, at)) = self.last_touch {
+            let outputs = self.recognizer.tick(t_us + at.elapsed().as_micros() as u64);
+            self.handle_outputs(t_us, outputs);
+        }
         let now = Instant::now();
         let moving = (self.motion.0.is_moving(), self.motion.1.is_moving());
         self.motion.0.tick(now);

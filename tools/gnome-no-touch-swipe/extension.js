@@ -1,9 +1,11 @@
 import Clutter from 'gi://Clutter';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
-// GNOME's swipe trackers capture three-finger touch on the stage before any window sees it.
-// Detach them while enabled, and refuse ones added later (trackers can be rebuilt at runtime).
-const isShellSwipe = a => a instanceof Clutter.GestureAction && a.get_n_touch_points() >= 3;
+// GNOME's swipe trackers capture three-finger touch on the stage before any window sees it, and its
+// edge drags (on-screen keyboard from the bottom, unfullscreen from the top) take one-finger edge
+// touch. Detach them while enabled, and refuse ones added later (trackers can be rebuilt at runtime).
+const isShellSwipe = a => a instanceof Clutter.GestureAction &&
+    (a.get_n_touch_points() >= 3 || a.constructor.name === 'EdgeDragAction');
 
 export default class SublineDev extends Extension {
     enable() {
