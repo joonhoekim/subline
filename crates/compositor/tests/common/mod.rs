@@ -71,7 +71,7 @@ impl Compositor {
     }
 
     pub fn replay(&self, trace: &str) {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/traces").join(trace);
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../traces").join(trace);
         self.send(Request::Replay { path });
     }
 
