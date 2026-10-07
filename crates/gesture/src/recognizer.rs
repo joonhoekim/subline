@@ -64,24 +64,11 @@ pub struct Recognizer {
     pub config: Config,
     state: State,
     fingers: BTreeMap<u32, (f64, f64)>,
-    /// Latest positions not yet passed to the app while its motion is held back.
-    held: BTreeMap<u32, (f64, f64)>,
-    /// Positions the app last saw.
-    sent: BTreeMap<u32, (f64, f64)>,
-    /// Something went to the app since its last frame.
-    dirty: bool,
 }
 
 impl Recognizer {
     pub fn new(config: Config) -> Self {
-        Self {
-            config,
-            state: State::Idle,
-            fingers: BTreeMap::new(),
-            held: BTreeMap::new(),
-            sent: BTreeMap::new(),
-            dirty: false,
-        }
+        Self { config, state: State::Idle, fingers: BTreeMap::new() }
     }
 
     pub fn is_swiping(&self) -> bool {
@@ -101,13 +88,9 @@ impl Recognizer {
             TouchEvent::Cancel => self.fingers.clear(),
         }
 
-        if let State::Observing { first_down_us } = self.state
-            && t_us > first_down_us + self.config.decision_window_us
-        {
-            self.flush_held(&mut out);
-        }
-        if matches!(self.state, State::Idle | State::Observing { .. } | State::Candidate { .. } | State::AppOnly) {
-            self.forward(t_us, event, &mut out);
+        let forwarding = matches!(self.state, State::Idle | State::Observing { .. } | State::Candidate { .. } | State::AppOnly);
+        if forwarding {
+            out.push(Output::Forward(event));
         }
 
         let state = std::mem::replace(&mut self.state, State::Idle);
@@ -129,25 +112,16 @@ impl Recognizer {
                     let delta = along(axis, start, now);
                     let mut tracker = VelocityTracker::new(self.config.velocity_window_us);
                     tracker.push(t_us, delta);
-                    // smithay sends a touch cancel only to close a frame with events pending, so the
-                    // cancel replaces this frame, or follows a motion that goes nowhere.
-                    if out.last() == Some(&Output::Forward(TouchEvent::Frame)) {
-                        out.pop();
-                    } else if let Some((&slot, &(x, y))) = self.sent.iter().next() {
-                        out.push(Output::Forward(TouchEvent::Motion { slot, x, y }));
-                    }
-                    self.held.clear();
-                    self.dirty = false;
+                    // The cancel closes this frame in place of the frame event; a cancel sent after the
+                    // frame has nothing pending and smithay drops it.
+                    out.pop();
                     out.extend([Output::CancelApp, Output::SwipeBegin { axis }, Output::SwipeUpdate { delta }]);
                     State::Swiping { slots, start, axis, delta, tracker }
                 } else {
                     State::Candidate { slots, start }
                 }
             }
-            (State::Candidate { slots, .. }, TouchEvent::Up { slot }) if slots.contains(&slot) => {
-                self.flush_held(&mut out);
-                State::AppOnly
-            }
+            (State::Candidate { slots, .. }, TouchEvent::Up { slot }) if slots.contains(&slot) => State::AppOnly,
 
             (State::Swiping { slots, start, axis, mut tracker, .. }, TouchEvent::Frame) => {
                 let delta = along(axis, start, self.centroid(&slots));
@@ -164,60 +138,8 @@ impl Recognizer {
         // Reset only on the frame that closes the last lift, so that frame follows the old owner.
         if event == TouchEvent::Frame && self.fingers.is_empty() {
             self.state = State::Idle;
-            self.held.clear();
-            self.sent.clear();
         }
         out
-    }
-
-    /// Motion is held back during the decision window and while three fingers are a candidate,
-    /// so a swipe's first fingers do not drag in the app before the shell takes them.
-    fn holding(&self, t_us: u64) -> bool {
-        match self.state {
-            State::Observing { first_down_us } => t_us <= first_down_us + self.config.decision_window_us,
-            State::Candidate { .. } => true,
-            _ => false,
-        }
-    }
-
-    fn forward(&mut self, t_us: u64, event: TouchEvent, out: &mut Vec<Output>) {
-        match event {
-            TouchEvent::Motion { slot, x, y } if self.holding(t_us) => {
-                self.held.insert(slot, (x, y));
-            }
-            TouchEvent::Up { slot } => {
-                if let Some((x, y)) = self.held.remove(&slot) {
-                    self.send(TouchEvent::Motion { slot, x, y }, out);
-                }
-                self.send(event, out);
-                self.sent.remove(&slot);
-            }
-            TouchEvent::Frame => {
-                if std::mem::take(&mut self.dirty) {
-                    out.push(Output::Forward(event));
-                }
-            }
-            TouchEvent::Cancel => {
-                self.held.clear();
-                self.send(event, out);
-                self.dirty = false;
-            }
-            _ => self.send(event, out),
-        }
-    }
-
-    fn send(&mut self, event: TouchEvent, out: &mut Vec<Output>) {
-        if let TouchEvent::Down { slot, x, y } | TouchEvent::Motion { slot, x, y } = event {
-            self.sent.insert(slot, (x, y));
-        }
-        out.push(Output::Forward(event));
-        self.dirty = true;
-    }
-
-    fn flush_held(&mut self, out: &mut Vec<Output>) {
-        for (slot, (x, y)) in std::mem::take(&mut self.held) {
-            self.send(TouchEvent::Motion { slot, x, y }, out);
-        }
     }
 
     fn after_down(&self, first_down_us: u64, t_us: u64) -> State {
@@ -312,52 +234,6 @@ mod tests {
         assert!(out.is_empty());
         out = feed(&mut r, &[(500_000, Down { slot: 0, x: 0.5, y: 0.5 }), (500_000, Frame)]);
         assert_eq!(out.len(), 2, "the next touch goes to the app again");
-    }
-
-    #[test]
-    fn motion_inside_the_window_is_held_then_caught_up() {
-        let mut r = Recognizer::new(Config::default());
-        let out = feed(&mut r, &[(0, Down { slot: 0, x: 0.5, y: 0.5 }), (0, Frame)]);
-        assert_eq!(out.len(), 2, "the landing goes to the app at once");
-        let out = feed(&mut r, &[(20_000, Motion { slot: 0, x: 0.52, y: 0.5 }), (20_000, Frame)]);
-        assert!(out.is_empty(), "held: {out:?}");
-        let out = feed(&mut r, &[(70_000, Motion { slot: 0, x: 0.55, y: 0.5 }), (70_000, Frame)]);
-        assert_eq!(
-            out,
-            [
-                Output::Forward(Motion { slot: 0, x: 0.52, y: 0.5 }),
-                Output::Forward(Motion { slot: 0, x: 0.55, y: 0.5 }),
-                Output::Forward(Frame)
-            ]
-        );
-    }
-
-    #[test]
-    fn a_quick_tap_still_ends_where_the_finger_left() {
-        let mut r = Recognizer::new(Config::default());
-        let out = feed(
-            &mut r,
-            &[(0, Down { slot: 0, x: 0.5, y: 0.5 }), (0, Frame), (16_000, Motion { slot: 0, x: 0.51, y: 0.5 }),
-              (16_000, Frame), (30_000, Up { slot: 0 }), (30_000, Frame)],
-        );
-        assert_eq!(
-            out[2..],
-            [Output::Forward(Motion { slot: 0, x: 0.51, y: 0.5 }), Output::Forward(Up { slot: 0 }), Output::Forward(Frame)]
-        );
-    }
-
-    #[test]
-    fn a_swipe_never_moves_the_app() {
-        let mut r = Recognizer::new(Config::default());
-        let mut out = feed(&mut r, &three_down(0));
-        out.extend(feed(&mut r, &move_all(10_000, -0.01)));
-        out.extend(feed(&mut r, &move_all(120_000, -0.03)));
-        let moved = out.iter().any(|o| match o {
-            Output::Forward(Motion { slot, x, .. }) => (*x - (0.4 + *slot as f64 * 0.1)).abs() > 1e-9,
-            _ => false,
-        });
-        assert!(!moved, "{out:?}");
-        assert!(has(&out, |o| *o == Output::CancelApp));
     }
 
     #[test]
