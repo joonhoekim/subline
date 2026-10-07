@@ -1,0 +1,27 @@
+[package]
+name = "subline"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+subline-gesture = { path = "../gesture" }
+subline-hangul = { path = "../hangul" }
+subline-osk-layout = { path = "../osk-layout" }
+subline-config = { path = "../config" }
+
+[dependencies.smithay]
+git = "https://github.com/Smithay/smithay.git"
+default-features = false
+features = [
+    "backend_drm",
+    "backend_gbm",
+    "backend_egl",
+    "backend_libinput",
+    "backend_session_libseat",
+    "backend_udev",
+    "backend_winit",
+    "renderer_gl",
+    "wayland_frontend",
+    "desktop",
+]
