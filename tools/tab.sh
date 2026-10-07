@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # tab.sh -- build and run subline on the tablet (native aarch64, user baldur).
 #
-#   tab.sh sync                 copy the working tree (tracked + untracked, not ignored)
+#   tab.sh sync                 copy the working tree to ~/subline-win (tracked + untracked, not ignored)
 #   tab.sh build [cargo args]   sync, then cargo build
 #   tab.sh test  [cargo args]   sync, then cargo test
 #   tab.sh run   [args]         sync, build, run nested in the GNOME session (winit)
-#   tab.sh sh 'command'         run a command in ~/subline
+#   tab.sh sh 'command'         run a command in ~/subline-win
 #
 # SUBLINE_HOST overrides the target (default baldur@192.168.7.2; Wi-Fi baldur@192.168.1.131).
 set -eo pipefail
 H=${SUBLINE_HOST:-baldur@192.168.7.2}
-D=subline
+D=subline-win
 cd "$(dirname "$0")/.."
 
 sync() {
