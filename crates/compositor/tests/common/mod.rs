@@ -23,6 +23,11 @@ pub struct Compositor {
 
 impl Compositor {
     pub fn start(size: &str) -> Self {
+        Self::start_rotated(size, 90)
+    }
+
+    /// `rotation` is how the traces to be replayed were held (see each trace's note).
+    pub fn start_rotated(size: &str, rotation: u32) -> Self {
         static N: AtomicU32 = AtomicU32::new(0);
         let dir = std::env::temp_dir().join(format!(
             "subline-test-{}-{}",
@@ -33,7 +38,7 @@ impl Compositor {
         fs::create_dir_all(&dir).unwrap();
         let child = Command::new(env!("CARGO_BIN_EXE_subline"))
             .arg(format!("--headless={size}"))
-            .arg("--touch-rotation=90")
+            .arg(format!("--touch-rotation={rotation}"))
             .env("XDG_RUNTIME_DIR", &dir)
             .env_remove("WAYLAND_DISPLAY")
             .env_remove(subline_ipc::SOCKET_ENV)

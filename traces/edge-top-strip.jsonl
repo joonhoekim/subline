@@ -1,0 +1,23 @@
+{"subline_trace":1,"device":"NVTCapacitiveTouchScreen","size_mm":null,"note":"edge-top-strip; portrait in the panel's native orientation: screen (x, y) = (native x, native y)"}
+{"t_us":0,"type":"down","slot":0,"x":0.5987394957983193,"y":0.006578947368421052}
+{"t_us":0,"type":"frame"}
+{"t_us":83355,"type":"motion","slot":0,"x":0.5855042016806723,"y":0.022105263157894735}
+{"t_us":83355,"type":"frame"}
+{"t_us":91567,"type":"motion","slot":0,"x":0.5803571428571429,"y":0.036776315789473685}
+{"t_us":91567,"type":"frame"}
+{"t_us":99719,"type":"motion","slot":0,"x":0.5790441176470589,"y":0.048585526315789475}
+{"t_us":99719,"type":"frame"}
+{"t_us":108213,"type":"motion","slot":0,"x":0.5789915966386555,"y":0.060263157894736845}
+{"t_us":108213,"type":"frame"}
+{"t_us":116566,"type":"motion","slot":0,"x":0.5806722689075631,"y":0.07289473684210526}
+{"t_us":116566,"type":"frame"}
+{"t_us":124683,"type":"motion","slot":0,"x":0.5830882352941177,"y":0.08664473684210526}
+{"t_us":124683,"type":"frame"}
+{"t_us":133013,"type":"motion","slot":0,"x":0.5876050420168067,"y":0.10072368421052631}
+{"t_us":133013,"type":"frame"}
+{"t_us":141422,"type":"motion","slot":0,"x":0.5934873949579832,"y":0.11467105263157895}
+{"t_us":141422,"type":"frame"}
+{"t_us":158168,"type":"motion","slot":0,"x":0.6121848739495799,"y":0.1456578947368421}
+{"t_us":158168,"type":"frame"}
+{"t_us":166421,"type":"up","slot":0}
+{"t_us":166421,"type":"frame"}

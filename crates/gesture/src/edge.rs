@@ -1,4 +1,4 @@
-use crate::{Config, VelocityTracker, projected};
+use crate::{Config, VelocityTracker};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Edge {
@@ -105,15 +105,19 @@ impl EdgeDrag {
         None
     }
 
+    /// The top edge is judged by distance alone; the bottom also by a flick up or back down (3장).
     pub fn release(&mut self, t_us: u64, config: &Config) -> EdgeOutcome {
         self.tick(t_us, config);
-        let reach = projected(self.distance, self.velocity.velocity(), config.projection_decel_s);
+        let (distance, velocity) = (self.distance, self.velocity.velocity());
         match self.edge {
+            Edge::Bottom if velocity <= -config.edge_flick_mm_s => EdgeOutcome::Cancel,
             Edge::Bottom if self.held => EdgeOutcome::Overview,
-            Edge::Bottom if reach >= config.dock_threshold_mm => EdgeOutcome::Home,
-            Edge::Bottom if reach >= config.edge_cancel_mm => EdgeOutcome::Dock,
-            Edge::Top if reach >= config.control_center_mm => EdgeOutcome::ControlCenter,
-            Edge::Top if reach >= config.edge_cancel_mm => EdgeOutcome::Strip,
+            Edge::Bottom if distance >= config.dock_threshold_mm || velocity >= config.edge_flick_mm_s => {
+                EdgeOutcome::Home
+            }
+            Edge::Bottom if distance >= config.edge_cancel_mm => EdgeOutcome::Dock,
+            Edge::Top if distance >= config.control_center_mm => EdgeOutcome::ControlCenter,
+            Edge::Top if distance >= config.edge_cancel_mm => EdgeOutcome::Strip,
             _ => EdgeOutcome::Cancel,
         }
     }
@@ -137,26 +141,26 @@ mod tests {
 
     #[test]
     fn short_drag_released_is_the_dock() {
-        let (mut d, _) = drag(&[(0, 0.5), (50_000, 5.0), (100_000, 8.0), (300_000, 8.0)]);
+        let (mut d, _) = drag(&[(0, 0.5), (50_000, 10.0), (100_000, 15.0), (300_000, 15.0)]);
         assert_eq!(d.release(310_000, &Config::default()), EdgeOutcome::Dock);
     }
 
     #[test]
     fn past_the_threshold_and_released_is_home() {
-        let (mut d, changes) = drag(&[(0, 0.5), (50_000, 10.0), (100_000, 20.0), (120_000, 24.0)]);
+        let (mut d, changes) = drag(&[(0, 0.5), (50_000, 15.0), (100_000, 30.0), (120_000, 36.0)]);
         assert!(changes.contains(&EdgeChange::Threshold { past: true }));
         assert_eq!(d.release(130_000, &Config::default()), EdgeOutcome::Home);
     }
 
     #[test]
     fn a_short_flick_up_is_home() {
-        let (mut d, _) = drag(&[(0, 0.5), (16_000, 3.0), (32_000, 6.0), (48_000, 9.0)]);
+        let (mut d, _) = drag(&[(0, 0.5), (16_000, 5.0), (32_000, 10.0), (48_000, 15.0)]);
         assert_eq!(d.release(50_000, &Config::default()), EdgeOutcome::Home);
     }
 
     #[test]
     fn resting_past_the_threshold_is_the_overview() {
-        let (mut d, changes) = drag(&[(0, 0.5), (50_000, 12.0), (100_000, 22.0), (130_000, 22.4)]);
+        let (mut d, changes) = drag(&[(0, 0.5), (50_000, 18.0), (100_000, 32.0), (130_000, 32.4)]);
         assert!(!changes.contains(&EdgeChange::Hold { armed: true }));
         assert_eq!(d.tick(290_000, &Config::default()), Some(EdgeChange::Hold { armed: true }));
         assert_eq!(d.release(400_000, &Config::default()), EdgeOutcome::Overview);
@@ -164,20 +168,20 @@ mod tests {
 
     #[test]
     fn a_hold_is_seen_at_release_even_without_ticks() {
-        let (mut d, _) = drag(&[(0, 0.5), (50_000, 12.0), (100_000, 22.0)]);
+        let (mut d, _) = drag(&[(0, 0.5), (50_000, 18.0), (100_000, 32.0)]);
         assert_eq!(d.release(400_000, &Config::default()), EdgeOutcome::Overview);
     }
 
     #[test]
     fn dragging_back_down_cancels() {
-        let (mut d, changes) = drag(&[(0, 0.5), (60_000, 20.0), (400_000, 20.0), (500_000, 8.0), (600_000, 1.0), (700_000, 1.0)]);
+        let (mut d, changes) = drag(&[(0, 0.5), (60_000, 30.0), (400_000, 30.0), (500_000, 12.0), (600_000, 1.0), (700_000, 1.0)]);
         assert!(changes.contains(&EdgeChange::Hold { armed: false }));
         assert_eq!(d.release(710_000, &Config::default()), EdgeOutcome::Cancel);
     }
 
     #[test]
     fn hold_below_the_threshold_is_not_the_overview() {
-        let (mut d, _) = drag(&[(0, 0.5), (50_000, 8.0), (400_000, 8.0)]);
+        let (mut d, _) = drag(&[(0, 0.5), (50_000, 15.0), (400_000, 15.0)]);
         assert_eq!(d.release(450_000, &Config::default()), EdgeOutcome::Dock);
     }
 
@@ -185,12 +189,12 @@ mod tests {
     fn top_edge_peeks_the_strip_or_opens_control_center() {
         let c = Config::default();
         let mut d = EdgeDrag::new(Edge::Top, 0, 0.5 / c.screen_mm.1, &c);
-        d.update(100_000, 8.0 / c.screen_mm.1, &c);
-        d.update(300_000, 8.0 / c.screen_mm.1, &c);
+        d.update(100_000, 15.0 / c.screen_mm.1, &c);
+        d.update(300_000, 15.0 / c.screen_mm.1, &c);
         assert_eq!(d.release(310_000, &c), EdgeOutcome::Strip);
         let mut d = EdgeDrag::new(Edge::Top, 0, 0.5 / c.screen_mm.1, &c);
-        d.update(100_000, 30.0 / c.screen_mm.1, &c);
-        d.update(300_000, 30.0 / c.screen_mm.1, &c);
+        d.update(100_000, 50.0 / c.screen_mm.1, &c);
+        d.update(300_000, 50.0 / c.screen_mm.1, &c);
         assert_eq!(d.release(310_000, &c), EdgeOutcome::ControlCenter);
     }
 }

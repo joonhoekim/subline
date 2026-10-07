@@ -1,0 +1,50 @@
+mod common;
+
+use common::Compositor;
+use subline_ipc::{Action, View};
+
+/// The edge traces were recorded in portrait, the panel's native orientation.
+fn portrait() -> Compositor {
+    Compositor::start_rotated("952x1520", 0)
+}
+
+fn reset(compositor: &Compositor) {
+    let state = compositor.state();
+    match state.view {
+        View::Home => compositor.action(Action::Home),
+        View::Overview => compositor.action(Action::Overview),
+        View::Ribbon => {}
+    }
+    if compositor.state().dock {
+        compositor.action(Action::ToggleDock);
+    }
+    if compositor.state().control_center {
+        compositor.action(Action::ControlCenter);
+    }
+}
+
+#[test]
+fn bottom_edge_three_stages() {
+    let compositor = portrait();
+    for (trace, view, dock) in [
+        ("edge-bottom-dock.jsonl", View::Ribbon, true),
+        ("edge-bottom-home.jsonl", View::Home, false),
+        ("edge-bottom-flick.jsonl", View::Home, false),
+        ("edge-bottom-hold.jsonl", View::Overview, true),
+        ("edge-bottom-back.jsonl", View::Ribbon, false),
+    ] {
+        compositor.replay(trace);
+        let state = compositor.state();
+        assert_eq!((state.view, state.dock), (view, dock), "{trace}");
+        reset(&compositor);
+    }
+}
+
+#[test]
+fn top_edge_strip_and_control_center() {
+    let compositor = portrait();
+    compositor.replay("edge-top-strip.jsonl");
+    assert!(!compositor.state().control_center, "a short pull only peeks the strip");
+    compositor.replay("edge-top-control-center.jsonl");
+    assert!(compositor.state().control_center);
+}

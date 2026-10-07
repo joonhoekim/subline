@@ -22,6 +22,8 @@ pub struct Config {
     pub control_center_mm: f64,
     /// An edge drag released closer than this to the edge does nothing.
     pub edge_cancel_mm: f64,
+    /// A bottom-edge release this fast upward is a flick home; this fast downward cancels.
+    pub edge_flick_mm_s: f64,
     pub hold_us: u64,
     /// Movement within this much still counts as holding.
     pub hold_jitter_mm: f64,
@@ -39,9 +41,10 @@ impl Default for Config {
             commit_fraction: 0.5,
             spring_omega: 20.0,
             edge_mm: 3.5,
-            dock_threshold_mm: 15.0,
-            control_center_mm: 25.0,
+            dock_threshold_mm: 25.0,
+            control_center_mm: 40.0,
             edge_cancel_mm: 2.0,
+            edge_flick_mm_s: 300.0,
             hold_us: 150_000,
             hold_jitter_mm: 1.5,
         }

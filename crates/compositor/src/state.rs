@@ -42,6 +42,9 @@ use crate::{
     ribbon::Ribbon,
 };
 
+/// The Y705 panel's active area: 8.8" at 16:10.
+const PANEL_MM: (f64, f64) = (189.5, 118.4);
+
 pub struct Subline {
     pub start_time: Instant,
     pub socket_name: OsString,
@@ -181,6 +184,8 @@ impl Subline {
             return;
         };
         let view = self.space.output_geometry(&output).unwrap();
+        let (long, short) = PANEL_MM;
+        self.recognizer.config.screen_mm = if view.size.w >= view.size.h { (long, short) } else { (short, long) };
         let placements: Vec<_> = self
             .ribbon
             .arrange(view.size.w, view.size.h)
