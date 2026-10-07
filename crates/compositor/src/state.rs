@@ -185,7 +185,10 @@ impl Subline {
         let settled = (self.ribbon.view_x(), ws);
         if let Some((view_x, old_ws)) = self.settled.replace(settled) {
             let omega = self.recognizer.config.spring_omega;
-            self.motion.0.shift((settled.0 - view_x) as f64, now, omega);
+            // Another workspace's scroll is not a horizontal move; only compare scrolls within one.
+            if old_ws == ws {
+                self.motion.0.shift((settled.0 - view_x) as f64, now, omega);
+            }
             self.motion.1.shift((settled.1 as f64 - old_ws as f64) * view.size.h as f64, now, omega);
         }
         let offset = Point::from((self.motion.0.value(now).round() as i32, self.motion.1.value(now).round() as i32));

@@ -112,6 +112,9 @@ impl Recognizer {
                     let delta = along(axis, start, now);
                     let mut tracker = VelocityTracker::new(self.config.velocity_window_us);
                     tracker.push(t_us, delta);
+                    // The cancel closes this frame in place of the frame event; a cancel sent after the
+                    // frame has nothing pending and smithay drops it.
+                    out.pop();
                     out.extend([Output::CancelApp, Output::SwipeBegin { axis }, Output::SwipeUpdate { delta }]);
                     State::Swiping { slots, start, axis, delta, tracker }
                 } else {
@@ -218,6 +221,9 @@ mod tests {
         assert!(!has(&out, |o| matches!(o, Output::CancelApp)));
         out = feed(&mut r, &move_all(120_000, -0.03));
         assert!(has(&out, |o| matches!(o, Output::CancelApp)));
+        let cancel = out.iter().position(|o| *o == Output::CancelApp).unwrap();
+        assert!(matches!(out[cancel - 1], Output::Forward(TouchEvent::Motion { .. })), "cancel takes the frame's place");
+        assert!(!has(&out, |o| *o == Output::Forward(TouchEvent::Frame)));
         assert!(has(&out, |o| *o == Output::SwipeBegin { axis: Axis::Horizontal }));
         out = feed(&mut r, &move_all(128_000, -0.2));
         assert!(!has(&out, |o| matches!(o, Output::Forward(_))));

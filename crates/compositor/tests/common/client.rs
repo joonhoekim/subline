@@ -14,6 +14,7 @@ use smithay_client_toolkit::{
     output::{OutputHandler, OutputState},
     registry::{ProvidesRegistryState, RegistryState},
     registry_handlers,
+    seat::{Capability, SeatHandler, SeatState, touch::TouchHandler},
     shell::{
         WaylandSurface,
         xdg::{
@@ -26,12 +27,21 @@ use smithay_client_toolkit::{
 use wayland_client::{
     Connection, QueueHandle,
     globals::registry_queue_init,
-    protocol::{wl_output, wl_shm, wl_surface},
+    protocol::{wl_output, wl_seat, wl_shm, wl_surface, wl_touch},
 };
+
+#[derive(Default)]
+pub struct TouchLog {
+    pub downs: AtomicU32,
+    pub motions: AtomicU32,
+    pub ups: AtomicU32,
+    pub cancels: AtomicU32,
+}
 
 /// A solid-color xdg toplevel on its own thread; it redraws at every configured size.
 pub struct TestWindow {
     pub drawn_width: Arc<AtomicU32>,
+    pub touch: Arc<TouchLog>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -40,10 +50,11 @@ impl TestWindow {
     pub fn open(wayland_socket: &Path, app_id: &str, color: u32) -> Self {
         let stream = UnixStream::connect(wayland_socket).expect("connect to subline");
         let drawn_width = Arc::new(AtomicU32::new(0));
+        let touch = Arc::new(TouchLog::default());
         let stop = Arc::new(AtomicBool::new(false));
-        let (app_id, width, stop2) = (app_id.to_owned(), drawn_width.clone(), stop.clone());
-        let thread = std::thread::spawn(move || run(stream, &app_id, color, width, stop2));
-        Self { drawn_width, stop, thread: Some(thread) }
+        let (app_id, width, log, stop2) = (app_id.to_owned(), drawn_width.clone(), touch.clone(), stop.clone());
+        let thread = std::thread::spawn(move || run(stream, &app_id, color, width, log, stop2));
+        Self { drawn_width, touch, stop, thread: Some(thread) }
     }
 }
 
@@ -59,6 +70,9 @@ impl Drop for TestWindow {
 struct State {
     registry: RegistryState,
     output: OutputState,
+    seat: SeatState,
+    wl_touch: Option<wl_touch::WlTouch>,
+    touch: Arc<TouchLog>,
     shm: Shm,
     pool: SlotPool,
     window: Window,
@@ -66,7 +80,14 @@ struct State {
     drawn_width: Arc<AtomicU32>,
 }
 
-fn run(stream: UnixStream, app_id: &str, color: u32, drawn_width: Arc<AtomicU32>, stop: Arc<AtomicBool>) {
+fn run(
+    stream: UnixStream,
+    app_id: &str,
+    color: u32,
+    drawn_width: Arc<AtomicU32>,
+    touch: Arc<TouchLog>,
+    stop: Arc<AtomicBool>,
+) {
     let conn = Connection::from_socket(stream).unwrap();
     let (globals, mut queue) = registry_queue_init::<State>(&conn).unwrap();
     let qh = queue.handle();
@@ -79,6 +100,9 @@ fn run(stream: UnixStream, app_id: &str, color: u32, drawn_width: Arc<AtomicU32>
     let mut state = State {
         registry: RegistryState::new(&globals),
         output: OutputState::new(&globals, &qh),
+        seat: SeatState::new(&globals, &qh),
+        wl_touch: None,
+        touch,
         pool: SlotPool::new(64 * 64 * 4, &shm).unwrap(),
         shm,
         window,
@@ -161,7 +185,48 @@ impl ProvidesRegistryState for State {
     fn registry(&mut self) -> &mut RegistryState {
         &mut self.registry
     }
-    registry_handlers![OutputState];
+    registry_handlers![OutputState, SeatState];
+}
+
+impl SeatHandler for State {
+    fn seat_state(&mut self) -> &mut SeatState {
+        &mut self.seat
+    }
+    fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
+    fn new_capability(&mut self, _: &Connection, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat, capability: Capability) {
+        if capability == Capability::Touch && self.wl_touch.is_none() {
+            self.wl_touch = self.seat.get_touch(qh, &seat).ok();
+        }
+    }
+    fn remove_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat, _: Capability) {}
+    fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
+}
+
+impl TouchHandler for State {
+    fn down(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &wl_touch::WlTouch,
+        _: u32,
+        _: u32,
+        _: wl_surface::WlSurface,
+        _: i32,
+        _: (f64, f64),
+    ) {
+        self.touch.downs.fetch_add(1, Ordering::Relaxed);
+    }
+    fn up(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: u32, _: u32, _: i32) {
+        self.touch.ups.fetch_add(1, Ordering::Relaxed);
+    }
+    fn motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: u32, _: i32, _: (f64, f64)) {
+        self.touch.motions.fetch_add(1, Ordering::Relaxed);
+    }
+    fn shape(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: i32, _: f64, _: f64) {}
+    fn orientation(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: i32, _: f64) {}
+    fn cancel(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch) {
+        self.touch.cancels.fetch_add(1, Ordering::Relaxed);
+    }
 }
 
 delegate_registry!(State);

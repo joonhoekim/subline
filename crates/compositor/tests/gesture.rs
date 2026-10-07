@@ -1,5 +1,7 @@
 mod common;
 
+use std::sync::atomic::Ordering;
+
 use common::{Compositor, client::TestWindow, wait_for};
 
 fn two_full_columns(compositor: &Compositor) -> (TestWindow, TestWindow) {
@@ -7,6 +9,10 @@ fn two_full_columns(compositor: &Compositor) -> (TestWindow, TestWindow) {
     wait_for("window a", || (compositor.focused_app()? == "test.a").then_some(()));
     let b = TestWindow::open(&compositor.wayland, "test.b", 0xff3333cc);
     wait_for("window b", || (compositor.focused_app()? == "test.b").then_some(()));
+    for w in [&a, &b] {
+        wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    }
+    compositor.wait_still();
     (a, b)
 }
 
@@ -54,4 +60,22 @@ fn three_finger_swipes_move_between_workspaces() {
     compositor.replay("three-finger-down.jsonl");
     assert_eq!(compositor.active_workspace(), 0);
     assert_eq!(compositor.focused_app().as_deref(), Some("test.b"));
+}
+
+#[test]
+fn the_app_under_a_swipe_gets_cancel_and_nothing_after() {
+    let compositor = Compositor::start("1520x952");
+    let (_a, b) = two_full_columns(&compositor);
+
+    compositor.replay("three-finger-left.jsonl");
+    let log = &b.touch;
+    wait_for("cancel", || (log.cancels.load(Ordering::Relaxed) == 1).then_some(()));
+    assert_eq!(log.downs.load(Ordering::Relaxed), 3);
+    assert_eq!(log.ups.load(Ordering::Relaxed), 0, "lifts after the takeover belong to the shell");
+    let motions = log.motions.load(Ordering::Relaxed);
+
+    compositor.replay("tap-top-left.jsonl");
+    wait_for("tap", || (log.ups.load(Ordering::Relaxed) == 1).then_some(()));
+    assert_eq!(log.cancels.load(Ordering::Relaxed), 1);
+    assert!(log.motions.load(Ordering::Relaxed) >= motions);
 }
