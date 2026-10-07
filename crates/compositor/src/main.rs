@@ -14,6 +14,8 @@ mod render;
 mod ribbon;
 mod screenshot;
 mod shell;
+mod strip;
+mod text;
 mod state;
 mod winit;
 

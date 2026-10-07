@@ -1,0 +1,72 @@
+use cosmic_text::{Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, SwashCache};
+use smithay::{
+    backend::{
+        allocator::Fourcc,
+        renderer::element::memory::MemoryRenderBuffer,
+    },
+    utils::{Logical, Size, Transform},
+};
+
+/// Shapes and rasterizes shell text (strip, control center, later the OSK) with system fonts.
+pub struct Text {
+    fonts: FontSystem,
+    cache: SwashCache,
+}
+
+impl Default for Text {
+    fn default() -> Self {
+        Self { fonts: FontSystem::new(), cache: SwashCache::new() }
+    }
+}
+
+/// A piece of text rendered into a buffer, redrawn only when its text, size or scale changes.
+pub struct Label {
+    key: (String, u32, u64),
+    pub buffer: MemoryRenderBuffer,
+    pub size: Size<i32, Logical>,
+}
+
+impl Text {
+    /// `size` is the font size in logical pixels; the buffer is drawn at `scale` for sharpness.
+    pub fn label(&mut self, slot: &mut Option<Label>, text: &str, size: f32, color: [u8; 4], scale: f64) {
+        let key = (text.to_owned(), u32::from_le_bytes(color), (size as f64 * scale * 100.0) as u64);
+        if slot.as_ref().is_some_and(|l| l.key == key) {
+            return;
+        }
+        let px = size * scale as f32;
+        let mut buffer = Buffer::new(&mut self.fonts, Metrics::new(px, (px * 1.25).ceil()));
+        buffer.set_size(None, None);
+        buffer.set_text(text, &Attrs::new().family(Family::SansSerif), Shaping::Advanced, None);
+        buffer.shape_until_scroll(&mut self.fonts, false);
+        let (w, lines) = buffer.layout_runs().fold((0.0f32, 0), |(w, n), run| (w.max(run.line_w), n + 1));
+        let width = (w.ceil() as i32).max(1);
+        let height = ((lines.max(1) as f32 * (px * 1.25).ceil()) as i32).max(1);
+
+        let mut pixels = vec![0u8; (width * height * 4) as usize];
+        let [r, g, b, a] = color;
+        buffer.draw(&mut self.fonts, &mut self.cache, Color::rgba(r, g, b, a), |x, y, w, h, c| {
+            for dy in 0..h as i32 {
+                for dx in 0..w as i32 {
+                    let (px_x, px_y) = (x + dx, y + dy);
+                    if px_x < 0 || px_y < 0 || px_x >= width || px_y >= height {
+                        continue;
+                    }
+                    let i = ((px_y * width + px_x) * 4) as usize;
+                    let alpha = c.a() as u32;
+                    if alpha <= pixels[i + 3] as u32 {
+                        continue;
+                    }
+                    // Argb8888 is B, G, R, A in memory, premultiplied.
+                    pixels[i] = (c.b() as u32 * alpha / 255) as u8;
+                    pixels[i + 1] = (c.g() as u32 * alpha / 255) as u8;
+                    pixels[i + 2] = (c.r() as u32 * alpha / 255) as u8;
+                    pixels[i + 3] = alpha as u8;
+                }
+            }
+        });
+
+        let logical = Size::from(((width as f64 / scale).round() as i32, (height as f64 / scale).round() as i32));
+        let buffer = MemoryRenderBuffer::from_slice(&pixels, Fourcc::Argb8888, (width, height), 1, Transform::Normal, None);
+        *slot = Some(Label { key, buffer, size: logical });
+    }
+}

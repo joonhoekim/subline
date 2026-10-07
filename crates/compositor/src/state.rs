@@ -72,6 +72,7 @@ pub struct Subline {
     pub camera: Camera,
     pub shell_touch: Option<crate::overview::ShellTouch>,
     pub dock: crate::dock::Dock,
+    pub strip: crate::strip::Strip,
     pub dock_slot: Option<(u32, Point<f64, Logical>)>,
     pub edge: Option<(subline_gesture::Edge, f64)>,
     pub edge_held: bool,
@@ -128,6 +129,7 @@ impl Subline {
             camera: Camera::default(),
             shell_touch: None,
             dock: Default::default(),
+            strip: Default::default(),
             dock_slot: None,
             edge: None,
             edge_held: false,
@@ -197,11 +199,15 @@ impl Subline {
         let view = self.space.output_geometry(&output).unwrap();
         let (long, short) = PANEL_MM;
         self.recognizer.config.screen_mm = if view.size.w >= view.size.h { (long, short) } else { (short, long) };
+        let top = self.strip_reserve();
         let placements: Vec<_> = self
             .ribbon
-            .arrange(view.size.w, view.size.h)
+            .arrange(view.size.w, view.size.h - top)
             .into_iter()
-            .map(|(w, p)| (w.clone(), p))
+            .map(|(w, mut p)| {
+                p.y = p.y * view.size.h / (view.size.h - top) + top;
+                (w.clone(), p)
+            })
             .collect();
         let active = self.ribbon.active_window().cloned();
         let ws = self.ribbon.active_workspace();

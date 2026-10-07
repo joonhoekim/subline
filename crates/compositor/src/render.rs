@@ -5,6 +5,7 @@ use smithay::{
         ImportAll, ImportMem, Renderer,
         element::{
             AsRenderElements, Kind,
+            memory::MemoryRenderBufferRenderElement,
             solid::{SolidColorBuffer, SolidColorRenderElement},
             surface::WaylandSurfaceRenderElement,
             utils::RescaleRenderElement,
@@ -20,6 +21,7 @@ smithay::backend::renderer::element::render_elements! {
     pub ShellElement<R> where R: ImportAll + ImportMem;
     Window = RescaleRenderElement<WaylandSurfaceRenderElement<R>>,
     Solid = SolidColorRenderElement,
+    Memory = MemoryRenderBufferRenderElement<R>,
 }
 
 pub const CLEAR: [f32; 4] = [0.05, 0.05, 0.05, 1.0];
@@ -87,13 +89,13 @@ impl Subline {
     pub fn render_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
         R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + 'static,
+        R::TextureId: Clone + Send + 'static,
     {
         let Some(view) = self.space.outputs().next().and_then(|o| self.space.output_geometry(o)) else {
             return Vec::new();
         };
-        let mut elements: Vec<ShellElement<R>> =
-            self.indicator_elements(scale).into_iter().map(ShellElement::Solid).collect();
+        let mut elements = self.strip_elements(renderer, scale);
+        elements.extend(self.indicator_elements(scale).into_iter().map(ShellElement::Solid));
         elements.extend(self.dock_elements(scale).into_iter().map(ShellElement::Solid));
         elements.extend(self.handle_element(scale).map(ShellElement::Solid));
 
