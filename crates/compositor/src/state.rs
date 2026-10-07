@@ -177,11 +177,29 @@ impl Subline {
         self.seat.get_keyboard().unwrap()
     }
 
+    /// The window whose column holds `pos`. Client-drawn shadows reach into neighboring columns
+    /// and some clients take input there, so only the content geometry counts.
+    pub fn window_at(&self, pos: Point<f64, Logical>) -> Option<Window> {
+        self.space
+            .elements()
+            .rev()
+            .find(|w| self.space.element_geometry(w).is_some_and(|g| g.to_f64().contains(pos)))
+            .cloned()
+    }
+
     pub fn surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
-        self.space.element_under(pos).and_then(|(window, location)| {
+        let origin = |w: &Window| self.space.element_location(w).map(|l| l - w.geometry().loc);
+        // Popups may lie outside their window's column.
+        let popup = self.space.elements().rev().find_map(|w| {
+            let o = origin(w)?;
+            w.surface_under(pos - o.to_f64(), WindowSurfaceType::POPUP).map(|(s, p)| (s, (p + o).to_f64()))
+        });
+        popup.or_else(|| {
+            let window = self.window_at(pos)?;
+            let o = origin(&window)?;
             window
-                .surface_under(pos - location.to_f64(), WindowSurfaceType::ALL)
-                .map(|(s, p)| (s, (p + location).to_f64()))
+                .surface_under(pos - o.to_f64(), WindowSurfaceType::TOPLEVEL | WindowSurfaceType::SUBSURFACE)
+                .map(|(s, p)| (s, (p + o).to_f64()))
         })
     }
 

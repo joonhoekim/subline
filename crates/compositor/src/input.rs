@@ -187,8 +187,7 @@ impl Subline {
     }
 
     fn focus_at(&mut self, pos: Point<f64, Logical>) {
-        if let Some((window, _)) = self.space.element_under(pos) {
-            let window = window.clone();
+        if let Some(window) = self.window_at(pos) {
             if self.ribbon.focus_window(&window) {
                 self.relayout();
             }

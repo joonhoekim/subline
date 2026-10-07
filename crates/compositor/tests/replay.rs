@@ -30,3 +30,22 @@ fn replayed_taps_move_focus_between_columns() {
     compositor.replay("tap-top-left.jsonl");
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
 }
+
+#[test]
+fn a_neighbor_shadow_does_not_take_the_touch() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let a = TestWindow::open(&compositor.wayland, "test.a", 0xffcc3333);
+    wait_for("window a", || (compositor.focused_app()? == "test.a").then_some(()));
+    let b = TestWindow::open_with_shadow(&compositor.wayland, "test.b", 0xff3333cc, 32);
+    wait_for("window b", || (compositor.focused_app()? == "test.b").then_some(()));
+    for w in [&a, &b] {
+        wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    }
+    compositor.action(subline_ipc::Action::FocusColumnLeft);
+    compositor.wait_still();
+
+    // b's shadow reaches 32 px into a's column at its right edge.
+    compositor.replay_finger(&[(0, 0.995, 0.5)]);
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
+    assert_eq!(b.touch.downs.load(Ordering::Relaxed), 0, "b never saw the touch");
+}

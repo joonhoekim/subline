@@ -105,7 +105,7 @@ impl Subline {
         let view = self.space.outputs().next().and_then(|o| self.space.output_geometry(o))?;
         let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
         let world = center + (pos - center).downscale(self.camera.zoom(Instant::now()));
-        self.space.element_under(world).map(|(w, _)| w.clone())
+        self.window_at(world)
     }
 
     fn px_per_mm(&self) -> f64 {

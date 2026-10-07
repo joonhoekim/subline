@@ -18,7 +18,7 @@ use smithay_client_toolkit::{
     shell::{
         WaylandSurface,
         xdg::{
-            XdgShell,
+            XdgShell, XdgSurface,
             window::{Window, WindowConfigure, WindowDecorations, WindowHandler},
         },
     },
@@ -48,12 +48,18 @@ pub struct TestWindow {
 
 impl TestWindow {
     pub fn open(wayland_socket: &Path, app_id: &str, color: u32) -> Self {
+        Self::open_with_shadow(wayland_socket, app_id, color, 0)
+    }
+
+    /// Like weston-terminal: the buffer extends `shadow` px beyond the window geometry on every
+    /// side and the default input region covers all of it.
+    pub fn open_with_shadow(wayland_socket: &Path, app_id: &str, color: u32, shadow: i32) -> Self {
         let stream = UnixStream::connect(wayland_socket).expect("connect to subline");
         let drawn_width = Arc::new(AtomicU32::new(0));
         let touch = Arc::new(TouchLog::default());
         let stop = Arc::new(AtomicBool::new(false));
         let (app_id, width, log, stop2) = (app_id.to_owned(), drawn_width.clone(), touch.clone(), stop.clone());
-        let thread = std::thread::spawn(move || run(stream, &app_id, color, width, log, stop2));
+        let thread = std::thread::spawn(move || run(stream, &app_id, color, shadow, width, log, stop2));
         Self { drawn_width, touch, stop, thread: Some(thread) }
     }
 }
@@ -77,6 +83,7 @@ struct State {
     pool: SlotPool,
     window: Window,
     color: u32,
+    shadow: i32,
     drawn_width: Arc<AtomicU32>,
 }
 
@@ -84,6 +91,7 @@ fn run(
     stream: UnixStream,
     app_id: &str,
     color: u32,
+    shadow: i32,
     drawn_width: Arc<AtomicU32>,
     touch: Arc<TouchLog>,
     stop: Arc<AtomicBool>,
@@ -107,6 +115,7 @@ fn run(
         shm,
         window,
         color,
+        shadow,
         drawn_width,
     };
     while !stop.load(Ordering::Relaxed) {
@@ -126,16 +135,18 @@ fn run(
 
 impl State {
     fn draw(&mut self, width: u32, height: u32) {
-        let (buffer, canvas) = self
-            .pool
-            .create_buffer(width as i32, height as i32, width as i32 * 4, wl_shm::Format::Argb8888)
-            .unwrap();
+        let m = self.shadow;
+        let (bw, bh) = (width as i32 + 2 * m, height as i32 + 2 * m);
+        let (buffer, canvas) = self.pool.create_buffer(bw, bh, bw * 4, wl_shm::Format::Argb8888).unwrap();
         for px in canvas.chunks_exact_mut(4) {
             px.copy_from_slice(&self.color.to_le_bytes());
         }
         let surface = self.window.wl_surface();
         buffer.attach_to(surface).unwrap();
-        surface.damage_buffer(0, 0, width as i32, height as i32);
+        surface.damage_buffer(0, 0, bw, bh);
+        if m > 0 {
+            self.window.set_window_geometry(m as u32, m as u32, width, height);
+        }
         self.window.commit();
         self.drawn_width.store(width, Ordering::Relaxed);
     }

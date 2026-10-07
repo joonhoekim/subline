@@ -116,6 +116,11 @@ impl Recognizer {
         }
     }
 
+    /// Slots currently down, for diagnostics.
+    pub fn fingers(&self) -> Vec<u32> {
+        self.fingers.keys().copied().collect()
+    }
+
     pub fn is_swiping(&self) -> bool {
         matches!(self.state, State::Swiping { .. })
     }

@@ -133,7 +133,6 @@ fn app_color(app_id: Option<&str>) -> [f32; 4] {
 impl Subline {
     /// Touches that start on the dock are the dock's; any other touch closes a dock shown over
     /// the ribbon and goes on to the app.
-    // TODO(미결): 4장 does not say how a dock shown over the ribbon goes away; a touch elsewhere does.
     pub fn dock_claims(&mut self, event: subline_gesture::TouchEvent) -> bool {
         use subline_gesture::TouchEvent;
         match event {
@@ -156,6 +155,18 @@ impl Subline {
     pub fn dock_touch(&mut self, event: subline_gesture::TouchEvent) {
         use subline_gesture::TouchEvent;
         match event {
+            // Swiping the dock down puts it away (4장).
+            TouchEvent::Motion { x, y, .. } => {
+                let (Some(pos), Some((_, start))) = (self.denormalized(x, y), self.dock_slot) else { return };
+                let threshold = 2.0 * self.recognizer.config.move_threshold_mm * self.extent(subline_gesture::Axis::Vertical)
+                    / self.recognizer.config.screen_mm.1;
+                if pos.y - start.y > threshold {
+                    self.dock_slot = None;
+                    if self.shell.view == View::Ribbon {
+                        self.shell.dock = false;
+                    }
+                }
+            }
             TouchEvent::Up { .. } => {
                 let Some((_, pos)) = self.dock_slot.take() else { return };
                 if let Some(Some(window)) = self.dock_window_at(pos) {
