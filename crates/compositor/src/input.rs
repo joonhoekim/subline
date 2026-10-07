@@ -1,7 +1,7 @@
 use smithay::{
     backend::input::{
-        AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent, KeyState,
-        KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, TouchEvent,
+        AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent, InputTime, KeyState,
+        KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, TouchEvent as _, TouchSlot,
     },
     input::{
         keyboard::FilterResult,
@@ -10,6 +10,8 @@ use smithay::{
     },
     utils::{Logical, Point, SERIAL_COUNTER},
 };
+
+use subline_gesture::TouchEvent;
 
 use crate::{action::shortcut, state::Subline};
 
@@ -65,44 +67,18 @@ impl Subline {
                 pointer.frame(self);
             }
             InputEvent::TouchDown { event } => {
-                let Some(pos) = self.output_position(&event) else {
-                    return;
-                };
-                self.focus_at(pos);
-                let under = self.surface_under(pos);
-                let touch = self.seat.get_touch().unwrap();
-                touch.down(
-                    self,
-                    under,
-                    &DownEvent {
-                        slot: event.slot(),
-                        location: pos,
-                        serial: SERIAL_COUNTER.next_serial(),
-                        time: event.time(),
-                    },
-                );
+                let (x, y) = Self::normalized(&event);
+                self.on_touch(event.time().micros(), TouchEvent::Down { slot: slot_id(event.slot()), x, y });
             }
             InputEvent::TouchMotion { event } => {
-                let Some(pos) = self.output_position(&event) else {
-                    return;
-                };
-                let under = self.surface_under(pos);
-                let touch = self.seat.get_touch().unwrap();
-                touch.motion(
-                    self,
-                    under,
-                    &TouchMotionEvent { slot: event.slot(), location: pos, time: event.time() },
-                );
+                let (x, y) = Self::normalized(&event);
+                self.on_touch(event.time().micros(), TouchEvent::Motion { slot: slot_id(event.slot()), x, y });
             }
             InputEvent::TouchUp { event } => {
-                let touch = self.seat.get_touch().unwrap();
-                touch.up(
-                    self,
-                    &UpEvent { slot: event.slot(), serial: SERIAL_COUNTER.next_serial(), time: event.time() },
-                );
+                self.on_touch(event.time().micros(), TouchEvent::Up { slot: slot_id(event.slot()) });
             }
-            InputEvent::TouchFrame { .. } => self.seat.get_touch().unwrap().frame(self),
-            InputEvent::TouchCancel { .. } => self.seat.get_touch().unwrap().cancel(self),
+            InputEvent::TouchFrame { event } => self.on_touch(event.time().micros(), TouchEvent::Frame),
+            InputEvent::TouchCancel { event } => self.on_touch(event.time().micros(), TouchEvent::Cancel),
             _ => {}
         }
     }
@@ -145,6 +121,49 @@ impl Subline {
         Some(event.position_transformed(geo.size) + geo.loc.to_f64())
     }
 
+    /// Every touch, live or replayed from a trace, enters here.
+    pub fn on_touch(&mut self, t_us: u64, event: TouchEvent) {
+        let time = InputTime::from_micros(t_us);
+        let touch = self.seat.get_touch().unwrap();
+        match event {
+            TouchEvent::Down { slot, x, y } => {
+                let Some(pos) = self.denormalized(x, y) else {
+                    return;
+                };
+                self.focus_at(pos);
+                let under = self.surface_under(pos);
+                touch.down(
+                    self,
+                    under,
+                    &DownEvent { slot: Some(slot).into(), location: pos, serial: SERIAL_COUNTER.next_serial(), time },
+                );
+            }
+            TouchEvent::Motion { slot, x, y } => {
+                let Some(pos) = self.denormalized(x, y) else {
+                    return;
+                };
+                let under = self.surface_under(pos);
+                touch.motion(self, under, &TouchMotionEvent { slot: Some(slot).into(), location: pos, time });
+            }
+            TouchEvent::Up { slot } => {
+                touch.up(self, &UpEvent { slot: Some(slot).into(), serial: SERIAL_COUNTER.next_serial(), time });
+            }
+            TouchEvent::Frame => touch.frame(self),
+            TouchEvent::Cancel => touch.cancel(self),
+        }
+    }
+
+    // TODO(P5): map through the output rotation; for now device axes are output axes.
+    fn normalized<E: AbsolutePositionEvent<I>, I: InputBackend>(event: &E) -> (f64, f64) {
+        (event.x_transformed(1), event.y_transformed(1))
+    }
+
+    fn denormalized(&self, x: f64, y: f64) -> Option<Point<f64, Logical>> {
+        let output = self.space.outputs().next()?;
+        let geo = self.space.output_geometry(output)?;
+        Some(geo.loc.to_f64() + Point::from((x * geo.size.w as f64, y * geo.size.h as f64)))
+    }
+
     fn focus_at(&mut self, pos: Point<f64, Logical>) {
         if let Some((window, _)) = self.space.element_under(pos) {
             let window = window.clone();
@@ -153,4 +172,8 @@ impl Subline {
             }
         }
     }
+}
+
+fn slot_id(slot: TouchSlot) -> u32 {
+    i32::from(slot).max(0) as u32
 }

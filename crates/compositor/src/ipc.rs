@@ -111,6 +111,13 @@ impl Subline {
                 Ok(Response::Handled)
             }
             Request::Screenshot { path } => self.screenshot(&path).map(|()| Response::Handled),
+            Request::Replay { path } => {
+                let trace = subline_gesture::Trace::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+                for timed in trace.events {
+                    self.on_touch(timed.t_us, timed.event);
+                }
+                Ok(Response::Handled)
+            }
             Request::EventStream => unreachable!("handled by the connection"),
         }
     }

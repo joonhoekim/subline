@@ -4,6 +4,7 @@ mod headless;
 mod input;
 mod ipc;
 mod msg;
+mod record;
 mod ribbon;
 mod screenshot;
 mod state;
@@ -15,8 +16,10 @@ use crate::{ipc::IpcServer, state::Subline};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().map(String::as_str) == Some("msg") {
-        return msg::run(&args[1..]);
+    match args.first().map(String::as_str) {
+        Some("msg") => return msg::run(&args[1..]),
+        Some("record") => return record::run(&args[1..]),
+        _ => {}
     }
     let headless = match args.first().and_then(|a| a.strip_prefix("--headless")) {
         Some("") => Some((1520, 952)),

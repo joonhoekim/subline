@@ -17,6 +17,7 @@ pub enum Request {
     State,
     Action(Action),
     Screenshot { path: PathBuf },
+    Replay { path: PathBuf },
     EventStream,
 }
 
