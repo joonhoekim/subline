@@ -68,14 +68,14 @@ impl Subline {
             }
             InputEvent::TouchDown { event } => {
                 let (x, y) = Self::normalized(&event);
-                self.on_touch(event.time().micros(), TouchEvent::Down { slot: slot_id(event.slot()), x, y });
+                self.on_backend_touch(event.time().micros(), TouchEvent::Down { slot: slot_id(event.slot()), x, y });
             }
             InputEvent::TouchMotion { event } => {
                 let (x, y) = Self::normalized(&event);
-                self.on_touch(event.time().micros(), TouchEvent::Motion { slot: slot_id(event.slot()), x, y });
+                self.on_backend_touch(event.time().micros(), TouchEvent::Motion { slot: slot_id(event.slot()), x, y });
             }
             InputEvent::TouchUp { event } => {
-                self.on_touch(event.time().micros(), TouchEvent::Up { slot: slot_id(event.slot()) });
+                self.on_backend_touch(event.time().micros(), TouchEvent::Up { slot: slot_id(event.slot()) });
             }
             InputEvent::TouchFrame { event } => self.on_touch(event.time().micros(), TouchEvent::Frame),
             InputEvent::TouchCancel { event } => self.on_touch(event.time().micros(), TouchEvent::Cancel),
@@ -119,6 +119,13 @@ impl Subline {
         let output = self.space.outputs().next()?;
         let geo = self.space.output_geometry(output)?;
         Some(event.position_transformed(geo.size) + geo.loc.to_f64())
+    }
+
+    fn on_backend_touch(&mut self, t_us: u64, event: TouchEvent) {
+        self.on_touch(t_us, event);
+        if self.synthesize_touch_frames {
+            self.on_touch(t_us, TouchEvent::Frame);
+        }
     }
 
     pub fn forward_touch(&mut self, t_us: u64, event: TouchEvent) {
