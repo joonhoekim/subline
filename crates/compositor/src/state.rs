@@ -60,6 +60,7 @@ pub struct Subline {
     /// smithay's winit backend sends no touch frames and scales touch-down y by the window
     /// width (backend/winit/mod.rs), so frames are synthesized and positions taken from pixels.
     pub winit_touch: bool,
+    pub winit_lifted: Vec<u32>,
     pub drag: Option<Drag>,
     pub indicator: Indicator,
     pub motion: (Motion, Motion),
@@ -107,6 +108,7 @@ impl Subline {
             recognizer: Recognizer::new(Default::default()),
             touch_rotation: TouchRotation::Normal,
             winit_touch: false,
+            winit_lifted: Vec::new(),
             drag: None,
             indicator: Indicator::default(),
             motion: (Motion::Still, Motion::Still),

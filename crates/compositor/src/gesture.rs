@@ -61,6 +61,9 @@ impl Subline {
     /// Every touch, live or replayed from a trace, enters here in device coordinates.
     pub fn on_touch(&mut self, t_us: u64, event: TouchEvent) {
         let event = self.touch_rotation.to_screen(event);
+        if event == TouchEvent::Cancel {
+            tracing::debug!(t_us, swiping = self.recognizer.is_swiping(), "touch cancelled by the backend");
+        }
         for output in self.recognizer.handle(t_us, event) {
             match output {
                 Output::Forward(event) => self.forward_touch(t_us, event),

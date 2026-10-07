@@ -75,10 +75,23 @@ impl Subline {
                 self.on_backend_touch(event.time().micros(), TouchEvent::Motion { slot: slot_id(event.slot()), x, y });
             }
             InputEvent::TouchUp { event } => {
-                self.on_backend_touch(event.time().micros(), TouchEvent::Up { slot: slot_id(event.slot()) });
+                let slot = slot_id(event.slot());
+                if self.winit_touch {
+                    self.winit_lifted.push(slot);
+                }
+                self.on_backend_touch(event.time().micros(), TouchEvent::Up { slot });
             }
             InputEvent::TouchFrame { event } => self.on_touch(event.time().micros(), TouchEvent::Frame),
-            InputEvent::TouchCancel { event } => self.on_touch(event.time().micros(), TouchEvent::Cancel),
+            InputEvent::TouchCancel { event } => {
+                // winit follows every lift with a pointer-leave, which smithay turns into a cancel.
+                let slot = slot_id(event.slot());
+                if let Some(i) = self.winit_lifted.iter().position(|&s| s == slot) {
+                    self.winit_lifted.swap_remove(i);
+                } else {
+                    self.winit_lifted.clear();
+                    self.on_touch(event.time().micros(), TouchEvent::Cancel);
+                }
+            }
             _ => {}
         }
     }
