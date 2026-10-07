@@ -33,3 +33,7 @@ features = [
     "wayland_frontend",
     "desktop",
 ]
+
+[dev-dependencies]
+smithay-client-toolkit = { version = "0.21", default-features = false }
+wayland-client = "0.31"

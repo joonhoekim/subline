@@ -1,0 +1,5 @@
+{"subline_trace":1,"device":"NVTCapacitiveTouchScreen","size_mm":null,"note":"tap-top-left; landscape, bottom port up: screen (x, y) = (1 - native y, native x)"}
+{"t_us":0,"type":"down","slot":0,"x":0.07247899159663866,"y":0.9796052631578948}
+{"t_us":0,"type":"frame"}
+{"t_us":391341,"type":"up","slot":0}
+{"t_us":391341,"type":"frame"}

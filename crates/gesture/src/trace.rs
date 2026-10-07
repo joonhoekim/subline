@@ -29,6 +29,8 @@ pub struct TraceHeader {
     pub subline_trace: u32,
     pub device: String,
     pub size_mm: Option<(f64, f64)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -80,7 +82,7 @@ mod tests {
     #[test]
     fn round_trip() {
         let trace = Trace {
-            header: TraceHeader { subline_trace: 1, device: "test".into(), size_mm: Some((118.0, 189.0)) },
+            header: TraceHeader { subline_trace: 1, device: "test".into(), size_mm: Some((118.0, 189.0)), note: None },
             events: vec![
                 Timed { t_us: 0, event: TouchEvent::Down { slot: 0, x: 0.1, y: 0.2 } },
                 Timed { t_us: 0, event: TouchEvent::Frame },

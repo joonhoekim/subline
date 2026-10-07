@@ -55,7 +55,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         Some(path) => li.path_add_device(path).ok_or_else(|| format!("cannot open {path}"))?,
         None => find_touchscreen(&mut li).ok_or("no touchscreen under /dev/input")?,
     };
-    let header = TraceHeader { subline_trace: TraceHeader::VERSION, device: device.name().into(), size_mm: device.size() };
+    let header = TraceHeader { subline_trace: TraceHeader::VERSION, device: device.name().into(), size_mm: device.size(), note: None };
     eprintln!("recording {} (size {:?} mm) to {out}", header.device, header.size_mm);
 
     let mut file = BufWriter::new(File::create(out)?);

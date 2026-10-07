@@ -1535,6 +1535,7 @@ dependencies = [
  "png",
  "serde_json",
  "smithay",
+ "smithay-client-toolkit",
  "subline-config",
  "subline-gesture",
  "subline-hangul",
@@ -1542,6 +1543,7 @@ dependencies = [
  "subline-osk-layout",
  "tracing",
  "tracing-subscriber",
+ "wayland-client",
 ]
 
 [[package]]

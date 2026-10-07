@@ -1,0 +1,102 @@
+#![allow(dead_code)]
+
+pub mod client;
+
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    sync::atomic::{AtomicU32, Ordering},
+    time::{Duration, Instant},
+};
+
+use subline_ipc::{Action, Request, Response, ShellState, Socket};
+
+/// A `subline --headless` process with its own XDG_RUNTIME_DIR.
+pub struct Compositor {
+    child: Child,
+    dir: PathBuf,
+    pub wayland: PathBuf,
+    pub ipc: PathBuf,
+}
+
+impl Compositor {
+    pub fn start(size: &str) -> Self {
+        static N: AtomicU32 = AtomicU32::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "subline-test-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let child = Command::new(env!("CARGO_BIN_EXE_subline"))
+            .arg(format!("--headless={size}"))
+            .env("XDG_RUNTIME_DIR", &dir)
+            .env_remove("WAYLAND_DISPLAY")
+            .env_remove(subline_ipc::SOCKET_ENV)
+            .env("RUST_LOG", "warn")
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut compositor = Self { child, dir, wayland: PathBuf::new(), ipc: PathBuf::new() };
+        let (wayland, ipc) = wait_for("sockets", || {
+            let names: Vec<_> = fs::read_dir(&compositor.dir).ok()?.filter_map(|e| Some(e.ok()?.path())).collect();
+            let find = |pred: &dyn Fn(&str) -> bool| {
+                names.iter().find(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(pred)).cloned()
+            };
+            Some((
+                find(&|n| n.starts_with("wayland-") && !n.ends_with(".lock"))?,
+                find(&|n| n.starts_with("subline.") && n.ends_with(".sock"))?,
+            ))
+        });
+        compositor.wayland = wayland;
+        compositor.ipc = ipc;
+        compositor
+    }
+
+    pub fn send(&self, request: Request) -> Response {
+        Socket::connect_to(&self.ipc).unwrap().send(&request).unwrap().unwrap()
+    }
+
+    pub fn state(&self) -> ShellState {
+        match self.send(Request::State) {
+            Response::State(state) => state,
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    pub fn action(&self, action: Action) {
+        self.send(Request::Action(action));
+    }
+
+    pub fn replay(&self, trace: &str) {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/traces").join(trace);
+        self.send(Request::Replay { path });
+    }
+
+    pub fn focused_app(&self) -> Option<String> {
+        let state = self.state();
+        let id = state.focused_window?;
+        state.workspaces.iter().flat_map(|w| &w.columns).find(|c| c.window.id == id)?.window.app_id.clone()
+    }
+}
+
+impl Drop for Compositor {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+pub fn wait_for<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Some(v) = f() {
+            return v;
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
