@@ -58,3 +58,13 @@ fn recorded_taps_stay_with_the_app() {
         }
     }
 }
+
+#[test]
+fn recorded_peeks_spring_back() {
+    for name in ["peek-left-hold.jsonl", "peek-left-reverse.jsonl"] {
+        let (axis, _, projection, cancelled) = swipe(name);
+        assert!(cancelled, "{name}");
+        assert_eq!(axis, Axis::Horizontal, "{name}");
+        assert!(projection.abs() < Config::default().commit_fraction, "{name}: projection {projection}");
+    }
+}

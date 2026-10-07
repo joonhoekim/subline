@@ -24,6 +24,21 @@ fn three_finger_swipes_move_between_columns() {
 }
 
 #[test]
+fn peeks_spring_back_without_moving() {
+    let compositor = Compositor::start("1520x952");
+    let _windows = two_full_columns(&compositor);
+    compositor.action(subline_ipc::Action::FocusColumnLeft);
+    compositor.wait_still();
+
+    for trace in ["peek-left-hold.jsonl", "peek-left-reverse.jsonl"] {
+        compositor.replay(trace);
+        assert_eq!(compositor.focused_app().as_deref(), Some("test.a"), "{trace}");
+        assert!(compositor.state().animating, "{trace}: springs back from where the fingers let go");
+        compositor.wait_still();
+    }
+}
+
+#[test]
 fn three_finger_swipes_move_between_workspaces() {
     let compositor = Compositor::start("1520x952");
     let _windows = two_full_columns(&compositor);

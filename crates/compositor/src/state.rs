@@ -57,8 +57,9 @@ pub struct Subline {
 
     pub recognizer: Recognizer,
     pub touch_rotation: TouchRotation,
-    /// For backends that never send touch frames (winit): close every touch event with one.
-    pub synthesize_touch_frames: bool,
+    /// smithay's winit backend sends no touch frames and scales touch-down y by the window
+    /// width (backend/winit/mod.rs), so frames are synthesized and positions taken from pixels.
+    pub winit_touch: bool,
     pub drag: Option<Drag>,
     pub indicator: Indicator,
     pub motion: (Motion, Motion),
@@ -105,7 +106,7 @@ impl Subline {
             last_focus: None,
             recognizer: Recognizer::new(Default::default()),
             touch_rotation: TouchRotation::Normal,
-            synthesize_touch_frames: false,
+            winit_touch: false,
             drag: None,
             indicator: Indicator::default(),
             motion: (Motion::Still, Motion::Still),

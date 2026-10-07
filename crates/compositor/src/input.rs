@@ -67,11 +67,11 @@ impl Subline {
                 pointer.frame(self);
             }
             InputEvent::TouchDown { event } => {
-                let (x, y) = Self::normalized(&event);
+                let (x, y) = self.normalized(&event);
                 self.on_backend_touch(event.time().micros(), TouchEvent::Down { slot: slot_id(event.slot()), x, y });
             }
             InputEvent::TouchMotion { event } => {
-                let (x, y) = Self::normalized(&event);
+                let (x, y) = self.normalized(&event);
                 self.on_backend_touch(event.time().micros(), TouchEvent::Motion { slot: slot_id(event.slot()), x, y });
             }
             InputEvent::TouchUp { event } => {
@@ -123,7 +123,7 @@ impl Subline {
 
     fn on_backend_touch(&mut self, t_us: u64, event: TouchEvent) {
         self.on_touch(t_us, event);
-        if self.synthesize_touch_frames {
+        if self.winit_touch {
             self.on_touch(t_us, TouchEvent::Frame);
         }
     }
@@ -159,8 +159,12 @@ impl Subline {
         }
     }
 
-    fn normalized<E: AbsolutePositionEvent<I>, I: InputBackend>(event: &E) -> (f64, f64) {
-        (event.x_transformed(1), event.y_transformed(1))
+    fn normalized<E: AbsolutePositionEvent<I>, I: InputBackend>(&self, event: &E) -> (f64, f64) {
+        let mode = self.space.outputs().next().and_then(|o| o.current_mode());
+        match mode {
+            Some(mode) if self.winit_touch => (event.x() / mode.size.w as f64, event.y() / mode.size.h as f64),
+            _ => (event.x_transformed(1), event.y_transformed(1)),
+        }
     }
 
     fn denormalized(&self, x: f64, y: f64) -> Option<Point<f64, Logical>> {
