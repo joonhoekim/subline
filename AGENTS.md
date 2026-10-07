@@ -14,7 +14,12 @@
 - 빌드는 네이티브(aarch64, cargo 1.95). `cargo build`, `cargo test`.
 - 중첩 실행: GNOME 세션(`wayland-0`) 안에 winit 창으로 띄운다.
   `WAYLAND_DISPLAY=wayland-0 XDG_RUNTIME_DIR=/run/user/1000 ./target/debug/subline`.
-  화면을 봐야 하는 시험 전에는 사람을 부르고 10초쯤 기다린다(Windows 쪽 `nautice.cmd`가 없으면 채팅으로 알린다).
+  사람이 화면을 보거나 입력해야 하는 시험은 이 순서로 한다.
+  1. 사전 조건을 먼저 확인하고, 모자라면 한 번에 모아 요청한다: GNOME 사용자 세션(`pgrep -a gnome-shell`, GDM 로그인 화면이면 없음),
+     입력 장치(`grep ^N: /proc/bus/input/devices`), 빌드.
+  2. 실행 전에 채팅에 적는다: 무엇을 누르거나 보는지, 기대 결과, 창이 떠 있는 시간.
+  3. `nautice say -a -c both "..."`로 부르고 실행한다. 고정 시간을 기다리지 말고, 로그에 기대한 이벤트가 찍히면 끝낸다.
+  4. 결과는 로그와 대조한 표로 보여주고, 사람에게는 로그로 알 수 없는 것(보이는 모습)만 묻는다.
   GNOME이 Super 조합을 가로채므로 winit에서는 단축키의 Super(와 Super+Alt) 자리를 Alt가 대신한다(`Alt+←`, `Alt+R`).
   GNOME 세션이 로그아웃돼 있으면 winit이 `NoCompositor`로 실패한다. 키보드 시험에는 사람이 BT 키보드를 붙인다.
 - Smithay에 의존하지 않는 크레이트(gesture, hangul, osk-layout, config)는 백엔드 없이 `cargo test`로 검증한다.
