@@ -50,9 +50,11 @@ impl TouchRotation {
 
 #[derive(Debug, Clone, Copy)]
 pub struct Drag {
-    axis: Axis,
+    pub axis: Axis,
     base: f64,
     past_commit: bool,
+    /// Where a release now would move the focus: -1, 0 or 1.
+    pub landing: isize,
 }
 
 impl Subline {
@@ -68,7 +70,7 @@ impl Subline {
                     let motion = self.motion_mut(axis);
                     let base = motion.value(now);
                     *motion = Motion::Drag { offset: base };
-                    self.drag = Some(Drag { axis, base, past_commit: false });
+                    self.drag = Some(Drag { axis, base, past_commit: false, landing: 0 });
                 }
                 Output::SwipeUpdate { delta } => self.swipe_update(delta),
                 Output::SwipeEnd { delta, velocity } => self.swipe_end(delta, velocity),
@@ -86,6 +88,7 @@ impl Subline {
             *o = drag.base + offset;
         }
         let past = has_neighbor && px.abs() > step * self.recognizer.config.commit_fraction;
+        drag.landing = if past { if px < 0.0 { 1 } else { -1 } } else { 0 };
         if past != drag.past_commit {
             drag.past_commit = past;
             self.haptic("tick");

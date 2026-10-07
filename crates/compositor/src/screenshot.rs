@@ -2,29 +2,30 @@ use std::{fs::File, io::BufWriter, path::Path};
 
 use smithay::{
     backend::renderer::{Bind, damage::OutputDamageTracker, pixman::PixmanRenderer},
-    desktop::space::space_render_elements,
+    desktop::space::render_output,
     reexports::pixman::{FormatCode, Image},
     utils::Transform,
 };
 
 use crate::state::Subline;
 
+const CLEAR: [f32; 4] = [0.05, 0.05, 0.05, 1.0];
+
 impl Subline {
     /// Renders on the CPU from the clients' shm buffers, so it works the same under every backend.
-    pub fn screenshot(&self, path: &Path) -> Result<(), String> {
-        let output = self.space.outputs().next().ok_or("no output")?;
+    pub fn screenshot(&mut self, path: &Path) -> Result<(), String> {
+        let output = self.space.outputs().next().ok_or("no output")?.clone();
         let mode = output.current_mode().ok_or("output has no mode")?;
         let scale = output.current_scale().fractional_scale();
         let (w, h) = (mode.size.w as usize, mode.size.h as usize);
 
         let mut renderer = PixmanRenderer::new().map_err(|e| e.to_string())?;
         let mut image = Image::new(FormatCode::A8R8G8B8, w, h, true).map_err(|_| "pixman image")?;
+        let overlay = self.indicator_elements(scale);
         {
             let mut framebuffer = renderer.bind(&mut image).map_err(|e| e.to_string())?;
-            let elements = space_render_elements(&mut renderer, [&self.space], output, 1.0).map_err(|e| e.to_string())?;
             let mut damage = OutputDamageTracker::new(mode.size, scale, Transform::Normal);
-            damage
-                .render_output(&mut renderer, &mut framebuffer, 0, &elements, [0.05, 0.05, 0.05, 1.0])
+            render_output(&output, &mut renderer, &mut framebuffer, 1.0, 0, [&self.space], &overlay, &mut damage, CLEAR)
                 .map_err(|e| format!("{e:?}"))?;
         }
 

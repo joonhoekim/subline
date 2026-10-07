@@ -2,6 +2,7 @@ mod action;
 mod gesture;
 mod handlers;
 mod headless;
+mod indicator;
 mod input;
 mod ipc;
 mod motion;

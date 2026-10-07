@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use smithay::{
     backend::{
-        renderer::{damage::OutputDamageTracker, element::surface::WaylandSurfaceRenderElement, gles::GlesRenderer},
+        renderer::{damage::OutputDamageTracker, gles::GlesRenderer},
         winit::{self, WinitEvent},
     },
     desktop::space::render_output,
@@ -59,16 +59,17 @@ pub fn init(event_loop: &mut EventLoop<Subline>, state: &mut Subline) -> Result<
             state.tick_motion();
             let size = backend.window_size();
             let scale = output.current_scale().fractional_scale();
+            let overlay = state.indicator_elements(scale);
             {
                 let (renderer, mut framebuffer) = backend.bind().unwrap();
-                render_output::<_, WaylandSurfaceRenderElement<GlesRenderer>, _, _>(
+                render_output::<_, _, _, _>(
                     &output,
                     renderer,
                     &mut framebuffer,
                     scale as f32,
                     0,
                     [&state.space],
-                    &[],
+                    &overlay,
                     &mut damage_tracker,
                     [0.05, 0.05, 0.05, 1.0],
                 )

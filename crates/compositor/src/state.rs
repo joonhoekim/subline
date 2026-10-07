@@ -35,6 +35,7 @@ use subline_gesture::Recognizer;
 use crate::{
     action::ModKey,
     gesture::{Drag, TouchRotation},
+    indicator::Indicator,
     ipc::IpcServer,
     motion::Motion,
     ribbon::Ribbon,
@@ -57,6 +58,7 @@ pub struct Subline {
     pub recognizer: Recognizer,
     pub touch_rotation: TouchRotation,
     pub drag: Option<Drag>,
+    pub indicator: Indicator,
     pub motion: (Motion, Motion),
     settled: Option<(i32, usize)>,
 
@@ -102,6 +104,7 @@ impl Subline {
             recognizer: Recognizer::new(Default::default()),
             touch_rotation: TouchRotation::Normal,
             drag: None,
+            indicator: Indicator::default(),
             motion: (Motion::Still, Motion::Still),
             settled: None,
             compositor_state,
