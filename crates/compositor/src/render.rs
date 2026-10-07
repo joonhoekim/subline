@@ -50,13 +50,28 @@ impl Camera {
         self.target = target;
     }
 
+    /// Holds the zoom where a finger puts it.
+    pub fn drag(&mut self, zoom: f64) {
+        self.motion = Motion::Drag { offset: zoom - self.target };
+    }
+
+    pub fn is_dragged(&self) -> bool {
+        matches!(self.motion, Motion::Drag { .. })
+    }
+
+    pub fn release(&mut self, now: Instant, omega: f64) {
+        if self.is_dragged() {
+            self.motion.release(0.0, now, omega);
+        }
+    }
+
     pub fn tick(&mut self, now: Instant) -> bool {
         // A thousandth of the zoom is well under a pixel at this panel's size.
         self.motion.tick(now, 0.001)
     }
 
     pub fn is_moving(&self) -> bool {
-        self.motion.is_moving()
+        matches!(self.motion, Motion::Spring { .. })
     }
 }
 
@@ -96,7 +111,7 @@ impl Subline {
             }
         }
 
-        if self.shell.view != View::Ribbon || self.camera.is_moving() {
+        if self.shell.view != View::Ribbon || zoom < 0.999 {
             let backdrop = &mut self.camera.backdrop;
             backdrop.update(view.size, SHELL_BACKDROP);
             elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(

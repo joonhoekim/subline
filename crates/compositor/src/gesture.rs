@@ -88,16 +88,36 @@ impl Subline {
                 }
                 Output::SwipeUpdate { delta } => self.swipe_update(delta),
                 Output::SwipeEnd { delta, velocity } => self.swipe_end(delta, velocity),
-                Output::EdgeBegin { edge } => self.edge = Some((edge, 0.0)),
+                Output::EdgeBegin { edge } => {
+                    self.edge = Some((edge, 0.0));
+                    self.edge_held = false;
+                }
                 Output::EdgeUpdate { progress } => {
-                    if let Some((_, p)) = &mut self.edge {
+                    if let Some((edge, p)) = &mut self.edge {
                         *p = progress;
+                        if *edge == Edge::Bottom && !self.edge_held && self.shell.view == subline_ipc::View::Ribbon {
+                            let zoom = self.bottom_drag_zoom(progress);
+                            self.camera.drag(zoom);
+                        }
                     }
                 }
-                Output::EdgeChange(EdgeChange::Threshold { .. } | EdgeChange::Hold { armed: true }) => self.haptic("tick"),
-                Output::EdgeChange(EdgeChange::Hold { armed: false }) => {}
+                Output::EdgeChange(EdgeChange::Threshold { .. }) => self.haptic("tick"),
+                Output::EdgeChange(EdgeChange::Hold { armed }) => {
+                    self.edge_held = armed;
+                    if armed {
+                        self.haptic("tick");
+                        // Show what a release now gives: the ribbon from afar (4장).
+                        let omega = self.recognizer.config.spring_omega;
+                        let now = Instant::now();
+                        self.camera.release(now, omega);
+                        self.camera.aim(crate::render::OVERVIEW_ZOOM, now, omega);
+                    } else {
+                        self.camera.aim(self.camera_target(), Instant::now(), self.recognizer.config.spring_omega);
+                    }
+                }
                 Output::EdgeEnd { outcome } => {
                     let Some((edge, _)) = self.edge.take() else { continue };
+                    self.camera.release(Instant::now(), self.recognizer.config.spring_omega);
                     self.edge_outcome(outcome);
                     self.emit(subline_ipc::Event::EdgeEnded {
                         edge: match edge {
@@ -176,6 +196,15 @@ impl Subline {
             },
             Axis::Vertical => (self.extent(axis), self.ribbon.has_neighbor_workspace(towards)),
         }
+    }
+
+    /// Past the dock threshold the current window shrinks toward its place in the ribbon,
+    /// reaching the overview's zoom 60 mm further up [잠정].
+    fn bottom_drag_zoom(&self, progress: f64) -> f64 {
+        let config = &self.recognizer.config;
+        let past = progress * config.screen_mm.1 - config.dock_threshold_mm;
+        let t = (past / 60.0).clamp(0.0, 1.0);
+        1.0 - t * (1.0 - crate::render::OVERVIEW_ZOOM)
     }
 
     pub fn extent(&self, axis: Axis) -> f64 {

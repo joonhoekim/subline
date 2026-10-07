@@ -31,7 +31,15 @@ pub struct DockLayout {
 impl Subline {
     /// Running apps, one tile per app_id in ribbon order (7장). Pinned apps come with config (P6).
     pub fn dock_layout(&self) -> Option<DockLayout> {
-        if !self.shell.dock || self.shell.view == View::Home {
+        // While the bottom edge is dragged the dock rises with the finger (4장).
+        let rising = match self.edge {
+            Some((subline_gesture::Edge::Bottom, progress)) if !self.shell.dock => {
+                let config = &self.recognizer.config;
+                Some((progress * config.screen_mm.1 / config.dock_threshold_mm).min(1.0))
+            }
+            _ => None,
+        };
+        if !(self.shell.dock || rising.is_some()) || self.shell.view == View::Home {
             return None;
         }
         let view = self.space.outputs().next().and_then(|o| self.space.output_geometry(o))?;
@@ -49,7 +57,8 @@ impl Subline {
             .collect();
         let n = apps.len().max(1) as i32;
         let size = (n * TILE + (n + 1) * GAP, TILE + 2 * GAP);
-        let origin = (view.loc.x + (view.size.w - size.0) / 2, view.loc.y + view.size.h - MARGIN - size.1);
+        let hidden = ((1.0 - rising.unwrap_or(1.0)) * (MARGIN + size.1) as f64) as i32;
+        let origin = (view.loc.x + (view.size.w - size.0) / 2, view.loc.y + view.size.h - MARGIN - size.1 + hidden);
         let backdrop = Rectangle::new(origin.into(), size.into());
         let tiles = apps
             .into_iter()
