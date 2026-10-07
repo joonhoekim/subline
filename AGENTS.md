@@ -15,6 +15,8 @@
 - 중첩 실행: GNOME 세션(`wayland-0`) 안에 winit 창으로 띄운다.
   `WAYLAND_DISPLAY=wayland-0 XDG_RUNTIME_DIR=/run/user/1000 ./target/debug/subline`.
   화면을 봐야 하는 시험 전에는 사람을 부르고 10초쯤 기다린다(Windows 쪽 `nautice.cmd`가 없으면 채팅으로 알린다).
+  GNOME이 Super 조합을 가로채므로 winit에서는 단축키의 Super(와 Super+Alt) 자리를 Alt가 대신한다(`Alt+←`, `Alt+R`).
+  GNOME 세션이 로그아웃돼 있으면 winit이 `NoCompositor`로 실패한다. 키보드 시험에는 사람이 BT 키보드를 붙인다.
 - Smithay에 의존하지 않는 크레이트(gesture, hangul, osk-layout, config)는 백엔드 없이 `cargo test`로 검증한다.
 - DRM/KMS 단독 실행(P5)은 GNOME을 내리고 tty에서 한다. 화면이 안 돌아오면 ssh로 복구한다.
 - 참고 레포는 `external/`에 있다([external/README.md](external/README.md)). 기기·커널 배경 자료는 `~/y705`(y705 레포의 읽기 전용 사본.

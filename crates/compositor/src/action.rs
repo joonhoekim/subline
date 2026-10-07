@@ -12,27 +12,44 @@ pub enum Action {
     CloseWindow,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModKey {
+    Super,
+    Alt,
+}
+
 impl Action {
-    pub fn from_shortcut(mods: &ModifiersState, sym: Keysym) -> Option<Self> {
-        if !mods.logo || mods.ctrl || mods.shift {
+    pub fn from_shortcut(mod_key: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<Self> {
+        let (logo, alt) = match mod_key {
+            ModKey::Super => (mods.logo, Some(mods.alt)),
+            ModKey::Alt => (mods.alt && !mods.logo, None),
+        };
+        if !logo || mods.ctrl || mods.shift {
             return None;
         }
-        let action = if mods.alt {
-            match sym {
-                Keysym::Left => Self::FocusColumnLeft,
-                Keysym::Right => Self::FocusColumnRight,
-                Keysym::Up => Self::FocusWorkspaceUp,
-                Keysym::Down => Self::FocusWorkspaceDown,
-                _ => return None,
-            }
-        } else {
-            match sym {
-                Keysym::q => Self::CloseWindow,
-                Keysym::r => Self::CycleColumnWidth,
-                _ => return None,
-            }
-        };
-        Some(action)
+        match alt {
+            Some(true) => Self::arrow(sym),
+            Some(false) => Self::letter(sym),
+            None => Self::letter(sym).or_else(|| Self::arrow(sym)),
+        }
+    }
+
+    fn letter(sym: Keysym) -> Option<Self> {
+        match sym {
+            Keysym::q => Some(Self::CloseWindow),
+            Keysym::r => Some(Self::CycleColumnWidth),
+            _ => None,
+        }
+    }
+
+    fn arrow(sym: Keysym) -> Option<Self> {
+        match sym {
+            Keysym::Left => Some(Self::FocusColumnLeft),
+            Keysym::Right => Some(Self::FocusColumnRight),
+            Keysym::Up => Some(Self::FocusWorkspaceUp),
+            Keysym::Down => Some(Self::FocusWorkspaceDown),
+            _ => None,
+        }
     }
 }
 
@@ -55,5 +72,33 @@ impl Subline {
         if changed {
             self.relayout();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mods(logo: bool, alt: bool) -> ModifiersState {
+        ModifiersState { logo, alt, ..Default::default() }
+    }
+
+    #[test]
+    fn super_alt_arrows_and_super_letters() {
+        let s = ModKey::Super;
+        assert_eq!(Action::from_shortcut(s, &mods(true, true), Keysym::Left), Some(Action::FocusColumnLeft));
+        assert_eq!(Action::from_shortcut(s, &mods(true, false), Keysym::Left), None);
+        assert_eq!(Action::from_shortcut(s, &mods(true, false), Keysym::r), Some(Action::CycleColumnWidth));
+        assert_eq!(Action::from_shortcut(s, &mods(true, true), Keysym::r), None);
+        assert_eq!(Action::from_shortcut(s, &mods(false, true), Keysym::Left), None);
+    }
+
+    #[test]
+    fn nested_alt_stands_in_for_super_alt() {
+        let a = ModKey::Alt;
+        assert_eq!(Action::from_shortcut(a, &mods(false, true), Keysym::Down), Some(Action::FocusWorkspaceDown));
+        assert_eq!(Action::from_shortcut(a, &mods(false, true), Keysym::q), Some(Action::CloseWindow));
+        assert_eq!(Action::from_shortcut(a, &mods(true, true), Keysym::q), None);
+        assert_eq!(Action::from_shortcut(a, &mods(false, false), Keysym::q), None);
     }
 }

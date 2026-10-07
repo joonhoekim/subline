@@ -23,7 +23,7 @@ use smithay::{
     },
 };
 
-use crate::ribbon::Ribbon;
+use crate::{action::ModKey, ribbon::Ribbon};
 
 pub struct Subline {
     pub start_time: Instant,
@@ -35,6 +35,7 @@ pub struct Subline {
     pub ribbon: Ribbon<Window>,
     pub popups: PopupManager,
     pub suppressed_keys: Vec<u32>,
+    pub mod_key: ModKey,
 
     pub compositor_state: CompositorState,
     pub xdg_shell_state: XdgShellState,
@@ -72,6 +73,7 @@ impl Subline {
             ribbon: Ribbon::default(),
             popups: PopupManager::default(),
             suppressed_keys: Vec::new(),
+            mod_key: ModKey::Super,
             compositor_state,
             xdg_shell_state,
             shm_state,

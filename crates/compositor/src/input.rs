@@ -117,6 +117,7 @@ impl Subline {
             SERIAL_COUNTER.next_serial(),
             event.time(),
             |state, mods, keysym| {
+                tracing::trace!(code, pressed, sym = ?keysym.modified_sym(), ?mods, "key");
                 if !pressed {
                     let Some(i) = state.suppressed_keys.iter().position(|&k| k == code) else {
                         return FilterResult::Forward;
@@ -124,7 +125,7 @@ impl Subline {
                     state.suppressed_keys.swap_remove(i);
                     return FilterResult::Intercept(None);
                 }
-                match Action::from_shortcut(mods, keysym.modified_sym()) {
+                match Action::from_shortcut(state.mod_key, mods, keysym.modified_sym()) {
                     Some(action) => {
                         state.suppressed_keys.push(code);
                         FilterResult::Intercept(Some(action))

@@ -11,12 +11,14 @@ use smithay::{
     utils::{Rectangle, Transform},
 };
 
-use crate::state::Subline;
+use crate::{action::ModKey, state::Subline};
 
 const REFRESH_MHZ: i32 = 60_000;
 
 pub fn init(event_loop: &mut EventLoop<Subline>, state: &mut Subline) -> Result<(), Box<dyn std::error::Error>> {
     let (mut backend, winit) = winit::init::<GlesRenderer>()?;
+    // The host compositor grabs Super combinations before they reach the nested window.
+    state.mod_key = ModKey::Alt;
 
     let output = Output::new(
         "winit".to_string(),
