@@ -7,7 +7,7 @@ use smithay::{
     },
     desktop::space::render_output,
     output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
-    reexports::calloop::EventLoop,
+    reexports::{calloop::EventLoop, winit::monitor::Fullscreen},
     utils::{Rectangle, Transform},
 };
 
@@ -15,10 +15,17 @@ use crate::{action::ModKey, state::Subline};
 
 const REFRESH_MHZ: i32 = 60_000;
 
-pub fn init(event_loop: &mut EventLoop<Subline>, state: &mut Subline) -> Result<(), Box<dyn std::error::Error>> {
+pub fn init(
+    event_loop: &mut EventLoop<Subline>,
+    state: &mut Subline,
+    fullscreen: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
     let (mut backend, winit) = winit::init::<GlesRenderer>()?;
     // The host compositor grabs Super combinations before they reach the nested window.
     state.mod_key = ModKey::Alt;
+    if fullscreen {
+        backend.window().set_fullscreen(Some(Fullscreen::Borderless(None)));
+    }
 
     let output = Output::new(
         "winit".to_string(),

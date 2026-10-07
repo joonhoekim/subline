@@ -1,0 +1,6 @@
+{
+  "uuid": "subline-dev@joonhoekim.github.io",
+  "name": "subline dev: no touch swipes",
+  "description": "Detaches GNOME's three-finger touchscreen swipes while enabled, so a nested subline receives them.",
+  "shell-version": ["48"]
+}

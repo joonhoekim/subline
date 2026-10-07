@@ -17,6 +17,10 @@ use smithay::reexports::{calloop::EventLoop, wayland_server::Display};
 
 use crate::{ipc::IpcServer, state::Subline};
 
+const USAGE: &str = "usage: subline [--headless[=WxH]] [--touch-rotation=0|90|180|270] [--fullscreen] [command ...]
+       subline msg ...
+       subline record ...";
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -24,20 +28,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some("record") => return record::run(&args[1..]),
         _ => {}
     }
-    let headless = match args.first().and_then(|a| a.strip_prefix("--headless")) {
-        Some("") => Some((1520, 952)),
-        Some(size) => Some(parse_size(size.strip_prefix('=').ok_or("usage: --headless[=WxH]")?)?),
-        None => None,
-    };
-    if headless.is_some() {
-        args.remove(0);
-    }
-    let touch_rotation = match args.first().and_then(|a| a.strip_prefix("--touch-rotation=")) {
-        Some(r) => Some(gesture::TouchRotation::parse(r).ok_or("usage: --touch-rotation=0|90|180|270")?),
-        None => None,
-    };
-    if touch_rotation.is_some() {
-        args.remove(0);
+    let (mut headless, mut touch_rotation, mut fullscreen) = (None, None, false);
+    while args.first().is_some_and(|a| a.starts_with("--")) {
+        let flag = args.remove(0);
+        match flag.split_once('=').unwrap_or((&flag, "")) {
+            ("--headless", "") => headless = Some((1520, 952)),
+            ("--headless", size) => headless = Some(parse_size(size)?),
+            ("--touch-rotation", r) => touch_rotation = Some(gesture::TouchRotation::parse(r).ok_or(USAGE)?),
+            ("--fullscreen", "") => fullscreen = true,
+            _ => return Err(USAGE.into()),
+        }
     }
 
     tracing_subscriber::fmt()
@@ -53,7 +53,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     match headless {
         Some(size) => headless::init(&mut event_loop, &mut state, size),
-        None => winit::init(&mut event_loop, &mut state)?,
+        None => winit::init(&mut event_loop, &mut state, fullscreen)?,
     }
 
     let ipc = IpcServer::start(&event_loop.handle(), &state.socket_name.to_string_lossy())?;
