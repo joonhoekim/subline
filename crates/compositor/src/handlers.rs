@@ -25,9 +25,12 @@ use smithay::{
     },
 };
 
+use subline_ipc::Event;
+
 use crate::{
+    ipc::ipc_window,
     ribbon::ColumnWidth,
-    state::{ClientState, Subline},
+    state::{ClientState, Subline, window_id},
 };
 
 impl SeatHandler for Subline {
@@ -102,6 +105,7 @@ impl CompositorHandler for Subline {
             let toplevel = window.toplevel().unwrap();
             if !toplevel.is_initial_configure_sent() {
                 toplevel.send_configure();
+                self.emit(Event::WindowOpened { window: ipc_window(&window) });
             }
         }
 
@@ -137,6 +141,7 @@ impl XdgShellHandler for Subline {
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
         if let Some(window) = self.window_for_surface(surface.wl_surface()) {
+            self.emit(Event::WindowClosed { id: window_id(&window) });
             self.ribbon.remove_window(&window);
             self.relayout();
         }

@@ -1,4 +1,11 @@
-use std::{ffi::OsString, sync::Arc, time::Instant};
+use std::{
+    ffi::OsString,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::Instant,
+};
 
 use smithay::{
     desktop::{PopupManager, Space, Window, WindowSurfaceType},
@@ -23,7 +30,7 @@ use smithay::{
     },
 };
 
-use crate::{action::ModKey, ribbon::Ribbon};
+use crate::{action::ModKey, ipc::IpcServer, ribbon::Ribbon};
 
 pub struct Subline {
     pub start_time: Instant,
@@ -36,6 +43,8 @@ pub struct Subline {
     pub popups: PopupManager,
     pub suppressed_keys: Vec<u32>,
     pub mod_key: ModKey,
+    pub ipc: Option<IpcServer>,
+    last_focus: Option<(usize, Option<u64>)>,
 
     pub compositor_state: CompositorState,
     pub xdg_shell_state: XdgShellState,
@@ -74,6 +83,8 @@ impl Subline {
             popups: PopupManager::default(),
             suppressed_keys: Vec::new(),
             mod_key: ModKey::Super,
+            ipc: None,
+            last_focus: None,
             compositor_state,
             xdg_shell_state,
             shm_state,
@@ -186,12 +197,28 @@ impl Subline {
             self.space.map_element(window.clone(), view.loc + Point::from((p.x, p.y)), false);
         }
 
+        let focus_key = (ws, active.as_ref().map(window_id));
+        if self.last_focus != Some(focus_key) {
+            self.last_focus = Some(focus_key);
+            self.emit(subline_ipc::Event::FocusChanged { workspace: focus_key.0, window: focus_key.1 });
+        }
+
         let focus = active.map(|w| w.toplevel().unwrap().wl_surface().clone());
         let keyboard = self.keyboard();
         if keyboard.current_focus() != focus {
             keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
         }
     }
+}
+
+struct WindowId(u64);
+
+pub fn window_id(window: &Window) -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    window
+        .user_data()
+        .get_or_insert_threadsafe(|| WindowId(NEXT.fetch_add(1, Ordering::Relaxed)))
+        .0
 }
 
 #[derive(Default)]

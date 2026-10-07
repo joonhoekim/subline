@@ -1,16 +1,8 @@
 use smithay::input::keyboard::{Keysym, ModifiersState};
 
-use crate::state::Subline;
+pub use subline_ipc::Action;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Action {
-    FocusColumnLeft,
-    FocusColumnRight,
-    FocusWorkspaceUp,
-    FocusWorkspaceDown,
-    CycleColumnWidth,
-    CloseWindow,
-}
+use crate::state::Subline;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModKey {
@@ -18,38 +10,36 @@ pub enum ModKey {
     Alt,
 }
 
-impl Action {
-    pub fn from_shortcut(mod_key: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<Self> {
-        let (logo, alt) = match mod_key {
-            ModKey::Super => (mods.logo, Some(mods.alt)),
-            ModKey::Alt => (mods.alt && !mods.logo, None),
-        };
-        if !logo || mods.ctrl || mods.shift {
-            return None;
-        }
-        match alt {
-            Some(true) => Self::arrow(sym),
-            Some(false) => Self::letter(sym),
-            None => Self::letter(sym).or_else(|| Self::arrow(sym)),
-        }
+pub fn shortcut(mod_key: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<Action> {
+    let (logo, alt) = match mod_key {
+        ModKey::Super => (mods.logo, Some(mods.alt)),
+        ModKey::Alt => (mods.alt && !mods.logo, None),
+    };
+    if !logo || mods.ctrl || mods.shift {
+        return None;
     }
-
-    fn letter(sym: Keysym) -> Option<Self> {
-        match sym {
-            Keysym::q => Some(Self::CloseWindow),
-            Keysym::r => Some(Self::CycleColumnWidth),
-            _ => None,
-        }
+    match alt {
+        Some(true) => arrow(sym),
+        Some(false) => letter(sym),
+        None => letter(sym).or_else(|| arrow(sym)),
     }
+}
 
-    fn arrow(sym: Keysym) -> Option<Self> {
-        match sym {
-            Keysym::Left => Some(Self::FocusColumnLeft),
-            Keysym::Right => Some(Self::FocusColumnRight),
-            Keysym::Up => Some(Self::FocusWorkspaceUp),
-            Keysym::Down => Some(Self::FocusWorkspaceDown),
-            _ => None,
-        }
+fn letter(sym: Keysym) -> Option<Action> {
+    match sym {
+        Keysym::q => Some(Action::CloseWindow),
+        Keysym::r => Some(Action::CycleColumnWidth),
+        _ => None,
+    }
+}
+
+fn arrow(sym: Keysym) -> Option<Action> {
+    match sym {
+        Keysym::Left => Some(Action::FocusColumnLeft),
+        Keysym::Right => Some(Action::FocusColumnRight),
+        Keysym::Up => Some(Action::FocusWorkspaceUp),
+        Keysym::Down => Some(Action::FocusWorkspaceDown),
+        _ => None,
     }
 }
 
@@ -86,19 +76,19 @@ mod tests {
     #[test]
     fn super_alt_arrows_and_super_letters() {
         let s = ModKey::Super;
-        assert_eq!(Action::from_shortcut(s, &mods(true, true), Keysym::Left), Some(Action::FocusColumnLeft));
-        assert_eq!(Action::from_shortcut(s, &mods(true, false), Keysym::Left), None);
-        assert_eq!(Action::from_shortcut(s, &mods(true, false), Keysym::r), Some(Action::CycleColumnWidth));
-        assert_eq!(Action::from_shortcut(s, &mods(true, true), Keysym::r), None);
-        assert_eq!(Action::from_shortcut(s, &mods(false, true), Keysym::Left), None);
+        assert_eq!(shortcut(s, &mods(true, true), Keysym::Left), Some(Action::FocusColumnLeft));
+        assert_eq!(shortcut(s, &mods(true, false), Keysym::Left), None);
+        assert_eq!(shortcut(s, &mods(true, false), Keysym::r), Some(Action::CycleColumnWidth));
+        assert_eq!(shortcut(s, &mods(true, true), Keysym::r), None);
+        assert_eq!(shortcut(s, &mods(false, true), Keysym::Left), None);
     }
 
     #[test]
     fn nested_alt_stands_in_for_super_alt() {
         let a = ModKey::Alt;
-        assert_eq!(Action::from_shortcut(a, &mods(false, true), Keysym::Down), Some(Action::FocusWorkspaceDown));
-        assert_eq!(Action::from_shortcut(a, &mods(false, true), Keysym::q), Some(Action::CloseWindow));
-        assert_eq!(Action::from_shortcut(a, &mods(true, true), Keysym::q), None);
-        assert_eq!(Action::from_shortcut(a, &mods(false, false), Keysym::q), None);
+        assert_eq!(shortcut(a, &mods(false, true), Keysym::Down), Some(Action::FocusWorkspaceDown));
+        assert_eq!(shortcut(a, &mods(false, true), Keysym::q), Some(Action::CloseWindow));
+        assert_eq!(shortcut(a, &mods(true, true), Keysym::q), None);
+        assert_eq!(shortcut(a, &mods(false, false), Keysym::q), None);
     }
 }

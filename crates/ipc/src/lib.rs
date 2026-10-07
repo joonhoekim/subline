@@ -1,0 +1,153 @@
+use std::{
+    env, fs,
+    io::{self, BufRead, BufReader, Write},
+    os::unix::net::UnixStream,
+    path::{Path, PathBuf},
+};
+
+use serde::{Deserialize, Serialize};
+
+pub const SCHEMA_VERSION: u32 = 1;
+pub const SOCKET_ENV: &str = "SUBLINE_SOCKET";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Request {
+    Version,
+    State,
+    Action(Action),
+    EventStream,
+}
+
+pub type Reply = Result<Response, String>;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Response {
+    Version { schema: u32, compositor: String },
+    State(ShellState),
+    Handled,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Action {
+    FocusColumnLeft,
+    FocusColumnRight,
+    FocusWorkspaceUp,
+    FocusWorkspaceDown,
+    CycleColumnWidth,
+    CloseWindow,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ColumnWidth {
+    Third,
+    Half,
+    TwoThirds,
+    Full,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShellState {
+    pub workspaces: Vec<Workspace>,
+    pub active_workspace: usize,
+    pub focused_window: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Workspace {
+    pub columns: Vec<Column>,
+    pub active_column: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Column {
+    pub window: Window,
+    pub width: ColumnWidth,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Window {
+    pub id: u64,
+    pub app_id: Option<String>,
+    pub title: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Event {
+    WindowOpened { window: Window },
+    WindowClosed { id: u64 },
+    FocusChanged { workspace: usize, window: Option<u64> },
+}
+
+pub struct Socket {
+    stream: BufReader<UnixStream>,
+}
+
+impl Socket {
+    pub fn connect() -> io::Result<Self> {
+        let path = match env::var_os(SOCKET_ENV) {
+            Some(path) => PathBuf::from(path),
+            None => newest_socket()?,
+        };
+        Self::connect_to(path)
+    }
+
+    pub fn connect_to(path: impl AsRef<Path>) -> io::Result<Self> {
+        Ok(Self { stream: BufReader::new(UnixStream::connect(path)?) })
+    }
+
+    pub fn send(&mut self, request: &Request) -> io::Result<Reply> {
+        let mut line = serde_json::to_string(request)?;
+        line.push('\n');
+        self.stream.get_mut().write_all(line.as_bytes())?;
+        self.read_line()
+    }
+
+    pub fn read_event(&mut self) -> io::Result<Event> {
+        self.read_line()
+    }
+
+    fn read_line<T: for<'de> Deserialize<'de>>(&mut self) -> io::Result<T> {
+        let mut line = String::new();
+        if self.stream.read_line(&mut line)? == 0 {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        Ok(serde_json::from_str(&line)?)
+    }
+}
+
+pub fn socket_dir() -> PathBuf {
+    env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(env::temp_dir)
+}
+
+/// Lets a shell outside the session (e.g. an agent over SSH) find the running compositor.
+fn newest_socket() -> io::Result<PathBuf> {
+    fs::read_dir(socket_dir())?
+        .filter_map(Result::ok)
+        .filter(|e| {
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            name.starts_with("subline.") && name.ends_with(".sock")
+        })
+        .filter(|e| UnixStream::connect(e.path()).is_ok())
+        .max_by_key(|e| e.metadata().and_then(|m| m.modified()).ok())
+        .map(|e| e.path())
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("{SOCKET_ENV} unset and no live subline socket")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wire_format_is_stable() {
+        assert_eq!(serde_json::to_string(&Request::Action(Action::FocusColumnLeft)).unwrap(), r#"{"action":"focus-column-left"}"#);
+        assert_eq!(serde_json::to_string(&Request::State).unwrap(), r#""state""#);
+        let reply: Reply = Ok(Response::Handled);
+        assert_eq!(serde_json::to_string(&reply).unwrap(), r#"{"Ok":"handled"}"#);
+    }
+}

@@ -11,7 +11,7 @@ use smithay::{
     utils::{Logical, Point, SERIAL_COUNTER},
 };
 
-use crate::{action::Action, state::Subline};
+use crate::{action::shortcut, state::Subline};
 
 impl Subline {
     pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
@@ -125,7 +125,7 @@ impl Subline {
                     state.suppressed_keys.swap_remove(i);
                     return FilterResult::Intercept(None);
                 }
-                match Action::from_shortcut(state.mod_key, mods, keysym.modified_sym()) {
+                match shortcut(state.mod_key, mods, keysym.modified_sym()) {
                     Some(action) => {
                         state.suppressed_keys.push(code);
                         FilterResult::Intercept(Some(action))

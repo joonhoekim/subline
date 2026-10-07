@@ -1,0 +1,161 @@
+use std::{
+    io::{ErrorKind, Read, Write},
+    os::unix::net::{UnixListener, UnixStream},
+    path::PathBuf,
+    time::Duration,
+};
+
+use smithay::{
+    desktop::Window,
+    reexports::calloop::{Interest, LoopHandle, Mode, PostAction, generic::Generic},
+    wayland::{compositor::with_states, shell::xdg::XdgToplevelSurfaceData},
+};
+use subline_ipc::{Event, Reply, Request, Response, SCHEMA_VERSION};
+
+use crate::{
+    ribbon::ColumnWidth,
+    state::{Subline, window_id},
+};
+
+pub struct IpcServer {
+    pub path: PathBuf,
+    event_streams: Vec<UnixStream>,
+}
+
+impl Drop for IpcServer {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+impl IpcServer {
+    pub fn start(handle: &LoopHandle<'static, Subline>, wayland_socket: &str) -> std::io::Result<Self> {
+        let path = subline_ipc::socket_dir().join(format!("subline.{wayland_socket}.{}.sock", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let listener = UnixListener::bind(&path)?;
+        listener.set_nonblocking(true)?;
+
+        let client_handle = handle.clone();
+        handle
+            .insert_source(Generic::new(listener, Interest::READ, Mode::Level), move |_, listener, _| {
+                loop {
+                    match listener.accept() {
+                        Ok((stream, _)) => accept(&client_handle, stream),
+                        Err(e) if e.kind() == ErrorKind::WouldBlock => break,
+                        Err(e) => tracing::warn!(%e, "ipc accept"),
+                    }
+                }
+                Ok(PostAction::Continue)
+            })
+            .map_err(|e| e.error)?;
+
+        Ok(Self { path, event_streams: Vec::new() })
+    }
+
+    pub fn broadcast(&mut self, event: &Event) {
+        let mut line = serde_json::to_string(event).unwrap();
+        line.push('\n');
+        self.event_streams.retain_mut(|s| s.write_all(line.as_bytes()).is_ok());
+    }
+}
+
+fn accept(handle: &LoopHandle<'static, Subline>, stream: UnixStream) {
+    // A client that stops reading must not stall the compositor.
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(100)));
+    let mut buf = Vec::new();
+    let result = handle.insert_source(Generic::new(stream, Interest::READ, Mode::Level), move |_, stream, state| {
+        let mut chunk = [0; 4096];
+        let n = match (&**stream).read(&mut chunk) {
+            Ok(0) | Err(_) => return Ok(PostAction::Remove),
+            Ok(n) => n,
+        };
+        buf.extend_from_slice(&chunk[..n]);
+        while let Some(end) = buf.iter().position(|&b| b == b'\n') {
+            let line: Vec<u8> = buf.drain(..=end).collect();
+            let reply: Reply = match serde_json::from_slice::<Request>(&line) {
+                Ok(Request::EventStream) => match stream.try_clone() {
+                    Ok(s) => {
+                        if let Some(ipc) = &mut state.ipc {
+                            ipc.event_streams.push(s);
+                        }
+                        Ok(Response::Handled)
+                    }
+                    Err(e) => Err(e.to_string()),
+                },
+                Ok(request) => state.handle_request(request),
+                Err(e) => Err(format!("bad request: {e}")),
+            };
+            let mut out = serde_json::to_string(&reply).unwrap();
+            out.push('\n');
+            if (&**stream).write_all(out.as_bytes()).is_err() {
+                return Ok(PostAction::Remove);
+            }
+        }
+        Ok(PostAction::Continue)
+    });
+    if let Err(e) = result {
+        tracing::warn!(error = %e.error, "ipc client source");
+    }
+}
+
+impl Subline {
+    fn handle_request(&mut self, request: Request) -> Reply {
+        match request {
+            Request::Version => Ok(Response::Version {
+                schema: SCHEMA_VERSION,
+                compositor: env!("CARGO_PKG_VERSION").into(),
+            }),
+            Request::State => Ok(Response::State(self.shell_state())),
+            Request::Action(action) => {
+                self.perform(action);
+                Ok(Response::Handled)
+            }
+            Request::EventStream => unreachable!("handled by the connection"),
+        }
+    }
+
+    pub fn shell_state(&self) -> subline_ipc::ShellState {
+        subline_ipc::ShellState {
+            workspaces: self
+                .ribbon
+                .workspaces()
+                .iter()
+                .map(|ws| subline_ipc::Workspace {
+                    columns: ws
+                        .columns()
+                        .iter()
+                        .map(|c| subline_ipc::Column { window: ipc_window(&c.window), width: c.width.into() })
+                        .collect(),
+                    active_column: ws.active_column(),
+                })
+                .collect(),
+            active_workspace: self.ribbon.active_workspace(),
+            focused_window: self.ribbon.active_window().map(window_id),
+        }
+    }
+
+    pub fn emit(&mut self, event: Event) {
+        if let Some(ipc) = &mut self.ipc {
+            ipc.broadcast(&event);
+        }
+    }
+}
+
+pub fn ipc_window(window: &Window) -> subline_ipc::Window {
+    let (app_id, title) = with_states(window.toplevel().unwrap().wl_surface(), |states| {
+        let data = states.data_map.get::<XdgToplevelSurfaceData>().unwrap().lock().unwrap();
+        (data.app_id.clone(), data.title.clone())
+    });
+    subline_ipc::Window { id: window_id(window), app_id, title }
+}
+
+impl From<ColumnWidth> for subline_ipc::ColumnWidth {
+    fn from(width: ColumnWidth) -> Self {
+        match width {
+            ColumnWidth::Third => Self::Third,
+            ColumnWidth::Half => Self::Half,
+            ColumnWidth::TwoThirds => Self::TwoThirds,
+            ColumnWidth::Full => Self::Full,
+        }
+    }
+}

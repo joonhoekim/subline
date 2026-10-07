@@ -51,6 +51,10 @@ impl<W> Workspace<W> {
         &self.columns
     }
 
+    pub fn active_column(&self) -> usize {
+        self.active
+    }
+
     fn column_x(&self, index: usize, view_width: i32) -> i32 {
         self.columns[..index].iter().map(|c| c.width.pixels(view_width)).sum()
     }

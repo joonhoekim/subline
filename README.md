@@ -19,6 +19,7 @@ subline은 8.8인치 태블릿 Lenovo Legion Tab Y700 5세대(Y705)를 위한 Wa
 | `crates/hangul` | 2벌식 오토마타 | 없음 |
 | `crates/osk-layout` | 키 배치, 히트 테스트 | 없음 |
 | `crates/config` | knob 스키마, 검증, 마이그레이션 | 없음 |
+| `crates/ipc` | IPC 메시지 타입과 클라이언트 소켓 (12장) | 없음 |
 | `crates/compositor` | 백엔드, 프로토콜, 렌더 (바이너리 `subline`) | 있음 |
 
 ## 빌드
