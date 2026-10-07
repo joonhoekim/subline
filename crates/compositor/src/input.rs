@@ -121,8 +121,7 @@ impl Subline {
         Some(event.position_transformed(geo.size) + geo.loc.to_f64())
     }
 
-    /// Every touch, live or replayed from a trace, enters here.
-    pub fn on_touch(&mut self, t_us: u64, event: TouchEvent) {
+    pub fn forward_touch(&mut self, t_us: u64, event: TouchEvent) {
         let time = InputTime::from_micros(t_us);
         let touch = self.seat.get_touch().unwrap();
         match event {
@@ -153,7 +152,6 @@ impl Subline {
         }
     }
 
-    // TODO(P5): map through the output rotation; for now device axes are output axes.
     fn normalized<E: AbsolutePositionEvent<I>, I: InputBackend>(event: &E) -> (f64, f64) {
         (event.x_transformed(1), event.y_transformed(1))
     }

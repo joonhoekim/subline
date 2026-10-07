@@ -12,7 +12,8 @@ use std::{
 
 use subline_ipc::{Action, Request, Response, ShellState, Socket};
 
-/// A `subline --headless` process with its own XDG_RUNTIME_DIR.
+/// A `subline --headless` process with its own XDG_RUNTIME_DIR. Touch is rotated the way the
+/// traces in traces/ were held: landscape, bottom port up.
 pub struct Compositor {
     child: Child,
     dir: PathBuf,
@@ -32,6 +33,7 @@ impl Compositor {
         fs::create_dir_all(&dir).unwrap();
         let child = Command::new(env!("CARGO_BIN_EXE_subline"))
             .arg(format!("--headless={size}"))
+            .arg("--touch-rotation=90")
             .env("XDG_RUNTIME_DIR", &dir)
             .env_remove("WAYLAND_DISPLAY")
             .env_remove(subline_ipc::SOCKET_ENV)
@@ -70,9 +72,17 @@ impl Compositor {
         self.send(Request::Action(action));
     }
 
+    pub fn wait_still(&self) {
+        wait_for("animations to settle", || (!self.state().animating).then_some(()));
+    }
+
     pub fn replay(&self, trace: &str) {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../traces").join(trace);
         self.send(Request::Replay { path });
+    }
+
+    pub fn active_workspace(&self) -> usize {
+        self.state().active_workspace
     }
 
     pub fn focused_app(&self) -> Option<String> {

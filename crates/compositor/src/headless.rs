@@ -33,6 +33,7 @@ pub fn init(event_loop: &mut EventLoop<Subline>, state: &mut Subline, size: (i32
     event_loop
         .handle()
         .insert_source(Timer::from_duration(FRAME), move |_, _, state| {
+            state.tick_motion();
             for window in state.space.elements() {
                 window.send_frame(&output, state.start_time.elapsed(), Some(Duration::ZERO), |_, _| {
                     Some(output.clone())

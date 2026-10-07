@@ -1,8 +1,10 @@
 mod action;
+mod gesture;
 mod handlers;
 mod headless;
 mod input;
 mod ipc;
+mod motion;
 mod msg;
 mod record;
 mod ribbon;
@@ -29,6 +31,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if headless.is_some() {
         args.remove(0);
     }
+    let touch_rotation = match args.first().and_then(|a| a.strip_prefix("--touch-rotation=")) {
+        Some(r) => Some(gesture::TouchRotation::parse(r).ok_or("usage: --touch-rotation=0|90|180|270")?),
+        None => None,
+    };
+    if touch_rotation.is_some() {
+        args.remove(0);
+    }
 
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -38,6 +47,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut event_loop: EventLoop<Subline> = EventLoop::try_new()?;
     let mut state = Subline::new(&mut event_loop, Display::new()?);
+    if let Some(rotation) = touch_rotation {
+        state.touch_rotation = rotation;
+    }
     match headless {
         Some(size) => headless::init(&mut event_loop, &mut state, size),
         None => winit::init(&mut event_loop, &mut state)?,

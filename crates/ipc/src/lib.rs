@@ -56,6 +56,7 @@ pub struct ShellState {
     pub workspaces: Vec<Workspace>,
     pub active_workspace: usize,
     pub focused_window: Option<u64>,
+    pub animating: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,6 +84,14 @@ pub enum Event {
     WindowOpened { window: Window },
     WindowClosed { id: u64 },
     FocusChanged { workspace: usize, window: Option<u64> },
+    SwipeEnded { axis: SwipeAxis, committed: bool },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SwipeAxis {
+    Horizontal,
+    Vertical,
 }
 
 pub struct Socket {

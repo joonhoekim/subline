@@ -30,7 +30,15 @@ use smithay::{
     },
 };
 
-use crate::{action::ModKey, ipc::IpcServer, ribbon::Ribbon};
+use subline_gesture::Recognizer;
+
+use crate::{
+    action::ModKey,
+    gesture::{Drag, TouchRotation},
+    ipc::IpcServer,
+    motion::Motion,
+    ribbon::Ribbon,
+};
 
 pub struct Subline {
     pub start_time: Instant,
@@ -45,6 +53,12 @@ pub struct Subline {
     pub mod_key: ModKey,
     pub ipc: Option<IpcServer>,
     last_focus: Option<(usize, Option<u64>)>,
+
+    pub recognizer: Recognizer,
+    pub touch_rotation: TouchRotation,
+    pub drag: Option<Drag>,
+    pub motion: (Motion, Motion),
+    settled: Option<(i32, usize)>,
 
     pub compositor_state: CompositorState,
     pub xdg_shell_state: XdgShellState,
@@ -85,6 +99,11 @@ impl Subline {
             mod_key: ModKey::Super,
             ipc: None,
             last_focus: None,
+            recognizer: Recognizer::new(Default::default()),
+            touch_rotation: TouchRotation::Normal,
+            drag: None,
+            motion: (Motion::Still, Motion::Still),
+            settled: None,
             compositor_state,
             xdg_shell_state,
             shm_state,
@@ -154,6 +173,15 @@ impl Subline {
             .collect();
         let active = self.ribbon.active_window().cloned();
         let ws = self.ribbon.active_workspace();
+
+        let now = Instant::now();
+        let settled = (self.ribbon.view_x(), ws);
+        if let Some((view_x, old_ws)) = self.settled.replace(settled) {
+            let omega = self.recognizer.config.spring_omega;
+            self.motion.0.shift((settled.0 - view_x) as f64, now, omega);
+            self.motion.1.shift((settled.1 as f64 - old_ws as f64) * view.size.h as f64, now, omega);
+        }
+        let offset = Point::from((self.motion.0.value(now).round() as i32, self.motion.1.value(now).round() as i32));
         tracing::debug!(
             workspace = ws,
             workspaces = self.ribbon.workspaces().len(),
@@ -194,7 +222,7 @@ impl Subline {
             if toplevel.is_initial_configure_sent() {
                 toplevel.send_pending_configure();
             }
-            self.space.map_element(window.clone(), view.loc + Point::from((p.x, p.y)), false);
+            self.space.map_element(window.clone(), view.loc + offset + Point::from((p.x, p.y)), false);
         }
 
         let focus_key = (ws, active.as_ref().map(window_id));

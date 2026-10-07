@@ -56,6 +56,7 @@ pub fn init(event_loop: &mut EventLoop<Subline>, state: &mut Subline) -> Result<
         }
         WinitEvent::Input(event) => state.process_input_event(event),
         WinitEvent::Redraw => {
+            state.tick_motion();
             let size = backend.window_size();
             let scale = output.current_scale().fractional_scale();
             {

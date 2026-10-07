@@ -23,9 +23,8 @@ fn replayed_taps_move_focus_between_columns() {
         wait_for("half-width redraw", || (w.drawn_width.load(Ordering::Relaxed) == 760).then_some(()));
     }
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
+    compositor.wait_still();
 
-    // The device-to-output rotation lands in P5; until then native axes are output axes,
-    // so this tap (native x 0.07) hits the left column and the other (native x 0.97) the right.
     compositor.replay("tap-bottom-right.jsonl");
     assert_eq!(compositor.focused_app().as_deref(), Some("test.b"));
     compositor.replay("tap-top-left.jsonl");

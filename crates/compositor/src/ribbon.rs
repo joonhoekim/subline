@@ -181,19 +181,39 @@ impl<W: PartialEq> Ribbon<W> {
         true
     }
 
+    /// Places the active workspace and its neighbors above and below, one screen apart.
     pub fn arrange(&mut self, view_width: i32, view_height: i32) -> Vec<(&W, Placement)> {
-        let ws = &mut self.workspaces[self.active];
-        ws.scroll_to_active(view_width);
-        let mut x = -ws.view_x;
-        ws.columns
+        self.workspaces[self.active].scroll_to_active(view_width);
+        let first = self.active.saturating_sub(1);
+        let last = (self.active + 1).min(self.workspaces.len() - 1);
+        let active = self.active as i32;
+        self.workspaces[first..=last]
             .iter()
-            .map(|c| {
-                let width = c.width.pixels(view_width);
-                let placement = Placement { x, y: 0, width, height: view_height };
-                x += width;
-                (&c.window, placement)
+            .zip(first as i32..)
+            .flat_map(|(ws, i)| {
+                let y = (i - active) * view_height;
+                let mut x = -ws.view_x;
+                ws.columns.iter().map(move |c| {
+                    let width = c.width.pixels(view_width);
+                    let placement = Placement { x, y, width, height: view_height };
+                    x += width;
+                    (&c.window, placement)
+                })
             })
             .collect()
+    }
+
+    pub fn view_x(&self) -> i32 {
+        self.workspaces[self.active].view_x
+    }
+
+    pub fn neighbor_column_width(&self, delta: isize) -> Option<ColumnWidth> {
+        let ws = &self.workspaces[self.active];
+        ws.columns.get(ws.active.checked_add_signed(delta)?).map(|c| c.width)
+    }
+
+    pub fn has_neighbor_workspace(&self, delta: isize) -> bool {
+        self.active.checked_add_signed(delta).is_some_and(|i| i < self.workspaces.len())
     }
 
     fn normalize(&mut self) {
@@ -327,6 +347,17 @@ mod tests {
         r.remove_window(&3);
         let xs: Vec<_> = r.arrange(1200, 800).iter().map(|(_, p)| p.x).collect();
         assert_eq!(xs, [0, 600]);
+    }
+
+    #[test]
+    fn arrange_places_neighbor_workspaces_a_screen_apart() {
+        let mut r = ribbon(&[1]);
+        r.focus_workspace(1);
+        r.add_window(2, ColumnWidth::Full);
+        r.focus_workspace(-1);
+        r.focus_workspace(1);
+        let ys: Vec<_> = r.arrange(1200, 800).iter().map(|(w, p)| (**w, p.y)).collect();
+        assert_eq!(ys, [(1, -800), (2, 0)]);
     }
 
     #[test]
