@@ -10,6 +10,8 @@ subline-gesture = { path = "../gesture" }
 subline-hangul = { path = "../hangul" }
 subline-osk-layout = { path = "../osk-layout" }
 subline-config = { path = "../config" }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [dependencies.smithay]
 git = "https://github.com/Smithay/smithay.git"

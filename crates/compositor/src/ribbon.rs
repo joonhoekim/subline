@@ -1,0 +1,339 @@
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ColumnWidth {
+    Third,
+    Half,
+    TwoThirds,
+    Full,
+}
+
+impl ColumnWidth {
+    pub fn next(self) -> Self {
+        match self {
+            Self::Third => Self::Half,
+            Self::Half => Self::TwoThirds,
+            Self::TwoThirds => Self::Full,
+            Self::Full => Self::Third,
+        }
+    }
+
+    pub fn pixels(self, view_width: i32) -> i32 {
+        let (num, den) = match self {
+            Self::Third => (1, 3),
+            Self::Half => (1, 2),
+            Self::TwoThirds => (2, 3),
+            Self::Full => (1, 1),
+        };
+        view_width * num / den
+    }
+}
+
+#[derive(Debug)]
+pub struct Column<W> {
+    pub window: W,
+    pub width: ColumnWidth,
+}
+
+#[derive(Debug)]
+pub struct Workspace<W> {
+    columns: Vec<Column<W>>,
+    active: usize,
+    view_x: i32,
+}
+
+impl<W> Default for Workspace<W> {
+    fn default() -> Self {
+        Self { columns: Vec::new(), active: 0, view_x: 0 }
+    }
+}
+
+impl<W> Workspace<W> {
+    pub fn columns(&self) -> &[Column<W>] {
+        &self.columns
+    }
+
+    fn column_x(&self, index: usize, view_width: i32) -> i32 {
+        self.columns[..index].iter().map(|c| c.width.pixels(view_width)).sum()
+    }
+
+    fn scroll_to_active(&mut self, view_width: i32) {
+        if self.columns.is_empty() {
+            self.view_x = 0;
+            return;
+        }
+        let x = self.column_x(self.active, view_width);
+        let w = self.columns[self.active].width.pixels(view_width);
+        if x < self.view_x {
+            self.view_x = x;
+        } else if x + w > self.view_x + view_width {
+            self.view_x = x + w - view_width;
+        }
+        let total = self.column_x(self.columns.len(), view_width);
+        self.view_x = self.view_x.clamp(0, (total - view_width).max(0));
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Placement {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+#[derive(Debug)]
+pub struct Ribbon<W> {
+    workspaces: Vec<Workspace<W>>,
+    active: usize,
+}
+
+impl<W> Default for Ribbon<W> {
+    fn default() -> Self {
+        Self { workspaces: vec![Workspace::default()], active: 0 }
+    }
+}
+
+impl<W: PartialEq> Ribbon<W> {
+    pub fn workspaces(&self) -> &[Workspace<W>] {
+        &self.workspaces
+    }
+
+    pub fn active_workspace(&self) -> usize {
+        self.active
+    }
+
+    pub fn active_window(&self) -> Option<&W> {
+        let ws = &self.workspaces[self.active];
+        ws.columns.get(ws.active).map(|c| &c.window)
+    }
+
+    pub fn windows(&self) -> impl Iterator<Item = &W> {
+        self.workspaces.iter().flat_map(|ws| ws.columns.iter().map(|c| &c.window))
+    }
+
+    pub fn add_window(&mut self, window: W, width: ColumnWidth) {
+        let ws = &mut self.workspaces[self.active];
+        let index = if ws.columns.is_empty() { 0 } else { ws.active + 1 };
+        ws.columns.insert(index, Column { window, width });
+        ws.active = index;
+        self.normalize();
+    }
+
+    pub fn remove_window(&mut self, window: &W) -> bool {
+        for ws in &mut self.workspaces {
+            if let Some(index) = ws.columns.iter().position(|c| &c.window == window) {
+                ws.columns.remove(index);
+                if index < ws.active || ws.active >= ws.columns.len() {
+                    ws.active = ws.active.saturating_sub(1);
+                }
+                self.normalize();
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn focus_window(&mut self, window: &W) -> bool {
+        for (wi, ws) in self.workspaces.iter_mut().enumerate() {
+            if let Some(index) = ws.columns.iter().position(|c| &c.window == window) {
+                ws.active = index;
+                self.active = wi;
+                self.normalize();
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn focus_column(&mut self, delta: isize) -> bool {
+        let ws = &mut self.workspaces[self.active];
+        let Some(target) = ws.active.checked_add_signed(delta) else {
+            return false;
+        };
+        if target >= ws.columns.len() {
+            return false;
+        }
+        ws.active = target;
+        true
+    }
+
+    pub fn focus_workspace(&mut self, delta: isize) -> bool {
+        let Some(target) = self.active.checked_add_signed(delta) else {
+            return false;
+        };
+        if target >= self.workspaces.len() {
+            return false;
+        }
+        self.active = target;
+        self.normalize();
+        true
+    }
+
+    pub fn cycle_active_width(&mut self) -> bool {
+        let ws = &mut self.workspaces[self.active];
+        let Some(column) = ws.columns.get_mut(ws.active) else {
+            return false;
+        };
+        column.width = column.width.next();
+        true
+    }
+
+    pub fn arrange(&mut self, view_width: i32, view_height: i32) -> Vec<(&W, Placement)> {
+        let ws = &mut self.workspaces[self.active];
+        ws.scroll_to_active(view_width);
+        let mut x = -ws.view_x;
+        ws.columns
+            .iter()
+            .map(|c| {
+                let width = c.width.pixels(view_width);
+                let placement = Placement { x, y: 0, width, height: view_height };
+                x += width;
+                (&c.window, placement)
+            })
+            .collect()
+    }
+
+    fn normalize(&mut self) {
+        let last = self.workspaces.len() - 1;
+        let keep: Vec<bool> = (0..=last)
+            .map(|i| !self.workspaces[i].columns.is_empty() || i == self.active || i == last)
+            .collect();
+        self.active -= keep[..self.active].iter().filter(|k| !**k).count();
+        let mut keep = keep.into_iter();
+        self.workspaces.retain(|_| keep.next().unwrap());
+        if !self.workspaces.last().unwrap().columns.is_empty() {
+            self.workspaces.push(Workspace::default());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ribbon(windows: &[u32]) -> Ribbon<u32> {
+        let mut r = Ribbon::default();
+        for &w in windows {
+            r.add_window(w, ColumnWidth::Full);
+        }
+        r
+    }
+
+    fn order(r: &Ribbon<u32>, ws: usize) -> Vec<u32> {
+        r.workspaces()[ws].columns().iter().map(|c| c.window).collect()
+    }
+
+    #[test]
+    fn new_window_opens_right_of_active() {
+        let mut r = ribbon(&[1, 2, 3]);
+        r.focus_column(-2);
+        r.add_window(4, ColumnWidth::Full);
+        assert_eq!(order(&r, 0), [1, 4, 2, 3]);
+        assert_eq!(r.active_window(), Some(&4));
+    }
+
+    #[test]
+    fn empty_workspace_stays_at_bottom() {
+        let mut r = ribbon(&[1]);
+        assert_eq!(r.workspaces().len(), 2);
+        assert!(r.focus_workspace(1));
+        r.add_window(2, ColumnWidth::Full);
+        assert_eq!(r.workspaces().len(), 3);
+        assert!(r.workspaces()[2].columns().is_empty());
+        assert!(!r.focus_workspace(2));
+    }
+
+    #[test]
+    fn emptied_workspace_is_dropped_when_left() {
+        let mut r = ribbon(&[1]);
+        r.focus_workspace(1);
+        r.add_window(2, ColumnWidth::Full);
+        r.remove_window(&2);
+        assert_eq!(r.workspaces().len(), 3);
+        r.focus_workspace(-1);
+        assert_eq!(r.workspaces().len(), 2);
+        assert_eq!(r.active_workspace(), 0);
+        assert_eq!(r.active_window(), Some(&1));
+    }
+
+    #[test]
+    fn leaving_upper_empty_workspace_keeps_lower_active() {
+        let mut r = ribbon(&[1]);
+        r.focus_workspace(1);
+        r.add_window(2, ColumnWidth::Full);
+        r.focus_workspace(-1);
+        r.remove_window(&1);
+        assert_eq!(r.workspaces().len(), 3);
+        r.focus_workspace(1);
+        assert_eq!(r.workspaces().len(), 2);
+        assert_eq!(r.active_workspace(), 0);
+        assert_eq!(r.active_window(), Some(&2));
+    }
+
+    #[test]
+    fn closing_keeps_other_widths_and_order() {
+        let mut r = Ribbon::default();
+        r.add_window(1, ColumnWidth::Third);
+        r.add_window(2, ColumnWidth::TwoThirds);
+        r.add_window(3, ColumnWidth::Half);
+        r.focus_window(&2);
+        r.remove_window(&2);
+        assert_eq!(order(&r, 0), [1, 3]);
+        let widths: Vec<_> = r.workspaces()[0].columns().iter().map(|c| c.width).collect();
+        assert_eq!(widths, [ColumnWidth::Third, ColumnWidth::Half]);
+        assert_eq!(r.active_window(), Some(&3));
+    }
+
+    #[test]
+    fn closing_last_column_focuses_left_neighbor() {
+        let mut r = ribbon(&[1, 2]);
+        r.remove_window(&2);
+        assert_eq!(r.active_window(), Some(&1));
+    }
+
+    #[test]
+    fn focus_column_stops_at_ends() {
+        let mut r = ribbon(&[1, 2]);
+        assert!(!r.focus_column(1));
+        assert!(r.focus_column(-1));
+        assert!(!r.focus_column(-1));
+        assert_eq!(r.active_window(), Some(&1));
+    }
+
+    #[test]
+    fn arrange_scrolls_minimally() {
+        let mut r = Ribbon::default();
+        r.add_window(1, ColumnWidth::Half);
+        r.add_window(2, ColumnWidth::Half);
+        r.add_window(3, ColumnWidth::Half);
+        let xs = |r: &mut Ribbon<u32>| r.arrange(1200, 800).iter().map(|(_, p)| p.x).collect::<Vec<_>>();
+        assert_eq!(xs(&mut r), [-600, 0, 600]);
+        r.focus_column(-1);
+        assert_eq!(xs(&mut r), [-600, 0, 600]);
+        r.focus_column(-1);
+        assert_eq!(xs(&mut r), [0, 600, 1200]);
+    }
+
+    #[test]
+    fn arrange_pulls_columns_after_close() {
+        let mut r = Ribbon::default();
+        r.add_window(1, ColumnWidth::Half);
+        r.add_window(2, ColumnWidth::Half);
+        r.add_window(3, ColumnWidth::Half);
+        r.arrange(1200, 800);
+        r.remove_window(&3);
+        let xs: Vec<_> = r.arrange(1200, 800).iter().map(|(_, p)| p.x).collect();
+        assert_eq!(xs, [0, 600]);
+    }
+
+    #[test]
+    fn width_cycles_through_presets() {
+        let mut r = Ribbon::default();
+        r.add_window(1, ColumnWidth::Third);
+        let mut seen = vec![];
+        for _ in 0..4 {
+            r.cycle_active_width();
+            seen.push(r.workspaces()[0].columns()[0].width);
+        }
+        assert_eq!(seen, [ColumnWidth::Half, ColumnWidth::TwoThirds, ColumnWidth::Full, ColumnWidth::Third]);
+    }
+}

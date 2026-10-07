@@ -1,0 +1,203 @@
+use std::{ffi::OsString, sync::Arc, time::Instant};
+
+use smithay::{
+    desktop::{PopupManager, Space, Window, WindowSurfaceType},
+    input::{Seat, SeatState, keyboard::KeyboardHandle},
+    reexports::{
+        calloop::{EventLoop, Interest, LoopSignal, Mode, PostAction, generic::Generic},
+        wayland_protocols::xdg::shell::server::xdg_toplevel,
+        wayland_server::{
+            Display, DisplayHandle,
+            backend::{ClientData, ClientId, DisconnectReason},
+            protocol::wl_surface::WlSurface,
+        },
+    },
+    utils::{Logical, Point, SERIAL_COUNTER},
+    wayland::{
+        compositor::{CompositorClientState, CompositorState},
+        output::OutputManagerState,
+        selection::data_device::DataDeviceState,
+        shell::xdg::XdgShellState,
+        shm::ShmState,
+        socket::ListeningSocketSource,
+    },
+};
+
+use crate::ribbon::Ribbon;
+
+pub struct Subline {
+    pub start_time: Instant,
+    pub socket_name: OsString,
+    pub display_handle: DisplayHandle,
+    pub loop_signal: LoopSignal,
+
+    pub space: Space<Window>,
+    pub ribbon: Ribbon<Window>,
+    pub popups: PopupManager,
+    pub suppressed_keys: Vec<u32>,
+
+    pub compositor_state: CompositorState,
+    pub xdg_shell_state: XdgShellState,
+    pub shm_state: ShmState,
+    pub _output_manager_state: OutputManagerState,
+    pub seat_state: SeatState<Self>,
+    pub data_device_state: DataDeviceState,
+    pub seat: Seat<Self>,
+}
+
+impl Subline {
+    pub fn new(event_loop: &mut EventLoop<Self>, display: Display<Self>) -> Self {
+        let dh = display.handle();
+
+        let compositor_state = CompositorState::new::<Self>(&dh);
+        let xdg_shell_state = XdgShellState::new::<Self>(&dh);
+        let shm_state = ShmState::new::<Self>(&dh, vec![]);
+        let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
+        let data_device_state = DataDeviceState::new::<Self>(&dh);
+
+        let mut seat_state = SeatState::new();
+        let mut seat = seat_state.new_wl_seat(&dh, "seat0");
+        seat.add_keyboard(Default::default(), 200, 25).unwrap();
+        seat.add_pointer();
+        seat.add_touch();
+
+        let socket_name = Self::init_wayland_listener(display, event_loop);
+
+        Self {
+            start_time: Instant::now(),
+            socket_name,
+            display_handle: dh,
+            loop_signal: event_loop.get_signal(),
+            space: Space::default(),
+            ribbon: Ribbon::default(),
+            popups: PopupManager::default(),
+            suppressed_keys: Vec::new(),
+            compositor_state,
+            xdg_shell_state,
+            shm_state,
+            _output_manager_state: output_manager_state,
+            seat_state,
+            data_device_state,
+            seat,
+        }
+    }
+
+    fn init_wayland_listener(display: Display<Self>, event_loop: &mut EventLoop<Self>) -> OsString {
+        let listening_socket = ListeningSocketSource::new_auto().unwrap();
+        let socket_name = listening_socket.socket_name().to_os_string();
+        let handle = event_loop.handle();
+
+        handle
+            .insert_source(listening_socket, |stream, _, state| {
+                state
+                    .display_handle
+                    .insert_client(stream, Arc::new(ClientState::default()))
+                    .unwrap();
+            })
+            .expect("wayland listening socket");
+
+        handle
+            .insert_source(Generic::new(display, Interest::READ, Mode::Level), |_, display, state| {
+                // Safety: the display is never dropped while the source is alive.
+                unsafe {
+                    display.get_mut().dispatch_clients(state).unwrap();
+                }
+                Ok(PostAction::Continue)
+            })
+            .unwrap();
+
+        socket_name
+    }
+
+    pub fn keyboard(&self) -> KeyboardHandle<Self> {
+        self.seat.get_keyboard().unwrap()
+    }
+
+    pub fn surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
+        self.space.element_under(pos).and_then(|(window, location)| {
+            window
+                .surface_under(pos - location.to_f64(), WindowSurfaceType::ALL)
+                .map(|(s, p)| (s, (p + location).to_f64()))
+        })
+    }
+
+    pub fn window_for_surface(&self, surface: &WlSurface) -> Option<Window> {
+        self.ribbon
+            .windows()
+            .find(|w| w.toplevel().unwrap().wl_surface() == surface)
+            .cloned()
+    }
+
+    pub fn relayout(&mut self) {
+        let Some(output) = self.space.outputs().next().cloned() else {
+            return;
+        };
+        let view = self.space.output_geometry(&output).unwrap();
+        let placements: Vec<_> = self
+            .ribbon
+            .arrange(view.size.w, view.size.h)
+            .into_iter()
+            .map(|(w, p)| (w.clone(), p))
+            .collect();
+        let active = self.ribbon.active_window().cloned();
+        let ws = self.ribbon.active_workspace();
+        tracing::debug!(
+            workspace = ws,
+            workspaces = self.ribbon.workspaces().len(),
+            columns = self.ribbon.workspaces()[ws].columns().len(),
+            placements = ?placements.iter().map(|(_, p)| (p.x, p.width)).collect::<Vec<_>>(),
+            "relayout"
+        );
+
+        let stale: Vec<_> = self
+            .space
+            .elements()
+            .filter(|e| !placements.iter().any(|(w, _)| w == *e))
+            .cloned()
+            .collect();
+        for window in stale {
+            self.space.unmap_elem(&window);
+        }
+
+        for (window, p) in &placements {
+            let toplevel = window.toplevel().unwrap();
+            let is_active = Some(window) == active.as_ref();
+            toplevel.with_pending_state(|state| {
+                state.size = Some((p.width, p.height).into());
+                for s in [
+                    xdg_toplevel::State::TiledLeft,
+                    xdg_toplevel::State::TiledRight,
+                    xdg_toplevel::State::TiledTop,
+                    xdg_toplevel::State::TiledBottom,
+                ] {
+                    state.states.set(s);
+                }
+                if is_active {
+                    state.states.set(xdg_toplevel::State::Activated);
+                } else {
+                    state.states.unset(xdg_toplevel::State::Activated);
+                }
+            });
+            if toplevel.is_initial_configure_sent() {
+                toplevel.send_pending_configure();
+            }
+            self.space.map_element(window.clone(), view.loc + Point::from((p.x, p.y)), false);
+        }
+
+        let focus = active.map(|w| w.toplevel().unwrap().wl_surface().clone());
+        let keyboard = self.keyboard();
+        if keyboard.current_focus() != focus {
+            keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct ClientState {
+    pub compositor_state: CompositorClientState,
+}
+
+impl ClientData for ClientState {
+    fn initialized(&self, _client_id: ClientId) {}
+    fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
+}
