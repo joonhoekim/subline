@@ -81,6 +81,23 @@ impl Compositor {
         wait_for("animations to settle", || (!self.state().animating).then_some(()));
     }
 
+    /// Replays a one-finger trace given in screen-normalized points, (t_us, x, y), down to up.
+    pub fn replay_finger(&self, points: &[(u64, f64, f64)]) {
+        static N: AtomicU32 = AtomicU32::new(0);
+        let path = self.dir.join(format!("finger-{}.jsonl", N.fetch_add(1, Ordering::Relaxed)));
+        let mut lines = vec![r#"{"subline_trace":1,"device":"test","size_mm":null}"#.to_owned()];
+        for (i, &(t, x, y)) in points.iter().enumerate() {
+            let kind = if i == 0 { "down" } else { "motion" };
+            lines.push(format!(r#"{{"t_us":{t},"type":"{kind}","slot":0,"x":{x},"y":{y}}}"#));
+            lines.push(format!(r#"{{"t_us":{t},"type":"frame"}}"#));
+        }
+        let t = points.last().unwrap().0 + 8000;
+        lines.push(format!(r#"{{"t_us":{t},"type":"up","slot":0}}"#));
+        lines.push(format!(r#"{{"t_us":{t},"type":"frame"}}"#));
+        fs::write(&path, lines.join("\n") + "\n").unwrap();
+        self.send(Request::Replay { path });
+    }
+
     pub fn replay(&self, trace: &str) {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../traces").join(trace);
         self.send(Request::Replay { path });

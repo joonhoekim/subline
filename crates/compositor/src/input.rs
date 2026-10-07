@@ -180,7 +180,7 @@ impl Subline {
         }
     }
 
-    fn denormalized(&self, x: f64, y: f64) -> Option<Point<f64, Logical>> {
+    pub fn denormalized(&self, x: f64, y: f64) -> Option<Point<f64, Logical>> {
         let output = self.space.outputs().next()?;
         let geo = self.space.output_geometry(output)?;
         Some(geo.loc.to_f64() + Point::from((x * geo.size.w as f64, y * geo.size.h as f64)))

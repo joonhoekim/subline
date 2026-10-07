@@ -75,6 +75,7 @@ impl Subline {
     fn handle_outputs(&mut self, t_us: u64, outputs: Vec<Output>) {
         for output in outputs {
             match output {
+                Output::Forward(event) if self.shell.view != subline_ipc::View::Ribbon => self.shell_touch(t_us, event),
                 Output::Forward(event) => self.forward_touch(t_us, event),
                 Output::CancelApp => self.seat.get_touch().unwrap().cancel(self),
                 Output::SwipeBegin { axis } => {
@@ -176,7 +177,7 @@ impl Subline {
         }
     }
 
-    fn extent(&self, axis: Axis) -> f64 {
+    pub fn extent(&self, axis: Axis) -> f64 {
         let size = self
             .space
             .outputs()
@@ -189,7 +190,7 @@ impl Subline {
         }
     }
 
-    fn motion_mut(&mut self, axis: Axis) -> &mut Motion {
+    pub fn motion_mut(&mut self, axis: Axis) -> &mut Motion {
         match axis {
             Axis::Horizontal => &mut self.motion.0,
             Axis::Vertical => &mut self.motion.1,

@@ -7,6 +7,7 @@ mod input;
 mod ipc;
 mod motion;
 mod msg;
+mod overview;
 mod record;
 mod render;
 mod ribbon;

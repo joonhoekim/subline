@@ -42,6 +42,12 @@ impl Subline {
         self.shell_changed();
     }
 
+    pub fn set_view(&mut self, view: View) {
+        self.shell.view = view;
+        self.shell.dock = view == View::Overview;
+        self.shell_changed();
+    }
+
     fn shell_changed(&mut self) {
         let omega = self.recognizer.config.spring_omega;
         self.camera.aim(self.camera_target(), Instant::now(), omega);
