@@ -21,7 +21,13 @@ const BACKDROP: [f32; 4] = [0.0, 0.0, 0.0, 0.55];
 #[derive(Default)]
 pub struct Dock {
     buffers: Vec<SolidColorBuffer>,
+    handle: Option<SolidColorBuffer>,
 }
+
+const HANDLE: (i32, i32) = (120, 5);
+const HANDLE_GAP: i32 = 8;
+// Premultiplied alpha.
+const HANDLE_COLOR: [f32; 4] = [0.6, 0.6, 0.6, 0.6];
 
 pub struct DockLayout {
     pub backdrop: Rectangle<i32, Logical>,
@@ -74,6 +80,19 @@ impl Subline {
             return None;
         }
         Some(layout.tiles.into_iter().find(|(r, _)| r.to_f64().contains(pos)).map(|(_, w)| w))
+    }
+
+    /// A visual cue only: the bottom-edge gesture works along the whole edge (4장).
+    // TODO(P6): the setting that hides it, and hiding it over fullscreen apps.
+    pub fn handle_element(&mut self, scale: f64) -> Option<SolidColorRenderElement> {
+        if self.shell.view != View::Ribbon || self.shell.dock || self.edge.is_some() {
+            return None;
+        }
+        let view = self.space.outputs().next().and_then(|o| self.space.output_geometry(o))?;
+        let loc = (view.loc.x + (view.size.w - HANDLE.0) / 2, view.loc.y + view.size.h - HANDLE_GAP - HANDLE.1);
+        let buffer = self.dock.handle.get_or_insert_with(|| SolidColorBuffer::new(HANDLE, HANDLE_COLOR));
+        let loc: Point<i32, Logical> = loc.into();
+        Some(SolidColorRenderElement::from_buffer(buffer, loc.to_physical_precise_round(scale), scale, 1.0, Kind::Unspecified))
     }
 
     pub fn dock_elements(&mut self, scale: f64) -> Vec<SolidColorRenderElement> {

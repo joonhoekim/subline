@@ -95,6 +95,7 @@ impl Subline {
         let mut elements: Vec<ShellElement<R>> =
             self.indicator_elements(scale).into_iter().map(ShellElement::Solid).collect();
         elements.extend(self.dock_elements(scale).into_iter().map(ShellElement::Solid));
+        elements.extend(self.handle_element(scale).map(ShellElement::Solid));
 
         let zoom = self.camera.zoom(Instant::now());
         let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
@@ -102,7 +103,8 @@ impl Subline {
         let windows: Vec<_> = self.space.elements().rev().cloned().collect();
         let home = self.shell.view == View::Home;
         for window in windows {
-            let Some(loc) = self.space.element_location(&window) else { continue };
+            // The space places a window's content; its surfaces start before that by any shadow.
+            let Some(loc) = self.space.element_location(&window).map(|l| l - window.geometry().loc) else { continue };
             let target: Point<f64, Logical> = center + (loc.to_f64() - center).upscale(zoom);
             let origin = target.to_physical_precise_round(scale);
             let alpha = if home { 0.0 } else { 1.0 };
