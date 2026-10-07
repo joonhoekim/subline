@@ -1,4 +1,5 @@
 mod action;
+mod dock;
 mod gesture;
 mod handlers;
 mod headless;

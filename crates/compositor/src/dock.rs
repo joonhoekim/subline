@@ -1,0 +1,144 @@
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+use smithay::{
+    backend::renderer::element::{
+        Kind,
+        solid::{SolidColorBuffer, SolidColorRenderElement},
+    },
+    desktop::Window,
+    utils::{Logical, Point, Rectangle},
+};
+use subline_ipc::View;
+
+use crate::{ipc::ipc_window, state::Subline};
+
+const TILE: i32 = 48;
+const GAP: i32 = 12;
+const MARGIN: i32 = 16;
+// Premultiplied alpha.
+const BACKDROP: [f32; 4] = [0.0, 0.0, 0.0, 0.55];
+
+#[derive(Default)]
+pub struct Dock {
+    buffers: Vec<SolidColorBuffer>,
+}
+
+pub struct DockLayout {
+    pub backdrop: Rectangle<i32, Logical>,
+    pub tiles: Vec<(Rectangle<i32, Logical>, Window)>,
+}
+
+impl Subline {
+    /// Running apps, one tile per app_id in ribbon order (7장). Pinned apps come with config (P6).
+    pub fn dock_layout(&self) -> Option<DockLayout> {
+        if !self.shell.dock || self.shell.view == View::Home {
+            return None;
+        }
+        let view = self.space.outputs().next().and_then(|o| self.space.output_geometry(o))?;
+        let mut seen = Vec::new();
+        let apps: Vec<Window> = self
+            .ribbon
+            .windows()
+            .filter(|w| {
+                let id = ipc_window(w).app_id;
+                let new = !seen.contains(&id);
+                seen.push(id);
+                new
+            })
+            .cloned()
+            .collect();
+        let n = apps.len().max(1) as i32;
+        let size = (n * TILE + (n + 1) * GAP, TILE + 2 * GAP);
+        let origin = (view.loc.x + (view.size.w - size.0) / 2, view.loc.y + view.size.h - MARGIN - size.1);
+        let backdrop = Rectangle::new(origin.into(), size.into());
+        let tiles = apps
+            .into_iter()
+            .zip(0..)
+            .map(|(w, i)| (Rectangle::new((origin.0 + GAP + i * (TILE + GAP), origin.1 + GAP).into(), (TILE, TILE).into()), w))
+            .collect();
+        Some(DockLayout { backdrop, tiles })
+    }
+
+    pub fn dock_window_at(&self, pos: Point<f64, Logical>) -> Option<Option<Window>> {
+        let layout = self.dock_layout()?;
+        if !layout.backdrop.to_f64().contains(pos) {
+            return None;
+        }
+        Some(layout.tiles.into_iter().find(|(r, _)| r.to_f64().contains(pos)).map(|(_, w)| w))
+    }
+
+    pub fn dock_elements(&mut self, scale: f64) -> Vec<SolidColorRenderElement> {
+        let Some(layout) = self.dock_layout() else { return Vec::new() };
+        let mut rects: Vec<_> = layout.tiles.iter().map(|(r, w)| (*r, app_color(ipc_window(w).app_id.as_deref()))).collect();
+        rects.push((layout.backdrop, BACKDROP));
+        let buffers = &mut self.dock.buffers;
+        buffers.resize_with(rects.len(), || SolidColorBuffer::new((1, 1), [0.0; 4]));
+        rects
+            .into_iter()
+            .zip(buffers.iter_mut())
+            .map(|((rect, color), buffer)| {
+                buffer.update(rect.size, color);
+                SolidColorRenderElement::from_buffer(buffer, rect.loc.to_physical_precise_round(scale), scale, 1.0, Kind::Unspecified)
+            })
+            .collect()
+    }
+}
+
+/// Stands in for the app icon until icons are loaded.
+fn app_color(app_id: Option<&str>) -> [f32; 4] {
+    let mut h = DefaultHasher::new();
+    app_id.hash(&mut h);
+    let hue = (h.finish() % 360) as f32 / 60.0;
+    let x = 1.0 - (hue % 2.0 - 1.0).abs();
+    let (r, g, b) = match hue as u32 {
+        0 => (1.0, x, 0.0),
+        1 => (x, 1.0, 0.0),
+        2 => (0.0, 1.0, x),
+        3 => (0.0, x, 1.0),
+        4 => (x, 0.0, 1.0),
+        _ => (1.0, 0.0, x),
+    };
+    let (lo, span) = (0.35, 0.5);
+    [lo + span * r, lo + span * g, lo + span * b, 1.0]
+}
+
+impl Subline {
+    /// Touches that start on the dock are the dock's; any other touch closes a dock shown over
+    /// the ribbon and goes on to the app.
+    // TODO(미결): 4장 does not say how a dock shown over the ribbon goes away; a touch elsewhere does.
+    pub fn dock_claims(&mut self, event: subline_gesture::TouchEvent) -> bool {
+        use subline_gesture::TouchEvent;
+        match event {
+            TouchEvent::Down { slot, x, y } => {
+                let Some(pos) = self.denormalized(x, y) else { return false };
+                if self.dock_window_at(pos).is_some() {
+                    self.dock_slot = Some((slot, pos));
+                    return true;
+                }
+                if self.shell.dock && self.shell.view == View::Ribbon {
+                    self.shell.dock = false;
+                }
+                false
+            }
+            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => self.dock_slot.is_some_and(|(s, _)| s == slot),
+            TouchEvent::Frame | TouchEvent::Cancel => self.dock_slot.is_some(),
+        }
+    }
+
+    pub fn dock_touch(&mut self, event: subline_gesture::TouchEvent) {
+        use subline_gesture::TouchEvent;
+        match event {
+            TouchEvent::Up { .. } => {
+                let Some((_, pos)) = self.dock_slot.take() else { return };
+                if let Some(Some(window)) = self.dock_window_at(pos) {
+                    self.ribbon.focus_window(&window);
+                    self.set_view(View::Ribbon);
+                    self.shell.dock = false;
+                    self.relayout();
+                }
+            }
+            TouchEvent::Cancel => self.dock_slot = None,
+            _ => {}
+        }
+    }
+}

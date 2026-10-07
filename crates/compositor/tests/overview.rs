@@ -53,3 +53,37 @@ fn overview_taps_and_pans() {
     assert_eq!(compositor.state().view, View::Ribbon, "a tap on empty space goes back");
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
 }
+
+/// Center of the n-th dock tile on a 1520x952 output with three apps, screen-normalized.
+fn dock_tile(n: usize) -> (f64, f64) {
+    let x = 664 + 12 + n as i32 * 60 + 24;
+    (x as f64 / 1520.0, 900.0 / 952.0)
+}
+
+#[test]
+fn dock_tiles_focus_their_app() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let _windows = three_columns(&compositor);
+
+    enter_overview(&compositor);
+    assert!(compositor.state().dock, "the overview shows the dock");
+    let (x, y) = dock_tile(0);
+    compositor.replay_finger(&[(0, x, y)]);
+    let state = compositor.state();
+    assert_eq!((state.view, state.dock), (View::Ribbon, false));
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
+    compositor.wait_still();
+
+    compositor.action(Action::ToggleDock);
+    let (x, y) = dock_tile(2);
+    compositor.replay_finger(&[(0, x, y)]);
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.c"), "the dock over the ribbon works too");
+    assert!(!compositor.state().dock);
+    // A touch on the app focuses what is under it on screen, so let the ribbon arrive first.
+    compositor.wait_still();
+
+    compositor.action(Action::ToggleDock);
+    compositor.replay_finger(&[(0, 0.5, 0.3)]);
+    assert!(!compositor.state().dock, "a touch elsewhere puts the dock away");
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.c"));
+}

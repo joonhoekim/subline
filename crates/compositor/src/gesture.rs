@@ -75,6 +75,7 @@ impl Subline {
     fn handle_outputs(&mut self, t_us: u64, outputs: Vec<Output>) {
         for output in outputs {
             match output {
+                Output::Forward(event) if self.dock_claims(event) => self.dock_touch(event),
                 Output::Forward(event) if self.shell.view != subline_ipc::View::Ribbon => self.shell_touch(t_us, event),
                 Output::Forward(event) => self.forward_touch(t_us, event),
                 Output::CancelApp => self.seat.get_touch().unwrap().cancel(self),
