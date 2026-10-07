@@ -21,6 +21,10 @@ fn three_finger_swipes_move_between_columns() {
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"), "no column left of a: rubber band, stays");
     compositor.replay("three-finger-left.jsonl");
     assert_eq!(compositor.focused_app().as_deref(), Some("test.b"));
+    compositor.replay("three-finger-right-release.jsonl");
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
+    compositor.replay("three-finger-flick-left.jsonl");
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.b"), "a short fast flick commits");
 }
 
 #[test]
@@ -30,7 +34,7 @@ fn peeks_spring_back_without_moving() {
     compositor.action(subline_ipc::Action::FocusColumnLeft);
     compositor.wait_still();
 
-    for trace in ["peek-left-hold.jsonl", "peek-left-reverse.jsonl"] {
+    for trace in ["peek-left-hold.jsonl", "peek-left-reverse.jsonl", "peek-up-hold.jsonl"] {
         compositor.replay(trace);
         assert_eq!(compositor.focused_app().as_deref(), Some("test.a"), "{trace}");
         assert!(compositor.state().animating, "{trace}: springs back from where the fingers let go");

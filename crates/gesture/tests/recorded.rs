@@ -61,10 +61,27 @@ fn recorded_taps_stay_with_the_app() {
 
 #[test]
 fn recorded_peeks_spring_back() {
-    for name in ["peek-left-hold.jsonl", "peek-left-reverse.jsonl"] {
+    for (name, want_axis) in [
+        ("peek-left-hold.jsonl", Axis::Horizontal),
+        ("peek-left-reverse.jsonl", Axis::Horizontal),
+        ("peek-left-hold-2.jsonl", Axis::Horizontal),
+        ("peek-left-reverse-2.jsonl", Axis::Horizontal),
+        ("peek-up-hold.jsonl", Axis::Vertical),
+    ] {
         let (axis, _, projection, cancelled) = swipe(name);
         assert!(cancelled, "{name}");
-        assert_eq!(axis, Axis::Horizontal, "{name}");
+        assert_eq!(axis, want_axis, "{name}");
         assert!(projection.abs() < Config::default().commit_fraction, "{name}: projection {projection}");
+    }
+}
+
+#[test]
+fn recorded_releases_and_flicks_commit_through_velocity() {
+    let fraction = Config::default().commit_fraction;
+    for (name, sign) in [("three-finger-right-release.jsonl", 1.0), ("three-finger-flick-left.jsonl", -1.0)] {
+        let (axis, delta, projection, _) = swipe(name);
+        assert_eq!(axis, Axis::Horizontal, "{name}");
+        assert!(delta.abs() < fraction, "{name}: the distance alone ({delta}) would not commit");
+        assert!(projection * sign > fraction, "{name}: projection {projection}");
     }
 }
