@@ -1,9 +1,11 @@
 mod action;
 mod handlers;
+mod headless;
 mod input;
 mod ipc;
 mod msg;
 mod ribbon;
+mod screenshot;
 mod state;
 mod winit;
 
@@ -12,9 +14,17 @@ use smithay::reexports::{calloop::EventLoop, wayland_server::Display};
 use crate::{ipc::IpcServer, state::Subline};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("msg") {
         return msg::run(&args[1..]);
+    }
+    let headless = match args.first().and_then(|a| a.strip_prefix("--headless")) {
+        Some("") => Some((1520, 952)),
+        Some(size) => Some(parse_size(size.strip_prefix('=').ok_or("usage: --headless[=WxH]")?)?),
+        None => None,
+    };
+    if headless.is_some() {
+        args.remove(0);
     }
 
     tracing_subscriber::fmt()
@@ -25,7 +35,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut event_loop: EventLoop<Subline> = EventLoop::try_new()?;
     let mut state = Subline::new(&mut event_loop, Display::new()?);
-    winit::init(&mut event_loop, &mut state)?;
+    match headless {
+        Some(size) => headless::init(&mut event_loop, &mut state, size),
+        None => winit::init(&mut event_loop, &mut state)?,
+    }
 
     let ipc = IpcServer::start(&event_loop.handle(), &state.socket_name.to_string_lossy())?;
     tracing::info!(wayland = ?state.socket_name, ipc = %ipc.path.display(), "listening");
@@ -44,4 +57,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     event_loop.run(None, &mut state, |_| {})?;
     Ok(())
+}
+
+fn parse_size(s: &str) -> Result<(i32, i32), String> {
+    let (w, h) = s.split_once('x').ok_or_else(|| format!("bad size {s}, want WxH"))?;
+    Ok((w.parse().map_err(|_| format!("bad width {w}"))?, h.parse().map_err(|_| format!("bad height {h}"))?))
 }

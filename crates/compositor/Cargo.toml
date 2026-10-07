@@ -12,6 +12,7 @@ subline-osk-layout = { path = "../osk-layout" }
 subline-config = { path = "../config" }
 subline-ipc = { path = "../ipc" }
 serde_json = "1"
+png = "0.18"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
@@ -27,6 +28,7 @@ features = [
     "backend_udev",
     "backend_winit",
     "renderer_gl",
+    "renderer_pixman",
     "wayland_frontend",
     "desktop",
 ]

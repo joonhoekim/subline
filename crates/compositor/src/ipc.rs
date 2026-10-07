@@ -110,6 +110,7 @@ impl Subline {
                 self.perform(action);
                 Ok(Response::Handled)
             }
+            Request::Screenshot { path } => self.screenshot(&path).map(|()| Response::Handled),
             Request::EventStream => unreachable!("handled by the connection"),
         }
     }

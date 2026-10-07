@@ -1,6 +1,6 @@
 use subline_ipc::{Request, Response, Socket};
 
-const USAGE: &str = "usage: subline msg version|state|events|action <name>
+const USAGE: &str = "usage: subline msg version|state|events|screenshot <file.png>|action <name>
   actions: focus-column-left focus-column-right focus-workspace-up focus-workspace-down
            cycle-column-width close-window";
 
@@ -9,6 +9,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         [cmd] if cmd == "version" => Request::Version,
         [cmd] if cmd == "state" => Request::State,
         [cmd] if cmd == "events" => Request::EventStream,
+        [cmd, path] if cmd == "screenshot" => Request::Screenshot { path: std::path::absolute(path)? },
         [cmd, name] if cmd == "action" => Request::Action(serde_json::from_value(name.as_str().into())?),
         _ => return Err(USAGE.into()),
     };

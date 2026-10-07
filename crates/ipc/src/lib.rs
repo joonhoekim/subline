@@ -16,6 +16,7 @@ pub enum Request {
     Version,
     State,
     Action(Action),
+    Screenshot { path: PathBuf },
     EventStream,
 }
 
