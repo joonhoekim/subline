@@ -17,8 +17,8 @@
   화면을 봐야 하는 시험 전에는 사람을 부르고 10초쯤 기다린다(Windows 쪽 `nautice.cmd`가 없으면 채팅으로 알린다).
 - Smithay에 의존하지 않는 크레이트(gesture, hangul, osk-layout, config)는 백엔드 없이 `cargo test`로 검증한다.
 - DRM/KMS 단독 실행(P5)은 GNOME을 내리고 tty에서 한다. 화면이 안 돌아오면 ssh로 복구한다.
-- 참고 레포는 `external/`에 있다([external/README.md](external/README.md)). 기기·커널 배경 자료는 `~/y705`(y705 레포의 읽기 전용 clone,
-  `git pull`로 갱신)의 `AGENTS.md`, `y705-hardware-status.md`, `y705-mainline-plan.md`를 본다.
+- 참고 레포는 `external/`에 있다([external/README.md](external/README.md)). 기기·커널 배경 자료는 `~/y705`(y705 레포의 읽기 전용 사본.
+  Windows PC의 y705에는 푸시 안 한 커밋이 많아서 GitHub가 아니라 PC에서 `git push baldur:y705 HEAD:main`으로 갱신한다)의 `AGENTS.md`, `y705-hardware-status.md`, `y705-mainline-plan.md`를 본다.
 - 태블릿은 시험 커널로 돌기 때문에 갑자기 재부팅될 수 있다. 커밋을 자주 하고, 단계가 끝나면 푸시한다.
 - Windows PC에서 일할 때는 `tools/tab.sh build|test|run|sh`가 작업 트리를 태블릿 `~/subline-win`으로 복사해 돌린다.
 
