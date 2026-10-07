@@ -73,6 +73,7 @@ fn the_app_under_a_swipe_gets_cancel_and_nothing_after() {
     assert_eq!(log.downs.load(Ordering::Relaxed), 3);
     assert_eq!(log.ups.load(Ordering::Relaxed), 0, "lifts after the takeover belong to the shell");
     let motions = log.motions.load(Ordering::Relaxed);
+    assert!(motions <= 1, "the app saw {motions} motions; at most the zero-length one that carries the cancel");
 
     compositor.replay("tap-top-left.jsonl");
     wait_for("tap", || (log.ups.load(Ordering::Relaxed) == 1).then_some(()));
