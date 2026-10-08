@@ -25,6 +25,7 @@ mod render;
 mod ribbon;
 mod rotation;
 mod screenshot;
+mod session;
 mod settings;
 mod shell;
 mod strip;
@@ -40,7 +41,7 @@ use smithay::reexports::{calloop::EventLoop, wayland_server::Display};
 
 use crate::{ipc::IpcServer, state::Subline};
 
-const USAGE: &str = "usage: subline [--headless[=WxH] | --drm [--rotation=0|90|180|270]] [--greeter] [--notifications] [--scale=F] [--touch-rotation=0|90|180|270] [--fullscreen] [command ...]
+const USAGE: &str = "usage: subline [--headless[=WxH] | --drm [--rotation=0|90|180|270]] [--greeter] [--notifications] [--session] [--scale=F] [--touch-rotation=0|90|180|270] [--fullscreen] [command ...]
        subline msg ...
        subline record ...
        subline config schema [--json] | check [file]";
@@ -55,7 +56,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let (mut headless, mut touch_rotation, mut fullscreen, mut scale) = (None, None, false, None);
     let (mut drm, mut rotation) = (false, gesture::Rotation::Normal);
-    let (mut greeter, mut notifications) = (false, false);
+    let (mut greeter, mut notifications, mut session) = (false, false, false);
     while args.first().is_some_and(|a| a.starts_with("--")) {
         let flag = args.remove(0);
         match flag.split_once('=').unwrap_or((&flag, "")) {
@@ -69,6 +70,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ("--greeter", "") => greeter = true,
             // The notification server, which a --drm session runs anyway (5장).
             ("--notifications", "") => notifications = true,
+            // Saving and restoring the arrangement, which a --drm session does anyway (6장).
+            ("--session", "") => session = true,
             ("--rotation", r) => rotation = gesture::Rotation::parse(r).ok_or(USAGE)?,
             _ => return Err(USAGE.into()),
         }
@@ -107,6 +110,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if headless.is_none() && !greeter {
         state.cc_start();
+    }
+    if (drm || session) && !greeter {
+        state.session_start(state.settings.flag("session.restore"));
     }
     if greeter {
         state.greeter_start();

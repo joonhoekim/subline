@@ -116,6 +116,7 @@ impl CompositorHandler for Subline {
         if let Some(window) = self.window_for_surface(surface) {
             let toplevel = window.toplevel().unwrap();
             if !toplevel.is_initial_configure_sent() {
+                self.session_window_ready(&window);
                 toplevel.send_configure();
                 self.emit(Event::WindowOpened { window: ipc_window(&window) });
             }
@@ -168,7 +169,6 @@ impl XdgShellHandler for Subline {
         let first = !self.has_windows();
         let window = Window::new_wayland_window(surface);
         self.launch_window_added(window_id(&window), first);
-        // TODO(P6): 앱별 선호 폭(6장).
         self.ribbon.add_window(window, ColumnWidth::Full);
         self.relayout();
     }

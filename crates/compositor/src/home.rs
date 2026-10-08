@@ -409,7 +409,7 @@ fn app(entry: &Entry, lang: &str) -> Option<App> {
 }
 
 /// Exec without its field codes (%f, %U, ...): home launches with no files.
-fn strip_field_codes(exec: &str) -> String {
+pub fn strip_field_codes(exec: &str) -> String {
     let mut out = String::new();
     let mut chars = exec.chars().peekable();
     while let Some(c) = chars.next() {

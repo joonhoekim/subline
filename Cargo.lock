@@ -2482,6 +2482,7 @@ dependencies = [
  "libc",
  "png",
  "resvg",
+ "serde",
  "serde_json",
  "smithay",
  "smithay-client-toolkit",

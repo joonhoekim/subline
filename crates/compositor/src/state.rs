@@ -95,6 +95,7 @@ pub struct Subline {
     pub greeter_pressed: Option<Point<f64, Logical>>,
     pub launch: Option<crate::launch::Launch>,
     pub notes: crate::notify::Notes,
+    pub session: crate::session::Session,
     pub cc: crate::control_center::ControlCenter,
     /// A screenshot for the backend to read back from its next frame.
     pub screenshot_request: Option<std::path::PathBuf>,
@@ -180,6 +181,7 @@ impl Subline {
             greeter_pressed: None,
             launch: None,
             notes: Default::default(),
+            session: Default::default(),
             cc: Default::default(),
             screenshot_request: None,
             edge: None,
@@ -394,6 +396,7 @@ impl Subline {
         if keyboard.current_focus() != focus {
             keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
         }
+        self.session_changed();
     }
 }
 

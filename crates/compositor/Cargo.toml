@@ -19,6 +19,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 cosmic-text = "0.19.0"
 resvg = { version = "0.48.1", default-features = false }
 zbus = "5"
+serde = { version = "1", features = ["derive"] }
 
 [dependencies.smithay]
 # The subline branch of our fork: upstream plus the changes in docs/smithay-fork.md.

@@ -46,6 +46,7 @@ impl Compositor {
             .arg(format!("--headless={size}"))
             .arg(format!("--touch-rotation={rotation}"))
             .args(args)
+            .env("XDG_STATE_HOME", &dir)
             .envs(envs.iter().copied())
             .env("XDG_RUNTIME_DIR", &dir)
             .env("XDG_CONFIG_HOME", &dir)

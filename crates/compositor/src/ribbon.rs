@@ -132,6 +132,33 @@ impl<W: PartialEq> Ribbon<W> {
         self.normalize();
     }
 
+    /// `window` moved to `column` of `workspace` at `width`; with `new`, into a workspace of
+    /// its own put in at that index, the others moving down.
+    pub fn place(&mut self, window: &W, workspace: usize, column: usize, width: ColumnWidth, new: bool)
+    where
+        W: Clone,
+    {
+        self.remove_window(window);
+        // The empty one at the bottom stays at the bottom.
+        let workspace = workspace.min(self.workspaces.len() - 1);
+        if new && !self.workspaces[workspace].columns.is_empty() {
+            self.workspaces.insert(workspace, Workspace::default());
+            if self.active >= workspace {
+                self.active += 1;
+            }
+        }
+        let ws = &mut self.workspaces[workspace];
+        let index = column.min(ws.columns.len());
+        ws.columns.insert(index, Column { window: window.clone(), width });
+        self.normalize();
+    }
+
+    pub fn set_width(&mut self, window: &W, width: ColumnWidth) {
+        if let Some(column) = self.workspaces.iter_mut().flat_map(|ws| ws.columns.iter_mut()).find(|c| &c.window == window) {
+            column.width = width;
+        }
+    }
+
     pub fn remove_window(&mut self, window: &W) -> bool {
         for ws in &mut self.workspaces {
             if let Some(index) = ws.columns.iter().position(|c| &c.window == window) {

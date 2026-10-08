@@ -64,6 +64,7 @@ pub static KNOBS: &[Knob] = &[
         unit: "",
         about: "자동 회전 때의 애니메이션: none(바로 바뀜), turn(옛 화면과 새 화면이 함께 돈다)(11장)",
     },
+    flag("session.restore", "다시 열기", true, "다음 로그인 때 열려 있던 앱을 다시 열고 워크스페이스·순서·폭을 돌려준다(6장)"),
     flag("hints.handle", "하단 핸들", true, "하단 핸들을 그린다. 꺼도 하단 엣지 제스처는 동작한다(4장)"),
     flag("hints.keyboard", "키보드 힌트", true, "우측 엣지의 키보드 힌트를 그린다(8장)"),
     flag("strip.ribbon_icons", "창 아이콘", true, "상단 스트립 가운데에 리본 순서대로 창 아이콘을 보인다(5장)"),
