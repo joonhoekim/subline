@@ -119,11 +119,13 @@ pub struct Board {
     /// board. Tapped and let go, it lasts one key.
     pub shift_hold: Option<u32>,
     pub shift_used: bool,
+    /// Shift tapped twice: it stays for every key until tapped again.
+    pub shift_locked: bool,
 }
 
 impl Default for Board {
     fn default() -> Self {
-        Self { layer: Layer::Hangul, hangul: true, mods: Modifiers::default(), hold: None, hold_used: false, symbols_locked: false, shift_hold: None, shift_used: false }
+        Self { layer: Layer::Hangul, hangul: true, mods: Modifiers::default(), hold: None, hold_used: false, symbols_locked: false, shift_hold: None, shift_used: false, shift_locked: false }
     }
 }
 
@@ -133,6 +135,9 @@ impl Board {
     }
 
     pub fn set_shift(&mut self, on: bool) {
+        if !on {
+            self.shift_locked = false;
+        }
         self.layer = match (self.layer, on) {
             (Layer::Hangul, true) => Layer::HangulShift,
             (Layer::Latin, true) => Layer::LatinShift,
@@ -142,8 +147,52 @@ impl Board {
         };
     }
 
-    /// A key went out: a held Shift stays, a tapped one is used up.
+    /// Shift lands: off, it latches (held, it lasts while the finger stays); latched, it locks;
+    /// locked, it lets go.
+    pub fn shift_tap(&mut self, slot: u32) {
+        if self.shift_locked {
+            self.set_shift(false);
+        } else if self.shifted() && self.shift_hold.is_none() {
+            self.shift_locked = true;
+        } else {
+            self.set_shift(true);
+            self.shift_hold = Some(slot);
+            self.shift_used = false;
+        }
+    }
+
+    /// The finger on Shift lifted: if keys went out under it, it is done; if not, it stays
+    /// latched as a tap.
+    pub fn shift_lift(&mut self, slot: u32) {
+        if self.shift_hold == Some(slot) {
+            self.shift_hold = None;
+            if self.shift_used {
+                self.set_shift(false);
+            }
+        }
+    }
+
+    pub fn shift_latch(&self) -> Latch {
+        match (self.shifted(), self.shift_locked) {
+            (_, true) => Latch::Locked,
+            (true, _) => Latch::Latched,
+            _ => Latch::Off,
+        }
+    }
+
+    /// 한/영: the letters change and anything shifted or locked lets go.
+    pub fn set_hangul(&mut self, hangul: bool) {
+        self.hangul = hangul;
+        self.layer = self.base_layer();
+        self.symbols_locked = false;
+        self.shift_locked = false;
+    }
+
+    /// A key went out: a held or locked Shift stays, a tapped one is used up.
     pub fn shift_spent(&mut self) {
+        if self.shift_locked {
+            return;
+        }
         if self.shift_hold.is_some() {
             self.shift_used = true;
         } else {
@@ -360,6 +409,34 @@ pub fn layout(form: Form, layer: Layer, size: (f64, f64)) -> Vec<Key> {
     keys
 }
 
+/// What a long press on `key` offers: the same place in the shifted layer and in the symbols,
+/// where they type something else.
+pub fn alternates(form: Form, layer: Layer, size: (f64, f64), key: &Key) -> Vec<Key> {
+    if !matches!(key.action, Action::Char(_)) {
+        return Vec::new();
+    }
+    let shifted = match layer {
+        Layer::Hangul => Some(Layer::HangulShift),
+        Layer::HangulShift => Some(Layer::Hangul),
+        Layer::Latin => Some(Layer::LatinShift),
+        Layer::LatinShift => Some(Layer::Latin),
+        Layer::Symbols | Layer::Function => None,
+    };
+    let symbols = (layer != Layer::Symbols).then_some(Layer::Symbols);
+    let mut out: Vec<Key> = Vec::new();
+    for other in [shifted, symbols].into_iter().flatten() {
+        let found = layout(form, other, size).into_iter().find(|k| k.rect == key.rect);
+        if let Some(k) = found
+            && matches!(k.action, Action::Char(_))
+            && k.label != key.label
+            && !out.iter().any(|o| o.label == k.label)
+        {
+            out.push(k);
+        }
+    }
+    out
+}
+
 /// Each half of the split keyboard takes this share of the width.
 pub const SPLIT_FRACTION: f64 = 0.36;
 
@@ -427,6 +504,46 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn shift_latches_locks_and_lets_go() {
+        let mut b = Board::default();
+        b.shift_tap(0);
+        b.shift_lift(0);
+        assert_eq!(b.shift_latch(), Latch::Latched, "a tap latches");
+        b.shift_tap(0);
+        b.shift_lift(0);
+        assert_eq!(b.shift_latch(), Latch::Locked, "a second tap locks");
+        b.shift_spent();
+        b.shift_spent();
+        assert!(b.shifted(), "locked: every key");
+        b.shift_tap(0);
+        assert_eq!(b.shift_latch(), Latch::Off);
+        b.shift_tap(1);
+        b.shift_spent();
+        b.shift_lift(1);
+        assert_eq!(b.shift_latch(), Latch::Off, "held and used, it lets go with the finger");
+        b.shift_tap(0);
+        b.shift_tap(0);
+        b.set_hangul(false);
+        assert_eq!((b.layer, b.shift_latch()), (Layer::Latin, Latch::Off));
+    }
+
+    #[test]
+    fn long_press_offers_the_shifted_key_and_the_symbol() {
+        let size = (1500.0, 500.0);
+        let labels = |layer, label| {
+            let keys = layout(Form::Full, layer, size);
+            alternates(Form::Full, layer, size, &find(&keys, label)).into_iter().map(|k| (k.label, k.action)).collect::<Vec<_>>()
+        };
+        assert_eq!(labels(Layer::Hangul, "ㅂ"), [("ㅃ".to_owned(), Action::Char('Q')), ("1".to_owned(), Action::Char('1'))]);
+        assert_eq!(labels(Layer::Hangul, "ㅁ"), [("@".to_owned(), Action::Char('@'))], "no ㅁ twice");
+        assert_eq!(labels(Layer::Latin, "a"), [("A".to_owned(), Action::Char('A')), ("@".to_owned(), Action::Char('@'))]);
+        assert_eq!(labels(Layer::Latin, "1"), [("!".to_owned(), Action::Char('!'))]);
+        assert!(labels(Layer::Latin, "Tab").is_empty());
+        let split = layout(Form::Split, Layer::Latin, (1600.0, 300.0));
+        assert_eq!(alternates(Form::Split, Layer::Latin, (1600.0, 300.0), &find(&split, "p"))[0].label, "P");
+    }
 
     fn find(keys: &[Key], label: &str) -> Key {
         keys.iter().find(|k| k.label == label).cloned().unwrap()
