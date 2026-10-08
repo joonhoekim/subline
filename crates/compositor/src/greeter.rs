@@ -231,6 +231,9 @@ impl Subline {
             }
         };
         match (greeter.stage, response) {
+            // greetd has usually dropped a failed session already and says so; the reason shown
+            // stays the failure's.
+            (Stage::Cancelling, _) => greeter.stage = Stage::Idle,
             (_, Err(err)) => {
                 greeter.message = Some(format!("greetd 오류: {err}"));
                 greeter.stage = Stage::Idle;
@@ -264,7 +267,6 @@ impl Subline {
                 let message = if auth { "비밀번호가 맞지 않습니다".to_owned() } else { description };
                 fail(greeter, message);
             }
-            (Stage::Cancelling, Ok(_)) => greeter.stage = Stage::Idle,
             (_, Ok(other)) => tracing::debug!(?other, "greetd: unexpected"),
         }
         if self.greeter.as_ref().is_some_and(|g| g.stage == Stage::Cancelling || g.stage == Stage::Idle) && self.greeter.as_ref().and_then(|g| g.message.as_ref()).is_some() {

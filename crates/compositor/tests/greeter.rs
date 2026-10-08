@@ -47,6 +47,8 @@ fn mock_greetd(path: &std::path::Path) -> Arc<Mutex<Vec<Value>>> {
                 "create_session" => json!({"type": "auth_message", "auth_message_type": "secret", "auth_message": "Password: "}),
                 "post_auth_message_response" if request["response"] == "pw" => json!({"type": "success"}),
                 "post_auth_message_response" => json!({"type": "error", "error_type": "auth_error", "description": "pam"}),
+                // As the real greetd does: the failed session is gone already.
+                "cancel_session" => json!({"type": "error", "error_type": "error", "description": "unable to send message: Connection refused (os error 111)"}),
                 _ => json!({"type": "success"}),
             };
             reply(&mut stream, answer);
