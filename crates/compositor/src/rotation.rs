@@ -124,6 +124,14 @@ impl Subline {
         self.relayout();
     }
 
+    /// Every window has drawn itself at the size it was last configured to.
+    pub fn windows_settled(&self) -> bool {
+        self.space.elements().all(|w| {
+            let toplevel = w.toplevel().unwrap();
+            toplevel.with_pending_state(|s| s.size).is_none_or(|size| w.geometry().size == size)
+        })
+    }
+
     pub fn toggle_rotation_lock(&mut self) {
         self.rotation_lock = !self.rotation_lock;
         if !self.rotation_lock

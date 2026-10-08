@@ -30,7 +30,7 @@ use smithay::reexports::{calloop::EventLoop, wayland_server::Display};
 
 use crate::{ipc::IpcServer, state::Subline};
 
-const USAGE: &str = "usage: subline [--headless[=WxH] | --drm [--rotation=0|90|180|270]] [--scale=F] [--touch-rotation=0|90|180|270] [--fullscreen] [command ...]
+const USAGE: &str = "usage: subline [--headless[=WxH] | --drm [--rotation=0|90|180|270] [--rotation-animation]] [--scale=F] [--touch-rotation=0|90|180|270] [--fullscreen] [command ...]
        subline msg ...
        subline record ...";
 
@@ -42,7 +42,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         _ => {}
     }
     let (mut headless, mut touch_rotation, mut fullscreen, mut scale) = (None, None, false, None);
-    let (mut drm, mut rotation) = (false, gesture::TouchRotation::Normal);
+    let (mut drm, mut rotation, mut rotation_animation) = (false, gesture::TouchRotation::Normal, false);
     while args.first().is_some_and(|a| a.starts_with("--")) {
         let flag = args.remove(0);
         match flag.split_once('=').unwrap_or((&flag, "")) {
@@ -52,6 +52,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ("--fullscreen", "") => fullscreen = true,
             ("--scale", s) => scale = Some(s.parse().map_err(|_| USAGE)?),
             ("--drm", "") => drm = true,
+            // TODO(P6): a setting; off by default until it looks right (11장).
+            ("--rotation-animation", "") => rotation_animation = true,
             ("--rotation", r) => rotation = gesture::TouchRotation::parse(r).ok_or(USAGE)?,
             _ => return Err(USAGE.into()),
         }
@@ -70,7 +72,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     match headless {
         Some(size) => headless::init(&mut event_loop, &mut state, size, scale.unwrap_or(1.0)),
-        None if drm => udev::init(&mut event_loop, &mut state, rotation, scale.unwrap_or(2.0))?,
+        None if drm => udev::init(&mut event_loop, &mut state, rotation, scale.unwrap_or(2.0), rotation_animation)?,
         None => winit::init(&mut event_loop, &mut state, fullscreen)?,
     }
 

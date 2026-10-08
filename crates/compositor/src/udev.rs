@@ -64,6 +64,7 @@ pub fn init(
     state: &mut Subline,
     rotation: TouchRotation,
     scale: f64,
+    animate_rotation: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (mut session, session_events) = LibSeatSession::new()?;
     let seat = session.seat();
@@ -157,7 +158,7 @@ pub fn init(
         turn: None,
         turn_program,
     }));
-    state.animate_rotation = true;
+    state.animate_rotation = animate_rotation;
     let handle = event_loop.handle();
 
     let b = backend.clone();
@@ -263,16 +264,24 @@ fn render(b: &Rc<RefCell<Backend>>, state: &mut Subline) {
         state.apply_rotation(rotation);
     }
     let now = std::time::Instant::now();
+    if let Some(t) = turn.as_mut() {
+        t.begin_when(state.windows_settled(), now);
+    }
     if turn.as_ref().is_some_and(|t| t.is_done(now)) {
         *turn = None;
     }
     state.rotating = turn.is_some();
     let size = state.space.output_geometry(output).map_or_else(Default::default, |g| g.size);
-    let mut elements: Vec<DrmElement> = Vec::new();
-    if let Some(t) = turn.as_ref() {
-        elements.push(DrmElement::Turn(t.element(renderer, turn_program, size, scale, now)));
-    }
-    elements.extend(state.render_elements(renderer, scale).into_iter().map(DrmElement::Shell));
+    let shell = state.render_elements(renderer, scale);
+    let elements: Vec<DrmElement> = match turn.as_mut().map(|t| t.elements(renderer, turn_program, size, scale, &shell, now)) {
+        Some(Ok(sheet)) => sheet.into_iter().map(DrmElement::Turn).collect(),
+        Some(Err(err)) => {
+            tracing::warn!(?err, "rotation sheet");
+            *turn = None;
+            shell.into_iter().map(DrmElement::Shell).collect()
+        }
+        None => shell.into_iter().map(DrmElement::Shell).collect(),
+    };
     let queued = match compositor.render_frame(renderer, &elements, CLEAR, FrameFlags::DEFAULT) {
         Ok(frame) if !frame.is_empty => match compositor.queue_frame(()) {
             Ok(()) => true,
