@@ -137,3 +137,40 @@ fn banner_pushed_up_stays_in_the_list() {
     assert_eq!(state.banner, None);
     assert_eq!(state.notification_list.len(), 1);
 }
+
+/// Up and down in the panel's (screen-normalized) list, over `ms`, ending where it lets go.
+fn drag(from: f64, to: f64, ms: u64) -> Vec<(u64, f64, f64)> {
+    let steps = 10;
+    (0..=steps).map(|i| (i * ms * 1000 / steps, 0.5, from + (to - from) * i as f64 / steps as f64)).collect()
+}
+
+#[test]
+fn a_long_list_scrolls_inside_the_panel() {
+    let bus = Bus::start();
+    let compositor = start(&bus);
+    let mut monitor = bus.monitor();
+    let ids: Vec<u32> = (0..20).map(|i| bus.notify(0, &format!("Note {i}"), "body", "[]")).collect();
+    wait_for("listed", || (compositor.state().notification_list.len() == 20).then_some(()));
+    compositor.action(Action::Notifications);
+    compositor.wait_still();
+
+    // Flung up, the list glides to its end; the panel stays where it is.
+    compositor.replay_finger(&drag(0.8, 0.3, 100));
+    compositor.wait_still();
+    assert!(compositor.state().notifications, "scrolling does not move the panel");
+    // The oldest is the last card, at the panel's bottom.
+    compositor.replay_finger(&[(0, 0.5, 0.965), (30_000, 0.5, 0.965)]);
+    signals(&mut monitor, &[&format!("NotificationClosed (uint32 {}, uint32 2)", ids[0])]);
+
+    // Pushed up from the list's end, the panel itself goes.
+    compositor.action(Action::Notifications);
+    compositor.wait_still();
+    compositor.replay_finger(&drag(0.8, 0.3, 100));
+    compositor.wait_still();
+    let mut push = drag(0.75, 0.15, 300);
+    push.push((400_000, 0.5, 0.15));
+    compositor.replay_finger(&push);
+    compositor.wait_still();
+    assert!(!compositor.state().notifications);
+    assert_eq!(compositor.state().notification_list.len(), 19);
+}

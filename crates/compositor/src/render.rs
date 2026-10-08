@@ -8,7 +8,7 @@ use smithay::{
             memory::MemoryRenderBufferRenderElement,
             solid::{SolidColorBuffer, SolidColorRenderElement},
             surface::WaylandSurfaceRenderElement,
-            utils::RescaleRenderElement,
+            utils::{CropRenderElement, RescaleRenderElement},
         },
     },
     utils::{Logical, Point, Scale},
@@ -22,6 +22,7 @@ smithay::backend::renderer::element::render_elements! {
     Window = RescaleRenderElement<WaylandSurfaceRenderElement<R>>,
     Solid = SolidColorRenderElement,
     Memory = MemoryRenderBufferRenderElement<R>,
+    Cropped = CropRenderElement<MemoryRenderBufferRenderElement<R>>,
 }
 
 pub const CLEAR: [f32; 4] = [0.05, 0.05, 0.05, 1.0];

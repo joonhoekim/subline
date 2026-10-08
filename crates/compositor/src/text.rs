@@ -177,14 +177,15 @@ fn rounded(size: Size<i32, Logical>, radius: i32, color: [u8; 4], scale: f64) ->
     Label { buffer, pixels: (w, h), size }
 }
 
-/// Every label and shape the shell draws, rasterized once and kept while it is in use: an entry
-/// not drawn in a frame is dropped at the frame's end, so text that changes (the clock, a search,
-/// a message) does not pile up.
+/// Every label and shape the shell draws, rasterized once, and every block it measures, measured
+/// once, kept while it is in use: an entry not used in a frame is dropped at the frame's end, so
+/// text that changes (the clock, a search, a message) does not pile up.
 #[derive(Default)]
 pub struct Paint {
     text: Text,
     labels: HashMap<(String, u32, [u8; 4], u64, Block), (Label, u64)>,
     shapes: HashMap<(i32, i32, i32, [u8; 4], u64), (Label, u64)>,
+    sizes: HashMap<(String, u32, Block), (Size<i32, Logical>, u64)>,
     frame: u64,
 }
 
@@ -217,7 +218,11 @@ impl Paint {
 
     /// Logical size of a block of text, without rasterizing it.
     pub fn measure(&mut self, text: &str, size: f32, block: Block) -> Size<i32, Logical> {
-        self.text.measure(text, size, block)
+        let frame = self.frame;
+        let Self { text: raster, sizes, .. } = self;
+        let entry = sizes.entry((text.to_owned(), (size * 100.0) as u32, block)).or_insert_with(|| (raster.measure(text, size, block), frame));
+        entry.1 = frame;
+        entry.0
     }
 
     /// The frame is drawn: what it did not use goes.
@@ -225,6 +230,7 @@ impl Paint {
         let frame = self.frame;
         self.labels.retain(|_, e| e.1 == frame);
         self.shapes.retain(|_, e| e.1 == frame);
+        self.sizes.retain(|_, e| e.1 == frame);
         self.frame += 1;
     }
 }

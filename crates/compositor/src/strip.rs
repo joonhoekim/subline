@@ -324,7 +324,7 @@ impl Subline {
         }
     }
 
-    pub fn panel_touch(&mut self, event: subline_gesture::TouchEvent) {
+    pub fn panel_touch(&mut self, t_us: u64, event: subline_gesture::TouchEvent) {
         use subline_gesture::TouchEvent;
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
         let Some(kind) = self.shell.panel.kind else { return };
@@ -342,7 +342,7 @@ impl Subline {
             }
             TouchEvent::Motion { x, y, .. } => {
                 let (Some(pos), Some((slot, start, from, moved))) = (self.denormalized(x, y), self.panel_slot) else { return };
-                if kind == PanelKind::Notifications && self.notes_panel_motion(pos, moved) {
+                if kind == PanelKind::Notifications && self.notes_panel_motion(t_us, pos, moved) {
                     return;
                 }
                 let threshold = self.mm(self.recognizer.config.move_threshold_mm);
