@@ -19,6 +19,10 @@ pub async fn proxy(bus: &Connection, dest: &str, path: &str, iface: &str) -> zbu
         .await
 }
 
+pub async fn props(bus: &Connection, dest: &str, path: &str, iface: &str) -> zbus::Result<Props> {
+    proxy(bus, dest, path, "org.freedesktop.DBus.Properties").await?.call("GetAll", &(iface,)).await
+}
+
 pub async fn set(bus: &Connection, dest: &str, path: &str, iface: &str, name: &str, value: impl Into<zbus::zvariant::Value<'_>>) -> zbus::Result<()> {
     proxy(bus, dest, path, "org.freedesktop.DBus.Properties").await?.call("Set", &(iface, name, value.into())).await
 }

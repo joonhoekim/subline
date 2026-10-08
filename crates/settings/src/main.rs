@@ -1,11 +1,12 @@
 //! subline-settings (12장): the settings file as screens. Every knob in subline_config's schema
 //! gets a row of its kind, grouped by section; a change is written into the file at once, keeping
-//! the rest of it, and the compositor picks it up within a second. Bluetooth has a page of its
-//! own; system settings without one yet open GNOME's for now.
+//! the rest of it, and the compositor picks it up within a second. Wi-Fi and Bluetooth have
+//! pages of their own; system settings without one yet open GNOME's for now.
 
 mod bluetooth;
 mod bus;
 mod ui;
+mod wifi;
 
 use std::{
     cell::RefCell,
@@ -48,7 +49,6 @@ fn choice_label(value: &str) -> &str {
 
 /// System panels borrowed from GNOME until subline has its own (12장) [잠정].
 const SYSTEM: &[(&str, &str, &str)] = &[
-    ("Wi-Fi", "wifi", "network-wireless-symbolic"),
     ("사운드", "sound", "audio-speakers-symbolic"),
     ("전원", "power", "battery-symbolic"),
     ("날짜와 시간", "datetime", "preferences-system-time-symbolic"),
@@ -308,6 +308,7 @@ fn build(app: &adw::Application, bus: Option<zbus::Connection>) {
     let mut pages: Vec<(String, &str, adw::PreferencesPage)> =
         SECTIONS.iter().map(|&(key, title, icon)| (title.to_owned(), icon, section_page(key, &file))).collect();
     pages.push(("워크스페이스".to_owned(), "view-grid-symbolic", workspaces_page(&file)));
+    pages.push(("Wi-Fi".to_owned(), "network-wireless-symbolic", wifi::page(&ui)));
     pages.push(("블루투스".to_owned(), "bluetooth-symbolic", bluetooth::page(&ui)));
     pages.push(("시스템".to_owned(), "preferences-system-symbolic", system_page(&file)));
 
