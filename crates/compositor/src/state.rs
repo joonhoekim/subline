@@ -101,10 +101,7 @@ pub struct Subline {
     pub greeter: Option<crate::greeter::Greeter>,
     pub greeter_pressed: Option<Point<f64, Logical>>,
     pub dock_slot: Option<(u32, Point<f64, Logical>)>,
-    /// When home last launched an app; its first window takes the screen when it is drawn.
-    pub launched: Option<Instant>,
-    /// Windows to bring forward from home once they have drawn something.
-    pub arriving: Vec<u64>,
+    pub launch: Option<crate::launch::Launch>,
     /// A finger on an open panel: slot, where it landed, the reveal then, and whether it moved.
     pub panel_slot: Option<(u32, Point<f64, Logical>, f64, bool)>,
     pub edge: Option<(subline_gesture::Edge, f64)>,
@@ -191,8 +188,7 @@ impl Subline {
             greeter: None,
             greeter_pressed: None,
             dock_slot: None,
-            launched: None,
-            arriving: Vec::new(),
+            launch: None,
             panel_slot: None,
             edge: None,
             motion: (Motion::Still, Motion::Still),
@@ -266,6 +262,7 @@ impl Subline {
             || self.osk.is_moving()
             || self.shell.panel.is_moving()
             || self.home.is_moving()
+            || self.launch_animating()
     }
 
     pub fn keyboard(&self) -> KeyboardHandle<Self> {

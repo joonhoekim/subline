@@ -100,14 +100,10 @@ impl CompositorHandler for Subline {
             }
             if let Some(window) = self.window_for_surface(&root) {
                 window.on_commit();
-                let id = window_id(&window);
                 // Focus came with the window when it was added; a later window may have taken it
                 // since, which this does not undo.
-                if self.arriving.contains(&id) && !window.geometry().is_empty() {
-                    self.arriving.clear();
-                    self.home.arrived();
-                    self.set_view(subline_ipc::View::Ribbon);
-                    self.relayout();
+                if !window.geometry().is_empty() {
+                    self.launch_window_drew(window_id(&window));
                 }
             }
         }
@@ -158,22 +154,15 @@ impl ShmHandler for Subline {
     }
 }
 
-/// How long after a launch from home its window still counts as launched.
-pub const LAUNCH_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
-
 impl XdgShellHandler for Subline {
     fn xdg_shell_state(&mut self) -> &mut XdgShellState {
         &mut self.xdg_shell_state
     }
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
-        // A window launched from home, or the first one at all, takes the screen once drawn.
-        let launched = self.launched.take().is_some_and(|t| t.elapsed() < LAUNCH_WAIT);
-        let from_home = self.shell.view == subline_ipc::View::Home && (launched || !self.has_windows());
+        let first = !self.has_windows();
         let window = Window::new_wayland_window(surface);
-        if from_home {
-            self.arriving.push(window_id(&window));
-        }
+        self.launch_window_added(window_id(&window), first);
         // TODO(P6): 앱별 선호 폭(6장).
         self.ribbon.add_window(window, ColumnWidth::Full);
         self.relayout();
@@ -182,7 +171,7 @@ impl XdgShellHandler for Subline {
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
         if let Some(window) = self.window_for_surface(surface.wl_surface()) {
             self.emit(Event::WindowClosed { id: window_id(&window) });
-            self.arriving.retain(|&id| id != window_id(&window));
+            self.launch_window_gone(window_id(&window));
             self.ribbon.remove_window(&window);
             // The last window gone: home (10장).
             self.shell_changed();

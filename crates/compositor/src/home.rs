@@ -5,7 +5,6 @@ use std::{
     collections::HashMap,
     fs,
     path::Path,
-    process::Command,
     time::Instant,
 };
 
@@ -58,52 +57,15 @@ pub struct Home {
     /// Settled scroll offset (logical px, 0 or less) and the motion around it.
     scroll: f64,
     motion: Motion,
-    launch: Option<Launch>,
-    card: Option<smithay::backend::renderer::element::solid::SolidColorBuffer>,
-}
-
-/// An app on its way: a card grown from its icon holds the window's place until the window
-/// draws, then fades to show it (or to show home again if none comes).
-struct Launch {
-    icon: Option<String>,
-    name: String,
-    from: Rectangle<i32, Logical>,
-    start: Instant,
-    end: Option<Instant>,
-}
-
-/// The card's spring, a touch quicker than the shell's [잠정].
-const CARD_OMEGA: f64 = 18.0;
-const CARD: [f32; 4] = [0.15, 0.16, 0.18, 1.0];
-const CARD_ICON: i32 = 96;
-
-fn spring(since: Instant, now: Instant) -> f64 {
-    let t = now.saturating_duration_since(since).as_secs_f64();
-    1.0 - (1.0 + CARD_OMEGA * t) * (-CARD_OMEGA * t).exp()
 }
 
 impl Home {
     pub fn is_moving(&self) -> bool {
-        self.motion.is_moving() || self.launch.is_some()
+        self.motion.is_moving()
     }
 
     pub fn tick(&mut self, now: Instant) -> bool {
-        if let Some(launch) = &mut self.launch {
-            if launch.end.is_none() && now.duration_since(launch.start) > crate::handlers::LAUNCH_WAIT {
-                launch.end = Some(now);
-            }
-            if launch.end.is_some_and(|end| spring(end, now) > 0.995) {
-                self.launch = None;
-            }
-        }
         self.motion.tick(now, SETTLED_PX)
-    }
-
-    /// The launched app's window has drawn: the card makes way.
-    pub fn arrived(&mut self) {
-        if let Some(launch) = &mut self.launch {
-            launch.end.get_or_insert(Instant::now());
-        }
     }
 
     fn apps(&mut self) -> &[App] {
@@ -290,19 +252,9 @@ impl Subline {
         let offset = self.home_offset(Instant::now());
         let from = self.home_cells(offset).and_then(|(cells, _, _)| cells.into_iter().find(|c| c.app == index)).map(|c| c.icon);
         let Some(app) = self.home.apps().get(index) else { return };
-        if let Some(from) = from {
-            self.home.launch = Some(Launch { icon: app.icon.clone(), name: app.name.clone(), from, start: Instant::now(), end: None });
-        }
-        let Some(app) = self.home.apps().get(index) else { return };
         let command = if app.terminal { format!("x-terminal-emulator -e {}", app.exec) } else { app.exec.clone() };
-        tracing::info!(name = app.name, command, "launch");
-        match Command::new("sh").arg("-c").arg(&command).spawn() {
-            // Reaped on its own thread so it does not linger as a zombie.
-            Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
-            Err(err) => tracing::warn!(%err, command, "launch failed"),
-        }
-        // Home stays until the app's window has something to show (handlers' commit).
-        self.launched = Some(Instant::now());
+        let card = from.map(|from| crate::launch::Card::new(app.icon.clone(), app.name.clone(), from));
+        self.launch(&command, card);
     }
 
     pub fn home_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
@@ -378,53 +330,6 @@ impl Subline {
         }
         elements.extend(tile_elements);
         elements.extend(search);
-        elements
-    }
-}
-
-impl Subline {
-    /// The launch card, drawn over home and windows and under the strip.
-    pub fn launch_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
-    where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
-    {
-        use smithay::backend::renderer::element::{Kind, solid::{SolidColorBuffer, SolidColorRenderElement}};
-        let Some(launch) = &self.home.launch else { return Vec::new() };
-        let Some(view) = self.view() else { return Vec::new() };
-        let now = self.frame;
-        let grow = spring(launch.start, now);
-        let alpha = (1.0 - launch.end.map_or(0.0, |end| spring(end, now))) as f32;
-        let target = Rectangle::<i32, Logical>::new((view.loc.x, view.loc.y + STRIP_H).into(), (view.size.w, view.size.h - STRIP_H).into());
-        let lerp = |a: i32, b: i32| (a as f64 + (b - a) as f64 * grow).round() as i32;
-        let rect = Rectangle::<i32, Logical>::new(
-            (lerp(launch.from.loc.x, target.loc.x), lerp(launch.from.loc.y, target.loc.y)).into(),
-            (lerp(launch.from.size.w, target.size.w), lerp(launch.from.size.h, target.size.h)).into(),
-        );
-        let side = lerp(ICON, CARD_ICON);
-        let icon = Rectangle::<i32, Logical>::new((rect.loc.x + (rect.size.w - side) / 2, rect.loc.y + (rect.size.h - side) / 2).into(), (side, side).into());
-        let (icon_name, name) = (launch.icon.clone(), launch.name.clone());
-
-        let mut elements = Vec::new();
-        let px = (CARD_ICON as f64 * scale).round() as u32;
-        match icon_name.as_deref().and_then(|n| self.icons.named(n, px)) {
-            Some(i) => elements.extend(i.element(renderer, icon, scale, alpha).map(ShellElement::Memory)),
-            None => {
-                let initial: String = name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
-                let label = self.paint.label(&initial, TILE_FONT, WHITE, scale);
-                let loc = icon.loc + Point::from(((side - label.size.w) / 2, (side - label.size.h) / 2));
-                elements.extend(label.element(renderer, loc, scale, alpha).map(ShellElement::Memory));
-            }
-        }
-        let card = self.home.card.get_or_insert_with(|| SolidColorBuffer::new((1, 1), CARD));
-        card.update(rect.size, CARD);
-        elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
-            card,
-            rect.loc.to_physical_precise_round(scale),
-            scale,
-            alpha,
-            Kind::Unspecified,
-        )));
         elements
     }
 }

@@ -11,6 +11,7 @@ mod icons;
 mod headless;
 mod indicator;
 mod input;
+mod launch;
 mod ipc;
 mod motion;
 mod msg;
