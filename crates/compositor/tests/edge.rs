@@ -109,7 +109,11 @@ fn top_edge_zones_follow_the_strip() {
     compositor.replay_finger(&[(0, 0.5, 0.8)]);
 
     compositor.replay_finger(&pull(0.03));
-    assert_eq!(compositor.state().view, View::Home, "the left goes home");
+    assert_eq!(compositor.state().view, View::Overview, "a pull from the left opens the overview");
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    compositor.replay_finger(&[(0, 0.03, 16.0 / 1520.0)]);
+    assert_eq!(compositor.state().view, View::Home, "a tap on the left goes home");
 }
 
 #[test]

@@ -89,11 +89,18 @@ const SHOWN_BG: [f32; 4] = [0.20, 0.21, 0.24, 1.0];
 const FOCUS_BAR: [f32; 4] = [0.80, 0.80, 0.80, 1.0];
 const DOT: [f32; 4] = [0.75, 0.75, 0.75, 1.0];
 const NOTIFICATIONS_W: i32 = 360;
+const DESK_DOT: i32 = 4;
+const DESK_GAP: i32 = 2;
+/// At most this many workspace dots fit the strip's height; the rest are not drawn.
+const DESK_DOTS: usize = 4;
+const DESK_IDLE: [f32; 4] = [0.35, 0.35, 0.35, 1.0];
 
 /// Where the strip's groups sit (5장).
 pub struct StripLayout {
     /// The apps mark on the left: a 3×3 grid of dots.
     pub apps: Rectangle<i32, Logical>,
+    /// Beside it, one dot per workspace, top to bottom; true for the current one.
+    pub workspaces: Vec<(Rectangle<i32, Logical>, bool)>,
     pub icons: Vec<StripIcon>,
     /// Columns cut off at either end.
     pub more: (bool, bool),
@@ -171,10 +178,20 @@ impl Subline {
         let y = view.loc.y + (STRIP_H - ICON) / 2;
         let apps = Rectangle::new((view.loc.x + PAD, y).into(), (ICON, ICON).into());
         let status = Rectangle::new((view.loc.x + view.size.w - PAD - status_w, view.loc.y).into(), (status_w, STRIP_H).into());
+        // The empty workspace kept at the bottom (6장) is not shown.
+        let count = (self.ribbon.workspaces().len().saturating_sub(1)).max(1).min(DESK_DOTS);
+        let active = self.ribbon.active_workspace().min(count - 1);
+        let height = count as i32 * DESK_DOT + (count as i32 - 1) * DESK_GAP;
+        let desk_x = apps.loc.x + apps.size.w + 8;
+        let desk_y = view.loc.y + (STRIP_H - height) / 2;
+        let workspaces: Vec<_> = (0..count as i32)
+            .map(|i| (Rectangle::new((desk_x, desk_y + i * (DESK_DOT + DESK_GAP)).into(), (DESK_DOT, DESK_DOT).into()), i as usize == active))
+            .collect();
+        let left_end = desk_x + DESK_DOT;
 
         let ws = &self.ribbon.workspaces()[self.ribbon.active_workspace()];
         let columns = ws.columns();
-        let room = (status.loc.x - (apps.loc.x + apps.size.w) - 4 * PAD).max(0);
+        let room = (status.loc.x - left_end - 4 * PAD).max(0);
         let fit = ((room + ICON_GAP) / (ICON + ICON_GAP)).max(1) as usize;
         let active = ws.active_column();
         let first = active.saturating_sub(fit / 2).min(columns.len().saturating_sub(fit));
@@ -206,9 +223,9 @@ impl Subline {
             (Some(a), Some(b)) => (a.rect.loc.x as f64, (b.rect.loc.x + ICON) as f64),
             _ => (center, center),
         };
-        let bounds = (((apps.loc.x + apps.size.w) as f64 + from) / 2.0, (to + status.loc.x as f64) / 2.0);
+        let bounds = ((left_end as f64 + from) / 2.0, (to + status.loc.x as f64) / 2.0);
         let more = (first > 0, first + shown_cols.len() < columns.len());
-        Some(StripLayout { apps, icons, more, status, bounds })
+        Some(StripLayout { apps, workspaces, icons, more, status, bounds })
     }
 
     fn status_text(&mut self) -> String {
@@ -407,6 +424,9 @@ impl Subline {
             if let (true, Some(x)) = (more, x) {
                 solids.push((Rectangle::new((x, view.loc.y + STRIP_H / 2 - 1).into(), (3, 3).into()), DOT));
             }
+        }
+        for (rect, current) in &layout.workspaces {
+            solids.push((*rect, if *current { DOT } else { DESK_IDLE }));
         }
         for row in 0..3 {
             for col in 0..3 {

@@ -117,6 +117,8 @@ impl Subline {
                         }
                     }
                 }
+                // With no windows the bottom edge has no stages to pass (10장).
+                Output::EdgeChange(_) if self.edge.is_some_and(|(e, _)| e == Edge::Bottom) && !self.has_windows() => {}
                 Output::EdgeChange(_) => self.haptic("tick"),
                 Output::EdgeEnd { outcome } => {
                     let Some((edge, _)) = self.edge.take() else { continue };

@@ -5,6 +5,9 @@ use subline_ipc::{Action, View};
 
 use crate::{motion::Motion, state::Subline};
 
+/// A pull from the top left this long reaches the overview (5장) [잠정].
+const LEFT_PULL_MM: f64 = 30.0;
+
 /// How long a strip pulled out from a hidden state stays before hiding again (5장) [잠정].
 const STRIP_PEEK: Duration = Duration::from_secs(3);
 
@@ -177,6 +180,13 @@ impl Subline {
         let kind = match self.shell.top_zone {
             Some(TopZone::Center { .. }) => PanelKind::Notifications,
             Some(TopZone::Right) => PanelKind::ControlCenter,
+            // Pulled from the left the ribbon draws back under the finger toward the overview.
+            Some(TopZone::Left) if self.shell.view == View::Ribbon && self.has_windows() => {
+                let mm = progress * self.recognizer.config.screen_mm.1;
+                let pulled = (mm / LEFT_PULL_MM).clamp(0.0, 1.0);
+                self.camera.drag(1.0 - pulled * (1.0 - crate::render::OVERVIEW_ZOOM), 1.0);
+                return;
+            }
             _ => return,
         };
         let finger = progress * self.extent(subline_gesture::Axis::Vertical);
@@ -199,8 +209,14 @@ impl Subline {
             self.shell.strip_peek_until = Some(now + STRIP_PEEK);
         }
         match (zone, outcome) {
-            (TopZone::Left, EdgeOutcome::Cancel) => {}
-            (TopZone::Left, _) => self.set_view(View::Home),
+            (TopZone::Left, EdgeOutcome::Tap) => self.set_view(View::Home),
+            (TopZone::Left, EdgeOutcome::Cancel) => self.shell_changed(),
+            // A pull a third of the way to the overview goes on there; less springs back.
+            (TopZone::Left, _) => {
+                let zoomed = (1.0 - self.camera.zoom(now)) / (1.0 - crate::render::OVERVIEW_ZOOM);
+                let view = if self.shell.view != View::Ribbon || zoomed > 0.33 { View::Overview } else { View::Ribbon };
+                self.set_view(view);
+            }
             (TopZone::Center { x }, EdgeOutcome::Tap) => {
                 if self.shell.panel.shown(kind) {
                     self.shell.panel.settle(kind, false, now, omega);
