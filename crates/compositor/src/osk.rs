@@ -22,7 +22,12 @@ use subline_osk_layout::{Action, Form, Key, Latch, Layer, Modifiers, code, hit, 
 
 use crate::{motion::Motion, render::ShellElement, state::Subline, text::Label};
 
-const ROW_H: f64 = 54.0;
+fn layer_of(action: Action) -> Layer {
+    if action == Action::Function { Layer::Function } else { Layer::Symbols }
+}
+
+const ROW_H: f64 = 50.0;
+const ROWS: f64 = 5.0;
 const GAP: f64 = 3.0;
 /// Extra room between the lowest keys and the bottom-edge zone.
 const EDGE_GAP: i32 = 6;
@@ -52,6 +57,12 @@ pub struct Osk {
     hangul: bool,
     automaton: Automaton,
     mods: Modifiers,
+    /// A hold layer key under a finger (8장): the layer and the finger's slot.
+    hold: Option<(Layer, u32)>,
+    /// A key went out while the hold layer key was down.
+    hold_used: bool,
+    /// 123 tapped on its own keeps the symbols up.
+    symbols_locked: bool,
     /// Called up by hand (control center); stays until put away.
     manual: bool,
     /// Swiped away; stays down until a text input is enabled again.
@@ -72,6 +83,9 @@ impl Default for Osk {
             hangul: true,
             automaton: Automaton::new(),
             mods: Modifiers::default(),
+            hold: None,
+            hold_used: false,
+            symbols_locked: false,
             manual: false,
             dismissed: false,
             from_side: false,
@@ -105,6 +119,15 @@ impl Osk {
     fn base_layer(&self) -> Layer {
         if self.hangul { Layer::Hangul } else { Layer::Latin }
     }
+
+    /// The layer the keys show now: a held layer key wins, then the symbols lock.
+    fn shown_layer(&self) -> Layer {
+        match self.hold {
+            Some((layer, _)) => layer,
+            None if self.symbols_locked => Layer::Symbols,
+            None => self.layer,
+        }
+    }
 }
 
 impl Subline {
@@ -114,7 +137,7 @@ impl Subline {
         let form = if view.size.w > view.size.h { Form::Split } else { Form::Full };
         let config = &self.recognizer.config;
         let edge = (config.edge_mm * view.size.h as f64 / config.screen_mm.1).ceil() as i32 + EDGE_GAP;
-        let h = (ROW_H * 4.0).min(view.size.h as f64 * 0.45) as i32;
+        let h = (ROW_H * ROWS).min(view.size.h as f64 * 0.45) as i32;
         let y = view.loc.y + view.size.h - edge - h;
         Some((form, Rectangle::new((view.loc.x, y).into(), (view.size.w, h).into())))
     }
@@ -145,7 +168,7 @@ impl Subline {
     }
 
     fn osk_keys(&self, form: Form, rect: Rectangle<i32, Logical>) -> Vec<Key> {
-        layout(form, self.osk.layer, (rect.size.w as f64, rect.size.h as f64))
+        layout(form, self.osk.shown_layer(), (rect.size.w as f64, rect.size.h as f64))
     }
 
     /// How far the ribbon rises so a cursor of `cursor_bottom` (logical y) clears the keyboard (8장).
@@ -238,10 +261,25 @@ impl Subline {
         hit(&self.osk_keys(form, rect), local.x, local.y).map(|k| k.action)
     }
 
-    /// Repeating keys go down with the finger; everything else waits for the lift (8장).
+    /// Repeating keys, modifiers and layer keys act when the finger lands; everything else waits
+    /// for the lift (8장).
     fn osk_land(&mut self, slot: u32) {
         let Some(t) = self.osk.touches.iter().find(|t| t.slot == slot) else { return };
-        let code = match self.osk_action_at(t.at) {
+        let action = self.osk_action_at(t.at);
+        if let Some(Action::Mod(_) | Action::Symbols | Action::Function) = action {
+            match action {
+                Some(Action::Mod(m)) => self.osk.mods.tap(m),
+                Some(Action::Symbols) => self.osk.hold = Some((Layer::Symbols, slot)),
+                _ => self.osk.hold = Some((Layer::Function, slot)),
+            }
+            if matches!(action, Some(Action::Symbols | Action::Function)) {
+                self.osk.hold_used = false;
+            }
+            self.osk.touches.iter_mut().find(|t| t.slot == slot).unwrap().done = true;
+            return;
+        }
+        self.osk.hold_used = true;
+        let code = match action {
             Some(Action::Key(code)) => code,
             Some(Action::Backspace) if self.osk.automaton.is_empty() => code::BACKSPACE,
             Some(Action::Backspace) => {
@@ -285,6 +323,14 @@ impl Subline {
             TouchEvent::Up { slot } => {
                 let Some(i) = self.osk.touches.iter().position(|t| t.slot == slot) else { return };
                 let t = self.osk.touches.remove(i);
+                if let Some((layer, s)) = self.osk.hold
+                    && s == slot
+                {
+                    self.osk.hold = None;
+                    if layer == Layer::Symbols && !self.osk.hold_used {
+                        self.osk.symbols_locked = !self.osk.symbols_locked;
+                    }
+                }
                 for &code in t.held.iter().rev() {
                     self.osk_send(code, KeyState::Released);
                 }
@@ -297,26 +343,21 @@ impl Subline {
             TouchEvent::Cancel => {
                 self.osk_release_held();
                 self.osk.touches.clear();
+                self.osk.hold = None;
             }
             _ => {}
         }
     }
 
-    /// Swiping down steps back out of the extended layer, then puts the keyboard away; swiping
-    /// up opens the extended layer (8장).
+    /// Swiping the keyboard down puts it away (8장).
     fn osk_swipe(&mut self, down: bool) {
-        let osk = &mut self.osk;
-        match (down, osk.layer.is_extended()) {
-            (true, true) => osk.layer = osk.base_layer(),
-            (true, false) => {
-                osk.manual = false;
-                osk.dismissed = true;
-                osk.from_side = false;
-                self.osk_aim();
-                self.relayout();
-            }
-            (false, false) => osk.layer = Layer::Extended,
-            (false, true) => {}
+        if down {
+            let osk = &mut self.osk;
+            osk.manual = false;
+            osk.dismissed = true;
+            osk.from_side = false;
+            self.osk_aim();
+            self.relayout();
         }
     }
 
@@ -325,6 +366,9 @@ impl Subline {
         let (mut commit, mut preedit) = (String::new(), None);
         let mut key = None;
         let typing = self.text_inputs.active().is_some();
+        if !matches!(action, Action::Shift | Action::Language) {
+            osk.hold_used = true;
+        }
         match action {
             // With a modifier on, or nothing to type into, a character goes out as its key.
             Action::Char(c) if (osk.mods.any() || !typing) && us_key(c).is_some() => {
@@ -332,7 +376,7 @@ impl Subline {
                 preedit = Some(String::new());
                 key = us_key(c);
             }
-            Action::Char(c) if osk.hangul && matches!(osk.layer, Layer::Hangul | Layer::HangulShift) => {
+            Action::Char(c) if osk.hangul && osk.hold.is_none() && !osk.symbols_locked && matches!(osk.layer, Layer::Hangul | Layer::HangulShift) => {
                 let step = osk.automaton.key(c);
                 commit = step.commit;
                 if !step.consumed {
@@ -354,7 +398,7 @@ impl Subline {
                 commit = osk.automaton.flush() + " ";
                 preedit = Some(String::new());
             }
-            Action::Backspace | Action::Key(_) => {}
+            Action::Backspace | Action::Key(_) | Action::Mod(_) | Action::Symbols | Action::Function => {}
             Action::Enter => {
                 commit = osk.automaton.flush();
                 preedit = Some(String::new());
@@ -374,20 +418,7 @@ impl Subline {
                 preedit = Some(String::new());
                 osk.hangul = !osk.hangul;
                 osk.layer = osk.base_layer();
-            }
-            Action::Symbols => {
-                osk.layer = if osk.layer == Layer::Symbols { osk.base_layer() } else { Layer::Symbols };
-            }
-            Action::Extended => {
-                osk.layer = if osk.layer.is_extended() { osk.base_layer() } else { Layer::Extended };
-            }
-            Action::Function => {
-                osk.layer = if osk.layer == Layer::Function { Layer::Extended } else { Layer::Function };
-            }
-            Action::Mod(m) => osk.mods.tap(m),
-            Action::Hide => {
-                osk.manual = false;
-                osk.dismissed = true;
+                osk.symbols_locked = false;
             }
         }
         // Shift lasts one key.
@@ -443,13 +474,18 @@ impl Subline {
                 (rect.loc.x + (x + GAP).round() as i32, rect.loc.y + (y + GAP).round() as i32).into(),
                 (((w - 2.0 * GAP).round() as i32).max(1), ((h - 2.0 * GAP).round() as i32).max(1)).into(),
             );
-            let color = match key.action {
-                Action::Char(_) | Action::Space => KEY,
-                Action::Mod(m) => match self.osk.mods.get(m) {
-                    Latch::Off => KEY_SPECIAL,
-                    Latch::Latched => KEY_LATCHED,
-                    Latch::Locked => KEY_LOCKED,
-                },
+            let osk = &self.osk;
+            let latch = match key.action {
+                Action::Mod(m) => osk.mods.get(m),
+                Action::Symbols if osk.symbols_locked => Latch::Locked,
+                Action::Symbols | Action::Function if osk.hold.map(|h| h.0) == Some(layer_of(key.action)) => Latch::Latched,
+                Action::Shift if matches!(osk.layer, Layer::HangulShift | Layer::LatinShift) => Latch::Latched,
+                _ => Latch::Off,
+            };
+            let color = match (key.action, latch) {
+                (_, Latch::Latched) => KEY_LATCHED,
+                (_, Latch::Locked) => KEY_LOCKED,
+                (Action::Char(_) | Action::Space, _) => KEY,
                 _ => KEY_SPECIAL,
             };
             solids.push((r, color));

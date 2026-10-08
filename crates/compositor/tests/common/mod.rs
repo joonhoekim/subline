@@ -98,6 +98,22 @@ impl Compositor {
         self.send(Request::Replay { path });
     }
 
+    /// Replays touch events given as (t_us, slot, "down" | "motion" | "up", (x, y)), each in its own frame.
+    pub fn replay_events(&self, events: &[(u64, u32, &str, (f64, f64))]) {
+        static N: AtomicU32 = AtomicU32::new(0);
+        let path = self.dir.join(format!("events-{}.jsonl", N.fetch_add(1, Ordering::Relaxed)));
+        let mut lines = vec![r#"{"subline_trace":1,"device":"test","size_mm":null}"#.to_owned()];
+        for &(t, slot, kind, (x, y)) in events {
+            lines.push(match kind {
+                "up" => format!(r#"{{"t_us":{t},"type":"up","slot":{slot}}}"#),
+                _ => format!(r#"{{"t_us":{t},"type":"{kind}","slot":{slot},"x":{x},"y":{y}}}"#),
+            });
+            lines.push(format!(r#"{{"t_us":{t},"type":"frame"}}"#));
+        }
+        fs::write(&path, lines.join("\n") + "\n").unwrap();
+        self.send(Request::Replay { path });
+    }
+
     pub fn replay(&self, trace: &str) {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../traces").join(trace);
         self.send(Request::Replay { path });

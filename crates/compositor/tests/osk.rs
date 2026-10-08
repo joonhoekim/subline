@@ -4,30 +4,30 @@ use std::sync::atomic::Ordering;
 
 use common::{Compositor, client::TestWindow, wait_for};
 
-/// Top of the keys on a 952x1520 portrait output: 4 rows of 54 px above the bottom-edge zone
+/// Top of the keys on a 952x1520 portrait output: 5 rows of 50 px above the bottom-edge zone
 /// (3.5 mm = 28.07 px, rounded up, plus 6 px).
-const TOP: f64 = 1520.0 - 35.0 - 216.0;
+const TOP: f64 = 1520.0 - 35.0 - 250.0;
 
-/// Center of a key on the full-width keyboard: ten key units of 95.2 px, the middle row offset by
-/// half a key, the third after a 1.5-unit shift.
-fn key(row: usize, index: f64) -> (f64, f64) {
-    let x = match row {
-        0 => 95.2 * (index + 0.5),
-        1 => 47.6 + 95.2 * (index + 0.5),
-        2 => 142.8 + 95.2 * (index + 0.5),
-        _ => unreachable!(),
-    };
-    (x / 952.0, (TOP + 54.0 * row as f64 + 27.0) / 1520.0)
+/// A point on the keyboard by row and position in key units; every row is fifteen units.
+fn at(row: usize, units: f64) -> (f64, f64) {
+    (units * 952.0 / 15.0 / 952.0, (TOP + 50.0 * row as f64 + 25.0) / 1520.0)
 }
 
+/// Letter rows start after Tab (1.5 units), 123 (1.75) and Shift (2).
 fn letter(c: char) -> (f64, f64) {
-    for (row, keys) in ["qwertyuiop", "asdfghjkl", "zxcvbnm"].iter().enumerate() {
+    for (row, (keys, offset)) in [("qwertyuiop", 1.5), ("asdfghjkl", 1.75), ("zxcvbnm", 2.0)].iter().enumerate() {
         if let Some(i) = keys.find(c) {
-            return key(row, i as f64);
+            return at(row + 1, offset + i as f64 + 0.5);
         }
     }
     panic!("no key {c}");
 }
+
+const BACKSPACE: (usize, f64) = (0, 14.0);
+const SPACE: (usize, f64) = (4, 8.25);
+const CTRL: (usize, f64) = (4, 0.75);
+const LEFT_ARROW: (usize, f64) = (4, 12.5);
+const SYMBOLS: (usize, f64) = (2, 0.875);
 
 fn tap(compositor: &Compositor, at: (f64, f64)) {
     compositor.replay_finger(&[(0, at.0, at.1)]);
@@ -48,11 +48,11 @@ fn typing_hangul_on_the_osk() {
     assert_eq!(*w.text.preedit.lock().unwrap(), "글");
 
     // Backspace edits the composing syllable before anything else.
-    tap(&compositor, (0.92, (TOP + 54.0 * 2.0 + 27.0) / 1520.0));
+    tap(&compositor, at(BACKSPACE.0, BACKSPACE.1));
     wait_for("preedit 그", || (*w.text.preedit.lock().unwrap() == "그").then_some(()));
 
     // Space commits it.
-    tap(&compositor, (0.5, (TOP + 54.0 * 3.0 + 27.0) / 1520.0));
+    tap(&compositor, at(SPACE.0, SPACE.1));
     wait_for("한그 committed", || (*w.text.committed.lock().unwrap() == "한그 ").then_some(()));
     assert_eq!(*w.text.preedit.lock().unwrap(), "");
 }
@@ -78,19 +78,22 @@ fn right_edge_swipe_calls_the_keyboard_and_taps_stay_with_the_app() {
     assert!(!compositor.state().osk, "and the same swipe puts it away");
 }
 
-/// Center of a key on the extended layer, by row and position in key units.
-fn ext(row: usize, units: f64) -> (f64, f64) {
-    (95.2 * units / 952.0, (TOP + 54.0 * row as f64 + 27.0) / 1520.0)
-}
-
-fn swipe(compositor: &Compositor, from: (f64, f64), dy: f64) {
-    let points: Vec<_> = (0..8).map(|i| (i * 16_000, from.0, from.1 + dy * i as f64 / 7.0)).collect();
-    compositor.replay_finger(&points);
+/// Two fingers: `hold` stays down while `taps` are tapped one after another.
+fn chord(compositor: &Compositor, hold: (f64, f64), taps: &[(f64, f64)]) {
+    let mut events = vec![(0u64, 0u32, "down", hold)];
+    for (i, &p) in taps.iter().enumerate() {
+        let t = 200_000 * (i as u64 + 1);
+        events.push((t, 1, "down", p));
+        events.push((t + 60_000, 1, "up", p));
+    }
+    let end = 200_000 * (taps.len() as u64 + 1);
+    events.push((end, 0, "up", hold));
+    compositor.replay_events(&events);
 }
 
 #[test]
-fn extended_layer_sends_keys_with_latched_modifiers() {
-    const CTRL: u32 = 29;
+fn modifiers_arrows_and_numbers_are_on_the_keyboard() {
+    const CTRL_KEY: u32 = 29;
     const C: u32 = 46;
     const LEFT: u32 = 105;
     let compositor = Compositor::start_rotated("952x1520", 0);
@@ -99,23 +102,28 @@ fn extended_layer_sends_keys_with_latched_modifiers() {
     compositor.wait_still();
     let keys = || w.text.keys.lock().unwrap().clone();
 
-    // Swiping up opens the extended layer; ← goes down with the finger and up with it.
-    swipe(&compositor, (0.5, (TOP + 100.0) / 1520.0), -0.1);
-    compositor.replay_finger(&[(0, ext(2, 7.5).0, ext(2, 7.5).1), (300_000, ext(2, 7.5).0, ext(2, 7.5).1)]);
+    // ← goes down with the finger and up with it.
+    let left = at(LEFT_ARROW.0, LEFT_ARROW.1);
+    compositor.replay_finger(&[(0, left.0, left.1), (300_000, left.0, left.1)]);
     wait_for("← tapped", || (keys() == [(LEFT, true), (LEFT, false)]).then_some(()));
 
-    // Ctrl latches; swiping down returns to 한글, where ㅊ sits on c.
-    tap(&compositor, ext(2, 0.75));
-    swipe(&compositor, (0.5, (TOP + 60.0) / 1520.0), 0.1);
-    assert!(compositor.state().osk, "the first swipe down leaves the extended layer, not the keyboard");
+    // Ctrl latches; ㅊ sits on c.
+    tap(&compositor, at(CTRL.0, CTRL.1));
     tap(&compositor, letter('c'));
     wait_for("Ctrl+C", || (keys().len() == 6).then_some(()));
-    assert_eq!(keys()[2..], [(CTRL, true), (C, true), (C, false), (CTRL, false)]);
+    assert_eq!(keys()[2..], [(CTRL_KEY, true), (C, true), (C, false), (CTRL_KEY, false)]);
     assert_eq!(*w.text.committed.lock().unwrap(), "");
 
     // The latch is used up: the next ㅊ is Hangul again.
     tap(&compositor, letter('c'));
     wait_for("preedit ㅊ", || (*w.text.preedit.lock().unwrap() == "ㅊ").then_some(()));
+
+    // The number row types digits; holding 123 turns q and w into 1 and 2 for as long as it is down.
+    tap(&compositor, at(0, 3.5));
+    chord(&compositor, at(SYMBOLS.0, SYMBOLS.1), &[letter('q'), letter('w')]);
+    tap(&compositor, letter('q'));
+    wait_for("ㅊ312 then ㅂ", || (*w.text.committed.lock().unwrap() == "ㅊ312").then_some(()));
+    assert_eq!(*w.text.preedit.lock().unwrap(), "ㅂ");
 }
 
 #[test]

@@ -7,16 +7,10 @@ pub enum Layer {
     HangulShift,
     Latin,
     LatinShift,
+    /// While 123 is held: digits and symbols on the letter keys (8장).
     Symbols,
-    /// Keys for terminals and editors: Esc, Tab, modifiers, arrows, coding symbols (8장).
-    Extended,
+    /// While Fn is held: F1–F12, Home/End/PgUp/PgDn, Del.
     Function,
-}
-
-impl Layer {
-    pub fn is_extended(self) -> bool {
-        matches!(self, Self::Extended | Self::Function)
-    }
 }
 
 /// Full width in portrait, split to the two thumbs in landscape (8장).
@@ -36,14 +30,12 @@ pub enum Action {
     Enter,
     /// 한/영.
     Language,
+    /// Hold layers: they act when the finger lands and last while it stays.
     Symbols,
-    Hide,
+    Function,
     /// A key sent as is (evdev code); held while the finger is down so the app repeats it.
     Key(u32),
     Mod(Modifier),
-    /// Into the extended layer, or back out of it.
-    Extended,
-    Function,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -172,78 +164,86 @@ fn special(label: &str, action: Action, width: f64) -> (String, Action, f64) {
     (label.to_string(), action, width)
 }
 
-fn key(label: &str, code: u32) -> (String, Action, f64) {
-    (label.to_string(), Action::Key(code), 1.0)
+fn key(label: &str, code: u32, width: f64) -> (String, Action, f64) {
+    (label.to_string(), Action::Key(code), width)
 }
 
-fn extended_rows(layer: Layer) -> [Row; 4] {
+/// The 60% layout with arrows (8장): five rows of fifteen key units.
+fn rows(layer: Layer) -> Vec<Row> {
     use code::*;
-    let r1 = if layer == Layer::Function {
-        (0..10).map(|i| key(&format!("F{}", i + 1), F1 + i)).collect()
-    } else {
-        let mut r = vec![key("Esc", ESC), key("Tab", TAB)];
-        r.extend(chars("`~|\\[]{}", "`~|\\[]{}"));
-        r
+    let (hangul, shift) = match layer {
+        Layer::Hangul => (true, false),
+        Layer::HangulShift => (true, true),
+        Layer::LatinShift => (false, true),
+        _ => (false, false),
     };
-    let r2 = if layer == Layer::Function {
-        let mut r = vec![key("F11", F11), key("F12", F12), key("Ins", INSERT)];
-        r.extend(chars("<>=_-", "<>=_-"));
-        r.extend([key("↑", UP), special("^", Action::Char('^'), 1.0)]);
-        r
+    let sym = layer == Layer::Symbols;
+    let fun = layer == Layer::Function;
+    let pick = |plain: &'static str, shifted: &'static str| if shift { shifted } else { plain };
+
+    let mut r0 = vec![key("Esc", ESC, 1.0)];
+    if fun {
+        r0.extend((0..12).map(|i| key(&format!("F{}", i + 1), if i < 10 { F1 + i } else { F11 + i - 10 }, 1.0)));
+        r0.push(key("Del", DELETE, 2.0));
     } else {
-        let mut r = vec![key("Home", HOME), key("End", END), key("PgUp", PAGEUP), key("PgDn", PAGEDOWN)];
-        r.extend(chars("<>=_", "<>=_"));
-        r.extend([key("↑", UP), special("^", Action::Char('^'), 1.0)]);
-        r
+        let digits = pick("1234567890-=", "!@#$%^&*()_+");
+        r0.extend(chars(digits, digits));
+        r0.push(special("⌫", Action::Backspace, 2.0));
+    }
+
+    let (l1, k1, l2, k2, l3, k3) = if sym {
+        ("1234567890", "1234567890", "@#$%&-+()", "@#$%&-+()", "*\"':;!?", "*\"':;!?")
+    } else if hangul && shift {
+        ("ㅃㅉㄸㄲㅆㅛㅕㅑㅒㅖ", "QWERTyuiOP", "ㅁㄴㅇㄹㅎㅗㅓㅏㅣ", "asdfghjkl", "ㅋㅌㅊㅍㅠㅜㅡ", "zxcvbnm")
+    } else if hangul {
+        ("ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔ", "qwertyuiop", "ㅁㄴㅇㄹㅎㅗㅓㅏㅣ", "asdfghjkl", "ㅋㅌㅊㅍㅠㅜㅡ", "zxcvbnm")
+    } else if shift {
+        ("QWERTYUIOP", "QWERTYUIOP", "ASDFGHJKL", "ASDFGHJKL", "ZXCVBNM", "ZXCVBNM")
+    } else {
+        ("qwertyuiop", "qwertyuiop", "asdfghjkl", "asdfghjkl", "zxcvbnm", "zxcvbnm")
     };
-    // ↑ sits over ↓.
-    let r3 = vec![
+
+    let mut r1 = vec![key("Tab", TAB, 1.5)];
+    r1.extend(chars(l1, k1));
+    let brackets = pick("[]", "{}");
+    r1.extend(chars(brackets, brackets));
+    let backslash = pick("\\", "|");
+    r1.push(special(backslash, Action::Char(backslash.chars().next().unwrap()), 1.5));
+
+    let mut r2 = vec![special("123", Action::Symbols, 1.75)];
+    r2.extend(chars(l2, k2));
+    let semi = pick(";'", ":\"");
+    r2.extend(chars(semi, semi));
+    r2.push(special("⏎", Action::Enter, 2.25));
+
+    let mut r3 = vec![special("⇧", Action::Shift, 2.0)];
+    r3.extend(chars(l3, k3));
+    let punct = pick(",./", "<>?");
+    r3.extend(chars(punct, punct));
+    // ↑ sits over ↓; the 60% board's backtick takes the corner.
+    r3.push(special("⇧", Action::Shift, 1.0));
+    r3.push(if fun { key("PgUp", PAGEUP, 1.0) } else { key("↑", UP, 1.0) });
+    let tick = pick("`", "~");
+    r3.extend(chars(tick, tick));
+
+    let mut r4 = vec![
         special("Ctrl", Action::Mod(Modifier::Ctrl), 1.5),
-        special("Alt", Action::Mod(Modifier::Alt), 1.5),
-        special("Super", Action::Mod(Modifier::Super), 1.0),
-        key("Del", DELETE),
-        special("⌫", Action::Backspace, 2.0),
-        key("←", LEFT),
-        key("↓", DOWN),
-        key("→", RIGHT),
+        special("Super", Action::Mod(Modifier::Super), 1.25),
+        special("Alt", Action::Mod(Modifier::Alt), 1.25),
+        special("한/영", Action::Language, 1.5),
+        special("", Action::Space, 5.5),
+        special("Fn", Action::Function, 1.0),
     ];
-    let back = special("abc", Action::Extended, 1.5);
-    let r4 = vec![
-        back,
-        special("Fn", Action::Function, 1.5),
-        special("", Action::Space, 4.0),
-        special("/", Action::Char('/'), 1.0),
-        special("⏎", Action::Enter, 2.0),
-    ];
-    [r1, r2, r3, r4]
+    r4.extend(if fun {
+        [key("Home", HOME, 1.0), key("PgDn", PAGEDOWN, 1.0), key("End", END, 1.0)]
+    } else {
+        [key("←", LEFT, 1.0), key("↓", DOWN, 1.0), key("→", RIGHT, 1.0)]
+    });
+    vec![r0, r1, r2, r3, r4]
 }
 
-fn rows(layer: Layer) -> [Row; 4] {
-    if layer.is_extended() {
-        return extended_rows(layer);
-    }
-    let (r1, r2, r3) = match layer {
-        Layer::Hangul => (chars("ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔ", "qwertyuiop"), chars("ㅁㄴㅇㄹㅎㅗㅓㅏㅣ", "asdfghjkl"), chars("ㅋㅌㅊㅍㅠㅜㅡ", "zxcvbnm")),
-        Layer::HangulShift => (chars("ㅃㅉㄸㄲㅆㅛㅕㅑㅒㅖ", "QWERTyuiOP"), chars("ㅁㄴㅇㄹㅎㅗㅓㅏㅣ", "asdfghjkl"), chars("ㅋㅌㅊㅍㅠㅜㅡ", "zxcvbnm")),
-        Layer::Latin => (chars("qwertyuiop", "qwertyuiop"), chars("asdfghjkl", "asdfghjkl"), chars("zxcvbnm", "zxcvbnm")),
-        Layer::LatinShift => (chars("QWERTYUIOP", "QWERTYUIOP"), chars("ASDFGHJKL", "ASDFGHJKL"), chars("ZXCVBNM", "ZXCVBNM")),
-        Layer::Symbols => (chars("1234567890", "1234567890"), chars("@#$%&-+()", "@#$%&-+()"), chars("*\"':;!?", "*\"':;!?")),
-        Layer::Extended | Layer::Function => unreachable!(),
-    };
-    let mut r3 = r3;
-    let shift = if layer == Layer::Symbols { special("ext", Action::Extended, 1.5) } else { special("⇧", Action::Shift, 1.5) };
-    r3.insert(0, shift);
-    r3.push(special("⌫", Action::Backspace, 1.5));
-    let back = if layer == Layer::Symbols { "가" } else { "123" };
-    let r4 = vec![
-        special(back, Action::Symbols, 1.5),
-        special("한/영", Action::Language, 1.5),
-        special("", Action::Space, 4.0),
-        special(".", Action::Char('.'), 1.0),
-        special("⏎", Action::Enter, 2.0),
-    ];
-    [r1, r2, r3, r4]
-}
+/// Key units in every row.
+const ROW_UNITS: f64 = 15.0;
 
 /// Keys laid out in a keyboard area of `size` pixels. Every row spans ten key units.
 pub fn layout(form: Form, layer: Layer, size: (f64, f64)) -> Vec<Key> {
@@ -253,31 +253,34 @@ pub fn layout(form: Form, layer: Layer, size: (f64, f64)) -> Vec<Key> {
     match form {
         Form::Full => {
             for (i, row) in rows.iter().enumerate() {
-                place(&mut keys, row, (0.0, i as f64 * row_h), size.0 / 10.0, row_h, true);
+                place(&mut keys, row, (0.0, i as f64 * row_h), size.0 / ROW_UNITS, row_h);
             }
         }
         // TODO(미결): 8장 leaves the 2-bul jamo arrangement on the split keyboard open; this is
         // the standard rows cut in half.
         Form::Split => {
             let half = size.0 * SPLIT_FRACTION;
-            let unit = half / 5.5;
+            let unit = half / (ROW_UNITS / 2.0 + 0.75);
             for (i, row) in rows.iter().enumerate() {
                 let y = i as f64 * row_h;
-                let (left, right) = if i == 3 {
+                let (left, right) = match row.iter().position(|k| k.1 == Action::Space) {
                     // A space bar under each thumb.
-                    let mut left = row[..2].to_vec();
-                    left.push(special("", Action::Space, 2.5));
-                    let mut right = vec![special("", Action::Space, 2.5)];
-                    right.extend_from_slice(&row[3..]);
-                    (left, right)
-                } else {
-                    let total: f64 = row.iter().map(|k| k.2).sum();
-                    let (l, r) = row.split_at(split_point(row, total / 2.0));
-                    (l.to_vec(), r.to_vec())
+                    Some(s) => {
+                        let half_space = special("", Action::Space, row[s].2 / 2.0);
+                        let mut left = row[..s].to_vec();
+                        left.push(half_space.clone());
+                        let mut right = vec![half_space];
+                        right.extend_from_slice(&row[s + 1..]);
+                        (left, right)
+                    }
+                    None => {
+                        let (l, r) = row.split_at(split_point(row, ROW_UNITS / 2.0));
+                        (l.to_vec(), r.to_vec())
+                    }
                 };
                 let right_w: f64 = right.iter().map(|k| k.2).sum::<f64>() * unit;
-                place(&mut keys, &left, (0.0, y), unit, row_h, false);
-                place(&mut keys, &right, (size.0 - right_w, y), unit, row_h, false);
+                place(&mut keys, &left, (0.0, y), unit, row_h);
+                place(&mut keys, &right, (size.0 - right_w, y), unit, row_h);
             }
         }
     }
@@ -285,7 +288,7 @@ pub fn layout(form: Form, layer: Layer, size: (f64, f64)) -> Vec<Key> {
 }
 
 /// Each half of the split keyboard takes this share of the width.
-pub const SPLIT_FRACTION: f64 = 0.3;
+pub const SPLIT_FRACTION: f64 = 0.36;
 
 /// Index where the cumulative width first reaches `target`, so both halves get about half a row.
 fn split_point(row: &[(String, Action, f64)], target: f64) -> usize {
@@ -299,11 +302,8 @@ fn split_point(row: &[(String, Action, f64)], target: f64) -> usize {
     row.len()
 }
 
-fn place(keys: &mut Vec<Key>, row: &[(String, Action, f64)], origin: (f64, f64), unit: f64, h: f64, center: bool) {
-    let width: f64 = row.iter().map(|k| k.2).sum::<f64>() * unit;
-    // The 9-key middle row sits centered, as on a physical keyboard.
-    let block = if center && row.len() == 9 { 10.0 * unit } else { width };
-    let mut x = origin.0 + (block - width) / 2.0;
+fn place(keys: &mut Vec<Key>, row: &[(String, Action, f64)], origin: (f64, f64), unit: f64, h: f64) {
+    let mut x = origin.0;
     for (label, action, w) in row {
         keys.push(Key { label: label.clone(), action: *action, rect: (x, origin.1, w * unit, h) });
         x += w * unit;
@@ -334,57 +334,53 @@ mod tests {
     }
 
     #[test]
-    fn full_rows_span_the_width() {
-        let keys = layout(Form::Full, Layer::Hangul, (1000.0, 400.0));
-        for row in 0..4 {
-            let y = row as f64 * 100.0;
-            let span: f64 = keys.iter().filter(|k| k.rect.1 == y).map(|k| k.rect.2).sum();
-            let expect = if row == 1 { 900.0 } else { 1000.0 };
-            assert!((span - expect).abs() < 1e-9, "row {row}: {span}");
+    fn every_row_spans_the_width() {
+        for layer in [Layer::Hangul, Layer::HangulShift, Layer::Latin, Layer::LatinShift, Layer::Symbols, Layer::Function] {
+            let keys = layout(Form::Full, layer, (1500.0, 500.0));
+            for row in 0..5 {
+                let y = row as f64 * 100.0;
+                let span: f64 = keys.iter().filter(|k| k.rect.1 == y).map(|k| k.rect.2).sum();
+                assert!((span - 1500.0).abs() < 1e-9, "{layer:?} row {row}: {span}");
+            }
         }
-        assert_eq!(find(&keys, "ㅂ").action, Action::Char('q'));
-        assert_eq!(find(&keys, "ㅁ").rect.0, 50.0, "the middle row is centered");
     }
 
     #[test]
-    fn shift_gives_doubles() {
-        let keys = layout(Form::Full, Layer::HangulShift, (1000.0, 400.0));
-        assert_eq!(find(&keys, "ㄲ").action, Action::Char('R'));
-        assert_eq!(find(&keys, "ㅖ").action, Action::Char('P'));
+    fn letters_numbers_modifiers_and_arrows_on_one_layout() {
+        let keys = layout(Form::Full, Layer::Hangul, (1500.0, 500.0));
+        assert_eq!(find(&keys, "ㅂ").action, Action::Char('q'));
+        assert_eq!(find(&keys, "ㅂ").rect.0, 150.0, "after a 1.5-unit Tab");
+        assert_eq!(find(&keys, "1").action, Action::Char('1'));
+        assert_eq!(find(&keys, "Ctrl").action, Action::Mod(Modifier::Ctrl));
+        assert_eq!(find(&keys, "↑").rect.0, find(&keys, "↓").rect.0, "↑ sits over ↓");
+        let shifted = layout(Form::Full, Layer::HangulShift, (1500.0, 500.0));
+        assert_eq!(find(&shifted, "ㄲ").action, Action::Char('R'));
+        assert_eq!(find(&shifted, "!").action, Action::Char('!'), "shift reaches the number row");
+    }
+
+    #[test]
+    fn hold_layers_swap_keys_in_place() {
+        let sym = layout(Form::Full, Layer::Symbols, (1500.0, 500.0));
+        let base = layout(Form::Full, Layer::Latin, (1500.0, 500.0));
+        assert_eq!(hit(&sym, 160.0, 150.0).unwrap().action, Action::Char('1'), "q becomes 1");
+        assert_eq!(hit(&base, 160.0, 150.0).unwrap().action, Action::Char('q'));
+        let fun = layout(Form::Full, Layer::Function, (1500.0, 500.0));
+        assert_eq!(find(&fun, "F12").action, Action::Key(code::F12));
+        assert_eq!(find(&fun, "Home").rect, find(&base, "←").rect);
     }
 
     #[test]
     fn split_keeps_both_halves_at_the_edges() {
         let keys = layout(Form::Split, Layer::Hangul, (1600.0, 300.0));
-        let left = find(&keys, "ㅂ");
-        let right = find(&keys, "ㅔ");
-        assert_eq!(left.rect.0, 0.0);
-        assert!((right.rect.0 + right.rect.2 - 1600.0).abs() < 1e-9);
-        assert!(keys.iter().all(|k| k.rect.0 + k.rect.2 <= 480.0 + 1e-9 || k.rect.0 >= 1120.0 - 1e-9), "nothing in the middle");
-        for y in [0.0, 75.0, 150.0, 225.0] {
+        assert_eq!(find(&keys, "Esc").rect.0, 0.0);
+        let half = 1600.0 * SPLIT_FRACTION;
+        assert!(keys.iter().all(|k| k.rect.0 + k.rect.2 <= half + 1e-9 || k.rect.0 >= 1600.0 - half - 1e-9), "nothing in the middle");
+        for row in 0..5 {
+            let y = row as f64 * 60.0;
             let row_end = keys.iter().filter(|k| k.rect.1 == y).map(|k| k.rect.0 + k.rect.2).fold(0.0, f64::max);
-            assert!((row_end - 1600.0).abs() < 1e-9, "row at {y} reaches the right edge");
+            assert!((row_end - 1600.0).abs() < 1e-9, "row {row} reaches the right edge");
         }
         assert_eq!(keys.iter().filter(|k| k.action == Action::Space).count(), 2, "space on both thumbs");
-    }
-
-    #[test]
-    fn extended_rows_span_the_width_and_arrows_line_up() {
-        for layer in [Layer::Extended, Layer::Function] {
-            let keys = layout(Form::Full, layer, (1000.0, 400.0));
-            for row in 0..4 {
-                let y = row as f64 * 100.0;
-                let span: f64 = keys.iter().filter(|k| k.rect.1 == y).map(|k| k.rect.2).sum();
-                assert!((span - 1000.0).abs() < 1e-9, "{layer:?} row {row}: {span}");
-            }
-            assert_eq!(find(&keys, "↑").rect.0, find(&keys, "↓").rect.0);
-        }
-        let keys = layout(Form::Full, Layer::Extended, (1000.0, 400.0));
-        assert_eq!(find(&keys, "Esc").action, Action::Key(code::ESC));
-        assert_eq!(find(&keys, "Ctrl").action, Action::Mod(Modifier::Ctrl));
-        assert_eq!(find(&keys, "\\").action, Action::Char('\\'));
-        let split = layout(Form::Split, Layer::Extended, (1600.0, 300.0));
-        assert_eq!(split.iter().filter(|k| k.action == Action::Space).count(), 2);
     }
 
     #[test]
@@ -415,11 +411,10 @@ mod tests {
     }
 
     #[test]
-    fn hits_keys_and_gaps() {
-        let keys = layout(Form::Full, Layer::Hangul, (1000.0, 400.0));
-        assert_eq!(hit(&keys, 5.0, 50.0).unwrap().label, "ㅂ");
-        // Left of ㅁ, in the half-key gap of the centered middle row.
-        assert_eq!(hit(&keys, 20.0, 150.0).unwrap().label, "ㅁ");
-        assert!(hit(&keys, 500.0, 450.0).is_none());
+    fn hits_keys() {
+        let keys = layout(Form::Full, Layer::Hangul, (1500.0, 500.0));
+        assert_eq!(hit(&keys, 5.0, 50.0).unwrap().label, "Esc");
+        assert_eq!(hit(&keys, 180.0, 250.0).unwrap().label, "ㅁ");
+        assert!(hit(&keys, 500.0, 550.0).is_none());
     }
 }
