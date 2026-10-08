@@ -89,17 +89,20 @@ const SHOWN_BG: [f32; 4] = [0.20, 0.21, 0.24, 1.0];
 const FOCUS_BAR: [f32; 4] = [0.80, 0.80, 0.80, 1.0];
 const DOT: [f32; 4] = [0.75, 0.75, 0.75, 1.0];
 const NOTIFICATIONS_W: i32 = 360;
-const DESK_DOT: i32 = 4;
-const DESK_GAP: i32 = 2;
-/// At most this many workspace dots fit the strip's height; the rest are not drawn.
-const DESK_DOTS: usize = 4;
-const DESK_IDLE: [f32; 4] = [0.35, 0.35, 0.35, 1.0];
+const DESK_BOX: i32 = 20;
+const DESK_GAP: i32 = 4;
+/// At most this many workspace boxes are drawn [잠정].
+const DESK_BOXES: usize = 9;
+const DESK_FONT: f32 = 12.0;
+const DESK_CURRENT: [u8; 4] = [210, 210, 210, 255];
+const DESK_IDLE: [u8; 4] = [60, 62, 68, 255];
+const DESK_TEXT_CURRENT: [u8; 4] = [20, 20, 20, 255];
 
 /// Where the strip's groups sit (5장).
 pub struct StripLayout {
     /// The apps mark on the left: a 3×3 grid of dots.
     pub apps: Rectangle<i32, Logical>,
-    /// Beside it, one dot per workspace, top to bottom; true for the current one.
+    /// Beside it, a numbered box per workspace; true for the current one.
     pub workspaces: Vec<(Rectangle<i32, Logical>, bool)>,
     pub icons: Vec<StripIcon>,
     /// Columns cut off at either end.
@@ -124,6 +127,9 @@ pub struct Strip {
     panel_labels: std::collections::HashMap<String, Option<Label>>,
     /// Their rounded shapes, in drawing order.
     shapes: Vec<Option<Label>>,
+    /// Workspace boxes (current, idle) and their numbers.
+    desk_boxes: [Option<Label>; 2],
+    desk_numbers: std::collections::HashMap<(usize, bool), Option<Label>>,
     solids: Vec<SolidColorBuffer>,
     battery: Option<u8>,
     wifi: bool,
@@ -179,15 +185,15 @@ impl Subline {
         let apps = Rectangle::new((view.loc.x + PAD, y).into(), (ICON, ICON).into());
         let status = Rectangle::new((view.loc.x + view.size.w - PAD - status_w, view.loc.y).into(), (status_w, STRIP_H).into());
         // The empty workspace kept at the bottom (6장) is not shown.
-        let count = (self.ribbon.workspaces().len().saturating_sub(1)).max(1).min(DESK_DOTS);
-        let active = self.ribbon.active_workspace().min(count - 1);
-        let height = count as i32 * DESK_DOT + (count as i32 - 1) * DESK_GAP;
-        let desk_x = apps.loc.x + apps.size.w + 8;
-        let desk_y = view.loc.y + (STRIP_H - height) / 2;
+        // The empty workspace kept at the bottom (6장) is not shown, unless it is the current one.
+        let active = self.ribbon.active_workspace();
+        let count = (self.ribbon.workspaces().len().saturating_sub(1)).max(active + 1).max(1).min(DESK_BOXES);
+        let desk_x = apps.loc.x + apps.size.w + 10;
+        let desk_y = view.loc.y + (STRIP_H - DESK_BOX) / 2;
         let workspaces: Vec<_> = (0..count as i32)
-            .map(|i| (Rectangle::new((desk_x, desk_y + i * (DESK_DOT + DESK_GAP)).into(), (DESK_DOT, DESK_DOT).into()), i as usize == active))
+            .map(|i| (Rectangle::new((desk_x + i * (DESK_BOX + DESK_GAP), desk_y).into(), (DESK_BOX, DESK_BOX).into()), i as usize == active))
             .collect();
-        let left_end = desk_x + DESK_DOT;
+        let left_end = workspaces.last().map_or(desk_x, |(r, _)| r.loc.x + r.size.w);
 
         let ws = &self.ribbon.workspaces()[self.ribbon.active_workspace()];
         let columns = ws.columns();
@@ -414,6 +420,21 @@ impl Subline {
                 solids.push((bar, FOCUS_BAR));
             }
         }
+        // Workspace boxes: the number over its box.
+        let strip = &mut self.strip;
+        for (i, (rect, current)) in layout.workspaces.iter().enumerate() {
+            let number = strip.desk_numbers.entry((i, *current)).or_default();
+            let color = if *current { DESK_TEXT_CURRENT } else { WHITE };
+            strip.text.label(number, &(i + 1).to_string(), DESK_FONT, color, scale);
+            let label = number.as_ref().unwrap();
+            let loc = rect.loc + Point::from(((rect.size.w - label.size.w) / 2, (rect.size.h - label.size.h) / 2));
+            elements.extend(label.element(renderer, loc, scale, 1.0).map(ShellElement::Memory));
+        }
+        for (rect, current) in &layout.workspaces {
+            let slot = &mut strip.desk_boxes[if *current { 0 } else { 1 }];
+            crate::text::rounded(slot, rect.size, 5, if *current { DESK_CURRENT } else { DESK_IDLE }, scale);
+            elements.extend(slot.as_ref().unwrap().element(renderer, rect.loc, scale, 1.0).map(ShellElement::Memory));
+        }
         // The columns on screen share one backdrop.
         let shown: Vec<_> = layout.icons.iter().filter(|i| i.shown).map(|i| i.rect).collect();
         if let (Some(a), Some(b)) = (shown.first(), shown.last()) {
@@ -424,9 +445,6 @@ impl Subline {
             if let (true, Some(x)) = (more, x) {
                 solids.push((Rectangle::new((x, view.loc.y + STRIP_H / 2 - 1).into(), (3, 3).into()), DOT));
             }
-        }
-        for (rect, current) in &layout.workspaces {
-            solids.push((*rect, if *current { DOT } else { DESK_IDLE }));
         }
         for row in 0..3 {
             for col in 0..3 {
