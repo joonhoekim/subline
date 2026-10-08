@@ -1,0 +1,251 @@
+//! The device itself (P5, 11장): KMS on the first GPU, libinput for touch and keys, a libseat
+//! session for both. One connected connector, its preferred mode.
+
+use std::{cell::RefCell, path::PathBuf, rc::Rc, time::Duration};
+
+use smithay::{
+    backend::{
+        allocator::{
+            Fourcc,
+            gbm::{GbmAllocator, GbmBufferFlags, GbmDevice},
+        },
+        drm::{
+            DrmDevice, DrmDeviceFd, DrmEvent,
+            compositor::{DrmCompositor, FrameFlags},
+            exporter::gbm::{GbmFramebufferExporter, NodeFilter},
+        },
+        egl::{EGLContext, EGLDisplay},
+        libinput::{LibinputInputBackend, LibinputSessionInterface},
+        renderer::gles::GlesRenderer,
+        session::{Event as SessionEvent, Session, libseat::LibSeatSession},
+        udev::{all_gpus, primary_gpu},
+    },
+    output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
+    reexports::{
+        calloop::{
+            EventLoop, LoopHandle,
+            timer::{TimeoutAction, Timer},
+        },
+        drm::control::{Device as _, ModeTypeFlags, connector},
+        input::Libinput,
+        rustix::fs::OFlags,
+    },
+    utils::{DeviceFd, Transform},
+};
+
+use crate::{gesture::TouchRotation, render::CLEAR, state::Subline};
+
+type Compositor = DrmCompositor<GbmAllocator<DrmDeviceFd>, GbmFramebufferExporter<DrmDeviceFd>, (), DrmDeviceFd>;
+
+struct Backend {
+    session: LibSeatSession,
+    drm: DrmDevice,
+    compositor: Compositor,
+    renderer: GlesRenderer,
+    output: Output,
+    libinput: Libinput,
+    /// A frame is queued and its vblank has not come yet.
+    queued: bool,
+    /// A retry is scheduled after a frame with nothing to draw.
+    retry: bool,
+}
+
+pub fn init(
+    event_loop: &mut EventLoop<Subline>,
+    state: &mut Subline,
+    rotation: TouchRotation,
+    scale: f64,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (mut session, session_events) = LibSeatSession::new()?;
+    let seat = session.seat();
+    let path: PathBuf = match primary_gpu(&seat)? {
+        Some(path) => path,
+        None => all_gpus(&seat)?.into_iter().next().ok_or("no GPU")?,
+    };
+    tracing::info!(?path, seat, "drm device");
+    let fd = session.open(&path, OFlags::RDWR | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NONBLOCK)?;
+    let fd = DrmDeviceFd::new(DeviceFd::from(fd));
+    let (mut drm, drm_events) = DrmDevice::new(fd.clone(), true)?;
+    let gbm = GbmDevice::new(fd)?;
+    // Safety: the display lives as long as the renderer that owns its context.
+    let display = unsafe { EGLDisplay::new(gbm.clone())? };
+    let context = EGLContext::new(&display)?;
+    let renderer = unsafe { GlesRenderer::new(context)? };
+
+    let resources = drm.resource_handles()?;
+    let (connector, info) = resources
+        .connectors()
+        .iter()
+        .filter_map(|c| Some((*c, drm.get_connector(*c, false).ok()?)))
+        .find(|(_, info)| info.state() == connector::State::Connected)
+        .ok_or("no connected display")?;
+    let mode = info
+        .modes()
+        .iter()
+        .find(|m| m.mode_type().contains(ModeTypeFlags::PREFERRED))
+        .or_else(|| info.modes().first())
+        .copied()
+        .ok_or("display has no modes")?;
+    let crtc = info
+        .encoders()
+        .iter()
+        .filter_map(|e| drm.get_encoder(*e).ok())
+        .flat_map(|e| resources.filter_crtcs(e.possible_crtcs()))
+        .next()
+        .ok_or("no CRTC for the display")?;
+    tracing::info!(?connector, mode = ?mode.size(), refresh = mode.vrefresh(), "display");
+
+    let (w_mm, h_mm) = info.size().unwrap_or((0, 0));
+    let output = Output::new(
+        format!("{:?}-{}", info.interface(), info.interface_id()),
+        PhysicalProperties {
+            size: (w_mm as i32, h_mm as i32).into(),
+            subpixel: Subpixel::Unknown,
+            make: "subline".into(),
+            model: "panel".into(),
+            serial_number: "0".into(),
+        },
+    );
+    let _global = output.create_global::<Subline>(&state.display_handle);
+    let output_mode = Mode::from(mode);
+    let transform = match rotation {
+        TouchRotation::Normal => Transform::Normal,
+        TouchRotation::Rot90 => Transform::_90,
+        TouchRotation::Rot180 => Transform::_180,
+        TouchRotation::Rot270 => Transform::_270,
+    };
+    output.change_current_state(Some(output_mode), Some(transform), Some(Scale::Fractional(scale)), Some((0, 0).into()));
+    output.set_preferred(output_mode);
+    state.space.map_output(&output, (0, 0));
+    state.touch_rotation = rotation;
+    state.relayout();
+
+    let surface = drm.create_surface(crtc, mode, &[connector])?;
+    let allocator = GbmAllocator::new(gbm.clone(), GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
+    let exporter = GbmFramebufferExporter::new(gbm.clone(), NodeFilter::All);
+    let render_formats = renderer.egl_context().dmabuf_render_formats().clone();
+    let compositor = DrmCompositor::new(
+        &output,
+        surface,
+        None,
+        allocator,
+        exporter,
+        [Fourcc::Argb8888, Fourcc::Xrgb8888],
+        render_formats,
+        drm.cursor_size(),
+        Some(gbm),
+    )?;
+
+    let mut libinput = Libinput::new_with_udev::<LibinputSessionInterface<LibSeatSession>>(session.clone().into());
+    libinput.udev_assign_seat(&seat).map_err(|()| "libinput could not take the seat")?;
+
+    let backend =
+        Rc::new(RefCell::new(Backend { session, drm, compositor, renderer, output, libinput: libinput.clone(), queued: false, retry: false }));
+    let handle = event_loop.handle();
+
+    let b = backend.clone();
+    handle.insert_source(LibinputInputBackend::new(libinput), move |event, _, state| {
+        state.process_input_event(event);
+        let mut backend = b.borrow_mut();
+        if let Some(vt) = state.vt_request.take()
+            && let Err(err) = backend.session.change_vt(vt)
+        {
+            tracing::warn!(vt, ?err, "VT switch failed");
+        }
+    })?;
+
+    let b = backend.clone();
+    handle.insert_source(drm_events, move |event, _, state| match event {
+        DrmEvent::VBlank(_) => {
+            {
+                let mut backend = b.borrow_mut();
+                backend.queued = false;
+                if let Err(err) = backend.compositor.frame_submitted() {
+                    tracing::warn!(?err, "frame submit");
+                }
+            }
+            render(&b, state);
+        }
+        DrmEvent::Error(err) => tracing::error!(?err, "drm"),
+    })?;
+
+    let b = backend.clone();
+    handle.insert_source(session_events, move |event, _, state| match event {
+        SessionEvent::PauseSession => {
+            let mut backend = b.borrow_mut();
+            backend.libinput.suspend();
+            backend.drm.pause();
+            backend.queued = false;
+        }
+        SessionEvent::ActivateSession => {
+            {
+                let mut backend = b.borrow_mut();
+                if backend.libinput.resume().is_err() {
+                    tracing::warn!("libinput resume failed");
+                }
+                if let Err(err) = backend.drm.activate(false) {
+                    tracing::warn!(?err, "drm activate");
+                }
+                if let Err(err) = backend.compositor.reset_state() {
+                    tracing::warn!(?err, "drm reset");
+                }
+            }
+            render(&b, state);
+        }
+    })?;
+
+    render(&backend, state);
+    Ok(())
+}
+
+/// Draws a frame and queues it for the next vblank. Nothing new to show queues nothing, so a
+/// short timer tries again; animations and clients keep the vblanks coming otherwise.
+// TODO(P5): idle without polling, and lower the refresh rate when still (11장).
+fn render(b: &Rc<RefCell<Backend>>, state: &mut Subline) {
+    let mut backend = b.borrow_mut();
+    if backend.queued || !backend.drm.is_active() {
+        return;
+    }
+    state.tick_motion();
+    let scale = backend.output.current_scale().fractional_scale();
+    let Backend { compositor, renderer, .. } = &mut *backend;
+    let elements = state.render_elements(renderer, scale);
+    let queued = match compositor.render_frame(renderer, &elements, CLEAR, FrameFlags::DEFAULT) {
+        Ok(frame) if !frame.is_empty => match compositor.queue_frame(()) {
+            Ok(()) => true,
+            Err(err) => {
+                tracing::warn!(?err, "queue frame");
+                false
+            }
+        },
+        Ok(_) => false,
+        Err(err) => {
+            tracing::warn!(?err, "render frame");
+            false
+        }
+    };
+    backend.queued = queued;
+
+    let output = backend.output.clone();
+    for window in state.space.elements() {
+        window.send_frame(&output, state.start_time.elapsed(), Some(Duration::ZERO), |_, _| Some(output.clone()));
+    }
+    state.space.refresh();
+    state.popups.cleanup();
+    let _ = state.display_handle.flush_clients();
+
+    if !queued && !backend.retry {
+        backend.retry = true;
+        drop(backend);
+        schedule_retry(b.clone(), &state.loop_handle);
+    }
+}
+
+fn schedule_retry(b: Rc<RefCell<Backend>>, handle: &LoopHandle<'static, Subline>) {
+    let refresh = Duration::from_millis(16);
+    let _ = handle.insert_source(Timer::from_duration(refresh), move |_, _, state| {
+        b.borrow_mut().retry = false;
+        render(&b, state);
+        TimeoutAction::Drop
+    });
+}

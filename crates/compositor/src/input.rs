@@ -122,7 +122,18 @@ impl Subline {
                     state.suppressed_keys.swap_remove(i);
                     return FilterResult::Intercept(None);
                 }
-                match shortcut(state.mod_key, mods, keysym.modified_sym()) {
+                let sym = keysym.modified_sym();
+                if let raw @ 0x1008fe01..=0x1008fe0c = sym.raw() {
+                    state.vt_request = Some((raw - 0x1008fe00) as i32);
+                    state.suppressed_keys.push(code);
+                    return FilterResult::Intercept(None);
+                }
+                // The way out of a session on the device, with or without ssh.
+                if mods.ctrl && mods.alt && sym == smithay::input::keyboard::Keysym::BackSpace {
+                    state.loop_signal.stop();
+                    return FilterResult::Intercept(None);
+                }
+                match shortcut(state.mod_key, mods, sym) {
                     Some(action) => {
                         state.suppressed_keys.push(code);
                         FilterResult::Intercept(Some(action))

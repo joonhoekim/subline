@@ -11,7 +11,7 @@ use smithay::{
     desktop::{PopupManager, Space, Window, WindowSurfaceType},
     input::{Seat, SeatState, keyboard::KeyboardHandle},
     reexports::{
-        calloop::{EventLoop, Interest, LoopSignal, Mode, PostAction, generic::Generic},
+        calloop::{EventLoop, Interest, LoopHandle, LoopSignal, Mode, PostAction, generic::Generic},
         wayland_protocols::xdg::shell::server::xdg_toplevel,
         wayland_server::{
             Display, DisplayHandle,
@@ -51,6 +51,9 @@ pub struct Subline {
     pub socket_name: OsString,
     pub display_handle: DisplayHandle,
     pub loop_signal: LoopSignal,
+    pub loop_handle: LoopHandle<'static, Self>,
+    /// A VT switch asked for from the keyboard, for the DRM backend's session to carry out.
+    pub vt_request: Option<i32>,
 
     pub space: Space<Window>,
     pub ribbon: Ribbon<Window>,
@@ -91,7 +94,7 @@ pub struct Subline {
 }
 
 impl Subline {
-    pub fn new(event_loop: &mut EventLoop<Self>, display: Display<Self>) -> Self {
+    pub fn new(event_loop: &mut EventLoop<'static, Self>, display: Display<Self>) -> Self {
         let dh = display.handle();
 
         let compositor_state = CompositorState::new::<Self>(&dh);
@@ -121,6 +124,8 @@ impl Subline {
             socket_name,
             display_handle: dh,
             loop_signal: event_loop.get_signal(),
+            loop_handle: event_loop.handle(),
+            vt_request: None,
             space: Space::default(),
             ribbon: Ribbon::default(),
             popups: PopupManager::default(),
