@@ -127,6 +127,12 @@ impl Subline {
         }
     }
 
+    /// A screenshot of the screen once no panel is in the way.
+    pub fn screenshot_soon(&mut self) {
+        self.cc.screenshot = true;
+        self.request_redraw();
+    }
+
     pub fn cc_command(&self, command: SystemCommand) {
         self.system(command);
     }
@@ -359,8 +365,8 @@ impl Subline {
         let close = |state: &mut Self| state.shell.panel.settle(PanelKind::ControlCenter, false, now, omega);
         match hit {
             Hit::Screenshot => {
-                self.cc.screenshot = true;
                 close(self);
+                self.screenshot_soon();
             }
             Hit::Settings => {
                 close(self);

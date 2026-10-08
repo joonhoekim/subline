@@ -60,6 +60,7 @@ const DEFAULT: &[(&str, &str)] = &[
     ("Mod+KP_Add", "widen-column"),
     ("Mod+K", "toggle-keyboard"),
     ("Mod+Comma", "spawn:subline-settings"),
+    ("Mod+Shift+S", "screenshot"),
 ];
 
 /// The keymap the user's niri and Hyprland share (IJKL beside the arrows, Shift carries the
@@ -105,6 +106,7 @@ const IJKL: &[(&str, &str)] = &[
     ("Mod+N", "notifications"),
     ("Mod+C", "control-center"),
     ("Mod+Comma", "spawn:subline-settings"),
+    ("Mod+Shift+S", "screenshot"),
 ];
 
 fn parse_bound(text: &str) -> Option<Bound> {
@@ -217,6 +219,10 @@ impl Subline {
             }
             Action::ToggleDock | Action::Home | Action::Overview | Action::ControlCenter | Action::Notifications => {
                 self.shell_action(action);
+                false
+            }
+            Action::Screenshot => {
+                self.screenshot_soon();
                 false
             }
             Action::CloseWindow => {

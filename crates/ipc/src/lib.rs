@@ -63,6 +63,7 @@ pub enum Action {
     MoveColumnToWorkspaceUp,
     MoveColumnToWorkspaceDown,
     Notifications,
+    Screenshot,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

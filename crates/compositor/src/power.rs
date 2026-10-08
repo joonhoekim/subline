@@ -19,16 +19,30 @@ use crate::state::Subline;
 
 const IDLE_CHECK: Duration = Duration::from_secs(10);
 
+/// Battery levels warned about once each per discharge [%].
+const BATTERY_WARNINGS: [u8; 2] = [15, 5];
+
 pub struct Power {
     pub display_off: bool,
     last_input: Instant,
     inhibitors: HashSet<WlSurface>,
+    /// The lowest level warned about since the battery last charged.
+    warned: Option<u8>,
 }
 
 impl Default for Power {
     fn default() -> Self {
-        Self { display_off: false, last_input: Instant::now(), inhibitors: HashSet::new() }
+        Self { display_off: false, last_input: Instant::now(), inhibitors: HashSet::new(), warned: None }
     }
+}
+
+/// The battery's charge in percent and whether it is discharging, from sysfs.
+fn battery() -> Option<(u8, bool)> {
+    let dir = std::fs::read_dir("/sys/class/power_supply").ok()?.filter_map(Result::ok).find(|e| {
+        std::fs::read_to_string(e.path().join("type")).is_ok_and(|t| t.trim() == "Battery")
+    })?;
+    let read = |name: &str| std::fs::read_to_string(dir.path().join(name)).ok().map(|s| s.trim().to_owned());
+    Some((read("capacity")?.parse().ok()?, read("status")? == "Discharging"))
 }
 
 impl Subline {
@@ -40,7 +54,23 @@ impl Subline {
         });
     }
 
+    fn power_battery_check(&mut self) {
+        let Some((level, discharging)) = battery() else { return };
+        if !discharging {
+            self.power.warned = None;
+            return;
+        }
+        let due = BATTERY_WARNINGS.into_iter().filter(|w| level <= *w).min();
+        if let Some(w) = due.filter(|w| self.power.warned.is_none_or(|warned| *w < warned)) {
+            self.power.warned = Some(w);
+            let summary = format!("배터리 {level}% 남음");
+            let body = if w <= 5 { "곧 꺼집니다. 지금 충전기를 연결해 주세요" } else { "충전기를 연결해 주세요" };
+            self.notes_post("배터리", &summary, body, Some("battery-caution-symbolic".into()));
+        }
+    }
+
     fn power_idle_check(&mut self) {
+        self.power_battery_check();
         let minutes = self.settings.number("display.idle_off_min");
         self.power.inhibitors.retain(|s| s.is_alive());
         if minutes <= 0.0 || self.power.display_off || !self.power.inhibitors.is_empty() {
