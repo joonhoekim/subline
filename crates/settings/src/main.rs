@@ -1,7 +1,11 @@
 //! subline-settings (12장): the settings file as screens. Every knob in subline_config's schema
 //! gets a row of its kind, grouped by section; a change is written into the file at once, keeping
-//! the rest of it, and the compositor picks it up within a second. System settings that subline
-//! does not have screens for yet open GNOME's for now.
+//! the rest of it, and the compositor picks it up within a second. Bluetooth has a page of its
+//! own; system settings without one yet open GNOME's for now.
+
+mod bluetooth;
+mod bus;
+mod ui;
 
 use std::{
     cell::RefCell,
@@ -14,6 +18,7 @@ use std::{
 use adw::prelude::*;
 use gtk::glib;
 use subline_config::{KNOBS, Kind, Knob, Settings, Value};
+use ui::Ui;
 
 const APP_ID: &str = "io.github.joonhoekim.SublineSettings";
 
@@ -44,7 +49,6 @@ fn choice_label(value: &str) -> &str {
 /// System panels borrowed from GNOME until subline has its own (12장) [잠정].
 const SYSTEM: &[(&str, &str, &str)] = &[
     ("Wi-Fi", "wifi", "network-wireless-symbolic"),
-    ("블루투스", "bluetooth", "bluetooth-symbolic"),
     ("사운드", "sound", "audio-speakers-symbolic"),
     ("전원", "power", "battery-symbolic"),
     ("날짜와 시간", "datetime", "preferences-system-time-symbolic"),
@@ -297,11 +301,14 @@ fn system_page(file: &Shared) -> adw::PreferencesPage {
     page
 }
 
-fn build(app: &adw::Application) {
+fn build(app: &adw::Application, bus: Option<zbus::Connection>) {
+    let window = adw::ApplicationWindow::new(app);
+    let ui = Ui { window: window.clone(), toasts: adw::ToastOverlay::new(), bus };
     let file: Shared = Rc::new(RefCell::new(File::load()));
     let mut pages: Vec<(String, &str, adw::PreferencesPage)> =
         SECTIONS.iter().map(|&(key, title, icon)| (title.to_owned(), icon, section_page(key, &file))).collect();
     pages.push(("워크스페이스".to_owned(), "view-grid-symbolic", workspaces_page(&file)));
+    pages.push(("블루투스".to_owned(), "bluetooth-symbolic", bluetooth::page(&ui)));
     pages.push(("시스템".to_owned(), "preferences-system-symbolic", system_page(&file)));
 
     let content_view = adw::ToolbarView::new();
@@ -343,10 +350,10 @@ fn build(app: &adw::Application) {
     }
     list.select_row(list.row_at_index(0).as_ref());
 
-    let window = adw::ApplicationWindow::new(app);
     window.set_title(Some("subline 설정"));
     window.set_default_size(960, 720);
-    window.set_content(Some(&split));
+    ui.toasts.set_child(Some(&split));
+    window.set_content(Some(&ui.toasts));
     let narrow = adw::Breakpoint::new(adw::BreakpointCondition::parse("max-width: 640sp").unwrap());
     narrow.add_setter(&split, "collapsed", Some(&true.to_value()));
     window.add_breakpoint(narrow);
@@ -354,7 +361,16 @@ fn build(app: &adw::Application) {
 }
 
 fn main() -> glib::ExitCode {
+    let context = glib::MainContext::default();
+    let bus = context.block_on(zbus::Connection::system()).inspect_err(|err| eprintln!("subline-settings: system bus: {err}")).ok();
     let app = adw::Application::builder().application_id(APP_ID).build();
-    app.connect_activate(build);
-    app.run()
+    {
+        let bus = bus.clone();
+        app.connect_activate(move |app| build(app, bus.clone()));
+    }
+    let code = app.run();
+    if let Some(bus) = &bus {
+        context.block_on(bluetooth::shutdown(bus));
+    }
+    code
 }

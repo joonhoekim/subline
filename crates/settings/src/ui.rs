@@ -1,0 +1,119 @@
+//! What the system pages share: the window for dialogs, toasts, and lists of rows kept by key.
+
+use std::{cell::RefCell, collections::HashMap};
+
+use adw::prelude::*;
+
+#[derive(Clone)]
+pub struct Ui {
+    pub window: adw::ApplicationWindow,
+    pub toasts: adw::ToastOverlay,
+    pub bus: Option<zbus::Connection>,
+}
+
+impl Ui {
+    pub fn toast(&self, text: &str) -> adw::Toast {
+        let toast = adw::Toast::new(text);
+        toast.set_use_markup(false);
+        self.toasts.add_toast(toast.clone());
+        toast
+    }
+
+    pub fn dialog(&self, heading: &str, body: &str) -> adw::MessageDialog {
+        let dialog = adw::MessageDialog::new(Some(&self.window), Some(heading), None);
+        dialog.set_body(body);
+        dialog
+    }
+
+    /// Asks before something that cannot be taken back; true when `verb` was chosen.
+    pub async fn confirm(&self, heading: &str, body: &str, verb: &str) -> bool {
+        let dialog = self.dialog(heading, body);
+        dialog.add_responses(&[("cancel", "취소"), ("yes", verb)]);
+        dialog.set_response_appearance("yes", adw::ResponseAppearance::Destructive);
+        dialog.set_close_response("cancel");
+        dialog.choose_future().await == "yes"
+    }
+}
+
+/// A row and the parts of it that refreshes change.
+pub trait Row {
+    fn row(&self) -> &adw::ActionRow;
+}
+
+impl Row for adw::ActionRow {
+    fn row(&self) -> &adw::ActionRow {
+        self
+    }
+}
+
+/// A group's rows, one per key. Rows are kept across refreshes so a row under a finger stays put.
+pub struct Rows<R: Row = adw::ActionRow> {
+    pub group: adw::PreferencesGroup,
+    empty: adw::ActionRow,
+    rows: RefCell<Vec<(String, R)>>,
+}
+
+impl<R: Row> Rows<R> {
+    pub fn new(title: &str, empty: &str) -> Self {
+        let group = adw::PreferencesGroup::new();
+        group.set_title(title);
+        let row = adw::ActionRow::new();
+        row.set_title(empty);
+        row.add_css_class("dim-label");
+        group.add(&row);
+        Self { group, empty: row, rows: RefCell::default() }
+    }
+
+    /// Shows a row for each of `keys`: `make` builds the ones not shown yet, `update` fills in
+    /// every one.
+    pub fn show(&self, keys: &[String], make: impl Fn(&str) -> R, update: impl Fn(&str, &R)) {
+        let mut rows = self.rows.borrow_mut();
+        let current: Vec<String> = rows.iter().map(|(k, _)| k.clone()).collect();
+        let order = order(&current, keys);
+        if order != current {
+            let mut old: HashMap<String, R> = rows.drain(..).collect();
+            for row in old.values() {
+                self.group.remove(row.row());
+            }
+            for key in order {
+                let row = old.remove(&key).unwrap_or_else(|| make(&key));
+                self.group.add(row.row());
+                rows.push((key, row));
+            }
+        }
+        for (key, row) in rows.iter() {
+            update(key, row);
+        }
+        self.empty.set_visible(rows.is_empty());
+    }
+}
+
+/// The order to show `wanted` in: as it comes, unless the same keys are already shown, which
+/// then keep their places (a list sorted by signal would otherwise reshuffle under a finger).
+pub fn order(current: &[String], wanted: &[String]) -> Vec<String> {
+    let mut a: Vec<&String> = current.iter().collect();
+    let mut b: Vec<&String> = wanted.iter().collect();
+    a.sort();
+    b.sort();
+    if a == b { current.to_vec() } else { wanted.to_vec() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::order;
+
+    fn keys(s: &[&str]) -> Vec<String> {
+        s.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn same_keys_keep_their_places() {
+        assert_eq!(order(&keys(&["a", "b", "c"]), &keys(&["c", "a", "b"])), keys(&["a", "b", "c"]));
+    }
+
+    #[test]
+    fn new_or_gone_keys_take_the_wanted_order() {
+        assert_eq!(order(&keys(&["a", "b"]), &keys(&["c", "b", "a"])), keys(&["c", "b", "a"]));
+        assert_eq!(order(&keys(&["a", "b", "c"]), &keys(&["c", "a"])), keys(&["c", "a"]));
+    }
+}
