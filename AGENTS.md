@@ -30,6 +30,7 @@
   greetd 설정(로그인 화면)을 바꿨으면 사용자 세션을 먼저 끝내고(`loginctl terminate-session <id>`) greetd를 다시 시작한다. 세션이 살아 있는 채로 restart하면 그 세션을 맡은 옛 greetd 프로세스가 남아, 세션이 끝날 때 옛 설정의 로그인 화면을 하나 더 띄운다.
   로그인 없이 빨리 돌려 볼 때는 `tools/drm.sh start|restart|stop`을 쓴다(디스플레이 매니저를 내리고 seatd로 실행. 이때는 로그인 세션이 아니라 센서를 쓰려면 `tools/polkit` 규칙이 필요하다).
   디스플레이 매니저를 내리기 전에 nautice 소리가 끝났는지 확인한다(재생 중 세션이 바뀌면 오디오가 멈출 수 있다).
+- 기기 세션이 기대는 것: mate-polkit(인증 에이전트, XDG 자동 시작으로 뜸), `/etc/xdg/xdg-desktop-portal/subline-portals.conf`(install.sh가 설치), `/usr/local/bin/xwayland-satellite`(X11 앱, 소스에서 빌드: `~/build/xwayland-satellite`). 배치 복원 상태는 `~/.local/state/subline/session.json`이다. 시험 중 앱이 마구 다시 열리면 이 파일을 지우거나 `session.restore = false`.
 - 참고 레포는 `external/`에 있다([external/README.md](external/README.md)). 기기·커널 배경 자료는 `~/y705`(y705 레포의 읽기 전용 사본.
   Windows PC의 y705에는 푸시 안 한 커밋이 많아서 GitHub가 아니라 PC에서 `git push baldur:y705 HEAD:main`으로 갱신한다)의 `AGENTS.md`, `y705-hardware-status.md`, `y705-mainline-plan.md`를 본다.
 - 태블릿은 시험 커널로 돌기 때문에 갑자기 재부팅될 수 있다. 커밋을 자주 하고, 단계가 끝나면 푸시한다.
