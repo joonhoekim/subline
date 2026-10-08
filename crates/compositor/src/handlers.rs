@@ -105,6 +105,7 @@ impl CompositorHandler for Subline {
                 // since, which this does not undo.
                 if self.arriving.contains(&id) && !window.geometry().is_empty() {
                     self.arriving.clear();
+                    self.home.arrived();
                     self.set_view(subline_ipc::View::Ribbon);
                     self.relayout();
                 }
@@ -158,7 +159,7 @@ impl ShmHandler for Subline {
 }
 
 /// How long after a launch from home its window still counts as launched.
-const LAUNCH_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+pub const LAUNCH_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 impl XdgShellHandler for Subline {
     fn xdg_shell_state(&mut self) -> &mut XdgShellState {
