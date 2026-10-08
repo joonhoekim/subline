@@ -1,0 +1,124 @@
+//! The app's pages in sidebar order: which knobs each shows, under which group titles, and
+//! what else it holds.
+
+#[derive(Debug)]
+pub struct Group {
+    pub title: &'static str,
+    pub keys: &'static [&'static str],
+}
+
+/// What a page holds after its knob groups.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Extra {
+    None,
+    Keys,
+    Workspaces,
+    Wifi,
+    Bluetooth,
+    System,
+    About,
+}
+
+#[derive(Debug)]
+pub struct Page {
+    /// For `--page` and the remembered page.
+    pub id: &'static str,
+    pub title: &'static str,
+    pub icon: &'static str,
+    /// More words a search finds the page by.
+    pub words: &'static str,
+    pub groups: &'static [Group],
+    pub extra: Extra,
+}
+
+pub static PAGES: &[Page] = &[
+    Page {
+        id: "gesture",
+        title: "제스처",
+        icon: "input-tablet-symbolic",
+        words: "터치 손가락 엣지 쓸기 스와이프",
+        groups: &[
+            Group { title: "판정", keys: &["gesture.edge_mm", "gesture.move_threshold_mm", "gesture.decision_window_ms"] },
+            Group { title: "하단 엣지", keys: &["gesture.dock_mm", "gesture.home_mm", "gesture.flick_mm_s"] },
+            Group { title: "키보드 엣지", keys: &["gesture.keyboard_edge_from", "gesture.keyboard_mm"] },
+            Group { title: "움직임", keys: &["gesture.spring_omega"] },
+        ],
+        extra: Extra::None,
+    },
+    Page {
+        id: "display",
+        title: "화면",
+        icon: "video-display-symbolic",
+        words: "회전 힌트 핸들 스트립 아이콘",
+        groups: &[
+            Group { title: "회전", keys: &["display.rotation_animation"] },
+            Group { title: "힌트", keys: &["hints.handle", "hints.keyboard"] },
+            Group { title: "상단 스트립", keys: &["strip.ribbon_icons"] },
+        ],
+        extra: Extra::None,
+    },
+    Page {
+        id: "haptics",
+        title: "진동",
+        icon: "phone-symbolic",
+        words: "햅틱 진동",
+        groups: &[Group { title: "", keys: &["haptics.enabled", "haptics.keys"] }],
+        extra: Extra::None,
+    },
+    Page {
+        id: "keyboard",
+        title: "키보드",
+        icon: "input-keyboard-symbolic",
+        words: "키 반복",
+        groups: &[Group { title: "키 반복", keys: &["keyboard.repeat_delay_ms", "keyboard.repeat_rate"] }],
+        extra: Extra::None,
+    },
+    Page {
+        id: "keys",
+        title: "단축키",
+        icon: "preferences-desktop-keyboard-shortcuts-symbolic",
+        words: "바인딩 키 조합 묶음 프리셋 Super Alt",
+        groups: &[Group { title: "", keys: &["keys.preset", "keys.mod"] }],
+        extra: Extra::Keys,
+    },
+    Page {
+        id: "workspaces",
+        title: "워크스페이스",
+        icon: "view-grid-symbolic",
+        words: "워크스페이스 이름 세션 로그인 복원",
+        groups: &[Group { title: "로그인할 때", keys: &["session.restore"] }],
+        extra: Extra::Workspaces,
+    },
+    Page { id: "wifi", title: "Wi-Fi", icon: "network-wireless-symbolic", words: "와이파이 무선 네트워크 인터넷", groups: &[], extra: Extra::Wifi },
+    Page { id: "bluetooth", title: "블루투스", icon: "bluetooth-symbolic", words: "bluetooth 기기 짝 페어링 키보드 이어폰", groups: &[], extra: Extra::Bluetooth },
+    Page { id: "system", title: "시스템", icon: "preferences-system-symbolic", words: "사운드 소리 전원 배터리 날짜 시간 사용자", groups: &[], extra: Extra::System },
+    Page { id: "about", title: "정보", icon: "help-about-symbolic", words: "버전 설정 파일 config.toml 기본값 되돌리기 초기화 항목", groups: &[], extra: Extra::About },
+];
+
+pub fn find(id: &str) -> Option<usize> {
+    PAGES.iter().position(|p| p.id == id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use subline_config::KNOBS;
+
+    #[test]
+    fn every_knob_is_on_one_page() {
+        for knob in KNOBS {
+            let n: usize = PAGES.iter().flat_map(|p| p.groups).filter(|g| g.keys.contains(&knob.key)).count();
+            assert_eq!(n, 1, "{} is shown {n} times", knob.key);
+        }
+        for key in PAGES.iter().flat_map(|p| p.groups).flat_map(|g| g.keys) {
+            assert!(subline_config::Knob::get(key).is_some(), "{key} is no knob");
+        }
+    }
+
+    #[test]
+    fn ids_are_unique() {
+        for (i, page) in PAGES.iter().enumerate() {
+            assert_eq!(find(page.id), Some(i));
+        }
+    }
+}

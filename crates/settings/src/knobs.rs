@@ -1,0 +1,289 @@
+//! A row for each knob, of its kind: a number field with its unit, a switch, or a list of
+//! choices. Each row has a reset button while it is off its default, to the left of the
+//! control so the control does not move under a finger, and follows the file.
+
+use std::collections::HashMap;
+
+use adw::prelude::*;
+use gtk::glib;
+use subline_config::{Kind, Knob, Settings, Value};
+
+use crate::{file::Shared, pages::Group};
+
+/// Words for choice values, where the value itself says little.
+pub fn choice_label(value: &str) -> &str {
+    match value {
+        "none" => "없음",
+        "turn" => "함께 돌기",
+        "default" => "subline 기본",
+        "ijkl" => "IJKL (niri·Hyprland)",
+        "super" => "Super",
+        "alt" => "Alt",
+        other => other,
+    }
+}
+
+/// How a number is shown: the file's value times `scale`, with `unit` after it.
+pub struct Shown {
+    pub scale: f64,
+    pub unit: &'static str,
+    pub step: f64,
+    pub digits: u32,
+}
+
+pub fn shown(knob: &Knob) -> Shown {
+    let Kind::Number { min, max } = knob.kind else { return Shown { scale: 1.0, unit: "", step: 1.0, digits: 0 } };
+    if knob.unit == "화면 높이 비율" {
+        return Shown { scale: 100.0, unit: "%", step: 5.0, digits: 0 };
+    }
+    let span = max - min;
+    let (step, digits) = if span <= 2.0 {
+        (0.05, 2)
+    } else if span <= 20.0 {
+        (0.5, 1)
+    } else if span <= 200.0 {
+        (1.0, 0)
+    } else {
+        (10.0, 0)
+    };
+    Shown { scale: 1.0, unit: knob.unit, step, digits }
+}
+
+/// A value as the screen shows it: "3.5 mm", "60%", "켬".
+pub fn value_text(knob: &Knob, value: Value) -> String {
+    match value {
+        Value::Number(v) => {
+            let s = shown(knob);
+            let n = format!("{:.*}", s.digits as usize, v * s.scale);
+            match s.unit {
+                "" => n,
+                "%" => format!("{n}%"),
+                unit => format!("{n} {unit}"),
+            }
+        }
+        Value::Bool(true) => "켬".to_owned(),
+        Value::Bool(false) => "끔".to_owned(),
+        Value::Choice(c) => choice_label(c).to_owned(),
+    }
+}
+
+fn reset_button(knob: &Knob) -> gtk::Button {
+    let button = gtk::Button::from_icon_name("edit-undo-symbolic");
+    button.set_valign(gtk::Align::Center);
+    button.add_css_class("flat");
+    button.add_css_class("circular");
+    button.add_css_class("touch");
+    button.set_tooltip_text(Some(&format!("기본값({})으로", value_text(knob, knob.default))));
+    button
+}
+
+/// The row's control has the keyboard focus: someone is typing into it.
+fn editing(widget: &impl IsA<gtk::Widget>) -> bool {
+    widget.root().and_then(|w| w.focus()).is_some_and(|f| f.is_ancestor(widget) || &f == widget.upcast_ref())
+}
+
+fn text_of(widget: &gtk::Widget) -> Option<gtk::Text> {
+    let mut child = widget.first_child();
+    while let Some(c) = child {
+        if let Ok(text) = c.clone().downcast::<gtk::Text>() {
+            return Some(text);
+        }
+        if let Some(text) = text_of(&c) {
+            return Some(text);
+        }
+        child = c.next_sibling();
+    }
+    None
+}
+
+/// A tap on the -/+ of a spin button focuses its text, which brings up the on-screen keyboard.
+/// The text takes the focus only when it is tapped itself, for typing a value.
+pub fn touch_spin(spin: &gtk::SpinButton) {
+    let Some(text) = text_of(spin.upcast_ref()) else { return };
+    text.set_focusable(false);
+    let tap = gtk::GestureClick::new();
+    tap.set_propagation_phase(gtk::PropagationPhase::Capture);
+    tap.connect_pressed(|gesture, _, _, _| {
+        if let Some(text) = gesture.widget().and_then(|w| w.downcast::<gtk::Text>().ok()) {
+            text.set_focusable(true);
+            text.grab_focus();
+        }
+    });
+    text.add_controller(tap);
+    let focus = gtk::EventControllerFocus::new();
+    focus.connect_leave(|focus| {
+        if let Some(text) = focus.widget() {
+            text.set_focusable(false);
+        }
+    });
+    text.add_controller(focus);
+}
+
+pub fn row(knob: &'static Knob, file: &Shared) -> adw::ActionRow {
+    let row = adw::ActionRow::new();
+    row.set_title(knob.title);
+    row.set_subtitle(&glib::markup_escape_text(knob.about));
+    row.set_subtitle_lines(3);
+    let reset = reset_button(knob);
+    row.add_suffix(&reset);
+    let set_reset = {
+        let reset = reset.clone();
+        move |value: Value| reset.set_visible(value != knob.default)
+    };
+    let value_of = move |s: &Settings| s.value(knob.key).unwrap_or(knob.default);
+    match knob.kind {
+        Kind::Number { min, max } => {
+            let s = shown(knob);
+            let spin = gtk::SpinButton::with_range(min * s.scale, max * s.scale, s.step);
+            spin.set_digits(s.digits);
+            spin.set_valign(gtk::Align::Center);
+            spin.set_numeric(false);
+            spin.set_width_chars(8);
+            touch_spin(&spin);
+            let unit = s.unit;
+            let digits = s.digits as usize;
+            spin.connect_output(move |spin| {
+                let n = format!("{:.*}", digits, spin.value());
+                let text = match unit {
+                    "" => n,
+                    "%" => format!("{n}%"),
+                    unit => format!("{n} {unit}"),
+                };
+                if spin.text() != text {
+                    spin.set_text(&text);
+                }
+                glib::Propagation::Stop
+            });
+            spin.connect_input(|spin| {
+                let text = spin.text();
+                let number: String = text.trim().chars().take_while(|c| c.is_ascii_digit() || *c == '.' || *c == '-').collect();
+                Some(number.parse::<f64>().map_err(|_| ()))
+            });
+            row.add_suffix(&spin);
+            let scale = s.scale;
+            {
+                let file = file.clone();
+                let set_reset = set_reset.clone();
+                spin.connect_value_changed(move |spin| {
+                    if file.updating() {
+                        return;
+                    }
+                    let v = Value::Number(spin.value() / scale);
+                    set_reset(v);
+                    file.set(knob.key, Some(v));
+                });
+            }
+            {
+                let file = file.clone();
+                reset.connect_clicked(move |_| file.set(knob.key, None));
+            }
+            file.listen(move |settings| {
+                let value = value_of(settings);
+                set_reset(value);
+                if let Value::Number(v) = value
+                    && !editing(&spin)
+                    && (spin.value() - v * scale).abs() > 1e-9
+                {
+                    spin.set_value(v * scale);
+                }
+            });
+        }
+        Kind::Bool => {
+            let switch = gtk::Switch::new();
+            switch.set_valign(gtk::Align::Center);
+            row.add_suffix(&switch);
+            row.set_activatable_widget(Some(&switch));
+            {
+                let file = file.clone();
+                let set_reset = set_reset.clone();
+                switch.connect_active_notify(move |switch| {
+                    if file.updating() {
+                        return;
+                    }
+                    let v = Value::Bool(switch.is_active());
+                    set_reset(v);
+                    file.set(knob.key, Some(v));
+                });
+            }
+            {
+                let file = file.clone();
+                reset.connect_clicked(move |_| file.set(knob.key, None));
+            }
+            file.listen(move |settings| {
+                let value = value_of(settings);
+                set_reset(value);
+                if let Value::Bool(v) = value
+                    && switch.is_active() != v
+                {
+                    switch.set_active(v);
+                }
+            });
+        }
+        Kind::Choice(choices) => {
+            let labels: Vec<&str> = choices.iter().map(|c| choice_label(c)).collect();
+            let drop = gtk::DropDown::from_strings(&labels);
+            drop.set_valign(gtk::Align::Center);
+            row.add_suffix(&drop);
+            row.set_activatable_widget(Some(&drop));
+            {
+                let file = file.clone();
+                let set_reset = set_reset.clone();
+                drop.connect_selected_notify(move |drop| {
+                    if file.updating() {
+                        return;
+                    }
+                    if let Some(c) = choices.get(drop.selected() as usize) {
+                        let v = Value::Choice(c);
+                        set_reset(v);
+                        file.set(knob.key, Some(v));
+                    }
+                });
+            }
+            {
+                let file = file.clone();
+                reset.connect_clicked(move |_| file.set(knob.key, None));
+            }
+            file.listen(move |settings| {
+                let value = value_of(settings);
+                set_reset(value);
+                if let Value::Choice(v) = value
+                    && let Some(i) = choices.iter().position(|c| *c == v)
+                    && drop.selected() != i as u32
+                {
+                    drop.set_selected(i as u32);
+                }
+            });
+        }
+    }
+    row
+}
+
+/// A group of knob rows; each row is also put in `rows` by key, for search to find.
+pub fn group(group: &Group, file: &Shared, rows: &mut HashMap<&'static str, adw::ActionRow>) -> adw::PreferencesGroup {
+    let g = adw::PreferencesGroup::new();
+    if !group.title.is_empty() {
+        g.set_title(group.title);
+    }
+    for key in group.keys {
+        let knob = Knob::get(key).expect("pages name knobs");
+        let r = row(knob, file);
+        g.add(&r);
+        rows.insert(knob.key, r);
+    }
+    g
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn values_read_well() {
+        let k = |key| Knob::get(key).unwrap();
+        assert_eq!(value_text(k("gesture.edge_mm"), Value::Number(3.5)), "3.5 mm");
+        assert_eq!(value_text(k("gesture.keyboard_edge_from"), Value::Number(0.6)), "60%");
+        assert_eq!(value_text(k("gesture.home_mm"), Value::Number(50.0)), "50 mm");
+        assert_eq!(value_text(k("haptics.keys"), Value::Bool(true)), "켬");
+        assert_eq!(value_text(k("display.rotation_animation"), Value::Choice("turn")), "함께 돌기");
+    }
+}

@@ -327,29 +327,55 @@ pub fn edit_workspace_names(text: &str, names: &[String]) -> Result<String, Stri
     Ok(doc.to_string())
 }
 
-/// A key combination's modifiers and key, for telling whether two spellings name the same keys
-/// ("Mod+Shift+J", "super+shift+j"). `None` when a modifier is unknown.
-fn combo_parts(combo: &str) -> Option<([bool; 4], String)> {
-    let mut mods = [false; 4];
-    let mut parts: Vec<&str> = combo.split('+').map(str::trim).collect();
-    let key = parts.pop()?.to_ascii_lowercase();
-    for part in parts {
-        let i = match part.to_ascii_lowercase().as_str() {
-            "mod" | "super" => 0,
-            "shift" => 1,
-            "ctrl" | "control" => 2,
-            "alt" => 3,
-            _ => return None,
-        };
-        mods[i] = true;
+/// A key combination as its modifiers and key name ("Mod+Shift+J": `main` and `shift`, "J").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Combo {
+    /// The Mod key (`Mod` or `Super` in the file).
+    pub main: bool,
+    pub shift: bool,
+    pub ctrl: bool,
+    pub alt: bool,
+    pub key: String,
+}
+
+impl Combo {
+    /// `None` when a modifier is unknown or the key is missing.
+    pub fn parse(text: &str) -> Option<Self> {
+        let mut parts: Vec<&str> = text.split('+').map(str::trim).collect();
+        let key = parts.pop()?.to_owned();
+        let mut combo = Combo { main: false, shift: false, ctrl: false, alt: false, key };
+        for part in parts {
+            match part.to_ascii_lowercase().as_str() {
+                "mod" | "super" => combo.main = true,
+                "shift" => combo.shift = true,
+                "ctrl" | "control" => combo.ctrl = true,
+                "alt" => combo.alt = true,
+                _ => return None,
+            }
+        }
+        (!combo.key.is_empty()).then_some(combo)
     }
-    (!key.is_empty()).then_some((mods, key))
+
+    /// As written in the file: "Mod+Shift+J".
+    pub fn text(&self) -> String {
+        let mut out = String::new();
+        for (on, name) in [(self.main, "Mod+"), (self.ctrl, "Ctrl+"), (self.alt, "Alt+"), (self.shift, "Shift+")] {
+            if on {
+                out.push_str(name);
+            }
+        }
+        out + &self.key
+    }
+
+    fn same(&self, other: &Combo) -> bool {
+        (self.main, self.shift, self.ctrl, self.alt) == (other.main, other.shift, other.ctrl, other.alt) && self.key.eq_ignore_ascii_case(&other.key)
+    }
 }
 
 /// Whether two key combinations name the same keys.
 pub fn same_combo(a: &str, b: &str) -> bool {
-    match (combo_parts(a), combo_parts(b)) {
-        (Some(a), Some(b)) => a == b,
+    match (Combo::parse(a), Combo::parse(b)) {
+        (Some(a), Some(b)) => a.same(&b),
         _ => a.trim().eq_ignore_ascii_case(b.trim()),
     }
 }
@@ -423,6 +449,9 @@ mod tests {
         assert!(!same_combo("Mod+J", "Mod+Shift+J"));
         assert!(!same_combo("Mod+J", "Mod+K"));
         assert!(same_combo("Hyper+J", "hyper+j"), "unknown modifiers compare as text");
+        assert_eq!(Combo::parse("shift+super+j").unwrap().text(), "Mod+Shift+j");
+        assert_eq!(Combo::parse("Mod+Ctrl+Alt+Shift+Left").unwrap().text(), "Mod+Ctrl+Alt+Shift+Left");
+        assert!(Combo::parse("Mod+").is_none());
     }
 
     #[test]

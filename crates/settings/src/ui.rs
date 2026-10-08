@@ -19,6 +19,15 @@ impl Ui {
         toast
     }
 
+    /// A toast with a button that takes back what it reports.
+    pub fn toast_undo(&self, text: &str, undo: impl Fn() + 'static) {
+        let toast = adw::Toast::new(text);
+        toast.set_use_markup(false);
+        toast.set_button_label(Some("되돌리기"));
+        toast.connect_button_clicked(move |_| undo());
+        self.toasts.add_toast(toast);
+    }
+
     pub fn dialog(&self, heading: &str, body: &str) -> adw::MessageDialog {
         let dialog = adw::MessageDialog::new(Some(&self.window), Some(heading), None);
         dialog.set_body(body);
