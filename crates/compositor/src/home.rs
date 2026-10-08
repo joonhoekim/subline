@@ -346,7 +346,7 @@ impl Subline {
                 let color = crate::dock::app_color(Some(name)).map(|c| (c * 255.0) as u8);
                 tiles.push((icon, color));
             }
-            let label = self.home.fitted.entry(cell.app).or_insert_with(|| fit(&mut self.paint, name, CELL.0 - 8)).clone();
+            let label = self.home.fitted.entry(cell.app).or_insert_with(|| self.paint.fit(name, LABEL_FONT, CELL.0 - 8)).clone();
             texts.push((label, LABEL_FONT, WHITE, cell.label + Point::from((0, rise))));
         }
 
@@ -364,18 +364,6 @@ impl Subline {
         elements.extend(search);
         elements
     }
-}
-
-/// `name` cut with an ellipsis to fit `width` logical px.
-fn fit(text: &mut crate::text::Paint, name: &str, width: i32) -> String {
-    if text.width(name, LABEL_FONT) <= width {
-        return name.to_owned();
-    }
-    let mut cut: String = name.to_owned();
-    while !cut.is_empty() && text.width(&format!("{cut}…"), LABEL_FONT) > width {
-        cut.pop();
-    }
-    format!("{}…", cut.trim_end())
 }
 
 pub fn date() -> String {

@@ -48,15 +48,21 @@ pub struct Workspace<W> {
     columns: Vec<Column<W>>,
     active: usize,
     view_x: i32,
+    // TODO(P6): 설정 앱에서 워크스페이스 이름을 붙인다(7장).
+    name: Option<String>,
 }
 
 impl<W> Default for Workspace<W> {
     fn default() -> Self {
-        Self { columns: Vec::new(), active: 0, view_x: 0 }
+        Self { columns: Vec::new(), active: 0, view_x: 0, name: None }
     }
 }
 
 impl<W> Workspace<W> {
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
     pub fn columns(&self) -> &[Column<W>] {
         &self.columns
     }

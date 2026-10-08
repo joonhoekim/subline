@@ -11,8 +11,10 @@ use subline_ipc::View;
 
 use crate::{
     motion::{Motion, Slide},
+    ipc::ipc_window,
     render::{OVERVIEW_ZOOM, ShellElement},
     state::Subline,
+    text::Block,
 };
 
 /// A tile thrown up waits this long for its app to close before it comes back: the app may ask
@@ -22,15 +24,24 @@ const CLOSE_WAIT: Duration = Duration::from_millis(800);
 const PULL_DOWN_MM: f64 = 4.0;
 /// A tile thrown all the way up is this faint [잠정].
 const TOSS_FADE: f64 = 0.5;
-/// The close button drawn on a tile, and its gap from the tile's corner.
+/// The band over a tile's top with its app's icon and window title (7장), and the close button
+/// at its right end.
+const BAND_H: i32 = 36;
+const BAND_ICON: i32 = 20;
+const BAND_PAD: i32 = 8;
+const TITLE_FONT: f32 = 13.0;
 const CLOSE_D: i32 = 24;
-const CLOSE_INSET: i32 = 6;
+const CLOSE_INSET: i32 = (BAND_H - CLOSE_D) / 2;
 /// The least a button takes for a finger, whatever is drawn [잠정].
 const TARGET_MM: f64 = 9.0;
 const CLOSE_FONT: f32 = 18.0;
-/// A workspace's close button, at the screen's left beside its ribbon.
+/// A workspace's number (or name) and close button, at the screen's left beside its ribbon.
 const WS_CLOSE_D: i32 = 32;
-const WS_MARGIN: i32 = 12;
+const WS_MARGIN: i32 = 8;
+const WS_PILL_W: i32 = 44;
+const WS_PAD: i32 = 6;
+const WS_TITLE_H: i32 = 26;
+const WS_FONT: f32 = 17.0;
 /// Closing a whole workspace takes a press this long (7장) [잠정].
 const LONG_PRESS: Duration = Duration::from_millis(500);
 /// How long the hint to hold stays after a short tap [잠정].
@@ -41,6 +52,7 @@ const WHITE: [u8; 4] = [235, 235, 235, 255];
 const BUTTON_BG: [u8; 4] = [24, 24, 26, 220];
 const RAISED_BG: [u8; 4] = [66, 67, 72, 240];
 const CLOSING: [u8; 4] = [192, 48, 48, 255];
+const BAND_BG: [u8; 4] = [0, 0, 0, 150];
 
 /// One finger on the overview or home, which belongs to the shell there (7장).
 #[derive(Debug, Clone)]
@@ -68,6 +80,8 @@ enum Target {
 /// A workspace's marks beside its ribbon.
 struct WorkspaceMark {
     windows: Vec<Window>,
+    title: String,
+    pill: Rectangle<i32, Logical>,
     close: Rectangle<f64, Logical>,
     hit: Rectangle<f64, Logical>,
 }
@@ -351,20 +365,25 @@ impl Subline {
     /// Every workspace on screen with windows, by where its ribbon is.
     fn workspace_marks(&self) -> Vec<WorkspaceMark> {
         let Some(view) = self.view() else { return Vec::new() };
-        let d = WS_CLOSE_D as f64;
+        let pill_h = WS_PAD + WS_TITLE_H + WS_CLOSE_D + WS_PAD;
         self.ribbon
             .workspaces()
             .iter()
-            .filter_map(|ws| {
+            .enumerate()
+            .filter_map(|(i, ws)| {
                 let windows: Vec<Window> = ws.columns().iter().map(|c| c.window.clone()).collect();
                 let row = self.tile_rect(windows.first()?)?;
+                let top = (row.loc.y + row.size.h / 2.0).round() as i32 - pill_h / 2;
+                let pill = Rectangle::new((view.loc.x + WS_MARGIN, top).into(), (WS_PILL_W, pill_h).into());
                 let close = Rectangle::new(
-                    (view.loc.x as f64 + WS_MARGIN as f64, row.loc.y + (row.size.h - d) / 2.0).into(),
-                    (d, d).into(),
-                );
+                    (pill.loc.x + (WS_PILL_W - WS_CLOSE_D) / 2, top + WS_PAD + WS_TITLE_H).into(),
+                    (WS_CLOSE_D, WS_CLOSE_D).into(),
+                )
+                .to_f64();
                 let mut hit = around(close, self.mm(TARGET_MM));
                 hit.loc.x = hit.loc.x.max(view.loc.x as f64);
-                Some(WorkspaceMark { windows, close, hit })
+                let title = ws.name().map_or_else(|| (i + 1).to_string(), str::to_owned);
+                Some(WorkspaceMark { windows, title, pill, close, hit })
             })
             .collect()
     }
@@ -448,18 +467,52 @@ impl Subline {
             }
             let disc = self.paint.rounded(circle.size, WS_CLOSE_D / 2, RAISED_BG, scale);
             elements.extend(disc.element(renderer, circle.loc, scale, alpha).map(ShellElement::Memory));
+            let title = self.paint.fit(&mark.title, WS_FONT, WS_PILL_W - 2 * WS_PAD);
+            let bold = Block { width: 0, lines: 1, bold: true };
+            let label = self.paint.block(&title, WS_FONT, WHITE, scale, bold);
+            let loc = mark.pill.loc + Point::from(((WS_PILL_W - label.size.w) / 2, WS_PAD + (WS_TITLE_H - label.size.h) / 2));
+            elements.extend(label.element(renderer, loc, scale, alpha).map(ShellElement::Memory));
+            let pill = self.paint.rounded(mark.pill.size, WS_PILL_W / 2, BUTTON_BG, scale);
+            elements.extend(pill.element(renderer, mark.pill.loc, scale, alpha).map(ShellElement::Memory));
         }
+        let zoom = self.camera.zoom(self.frame);
         for (window, tile) in self.overview_tiles() {
             if !tile.overlaps(screen) {
                 continue;
             }
             let fade = alpha * self.toss_offset(&window, self.frame).1;
+            let band = Rectangle::new(tile.loc, (tile.size.w, BAND_H as f64).into()).to_i32_round::<i32>();
             let circle = self.tile_close(tile).0.to_i32_round();
             let cross = self.paint.label("×", CLOSE_FONT, WHITE, scale);
             let loc = circle.loc + Point::from(((circle.size.w - cross.size.w) / 2, (circle.size.h - cross.size.h) / 2));
             elements.extend(cross.element(renderer, loc, scale, fade).map(ShellElement::Memory));
-            let disc = self.paint.rounded(circle.size, CLOSE_D / 2, BUTTON_BG, scale);
+            let disc = self.paint.rounded(circle.size, CLOSE_D / 2, RAISED_BG, scale);
             elements.extend(disc.element(renderer, circle.loc, scale, fade).map(ShellElement::Memory));
+
+            // Fitted to the tile as the overview shows it, so the cut holds still while the
+            // camera moves.
+            let info = ipc_window(&window);
+            let title_x = BAND_PAD + BAND_ICON + BAND_PAD / 2;
+            let room = (tile.size.w * OVERVIEW_ZOOM / zoom) as i32 - title_x - (BAND_H - CLOSE_INSET);
+            let text = info.title.or(info.app_id.clone()).unwrap_or_default();
+            if room > TITLE_FONT as i32 && !text.is_empty() {
+                let title = self.paint.fit(&text, TITLE_FONT, room);
+                let label = self.paint.label(&title, TITLE_FONT, WHITE, scale);
+                let loc = band.loc + Point::from((title_x, (BAND_H - label.size.h) / 2));
+                elements.extend(label.element(renderer, loc, scale, fade).map(ShellElement::Memory));
+            }
+            let icon = Rectangle::new(band.loc + Point::from((BAND_PAD, (BAND_H - BAND_ICON) / 2)), (BAND_ICON, BAND_ICON).into());
+            let px = (BAND_ICON as f64 * scale).round() as u32;
+            match info.app_id.as_deref().and_then(|id| self.icons.get(id, px).ready()) {
+                Some(i) => elements.extend(i.element(renderer, icon, scale, fade).map(ShellElement::Memory)),
+                None => {
+                    let color = crate::dock::app_color(info.app_id.as_deref()).map(|c| (c * 255.0) as u8);
+                    let tile = self.paint.rounded(icon.size, BAND_ICON / 4, color, scale);
+                    elements.extend(tile.element(renderer, icon.loc, scale, fade).map(ShellElement::Memory));
+                }
+            }
+            let bg = self.paint.rounded(band.size, 0, BAND_BG, scale);
+            elements.extend(bg.element(renderer, band.loc, scale, fade).map(ShellElement::Memory));
         }
         elements
     }

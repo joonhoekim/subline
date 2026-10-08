@@ -216,6 +216,26 @@ impl Paint {
         self.text.measure(text, size, LINE).w
     }
 
+    /// `text` cut with an ellipsis to fit `width` logical px at `size`.
+    pub fn fit(&mut self, text: &str, size: f32, width: i32) -> String {
+        if self.measure(text, size, LINE).w <= width {
+            return text.to_owned();
+        }
+        let chars: Vec<char> = text.chars().collect();
+        let cut = |n: usize| format!("{}…", chars[..n].iter().collect::<String>().trim_end());
+        // The first `fits` characters fit with the ellipsis; `fits + 1` and more do not.
+        let (mut fits, mut over) = (0, chars.len());
+        while over - fits > 1 {
+            let mid = (fits + over) / 2;
+            if self.measure(&cut(mid), size, LINE).w <= width {
+                fits = mid;
+            } else {
+                over = mid;
+            }
+        }
+        cut(fits)
+    }
+
     /// Logical size of a block of text, without rasterizing it.
     pub fn measure(&mut self, text: &str, size: f32, block: Block) -> Size<i32, Logical> {
         let frame = self.frame;

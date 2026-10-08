@@ -165,8 +165,9 @@ fn holding_a_workspaces_close_button_closes_its_windows() {
     compositor.action(Action::FocusWorkspaceUp);
     enter_overview(&compositor);
 
-    // The button sits 12 px from the left, halfway down the row (y 298 to 666).
-    let button = (28.0 / 1520.0, 482.0 / 952.0);
+    // The button sits at the left under the workspace's number, which are centered on the row
+    // (y 298 to 666).
+    let button = (30.0 / 1520.0, 495.0 / 952.0);
     compositor.replay_finger(&[(0, button.0, button.1)]);
     compositor.wait_still();
     assert_eq!(apps(&compositor).len(), 4, "a tap does not close");
