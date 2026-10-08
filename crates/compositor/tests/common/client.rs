@@ -31,15 +31,17 @@ use wayland_protocols::wp::text_input::zv3::client::{
 use wayland_client::{
     Connection, QueueHandle,
     globals::registry_queue_init,
-    protocol::{wl_output, wl_seat, wl_shm, wl_surface, wl_touch},
+    protocol::{wl_keyboard, wl_output, wl_seat, wl_shm, wl_surface, wl_touch},
 };
 
-/// What the compositor typed into this window through text-input-v3.
+/// What the compositor typed into this window: text-input-v3 text and wl_keyboard keys.
 #[derive(Default)]
 pub struct TextLog {
     pub committed: std::sync::Mutex<String>,
     pub preedit: std::sync::Mutex<String>,
     pub entered: AtomicBool,
+    /// (evdev code, pressed)
+    pub keys: std::sync::Mutex<Vec<(u32, bool)>>,
 }
 
 #[derive(Default)]
@@ -101,6 +103,7 @@ struct State {
     output: OutputState,
     seat: SeatState,
     wl_touch: Option<wl_touch::WlTouch>,
+    wl_keyboard: Option<wl_keyboard::WlKeyboard>,
     touch: Arc<TouchLog>,
     text: Arc<TextLog>,
     text_input: Option<ZwpTextInputV3>,
@@ -138,6 +141,7 @@ fn run(
         output: OutputState::new(&globals, &qh),
         seat: SeatState::new(&globals, &qh),
         wl_touch: None,
+        wl_keyboard: None,
         touch,
         text,
         text_input: None,
@@ -243,6 +247,9 @@ impl SeatHandler for State {
         if capability == Capability::Touch && self.wl_touch.is_none() {
             self.wl_touch = self.seat.get_touch(qh, &seat).ok();
         }
+        if capability == Capability::Keyboard && self.wl_keyboard.is_none() {
+            self.wl_keyboard = Some(seat.get_keyboard(qh, KeyboardData));
+        }
     }
     fn remove_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat, _: Capability) {}
     fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
@@ -272,6 +279,17 @@ impl TouchHandler for State {
     fn orientation(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: i32, _: f64) {}
     fn cancel(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch) {
         self.touch.cancels.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+struct KeyboardData;
+
+impl wayland_client::Dispatch<wl_keyboard::WlKeyboard, KeyboardData> for State {
+    fn event(state: &mut Self, _: &wl_keyboard::WlKeyboard, event: wl_keyboard::Event, _: &KeyboardData, _: &Connection, _: &QueueHandle<Self>) {
+        if let wl_keyboard::Event::Key { key, state: key_state, .. } = event {
+            let pressed = key_state == wayland_client::WEnum::Value(wl_keyboard::KeyState::Pressed);
+            state.text.keys.lock().unwrap().push((key, pressed));
+        }
     }
 }
 

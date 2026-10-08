@@ -13,12 +13,12 @@ use smithay::{
             },
         },
     },
-    input::keyboard::{FilterResult, Keycode},
-    utils::{Logical, Point, Rectangle, SERIAL_COUNTER},
+    input::keyboard::Keycode,
+    utils::{Logical, Point, Rectangle},
 };
 use subline_gesture::TouchEvent;
 use subline_hangul::Automaton;
-use subline_osk_layout::{Action, Form, Key, Layer, hit, layout};
+use subline_osk_layout::{Action, Form, Key, Latch, Layer, Modifiers, code, hit, layout, us_key};
 
 use crate::{motion::Motion, render::ShellElement, state::Subline, text::Label};
 
@@ -33,14 +33,25 @@ const KEY_TEXT: [u8; 4] = [235, 235, 235, 255];
 const PANEL: [f32; 4] = [0.08, 0.09, 0.10, 1.0];
 const KEY: [f32; 4] = [0.22, 0.23, 0.26, 1.0];
 const KEY_SPECIAL: [f32; 4] = [0.15, 0.16, 0.18, 1.0];
-// evdev codes; xkb adds 8.
-const KEY_BACKSPACE: u32 = 14;
-const KEY_ENTER: u32 = 28;
+const KEY_LATCHED: [f32; 4] = [0.30, 0.34, 0.44, 1.0];
+const KEY_LOCKED: [f32; 4] = [0.24, 0.42, 0.72, 1.0];
+
+/// A finger on the keyboard.
+struct Touch {
+    slot: u32,
+    start: Point<f64, Logical>,
+    at: Point<f64, Logical>,
+    /// Keys pressed when it landed, released when it lifts (repeating keys).
+    held: Vec<u32>,
+    /// Already used: a swipe, or a key handled when it landed.
+    done: bool,
+}
 
 pub struct Osk {
     layer: Layer,
     hangul: bool,
     automaton: Automaton,
+    mods: Modifiers,
     /// Called up by hand (control center); stays until put away.
     manual: bool,
     /// Swiped away; stays down until a text input is enabled again.
@@ -49,8 +60,8 @@ pub struct Osk {
     from_side: bool,
     target: f64,
     motion: Motion,
-    touches: Vec<(u32, Option<Action>, Point<f64, Logical>)>,
-    labels: HashMap<String, Option<Label>>,
+    touches: Vec<Touch>,
+    labels: HashMap<(String, u32), Option<Label>>,
     solids: Vec<SolidColorBuffer>,
 }
 
@@ -60,6 +71,7 @@ impl Default for Osk {
             layer: Layer::Hangul,
             hangul: true,
             automaton: Automaton::new(),
+            mods: Modifiers::default(),
             manual: false,
             dismissed: false,
             from_side: false,
@@ -88,6 +100,10 @@ impl Osk {
 
     pub fn is_up(&self) -> bool {
         self.target > 0.5
+    }
+
+    fn base_layer(&self) -> Layer {
+        if self.hangul { Layer::Hangul } else { Layer::Latin }
     }
 }
 
@@ -149,6 +165,16 @@ impl Subline {
             let delta = self.osk.target - target;
             self.osk.motion.shift(delta, now, omega);
             self.osk.target = target;
+            if !wanted {
+                self.osk_release_held();
+            }
+        }
+    }
+
+    fn osk_release_held(&mut self) {
+        let held: Vec<u32> = self.osk.touches.iter_mut().flat_map(|t| std::mem::take(&mut t.held)).collect();
+        for code in held.into_iter().rev() {
+            self.osk_send(code, KeyState::Released);
         }
     }
 
@@ -194,47 +220,103 @@ impl Subline {
         match event {
             TouchEvent::Down { slot, x, y } => {
                 let Some(pos) = self.denormalized(x, y) else { return false };
-                let Some((form, rect)) = self.osk_rect().filter(|_| self.osk.is_up()) else { return false };
-                if !rect.to_f64().contains(pos) {
+                if self.osk_rect().filter(|_| self.osk.is_up()).is_none_or(|(_, rect)| !rect.to_f64().contains(pos)) {
                     return false;
                 }
-                let local = pos - rect.loc.to_f64();
-                let action = hit(&self.osk_keys(form, rect), local.x, local.y).map(|k| k.action);
-                self.osk.touches.push((slot, action, pos));
+                self.osk.touches.push(Touch { slot, start: pos, at: pos, held: Vec::new(), done: false });
+                self.osk_land(slot);
                 true
             }
-            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => self.osk.touches.iter().any(|t| t.0 == slot),
+            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => self.osk.touches.iter().any(|t| t.slot == slot),
             TouchEvent::Frame | TouchEvent::Cancel => !self.osk.touches.is_empty(),
         }
     }
 
+    fn osk_action_at(&self, pos: Point<f64, Logical>) -> Option<Action> {
+        let (form, rect) = self.osk_rect()?;
+        let local = pos - rect.loc.to_f64();
+        hit(&self.osk_keys(form, rect), local.x, local.y).map(|k| k.action)
+    }
+
+    /// Repeating keys go down with the finger; everything else waits for the lift (8장).
+    fn osk_land(&mut self, slot: u32) {
+        let Some(t) = self.osk.touches.iter().find(|t| t.slot == slot) else { return };
+        let code = match self.osk_action_at(t.at) {
+            Some(Action::Key(code)) => code,
+            Some(Action::Backspace) if self.osk.automaton.is_empty() => code::BACKSPACE,
+            Some(Action::Backspace) => {
+                let preedit = self.osk.automaton.backspace().preedit;
+                self.text_inputs.send("", &preedit);
+                self.osk.touches.iter_mut().find(|t| t.slot == slot).unwrap().done = true;
+                return;
+            }
+            _ => return,
+        };
+        let mut held: Vec<u32> = self.osk.mods.active().map(|m| m.evdev()).collect();
+        held.push(code);
+        self.osk.mods.used();
+        for &c in &held {
+            self.osk_send(c, KeyState::Pressed);
+        }
+        let t = self.osk.touches.iter_mut().find(|t| t.slot == slot).unwrap();
+        t.held = held;
+        t.done = true;
+    }
+
     pub fn osk_touch(&mut self, event: TouchEvent) {
         match event {
-            // Swiping the keyboard down puts it away (8장).
             TouchEvent::Motion { slot, x, y } => {
                 let Some(pos) = self.denormalized(x, y) else { return };
                 let threshold = 4.0 * self.recognizer.config.move_threshold_mm * self.extent(subline_gesture::Axis::Vertical)
                     / self.recognizer.config.screen_mm.1;
-                if let Some(t) = self.osk.touches.iter_mut().find(|t| t.0 == slot)
-                    && pos.y - t.2.y > threshold
-                {
-                    t.1 = None;
-                    self.osk.manual = false;
-                    self.osk.dismissed = true;
-                    self.osk.from_side = false;
-                    self.osk_aim();
-                    self.relayout();
+                let Some(t) = self.osk.touches.iter_mut().find(|t| t.slot == slot) else { return };
+                t.at = pos;
+                let dy = pos.y - t.start.y;
+                if t.done && t.held.is_empty() || dy.abs() <= threshold {
+                    return;
                 }
+                t.done = true;
+                let held = std::mem::take(&mut t.held);
+                for code in held.into_iter().rev() {
+                    self.osk_send(code, KeyState::Released);
+                }
+                self.osk_swipe(dy > 0.0);
             }
             TouchEvent::Up { slot } => {
-                let Some(i) = self.osk.touches.iter().position(|t| t.0 == slot) else { return };
-                let (_, action, _) = self.osk.touches.remove(i);
-                if let Some(action) = action {
+                let Some(i) = self.osk.touches.iter().position(|t| t.slot == slot) else { return };
+                let t = self.osk.touches.remove(i);
+                for &code in t.held.iter().rev() {
+                    self.osk_send(code, KeyState::Released);
+                }
+                if !t.done
+                    && let Some(action) = self.osk_action_at(t.at)
+                {
                     self.osk_press(action);
                 }
             }
-            TouchEvent::Cancel => self.osk.touches.clear(),
+            TouchEvent::Cancel => {
+                self.osk_release_held();
+                self.osk.touches.clear();
+            }
             _ => {}
+        }
+    }
+
+    /// Swiping down steps back out of the extended layer, then puts the keyboard away; swiping
+    /// up opens the extended layer (8장).
+    fn osk_swipe(&mut self, down: bool) {
+        let osk = &mut self.osk;
+        match (down, osk.layer.is_extended()) {
+            (true, true) => osk.layer = osk.base_layer(),
+            (true, false) => {
+                osk.manual = false;
+                osk.dismissed = true;
+                osk.from_side = false;
+                self.osk_aim();
+                self.relayout();
+            }
+            (false, false) => osk.layer = Layer::Extended,
+            (false, true) => {}
         }
     }
 
@@ -242,8 +324,15 @@ impl Subline {
         let osk = &mut self.osk;
         let (mut commit, mut preedit) = (String::new(), None);
         let mut key = None;
+        let typing = self.text_inputs.active().is_some();
         match action {
-            Action::Char(c) if osk.hangul && osk.layer != Layer::Symbols => {
+            // With a modifier on, or nothing to type into, a character goes out as its key.
+            Action::Char(c) if (osk.mods.any() || !typing) && us_key(c).is_some() => {
+                commit = osk.automaton.flush();
+                preedit = Some(String::new());
+                key = us_key(c);
+            }
+            Action::Char(c) if osk.hangul && matches!(osk.layer, Layer::Hangul | Layer::HangulShift) => {
                 let step = osk.automaton.key(c);
                 commit = step.commit;
                 if !step.consumed {
@@ -256,16 +345,20 @@ impl Subline {
                 commit.push(c);
                 preedit = Some(String::new());
             }
+            Action::Space if osk.mods.any() || !typing => {
+                commit = osk.automaton.flush();
+                preedit = Some(String::new());
+                key = Some((code::SPACE, false));
+            }
             Action::Space => {
                 commit = osk.automaton.flush() + " ";
                 preedit = Some(String::new());
             }
-            Action::Backspace if !osk.automaton.is_empty() => preedit = Some(osk.automaton.backspace().preedit),
-            Action::Backspace => key = Some(KEY_BACKSPACE),
+            Action::Backspace | Action::Key(_) => {}
             Action::Enter => {
                 commit = osk.automaton.flush();
                 preedit = Some(String::new());
-                key = Some(KEY_ENTER);
+                key = Some((code::ENTER, false));
             }
             Action::Shift => {
                 osk.layer = match osk.layer {
@@ -273,22 +366,25 @@ impl Subline {
                     Layer::Latin => Layer::LatinShift,
                     Layer::HangulShift => Layer::Hangul,
                     Layer::LatinShift => Layer::Latin,
-                    Layer::Symbols => Layer::Symbols,
+                    other => other,
                 };
             }
             Action::Language => {
                 commit = osk.automaton.flush();
                 preedit = Some(String::new());
                 osk.hangul = !osk.hangul;
-                osk.layer = if osk.hangul { Layer::Hangul } else { Layer::Latin };
+                osk.layer = osk.base_layer();
             }
             Action::Symbols => {
-                osk.layer = match osk.layer {
-                    Layer::Symbols if osk.hangul => Layer::Hangul,
-                    Layer::Symbols => Layer::Latin,
-                    _ => Layer::Symbols,
-                };
+                osk.layer = if osk.layer == Layer::Symbols { osk.base_layer() } else { Layer::Symbols };
             }
+            Action::Extended => {
+                osk.layer = if osk.layer.is_extended() { osk.base_layer() } else { Layer::Extended };
+            }
+            Action::Function => {
+                osk.layer = if osk.layer == Layer::Function { Layer::Extended } else { Layer::Function };
+            }
+            Action::Mod(m) => osk.mods.tap(m),
             Action::Hide => {
                 osk.manual = false;
                 osk.dismissed = true;
@@ -305,20 +401,31 @@ impl Subline {
         if let Some(preedit) = preedit {
             self.text_inputs.send(&commit, &preedit);
         }
-        if let Some(code) = key {
-            self.osk_key(code);
+        if let Some((code, shift)) = key {
+            self.osk_tap_key(code, shift);
         }
         self.osk_aim();
     }
 
-    /// Keys text-input-v3 cannot express without knowing the text (deleting is in bytes).
-    fn osk_key(&mut self, evdev: u32) {
-        let keyboard = self.keyboard();
-        for state in [KeyState::Pressed, KeyState::Released] {
-            keyboard.input::<(), _>(self, Keycode::new(evdev + 8), state, SERIAL_COUNTER.next_serial(), InputTime::now(), |_, _, _| {
-                FilterResult::Forward
-            });
+    /// One key with the latched and locked modifiers around it.
+    fn osk_tap_key(&mut self, code: u32, shift: bool) {
+        let mut keys: Vec<u32> = self.osk.mods.active().map(|m| m.evdev()).collect();
+        if shift {
+            keys.push(code::LEFTSHIFT);
         }
+        keys.push(code);
+        self.osk.mods.used();
+        for &c in &keys {
+            self.osk_send(c, KeyState::Pressed);
+        }
+        for &c in keys.iter().rev() {
+            self.osk_send(c, KeyState::Released);
+        }
+    }
+
+    fn osk_send(&mut self, evdev: u32, state: KeyState) {
+        let time = self.start_time.elapsed().as_micros() as u64;
+        self.key_input(Keycode::new(evdev + 8), state, InputTime::from_micros(time));
     }
 
     pub fn osk_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
@@ -329,25 +436,35 @@ impl Subline {
         let Some((form, rect)) = self.osk_rect() else { return Vec::new() };
         let keys = self.osk_keys(form, rect);
         let mut solids: Vec<(Rectangle<i32, Logical>, [f32; 4])> = Vec::new();
-        let mut labels: Vec<(String, Point<i32, Logical>)> = Vec::new();
+        let mut labels: Vec<(String, f32, Point<i32, Logical>)> = Vec::new();
         for key in &keys {
             let (x, y, w, h) = key.rect;
             let r = Rectangle::new(
                 (rect.loc.x + (x + GAP).round() as i32, rect.loc.y + (y + GAP).round() as i32).into(),
                 (((w - 2.0 * GAP).round() as i32).max(1), ((h - 2.0 * GAP).round() as i32).max(1)).into(),
             );
-            let special = !matches!(key.action, Action::Char(_) | Action::Space);
-            solids.push((r, if special { KEY_SPECIAL } else { KEY }));
+            let color = match key.action {
+                Action::Char(_) | Action::Space => KEY,
+                Action::Mod(m) => match self.osk.mods.get(m) {
+                    Latch::Off => KEY_SPECIAL,
+                    Latch::Latched => KEY_LATCHED,
+                    Latch::Locked => KEY_LOCKED,
+                },
+                _ => KEY_SPECIAL,
+            };
+            solids.push((r, color));
             if !key.label.is_empty() {
-                labels.push((key.label.clone(), r.loc + Point::from((r.size.w / 2, r.size.h / 2))));
+                // Words like PgUp shrink to fit their key; a glyph is about 0.6 em wide.
+                let fit = 0.85 * r.size.w as f32 / (0.6 * key.label.chars().count() as f32);
+                labels.push((key.label.clone(), FONT.min(fit).floor(), r.loc + Point::from((r.size.w / 2, r.size.h / 2))));
             }
         }
         solids.push((self.osk_panel(rect), PANEL));
 
         let mut elements = Vec::new();
-        for (text, center) in labels {
-            let slot = self.osk.labels.entry(text.clone()).or_default();
-            self.strip.text_mut().label(slot, &text, FONT, KEY_TEXT, scale);
+        for (text, font, center) in labels {
+            let slot = self.osk.labels.entry((text.clone(), font as u32)).or_default();
+            self.strip.text_mut().label(slot, &text, font, KEY_TEXT, scale);
             let label = slot.as_ref().unwrap();
             let loc = center - Point::from((label.size.w / 2, label.size.h / 2));
             elements.extend(label.element(renderer, loc, scale).map(ShellElement::Memory));

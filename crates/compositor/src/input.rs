@@ -4,7 +4,7 @@ use smithay::{
         KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, TouchEvent as _, TouchSlot,
     },
     input::{
-        keyboard::FilterResult,
+        keyboard::{FilterResult, Keycode},
         pointer::{AxisFrame, ButtonEvent, MotionEvent},
         touch::{DownEvent, MotionEvent as TouchMotionEvent, UpEvent},
     },
@@ -97,14 +97,19 @@ impl Subline {
     }
 
     fn on_key<I: InputBackend>(&mut self, event: I::KeyboardKeyEvent) {
-        let code = event.key_code().raw();
-        let pressed = event.state() == KeyState::Pressed;
+        self.key_input(event.key_code(), event.state(), event.time());
+    }
+
+    /// Physical and on-screen keys alike: shell shortcuts first, the rest to the focused app (9장).
+    pub fn key_input(&mut self, keycode: Keycode, key_state: KeyState, time: InputTime) {
+        let code = keycode.raw();
+        let pressed = key_state == KeyState::Pressed;
         let action = self.keyboard().input(
             self,
-            event.key_code(),
-            event.state(),
+            keycode,
+            key_state,
             SERIAL_COUNTER.next_serial(),
-            event.time(),
+            time,
             |state, mods, keysym| {
                 tracing::trace!(code, pressed, sym = ?keysym.modified_sym(), ?mods, "key");
                 if !pressed {
