@@ -79,6 +79,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::env::set_var(subline_ipc::SOCKET_ENV, &ipc.path);
     }
     state.ipc = Some(ipc);
+    if drm {
+        // A session of its own: D-Bus-activated services (the portal above all, which GTK apps
+        // wait on at startup) must find this display, not the desktop that ran before.
+        unsafe { std::env::set_var("XDG_CURRENT_DESKTOP", "subline") };
+        let display = format!("WAYLAND_DISPLAY={}", state.socket_name.to_string_lossy());
+        let status = std::process::Command::new("dbus-update-activation-environment")
+            .args(["--systemd", &display, "XDG_CURRENT_DESKTOP=subline", "XDG_SESSION_DESKTOP=subline"])
+            .status();
+        if !status.is_ok_and(|s| s.success()) {
+            tracing::warn!(?status, "could not update the D-Bus activation environment");
+        }
+    }
 
     for command in args {
         if let Err(err) = std::process::Command::new("sh").arg("-c").arg(&command).spawn() {
