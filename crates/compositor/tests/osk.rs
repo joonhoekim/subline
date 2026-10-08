@@ -116,11 +116,11 @@ fn modifiers_arrows_and_numbers_are_on_the_keyboard() {
     compositor.tap(letter('c'));
     wait_for("preedit ㅊ", || (*w.text.preedit.lock().unwrap() == "ㅊ").then_some(()));
 
-    // The number row types digits; holding 123 turns q and w into 1 and 2 for as long as it is down.
+    // The number row types digits; holding 123 turns q and w into · and … for as long as it is down.
     compositor.tap(at(0, 3.5));
     chord(&compositor, at(SYMBOLS.0, SYMBOLS.1), &[letter('q'), letter('w')]);
     compositor.tap(letter('q'));
-    wait_for("ㅊ312 then ㅂ", || (*w.text.committed.lock().unwrap() == "ㅊ312").then_some(()));
+    wait_for("ㅊ3·… then ㅂ", || (*w.text.committed.lock().unwrap() == "ㅊ3·…").then_some(()));
     assert_eq!(*w.text.preedit.lock().unwrap(), "ㅂ");
 }
 
@@ -190,6 +190,10 @@ fn landscape_right_edge_calls_recorded_on_the_device() {
 #[test]
 fn a_pressed_key_lights_up_and_its_preview_follows_the_finger() {
     let (compositor, w) = typing_compositor();
+    // Previews are off unless asked for.
+    std::fs::create_dir_all(compositor.dir().join("subline")).unwrap();
+    std::fs::write(compositor.dir().join("subline/config.toml"), "[keyboard]\npreview = true\n").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1500));
     let (g, h) = (letter('g'), letter('h'));
     // g's cell starts 5.75 units into the second letter row, h's a unit further; a preview stands
     // above its key, a little wider.
@@ -224,15 +228,15 @@ fn a_long_press_offers_the_shifted_key_and_the_symbol() {
         compositor.replay_events(&events[1..]);
     };
 
-    // ㄱ held offers ㄲ, then 4; let go where it landed, the first.
+    // ㄱ held offers ㄲ, then ₩; let go where it landed, the first.
     hold(&[(0, 0, "down", r), (700_000, 0, "up", r)]);
     wait_for("ㄲ", || (text() == "ㄲ").then_some(()));
     // Slid one cell along, the second.
     hold(&[(0, 0, "down", r), (700_000, 0, "motion", t), (750_000, 0, "up", t)]);
-    wait_for("ㄲ4", || (text() == "ㄲ4").then_some(()));
+    wait_for("ㄲ₩", || (text() == "ㄲ₩").then_some(()));
     // A quick tap is the key itself.
     compositor.tap(r);
-    wait_for("ㄲ4ㄱ", || (text() == "ㄲ4ㄱ").then_some(()));
+    wait_for("ㄲ₩ㄱ", || (text() == "ㄲ₩ㄱ").then_some(()));
 }
 
 #[test]

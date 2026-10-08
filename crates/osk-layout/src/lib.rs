@@ -313,7 +313,7 @@ fn rows(layer: Layer) -> Vec<Row> {
     }
 
     let (l1, k1, l2, k2, l3, k3) = if sym {
-        ("1234567890", "1234567890", "@#$%&-+()", "@#$%&-+()", "*\"':;!?", "*\"':;!?")
+        ("·…※₩€°×÷→←", "·…※₩€°×÷→←", "@#$%&-+()", "@#$%&-+()", "*\"':;!?", "*\"':;!?")
     } else if hangul && shift {
         ("ㅃㅉㄸㄲㅆㅛㅕㅑㅒㅖ", "QWERTyuiOP", "ㅁㄴㅇㄹㅎㅗㅓㅏㅣ", "asdfghjkl", "ㅋㅌㅊㅍㅠㅜㅡ", "zxcvbnm")
     } else if hangul {
@@ -435,6 +435,30 @@ pub fn alternates(form: Form, layer: Layer, size: (f64, f64), key: &Key) -> Vec<
     out
 }
 
+/// What a long press on each character key of `layer` offers, to show on the key: its shifted
+/// character (unless that is only the capital) and its symbol.
+pub fn hints(form: Form, layer: Layer, size: (f64, f64)) -> Vec<((f64, f64, f64, f64), Option<String>, Option<String>)> {
+    let shifted = match layer {
+        Layer::Hangul => Some(Layer::HangulShift),
+        Layer::Latin => Some(Layer::LatinShift),
+        _ => None,
+    };
+    let symbols = (layer != Layer::Symbols).then(|| layout(form, Layer::Symbols, size));
+    let shifted = shifted.map(|l| layout(form, l, size));
+    let char_at = |keys: &Option<Vec<Key>>, key: &Key| {
+        keys.as_ref()?.iter().find(|k| k.rect == key.rect && matches!(k.action, Action::Char(_)) && k.label != key.label).map(|k| k.label.clone())
+    };
+    layout(form, layer, size)
+        .iter()
+        .filter(|k| matches!(k.action, Action::Char(_)))
+        .filter_map(|k| {
+            let shift = char_at(&shifted, k).filter(|s| *s != k.label.to_uppercase());
+            let symbol = char_at(&symbols, k);
+            (shift.is_some() || symbol.is_some()).then(|| (k.rect, shift, symbol))
+        })
+        .collect()
+}
+
 /// Each half of the split keyboard takes this share of the width.
 pub const SPLIT_FRACTION: f64 = 0.36;
 
@@ -475,6 +499,22 @@ pub fn hit(keys: &[Key], x: f64, y: f64) -> Option<&Key> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn hints_show_what_a_long_press_offers() {
+        let size = (952.0, 250.0);
+        let hangul = hints(Form::Full, Layer::Hangul, size);
+        let keys = layout(Form::Full, Layer::Hangul, size);
+        let at = |label: &str| {
+            let rect = keys.iter().find(|k| k.label == label).unwrap().rect;
+            hangul.iter().find(|h| h.0 == rect).map(|h| (h.1.clone(), h.2.clone()))
+        };
+        assert_eq!(at("ㅂ"), Some((Some("ㅃ".into()), Some("·".into()))));
+        assert_eq!(at("ㅁ"), Some((None, Some("@".into()))), "ㅁ has no shifted letter of its own");
+        let latin = hints(Form::Full, Layer::Latin, size);
+        let a = layout(Form::Full, Layer::Latin, size).into_iter().find(|k| k.label == "a").unwrap().rect;
+        assert_eq!(latin.iter().find(|h| h.0 == a).map(|h| h.1.clone()), Some(None), "A is only the capital");
+    }
+
     #[test]
     fn shift_tapped_lasts_one_key_held_lasts_all() {
         let mut b = Board::default();
@@ -534,7 +574,7 @@ mod tests {
             let keys = layout(Form::Full, layer, size);
             alternates(Form::Full, layer, size, &find(&keys, label)).into_iter().map(|k| (k.label, k.action)).collect::<Vec<_>>()
         };
-        assert_eq!(labels(Layer::Hangul, "ㅂ"), [("ㅃ".to_owned(), Action::Char('Q')), ("1".to_owned(), Action::Char('1'))]);
+        assert_eq!(labels(Layer::Hangul, "ㅂ"), [("ㅃ".to_owned(), Action::Char('Q')), ("·".to_owned(), Action::Char('·'))]);
         assert_eq!(labels(Layer::Hangul, "ㅁ"), [("@".to_owned(), Action::Char('@'))], "no ㅁ twice");
         assert_eq!(labels(Layer::Latin, "a"), [("A".to_owned(), Action::Char('A')), ("@".to_owned(), Action::Char('@'))]);
         assert_eq!(labels(Layer::Latin, "1"), [("!".to_owned(), Action::Char('!'))]);
@@ -576,7 +616,7 @@ mod tests {
     fn hold_layers_swap_keys_in_place() {
         let sym = layout(Form::Full, Layer::Symbols, (1500.0, 500.0));
         let base = layout(Form::Full, Layer::Latin, (1500.0, 500.0));
-        assert_eq!(hit(&sym, 160.0, 150.0).unwrap().action, Action::Char('1'), "q becomes 1");
+        assert_eq!(hit(&sym, 160.0, 150.0).unwrap().action, Action::Char('·'), "q becomes ·");
         assert_eq!(hit(&base, 160.0, 150.0).unwrap().action, Action::Char('q'));
         let fun = layout(Form::Full, Layer::Function, (1500.0, 500.0));
         assert_eq!(find(&fun, "F12").action, Action::Key(code::F12));

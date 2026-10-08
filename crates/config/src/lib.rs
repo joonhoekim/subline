@@ -69,6 +69,8 @@ pub static KNOBS: &[Knob] = &[
     flag("hints.handle", "하단 핸들", true, "하단 핸들을 그린다. 꺼도 하단 엣지 제스처는 동작한다"),
     flag("hints.keyboard", "키보드 힌트", true, "우측 엣지의 키보드 힌트를 그린다"),
     flag("strip.ribbon_icons", "창 아이콘", true, "상단 스트립 가운데에 리본 순서대로 창 아이콘을 보인다"),
+    flag("keyboard.preview", "글자 미리보기", false, "화상 키보드에서 누른 글자를 키 위에 크게 보인다"),
+    flag("keyboard.long_press", "길게 눌러 다른 글자", true, "화상 키보드의 글자 키를 길게 누르면 같은 자리의 Shift·기호 글자를 고른다. 켜면 키 귀퉁이에 무엇이 나오는지 작게 적힌다"),
     number("keyboard.repeat_delay_ms", "반복 지연", 500.0, 150.0, 2000.0, "ms", "키를 누르고 있으면 이 시간 뒤부터 반복된다"),
     number("keyboard.repeat_rate", "반복 속도", 30.0, 5.0, 60.0, "회/s", "키 반복 속도"),
     Knob {

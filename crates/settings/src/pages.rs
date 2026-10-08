@@ -71,7 +71,10 @@ pub static PAGES: &[Page] = &[
         title: "키보드",
         icon: "input-keyboard-symbolic",
         words: "키 반복",
-        groups: &[Group { title: "키 반복", keys: &["keyboard.repeat_delay_ms", "keyboard.repeat_rate"] }],
+        groups: &[
+            Group { title: "화상 키보드", keys: &["keyboard.preview", "keyboard.long_press"] },
+            Group { title: "키 반복", keys: &["keyboard.repeat_delay_ms", "keyboard.repeat_rate"] },
+        ],
         extra: Extra::None,
     },
     Page {

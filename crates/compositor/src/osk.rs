@@ -19,7 +19,7 @@ use smithay::{
 };
 use subline_gesture::TouchEvent;
 use subline_hangul::Automaton;
-use subline_osk_layout::{Action, Board, Form, Key, Latch, Layer, alternates, code, hit, layout, us_char, us_key};
+use subline_osk_layout::{Action, Board, Form, Key, Latch, Layer, alternates, code, hints, hit, layout, us_char, us_key};
 
 use crate::{motion::Motion, render::ShellElement, state::Subline};
 
@@ -44,6 +44,8 @@ const WORD_FONT: f32 = 14.0;
 const GLYPH_FONT: f32 = 24.0;
 const PREVIEW_FONT: f32 = 38.0;
 const SPACE_FONT: f32 = 12.0;
+/// What a long press gives, in a key's top right corner.
+const HINT_FONT: f32 = 11.0;
 const KEY_TEXT: [u8; 4] = [235, 235, 235, 255];
 const DIM_TEXT: [u8; 4] = [128, 131, 138, 255];
 const PREVIEW_TEXT: [u8; 4] = [250, 250, 250, 255];
@@ -391,7 +393,9 @@ impl Subline {
             self.osk.touch(slot).done = true;
             return;
         }
-        if let Some(Action::Char(_)) = action {
+        if let Some(Action::Char(_)) = action
+            && self.settings.flag("keyboard.long_press")
+        {
             let _ = self.loop_handle.insert_source(Timer::from_duration(LONG_PRESS), move |_, _, state| {
                 state.osk_long_press(slot, since);
                 TimeoutAction::Drop
@@ -523,7 +527,7 @@ impl Subline {
                 } else if !t.done
                     && let Some(key) = &key
                 {
-                    if matches!(key.action, Action::Char(_)) {
+                    if matches!(key.action, Action::Char(_)) && self.settings.flag("keyboard.preview") {
                         preview = Some((key.label.clone(), preview_rect(key.rect, self.osk_width()), PREVIEW));
                     }
                     self.osk_press(key.action);
@@ -650,6 +654,12 @@ impl Subline {
         let Some((form, rect)) = self.osk_rect() else { return Vec::new() };
         let now = self.frame;
         let keys = self.osk_keys(form, rect);
+        let show_preview = self.settings.flag("keyboard.preview");
+        let hints = if self.settings.flag("keyboard.long_press") {
+            hints(form, self.osk.board.shown_layer(), (rect.size.w as f64, rect.size.h as f64))
+        } else {
+            Vec::new()
+        };
         let origin = rect.loc.to_f64();
         let row_h = rect.size.h as f64 / ROWS;
         let gap = (row_h * GAP).max(1.0);
@@ -675,7 +685,7 @@ impl Subline {
             pressed.push((key.rect, 1.0));
             if let Some(popup) = &t.popup {
                 popups.push((popup.cells.iter().map(|c| c.label.clone()).collect(), popup.rect, popup.picked));
-            } else if !t.done && matches!(key.action, Action::Char(_)) {
+            } else if show_preview && !t.done && matches!(key.action, Action::Char(_)) {
                 previews.push((key.label.clone(), preview_rect(key.rect, width), PREVIEW, 1.0));
             }
         }
@@ -786,6 +796,17 @@ impl Subline {
                     let lift = if latch == Latch::Locked { row_h * 0.06 } else { 0.0 };
                     let c = Point::from((c.x, c.y - lift));
                     labels.push(Mark::Text { text: text.into(), font: base.min(fit).floor(), color: KEY_TEXT, center: c, alpha: 1.0 });
+                    if let Some((_, shift, symbol)) = hints.iter().find(|(h, _, _)| *h == key.rect) {
+                        let y = r.loc.y as f64 + row_h * 0.17;
+                        if let Some(shift) = shift {
+                            let at = Point::from((r.loc.x as f64 + row_h * 0.16, y));
+                            labels.push(Mark::Text { text: shift.clone(), font: HINT_FONT, color: DIM_TEXT, center: at, alpha: 1.0 });
+                        }
+                        if let Some(symbol) = symbol {
+                            let at = Point::from((r.loc.x as f64 + r.size.w as f64 - row_h * 0.16, y));
+                            labels.push(Mark::Text { text: symbol.clone(), font: HINT_FONT, color: DIM_TEXT, center: at, alpha: 1.0 });
+                        }
+                    }
                 }
                 _ => {}
             }
