@@ -122,3 +122,18 @@ fn replaced_closed_and_swiped_away() {
     signals(&mut monitor, &[&format!("NotificationClosed (uint32 {id}, uint32 2)")]);
     assert!(compositor.state().notifications, "the panel stays out");
 }
+
+#[test]
+fn banner_pushed_up_stays_in_the_list() {
+    let bus = Bus::start();
+    let compositor = start(&bus);
+    let id = bus.notify(0, "Update", "ready", "[]");
+    wait_for("banner", || (compositor.state().banner == Some(id)).then_some(()));
+    compositor.wait_still();
+    let push: Vec<_> = (0..10).map(|i| (i * 16_000, 0.3, 0.06 - i as f64 * 0.005)).collect();
+    compositor.replay_finger(&push);
+    compositor.wait_still();
+    let state = compositor.state();
+    assert_eq!(state.banner, None);
+    assert_eq!(state.notification_list.len(), 1);
+}

@@ -614,7 +614,8 @@ impl Subline {
             TouchEvent::Motion { x, y, .. } => {
                 let Some(pos) = self.denormalized(x, y) else { return };
                 let threshold = self.mm(self.recognizer.config.move_threshold_mm);
-                let height = self.banner_layout().map_or(1.0, |(_, r, _)| (r.loc.y + r.size.h) as f64);
+                // From fully out to tucked away: where it is now would move with the finger.
+                let height = self.banner_layout().map_or(1.0, |(_, _, l)| (STRIP_H + LIST_PAD / 2 + l.size.h) as f64);
                 let Some(touch) = &mut self.notes.touch else { return };
                 let d = pos - touch.start;
                 if touch.axis == Axis::Undecided && d.x.hypot(d.y) > threshold {
