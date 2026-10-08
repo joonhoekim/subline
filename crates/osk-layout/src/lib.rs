@@ -237,11 +237,11 @@ fn rows(layer: Layer) -> Vec<Row> {
     r3.extend(chars(tick, tick));
 
     let mut r4 = vec![
-        special("Ctrl", Action::Mod(Modifier::Ctrl), 1.5),
-        special("Super", Action::Mod(Modifier::Super), 1.25),
-        special("Alt", Action::Mod(Modifier::Alt), 1.25),
-        special("한/영", Action::Language, 1.5),
-        special("", Action::Space, 5.5),
+        special("Ctrl", Action::Mod(Modifier::Ctrl), 1.25),
+        special("Super", Action::Mod(Modifier::Super), 1.0),
+        special("Alt", Action::Mod(Modifier::Alt), 1.0),
+        special("한/영", Action::Language, 1.25),
+        special("", Action::Space, 6.5),
         special("Fn", Action::Function, 1.0),
     ];
     r4.extend(if fun {

@@ -24,8 +24,9 @@ fn letter(c: char) -> (f64, f64) {
 }
 
 const BACKSPACE: (usize, f64) = (0, 14.0);
-const SPACE: (usize, f64) = (4, 8.25);
-const CTRL: (usize, f64) = (4, 0.75);
+const SPACE: (usize, f64) = (4, 7.75);
+const CTRL: (usize, f64) = (4, 0.625);
+const SHIFT: (usize, f64) = (3, 1.0);
 const LEFT_ARROW: (usize, f64) = (4, 12.5);
 const SYMBOLS: (usize, f64) = (2, 0.875);
 
@@ -136,4 +137,36 @@ fn a_character_is_the_key_under_the_lift() {
     let (from, to) = (letter('g'), letter('h'));
     compositor.replay_finger(&[(0, from.0, from.1), (50_000, to.0, to.1)]);
     wait_for("preedit ㅗ", || (*w.text.preedit.lock().unwrap() == "ㅗ").then_some(()));
+}
+
+#[test]
+fn held_shift_selects_with_arrows_and_a_swipe_right_puts_the_keyboard_away() {
+    const SHIFT_KEY: u32 = 42;
+    const LEFT: u32 = 105;
+    let compositor = Compositor::start_rotated("952x1520", 0);
+    let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
+    wait_for("keyboard up", || compositor.state().osk.then_some(()));
+    compositor.wait_still();
+    let keys = || w.text.keys.lock().unwrap().clone();
+
+    // Shift held by one thumb lasts for every arrow the other taps, then lets go.
+    let left = at(LEFT_ARROW.0, LEFT_ARROW.1);
+    chord(&compositor, at(SHIFT.0, SHIFT.1), &[left, left]);
+    let shifted_left = [(SHIFT_KEY, true), (LEFT, true), (LEFT, false), (SHIFT_KEY, false)];
+    wait_for("Shift+← twice", || (keys().len() == 8).then_some(()));
+    assert_eq!(keys()[..4], shifted_left);
+    assert_eq!(keys()[4..], shifted_left);
+    tap(&compositor, letter('r'));
+    wait_for("ㄱ, not ㄲ", || (*w.text.preedit.lock().unwrap() == "ㄱ").then_some(()));
+
+    // Tapped, Shift lasts one key.
+    tap(&compositor, at(SHIFT.0, SHIFT.1));
+    tap(&compositor, letter('r'));
+    tap(&compositor, letter('r'));
+    wait_for("ㄱㄲㄱ", || (format!("{}{}", w.text.committed.lock().unwrap(), w.text.preedit.lock().unwrap()) == "ㄱㄲㄱ").then_some(()));
+
+    let from = at(2, 5.0);
+    let swipe: Vec<_> = (0..8).map(|i| (i * 16_000, from.0 + 0.05 * i as f64, from.1)).collect();
+    compositor.replay_finger(&swipe);
+    assert!(!compositor.state().osk, "a swipe right pushes the keyboard back in");
 }

@@ -30,6 +30,9 @@ pub struct Config {
     pub edge_flick_mm_s: f64,
     /// The right edge calls the keyboard below this fraction of the height (8장).
     pub keyboard_edge_from: f64,
+    /// How far in from the right edge that keyboard zone reaches. Wider than the claimed edges:
+    /// it is only watched, and in landscape touches stop about 7 mm short of that edge.
+    pub keyboard_edge_mm: f64,
     pub keyboard_mm: f64,
 }
 
@@ -52,6 +55,7 @@ impl Default for Config {
             home_mm: 50.0,
             edge_flick_mm_s: 300.0,
             keyboard_edge_from: 0.6,
+            keyboard_edge_mm: 8.0,
             keyboard_mm: 10.0,
         }
     }
@@ -142,7 +146,7 @@ impl Recognizer {
         let mut side = false;
         if let (State::Idle, TouchEvent::Down { slot, x, y }) = (&self.state, event) {
             let edge_y = self.config.edge_mm / self.config.screen_mm.1;
-            let edge_x = self.config.edge_mm / self.config.screen_mm.0;
+            let edge_x = self.config.keyboard_edge_mm / self.config.screen_mm.0;
             let edge = if y >= 1.0 - edge_y {
                 Some(Edge::Bottom)
             } else if y <= self.config.top_edge_mm.max(self.config.edge_mm) / self.config.screen_mm.1 {
