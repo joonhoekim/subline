@@ -91,6 +91,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if !status.as_ref().is_ok_and(|s| s.success()) {
             tracing::warn!(?status, "could not update the D-Bus activation environment");
         }
+        // Portals already running serve another display; stopped, they start again on demand.
+        let _ = std::process::Command::new("systemctl")
+            .args(["--user", "stop", "xdg-desktop-portal.service", "xdg-desktop-portal-gtk.service", "xdg-desktop-portal-gnome.service"])
+            .status();
     }
 
     for command in args {

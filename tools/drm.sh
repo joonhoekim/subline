@@ -16,9 +16,6 @@ start)
     shift $(( $# < 2 ? $# : 2 ))
     sudo systemctl stop gdm
     sleep 2
-    # GNOME's portal outlives the session and makes GTK apps wait 25 s at startup; subline sets
-    # the activation environment so the next one starts for it.
-    systemctl --user stop xdg-desktop-portal.service xdg-desktop-portal-gnome.service 2>/dev/null || true
     sudo sh -c "/usr/sbin/seatd -g $(id -gn) > '$LOG_DIR/seatd.log' 2>&1 & echo \$! > '$LOG_DIR/seatd.pid'"
     sleep 1
     exec "$0" run "$rotation" "$@"
