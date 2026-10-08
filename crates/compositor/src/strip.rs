@@ -96,6 +96,7 @@ const DESK_FONT: f32 = 12.0;
 const DESK_CURRENT: [u8; 4] = [210, 210, 210, 255];
 const DESK_IDLE: [u8; 4] = [60, 62, 68, 255];
 const DESK_TEXT_CURRENT: [u8; 4] = [20, 20, 20, 255];
+const COUNT_BG: [u8; 4] = [53, 132, 228, 255];
 
 /// Where the strip's groups sit (5장).
 pub struct StripLayout {
@@ -106,6 +107,9 @@ pub struct StripLayout {
     pub icons: Vec<StripIcon>,
     /// Columns cut off at either end.
     pub more: (bool, bool),
+    /// How many notifications there are, after the icons. It keeps its place while the panel
+    /// comes out over it, so nothing in the strip moves under the finger.
+    pub count: Option<(Rectangle<i32, Logical>, usize)>,
     pub status: Rectangle<i32, Logical>,
     /// Zone boundaries: left of the first is home, right of the second control center.
     pub bounds: (f64, f64),
@@ -183,9 +187,14 @@ impl Subline {
             .collect();
         let left_end = workspaces.last().map_or(desk_x, |(r, _)| r.loc.x + r.size.w);
 
+        let notes = self.notes.list.len();
+        let count_w = if notes > 0 { DESK_BOX.max(8 + 7 * notes.to_string().len() as i32) } else { 0 };
+        // Clear of the dot that marks columns cut off on the right.
+        let count_gap = if count_w > 0 { 2 * ICON_GAP } else { 0 };
+
         let ws = &self.ribbon.workspaces()[self.ribbon.active_workspace()];
         let columns = if self.settings.flag("strip.ribbon_icons") { ws.columns() } else { &[] };
-        let room = (status.loc.x - left_end - 4 * PAD).max(0);
+        let room = (status.loc.x - left_end - 4 * PAD - count_w - count_gap).max(0);
         let fit = ((room + ICON_GAP) / (ICON + ICON_GAP)).max(1) as usize;
         let active = ws.active_column();
         let first = active.saturating_sub(fit / 2).min(columns.len().saturating_sub(fit));
@@ -196,7 +205,9 @@ impl Subline {
         }
         let n = shown_cols.len() as i32;
         let width = n * ICON + (n - 1).max(0) * ICON_GAP;
-        let left = view.loc.x + (view.size.w - width) / 2;
+        let gap = if n > 0 { count_gap } else { 0 };
+        let left = view.loc.x + (view.size.w - width - gap - count_w) / 2;
+        let count = (count_w > 0).then(|| (Rectangle::new((left + width + gap, desk_y).into(), (count_w, DESK_BOX).into()), notes));
         let icons: Vec<StripIcon> = shown_cols
             .iter()
             .zip(0..)
@@ -217,9 +228,13 @@ impl Subline {
             (Some(a), Some(b)) => (a.rect.loc.x as f64, (b.rect.loc.x + ICON) as f64),
             _ => (center, center),
         };
+        let (from, to) = match count {
+            Some((r, _)) => (from.min(r.loc.x as f64), (r.loc.x + r.size.w) as f64),
+            None => (from, to),
+        };
         let bounds = ((left_end as f64 + from) / 2.0, (to + status.loc.x as f64) / 2.0);
         let more = (first > 0, first + shown_cols.len() < columns.len());
-        Some(StripLayout { apps, workspaces, icons, more, status, bounds })
+        Some(StripLayout { apps, workspaces, icons, more, count, status, bounds })
     }
 
     fn status_text(&mut self) -> String {
@@ -265,6 +280,11 @@ impl Subline {
             .filter(|(d, _)| *d <= (ICON + ICON_GAP) as f64 / 2.0)
             .min_by(|a, b| a.0.total_cmp(&b.0))
             .map(|(_, w)| w)
+    }
+
+    /// Whether `x` is on the notification count.
+    pub fn strip_count_at(&mut self, x: f64) -> bool {
+        self.strip_layout_now().and_then(|l| l.count).is_some_and(|(r, _)| (r.loc.x as f64..=(r.loc.x + r.size.w) as f64).contains(&x))
     }
 
     /// Where a panel sits fully out.
@@ -427,6 +447,16 @@ impl Subline {
         for (rect, current) in &layout.workspaces {
             let shape = self.paint.rounded(rect.size, 5, if *current { DESK_CURRENT } else { DESK_IDLE }, scale);
             elements.extend(shape.element(renderer, rect.loc, scale, 1.0).map(ShellElement::Memory));
+        }
+        // The count fades as the panel that lists them comes out.
+        let out = if self.shell.panel.shown(PanelKind::Notifications) { self.shell.panel.reveal(self.frame).min(1.0) } else { 0.0 };
+        if let Some((rect, n)) = layout.count.filter(|_| out < 1.0) {
+            let alpha = (1.0 - out) as f32;
+            let label = self.paint.label(&n.to_string(), DESK_FONT, WHITE, scale);
+            let loc = rect.loc + Point::from(((rect.size.w - label.size.w) / 2, (rect.size.h - label.size.h) / 2));
+            elements.extend(label.element(renderer, loc, scale, alpha).map(ShellElement::Memory));
+            let shape = self.paint.rounded(rect.size, rect.size.h / 2, COUNT_BG, scale);
+            elements.extend(shape.element(renderer, rect.loc, scale, alpha).map(ShellElement::Memory));
         }
         // The columns on screen share one backdrop.
         let shown: Vec<_> = layout.icons.iter().filter(|i| i.shown).map(|i| i.rect).collect();
