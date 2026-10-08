@@ -9,6 +9,8 @@ here=$(dirname "$0")
 case "${1:-}" in
 "")
     sudo install -m 755 "$here/../../target/release/subline" /usr/local/bin/subline
+    sudo install -m 755 "$here/../../target/release/subline-settings" /usr/local/bin/subline-settings
+    sudo install -m 644 "$here/io.github.joonhoekim.SublineSettings.desktop" /usr/local/share/applications/io.github.joonhoekim.SublineSettings.desktop
     sudo install -m 755 "$here/subline-session" /usr/local/bin/subline-session
     sudo install -m 644 "$here/subline.desktop" /usr/share/wayland-sessions/subline.desktop
     [ -f /etc/greetd/config.toml.dist ] || sudo cp /etc/greetd/config.toml /etc/greetd/config.toml.dist

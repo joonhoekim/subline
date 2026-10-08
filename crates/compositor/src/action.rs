@@ -59,6 +59,7 @@ const DEFAULT: &[(&str, &str)] = &[
     ("Mod+KP_Subtract", "narrow-column"),
     ("Mod+KP_Add", "widen-column"),
     ("Mod+K", "toggle-keyboard"),
+    ("Mod+Comma", "spawn:subline-settings"),
 ];
 
 /// The keymap the user's niri and Hyprland share (IJKL beside the arrows, Shift carries the
@@ -103,7 +104,7 @@ const IJKL: &[(&str, &str)] = &[
     ("Mod+Q", "close-window"),
     ("Mod+N", "notifications"),
     ("Mod+C", "control-center"),
-    // TODO: Mod+Comma opens the settings once there is a settings UI.
+    ("Mod+Comma", "spawn:subline-settings"),
 ];
 
 fn parse_bound(text: &str) -> Option<Bound> {

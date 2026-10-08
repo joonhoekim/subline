@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Subline Settings
+Name[ko]=subline 설정
+Comment=Gestures, haptics, display and keys of the subline shell
+Comment[ko]=subline 셸의 제스처, 진동, 화면, 단축키
+Exec=subline-settings
+Icon=preferences-system
+Categories=Settings;

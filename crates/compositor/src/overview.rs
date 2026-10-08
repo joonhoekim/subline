@@ -76,6 +76,8 @@ enum Target {
     TileClose(Window),
     /// A workspace's row in the list: a tap goes there.
     Workspace(usize),
+    /// The settings row under the list.
+    Settings,
     /// A workspace's close button held since `at`, its windows then; `done` once they were asked
     /// to close.
     WorkspaceClose { index: usize, windows: Vec<Window>, at: Instant, done: bool },
@@ -193,6 +195,9 @@ impl Subline {
         if self.shell.view != View::Overview {
             return Target::Empty;
         }
+        if self.settings_row().is_some_and(|r| r.to_f64().contains(pos)) {
+            return Target::Settings;
+        }
         for row in self.workspace_rows() {
             if !row.windows.is_empty() && row.hit.contains(pos) {
                 return Target::WorkspaceClose { index: row.index, windows: row.windows, at: Instant::now(), done: false };
@@ -228,6 +233,12 @@ impl Subline {
                     self.overview.hint = Some((index, now + HINT_TIME, fill));
                     self.wake_at(now + HINT_TIME);
                 }
+                return;
+            }
+            Target::Settings => {
+                self.set_view(View::Ribbon);
+                self.relayout();
+                self.open_settings();
                 return;
             }
             Target::Workspace(index) => {
@@ -410,6 +421,15 @@ impl Subline {
             .collect()
     }
 
+    /// A row for the settings app under the workspace list (12장), in the overview only.
+    fn settings_row(&self) -> Option<Rectangle<i32, Logical>> {
+        if self.shell.view != View::Overview {
+            return None;
+        }
+        let last = self.workspace_rows().pop()?.row;
+        Some(Rectangle::new((last.loc.x, last.loc.y + WS_ROW_H + 3 * WS_ROW_GAP).into(), last.size))
+    }
+
     /// Each window on screen as the camera shows it (content only, no shadows), front to back.
     fn overview_tiles(&self) -> Vec<(Window, Rectangle<f64, Logical>)> {
         let now = Instant::now();
@@ -527,6 +547,17 @@ impl Subline {
         }
         if alpha < 0.01 {
             return elements;
+        }
+        if let Some(row) = self.settings_row() {
+            let label = self.paint.label("설정", WS_FONT, WHITE, scale);
+            let text_at = Point::from((row.loc.x + WS_PAD + WS_CLOSE_D + WS_TEXT_GAP, row.loc.y + (WS_ROW_H - label.size.h) / 2));
+            elements.extend(label.element(renderer, text_at, scale, alpha).map(ShellElement::Memory));
+            let icon = Rectangle::new((row.loc.x + WS_PAD + (WS_CLOSE_D - 20) / 2, row.loc.y + (WS_ROW_H - 20) / 2).into(), (20, 20).into());
+            if let Some(i) = self.icons.named("preferences-system-symbolic", (20.0 * scale).round() as u32).ready() {
+                elements.extend(i.element(renderer, icon, scale, alpha).map(ShellElement::Memory));
+            }
+            let bg = self.paint.rounded(row.size, WS_ROW_H / 2, BUTTON_BG, scale);
+            elements.extend(bg.element(renderer, row.loc, scale, alpha).map(ShellElement::Memory));
         }
         let zoom = self.camera.zoom(self.frame);
         for (window, tile) in self.overview_tiles() {

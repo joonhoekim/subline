@@ -360,7 +360,7 @@ impl Subline {
             }
             Hit::Settings => {
                 close(self);
-                self.cc_open_settings();
+                self.open_settings();
             }
             Hit::Power => self.cc.power_menu = !self.cc.power_menu,
             Hit::Cancel => self.cc.power_menu = false,
@@ -402,8 +402,13 @@ impl Subline {
         true
     }
 
-    /// TODO: open subline-settings (12장) once it exists; until then the file itself.
-    fn cc_open_settings(&mut self) {
+    /// The settings app (12장), or the file itself where it is not installed.
+    pub fn open_settings(&mut self) {
+        let installed = std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("subline-settings").is_file()));
+        if installed {
+            self.launch("subline-settings", None);
+            return;
+        }
         let path = crate::settings::path();
         if !path.exists() {
             let _ = path.parent().map(std::fs::create_dir_all);
