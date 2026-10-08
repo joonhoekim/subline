@@ -293,6 +293,7 @@ impl Subline {
             || self.home.is_moving()
             || self.launch_animating()
             || self.notes_animating()
+            || self.cc_animating()
             || self.overview_animating()
     }
 

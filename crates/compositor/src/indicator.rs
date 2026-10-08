@@ -21,19 +21,18 @@ pub struct Indicator {
 }
 
 impl Subline {
-    /// The page indicator shown only while a swipe is held (3장 Peek): where a release would land.
+    /// The page indicator shown only while a sideways swipe is held (3장 Peek): where a release
+    /// would land. Workspaces have the overview's list instead (7장).
     pub fn indicator_elements(&mut self, scale: f64) -> Vec<SolidColorRenderElement> {
         let Some(drag) = self.drag else { return Vec::new() };
         let Some(view) = self.view() else {
             return Vec::new();
         };
-        let (count, current) = match drag.axis {
-            Axis::Horizontal => {
-                let ws = &self.ribbon.workspaces()[self.ribbon.active_workspace()];
-                (ws.columns().len(), ws.active_column())
-            }
-            Axis::Vertical => (self.ribbon.workspaces().len(), self.ribbon.active_workspace()),
-        };
+        if drag.axis != Axis::Horizontal {
+            return Vec::new();
+        }
+        let ws = &self.ribbon.workspaces()[self.ribbon.active_workspace()];
+        let (count, current) = (ws.columns().len(), ws.active_column());
         if count < 2 {
             return Vec::new();
         }
@@ -41,16 +40,8 @@ impl Subline {
 
         let length = count as i32 * DOT + (count as i32 - 1) * GAP + 2 * PAD;
         let thickness = DOT + 2 * PAD;
-        let (backdrop, step, first) = match drag.axis {
-            Axis::Horizontal => {
-                let origin = ((view.size.w - length) / 2, view.size.h - MARGIN - thickness);
-                ((origin, (length, thickness)), (DOT + GAP, 0), (origin.0 + PAD, origin.1 + PAD))
-            }
-            Axis::Vertical => {
-                let origin = (view.size.w - MARGIN - thickness, (view.size.h - length) / 2);
-                ((origin, (thickness, length)), (0, DOT + GAP), (origin.0 + PAD, origin.1 + PAD))
-            }
-        };
+        let origin = ((view.size.w - length) / 2, view.size.h - MARGIN - thickness);
+        let (backdrop, step, first) = ((origin, (length, thickness)), (DOT + GAP, 0), (origin.0 + PAD, origin.1 + PAD));
 
         let mut rects = vec![(backdrop.0, backdrop.1, BACKDROP)];
         for i in 0..count as i32 {

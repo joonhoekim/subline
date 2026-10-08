@@ -171,9 +171,9 @@ fn holding_a_workspaces_close_button_closes_its_windows() {
     compositor.action(Action::FocusWorkspaceUp);
     enter_overview(&compositor);
 
-    // The button sits at the left under the workspace's number, which are centered on the row
-    // (y 298 to 666).
-    let button = (30.0 / 1520.0, 495.0 / 952.0);
+    // The list of three rows (two workspaces and the empty one) is centered down the left side
+    // under the strip: rows at y 420, 470 and 520, each 44 high, the close button first.
+    let button = (30.0 / 1520.0, 442.0 / 952.0);
     compositor.replay_finger(&[(0, button.0, button.1)]);
     compositor.wait_still();
     assert_eq!(apps(&compositor).len(), 4, "a tap does not close");
@@ -185,6 +185,12 @@ fn holding_a_workspaces_close_button_closes_its_windows() {
     wait_for("a, b and c to close", || (apps(&compositor) == ["test.d"]).then_some(()));
     assert!(windows.iter().all(|w| w.closed.load(Ordering::Relaxed)));
     assert!(!other.closed.load(Ordering::Relaxed), "the other workspace keeps its window");
+
+    // A tap on a row's name goes to that workspace: rows at y 420, 470 and 520 (the emptied
+    // workspace stays while current), d's the second.
+    compositor.wait_still();
+    compositor.replay_finger(&[(0, 110.0 / 1520.0, 492.0 / 952.0)]);
+    wait_for("d's workspace", || (compositor.focused_app()? == "test.d").then_some(()));
 }
 
 #[test]

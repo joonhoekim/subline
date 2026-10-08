@@ -35,13 +35,15 @@ const CLOSE_INSET: i32 = (LABEL_H - CLOSE_D) / 2;
 /// The least a button takes for a finger, whatever is drawn [잠정].
 const TARGET_MM: f64 = 9.0;
 const CLOSE_FONT: f32 = 18.0;
-/// A workspace's number (or name) and close button, at the screen's left beside its ribbon.
+/// The workspace list down the left side: a row per workspace, its close button first (7장).
 const WS_CLOSE_D: i32 = 32;
 const WS_MARGIN: i32 = 8;
-const WS_PILL_W: i32 = 44;
+const WS_ROW_H: i32 = 44;
+const WS_ROW_GAP: i32 = 6;
 const WS_PAD: i32 = 6;
-const WS_TITLE_H: i32 = 26;
-const WS_FONT: f32 = 17.0;
+const WS_TEXT_GAP: i32 = 10;
+const WS_ROW_MAX_W: i32 = 220;
+const WS_FONT: f32 = 16.0;
 /// Closing a whole workspace takes a press this long (7장) [잠정].
 const LONG_PRESS: Duration = Duration::from_millis(500);
 /// How long the hint to hold stays after a short tap [잠정].
@@ -52,6 +54,7 @@ const WHITE: [u8; 4] = [235, 235, 235, 255];
 const BUTTON_BG: [u8; 4] = [24, 24, 26, 220];
 const RAISED_BG: [u8; 4] = [66, 67, 72, 240];
 const CLOSING: [u8; 4] = [192, 48, 48, 255];
+const CURRENT_BG: [u8; 4] = [52, 92, 150, 235];
 
 /// One finger on the overview or home, which belongs to the shell there (7장).
 #[derive(Debug, Clone)]
@@ -71,18 +74,22 @@ enum Target {
     Empty,
     Tile(Window),
     TileClose(Window),
+    /// A workspace's row in the list: a tap goes there.
+    Workspace(usize),
     /// A workspace's close button held since `at`, its windows then; `done` once they were asked
     /// to close.
-    WorkspaceClose { windows: Vec<Window>, at: Instant, done: bool },
+    WorkspaceClose { index: usize, windows: Vec<Window>, at: Instant, done: bool },
 }
 
-/// A workspace's marks beside its ribbon.
-struct WorkspaceMark {
+/// A workspace's row in the list at the left, which stays put while workspaces move.
+struct WorkspaceRow {
+    index: usize,
     windows: Vec<Window>,
     title: String,
-    pill: Rectangle<i32, Logical>,
+    row: Rectangle<i32, Logical>,
     close: Rectangle<f64, Logical>,
     hit: Rectangle<f64, Logical>,
+    current: bool,
 }
 
 /// A tile lifted off the ribbon: held by a finger, thrown up, or springing back. `y` is in
@@ -98,8 +105,8 @@ struct Toss {
 pub struct Overview {
     tossed: Vec<Toss>,
     /// A workspace close button let go too soon keeps its hold pill until then, the fill going
-    /// back: the workspace is the one holding the window.
-    hint: Option<(Window, Instant, Slide)>,
+    /// back.
+    hint: Option<(usize, Instant, Slide)>,
 }
 
 impl Subline {
@@ -186,8 +193,13 @@ impl Subline {
         if self.shell.view != View::Overview {
             return Target::Empty;
         }
-        if let Some(mark) = self.workspace_marks().into_iter().find(|m| m.hit.contains(pos)) {
-            return Target::WorkspaceClose { windows: mark.windows, at: Instant::now(), done: false };
+        for row in self.workspace_rows() {
+            if !row.windows.is_empty() && row.hit.contains(pos) {
+                return Target::WorkspaceClose { index: row.index, windows: row.windows, at: Instant::now(), done: false };
+            }
+            if row.row.to_f64().contains(pos) {
+                return Target::Workspace(row.index);
+            }
         }
         let tiles = self.overview_tiles();
         if let Some((window, _)) = tiles.iter().find(|(_, r)| self.tile_close(*r).1.contains(pos)) {
@@ -208,13 +220,19 @@ impl Subline {
             Target::Tile(window) => {
                 self.ribbon.focus_window(&window);
             }
-            Target::WorkspaceClose { windows, at, done } => {
-                if !done && let Some(window) = windows.first() {
+            Target::WorkspaceClose { index, at, done, .. } => {
+                if !done {
                     let now = Instant::now();
                     let mut fill = Slide::at(hold_fraction(at, now));
                     fill.go(0.0, 0.0, now, self.recognizer.config.spring_omega);
-                    self.overview.hint = Some((window.clone(), now + HINT_TIME, fill));
+                    self.overview.hint = Some((index, now + HINT_TIME, fill));
                     self.wake_at(now + HINT_TIME);
+                }
+                return;
+            }
+            Target::Workspace(index) => {
+                if self.ribbon.focus_workspace_at(index) {
+                    self.relayout();
                 }
                 return;
             }
@@ -267,7 +285,7 @@ impl Subline {
     /// The press that began at `at` on a workspace's close button is still there: its windows
     /// are asked to close (7장).
     fn workspace_close_held(&mut self, at: Instant) {
-        let Some(ShellTouch { target: Target::WorkspaceClose { windows, at: since, done }, axis: None, .. }) = &mut self.shell_touch
+        let Some(ShellTouch { target: Target::WorkspaceClose { windows, at: since, done, .. }, axis: None, .. }) = &mut self.shell_touch
         else {
             return;
         };
@@ -332,7 +350,7 @@ impl Subline {
             _ => None,
         };
         let windows: Vec<Window> = self.ribbon.windows().cloned().collect();
-        if self.overview.hint.as_ref().is_some_and(|(w, until, _)| *until <= now || !windows.contains(w)) {
+        if self.overview.hint.as_ref().is_some_and(|(_, until, _)| *until <= now) {
             self.overview.hint = None;
         }
         self.overview.tossed.retain_mut(|toss| {
@@ -363,28 +381,31 @@ impl Subline {
         }
     }
 
-    /// Every workspace on screen with windows, by where its ribbon is.
-    fn workspace_marks(&self) -> Vec<WorkspaceMark> {
+    /// The workspace list, centered down the left side. The current row is where a swipe would
+    /// land while one is held.
+    fn workspace_rows(&self) -> Vec<WorkspaceRow> {
         let Some(view) = self.view() else { return Vec::new() };
-        let pill_h = WS_PAD + WS_TITLE_H + WS_CLOSE_D + WS_PAD;
-        self.ribbon
-            .workspaces()
+        let workspaces = self.ribbon.workspaces();
+        let titles: Vec<String> = workspaces.iter().enumerate().map(|(i, ws)| ws.name().map_or_else(|| format!("워크스페이스 {}", i + 1), str::to_owned)).collect();
+        let text_w = titles.iter().map(|t| text_width(t)).max().unwrap_or(0);
+        let width = (WS_PAD + WS_CLOSE_D + WS_TEXT_GAP + text_w + 2 * WS_PAD).min(WS_ROW_MAX_W);
+        let n = workspaces.len() as i32;
+        let height = n * WS_ROW_H + (n - 1).max(0) * WS_ROW_GAP;
+        let top = view.loc.y + crate::strip::STRIP_H + (view.size.h - crate::strip::STRIP_H - height) / 2;
+        let landing = self.drag.as_ref().filter(|d| d.axis == Axis::Vertical).map_or(0, |d| d.landing);
+        let current = self.ribbon.active_workspace().saturating_add_signed(landing).min(workspaces.len().saturating_sub(1));
+        workspaces
             .iter()
+            .zip(titles)
             .enumerate()
-            .filter_map(|(i, ws)| {
-                let windows: Vec<Window> = ws.columns().iter().map(|c| c.window.clone()).collect();
-                let row = self.tile_rect(windows.first()?)?;
-                let top = (row.loc.y + row.size.h / 2.0).round() as i32 - pill_h / 2;
-                let pill = Rectangle::new((view.loc.x + WS_MARGIN, top).into(), (WS_PILL_W, pill_h).into());
-                let close = Rectangle::new(
-                    (pill.loc.x + (WS_PILL_W - WS_CLOSE_D) / 2, top + WS_PAD + WS_TITLE_H).into(),
-                    (WS_CLOSE_D, WS_CLOSE_D).into(),
-                )
-                .to_f64();
+            .map(|(i, (ws, title))| {
+                let y = top + i as i32 * (WS_ROW_H + WS_ROW_GAP);
+                let row = Rectangle::new((view.loc.x + WS_MARGIN, y).into(), (width, WS_ROW_H).into());
+                let close = Rectangle::new((row.loc.x + WS_PAD, y + (WS_ROW_H - WS_CLOSE_D) / 2).into(), (WS_CLOSE_D, WS_CLOSE_D).into()).to_f64();
                 let mut hit = around(close, self.mm(TARGET_MM));
                 hit.loc.x = hit.loc.x.max(view.loc.x as f64);
-                let title = ws.name().map_or_else(|| (i + 1).to_string(), str::to_owned);
-                Some(WorkspaceMark { windows, title, pill, close, hit })
+                let windows = ws.columns().iter().map(|c| c.window.clone()).collect();
+                WorkspaceRow { index: i, windows, title, row, close, hit, current: i == current }
             })
             .collect()
     }
@@ -474,46 +495,42 @@ impl Subline {
         let screen = view.to_f64();
         let mut elements = Vec::new();
         let progress = self.workspace_close_progress();
-        let hint = self.overview.hint.as_ref().map(|(w, _, fill)| (w.clone(), fill.value(self.frame)));
-        for mark in self.workspace_marks() {
-            let circle = mark.close.to_i32_round();
-            let held = progress.filter(|_| matches!(&self.shell_touch, Some(ShellTouch { target: Target::WorkspaceClose { windows, .. }, .. }) if *windows == mark.windows));
-            let hinted = hint.as_ref().filter(|(w, _)| mark.windows.contains(w)).map(|(_, fill)| *fill);
-            // Beside the button rather than in it, where the finger would hide it; it fills from
-            // the left as the press holds.
-            if alpha >= 0.01 && let Some(p) = held.or(hinted) {
+        let held_index = match &self.shell_touch {
+            Some(ShellTouch { target: Target::WorkspaceClose { index, .. }, .. }) => Some(*index),
+            _ => None,
+        };
+        let hint = self.overview.hint.as_ref().map(|(i, _, fill)| (*i, fill.value(self.frame)));
+        for row in self.workspace_rows() {
+            let held = progress.filter(|_| held_index == Some(row.index));
+            let hinted = hint.filter(|(i, _)| *i == row.index).map(|(_, fill)| fill);
+            // Beside the row rather than on the button, where the finger would hide it; it fills
+            // from the left as the press holds.
+            if let Some(p) = held.or(hinted) {
                 let text = self.paint.label("길게 누르기", HINT_FONT, WHITE, scale);
                 let size: Size<i32, Logical> = (text.size.w + 24, text.size.h + 12).into();
-                let at = Point::from((circle.loc.x + circle.size.w + 16, circle.loc.y + (circle.size.h - size.h) / 2));
+                let at = Point::from((row.row.loc.x + row.row.size.w + 8, row.row.loc.y + (WS_ROW_H - size.h) / 2));
                 let text_at = at + Point::from(((size.w - text.size.w) / 2, (size.h - text.size.h) / 2));
-                elements.extend(text.element(renderer, text_at, scale, alpha).map(ShellElement::Memory));
-                let w = (size.w as f64 * p.clamp(0.0, 1.0)).round() as i32;
-                if w > 0 {
-                    let fill = self.paint.rounded((w, size.h).into(), (size.h / 2).min(w / 2), CLOSING, scale);
-                    elements.extend(fill.element(renderer, at, scale, alpha).map(ShellElement::Memory));
-                }
+                elements.extend(text.element(renderer, text_at, scale, shown).map(ShellElement::Memory));
+                elements.extend(crate::render::progress_fill(&mut self.paint, renderer, Rectangle::new(at, size), size.h / 2, CLOSING, p, scale, shown));
                 let bg = self.paint.rounded(size, size.h / 2, RAISED_BG, scale);
-                elements.extend(bg.element(renderer, at, scale, alpha).map(ShellElement::Memory));
+                elements.extend(bg.element(renderer, at, scale, shown).map(ShellElement::Memory));
             }
-            if alpha >= 0.01 {
+            let room = row.row.size.w - (WS_PAD + WS_CLOSE_D + WS_TEXT_GAP) - WS_PAD;
+            let title = self.paint.fit(&row.title, WS_FONT, room);
+            let block = Block { width: 0, lines: 1, bold: row.current };
+            let label = self.paint.block(&title, WS_FONT, WHITE, scale, block);
+            let text_at = Point::from((row.row.loc.x + WS_PAD + WS_CLOSE_D + WS_TEXT_GAP, row.row.loc.y + (WS_ROW_H - label.size.h) / 2));
+            elements.extend(label.element(renderer, text_at, scale, shown).map(ShellElement::Memory));
+            if !row.windows.is_empty() {
+                let circle = row.close.to_i32_round();
                 let cross = self.paint.label("×", CLOSE_FONT + 4.0, WHITE, scale);
                 let loc = circle.loc + Point::from(((circle.size.w - cross.size.w) / 2, (circle.size.h - cross.size.h) / 2));
-                elements.extend(cross.element(renderer, loc, scale, alpha).map(ShellElement::Memory));
+                elements.extend(cross.element(renderer, loc, scale, shown).map(ShellElement::Memory));
                 let disc = self.paint.rounded(circle.size, WS_CLOSE_D / 2, RAISED_BG, scale);
-                elements.extend(disc.element(renderer, circle.loc, scale, alpha).map(ShellElement::Memory));
+                elements.extend(disc.element(renderer, circle.loc, scale, shown).map(ShellElement::Memory));
             }
-            // Off the overview the number shows alone: on the ribbon touches are the apps', so
-            // a close button there could not be pressed (7장).
-            let number_h = WS_PAD + WS_TITLE_H + WS_PAD;
-            let h = number_h + ((mark.pill.size.h - number_h) as f32 * alpha / shown).round() as i32;
-            let pill_at = mark.pill.loc + Point::from((0, (mark.pill.size.h - h) / 2));
-            let title = self.paint.fit(&mark.title, WS_FONT, WS_PILL_W - 2 * WS_PAD);
-            let bold = Block { width: 0, lines: 1, bold: true };
-            let label = self.paint.block(&title, WS_FONT, WHITE, scale, bold);
-            let loc = pill_at + Point::from(((WS_PILL_W - label.size.w) / 2, WS_PAD + (WS_TITLE_H - label.size.h) / 2));
-            elements.extend(label.element(renderer, loc, scale, shown).map(ShellElement::Memory));
-            let pill = self.paint.rounded((WS_PILL_W, h).into(), WS_PILL_W / 2, BUTTON_BG, scale);
-            elements.extend(pill.element(renderer, pill_at, scale, shown).map(ShellElement::Memory));
+            let bg = self.paint.rounded(row.row.size, WS_ROW_H / 2, if row.current { CURRENT_BG } else { BUTTON_BG }, scale);
+            elements.extend(bg.element(renderer, row.row.loc, scale, shown).map(ShellElement::Memory));
         }
         if alpha < 0.01 {
             return elements;
@@ -576,4 +593,10 @@ fn along(axis: Axis, d: Point<f64, Logical>) -> f64 {
         Axis::Horizontal => d.x,
         Axis::Vertical => d.y,
     }
+}
+
+/// The list's width only needs an estimate that holds still: wide for Hangul, narrower for
+/// Latin, at the list's font.
+fn text_width(text: &str) -> i32 {
+    (text.chars().map(|c| if c.is_ascii() { 0.6 } else { 1.0 }).sum::<f64>() * WS_FONT as f64).ceil() as i32
 }

@@ -2,10 +2,14 @@
 //! header (battery, screenshot, settings, power), the toggles, brightness and volume, and the
 //! player when one is playing; the power button turns the body into the power menu.
 
-use std::{path::PathBuf, time::Instant};
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
 use smithay::{
     backend::renderer::{ImportAll, ImportMem, Renderer},
+    reexports::calloop::timer::{TimeoutAction, Timer},
     utils::{Logical, Point, Rectangle, Size},
 };
 
@@ -45,7 +49,12 @@ const PILL_NONE: [u8; 4] = [44, 47, 53, 255];
 const TRACK: [u8; 4] = [70, 72, 78, 255];
 const KNOB: [u8; 4] = [235, 235, 235, 255];
 const CARD: [u8; 4] = [46, 49, 56, 255];
-const DANGER: [u8; 4] = [192, 57, 43, 255];
+const DANGER: [u8; 4] = [120, 40, 34, 255];
+/// What a held power item fills with, toward acting.
+const HOLD_FILL: [u8; 4] = [53, 132, 228, 255];
+const HOLD_DANGER: [u8; 4] = [214, 64, 50, 255];
+/// The power menu's items act after a press this long, not on a tap (5장) [잠정].
+const LONG_PRESS: Duration = Duration::from_millis(500);
 
 const TOGGLES: [&str; 6] = ["Wi-Fi", "블루투스", "회전 잠금", "키보드", "방해 금지", "절전"];
 const SLIDERS: [&str; 2] = ["밝기", "음량"];
@@ -71,6 +80,8 @@ pub struct ControlCenter {
     power_menu: bool,
     /// A slider held by the finger, and where.
     slider: Option<(usize, f64)>,
+    /// A power item held since then.
+    hold: Option<(Hit, Instant)>,
     /// A screenshot waits for the panel to be out of the picture.
     screenshot: bool,
 }
@@ -266,15 +277,49 @@ impl Subline {
 
     /// A finger came down in the panel; a slider takes it at once, where it landed.
     pub fn cc_down(&mut self, pos: Point<f64, Logical>) {
-        if let Some(Hit::Slider(i)) = self.cc_hit(pos)
-            && let Some(v) = self.slider_value(i, pos.x)
-        {
-            self.cc_slide(i, v);
+        match self.cc_hit(pos) {
+            Some(Hit::Slider(i)) => {
+                if let Some(v) = self.slider_value(i, pos.x) {
+                    self.cc_slide(i, v);
+                }
+            }
+            Some(hit @ (Hit::Logout | Hit::Reboot | Hit::PowerOff)) => {
+                let at = Instant::now();
+                self.cc.hold = Some((hit, at));
+                let _ = self.loop_handle.insert_source(Timer::from_duration(LONG_PRESS), move |_, _, state| {
+                    state.cc_held(at);
+                    TimeoutAction::Drop
+                });
+            }
+            _ => {}
         }
     }
 
-    /// True while a slider has the finger (and so the panel stays put).
+    /// The power item pressed at `at` is still held: it acts.
+    fn cc_held(&mut self, at: Instant) {
+        let Some((hit, since)) = self.cc.hold else { return };
+        if since != at {
+            return;
+        }
+        self.cc.hold = None;
+        self.haptic("tick");
+        match hit {
+            Hit::Logout => self.loop_signal.stop(),
+            Hit::Reboot => self.system(SystemCommand::Reboot),
+            Hit::PowerOff => self.system(SystemCommand::PowerOff),
+            _ => {}
+        }
+    }
+
+    pub fn cc_animating(&self) -> bool {
+        self.cc.hold.is_some()
+    }
+
+    /// True while a slider or a held power item has the finger (and so the panel stays put).
     pub fn cc_motion(&mut self, pos: Point<f64, Logical>) -> bool {
+        if self.cc.hold.is_some() {
+            return true;
+        }
         let Some((i, _)) = self.cc.slider else { return false };
         if let Some(v) = self.slider_value(i, pos.x) {
             self.cc_slide(i, v);
@@ -299,7 +344,7 @@ impl Subline {
 
     /// The finger lifted; `tap` if it never moved the panel.
     pub fn cc_up(&mut self, start: Point<f64, Logical>, tap: bool) -> bool {
-        if self.cc.slider.take().is_some() {
+        if self.cc.slider.take().is_some() || self.cc.hold.take().is_some() {
             return true;
         }
         if !tap {
@@ -319,9 +364,7 @@ impl Subline {
             }
             Hit::Power => self.cc.power_menu = !self.cc.power_menu,
             Hit::Cancel => self.cc.power_menu = false,
-            Hit::Logout => self.loop_signal.stop(),
-            Hit::Reboot => self.system(SystemCommand::Reboot),
-            Hit::PowerOff => self.system(SystemCommand::PowerOff),
+            Hit::Logout | Hit::Reboot | Hit::PowerOff => {}
             Hit::Media(method) => self.system(SystemCommand::Media(method)),
             Hit::Slider(_) => {}
             Hit::Toggle(i) => {
@@ -379,6 +422,8 @@ impl Subline {
         let mut texts: Vec<(String, f32, Point<i32, Logical>, [u8; 4], bool)> = Vec::new();
         let mut icons: Vec<(&'static str, Rectangle<i32, Logical>)> = Vec::new();
         let mut shapes: Vec<(Rectangle<i32, Logical>, i32, [u8; 4])> = Vec::new();
+        let mut fills: Vec<(Rectangle<i32, Logical>, [u8; 4], f64)> = Vec::new();
+        let hold = self.cc.hold.map(|(hit, at)| (hit, (self.frame.saturating_duration_since(at).as_secs_f64() / LONG_PRESS.as_secs_f64()).min(1.0)));
         texts.push((self.cc_battery_text(), FONT, layout.header, WHITE, true));
         let toggles = self.cc_toggles();
         let media = self.cc.system.media.clone();
@@ -430,6 +475,13 @@ impl Subline {
                         at.x += BUTTON_ICON + 12;
                     }
                     texts.push((label.to_owned(), FONT, at, WHITE, true));
+                    if *hit != Hit::Cancel {
+                        let hint = self.paint.label("길게 누르기", SMALL, DETAIL_ON, scale).size.w;
+                        texts.push(("길게 누르기".to_owned(), SMALL, rect.loc + Point::from((rect.size.w - PAD - hint, rect.size.h / 2)), DETAIL_ON, true));
+                    }
+                    if let Some((_, p)) = hold.filter(|(h, _)| h == hit) {
+                        fills.push((*rect, if *hit == Hit::PowerOff { HOLD_DANGER } else { HOLD_FILL }, p));
+                    }
                     shapes.push((*rect, POWER_H / 2, color));
                 }
                 Hit::Slider(_) => {}
@@ -476,6 +528,9 @@ impl Subline {
             if let Some(icon) = self.icons.named(name, px).ready() {
                 elements.extend(icon.element(renderer, rect, scale, 1.0).map(ShellElement::Memory));
             }
+        }
+        for (rect, color, p) in fills {
+            elements.extend(crate::render::progress_fill(&mut self.paint, renderer, rect, rect.size.h / 2, color, p, scale, 1.0));
         }
         for (rect, radius, color) in shapes {
             elements.extend(self.paint.rounded(rect.size, radius, color, scale).element(renderer, rect.loc, scale, 1.0).map(ShellElement::Memory));

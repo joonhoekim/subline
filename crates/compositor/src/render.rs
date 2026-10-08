@@ -11,7 +11,7 @@ use smithay::{
             utils::{CropRenderElement, RescaleRenderElement},
         },
     },
-    utils::{Logical, Point, Scale},
+    utils::{Logical, Point, Rectangle, Scale},
 };
 use subline_ipc::View;
 
@@ -154,4 +154,30 @@ impl Subline {
         }
         elements
     }
+}
+
+/// `rect`'s rounded shape filled from the left to `fraction` of its width: the whole shape cut
+/// off, so its left end keeps the curve at any fraction.
+#[allow(clippy::too_many_arguments)]
+pub fn progress_fill<R>(
+    paint: &mut crate::text::Paint,
+    renderer: &mut R,
+    rect: Rectangle<i32, Logical>,
+    radius: i32,
+    color: [u8; 4],
+    fraction: f64,
+    scale: f64,
+    alpha: f32,
+) -> Option<ShellElement<R>>
+where
+    R: Renderer + ImportAll + ImportMem,
+    R::TextureId: Clone + Send + 'static,
+{
+    let w = (rect.size.w as f64 * fraction.clamp(0.0, 1.0)).round() as i32;
+    if w <= 0 {
+        return None;
+    }
+    let element = paint.rounded(rect.size, radius, color, scale).element(renderer, rect.loc, scale, alpha)?;
+    let clip = Rectangle::<i32, Logical>::new(rect.loc, (w, rect.size.h).into()).to_physical_precise_round(scale);
+    CropRenderElement::from_element(element, scale, clip).map(ShellElement::Cropped)
 }
