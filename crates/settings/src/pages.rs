@@ -52,6 +52,7 @@ pub static PAGES: &[Page] = &[
         words: "회전 힌트 핸들 스트립 아이콘",
         groups: &[
             Group { title: "회전", keys: &["display.rotation_animation"] },
+            Group { title: "화면 꺼짐", keys: &["display.idle_off_min"] },
             Group { title: "힌트", keys: &["hints.handle", "hints.keyboard"] },
             Group { title: "상단 스트립", keys: &["strip.ribbon_icons"] },
         ],
