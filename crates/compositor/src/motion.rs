@@ -47,9 +47,9 @@ impl Motion {
         };
     }
 
+    /// Rest is left to the next tick, which knows what counts as rest in this motion's units.
     pub fn release(&mut self, velocity: f64, now: Instant, omega: f64) {
         *self = Self::Spring { spring: Spring::new(omega, self.value(now), velocity), start: now };
-        self.tick(now, SETTLED_PX);
     }
 
     /// Returns whether it is still moving.
@@ -61,5 +61,20 @@ impl Motion {
             *self = Self::Still;
         }
         self.is_moving()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn letting_go_keeps_a_small_offset_moving() {
+        // A zoom offset is far below a pixel's worth; release must not mistake it for rest.
+        let now = Instant::now();
+        let mut m = Motion::Drag { offset: -0.24 };
+        m.release(0.0, now, 20.0);
+        assert!((m.value(now) + 0.24).abs() < 1e-9);
+        assert!(m.is_moving());
     }
 }
