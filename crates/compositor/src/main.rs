@@ -23,6 +23,7 @@ mod render;
 mod ribbon;
 mod rotation;
 mod screenshot;
+mod settings;
 mod shell;
 mod strip;
 mod text;
@@ -36,19 +37,21 @@ use smithay::reexports::{calloop::EventLoop, wayland_server::Display};
 
 use crate::{ipc::IpcServer, state::Subline};
 
-const USAGE: &str = "usage: subline [--headless[=WxH] | --drm [--rotation=0|90|180|270] [--rotation-animation]] [--greeter] [--scale=F] [--touch-rotation=0|90|180|270] [--fullscreen] [command ...]
+const USAGE: &str = "usage: subline [--headless[=WxH] | --drm [--rotation=0|90|180|270]] [--greeter] [--scale=F] [--touch-rotation=0|90|180|270] [--fullscreen] [command ...]
        subline msg ...
-       subline record ...";
+       subline record ...
+       subline config schema | check [file]";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("msg") => return msg::run(&args[1..]),
         Some("record") => return record::run(&args[1..]),
+        Some("config") => return settings::run(&args[1..]),
         _ => {}
     }
     let (mut headless, mut touch_rotation, mut fullscreen, mut scale) = (None, None, false, None);
-    let (mut drm, mut rotation, mut rotation_animation) = (false, gesture::TouchRotation::Normal, false);
+    let (mut drm, mut rotation) = (false, gesture::TouchRotation::Normal);
     let mut greeter = false;
     while args.first().is_some_and(|a| a.starts_with("--")) {
         let flag = args.remove(0);
@@ -61,8 +64,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ("--drm", "") => drm = true,
             // The login screen for greetd (11장); on the device unless --headless says otherwise.
             ("--greeter", "") => greeter = true,
-            // TODO(P6): a setting; off by default until it looks right (11장).
-            ("--rotation-animation", "") => rotation_animation = true,
             ("--rotation", r) => rotation = gesture::TouchRotation::parse(r).ok_or(USAGE)?,
             _ => return Err(USAGE.into()),
         }
@@ -81,9 +82,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     match headless {
         Some(size) => headless::init(&mut event_loop, &mut state, size, scale.unwrap_or(1.0)),
-        None if drm || greeter => udev::init(&mut event_loop, &mut state, rotation, scale.unwrap_or(2.0), rotation_animation)?,
+        None if drm || greeter => udev::init(&mut event_loop, &mut state, rotation, scale.unwrap_or(2.0))?,
         None => winit::init(&mut event_loop, &mut state, fullscreen)?,
     }
+
+    let handle = event_loop.handle();
+    state.settings_watch(&handle);
 
     let ipc = IpcServer::start(&event_loop.handle(), &state.socket_name.to_string_lossy())?;
     tracing::info!(wayland = ?state.socket_name, ipc = %ipc.path.display(), "listening");

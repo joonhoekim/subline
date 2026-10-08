@@ -47,6 +47,7 @@ impl Compositor {
             .args(args)
             .envs(envs.iter().copied())
             .env("XDG_RUNTIME_DIR", &dir)
+            .env("XDG_CONFIG_HOME", &dir)
             .env_remove("WAYLAND_DISPLAY")
             .env_remove(subline_ipc::SOCKET_ENV)
             .env("RUST_LOG", std::env::var("SUBLINE_TEST_LOG").unwrap_or_else(|_| "warn".into()))

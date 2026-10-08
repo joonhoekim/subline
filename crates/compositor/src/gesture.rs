@@ -268,7 +268,13 @@ impl Subline {
     }
 
     pub fn haptic(&mut self, pattern: &str) {
-        tracing::debug!(pattern, "haptic");
-        self.haptics.play(pattern);
+        let on = match pattern {
+            "key" => self.settings.flag("haptics.keys"),
+            _ => self.settings.flag("haptics.enabled"),
+        };
+        tracing::debug!(pattern, on, "haptic");
+        if on {
+            self.haptics.play(pattern);
+        }
     }
 }

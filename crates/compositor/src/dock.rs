@@ -88,9 +88,9 @@ impl Subline {
     }
 
     /// A visual cue only: the bottom-edge gesture works along the whole edge (4장).
-    // TODO(P6): the setting that hides it, and hiding it over fullscreen apps.
+    // TODO(P6): hiding it over fullscreen apps.
     pub fn handle_element(&mut self, scale: f64) -> Option<SolidColorRenderElement> {
-        if self.shell.view != View::Ribbon || self.shell.dock || self.edge.is_some() {
+        if !self.settings.flag("hints.handle") || self.shell.view != View::Ribbon || self.shell.dock || self.edge.is_some() {
             return None;
         }
         let view = self.view()?;
@@ -101,9 +101,8 @@ impl Subline {
     }
 
     /// Marks the part of the right edge that calls up the keyboard (8장), centered in it.
-    // TODO(P6): the setting that hides it.
     pub fn keyboard_hint_element(&mut self, scale: f64) -> Option<SolidColorRenderElement> {
-        if self.shell.view != View::Ribbon || self.osk.is_up() || self.edge.is_some() {
+        if !self.settings.flag("hints.keyboard") || self.shell.view != View::Ribbon || self.osk.is_up() || self.edge.is_some() {
             return None;
         }
         let view = self.view()?;

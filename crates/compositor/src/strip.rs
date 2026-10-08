@@ -184,7 +184,7 @@ impl Subline {
         let left_end = workspaces.last().map_or(desk_x, |(r, _)| r.loc.x + r.size.w);
 
         let ws = &self.ribbon.workspaces()[self.ribbon.active_workspace()];
-        let columns = ws.columns();
+        let columns = if self.settings.flag("strip.ribbon_icons") { ws.columns() } else { &[] };
         let room = (status.loc.x - left_end - 4 * PAD).max(0);
         let fit = ((room + ICON_GAP) / (ICON + ICON_GAP)).max(1) as usize;
         let active = ws.active_column();

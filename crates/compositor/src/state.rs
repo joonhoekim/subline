@@ -73,6 +73,9 @@ pub struct Subline {
     pub sensor: Option<TouchRotation>,
     /// The backend animates rotation: `set_rotation` leaves the turn to it.
     pub animate_rotation: bool,
+    /// The backend can animate rotation (DRM); the setting decides whether it does.
+    pub can_turn: bool,
+    pub settings: subline_config::Settings,
     pub rotation_request: Option<TouchRotation>,
     /// A rotation animation is on screen; shell gestures wait (11장).
     pub rotating: bool,
@@ -167,6 +170,8 @@ impl Subline {
             rotation_lock: false,
             sensor: None,
             animate_rotation: false,
+            can_turn: false,
+            settings: Default::default(),
             rotation_request: None,
             rotating: false,
             winit_touch: false,

@@ -64,7 +64,6 @@ pub fn init(
     state: &mut Subline,
     rotation: TouchRotation,
     scale: f64,
-    animate_rotation: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (mut session, session_events) = LibSeatSession::new()?;
     let seat = session.seat();
@@ -158,7 +157,7 @@ pub fn init(
         turn: None,
         turn_program,
     }));
-    state.animate_rotation = animate_rotation;
+    state.can_turn = true;
     let handle = event_loop.handle();
 
     let b = backend.clone();
