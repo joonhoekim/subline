@@ -126,6 +126,10 @@ impl Subline {
                 let open = !shell.panel.is_open(PanelKind::ControlCenter);
                 shell.panel.settle(PanelKind::ControlCenter, open, Instant::now(), self.recognizer.config.spring_omega);
             }
+            Action::Notifications => {
+                let open = !shell.panel.is_open(PanelKind::Notifications);
+                shell.panel.settle(PanelKind::Notifications, open, Instant::now(), self.recognizer.config.spring_omega);
+            }
             _ => return,
         }
         tracing::debug!(?self.shell, "shell");

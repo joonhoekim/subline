@@ -13,7 +13,7 @@ use smithay::{
 
 use subline_gesture::TouchEvent;
 
-use crate::{action::shortcut, state::Subline};
+use crate::{action::lookup, state::Subline};
 
 impl Subline {
     pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
@@ -134,10 +134,11 @@ impl Subline {
                     state.loop_signal.stop();
                     return FilterResult::Intercept(None);
                 }
-                match shortcut(state.mod_key, mods, sym) {
-                    Some(action) => {
+                let unshifted = keysym.raw_latin_sym_or_raw_current_sym().unwrap_or(sym);
+                match lookup(&state.bindings, state.mod_key, mods, unshifted).map(|b| b.bound.clone()) {
+                    Some(bound) => {
                         state.suppressed_keys.push(code);
-                        FilterResult::Intercept(Some(action))
+                        FilterResult::Intercept(Some(bound))
                     }
                     // A shell field takes every key, from either keyboard.
                     None if compose && pressed && state.home_type_to_search(code.saturating_sub(8), mods, sym) => {
@@ -158,8 +159,8 @@ impl Subline {
                 }
             },
         );
-        if let Some(Some(action)) = action {
-            self.perform(action);
+        if let Some(Some(bound)) = action {
+            self.perform_bound(bound);
         }
         if self.greeter.is_some() {
             self.greeter_check_submit();

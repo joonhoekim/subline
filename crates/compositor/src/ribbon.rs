@@ -172,6 +172,48 @@ impl<W: PartialEq> Ribbon<W> {
         true
     }
 
+    /// Swaps the active column with its neighbor `delta` away; it stays active.
+    pub fn move_column(&mut self, delta: isize) -> bool {
+        let ws = &mut self.workspaces[self.active];
+        let Some(target) = ws.active.checked_add_signed(delta).filter(|&t| t < ws.columns.len()) else {
+            return false;
+        };
+        ws.columns.swap(ws.active, target);
+        ws.active = target;
+        true
+    }
+
+    /// Takes the active column to the workspace `delta` away, beside that workspace's active
+    /// column, and goes with it.
+    pub fn move_column_to_workspace(&mut self, delta: isize) -> bool {
+        let Some(target) = self.active.checked_add_signed(delta).filter(|&t| t < self.workspaces.len()) else {
+            return false;
+        };
+        let ws = &mut self.workspaces[self.active];
+        if ws.columns.is_empty() {
+            return false;
+        }
+        let column = ws.columns.remove(ws.active);
+        ws.active = ws.active.min(ws.columns.len().saturating_sub(1));
+        let to = &mut self.workspaces[target];
+        let index = if to.columns.is_empty() { 0 } else { to.active + 1 };
+        to.columns.insert(index, column);
+        to.active = index;
+        self.active = target;
+        self.normalize();
+        true
+    }
+
+    /// Goes to workspace `index` (0-based), if there is one.
+    pub fn focus_workspace_at(&mut self, index: usize) -> bool {
+        if index >= self.workspaces.len() || index == self.active {
+            return false;
+        }
+        self.active = index;
+        self.normalize();
+        true
+    }
+
     pub fn cycle_active_width(&mut self) -> bool {
         let ws = &mut self.workspaces[self.active];
         let Some(column) = ws.columns.get_mut(ws.active) else {
@@ -370,5 +412,20 @@ mod tests {
             seen.push(r.workspaces()[0].columns()[0].width);
         }
         assert_eq!(seen, [ColumnWidth::Half, ColumnWidth::TwoThirds, ColumnWidth::Full, ColumnWidth::Third]);
+    }
+
+    #[test]
+    fn moving_columns_within_and_across_workspaces() {
+        let mut r = ribbon(&[1, 2, 3]);
+        assert!(r.move_column(-1));
+        assert_eq!(order(&r, 0), [1, 3, 2]);
+        assert_eq!(r.active_window(), Some(&3));
+        assert!(r.move_column_to_workspace(1), "into the empty workspace below");
+        assert_eq!(r.active_workspace(), 1);
+        assert_eq!(r.active_window(), Some(&3));
+        assert_eq!(r.workspaces().len(), 3, "a new empty one is kept at the bottom");
+        assert!(r.focus_workspace_at(0));
+        assert_eq!(order(&r, 0), [1, 2]);
+        assert!(!r.focus_workspace_at(9));
     }
 }

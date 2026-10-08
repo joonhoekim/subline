@@ -1,4 +1,8 @@
-use smithay::input::keyboard::{Keysym, ModifiersState};
+//! Shell actions and the key bindings that call them (9장). Bindings come from a preset
+//! (`keys.preset`) with the user's own (`[keys.bind]`) laid over it; `Mod` is Super, or Alt
+//! nested in a desktop that keeps Super for itself.
+
+use smithay::input::keyboard::{Keysym, ModifiersState, xkb};
 
 pub use subline_ipc::Action;
 
@@ -10,45 +14,179 @@ pub enum ModKey {
     Alt,
 }
 
-pub fn shortcut(mod_key: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<Action> {
-    let (logo, alt) = match mod_key {
-        ModKey::Super => (mods.logo, Some(mods.alt)),
-        ModKey::Alt => (mods.alt && !mods.logo, None),
+/// What a key binding does: a shell action, or what only a binding can ask for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Bound {
+    Action(Action),
+    /// Run a command (the terminal, a launcher).
+    Spawn(String),
+    /// Go to workspace N (1-based, as on the keys).
+    Workspace(usize),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Mods {
+    main: bool,
+    shift: bool,
+    ctrl: bool,
+    alt: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct Binding {
+    pub combo: String,
+    pub action: String,
+    pub bound: Bound,
+    mods: Mods,
+    key: Keysym,
+}
+
+/// subline's own keys (9장's table).
+const DEFAULT: &[(&str, &str)] = &[
+    ("Mod+Alt+Left", "focus-column-left"),
+    ("Mod+Alt+Right", "focus-column-right"),
+    ("Mod+Alt+Up", "focus-workspace-up"),
+    ("Mod+Alt+Down", "focus-workspace-down"),
+    ("Mod+D", "toggle-dock"),
+    ("Mod+H", "home"),
+    ("Mod+Tab", "overview"),
+    ("Mod+C", "control-center"),
+    ("Mod+Q", "close-window"),
+    ("Mod+R", "cycle-column-width"),
+    ("Mod+K", "toggle-keyboard"),
+];
+
+/// The keymap the user's niri and Hyprland share (IJKL, U/O, Shift carries the window), on
+/// what subline has; the rest of it waits for the actions (9장).
+const IJKL: &[(&str, &str)] = &[
+    ("Mod+J", "focus-column-left"),
+    ("Mod+L", "focus-column-right"),
+    ("Mod+I", "focus-workspace-up"),
+    ("Mod+K", "focus-workspace-down"),
+    ("Mod+Left", "focus-column-left"),
+    ("Mod+Right", "focus-column-right"),
+    ("Mod+Up", "focus-workspace-up"),
+    ("Mod+Down", "focus-workspace-down"),
+    ("Mod+U", "focus-workspace-up"),
+    ("Mod+O", "focus-workspace-down"),
+    ("Mod+Shift+J", "move-column-left"),
+    ("Mod+Shift+L", "move-column-right"),
+    ("Mod+Shift+I", "move-column-to-workspace-up"),
+    ("Mod+Shift+K", "move-column-to-workspace-down"),
+    ("Mod+Shift+Left", "move-column-left"),
+    ("Mod+Shift+Right", "move-column-right"),
+    ("Mod+Shift+Up", "move-column-to-workspace-up"),
+    ("Mod+Shift+Down", "move-column-to-workspace-down"),
+    ("Mod+Shift+U", "move-column-to-workspace-up"),
+    ("Mod+Shift+O", "move-column-to-workspace-down"),
+    ("Mod+1", "workspace:1"),
+    ("Mod+2", "workspace:2"),
+    ("Mod+3", "workspace:3"),
+    ("Mod+4", "workspace:4"),
+    ("Mod+5", "workspace:5"),
+    ("Mod+6", "workspace:6"),
+    ("Mod+7", "workspace:7"),
+    ("Mod+8", "workspace:8"),
+    ("Mod+9", "workspace:9"),
+    ("Mod+Return", "spawn:x-terminal-emulator"),
+    ("Mod+D", "home"),
+    ("Mod+E", "overview"),
+    ("Mod+Q", "close-window"),
+    ("Mod+R", "cycle-column-width"),
+    ("Mod+N", "notifications"),
+    ("Mod+S", "control-center"),
+];
+
+fn parse_bound(text: &str) -> Option<Bound> {
+    if let Some(command) = text.strip_prefix("spawn:") {
+        return Some(Bound::Spawn(command.trim().to_owned()));
+    }
+    if let Some(n) = text.strip_prefix("workspace:") {
+        return n.trim().parse().ok().filter(|&n| n >= 1).map(Bound::Workspace);
+    }
+    serde_json::from_value(serde_json::Value::String(text.to_owned())).ok().map(Bound::Action)
+}
+
+fn parse_combo(text: &str) -> Option<(Mods, Keysym)> {
+    let mut mods = Mods { main: false, shift: false, ctrl: false, alt: false };
+    let mut parts: Vec<&str> = text.split('+').map(str::trim).collect();
+    let key = parts.pop()?;
+    for part in parts {
+        match part.to_ascii_lowercase().as_str() {
+            "mod" | "super" => mods.main = true,
+            "shift" => mods.shift = true,
+            "ctrl" | "control" => mods.ctrl = true,
+            "alt" => mods.alt = true,
+            _ => return None,
+        }
+    }
+    let sym = xkb::keysym_from_name(key, xkb::KEYSYM_CASE_INSENSITIVE);
+    (sym.raw() != 0).then(|| (mods, lower(Keysym::new(sym.raw()))))
+}
+
+/// Latin letters as lowercase keysyms: a binding names the key, Shift is a modifier of its own.
+fn lower(sym: Keysym) -> Keysym {
+    match sym.raw() {
+        raw @ 0x41..=0x5a => Keysym::new(raw + 0x20),
+        _ => sym,
+    }
+}
+
+/// The bindings for a preset with `user` bindings laid over it ("none" unbinds a key). What
+/// cannot be read is reported.
+pub fn bindings(preset: &str, user: &[(String, String)]) -> (Vec<Binding>, Vec<String>) {
+    let base = if preset == "ijkl" { IJKL } else { DEFAULT };
+    let mut out: Vec<Binding> = Vec::new();
+    let mut warnings = Vec::new();
+    let pairs = base.iter().map(|(c, a)| (c.to_string(), a.to_string())).chain(user.iter().cloned());
+    for (combo, action) in pairs {
+        let Some((mods, key)) = parse_combo(&combo) else {
+            warnings.push(format!("키 조합 {combo}을 읽지 못했습니다"));
+            continue;
+        };
+        out.retain(|b| (b.mods, b.key) != (mods, key));
+        if action == "none" {
+            continue;
+        }
+        match parse_bound(&action) {
+            Some(bound) => out.push(Binding { combo, action, bound, mods, key }),
+            None => warnings.push(format!("{combo}: 모르는 동작 {action}")),
+        }
+    }
+    (out, warnings)
+}
+
+/// The binding for a key with modifiers, if any. `sym` is the key's unshifted symbol.
+pub fn lookup<'a>(bindings: &'a [Binding], mod_key: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<&'a Binding> {
+    let (main, alt) = match mod_key {
+        ModKey::Super => (mods.logo, mods.alt),
+        // Nested, Alt stands in for Super; Super+Alt becomes plain Alt.
+        ModKey::Alt => (mods.alt, false),
     };
-    if !logo || mods.ctrl || mods.shift {
+    let pressed = Mods { main, shift: mods.shift, ctrl: mods.ctrl, alt };
+    if !pressed.main {
         return None;
     }
-    match alt {
-        Some(true) => arrow(sym),
-        Some(false) => letter(sym),
-        None => letter(sym).or_else(|| arrow(sym)),
-    }
-}
-
-fn letter(sym: Keysym) -> Option<Action> {
-    match sym {
-        Keysym::q => Some(Action::CloseWindow),
-        Keysym::r => Some(Action::CycleColumnWidth),
-        Keysym::d => Some(Action::ToggleDock),
-        Keysym::h => Some(Action::Home),
-        Keysym::Tab => Some(Action::Overview),
-        Keysym::c => Some(Action::ControlCenter),
-        Keysym::k => Some(Action::ToggleKeyboard),
-        _ => None,
-    }
-}
-
-fn arrow(sym: Keysym) -> Option<Action> {
-    match sym {
-        Keysym::Left => Some(Action::FocusColumnLeft),
-        Keysym::Right => Some(Action::FocusColumnRight),
-        Keysym::Up => Some(Action::FocusWorkspaceUp),
-        Keysym::Down => Some(Action::FocusWorkspaceDown),
-        _ => None,
-    }
+    let sym = lower(sym);
+    bindings.iter().find(|b| {
+        let want = if mod_key == ModKey::Alt { Mods { alt: false, ..b.mods } } else { b.mods };
+        want == pressed && b.key == sym
+    })
 }
 
 impl Subline {
+    pub fn perform_bound(&mut self, bound: Bound) {
+        match bound {
+            Bound::Action(action) => self.perform(action),
+            Bound::Spawn(command) => self.launch(&command, None),
+            Bound::Workspace(n) => {
+                if self.ribbon.focus_workspace_at(n - 1) {
+                    self.relayout();
+                }
+            }
+        }
+    }
+
     pub fn perform(&mut self, action: Action) {
         tracing::debug!(?action, "perform");
         let changed = match action {
@@ -56,12 +194,16 @@ impl Subline {
             Action::FocusColumnRight => self.ribbon.focus_column(1),
             Action::FocusWorkspaceUp => self.ribbon.focus_workspace(-1),
             Action::FocusWorkspaceDown => self.ribbon.focus_workspace(1),
+            Action::MoveColumnLeft => self.ribbon.move_column(-1),
+            Action::MoveColumnRight => self.ribbon.move_column(1),
+            Action::MoveColumnToWorkspaceUp => self.ribbon.move_column_to_workspace(-1),
+            Action::MoveColumnToWorkspaceDown => self.ribbon.move_column_to_workspace(1),
             Action::CycleColumnWidth => self.ribbon.cycle_active_width(),
             Action::ToggleKeyboard => {
                 self.osk_toggle_manual(false);
                 false
             }
-            Action::ToggleDock | Action::Home | Action::Overview | Action::ControlCenter => {
+            Action::ToggleDock | Action::Home | Action::Overview | Action::ControlCenter | Action::Notifications => {
                 self.shell_action(action);
                 false
             }
@@ -82,26 +224,44 @@ impl Subline {
 mod tests {
     use super::*;
 
-    fn mods(logo: bool, alt: bool) -> ModifiersState {
-        ModifiersState { logo, alt, ..Default::default() }
+    fn mods(logo: bool, alt: bool, shift: bool) -> ModifiersState {
+        ModifiersState { logo, alt, shift, ..Default::default() }
+    }
+
+    fn find(b: &[Binding], mod_key: ModKey, m: ModifiersState, sym: Keysym) -> Option<Bound> {
+        lookup(b, mod_key, &m, sym).map(|b| b.bound.clone())
     }
 
     #[test]
-    fn super_alt_arrows_and_super_letters() {
+    fn default_preset_and_nested_alt() {
+        let (b, warnings) = bindings("default", &[]);
+        assert!(warnings.is_empty(), "{warnings:?}");
         let s = ModKey::Super;
-        assert_eq!(shortcut(s, &mods(true, true), Keysym::Left), Some(Action::FocusColumnLeft));
-        assert_eq!(shortcut(s, &mods(true, false), Keysym::Left), None);
-        assert_eq!(shortcut(s, &mods(true, false), Keysym::r), Some(Action::CycleColumnWidth));
-        assert_eq!(shortcut(s, &mods(true, true), Keysym::r), None);
-        assert_eq!(shortcut(s, &mods(false, true), Keysym::Left), None);
+        assert_eq!(find(&b, s, mods(true, true, false), Keysym::Left), Some(Bound::Action(Action::FocusColumnLeft)));
+        assert_eq!(find(&b, s, mods(true, false, false), Keysym::Left), None);
+        assert_eq!(find(&b, s, mods(true, false, false), Keysym::r), Some(Bound::Action(Action::CycleColumnWidth)));
+        assert_eq!(find(&b, s, mods(false, true, false), Keysym::r), None);
+        let a = ModKey::Alt;
+        assert_eq!(find(&b, a, mods(false, true, false), Keysym::Down), Some(Bound::Action(Action::FocusWorkspaceDown)));
+        assert_eq!(find(&b, a, mods(false, true, false), Keysym::q), Some(Bound::Action(Action::CloseWindow)));
+        assert_eq!(find(&b, a, mods(false, false, false), Keysym::q), None);
     }
 
     #[test]
-    fn nested_alt_stands_in_for_super_alt() {
-        let a = ModKey::Alt;
-        assert_eq!(shortcut(a, &mods(false, true), Keysym::Down), Some(Action::FocusWorkspaceDown));
-        assert_eq!(shortcut(a, &mods(false, true), Keysym::q), Some(Action::CloseWindow));
-        assert_eq!(shortcut(a, &mods(true, true), Keysym::q), None);
-        assert_eq!(shortcut(a, &mods(false, false), Keysym::q), None);
+    fn ijkl_preset_with_user_bindings_over_it() {
+        let user = vec![
+            ("Mod+Return".to_owned(), "spawn:foot".to_owned()),
+            ("Mod+E".to_owned(), "none".to_owned()),
+            ("Mod+Nope".to_owned(), "home".to_owned()),
+            ("Mod+X".to_owned(), "fly".to_owned()),
+        ];
+        let (b, warnings) = bindings("ijkl", &user);
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        let s = ModKey::Super;
+        assert_eq!(find(&b, s, mods(true, false, false), Keysym::j), Some(Bound::Action(Action::FocusColumnLeft)));
+        assert_eq!(find(&b, s, mods(true, false, true), Keysym::J), Some(Bound::Action(Action::MoveColumnLeft)));
+        assert_eq!(find(&b, s, mods(true, false, false), Keysym::_3), Some(Bound::Workspace(3)));
+        assert_eq!(find(&b, s, mods(true, false, false), Keysym::Return), Some(Bound::Spawn("foot".into())));
+        assert_eq!(find(&b, s, mods(true, false, false), Keysym::e), None, "unbound by the user");
     }
 }

@@ -15,6 +15,8 @@ pub const SOCKET_ENV: &str = "SUBLINE_SOCKET";
 pub enum Request {
     Version,
     State,
+    /// The key bindings in effect, for a cheatsheet (9장).
+    Bindings,
     Action(Action),
     Screenshot { path: PathBuf },
     Replay { path: PathBuf },
@@ -28,7 +30,16 @@ pub type Reply = Result<Response, String>;
 pub enum Response {
     Version { schema: u32, compositor: String },
     State(ShellState),
+    Bindings(Vec<KeyBinding>),
     Handled,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyBinding {
+    /// As written in the settings, with `Mod` for the Mod key.
+    pub combo: String,
+    /// An action name, `spawn:<command>` or `workspace:<n>`.
+    pub action: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,6 +56,11 @@ pub enum Action {
     Overview,
     ControlCenter,
     ToggleKeyboard,
+    MoveColumnLeft,
+    MoveColumnRight,
+    MoveColumnToWorkspaceUp,
+    MoveColumnToWorkspaceDown,
+    Notifications,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

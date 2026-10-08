@@ -66,16 +66,32 @@ pub static KNOBS: &[Knob] = &[
     flag("strip.ribbon_icons", true, "상단 스트립 가운데에 리본 순서대로 창 아이콘을 보인다(5장)"),
     number("keyboard.repeat_delay_ms", 500.0, 150.0, 2000.0, "ms", "키를 누르고 있으면 이 시간 뒤부터 반복된다"),
     number("keyboard.repeat_rate", 30.0, 5.0, 60.0, "회/s", "키 반복 속도"),
+    Knob {
+        key: "keys.preset",
+        kind: Kind::Choice(&["default", "ijkl"]),
+        default: Value::Choice("default"),
+        unit: "",
+        about: "단축키 묶음: default(9장의 표), ijkl(niri·Hyprland에서 쓰던 IJKL 키맵). [keys.bind]의 \"조합\" = \"동작\"이 그 위에 덧씌워진다(9장)",
+    },
+    Knob {
+        key: "keys.mod",
+        kind: Kind::Choice(&["super", "alt"]),
+        default: Value::Choice("super"),
+        unit: "",
+        about: "단축키의 Mod 키. 다른 데스크톱 안에 중첩해 띄우면 Super를 그쪽이 가져가므로 Alt를 쓴다(9장)",
+    },
 ];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
     values: BTreeMap<&'static str, Value>,
+    /// `[keys.bind]`: key combination → action, in file order.
+    pub bindings: Vec<(String, String)>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect() }
+        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), bindings: Vec::new() }
     }
 }
 
@@ -104,6 +120,20 @@ impl Settings {
             };
             for (name, value) in entries {
                 let key = format!("{section}.{name}");
+                if key == "keys.bind" {
+                    match value.as_table() {
+                        Some(binds) => {
+                            for (combo, action) in binds {
+                                match action.as_str() {
+                                    Some(action) => settings.bindings.push((combo.clone(), action.to_owned())),
+                                    None => warnings.push(format!("keys.bind.{combo}: 동작은 문자열이어야 합니다")),
+                                }
+                            }
+                        }
+                        None => warnings.push("[keys.bind]는 표여야 합니다".to_owned()),
+                    }
+                    continue;
+                }
                 let Some(knob) = KNOBS.iter().find(|k| k.key == key) else {
                     warnings.push(format!("모르는 설정 {key}"));
                     continue;
@@ -199,6 +229,14 @@ mod tests {
         let (s, warnings) = Settings::parse("version = 2\n[hints]\nhandle = false\n");
         assert!(!s.flag("hints.handle"));
         assert_eq!(warnings.len(), 1);
+    }
+
+    #[test]
+    fn key_bindings() {
+        let (s, warnings) = Settings::parse("[keys]\npreset = \"ijkl\"\n[keys.bind]\n\"Mod+Return\" = \"spawn:foot\"\n\"Mod+E\" = \"none\"\n");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(s.choice("keys.preset"), "ijkl");
+        assert_eq!(s.bindings, [("Mod+Return".to_owned(), "spawn:foot".to_owned()), ("Mod+E".to_owned(), "none".to_owned())]);
     }
 
     #[test]

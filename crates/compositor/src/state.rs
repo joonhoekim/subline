@@ -62,6 +62,9 @@ pub struct Subline {
     pub popups: PopupManager,
     pub suppressed_keys: Vec<u32>,
     pub mod_key: ModKey,
+    /// Nested in another desktop, which keeps Super: Mod is Alt whatever the setting says.
+    pub nested: bool,
+    pub bindings: Vec<crate::action::Binding>,
     pub ipc: Option<IpcServer>,
     last_focus: Option<(usize, Option<u64>)>,
 
@@ -163,6 +166,8 @@ impl Subline {
             popups: PopupManager::default(),
             suppressed_keys: Vec::new(),
             mod_key: ModKey::Super,
+            nested: false,
+            bindings: crate::action::bindings("default", &[]).0,
             ipc: None,
             last_focus: None,
             recognizer: Recognizer::new(Default::default()),

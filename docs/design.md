@@ -310,6 +310,8 @@ OSK는 컴포지터 내장형이다. 컴포지터가 키보드를 직접 그리�
 - 다른 컴포지터에서 쓰던 키맵을 프리셋으로 제공한다. 첫 프리셋은 niri·Hyprland에서 쓰던 IJKL 3단계 키맵이다: Mod+IJKL 이동, Mod+Shift+IJKL 창을 데리고 이동, Mod+U/O 워크스페이스, Mod+Return 터미널, Mod+D 런처 \[잠정\].
 - 키 리매핑(Caps 레이어, tap-hold, 홈row modifier)은 subline이 하지 않는다. keyd나 kanata처럼 컴포지터 아래에서 도는 리매퍼의 몫이고, subline은 리매핑된 키를 받는다. 리매퍼가 `subline msg`를 직접 부르는 방식은 권하지 않는다. 셸 동작은 바인딩을 거쳐야 제스처와 같은 경로로 재생된다.
 - 바인딩 목록은 IPC로 읽을 수 있게 해서 치트시트를 만들 수 있게 한다(12장).
+- 설정에서는 `[keys] preset = "default"|"ijkl"`로 프리셋을 고르고, `[keys.bind]`의 `"Mod+Shift+J" = "move-column-left"`가 그 위에 덧씌워진다. 동작은 액션 이름, `spawn:<명령>`, `workspace:<n>`이고 `"none"`은 프리셋의 키를 푼다. 글자 키는 대소문자를 가리지 않고 Shift는 따로 적는다.
+- `Mod`는 `keys.mod`(기본 Super)다. winit 중첩에서는 바깥 데스크톱이 Super를 가져가므로 Alt가 Mod를 대신하고, Super+Alt 조합은 Alt 하나가 된다. 목록은 `subline msg bindings`로 읽는다.
 
 | 액션 | 제스처 | 단축키 \[잠정\] |
 | --- | --- | --- |

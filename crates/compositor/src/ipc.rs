@@ -119,6 +119,9 @@ impl Subline {
                 compositor: env!("CARGO_PKG_VERSION").into(),
             }),
             Request::State => Ok(Response::State(self.shell_state())),
+            Request::Bindings => Ok(Response::Bindings(
+                self.bindings.iter().map(|b| subline_ipc::KeyBinding { combo: b.combo.clone(), action: b.action.clone() }).collect(),
+            )),
             Request::Action(action) => {
                 self.perform(action);
                 Ok(Response::Handled)

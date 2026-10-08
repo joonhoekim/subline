@@ -22,6 +22,7 @@ pub fn init(
     let (mut backend, winit) = winit::init::<GlesRenderer>()?;
     // The host compositor grabs Super combinations before they reach the nested window.
     state.mod_key = ModKey::Alt;
+    state.nested = true;
     state.winit_touch = true;
     state.haptics = crate::haptics::Haptics::open();
     if fullscreen {
