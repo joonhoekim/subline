@@ -87,7 +87,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let status = std::process::Command::new("dbus-update-activation-environment")
             .args(["--systemd", &display, "XDG_CURRENT_DESKTOP=subline", "XDG_SESSION_DESKTOP=subline"])
             .status();
-        if !status.is_ok_and(|s| s.success()) {
+        if !status.as_ref().is_ok_and(|s| s.success()) {
             tracing::warn!(?status, "could not update the D-Bus activation environment");
         }
     }
