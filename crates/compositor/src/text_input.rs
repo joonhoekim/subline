@@ -142,6 +142,7 @@ impl Dispatch2<ZwpTextInputV3, Subline> for TextInputData {
         _dhandle: &DisplayHandle,
         _data_init: &mut DataInit<'_, Subline>,
     ) {
+        let before = state.text_inputs.active().is_some();
         let Some(i) = state.text_inputs.instances.iter_mut().find(|i| &i.object == resource) else { return };
         match request {
             zwp_text_input_v3::Request::Enable => {
@@ -155,7 +156,6 @@ impl Dispatch2<ZwpTextInputV3, Subline> for TextInputData {
             zwp_text_input_v3::Request::Commit => {
                 i.serial = i.serial.wrapping_add(1);
                 let pending = std::mem::take(&mut i.pending);
-                let was = i.enabled;
                 if let Some(enable) = pending.enable {
                     i.enabled = enable;
                     if !enable {
@@ -165,8 +165,14 @@ impl Dispatch2<ZwpTextInputV3, Subline> for TextInputData {
                 if let Some(cursor) = pending.cursor {
                     i.cursor = Some(cursor);
                 }
-                let now = i.enabled;
-                state.text_input_changed(was, now);
+                // Only the focused client's text input counts: another client enabling or
+                // disabling its own must not touch the keyboard or what is being composed.
+                let after = state.text_inputs.active().is_some();
+                if before != after {
+                    state.text_input_changed(before, after);
+                } else if after && pending.cursor.is_some() {
+                    state.relayout();
+                }
             }
             // Surrounding text, change cause and content type are not used yet.
             _ => {}
