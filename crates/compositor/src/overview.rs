@@ -24,14 +24,14 @@ const CLOSE_WAIT: Duration = Duration::from_millis(800);
 const PULL_DOWN_MM: f64 = 4.0;
 /// A tile thrown all the way up is this faint [잠정].
 const TOSS_FADE: f64 = 0.5;
-/// The band over a tile's top with its app's icon and window title (7장), and the close button
-/// at its right end.
-const BAND_H: i32 = 36;
-const BAND_ICON: i32 = 20;
-const BAND_PAD: i32 = 8;
+/// The row above a tile with its app's icon and window title (7장), and the close button at its
+/// right end.
+const LABEL_H: i32 = 36;
+const LABEL_ICON: i32 = 20;
+const LABEL_PAD: i32 = 8;
 const TITLE_FONT: f32 = 13.0;
 const CLOSE_D: i32 = 24;
-const CLOSE_INSET: i32 = (BAND_H - CLOSE_D) / 2;
+const CLOSE_INSET: i32 = (LABEL_H - CLOSE_D) / 2;
 /// The least a button takes for a finger, whatever is drawn [잠정].
 const TARGET_MM: f64 = 9.0;
 const CLOSE_FONT: f32 = 18.0;
@@ -52,7 +52,6 @@ const WHITE: [u8; 4] = [235, 235, 235, 255];
 const BUTTON_BG: [u8; 4] = [24, 24, 26, 220];
 const RAISED_BG: [u8; 4] = [66, 67, 72, 240];
 const CLOSING: [u8; 4] = [192, 48, 48, 255];
-const BAND_BG: [u8; 4] = [0, 0, 0, 150];
 
 /// One finger on the overview or home, which belongs to the shell there (7장).
 #[derive(Debug, Clone)]
@@ -155,7 +154,7 @@ impl Subline {
                     self.toss_hold(window, y);
                     self.request_redraw();
                 } else if let Some(axis) = touch.axis {
-                    let along = along(axis, d) / self.camera.zoom(Instant::now());
+                    let along = along(axis, d) / self.pan_zoom(axis, Instant::now());
                     touch.velocity.push(t_us, along);
                     if let Motion::Drag { offset } = self.motion_mut(axis) {
                         *offset = touch.base + along;
@@ -239,7 +238,7 @@ impl Subline {
     fn shell_pan_end(&mut self, axis: Axis, touch: &ShellTouch) {
         let config = &self.recognizer.config;
         let (decel, omega, fraction) = (config.projection_decel_s, config.spring_omega, config.commit_fraction);
-        let along_now = along(axis, touch.last - touch.start) / self.camera.zoom(Instant::now());
+        let along_now = along(axis, touch.last - touch.start) / self.pan_zoom(axis, Instant::now());
         let velocity = touch.velocity.velocity();
         let mut remaining = projected(along_now, velocity, decel);
         let towards = if remaining < 0.0 { 1 } else { -1 };
@@ -409,19 +408,41 @@ impl Subline {
         let view = self.view()?;
         let geometry = self.space.element_geometry(window)?.to_f64();
         let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
-        let zoom = self.camera.zoom(Instant::now());
-        Some(Rectangle::new(center + (geometry.loc - center).upscale(zoom), geometry.size.upscale(zoom)))
+        let now = Instant::now();
+        let zoom = self.camera.zoom(now);
+        let spread = (geometry.loc.y + geometry.size.h / 2.0 - center.y) * (self.row_zoom(now) - zoom);
+        Some(Rectangle::new(center + (geometry.loc - center).upscale(zoom) + Point::from((0.0, spread)), geometry.size.upscale(zoom)))
     }
 
-    /// A tile's close button: the circle drawn in its top right corner, and what a finger may
-    /// touch for it.
+    /// How far apart the camera shows workspaces, per pixel between them on the ribbon. Zoomed
+    /// out they move a finger's target further apart than the ribbon's own gap, for the label
+    /// rows above the tiles (7장); in step with the zoom, so the way into the overview stays
+    /// one motion.
+    pub fn row_zoom(&self, now: Instant) -> f64 {
+        let zoom = self.camera.zoom(now);
+        let spread = ((1.0 - zoom) / (1.0 - OVERVIEW_ZOOM)).max(0.0);
+        zoom + spread * self.mm(TARGET_MM) / self.extent(Axis::Vertical)
+    }
+
+    /// How far the camera shows the ribbon move per pixel along `axis`.
+    fn pan_zoom(&self, axis: Axis, now: Instant) -> f64 {
+        match axis {
+            Axis::Horizontal => self.camera.zoom(now),
+            Axis::Vertical => self.row_zoom(now),
+        }
+    }
+
+    /// A tile's close button: the circle drawn at the right end of its label row, and what a
+    /// finger may touch for it, kept off the window.
     fn tile_close(&self, tile: Rectangle<f64, Logical>) -> (Rectangle<f64, Logical>, Rectangle<f64, Logical>) {
         let d = CLOSE_D as f64;
         let circle = Rectangle::new(
-            (tile.loc.x + tile.size.w - CLOSE_INSET as f64 - d, tile.loc.y + CLOSE_INSET as f64).into(),
+            (tile.loc.x + tile.size.w - CLOSE_INSET as f64 - d, tile.loc.y - LABEL_H as f64 + CLOSE_INSET as f64).into(),
             (d, d).into(),
         );
-        (circle, around(circle, self.mm(TARGET_MM)))
+        let mut hit = around(circle, self.mm(TARGET_MM));
+        hit.loc.y = hit.loc.y.min(tile.loc.y - hit.size.h);
+        (circle, hit)
     }
 
     /// How much of the overview's own marks show: they come in as the camera pulls back.
@@ -485,7 +506,7 @@ impl Subline {
                 continue;
             }
             let fade = alpha * self.toss_offset(&window, self.frame).1;
-            let band = Rectangle::new(tile.loc, (tile.size.w, BAND_H as f64).into()).to_i32_round::<i32>();
+            let row = Rectangle::new(tile.loc - Point::from((0.0, LABEL_H as f64)), (tile.size.w, LABEL_H as f64).into()).to_i32_round::<i32>();
             let circle = self.tile_close(tile).0.to_i32_round();
             let cross = self.paint.label("×", CLOSE_FONT, WHITE, scale);
             let loc = circle.loc + Point::from(((circle.size.w - cross.size.w) / 2, (circle.size.h - cross.size.h) / 2));
@@ -496,27 +517,25 @@ impl Subline {
             // Fitted to the tile as the overview shows it, so the cut holds still while the
             // camera moves.
             let info = ipc_window(&window);
-            let title_x = BAND_PAD + BAND_ICON + BAND_PAD / 2;
-            let room = (tile.size.w * OVERVIEW_ZOOM / zoom) as i32 - title_x - (BAND_H - CLOSE_INSET);
+            let title_x = LABEL_PAD + LABEL_ICON + LABEL_PAD / 2;
+            let room = (tile.size.w * OVERVIEW_ZOOM / zoom) as i32 - title_x - (LABEL_H - CLOSE_INSET);
             let text = info.title.or(info.app_id.clone()).unwrap_or_default();
             if room > TITLE_FONT as i32 && !text.is_empty() {
                 let title = self.paint.fit(&text, TITLE_FONT, room);
                 let label = self.paint.label(&title, TITLE_FONT, WHITE, scale);
-                let loc = band.loc + Point::from((title_x, (BAND_H - label.size.h) / 2));
+                let loc = row.loc + Point::from((title_x, (LABEL_H - label.size.h) / 2));
                 elements.extend(label.element(renderer, loc, scale, fade).map(ShellElement::Memory));
             }
-            let icon = Rectangle::new(band.loc + Point::from((BAND_PAD, (BAND_H - BAND_ICON) / 2)), (BAND_ICON, BAND_ICON).into());
-            let px = (BAND_ICON as f64 * scale).round() as u32;
+            let icon = Rectangle::new(row.loc + Point::from((LABEL_PAD, (LABEL_H - LABEL_ICON) / 2)), (LABEL_ICON, LABEL_ICON).into());
+            let px = (LABEL_ICON as f64 * scale).round() as u32;
             match info.app_id.as_deref().and_then(|id| self.icons.get(id, px).ready()) {
                 Some(i) => elements.extend(i.element(renderer, icon, scale, fade).map(ShellElement::Memory)),
                 None => {
                     let color = crate::dock::app_color(info.app_id.as_deref()).map(|c| (c * 255.0) as u8);
-                    let tile = self.paint.rounded(icon.size, BAND_ICON / 4, color, scale);
+                    let tile = self.paint.rounded(icon.size, LABEL_ICON / 4, color, scale);
                     elements.extend(tile.element(renderer, icon.loc, scale, fade).map(ShellElement::Memory));
                 }
             }
-            let bg = self.paint.rounded(band.size, 0, BAND_BG, scale);
-            elements.extend(bg.element(renderer, band.loc, scale, fade).map(ShellElement::Memory));
         }
         elements
     }

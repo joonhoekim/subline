@@ -147,8 +147,14 @@ fn tapping_a_tiles_close_button_closes_it() {
     let compositor = Compositor::start_rotated("1520x952", 0);
     let windows = three_columns(&compositor);
     enter_overview(&compositor);
-    // c's tile is 608x368 at the center; its button's middle is 18 px in from the top right.
+    // c's tile is 608x368 at the center, from y 300; its label row is the 36 px above it, the
+    // button's middle 18 px in from the row's right end. The window's own corner is the tile.
     compositor.replay_finger(&[(0, 1046.0 / 1520.0, 316.0 / 952.0)]);
+    assert_eq!(compositor.state().view, View::Ribbon, "the window's corner is not the button");
+    assert!(!windows[2].closed.load(Ordering::Relaxed));
+    compositor.wait_still();
+    enter_overview(&compositor);
+    compositor.replay_finger(&[(0, 1046.0 / 1520.0, 282.0 / 952.0)]);
     wait_for("c to close", || (!apps(&compositor).contains(&"test.c".to_owned())).then_some(()));
     assert!(windows[2].closed.load(Ordering::Relaxed));
     assert!(!windows[1].closed.load(Ordering::Relaxed));

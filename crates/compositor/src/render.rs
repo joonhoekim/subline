@@ -124,14 +124,17 @@ impl Subline {
 
         let now = self.frame;
         let (zoom, alpha) = (self.camera.zoom(now), self.camera.presence(now) as f32);
+        let rows = self.row_zoom(now) - zoom;
         let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
         let scale = Scale::from(scale);
         let windows: Vec<_> = self.space.elements().rev().cloned().collect();
         for window in windows {
             // The space places a window's content; its surfaces start before that by any shadow.
-            let Some(loc) = self.space.element_location(&window).map(|l| l - window.geometry().loc) else { continue };
-            let (lift, fade) = self.toss_offset(&window, now);
-            let target: Point<f64, Logical> = center + (loc.to_f64() - center).upscale(zoom) + Point::from((0.0, lift));
+            let Some(geometry) = self.space.element_geometry(&window).map(|g| g.to_f64()) else { continue };
+            let loc = geometry.loc - window.geometry().loc.to_f64();
+            let (toss, fade) = self.toss_offset(&window, now);
+            let lift = toss + (geometry.loc.y + geometry.size.h / 2.0 - center.y) * rows;
+            let target: Point<f64, Logical> = center + (loc - center).upscale(zoom) + Point::from((0.0, lift));
             let origin = target.to_physical_precise_round(scale);
             for element in window.render_elements::<WaylandSurfaceRenderElement<R>>(renderer, origin, scale, alpha * fade) {
                 elements.push(ShellElement::Window(RescaleRenderElement::from_element(element, origin, zoom)));
