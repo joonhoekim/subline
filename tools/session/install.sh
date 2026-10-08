@@ -1,6 +1,7 @@
 #!/bin/sh
 # Installs the subline session for greetd (11장). Run from the repo after `cargo build --release`.
 #   tools/session/install.sh           install or update the files (the binary included)
+#   tools/session/install.sh tuigreet  use tuigreet as the login screen instead of subline
 #   tools/session/install.sh enable    boot into greetd instead of GDM
 #   tools/session/install.sh disable   back to GDM (GDM is never removed)
 set -eu
@@ -21,6 +22,10 @@ case "${1:-}" in
         sudo -u _greetd ln -sf /dev/null "$home/.config/systemd/user/$unit"
     done
     echo "installed; 'enable' switches the boot display manager to greetd"
+    ;;
+tuigreet)
+    sudo install -m 644 "$here/greetd-tuigreet.toml" /etc/greetd/config.toml
+    echo "tuigreet at the next greeter start (sudo systemctl restart greetd ends the running session)"
     ;;
 enable)
     sudo systemctl disable gdm
