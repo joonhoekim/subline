@@ -28,7 +28,6 @@ pub enum Action {
     Backspace,
     Space,
     Enter,
-    /// 한/영.
     Language,
     /// Hold layers: they act when the finger lands and last while it stays.
     Symbols,
@@ -364,7 +363,6 @@ fn rows(layer: Layer) -> Vec<Row> {
     vec![r0, r1, r2, r3, r4]
 }
 
-/// Key units in every row.
 const ROW_UNITS: f64 = 15.0;
 
 /// Keys laid out in a keyboard area of `size` pixels. Every row spans ten key units.

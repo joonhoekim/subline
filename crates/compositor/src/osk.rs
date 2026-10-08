@@ -66,7 +66,6 @@ const PREVIEW_FADE: Duration = Duration::from_millis(110);
 /// Held this long without leaving its key, a character offers its alternates.
 const LONG_PRESS: Duration = Duration::from_millis(420);
 
-/// A finger on the keyboard.
 struct Touch {
     slot: u32,
     start: Point<f64, Logical>,
@@ -165,14 +164,12 @@ impl Subline {
         Some((form, Rectangle::new((view.loc.x, y).into(), (view.size.w, h).into())))
     }
 
-    /// The panel drawn behind the keys, down to the screen's bottom edge.
     fn osk_panel(&self, keys: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
         let view = self.view().unwrap_or(keys);
         let bottom = view.loc.y + view.size.h + (keys.loc.y - self.osk_form().map_or(keys.loc.y, |f| f.1.loc.y));
         Rectangle::new(keys.loc, (keys.size.w, bottom - keys.loc.y).into())
     }
 
-    /// Where the keyboard is drawn now, sliding up from below as it appears.
     pub fn osk_rect(&self) -> Option<(Form, Rectangle<i32, Logical>)> {
         let reveal = self.osk.reveal(self.frame);
         if reveal <= 0.0 {
@@ -203,8 +200,8 @@ impl Subline {
     }
 
     pub fn osk_aim(&mut self) {
-        // An app's text input is behind the overview and home: the keyboard waits for the ribbon
-        //. A shell field there types with it.
+        // An app's text input is behind the overview and home: the keyboard waits for the
+        // ribbon. A shell field there types with it.
         let on_ribbon = self.shell.view == subline_ipc::View::Ribbon;
         let typing = self.field.is_some() || (on_ribbon && self.text_inputs.active().is_some());
         let wanted = (typing && !self.osk.dismissed) || self.osk.manual;
@@ -228,7 +225,6 @@ impl Subline {
         }
     }
 
-    /// A text input was enabled or disabled (or went away).
     pub fn text_input_changed(&mut self, was: bool, now: bool) {
         if now && !was {
             self.osk.dismissed = false;
@@ -267,7 +263,6 @@ impl Subline {
         self.relayout();
     }
 
-    /// Brings the keyboard up wherever it was put away.
     pub fn osk_show(&mut self) {
         self.osk.dismissed = false;
         self.osk.manual = true;
@@ -625,7 +620,6 @@ impl Subline {
         self.osk_aim();
     }
 
-    /// One key with the latched and locked modifiers around it.
     fn osk_tap_key(&mut self, code: u32, shift: bool) {
         let mut keys: Vec<u32> = self.osk.board.mods.active().map(|m| m.evdev()).collect();
         if shift || self.osk.board.shifted() {
@@ -842,10 +836,8 @@ impl Subline {
     }
 }
 
-/// Labels drawn small by the font, set larger.
 const GLYPHS: &str = "⌫⏎⇧⬆⇪←→↑↓";
 
-/// What the keyboard draws, in logical coordinates.
 enum Mark {
     Text { text: String, font: f32, color: [u8; 4], center: Point<f64, Logical>, alpha: f32 },
     Shape { rect: Rectangle<i32, Logical>, radius: i32, color: [u8; 4], alpha: f32 },

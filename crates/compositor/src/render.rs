@@ -40,7 +40,6 @@ pub struct Camera {
 }
 
 impl Default for Camera {
-    /// At home: a session starts with no windows.
     fn default() -> Self {
         Self {
             target: (OVERVIEW_ZOOM, 0.0),
@@ -65,7 +64,6 @@ impl Camera {
         self.target = (zoom, presence);
     }
 
-    /// Holds the camera where a finger puts it.
     pub fn drag(&mut self, zoom: f64, presence: f64) {
         self.motion = (Motion::Drag { offset: zoom - self.target.0 }, Motion::Drag { offset: presence - self.target.1 });
     }
@@ -97,7 +95,6 @@ impl Subline {
         }
     }
 
-    /// Everything on the output, front to back.
     pub fn render_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
         R: Renderer + ImportAll + ImportMem,

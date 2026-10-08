@@ -15,7 +15,6 @@ use smithay::{
     utils::{Logical, Point, Rectangle, Size, Transform},
 };
 
-/// Shapes and rasterizes shell text with system fonts.
 struct Text {
     fonts: FontSystem,
     cache: SwashCache,
@@ -35,10 +34,8 @@ pub struct Block {
     pub bold: bool,
 }
 
-/// One line as wide as it runs.
 const LINE: Block = Block { width: 0, lines: 1, bold: false };
 
-/// Text or a shape rendered into a buffer.
 pub struct Label {
     buffer: MemoryRenderBuffer,
     pixels: (i32, i32),
@@ -95,7 +92,6 @@ impl Text {
         (buffer, w, lines)
     }
 
-    /// Logical size of `text` at `size`, without rasterizing it.
     pub fn measure(&mut self, text: &str, size: f32, block: Block) -> Size<i32, Logical> {
         let (_, w, lines) = self.shape(text, size, block);
         Size::from((w.ceil() as i32, lines.max(1) as i32 * (size * 1.25).ceil() as i32))
@@ -211,7 +207,6 @@ impl Paint {
         &entry.0
     }
 
-    /// Width in logical pixels of `text` at `size`, without rasterizing it.
     pub fn width(&mut self, text: &str, size: f32) -> i32 {
         self.text.measure(text, size, LINE).w
     }
@@ -236,7 +231,6 @@ impl Paint {
         cut(fits)
     }
 
-    /// Logical size of a block of text, without rasterizing it.
     pub fn measure(&mut self, text: &str, size: f32, block: Block) -> Size<i32, Logical> {
         let frame = self.frame;
         let Self { text: raster, sizes, .. } = self;
@@ -245,7 +239,6 @@ impl Paint {
         entry.0
     }
 
-    /// The frame is drawn: what it did not use goes.
     pub fn end_frame(&mut self) {
         let frame = self.frame;
         self.labels.retain(|_, e| e.1 == frame);
