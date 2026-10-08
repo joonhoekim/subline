@@ -3,6 +3,7 @@ pub enum ColumnWidth {
     Third,
     Half,
     TwoThirds,
+    FiveSixths,
     Full,
 }
 
@@ -11,19 +12,28 @@ impl ColumnWidth {
         match self {
             Self::Third => Self::Half,
             Self::Half => Self::TwoThirds,
-            Self::TwoThirds => Self::Full,
+            Self::TwoThirds | Self::FiveSixths => Self::Full,
             Self::Full => Self::Third,
         }
     }
 
+    fn sixths(self) -> i32 {
+        match self {
+            Self::Third => 2,
+            Self::Half => 3,
+            Self::TwoThirds => 4,
+            Self::FiveSixths => 5,
+            Self::Full => 6,
+        }
+    }
+
+    /// A sixth of the screen wider or narrower, between a third and the whole (6장).
+    pub fn step(self, delta: i32) -> Option<Self> {
+        [Self::Third, Self::Half, Self::TwoThirds, Self::FiveSixths, Self::Full].into_iter().find(|w| w.sixths() == self.sixths() + delta)
+    }
+
     pub fn pixels(self, view_width: i32) -> i32 {
-        let (num, den) = match self {
-            Self::Third => (1, 3),
-            Self::Half => (1, 2),
-            Self::TwoThirds => (2, 3),
-            Self::Full => (1, 1),
-        };
-        view_width * num / den
+        view_width * self.sixths() / 6
     }
 }
 
@@ -223,6 +233,20 @@ impl<W: PartialEq> Ribbon<W> {
         true
     }
 
+    pub fn resize_active(&mut self, delta: i32) -> bool {
+        let ws = &mut self.workspaces[self.active];
+        let Some(column) = ws.columns.get_mut(ws.active) else {
+            return false;
+        };
+        match column.width.step(delta) {
+            Some(width) => {
+                column.width = width;
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Places the active workspace and its neighbors above and below, one screen apart.
     pub fn arrange(&mut self, view_width: i32, view_height: i32) -> Vec<(&W, Placement)> {
         self.workspaces[self.active].scroll_to_active(view_width);
@@ -400,6 +424,24 @@ mod tests {
         r.focus_workspace(1);
         let ys: Vec<_> = r.arrange(1200, 800).iter().map(|(w, p)| (**w, p.y)).collect();
         assert_eq!(ys, [(1, -800), (2, 0)]);
+    }
+
+    #[test]
+    fn widening_and_narrowing_by_sixths() {
+        let mut r = Ribbon::default();
+        r.add_window(1, ColumnWidth::Half);
+        assert!(r.resize_active(1));
+        assert_eq!(r.workspaces()[0].columns()[0].width.pixels(1200), 800);
+        for _ in 0..3 {
+            r.resize_active(1);
+        }
+        assert_eq!(r.workspaces()[0].columns()[0].width, ColumnWidth::Full, "stops at the whole screen");
+        for _ in 0..3 {
+            r.resize_active(-1);
+        }
+        assert_eq!(r.workspaces()[0].columns()[0].width, ColumnWidth::Half, "three steps are half the screen");
+        r.resize_active(-1);
+        assert!(!r.resize_active(-1), "stops at a third");
     }
 
     #[test]

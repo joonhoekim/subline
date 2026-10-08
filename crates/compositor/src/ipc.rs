@@ -185,6 +185,7 @@ impl From<ColumnWidth> for subline_ipc::ColumnWidth {
             ColumnWidth::Third => Self::Third,
             ColumnWidth::Half => Self::Half,
             ColumnWidth::TwoThirds => Self::TwoThirds,
+            ColumnWidth::FiveSixths => Self::FiveSixths,
             ColumnWidth::Full => Self::Full,
         }
     }

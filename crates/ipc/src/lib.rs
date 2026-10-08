@@ -50,6 +50,8 @@ pub enum Action {
     FocusWorkspaceUp,
     FocusWorkspaceDown,
     CycleColumnWidth,
+    WidenColumn,
+    NarrowColumn,
     CloseWindow,
     ToggleDock,
     Home,
@@ -69,6 +71,7 @@ pub enum ColumnWidth {
     Third,
     Half,
     TwoThirds,
+    FiveSixths,
     Full,
 }
 

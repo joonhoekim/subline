@@ -53,11 +53,16 @@ const DEFAULT: &[(&str, &str)] = &[
     ("Mod+C", "control-center"),
     ("Mod+Q", "close-window"),
     ("Mod+R", "cycle-column-width"),
+    ("Mod+Minus", "narrow-column"),
+    ("Mod+Equal", "widen-column"),
+    ("Mod+Shift+Equal", "widen-column"),
+    ("Mod+KP_Subtract", "narrow-column"),
+    ("Mod+KP_Add", "widen-column"),
     ("Mod+K", "toggle-keyboard"),
 ];
 
-/// The keymap the user's niri and Hyprland share (IJKL, U/O, Shift carries the window), on
-/// what subline has; the rest of it waits for the actions (9장).
+/// The keymap the user's niri and Hyprland share (IJKL beside the arrows, Shift carries the
+/// window), on what subline has (9장).
 const IJKL: &[(&str, &str)] = &[
     ("Mod+J", "focus-column-left"),
     ("Mod+L", "focus-column-right"),
@@ -67,8 +72,6 @@ const IJKL: &[(&str, &str)] = &[
     ("Mod+Right", "focus-column-right"),
     ("Mod+Up", "focus-workspace-up"),
     ("Mod+Down", "focus-workspace-down"),
-    ("Mod+U", "focus-workspace-up"),
-    ("Mod+O", "focus-workspace-down"),
     ("Mod+Shift+J", "move-column-left"),
     ("Mod+Shift+L", "move-column-right"),
     ("Mod+Shift+I", "move-column-to-workspace-up"),
@@ -77,8 +80,6 @@ const IJKL: &[(&str, &str)] = &[
     ("Mod+Shift+Right", "move-column-right"),
     ("Mod+Shift+Up", "move-column-to-workspace-up"),
     ("Mod+Shift+Down", "move-column-to-workspace-down"),
-    ("Mod+Shift+U", "move-column-to-workspace-up"),
-    ("Mod+Shift+O", "move-column-to-workspace-down"),
     ("Mod+1", "workspace:1"),
     ("Mod+2", "workspace:2"),
     ("Mod+3", "workspace:3"),
@@ -88,13 +89,21 @@ const IJKL: &[(&str, &str)] = &[
     ("Mod+7", "workspace:7"),
     ("Mod+8", "workspace:8"),
     ("Mod+9", "workspace:9"),
+    ("Mod+Minus", "narrow-column"),
+    ("Mod+Equal", "widen-column"),
+    ("Mod+Shift+Equal", "widen-column"),
+    ("Mod+KP_Subtract", "narrow-column"),
+    ("Mod+KP_Add", "widen-column"),
     ("Mod+Return", "spawn:x-terminal-emulator"),
+    ("Mod+E", "spawn:xdg-open ~"),
+    // TODO: a launcher of its own (DMS's); until then home, whose search takes the typing.
+    ("Mod+Space", "home"),
     ("Mod+D", "home"),
-    ("Mod+E", "overview"),
+    ("Mod+O", "overview"),
     ("Mod+Q", "close-window"),
-    ("Mod+R", "cycle-column-width"),
     ("Mod+N", "notifications"),
-    ("Mod+S", "control-center"),
+    ("Mod+C", "control-center"),
+    // TODO: Mod+Comma opens the settings once there is a settings UI.
 ];
 
 fn parse_bound(text: &str) -> Option<Bound> {
@@ -199,6 +208,8 @@ impl Subline {
             Action::MoveColumnToWorkspaceUp => self.ribbon.move_column_to_workspace(-1),
             Action::MoveColumnToWorkspaceDown => self.ribbon.move_column_to_workspace(1),
             Action::CycleColumnWidth => self.ribbon.cycle_active_width(),
+            Action::WidenColumn => self.ribbon.resize_active(1),
+            Action::NarrowColumn => self.ribbon.resize_active(-1),
             Action::ToggleKeyboard => {
                 self.osk_toggle_manual(false);
                 false
@@ -251,7 +262,7 @@ mod tests {
     fn ijkl_preset_with_user_bindings_over_it() {
         let user = vec![
             ("Mod+Return".to_owned(), "spawn:foot".to_owned()),
-            ("Mod+E".to_owned(), "none".to_owned()),
+            ("Mod+O".to_owned(), "none".to_owned()),
             ("Mod+Nope".to_owned(), "home".to_owned()),
             ("Mod+X".to_owned(), "fly".to_owned()),
         ];
@@ -262,6 +273,9 @@ mod tests {
         assert_eq!(find(&b, s, mods(true, false, true), Keysym::J), Some(Bound::Action(Action::MoveColumnLeft)));
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::_3), Some(Bound::Workspace(3)));
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::Return), Some(Bound::Spawn("foot".into())));
-        assert_eq!(find(&b, s, mods(true, false, false), Keysym::e), None, "unbound by the user");
+        assert_eq!(find(&b, s, mods(true, false, false), Keysym::o), None, "unbound by the user");
+        assert_eq!(find(&b, s, mods(true, false, false), Keysym::minus), Some(Bound::Action(Action::NarrowColumn)));
+        assert_eq!(find(&b, s, mods(true, false, true), Keysym::equal), Some(Bound::Action(Action::WidenColumn)), "Mod+Plus");
+        assert_eq!(find(&b, s, mods(true, false, false), Keysym::u), None);
     }
 }

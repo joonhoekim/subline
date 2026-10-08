@@ -3,7 +3,7 @@ use subline_ipc::{Request, Response, Socket};
 const USAGE: &str = "usage: subline msg version|state|bindings|events|screenshot <file.png>|replay <trace.jsonl>|action <name>
   actions: focus-column-left focus-column-right focus-workspace-up focus-workspace-down
            move-column-left move-column-right move-column-to-workspace-up move-column-to-workspace-down
-           cycle-column-width close-window toggle-dock home overview control-center notifications toggle-keyboard";
+           cycle-column-width widen-column narrow-column close-window toggle-dock home overview control-center notifications toggle-keyboard";
 
 pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let request = match args {
