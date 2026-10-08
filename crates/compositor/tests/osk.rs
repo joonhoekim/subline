@@ -46,7 +46,8 @@ fn typing_hangul_on_the_osk() {
         tap(&compositor, letter(c));
     }
     wait_for("한 committed", || (*w.text.committed.lock().unwrap() == "한").then_some(()));
-    assert_eq!(*w.text.preedit.lock().unwrap(), "글");
+    // 한 is committed two keys before the last one lands in the preedit.
+    wait_for("preedit 글", || (*w.text.preedit.lock().unwrap() == "글").then_some(()));
 
     // Backspace edits the composing syllable before anything else.
     tap(&compositor, at(BACKSPACE.0, BACKSPACE.1));
