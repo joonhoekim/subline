@@ -342,7 +342,7 @@ fn fit(strip: &mut crate::strip::Strip, name: &str, width: i32) -> String {
     format!("{}…", cut.trim_end())
 }
 
-fn date() -> String {
+pub fn date() -> String {
     // Safety: localtime_r only writes the tm we pass it.
     let tm = unsafe {
         let now = libc::time(std::ptr::null_mut());

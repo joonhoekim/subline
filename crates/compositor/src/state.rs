@@ -96,6 +96,11 @@ pub struct Subline {
     pub icons: crate::icons::Icons,
     pub text_inputs: crate::text_input::TextInputs,
     pub osk: crate::osk::Osk,
+    /// The focused shell text field, if any (11장).
+    pub field: Option<crate::field::Field>,
+    /// Running as greetd's login screen (11장).
+    pub greeter: Option<crate::greeter::Greeter>,
+    pub greeter_pressed: Option<Point<f64, Logical>>,
     pub dock_slot: Option<(u32, Point<f64, Logical>)>,
     /// When home last launched an app; its first window takes the screen when it is drawn.
     pub launched: Option<Instant>,
@@ -180,6 +185,9 @@ impl Subline {
             icons: Default::default(),
             text_inputs: Default::default(),
             osk: Default::default(),
+            field: None,
+            greeter: None,
+            greeter_pressed: None,
             dock_slot: None,
             launched: None,
             arriving: Vec::new(),

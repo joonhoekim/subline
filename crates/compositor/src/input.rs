@@ -139,6 +139,12 @@ impl Subline {
                         state.suppressed_keys.push(code);
                         FilterResult::Intercept(Some(action))
                     }
+                    // A shell field takes every key, from either keyboard.
+                    None if state.field.is_some() => {
+                        state.field_key(code.saturating_sub(8), mods, sym);
+                        state.suppressed_keys.push(code);
+                        FilterResult::Intercept(None)
+                    }
                     None if compose && state.compose_key(code.saturating_sub(8), mods, keysym.modified_sym()) => {
                         state.suppressed_keys.push(code);
                         FilterResult::Intercept(None)
@@ -149,6 +155,9 @@ impl Subline {
         );
         if let Some(Some(action)) = action {
             self.perform(action);
+        }
+        if self.greeter.is_some() {
+            self.greeter_check_submit();
         }
     }
 

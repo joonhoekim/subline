@@ -28,6 +28,11 @@ impl Compositor {
 
     /// `rotation` is how the traces to be replayed were held (see each trace's note).
     pub fn start_rotated(size: &str, rotation: u32) -> Self {
+        Self::start_with(size, rotation, &[], &[])
+    }
+
+    /// With extra arguments and environment, e.g. `--greeter` and its GREETD_SOCK.
+    pub fn start_with(size: &str, rotation: u32, args: &[&str], envs: &[(&str, &Path)]) -> Self {
         static N: AtomicU32 = AtomicU32::new(0);
         let dir = std::env::temp_dir().join(format!(
             "subline-test-{}-{}",
@@ -39,6 +44,8 @@ impl Compositor {
         let child = Command::new(env!("CARGO_BIN_EXE_subline"))
             .arg(format!("--headless={size}"))
             .arg(format!("--touch-rotation={rotation}"))
+            .args(args)
+            .envs(envs.iter().copied())
             .env("XDG_RUNTIME_DIR", &dir)
             .env_remove("WAYLAND_DISPLAY")
             .env_remove(subline_ipc::SOCKET_ENV)
@@ -112,6 +119,22 @@ impl Compositor {
         }
         fs::write(&path, lines.join("\n") + "\n").unwrap();
         self.send(Request::Replay { path });
+    }
+
+    /// Waits for the compositor to exit by itself (the greeter does once a session starts).
+    pub fn wait_exit(&mut self) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline {
+            if self.child.try_wait().ok().flatten().is_some() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        false
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
     }
 
     pub fn replay(&self, trace: &str) {

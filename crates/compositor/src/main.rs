@@ -1,6 +1,9 @@
 mod action;
 mod dock;
 mod gesture;
+mod field;
+mod greetd;
+mod greeter;
 mod handlers;
 mod haptics;
 mod home;
@@ -31,7 +34,7 @@ use smithay::reexports::{calloop::EventLoop, wayland_server::Display};
 
 use crate::{ipc::IpcServer, state::Subline};
 
-const USAGE: &str = "usage: subline [--headless[=WxH] | --drm [--rotation=0|90|180|270] [--rotation-animation]] [--scale=F] [--touch-rotation=0|90|180|270] [--fullscreen] [command ...]
+const USAGE: &str = "usage: subline [--headless[=WxH] | --drm [--rotation=0|90|180|270] [--rotation-animation]] [--greeter] [--scale=F] [--touch-rotation=0|90|180|270] [--fullscreen] [command ...]
        subline msg ...
        subline record ...";
 
@@ -44,6 +47,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let (mut headless, mut touch_rotation, mut fullscreen, mut scale) = (None, None, false, None);
     let (mut drm, mut rotation, mut rotation_animation) = (false, gesture::TouchRotation::Normal, false);
+    let mut greeter = false;
     while args.first().is_some_and(|a| a.starts_with("--")) {
         let flag = args.remove(0);
         match flag.split_once('=').unwrap_or((&flag, "")) {
@@ -53,6 +57,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ("--fullscreen", "") => fullscreen = true,
             ("--scale", s) => scale = Some(s.parse().map_err(|_| USAGE)?),
             ("--drm", "") => drm = true,
+            // The login screen for greetd (11장); on the device unless --headless says otherwise.
+            ("--greeter", "") => greeter = true,
             // TODO(P6): a setting; off by default until it looks right (11장).
             ("--rotation-animation", "") => rotation_animation = true,
             ("--rotation", r) => rotation = gesture::TouchRotation::parse(r).ok_or(USAGE)?,
@@ -73,7 +79,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     match headless {
         Some(size) => headless::init(&mut event_loop, &mut state, size, scale.unwrap_or(1.0)),
-        None if drm => udev::init(&mut event_loop, &mut state, rotation, scale.unwrap_or(2.0), rotation_animation)?,
+        None if drm || greeter => udev::init(&mut event_loop, &mut state, rotation, scale.unwrap_or(2.0), rotation_animation)?,
         None => winit::init(&mut event_loop, &mut state, fullscreen)?,
     }
 
@@ -85,7 +91,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::env::set_var(subline_ipc::SOCKET_ENV, &ipc.path);
     }
     state.ipc = Some(ipc);
-    if drm {
+    if greeter {
+        state.greeter_start();
+    } else if drm {
         // A session of its own: D-Bus-activated services (the portal above all, which GTK apps
         // wait on at startup) must find this display, not the desktop that ran before.
         unsafe { std::env::set_var("XDG_CURRENT_DESKTOP", "subline") };

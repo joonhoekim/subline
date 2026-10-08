@@ -105,6 +105,11 @@ impl Subline {
         let Some(view) = self.space.outputs().next().and_then(|o| self.space.output_geometry(o)) else {
             return Vec::new();
         };
+        if self.greeter.is_some() {
+            let mut elements = self.osk_elements(renderer, scale);
+            elements.extend(self.greeter_elements(renderer, scale));
+            return elements;
+        }
         let mut elements = self.strip_elements(renderer, scale);
         elements.extend(self.launch_elements(renderer, scale));
         elements.extend(self.indicator_elements(scale).into_iter().map(ShellElement::Solid));

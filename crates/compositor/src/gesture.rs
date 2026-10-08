@@ -80,6 +80,17 @@ impl Subline {
     }
 
     fn handle_outputs(&mut self, t_us: u64, outputs: Vec<Output>) {
+        // The login screen has the keyboard and its rows, no shell gestures.
+        if self.greeter.is_some() {
+            for output in outputs {
+                match output {
+                    Output::Forward(event) if self.osk_claims(event) => self.osk_touch(event),
+                    Output::Forward(event) => self.greeter_touch(event),
+                    _ => {}
+                }
+            }
+            return;
+        }
         for output in outputs {
             match output {
                 Output::Forward(event) if self.panel_claims(event) => self.panel_touch(event),

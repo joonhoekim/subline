@@ -211,7 +211,7 @@ impl Subline {
     }
 
     fn osk_aim(&mut self) {
-        let wanted = (self.text_inputs.active().is_some() && !self.osk.dismissed) || self.osk.manual;
+        let wanted = (self.typing() && !self.osk.dismissed) || self.osk.manual;
         let target = if wanted { 1.0 } else { 0.0 };
         if target != self.osk.target {
             let now = Instant::now();
@@ -256,12 +256,24 @@ impl Subline {
         self.osk_aim();
     }
 
+    /// Brings the keyboard up wherever it was put away.
+    pub fn osk_show(&mut self) {
+        self.osk.dismissed = false;
+        self.osk.manual = true;
+        self.osk_aim();
+        self.relayout();
+    }
+
+    pub fn osk_hangul(&self) -> bool {
+        self.osk.hangul
+    }
+
     /// Finishes the syllable being composed where it was typed: before focus moves, and before a
     /// click or tap that may move the cursor.
     pub fn compose_flush(&mut self) {
         let rest = self.osk.automaton.flush();
         if !rest.is_empty() {
-            self.text_inputs.send(&rest, "");
+            self.type_text(&rest, "");
         }
     }
 
@@ -277,23 +289,23 @@ impl Subline {
             return true;
         }
         const MODIFIERS: [u32; 9] = [29, 42, 54, 56, 58, 97, 100, 125, 126];
-        if MODIFIERS.contains(&evdev) || self.text_inputs.active().is_none() {
+        if MODIFIERS.contains(&evdev) || !self.typing() {
             return false;
         }
         let letter = us_char(evdev, mods.shift).filter(|c| c.is_ascii_alphabetic());
         match letter {
-            Some(c) if self.osk.hangul && !(mods.ctrl || mods.alt || mods.logo) => {
+            Some(c) if self.composing() && !(mods.ctrl || mods.alt || mods.logo) => {
                 let step = self.osk.automaton.key(c);
                 let mut commit = step.commit;
                 if !step.consumed {
                     commit.push(c);
                 }
-                self.text_inputs.send(&commit, &step.preedit);
+                self.type_text(&commit, &step.preedit);
                 true
             }
             _ if evdev == code::BACKSPACE && !self.osk.automaton.is_empty() && !(mods.ctrl || mods.alt) => {
                 let preedit = self.osk.automaton.backspace().preedit;
-                self.text_inputs.send("", &preedit);
+                self.type_text("", &preedit);
                 true
             }
             _ => {
@@ -375,7 +387,7 @@ impl Subline {
             Some(Action::Backspace) if self.osk.automaton.is_empty() => code::BACKSPACE,
             Some(Action::Backspace) => {
                 let preedit = self.osk.automaton.backspace().preedit;
-                self.text_inputs.send("", &preedit);
+                self.type_text("", &preedit);
                 self.osk.touches.iter_mut().find(|t| t.slot == slot).unwrap().done = true;
                 return;
             }
@@ -466,10 +478,11 @@ impl Subline {
     }
 
     fn osk_press(&mut self, action: Action) {
+        let typing = self.typing();
+        let composing = self.composing();
         let osk = &mut self.osk;
         let (mut commit, mut preedit) = (String::new(), None);
         let mut key = None;
-        let typing = self.text_inputs.active().is_some();
         if !matches!(action, Action::Shift | Action::Language) {
             osk.hold_used = true;
         }
@@ -480,7 +493,7 @@ impl Subline {
                 preedit = Some(String::new());
                 key = us_key(c);
             }
-            Action::Char(c) if osk.hangul && osk.hold.is_none() && !osk.symbols_locked && matches!(osk.layer, Layer::Hangul | Layer::HangulShift) => {
+            Action::Char(c) if composing && osk.hold.is_none() && !osk.symbols_locked && matches!(osk.layer, Layer::Hangul | Layer::HangulShift) => {
                 let step = osk.automaton.key(c);
                 commit = step.commit;
                 if !step.consumed {
@@ -520,7 +533,7 @@ impl Subline {
             osk.shift_spent();
         }
         if let Some(preedit) = preedit {
-            self.text_inputs.send(&commit, &preedit);
+            self.type_text(&commit, &preedit);
         }
         if let Some((code, shift)) = key {
             self.osk_tap_key(code, shift);
