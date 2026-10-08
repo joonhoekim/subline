@@ -108,6 +108,7 @@ pub struct Subline {
     pub _output_manager_state: OutputManagerState,
     pub seat_state: SeatState<Self>,
     pub data_device_state: DataDeviceState,
+    pub activation_state: smithay::wayland::xdg_activation::XdgActivationState,
     pub seat: Seat<Self>,
 }
 
@@ -122,6 +123,7 @@ impl Subline {
         let data_device_state = DataDeviceState::new::<Self>(&dh);
         smithay::wayland::idle_inhibit::IdleInhibitManagerState::new::<Self>(&dh);
         smithay::wayland::viewporter::ViewporterState::new::<Self>(&dh);
+        let activation_state = smithay::wayland::xdg_activation::XdgActivationState::new::<Self>(&dh);
         dh.create_global::<Self, smithay::reexports::wayland_protocols::wp::text_input::zv3::server::zwp_text_input_manager_v3::ZwpTextInputManagerV3, _>(
             1,
             crate::text_input::TextInputGlobal,
@@ -196,6 +198,7 @@ impl Subline {
             _output_manager_state: output_manager_state,
             seat_state,
             data_device_state,
+            activation_state,
             seat,
         };
         let handle = state.loop_handle.clone();

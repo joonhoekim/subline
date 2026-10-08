@@ -236,4 +236,38 @@ impl Subline {
     }
 }
 
+impl smithay::wayland::xdg_activation::XdgActivationHandler for Subline {
+    fn activation_state(&mut self) -> &mut smithay::wayland::xdg_activation::XdgActivationState {
+        &mut self.activation_state
+    }
+
+    /// An app asks for one of its windows to come forward (a link opened elsewhere, a
+    /// notification's action): it does, from a token at most ten seconds old.
+    fn request_activation(
+        &mut self,
+        _token: smithay::wayland::xdg_activation::XdgActivationToken,
+        data: smithay::wayland::xdg_activation::XdgActivationTokenData,
+        surface: WlSurface,
+    ) {
+        if data.timestamp.elapsed() > std::time::Duration::from_secs(10) {
+            return;
+        }
+        let Some(window) = self.window_for_surface(&surface) else { return };
+        let target = match parent_of_window(&window).and_then(|p| self.window_for_surface(&p)) {
+            Some(parent) => parent,
+            None => window,
+        };
+        if self.ribbon.focus_window(&target) {
+            self.set_view(subline_ipc::View::Ribbon);
+        } else if self.shell.view != subline_ipc::View::Ribbon {
+            self.set_view(subline_ipc::View::Ribbon);
+        }
+        self.relayout();
+    }
+}
+
+fn parent_of_window(window: &Window) -> Option<WlSurface> {
+    window.toplevel().and_then(|t| t.parent())
+}
+
 smithay::delegate_dispatch2!(Subline);
