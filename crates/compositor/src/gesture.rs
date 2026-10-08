@@ -243,6 +243,7 @@ impl Subline {
         let osk = self.osk.is_moving();
         self.osk.tick(now);
         self.shell.panel.tick(now);
+        self.home.tick(now);
         let moving = (self.motion.0.is_moving(), self.motion.1.is_moving());
         self.motion.0.tick(now, SETTLED_PX);
         self.motion.1.tick(now, SETTLED_PX);

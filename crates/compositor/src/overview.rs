@@ -31,14 +31,25 @@ impl Subline {
                 let Some(mut touch) = self.shell_touch.take().filter(|t| t.slot == slot) else { return };
                 touch.last = pos;
                 let d = pos - touch.start;
+                let home = self.shell.view == View::Home;
                 if touch.axis.is_none() && d.x.hypot(d.y) > self.px_per_mm() * self.recognizer.config.move_threshold_mm {
                     let axis = if d.x.abs() >= d.y.abs() { Axis::Horizontal } else { Axis::Vertical };
-                    let motion = self.motion_mut(axis);
-                    touch.base = motion.value(Instant::now());
-                    *motion = Motion::Drag { offset: touch.base };
                     touch.axis = Some(axis);
+                    if home {
+                        touch.base = self.home_drag_begin();
+                    } else {
+                        let motion = self.motion_mut(axis);
+                        touch.base = motion.value(Instant::now());
+                        *motion = Motion::Drag { offset: touch.base };
+                    }
                 }
-                if let Some(axis) = touch.axis {
+                // Home scrolls up and down; sideways it stays put.
+                if home {
+                    if touch.axis == Some(Axis::Vertical) {
+                        touch.velocity.push(t_us, d.y);
+                        self.home_drag(touch.base, d.y);
+                    }
+                } else if let Some(axis) = touch.axis {
                     let along = along(axis, d) / self.camera.zoom(Instant::now());
                     touch.velocity.push(t_us, along);
                     if let Motion::Drag { offset } = self.motion_mut(axis) {
@@ -52,6 +63,8 @@ impl Subline {
                 let Some(touch) = self.shell_touch.take().filter(|t| t.slot == slot) else { return };
                 match touch.axis {
                     None => self.shell_tap(touch.last),
+                    Some(Axis::Vertical) if self.shell.view == View::Home => self.home_drag_end(touch.velocity.velocity()),
+                    Some(_) if self.shell.view == View::Home => {}
                     Some(axis) => self.shell_pan_end(axis, &touch),
                 }
             }
@@ -66,7 +79,13 @@ impl Subline {
         {
             self.ribbon.focus_window(&window);
         }
-        // TODO(P6): home has nothing to tap yet, so any tap there returns to the ribbon.
+        if self.shell.view == View::Home
+            && let Some(app) = self.home_app_at(pos)
+        {
+            self.home_launch(app);
+            return;
+        }
+        // A tap beside the apps goes back to work.
         self.set_view(View::Ribbon);
         self.relayout();
     }

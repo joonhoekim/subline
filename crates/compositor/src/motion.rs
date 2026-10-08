@@ -3,8 +3,9 @@ use std::time::Instant;
 use subline_gesture::Spring;
 
 /// Visual offset of the ribbon from its settled layout along one axis, in logical pixels.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 pub enum Motion {
+    #[default]
     Still,
     Drag { offset: f64 },
     Spring { spring: Spring, start: Instant },

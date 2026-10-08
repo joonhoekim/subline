@@ -92,6 +92,7 @@ pub struct Subline {
     pub shell_touch: Option<crate::overview::ShellTouch>,
     pub dock: crate::dock::Dock,
     pub strip: crate::strip::Strip,
+    pub home: crate::home::Home,
     pub icons: crate::icons::Icons,
     pub text_inputs: crate::text_input::TextInputs,
     pub osk: crate::osk::Osk,
@@ -171,6 +172,7 @@ impl Subline {
             shell_touch: None,
             dock: Default::default(),
             strip: Default::default(),
+            home: Default::default(),
             icons: Default::default(),
             text_inputs: Default::default(),
             osk: Default::default(),
@@ -231,6 +233,7 @@ impl Subline {
             || self.camera.is_moving()
             || self.osk.is_moving()
             || self.shell.panel.is_moving()
+            || self.home.is_moving()
     }
 
     pub fn keyboard(&self) -> KeyboardHandle<Self> {

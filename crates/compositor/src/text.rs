@@ -36,7 +36,13 @@ pub struct Label {
 impl Label {
     /// The label at `loc` (logical). The whole buffer is the source: it holds `scale` times the
     /// logical size in pixels, and leaving `src` out would crop it to its top-left part.
-    pub fn element<R>(&self, renderer: &mut R, loc: Point<i32, Logical>, scale: f64) -> Option<MemoryRenderBufferRenderElement<R>>
+    pub fn element<R>(
+        &self,
+        renderer: &mut R,
+        loc: Point<i32, Logical>,
+        scale: f64,
+        alpha: f32,
+    ) -> Option<MemoryRenderBufferRenderElement<R>>
     where
         R: Renderer + ImportMem,
         R::TextureId: Clone + Send + 'static,
@@ -46,7 +52,7 @@ impl Label {
             renderer,
             loc.to_f64().to_physical(scale),
             &self.buffer,
-            None,
+            Some(alpha),
             Some(src),
             Some(self.size),
             Kind::Unspecified,

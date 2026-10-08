@@ -148,7 +148,7 @@ impl Strip {
     }
 }
 
-fn clock() -> String {
+pub fn clock() -> String {
     // Safety: localtime_r only writes the tm we pass it.
     unsafe {
         let now = libc::time(std::ptr::null_mut());
@@ -389,7 +389,7 @@ impl Subline {
             let app_id = ipc_window(&icon.window).app_id;
             let px = (ICON as f64 * scale).round() as u32;
             match app_id.as_deref().and_then(|id| self.icons.get(id, px)) {
-                Some(i) => elements.extend(i.element(renderer, icon.rect, scale).map(ShellElement::Memory)),
+                Some(i) => elements.extend(i.element(renderer, icon.rect, scale, 1.0).map(ShellElement::Memory)),
                 None => solids.push((icon.rect, crate::dock::app_color(app_id.as_deref()))),
             }
             if icon.focused {
@@ -463,14 +463,14 @@ impl Subline {
         let mut shape_elements = Vec::new();
         for ((rect, radius, color), slot) in shapes.into_iter().zip(strip.shapes.iter_mut()) {
             crate::text::rounded(slot, rect.size, radius, color, scale);
-            shape_elements.extend(slot.as_ref().unwrap().element(renderer, rect.loc, scale).map(ShellElement::Memory));
+            shape_elements.extend(slot.as_ref().unwrap().element(renderer, rect.loc, scale, 1.0).map(ShellElement::Memory));
         }
         solids.push((Rectangle::new(view.loc, (view.size.w, STRIP_H).into()), STRIP_BG));
 
         // The strip first, so a panel coming out slides from under it; the panels below.
         let (strip_labels, panel_labels) = labels.split_at(1);
         for (label, loc) in strip_labels {
-            elements.extend(label.element(renderer, *loc, scale).map(ShellElement::Memory));
+            elements.extend(label.element(renderer, *loc, scale, 1.0).map(ShellElement::Memory));
         }
         strip.solids.resize_with(solids.len(), || SolidColorBuffer::new((1, 1), [0.0; 4]));
         for ((rect, color), buffer) in solids.into_iter().zip(strip.solids.iter_mut()) {
@@ -484,7 +484,7 @@ impl Subline {
             )));
         }
         for (label, loc) in panel_labels {
-            elements.extend(label.element(renderer, *loc, scale).map(ShellElement::Memory));
+            elements.extend(label.element(renderer, *loc, scale, 1.0).map(ShellElement::Memory));
         }
         elements.extend(shape_elements);
         elements

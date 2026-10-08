@@ -596,7 +596,7 @@ impl Subline {
             self.strip.text_mut().label(slot, &text, font, KEY_TEXT, scale);
             let label = slot.as_ref().unwrap();
             let loc = center - Point::from((label.size.w / 2, label.size.h / 2));
-            elements.extend(label.element(renderer, loc, scale).map(ShellElement::Memory));
+            elements.extend(label.element(renderer, loc, scale, 1.0).map(ShellElement::Memory));
         }
         self.osk.solids.resize_with(solids.len(), || SolidColorBuffer::new((1, 1), [0.0; 4]));
         for ((r, color), buffer) in solids.into_iter().zip(self.osk.solids.iter_mut()) {

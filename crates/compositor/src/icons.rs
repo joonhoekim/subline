@@ -29,7 +29,13 @@ pub struct Icon {
 }
 
 impl Icon {
-    pub fn element<R>(&self, renderer: &mut R, rect: Rectangle<i32, Logical>, scale: f64) -> Option<MemoryRenderBufferRenderElement<R>>
+    pub fn element<R>(
+        &self,
+        renderer: &mut R,
+        rect: Rectangle<i32, Logical>,
+        scale: f64,
+        alpha: f32,
+    ) -> Option<MemoryRenderBufferRenderElement<R>>
     where
         R: Renderer + ImportMem,
         R::TextureId: Clone + Send + 'static,
@@ -39,7 +45,7 @@ impl Icon {
             renderer,
             rect.loc.to_f64().to_physical(scale),
             &self.buffer,
-            None,
+            Some(alpha),
             Some(src),
             Some(rect.size),
             Kind::Unspecified,
@@ -48,27 +54,34 @@ impl Icon {
     }
 }
 
-/// Loaded once per app_id and size; an app without an icon is remembered as such.
+/// Loaded once per icon and size; a name without an icon is remembered as such.
 #[derive(Default)]
 pub struct Icons {
+    names: HashMap<String, String>,
     loaded: HashMap<(String, u32), Option<Icon>>,
 }
 
 impl Icons {
-    /// The icon for `app_id`, rasterized for `px` device pixels.
+    /// The icon for a window's `app_id`, rasterized for `px` device pixels.
     pub fn get(&mut self, app_id: &str, px: u32) -> Option<&Icon> {
+        let name = self.names.entry(app_id.to_owned()).or_insert_with(|| icon_name(app_id).unwrap_or_else(|| app_id.to_owned())).clone();
+        self.named(&name, px)
+    }
+
+    /// The icon a .desktop entry's Icon key names (a theme name or a path).
+    pub fn named(&mut self, name: &str, px: u32) -> Option<&Icon> {
         self.loaded
-            .entry((app_id.to_owned(), px))
+            .entry((name.to_owned(), px))
             .or_insert_with(|| {
-                let path = icon_path(app_id);
-                tracing::debug!(app_id, ?path, "icon");
+                let path = icon_path(name);
+                tracing::debug!(name, ?path, "icon");
                 load(&path?, px)
             })
             .as_ref()
     }
 }
 
-fn data_dirs() -> Vec<PathBuf> {
+pub fn data_dirs() -> Vec<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
     let mut dirs = vec![std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".local/share"))];
     let system = std::env::var("XDG_DATA_DIRS").ok().filter(|s| !s.is_empty());
@@ -95,7 +108,7 @@ fn icon_name(app_id: &str) -> Option<String> {
     entry.and_then(|p| desktop_key(&p, "Icon"))
 }
 
-fn desktop_key(path: &Path, key: &str) -> Option<String> {
+pub fn desktop_key(path: &Path, key: &str) -> Option<String> {
     let text = fs::read_to_string(path).ok()?;
     let mut in_entry = false;
     for line in text.lines() {
@@ -109,9 +122,8 @@ fn desktop_key(path: &Path, key: &str) -> Option<String> {
     None
 }
 
-fn icon_path(app_id: &str) -> Option<PathBuf> {
-    let name = icon_name(app_id).unwrap_or_else(|| app_id.to_owned());
-    if Path::new(&name).is_absolute() {
+fn icon_path(name: &str) -> Option<PathBuf> {
+    if Path::new(name).is_absolute() {
         return Some(PathBuf::from(name)).filter(|p| p.is_file());
     }
     let bases: Vec<PathBuf> = data_dirs().into_iter().map(|d| d.join("icons")).collect();

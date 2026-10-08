@@ -128,7 +128,7 @@ impl Subline {
             let app_id = ipc_window(window).app_id;
             let px = (rect.size.w as f64 * scale).round() as u32;
             match app_id.as_deref().and_then(|id| self.icons.get(id, px)) {
-                Some(icon) => elements.extend(icon.element(renderer, *rect, scale).map(ShellElement::Memory)),
+                Some(icon) => elements.extend(icon.element(renderer, *rect, scale, 1.0).map(ShellElement::Memory)),
                 None => rects.push((*rect, app_color(app_id.as_deref()))),
             }
         }
