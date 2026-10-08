@@ -27,6 +27,7 @@
 - Smithay에 의존하지 않는 크레이트(gesture, hangul, osk-layout, config)는 백엔드 없이 `cargo test`로 검증한다.
 - 기기에서는 greetd 로그인 화면(tuigreet, VT 7)에서 subline 세션으로 들어간다(`tools/session/install.sh`로 설치, `disable`로 GDM 복귀).
   release 빌드를 고친 뒤 `tools/session/install.sh`로 바이너리를 바꾸고, 사람에게 Ctrl+Alt+Backspace 후 다시 로그인해 달라고 한다.
+  greetd 설정(로그인 화면)을 바꿨으면 사용자 세션을 먼저 끝내고(`loginctl terminate-session <id>`) greetd를 다시 시작한다. 세션이 살아 있는 채로 restart하면 그 세션을 맡은 옛 greetd 프로세스가 남아, 세션이 끝날 때 옛 설정의 로그인 화면을 하나 더 띄운다.
   로그인 없이 빨리 돌려 볼 때는 `tools/drm.sh start|restart|stop`을 쓴다(디스플레이 매니저를 내리고 seatd로 실행. 이때는 로그인 세션이 아니라 센서를 쓰려면 `tools/polkit` 규칙이 필요하다).
   디스플레이 매니저를 내리기 전에 nautice 소리가 끝났는지 확인한다(재생 중 세션이 바뀌면 오디오가 멈출 수 있다).
 - 참고 레포는 `external/`에 있다([external/README.md](external/README.md)). 기기·커널 배경 자료는 `~/y705`(y705 레포의 읽기 전용 사본.
