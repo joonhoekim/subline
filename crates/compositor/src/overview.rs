@@ -98,9 +98,9 @@ struct Toss {
 #[derive(Debug, Default)]
 pub struct Overview {
     tossed: Vec<Toss>,
-    /// A workspace close button let go too soon shows how it works until then: the workspace
-    /// is the one holding the window.
-    hint: Option<(Window, Instant)>,
+    /// A workspace close button let go too soon keeps its hold pill until then, the fill going
+    /// back: the workspace is the one holding the window.
+    hint: Option<(Window, Instant, Slide)>,
 }
 
 impl Subline {
@@ -209,11 +209,13 @@ impl Subline {
             Target::Tile(window) => {
                 self.ribbon.focus_window(&window);
             }
-            Target::WorkspaceClose { windows, done, .. } => {
+            Target::WorkspaceClose { windows, at, done } => {
                 if !done && let Some(window) = windows.first() {
-                    let until = Instant::now() + HINT_TIME;
-                    self.overview.hint = Some((window.clone(), until));
-                    self.wake_at(until);
+                    let now = Instant::now();
+                    let mut fill = Slide::at(hold_fraction(at, now));
+                    fill.go(0.0, 0.0, now, self.recognizer.config.spring_omega);
+                    self.overview.hint = Some((window.clone(), now + HINT_TIME, fill));
+                    self.wake_at(now + HINT_TIME);
                 }
                 return;
             }
@@ -331,7 +333,7 @@ impl Subline {
             _ => None,
         };
         let windows: Vec<Window> = self.ribbon.windows().cloned().collect();
-        if self.overview.hint.as_ref().is_some_and(|(w, until)| *until <= now || !windows.contains(w)) {
+        if self.overview.hint.as_ref().is_some_and(|(w, until, _)| *until <= now || !windows.contains(w)) {
             self.overview.hint = None;
         }
         self.overview.tossed.retain_mut(|toss| {
@@ -348,16 +350,16 @@ impl Subline {
     }
 
     pub fn overview_animating(&self) -> bool {
-        self.overview.tossed.iter().any(|t| t.y.motion.is_moving() || t.back_at.is_some()) || self.workspace_close_progress().is_some_and(|p| p < 1.0)
+        self.overview.tossed.iter().any(|t| t.y.motion.is_moving() || t.back_at.is_some())
+            || self.workspace_close_progress().is_some_and(|p| p < 1.0)
+            || self.overview.hint.as_ref().is_some_and(|(_, _, fill)| fill.motion.is_moving())
     }
 
     /// How far along the press on a workspace's close button is, 0 to 1, if one is held.
     fn workspace_close_progress(&self) -> Option<f64> {
         match &self.shell_touch {
             Some(ShellTouch { target: Target::WorkspaceClose { done: true, .. }, .. }) => Some(1.0),
-            Some(ShellTouch { target: Target::WorkspaceClose { at, .. }, .. }) => {
-                Some((self.frame.saturating_duration_since(*at).as_secs_f64() / LONG_PRESS.as_secs_f64()).min(1.0))
-            }
+            Some(ShellTouch { target: Target::WorkspaceClose { at, .. }, .. }) => Some(hold_fraction(*at, self.frame)),
             _ => None,
         }
     }
@@ -443,28 +445,30 @@ impl Subline {
         let screen = view.to_f64();
         let mut elements = Vec::new();
         let progress = self.workspace_close_progress();
-        let hint = self.overview.hint.as_ref().map(|(w, _)| w.clone());
+        let hint = self.overview.hint.as_ref().map(|(w, _, fill)| (w.clone(), fill.value(self.frame)));
         for mark in self.workspace_marks() {
             let circle = mark.close.to_i32_round();
             let held = progress.filter(|_| matches!(&self.shell_touch, Some(ShellTouch { target: Target::WorkspaceClose { windows, .. }, .. }) if *windows == mark.windows));
-            if hint.as_ref().is_some_and(|w| mark.windows.contains(w)) {
+            let hinted = hint.as_ref().filter(|(w, _)| mark.windows.contains(w)).map(|(_, fill)| *fill);
+            // Beside the button rather than in it, where the finger would hide it; it fills from
+            // the left as the press holds.
+            if let Some(p) = held.or(hinted) {
                 let text = self.paint.label("길게 누르기", HINT_FONT, WHITE, scale);
-                let size: Size<i32, Logical> = (text.size.w + 16, text.size.h + 8).into();
-                let at = Point::from((circle.loc.x + circle.size.w + 8, circle.loc.y + (circle.size.h - size.h) / 2));
-                elements.extend(text.element(renderer, at + Point::from((8, 4)), scale, alpha).map(ShellElement::Memory));
+                let size: Size<i32, Logical> = (text.size.w + 24, text.size.h + 12).into();
+                let at = Point::from((circle.loc.x + circle.size.w + 16, circle.loc.y + (circle.size.h - size.h) / 2));
+                let text_at = at + Point::from(((size.w - text.size.w) / 2, (size.h - text.size.h) / 2));
+                elements.extend(text.element(renderer, text_at, scale, alpha).map(ShellElement::Memory));
+                let w = (size.w as f64 * p.clamp(0.0, 1.0)).round() as i32;
+                if w > 0 {
+                    let fill = self.paint.rounded((w, size.h).into(), (size.h / 2).min(w / 2), CLOSING, scale);
+                    elements.extend(fill.element(renderer, at, scale, alpha).map(ShellElement::Memory));
+                }
                 let bg = self.paint.rounded(size, size.h / 2, RAISED_BG, scale);
                 elements.extend(bg.element(renderer, at, scale, alpha).map(ShellElement::Memory));
             }
             let cross = self.paint.label("×", CLOSE_FONT + 4.0, WHITE, scale);
             let loc = circle.loc + Point::from(((circle.size.w - cross.size.w) / 2, (circle.size.h - cross.size.h) / 2));
             elements.extend(cross.element(renderer, loc, scale, alpha).map(ShellElement::Memory));
-            // The hold fills the button from its middle out.
-            if let Some(p) = held.filter(|p| *p > 0.0) {
-                let d = ((WS_CLOSE_D as f64 * p).round() as i32).max(1);
-                let inset = (WS_CLOSE_D - d) / 2;
-                let fill = self.paint.rounded((d, d).into(), d / 2, CLOSING, scale);
-                elements.extend(fill.element(renderer, circle.loc + Point::from((inset, inset)), scale, alpha).map(ShellElement::Memory));
-            }
             let disc = self.paint.rounded(circle.size, WS_CLOSE_D / 2, RAISED_BG, scale);
             elements.extend(disc.element(renderer, circle.loc, scale, alpha).map(ShellElement::Memory));
             let title = self.paint.fit(&mark.title, WS_FONT, WS_PILL_W - 2 * WS_PAD);
@@ -516,6 +520,11 @@ impl Subline {
         }
         elements
     }
+}
+
+/// How far along a press that began at `at` is toward closing a workspace, 0 to 1.
+fn hold_fraction(at: Instant, now: Instant) -> f64 {
+    (now.saturating_duration_since(at).as_secs_f64() / LONG_PRESS.as_secs_f64()).min(1.0)
 }
 
 /// `rect` grown evenly to at least `side` square.
