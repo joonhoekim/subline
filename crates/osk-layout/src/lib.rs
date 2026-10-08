@@ -128,20 +128,30 @@ pub mod code {
     pub const LEFTMETA: u32 = 125;
 }
 
+/// US layout rows: plain, shifted, evdev code of the first key.
+const US_ROWS: [(&str, &str, u32); 4] = [
+    ("1234567890-=", "!@#$%^&*()_+", 2),
+    ("qwertyuiop[]", "QWERTYUIOP{}", 16),
+    ("asdfghjkl;'`", "ASDFGHJKL:\"~", 30),
+    ("\\zxcvbnm,./", "|ZXCVBNM<>?", 43),
+];
+
 /// The key that types `c` on a US layout, and whether it needs Shift.
 pub fn us_key(c: char) -> Option<(u32, bool)> {
-    const ROWS: [(&str, &str, u32); 4] = [
-        ("1234567890-=", "!@#$%^&*()_+", 2),
-        ("qwertyuiop[]", "QWERTYUIOP{}", 16),
-        ("asdfghjkl;'`", "ASDFGHJKL:\"~", 30),
-        ("\\zxcvbnm,./", "|ZXCVBNM<>?", 43),
-    ];
     if c == ' ' {
         return Some((code::SPACE, false));
     }
-    ROWS.iter().find_map(|(plain, shifted, first)| {
+    US_ROWS.iter().find_map(|(plain, shifted, first)| {
         let at = |s: &str| s.chars().position(|k| k == c).map(|i| first + i as u32);
         at(plain).map(|k| (k, false)).or_else(|| at(shifted).map(|k| (k, true)))
+    })
+}
+
+/// What key `code` types on a US layout, by position, whatever the active keymap says.
+pub fn us_char(code: u32, shift: bool) -> Option<char> {
+    US_ROWS.iter().find_map(|(plain, shifted, first)| {
+        let i = code.checked_sub(*first)? as usize;
+        (if shift { shifted } else { plain }).chars().nth(i)
     })
 }
 
@@ -408,6 +418,9 @@ mod tests {
         assert_eq!(us_key('~'), Some((41, true)));
         assert_eq!(us_key('\\'), Some((43, false)));
         assert_eq!(us_key('ㅊ'), None);
+        assert_eq!(us_char(46, false), Some('c'));
+        assert_eq!(us_char(16, true), Some('Q'));
+        assert_eq!(us_char(1, false), None);
     }
 
     #[test]

@@ -106,7 +106,9 @@ impl Subline {
 
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(&dh, "seat0");
-        seat.add_keyboard(Default::default(), 200, 25).unwrap();
+        // Right Alt is 한/영, as on Korean keyboards (8장) [잠정].
+        let xkb = smithay::input::keyboard::XkbConfig { options: Some("korean:ralt_hangul".into()), ..Default::default() };
+        seat.add_keyboard(xkb, 200, 25).unwrap();
         seat.add_pointer();
         seat.add_touch();
 

@@ -35,6 +35,7 @@ impl Subline {
             InputEvent::PointerButton { event } => {
                 let pointer = self.seat.get_pointer().unwrap();
                 if event.state() == ButtonState::Pressed && !pointer.is_grabbed() {
+                    self.compose_flush();
                     self.focus_at(pointer.current_location());
                 }
                 pointer.button(
@@ -97,11 +98,12 @@ impl Subline {
     }
 
     fn on_key<I: InputBackend>(&mut self, event: I::KeyboardKeyEvent) {
-        self.key_input(event.key_code(), event.state(), event.time());
+        self.key_input(event.key_code(), event.state(), event.time(), true);
     }
 
-    /// Physical and on-screen keys alike: shell shortcuts first, the rest to the focused app (9장).
-    pub fn key_input(&mut self, keycode: Keycode, key_state: KeyState, time: InputTime) {
+    /// Physical and on-screen keys alike: shell shortcuts first, then (for physical keys,
+    /// `compose`) Hangul composition, the rest to the focused app (8장, 9장).
+    pub fn key_input(&mut self, keycode: Keycode, key_state: KeyState, time: InputTime, compose: bool) {
         let code = keycode.raw();
         let pressed = key_state == KeyState::Pressed;
         let action = self.keyboard().input(
@@ -123,6 +125,10 @@ impl Subline {
                     Some(action) => {
                         state.suppressed_keys.push(code);
                         FilterResult::Intercept(Some(action))
+                    }
+                    None if compose && state.compose_key(code.saturating_sub(8), mods, keysym.modified_sym()) => {
+                        state.suppressed_keys.push(code);
+                        FilterResult::Intercept(None)
                     }
                     None => FilterResult::Forward,
                 }
@@ -154,6 +160,7 @@ impl Subline {
                 let Some(pos) = self.denormalized(x, y) else {
                     return;
                 };
+                self.compose_flush();
                 self.focus_at(pos);
                 let under = self.surface_under(pos);
                 touch.down(

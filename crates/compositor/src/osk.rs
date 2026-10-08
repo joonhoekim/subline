@@ -13,12 +13,12 @@ use smithay::{
             },
         },
     },
-    input::keyboard::Keycode,
+    input::keyboard::{Keycode, Keysym, ModifiersState},
     utils::{Logical, Point, Rectangle},
 };
 use subline_gesture::TouchEvent;
 use subline_hangul::Automaton;
-use subline_osk_layout::{Action, Form, Key, Latch, Layer, Modifiers, code, hit, layout, us_key};
+use subline_osk_layout::{Action, Form, Key, Latch, Layer, Modifiers, code, hit, layout, us_char, us_key};
 
 use crate::{motion::Motion, render::ShellElement, state::Subline, text::Label};
 
@@ -219,13 +219,57 @@ impl Subline {
     /// Keyboard focus moved: finish the syllable being composed where it was typed.
     pub fn text_input_focus(&mut self, surface: Option<smithay::reexports::wayland_server::protocol::wl_surface::WlSurface>) {
         if self.text_inputs.focus() != surface.as_ref() {
-            let rest = self.osk.automaton.flush();
-            if !rest.is_empty() {
-                self.text_inputs.send(&rest, "");
-            }
+            self.compose_flush();
         }
         self.text_inputs.set_focus(surface);
         self.osk_aim();
+    }
+
+    /// Finishes the syllable being composed where it was typed: before focus moves, and before a
+    /// click or tap that may move the cursor.
+    pub fn compose_flush(&mut self) {
+        let rest = self.osk.automaton.flush();
+        if !rest.is_empty() {
+            self.text_inputs.send(&rest, "");
+        }
+    }
+
+    /// A physical key on its way to the app (8장): the OSK's Hangul state and automaton serve the
+    /// physical keyboard too, by key position. Returns whether the key was taken.
+    pub fn compose_key(&mut self, evdev: u32, mods: &ModifiersState, sym: Keysym) -> bool {
+        if sym == Keysym::Hangul {
+            self.compose_flush();
+            let osk = &mut self.osk;
+            osk.hangul = !osk.hangul;
+            osk.layer = osk.base_layer();
+            osk.symbols_locked = false;
+            return true;
+        }
+        const MODIFIERS: [u32; 9] = [29, 42, 54, 56, 58, 97, 100, 125, 126];
+        if MODIFIERS.contains(&evdev) || self.text_inputs.active().is_none() {
+            return false;
+        }
+        let letter = us_char(evdev, mods.shift).filter(|c| c.is_ascii_alphabetic());
+        match letter {
+            Some(c) if self.osk.hangul && !(mods.ctrl || mods.alt || mods.logo) => {
+                let step = self.osk.automaton.key(c);
+                let mut commit = step.commit;
+                if !step.consumed {
+                    commit.push(c);
+                }
+                self.text_inputs.send(&commit, &step.preedit);
+                true
+            }
+            _ if evdev == code::BACKSPACE && !self.osk.automaton.is_empty() && !(mods.ctrl || mods.alt) => {
+                let preedit = self.osk.automaton.backspace().preedit;
+                self.text_inputs.send("", &preedit);
+                true
+            }
+            _ => {
+                self.compose_flush();
+                false
+            }
+        }
     }
 
     /// `from_side`: called by the right-edge swipe, so it slides in and out sideways.
@@ -456,7 +500,7 @@ impl Subline {
 
     fn osk_send(&mut self, evdev: u32, state: KeyState) {
         let time = self.start_time.elapsed().as_micros() as u64;
-        self.key_input(Keycode::new(evdev + 8), state, InputTime::from_micros(time));
+        self.key_input(Keycode::new(evdev + 8), state, InputTime::from_micros(time), false);
     }
 
     pub fn osk_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
