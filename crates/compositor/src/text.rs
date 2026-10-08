@@ -108,3 +108,32 @@ impl Text {
         *slot = Some(Label { key, buffer, pixels: (width, height), size: logical });
     }
 }
+
+/// A filled rounded rectangle (`radius` and `size` logical, `color` premultiplied RGBA), redrawn
+/// only when one of them or the scale changes.
+pub fn rounded(slot: &mut Option<Label>, size: Size<i32, Logical>, radius: i32, color: [u8; 4], scale: f64) {
+    let key = (format!("rounded {}x{} r{radius}", size.w, size.h), u32::from_le_bytes(color), (scale * 100.0) as u64);
+    if slot.as_ref().is_some_and(|l| l.key == key) {
+        return;
+    }
+    let (w, h) = (((size.w as f64 * scale).round() as i32).max(1), ((size.h as f64 * scale).round() as i32).max(1));
+    let r = (radius as f64 * scale).min(w.min(h) as f64 / 2.0);
+    let mut pixels = vec![0u8; (w * h * 4) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            // Distance outside the corner circle, antialiased over one pixel.
+            let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);
+            let dx = (r - px).max(px - (w as f64 - r)).max(0.0);
+            let dy = (r - py).max(py - (h as f64 - r)).max(0.0);
+            let coverage = (r + 0.5 - dx.hypot(dy)).clamp(0.0, 1.0);
+            if coverage == 0.0 {
+                continue;
+            }
+            let i = ((y * w + x) * 4) as usize;
+            let [cr, cg, cb, ca] = color.map(|c| (c as f64 * coverage).round() as u8);
+            pixels[i..i + 4].copy_from_slice(&[cb, cg, cr, ca]);
+        }
+    }
+    let buffer = MemoryRenderBuffer::from_slice(&pixels, Fourcc::Argb8888, (w, h), 1, Transform::Normal, None);
+    *slot = Some(Label { key, buffer, pixels: (w, h), size });
+}

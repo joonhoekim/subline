@@ -12,7 +12,7 @@ use smithay::{
             solid::{SolidColorBuffer, SolidColorRenderElement},
         },
     },
-    utils::{Logical, Point, Rectangle, Size},
+    utils::{Logical, Point, Rectangle},
 };
 
 use crate::{
@@ -31,10 +31,56 @@ const WHITE: [u8; 4] = [235, 235, 235, 255];
 const DIM: [u8; 4] = [170, 170, 170, 255];
 const STRIP_BG: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 // Premultiplied alpha.
-const PANEL_BG: [f32; 4] = [0.13, 0.14, 0.16, 0.97];
-const TOGGLE_BG: [f32; 4] = [0.24, 0.25, 0.28, 1.0];
-const TOGGLES: [&str; 4] = ["Wi-Fi", "밝기", "회전 잠금", "키보드"];
-const TOGGLE: (i32, i32) = (112, 64);
+const PANEL_BG: [u8; 4] = [33, 36, 41, 247];
+const PANEL_RADIUS: i32 = 20;
+const PILL_OFF: [u8; 4] = [56, 59, 66, 255];
+const PILL_ON: [u8; 4] = [53, 132, 228, 255];
+const TRACK: [u8; 4] = [70, 72, 78, 255];
+const KNOB: [u8; 4] = [235, 235, 235, 255];
+/// Control center: GNOME's quick settings in shape, dropping from the top right (5장).
+const CC_W: i32 = 360;
+const CC_MARGIN: i32 = 8;
+const PILL_H: i32 = 48;
+const PILL_GAP: i32 = 10;
+const HEADER_H: i32 = 28;
+const SLIDER_H: i32 = 36;
+const KNOB_D: i32 = 20;
+const TOGGLES: [&str; 6] = ["Wi-Fi", "블루투스", "회전 잠금", "키보드", "방해 금지", "절전"];
+const KEYBOARD_TOGGLE: usize = 3;
+const SLIDERS: [&str; 2] = ["밝기", "음량"];
+
+struct ControlCenterLayout {
+    header: Point<i32, Logical>,
+    pills: Vec<Rectangle<i32, Logical>>,
+    /// Label position and track for each slider.
+    sliders: Vec<(Point<i32, Logical>, Rectangle<i32, Logical>)>,
+}
+
+fn control_center_layout(panel: Rectangle<i32, Logical>) -> ControlCenterLayout {
+    let inner_x = panel.loc.x + PAD;
+    let inner_w = panel.size.w - 2 * PAD;
+    let pill_w = (inner_w - PILL_GAP) / 2;
+    let pills_y = panel.loc.y + PAD + HEADER_H + PILL_GAP;
+    let pills = (0..TOGGLES.len() as i32)
+        .map(|i| Rectangle::new((inner_x + (i % 2) * (pill_w + PILL_GAP), pills_y + (i / 2) * (PILL_H + PILL_GAP)).into(), (pill_w, PILL_H).into()))
+        .collect();
+    let sliders_y = pills_y + 3 * (PILL_H + PILL_GAP) + PILL_GAP / 2;
+    let sliders = (0..SLIDERS.len() as i32)
+        .map(|i| {
+            let y = sliders_y + i * SLIDER_H;
+            let track = Rectangle::new((inner_x + 56, y + SLIDER_H / 2 - 3).into(), (inner_w - 56 - KNOB_D / 2, 6).into());
+            ((inner_x, y).into(), track)
+        })
+        .collect();
+    ControlCenterLayout { header: (inner_x, panel.loc.y + PAD).into(), pills, sliders }
+}
+
+/// Backlight brightness as a fraction.
+fn brightness() -> Option<f64> {
+    let dir = fs::read_dir("/sys/class/backlight").ok()?.filter_map(Result::ok).next()?.path();
+    let read = |name: &str| fs::read_to_string(dir.join(name)).ok()?.trim().parse::<f64>().ok();
+    Some(read("brightness")? / read("max_brightness")?.max(1.0))
+}
 const ICON: i32 = 20;
 const ICON_GAP: i32 = 8;
 /// Behind the columns on screen, and under the focused one.
@@ -66,8 +112,10 @@ pub struct StripIcon {
 pub struct Strip {
     text: Text,
     status: Option<Label>,
-    toggles: [Option<Label>; 4],
-    notifications: Option<Label>,
+    /// Control center and notification panel text, by content.
+    panel_labels: std::collections::HashMap<String, Option<Label>>,
+    /// Their rounded shapes, in drawing order.
+    shapes: Vec<Option<Label>>,
     solids: Vec<SolidColorBuffer>,
     battery: Option<u8>,
     wifi: bool,
@@ -213,7 +261,7 @@ impl Subline {
         }
         let view = self.space.outputs().next().and_then(|o| self.space.output_geometry(o))?;
         let w = NOTIFICATIONS_W.min(view.size.w - 2 * PAD);
-        let h = 2 * PAD + 2 * STRIP_H;
+        let h = 2 * PAD + 3 * STRIP_H;
         Some(Rectangle::new((view.loc.x + (view.size.w - w) / 2, view.loc.y + STRIP_H + PAD / 2).into(), (w, h).into()))
     }
 
@@ -222,9 +270,10 @@ impl Subline {
             return None;
         }
         let view = self.space.outputs().next().and_then(|o| self.space.output_geometry(o))?;
-        let w = (4 * TOGGLE.0 + 5 * PAD).min(view.size.w - 2 * PAD);
-        let h = TOGGLE.1 + 2 * PAD;
-        Some(Rectangle::new((view.loc.x + (view.size.w - w) / 2, view.loc.y + STRIP_H + PAD / 2).into(), (w, h).into()))
+        let w = CC_W.min(view.size.w - 2 * CC_MARGIN);
+        let h = 2 * PAD + HEADER_H + PILL_GAP + 3 * (PILL_H + PILL_GAP) + PILL_GAP / 2 + SLIDERS.len() as i32 * SLIDER_H;
+        let x = view.loc.x + view.size.w - CC_MARGIN - w;
+        Some(Rectangle::new((x, view.loc.y + STRIP_H + CC_MARGIN / 2).into(), (w, h).into()))
     }
 
     /// While control center or notifications are open one finger belongs to them; a touch
@@ -241,7 +290,7 @@ impl Subline {
             return;
         };
         // The keyboard tile calls up the OSK by hand (8장, for a physical keyboard session).
-        if control_center_tiles(panel).get(3).is_some_and(|t| t.to_f64().contains(pos)) {
+        if control_center_layout(panel).pills[KEYBOARD_TOGGLE].to_f64().contains(pos) {
             self.shell.control_center = false;
             self.osk_toggle_manual(false);
         }
@@ -258,6 +307,7 @@ impl Subline {
         };
         let cc = self.control_center_rect();
         let notes_panel = self.notifications_rect();
+        let osk_up = self.osk.is_up();
         let status = self.status_text();
         let strip = &mut self.strip;
         strip.text.label(&mut strip.status, &status, FONT, WHITE, scale);
@@ -302,28 +352,56 @@ impl Subline {
         let status_label = strip.status.as_ref().unwrap();
         labels.push((status_label, (layout.status.loc.x, center_y(status_label.size.h)).into()));
 
+        // Panels: text and knobs over fills over tracks and pills over the panel.
+        // (text, anchor, centered horizontally, centered vertically, color)
+        let mut texts: Vec<(String, Point<i32, Logical>, bool, bool, [u8; 4])> = Vec::new();
+        let mut shapes: Vec<(Rectangle<i32, Logical>, i32, [u8; 4])> = Vec::new();
         if let Some(panel) = cc {
-            for (slot, name) in strip.toggles.iter_mut().zip(TOGGLES) {
-                strip.text.label(slot, name, FONT, WHITE, scale);
+            let layout = control_center_layout(panel);
+            let battery = strip.battery.map(|b| format!("배터리 {b}%")).unwrap_or_default();
+            texts.push((battery, layout.header, false, false, WHITE));
+            let on = [strip.wifi, false, false, osk_up, false, false];
+            for ((rect, name), on) in layout.pills.iter().zip(TOGGLES).zip(on) {
+                texts.push((name.to_owned(), rect.loc + Point::from((PAD, rect.size.h / 2)), false, true, WHITE));
+                shapes.push((*rect, PILL_H / 2, if on { PILL_ON } else { PILL_OFF }));
             }
-            for (slot, tile) in strip.toggles.iter().zip(control_center_tiles(panel)) {
-                let label = slot.as_ref().unwrap();
-                labels.push((label, (tile.loc.x + (tile.size.w - label.size.w) / 2, tile.loc.y + (tile.size.h - label.size.h) / 2).into()));
-                solids.push((tile, TOGGLE_BG));
+            // TODO(P5): read and set the volume.
+            let values = [brightness().unwrap_or(0.5), 0.6];
+            for (((at, track), name), value) in layout.sliders.iter().zip(SLIDERS).zip(values) {
+                texts.push((name.to_owned(), *at + Point::from((0, SLIDER_H / 2)), false, true, DIM));
+                let fill_w = ((track.size.w as f64 * value).round() as i32).max(track.size.h);
+                let knob = Rectangle::new((track.loc.x + fill_w - KNOB_D / 2, track.loc.y + 3 - KNOB_D / 2).into(), (KNOB_D, KNOB_D).into());
+                shapes.push((knob, KNOB_D / 2, KNOB));
+                shapes.push((Rectangle::new(track.loc, (fill_w, track.size.h).into()), 3, PILL_ON));
+                shapes.push((*track, 3, TRACK));
             }
-            solids.push((panel, PANEL_BG));
+            shapes.push((panel, PANEL_RADIUS, PANEL_BG));
         }
         if let Some(panel) = notes_panel {
-            strip.text.label(&mut strip.notifications, "알림 없음", FONT, DIM, scale);
-            let notes = strip.notifications.as_ref().unwrap();
-            labels.push((notes, (panel.loc.x + (panel.size.w - notes.size.w) / 2, panel.loc.y + (panel.size.h - notes.size.h) / 2).into()));
-            solids.push((panel, PANEL_BG));
+            texts.push(("알림 없음".to_owned(), panel.loc + Point::from((panel.size.w / 2, panel.size.h / 2)), true, true, DIM));
+            shapes.push((panel, PANEL_RADIUS, PANEL_BG));
+        }
+        for (text, .., color) in &texts {
+            let slot = strip.panel_labels.entry(text.clone()).or_default();
+            strip.text.label(slot, text, FONT, *color, scale);
+        }
+        for (text, at, center_x, center_y, _) in &texts {
+            let label = strip.panel_labels[text].as_ref().unwrap();
+            let shift = Point::from((if *center_x { label.size.w / 2 } else { 0 }, if *center_y { label.size.h / 2 } else { 0 }));
+            labels.push((label, *at - shift));
+        }
+        strip.shapes.resize_with(shapes.len(), || None);
+        let mut shape_elements = Vec::new();
+        for ((rect, radius, color), slot) in shapes.into_iter().zip(strip.shapes.iter_mut()) {
+            crate::text::rounded(slot, rect.size, radius, color, scale);
+            shape_elements.extend(slot.as_ref().unwrap().element(renderer, rect.loc, scale).map(ShellElement::Memory));
         }
         solids.push((Rectangle::new(view.loc, (view.size.w, STRIP_H).into()), STRIP_BG));
 
         for (label, loc) in labels {
             elements.extend(label.element(renderer, loc, scale).map(ShellElement::Memory));
         }
+        elements.extend(shape_elements);
         strip.solids.resize_with(solids.len(), || SolidColorBuffer::new((1, 1), [0.0; 4]));
         for ((rect, color), buffer) in solids.into_iter().zip(strip.solids.iter_mut()) {
             buffer.update(rect.size, color);
@@ -337,11 +415,4 @@ impl Subline {
         }
         elements
     }
-}
-
-fn control_center_tiles(panel: Rectangle<i32, Logical>) -> Vec<Rectangle<i32, Logical>> {
-    let gap = (panel.size.w - 4 * TOGGLE.0) / 5;
-    (0..4)
-        .map(|i| Rectangle::new((panel.loc.x + gap + i * (TOGGLE.0 + gap), panel.loc.y + PAD).into(), Size::from(TOGGLE)))
-        .collect()
 }

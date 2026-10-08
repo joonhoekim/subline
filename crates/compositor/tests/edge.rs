@@ -63,8 +63,8 @@ fn control_center_closes_on_a_touch_outside() {
     let compositor = portrait();
     compositor.replay("edge-top-control-center.jsonl");
     assert!(compositor.state().control_center);
-    // The panel spans x 212..740, y 40..216 on a 952x1520 output.
-    compositor.replay_finger(&[(0, 0.5, 100.0 / 1520.0)]);
+    // The panel hangs from the top right: x 584..944 from y 36 on a 952x1520 output.
+    compositor.replay_finger(&[(0, 0.8, 100.0 / 1520.0)]);
     assert!(compositor.state().control_center, "a touch on the panel keeps it open");
     compositor.replay_finger(&[(0, 0.5, 0.6)]);
     assert!(!compositor.state().control_center);
