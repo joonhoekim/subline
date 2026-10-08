@@ -261,6 +261,14 @@ impl Subline {
         self.relayout();
     }
 
+    /// A physical keyboard is typing: the on-screen one stays down (8장).
+    pub fn osk_put_away(&mut self) {
+        self.osk.dismissed = true;
+        self.osk.manual = false;
+        self.osk_aim();
+        self.relayout();
+    }
+
     /// Brings the keyboard up wherever it was put away.
     pub fn osk_show(&mut self) {
         self.osk.dismissed = false;

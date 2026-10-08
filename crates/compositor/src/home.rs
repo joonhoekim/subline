@@ -5,9 +5,11 @@ use std::{collections::HashMap, time::Instant};
 
 use smithay::{
     backend::renderer::{ImportAll, ImportMem, Renderer},
+    input::keyboard::{Keysym, ModifiersState},
     utils::{Logical, Point, Rectangle},
 };
 use subline_gesture::{projected, rubber_band};
+use subline_ipc::View;
 
 use crate::{
     desktop::{self, Entry},
@@ -29,6 +31,7 @@ const SEARCH: (i32, i32) = (480, 44);
 const SEARCH_TOP: i32 = 106;
 const SEARCH_FONT: f32 = 16.0;
 const SEARCH_BG: [u8; 4] = [44, 47, 53, 255];
+const SELECTION: [u8; 4] = [53, 100, 170, 255];
 const PAD: i32 = 16;
 /// Room kept above the bottom edge and its handle.
 const BOTTOM: i32 = 40;
@@ -151,10 +154,7 @@ impl Subline {
     /// Returns whether the tap was the search's.
     pub fn home_search_tap(&mut self, pos: Point<f64, Logical>) -> bool {
         if self.search_box().is_some_and(|r| r.to_f64().contains(pos)) {
-            if self.field.is_none() {
-                self.field = Some(crate::field::Field::new(false));
-                self.home.scroll = 0.0;
-            }
+            self.home_search_start();
             self.osk_wake();
             return true;
         }
@@ -163,6 +163,28 @@ impl Subline {
             return true;
         }
         false
+    }
+
+    fn home_search_start(&mut self) {
+        if self.field.is_none() {
+            self.field = Some(crate::field::Field::new(false));
+            self.home.scroll = 0.0;
+        }
+    }
+
+    /// On home there is nothing else to type into: a physical key that types something starts
+    /// the search, with the on-screen keyboard left down. Returns whether it did.
+    pub fn home_type_to_search(&mut self, evdev: u32, mods: &ModifiersState, sym: Keysym) -> bool {
+        if self.greeter.is_some() || self.field.is_some() || self.shell.view != View::Home || mods.ctrl || mods.alt || mods.logo {
+            return false;
+        }
+        let letter = subline_osk_layout::us_char(evdev, false).is_some_and(|c| c.is_ascii_alphabetic());
+        if !(letter || sym.key_char().is_some_and(|c| c.is_alphanumeric())) {
+            return false;
+        }
+        self.home_search_start();
+        self.osk_put_away();
+        true
     }
 
     /// Search over: the box empties and the keyboard goes.
@@ -281,12 +303,20 @@ impl Subline {
         let mut search = Vec::new();
         if let Some(mut field) = self.search_box() {
             field.loc.y += rise;
+            let selected = self.field.as_ref().is_some_and(|f| f.selected);
             let (text, color) = match (&self.field, query.is_empty()) {
+                (Some(_), false) if selected => (query.clone(), WHITE),
                 (Some(_), false) => (format!("{query}|"), WHITE),
                 (Some(_), true) => ("|".to_owned(), WHITE),
                 (None, _) => ("앱 검색".to_owned(), DIM),
             };
-            texts.push((text, SEARCH_FONT, color, Point::from((center_x, field.loc.y + (field.size.h - SEARCH_FONT as i32 * 5 / 4) / 2))));
+            let top = field.loc.y + (field.size.h - SEARCH_FONT as i32 * 5 / 4) / 2;
+            if selected {
+                let w = self.paint.width(&text, SEARCH_FONT) + 8;
+                let mark = Rectangle::new((center_x - w / 2, top - 2).into(), (w, SEARCH_FONT as i32 * 5 / 4 + 4).into());
+                search.extend(self.paint.rounded(mark.size, 4, SELECTION, scale).element(renderer, mark.loc, scale, alpha).map(ShellElement::Memory));
+            }
+            texts.push((text, SEARCH_FONT, color, Point::from((center_x, top))));
             search.extend(self.paint.rounded(field.size, field.size.h / 2, SEARCH_BG, scale).element(renderer, field.loc, scale, alpha).map(ShellElement::Memory));
         }
         if cells.is_empty() && !query.is_empty() {
