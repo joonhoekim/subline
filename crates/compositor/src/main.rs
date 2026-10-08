@@ -38,6 +38,7 @@ mod state;
 mod system;
 mod udev;
 mod winit;
+mod xwayland;
 
 use smithay::reexports::{calloop::EventLoop, wayland_server::Display};
 
@@ -116,19 +117,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if drm && !greeter {
         state.power_start();
     }
-    if (drm || session) && !greeter {
-        state.session_start(state.settings.flag("session.restore"));
-    }
     if greeter {
         state.greeter_start();
     } else if drm {
         // A session of its own: D-Bus-activated services (the portal above all, which GTK apps
         // wait on at startup) must find this display, not the desktop that ran before.
         unsafe { std::env::set_var("XDG_CURRENT_DESKTOP", "subline") };
-        let display = format!("WAYLAND_DISPLAY={}", state.socket_name.to_string_lossy());
-        let status = std::process::Command::new("dbus-update-activation-environment")
-            .args(["--systemd", &display, "XDG_CURRENT_DESKTOP=subline", "XDG_SESSION_DESKTOP=subline"])
-            .status();
+        let mut env = vec![format!("WAYLAND_DISPLAY={}", state.socket_name.to_string_lossy()), "XDG_CURRENT_DESKTOP=subline".into(), "XDG_SESSION_DESKTOP=subline".into()];
+        if let Some(x) = xwayland::start() {
+            unsafe { std::env::set_var("DISPLAY", &x) };
+            env.push(format!("DISPLAY={x}"));
+        }
+        let status = std::process::Command::new("dbus-update-activation-environment").arg("--systemd").args(&env).status();
         if !status.as_ref().is_ok_and(|s| s.success()) {
             tracing::warn!(?status, "could not update the D-Bus activation environment");
         }
@@ -139,6 +139,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // The desktop entries in autostart (systemd's generator honors OnlyShowIn/NotShowIn
         // against XDG_CURRENT_DESKTOP, set just above): the polkit agent among them.
         let _ = std::process::Command::new("systemctl").args(["--user", "start", "--no-block", "xdg-desktop-autostart.target"]).status();
+    }
+
+    if (drm || session) && !greeter {
+        state.session_start(state.settings.flag("session.restore"));
     }
 
     for command in args {
