@@ -1,16 +1,19 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use smithay::{
-    backend::renderer::element::{
-        Kind,
-        solid::{SolidColorBuffer, SolidColorRenderElement},
+    backend::renderer::{
+        ImportAll, ImportMem, Renderer,
+        element::{
+            Kind,
+            solid::{SolidColorBuffer, SolidColorRenderElement},
+        },
     },
     desktop::Window,
     utils::{Logical, Point, Rectangle},
 };
 use subline_ipc::View;
 
-use crate::{ipc::ipc_window, state::Subline};
+use crate::{ipc::ipc_window, render::ShellElement, state::Subline};
 
 const TILE: i32 = 48;
 const GAP: i32 = 12;
@@ -113,24 +116,40 @@ impl Subline {
         Some(SolidColorRenderElement::from_buffer(buffer, loc.to_physical_precise_round(scale), scale, 1.0, Kind::Unspecified))
     }
 
-    pub fn dock_elements(&mut self, scale: f64) -> Vec<SolidColorRenderElement> {
+    pub fn dock_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    where
+        R: Renderer + ImportAll + ImportMem,
+        R::TextureId: Clone + Send + 'static,
+    {
         let Some(layout) = self.dock_layout() else { return Vec::new() };
-        let mut rects: Vec<_> = layout.tiles.iter().map(|(r, w)| (*r, app_color(ipc_window(w).app_id.as_deref()))).collect();
+        let mut elements = Vec::new();
+        let mut rects = Vec::new();
+        for (rect, window) in &layout.tiles {
+            let app_id = ipc_window(window).app_id;
+            let px = (rect.size.w as f64 * scale).round() as u32;
+            match app_id.as_deref().and_then(|id| self.icons.get(id, px)) {
+                Some(icon) => elements.extend(icon.element(renderer, *rect, scale).map(ShellElement::Memory)),
+                None => rects.push((*rect, app_color(app_id.as_deref()))),
+            }
+        }
         rects.push((layout.backdrop, BACKDROP));
         let buffers = &mut self.dock.buffers;
         buffers.resize_with(rects.len(), || SolidColorBuffer::new((1, 1), [0.0; 4]));
-        rects
-            .into_iter()
-            .zip(buffers.iter_mut())
-            .map(|((rect, color), buffer)| {
-                buffer.update(rect.size, color);
-                SolidColorRenderElement::from_buffer(buffer, rect.loc.to_physical_precise_round(scale), scale, 1.0, Kind::Unspecified)
-            })
-            .collect()
+        elements.extend(rects.into_iter().zip(buffers.iter_mut()).map(|((rect, color), buffer)| {
+            buffer.update(rect.size, color);
+            ShellElement::Solid(SolidColorRenderElement::from_buffer(
+                buffer,
+                rect.loc.to_physical_precise_round(scale),
+                scale,
+                1.0,
+                Kind::Unspecified,
+            ))
+        }));
+        elements
     }
 }
 
-/// Stands in for the app icon until icons are loaded.
+/// Stands in for an app without an icon.
 fn app_color(app_id: Option<&str>) -> [f32; 4] {
     let mut h = DefaultHasher::new();
     app_id.hash(&mut h);
