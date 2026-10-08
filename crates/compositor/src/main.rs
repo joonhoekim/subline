@@ -66,11 +66,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ("--fullscreen", "") => fullscreen = true,
             ("--scale", s) => scale = Some(s.parse().map_err(|_| USAGE)?),
             ("--drm", "") => drm = true,
-            // The login screen for greetd (11장); on the device unless --headless says otherwise.
+            // The login screen for greetd; on the device unless --headless says otherwise.
             ("--greeter", "") => greeter = true,
-            // The notification server, which a --drm session runs anyway (5장).
+            // The notification server, which a --drm session runs anyway.
             ("--notifications", "") => notifications = true,
-            // Saving and restoring the arrangement, which a --drm session does anyway (6장).
+            // Saving and restoring the arrangement, which a --drm session does anyway.
             ("--session", "") => session = true,
             ("--rotation", r) => rotation = gesture::Rotation::parse(r).ok_or(USAGE)?,
             _ => return Err(USAGE.into()),

@@ -1,4 +1,4 @@
-//! Auto-rotate (11장): iio-sensor-proxy's accelerometer orientation, read through its
+//! Auto-rotate: iio-sensor-proxy's accelerometer orientation, read through its
 //! `monitor-sensor` tool, turns the output and the touch together unless rotation is locked.
 
 use std::{
@@ -47,7 +47,7 @@ impl Rotation {
     }
 }
 
-/// How the screen is turned and what is turning it (11장).
+/// How the screen is turned and what is turning it.
 #[derive(Debug, Default)]
 pub struct Turning {
     /// The rotation in effect, for touch and the output alike.
@@ -126,7 +126,7 @@ impl Subline {
         }
     }
 
-    /// Turns to `rotation`, through the backend's animation when it has one (11장).
+    /// Turns to `rotation`, through the backend's animation when it has one.
     pub fn set_rotation(&mut self, rotation: Rotation) {
         if self.rotation.current == rotation && self.rotation.request.is_none() {
             return;

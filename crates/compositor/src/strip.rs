@@ -22,7 +22,7 @@ use crate::{
     state::Subline,
 };
 
-/// Height of the strip, which reserves this much at the top while shown (5장).
+/// Height of the strip, which reserves this much at the top while shown.
 pub const STRIP_H: i32 = 32;
 const PAD: i32 = 16;
 const FONT: f32 = 15.0;
@@ -45,7 +45,7 @@ const FOCUS_BAR: [f32; 4] = [0.80, 0.80, 0.80, 1.0];
 const DOT: [f32; 4] = [0.75, 0.75, 0.75, 1.0];
 const DESK_BOX: i32 = 20;
 const DESK_GAP: i32 = 4;
-/// At most this many workspace boxes are drawn [잠정].
+/// At most this many workspace boxes are drawn.
 const DESK_BOXES: usize = 9;
 const DESK_FONT: f32 = 12.0;
 const DESK_CURRENT: [u8; 4] = [210, 210, 210, 255];
@@ -53,7 +53,7 @@ const DESK_IDLE: [u8; 4] = [60, 62, 68, 255];
 const DESK_TEXT_CURRENT: [u8; 4] = [20, 20, 20, 255];
 const COUNT_BG: [u8; 4] = [53, 132, 228, 255];
 
-/// Where the strip's groups sit (5장).
+/// Where the strip's groups sit.
 pub struct StripLayout {
     /// The apps mark on the left: a 3×3 grid of dots.
     pub apps: Rectangle<i32, Logical>,
@@ -120,7 +120,7 @@ pub fn clock() -> String {
 
 impl Subline {
     /// Space reserved at the top for the strip.
-    // TODO(P6): the hidden setting, where nothing is reserved and a top-edge pull peeks the strip.
+    // TODO: the hidden setting, where nothing is reserved and a top-edge pull peeks the strip.
     pub fn strip_reserve(&self) -> i32 {
         STRIP_H
     }
@@ -131,8 +131,8 @@ impl Subline {
         let y = view.loc.y + (STRIP_H - ICON) / 2;
         let apps = Rectangle::new((view.loc.x + PAD, y).into(), (ICON, ICON).into());
         let status = Rectangle::new((view.loc.x + view.size.w - PAD - status_w, view.loc.y).into(), (status_w, STRIP_H).into());
-        // The empty workspace kept at the bottom (6장) is not shown.
-        // The empty workspace kept at the bottom (6장) is not shown, unless it is the current one.
+        // The empty workspace kept at the bottom is not shown.
+        // The empty workspace kept at the bottom is not shown, unless it is the current one.
         let active = self.ribbon.active_workspace();
         let count = (self.ribbon.workspaces().len().saturating_sub(1)).max(active + 1).max(1).min(DESK_BOXES);
         let desk_x = apps.loc.x + apps.size.w + 10;

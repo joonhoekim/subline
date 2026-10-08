@@ -18,7 +18,7 @@ pub struct Config {
     pub spring_omega: f64,
     /// Touches starting this close to the top or bottom edge belong to the shell at once.
     pub edge_mm: f64,
-    /// The top edge's zone, which also covers the strip so a tap anywhere on it is the shell's (5장).
+    /// The top edge's zone, which also covers the strip so a tap anywhere on it is the shell's.
     pub top_edge_mm: f64,
     pub dock_threshold_mm: f64,
     pub control_center_mm: f64,
@@ -28,7 +28,7 @@ pub struct Config {
     pub home_mm: f64,
     /// A bottom-edge release this fast upward is a flick home; this fast downward cancels.
     pub edge_flick_mm_s: f64,
-    /// The right edge calls the keyboard below this fraction of the height (8장).
+    /// The right edge calls the keyboard below this fraction of the height.
     pub keyboard_edge_from: f64,
     pub keyboard_mm: f64,
 }
@@ -71,7 +71,7 @@ pub enum Output {
     SwipeBegin { axis: Axis },
     SwipeUpdate { delta: f64 },
     SwipeEnd { delta: f64, velocity: f64 },
-    /// `along`: where it started along the edge (0..1), which picks the top edge's zone (5장).
+    /// `along`: where it started along the edge (0..1), which picks the top edge's zone.
     EdgeBegin { edge: Edge, along: f64 },
     /// Distance from the edge as a fraction of the screen height.
     EdgeUpdate { progress: f64 },

@@ -1,4 +1,4 @@
-//! Settings (원칙 6): every knob with its description, unit, range and default in one table,
+//! Settings: every knob with its description, unit, range and default in one table,
 //! read from TOML (`~/.config/subline/config.toml`). A value that is missing, of the wrong
 //! type or out of range falls back to its default with a warning; nothing in a settings file
 //! can stop the shell.
@@ -43,31 +43,31 @@ const fn flag(key: &'static str, title: &'static str, default: bool, about: &'st
     Knob { key, title, kind: Kind::Bool, default: Value::Bool(default), unit: "", about }
 }
 
-/// Every knob subline reads [잠정: the values are starting points, tuned on the device].
+/// Every knob subline reads.
 pub static KNOBS: &[Knob] = &[
-    number("gesture.edge_mm", "엣지 폭", 3.5, 2.0, 8.0, "mm", "화면 위·아래 끝에서 이만큼 안에서 시작한 터치는 셸이 바로 가져간다(2장)"),
-    number("gesture.decision_window_ms", "세 손가락 판정 시간", 60.0, 20.0, 200.0, "ms", "세 번째 손가락이 첫 손가락 뒤 이 시간 안에 닿아야 셸 제스처 후보가 된다(2장)"),
-    number("gesture.move_threshold_mm", "움직임 문턱", 3.0, 1.0, 10.0, "mm", "손가락이 이만큼 움직여야 제스처가 시작된다(2장)"),
-    number("gesture.spring_omega", "스프링 세기", 20.0, 8.0, 40.0, "1/s", "손을 뗀 뒤의 스프링 상수. 클수록 빨리 멈춘다(3장)"),
-    number("gesture.dock_mm", "독 거리", 25.0, 10.0, 60.0, "mm", "하단 끌기: 이보다 짧으면 독, 길면 오버뷰(4장)"),
-    number("gesture.home_mm", "홈 거리", 50.0, 20.0, 100.0, "mm", "하단 끌기: 이보다 길면 홈(4장)"),
-    number("gesture.flick_mm_s", "던지기 속도", 300.0, 100.0, 1000.0, "mm/s", "하단에서 이보다 빠르게 던지면 거리와 상관없이 홈(4장)"),
-    number("gesture.keyboard_edge_from", "키보드 엣지 시작 높이", 0.6, 0.2, 0.9, "화면 높이 비율", "우측 엣지의 이 높이 아래에서 안쪽으로 쓸면 키보드를 부른다(8장)"),
-    number("gesture.keyboard_mm", "키보드 호출 거리", 10.0, 4.0, 30.0, "mm", "우측 엣지에서 키보드를 부르려면 이만큼 안쪽으로 쓸어야 한다(8장)"),
-    flag("haptics.enabled", "제스처 진동", true, "제스처 단계 경계의 진동(3장)"),
-    flag("haptics.keys", "키 진동", true, "화상 키보드 키를 누를 때의 진동(3장)"),
+    number("gesture.edge_mm", "엣지 폭", 3.5, 2.0, 8.0, "mm", "화면 위·아래 끝에서 이만큼 안에서 시작한 터치는 셸이 바로 가져간다"),
+    number("gesture.decision_window_ms", "세 손가락 판정 시간", 60.0, 20.0, 200.0, "ms", "세 번째 손가락이 첫 손가락 뒤 이 시간 안에 닿아야 셸 제스처 후보가 된다"),
+    number("gesture.move_threshold_mm", "움직임 문턱", 3.0, 1.0, 10.0, "mm", "손가락이 이만큼 움직여야 제스처가 시작된다"),
+    number("gesture.spring_omega", "스프링 세기", 20.0, 8.0, 40.0, "1/s", "손을 뗀 뒤의 스프링 상수. 클수록 빨리 멈춘다"),
+    number("gesture.dock_mm", "독 거리", 25.0, 10.0, 60.0, "mm", "하단 끌기: 이보다 짧으면 독, 길면 오버뷰"),
+    number("gesture.home_mm", "홈 거리", 50.0, 20.0, 100.0, "mm", "하단 끌기: 이보다 길면 홈"),
+    number("gesture.flick_mm_s", "던지기 속도", 300.0, 100.0, 1000.0, "mm/s", "하단에서 이보다 빠르게 던지면 거리와 상관없이 홈"),
+    number("gesture.keyboard_edge_from", "키보드 엣지 시작 높이", 0.6, 0.2, 0.9, "화면 높이 비율", "우측 엣지의 이 높이 아래에서 안쪽으로 쓸면 키보드를 부른다"),
+    number("gesture.keyboard_mm", "키보드 호출 거리", 10.0, 4.0, 30.0, "mm", "우측 엣지에서 키보드를 부르려면 이만큼 안쪽으로 쓸어야 한다"),
+    flag("haptics.enabled", "제스처 진동", true, "제스처 단계 경계의 진동"),
+    flag("haptics.keys", "키 진동", true, "화상 키보드 키를 누를 때의 진동"),
     Knob {
         key: "display.rotation_animation",
         title: "회전 애니메이션",
         kind: Kind::Choice(&["none", "turn"]),
         default: Value::Choice("none"),
         unit: "",
-        about: "자동 회전 때의 애니메이션: none(바로 바뀜), turn(옛 화면과 새 화면이 함께 돈다)(11장)",
+        about: "자동 회전 때의 애니메이션: none(바로 바뀜), turn(옛 화면과 새 화면이 함께 돈다)",
     },
-    flag("session.restore", "다시 열기", true, "다음 로그인 때 열려 있던 앱을 다시 열고 워크스페이스·순서·폭을 돌려준다(6장)"),
-    flag("hints.handle", "하단 핸들", true, "하단 핸들을 그린다. 꺼도 하단 엣지 제스처는 동작한다(4장)"),
-    flag("hints.keyboard", "키보드 힌트", true, "우측 엣지의 키보드 힌트를 그린다(8장)"),
-    flag("strip.ribbon_icons", "창 아이콘", true, "상단 스트립 가운데에 리본 순서대로 창 아이콘을 보인다(5장)"),
+    flag("session.restore", "다시 열기", true, "다음 로그인 때 열려 있던 앱을 다시 열고 워크스페이스·순서·폭을 돌려준다"),
+    flag("hints.handle", "하단 핸들", true, "하단 핸들을 그린다. 꺼도 하단 엣지 제스처는 동작한다"),
+    flag("hints.keyboard", "키보드 힌트", true, "우측 엣지의 키보드 힌트를 그린다"),
+    flag("strip.ribbon_icons", "창 아이콘", true, "상단 스트립 가운데에 리본 순서대로 창 아이콘을 보인다"),
     number("keyboard.repeat_delay_ms", "반복 지연", 500.0, 150.0, 2000.0, "ms", "키를 누르고 있으면 이 시간 뒤부터 반복된다"),
     number("keyboard.repeat_rate", "반복 속도", 30.0, 5.0, 60.0, "회/s", "키 반복 속도"),
     Knob {
@@ -76,7 +76,7 @@ pub static KNOBS: &[Knob] = &[
         kind: Kind::Choice(&["default", "ijkl"]),
         default: Value::Choice("default"),
         unit: "",
-        about: "단축키 묶음: default(9장의 표), ijkl(niri·Hyprland에서 쓰던 IJKL 키맵). [keys.bind]의 \"조합\" = \"동작\"이 그 위에 덧씌워진다(9장)",
+        about: "단축키 묶음: default(subline 기본), ijkl(niri·Hyprland에서 쓰던 IJKL 키맵). [keys.bind]의 \"조합\" = \"동작\"이 그 위에 덧씌워진다",
     },
     Knob {
         key: "keys.mod",
@@ -84,7 +84,7 @@ pub static KNOBS: &[Knob] = &[
         kind: Kind::Choice(&["super", "alt"]),
         default: Value::Choice("super"),
         unit: "",
-        about: "단축키의 Mod 키. 다른 데스크톱 안에 중첩해 띄우면 Super를 그쪽이 가져가므로 Alt를 쓴다(9장)",
+        about: "단축키의 Mod 키. 다른 데스크톱 안에 중첩해 띄우면 Super를 그쪽이 가져가므로 Alt를 쓴다",
     },
 ];
 
@@ -93,7 +93,7 @@ pub struct Settings {
     values: BTreeMap<&'static str, Value>,
     /// `[keys.bind]`: key combination → action, in file order.
     pub bindings: Vec<(String, String)>,
-    /// `[workspaces] names`: the first workspace's name first; empty for none (7장).
+    /// `[workspaces] names`: the first workspace's name first; empty for none.
     pub workspace_names: Vec<String>,
 }
 
@@ -268,7 +268,7 @@ impl Settings {
 
 /// `text` with `key` set to `value`, or taken out for `None`; everything else in the file, its
 /// comments and order included, stays as it was. A value equal to the default is taken out too,
-/// so the file holds only what was changed [잠정].
+/// so the file holds only what was changed.
 pub fn edit(text: &str, key: &str, value: Option<Value>) -> Result<String, String> {
     let knob = Knob::get(key).ok_or_else(|| format!("모르는 설정 {key}"))?;
     let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
@@ -301,7 +301,7 @@ pub fn edit(text: &str, key: &str, value: Option<Value>) -> Result<String, Strin
     Ok(doc.to_string())
 }
 
-/// `text` with the workspace names set (7장), the rest of the file as it was. Trailing empty
+/// `text` with the workspace names set, the rest of the file as it was. Trailing empty
 /// names are dropped, and with none left the key goes.
 pub fn edit_workspace_names(text: &str, names: &[String]) -> Result<String, String> {
     let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;

@@ -1,4 +1,4 @@
-//! The settings file (원칙 6): read at start, read again whenever it changes, applied at once.
+//! The settings file: read at start, read again whenever it changes, applied at once.
 
 use std::{
     path::PathBuf,

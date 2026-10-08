@@ -1,4 +1,4 @@
-//! subline-settings (12장): the settings file as screens. Every knob in subline_config's schema
+//! subline-settings: the settings file as screens. Every knob in subline_config's schema
 //! gets a row of its kind, grouped by section; a change is written into the file at once, keeping
 //! the rest of it, and the compositor picks it up within a second. Wi-Fi and Bluetooth have
 //! pages of their own; system settings without one yet open GNOME's for now.
@@ -48,7 +48,7 @@ fn choice_label(value: &str) -> &str {
     }
 }
 
-/// System panels borrowed from GNOME until subline has its own (12장) [잠정].
+/// System panels borrowed from GNOME until subline has its own.
 const SYSTEM: &[(&str, &str, &str)] = &[
     ("사운드", "sound", "audio-speakers-symbolic"),
     ("전원", "power", "battery-symbolic"),
@@ -195,7 +195,7 @@ fn knob_row(knob: &'static Knob, file: &Shared) -> gtk::Widget {
     }
 }
 
-/// The bindings in effect, read from the running compositor (9장's cheatsheet).
+/// The bindings in effect, read from the running compositor.
 fn bindings_group() -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::new();
     group.set_title("지금 쓰는 단축키");
@@ -238,7 +238,7 @@ fn section_page(section: &str, file: &Shared) -> adw::PreferencesPage {
     page
 }
 
-/// Names for the first workspaces, shown in the overview's list (7장).
+/// Names for the first workspaces, shown in the overview's list.
 fn workspaces_page(file: &Shared) -> adw::PreferencesPage {
     const ROWS: usize = 9;
     let page = adw::PreferencesPage::new();

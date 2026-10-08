@@ -1,4 +1,4 @@
-//! The login screen (11장): subline run by greetd as its greeter. Clock and date above a card
+//! The login screen: subline run by greetd as its greeter. Clock and date above a card
 //! with the user, the password, the session and a login button; the OSK stays up, the physical
 //! keyboard works too, and the screen turns with the accelerometer like any subline session.
 

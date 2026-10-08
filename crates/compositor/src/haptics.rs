@@ -1,4 +1,4 @@
-//! Haptics (3장): named patterns played on the device's force-feedback motors. A device without
+//! Haptics: named patterns played on the device's force-feedback motors. A device without
 //! one plays nothing.
 
 use std::{
@@ -26,9 +26,9 @@ pub struct Haptics {
     motors: Vec<Motor>,
 }
 
-/// One short pulse at full strength: a stage boundary passing under the finger [잠정].
+/// One short pulse at full strength: a stage boundary passing under the finger.
 const TICK: (u16, u16) = (18, 0xffff);
-/// Lighter and shorter: a finger landing on an OSK key [잠정].
+/// Lighter and shorter: a finger landing on an OSK key.
 const KEY: (u16, u16) = (10, 0x9000);
 
 impl Haptics {

@@ -1,4 +1,4 @@
-//! What the control center shows and sets (5장), from the services that own it: NetworkManager,
+//! What the control center shows and sets, from the services that own it: NetworkManager,
 //! BlueZ, power-profiles-daemon, UPower and logind on the system bus, MPRIS players on the
 //! session bus, PipeWire through `wpctl`. All of it is read and set on a thread of its own, so a
 //! slow service never holds up a frame.

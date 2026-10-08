@@ -178,7 +178,7 @@ impl XdgShellHandler for Subline {
             self.emit(Event::WindowClosed { id: window_id(&window) });
             self.launch_window_gone(window_id(&window));
             self.ribbon.remove_window(&window);
-            // The last window gone: home (10장).
+            // The last window gone: home.
             self.shell_changed();
             self.relayout();
         }

@@ -1,4 +1,4 @@
-//! text-input-v3, served by the compositor itself: it is the input method (8장), so there is no
+//! text-input-v3, served by the compositor itself: it is the input method, so there is no
 //! zwp_input_method_v2 in between and the cursor rectangle stays at hand for the OSK shift.
 
 use smithay::{

@@ -26,7 +26,7 @@ smithay::backend::renderer::element::render_elements! {
 }
 
 pub const CLEAR: [f32; 4] = [0.05, 0.05, 0.05, 1.0];
-/// The overview is the ribbon seen from further away (7장) [잠정].
+/// The overview is the ribbon seen from further away.
 pub const OVERVIEW_ZOOM: f64 = 0.4;
 const SHELL_BACKDROP: [f32; 4] = [0.11, 0.12, 0.14, 1.0];
 
@@ -40,7 +40,7 @@ pub struct Camera {
 }
 
 impl Default for Camera {
-    /// At home: a session starts with no windows (10장).
+    /// At home: a session starts with no windows.
     fn default() -> Self {
         Self {
             target: (OVERVIEW_ZOOM, 0.0),

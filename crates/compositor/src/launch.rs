@@ -1,4 +1,4 @@
-//! Launching (10장): an app started from home keeps home on screen, under a card grown from its
+//! Launching: an app started from home keeps home on screen, under a card grown from its
 //! icon, until its window has drawn something; then the view goes to the ribbon and the card fades
 //! to show the window. The first window of a windowless session goes the same way, card-less.
 
@@ -21,9 +21,9 @@ use subline_ipc::View;
 
 use crate::{render::ShellElement, state::Subline, strip::STRIP_H};
 
-/// A launch's window counts as launched this long; past it the card gives up [잠정].
+/// A launch's window counts as launched this long; past it the card gives up.
 const LAUNCH_WAIT: Duration = Duration::from_secs(10);
-/// The card's spring, a touch quicker than the shell's [잠정].
+/// The card's spring, a touch quicker than the shell's.
 const CARD_OMEGA: f64 = 18.0;
 const CARD: [f32; 4] = [0.15, 0.16, 0.18, 1.0];
 const CARD_ICON: i32 = 96;

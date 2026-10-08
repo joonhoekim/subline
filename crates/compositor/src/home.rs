@@ -1,4 +1,4 @@
-//! Home (10장): where new work starts. A widget slot (clock and date) over a grid of the installed
+//! Home: where new work starts. A widget slot (clock and date) over a grid of the installed
 //! apps (.desktop entries); one finger scrolls it, a tap launches.
 
 use std::{collections::HashMap, time::Instant};
@@ -35,7 +35,7 @@ const SELECTION: [u8; 4] = [53, 100, 170, 255];
 const PAD: i32 = 16;
 /// Room kept above the bottom edge and its handle.
 const BOTTOM: i32 = 40;
-/// How far home sits below its place while it fades in, rising as it comes (원칙 2).
+/// How far home sits below its place while it fades in, rising as it comes.
 const RISE: f64 = 40.0;
 const WHITE: [u8; 4] = [235, 235, 235, 255];
 const DIM: [u8; 4] = [180, 180, 180, 255];

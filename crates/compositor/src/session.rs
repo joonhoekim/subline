@@ -1,4 +1,4 @@
-//! State restore and preferred widths (6장). The ribbon's arrangement is saved as it changes; at
+//! State restore and preferred widths. The ribbon's arrangement is saved as it changes; at
 //! the next session its apps are started again and each window, as it arrives, goes back to its
 //! workspace, place and width. Apps' own state is theirs. Every app also keeps the width it was
 //! last given, and opens at it.
@@ -19,7 +19,7 @@ use crate::{
     state::{Subline, window_id},
 };
 
-/// Windows from the last session that have not come back by then are given up on [잠정].
+/// Windows from the last session that have not come back by then are given up on.
 const RESTORE_WAIT: Duration = Duration::from_secs(30);
 /// Changes are written this long after the last one.
 const SAVE_DELAY: Duration = Duration::from_secs(1);

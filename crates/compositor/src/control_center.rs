@@ -1,4 +1,4 @@
-//! The control center (5장): GNOME's quick settings in shape, dropping from the top right. A
+//! The control center: GNOME's quick settings in shape, dropping from the top right. A
 //! header (battery, screenshot, settings, power), the toggles, brightness and volume, and the
 //! player when one is playing; the power button turns the body into the power menu.
 
@@ -53,7 +53,7 @@ const DANGER: [u8; 4] = [120, 40, 34, 255];
 /// What a held power item fills with, toward acting.
 const HOLD_FILL: [u8; 4] = [53, 132, 228, 255];
 const HOLD_DANGER: [u8; 4] = [214, 64, 50, 255];
-/// The power menu's items act after a press this long, not on a tap (5장) [잠정].
+/// The power menu's items act after a press this long, not on a tap.
 const LONG_PRESS: Duration = Duration::from_millis(500);
 
 const TOGGLES: [&str; 6] = ["Wi-Fi", "블루투스", "회전 잠금", "키보드", "방해 금지", "절전"];
@@ -383,7 +383,7 @@ impl Subline {
                         }
                     }
                     2 => self.toggle_rotation_lock(),
-                    // The keyboard tile calls up the OSK by hand (8장, for a physical keyboard session).
+                    // The keyboard tile calls up the OSK by hand.
                     3 => {
                         close(self);
                         self.osk_toggle_manual(false);
@@ -402,7 +402,7 @@ impl Subline {
         true
     }
 
-    /// The settings app (12장), or the file itself where it is not installed.
+    /// The settings app, or the file itself where it is not installed.
     pub fn open_settings(&mut self) {
         let installed = std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("subline-settings").is_file()));
         if installed {

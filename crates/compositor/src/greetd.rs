@@ -1,4 +1,4 @@
-//! greetd's IPC (11장): length-prefixed JSON over $GREETD_SOCK. Requests go out on a thread of
+//! greetd's IPC: length-prefixed JSON over $GREETD_SOCK. Requests go out on a thread of
 //! their own, since authentication can take seconds; responses come back into the event loop.
 
 use std::{

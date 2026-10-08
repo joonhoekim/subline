@@ -1,4 +1,4 @@
-//! On-screen keyboard layouts and hit testing (8장). Pure geometry: the compositor draws the keys
+//! On-screen keyboard layouts and hit testing. Pure geometry: the compositor draws the keys
 //! and turns actions into text.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -7,13 +7,13 @@ pub enum Layer {
     HangulShift,
     Latin,
     LatinShift,
-    /// While 123 is held: digits and symbols on the letter keys (8장).
+    /// While 123 is held: digits and symbols on the letter keys.
     Symbols,
     /// While Fn is held: F1–F12, Home/End/PgUp/PgDn, Del.
     Function,
 }
 
-/// Full width in portrait, split to the two thumbs in landscape (8장).
+/// Full width in portrait, split to the two thumbs in landscape.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Form {
     Full,
@@ -66,7 +66,7 @@ pub enum Latch {
     Locked,
 }
 
-/// One tap latches a modifier, the next locks it, the next releases it (8장).
+/// One tap latches a modifier, the next locks it, the next releases it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Modifiers([Latch; 3]);
 
@@ -102,7 +102,7 @@ impl Modifiers {
     }
 }
 
-/// Which keys the keyboard shows and what is latched on it (8장): the language, Shift tapped or
+/// Which keys the keyboard shows and what is latched on it: the language, Shift tapped or
 /// held, the symbol and function layers held or locked, and the modifiers.
 #[derive(Debug, Clone)]
 pub struct Board {
@@ -241,7 +241,7 @@ fn key(label: &str, code: u32, width: f64) -> (String, Action, f64) {
     (label.to_string(), Action::Key(code), width)
 }
 
-/// The 60% layout with arrows (8장): five rows of fifteen key units.
+/// The 60% layout with arrows: five rows of fifteen key units.
 fn rows(layer: Layer) -> Vec<Row> {
     use code::*;
     let (hangul, shift) = match layer {

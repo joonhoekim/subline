@@ -18,13 +18,13 @@ use crate::{
 };
 
 /// A tile thrown up waits this long for its app to close before it comes back: the app may ask
-/// to save first, or refuse (6장) [잠정].
+/// to save first, or refuse.
 const CLOSE_WAIT: Duration = Duration::from_millis(800);
-/// How far a tile pulled down gives before it stops following [잠정].
+/// How far a tile pulled down gives before it stops following.
 const PULL_DOWN_MM: f64 = 4.0;
-/// A tile thrown all the way up is this faint [잠정].
+/// A tile thrown all the way up is this faint.
 const TOSS_FADE: f64 = 0.5;
-/// The row above a tile with its app's icon and window title (7장), and the close button at its
+/// The row above a tile with its app's icon and window title, and the close button at its
 /// right end.
 const LABEL_H: i32 = 36;
 const LABEL_ICON: i32 = 20;
@@ -32,10 +32,10 @@ const LABEL_PAD: i32 = 8;
 const TITLE_FONT: f32 = 13.0;
 const CLOSE_D: i32 = 24;
 const CLOSE_INSET: i32 = (LABEL_H - CLOSE_D) / 2;
-/// The least a button takes for a finger, whatever is drawn [잠정].
+/// The least a button takes for a finger, whatever is drawn.
 const TARGET_MM: f64 = 9.0;
 const CLOSE_FONT: f32 = 18.0;
-/// The workspace list down the left side: a row per workspace, its close button first (7장).
+/// The workspace list down the left side: a row per workspace, its close button first.
 const WS_CLOSE_D: i32 = 32;
 const WS_MARGIN: i32 = 8;
 const WS_ROW_H: i32 = 44;
@@ -45,9 +45,9 @@ const WS_TEXT_GAP: i32 = 10;
 const WS_ROW_MIN_W: i32 = 180;
 const WS_ROW_MAX_W: i32 = 220;
 const WS_FONT: f32 = 16.0;
-/// Closing a whole workspace takes a press this long (7장) [잠정].
+/// Closing a whole workspace takes a press this long.
 const LONG_PRESS: Duration = Duration::from_millis(500);
-/// How long the hint to hold stays after a short tap [잠정].
+/// How long the hint to hold stays after a short tap.
 const HINT_TIME: Duration = Duration::from_millis(1500);
 const WHITE: [u8; 4] = [235, 235, 235, 255];
 // Premultiplied.
@@ -56,7 +56,7 @@ const RAISED_BG: [u8; 4] = [66, 67, 72, 240];
 const CLOSING: [u8; 4] = [192, 48, 48, 255];
 const CURRENT_BG: [u8; 4] = [52, 92, 150, 235];
 
-/// One finger on the overview or home, which belongs to the shell there (7장).
+/// One finger on the overview or home, which belongs to the shell there.
 #[derive(Debug, Clone)]
 pub struct ShellTouch {
     slot: u32,
@@ -263,7 +263,7 @@ impl Subline {
         self.relayout();
     }
 
-    /// A pan can carry over several columns or workspaces: the overview is for going far (7장).
+    /// A pan can carry over several columns or workspaces: the overview is for going far.
     fn shell_pan_end(&mut self, axis: Axis, touch: &ShellTouch) {
         let config = &self.recognizer.config;
         let (decel, omega, fraction) = (config.projection_decel_s, config.spring_omega, config.commit_fraction);
@@ -294,7 +294,7 @@ impl Subline {
     }
 
     /// The press that began at `at` on a workspace's close button is still there: its windows
-    /// are asked to close (7장).
+    /// are asked to close.
     fn workspace_close_held(&mut self, at: Instant) {
         let Some(ShellTouch { target: Target::WorkspaceClose { windows, at: since, done, .. }, axis: None, .. }) = &mut self.shell_touch
         else {
@@ -323,7 +323,7 @@ impl Subline {
         }
     }
 
-    /// Up past a third of the tile, or flicked up, asks the app to close (7장); anything else
+    /// Up past a third of the tile, or flicked up, asks the app to close; anything else
     /// springs back.
     fn toss_release(&mut self, window: &Window, velocity: f64) {
         let now = Instant::now();
@@ -422,7 +422,7 @@ impl Subline {
             .collect()
     }
 
-    /// A row for the settings app under the workspace list (12장), in the overview only.
+    /// A row for the settings app under the workspace list, in the overview only.
     fn settings_row(&self) -> Option<Rectangle<i32, Logical>> {
         if self.shell.view != View::Overview {
             return None;
@@ -458,7 +458,7 @@ impl Subline {
 
     /// How far apart the camera shows workspaces, per pixel between them on the ribbon. Zoomed
     /// out they move a finger's target further apart than the ribbon's own gap, for the label
-    /// rows above the tiles (7장); in step with the zoom, so the way into the overview stays
+    /// rows above the tiles; in step with the zoom, so the way into the overview stays
     /// one motion.
     pub fn row_zoom(&self, now: Instant) -> f64 {
         let zoom = self.camera.zoom(now);

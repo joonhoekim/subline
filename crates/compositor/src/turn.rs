@@ -1,4 +1,4 @@
-//! The rotation animation (11장), as Android does it: the screen as it was and the new layout
+//! The rotation animation, as Android does it: the screen as it was and the new layout
 //! turn together as one rigid body, each at its own size and never scaled, from where the old one
 //! stood on the panel to upright; corners outside the panel are cut off. The old screen fades out
 //! early over the new one beneath. Measured from KWin, Android and ChromeOS (2026-10-08): none of
@@ -23,7 +23,7 @@ use smithay::{
 
 use crate::{gesture::Rotation, render::CLEAR, state::Subline};
 
-/// Android's 90° rotation length; a half turn takes 100 ms more [잠정].
+/// Android's 90° rotation length; a half turn takes 100 ms more.
 const QUARTER_TURN: f64 = 0.283;
 /// The old screen is gone by this fraction of the turn.
 const FADE_BY: f64 = 0.45;
@@ -80,7 +80,7 @@ pub struct Turn {
     start: Option<Instant>,
 }
 
-/// The longest the turn waits for windows to redraw at the new size [잠정].
+/// The longest the turn waits for windows to redraw at the new size.
 const SETTLE_LIMIT: std::time::Duration = std::time::Duration::from_millis(300);
 
 /// A CSS-style cubic Bézier easing through (0, 0), (x1, y1), (x2, y2), (1, 1), at `x` in 0..1.

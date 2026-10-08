@@ -27,7 +27,7 @@ impl ColumnWidth {
         }
     }
 
-    /// A sixth of the screen wider or narrower, between a third and the whole (6장).
+    /// A sixth of the screen wider or narrower, between a third and the whole.
     pub fn step(self, delta: i32) -> Option<Self> {
         [Self::Third, Self::Half, Self::TwoThirds, Self::FiveSixths, Self::Full].into_iter().find(|w| w.sixths() == self.sixths() + delta)
     }

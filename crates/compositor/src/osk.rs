@@ -1,4 +1,4 @@
-//! The built-in on-screen keyboard (8장): drawn by the compositor, which is also the input method.
+//! The built-in on-screen keyboard: drawn by the compositor, which is also the input method.
 
 use std::time::Instant;
 
@@ -31,7 +31,7 @@ const ROWS: f64 = 5.0;
 const GAP: f64 = 3.0;
 /// Extra room between the lowest keys and the bottom-edge zone.
 const EDGE_GAP: i32 = 6;
-/// Space kept between the cursor and the keyboard when the ribbon shifts up (8장) [잠정].
+/// Space kept between the cursor and the keyboard when the ribbon shifts up.
 const MARGIN: i32 = 12;
 const FONT: f32 = 20.0;
 /// Words on keys (Ctrl, Tab, 한/영) are set smaller than the characters.
@@ -105,7 +105,7 @@ impl Osk {
 }
 
 impl Subline {
-    /// The key area. It stops short of the bottom-edge zone, which stays the shell's (2장, 4장).
+    /// The key area. It stops short of the bottom-edge zone, which stays the shell's.
     fn osk_form(&self) -> Option<(Form, Rectangle<i32, Logical>)> {
         let view = self.view()?;
         let form = if view.size.w > view.size.h { Form::Split } else { Form::Full };
@@ -145,7 +145,7 @@ impl Subline {
         layout(form, self.osk.board.shown_layer(), (rect.size.w as f64, rect.size.h as f64))
     }
 
-    /// How far the ribbon rises so a cursor of `cursor_bottom` (logical y) clears the keyboard (8장).
+    /// How far the ribbon rises so a cursor of `cursor_bottom` (logical y) clears the keyboard.
     pub fn osk_shift(&self, cursor_bottom: i32) -> f64 {
         let Some((_, full)) = self.osk_form() else { return 0.0 };
         let reveal = self.osk.reveal(self.frame);
@@ -155,7 +155,7 @@ impl Subline {
 
     pub fn osk_aim(&mut self) {
         // An app's text input is behind the overview and home: the keyboard waits for the ribbon
-        // (원칙 3). A shell field there types with it.
+        //. A shell field there types with it.
         let on_ribbon = self.shell.view == subline_ipc::View::Ribbon;
         let typing = self.field.is_some() || (on_ribbon && self.text_inputs.active().is_some());
         let wanted = (typing && !self.osk.dismissed) || self.osk.manual;
@@ -210,7 +210,7 @@ impl Subline {
         self.relayout();
     }
 
-    /// A physical keyboard is typing: the on-screen one stays down (8장).
+    /// A physical keyboard is typing: the on-screen one stays down.
     pub fn osk_put_away(&mut self) {
         self.osk.dismissed = true;
         self.osk.manual = false;
@@ -239,7 +239,7 @@ impl Subline {
         }
     }
 
-    /// A physical key on its way to the app (8장): the OSK's Hangul state and automaton serve the
+    /// A physical key on its way to the app: the OSK's Hangul state and automaton serve the
     /// physical keyboard too, by key position. Returns whether the key was taken.
     pub fn compose_key(&mut self, evdev: u32, mods: &ModifiersState, sym: Keysym) -> bool {
         if sym == Keysym::Hangul {
@@ -311,7 +311,7 @@ impl Subline {
     }
 
     /// Repeating keys, modifiers and layer keys act when the finger lands; everything else waits
-    /// for the lift (8장).
+    /// for the lift.
     fn osk_land(&mut self, slot: u32) {
         let Some(t) = self.osk.touches.iter().find(|t| t.slot == slot) else { return };
         let action = self.osk_action_at(t.at);
@@ -427,7 +427,7 @@ impl Subline {
     }
 
     /// Swiping the keyboard down puts it away downward; swiping it right pushes it back into
-    /// the right edge it is called from (8장).
+    /// the right edge it is called from.
     fn osk_dismiss(&mut self, right: bool) {
         let osk = &mut self.osk;
         osk.manual = false;

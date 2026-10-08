@@ -15,7 +15,7 @@ pub const SOCKET_ENV: &str = "SUBLINE_SOCKET";
 pub enum Request {
     Version,
     State,
-    /// The key bindings in effect, for a cheatsheet (9장).
+    /// The key bindings in effect, for a cheatsheet.
     Bindings,
     Action(Action),
     Screenshot { path: PathBuf },
@@ -100,7 +100,7 @@ pub struct Notification {
     pub body: String,
 }
 
-/// What fills the screen; work, starting work and managing work never share it (원칙 3).
+/// What fills the screen; work, starting work and managing work never share it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum View {

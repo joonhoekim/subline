@@ -1,4 +1,4 @@
-//! The device itself (P5, 11장): KMS on the first GPU, libinput for touch and keys, a libseat
+//! The device itself: KMS on the first GPU, libinput for touch and keys, a libseat
 //! session for both. One connected connector, its preferred mode.
 
 use std::{cell::RefCell, path::PathBuf, rc::Rc, time::Duration};

@@ -88,9 +88,9 @@ pub struct Subline {
     pub icons: crate::icons::Icons,
     pub text_inputs: crate::text_input::TextInputs,
     pub osk: crate::osk::Osk,
-    /// The focused shell text field, if any (11장).
+    /// The focused shell text field, if any.
     pub field: Option<crate::field::Field>,
-    /// Running as greetd's login screen (11장).
+    /// Running as greetd's login screen.
     pub greeter: Option<crate::greeter::Greeter>,
     pub greeter_pressed: Option<Point<f64, Logical>>,
     pub launch: Option<crate::launch::Launch>,
@@ -130,10 +130,10 @@ impl Subline {
 
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(&dh, "seat0");
-        // Right Alt is 한/영, as on Korean keyboards (8장) [잠정].
+        // Right Alt is 한/영, as on Korean keyboards.
         let xkb = smithay::input::keyboard::XkbConfig { options: Some("korean:ralt_hangul".into()), ..Default::default() };
         // Key repeat after 500 ms at 30 per second, GNOME's defaults; quick OSK taps on arrows
-        // must not reach the delay [잠정].
+        // must not reach the delay.
         seat.add_keyboard(xkb, 500, 30).unwrap();
         seat.add_pointer();
         seat.add_touch();
@@ -309,7 +309,7 @@ impl Subline {
         let (long, short) = (long.max(short), long.min(short));
         let screen = if view.size.w >= view.size.h { (long, short) } else { (short, long) };
         let top = self.strip_reserve();
-        // A tap anywhere on the strip is the shell's, with a millimetre to spare (5장) [잠정].
+        // A tap anywhere on the strip is the shell's, with a millimetre to spare.
         let top_edge = self.recognizer.config.edge_mm.max(top as f64 * screen.1 / view.size.h as f64 + 1.0);
         self.recognizer.set_screen(screen, top_edge);
         let placements: Vec<_> = self
@@ -335,7 +335,7 @@ impl Subline {
             self.motion.1.shift((settled.1 as f64 - old_ws as f64) * view.size.h as f64, now, omega);
         }
         let mut offset = Point::from((self.motion.0.value(now).round() as i32, self.motion.1.value(now).round() as i32));
-        // Lift the ribbon so the text cursor clears the keyboard (8장).
+        // Lift the ribbon so the text cursor clears the keyboard.
         if let (Some(focus), Some((_, Some(cursor)))) = (self.text_inputs.focus().cloned(), self.text_inputs.active())
             && let Some((window, p)) = placements.iter().find(|(w, _)| w.toplevel().unwrap().wl_surface() == &focus)
         {

@@ -4,15 +4,15 @@ use crate::{Config, VelocityTracker};
 pub enum Edge {
     Top,
     Bottom,
-    /// The lower part of the right edge, which calls up the keyboard (8장).
+    /// The lower part of the right edge, which calls up the keyboard.
     Right,
 }
 
-/// What a released edge drag asks for (4장, 5장).
+/// What a released edge drag asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EdgeOutcome {
     Cancel,
-    /// Let go of the top edge without moving (5장).
+    /// Let go of the top edge without moving.
     Tap,
     Dock,
     Home,
@@ -34,7 +34,7 @@ pub struct EdgeDrag {
     stage: u8,
 }
 
-/// The finger crossed into another stage (0 = the first); worth a haptic tick (3장).
+/// The finger crossed into another stage (0 = the first); worth a haptic tick.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EdgeChange {
     pub stage: u8,
@@ -87,7 +87,7 @@ impl EdgeDrag {
         })
     }
 
-    /// Judged on release by distance alone, plus a flick for the bottom edge; never by time (4장).
+    /// Judged on release by distance alone, plus a flick for the bottom edge; never by time.
     pub fn release(&mut self, config: &Config) -> EdgeOutcome {
         let (distance, velocity) = (self.distance, self.velocity.velocity());
         match self.edge {

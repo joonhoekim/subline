@@ -1,4 +1,4 @@
-//! Wi-Fi (12장): the radio, the network in use, and the networks around, from NetworkManager on
+//! Wi-Fi: the radio, the network in use, and the networks around, from NetworkManager on
 //! the system bus.
 
 use std::{

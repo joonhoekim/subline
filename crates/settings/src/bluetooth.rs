@@ -1,4 +1,4 @@
-//! 블루투스 (12장): the adapter, paired devices, and the devices around while the page is shown,
+//! 블루투스: the adapter, paired devices, and the devices around while the page is shown,
 //! from BlueZ on the system bus. The app is the pairing agent while it runs, so a keyboard's
 //! passkey shows here.
 

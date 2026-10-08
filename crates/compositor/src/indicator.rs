@@ -21,8 +21,8 @@ pub struct Indicator {
 }
 
 impl Subline {
-    /// The page indicator shown only while a sideways swipe is held (3장 Peek): where a release
-    /// would land. Workspaces have the overview's list instead (7장).
+    /// The page indicator shown only while a sideways swipe is held: where a release
+    /// would land. Workspaces have the overview's list instead.
     pub fn indicator_elements(&mut self, scale: f64) -> Vec<SolidColorRenderElement> {
         let Some(drag) = self.drag else { return Vec::new() };
         let Some(view) = self.view() else {

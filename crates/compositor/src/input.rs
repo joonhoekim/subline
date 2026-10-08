@@ -25,7 +25,7 @@ const BTN_LEFT: u32 = 0x110;
 /// The pointer acting as a finger, apart from the touchscreen's slots.
 const POINTER_SLOT: u32 = u32::MAX;
 
-/// The keyboard as the shell sees it: its bindings (9장) and the keys it took for itself.
+/// The keyboard as the shell sees it: its bindings and the keys it took for itself.
 pub struct Keys {
     /// Pressed keys the shell took, whose release must not reach an app.
     pub suppressed: Vec<u32>,
@@ -156,7 +156,7 @@ impl Subline {
     }
 
     /// Physical and on-screen keys alike: shell shortcuts first, then (for physical keys,
-    /// `compose`) Hangul composition, the rest to the focused app (8장, 9장).
+    /// `compose`) Hangul composition, the rest to the focused app.
     pub fn key_input(&mut self, keycode: Keycode, key_state: KeyState, time: InputTime, compose: bool) {
         let code = keycode.raw();
         let pressed = key_state == KeyState::Pressed;

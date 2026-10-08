@@ -1,4 +1,4 @@
-//! Shell actions and the key bindings that call them (9장). Bindings come from a preset
+//! Shell actions and the key bindings that call them. Bindings come from a preset
 //! (`keys.preset`) with the user's own (`[keys.bind]`) laid over it; `Mod` is Super, or Alt
 //! nested in a desktop that keeps Super for itself.
 
@@ -41,7 +41,7 @@ pub struct Binding {
     key: Keysym,
 }
 
-/// subline's own keys (9장's table).
+/// subline's own keys.
 const DEFAULT: &[(&str, &str)] = &[
     ("Mod+Alt+Left", "focus-column-left"),
     ("Mod+Alt+Right", "focus-column-right"),
@@ -63,7 +63,7 @@ const DEFAULT: &[(&str, &str)] = &[
 ];
 
 /// The keymap the user's niri and Hyprland share (IJKL beside the arrows, Shift carries the
-/// window), on what subline has (9장).
+/// window), on what subline has.
 const IJKL: &[(&str, &str)] = &[
     ("Mod+J", "focus-column-left"),
     ("Mod+L", "focus-column-right"),
@@ -97,7 +97,7 @@ const IJKL: &[(&str, &str)] = &[
     ("Mod+KP_Add", "widen-column"),
     ("Mod+Return", "spawn:x-terminal-emulator"),
     ("Mod+E", "spawn:xdg-open ~"),
-    // Home is the launcher: its search takes the typing (9장).
+    // Home is the launcher: its search takes the typing.
     ("Mod+Space", "home"),
     ("Mod+D", "home"),
     ("Mod+O", "overview"),

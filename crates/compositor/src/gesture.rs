@@ -65,7 +65,7 @@ impl Subline {
     /// Every touch, live or replayed from a trace, enters here in device coordinates.
     pub fn on_touch(&mut self, t_us: u64, event: TouchEvent) {
         self.request_redraw();
-        // Nothing new starts while the screen turns (11장); lifts still go through.
+        // Nothing new starts while the screen turns; lifts still go through.
         if self.rotation.turning && matches!(event, TouchEvent::Down { .. } | TouchEvent::Motion { .. }) {
             return;
         }
@@ -133,7 +133,7 @@ impl Subline {
                         }
                     }
                 }
-                // With no windows the bottom edge has no stages to pass (10장).
+                // With no windows the bottom edge has no stages to pass.
                 Output::EdgeChange(_) if self.edge.is_some_and(|(e, _)| e == Edge::Bottom) && !self.has_windows() => {}
                 Output::EdgeChange(_) => self.haptic("tick"),
                 Output::EdgeEnd { outcome } => {
@@ -222,9 +222,9 @@ impl Subline {
         }
     }
 
-    /// The bottom-edge drag as a continuous picture (4장): from the dock threshold the current
+    /// The bottom-edge drag as a continuous picture: from the dock threshold the current
     /// window shrinks toward its place in the ribbon, reaching the overview's zoom 10 mm short of
-    /// the home threshold, and from there the ribbon fades out over 20 mm around it [잠정].
+    /// the home threshold, and from there the ribbon fades out over 20 mm around it.
     fn bottom_drag_camera(&self, progress: f64) -> (f64, f64) {
         let config = &self.recognizer.config;
         let mm = progress * config.screen_mm.1;

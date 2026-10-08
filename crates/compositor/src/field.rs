@@ -1,4 +1,4 @@
-//! The shell's own text field (11장): the greeter's password, home's search. While one is
+//! The shell's own text field: the greeter's password, home's search. While one is
 //! focused, the OSK and the physical keyboard (Hangul composition included) type into it
 //! instead of an app's text input.
 

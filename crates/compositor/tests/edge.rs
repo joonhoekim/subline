@@ -36,7 +36,7 @@ fn with_window(compositor: &Compositor) -> common::client::TestWindow {
 fn bottom_edge_three_stages() {
     let compositor = portrait();
     let _w = with_window(&compositor);
-    // Judged by distance (4장): under 25 mm the dock, 25-50 mm the overview, past 50 mm or a flick home.
+    // Judged by distance: under 25 mm the dock, 25-50 mm the overview, past 50 mm or a flick home.
     for (trace, view, dock) in [
         ("edge-bottom-19mm.jsonl", View::Ribbon, true),
         ("edge-bottom-45mm.jsonl", View::Overview, true),

@@ -8,7 +8,7 @@ use crate::{
     state::Subline,
 };
 
-/// A pull from the top left this long reaches the overview (5장) [잠정].
+/// A pull from the top left this long reaches the overview.
 const LEFT_PULL_MM: f64 = 30.0;
 
 
@@ -17,7 +17,7 @@ pub struct Shell {
     pub view: View,
     pub dock: bool,
     pub panel: Panel,
-    /// Where the top-edge drag in progress started (5장).
+    /// Where the top-edge drag in progress started.
     pub top_zone: Option<TopZone>,
 }
 
@@ -38,7 +38,7 @@ pub enum PanelKind {
     Notifications,
 }
 
-/// Control center or notifications, pulled down like paper (5장, 원칙 2): `reveal` 0 is tucked
+/// Control center or notifications, pulled down like paper: `reveal` 0 is tucked
 /// under the strip, 1 fully out. The finger holds it while dragging; let go, it springs to the
 /// nearer end.
 #[derive(Debug)]
@@ -98,7 +98,7 @@ impl Panel {
     }
 }
 
-/// The strip's three groups, each opening its own thing from the top edge (5장).
+/// The strip's three groups, each opening its own thing from the top edge.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TopZone {
     /// Home.
@@ -144,7 +144,7 @@ impl Subline {
 
     pub fn shell_changed(&mut self) {
         // With no windows anywhere, the ribbon and the overview have nothing to show: home it is
-        // (10장, 7장).
+        //.
         if !self.has_windows() {
             self.shell.view = View::Home;
             self.shell.dock = false;

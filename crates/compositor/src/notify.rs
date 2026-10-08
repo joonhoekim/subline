@@ -1,4 +1,4 @@
-//! Notifications (5장): subline is the session's notification server
+//! Notifications: subline is the session's notification server
 //! (`org.freedesktop.Notifications`). A new notification comes down from under the strip as a
 //! banner and goes back up after a while; every one stays in the notifications panel until it is
 //! swiped away, acted on, or its app takes it back. Cards are as tall as what they say.
@@ -37,7 +37,7 @@ use crate::{
 const PATH: &str = "/org/freedesktop/Notifications";
 const IFACE: &str = "org.freedesktop.Notifications";
 
-/// How long a banner stays when nothing holds it [잠정].
+/// How long a banner stays when nothing holds it.
 const BANNER_TIME: Duration = Duration::from_secs(5);
 /// The oldest notifications go past this many.
 const KEPT: usize = 50;
@@ -63,7 +63,7 @@ const LIST_HEADER: i32 = 36;
 const CARD_GAP: i32 = 8;
 const EMPTY_H: i32 = 96;
 const HEADER_FONT: f32 = 15.0;
-/// A stacked group shows this much of each of up to two cards under its top one [잠정].
+/// A stacked group shows this much of each of up to two cards under its top one.
 const PEEK: i32 = 10;
 const PEEK_INSET: i32 = 12;
 /// The row over an opened group: its app, and "접기".
