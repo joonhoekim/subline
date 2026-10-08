@@ -170,6 +170,10 @@ fn run(
             break;
         }
     }
+    // The client's objects keep the connection alive among themselves; hang up like a client
+    // that exits, so the compositor sees the window go.
+    // Safety: shutting down a socket we own; it is not used afterwards.
+    unsafe { libc::shutdown(conn.backend().poll_fd().as_raw_fd(), libc::SHUT_RDWR) };
 }
 
 impl State {

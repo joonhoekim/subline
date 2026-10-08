@@ -14,7 +14,6 @@ use smithay::{
     utils::{Logical, Point, Rectangle},
 };
 use subline_gesture::{projected, rubber_band};
-use subline_ipc::View;
 
 use crate::{
     icons::data_dirs,
@@ -169,8 +168,8 @@ impl Subline {
             Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
             Err(err) => tracing::warn!(%err, command, "launch failed"),
         }
-        self.set_view(View::Ribbon);
-        self.relayout();
+        // Home stays until the app's window has something to show (handlers' commit).
+        self.launched = Some(Instant::now());
     }
 
     pub fn home_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>

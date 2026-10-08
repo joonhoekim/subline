@@ -39,9 +39,10 @@ pub struct Camera {
 }
 
 impl Default for Camera {
+    /// At home: a session starts with no windows (10장).
     fn default() -> Self {
         Self {
-            target: (1.0, 1.0),
+            target: (OVERVIEW_ZOOM, 0.0),
             motion: (Motion::Still, Motion::Still),
             backdrop: SolidColorBuffer::new((1, 1), SHELL_BACKDROP),
         }

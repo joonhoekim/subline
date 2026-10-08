@@ -97,6 +97,10 @@ pub struct Subline {
     pub text_inputs: crate::text_input::TextInputs,
     pub osk: crate::osk::Osk,
     pub dock_slot: Option<(u32, Point<f64, Logical>)>,
+    /// When home last launched an app; its first window takes the screen when it is drawn.
+    pub launched: Option<Instant>,
+    /// Windows to bring forward from home once they have drawn something.
+    pub arriving: Vec<u64>,
     /// A finger on an open panel: slot, where it landed, the reveal then, and whether it moved.
     pub panel_slot: Option<(u32, Point<f64, Logical>, f64, bool)>,
     pub edge: Option<(subline_gesture::Edge, f64)>,
@@ -177,6 +181,8 @@ impl Subline {
             text_inputs: Default::default(),
             osk: Default::default(),
             dock_slot: None,
+            launched: None,
+            arriving: Vec::new(),
             panel_slot: None,
             edge: None,
             motion: (Motion::Still, Motion::Still),
@@ -225,6 +231,10 @@ impl Subline {
         if let Some(ping) = &self.redraw {
             ping.ping();
         }
+    }
+
+    pub fn has_windows(&self) -> bool {
+        self.ribbon.windows().next().is_some()
     }
 
     pub fn is_animating(&self) -> bool {

@@ -21,7 +21,7 @@ pub struct Shell {
 impl Default for Shell {
     fn default() -> Self {
         Self {
-            view: View::Ribbon,
+            view: View::Home,
             dock: false,
             panel: Panel::default(),
             strip_peek_until: None,
@@ -135,7 +135,13 @@ impl Subline {
         self.shell_changed();
     }
 
-    fn shell_changed(&mut self) {
+    pub fn shell_changed(&mut self) {
+        // With no windows anywhere, the ribbon and the overview have nothing to show: home it is
+        // (10장, 7장).
+        if !self.has_windows() {
+            self.shell.view = View::Home;
+            self.shell.dock = false;
+        }
         self.request_redraw();
         let omega = self.recognizer.config.spring_omega;
         self.camera.aim(self.camera_target(), Instant::now(), omega);

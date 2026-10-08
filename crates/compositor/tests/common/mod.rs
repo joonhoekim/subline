@@ -42,8 +42,8 @@ impl Compositor {
             .env("XDG_RUNTIME_DIR", &dir)
             .env_remove("WAYLAND_DISPLAY")
             .env_remove(subline_ipc::SOCKET_ENV)
-            .env("RUST_LOG", "warn")
-            .stdout(Stdio::null())
+            .env("RUST_LOG", std::env::var("SUBLINE_TEST_LOG").unwrap_or_else(|_| "warn".into()))
+            .stdout(if std::env::var_os("SUBLINE_TEST_LOG").is_some() { Stdio::inherit() } else { Stdio::null() })
             .spawn()
             .unwrap();
         let mut compositor = Self { child, dir, wayland: PathBuf::new(), ipc: PathBuf::new() };

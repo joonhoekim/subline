@@ -23,9 +23,19 @@ fn reset(compositor: &Compositor) {
     }
 }
 
+fn with_window(compositor: &Compositor) -> common::client::TestWindow {
+    use std::sync::atomic::Ordering;
+    let w = common::client::TestWindow::open(&compositor.wayland, "test.plain", 0xff303030);
+    common::wait_for("window drawn", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    common::wait_for("ribbon", || (compositor.state().view == View::Ribbon).then_some(()));
+    compositor.wait_still();
+    w
+}
+
 #[test]
 fn bottom_edge_three_stages() {
     let compositor = portrait();
+    let _w = with_window(&compositor);
     // Judged by distance (4장): under 25 mm the dock, 25-50 mm the overview, past 50 mm or a flick home.
     for (trace, view, dock) in [
         ("edge-bottom-19mm.jsonl", View::Ribbon, true),
@@ -100,4 +110,21 @@ fn top_edge_zones_follow_the_strip() {
 
     compositor.replay_finger(&pull(0.03));
     assert_eq!(compositor.state().view, View::Home, "the left goes home");
+}
+
+#[test]
+fn with_no_windows_there_is_only_home() {
+    let compositor = portrait();
+    assert_eq!(compositor.state().view, View::Home, "a session starts at home");
+    compositor.replay("edge-bottom-45mm.jsonl");
+    assert_eq!((compositor.state().view, compositor.state().dock), (View::Home, false), "no overview without windows");
+    compositor.action(Action::Overview);
+    // On the clock, above the apps (a tap on an icon would launch a real app).
+    compositor.replay_finger(&[(0, 0.5, 0.06)]);
+    assert_eq!(compositor.state().view, View::Home, "nor by shortcut or a tap beside the apps");
+
+    let w = with_window(&compositor);
+    assert_eq!(compositor.state().view, View::Ribbon, "the first window takes the screen once drawn");
+    drop(w);
+    common::wait_for("home again", || (compositor.state().view == View::Home).then_some(()));
 }
