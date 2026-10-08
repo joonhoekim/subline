@@ -1,6 +1,6 @@
 //! The built-in on-screen keyboard (8장): drawn by the compositor, which is also the input method.
 
-use std::{collections::HashMap, time::Instant};
+use std::time::Instant;
 
 use smithay::{
     backend::{
@@ -20,7 +20,7 @@ use subline_gesture::TouchEvent;
 use subline_hangul::Automaton;
 use subline_osk_layout::{Action, Form, Key, Latch, Layer, Modifiers, code, hit, layout, us_char, us_key};
 
-use crate::{motion::Motion, render::ShellElement, state::Subline, text::Label};
+use crate::{motion::Motion, render::ShellElement, state::Subline};
 
 fn layer_of(action: Action) -> Layer {
     if action == Action::Function { Layer::Function } else { Layer::Symbols }
@@ -78,7 +78,6 @@ pub struct Osk {
     target: f64,
     motion: Motion,
     touches: Vec<Touch>,
-    labels: HashMap<(String, u32), Option<Label>>,
     solids: Vec<SolidColorBuffer>,
 }
 
@@ -100,7 +99,6 @@ impl Default for Osk {
             target: 0.0,
             motion: Motion::Still,
             touches: Vec::new(),
-            labels: HashMap::new(),
             solids: Vec::new(),
         }
     }
@@ -611,9 +609,7 @@ impl Subline {
 
         let mut elements = Vec::new();
         for (text, font, center) in labels {
-            let slot = self.osk.labels.entry((text.clone(), font as u32)).or_default();
-            self.strip.text_mut().label(slot, &text, font, KEY_TEXT, scale);
-            let label = slot.as_ref().unwrap();
+            let label = self.paint.label(&text, font, KEY_TEXT, scale);
             let loc = center - Point::from((label.size.w / 2, label.size.h / 2));
             elements.extend(label.element(renderer, loc, scale, 1.0).map(ShellElement::Memory));
         }

@@ -72,6 +72,7 @@ pub fn init(
                 let elements = state.render_elements(renderer, scale);
                 damage_tracker.render_output(renderer, &mut framebuffer, 0, &elements, CLEAR).unwrap();
             }
+            state.paint.end_frame();
             backend.submit(Some(&[Rectangle::from_size(size)])).unwrap();
 
             for window in state.space.elements() {

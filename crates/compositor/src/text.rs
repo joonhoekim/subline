@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use cosmic_text::{Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, SwashCache};
 use smithay::{
     backend::{
@@ -13,8 +15,8 @@ use smithay::{
     utils::{Logical, Point, Rectangle, Size, Transform},
 };
 
-/// Shapes and rasterizes shell text (strip, control center, later the OSK) with system fonts.
-pub struct Text {
+/// Shapes and rasterizes shell text with system fonts.
+struct Text {
     fonts: FontSystem,
     cache: SwashCache,
 }
@@ -25,9 +27,8 @@ impl Default for Text {
     }
 }
 
-/// A piece of text rendered into a buffer, redrawn only when its text, size or scale changes.
+/// Text or a shape rendered into a buffer.
 pub struct Label {
-    key: (String, u32, u64),
     buffer: MemoryRenderBuffer,
     pixels: (i32, i32),
     pub size: Size<i32, Logical>,
@@ -72,11 +73,7 @@ impl Text {
     }
 
     /// `size` is the font size in logical pixels; the buffer is drawn at `scale` for sharpness.
-    pub fn label(&mut self, slot: &mut Option<Label>, text: &str, size: f32, color: [u8; 4], scale: f64) {
-        let key = (text.to_owned(), u32::from_le_bytes(color), (size as f64 * scale * 100.0) as u64);
-        if slot.as_ref().is_some_and(|l| l.key == key) {
-            return;
-        }
+    fn render(&mut self, text: &str, size: f32, color: [u8; 4], scale: f64) -> Label {
         let px = size * scale as f32;
         let mut buffer = Buffer::new(&mut self.fonts, Metrics::new(px, (px * 1.25).ceil()));
         buffer.set_size(None, None);
@@ -111,17 +108,12 @@ impl Text {
 
         let logical = Size::from(((width as f64 / scale).round() as i32, (height as f64 / scale).round() as i32));
         let buffer = MemoryRenderBuffer::from_slice(&pixels, Fourcc::Argb8888, (width, height), 1, Transform::Normal, None);
-        *slot = Some(Label { key, buffer, pixels: (width, height), size: logical });
+        Label { buffer, pixels: (width, height), size: logical }
     }
 }
 
-/// A filled rounded rectangle (`radius` and `size` logical, `color` premultiplied RGBA), redrawn
-/// only when one of them or the scale changes.
-pub fn rounded(slot: &mut Option<Label>, size: Size<i32, Logical>, radius: i32, color: [u8; 4], scale: f64) {
-    let key = (format!("rounded {}x{} r{radius}", size.w, size.h), u32::from_le_bytes(color), (scale * 100.0) as u64);
-    if slot.as_ref().is_some_and(|l| l.key == key) {
-        return;
-    }
+/// A filled rounded rectangle (`radius` and `size` logical, `color` premultiplied RGBA).
+fn rounded(size: Size<i32, Logical>, radius: i32, color: [u8; 4], scale: f64) -> Label {
     let (w, h) = (((size.w as f64 * scale).round() as i32).max(1), ((size.h as f64 * scale).round() as i32).max(1));
     let r = (radius as f64 * scale).min(w.min(h) as f64 / 2.0);
     let mut pixels = vec![0u8; (w * h * 4) as usize];
@@ -141,5 +133,48 @@ pub fn rounded(slot: &mut Option<Label>, size: Size<i32, Logical>, radius: i32, 
         }
     }
     let buffer = MemoryRenderBuffer::from_slice(&pixels, Fourcc::Argb8888, (w, h), 1, Transform::Normal, None);
-    *slot = Some(Label { key, buffer, pixels: (w, h), size });
+    Label { buffer, pixels: (w, h), size }
+}
+
+/// Every label and shape the shell draws, rasterized once and kept while it is in use: an entry
+/// not drawn in a frame is dropped at the frame's end, so text that changes (the clock, a search,
+/// a message) does not pile up.
+#[derive(Default)]
+pub struct Paint {
+    text: Text,
+    labels: HashMap<(String, u32, [u8; 4], u64), (Label, u64)>,
+    shapes: HashMap<(i32, i32, i32, [u8; 4], u64), (Label, u64)>,
+    frame: u64,
+}
+
+impl Paint {
+    pub fn label(&mut self, text: &str, size: f32, color: [u8; 4], scale: f64) -> &Label {
+        let key = (text.to_owned(), (size * 100.0) as u32, color, (scale * 100.0) as u64);
+        let frame = self.frame;
+        let Self { text: raster, labels, .. } = self;
+        let entry = labels.entry(key).or_insert_with(|| (raster.render(text, size, color, scale), frame));
+        entry.1 = frame;
+        &entry.0
+    }
+
+    pub fn rounded(&mut self, size: Size<i32, Logical>, radius: i32, color: [u8; 4], scale: f64) -> &Label {
+        let key = (size.w, size.h, radius, color, (scale * 100.0) as u64);
+        let frame = self.frame;
+        let entry = self.shapes.entry(key).or_insert_with(|| (rounded(size, radius, color, scale), frame));
+        entry.1 = frame;
+        &entry.0
+    }
+
+    /// Width in logical pixels of `text` at `size`, without rasterizing it.
+    pub fn width(&mut self, text: &str, size: f32) -> i32 {
+        self.text.width(text, size)
+    }
+
+    /// The frame is drawn: what it did not use goes.
+    pub fn end_frame(&mut self) {
+        let frame = self.frame;
+        self.labels.retain(|_, e| e.1 == frame);
+        self.shapes.retain(|_, e| e.1 == frame);
+        self.frame += 1;
+    }
 }

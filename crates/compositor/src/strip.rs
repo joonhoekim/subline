@@ -20,7 +20,6 @@ use crate::{
     render::ShellElement,
     shell::{PanelKind, TopZone},
     state::Subline,
-    text::{Label, Text},
 };
 
 /// Height of the strip, which reserves this much at the top while shown (5장).
@@ -121,27 +120,15 @@ pub struct StripIcon {
 
 #[derive(Default)]
 pub struct Strip {
-    text: Text,
-    status: Option<Label>,
-    /// Control center and notification panel text, by content.
-    panel_labels: std::collections::HashMap<String, Option<Label>>,
-    /// Their rounded shapes, in drawing order.
-    shapes: Vec<Option<Label>>,
-    /// Workspace boxes (current, idle) and their numbers.
-    desk_boxes: [Option<Label>; 2],
-    desk_numbers: std::collections::HashMap<(usize, bool), Option<Label>>,
     solids: Vec<SolidColorBuffer>,
     battery: Option<u8>,
     wifi: bool,
+    brightness: Option<f64>,
     read_at: Option<Instant>,
 }
 
 impl Strip {
-    /// The shell's one text rasterizer (font loading is not cheap), shared with the OSK.
-    pub fn text_mut(&mut self) -> &mut Text {
-        &mut self.text
-    }
-
+    /// Status from sysfs, read at most every few seconds rather than every frame.
     fn refresh(&mut self) {
         if self.read_at.is_some_and(|t| t.elapsed() < Duration::from_secs(5)) {
             return;
@@ -157,7 +144,8 @@ impl Strip {
                 e.file_name().to_string_lossy().starts_with("wl")
                     && fs::read_to_string(e.path().join("operstate")).is_ok_and(|s| s.trim() == "up")
             })
-        })
+        });
+        self.brightness = brightness();
     }
 }
 
@@ -247,7 +235,7 @@ impl Subline {
 
     fn strip_layout_now(&mut self) -> Option<StripLayout> {
         let status = self.status_text();
-        let width = self.strip.text.width(&status, FONT);
+        let width = self.paint.width(&status, FONT);
         self.strip_layout(width)
     }
 
@@ -392,17 +380,9 @@ impl Subline {
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
-        let Some(view) = self.view() else {
-            return Vec::new();
-        };
-        let cc = self.control_center_rect();
-        let notes_panel = self.notifications_rect();
-        let osk_up = self.osk.is_up();
-        let rotation_lock = self.rotation_lock;
+        let Some(view) = self.view() else { return Vec::new() };
         let status = self.status_text();
-        let strip = &mut self.strip;
-        strip.text.label(&mut strip.status, &status, FONT, WHITE, scale);
-        let status_w = strip.status.as_ref().unwrap().size.w;
+        let status_w = self.paint.label(&status, FONT, WHITE, scale).size.w;
         let Some(layout) = self.strip_layout(status_w) else { return Vec::new() };
 
         let mut elements = Vec::new();
@@ -420,19 +400,15 @@ impl Subline {
             }
         }
         // Workspace boxes: the number over its box.
-        let strip = &mut self.strip;
         for (i, (rect, current)) in layout.workspaces.iter().enumerate() {
-            let number = strip.desk_numbers.entry((i, *current)).or_default();
             let color = if *current { DESK_TEXT_CURRENT } else { WHITE };
-            strip.text.label(number, &(i + 1).to_string(), DESK_FONT, color, scale);
-            let label = number.as_ref().unwrap();
+            let label = self.paint.label(&(i + 1).to_string(), DESK_FONT, color, scale);
             let loc = rect.loc + Point::from(((rect.size.w - label.size.w) / 2, (rect.size.h - label.size.h) / 2));
             elements.extend(label.element(renderer, loc, scale, 1.0).map(ShellElement::Memory));
         }
         for (rect, current) in &layout.workspaces {
-            let slot = &mut strip.desk_boxes[if *current { 0 } else { 1 }];
-            crate::text::rounded(slot, rect.size, 5, if *current { DESK_CURRENT } else { DESK_IDLE }, scale);
-            elements.extend(slot.as_ref().unwrap().element(renderer, rect.loc, scale, 1.0).map(ShellElement::Memory));
+            let shape = self.paint.rounded(rect.size, 5, if *current { DESK_CURRENT } else { DESK_IDLE }, scale);
+            elements.extend(shape.element(renderer, rect.loc, scale, 1.0).map(ShellElement::Memory));
         }
         // The columns on screen share one backdrop.
         let shown: Vec<_> = layout.icons.iter().filter(|i| i.shown).map(|i| i.rect).collect();
@@ -451,64 +427,11 @@ impl Subline {
                 solids.push((Rectangle::new(at, (3, 3).into()), DOT));
             }
         }
-
-        let strip = &mut self.strip;
-        let mut labels: Vec<(&Label, Point<i32, Logical>)> = Vec::new();
-        let center_y = |h: i32| view.loc.y + (STRIP_H - h) / 2;
-        let status_label = strip.status.as_ref().unwrap();
-        labels.push((status_label, (layout.status.loc.x, center_y(status_label.size.h)).into()));
-
-        // Panels: text and knobs over fills over tracks and pills over the panel.
-        // (text, anchor, centered horizontally, centered vertically, color)
-        let mut texts: Vec<(String, Point<i32, Logical>, bool, bool, [u8; 4])> = Vec::new();
-        let mut shapes: Vec<(Rectangle<i32, Logical>, i32, [u8; 4])> = Vec::new();
-        if let Some(panel) = cc {
-            let layout = control_center_layout(panel);
-            let battery = strip.battery.map(|b| format!("배터리 {b}%")).unwrap_or_default();
-            texts.push((battery, layout.header, false, false, WHITE));
-            let on = [strip.wifi, false, rotation_lock, osk_up, false, false];
-            for ((rect, name), on) in layout.pills.iter().zip(TOGGLES).zip(on) {
-                texts.push((name.to_owned(), rect.loc + Point::from((PAD, rect.size.h / 2)), false, true, WHITE));
-                shapes.push((*rect, PILL_H / 2, if on { PILL_ON } else { PILL_OFF }));
-            }
-            // TODO(P5): read and set the volume.
-            let values = [brightness().unwrap_or(0.5), 0.6];
-            for (((at, track), name), value) in layout.sliders.iter().zip(SLIDERS).zip(values) {
-                texts.push((name.to_owned(), *at + Point::from((0, SLIDER_H / 2)), false, true, DIM));
-                let fill_w = ((track.size.w as f64 * value).round() as i32).max(track.size.h);
-                let knob = Rectangle::new((track.loc.x + fill_w - KNOB_D / 2, track.loc.y + 3 - KNOB_D / 2).into(), (KNOB_D, KNOB_D).into());
-                shapes.push((knob, KNOB_D / 2, KNOB));
-                shapes.push((Rectangle::new(track.loc, (fill_w, track.size.h).into()), 3, PILL_ON));
-                shapes.push((*track, 3, TRACK));
-            }
-            shapes.push((panel, PANEL_RADIUS, PANEL_BG));
-        }
-        if let Some(panel) = notes_panel {
-            texts.push(("알림 없음".to_owned(), panel.loc + Point::from((panel.size.w / 2, panel.size.h / 2)), true, true, DIM));
-            shapes.push((panel, PANEL_RADIUS, PANEL_BG));
-        }
-        for (text, .., color) in &texts {
-            let slot = strip.panel_labels.entry(text.clone()).or_default();
-            strip.text.label(slot, text, FONT, *color, scale);
-        }
-        for (text, at, center_x, center_y, _) in &texts {
-            let label = strip.panel_labels[text].as_ref().unwrap();
-            let shift = Point::from((if *center_x { label.size.w / 2 } else { 0 }, if *center_y { label.size.h / 2 } else { 0 }));
-            labels.push((label, *at - shift));
-        }
-        strip.shapes.resize_with(shapes.len(), || None);
-        let mut shape_elements = Vec::new();
-        for ((rect, radius, color), slot) in shapes.into_iter().zip(strip.shapes.iter_mut()) {
-            crate::text::rounded(slot, rect.size, radius, color, scale);
-            shape_elements.extend(slot.as_ref().unwrap().element(renderer, rect.loc, scale, 1.0).map(ShellElement::Memory));
-        }
+        let label = self.paint.label(&status, FONT, WHITE, scale);
+        let loc = Point::from((layout.status.loc.x, view.loc.y + (STRIP_H - label.size.h) / 2));
+        elements.extend(label.element(renderer, loc, scale, 1.0).map(ShellElement::Memory));
         solids.push((Rectangle::new(view.loc, (view.size.w, STRIP_H).into()), STRIP_BG));
-
-        // The strip first, so a panel coming out slides from under it; the panels below.
-        let (strip_labels, panel_labels) = labels.split_at(1);
-        for (label, loc) in strip_labels {
-            elements.extend(label.element(renderer, *loc, scale, 1.0).map(ShellElement::Memory));
-        }
+        let strip = &mut self.strip;
         strip.solids.resize_with(solids.len(), || SolidColorBuffer::new((1, 1), [0.0; 4]));
         for ((rect, color), buffer) in solids.into_iter().zip(strip.solids.iter_mut()) {
             buffer.update(rect.size, color);
@@ -520,10 +443,55 @@ impl Subline {
                 Kind::Unspecified,
             )));
         }
-        for (label, loc) in panel_labels {
-            elements.extend(label.element(renderer, *loc, scale, 1.0).map(ShellElement::Memory));
+        // The strip first, so a panel coming out slides from under it.
+        elements.extend(self.panel_elements(renderer, scale));
+        elements
+    }
+
+    /// Control center and notifications: text and knobs over fills over tracks and pills over
+    /// the panel.
+    fn panel_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    where
+        R: Renderer + ImportAll + ImportMem,
+        R::TextureId: Clone + Send + 'static,
+    {
+        // (text, anchor, centered horizontally, centered vertically, color)
+        let mut texts: Vec<(String, Point<i32, Logical>, bool, bool, [u8; 4])> = Vec::new();
+        let mut shapes: Vec<(Rectangle<i32, Logical>, i32, [u8; 4])> = Vec::new();
+        if let Some(panel) = self.control_center_rect() {
+            let layout = control_center_layout(panel);
+            let battery = self.strip.battery.map(|b| format!("배터리 {b}%")).unwrap_or_default();
+            texts.push((battery, layout.header, false, false, WHITE));
+            let on = [self.strip.wifi, false, self.rotation_lock, self.osk.is_up(), false, false];
+            for ((rect, name), on) in layout.pills.iter().zip(TOGGLES).zip(on) {
+                texts.push((name.to_owned(), rect.loc + Point::from((PAD, rect.size.h / 2)), false, true, WHITE));
+                shapes.push((*rect, PILL_H / 2, if on { PILL_ON } else { PILL_OFF }));
+            }
+            // TODO(P5): read and set the volume.
+            let values = [self.strip.brightness.unwrap_or(0.5), 0.6];
+            for (((at, track), name), value) in layout.sliders.iter().zip(SLIDERS).zip(values) {
+                texts.push((name.to_owned(), *at + Point::from((0, SLIDER_H / 2)), false, true, DIM));
+                let fill_w = ((track.size.w as f64 * value).round() as i32).max(track.size.h);
+                let knob = Rectangle::new((track.loc.x + fill_w - KNOB_D / 2, track.loc.y + 3 - KNOB_D / 2).into(), (KNOB_D, KNOB_D).into());
+                shapes.push((knob, KNOB_D / 2, KNOB));
+                shapes.push((Rectangle::new(track.loc, (fill_w, track.size.h).into()), 3, PILL_ON));
+                shapes.push((*track, 3, TRACK));
+            }
+            shapes.push((panel, PANEL_RADIUS, PANEL_BG));
         }
-        elements.extend(shape_elements);
+        if let Some(panel) = self.notifications_rect() {
+            texts.push(("알림 없음".to_owned(), panel.loc + Point::from((panel.size.w / 2, panel.size.h / 2)), true, true, DIM));
+            shapes.push((panel, PANEL_RADIUS, PANEL_BG));
+        }
+        let mut elements = Vec::new();
+        for (text, at, center_x, center_y, color) in &texts {
+            let label = self.paint.label(text, FONT, *color, scale);
+            let shift = Point::from((if *center_x { label.size.w / 2 } else { 0 }, if *center_y { label.size.h / 2 } else { 0 }));
+            elements.extend(label.element(renderer, *at - shift, scale, 1.0).map(ShellElement::Memory));
+        }
+        for (rect, radius, color) in shapes {
+            elements.extend(self.paint.rounded(rect.size, radius, color, scale).element(renderer, rect.loc, scale, 1.0).map(ShellElement::Memory));
+        }
         elements
     }
 }

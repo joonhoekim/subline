@@ -89,6 +89,8 @@ pub struct Subline {
     pub shell_touch: Option<crate::overview::ShellTouch>,
     pub dock: crate::dock::Dock,
     pub strip: crate::strip::Strip,
+    /// Every label and shape the shell draws (text rasterizing is not cheap).
+    pub paint: crate::text::Paint,
     pub home: crate::home::Home,
     pub icons: crate::icons::Icons,
     pub text_inputs: crate::text_input::TextInputs,
@@ -180,6 +182,7 @@ impl Subline {
             shell_touch: None,
             dock: Default::default(),
             strip: Default::default(),
+            paint: Default::default(),
             home: Default::default(),
             icons: Default::default(),
             text_inputs: Default::default(),

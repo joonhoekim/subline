@@ -2,7 +2,7 @@
 //! with the user, the password, the session and a login button; the OSK stays up, the physical
 //! keyboard works too, and the screen turns with the accelerometer like any subline session.
 
-use std::{collections::HashMap, fs, path::PathBuf};
+use std::{fs, path::PathBuf};
 
 use smithay::{
     backend::renderer::{
@@ -21,7 +21,6 @@ use crate::{
     greetd::{Greetd, Request, Response},
     render::ShellElement,
     state::Subline,
-    text::Label,
 };
 
 const CARD_W: i32 = 420;
@@ -60,8 +59,6 @@ pub struct Greeter {
     session: usize,
     stage: Stage,
     message: Option<String>,
-    labels: HashMap<(String, u32, [u8; 4]), Option<Label>>,
-    shapes: Vec<Option<Label>>,
     backdrop: Option<SolidColorBuffer>,
 }
 
@@ -95,8 +92,6 @@ impl Greeter {
             session,
             stage: Stage::Idle,
             message,
-            labels: HashMap::new(),
-            shapes: Vec::new(),
             backdrop: None,
         }
     }
@@ -305,11 +300,10 @@ impl Subline {
             texts.push((message.clone(), FONT - 2.0, WARN, Point::from((mid(layout.card).x, layout.card.loc.y + layout.card.size.h + 22)), true));
         }
 
+        let card = layout.card;
         let mut elements = Vec::new();
         for (text, size, color, anchor, centered) in texts {
-            let slot = greeter.labels.entry((text.clone(), size as u32, color)).or_default();
-            self.strip.text_mut().label(slot, &text, size, color, scale);
-            let label = slot.as_ref().unwrap();
+            let label = self.paint.label(&text, size, color, scale);
             let x = if centered { anchor.x - label.size.w / 2 } else { anchor.x };
             let y = if size == CLOCK_FONT || size == DATE_FONT { anchor.y } else { anchor.y - label.size.h / 2 };
             elements.extend(label.element(renderer, (x, y).into(), scale, 1.0).map(ShellElement::Memory));
@@ -321,11 +315,11 @@ impl Subline {
             (layout.user, CARD),
             (layout.card, CARD),
         ];
-        greeter.shapes.resize_with(shapes.len(), || None);
-        for ((rect, color), slot) in shapes.into_iter().zip(greeter.shapes.iter_mut()) {
-            crate::text::rounded(slot, rect.size, if rect == layout.card { RADIUS + 6 } else { RADIUS }, color, scale);
-            elements.extend(slot.as_ref().unwrap().element(renderer, rect.loc, scale, 1.0).map(ShellElement::Memory));
+        for (rect, color) in shapes {
+            let shape = self.paint.rounded(rect.size, if rect == card { RADIUS + 6 } else { RADIUS }, color, scale);
+            elements.extend(shape.element(renderer, rect.loc, scale, 1.0).map(ShellElement::Memory));
         }
+        let Some(greeter) = &mut self.greeter else { return elements };
         let backdrop = greeter.backdrop.get_or_insert_with(|| SolidColorBuffer::new((1, 1), BACKDROP));
         backdrop.update(view.size, BACKDROP);
         elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(

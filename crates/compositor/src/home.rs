@@ -21,7 +21,6 @@ use crate::{
     render::ShellElement,
     state::Subline,
     strip::STRIP_H,
-    text::Label,
 };
 
 const CELL: (i32, i32) = (108, 116);
@@ -59,11 +58,7 @@ pub struct Home {
     /// Settled scroll offset (logical px, 0 or less) and the motion around it.
     scroll: f64,
     motion: Motion,
-    labels: HashMap<(String, u32), Option<Label>>,
-    /// Stand-in tiles for apps without an icon, by app.
-    tiles: HashMap<usize, Option<Label>>,
     launch: Option<Launch>,
-    search_bg: Option<Label>,
     card: Option<smithay::backend::renderer::element::solid::SolidColorBuffer>,
 }
 
@@ -342,8 +337,7 @@ impl Subline {
                 (None, _) => ("앱 검색".to_owned(), DIM),
             };
             texts.push((text, SEARCH_FONT, color, Point::from((center_x, field.loc.y + (field.size.h - SEARCH_FONT as i32 * 5 / 4) / 2))));
-            crate::text::rounded(&mut self.home.search_bg, field.size, field.size.h / 2, SEARCH_BG, scale);
-            search.extend(self.home.search_bg.as_ref().and_then(|b| b.element(renderer, field.loc, scale, alpha)).map(ShellElement::Memory));
+            search.extend(self.paint.rounded(field.size, field.size.h / 2, SEARCH_BG, scale).element(renderer, field.loc, scale, alpha).map(ShellElement::Memory));
         }
         if cells.is_empty() && !query.is_empty() {
             texts.push(("찾는 앱이 없습니다".to_owned(), LABEL_FONT + 2.0, DIM, (center_x, area.loc.y + 24 + rise).into()));
@@ -366,23 +360,19 @@ impl Subline {
                 let initial: String = name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
                 texts.push((initial, TILE_FONT, WHITE, icon.loc + Point::from((ICON / 2, (ICON - TILE_FONT as i32 * 5 / 4) / 2))));
                 let color = crate::dock::app_color(Some(name)).map(|c| (c * 255.0) as u8);
-                let slot = self.home.tiles.entry(cell.app).or_default();
-                crate::text::rounded(slot, icon.size, ICON / 4, color, scale);
-                tiles.push((cell.app, icon.loc));
+                tiles.push((icon, color));
             }
-            let label = fit(&mut self.strip, name, CELL.0 - 8);
+            let label = fit(&mut self.paint, name, CELL.0 - 8);
             texts.push((label, LABEL_FONT, WHITE, cell.label + Point::from((0, rise))));
         }
 
         let tile_elements: Vec<_> = tiles
             .into_iter()
-            .filter_map(|(app, loc)| self.home.tiles[&app].as_ref().and_then(|t| t.element(renderer, loc, scale, alpha)))
+            .filter_map(|(rect, color)| self.paint.rounded(rect.size, ICON / 4, color, scale).element(renderer, rect.loc, scale, alpha))
             .map(ShellElement::Memory)
             .collect();
         for (text, font, color, top_center) in texts {
-            let slot = self.home.labels.entry((text.clone(), font as u32)).or_default();
-            self.strip.text_mut().label(slot, &text, font, color, scale);
-            let label = slot.as_ref().unwrap();
+            let label = self.paint.label(&text, font, color, scale);
             let loc = top_center - Point::from((label.size.w / 2, 0));
             elements.extend(label.element(renderer, loc, scale, alpha).map(ShellElement::Memory));
         }
@@ -421,9 +411,7 @@ impl Subline {
             Some(i) => elements.extend(i.element(renderer, icon, scale, alpha).map(ShellElement::Memory)),
             None => {
                 let initial: String = name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
-                let slot = self.home.labels.entry((initial.clone(), TILE_FONT as u32)).or_default();
-                self.strip.text_mut().label(slot, &initial, TILE_FONT, WHITE, scale);
-                let label = slot.as_ref().unwrap();
+                let label = self.paint.label(&initial, TILE_FONT, WHITE, scale);
                 let loc = icon.loc + Point::from(((side - label.size.w) / 2, (side - label.size.h) / 2));
                 elements.extend(label.element(renderer, loc, scale, alpha).map(ShellElement::Memory));
             }
@@ -442,8 +430,7 @@ impl Subline {
 }
 
 /// `name` cut with an ellipsis to fit `width` logical px.
-fn fit(strip: &mut crate::strip::Strip, name: &str, width: i32) -> String {
-    let text = strip.text_mut();
+fn fit(text: &mut crate::text::Paint, name: &str, width: i32) -> String {
     if text.width(name, LABEL_FONT) <= width {
         return name.to_owned();
     }

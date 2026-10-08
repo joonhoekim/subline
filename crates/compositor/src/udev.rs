@@ -297,6 +297,7 @@ fn render(b: &Rc<RefCell<Backend>>, state: &mut Subline) {
         }
     };
     backend.queued = queued;
+    state.paint.end_frame();
 
     let output = backend.output.clone();
     for window in state.space.elements() {
