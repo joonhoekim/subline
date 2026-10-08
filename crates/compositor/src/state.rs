@@ -73,6 +73,8 @@ pub struct Subline {
     pub shell_touch: Option<crate::overview::ShellTouch>,
     pub dock: crate::dock::Dock,
     pub strip: crate::strip::Strip,
+    pub text_inputs: crate::text_input::TextInputs,
+    pub osk: crate::osk::Osk,
     pub dock_slot: Option<(u32, Point<f64, Logical>)>,
     pub edge: Option<(subline_gesture::Edge, f64)>,
     pub motion: (Motion, Motion),
@@ -96,6 +98,10 @@ impl Subline {
         let shm_state = ShmState::new::<Self>(&dh, vec![]);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
         let data_device_state = DataDeviceState::new::<Self>(&dh);
+        dh.create_global::<Self, smithay::reexports::wayland_protocols::wp::text_input::zv3::server::zwp_text_input_manager_v3::ZwpTextInputManagerV3, _>(
+            1,
+            crate::text_input::TextInputGlobal,
+        );
 
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(&dh, "seat0");
@@ -128,6 +134,8 @@ impl Subline {
             shell_touch: None,
             dock: Default::default(),
             strip: Default::default(),
+            text_inputs: Default::default(),
+            osk: Default::default(),
             dock_slot: None,
             edge: None,
             motion: (Motion::Still, Motion::Still),
@@ -236,7 +244,14 @@ impl Subline {
             }
             self.motion.1.shift((settled.1 as f64 - old_ws as f64) * view.size.h as f64, now, omega);
         }
-        let offset = Point::from((self.motion.0.value(now).round() as i32, self.motion.1.value(now).round() as i32));
+        let mut offset = Point::from((self.motion.0.value(now).round() as i32, self.motion.1.value(now).round() as i32));
+        // Lift the ribbon so the text cursor clears the keyboard (8장).
+        if let (Some(focus), Some((_, Some(cursor)))) = (self.text_inputs.focus().cloned(), self.text_inputs.active())
+            && let Some((window, p)) = placements.iter().find(|(w, _)| w.toplevel().unwrap().wl_surface() == &focus)
+        {
+            let origin_y = view.loc.y + offset.y + p.y - window.geometry().loc.y;
+            offset.y -= self.osk_shift(origin_y + cursor.loc.y + cursor.size.h).round() as i32;
+        }
         tracing::debug!(
             workspace = ws,
             workspaces = self.ribbon.workspaces().len(),

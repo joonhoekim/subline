@@ -8,6 +8,7 @@ mod input;
 mod ipc;
 mod motion;
 mod msg;
+mod osk;
 mod overview;
 mod record;
 mod render;
@@ -16,6 +17,7 @@ mod screenshot;
 mod shell;
 mod strip;
 mod text;
+mod text_input;
 mod state;
 mod winit;
 

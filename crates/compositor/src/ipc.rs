@@ -143,6 +143,7 @@ impl Subline {
             view: self.shell.view,
             dock: self.shell.dock,
             control_center: self.shell.control_center,
+            osk: self.osk.is_up(),
         }
     }
 

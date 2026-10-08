@@ -64,6 +64,7 @@ pub struct ShellState {
     pub view: View,
     pub dock: bool,
     pub control_center: bool,
+    pub osk: bool,
 }
 
 /// What fills the screen; work, starting work and managing work never share it (원칙 3).

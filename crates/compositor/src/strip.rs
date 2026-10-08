@@ -48,6 +48,11 @@ pub struct Strip {
 }
 
 impl Strip {
+    /// The shell's one text rasterizer (font loading is not cheap), shared with the OSK.
+    pub fn text_mut(&mut self) -> &mut Text {
+        &mut self.text
+    }
+
     fn refresh(&mut self) {
         if self.read_at.is_some_and(|t| t.elapsed() < Duration::from_secs(5)) {
             return;
@@ -96,13 +101,18 @@ impl Subline {
 
     /// While control center is open one finger belongs to it; a touch outside closes it.
     pub fn control_center_touch(&mut self, event: subline_gesture::TouchEvent) {
-        if let subline_gesture::TouchEvent::Down { x, y, .. } = event
-            && let Some(pos) = self.denormalized(x, y)
-            && !self.control_center_rect().is_some_and(|r| r.to_f64().contains(pos))
-        {
+        let subline_gesture::TouchEvent::Down { x, y, .. } = event else { return };
+        let Some(pos) = self.denormalized(x, y) else { return };
+        let Some(panel) = self.control_center_rect().filter(|r| r.to_f64().contains(pos)) else {
             self.shell.control_center = false;
+            return;
+        };
+        // The keyboard tile calls up the OSK by hand (8장, for a physical keyboard session).
+        if control_center_tiles(panel).get(3).is_some_and(|t| t.to_f64().contains(pos)) {
+            self.shell.control_center = false;
+            self.osk_toggle_manual();
         }
-        // TODO(P5): the toggles act on Wi-Fi, brightness, rotation lock and the OSK.
+        // TODO(P5): the other toggles act on Wi-Fi, brightness and rotation lock.
     }
 
     pub fn strip_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
@@ -138,11 +148,7 @@ impl Subline {
             }
             strip.text.label(&mut strip.notifications, "알림 없음", FONT, DIM, scale);
             let gap = (panel.size.w - 4 * TOGGLE.0) / 5;
-            for (i, slot) in strip.toggles.iter().enumerate() {
-                let tile = Rectangle::new(
-                    (panel.loc.x + gap + i as i32 * (TOGGLE.0 + gap), panel.loc.y + PAD).into(),
-                    Size::from(TOGGLE),
-                );
+            for (slot, tile) in strip.toggles.iter().zip(control_center_tiles(panel)) {
                 let label = slot.as_ref().unwrap();
                 labels.push((label, (tile.loc.x + (tile.size.w - label.size.w) / 2, tile.loc.y + (tile.size.h - label.size.h) / 2).into()));
                 solids.push((tile, TOGGLE_BG));
@@ -175,4 +181,11 @@ impl Subline {
         }
         elements
     }
+}
+
+fn control_center_tiles(panel: Rectangle<i32, Logical>) -> Vec<Rectangle<i32, Logical>> {
+    let gap = (panel.size.w - 4 * TOGGLE.0) / 5;
+    (0..4)
+        .map(|i| Rectangle::new((panel.loc.x + gap + i * (TOGGLE.0 + gap), panel.loc.y + PAD).into(), Size::from(TOGGLE)))
+        .collect()
 }

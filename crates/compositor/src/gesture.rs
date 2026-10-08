@@ -78,6 +78,7 @@ impl Subline {
         for output in outputs {
             match output {
                 Output::Forward(event) if self.shell.control_center => self.control_center_touch(event),
+                Output::Forward(event) if self.osk_claims(event) => self.osk_touch(event),
                 Output::Forward(event) if self.dock_claims(event) => self.dock_touch(event),
                 Output::Forward(event) if self.shell.view != subline_ipc::View::Ribbon => self.shell_touch(t_us, event),
                 Output::Forward(event) => self.forward_touch(t_us, event),
@@ -222,10 +223,12 @@ impl Subline {
     pub fn tick_motion(&mut self) {
         let now = Instant::now();
         self.camera.tick(now);
+        let osk = self.osk.is_moving();
+        self.osk.tick(now);
         let moving = (self.motion.0.is_moving(), self.motion.1.is_moving());
         self.motion.0.tick(now, SETTLED_PX);
         self.motion.1.tick(now, SETTLED_PX);
-        if moving != (false, false) {
+        if moving != (false, false) || osk {
             self.relayout();
         }
     }
