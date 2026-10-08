@@ -92,11 +92,13 @@ pub struct Settings {
     values: BTreeMap<&'static str, Value>,
     /// `[keys.bind]`: key combination → action, in file order.
     pub bindings: Vec<(String, String)>,
+    /// `[workspaces] names`: the first workspace's name first; empty for none (7장).
+    pub workspace_names: Vec<String>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), bindings: Vec::new() }
+        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), bindings: Vec::new(), workspace_names: Vec::new() }
     }
 }
 
@@ -136,6 +138,13 @@ impl Settings {
                             }
                         }
                         None => warnings.push("[keys.bind]는 표여야 합니다".to_owned()),
+                    }
+                    continue;
+                }
+                if key == "workspaces.names" {
+                    match value.as_array() {
+                        Some(names) => settings.workspace_names = names.iter().map(|n| n.as_str().unwrap_or("").trim().to_owned()).collect(),
+                        None => warnings.push("workspaces.names는 문자열 목록이어야 합니다".to_owned()),
                     }
                     continue;
                 }
@@ -291,6 +300,31 @@ pub fn edit(text: &str, key: &str, value: Option<Value>) -> Result<String, Strin
     Ok(doc.to_string())
 }
 
+/// `text` with the workspace names set (7장), the rest of the file as it was. Trailing empty
+/// names are dropped, and with none left the key goes.
+pub fn edit_workspace_names(text: &str, names: &[String]) -> Result<String, String> {
+    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
+    if !doc.contains_key("version") {
+        doc["version"] = toml_edit::value(VERSION);
+    }
+    let keep = names.iter().rposition(|n| !n.trim().is_empty()).map_or(0, |i| i + 1);
+    if keep == 0 {
+        if let Some(table) = doc.get_mut("workspaces").and_then(|t| t.as_table_like_mut()) {
+            table.remove("names");
+            if table.is_empty() {
+                doc.remove("workspaces");
+            }
+        }
+    } else {
+        if !doc.contains_table("workspaces") {
+            doc["workspaces"] = toml_edit::table();
+        }
+        let array: toml_edit::Array = names[..keep].iter().map(|n| n.trim()).collect();
+        doc["workspaces"]["names"] = toml_edit::value(array);
+    }
+    Ok(doc.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -340,6 +374,9 @@ mod tests {
         let out = edit(&out, "haptics.keys", None).unwrap();
         assert_eq!(out, "version = 1\n");
         assert!(schema_json().contains("\"gesture.edge_mm\""));
+        let out = edit_workspace_names("version = 1\n", &["메일".into(), "".into(), "코딩".into(), "".into()]).unwrap();
+        assert_eq!(Settings::parse(&out).0.workspace_names, ["메일", "", "코딩"]);
+        assert_eq!(edit_workspace_names(&out, &[]).unwrap(), "version = 1\n");
     }
 
     #[test]

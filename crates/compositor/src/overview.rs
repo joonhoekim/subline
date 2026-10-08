@@ -397,7 +397,8 @@ impl Subline {
     fn workspace_rows(&self) -> Vec<WorkspaceRow> {
         let Some(view) = self.view() else { return Vec::new() };
         let workspaces = self.ribbon.workspaces();
-        let titles: Vec<String> = workspaces.iter().enumerate().map(|(i, ws)| ws.name().map_or_else(|| format!("워크스페이스 {}", i + 1), str::to_owned)).collect();
+        let names = &self.settings.workspace_names;
+        let titles: Vec<String> = (0..workspaces.len()).map(|i| names.get(i).filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| format!("워크스페이스 {}", i + 1))).collect();
         let text_w = titles.iter().map(|t| text_width(t)).max().unwrap_or(0);
         let width = (WS_PAD + WS_CLOSE_D + WS_TEXT_GAP + text_w + 2 * WS_PAD).clamp(WS_ROW_MIN_W, WS_ROW_MAX_W);
         let n = workspaces.len() as i32;

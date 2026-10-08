@@ -81,11 +81,15 @@ impl File {
 type Shared = Rc<RefCell<File>>;
 
 fn set(file: &Shared, key: &'static str, value: Option<Value>) {
+    change(file, |text| subline_config::edit(text, key, value));
+}
+
+fn change(file: &Shared, edit: impl FnOnce(&str) -> Result<String, String>) {
     let mut f = file.borrow_mut();
-    match subline_config::edit(&f.text, key, value) {
+    match edit(&f.text) {
         Ok(text) => f.text = text,
         Err(err) => {
-            eprintln!("subline-settings: {key}: {err}");
+            eprintln!("subline-settings: {err}");
             return;
         }
     }
@@ -229,6 +233,34 @@ fn section_page(section: &str, file: &Shared) -> adw::PreferencesPage {
     page
 }
 
+/// Names for the first workspaces, shown in the overview's list (7장).
+fn workspaces_page(file: &Shared) -> adw::PreferencesPage {
+    const ROWS: usize = 9;
+    let page = adw::PreferencesPage::new();
+    let group = adw::PreferencesGroup::new();
+    group.set_title("워크스페이스 이름");
+    group.set_description(Some("오버뷰의 워크스페이스 목록에 보인다. 비워 두면 \"워크스페이스 N\"이다. 위에서부터 차례대로 붙는다."));
+    let names = Rc::new(RefCell::new({
+        let mut n = file.borrow().settings().workspace_names;
+        n.resize(ROWS, String::new());
+        n
+    }));
+    for i in 0..ROWS {
+        let row = adw::EntryRow::new();
+        row.set_title(&format!("워크스페이스 {}", i + 1));
+        row.set_text(&names.borrow()[i]);
+        let (file, names) = (file.clone(), names.clone());
+        row.connect_changed(move |row| {
+            names.borrow_mut()[i] = row.text().to_string();
+            let names = names.borrow().clone();
+            change(&file, |text| subline_config::edit_workspace_names(text, &names));
+        });
+        group.add(&row);
+    }
+    page.add(&group);
+    page
+}
+
 fn system_page(file: &Shared) -> adw::PreferencesPage {
     let page = adw::PreferencesPage::new();
     let group = adw::PreferencesGroup::new();
@@ -269,6 +301,7 @@ fn build(app: &adw::Application) {
     let file: Shared = Rc::new(RefCell::new(File::load()));
     let mut pages: Vec<(String, &str, adw::PreferencesPage)> =
         SECTIONS.iter().map(|&(key, title, icon)| (title.to_owned(), icon, section_page(key, &file))).collect();
+    pages.push(("워크스페이스".to_owned(), "view-grid-symbolic", workspaces_page(&file)));
     pages.push(("시스템".to_owned(), "preferences-system-symbolic", system_page(&file)));
 
     let content_view = adw::ToolbarView::new();
