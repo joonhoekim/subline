@@ -401,7 +401,10 @@ impl Keys {
         };
         let dialog = adw::AlertDialog::new(
             Some(heading),
-            Some(&format!("Mod는 {} 키다. 가운데 단추를 누른 뒤 키를 누르거나, 조합을 직접 적는다.", Self::mod_name(&settings))),
+            Some(&format!(
+                "Mod는 {} 키다. 가운데 단추를 누른 뒤 키를 누르거나 조합을 직접 적는다. 지금 쓰는 조합은 subline이 먼저 받으므로 적어서 고른다.",
+                Self::mod_name(&settings)
+            )),
         );
         let body = gtk::Box::new(gtk::Orientation::Vertical, 12);
         let capture = gtk::ToggleButton::new();
@@ -441,7 +444,7 @@ impl Keys {
         body.append(&status);
         dialog.set_extra_child(Some(&body));
 
-        let start = action.as_deref().and_then(Choice::parse).unwrap_or(Choice::Named(ACTIONS[0].0));
+        let start = action.as_deref().and_then(Choice::parse).unwrap_or(Choice::Spawn(String::new()));
         action_row.set_selected(start.index() as u32);
         match &start {
             Choice::Spawn(command) => command_row.set_text(command),
@@ -483,7 +486,7 @@ impl Keys {
                     (true, Some(p)) => format!("{p}…"),
                     (true, None) => "키를 누른다…".to_owned(),
                     (false, _) if text.trim().is_empty() => "눌러서 키 받기".to_owned(),
-                    (false, _) => text.trim().to_owned(),
+                    (false, _) => checked.clone().unwrap_or_else(|_| text.trim().to_owned()),
                 });
                 let (message, bad) = match &checked {
                     Err(why) => ((*why).to_owned(), !text.trim().is_empty()),
@@ -549,7 +552,8 @@ impl Keys {
         let keys = gtk::EventControllerKey::new();
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         {
-            let (capture, combo_row, validate, partial) = (capture.clone(), combo_row.clone(), validate.clone(), partial.clone());
+            let (capture, combo_row, command_row, validate, partial) =
+                (capture.clone(), combo_row.clone(), command_row.clone(), validate.clone(), partial.clone());
             let mod_key = mod_key.to_owned();
             keys.connect_key_pressed(move |ctl, keyval, keycode, state| {
                 if !capture.is_active() {
@@ -580,6 +584,9 @@ impl Keys {
                 let combo = captured(&mod_key, logo, alt, ctrl, shift, &key);
                 combo_row.set_text(&combo.text());
                 capture.set_active(false);
+                if command_row.is_visible() && command_row.text().is_empty() {
+                    command_row.grab_focus();
+                }
                 glib::Propagation::Stop
             });
         }
