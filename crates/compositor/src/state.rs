@@ -193,6 +193,8 @@ impl Subline {
                 unsafe {
                     display.get_mut().dispatch_clients(state).unwrap();
                 }
+                // Replies (a roundtrip's callback) must go out even when no frame is drawn.
+                let _ = state.display_handle.flush_clients();
                 Ok(PostAction::Continue)
             })
             .unwrap();
