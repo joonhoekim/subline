@@ -34,6 +34,7 @@ const DATE_FONT: f32 = 18.0;
 const BACKDROP: [f32; 4] = [0.07, 0.08, 0.09, 1.0];
 const CARD: [u8; 4] = [33, 36, 41, 255];
 const FIELD: [u8; 4] = [52, 55, 62, 255];
+const PICKER: [u8; 4] = [44, 47, 54, 255];
 const BUTTON: [u8; 4] = [53, 132, 228, 255];
 const BUTTON_BUSY: [u8; 4] = [70, 90, 120, 255];
 const WHITE: [u8; 4] = [235, 235, 235, 255];
@@ -60,6 +61,17 @@ pub struct Greeter {
     stage: Stage,
     message: Option<String>,
     backdrop: Option<SolidColorBuffer>,
+    picker: Option<Picker>,
+}
+
+/// The users or the sessions as a list dropped from their row; a long one scrolls.
+#[derive(Debug, Clone, Copy)]
+struct Picker {
+    sessions: bool,
+    /// Scrolled up by this much (logical px).
+    offset: f64,
+    /// The finger's last y while it drags the list, and whether it has moved enough to scroll.
+    drag: Option<(f64, bool)>,
 }
 
 struct Layout {
@@ -93,6 +105,7 @@ impl Greeter {
             stage: Stage::Idle,
             message,
             backdrop: None,
+            picker: None,
         }
     }
 }
@@ -165,8 +178,26 @@ impl Subline {
         Some(Layout { card, user: row(0), password: row(1), session: row(2), button: row(3), clock })
     }
 
-    /// Touches not on the keyboard: rows to tap.
+    /// The picker's panel: dropped from its row, kept above the keyboard and on screen, as tall
+    /// as its entries allow. Also the entry count and how far it may scroll.
+    fn picker_panel(&self) -> Option<(Rectangle<i32, Logical>, usize, f64)> {
+        let (view, layout, greeter) = (self.view()?, self.greeter_layout()?, self.greeter.as_ref()?);
+        let picker = greeter.picker?;
+        let (row, count) = if picker.sessions { (layout.session, greeter.sessions.len()) } else { (layout.user, greeter.users.len()) };
+        let floor = self.osk_rect().map_or(view.loc.y + view.size.h, |(_, r)| r.loc.y) - PAD;
+        let room = (floor - view.loc.y - PAD).max(ROW_H);
+        let h = (count as i32 * ROW_H).min(room);
+        let top = row.loc.y.min(floor - h).max(view.loc.y + PAD);
+        let panel = Rectangle::new((row.loc.x, top).into(), (row.size.w, h).into());
+        Some((panel, count, (count as i32 * ROW_H - h).max(0) as f64))
+    }
+
+    /// Touches not on the keyboard: rows to tap, and the picker when it is open.
     pub fn greeter_touch(&mut self, event: TouchEvent) {
+        if self.greeter.as_ref().is_some_and(|g| g.picker.is_some()) {
+            self.picker_touch(event);
+            return;
+        }
         let TouchEvent::Up { .. } = event else {
             if let TouchEvent::Down { x, y, .. } = event {
                 self.greeter_pressed = self.denormalized(x, y);
@@ -178,14 +209,59 @@ impl Subline {
         if greeter.stage != Stage::Idle {
             return;
         }
-        if layout.user.to_f64().contains(pos) {
-            greeter.user = (greeter.user + 1) % greeter.users.len();
-        } else if layout.session.to_f64().contains(pos) {
-            greeter.session = (greeter.session + 1) % greeter.sessions.len();
+        if layout.user.to_f64().contains(pos) && greeter.users.len() > 1 {
+            greeter.picker = Some(Picker { sessions: false, offset: 0.0, drag: None });
+        } else if layout.session.to_f64().contains(pos) && greeter.sessions.len() > 1 {
+            greeter.picker = Some(Picker { sessions: true, offset: 0.0, drag: None });
         } else if layout.button.to_f64().contains(pos) {
             self.greeter_login();
         } else if layout.password.to_f64().contains(pos) {
             self.osk_show();
+        }
+        self.request_redraw();
+    }
+
+    /// A finger on the open picker: dragging scrolls it, a tap on an entry picks it, a tap
+    /// beside it closes it.
+    fn picker_touch(&mut self, event: TouchEvent) {
+        let panel = self.picker_panel();
+        let threshold = self.mm(self.recognizer.config.move_threshold_mm);
+        let pos = match event {
+            TouchEvent::Down { x, y, .. } | TouchEvent::Motion { x, y, .. } => self.denormalized(x, y),
+            _ => None,
+        };
+        let Some(greeter) = &mut self.greeter else { return };
+        let Some(picker) = &mut greeter.picker else { return };
+        match (event, pos, panel) {
+            (TouchEvent::Down { .. }, Some(pos), _) => {
+                self.greeter_pressed = Some(pos);
+                picker.drag = Some((pos.y, false));
+            }
+            (TouchEvent::Motion { .. }, Some(pos), Some((_, _, max))) => {
+                if let (Some((last, moved)), Some(start)) = (picker.drag, self.greeter_pressed) {
+                    let moved = moved || (pos.y - start.y).abs() > threshold;
+                    if moved {
+                        picker.offset = (picker.offset - (pos.y - last)).clamp(0.0, max);
+                    }
+                    picker.drag = Some((pos.y, moved));
+                }
+            }
+            (TouchEvent::Up { .. }, _, Some((rect, count, _))) => {
+                let moved = picker.drag.take().is_some_and(|d| d.1);
+                let Some(pos) = self.greeter_pressed.take() else { return };
+                if moved {
+                    self.request_redraw();
+                    return;
+                }
+                if rect.to_f64().contains(pos) {
+                    let index = ((pos.y - rect.loc.y as f64 + picker.offset) / ROW_H as f64) as usize;
+                    if index < count {
+                        if picker.sessions { greeter.session = index } else { greeter.user = index }
+                    }
+                }
+                greeter.picker = None;
+            }
+            _ => {}
         }
         self.request_redraw();
     }
@@ -293,14 +369,36 @@ impl Subline {
         texts.push((greeter.users[greeter.user].clone(), FONT + 2.0, WHITE, mid(layout.user), true));
         let (password, color) = if shown.is_empty() { ("비밀번호".to_owned(), DIM) } else { (shown, WHITE) };
         texts.push((password, FONT, color, left(layout.password), false));
-        texts.push((format!("세션: {}", greeter.sessions[greeter.session].0), FONT, DIM, mid(layout.session), true));
+        texts.push((format!("세션: {} ▾", greeter.sessions[greeter.session].0), FONT, DIM, mid(layout.session), true));
         texts.push((if busy { "확인 중…" } else { "로그인" }.to_owned(), FONT, WHITE, mid(layout.button), true));
         if let Some(message) = &greeter.message {
             texts.push((message.clone(), FONT - 2.0, WARN, Point::from((mid(layout.card).x, layout.card.loc.y + layout.card.size.h + 22)), true));
         }
 
         let card = layout.card;
+        let picker = greeter.picker.map(|p| {
+            let names: Vec<String> = if p.sessions { greeter.sessions.iter().map(|s| s.0.clone()).collect() } else { greeter.users.clone() };
+            (p.offset, names, if p.sessions { greeter.session } else { greeter.user })
+        });
         let mut elements = Vec::new();
+        // The picker over everything else: entries wholly inside its panel, the chosen one marked.
+        if let (Some((offset, names, chosen)), Some((panel, ..))) = (picker, self.picker_panel()) {
+            for (i, name) in names.iter().enumerate() {
+                let y = panel.loc.y + i as i32 * ROW_H - offset.round() as i32;
+                if y < panel.loc.y || y + ROW_H > panel.loc.y + panel.size.h {
+                    continue;
+                }
+                let row = Rectangle::<i32, Logical>::new((panel.loc.x, y).into(), (panel.size.w, ROW_H).into());
+                let label = self.paint.label(name, FONT, if i == chosen { WHITE } else { DIM }, scale);
+                let loc = Point::from((row.loc.x + (row.size.w - label.size.w) / 2, row.loc.y + (row.size.h - label.size.h) / 2));
+                elements.extend(label.element(renderer, loc, scale, 1.0).map(ShellElement::Memory));
+                if i == chosen {
+                    let mark = Rectangle::<i32, Logical>::new((row.loc.x + 6, row.loc.y + 4).into(), (row.size.w - 12, row.size.h - 8).into());
+                    elements.extend(self.paint.rounded(mark.size, RADIUS - 4, BUTTON, scale).element(renderer, mark.loc, scale, 1.0).map(ShellElement::Memory));
+                }
+            }
+            elements.extend(self.paint.rounded(panel.size, RADIUS, PICKER, scale).element(renderer, panel.loc, scale, 1.0).map(ShellElement::Memory));
+        }
         for (text, size, color, anchor, centered) in texts {
             let label = self.paint.label(&text, size, color, scale);
             let x = if centered { anchor.x - label.size.w / 2 } else { anchor.x };
