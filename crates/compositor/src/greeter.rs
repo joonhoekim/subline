@@ -1,6 +1,4 @@
-//! The login screen: subline run by greetd as its greeter. Clock and date above a card
-//! with the user, the password, the session and a login button; the OSK stays up, the physical
-//! keyboard works too, and the screen turns with the accelerometer like any subline session.
+//! Login screen: subline run as greetd's greeter.
 
 use std::{fs, path::PathBuf};
 
@@ -47,7 +45,6 @@ enum Stage {
     /// create_session sent; the password goes with the first prompt.
     Authenticating { answered: bool },
     Starting,
-    /// A failed attempt is being cancelled.
     Cancelling,
 }
 
@@ -64,11 +61,10 @@ pub struct Greeter {
     picker: Option<Picker>,
 }
 
-/// The users or the sessions as a list dropped from their row; a long one scrolls.
 #[derive(Debug, Clone, Copy)]
 struct Picker {
     sessions: bool,
-    /// Scrolled up by this much (logical px).
+    /// Logical px.
     offset: f64,
     /// The finger's last y while it drags the list, and whether it has moved enough to scroll.
     drag: Option<(f64, bool)>,
@@ -125,7 +121,6 @@ fn users() -> Vec<String> {
     if users.is_empty() { vec!["root".to_owned()] } else { users }
 }
 
-/// The Wayland sessions on offer, by name.
 fn sessions() -> Vec<(String, String)> {
     let mut sessions: Vec<(String, String)> = fs::read_dir("/usr/share/wayland-sessions")
         .into_iter()
@@ -150,7 +145,6 @@ fn state_file() -> PathBuf {
     home.join(".local/state/subline/greeter")
 }
 
-/// The user and session chosen last time.
 fn remembered() -> (Option<String>, Option<String>) {
     let text = fs::read_to_string(state_file()).unwrap_or_default();
     let mut lines = text.lines().map(str::to_owned);
@@ -168,7 +162,6 @@ impl Subline {
         let view = self.view()?;
         let w = CARD_W.min(view.size.w - 2 * PAD);
         let h = 2 * PAD + 4 * ROW_H + 3 * GAP;
-        // Above the keyboard, whatever the orientation.
         let floor = self.osk_rect().map_or(view.loc.y + view.size.h, |(_, r)| r.loc.y) - PAD;
         let clock_h = 120;
         let top = (view.loc.y + clock_h + (floor - view.loc.y - clock_h - h) / 2).max(view.loc.y + clock_h);
@@ -178,8 +171,7 @@ impl Subline {
         Some(Layout { card, user: row(0), password: row(1), session: row(2), button: row(3), clock })
     }
 
-    /// The picker's panel: dropped from its row, kept above the keyboard and on screen, as tall
-    /// as its entries allow. Also the entry count and how far it may scroll.
+    /// Also the entry count and how far it may scroll.
     fn picker_panel(&self) -> Option<(Rectangle<i32, Logical>, usize, f64)> {
         let (view, layout, greeter) = (self.view()?, self.greeter_layout()?, self.greeter.as_ref()?);
         let picker = greeter.picker?;
@@ -192,7 +184,6 @@ impl Subline {
         Some((panel, count, (count as i32 * ROW_H - h).max(0) as f64))
     }
 
-    /// Touches not on the keyboard: rows to tap, and the picker when it is open.
     pub fn greeter_touch(&mut self, event: TouchEvent) {
         if self.greeter.as_ref().is_some_and(|g| g.picker.is_some()) {
             self.picker_touch(event);
@@ -221,8 +212,6 @@ impl Subline {
         self.request_redraw();
     }
 
-    /// A finger on the open picker: dragging scrolls it, a tap on an entry picks it, a tap
-    /// beside it closes it.
     fn picker_touch(&mut self, event: TouchEvent) {
         let panel = self.picker_panel();
         let threshold = self.mm(self.recognizer.config.move_threshold_mm);
@@ -371,7 +360,6 @@ impl Subline {
             (p.offset, names, if p.sessions { greeter.session } else { greeter.user })
         });
         let mut elements = Vec::new();
-        // The picker over everything else: entries wholly inside its panel, the chosen one marked.
         if let (Some((offset, names, chosen)), Some((panel, ..))) = (picker, self.picker_panel()) {
             for (i, name) in names.iter().enumerate() {
                 let y = panel.loc.y + i as i32 * ROW_H - offset.round() as i32;

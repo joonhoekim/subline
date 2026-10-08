@@ -1,7 +1,5 @@
-//! What the control center shows and sets, from the services that own it: NetworkManager,
-//! BlueZ, power-profiles-daemon, UPower and logind on the system bus, MPRIS players on the
-//! session bus, PipeWire through `wpctl`. All of it is read and set on a thread of its own, so a
-//! slow service never holds up a frame.
+//! Control center state from NetworkManager, BlueZ, power-profiles-daemon, UPower, logind, MPRIS
+//! and `wpctl`, read and set on a thread of its own so a slow service never holds up a frame.
 
 use std::{
     collections::HashMap,
@@ -22,7 +20,6 @@ use zbus::{
 
 use crate::state::Subline;
 
-/// How often what is shown is read again while the control center is out.
 const POLL: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -64,7 +61,6 @@ pub enum SystemCommand {
     /// 0..1 of the backlight's range.
     Brightness(f64),
     Volume(f64),
-    /// Up or down by a step, at most full.
     VolumeStep(f64),
     ToggleMute,
     /// PlayPause, Next or Previous, to the player shown.
@@ -85,7 +81,6 @@ impl SystemLink {
         let _ = self.tx.send(command);
     }
 
-    /// While the control center is out its values are kept fresh.
     pub fn set_open(&self, open: bool) {
         if self.open.swap(open, Ordering::Relaxed) != open && open {
             self.send(SystemCommand::Refresh);
@@ -214,9 +209,8 @@ impl Services {
             .collect()
     }
 
-    /// BlueZ leaves devices disconnected after the adapter powers back on, and a keyboard or
-    /// mouse asleep by then waits to be asked. Asked on a thread of their own, a few times, since
-    /// each try blocks until the device answers or gives up.
+    /// BlueZ leaves devices disconnected when the adapter powers back on. Each try blocks until the
+    /// device answers, so they are asked on a thread of their own, a few times.
     fn bluetooth_reconnect(&mut self) {
         let (Some(conn), devices) = (self.system.clone(), std::mem::take(&mut self.reconnect)) else { return };
         for path in devices {

@@ -22,7 +22,7 @@ use crate::{
     state::Subline,
 };
 
-/// Height of the strip, which reserves this much at the top while shown.
+/// Reserved at the top while shown.
 pub const STRIP_H: i32 = 32;
 const PAD: i32 = 16;
 const FONT: f32 = 15.0;
@@ -31,7 +31,7 @@ const STRIP_BG: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 // Premultiplied alpha.
 const PANEL_BG: [u8; 4] = [33, 36, 41, 247];
 const PANEL_RADIUS: i32 = 20;
-/// Backlight brightness as a fraction.
+/// 0..1.
 fn brightness() -> Option<f64> {
     let dir = fs::read_dir("/sys/class/backlight").ok()?.filter_map(Result::ok).next()?.path();
     let read = |name: &str| fs::read_to_string(dir.join(name)).ok()?.trim().parse::<f64>().ok();
@@ -45,7 +45,6 @@ const FOCUS_BAR: [f32; 4] = [0.80, 0.80, 0.80, 1.0];
 const DOT: [f32; 4] = [0.75, 0.75, 0.75, 1.0];
 const DESK_BOX: i32 = 20;
 const DESK_GAP: i32 = 4;
-/// At most this many workspace boxes are drawn.
 const DESK_BOXES: usize = 9;
 const DESK_FONT: f32 = 12.0;
 const DESK_CURRENT: [u8; 4] = [210, 210, 210, 255];
@@ -53,17 +52,14 @@ const DESK_IDLE: [u8; 4] = [60, 62, 68, 255];
 const DESK_TEXT_CURRENT: [u8; 4] = [20, 20, 20, 255];
 const COUNT_BG: [u8; 4] = [53, 132, 228, 255];
 
-/// Where the strip's groups sit.
 pub struct StripLayout {
-    /// The apps mark on the left: a 3×3 grid of dots.
     pub apps: Rectangle<i32, Logical>,
-    /// Beside it, a numbered box per workspace; true for the current one.
+    /// true for the current workspace.
     pub workspaces: Vec<(Rectangle<i32, Logical>, bool)>,
     pub icons: Vec<StripIcon>,
     /// Columns cut off at either end.
     pub more: (bool, bool),
-    /// How many notifications there are, after the icons. It keeps its place while the panel
-    /// comes out over it, so nothing in the strip moves under the finger.
+    /// Keeps its place while the panel comes out over it, so nothing moves under the finger.
     pub count: Option<(Rectangle<i32, Logical>, usize)>,
     pub status: Rectangle<i32, Logical>,
     /// Zone boundaries: left of the first is home, right of the second control center.
@@ -119,19 +115,16 @@ pub fn clock() -> String {
 }
 
 impl Subline {
-    /// Space reserved at the top for the strip.
     // TODO: the hidden setting, where nothing is reserved and a top-edge pull peeks the strip.
     pub fn strip_reserve(&self) -> i32 {
         STRIP_H
     }
 
-    /// The strip's groups for a status label `status_w` wide.
     pub fn strip_layout(&self, status_w: i32) -> Option<StripLayout> {
         let view = self.view()?;
         let y = view.loc.y + (STRIP_H - ICON) / 2;
         let apps = Rectangle::new((view.loc.x + PAD, y).into(), (ICON, ICON).into());
         let status = Rectangle::new((view.loc.x + view.size.w - PAD - status_w, view.loc.y).into(), (status_w, STRIP_H).into());
-        // The empty workspace kept at the bottom is not shown.
         // The empty workspace kept at the bottom is not shown, unless it is the current one.
         let active = self.ribbon.active_workspace();
         let count = (self.ribbon.workspaces().len().saturating_sub(1)).max(active + 1).max(1).min(DESK_BOXES);
@@ -209,7 +202,7 @@ impl Subline {
         self.strip_layout(width)
     }
 
-    /// The top-edge zone at `along` (0..1 across the screen).
+    /// `along` is 0..1 across the screen.
     pub fn top_zone_at(&mut self, along: f64) -> TopZone {
         let view = self.view();
         let Some((view, layout)) = view.zip(self.strip_layout_now()) else {
@@ -225,7 +218,7 @@ impl Subline {
         }
     }
 
-    /// The window whose strip icon is nearest `x`, within half a gap.
+    /// Within half a gap.
     pub fn strip_window_at(&mut self, x: f64) -> Option<Window> {
         let layout = self.strip_layout_now()?;
         layout
@@ -237,12 +230,10 @@ impl Subline {
             .map(|(_, w)| w)
     }
 
-    /// Whether `x` is on the notification count.
     pub fn strip_count_at(&mut self, x: f64) -> bool {
         self.strip_layout_now().and_then(|l| l.count).is_some_and(|(r, _)| (r.loc.x as f64..=(r.loc.x + r.size.w) as f64).contains(&x))
     }
 
-    /// Where a panel sits fully out.
     fn panel_home(&mut self, kind: PanelKind) -> Option<Rectangle<i32, Logical>> {
         let view = self.view()?;
         Some(match kind {
@@ -259,20 +250,18 @@ impl Subline {
         })
     }
 
-    /// Where a panel is drawn now: slid up under the strip by what is not yet revealed.
     fn panel_rect(&mut self, kind: PanelKind) -> Option<Rectangle<i32, Logical>> {
         if !self.shell.panel.shown(kind) {
             return None;
         }
         let mut rect = self.panel_home(kind)?;
         let reveal = self.shell.panel.reveal(self.frame);
-        // Past fully out it gives a little and no more, like paper held at its end.
         let shown = if reveal > 1.0 { 1.0 + subline_gesture::rubber_band(reveal - 1.0, 0.08) } else { reveal };
         rect.loc.y -= ((1.0 - shown) * (rect.loc.y + rect.size.h) as f64).round() as i32;
         Some(rect)
     }
 
-    /// The reveal that puts a panel's bottom edge at `y` (logical).
+    /// `y` is logical.
     pub fn panel_reveal_at(&mut self, kind: PanelKind, y: f64) -> Option<f64> {
         let home = self.panel_home(kind)?;
         let bottom = (home.loc.y + home.size.h) as f64;
@@ -287,8 +276,6 @@ impl Subline {
         self.panel_rect(PanelKind::ControlCenter)
     }
 
-    /// While a panel is out one finger belongs to it: it can push the panel back up, or tap
-    /// inside it; a touch outside sends it back.
     pub fn panel_claims(&mut self, event: subline_gesture::TouchEvent) -> bool {
         use subline_gesture::TouchEvent;
         match event {
@@ -376,7 +363,6 @@ impl Subline {
                 solids.push((bar, FOCUS_BAR));
             }
         }
-        // Workspace boxes: the number over its box.
         for (i, (rect, current)) in layout.workspaces.iter().enumerate() {
             let color = if *current { DESK_TEXT_CURRENT } else { WHITE };
             let label = self.paint.label(&(i + 1).to_string(), DESK_FONT, color, scale);
@@ -387,7 +373,6 @@ impl Subline {
             let shape = self.paint.rounded(rect.size, 5, if *current { DESK_CURRENT } else { DESK_IDLE }, scale);
             elements.extend(shape.element(renderer, rect.loc, scale, 1.0).map(ShellElement::Memory));
         }
-        // The count fades as the panel that lists them comes out.
         let out = if self.shell.panel.shown(PanelKind::Notifications) { self.shell.panel.reveal(self.frame).min(1.0) } else { 0.0 };
         if let Some((rect, n)) = layout.count.filter(|_| out < 1.0) {
             let alpha = (1.0 - out) as f32;
@@ -397,7 +382,6 @@ impl Subline {
             let shape = self.paint.rounded(rect.size, rect.size.h / 2, COUNT_BG, scale);
             elements.extend(shape.element(renderer, rect.loc, scale, alpha).map(ShellElement::Memory));
         }
-        // The columns on screen share one backdrop.
         let shown: Vec<_> = layout.icons.iter().filter(|i| i.shown).map(|i| i.rect).collect();
         if let (Some(a), Some(b)) = (shown.first(), shown.last()) {
             let pad = ICON_GAP / 2;
@@ -435,7 +419,6 @@ impl Subline {
         elements
     }
 
-    /// Control center and notifications, each over its panel.
     fn panel_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
         R: Renderer + ImportAll + ImportMem,

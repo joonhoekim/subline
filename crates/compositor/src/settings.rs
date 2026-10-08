@@ -13,7 +13,6 @@ use subline_config::Settings;
 
 use crate::state::Subline;
 
-/// How often the file is checked for changes.
 const POLL: Duration = Duration::from_secs(1);
 
 pub fn path() -> PathBuf {
@@ -48,7 +47,6 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 impl Subline {
-    /// Reads the settings now and again whenever the file changes.
     pub fn settings_watch(&mut self, handle: &LoopHandle<'static, Subline>) {
         self.settings_load();
         let mut seen = modified();
@@ -75,7 +73,6 @@ impl Subline {
         self.settings_apply();
     }
 
-    /// Puts the settings into effect.
     pub fn settings_apply(&mut self) {
         let s = &self.settings;
         let config = &mut self.recognizer.config;

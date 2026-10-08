@@ -1,9 +1,5 @@
-//! The rotation animation, as Android does it: the screen as it was and the new layout
-//! turn together as one rigid body, each at its own size and never scaled, from where the old one
-//! stood on the panel to upright; corners outside the panel are cut off. The old screen fades out
-//! early over the new one beneath. Measured from KWin, Android and ChromeOS (2026-10-08): none of
-//! them scale the content, and scaling is what made our earlier tries look like a zoom pop.
-//! GLES only.
+//! Rotation animation as Android does it: old capture and new layout turn together, unscaled
+//! (scaling looked like a zoom pop), from the old angle to upright. GLES only.
 
 use std::time::Instant;
 
@@ -80,7 +76,6 @@ pub struct Turn {
     start: Option<Instant>,
 }
 
-/// The longest the turn waits for windows to redraw at the new size.
 const SETTLE_LIMIT: std::time::Duration = std::time::Duration::from_millis(300);
 
 /// A CSS-style cubic Bézier easing through (0, 0), (x1, y1), (x2, y2), (1, 1), at `x` in 0..1.
@@ -121,14 +116,13 @@ impl Turn {
         Ok(Self { texture, old_size, live: None, from: degrees.to_radians(), captured: Instant::now(), start: None })
     }
 
-    /// Starts the turn once `settled` (every window redrawn at the new size) or the wait is over.
     pub fn begin_when(&mut self, settled: bool, now: Instant) {
         if self.start.is_none() && (settled || now.duration_since(self.captured) > SETTLE_LIMIT) {
             self.start = Some(now);
         }
     }
 
-    /// Time through the turn, 0..1; 0 until it begins.
+    /// 0..1; 0 until it begins.
     fn time(&self, now: Instant) -> f64 {
         let Some(start) = self.start else { return 0.0 };
         let length = QUARTER_TURN + if self.from.abs() > 2.0 { 0.1 } else { 0.0 };
@@ -169,7 +163,6 @@ impl Turn {
         let t = self.time(now);
         // Fast at first, a long settle (Android's screen_rotation interpolator).
         let angle = (self.from * (1.0 - bezier(0.2, 0.0, 0.0, 1.0, t))) as f32;
-        // Ease-in: the old screen stays nearly whole at first, then goes.
         let old_alpha = 1.0 - bezier(0.57, 0.0, 0.71, 0.43, (t / FADE_BY).min(1.0));
         let screen = physical.to_f64();
         let old = self.old_size.to_f64();

@@ -68,7 +68,6 @@ impl Icon {
     }
 }
 
-/// Where an icon stands: loaded, being loaded on the worker thread, or not to be found.
 pub enum Lookup<'a> {
     Ready(&'a Icon),
     Pending,
@@ -92,8 +91,8 @@ enum Slot {
 
 type Decoded = (String, u32, Option<(Vec<u8>, u32, u32)>);
 
-/// Icons by name and size. They are found and decoded on a thread of their own, never on the
-/// render path; each is loaded once, and a name without an icon is remembered as such.
+/// Found and decoded on a thread of their own, never on the render path; a name without an
+/// icon is remembered as such.
 #[derive(Default)]
 pub struct Icons {
     /// app_id (or its last segment, or a StartupWMClass), lowercased → the entry's Icon key.
@@ -103,7 +102,6 @@ pub struct Icons {
 }
 
 impl Icons {
-    /// Starts the worker; decoded icons come back into the loop and ask for a redraw.
     pub fn start(&mut self, handle: &LoopHandle<'static, Subline>) {
         let (requests, pending) = mpsc::channel::<(String, u32)>();
         let (done, source) = channel::channel::<Decoded>();
@@ -132,7 +130,7 @@ impl Icons {
         self.worker = Some(requests);
     }
 
-    /// The icon for a window's `app_id`, rasterized for `px` device pixels.
+    /// Rasterized for `px` device pixels.
     pub fn get(&mut self, app_id: &str, px: u32) -> Lookup<'_> {
         let index = self.index.get_or_insert_with(index);
         let lower = app_id.to_lowercase();
@@ -159,7 +157,6 @@ impl Icons {
     }
 }
 
-/// Every application entry's icon under the names a window's app_id may take.
 fn index() -> HashMap<String, String> {
     let mut index = HashMap::new();
     for (id, entry) in desktop::applications() {

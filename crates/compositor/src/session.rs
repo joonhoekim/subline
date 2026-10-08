@@ -1,7 +1,5 @@
-//! State restore and preferred widths. The ribbon's arrangement is saved as it changes; at
-//! the next session its apps are started again and each window, as it arrives, goes back to its
-//! workspace, place and width. Apps' own state is theirs. Every app also keeps the width it was
-//! last given, and opens at it.
+//! Session restore: the ribbon's arrangement is saved as it changes and its apps are started
+//! again next session. Each app also reopens at the width it was last given.
 
 use std::{
     collections::HashMap,
@@ -28,7 +26,6 @@ const SAVE_DELAY: Duration = Duration::from_secs(1);
 struct Saved {
     active: usize,
     workspaces: Vec<SavedWorkspace>,
-    /// The width each app was last given, by app_id.
     widths: HashMap<String, Width>,
 }
 
@@ -78,7 +75,6 @@ impl From<Width> for ColumnWidth {
     }
 }
 
-/// A place from the last session waiting for its window.
 #[derive(Debug)]
 struct Slot {
     workspace: usize,
@@ -86,7 +82,6 @@ struct Slot {
     app_id: String,
     width: ColumnWidth,
     focused: bool,
-    /// The window that took it.
     taken: Option<u64>,
 }
 
@@ -107,7 +102,6 @@ fn path() -> PathBuf {
     base.join("subline/session.json")
 }
 
-/// The command that starts the app whose windows say `app_id`, from its desktop entry.
 fn command_for(app_id: &str) -> Option<String> {
     let lower = app_id.to_lowercase();
     let apps = desktop::applications();
@@ -120,7 +114,6 @@ fn command_for(app_id: &str) -> Option<String> {
 }
 
 impl Subline {
-    /// Starts saving the arrangement, and with `restore`, brings the last session's back.
     pub fn session_start(&mut self, restore: bool) {
         self.session.enabled = true;
         let saved: Saved = std::fs::read_to_string(path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
@@ -151,8 +144,7 @@ impl Subline {
         }
     }
 
-    /// A new window has said who it is (its first commit, before it is first sized): back to
-    /// its place from the last session if one waits for it, else at its app's last width.
+    /// At its first commit, before it is first sized.
     pub fn session_window_ready(&mut self, window: &Window) {
         if !self.session.enabled {
             return;
@@ -191,7 +183,6 @@ impl Subline {
         self.relayout();
     }
 
-    /// Called on every layout: a changed arrangement is written a moment later.
     pub fn session_changed(&mut self) {
         if !self.session.enabled {
             return;

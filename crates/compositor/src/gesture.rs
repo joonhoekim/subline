@@ -81,7 +81,6 @@ impl Subline {
     }
 
     pub fn handle_outputs(&mut self, t_us: u64, outputs: Vec<Output>) {
-        // The login screen has the keyboard and its rows, no shell gestures.
         if self.greeter.is_some() {
             for output in outputs {
                 match output {
@@ -254,7 +253,6 @@ impl Subline {
         }
     }
 
-    /// Advances springs; called once per output frame.
     pub fn tick_motion(&mut self) {
         let now = Instant::now();
         self.frame = now;

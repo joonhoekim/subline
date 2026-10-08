@@ -84,15 +84,12 @@ pub struct Subline {
     pub overview: crate::overview::Overview,
     pub dock: crate::dock::Dock,
     pub strip: crate::strip::Strip,
-    /// Every label and shape the shell draws (text rasterizing is not cheap).
     pub paint: crate::text::Paint,
     pub home: crate::home::Home,
     pub icons: crate::icons::Icons,
     pub text_inputs: crate::text_input::TextInputs,
     pub osk: crate::osk::Osk,
-    /// The focused shell text field, if any.
     pub field: Option<crate::field::Field>,
-    /// Running as greetd's login screen.
     pub greeter: Option<crate::greeter::Greeter>,
     pub greeter_pressed: Option<Point<f64, Logical>>,
     pub launch: Option<crate::launch::Launch>,
@@ -105,7 +102,7 @@ pub struct Subline {
     pub screenshot_request: Option<std::path::PathBuf>,
     pub edge: Option<(subline_gesture::Edge, f64)>,
     pub motion: (Motion, Motion),
-    /// When the frame being drawn is drawn: every animation in it is read at this one time.
+    /// Every animation in a frame is read at this one time.
     pub frame: Instant,
     settled: Option<(i32, usize)>,
 
@@ -238,18 +235,17 @@ impl Subline {
         socket_name
     }
 
-    /// The output's area in logical pixels (there is one output).
+    /// Logical pixels; there is one output.
     pub fn view(&self) -> Option<Rectangle<i32, Logical>> {
         let output = self.space.outputs().next()?;
         self.space.output_geometry(output)
     }
 
-    /// `mm` on the panel, in logical pixels.
+    /// In logical pixels.
     pub fn mm(&self, mm: f64) -> f64 {
         self.view().map_or(0.0, |v| mm * v.size.w as f64 / self.recognizer.config.screen_mm.0)
     }
 
-    /// Something on screen may change: a commit, input, a layout or shell change.
     pub fn request_redraw(&self) {
         if let Some(ping) = &self.redraw {
             ping.ping();
@@ -278,8 +274,8 @@ impl Subline {
         self.seat.get_keyboard().unwrap()
     }
 
-    /// The window whose column holds `pos`. Client-drawn shadows reach into neighboring columns
-    /// and some clients take input there, so only the content geometry counts.
+    /// Client-drawn shadows reach into neighboring columns and some clients take input there,
+    /// so only the content geometry counts.
     pub fn window_at(&self, pos: Point<f64, Logical>) -> Option<Window> {
         self.space
             .elements()
@@ -442,8 +438,7 @@ fn parent_of(window: &Window) -> Option<WlSurface> {
 }
 
 impl Subline {
-    /// Where each dialog goes: centred on its parent's column and kept on screen; a dialog whose
-    /// parent is not laid out (another workspace) is not shown.
+    /// A dialog whose parent is not laid out (another workspace) is not shown.
     fn dialog_placements(&self, placements: &[(Window, crate::ribbon::Placement)], view: Rectangle<i32, Logical>, offset: Point<i32, Logical>) -> Vec<(Window, Point<i32, Logical>)> {
         self.dialogs
             .iter()
@@ -458,7 +453,6 @@ impl Subline {
             .collect()
     }
 
-    /// A toplevel was given a parent (or lost it): it moves between the dialogs and the ribbon.
     pub fn dialog_parent_changed(&mut self, window: &Window) {
         let is_dialog = parent_of(window).is_some();
         if is_dialog && self.ribbon.remove_window(window) {

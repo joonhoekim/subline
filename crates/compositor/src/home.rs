@@ -1,5 +1,4 @@
-//! Home: where new work starts. A widget slot (clock and date) over a grid of the installed
-//! apps (.desktop entries); one finger scrolls it, a tap launches.
+//! Home: a clock over a searchable grid of the installed apps.
 
 use std::{collections::HashMap, time::Instant};
 
@@ -26,7 +25,6 @@ const TILE_FONT: f32 = 28.0;
 const CLOCK_FONT: f32 = 52.0;
 const DATE_FONT: f32 = 17.0;
 const WIDGET_H: i32 = 168;
-/// The search box under the clock and date.
 const SEARCH: (i32, i32) = (480, 44);
 const SEARCH_TOP: i32 = 106;
 const SEARCH_FONT: f32 = 16.0;
@@ -56,7 +54,7 @@ pub struct Home {
     /// Settled scroll offset (logical px, 0 or less) and the motion around it.
     scroll: f64,
     motion: Motion,
-    /// Names cut to fit under their icons, by app (shaping text is not cheap).
+    /// Names cut to fit under their icons; shaping text is not cheap.
     fitted: HashMap<usize, String>,
 }
 
@@ -116,7 +114,6 @@ impl Subline {
         let columns = ((view.size.w - 2 * PAD) / CELL.0).max(3);
         let left = view.loc.x + (view.size.w - columns * CELL.0) / 2;
         let top = view.loc.y + STRIP_H + PAD + WIDGET_H;
-        // Above the keyboard while searching.
         let bottom = self.osk_rect().map_or(view.loc.y + view.size.h - BOTTOM, |(_, r)| r.loc.y.min(view.loc.y + view.size.h - BOTTOM));
         let area = Rectangle::new((view.loc.x, top).into(), (view.size.w, bottom - top).into());
         let rows = (count + columns - 1) / columns;
@@ -136,7 +133,7 @@ impl Subline {
         Some((cells, area, min))
     }
 
-    /// What is typed in home's search, the syllable being composed included.
+    /// Includes the syllable being composed.
     fn home_query(&self) -> String {
         match (&self.field, self.greeter.is_none()) {
             (Some(field), true) => format!("{}{}", field.text, field.preedit),
@@ -150,7 +147,6 @@ impl Subline {
         Some(Rectangle::new((view.loc.x + (view.size.w - w) / 2, view.loc.y + STRIP_H + PAD + SEARCH_TOP).into(), (w, SEARCH.1).into()))
     }
 
-    /// A tap on home that is not on an app: into the search box, or out of the search.
     /// Returns whether the tap was the search's.
     pub fn home_search_tap(&mut self, pos: Point<f64, Logical>) -> bool {
         if self.search_box().is_some_and(|r| r.to_f64().contains(pos)) {
@@ -172,8 +168,8 @@ impl Subline {
         }
     }
 
-    /// On home there is nothing else to type into: a physical key that types something starts
-    /// the search, with the on-screen keyboard left down. Returns whether it did.
+    /// A physical key that types something starts the search, with the on-screen keyboard left
+    /// down. Returns whether it did.
     pub fn home_type_to_search(&mut self, evdev: u32, mods: &ModifiersState, sym: Keysym) -> bool {
         if self.greeter.is_some() || self.field.is_some() || self.shell.view != View::Home || mods.ctrl || mods.alt || mods.logo {
             return false;
@@ -187,7 +183,6 @@ impl Subline {
         true
     }
 
-    /// Search over: the box empties and the keyboard goes.
     pub fn home_search_end(&mut self) {
         if self.greeter.is_some() || self.field.is_none() {
             return;
@@ -198,7 +193,6 @@ impl Subline {
         self.osk_wake();
     }
 
-    /// Enter in the search launches the first app found.
     pub fn home_submit(&mut self) {
         let query = self.home_query();
         if let Some(&first) = self.home.shown(&query).first() {
@@ -211,7 +205,6 @@ impl Subline {
         self.home.scroll + self.home.motion.value(now)
     }
 
-    /// Where a finger on home lands: the app under it, if any.
     pub fn home_app_at(&mut self, pos: Point<f64, Logical>) -> Option<usize> {
         let offset = self.home_offset(Instant::now());
         let (cells, area, _) = self.home_cells(offset)?;
@@ -231,7 +224,6 @@ impl Subline {
         base
     }
 
-    /// The grid follows the finger, giving way past either end.
     pub fn home_drag(&mut self, base: f64, along: f64) {
         let Some((_, area, min)) = self.home_cells(0.0) else { return };
         let raw = self.home.scroll + base + along;
@@ -247,7 +239,6 @@ impl Subline {
         self.request_redraw();
     }
 
-    /// Let go, it glides on with the finger's speed and settles within the grid.
     pub fn home_drag_end(&mut self, velocity: f64) {
         let Some((_, _, min)) = self.home_cells(0.0) else { return };
         let now = Instant::now();
@@ -334,7 +325,6 @@ impl Subline {
             if let crate::icons::Lookup::Ready(i) = lookup {
                 elements.extend(i.element(renderer, icon, scale, alpha).map(ShellElement::Memory));
             } else if let crate::icons::Lookup::Missing = lookup {
-                // No icon to be found: a tile in the app's color with its initial.
                 let initial: String = name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
                 texts.push((initial, TILE_FONT, WHITE, icon.loc + Point::from((ICON / 2, (ICON - TILE_FONT as i32 * 5 / 4) / 2))));
                 let color = crate::dock::app_color(Some(name)).map(|c| (c * 255.0) as u8);
@@ -372,7 +362,6 @@ pub fn date() -> String {
     format!("{}월 {}일 {}요일", tm.tm_mon + 1, tm.tm_mday, DAYS[tm.tm_wday as usize % 7])
 }
 
-/// The apps to show: every visible .desktop entry, sorted by name.
 fn load_apps() -> Vec<App> {
     let lang = desktop::lang();
     let mut apps: Vec<App> = desktop::applications().iter().filter_map(|(_, entry)| app(entry, &lang)).collect();
@@ -385,8 +374,7 @@ fn app(entry: &Entry, lang: &str) -> Option<App> {
     if entry.get("Type") != Some("Application") || entry.flag("NoDisplay") || entry.flag("Hidden") {
         return None;
     }
-    // TODO(미결): GNOME-only entries (OnlyShowIn=GNOME, e.g. Settings) are hidden; 10장 does not
-    // say whether subline should show them.
+    // TODO(미결): GNOME-only entries (OnlyShowIn=GNOME, e.g. Settings) are hidden for now.
     let shown_in = |k: &str| entry.get(k).map(|v| v.split(';').any(|d| d.eq_ignore_ascii_case("subline")));
     if shown_in("OnlyShowIn") == Some(false) || shown_in("NotShowIn") == Some(true) {
         return None;

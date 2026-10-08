@@ -83,7 +83,6 @@ impl Compositor {
         }
     }
 
-    /// A tap at a screen-normalized point.
     pub fn tap(&self, at: (f64, f64)) {
         self.replay_finger(&[(0, at.0, at.1)]);
     }

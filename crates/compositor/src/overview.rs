@@ -17,15 +17,11 @@ use crate::{
     text::Block,
 };
 
-/// A tile thrown up waits this long for its app to close before it comes back: the app may ask
-/// to save first, or refuse.
+/// The app may ask to save first, or refuse, before the tossed tile comes back.
 const CLOSE_WAIT: Duration = Duration::from_millis(800);
 /// How far a tile pulled down gives before it stops following.
 const PULL_DOWN_MM: f64 = 4.0;
-/// A tile thrown all the way up is this faint.
 const TOSS_FADE: f64 = 0.5;
-/// The row above a tile with its app's icon and window title, and the close button at its
-/// right end.
 const LABEL_H: i32 = 36;
 const LABEL_ICON: i32 = 20;
 const LABEL_PAD: i32 = 8;
@@ -35,7 +31,6 @@ const CLOSE_INSET: i32 = (LABEL_H - CLOSE_D) / 2;
 /// The least a button takes for a finger, whatever is drawn.
 const TARGET_MM: f64 = 9.0;
 const CLOSE_FONT: f32 = 18.0;
-/// The workspace list down the left side: a row per workspace, its close button first.
 const WS_CLOSE_D: i32 = 32;
 const WS_MARGIN: i32 = 8;
 const WS_ROW_H: i32 = 44;
@@ -45,7 +40,6 @@ const WS_TEXT_GAP: i32 = 10;
 const WS_ROW_MIN_W: i32 = 180;
 const WS_ROW_MAX_W: i32 = 220;
 const WS_FONT: f32 = 16.0;
-/// Closing a whole workspace takes a press this long.
 const LONG_PRESS: Duration = Duration::from_millis(500);
 /// How long the hint to hold stays after a short tap.
 const HINT_TIME: Duration = Duration::from_millis(1500);
@@ -56,7 +50,6 @@ const RAISED_BG: [u8; 4] = [66, 67, 72, 240];
 const CLOSING: [u8; 4] = [192, 48, 48, 255];
 const CURRENT_BG: [u8; 4] = [52, 92, 150, 235];
 
-/// One finger on the overview or home, which belongs to the shell there.
 #[derive(Debug, Clone)]
 pub struct ShellTouch {
     slot: u32,
@@ -68,22 +61,17 @@ pub struct ShellTouch {
     target: Target,
 }
 
-/// What a finger on the overview came down on.
 #[derive(Debug, Clone)]
 enum Target {
     Empty,
     Tile(Window),
     TileClose(Window),
-    /// A workspace's row in the list: a tap goes there.
     Workspace(usize),
-    /// The settings row under the list.
     Settings,
-    /// A workspace's close button held since `at`, its windows then; `done` once they were asked
-    /// to close.
+    /// `done` once its windows were asked to close.
     WorkspaceClose { index: usize, windows: Vec<Window>, at: Instant, done: bool },
 }
 
-/// A workspace's row in the list at the left, which stays put while workspaces move.
 struct WorkspaceRow {
     index: usize,
     windows: Vec<Window>,
@@ -94,8 +82,7 @@ struct WorkspaceRow {
     current: bool,
 }
 
-/// A tile lifted off the ribbon: held by a finger, thrown up, or springing back. `y` is in
-/// screen pixels, up negative.
+/// `y` is in screen pixels, up negative.
 #[derive(Debug)]
 struct Toss {
     window: Window,
@@ -106,8 +93,7 @@ struct Toss {
 #[derive(Debug, Default)]
 pub struct Overview {
     tossed: Vec<Toss>,
-    /// A workspace close button let go too soon keeps its row filled until then, the fill going
-    /// back.
+    /// A close button let go too soon: its row's fill going back.
     hint: Option<(usize, Instant, Slide)>,
 }
 
@@ -150,14 +136,12 @@ impl Subline {
                         *motion = Motion::Drag { offset: touch.base };
                     }
                 }
-                // Home scrolls up and down; sideways it stays put.
                 if home {
                     if touch.axis == Some(Axis::Vertical) {
                         touch.velocity.push(t_us, d.y);
                         self.home_drag(touch.base, d.y);
                     }
                 } else if let (Some(_), Target::Tile(window)) = (touch.axis, &touch.target) {
-                    // Up the tile follows the finger; down it gives a little and comes back.
                     touch.velocity.push(t_us, d.y);
                     let y = if d.y < 0.0 { d.y } else { rubber_band(d.y, self.mm(PULL_DOWN_MM)) };
                     self.toss_hold(window, y);
@@ -258,7 +242,6 @@ impl Subline {
                 return;
             }
         }
-        // A tap beside the apps goes back to work.
         self.set_view(View::Ribbon);
         self.relayout();
     }
@@ -293,8 +276,6 @@ impl Subline {
         self.relayout();
     }
 
-    /// The press that began at `at` on a workspace's close button is still there: its windows
-    /// are asked to close.
     fn workspace_close_held(&mut self, at: Instant) {
         let Some(ShellTouch { target: Target::WorkspaceClose { windows, at: since, done, .. }, axis: None, .. }) = &mut self.shell_touch
         else {
@@ -323,8 +304,6 @@ impl Subline {
         }
     }
 
-    /// Up past a third of the tile, or flicked up, asks the app to close; anything else
-    /// springs back.
     fn toss_release(&mut self, window: &Window, velocity: f64) {
         let now = Instant::now();
         let omega = self.recognizer.config.spring_omega;
@@ -333,7 +312,6 @@ impl Subline {
         let Some(toss) = self.overview.tossed.iter_mut().find(|t| &t.window == window) else { return };
         let y = toss.y.value(now);
         if y < 0.0 && (y < -rect.size.h / 3.0 || flick) {
-            // Off the top of the screen, from where the tile is now.
             let gone = view.loc.y as f64 - (rect.loc.y + rect.size.h);
             toss.y.go(gone, velocity.min(0.0), now, omega);
             toss.back_at = Some(now + CLOSE_WAIT);
@@ -346,7 +324,6 @@ impl Subline {
         self.request_redraw();
     }
 
-    /// The vertical offset and opacity of a tile lifted off the ribbon.
     pub fn toss_offset(&self, window: &Window, now: Instant) -> (f64, f32) {
         let Some(toss) = self.overview.tossed.iter().find(|t| &t.window == window) else { return (0.0, 1.0) };
         let y = toss.y.value(now);
@@ -383,7 +360,6 @@ impl Subline {
             || self.overview.hint.as_ref().is_some_and(|(_, _, fill)| fill.motion.is_moving())
     }
 
-    /// How far along the press on a workspace's close button is, 0 to 1, if one is held.
     fn workspace_close_progress(&self) -> Option<f64> {
         match &self.shell_touch {
             Some(ShellTouch { target: Target::WorkspaceClose { done: true, .. }, .. }) => Some(1.0),
@@ -392,8 +368,7 @@ impl Subline {
         }
     }
 
-    /// The workspace list, centered down the left side. The current row is where a swipe would
-    /// land while one is held.
+    /// The current row is where a swipe would land while one is held.
     fn workspace_rows(&self) -> Vec<WorkspaceRow> {
         let Some(view) = self.view() else { return Vec::new() };
         let workspaces = self.ribbon.workspaces();
@@ -422,7 +397,6 @@ impl Subline {
             .collect()
     }
 
-    /// A row for the settings app under the workspace list, in the overview only.
     fn settings_row(&self) -> Option<Rectangle<i32, Logical>> {
         if self.shell.view != View::Overview {
             return None;
@@ -431,7 +405,7 @@ impl Subline {
         Some(Rectangle::new((last.loc.x, last.loc.y + WS_ROW_H + 3 * WS_ROW_GAP).into(), last.size))
     }
 
-    /// Each window on screen as the camera shows it (content only, no shadows), front to back.
+    /// Content only, no shadows, front to back.
     fn overview_tiles(&self) -> Vec<(Window, Rectangle<f64, Logical>)> {
         let now = Instant::now();
         self.space
@@ -446,7 +420,6 @@ impl Subline {
             .collect()
     }
 
-    /// Where the camera shows `window`'s content, on the ribbon (not lifted off it).
     fn tile_rect(&self, window: &Window) -> Option<Rectangle<f64, Logical>> {
         let view = self.view()?;
         let geometry = self.space.element_geometry(window)?.to_f64();
@@ -457,17 +430,14 @@ impl Subline {
         Some(Rectangle::new(center + (geometry.loc - center).upscale(zoom) + Point::from((0.0, spread)), geometry.size.upscale(zoom)))
     }
 
-    /// How far apart the camera shows workspaces, per pixel between them on the ribbon. Zoomed
-    /// out they move a finger's target further apart than the ribbon's own gap, for the label
-    /// rows above the tiles; in step with the zoom, so the way into the overview stays
-    /// one motion.
+    /// Zoomed out, workspaces sit further apart than the ribbon's gap to make room for the label
+    /// rows; in step with the zoom so that entering the overview stays one motion.
     pub fn row_zoom(&self, now: Instant) -> f64 {
         let zoom = self.camera.zoom(now);
         let spread = ((1.0 - zoom) / (1.0 - OVERVIEW_ZOOM)).max(0.0);
         zoom + spread * self.mm(TARGET_MM) / self.extent(Axis::Vertical)
     }
 
-    /// How far the camera shows the ribbon move per pixel along `axis`.
     fn pan_zoom(&self, axis: Axis, now: Instant) -> f64 {
         match axis {
             Axis::Horizontal => self.camera.zoom(now),
@@ -475,8 +445,7 @@ impl Subline {
         }
     }
 
-    /// A tile's close button: the circle drawn at the right end of its label row, and what a
-    /// finger may touch for it, kept off the window.
+    /// The circle drawn, and a finger target kept off the window.
     fn tile_close(&self, tile: Rectangle<f64, Logical>) -> (Rectangle<f64, Logical>, Rectangle<f64, Logical>) {
         let d = CLOSE_D as f64;
         let circle = Rectangle::new(
@@ -488,21 +457,18 @@ impl Subline {
         (circle, hit)
     }
 
-    /// How much of the overview's own marks show: they come in as the camera pulls back.
     fn overview_alpha(&self) -> f32 {
         let now = self.frame;
         let zoom = self.camera.zoom(now);
         (((1.0 - zoom) / (1.0 - OVERVIEW_ZOOM)).clamp(0.0, 1.0) * self.camera.presence(now)) as f32
     }
 
-    /// How much of the workspaces' numbers show while they move on the ribbon (a swipe, the
-    /// strip, a key): they come in over the first 10 mm and go over the last as it settles.
+    /// In over the first 10 mm of a workspace move, out over the last.
     fn workspace_move_alpha(&self) -> f32 {
         let now = self.frame;
         ((self.motion.1.value(now).abs() / self.mm(10.0)).min(1.0) * self.camera.presence(now)) as f32
     }
 
-    /// The overview's marks over the tiles, front to back.
     pub fn overview_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
         R: Renderer + ImportAll + ImportMem,
@@ -539,8 +505,7 @@ impl Subline {
                 let disc = self.paint.rounded(circle.size, WS_CLOSE_D / 2, RAISED_BG, scale);
                 elements.extend(disc.element(renderer, circle.loc, scale, shown).map(ShellElement::Memory));
             }
-            // The row fills from the left as the press holds: wide enough to read past the finger
-            // on its button.
+            // Wide enough to read past the finger on its button.
             if let Some(p) = held.or(hinted) {
                 elements.extend(crate::render::progress_fill(&mut self.paint, renderer, row.row, WS_ROW_H / 2, CLOSING, p, scale, shown));
             }
@@ -602,12 +567,10 @@ impl Subline {
     }
 }
 
-/// How far along a press that began at `at` is toward closing a workspace, 0 to 1.
 fn hold_fraction(at: Instant, now: Instant) -> f64 {
     (now.saturating_duration_since(at).as_secs_f64() / LONG_PRESS.as_secs_f64()).min(1.0)
 }
 
-/// `rect` grown evenly to at least `side` square.
 fn around(rect: Rectangle<f64, Logical>, side: f64) -> Rectangle<f64, Logical> {
     let size: Size<f64, Logical> = (rect.size.w.max(side), rect.size.h.max(side)).into();
     let center = rect.loc + rect.size.downscale(2.0).to_point();
@@ -621,8 +584,7 @@ fn along(axis: Axis, d: Point<f64, Logical>) -> f64 {
     }
 }
 
-/// The list's width only needs an estimate that holds still: wide for Hangul, narrower for
-/// Latin, at the list's font.
+/// An estimate that holds still: wide for Hangul, narrower for Latin.
 fn text_width(text: &str) -> i32 {
     (text.chars().map(|c| if c.is_ascii() { 0.6 } else { 1.0 }).sum::<f64>() * WS_FONT as f64).ceil() as i32
 }

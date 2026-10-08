@@ -1,6 +1,5 @@
-//! Shell actions and the key bindings that call them. Bindings come from a preset
-//! (`keys.preset`) with the user's own (`[keys.bind]`) laid over it; `Mod` is Super, or Alt
-//! nested in a desktop that keeps Super for itself.
+//! Shell actions and key bindings: a preset (`keys.preset`) with `[keys.bind]` laid over it.
+//! `Mod` is Super, or Alt when nested in a desktop that keeps Super.
 
 use smithay::input::keyboard::{Keysym, ModifiersState, xkb};
 
@@ -14,13 +13,11 @@ pub enum ModKey {
     Alt,
 }
 
-/// What a key binding does: a shell action, or what only a binding can ask for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Bound {
     Action(Action),
-    /// Run a command (the terminal, a launcher).
     Spawn(String),
-    /// Go to workspace N (1-based, as on the keys).
+    /// 1-based, as on the keys.
     Workspace(usize),
 }
 
@@ -41,7 +38,6 @@ pub struct Binding {
     key: Keysym,
 }
 
-/// subline's own keys.
 const DEFAULT: &[(&str, &str)] = &[
     ("Mod+Alt+Left", "focus-column-left"),
     ("Mod+Alt+Right", "focus-column-right"),
@@ -63,8 +59,7 @@ const DEFAULT: &[(&str, &str)] = &[
     ("Mod+Shift+S", "screenshot"),
 ];
 
-/// The keymap the user's niri and Hyprland share (IJKL beside the arrows, Shift carries the
-/// window), on what subline has.
+/// The keymap the user's niri and Hyprland share: IJKL beside the arrows, Shift carries the window.
 const IJKL: &[(&str, &str)] = &[
     ("Mod+J", "focus-column-left"),
     ("Mod+L", "focus-column-right"),
@@ -98,7 +93,6 @@ const IJKL: &[(&str, &str)] = &[
     ("Mod+KP_Add", "widen-column"),
     ("Mod+Return", "spawn:x-terminal-emulator"),
     ("Mod+E", "spawn:xdg-open ~"),
-    // Home is the launcher: its search takes the typing.
     ("Mod+Space", "home"),
     ("Mod+D", "home"),
     ("Mod+O", "overview"),
@@ -144,8 +138,7 @@ fn lower(sym: Keysym) -> Keysym {
     }
 }
 
-/// The bindings for a preset with `user` bindings laid over it ("none" unbinds a key). What
-/// cannot be read is reported.
+/// "none" unbinds a key; what cannot be read is reported.
 pub fn bindings(preset: &str, user: &[(String, String)]) -> (Vec<Binding>, Vec<String>) {
     let base = if preset == "ijkl" { IJKL } else { DEFAULT };
     let mut out: Vec<Binding> = Vec::new();
@@ -168,7 +161,7 @@ pub fn bindings(preset: &str, user: &[(String, String)]) -> (Vec<Binding>, Vec<S
     (out, warnings)
 }
 
-/// The binding for a key with modifiers, if any. `sym` is the key's unshifted symbol.
+/// `sym` is the key's unshifted symbol.
 pub fn lookup<'a>(bindings: &'a [Binding], mod_key: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<&'a Binding> {
     let (main, alt) = match mod_key {
         ModKey::Super => (mods.logo, mods.alt),

@@ -334,7 +334,6 @@ impl wayland_client::Dispatch<wl_keyboard::WlKeyboard, KeyboardData> for State {
     }
 }
 
-/// User data for the text-input objects.
 struct TextInputData;
 
 impl wayland_client::Dispatch<ZwpTextInputManagerV3, TextInputData> for State {

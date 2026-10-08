@@ -23,7 +23,6 @@ const BACKDROP: [f32; 4] = [0.0, 0.0, 0.0, 0.55];
 
 #[derive(Default)]
 pub struct Dock {
-    /// A finger on the dock: its slot and where it landed.
     pub slot: Option<(u32, Point<f64, Logical>)>,
     buffers: Vec<SolidColorBuffer>,
     handle: Option<SolidColorBuffer>,
@@ -44,7 +43,6 @@ pub struct DockLayout {
 impl Subline {
     /// Running apps, one tile per app_id in ribbon order. Pinned apps come later.
     pub fn dock_layout(&self) -> Option<DockLayout> {
-        // While the bottom edge is dragged the dock rises with the finger.
         let rising = match self.edge {
             Some((subline_gesture::Edge::Bottom, progress)) if !self.shell.dock => {
                 let config = &self.recognizer.config;
@@ -102,7 +100,6 @@ impl Subline {
         Some(SolidColorRenderElement::from_buffer(buffer, loc.to_physical_precise_round(scale), scale, 1.0, Kind::Unspecified))
     }
 
-    /// Marks the part of the right edge that calls up the keyboard, centered in it.
     pub fn keyboard_hint_element(&mut self, scale: f64) -> Option<SolidColorRenderElement> {
         if !self.settings.flag("hints.keyboard") || self.shell.view != View::Ribbon || self.osk.is_up() || self.edge.is_some() {
             return None;
@@ -193,7 +190,6 @@ impl Subline {
     pub fn dock_touch(&mut self, event: subline_gesture::TouchEvent) {
         use subline_gesture::TouchEvent;
         match event {
-            // Swiping the dock down puts it away.
             TouchEvent::Motion { x, y, .. } => {
                 let (Some(pos), Some((_, start))) = (self.denormalized(x, y), self.dock.slot) else { return };
                 let threshold = self.mm(2.0 * self.recognizer.config.move_threshold_mm);

@@ -106,8 +106,7 @@ pub struct Recognizer {
 }
 
 impl Recognizer {
-    /// The screen as it stands (orientation, strip): the compositor's to set, not a setting, so
-    /// settings applied later keep it.
+    /// The compositor's to set, not a setting, so settings applied later keep it.
     pub fn set_screen(&mut self, screen_mm: (f64, f64), top_edge_mm: f64) {
         self.config.screen_mm = screen_mm;
         self.config.top_edge_mm = top_edge_mm;

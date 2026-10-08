@@ -57,7 +57,6 @@ impl TextInputs {
         self.focus.as_ref()
     }
 
-    /// Follows keyboard focus: leave the old surface's text inputs, enter the new one's.
     pub fn set_focus(&mut self, surface: Option<WlSurface>) {
         if self.focus == surface {
             return;

@@ -1,7 +1,4 @@
-//! Notifications: subline is the session's notification server
-//! (`org.freedesktop.Notifications`). A new notification comes down from under the strip as a
-//! banner and goes back up after a while; every one stays in the notifications panel until it is
-//! swiped away, acted on, or its app takes it back. Cards are as tall as what they say.
+//! Notification server (`org.freedesktop.Notifications`): banners under the strip, cards in the panel.
 
 use std::{
     collections::HashMap,
@@ -37,11 +34,10 @@ use crate::{
 const PATH: &str = "/org/freedesktop/Notifications";
 const IFACE: &str = "org.freedesktop.Notifications";
 
-/// How long a banner stays when nothing holds it.
 const BANNER_TIME: Duration = Duration::from_secs(5);
 /// The oldest notifications go past this many.
 const KEPT: usize = 50;
-/// An image sent with a notification is kept no larger than this (px), enough for its icon at 3×.
+/// px; enough for the icon at 3×.
 const IMAGE_KEPT: u32 = 128;
 
 pub const NOTE_W: i32 = 480;
@@ -55,7 +51,6 @@ const LINE_GAP: i32 = 4;
 const ACTION_H: i32 = 36;
 const ACTION_GAP: i32 = 8;
 const CARD_RADIUS: i32 = 16;
-/// Body lines a banner shows; the panel shows more.
 const BANNER_LINES: usize = 3;
 const PANEL_LINES: usize = 8;
 pub const LIST_PAD: i32 = 12;
@@ -66,7 +61,6 @@ const HEADER_FONT: f32 = 15.0;
 /// A stacked group shows this much of each of up to two cards under its top one.
 const PEEK: i32 = 10;
 const PEEK_INSET: i32 = 12;
-/// The row over an opened group: its app, and "접기".
 const GROUP_HEADER: i32 = 30;
 const COUNT_H: i32 = 20;
 
@@ -100,7 +94,6 @@ pub struct Note {
     resident: bool,
     expires: Option<Instant>,
     arrived: Instant,
-    /// Sideways, swiped away to ±its width.
     x: Slide,
     /// Down from its place in the panel, after a card above it went (logical px).
     y: Slide,
@@ -111,7 +104,6 @@ impl Note {
         self.actions.iter().filter(|(key, _)| key != "default").take(3)
     }
 
-    /// Its app's group in the panel: the desktop entry, or else the app's name.
     fn group(&self) -> String {
         self.desktop.as_deref().unwrap_or(&self.app).to_lowercase()
     }
@@ -137,7 +129,6 @@ impl NoteImage {
     }
 }
 
-/// Where a card's parts sit, relative to its top left.
 struct CardLayout {
     size: Size<i32, Logical>,
     header: Point<i32, Logical>,
@@ -153,7 +144,7 @@ pub struct Notes {
     conn: Option<zbus::blocking::Connection>,
     banner: Option<Banner>,
     touch: Option<NoteTouch>,
-    /// How far down the panel's list is scrolled (logical px).
+    /// Logical px.
     scroll: Slide,
     /// Groups opened in the panel, by key: 1 laid out, 0 stacked. One not here is stacked.
     groups: HashMap<String, Slide>,
@@ -185,19 +176,15 @@ struct NoteTouch {
     /// The group, when the card is a stacked group's top: a swipe takes the group, a tap opens it.
     stack: Option<String>,
     banner: bool,
-    /// Vertical in the panel is the list scrolling; the panel moving is the panel's own.
     axis: Axis,
     /// The banner's reveal, or the list's scroll, when the finger came down.
     from: f64,
-    /// Along the axis once it is decided.
     velocity: VelocityTracker,
 }
 
-/// The notifications panel's contents for the panel where it is.
 struct PanelLayout {
     size: Size<i32, Logical>,
     scroll_max: f64,
-    /// Where the list shows, under the header: cards scroll through it and are cut off at its ends.
     list: Rectangle<i32, Logical>,
     cards: Vec<PanelCard>,
     /// The row over each opened group: its key, its newest card, and how far it is open.
@@ -208,7 +195,6 @@ struct PanelCard {
     index: usize,
     at: Point<i32, Logical>,
     layout: CardLayout,
-    /// Cards under a group's top one show as the group opens.
     alpha: f32,
     /// Where a finger takes it: a stacked group by its top card and the edges under it, and the
     /// cards under that not at all.
@@ -216,10 +202,8 @@ struct PanelCard {
     stack: Option<Stack>,
 }
 
-/// On a group's top card.
 struct Stack {
     key: String,
-    /// The cards under it.
     under: usize,
     /// 1 laid out, 0 stacked.
     open: f64,
@@ -314,8 +298,7 @@ fn image_pixels(w: i32, h: i32, stride: i32, alpha: bool, bits: i32, channels: i
     Some((out, w as u32, h as u32))
 }
 
-/// Fits premultiplied pixels within `px` square, each one the average of those it covers;
-/// smaller ones stay as they are.
+/// Box-filters premultiplied pixels to fit `px` square; smaller ones stay as they are.
 fn shrink(pixels: &[u8], w: u32, h: u32, px: u32) -> Pixels {
     if w.max(h) <= px {
         return (pixels.to_vec(), w, h);
@@ -446,14 +429,12 @@ impl Subline {
         }
     }
 
-    /// Where each card is in the open panel, and how tall the panel is.
     fn notes_places(&mut self, now: Instant) -> Option<(HashMap<u32, f64>, f64)> {
         let (panel, layout) = self.notes_panel_now(now)?;
         let places = layout.cards.iter().map(|c| (self.notes.list[c.index].id, c.at.y as f64)).collect();
         Some((places, panel.size.h as f64))
     }
 
-    /// The cards left where they were and spring to their new places, the panel's bottom with them.
     fn notes_close_gap(&mut self, (was, was_h): (HashMap<u32, f64>, f64)) {
         let now = Instant::now();
         let omega = self.recognizer.config.spring_omega;
@@ -506,7 +487,6 @@ impl Subline {
         }
     }
 
-    /// A tap on a card or banner: its action, or else its app's window.
     fn notes_activate(&mut self, id: u32, key: Option<String>) {
         let Some(note) = self.notes.list.iter().find(|n| n.id == id) else { return };
         let key = key.or_else(|| note.actions.iter().any(|(k, _)| k == "default").then(|| "default".to_owned()));
@@ -579,7 +559,6 @@ impl Subline {
             && let Some((_, layout)) = self.notes_panel_now(now)
             && self.notes.scroll.target > layout.scroll_max
         {
-            // The list got shorter under it: back to its new end.
             self.notes.scroll.go(layout.scroll_max, 0.0, now, omega);
         }
         self.notes.scroll.settled(now, 0.5);
@@ -684,7 +663,6 @@ impl Subline {
         let icon = match (self.notes.list[index].image.as_mut(), icon_name, desktop) {
             (Some(image), _, _) => {
                 let icon = image.at(px);
-                // Not square, it fits the icon's place, centered.
                 let (w, h) = icon.pixels();
                 let size = Size::from(((w as f64 / scale).round() as i32, (h as f64 / scale).round() as i32));
                 let at = icon_rect.loc + Point::from(((ICON - size.w) / 2, (ICON - size.h) / 2));
@@ -735,14 +713,11 @@ impl Subline {
         self.card_elements(renderer, scale, index, rect.loc, &layout, BANNER_BG, alpha)
     }
 
-    /// The panel's size for what it lists, at most `max_h` tall.
     pub fn notes_panel_size(&mut self, max_h: i32) -> Size<i32, Logical> {
         self.notes_panel_layout(Point::from((0, 0)), max_h, 0.0).size
     }
 
-    /// Every card, newest first, with the list scrolled down by `scroll`. An app's notifications
-    /// stack under its newest one until the stack is opened; opening, the cards slide down out
-    /// from under it. Past `max_h` the panel stops growing and the list scrolls instead.
+    /// Past `max_h` the panel stops growing and the list scrolls instead.
     fn notes_panel_layout(&mut self, loc: Point<i32, Logical>, max_h: i32, scroll: f64) -> PanelLayout {
         let width = self.note_w();
         let panel_w = width + 2 * LIST_PAD;
@@ -793,7 +768,6 @@ impl Subline {
         PanelLayout { size: (panel_w, h).into(), scroll_max: (full - h) as f64, list, cards, folds }
     }
 
-    /// The panel where it is now, if out, and what it shows.
     fn notes_panel_now(&mut self, now: Instant) -> Option<(Rectangle<i32, Logical>, PanelLayout)> {
         let panel = self.notifications_rect()?;
         let scroll = self.notes.scroll.value(now);
@@ -865,7 +839,6 @@ impl Subline {
             let at = at + Point::from((x.round() as i32, 0));
             let mut parts = Vec::new();
             let stack = card.stack.as_ref().filter(|s| s.open < 1.0);
-            // A stacked group: how many are under the top card, over it, and their edges below it.
             let stack_alpha = alpha * (1.0 - stack.map_or(1.0, |s| s.open)) as f32;
             if let Some(stack) = stack {
                 let l = self.paint.label(&format!("+{}", stack.under), APP_FONT, WHITE, scale);
@@ -889,7 +862,6 @@ impl Subline {
         elements
     }
 
-    /// The banner's finger: pushed up it goes away for now, sideways it is dismissed, tapped it acts.
     pub fn banner_claims(&mut self, event: TouchEvent) -> bool {
         match event {
             TouchEvent::Down { x, y, .. } => {
@@ -915,7 +887,6 @@ impl Subline {
             TouchEvent::Motion { x, y, .. } => {
                 let Some(pos) = self.denormalized(x, y) else { return };
                 let threshold = self.mm(self.recognizer.config.move_threshold_mm);
-                // From fully out to tucked away: where it is now would move with the finger.
                 let height = self.banner_layout().map_or(1.0, |(_, _, l)| (STRIP_H + LIST_PAD / 2 + l.size.h) as f64);
                 let Some(touch) = &mut self.notes.touch else { return };
                 let d = pos - touch.start;
@@ -933,7 +904,6 @@ impl Subline {
                     Axis::Vertical => {
                         let reveal = from + d.y / height;
                         touch.velocity.push(t_us, reveal);
-                        // Down past fully out it gives a little, like the panels.
                         let reveal = if reveal > 1.0 { 1.0 + rubber_band(reveal - 1.0, 0.05) } else { reveal };
                         if let Some(b) = &mut self.notes.banner {
                             b.reveal.hold(reveal);
@@ -977,7 +947,6 @@ impl Subline {
         }
     }
 
-    /// A card let go sideways: far or fast enough, it flies off and is dismissed.
     fn notes_swipe_end(&mut self, id: u32, velocity: f64, now: Instant) {
         let (omega, w) = (self.recognizer.config.spring_omega, self.note_w() as f64);
         let fast = self.mm_per_s(velocity) > self.recognizer.config.edge_flick_mm_s;
@@ -992,8 +961,7 @@ impl Subline {
         px_per_s.abs() / self.mm(1.0)
     }
 
-    /// A finger came down in the notifications panel. One that catches the list gliding stops it
-    /// there and does no more.
+    /// A finger that catches the gliding list only stops it.
     pub fn notes_panel_down(&mut self, slot: u32, pos: Point<f64, Logical>) {
         let now = Instant::now();
         let Some((_, layout)) = self.notes_panel_now(now) else { return };
@@ -1009,8 +977,7 @@ impl Subline {
         self.notes.touch = Some(NoteTouch { slot, start: pos, id, stack, banner: false, axis: Axis::Undecided, from, velocity });
     }
 
-    /// Whether the panel's finger is swiping a card sideways or scrolling the list (and so not
-    /// moving the panel). Pushed up from the list's end, or held by its header, the panel goes.
+    /// True if the finger swipes a card or scrolls the list rather than moving the panel.
     pub fn notes_panel_motion(&mut self, t_us: u64, pos: Point<f64, Logical>, panel_moved: bool) -> bool {
         let threshold = self.mm(self.recognizer.config.move_threshold_mm);
         let Some((_, layout)) = self.notes_panel_now(Instant::now()) else { return false };
@@ -1041,7 +1008,6 @@ impl Subline {
             Axis::Vertical => {
                 let raw = touch.from - d.y;
                 touch.velocity.push(t_us, raw);
-                // Past either end the list gives a little, and no more.
                 let (max, limit) = (layout.scroll_max, layout.list.size.h as f64 * 0.1);
                 let shown = if raw < 0.0 {
                     -rubber_band(-raw, limit)
@@ -1102,7 +1068,6 @@ impl Subline {
         true
     }
 
-    /// The cards the panel's finger swipes: the one under it, or a stacked group's every one.
     fn notes_swiped(&self) -> Vec<u32> {
         let Some(touch) = &self.notes.touch else { return Vec::new() };
         match &touch.stack {
@@ -1111,8 +1076,7 @@ impl Subline {
         }
     }
 
-    /// Lets the list go: on with the finger's speed if it was scrolling (true), or else back
-    /// within its ends from where a finger caught it.
+    /// True if the list was scrolling and glides on; otherwise it springs back within its ends.
     fn notes_scroll_release(&mut self, layout: &PanelLayout, velocity: Option<f64>, now: Instant) -> bool {
         let config = &self.recognizer.config;
         let (decel, omega) = (config.projection_decel_s, config.spring_omega);
@@ -1167,7 +1131,6 @@ where
         .collect()
 }
 
-/// Fades a card as it is swiped toward its width.
 fn fade(x: f64, width: i32) -> f32 {
     (1.0 - x.abs() / width as f64).clamp(0.0, 1.0) as f32
 }

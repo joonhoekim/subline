@@ -247,9 +247,8 @@ pub fn init(
     Ok(())
 }
 
-/// Draws a frame and queues it for the next vblank, whose event draws the next. A frame with
-/// nothing new queues nothing and the loop sleeps until `request_redraw` (a commit, input, a
-/// shell change); while still, the kernel stretches the panel's refresh (idle VFP).
+/// Queues a frame for the next vblank, whose event draws the next. With nothing new the loop
+/// sleeps until `request_redraw`, and the kernel stretches the panel's refresh (idle VFP).
 fn render(b: &Rc<RefCell<Backend>>, state: &mut Subline) {
     let mut backend = b.borrow_mut();
     if backend.queued || !backend.drm.is_active() {

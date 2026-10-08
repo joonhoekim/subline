@@ -29,7 +29,6 @@ const KEY_POWER: u32 = 116;
 /// The pointer acting as a finger, apart from the touchscreen's slots.
 const POINTER_SLOT: u32 = u32::MAX;
 
-/// The keyboard as the shell sees it: its bindings and the keys it took for itself.
 pub struct Keys {
     /// Pressed keys the shell took, whose release must not reach an app.
     pub suppressed: Vec<u32>,
@@ -56,7 +55,6 @@ pub struct KeyRepeat {
     started: u64,
 }
 
-/// Keys that act once however long they are held.
 fn repeats(sym: Keysym) -> bool {
     !matches!(sym, Keysym::Return | Keysym::KP_Enter | Keysym::Escape | Keysym::Tab | Keysym::ISO_Left_Tab | Keysym::Hangul)
 }
@@ -78,7 +76,6 @@ impl Subline {
                 if self.shell_pointer {
                     self.pointer_as_touch(event.time().micros(), ButtonState::Pressed, pos);
                 }
-                // Over the overview and home, what is under the pointer is the shell's.
                 let under = if self.shell.view == View::Ribbon { self.surface_under(pos) } else { None };
                 let pointer = self.seat.get_pointer().unwrap();
                 pointer.motion(
@@ -188,8 +185,7 @@ impl Subline {
         self.key_input(event.key_code(), event.state(), event.time(), true);
     }
 
-    /// Physical and on-screen keys alike: shell shortcuts first, then (for physical keys,
-    /// `compose`) Hangul composition, the rest to the focused app.
+    /// Shell shortcuts first, then Hangul composition (physical keys, `compose`), the rest to the app.
     pub fn key_input(&mut self, keycode: Keycode, key_state: KeyState, time: InputTime, compose: bool) {
         let code = keycode.raw();
         let pressed = key_state == KeyState::Pressed;
@@ -230,7 +226,6 @@ impl Subline {
                         state.keys.suppressed.push(code);
                         FilterResult::Intercept(Some(bound))
                     }
-                    // A shell field takes every key, from either keyboard.
                     None if compose && pressed && state.home_type_to_search(code.saturating_sub(8), mods, sym) => {
                         state.field_key(code.saturating_sub(8), mods, sym);
                         state.keys.suppressed.push(code);
@@ -341,7 +336,6 @@ impl Subline {
         Some(geo.loc.to_f64() + Point::from((x * geo.size.w as f64, y * geo.size.h as f64)))
     }
 
-    /// The left button on the overview or home acts as a finger: a click is a tap, a drag a drag.
     fn pointer_as_touch(&mut self, t_us: u64, state: ButtonState, pos: Point<f64, Logical>) {
         let Some(view) = self.view() else { return };
         let (x, y) = ((pos.x - view.loc.x as f64) / view.size.w as f64, (pos.y - view.loc.y as f64) / view.size.h as f64);

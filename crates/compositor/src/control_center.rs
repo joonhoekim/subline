@@ -1,6 +1,5 @@
-//! The control center: GNOME's quick settings in shape, dropping from the top right. A
-//! header (battery, screenshot, settings, power), the toggles, brightness and volume, and the
-//! player when one is playing; the power button turns the body into the power menu.
+//! Control center: GNOME-style quick settings dropping from the top right; the power button
+//! turns it into the power menu.
 
 use std::{
     path::PathBuf,
@@ -43,17 +42,15 @@ const WHITE: [u8; 4] = [235, 235, 235, 255];
 const DIM: [u8; 4] = [170, 170, 170, 255];
 const PILL_OFF: [u8; 4] = [56, 59, 66, 255];
 const PILL_ON: [u8; 4] = [53, 132, 228, 255];
-/// The small line under a toggle's name, readable on the blue of a toggle that is on.
+/// Readable on the blue of a toggle that is on.
 const DETAIL_ON: [u8; 4] = [222, 234, 250, 255];
 const PILL_NONE: [u8; 4] = [44, 47, 53, 255];
 const TRACK: [u8; 4] = [70, 72, 78, 255];
 const KNOB: [u8; 4] = [235, 235, 235, 255];
 const CARD: [u8; 4] = [46, 49, 56, 255];
 const DANGER: [u8; 4] = [120, 40, 34, 255];
-/// What a held power item fills with, toward acting.
 const HOLD_FILL: [u8; 4] = [53, 132, 228, 255];
 const HOLD_DANGER: [u8; 4] = [214, 64, 50, 255];
-/// The power menu's items act after a press this long, not on a tap.
 const LONG_PRESS: Duration = Duration::from_millis(500);
 
 const TOGGLES: [&str; 6] = ["Wi-Fi", "블루투스", "회전 잠금", "키보드", "방해 금지", "절전"];
@@ -80,7 +77,6 @@ pub struct ControlCenter {
     power_menu: bool,
     /// A slider held by the finger, and where.
     slider: Option<(usize, f64)>,
-    /// A power item held since then.
     hold: Option<(Hit, Instant)>,
     /// A screenshot waits for the panel to be out of the picture.
     screenshot: bool,
@@ -90,7 +86,6 @@ struct Layout {
     size: Size<i32, Logical>,
     header: Point<i32, Logical>,
     hits: Vec<(Rectangle<i32, Logical>, Hit)>,
-    /// Label anchor and track per slider.
     sliders: Vec<(Point<i32, Logical>, Rectangle<i32, Logical>)>,
     media: Option<Rectangle<i32, Logical>>,
 }
@@ -127,7 +122,6 @@ impl Subline {
         }
     }
 
-    /// A screenshot of the screen once no panel is in the way.
     pub fn screenshot_soon(&mut self) {
         self.cc.screenshot = true;
         self.request_redraw();
@@ -143,7 +137,6 @@ impl Subline {
         }
     }
 
-    /// Per frame: keep values fresh while out; a screenshot once the panel is gone.
     pub fn cc_tick(&mut self) {
         let shown = self.shell.panel.shown(PanelKind::ControlCenter);
         if let Some(link) = &self.cc.link {
@@ -285,7 +278,7 @@ impl Subline {
         Some(((x - track.loc.x as f64) / track.size.w as f64).clamp(0.0, 1.0))
     }
 
-    /// A finger came down in the panel; a slider takes it at once, where it landed.
+    /// A slider takes the finger at once, where it landed.
     pub fn cc_down(&mut self, pos: Point<f64, Logical>) {
         match self.cc_hit(pos) {
             Some(Hit::Slider(i)) => {
@@ -305,7 +298,6 @@ impl Subline {
         }
     }
 
-    /// The power item pressed at `at` is still held: it acts.
     fn cc_held(&mut self, at: Instant) {
         let Some((hit, since)) = self.cc.hold else { return };
         if since != at {
@@ -393,7 +385,6 @@ impl Subline {
                         }
                     }
                     2 => self.toggle_rotation_lock(),
-                    // The keyboard tile calls up the OSK by hand.
                     3 => {
                         close(self);
                         self.osk_toggle_manual(false);

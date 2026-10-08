@@ -1,5 +1,4 @@
-//! The shell's own text field: the greeter's password, home's search. While one is
-//! focused, the OSK and the physical keyboard (Hangul composition included) type into it
+//! The shell's own text field (greeter password, home search); while focused it takes typing
 //! instead of an app's text input.
 
 use std::io::{Read, Write};
@@ -13,12 +12,10 @@ use subline_osk_layout::code;
 
 use crate::state::Subline;
 
-/// What a shell field is for, which says what Enter does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Purpose {
     /// The greeter's: shown as dots, never composed or copied; Enter logs in.
     Password,
-    /// Home's: Enter launches the first app found.
     Search,
 }
 
@@ -43,7 +40,6 @@ impl Field {
         self.purpose == Purpose::Password
     }
 
-    /// What the field shows.
     pub fn shown(&self) -> String {
         if self.secret() {
             "•".repeat(self.text.chars().count())
@@ -54,7 +50,6 @@ impl Field {
 }
 
 impl Subline {
-    /// Typed text goes to the focused shell field, or else to the focused app's text input.
     pub fn type_text(&mut self, commit: &str, preedit: &str) {
         match &mut self.field {
             Some(field) => {
@@ -70,18 +65,15 @@ impl Subline {
         }
     }
 
-    /// Something takes typed text: a shell field, or an app's enabled text input.
     pub fn typing(&self) -> bool {
         self.field.is_some() || self.text_inputs.active().is_some()
     }
 
-    /// Hangul composition applies: not into a secret field.
     pub fn composing(&self) -> bool {
         self.osk_hangul() && !self.field.as_ref().is_some_and(|f| f.secret())
     }
 
-    /// A key pressed while a shell field is focused, from either keyboard. The field takes every
-    /// key: there is no app behind it.
+    /// The field takes every key: there is no app behind it.
     pub fn field_key(&mut self, evdev: u32, mods: &ModifiersState, sym: Keysym) {
         let ctrl = |c: char| mods.ctrl && !mods.alt && sym.key_char().is_some_and(|k| k.eq_ignore_ascii_case(&c));
         if ctrl('a') {
@@ -128,7 +120,6 @@ impl Subline {
         self.request_redraw();
     }
 
-    /// Enter in a shell field, acted on after the key: the greeter logs in, home launches.
     pub fn field_submit_pending(&mut self) {
         let Some(field) = self.field.as_mut().filter(|f| f.submitted) else { return };
         field.submitted = false;
@@ -138,8 +129,7 @@ impl Subline {
         }
     }
 
-    /// The selected text to the clipboard (only all of it can be selected); a secret is never
-    /// copied. With `cut`, out of the field too.
+    /// Only all of the text can be selected; a secret is never copied.
     fn field_copy(&mut self, cut: bool) {
         let Some(field) = &mut self.field else { return };
         if !field.selected || field.secret() {
@@ -155,8 +145,7 @@ impl Subline {
         self.request_redraw();
     }
 
-    /// The clipboard's text into the field, on one line: ours at once, an app's once it has
-    /// written it through a pipe.
+    /// On one line: ours at once, an app's once it has written it through a pipe.
     fn field_paste(&mut self) {
         if let Some(text) = current_data_device_selection_userdata(&self.seat).map(|t| t.clone()) {
             self.field_insert(&text);

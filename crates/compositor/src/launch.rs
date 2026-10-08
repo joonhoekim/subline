@@ -1,6 +1,5 @@
-//! Launching: an app started from home keeps home on screen, under a card grown from its
-//! icon, until its window has drawn something; then the view goes to the ribbon and the card fades
-//! to show the window. The first window of a windowless session goes the same way, card-less.
+//! Launching: home stays on screen under a card grown from the app's icon until its window has
+//! drawn; then the view goes to the ribbon and the card fades.
 
 use std::{
     process::Command,
@@ -21,9 +20,8 @@ use subline_ipc::View;
 
 use crate::{render::ShellElement, state::Subline, strip::STRIP_H};
 
-/// A launch's window counts as launched this long; past it the card gives up.
+/// Past this the card gives up.
 const LAUNCH_WAIT: Duration = Duration::from_secs(10);
-/// The card's spring, a touch quicker than the shell's.
 const CARD_OMEGA: f64 = 18.0;
 const CARD: [f32; 4] = [0.15, 0.16, 0.18, 1.0];
 const CARD_ICON: i32 = 96;
@@ -32,14 +30,12 @@ const WHITE: [u8; 4] = [235, 235, 235, 255];
 
 pub struct Launch {
     started: Instant,
-    /// The window that took the launch, once it is mapped.
     window: Option<u64>,
     /// When it ended: the window drew, or the wait ran out. Nothing pulls to the ribbon after.
     end: Option<Instant>,
     card: Option<Card>,
 }
 
-/// The app's icon (or initial) on a card that grows from where the icon was.
 pub struct Card {
     pub icon: Option<String>,
     pub name: String,
@@ -59,8 +55,7 @@ fn spring(since: Instant, now: Instant) -> f64 {
 }
 
 impl Subline {
-    /// Starts `command`; with a card, home waits for its window. A command that cannot even be
-    /// started leaves nothing waiting.
+    /// With a card, home waits for its window.
     pub fn launch(&mut self, command: &str, card: Option<Card>) {
         tracing::info!(command, "launch");
         match Command::new("sh").arg("-c").arg(command).spawn() {
@@ -86,7 +81,6 @@ impl Subline {
         }
     }
 
-    /// The launched window has drawn: the view goes to it.
     pub fn launch_window_drew(&mut self, id: u64) {
         let Some(launch) = &mut self.launch else { return };
         if launch.window != Some(id) || launch.end.is_some() {
@@ -119,7 +113,7 @@ impl Subline {
         self.launch.as_ref().is_some_and(|l| l.card.is_some())
     }
 
-    /// The card, drawn over home and windows and under the strip.
+    /// Over home and windows, under the strip.
     pub fn launch_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
         R: Renderer + ImportAll + ImportMem,

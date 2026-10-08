@@ -1,6 +1,5 @@
-//! The screen's power: the power key turns it off and on, and it goes off by itself after a
-//! while without input unless an app asks it to stay (idle-inhibit, e.g. a video playing).
-//! Off, touches are dropped; the power key or any keyboard key brings it back.
+//! Screen power: the power key, and idle blanking unless an app inhibits it. Off, touches are
+//! dropped; the power key or any keyboard key brings it back.
 
 use std::{
     collections::HashSet,
@@ -36,7 +35,6 @@ impl Default for Power {
     }
 }
 
-/// The battery's charge in percent and whether it is discharging, from sysfs.
 fn battery() -> Option<(u8, bool)> {
     let dir = std::fs::read_dir("/sys/class/power_supply").ok()?.filter_map(Result::ok).find(|e| {
         std::fs::read_to_string(e.path().join("type")).is_ok_and(|t| t.trim() == "Battery")
@@ -46,7 +44,6 @@ fn battery() -> Option<(u8, bool)> {
 }
 
 impl Subline {
-    /// Starts watching for idleness; the backend turns the screen off and on.
     pub fn power_start(&mut self) {
         let _ = self.loop_handle.insert_source(Timer::from_duration(IDLE_CHECK), |_, _, state| {
             state.power_idle_check();
@@ -91,7 +88,6 @@ impl Subline {
         self.request_redraw();
     }
 
-    /// Any input: the idle clock starts over.
     pub fn power_input(&mut self) {
         self.power.last_input = Instant::now();
     }

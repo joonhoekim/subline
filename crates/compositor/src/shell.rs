@@ -17,7 +17,6 @@ pub struct Shell {
     pub view: View,
     pub dock: bool,
     pub panel: Panel,
-    /// Where the top-edge drag in progress started.
     pub top_zone: Option<TopZone>,
 }
 
@@ -38,9 +37,7 @@ pub enum PanelKind {
     Notifications,
 }
 
-/// Control center or notifications, pulled down like paper: `reveal` 0 is tucked
-/// under the strip, 1 fully out. The finger holds it while dragging; let go, it springs to the
-/// nearer end.
+/// `reveal` 0 is tucked under the strip, 1 fully out.
 #[derive(Debug)]
 pub struct Panel {
     pub kind: Option<PanelKind>,
@@ -98,14 +95,11 @@ impl Panel {
     }
 }
 
-/// The strip's three groups, each opening its own thing from the top edge.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TopZone {
-    /// Home.
     Left,
-    /// Notifications; a tap goes to the column whose icon is under `x` (logical).
+    /// `x` (logical) picks the column whose icon a tap goes to.
     Center { x: f64 },
-    /// Control center.
     Right,
 }
 
@@ -143,8 +137,7 @@ impl Subline {
     }
 
     pub fn shell_changed(&mut self) {
-        // With no windows anywhere, the ribbon and the overview have nothing to show: home it is
-        //.
+        // With no windows anywhere, home it is.
         if !self.has_windows() {
             self.shell.view = View::Home;
             self.shell.dock = false;
@@ -183,12 +176,10 @@ impl Subline {
         self.shell_changed();
     }
 
-    /// A top-edge drag over a panel's zone: the panel's bottom edge follows the finger.
     pub fn top_edge_drag(&mut self, progress: f64) {
         let kind = match self.shell.top_zone {
             Some(TopZone::Center { .. }) => PanelKind::Notifications,
             Some(TopZone::Right) => PanelKind::ControlCenter,
-            // Pulled from the left the ribbon draws back under the finger toward the overview.
             Some(TopZone::Left) if self.shell.view == View::Ribbon && self.has_windows() => {
                 let mm = progress * self.recognizer.config.screen_mm.1;
                 let pulled = (mm / LEFT_PULL_MM).clamp(0.0, 1.0);
@@ -209,13 +200,11 @@ impl Subline {
             TopZone::Center { .. } => PanelKind::Notifications,
             _ => PanelKind::ControlCenter,
         };
-        // Pulled a third of the way out, or tapped, it comes out the rest of the way.
         let open = outcome == EdgeOutcome::Tap && !matches!(zone, TopZone::Center { .. })
             || self.shell.panel.shown(kind) && self.shell.panel.reveal(now) > 0.33;
         match (zone, outcome) {
             (TopZone::Left, EdgeOutcome::Tap) => self.set_view(View::Home),
             (TopZone::Left, EdgeOutcome::Cancel) => self.shell_changed(),
-            // A pull a third of the way to the overview goes on there; less springs back.
             (TopZone::Left, _) => {
                 let zoomed = (1.0 - self.camera.zoom(now)) / (1.0 - crate::render::OVERVIEW_ZOOM);
                 let view = if self.shell.view != View::Ribbon || zoomed > 0.33 { View::Overview } else { View::Ribbon };

@@ -8,7 +8,6 @@ pub enum Edge {
     Right,
 }
 
-/// What a released edge drag asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EdgeOutcome {
     Cancel,

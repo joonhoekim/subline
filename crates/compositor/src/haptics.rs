@@ -1,5 +1,4 @@
-//! Haptics: named patterns played on the device's force-feedback motors. A device without
-//! one plays nothing.
+//! Named haptic patterns on the device's force-feedback motors; nothing without them.
 
 use std::{
     fs::{self, File, OpenOptions},

@@ -53,8 +53,7 @@ impl Motion {
         *self = Self::Spring { spring: Spring::new(omega, self.value(now), velocity), start: now };
     }
 
-    /// Returns whether it is still moving.
-    /// `settled` is the distance from rest that counts as rest, in this motion's units.
+    /// Returns whether it is still moving; `settled` is in this motion's units.
     pub fn tick(&mut self, now: Instant, settled: f64) -> bool {
         if let Self::Spring { spring, start } = *self
             && spring.is_done(now.duration_since(start).as_secs_f64(), settled)

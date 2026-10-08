@@ -140,7 +140,6 @@ impl Automaton {
         self.stack.is_empty()
     }
 
-    /// The composing text.
     pub fn preedit(&self) -> String {
         let mut s = String::new();
         match (self.cho, self.jung, self.jong) {
@@ -193,7 +192,6 @@ impl Automaton {
         self.step(true)
     }
 
-    /// Ends composition, returning what was being composed.
     pub fn flush(&mut self) -> String {
         let s = self.preedit();
         self.clear();

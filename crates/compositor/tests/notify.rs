@@ -48,7 +48,6 @@ impl Bus {
         out.trim_start_matches("(uint32 ").trim_end_matches(",)").parse().unwrap()
     }
 
-    /// Signals from the server, as gdbus prints them.
     fn monitor(&self) -> Child {
         Command::new("gdbus")
             .args(["monitor", "--session", "--dest", "org.freedesktop.Notifications"])

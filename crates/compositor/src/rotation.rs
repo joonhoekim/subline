@@ -47,14 +47,11 @@ impl Rotation {
     }
 }
 
-/// How the screen is turned and what is turning it.
 #[derive(Debug, Default)]
 pub struct Turning {
-    /// The rotation in effect, for touch and the output alike.
     pub current: Rotation,
     /// Auto-rotate is held (control center's rotation lock).
     pub lock: bool,
-    /// The accelerometer's latest orientation.
     pub sensor: Option<Rotation>,
     /// The backend animates rotation: `set_rotation` leaves the turn to it.
     pub animate: bool,
@@ -66,7 +63,6 @@ pub struct Turning {
     pub turning: bool,
 }
 
-/// The orientation named in one line of `monitor-sensor --accel` output.
 fn parse(line: &str) -> Option<Rotation> {
     let rest = line
         .split_once("orientation changed: ")
@@ -126,7 +122,6 @@ impl Subline {
         }
     }
 
-    /// Turns to `rotation`, through the backend's animation when it has one.
     pub fn set_rotation(&mut self, rotation: Rotation) {
         if self.rotation.current == rotation && self.rotation.request.is_none() {
             return;
