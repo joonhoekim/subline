@@ -21,8 +21,8 @@ pub fn init(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (mut backend, winit) = winit::init::<GlesRenderer>()?;
     // The host compositor grabs Super combinations before they reach the nested window.
-    state.mod_key = ModKey::Alt;
-    state.nested = true;
+    state.keys.mod_key = ModKey::Alt;
+    state.keys.nested = true;
     state.winit_touch = true;
     state.haptics = crate::haptics::Haptics::open();
     if fullscreen {

@@ -16,11 +16,33 @@ use std::time::Duration;
 use subline_gesture::{Output, TouchEvent};
 use subline_ipc::View;
 
-use crate::{action::lookup, state::Subline};
+use crate::{
+    action::{ModKey, lookup},
+    state::Subline,
+};
 
 const BTN_LEFT: u32 = 0x110;
 /// The pointer acting as a finger, apart from the touchscreen's slots.
 const POINTER_SLOT: u32 = u32::MAX;
+
+/// The keyboard as the shell sees it: its bindings (9장) and the keys it took for itself.
+pub struct Keys {
+    /// Pressed keys the shell took, whose release must not reach an app.
+    pub suppressed: Vec<u32>,
+    /// A key the shell itself takes (a shell field, Hangul composition), repeated while held;
+    /// apps repeat their own keys.
+    pub repeat: Option<KeyRepeat>,
+    pub mod_key: ModKey,
+    /// Nested in another desktop, which keeps Super: Mod is Alt whatever the setting says.
+    pub nested: bool,
+    pub bindings: Vec<crate::action::Binding>,
+}
+
+impl Default for Keys {
+    fn default() -> Self {
+        Self { suppressed: Vec::new(), repeat: None, mod_key: ModKey::Super, nested: false, bindings: crate::action::bindings("default", &[]).0 }
+    }
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct KeyRepeat {
@@ -147,21 +169,21 @@ impl Subline {
             |state, mods, keysym| {
                 tracing::trace!(code, pressed, sym = ?keysym.modified_sym(), ?mods, "key");
                 if !pressed {
-                    if state.key_repeat.is_some_and(|r| r.code == code) {
-                        state.key_repeat = None;
+                    if state.keys.repeat.is_some_and(|r| r.code == code) {
+                        state.keys.repeat = None;
                     }
-                    let Some(i) = state.suppressed_keys.iter().position(|&k| k == code) else {
+                    let Some(i) = state.keys.suppressed.iter().position(|&k| k == code) else {
                         return FilterResult::Forward;
                     };
-                    state.suppressed_keys.swap_remove(i);
+                    state.keys.suppressed.swap_remove(i);
                     return FilterResult::Intercept(None);
                 }
                 // As with xkb's own repeat, a new key stops the one repeating.
-                state.key_repeat = None;
+                state.keys.repeat = None;
                 let sym = keysym.modified_sym();
                 if let raw @ 0x1008fe01..=0x1008fe0c = sym.raw() {
                     state.vt_request = Some((raw - 0x1008fe00) as i32);
-                    state.suppressed_keys.push(code);
+                    state.keys.suppressed.push(code);
                     return FilterResult::Intercept(None);
                 }
                 // The way out of a session on the device, with or without ssh.
@@ -170,26 +192,26 @@ impl Subline {
                     return FilterResult::Intercept(None);
                 }
                 let unshifted = keysym.raw_latin_sym_or_raw_current_sym().unwrap_or(sym);
-                match lookup(&state.bindings, state.mod_key, mods, unshifted).map(|b| b.bound.clone()) {
+                match lookup(&state.keys.bindings, state.keys.mod_key, mods, unshifted).map(|b| b.bound.clone()) {
                     Some(bound) => {
-                        state.suppressed_keys.push(code);
+                        state.keys.suppressed.push(code);
                         FilterResult::Intercept(Some(bound))
                     }
                     // A shell field takes every key, from either keyboard.
                     None if compose && pressed && state.home_type_to_search(code.saturating_sub(8), mods, sym) => {
                         state.field_key(code.saturating_sub(8), mods, sym);
-                        state.suppressed_keys.push(code);
+                        state.keys.suppressed.push(code);
                         state.key_repeat_start(code, mods, sym);
                         FilterResult::Intercept(None)
                     }
                     None if state.field.is_some() => {
                         state.field_key(code.saturating_sub(8), mods, sym);
-                        state.suppressed_keys.push(code);
+                        state.keys.suppressed.push(code);
                         state.key_repeat_start(code, mods, sym);
                         FilterResult::Intercept(None)
                     }
                     None if compose && state.compose_key(code.saturating_sub(8), mods, keysym.modified_sym()) => {
-                        state.suppressed_keys.push(code);
+                        state.keys.suppressed.push(code);
                         state.key_repeat_start(code, mods, sym);
                         FilterResult::Intercept(None)
                     }
@@ -205,20 +227,20 @@ impl Subline {
 
     fn key_repeat_start(&mut self, code: u32, mods: &ModifiersState, sym: Keysym) {
         if !repeats(sym) {
-            self.key_repeat = None;
+            self.keys.repeat = None;
             return;
         }
         let started = self.start_time.elapsed().as_micros() as u64;
-        self.key_repeat = Some(KeyRepeat { code, mods: *mods, sym, started });
+        self.keys.repeat = Some(KeyRepeat { code, mods: *mods, sym, started });
         let delay = Duration::from_millis(self.settings.number("keyboard.repeat_delay_ms") as u64);
         let every = Duration::from_secs_f64(1.0 / self.settings.number("keyboard.repeat_rate"));
         let _ = self.loop_handle.insert_source(Timer::from_duration(delay), move |_, _, state| {
-            let Some(repeat) = state.key_repeat.filter(|r| r.started == started) else { return TimeoutAction::Drop };
+            let Some(repeat) = state.keys.repeat.filter(|r| r.started == started) else { return TimeoutAction::Drop };
             let evdev = repeat.code.saturating_sub(8);
             if state.field.is_some() {
                 state.field_key(evdev, &repeat.mods, repeat.sym);
             } else if !state.compose_key(evdev, &repeat.mods, repeat.sym) {
-                state.key_repeat = None;
+                state.keys.repeat = None;
                 return TimeoutAction::Drop;
             }
             state.request_redraw();

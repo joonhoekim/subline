@@ -33,7 +33,6 @@ use smithay::{
 use subline_gesture::Recognizer;
 
 use crate::{
-    action::ModKey,
     gesture::Drag,
     indicator::Indicator,
     shell::Shell,
@@ -60,14 +59,7 @@ pub struct Subline {
     pub space: Space<Window>,
     pub ribbon: Ribbon<Window>,
     pub popups: PopupManager,
-    pub suppressed_keys: Vec<u32>,
-    /// A key the shell itself takes (a shell field, Hangul composition), repeated while held;
-    /// apps repeat their own keys.
-    pub key_repeat: Option<crate::input::KeyRepeat>,
-    pub mod_key: ModKey,
-    /// Nested in another desktop, which keeps Super: Mod is Alt whatever the setting says.
-    pub nested: bool,
-    pub bindings: Vec<crate::action::Binding>,
+    pub keys: crate::input::Keys,
     pub ipc: Option<IpcServer>,
     last_focus: Option<(usize, Option<u64>)>,
 
@@ -160,11 +152,7 @@ impl Subline {
             space: Space::default(),
             ribbon: Ribbon::default(),
             popups: PopupManager::default(),
-            suppressed_keys: Vec::new(),
-            key_repeat: None,
-            mod_key: ModKey::Super,
-            nested: false,
-            bindings: crate::action::bindings("default", &[]).0,
+            keys: Default::default(),
             ipc: None,
             last_focus: None,
             recognizer: Recognizer::new(Default::default()),

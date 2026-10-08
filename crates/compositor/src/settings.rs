@@ -89,14 +89,14 @@ impl Subline {
         config.keyboard_edge_from = s.number("gesture.keyboard_edge_from");
         config.keyboard_mm = s.number("gesture.keyboard_mm");
         self.rotation.animate = self.rotation.can_animate && s.choice("display.rotation_animation") == "turn";
-        if !self.nested {
-            self.mod_key = if s.choice("keys.mod") == "alt" { crate::action::ModKey::Alt } else { crate::action::ModKey::Super };
+        if !self.keys.nested {
+            self.keys.mod_key = if s.choice("keys.mod") == "alt" { crate::action::ModKey::Alt } else { crate::action::ModKey::Super };
         }
         let (bindings, warnings) = crate::action::bindings(s.choice("keys.preset"), &s.bindings);
         for warning in &warnings {
             tracing::warn!("settings: {warning}");
         }
-        self.bindings = bindings;
+        self.keys.bindings = bindings;
         let (rate, delay) = (s.number("keyboard.repeat_rate") as i32, s.number("keyboard.repeat_delay_ms") as i32);
         self.keyboard().change_repeat_info(rate, delay);
         self.relayout();
