@@ -210,3 +210,25 @@ fn vertical_pans_start_from_empty_space() {
     assert_eq!(compositor.active_workspace(), 1);
     assert!(windows.iter().all(|w| !w.closed.load(Ordering::Relaxed)));
 }
+
+#[test]
+fn a_workspace_swipe_shows_no_close_button_to_press() {
+    // The traces were held with the bottom port up: screen (x, y) is native (y, 1 - x).
+    let compositor = Compositor::start("1520x952");
+    let windows = three_columns(&compositor);
+    compositor.action(Action::FocusWorkspaceDown);
+    let other = TestWindow::open(&compositor.wayland, "test.d", 0xff808080);
+    wait_for("d", || (compositor.focused_app()? == "test.d").then_some(()));
+    compositor.action(Action::FocusWorkspaceUp);
+    compositor.wait_still();
+
+    compositor.replay("three-finger-up.jsonl");
+    assert_eq!(compositor.active_workspace(), 1);
+    // While it settles, a tap where the overview has the close button goes to the app.
+    let (x, y) = (30.0 / 1520.0, 476.0 / 952.0);
+    compositor.replay_finger(&[(0, y, 1.0 - x)]);
+    compositor.wait_still();
+    assert_eq!(compositor.state().view, View::Ribbon);
+    assert_eq!(apps(&compositor).len(), 4);
+    assert!(windows.iter().chain([&other]).all(|w| !w.closed.load(Ordering::Relaxed)));
+}

@@ -452,6 +452,13 @@ impl Subline {
         (((1.0 - zoom) / (1.0 - OVERVIEW_ZOOM)).clamp(0.0, 1.0) * self.camera.presence(now)) as f32
     }
 
+    /// How much of the workspaces' numbers show while they move on the ribbon (a swipe, the
+    /// strip, a key): they come in over the first 10 mm and go over the last as it settles.
+    fn workspace_move_alpha(&self) -> f32 {
+        let now = self.frame;
+        ((self.motion.1.value(now).abs() / self.mm(10.0)).min(1.0) * self.camera.presence(now)) as f32
+    }
+
     /// The overview's marks over the tiles, front to back.
     pub fn overview_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
@@ -459,8 +466,9 @@ impl Subline {
         R::TextureId: Clone + Send + 'static,
     {
         let alpha = self.overview_alpha();
+        let shown = alpha.max(self.workspace_move_alpha());
         let Some(view) = self.view() else { return Vec::new() };
-        if alpha < 0.01 {
+        if shown < 0.01 {
             return Vec::new();
         }
         let screen = view.to_f64();
@@ -473,7 +481,7 @@ impl Subline {
             let hinted = hint.as_ref().filter(|(w, _)| mark.windows.contains(w)).map(|(_, fill)| *fill);
             // Beside the button rather than in it, where the finger would hide it; it fills from
             // the left as the press holds.
-            if let Some(p) = held.or(hinted) {
+            if alpha >= 0.01 && let Some(p) = held.or(hinted) {
                 let text = self.paint.label("길게 누르기", HINT_FONT, WHITE, scale);
                 let size: Size<i32, Logical> = (text.size.w + 24, text.size.h + 12).into();
                 let at = Point::from((circle.loc.x + circle.size.w + 16, circle.loc.y + (circle.size.h - size.h) / 2));
@@ -487,18 +495,28 @@ impl Subline {
                 let bg = self.paint.rounded(size, size.h / 2, RAISED_BG, scale);
                 elements.extend(bg.element(renderer, at, scale, alpha).map(ShellElement::Memory));
             }
-            let cross = self.paint.label("×", CLOSE_FONT + 4.0, WHITE, scale);
-            let loc = circle.loc + Point::from(((circle.size.w - cross.size.w) / 2, (circle.size.h - cross.size.h) / 2));
-            elements.extend(cross.element(renderer, loc, scale, alpha).map(ShellElement::Memory));
-            let disc = self.paint.rounded(circle.size, WS_CLOSE_D / 2, RAISED_BG, scale);
-            elements.extend(disc.element(renderer, circle.loc, scale, alpha).map(ShellElement::Memory));
+            if alpha >= 0.01 {
+                let cross = self.paint.label("×", CLOSE_FONT + 4.0, WHITE, scale);
+                let loc = circle.loc + Point::from(((circle.size.w - cross.size.w) / 2, (circle.size.h - cross.size.h) / 2));
+                elements.extend(cross.element(renderer, loc, scale, alpha).map(ShellElement::Memory));
+                let disc = self.paint.rounded(circle.size, WS_CLOSE_D / 2, RAISED_BG, scale);
+                elements.extend(disc.element(renderer, circle.loc, scale, alpha).map(ShellElement::Memory));
+            }
+            // Off the overview the number shows alone: on the ribbon touches are the apps', so
+            // a close button there could not be pressed (7장).
+            let number_h = WS_PAD + WS_TITLE_H + WS_PAD;
+            let h = number_h + ((mark.pill.size.h - number_h) as f32 * alpha / shown).round() as i32;
+            let pill_at = mark.pill.loc + Point::from((0, (mark.pill.size.h - h) / 2));
             let title = self.paint.fit(&mark.title, WS_FONT, WS_PILL_W - 2 * WS_PAD);
             let bold = Block { width: 0, lines: 1, bold: true };
             let label = self.paint.block(&title, WS_FONT, WHITE, scale, bold);
-            let loc = mark.pill.loc + Point::from(((WS_PILL_W - label.size.w) / 2, WS_PAD + (WS_TITLE_H - label.size.h) / 2));
-            elements.extend(label.element(renderer, loc, scale, alpha).map(ShellElement::Memory));
-            let pill = self.paint.rounded(mark.pill.size, WS_PILL_W / 2, BUTTON_BG, scale);
-            elements.extend(pill.element(renderer, mark.pill.loc, scale, alpha).map(ShellElement::Memory));
+            let loc = pill_at + Point::from(((WS_PILL_W - label.size.w) / 2, WS_PAD + (WS_TITLE_H - label.size.h) / 2));
+            elements.extend(label.element(renderer, loc, scale, shown).map(ShellElement::Memory));
+            let pill = self.paint.rounded((WS_PILL_W, h).into(), WS_PILL_W / 2, BUTTON_BG, scale);
+            elements.extend(pill.element(renderer, pill_at, scale, shown).map(ShellElement::Memory));
+        }
+        if alpha < 0.01 {
+            return elements;
         }
         let zoom = self.camera.zoom(self.frame);
         for (window, tile) in self.overview_tiles() {
