@@ -6,19 +6,8 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use common::{Compositor, wait_for};
+use common::{Compositor, keys::at, wait_for};
 use serde_json::{Value, json};
-
-/// Keys on the 952x1520 portrait keyboard (see osk.rs): rows of 50 px over the bottom-edge zone.
-const TOP: f64 = 1520.0 - 35.0 - 250.0;
-
-fn at(row: usize, units: f64) -> (f64, f64) {
-    (units / 15.0, (TOP + 50.0 * row as f64 + 25.0) / 1520.0)
-}
-
-fn tap(compositor: &Compositor, p: (f64, f64)) {
-    compositor.replay_finger(&[(0, p.0, p.1)]);
-}
 
 fn receive(stream: &mut UnixStream) -> Option<Value> {
     let mut len = [0u8; 4];
@@ -71,15 +60,15 @@ fn logs_in_through_greetd_with_the_osk() {
     let enter = at(2, 13.875);
 
     // A wrong password: greetd says no, the greeter cancels and starts over.
-    tap(&compositor, at(1, 1.5 + 1.5)); // w
-    tap(&compositor, enter);
+    compositor.tap(at(1, 1.5 + 1.5)); // w
+    compositor.tap(enter);
     wait_for("cancelled", || (types() == ["create_session", "post_auth_message_response", "cancel_session"]).then_some(()));
     assert_eq!(log.lock().unwrap()[1]["response"], "w");
 
     // "pw" (q w e r t y u i o p: p is the tenth letter after Tab's 1.5 units).
-    tap(&compositor, at(1, 1.5 + 9.5));
-    tap(&compositor, at(1, 1.5 + 1.5));
-    tap(&compositor, enter);
+    compositor.tap(at(1, 1.5 + 9.5));
+    compositor.tap(at(1, 1.5 + 1.5));
+    compositor.tap(enter);
     assert!(compositor.wait_exit(), "the greeter leaves once the session is started");
     let log = log.lock().unwrap();
     assert_eq!(log[3], json!({"type": "create_session", "username": log[0]["username"]}));

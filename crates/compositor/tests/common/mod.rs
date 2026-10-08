@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 pub mod client;
+pub mod keys;
 
 use std::{
     fs,
@@ -79,6 +80,11 @@ impl Compositor {
             Response::State(state) => state,
             other => panic!("unexpected {other:?}"),
         }
+    }
+
+    /// A tap at a screen-normalized point.
+    pub fn tap(&self, at: (f64, f64)) {
+        self.replay_finger(&[(0, at.0, at.1)]);
     }
 
     pub fn action(&self, action: Action) {
@@ -171,4 +177,15 @@ pub fn wait_for<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
         assert!(Instant::now() < deadline, "timed out waiting for {what}");
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+/// A finger moving from `from` to `to` (screen-normalized) over `ms`, a sample every 16 ms.
+pub fn drag(from: (f64, f64), to: (f64, f64), ms: u64) -> Vec<(u64, f64, f64)> {
+    let n = (ms / 16).max(1);
+    (0..=n)
+        .map(|i| {
+            let f = i as f64 / n as f64;
+            (i * 16_000, from.0 + (to.0 - from.0) * f, from.1 + (to.1 - from.1) * f)
+        })
+        .collect()
 }

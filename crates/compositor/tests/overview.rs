@@ -2,7 +2,7 @@ mod common;
 
 use std::sync::atomic::Ordering;
 
-use common::{Compositor, client::TestWindow, wait_for};
+use common::{Compositor, client::TestWindow, drag, wait_for};
 use subline_ipc::{Action, View};
 
 fn three_columns(compositor: &Compositor) -> Vec<TestWindow> {
@@ -103,17 +103,6 @@ fn swiping_the_dock_down_puts_it_away() {
 fn apps(compositor: &Compositor) -> Vec<String> {
     let state = compositor.state();
     state.workspaces.iter().flat_map(|w| &w.columns).filter_map(|c| c.window.app_id.clone()).collect()
-}
-
-/// A finger moving from `from` to `to` (screen-normalized) over `ms`, a sample every 16 ms.
-fn drag(from: (f64, f64), to: (f64, f64), ms: u64) -> Vec<(u64, f64, f64)> {
-    let n = (ms / 16).max(1);
-    (0..=n)
-        .map(|i| {
-            let f = i as f64 / n as f64;
-            (i * 16_000, from.0 + (to.0 - from.0) * f, from.1 + (to.1 - from.1) * f)
-        })
-        .collect()
 }
 
 #[test]
