@@ -274,9 +274,9 @@ fn render(b: &Rc<RefCell<Backend>>, state: &mut Subline) {
     let size = state.space.output_geometry(output).map_or_else(Default::default, |g| g.size);
     let shell = state.render_elements(renderer, scale);
     let elements: Vec<DrmElement> = match turn.as_mut().map(|t| t.elements(renderer, turn_program, size, scale, &shell, now)) {
-        Some(Ok(sheet)) => sheet.into_iter().map(DrmElement::Turn).collect(),
+        Some(Ok(layers)) => layers.into_iter().map(DrmElement::Turn).collect(),
         Some(Err(err)) => {
-            tracing::warn!(?err, "rotation sheet");
+            tracing::warn!(?err, "rotation layers");
             *turn = None;
             shell.into_iter().map(DrmElement::Shell).collect()
         }
