@@ -32,6 +32,7 @@ const SECTIONS: &[(&str, &str, &str)] = &[
     ("strip", "스트립", "view-continuous-symbolic"),
     ("keyboard", "키보드", "input-keyboard-symbolic"),
     ("keys", "단축키", "preferences-desktop-keyboard-shortcuts-symbolic"),
+    ("session", "세션", "view-restore-symbolic"),
 ];
 
 /// Words for choice values, where the value itself says little.
