@@ -55,7 +55,12 @@ impl SeatHandler for Subline {
 impl PointerConstraintsHandler for Subline {}
 
 impl SelectionHandler for Subline {
-    type SelectionUserData = ();
+    /// Text copied from a shell field.
+    type SelectionUserData = String;
+
+    fn send_selection(&mut self, _ty: smithay::wayland::selection::SelectionTarget, _mime_type: String, fd: std::os::fd::OwnedFd, _seat: Seat<Self>, text: &String) {
+        crate::field::send_selection(text.clone(), fd);
+    }
 }
 
 impl DataDeviceHandler for Subline {
