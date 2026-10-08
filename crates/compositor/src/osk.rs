@@ -18,7 +18,7 @@ use smithay::{
 };
 use subline_gesture::TouchEvent;
 use subline_hangul::Automaton;
-use subline_osk_layout::{Action, Form, Key, Latch, Layer, Modifiers, code, hit, layout, us_char, us_key};
+use subline_osk_layout::{Action, Board, Form, Key, Latch, Layer, code, hit, layout, us_char, us_key};
 
 use crate::{motion::Motion, render::ShellElement, state::Subline};
 
@@ -55,20 +55,8 @@ struct Touch {
 }
 
 pub struct Osk {
-    layer: Layer,
-    hangul: bool,
+    board: Board,
     automaton: Automaton,
-    mods: Modifiers,
-    /// A hold layer key under a finger (8장): the layer and the finger's slot.
-    hold: Option<(Layer, u32)>,
-    /// A key went out while the hold layer key was down.
-    hold_used: bool,
-    /// 123 tapped on its own keeps the symbols up.
-    symbols_locked: bool,
-    /// The finger on Shift, if any; while it stays, shift lasts for every key, as on a
-    /// physical board. Tapped and let go, it lasts one key.
-    shift_hold: Option<u32>,
-    shift_used: bool,
     /// Called up by hand (control center); stays until put away.
     manual: bool,
     /// Swiped away; stays down until a text input is enabled again.
@@ -84,15 +72,8 @@ pub struct Osk {
 impl Default for Osk {
     fn default() -> Self {
         Self {
-            layer: Layer::Hangul,
-            hangul: true,
+            board: Board::default(),
             automaton: Automaton::new(),
-            mods: Modifiers::default(),
-            hold: None,
-            hold_used: false,
-            symbols_locked: false,
-            shift_hold: None,
-            shift_used: false,
             manual: false,
             dismissed: false,
             from_side: false,
@@ -120,42 +101,6 @@ impl Osk {
 
     pub fn is_up(&self) -> bool {
         self.target > 0.5
-    }
-
-    fn shifted(&self) -> bool {
-        matches!(self.layer, Layer::HangulShift | Layer::LatinShift)
-    }
-
-    fn set_shift(&mut self, on: bool) {
-        self.layer = match (self.layer, on) {
-            (Layer::Hangul, true) => Layer::HangulShift,
-            (Layer::Latin, true) => Layer::LatinShift,
-            (Layer::HangulShift, false) => Layer::Hangul,
-            (Layer::LatinShift, false) => Layer::Latin,
-            (other, _) => other,
-        };
-    }
-
-    /// A key went out: a held Shift stays, a tapped one is used up.
-    fn shift_spent(&mut self) {
-        if self.shift_hold.is_some() {
-            self.shift_used = true;
-        } else {
-            self.set_shift(false);
-        }
-    }
-
-    fn base_layer(&self) -> Layer {
-        if self.hangul { Layer::Hangul } else { Layer::Latin }
-    }
-
-    /// The layer the keys show now: a held layer key wins, then the symbols lock.
-    fn shown_layer(&self) -> Layer {
-        match self.hold {
-            Some((layer, _)) => layer,
-            None if self.symbols_locked => Layer::Symbols,
-            None => self.layer,
-        }
     }
 }
 
@@ -197,7 +142,7 @@ impl Subline {
     }
 
     fn osk_keys(&self, form: Form, rect: Rectangle<i32, Logical>) -> Vec<Key> {
-        layout(form, self.osk.shown_layer(), (rect.size.w as f64, rect.size.h as f64))
+        layout(form, self.osk.board.shown_layer(), (rect.size.w as f64, rect.size.h as f64))
     }
 
     /// How far the ribbon rises so a cursor of `cursor_bottom` (logical y) clears the keyboard (8장).
@@ -282,7 +227,7 @@ impl Subline {
     }
 
     pub fn osk_hangul(&self) -> bool {
-        self.osk.hangul
+        self.osk.board.hangul
     }
 
     /// Finishes the syllable being composed where it was typed: before focus moves, and before a
@@ -300,9 +245,9 @@ impl Subline {
         if sym == Keysym::Hangul {
             self.compose_flush();
             let osk = &mut self.osk;
-            osk.hangul = !osk.hangul;
-            osk.layer = osk.base_layer();
-            osk.symbols_locked = false;
+            osk.board.hangul = !osk.board.hangul;
+            osk.board.layer = osk.board.base_layer();
+            osk.board.symbols_locked = false;
             return true;
         }
         const MODIFIERS: [u32; 9] = [29, 42, 54, 56, 58, 97, 100, 125, 126];
@@ -375,29 +320,29 @@ impl Subline {
         }
         if action == Some(Action::Shift) {
             let osk = &mut self.osk;
-            if osk.shifted() && osk.shift_hold.is_none() {
-                osk.set_shift(false);
+            if osk.board.shifted() && osk.board.shift_hold.is_none() {
+                osk.board.set_shift(false);
             } else {
-                osk.set_shift(true);
-                osk.shift_hold = Some(slot);
-                osk.shift_used = false;
+                osk.board.set_shift(true);
+                osk.board.shift_hold = Some(slot);
+                osk.board.shift_used = false;
             }
             self.osk.touches.iter_mut().find(|t| t.slot == slot).unwrap().done = true;
             return;
         }
         if let Some(Action::Mod(_) | Action::Symbols | Action::Function) = action {
             match action {
-                Some(Action::Mod(m)) => self.osk.mods.tap(m),
-                Some(Action::Symbols) => self.osk.hold = Some((Layer::Symbols, slot)),
-                _ => self.osk.hold = Some((Layer::Function, slot)),
+                Some(Action::Mod(m)) => self.osk.board.mods.tap(m),
+                Some(Action::Symbols) => self.osk.board.hold = Some((Layer::Symbols, slot)),
+                _ => self.osk.board.hold = Some((Layer::Function, slot)),
             }
             if matches!(action, Some(Action::Symbols | Action::Function)) {
-                self.osk.hold_used = false;
+                self.osk.board.hold_used = false;
             }
             self.osk.touches.iter_mut().find(|t| t.slot == slot).unwrap().done = true;
             return;
         }
-        self.osk.hold_used = true;
+        self.osk.board.hold_used = true;
         let code = match action {
             Some(Action::Key(code)) => code,
             Some(Action::Backspace) if self.osk.automaton.is_empty() => code::BACKSPACE,
@@ -410,13 +355,13 @@ impl Subline {
             _ => return,
         };
         self.compose_flush();
-        let mut held: Vec<u32> = self.osk.mods.active().map(|m| m.evdev()).collect();
-        if self.osk.shifted() {
+        let mut held: Vec<u32> = self.osk.board.mods.active().map(|m| m.evdev()).collect();
+        if self.osk.board.shifted() {
             held.push(code::LEFTSHIFT);
         }
         held.push(code);
-        self.osk.mods.used();
-        self.osk.shift_spent();
+        self.osk.board.mods.used();
+        self.osk.board.shift_spent();
         for &c in &held {
             self.osk_send(c, KeyState::Pressed);
         }
@@ -448,18 +393,18 @@ impl Subline {
             TouchEvent::Up { slot } => {
                 let Some(i) = self.osk.touches.iter().position(|t| t.slot == slot) else { return };
                 let t = self.osk.touches.remove(i);
-                if self.osk.shift_hold == Some(slot) {
-                    self.osk.shift_hold = None;
-                    if self.osk.shift_used {
-                        self.osk.set_shift(false);
+                if self.osk.board.shift_hold == Some(slot) {
+                    self.osk.board.shift_hold = None;
+                    if self.osk.board.shift_used {
+                        self.osk.board.set_shift(false);
                     }
                 }
-                if let Some((layer, s)) = self.osk.hold
+                if let Some((layer, s)) = self.osk.board.hold
                     && s == slot
                 {
-                    self.osk.hold = None;
-                    if layer == Layer::Symbols && !self.osk.hold_used {
-                        self.osk.symbols_locked = !self.osk.symbols_locked;
+                    self.osk.board.hold = None;
+                    if layer == Layer::Symbols && !self.osk.board.hold_used {
+                        self.osk.board.symbols_locked = !self.osk.board.symbols_locked;
                     }
                 }
                 for &code in t.held.iter().rev() {
@@ -474,8 +419,8 @@ impl Subline {
             TouchEvent::Cancel => {
                 self.osk_release_held();
                 self.osk.touches.clear();
-                self.osk.hold = None;
-                self.osk.shift_hold = None;
+                self.osk.board.hold = None;
+                self.osk.board.shift_hold = None;
             }
             _ => {}
         }
@@ -499,16 +444,16 @@ impl Subline {
         let (mut commit, mut preedit) = (String::new(), None);
         let mut key = None;
         if !matches!(action, Action::Shift | Action::Language) {
-            osk.hold_used = true;
+            osk.board.hold_used = true;
         }
         match action {
             // With a modifier on, or nothing to type into, a character goes out as its key.
-            Action::Char(c) if (osk.mods.any() || !typing) && us_key(c).is_some() => {
+            Action::Char(c) if (osk.board.mods.any() || !typing) && us_key(c).is_some() => {
                 commit = osk.automaton.flush();
                 preedit = Some(String::new());
                 key = us_key(c);
             }
-            Action::Char(c) if composing && osk.hold.is_none() && !osk.symbols_locked && matches!(osk.layer, Layer::Hangul | Layer::HangulShift) => {
+            Action::Char(c) if composing && osk.board.hold.is_none() && !osk.board.symbols_locked && matches!(osk.board.layer, Layer::Hangul | Layer::HangulShift) => {
                 let step = osk.automaton.key(c);
                 commit = step.commit;
                 if !step.consumed {
@@ -521,7 +466,7 @@ impl Subline {
                 commit.push(c);
                 preedit = Some(String::new());
             }
-            Action::Space if osk.mods.any() || !typing => {
+            Action::Space if osk.board.mods.any() || !typing => {
                 commit = osk.automaton.flush();
                 preedit = Some(String::new());
                 key = Some((code::SPACE, false));
@@ -539,13 +484,13 @@ impl Subline {
             Action::Language => {
                 commit = osk.automaton.flush();
                 preedit = Some(String::new());
-                osk.hangul = !osk.hangul;
-                osk.layer = osk.base_layer();
-                osk.symbols_locked = false;
+                osk.board.hangul = !osk.board.hangul;
+                osk.board.layer = osk.board.base_layer();
+                osk.board.symbols_locked = false;
             }
         }
         if matches!(action, Action::Char(_)) {
-            osk.shift_spent();
+            osk.board.shift_spent();
         }
         if let Some(preedit) = preedit {
             self.type_text(&commit, &preedit);
@@ -558,13 +503,13 @@ impl Subline {
 
     /// One key with the latched and locked modifiers around it.
     fn osk_tap_key(&mut self, code: u32, shift: bool) {
-        let mut keys: Vec<u32> = self.osk.mods.active().map(|m| m.evdev()).collect();
-        if shift || self.osk.shifted() {
+        let mut keys: Vec<u32> = self.osk.board.mods.active().map(|m| m.evdev()).collect();
+        if shift || self.osk.board.shifted() {
             keys.push(code::LEFTSHIFT);
         }
         keys.push(code);
-        self.osk.mods.used();
-        self.osk.shift_spent();
+        self.osk.board.mods.used();
+        self.osk.board.shift_spent();
         for &c in &keys {
             self.osk_send(c, KeyState::Pressed);
         }
@@ -596,10 +541,10 @@ impl Subline {
             );
             let osk = &self.osk;
             let latch = match key.action {
-                Action::Mod(m) => osk.mods.get(m),
-                Action::Symbols if osk.symbols_locked => Latch::Locked,
-                Action::Symbols | Action::Function if osk.hold.map(|h| h.0) == Some(layer_of(key.action)) => Latch::Latched,
-                Action::Shift if osk.shifted() => Latch::Latched,
+                Action::Mod(m) => osk.board.mods.get(m),
+                Action::Symbols if osk.board.symbols_locked => Latch::Locked,
+                Action::Symbols | Action::Function if osk.board.hold.map(|h| h.0) == Some(layer_of(key.action)) => Latch::Latched,
+                Action::Shift if osk.board.shifted() => Latch::Latched,
                 _ => Latch::Off,
             };
             let color = match (key.action, latch) {

@@ -102,6 +102,69 @@ impl Modifiers {
     }
 }
 
+/// Which keys the keyboard shows and what is latched on it (8장): the language, Shift tapped or
+/// held, the symbol and function layers held or locked, and the modifiers.
+#[derive(Debug, Clone)]
+pub struct Board {
+    pub layer: Layer,
+    pub hangul: bool,
+    pub mods: Modifiers,
+    /// A hold layer key under a finger: the layer and the finger's slot.
+    pub hold: Option<(Layer, u32)>,
+    /// A key went out while the hold layer key was down.
+    pub hold_used: bool,
+    /// 123 tapped on its own keeps the symbols up.
+    pub symbols_locked: bool,
+    /// The finger on Shift, if any; while it stays, shift lasts for every key, as on a physical
+    /// board. Tapped and let go, it lasts one key.
+    pub shift_hold: Option<u32>,
+    pub shift_used: bool,
+}
+
+impl Default for Board {
+    fn default() -> Self {
+        Self { layer: Layer::Hangul, hangul: true, mods: Modifiers::default(), hold: None, hold_used: false, symbols_locked: false, shift_hold: None, shift_used: false }
+    }
+}
+
+impl Board {
+    pub fn shifted(&self) -> bool {
+        matches!(self.layer, Layer::HangulShift | Layer::LatinShift)
+    }
+
+    pub fn set_shift(&mut self, on: bool) {
+        self.layer = match (self.layer, on) {
+            (Layer::Hangul, true) => Layer::HangulShift,
+            (Layer::Latin, true) => Layer::LatinShift,
+            (Layer::HangulShift, false) => Layer::Hangul,
+            (Layer::LatinShift, false) => Layer::Latin,
+            (other, _) => other,
+        };
+    }
+
+    /// A key went out: a held Shift stays, a tapped one is used up.
+    pub fn shift_spent(&mut self) {
+        if self.shift_hold.is_some() {
+            self.shift_used = true;
+        } else {
+            self.set_shift(false);
+        }
+    }
+
+    pub fn base_layer(&self) -> Layer {
+        if self.hangul { Layer::Hangul } else { Layer::Latin }
+    }
+
+    /// The layer the keys show now: a held layer key wins, then the symbols lock.
+    pub fn shown_layer(&self) -> Layer {
+        match self.hold {
+            Some((layer, _)) => layer,
+            None if self.symbols_locked => Layer::Symbols,
+            None => self.layer,
+        }
+    }
+}
+
 /// Linux evdev key codes (xkb adds 8).
 pub mod code {
     pub const ESC: u32 = 1;
@@ -337,6 +400,32 @@ pub fn hit(keys: &[Key], x: f64, y: f64) -> Option<&Key> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn shift_tapped_lasts_one_key_held_lasts_all() {
+        let mut b = Board::default();
+        b.set_shift(true);
+        assert!(b.shifted());
+        b.shift_spent();
+        assert!(!b.shifted(), "tapped: one key");
+        b.set_shift(true);
+        b.shift_hold = Some(0);
+        b.shift_spent();
+        b.shift_spent();
+        assert!(b.shifted() && b.shift_used, "held: every key");
+    }
+
+    #[test]
+    fn a_held_layer_wins_over_the_symbols_lock() {
+        let mut b = Board::default();
+        assert_eq!(b.shown_layer(), Layer::Hangul);
+        b.symbols_locked = true;
+        assert_eq!(b.shown_layer(), Layer::Symbols);
+        b.hold = Some((Layer::Function, 1));
+        assert_eq!(b.shown_layer(), Layer::Function);
+        b.hangul = false;
+        assert_eq!(b.base_layer(), Layer::Latin);
+    }
+
     use super::*;
 
     fn find(keys: &[Key], label: &str) -> Key {
