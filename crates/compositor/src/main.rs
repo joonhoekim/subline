@@ -136,6 +136,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let _ = std::process::Command::new("systemctl")
             .args(["--user", "stop", "xdg-desktop-portal.service", "xdg-desktop-portal-gtk.service", "xdg-desktop-portal-gnome.service"])
             .status();
+        // The desktop entries in autostart (systemd's generator honors OnlyShowIn/NotShowIn
+        // against XDG_CURRENT_DESKTOP, set just above): the polkit agent among them.
+        let _ = std::process::Command::new("systemctl").args(["--user", "start", "--no-block", "xdg-desktop-autostart.target"]).status();
     }
 
     for command in args {

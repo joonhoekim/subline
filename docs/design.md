@@ -384,6 +384,7 @@ OSK는 컴포지터 내장형이다. 컴포지터가 키보드를 직접 그리�
   - 회전 애니메이션 중에는 셸 제스처 입력을 막는다.
 - **배율**: fractional scale을 사용한다. 기본 배율 값은 \[미결\].
 - **계측**: `presentation-time`으로 터치부터 화면 표시까지의 지연을 측정해 튜닝 기준으로 쓴다.
+- **세션 통합**(2026-10-09): subline 세션은 `XDG_CURRENT_DESKTOP=subline`으로 D-Bus·systemd 활성화 환경을 맞추고 XDG 자동 시작(`xdg-desktop-autostart.target`)을 띄운다. 포털은 GTK 백엔드(파일 고르기 등)와 gnome-keyring(비밀)을 쓴다(`subline-portals.conf`). polkit 인증 에이전트는 GNOME의 것이 셸 안에 있으므로 자동 시작되는 다른 에이전트(mate-polkit)를 쓴다. 키링은 greetd의 PAM이 연다.
 - **로그인과 세션**: 인증과 세션 시작은 greetd가 맡고, 로그인 화면은 subline이 직접 그린다(`subline --greeter`, greetd IPC). 같은 OSK, 제스처, 테마를 쓰고, 잠금 화면이 같은 비밀번호 입력 화면을 다시 쓴다. greetd 설정으로 다른 로그인 화면을 쓸 수도 있다(2026-10-08 결정).
   - 부팅하면 로그인 화면이 보인다. 자동 로그인으로 건너뛰는 것은 설정으로 한다 \[잠정\].
   - 로그인 화면도 가속도계로 자동 회전한다(2단계, subline의 회전 경로를 그대로 쓴다).
