@@ -54,14 +54,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         _ => {}
     }
     let (mut headless, mut touch_rotation, mut fullscreen, mut scale) = (None, None, false, None);
-    let (mut drm, mut rotation) = (false, gesture::TouchRotation::Normal);
+    let (mut drm, mut rotation) = (false, gesture::Rotation::Normal);
     let (mut greeter, mut notifications) = (false, false);
     while args.first().is_some_and(|a| a.starts_with("--")) {
         let flag = args.remove(0);
         match flag.split_once('=').unwrap_or((&flag, "")) {
             ("--headless", "") => headless = Some((1520, 952)),
             ("--headless", size) => headless = Some(parse_size(size)?),
-            ("--touch-rotation", r) => touch_rotation = Some(gesture::TouchRotation::parse(r).ok_or(USAGE)?),
+            ("--touch-rotation", r) => touch_rotation = Some(gesture::Rotation::parse(r).ok_or(USAGE)?),
             ("--fullscreen", "") => fullscreen = true,
             ("--scale", s) => scale = Some(s.parse().map_err(|_| USAGE)?),
             ("--drm", "") => drm = true,
@@ -69,7 +69,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ("--greeter", "") => greeter = true,
             // The notification server, which a --drm session runs anyway (5장).
             ("--notifications", "") => notifications = true,
-            ("--rotation", r) => rotation = gesture::TouchRotation::parse(r).ok_or(USAGE)?,
+            ("--rotation", r) => rotation = gesture::Rotation::parse(r).ok_or(USAGE)?,
             _ => return Err(USAGE.into()),
         }
     }

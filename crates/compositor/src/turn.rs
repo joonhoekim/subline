@@ -21,7 +21,7 @@ use smithay::{
     utils::{Logical, Physical, Size, Transform},
 };
 
-use crate::{gesture::TouchRotation, render::CLEAR, state::Subline};
+use crate::{gesture::Rotation, render::CLEAR, state::Subline};
 
 /// Android's 90° rotation length; a half turn takes 100 ms more [잠정].
 const QUARTER_TURN: f64 = 0.283;
@@ -101,7 +101,7 @@ impl Turn {
         state: &mut Subline,
         output: &Output,
         scale: f64,
-        to: TouchRotation,
+        to: Rotation,
     ) -> Result<Self, GlesError> {
         let mode = output.current_mode().unwrap().size;
         let old_size = output.current_transform().transform_size(mode);

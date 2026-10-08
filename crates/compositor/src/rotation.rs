@@ -12,9 +12,9 @@ use smithay::{
     utils::Transform,
 };
 
-use crate::{gesture::TouchRotation, state::Subline};
+use crate::{gesture::Rotation, state::Subline};
 
-impl TouchRotation {
+impl Rotation {
     /// Clockwise, in degrees.
     pub fn degrees(self) -> f32 {
         match self {
@@ -48,12 +48,12 @@ impl TouchRotation {
 }
 
 /// The orientation named in one line of `monitor-sensor --accel` output.
-fn parse(line: &str) -> Option<TouchRotation> {
+fn parse(line: &str) -> Option<Rotation> {
     let rest = line
         .split_once("orientation changed: ")
         .map(|(_, r)| r)
         .or_else(|| line.split_once("(orientation: ").map(|(_, r)| r))?;
-    TouchRotation::from_sensor(rest.split([',', ')']).next()?.trim())
+    Rotation::from_sensor(rest.split([',', ')']).next()?.trim())
 }
 
 pub fn watch(handle: &LoopHandle<'static, Subline>) -> std::io::Result<()> {
@@ -99,7 +99,7 @@ pub fn watch(handle: &LoopHandle<'static, Subline>) -> std::io::Result<()> {
 }
 
 impl Subline {
-    pub fn sensor_rotation(&mut self, rotation: TouchRotation) {
+    pub fn sensor_rotation(&mut self, rotation: Rotation) {
         tracing::debug!(?rotation, locked = self.rotation_lock, "accelerometer");
         self.sensor = Some(rotation);
         if !self.rotation_lock {
@@ -108,7 +108,7 @@ impl Subline {
     }
 
     /// Turns to `rotation`, through the backend's animation when it has one (11장).
-    pub fn set_rotation(&mut self, rotation: TouchRotation) {
+    pub fn set_rotation(&mut self, rotation: Rotation) {
         if self.touch_rotation == rotation && self.rotation_request.is_none() {
             return;
         }
@@ -120,7 +120,7 @@ impl Subline {
         }
     }
 
-    pub fn apply_rotation(&mut self, rotation: TouchRotation) {
+    pub fn apply_rotation(&mut self, rotation: Rotation) {
         let Some(output) = self.space.outputs().next().cloned() else { return };
         if self.touch_rotation == rotation && output.current_transform() == rotation.output_transform() {
             return;
@@ -154,9 +154,9 @@ mod tests {
 
     #[test]
     fn reads_monitor_sensor_lines() {
-        assert_eq!(parse("=== Has accelerometer (orientation: left-up, tilt: tilted-up)"), Some(TouchRotation::Rot90));
-        assert_eq!(parse("    Accelerometer orientation changed: normal"), Some(TouchRotation::Normal));
-        assert_eq!(parse("    Accelerometer orientation changed: right-up"), Some(TouchRotation::Rot270));
+        assert_eq!(parse("=== Has accelerometer (orientation: left-up, tilt: tilted-up)"), Some(Rotation::Rot90));
+        assert_eq!(parse("    Accelerometer orientation changed: normal"), Some(Rotation::Normal));
+        assert_eq!(parse("    Accelerometer orientation changed: right-up"), Some(Rotation::Rot270));
         assert_eq!(parse("    Tilt changed: vertical"), None);
         assert_eq!(parse("+++ iio-sensor-proxy appeared"), None);
     }

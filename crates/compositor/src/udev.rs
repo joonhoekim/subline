@@ -34,7 +34,7 @@ use smithay::{
     wayland::dmabuf::DmabufFeedbackBuilder,
 };
 
-use crate::{gesture::TouchRotation, render::{CLEAR, ShellElement}, state::Subline, turn::Turn};
+use crate::{gesture::Rotation, render::{CLEAR, ShellElement}, state::Subline, turn::Turn};
 
 smithay::backend::renderer::element::render_elements! {
     DrmElement<=GlesRenderer>;
@@ -62,7 +62,7 @@ struct Backend {
 pub fn init(
     event_loop: &mut EventLoop<Subline>,
     state: &mut Subline,
-    rotation: TouchRotation,
+    rotation: Rotation,
     scale: f64,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (mut session, session_events) = LibSeatSession::new()?;

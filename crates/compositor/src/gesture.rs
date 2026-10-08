@@ -9,14 +9,14 @@ use crate::{
 
 /// How the touch device's native axes sit on the screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TouchRotation {
+pub enum Rotation {
     Normal,
     Rot90,
     Rot180,
     Rot270,
 }
 
-impl TouchRotation {
+impl Rotation {
     pub fn parse(s: &str) -> Option<Self> {
         Some(match s {
             "0" => Self::Normal,

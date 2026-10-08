@@ -1,4 +1,4 @@
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use subline_gesture::EdgeOutcome;
 use subline_ipc::{Action, View};
@@ -8,15 +8,12 @@ use crate::{motion::Motion, state::Subline};
 /// A pull from the top left this long reaches the overview (5장) [잠정].
 const LEFT_PULL_MM: f64 = 30.0;
 
-/// How long a strip pulled out from a hidden state stays before hiding again (5장) [잠정].
-const STRIP_PEEK: Duration = Duration::from_secs(3);
 
 #[derive(Debug)]
 pub struct Shell {
     pub view: View,
     pub dock: bool,
     pub panel: Panel,
-    pub strip_peek_until: Option<Instant>,
     /// Where the top-edge drag in progress started (5장).
     pub top_zone: Option<TopZone>,
 }
@@ -27,7 +24,6 @@ impl Default for Shell {
             view: View::Home,
             dock: false,
             panel: Panel::default(),
-            strip_peek_until: None,
             top_zone: None,
         }
     }
@@ -202,7 +198,6 @@ impl Subline {
         }
     }
 
-    // TODO(P6): focus home's search when it has one (5장).
     fn top_edge_outcome(&mut self, zone: TopZone, outcome: EdgeOutcome) {
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
         let kind = match zone {
@@ -212,9 +207,6 @@ impl Subline {
         // Pulled a third of the way out, or tapped, it comes out the rest of the way.
         let open = outcome == EdgeOutcome::Tap && !matches!(zone, TopZone::Center { .. })
             || self.shell.panel.shown(kind) && self.shell.panel.reveal(now) > 0.33;
-        if outcome == EdgeOutcome::Strip {
-            self.shell.strip_peek_until = Some(now + STRIP_PEEK);
-        }
         match (zone, outcome) {
             (TopZone::Left, EdgeOutcome::Tap) => self.set_view(View::Home),
             (TopZone::Left, EdgeOutcome::Cancel) => self.shell_changed(),
