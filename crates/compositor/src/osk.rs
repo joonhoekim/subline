@@ -9,7 +9,6 @@ use smithay::{
             ImportAll, ImportMem, Renderer,
             element::{
                 Kind,
-                memory::MemoryRenderBufferRenderElement,
                 solid::{SolidColorBuffer, SolidColorRenderElement},
             },
         },
@@ -335,10 +334,8 @@ impl Subline {
             let slot = self.osk.labels.entry(text.clone()).or_default();
             self.strip.text_mut().label(slot, &text, FONT, KEY_TEXT, scale);
             let label = slot.as_ref().unwrap();
-            let loc = (center - Point::from((label.size.w / 2, label.size.h / 2))).to_f64().to_physical(scale);
-            if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(renderer, loc, &label.buffer, None, None, Some(label.size), Kind::Unspecified) {
-                elements.push(ShellElement::Memory(e));
-            }
+            let loc = center - Point::from((label.size.w / 2, label.size.h / 2));
+            elements.extend(label.element(renderer, loc, scale).map(ShellElement::Memory));
         }
         self.osk.solids.resize_with(solids.len(), || SolidColorBuffer::new((1, 1), [0.0; 4]));
         for ((r, color), buffer) in solids.into_iter().zip(self.osk.solids.iter_mut()) {

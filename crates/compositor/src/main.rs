@@ -25,7 +25,7 @@ use smithay::reexports::{calloop::EventLoop, wayland_server::Display};
 
 use crate::{ipc::IpcServer, state::Subline};
 
-const USAGE: &str = "usage: subline [--headless[=WxH]] [--touch-rotation=0|90|180|270] [--fullscreen] [command ...]
+const USAGE: &str = "usage: subline [--headless[=WxH] [--scale=F]] [--touch-rotation=0|90|180|270] [--fullscreen] [command ...]
        subline msg ...
        subline record ...";
 
@@ -36,7 +36,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some("record") => return record::run(&args[1..]),
         _ => {}
     }
-    let (mut headless, mut touch_rotation, mut fullscreen) = (None, None, false);
+    let (mut headless, mut touch_rotation, mut fullscreen, mut scale) = (None, None, false, 1.0);
     while args.first().is_some_and(|a| a.starts_with("--")) {
         let flag = args.remove(0);
         match flag.split_once('=').unwrap_or((&flag, "")) {
@@ -44,6 +44,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ("--headless", size) => headless = Some(parse_size(size)?),
             ("--touch-rotation", r) => touch_rotation = Some(gesture::TouchRotation::parse(r).ok_or(USAGE)?),
             ("--fullscreen", "") => fullscreen = true,
+            ("--scale", s) => scale = s.parse().map_err(|_| USAGE)?,
             _ => return Err(USAGE.into()),
         }
     }
@@ -60,7 +61,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.touch_rotation = rotation;
     }
     match headless {
-        Some(size) => headless::init(&mut event_loop, &mut state, size),
+        Some(size) => headless::init(&mut event_loop, &mut state, size, scale),
         None => winit::init(&mut event_loop, &mut state, fullscreen)?,
     }
 

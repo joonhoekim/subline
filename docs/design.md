@@ -242,6 +242,7 @@ OSK는 컴포지터 내장형이다. 컴포지터가 키보드를 직접 그리�
 | control center | 상단에서 끌기 | Super+C |
 | 창 닫기 요청 | 오버뷰에서 타일 던지기 | Super+Q |
 | 컬럼 폭 순환 | — | Super+R |
+| 키보드(OSK) 토글 | (control center의 키보드 토글) | Super+K |
 
 ## 10. 홈 화면
 

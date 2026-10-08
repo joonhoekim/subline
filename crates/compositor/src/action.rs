@@ -33,6 +33,7 @@ fn letter(sym: Keysym) -> Option<Action> {
         Keysym::h => Some(Action::Home),
         Keysym::Tab => Some(Action::Overview),
         Keysym::c => Some(Action::ControlCenter),
+        Keysym::k => Some(Action::ToggleKeyboard),
         _ => None,
     }
 }
@@ -56,6 +57,10 @@ impl Subline {
             Action::FocusWorkspaceUp => self.ribbon.focus_workspace(-1),
             Action::FocusWorkspaceDown => self.ribbon.focus_workspace(1),
             Action::CycleColumnWidth => self.ribbon.cycle_active_width(),
+            Action::ToggleKeyboard => {
+                self.osk_toggle_manual();
+                false
+            }
             Action::ToggleDock | Action::Home | Action::Overview | Action::ControlCenter => {
                 self.shell_action(action);
                 false

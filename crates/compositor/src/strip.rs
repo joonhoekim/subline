@@ -8,7 +8,6 @@ use smithay::{
         ImportAll, ImportMem, Renderer,
         element::{
             Kind,
-            memory::MemoryRenderBufferRenderElement,
             solid::{SolidColorBuffer, SolidColorRenderElement},
         },
     },
@@ -161,12 +160,7 @@ impl Subline {
 
         let mut elements = Vec::new();
         for (label, loc) in labels {
-            let loc = loc.to_f64().to_physical(scale);
-            if let Ok(e) =
-                MemoryRenderBufferRenderElement::from_buffer(renderer, loc, &label.buffer, None, None, Some(label.size), Kind::Unspecified)
-            {
-                elements.push(ShellElement::Memory(e));
-            }
+            elements.extend(label.element(renderer, loc, scale).map(ShellElement::Memory));
         }
         strip.solids.resize_with(solids.len(), || SolidColorBuffer::new((1, 1), [0.0; 4]));
         for ((rect, color), buffer) in solids.into_iter().zip(strip.solids.iter_mut()) {

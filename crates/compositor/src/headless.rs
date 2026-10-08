@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use smithay::{
-    output::{Mode, Output, PhysicalProperties, Subpixel},
+    output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
     reexports::calloop::{
         EventLoop,
         timer::{TimeoutAction, Timer},
@@ -12,7 +12,8 @@ use crate::state::Subline;
 
 const FRAME: Duration = Duration::from_millis(16);
 
-pub fn init(event_loop: &mut EventLoop<Subline>, state: &mut Subline, size: (i32, i32)) {
+/// `size` is in physical pixels; `scale` makes the logical size smaller, as on a HiDPI panel.
+pub fn init(event_loop: &mut EventLoop<Subline>, state: &mut Subline, size: (i32, i32), scale: f64) {
     let output = Output::new(
         "headless".to_string(),
         PhysicalProperties {
@@ -25,7 +26,7 @@ pub fn init(event_loop: &mut EventLoop<Subline>, state: &mut Subline, size: (i32
     );
     let _global = output.create_global::<Subline>(&state.display_handle);
     let mode = Mode { size: size.into(), refresh: 60_000 };
-    output.change_current_state(Some(mode), None, None, Some((0, 0).into()));
+    output.change_current_state(Some(mode), None, Some(Scale::Fractional(scale)), Some((0, 0).into()));
     output.set_preferred(mode);
     state.space.map_output(&output, (0, 0));
     state.relayout();

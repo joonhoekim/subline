@@ -2,9 +2,15 @@ use cosmic_text::{Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, Sw
 use smithay::{
     backend::{
         allocator::Fourcc,
-        renderer::element::memory::MemoryRenderBuffer,
+        renderer::{
+            ImportMem, Renderer,
+            element::{
+                Kind,
+                memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
+            },
+        },
     },
-    utils::{Logical, Size, Transform},
+    utils::{Logical, Point, Rectangle, Size, Transform},
 };
 
 /// Shapes and rasterizes shell text (strip, control center, later the OSK) with system fonts.
@@ -22,8 +28,31 @@ impl Default for Text {
 /// A piece of text rendered into a buffer, redrawn only when its text, size or scale changes.
 pub struct Label {
     key: (String, u32, u64),
-    pub buffer: MemoryRenderBuffer,
+    buffer: MemoryRenderBuffer,
+    pixels: (i32, i32),
     pub size: Size<i32, Logical>,
+}
+
+impl Label {
+    /// The label at `loc` (logical). The whole buffer is the source: it holds `scale` times the
+    /// logical size in pixels, and leaving `src` out would crop it to its top-left part.
+    pub fn element<R>(&self, renderer: &mut R, loc: Point<i32, Logical>, scale: f64) -> Option<MemoryRenderBufferRenderElement<R>>
+    where
+        R: Renderer + ImportMem,
+        R::TextureId: Clone + Send + 'static,
+    {
+        let src = Rectangle::from_size((self.pixels.0 as f64, self.pixels.1 as f64).into());
+        MemoryRenderBufferRenderElement::from_buffer(
+            renderer,
+            loc.to_f64().to_physical(scale),
+            &self.buffer,
+            None,
+            Some(src),
+            Some(self.size),
+            Kind::Unspecified,
+        )
+        .ok()
+    }
 }
 
 impl Text {
@@ -67,6 +96,6 @@ impl Text {
 
         let logical = Size::from(((width as f64 / scale).round() as i32, (height as f64 / scale).round() as i32));
         let buffer = MemoryRenderBuffer::from_slice(&pixels, Fourcc::Argb8888, (width, height), 1, Transform::Normal, None);
-        *slot = Some(Label { key, buffer, size: logical });
+        *slot = Some(Label { key, buffer, pixels: (width, height), size: logical });
     }
 }
