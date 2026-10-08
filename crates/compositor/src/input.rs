@@ -1,7 +1,7 @@
 use smithay::{
     backend::input::{
         AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent, InputTime, KeyState,
-        KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, TouchEvent as _, TouchSlot,
+        KeyboardKeyEvent, PointerAxisEvent, PointerMotionEvent, PointerButtonEvent, TouchEvent as _, TouchSlot,
     },
     input::{
         keyboard::{FilterResult, Keycode, Keysym, ModifiersState},
@@ -73,17 +73,17 @@ impl Subline {
                 let Some(pos) = self.output_position(&event) else {
                     return;
                 };
-                if self.shell_pointer {
-                    self.pointer_as_touch(event.time().micros(), ButtonState::Pressed, pos);
-                }
-                let under = if self.shell.view == View::Ribbon { self.surface_under(pos) } else { None };
+                self.pointer_moved(pos, event.time());
+            }
+            InputEvent::PointerMotion { event } => {
+                let Some(view) = self.view() else { return };
                 let pointer = self.seat.get_pointer().unwrap();
-                pointer.motion(
-                    self,
-                    under,
-                    &MotionEvent { location: pos, serial: SERIAL_COUNTER.next_serial(), time: event.time() },
-                );
-                pointer.frame(self);
+                let pos = pointer.current_location() + event.delta();
+                let pos = Point::from((
+                    pos.x.clamp(view.loc.x as f64, (view.loc.x + view.size.w) as f64 - 1.0),
+                    pos.y.clamp(view.loc.y as f64, (view.loc.y + view.size.h) as f64 - 1.0),
+                ));
+                self.pointer_moved(pos, event.time());
             }
             InputEvent::PointerButton { event } => {
                 let pointer = self.seat.get_pointer().unwrap();
@@ -128,6 +128,7 @@ impl Subline {
                 pointer.frame(self);
             }
             InputEvent::TouchDown { event } => {
+                self.cursor.visible = false;
                 let (x, y) = self.normalized(&event);
                 self.on_backend_touch(event.time().micros(), TouchEvent::Down { slot: slot_id(event.slot()), x, y });
             }
@@ -274,6 +275,17 @@ impl Subline {
             state.request_redraw();
             TimeoutAction::ToDuration(every)
         });
+    }
+
+    fn pointer_moved(&mut self, pos: Point<f64, Logical>, time: InputTime) {
+        self.cursor.visible = true;
+        if self.shell_pointer {
+            self.pointer_as_touch(time.micros(), ButtonState::Pressed, pos);
+        }
+        let under = if self.shell.view == View::Ribbon { self.surface_under(pos) } else { None };
+        let pointer = self.seat.get_pointer().unwrap();
+        pointer.motion(self, under, &MotionEvent { location: pos, serial: SERIAL_COUNTER.next_serial(), time });
+        pointer.frame(self);
     }
 
     fn output_position<E: AbsolutePositionEvent<I>, I: InputBackend>(&self, event: &E) -> Option<Point<f64, Logical>> {

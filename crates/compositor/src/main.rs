@@ -1,5 +1,6 @@
 mod action;
 mod control_center;
+mod cursor;
 mod desktop;
 mod dock;
 mod gesture;

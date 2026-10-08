@@ -160,6 +160,7 @@ pub fn init(
         turn_program,
     }));
     state.rotation.can_animate = true;
+    state.cursor.drawn = true;
     let handle = event_loop.handle();
 
     let b = backend.clone();
