@@ -108,7 +108,9 @@ impl Subline {
         let mut seat = seat_state.new_wl_seat(&dh, "seat0");
         // Right Alt is 한/영, as on Korean keyboards (8장) [잠정].
         let xkb = smithay::input::keyboard::XkbConfig { options: Some("korean:ralt_hangul".into()), ..Default::default() };
-        seat.add_keyboard(xkb, 200, 25).unwrap();
+        // Key repeat after 500 ms at 30 per second, GNOME's defaults; quick OSK taps on arrows
+        // must not reach the delay [잠정].
+        seat.add_keyboard(xkb, 500, 30).unwrap();
         seat.add_pointer();
         seat.add_touch();
 
