@@ -63,7 +63,6 @@ pub enum SystemCommand {
     Volume(f64),
     VolumeStep(f64),
     ToggleMute,
-    /// PlayPause, Next or Previous, to the player shown.
     Media(&'static str),
     Reboot,
     PowerOff,
@@ -125,7 +124,6 @@ pub fn start(handle: &LoopHandle<'static, Subline>) -> SystemLink {
 struct Services {
     system: Option<Connection>,
     session: Option<Connection>,
-    /// The player last shown, which Media commands go to.
     player: Option<String>,
     /// Devices connected when Bluetooth went off, to connect again when it comes back.
     reconnect: Vec<OwnedObjectPath>,
@@ -262,7 +260,6 @@ impl Services {
         System { wifi, network, bluetooth, power_saver, battery, volume, muted, media: None }
     }
 
-    /// The playing player, else the first paused one.
     fn media(&self) -> Option<Media> {
         let conn = self.session.as_ref()?;
         let bus = Proxy::new(conn, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus").ok()?;
@@ -314,7 +311,6 @@ fn run(program: &str, args: &[&str]) -> Result<(), String> {
     if status.success() { Ok(()) } else { Err(format!("{program}: {status}")) }
 }
 
-/// "1시간 20분" from seconds.
 pub fn duration_words(seconds: i64) -> String {
     let minutes = seconds / 60;
     match (minutes / 60, minutes % 60) {

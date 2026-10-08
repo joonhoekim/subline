@@ -52,7 +52,6 @@ pub struct Greeter {
     greetd: Option<Greetd>,
     users: Vec<String>,
     user: usize,
-    /// (name, command) from the Wayland session entries.
     sessions: Vec<(String, String)>,
     session: usize,
     stage: Stage,
@@ -171,7 +170,6 @@ impl Subline {
         Some(Layout { card, user: row(0), password: row(1), session: row(2), button: row(3), clock })
     }
 
-    /// Also the entry count and how far it may scroll.
     fn picker_panel(&self) -> Option<(Rectangle<i32, Logical>, usize, f64)> {
         let (view, layout, greeter) = (self.view()?, self.greeter_layout()?, self.greeter.as_ref()?);
         let picker = greeter.picker?;

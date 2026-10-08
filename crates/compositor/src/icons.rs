@@ -34,7 +34,6 @@ pub struct Icon {
 }
 
 impl Icon {
-    /// From premultiplied B, G, R, A pixels, `w` by `h`.
     pub fn from_pixels(bgra: &[u8], w: u32, h: u32) -> Self {
         Self { buffer: MemoryRenderBuffer::from_slice(bgra, Fourcc::Argb8888, (w as i32, h as i32), 1, Transform::Normal, None), pixels: (w as i32, h as i32) }
     }
@@ -130,7 +129,6 @@ impl Icons {
         self.worker = Some(requests);
     }
 
-    /// Rasterized for `px` device pixels.
     pub fn get(&mut self, app_id: &str, px: u32) -> Lookup<'_> {
         let index = self.index.get_or_insert_with(index);
         let lower = app_id.to_lowercase();
@@ -142,7 +140,6 @@ impl Icons {
         self.named(&name, px)
     }
 
-    /// The icon a .desktop entry's Icon key names (a theme name or a path).
     pub fn named(&mut self, name: &str, px: u32) -> Lookup<'_> {
         let key = (name.to_owned(), px);
         if !self.loaded.contains_key(&key) {

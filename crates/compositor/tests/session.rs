@@ -54,7 +54,6 @@ fn the_last_sessions_windows_come_back_to_their_places() {
     let width = columns(&compositor).into_iter().flatten().find(|(a, _)| a == "test.d").map(|(_, w)| w);
     assert_eq!(width, Some(ColumnWidth::TwoThirds));
 
-    // And what is on screen now is saved for the next time.
     wait_for("saved", || fs::read_to_string(dir.join("subline/session.json")).ok()?.contains("\"app_id\": \"test.d\"").then_some(()));
     drop(d);
     let _ = fs::remove_dir_all(&dir);

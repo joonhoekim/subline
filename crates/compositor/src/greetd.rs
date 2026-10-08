@@ -74,7 +74,6 @@ pub struct Greetd {
 }
 
 impl Greetd {
-    /// Connects to greetd (GREETD_SOCK); each response reaches `Subline::greetd_response`.
     pub fn connect(handle: &LoopHandle<'static, Subline>) -> io::Result<Self> {
         let path = std::env::var_os("GREETD_SOCK").ok_or_else(|| io::Error::other("GREETD_SOCK unset"))?;
         let mut stream = UnixStream::connect(path)?;

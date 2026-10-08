@@ -1,5 +1,4 @@
-//! Auto-rotate: iio-sensor-proxy's accelerometer orientation, read through its
-//! `monitor-sensor` tool, turns the output and the touch together unless rotation is locked.
+//! Auto-rotate from iio-sensor-proxy's `monitor-sensor`, turning output and touch together.
 
 use std::{
     io::Read,
@@ -50,7 +49,6 @@ impl Rotation {
 #[derive(Debug, Default)]
 pub struct Turning {
     pub current: Rotation,
-    /// Auto-rotate is held (control center's rotation lock).
     pub lock: bool,
     pub sensor: Option<Rotation>,
     /// The backend animates rotation: `set_rotation` leaves the turn to it.
@@ -144,7 +142,6 @@ impl Subline {
         self.relayout();
     }
 
-    /// Every window has drawn itself at the size it was last configured to.
     pub fn windows_settled(&self) -> bool {
         self.space.elements().all(|w| {
             let toplevel = w.toplevel().unwrap();

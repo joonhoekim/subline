@@ -7,7 +7,6 @@ use crate::{
     state::Subline,
 };
 
-/// How the touch device's native axes sit on the screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Rotation {
     #[default]
@@ -209,7 +208,6 @@ impl Subline {
         self.relayout();
     }
 
-    /// Distance to the neighbor in the direction of `px`, and whether there is one.
     fn step(&self, axis: Axis, px: f64) -> (f64, bool) {
         let towards = if px < 0.0 { 1 } else { -1 };
         match axis {
@@ -221,9 +219,8 @@ impl Subline {
         }
     }
 
-    /// The bottom-edge drag as a continuous picture: from the dock threshold the current
-    /// window shrinks toward its place in the ribbon, reaching the overview's zoom 10 mm short of
-    /// the home threshold, and from there the ribbon fades out over 20 mm around it.
+    /// From the dock threshold the window shrinks toward its ribbon place, reaching the overview's
+    /// zoom 10 mm short of the home threshold; from there the ribbon fades out over 20 mm.
     fn bottom_drag_camera(&self, progress: f64) -> (f64, f64) {
         let config = &self.recognizer.config;
         let mm = progress * config.screen_mm.1;

@@ -35,8 +35,6 @@ uniform float angle;
 uniform vec2 screen;
 uniform vec2 tex_size;
 
-// Every pixel of the screen: what the texture, turned by `angle` about the screen's center at
-// its own size, shows there.
 void main() {
     vec2 d = v_coords * screen - screen * 0.5;
     float c = cos(angle);
@@ -64,7 +62,6 @@ pub fn program(renderer: &mut GlesRenderer) -> Result<GlesTexProgram, GlesError>
 
 pub struct Turn {
     texture: GlesTexture,
-    /// The captured screen's size in pixels, upright as it was.
     old_size: Size<i32, Physical>,
     /// The new layout, drawn into this each frame; created at the first frame after the turn.
     live: Option<(GlesTexture, Size<i32, Physical>)>,
@@ -133,8 +130,7 @@ impl Turn {
         self.time(now) >= 1.0
     }
 
-    /// Draws the new layout (`elements`, for an output of `size` at `scale`) into the live
-    /// texture, then returns both layers as they stand now: the capture over the live layout.
+    /// Draws the new layout into the live texture and returns the capture over it, as they stand now.
     pub fn elements<E>(
         &mut self,
         renderer: &mut GlesRenderer,

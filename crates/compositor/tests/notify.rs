@@ -93,7 +93,6 @@ fn banner_tap_invokes_the_default_action() {
     compositor.wait_still();
     assert_eq!(compositor.state().notification_list[0].summary, "Download finished");
 
-    // The banner hangs under the strip, centered.
     compositor.replay_finger(&[(0, 0.3, 0.05), (30_000, 0.3, 0.05)]);
     signals(&mut monitor, &[&format!("ActionInvoked (uint32 {id}, 'default')"), &format!("NotificationClosed (uint32 {id}, uint32 2)")]);
     assert!(compositor.state().notification_list.is_empty());
@@ -119,7 +118,6 @@ fn replaced_closed_and_swiped_away() {
     compositor.action(Action::Notifications);
     compositor.wait_still();
     assert_eq!(compositor.state().banner, None, "the panel takes over from the banner");
-    // The first card, swiped right off the panel.
     let swipe: Vec<_> = (0..12).map(|i| (i * 8000, 0.35 + i as f64 * 0.05, 0.08)).collect();
     compositor.replay_finger(&swipe);
     signals(&mut monitor, &[&format!("NotificationClosed (uint32 {id}, uint32 2)")]);

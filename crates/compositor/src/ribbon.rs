@@ -209,7 +209,6 @@ impl<W: PartialEq> Ribbon<W> {
         true
     }
 
-    /// Swaps the active column with its neighbor `delta` away; it stays active.
     pub fn move_column(&mut self, delta: isize) -> bool {
         let ws = &mut self.workspaces[self.active];
         let Some(target) = ws.active.checked_add_signed(delta).filter(|&t| t < ws.columns.len()) else {

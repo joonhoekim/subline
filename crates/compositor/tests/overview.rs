@@ -118,7 +118,6 @@ fn throwing_a_tile_up_closes_its_window() {
     assert_eq!(compositor.state().view, View::Overview);
     assert_eq!(compositor.active_workspace(), 0, "a drag on a tile does not change workspace");
 
-    // Past a third of the tile's height.
     compositor.replay_finger(&drag((0.5, 0.55), (0.5, 0.38), 400));
     wait_for("c to close", || (!apps(&compositor).contains(&"test.c".to_owned())).then_some(()));
     assert!(windows[2].closed.load(Ordering::Relaxed));

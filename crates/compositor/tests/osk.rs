@@ -51,7 +51,6 @@ fn typing_hangul_on_the_osk() {
     compositor.tap(at(BACKSPACE.0, BACKSPACE.1));
     wait_for("preedit 그", || (*w.text.preedit.lock().unwrap() == "그").then_some(()));
 
-    // Space commits it.
     compositor.tap(at(SPACE.0, SPACE.1));
     wait_for("한그 committed", || (*w.text.committed.lock().unwrap() == "한그 ").then_some(()));
     assert_eq!(*w.text.preedit.lock().unwrap(), "");
@@ -102,7 +101,6 @@ fn modifiers_arrows_and_numbers_are_on_the_keyboard() {
     compositor.wait_still();
     let keys = || w.text.keys.lock().unwrap().clone();
 
-    // ← goes down with the finger and up with it.
     let left = at(LEFT_ARROW.0, LEFT_ARROW.1);
     compositor.replay_finger(&[(0, left.0, left.1), (300_000, left.0, left.1)]);
     wait_for("← tapped", || (keys() == [(LEFT, true), (LEFT, false)]).then_some(()));

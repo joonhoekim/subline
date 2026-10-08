@@ -35,7 +35,6 @@ const PATH: &str = "/org/freedesktop/Notifications";
 const IFACE: &str = "org.freedesktop.Notifications";
 
 const BANNER_TIME: Duration = Duration::from_secs(5);
-/// The oldest notifications go past this many.
 const KEPT: usize = 50;
 /// px; enough for the icon at 3×.
 const IMAGE_KEPT: u32 = 128;
@@ -150,13 +149,11 @@ pub struct Notes {
     groups: HashMap<String, Slide>,
     /// Taller than its cards need, after one went: the panel's bottom follows the cards up.
     height: Slide,
-    /// Do not disturb: no banners but critical ones.
     pub quiet: bool,
 }
 
 struct Banner {
     id: u32,
-    /// 0 tucked under the strip, 1 out.
     reveal: Slide,
     until: Option<Instant>,
 }
@@ -173,11 +170,9 @@ struct NoteTouch {
     start: Point<f64, Logical>,
     /// The card under the finger, if any; None on the banner means the banner.
     id: Option<u32>,
-    /// The group, when the card is a stacked group's top: a swipe takes the group, a tap opens it.
     stack: Option<String>,
     banner: bool,
     axis: Axis,
-    /// The banner's reveal, or the list's scroll, when the finger came down.
     from: f64,
     velocity: VelocityTracker,
 }
@@ -196,8 +191,7 @@ struct PanelCard {
     at: Point<i32, Logical>,
     layout: CardLayout,
     alpha: f32,
-    /// Where a finger takes it: a stacked group by its top card and the edges under it, and the
-    /// cards under that not at all.
+    /// A stacked group takes a finger by its top card and the edges under it only.
     hit: Option<Rectangle<i32, Logical>>,
     stack: Option<Stack>,
 }
@@ -205,7 +199,6 @@ struct PanelCard {
 struct Stack {
     key: String,
     under: usize,
-    /// 1 laid out, 0 stacked.
     open: f64,
     stacked: bool,
 }
@@ -282,7 +275,6 @@ fn image_data(value: &Value) -> Option<NoteImage> {
     Some(NoteImage { pixels: shrink(&pixels, w, h, IMAGE_KEPT), shown: None })
 }
 
-/// 8-bit RGB or RGBA rows `stride` bytes apart, as premultiplied B, G, R, A.
 fn image_pixels(w: i32, h: i32, stride: i32, alpha: bool, bits: i32, channels: i32, data: &[u8]) -> Option<Pixels> {
     let (w, h, stride, n) = (usize::try_from(w).ok()?, usize::try_from(h).ok()?, usize::try_from(stride).ok()?, usize::try_from(channels).ok()?);
     if bits != 8 || n != if alpha { 4 } else { 3 } || w == 0 || h == 0 || stride < w * n || data.len() < (h - 1) * stride + w * n {
@@ -298,7 +290,6 @@ fn image_pixels(w: i32, h: i32, stride: i32, alpha: bool, bits: i32, channels: i
     Some((out, w as u32, h as u32))
 }
 
-/// Box-filters premultiplied pixels to fit `px` square; smaller ones stay as they are.
 fn shrink(pixels: &[u8], w: u32, h: u32, px: u32) -> Pixels {
     if w.max(h) <= px {
         return (pixels.to_vec(), w, h);
@@ -457,7 +448,7 @@ impl Subline {
         }
     }
 
-    /// A notification of the shell's own (a saved screenshot), numbered apart from the bus's.
+    /// Numbered apart from the bus's notifications.
     pub fn notes_post(&mut self, app: &str, summary: &str, body: &str, icon: Option<String>) {
         static NEXT: AtomicU32 = AtomicU32::new(1 << 31);
         let now = Instant::now();
@@ -547,7 +538,6 @@ impl Subline {
                 }
             }
         }
-        // A group stays open while the panel is out and it has more than one card.
         let groups = self.notes_groups();
         self.notes.groups.retain(|key, open| {
             let settled = open.settled(now, 0.002);
@@ -573,7 +563,6 @@ impl Subline {
             || self.notes.height.motion.is_moving()
     }
 
-    /// The panel's groups, newest first, each with its notifications by index, newest first.
     fn notes_groups(&self) -> Vec<(String, Vec<usize>)> {
         let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
         for (index, note) in self.notes.list.iter().enumerate() {
@@ -961,7 +950,6 @@ impl Subline {
         px_per_s.abs() / self.mm(1.0)
     }
 
-    /// A finger that catches the gliding list only stops it.
     pub fn notes_panel_down(&mut self, slot: u32, pos: Point<f64, Logical>) {
         let now = Instant::now();
         let Some((_, layout)) = self.notes_panel_now(now) else { return };

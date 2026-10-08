@@ -1,5 +1,4 @@
-//! Desktop entries (.desktop files): home's apps, the dock's and strip's icons, the greeter's
-//! sessions all read them through here.
+//! Desktop entries (.desktop files).
 
 use std::{
     collections::{HashMap, HashSet},
@@ -58,8 +57,7 @@ pub fn data_dirs() -> Vec<PathBuf> {
     dirs
 }
 
-/// Every application entry, by desktop file id (`org.gnome.Calculator`), the user's own copy
-/// shadowing the system's.
+/// By desktop file id; the user's own copy shadows the system's.
 pub fn applications() -> Vec<(String, Entry)> {
     let mut seen = HashSet::new();
     let mut entries = Vec::new();
@@ -79,7 +77,6 @@ pub fn applications() -> Vec<(String, Entry)> {
     entries
 }
 
-/// The locale for names, as `ll_CC`.
 pub fn lang() -> String {
     let lang = std::env::var("LANG").unwrap_or_default();
     lang.split(['.', '@']).next().unwrap_or("").to_owned()

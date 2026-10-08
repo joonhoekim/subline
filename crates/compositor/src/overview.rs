@@ -19,7 +19,6 @@ use crate::{
 
 /// The app may ask to save first, or refuse, before the tossed tile comes back.
 const CLOSE_WAIT: Duration = Duration::from_millis(800);
-/// How far a tile pulled down gives before it stops following.
 const PULL_DOWN_MM: f64 = 4.0;
 const TOSS_FADE: f64 = 0.5;
 const LABEL_H: i32 = 36;
@@ -41,7 +40,6 @@ const WS_ROW_MIN_W: i32 = 180;
 const WS_ROW_MAX_W: i32 = 220;
 const WS_FONT: f32 = 16.0;
 const LONG_PRESS: Duration = Duration::from_millis(500);
-/// How long the hint to hold stays after a short tap.
 const HINT_TIME: Duration = Duration::from_millis(1500);
 const WHITE: [u8; 4] = [235, 235, 235, 255];
 // Premultiplied.
@@ -68,7 +66,6 @@ enum Target {
     TileClose(Window),
     Workspace(usize),
     Settings,
-    /// `done` once its windows were asked to close.
     WorkspaceClose { index: usize, windows: Vec<Window>, at: Instant, done: bool },
 }
 
@@ -445,7 +442,6 @@ impl Subline {
         }
     }
 
-    /// The circle drawn, and a finger target kept off the window.
     fn tile_close(&self, tile: Rectangle<f64, Logical>) -> (Rectangle<f64, Logical>, Rectangle<f64, Logical>) {
         let d = CLOSE_D as f64;
         let circle = Rectangle::new(
@@ -505,7 +501,6 @@ impl Subline {
                 let disc = self.paint.rounded(circle.size, WS_CLOSE_D / 2, RAISED_BG, scale);
                 elements.extend(disc.element(renderer, circle.loc, scale, shown).map(ShellElement::Memory));
             }
-            // Wide enough to read past the finger on its button.
             if let Some(p) = held.or(hinted) {
                 elements.extend(crate::render::progress_fill(&mut self.paint, renderer, row.row, WS_ROW_H / 2, CLOSING, p, scale, shown));
             }

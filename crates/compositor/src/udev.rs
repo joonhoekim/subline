@@ -51,7 +51,6 @@ struct Backend {
     renderer: GlesRenderer,
     output: Output,
     libinput: Libinput,
-    /// A frame is queued and its vblank has not come yet.
     queued: bool,
     /// A retry is scheduled after a frame with nothing to draw.
     retry: bool,

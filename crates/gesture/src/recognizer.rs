@@ -4,7 +4,6 @@ use crate::{Edge, EdgeChange, EdgeDrag, EdgeOutcome, TouchEvent, VelocityTracker
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
-    /// Physical size of the screen in its current orientation.
     pub screen_mm: (f64, f64),
     pub shell_fingers: usize,
     /// The last shell finger must land this soon after the first one.
@@ -99,7 +98,6 @@ pub struct Recognizer {
     fingers: BTreeMap<u32, (f64, f64)>,
     /// Latest positions not yet passed to the app while its motion is held back.
     held: BTreeMap<u32, (f64, f64)>,
-    /// Positions the app last saw.
     sent: BTreeMap<u32, (f64, f64)>,
     /// Something went to the app since its last frame.
     dirty: bool,
@@ -123,7 +121,6 @@ impl Recognizer {
         }
     }
 
-    /// Slots currently down, for diagnostics.
     pub fn fingers(&self) -> Vec<u32> {
         self.fingers.keys().copied().collect()
     }

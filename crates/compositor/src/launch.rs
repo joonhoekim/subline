@@ -55,7 +55,6 @@ fn spring(since: Instant, now: Instant) -> f64 {
 }
 
 impl Subline {
-    /// With a card, home waits for its window.
     pub fn launch(&mut self, command: &str, card: Option<Card>) {
         tracing::info!(command, "launch");
         match Command::new("sh").arg("-c").arg(command).spawn() {
@@ -113,7 +112,6 @@ impl Subline {
         self.launch.as_ref().is_some_and(|l| l.card.is_some())
     }
 
-    /// Over home and windows, under the strip.
     pub fn launch_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
         R: Renderer + ImportAll + ImportMem,

@@ -32,7 +32,6 @@ impl Compositor {
         Self::start_with(size, rotation, &[], &[])
     }
 
-    /// With extra arguments and environment, e.g. `--greeter` and its GREETD_SOCK.
     pub fn start_with(size: &str, rotation: u32, args: &[&str], envs: &[(&str, &Path)]) -> Self {
         static N: AtomicU32 = AtomicU32::new(0);
         let dir = std::env::temp_dir().join(format!(
@@ -203,7 +202,6 @@ pub fn wait_for<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
     }
 }
 
-/// A finger moving from `from` to `to` (screen-normalized) over `ms`, a sample every 16 ms.
 pub fn drag(from: (f64, f64), to: (f64, f64), ms: u64) -> Vec<(u64, f64, f64)> {
     let n = (ms / 16).max(1);
     (0..=n)

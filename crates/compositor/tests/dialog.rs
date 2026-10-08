@@ -4,7 +4,6 @@ use std::sync::atomic::Ordering;
 
 use common::{Compositor, client::TestWindow, wait_for};
 
-/// The screenshot's pixel at (x, y), RGBA.
 fn pixel(compositor: &Compositor, x: u32, y: u32) -> [u8; 4] {
     let path = compositor.dir().join("shot.png");
     compositor.send(subline_ipc::Request::Screenshot { path: path.clone() });

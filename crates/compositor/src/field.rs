@@ -23,7 +23,6 @@ pub enum Purpose {
 pub struct Field {
     pub purpose: Purpose,
     pub text: String,
-    /// The syllable being composed, shown but not yet part of `text`.
     pub preedit: String,
     /// Enter was pressed, to act on once the keyboard is let go of: acting reaches back into it.
     submitted: bool,
@@ -185,10 +184,8 @@ impl Subline {
     }
 }
 
-/// What a text selection is offered as, the usual names first.
 const TEXT_TYPES: [&str; 5] = ["text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "TEXT", "STRING"];
 
-/// Writes the shell's own selection to an app that asked for it, off the event loop.
 pub fn send_selection(text: String, fd: std::os::fd::OwnedFd) {
     std::thread::spawn(move || {
         let _ = std::fs::File::from(fd).write_all(text.as_bytes());

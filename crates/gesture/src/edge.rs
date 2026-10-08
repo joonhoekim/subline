@@ -11,7 +11,6 @@ pub enum Edge {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EdgeOutcome {
     Cancel,
-    /// Let go of the top edge without moving.
     Tap,
     Dock,
     Home,
@@ -52,7 +51,6 @@ impl EdgeDrag {
         self.distance
     }
 
-    /// Distance as a fraction of the screen height, for drawing.
     pub fn progress(&self, config: &Config) -> f64 {
         self.distance / config.screen_mm.1
     }
@@ -107,7 +105,6 @@ impl EdgeDrag {
 mod tests {
     use super::*;
 
-    /// y for a point `mm` above the bottom edge.
     fn up(mm: f64) -> f64 {
         1.0 - mm / Config::default().screen_mm.1
     }

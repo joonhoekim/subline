@@ -11,7 +11,6 @@ pub enum Motion {
     Spring { spring: Spring, start: Instant },
 }
 
-/// Close enough to rest for an offset in logical pixels.
 pub const SETTLED_PX: f64 = 0.5;
 
 impl Motion {
@@ -64,7 +63,6 @@ impl Motion {
     }
 }
 
-/// A value that springs to a target and can be held by a finger on the way.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Slide {
     pub target: f64,

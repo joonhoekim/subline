@@ -42,7 +42,6 @@ const WHITE: [u8; 4] = [235, 235, 235, 255];
 const DIM: [u8; 4] = [170, 170, 170, 255];
 const PILL_OFF: [u8; 4] = [56, 59, 66, 255];
 const PILL_ON: [u8; 4] = [53, 132, 228, 255];
-/// Readable on the blue of a toggle that is on.
 const DETAIL_ON: [u8; 4] = [222, 234, 250, 255];
 const PILL_NONE: [u8; 4] = [44, 47, 53, 255];
 const TRACK: [u8; 4] = [70, 72, 78, 255];
@@ -75,7 +74,6 @@ pub struct ControlCenter {
     pub system: System,
     link: Option<SystemLink>,
     power_menu: bool,
-    /// A slider held by the finger, and where.
     slider: Option<(usize, f64)>,
     hold: Option<(Hit, Instant)>,
     /// A screenshot waits for the panel to be out of the picture.
@@ -90,7 +88,6 @@ struct Layout {
     media: Option<Rectangle<i32, Logical>>,
 }
 
-/// Where screenshots go: the pictures directory's Screenshots, as GNOME keeps them.
 fn screenshot_path() -> PathBuf {
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
     let pictures = std::process::Command::new("xdg-user-dir")
@@ -344,7 +341,6 @@ impl Subline {
         self.request_redraw();
     }
 
-    /// The finger lifted; `tap` if it never moved the panel.
     pub fn cc_up(&mut self, start: Point<f64, Logical>, tap: bool) -> bool {
         if self.cc.slider.take().is_some() || self.cc.hold.take().is_some() {
             return true;
@@ -403,7 +399,6 @@ impl Subline {
         true
     }
 
-    /// The settings app, or the file itself where it is not installed.
     pub fn open_settings(&mut self) {
         let installed = std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("subline-settings").is_file()));
         if installed {

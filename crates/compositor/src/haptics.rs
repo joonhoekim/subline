@@ -15,7 +15,6 @@ const FF_RUMBLE: u16 = 0x50;
 
 struct Motor {
     file: File,
-    /// Uploaded effect ids, by pattern.
     tick: i16,
     key: i16,
 }

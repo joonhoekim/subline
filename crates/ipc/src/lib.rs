@@ -15,7 +15,6 @@ pub const SOCKET_ENV: &str = "SUBLINE_SOCKET";
 pub enum Request {
     Version,
     State,
-    /// The key bindings in effect, for a cheatsheet.
     Bindings,
     Action(Action),
     Screenshot { path: PathBuf },
@@ -87,7 +86,6 @@ pub struct ShellState {
     pub control_center: bool,
     pub notifications: bool,
     pub osk: bool,
-    /// Newest first.
     pub notification_list: Vec<Notification>,
     /// The notification on the banner, while it is out.
     pub banner: Option<u32>,

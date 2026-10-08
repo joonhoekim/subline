@@ -19,7 +19,6 @@ use crate::{
 
 /// Windows from the last session that have not come back by then are given up on.
 const RESTORE_WAIT: Duration = Duration::from_secs(30);
-/// Changes are written this long after the last one.
 const SAVE_DELAY: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]

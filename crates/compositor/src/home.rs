@@ -31,7 +31,6 @@ const SEARCH_FONT: f32 = 16.0;
 const SEARCH_BG: [u8; 4] = [44, 47, 53, 255];
 const SELECTION: [u8; 4] = [53, 100, 170, 255];
 const PAD: i32 = 16;
-/// Room kept above the bottom edge and its handle.
 const BOTTOM: i32 = 40;
 /// How far home sits below its place while it fades in, rising as it comes.
 const RISE: f64 = 40.0;
@@ -41,7 +40,6 @@ const DIM: [u8; 4] = [180, 180, 180, 255];
 pub struct App {
     pub name: String,
     lower: String,
-    /// Lowercased name, generic name and keywords, for search.
     terms: String,
     pub icon: Option<String>,
     exec: String,
@@ -105,8 +103,6 @@ struct Cell {
 }
 
 impl Subline {
-    /// The grid, scrolled to `offset`: each app's icon and the top center of its label, plus the
-    /// grid's visible area and the range the scroll may take.
     fn home_cells(&mut self, offset: f64) -> Option<(Vec<Cell>, Rectangle<i32, Logical>, f64)> {
         let view = self.view()?;
         let shown = self.home.shown(&self.home_query());
@@ -133,7 +129,6 @@ impl Subline {
         Some((cells, area, min))
     }
 
-    /// Includes the syllable being composed.
     fn home_query(&self) -> String {
         match (&self.field, self.greeter.is_none()) {
             (Some(field), true) => format!("{}{}", field.text, field.preedit),
@@ -147,7 +142,6 @@ impl Subline {
         Some(Rectangle::new((view.loc.x + (view.size.w - w) / 2, view.loc.y + STRIP_H + PAD + SEARCH_TOP).into(), (w, SEARCH.1).into()))
     }
 
-    /// Returns whether the tap was the search's.
     pub fn home_search_tap(&mut self, pos: Point<f64, Logical>) -> bool {
         if self.search_box().is_some_and(|r| r.to_f64().contains(pos)) {
             self.home_search_start();
@@ -168,8 +162,7 @@ impl Subline {
         }
     }
 
-    /// A physical key that types something starts the search, with the on-screen keyboard left
-    /// down. Returns whether it did.
+    /// A physical key that types something starts the search, the on-screen keyboard left down.
     pub fn home_type_to_search(&mut self, evdev: u32, mods: &ModifiersState, sym: Keysym) -> bool {
         if self.greeter.is_some() || self.field.is_some() || self.shell.view != View::Home || mods.ctrl || mods.alt || mods.logo {
             return false;

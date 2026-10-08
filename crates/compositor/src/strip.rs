@@ -22,7 +22,6 @@ use crate::{
     state::Subline,
 };
 
-/// Reserved at the top while shown.
 pub const STRIP_H: i32 = 32;
 const PAD: i32 = 16;
 const FONT: f32 = 15.0;
@@ -39,7 +38,6 @@ fn brightness() -> Option<f64> {
 }
 const ICON: i32 = 20;
 const ICON_GAP: i32 = 8;
-/// Behind the columns on screen, and under the focused one.
 const SHOWN_BG: [f32; 4] = [0.20, 0.21, 0.24, 1.0];
 const FOCUS_BAR: [f32; 4] = [0.80, 0.80, 0.80, 1.0];
 const DOT: [f32; 4] = [0.75, 0.75, 0.75, 1.0];
@@ -54,7 +52,6 @@ const COUNT_BG: [u8; 4] = [53, 132, 228, 255];
 
 pub struct StripLayout {
     pub apps: Rectangle<i32, Logical>,
-    /// true for the current workspace.
     pub workspaces: Vec<(Rectangle<i32, Logical>, bool)>,
     pub icons: Vec<StripIcon>,
     /// Columns cut off at either end.
@@ -83,7 +80,7 @@ pub struct Strip {
 }
 
 impl Strip {
-    /// Status from sysfs, read at most every few seconds rather than every frame.
+    /// Read at most every few seconds, not every frame.
     fn refresh(&mut self) {
         if self.read_at.is_some_and(|t| t.elapsed() < Duration::from_secs(5)) {
             return;
@@ -137,7 +134,6 @@ impl Subline {
 
         let notes = self.notes.list.len();
         let count_w = if notes > 0 { DESK_BOX.max(8 + 7 * notes.to_string().len() as i32) } else { 0 };
-        // Clear of the dot that marks columns cut off on the right.
         let count_gap = if count_w > 0 { 2 * ICON_GAP } else { 0 };
 
         let ws = &self.ribbon.workspaces()[self.ribbon.active_workspace()];

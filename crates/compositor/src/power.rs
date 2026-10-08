@@ -25,7 +25,6 @@ pub struct Power {
     pub display_off: bool,
     last_input: Instant,
     inhibitors: HashSet<WlSurface>,
-    /// The lowest level warned about since the battery last charged.
     warned: Option<u8>,
 }
 

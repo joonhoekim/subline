@@ -48,12 +48,10 @@ pub struct Subline {
     pub display_handle: DisplayHandle,
     pub loop_signal: LoopSignal,
     pub loop_handle: LoopHandle<'static, Self>,
-    /// A VT switch asked for from the keyboard, for the DRM backend's session to carry out.
     pub vt_request: Option<i32>,
     /// Wakes the backend's renderer, which otherwise sleeps while nothing changes.
     pub redraw: Option<smithay::reexports::calloop::ping::Ping>,
     pub dmabuf_state: smithay::wayland::dmabuf::DmabufState,
-    /// Tries a client's dmabuf in the backend's renderer; set by backends that render on a GPU.
     pub dmabuf_import: Option<Box<dyn FnMut(&smithay::backend::allocator::dmabuf::Dmabuf) -> bool>>,
 
     pub space: Space<Window>,
@@ -79,7 +77,6 @@ pub struct Subline {
     pub shell: Shell,
     pub camera: Camera,
     pub shell_touch: Option<crate::overview::ShellTouch>,
-    /// The left button is down on the overview or home, standing in for a finger.
     pub shell_pointer: bool,
     pub overview: crate::overview::Overview,
     pub dock: crate::dock::Dock,
@@ -98,7 +95,6 @@ pub struct Subline {
     pub power: crate::power::Power,
     pub osd: crate::osd::Osd,
     pub cc: crate::control_center::ControlCenter,
-    /// A screenshot for the backend to read back from its next frame.
     pub screenshot_request: Option<std::path::PathBuf>,
     pub edge: Option<(subline_gesture::Edge, f64)>,
     pub motion: (Motion, Motion),
@@ -235,13 +231,11 @@ impl Subline {
         socket_name
     }
 
-    /// Logical pixels; there is one output.
     pub fn view(&self) -> Option<Rectangle<i32, Logical>> {
         let output = self.space.outputs().next()?;
         self.space.output_geometry(output)
     }
 
-    /// In logical pixels.
     pub fn mm(&self, mm: f64) -> f64 {
         self.view().map_or(0.0, |v| mm * v.size.w as f64 / self.recognizer.config.screen_mm.0)
     }
@@ -341,7 +335,6 @@ impl Subline {
             self.motion.1.shift((settled.1 as f64 - old_ws as f64) * view.size.h as f64, now, omega);
         }
         let mut offset = Point::from((self.motion.0.value(now).round() as i32, self.motion.1.value(now).round() as i32));
-        // Lift the ribbon so the text cursor clears the keyboard.
         if let (Some(focus), Some((_, Some(cursor)))) = (self.text_inputs.focus().cloned(), self.text_inputs.active())
             && let Some((window, p)) = placements.iter().find(|(w, _)| w.toplevel().unwrap().wl_surface() == &focus)
         {
@@ -395,7 +388,6 @@ impl Subline {
         for (dialog, loc) in &dialogs {
             self.space.map_element(dialog.clone(), *loc, true);
         }
-        // A dialog of the focused window takes the keys from it.
         let active = dialogs.iter().rev().map(|(d, _)| d).find(|d| active.as_ref().is_some_and(|a| parent_of(d).as_ref() == Some(a.toplevel().unwrap().wl_surface()))).cloned().or(active);
 
         let focus_key = (ws, active.as_ref().map(window_id));

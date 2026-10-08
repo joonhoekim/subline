@@ -1,6 +1,5 @@
-//! 2-bul (dubeolsik) Hangul composition, behaving like libhangul's "2" keyboard with its default
-//! options. Jamo are Unicode conjoining jamo: choseong U+1100.., jungseong U+1161..,
-//! jongseong U+11A8...
+//! 2-bul (dubeolsik) Hangul composition like libhangul's "2" keyboard with its default options.
+//! Jamo are Unicode conjoining jamo (choseong U+1100.., jungseong U+1161.., jongseong U+11A8..).
 
 /// What one key or backspace did. `commit` is final text; `preedit` replaces the composing text.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

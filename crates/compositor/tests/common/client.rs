@@ -74,7 +74,6 @@ impl TestWindow {
         Self::spawn(wayland_socket, app_id, color, shadow, false)
     }
 
-    /// A window with a text field that enables text input whenever it has focus.
     pub fn open_typing(wayland_socket: &Path, app_id: &str, color: u32) -> Self {
         Self::spawn(wayland_socket, app_id, color, 0, true)
     }
@@ -350,7 +349,6 @@ impl wayland_client::Dispatch<ZwpTextInputV3, TextInputData> for State {
         _: &QueueHandle<Self>,
     ) {
         match event {
-            // Like a text field that takes focus: enable as soon as the window is entered.
             zwp_text_input_v3::Event::Enter { .. } => {
                 ti.enable();
                 ti.commit();

@@ -147,7 +147,6 @@ impl Subline {
     }
 }
 
-/// Stands in for an app without an icon.
 pub fn app_color(app_id: Option<&str>) -> [f32; 4] {
     let mut h = DefaultHasher::new();
     app_id.hash(&mut h);
