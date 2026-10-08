@@ -27,9 +27,10 @@ fn modified() -> Option<SystemTime> {
     std::fs::metadata(path()).and_then(|m| m.modified()).ok()
 }
 
-/// `subline config schema|check [file]`.
+/// `subline config schema [--json] | check [file]`.
 pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     match args.first().map(String::as_str) {
+        Some("schema") if args.get(1).is_some_and(|a| a == "--json") => println!("{}", subline_config::schema_json()),
         Some("schema") => print!("{}", subline_config::schema_markdown()),
         Some("check") => {
             let file = args.get(1).map(PathBuf::from).unwrap_or_else(path);
@@ -41,7 +42,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                 println!("{}: ok", file.display());
             }
         }
-        _ => return Err("usage: subline config schema | check [file]".into()),
+        _ => return Err("usage: subline config schema [--json] | check [file]".into()),
     }
     Ok(())
 }

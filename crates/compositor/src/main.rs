@@ -43,7 +43,7 @@ use crate::{ipc::IpcServer, state::Subline};
 const USAGE: &str = "usage: subline [--headless[=WxH] | --drm [--rotation=0|90|180|270]] [--greeter] [--notifications] [--scale=F] [--touch-rotation=0|90|180|270] [--fullscreen] [command ...]
        subline msg ...
        subline record ...
-       subline config schema | check [file]";
+       subline config schema [--json] | check [file]";
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
