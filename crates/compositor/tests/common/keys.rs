@@ -17,3 +17,9 @@ pub fn letter(c: char) -> (f64, f64) {
     }
     panic!("no key {c}");
 }
+
+/// The top-left corner of a key's cell (its share of the row, gaps included) in output pixels,
+/// for a key starting `units` into `row`.
+pub fn cell(row: usize, units: f64) -> (f64, f64) {
+    (units * 952.0 / 15.0, TOP + 50.0 * row as f64)
+}

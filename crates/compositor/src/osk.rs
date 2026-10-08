@@ -1,6 +1,6 @@
 //! The built-in on-screen keyboard: drawn by the compositor, which is also the input method.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use smithay::{
     backend::{
@@ -14,11 +14,12 @@ use smithay::{
         },
     },
     input::keyboard::{Keycode, Keysym, ModifiersState},
-    utils::{Logical, Point, Rectangle},
+    reexports::calloop::timer::{TimeoutAction, Timer},
+    utils::{Logical, Point, Rectangle, Size},
 };
 use subline_gesture::TouchEvent;
 use subline_hangul::Automaton;
-use subline_osk_layout::{Action, Board, Form, Key, Latch, Layer, code, hit, layout, us_char, us_key};
+use subline_osk_layout::{Action, Board, Form, Key, Latch, Layer, alternates, code, hit, layout, us_char, us_key};
 
 use crate::{motion::Motion, render::ShellElement, state::Subline};
 
@@ -28,7 +29,10 @@ fn layer_of(action: Action) -> Layer {
 
 const ROW_H: f64 = 50.0;
 const ROWS: f64 = 5.0;
-const GAP: f64 = 3.0;
+/// Half the space between two keys, as a share of the row height.
+const GAP: f64 = 0.06;
+/// Corner radius of a key, as a share of its height.
+const RADIUS: f64 = 0.14;
 /// Extra room between the lowest keys and the bottom-edge zone.
 const EDGE_GAP: i32 = 6;
 /// Space kept between the cursor and the keyboard when the ribbon shifts up.
@@ -36,22 +40,60 @@ const MARGIN: i32 = 12;
 const FONT: f32 = 20.0;
 /// Words on keys (Ctrl, Tab, 한/영) are set smaller than the characters.
 const WORD_FONT: f32 = 14.0;
+/// Arrows and symbols like ⌫ ⏎ ⇧ are drawn small by the font; they get more room.
+const GLYPH_FONT: f32 = 24.0;
+const PREVIEW_FONT: f32 = 38.0;
+const SPACE_FONT: f32 = 12.0;
 const KEY_TEXT: [u8; 4] = [235, 235, 235, 255];
+const DIM_TEXT: [u8; 4] = [128, 131, 138, 255];
+const PREVIEW_TEXT: [u8; 4] = [250, 250, 250, 255];
 const PANEL: [f32; 4] = [0.08, 0.09, 0.10, 1.0];
-const KEY: [f32; 4] = [0.22, 0.23, 0.26, 1.0];
-const KEY_SPECIAL: [f32; 4] = [0.15, 0.16, 0.18, 1.0];
-const KEY_LATCHED: [f32; 4] = [0.30, 0.34, 0.44, 1.0];
-const KEY_LOCKED: [f32; 4] = [0.24, 0.42, 0.72, 1.0];
+const KEY: [u8; 4] = [56, 59, 66, 255];
+const KEY_SPECIAL: [u8; 4] = [38, 41, 46, 255];
+/// Under each key, a pixel lower: its edge against the panel.
+const KEY_EDGE: [u8; 4] = [8, 9, 10, 255];
+const KEY_PRESSED: [u8; 4] = [88, 92, 103, 255];
+const KEY_LATCHED: [u8; 4] = [62, 80, 112, 255];
+const KEY_LOCKED: [u8; 4] = [52, 104, 184, 255];
+/// The mark at the foot of a locked key.
+const LOCK_MARK: [u8; 4] = [210, 228, 255, 255];
+const PREVIEW: [u8; 4] = [100, 105, 117, 255];
+const PREVIEW_PICKED: [u8; 4] = [52, 104, 184, 255];
+const SHADOW: [u8; 4] = [0, 0, 0, 255];
+/// A pressed key fades back over this long once let go; its preview a little faster.
+const PRESS_FADE: Duration = Duration::from_millis(140);
+const PREVIEW_FADE: Duration = Duration::from_millis(110);
+/// Held this long without leaving its key, a character offers its alternates.
+const LONG_PRESS: Duration = Duration::from_millis(420);
 
 /// A finger on the keyboard.
 struct Touch {
     slot: u32,
     start: Point<f64, Logical>,
     at: Point<f64, Logical>,
+    since: Instant,
     /// Keys pressed when it landed, released when it lifts (repeating keys).
     held: Vec<u32>,
     /// Already used: a swipe, or a key handled when it landed.
     done: bool,
+    /// Swiped: no key is pressed under it any more.
+    swiped: bool,
+    /// The alternates of a long-pressed character, and the one under the finger.
+    popup: Option<Popup>,
+}
+
+struct Popup {
+    cells: Vec<Key>,
+    /// Keyboard-local, as `Key::rect`.
+    rect: Rectangle<f64, Logical>,
+    picked: Option<usize>,
+}
+
+/// A key let go, fading back; the character it typed rising off its preview.
+struct Fade {
+    key: (f64, f64, f64, f64),
+    preview: Option<(String, Rectangle<f64, Logical>, [u8; 4])>,
+    at: Instant,
 }
 
 pub struct Osk {
@@ -66,6 +108,7 @@ pub struct Osk {
     target: f64,
     motion: Motion,
     touches: Vec<Touch>,
+    fades: Vec<Fade>,
     solids: Vec<SolidColorBuffer>,
 }
 
@@ -80,6 +123,7 @@ impl Default for Osk {
             target: 0.0,
             motion: Motion::Still,
             touches: Vec::new(),
+            fades: Vec::new(),
             solids: Vec::new(),
         }
     }
@@ -92,15 +136,20 @@ impl Osk {
     }
 
     pub fn is_moving(&self) -> bool {
-        self.motion.is_moving()
+        self.motion.is_moving() || !self.fades.is_empty()
     }
 
     pub fn tick(&mut self, now: Instant) -> bool {
-        self.motion.tick(now, 0.001)
+        self.fades.retain(|f| now.saturating_duration_since(f.at) < PRESS_FADE.max(PREVIEW_FADE));
+        self.motion.tick(now, 0.001) || !self.fades.is_empty()
     }
 
     pub fn is_up(&self) -> bool {
         self.target > 0.5
+    }
+
+    fn touch(&mut self, slot: u32) -> &mut Touch {
+        self.touches.iter_mut().find(|t| t.slot == slot).unwrap()
     }
 }
 
@@ -244,10 +293,8 @@ impl Subline {
     pub fn compose_key(&mut self, evdev: u32, mods: &ModifiersState, sym: Keysym) -> bool {
         if sym == Keysym::Hangul {
             self.compose_flush();
-            let osk = &mut self.osk;
-            osk.board.hangul = !osk.board.hangul;
-            osk.board.layer = osk.board.base_layer();
-            osk.board.symbols_locked = false;
+            let hangul = !self.osk.board.hangul;
+            self.osk.board.set_hangul(hangul);
             return true;
         }
         const MODIFIERS: [u32; 9] = [29, 42, 54, 56, 58, 97, 100, 125, 126];
@@ -295,7 +342,16 @@ impl Subline {
                 if self.osk_rect().filter(|_| self.osk.is_up()).is_none_or(|(_, rect)| !rect.to_f64().contains(pos)) {
                     return false;
                 }
-                self.osk.touches.push(Touch { slot, start: pos, at: pos, held: Vec::new(), done: false });
+                self.osk.touches.push(Touch {
+                    slot,
+                    start: pos,
+                    at: pos,
+                    since: Instant::now(),
+                    held: Vec::new(),
+                    done: false,
+                    swiped: false,
+                    popup: None,
+                });
                 self.osk_land(slot);
                 true
             }
@@ -304,30 +360,28 @@ impl Subline {
         }
     }
 
-    fn osk_action_at(&self, pos: Point<f64, Logical>) -> Option<Action> {
+    fn osk_key_at(&self, pos: Point<f64, Logical>) -> Option<Key> {
         let (form, rect) = self.osk_rect()?;
         let local = pos - rect.loc.to_f64();
-        hit(&self.osk_keys(form, rect), local.x, local.y).map(|k| k.action)
+        hit(&self.osk_keys(form, rect), local.x, local.y).cloned()
+    }
+
+    fn osk_action_at(&self, pos: Point<f64, Logical>) -> Option<Action> {
+        self.osk_key_at(pos).map(|k| k.action)
     }
 
     /// Repeating keys, modifiers and layer keys act when the finger lands; everything else waits
     /// for the lift.
     fn osk_land(&mut self, slot: u32) {
         let Some(t) = self.osk.touches.iter().find(|t| t.slot == slot) else { return };
+        let since = t.since;
         let action = self.osk_action_at(t.at);
         if action.is_some() {
             self.haptic("key");
         }
         if action == Some(Action::Shift) {
-            let osk = &mut self.osk;
-            if osk.board.shifted() && osk.board.shift_hold.is_none() {
-                osk.board.set_shift(false);
-            } else {
-                osk.board.set_shift(true);
-                osk.board.shift_hold = Some(slot);
-                osk.board.shift_used = false;
-            }
-            self.osk.touches.iter_mut().find(|t| t.slot == slot).unwrap().done = true;
+            self.osk.board.shift_tap(slot);
+            self.osk.touch(slot).done = true;
             return;
         }
         if let Some(Action::Mod(_) | Action::Symbols | Action::Function) = action {
@@ -339,8 +393,14 @@ impl Subline {
             if matches!(action, Some(Action::Symbols | Action::Function)) {
                 self.osk.board.hold_used = false;
             }
-            self.osk.touches.iter_mut().find(|t| t.slot == slot).unwrap().done = true;
+            self.osk.touch(slot).done = true;
             return;
+        }
+        if let Some(Action::Char(_)) = action {
+            let _ = self.loop_handle.insert_source(Timer::from_duration(LONG_PRESS), move |_, _, state| {
+                state.osk_long_press(slot, since);
+                TimeoutAction::Drop
+            });
         }
         self.osk.board.hold_used = true;
         let code = match action {
@@ -349,7 +409,8 @@ impl Subline {
             Some(Action::Backspace) => {
                 let preedit = self.osk.automaton.backspace().preedit;
                 self.type_text("", &preedit);
-                self.osk.touches.iter_mut().find(|t| t.slot == slot).unwrap().done = true;
+                self.osk.touch(slot).done = true;
+                self.osk_compose_repeat(slot, since);
                 return;
             }
             _ => return,
@@ -365,9 +426,54 @@ impl Subline {
         for &c in &held {
             self.osk_send(c, KeyState::Pressed);
         }
-        let t = self.osk.touches.iter_mut().find(|t| t.slot == slot).unwrap();
+        let t = self.osk.touch(slot);
         t.held = held;
         t.done = true;
+    }
+
+    /// ⌫ held over a syllable being composed: the app cannot repeat what it has not been sent,
+    /// so the keyboard takes the syllable apart at the key repeat pace, then keeps deleting.
+    fn osk_compose_repeat(&mut self, slot: u32, since: Instant) {
+        let delay = Duration::from_millis(self.settings.number("keyboard.repeat_delay_ms") as u64);
+        let every = Duration::from_secs_f64(1.0 / self.settings.number("keyboard.repeat_rate").max(1.0));
+        let _ = self.loop_handle.insert_source(Timer::from_duration(delay), move |_, _, state| {
+            if !state.osk.touches.iter().any(|t| t.slot == slot && t.since == since && !t.swiped) || !state.osk.is_up() {
+                return TimeoutAction::Drop;
+            }
+            if state.osk.automaton.is_empty() {
+                state.osk_send(code::BACKSPACE, KeyState::Pressed);
+                state.osk_send(code::BACKSPACE, KeyState::Released);
+            } else {
+                let preedit = state.osk.automaton.backspace().preedit;
+                state.type_text("", &preedit);
+            }
+            state.request_redraw();
+            TimeoutAction::ToDuration(every)
+        });
+    }
+
+    /// A character key still under the finger that landed on it at `since`: its alternates come
+    /// up above it.
+    fn osk_long_press(&mut self, slot: u32, since: Instant) {
+        let Some((form, rect)) = self.osk_rect() else { return };
+        let Some(t) = self.osk.touches.iter().find(|t| t.slot == slot && t.since == since) else { return };
+        if t.done || t.popup.is_some() {
+            return;
+        }
+        let (Some(landed), Some(now)) = (self.osk_key_at(t.start), self.osk_key_at(t.at)) else { return };
+        if landed.rect != now.rect {
+            return;
+        }
+        let size = (rect.size.w as f64, rect.size.h as f64);
+        let cells = alternates(form, self.osk.board.shown_layer(), size, &landed);
+        if cells.is_empty() {
+            return;
+        }
+        let popup = popup_rect(landed.rect, cells.len(), size.0);
+        let t = self.osk.touches.iter_mut().find(|t| t.slot == slot).unwrap();
+        t.popup = Some(Popup { cells, rect: popup, picked: Some(0) });
+        self.haptic("key");
+        self.request_redraw();
     }
 
     pub fn osk_touch(&mut self, event: TouchEvent) {
@@ -375,8 +481,14 @@ impl Subline {
             TouchEvent::Motion { slot, x, y } => {
                 let Some(pos) = self.denormalized(x, y) else { return };
                 let threshold = self.mm(4.0 * self.recognizer.config.move_threshold_mm);
+                let origin = self.osk_rect().map_or(Point::default(), |(_, r)| r.loc.to_f64());
                 let Some(t) = self.osk.touches.iter_mut().find(|t| t.slot == slot) else { return };
                 t.at = pos;
+                if let Some(popup) = &mut t.popup {
+                    let local = pos - origin;
+                    popup.picked = popup_pick(popup, local.x);
+                    return;
+                }
                 let (dx, dy) = (pos.x - t.start.x, pos.y - t.start.y);
                 // Sideways a finger also slides to the neighboring key, so it must go further.
                 let right = dx > 1.5 * threshold && dx > dy.abs();
@@ -384,6 +496,7 @@ impl Subline {
                     return;
                 }
                 t.done = true;
+                t.swiped = true;
                 let held = std::mem::take(&mut t.held);
                 for code in held.into_iter().rev() {
                     self.osk_send(code, KeyState::Released);
@@ -393,12 +506,7 @@ impl Subline {
             TouchEvent::Up { slot } => {
                 let Some(i) = self.osk.touches.iter().position(|t| t.slot == slot) else { return };
                 let t = self.osk.touches.remove(i);
-                if self.osk.board.shift_hold == Some(slot) {
-                    self.osk.board.shift_hold = None;
-                    if self.osk.board.shift_used {
-                        self.osk.board.set_shift(false);
-                    }
-                }
+                self.osk.board.shift_lift(slot);
                 if let Some((layer, s)) = self.osk.board.hold
                     && s == slot
                 {
@@ -410,10 +518,23 @@ impl Subline {
                 for &code in t.held.iter().rev() {
                     self.osk_send(code, KeyState::Released);
                 }
-                if !t.done
-                    && let Some(action) = self.osk_action_at(t.at)
+                let key = (!t.swiped).then(|| self.osk_key_at(t.pressed_at())).flatten();
+                let mut preview = None;
+                if let Some(popup) = &t.popup {
+                    if let Some(i) = popup.picked {
+                        preview = Some((popup.cells[i].label.clone(), popup_cell(popup, i), PREVIEW_PICKED));
+                        self.osk_press(popup.cells[i].action);
+                    }
+                } else if !t.done
+                    && let Some(key) = &key
                 {
-                    self.osk_press(action);
+                    if matches!(key.action, Action::Char(_)) {
+                        preview = Some((key.label.clone(), preview_rect(key.rect, self.osk_width()), PREVIEW));
+                    }
+                    self.osk_press(key.action);
+                }
+                if let Some(key) = key {
+                    self.osk.fades.push(Fade { key: key.rect, preview, at: Instant::now() });
                 }
             }
             TouchEvent::Cancel => {
@@ -424,6 +545,10 @@ impl Subline {
             }
             _ => {}
         }
+    }
+
+    fn osk_width(&self) -> f64 {
+        self.osk_form().map_or(0.0, |(_, r)| r.size.w as f64)
     }
 
     /// Swiping the keyboard down puts it away downward; swiping it right pushes it back into
@@ -484,9 +609,8 @@ impl Subline {
             Action::Language => {
                 commit = osk.automaton.flush();
                 preedit = Some(String::new());
-                osk.board.hangul = !osk.board.hangul;
-                osk.board.layer = osk.board.base_layer();
-                osk.board.symbols_locked = false;
+                let hangul = !osk.board.hangul;
+                osk.board.set_hangul(hangul);
             }
         }
         if matches!(action, Action::Char(_)) {
@@ -530,21 +654,88 @@ impl Subline {
         R::TextureId: Clone + Send + 'static,
     {
         let Some((form, rect)) = self.osk_rect() else { return Vec::new() };
+        let now = self.frame;
         let keys = self.osk_keys(form, rect);
-        let mut solids: Vec<(Rectangle<i32, Logical>, [f32; 4])> = Vec::new();
-        let mut labels: Vec<(String, f32, Point<i32, Logical>)> = Vec::new();
+        let origin = rect.loc.to_f64();
+        let row_h = rect.size.h as f64 / ROWS;
+        let gap = (row_h * GAP).max(1.0);
+        let radius = ((row_h - 2.0 * gap) * RADIUS).round() as i32;
+        let on_screen = |r: Rectangle<f64, Logical>| {
+            let (x0, y0) = ((origin.x + r.loc.x).round(), (origin.y + r.loc.y).round());
+            let (x1, y1) = ((origin.x + r.loc.x + r.size.w).round(), (origin.y + r.loc.y + r.size.h).round());
+            Rectangle::<i32, Logical>::new((x0 as i32, y0 as i32).into(), (((x1 - x0) as i32).max(1), ((y1 - y0) as i32).max(1)).into())
+        };
+        let key_rect = |(x, y, w, h): (f64, f64, f64, f64)| on_screen(Rectangle::new((x + gap, y + gap).into(), (w - 2.0 * gap, h - 2.0 * gap).into()));
+        let width = rect.size.w as f64;
+
+        // Keys under a finger, and keys let go fading back, with how pressed they look.
+        let mut pressed: Vec<((f64, f64, f64, f64), f32)> = Vec::new();
+        let mut previews: Vec<(String, Rectangle<f64, Logical>, [u8; 4], f32)> = Vec::new();
+        let mut popups: Vec<(Vec<String>, Rectangle<f64, Logical>, Option<usize>)> = Vec::new();
+        for t in &self.osk.touches {
+            if t.swiped {
+                continue;
+            }
+            let local = t.pressed_at() - origin;
+            let Some(key) = hit(&keys, local.x, local.y) else { continue };
+            pressed.push((key.rect, 1.0));
+            if let Some(popup) = &t.popup {
+                popups.push((popup.cells.iter().map(|c| c.label.clone()).collect(), popup.rect, popup.picked));
+            } else if !t.done && matches!(key.action, Action::Char(_)) {
+                previews.push((key.label.clone(), preview_rect(key.rect, width), PREVIEW, 1.0));
+            }
+        }
+        for fade in &self.osk.fades {
+            let t = now.saturating_duration_since(fade.at).as_secs_f64();
+            let press = (1.0 - t / PRESS_FADE.as_secs_f64()).max(0.0);
+            pressed.push((fade.key, (press * press) as f32));
+            if let Some((label, r, color)) = &fade.preview {
+                let f = (t / PREVIEW_FADE.as_secs_f64()).min(1.0);
+                let r = Rectangle::new(r.loc - Point::from((0.0, 0.08 * r.size.h * f)), r.size);
+                previews.push((label.clone(), r, *color, (1.0 - f) as f32));
+            }
+        }
+
+        let mut front = Vec::new();
+        let mut labels = Vec::new();
+        let mut presses = Vec::new();
+        let mut bodies = Vec::new();
+        let callout = |marks: &mut Vec<Mark>, r: Rectangle<i32, Logical>, color: [u8; 4], alpha: f32| {
+            marks.push(Mark::Shape { rect: r, radius, color, alpha });
+            let shadow = Rectangle::new(r.loc + Point::from((-1, 2)), r.size + Size::from((2, 2)));
+            marks.push(Mark::Shape { rect: shadow, radius: radius + 1, color: SHADOW, alpha: 0.4 * alpha });
+        };
+        for (cells, r, picked) in popups {
+            let n = cells.len();
+            let mut texts = Vec::new();
+            let mut shapes = Vec::new();
+            for (i, label) in cells.into_iter().enumerate() {
+                let cell = on_screen(popup_cell_rect(r, n, i));
+                let inner = Rectangle::new(cell.loc + Point::from((3, 3)), cell.size - Size::from((6, 6)));
+                if picked == Some(i) {
+                    shapes.push(Mark::Shape { rect: inner, radius, color: PREVIEW_PICKED, alpha: 1.0 });
+                }
+                let color = if picked == Some(i) { PREVIEW_TEXT } else { KEY_TEXT };
+                texts.push(Mark::Text { text: label, font: PREVIEW_FONT * 0.85, color, center: center(cell), alpha: 1.0 });
+            }
+            front.extend(texts);
+            front.extend(shapes);
+            callout(&mut front, on_screen(r), PREVIEW, 1.0);
+        }
+        for (label, r, color, alpha) in previews {
+            let r = on_screen(r);
+            front.push(Mark::Text { text: label, font: PREVIEW_FONT, color: PREVIEW_TEXT, center: center(r), alpha });
+            callout(&mut front, r, color, alpha);
+        }
+
+        let board = &self.osk.board;
         for key in &keys {
-            let (x, y, w, h) = key.rect;
-            let r = Rectangle::new(
-                (rect.loc.x + (x + GAP).round() as i32, rect.loc.y + (y + GAP).round() as i32).into(),
-                (((w - 2.0 * GAP).round() as i32).max(1), ((h - 2.0 * GAP).round() as i32).max(1)).into(),
-            );
-            let osk = &self.osk;
+            let r = key_rect(key.rect);
             let latch = match key.action {
-                Action::Mod(m) => osk.board.mods.get(m),
-                Action::Symbols if osk.board.symbols_locked => Latch::Locked,
-                Action::Symbols | Action::Function if osk.board.hold.map(|h| h.0) == Some(layer_of(key.action)) => Latch::Latched,
-                Action::Shift if osk.board.shifted() => Latch::Latched,
+                Action::Mod(m) => board.mods.get(m),
+                Action::Symbols if board.symbols_locked => Latch::Locked,
+                Action::Symbols | Action::Function if board.hold.map(|h| h.0) == Some(layer_of(key.action)) => Latch::Latched,
+                Action::Shift => board.shift_latch(),
                 _ => Latch::Off,
             };
             let color = match (key.action, latch) {
@@ -553,33 +744,155 @@ impl Subline {
                 (Action::Char(_) | Action::Space, _) => KEY,
                 _ => KEY_SPECIAL,
             };
-            solids.push((r, color));
-            if !key.label.is_empty() {
-                // Words like PgUp shrink to fit their key; a glyph is about 0.6 em wide.
-                let fit = 0.85 * r.size.w as f32 / (0.6 * key.label.chars().count() as f32);
-                let base = if key.label.chars().count() > 1 { WORD_FONT } else { FONT };
-                labels.push((key.label.clone(), base.min(fit).floor(), r.loc + Point::from((r.size.w / 2, r.size.h / 2))));
+            bodies.push(Mark::Shape { rect: r, radius, color, alpha: 1.0 });
+            bodies.push(Mark::Shape { rect: Rectangle::new(r.loc + Point::from((0, 1)), r.size), radius, color: KEY_EDGE, alpha: 1.0 });
+            let press = pressed.iter().filter(|p| p.0 == key.rect).map(|p| p.1).fold(0.0, f32::max);
+            if press > 0.0 {
+                // A latched key keeps showing its state while pressed.
+                let press = if latch == Latch::Off { press } else { 0.5 * press };
+                presses.push(Mark::Shape { rect: r, radius, color: KEY_PRESSED, alpha: press });
+            }
+            if latch == Latch::Locked {
+                let w = ((r.size.w as f64 * 0.3).min(row_h * 0.4)).round() as i32;
+                let h = (row_h * 0.06).round().max(2.0) as i32;
+                let mark = Rectangle::new((r.loc.x + (r.size.w - w) / 2, r.loc.y + r.size.h - h - (row_h * 0.1).round() as i32).into(), (w, h).into());
+                labels.push(Mark::Shape { rect: mark, radius: h / 2, color: LOCK_MARK, alpha: 1.0 });
+            }
+            let c = center(r);
+            match key.action {
+                Action::Language => {
+                    // The language being typed stands out of 한/영.
+                    let (left, right) = if board.hangul { (KEY_TEXT, DIM_TEXT) } else { (DIM_TEXT, KEY_TEXT) };
+                    let w = |paint: &mut crate::text::Paint, text: &str| paint.label(text, WORD_FONT, KEY_TEXT, scale).size.w as f64;
+                    let (a, s, b) = (w(&mut self.paint, "한"), w(&mut self.paint, "/"), w(&mut self.paint, "영"));
+                    let x = c.x - (a + s + b) / 2.0;
+                    labels.push(Mark::Text { text: "한".into(), font: WORD_FONT, color: left, center: (x + a / 2.0, c.y).into(), alpha: 1.0 });
+                    labels.push(Mark::Text { text: "/".into(), font: WORD_FONT, color: DIM_TEXT, center: (x + a + s / 2.0, c.y).into(), alpha: 1.0 });
+                    labels.push(Mark::Text { text: "영".into(), font: WORD_FONT, color: right, center: (x + a + s + b / 2.0, c.y).into(), alpha: 1.0 });
+                }
+                Action::Space => {
+                    let name = if board.hangul { "한국어" } else { "English" };
+                    labels.push(Mark::Text { text: name.into(), font: SPACE_FONT, color: DIM_TEXT, center: c, alpha: 1.0 });
+                }
+                _ if !key.label.is_empty() => {
+                    let text = match (key.action, latch) {
+                        (Action::Shift, Latch::Latched) => "⬆",
+                        (Action::Shift, Latch::Locked) => "⇪",
+                        _ => key.label.as_str(),
+                    };
+                    let n = text.chars().count();
+                    let base = match text.chars().next() {
+                        _ if n > 1 => WORD_FONT,
+                        Some(c) if GLYPHS.contains(c) => GLYPH_FONT,
+                        _ => FONT,
+                    };
+                    // Words like PgUp shrink to fit their key; a glyph is about 0.6 em wide.
+                    let fit = 0.85 * r.size.w as f32 / (0.6 * n as f32);
+                    // Clear of the lock mark beneath.
+                    let lift = if latch == Latch::Locked { row_h * 0.06 } else { 0.0 };
+                    let c = Point::from((c.x, c.y - lift));
+                    labels.push(Mark::Text { text: text.into(), font: base.min(fit).floor(), color: KEY_TEXT, center: c, alpha: 1.0 });
+                }
+                _ => {}
             }
         }
-        solids.push((self.osk_panel(rect), PANEL));
+
+        let panel = self.osk_panel(rect);
+        let mut back = vec![Mark::Solid { rect: Rectangle::new(panel.loc, (panel.size.w, 1).into()), color: [1.0; 4], alpha: 0.07 }];
+        // A soft shadow over what is behind: the keyboard is a sheet laid on it.
+        const SHADOW_PX: i32 = 8;
+        for i in 0..SHADOW_PX {
+            let f = 1.0 - i as f32 / SHADOW_PX as f32;
+            let strip = Rectangle::new(panel.loc - Point::from((0, i + 1)), (panel.size.w, 1).into());
+            back.push(Mark::Solid { rect: strip, color: [0.0, 0.0, 0.0, 1.0], alpha: 0.28 * f * f });
+        }
+        back.push(Mark::Solid { rect: panel, color: PANEL, alpha: 1.0 });
 
         let mut elements = Vec::new();
-        for (text, font, center) in labels {
-            let label = self.paint.label(&text, font, KEY_TEXT, scale);
-            let loc = center - Point::from((label.size.w / 2, label.size.h / 2));
-            elements.extend(label.element(renderer, loc, scale, 1.0).map(ShellElement::Memory));
-        }
-        self.osk.solids.resize_with(solids.len(), || SolidColorBuffer::new((1, 1), [0.0; 4]));
-        for ((r, color), buffer) in solids.into_iter().zip(self.osk.solids.iter_mut()) {
-            buffer.update(r.size, color);
-            elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
-                buffer,
-                r.loc.to_physical_precise_round(scale),
-                scale,
-                1.0,
-                Kind::Unspecified,
-            )));
+        let mut solids = 0;
+        for mark in front.into_iter().chain(labels).chain(presses).chain(bodies).chain(back) {
+            match mark {
+                Mark::Text { text, font, color, center, alpha } => {
+                    let label = self.paint.label(&text, font, color, scale);
+                    let loc = Point::from(((center.x - label.size.w as f64 / 2.0).round() as i32, (center.y - label.size.h as f64 / 2.0).round() as i32));
+                    elements.extend(label.element(renderer, loc, scale, alpha).map(ShellElement::Memory));
+                }
+                Mark::Shape { rect, radius, color, alpha } => {
+                    let shape = self.paint.rounded(rect.size, radius, color, scale);
+                    elements.extend(shape.element(renderer, rect.loc, scale, alpha).map(ShellElement::Memory));
+                }
+                Mark::Solid { rect, color, alpha } => {
+                    if self.osk.solids.len() <= solids {
+                        self.osk.solids.push(SolidColorBuffer::new((1, 1), [0.0; 4]));
+                    }
+                    let buffer = &mut self.osk.solids[solids];
+                    solids += 1;
+                    buffer.update(rect.size, color);
+                    elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
+                        buffer,
+                        rect.loc.to_physical_precise_round(scale),
+                        scale,
+                        alpha,
+                        Kind::Unspecified,
+                    )));
+                }
+            }
         }
         elements
     }
+}
+
+/// Labels drawn small by the font, set larger.
+const GLYPHS: &str = "⌫⏎⇧⬆⇪←→↑↓";
+
+/// What the keyboard draws, in logical coordinates.
+enum Mark {
+    Text { text: String, font: f32, color: [u8; 4], center: Point<f64, Logical>, alpha: f32 },
+    Shape { rect: Rectangle<i32, Logical>, radius: i32, color: [u8; 4], alpha: f32 },
+    Solid { rect: Rectangle<i32, Logical>, color: [f32; 4], alpha: f32 },
+}
+
+fn center(r: Rectangle<i32, Logical>) -> Point<f64, Logical> {
+    (r.loc.x as f64 + r.size.w as f64 / 2.0, r.loc.y as f64 + r.size.h as f64 / 2.0).into()
+}
+
+impl Touch {
+    /// Where its key is: where it landed if the key acted then or was long-pressed, else where
+    /// the finger is now (a character is the key under the lift).
+    fn pressed_at(&self) -> Point<f64, Logical> {
+        if self.done || self.popup.is_some() { self.start } else { self.at }
+    }
+}
+
+/// A key's preview (keyboard-local, as `Key::rect`): the character enlarged above the key, clear
+/// of the finger on it, kept on the keyboard's width.
+fn preview_rect((x, y, w, h): (f64, f64, f64, f64), width: f64) -> Rectangle<f64, Logical> {
+    let (pw, ph) = ((w * 1.3).max(h * 1.2), h * 1.45);
+    let px = (x + (w - pw) / 2.0).clamp(0.0, (width - pw).max(0.0));
+    Rectangle::new((px, y - ph + h * 0.04).into(), (pw, ph).into())
+}
+
+/// A long press's alternates in a row above the key, the first over it.
+fn popup_rect((x, y, w, h): (f64, f64, f64, f64), n: usize, width: f64) -> Rectangle<f64, Logical> {
+    let (cw, ph) = (w.min(h * 1.6).max(h * 1.15), h * 1.3);
+    let pw = cw * n as f64;
+    let px = (x + (w - cw) / 2.0).min(width - pw).max(0.0);
+    Rectangle::new((px, y - ph + h * 0.04).into(), (pw, ph).into())
+}
+
+fn popup_cell_rect(r: Rectangle<f64, Logical>, n: usize, i: usize) -> Rectangle<f64, Logical> {
+    let cw = r.size.w / n as f64;
+    Rectangle::new((r.loc.x + cw * i as f64, r.loc.y).into(), (cw, r.size.h).into())
+}
+
+fn popup_cell(popup: &Popup, i: usize) -> Rectangle<f64, Logical> {
+    popup_cell_rect(popup.rect, popup.cells.len(), i)
+}
+
+/// The cell over keyboard-local `x`; none once the finger is well off the row, which types nothing.
+fn popup_pick(popup: &Popup, x: f64) -> Option<usize> {
+    let n = popup.cells.len();
+    let cw = popup.rect.size.w / n as f64;
+    let i = ((x - popup.rect.loc.x) / cw).floor();
+    (i >= -1.0 && i <= n as f64).then(|| (i.max(0.0) as usize).min(n - 1))
 }

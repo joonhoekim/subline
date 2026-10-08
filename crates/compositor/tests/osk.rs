@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use common::{
     Compositor,
     client::TestWindow,
-    keys::{at, letter},
+    keys::{at, cell, letter},
     wait_for,
 };
 
@@ -15,6 +15,22 @@ const CTRL: (usize, f64) = (4, 0.625);
 const SHIFT: (usize, f64) = (3, 1.0);
 const LEFT_ARROW: (usize, f64) = (4, 12.5);
 const SYMBOLS: (usize, f64) = (2, 0.875);
+
+const KEY: [u8; 3] = [56, 59, 66];
+const KEY_PRESSED: [u8; 3] = [88, 92, 103];
+const PREVIEW: [u8; 3] = [100, 105, 117];
+
+fn near(a: [u8; 3], b: [u8; 3]) -> bool {
+    a.iter().zip(b).all(|(&a, b)| a.abs_diff(b) <= 2)
+}
+
+fn typing_compositor() -> (Compositor, TestWindow) {
+    let compositor = Compositor::start_rotated("952x1520", 0);
+    let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
+    wait_for("keyboard up", || compositor.state().osk.then_some(()));
+    compositor.wait_still();
+    (compositor, w)
+}
 
 #[test]
 fn typing_hangul_on_the_osk() {
@@ -146,7 +162,17 @@ fn held_shift_selects_with_arrows_and_a_swipe_right_puts_the_keyboard_away() {
     compositor.tap(at(SHIFT.0, SHIFT.1));
     compositor.tap(letter('r'));
     compositor.tap(letter('r'));
-    wait_for("ㄱㄲㄱ", || (format!("{}{}", w.text.committed.lock().unwrap(), w.text.preedit.lock().unwrap()) == "ㄱㄲㄱ").then_some(()));
+    let text = || format!("{}{}", w.text.committed.lock().unwrap(), w.text.preedit.lock().unwrap());
+    wait_for("ㄱㄲㄱ", || (text() == "ㄱㄲㄱ").then_some(()));
+
+    // Tapped twice, it locks; a third tap lets go.
+    compositor.tap(at(SHIFT.0, SHIFT.1));
+    compositor.tap(at(SHIFT.0, SHIFT.1));
+    compositor.tap(letter('r'));
+    compositor.tap(letter('r'));
+    compositor.tap(at(SHIFT.0, SHIFT.1));
+    compositor.tap(letter('r'));
+    wait_for("ㄱㄲㄱㄲㄲㄱ", || (text() == "ㄱㄲㄱㄲㄲㄱ").then_some(()));
 
     let from = at(2, 5.0);
     let swipe: Vec<_> = (0..8).map(|i| (i * 16_000, from.0 + 0.05 * i as f64, from.1)).collect();
@@ -161,4 +187,71 @@ fn landscape_right_edge_calls_recorded_on_the_device() {
     let compositor = Compositor::start_rotated("1520x952", 90);
     compositor.replay("edge-right-landscape.jsonl");
     assert!(compositor.state().osk, "five toggles leave the keyboard up");
+}
+
+#[test]
+fn a_pressed_key_lights_up_and_its_preview_follows_the_finger() {
+    let (compositor, w) = typing_compositor();
+    let (g, h) = (letter('g'), letter('h'));
+    // g's cell starts 5.75 units into the second letter row, h's a unit further; a preview stands
+    // above its key, a little wider.
+    let (g_cell, h_cell) = (cell(2, 5.75), cell(2, 6.75));
+    let body = |c: (f64, f64)| ((c.0 + 12.0) as usize, (c.1 + 8.0) as usize);
+    let preview = |c: (f64, f64)| ((c.0 - 1.0) as usize, (c.1 - 60.0) as usize);
+
+    // Checked as soon as the finger is on h, before a long press could take it.
+    compositor.replay_events(&[(0, 0, "down", g), (100_000, 0, "motion", h)]);
+    let shot = compositor.screenshot();
+    assert!(near(shot.pixel(body(g_cell)), KEY), "g is let go");
+    assert!(!near(shot.pixel(preview(g_cell)), PREVIEW), "and has no preview");
+    assert!(near(shot.pixel(body(h_cell)), KEY_PRESSED), "h looks pressed");
+    assert!(near(shot.pixel(preview(h_cell)), PREVIEW), "h's preview is up");
+
+    compositor.replay_events(&[(250_000, 0, "up", h)]);
+    wait_for("preedit ㅗ", || (*w.text.preedit.lock().unwrap() == "ㅗ").then_some(()));
+    compositor.wait_still();
+    let shot = compositor.screenshot();
+    assert!(near(shot.pixel(body(h_cell)), KEY), "h fades back");
+    assert!(!near(shot.pixel(preview(h_cell)), PREVIEW), "and so does its preview");
+}
+
+#[test]
+fn a_long_press_offers_the_shifted_key_and_the_symbol() {
+    let (compositor, w) = typing_compositor();
+    let text = || format!("{}{}", w.text.committed.lock().unwrap(), w.text.preedit.lock().unwrap());
+    let (r, t) = (letter('r'), letter('t'));
+    let hold = |events: &[(u64, u32, &str, (f64, f64))]| {
+        compositor.replay_events(&events[..1]);
+        std::thread::sleep(std::time::Duration::from_millis(700));
+        compositor.replay_events(&events[1..]);
+    };
+
+    // ㄱ held offers ㄲ, then 4; let go where it landed, the first.
+    hold(&[(0, 0, "down", r), (700_000, 0, "up", r)]);
+    wait_for("ㄲ", || (text() == "ㄲ").then_some(()));
+    // Slid one cell along, the second.
+    hold(&[(0, 0, "down", r), (700_000, 0, "motion", t), (750_000, 0, "up", t)]);
+    wait_for("ㄲ4", || (text() == "ㄲ4").then_some(()));
+    // A quick tap is the key itself.
+    compositor.tap(r);
+    wait_for("ㄲ4ㄱ", || (text() == "ㄲ4ㄱ").then_some(()));
+}
+
+#[test]
+fn backspace_held_takes_the_syllable_apart_and_keeps_deleting() {
+    const BACKSPACE_KEY: u32 = 14;
+    let (compositor, w) = typing_compositor();
+    for c in "gks".chars() {
+        compositor.tap(letter(c));
+    }
+    wait_for("preedit 한", || (*w.text.preedit.lock().unwrap() == "한").then_some(()));
+
+    let bs = at(BACKSPACE.0, BACKSPACE.1);
+    compositor.replay_events(&[(0, 0, "down", bs)]);
+    wait_for("preedit 하", || (*w.text.preedit.lock().unwrap() == "하").then_some(()));
+    // After the repeat delay: ㅎ, nothing, then ⌫ to the app.
+    wait_for("⌫ sent", || w.text.keys.lock().unwrap().contains(&(BACKSPACE_KEY, false)).then_some(()));
+    compositor.replay_events(&[(2_000_000, 0, "up", bs)]);
+    assert_eq!(*w.text.preedit.lock().unwrap(), "");
+    assert_eq!(*w.text.committed.lock().unwrap(), "");
 }

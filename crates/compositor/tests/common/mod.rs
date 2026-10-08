@@ -129,6 +129,17 @@ impl Compositor {
         self.send(Request::Replay { path });
     }
 
+    /// The output as it is drawn now.
+    pub fn screenshot(&self) -> Shot {
+        static N: AtomicU32 = AtomicU32::new(0);
+        let path = self.dir.join(format!("shot-{}.png", N.fetch_add(1, Ordering::Relaxed)));
+        self.send(Request::Screenshot { path: path.clone() });
+        let mut reader = png::Decoder::new(std::io::BufReader::new(fs::File::open(&path).unwrap())).read_info().unwrap();
+        let mut rgba = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut rgba).unwrap();
+        Shot { width: info.width as usize, rgba }
+    }
+
     /// Waits for the compositor to exit by itself (the greeter does once a session starts).
     pub fn wait_exit(&mut self) -> bool {
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -166,6 +177,19 @@ impl Drop for Compositor {
         let _ = self.child.kill();
         let _ = self.child.wait();
         let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+pub struct Shot {
+    width: usize,
+    rgba: Vec<u8>,
+}
+
+impl Shot {
+    /// The color of one logical pixel of a 1:1 output.
+    pub fn pixel(&self, (x, y): (usize, usize)) -> [u8; 3] {
+        let at = (y * self.width + x) * 4;
+        [self.rgba[at], self.rgba[at + 1], self.rgba[at + 2]]
     }
 }
 
