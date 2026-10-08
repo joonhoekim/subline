@@ -1,0 +1,10 @@
+#!/bin/sh
+# Starts a subline session from a display manager (greetd): a logind session on seat0, so libseat
+# and iio-sensor-proxy need no extra setup.
+export XDG_SESSION_TYPE=wayland
+export XDG_CURRENT_DESKTOP=subline
+export XDG_SESSION_DESKTOP=subline
+LOG_DIR=${XDG_STATE_HOME:-$HOME/.local/state}/subline
+mkdir -p "$LOG_DIR"
+[ -f "$LOG_DIR/session.log" ] && mv "$LOG_DIR/session.log" "$LOG_DIR/session.log.old"
+exec subline --drm >"$LOG_DIR/session.log" 2>&1

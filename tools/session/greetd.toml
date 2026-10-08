@@ -1,0 +1,8 @@
+# /etc/greetd/config.toml for subline, stage 1 (11장): tuigreet on VT 7 lists the Wayland
+# sessions (subline, GNOME) and remembers the last one. Stage 2 replaces it with subline --greeter.
+[terminal]
+vt = 7
+
+[default_session]
+command = "tuigreet --time --remember --remember-session --sessions /usr/share/wayland-sessions"
+user = "_greetd"

@@ -1,0 +1,28 @@
+#!/bin/sh
+# Installs the subline session for greetd (11장). Run from the repo after `cargo build --release`.
+#   tools/session/install.sh           install or update the files (the binary included)
+#   tools/session/install.sh enable    boot into greetd instead of GDM
+#   tools/session/install.sh disable   back to GDM (GDM is never removed)
+set -eu
+here=$(dirname "$0")
+case "${1:-}" in
+"")
+    sudo install -m 755 "$here/../../target/release/subline" /usr/local/bin/subline
+    sudo install -m 755 "$here/subline-session" /usr/local/bin/subline-session
+    sudo install -m 644 "$here/subline.desktop" /usr/share/wayland-sessions/subline.desktop
+    [ -f /etc/greetd/config.toml.dist ] || sudo cp /etc/greetd/config.toml /etc/greetd/config.toml.dist
+    sudo install -m 644 "$here/greetd.toml" /etc/greetd/config.toml
+    echo "installed; 'enable' switches the boot display manager to greetd"
+    ;;
+enable)
+    sudo systemctl disable gdm
+    sudo systemctl enable greetd
+    echo "greetd at next boot (or: sudo systemctl stop gdm; sudo systemctl start greetd)"
+    ;;
+disable)
+    sudo systemctl disable greetd
+    sudo systemctl enable gdm
+    echo "GDM at next boot (or: sudo systemctl stop greetd; sudo systemctl start gdm)"
+    ;;
+*) sed -n '2,5p' "$0"; exit 2 ;;
+esac
