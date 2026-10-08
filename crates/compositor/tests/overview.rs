@@ -156,6 +156,31 @@ fn tapping_a_tiles_close_button_closes_it() {
 }
 
 #[test]
+fn holding_a_workspaces_close_button_closes_its_windows() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let windows = three_columns(&compositor);
+    compositor.action(Action::FocusWorkspaceDown);
+    let other = TestWindow::open(&compositor.wayland, "test.d", 0xff808080);
+    wait_for("d", || (compositor.focused_app()? == "test.d").then_some(()));
+    compositor.action(Action::FocusWorkspaceUp);
+    enter_overview(&compositor);
+
+    // The button sits 12 px from the left, halfway down the row (y 298 to 666).
+    let button = (28.0 / 1520.0, 482.0 / 952.0);
+    compositor.replay_finger(&[(0, button.0, button.1)]);
+    compositor.wait_still();
+    assert_eq!(apps(&compositor).len(), 4, "a tap does not close");
+    assert_eq!(compositor.state().view, View::Overview);
+
+    compositor.replay_events(&[(0, 0, "down", button)]);
+    std::thread::sleep(std::time::Duration::from_millis(900));
+    compositor.replay_events(&[(900_000, 0, "up", button)]);
+    wait_for("a, b and c to close", || (apps(&compositor) == ["test.d"]).then_some(()));
+    assert!(windows.iter().all(|w| w.closed.load(Ordering::Relaxed)));
+    assert!(!other.closed.load(Ordering::Relaxed), "the other workspace keeps its window");
+}
+
+#[test]
 fn pulling_a_tile_down_springs_back() {
     let compositor = Compositor::start_rotated("1520x952", 0);
     let windows = three_columns(&compositor);

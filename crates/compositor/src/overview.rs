@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use smithay::{
     backend::renderer::{ImportAll, ImportMem, Renderer},
     desktop::Window,
+    reexports::calloop::timer::{TimeoutAction, Timer},
     utils::{Logical, Point, Rectangle, Size},
 };
 use subline_gesture::{Axis, TouchEvent, VelocityTracker, projected, rubber_band};
@@ -27,9 +28,19 @@ const CLOSE_INSET: i32 = 6;
 /// The least a button takes for a finger, whatever is drawn [잠정].
 const TARGET_MM: f64 = 9.0;
 const CLOSE_FONT: f32 = 18.0;
+/// A workspace's close button, at the screen's left beside its ribbon.
+const WS_CLOSE_D: i32 = 32;
+const WS_MARGIN: i32 = 12;
+/// Closing a whole workspace takes a press this long (7장) [잠정].
+const LONG_PRESS: Duration = Duration::from_millis(500);
+/// How long the hint to hold stays after a short tap [잠정].
+const HINT_TIME: Duration = Duration::from_millis(1500);
+const HINT_FONT: f32 = 14.0;
 const WHITE: [u8; 4] = [235, 235, 235, 255];
 // Premultiplied.
 const BUTTON_BG: [u8; 4] = [24, 24, 26, 220];
+const RAISED_BG: [u8; 4] = [66, 67, 72, 240];
+const CLOSING: [u8; 4] = [192, 48, 48, 255];
 
 /// One finger on the overview or home, which belongs to the shell there (7장).
 #[derive(Debug, Clone)]
@@ -49,6 +60,16 @@ enum Target {
     Empty,
     Tile(Window),
     TileClose(Window),
+    /// A workspace's close button held since `at`, its windows then; `done` once they were asked
+    /// to close.
+    WorkspaceClose { windows: Vec<Window>, at: Instant, done: bool },
+}
+
+/// A workspace's marks beside its ribbon.
+struct WorkspaceMark {
+    windows: Vec<Window>,
+    close: Rectangle<f64, Logical>,
+    hit: Rectangle<f64, Logical>,
 }
 
 /// A tile lifted off the ribbon: held by a finger, thrown up, or springing back. `y` is in
@@ -63,6 +84,9 @@ struct Toss {
 #[derive(Debug, Default)]
 pub struct Overview {
     tossed: Vec<Toss>,
+    /// A workspace close button let go too soon shows how it works until then: the workspace
+    /// is the one holding the window.
+    hint: Option<(Window, Instant)>,
 }
 
 impl Subline {
@@ -72,6 +96,12 @@ impl Subline {
                 let Some(pos) = self.denormalized(x, y) else { return };
                 let window = self.recognizer.config.velocity_window_us;
                 let target = self.overview_target(pos);
+                if let Target::WorkspaceClose { at, .. } = target {
+                    let _ = self.loop_handle.insert_source(Timer::from_duration(LONG_PRESS), move |_, _, state| {
+                        state.workspace_close_held(at);
+                        TimeoutAction::Drop
+                    });
+                }
                 self.shell_touch =
                     Some(ShellTouch { slot, start: pos, last: pos, axis: None, base: 0.0, velocity: VelocityTracker::new(window), target });
             }
@@ -143,6 +173,9 @@ impl Subline {
         if self.shell.view != View::Overview {
             return Target::Empty;
         }
+        if let Some(mark) = self.workspace_marks().into_iter().find(|m| m.hit.contains(pos)) {
+            return Target::WorkspaceClose { windows: mark.windows, at: Instant::now(), done: false };
+        }
         let tiles = self.overview_tiles();
         if let Some((window, _)) = tiles.iter().find(|(_, r)| self.tile_close(*r).1.contains(pos)) {
             return Target::TileClose(window.clone());
@@ -161,6 +194,14 @@ impl Subline {
             }
             Target::Tile(window) => {
                 self.ribbon.focus_window(&window);
+            }
+            Target::WorkspaceClose { windows, done, .. } => {
+                if !done && let Some(window) = windows.first() {
+                    let until = Instant::now() + HINT_TIME;
+                    self.overview.hint = Some((window.clone(), until));
+                    self.wake_at(until);
+                }
+                return;
             }
             Target::Empty => {}
         }
@@ -206,6 +247,25 @@ impl Subline {
         }
         self.motion_mut(axis).release(velocity, Instant::now(), omega);
         self.relayout();
+    }
+
+    /// The press that began at `at` on a workspace's close button is still there: its windows
+    /// are asked to close (7장).
+    fn workspace_close_held(&mut self, at: Instant) {
+        let Some(ShellTouch { target: Target::WorkspaceClose { windows, at: since, done }, axis: None, .. }) = &mut self.shell_touch
+        else {
+            return;
+        };
+        if *since != at || *done {
+            return;
+        }
+        *done = true;
+        for window in windows.iter() {
+            window.toplevel().unwrap().send_close();
+        }
+        self.overview.hint = None;
+        self.haptic("tick");
+        self.request_redraw();
     }
 
     fn toss_hold(&mut self, window: &Window, y: f64) {
@@ -257,6 +317,9 @@ impl Subline {
             _ => None,
         };
         let windows: Vec<Window> = self.ribbon.windows().cloned().collect();
+        if self.overview.hint.as_ref().is_some_and(|(w, until)| *until <= now || !windows.contains(w)) {
+            self.overview.hint = None;
+        }
         self.overview.tossed.retain_mut(|toss| {
             if !windows.contains(&toss.window) {
                 return false;
@@ -271,7 +334,39 @@ impl Subline {
     }
 
     pub fn overview_animating(&self) -> bool {
-        self.overview.tossed.iter().any(|t| t.y.motion.is_moving() || t.back_at.is_some())
+        self.overview.tossed.iter().any(|t| t.y.motion.is_moving() || t.back_at.is_some()) || self.workspace_close_progress().is_some_and(|p| p < 1.0)
+    }
+
+    /// How far along the press on a workspace's close button is, 0 to 1, if one is held.
+    fn workspace_close_progress(&self) -> Option<f64> {
+        match &self.shell_touch {
+            Some(ShellTouch { target: Target::WorkspaceClose { done: true, .. }, .. }) => Some(1.0),
+            Some(ShellTouch { target: Target::WorkspaceClose { at, .. }, .. }) => {
+                Some((self.frame.saturating_duration_since(*at).as_secs_f64() / LONG_PRESS.as_secs_f64()).min(1.0))
+            }
+            _ => None,
+        }
+    }
+
+    /// Every workspace on screen with windows, by where its ribbon is.
+    fn workspace_marks(&self) -> Vec<WorkspaceMark> {
+        let Some(view) = self.view() else { return Vec::new() };
+        let d = WS_CLOSE_D as f64;
+        self.ribbon
+            .workspaces()
+            .iter()
+            .filter_map(|ws| {
+                let windows: Vec<Window> = ws.columns().iter().map(|c| c.window.clone()).collect();
+                let row = self.tile_rect(windows.first()?)?;
+                let close = Rectangle::new(
+                    (view.loc.x as f64 + WS_MARGIN as f64, row.loc.y + (row.size.h - d) / 2.0).into(),
+                    (d, d).into(),
+                );
+                let mut hit = around(close, self.mm(TARGET_MM));
+                hit.loc.x = hit.loc.x.max(view.loc.x as f64);
+                Some(WorkspaceMark { windows, close, hit })
+            })
+            .collect()
     }
 
     /// Each window on screen as the camera shows it (content only, no shadows), front to back.
@@ -328,6 +423,32 @@ impl Subline {
         }
         let screen = view.to_f64();
         let mut elements = Vec::new();
+        let progress = self.workspace_close_progress();
+        let hint = self.overview.hint.as_ref().map(|(w, _)| w.clone());
+        for mark in self.workspace_marks() {
+            let circle = mark.close.to_i32_round();
+            let held = progress.filter(|_| matches!(&self.shell_touch, Some(ShellTouch { target: Target::WorkspaceClose { windows, .. }, .. }) if *windows == mark.windows));
+            if hint.as_ref().is_some_and(|w| mark.windows.contains(w)) {
+                let text = self.paint.label("길게 누르기", HINT_FONT, WHITE, scale);
+                let size: Size<i32, Logical> = (text.size.w + 16, text.size.h + 8).into();
+                let at = Point::from((circle.loc.x + circle.size.w + 8, circle.loc.y + (circle.size.h - size.h) / 2));
+                elements.extend(text.element(renderer, at + Point::from((8, 4)), scale, alpha).map(ShellElement::Memory));
+                let bg = self.paint.rounded(size, size.h / 2, RAISED_BG, scale);
+                elements.extend(bg.element(renderer, at, scale, alpha).map(ShellElement::Memory));
+            }
+            let cross = self.paint.label("×", CLOSE_FONT + 4.0, WHITE, scale);
+            let loc = circle.loc + Point::from(((circle.size.w - cross.size.w) / 2, (circle.size.h - cross.size.h) / 2));
+            elements.extend(cross.element(renderer, loc, scale, alpha).map(ShellElement::Memory));
+            // The hold fills the button from its middle out.
+            if let Some(p) = held.filter(|p| *p > 0.0) {
+                let d = ((WS_CLOSE_D as f64 * p).round() as i32).max(1);
+                let inset = (WS_CLOSE_D - d) / 2;
+                let fill = self.paint.rounded((d, d).into(), d / 2, CLOSING, scale);
+                elements.extend(fill.element(renderer, circle.loc + Point::from((inset, inset)), scale, alpha).map(ShellElement::Memory));
+            }
+            let disc = self.paint.rounded(circle.size, WS_CLOSE_D / 2, RAISED_BG, scale);
+            elements.extend(disc.element(renderer, circle.loc, scale, alpha).map(ShellElement::Memory));
+        }
         for (window, tile) in self.overview_tiles() {
             if !tile.overlaps(screen) {
                 continue;
