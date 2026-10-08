@@ -37,5 +37,5 @@ disable)
     sudo systemctl enable gdm
     echo "GDM at next boot (or: sudo systemctl stop greetd; sudo systemctl start gdm)"
     ;;
-*) sed -n '2,5p' "$0"; exit 2 ;;
+*) sed -n '2,7p' "$0"; exit 2 ;;
 esac
