@@ -17,6 +17,7 @@ use crate::{action::shortcut, state::Subline};
 
 impl Subline {
     pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
+        self.request_redraw();
         match event {
             InputEvent::Keyboard { event } => self.on_key::<I>(event),
             InputEvent::PointerMotionAbsolute { event } => {

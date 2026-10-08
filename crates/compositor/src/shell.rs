@@ -136,6 +136,7 @@ impl Subline {
     }
 
     fn shell_changed(&mut self) {
+        self.request_redraw();
         let omega = self.recognizer.config.spring_omega;
         self.camera.aim(self.camera_target(), Instant::now(), omega);
     }

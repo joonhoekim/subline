@@ -54,6 +54,8 @@ pub struct Subline {
     pub loop_handle: LoopHandle<'static, Self>,
     /// A VT switch asked for from the keyboard, for the DRM backend's session to carry out.
     pub vt_request: Option<i32>,
+    /// Wakes the backend's renderer, which otherwise sleeps while nothing changes.
+    pub redraw: Option<smithay::reexports::calloop::ping::Ping>,
 
     pub space: Space<Window>,
     pub ribbon: Ribbon<Window>,
@@ -132,6 +134,7 @@ impl Subline {
             loop_signal: event_loop.get_signal(),
             loop_handle: event_loop.handle(),
             vt_request: None,
+            redraw: None,
             space: Space::default(),
             ribbon: Ribbon::default(),
             popups: PopupManager::default(),
@@ -197,6 +200,21 @@ impl Subline {
         socket_name
     }
 
+    /// Something on screen may change: a commit, input, a layout or shell change.
+    pub fn request_redraw(&self) {
+        if let Some(ping) = &self.redraw {
+            ping.ping();
+        }
+    }
+
+    pub fn is_animating(&self) -> bool {
+        self.motion.0.is_moving()
+            || self.motion.1.is_moving()
+            || self.camera.is_moving()
+            || self.osk.is_moving()
+            || self.shell.panel.is_moving()
+    }
+
     pub fn keyboard(&self) -> KeyboardHandle<Self> {
         self.seat.get_keyboard().unwrap()
     }
@@ -235,6 +253,7 @@ impl Subline {
     }
 
     pub fn relayout(&mut self) {
+        self.request_redraw();
         let Some(output) = self.space.outputs().next().cloned() else {
             return;
         };

@@ -23,7 +23,7 @@ use smithay::{
     output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
     reexports::{
         calloop::{
-            EventLoop, LoopHandle,
+            EventLoop, ping,
             timer::{TimeoutAction, Timer},
         },
         drm::control::{Device as _, ModeTypeFlags, connector},
@@ -189,6 +189,16 @@ pub fn init(
         }
     })?;
 
+    let (ping, wake) = ping::make_ping()?;
+    let b = backend.clone();
+    handle.insert_source(wake, move |(), _, state| render(&b, state))?;
+    state.redraw = Some(ping);
+    // The strip's clock turns over each minute.
+    let clock = state.redraw.clone();
+    handle.insert_source(Timer::from_duration(Duration::from_secs(20)), move |_, _, _| {
+        clock.as_ref().inspect(|p| p.ping());
+        TimeoutAction::ToDuration(Duration::from_secs(20))
+    })?;
     if let Err(err) = crate::rotation::watch(&state.loop_handle) {
         tracing::warn!(%err, "no accelerometer; auto-rotate is off");
     }
@@ -196,9 +206,9 @@ pub fn init(
     Ok(())
 }
 
-/// Draws a frame and queues it for the next vblank. Nothing new to show queues nothing, so a
-/// short timer tries again; animations and clients keep the vblanks coming otherwise.
-// TODO(P5): idle without polling, and lower the refresh rate when still (11장).
+/// Draws a frame and queues it for the next vblank, whose event draws the next. A frame with
+/// nothing new queues nothing and the loop sleeps until `request_redraw` (a commit, input, a
+/// shell change); while still, the kernel stretches the panel's refresh (idle VFP).
 fn render(b: &Rc<RefCell<Backend>>, state: &mut Subline) {
     let mut backend = b.borrow_mut();
     if backend.queued || !backend.drm.is_active() {
@@ -232,18 +242,15 @@ fn render(b: &Rc<RefCell<Backend>>, state: &mut Subline) {
     state.popups.cleanup();
     let _ = state.display_handle.flush_clients();
 
-    if !queued && !backend.retry {
+    // A spring that moved less than a pixel this frame still has frames to go.
+    if !queued && state.is_animating() && !backend.retry {
         backend.retry = true;
         drop(backend);
-        schedule_retry(b.clone(), &state.loop_handle);
+        let b = b.clone();
+        let _ = state.loop_handle.insert_source(Timer::from_duration(Duration::from_millis(8)), move |_, _, state| {
+            b.borrow_mut().retry = false;
+            render(&b, state);
+            TimeoutAction::Drop
+        });
     }
-}
-
-fn schedule_retry(b: Rc<RefCell<Backend>>, handle: &LoopHandle<'static, Subline>) {
-    let refresh = Duration::from_millis(16);
-    let _ = handle.insert_source(Timer::from_duration(refresh), move |_, _, state| {
-        b.borrow_mut().retry = false;
-        render(&b, state);
-        TimeoutAction::Drop
-    });
 }

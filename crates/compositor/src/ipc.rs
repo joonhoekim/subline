@@ -100,6 +100,7 @@ fn accept(handle: &LoopHandle<'static, Subline>, stream: UnixStream) {
 
 impl Subline {
     fn handle_request(&mut self, request: Request) -> Reply {
+        self.request_redraw();
         match request {
             Request::Version => Ok(Response::Version {
                 schema: SCHEMA_VERSION,
@@ -139,8 +140,7 @@ impl Subline {
                 .collect(),
             active_workspace: self.ribbon.active_workspace(),
             focused_window: self.ribbon.active_window().map(window_id),
-            animating: self.motion.0.is_moving() || self.motion.1.is_moving() || self.camera.is_moving() || self.osk.is_moving()
-                || self.shell.panel.is_moving(),
+            animating: self.is_animating(),
             view: self.shell.view,
             dock: self.shell.dock,
             control_center: self.shell.panel.is_open(crate::shell::PanelKind::ControlCenter),
