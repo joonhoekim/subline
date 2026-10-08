@@ -4,16 +4,31 @@ use smithay::{
         KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, TouchEvent as _, TouchSlot,
     },
     input::{
-        keyboard::{FilterResult, Keycode},
+        keyboard::{FilterResult, Keycode, Keysym, ModifiersState},
         pointer::{AxisFrame, ButtonEvent, MotionEvent},
         touch::{DownEvent, MotionEvent as TouchMotionEvent, UpEvent},
     },
+    reexports::calloop::timer::{TimeoutAction, Timer},
     utils::{Logical, Point, SERIAL_COUNTER},
 };
+use std::time::Duration;
 
 use subline_gesture::TouchEvent;
 
 use crate::{action::lookup, state::Subline};
+
+#[derive(Debug, Clone, Copy)]
+pub struct KeyRepeat {
+    code: u32,
+    mods: ModifiersState,
+    sym: Keysym,
+    started: u64,
+}
+
+/// Keys that act once however long they are held.
+fn repeats(sym: Keysym) -> bool {
+    !matches!(sym, Keysym::Return | Keysym::KP_Enter | Keysym::Escape | Keysym::Tab | Keysym::ISO_Left_Tab | Keysym::Hangul)
+}
 
 impl Subline {
     pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
@@ -117,12 +132,17 @@ impl Subline {
             |state, mods, keysym| {
                 tracing::trace!(code, pressed, sym = ?keysym.modified_sym(), ?mods, "key");
                 if !pressed {
+                    if state.key_repeat.is_some_and(|r| r.code == code) {
+                        state.key_repeat = None;
+                    }
                     let Some(i) = state.suppressed_keys.iter().position(|&k| k == code) else {
                         return FilterResult::Forward;
                     };
                     state.suppressed_keys.swap_remove(i);
                     return FilterResult::Intercept(None);
                 }
+                // As with xkb's own repeat, a new key stops the one repeating.
+                state.key_repeat = None;
                 let sym = keysym.modified_sym();
                 if let raw @ 0x1008fe01..=0x1008fe0c = sym.raw() {
                     state.vt_request = Some((raw - 0x1008fe00) as i32);
@@ -144,15 +164,18 @@ impl Subline {
                     None if compose && pressed && state.home_type_to_search(code.saturating_sub(8), mods, sym) => {
                         state.field_key(code.saturating_sub(8), mods, sym);
                         state.suppressed_keys.push(code);
+                        state.key_repeat_start(code, mods, sym);
                         FilterResult::Intercept(None)
                     }
                     None if state.field.is_some() => {
                         state.field_key(code.saturating_sub(8), mods, sym);
                         state.suppressed_keys.push(code);
+                        state.key_repeat_start(code, mods, sym);
                         FilterResult::Intercept(None)
                     }
                     None if compose && state.compose_key(code.saturating_sub(8), mods, keysym.modified_sym()) => {
                         state.suppressed_keys.push(code);
+                        state.key_repeat_start(code, mods, sym);
                         FilterResult::Intercept(None)
                     }
                     None => FilterResult::Forward,
@@ -167,6 +190,29 @@ impl Subline {
         } else {
             self.home_check_submit();
         }
+    }
+
+    fn key_repeat_start(&mut self, code: u32, mods: &ModifiersState, sym: Keysym) {
+        if !repeats(sym) {
+            self.key_repeat = None;
+            return;
+        }
+        let started = self.start_time.elapsed().as_micros() as u64;
+        self.key_repeat = Some(KeyRepeat { code, mods: *mods, sym, started });
+        let delay = Duration::from_millis(self.settings.number("keyboard.repeat_delay_ms") as u64);
+        let every = Duration::from_secs_f64(1.0 / self.settings.number("keyboard.repeat_rate"));
+        let _ = self.loop_handle.insert_source(Timer::from_duration(delay), move |_, _, state| {
+            let Some(repeat) = state.key_repeat.filter(|r| r.started == started) else { return TimeoutAction::Drop };
+            let evdev = repeat.code.saturating_sub(8);
+            if state.field.is_some() {
+                state.field_key(evdev, &repeat.mods, repeat.sym);
+            } else if !state.compose_key(evdev, &repeat.mods, repeat.sym) {
+                state.key_repeat = None;
+                return TimeoutAction::Drop;
+            }
+            state.request_redraw();
+            TimeoutAction::ToDuration(every)
+        });
     }
 
     fn output_position<E: AbsolutePositionEvent<I>, I: InputBackend>(&self, event: &E) -> Option<Point<f64, Logical>> {
