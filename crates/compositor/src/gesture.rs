@@ -186,14 +186,15 @@ impl Subline {
         }
     }
 
-    /// The bottom-edge drag as a continuous picture (4장): past the dock threshold the current
-    /// window shrinks toward its place in the ribbon, reaching the overview's zoom 25 mm on [잠정];
-    /// around the home threshold the ribbon fades out over 20 mm [잠정].
+    /// The bottom-edge drag as a continuous picture (4장): from the dock threshold the current
+    /// window shrinks toward its place in the ribbon, reaching the overview's zoom 10 mm short of
+    /// the home threshold, and from there the ribbon fades out over 20 mm around it [잠정].
     fn bottom_drag_camera(&self, progress: f64) -> (f64, f64) {
         let config = &self.recognizer.config;
         let mm = progress * config.screen_mm.1;
-        let shrink = ((mm - config.dock_threshold_mm) / 25.0).clamp(0.0, 1.0);
-        let fade = ((mm - (config.home_mm - 10.0)) / 20.0).clamp(0.0, 1.0);
+        let settled = config.home_mm - 10.0;
+        let shrink = ((mm - config.dock_threshold_mm) / (settled - config.dock_threshold_mm)).clamp(0.0, 1.0);
+        let fade = ((mm - settled) / 20.0).clamp(0.0, 1.0);
         (1.0 - shrink * (1.0 - crate::render::OVERVIEW_ZOOM), 1.0 - fade)
     }
 

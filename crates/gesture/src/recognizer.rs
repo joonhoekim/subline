@@ -43,7 +43,7 @@ impl Default for Config {
             dock_threshold_mm: 25.0,
             control_center_mm: 40.0,
             edge_cancel_mm: 2.0,
-            home_mm: 70.0,
+            home_mm: 50.0,
             edge_flick_mm_s: 300.0,
         }
     }
