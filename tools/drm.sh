@@ -1,6 +1,7 @@
 #!/bin/sh
 # subline alone on the device (P5): GNOME down, seatd up, subline on KMS.
 #   tools/drm.sh start [rotation] [command ...]       stop GDM, start seatd, run subline with commands
+#   tools/drm.sh restart [rotation] [command ...]     run a new subline in the same session
 #   tools/drm.sh stop                                 stop subline and seatd, start GDM again
 # Logs go to $LOG_DIR (default /tmp/subline-drm). Run it over ssh: the screen goes dark while GNOME
 # stops, and `stop` brings GNOME back if subline leaves the display unusable.
@@ -20,6 +21,18 @@ start)
     systemctl --user stop xdg-desktop-portal.service xdg-desktop-portal-gnome.service 2>/dev/null || true
     sudo sh -c "/usr/sbin/seatd -g $(id -gn) > '$LOG_DIR/seatd.log' 2>&1 & echo \$! > '$LOG_DIR/seatd.pid'"
     sleep 1
+    exec "$0" run "$rotation" "$@"
+    ;;
+restart)
+    [ -f "$LOG_DIR/subline.pid" ] && kill "$(cat "$LOG_DIR/subline.pid")" 2>/dev/null || true
+    sleep 1
+    rotation=${2:-0}
+    shift $(( $# < 2 ? $# : 2 ))
+    exec "$0" run "$rotation" "$@"
+    ;;
+run)
+    rotation=${2:-0}
+    shift $(( $# < 2 ? $# : 2 ))
     LIBSEAT_BACKEND=seatd XDG_RUNTIME_DIR=/run/user/$(id -u) RUST_LOG=${RUST_LOG:-subline=debug} \
         setsid "$BIN" --drm --rotation="$rotation" "$@" > "$LOG_DIR/subline.log" 2>&1 &
     echo $! > "$LOG_DIR/subline.pid"

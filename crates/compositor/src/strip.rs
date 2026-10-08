@@ -46,6 +46,7 @@ const HEADER_H: i32 = 28;
 const SLIDER_H: i32 = 36;
 const KNOB_D: i32 = 20;
 const TOGGLES: [&str; 6] = ["Wi-Fi", "블루투스", "회전 잠금", "키보드", "방해 금지", "절전"];
+const ROTATION_LOCK_TOGGLE: usize = 2;
 const KEYBOARD_TOGGLE: usize = 3;
 const SLIDERS: [&str; 2] = ["밝기", "음량"];
 
@@ -351,7 +352,13 @@ impl Subline {
                     self.shell.panel.settle(kind, false, now, omega);
                     self.osk_toggle_manual(false);
                 }
-                // TODO(P5): the other toggles act on Wi-Fi, brightness and rotation lock.
+                if kind == PanelKind::ControlCenter
+                    && let Some(panel) = self.panel_rect(kind)
+                    && control_center_layout(panel).pills[ROTATION_LOCK_TOGGLE].to_f64().contains(start)
+                {
+                    self.toggle_rotation_lock();
+                }
+                // TODO(P5): the other toggles act on Wi-Fi, brightness and the rest.
             }
             TouchEvent::Cancel => self.panel_slot = None,
             TouchEvent::Frame => {}
@@ -369,6 +376,7 @@ impl Subline {
         let cc = self.control_center_rect();
         let notes_panel = self.notifications_rect();
         let osk_up = self.osk.is_up();
+        let rotation_lock = self.rotation_lock;
         let status = self.status_text();
         let strip = &mut self.strip;
         strip.text.label(&mut strip.status, &status, FONT, WHITE, scale);
@@ -421,7 +429,7 @@ impl Subline {
             let layout = control_center_layout(panel);
             let battery = strip.battery.map(|b| format!("배터리 {b}%")).unwrap_or_default();
             texts.push((battery, layout.header, false, false, WHITE));
-            let on = [strip.wifi, false, false, osk_up, false, false];
+            let on = [strip.wifi, false, rotation_lock, osk_up, false, false];
             for ((rect, name), on) in layout.pills.iter().zip(TOGGLES).zip(on) {
                 texts.push((name.to_owned(), rect.loc + Point::from((PAD, rect.size.h / 2)), false, true, WHITE));
                 shapes.push((*rect, PILL_H / 2, if on { PILL_ON } else { PILL_OFF }));

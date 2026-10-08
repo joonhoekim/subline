@@ -14,6 +14,7 @@ mod overview;
 mod record;
 mod render;
 mod ribbon;
+mod rotation;
 mod screenshot;
 mod shell;
 mod strip;

@@ -1,0 +1,8 @@
+// subline under seatd is not a logind session, and iio-sensor-proxy lets only active sessions
+// claim sensors. Let the device's user claim them for auto-rotate (11장).
+// Install: sudo cp tools/polkit/50-subline-sensors.rules /etc/polkit-1/rules.d/
+polkit.addRule(function (action, subject) {
+    if (action.id == "net.hadess.SensorProxy.claim-sensor" && subject.user == "baldur") {
+        return polkit.Result.YES;
+    }
+});

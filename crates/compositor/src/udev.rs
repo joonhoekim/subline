@@ -30,7 +30,7 @@ use smithay::{
         input::Libinput,
         rustix::fs::OFlags,
     },
-    utils::{DeviceFd, Transform},
+    utils::DeviceFd,
 };
 
 use crate::{gesture::TouchRotation, render::CLEAR, state::Subline};
@@ -108,12 +108,7 @@ pub fn init(
     );
     let _global = output.create_global::<Subline>(&state.display_handle);
     let output_mode = Mode::from(mode);
-    let transform = match rotation {
-        TouchRotation::Normal => Transform::Normal,
-        TouchRotation::Rot90 => Transform::_90,
-        TouchRotation::Rot180 => Transform::_180,
-        TouchRotation::Rot270 => Transform::_270,
-    };
+    let transform = rotation.output_transform();
     output.change_current_state(Some(output_mode), Some(transform), Some(Scale::Fractional(scale)), Some((0, 0).into()));
     output.set_preferred(output_mode);
     state.space.map_output(&output, (0, 0));
@@ -194,6 +189,9 @@ pub fn init(
         }
     })?;
 
+    if let Err(err) = crate::rotation::watch(&state.loop_handle) {
+        tracing::warn!(%err, "no accelerometer; auto-rotate is off");
+    }
     render(&backend, state);
     Ok(())
 }

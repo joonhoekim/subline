@@ -65,6 +65,10 @@ pub struct Subline {
 
     pub recognizer: Recognizer,
     pub touch_rotation: TouchRotation,
+    /// Auto-rotate is held (control center's rotation lock).
+    pub rotation_lock: bool,
+    /// The accelerometer's latest orientation.
+    pub sensor: Option<TouchRotation>,
     /// smithay's winit backend sends no touch frames and scales touch-down y by the window
     /// width (backend/winit/mod.rs), so frames are synthesized and positions taken from pixels.
     pub winit_touch: bool,
@@ -137,6 +141,8 @@ impl Subline {
             last_focus: None,
             recognizer: Recognizer::new(Default::default()),
             touch_rotation: TouchRotation::Normal,
+            rotation_lock: false,
+            sensor: None,
             winit_touch: false,
             winit_lifted: Vec::new(),
             drag: None,

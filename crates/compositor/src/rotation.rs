@@ -1,0 +1,127 @@
+//! Auto-rotate (11장): iio-sensor-proxy's accelerometer orientation, read through its
+//! `monitor-sensor` tool, turns the output and the touch together unless rotation is locked.
+
+use std::{
+    io::Read,
+    os::fd::AsFd,
+    process::{Command, Stdio},
+};
+
+use smithay::{
+    reexports::calloop::{Interest, LoopHandle, Mode, PostAction, generic::Generic},
+    utils::Transform,
+};
+
+use crate::{gesture::TouchRotation, state::Subline};
+
+impl TouchRotation {
+    pub fn output_transform(self) -> Transform {
+        match self {
+            Self::Normal => Transform::Normal,
+            Self::Rot90 => Transform::_90,
+            Self::Rot180 => Transform::_180,
+            Self::Rot270 => Transform::_270,
+        }
+    }
+
+    /// iio-sensor-proxy's names for which edge is up. `left-up` is landscape with the bottom
+    /// (USB) port on top, seen on the device 2026-10-08.
+    fn from_sensor(name: &str) -> Option<Self> {
+        Some(match name {
+            "normal" => Self::Normal,
+            "left-up" => Self::Rot90,
+            "bottom-up" => Self::Rot180,
+            "right-up" => Self::Rot270,
+            _ => return None,
+        })
+    }
+}
+
+/// The orientation named in one line of `monitor-sensor --accel` output.
+fn parse(line: &str) -> Option<TouchRotation> {
+    let rest = line
+        .split_once("orientation changed: ")
+        .map(|(_, r)| r)
+        .or_else(|| line.split_once("(orientation: ").map(|(_, r)| r))?;
+    TouchRotation::from_sensor(rest.split([',', ')']).next()?.trim())
+}
+
+pub fn watch(handle: &LoopHandle<'static, Subline>) -> std::io::Result<()> {
+    // monitor-sensor prints through stdio, which a pipe would block-buffer.
+    let mut child = Command::new("stdbuf")
+        .args(["-oL", "monitor-sensor", "--accel"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let stdout = child.stdout.take().unwrap();
+    smithay::reexports::rustix::io::ioctl_fionbio(stdout.as_fd(), true)?;
+    let mut pending = String::new();
+    handle
+        .insert_source(Generic::new(stdout, Interest::READ, Mode::Level), move |_, stdout, state| {
+            let _ = &child;
+            let mut buf = [0u8; 1024];
+            // Safety: the pipe is not dropped while the source is alive.
+            match unsafe { stdout.get_mut() }.read(&mut buf) {
+                Ok(0) => {
+                    tracing::warn!("monitor-sensor exited; auto-rotate is off");
+                    return Ok(PostAction::Remove);
+                }
+                Ok(n) => pending.push_str(&String::from_utf8_lossy(&buf[..n])),
+                Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {}
+                Err(err) => return Err(err),
+            }
+            while let Some(end) = pending.find('\n') {
+                let line: String = pending.drain(..=end).collect();
+                if let Some(rotation) = parse(&line) {
+                    state.sensor_rotation(rotation);
+                }
+            }
+            Ok(PostAction::Continue)
+        })
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
+    Ok(())
+}
+
+impl Subline {
+    pub fn sensor_rotation(&mut self, rotation: TouchRotation) {
+        tracing::debug!(?rotation, locked = self.rotation_lock, "accelerometer");
+        self.sensor = Some(rotation);
+        if !self.rotation_lock {
+            self.set_rotation(rotation);
+        }
+    }
+
+    // TODO(P5): the rotation animation, with shell gestures held off meanwhile (11장).
+    pub fn set_rotation(&mut self, rotation: TouchRotation) {
+        let Some(output) = self.space.outputs().next().cloned() else { return };
+        if self.touch_rotation == rotation && output.current_transform() == rotation.output_transform() {
+            return;
+        }
+        output.change_current_state(None, Some(rotation.output_transform()), None, None);
+        self.touch_rotation = rotation;
+        self.relayout();
+    }
+
+    pub fn toggle_rotation_lock(&mut self) {
+        self.rotation_lock = !self.rotation_lock;
+        if !self.rotation_lock
+            && let Some(rotation) = self.sensor
+        {
+            self.set_rotation(rotation);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_monitor_sensor_lines() {
+        assert_eq!(parse("=== Has accelerometer (orientation: left-up, tilt: tilted-up)"), Some(TouchRotation::Rot90));
+        assert_eq!(parse("    Accelerometer orientation changed: normal"), Some(TouchRotation::Normal));
+        assert_eq!(parse("    Accelerometer orientation changed: right-up"), Some(TouchRotation::Rot270));
+        assert_eq!(parse("    Tilt changed: vertical"), None);
+        assert_eq!(parse("+++ iio-sensor-proxy appeared"), None);
+    }
+}
