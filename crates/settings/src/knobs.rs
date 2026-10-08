@@ -123,7 +123,7 @@ pub fn row(knob: &'static Knob, file: &Shared) -> adw::ActionRow {
     let row = adw::ActionRow::new();
     row.set_title(knob.title);
     row.set_subtitle(&glib::markup_escape_text(knob.about));
-    row.set_subtitle_lines(3);
+    row.set_subtitle_lines(0);
     let reset = reset_button(knob);
     row.add_suffix(&reset);
     let set_reset = {

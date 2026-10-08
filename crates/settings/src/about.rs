@@ -66,7 +66,7 @@ pub fn page(ui: &Ui, file: &Shared) -> adw::PreferencesPage {
     files.set_title("설정 파일");
     files.set_description(Some("여기서 바꾼 값만 파일에 적힌다. 파일을 직접 고쳐도 저장하면 subline과 이 화면에 바로 반영된다."));
     let path = file.path.clone();
-    let open = link_row(&path.display().to_string(), "텍스트 편집기로 연다", "document-open-symbolic");
+    let open = link_row(&path.display().to_string(), "텍스트 편집기로 연다", "document-edit-symbolic");
     {
         let path = path.clone();
         let ui = ui.clone();

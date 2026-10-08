@@ -425,7 +425,7 @@ impl Page {
             entry.connect_changed(move |e| d.set_response_enabled("ok", password_fits(security, &e.text())));
         }
         entry.grab_focus();
-        (dialog.choose_future().await == "ok").then(|| entry.text().to_string())
+        (dialog.choose_future(Some(&self.ui.window)).await == "ok").then(|| entry.text().to_string())
     }
 
     /// Activates the saved connection, or adds one; then follows the activation to its end. A

@@ -57,6 +57,8 @@ fn sidebar_row(title: &str, icon: &str) -> gtk::ListBoxRow {
 
 fn hit_row(hit: &Hit) -> gtk::ListBoxRow {
     let bx = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    bx.set_margin_top(6);
+    bx.set_margin_bottom(6);
     let title = gtk::Label::new(Some(&hit.title));
     title.set_xalign(0.0);
     title.set_ellipsize(gtk::pango::EllipsizeMode::End);
@@ -186,8 +188,8 @@ impl Window {
             let file2 = file.clone();
             file.listen(move |_| {
                 let bad = !file2.warnings().is_empty();
-                for banner in &banners {
-                    banner.set_revealed(bad);
+                for (banner, page) in banners.iter().zip(PAGES) {
+                    banner.set_revealed(bad && page.extra != Extra::About);
                 }
             });
         }

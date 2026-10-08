@@ -203,7 +203,7 @@ struct Page {
     busy: RefCell<HashSet<String>>,
     discovering: Cell<bool>,
     /// The agent's open dialog and the device it is about.
-    prompt: RefCell<Option<(String, adw::MessageDialog)>>,
+    prompt: RefCell<Option<(String, adw::AlertDialog)>>,
     kick: RefCell<Option<Kick>>,
 }
 
@@ -503,7 +503,7 @@ impl Page {
             let body = format!("{name}에서 이 숫자를 입력하고 Enter를 누른다.\n\n{}{typed}", big(code));
             if let Some((d, dialog)) = &*self.prompt.borrow()
                 && d == &device
-                && dialog.is_visible()
+                && dialog.is_mapped()
             {
                 dialog.set_body(&body);
                 return;
@@ -524,7 +524,7 @@ impl Page {
                     });
                 }
             });
-            dialog.present();
+            self.ui.present(&dialog);
             return;
         }
         match ask {
@@ -540,28 +540,28 @@ impl Page {
                 dialog.connect_response(None, move |_, r| {
                     let _ = reply.try_send(r == "yes");
                 });
-                dialog.present();
+                self.ui.present(&dialog);
             }
             Ask::Passkey { reply, .. } => {
                 let (dialog, entry) = self.entry_dialog(&device, &format!("{name}에 보이는 숫자를 입력한다."), gtk::InputPurpose::Digits, |t| t.len() <= 6 && t.parse::<u32>().is_ok());
                 dialog.connect_response(None, move |_, r| {
                     let _ = reply.try_send(if r == "ok" { entry.text().parse().ok() } else { None });
                 });
-                dialog.present();
+                self.ui.present(&dialog);
             }
             Ask::PinCode { reply, .. } => {
                 let (dialog, entry) = self.entry_dialog(&device, &format!("{name}의 PIN을 입력한다."), gtk::InputPurpose::FreeForm, |t| (1..=16).contains(&t.len()));
                 dialog.connect_response(None, move |_, r| {
                     let _ = reply.try_send((r == "ok").then(|| entry.text().to_string()));
                 });
-                dialog.present();
+                self.ui.present(&dialog);
             }
             Ask::Display { .. } | Ask::Cancel => {}
         }
     }
 
     /// A dialog for the agent, replacing any it has open.
-    fn prompt_dialog(&self, device: &str, body: &str) -> adw::MessageDialog {
+    fn prompt_dialog(&self, device: &str, body: &str) -> adw::AlertDialog {
         if let Some((_, old)) = self.prompt.take() {
             old.close();
         }
@@ -572,7 +572,7 @@ impl Page {
         dialog
     }
 
-    fn entry_dialog(&self, device: &str, body: &str, purpose: gtk::InputPurpose, valid: fn(&str) -> bool) -> (adw::MessageDialog, gtk::Entry) {
+    fn entry_dialog(&self, device: &str, body: &str, purpose: gtk::InputPurpose, valid: fn(&str) -> bool) -> (adw::AlertDialog, gtk::Entry) {
         let dialog = self.prompt_dialog(device, body);
         let entry = gtk::Entry::new();
         entry.set_input_purpose(purpose);

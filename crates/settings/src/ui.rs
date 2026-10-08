@@ -28,10 +28,14 @@ impl Ui {
         self.toasts.add_toast(toast);
     }
 
-    pub fn dialog(&self, heading: &str, body: &str) -> adw::MessageDialog {
-        let dialog = adw::MessageDialog::new(Some(&self.window), Some(heading), None);
-        dialog.set_body(body);
-        dialog
+    /// A dialog drawn inside the window: a separate one would be a window of its own on the
+    /// ribbon.
+    pub fn dialog(&self, heading: &str, body: &str) -> adw::AlertDialog {
+        adw::AlertDialog::new(Some(heading), Some(body))
+    }
+
+    pub fn present(&self, dialog: &impl IsA<adw::Dialog>) {
+        dialog.present(Some(&self.window));
     }
 
     /// Asks before something that cannot be taken back; true when `verb` was chosen.
@@ -40,7 +44,7 @@ impl Ui {
         dialog.add_responses(&[("cancel", "취소"), ("yes", verb)]);
         dialog.set_response_appearance("yes", adw::ResponseAppearance::Destructive);
         dialog.set_close_response("cancel");
-        dialog.choose_future().await == "yes"
+        dialog.choose_future(Some(&self.window)).await == "yes"
     }
 }
 

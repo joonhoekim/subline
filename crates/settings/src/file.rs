@@ -130,6 +130,7 @@ impl File {
             }
             Err(err) => {
                 self.error(&format!("설정 파일을 고치지 못했다: {err}"));
+                self.changed();
                 return;
             }
         }
@@ -228,5 +229,54 @@ impl File {
         }
         self.text.replace(disk);
         self.changed();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn edits_are_replayed_on_the_file_as_it_is() {
+        let context = glib::MainContext::default();
+        let _owner = context.acquire().unwrap();
+        let dir = std::env::temp_dir().join(format!("subline-settings-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("config.toml");
+        let file = File::open(path.clone());
+        let seen = Rc::new(Cell::new(0));
+        {
+            let seen = seen.clone();
+            file.listen(move |_| seen.set(seen.get() + 1));
+        }
+        file.set("gesture.edge_mm", Some(Value::Number(5.0)));
+        assert_eq!(file.settings().number("gesture.edge_mm"), 5.0, "shown at once");
+        assert!(!path.exists(), "written a moment later");
+        std::fs::write(&path, "version = 1\n# by hand\n[haptics]\nkeys = false\n").unwrap();
+        file.reload();
+        assert_eq!(file.settings().number("gesture.edge_mm"), 5.0, "not read over edits waiting");
+        file.flush();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("# by hand") && text.contains("keys = false") && text.contains("edge_mm = 5"), "{text}");
+        assert!(!file.settings().flag("haptics.keys"), "the change made meanwhile shows");
+        std::fs::write(&path, "version = 1\n[gesture]\nhome_mm = 60\n").unwrap();
+        file.reload();
+        assert_eq!(file.settings().number("gesture.home_mm"), 60.0);
+        assert_eq!(file.settings().number("gesture.edge_mm"), 3.5);
+        assert_eq!(seen.get(), 4, "at first, the change, the merge, the reload");
+        file.reload();
+        assert_eq!(seen.get(), 4, "the same text again is no change");
+        std::fs::write(&path, "[gesture\n").unwrap();
+        file.reload();
+        assert_eq!(file.warnings().len(), 1);
+        let errors = Rc::new(Cell::new(0));
+        {
+            let errors = errors.clone();
+            file.on_error(move |_| errors.set(errors.get() + 1));
+        }
+        file.set("haptics.keys", Some(Value::Bool(false)));
+        assert_eq!(errors.get(), 1, "a broken file is not edited");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[gesture\n");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
