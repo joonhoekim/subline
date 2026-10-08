@@ -102,6 +102,8 @@ pub struct Note {
     arrived: Instant,
     /// Sideways, swiped away to ±its width.
     x: Slide,
+    /// Down from its place in the panel, after a card above it went (logical px).
+    y: Slide,
 }
 
 impl Note {
@@ -155,6 +157,8 @@ pub struct Notes {
     scroll: Slide,
     /// Groups opened in the panel, by key: 1 laid out, 0 stacked. One not here is stacked.
     groups: HashMap<String, Slide>,
+    /// Taller than its cards need, after one went: the panel's bottom follows the cards up.
+    height: Slide,
     /// Do not disturb: no banners but critical ones.
     pub quiet: bool,
 }
@@ -272,6 +276,7 @@ impl Server {
             expires: (expire_timeout > 0).then(|| now + Duration::from_millis(expire_timeout as u64)),
             arrived: now,
             x: Slide::default(),
+            y: Slide::default(),
         };
         let _ = self.tx.lock().unwrap().send(Message::Notify(note));
         id
@@ -428,13 +433,39 @@ impl Subline {
     /// `reason` as the spec counts: 1 expired, 2 dismissed, 3 closed by the app.
     fn notes_remove(&mut self, id: u32, reason: u32) {
         let before = self.notes.list.len();
+        let was = self.notes_places(Instant::now());
         self.notes.list.retain(|n| n.id != id);
+        if let Some(was) = was {
+            self.notes_close_gap(was);
+        }
         if self.notes.banner.as_ref().is_some_and(|b| b.id == id) {
             self.notes.banner = None;
         }
         if self.notes.list.len() != before {
             self.notes_closed(id, reason);
         }
+    }
+
+    /// Where each card is in the open panel, and how tall the panel is.
+    fn notes_places(&mut self, now: Instant) -> Option<(HashMap<u32, f64>, f64)> {
+        let (panel, layout) = self.notes_panel_now(now)?;
+        let places = layout.cards.iter().map(|c| (self.notes.list[c.index].id, c.at.y as f64)).collect();
+        Some((places, panel.size.h as f64))
+    }
+
+    /// The cards left where they were and spring to their new places, the panel's bottom with them.
+    fn notes_close_gap(&mut self, (was, was_h): (HashMap<u32, f64>, f64)) {
+        let now = Instant::now();
+        let omega = self.recognizer.config.spring_omega;
+        let Some((places, h)) = self.notes_places(now) else { return };
+        for note in &mut self.notes.list {
+            if let (Some(old), Some(new)) = (was.get(&note.id), places.get(&note.id)) {
+                note.y.hold(note.y.value(now) + old - new);
+                note.y.go(0.0, 0.0, now, omega);
+            }
+        }
+        self.notes.height.hold(self.notes.height.value(now) + was_h - h);
+        self.notes.height.go(0.0, 0.0, now, omega);
     }
 
     fn notes_closed(&self, id: u32, reason: u32) {
@@ -464,6 +495,7 @@ impl Subline {
             expires: None,
             arrived: now,
             x: Slide::default(),
+            y: Slide::default(),
         };
         self.notes_message(Message::Notify(note));
     }
@@ -509,6 +541,10 @@ impl Subline {
 
     pub fn notes_tick(&mut self, now: Instant) {
         let omega = self.recognizer.config.spring_omega;
+        for note in &mut self.notes.list {
+            note.y.settled(now, 0.5);
+        }
+        self.notes.height.settled(now, 0.5);
         let expired: Vec<u32> = self.notes.list.iter().filter(|n| n.expires.is_some_and(|e| e <= now)).map(|n| n.id).collect();
         for id in expired {
             self.notes_remove(id, 1);
@@ -554,6 +590,8 @@ impl Subline {
             || self.notes.list.iter().any(|n| n.x.motion.is_moving())
             || self.notes.scroll.motion.is_moving()
             || self.notes.groups.values().any(|g| g.motion.is_moving())
+            || self.notes.list.iter().any(|n| n.y.motion.is_moving())
+            || self.notes.height.motion.is_moving()
     }
 
     /// The panel's groups, newest first, each with its notifications by index, newest first.
@@ -709,7 +747,7 @@ impl Subline {
         let width = self.note_w();
         let panel_w = width + 2 * LIST_PAD;
         if self.notes.list.is_empty() {
-            let list = Rectangle::new(loc, (panel_w, EMPTY_H).into());
+            let list = Rectangle::new(loc, (panel_w, EMPTY_H + self.notes.height.value(self.frame).round() as i32).into());
             return PanelLayout { size: list.size, scroll_max: 0.0, list, cards: Vec::new(), folds: Vec::new() };
         }
         let top = LIST_PAD + LIST_HEADER;
@@ -730,7 +768,8 @@ impl Subline {
             for (k, &index) in members.iter().enumerate() {
                 let layout = self.card_layout(index, width, PANEL_LINES);
                 let h = layout.size.h;
-                let at = loc + Point::from((LIST_PAD, group_top + (laid as f64 * open).round() as i32 - shift));
+                let settling = self.notes.list[index].y.value(self.frame).round() as i32;
+                let at = loc + Point::from((LIST_PAD, group_top + (laid as f64 * open).round() as i32 - shift + settling));
                 let stack = (k == 0 && members.len() > 1).then(|| Stack { key: key.clone(), under: members.len() - 1, open, stacked });
                 if let Some(stack) = &stack {
                     stacked_h = h + PEEK * stack.peeks();
@@ -749,7 +788,7 @@ impl Subline {
             y = group_top + (stacked_h as f64 + (laid_h - stacked_h) as f64 * open).round() as i32 + CARD_GAP;
         }
         let full = y - CARD_GAP + LIST_PAD;
-        let h = full.min(max_h);
+        let h = (full + self.notes.height.value(self.frame).round() as i32).min(max_h);
         let list = Rectangle::new(loc + Point::from((0, top)), (panel_w, h - top - LIST_PAD).into());
         PanelLayout { size: (panel_w, h).into(), scroll_max: (full - h) as f64, list, cards, folds }
     }
