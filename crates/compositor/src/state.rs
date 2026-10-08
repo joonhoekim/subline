@@ -440,7 +440,11 @@ impl Subline {
                 let (_, p) = placements.iter().find(|(w, _)| w.toplevel().unwrap().wl_surface() == &parent)?;
                 let size = dialog.geometry().size;
                 let x = (p.x + (p.width - size.w) / 2).clamp(0, (view.size.w - size.w).max(0));
-                let y = (p.y + (p.height - size.h) / 2).clamp(0, (view.size.h - size.h).max(0));
+                let mut y = (p.y + (p.height - size.h) / 2).clamp(0, (view.size.h - size.h).max(0));
+                // Above the keyboard while it is up, so a dialog's own fields stay in sight.
+                if let Some((_, keys)) = self.osk_rect() {
+                    y = y.min(keys.loc.y - view.loc.y - offset.y - size.h - 8).max(-offset.y);
+                }
                 Some((dialog.clone(), view.loc + offset + Point::from((x, y)) - dialog.geometry().loc))
             })
             .collect()
