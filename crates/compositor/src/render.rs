@@ -109,6 +109,7 @@ impl Subline {
         elements.extend(self.osk_elements(renderer, scale));
         elements.extend(self.dock_elements(scale).into_iter().map(ShellElement::Solid));
         elements.extend(self.handle_element(scale).map(ShellElement::Solid));
+        elements.extend(self.keyboard_hint_element(scale).map(ShellElement::Solid));
 
         let now = Instant::now();
         let (zoom, alpha) = (self.camera.zoom(now), self.camera.presence(now) as f32);

@@ -22,12 +22,14 @@ const BACKDROP: [f32; 4] = [0.0, 0.0, 0.0, 0.55];
 pub struct Dock {
     buffers: Vec<SolidColorBuffer>,
     handle: Option<SolidColorBuffer>,
+    keyboard_hint: Option<SolidColorBuffer>,
 }
 
 const HANDLE: (i32, i32) = (120, 5);
 const HANDLE_GAP: i32 = 8;
-// Premultiplied alpha.
-const HANDLE_COLOR: [f32; 4] = [0.6, 0.6, 0.6, 0.6];
+const KEYBOARD_HINT: (i32, i32) = (5, 72);
+// Premultiplied alpha; grey, white is too bright.
+const HANDLE_COLOR: [f32; 4] = [0.33, 0.33, 0.33, 0.6];
 
 pub struct DockLayout {
     pub backdrop: Rectangle<i32, Logical>,
@@ -92,6 +94,22 @@ impl Subline {
         let loc = (view.loc.x + (view.size.w - HANDLE.0) / 2, view.loc.y + view.size.h - HANDLE_GAP - HANDLE.1);
         let buffer = self.dock.handle.get_or_insert_with(|| SolidColorBuffer::new(HANDLE, HANDLE_COLOR));
         let loc: Point<i32, Logical> = loc.into();
+        Some(SolidColorRenderElement::from_buffer(buffer, loc.to_physical_precise_round(scale), scale, 1.0, Kind::Unspecified))
+    }
+
+    /// Marks the part of the right edge that calls up the keyboard (8장), centered in it.
+    // TODO(P6): the setting that hides it.
+    pub fn keyboard_hint_element(&mut self, scale: f64) -> Option<SolidColorRenderElement> {
+        if self.shell.view != View::Ribbon || self.osk.is_up() || self.edge.is_some() {
+            return None;
+        }
+        let view = self.space.outputs().next().and_then(|o| self.space.output_geometry(o))?;
+        let from = self.recognizer.config.keyboard_edge_from;
+        let zone_top = view.loc.y + (view.size.h as f64 * from) as i32;
+        let zone_h = view.loc.y + view.size.h - zone_top;
+        let loc: Point<i32, Logical> =
+            (view.loc.x + view.size.w - HANDLE_GAP - KEYBOARD_HINT.0, zone_top + (zone_h - KEYBOARD_HINT.1) / 2).into();
+        let buffer = self.dock.keyboard_hint.get_or_insert_with(|| SolidColorBuffer::new(KEYBOARD_HINT, HANDLE_COLOR));
         Some(SolidColorRenderElement::from_buffer(buffer, loc.to_physical_precise_round(scale), scale, 1.0, Kind::Unspecified))
     }
 

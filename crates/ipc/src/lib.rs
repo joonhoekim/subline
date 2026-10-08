@@ -111,6 +111,7 @@ pub enum Event {
 pub enum EdgeKind {
     Top,
     Bottom,
+    Right,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -122,6 +123,7 @@ pub enum EdgeOutcome {
     Overview,
     Strip,
     ControlCenter,
+    Keyboard,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

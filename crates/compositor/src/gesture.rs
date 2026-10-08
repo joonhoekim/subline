@@ -112,6 +112,7 @@ impl Subline {
                         edge: match edge {
                             Edge::Top => subline_ipc::EdgeKind::Top,
                             Edge::Bottom => subline_ipc::EdgeKind::Bottom,
+                            Edge::Right => subline_ipc::EdgeKind::Right,
                         },
                         outcome: match outcome {
                             EdgeOutcome::Cancel => subline_ipc::EdgeOutcome::Cancel,
@@ -120,6 +121,7 @@ impl Subline {
                             EdgeOutcome::Overview => subline_ipc::EdgeOutcome::Overview,
                             EdgeOutcome::Strip => subline_ipc::EdgeOutcome::Strip,
                             EdgeOutcome::ControlCenter => subline_ipc::EdgeOutcome::ControlCenter,
+                            EdgeOutcome::Keyboard => subline_ipc::EdgeOutcome::Keyboard,
                         },
                     });
                 }

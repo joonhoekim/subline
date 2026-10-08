@@ -56,3 +56,24 @@ fn typing_hangul_on_the_osk() {
     wait_for("한그 committed", || (*w.text.committed.lock().unwrap() == "한그 ").then_some(()));
     assert_eq!(*w.text.preedit.lock().unwrap(), "");
 }
+
+#[test]
+fn right_edge_swipe_calls_the_keyboard_and_taps_stay_with_the_app() {
+    let compositor = Compositor::start_rotated("952x1520", 0);
+    let w = TestWindow::open(&compositor.wayland, "test.plain", 0xff202020);
+    wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    compositor.wait_still();
+    assert!(!compositor.state().osk);
+
+    // A tap on the keyboard's part of the right edge is still the app's.
+    tap(&compositor, (0.998, 0.8));
+    wait_for("tap reaches the app", || (w.touch.ups.load(Ordering::Relaxed) == 1).then_some(()));
+    assert!(!compositor.state().osk);
+
+    let swipe: Vec<_> = (0..8).map(|i| (i * 16_000, 0.998 - i as f64 * 0.02, 0.8)).collect();
+    compositor.replay_finger(&swipe);
+    assert!(compositor.state().osk, "an inward swipe calls the keyboard up regardless of focus");
+    compositor.wait_still();
+    compositor.replay_finger(&swipe);
+    assert!(!compositor.state().osk, "and the same swipe puts it away");
+}

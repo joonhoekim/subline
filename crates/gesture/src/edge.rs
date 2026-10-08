@@ -4,6 +4,8 @@ use crate::{Config, VelocityTracker};
 pub enum Edge {
     Top,
     Bottom,
+    /// The lower part of the right edge, which calls up the keyboard (8장).
+    Right,
 }
 
 /// What a released edge drag asks for (4장, 5장).
@@ -15,12 +17,14 @@ pub enum EdgeOutcome {
     Overview,
     Strip,
     ControlCenter,
+    Keyboard,
 }
 
 /// One finger dragging in from the top or bottom edge. Distances are millimetres from that edge.
 #[derive(Debug, Clone)]
 pub struct EdgeDrag {
     pub edge: Edge,
+    start: (f64, f64),
     distance: f64,
     velocity: VelocityTracker,
     stage: u8,
@@ -33,9 +37,10 @@ pub struct EdgeChange {
 }
 
 impl EdgeDrag {
-    pub fn new(edge: Edge, t_us: u64, y: f64, config: &Config) -> Self {
-        let mut drag = Self { edge, distance: 0.0, velocity: VelocityTracker::new(config.velocity_window_us), stage: 0 };
-        drag.distance = drag.inward(y, config);
+    pub fn new(edge: Edge, t_us: u64, (x, y): (f64, f64), config: &Config) -> Self {
+        let mut drag =
+            Self { edge, start: (x, y), distance: 0.0, velocity: VelocityTracker::new(config.velocity_window_us), stage: 0 };
+        drag.distance = drag.inward((x, y), config);
         drag.velocity.push(t_us, drag.distance);
         drag
     }
@@ -49,23 +54,25 @@ impl EdgeDrag {
         self.distance / config.screen_mm.1
     }
 
-    fn inward(&self, y: f64, config: &Config) -> f64 {
+    fn inward(&self, (x, y): (f64, f64), config: &Config) -> f64 {
         let from_top = y * config.screen_mm.1;
         match self.edge {
             Edge::Top => from_top,
             Edge::Bottom => config.screen_mm.1 - from_top,
+            Edge::Right => (self.start.0 - x) * config.screen_mm.0,
         }
     }
 
     fn stage_at(&self, distance: f64, config: &Config) -> u8 {
         match self.edge {
             Edge::Top => (distance >= config.control_center_mm) as u8,
+            Edge::Right => (distance >= config.keyboard_mm) as u8,
             Edge::Bottom => (distance >= config.dock_threshold_mm) as u8 + (distance >= config.home_mm) as u8,
         }
     }
 
-    pub fn update(&mut self, t_us: u64, y: f64, config: &Config) -> Option<EdgeChange> {
-        self.distance = self.inward(y, config);
+    pub fn update(&mut self, t_us: u64, at: (f64, f64), config: &Config) -> Option<EdgeChange> {
+        self.distance = self.inward(at, config);
         self.velocity.push(t_us, self.distance);
         let stage = self.stage_at(self.distance, config);
         (stage != self.stage).then(|| {
@@ -84,6 +91,7 @@ impl EdgeDrag {
             Edge::Bottom if distance >= config.edge_cancel_mm => EdgeOutcome::Dock,
             Edge::Top if distance >= config.control_center_mm => EdgeOutcome::ControlCenter,
             Edge::Top if distance >= config.edge_cancel_mm => EdgeOutcome::Strip,
+            Edge::Right if distance >= config.keyboard_mm => EdgeOutcome::Keyboard,
             _ => EdgeOutcome::Cancel,
         }
     }
@@ -100,8 +108,8 @@ mod tests {
 
     fn drag(samples: &[(u64, f64)]) -> (EdgeDrag, Vec<EdgeChange>) {
         let c = Config::default();
-        let mut d = EdgeDrag::new(Edge::Bottom, samples[0].0, up(samples[0].1), &c);
-        let changes = samples[1..].iter().filter_map(|&(t, mm)| d.update(t, up(mm), &c)).collect();
+        let mut d = EdgeDrag::new(Edge::Bottom, samples[0].0, (0.5, up(samples[0].1)), &c);
+        let changes = samples[1..].iter().filter_map(|&(t, mm)| d.update(t, (0.5, up(mm)), &c)).collect();
         (d, changes)
     }
 
@@ -142,13 +150,25 @@ mod tests {
     #[test]
     fn top_edge_peeks_the_strip_or_opens_control_center() {
         let c = Config::default();
-        let mut d = EdgeDrag::new(Edge::Top, 0, 0.5 / c.screen_mm.1, &c);
-        d.update(100_000, 15.0 / c.screen_mm.1, &c);
-        d.update(300_000, 15.0 / c.screen_mm.1, &c);
+        let mut d = EdgeDrag::new(Edge::Top, 0, (0.5, 0.5 / c.screen_mm.1), &c);
+        d.update(100_000, (0.5, 15.0 / c.screen_mm.1), &c);
+        d.update(300_000, (0.5, 15.0 / c.screen_mm.1), &c);
         assert_eq!(d.release(&c), EdgeOutcome::Strip);
-        let mut d = EdgeDrag::new(Edge::Top, 0, 0.5 / c.screen_mm.1, &c);
-        d.update(100_000, 50.0 / c.screen_mm.1, &c);
-        d.update(300_000, 50.0 / c.screen_mm.1, &c);
+        let mut d = EdgeDrag::new(Edge::Top, 0, (0.5, 0.5 / c.screen_mm.1), &c);
+        d.update(100_000, (0.5, 50.0 / c.screen_mm.1), &c);
+        d.update(300_000, (0.5, 50.0 / c.screen_mm.1), &c);
         assert_eq!(d.release(&c), EdgeOutcome::ControlCenter);
+    }
+
+    #[test]
+    fn right_edge_calls_the_keyboard_inward() {
+        let c = Config::default();
+        let mm_x = |mm: f64| mm / c.screen_mm.0;
+        let mut d = EdgeDrag::new(Edge::Right, 0, (0.999, 0.8), &c);
+        d.update(100_000, (0.999 - mm_x(12.0), 0.8), &c);
+        assert_eq!(d.release(&c), EdgeOutcome::Keyboard, "inward");
+        let mut d = EdgeDrag::new(Edge::Right, 0, (0.999, 0.8), &c);
+        d.update(100_000, (0.999 - mm_x(4.0), 0.8), &c);
+        assert_eq!(d.release(&c), EdgeOutcome::Cancel, "too short");
     }
 }
