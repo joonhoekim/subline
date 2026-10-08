@@ -109,7 +109,7 @@ impl Subline {
         // The keyboard tile calls up the OSK by hand (8장, for a physical keyboard session).
         if control_center_tiles(panel).get(3).is_some_and(|t| t.to_f64().contains(pos)) {
             self.shell.control_center = false;
-            self.osk_toggle_manual();
+            self.osk_toggle_manual(false);
         }
         // TODO(P5): the other toggles act on Wi-Fi, brightness and rotation lock.
     }

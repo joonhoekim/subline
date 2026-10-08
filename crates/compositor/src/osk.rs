@@ -45,6 +45,8 @@ pub struct Osk {
     manual: bool,
     /// Swiped away; stays down until a text input is enabled again.
     dismissed: bool,
+    /// Slides in and out sideways, having been called from the right edge.
+    from_side: bool,
     target: f64,
     motion: Motion,
     touches: Vec<(u32, Option<Action>, Point<f64, Logical>)>,
@@ -60,6 +62,7 @@ impl Default for Osk {
             automaton: Automaton::new(),
             manual: false,
             dismissed: false,
+            from_side: false,
             target: 0.0,
             motion: Motion::Still,
             touches: Vec::new(),
@@ -114,8 +117,14 @@ impl Subline {
             return None;
         }
         let (form, mut rect) = self.osk_form()?;
-        let travel = self.space.outputs().next().and_then(|o| self.space.output_geometry(o)).map_or(rect.size.h, |v| v.loc.y + v.size.h - rect.loc.y);
-        rect.loc.y += ((1.0 - reveal) * travel as f64).round() as i32;
+        let view = self.space.outputs().next().and_then(|o| self.space.output_geometry(o))?;
+        // It comes from where it was called: the right edge, or below.
+        if self.osk.from_side {
+            rect.loc.x += ((1.0 - reveal) * view.size.w as f64).round() as i32;
+        } else {
+            let travel = view.loc.y + view.size.h - rect.loc.y;
+            rect.loc.y += ((1.0 - reveal) * travel as f64).round() as i32;
+        }
         Some((form, rect))
     }
 
@@ -147,6 +156,9 @@ impl Subline {
     pub fn text_input_changed(&mut self, was: bool, now: bool) {
         if now && !was {
             self.osk.dismissed = false;
+            if !self.osk.is_up() {
+                self.osk.from_side = false;
+            }
         }
         if !now {
             self.osk.automaton = Automaton::new();
@@ -167,7 +179,9 @@ impl Subline {
         self.osk_aim();
     }
 
-    pub fn osk_toggle_manual(&mut self) {
+    /// `from_side`: called by the right-edge swipe, so it slides in and out sideways.
+    pub fn osk_toggle_manual(&mut self, from_side: bool) {
+        self.osk.from_side = from_side;
         self.osk.manual = !(self.osk.manual || self.osk.is_up());
         if !self.osk.manual {
             self.osk.dismissed = true;
@@ -207,6 +221,7 @@ impl Subline {
                     t.1 = None;
                     self.osk.manual = false;
                     self.osk.dismissed = true;
+                    self.osk.from_side = false;
                     self.osk_aim();
                     self.relayout();
                 }

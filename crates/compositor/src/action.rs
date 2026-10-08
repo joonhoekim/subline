@@ -58,7 +58,7 @@ impl Subline {
             Action::FocusWorkspaceDown => self.ribbon.focus_workspace(1),
             Action::CycleColumnWidth => self.ribbon.cycle_active_width(),
             Action::ToggleKeyboard => {
-                self.osk_toggle_manual();
+                self.osk_toggle_manual(false);
                 false
             }
             Action::ToggleDock | Action::Home | Action::Overview | Action::ControlCenter => {

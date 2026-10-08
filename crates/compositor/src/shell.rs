@@ -67,7 +67,7 @@ impl Subline {
             }
             EdgeOutcome::Strip => self.shell.strip_peek_until = Some(Instant::now() + STRIP_PEEK),
             EdgeOutcome::ControlCenter => self.shell.control_center = true,
-            EdgeOutcome::Keyboard => self.osk_toggle_manual(),
+            EdgeOutcome::Keyboard => self.osk_toggle_manual(true),
         }
         tracing::debug!(?outcome, ?self.shell, "edge");
         self.shell_changed();
