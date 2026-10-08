@@ -99,7 +99,10 @@ impl Subline {
                 Output::Forward(event) if self.dock_claims(event) => self.dock_touch(event),
                 Output::Forward(event) if self.shell.view != subline_ipc::View::Ribbon => self.shell_touch(t_us, event),
                 Output::Forward(event) => self.forward_touch(t_us, event),
-                Output::CancelApp => self.seat.get_touch().unwrap().cancel(self),
+                Output::CancelApp => {
+                    self.seat.get_touch().unwrap().cancel(self);
+                    self.shell_touch(t_us, TouchEvent::Cancel);
+                }
                 Output::SwipeBegin { axis } => {
                     tracing::debug!(?axis, fingers = ?self.recognizer.fingers(), "swipe begin");
                     let now = Instant::now();
@@ -262,6 +265,7 @@ impl Subline {
         self.launch_tick(now);
         self.notes_tick(now);
         self.cc_tick();
+        self.overview_tick(now);
         let moving = (self.motion.0.is_moving(), self.motion.1.is_moving());
         self.motion.0.tick(now, SETTLED_PX);
         self.motion.1.tick(now, SETTLED_PX);

@@ -65,6 +65,38 @@ impl Motion {
     }
 }
 
+/// A value that springs to a target and can be held by a finger on the way.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Slide {
+    pub target: f64,
+    pub motion: Motion,
+}
+
+impl Slide {
+    pub fn at(target: f64) -> Self {
+        Self { target, motion: Motion::Still }
+    }
+
+    pub fn value(&self, now: Instant) -> f64 {
+        self.target + self.motion.value(now)
+    }
+
+    pub fn hold(&mut self, value: f64) {
+        self.motion = Motion::Drag { offset: value - self.target };
+    }
+
+    pub fn go(&mut self, target: f64, velocity: f64, now: Instant, omega: f64) {
+        let value = self.value(now);
+        self.target = target;
+        self.motion = Motion::Drag { offset: value - target };
+        self.motion.release(velocity, now, omega);
+    }
+
+    pub fn settled(&mut self, now: Instant, within: f64) -> bool {
+        !self.motion.tick(now, within)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

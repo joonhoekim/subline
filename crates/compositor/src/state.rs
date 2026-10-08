@@ -96,6 +96,7 @@ pub struct Subline {
     pub shell: Shell,
     pub camera: Camera,
     pub shell_touch: Option<crate::overview::ShellTouch>,
+    pub overview: crate::overview::Overview,
     pub dock: crate::dock::Dock,
     pub strip: crate::strip::Strip,
     /// Every label and shape the shell draws (text rasterizing is not cheap).
@@ -195,6 +196,7 @@ impl Subline {
             shell: Shell::default(),
             camera: Camera::default(),
             shell_touch: None,
+            overview: Default::default(),
             dock: Default::default(),
             strip: Default::default(),
             paint: Default::default(),
@@ -288,6 +290,7 @@ impl Subline {
             || self.home.is_moving()
             || self.launch_animating()
             || self.notes_animating()
+            || self.overview_animating()
     }
 
     pub fn keyboard(&self) -> KeyboardHandle<Self> {

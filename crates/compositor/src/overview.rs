@@ -1,10 +1,24 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use smithay::utils::{Logical, Point};
-use subline_gesture::{Axis, TouchEvent, VelocityTracker, projected};
+use smithay::{
+    desktop::Window,
+    utils::{Logical, Point, Rectangle},
+};
+use subline_gesture::{Axis, TouchEvent, VelocityTracker, projected, rubber_band};
 use subline_ipc::View;
 
-use crate::{motion::Motion, state::Subline};
+use crate::{
+    motion::{Motion, Slide},
+    state::Subline,
+};
+
+/// A tile thrown up waits this long for its app to close before it comes back: the app may ask
+/// to save first, or refuse (6장) [잠정].
+const CLOSE_WAIT: Duration = Duration::from_millis(800);
+/// How far a tile pulled down gives before it stops following [잠정].
+const PULL_DOWN_MM: f64 = 4.0;
+/// A tile thrown all the way up is this faint [잠정].
+const TOSS_FADE: f64 = 0.5;
 
 /// One finger on the overview or home, which belongs to the shell there (7장).
 #[derive(Debug, Clone)]
@@ -15,6 +29,28 @@ pub struct ShellTouch {
     axis: Option<Axis>,
     base: f64,
     velocity: VelocityTracker,
+    target: Target,
+}
+
+/// What a finger on the overview came down on.
+#[derive(Debug, Clone)]
+enum Target {
+    Empty,
+    Tile(Window),
+}
+
+/// A tile lifted off the ribbon: held by a finger, thrown up, or springing back. `y` is in
+/// screen pixels, up negative.
+#[derive(Debug)]
+struct Toss {
+    window: Window,
+    y: Slide,
+    back_at: Option<Instant>,
+}
+
+#[derive(Debug, Default)]
+pub struct Overview {
+    tossed: Vec<Toss>,
 }
 
 impl Subline {
@@ -23,8 +59,9 @@ impl Subline {
             TouchEvent::Down { slot, x, y } if self.shell_touch.is_none() => {
                 let Some(pos) = self.denormalized(x, y) else { return };
                 let window = self.recognizer.config.velocity_window_us;
+                let target = self.overview_target(pos);
                 self.shell_touch =
-                    Some(ShellTouch { slot, start: pos, last: pos, axis: None, base: 0.0, velocity: VelocityTracker::new(window) });
+                    Some(ShellTouch { slot, start: pos, last: pos, axis: None, base: 0.0, velocity: VelocityTracker::new(window), target });
             }
             TouchEvent::Motion { slot, x, y } => {
                 let Some(pos) = self.denormalized(x, y) else { return };
@@ -35,8 +72,13 @@ impl Subline {
                 if touch.axis.is_none() && d.x.hypot(d.y) > self.mm(self.recognizer.config.move_threshold_mm) {
                     let axis = if d.x.abs() >= d.y.abs() { Axis::Horizontal } else { Axis::Vertical };
                     touch.axis = Some(axis);
+                    if axis == Axis::Horizontal {
+                        touch.target = Target::Empty;
+                    }
                     if home {
                         touch.base = self.home_drag_begin();
+                    } else if let Target::Tile(window) = &touch.target {
+                        self.toss_hold(window, 0.0);
                     } else {
                         let motion = self.motion_mut(axis);
                         touch.base = motion.value(Instant::now());
@@ -49,6 +91,12 @@ impl Subline {
                         touch.velocity.push(t_us, d.y);
                         self.home_drag(touch.base, d.y);
                     }
+                } else if let (Some(_), Target::Tile(window)) = (touch.axis, &touch.target) {
+                    // Up the tile follows the finger; down it gives a little and comes back.
+                    touch.velocity.push(t_us, d.y);
+                    let y = if d.y < 0.0 { d.y } else { rubber_band(d.y, self.mm(PULL_DOWN_MM)) };
+                    self.toss_hold(window, y);
+                    self.request_redraw();
                 } else if let Some(axis) = touch.axis {
                     let along = along(axis, d) / self.camera.zoom(Instant::now());
                     touch.velocity.push(t_us, along);
@@ -61,15 +109,30 @@ impl Subline {
             }
             TouchEvent::Up { slot } => {
                 let Some(touch) = self.shell_touch.take().filter(|t| t.slot == slot) else { return };
-                match touch.axis {
-                    None => self.shell_tap(touch.last),
-                    Some(Axis::Vertical) if self.shell.view == View::Home => self.home_drag_end(touch.velocity.velocity()),
-                    Some(_) if self.shell.view == View::Home => {}
-                    Some(axis) => self.shell_pan_end(axis, &touch),
+                match (&touch.axis, &touch.target) {
+                    (None, _) => self.shell_tap(touch.last),
+                    (Some(Axis::Vertical), _) if self.shell.view == View::Home => self.home_drag_end(touch.velocity.velocity()),
+                    (Some(_), _) if self.shell.view == View::Home => {}
+                    (Some(_), Target::Tile(window)) => self.toss_release(window, touch.velocity.velocity()),
+                    (Some(axis), Target::Empty) => self.shell_pan_end(*axis, &touch),
                 }
             }
-            TouchEvent::Cancel => self.shell_touch = None,
+            TouchEvent::Cancel => {
+                if let Some(ShellTouch { target: Target::Tile(window), axis: Some(_), .. }) = self.shell_touch.take() {
+                    self.toss_release(&window, 0.0);
+                }
+            }
             _ => {}
+        }
+    }
+
+    fn overview_target(&self, pos: Point<f64, Logical>) -> Target {
+        if self.shell.view != View::Overview {
+            return Target::Empty;
+        }
+        match self.overview_tiles().into_iter().find(|(_, r)| r.contains(pos)) {
+            Some((window, _)) => Target::Tile(window),
+            None => Target::Empty,
         }
     }
 
@@ -121,6 +184,95 @@ impl Subline {
         }
         self.motion_mut(axis).release(velocity, Instant::now(), omega);
         self.relayout();
+    }
+
+    fn toss_hold(&mut self, window: &Window, y: f64) {
+        let tossed = &mut self.overview.tossed;
+        if !tossed.iter().any(|t| &t.window == window) {
+            tossed.push(Toss { window: window.clone(), y: Slide::at(0.0), back_at: None });
+        }
+        if let Some(toss) = tossed.iter_mut().find(|t| &t.window == window) {
+            toss.y.hold(y);
+            toss.back_at = None;
+        }
+    }
+
+    /// Up past a third of the tile, or flicked up, asks the app to close (7장); anything else
+    /// springs back.
+    fn toss_release(&mut self, window: &Window, velocity: f64) {
+        let now = Instant::now();
+        let omega = self.recognizer.config.spring_omega;
+        let flick = velocity < 0.0 && self.mm_per_s(velocity) > self.recognizer.config.edge_flick_mm_s;
+        let (Some(view), Some(rect)) = (self.view(), self.tile_rect(window)) else { return };
+        let Some(toss) = self.overview.tossed.iter_mut().find(|t| &t.window == window) else { return };
+        let y = toss.y.value(now);
+        if y < 0.0 && (y < -rect.size.h / 3.0 || flick) {
+            // Off the top of the screen, from where the tile is now.
+            let gone = view.loc.y as f64 - (rect.loc.y + rect.size.h);
+            toss.y.go(gone, velocity.min(0.0), now, omega);
+            toss.back_at = Some(now + CLOSE_WAIT);
+            self.wake_at(now + CLOSE_WAIT);
+            window.toplevel().unwrap().send_close();
+            self.haptic("tick");
+        } else {
+            toss.y.go(0.0, velocity, now, omega);
+        }
+        self.request_redraw();
+    }
+
+    /// The vertical offset and opacity of a tile lifted off the ribbon.
+    pub fn toss_offset(&self, window: &Window, now: Instant) -> (f64, f32) {
+        let Some(toss) = self.overview.tossed.iter().find(|t| &t.window == window) else { return (0.0, 1.0) };
+        let y = toss.y.value(now);
+        let h = self.tile_rect(window).map_or(1.0, |r| r.size.h.max(1.0));
+        (y, (1.0 - TOSS_FADE * (-y / h).clamp(0.0, 1.0)) as f32)
+    }
+
+    pub fn overview_tick(&mut self, now: Instant) {
+        let omega = self.recognizer.config.spring_omega;
+        let held = match &self.shell_touch {
+            Some(ShellTouch { target: Target::Tile(w), axis: Some(_), .. }) => Some(w.clone()),
+            _ => None,
+        };
+        let windows: Vec<Window> = self.ribbon.windows().cloned().collect();
+        self.overview.tossed.retain_mut(|toss| {
+            if !windows.contains(&toss.window) {
+                return false;
+            }
+            if toss.back_at.is_some_and(|at| at <= now) {
+                toss.back_at = None;
+                toss.y.go(0.0, 0.0, now, omega);
+            }
+            let settled = toss.y.settled(now, crate::motion::SETTLED_PX);
+            held.as_ref() == Some(&toss.window) || toss.back_at.is_some() || !(settled && toss.y.target == 0.0)
+        });
+    }
+
+    pub fn overview_animating(&self) -> bool {
+        self.overview.tossed.iter().any(|t| t.y.motion.is_moving() || t.back_at.is_some())
+    }
+
+    /// Each window on screen as the camera shows it (content only, no shadows), front to back.
+    fn overview_tiles(&self) -> Vec<(Window, Rectangle<f64, Logical>)> {
+        let now = Instant::now();
+        self.space
+            .elements()
+            .rev()
+            .filter_map(|w| {
+                let mut rect = self.tile_rect(w)?;
+                rect.loc.y += self.toss_offset(w, now).0;
+                Some((w.clone(), rect))
+            })
+            .collect()
+    }
+
+    /// Where the camera shows `window`'s content, on the ribbon (not lifted off it).
+    fn tile_rect(&self, window: &Window) -> Option<Rectangle<f64, Logical>> {
+        let view = self.view()?;
+        let geometry = self.space.element_geometry(window)?.to_f64();
+        let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
+        let zoom = self.camera.zoom(Instant::now());
+        Some(Rectangle::new(center + (geometry.loc - center).upscale(zoom), geometry.size.upscale(zoom)))
     }
 
     fn window_under_camera(&self, pos: Point<f64, Logical>) -> Option<smithay::desktop::Window> {

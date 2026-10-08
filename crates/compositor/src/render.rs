@@ -129,9 +129,10 @@ impl Subline {
         for window in windows {
             // The space places a window's content; its surfaces start before that by any shadow.
             let Some(loc) = self.space.element_location(&window).map(|l| l - window.geometry().loc) else { continue };
-            let target: Point<f64, Logical> = center + (loc.to_f64() - center).upscale(zoom);
+            let (lift, fade) = self.toss_offset(&window, now);
+            let target: Point<f64, Logical> = center + (loc.to_f64() - center).upscale(zoom) + Point::from((0.0, lift));
             let origin = target.to_physical_precise_round(scale);
-            for element in window.render_elements::<WaylandSurfaceRenderElement<R>>(renderer, origin, scale, alpha) {
+            for element in window.render_elements::<WaylandSurfaceRenderElement<R>>(renderer, origin, scale, alpha * fade) {
                 elements.push(ShellElement::Window(RescaleRenderElement::from_element(element, origin, zoom)));
             }
         }

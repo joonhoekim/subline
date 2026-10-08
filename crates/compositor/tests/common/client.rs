@@ -55,6 +55,8 @@ pub struct TouchLog {
 /// A solid-color xdg toplevel on its own thread; it redraws at every configured size.
 pub struct TestWindow {
     pub drawn_width: Arc<AtomicU32>,
+    /// The compositor asked it to close; it does, like an app with nothing to save.
+    pub closed: Arc<AtomicBool>,
     pub touch: Arc<TouchLog>,
     pub text: Arc<TextLog>,
     stop: Arc<AtomicBool>,
@@ -83,9 +85,11 @@ impl TestWindow {
         let touch = Arc::new(TouchLog::default());
         let text = Arc::new(TextLog::default());
         let stop = Arc::new(AtomicBool::new(false));
-        let (app_id, width, log, text2, stop2) = (app_id.to_owned(), drawn_width.clone(), touch.clone(), text.clone(), stop.clone());
-        let thread = std::thread::spawn(move || run(stream, &app_id, color, shadow, typing, width, log, text2, stop2));
-        Self { drawn_width, touch, text, stop, thread: Some(thread) }
+        let closed = Arc::new(AtomicBool::new(false));
+        let (app_id, width, log, text2, stop2, closed2) =
+            (app_id.to_owned(), drawn_width.clone(), touch.clone(), text.clone(), stop.clone(), closed.clone());
+        let thread = std::thread::spawn(move || run(stream, &app_id, color, shadow, typing, width, log, text2, stop2, closed2));
+        Self { drawn_width, closed, touch, text, stop, thread: Some(thread) }
     }
 }
 
@@ -114,6 +118,7 @@ struct State {
     color: u32,
     shadow: i32,
     drawn_width: Arc<AtomicU32>,
+    closed: Arc<AtomicBool>,
 }
 
 fn run(
@@ -126,6 +131,7 @@ fn run(
     touch: Arc<TouchLog>,
     text: Arc<TextLog>,
     stop: Arc<AtomicBool>,
+    closed: Arc<AtomicBool>,
 ) {
     let conn = Connection::from_socket(stream).unwrap();
     let (globals, mut queue) = registry_queue_init::<State>(&conn).unwrap();
@@ -152,12 +158,13 @@ fn run(
         color,
         shadow,
         drawn_width,
+        closed,
     };
     let manager: Option<ZwpTextInputManagerV3> = globals.bind(&qh, 1..=1, TextInputData).ok();
     if let (true, Some(manager), Some(seat)) = (typing, manager, state.seat.seats().next()) {
         state.text_input = Some(manager.get_text_input(&seat, &qh, TextInputData));
     }
-    while !stop.load(Ordering::Relaxed) {
+    while !stop.load(Ordering::Relaxed) && !state.closed.load(Ordering::Relaxed) {
         queue.flush().unwrap();
         if let Some(guard) = queue.prepare_read() {
             let mut pfd = libc::pollfd { fd: guard.connection_fd().as_raw_fd(), events: libc::POLLIN, revents: 0 };
@@ -196,7 +203,9 @@ impl State {
 }
 
 impl WindowHandler for State {
-    fn request_close(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &Window) {}
+    fn request_close(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &Window) {
+        self.closed.store(true, Ordering::Relaxed);
+    }
 
     fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &Window, configure: WindowConfigure, _: u32) {
         let width = configure.new_size.0.map_or(256, |v| v.get());

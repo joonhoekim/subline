@@ -26,7 +26,7 @@ use zbus::zvariant::{OwnedValue, Value};
 use crate::{
     icons::Icon,
     ipc::ipc_window,
-    motion::Motion,
+    motion::{Motion, Slide},
     render::ShellElement,
     shell::PanelKind,
     state::Subline,
@@ -82,38 +82,6 @@ const COUNT_BG: [u8; 4] = [53, 132, 228, 255];
 pub enum Message {
     Notify(Note),
     Close(u32),
-}
-
-/// A value that springs to a target and can be held by a finger on the way.
-#[derive(Debug, Default, Clone, Copy)]
-struct Slide {
-    target: f64,
-    motion: Motion,
-}
-
-impl Slide {
-    fn at(target: f64) -> Self {
-        Self { target, motion: Motion::Still }
-    }
-
-    fn value(&self, now: Instant) -> f64 {
-        self.target + self.motion.value(now)
-    }
-
-    fn hold(&mut self, value: f64) {
-        self.motion = Motion::Drag { offset: value - self.target };
-    }
-
-    fn go(&mut self, target: f64, velocity: f64, now: Instant, omega: f64) {
-        let value = self.value(now);
-        self.target = target;
-        self.motion = Motion::Drag { offset: value - target };
-        self.motion.release(velocity, now, omega);
-    }
-
-    fn settled(&mut self, now: Instant, within: f64) -> bool {
-        !self.motion.tick(now, within)
-    }
 }
 
 pub struct Note {
@@ -450,7 +418,7 @@ impl Subline {
         self.request_redraw();
     }
 
-    fn wake_at(&self, at: Instant) {
+    pub fn wake_at(&self, at: Instant) {
         let _ = self.loop_handle.insert_source(Timer::from_deadline(at), |_, _, state| {
             state.request_redraw();
             TimeoutAction::Drop
@@ -981,7 +949,7 @@ impl Subline {
         note.x.go(target, velocity, now, omega);
     }
 
-    fn mm_per_s(&self, px_per_s: f64) -> f64 {
+    pub fn mm_per_s(&self, px_per_s: f64) -> f64 {
         px_per_s.abs() / self.mm(1.0)
     }
 
