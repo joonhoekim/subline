@@ -13,9 +13,14 @@ use smithay::{
 };
 use std::time::Duration;
 
-use subline_gesture::TouchEvent;
+use subline_gesture::{Output, TouchEvent};
+use subline_ipc::View;
 
 use crate::{action::lookup, state::Subline};
+
+const BTN_LEFT: u32 = 0x110;
+/// The pointer acting as a finger, apart from the touchscreen's slots.
+const POINTER_SLOT: u32 = u32::MAX;
 
 #[derive(Debug, Clone, Copy)]
 pub struct KeyRepeat {
@@ -39,7 +44,11 @@ impl Subline {
                 let Some(pos) = self.output_position(&event) else {
                     return;
                 };
-                let under = self.surface_under(pos);
+                if self.shell_pointer {
+                    self.pointer_as_touch(event.time().micros(), ButtonState::Pressed, pos);
+                }
+                // Over the overview and home, what is under the pointer is the shell's.
+                let under = if self.shell.view == View::Ribbon { self.surface_under(pos) } else { None };
                 let pointer = self.seat.get_pointer().unwrap();
                 pointer.motion(
                     self,
@@ -51,7 +60,13 @@ impl Subline {
             InputEvent::PointerButton { event } => {
                 let pointer = self.seat.get_pointer().unwrap();
                 tracing::debug!(state = ?event.state(), at = ?pointer.current_location(), "pointer button");
-                if event.state() == ButtonState::Pressed && !pointer.is_grabbed() {
+                let pressed = event.state() == ButtonState::Pressed;
+                let shell = pressed && self.shell.view != View::Ribbon && self.greeter.is_none();
+                if event.button_code() == BTN_LEFT && (shell || self.shell_pointer) {
+                    self.pointer_as_touch(event.time().micros(), event.state(), pointer.current_location());
+                    return;
+                }
+                if pressed && !pointer.is_grabbed() {
                     self.compose_flush();
                     self.focus_at(pointer.current_location());
                 }
@@ -273,6 +288,19 @@ impl Subline {
         let output = self.space.outputs().next()?;
         let geo = self.space.output_geometry(output)?;
         Some(geo.loc.to_f64() + Point::from((x * geo.size.w as f64, y * geo.size.h as f64)))
+    }
+
+    /// The left button on the overview or home acts as a finger: a click is a tap, a drag a drag.
+    fn pointer_as_touch(&mut self, t_us: u64, state: ButtonState, pos: Point<f64, Logical>) {
+        let Some(view) = self.view() else { return };
+        let (x, y) = ((pos.x - view.loc.x as f64) / view.size.w as f64, (pos.y - view.loc.y as f64) / view.size.h as f64);
+        let event = match (state, self.shell_pointer) {
+            (ButtonState::Pressed, false) => TouchEvent::Down { slot: POINTER_SLOT, x, y },
+            (ButtonState::Pressed, true) => TouchEvent::Motion { slot: POINTER_SLOT, x, y },
+            (ButtonState::Released, _) => TouchEvent::Up { slot: POINTER_SLOT },
+        };
+        self.shell_pointer = state == ButtonState::Pressed;
+        self.handle_outputs(t_us, vec![Output::Forward(event)]);
     }
 
     fn focus_at(&mut self, pos: Point<f64, Logical>) {

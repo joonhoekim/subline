@@ -1,14 +1,16 @@
 use std::time::{Duration, Instant};
 
 use smithay::{
+    backend::renderer::{ImportAll, ImportMem, Renderer},
     desktop::Window,
-    utils::{Logical, Point, Rectangle},
+    utils::{Logical, Point, Rectangle, Size},
 };
 use subline_gesture::{Axis, TouchEvent, VelocityTracker, projected, rubber_band};
 use subline_ipc::View;
 
 use crate::{
     motion::{Motion, Slide},
+    render::{OVERVIEW_ZOOM, ShellElement},
     state::Subline,
 };
 
@@ -19,6 +21,15 @@ const CLOSE_WAIT: Duration = Duration::from_millis(800);
 const PULL_DOWN_MM: f64 = 4.0;
 /// A tile thrown all the way up is this faint [잠정].
 const TOSS_FADE: f64 = 0.5;
+/// The close button drawn on a tile, and its gap from the tile's corner.
+const CLOSE_D: i32 = 24;
+const CLOSE_INSET: i32 = 6;
+/// The least a button takes for a finger, whatever is drawn [잠정].
+const TARGET_MM: f64 = 9.0;
+const CLOSE_FONT: f32 = 18.0;
+const WHITE: [u8; 4] = [235, 235, 235, 255];
+// Premultiplied.
+const BUTTON_BG: [u8; 4] = [24, 24, 26, 220];
 
 /// One finger on the overview or home, which belongs to the shell there (7장).
 #[derive(Debug, Clone)]
@@ -37,6 +48,7 @@ pub struct ShellTouch {
 enum Target {
     Empty,
     Tile(Window),
+    TileClose(Window),
 }
 
 /// A tile lifted off the ribbon: held by a finger, thrown up, or springing back. `y` is in
@@ -72,9 +84,10 @@ impl Subline {
                 if touch.axis.is_none() && d.x.hypot(d.y) > self.mm(self.recognizer.config.move_threshold_mm) {
                     let axis = if d.x.abs() >= d.y.abs() { Axis::Horizontal } else { Axis::Vertical };
                     touch.axis = Some(axis);
-                    if axis == Axis::Horizontal {
-                        touch.target = Target::Empty;
-                    }
+                    touch.target = match touch.target {
+                        Target::Tile(w) | Target::TileClose(w) if axis == Axis::Vertical => Target::Tile(w),
+                        _ => Target::Empty,
+                    };
                     if home {
                         touch.base = self.home_drag_begin();
                     } else if let Target::Tile(window) = &touch.target {
@@ -110,11 +123,11 @@ impl Subline {
             TouchEvent::Up { slot } => {
                 let Some(touch) = self.shell_touch.take().filter(|t| t.slot == slot) else { return };
                 match (&touch.axis, &touch.target) {
-                    (None, _) => self.shell_tap(touch.last),
+                    (None, _) => self.shell_tap(touch.last, touch.target),
                     (Some(Axis::Vertical), _) if self.shell.view == View::Home => self.home_drag_end(touch.velocity.velocity()),
                     (Some(_), _) if self.shell.view == View::Home => {}
                     (Some(_), Target::Tile(window)) => self.toss_release(window, touch.velocity.velocity()),
-                    (Some(axis), Target::Empty) => self.shell_pan_end(*axis, &touch),
+                    (Some(axis), _) => self.shell_pan_end(*axis, &touch),
                 }
             }
             TouchEvent::Cancel => {
@@ -130,17 +143,26 @@ impl Subline {
         if self.shell.view != View::Overview {
             return Target::Empty;
         }
-        match self.overview_tiles().into_iter().find(|(_, r)| r.contains(pos)) {
+        let tiles = self.overview_tiles();
+        if let Some((window, _)) = tiles.iter().find(|(_, r)| self.tile_close(*r).1.contains(pos)) {
+            return Target::TileClose(window.clone());
+        }
+        match tiles.into_iter().find(|(_, r)| r.contains(pos)) {
             Some((window, _)) => Target::Tile(window),
             None => Target::Empty,
         }
     }
 
-    fn shell_tap(&mut self, pos: Point<f64, Logical>) {
-        if self.shell.view == View::Overview
-            && let Some(window) = self.window_under_camera(pos)
-        {
-            self.ribbon.focus_window(&window);
+    fn shell_tap(&mut self, pos: Point<f64, Logical>, target: Target) {
+        match target {
+            Target::TileClose(window) => {
+                window.toplevel().unwrap().send_close();
+                return;
+            }
+            Target::Tile(window) => {
+                self.ribbon.focus_window(&window);
+            }
+            Target::Empty => {}
         }
         if self.shell.view == View::Home {
             if let Some(app) = self.home_app_at(pos) {
@@ -275,12 +297,58 @@ impl Subline {
         Some(Rectangle::new(center + (geometry.loc - center).upscale(zoom), geometry.size.upscale(zoom)))
     }
 
-    fn window_under_camera(&self, pos: Point<f64, Logical>) -> Option<smithay::desktop::Window> {
-        let view = self.view()?;
-        let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
-        let world = center + (pos - center).downscale(self.camera.zoom(Instant::now()));
-        self.window_at(world)
+    /// A tile's close button: the circle drawn in its top right corner, and what a finger may
+    /// touch for it.
+    fn tile_close(&self, tile: Rectangle<f64, Logical>) -> (Rectangle<f64, Logical>, Rectangle<f64, Logical>) {
+        let d = CLOSE_D as f64;
+        let circle = Rectangle::new(
+            (tile.loc.x + tile.size.w - CLOSE_INSET as f64 - d, tile.loc.y + CLOSE_INSET as f64).into(),
+            (d, d).into(),
+        );
+        (circle, around(circle, self.mm(TARGET_MM)))
     }
+
+    /// How much of the overview's own marks show: they come in as the camera pulls back.
+    fn overview_alpha(&self) -> f32 {
+        let now = self.frame;
+        let zoom = self.camera.zoom(now);
+        (((1.0 - zoom) / (1.0 - OVERVIEW_ZOOM)).clamp(0.0, 1.0) * self.camera.presence(now)) as f32
+    }
+
+    /// The overview's marks over the tiles, front to back.
+    pub fn overview_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    where
+        R: Renderer + ImportAll + ImportMem,
+        R::TextureId: Clone + Send + 'static,
+    {
+        let alpha = self.overview_alpha();
+        let Some(view) = self.view() else { return Vec::new() };
+        if alpha < 0.01 {
+            return Vec::new();
+        }
+        let screen = view.to_f64();
+        let mut elements = Vec::new();
+        for (window, tile) in self.overview_tiles() {
+            if !tile.overlaps(screen) {
+                continue;
+            }
+            let fade = alpha * self.toss_offset(&window, self.frame).1;
+            let circle = self.tile_close(tile).0.to_i32_round();
+            let cross = self.paint.label("×", CLOSE_FONT, WHITE, scale);
+            let loc = circle.loc + Point::from(((circle.size.w - cross.size.w) / 2, (circle.size.h - cross.size.h) / 2));
+            elements.extend(cross.element(renderer, loc, scale, fade).map(ShellElement::Memory));
+            let disc = self.paint.rounded(circle.size, CLOSE_D / 2, BUTTON_BG, scale);
+            elements.extend(disc.element(renderer, circle.loc, scale, fade).map(ShellElement::Memory));
+        }
+        elements
+    }
+}
+
+/// `rect` grown evenly to at least `side` square.
+fn around(rect: Rectangle<f64, Logical>, side: f64) -> Rectangle<f64, Logical> {
+    let size: Size<f64, Logical> = (rect.size.w.max(side), rect.size.h.max(side)).into();
+    let center = rect.loc + rect.size.downscale(2.0).to_point();
+    Rectangle::new(center - size.downscale(2.0).to_point(), size)
 }
 
 fn along(axis: Axis, d: Point<f64, Logical>) -> f64 {

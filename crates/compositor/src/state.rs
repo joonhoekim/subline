@@ -96,6 +96,8 @@ pub struct Subline {
     pub shell: Shell,
     pub camera: Camera,
     pub shell_touch: Option<crate::overview::ShellTouch>,
+    /// The left button is down on the overview or home, standing in for a finger.
+    pub shell_pointer: bool,
     pub overview: crate::overview::Overview,
     pub dock: crate::dock::Dock,
     pub strip: crate::strip::Strip,
@@ -196,6 +198,7 @@ impl Subline {
             shell: Shell::default(),
             camera: Camera::default(),
             shell_touch: None,
+            shell_pointer: false,
             overview: Default::default(),
             dock: Default::default(),
             strip: Default::default(),

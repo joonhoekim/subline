@@ -79,7 +79,7 @@ impl Subline {
         self.handle_outputs(t_us, outputs);
     }
 
-    fn handle_outputs(&mut self, t_us: u64, outputs: Vec<Output>) {
+    pub fn handle_outputs(&mut self, t_us: u64, outputs: Vec<Output>) {
         // The login screen has the keyboard and its rows, no shell gestures.
         if self.greeter.is_some() {
             for output in outputs {

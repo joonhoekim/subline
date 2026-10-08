@@ -143,6 +143,19 @@ fn throwing_a_tile_up_closes_its_window() {
 }
 
 #[test]
+fn tapping_a_tiles_close_button_closes_it() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let windows = three_columns(&compositor);
+    enter_overview(&compositor);
+    // c's tile is 608x368 at the center; its button's middle is 18 px in from the top right.
+    compositor.replay_finger(&[(0, 1046.0 / 1520.0, 316.0 / 952.0)]);
+    wait_for("c to close", || (!apps(&compositor).contains(&"test.c".to_owned())).then_some(()));
+    assert!(windows[2].closed.load(Ordering::Relaxed));
+    assert!(!windows[1].closed.load(Ordering::Relaxed));
+    assert_eq!(compositor.state().view, View::Overview, "closing stays in the overview");
+}
+
+#[test]
 fn pulling_a_tile_down_springs_back() {
     let compositor = Compositor::start_rotated("1520x952", 0);
     let windows = three_columns(&compositor);
