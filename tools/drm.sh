@@ -1,8 +1,9 @@
 #!/bin/sh
-# subline alone on the device (P5): GNOME down, seatd up, subline on KMS.
+# subline alone on the device without logging in, for quick iterations (P5): the display manager
+# (greetd or GDM) down, seatd up, subline on KMS. The real session comes from greetd (tools/session).
 #   tools/drm.sh start [rotation] [command ...]       stop GDM, start seatd, run subline with commands
 #   tools/drm.sh restart [rotation] [command ...]     run a new subline in the same session
-#   tools/drm.sh stop                                 stop subline and seatd, start GDM again
+#   tools/drm.sh stop                                 stop subline and seatd, start the display manager
 # Logs go to $LOG_DIR (default /tmp/subline-drm). Run it over ssh: the screen goes dark while GNOME
 # stops, and `stop` brings GNOME back if subline leaves the display unusable.
 set -eu
@@ -14,7 +15,7 @@ case "${1:-}" in
 start)
     rotation=${2:-0}
     shift $(( $# < 2 ? $# : 2 ))
-    sudo systemctl stop gdm
+    sudo systemctl stop greetd gdm
     sleep 2
     sudo sh -c "/usr/sbin/seatd -g $(id -gn) > '$LOG_DIR/seatd.log' 2>&1 & echo \$! > '$LOG_DIR/seatd.pid'"
     sleep 1
@@ -45,8 +46,9 @@ stop)
     sleep 1
     [ -f "$LOG_DIR/seatd.pid" ] && sudo kill "$(cat "$LOG_DIR/seatd.pid")" 2>/dev/null || true
     rm -f "$LOG_DIR/subline.pid" "$LOG_DIR/seatd.pid"
-    sudo systemctl start gdm
-    echo "GNOME (GDM) started"
+    dm=$(systemctl is-enabled greetd >/dev/null 2>&1 && echo greetd || echo gdm)
+    sudo systemctl start "$dm"
+    echo "$dm started"
     ;;
 *)
     sed -n '2,6p' "$0"; exit 2

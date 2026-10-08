@@ -30,7 +30,19 @@ impl Drop for IpcServer {
 
 impl IpcServer {
     pub fn start(handle: &LoopHandle<'static, Subline>, wayland_socket: &str) -> std::io::Result<Self> {
-        let path = subline_ipc::socket_dir().join(format!("subline.{wayland_socket}.{}.sock", std::process::id()));
+        let dir = subline_ipc::socket_dir();
+        // Sockets left by sessions that were killed: the pid in the name is gone.
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let pid = name.strip_prefix("subline.").and_then(|n| n.strip_suffix(".sock")).and_then(|n| n.rsplit('.').next());
+            if let Some(pid) = pid
+                && pid.parse::<u32>().is_ok()
+                && !std::path::Path::new("/proc").join(pid).exists()
+            {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+        let path = dir.join(format!("subline.{wayland_socket}.{}.sock", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let listener = UnixListener::bind(&path)?;
         listener.set_nonblocking(true)?;

@@ -12,6 +12,14 @@ case "${1:-}" in
     sudo install -m 644 "$here/subline.desktop" /usr/share/wayland-sessions/subline.desktop
     [ -f /etc/greetd/config.toml.dist ] || sudo cp /etc/greetd/config.toml /etc/greetd/config.toml.dist
     sudo install -m 644 "$here/greetd.toml" /etc/greetd/config.toml
+    # The greeter needs no sound, and a second PipeWire holding the audio DSP next to the user's
+    # risks stalling it (Y705 ADSP): mask the audio units for the greeter user only.
+    home=$(getent passwd _greetd | cut -d: -f6)
+    sudo -u _greetd mkdir -p "$home/.config/systemd/user"
+    for unit in pipewire.service pipewire.socket pipewire-pulse.service pipewire-pulse.socket \
+        wireplumber.service filter-chain.service; do
+        sudo -u _greetd ln -sf /dev/null "$home/.config/systemd/user/$unit"
+    done
     echo "installed; 'enable' switches the boot display manager to greetd"
     ;;
 enable)
