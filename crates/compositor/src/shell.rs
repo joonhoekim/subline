@@ -3,7 +3,10 @@ use std::time::Instant;
 use subline_gesture::EdgeOutcome;
 use subline_ipc::{Action, View};
 
-use crate::{motion::Motion, state::Subline};
+use crate::{
+    motion::Slide,
+    state::Subline,
+};
 
 /// A pull from the top left this long reaches the overview (5장) [잠정].
 const LEFT_PULL_MM: f64 = 30.0;
@@ -43,23 +46,22 @@ pub struct Panel {
     pub kind: Option<PanelKind>,
     /// A finger on the open panel: slot, where it landed, the reveal then, and whether it moved.
     pub slot: Option<(u32, smithay::utils::Point<f64, smithay::utils::Logical>, f64, bool)>,
-    target: f64,
-    motion: Motion,
+    reveal: Slide,
 }
 
 impl Default for Panel {
     fn default() -> Self {
-        Self { kind: None, slot: None, target: 0.0, motion: Motion::Still }
+        Self { kind: None, slot: None, reveal: Slide::at(0.0) }
     }
 }
 
 impl Panel {
     pub fn reveal(&self, now: Instant) -> f64 {
-        (self.target + self.motion.value(now)).max(0.0)
+        self.reveal.value(now).max(0.0)
     }
 
     pub fn is_open(&self, kind: PanelKind) -> bool {
-        self.kind == Some(kind) && self.target == 1.0
+        self.kind == Some(kind) && self.reveal.target == 1.0
     }
 
     /// Shown at all, open or on its way.
@@ -68,28 +70,28 @@ impl Panel {
     }
 
     pub fn is_moving(&self) -> bool {
-        self.motion.is_moving()
+        self.reveal.motion.is_moving()
     }
 
     pub fn drag(&mut self, kind: PanelKind, reveal: f64) {
         if self.kind != Some(kind) {
-            self.target = 0.0;
+            self.reveal = Slide::at(0.0);
         }
         self.kind = Some(kind);
-        self.motion = Motion::Drag { offset: reveal - self.target };
+        self.reveal.hold(reveal);
     }
 
     pub fn settle(&mut self, kind: PanelKind, open: bool, now: Instant, omega: f64) {
-        let reveal = if self.kind == Some(kind) { self.reveal(now) } else { 0.0 };
+        if self.kind != Some(kind) {
+            self.reveal = Slide::at(0.0);
+        }
         self.kind = Some(kind);
-        self.target = if open { 1.0 } else { 0.0 };
-        self.motion = Motion::Drag { offset: reveal - self.target };
-        self.motion.release(0.0, now, omega);
+        self.reveal.go(if open { 1.0 } else { 0.0 }, 0.0, now, omega);
     }
 
     pub fn tick(&mut self, now: Instant) -> bool {
-        let moving = self.motion.tick(now, 0.001);
-        if !moving && self.target == 0.0 {
+        let moving = !self.reveal.settled(now, 0.001);
+        if !moving && self.reveal.target == 0.0 {
             self.kind = None;
         }
         moving
