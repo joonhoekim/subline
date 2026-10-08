@@ -25,7 +25,9 @@
   GNOME이 Super 조합을 가로채므로 winit에서는 단축키의 Super(와 Super+Alt) 자리를 Alt가 대신한다(`Alt+←`, `Alt+R`).
   GNOME 세션이 로그아웃돼 있으면 winit이 `NoCompositor`로 실패한다. 키보드 시험에는 사람이 BT 키보드를 붙인다.
 - Smithay에 의존하지 않는 크레이트(gesture, hangul, osk-layout, config)는 백엔드 없이 `cargo test`로 검증한다.
-- DRM/KMS 단독 실행(P5)은 GNOME을 내리고 tty에서 한다. 화면이 안 돌아오면 ssh로 복구한다.
+- DRM/KMS 단독 실행(P5)은 `tools/drm.sh start [회전] [명령...]`으로 한다. GDM을 내리고 seatd를 띄운 뒤 `subline --drm`을 실행한다.
+  끝나면 `tools/drm.sh stop`으로 GNOME을 되살린다. 화면이 안 돌아오면 ssh로 같은 명령을 쓴다. 기기에서는 Ctrl+Alt+Backspace로 나간다.
+  GDM을 내리기 전에 nautice 소리가 끝났는지 확인한다(재생 중 세션이 바뀌면 오디오가 멈출 수 있다).
 - 참고 레포는 `external/`에 있다([external/README.md](external/README.md)). 기기·커널 배경 자료는 `~/y705`(y705 레포의 읽기 전용 사본.
   Windows PC의 y705에는 푸시 안 한 커밋이 많아서 GitHub가 아니라 PC에서 `git push baldur:y705 HEAD:main`으로 갱신한다)의 `AGENTS.md`, `y705-hardware-status.md`, `y705-mainline-plan.md`를 본다.
 - 태블릿은 시험 커널로 돌기 때문에 갑자기 재부팅될 수 있다. 커밋을 자주 하고, 단계가 끝나면 푸시한다.
