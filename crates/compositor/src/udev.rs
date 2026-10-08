@@ -122,7 +122,7 @@ pub fn init(
     output.change_current_state(Some(output_mode), Some(transform), Some(Scale::Fractional(scale)), Some((0, 0).into()));
     output.set_preferred(output_mode);
     state.space.map_output(&output, (0, 0));
-    state.touch_rotation = rotation;
+    state.rotation.current = rotation;
     state.haptics = crate::haptics::Haptics::open();
     state.relayout();
 
@@ -157,7 +157,7 @@ pub fn init(
         turn: None,
         turn_program,
     }));
-    state.can_turn = true;
+    state.rotation.can_animate = true;
     let handle = event_loop.handle();
 
     let b = backend.clone();
@@ -255,7 +255,7 @@ fn render(b: &Rc<RefCell<Backend>>, state: &mut Subline) {
     state.tick_motion();
     let scale = backend.output.current_scale().fractional_scale();
     let Backend { compositor, renderer, output, turn, turn_program, .. } = &mut *backend;
-    if let Some(rotation) = state.rotation_request.take() {
+    if let Some(rotation) = state.rotation.request.take() {
         match Turn::capture(renderer, state, output, scale, rotation) {
             Ok(capture) => *turn = Some(capture),
             Err(err) => tracing::warn!(?err, "rotation capture"),
@@ -273,7 +273,7 @@ fn render(b: &Rc<RefCell<Backend>>, state: &mut Subline) {
     if turn.as_ref().is_some_and(|t| t.is_done(now)) {
         *turn = None;
     }
-    state.rotating = turn.is_some();
+    state.rotation.turning = turn.is_some();
     let size = state.space.output_geometry(output).map_or_else(Default::default, |g| g.size);
     let shell = state.render_elements(renderer, scale);
     let elements: Vec<DrmElement> = match turn.as_mut().map(|t| t.elements(renderer, turn_program, size, scale, &shell, now)) {
@@ -311,7 +311,7 @@ fn render(b: &Rc<RefCell<Backend>>, state: &mut Subline) {
     let _ = state.display_handle.flush_clients();
 
     // A spring that moved less than a pixel this frame still has frames to go.
-    if !queued && (state.is_animating() || state.rotating) && !backend.retry {
+    if !queued && (state.is_animating() || state.rotation.turning) && !backend.retry {
         backend.retry = true;
         drop(backend);
         let b = b.clone();

@@ -95,7 +95,7 @@ fn bezier(x1: f64, y1: f64, x2: f64, y2: f64, x: f64) -> f64 {
 }
 
 impl Turn {
-    /// Captures the screen as it stands, before the output turns from `state.touch_rotation` to `to`.
+    /// Captures the screen as it stands, before the output turns from `state.rotation.current` to `to`.
     pub fn capture(
         renderer: &mut GlesRenderer,
         state: &mut Subline,
@@ -112,7 +112,7 @@ impl Turn {
             let mut damage = OutputDamageTracker::new(old_size, scale, Transform::Normal);
             damage.render_output(renderer, &mut target, 0, &elements, CLEAR).map_err(|_| GlesError::FramebufferBindingError)?;
         }
-        let mut degrees = (state.touch_rotation.degrees() - to.degrees()) as f64;
+        let mut degrees = (state.rotation.current.degrees() - to.degrees()) as f64;
         if degrees > 180.0 {
             degrees -= 360.0;
         } else if degrees <= -180.0 {

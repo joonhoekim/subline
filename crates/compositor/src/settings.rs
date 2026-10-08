@@ -88,7 +88,7 @@ impl Subline {
         config.edge_flick_mm_s = s.number("gesture.flick_mm_s");
         config.keyboard_edge_from = s.number("gesture.keyboard_edge_from");
         config.keyboard_mm = s.number("gesture.keyboard_mm");
-        self.animate_rotation = self.can_turn && s.choice("display.rotation_animation") == "turn";
+        self.rotation.animate = self.rotation.can_animate && s.choice("display.rotation_animation") == "turn";
         if !self.nested {
             self.mod_key = if s.choice("keys.mod") == "alt" { crate::action::ModKey::Alt } else { crate::action::ModKey::Super };
         }

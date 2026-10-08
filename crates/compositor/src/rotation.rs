@@ -47,6 +47,25 @@ impl Rotation {
     }
 }
 
+/// How the screen is turned and what is turning it (11장).
+#[derive(Debug, Default)]
+pub struct Turning {
+    /// The rotation in effect, for touch and the output alike.
+    pub current: Rotation,
+    /// Auto-rotate is held (control center's rotation lock).
+    pub lock: bool,
+    /// The accelerometer's latest orientation.
+    pub sensor: Option<Rotation>,
+    /// The backend animates rotation: `set_rotation` leaves the turn to it.
+    pub animate: bool,
+    /// The backend can animate rotation (DRM); the setting decides whether it does.
+    pub can_animate: bool,
+    /// A turn for the backend to capture the screen for and carry out.
+    pub request: Option<Rotation>,
+    /// A rotation animation is on screen; shell gestures wait.
+    pub turning: bool,
+}
+
 /// The orientation named in one line of `monitor-sensor --accel` output.
 fn parse(line: &str) -> Option<Rotation> {
     let rest = line
@@ -100,20 +119,20 @@ pub fn watch(handle: &LoopHandle<'static, Subline>) -> std::io::Result<()> {
 
 impl Subline {
     pub fn sensor_rotation(&mut self, rotation: Rotation) {
-        tracing::debug!(?rotation, locked = self.rotation_lock, "accelerometer");
-        self.sensor = Some(rotation);
-        if !self.rotation_lock {
+        tracing::debug!(?rotation, locked = self.rotation.lock, "accelerometer");
+        self.rotation.sensor = Some(rotation);
+        if !self.rotation.lock {
             self.set_rotation(rotation);
         }
     }
 
     /// Turns to `rotation`, through the backend's animation when it has one (11장).
     pub fn set_rotation(&mut self, rotation: Rotation) {
-        if self.touch_rotation == rotation && self.rotation_request.is_none() {
+        if self.rotation.current == rotation && self.rotation.request.is_none() {
             return;
         }
-        if self.animate_rotation {
-            self.rotation_request = Some(rotation);
+        if self.rotation.animate {
+            self.rotation.request = Some(rotation);
             self.request_redraw();
         } else {
             self.apply_rotation(rotation);
@@ -122,11 +141,11 @@ impl Subline {
 
     pub fn apply_rotation(&mut self, rotation: Rotation) {
         let Some(output) = self.space.outputs().next().cloned() else { return };
-        if self.touch_rotation == rotation && output.current_transform() == rotation.output_transform() {
+        if self.rotation.current == rotation && output.current_transform() == rotation.output_transform() {
             return;
         }
         output.change_current_state(None, Some(rotation.output_transform()), None, None);
-        self.touch_rotation = rotation;
+        self.rotation.current = rotation;
         self.relayout();
     }
 
@@ -139,9 +158,9 @@ impl Subline {
     }
 
     pub fn toggle_rotation_lock(&mut self) {
-        self.rotation_lock = !self.rotation_lock;
-        if !self.rotation_lock
-            && let Some(rotation) = self.sensor
+        self.rotation.lock = !self.rotation.lock;
+        if !self.rotation.lock
+            && let Some(rotation) = self.rotation.sensor
         {
             self.set_rotation(rotation);
         }

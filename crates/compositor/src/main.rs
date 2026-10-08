@@ -83,7 +83,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut event_loop: EventLoop<Subline> = EventLoop::try_new()?;
     let mut state = Subline::new(&mut event_loop, Display::new()?);
     if let Some(rotation) = touch_rotation {
-        state.touch_rotation = rotation;
+        state.rotation.current = rotation;
     }
     match headless {
         Some(size) => headless::init(&mut event_loop, &mut state, size, scale.unwrap_or(1.0)),

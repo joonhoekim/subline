@@ -34,7 +34,7 @@ use subline_gesture::Recognizer;
 
 use crate::{
     action::ModKey,
-    gesture::{Drag, Rotation},
+    gesture::Drag,
     indicator::Indicator,
     shell::Shell,
     ipc::IpcServer,
@@ -72,19 +72,8 @@ pub struct Subline {
     last_focus: Option<(usize, Option<u64>)>,
 
     pub recognizer: Recognizer,
-    pub touch_rotation: Rotation,
-    /// Auto-rotate is held (control center's rotation lock).
-    pub rotation_lock: bool,
-    /// The accelerometer's latest orientation.
-    pub sensor: Option<Rotation>,
-    /// The backend animates rotation: `set_rotation` leaves the turn to it.
-    pub animate_rotation: bool,
-    /// The backend can animate rotation (DRM); the setting decides whether it does.
-    pub can_turn: bool,
+    pub rotation: crate::rotation::Turning,
     pub settings: subline_config::Settings,
-    pub rotation_request: Option<Rotation>,
-    /// A rotation animation is on screen; shell gestures wait (11장).
-    pub rotating: bool,
     /// smithay's winit backend sends no touch frames and scales touch-down y by the window
     /// width (backend/winit/mod.rs), so frames are synthesized and positions taken from pixels.
     pub winit_touch: bool,
@@ -179,14 +168,8 @@ impl Subline {
             ipc: None,
             last_focus: None,
             recognizer: Recognizer::new(Default::default()),
-            touch_rotation: Rotation::Normal,
-            rotation_lock: false,
-            sensor: None,
-            animate_rotation: false,
-            can_turn: false,
+            rotation: Default::default(),
             settings: Default::default(),
-            rotation_request: None,
-            rotating: false,
             winit_touch: false,
             winit_lifted: Vec::new(),
             drag: None,

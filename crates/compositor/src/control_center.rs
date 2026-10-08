@@ -146,7 +146,7 @@ impl Subline {
         if self.cc.screenshot && self.shell.panel.kind.is_none() {
             self.cc.screenshot = false;
             let path = screenshot_path();
-            if self.can_turn {
+            if self.rotation.can_animate {
                 // On the device windows are GPU buffers: the backend reads the next frame back.
                 self.screenshot_request = Some(path);
             } else {
@@ -202,7 +202,7 @@ impl Subline {
         [
             (s.wifi, wifi),
             (s.bluetooth, word(s.bluetooth)),
-            (Some(self.rotation_lock), word(Some(self.rotation_lock))),
+            (Some(self.rotation.lock), word(Some(self.rotation.lock))),
             (Some(self.osk.is_up()), word(Some(self.osk.is_up()))),
             (Some(self.notes.quiet), word(Some(self.notes.quiet))),
             (s.power_saver, word(s.power_saver)),

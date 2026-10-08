@@ -8,8 +8,9 @@ use crate::{
 };
 
 /// How the touch device's native axes sit on the screen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Rotation {
+    #[default]
     Normal,
     Rot90,
     Rot180,
@@ -65,10 +66,10 @@ impl Subline {
     pub fn on_touch(&mut self, t_us: u64, event: TouchEvent) {
         self.request_redraw();
         // Nothing new starts while the screen turns (11장); lifts still go through.
-        if self.rotating && matches!(event, TouchEvent::Down { .. } | TouchEvent::Motion { .. }) {
+        if self.rotation.turning && matches!(event, TouchEvent::Down { .. } | TouchEvent::Motion { .. }) {
             return;
         }
-        let event = self.touch_rotation.to_screen(event);
+        let event = self.rotation.current.to_screen(event);
         match event {
             TouchEvent::Cancel => tracing::debug!(t_us, swiping = self.recognizer.is_swiping(), "touch cancelled by the backend"),
             TouchEvent::Down { slot, x, y } => tracing::debug!(slot, x, y, before = ?self.recognizer.fingers(), "touch down"),
