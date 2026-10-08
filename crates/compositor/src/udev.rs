@@ -113,6 +113,7 @@ pub fn init(
     output.set_preferred(output_mode);
     state.space.map_output(&output, (0, 0));
     state.touch_rotation = rotation;
+    state.haptics = crate::haptics::Haptics::open();
     state.relayout();
 
     let surface = drm.create_surface(crtc, mode, &[connector])?;

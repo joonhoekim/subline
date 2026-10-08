@@ -77,6 +77,8 @@ pub struct Subline {
     pub winit_lifted: Vec<u32>,
     pub drag: Option<Drag>,
     pub indicator: Indicator,
+    /// Opened by the device backends only, so headless tests stay still.
+    pub haptics: crate::haptics::Haptics,
     pub shell: Shell,
     pub camera: Camera,
     pub shell_touch: Option<crate::overview::ShellTouch>,
@@ -150,6 +152,7 @@ impl Subline {
             winit_lifted: Vec::new(),
             drag: None,
             indicator: Indicator::default(),
+            haptics: Default::default(),
             shell: Shell::default(),
             camera: Camera::default(),
             shell_touch: None,

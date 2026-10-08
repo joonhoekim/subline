@@ -2,6 +2,7 @@ mod action;
 mod dock;
 mod gesture;
 mod handlers;
+mod haptics;
 mod icons;
 mod headless;
 mod indicator;

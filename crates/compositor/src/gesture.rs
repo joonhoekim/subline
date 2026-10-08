@@ -248,7 +248,7 @@ impl Subline {
     }
 
     pub fn haptic(&mut self, pattern: &str) {
-        // TODO(P5): play through the force-feedback motor (3장 햅틱).
         tracing::debug!(pattern, "haptic");
+        self.haptics.play(pattern);
     }
 }

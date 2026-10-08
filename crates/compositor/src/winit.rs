@@ -23,6 +23,7 @@ pub fn init(
     // The host compositor grabs Super combinations before they reach the nested window.
     state.mod_key = ModKey::Alt;
     state.winit_touch = true;
+    state.haptics = crate::haptics::Haptics::open();
     if fullscreen {
         backend.window().set_fullscreen(Some(Fullscreen::Borderless(None)));
     }

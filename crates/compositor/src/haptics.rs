@@ -1,0 +1,87 @@
+//! Haptics (3장): named patterns played on the device's force-feedback motors. A device without
+//! one plays nothing.
+
+use std::{
+    fs::{self, File, OpenOptions},
+    io::Write,
+    os::fd::AsRawFd,
+};
+
+/// `struct ff_effect` on 64-bit Linux: 48 bytes, the union at offset 16.
+const FF_EFFECT_SIZE: usize = 48;
+/// `_IOW('E', 0x80, struct ff_effect)`.
+const EVIOCSFF: libc::c_ulong = 0x4000_0000 | ((FF_EFFECT_SIZE as libc::c_ulong) << 16) | (0x45 << 8) | 0x80;
+const EV_FF: u16 = 0x15;
+const FF_RUMBLE: u16 = 0x50;
+
+struct Motor {
+    file: File,
+    /// Uploaded effect ids, by pattern.
+    tick: i16,
+}
+
+#[derive(Default)]
+pub struct Haptics {
+    motors: Vec<Motor>,
+}
+
+/// One short, strong pulse: a stage boundary passing under the finger [잠정].
+const TICK_MS: u16 = 18;
+
+impl Haptics {
+    /// Opens the force-feedback devices named like haptics motors (Y705: two aw86927).
+    pub fn open() -> Self {
+        let mut motors = Vec::new();
+        for entry in fs::read_dir("/sys/class/input").into_iter().flatten().flatten() {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if !name.starts_with("event") {
+                continue;
+            }
+            let device = fs::read_to_string(entry.path().join("device/name")).unwrap_or_default();
+            if !device.contains("haptic") {
+                continue;
+            }
+            let path = format!("/dev/input/{name}");
+            match OpenOptions::new().read(true).write(true).open(&path).map(|file| upload(file, TICK_MS)) {
+                Ok(Ok(motor)) => motors.push(motor),
+                Ok(Err(err)) | Err(err) => tracing::warn!(path, %err, "haptics motor"),
+            }
+        }
+        tracing::info!(motors = motors.len(), "haptics");
+        Self { motors }
+    }
+
+    pub fn play(&mut self, pattern: &str) {
+        for motor in &mut self.motors {
+            let id = match pattern {
+                "tick" => motor.tick,
+                _ => continue,
+            };
+            // struct input_event: timeval (16 bytes), type, code, value.
+            let mut event = [0u8; 24];
+            event[16..18].copy_from_slice(&EV_FF.to_ne_bytes());
+            event[18..20].copy_from_slice(&(id as u16).to_ne_bytes());
+            event[20..24].copy_from_slice(&1i32.to_ne_bytes());
+            if let Err(err) = motor.file.write_all(&event) {
+                tracing::debug!(%err, "haptics play");
+            }
+        }
+    }
+}
+
+fn upload(file: File, length_ms: u16) -> std::io::Result<Motor> {
+    let mut effect = [0u8; FF_EFFECT_SIZE];
+    effect[0..2].copy_from_slice(&FF_RUMBLE.to_ne_bytes());
+    effect[2..4].copy_from_slice(&(-1i16).to_ne_bytes());
+    effect[10..12].copy_from_slice(&length_ms.to_ne_bytes());
+    // rumble.strong_magnitude, rumble.weak_magnitude
+    effect[16..18].copy_from_slice(&0xffffu16.to_ne_bytes());
+    effect[18..20].copy_from_slice(&0x8000u16.to_ne_bytes());
+    // Safety: EVIOCSFF reads and writes back one struct ff_effect, which `effect` holds.
+    if unsafe { libc::ioctl(file.as_raw_fd(), EVIOCSFF, effect.as_mut_ptr()) } < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let tick = i16::from_ne_bytes([effect[2], effect[3]]);
+    Ok(Motor { file, tick })
+}
