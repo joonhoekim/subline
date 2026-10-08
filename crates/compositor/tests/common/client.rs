@@ -24,11 +24,23 @@ use smithay_client_toolkit::{
     },
     shm::{Shm, ShmHandler, slot::SlotPool},
 };
+use wayland_protocols::wp::text_input::zv3::client::{
+    zwp_text_input_manager_v3::{self, ZwpTextInputManagerV3},
+    zwp_text_input_v3::{self, ZwpTextInputV3},
+};
 use wayland_client::{
     Connection, QueueHandle,
     globals::registry_queue_init,
     protocol::{wl_output, wl_seat, wl_shm, wl_surface, wl_touch},
 };
+
+/// What the compositor typed into this window through text-input-v3.
+#[derive(Default)]
+pub struct TextLog {
+    pub committed: std::sync::Mutex<String>,
+    pub preedit: std::sync::Mutex<String>,
+    pub entered: AtomicBool,
+}
 
 #[derive(Default)]
 pub struct TouchLog {
@@ -42,6 +54,7 @@ pub struct TouchLog {
 pub struct TestWindow {
     pub drawn_width: Arc<AtomicU32>,
     pub touch: Arc<TouchLog>,
+    pub text: Arc<TextLog>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -54,13 +67,23 @@ impl TestWindow {
     /// Like weston-terminal: the buffer extends `shadow` px beyond the window geometry on every
     /// side and the default input region covers all of it.
     pub fn open_with_shadow(wayland_socket: &Path, app_id: &str, color: u32, shadow: i32) -> Self {
+        Self::spawn(wayland_socket, app_id, color, shadow, false)
+    }
+
+    /// A window with a text field that enables text input whenever it has focus.
+    pub fn open_typing(wayland_socket: &Path, app_id: &str, color: u32) -> Self {
+        Self::spawn(wayland_socket, app_id, color, 0, true)
+    }
+
+    fn spawn(wayland_socket: &Path, app_id: &str, color: u32, shadow: i32, typing: bool) -> Self {
         let stream = UnixStream::connect(wayland_socket).expect("connect to subline");
         let drawn_width = Arc::new(AtomicU32::new(0));
         let touch = Arc::new(TouchLog::default());
+        let text = Arc::new(TextLog::default());
         let stop = Arc::new(AtomicBool::new(false));
-        let (app_id, width, log, stop2) = (app_id.to_owned(), drawn_width.clone(), touch.clone(), stop.clone());
-        let thread = std::thread::spawn(move || run(stream, &app_id, color, shadow, width, log, stop2));
-        Self { drawn_width, touch, stop, thread: Some(thread) }
+        let (app_id, width, log, text2, stop2) = (app_id.to_owned(), drawn_width.clone(), touch.clone(), text.clone(), stop.clone());
+        let thread = std::thread::spawn(move || run(stream, &app_id, color, shadow, typing, width, log, text2, stop2));
+        Self { drawn_width, touch, text, stop, thread: Some(thread) }
     }
 }
 
@@ -79,6 +102,9 @@ struct State {
     seat: SeatState,
     wl_touch: Option<wl_touch::WlTouch>,
     touch: Arc<TouchLog>,
+    text: Arc<TextLog>,
+    text_input: Option<ZwpTextInputV3>,
+    pending_text: (String, String),
     shm: Shm,
     pool: SlotPool,
     window: Window,
@@ -92,8 +118,10 @@ fn run(
     app_id: &str,
     color: u32,
     shadow: i32,
+    typing: bool,
     drawn_width: Arc<AtomicU32>,
     touch: Arc<TouchLog>,
+    text: Arc<TextLog>,
     stop: Arc<AtomicBool>,
 ) {
     let conn = Connection::from_socket(stream).unwrap();
@@ -111,6 +139,9 @@ fn run(
         seat: SeatState::new(&globals, &qh),
         wl_touch: None,
         touch,
+        text,
+        text_input: None,
+        pending_text: Default::default(),
         pool: SlotPool::new(64 * 64 * 4, &shm).unwrap(),
         shm,
         window,
@@ -118,6 +149,10 @@ fn run(
         shadow,
         drawn_width,
     };
+    let manager: Option<ZwpTextInputManagerV3> = globals.bind(&qh, 1..=1, TextInputData).ok();
+    if let (true, Some(manager), Some(seat)) = (typing, manager, state.seat.seats().next()) {
+        state.text_input = Some(manager.get_text_input(&seat, &qh, TextInputData));
+    }
     while !stop.load(Ordering::Relaxed) {
         queue.flush().unwrap();
         if let Some(guard) = queue.prepare_read() {
@@ -237,6 +272,41 @@ impl TouchHandler for State {
     fn orientation(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: i32, _: f64) {}
     fn cancel(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch) {
         self.touch.cancels.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// User data for the text-input objects.
+struct TextInputData;
+
+impl wayland_client::Dispatch<ZwpTextInputManagerV3, TextInputData> for State {
+    fn event(_: &mut Self, _: &ZwpTextInputManagerV3, _: zwp_text_input_manager_v3::Event, _: &TextInputData, _: &Connection, _: &QueueHandle<Self>) {}
+}
+
+impl wayland_client::Dispatch<ZwpTextInputV3, TextInputData> for State {
+    fn event(
+        state: &mut Self,
+        ti: &ZwpTextInputV3,
+        event: zwp_text_input_v3::Event,
+        _: &TextInputData,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            // Like a text field that takes focus: enable as soon as the window is entered.
+            zwp_text_input_v3::Event::Enter { .. } => {
+                ti.enable();
+                ti.commit();
+                state.text.entered.store(true, Ordering::Relaxed);
+            }
+            zwp_text_input_v3::Event::PreeditString { text, .. } => state.pending_text.1 = text.unwrap_or_default(),
+            zwp_text_input_v3::Event::CommitString { text } => state.pending_text.0 += &text.unwrap_or_default(),
+            zwp_text_input_v3::Event::Done { .. } => {
+                let (commit, preedit) = std::mem::take(&mut state.pending_text);
+                state.text.committed.lock().unwrap().push_str(&commit);
+                *state.text.preedit.lock().unwrap() = preedit;
+            }
+            _ => {}
+        }
     }
 }
 

@@ -25,6 +25,8 @@ use crate::{motion::Motion, render::ShellElement, state::Subline, text::Label};
 
 const ROW_H: f64 = 54.0;
 const GAP: f64 = 3.0;
+/// Extra room between the lowest keys and the bottom-edge zone.
+const EDGE_GAP: i32 = 6;
 /// Space kept between the cursor and the keyboard when the ribbon shifts up (8장) [잠정].
 const MARGIN: i32 = 12;
 const FONT: f32 = 20.0;
@@ -88,11 +90,22 @@ impl Osk {
 }
 
 impl Subline {
+    /// The key area. It stops short of the bottom-edge zone, which stays the shell's (2장, 4장).
     fn osk_form(&self) -> Option<(Form, Rectangle<i32, Logical>)> {
         let view = self.space.outputs().next().and_then(|o| self.space.output_geometry(o))?;
         let form = if view.size.w > view.size.h { Form::Split } else { Form::Full };
+        let config = &self.recognizer.config;
+        let edge = (config.edge_mm * view.size.h as f64 / config.screen_mm.1).ceil() as i32 + EDGE_GAP;
         let h = (ROW_H * 4.0).min(view.size.h as f64 * 0.45) as i32;
-        Some((form, Rectangle::new((view.loc.x, view.loc.y + view.size.h - h).into(), (view.size.w, h).into())))
+        let y = view.loc.y + view.size.h - edge - h;
+        Some((form, Rectangle::new((view.loc.x, y).into(), (view.size.w, h).into())))
+    }
+
+    /// The panel drawn behind the keys, down to the screen's bottom edge.
+    fn osk_panel(&self, keys: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
+        let view = self.space.outputs().next().and_then(|o| self.space.output_geometry(o)).unwrap_or(keys);
+        let bottom = view.loc.y + view.size.h + (keys.loc.y - self.osk_form().map_or(keys.loc.y, |f| f.1.loc.y));
+        Rectangle::new(keys.loc, (keys.size.w, bottom - keys.loc.y).into())
     }
 
     /// Where the keyboard is drawn now, sliding up from below as it appears.
@@ -102,7 +115,8 @@ impl Subline {
             return None;
         }
         let (form, mut rect) = self.osk_form()?;
-        rect.loc.y += ((1.0 - reveal) * rect.size.h as f64).round() as i32;
+        let travel = self.space.outputs().next().and_then(|o| self.space.output_geometry(o)).map_or(rect.size.h, |v| v.loc.y + v.size.h - rect.loc.y);
+        rect.loc.y += ((1.0 - reveal) * travel as f64).round() as i32;
         Some((form, rect))
     }
 
@@ -314,7 +328,7 @@ impl Subline {
                 labels.push((key.label.clone(), r.loc + Point::from((r.size.w / 2, r.size.h / 2))));
             }
         }
-        solids.push((rect, PANEL));
+        solids.push((self.osk_panel(rect), PANEL));
 
         let mut elements = Vec::new();
         for (text, center) in labels {
