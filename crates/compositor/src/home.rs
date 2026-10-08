@@ -30,7 +30,12 @@ const LABEL_FONT: f32 = 13.0;
 const TILE_FONT: f32 = 28.0;
 const CLOCK_FONT: f32 = 52.0;
 const DATE_FONT: f32 = 17.0;
-const WIDGET_H: i32 = 120;
+const WIDGET_H: i32 = 168;
+/// The search box under the clock and date.
+const SEARCH: (i32, i32) = (480, 44);
+const SEARCH_TOP: i32 = 106;
+const SEARCH_FONT: f32 = 16.0;
+const SEARCH_BG: [u8; 4] = [44, 47, 53, 255];
 const PAD: i32 = 16;
 /// Room kept above the bottom edge and its handle.
 const BOTTOM: i32 = 40;
@@ -41,6 +46,8 @@ const DIM: [u8; 4] = [180, 180, 180, 255];
 
 pub struct App {
     pub name: String,
+    /// Lowercased name, generic name and keywords, for search.
+    terms: String,
     pub icon: Option<String>,
     exec: String,
     terminal: bool,
@@ -56,6 +63,7 @@ pub struct Home {
     /// Stand-in tiles for apps without an icon, by app.
     tiles: HashMap<usize, Option<Label>>,
     launch: Option<Launch>,
+    search_bg: Option<Label>,
     card: Option<smithay::backend::renderer::element::solid::SolidColorBuffer>,
 }
 
@@ -106,6 +114,32 @@ impl Home {
     fn apps(&mut self) -> &[App] {
         self.apps.get_or_insert_with(load_apps)
     }
+
+    /// The apps matching `query` (every one when it is empty): names that start with it first,
+    /// then names with it inside, then generic names and keywords, each by name.
+    fn shown(&mut self, query: &str) -> Vec<usize> {
+        let query = query.trim().to_lowercase();
+        let mut found: Vec<(u8, usize)> = self
+            .apps()
+            .iter()
+            .enumerate()
+            .filter_map(|(i, a)| {
+                let name = a.name.to_lowercase();
+                let rank = if query.is_empty() || name.split_whitespace().any(|w| w.starts_with(&query)) {
+                    0
+                } else if name.contains(&query) {
+                    1
+                } else if a.terms.contains(&query) {
+                    2
+                } else {
+                    return None;
+                };
+                Some((rank, i))
+            })
+            .collect();
+        found.sort();
+        found.into_iter().map(|(_, i)| i).collect()
+    }
 }
 
 struct Cell {
@@ -119,11 +153,14 @@ impl Subline {
     /// grid's visible area and the range the scroll may take.
     fn home_cells(&mut self, offset: f64) -> Option<(Vec<Cell>, Rectangle<i32, Logical>, f64)> {
         let view = self.space.outputs().next().and_then(|o| self.space.output_geometry(o))?;
-        let count = self.home.apps().len() as i32;
+        let shown = self.home.shown(&self.home_query());
+        let count = shown.len() as i32;
         let columns = ((view.size.w - 2 * PAD) / CELL.0).max(3);
         let left = view.loc.x + (view.size.w - columns * CELL.0) / 2;
         let top = view.loc.y + STRIP_H + PAD + WIDGET_H;
-        let area = Rectangle::new((view.loc.x, top).into(), (view.size.w, view.loc.y + view.size.h - BOTTOM - top).into());
+        // Above the keyboard while searching.
+        let bottom = self.osk_rect().map_or(view.loc.y + view.size.h - BOTTOM, |(_, r)| r.loc.y.min(view.loc.y + view.size.h - BOTTOM));
+        let area = Rectangle::new((view.loc.x, top).into(), (view.size.w, bottom - top).into());
         let rows = (count + columns - 1) / columns;
         let min = (area.size.h - rows * CELL.1).min(0) as f64;
         let cells = (0..count)
@@ -134,11 +171,69 @@ impl Subline {
                 Cell {
                     icon: Rectangle::new((x, y).into(), (ICON, ICON).into()),
                     label: (x + ICON / 2, y + ICON + 6).into(),
-                    app: i as usize,
+                    app: shown[i as usize],
                 }
             })
             .collect();
         Some((cells, area, min))
+    }
+
+    /// What is typed in home's search, the syllable being composed included.
+    fn home_query(&self) -> String {
+        match (&self.field, self.greeter.is_none()) {
+            (Some(field), true) => format!("{}{}", field.text, field.preedit),
+            _ => String::new(),
+        }
+    }
+
+    fn search_box(&self) -> Option<Rectangle<i32, Logical>> {
+        let view = self.space.outputs().next().and_then(|o| self.space.output_geometry(o))?;
+        let w = SEARCH.0.min(view.size.w - 2 * PAD);
+        Some(Rectangle::new((view.loc.x + (view.size.w - w) / 2, view.loc.y + STRIP_H + PAD + SEARCH_TOP).into(), (w, SEARCH.1).into()))
+    }
+
+    /// A tap on home that is not on an app: into the search box, or out of the search.
+    /// Returns whether the tap was the search's.
+    pub fn home_search_tap(&mut self, pos: Point<f64, Logical>) -> bool {
+        if self.search_box().is_some_and(|r| r.to_f64().contains(pos)) {
+            if self.field.is_none() {
+                self.field = Some(crate::field::Field::new(false));
+                self.home.scroll = 0.0;
+            }
+            self.osk_wake();
+            return true;
+        }
+        if self.field.is_some() {
+            self.home_search_end();
+            return true;
+        }
+        false
+    }
+
+    /// Search over: the box empties and the keyboard goes.
+    pub fn home_search_end(&mut self) {
+        if self.greeter.is_some() || self.field.is_none() {
+            return;
+        }
+        self.compose_flush();
+        self.field = None;
+        self.home.scroll = 0.0;
+        self.osk_wake();
+    }
+
+    /// Enter in the search launches the first app found.
+    pub fn home_check_submit(&mut self) {
+        if !self.field.as_ref().is_some_and(|f| f.submitted) || self.greeter.is_some() {
+            return;
+        }
+        if let Some(field) = &mut self.field {
+            field.submitted = false;
+        }
+        let query = self.home_query();
+        if let Some(&first) = self.home.shown(&query).first() {
+            self.home_launch(first);
+            self.home_search_end();
+        }
     }
 
     fn home_offset(&self, now: Instant) -> f64 {
@@ -237,6 +332,22 @@ impl Subline {
         let widget_top = view.loc.y + STRIP_H + PAD + rise;
         texts.push((crate::strip::clock(), CLOCK_FONT, WHITE, (center_x, widget_top).into()));
         texts.push((date(), DATE_FONT, DIM, (center_x, widget_top + 70).into()));
+        let query = self.home_query();
+        let mut search = Vec::new();
+        if let Some(mut field) = self.search_box() {
+            field.loc.y += rise;
+            let (text, color) = match (&self.field, query.is_empty()) {
+                (Some(_), false) => (format!("{query}|"), WHITE),
+                (Some(_), true) => ("|".to_owned(), WHITE),
+                (None, _) => ("앱 검색".to_owned(), DIM),
+            };
+            texts.push((text, SEARCH_FONT, color, Point::from((center_x, field.loc.y + (field.size.h - SEARCH_FONT as i32 * 5 / 4) / 2))));
+            crate::text::rounded(&mut self.home.search_bg, field.size, field.size.h / 2, SEARCH_BG, scale);
+            search.extend(self.home.search_bg.as_ref().and_then(|b| b.element(renderer, field.loc, scale, alpha)).map(ShellElement::Memory));
+        }
+        if cells.is_empty() && !query.is_empty() {
+            texts.push(("찾는 앱이 없습니다".to_owned(), LABEL_FONT + 2.0, DIM, (center_x, area.loc.y + 24 + rise).into()));
+        }
 
         let px = (ICON as f64 * scale).round() as u32;
         let mut tiles = Vec::new();
@@ -276,6 +387,7 @@ impl Subline {
             elements.extend(label.element(renderer, loc, scale, alpha).map(ShellElement::Memory));
         }
         elements.extend(tile_elements);
+        elements.extend(search);
         elements
     }
 }
@@ -406,8 +518,11 @@ fn parse(path: &Path, lang: &str) -> Option<App> {
         keys.get(&format!("{k}[{lang}]")).or_else(|| keys.get(&format!("{k}[{short}]"))).or_else(|| keys.get(k)).cloned()
     };
     let exec = keys.get("Exec")?;
+    let name = localized("Name")?;
+    let terms = [Some(name.clone()), localized("GenericName"), localized("Keywords")].into_iter().flatten().collect::<Vec<_>>().join(" ").to_lowercase();
     Some(App {
-        name: localized("Name")?,
+        terms,
+        name,
         icon: keys.get("Icon").cloned(),
         exec: strip_field_codes(exec),
         terminal: flag("Terminal"),

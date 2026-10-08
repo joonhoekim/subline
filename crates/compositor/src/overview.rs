@@ -79,11 +79,14 @@ impl Subline {
         {
             self.ribbon.focus_window(&window);
         }
-        if self.shell.view == View::Home
-            && let Some(app) = self.home_app_at(pos)
-        {
-            self.home_launch(app);
-            return;
+        if self.shell.view == View::Home {
+            if let Some(app) = self.home_app_at(pos) {
+                self.home_launch(app);
+                return;
+            }
+            if self.home_search_tap(pos) {
+                return;
+            }
         }
         // A tap beside the apps goes back to work.
         self.set_view(View::Ribbon);

@@ -256,6 +256,13 @@ impl Subline {
         self.osk_aim();
     }
 
+    /// Something to type into came or went: the keyboard follows, unless put away by hand.
+    pub fn osk_wake(&mut self) {
+        self.osk.dismissed = false;
+        self.osk_aim();
+        self.relayout();
+    }
+
     /// Brings the keyboard up wherever it was put away.
     pub fn osk_show(&mut self) {
         self.osk.dismissed = false;

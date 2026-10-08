@@ -145,6 +145,9 @@ impl Subline {
             self.shell.view = View::Home;
             self.shell.dock = false;
         }
+        if self.shell.view != View::Home {
+            self.home_search_end();
+        }
         self.request_redraw();
         let omega = self.recognizer.config.spring_omega;
         self.camera.aim(self.camera_target(), Instant::now(), omega);

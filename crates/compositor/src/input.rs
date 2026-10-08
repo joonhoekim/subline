@@ -158,6 +158,8 @@ impl Subline {
         }
         if self.greeter.is_some() {
             self.greeter_check_submit();
+        } else {
+            self.home_check_submit();
         }
     }
 
