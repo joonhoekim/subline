@@ -40,7 +40,11 @@ impl Bus {
     }
 
     fn notify(&self, replaces: u32, summary: &str, body: &str, actions: &str) -> u32 {
-        let out = self.gdbus("Notify", &["Files", &replaces.to_string(), "''", summary, body, actions, "{}", "--", "-1"]).expect("Notify");
+        self.notify_as("Files", replaces, summary, body, actions)
+    }
+
+    fn notify_as(&self, app: &str, replaces: u32, summary: &str, body: &str, actions: &str) -> u32 {
+        let out = self.gdbus("Notify", &[app, &replaces.to_string(), "''", summary, body, actions, "{}", "--", "-1"]).expect("Notify");
         out.trim_start_matches("(uint32 ").trim_end_matches(",)").parse().unwrap()
     }
 
@@ -149,7 +153,8 @@ fn a_long_list_scrolls_inside_the_panel() {
     let bus = Bus::start();
     let compositor = start(&bus);
     let mut monitor = bus.monitor();
-    let ids: Vec<u32> = (0..20).map(|i| bus.notify(0, &format!("Note {i}"), "body", "[]")).collect();
+    // Each from an app of its own, so none of them stack.
+    let ids: Vec<u32> = (0..20).map(|i| bus.notify_as(&format!("App{i}"), 0, &format!("Note {i}"), "body", "[]")).collect();
     wait_for("listed", || (compositor.state().notification_list.len() == 20).then_some(()));
     compositor.action(Action::Notifications);
     compositor.wait_still();
@@ -208,4 +213,51 @@ fn image_data_is_the_icon() {
     // The banner's icon, 36 px at (252, 54) on a 952 px wide output.
     let at = (72 * info.width as usize + 270) * 4;
     assert_eq!(rgba[at..at + 3], [255, 0, 0], "the image, before the app's icon");
+}
+
+#[test]
+fn an_apps_notifications_stack_and_open_with_a_tap() {
+    let bus = Bus::start();
+    let compositor = start(&bus);
+    let mut monitor = bus.monitor();
+    let chat: Vec<u32> = (1..=3).map(|i| bus.notify_as("Chat", 0, &format!("Message {i}"), "hi", "['default', 'Open']")).collect();
+    bus.notify_as("Mail", 0, "Inbox", "one new", "[]");
+    wait_for("listed", || (compositor.state().notification_list.len() == 4).then_some(()));
+    compositor.action(Action::Notifications);
+    compositor.wait_still();
+
+    // Cards are 100 px from y 86, 8 apart: Mail's, then Chat's three stacked under its newest.
+    // A tap on the stack opens it rather than acting: under a 30 px row with "접기", the
+    // cards lie at 222, 330 and 438.
+    compositor.replay_finger(&[(0, 0.5, 244.0 / 1520.0), (30_000, 0.5, 244.0 / 1520.0)]);
+    compositor.wait_still();
+    assert!(compositor.state().notifications, "opening a stack keeps the panel out");
+    compositor.replay_finger(&[(0, 0.5, 380.0 / 1520.0), (30_000, 0.5, 380.0 / 1520.0)]);
+    signals(&mut monitor, &[&format!("ActionInvoked (uint32 {}, 'default')", chat[1])]);
+
+    // Reopened, the rest of Chat's are stacked again. Opened, "접기" stacks them back: the
+    // panel ends above 380 then, and a tap there is outside it.
+    compositor.wait_still();
+    compositor.action(Action::Notifications);
+    compositor.wait_still();
+    compositor.replay_finger(&[(0, 0.5, 244.0 / 1520.0), (30_000, 0.5, 244.0 / 1520.0)]);
+    compositor.wait_still();
+    compositor.replay_finger(&[(0, 0.5, 209.0 / 1520.0), (30_000, 0.5, 209.0 / 1520.0)]);
+    compositor.wait_still();
+    compositor.replay_finger(&[(0, 0.5, 380.0 / 1520.0), (30_000, 0.5, 380.0 / 1520.0)]);
+    compositor.wait_still();
+    let state = compositor.state();
+    assert!(!state.notifications);
+    assert_eq!(state.notification_list.len(), 3, "Chat's oldest, under 380 had the stack stayed open, was not tapped");
+
+    // Swiped sideways, a stack goes together.
+    compositor.action(Action::Notifications);
+    compositor.wait_still();
+    let swipe: Vec<_> = (0..12).map(|i| (i * 8000, 0.35 + i as f64 * 0.05, 244.0 / 1520.0)).collect();
+    compositor.replay_finger(&swipe);
+    signals(&mut monitor, &[&format!("NotificationClosed (uint32 {}, uint32 2)", chat[2]), &format!("NotificationClosed (uint32 {}, uint32 2)", chat[0])]);
+    compositor.wait_still();
+    let state = compositor.state();
+    assert_eq!(state.notification_list.iter().map(|n| n.app.as_str()).collect::<Vec<_>>(), ["Mail"]);
+    assert!(state.notifications, "the panel stays out");
 }

@@ -63,6 +63,12 @@ const LIST_HEADER: i32 = 36;
 const CARD_GAP: i32 = 8;
 const EMPTY_H: i32 = 96;
 const HEADER_FONT: f32 = 15.0;
+/// A stacked group shows this much of each of up to two cards under its top one [잠정].
+const PEEK: i32 = 7;
+const PEEK_INSET: i32 = 10;
+/// The row over an opened group: its app, and "접기".
+const GROUP_HEADER: i32 = 30;
+const COUNT_H: i32 = 20;
 
 const WHITE: [u8; 4] = [235, 235, 235, 255];
 const DIM: [u8; 4] = [160, 163, 170, 255];
@@ -70,6 +76,7 @@ const CARD_BG: [u8; 4] = [48, 51, 58, 255];
 const BANNER_BG: [u8; 4] = [40, 43, 49, 255];
 const ACTION_BG: [u8; 4] = [64, 68, 77, 255];
 const ICON_BG: [u8; 4] = [70, 74, 84, 255];
+const PEEK_BG: [[u8; 4]; 2] = [[45, 48, 55, 255], [40, 43, 49, 255]];
 
 pub enum Message {
     Notify(Note),
@@ -132,6 +139,11 @@ impl Note {
     fn buttons(&self) -> impl Iterator<Item = &(String, String)> {
         self.actions.iter().filter(|(key, _)| key != "default").take(3)
     }
+
+    /// Its app's group in the panel: the desktop entry, or else the app's name.
+    fn group(&self) -> String {
+        self.desktop.as_deref().unwrap_or(&self.app).to_lowercase()
+    }
 }
 
 /// Premultiplied B, G, R, A, `w` by `h`.
@@ -172,6 +184,8 @@ pub struct Notes {
     touch: Option<NoteTouch>,
     /// How far down the panel's list is scrolled (logical px).
     scroll: Slide,
+    /// Groups opened in the panel, by key: 1 laid out, 0 stacked. One not here is stacked.
+    groups: HashMap<String, Slide>,
     /// Do not disturb: no banners but critical ones.
     pub quiet: bool,
 }
@@ -195,6 +209,8 @@ struct NoteTouch {
     start: Point<f64, Logical>,
     /// The card under the finger, if any; None on the banner means the banner.
     id: Option<u32>,
+    /// The group, when the card is a stacked group's top: a swipe takes the group, a tap opens it.
+    stack: Option<String>,
     banner: bool,
     /// Vertical in the panel is the list scrolling; the panel moving is the panel's own.
     axis: Axis,
@@ -210,7 +226,37 @@ struct PanelLayout {
     scroll_max: f64,
     /// Where the list shows, under the header: cards scroll through it and are cut off at its ends.
     list: Rectangle<i32, Logical>,
-    cards: Vec<(usize, Point<i32, Logical>, CardLayout)>,
+    cards: Vec<PanelCard>,
+    /// The row over each opened group: its key, its newest card, and how far it is open.
+    folds: Vec<(String, usize, Rectangle<i32, Logical>, f64)>,
+}
+
+struct PanelCard {
+    index: usize,
+    at: Point<i32, Logical>,
+    layout: CardLayout,
+    /// Cards under a group's top one show as the group opens.
+    alpha: f32,
+    /// Where a finger takes it: a stacked group by its top card and the edges under it, and the
+    /// cards under that not at all.
+    hit: Option<Rectangle<i32, Logical>>,
+    stack: Option<Stack>,
+}
+
+/// On a group's top card.
+struct Stack {
+    key: String,
+    /// The cards under it.
+    under: usize,
+    /// 1 laid out, 0 stacked.
+    open: f64,
+    stacked: bool,
+}
+
+impl Stack {
+    fn peeks(&self) -> i32 {
+        self.under.min(2) as i32
+    }
 }
 
 struct Server {
@@ -493,6 +539,12 @@ impl Subline {
                 }
             }
         }
+        // A group stays open while the panel is out and it has more than one card.
+        let groups = self.notes_groups();
+        self.notes.groups.retain(|key, open| {
+            let settled = open.settled(now, 0.002);
+            panel && !(settled && open.target == 0.0) && groups.iter().any(|(k, members)| k == key && members.len() > 1)
+        });
         if !panel {
             self.notes.scroll = Slide::default();
         } else if self.notes.touch.as_ref().is_none_or(|t| t.banner)
@@ -509,6 +561,25 @@ impl Subline {
         self.notes.banner.as_ref().is_some_and(|b| b.reveal.motion.is_moving())
             || self.notes.list.iter().any(|n| n.x.motion.is_moving())
             || self.notes.scroll.motion.is_moving()
+            || self.notes.groups.values().any(|g| g.motion.is_moving())
+    }
+
+    /// The panel's groups, newest first, each with its notifications by index, newest first.
+    fn notes_groups(&self) -> Vec<(String, Vec<usize>)> {
+        let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
+        for (index, note) in self.notes.list.iter().enumerate() {
+            let key = note.group();
+            match groups.iter_mut().find(|(k, _)| *k == key) {
+                Some((_, members)) => members.push(index),
+                None => groups.push((key, vec![index])),
+            }
+        }
+        groups
+    }
+
+    fn notes_open_group(&mut self, key: String, open: bool) {
+        let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
+        self.notes.groups.entry(key).or_insert_with(|| Slide::at(0.0)).go(if open { 1.0 } else { 0.0 }, 0.0, now, omega);
     }
 
     fn card_layout(&mut self, index: usize, width: i32, lines: usize) -> CardLayout {
@@ -639,28 +710,56 @@ impl Subline {
         self.notes_panel_layout(Point::from((0, 0)), max_h, 0.0).size
     }
 
-    /// Every card, newest first, with the list scrolled down by `scroll`. Past `max_h` the panel
-    /// stops growing and the list scrolls instead.
+    /// Every card, newest first, with the list scrolled down by `scroll`. An app's notifications
+    /// stack under its newest one until the stack is opened; opening, the cards slide down out
+    /// from under it. Past `max_h` the panel stops growing and the list scrolls instead.
     fn notes_panel_layout(&mut self, loc: Point<i32, Logical>, max_h: i32, scroll: f64) -> PanelLayout {
         let width = self.note_w();
         let panel_w = width + 2 * LIST_PAD;
         if self.notes.list.is_empty() {
-            return PanelLayout { size: (panel_w, EMPTY_H).into(), scroll_max: 0.0, list: Rectangle::new(loc, (panel_w, EMPTY_H).into()), cards: Vec::new() };
+            let list = Rectangle::new(loc, (panel_w, EMPTY_H).into());
+            return PanelLayout { size: list.size, scroll_max: 0.0, list, cards: Vec::new(), folds: Vec::new() };
         }
         let top = LIST_PAD + LIST_HEADER;
         let shift = scroll.round() as i32;
         let mut y = top;
-        let mut cards = Vec::new();
-        for index in 0..self.notes.list.len() {
-            let layout = self.card_layout(index, width, PANEL_LINES);
-            let h = layout.size.h;
-            cards.push((index, loc + Point::from((LIST_PAD, y - shift)), layout));
-            y += h + CARD_GAP;
+        let (mut cards, mut folds) = (Vec::new(), Vec::new());
+        for (key, members) in self.notes_groups() {
+            let slide = self.notes.groups.get(&key).filter(|_| members.len() > 1);
+            let open = if members.len() > 1 { slide.map_or(0.0, |s| s.value(self.frame).clamp(0.0, 1.0)) } else { 1.0 };
+            let stacked = members.len() > 1 && slide.is_none_or(|s| s.target == 0.0);
+            if members.len() > 1 && open > 0.0 {
+                let h = (GROUP_HEADER as f64 * open).round() as i32;
+                folds.push((key.clone(), members[0], Rectangle::new(loc + Point::from((LIST_PAD, y - shift)), (width, h).into()), open));
+                y += h;
+            }
+            let (group_top, mut laid) = (y, 0);
+            let mut stacked_h = 0;
+            for (k, &index) in members.iter().enumerate() {
+                let layout = self.card_layout(index, width, PANEL_LINES);
+                let h = layout.size.h;
+                let at = loc + Point::from((LIST_PAD, group_top + (laid as f64 * open).round() as i32 - shift));
+                let stack = (k == 0 && members.len() > 1).then(|| Stack { key: key.clone(), under: members.len() - 1, open, stacked });
+                if let Some(stack) = &stack {
+                    stacked_h = h + PEEK * stack.peeks();
+                }
+                let hit = match (stacked, k) {
+                    (false, _) => Some(Rectangle::new(at, layout.size)),
+                    (true, 0) => Some(Rectangle::new(at, (width, stacked_h).into())),
+                    (true, _) => None,
+                };
+                let alpha = if k == 0 { 1.0 } else { open as f32 };
+                cards.push(PanelCard { index, at, layout, alpha, hit, stack });
+                laid += h + CARD_GAP;
+            }
+            let laid_h = laid - CARD_GAP;
+            let stacked_h = if members.len() > 1 { stacked_h } else { laid_h };
+            y = group_top + (stacked_h as f64 + (laid_h - stacked_h) as f64 * open).round() as i32 + CARD_GAP;
         }
         let full = y - CARD_GAP + LIST_PAD;
         let h = full.min(max_h);
         let list = Rectangle::new(loc + Point::from((0, top)), (panel_w, h - top - LIST_PAD).into());
-        PanelLayout { size: (panel_w, h).into(), scroll_max: (full - h) as f64, list, cards }
+        PanelLayout { size: (panel_w, h).into(), scroll_max: (full - h) as f64, list, cards, folds }
     }
 
     /// The panel where it is now, if out, and what it shows.
@@ -700,19 +799,61 @@ impl Subline {
         let list = layout.list;
         // Cut off at the list's top and bottom only: a card swiped sideways leaves the panel.
         let clip = Rectangle::<i32, Logical>::new((view.loc.x, list.loc.y).into(), (view.size.w, list.size.h).into()).to_physical_precise_round(scale);
-        for (index, at, card) in layout.cards {
-            let (top, bottom) = (at.y, at.y + card.size.h);
-            if bottom <= list.loc.y || top >= list.loc.y + list.size.h {
+        let shown = |elements: &mut Vec<ShellElement<R>>, rect: Rectangle<i32, Logical>, parts: Vec<ShellElement<R>>| {
+            if rect.loc.y < list.loc.y || rect.loc.y + rect.size.h > list.loc.y + list.size.h {
+                elements.extend(cropped(parts, clip, scale));
+            } else {
+                elements.extend(parts);
+            }
+        };
+        let within = |rect: Rectangle<i32, Logical>| rect.loc.y + rect.size.h > list.loc.y && rect.loc.y < list.loc.y + list.size.h;
+        for (_, index, rect, open) in layout.folds {
+            if !within(rect) {
+                continue;
+            }
+            let alpha = open as f32;
+            let app = &self.notes.list[index].app;
+            let name = if app.is_empty() { "알림".to_owned() } else { app.clone() };
+            let mut parts = Vec::new();
+            for (text, right) in [(name.as_str(), false), ("접기", true)] {
+                let l = self.paint.label(text, APP_FONT, DIM, scale);
+                let x = if right { rect.loc.x + rect.size.w - 4 - l.size.w } else { rect.loc.x + 4 };
+                let at = Point::from((x, rect.loc.y + (GROUP_HEADER - l.size.h) / 2 - (GROUP_HEADER - rect.size.h)));
+                parts.extend(l.element(renderer, at, scale, alpha).map(ShellElement::Memory));
+            }
+            shown(&mut elements, rect, parts);
+        }
+        for card in layout.cards {
+            let (index, at, size) = (card.index, card.at, card.layout.size);
+            let extent = Rectangle::new(at, (size.w, size.h + card.stack.as_ref().filter(|s| s.open < 1.0).map_or(0, |s| PEEK * s.peeks())).into());
+            if !within(extent) || card.alpha <= 0.01 {
                 continue;
             }
             let x = self.notes.list[index].x.value(self.frame);
-            let alpha = fade(x, card.size.w);
-            let card_elements = self.card_elements(renderer, scale, index, at + Point::from((x.round() as i32, 0)), &card, CARD_BG, alpha);
-            if top < list.loc.y || bottom > list.loc.y + list.size.h {
-                elements.extend(cropped(card_elements, clip, scale));
-            } else {
-                elements.extend(card_elements);
+            let alpha = fade(x, size.w);
+            let at = at + Point::from((x.round() as i32, 0));
+            let mut parts = Vec::new();
+            let stack = card.stack.as_ref().filter(|s| s.open < 1.0);
+            // A stacked group: how many are under the top card, over it, and their edges below it.
+            let stack_alpha = alpha * (1.0 - stack.map_or(1.0, |s| s.open)) as f32;
+            if let Some(stack) = stack {
+                let l = self.paint.label(&format!("+{}", stack.under), APP_FONT, WHITE, scale);
+                let count = Rectangle::new((at.x + size.w - PAD - l.size.w - 14, at.y + PAD + ((APP_FONT * 1.25).ceil() as i32 - COUNT_H) / 2).into(), (l.size.w + 14, COUNT_H).into());
+                let label_at = count.loc + Point::from((7, (COUNT_H - l.size.h) / 2));
+                parts.extend(l.element(renderer, label_at, scale, stack_alpha).map(ShellElement::Memory));
+                parts.extend(self.paint.rounded(count.size, COUNT_H / 2, ACTION_BG, scale).element(renderer, count.loc, scale, stack_alpha).map(ShellElement::Memory));
             }
+            parts.extend(self.card_elements(renderer, scale, index, at, &card.layout, CARD_BG, alpha * card.alpha));
+            if let Some(stack) = stack {
+                let alpha = stack_alpha;
+                for k in 1..=stack.peeks() {
+                    let inset = PEEK_INSET * k;
+                    let peek = Rectangle::<i32, Logical>::new((at.x + inset, at.y + size.h + PEEK * k - 2 * CARD_RADIUS).into(), (size.w - 2 * inset, 2 * CARD_RADIUS).into());
+                    let color = PEEK_BG[k as usize - 1];
+                    parts.extend(self.paint.rounded(peek.size, CARD_RADIUS, color, scale).element(renderer, peek.loc, scale, alpha).map(ShellElement::Memory));
+                }
+            }
+            shown(&mut elements, extent, parts);
         }
         elements
     }
@@ -738,7 +879,7 @@ impl Subline {
                 let id = self.notes.list[index].id;
                 let from = self.notes.banner.as_ref().map_or(1.0, |b| b.reveal.value(now));
                 let velocity = VelocityTracker::new(self.recognizer.config.velocity_window_us);
-                self.notes.touch = Some(NoteTouch { slot, start: pos, id: Some(id), banner: true, axis: Axis::Undecided, from, velocity });
+                self.notes.touch = Some(NoteTouch { slot, start: pos, id: Some(id), stack: None, banner: true, axis: Axis::Undecided, from, velocity });
             }
             TouchEvent::Motion { x, y, .. } => {
                 let Some(pos) = self.denormalized(x, y) else { return };
@@ -830,10 +971,11 @@ impl Subline {
         if matches!(self.notes.scroll.motion, Motion::Spring { .. }) {
             self.notes.scroll.hold(from);
         }
-        let under = layout.cards.iter().find(|(_, at, l)| Rectangle::new(*at, l.size).to_f64().contains(pos));
-        let id = under.filter(|_| !gliding && layout.list.to_f64().contains(pos)).map(|(i, _, _)| self.notes.list[*i].id);
+        let under = layout.cards.iter().find(|c| c.hit.is_some_and(|r| r.to_f64().contains(pos))).filter(|_| !gliding && layout.list.to_f64().contains(pos));
+        let id = under.map(|c| self.notes.list[c.index].id);
+        let stack = under.and_then(|c| c.stack.as_ref()).filter(|s| s.stacked).map(|s| s.key.clone());
         let velocity = VelocityTracker::new(self.recognizer.config.velocity_window_us);
-        self.notes.touch = Some(NoteTouch { slot, start: pos, id, banner: false, axis: Axis::Undecided, from, velocity });
+        self.notes.touch = Some(NoteTouch { slot, start: pos, id, stack, banner: false, axis: Axis::Undecided, from, velocity });
     }
 
     /// Whether the panel's finger is swiping a card sideways or scrolling the list (and so not
@@ -859,9 +1001,10 @@ impl Subline {
         match touch.axis {
             Axis::Horizontal => {
                 touch.velocity.push(t_us, d.x);
-                let id = touch.id;
-                if let Some(note) = self.notes.list.iter_mut().find(|n| Some(n.id) == id) {
-                    note.x.hold(d.x);
+                for id in self.notes_swiped() {
+                    if let Some(note) = self.notes.list.iter_mut().find(|n| n.id == id) {
+                        note.x.hold(d.x);
+                    }
                 }
             }
             Axis::Vertical => {
@@ -893,9 +1036,12 @@ impl Subline {
             return true;
         }
         if touch.axis == Axis::Horizontal {
-            if let Some(id) = touch.id {
-                self.notes_swipe_end(id, touch.velocity.velocity(), now);
+            let velocity = touch.velocity.velocity();
+            self.notes.touch = Some(touch);
+            for id in self.notes_swiped() {
+                self.notes_swipe_end(id, velocity, now);
             }
+            self.notes.touch = None;
             return true;
         }
         if panel_moved {
@@ -905,13 +1051,33 @@ impl Subline {
             self.notes_clear();
             return true;
         }
+        if let Some((key, ..)) = layout.folds.into_iter().find(|(_, _, rect, _)| rect.to_f64().contains(touch.start)) {
+            self.notes_open_group(key, false);
+            return true;
+        }
         let Some(id) = touch.id else { return false };
-        let key = layout.cards.iter().find(|(i, _, _)| self.notes.list[*i].id == id).and_then(|(_, at, card)| {
-            let local = touch.start - at.to_f64();
-            card.actions.iter().find(|(r, _, _)| r.to_f64().contains(local)).map(|(_, k, _)| k.clone())
+        let key = layout.cards.iter().find(|c| self.notes.list[c.index].id == id).and_then(|c| {
+            let local = touch.start - c.at.to_f64();
+            c.layout.actions.iter().find(|(r, _, _)| r.to_f64().contains(local)).map(|(_, k, _)| k.clone())
         });
+        // A stacked group's buttons are its top card's; anywhere else, a tap opens it.
+        if key.is_none()
+            && let Some(group) = touch.stack
+        {
+            self.notes_open_group(group, true);
+            return true;
+        }
         self.notes_activate(id, key);
         true
+    }
+
+    /// The cards the panel's finger swipes: the one under it, or a stacked group's every one.
+    fn notes_swiped(&self) -> Vec<u32> {
+        let Some(touch) = &self.notes.touch else { return Vec::new() };
+        match &touch.stack {
+            Some(group) => self.notes.list.iter().filter(|n| n.group() == *group).map(|n| n.id).collect(),
+            None => touch.id.into_iter().collect(),
+        }
     }
 
     /// Lets the list go: on with the finger's speed if it was scrolling (true), or else back
@@ -939,15 +1105,15 @@ impl Subline {
 
     pub fn notes_panel_cancel(&mut self) {
         let now = Instant::now();
-        let Some(touch) = self.notes.touch.take() else { return };
         if let Some((_, layout)) = self.notes_panel_now(now) {
             self.notes_scroll_release(&layout, None, now);
         }
-        if let Some(id) = touch.id
-            && let Some(note) = self.notes.list.iter_mut().find(|n| n.id == id)
-        {
-            note.x.go(0.0, 0.0, now, self.recognizer.config.spring_omega);
+        for id in self.notes_swiped() {
+            if let Some(note) = self.notes.list.iter_mut().find(|n| n.id == id) {
+                note.x.go(0.0, 0.0, now, self.recognizer.config.spring_omega);
+            }
         }
+        self.notes.touch = None;
     }
 
     pub fn notes_state(&self) -> (Vec<subline_ipc::Notification>, Option<u32>) {
