@@ -18,7 +18,7 @@ use smithay::{
 use crate::{
     ipc::ipc_window,
     render::ShellElement,
-    shell::TopZone,
+    shell::{PanelKind, TopZone},
     state::Subline,
     text::{Label, Text},
 };
@@ -255,46 +255,107 @@ impl Subline {
             .map(|(_, w)| w)
     }
 
-    pub fn notifications_rect(&self) -> Option<Rectangle<i32, Logical>> {
-        if !self.shell.notifications {
+    /// Where a panel sits fully out.
+    fn panel_home(&self, kind: PanelKind) -> Option<Rectangle<i32, Logical>> {
+        let view = self.space.outputs().next().and_then(|o| self.space.output_geometry(o))?;
+        Some(match kind {
+            PanelKind::Notifications => {
+                let w = NOTIFICATIONS_W.min(view.size.w - 2 * PAD);
+                let h = 2 * PAD + 3 * STRIP_H;
+                Rectangle::new((view.loc.x + (view.size.w - w) / 2, view.loc.y + STRIP_H + PAD / 2).into(), (w, h).into())
+            }
+            PanelKind::ControlCenter => {
+                let w = CC_W.min(view.size.w - 2 * CC_MARGIN);
+                let h = 2 * PAD + HEADER_H + PILL_GAP + 3 * (PILL_H + PILL_GAP) + PILL_GAP / 2 + SLIDERS.len() as i32 * SLIDER_H;
+                let x = view.loc.x + view.size.w - CC_MARGIN - w;
+                Rectangle::new((x, view.loc.y + STRIP_H + CC_MARGIN / 2).into(), (w, h).into())
+            }
+        })
+    }
+
+    /// Where a panel is drawn now: slid up under the strip by what is not yet revealed.
+    fn panel_rect(&self, kind: PanelKind) -> Option<Rectangle<i32, Logical>> {
+        if !self.shell.panel.shown(kind) {
             return None;
         }
-        let view = self.space.outputs().next().and_then(|o| self.space.output_geometry(o))?;
-        let w = NOTIFICATIONS_W.min(view.size.w - 2 * PAD);
-        let h = 2 * PAD + 3 * STRIP_H;
-        Some(Rectangle::new((view.loc.x + (view.size.w - w) / 2, view.loc.y + STRIP_H + PAD / 2).into(), (w, h).into()))
+        let mut rect = self.panel_home(kind)?;
+        let reveal = self.shell.panel.reveal(Instant::now());
+        // Past fully out it gives a little and no more, like paper held at its end.
+        let shown = if reveal > 1.0 { 1.0 + subline_gesture::rubber_band(reveal - 1.0, 0.08) } else { reveal };
+        rect.loc.y -= ((1.0 - shown) * (rect.loc.y + rect.size.h) as f64).round() as i32;
+        Some(rect)
+    }
+
+    /// The reveal that puts a panel's bottom edge at `y` (logical).
+    pub fn panel_reveal_at(&self, kind: PanelKind, y: f64) -> Option<f64> {
+        let home = self.panel_home(kind)?;
+        let bottom = (home.loc.y + home.size.h) as f64;
+        Some(y / bottom)
+    }
+
+    pub fn notifications_rect(&self) -> Option<Rectangle<i32, Logical>> {
+        self.panel_rect(PanelKind::Notifications)
     }
 
     pub fn control_center_rect(&self) -> Option<Rectangle<i32, Logical>> {
-        if !self.shell.control_center {
-            return None;
-        }
-        let view = self.space.outputs().next().and_then(|o| self.space.output_geometry(o))?;
-        let w = CC_W.min(view.size.w - 2 * CC_MARGIN);
-        let h = 2 * PAD + HEADER_H + PILL_GAP + 3 * (PILL_H + PILL_GAP) + PILL_GAP / 2 + SLIDERS.len() as i32 * SLIDER_H;
-        let x = view.loc.x + view.size.w - CC_MARGIN - w;
-        Some(Rectangle::new((x, view.loc.y + STRIP_H + CC_MARGIN / 2).into(), (w, h).into()))
+        self.panel_rect(PanelKind::ControlCenter)
     }
 
-    /// While control center or notifications are open one finger belongs to them; a touch
-    /// outside closes them.
+    /// While a panel is out one finger belongs to it: it can push the panel back up, or tap
+    /// inside it; a touch outside sends it back.
+    pub fn panel_claims(&mut self, event: subline_gesture::TouchEvent) -> bool {
+        use subline_gesture::TouchEvent;
+        match event {
+            TouchEvent::Down { .. } => self.shell.panel.kind.is_some(),
+            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => self.panel_slot.is_some_and(|p| p.0 == slot),
+            TouchEvent::Frame | TouchEvent::Cancel => self.panel_slot.is_some(),
+        }
+    }
+
     pub fn panel_touch(&mut self, event: subline_gesture::TouchEvent) {
-        let subline_gesture::TouchEvent::Down { x, y, .. } = event else { return };
-        let Some(pos) = self.denormalized(x, y) else { return };
-        if self.notifications_rect().is_some_and(|r| r.to_f64().contains(pos)) {
-            return;
+        use subline_gesture::TouchEvent;
+        let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
+        let Some(kind) = self.shell.panel.kind else { return };
+        match event {
+            TouchEvent::Down { slot, x, y } => {
+                let Some(pos) = self.denormalized(x, y) else { return };
+                if self.panel_rect(kind).is_some_and(|r| r.to_f64().contains(pos)) {
+                    self.panel_slot = Some((slot, pos, self.shell.panel.reveal(now), false));
+                } else {
+                    self.shell.panel.settle(kind, false, now, omega);
+                }
+            }
+            TouchEvent::Motion { x, y, .. } => {
+                let (Some(pos), Some((slot, start, from, moved))) = (self.denormalized(x, y), self.panel_slot) else { return };
+                let threshold = self.recognizer.config.move_threshold_mm * self.extent(subline_gesture::Axis::Vertical)
+                    / self.recognizer.config.screen_mm.1;
+                let dy = pos.y - start.y;
+                if moved || dy.abs() > threshold {
+                    self.panel_slot = Some((slot, start, from, true));
+                    let bottom = self.panel_home(kind).map_or(1.0, |r| (r.loc.y + r.size.h) as f64);
+                    self.shell.panel.drag(kind, from + dy / bottom);
+                }
+            }
+            TouchEvent::Up { .. } => {
+                let Some((_, start, _, moved)) = self.panel_slot.take() else { return };
+                if moved {
+                    let open = self.shell.panel.reveal(now) > 0.67;
+                    self.shell.panel.settle(kind, open, now, omega);
+                    return;
+                }
+                // The keyboard tile calls up the OSK by hand (8장, for a physical keyboard session).
+                if kind == PanelKind::ControlCenter
+                    && let Some(panel) = self.panel_rect(kind)
+                    && control_center_layout(panel).pills[KEYBOARD_TOGGLE].to_f64().contains(start)
+                {
+                    self.shell.panel.settle(kind, false, now, omega);
+                    self.osk_toggle_manual(false);
+                }
+                // TODO(P5): the other toggles act on Wi-Fi, brightness and rotation lock.
+            }
+            TouchEvent::Cancel => self.panel_slot = None,
+            TouchEvent::Frame => {}
         }
-        self.shell.notifications = false;
-        let Some(panel) = self.control_center_rect().filter(|r| r.to_f64().contains(pos)) else {
-            self.shell.control_center = false;
-            return;
-        };
-        // The keyboard tile calls up the OSK by hand (8장, for a physical keyboard session).
-        if control_center_layout(panel).pills[KEYBOARD_TOGGLE].to_f64().contains(pos) {
-            self.shell.control_center = false;
-            self.osk_toggle_manual(false);
-        }
-        // TODO(P5): the other toggles act on Wi-Fi, brightness and rotation lock.
     }
 
     pub fn strip_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
@@ -398,10 +459,11 @@ impl Subline {
         }
         solids.push((Rectangle::new(view.loc, (view.size.w, STRIP_H).into()), STRIP_BG));
 
-        for (label, loc) in labels {
-            elements.extend(label.element(renderer, loc, scale).map(ShellElement::Memory));
+        // The strip first, so a panel coming out slides from under it; the panels below.
+        let (strip_labels, panel_labels) = labels.split_at(1);
+        for (label, loc) in strip_labels {
+            elements.extend(label.element(renderer, *loc, scale).map(ShellElement::Memory));
         }
-        elements.extend(shape_elements);
         strip.solids.resize_with(solids.len(), || SolidColorBuffer::new((1, 1), [0.0; 4]));
         for ((rect, color), buffer) in solids.into_iter().zip(strip.solids.iter_mut()) {
             buffer.update(rect.size, color);
@@ -413,6 +475,10 @@ impl Subline {
                 Kind::Unspecified,
             )));
         }
+        for (label, loc) in panel_labels {
+            elements.extend(label.element(renderer, *loc, scale).map(ShellElement::Memory));
+        }
+        elements.extend(shape_elements);
         elements
     }
 }

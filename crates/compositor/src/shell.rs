@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use subline_gesture::EdgeOutcome;
 use subline_ipc::{Action, View};
 
-use crate::state::Subline;
+use crate::{motion::Motion, state::Subline};
 
 /// How long a strip pulled out from a hidden state stays before hiding again (5장) [잠정].
 const STRIP_PEEK: Duration = Duration::from_secs(3);
@@ -12,8 +12,7 @@ const STRIP_PEEK: Duration = Duration::from_secs(3);
 pub struct Shell {
     pub view: View,
     pub dock: bool,
-    pub control_center: bool,
-    pub notifications: bool,
+    pub panel: Panel,
     pub strip_peek_until: Option<Instant>,
     /// Where the top-edge drag in progress started (5장).
     pub top_zone: Option<TopZone>,
@@ -24,11 +23,75 @@ impl Default for Shell {
         Self {
             view: View::Ribbon,
             dock: false,
-            control_center: false,
-            notifications: false,
+            panel: Panel::default(),
             strip_peek_until: None,
             top_zone: None,
         }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PanelKind {
+    ControlCenter,
+    Notifications,
+}
+
+/// Control center or notifications, pulled down like paper (5장, 원칙 2): `reveal` 0 is tucked
+/// under the strip, 1 fully out. The finger holds it while dragging; let go, it springs to the
+/// nearer end.
+#[derive(Debug)]
+pub struct Panel {
+    pub kind: Option<PanelKind>,
+    target: f64,
+    motion: Motion,
+}
+
+impl Default for Panel {
+    fn default() -> Self {
+        Self { kind: None, target: 0.0, motion: Motion::Still }
+    }
+}
+
+impl Panel {
+    pub fn reveal(&self, now: Instant) -> f64 {
+        (self.target + self.motion.value(now)).max(0.0)
+    }
+
+    pub fn is_open(&self, kind: PanelKind) -> bool {
+        self.kind == Some(kind) && self.target == 1.0
+    }
+
+    /// Shown at all, open or on its way.
+    pub fn shown(&self, kind: PanelKind) -> bool {
+        self.kind == Some(kind)
+    }
+
+    pub fn is_moving(&self) -> bool {
+        self.motion.is_moving()
+    }
+
+    pub fn drag(&mut self, kind: PanelKind, reveal: f64) {
+        if self.kind != Some(kind) {
+            self.target = 0.0;
+        }
+        self.kind = Some(kind);
+        self.motion = Motion::Drag { offset: reveal - self.target };
+    }
+
+    pub fn settle(&mut self, kind: PanelKind, open: bool, now: Instant, omega: f64) {
+        let reveal = if self.kind == Some(kind) { self.reveal(now) } else { 0.0 };
+        self.kind = Some(kind);
+        self.target = if open { 1.0 } else { 0.0 };
+        self.motion = Motion::Drag { offset: reveal - self.target };
+        self.motion.release(0.0, now, omega);
+    }
+
+    pub fn tick(&mut self, now: Instant) -> bool {
+        let moving = self.motion.tick(now, 0.001);
+        if !moving && self.target == 0.0 {
+            self.kind = None;
+        }
+        moving
     }
 }
 
@@ -56,7 +119,10 @@ impl Subline {
                 shell.view = if shell.view == View::Overview { View::Ribbon } else { View::Overview };
                 shell.dock = shell.view == View::Overview;
             }
-            Action::ControlCenter => shell.control_center = !shell.control_center,
+            Action::ControlCenter => {
+                let open = !shell.panel.is_open(PanelKind::ControlCenter);
+                shell.panel.settle(PanelKind::ControlCenter, open, Instant::now(), self.recognizer.config.spring_omega);
+            }
             _ => return,
         }
         tracing::debug!(?self.shell, "shell");
@@ -76,7 +142,7 @@ impl Subline {
 
     pub fn edge_outcome(&mut self, outcome: EdgeOutcome) {
         match outcome {
-            EdgeOutcome::Cancel => {}
+            EdgeOutcome::Cancel if self.shell.top_zone.is_none() => {}
             EdgeOutcome::Dock => self.shell.dock = true,
             EdgeOutcome::Home => {
                 self.shell.view = View::Home;
@@ -86,30 +152,59 @@ impl Subline {
                 self.shell.view = View::Overview;
                 self.shell.dock = true;
             }
-            EdgeOutcome::Tap | EdgeOutcome::Strip | EdgeOutcome::ControlCenter => {
-                let zone = self.shell.top_zone.take().unwrap_or(TopZone::Right);
+            EdgeOutcome::Tap | EdgeOutcome::Strip | EdgeOutcome::ControlCenter | EdgeOutcome::Cancel
+                if self.shell.top_zone.is_some() =>
+            {
+                let zone = self.shell.top_zone.take().unwrap();
                 self.top_edge_outcome(zone, outcome);
             }
+            EdgeOutcome::Tap | EdgeOutcome::Strip | EdgeOutcome::ControlCenter | EdgeOutcome::Cancel => {}
             EdgeOutcome::Keyboard => self.osk_toggle_manual(true),
         }
         tracing::debug!(?outcome, ?self.shell, "edge");
         self.shell_changed();
     }
 
+    /// A top-edge drag over a panel's zone: the panel's bottom edge follows the finger.
+    pub fn top_edge_drag(&mut self, progress: f64) {
+        let kind = match self.shell.top_zone {
+            Some(TopZone::Center { .. }) => PanelKind::Notifications,
+            Some(TopZone::Right) => PanelKind::ControlCenter,
+            _ => return,
+        };
+        let finger = progress * self.extent(subline_gesture::Axis::Vertical);
+        if let Some(reveal) = self.panel_reveal_at(kind, finger) {
+            self.shell.panel.drag(kind, reveal);
+        }
+    }
+
     // TODO(P6): focus home's search when it has one (5장).
     fn top_edge_outcome(&mut self, zone: TopZone, outcome: EdgeOutcome) {
+        let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
+        let kind = match zone {
+            TopZone::Center { .. } => PanelKind::Notifications,
+            _ => PanelKind::ControlCenter,
+        };
+        // Pulled a third of the way out, or tapped, it comes out the rest of the way.
+        let open = outcome == EdgeOutcome::Tap && !matches!(zone, TopZone::Center { .. })
+            || self.shell.panel.shown(kind) && self.shell.panel.reveal(now) > 0.33;
+        if outcome == EdgeOutcome::Strip {
+            self.shell.strip_peek_until = Some(now + STRIP_PEEK);
+        }
         match (zone, outcome) {
-            (_, EdgeOutcome::Strip) => self.shell.strip_peek_until = Some(Instant::now() + STRIP_PEEK),
+            (TopZone::Left, EdgeOutcome::Cancel) => {}
             (TopZone::Left, _) => self.set_view(View::Home),
             (TopZone::Center { x }, EdgeOutcome::Tap) => {
+                if self.shell.panel.shown(kind) {
+                    self.shell.panel.settle(kind, false, now, omega);
+                }
                 if let Some(window) = self.strip_window_at(x) {
                     self.ribbon.focus_window(&window);
                     self.set_view(View::Ribbon);
                     self.relayout();
                 }
             }
-            (TopZone::Center { .. }, _) => self.shell.notifications = true,
-            (TopZone::Right, _) => self.shell.control_center = true,
+            _ => self.shell.panel.settle(kind, open, now, omega),
         }
     }
 }

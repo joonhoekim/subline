@@ -77,7 +77,7 @@ impl Subline {
     fn handle_outputs(&mut self, t_us: u64, outputs: Vec<Output>) {
         for output in outputs {
             match output {
-                Output::Forward(event) if self.shell.control_center || self.shell.notifications => self.panel_touch(event),
+                Output::Forward(event) if self.panel_claims(event) => self.panel_touch(event),
                 Output::Forward(event) if self.osk_claims(event) => self.osk_touch(event),
                 Output::Forward(event) if self.dock_claims(event) => self.dock_touch(event),
                 Output::Forward(event) if self.shell.view != subline_ipc::View::Ribbon => self.shell_touch(t_us, event),
@@ -102,9 +102,13 @@ impl Subline {
                 Output::EdgeUpdate { progress } => {
                     if let Some((edge, p)) = &mut self.edge {
                         *p = progress;
-                        if *edge == Edge::Bottom && self.shell.view == subline_ipc::View::Ribbon {
+                        let edge = *edge;
+                        if edge == Edge::Bottom && self.shell.view == subline_ipc::View::Ribbon {
                             let (zoom, presence) = self.bottom_drag_camera(progress);
                             self.camera.drag(zoom, presence);
+                        }
+                        if edge == Edge::Top {
+                            self.top_edge_drag(progress);
                         }
                     }
                 }
@@ -233,6 +237,7 @@ impl Subline {
         self.camera.tick(now);
         let osk = self.osk.is_moving();
         self.osk.tick(now);
+        self.shell.panel.tick(now);
         let moving = (self.motion.0.is_moving(), self.motion.1.is_moving());
         self.motion.0.tick(now, SETTLED_PX);
         self.motion.1.tick(now, SETTLED_PX);

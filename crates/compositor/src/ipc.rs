@@ -139,11 +139,12 @@ impl Subline {
                 .collect(),
             active_workspace: self.ribbon.active_workspace(),
             focused_window: self.ribbon.active_window().map(window_id),
-            animating: self.motion.0.is_moving() || self.motion.1.is_moving() || self.camera.is_moving() || self.osk.is_moving(),
+            animating: self.motion.0.is_moving() || self.motion.1.is_moving() || self.camera.is_moving() || self.osk.is_moving()
+                || self.shell.panel.is_moving(),
             view: self.shell.view,
             dock: self.shell.dock,
-            control_center: self.shell.control_center,
-            notifications: self.shell.notifications,
+            control_center: self.shell.panel.is_open(crate::shell::PanelKind::ControlCenter),
+            notifications: self.shell.panel.is_open(crate::shell::PanelKind::Notifications),
             osk: self.osk.is_up(),
         }
     }

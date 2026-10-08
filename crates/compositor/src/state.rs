@@ -80,6 +80,8 @@ pub struct Subline {
     pub text_inputs: crate::text_input::TextInputs,
     pub osk: crate::osk::Osk,
     pub dock_slot: Option<(u32, Point<f64, Logical>)>,
+    /// A finger on an open panel: slot, where it landed, the reveal then, and whether it moved.
+    pub panel_slot: Option<(u32, Point<f64, Logical>, f64, bool)>,
     pub edge: Option<(subline_gesture::Edge, f64)>,
     pub motion: (Motion, Motion),
     settled: Option<(i32, usize)>,
@@ -148,6 +150,7 @@ impl Subline {
             text_inputs: Default::default(),
             osk: Default::default(),
             dock_slot: None,
+            panel_slot: None,
             edge: None,
             motion: (Motion::Still, Motion::Still),
             settled: None,
