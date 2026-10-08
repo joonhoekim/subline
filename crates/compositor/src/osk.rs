@@ -542,6 +542,7 @@ impl Subline {
     }
 
     fn osk_send(&mut self, evdev: u32, state: KeyState) {
+        tracing::debug!(evdev, ?state, "osk key");
         let time = self.start_time.elapsed().as_micros() as u64;
         self.key_input(Keycode::new(evdev + 8), state, InputTime::from_micros(time), false);
     }

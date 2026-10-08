@@ -34,6 +34,7 @@ impl Subline {
             }
             InputEvent::PointerButton { event } => {
                 let pointer = self.seat.get_pointer().unwrap();
+                tracing::debug!(state = ?event.state(), at = ?pointer.current_location(), "pointer button");
                 if event.state() == ButtonState::Pressed && !pointer.is_grabbed() {
                     self.compose_flush();
                     self.focus_at(pointer.current_location());
@@ -163,6 +164,7 @@ impl Subline {
                 self.compose_flush();
                 self.focus_at(pos);
                 let under = self.surface_under(pos);
+                tracing::debug!(slot, x, y, app = under.is_some(), "touch to app");
                 touch.down(
                     self,
                     under,

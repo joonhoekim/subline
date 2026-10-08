@@ -170,3 +170,12 @@ fn held_shift_selects_with_arrows_and_a_swipe_right_puts_the_keyboard_away() {
     compositor.replay_finger(&swipe);
     assert!(!compositor.state().osk, "a swipe right pushes the keyboard back in");
 }
+
+#[test]
+fn landscape_right_edge_calls_recorded_on_the_device() {
+    // Five calls recorded raw (2026-10-08); the nested session missed most of them because
+    // GNOME holds touches at that edge, so they are checked here without it.
+    let compositor = Compositor::start_rotated("1520x952", 90);
+    compositor.replay("edge-right-landscape.jsonl");
+    assert!(compositor.state().osk, "five toggles leave the keyboard up");
+}
