@@ -53,7 +53,7 @@ impl Subline {
         if !(self.shell.dock || rising.is_some()) || self.shell.view == View::Home {
             return None;
         }
-        let view = self.space.outputs().next().and_then(|o| self.space.output_geometry(o))?;
+        let view = self.view()?;
         let mut seen = Vec::new();
         let apps: Vec<Window> = self
             .ribbon
@@ -93,7 +93,7 @@ impl Subline {
         if self.shell.view != View::Ribbon || self.shell.dock || self.edge.is_some() {
             return None;
         }
-        let view = self.space.outputs().next().and_then(|o| self.space.output_geometry(o))?;
+        let view = self.view()?;
         let loc = (view.loc.x + (view.size.w - HANDLE.0) / 2, view.loc.y + view.size.h - HANDLE_GAP - HANDLE.1);
         let buffer = self.dock.handle.get_or_insert_with(|| SolidColorBuffer::new(HANDLE, HANDLE_COLOR));
         let loc: Point<i32, Logical> = loc.into();
@@ -106,7 +106,7 @@ impl Subline {
         if self.shell.view != View::Ribbon || self.osk.is_up() || self.edge.is_some() {
             return None;
         }
-        let view = self.space.outputs().next().and_then(|o| self.space.output_geometry(o))?;
+        let view = self.view()?;
         let from = self.recognizer.config.keyboard_edge_from;
         let zone_top = view.loc.y + (view.size.h as f64 * from) as i32;
         let zone_h = view.loc.y + view.size.h - zone_top;
@@ -195,8 +195,7 @@ impl Subline {
             // Swiping the dock down puts it away (4장).
             TouchEvent::Motion { x, y, .. } => {
                 let (Some(pos), Some((_, start))) = (self.denormalized(x, y), self.dock_slot) else { return };
-                let threshold = 2.0 * self.recognizer.config.move_threshold_mm * self.extent(subline_gesture::Axis::Vertical)
-                    / self.recognizer.config.screen_mm.1;
+                let threshold = self.mm(2.0 * self.recognizer.config.move_threshold_mm);
                 if pos.y - start.y > threshold {
                     self.dock_slot = None;
                     if self.shell.view == View::Ribbon {

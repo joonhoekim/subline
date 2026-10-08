@@ -19,7 +19,7 @@ use smithay::{
             protocol::wl_surface::WlSurface,
         },
     },
-    utils::{Logical, Point, SERIAL_COUNTER},
+    utils::{Logical, Point, Rectangle, SERIAL_COUNTER},
     wayland::{
         compositor::{CompositorClientState, CompositorState},
         output::OutputManagerState,
@@ -42,9 +42,6 @@ use crate::{
     render::Camera,
     ribbon::Ribbon,
 };
-
-/// The Y705 panel's active area: 8.8" at 16:10.
-const PANEL_MM: (f64, f64) = (189.5, 118.4);
 
 pub struct Subline {
     pub start_time: Instant,
@@ -110,6 +107,8 @@ pub struct Subline {
     pub panel_slot: Option<(u32, Point<f64, Logical>, f64, bool)>,
     pub edge: Option<(subline_gesture::Edge, f64)>,
     pub motion: (Motion, Motion),
+    /// When the frame being drawn is drawn: every animation in it is read at this one time.
+    pub frame: Instant,
     settled: Option<(i32, usize)>,
 
     pub compositor_state: CompositorState,
@@ -194,6 +193,7 @@ impl Subline {
             panel_slot: None,
             edge: None,
             motion: (Motion::Still, Motion::Still),
+            frame: Instant::now(),
             settled: None,
             compositor_state,
             xdg_shell_state,
@@ -232,6 +232,17 @@ impl Subline {
             .unwrap();
 
         socket_name
+    }
+
+    /// The output's area in logical pixels (there is one output).
+    pub fn view(&self) -> Option<Rectangle<i32, Logical>> {
+        let output = self.space.outputs().next()?;
+        self.space.output_geometry(output)
+    }
+
+    /// `mm` on the panel, in logical pixels.
+    pub fn mm(&self, mm: f64) -> f64 {
+        self.view().map_or(0.0, |v| mm * v.size.w as f64 / self.recognizer.config.screen_mm.0)
     }
 
     /// Something on screen may change: a commit, input, a layout or shell change.
@@ -293,16 +304,14 @@ impl Subline {
 
     pub fn relayout(&mut self) {
         self.request_redraw();
-        let Some(output) = self.space.outputs().next().cloned() else {
-            return;
-        };
-        let view = self.space.output_geometry(&output).unwrap();
-        let (long, short) = PANEL_MM;
-        self.recognizer.config.screen_mm = if view.size.w >= view.size.h { (long, short) } else { (short, long) };
+        let Some(view) = self.view() else { return };
+        let (long, short) = self.recognizer.config.screen_mm;
+        let (long, short) = (long.max(short), long.min(short));
+        let screen = if view.size.w >= view.size.h { (long, short) } else { (short, long) };
         let top = self.strip_reserve();
         // A tap anywhere on the strip is the shell's, with a millimetre to spare (5장) [잠정].
-        let config = &mut self.recognizer.config;
-        config.top_edge_mm = config.edge_mm.max(top as f64 * config.screen_mm.1 / view.size.h as f64 + 1.0);
+        let top_edge = self.recognizer.config.edge_mm.max(top as f64 * screen.1 / view.size.h as f64 + 1.0);
+        self.recognizer.set_screen(screen, top_edge);
         let placements: Vec<_> = self
             .ribbon
             .arrange(view.size.w, view.size.h - top)

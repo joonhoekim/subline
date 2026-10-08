@@ -158,7 +158,7 @@ impl Subline {
     }
 
     fn greeter_layout(&self) -> Option<Layout> {
-        let view = self.space.outputs().next().and_then(|o| self.space.output_geometry(o))?;
+        let view = self.view()?;
         let w = CARD_W.min(view.size.w - 2 * PAD);
         let h = 2 * PAD + 4 * ROW_H + 3 * GAP;
         // Above the keyboard, whatever the orientation.
@@ -282,7 +282,7 @@ impl Subline {
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
-        let (Some(view), Some(layout)) = (self.space.outputs().next().and_then(|o| self.space.output_geometry(o)), self.greeter_layout()) else {
+        let (Some(view), Some(layout)) = (self.view(), self.greeter_layout()) else {
             return Vec::new();
         };
         let shown = self.field.as_ref().map(Field::shown).unwrap_or_default();

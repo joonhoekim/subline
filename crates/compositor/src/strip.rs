@@ -180,7 +180,7 @@ impl Subline {
 
     /// The strip's groups for a status label `status_w` wide.
     pub fn strip_layout(&self, status_w: i32) -> Option<StripLayout> {
-        let view = self.space.outputs().next().and_then(|o| self.space.output_geometry(o))?;
+        let view = self.view()?;
         let y = view.loc.y + (STRIP_H - ICON) / 2;
         let apps = Rectangle::new((view.loc.x + PAD, y).into(), (ICON, ICON).into());
         let status = Rectangle::new((view.loc.x + view.size.w - PAD - status_w, view.loc.y).into(), (status_w, STRIP_H).into());
@@ -253,7 +253,7 @@ impl Subline {
 
     /// The top-edge zone at `along` (0..1 across the screen).
     pub fn top_zone_at(&mut self, along: f64) -> TopZone {
-        let view = self.space.outputs().next().and_then(|o| self.space.output_geometry(o));
+        let view = self.view();
         let Some((view, layout)) = view.zip(self.strip_layout_now()) else {
             return TopZone::Right;
         };
@@ -281,7 +281,7 @@ impl Subline {
 
     /// Where a panel sits fully out.
     fn panel_home(&self, kind: PanelKind) -> Option<Rectangle<i32, Logical>> {
-        let view = self.space.outputs().next().and_then(|o| self.space.output_geometry(o))?;
+        let view = self.view()?;
         Some(match kind {
             PanelKind::Notifications => {
                 let w = NOTIFICATIONS_W.min(view.size.w - 2 * PAD);
@@ -303,7 +303,7 @@ impl Subline {
             return None;
         }
         let mut rect = self.panel_home(kind)?;
-        let reveal = self.shell.panel.reveal(Instant::now());
+        let reveal = self.shell.panel.reveal(self.frame);
         // Past fully out it gives a little and no more, like paper held at its end.
         let shown = if reveal > 1.0 { 1.0 + subline_gesture::rubber_band(reveal - 1.0, 0.08) } else { reveal };
         rect.loc.y -= ((1.0 - shown) * (rect.loc.y + rect.size.h) as f64).round() as i32;
@@ -351,8 +351,7 @@ impl Subline {
             }
             TouchEvent::Motion { x, y, .. } => {
                 let (Some(pos), Some((slot, start, from, moved))) = (self.denormalized(x, y), self.panel_slot) else { return };
-                let threshold = self.recognizer.config.move_threshold_mm * self.extent(subline_gesture::Axis::Vertical)
-                    / self.recognizer.config.screen_mm.1;
+                let threshold = self.mm(self.recognizer.config.move_threshold_mm);
                 let dy = pos.y - start.y;
                 if moved || dy.abs() > threshold {
                     self.panel_slot = Some((slot, start, from, true));
@@ -393,7 +392,7 @@ impl Subline {
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
-        let Some(view) = self.space.outputs().next().and_then(|o| self.space.output_geometry(o)) else {
+        let Some(view) = self.view() else {
             return Vec::new();
         };
         let cc = self.control_center_rect();

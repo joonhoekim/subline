@@ -252,6 +252,7 @@ impl Subline {
     /// Advances springs; called once per output frame.
     pub fn tick_motion(&mut self) {
         let now = Instant::now();
+        self.frame = now;
         self.camera.tick(now);
         let osk = self.osk.is_moving();
         self.osk.tick(now);

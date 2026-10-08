@@ -164,7 +164,7 @@ impl Osk {
 impl Subline {
     /// The key area. It stops short of the bottom-edge zone, which stays the shell's (2장, 4장).
     fn osk_form(&self) -> Option<(Form, Rectangle<i32, Logical>)> {
-        let view = self.space.outputs().next().and_then(|o| self.space.output_geometry(o))?;
+        let view = self.view()?;
         let form = if view.size.w > view.size.h { Form::Split } else { Form::Full };
         let config = &self.recognizer.config;
         let edge = (config.edge_mm * view.size.h as f64 / config.screen_mm.1).ceil() as i32 + EDGE_GAP;
@@ -175,19 +175,19 @@ impl Subline {
 
     /// The panel drawn behind the keys, down to the screen's bottom edge.
     fn osk_panel(&self, keys: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
-        let view = self.space.outputs().next().and_then(|o| self.space.output_geometry(o)).unwrap_or(keys);
+        let view = self.view().unwrap_or(keys);
         let bottom = view.loc.y + view.size.h + (keys.loc.y - self.osk_form().map_or(keys.loc.y, |f| f.1.loc.y));
         Rectangle::new(keys.loc, (keys.size.w, bottom - keys.loc.y).into())
     }
 
     /// Where the keyboard is drawn now, sliding up from below as it appears.
     pub fn osk_rect(&self) -> Option<(Form, Rectangle<i32, Logical>)> {
-        let reveal = self.osk.reveal(Instant::now());
+        let reveal = self.osk.reveal(self.frame);
         if reveal <= 0.0 {
             return None;
         }
         let (form, mut rect) = self.osk_form()?;
-        let view = self.space.outputs().next().and_then(|o| self.space.output_geometry(o))?;
+        let view = self.view()?;
         // It comes from where it was called: the right edge, or below.
         if self.osk.from_side {
             rect.loc.x += ((1.0 - reveal) * view.size.w as f64).round() as i32;
@@ -205,7 +205,7 @@ impl Subline {
     /// How far the ribbon rises so a cursor of `cursor_bottom` (logical y) clears the keyboard (8장).
     pub fn osk_shift(&self, cursor_bottom: i32) -> f64 {
         let Some((_, full)) = self.osk_form() else { return 0.0 };
-        let reveal = self.osk.reveal(Instant::now());
+        let reveal = self.osk.reveal(self.frame);
         let limit = full.loc.y - MARGIN;
         (cursor_bottom - limit).max(0) as f64 * reveal
     }
@@ -420,8 +420,7 @@ impl Subline {
         match event {
             TouchEvent::Motion { slot, x, y } => {
                 let Some(pos) = self.denormalized(x, y) else { return };
-                let threshold = 4.0 * self.recognizer.config.move_threshold_mm * self.extent(subline_gesture::Axis::Vertical)
-                    / self.recognizer.config.screen_mm.1;
+                let threshold = self.mm(4.0 * self.recognizer.config.move_threshold_mm);
                 let Some(t) = self.osk.touches.iter_mut().find(|t| t.slot == slot) else { return };
                 t.at = pos;
                 let (dx, dy) = (pos.x - t.start.x, pos.y - t.start.y);

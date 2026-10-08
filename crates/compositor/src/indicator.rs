@@ -24,7 +24,7 @@ impl Subline {
     /// The page indicator shown only while a swipe is held (3장 Peek): where a release would land.
     pub fn indicator_elements(&mut self, scale: f64) -> Vec<SolidColorRenderElement> {
         let Some(drag) = self.drag else { return Vec::new() };
-        let Some(view) = self.space.outputs().next().and_then(|o| self.space.output_geometry(o)) else {
+        let Some(view) = self.view() else {
             return Vec::new();
         };
         let (count, current) = match drag.axis {

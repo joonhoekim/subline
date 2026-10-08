@@ -152,7 +152,7 @@ impl Subline {
     /// The grid, scrolled to `offset`: each app's icon and the top center of its label, plus the
     /// grid's visible area and the range the scroll may take.
     fn home_cells(&mut self, offset: f64) -> Option<(Vec<Cell>, Rectangle<i32, Logical>, f64)> {
-        let view = self.space.outputs().next().and_then(|o| self.space.output_geometry(o))?;
+        let view = self.view()?;
         let shown = self.home.shown(&self.home_query());
         let count = shown.len() as i32;
         let columns = ((view.size.w - 2 * PAD) / CELL.0).max(3);
@@ -187,7 +187,7 @@ impl Subline {
     }
 
     fn search_box(&self) -> Option<Rectangle<i32, Logical>> {
-        let view = self.space.outputs().next().and_then(|o| self.space.output_geometry(o))?;
+        let view = self.view()?;
         let w = SEARCH.0.min(view.size.w - 2 * PAD);
         Some(Rectangle::new((view.loc.x + (view.size.w - w) / 2, view.loc.y + STRIP_H + PAD + SEARCH_TOP).into(), (w, SEARCH.1).into()))
     }
@@ -315,9 +315,9 @@ impl Subline {
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
-        let now = Instant::now();
+        let now = self.frame;
         let alpha = 1.0 - self.camera.presence(now);
-        let Some(view) = self.space.outputs().next().and_then(|o| self.space.output_geometry(o)) else { return Vec::new() };
+        let Some(view) = self.view() else { return Vec::new() };
         if alpha <= 0.01 {
             return Vec::new();
         }
@@ -401,8 +401,8 @@ impl Subline {
     {
         use smithay::backend::renderer::element::{Kind, solid::{SolidColorBuffer, SolidColorRenderElement}};
         let Some(launch) = &self.home.launch else { return Vec::new() };
-        let Some(view) = self.space.outputs().next().and_then(|o| self.space.output_geometry(o)) else { return Vec::new() };
-        let now = Instant::now();
+        let Some(view) = self.view() else { return Vec::new() };
+        let now = self.frame;
         let grow = spring(launch.start, now);
         let alpha = (1.0 - launch.end.map_or(0.0, |end| spring(end, now))) as f32;
         let target = Rectangle::<i32, Logical>::new((view.loc.x, view.loc.y + STRIP_H).into(), (view.size.w, view.size.h - STRIP_H).into());

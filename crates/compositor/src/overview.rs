@@ -32,7 +32,7 @@ impl Subline {
                 touch.last = pos;
                 let d = pos - touch.start;
                 let home = self.shell.view == View::Home;
-                if touch.axis.is_none() && d.x.hypot(d.y) > self.px_per_mm() * self.recognizer.config.move_threshold_mm {
+                if touch.axis.is_none() && d.x.hypot(d.y) > self.mm(self.recognizer.config.move_threshold_mm) {
                     let axis = if d.x.abs() >= d.y.abs() { Axis::Horizontal } else { Axis::Vertical };
                     touch.axis = Some(axis);
                     if home {
@@ -124,14 +124,10 @@ impl Subline {
     }
 
     fn window_under_camera(&self, pos: Point<f64, Logical>) -> Option<smithay::desktop::Window> {
-        let view = self.space.outputs().next().and_then(|o| self.space.output_geometry(o))?;
+        let view = self.view()?;
         let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
         let world = center + (pos - center).downscale(self.camera.zoom(Instant::now()));
         self.window_at(world)
-    }
-
-    fn px_per_mm(&self) -> f64 {
-        self.extent(Axis::Horizontal) / self.recognizer.config.screen_mm.0
     }
 }
 

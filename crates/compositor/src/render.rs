@@ -102,7 +102,7 @@ impl Subline {
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
-        let Some(view) = self.space.outputs().next().and_then(|o| self.space.output_geometry(o)) else {
+        let Some(view) = self.view() else {
             return Vec::new();
         };
         if self.greeter.is_some() {
@@ -119,7 +119,7 @@ impl Subline {
         elements.extend(self.keyboard_hint_element(scale).map(ShellElement::Solid));
         elements.extend(self.home_elements(renderer, scale));
 
-        let now = Instant::now();
+        let now = self.frame;
         let (zoom, alpha) = (self.camera.zoom(now), self.camera.presence(now) as f32);
         let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
         let scale = Scale::from(scale);
