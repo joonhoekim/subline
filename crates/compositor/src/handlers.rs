@@ -124,6 +124,25 @@ impl BufferHandler for Subline {
     fn buffer_destroyed(&mut self, _buffer: &wl_buffer::WlBuffer) {}
 }
 
+impl smithay::wayland::dmabuf::DmabufHandler for Subline {
+    fn dmabuf_state(&mut self) -> &mut smithay::wayland::dmabuf::DmabufState {
+        &mut self.dmabuf_state
+    }
+
+    fn dmabuf_imported(
+        &mut self,
+        _global: &smithay::wayland::dmabuf::DmabufGlobal,
+        dmabuf: smithay::backend::allocator::dmabuf::Dmabuf,
+        notifier: smithay::wayland::dmabuf::ImportNotifier,
+    ) {
+        if self.dmabuf_import.as_mut().is_some_and(|import| import(&dmabuf)) {
+            let _ = notifier.successful::<Self>();
+        } else {
+            notifier.failed();
+        }
+    }
+}
+
 impl ShmHandler for Subline {
     fn shm_state(&self) -> &ShmState {
         &self.shm_state

@@ -14,9 +14,9 @@ use smithay::{
             compositor::{DrmCompositor, FrameFlags},
             exporter::gbm::{GbmFramebufferExporter, NodeFilter},
         },
-        egl::{EGLContext, EGLDisplay},
+        egl::{EGLContext, EGLDevice, EGLDisplay},
         libinput::{LibinputInputBackend, LibinputSessionInterface},
-        renderer::gles::GlesRenderer,
+        renderer::{ImportDma, gles::GlesRenderer},
         session::{Event as SessionEvent, Session, libseat::LibSeatSession},
         udev::{all_gpus, primary_gpu},
     },
@@ -31,6 +31,7 @@ use smithay::{
         rustix::fs::OFlags,
     },
     utils::DeviceFd,
+    wayland::dmabuf::DmabufFeedbackBuilder,
 };
 
 use crate::{gesture::TouchRotation, render::CLEAR, state::Subline};
@@ -189,6 +190,22 @@ pub fn init(
             render(&b, state);
         }
     })?;
+
+    // Clients render on the GPU and hand over dmabufs. v5, not v6: GTK 4.18 binds v6 and crashes
+    // without its main_device event (smithay fork, docs/smithay-fork.md).
+    let render_node = EGLDevice::device_for_display(backend.borrow().renderer.egl_context().display())?
+        .try_get_render_node()?
+        .ok_or("no render node")?;
+    let formats = backend.borrow().renderer.dmabuf_formats();
+    let feedback = DmabufFeedbackBuilder::new(render_node.dev_id(), formats).build()?;
+    state.dmabuf_state.create_global_with_filter_and_default_feedback_and_version::<Subline, _>(
+        &state.display_handle,
+        &feedback,
+        |_| true,
+        5,
+    );
+    let b = backend.clone();
+    state.dmabuf_import = Some(Box::new(move |dmabuf| b.borrow_mut().renderer.import_dmabuf(dmabuf, None).is_ok()));
 
     let (ping, wake) = ping::make_ping()?;
     let b = backend.clone();

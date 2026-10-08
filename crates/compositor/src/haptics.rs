@@ -18,6 +18,7 @@ struct Motor {
     file: File,
     /// Uploaded effect ids, by pattern.
     tick: i16,
+    key: i16,
 }
 
 #[derive(Default)]
@@ -25,8 +26,10 @@ pub struct Haptics {
     motors: Vec<Motor>,
 }
 
-/// One short, strong pulse: a stage boundary passing under the finger [잠정].
-const TICK_MS: u16 = 18;
+/// One short pulse at full strength: a stage boundary passing under the finger [잠정].
+const TICK: (u16, u16) = (18, 0xffff);
+/// Lighter and shorter: a finger landing on an OSK key [잠정].
+const KEY: (u16, u16) = (10, 0x9000);
 
 impl Haptics {
     /// Opens the force-feedback devices named like haptics motors (Y705: two aw86927).
@@ -43,9 +46,14 @@ impl Haptics {
                 continue;
             }
             let path = format!("/dev/input/{name}");
-            match OpenOptions::new().read(true).write(true).open(&path).map(|file| upload(file, TICK_MS)) {
-                Ok(Ok(motor)) => motors.push(motor),
-                Ok(Err(err)) | Err(err) => tracing::warn!(path, %err, "haptics motor"),
+            let motor = OpenOptions::new().read(true).write(true).open(&path).and_then(|file| {
+                let tick = upload(&file, TICK)?;
+                let key = upload(&file, KEY)?;
+                Ok(Motor { file, tick, key })
+            });
+            match motor {
+                Ok(motor) => motors.push(motor),
+                Err(err) => tracing::warn!(path, %err, "haptics motor"),
             }
         }
         tracing::info!(motors = motors.len(), "haptics");
@@ -56,6 +64,7 @@ impl Haptics {
         for motor in &mut self.motors {
             let id = match pattern {
                 "tick" => motor.tick,
+                "key" => motor.key,
                 _ => continue,
             };
             // struct input_event: timeval (16 bytes), type, code, value.
@@ -70,18 +79,18 @@ impl Haptics {
     }
 }
 
-fn upload(file: File, length_ms: u16) -> std::io::Result<Motor> {
+/// Uploads a rumble of (length in ms, strong magnitude) and returns its effect id.
+fn upload(file: &File, (length_ms, strength): (u16, u16)) -> std::io::Result<i16> {
     let mut effect = [0u8; FF_EFFECT_SIZE];
     effect[0..2].copy_from_slice(&FF_RUMBLE.to_ne_bytes());
     effect[2..4].copy_from_slice(&(-1i16).to_ne_bytes());
     effect[10..12].copy_from_slice(&length_ms.to_ne_bytes());
     // rumble.strong_magnitude, rumble.weak_magnitude
-    effect[16..18].copy_from_slice(&0xffffu16.to_ne_bytes());
-    effect[18..20].copy_from_slice(&0x8000u16.to_ne_bytes());
+    effect[16..18].copy_from_slice(&strength.to_ne_bytes());
+    effect[18..20].copy_from_slice(&(strength / 2).to_ne_bytes());
     // Safety: EVIOCSFF reads and writes back one struct ff_effect, which `effect` holds.
     if unsafe { libc::ioctl(file.as_raw_fd(), EVIOCSFF, effect.as_mut_ptr()) } < 0 {
         return Err(std::io::Error::last_os_error());
     }
-    let tick = i16::from_ne_bytes([effect[2], effect[3]]);
-    Ok(Motor { file, tick })
+    Ok(i16::from_ne_bytes([effect[2], effect[3]]))
 }

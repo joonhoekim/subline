@@ -341,6 +341,10 @@ impl Subline {
     fn osk_land(&mut self, slot: u32) {
         let Some(t) = self.osk.touches.iter().find(|t| t.slot == slot) else { return };
         let action = self.osk_action_at(t.at);
+        // TODO(P6): the setting that turns key haptics off.
+        if action.is_some() {
+            self.haptic("key");
+        }
         if action == Some(Action::Shift) {
             let osk = &mut self.osk;
             if osk.shifted() && osk.shift_hold.is_none() {

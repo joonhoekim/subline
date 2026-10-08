@@ -56,6 +56,9 @@ pub struct Subline {
     pub vt_request: Option<i32>,
     /// Wakes the backend's renderer, which otherwise sleeps while nothing changes.
     pub redraw: Option<smithay::reexports::calloop::ping::Ping>,
+    pub dmabuf_state: smithay::wayland::dmabuf::DmabufState,
+    /// Tries a client's dmabuf in the backend's renderer; set by backends that render on a GPU.
+    pub dmabuf_import: Option<Box<dyn FnMut(&smithay::backend::allocator::dmabuf::Dmabuf) -> bool>>,
 
     pub space: Space<Window>,
     pub ribbon: Ribbon<Window>,
@@ -137,6 +140,8 @@ impl Subline {
             loop_handle: event_loop.handle(),
             vt_request: None,
             redraw: None,
+            dmabuf_state: smithay::wayland::dmabuf::DmabufState::new(),
+            dmabuf_import: None,
             space: Space::default(),
             ribbon: Ribbon::default(),
             popups: PopupManager::default(),
