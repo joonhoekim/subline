@@ -55,6 +55,8 @@ struct Backend {
     queued: bool,
     /// A retry is scheduled after a frame with nothing to draw.
     retry: bool,
+    /// The screen is off (DPMS); the next frame after it comes back is drawn whole.
+    blanked: bool,
     turn: Option<Turn>,
     turn_program: smithay::backend::renderer::gles::GlesTexProgram,
 }
@@ -154,6 +156,7 @@ pub fn init(
         libinput: libinput.clone(),
         queued: false,
         retry: false,
+        blanked: false,
         turn: None,
         turn_program,
     }));
@@ -251,6 +254,19 @@ fn render(b: &Rc<RefCell<Backend>>, state: &mut Subline) {
     let mut backend = b.borrow_mut();
     if backend.queued || !backend.drm.is_active() {
         return;
+    }
+    if state.power.display_off {
+        if !backend.blanked {
+            backend.blanked = true;
+            if let Err(err) = backend.compositor.clear() {
+                tracing::warn!(?err, "screen off");
+            }
+        }
+        return;
+    }
+    if backend.blanked {
+        backend.blanked = false;
+        backend.compositor.reset_buffers();
     }
     state.tick_motion();
     let scale = backend.output.current_scale().fractional_scale();

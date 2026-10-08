@@ -22,6 +22,10 @@ use crate::{
 };
 
 const BTN_LEFT: u32 = 0x110;
+const KEY_MUTE: u32 = 113;
+const KEY_VOLUMEDOWN: u32 = 114;
+const KEY_VOLUMEUP: u32 = 115;
+const KEY_POWER: u32 = 116;
 /// The pointer acting as a finger, apart from the touchscreen's slots.
 const POINTER_SLOT: u32 = u32::MAX;
 
@@ -60,6 +64,11 @@ fn repeats(sym: Keysym) -> bool {
 impl Subline {
     pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
         self.request_redraw();
+        self.power_input();
+        // With the screen off only keys count: the power key, or any key to wake it.
+        if self.power.display_off && !matches!(event, InputEvent::Keyboard { .. }) {
+            return;
+        }
         match event {
             InputEvent::Keyboard { event } => self.on_key::<I>(event),
             InputEvent::PointerMotionAbsolute { event } => {
@@ -152,6 +161,30 @@ impl Subline {
     }
 
     fn on_key<I: InputBackend>(&mut self, event: I::KeyboardKeyEvent) {
+        let pressed = event.state() == KeyState::Pressed;
+        // The device's own buttons are the system's, never an app's.
+        match event.key_code().raw().saturating_sub(8) {
+            KEY_POWER => {
+                if pressed {
+                    let off = self.power.display_off;
+                    self.set_display(off);
+                }
+                return;
+            }
+            KEY_VOLUMEUP | KEY_VOLUMEDOWN | KEY_MUTE => {
+                if pressed && !self.power.display_off {
+                    self.volume_key(event.key_code().raw() - 8);
+                }
+                return;
+            }
+            _ => {}
+        }
+        if self.power.display_off {
+            if pressed {
+                self.set_display(true);
+            }
+            return;
+        }
         self.key_input(event.key_code(), event.state(), event.time(), true);
     }
 

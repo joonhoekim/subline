@@ -116,6 +116,9 @@ impl CompositorHandler for Subline {
         if let Some(window) = self.window_for_surface(surface) {
             let toplevel = window.toplevel().unwrap();
             if !toplevel.is_initial_configure_sent() {
+                if toplevel.parent().is_some() && !self.dialogs.contains(&window) {
+                    self.dialog_parent_changed(&window);
+                }
                 self.session_window_ready(&window);
                 toplevel.send_configure();
                 self.emit(Event::WindowOpened { window: ipc_window(&window) });

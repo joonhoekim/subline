@@ -64,6 +64,7 @@ pub static KNOBS: &[Knob] = &[
         unit: "",
         about: "자동 회전 때의 애니메이션: none(바로 바뀜), turn(옛 화면과 새 화면이 함께 돈다)",
     },
+    number("display.idle_off_min", "화면 꺼짐", 5.0, 0.0, 60.0, "분", "입력이 없으면 이만큼 뒤에 화면을 끈다. 0이면 끄지 않는다. 동영상처럼 앱이 막으면 끄지 않는다"),
     flag("session.restore", "다시 열기", true, "다음 로그인 때 열려 있던 앱을 다시 열고 워크스페이스·순서·폭을 돌려준다"),
     flag("hints.handle", "하단 핸들", true, "하단 핸들을 그린다. 꺼도 하단 엣지 제스처는 동작한다"),
     flag("hints.keyboard", "키보드 힌트", true, "우측 엣지의 키보드 힌트를 그린다"),

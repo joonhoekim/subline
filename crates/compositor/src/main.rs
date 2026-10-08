@@ -18,11 +18,13 @@ mod ipc;
 mod motion;
 mod msg;
 mod notify;
+mod osd;
 mod osk;
 mod overview;
 mod record;
 mod render;
 mod ribbon;
+mod power;
 mod rotation;
 mod screenshot;
 mod session;
@@ -110,6 +112,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if headless.is_none() && !greeter {
         state.cc_start();
+    }
+    if drm && !greeter {
+        state.power_start();
     }
     if (drm || session) && !greeter {
         state.session_start(state.settings.flag("session.restore"));

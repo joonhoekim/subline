@@ -22,9 +22,8 @@ fn a_dialog_sits_over_its_parent_not_beside_it() {
     let w = TestWindow::open_with_dialog(&compositor.wayland, "test.parent", 0xff303030);
     wait_for("drawn", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
     compositor.wait_still();
-    let state = compositor.state();
-    let columns: usize = state.workspaces.iter().map(|ws| ws.columns.len()).sum();
-    assert_eq!(columns, 1, "the dialog is no column of its own");
+    let columns = || compositor.state().workspaces.iter().map(|ws| ws.columns.len()).sum::<usize>();
+    wait_for("the dialog off the ribbon", || (columns() == 1).then_some(()));
     // The white 300x200 dialog over the dark parent, in the middle of the screen.
     wait_for("the dialog drawn over the middle", || (pixel(&compositor, 400, 660) == [255, 255, 255, 255]).then_some(()));
     assert_ne!(pixel(&compositor, 400, 300), [255, 255, 255, 255], "the parent around it");

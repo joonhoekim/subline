@@ -127,6 +127,10 @@ impl Subline {
         }
     }
 
+    pub fn cc_command(&self, command: SystemCommand) {
+        self.system(command);
+    }
+
     fn system(&self, command: SystemCommand) {
         if let Some(link) = &self.cc.link {
             link.send(command);

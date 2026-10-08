@@ -98,6 +98,8 @@ pub struct Subline {
     pub launch: Option<crate::launch::Launch>,
     pub notes: crate::notify::Notes,
     pub session: crate::session::Session,
+    pub power: crate::power::Power,
+    pub osd: crate::osd::Osd,
     pub cc: crate::control_center::ControlCenter,
     /// A screenshot for the backend to read back from its next frame.
     pub screenshot_request: Option<std::path::PathBuf>,
@@ -125,6 +127,7 @@ impl Subline {
         let shm_state = ShmState::new::<Self>(&dh, vec![]);
         let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
         let data_device_state = DataDeviceState::new::<Self>(&dh);
+        smithay::wayland::idle_inhibit::IdleInhibitManagerState::new::<Self>(&dh);
         dh.create_global::<Self, smithay::reexports::wayland_protocols::wp::text_input::zv3::server::zwp_text_input_manager_v3::ZwpTextInputManagerV3, _>(
             1,
             crate::text_input::TextInputGlobal,
@@ -185,6 +188,8 @@ impl Subline {
             launch: None,
             notes: Default::default(),
             session: Default::default(),
+            power: Default::default(),
+            osd: Default::default(),
             cc: Default::default(),
             screenshot_request: None,
             edge: None,
@@ -265,6 +270,7 @@ impl Subline {
             || self.launch_animating()
             || self.notes_animating()
             || self.cc_animating()
+            || self.osd_animating()
             || self.overview_animating()
     }
 
@@ -456,6 +462,12 @@ impl Subline {
     pub fn dialog_parent_changed(&mut self, window: &Window) {
         let is_dialog = parent_of(window).is_some();
         if is_dialog && self.ribbon.remove_window(window) {
+            // A column's size may already be pending for it; a dialog picks its own.
+            let toplevel = window.toplevel().unwrap();
+            toplevel.with_pending_state(|state| state.size = None);
+            if toplevel.is_initial_configure_sent() {
+                toplevel.send_pending_configure();
+            }
             self.dialogs.push(window.clone());
         } else if !is_dialog && let Some(i) = self.dialogs.iter().position(|d| d == window) {
             self.dialogs.remove(i);

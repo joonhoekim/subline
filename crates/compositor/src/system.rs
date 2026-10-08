@@ -64,6 +64,9 @@ pub enum SystemCommand {
     /// 0..1 of the backlight's range.
     Brightness(f64),
     Volume(f64),
+    /// Up or down by a step, at most full.
+    VolumeStep(f64),
+    ToggleMute,
     /// PlayPause, Next or Previous, to the player shown.
     Media(&'static str),
     Reboot,
@@ -171,6 +174,11 @@ impl Services {
             }
             SystemCommand::PowerSaver(on) => self.set(PROFILES, "/net/hadess/PowerProfiles", PROFILES, "ActiveProfile", if on { "power-saver" } else { "balanced" }),
             SystemCommand::Brightness(fraction) => brightness(self, fraction),
+            SystemCommand::VolumeStep(step) => {
+                let arg = format!("{:.0}%{}", step.abs() * 100.0, if step > 0.0 { "+" } else { "-" });
+                run("wpctl", &["set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", &arg])
+            }
+            SystemCommand::ToggleMute => run("wpctl", &["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]),
             SystemCommand::Volume(v) => run("wpctl", &["set-volume", "@DEFAULT_AUDIO_SINK@", &format!("{:.2}", v.clamp(0.0, 1.0))]),
             SystemCommand::Media(method) => match (&self.player, &self.session) {
                 (Some(player), Some(conn)) => Proxy::new(conn, player.as_str(), "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player")

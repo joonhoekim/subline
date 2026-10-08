@@ -111,7 +111,8 @@ impl Subline {
             elements.extend(self.greeter_elements(renderer, scale));
             return elements;
         }
-        let mut elements = self.strip_elements(renderer, scale);
+        let mut elements = self.osd_elements(renderer, scale);
+        elements.extend(self.strip_elements(renderer, scale));
         elements.extend(self.banner_elements(renderer, scale));
         elements.extend(self.launch_elements(renderer, scale));
         elements.extend(self.indicator_elements(scale).into_iter().map(ShellElement::Solid));
