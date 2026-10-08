@@ -39,6 +39,8 @@ const WHITE: [u8; 4] = [235, 235, 235, 255];
 const DIM: [u8; 4] = [170, 170, 170, 255];
 const PILL_OFF: [u8; 4] = [56, 59, 66, 255];
 const PILL_ON: [u8; 4] = [53, 132, 228, 255];
+/// The small line under a toggle's name, readable on the blue of a toggle that is on.
+const DETAIL_ON: [u8; 4] = [222, 234, 250, 255];
 const PILL_NONE: [u8; 4] = [44, 47, 53, 255];
 const TRACK: [u8; 4] = [70, 72, 78, 255];
 const KNOB: [u8; 4] = [235, 235, 235, 255];
@@ -397,7 +399,8 @@ impl Subline {
                     let (on, detail) = &toggles[i];
                     let name_at = rect.loc + Point::from((PAD, rect.size.h / 2 - 9));
                     texts.push((TOGGLES[i].to_owned(), FONT, name_at, if on.is_some() { WHITE } else { DIM }, true));
-                    texts.push((detail.clone(), SMALL, rect.loc + Point::from((PAD, rect.size.h / 2 + 10)), DIM, true));
+                    let detail_color = if *on == Some(true) { DETAIL_ON } else { DIM };
+                    texts.push((detail.clone(), SMALL, rect.loc + Point::from((PAD, rect.size.h / 2 + 10)), detail_color, true));
                     let color = match on {
                         Some(true) => PILL_ON,
                         Some(false) => PILL_OFF,

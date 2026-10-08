@@ -129,6 +129,8 @@ struct Services {
     session: Option<Connection>,
     /// The player last shown, which Media commands go to.
     player: Option<String>,
+    /// Devices connected when Bluetooth went off, to connect again when it comes back.
+    reconnect: Vec<OwnedObjectPath>,
 }
 
 const NM: &str = "org.freedesktop.NetworkManager";
@@ -142,7 +144,7 @@ impl Services {
     fn connect() -> Self {
         let system = Connection::system().inspect_err(|err| tracing::warn!(%err, "system bus")).ok();
         let session = Connection::session().inspect_err(|err| tracing::warn!(%err, "session bus")).ok();
-        Self { system, session, player: None }
+        Self { system, session, player: None, reconnect: Vec::new() }
     }
 
     fn proxy<'a>(conn: &'a Option<Connection>, dest: &'static str, path: &'static str, iface: &'static str) -> Option<Proxy<'a>> {
@@ -157,7 +159,16 @@ impl Services {
         let result: Result<(), String> = match command {
             SystemCommand::Refresh => Ok(()),
             SystemCommand::Wifi(on) => self.set(NM, "/org/freedesktop/NetworkManager", NM, "WirelessEnabled", on),
-            SystemCommand::Bluetooth(on) => self.set(BLUEZ, "/org/bluez/hci0", "org.bluez.Adapter1", "Powered", on),
+            SystemCommand::Bluetooth(on) => {
+                if !on {
+                    self.reconnect = self.bluetooth_connected();
+                }
+                let result = self.set(BLUEZ, "/org/bluez/hci0", "org.bluez.Adapter1", "Powered", on);
+                if on {
+                    self.bluetooth_reconnect();
+                }
+                result
+            }
             SystemCommand::PowerSaver(on) => self.set(PROFILES, "/net/hadess/PowerProfiles", PROFILES, "ActiveProfile", if on { "power-saver" } else { "balanced" }),
             SystemCommand::Brightness(fraction) => brightness(self, fraction),
             SystemCommand::Volume(v) => run("wpctl", &["set-volume", "@DEFAULT_AUDIO_SINK@", &format!("{:.2}", v.clamp(0.0, 1.0))]),
@@ -182,6 +193,37 @@ impl Services {
     {
         let proxy = self.sys(dest, path, iface).ok_or("no system bus")?;
         proxy.set_property(name, value).map_err(|e| e.to_string())
+    }
+
+    fn bluetooth_connected(&self) -> Vec<OwnedObjectPath> {
+        type Objects = HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedValue>>>;
+        let Some(manager) = self.sys(BLUEZ, "/", "org.freedesktop.DBus.ObjectManager") else { return Vec::new() };
+        let objects: Objects = manager.call("GetManagedObjects", &()).unwrap_or_default();
+        objects
+            .into_iter()
+            .filter(|(_, ifaces)| ifaces.get("org.bluez.Device1").and_then(|d| d.get("Connected")).and_then(|v| v.downcast_ref::<bool>().ok()) == Some(true))
+            .map(|(path, _)| path)
+            .collect()
+    }
+
+    /// BlueZ leaves devices disconnected after the adapter powers back on, and a keyboard or
+    /// mouse asleep by then waits to be asked. Asked on a thread of their own, a few times, since
+    /// each try blocks until the device answers or gives up.
+    fn bluetooth_reconnect(&mut self) {
+        let (Some(conn), devices) = (self.system.clone(), std::mem::take(&mut self.reconnect)) else { return };
+        for path in devices {
+            let conn = conn.clone();
+            std::thread::spawn(move || {
+                for _ in 0..5 {
+                    std::thread::sleep(Duration::from_secs(2));
+                    let Ok(device) = Proxy::new(&conn, BLUEZ, path.as_str(), "org.bluez.Device1") else { return };
+                    if device.get_property::<bool>("Connected").unwrap_or(false) || device.call_method("Connect", &()).is_ok() {
+                        return;
+                    }
+                }
+                tracing::warn!(device = path.as_str(), "bluetooth device did not reconnect");
+            });
+        }
     }
 
     fn call(&self, dest: &'static str, path: &'static str, iface: &'static str, method: &str, arg: bool) -> Result<(), String> {
