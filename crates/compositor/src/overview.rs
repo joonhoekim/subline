@@ -42,13 +42,13 @@ const WS_ROW_H: i32 = 44;
 const WS_ROW_GAP: i32 = 6;
 const WS_PAD: i32 = 6;
 const WS_TEXT_GAP: i32 = 10;
+const WS_ROW_MIN_W: i32 = 180;
 const WS_ROW_MAX_W: i32 = 220;
 const WS_FONT: f32 = 16.0;
 /// Closing a whole workspace takes a press this long (7장) [잠정].
 const LONG_PRESS: Duration = Duration::from_millis(500);
 /// How long the hint to hold stays after a short tap [잠정].
 const HINT_TIME: Duration = Duration::from_millis(1500);
-const HINT_FONT: f32 = 14.0;
 const WHITE: [u8; 4] = [235, 235, 235, 255];
 // Premultiplied.
 const BUTTON_BG: [u8; 4] = [24, 24, 26, 220];
@@ -104,7 +104,7 @@ struct Toss {
 #[derive(Debug, Default)]
 pub struct Overview {
     tossed: Vec<Toss>,
-    /// A workspace close button let go too soon keeps its hold pill until then, the fill going
+    /// A workspace close button let go too soon keeps its row filled until then, the fill going
     /// back.
     hint: Option<(usize, Instant, Slide)>,
 }
@@ -388,7 +388,7 @@ impl Subline {
         let workspaces = self.ribbon.workspaces();
         let titles: Vec<String> = workspaces.iter().enumerate().map(|(i, ws)| ws.name().map_or_else(|| format!("워크스페이스 {}", i + 1), str::to_owned)).collect();
         let text_w = titles.iter().map(|t| text_width(t)).max().unwrap_or(0);
-        let width = (WS_PAD + WS_CLOSE_D + WS_TEXT_GAP + text_w + 2 * WS_PAD).min(WS_ROW_MAX_W);
+        let width = (WS_PAD + WS_CLOSE_D + WS_TEXT_GAP + text_w + 2 * WS_PAD).clamp(WS_ROW_MIN_W, WS_ROW_MAX_W);
         let n = workspaces.len() as i32;
         let height = n * WS_ROW_H + (n - 1).max(0) * WS_ROW_GAP;
         let top = view.loc.y + crate::strip::STRIP_H + (view.size.h - crate::strip::STRIP_H - height) / 2;
@@ -503,18 +503,6 @@ impl Subline {
         for row in self.workspace_rows() {
             let held = progress.filter(|_| held_index == Some(row.index));
             let hinted = hint.filter(|(i, _)| *i == row.index).map(|(_, fill)| fill);
-            // Beside the row rather than on the button, where the finger would hide it; it fills
-            // from the left as the press holds.
-            if let Some(p) = held.or(hinted) {
-                let text = self.paint.label("길게 누르기", HINT_FONT, WHITE, scale);
-                let size: Size<i32, Logical> = (text.size.w + 24, text.size.h + 12).into();
-                let at = Point::from((row.row.loc.x + row.row.size.w + 8, row.row.loc.y + (WS_ROW_H - size.h) / 2));
-                let text_at = at + Point::from(((size.w - text.size.w) / 2, (size.h - text.size.h) / 2));
-                elements.extend(text.element(renderer, text_at, scale, shown).map(ShellElement::Memory));
-                elements.extend(crate::render::progress_fill(&mut self.paint, renderer, Rectangle::new(at, size), size.h / 2, CLOSING, p, scale, shown));
-                let bg = self.paint.rounded(size, size.h / 2, RAISED_BG, scale);
-                elements.extend(bg.element(renderer, at, scale, shown).map(ShellElement::Memory));
-            }
             let room = row.row.size.w - (WS_PAD + WS_CLOSE_D + WS_TEXT_GAP) - WS_PAD;
             let title = self.paint.fit(&row.title, WS_FONT, room);
             let block = Block { width: 0, lines: 1, bold: row.current };
@@ -528,6 +516,11 @@ impl Subline {
                 elements.extend(cross.element(renderer, loc, scale, shown).map(ShellElement::Memory));
                 let disc = self.paint.rounded(circle.size, WS_CLOSE_D / 2, RAISED_BG, scale);
                 elements.extend(disc.element(renderer, circle.loc, scale, shown).map(ShellElement::Memory));
+            }
+            // The row fills from the left as the press holds: wide enough to read past the finger
+            // on its button.
+            if let Some(p) = held.or(hinted) {
+                elements.extend(crate::render::progress_fill(&mut self.paint, renderer, row.row, WS_ROW_H / 2, CLOSING, p, scale, shown));
             }
             let bg = self.paint.rounded(row.row.size, WS_ROW_H / 2, if row.current { CURRENT_BG } else { BUTTON_BG }, scale);
             elements.extend(bg.element(renderer, row.row.loc, scale, shown).map(ShellElement::Memory));
