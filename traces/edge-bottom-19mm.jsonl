@@ -1,4 +1,4 @@
-{"subline_trace":1,"device":"NVTCapacitiveTouchScreen","size_mm":null,"note":"edge-bottom-dock; portrait in the panel's native orientation: screen (x, y) = (native x, native y)"}
+{"subline_trace":1,"device":"NVTCapacitiveTouchScreen","size_mm":null,"note":"edge-bottom-19mm; portrait in the panel's native orientation: screen (x, y) = (native x, native y)"}
 {"t_us":0,"type":"down","slot":0,"x":0.5183823529411765,"y":0.9990131578947369}
 {"t_us":0,"type":"frame"}
 {"t_us":208464,"type":"motion","slot":0,"x":0.5174894957983194,"y":0.9919407894736842}

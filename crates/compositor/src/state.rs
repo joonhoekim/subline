@@ -75,8 +75,6 @@ pub struct Subline {
     pub strip: crate::strip::Strip,
     pub dock_slot: Option<(u32, Point<f64, Logical>)>,
     pub edge: Option<(subline_gesture::Edge, f64)>,
-    pub edge_held: bool,
-    pub last_touch: Option<(u64, Instant)>,
     pub motion: (Motion, Motion),
     settled: Option<(i32, usize)>,
 
@@ -132,8 +130,6 @@ impl Subline {
             strip: Default::default(),
             dock_slot: None,
             edge: None,
-            edge_held: false,
-            last_touch: None,
             motion: (Motion::Still, Motion::Still),
             settled: None,
             compositor_state,

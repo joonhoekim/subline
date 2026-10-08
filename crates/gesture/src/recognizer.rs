@@ -22,11 +22,10 @@ pub struct Config {
     pub control_center_mm: f64,
     /// An edge drag released closer than this to the edge does nothing.
     pub edge_cancel_mm: f64,
+    /// Past this the bottom edge asks for home rather than the overview.
+    pub home_mm: f64,
     /// A bottom-edge release this fast upward is a flick home; this fast downward cancels.
     pub edge_flick_mm_s: f64,
-    pub hold_us: u64,
-    /// Movement within this much still counts as holding.
-    pub hold_jitter_mm: f64,
 }
 
 impl Default for Config {
@@ -44,9 +43,8 @@ impl Default for Config {
             dock_threshold_mm: 25.0,
             control_center_mm: 40.0,
             edge_cancel_mm: 2.0,
+            home_mm: 70.0,
             edge_flick_mm_s: 300.0,
-            hold_us: 100_000,
-            hold_jitter_mm: 1.5,
         }
     }
 }
@@ -105,14 +103,6 @@ impl Recognizer {
             held: BTreeMap::new(),
             sent: BTreeMap::new(),
             dirty: false,
-        }
-    }
-
-    /// Advances clock-judged state (an edge hold) while no events arrive.
-    pub fn tick(&mut self, now_us: u64) -> Vec<Output> {
-        match &mut self.state {
-            State::Edge { drag, .. } => drag.tick(now_us, &self.config).map(Output::EdgeChange).into_iter().collect(),
-            _ => Vec::new(),
         }
     }
 
@@ -217,12 +207,12 @@ impl Recognizer {
                 State::Draining
             }
             (State::Edge { slot, mut drag }, TouchEvent::Motion { slot: s, y, .. }) if s == slot => {
-                out.extend(drag.update(t_us, y, &self.config).into_iter().map(Output::EdgeChange));
+                out.extend(drag.update(t_us, y, &self.config).map(Output::EdgeChange));
                 out.push(Output::EdgeUpdate { progress: drag.progress(&self.config) });
                 State::Edge { slot, drag }
             }
             (State::Edge { slot, mut drag }, TouchEvent::Up { slot: s }) if s == slot => {
-                out.push(Output::EdgeEnd { outcome: drag.release(t_us, &self.config) });
+                out.push(Output::EdgeEnd { outcome: drag.release(&self.config) });
                 State::Draining
             }
             (state, _) => state,

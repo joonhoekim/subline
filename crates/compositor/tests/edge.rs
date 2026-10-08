@@ -26,11 +26,12 @@ fn reset(compositor: &Compositor) {
 #[test]
 fn bottom_edge_three_stages() {
     let compositor = portrait();
+    // Judged by distance (4장): under 25 mm the dock, 25-70 mm the overview, past 70 mm or a flick home.
     for (trace, view, dock) in [
-        ("edge-bottom-dock.jsonl", View::Ribbon, true),
-        ("edge-bottom-home.jsonl", View::Home, false),
+        ("edge-bottom-19mm.jsonl", View::Ribbon, true),
+        ("edge-bottom-45mm.jsonl", View::Overview, true),
         ("edge-bottom-flick.jsonl", View::Home, false),
-        ("edge-bottom-hold.jsonl", View::Overview, true),
+        ("edge-bottom-72mm-rest.jsonl", View::Home, false),
         ("edge-bottom-back.jsonl", View::Ribbon, false),
     ] {
         compositor.replay(trace);

@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use subline_gesture::{Axis, Edge, EdgeChange, EdgeOutcome, Output, TouchEvent, projected, rubber_band};
+use subline_gesture::{Axis, Edge, EdgeOutcome, Output, TouchEvent, projected, rubber_band};
 
 use crate::{
     motion::{Motion, SETTLED_PX},
@@ -70,7 +70,6 @@ impl Subline {
             TouchEvent::Up { slot } => tracing::debug!(slot, before = ?self.recognizer.fingers(), "touch up"),
             _ => {}
         }
-        self.last_touch = Some((t_us, Instant::now()));
         let outputs = self.recognizer.handle(t_us, event);
         self.handle_outputs(t_us, outputs);
     }
@@ -93,33 +92,17 @@ impl Subline {
                 }
                 Output::SwipeUpdate { delta } => self.swipe_update(delta),
                 Output::SwipeEnd { delta, velocity } => self.swipe_end(delta, velocity),
-                Output::EdgeBegin { edge } => {
-                    self.edge = Some((edge, 0.0));
-                    self.edge_held = false;
-                }
+                Output::EdgeBegin { edge } => self.edge = Some((edge, 0.0)),
                 Output::EdgeUpdate { progress } => {
                     if let Some((edge, p)) = &mut self.edge {
                         *p = progress;
-                        if *edge == Edge::Bottom && !self.edge_held && self.shell.view == subline_ipc::View::Ribbon {
-                            let zoom = self.bottom_drag_zoom(progress);
-                            self.camera.drag(zoom);
+                        if *edge == Edge::Bottom && self.shell.view == subline_ipc::View::Ribbon {
+                            let (zoom, presence) = self.bottom_drag_camera(progress);
+                            self.camera.drag(zoom, presence);
                         }
                     }
                 }
-                Output::EdgeChange(EdgeChange::Threshold { .. }) => self.haptic("tick"),
-                Output::EdgeChange(EdgeChange::Hold { armed }) => {
-                    self.edge_held = armed;
-                    if armed {
-                        self.haptic("tick");
-                        // Show what a release now gives: the ribbon from afar (4장).
-                        let omega = self.recognizer.config.spring_omega;
-                        let now = Instant::now();
-                        self.camera.release(now, omega);
-                        self.camera.aim(crate::render::OVERVIEW_ZOOM, now, omega);
-                    } else {
-                        self.camera.aim(self.camera_target(), Instant::now(), self.recognizer.config.spring_omega);
-                    }
-                }
+                Output::EdgeChange(_) => self.haptic("tick"),
                 Output::EdgeEnd { outcome } => {
                     let Some((edge, _)) = self.edge.take() else { continue };
                     self.camera.release(Instant::now(), self.recognizer.config.spring_omega);
@@ -203,13 +186,15 @@ impl Subline {
         }
     }
 
-    /// Past the dock threshold the current window shrinks toward its place in the ribbon,
-    /// reaching the overview's zoom 60 mm further up [잠정].
-    fn bottom_drag_zoom(&self, progress: f64) -> f64 {
+    /// The bottom-edge drag as a continuous picture (4장): past the dock threshold the current
+    /// window shrinks toward its place in the ribbon, reaching the overview's zoom 25 mm on [잠정];
+    /// around the home threshold the ribbon fades out over 20 mm [잠정].
+    fn bottom_drag_camera(&self, progress: f64) -> (f64, f64) {
         let config = &self.recognizer.config;
-        let past = progress * config.screen_mm.1 - config.dock_threshold_mm;
-        let t = (past / 60.0).clamp(0.0, 1.0);
-        1.0 - t * (1.0 - crate::render::OVERVIEW_ZOOM)
+        let mm = progress * config.screen_mm.1;
+        let shrink = ((mm - config.dock_threshold_mm) / 25.0).clamp(0.0, 1.0);
+        let fade = ((mm - (config.home_mm - 10.0)) / 20.0).clamp(0.0, 1.0);
+        (1.0 - shrink * (1.0 - crate::render::OVERVIEW_ZOOM), 1.0 - fade)
     }
 
     pub fn extent(&self, axis: Axis) -> f64 {
@@ -234,11 +219,6 @@ impl Subline {
 
     /// Advances springs; called once per output frame.
     pub fn tick_motion(&mut self) {
-        // Touch timestamps use the device's clock, so extrapolate from the last event.
-        if let Some((t_us, at)) = self.last_touch {
-            let outputs = self.recognizer.tick(t_us + at.elapsed().as_micros() as u64);
-            self.handle_outputs(t_us, outputs);
-        }
         let now = Instant::now();
         self.camera.tick(now);
         let moving = (self.motion.0.is_moving(), self.motion.1.is_moving());
