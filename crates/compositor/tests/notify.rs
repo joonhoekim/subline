@@ -1,0 +1,124 @@
+mod common;
+
+use std::{
+    io::{BufRead, BufReader},
+    path::Path,
+    process::{Child, Command, Stdio},
+};
+
+use common::{Compositor, wait_for};
+use subline_ipc::Action;
+
+/// A session bus of the test's own, so the desktop's notification server is left alone.
+struct Bus {
+    daemon: Child,
+    address: String,
+}
+
+impl Bus {
+    fn start() -> Self {
+        let mut daemon = Command::new("dbus-daemon")
+            .args(["--session", "--nofork", "--print-address=1"])
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("dbus-daemon");
+        let mut address = String::new();
+        BufReader::new(daemon.stdout.take().unwrap()).read_line(&mut address).unwrap();
+        Self { daemon, address: address.trim().to_owned() }
+    }
+
+    fn gdbus(&self, method: &str, args: &[&str]) -> Option<String> {
+        let out = Command::new("gdbus")
+            .args(["call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications"])
+            .arg("--method")
+            .arg(format!("org.freedesktop.Notifications.{method}"))
+            .args(args)
+            .env("DBUS_SESSION_BUS_ADDRESS", &self.address)
+            .output()
+            .ok()?;
+        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    }
+
+    fn notify(&self, replaces: u32, summary: &str, body: &str, actions: &str) -> u32 {
+        let out = self.gdbus("Notify", &["Files", &replaces.to_string(), "''", summary, body, actions, "{}", "--", "-1"]).expect("Notify");
+        out.trim_start_matches("(uint32 ").trim_end_matches(",)").parse().unwrap()
+    }
+
+    /// Signals from the server, as gdbus prints them.
+    fn monitor(&self) -> Child {
+        Command::new("gdbus")
+            .args(["monitor", "--session", "--dest", "org.freedesktop.Notifications"])
+            .env("DBUS_SESSION_BUS_ADDRESS", &self.address)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap()
+    }
+}
+
+impl Drop for Bus {
+    fn drop(&mut self) {
+        let _ = self.daemon.kill();
+        let _ = self.daemon.wait();
+    }
+}
+
+fn start(bus: &Bus) -> Compositor {
+    let compositor = Compositor::start_with("952x1520", 0, &["--notifications"], &[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))]);
+    wait_for("notification server", || bus.gdbus("GetServerInformation", &[]));
+    compositor
+}
+
+fn signals(monitor: &mut Child, want: &[&str]) {
+    let mut lines = BufReader::new(monitor.stdout.as_mut().unwrap()).lines();
+    for w in want {
+        loop {
+            let line = lines.next().expect("monitor ended").unwrap();
+            if line.contains(w) {
+                break;
+            }
+        }
+    }
+}
+
+#[test]
+fn banner_tap_invokes_the_default_action() {
+    let bus = Bus::start();
+    let compositor = start(&bus);
+    let mut monitor = bus.monitor();
+    let id = bus.notify(0, "Download finished", "report.pdf", "['default', 'Open', 'show', 'Show in folder']");
+    wait_for("banner", || (compositor.state().banner == Some(id)).then_some(()));
+    compositor.wait_still();
+    assert_eq!(compositor.state().notification_list[0].summary, "Download finished");
+
+    // The banner hangs under the strip, centered.
+    compositor.replay_finger(&[(0, 0.3, 0.05), (30_000, 0.3, 0.05)]);
+    signals(&mut monitor, &[&format!("ActionInvoked (uint32 {id}, 'default')"), &format!("NotificationClosed (uint32 {id}, uint32 2)")]);
+    assert!(compositor.state().notification_list.is_empty());
+}
+
+#[test]
+fn replaced_closed_and_swiped_away() {
+    let bus = Bus::start();
+    let compositor = start(&bus);
+    let mut monitor = bus.monitor();
+    let id = bus.notify(0, "Copying", "1 of 3", "[]");
+    assert_eq!(bus.notify(id, "Copying", "2 of 3", "[]"), id);
+    wait_for("replaced", || {
+        let list = compositor.state().notification_list;
+        (list.len() == 1 && list[0].body == "2 of 3").then_some(())
+    });
+    bus.gdbus("CloseNotification", &[&id.to_string()]).unwrap();
+    signals(&mut monitor, &[&format!("NotificationClosed (uint32 {id}, uint32 3)")]);
+    assert!(compositor.state().notification_list.is_empty());
+
+    let id = bus.notify(0, "Meeting", "in 5 minutes", "[]");
+    compositor.wait_still();
+    compositor.action(Action::Notifications);
+    compositor.wait_still();
+    assert_eq!(compositor.state().banner, None, "the panel takes over from the banner");
+    // The first card, swiped right off the panel.
+    let swipe: Vec<_> = (0..12).map(|i| (i * 8000, 0.35 + i as f64 * 0.05, 0.08)).collect();
+    compositor.replay_finger(&swipe);
+    signals(&mut monitor, &[&format!("NotificationClosed (uint32 {id}, uint32 2)")]);
+    assert!(compositor.state().notifications, "the panel stays out");
+}

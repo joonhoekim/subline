@@ -108,6 +108,7 @@ pub struct Subline {
     pub greeter_pressed: Option<Point<f64, Logical>>,
     pub dock_slot: Option<(u32, Point<f64, Logical>)>,
     pub launch: Option<crate::launch::Launch>,
+    pub notes: crate::notify::Notes,
     /// A finger on an open panel: slot, where it landed, the reveal then, and whether it moved.
     pub panel_slot: Option<(u32, Point<f64, Logical>, f64, bool)>,
     pub edge: Option<(subline_gesture::Edge, f64)>,
@@ -199,6 +200,7 @@ impl Subline {
             greeter_pressed: None,
             dock_slot: None,
             launch: None,
+            notes: Default::default(),
             panel_slot: None,
             edge: None,
             motion: (Motion::Still, Motion::Still),
@@ -276,6 +278,7 @@ impl Subline {
             || self.shell.panel.is_moving()
             || self.home.is_moving()
             || self.launch_animating()
+            || self.notes_animating()
     }
 
     pub fn keyboard(&self) -> KeyboardHandle<Self> {

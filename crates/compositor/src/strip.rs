@@ -47,6 +47,7 @@ const KNOB_D: i32 = 20;
 const TOGGLES: [&str; 6] = ["Wi-Fi", "블루투스", "회전 잠금", "키보드", "방해 금지", "절전"];
 const ROTATION_LOCK_TOGGLE: usize = 2;
 const KEYBOARD_TOGGLE: usize = 3;
+const QUIET_TOGGLE: usize = 4;
 const SLIDERS: [&str; 2] = ["밝기", "음량"];
 
 struct ControlCenterLayout {
@@ -87,7 +88,6 @@ const ICON_GAP: i32 = 8;
 const SHOWN_BG: [f32; 4] = [0.20, 0.21, 0.24, 1.0];
 const FOCUS_BAR: [f32; 4] = [0.80, 0.80, 0.80, 1.0];
 const DOT: [f32; 4] = [0.75, 0.75, 0.75, 1.0];
-const NOTIFICATIONS_W: i32 = 360;
 const DESK_BOX: i32 = 20;
 const DESK_GAP: i32 = 4;
 /// At most this many workspace boxes are drawn [잠정].
@@ -268,13 +268,13 @@ impl Subline {
     }
 
     /// Where a panel sits fully out.
-    fn panel_home(&self, kind: PanelKind) -> Option<Rectangle<i32, Logical>> {
+    fn panel_home(&mut self, kind: PanelKind) -> Option<Rectangle<i32, Logical>> {
         let view = self.view()?;
         Some(match kind {
             PanelKind::Notifications => {
-                let w = NOTIFICATIONS_W.min(view.size.w - 2 * PAD);
-                let h = 2 * PAD + 3 * STRIP_H;
-                Rectangle::new((view.loc.x + (view.size.w - w) / 2, view.loc.y + STRIP_H + PAD / 2).into(), (w, h).into())
+                let top = STRIP_H + crate::notify::LIST_PAD / 2;
+                let size = self.notes_panel_size(view.size.h - top - crate::notify::LIST_PAD);
+                Rectangle::new((view.loc.x + (view.size.w - size.w) / 2, view.loc.y + top).into(), size)
             }
             PanelKind::ControlCenter => {
                 let w = CC_W.min(view.size.w - 2 * CC_MARGIN);
@@ -286,7 +286,7 @@ impl Subline {
     }
 
     /// Where a panel is drawn now: slid up under the strip by what is not yet revealed.
-    fn panel_rect(&self, kind: PanelKind) -> Option<Rectangle<i32, Logical>> {
+    fn panel_rect(&mut self, kind: PanelKind) -> Option<Rectangle<i32, Logical>> {
         if !self.shell.panel.shown(kind) {
             return None;
         }
@@ -299,17 +299,17 @@ impl Subline {
     }
 
     /// The reveal that puts a panel's bottom edge at `y` (logical).
-    pub fn panel_reveal_at(&self, kind: PanelKind, y: f64) -> Option<f64> {
+    pub fn panel_reveal_at(&mut self, kind: PanelKind, y: f64) -> Option<f64> {
         let home = self.panel_home(kind)?;
         let bottom = (home.loc.y + home.size.h) as f64;
         Some(y / bottom)
     }
 
-    pub fn notifications_rect(&self) -> Option<Rectangle<i32, Logical>> {
+    pub fn notifications_rect(&mut self) -> Option<Rectangle<i32, Logical>> {
         self.panel_rect(PanelKind::Notifications)
     }
 
-    pub fn control_center_rect(&self) -> Option<Rectangle<i32, Logical>> {
+    pub fn control_center_rect(&mut self) -> Option<Rectangle<i32, Logical>> {
         self.panel_rect(PanelKind::ControlCenter)
     }
 
@@ -333,12 +333,18 @@ impl Subline {
                 let Some(pos) = self.denormalized(x, y) else { return };
                 if self.panel_rect(kind).is_some_and(|r| r.to_f64().contains(pos)) {
                     self.panel_slot = Some((slot, pos, self.shell.panel.reveal(now), false));
+                    if kind == PanelKind::Notifications {
+                        self.notes_panel_down(slot, pos);
+                    }
                 } else {
                     self.shell.panel.settle(kind, false, now, omega);
                 }
             }
             TouchEvent::Motion { x, y, .. } => {
                 let (Some(pos), Some((slot, start, from, moved))) = (self.denormalized(x, y), self.panel_slot) else { return };
+                if kind == PanelKind::Notifications && self.notes_panel_motion(pos, moved) {
+                    return;
+                }
                 let threshold = self.mm(self.recognizer.config.move_threshold_mm);
                 let dy = pos.y - start.y;
                 if moved || dy.abs() > threshold {
@@ -349,6 +355,9 @@ impl Subline {
             }
             TouchEvent::Up { .. } => {
                 let Some((_, start, _, moved)) = self.panel_slot.take() else { return };
+                if kind == PanelKind::Notifications && self.notes_panel_up(moved) {
+                    return;
+                }
                 if moved {
                     let open = self.shell.panel.reveal(now) > 0.67;
                     self.shell.panel.settle(kind, open, now, omega);
@@ -368,9 +377,18 @@ impl Subline {
                 {
                     self.toggle_rotation_lock();
                 }
+                if kind == PanelKind::ControlCenter
+                    && let Some(panel) = self.panel_rect(kind)
+                    && control_center_layout(panel).pills[QUIET_TOGGLE].to_f64().contains(start)
+                {
+                    self.notes.quiet = !self.notes.quiet;
+                }
                 // TODO(P5): the other toggles act on Wi-Fi, brightness and the rest.
             }
-            TouchEvent::Cancel => self.panel_slot = None,
+            TouchEvent::Cancel => {
+                self.panel_slot = None;
+                self.notes_panel_cancel();
+            }
             TouchEvent::Frame => {}
         }
     }
@@ -462,7 +480,7 @@ impl Subline {
             let layout = control_center_layout(panel);
             let battery = self.strip.battery.map(|b| format!("배터리 {b}%")).unwrap_or_default();
             texts.push((battery, layout.header, false, false, WHITE));
-            let on = [self.strip.wifi, false, self.rotation_lock, self.osk.is_up(), false, false];
+            let on = [self.strip.wifi, false, self.rotation_lock, self.osk.is_up(), self.notes.quiet, false];
             for ((rect, name), on) in layout.pills.iter().zip(TOGGLES).zip(on) {
                 texts.push((name.to_owned(), rect.loc + Point::from((PAD, rect.size.h / 2)), false, true, WHITE));
                 shapes.push((*rect, PILL_H / 2, if on { PILL_ON } else { PILL_OFF }));
@@ -479,11 +497,11 @@ impl Subline {
             }
             shapes.push((panel, PANEL_RADIUS, PANEL_BG));
         }
+        let mut elements = Vec::new();
         if let Some(panel) = self.notifications_rect() {
-            texts.push(("알림 없음".to_owned(), panel.loc + Point::from((panel.size.w / 2, panel.size.h / 2)), true, true, DIM));
+            elements.extend(self.notes_panel_elements(renderer, scale, panel));
             shapes.push((panel, PANEL_RADIUS, PANEL_BG));
         }
-        let mut elements = Vec::new();
         for (text, at, center_x, center_y, color) in &texts {
             let label = self.paint.label(text, FONT, *color, scale);
             let shift = Point::from((if *center_x { label.size.w / 2 } else { 0 }, if *center_y { label.size.h / 2 } else { 0 }));

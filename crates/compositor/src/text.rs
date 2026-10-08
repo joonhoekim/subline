@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use cosmic_text::{Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, SwashCache};
+use cosmic_text::{Attrs, Buffer, Color, Family, FontSystem, Metrics, Shaping, SwashCache, Weight, Wrap};
 use smithay::{
     backend::{
         allocator::Fourcc,
@@ -26,6 +26,17 @@ impl Default for Text {
         Self { fonts: FontSystem::new(), cache: SwashCache::new() }
     }
 }
+
+/// Text wrapped to `width` (logical) and cut after `lines` lines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Block {
+    pub width: i32,
+    pub lines: usize,
+    pub bold: bool,
+}
+
+/// One line as wide as it runs.
+const LINE: Block = Block { width: 0, lines: 1, bold: false };
 
 /// Text or a shape rendered into a buffer.
 pub struct Label {
@@ -63,26 +74,40 @@ impl Label {
 }
 
 impl Text {
-    /// Width in logical pixels of `text` at `size`, without rasterizing it.
-    pub fn width(&mut self, text: &str, size: f32) -> i32 {
-        let mut buffer = Buffer::new(&mut self.fonts, Metrics::new(size, (size * 1.25).ceil()));
-        buffer.set_size(None, None);
-        buffer.set_text(text, &Attrs::new().family(Family::SansSerif), Shaping::Advanced, None);
+    /// `size` and `block.width` are in the pixels the text is shaped for.
+    fn shape(&mut self, text: &str, size: f32, block: Block) -> (Buffer, f32, usize) {
+        let line_h = (size * 1.25).ceil();
+        let mut buffer = Buffer::new(&mut self.fonts, Metrics::new(size, line_h));
+        let wrap = block.width > 0;
+        buffer.set_wrap(if wrap { Wrap::WordOrGlyph } else { Wrap::None });
+        buffer.set_size(wrap.then_some(block.width as f32), None);
+        let weight = if block.bold { Weight::BOLD } else { Weight::NORMAL };
+        let joined;
+        let text = if wrap {
+            joined = keep_words(text);
+            &joined
+        } else {
+            text
+        };
+        buffer.set_text(text, &Attrs::new().family(Family::SansSerif).weight(weight), Shaping::Advanced, None);
         buffer.shape_until_scroll(&mut self.fonts, false);
-        buffer.layout_runs().map(|run| run.line_w).fold(0.0f32, f32::max).ceil() as i32
+        let (w, lines) = buffer.layout_runs().take(block.lines.max(1)).fold((0.0f32, 0), |(w, n), run| (w.max(run.line_w), n + 1));
+        (buffer, w, lines)
+    }
+
+    /// Logical size of `text` at `size`, without rasterizing it.
+    pub fn measure(&mut self, text: &str, size: f32, block: Block) -> Size<i32, Logical> {
+        let (_, w, lines) = self.shape(text, size, block);
+        Size::from((w.ceil() as i32, lines.max(1) as i32 * (size * 1.25).ceil() as i32))
     }
 
     /// `size` is the font size in logical pixels; the buffer is drawn at `scale` for sharpness.
-    fn render(&mut self, text: &str, size: f32, color: [u8; 4], scale: f64) -> Label {
+    fn render(&mut self, text: &str, size: f32, color: [u8; 4], scale: f64, block: Block) -> Label {
         let px = size * scale as f32;
-        let mut buffer = Buffer::new(&mut self.fonts, Metrics::new(px, (px * 1.25).ceil()));
-        buffer.set_size(None, None);
-        buffer.set_text(text, &Attrs::new().family(Family::SansSerif), Shaping::Advanced, None);
-        buffer.shape_until_scroll(&mut self.fonts, false);
-        let (w, lines) = buffer.layout_runs().fold((0.0f32, 0), |(w, n), run| (w.max(run.line_w), n + 1));
+        let scaled = Block { width: (block.width as f64 * scale).round() as i32, ..block };
+        let (mut buffer, w, lines) = self.shape(text, px, scaled);
         let width = (w.ceil() as i32).max(1);
         let height = ((lines.max(1) as f32 * (px * 1.25).ceil()) as i32).max(1);
-
         let mut pixels = vec![0u8; (width * height * 4) as usize];
         let [r, g, b, a] = color;
         buffer.draw(&mut self.fonts, &mut self.cache, Color::rgba(r, g, b, a), |x, y, w, h, c| {
@@ -110,6 +135,22 @@ impl Text {
         let buffer = MemoryRenderBuffer::from_slice(&pixels, Fourcc::Argb8888, (width, height), 1, Transform::Normal, None);
         Label { buffer, pixels: (width, height), size: logical }
     }
+}
+
+/// Korean wraps between words, not syllables: a word joiner holds each word's syllables
+/// together (a word longer than the line still breaks, by glyph).
+fn keep_words(text: &str) -> String {
+    let hangul = |c: char| ('\u{ac00}'..='\u{d7a3}').contains(&c);
+    let mut out = String::with_capacity(text.len() * 2);
+    let mut prev = None;
+    for c in text.chars() {
+        if prev.is_some_and(hangul) && hangul(c) {
+            out.push('\u{2060}');
+        }
+        out.push(c);
+        prev = Some(c);
+    }
+    out
 }
 
 /// A filled rounded rectangle (`radius` and `size` logical, `color` premultiplied RGBA).
@@ -142,17 +183,21 @@ fn rounded(size: Size<i32, Logical>, radius: i32, color: [u8; 4], scale: f64) ->
 #[derive(Default)]
 pub struct Paint {
     text: Text,
-    labels: HashMap<(String, u32, [u8; 4], u64), (Label, u64)>,
+    labels: HashMap<(String, u32, [u8; 4], u64, Block), (Label, u64)>,
     shapes: HashMap<(i32, i32, i32, [u8; 4], u64), (Label, u64)>,
     frame: u64,
 }
 
 impl Paint {
     pub fn label(&mut self, text: &str, size: f32, color: [u8; 4], scale: f64) -> &Label {
-        let key = (text.to_owned(), (size * 100.0) as u32, color, (scale * 100.0) as u64);
+        self.block(text, size, color, scale, LINE)
+    }
+
+    pub fn block(&mut self, text: &str, size: f32, color: [u8; 4], scale: f64, block: Block) -> &Label {
+        let key = (text.to_owned(), (size * 100.0) as u32, color, (scale * 100.0) as u64, block);
         let frame = self.frame;
         let Self { text: raster, labels, .. } = self;
-        let entry = labels.entry(key).or_insert_with(|| (raster.render(text, size, color, scale), frame));
+        let entry = labels.entry(key).or_insert_with(|| (raster.render(text, size, color, scale, block), frame));
         entry.1 = frame;
         &entry.0
     }
@@ -167,7 +212,12 @@ impl Paint {
 
     /// Width in logical pixels of `text` at `size`, without rasterizing it.
     pub fn width(&mut self, text: &str, size: f32) -> i32 {
-        self.text.width(text, size)
+        self.text.measure(text, size, LINE).w
+    }
+
+    /// Logical size of a block of text, without rasterizing it.
+    pub fn measure(&mut self, text: &str, size: f32, block: Block) -> Size<i32, Logical> {
+        self.text.measure(text, size, block)
     }
 
     /// The frame is drawn: what it did not use goes.

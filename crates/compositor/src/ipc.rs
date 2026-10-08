@@ -139,6 +139,7 @@ impl Subline {
     }
 
     pub fn shell_state(&self) -> subline_ipc::ShellState {
+        let (notification_list, banner) = self.notes_state();
         subline_ipc::ShellState {
             workspaces: self
                 .ribbon
@@ -161,6 +162,8 @@ impl Subline {
             control_center: self.shell.panel.is_open(crate::shell::PanelKind::ControlCenter),
             notifications: self.shell.panel.is_open(crate::shell::PanelKind::Notifications),
             osk: self.osk.is_up(),
+            notification_list,
+            banner,
         }
     }
 

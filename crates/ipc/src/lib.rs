@@ -86,6 +86,18 @@ pub struct ShellState {
     pub control_center: bool,
     pub notifications: bool,
     pub osk: bool,
+    /// Newest first.
+    pub notification_list: Vec<Notification>,
+    /// The notification on the banner, while it is out.
+    pub banner: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Notification {
+    pub id: u32,
+    pub app: String,
+    pub summary: String,
+    pub body: String,
 }
 
 /// What fills the screen; work, starting work and managing work never share it (원칙 3).

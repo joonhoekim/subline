@@ -16,6 +16,7 @@ mod launch;
 mod ipc;
 mod motion;
 mod msg;
+mod notify;
 mod osk;
 mod overview;
 mod record;
@@ -37,7 +38,7 @@ use smithay::reexports::{calloop::EventLoop, wayland_server::Display};
 
 use crate::{ipc::IpcServer, state::Subline};
 
-const USAGE: &str = "usage: subline [--headless[=WxH] | --drm [--rotation=0|90|180|270]] [--greeter] [--scale=F] [--touch-rotation=0|90|180|270] [--fullscreen] [command ...]
+const USAGE: &str = "usage: subline [--headless[=WxH] | --drm [--rotation=0|90|180|270]] [--greeter] [--notifications] [--scale=F] [--touch-rotation=0|90|180|270] [--fullscreen] [command ...]
        subline msg ...
        subline record ...
        subline config schema | check [file]";
@@ -52,7 +53,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let (mut headless, mut touch_rotation, mut fullscreen, mut scale) = (None, None, false, None);
     let (mut drm, mut rotation) = (false, gesture::TouchRotation::Normal);
-    let mut greeter = false;
+    let (mut greeter, mut notifications) = (false, false);
     while args.first().is_some_and(|a| a.starts_with("--")) {
         let flag = args.remove(0);
         match flag.split_once('=').unwrap_or((&flag, "")) {
@@ -64,6 +65,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ("--drm", "") => drm = true,
             // The login screen for greetd (11장); on the device unless --headless says otherwise.
             ("--greeter", "") => greeter = true,
+            // The notification server, which a --drm session runs anyway (5장).
+            ("--notifications", "") => notifications = true,
             ("--rotation", r) => rotation = gesture::TouchRotation::parse(r).ok_or(USAGE)?,
             _ => return Err(USAGE.into()),
         }
@@ -97,6 +100,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::env::set_var(subline_ipc::SOCKET_ENV, &ipc.path);
     }
     state.ipc = Some(ipc);
+    if (drm || notifications) && !greeter {
+        state.notes_start(&handle);
+    }
     if greeter {
         state.greeter_start();
     } else if drm {
