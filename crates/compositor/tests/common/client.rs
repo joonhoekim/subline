@@ -79,7 +79,16 @@ impl TestWindow {
         Self::spawn(wayland_socket, app_id, color, 0, true)
     }
 
+    /// A window and, once it is up, a 300x200 dialog of its own (set_parent).
+    pub fn open_with_dialog(wayland_socket: &Path, app_id: &str, color: u32) -> Self {
+        Self::spawn_full(wayland_socket, app_id, color, 0, false, true)
+    }
+
     fn spawn(wayland_socket: &Path, app_id: &str, color: u32, shadow: i32, typing: bool) -> Self {
+        Self::spawn_full(wayland_socket, app_id, color, shadow, typing, false)
+    }
+
+    fn spawn_full(wayland_socket: &Path, app_id: &str, color: u32, shadow: i32, typing: bool, dialog: bool) -> Self {
         let stream = UnixStream::connect(wayland_socket).expect("connect to subline");
         let drawn_width = Arc::new(AtomicU32::new(0));
         let touch = Arc::new(TouchLog::default());
@@ -88,7 +97,7 @@ impl TestWindow {
         let closed = Arc::new(AtomicBool::new(false));
         let (app_id, width, log, text2, stop2, closed2) =
             (app_id.to_owned(), drawn_width.clone(), touch.clone(), text.clone(), stop.clone(), closed.clone());
-        let thread = std::thread::spawn(move || run(stream, &app_id, color, shadow, typing, width, log, text2, stop2, closed2));
+        let thread = std::thread::spawn(move || run(stream, &app_id, color, shadow, typing, dialog, width, log, text2, stop2, closed2));
         Self { drawn_width, closed, touch, text, stop, thread: Some(thread) }
     }
 }
@@ -115,6 +124,7 @@ struct State {
     shm: Shm,
     pool: SlotPool,
     window: Window,
+    dialog: Option<Window>,
     color: u32,
     shadow: i32,
     drawn_width: Arc<AtomicU32>,
@@ -127,6 +137,7 @@ fn run(
     color: u32,
     shadow: i32,
     typing: bool,
+    dialog: bool,
     drawn_width: Arc<AtomicU32>,
     touch: Arc<TouchLog>,
     text: Arc<TextLog>,
@@ -142,6 +153,13 @@ fn run(
     let window = xdg.create_window(compositor.create_surface(&qh), WindowDecorations::None, &qh);
     window.set_app_id(app_id);
     window.commit();
+    let dialog = dialog.then(|| {
+        let d = xdg.create_window(compositor.create_surface(&qh), WindowDecorations::None, &qh);
+        d.set_parent(Some(&window));
+        d.set_app_id(app_id);
+        d.commit();
+        d
+    });
     let mut state = State {
         registry: RegistryState::new(&globals),
         output: OutputState::new(&globals, &qh),
@@ -155,6 +173,7 @@ fn run(
         pool: SlotPool::new(64 * 64 * 4, &shm).unwrap(),
         shm,
         window,
+        dialog,
         color,
         shadow,
         drawn_width,
@@ -207,7 +226,16 @@ impl WindowHandler for State {
         self.closed.store(true, Ordering::Relaxed);
     }
 
-    fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &Window, configure: WindowConfigure, _: u32) {
+    fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, window: &Window, configure: WindowConfigure, _: u32) {
+        if self.dialog.as_ref() == Some(window) {
+            let (w, h) = (configure.new_size.0.map_or(300, |v| v.get()), configure.new_size.1.map_or(200, |v| v.get()));
+            let (buffer, canvas) = self.pool.create_buffer(w as i32, h as i32, w as i32 * 4, wl_shm::Format::Argb8888).unwrap();
+            canvas.fill(0xff);
+            buffer.attach_to(window.wl_surface()).unwrap();
+            window.wl_surface().damage_buffer(0, 0, w as i32, h as i32);
+            window.commit();
+            return;
+        }
         let width = configure.new_size.0.map_or(256, |v| v.get());
         let height = configure.new_size.1.map_or(256, |v| v.get());
         self.draw(width, height);

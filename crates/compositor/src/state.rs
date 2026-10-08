@@ -57,6 +57,8 @@ pub struct Subline {
     pub dmabuf_import: Option<Box<dyn FnMut(&smithay::backend::allocator::dmabuf::Dmabuf) -> bool>>,
 
     pub space: Space<Window>,
+    /// Windows with a parent (dialogs): over their parent's column, not columns of their own.
+    pub dialogs: Vec<Window>,
     pub ribbon: Ribbon<Window>,
     pub popups: PopupManager,
     pub keys: crate::input::Keys,
@@ -151,6 +153,7 @@ impl Subline {
             dmabuf_state: smithay::wayland::dmabuf::DmabufState::new(),
             dmabuf_import: None,
             space: Space::default(),
+            dialogs: Vec::new(),
             ribbon: Ribbon::default(),
             popups: PopupManager::default(),
             keys: Default::default(),
@@ -298,6 +301,7 @@ impl Subline {
     pub fn window_for_surface(&self, surface: &WlSurface) -> Option<Window> {
         self.ribbon
             .windows()
+            .chain(&self.dialogs)
             .find(|w| w.toplevel().unwrap().wl_surface() == surface)
             .cloned()
     }
@@ -350,10 +354,11 @@ impl Subline {
             "relayout"
         );
 
+        let dialogs = self.dialog_placements(&placements, view, offset);
         let stale: Vec<_> = self
             .space
             .elements()
-            .filter(|e| !placements.iter().any(|(w, _)| w == *e))
+            .filter(|e| !placements.iter().any(|(w, _)| w == *e) && !dialogs.iter().any(|(d, _)| d == *e))
             .cloned()
             .collect();
         for window in stale {
@@ -384,6 +389,12 @@ impl Subline {
             }
             self.space.map_element(window.clone(), view.loc + offset + Point::from((p.x, p.y)), false);
         }
+
+        for (dialog, loc) in &dialogs {
+            self.space.map_element(dialog.clone(), *loc, true);
+        }
+        // A dialog of the focused window takes the keys from it.
+        let active = dialogs.iter().rev().map(|(d, _)| d).find(|d| active.as_ref().is_some_and(|a| parent_of(d).as_ref() == Some(a.toplevel().unwrap().wl_surface()))).cloned().or(active);
 
         let focus_key = (ws, active.as_ref().map(window_id));
         if self.last_focus != Some(focus_key) {
@@ -418,4 +429,39 @@ pub struct ClientState {
 impl ClientData for ClientState {
     fn initialized(&self, _client_id: ClientId) {}
     fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
+}
+
+fn parent_of(window: &Window) -> Option<WlSurface> {
+    window.toplevel().and_then(|t| t.parent())
+}
+
+impl Subline {
+    /// Where each dialog goes: centred on its parent's column and kept on screen; a dialog whose
+    /// parent is not laid out (another workspace) is not shown.
+    fn dialog_placements(&self, placements: &[(Window, crate::ribbon::Placement)], view: Rectangle<i32, Logical>, offset: Point<i32, Logical>) -> Vec<(Window, Point<i32, Logical>)> {
+        self.dialogs
+            .iter()
+            .filter_map(|dialog| {
+                let parent = parent_of(dialog)?;
+                let (_, p) = placements.iter().find(|(w, _)| w.toplevel().unwrap().wl_surface() == &parent)?;
+                let size = dialog.geometry().size;
+                let x = (p.x + (p.width - size.w) / 2).clamp(0, (view.size.w - size.w).max(0));
+                let y = (p.y + (p.height - size.h) / 2).clamp(0, (view.size.h - size.h).max(0));
+                Some((dialog.clone(), view.loc + offset + Point::from((x, y)) - dialog.geometry().loc))
+            })
+            .collect()
+    }
+
+    /// A toplevel was given a parent (or lost it): it moves between the dialogs and the ribbon.
+    pub fn dialog_parent_changed(&mut self, window: &Window) {
+        let is_dialog = parent_of(window).is_some();
+        if is_dialog && self.ribbon.remove_window(window) {
+            self.dialogs.push(window.clone());
+        } else if !is_dialog && let Some(i) = self.dialogs.iter().position(|d| d == window) {
+            self.dialogs.remove(i);
+            self.ribbon.add_window(window.clone(), crate::ribbon::ColumnWidth::Full);
+        }
+        self.shell_changed();
+        self.relayout();
+    }
 }

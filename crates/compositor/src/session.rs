@@ -157,6 +157,9 @@ impl Subline {
         if !self.session.enabled {
             return;
         }
+        if window.toplevel().is_some_and(|t| t.parent().is_some()) {
+            return;
+        }
         let Some(app_id) = ipc_window(window).app_id else { return };
         let id = window_id(window);
         let slots = &mut self.session.slots;

@@ -437,6 +437,7 @@ impl Subline {
         self.space
             .elements()
             .rev()
+            .filter(|w| !self.dialogs.contains(w))
             .filter_map(|w| {
                 let mut rect = self.tile_rect(w)?;
                 rect.loc.y += self.toss_offset(w, now).0;

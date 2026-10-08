@@ -173,7 +173,18 @@ impl XdgShellHandler for Subline {
         self.relayout();
     }
 
+    fn parent_changed(&mut self, surface: ToplevelSurface) {
+        if let Some(window) = self.window_for_surface(surface.wl_surface()) {
+            self.dialog_parent_changed(&window);
+        }
+    }
+
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        if let Some(i) = self.dialogs.iter().position(|d| d.toplevel().unwrap().wl_surface() == surface.wl_surface()) {
+            self.dialogs.remove(i);
+            self.relayout();
+            return;
+        }
         if let Some(window) = self.window_for_surface(surface.wl_surface()) {
             self.emit(Event::WindowClosed { id: window_id(&window) });
             self.launch_window_gone(window_id(&window));
