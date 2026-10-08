@@ -4,6 +4,7 @@ use std::{
 };
 
 use smithay::{
+    desktop::Window,
     backend::renderer::{
         ImportAll, ImportMem, Renderer,
         element::{
@@ -15,7 +16,9 @@ use smithay::{
 };
 
 use crate::{
+    ipc::ipc_window,
     render::ShellElement,
+    shell::TopZone,
     state::Subline,
     text::{Label, Text},
 };
@@ -32,11 +35,36 @@ const PANEL_BG: [f32; 4] = [0.13, 0.14, 0.16, 0.97];
 const TOGGLE_BG: [f32; 4] = [0.24, 0.25, 0.28, 1.0];
 const TOGGLES: [&str; 4] = ["Wi-Fi", "밝기", "회전 잠금", "키보드"];
 const TOGGLE: (i32, i32) = (112, 64);
+const ICON: i32 = 20;
+const ICON_GAP: i32 = 8;
+/// Behind the columns on screen, and under the focused one.
+const SHOWN_BG: [f32; 4] = [0.20, 0.21, 0.24, 1.0];
+const FOCUS_BAR: [f32; 4] = [0.80, 0.80, 0.80, 1.0];
+const DOT: [f32; 4] = [0.75, 0.75, 0.75, 1.0];
+const NOTIFICATIONS_W: i32 = 360;
+
+/// Where the strip's groups sit (5장).
+pub struct StripLayout {
+    /// The apps mark on the left: a 3×3 grid of dots.
+    pub apps: Rectangle<i32, Logical>,
+    pub icons: Vec<StripIcon>,
+    /// Columns cut off at either end.
+    pub more: (bool, bool),
+    pub status: Rectangle<i32, Logical>,
+    /// Zone boundaries: left of the first is home, right of the second control center.
+    pub bounds: (f64, f64),
+}
+
+pub struct StripIcon {
+    pub rect: Rectangle<i32, Logical>,
+    pub window: Window,
+    pub shown: bool,
+    pub focused: bool,
+}
 
 #[derive(Default)]
 pub struct Strip {
     text: Text,
-    clock: Option<Label>,
     status: Option<Label>,
     toggles: [Option<Label>; 4],
     notifications: Option<Label>,
@@ -88,20 +116,126 @@ impl Subline {
         STRIP_H
     }
 
+    /// The strip's groups for a status label `status_w` wide.
+    pub fn strip_layout(&self, status_w: i32) -> Option<StripLayout> {
+        let view = self.space.outputs().next().and_then(|o| self.space.output_geometry(o))?;
+        let y = view.loc.y + (STRIP_H - ICON) / 2;
+        let apps = Rectangle::new((view.loc.x + PAD, y).into(), (ICON, ICON).into());
+        let status = Rectangle::new((view.loc.x + view.size.w - PAD - status_w, view.loc.y).into(), (status_w, STRIP_H).into());
+
+        let ws = &self.ribbon.workspaces()[self.ribbon.active_workspace()];
+        let columns = ws.columns();
+        let room = (status.loc.x - (apps.loc.x + apps.size.w) - 4 * PAD).max(0);
+        let fit = ((room + ICON_GAP) / (ICON + ICON_GAP)).max(1) as usize;
+        let active = ws.active_column();
+        let first = active.saturating_sub(fit / 2).min(columns.len().saturating_sub(fit));
+        let shown_cols = &columns[first..columns.len().min(first + fit)];
+        let mut x_on_ribbon = -self.ribbon.view_x();
+        for c in &columns[..first] {
+            x_on_ribbon += c.width.pixels(view.size.w);
+        }
+        let n = shown_cols.len() as i32;
+        let width = n * ICON + (n - 1).max(0) * ICON_GAP;
+        let left = view.loc.x + (view.size.w - width) / 2;
+        let icons: Vec<StripIcon> = shown_cols
+            .iter()
+            .zip(0..)
+            .map(|(c, i)| {
+                let w = c.width.pixels(view.size.w);
+                let shown = x_on_ribbon < view.size.w && x_on_ribbon + w > 0;
+                x_on_ribbon += w;
+                StripIcon {
+                    rect: Rectangle::new((left + i * (ICON + ICON_GAP), y).into(), (ICON, ICON).into()),
+                    window: c.window.clone(),
+                    shown,
+                    focused: first + i as usize == active,
+                }
+            })
+            .collect();
+        let center = (view.loc.x + view.size.w / 2) as f64;
+        let (from, to) = match (icons.first(), icons.last()) {
+            (Some(a), Some(b)) => (a.rect.loc.x as f64, (b.rect.loc.x + ICON) as f64),
+            _ => (center, center),
+        };
+        let bounds = (((apps.loc.x + apps.size.w) as f64 + from) / 2.0, (to + status.loc.x as f64) / 2.0);
+        let more = (first > 0, first + shown_cols.len() < columns.len());
+        Some(StripLayout { apps, icons, more, status, bounds })
+    }
+
+    fn status_text(&mut self) -> String {
+        let strip = &mut self.strip;
+        strip.refresh();
+        format!(
+            "{}{}   {}",
+            if strip.wifi { "Wi-Fi   " } else { "" },
+            strip.battery.map(|b| format!("{b}%")).unwrap_or_default(),
+            clock()
+        )
+    }
+
+    fn strip_layout_now(&mut self) -> Option<StripLayout> {
+        let status = self.status_text();
+        let width = self.strip.text.width(&status, FONT);
+        self.strip_layout(width)
+    }
+
+    /// The top-edge zone at `along` (0..1 across the screen).
+    pub fn top_zone_at(&mut self, along: f64) -> TopZone {
+        let view = self.space.outputs().next().and_then(|o| self.space.output_geometry(o));
+        let Some((view, layout)) = view.zip(self.strip_layout_now()) else {
+            return TopZone::Right;
+        };
+        let x = view.loc.x as f64 + along * view.size.w as f64;
+        if x < layout.bounds.0 {
+            TopZone::Left
+        } else if x > layout.bounds.1 {
+            TopZone::Right
+        } else {
+            TopZone::Center { x }
+        }
+    }
+
+    /// The window whose strip icon is nearest `x`, within half a gap.
+    pub fn strip_window_at(&mut self, x: f64) -> Option<Window> {
+        let layout = self.strip_layout_now()?;
+        layout
+            .icons
+            .into_iter()
+            .map(|i| (((i.rect.loc.x + ICON / 2) as f64 - x).abs(), i.window))
+            .filter(|(d, _)| *d <= (ICON + ICON_GAP) as f64 / 2.0)
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, w)| w)
+    }
+
+    pub fn notifications_rect(&self) -> Option<Rectangle<i32, Logical>> {
+        if !self.shell.notifications {
+            return None;
+        }
+        let view = self.space.outputs().next().and_then(|o| self.space.output_geometry(o))?;
+        let w = NOTIFICATIONS_W.min(view.size.w - 2 * PAD);
+        let h = 2 * PAD + 2 * STRIP_H;
+        Some(Rectangle::new((view.loc.x + (view.size.w - w) / 2, view.loc.y + STRIP_H + PAD / 2).into(), (w, h).into()))
+    }
+
     pub fn control_center_rect(&self) -> Option<Rectangle<i32, Logical>> {
         if !self.shell.control_center {
             return None;
         }
         let view = self.space.outputs().next().and_then(|o| self.space.output_geometry(o))?;
         let w = (4 * TOGGLE.0 + 5 * PAD).min(view.size.w - 2 * PAD);
-        let h = TOGGLE.1 + 3 * PAD + 2 * STRIP_H;
+        let h = TOGGLE.1 + 2 * PAD;
         Some(Rectangle::new((view.loc.x + (view.size.w - w) / 2, view.loc.y + STRIP_H + PAD / 2).into(), (w, h).into()))
     }
 
-    /// While control center is open one finger belongs to it; a touch outside closes it.
-    pub fn control_center_touch(&mut self, event: subline_gesture::TouchEvent) {
+    /// While control center or notifications are open one finger belongs to them; a touch
+    /// outside closes them.
+    pub fn panel_touch(&mut self, event: subline_gesture::TouchEvent) {
         let subline_gesture::TouchEvent::Down { x, y, .. } = event else { return };
         let Some(pos) = self.denormalized(x, y) else { return };
+        if self.notifications_rect().is_some_and(|r| r.to_f64().contains(pos)) {
+            return;
+        }
+        self.shell.notifications = false;
         let Some(panel) = self.control_center_rect().filter(|r| r.to_f64().contains(pos)) else {
             self.shell.control_center = false;
             return;
@@ -123,42 +257,70 @@ impl Subline {
             return Vec::new();
         };
         let cc = self.control_center_rect();
+        let notes_panel = self.notifications_rect();
+        let status = self.status_text();
         let strip = &mut self.strip;
-        strip.refresh();
-        let status = format!(
-            "{}{}",
-            if strip.wifi { "Wi-Fi   " } else { "" },
-            strip.battery.map(|b| format!("{b}%")).unwrap_or_default()
-        );
-        strip.text.label(&mut strip.clock, &clock(), FONT, WHITE, scale);
         strip.text.label(&mut strip.status, &status, FONT, WHITE, scale);
+        let status_w = strip.status.as_ref().unwrap().size.w;
+        let Some(layout) = self.strip_layout(status_w) else { return Vec::new() };
 
-        let mut labels: Vec<(&Label, Point<i32, Logical>)> = Vec::new();
+        let mut elements = Vec::new();
         let mut solids: Vec<(Rectangle<i32, Logical>, [f32; 4])> = Vec::new();
+        for icon in &layout.icons {
+            let app_id = ipc_window(&icon.window).app_id;
+            let px = (ICON as f64 * scale).round() as u32;
+            match app_id.as_deref().and_then(|id| self.icons.get(id, px)) {
+                Some(i) => elements.extend(i.element(renderer, icon.rect, scale).map(ShellElement::Memory)),
+                None => solids.push((icon.rect, crate::dock::app_color(app_id.as_deref()))),
+            }
+            if icon.focused {
+                let bar = Rectangle::new((icon.rect.loc.x, view.loc.y + STRIP_H - 4).into(), (ICON, 2).into());
+                solids.push((bar, FOCUS_BAR));
+            }
+        }
+        // The columns on screen share one backdrop.
+        let shown: Vec<_> = layout.icons.iter().filter(|i| i.shown).map(|i| i.rect).collect();
+        if let (Some(a), Some(b)) = (shown.first(), shown.last()) {
+            let pad = ICON_GAP / 2;
+            solids.push((Rectangle::new((a.loc.x - pad, a.loc.y - pad).into(), (b.loc.x + ICON - a.loc.x + 2 * pad, ICON + 2 * pad).into()), SHOWN_BG));
+        }
+        for (more, x) in [(layout.more.0, layout.icons.first().map(|i| i.rect.loc.x - ICON_GAP)), (layout.more.1, layout.icons.last().map(|i| i.rect.loc.x + ICON + ICON_GAP - 3))] {
+            if let (true, Some(x)) = (more, x) {
+                solids.push((Rectangle::new((x, view.loc.y + STRIP_H / 2 - 1).into(), (3, 3).into()), DOT));
+            }
+        }
+        for row in 0..3 {
+            for col in 0..3 {
+                let at = layout.apps.loc + Point::from((2 + col * 7, 2 + row * 7));
+                solids.push((Rectangle::new(at, (3, 3).into()), DOT));
+            }
+        }
+
+        let strip = &mut self.strip;
+        let mut labels: Vec<(&Label, Point<i32, Logical>)> = Vec::new();
         let center_y = |h: i32| view.loc.y + (STRIP_H - h) / 2;
-        let clock_label = strip.clock.as_ref().unwrap();
-        labels.push((clock_label, (view.loc.x + PAD, center_y(clock_label.size.h)).into()));
         let status_label = strip.status.as_ref().unwrap();
-        labels.push((status_label, (view.loc.x + view.size.w - PAD - status_label.size.w, center_y(status_label.size.h)).into()));
+        labels.push((status_label, (layout.status.loc.x, center_y(status_label.size.h)).into()));
 
         if let Some(panel) = cc {
             for (slot, name) in strip.toggles.iter_mut().zip(TOGGLES) {
                 strip.text.label(slot, name, FONT, WHITE, scale);
             }
-            strip.text.label(&mut strip.notifications, "알림 없음", FONT, DIM, scale);
-            let gap = (panel.size.w - 4 * TOGGLE.0) / 5;
             for (slot, tile) in strip.toggles.iter().zip(control_center_tiles(panel)) {
                 let label = slot.as_ref().unwrap();
                 labels.push((label, (tile.loc.x + (tile.size.w - label.size.w) / 2, tile.loc.y + (tile.size.h - label.size.h) / 2).into()));
                 solids.push((tile, TOGGLE_BG));
             }
+            solids.push((panel, PANEL_BG));
+        }
+        if let Some(panel) = notes_panel {
+            strip.text.label(&mut strip.notifications, "알림 없음", FONT, DIM, scale);
             let notes = strip.notifications.as_ref().unwrap();
-            labels.push((notes, (panel.loc.x + gap, panel.loc.y + 2 * PAD + TOGGLE.1 + (STRIP_H - notes.size.h) / 2).into()));
+            labels.push((notes, (panel.loc.x + (panel.size.w - notes.size.w) / 2, panel.loc.y + (panel.size.h - notes.size.h) / 2).into()));
             solids.push((panel, PANEL_BG));
         }
         solids.push((Rectangle::new(view.loc, (view.size.w, STRIP_H).into()), STRIP_BG));
 
-        let mut elements = Vec::new();
         for (label, loc) in labels {
             elements.extend(label.element(renderer, loc, scale).map(ShellElement::Memory));
         }

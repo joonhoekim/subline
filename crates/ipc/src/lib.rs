@@ -65,6 +65,7 @@ pub struct ShellState {
     pub view: View,
     pub dock: bool,
     pub control_center: bool,
+    pub notifications: bool,
     pub osk: bool,
 }
 
@@ -118,6 +119,7 @@ pub enum EdgeKind {
 #[serde(rename_all = "kebab-case")]
 pub enum EdgeOutcome {
     Cancel,
+    Tap,
     Dock,
     Home,
     Overview,

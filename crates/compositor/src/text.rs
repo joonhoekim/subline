@@ -56,6 +56,15 @@ impl Label {
 }
 
 impl Text {
+    /// Width in logical pixels of `text` at `size`, without rasterizing it.
+    pub fn width(&mut self, text: &str, size: f32) -> i32 {
+        let mut buffer = Buffer::new(&mut self.fonts, Metrics::new(size, (size * 1.25).ceil()));
+        buffer.set_size(None, None);
+        buffer.set_text(text, &Attrs::new().family(Family::SansSerif), Shaping::Advanced, None);
+        buffer.shape_until_scroll(&mut self.fonts, false);
+        buffer.layout_runs().map(|run| run.line_w).fold(0.0f32, f32::max).ceil() as i32
+    }
+
     /// `size` is the font size in logical pixels; the buffer is drawn at `scale` for sharpness.
     pub fn label(&mut self, slot: &mut Option<Label>, text: &str, size: f32, color: [u8; 4], scale: f64) {
         let key = (text.to_owned(), u32::from_le_bytes(color), (size as f64 * scale * 100.0) as u64);

@@ -69,3 +69,35 @@ fn control_center_closes_on_a_touch_outside() {
     compositor.replay_finger(&[(0, 0.5, 0.6)]);
     assert!(!compositor.state().control_center);
 }
+
+#[test]
+fn top_edge_zones_follow_the_strip() {
+    use common::{client::TestWindow, wait_for};
+    use std::sync::atomic::Ordering;
+    let compositor = portrait();
+    let a = TestWindow::open(&compositor.wayland, "test.a", 0xff802020);
+    wait_for("a drawn", || (a.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    let b = TestWindow::open(&compositor.wayland, "test.b", 0xff208020);
+    wait_for("b drawn", || (b.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    compositor.wait_still();
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.b"));
+    let pull = |x: f64| -> Vec<(u64, f64, f64)> { (0..8).map(|i| (i * 16_000, x, 0.002 + 0.06 * i as f64)).collect() };
+
+    // Two 20 px icons 8 px apart, centered: test.a's is at x 452..472, in the strip's 32 px.
+    compositor.replay_finger(&[(0, 462.0 / 952.0, 16.0 / 1520.0)]);
+    compositor.wait_still();
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.a"), "a tap on an icon goes to its column");
+
+    compositor.replay_finger(&pull(0.5));
+    let state = compositor.state();
+    assert!(state.notifications && !state.control_center, "the center opens notifications");
+    compositor.replay_finger(&[(0, 0.5, 0.8)]);
+    assert!(!compositor.state().notifications, "a touch outside closes them");
+
+    compositor.replay_finger(&pull(0.95));
+    assert!(compositor.state().control_center, "the right opens control center");
+    compositor.replay_finger(&[(0, 0.5, 0.8)]);
+
+    compositor.replay_finger(&pull(0.03));
+    assert_eq!(compositor.state().view, View::Home, "the left goes home");
+}

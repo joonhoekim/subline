@@ -18,6 +18,8 @@ pub struct Config {
     pub spring_omega: f64,
     /// Touches starting this close to the top or bottom edge belong to the shell at once.
     pub edge_mm: f64,
+    /// The top edge's zone, which also covers the strip so a tap anywhere on it is the shell's (5장).
+    pub top_edge_mm: f64,
     pub dock_threshold_mm: f64,
     pub control_center_mm: f64,
     /// An edge drag released closer than this to the edge does nothing.
@@ -43,6 +45,7 @@ impl Default for Config {
             commit_fraction: 0.5,
             spring_omega: 20.0,
             edge_mm: 3.5,
+            top_edge_mm: 5.0,
             dock_threshold_mm: 25.0,
             control_center_mm: 40.0,
             edge_cancel_mm: 2.0,
@@ -68,7 +71,8 @@ pub enum Output {
     SwipeBegin { axis: Axis },
     SwipeUpdate { delta: f64 },
     SwipeEnd { delta: f64, velocity: f64 },
-    EdgeBegin { edge: Edge },
+    /// `along`: where it started along the edge (0..1), which picks the top edge's zone (5장).
+    EdgeBegin { edge: Edge, along: f64 },
     /// Distance from the edge as a fraction of the screen height.
     EdgeUpdate { progress: f64 },
     EdgeChange(EdgeChange),
@@ -141,14 +145,14 @@ impl Recognizer {
             let edge_x = self.config.edge_mm / self.config.screen_mm.0;
             let edge = if y >= 1.0 - edge_y {
                 Some(Edge::Bottom)
-            } else if y <= edge_y {
+            } else if y <= self.config.top_edge_mm.max(self.config.edge_mm) / self.config.screen_mm.1 {
                 Some(Edge::Top)
             } else {
                 None
             };
             if let Some(edge) = edge {
                 let drag = EdgeDrag::new(edge, t_us, (x, y), &self.config);
-                out.extend([Output::EdgeBegin { edge }, Output::EdgeUpdate { progress: drag.progress(&self.config) }]);
+                out.extend([Output::EdgeBegin { edge, along: x }, Output::EdgeUpdate { progress: drag.progress(&self.config) }]);
                 self.state = State::Edge { slot, drag };
                 return out;
             }
@@ -191,7 +195,7 @@ impl Recognizer {
                 } else if inward > along.abs() {
                     self.take_from_app(&mut out);
                     let mut drag = EdgeDrag::new(Edge::Right, t_us, start, &self.config);
-                    out.push(Output::EdgeBegin { edge: Edge::Right });
+                    out.push(Output::EdgeBegin { edge: Edge::Right, along: start.1 });
                     out.extend(drag.update(t_us, now, &self.config).map(Output::EdgeChange));
                     out.push(Output::EdgeUpdate { progress: drag.progress(&self.config) });
                     State::Edge { slot, drag }
@@ -467,7 +471,7 @@ mod tests {
               (50_000, Frame), (60_000, Up { slot: 0 }), (60_000, Frame)],
         );
         assert!(!has(&out, |o| matches!(o, Output::Forward(_))), "{out:?}");
-        assert_eq!(out[0], Output::EdgeBegin { edge: Edge::Bottom });
+        assert!(matches!(out[0], Output::EdgeBegin { edge: Edge::Bottom, .. }));
         assert!(has(&out, |o| *o == Output::EdgeEnd { outcome: EdgeOutcome::Home }));
         let out = feed(&mut r, &[(500_000, Down { slot: 0, x: 0.5, y: 0.5 }), (500_000, Frame)]);
         assert_eq!(out.len(), 2, "the next interior touch goes to the app");
@@ -491,7 +495,7 @@ mod tests {
         let mut out = feed(&mut r, &[(0, Down { slot: 0, x: 0.995, y: 0.8 }), (0, Frame)]);
         out.extend(feed(&mut r, &[(80_000, Motion { slot: 0, x: 0.93, y: 0.8 }), (80_000, Frame)]));
         assert!(has(&out, |o| *o == Output::CancelApp));
-        assert!(has(&out, |o| *o == Output::EdgeBegin { edge: Edge::Right }));
+        assert!(has(&out, |o| matches!(o, Output::EdgeBegin { edge: Edge::Right, .. })));
         let out = feed(&mut r, &[(120_000, Up { slot: 0 }), (120_000, Frame)]);
         assert!(has(&out, |o| *o == Output::EdgeEnd { outcome: EdgeOutcome::Keyboard }));
     }

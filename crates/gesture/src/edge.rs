@@ -12,6 +12,8 @@ pub enum Edge {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EdgeOutcome {
     Cancel,
+    /// Let go of the top edge without moving (5장).
+    Tap,
     Dock,
     Home,
     Overview,
@@ -26,6 +28,8 @@ pub struct EdgeDrag {
     pub edge: Edge,
     start: (f64, f64),
     distance: f64,
+    /// Furthest from where it started, in mm.
+    travel: f64,
     velocity: VelocityTracker,
     stage: u8,
 }
@@ -39,7 +43,7 @@ pub struct EdgeChange {
 impl EdgeDrag {
     pub fn new(edge: Edge, t_us: u64, (x, y): (f64, f64), config: &Config) -> Self {
         let mut drag =
-            Self { edge, start: (x, y), distance: 0.0, velocity: VelocityTracker::new(config.velocity_window_us), stage: 0 };
+            Self { edge, start: (x, y), distance: 0.0, travel: 0.0, velocity: VelocityTracker::new(config.velocity_window_us), stage: 0 };
         drag.distance = drag.inward((x, y), config);
         drag.velocity.push(t_us, drag.distance);
         drag
@@ -73,6 +77,8 @@ impl EdgeDrag {
 
     pub fn update(&mut self, t_us: u64, at: (f64, f64), config: &Config) -> Option<EdgeChange> {
         self.distance = self.inward(at, config);
+        let moved = ((at.0 - self.start.0) * config.screen_mm.0).hypot((at.1 - self.start.1) * config.screen_mm.1);
+        self.travel = self.travel.max(moved);
         self.velocity.push(t_us, self.distance);
         let stage = self.stage_at(self.distance, config);
         (stage != self.stage).then(|| {
@@ -89,6 +95,7 @@ impl EdgeDrag {
             Edge::Bottom if distance >= config.home_mm || velocity >= config.edge_flick_mm_s => EdgeOutcome::Home,
             Edge::Bottom if distance >= config.dock_threshold_mm => EdgeOutcome::Overview,
             Edge::Bottom if distance >= config.edge_cancel_mm => EdgeOutcome::Dock,
+            Edge::Top if self.travel <= config.move_threshold_mm => EdgeOutcome::Tap,
             Edge::Top if distance >= config.control_center_mm => EdgeOutcome::ControlCenter,
             Edge::Top if distance >= config.edge_cancel_mm => EdgeOutcome::Strip,
             Edge::Right if distance >= config.keyboard_mm => EdgeOutcome::Keyboard,
@@ -158,6 +165,9 @@ mod tests {
         d.update(100_000, (0.5, 50.0 / c.screen_mm.1), &c);
         d.update(300_000, (0.5, 50.0 / c.screen_mm.1), &c);
         assert_eq!(d.release(&c), EdgeOutcome::ControlCenter);
+        let mut d = EdgeDrag::new(Edge::Top, 0, (0.5, 4.0 / c.screen_mm.1), &c);
+        d.update(100_000, (0.505, 4.5 / c.screen_mm.1), &c);
+        assert_eq!(d.release(&c), EdgeOutcome::Tap);
     }
 
     #[test]

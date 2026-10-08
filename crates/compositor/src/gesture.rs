@@ -77,7 +77,7 @@ impl Subline {
     fn handle_outputs(&mut self, t_us: u64, outputs: Vec<Output>) {
         for output in outputs {
             match output {
-                Output::Forward(event) if self.shell.control_center => self.control_center_touch(event),
+                Output::Forward(event) if self.shell.control_center || self.shell.notifications => self.panel_touch(event),
                 Output::Forward(event) if self.osk_claims(event) => self.osk_touch(event),
                 Output::Forward(event) if self.dock_claims(event) => self.dock_touch(event),
                 Output::Forward(event) if self.shell.view != subline_ipc::View::Ribbon => self.shell_touch(t_us, event),
@@ -93,7 +93,12 @@ impl Subline {
                 }
                 Output::SwipeUpdate { delta } => self.swipe_update(delta),
                 Output::SwipeEnd { delta, velocity } => self.swipe_end(delta, velocity),
-                Output::EdgeBegin { edge } => self.edge = Some((edge, 0.0)),
+                Output::EdgeBegin { edge, along } => {
+                    self.edge = Some((edge, 0.0));
+                    if edge == Edge::Top {
+                        self.shell.top_zone = Some(self.top_zone_at(along));
+                    }
+                }
                 Output::EdgeUpdate { progress } => {
                     if let Some((edge, p)) = &mut self.edge {
                         *p = progress;
@@ -116,6 +121,7 @@ impl Subline {
                         },
                         outcome: match outcome {
                             EdgeOutcome::Cancel => subline_ipc::EdgeOutcome::Cancel,
+                            EdgeOutcome::Tap => subline_ipc::EdgeOutcome::Tap,
                             EdgeOutcome::Dock => subline_ipc::EdgeOutcome::Dock,
                             EdgeOutcome::Home => subline_ipc::EdgeOutcome::Home,
                             EdgeOutcome::Overview => subline_ipc::EdgeOutcome::Overview,

@@ -224,6 +224,9 @@ impl Subline {
         let (long, short) = PANEL_MM;
         self.recognizer.config.screen_mm = if view.size.w >= view.size.h { (long, short) } else { (short, long) };
         let top = self.strip_reserve();
+        // A tap anywhere on the strip is the shell's, with a millimetre to spare (5장) [잠정].
+        let config = &mut self.recognizer.config;
+        config.top_edge_mm = config.edge_mm.max(top as f64 * config.screen_mm.1 / view.size.h as f64 + 1.0);
         let placements: Vec<_> = self
             .ribbon
             .arrange(view.size.w, view.size.h - top)
