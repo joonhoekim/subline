@@ -13,7 +13,7 @@
 
 | 디렉터리 | upstream | branch | 확인한 커밋 | 라이선스 | 무엇을 보나 |
 |---|---|---|---|---|---|
-| `smithay` | [Smithay/smithay](https://github.com/Smithay/smithay) | `master` | `2bf8be86` (2026-10-07) | MIT | 기반 라이브러리. `anvil/`이 프로토콜 연결의 참고 구현, `smallvil/`이 최소 예제 |
+| `smithay` | [Smithay/smithay](https://github.com/Smithay/smithay), 포크 [joonhoekim/smithay](https://github.com/joonhoekim/smithay) (remote `fork`) | `subline` | `2bf8be86` (2026-10-07) 위 포크 커밋 | MIT | 기반 라이브러리. subline이 쓰는 포크 브랜치이기도 하다([docs/smithay-fork.md](../docs/smithay-fork.md)). `anvil/`이 프로토콜 연결의 참고 구현, `smallvil/`이 최소 예제 |
 | `niri` | [YaLTeR/niri](https://github.com/YaLTeR/niri) | `main` | `ed22699` (2026-10-01) | GPL-3.0-or-later | 스크롤링 리본, 제스처·스프링 애니메이션, 오버뷰, JSON IPC(`niri-ipc/`), headless 테스트. `docs/wiki/`의 Development 문서(Design Principles, Animation Timing, Redraw Loop) |
 | `cosmic-comp` | [pop-os/cosmic-comp](https://github.com/pop-os/cosmic-comp) | `master` | `41497b4` (2026-10-05) | GPL-3.0-only | Smithay 기반 대형 컴포지터. 터치·제스처, 타일링, 세션 처리 |
 | `pinnacle` | [pinnacle-comp/pinnacle](https://github.com/pinnacle-comp/pinnacle) | `main` | `12d0241` (2026-06-27) | GPL-3.0-or-later | Smithay 기반, 설정·스크립팅 API 설계 |

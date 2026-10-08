@@ -20,7 +20,9 @@ cosmic-text = "0.19.0"
 resvg = { version = "0.48.1", default-features = false }
 
 [dependencies.smithay]
-git = "https://github.com/Smithay/smithay.git"
+# The subline branch of our fork: upstream plus the changes in docs/smithay-fork.md.
+git = "https://github.com/joonhoekim/smithay.git"
+branch = "subline"
 default-features = false
 features = [
     "backend_drm",

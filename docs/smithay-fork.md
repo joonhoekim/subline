@@ -12,7 +12,8 @@ subline은 [joonhoekim/smithay](https://github.com/joonhoekim/smithay)의 `subli
 - `subline` 브랜치는 upstream 커밋 위에 우리 커밋을 얹은 것이다. 지금 바탕은 `2bf8be86`(2026-10-07)이다.
 - upstream을 올릴 때는 새 upstream 커밋 위로 `subline`을 rebase한다. 포크 브랜치라 force-push가 필요하다(subline 레포의 force-push 금지와는 별개다). 이전 브랜치는 `subline-<바탕 커밋>` 이름으로 남겨 둔다.
 - subline의 `Cargo.lock`이 포크의 커밋을 고정한다.
-- 태블릿의 `external/smithay`가 포크 사본이다. remote `fork`가 `github-smithay:joonhoekim/smithay.git`(deploy key `~/.ssh/id_smithay`)를 가리킨다.
+- 태블릿의 `external/smithay`가 포크 사본이다. remote `fork`가 `https://github.com/joonhoekim/smithay.git`을 가리키고, 푸시는 `gh` 인증으로 한다(`git -c credential.helper='!gh auth git-credential' push fork subline`).
+- 포크의 기본 브랜치는 `subline`이다. 이름을 upstream과 같게 둔 것은 GitHub에서 계정당 포크가 하나뿐이라 upstream PR 브랜치도 이 저장소에서 나가기 때문이다.
 
 ## 변경 목록
 
