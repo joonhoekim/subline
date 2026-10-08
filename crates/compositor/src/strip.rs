@@ -390,7 +390,7 @@ impl Subline {
         for icon in &layout.icons {
             let app_id = ipc_window(&icon.window).app_id;
             let px = (ICON as f64 * scale).round() as u32;
-            match app_id.as_deref().and_then(|id| self.icons.get(id, px)) {
+            match app_id.as_deref().and_then(|id| self.icons.get(id, px).ready()) {
                 Some(i) => elements.extend(i.element(renderer, icon.rect, scale, 1.0).map(ShellElement::Memory)),
                 None => solids.push((icon.rect, crate::dock::app_color(app_id.as_deref()))),
             }

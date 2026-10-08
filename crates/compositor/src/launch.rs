@@ -146,7 +146,7 @@ impl Subline {
         let backdrop = SolidColorRenderElement::from_buffer(buffer, rect.loc.to_physical_precise_round(scale), scale, alpha, Kind::Unspecified);
         let (icon_name, name) = (card.icon.clone(), card.name.clone());
         let px = (CARD_ICON as f64 * scale).round() as u32;
-        match icon_name.as_deref().and_then(|n| self.icons.named(n, px)) {
+        match icon_name.as_deref().and_then(|n| self.icons.named(n, px).ready()) {
             Some(i) => elements.extend(i.element(renderer, icon, scale, alpha).map(ShellElement::Memory)),
             None => {
                 let initial: String = name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();

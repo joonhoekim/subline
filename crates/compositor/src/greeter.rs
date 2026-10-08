@@ -120,9 +120,8 @@ fn sessions() -> Vec<(String, String)> {
         .flatten()
         .filter_map(|e| {
             let path = e.path();
-            let name = crate::icons::desktop_key(&path, "Name")?;
-            let exec = crate::icons::desktop_key(&path, "Exec")?;
-            Some((name, exec))
+            let entry = crate::desktop::Entry::read(&path)?;
+            Some((entry.get("Name")?.to_owned(), entry.get("Exec")?.to_owned()))
         })
         .collect();
     sessions.sort();

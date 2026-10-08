@@ -145,7 +145,7 @@ impl Subline {
 
         let socket_name = Self::init_wayland_listener(display, event_loop);
 
-        Self {
+        let mut state = Self {
             start_time: Instant::now(),
             socket_name,
             display_handle: dh,
@@ -201,7 +201,10 @@ impl Subline {
             seat_state,
             data_device_state,
             seat,
-        }
+        };
+        let handle = state.loop_handle.clone();
+        state.icons.start(&handle);
+        state
     }
 
     fn init_wayland_listener(display: Display<Self>, event_loop: &mut EventLoop<Self>) -> OsString {

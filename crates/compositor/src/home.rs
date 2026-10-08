@@ -1,12 +1,7 @@
 //! Home (10장): where new work starts. A widget slot (clock and date) over a grid of the installed
 //! apps (.desktop entries); one finger scrolls it, a tap launches.
 
-use std::{
-    collections::HashMap,
-    fs,
-    path::Path,
-    time::Instant,
-};
+use std::{collections::HashMap, time::Instant};
 
 use smithay::{
     backend::renderer::{ImportAll, ImportMem, Renderer},
@@ -15,7 +10,7 @@ use smithay::{
 use subline_gesture::{projected, rubber_band};
 
 use crate::{
-    icons::data_dirs,
+    desktop::{self, Entry},
     motion::{Motion, SETTLED_PX},
     render::ShellElement,
     state::Subline,
@@ -44,6 +39,7 @@ const DIM: [u8; 4] = [180, 180, 180, 255];
 
 pub struct App {
     pub name: String,
+    lower: String,
     /// Lowercased name, generic name and keywords, for search.
     terms: String,
     pub icon: Option<String>,
@@ -57,6 +53,8 @@ pub struct Home {
     /// Settled scroll offset (logical px, 0 or less) and the motion around it.
     scroll: f64,
     motion: Motion,
+    /// Names cut to fit under their icons, by app (shaping text is not cheap).
+    fitted: HashMap<usize, String>,
 }
 
 impl Home {
@@ -81,7 +79,7 @@ impl Home {
             .iter()
             .enumerate()
             .filter_map(|(i, a)| {
-                let name = a.name.to_lowercase();
+                let name = &a.lower;
                 let rank = if query.is_empty() || name.split_whitespace().any(|w| w.starts_with(&query)) {
                     0
                 } else if name.contains(&query) {
@@ -305,16 +303,20 @@ impl Subline {
                 continue;
             }
             let (name, icon_name) = &names[cell.app];
-            if let Some(i) = icon_name.as_deref().and_then(|n| self.icons.named(n, px)) {
+            let lookup = match icon_name.as_deref() {
+                Some(n) => self.icons.named(n, px),
+                None => crate::icons::Lookup::Missing,
+            };
+            if let crate::icons::Lookup::Ready(i) = lookup {
                 elements.extend(i.element(renderer, icon, scale, alpha).map(ShellElement::Memory));
-            } else {
+            } else if let crate::icons::Lookup::Missing = lookup {
                 // No icon to be found: a tile in the app's color with its initial.
                 let initial: String = name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
                 texts.push((initial, TILE_FONT, WHITE, icon.loc + Point::from((ICON / 2, (ICON - TILE_FONT as i32 * 5 / 4) / 2))));
                 let color = crate::dock::app_color(Some(name)).map(|c| (c * 255.0) as u8);
                 tiles.push((icon, color));
             }
-            let label = fit(&mut self.paint, name, CELL.0 - 8);
+            let label = self.home.fitted.entry(cell.app).or_insert_with(|| fit(&mut self.paint, name, CELL.0 - 8)).clone();
             texts.push((label, LABEL_FONT, WHITE, cell.label + Point::from((0, rise))));
         }
 
@@ -358,66 +360,39 @@ pub fn date() -> String {
     format!("{}월 {}일 {}요일", tm.tm_mon + 1, tm.tm_mday, DAYS[tm.tm_wday as usize % 7])
 }
 
-/// The apps to show: every visible .desktop entry, the user's own first, sorted by name.
+/// The apps to show: every visible .desktop entry, sorted by name.
 fn load_apps() -> Vec<App> {
-    let lang = std::env::var("LANG").unwrap_or_default();
-    let lang = lang.split(['.', '@']).next().unwrap_or("").to_owned();
-    let mut seen = std::collections::HashSet::new();
-    let mut apps = Vec::new();
-    for dir in data_dirs().into_iter().map(|d| d.join("applications")) {
-        let Ok(entries) = fs::read_dir(&dir) else { continue };
-        let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "desktop")).collect();
-        paths.sort();
-        for path in paths {
-            let id = path.file_name().unwrap().to_string_lossy().into_owned();
-            if !seen.insert(id) {
-                continue;
-            }
-            if let Some(app) = parse(&path, &lang) {
-                apps.push(app);
-            }
-        }
-    }
+    let lang = desktop::lang();
+    let mut apps: Vec<App> = desktop::applications().iter().filter_map(|(_, entry)| app(entry, &lang)).collect();
     apps.sort_by_key(|a| a.name.to_lowercase());
     tracing::info!(apps = apps.len(), "home");
     apps
 }
 
-fn parse(path: &Path, lang: &str) -> Option<App> {
-    let text = fs::read_to_string(path).ok()?;
-    let mut keys = HashMap::new();
-    let mut in_entry = false;
-    for line in text.lines() {
-        let line = line.trim();
-        if line.starts_with('[') {
-            in_entry = line == "[Desktop Entry]";
-        } else if in_entry && let Some((k, v)) = line.split_once('=') {
-            keys.entry(k.trim().to_owned()).or_insert_with(|| v.trim().to_owned());
-        }
-    }
-    let flag = |k: &str| keys.get(k).is_some_and(|v| v == "true");
-    if keys.get("Type").map(String::as_str) != Some("Application") || flag("NoDisplay") || flag("Hidden") {
+fn app(entry: &Entry, lang: &str) -> Option<App> {
+    if entry.get("Type") != Some("Application") || entry.flag("NoDisplay") || entry.flag("Hidden") {
         return None;
     }
     // TODO(미결): GNOME-only entries (OnlyShowIn=GNOME, e.g. Settings) are hidden; 10장 does not
     // say whether subline should show them.
-    let shown_in = |k: &str| keys.get(k).map(|v| v.split(';').any(|d| d.eq_ignore_ascii_case("subline")));
+    let shown_in = |k: &str| entry.get(k).map(|v| v.split(';').any(|d| d.eq_ignore_ascii_case("subline")));
     if shown_in("OnlyShowIn") == Some(false) || shown_in("NotShowIn") == Some(true) {
         return None;
     }
-    let localized = |k: &str| {
-        let short = lang.split('_').next().unwrap_or("");
-        keys.get(&format!("{k}[{lang}]")).or_else(|| keys.get(&format!("{k}[{short}]"))).or_else(|| keys.get(k)).cloned()
-    };
-    let exec = keys.get("Exec")?;
-    let name = localized("Name")?;
-    let terms = [Some(name.clone()), localized("GenericName"), localized("Keywords")].into_iter().flatten().collect::<Vec<_>>().join(" ").to_lowercase();
+    let name = entry.localized("Name", lang)?.to_owned();
+    let terms = [Some(name.as_str()), entry.localized("GenericName", lang), entry.localized("Keywords", lang)]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
     Some(App {
+        lower: name.to_lowercase(),
         terms,
         name,
-        icon: keys.get("Icon").cloned(),
-        exec: strip_field_codes(exec),
-        terminal: flag("Terminal"),
+        icon: entry.get("Icon").map(str::to_owned),
+        exec: strip_field_codes(entry.get("Exec")?),
+        terminal: entry.flag("Terminal"),
     })
 }
 
@@ -450,21 +425,11 @@ mod tests {
 
     #[test]
     fn desktop_entries() {
-        let dir = std::env::temp_dir().join(format!("subline-home-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        let write = |name: &str, body: &str| {
-            let p = dir.join(name);
-            fs::write(&p, body).unwrap();
-            p
-        };
-        let app = write("a.desktop", "[Desktop Entry]\nType=Application\nName=Text Editor\nName[ko]=텍스트 편집기\nExec=edit %U\nIcon=edit\n");
-        let parsed = parse(&app, "ko_KR").unwrap();
+        let entry = Entry::parse("[Desktop Entry]\nType=Application\nName=Text Editor\nName[ko]=텍스트 편집기\nExec=edit %U\nIcon=edit\n");
+        let parsed = app(&entry, "ko_KR").unwrap();
         assert_eq!((parsed.name.as_str(), parsed.exec.as_str(), parsed.icon.as_deref()), ("텍스트 편집기", "edit", Some("edit")));
-        assert_eq!(parse(&app, "en_US").unwrap().name, "Text Editor");
-        let hidden = write("b.desktop", "[Desktop Entry]\nType=Application\nName=B\nExec=b\nNoDisplay=true\n");
-        assert!(parse(&hidden, "en_US").is_none());
-        let gnome = write("c.desktop", "[Desktop Entry]\nType=Application\nName=C\nExec=c\nOnlyShowIn=GNOME;\n");
-        assert!(parse(&gnome, "en_US").is_none());
-        fs::remove_dir_all(dir).unwrap();
+        assert_eq!(app(&entry, "en_US").unwrap().name, "Text Editor");
+        assert!(app(&Entry::parse("[Desktop Entry]\nType=Application\nName=B\nExec=b\nNoDisplay=true\n"), "en_US").is_none());
+        assert!(app(&Entry::parse("[Desktop Entry]\nType=Application\nName=C\nExec=c\nOnlyShowIn=GNOME;\n"), "en_US").is_none());
     }
 }

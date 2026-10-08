@@ -1,4 +1,5 @@
 mod action;
+mod desktop;
 mod dock;
 mod gesture;
 mod field;
