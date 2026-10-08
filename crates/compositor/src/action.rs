@@ -96,7 +96,7 @@ const IJKL: &[(&str, &str)] = &[
     ("Mod+KP_Add", "widen-column"),
     ("Mod+Return", "spawn:x-terminal-emulator"),
     ("Mod+E", "spawn:xdg-open ~"),
-    // TODO: a launcher of its own (DMS's); until then home, whose search takes the typing.
+    // Home is the launcher: its search takes the typing (9장).
     ("Mod+Space", "home"),
     ("Mod+D", "home"),
     ("Mod+O", "overview"),
