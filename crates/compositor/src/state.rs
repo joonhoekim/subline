@@ -112,14 +112,11 @@ pub struct Subline {
     /// Running as greetd's login screen (11장).
     pub greeter: Option<crate::greeter::Greeter>,
     pub greeter_pressed: Option<Point<f64, Logical>>,
-    pub dock_slot: Option<(u32, Point<f64, Logical>)>,
     pub launch: Option<crate::launch::Launch>,
     pub notes: crate::notify::Notes,
     pub cc: crate::control_center::ControlCenter,
     /// A screenshot for the backend to read back from its next frame.
     pub screenshot_request: Option<std::path::PathBuf>,
-    /// A finger on an open panel: slot, where it landed, the reveal then, and whether it moved.
-    pub panel_slot: Option<(u32, Point<f64, Logical>, f64, bool)>,
     pub edge: Option<(subline_gesture::Edge, f64)>,
     pub motion: (Motion, Motion),
     /// When the frame being drawn is drawn: every animation in it is read at this one time.
@@ -210,12 +207,10 @@ impl Subline {
             field: None,
             greeter: None,
             greeter_pressed: None,
-            dock_slot: None,
             launch: None,
             notes: Default::default(),
             cc: Default::default(),
             screenshot_request: None,
-            panel_slot: None,
             edge: None,
             motion: (Motion::Still, Motion::Still),
             frame: Instant::now(),

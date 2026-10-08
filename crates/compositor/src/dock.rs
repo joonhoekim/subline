@@ -23,6 +23,8 @@ const BACKDROP: [f32; 4] = [0.0, 0.0, 0.0, 0.55];
 
 #[derive(Default)]
 pub struct Dock {
+    /// A finger on the dock: its slot and where it landed.
+    pub slot: Option<(u32, Point<f64, Logical>)>,
     buffers: Vec<SolidColorBuffer>,
     handle: Option<SolidColorBuffer>,
     keyboard_hint: Option<SolidColorBuffer>,
@@ -175,7 +177,7 @@ impl Subline {
             TouchEvent::Down { slot, x, y } => {
                 let Some(pos) = self.denormalized(x, y) else { return false };
                 if self.dock_window_at(pos).is_some() {
-                    self.dock_slot = Some((slot, pos));
+                    self.dock.slot = Some((slot, pos));
                     return true;
                 }
                 if self.shell.dock && self.shell.view == View::Ribbon {
@@ -183,8 +185,8 @@ impl Subline {
                 }
                 false
             }
-            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => self.dock_slot.is_some_and(|(s, _)| s == slot),
-            TouchEvent::Frame | TouchEvent::Cancel => self.dock_slot.is_some(),
+            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => self.dock.slot.is_some_and(|(s, _)| s == slot),
+            TouchEvent::Frame | TouchEvent::Cancel => self.dock.slot.is_some(),
         }
     }
 
@@ -193,17 +195,17 @@ impl Subline {
         match event {
             // Swiping the dock down puts it away (4장).
             TouchEvent::Motion { x, y, .. } => {
-                let (Some(pos), Some((_, start))) = (self.denormalized(x, y), self.dock_slot) else { return };
+                let (Some(pos), Some((_, start))) = (self.denormalized(x, y), self.dock.slot) else { return };
                 let threshold = self.mm(2.0 * self.recognizer.config.move_threshold_mm);
                 if pos.y - start.y > threshold {
-                    self.dock_slot = None;
+                    self.dock.slot = None;
                     if self.shell.view == View::Ribbon {
                         self.shell.dock = false;
                     }
                 }
             }
             TouchEvent::Up { .. } => {
-                let Some((_, pos)) = self.dock_slot.take() else { return };
+                let Some((_, pos)) = self.dock.slot.take() else { return };
                 if let Some(Some(window)) = self.dock_window_at(pos) {
                     self.ribbon.focus_window(&window);
                     self.set_view(View::Ribbon);
@@ -211,7 +213,7 @@ impl Subline {
                     self.relayout();
                 }
             }
-            TouchEvent::Cancel => self.dock_slot = None,
+            TouchEvent::Cancel => self.dock.slot = None,
             _ => {}
         }
     }

@@ -293,8 +293,8 @@ impl Subline {
         use subline_gesture::TouchEvent;
         match event {
             TouchEvent::Down { .. } => self.shell.panel.kind.is_some(),
-            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => self.panel_slot.is_some_and(|p| p.0 == slot),
-            TouchEvent::Frame | TouchEvent::Cancel => self.panel_slot.is_some(),
+            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => self.shell.panel.slot.is_some_and(|p| p.0 == slot),
+            TouchEvent::Frame | TouchEvent::Cancel => self.shell.panel.slot.is_some(),
         }
     }
 
@@ -306,7 +306,7 @@ impl Subline {
             TouchEvent::Down { slot, x, y } => {
                 let Some(pos) = self.denormalized(x, y) else { return };
                 if self.panel_rect(kind).is_some_and(|r| r.to_f64().contains(pos)) {
-                    self.panel_slot = Some((slot, pos, self.shell.panel.reveal(now), false));
+                    self.shell.panel.slot = Some((slot, pos, self.shell.panel.reveal(now), false));
                     match kind {
                         PanelKind::Notifications => self.notes_panel_down(slot, pos),
                         PanelKind::ControlCenter => self.cc_down(pos),
@@ -316,7 +316,7 @@ impl Subline {
                 }
             }
             TouchEvent::Motion { x, y, .. } => {
-                let (Some(pos), Some((slot, start, from, moved))) = (self.denormalized(x, y), self.panel_slot) else { return };
+                let (Some(pos), Some((slot, start, from, moved))) = (self.denormalized(x, y), self.shell.panel.slot) else { return };
                 if kind == PanelKind::Notifications && self.notes_panel_motion(t_us, pos, moved) {
                     return;
                 }
@@ -326,13 +326,13 @@ impl Subline {
                 let threshold = self.mm(self.recognizer.config.move_threshold_mm);
                 let dy = pos.y - start.y;
                 if moved || dy.abs() > threshold {
-                    self.panel_slot = Some((slot, start, from, true));
+                    self.shell.panel.slot = Some((slot, start, from, true));
                     let bottom = self.panel_home(kind).map_or(1.0, |r| (r.loc.y + r.size.h) as f64);
                     self.shell.panel.drag(kind, from + dy / bottom);
                 }
             }
             TouchEvent::Up { .. } => {
-                let Some((_, start, _, moved)) = self.panel_slot.take() else { return };
+                let Some((_, start, _, moved)) = self.shell.panel.slot.take() else { return };
                 if kind == PanelKind::Notifications && self.notes_panel_up(moved) {
                     return;
                 }
@@ -345,7 +345,7 @@ impl Subline {
                 }
             }
             TouchEvent::Cancel => {
-                self.panel_slot = None;
+                self.shell.panel.slot = None;
                 self.notes_panel_cancel();
             }
             TouchEvent::Frame => {}

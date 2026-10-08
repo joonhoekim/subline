@@ -41,13 +41,15 @@ pub enum PanelKind {
 #[derive(Debug)]
 pub struct Panel {
     pub kind: Option<PanelKind>,
+    /// A finger on the open panel: slot, where it landed, the reveal then, and whether it moved.
+    pub slot: Option<(u32, smithay::utils::Point<f64, smithay::utils::Logical>, f64, bool)>,
     target: f64,
     motion: Motion,
 }
 
 impl Default for Panel {
     fn default() -> Self {
-        Self { kind: None, target: 0.0, motion: Motion::Still }
+        Self { kind: None, slot: None, target: 0.0, motion: Motion::Still }
     }
 }
 
