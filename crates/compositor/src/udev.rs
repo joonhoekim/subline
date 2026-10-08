@@ -34,7 +34,13 @@ use smithay::{
     wayland::dmabuf::DmabufFeedbackBuilder,
 };
 
-use crate::{gesture::TouchRotation, render::CLEAR, state::Subline};
+use crate::{gesture::TouchRotation, render::{CLEAR, ShellElement}, state::Subline, turn::Turn};
+
+smithay::backend::renderer::element::render_elements! {
+    DrmElement<=GlesRenderer>;
+    Shell = ShellElement<GlesRenderer>,
+    Turn = smithay::backend::renderer::gles::element::TextureShaderElement,
+}
 
 type Compositor = DrmCompositor<GbmAllocator<DrmDeviceFd>, GbmFramebufferExporter<DrmDeviceFd>, (), DrmDeviceFd>;
 
@@ -49,6 +55,8 @@ struct Backend {
     queued: bool,
     /// A retry is scheduled after a frame with nothing to draw.
     retry: bool,
+    turn: Option<Turn>,
+    turn_program: smithay::backend::renderer::gles::GlesTexProgram,
 }
 
 pub fn init(
@@ -71,7 +79,8 @@ pub fn init(
     // Safety: the display lives as long as the renderer that owns its context.
     let display = unsafe { EGLDisplay::new(gbm.clone())? };
     let context = EGLContext::new(&display)?;
-    let renderer = unsafe { GlesRenderer::new(context)? };
+    let mut renderer = unsafe { GlesRenderer::new(context)? };
+    let turn_program = crate::turn::program(&mut renderer)?;
 
     let resources = drm.resource_handles()?;
     let (connector, info) = resources
@@ -136,8 +145,19 @@ pub fn init(
     let mut libinput = Libinput::new_with_udev::<LibinputSessionInterface<LibSeatSession>>(session.clone().into());
     libinput.udev_assign_seat(&seat).map_err(|()| "libinput could not take the seat")?;
 
-    let backend =
-        Rc::new(RefCell::new(Backend { session, drm, compositor, renderer, output, libinput: libinput.clone(), queued: false, retry: false }));
+    let backend = Rc::new(RefCell::new(Backend {
+        session,
+        drm,
+        compositor,
+        renderer,
+        output,
+        libinput: libinput.clone(),
+        queued: false,
+        retry: false,
+        turn: None,
+        turn_program,
+    }));
+    state.animate_rotation = true;
     let handle = event_loop.handle();
 
     let b = backend.clone();
@@ -234,8 +254,25 @@ fn render(b: &Rc<RefCell<Backend>>, state: &mut Subline) {
     }
     state.tick_motion();
     let scale = backend.output.current_scale().fractional_scale();
-    let Backend { compositor, renderer, .. } = &mut *backend;
-    let elements = state.render_elements(renderer, scale);
+    let Backend { compositor, renderer, output, turn, turn_program, .. } = &mut *backend;
+    if let Some(rotation) = state.rotation_request.take() {
+        match Turn::capture(renderer, state, output, scale, rotation) {
+            Ok(capture) => *turn = Some(capture),
+            Err(err) => tracing::warn!(?err, "rotation capture"),
+        }
+        state.apply_rotation(rotation);
+    }
+    let now = std::time::Instant::now();
+    if turn.as_ref().is_some_and(|t| t.is_done(now)) {
+        *turn = None;
+    }
+    state.rotating = turn.is_some();
+    let size = state.space.output_geometry(output).map_or_else(Default::default, |g| g.size);
+    let mut elements: Vec<DrmElement> = Vec::new();
+    if let Some(t) = turn.as_ref() {
+        elements.push(DrmElement::Turn(t.element(renderer, turn_program, size, scale, now)));
+    }
+    elements.extend(state.render_elements(renderer, scale).into_iter().map(DrmElement::Shell));
     let queued = match compositor.render_frame(renderer, &elements, CLEAR, FrameFlags::DEFAULT) {
         Ok(frame) if !frame.is_empty => match compositor.queue_frame(()) {
             Ok(()) => true,
@@ -261,7 +298,7 @@ fn render(b: &Rc<RefCell<Backend>>, state: &mut Subline) {
     let _ = state.display_handle.flush_clients();
 
     // A spring that moved less than a pixel this frame still has frames to go.
-    if !queued && state.is_animating() && !backend.retry {
+    if !queued && (state.is_animating() || state.rotating) && !backend.retry {
         backend.retry = true;
         drop(backend);
         let b = b.clone();

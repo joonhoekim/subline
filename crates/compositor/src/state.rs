@@ -74,6 +74,11 @@ pub struct Subline {
     pub rotation_lock: bool,
     /// The accelerometer's latest orientation.
     pub sensor: Option<TouchRotation>,
+    /// The backend animates rotation: `set_rotation` leaves the turn to it.
+    pub animate_rotation: bool,
+    pub rotation_request: Option<TouchRotation>,
+    /// A rotation animation is on screen; shell gestures wait (11장).
+    pub rotating: bool,
     /// smithay's winit backend sends no touch frames and scales touch-down y by the window
     /// width (backend/winit/mod.rs), so frames are synthesized and positions taken from pixels.
     pub winit_touch: bool,
@@ -153,6 +158,9 @@ impl Subline {
             touch_rotation: TouchRotation::Normal,
             rotation_lock: false,
             sensor: None,
+            animate_rotation: false,
+            rotation_request: None,
+            rotating: false,
             winit_touch: false,
             winit_lifted: Vec::new(),
             drag: None,

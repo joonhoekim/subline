@@ -64,6 +64,10 @@ impl Subline {
     /// Every touch, live or replayed from a trace, enters here in device coordinates.
     pub fn on_touch(&mut self, t_us: u64, event: TouchEvent) {
         self.request_redraw();
+        // Nothing new starts while the screen turns (11장); lifts still go through.
+        if self.rotating && matches!(event, TouchEvent::Down { .. } | TouchEvent::Motion { .. }) {
+            return;
+        }
         let event = self.touch_rotation.to_screen(event);
         match event {
             TouchEvent::Cancel => tracing::debug!(t_us, swiping = self.recognizer.is_swiping(), "touch cancelled by the backend"),

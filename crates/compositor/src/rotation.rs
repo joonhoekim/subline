@@ -15,6 +15,16 @@ use smithay::{
 use crate::{gesture::TouchRotation, state::Subline};
 
 impl TouchRotation {
+    /// Clockwise, in degrees.
+    pub fn degrees(self) -> f32 {
+        match self {
+            Self::Normal => 0.0,
+            Self::Rot90 => 90.0,
+            Self::Rot180 => 180.0,
+            Self::Rot270 => 270.0,
+        }
+    }
+
     pub fn output_transform(self) -> Transform {
         match self {
             Self::Normal => Transform::Normal,
@@ -91,8 +101,20 @@ impl Subline {
         }
     }
 
-    // TODO(P5): the rotation animation, with shell gestures held off meanwhile (11장).
+    /// Turns to `rotation`, through the backend's animation when it has one (11장).
     pub fn set_rotation(&mut self, rotation: TouchRotation) {
+        if self.touch_rotation == rotation && self.rotation_request.is_none() {
+            return;
+        }
+        if self.animate_rotation {
+            self.rotation_request = Some(rotation);
+            self.request_redraw();
+        } else {
+            self.apply_rotation(rotation);
+        }
+    }
+
+    pub fn apply_rotation(&mut self, rotation: TouchRotation) {
         let Some(output) = self.space.outputs().next().cloned() else { return };
         if self.touch_rotation == rotation && output.current_transform() == rotation.output_transform() {
             return;

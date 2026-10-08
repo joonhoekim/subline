@@ -21,6 +21,7 @@ mod shell;
 mod strip;
 mod text;
 mod text_input;
+mod turn;
 mod state;
 mod udev;
 mod winit;
