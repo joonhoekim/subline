@@ -327,9 +327,152 @@ pub fn edit_workspace_names(text: &str, names: &[String]) -> Result<String, Stri
     Ok(doc.to_string())
 }
 
+/// A key combination's modifiers and key, for telling whether two spellings name the same keys
+/// ("Mod+Shift+J", "super+shift+j"). `None` when a modifier is unknown.
+fn combo_parts(combo: &str) -> Option<([bool; 4], String)> {
+    let mut mods = [false; 4];
+    let mut parts: Vec<&str> = combo.split('+').map(str::trim).collect();
+    let key = parts.pop()?.to_ascii_lowercase();
+    for part in parts {
+        let i = match part.to_ascii_lowercase().as_str() {
+            "mod" | "super" => 0,
+            "shift" => 1,
+            "ctrl" | "control" => 2,
+            "alt" => 3,
+            _ => return None,
+        };
+        mods[i] = true;
+    }
+    (!key.is_empty()).then_some((mods, key))
+}
+
+/// Whether two key combinations name the same keys.
+pub fn same_combo(a: &str, b: &str) -> bool {
+    match (combo_parts(a), combo_parts(b)) {
+        (Some(a), Some(b)) => a == b,
+        _ => a.trim().eq_ignore_ascii_case(b.trim()),
+    }
+}
+
+/// `text` with the `[keys.bind]` entry for `combo` set to `action`, or taken out for `None`;
+/// everything else in the file stays as it was. An entry spelled differently for the same keys
+/// is the one changed, keeping its place and comment; further ones for the same keys go.
+pub fn edit_binding(text: &str, combo: &str, action: Option<&str>) -> Result<String, String> {
+    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
+    if !doc.contains_key("version") {
+        doc["version"] = toml_edit::value(VERSION);
+    }
+    let bind = doc.get_mut("keys").and_then(|k| k.get_mut("bind")).and_then(|b| b.as_table_like_mut());
+    let mut done = false;
+    if let Some(bind) = bind {
+        let same: Vec<String> = bind.iter().map(|(k, _)| k.to_owned()).filter(|k| same_combo(k, combo)).collect();
+        for (i, key) in same.iter().enumerate() {
+            match (i, action) {
+                (0, Some(action)) => {
+                    if let Some(value) = bind.get_mut(key).and_then(|item| item.as_value_mut()) {
+                        let decor = value.decor().clone();
+                        *value = action.into();
+                        *value.decor_mut() = decor;
+                    }
+                    done = true;
+                }
+                _ => {
+                    bind.remove(key);
+                }
+            }
+        }
+        if bind.is_empty() {
+            if let Some(keys) = doc.get_mut("keys").and_then(|k| k.as_table_like_mut()) {
+                keys.remove("bind");
+                if keys.is_empty() {
+                    doc.remove("keys");
+                }
+            }
+        }
+    }
+    if let (Some(action), false) = (action, done) {
+        if !doc.contains_table("keys") {
+            let mut keys = toml_edit::Table::new();
+            keys.set_implicit(true);
+            doc["keys"] = toml_edit::Item::Table(keys);
+        }
+        let keys = doc["keys"].as_table_like_mut().ok_or("[keys]는 표여야 합니다")?;
+        if keys.get("bind").is_none() {
+            keys.insert("bind", toml_edit::table());
+        }
+        let bind = keys.get_mut("bind").and_then(|b| b.as_table_like_mut()).ok_or("[keys.bind]는 표여야 합니다")?;
+        bind.insert(combo.trim(), toml_edit::value(action));
+    }
+    Ok(doc.to_string())
+}
+
+/// `text` with every knob at its default (taken out of the file); key bindings and workspace
+/// names stay.
+pub fn reset_knobs(text: &str) -> Result<String, String> {
+    KNOBS.iter().try_fold(text.to_owned(), |text, knob| edit(&text, knob.key, None))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn combos_compare_by_keys() {
+        assert!(same_combo("Mod+Shift+J", "shift+super+j"));
+        assert!(same_combo("Mod+Comma", "Mod+comma"));
+        assert!(!same_combo("Mod+J", "Mod+Shift+J"));
+        assert!(!same_combo("Mod+J", "Mod+K"));
+        assert!(same_combo("Hyper+J", "hyper+j"), "unknown modifiers compare as text");
+    }
+
+    #[test]
+    fn binding_edits_keep_the_file() {
+        let text = "version = 1\n\n[keys]\npreset = \"ijkl\"\n\n[keys.bind]\n# my terminal\n\"Mod+Return\" = \"spawn:foot\" # foot\n\"Mod+E\" = \"none\"\n";
+        let out = edit_binding(text, "mod+return", Some("spawn:kitty")).unwrap();
+        assert!(out.contains("# my terminal\n\"Mod+Return\" = \"spawn:kitty\" # foot\n"), "{out}");
+        let out = edit_binding(&out, "Mod+Shift+J", Some("move-column-left")).unwrap();
+        let (s, warnings) = Settings::parse(&out);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(s.choice("keys.preset"), "ijkl");
+        assert_eq!(
+            s.bindings,
+            [("Mod+Return".to_owned(), "spawn:kitty".to_owned()), ("Mod+E".to_owned(), "none".to_owned()), ("Mod+Shift+J".to_owned(), "move-column-left".to_owned())]
+        );
+        let out = edit_binding(&out, "Mod+E", None).unwrap();
+        let out = edit_binding(&out, "Mod+Return", None).unwrap();
+        let out = edit_binding(&out, "Mod+Shift+J", None).unwrap();
+        assert_eq!(out, "version = 1\n\n[keys]\npreset = \"ijkl\"\n");
+    }
+
+    #[test]
+    fn binding_edits_from_nothing_and_duplicates() {
+        let out = edit_binding("", "Mod+Return", Some("spawn:foot")).unwrap();
+        assert_eq!(out, "version = 1\n\n[keys.bind]\n\"Mod+Return\" = \"spawn:foot\"\n");
+        let out = edit(&out, "keys.mod", Some(Value::Choice("alt"))).unwrap();
+        let (s, warnings) = Settings::parse(&out);
+        assert!(warnings.is_empty(), "{warnings:?}\n{out}");
+        assert_eq!(s.choice("keys.mod"), "alt");
+        assert_eq!(s.bindings.len(), 1);
+        assert_eq!(edit_binding(&out, "Mod+Return", None).unwrap(), "version = 1\n\n[keys]\nmod = \"alt\"\n");
+        let twice = "[keys.bind]\n\"Mod+J\" = \"home\"\n\"mod+j\" = \"overview\"\n";
+        let out = edit_binding(twice, "Mod+J", Some("toggle-dock")).unwrap();
+        assert_eq!(Settings::parse(&out).0.bindings, [("Mod+J".to_owned(), "toggle-dock".to_owned())]);
+        let inline = "[keys]\nbind = { \"Mod+J\" = \"home\" }\n";
+        let out = edit_binding(inline, "Mod+K", Some("overview")).unwrap();
+        assert_eq!(Settings::parse(&out).0.bindings.len(), 2, "{out}");
+    }
+
+    #[test]
+    fn reset_keeps_bindings_and_names() {
+        let text = "version = 1\n[gesture]\nedge_mm = 5\n[keys]\nmod = \"alt\"\n[keys.bind]\n\"Mod+J\" = \"home\"\n[workspaces]\nnames = [\"메일\"]\n";
+        let out = reset_knobs(text).unwrap();
+        let (s, _) = Settings::parse(&out);
+        assert_eq!(s.number("gesture.edge_mm"), 3.5);
+        assert_eq!(s.choice("keys.mod"), "super");
+        assert_eq!(s.bindings.len(), 1);
+        assert_eq!(s.workspace_names, ["메일"]);
+        assert!(!out.contains("gesture"), "{out}");
+    }
 
     #[test]
     fn reads_values_and_falls_back_with_warnings() {
