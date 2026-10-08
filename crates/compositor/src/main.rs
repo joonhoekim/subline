@@ -1,4 +1,5 @@
 mod action;
+mod control_center;
 mod desktop;
 mod dock;
 mod gesture;
@@ -31,6 +32,7 @@ mod text;
 mod text_input;
 mod turn;
 mod state;
+mod system;
 mod udev;
 mod winit;
 
@@ -102,6 +104,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     state.ipc = Some(ipc);
     if (drm || notifications) && !greeter {
         state.notes_start(&handle);
+    }
+    if headless.is_none() && !greeter {
+        state.cc_start();
     }
     if greeter {
         state.greeter_start();

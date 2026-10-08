@@ -27,55 +27,10 @@ pub const STRIP_H: i32 = 32;
 const PAD: i32 = 16;
 const FONT: f32 = 15.0;
 const WHITE: [u8; 4] = [235, 235, 235, 255];
-const DIM: [u8; 4] = [170, 170, 170, 255];
 const STRIP_BG: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 // Premultiplied alpha.
 const PANEL_BG: [u8; 4] = [33, 36, 41, 247];
 const PANEL_RADIUS: i32 = 20;
-const PILL_OFF: [u8; 4] = [56, 59, 66, 255];
-const PILL_ON: [u8; 4] = [53, 132, 228, 255];
-const TRACK: [u8; 4] = [70, 72, 78, 255];
-const KNOB: [u8; 4] = [235, 235, 235, 255];
-/// Control center: GNOME's quick settings in shape, dropping from the top right (5장).
-const CC_W: i32 = 360;
-const CC_MARGIN: i32 = 8;
-const PILL_H: i32 = 48;
-const PILL_GAP: i32 = 10;
-const HEADER_H: i32 = 28;
-const SLIDER_H: i32 = 36;
-const KNOB_D: i32 = 20;
-const TOGGLES: [&str; 6] = ["Wi-Fi", "블루투스", "회전 잠금", "키보드", "방해 금지", "절전"];
-const ROTATION_LOCK_TOGGLE: usize = 2;
-const KEYBOARD_TOGGLE: usize = 3;
-const QUIET_TOGGLE: usize = 4;
-const SLIDERS: [&str; 2] = ["밝기", "음량"];
-
-struct ControlCenterLayout {
-    header: Point<i32, Logical>,
-    pills: Vec<Rectangle<i32, Logical>>,
-    /// Label position and track for each slider.
-    sliders: Vec<(Point<i32, Logical>, Rectangle<i32, Logical>)>,
-}
-
-fn control_center_layout(panel: Rectangle<i32, Logical>) -> ControlCenterLayout {
-    let inner_x = panel.loc.x + PAD;
-    let inner_w = panel.size.w - 2 * PAD;
-    let pill_w = (inner_w - PILL_GAP) / 2;
-    let pills_y = panel.loc.y + PAD + HEADER_H + PILL_GAP;
-    let pills = (0..TOGGLES.len() as i32)
-        .map(|i| Rectangle::new((inner_x + (i % 2) * (pill_w + PILL_GAP), pills_y + (i / 2) * (PILL_H + PILL_GAP)).into(), (pill_w, PILL_H).into()))
-        .collect();
-    let sliders_y = pills_y + 3 * (PILL_H + PILL_GAP) + PILL_GAP / 2;
-    let sliders = (0..SLIDERS.len() as i32)
-        .map(|i| {
-            let y = sliders_y + i * SLIDER_H;
-            let track = Rectangle::new((inner_x + 56, y + SLIDER_H / 2 - 3).into(), (inner_w - 56 - KNOB_D / 2, 6).into());
-            ((inner_x, y).into(), track)
-        })
-        .collect();
-    ControlCenterLayout { header: (inner_x, panel.loc.y + PAD).into(), pills, sliders }
-}
-
 /// Backlight brightness as a fraction.
 fn brightness() -> Option<f64> {
     let dir = fs::read_dir("/sys/class/backlight").ok()?.filter_map(Result::ok).next()?.path();
@@ -297,10 +252,9 @@ impl Subline {
                 Rectangle::new((view.loc.x + (view.size.w - size.w) / 2, view.loc.y + top).into(), size)
             }
             PanelKind::ControlCenter => {
-                let w = CC_W.min(view.size.w - 2 * CC_MARGIN);
-                let h = 2 * PAD + HEADER_H + PILL_GAP + 3 * (PILL_H + PILL_GAP) + PILL_GAP / 2 + SLIDERS.len() as i32 * SLIDER_H;
-                let x = view.loc.x + view.size.w - CC_MARGIN - w;
-                Rectangle::new((x, view.loc.y + STRIP_H + CC_MARGIN / 2).into(), (w, h).into())
+                let size = self.cc_size();
+                let margin = crate::control_center::MARGIN;
+                Rectangle::new((view.loc.x + view.size.w - margin - size.w, view.loc.y + STRIP_H + margin / 2).into(), size)
             }
         })
     }
@@ -353,8 +307,9 @@ impl Subline {
                 let Some(pos) = self.denormalized(x, y) else { return };
                 if self.panel_rect(kind).is_some_and(|r| r.to_f64().contains(pos)) {
                     self.panel_slot = Some((slot, pos, self.shell.panel.reveal(now), false));
-                    if kind == PanelKind::Notifications {
-                        self.notes_panel_down(slot, pos);
+                    match kind {
+                        PanelKind::Notifications => self.notes_panel_down(slot, pos),
+                        PanelKind::ControlCenter => self.cc_down(pos),
                     }
                 } else {
                     self.shell.panel.settle(kind, false, now, omega);
@@ -363,6 +318,9 @@ impl Subline {
             TouchEvent::Motion { x, y, .. } => {
                 let (Some(pos), Some((slot, start, from, moved))) = (self.denormalized(x, y), self.panel_slot) else { return };
                 if kind == PanelKind::Notifications && self.notes_panel_motion(t_us, pos, moved) {
+                    return;
+                }
+                if kind == PanelKind::ControlCenter && self.cc_motion(pos) {
                     return;
                 }
                 let threshold = self.mm(self.recognizer.config.move_threshold_mm);
@@ -378,32 +336,13 @@ impl Subline {
                 if kind == PanelKind::Notifications && self.notes_panel_up(moved) {
                     return;
                 }
+                if kind == PanelKind::ControlCenter && self.cc_up(start, !moved) {
+                    return;
+                }
                 if moved {
                     let open = self.shell.panel.reveal(now) > 0.67;
                     self.shell.panel.settle(kind, open, now, omega);
-                    return;
                 }
-                // The keyboard tile calls up the OSK by hand (8장, for a physical keyboard session).
-                if kind == PanelKind::ControlCenter
-                    && let Some(panel) = self.panel_rect(kind)
-                    && control_center_layout(panel).pills[KEYBOARD_TOGGLE].to_f64().contains(start)
-                {
-                    self.shell.panel.settle(kind, false, now, omega);
-                    self.osk_toggle_manual(false);
-                }
-                if kind == PanelKind::ControlCenter
-                    && let Some(panel) = self.panel_rect(kind)
-                    && control_center_layout(panel).pills[ROTATION_LOCK_TOGGLE].to_f64().contains(start)
-                {
-                    self.toggle_rotation_lock();
-                }
-                if kind == PanelKind::ControlCenter
-                    && let Some(panel) = self.panel_rect(kind)
-                    && control_center_layout(panel).pills[QUIET_TOGGLE].to_f64().contains(start)
-                {
-                    self.notes.quiet = !self.notes.quiet;
-                }
-                // TODO(P5): the other toggles act on Wi-Fi, brightness and the rest.
             }
             TouchEvent::Cancel => {
                 self.panel_slot = None;
@@ -496,50 +435,35 @@ impl Subline {
         elements
     }
 
-    /// Control center and notifications: text and knobs over fills over tracks and pills over
-    /// the panel.
+    /// Control center and notifications, each over its panel.
     fn panel_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
-        // (text, anchor, centered horizontally, centered vertically, color)
-        let mut texts: Vec<(String, Point<i32, Logical>, bool, bool, [u8; 4])> = Vec::new();
-        let mut shapes: Vec<(Rectangle<i32, Logical>, i32, [u8; 4])> = Vec::new();
-        if let Some(panel) = self.control_center_rect() {
-            let layout = control_center_layout(panel);
-            let battery = self.strip.battery.map(|b| format!("배터리 {b}%")).unwrap_or_default();
-            texts.push((battery, layout.header, false, false, WHITE));
-            let on = [self.strip.wifi, false, self.rotation_lock, self.osk.is_up(), self.notes.quiet, false];
-            for ((rect, name), on) in layout.pills.iter().zip(TOGGLES).zip(on) {
-                texts.push((name.to_owned(), rect.loc + Point::from((PAD, rect.size.h / 2)), false, true, WHITE));
-                shapes.push((*rect, PILL_H / 2, if on { PILL_ON } else { PILL_OFF }));
-            }
-            // TODO(P5): read and set the volume.
-            let values = [self.strip.brightness.unwrap_or(0.5), 0.6];
-            for (((at, track), name), value) in layout.sliders.iter().zip(SLIDERS).zip(values) {
-                texts.push((name.to_owned(), *at + Point::from((0, SLIDER_H / 2)), false, true, DIM));
-                let fill_w = ((track.size.w as f64 * value).round() as i32).max(track.size.h);
-                let knob = Rectangle::new((track.loc.x + fill_w - KNOB_D / 2, track.loc.y + 3 - KNOB_D / 2).into(), (KNOB_D, KNOB_D).into());
-                shapes.push((knob, KNOB_D / 2, KNOB));
-                shapes.push((Rectangle::new(track.loc, (fill_w, track.size.h).into()), 3, PILL_ON));
-                shapes.push((*track, 3, TRACK));
-            }
-            shapes.push((panel, PANEL_RADIUS, PANEL_BG));
-        }
         let mut elements = Vec::new();
-        if let Some(panel) = self.notifications_rect() {
-            elements.extend(self.notes_panel_elements(renderer, scale, panel));
-            shapes.push((panel, PANEL_RADIUS, PANEL_BG));
-        }
-        for (text, at, center_x, center_y, color) in &texts {
-            let label = self.paint.label(text, FONT, *color, scale);
-            let shift = Point::from((if *center_x { label.size.w / 2 } else { 0 }, if *center_y { label.size.h / 2 } else { 0 }));
-            elements.extend(label.element(renderer, *at - shift, scale, 1.0).map(ShellElement::Memory));
-        }
-        for (rect, radius, color) in shapes {
-            elements.extend(self.paint.rounded(rect.size, radius, color, scale).element(renderer, rect.loc, scale, 1.0).map(ShellElement::Memory));
+        let panel = match self.shell.panel.kind {
+            Some(PanelKind::ControlCenter) => self.control_center_rect().inspect(|&p| elements.extend(self.cc_elements(renderer, scale, p))),
+            Some(PanelKind::Notifications) => self.notifications_rect().inspect(|&p| elements.extend(self.notes_panel_elements(renderer, scale, p))),
+            None => None,
+        };
+        if let Some(panel) = panel {
+            elements.extend(self.paint.rounded(panel.size, PANEL_RADIUS, PANEL_BG, scale).element(renderer, panel.loc, scale, 1.0).map(ShellElement::Memory));
         }
         elements
+    }
+
+    pub fn strip_battery(&self) -> Option<u8> {
+        self.strip.battery
+    }
+
+    pub fn strip_brightness(&self) -> Option<f64> {
+        self.strip.brightness
+    }
+
+    /// Shown at once; the backlight follows on the system thread.
+    pub fn strip_set_brightness(&mut self, value: f64) {
+        self.strip.brightness = Some(value);
+        self.strip.read_at = Some(Instant::now());
     }
 }

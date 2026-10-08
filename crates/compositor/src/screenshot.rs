@@ -1,9 +1,18 @@
 use std::{fs::File, io::BufWriter, path::Path};
 
 use smithay::{
-    backend::renderer::{Bind, damage::OutputDamageTracker, pixman::PixmanRenderer},
+    backend::{
+        allocator::Fourcc,
+        renderer::{
+            Bind, ExportMem, Offscreen, TextureMapping,
+            damage::OutputDamageTracker,
+            gles::{GlesRenderer, GlesTexture},
+            pixman::PixmanRenderer,
+        },
+    },
+    output::Output,
     reexports::pixman::{FormatCode, Image},
-    utils::Transform,
+    utils::{Rectangle, Transform},
 };
 
 use crate::{render::CLEAR, state::Subline};
@@ -35,11 +44,43 @@ impl Subline {
             }
         }
 
+        write_png(path, &rgba, w as u32, h as u32)
+    }
+
+    /// The frame as the GPU draws it, windows' dmabufs included, upright whatever the rotation.
+    pub fn screenshot_gles(&mut self, renderer: &mut GlesRenderer, output: &Output, scale: f64, path: &Path) -> Result<(), String> {
+        let mode = output.current_mode().ok_or("output has no mode")?.size;
+        let size = output.current_transform().transform_size(mode);
+        let elements = self.render_elements(renderer, scale);
+        let mut texture: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, (size.w, size.h).into()).map_err(|e| e.to_string())?;
+        let mapping = {
+            let mut target = renderer.bind(&mut texture).map_err(|e| e.to_string())?;
+            let mut damage = OutputDamageTracker::new(size, scale, Transform::Normal);
+            damage.render_output(renderer, &mut target, 0, &elements, CLEAR).map_err(|e| format!("{e:?}"))?;
+            renderer.copy_framebuffer(&target, Rectangle::from_size((size.w, size.h).into()), Fourcc::Abgr8888).map_err(|e| e.to_string())?
+        };
+        let flipped = mapping.flipped();
+        let bytes = renderer.map_texture(&mapping).map_err(|e| e.to_string())?;
+        let row = size.w as usize * 4;
+        let mut rgba = Vec::with_capacity(bytes.len());
+        let rows: Box<dyn Iterator<Item = &[u8]>> = if flipped { Box::new(bytes.chunks(row).rev()) } else { Box::new(bytes.chunks(row)) };
+        for r in rows {
+            rgba.extend_from_slice(r);
+        }
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        write_png(path, &rgba, size.w as u32, size.h as u32)
+    }
+}
+
+fn write_png(path: &Path, rgba: &[u8], w: u32, h: u32) -> Result<(), String> {
+    {
         let file = File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let mut encoder = png::Encoder::new(BufWriter::new(file), w as u32, h as u32);
+        let mut encoder = png::Encoder::new(BufWriter::new(file), w, h);
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
         let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
-        writer.write_image_data(&rgba).map_err(|e| e.to_string())
+        writer.write_image_data(rgba).map_err(|e| e.to_string())
     }
 }

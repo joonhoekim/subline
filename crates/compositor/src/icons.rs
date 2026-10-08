@@ -181,6 +181,9 @@ fn icon_path(name: &str) -> Option<PathBuf> {
         return Some(PathBuf::from(name)).filter(|p| p.is_file());
     }
     let bases: Vec<PathBuf> = desktop::data_dirs().into_iter().map(|d| d.join("icons")).collect();
+    if name.ends_with("-symbolic") {
+        return bases.iter().flat_map(|b| ["actions", "devices", "categories", "status"].map(|c| b.join(format!("Adwaita/symbolic/{c}/{name}.svg")))).find(|p| p.is_file());
+    }
     for theme in THEMES {
         for base in &bases {
             let dir = base.join(theme);
@@ -202,7 +205,9 @@ fn icon_path(name: &str) -> Option<PathBuf> {
 /// Pixels for an Argb8888 buffer: B, G, R, A in memory, premultiplied (resvg already is).
 fn decode(path: &Path, px: u32) -> Option<(Vec<u8>, u32, u32)> {
     let (rgba, w, h) = if path.extension().is_some_and(|e| e == "svg") { svg(path, px)? } else { png(path)? };
-    Some((rgba.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect(), w, h))
+    // Symbolic icons are drawn in the theme's dark ink; the shell shows them white.
+    let white = path.file_stem().is_some_and(|s| s.to_string_lossy().ends_with("-symbolic"));
+    Some((rgba.chunks_exact(4).flat_map(|p| if white { [p[3]; 4] } else { [p[2], p[1], p[0], p[3]] }).collect(), w, h))
 }
 
 fn svg(path: &Path, px: u32) -> Option<(Vec<u8>, u32, u32)> {

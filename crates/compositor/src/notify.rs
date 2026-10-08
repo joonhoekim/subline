@@ -477,6 +477,29 @@ impl Subline {
         }
     }
 
+    /// A notification of the shell's own (a saved screenshot), numbered apart from the bus's.
+    pub fn notes_post(&mut self, app: &str, summary: &str, body: &str, icon: Option<String>) {
+        static NEXT: AtomicU32 = AtomicU32::new(1 << 31);
+        let now = Instant::now();
+        let note = Note {
+            id: NEXT.fetch_add(1, Ordering::Relaxed),
+            app: app.to_owned(),
+            image: None,
+            icon,
+            desktop: None,
+            summary: summary.to_owned(),
+            body: body.to_owned(),
+            actions: Vec::new(),
+            critical: false,
+            transient: false,
+            resident: false,
+            expires: None,
+            arrived: now,
+            x: Slide::default(),
+        };
+        self.notes_message(Message::Notify(note));
+    }
+
     pub fn notes_clear(&mut self) {
         for id in self.notes.list.iter().map(|n| n.id).collect::<Vec<_>>() {
             self.notes_remove(id, 2);

@@ -262,6 +262,10 @@ fn render(b: &Rc<RefCell<Backend>>, state: &mut Subline) {
         }
         state.apply_rotation(rotation);
     }
+    if let Some(path) = state.screenshot_request.take() {
+        let result = state.screenshot_gles(renderer, output, scale, &path);
+        state.screenshot_done(path, result);
+    }
     let now = std::time::Instant::now();
     if let Some(t) = turn.as_mut() {
         t.begin_when(state.windows_settled(), now);
