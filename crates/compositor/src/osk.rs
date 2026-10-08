@@ -208,8 +208,12 @@ impl Subline {
         (cursor_bottom - limit).max(0) as f64 * reveal
     }
 
-    fn osk_aim(&mut self) {
-        let wanted = (self.typing() && !self.osk.dismissed) || self.osk.manual;
+    pub fn osk_aim(&mut self) {
+        // An app's text input is behind the overview and home: the keyboard waits for the ribbon
+        // (원칙 3). A shell field there types with it.
+        let on_ribbon = self.shell.view == subline_ipc::View::Ribbon;
+        let typing = self.field.is_some() || (on_ribbon && self.text_inputs.active().is_some());
+        let wanted = (typing && !self.osk.dismissed) || self.osk.manual;
         let target = if wanted { 1.0 } else { 0.0 };
         if target != self.osk.target {
             let now = Instant::now();
