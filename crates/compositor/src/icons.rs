@@ -34,6 +34,15 @@ pub struct Icon {
 }
 
 impl Icon {
+    /// From premultiplied B, G, R, A pixels, `w` by `h`.
+    pub fn from_pixels(bgra: &[u8], w: u32, h: u32) -> Self {
+        Self { buffer: MemoryRenderBuffer::from_slice(bgra, Fourcc::Argb8888, (w as i32, h as i32), 1, Transform::Normal, None), pixels: (w as i32, h as i32) }
+    }
+
+    pub fn pixels(&self) -> (i32, i32) {
+        self.pixels
+    }
+
     pub fn element<R>(
         &self,
         renderer: &mut R,
@@ -101,10 +110,7 @@ impl Icons {
         let inserted = handle.insert_source(source, |event, _, state| {
             if let channel::Event::Msg((name, px, pixels)) = event {
                 let slot = match pixels {
-                    Some((bgra, w, h)) => Slot::Ready(Icon {
-                        buffer: MemoryRenderBuffer::from_slice(&bgra, Fourcc::Argb8888, (w as i32, h as i32), 1, Transform::Normal, None),
-                        pixels: (w as i32, h as i32),
-                    }),
+                    Some((bgra, w, h)) => Slot::Ready(Icon::from_pixels(&bgra, w, h)),
                     None => Slot::Missing,
                 };
                 state.icons.loaded.insert((name, px), slot);

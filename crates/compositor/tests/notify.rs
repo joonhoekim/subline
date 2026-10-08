@@ -7,7 +7,7 @@ use std::{
 };
 
 use common::{Compositor, wait_for};
-use subline_ipc::Action;
+use subline_ipc::{Action, Request};
 
 /// A session bus of the test's own, so the desktop's notification server is left alone.
 struct Bus {
@@ -187,4 +187,25 @@ fn the_strip_counts_them_and_a_tap_on_the_count_opens_the_panel() {
     compositor.replay_finger(&[(0, 0.5, 16.0 / 1520.0)]);
     compositor.wait_still();
     assert!(compositor.state().notifications);
+}
+
+#[test]
+fn image_data_is_the_icon() {
+    let bus = Bus::start();
+    let compositor = start(&bus);
+    let red = "[byte 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255]";
+    let hints = format!("{{'image-data': <(2, 2, 8, true, 8, 4, {red})>}}");
+    let out = bus.gdbus("Notify", &["Chat", "0", "mail-unread", "Photo", "from a friend", "[]", &hints, "--", "-1"]).expect("Notify");
+    let id: u32 = out.trim_start_matches("(uint32 ").trim_end_matches(",)").parse().unwrap();
+    wait_for("banner", || (compositor.state().banner == Some(id)).then_some(()));
+    compositor.wait_still();
+
+    let path = compositor.dir().join("image.png");
+    compositor.send(Request::Screenshot { path: path.clone() });
+    let mut reader = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&path).unwrap())).read_info().unwrap();
+    let mut rgba = vec![0; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut rgba).unwrap();
+    // The banner's icon, 36 px at (252, 54) on a 952 px wide output.
+    let at = (72 * info.width as usize + 270) * 4;
+    assert_eq!(rgba[at..at + 3], [255, 0, 0], "the image, before the app's icon");
 }
