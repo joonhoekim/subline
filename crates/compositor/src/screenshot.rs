@@ -59,11 +59,12 @@ impl Subline {
             damage.render_output(renderer, &mut target, 0, &elements, CLEAR).map_err(|e| format!("{e:?}"))?;
             renderer.copy_framebuffer(&target, Rectangle::from_size((size.w, size.h).into()), Fourcc::Abgr8888).map_err(|e| e.to_string())?
         };
+        // GL reads rows bottom up; a mapping already flipped is the other way round.
         let flipped = mapping.flipped();
         let bytes = renderer.map_texture(&mapping).map_err(|e| e.to_string())?;
         let row = size.w as usize * 4;
         let mut rgba = Vec::with_capacity(bytes.len());
-        let rows: Box<dyn Iterator<Item = &[u8]>> = if flipped { Box::new(bytes.chunks(row).rev()) } else { Box::new(bytes.chunks(row)) };
+        let rows: Box<dyn Iterator<Item = &[u8]>> = if !flipped { Box::new(bytes.chunks(row).rev()) } else { Box::new(bytes.chunks(row)) };
         for r in rows {
             rgba.extend_from_slice(r);
         }
