@@ -17,7 +17,7 @@ use smithay::{
 use subline_gesture::TouchEvent;
 
 use crate::{
-    field::Field,
+    field::{Field, Purpose},
     greetd::{Greetd, Request, Response},
     render::ShellElement,
     state::Subline,
@@ -160,7 +160,7 @@ fn remembered() -> (Option<String>, Option<String>) {
 impl Subline {
     pub fn greeter_start(&mut self) {
         self.greeter = Some(Greeter::new(&self.loop_handle));
-        self.field = Some(Field::new(true));
+        self.field = Some(Field::new(Purpose::Password));
         self.osk_toggle_manual(false);
     }
 
@@ -266,17 +266,7 @@ impl Subline {
         self.request_redraw();
     }
 
-    /// Enter in the password field logs in like the button.
-    pub fn greeter_check_submit(&mut self) {
-        if self.field.as_ref().is_some_and(|f| f.submitted) {
-            if let Some(field) = &mut self.field {
-                field.submitted = false;
-            }
-            self.greeter_login();
-        }
-    }
-
-    fn greeter_login(&mut self) {
+    pub fn greeter_login(&mut self) {
         let Some(greeter) = &mut self.greeter else { return };
         if greeter.stage != Stage::Idle {
             return;

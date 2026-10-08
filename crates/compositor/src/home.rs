@@ -167,7 +167,7 @@ impl Subline {
 
     fn home_search_start(&mut self) {
         if self.field.is_none() {
-            self.field = Some(crate::field::Field::new(false));
+            self.field = Some(crate::field::Field::new(crate::field::Purpose::Search));
             self.home.scroll = 0.0;
         }
     }
@@ -199,13 +199,7 @@ impl Subline {
     }
 
     /// Enter in the search launches the first app found.
-    pub fn home_check_submit(&mut self) {
-        if !self.field.as_ref().is_some_and(|f| f.submitted) || self.greeter.is_some() {
-            return;
-        }
-        if let Some(field) = &mut self.field {
-            field.submitted = false;
-        }
+    pub fn home_submit(&mut self) {
         let query = self.home_query();
         if let Some(&first) = self.home.shown(&query).first() {
             self.home_launch(first);

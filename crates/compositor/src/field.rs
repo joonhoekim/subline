@@ -13,27 +13,39 @@ use subline_osk_layout::code;
 
 use crate::state::Subline;
 
+/// What a shell field is for, which says what Enter does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Purpose {
+    /// The greeter's: shown as dots, never composed or copied; Enter logs in.
+    Password,
+    /// Home's: Enter launches the first app found.
+    Search,
+}
+
 #[derive(Debug)]
 pub struct Field {
+    pub purpose: Purpose,
     pub text: String,
     /// The syllable being composed, shown but not yet part of `text`.
     pub preedit: String,
-    /// Shown as dots and never composed.
-    pub secret: bool,
-    /// Enter was pressed; the owner takes it and clears it.
-    pub submitted: bool,
+    /// Enter was pressed, to act on once the keyboard is let go of: acting reaches back into it.
+    submitted: bool,
     /// All of `text` is selected (Ctrl+A): what is typed next replaces it.
     pub selected: bool,
 }
 
 impl Field {
-    pub fn new(secret: bool) -> Self {
-        Self { text: String::new(), preedit: String::new(), secret, submitted: false, selected: false }
+    pub fn new(purpose: Purpose) -> Self {
+        Self { purpose, text: String::new(), preedit: String::new(), submitted: false, selected: false }
+    }
+
+    pub fn secret(&self) -> bool {
+        self.purpose == Purpose::Password
     }
 
     /// What the field shows.
     pub fn shown(&self) -> String {
-        if self.secret {
+        if self.secret() {
             "•".repeat(self.text.chars().count())
         } else {
             format!("{}{}", self.text, self.preedit)
@@ -65,7 +77,7 @@ impl Subline {
 
     /// Hangul composition applies: not into a secret field.
     pub fn composing(&self) -> bool {
-        self.osk_hangul() && !self.field.as_ref().is_some_and(|f| f.secret)
+        self.osk_hangul() && !self.field.as_ref().is_some_and(|f| f.secret())
     }
 
     /// A key pressed while a shell field is focused, from either keyboard. The field takes every
@@ -74,7 +86,7 @@ impl Subline {
         let ctrl = |c: char| mods.ctrl && !mods.alt && sym.key_char().is_some_and(|k| k.eq_ignore_ascii_case(&c));
         if ctrl('a') {
             if let Some(field) = &mut self.field {
-                field.selected = !field.secret && !field.text.is_empty();
+                field.selected = !field.secret() && !field.text.is_empty();
             }
             self.request_redraw();
             return;
@@ -116,11 +128,21 @@ impl Subline {
         self.request_redraw();
     }
 
+    /// Enter in a shell field, acted on after the key: the greeter logs in, home launches.
+    pub fn field_submit_pending(&mut self) {
+        let Some(field) = self.field.as_mut().filter(|f| f.submitted) else { return };
+        field.submitted = false;
+        match field.purpose {
+            Purpose::Password => self.greeter_login(),
+            Purpose::Search => self.home_submit(),
+        }
+    }
+
     /// The selected text to the clipboard (only all of it can be selected); a secret is never
     /// copied. With `cut`, out of the field too.
     fn field_copy(&mut self, cut: bool) {
         let Some(field) = &mut self.field else { return };
-        if !field.selected || field.secret {
+        if !field.selected || field.secret() {
             return;
         }
         let text = std::mem::take(&mut field.text);

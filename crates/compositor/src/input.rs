@@ -200,11 +200,7 @@ impl Subline {
         if let Some(Some(bound)) = action {
             self.perform_bound(bound);
         }
-        if self.greeter.is_some() {
-            self.greeter_check_submit();
-        } else {
-            self.home_check_submit();
-        }
+        self.field_submit_pending();
     }
 
     fn key_repeat_start(&mut self, code: u32, mods: &ModifiersState, sym: Keysym) {
