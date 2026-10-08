@@ -45,7 +45,7 @@ impl Default for Config {
             control_center_mm: 40.0,
             edge_cancel_mm: 2.0,
             edge_flick_mm_s: 300.0,
-            hold_us: 150_000,
+            hold_us: 100_000,
             hold_jitter_mm: 1.5,
         }
     }
