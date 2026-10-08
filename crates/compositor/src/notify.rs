@@ -64,8 +64,8 @@ const CARD_GAP: i32 = 8;
 const EMPTY_H: i32 = 96;
 const HEADER_FONT: f32 = 15.0;
 /// A stacked group shows this much of each of up to two cards under its top one [잠정].
-const PEEK: i32 = 7;
-const PEEK_INSET: i32 = 10;
+const PEEK: i32 = 10;
+const PEEK_INSET: i32 = 12;
 /// The row over an opened group: its app, and "접기".
 const GROUP_HEADER: i32 = 30;
 const COUNT_H: i32 = 20;
@@ -76,7 +76,8 @@ const CARD_BG: [u8; 4] = [48, 51, 58, 255];
 const BANNER_BG: [u8; 4] = [40, 43, 49, 255];
 const ACTION_BG: [u8; 4] = [64, 68, 77, 255];
 const ICON_BG: [u8; 4] = [70, 74, 84, 255];
-const PEEK_BG: [[u8; 4]; 2] = [[45, 48, 55, 255], [40, 43, 49, 255]];
+const PEEK_BG: [[u8; 4]; 2] = [[74, 78, 88, 255], [58, 62, 71, 255]];
+const COUNT_BG: [u8; 4] = [53, 132, 228, 255];
 
 pub enum Message {
     Notify(Note),
@@ -841,7 +842,7 @@ impl Subline {
                 let count = Rectangle::new((at.x + size.w - PAD - l.size.w - 14, at.y + PAD + ((APP_FONT * 1.25).ceil() as i32 - COUNT_H) / 2).into(), (l.size.w + 14, COUNT_H).into());
                 let label_at = count.loc + Point::from((7, (COUNT_H - l.size.h) / 2));
                 parts.extend(l.element(renderer, label_at, scale, stack_alpha).map(ShellElement::Memory));
-                parts.extend(self.paint.rounded(count.size, COUNT_H / 2, ACTION_BG, scale).element(renderer, count.loc, scale, stack_alpha).map(ShellElement::Memory));
+                parts.extend(self.paint.rounded(count.size, COUNT_H / 2, COUNT_BG, scale).element(renderer, count.loc, scale, stack_alpha).map(ShellElement::Memory));
             }
             parts.extend(self.card_elements(renderer, scale, index, at, &card.layout, CARD_BG, alpha * card.alpha));
             if let Some(stack) = stack {
