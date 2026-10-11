@@ -18,7 +18,7 @@ use crate::{
     state::State,
     system,
     ui::Ui,
-    wifi, workspaces,
+    users, wifi, workspaces,
 };
 
 pub struct Window {
@@ -38,6 +38,7 @@ fn body(extra_page: &crate::pages::Page, ui: &Ui, file: &Shared, rows: &mut Hash
         Extra::Sound => sound::page(),
         Extra::DateTime => datetime::page(ui),
         Extra::Power => power::page(ui, file, rows),
+        Extra::Users => users::page(ui),
         Extra::System => system::page(),
         Extra::About => about::page(ui, file),
         Extra::None => {

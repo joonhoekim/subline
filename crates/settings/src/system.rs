@@ -5,7 +5,6 @@ use std::process::Command;
 use adw::prelude::*;
 
 const PANELS: &[(&str, &str, &str)] = &[
-    ("사용자", "users", "system-users-symbolic"),
 ];
 
 pub fn page() -> adw::PreferencesPage {

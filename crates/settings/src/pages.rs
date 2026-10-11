@@ -18,6 +18,7 @@ pub enum Extra {
     Sound,
     Power,
     DateTime,
+    Users,
     System,
     About,
 }
@@ -116,7 +117,8 @@ pub static PAGES: &[Page] = &[
         groups: &[],
         extra: Extra::DateTime,
     },
-    Page { id: "system", title: "시스템", icon: "preferences-system-symbolic", words: "사용자", groups: &[], extra: Extra::System },
+    Page { id: "users", title: "사용자", icon: "system-users-symbolic", words: "계정 이름 사진 아바타 비밀번호 암호 관리자", groups: &[], extra: Extra::Users },
+    Page { id: "system", title: "시스템", icon: "preferences-system-symbolic", words: "", groups: &[], extra: Extra::System },
     Page { id: "about", title: "정보", icon: "help-about-symbolic", words: "버전 설정 파일 config.toml 기본값 되돌리기 초기화 항목", groups: &[], extra: Extra::About },
 ];
 
