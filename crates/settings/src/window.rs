@@ -12,6 +12,7 @@ use crate::{
     file::{File, Shared, default_path},
     keys, knobs,
     pages::{Extra, PAGES},
+    power,
     search::{self, Hit},
     sound,
     state::State,
@@ -35,6 +36,7 @@ fn body(extra_page: &crate::pages::Page, ui: &Ui, file: &Shared, rows: &mut Hash
         Extra::Wifi => wifi::page(ui),
         Extra::Bluetooth => bluetooth::page(ui),
         Extra::Sound => sound::page(),
+        Extra::Power => power::page(ui, file, rows),
         Extra::System => system::page(),
         Extra::About => about::page(ui, file),
         Extra::None => {
