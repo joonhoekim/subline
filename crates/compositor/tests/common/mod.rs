@@ -33,6 +33,15 @@ impl Compositor {
     }
 
     pub fn start_with(size: &str, rotation: u32, args: &[&str], envs: &[(&str, &Path)]) -> Self {
+        Self::launch(size, rotation, args, envs, None)
+    }
+
+    /// Starts with `config` as the settings file.
+    pub fn start_configured(size: &str, rotation: u32, config: &str) -> Self {
+        Self::launch(size, rotation, &[], &[], Some(config))
+    }
+
+    fn launch(size: &str, rotation: u32, args: &[&str], envs: &[(&str, &Path)], config: Option<&str>) -> Self {
         static N: AtomicU32 = AtomicU32::new(0);
         let dir = std::env::temp_dir().join(format!(
             "subline-test-{}-{}",
@@ -41,6 +50,10 @@ impl Compositor {
         ));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
+        if let Some(config) = config {
+            fs::create_dir_all(dir.join("subline")).unwrap();
+            fs::write(dir.join("subline/config.toml"), config).unwrap();
+        }
         let child = Command::new(env!("CARGO_BIN_EXE_subline"))
             .arg(format!("--headless={size}"))
             .arg(format!("--touch-rotation={rotation}"))

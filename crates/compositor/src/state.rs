@@ -33,7 +33,7 @@ use smithay::{
 use subline_gesture::Recognizer;
 
 use crate::{
-    gesture::{Drag, ZoomSwipe},
+    gesture::{ActionSwipe, Drag, ZoomSwipe},
     indicator::Indicator,
     shell::Shell,
     ipc::IpcServer,
@@ -72,6 +72,7 @@ pub struct Subline {
     pub winit_lifted: Vec<u32>,
     pub drag: Option<Drag>,
     pub zoom_swipe: Option<ZoomSwipe>,
+    pub action_swipe: Option<ActionSwipe>,
     pub indicator: Indicator,
     /// Opened by the device backends only, so headless tests stay still.
     pub haptics: crate::haptics::Haptics,
@@ -172,6 +173,7 @@ impl Subline {
             winit_lifted: Vec::new(),
             drag: None,
             zoom_swipe: None,
+            action_swipe: None,
             indicator: Indicator::default(),
             haptics: Default::default(),
             shell: Shell::default(),

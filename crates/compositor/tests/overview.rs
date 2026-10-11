@@ -244,7 +244,8 @@ fn four_fingers(t0: u64, from: (f64, f64), to: (f64, f64), ms: u64, hold_ms: u64
 
 fn lift(events: &Events) -> Events {
     let t = events.last().unwrap().0 + 8_000;
-    (0..4).map(|s| (t, s, "up", (0.0, 0.0))).collect()
+    let fingers = events.iter().filter(|e| e.2 == "down").count() as u32;
+    (0..fingers).map(|s| (t, s, "up", (0.0, 0.0))).collect()
 }
 
 fn swipe(compositor: &Compositor, events: Events) {
@@ -303,4 +304,81 @@ fn four_fingers_sideways_and_down_keep_moving_the_ribbon() {
     swipe(&compositor, four_fingers(1_000_000, (0.5, 0.3), (0.5, 0.7), 160, 0));
     let state = compositor.state();
     assert_eq!((state.view, state.active_workspace), (View::Ribbon, 0), "down: the workspace above");
+}
+
+/// Four fingers around `center` whose distance from it goes from `from` to `to` times the
+/// starting one over `ms`, then held for `hold_ms`.
+fn four_pinch(t0: u64, center: (f64, f64), from: f64, to: f64, ms: u64, hold_ms: u64) -> Events {
+    let offsets = [(-0.2, -0.2), (0.2, -0.2), (0.2, 0.2), (-0.2, 0.2)];
+    let at = |s: usize, k: f64| (center.0 + offsets[s].0 * k, center.1 + offsets[s].1 * k);
+    let mut events: Events = (0..4).map(|s| (t0 + s as u64 * 8_000, s as u32, "down", at(s, from))).collect();
+    let steps = ms / 8;
+    for i in 1..=steps + hold_ms / 8 {
+        let k = from + (to - from) * i.min(steps) as f64 / steps as f64;
+        events.extend((0..4).map(|s| (t0 + 100_000 + i * 8_000, s as u32, "motion", at(s, k))));
+    }
+    events
+}
+
+#[test]
+fn four_fingers_gathering_zoom_out_to_the_overview_and_spreading_back() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let w = TestWindow::open(&compositor.wayland, "test.a", 0xff808080);
+    wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    compositor.wait_still();
+    let side = (20, 476);
+
+    let short = four_pinch(0, (0.5, 0.5), 1.0, 0.85, 96, 160);
+    compositor.replay_events(&short);
+    assert_ne!(compositor.screenshot().pixel(side), [0x80; 3], "the window shrinks with the fingers");
+    assert_eq!(compositor.state().view, View::Ribbon);
+    compositor.replay_events(&lift(&short));
+    assert_eq!(compositor.state().view, View::Ribbon, "a small, slow gather springs back");
+    compositor.wait_still();
+    assert_eq!(compositor.screenshot().pixel(side), [0x80; 3]);
+
+    swipe(&compositor, four_pinch(1_000_000, (0.5, 0.5), 1.0, 0.4, 160, 0));
+    let state = compositor.state();
+    assert_eq!((state.view, state.dock), (View::Overview, true), "gathering opens the overview");
+    compositor.wait_still();
+
+    swipe(&compositor, four_pinch(2_000_000, (0.5, 0.5), 1.0, 0.4, 160, 0));
+    assert_eq!(compositor.state().view, View::Overview, "gathering again in the overview does nothing");
+    compositor.wait_still();
+
+    swipe(&compositor, four_pinch(3_000_000, (0.5, 0.5), 0.5, 0.6, 96, 160));
+    assert_eq!(compositor.state().view, View::Overview, "a small, slow spread stays");
+    compositor.wait_still();
+
+    swipe(&compositor, four_pinch(4_000_000, (0.5, 0.5), 0.5, 1.0, 160, 0));
+    assert_eq!(compositor.state().view, View::Ribbon, "spreading leaves it");
+}
+
+/// Three fingers landing together at `from` and moving to `to` over `ms`.
+fn three_fingers(t0: u64, from: (f64, f64), to: (f64, f64), ms: u64) -> Events {
+    four_fingers(t0, from, to, ms, 0).into_iter().filter(|e| e.1 < 3).collect()
+}
+
+#[test]
+fn gestures_follow_their_bindings() {
+    let config = "[gestures]\nthree.up = \"overview\"\nthree.left = \"control-center\"\nfour.pinch_in = \"none\"\n";
+    let compositor = Compositor::start_configured("1520x952", 0, config);
+    let _windows = three_columns(&compositor);
+    compositor.wait_still();
+
+    swipe(&compositor, four_pinch(0, (0.5, 0.5), 1.0, 0.4, 160, 0));
+    assert_eq!(compositor.state().view, View::Ribbon, "gathering is unbound");
+
+    swipe(&compositor, three_fingers(1_000_000, (0.5, 0.7), (0.5, 0.4), 160));
+    let state = compositor.state();
+    assert_eq!((state.view, state.active_workspace), (View::Overview, 0), "three fingers up open the overview");
+    compositor.wait_still();
+
+    swipe(&compositor, three_fingers(2_000_000, (0.5, 0.3), (0.5, 0.6), 160));
+    assert_eq!(compositor.state().view, View::Ribbon, "and down leave it");
+    compositor.wait_still();
+
+    swipe(&compositor, three_fingers(3_000_000, (0.6, 0.5), (0.3, 0.5), 160));
+    assert!(compositor.state().control_center, "three fingers left open the control center");
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.c"), "and move no column");
 }

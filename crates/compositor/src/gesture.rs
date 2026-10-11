@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 use subline_gesture::{Axis, Edge, EdgeOutcome, Output, TouchEvent, projected, rubber_band};
-use subline_ipc::View;
+use subline_ipc::{Action, View};
 
 use crate::{
     motion::{Motion, SETTLED_PX},
@@ -52,20 +52,90 @@ impl Rotation {
     }
 }
 
+/// A three- or four-finger gesture, as `[gestures]` names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gesture {
+    Left,
+    Right,
+    Up,
+    Down,
+    PinchIn,
+    PinchOut,
+}
+
+impl Gesture {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Left => "left",
+            Self::Right => "right",
+            Self::Up => "up",
+            Self::Down => "down",
+            Self::PinchIn => "pinch_in",
+            Self::PinchOut => "pinch_out",
+        }
+    }
+
+    fn mirror(self) -> Self {
+        match self {
+            Self::Left => Self::Right,
+            Self::Right => Self::Left,
+            Self::Up => Self::Down,
+            Self::Down => Self::Up,
+            Self::PinchIn => Self::PinchOut,
+            Self::PinchOut => Self::PinchIn,
+        }
+    }
+
+    /// The sign of the recognizer's delta going this way.
+    fn sign(self) -> f64 {
+        match self {
+            Self::Left | Self::Up | Self::PinchIn => -1.0,
+            Self::Right | Self::Down | Self::PinchOut => 1.0,
+        }
+    }
+}
+
+/// What a gesture does where it began.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Bound {
+    None,
+    /// Towards the next column (1) or the previous one (-1).
+    Column(isize),
+    Workspace(isize),
+    Overview,
+    LeaveOverview,
+    /// Fires once on release.
+    Action(Action),
+}
+
+/// `gain` turns the recognizer's delta into this motion's own: the fraction of the screen the
+/// ribbon has moved along `axis`.
 #[derive(Debug, Clone, Copy)]
 pub struct Drag {
     pub axis: Axis,
     base: f64,
+    gain: f64,
     past_commit: bool,
     /// Where a release now would move the focus: -1, 0 or 1.
     pub landing: isize,
 }
 
-/// Four fingers up from the ribbon or down from the overview move the camera between the two.
+/// A gesture moving the camera between the ribbon and the overview. `gain` turns the
+/// recognizer's delta into half the zoom's change.
 #[derive(Debug, Clone, Copy)]
 pub struct ZoomSwipe {
     from: View,
     base: f64,
+    gain: f64,
+}
+
+/// A gesture bound to a one-off action. `mm`: how far the fingers have gone that way per unit
+/// of the recognizer's delta.
+#[derive(Debug, Clone, Copy)]
+pub struct ActionSwipe {
+    action: Action,
+    mm: f64,
+    past: bool,
 }
 
 impl Subline {
@@ -117,25 +187,31 @@ impl Subline {
                         Some(Output::SwipeUpdate { delta }) => *delta,
                         _ => 0.0,
                     };
-                    let zooms = match self.shell.view {
-                        View::Ribbon => first < 0.0 && self.has_windows(),
-                        View::Overview => first > 0.0,
-                        View::Home => false,
+                    let gesture = match (axis, first < 0.0) {
+                        (Axis::Horizontal, true) => Gesture::Left,
+                        (Axis::Horizontal, false) => Gesture::Right,
+                        (Axis::Vertical, true) => Gesture::Up,
+                        (Axis::Vertical, false) => Gesture::Down,
                     };
-                    if fingers >= 4 && axis == Axis::Vertical && zooms {
-                        self.zoom_swipe = Some(ZoomSwipe { from: self.shell.view, base: self.camera.zoom(Instant::now()) });
-                        continue;
-                    }
-                    let now = Instant::now();
-                    let motion = self.motion_mut(axis);
-                    let base = motion.value(now);
-                    *motion = Motion::Drag { offset: base };
-                    self.drag = Some(Drag { axis, base, past_commit: false, landing: 0 });
+                    // The window's lower edge stays under the fingers: zoom about the center moves
+                    // it by half the screen height per unit.
+                    self.gesture_begin(fingers, gesture, self.extent(axis), 2.0 / self.extent(Axis::Vertical));
                 }
-                Output::PinchBegin { .. } => {}
+                Output::PinchBegin { fingers, spread } => {
+                    tracing::debug!(fingers, spread, slots = ?self.recognizer.fingers(), "pinch begin");
+                    let gesture = match outputs.peek() {
+                        Some(Output::SwipeUpdate { delta }) if *delta < 0.0 => Gesture::PinchIn,
+                        _ => Gesture::PinchOut,
+                    };
+                    // Zooming by the spread's ratio keeps the content under the fingers.
+                    let height = self.extent(Axis::Vertical);
+                    self.gesture_begin(fingers, gesture, height, 1.0 / (spread * height));
+                }
                 Output::SwipeUpdate { delta } if self.zoom_swipe.is_some() => self.zoom_swipe_update(delta),
+                Output::SwipeUpdate { delta } if self.action_swipe.is_some() => self.action_swipe_update(delta),
                 Output::SwipeUpdate { delta } => self.swipe_update(delta),
                 Output::SwipeEnd { delta, velocity } if self.zoom_swipe.is_some() => self.zoom_swipe_end(delta, velocity),
+                Output::SwipeEnd { delta, velocity } if self.action_swipe.is_some() => self.action_swipe_end(delta, velocity),
                 Output::SwipeEnd { delta, velocity } => self.swipe_end(delta, velocity),
                 Output::EdgeBegin { edge, along } => {
                     self.edge = Some((edge, 0.0));
@@ -185,8 +261,90 @@ impl Subline {
         }
     }
 
+    /// What `[gestures]` binds the gesture to here. The mirror of a gesture bound to the overview
+    /// leaves it. A four-finger gesture whose action cannot be done here does what three fingers
+    /// would.
+    fn gesture_bound(&self, fingers: usize, gesture: Gesture) -> Bound {
+        let counts: &[&str] = if fingers >= 4 { &["four", "three"] } else { &["three"] };
+        let action = |count: &str, gesture: Gesture| {
+            let name = self.settings.choice(&format!("gestures.{count}.{}", gesture.name()));
+            serde_json::from_value::<Action>(name.into()).ok()
+        };
+        for count in counts {
+            if self.shell.view == View::Overview && action(count, gesture.mirror()) == Some(Action::Overview) {
+                return Bound::LeaveOverview;
+            }
+            return match action(count, gesture) {
+                None => Bound::None,
+                Some(Action::Overview) if self.shell.view != View::Ribbon || !self.has_windows() => continue,
+                Some(Action::Overview) => Bound::Overview,
+                Some(Action::FocusColumnRight) => Bound::Column(1),
+                Some(Action::FocusColumnLeft) => Bound::Column(-1),
+                Some(Action::FocusWorkspaceDown) => Bound::Workspace(1),
+                Some(Action::FocusWorkspaceUp) => Bound::Workspace(-1),
+                Some(action) => Bound::Action(action),
+            };
+        }
+        Bound::None
+    }
+
+    /// `travel`: pixels the fingers go per unit of the recognizer's delta; `zoom_per_px`: how much
+    /// the camera's zoom follows each of those pixels.
+    fn gesture_begin(&mut self, fingers: usize, gesture: Gesture, travel: f64, zoom_per_px: f64) {
+        let bound = self.gesture_bound(fingers, gesture);
+        tracing::debug!(fingers, ?gesture, ?bound, "gesture begin");
+        let along = gesture.sign() * travel;
+        // Content follows the fingers, so going towards the next column moves the ribbon back.
+        let gain = |axis, towards: isize| -(towards as f64) * along / self.extent(axis);
+        match bound {
+            Bound::None => {}
+            Bound::Column(towards) => self.drag_begin(Axis::Horizontal, gain(Axis::Horizontal, towards)),
+            Bound::Workspace(towards) => self.drag_begin(Axis::Vertical, gain(Axis::Vertical, towards)),
+            Bound::Overview | Bound::LeaveOverview => {
+                let sign = if bound == Bound::Overview { -1.0 } else { 1.0 };
+                let gain = sign * along * zoom_per_px / 2.0;
+                self.zoom_swipe = Some(ZoomSwipe { from: self.shell.view, base: self.camera.zoom(Instant::now()), gain });
+            }
+            Bound::Action(action) => {
+                let mm = along * self.recognizer.config.screen_mm.1 / self.extent(Axis::Vertical);
+                self.action_swipe = Some(ActionSwipe { action, mm, past: false });
+            }
+        }
+    }
+
+    fn drag_begin(&mut self, axis: Axis, gain: f64) {
+        let motion = self.motion_mut(axis);
+        let base = motion.value(Instant::now());
+        *motion = Motion::Drag { offset: base };
+        self.drag = Some(Drag { axis, base, gain, past_commit: false, landing: 0 });
+    }
+
+    fn action_swipe_update(&mut self, delta: f64) {
+        let limit = self.recognizer.config.action_mm;
+        let Some(swipe) = &mut self.action_swipe else { return };
+        let past = delta * swipe.mm > limit;
+        if past != swipe.past {
+            swipe.past = past;
+            self.haptic("tick");
+        }
+    }
+
+    fn action_swipe_end(&mut self, delta: f64, velocity: f64) {
+        let Some(swipe) = self.action_swipe.take() else { return };
+        let config = &self.recognizer.config;
+        let committed = projected(delta, velocity, config.projection_decel_s) * swipe.mm > config.action_mm;
+        tracing::debug!(?swipe.action, delta, velocity, committed, "action swipe end");
+        if committed {
+            if !swipe.past {
+                self.haptic("tick");
+            }
+            self.perform(swipe.action);
+        }
+    }
+
     fn swipe_update(&mut self, delta: f64) {
         let Some(mut drag) = self.drag else { return };
+        let delta = delta * drag.gain;
         let extent = self.extent(drag.axis);
         let px = delta * extent;
         let (step, has_neighbor) = self.step(drag.axis, px);
@@ -206,6 +364,7 @@ impl Subline {
 
     fn swipe_end(&mut self, delta: f64, velocity: f64) {
         let Some(drag) = self.drag.take() else { return };
+        let (delta, velocity) = (delta * drag.gain, velocity * drag.gain);
         let config = &self.recognizer.config;
         let (omega, fraction) = (config.spring_omega, config.commit_fraction);
         let extent = self.extent(drag.axis);
@@ -233,11 +392,9 @@ impl Subline {
         self.relayout();
     }
 
-    /// The window's lower edge stays under the fingers: zoom about the center moves it by half
-    /// the screen height per unit.
     fn zoom_swipe_at(&self, delta: f64) -> f64 {
         let Some(swipe) = self.zoom_swipe else { return 1.0 };
-        let zoom = swipe.base + 2.0 * delta;
+        let zoom = swipe.base + 2.0 * delta * swipe.gain;
         let span = 1.0 - crate::render::OVERVIEW_ZOOM;
         let over = zoom - zoom.clamp(crate::render::OVERVIEW_ZOOM, 1.0);
         zoom - over + rubber_band(over, span * 0.1)
@@ -251,6 +408,7 @@ impl Subline {
         let config = &self.recognizer.config;
         let (omega, fraction, decel) = (config.spring_omega, config.commit_fraction, config.projection_decel_s);
         let Some(swipe) = self.zoom_swipe else { return };
+        let (delta, velocity) = (delta * swipe.gain, velocity * swipe.gain);
         let projected = swipe.base + 2.0 * projected(delta, velocity, decel);
         let span = 1.0 - crate::render::OVERVIEW_ZOOM;
         let passed = match swipe.from {
