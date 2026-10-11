@@ -77,7 +77,7 @@ pub static PAGES: &[Page] = &[
         icon: "input-keyboard-symbolic",
         words: "키 반복",
         groups: &[
-            Group { title: "화상 키보드", keys: &["keyboard.preview", "keyboard.long_press"] },
+            Group { title: "화상 키보드", keys: &["keyboard.follow_physical", "keyboard.auto_show", "keyboard.preview", "keyboard.long_press"] },
             Group { title: "키 반복", keys: &["keyboard.repeat_delay_ms", "keyboard.repeat_rate"] },
             Group { title: "마우스·터치패드", keys: &["pointer.speed", "pointer.natural_scroll", "touchpad.tap"] },
         ],

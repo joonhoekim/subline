@@ -119,11 +119,22 @@ pub fn touch_spin(spin: &gtk::SpinButton) {
     text.add_controller(focus);
 }
 
+/// Knobs another flag decides for while it is on: (knob, flag, what the row says then).
+const RULED: &[(&str, &str, &str)] = &[("keyboard.auto_show", "keyboard.follow_physical", "물리 키보드를 따라 자동으로 정해진다. 위의 '물리 키보드 따라가기'를 끄면 직접 고를 수 있다")];
+
 pub fn row(knob: &'static Knob, file: &Shared) -> adw::ActionRow {
     let row = adw::ActionRow::new();
     row.set_title(knob.title);
     row.set_subtitle(&glib::markup_escape_text(knob.about));
     row.set_subtitle_lines(0);
+    if let Some(&(_, flag, note)) = RULED.iter().find(|r| r.0 == knob.key) {
+        let row = row.clone();
+        file.listen(move |settings| {
+            let ruled = settings.flag(flag);
+            row.set_sensitive(!ruled);
+            row.set_subtitle(&glib::markup_escape_text(if ruled { note } else { knob.about }));
+        });
+    }
     let reset = reset_button(knob);
     row.add_suffix(&reset);
     let set_reset = {

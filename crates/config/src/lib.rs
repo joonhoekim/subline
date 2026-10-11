@@ -73,6 +73,8 @@ pub static KNOBS: &[Knob] = &[
     flag("hints.handle", "하단 핸들", true, "하단 핸들을 그린다. 꺼도 하단 엣지 제스처는 동작한다"),
     flag("hints.keyboard", "키보드 힌트", true, "우측 엣지의 키보드 힌트를 그린다"),
     flag("strip.ribbon_icons", "창 아이콘", true, "상단 스트립 가운데에 리본 순서대로 창 아이콘을 보인다"),
+    flag("keyboard.follow_physical", "물리 키보드 따라가기", true, "물리 키보드가 연결돼 있으면 입력칸을 눌러도 화상 키보드를 띄우지 않고, 없으면 띄운다. 켜져 있는 동안 '입력할 때 띄우기'를 대신한다"),
+    flag("keyboard.auto_show", "입력할 때 띄우기", true, "입력칸에 포커스가 가면 화상 키보드를 띄운다. 끄면 우측 엣지 쓸기나 단축키로 부를 때만 뜬다"),
     flag("keyboard.preview", "글자 미리보기", false, "화상 키보드에서 누른 글자를 키 위에 크게 보인다"),
     flag("keyboard.long_press", "길게 눌러 다른 글자", true, "화상 키보드의 글자 키를 길게 누르면 같은 자리의 Shift·기호 글자를 고른다. 켜면 키 귀퉁이에 무엇이 나오는지 작게 적힌다"),
     number("keyboard.repeat_delay_ms", "반복 지연", 500.0, 150.0, 2000.0, "ms", "키를 누르고 있으면 이 시간 뒤부터 반복된다"),
@@ -287,6 +289,16 @@ impl Settings {
     /// The value of a knob, whatever its kind.
     pub fn value(&self, key: &str) -> Option<Value> {
         self.values.get(key).copied()
+    }
+
+    /// Sets a knob as a change from the shell would; an unknown key or a value of the wrong
+    /// kind is ignored.
+    pub fn set(&mut self, key: &str, value: Value) {
+        if let Some(knob) = Knob::get(key)
+            && std::mem::discriminant(&knob.default) == std::mem::discriminant(&value)
+        {
+            self.values.insert(knob.key, value);
+        }
     }
 }
 
@@ -623,6 +635,16 @@ mod tests {
         assert_eq!(Settings::parse("[dock]\npinned = \"foot\"\n").1.len(), 1);
         assert_eq!(Settings::parse(&reset_knobs("[dock]\npinned = [\"foot\"]\n").unwrap()).0.dock_pinned, ["foot"]);
         assert!(edit_dock_pinned("[dock\n", &[]).is_err(), "a broken file is not written over");
+    }
+
+    #[test]
+    fn set_takes_only_values_of_the_knobs_kind() {
+        let mut s = Settings::default();
+        s.set("keyboard.auto_show", Value::Bool(false));
+        s.set("keyboard.follow_physical", Value::Number(1.0));
+        s.set("no.such", Value::Bool(true));
+        assert!(!s.flag("keyboard.auto_show"));
+        assert!(s.flag("keyboard.follow_physical"));
     }
 
     #[test]
