@@ -13,6 +13,8 @@ use std::{
 
 use subline_ipc::{Action, Request, Response, ShellState, Socket};
 
+pub const DYNAMIC: &str = "version = 1\n[workspaces]\nmode = \"dynamic\"\n";
+
 /// A `subline --headless` process with its own XDG_RUNTIME_DIR. Touch is rotated the way the
 /// traces in traces/ were held: landscape, bottom port up.
 pub struct Compositor {
@@ -34,6 +36,11 @@ impl Compositor {
 
     pub fn start_with(size: &str, rotation: u32, args: &[&str], envs: &[(&str, &Path)]) -> Self {
         Self::launch(size, rotation, args, envs, None)
+    }
+
+    /// Workspaces stacking downward, an empty one kept at the bottom, as they did before fixed ones.
+    pub fn start_dynamic(size: &str, rotation: u32) -> Self {
+        Self::start_configured(size, rotation, DYNAMIC)
     }
 
     /// Starts with `config` as the settings file.
@@ -59,9 +66,9 @@ impl Compositor {
             .arg(format!("--touch-rotation={rotation}"))
             .args(args)
             .env("XDG_STATE_HOME", &dir)
-            .envs(envs.iter().copied())
             .env("XDG_RUNTIME_DIR", &dir)
             .env("XDG_CONFIG_HOME", &dir)
+            .envs(envs.iter().copied())
             .env_remove("WAYLAND_DISPLAY")
             .env_remove(subline_ipc::SOCKET_ENV)
             .env("RUST_LOG", std::env::var("SUBLINE_TEST_LOG").unwrap_or_else(|_| "warn".into()))

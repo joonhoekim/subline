@@ -109,6 +109,7 @@ fn apps(compositor: &Compositor) -> Vec<String> {
 fn throwing_a_tile_up_closes_its_window() {
     let compositor = Compositor::start_rotated("1520x952", 0);
     let windows = three_columns(&compositor);
+    let start = compositor.active_workspace();
     enter_overview(&compositor);
 
     // c's tile is 608x368 at the center, from y 298 to 666; a short lift comes back.
@@ -116,7 +117,7 @@ fn throwing_a_tile_up_closes_its_window() {
     compositor.wait_still();
     assert!(!windows[2].closed.load(Ordering::Relaxed), "a short lift springs back");
     assert_eq!(compositor.state().view, View::Overview);
-    assert_eq!(compositor.active_workspace(), 0, "a drag on a tile does not change workspace");
+    assert_eq!(compositor.active_workspace(), start, "a drag on a tile does not change workspace");
 
     compositor.replay_finger(&drag((0.5, 0.55), (0.5, 0.38), 400));
     wait_for("c to close", || (!apps(&compositor).contains(&"test.c".to_owned())).then_some(()));
@@ -151,7 +152,7 @@ fn tapping_a_tiles_close_button_closes_it() {
 
 #[test]
 fn holding_a_workspaces_close_button_closes_its_windows() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start_dynamic("1520x952", 0);
     let windows = three_columns(&compositor);
     compositor.action(Action::FocusWorkspaceDown);
     let other = TestWindow::open(&compositor.wayland, "test.d", 0xff808080);
@@ -185,11 +186,12 @@ fn holding_a_workspaces_close_button_closes_its_windows() {
 fn pulling_a_tile_down_springs_back() {
     let compositor = Compositor::start_rotated("1520x952", 0);
     let windows = three_columns(&compositor);
+    let start = compositor.active_workspace();
     enter_overview(&compositor);
     compositor.replay_finger(&drag((0.5, 0.4), (0.5, 0.6), 300));
     compositor.wait_still();
     assert!(!windows[2].closed.load(Ordering::Relaxed));
-    assert_eq!(compositor.active_workspace(), 0);
+    assert_eq!(compositor.active_workspace(), start);
     assert_eq!(compositor.state().view, View::Overview);
 }
 
@@ -197,11 +199,12 @@ fn pulling_a_tile_down_springs_back() {
 fn vertical_pans_start_from_empty_space() {
     let compositor = Compositor::start_rotated("1520x952", 0);
     let windows = three_columns(&compositor);
+    let start = compositor.active_workspace();
     enter_overview(&compositor);
-    // Below the tiles is the empty workspace at the bottom.
+    // Below the tiles is an empty workspace.
     compositor.replay_finger(&drag((0.5, 0.78), (0.5, 0.5), 300));
     compositor.wait_still();
-    assert_eq!(compositor.active_workspace(), 1);
+    assert_eq!(compositor.active_workspace(), start + 1);
     assert!(windows.iter().all(|w| !w.closed.load(Ordering::Relaxed)));
 }
 
@@ -210,6 +213,7 @@ fn a_workspace_swipe_shows_no_close_button_to_press() {
     // The traces were held with the bottom port up: screen (x, y) is native (y, 1 - x).
     let compositor = Compositor::start("1520x952");
     let windows = three_columns(&compositor);
+    let start = compositor.active_workspace();
     compositor.action(Action::FocusWorkspaceDown);
     let other = TestWindow::open(&compositor.wayland, "test.d", 0xff808080);
     wait_for("d", || (compositor.focused_app()? == "test.d").then_some(()));
@@ -217,7 +221,7 @@ fn a_workspace_swipe_shows_no_close_button_to_press() {
     compositor.wait_still();
 
     compositor.replay("three-finger-up.jsonl");
-    assert_eq!(compositor.active_workspace(), 1);
+    assert_eq!(compositor.active_workspace(), start + 1);
     // While it settles, a tap where the overview has the close button goes to the app.
     let (x, y) = (30.0 / 1520.0, 476.0 / 952.0);
     compositor.replay_finger(&[(0, y, 1.0 - x)]);
@@ -259,6 +263,7 @@ fn four_fingers_up_zoom_out_to_the_overview_and_down_back() {
     let w = TestWindow::open(&compositor.wayland, "test.a", 0xff808080);
     wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
     compositor.wait_still();
+    let start = compositor.active_workspace();
     let side = (20, 476);
     assert_eq!(compositor.screenshot().pixel(side), [0x80; 3], "the window fills the screen");
 
@@ -285,7 +290,7 @@ fn four_fingers_up_zoom_out_to_the_overview_and_down_back() {
 
     swipe(&compositor, four_fingers(3_000_000, (0.5, 0.3), (0.5, 0.6), 160, 0));
     let state = compositor.state();
-    assert_eq!((state.view, state.active_workspace), (View::Ribbon, 0), "a long swipe down closes it");
+    assert_eq!((state.view, state.active_workspace), (View::Ribbon, start), "a long swipe down closes it");
 }
 
 #[test]
@@ -293,6 +298,7 @@ fn four_fingers_sideways_and_down_keep_moving_the_ribbon() {
     let compositor = Compositor::start_rotated("1520x952", 0);
     let _windows = three_columns(&compositor);
     compositor.wait_still();
+    let start = compositor.active_workspace();
 
     swipe(&compositor, four_fingers(0, (0.4, 0.5), (0.8, 0.5), 160, 0));
     assert_eq!(compositor.focused_app().as_deref(), Some("test.b"), "right: the previous column");
@@ -300,10 +306,10 @@ fn four_fingers_sideways_and_down_keep_moving_the_ribbon() {
 
     compositor.action(Action::FocusWorkspaceDown);
     compositor.wait_still();
-    assert_eq!(compositor.active_workspace(), 1);
+    assert_eq!(compositor.active_workspace(), start + 1);
     swipe(&compositor, four_fingers(1_000_000, (0.5, 0.3), (0.5, 0.7), 160, 0));
     let state = compositor.state();
-    assert_eq!((state.view, state.active_workspace), (View::Ribbon, 0), "down: the workspace above");
+    assert_eq!((state.view, state.active_workspace), (View::Ribbon, start), "down: the workspace above");
 }
 
 /// Four fingers around `center` whose distance from it goes from `from` to `to` times the
@@ -365,13 +371,14 @@ fn gestures_follow_their_bindings() {
     let compositor = Compositor::start_configured("1520x952", 0, config);
     let _windows = three_columns(&compositor);
     compositor.wait_still();
+    let start = compositor.active_workspace();
 
     swipe(&compositor, four_pinch(0, (0.5, 0.5), 1.0, 0.4, 160, 0));
     assert_eq!(compositor.state().view, View::Ribbon, "gathering is unbound");
 
     swipe(&compositor, three_fingers(1_000_000, (0.5, 0.7), (0.5, 0.4), 160));
     let state = compositor.state();
-    assert_eq!((state.view, state.active_workspace), (View::Overview, 0), "three fingers up open the overview");
+    assert_eq!((state.view, state.active_workspace), (View::Overview, start), "three fingers up open the overview");
     compositor.wait_still();
 
     swipe(&compositor, three_fingers(2_000_000, (0.5, 0.3), (0.5, 0.6), 160));

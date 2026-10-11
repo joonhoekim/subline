@@ -64,6 +64,11 @@ impl Camera {
         self.target = (zoom, presence);
     }
 
+    pub fn snap(&mut self, target: (f64, f64)) {
+        self.target = target;
+        self.motion = (Motion::Still, Motion::Still);
+    }
+
     pub fn drag(&mut self, zoom: f64, presence: f64) {
         self.motion = (Motion::Drag { offset: zoom - self.target.0 }, Motion::Drag { offset: presence - self.target.1 });
     }
@@ -141,7 +146,7 @@ impl Subline {
             }
         }
 
-        if self.shell.view != View::Ribbon || zoom < 0.999 || alpha < 1.0 {
+        if self.shell.view != View::Ribbon || zoom < 0.999 || alpha < 1.0 || !self.home_slots(now).is_empty() {
             let backdrop = &mut self.camera.backdrop;
             backdrop.update(view.size, SHELL_BACKDROP);
             elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(

@@ -299,7 +299,14 @@ impl Subline {
         match bound {
             Bound::None => {}
             Bound::Column(towards) => self.drag_begin(Axis::Horizontal, gain(Axis::Horizontal, towards)),
-            Bound::Workspace(towards) => self.drag_begin(Axis::Vertical, gain(Axis::Vertical, towards)),
+            Bound::Workspace(towards) => {
+                self.drag_begin(Axis::Vertical, gain(Axis::Vertical, towards));
+                // From an empty fixed workspace's home the neighbors come in as on the ribbon.
+                if self.shell.view == View::Home && self.ribbon.fixed().is_some() && self.ribbon.active_is_empty() {
+                    self.shell.view = View::Ribbon;
+                    self.shell_changed();
+                }
+            }
             Bound::Overview | Bound::LeaveOverview => {
                 let sign = if bound == Bound::Overview { -1.0 } else { 1.0 };
                 let gain = sign * along * zoom_per_px / 2.0;
@@ -381,6 +388,9 @@ impl Subline {
         }
         let release_velocity = if has_neighbor { velocity * extent } else { 0.0 };
         self.motion_mut(drag.axis).release(release_velocity, Instant::now(), omega);
+        if !committed && self.ribbon.fixed().is_some() {
+            self.shell_changed();
+        }
         tracing::debug!(?drag.axis, delta, velocity, projection, step, committed, "swipe end");
         self.emit(subline_ipc::Event::SwipeEnded {
             axis: match drag.axis {

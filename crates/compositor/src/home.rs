@@ -31,7 +31,8 @@ const SEARCH_FONT: f32 = 16.0;
 const SEARCH_BG: [u8; 4] = [44, 47, 53, 255];
 const SELECTION: [u8; 4] = [53, 100, 170, 255];
 const PAD: i32 = 16;
-const BOTTOM: i32 = 40;
+/// Room under the grid for the dock.
+const BOTTOM: i32 = crate::dock::DOCK_H + 8;
 /// How far home sits below its place while it fades in, rising as it comes.
 const RISE: f64 = 40.0;
 const WHITE: [u8; 4] = [235, 235, 235, 255];
@@ -123,6 +124,14 @@ impl Home {
         found.sort();
         found.into_iter().map(|(_, i)| i).collect()
     }
+}
+
+/// Home as drawn in one workspace's place: how far down the screen and how strongly.
+#[derive(Debug, Clone, Copy)]
+pub struct HomeSlot {
+    pub dy: i32,
+    pub alpha: f64,
+    pub active: bool,
 }
 
 struct Cell {
@@ -289,20 +298,55 @@ impl Subline {
         self.launch(&command, card);
     }
 
+    /// Home fades in as the ribbon fades out. In fixed mode it is the current workspace's and
+    /// what an empty workspace shows, so it rides the workspaces' vertical motion, and an empty
+    /// neighbor brought in by a swipe shows it too.
+    pub fn home_slots(&self, now: Instant) -> Vec<HomeSlot> {
+        let Some(view) = self.view() else { return Vec::new() };
+        let presence = self.camera.presence(now);
+        let Some(_) = self.ribbon.fixed() else {
+            return [HomeSlot { dy: 0, alpha: 1.0 - presence, active: true }].into_iter().filter(|s| s.alpha > 0.01).collect();
+        };
+        let zoomed_in = ((self.camera.zoom(now) - crate::render::OVERVIEW_ZOOM) / (1.0 - crate::render::OVERVIEW_ZOOM)).clamp(0.0, 1.0);
+        let h = view.size.h;
+        let moved = self.motion.1.value(now).round() as i32;
+        let active = self.ribbon.active_workspace();
+        let workspaces = self.ribbon.workspaces();
+        (active.saturating_sub(1)..(active + 2).min(workspaces.len()))
+            .filter_map(|i| {
+                let dy = (i as i32 - active as i32) * h + moved;
+                let alpha = match (workspaces[i].columns().is_empty(), i == active) {
+                    (true, _) => (1.0 - presence).max(presence * zoomed_in),
+                    (false, true) => 1.0 - presence,
+                    (false, false) => 0.0,
+                };
+                (dy.abs() < h && alpha > 0.01).then_some(HomeSlot { dy, alpha, active: i == active })
+            })
+            .collect()
+    }
+
     pub fn home_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
+        let slots = self.home_slots(self.frame);
+        slots.into_iter().flat_map(|slot| self.home_slot_elements(renderer, scale, slot)).collect()
+    }
+
+    fn home_slot_elements<R>(&mut self, renderer: &mut R, scale: f64, slot: HomeSlot) -> Vec<ShellElement<R>>
+    where
+        R: Renderer + ImportAll + ImportMem,
+        R::TextureId: Clone + Send + 'static,
+    {
         let now = self.frame;
-        let alpha = 1.0 - self.camera.presence(now);
+        let alpha = slot.alpha;
         let Some(view) = self.view() else { return Vec::new() };
-        if alpha <= 0.01 {
-            return Vec::new();
-        }
-        let rise = ((1.0 - alpha) * RISE).round() as i32;
+        let lift = ((1.0 - alpha) * RISE).round() as i32;
+        let rise = lift + slot.dy;
         let offset = self.home_offset(now);
-        let Some((cells, area, _)) = self.home_cells(offset) else { return Vec::new() };
+        let Some((cells, mut area, _)) = self.home_cells(offset) else { return Vec::new() };
+        area.loc.y += slot.dy;
         let alpha = alpha as f32;
         let mut elements = Vec::new();
 
@@ -332,7 +376,7 @@ impl Subline {
             search.extend(self.paint.rounded(field.size, field.size.h / 2, SEARCH_BG, scale).element(renderer, field.loc, scale, alpha).map(ShellElement::Memory));
         }
         if cells.is_empty() && !query.is_empty() {
-            texts.push(("찾는 앱이 없습니다".to_owned(), LABEL_FONT + 2.0, DIM, (center_x, area.loc.y + 24 + rise).into()));
+            texts.push(("찾는 앱이 없습니다".to_owned(), LABEL_FONT + 2.0, DIM, (center_x, area.loc.y + 24 + lift).into()));
         }
 
         let px = (ICON as f64 * scale).round() as u32;

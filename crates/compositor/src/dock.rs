@@ -36,6 +36,8 @@ const GAP: i32 = 12;
 const PAD: i32 = 12;
 const MARGIN: i32 = 16;
 const RADIUS: i32 = 20;
+/// From the screen's bottom to the dock's top.
+pub const DOCK_H: i32 = MARGIN + TILE + 2 * PAD;
 /// The panels' color at 92%, premultiplied.
 const BACKDROP: [u8; 4] = [30, 33, 38, 235];
 const SEPARATOR: (i32, i32) = (2, 32);
@@ -231,9 +233,15 @@ impl Subline {
             }
             _ => None,
         };
-        if !(self.shell.dock || rising.is_some()) || self.shell.view == View::Home {
-            return None;
-        }
+        // Home always has it, put away behind the keyboard while that is up.
+        let keyboard = self.osk.reveal(self.frame).clamp(0.0, 1.0);
+        let home = self.home_slots(self.frame).into_iter().find(|s| s.active).map(|s| (s.alpha * (1.0 - keyboard), s.dy));
+        let (shown, dy) = match (self.shell.dock, rising, home) {
+            (true, _, _) => (1.0, 0),
+            (false, rising, Some((share, dy))) if share > rising.unwrap_or(0.0) && share > 0.01 => (share, dy),
+            (false, Some(rising), _) => (rising, 0),
+            _ => return None,
+        };
         let view = self.view()?;
         let items = self.dock_items();
         let n = items.len() as i32;
@@ -244,7 +252,7 @@ impl Subline {
         let inner = content.min(view.size.w - 2 * MARGIN - 2 * PAD);
         let max_scroll = (content - inner).max(0) as f64;
         let size = (inner + 2 * PAD, TILE + 2 * PAD);
-        let hidden = ((1.0 - rising.unwrap_or(1.0)) * (MARGIN + size.1) as f64) as i32;
+        let hidden = ((1.0 - shown) * (MARGIN + size.1) as f64) as i32 + dy;
         let origin = (view.loc.x + (view.size.w - size.0) / 2, view.loc.y + view.size.h - MARGIN - size.1 + hidden);
         let backdrop = Rectangle::new(origin.into(), size.into());
         let clip = Rectangle::new((origin.0 + PAD / 2, origin.1).into(), (size.0 - PAD, size.1).into());

@@ -74,12 +74,16 @@ impl From<Width> for ColumnWidth {
     }
 }
 
+/// `workspace` and `column` are where it was saved; `at` the workspace it goes to, which in
+/// fixed mode is the saved one or, past the last, the last.
 #[derive(Debug)]
 struct Slot {
     workspace: usize,
     column: usize,
+    at: usize,
     app_id: String,
     width: ColumnWidth,
+    active: bool,
     focused: bool,
     taken: Option<u64>,
 }
@@ -117,6 +121,13 @@ impl Subline {
         self.session.enabled = true;
         let saved: Saved = std::fs::read_to_string(path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         self.session.saved.widths = saved.widths.clone();
+        let fixed = self.ribbon.fixed();
+        if let Some(count) = fixed
+            && self.settings.choice("workspaces.start") == "last"
+        {
+            self.ribbon.focus_workspace_at(saved.active.min(count - 1));
+            self.relayout();
+        }
         if !restore {
             return;
         }
@@ -126,8 +137,10 @@ impl Subline {
                     tracing::info!(app_id = col.app_id, "restore: no desktop entry");
                     continue;
                 };
-                let focused = w == saved.active && c == ws.active;
-                self.session.slots.push(Slot { workspace: w, column: c, app_id: col.app_id.clone(), width: col.width.into(), focused, taken: None });
+                let (active, focused) = (c == ws.active, w == saved.active && c == ws.active);
+                let at = fixed.map_or(w, |count| w.min(count - 1));
+                let width = col.width.into();
+                self.session.slots.push(Slot { workspace: w, column: c, at, app_id: col.app_id.clone(), width, active, focused, taken: None });
                 self.launch(&command, None);
             }
         }
@@ -162,16 +175,25 @@ impl Subline {
             let mut back: Vec<usize> = slots.iter().filter(|s| s.taken.is_some() && s.workspace < slot.workspace).map(|s| s.workspace).collect();
             back.sort_unstable();
             back.dedup();
-            let column = slots.iter().filter(|s| s.taken.is_some() && s.workspace == slot.workspace && s.column < slot.column).count();
+            let before = |s: &Slot| (s.workspace, s.column) < (slot.workspace, slot.column);
+            let column = slots.iter().filter(|s| s.taken.is_some() && s.at == slot.at && before(s)).count();
             let new = !slots.iter().any(|s| s.taken.is_some_and(|t| t != id) && s.workspace == slot.workspace);
-            let (workspace, width) = (back.len(), slot.width);
+            let width = slot.width;
+            let workspace = if self.ribbon.fixed().is_some() { slot.at } else { back.len() };
             self.ribbon.place(window, workspace, column, width, new);
-            // Each window takes the focus as it comes; once all are back it goes where it was.
+            // Once all are back each workspace's column is the one it was, and the focus goes
+            // where it was, or stays on the default workspace a fixed login starts on.
             if self.session.slots.iter().all(|s| s.taken.is_some()) {
-                let focused = self.session.slots.iter().find(|s| s.focused).and_then(|s| s.taken);
-                let window = self.ribbon.windows().find(|w| Some(window_id(w)) == focused).cloned();
-                if let Some(window) = window {
-                    self.ribbon.focus_window(&window);
+                let stay = (self.ribbon.fixed().is_some() && self.settings.choice("workspaces.start") == "default").then(|| self.ribbon.active_workspace());
+                let ids: Vec<u64> = self.session.slots.iter().filter(|s| s.active && !s.focused).chain(self.session.slots.iter().filter(|s| s.focused)).filter_map(|s| s.taken).collect();
+                for id in ids {
+                    let window = self.ribbon.windows().find(|w| window_id(w) == id).cloned();
+                    if let Some(window) = window {
+                        self.ribbon.focus_window(&window);
+                    }
+                }
+                if let Some(ws) = stay {
+                    self.ribbon.focus_workspace_at(ws);
                 }
                 self.session.slots.clear();
                 self.session.until = None;
@@ -197,7 +219,9 @@ impl Subline {
                     Some(SavedColumn { app_id, width: c.width.into() })
                 })
                 .collect();
-            if !columns.is_empty() {
+            if columns.is_empty() && self.ribbon.fixed().is_some() {
+                saved.workspaces.push(SavedWorkspace::default());
+            } else if !columns.is_empty() {
                 saved.workspaces.push(SavedWorkspace { active: ws.active_column().min(columns.len() - 1), columns });
             }
         }

@@ -344,7 +344,9 @@ impl Subline {
 
         let now = Instant::now();
         let settled = (self.ribbon.view_x(), ws);
+        let mut moved = false;
         if let Some((view_x, old_ws)) = self.settled.replace(settled) {
+            moved = old_ws != ws;
             let omega = self.recognizer.config.spring_omega;
             // Another workspace's scroll is not a horizontal move; only compare scrolls within one.
             if old_ws == ws {
@@ -420,6 +422,10 @@ impl Subline {
             keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
         }
         self.session_changed();
+        let emptied = self.shell.view == subline_ipc::View::Ribbon && self.ribbon.active_is_empty() && self.drag.is_none();
+        if self.ribbon.fixed().is_some() && (moved || emptied) {
+            self.workspace_moved();
+        }
     }
 }
 

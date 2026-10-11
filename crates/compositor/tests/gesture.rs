@@ -50,7 +50,7 @@ fn peeks_spring_back_without_moving() {
 
 #[test]
 fn three_finger_swipes_move_between_workspaces() {
-    let compositor = Compositor::start("1520x952");
+    let compositor = Compositor::start_dynamic("1520x952", 90);
     let _windows = two_full_columns(&compositor);
 
     compositor.replay("three-finger-down.jsonl");

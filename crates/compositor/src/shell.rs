@@ -137,8 +137,9 @@ impl Subline {
     }
 
     pub fn shell_changed(&mut self) {
-        // With no windows anywhere, home it is.
-        if !self.has_windows() {
+        // With no windows anywhere, home it is; so is a fixed workspace with none on it.
+        let empty_fixed = self.ribbon.fixed().is_some() && self.ribbon.active_is_empty();
+        if !self.has_windows() || (empty_fixed && self.shell.view == View::Ribbon && self.drag.is_none()) {
             self.shell.view = View::Home;
             self.shell.dock = false;
         }
@@ -147,8 +148,28 @@ impl Subline {
         }
         self.osk_aim();
         self.request_redraw();
-        let omega = self.recognizer.config.spring_omega;
-        self.camera.aim(self.camera_target(), Instant::now(), omega);
+        let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
+        // An empty fixed workspace on the ribbon shows its home: between the two nothing moves.
+        let (zoom, presence) = (self.camera.zoom(now), self.camera.presence(now));
+        let alike = empty_fixed
+            && match self.shell.view {
+                View::Home => zoom > 0.99 && presence > 0.99,
+                View::Ribbon => presence < 0.01,
+                View::Overview => false,
+            };
+        if alike {
+            self.camera.snap(self.camera_target());
+        } else {
+            self.camera.aim(self.camera_target(), now, omega);
+        }
+    }
+
+    /// In fixed mode home is the current workspace's: going to one with windows leaves it.
+    pub fn workspace_moved(&mut self) {
+        if self.shell.view == View::Home && !self.ribbon.active_is_empty() {
+            self.shell.view = View::Ribbon;
+        }
+        self.shell_changed();
     }
 
     pub fn edge_outcome(&mut self, outcome: EdgeOutcome) {

@@ -124,7 +124,11 @@ impl Subline {
         let status = Rectangle::new((view.loc.x + view.size.w - PAD - status_w, view.loc.y).into(), (status_w, STRIP_H).into());
         // The empty workspace kept at the bottom is not shown, unless it is the current one.
         let active = self.ribbon.active_workspace();
-        let count = (self.ribbon.workspaces().len().saturating_sub(1)).max(active + 1).max(1).min(DESK_BOXES);
+        let count = match self.ribbon.fixed() {
+            Some(count) => count,
+            None => (self.ribbon.workspaces().len().saturating_sub(1)).max(active + 1).max(1),
+        }
+        .min(DESK_BOXES);
         let desk_x = apps.loc.x + apps.size.w + 10;
         let desk_y = view.loc.y + (STRIP_H - DESK_BOX) / 2;
         let workspaces: Vec<_> = (0..count as i32)

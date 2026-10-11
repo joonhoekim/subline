@@ -92,6 +92,16 @@ impl Subline {
         tracing::info!(path = %path().display(), warnings = warnings.len(), "settings");
         self.settings = settings;
         self.settings_apply();
+        if first && self.ribbon.fixed().is_some() {
+            self.ribbon.focus_workspace_at(self.default_workspace());
+            self.relayout();
+        }
+    }
+
+    /// The workspace a login opens in fixed mode, 0-based.
+    pub fn default_workspace(&self) -> usize {
+        let count = self.ribbon.fixed().unwrap_or(1);
+        (self.settings.number("workspaces.default").round() as usize).clamp(1, count) - 1
     }
 
     /// Changes knobs here and in the file, as the settings app would.
@@ -137,7 +147,9 @@ impl Subline {
         let s = &self.settings;
         let (rate, delay) = (s.number("keyboard.repeat_rate") as i32, s.number("keyboard.repeat_delay_ms") as i32);
         self.keyboard().change_repeat_info(rate, delay);
-        self.osk_aim();
+        let fixed = (s.choice("workspaces.mode") == "fixed").then(|| s.number("workspaces.count").round() as usize);
+        self.ribbon.set_fixed(fixed);
+        self.shell_changed();
         self.relayout();
     }
 

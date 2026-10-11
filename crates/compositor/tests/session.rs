@@ -32,7 +32,8 @@ fn the_last_sessions_windows_come_back_to_their_places() {
     for app in ["a", "b", "c"] {
         fs::write(dir.join(format!("applications/test.{app}.desktop")), "[Desktop Entry]\nType=Application\nName=T\nExec=true\n").unwrap();
     }
-    let compositor = Compositor::start_with("952x1520", 0, &["--session"], &[("XDG_STATE_HOME", &dir), ("XDG_DATA_HOME", &dir)]);
+    fs::write(dir.join("subline/config.toml"), common::DYNAMIC).unwrap();
+    let compositor = Compositor::start_with("952x1520", 0, &["--session"], &[("XDG_STATE_HOME", &dir), ("XDG_DATA_HOME", &dir), ("XDG_CONFIG_HOME", &dir)]);
 
     // The windows come back in any order and still land in theirs.
     let mut windows = Vec::new();
