@@ -168,7 +168,7 @@ pub fn init(
     handle.insert_source(LibinputInputBackend::new(libinput), move |event, _, state| {
         match &event {
             InputEvent::DeviceAdded { device } => state.input_device_added(device.clone()),
-            InputEvent::DeviceRemoved { device } => state.input_devices.retain(|d| d != device),
+            InputEvent::DeviceRemoved { device } => state.input_device_removed(device),
             _ => {}
         }
         state.process_input_event(event);

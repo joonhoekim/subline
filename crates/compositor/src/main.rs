@@ -45,7 +45,7 @@ use smithay::reexports::{calloop::EventLoop, wayland_server::Display};
 
 use crate::{ipc::IpcServer, state::Subline};
 
-const USAGE: &str = "usage: subline [--headless[=WxH] | --drm [--rotation=0|90|180|270]] [--greeter] [--notifications] [--session] [--scale=F] [--touch-rotation=0|90|180|270] [--fullscreen] [command ...]
+const USAGE: &str = "usage: subline [--headless[=WxH] | --drm [--rotation=0|90|180|270]] [--greeter] [--notifications] [--session] [--scale=F] [--touch-rotation=0|90|180|270] [--fullscreen] [--physical-keyboard] [command ...]
        subline msg ...
        subline record ...
        subline config schema [--json] | check [file]";
@@ -61,6 +61,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (mut headless, mut touch_rotation, mut fullscreen, mut scale) = (None, None, false, None);
     let (mut drm, mut rotation) = (false, gesture::Rotation::Normal);
     let (mut greeter, mut notifications, mut session) = (false, false, false);
+    let mut physical_keyboard = false;
     while args.first().is_some_and(|a| a.starts_with("--")) {
         let flag = args.remove(0);
         match flag.split_once('=').unwrap_or((&flag, "")) {
@@ -77,6 +78,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             // Saving and restoring the arrangement, which a --drm session does anyway.
             ("--session", "") => session = true,
             ("--rotation", r) => rotation = gesture::Rotation::parse(r).ok_or(USAGE)?,
+            // Without libinput (nested, headless) no keyboard is seen; this says one is there.
+            ("--physical-keyboard", "") => physical_keyboard = true,
             _ => return Err(USAGE.into()),
         }
     }
@@ -92,6 +95,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(rotation) = touch_rotation {
         state.rotation.current = rotation;
     }
+    state.keyboard_attached = physical_keyboard;
     match headless {
         Some(size) => headless::init(&mut event_loop, &mut state, size, scale.unwrap_or(1.0)),
         None if drm || greeter => udev::init(&mut event_loop, &mut state, rotation, scale.unwrap_or(2.0))?,

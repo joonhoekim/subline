@@ -94,6 +94,18 @@ impl Subline {
         self.settings_apply();
     }
 
+    /// Changes knobs here and in the file, as the settings app would.
+    pub fn settings_set(&mut self, changes: &[(&'static str, subline_config::Value)]) {
+        for &(key, value) in changes {
+            self.settings.set(key, value);
+        }
+        let result = change(|text| changes.iter().try_fold(text.to_owned(), |text, &(key, value)| subline_config::edit(&text, key, Some(value))));
+        if let Err(err) = result {
+            tracing::warn!(%err, "settings: not saved");
+        }
+        self.settings_apply();
+    }
+
     pub fn settings_apply(&mut self) {
         let s = &self.settings;
         let config = &mut self.recognizer.config;
@@ -124,12 +136,33 @@ impl Subline {
         let s = &self.settings;
         let (rate, delay) = (s.number("keyboard.repeat_rate") as i32, s.number("keyboard.repeat_delay_ms") as i32);
         self.keyboard().change_repeat_info(rate, delay);
+        self.osk_aim();
         self.relayout();
     }
 
     pub fn input_device_added(&mut self, device: smithay::reexports::input::Device) {
         self.input_devices.push(device.clone());
         self.input_device_configure(device);
+        self.keyboards_changed();
+    }
+
+    pub fn input_device_removed(&mut self, device: &smithay::reexports::input::Device) {
+        self.input_devices.retain(|d| d != device);
+        self.keyboards_changed();
+    }
+
+    /// The tablet's buttons (power, volume, the headset jack) are keyboards to libinput too; a
+    /// keyboard to type on has letters.
+    fn keyboards_changed(&mut self) {
+        const KEY_A: u32 = 30;
+        let attached = self.input_devices.iter().any(|d| {
+            d.has_capability(smithay::reexports::input::DeviceCapability::Keyboard) && d.keyboard_has_key(KEY_A) == Ok(true)
+        });
+        if attached != self.keyboard_attached {
+            tracing::info!(attached, "physical keyboard");
+            self.keyboard_attached = attached;
+            self.osk_keyboard_changed();
+        }
     }
 
     fn input_device_configure(&self, mut device: smithay::reexports::input::Device) {

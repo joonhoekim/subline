@@ -187,7 +187,7 @@ fn icon_path(name: &str) -> Option<PathBuf> {
     }
     let bases: Vec<PathBuf> = desktop::data_dirs().into_iter().map(|d| d.join("icons")).collect();
     if name.ends_with("-symbolic") {
-        return bases.iter().flat_map(|b| ["actions", "devices", "categories", "status"].map(|c| b.join(format!("Adwaita/symbolic/{c}/{name}.svg")))).find(|p| p.is_file());
+        return bases.iter().flat_map(|b| ["actions", "devices", "categories", "status", "ui"].map(|c| b.join(format!("Adwaita/symbolic/{c}/{name}.svg")))).find(|p| p.is_file());
     }
     for theme in THEMES {
         for base in &bases {

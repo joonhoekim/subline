@@ -12,7 +12,10 @@ use smithay::{
     utils::{Logical, Point, Rectangle, Size},
 };
 
+use subline_config::Value;
+
 use crate::{
+    motion::Slide,
     render::ShellElement,
     shell::PanelKind,
     state::Subline,
@@ -37,6 +40,11 @@ const TRACK_H: i32 = 6;
 const MEDIA_H: i32 = 64;
 const MEDIA_BUTTON: i32 = 40;
 const POWER_H: i32 = 52;
+/// The keyboard tile's right end, which opens its menu.
+const CHEVRON: i32 = 44;
+const SUB_H: i32 = 60;
+const SWITCH: (i32, i32) = (40, 22);
+const SWITCH_KNOB: i32 = 18;
 
 const WHITE: [u8; 4] = [235, 235, 235, 255];
 const DIM: [u8; 4] = [170, 170, 170, 255];
@@ -52,7 +60,8 @@ const HOLD_FILL: [u8; 4] = [53, 132, 228, 255];
 const HOLD_DANGER: [u8; 4] = [214, 64, 50, 255];
 const LONG_PRESS: Duration = Duration::from_millis(500);
 
-const TOGGLES: [&str; 6] = ["Wi-Fi", "블루투스", "회전 잠금", "키보드", "방해 금지", "절전"];
+const TOGGLES: [&str; 6] = ["Wi-Fi", "블루투스", "회전 잠금", "화상 키보드", "방해 금지", "절전"];
+const KEYBOARD: usize = 3;
 const SLIDERS: [&str; 2] = ["밝기", "음량"];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -61,6 +70,9 @@ enum Hit {
     Settings,
     Power,
     Toggle(usize),
+    /// The keyboard tile's menu, opened and closed.
+    Expand,
+    Follow,
     Slider(usize),
     Media(&'static str),
     Logout,
@@ -76,6 +88,8 @@ pub struct ControlCenter {
     power_menu: bool,
     slider: Option<(usize, f64)>,
     hold: Option<(Hit, Instant)>,
+    /// The keyboard tile's menu: 0 closed, 1 open.
+    expand: Slide,
     /// A screenshot waits for the panel to be out of the picture.
     screenshot: bool,
 }
@@ -86,6 +100,8 @@ struct Layout {
     hits: Vec<(Rectangle<i32, Logical>, Hit)>,
     sliders: Vec<(Point<i32, Logical>, Rectangle<i32, Logical>)>,
     media: Option<Rectangle<i32, Logical>>,
+    /// The keyboard tile's menu as far as it is open, and how open.
+    sub: Option<(Rectangle<i32, Logical>, f64)>,
 }
 
 fn screenshot_path() -> PathBuf {
@@ -142,7 +158,9 @@ impl Subline {
         if !shown {
             self.cc.power_menu = false;
             self.cc.slider = None;
+            self.cc.expand = Slide::at(0.0);
         }
+        self.cc.expand.settled(self.frame, 0.001);
         if self.cc.screenshot && self.shell.panel.kind.is_none() {
             self.cc.screenshot = false;
             let path = screenshot_path();
@@ -203,10 +221,29 @@ impl Subline {
             (s.wifi, wifi),
             (s.bluetooth, word(s.bluetooth)),
             (Some(self.rotation.lock), word(Some(self.rotation.lock))),
-            (Some(self.osk.is_up()), word(Some(self.osk.is_up()))),
+            self.cc_keyboard_toggle(),
             (Some(self.notes.quiet), word(Some(self.notes.quiet))),
             (s.power_saver, word(s.power_saver)),
         ]
+    }
+
+    /// What the keyboard tile shows: whether the keyboard comes up by itself, and who decides.
+    fn cc_keyboard_toggle(&self) -> (Option<bool>, String) {
+        let auto = self.osk_auto();
+        let detail = match (self.settings.flag("keyboard.follow_physical"), self.keyboard_attached, auto) {
+            (true, true, _) => "자동 · 키보드 있음",
+            (true, false, _) => "자동 · 키보드 없음",
+            (false, _, true) => "입력할 때 뜸",
+            (false, _, false) => "부를 때만",
+        };
+        (Some(auto), detail.to_owned())
+    }
+
+    /// The tile flips what it shows, and with that the choice is the person's: following the
+    /// physical keyboard stops.
+    fn cc_keyboard_tap(&mut self) {
+        let auto = !self.osk_auto();
+        self.settings_set(&[("keyboard.follow_physical", Value::Bool(false)), ("keyboard.auto_show", Value::Bool(auto))]);
     }
 
     fn cc_layout(&self, loc: Point<i32, Logical>, width: i32) -> Layout {
@@ -221,6 +258,7 @@ impl Subline {
         y += HEADER_H + GAP;
         let mut sliders = Vec::new();
         let mut media = None;
+        let mut sub = None;
         if self.cc.power_menu {
             for hit in [Hit::Logout, Hit::Reboot, Hit::PowerOff, Hit::Cancel] {
                 hits.push((Rectangle::new((x, y).into(), (inner, POWER_H).into()), hit));
@@ -228,11 +266,26 @@ impl Subline {
             }
         } else {
             let pill_w = (inner - GAP) / 2;
-            for i in 0..TOGGLES.len() as i32 {
-                let rect = Rectangle::new((x + (i % 2) * (pill_w + GAP), y + (i / 2) * (PILL_H + GAP)).into(), (pill_w, PILL_H).into());
-                hits.push((rect, Hit::Toggle(i as usize)));
+            for i in 0..TOGGLES.len() {
+                let mut rect = Rectangle::new((x + (i as i32 % 2) * (pill_w + GAP), y).into(), (pill_w, PILL_H).into());
+                if i == KEYBOARD {
+                    rect.size.w -= CHEVRON;
+                    hits.push((Rectangle::new((rect.loc.x + rect.size.w, y).into(), (CHEVRON, PILL_H).into()), Hit::Expand));
+                }
+                hits.push((rect, Hit::Toggle(i)));
+                if i % 2 == 1 {
+                    y += PILL_H + GAP;
+                }
+                if i == KEYBOARD | 1 {
+                    let open = self.cc.expand.value(self.frame).max(0.0);
+                    let card = Rectangle::new((x, y).into(), (inner, (open * SUB_H as f64).round() as i32).into());
+                    if card.size.h > 0 {
+                        hits.push((card, Hit::Follow));
+                        sub = Some((card, open));
+                    }
+                    y += (open * (SUB_H + GAP) as f64).round() as i32;
+                }
             }
-            y += 3 * (PILL_H + GAP);
             for i in 0..SLIDERS.len() {
                 let row = Rectangle::new((x, y).into(), (inner, SLIDER_H).into());
                 let track = Rectangle::new((x + SLIDER_LABEL, y + (SLIDER_H - TRACK_H) / 2).into(), (inner - SLIDER_LABEL - KNOB_D / 2, TRACK_H).into());
@@ -252,7 +305,7 @@ impl Subline {
                 y += MEDIA_H + GAP;
             }
         }
-        Layout { size: (width, y - loc.y + PAD - GAP).into(), header, hits, sliders, media }
+        Layout { size: (width, y - loc.y + PAD - GAP).into(), header, hits, sliders, media, sub }
     }
 
     fn cc_width(&self) -> i32 {
@@ -311,7 +364,7 @@ impl Subline {
     }
 
     pub fn cc_animating(&self) -> bool {
-        self.cc.hold.is_some()
+        self.cc.hold.is_some() || self.cc.expand.motion.is_moving()
     }
 
     /// True while a slider or a held power item has the finger (and so the panel stays put).
@@ -365,6 +418,15 @@ impl Subline {
             Hit::Logout | Hit::Reboot | Hit::PowerOff => {}
             Hit::Media(method) => self.system(SystemCommand::Media(method)),
             Hit::Slider(_) => {}
+            Hit::Expand => {
+                let open = if self.cc.expand.target > 0.5 { 0.0 } else { 1.0 };
+                self.cc.expand.go(open, 0.0, now, omega);
+            }
+            Hit::Follow => {
+                let follow = !self.settings.flag("keyboard.follow_physical");
+                self.settings_set(&[("keyboard.follow_physical", Value::Bool(follow))]);
+            }
+            Hit::Toggle(KEYBOARD) => self.cc_keyboard_tap(),
             Hit::Toggle(i) => {
                 let s = &mut self.cc.system;
                 match i {
@@ -381,10 +443,6 @@ impl Subline {
                         }
                     }
                     2 => self.toggle_rotation_lock(),
-                    3 => {
-                        close(self);
-                        self.osk_toggle_manual(false);
-                    }
                     4 => self.notes.quiet = !self.notes.quiet,
                     _ => {
                         if let Some(on) = s.power_saver {
@@ -441,6 +499,14 @@ impl Subline {
                     let on = *hit == Hit::Power && self.cc.power_menu;
                     shapes.push((*rect, BUTTON / 2, if on { PILL_ON } else { PILL_OFF }));
                 }
+                Hit::Expand => {
+                    let open = self.cc.expand.value(self.frame) > 0.5;
+                    let on = toggles[KEYBOARD].0 == Some(true);
+                    icons.push((if open { "pan-down-symbolic" } else { "pan-end-symbolic" }, center(rect, BUTTON_ICON)));
+                    let line = Rectangle::new((rect.loc.x, rect.loc.y + 14).into(), (1, rect.size.h - 28).into());
+                    shapes.push((line, 0, if on { DETAIL_ON } else { DIM }));
+                }
+                Hit::Follow => {}
                 Hit::Toggle(i) => {
                     let (on, detail) = &toggles[i];
                     let name_at = rect.loc + Point::from((PAD, rect.size.h / 2 - 9));
@@ -452,7 +518,8 @@ impl Subline {
                         Some(false) => PILL_OFF,
                         None => PILL_NONE,
                     };
-                    shapes.push((*rect, PILL_H / 2, color));
+                    let pill = if i == KEYBOARD { Rectangle::new(rect.loc, (rect.size.w + CHEVRON, rect.size.h).into()) } else { *rect };
+                    shapes.push((pill, PILL_H / 2, color));
                 }
                 Hit::Media(method) => {
                     let icon = match method {
@@ -508,6 +575,9 @@ impl Subline {
         }
 
         let mut elements = Vec::new();
+        if let Some((card, open)) = layout.sub {
+            elements.extend(self.cc_sub_elements(renderer, scale, card, open));
+        }
         if let (Some(card), Some(m)) = (layout.media, &media) {
             let text_w = card.size.w - 2 * PAD - 3 * (MEDIA_BUTTON + 4);
             let one = Block { width: text_w, lines: 1, bold: false };
@@ -538,4 +608,38 @@ impl Subline {
         }
         elements
     }
+
+    /// The keyboard tile's menu: one row, following the physical keyboard. Its words fade in
+    /// as it opens.
+    fn cc_sub_elements<R>(&mut self, renderer: &mut R, scale: f64, card: Rectangle<i32, Logical>, open: f64) -> Vec<ShellElement<R>>
+    where
+        R: Renderer + ImportAll + ImportMem,
+        R::TextureId: Clone + Send + 'static,
+    {
+        let alpha = ((open - 0.4) / 0.6).clamp(0.0, 1.0) as f32;
+        let follow = self.settings.flag("keyboard.follow_physical");
+        let mid = card.loc.y + card.size.h / 2;
+        let mut elements = Vec::new();
+        if alpha > 0.0 {
+            let x = card.loc.x + PAD;
+            let lines = [("물리 키보드 따라가기", FONT, WHITE, mid - 10), ("키보드가 연결돼 있으면 띄우지 않음", SMALL, DIM, mid + 10)];
+            for (text, size, color, y) in lines {
+                let label = self.paint.label(text, size, color, scale);
+                let at = Point::from((x, y - label.size.h / 2));
+                elements.extend(label.element(renderer, at, scale, alpha).map(ShellElement::Memory));
+            }
+            let track = Rectangle::new((card.loc.x + card.size.w - PAD - SWITCH.0, mid - SWITCH.1 / 2).into(), SWITCH.into());
+            let inset = (SWITCH.1 - SWITCH_KNOB) / 2;
+            let kx = if follow { track.loc.x + track.size.w - inset - SWITCH_KNOB } else { track.loc.x + inset };
+            let knob = Rectangle::new((kx, mid - SWITCH_KNOB / 2).into(), (SWITCH_KNOB, SWITCH_KNOB).into());
+            for (rect, color) in [(knob, KNOB), (track, if follow { PILL_ON } else { TRACK })] {
+                let shape = self.paint.rounded(rect.size, rect.size.h / 2, color, scale);
+                elements.extend(shape.element(renderer, rect.loc, scale, alpha).map(ShellElement::Memory));
+            }
+        }
+        let shape = self.paint.rounded(card.size, 16.min(card.size.h / 2), CARD, scale);
+        elements.extend(shape.element(renderer, card.loc, scale, 1.0).map(ShellElement::Memory));
+        elements
+    }
 }
+

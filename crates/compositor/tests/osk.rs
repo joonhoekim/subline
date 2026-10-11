@@ -257,3 +257,106 @@ fn backspace_held_takes_the_syllable_apart_and_keeps_deleting() {
     assert_eq!(*w.text.preedit.lock().unwrap(), "");
     assert_eq!(*w.text.committed.lock().unwrap(), "");
 }
+
+fn write_config(compositor: &Compositor, text: &str) {
+    std::fs::create_dir_all(compositor.dir().join("subline")).unwrap();
+    std::fs::write(compositor.dir().join("subline/config.toml"), text).unwrap();
+    // The compositor looks at the file once a second.
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+}
+
+fn config(compositor: &Compositor) -> String {
+    std::fs::read_to_string(compositor.dir().join("subline/config.toml")).unwrap_or_default()
+}
+
+/// Home's search box on a 952x1520 output.
+const SEARCH: (f64, f64) = (476.0 / 952.0, 176.0 / 1520.0);
+
+#[test]
+fn with_auto_show_off_the_keyboard_comes_only_when_called() {
+    let compositor = Compositor::start_rotated("952x1520", 0);
+    compositor.tap(SEARCH);
+    assert!(compositor.state().osk, "home's search brings the keyboard up by default");
+    compositor.tap((0.5, 0.5));
+    compositor.wait_still();
+    assert!(!compositor.state().osk);
+
+    write_config(&compositor, "[keyboard]\nfollow_physical = false\nauto_show = false\n");
+    compositor.tap(SEARCH);
+    compositor.wait_still();
+    assert!(!compositor.state().osk, "the shell's own field follows the setting too");
+    compositor.tap((0.5, 0.5));
+
+    let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
+    wait_for("text input entered", || w.text.entered.load(Ordering::Relaxed).then_some(()));
+    compositor.wait_still();
+    assert!(!compositor.state().osk, "an app's text input leaves it down");
+
+    let swipe: Vec<_> = (0..8).map(|i| (i * 16_000, 0.998 - i as f64 * 0.02, 0.8)).collect();
+    compositor.replay_finger(&swipe);
+    assert!(compositor.state().osk, "the right edge still calls it");
+}
+
+/// The control center of a 952x1520 output hangs at (564, 36), 380 wide; the keyboard tile is
+/// the second row's right one, its last 44 px the chevron, and its menu opens below that row.
+const KEYBOARD_TILE: (f64, f64) = (800.0 / 952.0, 196.0 / 1520.0);
+const CHEVRON: (f64, f64) = (906.0 / 952.0, 196.0 / 1520.0);
+const FOLLOW_ROW: (f64, f64) = (700.0 / 952.0, 264.0 / 1520.0);
+
+fn control_center(compositor: &Compositor) {
+    compositor.action(subline_ipc::Action::ControlCenter);
+    compositor.wait_still();
+    assert!(compositor.state().control_center);
+}
+
+#[test]
+fn following_a_physical_keyboard_and_taking_over_from_the_tile() {
+    let compositor = Compositor::start_with("952x1520", 0, &["--physical-keyboard"], &[]);
+    let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
+    wait_for("text input entered", || w.text.entered.load(Ordering::Relaxed).then_some(()));
+    compositor.wait_still();
+    assert!(!compositor.state().osk, "a physical keyboard is there: no keyboard by itself");
+
+    // The tile showed off (automatically); a tap turns it on and the choice becomes the person's.
+    control_center(&compositor);
+    compositor.tap(KEYBOARD_TILE);
+    wait_for("keyboard up", || compositor.state().osk.then_some(()));
+    assert!(compositor.state().control_center, "the tile is a setting: the panel stays");
+    let text = config(&compositor);
+    assert!(text.contains("follow_physical = false") && !text.contains("auto_show"), "{text}");
+
+    compositor.tap(KEYBOARD_TILE);
+    wait_for("keyboard down", || (!compositor.state().osk).then_some(()));
+    assert!(config(&compositor).contains("auto_show = false"));
+}
+
+#[test]
+fn the_keyboard_tile_opens_a_menu_to_follow_the_physical_keyboard() {
+    const PILL_OFF: [u8; 3] = [56, 59, 66];
+    const CARD: [u8; 3] = [46, 49, 56];
+    const TRACK: [u8; 3] = [70, 72, 78];
+    // Above the menu's words, and on the rotation lock tile when the menu is shut.
+    let probe = (710, 240);
+    // The switch's knob when it is on; its track when off.
+    let switch = (901, 264);
+    let compositor = Compositor::start_rotated("952x1520", 0);
+    control_center(&compositor);
+    assert!(near(compositor.screenshot().pixel(probe), PILL_OFF));
+
+    compositor.tap(CHEVRON);
+    compositor.wait_still();
+    let shot = compositor.screenshot();
+    assert!(near(shot.pixel(probe), CARD), "{:?}", shot.pixel(probe));
+    assert!(near(shot.pixel(switch), [235, 235, 235]), "following is on by default");
+
+    compositor.tap(FOLLOW_ROW);
+    wait_for("written", || config(&compositor).contains("follow_physical = false").then_some(()));
+    let shot = compositor.screenshot();
+    assert!(near(shot.pixel(switch), TRACK), "{:?}", shot.pixel(switch));
+    compositor.tap(FOLLOW_ROW);
+    wait_for("written", || (!config(&compositor).contains("follow_physical")).then_some(()));
+
+    compositor.tap(CHEVRON);
+    compositor.wait_still();
+    assert!(near(compositor.screenshot().pixel(probe), PILL_OFF));
+}

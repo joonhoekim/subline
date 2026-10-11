@@ -206,7 +206,7 @@ impl Subline {
         // ribbon. A shell field there types with it.
         let on_ribbon = self.shell.view == subline_ipc::View::Ribbon;
         let typing = self.field.is_some() || (on_ribbon && self.text_inputs.active().is_some());
-        let wanted = (typing && !self.osk.dismissed) || self.osk.manual;
+        let wanted = (typing && !self.osk.dismissed && self.osk_auto()) || self.osk.manual;
         let target = if wanted { 1.0 } else { 0.0 };
         if target != self.osk.target {
             let now = Instant::now();
@@ -218,6 +218,23 @@ impl Subline {
                 self.osk_release_held();
             }
         }
+    }
+
+    /// Whether the keyboard comes up by itself for something to type into.
+    pub fn osk_auto(&self) -> bool {
+        if self.settings.flag("keyboard.follow_physical") { !self.keyboard_attached } else { self.settings.flag("keyboard.auto_show") }
+    }
+
+    /// A physical keyboard came or went. Pulled out while typing, the on-screen one comes back
+    /// even if it was put away.
+    pub fn osk_keyboard_changed(&mut self) {
+        if !self.keyboard_attached && self.settings.flag("keyboard.follow_physical") {
+            self.osk_wake();
+        } else {
+            self.osk_aim();
+            self.relayout();
+        }
+        self.request_redraw();
     }
 
     fn osk_release_held(&mut self) {

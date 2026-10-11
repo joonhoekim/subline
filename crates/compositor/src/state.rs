@@ -96,8 +96,10 @@ pub struct Subline {
     pub power: crate::power::Power,
     pub osd: crate::osd::Osd,
     pub cursor: crate::cursor::Cursor,
-    /// Pointer devices on the device, configured from the settings as they come and change.
+    /// Input devices on the device; pointers are configured from the settings as they come and change.
     pub input_devices: Vec<smithay::reexports::input::Device>,
+    /// A keyboard with letter keys is connected (not the tablet's own buttons).
+    pub keyboard_attached: bool,
     pub cc: crate::control_center::ControlCenter,
     pub screenshot_request: Option<std::path::PathBuf>,
     pub edge: Option<(subline_gesture::Edge, f64)>,
@@ -194,6 +196,7 @@ impl Subline {
             osd: Default::default(),
             cursor: Default::default(),
             input_devices: Vec::new(),
+            keyboard_attached: false,
             cc: Default::default(),
             screenshot_request: None,
             edge: None,
