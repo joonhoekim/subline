@@ -1,5 +1,5 @@
-//! 정보: versions, the settings file and what in it could not be read, every knob with its
-//! range and default, and taking everything back to the defaults.
+//! 정보: the device, versions, the settings file and what in it could not be read, every knob
+//! with its range and default, and taking everything back to the defaults.
 
 use std::{cell::RefCell, process::Command, rc::Rc};
 
@@ -43,6 +43,7 @@ fn compositor_version() -> Result<String, String> {
 
 pub fn page(ui: &Ui, file: &Shared) -> adw::PreferencesPage {
     let page = adw::PreferencesPage::new();
+    page.add(&crate::device::group());
 
     let versions = adw::PreferencesGroup::new();
     versions.set_title("subline 설정");
