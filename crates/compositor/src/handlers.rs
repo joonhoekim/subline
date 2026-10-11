@@ -273,4 +273,13 @@ fn parent_of_window(window: &Window) -> Option<WlSurface> {
     window.toplevel().and_then(|t| t.parent())
 }
 
+impl smithay::wayland::fractional_scale::FractionalScaleHandler for Subline {
+    fn new_fractional_scale(&mut self, surface: WlSurface) {
+        let Some(scale) = self.space.outputs().next().map(|o| o.current_scale().fractional_scale()) else { return };
+        smithay::wayland::compositor::with_states(&surface, |states| {
+            smithay::wayland::fractional_scale::with_fractional_scale(states, |f| f.set_preferred_scale(scale));
+        });
+    }
+}
+
 smithay::delegate_dispatch2!(Subline);

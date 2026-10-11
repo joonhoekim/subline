@@ -15,6 +15,7 @@ use smithay::{
             exporter::gbm::{GbmFramebufferExporter, NodeFilter},
         },
         egl::{EGLContext, EGLDevice, EGLDisplay},
+        input::InputEvent,
         libinput::{LibinputInputBackend, LibinputSessionInterface},
         renderer::{ImportDma, gles::GlesRenderer},
         session::{Event as SessionEvent, Session, libseat::LibSeatSession},
@@ -165,6 +166,11 @@ pub fn init(
 
     let b = backend.clone();
     handle.insert_source(LibinputInputBackend::new(libinput), move |event, _, state| {
+        match &event {
+            InputEvent::DeviceAdded { device } => state.input_device_added(device.clone()),
+            InputEvent::DeviceRemoved { device } => state.input_devices.retain(|d| d != device),
+            _ => {}
+        }
         state.process_input_event(event);
         let mut backend = b.borrow_mut();
         if let Some(vt) = state.vt_request.take()

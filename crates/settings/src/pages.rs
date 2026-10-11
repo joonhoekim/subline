@@ -51,6 +51,7 @@ pub static PAGES: &[Page] = &[
         icon: "video-display-symbolic",
         words: "회전 힌트 핸들 스트립 아이콘",
         groups: &[
+            Group { title: "크기", keys: &["display.scale"] },
             Group { title: "회전", keys: &["display.rotation_animation"] },
             Group { title: "화면 꺼짐", keys: &["display.idle_off_min"] },
             Group { title: "힌트", keys: &["hints.handle", "hints.keyboard"] },
@@ -74,6 +75,7 @@ pub static PAGES: &[Page] = &[
         groups: &[
             Group { title: "화상 키보드", keys: &["keyboard.preview", "keyboard.long_press"] },
             Group { title: "키 반복", keys: &["keyboard.repeat_delay_ms", "keyboard.repeat_rate"] },
+            Group { title: "마우스·터치패드", keys: &["pointer.speed", "pointer.natural_scroll", "touchpad.tap"] },
         ],
         extra: Extra::None,
     },

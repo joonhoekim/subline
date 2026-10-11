@@ -94,8 +94,49 @@ impl Subline {
             tracing::warn!("settings: {warning}");
         }
         self.keys.bindings = bindings;
+        for device in self.input_devices.clone() {
+            self.input_device_configure(device);
+        }
+        if self.cursor.drawn {
+            self.set_scale(self.settings.number("display.scale"));
+        }
+        let s = &self.settings;
         let (rate, delay) = (s.number("keyboard.repeat_rate") as i32, s.number("keyboard.repeat_delay_ms") as i32);
         self.keyboard().change_repeat_info(rate, delay);
+        self.relayout();
+    }
+
+    pub fn input_device_added(&mut self, device: smithay::reexports::input::Device) {
+        self.input_devices.push(device.clone());
+        self.input_device_configure(device);
+    }
+
+    fn input_device_configure(&self, mut device: smithay::reexports::input::Device) {
+        let s = &self.settings;
+        if device.config_accel_is_available() {
+            let _ = device.config_accel_set_speed(s.number("pointer.speed"));
+        }
+        if device.config_scroll_has_natural_scroll() {
+            let _ = device.config_scroll_set_natural_scroll_enabled(s.flag("pointer.natural_scroll"));
+        }
+        if device.config_tap_finger_count() > 0 {
+            let _ = device.config_tap_set_enabled(s.flag("touchpad.tap"));
+        }
+    }
+
+    /// The output's scale, and every surface told what it is.
+    fn set_scale(&mut self, scale: f64) {
+        let Some(output) = self.space.outputs().next().cloned() else { return };
+        if (output.current_scale().fractional_scale() - scale).abs() < 1e-6 {
+            return;
+        }
+        tracing::info!(scale, "output scale");
+        output.change_current_state(None, None, Some(smithay::output::Scale::Fractional(scale)), None);
+        for window in self.space.elements().chain(&self.dialogs) {
+            window.with_surfaces(|_, states| {
+                smithay::wayland::fractional_scale::with_fractional_scale(states, |f| f.set_preferred_scale(scale));
+            });
+        }
         self.relayout();
     }
 }

@@ -95,6 +95,8 @@ pub struct Subline {
     pub power: crate::power::Power,
     pub osd: crate::osd::Osd,
     pub cursor: crate::cursor::Cursor,
+    /// Pointer devices on the device, configured from the settings as they come and change.
+    pub input_devices: Vec<smithay::reexports::input::Device>,
     pub cc: crate::control_center::ControlCenter,
     pub screenshot_request: Option<std::path::PathBuf>,
     pub edge: Option<(subline_gesture::Edge, f64)>,
@@ -125,6 +127,7 @@ impl Subline {
         smithay::wayland::idle_inhibit::IdleInhibitManagerState::new::<Self>(&dh);
         smithay::wayland::viewporter::ViewporterState::new::<Self>(&dh);
         let activation_state = smithay::wayland::xdg_activation::XdgActivationState::new::<Self>(&dh);
+        smithay::wayland::fractional_scale::FractionalScaleManagerState::new::<Self>(&dh);
         dh.create_global::<Self, smithay::reexports::wayland_protocols::wp::text_input::zv3::server::zwp_text_input_manager_v3::ZwpTextInputManagerV3, _>(
             1,
             crate::text_input::TextInputGlobal,
@@ -188,6 +191,7 @@ impl Subline {
             power: Default::default(),
             osd: Default::default(),
             cursor: Default::default(),
+            input_devices: Vec::new(),
             cc: Default::default(),
             screenshot_request: None,
             edge: None,
