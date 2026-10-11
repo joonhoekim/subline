@@ -156,3 +156,82 @@ fn an_overflowing_dock_scrolls_and_still_swipes_away() {
     assert!(!compositor.state().dock, "a swipe down puts it away");
     assert_eq!(compositor.focused_app().as_deref(), Some("test.7"));
 }
+
+/// Holds `from` past the long press, then moves through each of `to` in turn and lets go.
+fn hold_and_drag(compositor: &Compositor, from: (f64, f64), to: &[(f64, f64)]) {
+    compositor.replay_events(&[(0, 0, "down", from)]);
+    std::thread::sleep(Duration::from_millis(700));
+    let mut path = vec![from];
+    for &next in to {
+        let last = *path.last().unwrap();
+        path.extend(drag(last, next, 160).into_iter().skip(1).map(|(_, x, y)| (x, y)));
+    }
+    let mut events: Vec<_> = path.iter().skip(1).zip(0..).map(|(&p, i)| (700_000 + i * 16_000, 0, "motion", p)).collect();
+    let end = events.last().map_or(700_000, |e| e.0) + 8000;
+    events.push((end, 0, "up", *path.last().unwrap()));
+    compositor.replay_events(&events);
+}
+
+fn with_pinned(apps: &[&str], running: &[&str]) -> (Compositor, Vec<TestWindow>) {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let windows = open(&compositor, running);
+    let list: Vec<String> = apps.iter().map(|a| format!("\"{a}\"")).collect();
+    fs::create_dir_all(compositor.dir().join("subline")).unwrap();
+    fs::write(compositor.dir().join("subline/config.toml"), format!("[dock]\npinned = [{}]\n", list.join(", "))).unwrap();
+    std::thread::sleep(Duration::from_millis(1500));
+    compositor.action(Action::ToggleDock);
+    (compositor, windows)
+}
+
+fn above(at: (f64, f64), px: f64) -> (f64, f64) {
+    (at.0, at.1 - px / 952.0)
+}
+
+#[test]
+fn dragging_a_pinned_app_reorders_the_pinned_ones() {
+    let (compositor, _windows) = with_pinned(&["test.a", "test.b", "test.c"], &["test.a", "test.b", "test.c"]);
+    let dock = Dock { w: 1520, h: 952, tiles: 3, pinned: 3 };
+    hold_and_drag(&compositor, dock.tile(0), &[dock.tile(2)]);
+    assert!(config(&compositor).contains("pinned = [\"test.b\", \"test.c\", \"test.a\"]"), "{}", config(&compositor));
+    assert!(compositor.state().dock, "the dock stays");
+    compositor.wait_still();
+
+    compositor.tap(dock.tile(2));
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.a"), "a is last now, and the drag left no menu open");
+}
+
+#[test]
+fn dropping_a_running_app_among_the_pinned_pins_it_there() {
+    let (compositor, _windows) = with_pinned(&["test.a"], &["test.a", "test.b", "test.c"]);
+    let dock = Dock { w: 1520, h: 952, tiles: 3, pinned: 1 };
+    hold_and_drag(&compositor, dock.tile(2), &[dock.tile(0)]);
+    assert!(config(&compositor).contains("pinned = [\"test.c\", \"test.a\"]"), "{}", config(&compositor));
+}
+
+#[test]
+fn dragging_a_pinned_app_off_the_dock_or_past_the_separator_unpins_it() {
+    let (compositor, _windows) = with_pinned(&["test.a", "test.b"], &["test.a", "test.b", "test.c"]);
+    let dock = Dock { w: 1520, h: 952, tiles: 3, pinned: 2 };
+    hold_and_drag(&compositor, dock.tile(1), &[above(dock.tile(1), 150.0)]);
+    assert!(config(&compositor).contains("pinned = [\"test.a\"]\n"), "{}", config(&compositor));
+    compositor.wait_still();
+
+    let dock = Dock { pinned: 1, ..dock };
+    hold_and_drag(&compositor, dock.tile(0), &[dock.tile(2)]);
+    assert!(!config(&compositor).contains("pinned"), "{}", config(&compositor));
+}
+
+#[test]
+fn dragging_back_onto_the_dock_cancels_the_unpin() {
+    let (compositor, _windows) = with_pinned(&["test.a", "test.b"], &["test.c"]);
+    let dock = Dock { w: 1520, h: 952, tiles: 3, pinned: 2 };
+    let before = config(&compositor);
+    hold_and_drag(&compositor, dock.tile(1), &[above(dock.tile(1), 150.0), dock.tile(1)]);
+    compositor.wait_still();
+    assert_eq!(config(&compositor), before);
+
+    // A long press that barely moves still leaves the menu up.
+    hold_and_drag(&compositor, dock.tile(1), &[(dock.tile(1).0 + 1.0 / 1520.0, dock.tile(1).1)]);
+    compositor.tap(dock.menu_row(1, 0));
+    assert!(config(&compositor).contains("pinned = [\"test.a\"]\n"), "{}", config(&compositor));
+}

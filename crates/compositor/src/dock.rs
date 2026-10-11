@@ -1,6 +1,7 @@
 //! The dock: pinned apps, then the running ones, on a rounded panel floating over the bottom.
 
 use std::{
+    collections::HashMap,
     hash::{DefaultHasher, Hash, Hasher},
     time::{Duration, Instant},
 };
@@ -39,6 +40,8 @@ const RADIUS: i32 = 20;
 const BACKDROP: [u8; 4] = [30, 33, 38, 235];
 const SEPARATOR: (i32, i32) = (2, 32);
 const SEPARATOR_COLOR: [u8; 4] = [64, 64, 64, 64];
+/// The separator's place among the icons' places; no app_id has a NUL in it.
+const SEPARATOR_KEY: &str = "\0separator";
 const DOT: i32 = 5;
 const BAR: i32 = 16;
 const DOT_GAP: i32 = 2;
@@ -47,6 +50,11 @@ const WHITE: [u8; 4] = [235, 235, 235, 255];
 const DIM: [u8; 4] = [170, 170, 170, 255];
 const INITIAL_FONT: f32 = 24.0;
 const PRESSED: f64 = 0.9;
+const LIFT: f64 = 1.1;
+const UNPINNING: f64 = 0.75;
+/// Logical px/s at the very ends of an overflowing row while an icon is held there.
+const AUTOSCROLL: f64 = 360.0;
+const HINT_FONT: f32 = 14.0;
 const LONG_PRESS: Duration = Duration::from_millis(500);
 const MENU_W: i32 = 220;
 const MENU_PAD: i32 = 6;
@@ -68,6 +76,22 @@ pub struct Dock {
     menu: Option<String>,
     handle: Option<SolidColorBuffer>,
     keyboard_hint: Option<SolidColorBuffer>,
+    /// Each icon's x last frame, scroll left out, and how far it is drawn from where it belongs now.
+    placed: HashMap<String, i32>,
+    shifts: HashMap<String, (Motion, Motion)>,
+    /// The panel's width last frame, and how much wider it is drawn than that now.
+    width: Option<(i32, Motion)>,
+    /// An app dropped off the dock, at its center, shrinking away.
+    ghost: Option<(Item, Point<f64, Logical>, Slide)>,
+}
+
+impl Dock {
+    fn drag(&self) -> Option<&DockDrag> {
+        match &self.touch {
+            Some(DockTouch { target: Target::Drag(drag), .. }) => Some(drag),
+            _ => None,
+        }
+    }
 }
 
 struct DockTouch {
@@ -84,6 +108,36 @@ enum Target {
     Backdrop,
     App { key: String, at: Instant, held: bool },
     Menu(Option<Choice>),
+    Drag(Box<DockDrag>),
+}
+
+/// An app lifted out of the row by a long press and a move.
+struct DockDrag {
+    item: Item,
+    /// Its own `[dock] pinned` entry, or its key if it has none.
+    entry: String,
+    /// The other pinned entries, one per app.
+    pinned: Vec<String>,
+    /// Its place among the pinned apps when lifted, and where it would drop now; `None` is unpinned.
+    from: Option<usize>,
+    slot: Option<usize>,
+    /// From the finger to the icon's top-left corner.
+    grab: Point<f64, Logical>,
+    /// Where the row starts with the scroll left out.
+    origin: f64,
+    /// 1 while letting go would unpin it.
+    unpinning: Slide,
+    scrolled_at: Option<Instant>,
+}
+
+impl DockDrag {
+    fn outcome(&self, slot: Option<usize>) -> Vec<String> {
+        let mut pinned = self.pinned.clone();
+        if let Some(k) = slot {
+            pinned.insert(k.min(pinned.len()), self.entry.clone());
+        }
+        pinned
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -105,10 +159,14 @@ struct Item {
 
 impl Item {
     fn same(&self, app: Option<usize>, key: &str) -> bool {
-        match (self.app, app) {
-            (Some(a), Some(b)) => a == b,
-            _ => self.key.eq_ignore_ascii_case(key),
-        }
+        same_app((self.app, &self.key), (app, key))
+    }
+}
+
+fn same_app(a: (Option<usize>, &str), b: (Option<usize>, &str)) -> bool {
+    match (a.0, b.0) {
+        (Some(a), Some(b)) => a == b,
+        _ => a.1.eq_ignore_ascii_case(b.1),
     }
 }
 
@@ -119,6 +177,7 @@ struct DockLayout {
     tiles: Vec<(Rectangle<i32, Logical>, Item)>,
     separator: Option<Rectangle<i32, Logical>>,
     max_scroll: f64,
+    scroll: i32,
 }
 
 const HANDLE: (i32, i32) = (120, 5);
@@ -131,7 +190,11 @@ impl Subline {
     /// Pinned apps in their order, then running apps not pinned in ribbon order.
     fn dock_items(&mut self) -> Vec<Item> {
         let mut items: Vec<Item> = Vec::new();
-        for pinned in self.settings.dock_pinned.clone() {
+        let pinned = match self.dock.drag() {
+            Some(drag) => drag.outcome(drag.slot),
+            None => self.settings.dock_pinned.clone(),
+        };
+        for pinned in pinned {
             let (app, key) = self.dock_key(&pinned);
             if !items.iter().any(|i| i.same(app, &key)) {
                 items.push(Item { key, app, windows: Vec::new(), pinned: true, focused: false });
@@ -185,11 +248,18 @@ impl Subline {
         let origin = (view.loc.x + (view.size.w - size.0) / 2, view.loc.y + view.size.h - MARGIN - size.1 + hidden);
         let backdrop = Rectangle::new(origin.into(), size.into());
         let clip = Rectangle::new((origin.0 + PAD / 2, origin.1).into(), (size.0 - PAD, size.1).into());
-        let left = origin.0 + PAD - self.dock.scroll.value(Instant::now()).round() as i32;
+        let scroll = self.dock.scroll.value(Instant::now()).round() as i32;
+        let left = origin.0 + PAD - scroll;
         let x = |i: i32| left + i * (TILE + GAP) + if separated && i >= pinned { sep_room } else { 0 };
         let separator = separated.then(|| Rectangle::new((x(pinned) - sep_room, origin.1 + PAD + (TILE - SEPARATOR.1) / 2).into(), SEPARATOR.into()));
-        let tiles = items.into_iter().zip(0..).map(|(item, i)| (Rectangle::new((x(i), origin.1 + PAD).into(), (TILE, TILE).into()), item)).collect();
-        Some(DockLayout { backdrop, clip, tiles, separator, max_scroll })
+        let lifted = self.dock.drag().map(|d| d.item.key.clone());
+        let tiles = items
+            .into_iter()
+            .zip(0..)
+            .filter(|(item, _)| lifted.as_ref() != Some(&item.key))
+            .map(|(item, i)| (Rectangle::new((x(i), origin.1 + PAD).into(), (TILE, TILE).into()), item))
+            .collect();
+        Some(DockLayout { backdrop, clip, tiles, separator, max_scroll, scroll })
     }
 
     /// `Some` on the dock: the app under `pos`, if any.
@@ -255,44 +325,102 @@ impl Subline {
     {
         let Some(layout) = self.dock_layout() else { return Vec::new() };
         let now = self.frame;
-        let mut elements = self.dock_menu_elements(renderer, scale, &layout);
-        let px = (TILE as f64 * scale).round() as u32;
-        let radius = (TILE_RADIUS as f64 * scale).round() as u32;
+        let mut elements = self.dock_lifted_elements(renderer, scale);
+        elements.extend(self.dock_menu_elements(renderer, scale, &layout));
         let mut parts = Vec::new();
         for (tile, item) in &layout.tiles {
-            let k = match &self.dock.press {
-                Some((key, size)) if *key == item.key => size.value(now),
-                _ => 1.0,
-            };
-            let side = (TILE as f64 * k).round() as i32;
-            let rect = Rectangle::<i32, Logical>::new(tile.loc + Point::from(((TILE - side) / 2, (TILE - side) / 2)), (side, side).into());
+            let k = self.dock_size(&item.key, now);
+            let (dx, dy) = self.dock.shifts.get(&item.key).map_or((0.0, 0.0), |(x, y)| (x.value(now), y.value(now)));
+            let tile = Rectangle::new(tile.loc + Point::from((dx.round() as i32, dy.round() as i32)), tile.size);
             if !item.windows.is_empty() {
                 let w = if item.focused { BAR } else { DOT };
                 let mark = Rectangle::<i32, Logical>::new((tile.loc.x + (TILE - w) / 2, tile.loc.y + TILE + DOT_GAP).into(), (w, DOT).into());
                 let color = if item.focused { WHITE } else { DOT_COLOR };
                 parts.extend(self.paint.rounded(mark.size, DOT / 2, color, scale).element(renderer, mark.loc, scale, 1.0).map(ShellElement::Memory));
             }
-            let icon = self.dock_icon_name(item);
-            match icon.as_deref().map(|name| self.icons.rounded(name, px, radius)) {
-                Some(Lookup::Ready(icon)) => parts.extend(icon.element(renderer, rect, scale, 1.0).map(ShellElement::Memory)),
-                _ => {
-                    let name = self.dock_name(item);
-                    let initial: String = name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
-                    let label = self.paint.label(&initial, INITIAL_FONT, WHITE, scale);
-                    let loc = rect.loc + Point::from(((side - label.size.w) / 2, (side - label.size.h) / 2));
-                    parts.extend(label.element(renderer, loc, scale, 1.0).map(ShellElement::Memory));
-                    let color = app_color(Some(&name)).map(|c| (c * 255.0) as u8);
-                    let corner = (TILE_RADIUS as f64 * k).round() as i32;
-                    parts.extend(self.paint.rounded(rect.size, corner, color, scale).element(renderer, rect.loc, scale, 1.0).map(ShellElement::Memory));
-                }
-            }
+            let center = tile.to_f64().loc + Point::from((TILE as f64 / 2.0, TILE as f64 / 2.0));
+            parts.extend(self.dock_icon(renderer, item, center, k, scale));
         }
         if let Some(line) = layout.separator {
+            let dx = self.dock.shifts.get(SEPARATOR_KEY).map_or(0, |(x, _)| x.value(now).round() as i32);
+            let line = Rectangle::new(line.loc + Point::from((dx, 0)), line.size);
             parts.extend(self.paint.rounded(line.size, 1, SEPARATOR_COLOR, scale).element(renderer, line.loc, scale, 1.0).map(ShellElement::Memory));
         }
-        elements.extend(crate::notify::cropped(parts, layout.clip.to_physical_precise_round(scale), scale));
-        let backdrop = self.paint.rounded(layout.backdrop.size, RADIUS, BACKDROP, scale);
-        elements.extend(backdrop.element(renderer, layout.backdrop.loc, scale, 1.0).map(ShellElement::Memory));
+        let wider = self.dock.width.as_ref().map_or(0, |(_, m)| m.value(now).round() as i32);
+        let widen = |r: Rectangle<i32, Logical>| Rectangle::<i32, Logical>::new((r.loc.x - wider / 2, r.loc.y).into(), (r.size.w + wider, r.size.h).into());
+        let (clip, backdrop) = (widen(layout.clip), widen(layout.backdrop));
+        elements.extend(crate::notify::cropped(parts, clip.to_physical_precise_round(scale), scale));
+        let panel = self.paint.rounded(backdrop.size, RADIUS, BACKDROP, scale);
+        elements.extend(panel.element(renderer, backdrop.loc, scale, 1.0).map(ShellElement::Memory));
+        elements
+    }
+
+    fn dock_size(&self, key: &str, now: Instant) -> f64 {
+        match &self.dock.press {
+            Some((pressed, size)) if pressed == key => size.value(now),
+            _ => 1.0,
+        }
+    }
+
+    /// The icon (or its initial on the app's color) of size `k` around `center`, fading as it
+    /// shrinks below the pressed size.
+    fn dock_icon<R>(&mut self, renderer: &mut R, item: &Item, center: Point<f64, Logical>, k: f64, scale: f64) -> Vec<ShellElement<R>>
+    where
+        R: Renderer + ImportAll + ImportMem,
+        R::TextureId: Clone + Send + 'static,
+    {
+        let px = (TILE as f64 * scale).round() as u32;
+        let radius = (TILE_RADIUS as f64 * scale).round() as u32;
+        let alpha = ((k - 0.5) / (PRESSED - 0.5)).clamp(0.0, 1.0) as f32;
+        let side = (TILE as f64 * k).round() as i32;
+        let loc = Point::from(((center.x - side as f64 / 2.0).round() as i32, (center.y - side as f64 / 2.0).round() as i32));
+        let rect = Rectangle::<i32, Logical>::new(loc, (side, side).into());
+        let mut parts = Vec::new();
+        let icon = self.dock_icon_name(item);
+        match icon.as_deref().map(|name| self.icons.rounded(name, px, radius)) {
+            Some(Lookup::Ready(icon)) => parts.extend(icon.element(renderer, rect, scale, alpha).map(ShellElement::Memory)),
+            _ => {
+                let name = self.dock_name(item);
+                let initial: String = name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
+                let label = self.paint.label(&initial, INITIAL_FONT, WHITE, scale);
+                let loc = rect.loc + Point::from(((side - label.size.w) / 2, (side - label.size.h) / 2));
+                parts.extend(label.element(renderer, loc, scale, alpha).map(ShellElement::Memory));
+                let color = app_color(Some(&name)).map(|c| (c * 255.0) as u8);
+                let corner = (TILE_RADIUS as f64 * k).round() as i32;
+                parts.extend(self.paint.rounded(rect.size, corner, color, scale).element(renderer, rect.loc, scale, alpha).map(ShellElement::Memory));
+            }
+        }
+        parts
+    }
+
+    /// The lifted icon under the finger with "고정 해제" over it while letting go would unpin it,
+    /// and an app just dropped off the dock.
+    fn dock_lifted_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    where
+        R: Renderer + ImportAll + ImportMem,
+        R::TextureId: Clone + Send + 'static,
+    {
+        let now = self.frame;
+        let mut elements = Vec::new();
+        if let Some((item, center, size)) = self.dock.ghost.clone() {
+            elements.extend(self.dock_icon(renderer, &item, center, size.value(now), scale));
+        }
+        let lifted = self.dock.touch.as_ref().and_then(|t| match &t.target {
+            Target::Drag(drag) => Some((drag.item.clone(), t.last + drag.grab, drag.unpinning.value(now))),
+            _ => None,
+        });
+        let Some((item, corner, unpinning)) = lifted else { return elements };
+        let center = corner + Point::from((TILE as f64 / 2.0, TILE as f64 / 2.0));
+        let k = self.dock_size(&item.key, now);
+        let alpha = unpinning.clamp(0.0, 1.0) as f32;
+        if alpha > 0.0 {
+            let label = self.paint.label("고정 해제", HINT_FONT, WHITE, scale);
+            let size = label.size + (2 * MENU_PAD + 8, 2 * MENU_PAD).into();
+            let pill = Point::from(((center.x - size.w as f64 / 2.0).round() as i32, (center.y - TILE as f64 * k / 2.0).round() as i32 - MENU_GAP - size.h));
+            elements.extend(label.element(renderer, pill + Point::from((MENU_PAD + 4, MENU_PAD)), scale, alpha).map(ShellElement::Memory));
+            elements.extend(self.paint.rounded(size, size.h / 2, MENU_BG, scale).element(renderer, pill, scale, alpha).map(ShellElement::Memory));
+        }
+        elements.extend(self.dock_icon(renderer, &item, center, k, scale));
         elements
     }
 
@@ -372,21 +500,110 @@ impl Subline {
                 Some(_) => {}
             }
         }
+        self.dock_autoscroll(now);
+        if let Some(Target::Drag(drag)) = self.dock.touch.as_mut().map(|t| &mut t.target) {
+            drag.unpinning.settled(now, 0.001);
+        }
+        if let Some((_, _, size)) = &mut self.dock.ghost
+            && size.settled(now, 0.001)
+        {
+            self.dock.ghost = None;
+        }
+        if let Some((_, wider)) = &mut self.dock.width {
+            wider.tick(now, crate::motion::SETTLED_PX);
+        }
+        self.dock.shifts.retain(|_, (x, y)| {
+            let moving = x.tick(now, crate::motion::SETTLED_PX);
+            y.tick(now, crate::motion::SETTLED_PX) || moving
+        });
+        self.dock_track(now);
+    }
+
+    /// Icons whose place changed keep where they are drawn and spring to the new place.
+    fn dock_track(&mut self, now: Instant) {
+        let omega = self.recognizer.config.spring_omega;
+        let Some(layout) = self.dock_layout() else {
+            self.dock.placed.clear();
+            self.dock.shifts.clear();
+            self.dock.width = None;
+            self.dock.ghost = None;
+            return;
+        };
+        let mut placed = HashMap::new();
+        let separator = layout.separator.map(|r| (r, SEPARATOR_KEY));
+        let tiles = layout.tiles.iter().map(|(r, item)| (*r, item.key.as_str()));
+        for (rect, key) in tiles.chain(separator) {
+            let x = rect.loc.x + layout.scroll;
+            if let Some(&old) = self.dock.placed.get(key)
+                && old != x
+            {
+                self.dock.shifts.entry(key.to_owned()).or_default().0.shift((old - x) as f64, now, omega);
+            }
+            placed.insert(key.to_owned(), x);
+        }
+        self.dock.shifts.retain(|key, _| placed.contains_key(key));
+        self.dock.placed = placed;
+        let w = layout.backdrop.size.w;
+        match &mut self.dock.width {
+            Some((old, wider)) if *old != w => {
+                wider.shift((*old - w) as f64, now, omega);
+                *old = w;
+            }
+            Some(_) => {}
+            None => self.dock.width = Some((w, Motion::Still)),
+        }
+    }
+
+    /// While a lifted icon is held near an end of an overflowing row, the row scrolls under it,
+    /// faster the closer it is.
+    fn dock_autoscroll(&mut self, now: Instant) {
+        let Some(DockTouch { last, target: Target::Drag(drag), .. }) = &self.dock.touch else { return };
+        let (pos, scrolled_at) = (*last, drag.scrolled_at);
+        let Some(layout) = self.dock_layout() else { return };
+        let edge = TILE as f64;
+        let clip = layout.clip.to_f64();
+        let depth = if pos.x < clip.loc.x + edge {
+            -(clip.loc.x + edge - pos.x) / edge
+        } else if pos.x > clip.loc.x + clip.size.w - edge {
+            (pos.x - (clip.loc.x + clip.size.w - edge)) / edge
+        } else {
+            0.0
+        }
+        .clamp(-1.0, 1.0);
+        let from = self.dock.scroll.value(now);
+        let room = if depth < 0.0 { from > 0.0 } else { depth > 0.0 && from < layout.max_scroll };
+        let at = room.then_some(now);
+        if room {
+            let dt = scrolled_at.map_or(0.0, |t| now.duration_since(t).as_secs_f64().min(0.05));
+            self.dock.scroll = Slide::at((from + depth * AUTOSCROLL * dt).clamp(0.0, layout.max_scroll));
+        }
+        if let Some(Target::Drag(drag)) = self.dock.touch.as_mut().map(|t| &mut t.target) {
+            drag.scrolled_at = at;
+        }
+        if room {
+            self.dock_drag_to(pos);
+        }
     }
 
     pub fn dock_animating(&self) -> bool {
-        self.dock.press.as_ref().is_some_and(|(_, s)| matches!(s.motion, Motion::Spring { .. })) || matches!(self.dock.scroll.motion, Motion::Spring { .. })
+        let spring = |m: &Motion| matches!(m, Motion::Spring { .. });
+        self.dock.press.as_ref().is_some_and(|(_, s)| spring(&s.motion))
+            || spring(&self.dock.scroll.motion)
+            || !self.dock.shifts.is_empty()
+            || self.dock.width.as_ref().is_some_and(|(_, m)| m.is_moving())
+            || self.dock.ghost.is_some()
+            || self.dock.drag().is_some_and(|d| d.scrolled_at.is_some() || spring(&d.unpinning.motion))
     }
 
-    fn dock_press(&mut self, key: Option<String>, pressed: bool) {
+    fn dock_press(&mut self, key: Option<String>, size: f64) {
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
         if let Some(key) = key
             && self.dock.press.as_ref().is_none_or(|(k, _)| *k != key)
         {
             self.dock.press = Some((key, Slide::at(1.0)));
         }
-        if let Some((_, size)) = &mut self.dock.press {
-            size.go(if pressed { PRESSED } else { 1.0 }, 0.0, now, omega);
+        if let Some((_, slide)) = &mut self.dock.press {
+            slide.go(size, 0.0, now, omega);
         }
         self.request_redraw();
     }
@@ -451,7 +668,7 @@ impl Subline {
                 }
                 let target = match hit {
                     Some((_, item)) if !gliding => {
-                        self.dock_press(Some(item.key.clone()), true);
+                        self.dock_press(Some(item.key.clone()), PRESSED);
                         let _ = self.loop_handle.insert_source(Timer::from_duration(LONG_PRESS), move |_, _, state| {
                             state.dock_held(now);
                             TimeoutAction::Drop
@@ -473,6 +690,19 @@ impl Subline {
             TouchEvent::Motion { x, y, .. } => {
                 let Some(pos) = self.denormalized(x, y) else { return };
                 let threshold = self.mm(self.recognizer.config.move_threshold_mm);
+                match &mut self.dock.touch {
+                    Some(touch @ DockTouch { target: Target::Drag(_), .. }) => {
+                        touch.last = pos;
+                        self.dock_drag_to(pos);
+                        return;
+                    }
+                    Some(DockTouch { target: Target::App { key, held: true, .. }, start, .. }) if (pos - *start).x.hypot((pos - *start).y) > threshold => {
+                        let (key, start) = (key.clone(), *start);
+                        self.dock_lift(&key, start, pos);
+                        return;
+                    }
+                    _ => {}
+                }
                 let Some(max) = self.dock_layout().map(|l| l.max_scroll) else { return };
                 let Some(touch) = &mut self.dock.touch else { return };
                 touch.last = pos;
@@ -502,7 +732,7 @@ impl Subline {
                     self.request_redraw();
                 }
                 if released {
-                    self.dock_press(None, false);
+                    self.dock_press(None, 1.0);
                 }
                 let menu = matches!(self.dock.touch.as_ref().map(|t| &t.target), Some(Target::Menu(_)));
                 if axis == Some(Axis::Vertical) && !menu && d.y > 2.0 * threshold {
@@ -519,25 +749,127 @@ impl Subline {
                 }
                 match touch.target {
                     Target::App { key, held: false, .. } if touch.axis.is_none() => {
-                        self.dock_press(None, false);
+                        self.dock_press(None, 1.0);
                         self.dock_activate(&key);
                     }
-                    Target::App { .. } => self.dock_press(None, false),
+                    Target::App { .. } => self.dock_press(None, 1.0),
                     Target::Menu(Some(choice)) if touch.axis.is_none() => self.dock_choose(choice),
+                    Target::Drag(drag) => self.dock_drop(*drag, touch.last, true),
                     _ => {}
                 }
                 self.request_redraw();
             }
             TouchEvent::Cancel => {
-                if self.dock.touch.take().is_some() {
+                if let Some(touch) = self.dock.touch.take() {
+                    if let Target::Drag(drag) = touch.target {
+                        self.dock_drop(*drag, touch.last, false);
+                        return;
+                    }
                     if matches!(self.dock.scroll.motion, Motion::Drag { .. }) {
                         self.dock_scroll_release(0.0);
                     }
-                    self.dock_press(None, false);
+                    self.dock_press(None, 1.0);
                 }
             }
             _ => {}
         }
+    }
+
+    /// The held app comes out of the row under the finger; its menu closes.
+    fn dock_lift(&mut self, key: &str, start: Point<f64, Logical>, pos: Point<f64, Logical>) {
+        let Some(layout) = self.dock_layout() else { return };
+        let Some((tile, item)) = layout.tiles.iter().find(|(_, i)| i.key == key).cloned() else { return };
+        let (mut pinned, mut entry, mut from) = (Vec::new(), None, None);
+        let mut seen: Vec<(Option<usize>, String)> = Vec::new();
+        for raw in self.settings.dock_pinned.clone() {
+            let (app, key) = self.dock_key(&raw);
+            if item.same(app, &key) {
+                if entry.is_none() {
+                    from = Some(pinned.len());
+                    entry = Some(raw);
+                }
+            } else if !seen.iter().any(|(a, k)| same_app((*a, k), (app, &key))) {
+                pinned.push(raw);
+            }
+            seen.push((app, key));
+        }
+        let now = Instant::now();
+        self.dock.scroll = Slide::at(self.dock.scroll.value(now).clamp(0.0, layout.max_scroll));
+        self.dock.menu = None;
+        let drag = DockDrag {
+            entry: entry.unwrap_or_else(|| item.key.clone()),
+            item,
+            pinned,
+            from,
+            slot: from,
+            grab: tile.loc.to_f64() - start,
+            origin: (layout.backdrop.loc.x + PAD) as f64,
+            unpinning: Slide::at(0.0),
+            scrolled_at: None,
+        };
+        let Some(touch) = &mut self.dock.touch else { return };
+        touch.target = Target::Drag(Box::new(drag));
+        touch.last = pos;
+        self.dock.placed.remove(key);
+        self.dock_press(Some(key.to_owned()), LIFT);
+        self.dock_drag_to(pos);
+    }
+
+    /// Where the lifted icon would land: among the pinned apps by its center, or unpinned once it
+    /// is past them or lifted clear of the dock.
+    fn dock_drag_to(&mut self, pos: Point<f64, Logical>) {
+        let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
+        let Some(layout) = self.dock_layout() else { return };
+        let scroll = self.dock.scroll.value(now);
+        let Some(Target::Drag(drag)) = self.dock.touch.as_mut().map(|t| &mut t.target) else { return };
+        let corner = pos + drag.grab;
+        let out = corner.y < (layout.backdrop.loc.y - TILE) as f64;
+        let k = ((corner.x - drag.origin + scroll) / (TILE + GAP) as f64).round().max(0.0) as usize;
+        let slot = (!out && k <= drag.pinned.len()).then_some(k);
+        let (was, unpinning) = (drag.from.is_some() && drag.slot.is_none(), drag.from.is_some() && slot.is_none());
+        drag.slot = slot;
+        if was != unpinning {
+            drag.unpinning.go(if unpinning { 1.0 } else { 0.0 }, 0.0, now, omega);
+            let key = drag.item.key.clone();
+            self.dock_press(Some(key), if unpinning { UNPINNING } else { LIFT });
+            self.haptic("tick");
+        }
+        self.request_redraw();
+    }
+
+    /// The lifted icon springs from under the finger into its place, or shrinks away where it was
+    /// let go if it left the dock. Cancelled, it goes back where it was.
+    fn dock_drop(&mut self, drag: DockDrag, pos: Point<f64, Logical>, commit: bool) {
+        let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
+        let slot = if commit { drag.slot } else { drag.from };
+        if slot != drag.from {
+            self.dock_pin(drag.outcome(slot));
+        }
+        self.dock_track(now);
+        let Some(layout) = self.dock_layout() else {
+            self.dock.press = None;
+            return;
+        };
+        let corner = pos + drag.grab;
+        let key = drag.item.key.clone();
+        match layout.tiles.iter().find(|(_, i)| i.key == key) {
+            Some((tile, _)) => {
+                let mut x = Motion::Drag { offset: corner.x - tile.loc.x as f64 };
+                let mut y = Motion::Drag { offset: corner.y - tile.loc.y as f64 };
+                x.release(0.0, now, omega);
+                y.release(0.0, now, omega);
+                self.dock.shifts.insert(key.clone(), (x, y));
+                self.dock_press(Some(key), 1.0);
+            }
+            None => {
+                let mut size = Slide::at(self.dock_size(&key, now));
+                size.go(0.5, 0.0, now, omega);
+                let center = corner + Point::from((TILE as f64 / 2.0, TILE as f64 / 2.0));
+                self.dock.ghost = Some((drag.item, center, size));
+                self.dock.press = None;
+            }
+        }
+        self.request_redraw();
     }
 
     fn dock_scroll_release(&mut self, velocity: f64) {
@@ -604,6 +936,10 @@ impl Subline {
                 !item.same(app, &key)
             }),
         }
+        self.dock_pin(pinned);
+    }
+
+    fn dock_pin(&mut self, pinned: Vec<String>) {
         tracing::info!(?pinned, "dock pinned");
         self.settings.dock_pinned = pinned.clone();
         if let Err(err) = crate::settings::change(|text| subline_config::edit_dock_pinned(text, &pinned)) {
