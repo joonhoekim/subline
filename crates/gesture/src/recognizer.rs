@@ -9,6 +9,8 @@ pub struct Config {
     /// The last shell finger must land this soon after the first one.
     pub decision_window_us: u64,
     pub move_threshold_mm: f64,
+    /// The fingers' spread must change this much, and more than their centroid travels, for a pinch.
+    pub pinch_threshold_mm: f64,
     pub velocity_window_us: u64,
     /// Release projection: position + velocity × this.
     pub projection_decel_s: f64,
@@ -30,6 +32,8 @@ pub struct Config {
     /// The right edge calls the keyboard below this fraction of the height.
     pub keyboard_edge_from: f64,
     pub keyboard_mm: f64,
+    /// A gesture bound to a one-off action fires when released past this.
+    pub action_mm: f64,
 }
 
 impl Default for Config {
@@ -39,6 +43,7 @@ impl Default for Config {
             shell_fingers: 3,
             decision_window_us: 60_000,
             move_threshold_mm: 3.0,
+            pinch_threshold_mm: 3.0,
             velocity_window_us: 100_000,
             projection_decel_s: 0.4,
             commit_fraction: 0.5,
@@ -52,6 +57,7 @@ impl Default for Config {
             edge_flick_mm_s: 300.0,
             keyboard_edge_from: 0.6,
             keyboard_mm: 10.0,
+            action_mm: 15.0,
         }
     }
 }
@@ -69,6 +75,9 @@ pub enum Output {
     CancelApp,
     /// `fingers`: how many landed inside the decision window; later ones ride along uncounted.
     SwipeBegin { axis: Axis, fingers: usize },
+    /// The updates that follow carry the change of the fingers' mean distance from their centroid
+    /// (negative gathering), in units of the screen height; `spread` is that distance at the start.
+    PinchBegin { fingers: usize, spread: f64 },
     SwipeUpdate { delta: f64 },
     SwipeEnd { delta: f64, velocity: f64 },
     /// `along`: where it started along the edge (0..1), which picks the top edge's zone.
@@ -79,12 +88,20 @@ pub enum Output {
     EdgeEnd { outcome: EdgeOutcome },
 }
 
+#[derive(Debug, Clone, Copy)]
+enum Measure {
+    Along(Axis),
+    /// The spread at the start, in mm.
+    Spread(f64),
+}
+
 #[derive(Debug, Clone)]
 enum State {
     Idle,
     Observing { first_down_us: u64 },
-    Candidate { slots: Vec<u32>, start: (f64, f64), first_down_us: u64 },
-    Swiping { slots: Vec<u32>, start: (f64, f64), axis: Axis, delta: f64, tracker: VelocityTracker },
+    /// `spread`: the fingers' mean distance from `start`, in mm.
+    Candidate { slots: Vec<u32>, start: (f64, f64), spread: f64, first_down_us: u64 },
+    Swiping { slots: Vec<u32>, start: (f64, f64), measure: Measure, delta: f64, tracker: VelocityTracker },
     Edge { slot: u32, drag: EdgeDrag },
     /// A finger on the keyboard's part of the right edge: the app's unless it swipes inward.
     SideCandidate { slot: u32, start: (f64, f64), first_down_us: u64 },
@@ -216,21 +233,31 @@ impl Recognizer {
                 if t_us - first_down_us <= self.config.decision_window_us =>
             {
                 slots.push(slot);
-                State::Candidate { start: self.centroid(&slots), slots, first_down_us }
+                self.candidate(slots, first_down_us)
             }
-            (State::Candidate { slots, start, first_down_us }, TouchEvent::Frame) => {
+            (State::Candidate { slots, start, spread, first_down_us }, TouchEvent::Frame) => {
                 let now = self.centroid(&slots);
                 let (dx, dy) = self.mm(now.0 - start.0, now.1 - start.1);
-                if dx.hypot(dy) > self.config.move_threshold_mm {
+                let travel = dx.hypot(dy);
+                let change = self.spread(&slots, now) - spread;
+                let begin = if change.abs() > self.config.pinch_threshold_mm && change.abs() > travel {
+                    Some((Measure::Spread(spread), Output::PinchBegin { fingers: slots.len(), spread: spread / self.config.screen_mm.1 }))
+                } else if travel > self.config.move_threshold_mm {
                     let axis = if dx.abs() >= dy.abs() { Axis::Horizontal } else { Axis::Vertical };
-                    let delta = along(axis, start, now);
-                    let mut tracker = VelocityTracker::new(self.config.velocity_window_us);
-                    tracker.push(t_us, delta);
-                    self.take_from_app(&mut out);
-                    out.extend([Output::SwipeBegin { axis, fingers: slots.len() }, Output::SwipeUpdate { delta }]);
-                    State::Swiping { slots, start, axis, delta, tracker }
+                    Some((Measure::Along(axis), Output::SwipeBegin { axis, fingers: slots.len() }))
                 } else {
-                    State::Candidate { slots, start, first_down_us }
+                    None
+                };
+                match begin {
+                    Some((measure, begin)) => {
+                        let delta = self.measured(measure, &slots, start);
+                        let mut tracker = VelocityTracker::new(self.config.velocity_window_us);
+                        tracker.push(t_us, delta);
+                        self.take_from_app(&mut out);
+                        out.extend([begin, Output::SwipeUpdate { delta }]);
+                        State::Swiping { slots, start, measure, delta, tracker }
+                    }
+                    None => State::Candidate { slots, start, spread, first_down_us },
                 }
             }
             (State::Candidate { slots, .. }, TouchEvent::Up { slot }) if slots.contains(&slot) => {
@@ -238,11 +265,11 @@ impl Recognizer {
                 State::AppOnly
             }
 
-            (State::Swiping { slots, start, axis, mut tracker, .. }, TouchEvent::Frame) => {
-                let delta = along(axis, start, self.centroid(&slots));
+            (State::Swiping { slots, start, measure, mut tracker, .. }, TouchEvent::Frame) => {
+                let delta = self.measured(measure, &slots, start);
                 tracker.push(t_us, delta);
                 out.push(Output::SwipeUpdate { delta });
-                State::Swiping { slots, start, axis, delta, tracker }
+                State::Swiping { slots, start, measure, delta, tracker }
             }
             (State::Swiping { slots, delta, tracker, .. }, TouchEvent::Up { slot }) if slots.contains(&slot) => {
                 out.push(Output::SwipeEnd { delta, velocity: tracker.velocity() });
@@ -337,10 +364,36 @@ impl Recognizer {
         match self.fingers.len() {
             len if len < n => State::Observing { first_down_us },
             len if len == n && t_us - first_down_us <= self.config.decision_window_us => {
-                let slots: Vec<u32> = self.fingers.keys().copied().collect();
-                State::Candidate { start: self.centroid(&slots), slots, first_down_us }
+                self.candidate(self.fingers.keys().copied().collect(), first_down_us)
             }
             _ => State::AppOnly,
+        }
+    }
+
+    fn candidate(&self, slots: Vec<u32>, first_down_us: u64) -> State {
+        let start = self.centroid(&slots);
+        State::Candidate { spread: self.spread(&slots, start), start, slots, first_down_us }
+    }
+
+    /// The fingers' mean distance from `center`, in mm.
+    fn spread(&self, slots: &[u32], center: (f64, f64)) -> f64 {
+        let points: Vec<_> = slots.iter().filter_map(|s| self.fingers.get(s)).collect();
+        let sum: f64 = points
+            .iter()
+            .map(|p| {
+                let (dx, dy) = self.mm(p.0 - center.0, p.1 - center.1);
+                dx.hypot(dy)
+            })
+            .sum();
+        sum / points.len().max(1) as f64
+    }
+
+    fn measured(&self, measure: Measure, slots: &[u32], start: (f64, f64)) -> f64 {
+        let now = self.centroid(slots);
+        match measure {
+            Measure::Along(Axis::Horizontal) => now.0 - start.0,
+            Measure::Along(Axis::Vertical) => now.1 - start.1,
+            Measure::Spread(spread) => (self.spread(slots, now) - spread) / self.config.screen_mm.1,
         }
     }
 
@@ -352,13 +405,6 @@ impl Recognizer {
 
     fn mm(&self, dx: f64, dy: f64) -> (f64, f64) {
         (dx * self.config.screen_mm.0, dy * self.config.screen_mm.1)
-    }
-}
-
-fn along(axis: Axis, start: (f64, f64), now: (f64, f64)) -> f64 {
-    match axis {
-        Axis::Horizontal => now.0 - start.0,
-        Axis::Vertical => now.1 - start.1,
     }
 }
 
@@ -588,5 +634,88 @@ mod tests {
         assert!(out.iter().all(|o| matches!(o, Output::Forward(_))));
         let out = swipe_up(&mut r, 120_000, 4);
         assert!(out.iter().all(|o| matches!(o, Output::Forward(_))), "{out:?}");
+    }
+
+    /// Four fingers around (cx, cy), `r` mm from it, as one frame of downs or motions.
+    fn ring(t: u64, kind: fn(u32, f64, f64) -> TouchEvent, center: (f64, f64), r: f64) -> Vec<(u64, TouchEvent)> {
+        let screen = Config::default().screen_mm;
+        let mut events: Vec<_> = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+            .iter()
+            .enumerate()
+            .map(|(s, (ux, uy))| {
+                let (dx, dy) = (ux * r / std::f64::consts::SQRT_2 / screen.0, uy * r / std::f64::consts::SQRT_2 / screen.1);
+                (t, kind(s as u32, center.0 + dx, center.1 + dy))
+            })
+            .collect();
+        events.push((t, Frame));
+        events
+    }
+
+    fn down(slot: u32, x: f64, y: f64) -> TouchEvent {
+        Down { slot, x, y }
+    }
+
+    fn motion(slot: u32, x: f64, y: f64) -> TouchEvent {
+        Motion { slot, x, y }
+    }
+
+    #[test]
+    fn four_fingers_gathering_make_a_pinch_in() {
+        let mut r = Recognizer::new(Config::default());
+        feed(&mut r, &ring(0, down, (0.5, 0.5), 30.0));
+        let out = feed(&mut r, &ring(100_000, motion, (0.5, 0.5), 28.5));
+        assert!(!has(&out, |o| matches!(o, Output::PinchBegin { .. })), "under the threshold: {out:?}");
+        let out = feed(&mut r, &ring(108_000, motion, (0.5, 0.5), 26.0));
+        let spread = 30.0 / Config::default().screen_mm.1;
+        assert!(has(&out, |o| matches!(o, Output::PinchBegin { fingers: 4, spread: s } if (s - spread).abs() < 1e-9)), "{out:?}");
+        assert!(has(&out, |o| *o == Output::CancelApp));
+        assert!(has(&out, |o| matches!(o, Output::SwipeUpdate { delta } if (delta + 4.0 / 118.4).abs() < 1e-9)), "{out:?}");
+        let out = feed(&mut r, &ring(116_000, motion, (0.5, 0.5), 18.0));
+        assert!(has(&out, |o| matches!(o, Output::SwipeUpdate { delta } if (delta + 12.0 / 118.4).abs() < 1e-9)), "{out:?}");
+        let out = feed(&mut r, &[(124_000, Up { slot: 0 }), (124_000, Frame)]);
+        assert!(has(&out, |o| matches!(o, Output::SwipeEnd { delta, velocity } if *delta < 0.0 && *velocity < 0.0)), "{out:?}");
+    }
+
+    #[test]
+    fn three_fingers_spreading_make_a_pinch_out() {
+        let mut r = Recognizer::new(Config::default());
+        feed(&mut r, &three_down(0));
+        let out = feed(
+            &mut r,
+            &[(100_000, Motion { slot: 0, x: 0.37, y: 0.5 }), (100_000, Motion { slot: 2, x: 0.63, y: 0.5 }), (100_000, Frame)],
+        );
+        assert!(has(&out, |o| matches!(o, Output::PinchBegin { fingers: 3, .. })), "{out:?}");
+        assert!(has(&out, |o| matches!(o, Output::SwipeUpdate { delta } if *delta > 0.0)));
+    }
+
+    #[test]
+    fn a_pinch_that_drifts_stays_a_pinch_and_a_swipe_that_spreads_stays_a_swipe() {
+        let mut r = Recognizer::new(Config::default());
+        feed(&mut r, &ring(0, down, (0.5, 0.5), 30.0));
+        let out = feed(&mut r, &ring(100_000, motion, (0.51, 0.5), 25.0));
+        assert!(has(&out, |o| matches!(o, Output::PinchBegin { .. })), "1.9 mm of drift under 5 mm of gathering: {out:?}");
+        assert!(!has(&out, |o| matches!(o, Output::SwipeBegin { .. })));
+
+        let mut r = Recognizer::new(Config::default());
+        feed(&mut r, &ring(0, down, (0.5, 0.5), 30.0));
+        let out = feed(&mut r, &ring(100_000, motion, (0.5, 0.44), 32.0));
+        assert!(has(&out, |o| *o == Output::SwipeBegin { axis: Axis::Vertical, fingers: 4 }), "7 mm up, 2 mm apart: {out:?}");
+        assert!(!has(&out, |o| matches!(o, Output::PinchBegin { .. })));
+        let out = feed(&mut r, &ring(108_000, motion, (0.5, 0.40), 40.0));
+        assert!(
+            has(&out, |o| matches!(o, Output::SwipeUpdate { delta } if (delta + 0.1).abs() < 1e-9)),
+            "once a swipe, spreading does not change it: {out:?}"
+        );
+    }
+
+    #[test]
+    fn the_pinch_threshold_is_in_mm() {
+        let config = Config { pinch_threshold_mm: 8.0, ..Config::default() };
+        let mut r = Recognizer::new(config);
+        feed(&mut r, &ring(0, down, (0.5, 0.5), 30.0));
+        let out = feed(&mut r, &ring(100_000, motion, (0.5, 0.5), 24.0));
+        assert!(out.iter().all(|o| matches!(o, Output::Forward(_))), "6 mm is under 8 mm: {out:?}");
+        let out = feed(&mut r, &ring(108_000, motion, (0.5, 0.5), 21.0));
+        assert!(has(&out, |o| matches!(o, Output::PinchBegin { .. })), "{out:?}");
     }
 }

@@ -85,3 +85,20 @@ fn recorded_releases_and_flicks_commit_through_velocity() {
         assert!(projection * sign > fraction, "{name}: projection {projection}");
     }
 }
+
+#[test]
+fn recorded_three_finger_swipes_are_never_pinches() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../traces");
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if !(name.starts_with("three-finger") || name.starts_with("peek")) {
+            continue;
+        }
+        let trace = Trace::read(&path).unwrap();
+        let mut r = Recognizer::new(Config::default());
+        let outs: Vec<_> = trace.events.into_iter().flat_map(|t| r.handle(t.t_us, to_screen(t.event))).collect();
+        assert!(outs.iter().any(|o| matches!(o, Output::SwipeBegin { .. })), "{name}");
+        assert!(!outs.iter().any(|o| matches!(o, Output::PinchBegin { .. })), "{name}");
+    }
+}

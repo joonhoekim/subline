@@ -132,6 +132,7 @@ impl Subline {
                     *motion = Motion::Drag { offset: base };
                     self.drag = Some(Drag { axis, base, past_commit: false, landing: 0 });
                 }
+                Output::PinchBegin { .. } => {}
                 Output::SwipeUpdate { delta } if self.zoom_swipe.is_some() => self.zoom_swipe_update(delta),
                 Output::SwipeUpdate { delta } => self.swipe_update(delta),
                 Output::SwipeEnd { delta, velocity } if self.zoom_swipe.is_some() => self.zoom_swipe_end(delta, velocity),
