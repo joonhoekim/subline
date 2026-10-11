@@ -102,7 +102,7 @@ impl Subline {
                     self.seat.get_touch().unwrap().cancel(self);
                     self.shell_touch(t_us, TouchEvent::Cancel);
                 }
-                Output::SwipeBegin { axis } => {
+                Output::SwipeBegin { axis, .. } => {
                     tracing::debug!(?axis, fingers = ?self.recognizer.fingers(), "swipe begin");
                     let now = Instant::now();
                     let motion = self.motion_mut(axis);

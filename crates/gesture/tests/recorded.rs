@@ -20,7 +20,7 @@ fn swipe(name: &str) -> (Axis, f64, f64, bool) {
         for out in r.handle(timed.t_us, to_screen(timed.event)) {
             match out {
                 Output::CancelApp => cancelled = true,
-                Output::SwipeBegin { axis: a } => axis = Some(a),
+                Output::SwipeBegin { axis: a, .. } => axis = Some(a),
                 Output::SwipeEnd { delta, velocity } => end = Some((delta, velocity)),
                 _ => {}
             }

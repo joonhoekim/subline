@@ -67,7 +67,8 @@ pub enum Axis {
 pub enum Output {
     Forward(TouchEvent),
     CancelApp,
-    SwipeBegin { axis: Axis },
+    /// `fingers`: how many landed inside the decision window; later ones ride along uncounted.
+    SwipeBegin { axis: Axis, fingers: usize },
     SwipeUpdate { delta: f64 },
     SwipeEnd { delta: f64, velocity: f64 },
     /// `along`: where it started along the edge (0..1), which picks the top edge's zone.
@@ -82,7 +83,7 @@ pub enum Output {
 enum State {
     Idle,
     Observing { first_down_us: u64 },
-    Candidate { slots: Vec<u32>, start: (f64, f64) },
+    Candidate { slots: Vec<u32>, start: (f64, f64), first_down_us: u64 },
     Swiping { slots: Vec<u32>, start: (f64, f64), axis: Axis, delta: f64, tracker: VelocityTracker },
     Edge { slot: u32, drag: EdgeDrag },
     /// A finger on the keyboard's part of the right edge: the app's unless it swipes inward.
@@ -211,7 +212,13 @@ impl Recognizer {
             (State::SideCandidate { slot, .. }, TouchEvent::Up { slot: s }) if s == slot => State::AppOnly,
             (State::Observing { first_down_us }, TouchEvent::Down { .. }) => self.after_down(first_down_us, t_us),
 
-            (State::Candidate { slots, start }, TouchEvent::Frame) => {
+            (State::Candidate { mut slots, first_down_us, .. }, TouchEvent::Down { slot, .. })
+                if t_us - first_down_us <= self.config.decision_window_us =>
+            {
+                slots.push(slot);
+                State::Candidate { start: self.centroid(&slots), slots, first_down_us }
+            }
+            (State::Candidate { slots, start, first_down_us }, TouchEvent::Frame) => {
                 let now = self.centroid(&slots);
                 let (dx, dy) = self.mm(now.0 - start.0, now.1 - start.1);
                 if dx.hypot(dy) > self.config.move_threshold_mm {
@@ -220,10 +227,10 @@ impl Recognizer {
                     let mut tracker = VelocityTracker::new(self.config.velocity_window_us);
                     tracker.push(t_us, delta);
                     self.take_from_app(&mut out);
-                    out.extend([Output::SwipeBegin { axis }, Output::SwipeUpdate { delta }]);
+                    out.extend([Output::SwipeBegin { axis, fingers: slots.len() }, Output::SwipeUpdate { delta }]);
                     State::Swiping { slots, start, axis, delta, tracker }
                 } else {
-                    State::Candidate { slots, start }
+                    State::Candidate { slots, start, first_down_us }
                 }
             }
             (State::Candidate { slots, .. }, TouchEvent::Up { slot }) if slots.contains(&slot) => {
@@ -331,7 +338,7 @@ impl Recognizer {
             len if len < n => State::Observing { first_down_us },
             len if len == n && t_us - first_down_us <= self.config.decision_window_us => {
                 let slots: Vec<u32> = self.fingers.keys().copied().collect();
-                State::Candidate { start: self.centroid(&slots), slots }
+                State::Candidate { start: self.centroid(&slots), slots, first_down_us }
             }
             _ => State::AppOnly,
         }
@@ -407,7 +414,7 @@ mod tests {
         let cancel = out.iter().position(|o| *o == Output::CancelApp).unwrap();
         assert!(matches!(out[cancel - 1], Output::Forward(TouchEvent::Motion { .. })), "cancel takes the frame's place");
         assert!(!has(&out, |o| *o == Output::Forward(TouchEvent::Frame)));
-        assert!(has(&out, |o| *o == Output::SwipeBegin { axis: Axis::Horizontal }));
+        assert!(has(&out, |o| *o == Output::SwipeBegin { axis: Axis::Horizontal, fingers: 3 }));
         out = feed(&mut r, &move_all(128_000, -0.2));
         assert!(!has(&out, |o| matches!(o, Output::Forward(_))));
         assert!(has(&out, |o| matches!(o, Output::SwipeUpdate { delta } if (*delta + 0.2).abs() < 1e-9)));
@@ -539,6 +546,47 @@ mod tests {
             &[(100_000, Motion { slot: 0, x: 0.4, y: 0.6 }), (100_000, Motion { slot: 1, x: 0.5, y: 0.6 }),
               (100_000, Motion { slot: 2, x: 0.6, y: 0.6 }), (100_000, Frame)],
         );
-        assert!(has(&out, |o| *o == Output::SwipeBegin { axis: Axis::Vertical }));
+        assert!(has(&out, |o| *o == Output::SwipeBegin { axis: Axis::Vertical, fingers: 3 }));
+    }
+    fn swipe_up(r: &mut Recognizer, t: u64, slots: u32) -> Vec<Output> {
+        let mut events: Vec<_> = (0..slots).map(|s| (t, Motion { slot: s, x: 0.35 + s as f64 * 0.1, y: 0.4 })).collect();
+        events.push((t, Frame));
+        feed(r, &events)
+    }
+
+    #[test]
+    fn a_fourth_finger_inside_the_window_makes_a_four_finger_swipe() {
+        let mut r = Recognizer::new(Config::default());
+        let mut events = three_down(0);
+        events.extend([(30_000, Down { slot: 3, x: 0.65, y: 0.5 }), (30_000, Frame)]);
+        feed(&mut r, &events);
+        let out = swipe_up(&mut r, 120_000, 4);
+        assert!(has(&out, |o| *o == Output::SwipeBegin { axis: Axis::Vertical, fingers: 4 }), "{out:?}");
+        assert!(has(&out, |o| *o == Output::CancelApp));
+        let out = feed(&mut r, &[(140_000, Up { slot: 3 }), (140_000, Frame)]);
+        assert!(has(&out, |o| matches!(o, Output::SwipeEnd { .. })), "lifting the fourth ends it too");
+    }
+
+    #[test]
+    fn a_fourth_finger_after_the_window_is_not_counted() {
+        let mut r = Recognizer::new(Config::default());
+        let mut events = three_down(0);
+        events.extend([(80_000, Down { slot: 3, x: 0.65, y: 0.5 }), (80_000, Frame)]);
+        feed(&mut r, &events);
+        let out = swipe_up(&mut r, 120_000, 4);
+        assert!(has(&out, |o| *o == Output::SwipeBegin { axis: Axis::Vertical, fingers: 3 }), "{out:?}");
+    }
+
+    #[test]
+    fn third_and_fourth_fingers_after_the_window_stay_with_the_app() {
+        let mut r = Recognizer::new(Config::default());
+        let out = feed(
+            &mut r,
+            &[(0, Down { slot: 0, x: 0.35, y: 0.5 }), (0, Down { slot: 1, x: 0.45, y: 0.5 }), (0, Frame),
+              (70_000, Down { slot: 2, x: 0.55, y: 0.5 }), (75_000, Down { slot: 3, x: 0.65, y: 0.5 }), (75_000, Frame)],
+        );
+        assert!(out.iter().all(|o| matches!(o, Output::Forward(_))));
+        let out = swipe_up(&mut r, 120_000, 4);
+        assert!(out.iter().all(|o| matches!(o, Output::Forward(_))), "{out:?}");
     }
 }
