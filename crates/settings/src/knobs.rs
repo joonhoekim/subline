@@ -10,8 +10,18 @@ use subline_config::{Kind, Knob, Settings, Value};
 
 use crate::{file::Shared, pages::Group};
 
-/// Words for choice values, where the value itself says little.
-pub fn choice_label(value: &str) -> &str {
+/// Words for a knob's choice values, where the value itself says little.
+pub fn choice_label<'a>(key: &str, value: &'a str) -> &'a str {
+    match (key, value) {
+        ("workspaces.mode", "fixed") => "고정",
+        ("workspaces.mode", "dynamic") => "아래로 쌓기",
+        ("workspaces.start", "default") => "기본 워크스페이스",
+        ("workspaces.start", "last") => "마지막에 있던 곳",
+        (_, value) => value_label(value),
+    }
+}
+
+fn value_label(value: &str) -> &str {
     match value {
         "none" => "없음",
         "turn" => "함께 돌기",
@@ -36,6 +46,9 @@ pub fn shown(knob: &Knob) -> Shown {
     if knob.unit == "화면 높이 비율" {
         return Shown { scale: 100.0, unit: "%", step: 5.0, digits: 0 };
     }
+    if matches!(knob.unit, "개" | "번째") {
+        return Shown { scale: 1.0, unit: knob.unit, step: 1.0, digits: 0 };
+    }
     let span = max - min;
     let (step, digits) = if span <= 2.0 {
         (0.05, 2)
@@ -58,12 +71,13 @@ pub fn value_text(knob: &Knob, value: Value) -> String {
             match s.unit {
                 "" => n,
                 "%" => format!("{n}%"),
+                unit @ ("개" | "번째") => format!("{n}{unit}"),
                 unit => format!("{n} {unit}"),
             }
         }
         Value::Bool(true) => "켬".to_owned(),
         Value::Bool(false) => "끔".to_owned(),
-        Value::Choice(c) => choice_label(c).to_owned(),
+        Value::Choice(c) => choice_label(knob.key, c).to_owned(),
     }
 }
 
@@ -119,18 +133,29 @@ pub fn touch_spin(spin: &gtk::SpinButton) {
     text.add_controller(focus);
 }
 
-/// Knobs another flag decides for while it is on: (knob, flag, what the row says then).
-const RULED: &[(&str, &str, &str)] = &[("keyboard.auto_show", "keyboard.follow_physical", "물리 키보드를 따라 자동으로 정해진다. 위의 '물리 키보드 따라가기'를 끄면 직접 고를 수 있다")];
+const NOT_STACKED: &str = "아래로 쌓기에서는 쓰지 않는다. 방식을 '고정'으로 바꾸면 고를 수 있다";
+
+/// Knobs other settings decide for or leave unused: (knob, when, what the row says then).
+const RULED: &[(&str, fn(&Settings) -> bool, &str)] = &[
+    ("keyboard.auto_show", |s| s.flag("keyboard.follow_physical"), "물리 키보드를 따라 자동으로 정해진다. 위의 '물리 키보드 따라가기'를 끄면 직접 고를 수 있다"),
+    ("workspaces.count", stacked, NOT_STACKED),
+    ("workspaces.default", stacked, NOT_STACKED),
+    ("workspaces.start", stacked, NOT_STACKED),
+];
+
+fn stacked(s: &Settings) -> bool {
+    s.choice("workspaces.mode") == "dynamic"
+}
 
 pub fn row(knob: &'static Knob, file: &Shared) -> adw::ActionRow {
     let row = adw::ActionRow::new();
     row.set_title(knob.title);
     row.set_subtitle(&glib::markup_escape_text(knob.about));
     row.set_subtitle_lines(0);
-    if let Some(&(_, flag, note)) = RULED.iter().find(|r| r.0 == knob.key) {
+    if let Some(&(_, ruled, note)) = RULED.iter().find(|r| r.0 == knob.key) {
         let row = row.clone();
         file.listen(move |settings| {
-            let ruled = settings.flag(flag);
+            let ruled = ruled(settings);
             row.set_sensitive(!ruled);
             row.set_subtitle(&glib::markup_escape_text(if ruled { note } else { knob.about }));
         });
@@ -158,6 +183,7 @@ pub fn row(knob: &'static Knob, file: &Shared) -> adw::ActionRow {
                 let text = match unit {
                     "" => n,
                     "%" => format!("{n}%"),
+                    unit @ ("개" | "번째") => format!("{n}{unit}"),
                     unit => format!("{n} {unit}"),
                 };
                 if spin.text() != text {
@@ -189,6 +215,9 @@ pub fn row(knob: &'static Knob, file: &Shared) -> adw::ActionRow {
                 reset.connect_clicked(move |_| file.set(knob.key, None));
             }
             file.listen(move |settings| {
+                if knob.key == "workspaces.default" {
+                    spin.set_range(min, settings.number("workspaces.count"));
+                }
                 let value = value_of(settings);
                 set_reset(value);
                 if let Value::Number(v) = value
@@ -231,7 +260,7 @@ pub fn row(knob: &'static Knob, file: &Shared) -> adw::ActionRow {
             });
         }
         Kind::Choice(choices) => {
-            let labels: Vec<&str> = choices.iter().map(|c| choice_label(c)).collect();
+            let labels: Vec<&str> = choices.iter().map(|c| choice_label(knob.key, c)).collect();
             let drop = gtk::DropDown::from_strings(&labels);
             drop.set_valign(gtk::Align::Center);
             row.add_suffix(&drop);
@@ -297,8 +326,17 @@ mod tests {
         assert_eq!(value_text(k("haptics.keys"), Value::Bool(true)), "켬");
         assert_eq!(value_text(k("display.rotation_animation"), Value::Choice("turn")), "함께 돌기");
         assert_eq!(value_text(k("gestures.four.pinch_in"), Value::Choice("overview")), "오버뷰");
+        assert_eq!(value_text(k("workspaces.count"), Value::Number(3.0)), "3개");
+        assert_eq!(value_text(k("workspaces.start"), Value::Choice("default")), "기본 워크스페이스");
+        assert_eq!(value_text(k("keys.preset"), Value::Choice("default")), "subline 기본");
+        for key in ["workspaces.mode", "workspaces.start"] {
+            let Kind::Choice(choices) = k(key).kind else { panic!() };
+            for c in choices {
+                assert_ne!(choice_label(key, c), *c, "{key} {c} has words");
+            }
+        }
         for action in subline_config::GESTURE_ACTIONS {
-            assert_ne!(choice_label(action), *action, "{action} has words");
+            assert_ne!(choice_label("gestures.three.up", action), *action, "{action} has words");
         }
     }
 }

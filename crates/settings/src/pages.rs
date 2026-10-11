@@ -118,8 +118,11 @@ pub static PAGES: &[Page] = &[
         id: "workspaces",
         title: "워크스페이스",
         icon: "view-grid-symbolic",
-        words: "워크스페이스 이름 세션 로그인 복원",
-        groups: &[Group { title: "로그인할 때", keys: &["session.restore"] }],
+        words: "워크스페이스 이름 세션 로그인 복원 고정 쌓기 개수 기본 시작",
+        groups: &[
+            Group { title: "", keys: &["workspaces.mode", "workspaces.count", "workspaces.default"] },
+            Group { title: "로그인할 때", keys: &["workspaces.start", "session.restore"] },
+        ],
         extra: Extra::Workspaces,
     },
     Page { id: "wifi", title: "Wi-Fi", icon: "network-wireless-symbolic", words: "와이파이 무선 네트워크 인터넷", groups: &[], extra: Extra::Wifi },

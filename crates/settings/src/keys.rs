@@ -238,7 +238,7 @@ pub fn page(ui: &Ui, file: &Shared, rows: &mut HashMap<&'static str, adw::Action
 
 impl Keys {
     fn mod_name(settings: &Settings) -> &'static str {
-        knobs::choice_label(settings.choice("keys.mod")).split(' ').next().unwrap_or("Super")
+        knobs::choice_label("keys.mod", settings.choice("keys.mod")).split(' ').next().unwrap_or("Super")
     }
 
     fn show_mine(self: &Rc<Self>, settings: &Settings) {

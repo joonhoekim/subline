@@ -1,4 +1,4 @@
-//! Names for the first workspaces, shown in the overview's list, and what happens at login.
+//! How many workspaces there are, their names in the overview's list, and what happens at login.
 
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
@@ -10,9 +10,12 @@ const ROWS: usize = 9;
 
 pub fn page(file: &Shared, rows: &mut HashMap<&'static str, adw::ActionRow>) -> adw::PreferencesPage {
     let page = adw::PreferencesPage::new();
+    let index = crate::pages::find("workspaces").expect("a workspaces page");
+    let (first, rest) = PAGES[index].groups.split_first().expect("the workspaces page's groups");
+    page.add(&knobs::group(first, file, rows));
     let group = adw::PreferencesGroup::new();
     group.set_title("워크스페이스 이름");
-    group.set_description(Some("오버뷰의 워크스페이스 목록에 보인다. 위에서부터 차례대로 붙고, 비워 두면 \"워크스페이스 N\"이다."));
+    group.set_description(Some("오버뷰의 워크스페이스 목록에 보인다. 위에서부터 자리마다 붙고, 비워 두면 \"워크스페이스 N\"이다."));
     let names: Rc<RefCell<Vec<String>>> = Rc::default();
     let entries: Vec<adw::EntryRow> = (0..ROWS)
         .map(|i| {
@@ -34,7 +37,12 @@ pub fn page(file: &Shared, rows: &mut HashMap<&'static str, adw::ActionRow>) -> 
     file.listen(move |settings| {
         let mut wanted = settings.workspace_names.clone();
         wanted.resize(ROWS.max(wanted.len()), String::new());
-        for (row, name) in entries.iter().zip(&wanted) {
+        let shown = match settings.choice("workspaces.mode") {
+            "fixed" => settings.number("workspaces.count").round() as usize,
+            _ => ROWS,
+        };
+        for (i, (row, name)) in entries.iter().zip(&wanted).enumerate() {
+            row.set_visible(i < shown);
             let typing = row.root().and_then(|w| w.focus()).is_some_and(|f| f.is_ancestor(row));
             if !typing && row.text().trim() != name.trim() {
                 row.set_text(name);
@@ -45,8 +53,7 @@ pub fn page(file: &Shared, rows: &mut HashMap<&'static str, adw::ActionRow>) -> 
         names.extend(wanted.into_iter().skip(ROWS));
     });
     page.add(&group);
-    let index = crate::pages::find("workspaces").expect("a workspaces page");
-    for group in PAGES[index].groups {
+    for group in rest {
         page.add(&knobs::group(group, file, rows));
     }
     page

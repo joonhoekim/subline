@@ -100,6 +100,24 @@ pub static KNOBS: &[Knob] = &[
     flag("pointer.natural_scroll", "자연 스크롤", false, "마우스 휠·터치패드 스크롤이 화면 내용을 미는 방향으로 움직인다"),
     flag("touchpad.tap", "탭하여 클릭", true, "터치패드를 탭하면 클릭한다"),
     number("display.idle_off_min", "화면 꺼짐", 5.0, 0.0, 60.0, "분", "입력이 없으면 이만큼 뒤에 화면을 끈다. 0이면 끄지 않는다. 동영상처럼 앱이 막으면 끄지 않는다"),
+    Knob {
+        key: "workspaces.mode",
+        title: "워크스페이스 방식",
+        kind: Kind::Choice(&["fixed", "dynamic"]),
+        default: Value::Choice("fixed"),
+        unit: "",
+        about: "fixed(고정): 정한 수만큼 늘 있고 비어도 남는다. 빈 워크스페이스는 홈을 보인다. dynamic(아래로 쌓기): 창을 놓으면 아래에 새 워크스페이스가 생기고 비면 사라진다",
+    },
+    number("workspaces.count", "워크스페이스 수", 3.0, 1.0, 9.0, "개", "고정 방식에서 늘 있는 워크스페이스 수. 줄이면 없어지는 워크스페이스의 창은 마지막 워크스페이스로 간다"),
+    number("workspaces.default", "기본 워크스페이스", 2.0, 1.0, 9.0, "번째", "고정 방식에서 로그인할 때 여는 워크스페이스. 워크스페이스 수보다 크면 마지막 것이다"),
+    Knob {
+        key: "workspaces.start",
+        title: "시작 워크스페이스",
+        kind: Kind::Choice(&["default", "last"]),
+        default: Value::Choice("default"),
+        unit: "",
+        about: "고정 방식에서 로그인할 때 어디서 시작할지: default(기본 워크스페이스), last(마지막에 있던 워크스페이스). 창 배치는 어느 쪽이든 '다시 열기'를 따른다",
+    },
     flag("session.restore", "다시 열기", true, "다음 로그인 때 열려 있던 앱을 다시 열고 워크스페이스·순서·폭을 돌려준다"),
     flag("hints.handle", "하단 핸들", true, "하단 핸들을 그린다. 꺼도 하단 엣지 제스처는 동작한다"),
     flag("hints.keyboard", "키보드 힌트", true, "우측 엣지의 키보드 힌트를 그린다"),
@@ -752,6 +770,31 @@ mod tests {
         assert_eq!(edit(&out, "gestures.three.down", None).unwrap(), "version = 1\n");
         assert!(schema_json().contains("\"gestures.four.pinch_in\""));
         assert!(schema_markdown().contains("`gestures.three.left`"));
+    }
+
+    #[test]
+    fn workspace_knobs_live_beside_the_names() {
+        let s = Settings::default();
+        assert_eq!(s.choice("workspaces.mode"), "fixed");
+        assert_eq!(s.number("workspaces.count"), 3.0);
+        assert_eq!(s.number("workspaces.default"), 2.0);
+        assert_eq!(s.choice("workspaces.start"), "default");
+        let text = "version = 1\n\n[workspaces]\nnames = [\"메일\"]\nmode = \"dynamic\"\ncount = 12\n";
+        let (s, warnings) = Settings::parse(text);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert_eq!(s.choice("workspaces.mode"), "dynamic");
+        assert_eq!(s.number("workspaces.count"), 3.0);
+        assert_eq!(s.workspace_names, ["메일"]);
+        let out = edit(text, "workspaces.count", Some(Value::Number(5.0))).unwrap();
+        let out = edit(&out, "workspaces.mode", None).unwrap();
+        assert!(out.contains("names = [\"메일\"]\ncount = 5\n"), "{out}");
+        let out = edit_workspace_names(&out, &[]).unwrap();
+        assert_eq!(out, "version = 1\n\n[workspaces]\ncount = 5\n", "the knobs stay without names");
+        let out = edit(&out, "workspaces.count", None).unwrap();
+        assert_eq!(out, "version = 1\n");
+        let out = reset_knobs("[workspaces]\nnames = [\"메일\"]\nstart = \"last\"\n").unwrap();
+        assert_eq!(Settings::parse(&out).0.workspace_names, ["메일"]);
+        assert!(!out.contains("start"), "{out}");
     }
 
     #[test]
