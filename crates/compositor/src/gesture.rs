@@ -1,6 +1,7 @@
 use std::time::Instant;
 
 use subline_gesture::{Axis, Edge, EdgeOutcome, Output, TouchEvent, projected, rubber_band};
+use subline_ipc::View;
 
 use crate::{
     motion::{Motion, SETTLED_PX},
@@ -60,6 +61,13 @@ pub struct Drag {
     pub landing: isize,
 }
 
+/// Four fingers up from the ribbon or down from the overview move the camera between the two.
+#[derive(Debug, Clone, Copy)]
+pub struct ZoomSwipe {
+    from: View,
+    base: f64,
+}
+
 impl Subline {
     /// Every touch, live or replayed from a trace, enters here in device coordinates.
     pub fn on_touch(&mut self, t_us: u64, event: TouchEvent) {
@@ -90,7 +98,8 @@ impl Subline {
             }
             return;
         }
-        for output in outputs {
+        let mut outputs = outputs.into_iter().peekable();
+        while let Some(output) = outputs.next() {
             match output {
                 Output::Forward(event) if self.banner_claims(event) => self.banner_touch(t_us, event),
                 Output::Forward(event) if self.panel_claims(event) => self.panel_touch(t_us, event),
@@ -102,15 +111,30 @@ impl Subline {
                     self.seat.get_touch().unwrap().cancel(self);
                     self.shell_touch(t_us, TouchEvent::Cancel);
                 }
-                Output::SwipeBegin { axis, .. } => {
-                    tracing::debug!(?axis, fingers = ?self.recognizer.fingers(), "swipe begin");
+                Output::SwipeBegin { axis, fingers } => {
+                    tracing::debug!(?axis, fingers, slots = ?self.recognizer.fingers(), "swipe begin");
+                    let first = match outputs.peek() {
+                        Some(Output::SwipeUpdate { delta }) => *delta,
+                        _ => 0.0,
+                    };
+                    let zooms = match self.shell.view {
+                        View::Ribbon => first < 0.0 && self.has_windows(),
+                        View::Overview => first > 0.0,
+                        View::Home => false,
+                    };
+                    if fingers >= 4 && axis == Axis::Vertical && zooms {
+                        self.zoom_swipe = Some(ZoomSwipe { from: self.shell.view, base: self.camera.zoom(Instant::now()) });
+                        continue;
+                    }
                     let now = Instant::now();
                     let motion = self.motion_mut(axis);
                     let base = motion.value(now);
                     *motion = Motion::Drag { offset: base };
                     self.drag = Some(Drag { axis, base, past_commit: false, landing: 0 });
                 }
+                Output::SwipeUpdate { delta } if self.zoom_swipe.is_some() => self.zoom_swipe_update(delta),
                 Output::SwipeUpdate { delta } => self.swipe_update(delta),
+                Output::SwipeEnd { delta, velocity } if self.zoom_swipe.is_some() => self.zoom_swipe_end(delta, velocity),
                 Output::SwipeEnd { delta, velocity } => self.swipe_end(delta, velocity),
                 Output::EdgeBegin { edge, along } => {
                     self.edge = Some((edge, 0.0));
@@ -136,7 +160,7 @@ impl Subline {
                 Output::EdgeChange(_) => self.haptic("tick"),
                 Output::EdgeEnd { outcome } => {
                     let Some((edge, _)) = self.edge.take() else { continue };
-                    self.camera.release(Instant::now(), self.recognizer.config.spring_omega);
+                    self.camera.release(0.0, Instant::now(), self.recognizer.config.spring_omega);
                     self.edge_outcome(outcome);
                     self.emit(subline_ipc::Event::EdgeEnded {
                         edge: match edge {
@@ -206,6 +230,41 @@ impl Subline {
             committed,
         });
         self.relayout();
+    }
+
+    /// The window's lower edge stays under the fingers: zoom about the center moves it by half
+    /// the screen height per unit.
+    fn zoom_swipe_at(&self, delta: f64) -> f64 {
+        let Some(swipe) = self.zoom_swipe else { return 1.0 };
+        let zoom = swipe.base + 2.0 * delta;
+        let span = 1.0 - crate::render::OVERVIEW_ZOOM;
+        let over = zoom - zoom.clamp(crate::render::OVERVIEW_ZOOM, 1.0);
+        zoom - over + rubber_band(over, span * 0.1)
+    }
+
+    fn zoom_swipe_update(&mut self, delta: f64) {
+        self.camera.drag(self.zoom_swipe_at(delta), 1.0);
+    }
+
+    fn zoom_swipe_end(&mut self, delta: f64, velocity: f64) {
+        let config = &self.recognizer.config;
+        let (omega, fraction, decel) = (config.spring_omega, config.commit_fraction, config.projection_decel_s);
+        let Some(swipe) = self.zoom_swipe else { return };
+        let projected = swipe.base + 2.0 * projected(delta, velocity, decel);
+        let span = 1.0 - crate::render::OVERVIEW_ZOOM;
+        let passed = match swipe.from {
+            View::Overview => (projected - crate::render::OVERVIEW_ZOOM) / span,
+            _ => (1.0 - projected) / span,
+        };
+        let committed = passed > fraction;
+        let view = match (swipe.from, committed) {
+            (View::Overview, true) | (View::Ribbon, false) => View::Ribbon,
+            _ => View::Overview,
+        };
+        self.zoom_swipe = None;
+        self.camera.release(2.0 * velocity, Instant::now(), omega);
+        tracing::debug!(delta, velocity, projected, committed, ?view, "zoom swipe end");
+        self.set_view(view);
     }
 
     fn step(&self, axis: Axis, px: f64) -> (f64, bool) {

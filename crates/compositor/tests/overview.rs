@@ -226,3 +226,81 @@ fn a_workspace_swipe_shows_no_close_button_to_press() {
     assert_eq!(apps(&compositor).len(), 4);
     assert!(windows.iter().chain([&other]).all(|w| !w.closed.load(Ordering::Relaxed)));
 }
+
+type Events = Vec<(u64, u32, &'static str, (f64, f64))>;
+
+/// Four fingers landing together at `from`, moving to `to` over `ms`, then held there for `hold_ms`.
+fn four_fingers(t0: u64, from: (f64, f64), to: (f64, f64), ms: u64, hold_ms: u64) -> Events {
+    let offsets = [-0.15, -0.05, 0.05, 0.15];
+    let at = |s: usize, f: f64| (from.0 + offsets[s] + (to.0 - from.0) * f, from.1 + (to.1 - from.1) * f);
+    let mut events: Events = (0..4).map(|s| (t0 + s as u64 * 8_000, s as u32, "down", at(s, 0.0))).collect();
+    let steps = ms / 8;
+    for i in 1..=steps + hold_ms / 8 {
+        let f = i.min(steps) as f64 / steps as f64;
+        events.extend((0..4).map(|s| (t0 + 100_000 + i * 8_000, s as u32, "motion", at(s, f))));
+    }
+    events
+}
+
+fn lift(events: &Events) -> Events {
+    let t = events.last().unwrap().0 + 8_000;
+    (0..4).map(|s| (t, s, "up", (0.0, 0.0))).collect()
+}
+
+fn swipe(compositor: &Compositor, events: Events) {
+    compositor.replay_events(&events);
+    compositor.replay_events(&lift(&events));
+}
+
+#[test]
+fn four_fingers_up_zoom_out_to_the_overview_and_down_back() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let w = TestWindow::open(&compositor.wayland, "test.a", 0xff808080);
+    wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    compositor.wait_still();
+    let side = (20, 476);
+    assert_eq!(compositor.screenshot().pixel(side), [0x80; 3], "the window fills the screen");
+
+    // A tenth of the height up: the window's lower edge follows to zoom 0.8.
+    let short = four_fingers(0, (0.5, 0.7), (0.5, 0.6), 96, 160);
+    compositor.replay_events(&short);
+    assert_ne!(compositor.screenshot().pixel(side), [0x80; 3], "the window shrinks under the fingers");
+    assert_eq!(compositor.state().view, View::Ribbon);
+    compositor.replay_events(&lift(&short));
+    let state = compositor.state();
+    assert_eq!(state.view, View::Ribbon, "a short, slow swipe springs back");
+    assert!(state.animating);
+    compositor.wait_still();
+    assert_eq!(compositor.screenshot().pixel(side), [0x80; 3]);
+
+    swipe(&compositor, four_fingers(1_000_000, (0.5, 0.7), (0.5, 0.4), 160, 0));
+    let state = compositor.state();
+    assert_eq!((state.view, state.dock), (View::Overview, true), "a long swipe up opens the overview");
+    compositor.wait_still();
+
+    swipe(&compositor, four_fingers(2_000_000, (0.5, 0.3), (0.5, 0.35), 96, 160));
+    assert_eq!(compositor.state().view, View::Overview, "a short swipe down stays");
+    compositor.wait_still();
+
+    swipe(&compositor, four_fingers(3_000_000, (0.5, 0.3), (0.5, 0.6), 160, 0));
+    let state = compositor.state();
+    assert_eq!((state.view, state.active_workspace), (View::Ribbon, 0), "a long swipe down closes it");
+}
+
+#[test]
+fn four_fingers_sideways_and_down_keep_moving_the_ribbon() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let _windows = three_columns(&compositor);
+    compositor.wait_still();
+
+    swipe(&compositor, four_fingers(0, (0.4, 0.5), (0.8, 0.5), 160, 0));
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.b"), "right: the previous column");
+    compositor.wait_still();
+
+    compositor.action(Action::FocusWorkspaceDown);
+    compositor.wait_still();
+    assert_eq!(compositor.active_workspace(), 1);
+    swipe(&compositor, four_fingers(1_000_000, (0.5, 0.3), (0.5, 0.7), 160, 0));
+    let state = compositor.state();
+    assert_eq!((state.view, state.active_workspace), (View::Ribbon, 0), "down: the workspace above");
+}

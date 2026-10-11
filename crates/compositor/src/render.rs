@@ -68,10 +68,11 @@ impl Camera {
         self.motion = (Motion::Drag { offset: zoom - self.target.0 }, Motion::Drag { offset: presence - self.target.1 });
     }
 
-    pub fn release(&mut self, now: Instant, omega: f64) {
-        for m in [&mut self.motion.0, &mut self.motion.1] {
+    /// `zoom_velocity` carries the fingers' speed into the zoom's spring.
+    pub fn release(&mut self, zoom_velocity: f64, now: Instant, omega: f64) {
+        for (m, velocity) in [(&mut self.motion.0, zoom_velocity), (&mut self.motion.1, 0.0)] {
             if matches!(m, Motion::Drag { .. }) {
-                m.release(0.0, now, omega);
+                m.release(velocity, now, omega);
             }
         }
     }
