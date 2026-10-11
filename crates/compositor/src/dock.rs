@@ -244,6 +244,9 @@ impl Subline {
         };
         let view = self.view()?;
         let items = self.dock_items();
+        if items.is_empty() {
+            return None;
+        }
         let n = items.len() as i32;
         let pinned = items.iter().filter(|i| i.pinned).count() as i32;
         let separated = pinned > 0 && pinned < n;

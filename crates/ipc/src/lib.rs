@@ -17,6 +17,8 @@ pub enum Request {
     State,
     Bindings,
     Action(Action),
+    /// Goes to workspace `n`, counted from 1, as `workspace:<n>` bound to a key does.
+    Workspace(usize),
     Screenshot { path: PathBuf },
     Replay { path: PathBuf },
     EventStream,
@@ -229,6 +231,7 @@ mod tests {
     fn wire_format_is_stable() {
         assert_eq!(serde_json::to_string(&Request::Action(Action::FocusColumnLeft)).unwrap(), r#"{"action":"focus-column-left"}"#);
         assert_eq!(serde_json::to_string(&Request::State).unwrap(), r#""state""#);
+        assert_eq!(serde_json::to_string(&Request::Workspace(3)).unwrap(), r#"{"workspace":3}"#);
         let reply: Reply = Ok(Response::Handled);
         assert_eq!(serde_json::to_string(&reply).unwrap(), r#"{"Ok":"handled"}"#);
     }

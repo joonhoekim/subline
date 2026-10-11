@@ -171,7 +171,8 @@ impl XdgShellHandler for Subline {
     }
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
-        let first = !self.has_windows();
+        // An empty fixed workspace is home as much as having no windows at all is.
+        let first = !self.has_windows() || (self.ribbon.fixed().is_some() && self.ribbon.active_is_empty());
         let window = Window::new_wayland_window(surface);
         self.launch_window_added(window_id(&window), first);
         self.ribbon.add_window(window, ColumnWidth::Full);

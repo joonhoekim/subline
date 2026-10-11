@@ -1,6 +1,6 @@
 use subline_ipc::{Request, Response, Socket};
 
-const USAGE: &str = "usage: subline msg version|state|bindings|events|screenshot <file.png>|replay <trace.jsonl>|action <name>
+const USAGE: &str = "usage: subline msg version|state|bindings|events|screenshot <file.png>|replay <trace.jsonl>|action <name>|workspace <n>
   actions: focus-column-left focus-column-right focus-workspace-up focus-workspace-down
            move-column-left move-column-right move-column-to-workspace-up move-column-to-workspace-down
            cycle-column-width widen-column narrow-column close-window toggle-dock home overview control-center notifications toggle-keyboard";
@@ -13,6 +13,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         [cmd] if cmd == "events" => Request::EventStream,
         [cmd, path] if cmd == "screenshot" => Request::Screenshot { path: std::path::absolute(path)? },
         [cmd, path] if cmd == "replay" => Request::Replay { path: std::path::absolute(path)? },
+        [cmd, n] if cmd == "workspace" => Request::Workspace(n.parse()?),
         [cmd, name] if cmd == "action" => Request::Action(serde_json::from_value(name.as_str().into())?),
         _ => return Err(USAGE.into()),
     };

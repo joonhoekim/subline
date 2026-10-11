@@ -126,6 +126,11 @@ impl Subline {
                 self.perform(action);
                 Ok(Response::Handled)
             }
+            Request::Workspace(0) => Err("workspaces count from 1".into()),
+            Request::Workspace(n) => {
+                self.perform_bound(crate::action::Bound::Workspace(n));
+                Ok(Response::Handled)
+            }
             Request::Screenshot { path } => self.screenshot(&path).map(|()| Response::Handled),
             Request::Replay { path } => {
                 let trace = subline_gesture::Trace::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;

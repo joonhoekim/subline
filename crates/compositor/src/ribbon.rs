@@ -131,9 +131,19 @@ impl<W: PartialEq> Ribbon<W> {
             return;
         };
         if self.workspaces.len() > count {
-            let moved: Vec<Column<W>> = self.workspaces.drain(count..).flat_map(|ws| ws.columns).collect();
+            let mut at = self.workspaces[count - 1].columns.len();
+            let (mut moved, mut focus) = (Vec::new(), None);
+            for (i, ws) in self.workspaces.drain(count..).enumerate() {
+                if count + i == self.active && !ws.columns.is_empty() {
+                    focus = Some(at + ws.active);
+                }
+                at += ws.columns.len();
+                moved.extend(ws.columns);
+            }
             let last = &mut self.workspaces[count - 1];
-            if last.columns.is_empty() {
+            if let Some(focus) = focus {
+                last.active = focus;
+            } else if last.columns.is_empty() {
                 last.active = 0;
             }
             last.columns.extend(moved);
@@ -582,7 +592,7 @@ mod tests {
         assert_eq!(r.workspaces().len(), 2);
         assert_eq!(order(&r, 1), [2, 3, 4, 5]);
         assert_eq!(r.active_workspace(), 1);
-        assert_eq!(r.active_window(), Some(&2), "the last one's own focus stays");
+        assert_eq!(r.active_window(), Some(&5), "the focused window keeps the focus");
         r.set_fixed(Some(3));
         assert_eq!(r.workspaces().len(), 3);
         assert!(r.workspaces()[2].columns().is_empty());
