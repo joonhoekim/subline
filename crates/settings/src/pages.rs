@@ -17,6 +17,7 @@ pub enum Extra {
     Bluetooth,
     Sound,
     Power,
+    DateTime,
     System,
     About,
 }
@@ -107,7 +108,15 @@ pub static PAGES: &[Page] = &[
         groups: &[Group { title: "화면 꺼짐", keys: &["display.idle_off_min"] }],
         extra: Extra::Power,
     },
-    Page { id: "system", title: "시스템", icon: "preferences-system-symbolic", words: "날짜 시간 사용자", groups: &[], extra: Extra::System },
+    Page {
+        id: "datetime",
+        title: "날짜와 시간",
+        icon: "preferences-system-time-symbolic",
+        words: "시계 시간대 타임존 NTP 자동 인터넷 시간",
+        groups: &[],
+        extra: Extra::DateTime,
+    },
+    Page { id: "system", title: "시스템", icon: "preferences-system-symbolic", words: "사용자", groups: &[], extra: Extra::System },
     Page { id: "about", title: "정보", icon: "help-about-symbolic", words: "버전 설정 파일 config.toml 기본값 되돌리기 초기화 항목", groups: &[], extra: Extra::About },
 ];
 

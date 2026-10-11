@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 adw = { version = "0.9", package = "libadwaita", features = ["v1_5"] }
 gtk = { version = "0.11", package = "gtk4", features = ["v4_12"] }
+glib = { version = "0.22", features = ["v2_68"] }
 subline-config = { path = "../config" }
 subline-ipc = { path = "../ipc" }
 zbus = "5"

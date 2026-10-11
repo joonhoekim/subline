@@ -7,6 +7,7 @@
 mod about;
 mod bluetooth;
 mod bus;
+mod datetime;
 mod file;
 mod keys;
 mod knobs;

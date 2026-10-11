@@ -8,7 +8,7 @@ use adw::prelude::*;
 use gtk::glib;
 
 use crate::{
-    about, bluetooth,
+    about, bluetooth, datetime,
     file::{File, Shared, default_path},
     keys, knobs,
     pages::{Extra, PAGES},
@@ -36,6 +36,7 @@ fn body(extra_page: &crate::pages::Page, ui: &Ui, file: &Shared, rows: &mut Hash
         Extra::Wifi => wifi::page(ui),
         Extra::Bluetooth => bluetooth::page(ui),
         Extra::Sound => sound::page(),
+        Extra::DateTime => datetime::page(ui),
         Extra::Power => power::page(ui, file, rows),
         Extra::System => system::page(),
         Extra::About => about::page(ui, file),
