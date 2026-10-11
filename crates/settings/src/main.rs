@@ -5,6 +5,8 @@
 //! (Wi-Fi, Bluetooth, sound, power, date and time, the user) have pages of their own.
 
 mod about;
+mod apps;
+mod autostart;
 mod bluetooth;
 mod bus;
 mod datetime;
