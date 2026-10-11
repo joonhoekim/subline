@@ -94,15 +94,18 @@ pub struct Placement {
     pub height: i32,
 }
 
+/// Dynamic workspaces stack downward with an empty one kept at the bottom and emptied ones
+/// dropped when left; `fixed` keeps exactly that many, empty or not.
 #[derive(Debug)]
 pub struct Ribbon<W> {
     workspaces: Vec<Workspace<W>>,
     active: usize,
+    fixed: Option<usize>,
 }
 
 impl<W> Default for Ribbon<W> {
     fn default() -> Self {
-        Self { workspaces: vec![Workspace::default()], active: 0 }
+        Self { workspaces: vec![Workspace::default()], active: 0, fixed: None }
     }
 }
 
@@ -113,6 +116,34 @@ impl<W: PartialEq> Ribbon<W> {
 
     pub fn active_workspace(&self) -> usize {
         self.active
+    }
+
+    pub fn fixed(&self) -> Option<usize> {
+        self.fixed
+    }
+
+    /// `Some(count)` keeps that many workspaces: those past it give their windows to the last
+    /// one kept, in order, and missing ones are added empty. `None` goes back to stacking.
+    pub fn set_fixed(&mut self, count: Option<usize>) {
+        self.fixed = count.map(|n| n.max(1));
+        let Some(count) = self.fixed else {
+            self.normalize();
+            return;
+        };
+        if self.workspaces.len() > count {
+            let moved: Vec<Column<W>> = self.workspaces.drain(count..).flat_map(|ws| ws.columns).collect();
+            let last = &mut self.workspaces[count - 1];
+            if last.columns.is_empty() {
+                last.active = 0;
+            }
+            last.columns.extend(moved);
+            self.active = self.active.min(count - 1);
+        }
+        self.workspaces.resize_with(count, Workspace::default);
+    }
+
+    pub fn active_is_empty(&self) -> bool {
+        self.workspaces[self.active].columns.is_empty()
     }
 
     pub fn active_window(&self) -> Option<&W> {
@@ -139,9 +170,9 @@ impl<W: PartialEq> Ribbon<W> {
         W: Clone,
     {
         self.remove_window(window);
-        // The empty one at the bottom stays at the bottom.
+        // The empty one at the bottom stays at the bottom; fixed ones end at the last.
         let workspace = workspace.min(self.workspaces.len() - 1);
-        if new && !self.workspaces[workspace].columns.is_empty() {
+        if new && self.fixed.is_none() && !self.workspaces[workspace].columns.is_empty() {
             self.workspaces.insert(workspace, Workspace::default());
             if self.active >= workspace {
                 self.active += 1;
@@ -309,6 +340,9 @@ impl<W: PartialEq> Ribbon<W> {
     }
 
     fn normalize(&mut self) {
+        if self.fixed.is_some() {
+            return;
+        }
         let last = self.workspaces.len() - 1;
         let keep: Vec<bool> = (0..=last)
             .map(|i| !self.workspaces[i].columns.is_empty() || i == self.active || i == last)
@@ -495,5 +529,100 @@ mod tests {
         assert!(r.focus_workspace_at(0));
         assert_eq!(order(&r, 0), [1, 2]);
         assert!(!r.focus_workspace_at(9));
+    }
+
+    fn fixed(count: usize) -> Ribbon<u32> {
+        let mut r = Ribbon::default();
+        r.set_fixed(Some(count));
+        r
+    }
+
+    #[test]
+    fn fixed_workspaces_are_kept_empty() {
+        let mut r = fixed(3);
+        assert_eq!(r.workspaces().len(), 3);
+        assert!(r.focus_workspace_at(1));
+        r.add_window(1, ColumnWidth::Full);
+        assert_eq!(r.workspaces().len(), 3, "no empty one is added below");
+        r.remove_window(&1);
+        assert!(r.focus_workspace(-1));
+        assert_eq!(r.workspaces().len(), 3, "an emptied one is not dropped when left");
+        assert!(r.active_is_empty());
+        assert!(r.focus_workspace_at(2));
+        assert_eq!(r.active_workspace(), 2);
+    }
+
+    #[test]
+    fn fixed_workspaces_end() {
+        let mut r = fixed(3);
+        assert!(!r.focus_workspace(-1));
+        assert!(!r.has_neighbor_workspace(-1));
+        r.add_window(1, ColumnWidth::Full);
+        assert!(!r.move_column_to_workspace(-1), "nothing above the first");
+        r.focus_workspace_at(2);
+        assert!(!r.focus_workspace(1));
+        assert!(!r.has_neighbor_workspace(1));
+        r.add_window(2, ColumnWidth::Full);
+        assert!(!r.move_column_to_workspace(1), "nothing below the last");
+        assert!(r.move_column_to_workspace(-1));
+        assert_eq!(r.active_workspace(), 1);
+        assert_eq!(r.workspaces().len(), 3);
+        assert!(r.workspaces()[2].columns().is_empty());
+    }
+
+    #[test]
+    fn fewer_fixed_workspaces_give_their_windows_to_the_last() {
+        let mut r = fixed(4);
+        r.add_window(1, ColumnWidth::Full);
+        for (ws, w) in [(1, 2), (2, 3), (2, 4), (3, 5)] {
+            r.focus_workspace_at(ws);
+            r.add_window(w, ColumnWidth::Full);
+        }
+        r.set_fixed(Some(2));
+        assert_eq!(r.workspaces().len(), 2);
+        assert_eq!(order(&r, 1), [2, 3, 4, 5]);
+        assert_eq!(r.active_workspace(), 1);
+        assert_eq!(r.active_window(), Some(&2), "the last one's own focus stays");
+        r.set_fixed(Some(3));
+        assert_eq!(r.workspaces().len(), 3);
+        assert!(r.workspaces()[2].columns().is_empty());
+    }
+
+    #[test]
+    fn switching_between_fixed_and_stacking() {
+        let mut r = fixed(3);
+        r.focus_workspace_at(2);
+        r.add_window(1, ColumnWidth::Full);
+        r.focus_workspace_at(0);
+        r.set_fixed(None);
+        assert_eq!(r.workspaces().len(), 3, "the current empty one stays until left");
+        r.focus_workspace(1);
+        assert_eq!(r.workspaces().len(), 2);
+        assert_eq!(order(&r, 0), [1]);
+        assert!(r.workspaces()[1].columns().is_empty());
+        r.focus_workspace(1);
+        r.add_window(2, ColumnWidth::Full);
+        r.focus_workspace(1);
+        r.add_window(3, ColumnWidth::Full);
+        assert_eq!(r.workspaces().len(), 4);
+        r.set_fixed(Some(2));
+        assert_eq!(r.workspaces().len(), 2);
+        assert_eq!(order(&r, 1), [2, 3]);
+        assert_eq!(r.active_workspace(), 1);
+        let mut r = ribbon(&[1]);
+        r.set_fixed(Some(3));
+        assert_eq!(r.workspaces().len(), 3, "padded");
+    }
+
+    #[test]
+    fn fixed_places_keep_their_index() {
+        let mut r = fixed(3);
+        r.add_window(1, ColumnWidth::Full);
+        r.place(&1, 2, 0, ColumnWidth::Half, true);
+        assert_eq!(r.workspaces().len(), 3);
+        assert_eq!(order(&r, 2), [1]);
+        r.add_window(2, ColumnWidth::Full);
+        r.place(&2, 7, 5, ColumnWidth::Full, true);
+        assert_eq!(order(&r, 2), [1, 2], "past the last: the last, at its end");
     }
 }
