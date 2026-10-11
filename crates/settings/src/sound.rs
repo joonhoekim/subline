@@ -253,7 +253,8 @@ fn wpctl(args: Vec<String>) {
 }
 
 /// A volume slider that sets the volume of whichever node it is given, at most every 60 ms
-/// while dragged, and does not follow the graph while a finger is on it.
+/// while dragged, and does not follow the graph while a finger is on it. Its widgets hold it
+/// weakly, so an app's row goes away with the app.
 struct Slider {
     scale: gtk::Scale,
     mute: gtk::Button,
@@ -297,8 +298,9 @@ impl Slider {
             filling: Cell::new(false),
         });
         {
-            let me = this.clone();
+            let weak = Rc::downgrade(&this);
             this.scale.connect_value_changed(move |scale| {
+                let Some(me) = weak.upgrade() else { return };
                 me.label.set_text(&percent(scale.value()));
                 me.mute.set_icon_name(volume_icon(scale.value(), me.muted.get(), me.kind));
                 if me.filling.get() {
@@ -310,8 +312,9 @@ impl Slider {
             });
         }
         {
-            let me = this.clone();
+            let weak = Rc::downgrade(&this);
             this.mute.connect_clicked(move |_| {
+                let Some(me) = weak.upgrade() else { return };
                 let Some(id) = me.target.get() else { return };
                 let mute = !me.muted.get();
                 me.muted.set(mute);

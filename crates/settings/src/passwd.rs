@@ -57,11 +57,13 @@ fn reason(text: &str) -> String {
         .to_owned()
 }
 
-fn classify(output: &str, success: bool) -> Outcome {
+/// How a run that ended by itself went; `answered_new` tells a refused current password from a
+/// failure after the new one was given, which passwd reports with the same words.
+fn classify(output: &str, success: bool, answered_new: bool) -> Outcome {
     let lower = output.to_lowercase();
     if success {
         Outcome::Changed
-    } else if lower.contains("authentication token manipulation error") || lower.contains("authentication failure") {
+    } else if !answered_new && (lower.contains("authentication token manipulation error") || lower.contains("authentication failure")) {
         Outcome::WrongCurrent
     } else if lower.contains("bad password") || lower.contains("maximum number of retries") {
         Outcome::Rejected(reason(output))
@@ -160,7 +162,7 @@ fn run(program: &[&str], current: &str, new: &str) -> std::io::Result<Outcome> {
         let _ = child.kill();
     }
     let status = child.wait()?;
-    Ok(outcome.unwrap_or_else(|| classify(&output, status.success())))
+    Ok(outcome.unwrap_or_else(|| classify(&output, status.success(), asked_new)))
 }
 
 #[cfg(test)]
@@ -212,9 +214,11 @@ echo 'passwd: password updated successfully'
 
     #[test]
     fn outcomes_from_output() {
-        assert_eq!(classify("passwd: password updated successfully", true), Outcome::Changed);
-        assert_eq!(classify("passwd: Authentication token manipulation error\npasswd: password unchanged", false), Outcome::WrongCurrent);
-        assert_eq!(classify("passwd: Have exhausted maximum number of retries for service\n", false), Outcome::Rejected("Have exhausted maximum number of retries for service".into()));
-        assert!(matches!(classify("something odd", false), Outcome::Failed(_)));
+        assert_eq!(classify("passwd: password updated successfully", true, true), Outcome::Changed);
+        let refused = "passwd: Authentication token manipulation error\npasswd: password unchanged";
+        assert_eq!(classify(refused, false, false), Outcome::WrongCurrent);
+        assert_eq!(classify(refused, false, true), Outcome::Failed("password unchanged".into()));
+        assert_eq!(classify("passwd: Have exhausted maximum number of retries for service\n", false, true), Outcome::Rejected("Have exhausted maximum number of retries for service".into()));
+        assert!(matches!(classify("something odd", false, true), Outcome::Failed(_)));
     }
 }
