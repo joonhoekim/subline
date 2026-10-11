@@ -12,7 +12,10 @@ use adw::prelude::*;
 use gtk::glib;
 use zbus::Connection;
 
-use crate::{bus, ui::Ui};
+use crate::{
+    bus,
+    ui::{Choice, Ui},
+};
 
 const TIMEDATE: &str = "org.freedesktop.timedate1";
 const TIMEDATE_PATH: &str = "/org/freedesktop/timedate1";
@@ -250,11 +253,7 @@ impl Page {
     fn set_ntp(self: &Rc<Self>, on: bool) {
         let me = self.clone();
         glib::spawn_future_local(async move {
-            let result = match bus::proxy(&me.bus, TIMEDATE, TIMEDATE_PATH, TIMEDATE).await {
-                Ok(p) => p.call_method("SetNTP", &(on, true)).await.map(|_| ()),
-                Err(e) => Err(e),
-            };
-            if let Err(err) = result {
+            if let Err(err) = bus::call_auth(&me.bus, TIMEDATE, TIMEDATE_PATH, TIMEDATE, "SetNTP", &(on, true)).await {
                 me.ui.toast(&format!("자동 맞추기를 바꾸지 못했다: {}", bus::error_name(&err)));
             }
             me.refresh().await;
@@ -282,84 +281,38 @@ impl Page {
                 self.ui.toast("시간대 목록을 읽지 못했다");
                 return;
             }
-            let dialog = adw::Dialog::new();
-            dialog.set_title("시간대");
-            dialog.set_content_width(520);
-            dialog.set_content_height(640);
-            let entry = gtk::SearchEntry::new();
-            entry.set_placeholder_text(Some("도시나 나라 찾기"));
-            entry.set_hexpand(true);
-            let list = gtk::ListBox::new();
-            list.add_css_class("boxed-list");
-            list.set_selection_mode(gtk::SelectionMode::None);
-            list.set_valign(gtk::Align::Start);
             let current = self.timezone.borrow().clone();
-            let mut rows = Vec::new();
-            for z in zones.iter() {
-                let row = adw::ActionRow::new();
-                row.set_use_markup(false);
-                row.set_title(&z.city);
-                row.set_subtitle(&z.place);
-                row.set_activatable(true);
-                if let Some(now) = zone_now(&z.id) {
-                    let label = gtk::Label::new(Some(&format!("{} {}", now.format("%H:%M").map(|s| s.to_string()).unwrap_or_default(), offset_text(now.utc_offset().as_seconds()))));
-                    label.add_css_class("dim-label");
-                    label.add_css_class("numeric");
-                    row.add_suffix(&label);
-                }
-                if z.id == current {
-                    row.add_suffix(&gtk::Image::from_icon_name("object-select-symbolic"));
-                }
-                list.append(&row);
-                rows.push(row);
-            }
-            let rows = Rc::new(rows);
-            {
-                let (zones, rows) = (zones.clone(), rows.clone());
-                entry.connect_search_changed(move |entry| {
-                    let query = entry.text();
-                    if query.trim().is_empty() {
-                        rows.iter().for_each(|r| r.set_visible(true));
-                        return;
+            let rows = zones
+                .iter()
+                .map(|z| {
+                    let row = adw::ActionRow::new();
+                    row.set_use_markup(false);
+                    row.set_title(&z.city);
+                    row.set_subtitle(&z.place);
+                    if let Some(now) = zone_now(&z.id) {
+                        let label = gtk::Label::new(Some(&format!("{} {}", now.format("%H:%M").map(|s| s.to_string()).unwrap_or_default(), offset_text(now.utc_offset().as_seconds()))));
+                        label.add_css_class("dim-label");
+                        label.add_css_class("numeric");
+                        row.add_suffix(&label);
                     }
-                    let hits = search(&zones, &query);
-                    rows.iter().for_each(|r| r.set_visible(false));
-                    for i in hits {
-                        rows[i].set_visible(true);
+                    if z.id == current {
+                        row.add_suffix(&gtk::Image::from_icon_name("object-select-symbolic"));
                     }
-                });
-            }
+                    row
+                })
+                .collect();
+            let all = zones.clone();
+            let choice = Choice {
+                title: "시간대",
+                placeholder: "도시나 나라 찾기",
+                rows,
+                filter: Box::new(move |query| search(&all, query)),
+                current: zones.iter().position(|z| z.id == current),
+            };
+            if let Some(z) = self.ui.choose(choice).await.and_then(|i| zones.get(i))
+                && z.id != current
             {
-                let (me, zones, dialog) = (self.clone(), zones.clone(), dialog.clone());
-                list.connect_row_activated(move |_, row| {
-                    let Some(z) = usize::try_from(row.index()).ok().and_then(|i| zones.get(i)) else { return };
-                    dialog.close();
-                    me.set_zone(z.id.clone());
-                });
-            }
-            let clamp = adw::Clamp::new();
-            clamp.set_child(Some(&list));
-            clamp.set_margin_top(12);
-            clamp.set_margin_bottom(12);
-            clamp.set_margin_start(12);
-            clamp.set_margin_end(12);
-            let scroll = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(&clamp).vexpand(true).build();
-            let view = adw::ToolbarView::new();
-            view.add_top_bar(&adw::HeaderBar::new());
-            let bar = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-            bar.set_margin_start(12);
-            bar.set_margin_end(12);
-            bar.set_margin_bottom(6);
-            bar.append(&entry);
-            view.add_top_bar(&bar);
-            view.set_content(Some(&scroll));
-            dialog.set_child(Some(&view));
-            self.ui.present(&dialog);
-            if let Some(i) = zones.iter().position(|z| z.id == current) {
-                let row = rows[i].clone();
-                glib::idle_add_local_once(move || {
-                    row.grab_focus();
-                });
+                self.set_zone(z.id.clone());
             }
         });
     }
@@ -367,11 +320,7 @@ impl Page {
     fn set_zone(self: &Rc<Self>, zone: String) {
         let me = self.clone();
         glib::spawn_future_local(async move {
-            let result = match bus::proxy(&me.bus, TIMEDATE, TIMEDATE_PATH, TIMEDATE).await {
-                Ok(p) => p.call_method("SetTimezone", &(zone.as_str(), true)).await.map(|_| ()),
-                Err(e) => Err(e),
-            };
-            if let Err(err) = result {
+            if let Err(err) = bus::call_auth(&me.bus, TIMEDATE, TIMEDATE_PATH, TIMEDATE, "SetTimezone", &(zone.as_str(), true)).await {
                 me.ui.toast(&format!("시간대를 바꾸지 못했다: {}", bus::error_name(&err)));
             }
             me.refresh().await;
@@ -415,11 +364,7 @@ impl Page {
             let day = calendar.date();
             let Ok(chosen) = glib::DateTime::new(&tz, day.year(), day.month(), day.day_of_month(), hour.value() as i32, minute.value() as i32, 0.0) else { return };
             let usec = chosen.to_unix() * 1_000_000;
-            let result = match bus::proxy(&self.bus, TIMEDATE, TIMEDATE_PATH, TIMEDATE).await {
-                Ok(p) => p.call_method("SetTime", &(usec, false, true)).await.map(|_| ()),
-                Err(e) => Err(e),
-            };
-            if let Err(err) = result {
+            if let Err(err) = bus::call_auth(&self.bus, TIMEDATE, TIMEDATE_PATH, TIMEDATE, "SetTime", &(usec, false, true)).await {
                 self.ui.toast(&format!("시간을 맞추지 못했다: {}", bus::error_name(&err)));
             }
             self.refresh().await;

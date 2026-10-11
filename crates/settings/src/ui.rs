@@ -48,6 +48,92 @@ impl Ui {
     }
 }
 
+/// A long list to choose one of, with a search field over it.
+pub struct Choice {
+    pub title: &'static str,
+    pub placeholder: &'static str,
+    pub rows: Vec<adw::ActionRow>,
+    /// The rows a query shows, in no particular order.
+    pub filter: Box<dyn Fn(&str) -> Vec<usize>>,
+    /// The row to scroll to, else the first.
+    pub current: Option<usize>,
+}
+
+impl Ui {
+    /// Shows the list; the index of the row tapped, or `None` when closed.
+    pub async fn choose(&self, choice: Choice) -> Option<usize> {
+        let dialog = adw::Dialog::new();
+        dialog.set_title(choice.title);
+        dialog.set_content_width(520);
+        dialog.set_content_height(640);
+        let entry = gtk::SearchEntry::new();
+        entry.set_placeholder_text(Some(choice.placeholder));
+        entry.set_hexpand(true);
+        let list = gtk::ListBox::new();
+        list.add_css_class("boxed-list");
+        list.set_selection_mode(gtk::SelectionMode::None);
+        list.set_valign(gtk::Align::Start);
+        for row in &choice.rows {
+            row.set_activatable(true);
+            list.append(row);
+        }
+        let rows = std::rc::Rc::new(choice.rows);
+        {
+            let rows = rows.clone();
+            let filter = choice.filter;
+            entry.connect_search_changed(move |entry| {
+                let query = entry.text();
+                if query.trim().is_empty() {
+                    rows.iter().for_each(|r| r.set_visible(true));
+                    return;
+                }
+                rows.iter().for_each(|r| r.set_visible(false));
+                for i in filter(&query) {
+                    if let Some(r) = rows.get(i) {
+                        r.set_visible(true);
+                    }
+                }
+            });
+        }
+        let (tx, rx) = async_channel::bounded::<Option<usize>>(1);
+        {
+            let (tx, dialog) = (tx.clone(), dialog.clone());
+            list.connect_row_activated(move |_, row| {
+                let _ = tx.try_send(usize::try_from(row.index()).ok());
+                dialog.close();
+            });
+        }
+        dialog.connect_closed(move |_| {
+            let _ = tx.try_send(None);
+        });
+        let clamp = adw::Clamp::new();
+        clamp.set_child(Some(&list));
+        clamp.set_margin_top(12);
+        clamp.set_margin_bottom(12);
+        clamp.set_margin_start(12);
+        clamp.set_margin_end(12);
+        let scroll = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(&clamp).vexpand(true).build();
+        let view = adw::ToolbarView::new();
+        view.add_top_bar(&adw::HeaderBar::new());
+        let bar = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        bar.set_margin_start(12);
+        bar.set_margin_end(12);
+        bar.set_margin_bottom(6);
+        bar.append(&entry);
+        view.add_top_bar(&bar);
+        view.set_content(Some(&scroll));
+        dialog.set_child(Some(&view));
+        self.present(&dialog);
+        // Focusing the row, not the search, keeps the on-screen keyboard down.
+        if let Some(row) = rows.get(choice.current.unwrap_or(0)).cloned() {
+            gtk::glib::idle_add_local_once(move || {
+                row.grab_focus();
+            });
+        }
+        rx.recv().await.ok().flatten()
+    }
+}
+
 /// A row and the parts of it that refreshes change.
 pub trait Row {
     fn row(&self) -> &adw::ActionRow;

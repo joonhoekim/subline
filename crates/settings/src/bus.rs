@@ -5,7 +5,12 @@ use std::{collections::HashMap, future::Future, rc::Rc, time::Duration};
 
 use futures_util::StreamExt;
 use gtk::{glib, prelude::*};
-use zbus::{Connection, MatchRule, MessageStream, Proxy, message::Type, proxy::CacheProperties, zvariant::OwnedValue};
+use zbus::{
+    Connection, MatchRule, MessageStream, Proxy,
+    message::Type,
+    proxy::{CacheProperties, MethodFlags},
+    zvariant::OwnedValue,
+};
 
 pub type Props = HashMap<String, OwnedValue>;
 
@@ -25,6 +30,20 @@ pub async fn props(bus: &Connection, dest: &str, path: &str, iface: &str) -> zbu
 
 pub async fn set(bus: &Connection, dest: &str, path: &str, iface: &str, name: &str, value: impl Into<zbus::zvariant::Value<'_>>) -> zbus::Result<()> {
     proxy(bus, dest, path, "org.freedesktop.DBus.Properties").await?.call("Set", &(iface, name, value.into())).await
+}
+
+/// Calls a method that polkit may guard, letting its agent ask for a password: services like
+/// timedated refuse without the message's interactive flag, whatever their arguments say.
+pub async fn call_auth<B>(bus: &Connection, dest: &str, path: &str, iface: &str, method: &str, body: &B) -> zbus::Result<()>
+where
+    B: zbus::export::serde::Serialize + zbus::zvariant::DynamicType,
+{
+    proxy(bus, dest, path, iface).await?.call_with_flags::<_, _, ()>(method, MethodFlags::AllowInteractiveAuth.into(), body).await.map(|_| ())
+}
+
+/// `set` through `call_auth`.
+pub async fn set_auth(bus: &Connection, dest: &str, path: &str, iface: &str, name: &str, value: impl Into<zbus::zvariant::Value<'_>>) -> zbus::Result<()> {
+    call_auth(bus, dest, path, "org.freedesktop.DBus.Properties", "Set", &(iface, name, value.into())).await
 }
 
 pub fn get<T: TryFrom<OwnedValue>>(props: &Props, key: &str) -> Option<T> {

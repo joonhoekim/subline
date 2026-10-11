@@ -12,7 +12,7 @@ use std::{
 use adw::prelude::*;
 use gtk::{gio, glib};
 
-use crate::ui::{Row, Rows, Ui};
+use crate::ui::{Choice, Row, Rows, Ui};
 
 /// The `[Desktop Entry]` group's keys.
 pub fn entry_keys(text: &str) -> BTreeMap<String, String> {
@@ -309,76 +309,44 @@ impl Page {
     fn add(self: Rc<Self>) {
         let mut apps: Vec<(gio::AppInfo, PathBuf)> = gio::AppInfo::all().into_iter().filter(|a| a.should_show()).filter_map(|a| Some((a.clone(), desktop_file(&a.id()?)?))).collect();
         apps.sort_by_key(|(a, _)| a.display_name().to_lowercase());
-        let dialog = adw::Dialog::new();
-        dialog.set_title("로그인할 때 시작할 앱");
-        dialog.set_content_width(480);
-        dialog.set_content_height(640);
-        let entry = gtk::SearchEntry::new();
-        entry.set_placeholder_text(Some("앱 찾기"));
-        entry.set_hexpand(true);
-        let list = gtk::ListBox::new();
-        list.add_css_class("boxed-list");
-        list.set_selection_mode(gtk::SelectionMode::None);
-        list.set_valign(gtk::Align::Start);
-        let mut rows = Vec::new();
-        for (app, _) in &apps {
-            let row = adw::ActionRow::new();
-            row.set_use_markup(false);
-            row.set_title(&app.display_name());
-            row.set_activatable(true);
-            let icon = gtk::Image::new();
-            icon.set_pixel_size(32);
-            match app.icon() {
-                Some(gicon) => icon.set_from_gicon(&gicon),
-                None => icon.set_icon_name(Some("application-x-executable")),
-            }
-            row.add_prefix(&icon);
-            list.append(&row);
-            rows.push((row, app.display_name().to_lowercase()));
-        }
-        let rows = Rc::new(rows);
-        {
-            let rows = rows.clone();
-            entry.connect_search_changed(move |entry| {
-                let words: Vec<String> = entry.text().split_whitespace().map(str::to_lowercase).collect();
-                for (row, name) in rows.iter() {
-                    row.set_visible(words.iter().all(|w| name.contains(w.as_str())));
+        let names: Vec<String> = apps.iter().map(|(a, _)| a.display_name().to_lowercase()).collect();
+        let rows = apps
+            .iter()
+            .map(|(app, _)| {
+                let row = adw::ActionRow::new();
+                row.set_use_markup(false);
+                row.set_title(&app.display_name());
+                let icon = gtk::Image::new();
+                icon.set_pixel_size(32);
+                match app.icon() {
+                    Some(gicon) => icon.set_from_gicon(&gicon),
+                    None => icon.set_icon_name(Some("application-x-executable")),
                 }
-            });
-        }
-        {
-            let (me, dialog) = (self.clone(), dialog.clone());
-            list.connect_row_activated(move |_, row| {
-                let Some((app, source)) = usize::try_from(row.index()).ok().and_then(|i| apps.get(i)) else { return };
-                dialog.close();
-                let Some(name) = source.file_name() else { return };
-                let target = me.dirs.user.join(name);
-                let result = std::fs::create_dir_all(&me.dirs.user).and_then(|_| std::fs::read_to_string(source)).and_then(|text| std::fs::write(&target, set_hidden(&text, false)));
-                match result {
-                    Ok(()) => me.ui.toast(&format!("{}을(를) 로그인할 때 시작한다", app.display_name())),
-                    Err(err) => me.ui.toast(&format!("더하지 못했다: {err}")),
-                };
-                me.refresh();
-            });
-        }
-        let clamp = adw::Clamp::new();
-        clamp.set_child(Some(&list));
-        clamp.set_margin_top(12);
-        clamp.set_margin_bottom(12);
-        clamp.set_margin_start(12);
-        clamp.set_margin_end(12);
-        let scroll = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(&clamp).vexpand(true).build();
-        let view = adw::ToolbarView::new();
-        view.add_top_bar(&adw::HeaderBar::new());
-        let bar = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-        bar.set_margin_start(12);
-        bar.set_margin_end(12);
-        bar.set_margin_bottom(6);
-        bar.append(&entry);
-        view.add_top_bar(&bar);
-        view.set_content(Some(&scroll));
-        dialog.set_child(Some(&view));
-        self.ui.present(&dialog);
+                row.add_prefix(&icon);
+                row
+            })
+            .collect();
+        let choice = Choice {
+            title: "로그인할 때 시작할 앱",
+            placeholder: "앱 찾기",
+            rows,
+            filter: Box::new(move |query| {
+                let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+                names.iter().enumerate().filter(|(_, n)| words.iter().all(|w| n.contains(w.as_str()))).map(|(i, _)| i).collect()
+            }),
+            current: None,
+        };
+        glib::spawn_future_local(async move {
+            let Some((app, source)) = self.ui.choose(choice).await.and_then(|i| apps.get(i)) else { return };
+            let Some(name) = source.file_name() else { return };
+            let target = self.dirs.user.join(name);
+            let result = std::fs::create_dir_all(&self.dirs.user).and_then(|_| std::fs::read_to_string(source)).and_then(|text| std::fs::write(&target, set_hidden(&text, false)));
+            match result {
+                Ok(()) => self.ui.toast(&format!("{}을(를) 로그인할 때 시작한다", app.display_name())),
+                Err(err) => self.ui.toast(&format!("더하지 못했다: {err}")),
+            };
+            self.refresh();
+        });
     }
 }
 

@@ -399,7 +399,7 @@ impl Page {
         let Some((dest, path)) = *self.profiles.borrow() else { return };
         let me = self.clone();
         glib::spawn_future_local(async move {
-            if let Err(err) = bus::set(&me.bus, dest, path, dest, "ActiveProfile", name).await {
+            if let Err(err) = bus::set_auth(&me.bus, dest, path, dest, "ActiveProfile", name).await {
                 me.ui.toast(&format!("전원 모드를 바꾸지 못했다: {}", bus::error_name(&err)));
                 me.refresh().await;
             }
@@ -410,11 +410,7 @@ impl Page {
         let Some(path) = self.battery_path.borrow().clone() else { return };
         let me = self.clone();
         glib::spawn_future_local(async move {
-            let result = match bus::proxy(&me.bus, UPOWER, &path, DEVICE).await {
-                Ok(p) => p.call_method("EnableChargeThreshold", &(on,)).await.map(|_| ()),
-                Err(err) => Err(err),
-            };
-            if let Err(err) = result {
+            if let Err(err) = bus::call_auth(&me.bus, UPOWER, &path, DEVICE, "EnableChargeThreshold", &(on,)).await {
                 me.ui.toast(&format!("충전 한도를 바꾸지 못했다: {}", bus::error_name(&err)));
                 me.refresh().await;
             }

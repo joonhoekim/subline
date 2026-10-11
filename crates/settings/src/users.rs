@@ -185,10 +185,7 @@ impl Page {
         let me = self.clone();
         glib::spawn_future_local(async move {
             let result = match me.user().await {
-                Ok(path) => match bus::proxy(&me.bus, ACCOUNTS, &path, USER).await {
-                    Ok(p) => p.call_method(method, &(arg.as_str(),)).await.map(|_| ()),
-                    Err(e) => Err(e),
-                },
+                Ok(path) => bus::call_auth(&me.bus, ACCOUNTS, &path, USER, method, &(arg.as_str(),)).await,
                 Err(e) => Err(e),
             };
             if let Err(err) = result {
