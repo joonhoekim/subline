@@ -95,7 +95,7 @@ impl Subline {
                 Output::Forward(event) if self.banner_claims(event) => self.banner_touch(t_us, event),
                 Output::Forward(event) if self.panel_claims(event) => self.panel_touch(t_us, event),
                 Output::Forward(event) if self.osk_claims(event) => self.osk_touch(event),
-                Output::Forward(event) if self.dock_claims(event) => self.dock_touch(event),
+                Output::Forward(event) if self.dock_claims(event) => self.dock_touch(t_us, event),
                 Output::Forward(event) if self.shell.view != subline_ipc::View::Ribbon => self.shell_touch(t_us, event),
                 Output::Forward(event) => self.forward_touch(t_us, event),
                 Output::CancelApp => {
@@ -262,6 +262,7 @@ impl Subline {
         self.notes_tick(now);
         self.cc_tick();
         self.overview_tick(now);
+        self.dock_tick(now);
         let moving = (self.motion.0.is_moving(), self.motion.1.is_moving());
         self.motion.0.tick(now, SETTLED_PX);
         self.motion.1.tick(now, SETTLED_PX);

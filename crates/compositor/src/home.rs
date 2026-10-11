@@ -38,6 +38,10 @@ const WHITE: [u8; 4] = [235, 235, 235, 255];
 const DIM: [u8; 4] = [180, 180, 180, 255];
 
 pub struct App {
+    /// The desktop file id.
+    pub id: String,
+    id_lower: String,
+    wm_class: Option<String>,
     pub name: String,
     lower: String,
     terms: String,
@@ -54,6 +58,7 @@ pub struct Home {
     motion: Motion,
     /// Names cut to fit under their icons; shaping text is not cheap.
     fitted: HashMap<usize, String>,
+    found: HashMap<String, Option<usize>>,
 }
 
 impl Home {
@@ -67,6 +72,30 @@ impl Home {
 
     fn apps(&mut self) -> &[App] {
         self.apps.get_or_insert_with(load_apps)
+    }
+
+    pub fn app(&mut self, index: usize) -> Option<&App> {
+        self.apps().get(index)
+    }
+
+    /// The app a window's app_id (or a desktop file id) belongs to: by desktop file id, then
+    /// StartupWMClass, then the ids' last segments, as icons are found.
+    pub fn find(&mut self, app_id: &str) -> Option<usize> {
+        if let Some(found) = self.found.get(app_id) {
+            return *found;
+        }
+        let lower = app_id.to_lowercase();
+        let last = |id: &str| id.rsplit('.').next().unwrap_or(id).to_owned();
+        let found = {
+            let apps = self.apps();
+            let by = |f: &dyn Fn(&App) -> bool| apps.iter().position(f);
+            by(&|a| a.id_lower == lower)
+                .or_else(|| by(&|a| a.wm_class.as_deref() == Some(lower.as_str())))
+                .or_else(|| by(&|a| last(&a.id_lower) == lower || a.id_lower == last(&lower)))
+                .or_else(|| by(&|a| last(&a.id_lower) == last(&lower)))
+        };
+        self.found.insert(app_id.to_owned(), found);
+        found
     }
 
     /// The apps matching `query` (every one when it is empty): names that start with it first,
@@ -249,6 +278,11 @@ impl Subline {
     pub fn home_launch(&mut self, index: usize) {
         let offset = self.home_offset(Instant::now());
         let from = self.home_cells(offset).and_then(|(cells, _, _)| cells.into_iter().find(|c| c.app == index)).map(|c| c.icon);
+        self.app_launch(index, from);
+    }
+
+    /// The launch card grows from `from`, the app's icon where it was tapped.
+    pub fn app_launch(&mut self, index: usize, from: Option<Rectangle<i32, Logical>>) {
         let Some(app) = self.home.apps().get(index) else { return };
         let command = if app.terminal { format!("x-terminal-emulator -e {}", app.exec) } else { app.exec.clone() };
         let card = from.map(|from| crate::launch::Card::new(app.icon.clone(), app.name.clone(), from));
@@ -357,13 +391,13 @@ pub fn date() -> String {
 
 fn load_apps() -> Vec<App> {
     let lang = desktop::lang();
-    let mut apps: Vec<App> = desktop::applications().iter().filter_map(|(_, entry)| app(entry, &lang)).collect();
+    let mut apps: Vec<App> = desktop::applications().iter().filter_map(|(id, entry)| app(id, entry, &lang)).collect();
     apps.sort_by_key(|a| a.name.to_lowercase());
     tracing::info!(apps = apps.len(), "home");
     apps
 }
 
-fn app(entry: &Entry, lang: &str) -> Option<App> {
+fn app(id: &str, entry: &Entry, lang: &str) -> Option<App> {
     if entry.get("Type") != Some("Application") || entry.flag("NoDisplay") || entry.flag("Hidden") {
         return None;
     }
@@ -380,6 +414,9 @@ fn app(entry: &Entry, lang: &str) -> Option<App> {
         .join(" ")
         .to_lowercase();
     Some(App {
+        id: id.to_owned(),
+        id_lower: id.to_lowercase(),
+        wm_class: entry.get("StartupWMClass").map(str::to_lowercase),
         lower: name.to_lowercase(),
         terms,
         name,
@@ -419,10 +456,24 @@ mod tests {
     #[test]
     fn desktop_entries() {
         let entry = Entry::parse("[Desktop Entry]\nType=Application\nName=Text Editor\nName[ko]=텍스트 편집기\nExec=edit %U\nIcon=edit\n");
-        let parsed = app(&entry, "ko_KR").unwrap();
+        let parsed = app("edit", &entry, "ko_KR").unwrap();
         assert_eq!((parsed.name.as_str(), parsed.exec.as_str(), parsed.icon.as_deref()), ("텍스트 편집기", "edit", Some("edit")));
-        assert_eq!(app(&entry, "en_US").unwrap().name, "Text Editor");
-        assert!(app(&Entry::parse("[Desktop Entry]\nType=Application\nName=B\nExec=b\nNoDisplay=true\n"), "en_US").is_none());
-        assert!(app(&Entry::parse("[Desktop Entry]\nType=Application\nName=C\nExec=c\nOnlyShowIn=GNOME;\n"), "en_US").is_none());
+        assert_eq!(app("edit", &entry, "en_US").unwrap().name, "Text Editor");
+        assert!(app("x", &Entry::parse("[Desktop Entry]\nType=Application\nName=B\nExec=b\nNoDisplay=true\n"), "en_US").is_none());
+        assert!(app("x", &Entry::parse("[Desktop Entry]\nType=Application\nName=C\nExec=c\nOnlyShowIn=GNOME;\n"), "en_US").is_none());
+    }
+
+    #[test]
+    fn apps_found_by_app_id() {
+        let entry = |extra: &str| Entry::parse(&format!("[Desktop Entry]\nType=Application\nName=N\nExec=n\n{extra}"));
+        let apps = [("org.gnome.Nautilus", ""), ("foot", ""), ("chromium", "StartupWMClass=Chromium-browser\n")];
+        let mut home = Home { apps: Some(apps.iter().map(|(id, extra)| app(id, &entry(extra), "en_US").unwrap()).collect()), ..Default::default() };
+        assert_eq!(home.find("org.gnome.Nautilus"), Some(0));
+        assert_eq!(home.find("org.gnome.nautilus"), Some(0));
+        assert_eq!(home.find("Nautilus"), Some(0), "the last segment");
+        assert_eq!(home.find("org.codeberg.dnkl.foot"), Some(1));
+        assert_eq!(home.find("chromium-browser"), Some(2), "StartupWMClass");
+        assert_eq!(home.find("weston-terminal"), None);
+        assert_eq!(home.app(0).unwrap().id, "org.gnome.Nautilus", "the id keeps its case");
     }
 }

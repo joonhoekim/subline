@@ -26,6 +26,23 @@ fn modified() -> Option<SystemTime> {
     std::fs::metadata(path()).and_then(|m| m.modified()).ok()
 }
 
+/// Edits the file as it is on disk now, so a change made by hand or by the settings app is kept.
+/// Written whole and renamed into place (behind a symlink, if it is one): the watchers never
+/// read half a file.
+pub fn change(edit: impl FnOnce(&str) -> Result<String, String>) -> Result<(), String> {
+    let path = std::fs::canonicalize(path()).unwrap_or_else(|_| path());
+    let text = match std::fs::read_to_string(&path) {
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
+        other => other.map_err(|e| e.to_string())?,
+    };
+    let text = edit(&text)?;
+    let dir = path.parent().ok_or("no directory")?;
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let temporary = dir.join(".config.toml.subline");
+    std::fs::write(&temporary, text).map_err(|e| e.to_string())?;
+    std::fs::rename(&temporary, &path).map_err(|e| e.to_string())
+}
+
 /// `subline config schema [--json] | check [file]`.
 pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     match args.first().map(String::as_str) {
@@ -48,23 +65,27 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
 
 impl Subline {
     pub fn settings_watch(&mut self, handle: &LoopHandle<'static, Subline>) {
-        self.settings_load();
+        self.settings_load(true);
         let mut seen = modified();
         let _ = handle.insert_source(Timer::from_duration(POLL), move |_, _, state| {
             let now = modified();
             if now != seen {
                 seen = now;
-                state.settings_load();
+                state.settings_load(false);
             }
             TimeoutAction::ToDuration(POLL)
         });
     }
 
-    fn settings_load(&mut self) {
+    /// A change that leaves the settings as they are (the shell's own write) is not applied again.
+    fn settings_load(&mut self, first: bool) {
         let (settings, warnings) = match std::fs::read_to_string(path()) {
             Ok(text) => Settings::parse(&text),
             Err(_) => (Settings::default(), Vec::new()),
         };
+        if !first && settings == self.settings {
+            return;
+        }
         for warning in &warnings {
             tracing::warn!(path = %path().display(), "settings: {warning}");
         }

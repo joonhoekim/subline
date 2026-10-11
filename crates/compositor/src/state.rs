@@ -272,6 +272,7 @@ impl Subline {
             || self.cc_animating()
             || self.osd_animating()
             || self.overview_animating()
+            || self.dock_animating()
     }
 
     pub fn keyboard(&self) -> KeyboardHandle<Self> {

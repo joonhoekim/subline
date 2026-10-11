@@ -56,8 +56,8 @@ fn overview_taps_and_pans() {
 
 /// Center of the n-th dock tile on a 1520x952 output with three apps, screen-normalized.
 fn dock_tile(n: usize) -> (f64, f64) {
-    let x = 664 + 12 + n as i32 * 60 + 24;
-    (x as f64 / 1520.0, 900.0 / 952.0)
+    let x = 658 + 12 + n as i32 * 64 + 26;
+    (x as f64 / 1520.0, 898.0 / 952.0)
 }
 
 #[test]

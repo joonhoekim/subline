@@ -68,13 +68,13 @@ impl Subline {
     }
 
     /// A window was mapped; `first` if there was no other. It takes the launch being waited for,
-    /// or, as the first window seen from home, one of its own.
+    /// or, as the first window seen from home, one of its own. Away from home only a launch with
+    /// a card (from the dock) waits for its window.
     pub fn launch_window_added(&mut self, id: u64, first: bool) {
-        if self.shell.view != View::Home {
-            return;
-        }
+        let home = self.shell.view == View::Home;
         match &mut self.launch {
-            Some(launch) if launch.window.is_none() && launch.end.is_none() => launch.window = Some(id),
+            Some(launch) if launch.window.is_none() && launch.end.is_none() && (home || launch.card.is_some()) => launch.window = Some(id),
+            _ if !home => {}
             _ if first => self.launch = Some(Launch { started: Instant::now(), window: Some(id), end: None, card: None }),
             _ => {}
         }

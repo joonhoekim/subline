@@ -88,7 +88,9 @@ enum Slot {
     Missing,
 }
 
-type Decoded = (String, u32, Option<(Vec<u8>, u32, u32)>);
+/// Name, size in pixels, corner radius in pixels (0 for none).
+type Key = (String, u32, u32);
+type Decoded = (Key, Option<(Vec<u8>, u32, u32)>);
 
 /// Found and decoded on a thread of their own, never on the render path; a name without an
 /// icon is remembered as such.
@@ -96,21 +98,21 @@ type Decoded = (String, u32, Option<(Vec<u8>, u32, u32)>);
 pub struct Icons {
     /// app_id (or its last segment, or a StartupWMClass), lowercased → the entry's Icon key.
     index: Option<HashMap<String, String>>,
-    loaded: HashMap<(String, u32), Slot>,
-    worker: Option<mpsc::Sender<(String, u32)>>,
+    loaded: HashMap<Key, Slot>,
+    worker: Option<mpsc::Sender<Key>>,
 }
 
 impl Icons {
     pub fn start(&mut self, handle: &LoopHandle<'static, Subline>) {
-        let (requests, pending) = mpsc::channel::<(String, u32)>();
+        let (requests, pending) = mpsc::channel::<Key>();
         let (done, source) = channel::channel::<Decoded>();
         let inserted = handle.insert_source(source, |event, _, state| {
-            if let channel::Event::Msg((name, px, pixels)) = event {
+            if let channel::Event::Msg((key, pixels)) = event {
                 let slot = match pixels {
                     Some((bgra, w, h)) => Slot::Ready(Icon::from_pixels(&bgra, w, h)),
                     None => Slot::Missing,
                 };
-                state.icons.loaded.insert((name, px), slot);
+                state.icons.loaded.insert(key, slot);
                 state.request_redraw();
             }
         });
@@ -118,10 +120,13 @@ impl Icons {
             return;
         }
         std::thread::spawn(move || {
-            for (name, px) in pending {
+            for (name, px, radius) in pending {
                 let path = icon_path(&name);
                 tracing::debug!(name, ?path, "icon");
-                if done.send((name, px, path.and_then(|p| decode(&p, px)))).is_err() {
+                let pixels = path
+                    .and_then(|p| decode(&p, px))
+                    .map(|(bgra, w, h)| (round_corners(bgra, w, h, radius as f64 * w.min(h) as f64 / px as f64), w, h));
+                if done.send(((name, px, radius), pixels)).is_err() {
                     break;
                 }
             }
@@ -130,18 +135,24 @@ impl Icons {
     }
 
     pub fn get(&mut self, app_id: &str, px: u32) -> Lookup<'_> {
-        let index = self.index.get_or_insert_with(index);
-        let lower = app_id.to_lowercase();
-        let name = index
-            .get(&lower)
-            .or_else(|| index.get(lower.rsplit('.').next().unwrap_or(&lower)))
-            .cloned()
-            .unwrap_or_else(|| app_id.to_owned());
+        let name = self.name_of(app_id);
         self.named(&name, px)
     }
 
+    /// The icon name an app_id's entry gives, or the app_id itself.
+    pub fn name_of(&mut self, app_id: &str) -> String {
+        let index = self.index.get_or_insert_with(index);
+        let lower = app_id.to_lowercase();
+        index.get(&lower).or_else(|| index.get(lower.rsplit('.').next().unwrap_or(&lower))).cloned().unwrap_or_else(|| app_id.to_owned())
+    }
+
     pub fn named(&mut self, name: &str, px: u32) -> Lookup<'_> {
-        let key = (name.to_owned(), px);
+        self.rounded(name, px, 0)
+    }
+
+    /// The icon cut to a rounded square once, when it is decoded; `radius` is in the pixels of `px`.
+    pub fn rounded(&mut self, name: &str, px: u32, radius: u32) -> Lookup<'_> {
+        let key = (name.to_owned(), px, radius);
         if !self.loaded.contains_key(&key) {
             let requested = self.worker.as_ref().is_some_and(|w| w.send(key.clone()).is_ok());
             self.loaded.insert(key.clone(), if requested { Slot::Pending } else { Slot::Missing });
@@ -204,6 +215,34 @@ fn decode(path: &Path, px: u32) -> Option<(Vec<u8>, u32, u32)> {
     Some((rgba.chunks_exact(4).flat_map(|p| if white { [p[3]; 4] } else { [p[2], p[1], p[0], p[3]] }).collect(), w, h))
 }
 
+/// Premultiplied pixels outside a rounded square cut away, antialiased over one pixel.
+fn round_corners(mut bgra: Vec<u8>, w: u32, h: u32, radius: f64) -> Vec<u8> {
+    if radius <= 0.0 {
+        return bgra;
+    }
+    let (w, h) = (w as usize, h as usize);
+    let r = radius.min(w.min(h) as f64 / 2.0);
+    for y in 0..h {
+        let py = y as f64 + 0.5;
+        let dy = (r - py).max(py - (h as f64 - r)).max(0.0);
+        if dy == 0.0 {
+            continue;
+        }
+        for x in 0..w {
+            let px = x as f64 + 0.5;
+            let dx = (r - px).max(px - (w as f64 - r)).max(0.0);
+            let coverage = (r + 0.5 - dx.hypot(dy)).clamp(0.0, 1.0);
+            if coverage < 1.0 {
+                let i = (y * w + x) * 4;
+                for c in &mut bgra[i..i + 4] {
+                    *c = (*c as f64 * coverage).round() as u8;
+                }
+            }
+        }
+    }
+    bgra
+}
+
 fn svg(path: &Path, px: u32) -> Option<(Vec<u8>, u32, u32)> {
     let tree = resvg::usvg::Tree::from_data(&fs::read(path).ok()?, &Default::default()).ok()?;
     let size = tree.size();
@@ -237,4 +276,19 @@ fn png(path: &Path) -> Option<(Vec<u8>, u32, u32)> {
         })
         .collect();
     Some((premultiplied, info.width, info.height))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn corners_are_cut_round() {
+        let out = round_corners(vec![255; 20 * 20 * 4], 20, 20, 6.0);
+        let alpha = |x: usize, y: usize| out[(y * 20 + x) * 4 + 3];
+        assert_eq!((alpha(0, 0), alpha(19, 19), alpha(19, 0), alpha(0, 19)), (0, 0, 0, 0));
+        assert_eq!((alpha(10, 0), alpha(0, 10), alpha(10, 10), alpha(3, 3)), (255, 255, 255, 255));
+        assert!(alpha(1, 1) < 255, "the curve is antialiased");
+        assert_eq!(out[0..3], [0, 0, 0], "color goes with alpha, premultiplied");
+    }
 }
