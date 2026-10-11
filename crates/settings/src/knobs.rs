@@ -19,7 +19,7 @@ pub fn choice_label(value: &str) -> &str {
         "ijkl" => "IJKL (niri·Hyprland)",
         "super" => "Super",
         "alt" => "Alt",
-        other => other,
+        other => crate::keys::ACTIONS.iter().find(|(name, _)| *name == other).map_or(other, |(_, label)| label),
     }
 }
 
@@ -296,5 +296,9 @@ mod tests {
         assert_eq!(value_text(k("gesture.home_mm"), Value::Number(50.0)), "50 mm");
         assert_eq!(value_text(k("haptics.keys"), Value::Bool(true)), "켬");
         assert_eq!(value_text(k("display.rotation_animation"), Value::Choice("turn")), "함께 돌기");
+        assert_eq!(value_text(k("gestures.four.pinch_in"), Value::Choice("overview")), "오버뷰");
+        for action in subline_config::GESTURE_ACTIONS {
+            assert_ne!(choice_label(action), *action, "{action} has words");
+        }
     }
 }

@@ -13,6 +13,7 @@ mod bus;
 mod datetime;
 mod device;
 mod file;
+mod gestures;
 mod keys;
 mod knobs;
 mod locale;

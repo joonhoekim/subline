@@ -11,6 +11,7 @@ pub struct Group {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Extra {
     None,
+    Gestures,
     Keys,
     Workspaces,
     Wifi,
@@ -70,7 +71,7 @@ pub static PAGES: &[Page] = &[
             Group { title: "키보드 엣지", keys: &["gesture.keyboard_edge_from", "gesture.keyboard_mm"] },
             Group { title: "움직임", keys: &["gesture.spring_omega"] },
         ],
-        extra: Extra::None,
+        extra: Extra::Gestures,
     },
     Page {
         id: "display",
