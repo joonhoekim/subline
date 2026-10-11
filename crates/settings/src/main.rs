@@ -1,8 +1,8 @@
 //! subline-settings: the settings file as screens. Every knob in subline_config's schema gets a
 //! row of its kind on its page; a change is written into the file a moment later, keeping the
 //! rest of it, and the compositor picks it up within a second. Changes made to the file
-//! elsewhere show here as they happen. Key bindings, workspace names, Wi-Fi and Bluetooth have
-//! pages of their own; system settings without one yet open GNOME's for now.
+//! elsewhere show here as they happen. Key bindings, workspace names and the system settings
+//! (Wi-Fi, Bluetooth, sound, power, date and time, the user) have pages of their own.
 
 mod about;
 mod bluetooth;
@@ -17,7 +17,6 @@ mod power;
 mod search;
 mod sound;
 mod state;
-mod system;
 mod ui;
 mod users;
 mod wifi;

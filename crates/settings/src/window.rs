@@ -16,7 +16,6 @@ use crate::{
     search::{self, Hit},
     sound,
     state::State,
-    system,
     ui::Ui,
     users, wifi, workspaces,
 };
@@ -39,7 +38,6 @@ fn body(extra_page: &crate::pages::Page, ui: &Ui, file: &Shared, rows: &mut Hash
         Extra::DateTime => datetime::page(ui),
         Extra::Power => power::page(ui, file, rows),
         Extra::Users => users::page(ui),
-        Extra::System => system::page(),
         Extra::About => about::page(ui, file),
         Extra::None => {
             let page = adw::PreferencesPage::new();
