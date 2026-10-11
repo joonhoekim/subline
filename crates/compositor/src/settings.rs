@@ -112,6 +112,7 @@ impl Subline {
         config.edge_mm = s.number("gesture.edge_mm");
         config.decision_window_us = (s.number("gesture.decision_window_ms") * 1000.0) as u64;
         config.move_threshold_mm = s.number("gesture.move_threshold_mm");
+        config.pinch_threshold_mm = s.number("gesture.pinch_mm");
         config.spring_omega = s.number("gesture.spring_omega");
         config.dock_threshold_mm = s.number("gesture.dock_mm");
         config.home_mm = s.number("gesture.home_mm");

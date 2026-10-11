@@ -41,9 +41,31 @@ pub static PAGES: &[Page] = &[
         id: "gesture",
         title: "제스처",
         icon: "input-tablet-symbolic",
-        words: "터치 손가락 엣지 쓸기 스와이프",
+        words: "터치 손가락 엣지 쓸기 스와이프 핀치 모으기 벌리기",
         groups: &[
-            Group { title: "판정", keys: &["gesture.edge_mm", "gesture.move_threshold_mm", "gesture.decision_window_ms"] },
+            Group {
+                title: "세 손가락",
+                keys: &[
+                    "gestures.three.left",
+                    "gestures.three.right",
+                    "gestures.three.up",
+                    "gestures.three.down",
+                    "gestures.three.pinch_in",
+                    "gestures.three.pinch_out",
+                ],
+            },
+            Group {
+                title: "네 손가락",
+                keys: &[
+                    "gestures.four.left",
+                    "gestures.four.right",
+                    "gestures.four.up",
+                    "gestures.four.down",
+                    "gestures.four.pinch_in",
+                    "gestures.four.pinch_out",
+                ],
+            },
+            Group { title: "판정", keys: &["gesture.edge_mm", "gesture.move_threshold_mm", "gesture.pinch_mm", "gesture.decision_window_ms"] },
             Group { title: "하단 엣지", keys: &["gesture.dock_mm", "gesture.home_mm", "gesture.flick_mm_s"] },
             Group { title: "키보드 엣지", keys: &["gesture.keyboard_edge_from", "gesture.keyboard_mm"] },
             Group { title: "움직임", keys: &["gesture.spring_omega"] },

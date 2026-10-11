@@ -43,17 +43,48 @@ const fn flag(key: &'static str, title: &'static str, default: bool, about: &'st
     Knob { key, title, kind: Kind::Bool, default: Value::Bool(default), unit: "", about }
 }
 
+/// What a three- or four-finger gesture can be bound to: shell actions by their key-binding names.
+pub static GESTURE_ACTIONS: &[&str] = &[
+    "none",
+    "focus-column-left",
+    "focus-column-right",
+    "focus-workspace-up",
+    "focus-workspace-down",
+    "overview",
+    "home",
+    "control-center",
+    "notifications",
+    "toggle-keyboard",
+];
+
+const fn gesture(key: &'static str, title: &'static str, default: &'static str, about: &'static str) -> Knob {
+    Knob { key, title, kind: Kind::Choice(GESTURE_ACTIONS), default: Value::Choice(default), unit: "", about }
+}
+
 /// Every knob subline reads.
 pub static KNOBS: &[Knob] = &[
     number("gesture.edge_mm", "엣지 폭", 3.5, 2.0, 8.0, "mm", "화면 위·아래 끝에서 이만큼 안에서 시작한 터치는 셸이 바로 가져간다"),
     number("gesture.decision_window_ms", "세 손가락 판정 시간", 60.0, 20.0, 200.0, "ms", "세 번째 손가락이 첫 손가락 뒤 이 시간 안에 닿아야 셸 제스처 후보가 된다"),
     number("gesture.move_threshold_mm", "움직임 문턱", 3.0, 1.0, 10.0, "mm", "손가락이 이만큼 움직여야 제스처가 시작된다"),
+    number("gesture.pinch_mm", "핀치 문턱", 3.0, 1.0, 10.0, "mm", "손가락 사이가 이만큼 좁아지거나 넓어지고 그 변화가 손가락들이 함께 움직인 거리보다 크면 쓸기가 아니라 핀치다"),
     number("gesture.spring_omega", "스프링 세기", 20.0, 8.0, 40.0, "1/s", "손을 뗀 뒤의 스프링 상수. 클수록 빨리 멈춘다"),
     number("gesture.dock_mm", "독 거리", 25.0, 10.0, 60.0, "mm", "하단 끌기: 이보다 짧으면 독, 길면 오버뷰"),
     number("gesture.home_mm", "홈 거리", 50.0, 20.0, 100.0, "mm", "하단 끌기: 이보다 길면 홈"),
     number("gesture.flick_mm_s", "던지기 속도", 300.0, 100.0, 1000.0, "mm/s", "하단에서 이보다 빠르게 던지면 거리와 상관없이 홈"),
     number("gesture.keyboard_edge_from", "키보드 엣지 시작 높이", 0.6, 0.2, 0.9, "화면 높이 비율", "우측 엣지의 이 높이 아래에서 안쪽으로 쓸면 키보드를 부른다"),
     number("gesture.keyboard_mm", "키보드 호출 거리", 10.0, 4.0, 30.0, "mm", "우측 엣지에서 키보드를 부르려면 이만큼 안쪽으로 쓸어야 한다"),
+    gesture("gestures.three.left", "세 손가락 왼쪽", "focus-column-right", "세 손가락으로 왼쪽으로 쓸 때"),
+    gesture("gestures.three.right", "세 손가락 오른쪽", "focus-column-left", "세 손가락으로 오른쪽으로 쓸 때"),
+    gesture("gestures.three.up", "세 손가락 위", "focus-workspace-down", "세 손가락으로 위로 쓸 때"),
+    gesture("gestures.three.down", "세 손가락 아래", "focus-workspace-up", "세 손가락으로 아래로 쓸 때"),
+    gesture("gestures.three.pinch_in", "세 손가락 모으기", "none", "세 손가락을 모을 때"),
+    gesture("gestures.three.pinch_out", "세 손가락 벌리기", "none", "세 손가락을 벌릴 때"),
+    gesture("gestures.four.left", "네 손가락 왼쪽", "focus-column-right", "네 손가락으로 왼쪽으로 쓸 때. 지금 할 수 없는 동작이면 세 손가락과 같다"),
+    gesture("gestures.four.right", "네 손가락 오른쪽", "focus-column-left", "네 손가락으로 오른쪽으로 쓸 때. 지금 할 수 없는 동작이면 세 손가락과 같다"),
+    gesture("gestures.four.up", "네 손가락 위", "overview", "네 손가락으로 위로 쓸 때. 지금 할 수 없는 동작이면 세 손가락과 같다"),
+    gesture("gestures.four.down", "네 손가락 아래", "focus-workspace-up", "네 손가락으로 아래로 쓸 때. 지금 할 수 없는 동작이면 세 손가락과 같다"),
+    gesture("gestures.four.pinch_in", "네 손가락 모으기", "overview", "네 손가락을 모을 때. 지금 할 수 없는 동작이면 세 손가락과 같다"),
+    gesture("gestures.four.pinch_out", "네 손가락 벌리기", "none", "네 손가락을 벌릴 때. 지금 할 수 없는 동작이면 세 손가락과 같다"),
     flag("haptics.enabled", "제스처 진동", true, "제스처 단계 경계의 진동"),
     flag("haptics.keys", "키 진동", true, "화상 키보드 키를 누를 때의 진동"),
     Knob {
@@ -123,7 +154,6 @@ impl Settings {
             Ok(table) => table,
             Err(err) => return (settings, vec![format!("설정 파일을 읽지 못해 기본값을 씁니다: {err}")]),
         };
-        let mut seen = Vec::new();
         for (section, entries) in &table {
             if section == "version" {
                 match entries.as_integer() {
@@ -175,20 +205,32 @@ impl Settings {
                     }
                     continue;
                 }
-                let Some(knob) = KNOBS.iter().find(|k| k.key == key) else {
-                    warnings.push(format!("모르는 설정 {key}"));
-                    continue;
-                };
-                seen.push(knob.key);
-                match read(knob, value) {
-                    Ok(v) => {
-                        settings.values.insert(knob.key, v);
-                    }
-                    Err(why) => warnings.push(format!("{key}: {why}, 기본값을 씁니다")),
-                }
+                settings.read_knob(key, value, &mut warnings);
             }
         }
         (settings, warnings)
+    }
+
+    /// A knob's value, or a table of knobs under `key` (`[gestures] three.left = ...`).
+    fn read_knob(&mut self, key: String, value: &toml::Value, warnings: &mut Vec<String>) {
+        let Some(knob) = KNOBS.iter().find(|k| k.key == key) else {
+            let prefix = format!("{key}.");
+            match value.as_table() {
+                Some(table) if KNOBS.iter().any(|k| k.key.starts_with(&prefix)) => {
+                    for (name, value) in table {
+                        self.read_knob(format!("{prefix}{name}"), value, warnings);
+                    }
+                }
+                _ => warnings.push(format!("모르는 설정 {key}")),
+            }
+            return;
+        };
+        match read(knob, value) {
+            Ok(v) => {
+                self.values.insert(knob.key, v);
+            }
+            Err(why) => warnings.push(format!("{key}: {why}, 기본값을 씁니다")),
+        }
     }
 
     pub fn number(&self, key: &str) -> f64 {
@@ -311,23 +353,43 @@ pub fn edit(text: &str, key: &str, value: Option<Value>) -> Result<String, Strin
     if !doc.contains_key("version") {
         doc["version"] = toml_edit::value(VERSION);
     }
-    let (section, name) = key.split_once('.').expect("knob keys are section.name");
+    let mut path: Vec<&str> = key.split('.').collect();
+    let section = path.remove(0);
+    let (name, within) = path.split_last().expect("knob keys are section.name");
     match value.filter(|v| *v != knob.default) {
         Some(v) => {
-            let item = match v {
-                Value::Number(n) if n.fract() == 0.0 => toml_edit::value(n as i64),
-                Value::Number(n) => toml_edit::value(n),
-                Value::Bool(b) => toml_edit::value(b),
-                Value::Choice(c) => toml_edit::value(c),
+            let new: toml_edit::Value = match v {
+                Value::Number(n) if n.fract() == 0.0 => (n as i64).into(),
+                Value::Number(n) => n.into(),
+                Value::Bool(b) => b.into(),
+                Value::Choice(c) => c.into(),
             };
             if !doc.contains_table(section) {
                 doc[section] = toml_edit::table();
             }
-            doc[section][name] = item;
+            let mut table = doc[section].as_table_like_mut().ok_or_else(|| format!("[{section}]는 표여야 합니다"))?;
+            for part in within {
+                if table.get(part).is_none() {
+                    let mut dotted = toml_edit::Table::new();
+                    dotted.set_dotted(true);
+                    table.insert(part, toml_edit::Item::Table(dotted));
+                }
+                table = table.get_mut(part).and_then(|t| t.as_table_like_mut()).ok_or_else(|| format!("{section}.{part}는 표여야 합니다"))?;
+            }
+            match table.get_mut(name).and_then(|item| item.as_value_mut()) {
+                Some(value) => {
+                    let decor = value.decor().clone();
+                    *value = new;
+                    *value.decor_mut() = decor;
+                }
+                None => {
+                    table.insert(name, toml_edit::value(new));
+                }
+            }
         }
         None => {
             if let Some(table) = doc.get_mut(section).and_then(|t| t.as_table_like_mut()) {
-                table.remove(name);
+                remove_path(table, &path);
                 if table.is_empty() && !doc[section].as_table().is_some_and(|t| t.iter().any(|(_, v)| v.is_table())) {
                     doc.remove(section);
                 }
@@ -335,6 +397,24 @@ pub fn edit(text: &str, key: &str, value: Option<Value>) -> Result<String, Strin
         }
     }
     Ok(doc.to_string())
+}
+
+/// Takes out `path` and the tables it leaves empty on the way.
+fn remove_path(table: &mut dyn toml_edit::TableLike, path: &[&str]) {
+    match path {
+        [] => {}
+        [name] => {
+            table.remove(name);
+        }
+        [part, rest @ ..] => {
+            if let Some(inner) = table.get_mut(part).and_then(|t| t.as_table_like_mut()) {
+                remove_path(inner, rest);
+                if inner.is_empty() {
+                    table.remove(part);
+                }
+            }
+        }
+    }
 }
 
 /// `text` with the workspace names set, the rest of the file as it was. Trailing empty
@@ -635,6 +715,43 @@ mod tests {
         assert_eq!(Settings::parse("[dock]\npinned = \"foot\"\n").1.len(), 1);
         assert_eq!(Settings::parse(&reset_knobs("[dock]\npinned = [\"foot\"]\n").unwrap()).0.dock_pinned, ["foot"]);
         assert!(edit_dock_pinned("[dock\n", &[]).is_err(), "a broken file is not written over");
+    }
+
+    #[test]
+    fn gesture_bindings() {
+        let s = Settings::default();
+        assert_eq!(s.choice("gestures.three.left"), "focus-column-right");
+        assert_eq!(s.choice("gestures.four.pinch_in"), "overview");
+        assert_eq!(s.choice("gestures.three.pinch_out"), "none");
+        let text = "version = 1\n\n[gestures]\n# mine\nthree.up = \"overview\" # up\n\n[gestures.four]\nleft = \"spin\"\npinch_out = \"home\"\n";
+        let (s, warnings) = Settings::parse(text);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert_eq!(s.choice("gestures.three.up"), "overview");
+        assert_eq!(s.choice("gestures.four.left"), "focus-column-right", "unknown actions fall back");
+        assert_eq!(s.choice("gestures.four.pinch_out"), "home");
+        assert_eq!(Settings::parse("[gestures]\nfive.left = \"home\"\n").1.len(), 1);
+
+        let out = edit(text, "gestures.three.up", Some(Value::Choice("home"))).unwrap();
+        assert!(out.contains("# mine\nthree.up = \"home\" # up\n"), "{out}");
+        let out = edit(&out, "gestures.three.pinch_in", Some(Value::Choice("toggle-keyboard"))).unwrap();
+        let out = edit(&out, "gestures.four.pinch_out", None).unwrap();
+        let (s, _) = Settings::parse(&out);
+        assert_eq!(s.choice("gestures.three.up"), "home");
+        assert_eq!(s.choice("gestures.three.pinch_in"), "toggle-keyboard");
+        assert_eq!(s.choice("gestures.four.pinch_out"), "none");
+        assert!(out.contains("[gestures.four]\nleft = \"spin\"\n"), "{out}");
+        let out = edit(&out, "gestures.four.left", None).unwrap();
+        assert!(!out.contains("four"), "an emptied table goes: {out}");
+
+        let out = edit("", "gestures.four.up", Some(Value::Choice("home"))).unwrap();
+        assert_eq!(out, "version = 1\n\n[gestures]\nfour.up = \"home\"\n");
+        let out = edit(&out, "gestures.three.down", Some(Value::Choice("notifications"))).unwrap();
+        assert_eq!(out, "version = 1\n\n[gestures]\nfour.up = \"home\"\nthree.down = \"notifications\"\n");
+        let out = edit(&out, "gestures.four.up", Some(Value::Choice("overview"))).unwrap();
+        assert_eq!(out, "version = 1\n\n[gestures]\nthree.down = \"notifications\"\n", "the default is taken out");
+        assert_eq!(edit(&out, "gestures.three.down", None).unwrap(), "version = 1\n");
+        assert!(schema_json().contains("\"gestures.four.pinch_in\""));
+        assert!(schema_markdown().contains("`gestures.three.left`"));
     }
 
     #[test]
