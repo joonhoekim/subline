@@ -19,6 +19,7 @@ pub enum Extra {
     Power,
     DateTime,
     Users,
+    Locale,
     Apps,
     About,
 }
@@ -118,6 +119,7 @@ pub static PAGES: &[Page] = &[
         extra: Extra::DateTime,
     },
     Page { id: "users", title: "사용자", icon: "system-users-symbolic", words: "계정 이름 사진 아바타 비밀번호 암호 관리자", groups: &[], extra: Extra::Users },
+    Page { id: "language", title: "언어와 지역", icon: "preferences-desktop-locale-symbolic", words: "로케일 locale 형식 날짜 숫자 단위", groups: &[], extra: Extra::Locale },
     Page {
         id: "apps",
         title: "앱",
