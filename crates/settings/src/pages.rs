@@ -15,6 +15,7 @@ pub enum Extra {
     Workspaces,
     Wifi,
     Bluetooth,
+    Sound,
     System,
     About,
 }
@@ -97,7 +98,8 @@ pub static PAGES: &[Page] = &[
     },
     Page { id: "wifi", title: "Wi-Fi", icon: "network-wireless-symbolic", words: "와이파이 무선 네트워크 인터넷", groups: &[], extra: Extra::Wifi },
     Page { id: "bluetooth", title: "블루투스", icon: "bluetooth-symbolic", words: "bluetooth 기기 짝 페어링 키보드 이어폰", groups: &[], extra: Extra::Bluetooth },
-    Page { id: "system", title: "시스템", icon: "preferences-system-symbolic", words: "사운드 소리 전원 배터리 날짜 시간 사용자", groups: &[], extra: Extra::System },
+    Page { id: "sound", title: "사운드", icon: "audio-speakers-symbolic", words: "소리 음량 볼륨 스피커 마이크 출력 입력 음소거 이어폰", groups: &[], extra: Extra::Sound },
+    Page { id: "system", title: "시스템", icon: "preferences-system-symbolic", words: "전원 배터리 날짜 시간 사용자", groups: &[], extra: Extra::System },
     Page { id: "about", title: "정보", icon: "help-about-symbolic", words: "버전 설정 파일 config.toml 기본값 되돌리기 초기화 항목", groups: &[], extra: Extra::About },
 ];
 

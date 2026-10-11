@@ -2543,6 +2543,7 @@ dependencies = [
  "futures-util",
  "gtk4",
  "libadwaita",
+ "libc",
  "serde_json",
  "subline-config",
  "subline-ipc",

@@ -13,6 +13,7 @@ use crate::{
     keys, knobs,
     pages::{Extra, PAGES},
     search::{self, Hit},
+    sound,
     state::State,
     system,
     ui::Ui,
@@ -33,6 +34,7 @@ fn body(extra_page: &crate::pages::Page, ui: &Ui, file: &Shared, rows: &mut Hash
         Extra::Workspaces => workspaces::page(file, rows),
         Extra::Wifi => wifi::page(ui),
         Extra::Bluetooth => bluetooth::page(ui),
+        Extra::Sound => sound::page(),
         Extra::System => system::page(),
         Extra::About => about::page(ui, file),
         Extra::None => {

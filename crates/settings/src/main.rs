@@ -12,6 +12,7 @@ mod keys;
 mod knobs;
 mod pages;
 mod search;
+mod sound;
 mod state;
 mod system;
 mod ui;

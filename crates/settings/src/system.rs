@@ -5,7 +5,6 @@ use std::process::Command;
 use adw::prelude::*;
 
 const PANELS: &[(&str, &str, &str)] = &[
-    ("사운드", "sound", "audio-speakers-symbolic"),
     ("전원", "power", "battery-symbolic"),
     ("날짜와 시간", "datetime", "preferences-system-time-symbolic"),
     ("사용자", "users", "system-users-symbolic"),
