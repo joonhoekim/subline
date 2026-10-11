@@ -102,11 +102,13 @@ pub struct Settings {
     pub bindings: Vec<(String, String)>,
     /// `[workspaces] names`: the first workspace's name first; empty for none.
     pub workspace_names: Vec<String>,
+    /// `[dock] pinned`: desktop file ids or app_ids, in dock order.
+    pub dock_pinned: Vec<String>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), bindings: Vec::new(), workspace_names: Vec::new() }
+        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), bindings: Vec::new(), workspace_names: Vec::new(), dock_pinned: Vec::new() }
     }
 }
 
@@ -153,6 +155,21 @@ impl Settings {
                     match value.as_array() {
                         Some(names) => settings.workspace_names = names.iter().map(|n| n.as_str().unwrap_or("").trim().to_owned()).collect(),
                         None => warnings.push("workspaces.names는 문자열 목록이어야 합니다".to_owned()),
+                    }
+                    continue;
+                }
+                if key == "dock.pinned" {
+                    match value.as_array() {
+                        Some(apps) => {
+                            for app in apps {
+                                match app.as_str().map(str::trim) {
+                                    Some(id) if !id.is_empty() && !settings.dock_pinned.iter().any(|p| p == id) => settings.dock_pinned.push(id.to_owned()),
+                                    Some(_) => {}
+                                    None => warnings.push("dock.pinned: 앱은 문자열이어야 합니다".to_owned()),
+                                }
+                            }
+                        }
+                        None => warnings.push("dock.pinned는 문자열 목록이어야 합니다".to_owned()),
                     }
                     continue;
                 }
@@ -333,6 +350,36 @@ pub fn edit_workspace_names(text: &str, names: &[String]) -> Result<String, Stri
     Ok(doc.to_string())
 }
 
+/// `text` with the dock's pinned apps set, the rest of the file as it was; with none the key goes.
+pub fn edit_dock_pinned(text: &str, apps: &[String]) -> Result<String, String> {
+    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
+    if !doc.contains_key("version") {
+        doc["version"] = toml_edit::value(VERSION);
+    }
+    if apps.is_empty() {
+        if let Some(table) = doc.get_mut("dock").and_then(|t| t.as_table_like_mut()) {
+            table.remove("pinned");
+            if table.is_empty() {
+                doc.remove("dock");
+            }
+        }
+        return Ok(doc.to_string());
+    }
+    if !doc.contains_table("dock") {
+        doc["dock"] = toml_edit::table();
+    }
+    let array: toml_edit::Array = apps.iter().map(String::as_str).collect();
+    match doc["dock"].get_mut("pinned").and_then(|item| item.as_value_mut()) {
+        Some(value) => {
+            let decor = value.decor().clone();
+            *value = array.into();
+            *value.decor_mut() = decor;
+        }
+        None => doc["dock"]["pinned"] = toml_edit::value(array),
+    }
+    Ok(doc.to_string())
+}
+
 /// A key combination as its modifiers and key name ("Mod+Shift+J": `main` and `shift`, "J").
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Combo {
@@ -438,8 +485,8 @@ pub fn edit_binding(text: &str, combo: &str, action: Option<&str>) -> Result<Str
     Ok(doc.to_string())
 }
 
-/// `text` with every knob at its default (taken out of the file); key bindings and workspace
-/// names stay.
+/// `text` with every knob at its default (taken out of the file); key bindings, workspace
+/// names and pinned apps stay.
 pub fn reset_knobs(text: &str) -> Result<String, String> {
     KNOBS.iter().try_fold(text.to_owned(), |text, knob| edit(&text, knob.key, None))
 }
@@ -557,6 +604,25 @@ mod tests {
         let out = edit_workspace_names("version = 1\n", &["메일".into(), "".into(), "코딩".into(), "".into()]).unwrap();
         assert_eq!(Settings::parse(&out).0.workspace_names, ["메일", "", "코딩"]);
         assert_eq!(edit_workspace_names(&out, &[]).unwrap(), "version = 1\n");
+    }
+
+    #[test]
+    fn pinned_apps() {
+        let text = "# mine\nversion = 1\n\n[dock]\n# left to right\npinned = [\"org.gnome.Nautilus\", \" \", \"foot\", \"foot\"] # mine\n\n[workspaces]\nnames = [\"메일\"]\n";
+        let (s, warnings) = Settings::parse(text);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(s.dock_pinned, ["org.gnome.Nautilus", "foot"], "blanks and repeats are dropped");
+        let out = edit_dock_pinned(text, &["foot".into(), "org.gnome.Calculator".into()]).unwrap();
+        assert!(out.contains("# mine\n") && out.contains("# left to right\npinned = [\"foot\", \"org.gnome.Calculator\"] # mine\n"), "{out}");
+        let (s, _) = Settings::parse(&out);
+        assert_eq!(s.dock_pinned, ["foot", "org.gnome.Calculator"]);
+        assert_eq!(s.workspace_names, ["메일"]);
+        let out = edit_dock_pinned(&out, &[]).unwrap();
+        assert!(!out.contains("dock") && out.contains("[workspaces]"), "{out}");
+        assert_eq!(edit_dock_pinned("", &["foot".into()]).unwrap(), "version = 1\n\n[dock]\npinned = [\"foot\"]\n");
+        assert_eq!(Settings::parse("[dock]\npinned = \"foot\"\n").1.len(), 1);
+        assert_eq!(Settings::parse(&reset_knobs("[dock]\npinned = [\"foot\"]\n").unwrap()).0.dock_pinned, ["foot"]);
+        assert!(edit_dock_pinned("[dock\n", &[]).is_err(), "a broken file is not written over");
     }
 
     #[test]
