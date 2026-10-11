@@ -4,7 +4,7 @@
 
 use std::{
     cell::{Cell, RefCell},
-    collections::{BTreeMap, HashSet},
+    collections::BTreeMap,
     io::BufReader,
     os::unix::process::CommandExt,
     process::{Child, Command, Stdio},
@@ -52,8 +52,6 @@ pub struct Audio {
     pub streams: Vec<Stream>,
     pub default_sink: Option<u32>,
     pub default_source: Option<u32>,
-    /// Sinks left out for being behind a filter.
-    pub hidden_sinks: usize,
 }
 
 /// The graph as pw-dump has told it so far, by object id.
@@ -117,46 +115,7 @@ fn default_name(graph: &Graph, key: &str) -> Option<String> {
     None
 }
 
-/// Devices that a filter (a filter-chain, echo cancelling) plays into or records from: choosing
-/// them would go around the filter, which on this tablet protects the speakers.
-fn behind_filters(graph: &Graph) -> HashSet<u64> {
-    let mut filters: Vec<(u64, bool, Option<String>)> = Vec::new();
-    for (id, object) in graph {
-        let Some(p) = props(object) else { continue };
-        if p.get("node.link-group").is_none() {
-            continue;
-        }
-        match p.get("media.class").and_then(Value::as_str) {
-            Some("Stream/Output/Audio") => filters.push((*id, true, text(p, "target.object"))),
-            Some("Stream/Input/Audio") => filters.push((*id, false, text(p, "target.object"))),
-            _ => {}
-        }
-    }
-    let mut hidden = HashSet::new();
-    for (id, object) in graph {
-        if is(object, "Link") {
-            let info = object.get("info");
-            let from = info.and_then(|i| i.get("output-node-id")).and_then(Value::as_u64);
-            let to = info.and_then(|i| i.get("input-node-id")).and_then(Value::as_u64);
-            for (filter, output, _) in &filters {
-                match (output, from, to) {
-                    (true, Some(f), Some(t)) if f == *filter => hidden.insert(t),
-                    (false, Some(f), Some(t)) if t == *filter => hidden.insert(f),
-                    _ => false,
-                };
-            }
-        } else if let Some(p) = props(object) {
-            let names = [text(p, "node.name"), text(p, "object.serial")];
-            if filters.iter().any(|(_, _, target)| target.is_some() && names.contains(target)) {
-                hidden.insert(*id);
-            }
-        }
-    }
-    hidden
-}
-
 pub fn audio(graph: &Graph) -> Audio {
-    let hidden = behind_filters(graph);
     let default_sink = default_name(graph, "default.audio.sink");
     let default_source = default_name(graph, "default.audio.source");
     let mut audio = Audio::default();
@@ -180,10 +139,6 @@ pub fn audio(graph: &Graph) -> Audio {
                 Kind::Sink => default_sink.as_deref() == Some(name.as_str()),
                 Kind::Source => default_source.as_deref() == Some(name.as_str()),
             };
-            if hidden.contains(&id) && !is_default {
-                audio.hidden_sinks += usize::from(kind == Kind::Sink);
-                continue;
-            }
             let device = Device {
                 id: id as u32,
                 title: text(p, "node.description").or_else(|| text(p, "node.nick")).unwrap_or_else(|| name.clone()),
@@ -570,7 +525,6 @@ impl Page {
         self.missing.set_visible(false);
         let audio = audio(&self.graph.borrow());
         self.outputs.fill(&audio.sinks, audio.default_sink);
-        self.outputs.group.set_description((audio.hidden_sinks > 0).then_some("스피커 보호 필터처럼 다른 출력이 거쳐 가는 장치는 목록에 없다."));
         self.inputs.fill(&audio.sources, audio.default_source);
         let keys: Vec<String> = audio.streams.iter().map(|s| s.id.to_string()).collect();
         let streams: BTreeMap<String, &Stream> = audio.streams.iter().map(|s| (s.id.to_string(), s)).collect();
@@ -610,8 +564,7 @@ mod tests {
     fn devices_streams_and_defaults() {
         let audio = audio(&graph());
         let titles: Vec<&str> = audio.sinks.iter().map(|d| d.title.as_str()).collect();
-        assert_eq!(titles, ["Speakers"], "the raw speaker sink is behind the protecting filter");
-        assert_eq!(audio.hidden_sinks, 1);
+        assert_eq!(titles.len(), 2, "every sink, the filter's own and the one behind it: {titles:?}");
         assert_eq!(audio.default_sink, Some(36));
         assert_eq!(percent(audio.sinks[0].volume), "97%");
         assert_eq!(audio.sources.len(), 1);
