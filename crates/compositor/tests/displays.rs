@@ -283,6 +283,28 @@ fn an_unplugged_monitors_grid_stays_and_comes_back() {
 }
 
 #[test]
+fn a_click_on_a_monitors_strip_opens_the_panel_there() {
+    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    compositor.pointer_by(1520.0 + 1250.0, 10.0);
+    compositor.click();
+    compositor.wait_still();
+    assert_eq!(displays(&compositor).1, 1);
+    assert!(compositor.state().control_center, "the control center on the monitor");
+    compositor.pointer_by(-2000.0, 0.0);
+    assert!(!compositor.state().control_center, "not on the panel");
+    compositor.pointer_by(1000.0, 300.0);
+    compositor.click();
+    compositor.wait_still();
+    assert!(!compositor.state().control_center, "a click outside puts it away");
+
+    compositor.pointer_by(-5000.0, -1000.0);
+    compositor.pointer_by(1520.0 + 640.0, 10.0);
+    compositor.click();
+    compositor.wait_still();
+    assert!(compositor.state().notifications, "the middle opens the notifications");
+}
+
+#[test]
 fn more_displays_than_grids_add_grids() {
     let compositor = Compositor::start_configured("1520x952,1280x720", 0, "version = 1\n[workspaces]\ngrids = 1\n");
     assert_eq!(displays(&compositor).0, vec![0, 1]);

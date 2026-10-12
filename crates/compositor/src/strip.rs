@@ -54,6 +54,8 @@ const CELL_MAX: i32 = 7;
 const CELL_GAP: i32 = 2;
 const DESK_TEXT_CURRENT: [u8; 4] = [20, 20, 20, 255];
 const COUNT_BG: [u8; 4] = [53, 132, 228, 255];
+/// The badge with the number of the grid the display shows.
+const GRID_BG: [u8; 4] = [78, 82, 94, 255];
 
 pub struct StripLayout {
     pub apps: Rectangle<i32, Logical>,
@@ -66,6 +68,8 @@ pub struct StripLayout {
     pub more: (bool, bool),
     /// Keeps its place while the panel comes out over it, so nothing moves under the finger.
     pub count: Option<(Rectangle<i32, Logical>, usize)>,
+    /// Which grid the display shows, beside its cells, while there is more than one.
+    pub grid: Option<(Rectangle<i32, Logical>, usize)>,
     pub status: Rectangle<i32, Logical>,
     /// Zone boundaries: left of the first is home, right of the second control center.
     pub bounds: (f64, f64),
@@ -138,7 +142,9 @@ impl Subline {
             Mode::Dynamic => (self.ribbon.workspaces().len().saturating_sub(1)).max(active + 1).max(1),
         }
         .min(DESK_BOXES);
-        let desk_x = apps.loc.x + apps.size.w + 10;
+        let after_apps = apps.loc.x + apps.size.w + 10;
+        let badge = (self.grids.len() > 1).then(|| (Rectangle::new((after_apps, view.loc.y + (STRIP_H - DESK_BOX) / 2).into(), (DESK_BOX, DESK_BOX).into()), self.grid + 1));
+        let desk_x = after_apps + badge.map_or(0, |_| DESK_BOX + 6);
         let desk_y = view.loc.y + (STRIP_H - DESK_BOX) / 2;
         let mut workspaces: Vec<_> = (0..count as i32)
             .map(|i| (Rectangle::new((desk_x + i * (DESK_BOX + DESK_GAP), desk_y).into(), (DESK_BOX, DESK_BOX).into()), i as usize == active))
@@ -206,7 +212,7 @@ impl Subline {
         };
         let bounds = ((left_end as f64 + from) / 2.0, (to + status.loc.x as f64) / 2.0);
         let more = (first > 0, first + shown_cols.len() < columns.len());
-        Some(StripLayout { apps, workspaces, cells, icons, more, count, status, bounds })
+        Some(StripLayout { apps, workspaces, cells, icons, more, count, grid: badge, status, bounds })
     }
 
     fn status_text(&mut self) -> String {
@@ -250,6 +256,15 @@ impl Subline {
             return false;
         }
         let zone = self.top_zone_at((pos.x - view.loc.x) / view.size.w);
+        // A mouse cannot pull the notifications down: a click beside the windows opens them.
+        if let TopZone::Center { x } = zone
+            && self.strip_window_at(x).is_none()
+        {
+            let open = !self.shell.panel.is_open(PanelKind::Notifications);
+            self.shell.panel.settle(PanelKind::Notifications, open, Instant::now(), self.recognizer.config.spring_omega);
+            self.request_redraw();
+            return true;
+        }
         self.shell.top_zone = Some(zone);
         self.edge_outcome(subline_gesture::EdgeOutcome::Tap);
         true
@@ -399,6 +414,13 @@ impl Subline {
                 let bar = Rectangle::new((icon.rect.loc.x, view.loc.y + STRIP_H - 4).into(), (ICON, 2).into());
                 solids.push((bar, FOCUS_BAR));
             }
+        }
+        if let Some((rect, n)) = layout.grid {
+            let label = self.paint.block(&n.to_string(), DESK_FONT + 1.0, WHITE, scale, crate::text::Block { width: 0, lines: 1, bold: true });
+            let loc = rect.loc + Point::from(((rect.size.w - label.size.w) / 2, (rect.size.h - label.size.h) / 2));
+            elements.extend(label.element(renderer, loc, scale, 1.0).map(ShellElement::Memory));
+            let shape = self.paint.rounded(rect.size, 5, GRID_BG, scale);
+            elements.extend(shape.element(renderer, rect.loc, scale, 1.0).map(ShellElement::Memory));
         }
         for (i, (rect, current)) in layout.workspaces.iter().enumerate().filter(|_| layout.cells.is_none()) {
             let color = if *current { DESK_TEXT_CURRENT } else { WHITE };

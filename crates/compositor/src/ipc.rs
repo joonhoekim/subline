@@ -149,6 +149,12 @@ impl Subline {
                 self.pointer_by((dx, dy).into(), time);
                 Ok(Response::Handled)
             }
+            Request::PointerButton { pressed } => {
+                let time = smithay::backend::input::InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
+                let state = if pressed { smithay::backend::input::ButtonState::Pressed } else { smithay::backend::input::ButtonState::Released };
+                self.pointer_button(0x110, state, time);
+                Ok(Response::Handled)
+            }
             Request::Replay { path } => {
                 let trace = subline_gesture::Trace::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
                 for timed in trace.events {

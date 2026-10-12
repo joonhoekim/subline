@@ -192,6 +192,12 @@ impl Compositor {
         self.send(Request::PointerMotion { dx, dy });
     }
 
+    /// Clicks the left button where the pointer is.
+    pub fn click(&self) {
+        self.send(Request::PointerButton { pressed: true });
+        self.send(Request::PointerButton { pressed: false });
+    }
+
     /// Waits for the compositor to exit by itself (the greeter does once a session starts).
     pub fn wait_exit(&mut self) -> bool {
         let deadline = Instant::now() + Duration::from_secs(10);

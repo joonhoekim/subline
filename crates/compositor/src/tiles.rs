@@ -106,6 +106,8 @@ struct Lift {
 pub struct Target {
     pub landing: Landing<Window>,
     pub preview: Rectangle<f64, Logical>,
+    /// Another grid, the window going there instead.
+    pub grid: Option<usize>,
 }
 
 impl Subline {
@@ -316,7 +318,7 @@ impl Subline {
         }
         let target = self.tile_target(pos, Some(&window));
         let Some(TileTouch { kind: Held::Lift(lift), .. }) = &mut self.tiles.touch else { return };
-        let changed = lift.target.as_ref().map(|t| &t.landing) != target.as_ref().map(|t| &t.landing);
+        let changed = lift.target.as_ref().map(|t| (&t.landing, t.grid)) != target.as_ref().map(|t| (&t.landing, t.grid));
         lift.target = target;
         if changed {
             self.haptic("tick");
@@ -358,7 +360,12 @@ impl Subline {
 
     /// Let go: the tile lands where it was held over, or goes back to its place.
     fn lift_drop(&mut self, lift: Lift, pos: Point<f64, Logical>, commit: bool) {
-        let landing = if commit { self.tile_target(pos, Some(&lift.window)).map(|t| t.landing) } else { None };
+        let target = if commit { self.tile_target(pos, Some(&lift.window)) } else { None };
+        if let Some(grid) = target.as_ref().and_then(|t| t.grid) {
+            self.move_window_to_grid(&lift.window, grid);
+            return;
+        }
+        let landing = target.map(|t| t.landing);
         let s = lift.scale.value(Instant::now());
         let mut before = self.drawn_tiles();
         before.push((lift.window.clone(), pos + lift.grab.upscale(s)));
@@ -412,6 +419,11 @@ impl Subline {
         if self.shell.view == View::Home || pos.y < view.loc.y + crate::strip::STRIP_H as f64 {
             return None;
         }
+        if lifted.is_some()
+            && let Some((grid, chip)) = self.grid_chips().into_iter().find(|(_, r)| r.to_f64().contains(pos))
+        {
+            return (grid != self.grid).then(|| Target { landing: Landing::Into(0), preview: chip.to_f64(), grid: Some(grid) });
+        }
         if self.shell.dock && pos.y > view.loc.y + view.size.h - crate::dock::DOCK_H as f64 {
             return None;
         }
@@ -427,7 +439,7 @@ impl Subline {
                     true => Landing::Into(row.index),
                     false => Landing::Column { workspace: row.index, column: row.windows.len() },
                 };
-                return Some(Target { landing, preview: row.row.to_f64() });
+                return Some(Target { landing, preview: row.row.to_f64(), grid: None });
             }
         }
         for (window, rect) in self.overview_tiles() {
@@ -447,7 +459,7 @@ impl Subline {
                 }
                 let x = if after { rect.loc.x + rect.size.w } else { rect.loc.x };
                 let mark = Rectangle::new((x - COLUMN_MARK / 2.0, rect.loc.y).into(), (COLUMN_MARK, rect.size.h).into());
-                return Some(Target { landing: Landing::Column { workspace, column }, preview: mark });
+                return Some(Target { landing: Landing::Column { workspace, column }, preview: mark, grid: None });
             }
             let middle = (u - 0.5).abs() < MIDDLE && (v - 0.5).abs() < MIDDLE;
             let landing = match (middle, lifted) {
@@ -460,13 +472,13 @@ impl Subline {
                 }
             };
             let (cell, place) = self.ribbon.drop_rect(lifted, &landing)?;
-            return Some(Target { preview: self.cell_place(cell, place)?, landing });
+            return Some(Target { preview: self.cell_place(cell, place)?, landing, grid: None });
         }
         let (cell, rect) = self.empty_cells().into_iter().find(|(_, r)| r.contains(pos))?;
         if from.is_some_and(|(c, _)| c == cell) {
             return None;
         }
-        Some(Target { landing: Landing::Into(cell), preview: rect })
+        Some(Target { landing: Landing::Into(cell), preview: rect, grid: None })
     }
 
     /// A place in cell `cell` (cell coordinates) where the camera shows it.

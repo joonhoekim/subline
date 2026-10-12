@@ -43,6 +43,8 @@ pub enum Request {
     OutputRemove { name: String },
     /// The pointer moved by this much, as a mouse moves it.
     PointerMotion { dx: f64, dy: f64 },
+    /// The left button pressed or let go, as a mouse does.
+    PointerButton { pressed: bool },
 }
 
 /// Frame timing: recording costs nothing until `on`.

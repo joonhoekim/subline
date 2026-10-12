@@ -173,6 +173,29 @@ fn in_the_overview_a_held_tile_trades_places_or_moves_to_an_empty_cell() {
     assert_eq!(apps(&compositor, 4), ["test.b"]);
 }
 
+/// The middle of grid `n`'s button (from 1) in the overview, under the list's settings row.
+fn grid_button(n: usize) -> (f64, f64) {
+    ((8.0 + (n - 1) as f64 * 50.0 + 22.0) / 1520.0, (806.0 + 22.0) / 952.0)
+}
+
+#[test]
+fn in_the_overview_a_held_tile_goes_to_another_grid_on_its_button() {
+    let (compositor, _a, _b) = two();
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    hold_and_drop(&compositor, RIGHT_HALF, &[grid_button(3)]);
+    let state = compositor.state();
+    assert_eq!(apps(&compositor, 4), ["test.a"]);
+    assert_eq!(state.grids[2].windows.len(), 1, "b in grid 3, which no display shows");
+    assert_eq!((state.grid_index, state.view), (0, View::Overview));
+
+    compositor.wait_still();
+    compositor.tap(grid_button(3));
+    compositor.wait_still();
+    assert_eq!(compositor.state().grid_index, 2, "a tap brings the grid here");
+    assert_eq!(apps(&compositor, 4), ["test.b"]);
+}
+
 #[test]
 fn in_the_overview_of_fixed_workspaces_a_held_tile_reorders_the_columns() {
     let compositor = Compositor::start_fixed("1520x952", 0);

@@ -76,39 +76,7 @@ impl Subline {
                 self.pointer_moved(pos, event.time());
             }
             InputEvent::PointerMotion { event } => self.pointer_by(event.delta(), event.time()),
-            InputEvent::PointerButton { event } => {
-                let pointer = self.seat.get_pointer().unwrap();
-                tracing::debug!(state = ?event.state(), at = ?pointer.current_location(), "pointer button");
-                let pressed = event.state() == ButtonState::Pressed;
-                let at = pointer.current_location();
-                if pressed && !self.shell_pointer && let Some(output) = self.output_at(at) {
-                    self.focus_output(&output);
-                }
-                if pressed && event.button_code() == BTN_LEFT && !self.shell_pointer && self.greeter.is_none() && self.strip_click(at) {
-                    return;
-                }
-                let here = self.view().is_some_and(|v| v.to_f64().contains(at));
-                let on_shell = here && (self.shell.view != View::Ribbon || self.shell.panel.kind.is_some() || self.seam_at(at).is_some());
-                let shell = pressed && on_shell && self.greeter.is_none();
-                if event.button_code() == BTN_LEFT && (shell || self.shell_pointer) {
-                    self.pointer_as_touch(event.time().micros(), event.state(), pointer.current_location());
-                    return;
-                }
-                if pressed && !pointer.is_grabbed() {
-                    self.compose_flush();
-                    self.focus_at(pointer.current_location());
-                }
-                pointer.button(
-                    self,
-                    &ButtonEvent {
-                        button: event.button_code(),
-                        state: event.state(),
-                        serial: SERIAL_COUNTER.next_serial(),
-                        time: event.time(),
-                    },
-                );
-                pointer.frame(self);
-            }
+            InputEvent::PointerButton { event } => self.pointer_button(event.button_code(), event.state(), event.time()),
             InputEvent::PointerAxis { event } => {
                 let mut frame = AxisFrame::new(event.time()).source(event.source());
                 for axis in [Axis::Horizontal, Axis::Vertical] {
@@ -406,6 +374,34 @@ impl Subline {
         };
         self.shell_pointer = state == ButtonState::Pressed;
         self.handle_outputs(t_us, vec![Output::Forward(event)]);
+    }
+
+    /// A press goes to the display under the pointer first; on its strip it does what a tap at
+    /// the top edge there does.
+    pub fn pointer_button(&mut self, button: u32, state: ButtonState, time: InputTime) {
+        let pointer = self.seat.get_pointer().unwrap();
+        let at = pointer.current_location();
+        tracing::debug!(?state, ?at, "pointer button");
+        let pressed = state == ButtonState::Pressed;
+        if pressed && !self.shell_pointer && let Some(output) = self.output_at(at) {
+            self.focus_output(&output);
+        }
+        if pressed && button == BTN_LEFT && !self.shell_pointer && self.greeter.is_none() && self.strip_click(at) {
+            return;
+        }
+        let here = self.view().is_some_and(|v| v.to_f64().contains(at));
+        let on_shell = here && (self.shell.view != View::Ribbon || self.shell.panel.kind.is_some() || self.seam_at(at).is_some());
+        let shell = pressed && on_shell && self.greeter.is_none();
+        if button == BTN_LEFT && (shell || self.shell_pointer) {
+            self.pointer_as_touch(time.micros(), state, at);
+            return;
+        }
+        if pressed && !pointer.is_grabbed() {
+            self.compose_flush();
+            self.focus_at(at);
+        }
+        pointer.button(self, &ButtonEvent { button, state, serial: SERIAL_COUNTER.next_serial(), time });
+        pointer.frame(self);
     }
 
     fn focus_at(&mut self, pos: Point<f64, Logical>) {

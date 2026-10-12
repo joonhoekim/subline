@@ -499,13 +499,11 @@ impl Subline {
             }
             None => {
                 let names: Vec<String> = [note.desktop.as_deref(), Some(note.app.as_str())].into_iter().flatten().map(str::to_lowercase).collect();
-                let window = self.ribbon.windows().find(|w| {
+                let window = self.all_windows().find(|w| {
                     ipc_window(w).app_id.map(|a| a.to_lowercase()).is_some_and(|a| names.iter().any(|n| *n == a || a.rsplit('.').next() == Some(n)))
                 });
                 if let Some(window) = window.cloned() {
-                    self.ribbon.focus_window(&window);
-                    self.set_view(subline_ipc::View::Ribbon);
-                    self.relayout();
+                    self.go_to_window(&window);
                 }
             }
         }

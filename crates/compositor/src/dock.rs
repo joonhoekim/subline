@@ -203,7 +203,7 @@ impl Subline {
             }
         }
         let active = self.ribbon.active_window().cloned();
-        let windows: Vec<Window> = self.ribbon.windows().cloned().collect();
+        let windows: Vec<Window> = self.all_windows().cloned().collect();
         for window in windows {
             let app_id = ipc_window(&window).app_id.unwrap_or_default();
             let (app, key) = self.dock_key(&app_id);
@@ -945,10 +945,8 @@ impl Subline {
         }
         let active = self.ribbon.active_window().cloned();
         let next = active.and_then(|a| item.windows.iter().position(|w| *w == a)).map_or(0, |i| (i + 1) % item.windows.len());
-        self.ribbon.focus_window(&item.windows[next]);
-        self.set_view(View::Ribbon);
         self.shell.dock = false;
-        self.relayout();
+        self.go_to_window(&item.windows[next]);
     }
 
     fn dock_choose(&mut self, choice: Choice) {

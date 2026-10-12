@@ -72,6 +72,8 @@ enum Target {
     Workspace(usize),
     /// An empty grid cell.
     Cell(usize),
+    /// One of the grids' buttons.
+    Grid(usize),
     Settings,
     WorkspaceClose { index: usize, windows: Vec<Window>, at: Instant, done: bool },
 }
@@ -232,6 +234,9 @@ impl Subline {
         if self.settings_row().is_some_and(|r| r.to_f64().contains(pos)) {
             return Target::Settings;
         }
+        if let Some((grid, _)) = self.grid_chips().into_iter().find(|(_, r)| r.to_f64().contains(pos)) {
+            return Target::Grid(grid);
+        }
         for row in self.workspace_rows() {
             if !row.windows.is_empty() && row.hit.contains(pos) {
                 return Target::WorkspaceClose { index: row.index, windows: row.windows, at: Instant::now(), done: false };
@@ -288,6 +293,10 @@ impl Subline {
             }
             Target::Cell(index) => {
                 self.ribbon.focus_workspace_at(index);
+            }
+            Target::Grid(grid) => {
+                self.show_grid(grid);
+                return;
             }
             Target::Empty => {}
         }
@@ -437,6 +446,17 @@ impl Subline {
             .collect()
     }
 
+    /// A button for each grid under the list's settings row, while there is more than one:
+    /// tapped it brings that grid here (or goes to the display showing it), and a tile let go on
+    /// it goes there.
+    pub(crate) fn grid_chips(&self) -> Vec<(usize, Rectangle<i32, Logical>)> {
+        let (Some(view), Some(settings)) = (self.view(), self.settings_row().filter(|_| self.grids.len() > 1)) else { return Vec::new() };
+        let y = (settings.loc.y + WS_ROW_H + 3 * WS_ROW_GAP).min(view.loc.y + view.size.h - WS_MARGIN - WS_ROW_H);
+        (0..self.grids.len())
+            .map(|g| (g, Rectangle::new((settings.loc.x + g as i32 * (WS_ROW_H + WS_ROW_GAP), y).into(), (WS_ROW_H, WS_ROW_H).into())))
+            .collect()
+    }
+
     fn settings_row(&self) -> Option<Rectangle<i32, Logical>> {
         if self.shell.view != View::Overview {
             return None;
@@ -447,7 +467,7 @@ impl Subline {
 
     /// Content only, no shadows, front to back.
     pub(crate) fn overview_tiles(&self) -> Vec<(Window, Rectangle<f64, Logical>)> {
-        self.space.elements().rev().filter(|w| !self.dialogs.contains(w)).filter_map(|w| Some((w.clone(), self.tile_rect(w)?))).collect()
+        self.space.elements().rev().filter(|w| !self.dialogs.contains(w) && self.laid_out_here(w)).filter_map(|w| Some((w.clone(), self.tile_rect(w)?))).collect()
     }
 
     pub(crate) fn tile_rect(&self, window: &Window) -> Option<Rectangle<f64, Logical>> {
@@ -689,6 +709,23 @@ impl Subline {
         }
         if alpha < 0.01 {
             return elements;
+        }
+        for (grid, chip) in self.grid_chips() {
+            let label = self.paint.block(&(grid + 1).to_string(), WS_FONT + 2.0, WHITE, scale, Block { width: 0, lines: 1, bold: grid == self.grid });
+            let at = chip.loc + Point::from(((chip.size.w - label.size.w) / 2, (chip.size.h - label.size.h) / 2 - 3));
+            elements.extend(label.element(renderer, at, scale, alpha).map(ShellElement::Memory));
+            if self.grid_ref(grid).windows().next().is_some() {
+                let dot = self.paint.rounded((6, 6).into(), 3, WHITE, scale);
+                let at = chip.loc + Point::from(((chip.size.w - 6) / 2, chip.size.h - 11));
+                elements.extend(dot.element(renderer, at, scale, alpha).map(ShellElement::Memory));
+            }
+            let bg = match (grid == self.grid, self.screen_of_grid(grid).is_some()) {
+                (true, _) => CURRENT_BG,
+                (false, true) => RAISED_BG,
+                (false, false) => BUTTON_BG,
+            };
+            let shape = self.paint.rounded(chip.size, CELL_RADIUS, bg, scale);
+            elements.extend(shape.element(renderer, chip.loc, scale, alpha).map(ShellElement::Memory));
         }
         if let Some(row) = self.settings_row() {
             let label = self.paint.label("설정", WS_FONT, WHITE, scale);

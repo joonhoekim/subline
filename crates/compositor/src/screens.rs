@@ -503,11 +503,7 @@ impl Subline {
         if grid >= self.grids.len() || grid == self.grid {
             return;
         }
-        let width = self.ribbon.workspaces().iter().flat_map(|ws| ws.columns()).find(|c| c.window == window).map(|c| c.width).unwrap_or(crate::ribbon::ColumnWidth::Full);
-        tracing::debug!(grid, "send to grid");
-        self.ribbon.remove_window(&window);
-        self.grids[grid].add_window(window.clone(), width);
-        self.shell_changed();
+        self.move_window_to_grid(&window, grid);
         if let Some(i) = self.screen_of_grid(grid) {
             self.focus_display(i);
             self.ribbon.focus_window(&window);
@@ -516,6 +512,28 @@ impl Subline {
             }
             self.shell_changed();
         }
+        self.relayout();
+    }
+
+    /// `window` of the grid at hand into grid `grid`'s current cell; the keyboard stays.
+    pub fn move_window_to_grid(&mut self, window: &Window, grid: usize) {
+        if grid >= self.grids.len() || grid == self.grid {
+            return;
+        }
+        let width = self.ribbon.workspaces().iter().flat_map(|ws| ws.columns()).find(|c| &c.window == window).map(|c| c.width);
+        let Some(width) = width else { return };
+        tracing::debug!(grid, "window to grid");
+        self.ribbon.remove_window(window);
+        self.grids[grid].add_window(window.clone(), width);
+        if let Some(i) = self.screen_of_grid(grid) {
+            self.with_screen(i, |s| {
+                if s.shell.view == View::Home {
+                    s.shell.view = View::Ribbon;
+                }
+                s.shell_changed();
+            });
+        }
+        self.shell_changed();
         self.relayout();
     }
 
