@@ -8,7 +8,7 @@
 - 입력이 없으면 `display.idle_off_min`(기본 5분, 0은 끄지 않음) 뒤에 화면을 끈다. 앱이 idle-inhibit을 걸면(동영상 재생 등) 끄지 않는다. 기기의 절전(suspend)은 쓰지 않는다.
 - **강조색** (2026-10-12 사람 결정): subline이 자기 강조색을 가진다(`appearance.accent`): libadwaita의 이름 있는 색(파랑(기본)·청록·초록·노랑·주황·빨강·분홍·보라·회색) 중 하나나 직접 고른 색(`appearance.accent_color`). GNOME이 없는 설치가 대부분이라 GNOME의 값을 읽지 않는다. 포커스 테두리([창 관리](ribbon.md))가 기본으로 이 색을 따른다. `appearance.sync_apps`(기본 켬)가 켜져 있으면 시작할 때와 강조색이 바뀔 때 GTK 앱에 알린다: gsettings의 `org.gnome.desktop.interface accent-color`에 이름 있는 색(직접 고른 색은 가장 가까운 것)을 값이 다를 때만 쓴다. 스키마나 키가 없으면(옛 gsettings-desktop-schemas) 조용히 건너뛴다. 끄면 건드리지 않는다. 로그인 화면은 쓰지 않는다.
 - 화면 배율(`display.scale`, 기본 2)은 설정에서 바로 바뀐다. 앱에는 fractional-scale로 알린다. 마우스·터치패드의 포인터 속도, 자연 스크롤, 탭하여 클릭도 설정이며 장치가 붙을 때와 설정이 바뀔 때 libinput에 적용한다.
-- 볼륨 버튼은 앱에 가지 않고 음량을 5%씩 바꾸며, 화면 위쪽에 음량 표시가 잠깐 뜬다.
+- 볼륨 버튼은 앱에 가지 않고 음량을 5%씩 바꾸며, 화면 위쪽에 음량 표시가 잠깐 뜨고 새 음량으로 짧은 소리가 난다([상단 엣지](top-edge.md)의 음량 소리).
 - 배터리가 방전 중에 15%, 5%로 떨어지면 한 번씩 알림을 띄운다. 충전하면 다시 센다.
 - 스크린샷은 control center 버튼과 단축키 `Mod+Shift+S`(두 프리셋 모두)로 찍는다.
 
