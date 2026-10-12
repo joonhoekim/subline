@@ -58,6 +58,7 @@ struct Backend {
     /// The screen is off (DPMS); the next frame after it comes back is drawn whole.
     blanked: bool,
     turn: Option<Turn>,
+    last_frame: Option<std::time::Instant>,
     turn_program: smithay::backend::renderer::gles::GlesTexProgram,
 }
 
@@ -155,6 +156,7 @@ pub fn init(
         output,
         libinput: libinput.clone(),
         queued: false,
+        last_frame: None,
         retry: false,
         blanked: false,
         turn: None,
@@ -296,7 +298,9 @@ fn render(b: &Rc<RefCell<Backend>>, state: &mut Subline) {
     }
     state.rotation.turning = turn.is_some();
     let size = state.space.output_geometry(output).map_or_else(Default::default, |g| g.size);
+    let started = std::time::Instant::now();
     let shell = state.render_elements(renderer, scale);
+    let built = started.elapsed();
     let elements: Vec<DrmElement> = match turn.as_mut().map(|t| t.elements(renderer, turn_program, size, scale, &shell, now)) {
         Some(Ok(layers)) => layers.into_iter().map(DrmElement::Turn).collect(),
         Some(Err(err)) => {
@@ -321,6 +325,8 @@ fn render(b: &Rc<RefCell<Backend>>, state: &mut Subline) {
         }
     };
     backend.queued = queued;
+    let gap = backend.last_frame.replace(now).map(|t| now - t);
+    tracing::debug!(elements = elements.len(), build_us = built.as_micros() as u64, render_us = (started.elapsed() - built).as_micros() as u64, gap_ms = gap.map(|g| g.as_millis() as u64), queued, "frame");
     state.paint.end_frame();
 
     let output = backend.output.clone();
