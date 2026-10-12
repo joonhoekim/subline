@@ -70,6 +70,35 @@ impl Label {
     }
 }
 
+impl Label {
+    /// The picture stretched to `size` (logical), for shapes that would otherwise be drawn anew
+    /// at every size of a zoom.
+    pub fn element_sized<R>(
+        &self,
+        renderer: &mut R,
+        loc: Point<i32, Logical>,
+        size: Size<i32, Logical>,
+        scale: f64,
+        alpha: f32,
+    ) -> Option<MemoryRenderBufferRenderElement<R>>
+    where
+        R: Renderer + ImportMem,
+        R::TextureId: Clone + Send + 'static,
+    {
+        let src = Rectangle::from_size((self.pixels.0 as f64, self.pixels.1 as f64).into());
+        MemoryRenderBufferRenderElement::from_buffer(
+            renderer,
+            loc.to_f64().to_physical(scale),
+            &self.buffer,
+            Some(alpha),
+            Some(src),
+            Some(size),
+            Kind::Unspecified,
+        )
+        .ok()
+    }
+}
+
 impl Text {
     /// `size` and `block.width` are in the pixels the text is shaped for.
     fn shape(&mut self, text: &str, size: f32, block: Block) -> (Buffer, f32, usize) {

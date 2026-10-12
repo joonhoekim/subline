@@ -761,13 +761,15 @@ impl Subline {
         }
         let zoom = self.camera.zoom(self.frame);
         let fit_zoom = if self.shell.view == View::Overview { self.camera_target().0 } else { self.overview_zoom() };
+        // Drawn once at the size the zoom settles on and stretched on the way there.
+        let settled = view.size.to_f64().upscale(fit_zoom).to_i32_round::<i32>();
         for (_, cell) in self.empty_cells() {
             if !cell.overlaps(screen) {
                 continue;
             }
             let cell = cell.to_i32_round::<i32>();
-            let slot = self.paint.rounded(cell.size, CELL_RADIUS, EMPTY_CELL, scale);
-            elements.extend(slot.element(renderer, cell.loc, scale, alpha).map(ShellElement::Memory));
+            let slot = self.paint.rounded(settled, CELL_RADIUS, EMPTY_CELL, scale);
+            elements.extend(slot.element_sized(renderer, cell.loc, cell.size, scale, alpha).map(ShellElement::Memory));
         }
         for (window, tile) in self.overview_tiles() {
             if !tile.overlaps(screen) {
