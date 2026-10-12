@@ -125,6 +125,34 @@ fn tapping_a_tiles_close_button_closes_it() {
 }
 
 #[test]
+fn the_list_and_the_tiles_labels_can_be_turned_off() {
+    let compositor = Compositor::start_fixed("1520x952", 0);
+    let windows = three_columns(&compositor);
+    let start = compositor.active_workspace();
+    enter_overview(&compositor);
+    // The list's first row lies over b's tile; c's label row, its X at 1122, over the backdrop.
+    let (row, cross, backdrop) = ((150, 442), (1122, 236), (1300, 150));
+    let shot = compositor.screenshot();
+    assert_ne!(shot.pixel(row), [0x80; 3], "the list over b");
+    assert_ne!(shot.pixel(cross), shot.pixel(backdrop), "c's close button");
+
+    compositor.configure(&format!("{}[overview]\nlist = false\nlabels = false\n", common::FIXED));
+    wait_for("the list to go", || (compositor.screenshot().pixel(row) == [0x80; 3]).then_some(()));
+    let shot = compositor.screenshot();
+    assert_eq!(shot.pixel(cross), shot.pixel(backdrop), "no label row");
+    assert_eq!(compositor.state().view, View::Overview);
+
+    compositor.replay_finger(&[(0, cross.0 as f64 / 1520.0, cross.1 as f64 / 952.0)]);
+    assert_eq!(compositor.state().view, View::Ribbon, "where the X was is empty space");
+    assert!(!windows[2].closed.load(Ordering::Relaxed));
+    compositor.wait_still();
+    enter_overview(&compositor);
+    compositor.replay_finger(&[(0, row.0 as f64 / 1520.0, row.1 as f64 / 952.0)]);
+    assert_eq!((compositor.state().view, compositor.active_workspace()), (View::Ribbon, start), "where a row was is b's tile");
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.b"));
+}
+
+#[test]
 fn holding_a_workspaces_close_button_closes_its_windows() {
     let compositor = Compositor::start_dynamic("1520x952", 0);
     let windows = three_columns(&compositor);

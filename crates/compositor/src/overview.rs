@@ -232,7 +232,9 @@ impl Subline {
             }
         }
         let tiles = self.overview_tiles();
-        if let Some((window, _)) = tiles.iter().find(|(_, r)| self.tile_close(*r).1.contains(pos)) {
+        if self.settings.flag("overview.labels")
+            && let Some((window, _)) = tiles.iter().find(|(_, r)| self.tile_close(*r).1.contains(pos))
+        {
             return Target::TileClose(window.clone());
         }
         if let Some((window, _)) = tiles.into_iter().find(|(_, r)| r.contains(pos)) {
@@ -373,7 +375,7 @@ impl Subline {
     /// row by row, a gap between the grid's rows; a list too long for the screen goes on in
     /// another column beside it.
     fn workspace_rows(&self) -> Vec<WorkspaceRow> {
-        let Some(view) = self.view() else { return Vec::new() };
+        let Some(view) = self.view().filter(|_| self.settings.flag("overview.list")) else { return Vec::new() };
         let workspaces = self.ribbon.workspaces();
         let names = &self.settings.workspace_names;
         let titles: Vec<String> = (0..workspaces.len()).map(|i| names.get(i).filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| format!("워크스페이스 {}", i + 1))).collect();
@@ -459,12 +461,13 @@ impl Subline {
     }
 
     /// The area the whole grid is fitted into: right of the workspace list, between the strip
-    /// (and the top tiles' labels) and the dock.
+    /// (and the top tiles' labels) and the dock; what is turned off leaves its room.
     fn whole_area(&self) -> Option<Rectangle<f64, Logical>> {
         let view = self.view()?.to_f64();
-        let list = self.workspace_rows().iter().map(|r| r.row.loc.x + r.row.size.w).max()? as f64;
+        let list = self.workspace_rows().iter().map(|r| r.row.loc.x + r.row.size.w).max().map_or(view.loc.x, f64::from);
+        let labels = if self.settings.flag("overview.labels") { LABEL_H } else { 0 };
         let margin = WS_MARGIN as f64;
-        let (left, top) = (list + margin, view.loc.y + (crate::strip::STRIP_H + LABEL_H) as f64 + margin);
+        let (left, top) = (list + margin, view.loc.y + (crate::strip::STRIP_H + labels) as f64 + margin);
         let (right, bottom) = (view.loc.x + view.size.w - margin, view.loc.y + view.size.h - crate::dock::DOCK_H as f64 - margin);
         Some(Rectangle::new((left, top).into(), (right - left, bottom - top).into()))
     }
@@ -475,10 +478,12 @@ impl Subline {
         let (rows, columns) = self.ribbon.grid()?;
         let area = self.whole_area()?;
         let (r, c) = (rows as f64, columns as f64);
-        let gap = self.mm(TARGET_MM);
         let (w, h) = (self.extent(Axis::Horizontal), self.extent(Axis::Vertical));
-        let fit_x = (area.size.w - (c - 1.0) * gap) / (c * w);
-        let fit_y = (area.size.h - (r - 1.0) * gap) / (r * h - self.strip_reserve() as f64);
+        // Each gap is fixed plus in proportion to the zoom.
+        let gap = |axis| (self.spread_gap(axis, 0.0), self.spread_gap(axis, 1.0) - self.spread_gap(axis, 0.0));
+        let ((gx, gx_zoom), (gy, gy_zoom)) = (gap(Axis::Horizontal), gap(Axis::Vertical));
+        let fit_x = (area.size.w - (c - 1.0) * gx) / (c * w + (c - 1.0) * gx_zoom);
+        let fit_y = (area.size.h - (r - 1.0) * gy) / (r * h - self.strip_reserve() as f64 + (r - 1.0) * gy_zoom);
         let zoom = fit_x.min(fit_y).max(WHOLE_MIN_ZOOM);
         (zoom < self.overview_zoom() - 0.02).then_some(zoom)
     }
@@ -488,10 +493,9 @@ impl Subline {
         let (Some((rows, columns)), Some(area), Some(zoom)) = (self.ribbon.grid(), self.whole_area(), self.whole_zoom()) else {
             return (0.0, 0.0);
         };
-        let gap = self.mm(TARGET_MM);
         let (r, c) = (rows as f64, columns as f64);
-        let w = c * self.extent(Axis::Horizontal) * zoom + (c - 1.0) * gap;
-        let h = (r * self.extent(Axis::Vertical) - self.strip_reserve() as f64) * zoom + (r - 1.0) * gap;
+        let w = c * self.extent(Axis::Horizontal) * zoom + (c - 1.0) * self.spread_gap(Axis::Horizontal, zoom);
+        let h = (r * self.extent(Axis::Vertical) - self.strip_reserve() as f64) * zoom + (r - 1.0) * self.spread_gap(Axis::Vertical, zoom);
         (((w - area.size.w) / 2.0).max(0.0), ((h - area.size.h) / 2.0).max(0.0))
     }
 
@@ -559,9 +563,19 @@ impl Subline {
     fn spread_zoom(&self, now: Instant) -> (f64, f64) {
         let zoom = self.camera.zoom(now);
         let spread = ((1.0 - zoom) / (1.0 - self.overview_zoom())).clamp(0.0, 1.0);
-        let gap = spread * self.mm(TARGET_MM);
-        let x = if self.ribbon.grid().is_some() { zoom + gap / self.extent(Axis::Horizontal) } else { zoom };
-        (x, zoom + gap / self.extent(Axis::Vertical))
+        let at = |axis| zoom + spread * self.spread_gap(axis, zoom) / self.extent(axis);
+        (at(Axis::Horizontal), at(Axis::Vertical))
+    }
+
+    /// The gap the overview at `zoom` opens beyond the laid-out one. Without label rows a grid's
+    /// cells stand as far apart sideways as the strip keeps them up and down.
+    fn spread_gap(&self, axis: Axis, zoom: f64) -> f64 {
+        match (axis, self.ribbon.grid().is_some(), self.settings.flag("overview.labels")) {
+            (Axis::Horizontal, false, _) => 0.0,
+            (_, _, true) => self.mm(TARGET_MM),
+            (Axis::Horizontal, true, false) => self.strip_reserve() as f64 * zoom,
+            (Axis::Vertical, _, false) => 0.0,
+        }
     }
 
     fn pan_zoom(&self, axis: Axis, now: Instant) -> f64 {
@@ -679,6 +693,9 @@ impl Subline {
             let cell = cell.to_i32_round::<i32>();
             let slot = self.paint.rounded(settled, CELL_RADIUS, EMPTY_CELL, scale);
             elements.extend(slot.element_sized(renderer, cell.loc, cell.size, scale, alpha).map(ShellElement::Memory));
+        }
+        if !self.settings.flag("overview.labels") {
+            return elements;
         }
         for (window, tile) in self.overview_tiles() {
             if !tile.overlaps(screen) {

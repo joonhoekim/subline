@@ -142,6 +142,8 @@ pub static KNOBS: &[Knob] = &[
     },
     number("overview.zoom", "오버뷰 크기", 0.5, 0.2, 0.99, "배", "오버뷰에서 창과 칸을 보는 크기. 작을수록 멀리서 더 많이 본다. 격자에서 오버뷰를 한 번 더 부르면 격자 전체를 보는 한눈에 보기가 된다"),
     flag("overview.esc", "Esc로 오버뷰 나가기", false, "Esc로 한눈에 보기에서 오버뷰로, 오버뷰에서 포커스된 창(칸)으로 돌아간다. 끄면 오버뷰에서도 Esc는 앱으로 간다"),
+    flag("overview.list", "워크스페이스 목록", true, "오버뷰 왼쪽에 워크스페이스 목록과 설정 줄을 보인다. 끄면 오버뷰 밖에서 워크스페이스를 옮길 때도 목록이 나타나지 않고, 그 자리를 오버뷰가 쓴다"),
+    flag("overview.labels", "타일 이름 줄", true, "오버뷰의 타일 위에 앱 아이콘, 창 제목, 닫기 버튼을 보인다. 끄면 이름 줄과 그 자리로 벌리던 간격이 없어진다"),
     Knob {
         key: "background.fit",
         title: "배경 맞추기",
@@ -963,6 +965,7 @@ mod tests {
     fn the_overview_zoom_stays_in_its_range() {
         assert_eq!(Settings::default().number("overview.zoom"), 0.5);
         assert!(!Settings::default().flag("overview.esc"), "Esc goes to the app unless asked");
+        assert!(Settings::default().flag("overview.list") && Settings::default().flag("overview.labels"), "the list and labels show unless turned off");
         let (s, warnings) = Settings::parse("[overview]\nzoom = 0.3\n");
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(s.number("overview.zoom"), 0.3);

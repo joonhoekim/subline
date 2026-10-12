@@ -374,6 +374,48 @@ fn the_overview_called_again_shows_the_whole_grid_and_a_tap_goes_there() {
 }
 
 #[test]
+fn without_labels_and_the_list_the_grid_closes_up_and_the_whole_view_grows() {
+    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n");
+    let _windows = three_cells(&compositor);
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    // a is the middle cell's, b the one down and left, c up and right: the gaps beside and
+    // under a, and beside and over it.
+    let gaps = || {
+        let shot = compositor.screenshot();
+        let (a, b, c) = (bounds(&shot, RED.1).unwrap(), bounds(&shot, BLUE.1).unwrap(), bounds(&shot, GREEN.1).unwrap());
+        ((a.0 - b.2, b.1 - a.3), (c.0 - a.2, a.1 - c.3))
+    };
+    let ((x, y), other) = gaps();
+    assert_eq!((x, y), other);
+    assert!(y > x + 10 && x > 40, "room for the labels: {x} {y}");
+
+    compositor.configure("version = 1\n[overview]\nlabels = false\n");
+    wait_for("the cells to close up", || (gaps().0.1 < y).then_some(()));
+    compositor.wait_still();
+    let ((x, y), other) = gaps();
+    assert!(x.abs_diff(other.0) <= 2 && y.abs_diff(other.1) <= 2, "even: {x} {y} {other:?}");
+    assert!(x.abs_diff(y) <= 2 && y < 24, "as far apart sideways as up and down: {x} {y}");
+
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    assert_eq!(level(&compositor), (View::Overview, true));
+    let whole = || {
+        let shot = compositor.screenshot();
+        (bounds(&shot, RED.1).unwrap(), bounds(&shot, BLUE.1).unwrap())
+    };
+    let (a, b) = whole();
+    assert!(b.0 > 188, "right of the list: {b:?}");
+
+    compositor.configure("version = 1\n[overview]\nlabels = false\nlist = false\n");
+    wait_for("the grid to grow", || (whole().0.2 - whole().0.0 > a.2 - a.0).then_some(()));
+    compositor.wait_still();
+    let (a2, b2) = whole();
+    assert!(b2.0 < b.0 && a2.2 - a2.0 > a.2 - a.0, "into the list's room: {a:?} {a2:?} {b2:?}");
+    assert_eq!(level(&compositor), (View::Overview, true));
+}
+
+#[test]
 fn the_overview_gesture_again_goes_to_the_whole_grid_and_its_mirror_comes_back_a_level() {
     let compositor = Compositor::start_rotated("1520x952", 0);
     let _windows = three_cells(&compositor);
