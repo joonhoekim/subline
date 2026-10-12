@@ -1,6 +1,7 @@
-use subline_ipc::{Request, Response, Socket};
+use subline_ipc::{PerfCommand, PerfStatus, Request, Response, Socket};
 
 const USAGE: &str = "usage: subline msg version|state|bindings|events|screenshot <file.png>|replay <trace.jsonl>|action <name>|workspace <n>
+       subline msg perf on|off|status|reset|dump [file.jsonl]|overlay on|off
   actions: focus-column-left focus-column-right focus-workspace-up focus-workspace-down
            move-column-left move-column-right move-column-to-workspace-up move-column-to-workspace-down
            cycle-column-width widen-column narrow-column close-window toggle-dock home overview control-center notifications toggle-keyboard";
@@ -15,6 +16,16 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         [cmd, path] if cmd == "replay" => Request::Replay { path: std::path::absolute(path)? },
         [cmd, n] if cmd == "workspace" => Request::Workspace(n.parse()?),
         [cmd, name] if cmd == "action" => Request::Action(serde_json::from_value(name.as_str().into())?),
+        [cmd, rest @ ..] if cmd == "perf" => Request::Perf(match rest {
+            [c] if c == "on" => PerfCommand::On,
+            [c] if c == "off" => PerfCommand::Off,
+            [c] if c == "status" => PerfCommand::Status,
+            [c] if c == "reset" => PerfCommand::Reset,
+            [c] if c == "dump" => PerfCommand::Dump { path: std::path::absolute("subline-perf.jsonl")? },
+            [c, path] if c == "dump" => PerfCommand::Dump { path: std::path::absolute(path)? },
+            [c, on] if c == "overlay" && (on == "on" || on == "off") => PerfCommand::Overlay(on == "on"),
+            _ => return Err(USAGE.into()),
+        }),
         _ => return Err(USAGE.into()),
     };
     let mut socket = Socket::connect()?;
@@ -25,6 +36,11 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         },
         Response::Handled => {}
         Response::State(state) => println!("{}", serde_json::to_string_pretty(&state)?),
+        Response::Perf(status) => match &request {
+            Request::Perf(PerfCommand::Status) => print_perf(&status),
+            Request::Perf(PerfCommand::Dump { path }) => println!("{} frames written to {}", status.kept, path.display()),
+            _ => println!("perf {}, overlay {}, {} frames", if status.on { "on" } else { "off" }, if status.overlay { "on" } else { "off" }, status.frames),
+        },
         Response::Bindings(bindings) => {
             for b in bindings {
                 println!("{}\t{}", b.combo, b.action);
@@ -33,4 +49,38 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         other => println!("{}", serde_json::to_string(&other)?),
     }
     Ok(())
+}
+
+fn print_perf(s: &PerfStatus) {
+    let ms = |us: u64| us as f64 / 1000.0;
+    println!(
+        "perf {}, overlay {}; {} frames, {} kept; refresh {:.2} ms",
+        if s.on { "on" } else { "off" },
+        if s.overlay { "on" } else { "off" },
+        s.frames,
+        s.kept,
+        ms(s.refresh_us)
+    );
+    println!("gaps  <=8.4ms {}  <=16.7ms {}  <=33.4ms {}  longer {}", s.gaps[0], s.gaps[1], s.gaps[2], s.gaps[3]);
+    let spread = |name: &str, p: &subline_ipc::Spread| {
+        println!("{name:<6} p50 {:.2}  p90 {:.2}  p99 {:.2}  max {:.2} ms", ms(p.p50_us), ms(p.p90_us), ms(p.p99_us), ms(p.max_us))
+    };
+    spread("build", &s.build);
+    if let Some(render) = &s.render {
+        spread("render", render);
+    }
+    let mut parts = s.parts.clone();
+    println!("parts by total:");
+    for p in parts.iter().take(6) {
+        println!("  {:<26} {:>9.2} ms  worst {:.2} ms", p.name, ms(p.total_us), ms(p.worst_us));
+    }
+    parts.sort_by_key(|p| std::cmp::Reverse(p.worst_us));
+    println!("parts by worst frame:");
+    for p in parts.iter().take(6) {
+        println!("  {:<26} {:>9.2} ms  total {:.2} ms", p.name, ms(p.worst_us), ms(p.total_us));
+    }
+    let culprits: Vec<String> = s.culprits.iter().map(|(n, c)| format!("{n} {c}")).collect();
+    println!("slow frames (work > refresh): {}{}", s.slow, if culprits.is_empty() { String::new() } else { format!("; mostly {}", culprits.join(", ")) });
+    let bakes: Vec<String> = s.bakes.iter().map(|(n, c)| format!("{n} {c}")).collect();
+    println!("re-baked frames: {}", bakes.join(", "));
 }

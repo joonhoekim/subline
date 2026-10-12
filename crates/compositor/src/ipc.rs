@@ -139,6 +139,7 @@ impl Subline {
                 }
                 Ok(Response::Handled)
             }
+            Request::Perf(command) => self.perf_request(command).map(Response::Perf),
             Request::EventStream => unreachable!("handled by the connection"),
         }
     }

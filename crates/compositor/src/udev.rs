@@ -192,6 +192,7 @@ pub fn init(
                     tracing::warn!(?err, "frame submit");
                 }
             }
+            state.perf.shown(std::time::Instant::now());
             render(&b, state);
         }
         DrmEvent::Error(err) => tracing::error!(?err, "drm"),
@@ -310,10 +311,15 @@ fn render(b: &Rc<RefCell<Backend>>, state: &mut Subline) {
         }
         None => shell.into_iter().map(DrmElement::Shell).collect(),
     };
+    let rendering = std::time::Instant::now();
+    let mut submit = None;
     let queued = match compositor.render_frame(renderer, &elements, CLEAR, FrameFlags::DEFAULT) {
-        Ok(frame) if !frame.is_empty => match compositor.queue_frame(()) {
-            Ok(()) => true,
-            Err(err) => {
+        Ok(frame) if !frame.is_empty => match (std::time::Instant::now(), compositor.queue_frame(())) {
+            (queueing, Ok(())) => {
+                submit = Some(queueing.elapsed());
+                true
+            }
+            (_, Err(err)) => {
                 tracing::warn!(?err, "queue frame");
                 false
             }
@@ -324,7 +330,9 @@ fn render(b: &Rc<RefCell<Backend>>, state: &mut Subline) {
             false
         }
     };
+    let rendered = rendering.elapsed() - submit.unwrap_or_default();
     backend.queued = queued;
+    state.perf.frame(crate::perf::Presented { render: Some(rendered), submit, elements: elements.len(), queued });
     let gap = backend.last_frame.replace(now).map(|t| now - t);
     tracing::debug!(elements = elements.len(), build_us = built.as_micros() as u64, render_us = (started.elapsed() - built).as_micros() as u64, gap_ms = gap.map(|g| g.as_millis() as u64), queued, "frame");
     state.paint.end_frame();

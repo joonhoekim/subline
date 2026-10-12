@@ -1,0 +1,347 @@
+//! Frame timing recorded while `subline msg perf on`: what each frame's build spent where, how long
+//! rendering and queueing took and how far apart frames reached the screen, the last `RING`
+//! frames kept for `status` and `dump`. Off, a frame costs a few clock reads.
+
+use std::{
+    collections::VecDeque,
+    io::Write,
+    path::Path,
+    time::{Duration, Instant},
+};
+
+use smithay::{
+    backend::renderer::{
+        element::{Element, Id, Kind, solid::{SolidColorBuffer, SolidColorRenderElement}},
+        utils::CommitCounter,
+    },
+    utils::{Logical, Physical, Point, Rectangle, Scale},
+};
+use subline_ipc::{PartStat, PerfCommand, PerfStatus, Spread};
+
+use crate::{home::Bake, render::ShellElement, state::Subline};
+
+pub const RING: usize = 2000;
+/// A gap longer than this follows idle time, not a missed frame.
+const IDLE: Duration = Duration::from_millis(250);
+const BARS: usize = 120;
+const BAR_W: i32 = 2;
+const GRAPH_H: i32 = 64;
+const BAKES: [&str; 3] = ["home", "cover", "wallpaper"];
+
+/// Splits a build into named parts, each the time since the previous lap.
+pub struct Laps {
+    mark: Instant,
+    pub spent: Vec<(&'static str, Duration)>,
+}
+
+impl Laps {
+    pub fn new(start: Instant) -> Self {
+        Self { mark: start, spent: Vec::with_capacity(16) }
+    }
+
+    pub fn lap(&mut self, name: &'static str) {
+        let now = Instant::now();
+        self.spent.push((name, now - self.mark));
+        self.mark = now;
+    }
+
+    /// A lap of which `inner`, measured on its own, is shown as a part of its own.
+    pub fn lap_without(&mut self, name: &'static str, inner_name: &'static str, inner: Duration) {
+        let now = Instant::now();
+        self.spent.push((name, (now - self.mark).saturating_sub(inner)));
+        self.spent.push((inner_name, inner));
+        self.mark = now;
+    }
+}
+
+#[derive(Clone)]
+struct Frame {
+    at: Duration,
+    build: Duration,
+    parts: Vec<(&'static str, Duration)>,
+    render: Option<Duration>,
+    submit: Option<Duration>,
+    gap: Option<Duration>,
+    elements: usize,
+    queued: bool,
+    baked: [bool; 3],
+}
+
+impl Frame {
+    fn work(&self) -> Duration {
+        self.build + self.render.unwrap_or_default() + self.submit.unwrap_or_default()
+    }
+
+    /// The part, render or submit that took longest.
+    fn culprit(&self) -> &'static str {
+        let mut worst = ("build", Duration::ZERO);
+        for (name, d) in self.parts.iter().copied().chain([("render", self.render.unwrap_or_default()), ("submit", self.submit.unwrap_or_default())]) {
+            if d > worst.1 {
+                worst = (name, d);
+            }
+        }
+        worst.0
+    }
+
+    fn json(&self) -> serde_json::Value {
+        let us = |d: Duration| d.as_micros() as u64;
+        let parts: serde_json::Map<String, serde_json::Value> = self.parts.iter().map(|(n, d)| (n.to_string(), us(*d).into())).collect();
+        let baked: Vec<&str> = BAKES.iter().zip(self.baked).filter(|(_, b)| *b).map(|(n, _)| *n).collect();
+        serde_json::json!({
+            "t_ms": self.at.as_micros() as f64 / 1000.0,
+            "build_us": us(self.build),
+            "render_us": self.render.map(us),
+            "submit_us": self.submit.map(us),
+            "gap_us": self.gap.map(us),
+            "elements": self.elements,
+            "queued": self.queued,
+            "baked": baked,
+            "parts": parts,
+        })
+    }
+}
+
+/// What the backend measured around the build.
+pub struct Presented {
+    pub render: Option<Duration>,
+    pub submit: Option<Duration>,
+    pub elements: usize,
+    pub queued: bool,
+}
+
+#[derive(Default)]
+pub struct Perf {
+    pub on: bool,
+    pub overlay: bool,
+    since: Option<Instant>,
+    frames: VecDeque<Frame>,
+    total: u64,
+    built: Option<(Duration, Vec<(&'static str, Duration)>, [bool; 3])>,
+    last_shown: Option<Instant>,
+    graph: Graph,
+}
+
+impl Perf {
+    /// The build `render_elements` just finished; the backend's `frame` completes it.
+    pub fn built(&mut self, build: Duration, parts: Vec<(&'static str, Duration)>, baked: [bool; 3]) {
+        self.built = Some((build, parts, baked));
+    }
+
+    /// A frame reached the screen (a vblank, or the nested backends' frame start); the gap is
+    /// told to the frame that was shown.
+    pub fn shown(&mut self, now: Instant) {
+        if !self.on {
+            return;
+        }
+        let gap = self.last_shown.replace(now).map(|t| now - t).filter(|g| *g < IDLE);
+        if let Some(frame) = self.frames.iter_mut().rev().find(|f| f.queued) {
+            frame.gap = frame.gap.or(gap);
+        }
+    }
+
+    pub fn frame(&mut self, presented: Presented) {
+        let Some((build, parts, baked)) = self.built.take() else { return };
+        if !self.on {
+            return;
+        }
+        let since = *self.since.get_or_insert_with(Instant::now);
+        if self.frames.len() == RING {
+            self.frames.pop_front();
+        }
+        self.frames.push_back(Frame {
+            at: since.elapsed(),
+            build,
+            parts,
+            render: presented.render,
+            submit: presented.submit,
+            gap: None,
+            elements: presented.elements,
+            queued: presented.queued,
+            baked,
+        });
+        self.total += 1;
+    }
+
+    pub fn reset(&mut self) {
+        self.frames.clear();
+        self.total = 0;
+        self.since = None;
+        self.last_shown = None;
+        self.graph = Graph::default();
+    }
+
+    pub fn status(&self, refresh: Duration) -> PerfStatus {
+        let us = |d: Duration| d.as_micros() as u64;
+        let mut gaps = [0; 4];
+        for gap in self.frames.iter().filter_map(|f| f.gap) {
+            let ms = gap.as_secs_f64() * 1000.0;
+            gaps[[8.4, 16.7, 33.4].iter().position(|&limit| ms <= limit).unwrap_or(3)] += 1;
+        }
+        let spread = |mut v: Vec<Duration>| -> Option<Spread> {
+            v.sort();
+            let at = |q: f64| us(v[((v.len() - 1) as f64 * q).round() as usize]);
+            (!v.is_empty()).then(|| Spread { p50_us: at(0.5), p90_us: at(0.9), p99_us: at(0.99), max_us: at(1.0) })
+        };
+        let mut parts: Vec<PartStat> = Vec::new();
+        for (name, d) in self.frames.iter().flat_map(|f| f.parts.iter()) {
+            match parts.iter_mut().find(|p| p.name == *name) {
+                Some(p) => {
+                    p.total_us += us(*d);
+                    p.worst_us = p.worst_us.max(us(*d));
+                }
+                None => parts.push(PartStat { name: name.to_string(), total_us: us(*d), worst_us: us(*d) }),
+            }
+        }
+        parts.sort_by_key(|p| std::cmp::Reverse(p.total_us));
+        let mut culprits: Vec<(String, u64)> = Vec::new();
+        let slow: Vec<&Frame> = self.frames.iter().filter(|f| f.work() > refresh).collect();
+        for frame in &slow {
+            let name = frame.culprit();
+            match culprits.iter_mut().find(|(n, _)| n == name) {
+                Some(c) => c.1 += 1,
+                None => culprits.push((name.to_owned(), 1)),
+            }
+        }
+        culprits.sort_by_key(|c| std::cmp::Reverse(c.1));
+        PerfStatus {
+            on: self.on,
+            overlay: self.overlay,
+            frames: self.total,
+            kept: self.frames.len(),
+            refresh_us: us(refresh),
+            gaps,
+            build: spread(self.frames.iter().map(|f| f.build).collect()).unwrap_or_default(),
+            render: spread(self.frames.iter().filter_map(|f| f.render).collect()),
+            parts,
+            slow: slow.len() as u64,
+            culprits,
+            bakes: BAKES
+                .iter()
+                .enumerate()
+                .map(|(i, name)| (name.to_string(), self.frames.iter().filter(|f| f.baked[i]).count() as u64))
+                .collect(),
+        }
+    }
+
+    pub fn dump(&self, path: &Path) -> std::io::Result<()> {
+        let mut out = std::io::BufWriter::new(std::fs::File::create(path)?);
+        for frame in &self.frames {
+            writeln!(out, "{}", frame.json())?;
+        }
+        out.flush()
+    }
+}
+
+/// A sweeping bar per frame (height the work, red when the frame came late), changed only when
+/// something else on screen changed, so it never keeps frames coming by itself.
+struct Graph {
+    back: SolidColorBuffer,
+    limit: SolidColorBuffer,
+    bars: Vec<(SolidColorBuffer, i32)>,
+    next: usize,
+    drawn: u64,
+    scene: Vec<(Id, CommitCounter, Rectangle<i32, Physical>, u32)>,
+    worst: (Duration, Option<Instant>),
+}
+
+impl Default for Graph {
+    fn default() -> Self {
+        let w = BARS as i32 * BAR_W;
+        Self {
+            back: SolidColorBuffer::new((w, GRAPH_H), [0.0, 0.0, 0.0, 0.6]),
+            limit: SolidColorBuffer::new((w, 1), [1.0, 1.0, 1.0, 0.5]),
+            bars: (0..BARS).map(|_| (SolidColorBuffer::new((BAR_W, 1), [0.0; 4]), 0)).collect(),
+            next: 0,
+            drawn: 0,
+            scene: Vec::new(),
+            worst: (Duration::ZERO, None),
+        }
+    }
+}
+
+impl Subline {
+    /// One refresh of the first output.
+    pub fn refresh_interval(&self) -> Duration {
+        let mhz = self.space.outputs().next().and_then(|o| o.current_mode()).map_or(60_000, |m| m.refresh.max(1));
+        Duration::from_nanos(1_000_000_000_000 / mhz as u64)
+    }
+
+    pub fn bake_counts(&self) -> [u64; 3] {
+        [self.home.bakes, self.empty.bakes, self.wallpaper.bakes]
+    }
+
+    pub fn perf_request(&mut self, command: PerfCommand) -> Result<PerfStatus, String> {
+        match command {
+            PerfCommand::On | PerfCommand::Overlay(true) if !self.perf.on => {
+                self.perf.reset();
+                self.perf.on = true;
+                self.perf.overlay |= command == PerfCommand::Overlay(true);
+            }
+            PerfCommand::On => {}
+            PerfCommand::Off => self.perf.on = false,
+            PerfCommand::Status => {}
+            PerfCommand::Reset => self.perf.reset(),
+            PerfCommand::Dump { path } => self.perf.dump(&path).map_err(|e| format!("{}: {e}", path.display()))?,
+            PerfCommand::Overlay(on) => self.perf.overlay = on,
+        }
+        Ok(self.perf.status(self.refresh_interval()))
+    }
+
+    /// The graph over `scene` (front first), updated only if `scene` differs from the last frame's.
+    pub fn perf_overlay<R>(&mut self, renderer: &mut R, scene: &[ShellElement<R>], scale: f64) -> Vec<ShellElement<R>>
+    where
+        R: Bake,
+        R::TextureId: Clone + Send + 'static,
+    {
+        let Some(view) = self.view() else { return Vec::new() };
+        let refresh = self.refresh_interval();
+        let s = Scale::from(scale);
+        let now = Instant::now();
+        let signature: Vec<_> = scene.iter().map(|e| (e.id().clone(), e.current_commit(), e.geometry(s), e.alpha().to_bits())).collect();
+        let graph = &mut self.perf.graph;
+        if signature != graph.scene {
+            graph.scene = signature;
+            let new = (self.perf.total - graph.drawn).min(self.perf.frames.len() as u64) as usize;
+            graph.drawn = self.perf.total;
+            for frame in self.perf.frames.iter().skip(self.perf.frames.len() - new).filter(|f| f.queued) {
+                let work = frame.work();
+                let h = ((work.as_secs_f64() / (3.0 * refresh.as_secs_f64())) * GRAPH_H as f64).clamp(1.0, GRAPH_H as f64) as i32;
+                let color = if frame.gap.is_some_and(|g| g.as_secs_f64() > 1.5 * refresh.as_secs_f64()) {
+                    [0.95, 0.25, 0.2, 1.0]
+                } else if work > refresh {
+                    [0.95, 0.7, 0.15, 1.0]
+                } else {
+                    [0.3, 0.85, 0.4, 1.0]
+                };
+                graph.bars[graph.next].0.update((BAR_W, h), color);
+                graph.bars[graph.next].1 = h;
+                graph.next = (graph.next + 1) % BARS;
+            }
+            let stale = graph.worst.1.is_none_or(|t| now - t > Duration::from_millis(500));
+            if stale {
+                let recent = self.perf.frames.iter().rev().take(BARS).filter(|f| f.queued);
+                graph.worst = (recent.map(Frame::work).max().unwrap_or_default(), Some(now));
+            }
+        }
+
+        let w = BARS as i32 * BAR_W;
+        let origin: Point<i32, Logical> = view.loc + Point::from((view.size.w - w - 12, crate::strip::STRIP_H + 12));
+        let at = |p: Point<i32, Logical>| p.to_physical_precise_round(s);
+        let graph = &self.perf.graph;
+        let mut elements = Vec::with_capacity(BARS + 4);
+        let label = format!("{:.1} ms", graph.worst.0.as_secs_f64() * 1000.0);
+        let label = self.paint.label(&label, 11.0, [255, 255, 255, 220], scale);
+        elements.extend(label.element(renderer, origin + Point::from((4, 2)), scale, 1.0).map(ShellElement::Memory));
+        let limit_y = GRAPH_H - GRAPH_H / 3;
+        elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(&graph.limit, at(origin + Point::from((0, limit_y))), s, 1.0, Kind::Unspecified)));
+        for (i, (bar, h)) in graph.bars.iter().enumerate() {
+            let h = *h;
+            if h > 0 {
+                let loc = origin + Point::from((i as i32 * BAR_W, GRAPH_H - h));
+                elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(bar, at(loc), s, 1.0, Kind::Unspecified)));
+            }
+        }
+        elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(&graph.back, at(origin), s, 1.0, Kind::Unspecified)));
+        elements
+    }
+}

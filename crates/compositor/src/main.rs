@@ -25,6 +25,7 @@ mod notify;
 mod osd;
 mod osk;
 mod overview;
+mod perf;
 mod record;
 mod render;
 mod ribbon;

@@ -32,6 +32,7 @@ pub struct Wallpaper {
     ready: Option<Fitted>,
     textures: Textures<Want>,
     worker: Option<mpsc::Sender<Want>>,
+    pub bakes: u64,
 }
 
 impl Subline {
@@ -58,6 +59,7 @@ impl Subline {
         if let Some((want, pixels)) = &self.wallpaper.ready {
             let kept = R::kept(&mut self.wallpaper.textures);
             if !kept.as_ref().is_some_and(|b| b.shows(want, &context)) {
+                self.wallpaper.bakes += 1;
                 *kept = pixels.as_ref().and_then(|pixels| {
                     let texture = renderer.import_memory(pixels, Fourcc::Argb8888, want.size.into(), false);
                     texture.inspect_err(|err| tracing::warn!(?err, "background picture")).ok().map(|t| Baked::new(want.clone(), context.clone(), t))

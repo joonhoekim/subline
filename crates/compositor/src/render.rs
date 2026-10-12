@@ -16,7 +16,7 @@ use smithay::{
 };
 use subline_ipc::View;
 
-use crate::{motion::Motion, state::Subline};
+use crate::{motion::Motion, perf::Laps, state::Subline};
 
 smithay::backend::renderer::element::render_elements! {
     pub ShellElement<R> where R: ImportAll + ImportMem;
@@ -107,7 +107,34 @@ impl Subline {
         }
     }
 
+    /// The frame's elements, front first. Each part's build time goes to the slow-build log and,
+    /// while recording, to `perf`.
     pub fn render_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    where
+        R: crate::home::Bake,
+        R::TextureId: Clone + Send + 'static,
+    {
+        let started = Instant::now();
+        let bakes = self.bake_counts();
+        let mut laps = Laps::new(started);
+        let mut elements = self.scene_elements(renderer, scale, &mut laps);
+        let build = started.elapsed();
+        if build > self.refresh_interval() {
+            let parts: Vec<String> = laps.spent.iter().filter(|(_, d)| d.as_micros() > 500).map(|(n, d)| format!("{n}={}us", d.as_micros())).collect();
+            tracing::debug!(parts = parts.join(" "), "slow build");
+        }
+        if self.perf.on {
+            let now = self.bake_counts();
+            self.perf.built(build, laps.spent, std::array::from_fn(|i| now[i] != bakes[i]));
+        }
+        if self.perf.overlay {
+            let overlay = self.perf_overlay(renderer, &elements, scale);
+            elements.splice(0..0, overlay);
+        }
+        elements
+    }
+
+    fn scene_elements<R>(&mut self, renderer: &mut R, scale: f64, laps: &mut Laps) -> Vec<ShellElement<R>>
     where
         R: crate::home::Bake,
         R::TextureId: Clone + Send + 'static,
@@ -117,37 +144,32 @@ impl Subline {
         };
         if self.greeter.is_some() {
             let mut elements = self.osk_elements(renderer, scale);
+            laps.lap("osk");
             elements.extend(self.greeter_elements(renderer, scale));
+            laps.lap("greeter");
             return elements;
         }
-        let mut spent: Vec<(&str, std::time::Duration)> = Vec::new();
-        let mut mark = std::time::Instant::now();
-        let mut lap = |name: &'static str| {
-            let now = std::time::Instant::now();
-            spent.push((name, now - mark));
-            mark = now;
-        };
         let mut elements = self.cursor_elements(renderer, scale);
         elements.extend(self.osd_elements(renderer, scale));
-        lap("cursor+osd");
+        laps.lap("cursor+osd");
         elements.extend(self.strip_elements(renderer, scale));
-        lap("strip");
+        laps.lap("strip");
         elements.extend(self.banner_elements(renderer, scale));
         elements.extend(self.launch_elements(renderer, scale));
         elements.extend(self.indicator_elements(scale).into_iter().map(ShellElement::Solid));
-        lap("banner+launch+indicator");
+        laps.lap("banner+launch+indicator");
         elements.extend(self.osk_elements(renderer, scale));
-        lap("osk");
+        laps.lap("osk");
         elements.extend(self.dock_elements(renderer, scale));
-        lap("dock");
+        laps.lap("dock");
         elements.extend(self.handle_element(scale).map(ShellElement::Solid));
         elements.extend(self.keyboard_hint_element(scale).map(ShellElement::Solid));
         elements.extend(self.home_elements(renderer, scale));
-        lap("home");
+        laps.lap("home");
         elements.extend(self.cover_elements(renderer, scale));
-        lap("cover");
+        laps.lap("cover");
         elements.extend(self.overview_elements(renderer, scale));
-        lap("overview");
+        laps.lap("overview");
 
         let now = self.frame;
         let (zoom, alpha) = (self.camera.zoom(now), self.camera.presence(now) as f32);
@@ -156,6 +178,7 @@ impl Subline {
         let windows: Vec<_> = self.space.elements().rev().cloned().collect();
         let over_windows = elements.len();
         let mut line = Vec::new();
+        let mut highlight = std::time::Duration::ZERO;
         for window in windows {
             // The space places a window's content; its surfaces start before that by any shadow.
             let Some(geometry) = self.space.element_geometry(&window).map(|g| g.to_f64()) else { continue };
@@ -165,7 +188,9 @@ impl Subline {
             let target: Point<f64, Logical> = center + (loc - center).upscale(zoom) + spread + Point::from((0.0, toss));
             let origin = target.to_physical_precise_round(scale);
             let content = Rectangle::new(target + (geometry.loc - loc).upscale(zoom), geometry.size.upscale(zoom));
+            let lit = Instant::now();
             let (focus_line, dim) = self.highlight_elements(renderer, &window, content, zoom, alpha * fade, scale.x);
+            highlight += lit.elapsed();
             line.extend(focus_line);
             elements.extend(dim);
             for element in window.render_elements::<WaylandSurfaceRenderElement<R>>(renderer, origin, scale, alpha * fade) {
@@ -173,13 +198,12 @@ impl Subline {
             }
         }
         elements.splice(over_windows..over_windows, line);
-        lap("windows");
+        laps.lap_without("windows", "highlight", highlight);
 
         if self.shell.view != View::Ribbon || zoom < 0.999 || alpha < 1.0 || !self.home_slots(now).is_empty() {
             if let Some(wallpaper) = self.wallpaper_element(renderer, scale.x) {
                 elements.push(wallpaper);
-                lap("wallpaper");
-                log_slow(&spent);
+                laps.lap("wallpaper");
                 return elements;
             }
             let backdrop = &mut self.camera.backdrop;
@@ -191,16 +215,9 @@ impl Subline {
                 1.0,
                 Kind::Unspecified,
             )));
+            laps.lap("wallpaper");
         }
-        log_slow(&spent);
         elements
-    }
-}
-
-fn log_slow(spent: &[(&str, std::time::Duration)]) {
-    if spent.iter().map(|(_, d)| *d).sum::<std::time::Duration>() > std::time::Duration::from_millis(8) {
-        let parts: Vec<String> = spent.iter().filter(|(_, d)| d.as_micros() > 500).map(|(n, d)| format!("{n}={}us", d.as_micros())).collect();
-        tracing::debug!(parts = parts.join(" "), "slow build");
     }
 }
 

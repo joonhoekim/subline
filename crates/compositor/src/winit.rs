@@ -65,16 +65,21 @@ pub fn init(
         }
         WinitEvent::Input(event) => state.process_input_event(event),
         WinitEvent::Redraw => {
+            state.perf.shown(std::time::Instant::now());
             state.tick_motion();
             let size = backend.window_size();
             let scale = output.current_scale().fractional_scale();
-            {
+            let (render, count) = {
                 let (renderer, mut framebuffer) = backend.bind().unwrap();
                 let elements = state.render_elements(renderer, scale);
+                let rendering = std::time::Instant::now();
                 damage_tracker.render_output(renderer, &mut framebuffer, 0, &elements, CLEAR).unwrap();
-            }
+                (rendering.elapsed(), elements.len())
+            };
             state.paint.end_frame();
+            let submitting = std::time::Instant::now();
             backend.submit(Some(&[Rectangle::from_size(size)])).unwrap();
+            state.perf.frame(crate::perf::Presented { render: Some(render), submit: Some(submitting.elapsed()), elements: count, queued: true });
 
             for window in state.space.elements() {
                 window.send_frame(&output, state.start_time.elapsed(), Some(Duration::ZERO), |_, _| {

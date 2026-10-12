@@ -22,6 +22,20 @@ pub enum Request {
     Screenshot { path: PathBuf },
     Replay { path: PathBuf },
     EventStream,
+    Perf(PerfCommand),
+}
+
+/// Frame timing: recording costs nothing until `on`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PerfCommand {
+    On,
+    Off,
+    Status,
+    Reset,
+    /// Writes the kept frames as JSON lines.
+    Dump { path: PathBuf },
+    Overlay(bool),
 }
 
 pub type Reply = Result<Response, String>;
@@ -33,6 +47,44 @@ pub enum Response {
     State(ShellState),
     Bindings(Vec<KeyBinding>),
     Handled,
+    Perf(PerfStatus),
+}
+
+/// A summary of the frames kept since the last reset (at most the last 2000).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PerfStatus {
+    pub on: bool,
+    pub overlay: bool,
+    /// Frames recorded since the reset; `kept` of them are summarised.
+    pub frames: u64,
+    pub kept: usize,
+    pub refresh_us: u64,
+    /// Presentation gaps up to 8.4 ms, 16.7 ms, 33.4 ms and longer; gaps after idle are left out.
+    pub gaps: [u64; 4],
+    pub build: Spread,
+    pub render: Option<Spread>,
+    pub parts: Vec<PartStat>,
+    /// Frames whose work (build, render, submit) took longer than one refresh interval.
+    pub slow: u64,
+    /// The largest part of each slow frame, with how many slow frames it was the largest in.
+    pub culprits: Vec<(String, u64)>,
+    /// Frames that drew home, a cell cover or the background picture anew.
+    pub bakes: Vec<(String, u64)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Spread {
+    pub p50_us: u64,
+    pub p90_us: u64,
+    pub p99_us: u64,
+    pub max_us: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PartStat {
+    pub name: String,
+    pub total_us: u64,
+    pub worst_us: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
