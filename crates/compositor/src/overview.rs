@@ -17,10 +17,6 @@ use crate::{
     text::Block,
 };
 
-/// The app may ask to save first, or refuse, before the tossed tile comes back.
-const CLOSE_WAIT: Duration = Duration::from_millis(800);
-const PULL_DOWN_MM: f64 = 4.0;
-const TOSS_FADE: f64 = 0.5;
 const LABEL_H: i32 = 36;
 const LABEL_ICON: i32 = 20;
 const LABEL_PAD: i32 = 8;
@@ -89,17 +85,8 @@ struct WorkspaceRow {
     current: bool,
 }
 
-/// `y` is in screen pixels, up negative.
-#[derive(Debug)]
-struct Toss {
-    window: Window,
-    y: Slide,
-    back_at: Option<Instant>,
-}
-
 #[derive(Debug, Default)]
 pub struct Overview {
-    tossed: Vec<Toss>,
     /// How far the whole view is panned off the grid's middle, in screen pixels.
     pan: (Slide, Slide),
     /// A close button let go too soon: its row's fill going back.
@@ -140,16 +127,11 @@ impl Subline {
                 if touch.axis.is_none() && d.x.hypot(d.y) > self.mm(self.recognizer.config.move_threshold_mm) {
                     let axis = if d.x.abs() >= d.y.abs() { Axis::Horizontal } else { Axis::Vertical };
                     touch.axis = Some(axis);
-                    touch.target = match touch.target {
-                        Target::Tile(w) | Target::TileClose(w) if axis == Axis::Vertical => Target::Tile(w),
-                        _ => Target::Empty,
-                    };
+                    touch.target = Target::Empty;
                     if home && axis == Axis::Vertical && let Some(base) = self.empty_drag_begin(d.y > 0.0) {
                         touch.raise = Some(base);
                     } else if home {
                         touch.base = self.home_drag_begin();
-                    } else if let Target::Tile(window) = &touch.target {
-                        self.toss_hold(window, 0.0);
                     } else if self.shell.whole {
                         let now = Instant::now();
                         touch.base = self.whole_pan_slide(axis).value(now);
@@ -175,11 +157,6 @@ impl Subline {
                         touch.velocity.push(t_us, d.y);
                         self.home_drag(touch.base, d.y);
                     }
-                } else if let (Some(_), Target::Tile(window)) = (touch.axis, &touch.target) {
-                    touch.velocity.push(t_us, d.y);
-                    let y = if d.y < 0.0 { d.y } else { rubber_band(d.y, self.mm(PULL_DOWN_MM)) };
-                    self.toss_hold(window, y);
-                    self.request_redraw();
                 } else if let Some(axis) = touch.axis
                     && self.shell.whole
                 {
@@ -215,7 +192,6 @@ impl Subline {
                     _ if touch.raise.is_some() => self.empty_drag_end(touch.velocity.velocity()),
                     (Some(Axis::Vertical), _) if self.shell.view == View::Home => self.home_drag_end(touch.velocity.velocity()),
                     (Some(_), _) if self.shell.view == View::Home => {}
-                    (Some(_), Target::Tile(window)) => self.toss_release(window, touch.velocity.velocity()),
                     (Some(axis), _) if self.shell.whole => {
                         if let Some((_, velocity)) = &touch.cross {
                             self.whole_pan_release(other(*axis), velocity.velocity());
@@ -233,7 +209,6 @@ impl Subline {
                 }
             }
             TouchEvent::Cancel => match self.shell_touch.take() {
-                Some(ShellTouch { target: Target::Tile(window), axis: Some(_), .. }) => self.toss_release(&window, 0.0),
                 Some(ShellTouch { raise: Some(_), .. }) => self.empty_drag_end(0.0),
                 _ => {}
             },
@@ -371,73 +346,17 @@ impl Subline {
         self.request_redraw();
     }
 
-    fn toss_hold(&mut self, window: &Window, y: f64) {
-        let tossed = &mut self.overview.tossed;
-        if !tossed.iter().any(|t| &t.window == window) {
-            tossed.push(Toss { window: window.clone(), y: Slide::at(0.0), back_at: None });
-        }
-        if let Some(toss) = tossed.iter_mut().find(|t| &t.window == window) {
-            toss.y.hold(y);
-            toss.back_at = None;
-        }
-    }
-
-    fn toss_release(&mut self, window: &Window, velocity: f64) {
-        let now = Instant::now();
-        let omega = self.recognizer.config.spring_omega;
-        let flick = velocity < 0.0 && self.mm_per_s(velocity) > self.recognizer.config.edge_flick_mm_s;
-        let (Some(view), Some(rect)) = (self.view(), self.tile_rect(window)) else { return };
-        let Some(toss) = self.overview.tossed.iter_mut().find(|t| &t.window == window) else { return };
-        let y = toss.y.value(now);
-        if y < 0.0 && (y < -rect.size.h / 3.0 || flick) {
-            let gone = view.loc.y as f64 - (rect.loc.y + rect.size.h);
-            toss.y.go(gone, velocity.min(0.0), now, omega);
-            toss.back_at = Some(now + CLOSE_WAIT);
-            self.wake_at(now + CLOSE_WAIT);
-            window.toplevel().unwrap().send_close();
-            self.haptic("tick");
-        } else {
-            toss.y.go(0.0, velocity, now, omega);
-        }
-        self.request_redraw();
-    }
-
-    pub fn toss_offset(&self, window: &Window, now: Instant) -> (f64, f32) {
-        let Some(toss) = self.overview.tossed.iter().find(|t| &t.window == window) else { return (0.0, 1.0) };
-        let y = toss.y.value(now);
-        let h = self.tile_rect(window).map_or(1.0, |r| r.size.h.max(1.0));
-        (y, (1.0 - TOSS_FADE * (-y / h).clamp(0.0, 1.0)) as f32)
-    }
-
     pub fn overview_tick(&mut self, now: Instant) {
-        let omega = self.recognizer.config.spring_omega;
-        let held = match &self.shell_touch {
-            Some(ShellTouch { target: Target::Tile(w), axis: Some(_), .. }) => Some(w.clone()),
-            _ => None,
-        };
-        let windows: Vec<Window> = self.ribbon.windows().cloned().collect();
         self.overview.pan.0.settled(now, crate::motion::SETTLED_PX);
         self.overview.pan.1.settled(now, crate::motion::SETTLED_PX);
         if self.overview.hint.as_ref().is_some_and(|(_, until, _)| *until <= now) {
             self.overview.hint = None;
         }
-        self.overview.tossed.retain_mut(|toss| {
-            if !windows.contains(&toss.window) {
-                return false;
-            }
-            if toss.back_at.is_some_and(|at| at <= now) {
-                toss.back_at = None;
-                toss.y.go(0.0, 0.0, now, omega);
-            }
-            let settled = toss.y.settled(now, crate::motion::SETTLED_PX);
-            held.as_ref() == Some(&toss.window) || toss.back_at.is_some() || !(settled && toss.y.target == 0.0)
-        });
     }
 
     pub fn overview_animating(&self) -> bool {
         self.overview.pan.0.motion.is_moving()
             || self.overview.pan.1.motion.is_moving()
-            || self.overview.tossed.iter().any(|t| t.y.motion.is_moving() || t.back_at.is_some())
             || self.workspace_close_progress().is_some_and(|p| p < 1.0)
             || self.overview.hint.as_ref().is_some_and(|(_, _, fill)| fill.motion.is_moving())
     }
@@ -507,17 +426,7 @@ impl Subline {
 
     /// Content only, no shadows, front to back.
     fn overview_tiles(&self) -> Vec<(Window, Rectangle<f64, Logical>)> {
-        let now = Instant::now();
-        self.space
-            .elements()
-            .rev()
-            .filter(|w| !self.dialogs.contains(w))
-            .filter_map(|w| {
-                let mut rect = self.tile_rect(w)?;
-                rect.loc.y += self.toss_offset(w, now).0;
-                Some((w.clone(), rect))
-            })
-            .collect()
+        self.space.elements().rev().filter(|w| !self.dialogs.contains(w)).filter_map(|w| Some((w.clone(), self.tile_rect(w)?))).collect()
     }
 
     fn tile_rect(&self, window: &Window) -> Option<Rectangle<f64, Logical>> {
@@ -775,14 +684,13 @@ impl Subline {
             if !tile.overlaps(screen) {
                 continue;
             }
-            let fade = alpha * self.toss_offset(&window, self.frame).1;
             let row = Rectangle::new(tile.loc - Point::from((0.0, LABEL_H as f64)), (tile.size.w, LABEL_H as f64).into()).to_i32_round::<i32>();
             let circle = self.tile_close(tile).0.to_i32_round();
             let cross = self.paint.label("×", CLOSE_FONT, WHITE, scale);
             let loc = circle.loc + Point::from(((circle.size.w - cross.size.w) / 2, (circle.size.h - cross.size.h) / 2));
-            elements.extend(cross.element(renderer, loc, scale, fade).map(ShellElement::Memory));
+            elements.extend(cross.element(renderer, loc, scale, alpha).map(ShellElement::Memory));
             let disc = self.paint.rounded(circle.size, CLOSE_D / 2, RAISED_BG, scale);
-            elements.extend(disc.element(renderer, circle.loc, scale, fade).map(ShellElement::Memory));
+            elements.extend(disc.element(renderer, circle.loc, scale, alpha).map(ShellElement::Memory));
 
             // Fitted to the tile as the overview shows it, so the cut holds still while the
             // camera moves.
@@ -794,16 +702,16 @@ impl Subline {
                 let title = self.paint.fit(&text, TITLE_FONT, room);
                 let label = self.paint.label(&title, TITLE_FONT, WHITE, scale);
                 let loc = row.loc + Point::from((title_x, (LABEL_H - label.size.h) / 2));
-                elements.extend(label.element(renderer, loc, scale, fade).map(ShellElement::Memory));
+                elements.extend(label.element(renderer, loc, scale, alpha).map(ShellElement::Memory));
             }
             let icon = Rectangle::new(row.loc + Point::from((LABEL_PAD, (LABEL_H - LABEL_ICON) / 2)), (LABEL_ICON, LABEL_ICON).into());
             let px = (LABEL_ICON as f64 * scale).round() as u32;
             match info.app_id.as_deref().and_then(|id| self.icons.get(id, px).ready()) {
-                Some(i) => elements.extend(i.element(renderer, icon, scale, fade).map(ShellElement::Memory)),
+                Some(i) => elements.extend(i.element(renderer, icon, scale, alpha).map(ShellElement::Memory)),
                 None => {
                     let color = crate::dock::app_color(info.app_id.as_deref()).map(|c| (c * 255.0) as u8);
                     let tile = self.paint.rounded(icon.size, LABEL_ICON / 4, color, scale);
-                    elements.extend(tile.element(renderer, icon.loc, scale, fade).map(ShellElement::Memory));
+                    elements.extend(tile.element(renderer, icon.loc, scale, alpha).map(ShellElement::Memory));
                 }
             }
         }

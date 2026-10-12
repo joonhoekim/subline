@@ -183,17 +183,16 @@ impl Subline {
             // The space places a window's content; its surfaces start before that by any shadow.
             let Some(geometry) = self.space.element_geometry(&window).map(|g| g.to_f64()) else { continue };
             let loc = geometry.loc - window.geometry().loc.to_f64();
-            let (toss, fade) = self.toss_offset(&window, now);
             let spread = self.spread_offset(self.cell_center(&window, geometry), now);
-            let target: Point<f64, Logical> = center + (loc - center).upscale(zoom) + spread + Point::from((0.0, toss));
+            let target: Point<f64, Logical> = center + (loc - center).upscale(zoom) + spread;
             let origin = target.to_physical_precise_round(scale);
             let content = Rectangle::new(target + (geometry.loc - loc).upscale(zoom), geometry.size.upscale(zoom));
             let lit = Instant::now();
-            let (focus_line, dim) = self.highlight_elements(renderer, &window, content, zoom, alpha * fade, scale.x);
+            let (focus_line, dim) = self.highlight_elements(renderer, &window, content, zoom, alpha, scale.x);
             highlight += lit.elapsed();
             line.extend(focus_line);
             elements.extend(dim);
-            for element in window.render_elements::<WaylandSurfaceRenderElement<R>>(renderer, origin, scale, alpha * fade) {
+            for element in window.render_elements::<WaylandSurfaceRenderElement<R>>(renderer, origin, scale, alpha) {
                 elements.push(ShellElement::Window(RescaleRenderElement::from_element(element, origin, zoom)));
             }
         }

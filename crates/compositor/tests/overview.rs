@@ -106,32 +106,6 @@ fn apps(compositor: &Compositor) -> Vec<String> {
 }
 
 #[test]
-fn throwing_a_tile_up_closes_its_window() {
-    let compositor = Compositor::start_fixed("1520x952", 0);
-    let windows = three_columns(&compositor);
-    let start = compositor.active_workspace();
-    enter_overview(&compositor);
-
-    // c's tile is 608x368 at the center, from y 298 to 666; a short lift comes back.
-    compositor.replay_finger(&drag((0.5, 0.55), (0.5, 0.48), 300));
-    compositor.wait_still();
-    assert!(!windows[2].closed.load(Ordering::Relaxed), "a short lift springs back");
-    assert_eq!(compositor.state().view, View::Overview);
-    assert_eq!(compositor.active_workspace(), start, "a drag on a tile does not change workspace");
-
-    compositor.replay_finger(&drag((0.5, 0.55), (0.5, 0.38), 400));
-    wait_for("c to close", || (!apps(&compositor).contains(&"test.c".to_owned())).then_some(()));
-    assert!(windows[2].closed.load(Ordering::Relaxed));
-    assert_eq!(compositor.state().view, View::Overview);
-
-    // A flick, not as far as a third: b is now at the center.
-    compositor.wait_still();
-    compositor.replay_finger(&[(0, 0.5, 0.55), (80_000, 0.5, 0.55), (96_000, 0.5, 0.49), (112_000, 0.5, 0.43)]);
-    wait_for("b to close", || (!apps(&compositor).contains(&"test.b".to_owned())).then_some(()));
-    assert_eq!(apps(&compositor), ["test.a"]);
-}
-
-#[test]
 fn tapping_a_tiles_close_button_closes_it() {
     let compositor = Compositor::start_fixed("1520x952", 0);
     let windows = three_columns(&compositor);
@@ -208,29 +182,28 @@ fn a_scroll_on_the_current_ribbon_leaves_the_one_below_in_place() {
 }
 
 #[test]
-fn pulling_a_tile_down_springs_back() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
-    let windows = three_columns(&compositor);
-    let start = compositor.active_workspace();
-    enter_overview(&compositor);
-    compositor.replay_finger(&drag((0.5, 0.4), (0.5, 0.6), 300));
-    compositor.wait_still();
-    assert!(!windows[2].closed.load(Ordering::Relaxed));
-    assert_eq!(compositor.active_workspace(), start);
-    assert_eq!(compositor.state().view, View::Overview);
-}
-
-#[test]
-fn vertical_pans_start_from_empty_space() {
+fn vertical_drags_move_between_workspaces_from_tiles_too() {
     let compositor = Compositor::start_fixed("1520x952", 0);
     let windows = three_columns(&compositor);
     let start = compositor.active_workspace();
     enter_overview(&compositor);
-    // Below the tiles is an empty workspace.
+
+    // c's tile is at the center; below it is an empty workspace.
+    compositor.replay_finger(&drag((0.5, 0.55), (0.5, 0.25), 300));
+    compositor.wait_still();
+    assert_eq!(compositor.active_workspace(), start + 1, "a drag up on a tile goes down a workspace");
+    assert_eq!(compositor.state().view, View::Overview);
+
+    // Now c's tile shows above, its lower part from the top down to y 158.
+    compositor.replay_finger(&drag((0.5, 0.12), (0.5, 0.45), 300));
+    compositor.wait_still();
+    assert_eq!(compositor.active_workspace(), start, "and down on one goes back up");
+
     compositor.replay_finger(&drag((0.5, 0.78), (0.5, 0.5), 300));
     compositor.wait_still();
-    assert_eq!(compositor.active_workspace(), start + 1);
-    assert!(windows.iter().all(|w| !w.closed.load(Ordering::Relaxed)));
+    assert_eq!(compositor.active_workspace(), start + 1, "empty space moves the same way");
+    assert!(windows.iter().all(|w| !w.closed.load(Ordering::Relaxed)), "no drag closes a window");
+    assert_eq!(apps(&compositor).len(), 3);
 }
 
 #[test]
