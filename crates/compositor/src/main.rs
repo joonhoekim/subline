@@ -24,6 +24,8 @@ mod msg;
 mod notify;
 mod osd;
 mod osk;
+mod output_management;
+mod outputs;
 mod overview;
 mod perf;
 mod record;
@@ -113,6 +115,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let handle = event_loop.handle();
     state.settings_watch(&handle);
+    state.outputs_watch(&handle);
     if !greeter {
         state.highlight.tell = true;
         state.accent_tell();

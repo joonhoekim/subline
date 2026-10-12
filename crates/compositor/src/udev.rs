@@ -28,7 +28,7 @@ use smithay::{
             EventLoop, ping,
             timer::{TimeoutAction, Timer},
         },
-        drm::control::{Device as _, ModeTypeFlags, connector, crtc},
+        drm::control::{self, Device as _, ModeTypeFlags, connector, crtc},
         input::Libinput,
         rustix::fs::OFlags,
     },
@@ -36,7 +36,14 @@ use smithay::{
     wayland::dmabuf::DmabufFeedbackBuilder,
 };
 
-use crate::{gesture::Rotation, render::CLEAR, screens, state::Subline, turn::Turn};
+use crate::{
+    gesture::Rotation,
+    outputs::{Head, Target},
+    render::CLEAR,
+    screens,
+    state::Subline,
+    turn::Turn,
+};
 
 smithay::backend::renderer::element::render_elements! {
     DrmElement<=GlesRenderer>;
@@ -56,6 +63,15 @@ struct Backend {
     /// The built-in panel's scale at start.
     scale: f64,
     surfaces: Vec<Surface>,
+    connectors: Vec<Connector>,
+}
+
+/// A connected connector and the drm modes its head's modes stand for.
+#[derive(Clone)]
+struct Connector {
+    handle: connector::Handle,
+    name: String,
+    modes: Vec<control::Mode>,
 }
 
 /// One display: a connector driven by a CRTC.
@@ -111,7 +127,9 @@ pub fn init(
         turn_program,
         scale,
         surfaces: Vec::new(),
+        connectors: Vec::new(),
     }));
+    state.outputs.backend = Some(Box::new(Outputs(backend.clone())));
     scan(&backend, state);
     if backend.borrow().surfaces.is_empty() {
         return Err("no connected display".into());
@@ -230,60 +248,106 @@ pub fn init(
     Ok(())
 }
 
-/// Brings the displays in line with the connectors: monitors plugged in get a surface (the
-/// built-in panel first), those unplugged lose theirs. A connector without modes yet (a USB-C
-/// adapter still reading the EDID) waits for the next change.
+/// Brings the heads in line with the connectors: monitors plugged in become heads (the built-in
+/// panel first) and those unplugged lose theirs, with their surfaces; then the set plugged in
+/// gets its arrangement. A connector without modes yet (a USB-C adapter still reading the EDID)
+/// waits for the next change.
 fn scan(b: &Rc<RefCell<Backend>>, state: &mut Subline) {
-    let mut backend = b.borrow_mut();
-    let Ok(resources) = backend.drm.resource_handles() else { return };
-    let mut connected: Vec<(connector::Handle, connector::Info)> = resources
-        .connectors()
-        .iter()
-        .filter_map(|c| Some((*c, backend.drm.get_connector(*c, false).ok()?)))
-        .filter(|(_, info)| info.state() == connector::State::Connected && !info.modes().is_empty())
-        .collect();
-    connected.sort_by_key(|(_, info)| !screens::is_builtin(info.interface().as_str()));
+    let (gone, removed, added) = {
+        let mut backend = b.borrow_mut();
+        let Ok(resources) = backend.drm.resource_handles() else { return };
+        let mut connected: Vec<(connector::Handle, connector::Info)> = resources
+            .connectors()
+            .iter()
+            .filter_map(|c| Some((*c, backend.drm.get_connector(*c, false).ok()?)))
+            .filter(|(_, info)| info.state() == connector::State::Connected && !info.modes().is_empty())
+            .collect();
+        connected.sort_by_key(|(_, info)| !screens::is_builtin(info.interface().as_str()));
 
-    let gone: Vec<usize> = (0..backend.surfaces.len()).rev().filter(|&i| !connected.iter().any(|(c, _)| *c == backend.surfaces[i].connector)).collect();
-    for i in gone {
-        let mut surface = backend.surfaces.remove(i);
-        let _ = surface.compositor.clear();
-        tracing::info!(name = surface.output.name(), "display unplugged");
-        state.remove_screen(&surface.output);
-    }
-    for (connector, info) in connected {
-        if backend.surfaces.iter().any(|s| s.connector == connector) {
-            continue;
-        }
-        match connect(&mut backend, state, connector, &info, &resources) {
-            Ok(surface) => {
-                let output = surface.output.clone();
-                let global = output.create_global::<Subline>(&state.display_handle);
-                backend.surfaces.push(surface);
-                let builtin = screens::is_builtin(&output.name());
-                state.add_screen(output, builtin, Some(global));
+        let mut gone = Vec::new();
+        for i in (0..backend.surfaces.len()).rev() {
+            if !connected.iter().any(|(c, _)| *c == backend.surfaces[i].connector) {
+                let mut surface = backend.surfaces.remove(i);
+                let _ = surface.compositor.clear();
+                tracing::info!(name = surface.output.name(), "display unplugged");
+                gone.push(surface.output);
             }
-            Err(err) => tracing::warn!(?connector, %err, "display not driven"),
         }
+        let removed: Vec<String> = backend.connectors.iter().filter(|c| !connected.iter().any(|(h, _)| *h == c.handle)).map(|c| c.name.clone()).collect();
+        backend.connectors.retain(|c| connected.iter().any(|(h, _)| *h == c.handle));
+        let mut added = Vec::new();
+        for (handle, info) in &connected {
+            if backend.connectors.iter().any(|c| c.handle == *handle) {
+                continue;
+            }
+            let (head, modes) = head_of(&backend, state, *handle, info);
+            backend.connectors.push(Connector { handle: *handle, name: head.name.clone(), modes });
+            added.push(head);
+        }
+        (gone, removed, added)
+    };
+    let changed = !removed.is_empty() || !added.is_empty();
+    for output in gone {
+        state.remove_screen(&output);
+    }
+    for name in removed {
+        state.head_removed(&name);
+    }
+    for head in added {
+        state.head_added(head);
+    }
+    if changed && let Err(err) = state.outputs_plugged() {
+        tracing::warn!(%err, "displays");
     }
 }
 
-fn connect(
-    backend: &mut Backend,
-    state: &Subline,
-    connector: connector::Handle,
-    info: &connector::Info,
-    resources: &smithay::reexports::drm::control::ResourceHandles,
-) -> Result<Surface, Box<dyn std::error::Error>> {
+/// A connector as a head: its EDID, its modes (progressive, each size and refresh once) and
+/// the drm modes they stand for.
+fn head_of(backend: &Backend, state: &Subline, handle: connector::Handle, info: &connector::Info) -> (Head, Vec<control::Mode>) {
     let name = format!("{}-{}", info.interface().as_str(), info.interface_id());
     let builtin = screens::is_builtin(&name);
-    let mode = info
-        .modes()
-        .iter()
-        .find(|m| m.mode_type().contains(ModeTypeFlags::PREFERRED))
-        .or_else(|| info.modes().first())
-        .copied()
-        .ok_or("display has no modes")?;
+    let mut drm_modes: Vec<control::Mode> = Vec::new();
+    for m in info.modes() {
+        if m.flags().contains(control::ModeFlags::INTERLACE) || drm_modes.iter().any(|d| Mode::from(*d) == Mode::from(*m)) {
+            continue;
+        }
+        drm_modes.push(*m);
+    }
+    if drm_modes.is_empty() {
+        drm_modes = info.modes().to_vec();
+    }
+    let preferred = drm_modes.iter().position(|m| m.mode_type().contains(ModeTypeFlags::PREFERRED)).unwrap_or(0);
+    let (w_mm, h_mm) = info.size().unwrap_or((0, 0));
+    let (make, model, serial) = match edid(&backend.drm, handle) {
+        Some(e) => e,
+        None if builtin => ("subline".into(), "panel".into(), "0".into()),
+        None => ("Unknown".into(), "Unknown".into(), String::new()),
+    };
+    let (scale, transform) = match builtin {
+        true => (backend.scale, state.rotation.current.output_transform()),
+        false => (screens::guess_scale(drm_modes[preferred].size().0 as i32, w_mm as i32), Transform::Normal),
+    };
+    tracing::info!(name, make, model, serial, modes = drm_modes.len(), preferred = ?drm_modes[preferred].size(), "display connected");
+    let head = Head {
+        name,
+        make,
+        model,
+        serial,
+        size_mm: (w_mm as i32, h_mm as i32),
+        modes: drm_modes.iter().map(|m| Mode::from(*m)).collect(),
+        preferred,
+        builtin,
+        scale,
+        transform,
+        off: false,
+    };
+    (head, drm_modes)
+}
+
+/// Drives a connector in `mode`: a free CRTC and a compositor for it.
+fn connect(backend: &mut Backend, connector: &Connector, mode: control::Mode, head: &Head, target: &Target) -> Result<Surface, Box<dyn std::error::Error>> {
+    let resources = backend.drm.resource_handles()?;
+    let info = backend.drm.get_connector(connector.handle, false)?;
     let used: Vec<crtc::Handle> = backend.surfaces.iter().map(|s| s.crtc).collect();
     let crtc = info
         .encoders()
@@ -292,29 +356,22 @@ fn connect(
         .flat_map(|e| resources.filter_crtcs(e.possible_crtcs()))
         .find(|c| !used.contains(c))
         .ok_or("no free CRTC")?;
-    let (w_mm, h_mm) = info.size().unwrap_or((0, 0));
-    let edid = edid(&backend.drm, connector);
-    let (make, model, serial) = match edid {
-        Some(e) => e,
-        None if builtin => ("subline".into(), "panel".into(), "0".into()),
-        None => ("Unknown".into(), "Unknown".into(), String::new()),
-    };
-    tracing::info!(name, ?crtc, mode = ?mode.size(), refresh = mode.vrefresh(), make, model, serial, "display");
+    tracing::info!(name = head.name, ?crtc, mode = ?mode.size(), refresh = mode.vrefresh(), "display");
 
     let output = Output::new(
-        name,
-        PhysicalProperties { size: (w_mm as i32, h_mm as i32).into(), subpixel: Subpixel::Unknown, make, model, serial_number: serial },
+        head.name.clone(),
+        PhysicalProperties {
+            size: head.size_mm.into(),
+            subpixel: Subpixel::Unknown,
+            make: head.make.clone(),
+            model: head.model.clone(),
+            serial_number: head.serial.clone(),
+        },
     );
-    let output_mode = Mode::from(mode);
-    let (transform, scale) = if builtin {
-        (state.rotation.current.output_transform(), backend.scale)
-    } else {
-        (Transform::Normal, screens::guess_scale(mode.size().0 as i32, w_mm as i32))
-    };
-    output.change_current_state(Some(output_mode), Some(transform), Some(Scale::Fractional(scale)), None);
-    output.set_preferred(output_mode);
+    output.change_current_state(Some(Mode::from(mode)), Some(target.transform), Some(Scale::Fractional(target.scale)), None);
+    output.set_preferred(head.preferred_mode());
 
-    let drm_surface = backend.drm.create_surface(crtc, mode, &[connector])?;
+    let drm_surface = backend.drm.create_surface(crtc, mode, &[connector.handle])?;
     let allocator = GbmAllocator::new(backend.gbm.clone(), GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
     let exporter = GbmFramebufferExporter::new(backend.gbm.clone(), NodeFilter::All);
     let render_formats = backend.renderer.egl_context().dmabuf_render_formats().clone();
@@ -329,7 +386,49 @@ fn connect(
         backend.drm.cursor_size(),
         Some(backend.gbm.clone()),
     )?;
-    Ok(Surface { connector, crtc, output, compositor, queued: false, retry: false, blanked: false, turn: None, last_frame: None })
+    Ok(Surface { connector: connector.handle, crtc, output, compositor, queued: false, retry: false, blanked: false, turn: None, last_frame: None })
+}
+
+/// Turning displays on and off and changing modes, one connector at a time: the others,
+/// the panel among them, go on as they were.
+struct Outputs(Rc<RefCell<Backend>>);
+
+impl crate::outputs::Backend for Outputs {
+    fn enable(&mut self, state: &mut Subline, head: &Head, target: &Target) -> Result<(), String> {
+        let surface = {
+            let mut backend = self.0.borrow_mut();
+            let connector = backend.connectors.iter().find(|c| c.name == head.name).cloned().ok_or("not connected")?;
+            let mode = connector.modes.iter().copied().find(|m| Mode::from(*m) == target.mode).ok_or("no such mode")?;
+            connect(&mut backend, &connector, mode, head, target).map_err(|e| e.to_string())?
+        };
+        let output = surface.output.clone();
+        let global = output.create_global::<Subline>(&state.display_handle);
+        self.0.borrow_mut().surfaces.push(surface);
+        state.add_screen(output, head.builtin, Some(global));
+        Ok(())
+    }
+
+    fn disable(&mut self, state: &mut Subline, name: &str) {
+        let output = {
+            let mut backend = self.0.borrow_mut();
+            let Some(i) = backend.surfaces.iter().position(|s| s.output.name() == name) else { return };
+            let mut surface = backend.surfaces.remove(i);
+            let _ = surface.compositor.clear();
+            surface.output
+        };
+        state.remove_screen(&output);
+    }
+
+    fn set_mode(&mut self, _state: &mut Subline, name: &str, mode: Mode) -> Result<(), String> {
+        let mut guard = self.0.borrow_mut();
+        let backend = &mut *guard;
+        let drm_mode = backend.connectors.iter().find(|c| c.name == name).and_then(|c| c.modes.iter().copied().find(|m| Mode::from(*m) == mode)).ok_or("no such mode")?;
+        let surface = backend.surfaces.iter_mut().find(|s| s.output.name() == name).ok_or("not shown")?;
+        surface.compositor.use_mode(drm_mode).map_err(|e| e.to_string())?;
+        surface.output.change_current_state(Some(mode), None, None, None);
+        tracing::info!(name, mode = ?drm_mode.size(), refresh = drm_mode.vrefresh(), "display mode");
+        Ok(())
+    }
 }
 
 /// Make, model and serial from the connector's EDID: the PNP id, the monitor name (or the product

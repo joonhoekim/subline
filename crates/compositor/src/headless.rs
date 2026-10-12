@@ -13,36 +13,85 @@ use smithay::{
     utils::Transform,
 };
 
-use crate::{perf::Presented, render::CLEAR, state::Subline};
+use crate::{
+    outputs::{Head, Target},
+    perf::Presented,
+    render::CLEAR,
+    state::Subline,
+};
 
 const FRAME: Duration = Duration::from_millis(16);
 
 /// A display that is not there, `size` in physical pixels; `scale` makes the logical size
-/// smaller, as on a HiDPI panel. The first stands for the built-in panel.
+/// smaller, as on a HiDPI panel. The first stands for the built-in panel. Besides its own size
+/// it offers a few more modes to switch to.
 fn plug(state: &mut Subline, name: String, size: (i32, i32), scale: f64, builtin: bool) {
-    let output = Output::new(
+    let mut modes = vec![Mode { size: size.into(), refresh: 60_000 }, Mode { size: size.into(), refresh: 30_000 }];
+    for extra in [(1920, 1080), (1280, 720)] {
+        if extra != size {
+            modes.push(Mode { size: extra.into(), refresh: 60_000 });
+        }
+    }
+    let serial = state.outputs.heads.len().to_string();
+    state.head_added(Head {
         name,
-        PhysicalProperties {
-            size: (0, 0).into(),
-            subpixel: Subpixel::Unknown,
-            make: "subline".into(),
-            model: "headless".into(),
-            serial_number: state.screens.list.len().to_string(),
-        },
-    );
-    let global = output.create_global::<Subline>(&state.display_handle);
-    let mode = Mode { size: size.into(), refresh: 60_000 };
-    output.change_current_state(Some(mode), None, Some(Scale::Fractional(scale)), Some((0, 0).into()));
-    output.set_preferred(mode);
-    state.add_screen(output, builtin, Some(global));
+        make: "subline".into(),
+        model: "headless".into(),
+        serial,
+        size_mm: (0, 0),
+        modes,
+        preferred: 0,
+        builtin,
+        scale,
+        transform: Transform::Normal,
+        off: false,
+    });
+}
+
+struct Backend;
+
+impl crate::outputs::Backend for Backend {
+    fn enable(&mut self, state: &mut Subline, head: &Head, target: &Target) -> Result<(), String> {
+        let output = Output::new(
+            head.name.clone(),
+            PhysicalProperties {
+                size: head.size_mm.into(),
+                subpixel: Subpixel::Unknown,
+                make: head.make.clone(),
+                model: head.model.clone(),
+                serial_number: head.serial.clone(),
+            },
+        );
+        let global = output.create_global::<Subline>(&state.display_handle);
+        output.change_current_state(Some(target.mode), Some(target.transform), Some(Scale::Fractional(target.scale)), Some((0, 0).into()));
+        output.set_preferred(head.preferred_mode());
+        state.add_screen(output, head.builtin, Some(global));
+        Ok(())
+    }
+
+    fn disable(&mut self, state: &mut Subline, name: &str) {
+        if let Some(output) = state.screens.list.iter().map(|s| s.output.clone()).find(|o| o.name() == name) {
+            state.remove_screen(&output);
+        }
+    }
+
+    fn set_mode(&mut self, state: &mut Subline, name: &str, mode: Mode) -> Result<(), String> {
+        let output = state.screens.list.iter().map(|s| s.output.clone()).find(|o| o.name() == name).ok_or("not shown")?;
+        output.change_current_state(Some(mode), None, None, None);
+        Ok(())
+    }
 }
 
 pub fn init(event_loop: &mut EventLoop<Subline>, state: &mut Subline, outputs: &[((i32, i32), Option<f64>)], scale: f64) {
     state.headless = true;
     state.cursor.drawn = true;
+    state.outputs.backend = Some(Box::new(Backend));
     for (i, &(size, own_scale)) in outputs.iter().enumerate() {
         let name = if i == 0 { "headless".to_owned() } else { format!("headless-{}", i + 1) };
         plug(state, name, size, own_scale.unwrap_or(if i == 0 { scale } else { 1.0 }), i == 0);
+    }
+    if let Err(err) = state.outputs_plugged() {
+        tracing::warn!(%err, "displays");
     }
 
     let mut canvases: Vec<(Output, Option<Canvas>)> = Vec::new();
@@ -53,9 +102,11 @@ pub fn init(event_loop: &mut EventLoop<Subline>, state: &mut Subline, outputs: &
             if state.perf.on {
                 canvases.retain(|(o, _)| state.screens.find(o).is_some());
                 for output in state.screens.list.iter().map(|s| s.output.clone()).collect::<Vec<_>>() {
-                    let i = match canvases.iter().position(|(o, _)| *o == output) {
+                    let size = output.current_mode().map(|m| m.size);
+                    let i = match canvases.iter().position(|(o, c)| *o == output && c.as_ref().map(|c| c.size) == size) {
                         Some(i) => i,
                         None => {
+                            canvases.retain(|(o, _)| *o != output);
                             canvases.push((output.clone(), Canvas::new(&output)));
                             canvases.len() - 1
                         }
@@ -90,9 +141,9 @@ impl Subline {
         if size[0] <= 0 || size[1] <= 0 {
             return Err(format!("bad size {}x{}", size[0], size[1]));
         }
-        let name = (2..).map(|n| format!("headless-{n}")).find(|n| !self.screens.list.iter().any(|s| s.output.name() == *n)).unwrap();
+        let name = (2..).map(|n| format!("headless-{n}")).find(|n| !self.outputs.heads.iter().any(|h| h.name == *n)).unwrap();
         plug(self, name, (size[0], size[1]), scale.unwrap_or(1.0), false);
-        Ok(())
+        self.outputs_plugged()
     }
 
     /// A display unplugged; the main one stays.
@@ -100,15 +151,21 @@ impl Subline {
         if !self.headless {
             return Err("only headless displays can be removed".into());
         }
-        let output = self.screens.list.iter().skip(1).map(|s| s.output.clone()).find(|o| o.name() == name).ok_or_else(|| format!("no display {name} to remove"))?;
-        self.remove_screen(&output);
-        Ok(())
+        if !self.outputs.heads.iter().any(|h| h.name == name && !h.builtin) {
+            return Err(format!("no display {name} to remove"));
+        }
+        if let Some(output) = self.screens.list.iter().map(|s| s.output.clone()).find(|o| o.name() == name) {
+            self.remove_screen(&output);
+        }
+        self.head_removed(name);
+        self.outputs_plugged()
     }
 }
 
 /// Headless draws nothing, except while frames are being timed: then each frame is built and drawn
 /// on the CPU, so recording can be tested.
 struct Canvas {
+    size: smithay::utils::Size<i32, smithay::utils::Physical>,
     renderer: PixmanRenderer,
     image: Image<'static, 'static>,
     damage: OutputDamageTracker,
@@ -118,6 +175,7 @@ impl Canvas {
     fn new(output: &Output) -> Option<Self> {
         let size = output.current_mode()?.size;
         Some(Self {
+            size,
             renderer: PixmanRenderer::new().ok()?,
             image: Image::new(FormatCode::A8R8G8B8, size.w as usize, size.h as usize, true).ok()?,
             damage: OutputDamageTracker::new(size, output.current_scale().fractional_scale(), Transform::Normal),

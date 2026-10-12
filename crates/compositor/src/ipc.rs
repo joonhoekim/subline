@@ -144,6 +144,7 @@ impl Subline {
             Request::Outputs => Ok(Response::Outputs(self.outputs_state())),
             Request::OutputAdd { size, scale } => self.headless_add(size, scale).map(|()| Response::Outputs(self.outputs_state())),
             Request::OutputRemove { name } => self.headless_remove(&name).map(|()| Response::Outputs(self.outputs_state())),
+            Request::OutputSet(changes) => self.outputs_set(&changes, false).map(|()| Response::Outputs(self.outputs_state())),
             Request::PointerMotion { dx, dy } => {
                 let time = smithay::backend::input::InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
                 self.pointer_by((dx, dy).into(), time);

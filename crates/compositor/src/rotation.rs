@@ -132,13 +132,17 @@ impl Subline {
         }
     }
 
+    /// The built-in panel turned; a monitor never turns with the tablet.
     pub fn apply_rotation(&mut self, rotation: Rotation) {
-        let Some(output) = self.primary_output().cloned() else { return };
+        let Some(output) = self.screens.list.iter().find(|s| s.builtin).map(|s| s.output.clone()) else { return };
         if self.rotation.current == rotation && output.current_transform() == rotation.output_transform() {
             return;
         }
         output.change_current_state(None, Some(rotation.output_transform()), None, None);
         self.rotation.current = rotation;
+        if let Some(head) = self.outputs.heads.iter_mut().find(|h| h.name == output.name()) {
+            head.transform = rotation.output_transform();
+        }
         self.relayout();
     }
 

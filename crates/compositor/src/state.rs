@@ -58,6 +58,8 @@ pub struct Subline {
 
     pub space: Space<Window>,
     pub screens: crate::screens::Screens,
+    /// Connected monitors, how each is set up and the arrangements remembered.
+    pub outputs: crate::outputs::Outputs,
     /// Windows with a parent (dialogs): over their parent's column, not columns of their own.
     pub dialogs: Vec<Window>,
     /// The grid the display at hand shows; `grids` holds every other one by number (those not
@@ -152,6 +154,7 @@ impl Subline {
         smithay::wayland::idle_inhibit::IdleInhibitManagerState::new::<Self>(&dh);
         smithay::wayland::viewporter::ViewporterState::new::<Self>(&dh);
         let activation_state = smithay::wayland::xdg_activation::XdgActivationState::new::<Self>(&dh);
+        Self::output_management_init(&dh);
         smithay::wayland::fractional_scale::FractionalScaleManagerState::new::<Self>(&dh);
         dh.create_global::<Self, smithay::reexports::wayland_protocols::wp::text_input::zv3::server::zwp_text_input_manager_v3::ZwpTextInputManagerV3, _>(
             1,
@@ -183,6 +186,7 @@ impl Subline {
             dmabuf_import: None,
             space: Space::default(),
             screens: Default::default(),
+            outputs: crate::outputs::Outputs::load(),
             dialogs: Vec::new(),
             ribbon: Ribbon::default(),
             grids: (0..crate::screens::MAX_GRIDS).map(|_| Ribbon::default()).collect(),
@@ -373,6 +377,7 @@ impl Subline {
     pub fn relayout(&mut self) {
         self.request_redraw();
         self.arrange_screens();
+        self.output_management_changed();
         if self.screens.list.is_empty() {
             return;
         }

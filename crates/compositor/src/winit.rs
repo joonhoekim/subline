@@ -48,6 +48,7 @@ pub fn init(
         Some((0, 0).into()),
     );
     output.set_preferred(mode);
+    state.head_added(crate::outputs::Head::of_output(&output, true));
     state.add_screen(output.clone(), true, Some(global));
 
     let mut damage_tracker = OutputDamageTracker::from_output(&output);

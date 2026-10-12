@@ -49,6 +49,8 @@ pub struct Screen {
     /// The view's place in the space: the first display's is the origin.
     slot: i32,
     pub global: Option<GlobalId>,
+    /// Where it wants to be in the arrangement; without a place, right of the others.
+    pub place: Option<Point<i32, Logical>>,
     /// Its shell while another display's is at hand.
     desk: Option<Box<Desk>>,
 }
@@ -503,7 +505,7 @@ impl Subline {
             false => Some(Box::new(Desk::new(self.grid_unused()))),
         };
         tracing::info!(name = output.name(), builtin, slot, "display added");
-        let screen = Screen { output, builtin, slot, global, desk };
+        let screen = Screen { output, builtin, slot, global, place: None, desk };
         let i = if builtin {
             self.screens.list.insert(0, screen);
             0
@@ -740,17 +742,24 @@ impl Subline {
         (at.x - view.loc.x).abs() < VIEW_STRIDE / 2
     }
 
-    /// Places the displays side by side from the main one at the origin, tops aligned, and tells
-    /// clients where each lies.
+    /// Places each display where it wants to be, or right of the others, then settles them side
+    /// by side without overlap (the main one holding still), and tells clients where each lies.
     pub fn arrange_screens(&mut self) {
-        let mut x = 0;
+        use subline_config::displays::arrange::{Rect, settle};
+        let mut wanted = Vec::new();
+        let mut shown = Vec::new();
         for screen in &self.screens.list {
             let Some(size) = self.space.output_geometry(&screen.output).map(|g| g.size) else { continue };
-            let at = Point::from((x, 0));
-            if screen.output.current_location() != at {
-                screen.output.change_current_state(None, None, None, Some(at));
+            let right = wanted.iter().map(|r: &Rect| r.x + r.w).max().unwrap_or(0);
+            let at = screen.place.unwrap_or(Point::from((right, 0)));
+            wanted.push(Rect::new(at.x, at.y, size.w, size.h));
+            shown.push(screen.output.clone());
+        }
+        for (output, r) in shown.iter().zip(settle(&wanted)) {
+            let at = Point::from((r.x, r.y));
+            if output.current_location() != at {
+                output.change_current_state(None, None, None, Some(at));
             }
-            x += size.w;
         }
     }
 
@@ -844,36 +853,7 @@ impl Subline {
     pub fn outputs_state(&self) -> subline_ipc::Outputs {
         let pointer = self.pointer_global().unwrap_or_default();
         let pointer_output = self.seat.get_pointer().and_then(|p| self.output_at(p.current_location())).map(|o| o.name());
-        subline_ipc::Outputs {
-            outputs: self
-                .screens
-                .list
-                .iter()
-                .enumerate()
-                .filter_map(|(i, s)| {
-                    let o = &s.output;
-                    let mode = o.current_mode()?;
-                    let size = self.space.output_geometry(o)?.size;
-                    let at = o.current_location();
-                    let props = o.physical_properties();
-                    Some(subline_ipc::OutputInfo {
-                        name: o.name(),
-                        make: props.make,
-                        model: props.model,
-                        serial: props.serial_number,
-                        builtin: s.builtin,
-                        primary: i == 0,
-                        mode: [mode.size.w, mode.size.h],
-                        refresh_mhz: mode.refresh,
-                        scale: o.current_scale().fractional_scale(),
-                        transform: format!("{:?}", o.current_transform()).to_lowercase(),
-                        logical: [at.x, at.y, size.w, size.h],
-                    })
-                })
-                .collect(),
-            pointer: [pointer.x, pointer.y],
-            pointer_output,
-        }
+        subline_ipc::Outputs { outputs: self.heads_info(), pointer: [pointer.x, pointer.y], pointer_output }
     }
 }
 

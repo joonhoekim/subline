@@ -41,6 +41,9 @@ pub enum Request {
     },
     /// Headless only: a display unplugged; the main one cannot be.
     OutputRemove { name: String },
+    /// Sets displays up, all at once; what a change leaves out stays as it is. The arrangement
+    /// is remembered for the monitors plugged in.
+    OutputSet(Vec<OutputChange>),
     /// The pointer moved by this much, as a mouse moves it.
     PointerMotion { dx: f64, dy: f64 },
     /// The left button pressed or let go, as a mouse does.
@@ -102,6 +105,45 @@ pub struct OutputInfo {
     pub transform: String,
     /// Where it lies in the arrangement and how big it is there: x, y, width, height.
     pub logical: [i32; 4],
+    /// Off, it is plugged in but shows nothing; mode and scale are what it would have.
+    #[serde(default = "on")]
+    pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modes: Vec<ModeInfo>,
+    /// Width and height in millimetres, 0 if unknown.
+    #[serde(default)]
+    pub size_mm: [i32; 2],
+}
+
+fn on() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModeInfo {
+    pub size: [i32; 2],
+    pub refresh_mhz: i32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub preferred: bool,
+}
+
+/// A display's set-up to change, by connector name.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct OutputChange {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    /// `WxH` or `WxH@Hz`: of that size, the nearest refresh (else the highest).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<f64>,
+    /// normal, 90, 180, 270, flipped, flipped-90, flipped-180, flipped-270.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transform: Option<String>,
+    /// Top left in the arrangement; the displays then settle side by side without overlap.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<[i32; 2]>,
 }
 
 /// A summary of the frames kept since the last reset (at most the last 2000).
@@ -422,6 +464,8 @@ mod tests {
         assert_eq!(serde_json::to_string(&Request::Action(Action::FocusColumnLeft)).unwrap(), r#"{"action":"focus-column-left"}"#);
         assert_eq!(serde_json::to_string(&Request::State).unwrap(), r#""state""#);
         assert_eq!(serde_json::to_string(&Request::Workspace(3)).unwrap(), r#"{"workspace":3}"#);
+        let set = Request::OutputSet(vec![OutputChange { name: "DP-1".into(), scale: Some(1.5), ..Default::default() }]);
+        assert_eq!(serde_json::to_string(&set).unwrap(), r#"{"output-set":[{"name":"DP-1","scale":1.5}]}"#);
         let reply: Reply = Ok(Response::Handled);
         assert_eq!(serde_json::to_string(&reply).unwrap(), r#"{"Ok":"handled"}"#);
     }

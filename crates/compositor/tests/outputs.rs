@@ -1,0 +1,159 @@
+mod common;
+
+use std::{fs, sync::atomic::Ordering};
+
+use common::{Compositor, client::TestWindow, wait_for};
+use subline_ipc::{OutputChange, OutputInfo, Request, Response, Socket};
+
+fn open(compositor: &Compositor, app: &str) -> TestWindow {
+    let w = TestWindow::open(&compositor.wayland, app, 0xff808080);
+    wait_for(app, || (compositor.focused_app()? == app).then_some(()));
+    wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    w
+}
+
+fn set(compositor: &Compositor, changes: Vec<OutputChange>) -> Result<Vec<OutputInfo>, String> {
+    match Socket::connect_to(&compositor.ipc).unwrap().send(&Request::OutputSet(changes)).unwrap() {
+        Ok(Response::Outputs(o)) => Ok(o.outputs),
+        Ok(other) => panic!("unexpected {other:?}"),
+        Err(err) => Err(err),
+    }
+}
+
+fn change(name: &str) -> OutputChange {
+    OutputChange { name: name.into(), ..Default::default() }
+}
+
+fn info<'a>(outputs: &'a [OutputInfo], name: &str) -> &'a OutputInfo {
+    outputs.iter().find(|o| o.name == name).unwrap()
+}
+
+fn logical(compositor: &Compositor) -> Vec<(String, [i32; 4])> {
+    compositor.outputs().outputs.into_iter().filter(|o| o.enabled).map(|o| (o.name, o.logical)).collect()
+}
+
+fn remembered(compositor: &Compositor) -> String {
+    fs::read_to_string(compositor.dir().join("subline/displays.toml")).unwrap_or_default()
+}
+
+/// The width of the focused display's first tile.
+fn tile_width(compositor: &Compositor) -> i32 {
+    let state = compositor.state();
+    state.workspaces[state.active_workspace].columns[0].tile.unwrap()[2]
+}
+
+#[test]
+fn outputs_list_their_modes() {
+    let compositor = Compositor::start_rotated("1520x952,1920x1080", 0);
+    let outputs = compositor.outputs().outputs;
+    let monitor = info(&outputs, "headless-2");
+    assert!(monitor.enabled);
+    let modes: Vec<([i32; 2], i32, bool)> = monitor.modes.iter().map(|m| (m.size, m.refresh_mhz, m.preferred)).collect();
+    assert_eq!(modes, [([1920, 1080], 60000, true), ([1920, 1080], 30000, false), ([1280, 720], 60000, false)]);
+    assert_eq!(monitor.transform, "normal");
+}
+
+#[test]
+fn scale_and_place_change_and_the_windows_follow() {
+    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    compositor.send(Request::Grid(2));
+    let w = open(&compositor, "test.m");
+    assert_eq!(tile_width(&compositor), 1280);
+
+    let outputs = set(&compositor, vec![OutputChange { scale: Some(2.0), ..change("headless-2") }]).unwrap();
+    assert_eq!(info(&outputs, "headless-2").logical, [1520, 0, 640, 360]);
+    assert_eq!(tile_width(&compositor), 640, "laid out at the new size");
+    wait_for("the window drawn at the new size", || (w.drawn_width.load(Ordering::Relaxed) == 640).then_some(()));
+
+    set(&compositor, vec![OutputChange { position: Some([-640, 100]), ..change("headless-2") }]).unwrap();
+    assert_eq!(logical(&compositor), [("headless".into(), [640, 0, 1520, 952]), ("headless-2".into(), [0, 100, 640, 360])], "left of the panel, the top left the origin");
+    compositor.pointer_by(-5000.0, 0.0);
+    compositor.pointer_by(0.0, 150.0);
+    assert_eq!(compositor.outputs().pointer_output.as_deref(), Some("headless-2"), "the pointer goes left onto it");
+
+    set(&compositor, vec![OutputChange { position: Some([300, 300]), ..change("headless-2") }]).unwrap();
+    let placed = logical(&compositor);
+    assert_eq!(placed[0].1, [640, 0, 1520, 952], "the panel holds still");
+    assert_eq!(placed[1].1, [0, 300, 640, 360], "an overlap settles at the nearest side");
+
+    let file = remembered(&compositor);
+    assert!(file.contains("id = \"subline|headless|1\"") && file.contains("scale = 2.0") && file.contains("position = [0, 300]"), "{file}");
+}
+
+#[test]
+fn a_mode_changes_and_a_bad_one_is_refused() {
+    let compositor = Compositor::start_rotated("1520x952,1920x1080", 0);
+    let outputs = set(&compositor, vec![OutputChange { mode: Some("1280x720".into()), ..change("headless-2") }]).unwrap();
+    let monitor = info(&outputs, "headless-2");
+    assert_eq!((monitor.mode, monitor.logical), ([1280, 720], [1520, 0, 1280, 720]));
+    set(&compositor, vec![OutputChange { mode: Some("1920x1080@30".into()), ..change("headless-2") }]).unwrap();
+    assert_eq!(info(&compositor.outputs().outputs, "headless-2").refresh_mhz, 30000);
+
+    let err = set(&compositor, vec![OutputChange { mode: Some("800x600".into()), ..change("headless-2") }]).unwrap_err();
+    assert!(err.contains("no mode"), "{err}");
+    assert!(set(&compositor, vec![OutputChange { scale: Some(9.0), ..change("headless-2") }]).is_err());
+    assert!(set(&compositor, vec![OutputChange { transform: Some("flipped".into()), ..change("headless") }]).is_err(), "the panel only turns");
+    assert!(set(&compositor, vec![change("DP-9")]).is_err());
+    assert_eq!(info(&compositor.outputs().outputs, "headless-2").mode, [1920, 1080], "nothing changed by what was refused");
+}
+
+#[test]
+fn a_display_turned_off_stays_listed_and_comes_back() {
+    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    compositor.send(Request::Grid(2));
+    let _w = open(&compositor, "test.m");
+    let outputs = set(&compositor, vec![OutputChange { enabled: Some(false), ..change("headless-2") }]).unwrap();
+    assert!(!info(&outputs, "headless-2").enabled);
+    assert_eq!(logical(&compositor), [("headless".into(), [0, 0, 1520, 952])]);
+    let grids = compositor.state().grids;
+    assert_eq!(grids.iter().find(|g| g.number == 2).and_then(|g| g.display.as_deref()), Some("headless"), "its grid waits on the panel");
+
+    assert!(set(&compositor, vec![OutputChange { enabled: Some(false), ..change("headless") }]).is_err(), "one display stays on");
+
+    set(&compositor, vec![OutputChange { enabled: Some(true), transform: Some("90".into()), ..change("headless-2") }]).unwrap();
+    assert_eq!(logical(&compositor), [("headless".into(), [0, 0, 1520, 952]), ("headless-2".into(), [1520, 0, 720, 1280])], "on again, turned");
+    let grids = compositor.state().grids;
+    assert_eq!(grids.iter().find(|g| g.number == 2).and_then(|g| g.display.as_deref()), Some("headless-2"), "its grid went back");
+}
+
+#[test]
+fn an_arrangement_comes_back_with_its_monitors() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    compositor.send(Request::OutputAdd { size: [1280, 720], scale: None });
+    set(&compositor, vec![OutputChange { scale: Some(2.0), position: Some([-640, 0]), ..change("headless-2") }]).unwrap();
+    assert_eq!(logical(&compositor)[1].1, [0, 0, 640, 360]);
+
+    compositor.send(Request::OutputRemove { name: "headless-2".into() });
+    assert_eq!(logical(&compositor), [("headless".into(), [0, 0, 1520, 952])], "the panel alone at the origin");
+
+    compositor.send(Request::OutputAdd { size: [1280, 720], scale: None });
+    assert_eq!(logical(&compositor), [("headless".into(), [640, 0, 1520, 952]), ("headless-2".into(), [0, 0, 640, 360])], "as it was arranged, no questions asked");
+
+    compositor.send(Request::OutputAdd { size: [1280, 720], scale: None });
+    let three = logical(&compositor);
+    assert_eq!(three[1].1, [0, 0, 640, 360], "in a set not seen before the two stay");
+    assert_eq!(three[2].1, [2160, 0, 1280, 720], "and the new one goes right of them");
+}
+
+#[test]
+fn the_file_is_read_again_when_it_changes() {
+    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    fs::create_dir_all(compositor.dir().join("subline")).unwrap();
+    fs::write(
+        compositor.dir().join("subline/displays.toml"),
+        "[[set]]\n[[set.display]]\nid = \"subline|headless|0\"\n[[set.display]]\nid = \"subline|headless|1\"\nscale = 1.25\nposition = [0, 952]\n",
+    )
+    .unwrap();
+    wait_for("the monitor below the panel", || (logical(&compositor).get(1)?.1 == [0, 952, 1024, 576]).then_some(()));
+}
+
+#[test]
+fn the_panels_scale_is_the_display_scale_knob() {
+    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n");
+    let outputs = set(&compositor, vec![OutputChange { scale: Some(1.5), ..change("headless") }]).unwrap();
+    let [_, _, w, h] = info(&outputs, "headless").logical;
+    assert!((1013..=1014).contains(&w) && (634..=635).contains(&h), "{w}x{h}");
+    let config = fs::read_to_string(compositor.dir().join("subline/config.toml")).unwrap();
+    assert!(config.contains("scale = 1.5"), "{config}");
+    assert!(!remembered(&compositor).contains("scale"), "not in the arrangement");
+}

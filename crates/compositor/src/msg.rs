@@ -1,6 +1,7 @@
 use subline_ipc::{PerfCommand, PerfStatus, Request, Response, Socket};
 
 const USAGE: &str = "usage: subline msg version|state|bindings|events|outputs|screenshot <file.png> [display]|replay <trace.jsonl>|action <name>|workspace <n>|grid <n>|send-to-grid <n>
+       subline msg output-set <name> [on|off] [mode WxH[@Hz]] [scale S] [transform normal|90|180|270|flipped[-90|-180|-270]] [position X,Y]
        subline msg perf on|off|status|reset|dump [file.jsonl]|overlay on|off
   actions: focus-column-left focus-column-right focus-workspace-up focus-workspace-down
            move-column-left move-column-right move-column-to-workspace-up move-column-to-workspace-down move-window-to-display-left|right|up|down
@@ -15,6 +16,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         [cmd, path] if cmd == "screenshot" => Request::Screenshot { path: std::path::absolute(path)?, output: None },
         [cmd, path, output] if cmd == "screenshot" => Request::Screenshot { path: std::path::absolute(path)?, output: Some(output.clone()) },
         [cmd] if cmd == "outputs" => Request::Outputs,
+        [cmd, name, rest @ ..] if cmd == "output-set" => Request::OutputSet(vec![output_change(name, rest).ok_or(USAGE)?]),
         [cmd, path] if cmd == "replay" => Request::Replay { path: std::path::absolute(path)? },
         [cmd, n] if cmd == "workspace" => Request::Workspace(n.parse()?),
         [cmd, n] if cmd == "grid" => Request::Grid(n.parse()?),
@@ -49,19 +51,23 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             for o in &outputs.outputs {
                 let [x, y, w, h] = o.logical;
                 let kind = if o.builtin { " built-in" } else { "" };
-                println!(
-                    "{}{kind}{}: {} {} {}  {}x{}@{:.3}  scale {}  {}  at {x},{y} size {w}x{h}",
-                    o.name,
-                    if o.primary { " (main)" } else { "" },
-                    o.make,
-                    o.model,
-                    o.serial,
-                    o.mode[0],
-                    o.mode[1],
-                    o.refresh_mhz as f64 / 1000.0,
-                    o.scale,
-                    o.transform
-                );
+                let rate = |mhz: i32| format!("{}.{:03}", mhz / 1000, mhz % 1000);
+                let shown = match o.enabled {
+                    true => format!("{}x{}@{}  scale {}  {}  at {x},{y} size {w}x{h}", o.mode[0], o.mode[1], rate(o.refresh_mhz), o.scale, o.transform),
+                    false => "off".to_owned(),
+                };
+                println!("{}{kind}{}: {} {} {}  {shown}", o.name, if o.primary { " (main)" } else { "" }, o.make, o.model, o.serial);
+                let modes: Vec<String> = o
+                    .modes
+                    .iter()
+                    .map(|m| {
+                        let current = o.enabled && m.size == o.mode && m.refresh_mhz == o.refresh_mhz;
+                        format!("{}x{}@{}{}{}", m.size[0], m.size[1], rate(m.refresh_mhz), if m.preferred { "+" } else { "" }, if current { "*" } else { "" })
+                    })
+                    .collect();
+                if !modes.is_empty() {
+                    println!("  modes: {}", modes.join(" "));
+                }
             }
             println!("pointer {:.0},{:.0} on {}", outputs.pointer[0], outputs.pointer[1], outputs.pointer_output.as_deref().unwrap_or("-"));
         }
@@ -114,4 +120,24 @@ fn print_perf(s: &PerfStatus) {
             println!("  {:<10} {:>6} frames  gaps {} {} {} {}{render}", o.name, o.frames, o.gaps[0], o.gaps[1], o.gaps[2], o.gaps[3]);
         }
     }
+}
+
+/// `on`, `off`, `mode WxH[@Hz]`, `scale S`, `transform T`, `position X,Y` in any order.
+fn output_change(name: &str, words: &[String]) -> Option<subline_ipc::OutputChange> {
+    let mut change = subline_ipc::OutputChange { name: name.to_owned(), ..Default::default() };
+    let mut words = words.iter().map(String::as_str);
+    while let Some(word) = words.next() {
+        match word {
+            "on" | "off" => change.enabled = Some(word == "on"),
+            "mode" => change.mode = Some(words.next()?.to_owned()),
+            "scale" => change.scale = Some(words.next()?.parse().ok()?),
+            "transform" => change.transform = Some(words.next()?.to_owned()),
+            "position" => {
+                let (x, y) = words.next()?.split_once(',')?;
+                change.position = Some([x.trim().parse().ok()?, y.trim().parse().ok()?]);
+            }
+            _ => return None,
+        }
+    }
+    Some(change)
 }
