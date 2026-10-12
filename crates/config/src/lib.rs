@@ -120,7 +120,7 @@ pub static KNOBS: &[Knob] = &[
         unit: "",
         about: "고정·격자 방식에서 로그인할 때 어디서 시작할지: default(기본 워크스페이스), last(마지막에 있던 워크스페이스). 창 배치는 어느 쪽이든 '다시 열기'를 따른다",
     },
-    number("overview.zoom", "오버뷰 크기", 0.5, 0.2, 0.7, "배", "오버뷰에서 창과 칸을 보는 크기. 작을수록 멀리서 더 많이 본다. 격자에서 오버뷰를 한 번 더 부르면 격자 전체를 보는 한눈에 보기가 된다"),
+    number("overview.zoom", "오버뷰 크기", 0.5, 0.2, 0.99, "배", "오버뷰에서 창과 칸을 보는 크기. 작을수록 멀리서 더 많이 본다. 격자에서 오버뷰를 한 번 더 부르면 격자 전체를 보는 한눈에 보기가 된다"),
     flag("session.restore", "다시 열기", true, "다음 로그인 때 열려 있던 앱을 다시 열고 워크스페이스·순서·폭을 돌려준다"),
     flag("hints.handle", "하단 핸들", true, "하단 핸들을 그린다. 꺼도 하단 엣지 제스처는 동작한다"),
     flag("hints.keyboard", "키보드 힌트", true, "우측 엣지의 키보드 힌트를 그린다"),
@@ -781,6 +781,9 @@ mod tests {
         let (s, warnings) = Settings::parse("[overview]\nzoom = 0.3\n");
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(s.number("overview.zoom"), 0.3);
+        let (s, warnings) = Settings::parse("[overview]\nzoom = 0.99\n");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(s.number("overview.zoom"), 0.99);
         let (s, warnings) = Settings::parse("[overview]\nzoom = 0.1\n");
         assert_eq!((s.number("overview.zoom"), warnings.len()), (0.5, 1));
     }
