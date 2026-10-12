@@ -26,10 +26,6 @@ smithay::backend::renderer::element::render_elements! {
 }
 
 pub const CLEAR: [f32; 4] = [0.05, 0.05, 0.05, 1.0];
-/// The overview is the ribbon seen from further away.
-pub const OVERVIEW_ZOOM: f64 = 0.4;
-/// A grid is seen from further still: the current cell with all eight around it.
-const GRID_OVERVIEW_ZOOM: f64 = 0.22;
 const SHELL_BACKDROP: [f32; 4] = [0.11, 0.12, 0.14, 1.0];
 
 /// Camera over the ribbon: zoom 1.0 is the ribbon itself, smaller zooms out around the screen
@@ -44,7 +40,7 @@ pub struct Camera {
 impl Default for Camera {
     fn default() -> Self {
         Self {
-            target: (OVERVIEW_ZOOM, 0.0),
+            target: (subline_config::Settings::default().number("overview.zoom"), 0.0),
             motion: (Motion::Still, Motion::Still),
             backdrop: SolidColorBuffer::new((1, 1), SHELL_BACKDROP),
         }
@@ -95,8 +91,9 @@ impl Camera {
 }
 
 impl Subline {
+    /// The overview is the ribbon (or the grid) seen from further away.
     pub fn overview_zoom(&self) -> f64 {
-        if self.ribbon.grid().is_some() { GRID_OVERVIEW_ZOOM } else { OVERVIEW_ZOOM }
+        self.settings.number("overview.zoom")
     }
 
     pub fn camera_target(&self) -> (f64, f64) {

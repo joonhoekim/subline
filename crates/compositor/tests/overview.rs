@@ -34,14 +34,14 @@ fn overview_taps_and_pans() {
     compositor.wait_still();
     assert_eq!(compositor.focused_app().as_deref(), Some("test.b"));
 
-    // At zoom 0.4 each full-width column is a 608 px tile; the one right of center is c.
+    // At zoom 0.5 each full-width column is a 760 px tile; the one right of center is c.
     enter_overview(&compositor);
     compositor.replay_finger(&[(0, 0.9, 0.5)]);
     assert_eq!(compositor.state().view, View::Ribbon, "a tap returns to the ribbon");
     assert_eq!(compositor.focused_app().as_deref(), Some("test.c"));
     compositor.wait_still();
 
-    // Dragging the zoomed-out ribbon right travels 1/0.4 as far: two columns back to a.
+    // Dragging the zoomed-out ribbon right travels 1/0.5 as far: two columns back to a.
     enter_overview(&compositor);
     let drag: Vec<_> = (0..=10).map(|i| (i * 16_000, 0.3 + 0.06 * i as f64, 0.5)).collect();
     compositor.replay_finger(&drag);
@@ -136,14 +136,14 @@ fn tapping_a_tiles_close_button_closes_it() {
     let compositor = Compositor::start_fixed("1520x952", 0);
     let windows = three_columns(&compositor);
     enter_overview(&compositor);
-    // c's tile is 608x368 at the center, from y 300; its label row is the 36 px above it, the
+    // c's tile is 760x460 at the center, from y 254; its label row is the 36 px above it, the
     // button's middle 18 px in from the row's right end. The window's own corner is the tile.
-    compositor.replay_finger(&[(0, 1046.0 / 1520.0, 316.0 / 952.0)]);
+    compositor.replay_finger(&[(0, 1122.0 / 1520.0, 270.0 / 952.0)]);
     assert_eq!(compositor.state().view, View::Ribbon, "the window's corner is not the button");
     assert!(!windows[2].closed.load(Ordering::Relaxed));
     compositor.wait_still();
     enter_overview(&compositor);
-    compositor.replay_finger(&[(0, 1046.0 / 1520.0, 282.0 / 952.0)]);
+    compositor.replay_finger(&[(0, 1122.0 / 1520.0, 236.0 / 952.0)]);
     wait_for("c to close", || (!apps(&compositor).contains(&"test.c".to_owned())).then_some(()));
     assert!(windows[2].closed.load(Ordering::Relaxed));
     assert!(!windows[1].closed.load(Ordering::Relaxed));
@@ -382,4 +382,24 @@ fn gestures_follow_their_bindings() {
     swipe(&compositor, three_fingers(3_000_000, (0.6, 0.5), (0.3, 0.5), 160));
     assert!(compositor.state().control_center, "three fingers left open the control center");
     assert_eq!(compositor.focused_app().as_deref(), Some("test.c"), "and move no column");
+}
+
+#[test]
+fn the_overview_zoom_follows_the_setting_as_it_changes() {
+    let compositor = Compositor::start_fixed("1520x952", 0);
+    let w = TestWindow::open(&compositor.wayland, "test.a", 0xffc02020);
+    wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    enter_overview(&compositor);
+    let width = || {
+        let shot = compositor.screenshot();
+        let xs: Vec<usize> = (0..1520).filter(|&x| shot.pixel((x, 476)) == [0xc0, 0x20, 0x20]).collect();
+        xs.last().unwrap() - xs.first().unwrap() + 1
+    };
+    assert_eq!(width(), 760, "half the screen by default");
+
+    std::fs::write(compositor.dir().join("subline/config.toml"), format!("{}[overview]\nzoom = 0.3\n", common::FIXED)).unwrap();
+    wait_for("the new zoom", || (compositor.state().animating || width() != 760).then_some(()));
+    compositor.wait_still();
+    assert_eq!(width(), 456);
+    assert_eq!(compositor.state().view, View::Overview);
 }

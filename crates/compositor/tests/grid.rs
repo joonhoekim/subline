@@ -175,8 +175,8 @@ fn a_held_swipe_shows_the_next_cell_and_rubber_bands_at_the_edge() {
 }
 
 #[test]
-fn the_overview_shows_the_grid_whole_and_still() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+fn the_overview_from_far_enough_shows_the_grid_whole_and_still() {
+    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[overview]\nzoom = 0.22\n");
     let _a = open(&compositor, "test.a", RED.0);
     compositor.send(Request::Workspace(6));
     let _b = open(&compositor, "test.b", BLUE.0);
