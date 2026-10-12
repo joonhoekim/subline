@@ -67,6 +67,13 @@ const MENU_RADIUS: i32 = 16;
 const MENU_FONT: f32 = 15.0;
 const MENU_BG: [u8; 4] = [33, 36, 41, 247];
 const MENU_PRESSED: [u8; 4] = [56, 59, 66, 255];
+/// How far into a cell move, as a share of the screen, the dock is gone.
+const FADE_SPAN: f64 = 0.15;
+/// Against the spring's own: out quickly, back in gently.
+const FADE_OUT: f64 = 2.0;
+const FADE_IN: f64 = 0.6;
+/// Logical px below its place the dock comes back in from.
+const RISE: f64 = 12.0;
 
 #[derive(Default)]
 pub struct Dock {
@@ -85,6 +92,8 @@ pub struct Dock {
     width: Option<(i32, Motion)>,
     /// An app dropped off the dock, at its center, shrinking away.
     ghost: Option<(Item, Point<f64, Logical>, Slide)>,
+    /// 1 faded out while the cells move, 0 in place.
+    hide: Slide,
 }
 
 impl Dock {
@@ -180,6 +189,7 @@ struct DockLayout {
     separator: Option<Rectangle<i32, Logical>>,
     max_scroll: f64,
     scroll: i32,
+    alpha: f32,
 }
 
 const HANDLE: (i32, i32) = (120, 5);
@@ -235,13 +245,14 @@ impl Subline {
         };
         // Home always has it, put away behind the keyboard while that is up.
         let keyboard = self.osk.reveal(self.frame).clamp(0.0, 1.0);
-        let home = self.home_slots(self.frame).into_iter().find(|s| s.active).map(|s| (s.alpha * (1.0 - keyboard), s.dx, s.dy));
-        let (shown, dx, dy) = match (self.shell.dock, rising, home) {
-            (true, _, _) => (1.0, 0, 0),
-            (false, rising, Some((share, dx, dy))) if share > rising.unwrap_or(0.0) && share > 0.01 => (share, dx, dy),
-            (false, Some(rising), _) => (rising, 0, 0),
+        let home = self.home_slots(self.frame).into_iter().find(|s| s.active).map(|s| s.alpha * (1.0 - keyboard));
+        let shown = match (self.shell.dock, rising, home) {
+            (true, _, _) => 1.0,
+            (false, rising, Some(share)) if share > rising.unwrap_or(0.0) && share > 0.01 => share,
+            (false, Some(rising), _) => rising,
             _ => return None,
         };
+        let fade = self.dock_fade(self.frame);
         let view = self.view()?;
         let items = self.dock_items();
         if items.is_empty() {
@@ -255,8 +266,8 @@ impl Subline {
         let inner = content.min(view.size.w - 2 * MARGIN - 2 * PAD);
         let max_scroll = (content - inner).max(0) as f64;
         let size = (inner + 2 * PAD, TILE + 2 * PAD);
-        let hidden = ((1.0 - shown) * (MARGIN + size.1) as f64) as i32 + dy;
-        let origin = (view.loc.x + (view.size.w - size.0) / 2 + dx, view.loc.y + view.size.h - MARGIN - size.1 + hidden);
+        let hidden = ((1.0 - shown) * (MARGIN + size.1) as f64 + (1.0 - fade) * RISE) as i32;
+        let origin = (view.loc.x + (view.size.w - size.0) / 2, view.loc.y + view.size.h - MARGIN - size.1 + hidden);
         let backdrop = Rectangle::new(origin.into(), size.into());
         let clip = Rectangle::new((origin.0 + PAD / 2, origin.1).into(), (size.0 - PAD, size.1).into());
         let scroll = self.dock.scroll.value(Instant::now()).round() as i32;
@@ -270,7 +281,43 @@ impl Subline {
             .filter(|(item, _)| lifted.as_ref() != Some(&item.key))
             .map(|(item, i)| (Rectangle::new((x(i), origin.1 + PAD).into(), (TILE, TILE).into()), item))
             .collect();
-        Some(DockLayout { backdrop, clip, tiles, separator, max_scroll, scroll })
+        Some(DockLayout { backdrop, clip, tiles, separator, max_scroll, scroll, alpha: fade as f32 })
+    }
+
+    /// A cell move under way, outside the overview: whether a finger has it, and how far it is
+    /// from rest as a share of the screen.
+    fn cell_move(&self, now: Instant) -> Option<(bool, f64)> {
+        if !self.ribbon.kept() || self.shell.view == View::Overview {
+            return None;
+        }
+        let across = self.ribbon.grid().map(|_| (&self.motion.0, self.extent(Axis::Horizontal)));
+        let moving: Vec<_> = across.into_iter().chain([(&self.motion.1, self.extent(Axis::Vertical))]).filter(|(m, _)| m.is_moving()).collect();
+        if moving.is_empty() {
+            return None;
+        }
+        let held = moving.iter().any(|(m, _)| matches!(m, Motion::Drag { .. }));
+        Some((held, moving.iter().map(|(m, extent)| m.value(now).abs() / extent).fold(0.0, f64::max)))
+    }
+
+    /// How much of the dock shows: it fades out as the cells move, with the finger that moves
+    /// them, and back in once they are still.
+    pub fn dock_fade(&self, now: Instant) -> f64 {
+        match self.cell_move(now) {
+            Some((true, share)) => 1.0 - (share / FADE_SPAN).min(1.0),
+            _ => 1.0 - self.dock.hide.value(now).clamp(0.0, 1.0),
+        }
+    }
+
+    pub fn dock_fade_tick(&mut self, now: Instant) {
+        let (omega, cells) = (self.recognizer.config.spring_omega, self.cell_move(now));
+        let hide = &mut self.dock.hide;
+        match cells {
+            Some((true, share)) => *hide = Slide { target: 0.0, motion: Motion::Drag { offset: (share / FADE_SPAN).min(1.0) } },
+            Some((false, _)) if hide.target != 1.0 => hide.go(1.0, 0.0, now, omega * FADE_OUT),
+            None if hide.target != 0.0 || matches!(hide.motion, Motion::Drag { .. }) => hide.go(0.0, 0.0, now, omega * FADE_IN),
+            _ => {}
+        }
+        hide.settled(now, 0.001);
     }
 
     /// `Some` on the dock: the app under `pos`, if any.
@@ -347,22 +394,22 @@ impl Subline {
                 let w = if item.focused { BAR } else { DOT };
                 let mark = Rectangle::<i32, Logical>::new((tile.loc.x + (TILE - w) / 2, tile.loc.y + TILE + DOT_GAP).into(), (w, DOT).into());
                 let color = if item.focused { WHITE } else { DOT_COLOR };
-                parts.extend(self.paint.rounded(mark.size, DOT / 2, color, scale).element(renderer, mark.loc, scale, 1.0).map(ShellElement::Memory));
+                parts.extend(self.paint.rounded(mark.size, DOT / 2, color, scale).element(renderer, mark.loc, scale, layout.alpha).map(ShellElement::Memory));
             }
             let center = tile.to_f64().loc + Point::from((TILE as f64 / 2.0, TILE as f64 / 2.0));
-            parts.extend(self.dock_icon(renderer, item, center, k, scale));
+            parts.extend(self.dock_icon(renderer, item, center, k, scale, layout.alpha));
         }
         if let Some(line) = layout.separator {
             let dx = self.dock.shifts.get(SEPARATOR_KEY).map_or(0, |(x, _)| x.value(now).round() as i32);
             let line = Rectangle::new(line.loc + Point::from((dx, 0)), line.size);
-            parts.extend(self.paint.rounded(line.size, 1, SEPARATOR_COLOR, scale).element(renderer, line.loc, scale, 1.0).map(ShellElement::Memory));
+            parts.extend(self.paint.rounded(line.size, 1, SEPARATOR_COLOR, scale).element(renderer, line.loc, scale, layout.alpha).map(ShellElement::Memory));
         }
         let wider = self.dock.width.as_ref().map_or(0, |(_, m)| m.value(now).round() as i32);
         let widen = |r: Rectangle<i32, Logical>| Rectangle::<i32, Logical>::new((r.loc.x - wider / 2, r.loc.y).into(), (r.size.w + wider, r.size.h).into());
         let (clip, backdrop) = (widen(layout.clip), widen(layout.backdrop));
         elements.extend(crate::notify::cropped(parts, clip.to_physical_precise_round(scale), scale));
         let panel = self.paint.rounded(backdrop.size, RADIUS, BACKDROP, scale);
-        elements.extend(panel.element(renderer, backdrop.loc, scale, 1.0).map(ShellElement::Memory));
+        elements.extend(panel.element(renderer, backdrop.loc, scale, layout.alpha).map(ShellElement::Memory));
         elements
     }
 
@@ -375,14 +422,14 @@ impl Subline {
 
     /// The icon (or its initial on the app's color) of size `k` around `center`, fading as it
     /// shrinks below the pressed size.
-    fn dock_icon<R>(&mut self, renderer: &mut R, item: &Item, center: Point<f64, Logical>, k: f64, scale: f64) -> Vec<ShellElement<R>>
+    fn dock_icon<R>(&mut self, renderer: &mut R, item: &Item, center: Point<f64, Logical>, k: f64, scale: f64, fade: f32) -> Vec<ShellElement<R>>
     where
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
         let px = (TILE as f64 * scale).round() as u32;
         let radius = (TILE_RADIUS as f64 * scale).round() as u32;
-        let alpha = ((k - 0.5) / (PRESSED - 0.5)).clamp(0.0, 1.0) as f32;
+        let alpha = ((k - 0.5) / (PRESSED - 0.5)).clamp(0.0, 1.0) as f32 * fade;
         let side = (TILE as f64 * k).round() as i32;
         let loc = Point::from(((center.x - side as f64 / 2.0).round() as i32, (center.y - side as f64 / 2.0).round() as i32));
         let rect = Rectangle::<i32, Logical>::new(loc, (side, side).into());
@@ -414,7 +461,7 @@ impl Subline {
         let now = self.frame;
         let mut elements = Vec::new();
         if let Some((item, center, size)) = self.dock.ghost.clone() {
-            elements.extend(self.dock_icon(renderer, &item, center, size.value(now), scale));
+            elements.extend(self.dock_icon(renderer, &item, center, size.value(now), scale, 1.0));
         }
         let lifted = self.dock.touch.as_ref().and_then(|t| match &t.target {
             Target::Drag(drag) => Some((drag.item.clone(), t.last + drag.grab, drag.unpinning.value(now))),
@@ -431,7 +478,7 @@ impl Subline {
             elements.extend(label.element(renderer, pill + Point::from((MENU_PAD + 4, MENU_PAD)), scale, alpha).map(ShellElement::Memory));
             elements.extend(self.paint.rounded(size, size.h / 2, MENU_BG, scale).element(renderer, pill, scale, alpha).map(ShellElement::Memory));
         }
-        elements.extend(self.dock_icon(renderer, &item, center, k, scale));
+        elements.extend(self.dock_icon(renderer, &item, center, k, scale, 1.0));
         elements
     }
 
@@ -492,6 +539,7 @@ impl Subline {
     }
 
     pub fn dock_tick(&mut self, now: Instant) {
+        self.dock_fade_tick(now);
         let omega = self.recognizer.config.spring_omega;
         if let Some((_, size)) = &mut self.dock.press
             && size.settled(now, 0.001)
@@ -603,6 +651,8 @@ impl Subline {
             || !self.dock.shifts.is_empty()
             || self.dock.width.as_ref().is_some_and(|(_, m)| m.is_moving())
             || self.dock.ghost.is_some()
+            || self.dock.hide.target != 0.0
+            || self.dock.hide.motion.is_moving()
             || self.dock.drag().is_some_and(|d| d.scrolled_at.is_some() || spring(&d.unpinning.motion))
     }
 

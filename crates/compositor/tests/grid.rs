@@ -546,3 +546,32 @@ fn home_is_drawn_once_and_moved_until_it_changes() {
     compositor.screenshot();
     assert!(bakes() > drawn, "so does a letter typed");
 }
+
+#[test]
+fn the_dock_fades_out_while_the_cells_move_and_back_in_in_place() {
+    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[dock]\npinned = [\"test.pinned\"]\n");
+    compositor.wait_still();
+    let fade = || compositor.state().dock_fade;
+    assert_eq!((at(&compositor), fade()), ((4, View::Home), 1000));
+
+    let little = three_held((0.6, 0.5), (0.54, 0.5));
+    compositor.replay_events(&little);
+    let partly = fade();
+    assert!(partly > 0 && partly < 1000, "a little of the way, a little faded: {partly}");
+    compositor.replay_events(&lift(&little));
+    compositor.wait_still();
+    assert_eq!((at(&compositor), fade()), ((4, View::Home), 1000), "let go short: back, and in again");
+
+    let far = three_held((0.8, 0.5), (0.2, 0.5));
+    compositor.replay_events(&far);
+    assert_eq!(fade(), 0, "gone well before the next cell is in");
+    compositor.replay_events(&lift(&far));
+    assert!(fade() < 100, "still out while the cells settle: {}", fade());
+    compositor.wait_still();
+    assert_eq!((at(&compositor), fade()), ((5, View::Home), 1000), "in again once they are still");
+
+    compositor.action(Action::FocusColumnLeft);
+    wait_for("faded by a key's move", || (fade() < 500).then_some(()));
+    compositor.wait_still();
+    assert_eq!((at(&compositor), fade()), ((4, View::Home), 1000));
+}

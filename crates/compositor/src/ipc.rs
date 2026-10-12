@@ -199,6 +199,7 @@ impl Subline {
             view: self.shell.view,
             whole: self.shell.whole,
             dock: self.shell.dock,
+            dock_fade: (self.dock_fade(std::time::Instant::now()) * 1000.0).round() as u32,
             control_center: self.shell.panel.is_open(crate::shell::PanelKind::ControlCenter),
             notifications: self.shell.panel.is_open(crate::shell::PanelKind::Notifications),
             osk: self.osk.is_up(),

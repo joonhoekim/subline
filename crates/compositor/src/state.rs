@@ -453,6 +453,7 @@ impl Subline {
             }
             self.motion.1.shift((row as f64 - old_row as f64) * view.size.h as f64, now, omega);
         }
+        self.dock_fade_tick(now);
         let mut offset = Point::from((self.motion.0.value(now).round() as i32, self.motion.1.value(now).round() as i32));
         if self.on_osk_display()
             && let (Some(focus), Some((_, Some(cursor)))) = (self.text_inputs.focus().cloned(), self.text_inputs.active())

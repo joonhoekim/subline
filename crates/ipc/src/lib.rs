@@ -216,6 +216,9 @@ pub struct ShellState {
     #[serde(default)]
     pub whole: bool,
     pub dock: bool,
+    /// How much of the dock shows, in thousandths, out or not: below 1000 while cells move under it.
+    #[serde(default)]
+    pub dock_fade: u32,
     pub control_center: bool,
     pub notifications: bool,
     pub osk: bool,
