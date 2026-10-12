@@ -305,6 +305,21 @@ fn a_click_on_a_monitors_strip_opens_the_panel_there() {
 }
 
 #[test]
+fn the_on_screen_keyboard_comes_up_only_on_a_touch_display() {
+    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    compositor.pointer_by(2000.0, 300.0);
+    let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
+    wait_for("text input entered", || w.text.entered.load(Ordering::Relaxed).then_some(()));
+    compositor.wait_still();
+    assert!(!compositor.state().osk, "the monitor is no touch display");
+
+    compositor.send(Request::SendToGrid(1));
+    compositor.wait_still();
+    assert_eq!(displays(&compositor).1, 0, "the keyboard went along to the panel");
+    wait_for("keyboard up on the panel", || compositor.state().osk.then_some(()));
+}
+
+#[test]
 fn more_displays_than_grids_add_grids() {
     let compositor = Compositor::start_configured("1520x952,1280x720", 0, "version = 1\n[workspaces]\ngrids = 1\n");
     assert_eq!(displays(&compositor).0, vec![0, 1]);
