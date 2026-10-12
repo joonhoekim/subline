@@ -75,10 +75,16 @@ impl Subline {
             let (requests, pending) = mpsc::channel::<Want>();
             let (done, source) = channel::channel::<Fitted>();
             let inserted = self.loop_handle.insert_source(source, |event, _, state| {
-                if let channel::Event::Msg(fitted) = event
-                    && state.wallpaper.asked.as_ref() == Some(&fitted.0)
-                {
-                    state.wallpaper.ready = Some(fitted);
+                // Each display asks for its own size; the answer goes to the one that asked.
+                if let channel::Event::Msg(fitted) = event {
+                    let mut fitted = Some(fitted);
+                    for i in 0..state.screens.list.len().max(1) {
+                        state.with_screen(i, |s| {
+                            if s.wallpaper.asked.as_ref().is_some_and(|a| fitted.as_ref().is_some_and(|f| f.0 == *a)) {
+                                s.wallpaper.ready = fitted.take();
+                            }
+                        });
+                    }
                     state.request_redraw();
                 }
             });
