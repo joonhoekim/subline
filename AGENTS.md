@@ -28,6 +28,7 @@
 - 기기에서는 greetd 로그인 화면(tuigreet, VT 7)에서 subline 세션으로 들어간다(`tools/session/install.sh`로 설치, `disable`로 GDM 복귀).
   release 빌드를 고친 뒤 `tools/session/install.sh`로 바이너리를 바꾸고, 사람에게 Ctrl+Alt+Backspace 후 다시 로그인해 달라고 한다.
   greetd 설정(로그인 화면)을 바꿨으면 사용자 세션을 먼저 끝내고(`loginctl terminate-session <id>`) greetd를 다시 시작한다. 세션이 살아 있는 채로 restart하면 그 세션을 맡은 옛 greetd 프로세스가 남아, 세션이 끝날 때 옛 설정의 로그인 화면을 하나 더 띄운다.
+  기기 세션의 로그 수준은 `~/.config/subline/rust_log`의 첫 줄(예: `subline=debug`)이 `RUST_LOG`가 된다. 파일을 만들거나 지운 뒤 다시 로그인하면 되고, 설치된 스크립트는 고치지 않는다.
   로그인 없이 빨리 돌려 볼 때는 `tools/drm.sh start|restart|stop`을 쓴다(디스플레이 매니저를 내리고 seatd로 실행. 이때는 로그인 세션이 아니라 센서를 쓰려면 `tools/polkit` 규칙이 필요하다).
   디스플레이 매니저를 내리기 전에 nautice 소리가 끝났는지 확인한다(재생 중 세션이 바뀌면 오디오가 멈출 수 있다).
 - 기기 세션이 기대는 것: mate-polkit(인증 에이전트, XDG 자동 시작으로 뜸), `/etc/xdg/xdg-desktop-portal/subline-portals.conf`(install.sh가 설치), `/usr/local/bin/xwayland-satellite`(X11 앱, 소스에서 빌드: `~/build/xwayland-satellite`). 배치 복원 상태는 `~/.local/state/subline/session.json`이다. 시험 중 앱이 마구 다시 열리면 이 파일을 지우거나 `session.restore = false`.

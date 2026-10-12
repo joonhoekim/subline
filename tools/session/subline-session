@@ -4,6 +4,11 @@
 export XDG_SESSION_TYPE=wayland
 export XDG_CURRENT_DESKTOP=subline
 export XDG_SESSION_DESKTOP=subline
+RUST_LOG_FILE=${XDG_CONFIG_HOME:-$HOME/.config}/subline/rust_log
+if [ -f "$RUST_LOG_FILE" ]; then
+    IFS= read -r RUST_LOG <"$RUST_LOG_FILE"
+    export RUST_LOG
+fi
 LOG_DIR=${XDG_STATE_HOME:-$HOME/.local/state}/subline
 mkdir -p "$LOG_DIR"
 [ -f "$LOG_DIR/session.log" ] && mv "$LOG_DIR/session.log" "$LOG_DIR/session.log.old"
