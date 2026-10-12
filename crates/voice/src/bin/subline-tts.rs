@@ -1,0 +1,81 @@
+//! subline-tts: text on stdin, WAV out, Supertonic 3 on the NPU.
+//!
+//! Usage: subline-tts [--out FILE] [--lang LANG|auto] [--voice F1] [--speed 1.05] [--steps 8] [--seed N] [--timing]
+//! Defaults follow nautice's TTS command contract: `NAUTICE_TTS_OUT`, `NAUTICE_TTS_LANG`, `NAUTICE_TTS_RATE`.
+//! Data comes from `SUBLINE_VOICE_DIR` (default `~/.local/share/subline/voice`). Exit status 2 means
+//! the language is not supported, so a caller can fall back to another engine.
+
+use std::{env, io::Read, path::PathBuf, process::exit, time::Instant};
+use subline_voice::{htp, supertonic::Supertonic, text, wav};
+
+fn main() {
+    let mut out = env::var("NAUTICE_TTS_OUT").ok();
+    let mut lang = env::var("NAUTICE_TTS_LANG").ok().filter(|l| !l.is_empty()).unwrap_or_else(|| "auto".into());
+    let mut voice = "F1".to_owned();
+    let rate: f32 = env::var("NAUTICE_TTS_RATE").ok().and_then(|r| r.parse().ok()).unwrap_or(1.0);
+    let mut speed = 1.05 * rate;
+    let mut steps = 8;
+    let mut seed = 0;
+    let mut timing = false;
+    let mut args = env::args().skip(1);
+    while let Some(a) = args.next() {
+        let mut val = || args.next().unwrap_or_else(|| usage(&format!("{a} needs a value")));
+        match a.as_str() {
+            "--out" => out = Some(val()),
+            "--lang" => lang = val(),
+            "--voice" => voice = val(),
+            "--speed" => speed = val().parse().unwrap_or_else(|_| usage("bad --speed")),
+            "--steps" => steps = val().parse().unwrap_or_else(|_| usage("bad --steps")),
+            "--seed" => seed = val().parse().unwrap_or_else(|_| usage("bad --seed")),
+            "--timing" => timing = true,
+            _ => usage(&format!("unknown argument {a}")),
+        }
+    }
+    let out = out.unwrap_or_else(|| usage("no --out and no NAUTICE_TTS_OUT"));
+    let mut input = String::new();
+    std::io::stdin().read_to_string(&mut input).unwrap_or_else(|e| fail(&format!("stdin: {e}")));
+    if lang == "auto" {
+        lang = text::guess_lang(&input).to_owned();
+    }
+    if !text::LANGS.contains(&lang.as_str()) {
+        eprintln!("subline-tts: language {lang} is not supported");
+        exit(2);
+    }
+    if seed == 0 {
+        seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1);
+    }
+
+    let data = env::var_os("SUBLINE_VOICE_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env::var_os("HOME").unwrap_or_default()).join(".local/share/subline/voice"));
+    // SAFETY: single-threaded here, before any library that reads the environment is loaded.
+    unsafe { htp::set_dsp_path(&data.join("qnn/dsp")) };
+    let start = Instant::now();
+    let mut tts = Supertonic::open(&data.join("supertonic-3"), &data.join("qnn/lib")).unwrap_or_else(|e| fail(&e.to_string()));
+    let style = tts.voice(&voice).unwrap_or_else(|e| fail(&e.to_string()));
+    let mut samples = tts.synth(&input, &lang, &style, steps, speed, seed).unwrap_or_else(|e| fail(&e.to_string()));
+    wav::normalize(&mut samples, -19.0, 0.89);
+    let file = std::fs::File::create(&out).unwrap_or_else(|e| fail(&format!("{out}: {e}")));
+    wav::write(std::io::BufWriter::new(file), &samples, tts.rate()).unwrap_or_else(|e| fail(&format!("{out}: {e}")));
+    if timing {
+        let t = &tts.timing;
+        eprintln!(
+            "audio {:.2} s, total {:.2} s (load {:.2}, cpu {:.2}, npu {:.2})",
+            samples.len() as f64 / tts.rate() as f64,
+            start.elapsed().as_secs_f64(),
+            t.load_s,
+            t.cpu_s,
+            t.npu_s
+        );
+    }
+}
+
+fn usage(msg: &str) -> ! {
+    eprintln!("subline-tts: {msg}\nusage: subline-tts [--out FILE] [--lang LANG|auto] [--voice F1] [--speed 1.05] [--steps 8] [--seed N] [--timing]");
+    exit(64)
+}
+
+fn fail(msg: &str) -> ! {
+    eprintln!("subline-tts: {msg}");
+    exit(1)
+}
