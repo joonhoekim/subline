@@ -340,7 +340,14 @@ impl Subline {
         R::TextureId: Clone + Send + 'static,
     {
         let slots = self.home_slots(self.frame);
-        slots.into_iter().flat_map(|slot| self.home_slot_elements(renderer, scale, slot)).collect()
+        if slots.is_empty() {
+            return Vec::new();
+        }
+        let start = Instant::now();
+        let count = slots.len();
+        let elements: Vec<_> = slots.into_iter().flat_map(|slot| self.home_slot_elements(renderer, scale, slot)).collect();
+        tracing::debug!(slots = count, elements = elements.len(), us = start.elapsed().as_micros() as u64, "home frame");
+        elements
     }
 
     fn home_slot_elements<R>(&mut self, renderer: &mut R, scale: f64, slot: HomeSlot) -> Vec<ShellElement<R>>
