@@ -142,6 +142,9 @@ pub fn init(
 
     let b = backend.clone();
     handle.insert_source(LibinputInputBackend::new(libinput), move |event, _, state| {
+        if touch_dropped(state, &event) {
+            return;
+        }
         match &event {
             InputEvent::DeviceAdded { device } => state.input_device_added(device.clone()),
             InputEvent::DeviceRemoved { device } => state.input_device_removed(device),
@@ -249,6 +252,32 @@ pub fn init(
     Ok(())
 }
 
+/// Whether a touch goes nowhere: it lands on a display not shown, as the built-in panel when only
+/// the monitor is on. Its moves and lift go with it.
+fn touch_dropped(state: &mut Subline, event: &InputEvent<LibinputInputBackend>) -> bool {
+    use smithay::backend::input::{Event, TouchEvent};
+    match event {
+        InputEvent::TouchDown { event } => {
+            let dropped = state.touch_screen_of(&event.device()).is_none();
+            if dropped {
+                state.touch_dropped.push(event.slot());
+            }
+            dropped
+        }
+        InputEvent::TouchMotion { event } => state.touch_dropped.contains(&event.slot()),
+        InputEvent::TouchUp { event } => {
+            let before = state.touch_dropped.len();
+            state.touch_dropped.retain(|s| *s != event.slot());
+            state.touch_dropped.len() != before
+        }
+        InputEvent::TouchCancel { .. } => {
+            state.touch_dropped.clear();
+            false
+        }
+        _ => false,
+    }
+}
+
 /// Brings the heads in line with the connectors: monitors plugged in become heads (the built-in
 /// panel first) and those unplugged lose theirs, with their surfaces; then the set plugged in
 /// gets its arrangement. A connector without modes yet (a USB-C adapter still reading the EDID)
@@ -296,7 +325,7 @@ fn scan(b: &Rc<RefCell<Backend>>, state: &mut Subline) {
     };
     let changed = !removed.is_empty() || !added.is_empty();
     for output in gone {
-        state.remove_screen(&output);
+        state.remove_output(&output);
     }
     for name in removed {
         state.head_removed(&name);
@@ -414,34 +443,27 @@ fn connect(backend: &mut Backend, connector: &Connector, mode: control::Mode, he
 struct Outputs(Rc<RefCell<Backend>>);
 
 impl crate::outputs::Backend for Outputs {
-    fn enable(&mut self, state: &mut Subline, head: &Head, target: &Target) -> Result<(), String> {
-        let surface = {
-            let mut backend = self.0.borrow_mut();
-            let connector = backend.connectors.iter().find(|c| c.name == head.name).cloned().ok_or("not connected")?;
-            let mode = connector.modes.iter().copied().find(|m| Mode::from(*m) == target.mode).ok_or("no such mode")?;
-            connect(&mut backend, &connector, mode, head, target).map_err(|e| e.to_string())?
-        };
+    fn enable(&mut self, _state: &mut Subline, head: &Head, target: &Target) -> Result<Output, String> {
+        let mut backend = self.0.borrow_mut();
+        let connector = backend.connectors.iter().find(|c| c.name == head.name).cloned().ok_or("not connected")?;
+        let mode = connector.modes.iter().copied().find(|m| Mode::from(*m) == target.mode).ok_or("no such mode")?;
+        let surface = connect(&mut backend, &connector, mode, head, target).map_err(|e| e.to_string())?;
         let output = surface.output.clone();
-        let global = output.create_global::<Subline>(&state.display_handle);
-        self.0.borrow_mut().surfaces.push(surface);
-        state.add_screen(output, head.builtin, Some(global));
-        Ok(())
+        backend.surfaces.push(surface);
+        Ok(output)
     }
 
-    fn disable(&mut self, state: &mut Subline, name: &str) {
-        let output = {
-            let mut backend = self.0.borrow_mut();
-            let Some(i) = backend.surfaces.iter().position(|s| s.output.name() == name) else { return };
-            let mut surface = backend.surfaces.remove(i);
-            let _ = surface.compositor.clear();
-            surface.output
-        };
-        state.remove_screen(&output);
+    fn disable(&mut self, _state: &mut Subline, name: &str) {
+        let mut backend = self.0.borrow_mut();
+        let Some(i) = backend.surfaces.iter().position(|s| s.output.name() == name) else { return };
+        let mut surface = backend.surfaces.remove(i);
+        let _ = surface.compositor.clear();
     }
 
-    fn set_mode(&mut self, _state: &mut Subline, name: &str, mode: Mode) -> Result<(), String> {
+    fn set_mode(&mut self, _state: &mut Subline, output: &Output, mode: Mode) -> Result<(), String> {
         let mut guard = self.0.borrow_mut();
         let backend = &mut *guard;
+        let name = output.name();
         let drm_mode = backend.connectors.iter().find(|c| c.name == name).and_then(|c| c.modes.iter().copied().find(|m| Mode::from(*m) == mode)).ok_or("no such mode")?;
         let surface = backend.surfaces.iter_mut().find(|s| s.output.name() == name).ok_or("not shown")?;
         surface.compositor.use_mode(drm_mode).map_err(|e| e.to_string())?;

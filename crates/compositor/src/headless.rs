@@ -51,7 +51,7 @@ fn plug(state: &mut Subline, name: String, size: (i32, i32), scale: f64, builtin
 struct Backend;
 
 impl crate::outputs::Backend for Backend {
-    fn enable(&mut self, state: &mut Subline, head: &Head, target: &Target) -> Result<(), String> {
+    fn enable(&mut self, _state: &mut Subline, head: &Head, target: &Target) -> Result<Output, String> {
         let output = Output::new(
             head.name.clone(),
             PhysicalProperties {
@@ -62,21 +62,14 @@ impl crate::outputs::Backend for Backend {
                 serial_number: head.serial.clone(),
             },
         );
-        let global = output.create_global::<Subline>(&state.display_handle);
         output.change_current_state(Some(target.mode), Some(target.transform), Some(Scale::Fractional(target.scale)), Some((0, 0).into()));
         output.set_preferred(head.preferred_mode());
-        state.add_screen(output, head.builtin, Some(global));
-        Ok(())
+        Ok(output)
     }
 
-    fn disable(&mut self, state: &mut Subline, name: &str) {
-        if let Some(output) = state.screens.list.iter().map(|s| s.output.clone()).find(|o| o.name() == name) {
-            state.remove_screen(&output);
-        }
-    }
+    fn disable(&mut self, _state: &mut Subline, _name: &str) {}
 
-    fn set_mode(&mut self, state: &mut Subline, name: &str, mode: Mode) -> Result<(), String> {
-        let output = state.screens.list.iter().map(|s| s.output.clone()).find(|o| o.name() == name).ok_or("not shown")?;
+    fn set_mode(&mut self, _state: &mut Subline, output: &Output, mode: Mode) -> Result<(), String> {
         output.change_current_state(Some(mode), None, None, None);
         Ok(())
     }
@@ -154,8 +147,8 @@ impl Subline {
         if !self.outputs.heads.iter().any(|h| h.name == name && !h.builtin) {
             return Err(format!("no display {name} to remove"));
         }
-        if let Some(output) = self.screens.list.iter().map(|s| s.output.clone()).find(|o| o.name() == name) {
-            self.remove_screen(&output);
+        if let Some(output) = self.screens.named(name) {
+            self.remove_output(&output);
         }
         self.head_removed(name);
         self.outputs_plugged()

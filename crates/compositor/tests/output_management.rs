@@ -213,3 +213,26 @@ fn a_client_reads_and_arranges_the_displays() {
     client.until("the monitor off", |s| !s.head("headless-2").enabled);
     assert!(!compositor.outputs().outputs[1].enabled);
 }
+
+#[test]
+fn a_mirror_is_an_enabled_head_where_its_source_is() {
+    let compositor = Compositor::start_rotated("1520x952,1920x1080", 0);
+    let mirror = subline_ipc::OutputChange { name: "headless-2".into(), mirror: Some("headless".into()), ..Default::default() };
+    compositor.send(subline_ipc::Request::OutputSet(vec![mirror]));
+    let mut client = Client::connect(&compositor);
+    let monitor = client.state.head("headless-2");
+    assert!(monitor.enabled);
+    assert_eq!(monitor.position, (0, 0), "at the panel's place");
+    assert_eq!(client.state.current("headless-2"), (1920, 1080, 60000));
+
+    let serial = client.state.serial.unwrap();
+    let outcome = client.apply(serial, |s, conf, qh| {
+        conf.enable_head(&s.proxy("headless"), qh, ());
+        let head = conf.enable_head(&s.proxy("headless-2"), qh, ());
+        head.set_mode(&s.mode("headless-2", (1280, 720), 60000));
+        head.set_position(1520, 0);
+    });
+    assert_eq!(outcome, "succeeded");
+    let monitor = compositor.outputs().outputs.into_iter().find(|o| o.name == "headless-2").unwrap();
+    assert_eq!((monitor.mirror.as_deref(), monitor.mode), (Some("headless"), [1280, 720]), "still a mirror, in the new mode");
+}

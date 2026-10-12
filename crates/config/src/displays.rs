@@ -116,11 +116,13 @@ pub struct Display {
     pub transform: Option<Transform>,
     /// Top left in the arrangement, logical pixels.
     pub position: Option<(i32, i32)>,
+    /// The id of the display it shows instead of a place of its own.
+    pub mirror: Option<String>,
 }
 
 impl Display {
     pub fn new(id: &str) -> Self {
-        Self { id: id.to_owned(), enabled: true, mode: None, scale: None, transform: None, position: None }
+        Self { id: id.to_owned(), enabled: true, mode: None, scale: None, transform: None, position: None, mirror: None }
     }
 }
 
@@ -223,6 +225,9 @@ impl Displays {
                 if let Some((x, y)) = d.position {
                     let _ = writeln!(out, "position = [{x}, {y}]");
                 }
+                if let Some(mirror) = &d.mirror {
+                    let _ = writeln!(out, "mirror = {}", quote(mirror));
+                }
             }
         }
         out
@@ -261,6 +266,7 @@ fn read_display(value: &toml::Value, warnings: &mut Vec<String>) -> Option<Displ
                 .and_then(|a| Some((i32::try_from(a[0].as_integer()?).ok()?, i32::try_from(a[1].as_integer()?).ok()?)))
                 .map(|p| d.position = Some(p))
                 .is_some(),
+            "mirror" => v.as_str().filter(|m| !m.is_empty() && *m != id).map(|m| d.mirror = Some(m.to_owned())).is_some(),
             _ => {
                 warnings.push(format!("{id}: 모르는 항목 {key}"));
                 true
@@ -366,6 +372,16 @@ pub mod arrange {
         normalize(&out)
     }
 
+    /// A mirror's picture of its source: `source` (w, h) scaled to fit `target` (w, h) whole and
+    /// centred, the rest left as bars. The scale, then the offset of the picture's top left.
+    pub fn letterbox(source: (f64, f64), target: (f64, f64)) -> (f64, (f64, f64)) {
+        if source.0 <= 0.0 || source.1 <= 0.0 {
+            return (1.0, (0.0, 0.0));
+        }
+        let k = (target.0 / source.0).min(target.1 / source.1);
+        (k, ((target.0 - source.0 * k) / 2.0, (target.1 - source.1 * k) / 2.0))
+    }
+
     /// Moved so the top left of them all is the origin.
     pub fn normalize(rects: &[Rect]) -> Vec<Rect> {
         let x0 = rects.iter().map(|r| r.x).min().unwrap_or(0);
@@ -419,6 +435,9 @@ mod tests {
             ],
         });
         displays.remember(Arrangement { displays: vec![Display { enabled: false, ..Display::new("BOE|panel|0") }, Display::new("GSM|LG|1")] });
+        displays.remember(Arrangement {
+            displays: vec![Display::new("BOE|panel|0"), Display { mirror: Some("BOE|panel|0".into()), mode: ModeSpec::parse("1920x1080@60.000"), ..Display::new("ACR|X|2") }],
+        });
         let text = displays.write();
         let (read, warnings) = Displays::parse(&text);
         assert!(warnings.is_empty(), "{warnings:?}\n{text}");
@@ -447,6 +466,10 @@ mod tests {
         let (d, warnings) = Displays::parse("[[set]]\n[[set.display]]\nid = \"a\"\nscale = \"big\"\ncolour = 1\n[[set.display]]\nmode = \"1x1\"\n");
         assert_eq!(d.sets[0].displays, vec![Display::new("a")]);
         assert_eq!(warnings.len(), 3, "{warnings:?}");
+        let (d, warnings) = Displays::parse("[[set]]\n[[set.display]]\nid = \"a\"\nmirror = \"a\"\n[[set.display]]\nid = \"b\"\nmirror = \"a\"\n");
+        assert_eq!(d.sets[0].displays[0].mirror, None, "not itself");
+        assert_eq!(d.sets[0].displays[1].mirror.as_deref(), Some("a"));
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
     }
 
     #[test]
@@ -480,5 +503,13 @@ mod tests {
         let chain = settle(&[panel, Rect::new(3440, 0, 1000, 800), Rect::new(1520, 0, 1920, 1080)]);
         assert_eq!(chain[1], Rect::new(3440, 0, 1000, 800), "beside the one beside the panel");
         assert_eq!(settle(&[panel, panel]), vec![panel, Rect::new(0, 952, 1520, 952)], "two in one place: the nearer side");
+    }
+
+    #[test]
+    fn a_mirror_fits_its_source_with_bars() {
+        assert_eq!(letterbox((1600.0, 1000.0), (1920.0, 1080.0)), (1.08, (96.0, 0.0)), "bars left and right");
+        assert_eq!(letterbox((952.0, 1520.0), (1920.0, 1080.0)).1 .1, 0.0, "a turned panel fills the height");
+        assert_eq!(letterbox((1920.0, 1080.0), (1280.0, 1024.0)), (2.0 / 3.0, (0.0, 152.0)), "bars above and below");
+        assert_eq!(letterbox((1280.0, 720.0), (1920.0, 1080.0)), (1.5, (0.0, 0.0)), "the same shape fills it");
     }
 }

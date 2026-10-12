@@ -119,6 +119,8 @@ pub struct Subline {
     pub libinput: bool,
     /// The touchscreen of the touch going down now.
     pub touch_device: Option<smithay::reexports::input::Device>,
+    /// Touches on a display not shown, let go by.
+    pub touch_dropped: Vec<smithay::backend::input::TouchSlot>,
     pub cc: crate::control_center::ControlCenter,
     pub screenshot_request: Option<std::path::PathBuf>,
     pub edge: Option<(subline_gesture::Edge, f64)>,
@@ -235,6 +237,7 @@ impl Subline {
             keyboard_attached: false,
             libinput: false,
             touch_device: None,
+            touch_dropped: Vec::new(),
             cc: Default::default(),
             screenshot_request: None,
             edge: None,
@@ -377,6 +380,7 @@ impl Subline {
     pub fn relayout(&mut self) {
         self.request_redraw();
         self.arrange_screens();
+        self.mirrors_follow();
         self.output_management_changed();
         if self.screens.list.is_empty() {
             return;
