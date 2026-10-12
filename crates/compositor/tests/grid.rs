@@ -72,6 +72,11 @@ fn a_login_starts_on_the_middle_cell_and_windows_split_it() {
     let _c = open(&compositor, "test.c", GREEN.0);
     assert_eq!(cells(&compositor)[4][1..], [("test.b".to_owned(), [760, 0, 760, 460]), ("test.c".to_owned(), [760, 460, 760, 460])], "the third halves the focused one, the long way");
     assert!(cells(&compositor).iter().enumerate().all(|(i, c)| i == 4 || c.is_empty()), "nothing goes to another cell");
+    compositor.wait_still();
+    compositor.tap((0.25, 0.5));
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.a"), "a tap focuses the tile");
+    compositor.tap((0.75, 0.8));
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.c"));
 
     compositor.action(Action::CycleColumnWidth);
     assert_eq!(cells(&compositor)[4][2].1, [760, 307, 760, 613], "two thirds of its split");
