@@ -46,7 +46,7 @@ impl Saved {
     fn read(text: &str) -> Option<Self> {
         let mut saved: Saved = serde_json::from_str(text).ok()?;
         if saved.grids.is_empty() && !saved.workspaces.is_empty() {
-            saved.grids.push(SavedGrid { active: saved.active, workspaces: std::mem::take(&mut saved.workspaces), display: None });
+            saved.grids.push(SavedGrid { active: saved.active, workspaces: std::mem::take(&mut saved.workspaces), display: None, size: None });
         }
         // From before grids belonged to displays: those with windows (and the first) are the
         // display's that showed them, else the main display's.
@@ -69,6 +69,9 @@ struct SavedGrid {
     /// grid had.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     display: Option<String>,
+    /// Its rows and columns, when saved from a grid; else the file's `grid`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    size: Option<[usize; 2]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -178,18 +181,19 @@ impl Subline {
         self.session.enabled = true;
         let saved = std::fs::read_to_string(path()).ok().and_then(|t| Saved::read(&t)).unwrap_or_default();
         self.session.saved.widths = saved.widths.clone();
-        let mode = self.ribbon.mode();
-        let target = |w: usize| match mode {
-            Mode::Grid { rows, columns } => match saved.grid {
+        while self.grids.len() < saved.grids.len() {
+            self.grids.push(self.blank_ribbon(self.grids.len()));
+        }
+        let was = |g: usize| saved.grids.get(g).and_then(|grid| grid.size).or(saved.grid);
+        let modes: Vec<Mode> = (0..saved.grids.len()).map(|g| self.grid_ref(g).mode()).collect();
+        let target = |g: usize, w: usize| match modes[g] {
+            Mode::Grid { rows, columns } => match was(g) {
                 Some([was_rows, was]) => crate::ribbon::centred_cell(w, (was_rows, was), (rows, columns)),
                 None => w.min(rows * columns - 1),
             },
             Mode::Fixed(count) => w.min(count - 1),
             Mode::Dynamic => w,
         };
-        while self.grids.len() < saved.grids.len() {
-            self.grids.push(self.blank_ribbon());
-        }
         let main = self.primary_output().map(crate::screens::screen_key);
         for (g, grid) in saved.grids.iter().enumerate() {
             let home = grid.display.clone().filter(|d| !d.is_empty()).or_else(|| grid.display.as_ref().and(main.clone()));
@@ -203,7 +207,7 @@ impl Subline {
         let last = self.settings.choice("workspaces.start") == "last";
         if self.ribbon.kept() && last {
             for (g, grid) in saved.grids.iter().enumerate() {
-                self.grid_mut(g).focus_workspace_at(target(grid.active));
+                self.grid_mut(g).focus_workspace_at(target(g, grid.active));
             }
         }
         // The slots first, so the grids whose windows are coming back stay through the settling.
@@ -216,20 +220,20 @@ impl Subline {
                         continue;
                     };
                     let (active, focused) = (c == ws.active, c == ws.active && w == grid.active);
-                    let slot = Slot { grid: g, workspace: w, column: c, at: target(w), app_id: col.app_id.clone(), width: col.width.into(), active, focused, taken: None };
+                    let slot = Slot { grid: g, workspace: w, column: c, at: target(g, w), app_id: col.app_id.clone(), width: col.width.into(), active, focused, taken: None };
                     self.session.slots.push(slot);
                     commands.push(command);
                 }
             }
         }
         self.session_displays(&saved.displays, last);
-        let same_grid = saved.grid.is_some() && saved.grid == self.ribbon.grid().map(|(r, c)| [r, c]);
+        let same_grid: Vec<bool> = (0..saved.grids.len()).map(|g| was(g).is_some() && was(g) == self.grid_ref(g).grid().map(|(r, c)| [r, c])).collect();
         self.session.shapes = saved
             .grids
             .iter()
             .enumerate()
             .flat_map(|(g, grid)| grid.workspaces.iter().enumerate().map(move |(w, ws)| ((g, w), ws)))
-            .filter_map(|(at, ws)| Some((at, (ws.tiles.clone().filter(|_| same_grid)?, ws.active, ws.columns.len()))))
+            .filter_map(|((g, w), ws)| Some(((g, w), (ws.tiles.clone().filter(|_| same_grid[g])?, ws.active, ws.columns.len()))))
             .collect();
         self.relayout();
         for command in commands {
@@ -353,7 +357,8 @@ impl Subline {
                 continue;
             };
             let ribbon = self.grid_ref(g);
-            let mut grid = SavedGrid { active: ribbon.active_workspace(), workspaces: Vec::new(), display: Some(home) };
+            let size = ribbon.grid().map(|(rows, columns)| [rows, columns]);
+            let mut grid = SavedGrid { active: ribbon.active_workspace(), workspaces: Vec::new(), display: Some(home), size };
             for ws in ribbon.workspaces() {
                 let columns: Vec<SavedColumn> = ws
                     .columns()
@@ -421,6 +426,7 @@ mod tests {
                 active: 0,
                 workspaces: vec![SavedWorkspace { active: 0, columns: vec![SavedColumn { app_id: "org.gnome.Console".into(), width: Width::Third }], tiles: None }],
                 display: Some("Dell|U2720Q|123".into()),
+                size: None,
             }],
             widths: HashMap::from([("firefox".to_owned(), Width::TwoThirds)]),
             displays: vec![SavedDisplay { edid: "Dell|U2720Q|123".into(), grid: 1 }],

@@ -306,6 +306,9 @@ pub struct GridState {
     pub active_workspace: usize,
     /// Its windows' ids, cell by cell.
     pub windows: Vec<u64>,
+    /// Rows and columns, in grid mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<[usize; 2]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
