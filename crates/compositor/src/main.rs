@@ -32,6 +32,7 @@ mod ribbon;
 mod power;
 mod rotation;
 mod screenshot;
+mod screens;
 mod session;
 mod settings;
 mod shell;
@@ -51,7 +52,7 @@ use smithay::reexports::{calloop::EventLoop, wayland_server::Display};
 
 use crate::{ipc::IpcServer, state::Subline};
 
-const USAGE: &str = "usage: subline [--headless[=WxH] | --drm [--rotation=0|90|180|270]] [--greeter] [--notifications] [--session] [--scale=F] [--touch-rotation=0|90|180|270] [--fullscreen] [--physical-keyboard] [command ...]
+const USAGE: &str = "usage: subline [--headless[=WxH[,WxH[@scale]...]] | --drm [--rotation=0|90|180|270]] [--greeter] [--notifications] [--session] [--scale=F] [--touch-rotation=0|90|180|270] [--fullscreen] [--physical-keyboard] [command ...]
        subline msg ...
        subline record ...
        subline config schema [--json] | check [file]";
@@ -71,8 +72,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     while args.first().is_some_and(|a| a.starts_with("--")) {
         let flag = args.remove(0);
         match flag.split_once('=').unwrap_or((&flag, "")) {
-            ("--headless", "") => headless = Some((1520, 952)),
-            ("--headless", size) => headless = Some(parse_size(size)?),
+            ("--headless", "") => headless = Some(vec![((1520, 952), None)]),
+            // The first is the built-in panel; more are monitors to the right of it.
+            ("--headless", sizes) => headless = Some(sizes.split(',').map(parse_display).collect::<Result<_, _>>()?),
             ("--touch-rotation", r) => touch_rotation = Some(gesture::Rotation::parse(r).ok_or(USAGE)?),
             ("--fullscreen", "") => fullscreen = true,
             ("--scale", s) => scale = Some(s.parse().map_err(|_| USAGE)?),
@@ -103,7 +105,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     state.keyboard_attached = physical_keyboard;
     match headless {
-        Some(size) => headless::init(&mut event_loop, &mut state, size, scale.unwrap_or(1.0)),
+        Some(ref outputs) => headless::init(&mut event_loop, &mut state, outputs, scale.unwrap_or(1.0)),
         None if drm || greeter => udev::init(&mut event_loop, &mut state, rotation, scale.unwrap_or(2.0))?,
         None => winit::init(&mut event_loop, &mut state, fullscreen)?,
     }
@@ -168,6 +170,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     event_loop.run(None, &mut state, |_| {})?;
     Ok(())
+}
+
+/// `WxH` or `WxH@scale`.
+fn parse_display(s: &str) -> Result<((i32, i32), Option<f64>), String> {
+    let (size, scale) = match s.split_once('@') {
+        Some((size, scale)) => (size, Some(scale.parse().map_err(|_| format!("bad scale {scale}"))?)),
+        None => (s, None),
+    };
+    Ok((parse_size(size)?, scale))
 }
 
 fn parse_size(s: &str) -> Result<(i32, i32), String> {

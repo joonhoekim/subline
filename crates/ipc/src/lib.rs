@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 pub const SCHEMA_VERSION: u32 = 1;
 pub const SOCKET_ENV: &str = "SUBLINE_SOCKET";
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Request {
     Version,
@@ -19,10 +19,26 @@ pub enum Request {
     Action(Action),
     /// Goes to workspace `n`, counted from 1, as `workspace:<n>` bound to a key does.
     Workspace(usize),
-    Screenshot { path: PathBuf },
+    /// The main display, or the one named.
+    Screenshot {
+        path: PathBuf,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        output: Option<String>,
+    },
     Replay { path: PathBuf },
     EventStream,
     Perf(PerfCommand),
+    Outputs,
+    /// Headless only: a display plugged in, `size` in pixels, to the right of the others.
+    OutputAdd {
+        size: [i32; 2],
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        scale: Option<f64>,
+    },
+    /// Headless only: a display unplugged; the main one cannot be.
+    OutputRemove { name: String },
+    /// The pointer moved by this much, as a mouse moves it.
+    PointerMotion { dx: f64, dy: f64 },
 }
 
 /// Frame timing: recording costs nothing until `on`.
@@ -40,7 +56,7 @@ pub enum PerfCommand {
 
 pub type Reply = Result<Response, String>;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Response {
     Version { schema: u32, compositor: String },
@@ -48,6 +64,35 @@ pub enum Response {
     Bindings(Vec<KeyBinding>),
     Handled,
     Perf(PerfStatus),
+    Outputs(Outputs),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Outputs {
+    /// The main display first.
+    pub outputs: Vec<OutputInfo>,
+    /// Where the pointer is in the arrangement, logical pixels.
+    pub pointer: [f64; 2],
+    pub pointer_output: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OutputInfo {
+    /// The connector, e.g. DSI-1, DP-1.
+    pub name: String,
+    pub make: String,
+    pub model: String,
+    pub serial: String,
+    /// The panel the touchscreen lies on.
+    pub builtin: bool,
+    pub primary: bool,
+    /// The mode in pixels and its refresh in mHz.
+    pub mode: [i32; 2],
+    pub refresh_mhz: i32,
+    pub scale: f64,
+    pub transform: String,
+    /// Where it lies in the arrangement and how big it is there: x, y, width, height.
+    pub logical: [i32; 4],
 }
 
 /// A summary of the frames kept since the last reset (at most the last 2000).
@@ -70,6 +115,18 @@ pub struct PerfStatus {
     pub culprits: Vec<(String, u64)>,
     /// Frames that drew home, a cell cover or the background picture anew.
     pub bakes: Vec<(String, u64)>,
+    /// Each display's frames on their own; the summary above is the main display's.
+    #[serde(default)]
+    pub outputs: Vec<OutputPerf>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OutputPerf {
+    pub name: String,
+    pub frames: u64,
+    /// As `PerfStatus::gaps`, between this display's own frames.
+    pub gaps: [u64; 4],
+    pub render: Option<Spread>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

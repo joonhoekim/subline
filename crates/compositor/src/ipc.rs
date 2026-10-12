@@ -131,7 +131,15 @@ impl Subline {
                 self.perform_bound(crate::action::Bound::Workspace(n));
                 Ok(Response::Handled)
             }
-            Request::Screenshot { path } => self.screenshot(&path).map(|()| Response::Handled),
+            Request::Screenshot { path, output } => self.screenshot(&path, output.as_deref()).map(|()| Response::Handled),
+            Request::Outputs => Ok(Response::Outputs(self.outputs_state())),
+            Request::OutputAdd { size, scale } => self.headless_add(size, scale).map(|()| Response::Outputs(self.outputs_state())),
+            Request::OutputRemove { name } => self.headless_remove(&name).map(|()| Response::Outputs(self.outputs_state())),
+            Request::PointerMotion { dx, dy } => {
+                let time = smithay::backend::input::InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
+                self.pointer_by((dx, dy).into(), time);
+                Ok(Response::Handled)
+            }
             Request::Replay { path } => {
                 let trace = subline_gesture::Trace::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
                 for timed in trace.events {

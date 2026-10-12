@@ -179,7 +179,7 @@ impl Subline {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
-        self.screenshot(path)
+        self.screenshot(path, None)
     }
 
     pub fn screenshot_done(&mut self, path: PathBuf, result: Result<(), String>) {

@@ -133,7 +133,7 @@ impl Subline {
     }
 
     pub fn apply_rotation(&mut self, rotation: Rotation) {
-        let Some(output) = self.space.outputs().next().cloned() else { return };
+        let Some(output) = self.primary_output().cloned() else { return };
         if self.rotation.current == rotation && output.current_transform() == rotation.output_transform() {
             return;
         }

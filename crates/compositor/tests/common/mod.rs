@@ -164,15 +164,32 @@ impl Compositor {
         self.send(Request::Replay { path });
     }
 
-    /// The output as it is drawn now.
+    /// The main display as it is drawn now.
     pub fn screenshot(&self) -> Shot {
+        self.screenshot_of(None)
+    }
+
+    /// The display named, or the main one, as it is drawn now.
+    pub fn screenshot_of(&self, output: Option<&str>) -> Shot {
         static N: AtomicU32 = AtomicU32::new(0);
         let path = self.dir.join(format!("shot-{}.png", N.fetch_add(1, Ordering::Relaxed)));
-        self.send(Request::Screenshot { path: path.clone() });
+        self.send(Request::Screenshot { path: path.clone(), output: output.map(str::to_owned) });
         let mut reader = png::Decoder::new(std::io::BufReader::new(fs::File::open(&path).unwrap())).read_info().unwrap();
         let mut rgba = vec![0; reader.output_buffer_size().unwrap()];
         let info = reader.next_frame(&mut rgba).unwrap();
-        Shot { width: info.width as usize, rgba }
+        Shot { width: info.width as usize, height: info.height as usize, rgba }
+    }
+
+    pub fn outputs(&self) -> subline_ipc::Outputs {
+        match self.send(Request::Outputs) {
+            Response::Outputs(outputs) => outputs,
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    /// Moves the pointer as a mouse would.
+    pub fn pointer_by(&self, dx: f64, dy: f64) {
+        self.send(Request::PointerMotion { dx, dy });
     }
 
     /// Waits for the compositor to exit by itself (the greeter does once a session starts).
@@ -216,7 +233,8 @@ impl Drop for Compositor {
 }
 
 pub struct Shot {
-    width: usize,
+    pub width: usize,
+    pub height: usize,
     rgba: Vec<u8>,
 }
 

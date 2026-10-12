@@ -15,7 +15,7 @@ use smithay::{
         },
     },
     input::pointer::{CursorIcon, CursorImageStatus, CursorImageSurfaceData},
-    utils::{Logical, Point, Transform},
+    utils::{Logical, Point, Rectangle, Transform},
     wayland::compositor::with_states,
 };
 
@@ -50,7 +50,8 @@ fn load(icon: CursorIcon, px: u32, scale: f64) -> Option<(MemoryRenderBuffer, Po
 }
 
 impl Subline {
-    pub fn cursor_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    /// The cursor on the display showing `view`, if the pointer is there.
+    pub fn cursor_elements<R>(&mut self, renderer: &mut R, scale: f64, view: Rectangle<i32, Logical>) -> Vec<ShellElement<R>>
     where
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
@@ -60,6 +61,10 @@ impl Subline {
         }
         let Some(pointer) = self.seat.get_pointer() else { return Vec::new() };
         let pos = pointer.current_location();
+        if !view.to_f64().contains(pos) {
+            return Vec::new();
+        }
+        let pos = pos - view.loc.to_f64();
         match self.cursor.status.clone() {
             CursorImageStatus::Hidden => Vec::new(),
             CursorImageStatus::Surface(surface) => {

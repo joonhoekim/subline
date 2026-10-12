@@ -231,7 +231,7 @@ impl Subline {
         let Some(window_geo) = self.space.element_geometry(&window) else {
             return;
         };
-        let Some(output) = self.space.outputs().next() else {
+        let Some(output) = self.primary_output() else {
             return;
         };
         let mut target = self.space.output_geometry(output).unwrap();
@@ -279,7 +279,7 @@ fn parent_of_window(window: &Window) -> Option<WlSurface> {
 
 impl smithay::wayland::fractional_scale::FractionalScaleHandler for Subline {
     fn new_fractional_scale(&mut self, surface: WlSurface) {
-        let Some(scale) = self.space.outputs().next().map(|o| o.current_scale().fractional_scale()) else { return };
+        let Some(scale) = self.primary_output().map(|o| o.current_scale().fractional_scale()) else { return };
         smithay::wayland::compositor::with_states(&surface, |states| {
             smithay::wayland::fractional_scale::with_fractional_scale(states, |f| f.set_preferred_scale(scale));
         });

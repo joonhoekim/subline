@@ -49,12 +49,15 @@ pub struct Subline {
     pub loop_signal: LoopSignal,
     pub loop_handle: LoopHandle<'static, Self>,
     pub vt_request: Option<i32>,
+    /// Displays are simulated: tests may plug and unplug them.
+    pub headless: bool,
     /// Wakes the backend's renderer, which otherwise sleeps while nothing changes.
     pub redraw: Option<smithay::reexports::calloop::ping::Ping>,
     pub dmabuf_state: smithay::wayland::dmabuf::DmabufState,
     pub dmabuf_import: Option<Box<dyn FnMut(&smithay::backend::allocator::dmabuf::Dmabuf) -> bool>>,
 
     pub space: Space<Window>,
+    pub screens: crate::screens::Screens,
     /// Windows with a parent (dialogs): over their parent's column, not columns of their own.
     pub dialogs: Vec<Window>,
     pub ribbon: Ribbon<Window>,
@@ -166,10 +169,12 @@ impl Subline {
             loop_signal: event_loop.get_signal(),
             loop_handle: event_loop.handle(),
             vt_request: None,
+            headless: false,
             redraw: None,
             dmabuf_state: smithay::wayland::dmabuf::DmabufState::new(),
             dmabuf_import: None,
             space: Space::default(),
+            screens: Default::default(),
             dialogs: Vec::new(),
             ribbon: Ribbon::default(),
             popups: PopupManager::default(),
@@ -266,7 +271,7 @@ impl Subline {
     }
 
     pub fn view(&self) -> Option<Rectangle<i32, Logical>> {
-        let output = self.space.outputs().next()?;
+        let output = self.primary_output()?;
         self.space.output_geometry(output)
     }
 
@@ -342,6 +347,7 @@ impl Subline {
 
     pub fn relayout(&mut self) {
         self.request_redraw();
+        self.arrange_screens();
         let Some(view) = self.view() else { return };
         let (long, short) = self.recognizer.config.screen_mm;
         let (long, short) = (long.max(short), long.min(short));

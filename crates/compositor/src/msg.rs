@@ -1,6 +1,6 @@
 use subline_ipc::{PerfCommand, PerfStatus, Request, Response, Socket};
 
-const USAGE: &str = "usage: subline msg version|state|bindings|events|screenshot <file.png>|replay <trace.jsonl>|action <name>|workspace <n>
+const USAGE: &str = "usage: subline msg version|state|bindings|events|outputs|screenshot <file.png> [display]|replay <trace.jsonl>|action <name>|workspace <n>
        subline msg perf on|off|status|reset|dump [file.jsonl]|overlay on|off
   actions: focus-column-left focus-column-right focus-workspace-up focus-workspace-down
            move-column-left move-column-right move-column-to-workspace-up move-column-to-workspace-down
@@ -12,7 +12,9 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         [cmd] if cmd == "state" => Request::State,
         [cmd] if cmd == "bindings" => Request::Bindings,
         [cmd] if cmd == "events" => Request::EventStream,
-        [cmd, path] if cmd == "screenshot" => Request::Screenshot { path: std::path::absolute(path)? },
+        [cmd, path] if cmd == "screenshot" => Request::Screenshot { path: std::path::absolute(path)?, output: None },
+        [cmd, path, output] if cmd == "screenshot" => Request::Screenshot { path: std::path::absolute(path)?, output: Some(output.clone()) },
+        [cmd] if cmd == "outputs" => Request::Outputs,
         [cmd, path] if cmd == "replay" => Request::Replay { path: std::path::absolute(path)? },
         [cmd, n] if cmd == "workspace" => Request::Workspace(n.parse()?),
         [cmd, name] if cmd == "action" => Request::Action(serde_json::from_value(name.as_str().into())?),
@@ -41,6 +43,26 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             Request::Perf(PerfCommand::Dump { path }) => println!("{} frames written to {}", status.kept, path.display()),
             _ => println!("perf {}, overlay {}, {} frames", if status.on { "on" } else { "off" }, if status.overlay { "on" } else { "off" }, status.frames),
         },
+        Response::Outputs(outputs) => {
+            for o in &outputs.outputs {
+                let [x, y, w, h] = o.logical;
+                let kind = if o.builtin { " built-in" } else { "" };
+                println!(
+                    "{}{kind}{}: {} {} {}  {}x{}@{:.3}  scale {}  {}  at {x},{y} size {w}x{h}",
+                    o.name,
+                    if o.primary { " (main)" } else { "" },
+                    o.make,
+                    o.model,
+                    o.serial,
+                    o.mode[0],
+                    o.mode[1],
+                    o.refresh_mhz as f64 / 1000.0,
+                    o.scale,
+                    o.transform
+                );
+            }
+            println!("pointer {:.0},{:.0} on {}", outputs.pointer[0], outputs.pointer[1], outputs.pointer_output.as_deref().unwrap_or("-"));
+        }
         Response::Bindings(bindings) => {
             for b in bindings {
                 println!("{}\t{}", b.combo, b.action);
@@ -83,4 +105,11 @@ fn print_perf(s: &PerfStatus) {
     println!("slow frames (work > refresh): {}{}", s.slow, if culprits.is_empty() { String::new() } else { format!("; mostly {}", culprits.join(", ")) });
     let bakes: Vec<String> = s.bakes.iter().map(|(n, c)| format!("{n} {c}")).collect();
     println!("re-baked frames: {}", bakes.join(", "));
+    if s.outputs.len() > 1 {
+        println!("displays:");
+        for o in &s.outputs {
+            let render = o.render.map_or(String::new(), |r| format!("  render p50 {:.2} max {:.2} ms", ms(r.p50_us), ms(r.max_us)));
+            println!("  {:<10} {:>6} frames  gaps {} {} {} {}{render}", o.name, o.frames, o.gaps[0], o.gaps[1], o.gaps[2], o.gaps[3]);
+        }
+    }
 }

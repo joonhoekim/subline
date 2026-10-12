@@ -144,7 +144,8 @@ impl Subline {
         for device in self.input_devices.clone() {
             self.input_device_configure(device);
         }
-        if self.cursor.drawn {
+        // On the device; nested the host's scale holds, headless the command line's.
+        if self.cursor.drawn && !self.headless {
             self.set_scale(self.settings.number("display.scale"));
         }
         let s = &self.settings;
@@ -202,7 +203,7 @@ impl Subline {
 
     /// The output's scale, and every surface told what it is.
     fn set_scale(&mut self, scale: f64) {
-        let Some(output) = self.space.outputs().next().cloned() else { return };
+        let Some(output) = self.primary_output().cloned() else { return };
         if (output.current_scale().fractional_scale() - scale).abs() < 1e-6 {
             return;
         }

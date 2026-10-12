@@ -19,8 +19,13 @@ use crate::{render::CLEAR, state::Subline};
 
 impl Subline {
     /// Renders on the CPU from the clients' shm buffers, so it works the same under every backend.
-    pub fn screenshot(&mut self, path: &Path) -> Result<(), String> {
-        let output = self.space.outputs().next().ok_or("no output")?.clone();
+    /// The main display, or the one named.
+    pub fn screenshot(&mut self, path: &Path, name: Option<&str>) -> Result<(), String> {
+        let output = match name {
+            Some(name) => self.screens.list.iter().map(|s| &s.output).find(|o| o.name() == name).ok_or_else(|| format!("no display {name}"))?,
+            None => self.primary_output().ok_or("no output")?,
+        }
+        .clone();
         let mode = output.current_mode().ok_or("output has no mode")?;
         let scale = output.current_scale().fractional_scale();
         let (w, h) = (mode.size.w as usize, mode.size.h as usize);
@@ -29,7 +34,7 @@ impl Subline {
         let mut image = Image::new(FormatCode::A8R8G8B8, w, h, true).map_err(|_| "pixman image")?;
         {
             let mut framebuffer = renderer.bind(&mut image).map_err(|e| e.to_string())?;
-            let elements = self.render_elements(&mut renderer, scale);
+            let elements = self.output_elements(&mut renderer, &output, scale);
             let mut damage = OutputDamageTracker::new(mode.size, scale, Transform::Normal);
             damage.render_output(&mut renderer, &mut framebuffer, 0, &elements, CLEAR).map_err(|e| format!("{e:?}"))?;
         }

@@ -119,6 +119,33 @@ pub struct Perf {
     built: Option<(Duration, Vec<(&'static str, Duration)>, [bool; 3])>,
     last_shown: Option<Instant>,
     graph: Graph,
+    /// Displays other than the main one, which only count their frames and gaps.
+    others: Vec<OtherFrames>,
+}
+
+#[derive(Default)]
+struct OtherFrames {
+    name: String,
+    /// Render time, gap to the frame shown before, queued.
+    frames: VecDeque<(Option<Duration>, Option<Duration>, bool)>,
+    total: u64,
+    last_shown: Option<Instant>,
+}
+
+fn gap_buckets(gaps: impl Iterator<Item = Duration>) -> [u64; 4] {
+    let mut buckets = [0; 4];
+    for gap in gaps {
+        let ms = gap.as_secs_f64() * 1000.0;
+        buckets[[8.4, 16.7, 33.4].iter().position(|&limit| ms <= limit).unwrap_or(3)] += 1;
+    }
+    buckets
+}
+
+fn spread(mut v: Vec<Duration>) -> Option<Spread> {
+    let us = |d: Duration| d.as_micros() as u64;
+    v.sort();
+    let at = |q: f64| us(v[((v.len() - 1) as f64 * q).round() as usize]);
+    (!v.is_empty()).then(|| Spread { p50_us: at(0.5), p90_us: at(0.9), p99_us: at(0.99), max_us: at(1.0) })
 }
 
 impl Perf {
@@ -162,7 +189,43 @@ impl Perf {
         self.total += 1;
     }
 
+    fn other(&mut self, name: &str) -> &mut OtherFrames {
+        match self.others.iter().position(|o| o.name == name) {
+            Some(i) => &mut self.others[i],
+            None => {
+                self.others.push(OtherFrames { name: name.to_owned(), ..Default::default() });
+                self.others.last_mut().unwrap()
+            }
+        }
+    }
+
+    /// As `shown`, for a display other than the main one.
+    pub fn other_shown(&mut self, name: &str, now: Instant) {
+        if !self.on {
+            return;
+        }
+        let other = self.other(name);
+        let gap = other.last_shown.replace(now).map(|t| now - t).filter(|g| *g < IDLE);
+        if let Some(frame) = other.frames.iter_mut().rev().find(|f| f.2) {
+            frame.1 = frame.1.or(gap);
+        }
+    }
+
+    /// As `frame`, for a display other than the main one.
+    pub fn other_frame(&mut self, name: &str, render: Option<Duration>, queued: bool) {
+        if !self.on {
+            return;
+        }
+        let other = self.other(name);
+        if other.frames.len() == RING {
+            other.frames.pop_front();
+        }
+        other.frames.push_back((render, None, queued));
+        other.total += 1;
+    }
+
     pub fn reset(&mut self) {
+        self.others.clear();
         self.frames.clear();
         self.total = 0;
         self.since = None;
@@ -170,18 +233,10 @@ impl Perf {
         self.graph = Graph::default();
     }
 
-    pub fn status(&self, refresh: Duration) -> PerfStatus {
+    /// `main` names the main display, whose frames the summary is about.
+    pub fn status(&self, refresh: Duration, main: &str) -> PerfStatus {
         let us = |d: Duration| d.as_micros() as u64;
-        let mut gaps = [0; 4];
-        for gap in self.frames.iter().filter_map(|f| f.gap) {
-            let ms = gap.as_secs_f64() * 1000.0;
-            gaps[[8.4, 16.7, 33.4].iter().position(|&limit| ms <= limit).unwrap_or(3)] += 1;
-        }
-        let spread = |mut v: Vec<Duration>| -> Option<Spread> {
-            v.sort();
-            let at = |q: f64| us(v[((v.len() - 1) as f64 * q).round() as usize]);
-            (!v.is_empty()).then(|| Spread { p50_us: at(0.5), p90_us: at(0.9), p99_us: at(0.99), max_us: at(1.0) })
-        };
+        let gaps = gap_buckets(self.frames.iter().filter_map(|f| f.gap));
         let mut parts: Vec<PartStat> = Vec::new();
         for (name, d) in self.frames.iter().flat_map(|f| f.parts.iter()) {
             match parts.iter_mut().find(|p| p.name == *name) {
@@ -220,6 +275,19 @@ impl Perf {
                 .enumerate()
                 .map(|(i, name)| (name.to_string(), self.frames.iter().filter(|f| f.baked[i]).count() as u64))
                 .collect(),
+            outputs: std::iter::once(subline_ipc::OutputPerf {
+                name: main.to_owned(),
+                frames: self.total,
+                gaps,
+                render: spread(self.frames.iter().filter_map(|f| f.render).collect()),
+            })
+            .chain(self.others.iter().map(|o| subline_ipc::OutputPerf {
+                name: o.name.clone(),
+                frames: o.total,
+                gaps: gap_buckets(o.frames.iter().filter_map(|f| f.1)),
+                render: spread(o.frames.iter().filter_map(|f| f.0).collect()),
+            }))
+            .collect(),
         }
     }
 
@@ -262,8 +330,26 @@ impl Default for Graph {
 impl Subline {
     /// One refresh of the first output.
     pub fn refresh_interval(&self) -> Duration {
-        let mhz = self.space.outputs().next().and_then(|o| o.current_mode()).map_or(60_000, |m| m.refresh.max(1));
+        let mhz = self.primary_output().and_then(|o| o.current_mode()).map_or(60_000, |m| m.refresh.max(1));
         Duration::from_nanos(1_000_000_000_000 / mhz as u64)
+    }
+
+    /// A frame of `output` reached the screen.
+    pub fn perf_shown(&mut self, output: &smithay::output::Output, now: Instant) {
+        if self.is_primary(output) {
+            self.perf.shown(now);
+        } else {
+            self.perf.other_shown(&output.name(), now);
+        }
+    }
+
+    /// What the backend measured of a frame of `output`.
+    pub fn perf_frame(&mut self, output: &smithay::output::Output, presented: Presented) {
+        if self.is_primary(output) {
+            self.perf.frame(presented);
+        } else {
+            self.perf.other_frame(&output.name(), presented.render, presented.queued);
+        }
     }
 
     pub fn bake_counts(&self) -> [u64; 3] {
@@ -284,7 +370,8 @@ impl Subline {
             PerfCommand::Dump { path } => self.perf.dump(&path).map_err(|e| format!("{}: {e}", path.display()))?,
             PerfCommand::Overlay(on) => self.perf.overlay = on,
         }
-        Ok(self.perf.status(self.refresh_interval()))
+        let main = self.primary_output().map(|o| o.name()).unwrap_or_default();
+        Ok(self.perf.status(self.refresh_interval(), &main))
     }
 
     /// The graph over `scene` (front first), updated only if `scene` differs from the last frame's.

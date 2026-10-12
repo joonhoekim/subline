@@ -39,7 +39,7 @@ pub fn init(
             serial_number: "0".into(),
         },
     );
-    let _global = output.create_global::<Subline>(&state.display_handle);
+    let global = output.create_global::<Subline>(&state.display_handle);
     let mode = Mode { size: backend.window_size(), refresh: REFRESH_MHZ };
     output.change_current_state(
         Some(mode),
@@ -48,8 +48,7 @@ pub fn init(
         Some((0, 0).into()),
     );
     output.set_preferred(mode);
-    state.space.map_output(&output, (0, 0));
-    state.relayout();
+    state.add_screen(output.clone(), true, Some(global));
 
     let mut damage_tracker = OutputDamageTracker::from_output(&output);
 

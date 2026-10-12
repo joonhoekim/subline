@@ -1,0 +1,253 @@
+//! Every display: where it sits among the others, which is the space the pointer moves in, and
+//! where its own view lies in the space of windows. Views lie far apart there, so the cells laid
+//! out around one display never reach another.
+
+use std::time::Duration;
+
+use smithay::{
+    backend::renderer::element::{Kind, solid::{SolidColorBuffer, SolidColorRenderElement}},
+    output::Output,
+    reexports::{
+        calloop::timer::{TimeoutAction, Timer},
+        wayland_server::backend::GlobalId,
+    },
+    utils::{Logical, Point, Rectangle},
+};
+
+use crate::{render::ShellElement, state::Subline};
+
+/// Further apart than any grid of cells reaches.
+const VIEW_STRIDE: i32 = 1 << 20;
+const BACKDROP: [f32; 4] = [0.11, 0.12, 0.14, 1.0];
+
+pub struct Screen {
+    pub output: Output,
+    /// The panel the touchscreen lies on (eDP, DSI, LVDS).
+    pub builtin: bool,
+    /// The view's place in the space: the first display's is the origin.
+    slot: i32,
+    pub global: Option<GlobalId>,
+    backdrop: SolidColorBuffer,
+}
+
+/// The first is the main display: the built-in panel, or else the first connected.
+#[derive(Default)]
+pub struct Screens {
+    pub list: Vec<Screen>,
+}
+
+impl Screens {
+    pub fn find(&self, output: &Output) -> Option<&Screen> {
+        self.list.iter().find(|s| &s.output == output)
+    }
+}
+
+pub fn is_builtin(connector_name: &str) -> bool {
+    ["eDP", "DSI", "LVDS"].iter().any(|p| connector_name.starts_with(p))
+}
+
+/// A guess for a monitor's scale from its density, until the user picks one: 1 per 110 ppi in
+/// quarters, between 1 and 3.
+pub fn guess_scale(width_px: i32, width_mm: i32) -> f64 {
+    if width_mm <= 0 || width_px <= 0 {
+        return 1.0;
+    }
+    let ppi = width_px as f64 / (width_mm as f64 / 25.4);
+    ((ppi / 110.0) * 4.0).round().clamp(4.0, 12.0) / 4.0
+}
+
+/// The point of `rects` nearest `p`.
+fn clamp_to(rects: &[Rectangle<i32, Logical>], p: Point<f64, Logical>) -> Option<Point<f64, Logical>> {
+    rects
+        .iter()
+        .map(|r| {
+            let (x0, y0) = (r.loc.x as f64, r.loc.y as f64);
+            Point::from((p.x.clamp(x0, x0 + r.size.w as f64 - 1.0), p.y.clamp(y0, y0 + r.size.h as f64 - 1.0)))
+        })
+        .min_by(|a: &Point<f64, Logical>, b| {
+            let d = |q: &Point<f64, Logical>| (q.x - p.x).powi(2) + (q.y - p.y).powi(2);
+            d(a).total_cmp(&d(b))
+        })
+}
+
+impl Subline {
+    pub fn primary_output(&self) -> Option<&Output> {
+        self.screens.list.first().map(|s| &s.output)
+    }
+
+    pub fn is_primary(&self, output: &Output) -> bool {
+        self.primary_output() == Some(output)
+    }
+
+    /// A display that came: the built-in panel goes first, the rest to the right in the order
+    /// they came.
+    pub fn add_screen(&mut self, output: Output, builtin: bool, global: Option<GlobalId>) {
+        let slot = (0..).find(|n| !self.screens.list.iter().any(|s| s.slot == *n)).unwrap();
+        self.space.map_output(&output, (slot * VIEW_STRIDE, 0));
+        tracing::info!(name = output.name(), builtin, slot, "display added");
+        let screen = Screen { output, builtin, slot, global, backdrop: SolidColorBuffer::new((1, 1), BACKDROP) };
+        if builtin {
+            self.screens.list.insert(0, screen);
+        } else {
+            self.screens.list.push(screen);
+        }
+        self.relayout();
+    }
+
+    /// A display that went. Nothing on the others moves; a pointer that was on it comes back to
+    /// the nearest place that is still shown.
+    pub fn remove_screen(&mut self, output: &Output) {
+        let Some(i) = self.screens.list.iter().position(|s| &s.output == output) else { return };
+        let pointer = self.pointer_global();
+        let screen = self.screens.list.remove(i);
+        self.space.unmap_output(output);
+        tracing::info!(name = output.name(), "display removed");
+        self.relayout();
+        if let Some(pointer) = pointer {
+            self.pointer_warp(pointer);
+        }
+        // Clients binding it just now must not find it gone: hidden first, removed later.
+        if let Some(global) = screen.global {
+            self.display_handle.disable_global::<Subline>(global.clone());
+            let _ = self.loop_handle.insert_source(Timer::from_duration(Duration::from_secs(10)), move |_, _, state| {
+                state.display_handle.remove_global::<Subline>(global.clone());
+                TimeoutAction::Drop
+            });
+        }
+    }
+
+    /// Places the displays side by side from the main one at the origin, tops aligned, and tells
+    /// clients where each lies.
+    pub fn arrange_screens(&mut self) {
+        let mut x = 0;
+        for screen in &self.screens.list {
+            let Some(size) = self.space.output_geometry(&screen.output).map(|g| g.size) else { continue };
+            let at = Point::from((x, 0));
+            if screen.output.current_location() != at {
+                screen.output.change_current_state(None, None, None, Some(at));
+            }
+            x += size.w;
+        }
+    }
+
+    /// Each display's place in the arrangement and its view in the space.
+    fn screen_rects(&self) -> Vec<(Rectangle<i32, Logical>, Rectangle<i32, Logical>)> {
+        self.screens
+            .list
+            .iter()
+            .filter_map(|s| {
+                let view = self.space.output_geometry(&s.output)?;
+                Some((Rectangle::new(s.output.current_location(), view.size), view))
+            })
+            .collect()
+    }
+
+    /// Where a point of the space lies in the arrangement, if a display shows it.
+    pub fn global_of(&self, pos: Point<f64, Logical>) -> Option<Point<f64, Logical>> {
+        self.screen_rects().into_iter().find(|(_, view)| view.to_f64().contains(pos)).map(|(at, view)| pos - view.loc.to_f64() + at.loc.to_f64())
+    }
+
+    /// The point of the space shown at a point of the arrangement, or at the nearest shown one.
+    pub fn scene_of(&self, global: Point<f64, Logical>) -> Option<Point<f64, Logical>> {
+        let rects = self.screen_rects();
+        let global = clamp_to(&rects.iter().map(|(at, _)| *at).collect::<Vec<_>>(), global)?;
+        let (at, view) = rects.iter().find(|(at, _)| at.to_f64().contains(global))?;
+        Some(global - at.loc.to_f64() + view.loc.to_f64())
+    }
+
+    pub fn pointer_global(&self) -> Option<Point<f64, Logical>> {
+        let pos = self.seat.get_pointer()?.current_location();
+        self.global_of(pos).or_else(|| Some(pos))
+    }
+
+    /// The display a point of the space is on.
+    pub fn output_at(&self, pos: Point<f64, Logical>) -> Option<Output> {
+        self.screens
+            .list
+            .iter()
+            .find(|s| self.space.output_geometry(&s.output).is_some_and(|g| g.to_f64().contains(pos)))
+            .map(|s| s.output.clone())
+    }
+
+    /// What a display other than the main one shows: for now the plain backdrop, and the cursor
+    /// while the pointer is on it.
+    pub fn screen_elements<R>(&mut self, renderer: &mut R, output: &Output, scale: f64) -> Vec<ShellElement<R>>
+    where
+        R: crate::home::Bake,
+        R::TextureId: Clone + Send + 'static,
+    {
+        let Some(view) = self.space.output_geometry(output) else { return Vec::new() };
+        let mut elements = self.cursor_elements(renderer, scale, view);
+        let Some(screen) = self.screens.list.iter_mut().find(|s| &s.output == output) else { return elements };
+        screen.backdrop.update(view.size, BACKDROP);
+        elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(&screen.backdrop, (0, 0), scale, 1.0, Kind::Unspecified)));
+        elements
+    }
+
+    /// The elements of whatever display `output` is.
+    pub fn output_elements<R>(&mut self, renderer: &mut R, output: &Output, scale: f64) -> Vec<ShellElement<R>>
+    where
+        R: crate::home::Bake,
+        R::TextureId: Clone + Send + 'static,
+    {
+        if self.is_primary(output) { self.render_elements(renderer, scale) } else { self.screen_elements(renderer, output, scale) }
+    }
+
+    pub fn outputs_state(&self) -> subline_ipc::Outputs {
+        let pointer = self.pointer_global().unwrap_or_default();
+        let pointer_output = self.seat.get_pointer().and_then(|p| self.output_at(p.current_location())).map(|o| o.name());
+        subline_ipc::Outputs {
+            outputs: self
+                .screens
+                .list
+                .iter()
+                .enumerate()
+                .filter_map(|(i, s)| {
+                    let o = &s.output;
+                    let mode = o.current_mode()?;
+                    let size = self.space.output_geometry(o)?.size;
+                    let at = o.current_location();
+                    let props = o.physical_properties();
+                    Some(subline_ipc::OutputInfo {
+                        name: o.name(),
+                        make: props.make,
+                        model: props.model,
+                        serial: props.serial_number,
+                        builtin: s.builtin,
+                        primary: i == 0,
+                        mode: [mode.size.w, mode.size.h],
+                        refresh_mhz: mode.refresh,
+                        scale: o.current_scale().fractional_scale(),
+                        transform: format!("{:?}", o.current_transform()).to_lowercase(),
+                        logical: [at.x, at.y, size.w, size.h],
+                    })
+                })
+                .collect(),
+            pointer: [pointer.x, pointer.y],
+            pointer_output,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scale_from_density() {
+        assert_eq!(guess_scale(1920, 527), 1.0, "24-inch 1080p");
+        assert_eq!(guess_scale(3840, 597), 1.5, "27-inch 4K");
+        assert_eq!(guess_scale(3840, 698), 1.25, "32-inch 4K");
+        assert_eq!(guess_scale(2560, 0), 1.0, "no size known");
+    }
+
+    #[test]
+    fn clamps_to_the_nearest_display() {
+        let rects = [Rectangle::new((0, 0).into(), (100, 60).into()), Rectangle::new((100, 0).into(), (200, 120).into())];
+        let p = |x: f64, y: f64| Point::<f64, Logical>::from((x, y));
+        assert_eq!(clamp_to(&rects, p(50.0, 30.0)), Some(p(50.0, 30.0)));
+        assert_eq!(clamp_to(&rects, p(50.0, 100.0)), Some(p(50.0, 59.0)), "below the smaller one");
+        assert_eq!(clamp_to(&rects, p(150.0, 100.0)), Some(p(150.0, 100.0)), "the taller one goes further down");
+        assert_eq!(clamp_to(&rects, p(400.0, -5.0)), Some(p(299.0, 0.0)));
+    }
+}

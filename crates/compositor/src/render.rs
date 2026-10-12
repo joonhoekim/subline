@@ -149,7 +149,7 @@ impl Subline {
             laps.lap("greeter");
             return elements;
         }
-        let mut elements = self.cursor_elements(renderer, scale);
+        let mut elements = self.cursor_elements(renderer, scale, view);
         elements.extend(self.osd_elements(renderer, scale));
         laps.lap("cursor+osd");
         elements.extend(self.strip_elements(renderer, scale));

@@ -6,7 +6,7 @@ use common::{Compositor, client::TestWindow, wait_for};
 
 fn pixel(compositor: &Compositor, x: u32, y: u32) -> [u8; 4] {
     let path = compositor.dir().join("shot.png");
-    compositor.send(subline_ipc::Request::Screenshot { path: path.clone() });
+    compositor.send(subline_ipc::Request::Screenshot { path: path.clone(), output: None });
     let decoder = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&path).unwrap()));
     let mut reader = decoder.read_info().unwrap();
     let mut buf = vec![0; reader.output_buffer_size().unwrap()];

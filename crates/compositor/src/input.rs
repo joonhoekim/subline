@@ -75,21 +75,13 @@ impl Subline {
                 };
                 self.pointer_moved(pos, event.time());
             }
-            InputEvent::PointerMotion { event } => {
-                let Some(view) = self.view() else { return };
-                let pointer = self.seat.get_pointer().unwrap();
-                let pos = pointer.current_location() + event.delta();
-                let pos = Point::from((
-                    pos.x.clamp(view.loc.x as f64, (view.loc.x + view.size.w) as f64 - 1.0),
-                    pos.y.clamp(view.loc.y as f64, (view.loc.y + view.size.h) as f64 - 1.0),
-                ));
-                self.pointer_moved(pos, event.time());
-            }
+            InputEvent::PointerMotion { event } => self.pointer_by(event.delta(), event.time()),
             InputEvent::PointerButton { event } => {
                 let pointer = self.seat.get_pointer().unwrap();
                 tracing::debug!(state = ?event.state(), at = ?pointer.current_location(), "pointer button");
                 let pressed = event.state() == ButtonState::Pressed;
-                let on_shell = self.shell.view != View::Ribbon || self.seam_at(pointer.current_location()).is_some();
+                let on_main = self.view().is_some_and(|v| v.to_f64().contains(pointer.current_location()));
+                let on_shell = on_main && (self.shell.view != View::Ribbon || self.seam_at(pointer.current_location()).is_some());
                 let shell = pressed && on_shell && self.greeter.is_none();
                 if event.button_code() == BTN_LEFT && (shell || self.shell_pointer) {
                     self.pointer_as_touch(event.time().micros(), event.state(), pointer.current_location());
@@ -286,6 +278,39 @@ impl Subline {
         });
     }
 
+    /// Moves the pointer across the displays as they are arranged, never off them. While it
+    /// stands in for a finger on the shell it stays on the main display.
+    pub fn pointer_by(&mut self, delta: Point<f64, Logical>, time: InputTime) {
+        let Some(view) = self.view() else { return };
+        let current = self.seat.get_pointer().unwrap().current_location();
+        let pos = if self.shell_pointer {
+            let pos = current + delta;
+            Point::from((
+                pos.x.clamp(view.loc.x as f64, (view.loc.x + view.size.w) as f64 - 1.0),
+                pos.y.clamp(view.loc.y as f64, (view.loc.y + view.size.h) as f64 - 1.0),
+            ))
+        } else {
+            let global = self.global_of(current).unwrap_or(current) + delta;
+            let Some(pos) = self.scene_of(global) else { return };
+            pos
+        };
+        self.pointer_moved(pos, time);
+    }
+
+    /// Puts the pointer at a point of the arrangement (or the nearest shown one) without the
+    /// cursor showing, as when its display goes away.
+    pub fn pointer_warp(&mut self, global: Point<f64, Logical>) {
+        let Some(pos) = self.scene_of(global) else { return };
+        let pointer = self.seat.get_pointer().unwrap();
+        if pointer.current_location() == pos {
+            return;
+        }
+        let under = if self.shell.view == View::Ribbon { self.surface_under(pos) } else { None };
+        let time = InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
+        pointer.motion(self, under, &MotionEvent { location: pos, serial: SERIAL_COUNTER.next_serial(), time });
+        pointer.frame(self);
+    }
+
     fn pointer_moved(&mut self, pos: Point<f64, Logical>, time: InputTime) {
         self.cursor.visible = true;
         if self.shell_pointer {
@@ -298,7 +323,7 @@ impl Subline {
     }
 
     fn output_position<E: AbsolutePositionEvent<I>, I: InputBackend>(&self, event: &E) -> Option<Point<f64, Logical>> {
-        let output = self.space.outputs().next()?;
+        let output = self.primary_output()?;
         let geo = self.space.output_geometry(output)?;
         Some(event.position_transformed(geo.size) + geo.loc.to_f64())
     }
@@ -344,7 +369,7 @@ impl Subline {
     }
 
     fn normalized<E: AbsolutePositionEvent<I>, I: InputBackend>(&self, event: &E) -> (f64, f64) {
-        let mode = self.space.outputs().next().and_then(|o| o.current_mode());
+        let mode = self.primary_output().and_then(|o| o.current_mode());
         match mode {
             Some(mode) if self.winit_touch => (event.x() / mode.size.w as f64, event.y() / mode.size.h as f64),
             _ => (event.x_transformed(1), event.y_transformed(1)),
@@ -352,7 +377,7 @@ impl Subline {
     }
 
     pub fn denormalized(&self, x: f64, y: f64) -> Option<Point<f64, Logical>> {
-        let output = self.space.outputs().next()?;
+        let output = self.primary_output()?;
         let geo = self.space.output_geometry(output)?;
         Some(geo.loc.to_f64() + Point::from((x * geo.size.w as f64, y * geo.size.h as f64)))
     }

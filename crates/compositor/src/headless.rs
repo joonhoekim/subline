@@ -17,42 +17,61 @@ use crate::{perf::Presented, render::CLEAR, state::Subline};
 
 const FRAME: Duration = Duration::from_millis(16);
 
-/// `size` is in physical pixels; `scale` makes the logical size smaller, as on a HiDPI panel.
-pub fn init(event_loop: &mut EventLoop<Subline>, state: &mut Subline, size: (i32, i32), scale: f64) {
+/// A display that is not there, `size` in physical pixels; `scale` makes the logical size
+/// smaller, as on a HiDPI panel. The first stands for the built-in panel.
+fn plug(state: &mut Subline, name: String, size: (i32, i32), scale: f64, builtin: bool) {
     let output = Output::new(
-        "headless".to_string(),
+        name,
         PhysicalProperties {
             size: (0, 0).into(),
             subpixel: Subpixel::Unknown,
             make: "subline".into(),
             model: "headless".into(),
-            serial_number: "0".into(),
+            serial_number: state.screens.list.len().to_string(),
         },
     );
-    let _global = output.create_global::<Subline>(&state.display_handle);
+    let global = output.create_global::<Subline>(&state.display_handle);
     let mode = Mode { size: size.into(), refresh: 60_000 };
     output.change_current_state(Some(mode), None, Some(Scale::Fractional(scale)), Some((0, 0).into()));
     output.set_preferred(mode);
-    state.space.map_output(&output, (0, 0));
-    state.relayout();
+    state.add_screen(output, builtin, Some(global));
+}
 
-    let mut canvas: Option<Option<Canvas>> = None;
+pub fn init(event_loop: &mut EventLoop<Subline>, state: &mut Subline, outputs: &[((i32, i32), Option<f64>)], scale: f64) {
+    state.headless = true;
+    state.cursor.drawn = true;
+    for (i, &(size, own_scale)) in outputs.iter().enumerate() {
+        let name = if i == 0 { "headless".to_owned() } else { format!("headless-{}", i + 1) };
+        plug(state, name, size, own_scale.unwrap_or(if i == 0 { scale } else { 1.0 }), i == 0);
+    }
+
+    let mut canvases: Vec<(Output, Option<Canvas>)> = Vec::new();
     event_loop
         .handle()
         .insert_source(Timer::from_duration(FRAME), move |_, _, state| {
             state.tick_motion();
             if state.perf.on {
-                if let Some(canvas) = canvas.get_or_insert_with(|| Canvas::new(size, scale)) {
-                    state.perf.shown(std::time::Instant::now());
-                    canvas.draw(state, scale);
+                canvases.retain(|(o, _)| state.screens.find(o).is_some());
+                for output in state.screens.list.iter().map(|s| s.output.clone()).collect::<Vec<_>>() {
+                    let i = match canvases.iter().position(|(o, _)| *o == output) {
+                        Some(i) => i,
+                        None => {
+                            canvases.push((output.clone(), Canvas::new(&output)));
+                            canvases.len() - 1
+                        }
+                    };
+                    if let Some(canvas) = &mut canvases[i].1 {
+                        state.perf_shown(&output, std::time::Instant::now());
+                        canvas.draw(state, &output);
+                    }
                 }
             } else {
-                canvas = None;
+                canvases.clear();
             }
-            for window in state.space.elements() {
-                window.send_frame(&output, state.start_time.elapsed(), Some(Duration::ZERO), |_, _| {
-                    Some(output.clone())
-                });
+            if let Some(output) = state.primary_output().cloned() {
+                for window in state.space.elements() {
+                    window.send_frame(&output, state.start_time.elapsed(), Some(Duration::ZERO), |_, _| Some(output.clone()));
+                }
             }
             state.space.refresh();
             state.popups.cleanup();
@@ -60,6 +79,31 @@ pub fn init(event_loop: &mut EventLoop<Subline>, state: &mut Subline, size: (i32
             TimeoutAction::ToDuration(FRAME)
         })
         .unwrap();
+}
+
+impl Subline {
+    /// A display plugged in, for testing what follows.
+    pub fn headless_add(&mut self, size: [i32; 2], scale: Option<f64>) -> Result<(), String> {
+        if !self.headless {
+            return Err("only headless displays can be added".into());
+        }
+        if size[0] <= 0 || size[1] <= 0 {
+            return Err(format!("bad size {}x{}", size[0], size[1]));
+        }
+        let name = (2..).map(|n| format!("headless-{n}")).find(|n| !self.screens.list.iter().any(|s| s.output.name() == *n)).unwrap();
+        plug(self, name, (size[0], size[1]), scale.unwrap_or(1.0), false);
+        Ok(())
+    }
+
+    /// A display unplugged; the main one stays.
+    pub fn headless_remove(&mut self, name: &str) -> Result<(), String> {
+        if !self.headless {
+            return Err("only headless displays can be removed".into());
+        }
+        let output = self.screens.list.iter().skip(1).map(|s| s.output.clone()).find(|o| o.name() == name).ok_or_else(|| format!("no display {name} to remove"))?;
+        self.remove_screen(&output);
+        Ok(())
+    }
 }
 
 /// Headless draws nothing, except while frames are being timed: then each frame is built and drawn
@@ -71,21 +115,25 @@ struct Canvas {
 }
 
 impl Canvas {
-    fn new(size: (i32, i32), scale: f64) -> Option<Self> {
+    fn new(output: &Output) -> Option<Self> {
+        let size = output.current_mode()?.size;
         Some(Self {
             renderer: PixmanRenderer::new().ok()?,
-            image: Image::new(FormatCode::A8R8G8B8, size.0 as usize, size.1 as usize, true).ok()?,
-            damage: OutputDamageTracker::new(size, scale, Transform::Normal),
+            image: Image::new(FormatCode::A8R8G8B8, size.w as usize, size.h as usize, true).ok()?,
+            damage: OutputDamageTracker::new(size, output.current_scale().fractional_scale(), Transform::Normal),
         })
     }
 
-    fn draw(&mut self, state: &mut Subline, scale: f64) {
+    fn draw(&mut self, state: &mut Subline, output: &Output) {
         let Ok(mut framebuffer) = self.renderer.bind(&mut self.image) else { return };
-        let elements = state.render_elements(&mut self.renderer, scale);
+        let primary = state.is_primary(output);
+        let elements = state.output_elements(&mut self.renderer, output, output.current_scale().fractional_scale());
         let rendering = std::time::Instant::now();
         let queued = self.damage.render_output(&mut self.renderer, &mut framebuffer, 0, &elements, CLEAR).is_ok_and(|r| r.damage.is_some());
         let render = rendering.elapsed();
-        state.paint.end_frame();
-        state.perf.frame(Presented { render: Some(render), submit: None, elements: elements.len(), queued });
+        if primary {
+            state.paint.end_frame();
+        }
+        state.perf_frame(output, Presented { render: Some(render), submit: None, elements: elements.len(), queued });
     }
 }
