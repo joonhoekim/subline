@@ -316,17 +316,10 @@ impl Subline {
         if self.shell_pointer {
             self.pointer_as_touch(time.micros(), ButtonState::Pressed, pos);
         }
-        let on_main = self.view().is_some_and(|v| v.to_f64().contains(pos));
-        let under = if self.shell.view == View::Ribbon || !on_main { self.surface_under(pos) } else { None };
+        let under = if self.shell.view == View::Ribbon { self.surface_under(pos) } else { None };
         let pointer = self.seat.get_pointer().unwrap();
-        let was = self.output_at(pointer.current_location());
         pointer.motion(self, under, &MotionEvent { location: pos, serial: SERIAL_COUNTER.next_serial(), time });
         pointer.frame(self);
-        if let Some(now) = self.output_at(pos)
-            && was.as_ref() != Some(&now)
-        {
-            self.focus_display(&now);
-        }
     }
 
     fn output_position<E: AbsolutePositionEvent<I>, I: InputBackend>(&self, event: &E) -> Option<Point<f64, Logical>> {

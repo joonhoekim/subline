@@ -228,7 +228,6 @@ impl Subline {
                 false
             }
             Action::ToggleDock | Action::Home | Action::Overview | Action::ControlCenter | Action::Notifications => {
-                self.focus_main();
                 self.shell_action(action);
                 false
             }

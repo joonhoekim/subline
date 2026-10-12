@@ -200,13 +200,11 @@ pub struct Ribbon<W> {
     mode: Mode,
     /// A grid cell's size as last laid out, for finding the tiles beside each other.
     cell: (i32, i32),
-    /// In grid mode, the cell the main display shows while the active one is another display's.
-    anchor: Option<usize>,
 }
 
 impl<W> Default for Ribbon<W> {
     fn default() -> Self {
-        Self { workspaces: vec![Workspace::default()], active: 0, mode: Mode::Dynamic, cell: (1600, 1000), anchor: None }
+        Self { workspaces: vec![Workspace::default()], active: 0, mode: Mode::Dynamic, cell: (1600, 1000) }
     }
 }
 
@@ -224,21 +222,6 @@ impl<W: PartialEq + Clone> Ribbon<W> {
 
     pub fn mode(&self) -> Mode {
         self.mode
-    }
-
-    /// The workspace the main display shows: the active one unless that is on another display.
-    pub fn shown(&self) -> usize {
-        self.anchor.filter(|&a| a < self.workspaces.len()).unwrap_or(self.active)
-    }
-
-    pub fn set_anchor(&mut self, anchor: Option<usize>) {
-        self.anchor = anchor.filter(|&a| a != self.active && self.grid().is_some());
-    }
-
-    /// Cell `index`'s windows and their tiles laid out on a display `width`×`height`.
-    pub fn cell_tiles(&self, index: usize, width: i32, height: i32) -> Vec<(&W, Rect)> {
-        let Some(ws) = self.workspaces.get(index) else { return Vec::new() };
-        ws.columns.iter().map(|c| &c.window).zip(ws.tile_rects(Rect { x: 0, y: 0, w: width, h: height })).collect()
     }
 
     /// Rows and columns, in grid mode.
@@ -296,7 +279,6 @@ impl<W: PartialEq + Clone> Ribbon<W> {
         if mode == self.mode {
             return;
         }
-        self.anchor = None;
         if let Mode::Grid { rows, columns } = mode {
             self.to_grid(rows, columns);
             return;
@@ -364,10 +346,6 @@ impl<W: PartialEq + Clone> Ribbon<W> {
         if let Some(window) = focused {
             self.focus_window(&window);
         }
-    }
-
-    pub fn shown_is_empty(&self) -> bool {
-        self.workspaces[self.shown()].columns.is_empty()
     }
 
     pub fn active_is_empty(&self) -> bool {
@@ -852,7 +830,7 @@ impl<W: PartialEq + Clone> Ribbon<W> {
         self.cell = (view_width, height);
         if let Some((_, columns)) = self.grid() {
             let area = self.cell_area();
-            let (ar, ac) = self.cell_of(self.shown());
+            let (ar, ac) = self.cell_of(self.active);
             return self
                 .workspaces
                 .iter()
@@ -891,7 +869,7 @@ impl<W: PartialEq + Clone> Ribbon<W> {
     /// Where the view rests: how far along its row (px) and which row. On a grid every row
     /// shares the horizontal position.
     pub fn rest(&self, view_width: i32) -> (i32, usize) {
-        let (row, column) = self.cell_of(self.shown());
+        let (row, column) = self.cell_of(self.active);
         match self.grid() {
             Some(_) => (column as i32 * view_width, row),
             None => (self.workspaces[self.active].view_x, row),

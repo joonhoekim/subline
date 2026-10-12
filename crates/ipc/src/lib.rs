@@ -221,18 +221,6 @@ pub struct ShellState {
     /// How many times an empty cell's cover has been drawn anew.
     #[serde(default)]
     pub cover_bakes: u64,
-    /// Each display, the main one first, with the cell it shows in grid mode. The active
-    /// workspace is the focused display's.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub displays: Vec<DisplayCell>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DisplayCell {
-    pub output: String,
-    pub cell: Option<usize>,
-    /// The keyboard is on it.
-    pub focused: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

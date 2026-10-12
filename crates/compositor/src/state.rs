@@ -348,7 +348,6 @@ impl Subline {
     pub fn relayout(&mut self) {
         self.request_redraw();
         self.arrange_screens();
-        self.displays_follow();
         let Some(view) = self.view() else { return };
         let (long, short) = self.recognizer.config.screen_mm;
         let (long, short) = (long.max(short), long.min(short));
@@ -357,21 +356,18 @@ impl Subline {
         // A tap anywhere on the strip is the shell's, with a millimetre to spare.
         let top_edge = self.recognizer.config.edge_mm.max(top as f64 * screen.1 / view.size.h as f64 + 1.0);
         self.recognizer.set_screen(screen, top_edge);
-        let mut placements: Vec<_> = self.ribbon.arrange(view.size.w, view.size.h, top).into_iter().map(|(w, p)| (w.clone(), p)).collect();
-        let monitors = self.monitor_tiles();
-        placements.retain(|(w, _)| !monitors.iter().any(|(m, _, _)| m == w));
+        let placements: Vec<_> = self.ribbon.arrange(view.size.w, view.size.h, top).into_iter().map(|(w, p)| (w.clone(), p)).collect();
         let active = self.ribbon.active_window().cloned();
         let ws = self.ribbon.active_workspace();
-        let shown = self.ribbon.shown();
 
         let now = Instant::now();
         let (along, row) = self.ribbon.rest(view.size.w);
         let mode = self.ribbon.mode();
         let mut moved = false;
-        if let Some((old_along, old_row, old_ws, old_mode)) = self.settled.replace((along, row, shown, mode))
+        if let Some((old_along, old_row, old_ws, old_mode)) = self.settled.replace((along, row, ws, mode))
             && old_mode == mode
         {
-            moved = old_ws != shown;
+            moved = old_ws != ws;
             let omega = self.recognizer.config.spring_omega;
             // Another ribbon's scroll is not a horizontal move; a grid's rows share theirs.
             if old_row == row || self.ribbon.grid().is_some() {
@@ -394,25 +390,11 @@ impl Subline {
             "relayout"
         );
 
-        let mut dialogs = self.dialog_placements(&placements, view, offset);
-        let on_monitors: Vec<(Window, crate::ribbon::Placement)> = monitors
-            .iter()
-            .map(|(w, t, v)| (w.clone(), crate::ribbon::Placement { x: v.loc.x - view.loc.x + t.x, y: v.loc.y - view.loc.y + t.y, width: t.w, height: t.h, scrolls: false, cell: *t }))
-            .collect();
-        let mut views: Vec<Rectangle<i32, Logical>> = monitors.iter().map(|(_, _, v)| *v).collect();
-        views.dedup();
-        for monitor in views {
-            let tiles: Vec<_> = monitors
-                .iter()
-                .filter(|(_, _, v)| *v == monitor)
-                .map(|(w, t, _)| (w.clone(), crate::ribbon::Placement { x: t.x, y: t.y, width: t.w, height: t.h, scrolls: false, cell: *t }))
-                .collect();
-            dialogs.extend(self.dialog_placements(&tiles, monitor, Point::default()));
-        }
+        let dialogs = self.dialog_placements(&placements, view, offset);
         self.cells = placements.iter().map(|(w, p)| (w.clone(), place(p.cell, view.loc + slid(p, offset)))).collect();
         self.grid_cells = match self.ribbon.grid() {
             Some((rows, columns)) => {
-                let (ar, ac) = self.ribbon.cell_of(shown);
+                let (ar, ac) = self.ribbon.cell_of(ws);
                 let size = (view.size.w, view.size.h - top);
                 (0..rows * columns)
                     .map(|i| {
@@ -427,17 +409,14 @@ impl Subline {
         let stale: Vec<_> = self
             .space
             .elements()
-            .filter(|e| !placements.iter().chain(&on_monitors).any(|(w, _)| w == *e) && !dialogs.iter().any(|(d, _)| d == *e))
+            .filter(|e| !placements.iter().any(|(w, _)| w == *e) && !dialogs.iter().any(|(d, _)| d == *e))
             .cloned()
             .collect();
         for window in stale {
             self.space.unmap_elem(&window);
         }
 
-        // Windows tell their scale apart only while there are several displays, and once after.
-        let several = self.screens.list.len() > 1;
-        let rescale = std::mem::replace(&mut self.screens.several, several) || several;
-        for (window, p, on_main) in placements.iter().map(|(w, p)| (w, p, true)).chain(on_monitors.iter().map(|(w, p)| (w, p, false))) {
+        for (window, p) in &placements {
             let toplevel = window.toplevel().unwrap();
             let is_active = Some(window) == active.as_ref();
             toplevel.with_pending_state(|state| {
@@ -459,12 +438,7 @@ impl Subline {
             if toplevel.is_initial_configure_sent() {
                 toplevel.send_pending_configure();
             }
-            let shift = if on_main { slid(p, offset) } else { Point::default() };
-            self.space.map_element(window.clone(), view.loc + shift + Point::from((p.x, p.y)), false);
-            if rescale && let Some(output) = self.output_of(window).or_else(|| self.primary_output().cloned()) {
-                let scale = output.current_scale().fractional_scale();
-                window.with_surfaces(|_, states| smithay::wayland::fractional_scale::with_fractional_scale(states, |f| f.set_preferred_scale(scale)));
-            }
+            self.space.map_element(window.clone(), view.loc + slid(p, offset) + Point::from((p.x, p.y)), false);
         }
 
         for window in self.ribbon.maximized_windows().cloned().collect::<Vec<_>>() {
@@ -547,9 +521,7 @@ impl Subline {
                 let x = (p.x + (p.width - size.w) / 2).clamp(0, (view.size.w - size.w).max(0));
                 let mut y = (p.y + (p.height - size.h) / 2).clamp(0, (view.size.h - size.h).max(0));
                 // Above the keyboard while it is up, so a dialog's own fields stay in sight.
-                if let Some((_, keys)) = self.osk_rect()
-                    && self.view() == Some(view)
-                {
+                if let Some((_, keys)) = self.osk_rect() {
                     y = y.min(keys.loc.y - view.loc.y - offset.y - size.h - 8).max(-offset.y);
                 }
                 Some((dialog.clone(), view.loc + slid(p, offset) + Point::from((x, y)) - dialog.geometry().loc))
