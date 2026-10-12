@@ -346,14 +346,14 @@ impl Subline {
                 continue;
             }
             if target.enabled {
-                self.remove_output(&output);
+                self.remove_output(&output, true);
                 kept.push(output);
                 continue;
             }
             match backend.as_mut() {
                 Some(b) => {
                     tracing::info!(name = head.name, "display off");
-                    self.remove_output(&output);
+                    self.remove_output(&output, true);
                     b.disable(self, &head.name);
                 }
                 None => errors.push(format!("{}: cannot be turned off here", head.name)),

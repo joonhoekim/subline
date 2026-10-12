@@ -509,7 +509,8 @@ impl Subline {
         }
         for (i, grid) in shows {
             let grid = grid.unwrap_or_else(|| {
-                let g = self.grid_unused();
+                let parked = (0..self.grids.len()).find(|&g| !self.grid_exists(g) && self.screen_of_grid(g).is_none_or(|s| s == i));
+                let g = parked.unwrap_or_else(|| self.grid_unused());
                 self.make_grid(g, i);
                 g
             });
@@ -547,10 +548,13 @@ impl Subline {
     }
 
     /// A display that went. Its grids go, as they are, to the display with the keyboard (or the
-    /// main one) and come back when it does. A pointer that was on it comes back to the nearest
+    /// main one) and come back when it does. Turned off (or made a mirror) with the keyboard on
+    /// it, the grid it showed stays in sight on the display taking it, and the keyboard goes
+    /// along. A pointer that was on it comes back to the nearest
     /// place that is still shown, and the keyboard to the panel.
-    pub fn remove_screen(&mut self, output: &Output) {
+    pub fn remove_screen(&mut self, output: &Output, turned_off: bool) {
         let Some(i) = self.screens.list.iter().position(|s| &s.output == output) else { return };
+        let focused = turned_off && self.keyboard_index() == Some(i);
         if self.current_index() == Some(i) && self.screens.list.len() > 1 {
             let to = if i == 0 { 1 } else { 0 };
             self.switch_to(to);
@@ -565,6 +569,14 @@ impl Subline {
         self.space.unmap_output(output);
         tracing::info!(name = output.name(), grid, "display removed");
         self.grids_settle(&[]);
+        if focused && let Some(to) = self.owner_of_grid(grid) {
+            let key = screen_key(&self.screens.list[to].output);
+            let shown = self.grid_of_screen(to);
+            self.screens.remembered.retain(|(k, _)| *k != key);
+            self.screens.remembered.push((key, shown));
+            self.grids_settle(&[(to, grid)]);
+            self.focus_display(to);
+        }
         if let Some(pointer) = pointer {
             self.pointer_warp(pointer);
         }
@@ -598,9 +610,9 @@ impl Subline {
     }
 
     /// A display gone or turned off, whether it had a place or mirrored.
-    pub fn remove_output(&mut self, output: &Output) {
+    pub fn remove_output(&mut self, output: &Output, turned_off: bool) {
         if self.remove_mirror(output).is_none() {
-            self.remove_screen(output);
+            self.remove_screen(output, turned_off);
         }
     }
 

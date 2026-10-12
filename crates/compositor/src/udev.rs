@@ -325,7 +325,7 @@ fn scan(b: &Rc<RefCell<Backend>>, state: &mut Subline) {
     };
     let changed = !removed.is_empty() || !added.is_empty();
     for output in gone {
-        state.remove_output(&output);
+        state.remove_output(&output, false);
     }
     for name in removed {
         state.head_removed(&name);

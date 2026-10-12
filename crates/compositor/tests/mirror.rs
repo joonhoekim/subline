@@ -113,7 +113,7 @@ fn its_grids_go_like_unplugging_and_come_back() {
     assert_eq!(owners(&compositor), [(1, "headless".into()), (2, "headless-2".into())]);
 
     set(&compositor, vec![mirror("headless-2", "headless")]).unwrap();
-    assert_eq!(owners(&compositor), [(1, "headless".into()), (2, "headless".into())], "its grid waits on the panel");
+    assert_eq!(owners(&compositor), [(2, "headless".into())], "its grid stays in sight on the panel; the panel's empty one goes");
     let file = remembered(&compositor);
     assert!(file.contains("mirror = \"subline|headless|0\""), "{file}");
 
@@ -157,10 +157,16 @@ fn the_monitor_alone_when_the_panel_is_off() {
     assert!(info(&outputs, "headless-2").primary, "the monitor is the main display");
     assert_eq!(placed(&compositor), ["headless-2"]);
     assert!(owners(&compositor).iter().all(|(_, d)| d == "headless-2"), "the panel's grid went to the monitor");
-    compositor.send(Request::Grid(1));
-    assert_eq!(compositor.focused_app().as_deref(), Some("test.a"), "its windows a grid away");
+    let state = compositor.state();
+    assert_eq!(state.displays.iter().map(|d| d.grid).collect::<Vec<_>>(), [0], "the panel's grid stays in sight on the monitor");
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.a"), "and the keyboard with it");
     let file = remembered(&compositor);
     assert!(file.contains("enabled = false"), "{file}");
+
+    set(&compositor, vec![OutputChange { name: "headless".into(), enabled: Some(true), ..Default::default() }]).unwrap();
+    let grids: Vec<usize> = compositor.state().displays.iter().map(|d| d.grid).collect();
+    assert_eq!(grids, [0, 1], "back on, the panel takes its grid back and the monitor shows its own");
+    set(&compositor, vec![OutputChange { name: "headless".into(), enabled: Some(false), ..Default::default() }]).unwrap();
 
     compositor.send(Request::OutputRemove { name: "headless-2".into() });
     assert_eq!(placed(&compositor), ["headless"], "unplugged, the panel comes on");

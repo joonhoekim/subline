@@ -148,7 +148,7 @@ impl Subline {
             return Err(format!("no display {name} to remove"));
         }
         if let Some(output) = self.screens.named(name) {
-            self.remove_output(&output);
+            self.remove_output(&output, false);
         }
         self.head_removed(name);
         self.outputs_plugged()
