@@ -575,3 +575,120 @@ fn the_dock_fades_out_while_the_cells_move_and_back_in_in_place() {
     compositor.wait_still();
     assert_eq!((at(&compositor), fade()), ((4, View::Home), 1000));
 }
+
+fn sizes(compositor: &Compositor) -> Vec<(usize, Option<[usize; 2]>)> {
+    compositor.state().grids.into_iter().map(|g| (g.number, g.size)).collect()
+}
+
+#[test]
+fn a_grid_has_its_own_size_and_the_keys_keep_to_it() {
+    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[workspaces]\nsize_2 = \"5x1\"\n");
+    let _a = open(&compositor, "test.a", RED.0);
+    compositor.send(Request::Grid(2));
+    compositor.wait_still();
+    let state = compositor.state();
+    assert_eq!((state.grid_index, state.workspaces.len(), state.active_workspace), (1, 5, 2), "five in a row, on the middle one");
+    assert_eq!(sizes(&compositor), [(1, Some([3, 3])), (2, Some([1, 5]))]);
+    compositor.action(Action::FocusWorkspaceDown);
+    assert_eq!(at(&compositor), (2, View::Home), "one row: nothing below");
+    for _ in 0..3 {
+        compositor.action(Action::FocusColumnRight);
+    }
+    assert_eq!(at(&compositor), (4, View::Home), "the row's end");
+    compositor.send(Request::Grid(1));
+    compositor.wait_still();
+    let state = compositor.state();
+    assert_eq!((state.workspaces.len(), state.active_workspace, state.view), (9, 4, View::Ribbon), "grid 1 as it was");
+}
+
+#[test]
+fn a_grids_size_changes_around_its_middle() {
+    let config = |size: &str| format!("version = 1\n[workspaces]\n{size}");
+    let compositor = Compositor::start_configured("1520x952", 0, &config("size_2 = \"5x5\"\n"));
+    let _a = open(&compositor, "test.a", RED.0);
+    compositor.send(Request::Grid(2));
+    let _b = open(&compositor, "test.b", BLUE.0);
+    compositor.send(Request::Workspace(1));
+    let _c = open(&compositor, "test.c", GREEN.0);
+    compositor.send(Request::Workspace(9));
+    let _d = open(&compositor, "test.d", 0xff808080);
+    assert_eq!((apps(&compositor, 12), apps(&compositor, 0), apps(&compositor, 8)), (vec!["test.b".to_owned()], vec!["test.c".to_owned()], vec!["test.d".to_owned()]));
+
+    compositor.configure(&config("size_2 = \"3x3\"\n"));
+    wait_for("three by three", || (compositor.state().workspaces.len() == 9).then_some(()));
+    assert_eq!(apps(&compositor, 4), ["test.b"], "the middle stays the middle");
+    assert_eq!(apps(&compositor, 0), ["test.c"], "a corner past the edge goes to the nearest cell");
+    assert_eq!(apps(&compositor, 2), ["test.d"], "the cell beside the middle's corner keeps its place to it");
+    assert_eq!(compositor.active_workspace(), 2, "the current cell goes with it");
+    assert_eq!(sizes(&compositor), [(1, Some([3, 3])), (2, Some([3, 3]))]);
+
+    compositor.configure(&config("count = 1\nsize_2 = \"5x5\"\n"));
+    wait_for("five by five", || (compositor.state().workspaces.len() == 25).then_some(()));
+    assert_eq!((apps(&compositor, 12), apps(&compositor, 8)), (vec!["test.b".to_owned()], vec!["test.d".to_owned()]));
+    assert_eq!(sizes(&compositor), [(1, Some([1, 3])), (2, Some([5, 5]))], "grid 1 follows the shared size alone");
+    compositor.send(Request::Grid(1));
+    assert_eq!(apps(&compositor, 1), ["test.a"], "grid 1's middle row is its only one");
+}
+
+#[test]
+fn the_whole_view_lays_out_a_grid_by_its_own_size() {
+    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[overview]\nzoom = 0.22\n[workspaces]\nsize_1 = \"5x1\"\n");
+    assert_eq!(compositor.state().workspaces.len(), 5);
+    compositor.send(Request::Workspace(1));
+    let _a = open(&compositor, "test.a", RED.0);
+    compositor.send(Request::Workspace(3));
+    let _b = open(&compositor, "test.b", BLUE.0);
+    compositor.send(Request::Workspace(5));
+    let _c = open(&compositor, "test.c", GREEN.0);
+    compositor.send(Request::Workspace(3));
+    compositor.wait_still();
+    compositor.action(Action::Overview);
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    assert_eq!(level(&compositor), (View::Overview, true));
+    let shot = compositor.screenshot();
+    let (a, b, c) = (bounds(&shot, RED.1).unwrap(), bounds(&shot, BLUE.1).unwrap(), bounds(&shot, GREEN.1).unwrap());
+    assert!(a.1 == b.1 && b.1 == c.1, "one row: {a:?} {b:?} {c:?}");
+    assert!(a.2 < b.0 && b.2 < c.0, "left to right: {a:?} {b:?} {c:?}");
+    assert_eq!(b.0 - a.0, c.0 - b.0, "evenly");
+    assert!(a.0 > 0 && c.2 < 1518, "all in sight: {a:?} {c:?}");
+}
+
+#[test]
+fn a_restored_grid_comes_back_to_its_own_size() {
+    let dir = std::env::temp_dir().join(format!("subline-grid-session-sizes-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("subline")).unwrap();
+    fs::create_dir_all(dir.join("applications")).unwrap();
+    let cell = |app: &str| format!(r#"{{"active":0,"columns":[{{"app_id":"{app}","width":"full"}}],"tiles":"leaf"}}"#);
+    let empty = r#"{"active":0,"columns":[]}"#.to_owned();
+    let first: Vec<String> = (0..9).map(|i| if i == 4 { cell("test.a") } else { empty.clone() }).collect();
+    let second: Vec<String> = (0..5).map(|i| if i == 4 { cell("test.b") } else { empty.clone() }).collect();
+    let saved = format!(
+        r#"{{"grids":[{{"active":4,"workspaces":[{}],"display":""}},{{"active":4,"workspaces":[{}],"display":"","size":[1,5]}}],"grid":[3,3],"widths":{{}}}}"#,
+        first.join(","),
+        second.join(",")
+    );
+    fs::write(dir.join("subline/session.json"), saved).unwrap();
+    for app in ["a", "b"] {
+        fs::write(dir.join(format!("applications/test.{app}.desktop")), "[Desktop Entry]\nType=Application\nName=T\nExec=true\n").unwrap();
+    }
+    fs::write(dir.join("subline/config.toml"), "version = 1\n[workspaces]\nsize_2 = \"5x1\"\n").unwrap();
+    let compositor = Compositor::start_with("1520x952", 0, &["--session"], &[("XDG_STATE_HOME", &dir), ("XDG_DATA_HOME", &dir), ("XDG_CONFIG_HOME", &dir)]);
+    let _windows: Vec<TestWindow> = ["a", "b"]
+        .iter()
+        .map(|app| {
+            let w = TestWindow::open(&compositor.wayland, &format!("test.{app}"), 0xff303030);
+            wait_for("drawn", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+            w
+        })
+        .collect();
+    wait_for("b in grid 2", || compositor.state().grids.iter().find(|g| g.number == 2)?.windows.first().copied());
+    compositor.send(Request::Grid(2));
+    assert_eq!(compositor.state().workspaces.len(), 5);
+    assert_eq!(apps(&compositor, 4), ["test.b"], "the row's last cell, as saved");
+    let saved = || fs::read_to_string(dir.join("subline/session.json")).ok();
+    wait_for("each grid's size saved", || saved()?.contains("\"size\": [\n        1,\n        5\n      ]").then_some(()));
+    drop(compositor);
+    let _ = fs::remove_dir_all(&dir);
+}
