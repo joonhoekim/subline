@@ -118,9 +118,9 @@ pub static PAGES: &[Page] = &[
         id: "workspaces",
         title: "워크스페이스",
         icon: "view-grid-symbolic",
-        words: "워크스페이스 이름 세션 로그인 복원 고정 쌓기 개수 기본 시작",
+        words: "워크스페이스 이름 세션 로그인 복원 격자 칸 줄 고정 쌓기 개수 기본 시작",
         groups: &[
-            Group { title: "", keys: &["workspaces.mode", "workspaces.count", "workspaces.default"] },
+            Group { title: "", keys: &["workspaces.mode", "workspaces.count", "workspaces.columns", "workspaces.default", "workspaces.default_column"] },
             Group { title: "로그인할 때", keys: &["workspaces.start", "session.restore"] },
         ],
         extra: Extra::Workspaces,

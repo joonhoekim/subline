@@ -13,6 +13,7 @@ use crate::{file::Shared, pages::Group};
 /// Words for a knob's choice values, where the value itself says little.
 pub fn choice_label<'a>(key: &str, value: &'a str) -> &'a str {
     match (key, value) {
+        ("workspaces.mode", "grid") => "격자",
         ("workspaces.mode", "fixed") => "고정",
         ("workspaces.mode", "dynamic") => "아래로 쌓기",
         ("workspaces.start", "default") => "기본 워크스페이스",
@@ -133,7 +134,7 @@ pub fn touch_spin(spin: &gtk::SpinButton) {
     text.add_controller(focus);
 }
 
-const NOT_STACKED: &str = "아래로 쌓기에서는 쓰지 않는다. 방식을 '고정'으로 바꾸면 고를 수 있다";
+const NOT_STACKED: &str = "아래로 쌓기에서는 쓰지 않는다. 방식을 '격자'나 '고정'으로 바꾸면 고를 수 있다";
 
 /// Knobs other settings decide for or leave unused: (knob, when, what the row says then).
 const RULED: &[(&str, fn(&Settings) -> bool, &str)] = &[
@@ -215,8 +216,10 @@ pub fn row(knob: &'static Knob, file: &Shared) -> adw::ActionRow {
                 reset.connect_clicked(move |_| file.set(knob.key, None));
             }
             file.listen(move |settings| {
-                if knob.key == "workspaces.default" {
-                    spin.set_range(min, settings.number("workspaces.count"));
+                match knob.key {
+                    "workspaces.default" => spin.set_range(min, settings.number("workspaces.count")),
+                    "workspaces.default_column" => spin.set_range(min, settings.number("workspaces.columns")),
+                    _ => {}
                 }
                 let value = value_of(settings);
                 set_reset(value);
@@ -329,6 +332,7 @@ mod tests {
         assert_eq!(value_text(k("workspaces.count"), Value::Number(3.0)), "3개");
         assert_eq!(value_text(k("workspaces.start"), Value::Choice("default")), "기본 워크스페이스");
         assert_eq!(value_text(k("keys.preset"), Value::Choice("default")), "subline 기본");
+        assert_eq!(value_text(k("workspaces.mode"), Value::Choice("grid")), "격자");
         for key in ["workspaces.mode", "workspaces.start"] {
             let Kind::Choice(choices) = k(key).kind else { panic!() };
             for c in choices {
