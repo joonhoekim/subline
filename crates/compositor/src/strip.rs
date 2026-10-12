@@ -242,6 +242,19 @@ impl Subline {
         }
     }
 
+    /// A click on the strip does what a tap at the top edge there does: home, a window, the
+    /// notifications or the control center, on this display.
+    pub fn strip_click(&mut self, pos: Point<f64, Logical>) -> bool {
+        let Some(view) = self.view().map(|v| v.to_f64()) else { return false };
+        if !view.contains(pos) || pos.y >= view.loc.y + STRIP_H as f64 {
+            return false;
+        }
+        let zone = self.top_zone_at((pos.x - view.loc.x) / view.size.w);
+        self.shell.top_zone = Some(zone);
+        self.edge_outcome(subline_gesture::EdgeOutcome::Tap);
+        true
+    }
+
     /// Within half a gap.
     pub fn strip_window_at(&mut self, x: f64) -> Option<Window> {
         let layout = self.strip_layout_now()?;

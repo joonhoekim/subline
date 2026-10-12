@@ -27,6 +27,9 @@ smithay::backend::renderer::element::render_elements! {
     Baked = TextureRenderElement<<R as smithay::backend::renderer::RendererSuper>::TextureId>,
 }
 
+/// A display's elements, moved from its view in the space to its own origin.
+pub type OutputElement<R> = smithay::backend::renderer::element::utils::RelocateRenderElement<ShellElement<R>>;
+
 pub const CLEAR: [f32; 4] = [0.05, 0.05, 0.05, 1.0];
 const SHELL_BACKDROP: [f32; 4] = [0.11, 0.12, 0.14, 1.0];
 
@@ -123,11 +126,12 @@ impl Subline {
             let parts: Vec<String> = laps.spent.iter().filter(|(_, d)| d.as_micros() > 500).map(|(n, d)| format!("{n}={}us", d.as_micros())).collect();
             tracing::debug!(parts = parts.join(" "), "slow build");
         }
-        if self.perf.on {
+        let panel = self.on_main();
+        if self.perf.on && panel {
             let now = self.bake_counts();
             self.perf.built(build, laps.spent, std::array::from_fn(|i| now[i] != bakes[i]));
         }
-        if self.perf.overlay {
+        if self.perf.overlay && panel {
             let overlay = self.perf_overlay(renderer, &elements, scale);
             elements.splice(0..0, overlay);
         }
@@ -142,7 +146,11 @@ impl Subline {
         let Some(view) = self.view() else {
             return Vec::new();
         };
+        let (main, keyboard) = (self.on_main(), self.on_keyboard());
         if self.greeter.is_some() {
+            if !main {
+                return self.cursor_elements(renderer, scale, view);
+            }
             let mut elements = self.osk_elements(renderer, scale);
             laps.lap("osk");
             elements.extend(self.greeter_elements(renderer, scale));
@@ -150,20 +158,28 @@ impl Subline {
             return elements;
         }
         let mut elements = self.cursor_elements(renderer, scale, view);
-        elements.extend(self.osd_elements(renderer, scale));
+        if keyboard {
+            elements.extend(self.osd_elements(renderer, scale));
+        }
         laps.lap("cursor+osd");
         elements.extend(self.strip_elements(renderer, scale));
         laps.lap("strip");
-        elements.extend(self.banner_elements(renderer, scale));
-        elements.extend(self.launch_elements(renderer, scale));
-        elements.extend(self.indicator_elements(scale).into_iter().map(ShellElement::Solid));
+        if keyboard {
+            elements.extend(self.banner_elements(renderer, scale));
+            elements.extend(self.launch_elements(renderer, scale));
+            elements.extend(self.indicator_elements(scale).into_iter().map(ShellElement::Solid));
+        }
         laps.lap("banner+launch+indicator");
-        elements.extend(self.osk_elements(renderer, scale));
+        if self.on_osk_display() {
+            elements.extend(self.osk_elements(renderer, scale));
+        }
         laps.lap("osk");
         elements.extend(self.dock_elements(renderer, scale));
         laps.lap("dock");
-        elements.extend(self.handle_element(scale).map(ShellElement::Solid));
-        elements.extend(self.keyboard_hint_element(scale).map(ShellElement::Solid));
+        if self.on_touch_display() {
+            elements.extend(self.handle_element(scale).map(ShellElement::Solid));
+            elements.extend(self.keyboard_hint_element(scale).map(ShellElement::Solid));
+        }
         elements.extend(self.home_elements(renderer, scale));
         laps.lap("home");
         elements.extend(self.cover_elements(renderer, scale));
@@ -176,7 +192,7 @@ impl Subline {
         let (zoom, alpha) = (self.camera.zoom(now), self.camera.presence(now) as f32);
         let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
         let scale = Scale::from(scale);
-        let windows: Vec<_> = self.space.elements().rev().cloned().collect();
+        let windows: Vec<_> = self.space.elements().rev().filter(|w| self.laid_out_here(w)).cloned().collect();
         let over_windows = elements.len();
         let mut line = Vec::new();
         let mut highlight = std::time::Duration::ZERO;

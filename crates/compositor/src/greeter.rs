@@ -158,7 +158,7 @@ impl Subline {
     }
 
     fn greeter_layout(&self) -> Option<Layout> {
-        let view = self.view()?;
+        let view = self.main_view()?;
         let w = CARD_W.min(view.size.w - 2 * PAD);
         let h = 2 * PAD + 4 * ROW_H + 3 * GAP;
         let floor = self.osk_rect().map_or(view.loc.y + view.size.h, |(_, r)| r.loc.y) - PAD;
@@ -171,7 +171,7 @@ impl Subline {
     }
 
     fn picker_panel(&self) -> Option<(Rectangle<i32, Logical>, usize, f64)> {
-        let (view, layout, greeter) = (self.view()?, self.greeter_layout()?, self.greeter.as_ref()?);
+        let (view, layout, greeter) = (self.main_view()?, self.greeter_layout()?, self.greeter.as_ref()?);
         let picker = greeter.picker?;
         let (row, count) = if picker.sessions { (layout.session, greeter.sessions.len()) } else { (layout.user, greeter.users.len()) };
         let floor = self.osk_rect().map_or(view.loc.y + view.size.h, |(_, r)| r.loc.y) - PAD;
@@ -329,7 +329,7 @@ impl Subline {
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
-        let (Some(view), Some(layout)) = (self.view(), self.greeter_layout()) else {
+        let (Some(view), Some(layout)) = (self.main_view(), self.greeter_layout()) else {
             return Vec::new();
         };
         let shown = self.field.as_ref().map(Field::shown).unwrap_or_default();

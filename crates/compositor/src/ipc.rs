@@ -131,6 +131,15 @@ impl Subline {
                 self.perform_bound(crate::action::Bound::Workspace(n));
                 Ok(Response::Handled)
             }
+            Request::Grid(0) | Request::SendToGrid(0) => Err("grids count from 1".into()),
+            Request::Grid(n) => {
+                self.perform_bound(crate::action::Bound::Grid(n));
+                Ok(Response::Handled)
+            }
+            Request::SendToGrid(n) => {
+                self.perform_bound(crate::action::Bound::SendToGrid(n));
+                Ok(Response::Handled)
+            }
             Request::Screenshot { path, output } => self.screenshot(&path, output.as_deref()).map(|()| Response::Handled),
             Request::Outputs => Ok(Response::Outputs(self.outputs_state())),
             Request::OutputAdd { size, scale } => self.headless_add(size, scale).map(|()| Response::Outputs(self.outputs_state())),
@@ -192,6 +201,9 @@ impl Subline {
             home_bakes: self.home.bakes,
             empty: self.empty_state().map(str::to_owned),
             cover_bakes: self.empty.bakes,
+            grid_index: self.grid,
+            grids: self.grids_state(),
+            displays: self.displays_state(),
         }
     }
 

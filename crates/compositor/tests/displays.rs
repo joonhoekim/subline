@@ -3,9 +3,7 @@ mod common;
 use std::sync::atomic::Ordering;
 
 use common::{Compositor, client::TestWindow, wait_for};
-use subline_ipc::{PerfCommand, Request, Response, Socket};
-
-const BACKDROP: [u8; 3] = [28, 30, 35];
+use subline_ipc::{Action, PerfCommand, Request, Response, Socket, View};
 
 fn open(compositor: &Compositor, app: &str) -> TestWindow {
     let w = TestWindow::open(&compositor.wayland, app, 0xff808080);
@@ -14,9 +12,31 @@ fn open(compositor: &Compositor, app: &str) -> TestWindow {
     w
 }
 
-/// Pixels in the box at `(x, y)` that are not the plain backdrop.
-fn drawn_near(shot: &common::Shot, (x, y): (usize, usize)) -> usize {
-    (y..(y + 32).min(shot.height)).flat_map(|y| (x..(x + 32).min(shot.width)).map(move |x| (x, y))).filter(|&p| shot.pixel(p) != BACKDROP).count()
+/// Each cell's windows and tiles, and the active cell, of the focused display's grid.
+fn cells(compositor: &Compositor) -> (Vec<Vec<(u64, Option<[i32; 4]>)>>, usize) {
+    let state = compositor.state();
+    (state.workspaces.iter().map(|w| w.columns.iter().map(|c| (c.window.id, c.tile)).collect()).collect(), state.active_workspace)
+}
+
+/// Each display's grid, and which has the keyboard.
+fn displays(compositor: &Compositor) -> (Vec<usize>, usize) {
+    let displays = compositor.state().displays;
+    (displays.iter().map(|d| d.grid).collect(), displays.iter().position(|d| d.focused).unwrap())
+}
+
+/// Each grid's windows.
+fn grids(compositor: &Compositor) -> Vec<Vec<u64>> {
+    compositor.state().grids.into_iter().map(|g| g.windows).collect()
+}
+
+fn id_of(compositor: &Compositor, app: &str) -> u64 {
+    let state = compositor.state();
+    state.workspaces.iter().flat_map(|w| &w.columns).find(|c| c.window.app_id.as_deref() == Some(app)).unwrap().window.id
+}
+
+/// Pixels that differ between two shots in the box at `(x, y)`.
+fn changed_near(a: &common::Shot, b: &common::Shot, (x, y): (usize, usize)) -> usize {
+    (y..(y + 32).min(a.height)).flat_map(|y| (x..(x + 32).min(a.width)).map(move |x| (x, y))).filter(|&p| a.pixel(p) != b.pixel(p)).count()
 }
 
 #[test]
@@ -34,8 +54,7 @@ fn a_monitor_lies_right_of_the_panel_and_draws_its_own() {
     let monitor = compositor.screenshot_of(Some("headless-2"));
     assert_eq!((main.width, main.height), (1520, 952));
     assert_eq!((monitor.width, monitor.height), (1280, 720));
-    assert_eq!(monitor.pixel((640, 360)), BACKDROP, "an empty monitor shows the backdrop");
-    assert_ne!(main.pixel((760, 10)), BACKDROP, "the panel still has its strip");
+    assert_eq!(monitor.pixel((640, 10)), main.pixel((760, 10)), "the monitor has a strip of its own");
 }
 
 #[test]
@@ -47,11 +66,14 @@ fn the_pointer_crosses_and_stays_on_the_displays() {
     };
     compositor.pointer_by(100.0, 100.0);
     assert_eq!(at(&compositor), ([100.0, 100.0], Some("headless".into())));
+    compositor.wait_still();
+    let without = compositor.screenshot_of(Some("headless-2"));
 
     compositor.pointer_by(2000.0, 200.0);
     assert_eq!(at(&compositor), ([2100.0, 300.0], Some("headless-2".into())));
-    let monitor = compositor.screenshot_of(Some("headless-2"));
-    assert!(drawn_near(&monitor, (580, 300)) > 0, "the cursor is drawn where the pointer is");
+    compositor.wait_still();
+    let with = compositor.screenshot_of(Some("headless-2"));
+    assert!(changed_near(&without, &with, (580, 300)) > 0, "the cursor is drawn where the pointer is");
 
     compositor.pointer_by(5000.0, 0.0);
     assert_eq!(at(&compositor).0, [2799.0, 300.0], "not past the right edge");
@@ -59,7 +81,8 @@ fn the_pointer_crosses_and_stays_on_the_displays() {
     assert_eq!(at(&compositor).0, [2799.0, 719.0], "the monitor is shorter than the panel");
     compositor.pointer_by(-2000.0, 100.0);
     assert_eq!(at(&compositor), ([799.0, 819.0], Some("headless".into())), "back on the panel, which goes further down");
-    assert_eq!(drawn_near(&compositor.screenshot_of(Some("headless-2")), (580, 300)), 0, "no cursor left behind");
+    compositor.wait_still();
+    assert_eq!(changed_near(&without, &compositor.screenshot_of(Some("headless-2")), (580, 300)), 0, "no cursor left behind");
     compositor.pointer_by(-5000.0, -5000.0);
     assert_eq!(at(&compositor).0, [0.0, 0.0]);
 }
@@ -82,7 +105,7 @@ fn plugging_and_unplugging_moves_no_window() {
     let _a = open(&compositor, "test.a");
     let _b = open(&compositor, "test.b");
     compositor.wait_still();
-    let before = compositor.state();
+    let cells_before = cells(&compositor);
     let main = compositor.screenshot();
 
     let outputs = match compositor.send(Request::OutputAdd { size: [2560, 1440], scale: Some(1.5) }) {
@@ -91,7 +114,7 @@ fn plugging_and_unplugging_moves_no_window() {
     };
     assert_eq!(outputs.outputs[1].logical, [1520, 0, 1707, 960], "logical size at its scale, right of the panel");
     compositor.wait_still();
-    assert_eq!(compositor.state(), before);
+    assert_eq!(cells(&compositor), cells_before);
     let with = compositor.screenshot();
     assert!((0..952).step_by(50).all(|y| (0..1520).step_by(50).all(|x| with.pixel((x, y)) == main.pixel((x, y)))), "the panel looks the same");
 
@@ -99,7 +122,7 @@ fn plugging_and_unplugging_moves_no_window() {
     assert_eq!(compositor.outputs().pointer_output.as_deref(), Some("headless-2"));
     compositor.send(Request::OutputRemove { name: "headless-2".into() });
     compositor.wait_still();
-    assert_eq!(compositor.state(), before);
+    assert_eq!(cells(&compositor), cells_before);
     let outputs = compositor.outputs();
     assert_eq!(outputs.outputs.len(), 1);
     assert_eq!((outputs.pointer, outputs.pointer_output.as_deref()), ([1519.0, 500.0], Some("headless")), "the pointer comes back to the nearest place");
@@ -109,7 +132,7 @@ fn plugging_and_unplugging_moves_no_window() {
 
     compositor.send(Request::OutputAdd { size: [1280, 720], scale: None });
     assert_eq!(compositor.outputs().outputs[1].name, "headless-2", "the name comes back");
-    assert_eq!(compositor.state(), before);
+    assert_eq!(cells(&compositor), cells_before);
 }
 
 #[test]
@@ -125,4 +148,143 @@ fn frames_are_timed_per_display() {
     assert_eq!(status.outputs[0].frames, status.frames, "the summary is the panel's");
     assert_eq!(status.outputs[1].name, "headless-2");
     assert!(status.outputs[1].render.is_some());
+}
+
+#[test]
+fn one_display_switches_between_grids() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    assert_eq!(compositor.state().grids.len(), 3, "three grids by default");
+    let a = open(&compositor, "test.a");
+    let a_id = id_of(&compositor, "test.a");
+
+    compositor.send(Request::Grid(2));
+    compositor.wait_still();
+    let state = compositor.state();
+    assert_eq!((state.grid_index, state.active_workspace), (1, 4), "grid 2 starts on its middle cell");
+    assert_eq!(state.view, View::Home, "nothing open there");
+    assert_eq!(state.focused_window, None);
+    let b = open(&compositor, "test.b");
+    let b_id = id_of(&compositor, "test.b");
+    assert_eq!(grids(&compositor), vec![vec![a_id], vec![b_id], vec![]]);
+
+    compositor.send(Request::Grid(1));
+    compositor.wait_still();
+    let state = compositor.state();
+    assert_eq!((state.grid_index, state.active_workspace, state.view), (0, 4, View::Ribbon), "grid 1 as it was left");
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
+    wait_for("a drawn", || (compositor.screenshot().pixel((760, 500)) == [128, 128, 128]).then_some(()));
+    assert_eq!(b.drawn_width.load(Ordering::Relaxed), 1520, "b keeps its size where it is not shown");
+    drop(a);
+}
+
+#[test]
+fn each_display_has_its_own_grid_and_shell() {
+    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    assert_eq!(displays(&compositor), (vec![0, 1], 0));
+    let _a = open(&compositor, "test.a");
+
+    compositor.pointer_by(2000.0, 300.0);
+    assert_eq!(displays(&compositor), (vec![0, 1], 1), "the keyboard follows the pointer");
+    assert_eq!(compositor.state().focused_window, None, "the monitor's grid is empty");
+    let b = open(&compositor, "test.b");
+    compositor.wait_still();
+    let state = compositor.state();
+    assert_eq!(state.grid_index, 1);
+    assert_eq!(state.workspaces[4].columns[0].tile, Some([0, 0, 1280, 688]), "laid out for the monitor under its strip");
+    wait_for("b at the monitor's size", || (b.drawn_width.load(Ordering::Relaxed) == 1280).then_some(()));
+    wait_for("b drawn on the monitor", || (compositor.screenshot_of(Some("headless-2")).pixel((640, 360)) == [128, 128, 128]).then_some(()));
+
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    assert_eq!(compositor.state().view, View::Overview, "the monitor's overview");
+    let shot = compositor.screenshot_of(Some("headless-2"));
+    assert_ne!(shot.pixel((20, 360)), [128, 128, 128], "zoomed out there");
+
+    compositor.pointer_by(-2000.0, 0.0);
+    let state = compositor.state();
+    assert_eq!((state.grid_index, state.view), (0, View::Ribbon), "the panel never left its ribbon");
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
+    compositor.pointer_by(2000.0, 0.0);
+    assert_eq!(compositor.state().view, View::Overview, "the monitor still in its overview");
+}
+
+#[test]
+fn a_grid_shown_elsewhere_takes_the_keyboard_there() {
+    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    let _a = open(&compositor, "test.a");
+    compositor.send(Request::Grid(2));
+    assert_eq!(displays(&compositor), (vec![0, 1], 1), "grid 2 is the monitor's: the keyboard goes there, nothing trades places");
+    let _b = open(&compositor, "test.b");
+    compositor.send(Request::Grid(1));
+    assert_eq!(displays(&compositor), (vec![0, 1], 0));
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
+    compositor.send(Request::Grid(3));
+    assert_eq!(displays(&compositor), (vec![2, 1], 0), "a grid nobody shows comes here");
+}
+
+#[test]
+fn windows_are_sent_to_other_grids() {
+    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    let _a = open(&compositor, "test.a");
+    let _b = open(&compositor, "test.b");
+    let (a, b) = (id_of(&compositor, "test.a"), id_of(&compositor, "test.b"));
+
+    compositor.action(Action::MoveWindowToDisplayRight);
+    compositor.wait_still();
+    assert_eq!(grids(&compositor), vec![vec![a], vec![b], vec![]]);
+    assert_eq!(displays(&compositor).1, 1, "the keyboard goes along to the monitor");
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.b"));
+    compositor.action(Action::MoveWindowToDisplayRight);
+    assert_eq!(grids(&compositor), vec![vec![a], vec![b], vec![]], "nothing further right");
+
+    compositor.action(Action::MoveWindowToDisplayLeft);
+    compositor.wait_still();
+    assert_eq!(grids(&compositor), vec![vec![a, b], vec![], vec![]]);
+    assert_eq!(displays(&compositor).1, 0);
+
+    compositor.send(Request::SendToGrid(3));
+    compositor.wait_still();
+    assert_eq!(grids(&compositor), vec![vec![a], vec![], vec![b]], "into a grid no display shows");
+    assert_eq!((displays(&compositor).1, compositor.focused_app().as_deref()), (0, Some("test.a")), "the keyboard stays");
+}
+
+#[test]
+fn an_unplugged_monitors_grid_stays_and_comes_back() {
+    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    let _a = open(&compositor, "test.a");
+    compositor.pointer_by(2000.0, 300.0);
+    let _b = open(&compositor, "test.b");
+    let b = id_of(&compositor, "test.b");
+    compositor.wait_still();
+
+    compositor.send(Request::OutputRemove { name: "headless-2".into() });
+    compositor.wait_still();
+    assert_eq!(displays(&compositor), (vec![0], 0), "the keyboard back on the panel");
+    let state = compositor.state();
+    assert_eq!(state.grids[1].windows, vec![b], "b stays in its grid");
+    assert_eq!(state.grids[1].display, None);
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
+
+    compositor.send(Request::Grid(2));
+    compositor.wait_still();
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.b"), "the panel shows the monitor's grid");
+    assert_eq!(compositor.state().workspaces[4].columns[0].tile, Some([0, 0, 1520, 920]), "laid out for the panel");
+    compositor.send(Request::Grid(1));
+
+    compositor.send(Request::OutputAdd { size: [1280, 720], scale: None });
+    compositor.wait_still();
+    assert_eq!(displays(&compositor), (vec![0, 1], 0), "back, with the grid it showed");
+    assert_eq!(compositor.state().grids[1].display.as_deref(), Some("headless-2"));
+
+    compositor.send(Request::OutputRemove { name: "headless-2".into() });
+    compositor.send(Request::Grid(2));
+    compositor.send(Request::OutputAdd { size: [1280, 720], scale: None });
+    assert_eq!(displays(&compositor).0, vec![1, 0], "its grid is on the panel now: the first one free");
+}
+
+#[test]
+fn more_displays_than_grids_add_grids() {
+    let compositor = Compositor::start_configured("1520x952,1280x720", 0, "version = 1\n[workspaces]\ngrids = 1\n");
+    assert_eq!(displays(&compositor).0, vec![0, 1]);
+    assert_eq!(compositor.state().grids.len(), 2);
 }

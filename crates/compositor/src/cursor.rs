@@ -64,7 +64,6 @@ impl Subline {
         if !view.to_f64().contains(pos) {
             return Vec::new();
         }
-        let pos = pos - view.loc.to_f64();
         match self.cursor.status.clone() {
             CursorImageStatus::Hidden => Vec::new(),
             CursorImageStatus::Surface(surface) => {

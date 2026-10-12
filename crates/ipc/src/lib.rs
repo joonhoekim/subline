@@ -19,6 +19,10 @@ pub enum Request {
     Action(Action),
     /// Goes to workspace `n`, counted from 1, as `workspace:<n>` bound to a key does.
     Workspace(usize),
+    /// Shows grid `n`, counted from 1, on the focused display, as `grid:<n>` does.
+    Grid(usize),
+    /// Sends the focused window to grid `n`, counted from 1, as `send-to-grid:<n>` does.
+    SendToGrid(usize),
     /// The main display, or the one named.
     Screenshot {
         path: PathBuf,
@@ -148,7 +152,7 @@ pub struct PartStat {
 pub struct KeyBinding {
     /// As written in the settings, with `Mod` for the Mod key.
     pub combo: String,
-    /// An action name, `spawn:<command>` or `workspace:<n>`.
+    /// An action name, `spawn:<command>`, `workspace:<n>`, `grid:<n>` or `send-to-grid:<n>`.
     pub action: String,
 }
 
@@ -178,6 +182,11 @@ pub enum Action {
     Screenshot,
     /// In grid mode the focused tile fills its cell, or goes back into the split.
     MaximizeTile,
+    /// The focused window to the grid on the display that way, into its current cell.
+    MoveWindowToDisplayLeft,
+    MoveWindowToDisplayRight,
+    MoveWindowToDisplayUp,
+    MoveWindowToDisplayDown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -221,6 +230,35 @@ pub struct ShellState {
     /// How many times an empty cell's cover has been drawn anew.
     #[serde(default)]
     pub cover_bakes: u64,
+    /// The grid the focused display shows, counted from 0; `workspaces` and
+    /// `active_workspace` are its.
+    #[serde(default)]
+    pub grid_index: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub grids: Vec<GridState>,
+    /// Each display, the main one first, with the grid it shows.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub displays: Vec<DisplayGrid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GridState {
+    /// The display showing it, if one does.
+    pub display: Option<String>,
+    pub active_workspace: usize,
+    /// Its windows' ids, cell by cell.
+    pub windows: Vec<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DisplayGrid {
+    pub output: String,
+    /// Counted from 0.
+    pub grid: usize,
+    /// The grid's current cell (or workspace).
+    pub cell: usize,
+    /// The keyboard is on it.
+    pub focused: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

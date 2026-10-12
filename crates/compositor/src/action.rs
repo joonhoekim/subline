@@ -21,6 +21,10 @@ pub enum Bound {
     Spawn(String),
     /// 1-based, as on the keys.
     Workspace(usize),
+    /// A grid on the focused display, 1-based.
+    Grid(usize),
+    /// The focused window to a grid, 1-based.
+    SendToGrid(usize),
     /// Esc in the overview: one level back towards the ribbon.
     OverviewBack,
 }
@@ -51,6 +55,28 @@ const DEFAULT: &[(&str, &str)] = &[
     ("Mod+Alt+Shift+Right", "move-column-right"),
     ("Mod+Alt+Shift+Up", "move-column-to-workspace-up"),
     ("Mod+Alt+Shift+Down", "move-column-to-workspace-down"),
+    ("Mod+Ctrl+Left", "move-window-to-display-left"),
+    ("Mod+Ctrl+Right", "move-window-to-display-right"),
+    ("Mod+Ctrl+Up", "move-window-to-display-up"),
+    ("Mod+Ctrl+Down", "move-window-to-display-down"),
+    ("Mod+1", "grid:1"),
+    ("Mod+2", "grid:2"),
+    ("Mod+3", "grid:3"),
+    ("Mod+4", "grid:4"),
+    ("Mod+5", "grid:5"),
+    ("Mod+6", "grid:6"),
+    ("Mod+7", "grid:7"),
+    ("Mod+8", "grid:8"),
+    ("Mod+9", "grid:9"),
+    ("Mod+Ctrl+1", "send-to-grid:1"),
+    ("Mod+Ctrl+2", "send-to-grid:2"),
+    ("Mod+Ctrl+3", "send-to-grid:3"),
+    ("Mod+Ctrl+4", "send-to-grid:4"),
+    ("Mod+Ctrl+5", "send-to-grid:5"),
+    ("Mod+Ctrl+6", "send-to-grid:6"),
+    ("Mod+Ctrl+7", "send-to-grid:7"),
+    ("Mod+Ctrl+8", "send-to-grid:8"),
+    ("Mod+Ctrl+9", "send-to-grid:9"),
     ("Mod+D", "toggle-dock"),
     ("Mod+H", "home"),
     ("Mod+Tab", "overview"),
@@ -86,15 +112,32 @@ const IJKL: &[(&str, &str)] = &[
     ("Mod+Shift+Right", "move-column-right"),
     ("Mod+Shift+Up", "move-column-to-workspace-up"),
     ("Mod+Shift+Down", "move-column-to-workspace-down"),
-    ("Mod+1", "workspace:1"),
-    ("Mod+2", "workspace:2"),
-    ("Mod+3", "workspace:3"),
-    ("Mod+4", "workspace:4"),
-    ("Mod+5", "workspace:5"),
-    ("Mod+6", "workspace:6"),
-    ("Mod+7", "workspace:7"),
-    ("Mod+8", "workspace:8"),
-    ("Mod+9", "workspace:9"),
+    ("Mod+Ctrl+J", "move-window-to-display-left"),
+    ("Mod+Ctrl+L", "move-window-to-display-right"),
+    ("Mod+Ctrl+I", "move-window-to-display-up"),
+    ("Mod+Ctrl+K", "move-window-to-display-down"),
+    ("Mod+Ctrl+Left", "move-window-to-display-left"),
+    ("Mod+Ctrl+Right", "move-window-to-display-right"),
+    ("Mod+Ctrl+Up", "move-window-to-display-up"),
+    ("Mod+Ctrl+Down", "move-window-to-display-down"),
+    ("Mod+1", "grid:1"),
+    ("Mod+Ctrl+1", "send-to-grid:1"),
+    ("Mod+2", "grid:2"),
+    ("Mod+Ctrl+2", "send-to-grid:2"),
+    ("Mod+3", "grid:3"),
+    ("Mod+Ctrl+3", "send-to-grid:3"),
+    ("Mod+4", "grid:4"),
+    ("Mod+Ctrl+4", "send-to-grid:4"),
+    ("Mod+5", "grid:5"),
+    ("Mod+Ctrl+5", "send-to-grid:5"),
+    ("Mod+6", "grid:6"),
+    ("Mod+Ctrl+6", "send-to-grid:6"),
+    ("Mod+7", "grid:7"),
+    ("Mod+Ctrl+7", "send-to-grid:7"),
+    ("Mod+8", "grid:8"),
+    ("Mod+Ctrl+8", "send-to-grid:8"),
+    ("Mod+9", "grid:9"),
+    ("Mod+Ctrl+9", "send-to-grid:9"),
     ("Mod+Minus", "narrow-column"),
     ("Mod+Equal", "widen-column"),
     ("Mod+Shift+Equal", "widen-column"),
@@ -120,6 +163,12 @@ fn parse_bound(text: &str) -> Option<Bound> {
     }
     if let Some(n) = text.strip_prefix("workspace:") {
         return n.trim().parse().ok().filter(|&n| n >= 1).map(Bound::Workspace);
+    }
+    if let Some(n) = text.strip_prefix("grid:") {
+        return n.trim().parse().ok().filter(|&n| n >= 1).map(Bound::Grid);
+    }
+    if let Some(n) = text.strip_prefix("send-to-grid:") {
+        return n.trim().parse().ok().filter(|&n| n >= 1).map(Bound::SendToGrid);
     }
     serde_json::from_value(serde_json::Value::String(text.to_owned())).ok().map(Bound::Action)
 }
@@ -200,6 +249,8 @@ impl Subline {
                     self.relayout();
                 }
             }
+            Bound::Grid(n) => self.show_grid(n - 1),
+            Bound::SendToGrid(n) => self.send_to_grid(n - 1),
             Bound::OverviewBack => self.set_view(if self.shell.whole { View::Overview } else { View::Ribbon }),
         }
     }
@@ -219,6 +270,16 @@ impl Subline {
             Action::CycleColumnWidth => self.ribbon.cycle_active_width(),
             Action::WidenColumn => self.ribbon.resize_active(1),
             Action::NarrowColumn => self.ribbon.resize_active(-1),
+            Action::MoveWindowToDisplayLeft | Action::MoveWindowToDisplayRight | Action::MoveWindowToDisplayUp | Action::MoveWindowToDisplayDown => {
+                let (dx, dy) = match action {
+                    Action::MoveWindowToDisplayLeft => (-1, 0),
+                    Action::MoveWindowToDisplayRight => (1, 0),
+                    Action::MoveWindowToDisplayUp => (0, -1),
+                    _ => (0, 1),
+                };
+                self.send_to_display(dx, dy);
+                false
+            }
             Action::MaximizeTile => {
                 self.tiles_maximize();
                 false
@@ -291,7 +352,9 @@ mod tests {
         let s = ModKey::Super;
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::j), Some(Bound::Action(Action::FocusColumnLeft)));
         assert_eq!(find(&b, s, mods(true, false, true), Keysym::J), Some(Bound::Action(Action::MoveColumnLeft)));
-        assert_eq!(find(&b, s, mods(true, false, false), Keysym::_3), Some(Bound::Workspace(3)));
+        assert_eq!(find(&b, s, mods(true, false, false), Keysym::_3), Some(Bound::Grid(3)));
+        assert_eq!(find(&b, s, ModifiersState { logo: true, ctrl: true, ..Default::default() }, Keysym::_3), Some(Bound::SendToGrid(3)));
+        assert_eq!(find(&b, s, ModifiersState { logo: true, ctrl: true, ..Default::default() }, Keysym::j), Some(Bound::Action(Action::MoveWindowToDisplayLeft)));
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::Return), Some(Bound::Spawn("foot".into())));
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::o), None, "unbound by the user");
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::minus), Some(Bound::Action(Action::NarrowColumn)));

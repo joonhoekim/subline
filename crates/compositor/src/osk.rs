@@ -101,7 +101,7 @@ pub struct Osk {
     board: Board,
     automaton: Automaton,
     /// Called up by hand (control center); stays until put away.
-    manual: bool,
+    pub manual: bool,
     /// Swiped away; stays down until a text input is enabled again.
     dismissed: bool,
     /// Slides in and out sideways, having been called from the right edge.
@@ -157,7 +157,7 @@ impl Osk {
 impl Subline {
     /// The key area. It stops short of the bottom-edge zone, which stays the shell's.
     fn osk_form(&self) -> Option<(Form, Rectangle<i32, Logical>)> {
-        let view = self.view()?;
+        let view = self.osk_view()?;
         let form = if view.size.w > view.size.h { Form::Split } else { Form::Full };
         let config = &self.recognizer.config;
         let edge = (config.edge_mm * view.size.h as f64 / config.screen_mm.1).ceil() as i32 + EDGE_GAP;
@@ -167,7 +167,7 @@ impl Subline {
     }
 
     fn osk_panel(&self, keys: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
-        let view = self.view().unwrap_or(keys);
+        let view = self.osk_view().unwrap_or(keys);
         let bottom = view.loc.y + view.size.h + (keys.loc.y - self.osk_form().map_or(keys.loc.y, |f| f.1.loc.y));
         Rectangle::new(keys.loc, (keys.size.w, bottom - keys.loc.y).into())
     }
@@ -178,7 +178,7 @@ impl Subline {
             return None;
         }
         let (form, mut rect) = self.osk_form()?;
-        let view = self.view()?;
+        let view = self.osk_view()?;
         // It comes from where it was called: the right edge, or below.
         if self.osk.from_side {
             rect.loc.x += ((1.0 - reveal) * view.size.w as f64).round() as i32;
@@ -204,9 +204,18 @@ impl Subline {
     pub fn osk_aim(&mut self) {
         // An app's text input is behind the overview and home: the keyboard waits for the
         // ribbon. A shell field there types with it.
-        let on_ribbon = self.shell.view == subline_ipc::View::Ribbon;
+        let screen = self.osk_screen();
+        let on_ribbon = screen.is_some_and(|i| self.view_of_screen(i) == subline_ipc::View::Ribbon);
         let typing = self.field.is_some() || (on_ribbon && self.text_inputs.active().is_some());
-        let wanted = (typing && !self.osk.dismissed && self.osk_auto()) || self.osk.manual;
+        let wanted = screen.is_some() && ((typing && !self.osk.dismissed && self.osk_auto()) || self.osk.manual);
+        if wanted && let Some(i) = screen {
+            let output = self.screens.list[i].output.clone();
+            if self.screens.osk.as_ref() != Some(&output) && self.osk.is_up() {
+                self.osk.motion = crate::motion::Motion::Still;
+                self.osk.target = 0.0;
+            }
+            self.screens.osk = Some(output);
+        }
         let target = if wanted { 1.0 } else { 0.0 };
         if target != self.osk.target {
             let now = Instant::now();

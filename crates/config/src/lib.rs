@@ -132,6 +132,7 @@ pub static KNOBS: &[Knob] = &[
     },
     number("workspaces.count", "워크스페이스 수", 3.0, 1.0, 9.0, "개", "고정 방식에서 늘 있는 워크스페이스 수, 격자 방식에서는 줄 수(홀수만, 짝수는 하나 큰 홀수로 읽는다). 줄이면 없어지는 워크스페이스의 창은 마지막 워크스페이스로, 격자에서는 가장 가까운 칸으로 간다"),
     number("workspaces.columns", "칸 수", 3.0, 1.0, 9.0, "개", "격자 방식에서 한 줄의 칸 수(홀수만, 짝수는 하나 큰 홀수로 읽는다). 줄이면 없어지는 칸의 창은 가장 가까운 칸으로 간다"),
+    number("workspaces.grids", "격자 수", 3.0, 1.0, 9.0, "개", "가상 화면처럼 쓰는 격자(리본 방식에서는 워크스페이스 목록)의 수. 디스플레이마다 하나를 보이고 Mod+숫자로 고른다. 디스플레이가 더 많으면 그만큼 늘고, 줄이면 비어 있고 아무 디스플레이도 보이지 않는 뒤의 것부터 없어진다. 모든 격자가 줄과 칸 수를 함께 쓴다"),
     number("workspaces.default", "기본 워크스페이스", 2.0, 1.0, 9.0, "번째", "고정 방식에서 로그인할 때 여는 워크스페이스. 수보다 크면 마지막 것이다. 격자 방식은 늘 가운데 칸에서 시작한다"),
     Knob {
         key: "workspaces.start",
@@ -258,15 +259,20 @@ pub struct Settings {
     pub bindings: Vec<(String, String)>,
     /// `[workspaces] names`: the first workspace's name first; empty for none.
     pub workspace_names: Vec<String>,
+    /// `[workspaces] names_2` … `names_9`: the cells of grids 2 to 9, as `names` are grid 1's.
+    pub grid_names: BTreeMap<usize, Vec<String>>,
     /// `[dock] pinned`: desktop file ids or app_ids, in dock order.
     pub dock_pinned: Vec<String>,
     /// `[background] image`: a picture file's path; empty for the plain colour.
     pub background_image: String,
+    /// `[touch] output`: the display an external (USB) touchscreen lies on, by connector
+    /// ("DP-1") or a piece of its EDID ("make|model|serial"); empty for the first monitor.
+    pub touch_output: String,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), bindings: Vec::new(), workspace_names: Vec::new(), dock_pinned: Vec::new(), background_image: String::new() }
+        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), bindings: Vec::new(), workspace_names: Vec::new(), grid_names: BTreeMap::new(), dock_pinned: Vec::new(), background_image: String::new(), touch_output: String::new() }
     }
 }
 
@@ -315,6 +321,15 @@ impl Settings {
                     }
                     continue;
                 }
+                if let Some(n) = key.strip_prefix("workspaces.names_").and_then(|n| n.parse::<usize>().ok()).filter(|n| (2..=9).contains(n)) {
+                    match value.as_array() {
+                        Some(names) => {
+                            settings.grid_names.insert(n, names.iter().map(|n| n.as_str().unwrap_or("").trim().to_owned()).collect());
+                        }
+                        None => warnings.push(format!("{key}는 문자열 목록이어야 합니다")),
+                    }
+                    continue;
+                }
                 if key == "dock.pinned" {
                     match value.as_array() {
                         Some(apps) => {
@@ -327,6 +342,13 @@ impl Settings {
                             }
                         }
                         None => warnings.push("dock.pinned는 문자열 목록이어야 합니다".to_owned()),
+                    }
+                    continue;
+                }
+                if key == "touch.output" {
+                    match value.as_str() {
+                        Some(output) => settings.touch_output = output.trim().to_owned(),
+                        None => warnings.push("touch.output는 문자열이어야 합니다".to_owned()),
                     }
                     continue;
                 }
@@ -371,6 +393,14 @@ impl Settings {
                 self.values.insert(knob.key, v);
             }
             Err(why) => warnings.push(format!("{key}: {why}, 기본값을 씁니다")),
+        }
+    }
+
+    /// The names of grid `grid`'s cells (counted from 0) in order.
+    pub fn cell_names(&self, grid: usize) -> &[String] {
+        match grid {
+            0 => &self.workspace_names,
+            g => self.grid_names.get(&(g + 1)).map_or(&[], Vec::as_slice),
         }
     }
 

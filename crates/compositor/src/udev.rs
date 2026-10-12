@@ -36,11 +36,11 @@ use smithay::{
     wayland::dmabuf::DmabufFeedbackBuilder,
 };
 
-use crate::{gesture::Rotation, render::{CLEAR, ShellElement}, screens, state::Subline, turn::Turn};
+use crate::{gesture::Rotation, render::CLEAR, screens, state::Subline, turn::Turn};
 
 smithay::backend::renderer::element::render_elements! {
     DrmElement<=GlesRenderer>;
-    Shell = ShellElement<GlesRenderer>,
+    Shell = crate::render::OutputElement<GlesRenderer>,
     Turn = smithay::backend::renderer::gles::element::TextureShaderElement,
 }
 
@@ -118,6 +118,7 @@ pub fn init(
     }
     state.rotation.can_animate = true;
     state.cursor.drawn = true;
+    state.libinput = true;
     let handle = event_loop.handle();
 
     let b = backend.clone();
@@ -125,6 +126,7 @@ pub fn init(
         match &event {
             InputEvent::DeviceAdded { device } => state.input_device_added(device.clone()),
             InputEvent::DeviceRemoved { device } => state.input_device_removed(device),
+            InputEvent::TouchDown { event } => state.touch_device = Some(smithay::backend::input::Event::device(event)),
             _ => {}
         }
         state.process_input_event(event);

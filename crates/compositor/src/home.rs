@@ -70,7 +70,7 @@ pub struct Home {
     /// Names cut to fit under their icons; shaping text is not cheap.
     fitted: HashMap<usize, String>,
     found: HashMap<String, Option<usize>>,
-    baked: Textures<BakeKey>,
+    pub baked: Textures<BakeKey>,
     /// How many times home has been drawn into its texture.
     pub bakes: u64,
 }
@@ -584,7 +584,7 @@ where
 }
 
 #[derive(PartialEq)]
-struct BakeKey {
+pub struct BakeKey {
     view: Rectangle<i32, Logical>,
     scale: u64,
     clock: String,

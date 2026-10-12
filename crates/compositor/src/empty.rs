@@ -69,6 +69,8 @@ struct CoverKey {
     name: String,
     /// Rows, columns, row and column of the cell; a single column for fixed workspaces.
     place: Option<(usize, usize, usize, usize)>,
+    /// On a touch display, where home is pulled up; elsewhere it is clicked.
+    touch: bool,
 }
 
 impl Subline {
@@ -200,8 +202,9 @@ impl Subline {
         Some(Rectangle::new((view.loc.x, bottom - HINT_H).into(), (view.size.w, HINT_H).into()))
     }
 
-    fn cover_name(&self, index: usize) -> String {
-        self.settings.workspace_names.get(index).filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| format!("워크스페이스 {}", index + 1))
+    /// Cell (or workspace) `index` of the grid at hand by its name, or its number.
+    pub fn cell_name(&self, index: usize) -> String {
+        self.settings.cell_names(self.grid).get(index).filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| format!("워크스페이스 {}", index + 1))
     }
 
     fn cover_key(&self, index: usize, scale: f64) -> Option<CoverKey> {
@@ -216,8 +219,9 @@ impl Subline {
             scale: scale.to_bits(),
             clock: crate::strip::clock(),
             date: crate::home::date(),
-            name: self.cover_name(index),
+            name: self.cell_name(index),
             place,
+            touch: self.on_touch_display(),
         })
     }
 
@@ -285,16 +289,19 @@ impl Subline {
         let name = self.paint.fit(&key.name, NAME_FONT, w - 2 * PAD);
         texts.push((name, NAME_FONT, WHITE, name_top));
         let hint_bottom = h - crate::dock::DOCK_H - 8;
-        texts.push(("위로 밀어 홈 열기".to_owned(), HINT_FONT, DIM, hint_bottom - HINT_H / 2 - HINT_FONT as i32 / 2));
+        let hint = if key.touch { "위로 밀어 홈 열기" } else { "눌러서 홈 열기" };
+        texts.push((hint.to_owned(), HINT_FONT, DIM, hint_bottom - HINT_H / 2 - HINT_FONT as i32 / 2));
         let mut elements = Vec::new();
         for (text, font, color, top) in texts {
             let label = self.paint.label(&text, font, color, scale);
             let loc = Point::from((center_x - label.size.w / 2, top));
             elements.extend(label.element(renderer, loc, scale, 1.0).map(ShellElement::Memory));
         }
-        let bar = Size::from((36, 5));
-        let bar_loc = Point::from((center_x - bar.w / 2, hint_bottom - HINT_H / 2 - HINT_FONT as i32 / 2 - 14));
-        elements.extend(self.paint.rounded(bar, 2, DIM, scale).element(renderer, bar_loc, scale, 1.0).map(ShellElement::Memory));
+        if key.touch {
+            let bar = Size::from((36, 5));
+            let bar_loc = Point::from((center_x - bar.w / 2, hint_bottom - HINT_H / 2 - HINT_FONT as i32 / 2 - 14));
+            elements.extend(self.paint.rounded(bar, 2, DIM, scale).element(renderer, bar_loc, scale, 1.0).map(ShellElement::Memory));
+        }
         if let Some((rows, columns, row, column)) = key.place {
             let step = MAP_CELL + MAP_GAP;
             let left = center_x - (columns as i32 * step - MAP_GAP) / 2;

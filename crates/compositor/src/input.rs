@@ -80,8 +80,15 @@ impl Subline {
                 let pointer = self.seat.get_pointer().unwrap();
                 tracing::debug!(state = ?event.state(), at = ?pointer.current_location(), "pointer button");
                 let pressed = event.state() == ButtonState::Pressed;
-                let on_main = self.view().is_some_and(|v| v.to_f64().contains(pointer.current_location()));
-                let on_shell = on_main && (self.shell.view != View::Ribbon || self.seam_at(pointer.current_location()).is_some());
+                let at = pointer.current_location();
+                if pressed && !self.shell_pointer && let Some(output) = self.output_at(at) {
+                    self.focus_output(&output);
+                }
+                if pressed && event.button_code() == BTN_LEFT && !self.shell_pointer && self.greeter.is_none() && self.strip_click(at) {
+                    return;
+                }
+                let here = self.view().is_some_and(|v| v.to_f64().contains(at));
+                let on_shell = here && (self.shell.view != View::Ribbon || self.shell.panel.kind.is_some() || self.seam_at(at).is_some());
                 let shell = pressed && on_shell && self.greeter.is_none();
                 if event.button_code() == BTN_LEFT && (shell || self.shell_pointer) {
                     self.pointer_as_touch(event.time().micros(), event.state(), pointer.current_location());
@@ -316,8 +323,15 @@ impl Subline {
         if self.shell_pointer {
             self.pointer_as_touch(time.micros(), ButtonState::Pressed, pos);
         }
-        let under = if self.shell.view == View::Ribbon { self.surface_under(pos) } else { None };
         let pointer = self.seat.get_pointer().unwrap();
+        let was = self.output_at(pointer.current_location());
+        if let Some(now) = self.output_at(pos)
+            && was.as_ref() != Some(&now)
+            && !self.shell_pointer
+        {
+            self.focus_output(&now);
+        }
+        let under = if self.shell.view == View::Ribbon { self.surface_under(pos) } else { None };
         pointer.motion(self, under, &MotionEvent { location: pos, serial: SERIAL_COUNTER.next_serial(), time });
         pointer.frame(self);
     }
@@ -376,9 +390,9 @@ impl Subline {
         }
     }
 
+    /// A point of the display at hand, which a touch focused as it went down.
     pub fn denormalized(&self, x: f64, y: f64) -> Option<Point<f64, Logical>> {
-        let output = self.primary_output()?;
-        let geo = self.space.output_geometry(output)?;
+        let geo = self.view()?;
         Some(geo.loc.to_f64() + Point::from((x * geo.size.w as f64, y * geo.size.h as f64)))
     }
 

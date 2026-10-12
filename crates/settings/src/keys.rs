@@ -26,6 +26,10 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("move-column-right", "창을 오른쪽으로 옮기기"),
     ("move-column-to-workspace-up", "창을 위 워크스페이스로 옮기기"),
     ("move-column-to-workspace-down", "창을 아래 워크스페이스로 옮기기"),
+    ("move-window-to-display-left", "창을 왼쪽 디스플레이로 보내기"),
+    ("move-window-to-display-right", "창을 오른쪽 디스플레이로 보내기"),
+    ("move-window-to-display-up", "창을 위 디스플레이로 보내기"),
+    ("move-window-to-display-down", "창을 아래 디스플레이로 보내기"),
     ("cycle-column-width", "창 폭 차례로 바꾸기"),
     ("widen-column", "창 넓히기"),
     ("narrow-column", "창 좁히기"),
@@ -45,6 +49,8 @@ pub enum Choice {
     Named(&'static str),
     Spawn(String),
     Workspace(u32),
+    Grid(u32),
+    SendToGrid(u32),
     /// "none": the preset's binding for the keys is turned off.
     Unbind,
 }
@@ -52,7 +58,9 @@ pub enum Choice {
 /// Entries of the dialog's action list after the named actions.
 const SPAWN_AT: usize = ACTIONS.len();
 const WORKSPACE_AT: usize = ACTIONS.len() + 1;
-const UNBIND_AT: usize = ACTIONS.len() + 2;
+const GRID_AT: usize = ACTIONS.len() + 2;
+const SEND_AT: usize = ACTIONS.len() + 3;
+const UNBIND_AT: usize = ACTIONS.len() + 4;
 
 impl Choice {
     pub fn parse(action: &str) -> Option<Choice> {
@@ -66,6 +74,12 @@ impl Choice {
         if let Some(n) = action.strip_prefix("workspace:") {
             return n.trim().parse().ok().filter(|&n| n >= 1).map(Choice::Workspace);
         }
+        if let Some(n) = action.strip_prefix("grid:") {
+            return n.trim().parse().ok().filter(|&n| n >= 1).map(Choice::Grid);
+        }
+        if let Some(n) = action.strip_prefix("send-to-grid:") {
+            return n.trim().parse().ok().filter(|&n| n >= 1).map(Choice::SendToGrid);
+        }
         ACTIONS.iter().find(|(name, _)| *name == action).map(|(name, _)| Choice::Named(name))
     }
 
@@ -75,6 +89,8 @@ impl Choice {
             Choice::Named(name) => (*name).to_owned(),
             Choice::Spawn(command) => format!("spawn:{command}"),
             Choice::Workspace(n) => format!("workspace:{n}"),
+            Choice::Grid(n) => format!("grid:{n}"),
+            Choice::SendToGrid(n) => format!("send-to-grid:{n}"),
             Choice::Unbind => "none".to_owned(),
         }
     }
@@ -84,6 +100,8 @@ impl Choice {
             Choice::Named(name) => ACTIONS.iter().find(|(n, _)| n == name).map_or(*name, |(_, label)| label).to_owned(),
             Choice::Spawn(command) => format!("실행: {command}"),
             Choice::Workspace(n) => format!("워크스페이스 {n}로"),
+            Choice::Grid(n) => format!("격자 {n}로"),
+            Choice::SendToGrid(n) => format!("창을 격자 {n}로 보내기"),
             Choice::Unbind => "끔".to_owned(),
         }
     }
@@ -97,6 +115,8 @@ impl Choice {
             Choice::Named(name) => ACTIONS.iter().position(|(n, _)| n == name).unwrap_or(0),
             Choice::Spawn(_) => SPAWN_AT,
             Choice::Workspace(_) => WORKSPACE_AT,
+            Choice::Grid(_) => GRID_AT,
+            Choice::SendToGrid(_) => SEND_AT,
             Choice::Unbind => UNBIND_AT,
         }
     }
@@ -426,7 +446,7 @@ impl Keys {
         }
         list.append(&combo_row);
         let mut labels: Vec<String> = ACTIONS.iter().map(|(_, l)| (*l).to_owned()).collect();
-        labels.extend(["명령 실행".to_owned(), "워크스페이스로 가기".to_owned(), "끄기 (묶음의 키를 풀기)".to_owned()]);
+        labels.extend(["명령 실행".to_owned(), "워크스페이스로 가기".to_owned(), "격자로 가기".to_owned(), "창을 격자로 보내기".to_owned(), "끄기 (묶음의 키를 풀기)".to_owned()]);
         let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
         let action_row = adw::ComboRow::new();
         action_row.set_title("동작");
@@ -436,7 +456,7 @@ impl Keys {
         command_row.set_title("명령");
         list.append(&command_row);
         let number_row = adw::SpinRow::with_range(1.0, 20.0, 1.0);
-        number_row.set_title("워크스페이스 번호");
+        number_row.set_title("번호");
         number_row.set_focus_on_click(false);
         list.append(&number_row);
         body.append(&list);
@@ -450,7 +470,7 @@ impl Keys {
         action_row.set_selected(start.index() as u32);
         match &start {
             Choice::Spawn(command) => command_row.set_text(command),
-            Choice::Workspace(n) => number_row.set_value(*n as f64),
+            Choice::Workspace(n) | Choice::Grid(n) | Choice::SendToGrid(n) => number_row.set_value(*n as f64),
             _ => {}
         }
 
@@ -469,6 +489,8 @@ impl Keys {
             move || match action_row.selected() as usize {
                 SPAWN_AT => Choice::Spawn(command_row.text().trim().to_owned()),
                 WORKSPACE_AT => Choice::Workspace(number_row.value() as u32),
+                GRID_AT => Choice::Grid(number_row.value() as u32),
+                SEND_AT => Choice::SendToGrid(number_row.value() as u32),
                 UNBIND_AT => Choice::Unbind,
                 i => Choice::Named(ACTIONS.get(i).map_or(ACTIONS[0].0, |(n, _)| n)),
             }
@@ -481,7 +503,7 @@ impl Keys {
             Rc::new(move || {
                 let picked = choice();
                 command_row.set_visible(matches!(picked, Choice::Spawn(_)));
-                number_row.set_visible(matches!(picked, Choice::Workspace(_)));
+                number_row.set_visible(matches!(picked, Choice::Workspace(_) | Choice::Grid(_) | Choice::SendToGrid(_)));
                 let checked = check(&combo_row.text(), known_key);
                 let text = combo_row.text();
                 shown.set_text(&match (capture.is_active(), partial.borrow().as_ref()) {
@@ -630,7 +652,7 @@ mod tests {
 
     #[test]
     fn actions_read_and_write() {
-        for text in ["close-window", "spawn:foot -e htop", "workspace:3", "none"] {
+        for text in ["close-window", "spawn:foot -e htop", "workspace:3", "grid:2", "send-to-grid:3", "none"] {
             assert_eq!(Choice::parse(text).unwrap().text(), text);
         }
         assert_eq!(Choice::parse("workspace:0"), None);

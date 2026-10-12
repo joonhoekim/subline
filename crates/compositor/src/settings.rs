@@ -93,7 +93,10 @@ impl Subline {
         self.settings = settings;
         self.settings_apply();
         if first && self.ribbon.kept() {
-            self.ribbon.focus_workspace_at(self.default_workspace());
+            let start = self.default_workspace();
+            for g in 0..self.grids.len() {
+                self.grid_mut(g).focus_workspace_at(start);
+            }
             self.relayout();
         }
     }
@@ -158,6 +161,13 @@ impl Subline {
             _ => Mode::Dynamic,
         };
         self.ribbon.set_mode(mode);
+        for ribbon in &mut self.grids {
+            ribbon.set_mode(mode);
+        }
+        self.grids_fit(self.settings.number("workspaces.grids").round() as usize);
+        for i in 0..self.screens.list.len() {
+            self.with_screen(i, |s| s.shell_changed());
+        }
         self.accent_tell();
         self.shell_changed();
         self.relayout();

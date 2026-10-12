@@ -197,7 +197,7 @@ impl XdgShellHandler for Subline {
         if let Some(window) = self.window_for_surface(surface.wl_surface()) {
             self.emit(Event::WindowClosed { id: window_id(&window) });
             self.launch_window_gone(window_id(&window));
-            self.ribbon.remove_window(&window);
+            self.remove_window_anywhere(&window);
             self.shell_changed();
             self.relayout();
         }
@@ -231,10 +231,10 @@ impl Subline {
         let Some(window_geo) = self.space.element_geometry(&window) else {
             return;
         };
-        let Some(output) = self.primary_output() else {
+        let Some(output) = self.output_of(&window).or_else(|| self.primary_output().cloned()) else {
             return;
         };
-        let mut target = self.space.output_geometry(output).unwrap();
+        let Some(mut target) = self.space.output_geometry(&output) else { return };
         target.loc -= get_popup_toplevel_coords(&PopupKind::Xdg(popup.clone()));
         target.loc -= window_geo.loc;
         popup.with_pending_state(|state| {
@@ -264,12 +264,7 @@ impl smithay::wayland::xdg_activation::XdgActivationHandler for Subline {
             Some(parent) => parent,
             None => window,
         };
-        if self.ribbon.focus_window(&target) {
-            self.set_view(subline_ipc::View::Ribbon);
-        } else if self.shell.view != subline_ipc::View::Ribbon {
-            self.set_view(subline_ipc::View::Ribbon);
-        }
-        self.relayout();
+        self.go_to_window(&target);
     }
 }
 
@@ -279,7 +274,7 @@ fn parent_of_window(window: &Window) -> Option<WlSurface> {
 
 impl smithay::wayland::fractional_scale::FractionalScaleHandler for Subline {
     fn new_fractional_scale(&mut self, surface: WlSurface) {
-        let Some(scale) = self.primary_output().map(|o| o.current_scale().fractional_scale()) else { return };
+        let Some(scale) = self.current_output().or(self.primary_output()).map(|o| o.current_scale().fractional_scale()) else { return };
         smithay::wayland::compositor::with_states(&surface, |states| {
             smithay::wayland::fractional_scale::with_fractional_scale(states, |f| f.set_preferred_scale(scale));
         });

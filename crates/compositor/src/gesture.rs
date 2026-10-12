@@ -152,11 +152,20 @@ impl Subline {
     /// Every touch, live or replayed from a trace, enters here in device coordinates.
     pub fn on_touch(&mut self, t_us: u64, event: TouchEvent) {
         self.request_redraw();
+        // A touch acts on the display it lands on: its grid, its shell.
+        if matches!(event, TouchEvent::Down { .. }) {
+            let device = self.touch_device.take();
+            let touched = device.and_then(|d| self.touch_screen_of(&d)).or_else(|| self.touch_screens().first().copied());
+            if let Some(i) = touched {
+                self.focus_display(i);
+            }
+        }
         // Nothing new starts while the screen turns; lifts still go through.
         if self.rotation.turning && matches!(event, TouchEvent::Down { .. } | TouchEvent::Motion { .. }) {
             return;
         }
-        let event = self.rotation.current.to_screen(event);
+        // The rotation is the main display's; a touch monitor stands as it is.
+        let event = if self.on_main() { self.rotation.current.to_screen(event) } else { event };
         match event {
             TouchEvent::Cancel => tracing::debug!(t_us, swiping = self.recognizer.is_swiping(), "touch cancelled by the backend"),
             TouchEvent::Down { slot, x, y } => tracing::debug!(slot, x, y, before = ?self.recognizer.fingers(), "touch down"),
@@ -527,25 +536,32 @@ impl Subline {
     pub fn tick_motion(&mut self) {
         let now = Instant::now();
         self.frame = now;
-        self.camera.tick(now);
+        let moving = self.desks_tick(now);
         let osk = self.osk.is_moving();
         self.osk.tick(now);
-        self.shell.panel.tick(now);
+
         self.home.tick(now);
-        self.empty_tick(now);
         self.launch_tick(now);
         self.notes_tick(now);
         self.cc_tick();
+        if moving || osk {
+            self.relayout();
+        }
+    }
+
+    /// The display at hand's own motion; whether its ribbon was moving.
+    pub fn desk_tick(&mut self, now: Instant) -> bool {
+        self.camera.tick(now);
+        self.shell.panel.tick(now);
+        self.empty_tick(now);
         self.overview_tick(now);
         self.dock_tick(now);
         self.highlight_tick(now);
         self.tiles_tick(now);
-        let moving = (self.motion.0.is_moving(), self.motion.1.is_moving());
+        let moving = self.motion.0.is_moving() || self.motion.1.is_moving();
         self.motion.0.tick(now, SETTLED_PX);
         self.motion.1.tick(now, SETTLED_PX);
-        if moving != (false, false) || osk {
-            self.relayout();
-        }
+        moving
     }
 
     pub fn haptic(&mut self, pattern: &str) {

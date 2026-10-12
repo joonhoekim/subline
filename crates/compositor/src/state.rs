@@ -60,7 +60,11 @@ pub struct Subline {
     pub screens: crate::screens::Screens,
     /// Windows with a parent (dialogs): over their parent's column, not columns of their own.
     pub dialogs: Vec<Window>,
+    /// The grid the display at hand shows; `grids` holds every other one, and an empty stand-in
+    /// at this one's index.
     pub ribbon: Ribbon<Window>,
+    pub grids: Vec<Ribbon<Window>>,
+    pub grid: usize,
     pub popups: PopupManager,
     pub keys: crate::input::Keys,
     pub ipc: Option<IpcServer>,
@@ -109,6 +113,10 @@ pub struct Subline {
     pub input_devices: Vec<smithay::reexports::input::Device>,
     /// A keyboard with letter keys is connected (not the tablet's own buttons).
     pub keyboard_attached: bool,
+    /// Input comes from libinput, which says which touchscreens there are.
+    pub libinput: bool,
+    /// The touchscreen of the touch going down now.
+    pub touch_device: Option<smithay::reexports::input::Device>,
     pub cc: crate::control_center::ControlCenter,
     pub screenshot_request: Option<std::path::PathBuf>,
     pub edge: Option<(subline_gesture::Edge, f64)>,
@@ -116,7 +124,7 @@ pub struct Subline {
     /// Every animation in a frame is read at this one time.
     pub frame: Instant,
     /// Where the view last rested: along the row, the row, the workspace, and the mode then.
-    settled: Option<(i32, usize, usize, crate::ribbon::Mode)>,
+    pub settled: Option<(i32, usize, usize, crate::ribbon::Mode)>,
     /// Each window's cell (or column) as laid out in the space, what the overview spreads apart.
     pub cells: Vec<(Window, Rectangle<i32, Logical>)>,
     /// In grid mode, every cell as laid out in the space, empty or not.
@@ -177,6 +185,8 @@ impl Subline {
             screens: Default::default(),
             dialogs: Vec::new(),
             ribbon: Ribbon::default(),
+            grids: (0..subline_config::Settings::default().number("workspaces.grids") as usize).map(|_| Ribbon::default()).collect(),
+            grid: 0,
             popups: PopupManager::default(),
             keys: Default::default(),
             ipc: None,
@@ -219,6 +229,8 @@ impl Subline {
             cursor: Default::default(),
             input_devices: Vec::new(),
             keyboard_attached: false,
+            libinput: false,
+            touch_device: None,
             cc: Default::default(),
             screenshot_request: None,
             edge: None,
@@ -270,13 +282,19 @@ impl Subline {
         socket_name
     }
 
+    /// The view of the display at hand.
     pub fn view(&self) -> Option<Rectangle<i32, Logical>> {
-        let output = self.primary_output()?;
+        let output = self.current_output().or(self.primary_output())?;
         self.space.output_geometry(output)
     }
 
+    /// Logical pixels for `mm` on the panel; monitors are taken to be about as dense.
     pub fn mm(&self, mm: f64) -> f64 {
-        self.view().map_or(0.0, |v| mm * v.size.w as f64 / self.recognizer.config.screen_mm.0)
+        self.main_view().map_or(0.0, |v| {
+            let (long, short) = subline_gesture::Config::default().screen_mm;
+            let across = if v.size.w >= v.size.h { long.max(short) } else { long.min(short) };
+            mm * v.size.w as f64 / across
+        })
     }
 
     pub fn request_redraw(&self) {
@@ -290,17 +308,23 @@ impl Subline {
     }
 
     pub fn is_animating(&self) -> bool {
-        self.motion.0.is_moving()
-            || self.motion.1.is_moving()
-            || self.camera.is_moving()
+        self.desks_animating()
             || self.osk.is_moving()
-            || self.shell.panel.is_moving()
+
             || self.home.is_moving()
-            || self.empty_animating()
             || self.launch_animating()
             || self.notes_animating()
             || self.cc_animating()
             || self.osd_animating()
+    }
+
+    /// The display at hand's own motion.
+    pub fn desk_animating(&self) -> bool {
+        self.motion.0.is_moving()
+            || self.motion.1.is_moving()
+            || self.camera.is_moving()
+            || self.shell.panel.is_moving()
+            || self.empty_animating()
             || self.overview_animating()
             || self.dock_animating()
             || self.highlight_animating()
@@ -338,24 +362,78 @@ impl Subline {
     }
 
     pub fn window_for_surface(&self, surface: &WlSurface) -> Option<Window> {
-        self.ribbon
-            .windows()
+        self.all_windows()
             .chain(&self.dialogs)
             .find(|w| w.toplevel().unwrap().wl_surface() == surface)
             .cloned()
     }
 
+    /// Lays out every display's grid around its view, then gives the keyboard to the focused
+    /// window of the display at hand.
     pub fn relayout(&mut self) {
         self.request_redraw();
         self.arrange_screens();
-        let Some(view) = self.view() else { return };
-        let (long, short) = self.recognizer.config.screen_mm;
-        let (long, short) = (long.max(short), long.min(short));
-        let screen = if view.size.w >= view.size.h { (long, short) } else { (short, long) };
+        if self.screens.list.is_empty() {
+            return;
+        }
+        let current = self.current_index();
+        // Windows tell their scale apart only while there are several displays, and once after.
+        let several = self.screens.list.len() > 1;
+        let rescale = std::mem::replace(&mut self.screens.several, several) || several;
+        let mut mapped: Vec<Window> = Vec::new();
+        let mut focus = None;
+        let mut moved = Vec::new();
+        for i in 0..self.screens.list.len() {
+            let here = Some(i) == current;
+            let (laid, active, went) = self.with_screen(i, |s| s.layout_here(here, rescale));
+            mapped.extend(laid);
+            if here {
+                focus = active;
+            }
+            if went {
+                moved.push(self.screens.list[i].output.clone());
+            }
+        }
+        let stale: Vec<_> = self.space.elements().filter(|e| !mapped.contains(e)).cloned().collect();
+        for window in stale {
+            self.space.unmap_elem(&window);
+        }
+
+        let focus_key = (self.ribbon.active_workspace(), focus.as_ref().map(window_id));
+        if self.last_focus != Some(focus_key) {
+            self.last_focus = Some(focus_key);
+            self.emit(subline_ipc::Event::FocusChanged { workspace: focus_key.0, window: focus_key.1 });
+        }
+
+        let focus = focus.map(|w| w.toplevel().unwrap().wl_surface().clone());
+        let keyboard = self.keyboard();
+        if keyboard.current_focus() != focus {
+            keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
+        }
+        self.session_changed();
+        for output in moved {
+            if let Some(i) = self.screens.list.iter().position(|s| s.output == output) {
+                self.with_screen(i, |s| s.workspace_moved());
+            }
+        }
+    }
+
+    /// The display at hand's grid laid out around its view: what it mapped, the window that
+    /// would have the keyboard, and whether its kept workspace changed or emptied. Only the
+    /// display with the keyboard (`here`) shows a window active.
+    fn layout_here(&mut self, here: bool, rescale: bool) -> (Vec<Window>, Option<Window>, bool) {
+        let Some(view) = self.view() else { return (Vec::new(), None, false) };
         let top = self.strip_reserve();
-        // A tap anywhere on the strip is the shell's, with a millimetre to spare.
-        let top_edge = self.recognizer.config.edge_mm.max(top as f64 * screen.1 / view.size.h as f64 + 1.0);
-        self.recognizer.set_screen(screen, top_edge);
+        let keyboard_touch = self.keyboard_index().is_some_and(|k| self.touch_screens().contains(&k));
+        if self.on_touch_display() && (here || !keyboard_touch) {
+            let size = self.current_output().map(|o| o.physical_properties().size).filter(|s| s.w > 0 && s.h > 0 && !self.on_main());
+            let (long, short) = size.map_or(subline_gesture::Config::default().screen_mm, |s| (s.w as f64, s.h as f64));
+            let (long, short) = (long.max(short), long.min(short));
+            let screen = if view.size.w >= view.size.h { (long, short) } else { (short, long) };
+            // A tap anywhere on the strip is the shell's, with a millimetre to spare.
+            let top_edge = self.recognizer.config.edge_mm.max(top as f64 * screen.1 / view.size.h as f64 + 1.0);
+            self.recognizer.set_screen(screen, top_edge);
+        }
         let placements: Vec<_> = self.ribbon.arrange(view.size.w, view.size.h, top).into_iter().map(|(w, p)| (w.clone(), p)).collect();
         let active = self.ribbon.active_window().cloned();
         let ws = self.ribbon.active_workspace();
@@ -376,13 +454,15 @@ impl Subline {
             self.motion.1.shift((row as f64 - old_row as f64) * view.size.h as f64, now, omega);
         }
         let mut offset = Point::from((self.motion.0.value(now).round() as i32, self.motion.1.value(now).round() as i32));
-        if let (Some(focus), Some((_, Some(cursor)))) = (self.text_inputs.focus().cloned(), self.text_inputs.active())
+        if self.on_osk_display()
+            && let (Some(focus), Some((_, Some(cursor)))) = (self.text_inputs.focus().cloned(), self.text_inputs.active())
             && let Some((window, p)) = placements.iter().find(|(w, _)| w.toplevel().unwrap().wl_surface() == &focus)
         {
             let origin_y = view.loc.y + offset.y + p.y - window.geometry().loc.y;
             offset.y -= self.osk_shift(origin_y + cursor.loc.y + cursor.size.h).round() as i32;
         }
         tracing::debug!(
+            grid = self.grid,
             workspace = ws,
             workspaces = self.ribbon.workspaces().len(),
             columns = self.ribbon.workspaces()[ws].columns().len(),
@@ -406,19 +486,10 @@ impl Subline {
             }
             None => Vec::new(),
         };
-        let stale: Vec<_> = self
-            .space
-            .elements()
-            .filter(|e| !placements.iter().any(|(w, _)| w == *e) && !dialogs.iter().any(|(d, _)| d == *e))
-            .cloned()
-            .collect();
-        for window in stale {
-            self.space.unmap_elem(&window);
-        }
 
         for (window, p) in &placements {
             let toplevel = window.toplevel().unwrap();
-            let is_active = Some(window) == active.as_ref();
+            let is_active = here && Some(window) == active.as_ref();
             toplevel.with_pending_state(|state| {
                 state.size = Some((p.width, p.height).into());
                 for s in [
@@ -439,6 +510,10 @@ impl Subline {
                 toplevel.send_pending_configure();
             }
             self.space.map_element(window.clone(), view.loc + slid(p, offset) + Point::from((p.x, p.y)), false);
+            if rescale && let Some(output) = self.current_output().cloned() {
+                let scale = output.current_scale().fractional_scale();
+                window.with_surfaces(|_, states| smithay::wayland::fractional_scale::with_fractional_scale(states, |f| f.set_preferred_scale(scale)));
+            }
         }
 
         for window in self.ribbon.maximized_windows().cloned().collect::<Vec<_>>() {
@@ -453,22 +528,9 @@ impl Subline {
         let visible = placements.iter().filter(|(_, p)| overlap(&crate::bsp::Rect { x: p.x, y: p.y, w: p.width, h: p.height }, &screen)).count();
         self.highlight_update(visible);
 
-        let focus_key = (ws, active.as_ref().map(window_id));
-        if self.last_focus != Some(focus_key) {
-            self.last_focus = Some(focus_key);
-            self.emit(subline_ipc::Event::FocusChanged { workspace: focus_key.0, window: focus_key.1 });
-        }
-
-        let focus = active.map(|w| w.toplevel().unwrap().wl_surface().clone());
-        let keyboard = self.keyboard();
-        if keyboard.current_focus() != focus {
-            keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
-        }
-        self.session_changed();
         let emptied = self.shell.view == subline_ipc::View::Ribbon && self.ribbon.active_is_empty() && self.drag.is_none() && !self.lifting();
-        if self.ribbon.kept() && (moved || emptied) {
-            self.workspace_moved();
-        }
+        let mapped = placements.into_iter().map(|(w, _)| w).chain(dialogs.into_iter().map(|(d, _)| d)).collect();
+        (mapped, active, self.ribbon.kept() && (moved || emptied))
     }
 }
 
@@ -521,8 +583,10 @@ impl Subline {
                 let x = (p.x + (p.width - size.w) / 2).clamp(0, (view.size.w - size.w).max(0));
                 let mut y = (p.y + (p.height - size.h) / 2).clamp(0, (view.size.h - size.h).max(0));
                 // Above the keyboard while it is up, so a dialog's own fields stay in sight.
-                if let Some((_, keys)) = self.osk_rect() {
-                    y = y.min(keys.loc.y - view.loc.y - offset.y - size.h - 8).max(-offset.y);
+                if self.on_osk_display()
+                    && let Some((_, keys)) = self.osk_rect()
+                {
+                    y =y.min(keys.loc.y - view.loc.y - offset.y - size.h - 8).max(-offset.y);
                 }
                 Some((dialog.clone(), view.loc + slid(p, offset) + Point::from((x, y)) - dialog.geometry().loc))
             })
@@ -531,7 +595,7 @@ impl Subline {
 
     pub fn dialog_parent_changed(&mut self, window: &Window) {
         let is_dialog = parent_of(window).is_some();
-        if is_dialog && self.ribbon.remove_window(window) {
+        if is_dialog && self.remove_window_anywhere(window) {
             // A column's size may already be pending for it; a dialog picks its own.
             let toplevel = window.toplevel().unwrap();
             toplevel.with_pending_state(|state| state.size = None);
@@ -545,5 +609,16 @@ impl Subline {
         }
         self.shell_changed();
         self.relayout();
+    }
+
+    /// Takes `window` out of whichever grid it is in; the display showing that grid, if any,
+    /// sees it go.
+    pub fn remove_window_anywhere(&mut self, window: &Window) -> bool {
+        let Some(grid) = self.grid_of_window(window) else { return false };
+        self.grid_mut(grid).remove_window(window);
+        if let Some(i) = self.screen_of_grid(grid) {
+            self.with_screen(i, |s| s.shell_changed());
+        }
+        true
     }
 }
