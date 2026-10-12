@@ -361,6 +361,11 @@ impl<W: PartialEq + Clone> Ribbon<W> {
         self.workspaces.iter().flat_map(|ws| ws.columns.iter().map(|c| &c.window))
     }
 
+    /// The tiles filling their cells, in front of the others there.
+    pub fn maximized_windows(&self) -> impl Iterator<Item = &W> {
+        self.workspaces.iter().filter(|ws| ws.maximized).filter_map(|ws| ws.columns.get(ws.active).map(|c| &c.window))
+    }
+
     /// Right of the current column, or in grid mode sharing the focused tile.
     pub fn add_window(&mut self, window: W, width: ColumnWidth) {
         let grid = self.grid().is_some();

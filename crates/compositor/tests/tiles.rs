@@ -1,0 +1,224 @@
+mod common;
+
+use std::{fs, sync::atomic::Ordering, time::Duration};
+
+use common::{Compositor, Events, client::TestWindow, drag, wait_for};
+use subline_ipc::{Action, View};
+
+fn open(compositor: &Compositor, app: &str) -> TestWindow {
+    let w = TestWindow::open(&compositor.wayland, app, 0xff808080);
+    wait_for(app, || (compositor.focused_app()? == app).then_some(()));
+    wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    w
+}
+
+/// Each cell's apps with their tiles.
+fn cells(compositor: &Compositor) -> Vec<Vec<(String, [i32; 4])>> {
+    compositor
+        .state()
+        .workspaces
+        .iter()
+        .map(|w| w.columns.iter().map(|c| (c.window.app_id.clone().unwrap_or_default(), c.tile.unwrap_or_default())).collect())
+        .collect()
+}
+
+fn apps(compositor: &Compositor, cell: usize) -> Vec<String> {
+    compositor.state().workspaces[cell].columns.iter().map(|c| c.window.app_id.clone().unwrap_or_default()).collect()
+}
+
+fn tile(compositor: &Compositor, cell: usize, app: &str) -> [i32; 4] {
+    cells(compositor)[cell].iter().find(|(a, _)| a == app).unwrap_or_else(|| panic!("{app} in cell {cell}")).1
+}
+
+/// Two windows side by side in the middle cell, at rest: a left, b right.
+fn two() -> (Compositor, TestWindow, TestWindow) {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let a = open(&compositor, "test.a");
+    let b = open(&compositor, "test.b");
+    compositor.wait_still();
+    (compositor, a, b)
+}
+
+/// The path from `from` through each of `to`, 160 ms a leg, from `t0`.
+fn path(t0: u64, from: (f64, f64), to: &[(f64, f64)]) -> Events {
+    let mut points = vec![from];
+    for &next in to {
+        let last = *points.last().unwrap();
+        points.extend(drag(last, next, 160).into_iter().skip(1).map(|(_, x, y)| (x, y)));
+    }
+    points.iter().skip(1).zip(0..).map(|(&p, i)| (t0 + i * 16_000, 0, "motion", p)).collect()
+}
+
+/// Holds `from` past the long press, then moves through `to`, not yet letting go.
+fn hold_and_move(compositor: &Compositor, from: (f64, f64), to: &[(f64, f64)]) -> u64 {
+    compositor.replay_events(&[(0, 0, "down", from)]);
+    std::thread::sleep(Duration::from_millis(700));
+    let events = path(700_000, from, to);
+    compositor.replay_events(&events);
+    events.last().map_or(700_000, |e| e.0)
+}
+
+/// Holds `from`, moves through `to` and lets go there.
+fn hold_and_drop(compositor: &Compositor, from: (f64, f64), to: &[(f64, f64)]) {
+    let t = hold_and_move(compositor, from, to);
+    compositor.replay_events(&[(t + 8_000, 0, "up", *to.last().unwrap_or(&from))]);
+}
+
+#[test]
+fn dragging_the_line_between_tiles_follows_the_finger_then_snaps_to_a_sixth() {
+    let (compositor, a, b) = two();
+    let mut events: Events = vec![(0, 0, "down", (0.5, 0.5))];
+    events.extend(path(16_000, (0.5, 0.5), &[(0.62, 0.5)]));
+    let t = events.last().unwrap().0;
+    // Held still a while, so the release carries no speed.
+    events.extend((1..=12).map(|i| (t + i * 16_000, 0, "motion", (0.62, 0.5))));
+    compositor.replay_events(&events);
+    assert_eq!(tile(&compositor, 4, "test.a"), [0, 0, 942, 920], "the line is under the finger");
+    assert_eq!(tile(&compositor, 4, "test.b"), [942, 0, 578, 920]);
+
+    compositor.replay_events(&[(t + 13 * 16_000, 0, "up", (0.62, 0.5))]);
+    compositor.wait_still();
+    assert_eq!(tile(&compositor, 4, "test.a"), [0, 0, 1013, 920], "two thirds, the nearest sixth");
+    assert_eq!(tile(&compositor, 4, "test.b"), [1013, 0, 507, 920]);
+    assert_eq!(a.touch.downs.load(Ordering::Relaxed) + b.touch.downs.load(Ordering::Relaxed), 0, "the apps never saw the line's touch");
+
+    let mut events: Events = vec![(0, 0, "down", (1013.0 / 1520.0, 0.3))];
+    events.extend(path(16_000, (1013.0 / 1520.0, 0.3), &[(0.99, 0.3)]));
+    compositor.replay_events(&events);
+    compositor.replay_events(&[(events.last().unwrap().0 + 8_000, 0, "up", (0.99, 0.3))]);
+    compositor.wait_still();
+    assert_eq!(tile(&compositor, 4, "test.b")[2], 253, "no less than a sixth");
+}
+
+#[test]
+fn a_tile_held_by_its_line_trades_places_or_goes_beside_another() {
+    let (compositor, _a, _b) = two();
+    hold_and_drop(&compositor, (0.49, 0.5), &[(0.75, 0.5)]);
+    assert_eq!(apps(&compositor, 4), ["test.b", "test.a"], "dropped on b's middle: they trade places");
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.a"), "the moved one has the focus");
+    compositor.wait_still();
+
+    hold_and_drop(&compositor, (0.51, 0.5), &[(0.25, 0.93)]);
+    assert_eq!(apps(&compositor, 4), ["test.b", "test.a"]);
+    assert_eq!(tile(&compositor, 4, "test.b"), [0, 0, 1520, 460], "a under b: b alone first, then split across");
+    assert_eq!(tile(&compositor, 4, "test.a"), [0, 460, 1520, 460]);
+}
+
+#[test]
+fn dropping_a_tile_back_on_itself_changes_nothing() {
+    let (compositor, _a, _b) = two();
+    let before = cells(&compositor);
+    hold_and_drop(&compositor, (0.49, 0.5), &[(0.75, 0.5), (0.25, 0.5)]);
+    compositor.wait_still();
+    assert_eq!(cells(&compositor), before);
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.a"), "the held one");
+}
+
+#[test]
+fn a_tile_held_at_the_screens_edge_goes_into_the_next_cell() {
+    let (compositor, _a, _b) = two();
+    let t = hold_and_move(&compositor, (0.51, 0.5), &[(0.998, 0.5)]);
+    assert_eq!(compositor.active_workspace(), 5, "the grid slid to the cell beyond the edge");
+    std::thread::sleep(Duration::from_millis(400));
+    let events = path(t + 16_000, (0.998, 0.5), &[(0.5, 0.5)]);
+    compositor.replay_events(&events);
+    compositor.replay_events(&[(events.last().unwrap().0 + 8_000, 0, "up", (0.5, 0.5))]);
+    assert_eq!(cells(&compositor)[5], [("test.b".to_owned(), [0, 0, 1520, 920])], "it fills the empty cell");
+    assert_eq!(apps(&compositor, 4), ["test.a"]);
+    assert_eq!((compositor.active_workspace(), compositor.state().view), (5, View::Ribbon));
+}
+
+#[test]
+fn maximizing_a_tile_fills_its_cell_until_a_new_window_comes() {
+    let (compositor, _a, _b) = two();
+    compositor.action(Action::MaximizeTile);
+    let state = compositor.state();
+    assert!(state.workspaces[4].maximized);
+    assert_eq!(tile(&compositor, 4, "test.b"), [0, 0, 1520, 920]);
+    assert_eq!(tile(&compositor, 4, "test.a"), [0, 0, 760, 920], "a stays behind in its place");
+    compositor.action(Action::MaximizeTile);
+    assert!(!compositor.state().workspaces[4].maximized);
+    assert_eq!(tile(&compositor, 4, "test.b"), [760, 0, 760, 920]);
+
+    compositor.action(Action::MaximizeTile);
+    let _c = open(&compositor, "test.c");
+    assert!(!compositor.state().workspaces[4].maximized, "a new window lets it go");
+    assert_eq!(tile(&compositor, 4, "test.c"), [760, 460, 760, 460], "and shares b as ever");
+    compositor.wait_still();
+
+    compositor.tap((0.5, 0.5));
+    compositor.tap((0.5, 0.5));
+    assert!(compositor.state().workspaces[4].maximized, "a double tap on a line maximizes the focused tile");
+    assert_eq!(tile(&compositor, 4, "test.c"), [0, 0, 1520, 920]);
+    compositor.action(Action::FocusColumnLeft);
+    assert!(!compositor.state().workspaces[4].maximized, "focus going to another tile lets it go");
+}
+
+/// The middle of a tile's half in the overview of the middle cell at the default zoom.
+const LEFT_HALF: (f64, f64) = (570.0 / 1520.0, 0.509);
+const RIGHT_HALF: (f64, f64) = (950.0 / 1520.0, 0.509);
+
+#[test]
+fn in_the_overview_a_held_tile_trades_places_or_moves_to_an_empty_cell() {
+    let (compositor, _a, _b) = two();
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    hold_and_drop(&compositor, LEFT_HALF, &[RIGHT_HALF]);
+    assert_eq!(apps(&compositor, 4), ["test.b", "test.a"]);
+    assert_eq!(compositor.state().view, View::Overview, "still in the overview");
+    compositor.wait_still();
+
+    hold_and_drop(&compositor, RIGHT_HALF, &[(0.89, 0.509)]);
+    assert_eq!(apps(&compositor, 5), ["test.a"], "into the empty cell beside");
+    assert_eq!(apps(&compositor, 4), ["test.b"]);
+}
+
+#[test]
+fn in_the_overview_of_fixed_workspaces_a_held_tile_reorders_the_columns() {
+    let compositor = Compositor::start_fixed("1520x952", 0);
+    let _a = open(&compositor, "test.a");
+    let _b = open(&compositor, "test.b");
+    for _ in 0..2 {
+        compositor.action(Action::CycleColumnWidth);
+    }
+    compositor.action(Action::FocusColumnLeft);
+    for _ in 0..2 {
+        compositor.action(Action::CycleColumnWidth);
+    }
+    let ws = compositor.active_workspace();
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    hold_and_drop(&compositor, RIGHT_HALF, &[(410.0 / 1520.0, 0.509)]);
+    assert_eq!(apps(&compositor, ws), ["test.b", "test.a"], "b before a");
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.b"));
+}
+
+#[test]
+fn a_dock_icon_dropped_on_an_empty_cell_in_the_overview_opens_the_app_there() {
+    let data = std::env::temp_dir().join(format!("subline-tiles-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&data);
+    fs::create_dir_all(data.join("applications")).unwrap();
+    let marker = data.join("launched");
+    let entry = format!("[Desktop Entry]\nType=Application\nName=Launcher\nExec=touch {}\n", marker.display());
+    fs::write(data.join("applications/test.launcher.desktop"), entry).unwrap();
+    let compositor = Compositor::start_with("1520x952", 0, &[], &[("XDG_DATA_HOME", &data)]);
+    fs::create_dir_all(compositor.dir().join("subline")).unwrap();
+    fs::write(compositor.dir().join("subline/config.toml"), "[dock]\npinned = [\"test.launcher\"]\n").unwrap();
+    let _a = open(&compositor, "test.a");
+    std::thread::sleep(Duration::from_millis(1500));
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+
+    // The launcher is the first of two dock tiles, the running a after the separator.
+    let launcher = ((1520.0 - (2.0 * 52.0 + 12.0 + 14.0 + 24.0)) / 2.0 + 12.0 + 26.0, 952.0 - 54.0);
+    hold_and_drop(&compositor, (launcher.0 / 1520.0, launcher.1 / 952.0), &[(0.89, 0.5)]);
+    wait_for("the launch", || marker.exists().then_some(()));
+    let config = fs::read_to_string(compositor.dir().join("subline/config.toml")).unwrap();
+    assert!(config.contains("pinned = [\"test.launcher\"]"), "still pinned: {config}");
+
+    let _l = TestWindow::open(&compositor.wayland, "test.launcher", 0xff808080);
+    wait_for("the window in the cell it was dropped on", || (apps(&compositor, 5) == ["test.launcher"]).then_some(()));
+    assert_eq!(apps(&compositor, 4), ["test.a"]);
+    assert_eq!(compositor.state().view, View::Overview);
+    let _ = fs::remove_dir_all(&data);
+}

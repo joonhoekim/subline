@@ -827,17 +827,27 @@ impl Subline {
     }
 
     /// Where the lifted icon would land: among the pinned apps by its center, or unpinned once it
-    /// is past them or lifted clear of the dock.
+    /// is past them or lifted clear of the dock. Over the overview, held over a tile, a cell or a
+    /// column's place it would open its app there instead.
     fn dock_drag_to(&mut self, pos: Point<f64, Logical>) {
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
         let Some(layout) = self.dock_layout() else { return };
         let scroll = self.dock.scroll.value(now);
-        let Some(Target::Drag(drag)) = self.dock.touch.as_mut().map(|t| &mut t.target) else { return };
+        let Some(Target::Drag(drag)) = self.dock.touch.as_ref().map(|t| &t.target) else { return };
         let corner = pos + drag.grab;
         let out = corner.y < (layout.backdrop.loc.y - TILE) as f64;
+        let launchable = drag.item.app.is_some();
+        let open = if out && launchable && self.shell.view == View::Overview { self.tile_target(pos, None) } else { None };
+        let was_open = self.tiles.dock_target.as_ref().map(|t| t.landing.clone());
+        let opening = open.is_some();
+        if was_open != open.as_ref().map(|t| t.landing.clone()) && (opening || was_open.is_some()) {
+            self.haptic("tick");
+        }
+        self.tiles.dock_target = open;
+        let Some(Target::Drag(drag)) = self.dock.touch.as_mut().map(|t| &mut t.target) else { return };
         let k = ((corner.x - drag.origin + scroll) / (TILE + GAP) as f64).round().max(0.0) as usize;
         let slot = (!out && k <= drag.pinned.len()).then_some(k);
-        let (was, unpinning) = (drag.from.is_some() && drag.slot.is_none(), drag.from.is_some() && slot.is_none());
+        let (was, unpinning) = (drag.from.is_some() && drag.slot.is_none(), drag.from.is_some() && slot.is_none() && !opening);
         drag.slot = slot;
         if was != unpinning {
             drag.unpinning.go(if unpinning { 1.0 } else { 0.0 }, 0.0, now, omega);
@@ -852,9 +862,21 @@ impl Subline {
     /// let go if it left the dock. Cancelled, it goes back where it was.
     fn dock_drop(&mut self, drag: DockDrag, pos: Point<f64, Logical>, commit: bool) {
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
-        let slot = if commit { drag.slot } else { drag.from };
+        let open = self.tiles.dock_target.take().filter(|_| commit).zip(drag.item.app);
+        let slot = if commit && open.is_none() { drag.slot } else { drag.from };
         if slot != drag.from {
             self.dock_pin(drag.outcome(slot));
+        }
+        if let Some((target, app)) = open {
+            tracing::info!(app = drag.item.key, landing = ?target.landing, "dock open at");
+            let mut size = Slide::at(self.dock_size(&drag.item.key, now));
+            size.go(0.5, 0.0, now, omega);
+            let center = pos + drag.grab + Point::from((TILE as f64 / 2.0, TILE as f64 / 2.0));
+            self.dock.ghost = Some((drag.item, center, size));
+            self.dock.press = None;
+            self.tiles_open(app, target.landing);
+            self.request_redraw();
+            return;
         }
         self.dock_track(now);
         let Some(layout) = self.dock_layout() else {

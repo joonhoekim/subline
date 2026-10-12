@@ -38,6 +38,7 @@ mod shell;
 mod strip;
 mod text;
 mod text_input;
+mod tiles;
 mod turn;
 mod state;
 mod system;

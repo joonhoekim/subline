@@ -168,6 +168,7 @@ impl Subline {
         laps.lap("home");
         elements.extend(self.cover_elements(renderer, scale));
         laps.lap("cover");
+        elements.extend(self.tiles_elements(renderer, scale));
         elements.extend(self.overview_elements(renderer, scale));
         laps.lap("overview");
 
@@ -180,11 +181,14 @@ impl Subline {
         let mut line = Vec::new();
         let mut highlight = std::time::Duration::ZERO;
         for window in windows {
+            if self.lifted() == Some(&window) {
+                continue;
+            }
             // The space places a window's content; its surfaces start before that by any shadow.
             let Some(geometry) = self.space.element_geometry(&window).map(|g| g.to_f64()) else { continue };
             let loc = geometry.loc - window.geometry().loc.to_f64();
             let spread = self.spread_offset(self.cell_center(&window, geometry), now);
-            let target: Point<f64, Logical> = center + (loc - center).upscale(zoom) + spread;
+            let target: Point<f64, Logical> = center + (loc - center).upscale(zoom) + spread + self.tile_shift(&window);
             let origin = target.to_physical_precise_round(scale);
             let content = Rectangle::new(target + (geometry.loc - loc).upscale(zoom), geometry.size.upscale(zoom));
             let lit = Instant::now();

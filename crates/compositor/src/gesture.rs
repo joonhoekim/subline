@@ -185,10 +185,12 @@ impl Subline {
                 Output::Forward(event) if self.panel_claims(event) => self.panel_touch(t_us, event),
                 Output::Forward(event) if self.osk_claims(event) => self.osk_touch(event),
                 Output::Forward(event) if self.dock_claims(event) => self.dock_touch(t_us, event),
+                Output::Forward(event) if self.tiles_claims(event) => self.tiles_touch(t_us, event),
                 Output::Forward(event) if self.shell.view != subline_ipc::View::Ribbon => self.shell_touch(t_us, event),
                 Output::Forward(event) => self.forward_touch(t_us, event),
                 Output::CancelApp => {
                     self.seat.get_touch().unwrap().cancel(self);
+                    self.tiles_touch(t_us, TouchEvent::Cancel);
                     self.shell_touch(t_us, TouchEvent::Cancel);
                 }
                 Output::SwipeBegin { axis, fingers } => {
@@ -540,6 +542,7 @@ impl Subline {
         self.overview_tick(now);
         self.dock_tick(now);
         self.highlight_tick(now);
+        self.tiles_tick(now);
         let moving = (self.motion.0.is_moving(), self.motion.1.is_moving());
         self.motion.0.tick(now, SETTLED_PX);
         self.motion.1.tick(now, SETTLED_PX);

@@ -81,6 +81,7 @@ pub struct Subline {
     pub shell_touch: Option<crate::overview::ShellTouch>,
     pub shell_pointer: bool,
     pub overview: crate::overview::Overview,
+    pub tiles: crate::tiles::Tiles,
     pub highlight: crate::focus::Highlight,
     pub dock: crate::dock::Dock,
     pub strip: crate::strip::Strip,
@@ -190,6 +191,7 @@ impl Subline {
             shell_touch: None,
             shell_pointer: false,
             overview: Default::default(),
+            tiles: Default::default(),
             highlight: Default::default(),
             dock: Default::default(),
             strip: Default::default(),
@@ -297,6 +299,7 @@ impl Subline {
             || self.overview_animating()
             || self.dock_animating()
             || self.highlight_animating()
+            || self.tiles_animating()
     }
 
     pub fn keyboard(&self) -> KeyboardHandle<Self> {
@@ -432,6 +435,9 @@ impl Subline {
             self.space.map_element(window.clone(), view.loc + slid(p, offset) + Point::from((p.x, p.y)), false);
         }
 
+        for window in self.ribbon.maximized_windows().cloned().collect::<Vec<_>>() {
+            self.space.raise_element(&window, false);
+        }
         for (dialog, loc) in &dialogs {
             self.space.map_element(dialog.clone(), *loc, true);
         }
@@ -453,7 +459,7 @@ impl Subline {
             keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
         }
         self.session_changed();
-        let emptied = self.shell.view == subline_ipc::View::Ribbon && self.ribbon.active_is_empty() && self.drag.is_none();
+        let emptied = self.shell.view == subline_ipc::View::Ribbon && self.ribbon.active_is_empty() && self.drag.is_none() && !self.lifting();
         if self.ribbon.kept() && (moved || emptied) {
             self.workspace_moved();
         }

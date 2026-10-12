@@ -176,7 +176,7 @@ impl Subline {
     pub fn shell_changed(&mut self) {
         // With no windows anywhere, home it is; so is a kept workspace or cell with none on it.
         let empty_kept = self.ribbon.kept() && self.ribbon.active_is_empty();
-        if !self.has_windows() || (empty_kept && self.shell.view == View::Ribbon && self.drag.is_none()) {
+        if !self.has_windows() || (empty_kept && self.shell.view == View::Ribbon && self.drag.is_none() && !self.lifting()) {
             self.shell.view = View::Home;
             self.shell.dock = false;
         }

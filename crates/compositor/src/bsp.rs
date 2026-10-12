@@ -16,10 +16,6 @@ impl Rect {
         (self.w >= self.h) != flip
     }
 
-    pub fn contains(&self, x: f64, y: f64) -> bool {
-        x >= self.x as f64 && x < (self.x + self.w) as f64 && y >= self.y as f64 && y < (self.y + self.h) as f64
-    }
-
     fn center(&self) -> (f64, f64) {
         (self.x as f64 + self.w as f64 / 2.0, self.y as f64 + self.h as f64 / 2.0)
     }

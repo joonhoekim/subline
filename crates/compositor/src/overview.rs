@@ -61,6 +61,7 @@ pub struct ShellTouch {
     target: Target,
     /// Home being pulled up over an empty cell's content, or back down: where the raise started.
     raise: Option<f64>,
+    pressed: Instant,
 }
 
 #[derive(Debug, Clone)]
@@ -75,11 +76,11 @@ enum Target {
     WorkspaceClose { index: usize, windows: Vec<Window>, at: Instant, done: bool },
 }
 
-struct WorkspaceRow {
-    index: usize,
-    windows: Vec<Window>,
+pub(crate) struct WorkspaceRow {
+    pub index: usize,
+    pub windows: Vec<Window>,
     title: String,
-    row: Rectangle<i32, Logical>,
+    pub row: Rectangle<i32, Logical>,
     close: Rectangle<f64, Logical>,
     hit: Rectangle<f64, Logical>,
     current: bool,
@@ -100,9 +101,16 @@ impl Subline {
                 let Some(pos) = self.denormalized(x, y) else { return };
                 let window = self.recognizer.config.velocity_window_us;
                 let target = self.overview_target(pos);
+                let pressed = Instant::now();
                 if let Target::WorkspaceClose { at, .. } = target {
                     let _ = self.loop_handle.insert_source(Timer::from_duration(LONG_PRESS), move |_, _, state| {
                         state.workspace_close_held(at);
+                        TimeoutAction::Drop
+                    });
+                }
+                if let Target::Tile(_) = target {
+                    let _ = self.loop_handle.insert_source(Timer::from_duration(LONG_PRESS), move |_, _, state| {
+                        state.overview_tile_held(pressed);
                         TimeoutAction::Drop
                     });
                 }
@@ -116,6 +124,7 @@ impl Subline {
                     cross: None,
                     target,
                     raise: None,
+                    pressed,
                 });
             }
             TouchEvent::Motion { slot, x, y } => {
@@ -331,6 +340,17 @@ impl Subline {
         self.relayout();
     }
 
+    /// A tile held still is lifted to be put elsewhere; the finger is the lifted tile's now.
+    fn overview_tile_held(&mut self, at: Instant) {
+        let Some(ShellTouch { target: Target::Tile(window), axis: None, pressed, slot, last, .. }) = &self.shell_touch else { return };
+        if *pressed != at || self.shell.view != View::Overview {
+            return;
+        }
+        let (window, slot, last) = (window.clone(), *slot, *last);
+        self.shell_touch = None;
+        self.tiles_lift(slot, window, last);
+    }
+
     fn workspace_close_held(&mut self, at: Instant) {
         let Some(ShellTouch { target: Target::WorkspaceClose { windows, at: since, done, .. }, axis: None, .. }) = &mut self.shell_touch
         else {
@@ -374,7 +394,7 @@ impl Subline {
     /// The current row is where a swipe would land while one is held. A grid's cells are listed
     /// row by row, a gap between the grid's rows; a list too long for the screen goes on in
     /// another column beside it.
-    fn workspace_rows(&self) -> Vec<WorkspaceRow> {
+    pub(crate) fn workspace_rows(&self) -> Vec<WorkspaceRow> {
         let Some(view) = self.view().filter(|_| self.settings.flag("overview.list")) else { return Vec::new() };
         let workspaces = self.ribbon.workspaces();
         let names = &self.settings.workspace_names;
@@ -427,18 +447,18 @@ impl Subline {
     }
 
     /// Content only, no shadows, front to back.
-    fn overview_tiles(&self) -> Vec<(Window, Rectangle<f64, Logical>)> {
+    pub(crate) fn overview_tiles(&self) -> Vec<(Window, Rectangle<f64, Logical>)> {
         self.space.elements().rev().filter(|w| !self.dialogs.contains(w)).filter_map(|w| Some((w.clone(), self.tile_rect(w)?))).collect()
     }
 
-    fn tile_rect(&self, window: &Window) -> Option<Rectangle<f64, Logical>> {
+    pub(crate) fn tile_rect(&self, window: &Window) -> Option<Rectangle<f64, Logical>> {
         let geometry = self.space.element_geometry(window)?.to_f64();
         Some(self.zoomed(geometry, self.cell_center(window, geometry), Instant::now()))
     }
 
     /// `rect` of the laid-out space as the camera shows it, moved apart with the cell whose
     /// center is `anchor`.
-    fn zoomed(&self, rect: Rectangle<f64, Logical>, anchor: Point<f64, Logical>, now: Instant) -> Rectangle<f64, Logical> {
+    pub(crate) fn zoomed(&self, rect: Rectangle<f64, Logical>, anchor: Point<f64, Logical>, now: Instant) -> Rectangle<f64, Logical> {
         let Some(view) = self.view() else { return rect };
         let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
         let zoom = self.camera.zoom(now);
@@ -587,7 +607,7 @@ impl Subline {
     }
 
     /// The grid's empty cells as the overview shows them.
-    fn empty_cells(&self) -> Vec<(usize, Rectangle<f64, Logical>)> {
+    pub(crate) fn empty_cells(&self) -> Vec<(usize, Rectangle<f64, Logical>)> {
         let now = Instant::now();
         let workspaces = self.ribbon.workspaces();
         self.grid_cells

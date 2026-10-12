@@ -89,7 +89,8 @@ impl Subline {
                 let pointer = self.seat.get_pointer().unwrap();
                 tracing::debug!(state = ?event.state(), at = ?pointer.current_location(), "pointer button");
                 let pressed = event.state() == ButtonState::Pressed;
-                let shell = pressed && self.shell.view != View::Ribbon && self.greeter.is_none();
+                let on_shell = self.shell.view != View::Ribbon || self.seam_at(pointer.current_location()).is_some();
+                let shell = pressed && on_shell && self.greeter.is_none();
                 if event.button_code() == BTN_LEFT && (shell || self.shell_pointer) {
                     self.pointer_as_touch(event.time().micros(), event.state(), pointer.current_location());
                     return;

@@ -219,7 +219,10 @@ impl Subline {
             Action::CycleColumnWidth => self.ribbon.cycle_active_width(),
             Action::WidenColumn => self.ribbon.resize_active(1),
             Action::NarrowColumn => self.ribbon.resize_active(-1),
-            Action::MaximizeTile => self.ribbon.toggle_maximize(),
+            Action::MaximizeTile => {
+                self.tiles_maximize();
+                false
+            }
             Action::ToggleKeyboard => {
                 self.osk_toggle_manual(false);
                 false

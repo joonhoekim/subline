@@ -175,7 +175,10 @@ impl XdgShellHandler for Subline {
         let first = !self.has_windows() || (self.ribbon.kept() && self.ribbon.active_is_empty());
         let window = Window::new_wayland_window(surface);
         self.launch_window_added(window_id(&window), first);
-        self.ribbon.add_window(window, ColumnWidth::Full);
+        self.ribbon.add_window(window.clone(), ColumnWidth::Full);
+        if let Some(landing) = self.tiles_take_pending() {
+            self.ribbon.drop_window(&window, &landing);
+        }
         self.relayout();
     }
 
