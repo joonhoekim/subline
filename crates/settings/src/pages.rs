@@ -12,6 +12,7 @@ pub struct Group {
 pub enum Extra {
     None,
     Display,
+    Displays,
     Gestures,
     Keys,
     Workspaces,
@@ -90,6 +91,14 @@ pub static PAGES: &[Page] = &[
             Group { title: "포커스 강조", keys: &["focus.highlight", "focus.border", "focus.border_color", "focus.border_custom", "focus.dim", "focus.dim_strength"] },
         ],
         extra: Extra::Display,
+    },
+    Page {
+        id: "displays",
+        title: "디스플레이",
+        icon: "preferences-desktop-display-symbolic",
+        words: "모니터 외부 화면 해상도 주사율 배율 회전 배치 켜기 끄기 HDMI DP USB-C 확장",
+        groups: &[],
+        extra: Extra::Displays,
     },
     Page {
         id: "haptics",

@@ -8,7 +8,7 @@ use adw::prelude::*;
 use gtk::glib;
 
 use crate::{
-    about, apps, bluetooth, datetime, display,
+    about, apps, bluetooth, datetime, display, displays,
     file::{File, Shared, default_path},
     gestures,
     keys, knobs, locale,
@@ -32,6 +32,7 @@ pub struct Window {
 fn body(extra_page: &crate::pages::Page, ui: &Ui, file: &Shared, rows: &mut HashMap<&'static str, adw::ActionRow>) -> adw::PreferencesPage {
     match extra_page.extra {
         Extra::Display => display::page(ui, file, rows),
+        Extra::Displays => displays::page(ui),
         Extra::Gestures => gestures::page(ui, file, rows),
         Extra::Keys => keys::page(ui, file, rows),
         Extra::Workspaces => workspaces::page(file, rows),
