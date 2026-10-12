@@ -483,16 +483,7 @@ impl Subline {
             return;
         }
         tracing::debug!(grid, "show grid");
-        std::mem::swap(&mut self.ribbon, &mut self.grids[self.grid]);
-        self.grid = grid;
-        std::mem::swap(&mut self.ribbon, &mut self.grids[self.grid]);
-        self.settled = None;
-        self.motion = (Motion::Still, Motion::Still);
-        self.whole_pan_reset();
-        if self.shell.view == View::Home && !self.ribbon.active_is_empty() {
-            self.shell.view = View::Ribbon;
-        }
-        self.shell_changed();
+        self.take_grid(grid);
         self.relayout();
     }
 
@@ -525,16 +516,49 @@ impl Subline {
         tracing::debug!(grid, "window to grid");
         self.ribbon.remove_window(window);
         self.grids[grid].add_window(window.clone(), width);
-        if let Some(i) = self.screen_of_grid(grid) {
-            self.with_screen(i, |s| {
-                if s.shell.view == View::Home {
-                    s.shell.view = View::Ribbon;
-                }
-                s.shell_changed();
-            });
-        }
+        self.grid_shown_changed(grid);
         self.shell_changed();
         self.relayout();
+    }
+
+    /// Grid `grid` got a window: the display showing it, if any, leaves the home of an empty
+    /// cell it showed.
+    pub fn grid_shown_changed(&mut self, grid: usize) {
+        let Some(i) = self.screen_of_grid(grid) else { return };
+        self.with_screen(i, |s| {
+            if s.shell.view == View::Home && !s.ribbon.active_is_empty() {
+                s.shell.view = View::Ribbon;
+            }
+            s.shell_changed();
+        });
+    }
+
+    /// Display `i` shows grid `grid`; a display showing it already takes `i`'s.
+    pub fn set_screen_grid(&mut self, i: usize, grid: usize) {
+        let old = self.grid_of_screen(i);
+        if old == grid || grid >= self.grids.len() {
+            return;
+        }
+        let other = self.screen_of_grid(grid);
+        self.with_screen(i, |s| s.take_grid(grid));
+        if let Some(j) = other {
+            self.with_screen(j, |s| s.take_grid(old));
+        }
+        self.relayout();
+    }
+
+    /// The display at hand shows `grid` from now on, as it is.
+    fn take_grid(&mut self, grid: usize) {
+        std::mem::swap(&mut self.ribbon, &mut self.grids[self.grid]);
+        self.grid = grid;
+        std::mem::swap(&mut self.ribbon, &mut self.grids[self.grid]);
+        self.settled = None;
+        self.motion = (Motion::Still, Motion::Still);
+        self.whole_pan_reset();
+        if self.shell.view == View::Home && !self.ribbon.active_is_empty() {
+            self.shell.view = View::Ribbon;
+        }
+        self.shell_changed();
     }
 
     /// The focused window to the grid of the display `dx`, `dy` from this one.

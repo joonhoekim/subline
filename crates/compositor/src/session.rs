@@ -1,6 +1,7 @@
-//! Session restore: the ribbon's arrangement is saved as it changes and its apps are started
-//! again next session. Each app also reopens at the width it was last given. A grid's cells
-//! are saved row by row with the shape of their tiles.
+//! Session restore: every grid's arrangement is saved as it changes and its apps are started
+//! again next session, each window back in its grid. Each app also reopens at the width it was
+//! last given. A grid's cells are saved row by row with the shape of their tiles. Which grid
+//! each display showed is saved too, by the display's EDID.
 
 use std::{
     collections::HashMap,
@@ -25,12 +26,42 @@ const SAVE_DELAY: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 struct Saved {
+    /// The first grid as files before there were several saved it.
+    #[serde(default, skip_serializing)]
     active: usize,
+    #[serde(default, skip_serializing)]
     workspaces: Vec<SavedWorkspace>,
+    #[serde(default)]
+    grids: Vec<SavedGrid>,
     widths: HashMap<String, Width>,
     /// Rows and columns, when saved from a grid.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     grid: Option<[usize; 2]>,
+    /// The grid each display showed, by EDID; the main display's first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    displays: Vec<SavedDisplay>,
+}
+
+impl Saved {
+    fn read(text: &str) -> Option<Self> {
+        let mut saved: Saved = serde_json::from_str(text).ok()?;
+        if saved.grids.is_empty() && !saved.workspaces.is_empty() {
+            saved.grids.push(SavedGrid { active: saved.active, workspaces: std::mem::take(&mut saved.workspaces) });
+        }
+        Some(saved)
+    }
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+struct SavedGrid {
+    active: usize,
+    workspaces: Vec<SavedWorkspace>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct SavedDisplay {
+    edid: String,
+    grid: usize,
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
@@ -82,11 +113,12 @@ impl From<Width> for ColumnWidth {
     }
 }
 
-/// `workspace` and `column` are where it was saved; `at` the workspace it goes to, which in
-/// fixed mode is the saved one or, past the last, the last, and in grid mode the saved cell or
-/// the nearest one there is.
+/// `grid`, `workspace` and `column` are where it was saved; `at` the workspace it goes to, which
+/// in fixed mode is the saved one or, past the last, the last, and in grid mode the saved cell
+/// or the nearest one there is.
 #[derive(Debug)]
 struct Slot {
+    grid: usize,
     workspace: usize,
     column: usize,
     at: usize,
@@ -105,9 +137,9 @@ pub struct Session {
     save_pending: bool,
     slots: Vec<Slot>,
     until: Option<Instant>,
-    /// Each saved grid cell's shape, its focused tile and its number of windows, when the grid
-    /// is as it was saved.
-    shapes: Vec<Option<(Shape, usize, usize)>>,
+    /// Each saved grid cell's shape, its focused tile and its number of windows, by grid and
+    /// cell, when the grid is as it was saved.
+    shapes: HashMap<(usize, usize), (Shape, usize, usize)>,
 }
 
 fn path() -> PathBuf {
@@ -131,7 +163,7 @@ fn command_for(app_id: &str) -> Option<String> {
 impl Subline {
     pub fn session_start(&mut self, restore: bool) {
         self.session.enabled = true;
-        let saved: Saved = std::fs::read_to_string(path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let saved = std::fs::read_to_string(path()).ok().and_then(|t| Saved::read(&t)).unwrap_or_default();
         self.session.saved.widths = saved.widths.clone();
         let mode = self.ribbon.mode();
         let target = |w: usize| match mode {
@@ -142,30 +174,40 @@ impl Subline {
             Mode::Fixed(count) => w.min(count - 1),
             Mode::Dynamic => w,
         };
-        if self.ribbon.kept() && self.settings.choice("workspaces.start") == "last" {
-            self.ribbon.focus_workspace_at(target(saved.active));
-            self.relayout();
+        while self.grids.len() < saved.grids.len() {
+            self.grid_add();
         }
+        let last = self.settings.choice("workspaces.start") == "last";
+        if self.ribbon.kept() && last {
+            for (g, grid) in saved.grids.iter().enumerate() {
+                self.grid_mut(g).focus_workspace_at(target(grid.active));
+            }
+        }
+        self.session_displays(&saved.displays, last);
         let same_grid = saved.grid.is_some() && saved.grid == self.ribbon.grid().map(|(r, c)| [r, c]);
         self.session.shapes = saved
-            .workspaces
+            .grids
             .iter()
-            .map(|ws| ws.tiles.clone().filter(|_| same_grid).map(|shape| (shape, ws.active, ws.columns.len())))
+            .enumerate()
+            .flat_map(|(g, grid)| grid.workspaces.iter().enumerate().map(move |(w, ws)| ((g, w), ws)))
+            .filter_map(|(at, ws)| Some((at, (ws.tiles.clone().filter(|_| same_grid)?, ws.active, ws.columns.len()))))
             .collect();
+        self.relayout();
         if !restore {
             return;
         }
-        for (w, ws) in saved.workspaces.iter().enumerate() {
-            for (c, col) in ws.columns.iter().enumerate() {
-                let Some(command) = command_for(&col.app_id) else {
-                    tracing::info!(app_id = col.app_id, "restore: no desktop entry");
-                    continue;
-                };
-                let (active, focused) = (c == ws.active, w == saved.active && c == ws.active);
-                let at = target(w);
-                let width = col.width.into();
-                self.session.slots.push(Slot { workspace: w, column: c, at, app_id: col.app_id.clone(), width, active, focused, taken: None });
-                self.launch(&command, None);
+        for (g, grid) in saved.grids.iter().enumerate() {
+            for (w, ws) in grid.workspaces.iter().enumerate() {
+                for (c, col) in ws.columns.iter().enumerate() {
+                    let Some(command) = command_for(&col.app_id) else {
+                        tracing::info!(app_id = col.app_id, "restore: no desktop entry");
+                        continue;
+                    };
+                    let (active, focused) = (c == ws.active, c == ws.active && w == grid.active);
+                    let slot = Slot { grid: g, workspace: w, column: c, at: target(w), app_id: col.app_id.clone(), width: col.width.into(), active, focused, taken: None };
+                    self.session.slots.push(slot);
+                    self.launch(&command, None);
+                }
             }
         }
         if !self.session.slots.is_empty() {
@@ -177,6 +219,28 @@ impl Subline {
                 state.session.until = None;
                 TimeoutAction::Drop
             });
+        }
+    }
+
+    /// Displays there now show the grids they showed; those not plugged in are remembered for
+    /// when they come. The main display keeps its first grid unless the login starts where the
+    /// last session was.
+    fn session_displays(&mut self, saved: &[SavedDisplay], last: bool) {
+        for (n, display) in saved.iter().enumerate() {
+            if display.grid >= self.grids.len() {
+                continue;
+            }
+            let here = self.screens.list.iter().position(|s| crate::screens::screen_key(&s.output) == display.edid);
+            match here {
+                Some(0) if !last => {}
+                Some(i) => self.set_screen_grid(i, display.grid),
+                None if n > 0 || self.screens.list.is_empty() => {
+                    if !self.screens.remembered.iter().any(|(k, _)| *k == display.edid) {
+                        self.screens.remembered.push((display.edid.clone(), display.grid));
+                    }
+                }
+                None => {}
+            }
         }
     }
 
@@ -194,41 +258,50 @@ impl Subline {
         if let Some(i) = slots.iter().position(|s| s.taken.is_none() && s.app_id == app_id) {
             slots[i].taken = Some(id);
             let slot = &slots[i];
-            // Workspaces and columns come back in order among those already back, whatever
-            // order the windows arrive in.
-            let mut back: Vec<usize> = slots.iter().filter(|s| s.taken.is_some() && s.workspace < slot.workspace).map(|s| s.workspace).collect();
+            let grid = slot.grid;
+            // Workspaces and columns come back in order among those already back in the grid,
+            // whatever order the windows arrive in.
+            let mut back: Vec<usize> = slots.iter().filter(|s| s.grid == grid && s.taken.is_some() && s.workspace < slot.workspace).map(|s| s.workspace).collect();
             back.sort_unstable();
             back.dedup();
             let before = |s: &Slot| (s.workspace, s.column) < (slot.workspace, slot.column);
-            let column = slots.iter().filter(|s| s.taken.is_some() && s.at == slot.at && before(s)).count();
-            let new = !slots.iter().any(|s| s.taken.is_some_and(|t| t != id) && s.workspace == slot.workspace);
+            let column = slots.iter().filter(|s| s.grid == grid && s.taken.is_some() && s.at == slot.at && before(s)).count();
+            let new = !slots.iter().any(|s| s.grid == grid && s.taken.is_some_and(|t| t != id) && s.workspace == slot.workspace);
             let (width, saved_at, at) = (slot.width, slot.workspace, slot.at);
-            let workspace = if self.ribbon.kept() { slot.at } else { back.len() };
-            self.ribbon.place(window, workspace, column, width, new);
-            if let Some(Some((shape, active, count))) = self.session.shapes.get(saved_at) {
-                let mut windows = vec![None; *count];
-                for s in self.session.slots.iter().filter(|s| s.workspace == saved_at) {
-                    windows[s.column] = s.taken.and_then(|id| self.ribbon.windows().find(|w| window_id(w) == id).cloned());
-                }
-                self.ribbon.restore_cell(at, shape, &windows, *active);
+            if let Some(g) = self.grid_of_window(window) {
+                self.grid_mut(g).remove_window(window);
             }
-            // Once all are back each workspace's column is the one it was, and the focus goes
-            // where it was, or stays on the default workspace a fixed login starts on.
+            let workspace = if self.ribbon.kept() { at } else { back.len() };
+            self.grid_mut(grid).place(window, workspace, column, width, new);
+            if let Some((shape, active, count)) = self.session.shapes.get(&(grid, saved_at)).cloned() {
+                let mut windows = vec![None; count];
+                for s in self.session.slots.iter().filter(|s| s.grid == grid && s.workspace == saved_at) {
+                    windows[s.column] = s.taken.and_then(|id| self.grid_ref(grid).windows().find(|w| window_id(w) == id).cloned());
+                }
+                self.grid_mut(grid).restore_cell(at, &shape, &windows, active);
+            }
+            // Once all are back each grid's focus goes where it was, unless a fixed login
+            // starts on the default workspace.
             if self.session.slots.iter().all(|s| s.taken.is_some()) {
-                let stay = (self.ribbon.kept() && self.settings.choice("workspaces.start") == "default").then(|| self.ribbon.active_workspace());
-                let ids: Vec<u64> = self.session.slots.iter().filter(|s| s.active && !s.focused).chain(self.session.slots.iter().filter(|s| s.focused)).filter_map(|s| s.taken).collect();
-                for id in ids {
-                    let window = self.ribbon.windows().find(|w| window_id(w) == id).cloned();
+                let stay = self.ribbon.kept() && self.settings.choice("workspaces.start") == "default";
+                let slots = &self.session.slots;
+                let focus: Vec<(usize, u64)> = slots.iter().filter(|s| s.active && !s.focused).chain(slots.iter().filter(|s| s.focused)).filter_map(|s| Some((s.grid, s.taken?))).collect();
+                let starts: Vec<usize> = (0..self.grids.len()).map(|g| self.grid_ref(g).active_workspace()).collect();
+                for (grid, id) in focus {
+                    let window = self.grid_ref(grid).windows().find(|w| window_id(w) == id).cloned();
                     if let Some(window) = window {
-                        self.ribbon.focus_window(&window);
+                        self.grid_mut(grid).focus_window(&window);
                     }
                 }
-                if let Some(ws) = stay {
-                    self.ribbon.focus_workspace_at(ws);
+                if stay {
+                    for (g, at) in starts.into_iter().enumerate() {
+                        self.grid_mut(g).focus_workspace_at(at);
+                    }
                 }
                 self.session.slots.clear();
                 self.session.until = None;
             }
+            self.grid_shown_changed(grid);
         } else if let Some(width) = self.session.saved.widths.get(&app_id) {
             self.ribbon.set_width(window, (*width).into());
         }
@@ -239,27 +312,43 @@ impl Subline {
         if !self.session.enabled {
             return;
         }
-        let grid = self.ribbon.grid().map(|(rows, columns)| [rows, columns]);
-        let mut saved = Saved { active: self.ribbon.active_workspace(), workspaces: Vec::new(), widths: self.session.saved.widths.clone(), grid };
-        for ws in self.ribbon.workspaces() {
-            let columns: Vec<SavedColumn> = ws
-                .columns()
-                .iter()
-                .filter_map(|c| {
-                    let app_id = ipc_window(&c.window).app_id?;
-                    saved.widths.insert(app_id.clone(), c.width.into());
-                    Some(SavedColumn { app_id, width: c.width.into() })
-                })
-                .collect();
-            // A shape only fits when every window in it is saved.
-            let tiles = ws.tiles().filter(|_| columns.len() == ws.columns().len()).map(|t| t.shape());
-            if columns.is_empty() && self.ribbon.kept() {
-                saved.workspaces.push(SavedWorkspace::default());
-            } else if !columns.is_empty() {
-                saved.workspaces.push(SavedWorkspace { active: ws.active_column().min(columns.len() - 1), columns, tiles });
+        let kept = self.ribbon.kept();
+        let mut saved = Saved {
+            grid: self.ribbon.grid().map(|(rows, columns)| [rows, columns]),
+            widths: self.session.saved.widths.clone(),
+            ..Saved::default()
+        };
+        for g in 0..self.grids.len() {
+            let ribbon = self.grid_ref(g);
+            let mut grid = SavedGrid { active: ribbon.active_workspace(), workspaces: Vec::new() };
+            for ws in ribbon.workspaces() {
+                let columns: Vec<SavedColumn> = ws
+                    .columns()
+                    .iter()
+                    .filter_map(|c| {
+                        let app_id = ipc_window(&c.window).app_id?;
+                        saved.widths.insert(app_id.clone(), c.width.into());
+                        Some(SavedColumn { app_id, width: c.width.into() })
+                    })
+                    .collect();
+                // A shape only fits when every window in it is saved.
+                let tiles = ws.tiles().filter(|_| columns.len() == ws.columns().len()).map(|t| t.shape());
+                if columns.is_empty() && kept {
+                    grid.workspaces.push(SavedWorkspace::default());
+                } else if !columns.is_empty() {
+                    grid.workspaces.push(SavedWorkspace { active: ws.active_column().min(columns.len() - 1), columns, tiles });
+                }
             }
+            grid.active = grid.active.min(grid.workspaces.len().saturating_sub(1));
+            saved.grids.push(grid);
         }
-        saved.active = saved.active.min(saved.workspaces.len().saturating_sub(1));
+        while saved.grids.len() > 1 && saved.grids.last().is_some_and(|g| g.workspaces.iter().all(|w| w.columns.is_empty())) {
+            saved.grids.pop();
+        }
+        saved.displays = (0..self.screens.list.len())
+            .map(|i| SavedDisplay { edid: crate::screens::screen_key(&self.screens.list[i].output), grid: self.grid_of_screen(i) })
+            .chain(self.screens.remembered.iter().map(|(edid, grid)| SavedDisplay { edid: edid.clone(), grid: *grid }))
+            .collect();
         // While the last session is coming back, what is on screen is not yet the arrangement.
         if saved == self.session.saved || self.session.until.is_some() {
             return;
@@ -295,13 +384,21 @@ mod tests {
     #[test]
     fn the_saved_form_reads_back() {
         let saved = Saved {
-            active: 1,
-            workspaces: vec![SavedWorkspace { active: 0, columns: vec![SavedColumn { app_id: "org.gnome.Console".into(), width: Width::Third }], tiles: None }],
+            grids: vec![SavedGrid { active: 0, workspaces: vec![SavedWorkspace { active: 0, columns: vec![SavedColumn { app_id: "org.gnome.Console".into(), width: Width::Third }], tiles: None }] }],
             widths: HashMap::from([("firefox".to_owned(), Width::TwoThirds)]),
-            grid: None,
+            displays: vec![SavedDisplay { edid: "Dell|U2720Q|123".into(), grid: 1 }],
+            ..Saved::default()
         };
         let text = serde_json::to_string(&saved).unwrap();
         assert!(text.contains("\"two-thirds\""), "{text}");
-        assert_eq!(serde_json::from_str::<Saved>(&text).unwrap(), saved);
+        assert_eq!(Saved::read(&text).unwrap(), saved);
+    }
+
+    #[test]
+    fn a_file_from_before_grids_is_the_first_grid() {
+        let saved = Saved::read(r#"{"active":1,"workspaces":[{"active":0,"columns":[]},{"active":0,"columns":[{"app_id":"a","width":"full"}]}],"widths":{}}"#).unwrap();
+        assert_eq!(saved.grids.len(), 1);
+        assert_eq!(saved.grids[0].active, 1);
+        assert_eq!(saved.grids[0].workspaces[1].columns[0].app_id, "a");
     }
 }
