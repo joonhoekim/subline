@@ -5,6 +5,8 @@
 
 use std::collections::BTreeMap;
 
+pub mod displays;
+
 /// The settings format's version; files from later versions are read for the keys known here.
 pub const VERSION: i64 = 1;
 

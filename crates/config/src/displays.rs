@@ -1,0 +1,484 @@
+//! Display arrangements (`~/.config/subline/displays.toml`): for each set of monitors plugged in
+//! together, how each is set up. Monitors are known by their EDID (`make|model|serial`), not by
+//! the connector they are on.
+
+use std::fmt::Write as _;
+
+pub const FILE_HEAD: &str = "# 디스플레이 배치: 함께 꽂힌 모니터 묶음마다 하나. subline이 설정 앱이나\n# wlr-output-management로 배치를 바꿀 때 쓴다. 모니터는 EDID(제조사|모델|일련번호)로 알아본다.\n";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Transform {
+    #[default]
+    Normal,
+    R90,
+    R180,
+    R270,
+    Flipped,
+    Flipped90,
+    Flipped180,
+    Flipped270,
+}
+
+impl Transform {
+    pub const ALL: [Self; 8] = [Self::Normal, Self::R90, Self::R180, Self::R270, Self::Flipped, Self::Flipped90, Self::Flipped180, Self::Flipped270];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::R90 => "90",
+            Self::R180 => "180",
+            Self::R270 => "270",
+            Self::Flipped => "flipped",
+            Self::Flipped90 => "flipped-90",
+            Self::Flipped180 => "flipped-180",
+            Self::Flipped270 => "flipped-270",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        let text = text.trim().to_ascii_lowercase();
+        let text = match text.as_str() {
+            "0" => "normal",
+            "_90" => "90",
+            "_180" => "180",
+            "_270" => "270",
+            "flipped90" => "flipped-90",
+            "flipped180" => "flipped-180",
+            "flipped270" => "flipped-270",
+            t => t,
+        };
+        Self::ALL.into_iter().find(|t| t.name() == text)
+    }
+
+    /// Turned a quarter one way or the other: width and height trade places.
+    pub fn sideways(self) -> bool {
+        matches!(self, Self::R90 | Self::R270 | Self::Flipped90 | Self::Flipped270)
+    }
+}
+
+/// A mode by its size in pixels and refresh in mHz; a refresh of 0 is the highest there is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModeSpec {
+    pub width: i32,
+    pub height: i32,
+    pub refresh_mhz: i32,
+}
+
+impl ModeSpec {
+    /// `WxH` or `WxH@Hz`, the rate with decimals if need be.
+    pub fn parse(text: &str) -> Option<Self> {
+        let (size, rate) = match text.trim().split_once('@') {
+            Some((size, rate)) => (size, Some(rate)),
+            None => (text.trim(), None),
+        };
+        let (w, h) = size.split_once('x')?;
+        let (width, height) = (w.trim().parse().ok()?, h.trim().parse().ok()?);
+        let refresh_mhz = match rate {
+            Some(r) => {
+                let hz: f64 = r.trim().trim_end_matches("Hz").parse().ok()?;
+                (hz * 1000.0).round() as i32
+            }
+            None => 0,
+        };
+        (width > 0 && height > 0 && refresh_mhz >= 0).then_some(Self { width, height, refresh_mhz })
+    }
+
+    pub fn text(&self) -> String {
+        match self.refresh_mhz {
+            0 => format!("{}x{}", self.width, self.height),
+            r => format!("{}x{}@{}.{:03}", self.width, self.height, r / 1000, r % 1000),
+        }
+    }
+
+    /// Of `modes` (size and refresh in mHz), the one this names: the same size, the nearest
+    /// refresh (the highest when none is named).
+    pub fn pick(&self, modes: &[(i32, i32, i32)]) -> Option<usize> {
+        modes
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| m.0 == self.width && m.1 == self.height)
+            .min_by_key(|(_, m)| match self.refresh_mhz {
+                0 => -m.2 as i64,
+                r => (m.2 as i64 - r as i64).abs(),
+            })
+            .map(|(i, _)| i)
+    }
+}
+
+/// One monitor in an arrangement. What is left out is the monitor's default.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Display {
+    /// `make|model|serial` from the EDID.
+    pub id: String,
+    pub enabled: bool,
+    pub mode: Option<ModeSpec>,
+    pub scale: Option<f64>,
+    pub transform: Option<Transform>,
+    /// Top left in the arrangement, logical pixels.
+    pub position: Option<(i32, i32)>,
+}
+
+impl Display {
+    pub fn new(id: &str) -> Self {
+        Self { id: id.to_owned(), enabled: true, mode: None, scale: None, transform: None, position: None }
+    }
+}
+
+/// The monitors of one set as they were last arranged.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Arrangement {
+    pub displays: Vec<Display>,
+}
+
+impl Arrangement {
+    /// What the set is known by: its monitors' ids, sorted.
+    pub fn key(&self) -> Vec<String> {
+        key(self.displays.iter().map(|d| d.id.as_str()))
+    }
+
+    pub fn get(&self, id: &str) -> Option<&Display> {
+        self.displays.iter().find(|d| d.id == id)
+    }
+}
+
+pub fn key<'a>(ids: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let mut ids: Vec<String> = ids.into_iter().map(str::to_owned).collect();
+    ids.sort();
+    ids
+}
+
+/// Every arrangement, the one arranged last at the end.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Displays {
+    pub sets: Vec<Arrangement>,
+}
+
+impl Displays {
+    /// The arrangement of exactly these monitors.
+    pub fn find(&self, ids: &[String]) -> Option<&Arrangement> {
+        let wanted = key(ids.iter().map(String::as_str));
+        self.sets.iter().find(|a| a.key() == wanted)
+    }
+
+    /// The monitor as it was last set up in any arrangement, for a set not seen before.
+    pub fn latest(&self, id: &str) -> Option<&Display> {
+        self.sets.iter().rev().find_map(|a| a.get(id))
+    }
+
+    /// Keeps `arrangement` for its set, in place of the one before.
+    pub fn remember(&mut self, arrangement: Arrangement) {
+        let key = arrangement.key();
+        self.sets.retain(|a| a.key() != key);
+        self.sets.push(arrangement);
+    }
+
+    pub fn parse(text: &str) -> (Self, Vec<String>) {
+        let mut warnings = Vec::new();
+        let table: toml::Table = match text.parse() {
+            Ok(t) => t,
+            Err(err) => return (Self::default(), vec![format!("디스플레이 파일을 읽지 못했습니다: {err}")]),
+        };
+        let mut sets = Vec::new();
+        for (name, value) in &table {
+            if name != "set" {
+                warnings.push(format!("모르는 항목 {name}"));
+                continue;
+            }
+            let Some(list) = value.as_array() else {
+                warnings.push("set은 [[set]] 표의 목록이어야 합니다".into());
+                continue;
+            };
+            for set in list {
+                let Some(displays) = set.get("display").and_then(|d| d.as_array()) else {
+                    warnings.push("[[set]]에 [[set.display]]가 없습니다".into());
+                    continue;
+                };
+                let displays: Vec<Display> = displays.iter().filter_map(|d| read_display(d, &mut warnings)).collect();
+                if !displays.is_empty() {
+                    sets.push(Arrangement { displays });
+                }
+            }
+        }
+        (Self { sets }, warnings)
+    }
+
+    pub fn write(&self) -> String {
+        let mut out = FILE_HEAD.to_owned();
+        for set in &self.sets {
+            out.push_str("\n[[set]]\n");
+            for d in &set.displays {
+                let _ = writeln!(out, "\n[[set.display]]\nid = {}", quote(&d.id));
+                if !d.enabled {
+                    out.push_str("enabled = false\n");
+                }
+                if let Some(mode) = d.mode {
+                    let _ = writeln!(out, "mode = {}", quote(&mode.text()));
+                }
+                if let Some(scale) = d.scale {
+                    let _ = writeln!(out, "scale = {}", toml::Value::Float(scale));
+                }
+                if let Some(t) = d.transform {
+                    let _ = writeln!(out, "transform = {}", quote(t.name()));
+                }
+                if let Some((x, y)) = d.position {
+                    let _ = writeln!(out, "position = [{x}, {y}]");
+                }
+            }
+        }
+        out
+    }
+}
+
+fn quote(s: &str) -> String {
+    toml::Value::String(s.to_owned()).to_string()
+}
+
+fn read_display(value: &toml::Value, warnings: &mut Vec<String>) -> Option<Display> {
+    let Some(table) = value.as_table() else {
+        warnings.push("[[set.display]]는 표여야 합니다".into());
+        return None;
+    };
+    let Some(id) = table.get("id").and_then(|v| v.as_str()) else {
+        warnings.push("[[set.display]]에 id가 없습니다".into());
+        return None;
+    };
+    let mut d = Display::new(id);
+    for (key, v) in table {
+        let ok = match key.as_str() {
+            "id" => true,
+            "enabled" => v.as_bool().map(|b| d.enabled = b).is_some(),
+            "mode" => v.as_str().and_then(ModeSpec::parse).map(|m| d.mode = Some(m)).is_some(),
+            "scale" => v
+                .as_float()
+                .or_else(|| v.as_integer().map(|i| i as f64))
+                .filter(|s| (0.25..=10.0).contains(s))
+                .map(|s| d.scale = Some(s))
+                .is_some(),
+            "transform" => v.as_str().and_then(Transform::parse).map(|t| d.transform = Some(t)).is_some(),
+            "position" => v
+                .as_array()
+                .filter(|a| a.len() == 2)
+                .and_then(|a| Some((i32::try_from(a[0].as_integer()?).ok()?, i32::try_from(a[1].as_integer()?).ok()?)))
+                .map(|p| d.position = Some(p))
+                .is_some(),
+            _ => {
+                warnings.push(format!("{id}: 모르는 항목 {key}"));
+                true
+            }
+        };
+        if !ok {
+            warnings.push(format!("{id}: {key} 값을 읽지 못했습니다"));
+        }
+    }
+    Some(d)
+}
+
+/// Placing displays side by side: none overlaps another and each shares an edge with one.
+pub mod arrange {
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct Rect {
+        pub x: i32,
+        pub y: i32,
+        pub w: i32,
+        pub h: i32,
+    }
+
+    impl Rect {
+        pub fn new(x: i32, y: i32, w: i32, h: i32) -> Self {
+            Self { x, y, w, h }
+        }
+
+        fn right(&self) -> i32 {
+            self.x + self.w
+        }
+
+        fn bottom(&self) -> i32 {
+            self.y + self.h
+        }
+    }
+
+    pub fn overlaps(a: &Rect, b: &Rect) -> bool {
+        a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom()
+    }
+
+    /// They share a stretch of edge, not just a corner.
+    pub fn touches(a: &Rect, b: &Rect) -> bool {
+        let across = a.y < b.bottom() && b.y < a.bottom();
+        let along = a.x < b.right() && b.x < a.right();
+        (across && (a.right() == b.x || b.right() == a.x)) || (along && (a.bottom() == b.y || b.bottom() == a.y))
+    }
+
+    fn fits(placed: &[Rect], r: &Rect) -> bool {
+        !placed.iter().any(|p| overlaps(p, r)) && placed.iter().any(|p| touches(p, r))
+    }
+
+    /// The place nearest `r` beside one of `placed`, overlapping none. Edges within `align` of
+    /// lining up with the neighbour's line up.
+    pub fn snap(placed: &[Rect], r: Rect, align: i32) -> Rect {
+        let near = |v: i32, lo: i32, hi: i32, lines: [i32; 2]| {
+            let v = v.clamp(lo, hi);
+            lines.into_iter().filter(|l| (l - v).abs() <= align).min_by_key(|l| (l - v).abs()).unwrap_or(v)
+        };
+        let mut candidates = Vec::new();
+        for p in placed {
+            let y = near(r.y, p.y - r.h + 1, p.bottom() - 1, [p.y, p.bottom() - r.h]);
+            let x = near(r.x, p.x - r.w + 1, p.right() - 1, [p.x, p.right() - r.w]);
+            candidates.push(Rect { x: p.right(), y, ..r });
+            candidates.push(Rect { x: p.x - r.w, y, ..r });
+            candidates.push(Rect { y: p.bottom(), x, ..r });
+            candidates.push(Rect { y: p.y - r.h, x, ..r });
+        }
+        let distance = |c: &Rect| (c.x - r.x) as i64 * (c.x - r.x) as i64 + (c.y - r.y) as i64 * (c.y - r.y) as i64;
+        candidates
+            .into_iter()
+            .filter(|c| !placed.iter().any(|p| overlaps(p, c)))
+            .min_by_key(distance)
+            .unwrap_or_else(|| Rect { x: placed.iter().map(Rect::right).max().unwrap_or(0), y: placed.iter().map(|p| p.y).min().unwrap_or(0), ..r })
+    }
+
+    /// Every display where it wants to be if it can be, else at the nearest place beside the
+    /// others; the first stays put. Then the whole moved so its top left is the origin.
+    pub fn settle(wanted: &[Rect]) -> Vec<Rect> {
+        let Some(&first) = wanted.first() else { return Vec::new() };
+        let mut out = vec![None; wanted.len()];
+        out[0] = Some(first);
+        let mut placed = vec![first];
+        let mut rest: Vec<usize> = (1..wanted.len()).collect();
+        while !rest.is_empty() {
+            let (k, at) = match rest.iter().position(|&i| fits(&placed, &wanted[i])) {
+                Some(k) => (k, wanted[rest[k]]),
+                None => rest
+                    .iter()
+                    .enumerate()
+                    .map(|(k, &i)| {
+                        let at = snap(&placed, wanted[i], 0);
+                        (k, at, (at.x - wanted[i].x).abs() as i64 + (at.y - wanted[i].y).abs() as i64)
+                    })
+                    .min_by_key(|c| c.2)
+                    .map(|(k, at, _)| (k, at))
+                    .unwrap(),
+            };
+            let i = rest.remove(k);
+            out[i] = Some(at);
+            placed.push(at);
+        }
+        let out: Vec<Rect> = out.into_iter().map(Option::unwrap).collect();
+        normalize(&out)
+    }
+
+    /// Moved so the top left of them all is the origin.
+    pub fn normalize(rects: &[Rect]) -> Vec<Rect> {
+        let x0 = rects.iter().map(|r| r.x).min().unwrap_or(0);
+        let y0 = rects.iter().map(|r| r.y).min().unwrap_or(0);
+        rects.iter().map(|r| Rect { x: r.x - x0, y: r.y - y0, ..*r }).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{arrange::*, *};
+
+    #[test]
+    fn modes_read_and_written() {
+        let m = ModeSpec::parse("3840x2160@59.997").unwrap();
+        assert_eq!(m, ModeSpec { width: 3840, height: 2160, refresh_mhz: 59997 });
+        assert_eq!(m.text(), "3840x2160@59.997");
+        assert_eq!(ModeSpec::parse("1920x1080").unwrap().text(), "1920x1080");
+        assert_eq!(ModeSpec::parse("1920x1080@60Hz").unwrap().refresh_mhz, 60000);
+        assert_eq!(ModeSpec::parse("1920 by 1080"), None);
+        let modes = [(1920, 1080, 60000), (1920, 1080, 144000), (1280, 720, 60000)];
+        assert_eq!(ModeSpec::parse("1920x1080").unwrap().pick(&modes), Some(1), "the highest refresh");
+        assert_eq!(ModeSpec::parse("1920x1080@59.94").unwrap().pick(&modes), Some(0), "the nearest");
+        assert_eq!(ModeSpec::parse("800x600").unwrap().pick(&modes), None);
+    }
+
+    #[test]
+    fn transforms_by_name() {
+        for t in Transform::ALL {
+            assert_eq!(Transform::parse(t.name()), Some(t));
+        }
+        assert_eq!(Transform::parse("_90"), Some(Transform::R90), "smithay's own name");
+        assert_eq!(Transform::parse("flipped270"), Some(Transform::Flipped270));
+        assert_eq!(Transform::parse("sideways"), None);
+    }
+
+    #[test]
+    fn a_file_round_trips() {
+        let mut displays = Displays::default();
+        displays.remember(Arrangement {
+            displays: vec![
+                Display { position: Some((0, 0)), mode: ModeSpec::parse("2560x1600@164.000"), ..Display::new("BOE|panel|0") },
+                Display {
+                    enabled: true,
+                    mode: ModeSpec::parse("3840x2160@60.000"),
+                    scale: Some(1.5),
+                    transform: Some(Transform::R90),
+                    position: Some((1280, -200)),
+                    ..Display::new("DEL|DELL \"U2720Q\"|ABC")
+                },
+            ],
+        });
+        displays.remember(Arrangement { displays: vec![Display { enabled: false, ..Display::new("BOE|panel|0") }, Display::new("GSM|LG|1")] });
+        let text = displays.write();
+        let (read, warnings) = Displays::parse(&text);
+        assert!(warnings.is_empty(), "{warnings:?}\n{text}");
+        assert_eq!(read, displays);
+    }
+
+    #[test]
+    fn sets_are_found_by_their_monitors_in_any_order() {
+        let a = |ids: &[&str]| Arrangement { displays: ids.iter().map(|id| Display::new(id)).collect() };
+        let mut displays = Displays::default();
+        displays.remember(a(&["panel", "dell"]));
+        displays.remember(a(&["panel", "lg"]));
+        let ids = |s: &[&str]| s.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(displays.find(&ids(&["dell", "panel"])).is_some());
+        assert!(displays.find(&ids(&["dell"])).is_none());
+        let mut again = a(&["dell", "panel"]);
+        again.displays[0].scale = Some(2.0);
+        displays.remember(again);
+        assert_eq!(displays.sets.len(), 2, "the same set replaced");
+        assert_eq!(displays.latest("dell").unwrap().scale, Some(2.0));
+        assert_eq!(displays.sets.last().unwrap().key(), ids(&["dell", "panel"]), "arranged last at the end");
+    }
+
+    #[test]
+    fn bad_entries_are_reported_and_skipped() {
+        let (d, warnings) = Displays::parse("[[set]]\n[[set.display]]\nid = \"a\"\nscale = \"big\"\ncolour = 1\n[[set.display]]\nmode = \"1x1\"\n");
+        assert_eq!(d.sets[0].displays, vec![Display::new("a")]);
+        assert_eq!(warnings.len(), 3, "{warnings:?}");
+    }
+
+    #[test]
+    fn snapping_puts_a_display_beside_without_overlap() {
+        let panel = Rect::new(0, 0, 1520, 952);
+        assert_eq!(snap(&[panel], Rect::new(1600, 30, 1920, 1080), 0), Rect::new(1520, 30, 1920, 1080), "pulled to the edge");
+        assert_eq!(snap(&[panel], Rect::new(1600, 30, 1920, 1080), 48), Rect::new(1520, 0, 1920, 1080), "tops lined up");
+        assert_eq!(snap(&[panel], Rect::new(200, 100, 1920, 1080), 0), Rect::new(200, 952, 1920, 1080), "out from under it the short way");
+        assert_eq!(snap(&[panel], Rect::new(-1900, 2000, 1920, 1080), 0), Rect::new(-1900, 952, 1920, 1080), "a corner still shares a stretch of edge");
+        let monitor = Rect::new(1520, 0, 1920, 1080);
+        let third = snap(&[panel, monitor], Rect::new(1000, 900, 800, 600), 0);
+        assert!(!overlaps(&third, &panel) && !overlaps(&third, &monitor));
+        assert!(touches(&third, &panel) || touches(&third, &monitor));
+    }
+
+    #[test]
+    fn touching_is_more_than_a_corner() {
+        let a = Rect::new(0, 0, 100, 100);
+        assert!(touches(&a, &Rect::new(100, 50, 10, 10)));
+        assert!(!touches(&a, &Rect::new(100, 100, 10, 10)), "corner to corner");
+        assert!(!touches(&a, &Rect::new(101, 0, 10, 10)), "a gap");
+    }
+
+    #[test]
+    fn settling_keeps_what_fits_and_moves_the_rest() {
+        let panel = Rect::new(0, 0, 1520, 952);
+        let monitor = Rect::new(-1920, 0, 1920, 1080);
+        assert_eq!(settle(&[panel, monitor]), vec![Rect::new(1920, 0, 1520, 952), Rect::new(0, 0, 1920, 1080)], "left of the panel, the origin the top left");
+        let turned = Rect::new(0, 0, 952, 1520);
+        assert_eq!(settle(&[turned, Rect::new(1520, 0, 1920, 1080)]), vec![turned, Rect::new(952, 0, 1920, 1080)], "a gap closed after the panel turned");
+        let chain = settle(&[panel, Rect::new(3440, 0, 1000, 800), Rect::new(1520, 0, 1920, 1080)]);
+        assert_eq!(chain[1], Rect::new(3440, 0, 1000, 800), "beside the one beside the panel");
+        assert_eq!(settle(&[panel, panel]), vec![panel, Rect::new(0, 952, 1520, 952)], "two in one place: the nearer side");
+    }
+}
