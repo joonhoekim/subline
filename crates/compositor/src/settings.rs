@@ -164,7 +164,6 @@ impl Subline {
         for ribbon in &mut self.grids {
             ribbon.set_mode(mode);
         }
-        self.grids_fit(self.settings.number("workspaces.grids").round() as usize);
         for i in 0..self.screens.list.len() {
             self.with_screen(i, |s| s.shell_changed());
         }

@@ -143,7 +143,7 @@ impl Subline {
         }
         .min(DESK_BOXES);
         let after_apps = apps.loc.x + apps.size.w + 10;
-        let badge = (self.grids.len() > 1).then(|| (Rectangle::new((after_apps, view.loc.y + (STRIP_H - DESK_BOX) / 2).into(), (DESK_BOX, DESK_BOX).into()), self.grid + 1));
+        let badge = (self.grid_count() > 1).then(|| (Rectangle::new((after_apps, view.loc.y + (STRIP_H - DESK_BOX) / 2).into(), (DESK_BOX, DESK_BOX).into()), self.grid + 1));
         let desk_x = after_apps + badge.map_or(0, |_| DESK_BOX + 6);
         let desk_y = view.loc.y + (STRIP_H - DESK_BOX) / 2;
         let mut workspaces: Vec<_> = (0..count as i32)

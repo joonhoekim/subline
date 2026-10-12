@@ -61,18 +61,26 @@ fn the_last_sessions_windows_come_back_to_their_places() {
 }
 
 #[test]
-fn grids_and_the_displays_showing_them_come_back() {
+fn grids_their_displays_and_what_those_showed_come_back() {
     let dir = std::env::temp_dir().join(format!("subline-session-grids-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("subline")).unwrap();
     fs::create_dir_all(dir.join("applications")).unwrap();
-    let cell = |app: &str| {
+    let cell = |app: Option<&str>, display: &str| {
         let mut cells = vec![r#"{"active":0,"columns":[]}"#.to_owned(); 9];
-        cells[4] = format!(r#"{{"active":0,"columns":[{{"app_id":"{app}","width":"full"}}]}}"#);
-        format!(r#"{{"active":4,"workspaces":[{}]}}"#, cells.join(","))
+        if let Some(app) = app {
+            cells[4] = format!(r#"{{"active":0,"columns":[{{"app_id":"{app}","width":"full"}}]}}"#);
+        }
+        format!(r#"{{"active":4,"workspaces":[{}],"display":"{display}"}}"#, cells.join(","))
     };
-    let displays = r#"[{"edid":"subline|headless|0","grid":1},{"edid":"subline|headless|1","grid":0},{"edid":"Dell|U2720Q|9","grid":2}]"#;
-    let text = format!(r#"{{"grids":[{},{}],"widths":{{}},"grid":[3,3],"displays":{displays}}}"#, cell("test.a"), cell("test.b"));
+    let displays = r#"[{"edid":"subline|headless|0","grid":1},{"edid":"subline|headless|1","grid":0},{"edid":"Dell|U2720Q|9","grid":3}]"#;
+    let grids = [
+        cell(Some("test.a"), "subline|headless|1"),
+        cell(Some("test.b"), "subline|headless|0"),
+        r#"{"active":0,"workspaces":[]}"#.to_owned(),
+        cell(None, "Dell|U2720Q|9"),
+    ];
+    let text = format!(r#"{{"grids":[{}],"widths":{{}},"grid":[3,3],"displays":{displays}}}"#, grids.join(","));
     fs::write(dir.join("subline/session.json"), text).unwrap();
     for app in ["a", "b"] {
         fs::write(dir.join(format!("applications/test.{app}.desktop")), "[Desktop Entry]\nType=Application\nName=T\nExec=true\n").unwrap();
@@ -86,12 +94,14 @@ fn grids_and_the_displays_showing_them_come_back() {
         wait_for("drawn", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
         windows.push(w);
     }
-    let grids = |c: &Compositor| c.state().grids.iter().map(|g| (g.display.clone(), g.windows.len())).collect::<Vec<_>>();
-    let expected = vec![(Some("headless-2".to_owned()), 1), (Some("headless".to_owned()), 1), (None, 0)];
+    let grids = |c: &Compositor| c.state().grids.iter().map(|g| (g.number, g.display.clone().unwrap_or_default(), g.shown, g.windows.len())).collect::<Vec<_>>();
+    let expected = vec![(1, "headless-2".to_owned(), true, 1), (2, "headless".to_owned(), true, 1), (4, "headless".to_owned(), false, 0)];
     wait_for("the grids", || (grids(&compositor) == expected).then_some(()));
     assert_eq!(compositor.focused_app().as_deref(), Some("test.b"), "the panel shows grid 2 again");
 
     compositor.send(subline_ipc::Request::OutputAdd { size: [1920, 1080], scale: None });
-    wait_for("saved", || fs::read_to_string(dir.join("subline/session.json")).ok()?.contains("Dell|U2720Q|9").then_some(()));
+    wait_for("saved", || fs::read_to_string(dir.join("subline/session.json")).ok()?.contains("\"display\": \"Dell|U2720Q|9\"").then_some(()));
+    assert_eq!(grids(&compositor)[3], (4, "headless".to_owned(), false, 0), "the Dell's grid waits for the Dell, not the new monitor");
+    assert_eq!(grids(&compositor)[2], (3, "headless-3".to_owned(), true, 0), "the new monitor has a grid of its own, the lowest number free");
     let _ = fs::remove_dir_all(&dir);
 }

@@ -60,8 +60,8 @@ pub struct Subline {
     pub screens: crate::screens::Screens,
     /// Windows with a parent (dialogs): over their parent's column, not columns of their own.
     pub dialogs: Vec<Window>,
-    /// The grid the display at hand shows; `grids` holds every other one, and an empty stand-in
-    /// at this one's index.
+    /// The grid the display at hand shows; `grids` holds every other one by number (those not
+    /// made yet empty), and an empty stand-in at this one's index.
     pub ribbon: Ribbon<Window>,
     pub grids: Vec<Ribbon<Window>>,
     pub grid: usize,
@@ -185,7 +185,7 @@ impl Subline {
             screens: Default::default(),
             dialogs: Vec::new(),
             ribbon: Ribbon::default(),
-            grids: (0..subline_config::Settings::default().number("workspaces.grids") as usize).map(|_| Ribbon::default()).collect(),
+            grids: (0..crate::screens::MAX_GRIDS).map(|_| Ribbon::default()).collect(),
             grid: 0,
             popups: PopupManager::default(),
             keys: Default::default(),

@@ -173,9 +173,9 @@ fn in_the_overview_a_held_tile_trades_places_or_moves_to_an_empty_cell() {
     assert_eq!(apps(&compositor, 4), ["test.b"]);
 }
 
-/// The middle of grid `n`'s button (from 1) in the overview, under the list's settings row.
+/// The middle of the `n`th grid button (from 0) in the overview, under the list's settings row.
 fn grid_button(n: usize) -> (f64, f64) {
-    ((8.0 + (n - 1) as f64 * 50.0 + 22.0) / 1520.0, (806.0 + 22.0) / 952.0)
+    ((8.0 + n as f64 * 50.0 + 22.0) / 1520.0, (806.0 + 22.0) / 952.0)
 }
 
 #[test]
@@ -183,17 +183,26 @@ fn in_the_overview_a_held_tile_goes_to_another_grid_on_its_button() {
     let (compositor, _a, _b) = two();
     compositor.action(Action::Overview);
     compositor.wait_still();
-    hold_and_drop(&compositor, RIGHT_HALF, &[grid_button(3)]);
+    hold_and_drop(&compositor, RIGHT_HALF, &[grid_button(1)]);
     let state = compositor.state();
     assert_eq!(apps(&compositor, 4), ["test.a"]);
-    assert_eq!(state.grids[2].windows.len(), 1, "b in grid 3, which no display shows");
+    let grids: Vec<_> = state.grids.iter().map(|g| (g.number, g.shown, g.windows.len())).collect();
+    assert_eq!(grids, [(1, true, 1), (2, false, 1)], "b in grid 2, made by letting it go on the new grid's button");
     assert_eq!((state.grid_index, state.view), (0, View::Overview));
 
     compositor.wait_still();
-    compositor.tap(grid_button(3));
+    compositor.tap(grid_button(1));
     compositor.wait_still();
-    assert_eq!(compositor.state().grid_index, 2, "a tap brings the grid here");
+    assert_eq!(compositor.state().grid_index, 1, "a tap shows the grid");
     assert_eq!(apps(&compositor, 4), ["test.b"]);
+
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    compositor.tap(grid_button(2));
+    compositor.wait_still();
+    let state = compositor.state();
+    assert_eq!((state.grid_index, state.view), (2, View::Home), "the last button makes a new grid");
+    assert_eq!(state.grids.len(), 3);
 }
 
 #[test]

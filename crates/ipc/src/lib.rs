@@ -236,6 +236,7 @@ pub struct ShellState {
     /// `active_workspace` are its.
     #[serde(default)]
     pub grid_index: usize,
+    /// The grids there are, by number.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub grids: Vec<GridState>,
     /// Each display, the main one first, with the grid it shows.
@@ -245,8 +246,12 @@ pub struct ShellState {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GridState {
-    /// The display showing it, if one does.
+    /// Counted from 1, as it is called.
+    pub number: usize,
+    /// The display it belongs to.
     pub display: Option<String>,
+    /// Its display shows it.
+    pub shown: bool,
     pub active_workspace: usize,
     /// Its windows' ids, cell by cell.
     pub windows: Vec<u64>,

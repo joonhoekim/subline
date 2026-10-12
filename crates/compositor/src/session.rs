@@ -1,7 +1,7 @@
 //! Session restore: every grid's arrangement is saved as it changes and its apps are started
 //! again next session, each window back in its grid. Each app also reopens at the width it was
-//! last given. A grid's cells are saved row by row with the shape of their tiles. Which grid
-//! each display showed is saved too, by the display's EDID.
+//! last given. A grid's cells are saved row by row with the shape of their tiles, and the
+//! display it belongs to by EDID; which grid each display showed is saved too.
 
 use std::{
     collections::HashMap,
@@ -46,7 +46,16 @@ impl Saved {
     fn read(text: &str) -> Option<Self> {
         let mut saved: Saved = serde_json::from_str(text).ok()?;
         if saved.grids.is_empty() && !saved.workspaces.is_empty() {
-            saved.grids.push(SavedGrid { active: saved.active, workspaces: std::mem::take(&mut saved.workspaces) });
+            saved.grids.push(SavedGrid { active: saved.active, workspaces: std::mem::take(&mut saved.workspaces), display: None });
+        }
+        // From before grids belonged to displays: those with windows (and the first) are the
+        // display's that showed them, else the main display's.
+        if saved.grids.iter().all(|g| g.display.is_none()) {
+            for (n, grid) in saved.grids.iter_mut().enumerate() {
+                if n == 0 || grid.workspaces.iter().any(|w| !w.columns.is_empty()) {
+                    grid.display = Some(saved.displays.iter().find(|d| d.grid == n).map(|d| d.edid.clone()).unwrap_or_default());
+                }
+            }
         }
         Some(saved)
     }
@@ -56,6 +65,10 @@ impl Saved {
 struct SavedGrid {
     active: usize,
     workspaces: Vec<SavedWorkspace>,
+    /// The EDID of the display it belongs to, empty for the main display; none for a number no
+    /// grid had.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    display: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -175,7 +188,17 @@ impl Subline {
             Mode::Dynamic => w,
         };
         while self.grids.len() < saved.grids.len() {
-            self.grid_add();
+            self.grids.push(self.blank_ribbon());
+        }
+        let main = self.primary_output().map(crate::screens::screen_key);
+        for (g, grid) in saved.grids.iter().enumerate() {
+            let home = grid.display.clone().filter(|d| !d.is_empty()).or_else(|| grid.display.as_ref().and(main.clone()));
+            if home.is_some() {
+                if self.screens.owned.len() <= g {
+                    self.screens.owned.resize(g + 1, Default::default());
+                }
+                self.screens.owned[g] = crate::screens::Owned { home, display: None, fresh: false };
+            }
         }
         let last = self.settings.choice("workspaces.start") == "last";
         if self.ribbon.kept() && last {
@@ -222,26 +245,23 @@ impl Subline {
         }
     }
 
-    /// Displays there now show the grids they showed; those not plugged in are remembered for
-    /// when they come. The main display keeps its first grid unless the login starts where the
-    /// last session was.
+    /// The grids go to their displays, and displays there now show the grids they showed;
+    /// those not plugged in are remembered for when they come. The main display keeps the grid
+    /// it has unless the login starts where the last session was.
     fn session_displays(&mut self, saved: &[SavedDisplay], last: bool) {
-        for (n, display) in saved.iter().enumerate() {
-            if display.grid >= self.grids.len() {
-                continue;
-            }
-            let here = self.screens.list.iter().position(|s| crate::screens::screen_key(&s.output) == display.edid);
-            match here {
+        let mut want = Vec::new();
+        for display in saved {
+            match self.screens.list.iter().position(|s| crate::screens::screen_key(&s.output) == display.edid) {
                 Some(0) if !last => {}
-                Some(i) => self.set_screen_grid(i, display.grid),
-                None if n > 0 || self.screens.list.is_empty() => {
+                Some(i) => want.push((i, display.grid)),
+                None => {
                     if !self.screens.remembered.iter().any(|(k, _)| *k == display.edid) {
                         self.screens.remembered.push((display.edid.clone(), display.grid));
                     }
                 }
-                None => {}
             }
         }
+        self.grids_settle(&want);
     }
 
     /// At its first commit, before it is first sized.
@@ -319,8 +339,12 @@ impl Subline {
             ..Saved::default()
         };
         for g in 0..self.grids.len() {
+            let Some(home) = self.screens.owned.get(g).and_then(|o| o.home.clone()) else {
+                saved.grids.push(SavedGrid::default());
+                continue;
+            };
             let ribbon = self.grid_ref(g);
-            let mut grid = SavedGrid { active: ribbon.active_workspace(), workspaces: Vec::new() };
+            let mut grid = SavedGrid { active: ribbon.active_workspace(), workspaces: Vec::new(), display: Some(home) };
             for ws in ribbon.workspaces() {
                 let columns: Vec<SavedColumn> = ws
                     .columns()
@@ -342,7 +366,7 @@ impl Subline {
             grid.active = grid.active.min(grid.workspaces.len().saturating_sub(1));
             saved.grids.push(grid);
         }
-        while saved.grids.len() > 1 && saved.grids.last().is_some_and(|g| g.workspaces.iter().all(|w| w.columns.is_empty())) {
+        while saved.grids.last().is_some_and(|g| g.display.is_none()) {
             saved.grids.pop();
         }
         saved.displays = (0..self.screens.list.len())
@@ -384,7 +408,11 @@ mod tests {
     #[test]
     fn the_saved_form_reads_back() {
         let saved = Saved {
-            grids: vec![SavedGrid { active: 0, workspaces: vec![SavedWorkspace { active: 0, columns: vec![SavedColumn { app_id: "org.gnome.Console".into(), width: Width::Third }], tiles: None }] }],
+            grids: vec![SavedGrid {
+                active: 0,
+                workspaces: vec![SavedWorkspace { active: 0, columns: vec![SavedColumn { app_id: "org.gnome.Console".into(), width: Width::Third }], tiles: None }],
+                display: Some("Dell|U2720Q|123".into()),
+            }],
             widths: HashMap::from([("firefox".to_owned(), Width::TwoThirds)]),
             displays: vec![SavedDisplay { edid: "Dell|U2720Q|123".into(), grid: 1 }],
             ..Saved::default()
@@ -400,5 +428,16 @@ mod tests {
         assert_eq!(saved.grids.len(), 1);
         assert_eq!(saved.grids[0].active, 1);
         assert_eq!(saved.grids[0].workspaces[1].columns[0].app_id, "a");
+        assert_eq!(saved.grids[0].display.as_deref(), Some(""), "the main display's");
+    }
+
+    #[test]
+    fn grids_from_before_belong_to_the_display_that_showed_them() {
+        let cell = r#"{"active":0,"workspaces":[{"active":0,"columns":[{"app_id":"a","width":"full"}]}]}"#;
+        let empty = r#"{"active":0,"workspaces":[]}"#;
+        let text = format!(r#"{{"grids":[{empty},{cell},{empty}],"widths":{{}},"displays":[{{"edid":"M","grid":1}}]}}"#);
+        let saved = Saved::read(&text).unwrap();
+        let homes: Vec<_> = saved.grids.iter().map(|g| g.display.as_deref()).collect();
+        assert_eq!(homes, [Some(""), Some("M"), None]);
     }
 }

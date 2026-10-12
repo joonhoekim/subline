@@ -132,7 +132,6 @@ pub static KNOBS: &[Knob] = &[
     },
     number("workspaces.count", "워크스페이스 수", 3.0, 1.0, 9.0, "개", "고정 방식에서 늘 있는 워크스페이스 수, 격자 방식에서는 줄 수(홀수만, 짝수는 하나 큰 홀수로 읽는다). 줄이면 없어지는 워크스페이스의 창은 마지막 워크스페이스로, 격자에서는 가장 가까운 칸으로 간다"),
     number("workspaces.columns", "칸 수", 3.0, 1.0, 9.0, "개", "격자 방식에서 한 줄의 칸 수(홀수만, 짝수는 하나 큰 홀수로 읽는다). 줄이면 없어지는 칸의 창은 가장 가까운 칸으로 간다"),
-    number("workspaces.grids", "격자 수", 3.0, 1.0, 9.0, "개", "가상 화면처럼 쓰는 격자(리본 방식에서는 워크스페이스 목록)의 수. 디스플레이마다 하나를 보이고 Mod+숫자로 고른다. 디스플레이가 더 많으면 그만큼 늘고, 줄이면 비어 있고 아무 디스플레이도 보이지 않는 뒤의 것부터 없어진다. 모든 격자가 줄과 칸 수를 함께 쓴다"),
     number("workspaces.default", "기본 워크스페이스", 2.0, 1.0, 9.0, "번째", "고정 방식에서 로그인할 때 여는 워크스페이스. 수보다 크면 마지막 것이다. 격자 방식은 늘 가운데 칸에서 시작한다"),
     Knob {
         key: "workspaces.start",
@@ -384,6 +383,7 @@ impl Settings {
                         self.read_knob(format!("{prefix}{name}"), value, warnings);
                     }
                 }
+                _ if key == "workspaces.grids" => warnings.push("workspaces.grids는 이제 없습니다. 격자는 Mod+숫자로 부를 때 생깁니다".to_owned()),
                 _ => warnings.push(format!("모르는 설정 {key}")),
             }
             return;
@@ -875,6 +875,14 @@ mod tests {
         assert!(!s.flag("haptics.keys"));
         assert_eq!(s.choice("display.rotation_animation"), "none");
         assert_eq!(warnings.len(), 3, "{warnings:?}");
+    }
+
+    #[test]
+    fn a_grid_count_from_before_only_warns() {
+        let (s, warnings) = Settings::parse("version = 1\n[workspaces]\ngrids = 3\ncount = 5\n");
+        assert_eq!(s.number("workspaces.count"), 5.0);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("workspaces.grids"));
     }
 
     #[test]

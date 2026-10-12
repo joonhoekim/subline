@@ -35,6 +35,9 @@ const WS_TEXT_GAP: i32 = 10;
 const WS_ROW_MIN_W: i32 = 180;
 const WS_ROW_MAX_W: i32 = 220;
 const WS_FONT: f32 = 16.0;
+/// A display's name before its row of grid buttons.
+const DISPLAY_W: i32 = 84;
+const DISPLAY_FONT: f32 = 13.0;
 const LONG_PRESS: Duration = Duration::from_millis(500);
 const HINT_TIME: Duration = Duration::from_millis(1500);
 const WHITE: [u8; 4] = [235, 235, 235, 255];
@@ -74,6 +77,10 @@ enum Target {
     Cell(usize),
     /// One of the grids' buttons.
     Grid(usize),
+    /// The button that makes a new grid here.
+    NewGrid,
+    /// A grid's button being dragged to another display's row.
+    GridDrag(usize),
     Settings,
     WorkspaceClose { index: usize, windows: Vec<Window>, at: Instant, done: bool },
 }
@@ -86,6 +93,13 @@ pub(crate) struct WorkspaceRow {
     close: Rectangle<f64, Logical>,
     hit: Rectangle<f64, Logical>,
     current: bool,
+}
+
+/// A grid's button; `new` is the one that makes grid `grid`.
+pub(crate) struct Chip {
+    pub grid: usize,
+    pub new: bool,
+    pub rect: Rectangle<i32, Logical>,
 }
 
 #[derive(Debug, Default)]
@@ -135,7 +149,19 @@ impl Subline {
                 touch.last = pos;
                 let d = pos - touch.start;
                 let home = self.shell.view == View::Home;
-                if touch.axis.is_none() && d.x.hypot(d.y) > self.mm(self.recognizer.config.move_threshold_mm) {
+                let moved = d.x.hypot(d.y) > self.mm(self.recognizer.config.move_threshold_mm);
+                if let Target::Grid(grid) = touch.target
+                    && moved
+                    && self.screens.list.len() > 1
+                {
+                    touch.target = Target::GridDrag(grid);
+                }
+                if let Target::GridDrag(_) = touch.target {
+                    self.request_redraw();
+                    self.shell_touch = Some(touch);
+                    return;
+                }
+                if touch.axis.is_none() && moved {
                     let axis = if d.x.abs() >= d.y.abs() { Axis::Horizontal } else { Axis::Vertical };
                     touch.axis = Some(axis);
                     touch.target = Target::Empty;
@@ -199,6 +225,12 @@ impl Subline {
             TouchEvent::Up { slot } => {
                 let Some(touch) = self.shell_touch.take().filter(|t| t.slot == slot) else { return };
                 match (&touch.axis, &touch.target) {
+                    (_, Target::GridDrag(grid)) => {
+                        if let Some((display, _, _)) = self.grid_rows().into_iter().find(|(_, band, _)| band.to_f64().contains(touch.last)) {
+                            self.give_grid(*grid, display);
+                        }
+                        self.request_redraw();
+                    }
                     (None, _) => self.shell_tap(touch.last, touch.target),
                     _ if touch.raise.is_some() => self.empty_drag_end(touch.velocity.velocity()),
                     (Some(Axis::Vertical), _) if self.shell.view == View::Home => self.home_drag_end(touch.velocity.velocity()),
@@ -234,8 +266,8 @@ impl Subline {
         if self.settings_row().is_some_and(|r| r.to_f64().contains(pos)) {
             return Target::Settings;
         }
-        if let Some((grid, _)) = self.grid_chips().into_iter().find(|(_, r)| r.to_f64().contains(pos)) {
-            return Target::Grid(grid);
+        if let Some(chip) = self.grid_chips().into_iter().find(|c| c.rect.to_f64().contains(pos)) {
+            return if chip.new { Target::NewGrid } else { Target::Grid(chip.grid) };
         }
         for row in self.workspace_rows() {
             if !row.windows.is_empty() && row.hit.contains(pos) {
@@ -298,6 +330,11 @@ impl Subline {
                 self.show_grid(grid);
                 return;
             }
+            Target::NewGrid => {
+                self.show_new_grid();
+                return;
+            }
+            Target::GridDrag(_) => return,
             Target::Empty => {}
         }
         if self.shell.view == View::Home {
@@ -446,19 +483,44 @@ impl Subline {
             .collect()
     }
 
-    /// A button for each grid while there is more than one, under the list's settings row (or,
-    /// without the list, at the bottom left beside the dock): tapped it brings that grid here
-    /// (or goes to the display showing it), and a tile let go on it goes there.
-    pub(crate) fn grid_chips(&self) -> Vec<(usize, Rectangle<i32, Logical>)> {
-        let Some(view) = self.view().filter(|_| self.shell.view == View::Overview && self.grids.len() > 1) else { return Vec::new() };
+    /// A row of grid buttons for each display, this one's first, under the list's settings row
+    /// (or, without the list, at the bottom left beside the dock and up from there). This
+    /// display's row ends with a button for a new grid. A tap shows that grid on its display,
+    /// a tile let go on a button goes into that grid, and a button dragged onto another
+    /// display's row gives the grid to that display. With several displays each row starts
+    /// with the display's name.
+    pub(crate) fn grid_rows(&self) -> Vec<(usize, Rectangle<i32, Logical>, Vec<Chip>)> {
+        let (Some(view), Some(here)) = (self.view().filter(|_| self.shell.view == View::Overview), self.current_index()) else { return Vec::new() };
+        let count = self.screens.list.len() as i32;
         let bottom = view.loc.y + view.size.h;
-        let (x, y) = match self.settings_row() {
-            Some(settings) => (settings.loc.x, (settings.loc.y + WS_ROW_H + 3 * WS_ROW_GAP).min(bottom - WS_MARGIN - WS_ROW_H)),
-            None => (view.loc.x + WS_MARGIN, bottom - (crate::dock::DOCK_H + WS_ROW_H) / 2),
+        let step = WS_ROW_H + WS_ROW_GAP;
+        let (x, y, down) = match self.settings_row() {
+            Some(settings) => (settings.loc.x, (settings.loc.y + WS_ROW_H + 3 * WS_ROW_GAP).min(bottom - WS_MARGIN - count * step + WS_ROW_GAP), true),
+            None => (view.loc.x + WS_MARGIN, bottom - (crate::dock::DOCK_H + WS_ROW_H) / 2, false),
         };
-        (0..self.grids.len())
-            .map(|g| (g, Rectangle::new((x + g as i32 * (WS_ROW_H + WS_ROW_GAP), y).into(), (WS_ROW_H, WS_ROW_H).into())))
+        let named = if count > 1 { DISPLAY_W + WS_ROW_GAP } else { 0 };
+        std::iter::once(here)
+            .chain((0..self.screens.list.len()).filter(|&i| i != here))
+            .enumerate()
+            .map(|(r, display)| {
+                let y = if down { y + r as i32 * step } else { y - r as i32 * step };
+                let new = self.next_grid().filter(|_| display == here);
+                let chips: Vec<Chip> = self
+                    .grids_of_screen(display)
+                    .into_iter()
+                    .map(|g| (g, false))
+                    .chain(new.map(|g| (g, true)))
+                    .enumerate()
+                    .map(|(n, (grid, new))| Chip { grid, new, rect: Rectangle::new((x + named + n as i32 * step, y).into(), (WS_ROW_H, WS_ROW_H).into()) })
+                    .collect();
+                let width = (named + chips.len().max(1) as i32 * step - WS_ROW_GAP).max(WS_ROW_MAX_W);
+                (display, Rectangle::new((x, y).into(), (width, WS_ROW_H).into()), chips)
+            })
             .collect()
+    }
+
+    pub(crate) fn grid_chips(&self) -> Vec<Chip> {
+        self.grid_rows().into_iter().flat_map(|(_, _, chips)| chips).collect()
     }
 
     fn settings_row(&self) -> Option<Rectangle<i32, Logical>> {
@@ -714,22 +776,49 @@ impl Subline {
         if alpha < 0.01 {
             return elements;
         }
-        for (grid, chip) in self.grid_chips() {
-            let label = self.paint.block(&(grid + 1).to_string(), WS_FONT + 2.0, WHITE, scale, Block { width: 0, lines: 1, bold: grid == self.grid });
-            let at = chip.loc + Point::from(((chip.size.w - label.size.w) / 2, (chip.size.h - label.size.h) / 2 - 3));
+        let dragged = match &self.shell_touch {
+            Some(ShellTouch { target: Target::GridDrag(grid), last, .. }) => Some((*grid, *last)),
+            _ => None,
+        };
+        let rows = self.grid_rows();
+        let mut chips: Vec<(usize, bool, Rectangle<i32, Logical>)> = Vec::new();
+        if let Some((grid, at)) = dragged {
+            let size = Size::from((WS_ROW_H, WS_ROW_H));
+            chips.push((grid, false, Rectangle::new(at.to_i32_round() - Point::from((WS_ROW_H / 2, WS_ROW_H / 2)), size)));
+        }
+        chips.extend(rows.iter().flat_map(|(_, _, c)| c).filter(|c| dragged.is_none_or(|(g, _)| g != c.grid || c.new)).map(|c| (c.grid, c.new, c.rect)));
+        for (grid, new, chip) in chips {
+            let text = if new { "+".to_owned() } else { (grid + 1).to_string() };
+            let label = self.paint.block(&text, WS_FONT + 2.0, WHITE, scale, Block { width: 0, lines: 1, bold: !new && grid == self.grid });
+            let at = chip.loc + Point::from(((chip.size.w - label.size.w) / 2, (chip.size.h - label.size.h) / 2 - if new { 0 } else { 3 }));
             elements.extend(label.element(renderer, at, scale, alpha).map(ShellElement::Memory));
-            if self.grid_ref(grid).windows().next().is_some() {
+            if !new && self.grid_ref(grid).windows().next().is_some() {
                 let dot = self.paint.rounded((6, 6).into(), 3, WHITE, scale);
                 let at = chip.loc + Point::from(((chip.size.w - 6) / 2, chip.size.h - 11));
                 elements.extend(dot.element(renderer, at, scale, alpha).map(ShellElement::Memory));
             }
-            let bg = match (grid == self.grid, self.screen_of_grid(grid).is_some()) {
-                (true, _) => CURRENT_BG,
-                (false, true) => RAISED_BG,
-                (false, false) => BUTTON_BG,
+            let bg = match (new, grid == self.grid, self.screen_of_grid(grid).is_some()) {
+                (false, true, _) => CURRENT_BG,
+                (false, false, true) => RAISED_BG,
+                _ => BUTTON_BG,
             };
             let shape = self.paint.rounded(chip.size, CELL_RADIUS, bg, scale);
             elements.extend(shape.element(renderer, chip.loc, scale, alpha).map(ShellElement::Memory));
+        }
+        if self.screens.list.len() > 1 {
+            for (display, band, _) in &rows {
+                let name = self.paint.fit(&self.screens.list[*display].output.name(), DISPLAY_FONT, DISPLAY_W - 2 * WS_PAD);
+                let label = self.paint.label(&name, DISPLAY_FONT, WHITE, scale);
+                let at = band.loc + Point::from(((DISPLAY_W - label.size.w) / 2, (WS_ROW_H - label.size.h) / 2));
+                elements.extend(label.element(renderer, at, scale, alpha).map(ShellElement::Memory));
+                let over = dragged.is_some_and(|(_, at)| band.to_f64().contains(at));
+                let tag = self.paint.rounded((DISPLAY_W, WS_ROW_H).into(), WS_ROW_H / 2, BUTTON_BG, scale);
+                elements.extend(tag.element(renderer, band.loc, scale, alpha).map(ShellElement::Memory));
+                if dragged.is_some() {
+                    let fill = self.paint.rounded(band.size + Size::from((2 * WS_PAD, 2 * WS_PAD)), WS_ROW_H / 2 + WS_PAD, if over { RAISED_BG } else { BUTTON_BG }, scale);
+                    elements.extend(fill.element(renderer, band.loc - Point::from((WS_PAD, WS_PAD)), scale, alpha).map(ShellElement::Memory));
+                }
+            }
         }
         if let Some(row) = self.settings_row() {
             let label = self.paint.label("설정", WS_FONT, WHITE, scale);

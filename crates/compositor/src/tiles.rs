@@ -420,9 +420,9 @@ impl Subline {
             return None;
         }
         if lifted.is_some()
-            && let Some((grid, chip)) = self.grid_chips().into_iter().find(|(_, r)| r.to_f64().contains(pos))
+            && let Some(chip) = self.grid_chips().into_iter().find(|c| c.rect.to_f64().contains(pos))
         {
-            return (grid != self.grid).then(|| Target { landing: Landing::Into(0), preview: chip.to_f64(), grid: Some(grid) });
+            return (chip.grid != self.grid).then(|| Target { landing: Landing::Into(0), preview: chip.rect.to_f64(), grid: Some(chip.grid) });
         }
         if self.shell.dock && pos.y > view.loc.y + view.size.h - crate::dock::DOCK_H as f64 {
             return None;
