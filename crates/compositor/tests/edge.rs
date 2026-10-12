@@ -142,3 +142,96 @@ fn with_no_windows_the_overview_still_opens() {
     drop(w);
     common::wait_for("home again", || (compositor.state().view == View::Home).then_some(()));
 }
+
+/// Moves the pointer to `(x, y)` on the main display and clicks there.
+fn click_at(compositor: &Compositor, x: f64, y: f64) {
+    compositor.pointer_by(-10_000.0, -10_000.0);
+    compositor.pointer_by(x, y);
+    compositor.click();
+    compositor.wait_still();
+}
+
+fn where_now(compositor: &Compositor) -> (View, bool) {
+    let state = compositor.state();
+    (state.view, state.whole)
+}
+
+#[test]
+fn the_strips_circle_is_filled_while_home_is_shown() {
+    use common::{client::TestWindow, wait_for};
+    use std::sync::atomic::Ordering;
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    // A 16 px circle around (26, 16) with a 2 px ring.
+    let (middle, ring) = ((26, 16), (19, 16));
+    let light = [191, 191, 191];
+    compositor.wait_still();
+    assert_eq!(compositor.state().view, View::Home);
+    let shot = compositor.screenshot();
+    assert_eq!((shot.pixel(middle), shot.pixel(ring)), (light, light), "filled at home");
+
+    let a = TestWindow::open(&compositor.wayland, "test.a", 0xff802020);
+    wait_for("a drawn", || (a.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    compositor.wait_still();
+    assert_eq!(compositor.state().view, View::Ribbon);
+    let shot = compositor.screenshot();
+    assert_eq!((shot.pixel(middle), shot.pixel(ring)), ([0, 0, 0], light), "an outline over a window");
+
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    assert_eq!(compositor.screenshot().pixel(middle), [0, 0, 0], "an outline in the overview");
+}
+
+#[test]
+fn a_click_on_each_of_the_strips_left_does_its_own() {
+    use common::{client::TestWindow, wait_for};
+    use std::sync::atomic::Ordering;
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let a = TestWindow::open(&compositor.wayland, "test.a", 0xff802020);
+    wait_for("a drawn", || (a.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    compositor.wait_still();
+    assert_eq!(where_now(&compositor), (View::Ribbon, false));
+    // One grid: the circle at x 16..36, the 3×3 cells at 46..68.
+    click_at(&compositor, 26.0, 16.0);
+    assert_eq!(where_now(&compositor), (View::Home, false), "the circle goes home");
+    click_at(&compositor, 2.0, 30.0);
+    assert_eq!(where_now(&compositor), (View::Ribbon, false), "and again back; the corner is the circle's");
+
+    click_at(&compositor, 57.0, 16.0);
+    assert_eq!(where_now(&compositor), (View::Overview, false), "the cells open the overview");
+    click_at(&compositor, 57.0, 16.0);
+    assert_eq!(where_now(&compositor), (View::Ribbon, false), "and again leave it");
+    click_at(&compositor, 42.0, 16.0);
+    assert_eq!(where_now(&compositor), (View::Overview, false), "past halfway to the cells is theirs");
+    click_at(&compositor, 26.0, 16.0);
+    assert_eq!(where_now(&compositor), (View::Home, false), "the circle from the overview");
+    compositor.action(Action::Home);
+    compositor.wait_still();
+
+    click_at(&compositor, 90.0, 16.0);
+    assert_eq!(where_now(&compositor), (View::Ribbon, false), "beside the cells nothing");
+
+    compositor.replay_finger(&[(0, 57.0 / 1520.0, 16.0 / 952.0)]);
+    compositor.wait_still();
+    assert_eq!(where_now(&compositor), (View::Home, false), "a tap there still goes home");
+}
+
+#[test]
+fn a_click_on_the_grids_number_opens_the_whole_grid() {
+    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    compositor.wait_still();
+    // Two grids: the circle at x 16..36, grid 1's number at 46..66, the cells at 72..94.
+    click_at(&compositor, 56.0, 16.0);
+    assert_eq!(where_now(&compositor), (View::Overview, true), "the number opens the whole grid");
+    click_at(&compositor, 83.0, 16.0);
+    assert_eq!(where_now(&compositor), (View::Overview, false), "the cells step in to the overview");
+    click_at(&compositor, 56.0, 16.0);
+    assert_eq!(where_now(&compositor), (View::Overview, true), "the number steps out again");
+    click_at(&compositor, 56.0, 16.0);
+    assert!(where_now(&compositor).0 != View::Overview, "and again leaves it");
+    click_at(&compositor, 68.0, 16.0);
+    assert_eq!(where_now(&compositor), (View::Overview, true), "up to halfway to the cells is the number's");
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    click_at(&compositor, 70.0, 16.0);
+    assert_eq!(where_now(&compositor), (View::Overview, false), "past it the cells'");
+}

@@ -14,6 +14,7 @@ use smithay::{
     },
     utils::{Logical, Point, Rectangle},
 };
+use subline_ipc::{Action, View};
 
 use crate::{
     ipc::ipc_window,
@@ -42,6 +43,12 @@ const ICON_GAP: i32 = 8;
 const SHOWN_BG: [f32; 4] = [0.20, 0.21, 0.24, 1.0];
 const FOCUS_BAR: [f32; 4] = [0.80, 0.80, 0.80, 1.0];
 const DOT: [f32; 4] = [0.75, 0.75, 0.75, 1.0];
+const HOME_D: i32 = 16;
+const HOME_RING: i32 = 2;
+const HOME_RING_COLOR: [u8; 4] = [191, 191, 191, 255];
+const HOME_HOLE: [u8; 4] = [0, 0, 0, 255];
+/// Past the last of the left's targets, what still counts as a click on it.
+const CLICK_PAD: f64 = 5.0;
 const DESK_BOX: i32 = 20;
 const DESK_GAP: i32 = 4;
 const DESK_BOXES: usize = 9;
@@ -58,7 +65,8 @@ const COUNT_BG: [u8; 4] = [53, 132, 228, 255];
 const GRID_BG: [u8; 4] = [78, 82, 94, 255];
 
 pub struct StripLayout {
-    pub apps: Rectangle<i32, Logical>,
+    /// Home's circle, filled while home is shown.
+    pub home: Rectangle<i32, Logical>,
     pub workspaces: Vec<(Rectangle<i32, Logical>, bool)>,
     /// In grid mode the workspaces are the grid's cells drawn small in their places, without
     /// numbers: whether each has windows.
@@ -73,6 +81,13 @@ pub struct StripLayout {
     pub status: Rectangle<i32, Logical>,
     /// Zone boundaries: left of the first is home, right of the second control center.
     pub bounds: (f64, f64),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StripTarget {
+    Home,
+    Grid,
+    Cells,
 }
 
 pub struct StripIcon {
@@ -132,7 +147,7 @@ impl Subline {
     pub fn strip_layout(&self, status_w: i32) -> Option<StripLayout> {
         let view = self.view()?;
         let y = view.loc.y + (STRIP_H - ICON) / 2;
-        let apps = Rectangle::new((view.loc.x + PAD, y).into(), (ICON, ICON).into());
+        let home = Rectangle::new((view.loc.x + PAD, y).into(), (ICON, ICON).into());
         let status = Rectangle::new((view.loc.x + view.size.w - PAD - status_w, view.loc.y).into(), (status_w, STRIP_H).into());
         // The empty workspace kept at the bottom is not shown, unless it is the current one.
         let active = self.ribbon.active_workspace();
@@ -142,9 +157,9 @@ impl Subline {
             Mode::Dynamic => (self.ribbon.workspaces().len().saturating_sub(1)).max(active + 1).max(1),
         }
         .min(DESK_BOXES);
-        let after_apps = apps.loc.x + apps.size.w + 10;
-        let badge = (self.grid_count() > 1).then(|| (Rectangle::new((after_apps, view.loc.y + (STRIP_H - DESK_BOX) / 2).into(), (DESK_BOX, DESK_BOX).into()), self.grid + 1));
-        let desk_x = after_apps + badge.map_or(0, |_| DESK_BOX + 6);
+        let after_home = home.loc.x + home.size.w + 10;
+        let badge = (self.grid_count() > 1).then(|| (Rectangle::new((after_home, view.loc.y + (STRIP_H - DESK_BOX) / 2).into(), (DESK_BOX, DESK_BOX).into()), self.grid + 1));
+        let desk_x = after_home + badge.map_or(0, |_| DESK_BOX + 6);
         let desk_y = view.loc.y + (STRIP_H - DESK_BOX) / 2;
         let mut workspaces: Vec<_> = (0..count as i32)
             .map(|i| (Rectangle::new((desk_x + i * (DESK_BOX + DESK_GAP), desk_y).into(), (DESK_BOX, DESK_BOX).into()), i as usize == active))
@@ -212,7 +227,7 @@ impl Subline {
         };
         let bounds = ((left_end as f64 + from) / 2.0, (to + status.loc.x as f64) / 2.0);
         let more = (first > 0, first + shown_cols.len() < columns.len());
-        Some(StripLayout { apps, workspaces, cells, icons, more, count, grid: badge, status, bounds })
+        Some(StripLayout { home, workspaces, cells, icons, more, count, grid: badge, status, bounds })
     }
 
     fn status_text(&mut self) -> String {
@@ -248,14 +263,20 @@ impl Subline {
         }
     }
 
-    /// A click on the strip does what a tap at the top edge there does: home, a window, the
-    /// notifications or the control center, on this display.
+    /// A click on the strip, on this display: on the left home's circle, the grid's number or
+    /// its cells, each only where it is; elsewhere what a tap at the top edge there does.
     pub fn strip_click(&mut self, pos: Point<f64, Logical>) -> bool {
         let Some(view) = self.view().map(|v| v.to_f64()) else { return false };
         if !view.contains(pos) || pos.y >= view.loc.y + STRIP_H as f64 {
             return false;
         }
         let zone = self.top_zone_at((pos.x - view.loc.x) / view.size.w);
+        if zone == TopZone::Left {
+            if let Some(target) = self.strip_target_at(pos.x) {
+                self.strip_open(target);
+            }
+            return true;
+        }
         // A mouse cannot pull the notifications down: a click beside the windows opens them.
         if let TopZone::Center { x } = zone
             && self.strip_window_at(x).is_none()
@@ -268,6 +289,49 @@ impl Subline {
         self.shell.top_zone = Some(zone);
         self.edge_outcome(subline_gesture::EdgeOutcome::Tap);
         true
+    }
+
+    /// Each of the left's targets runs to halfway to the next; the screen's edge is home's.
+    pub fn strip_target_at(&mut self, x: f64) -> Option<StripTarget> {
+        let view = self.view()?;
+        let layout = self.strip_layout_now()?;
+        let span = |r: Rectangle<i32, Logical>| (r.loc.x as f64, (r.loc.x + r.size.w) as f64);
+        let mut targets = vec![(StripTarget::Home, span(layout.home))];
+        if let Some((rect, _)) = layout.grid {
+            targets.push((StripTarget::Grid, span(rect)));
+        }
+        if let (Some((first, _)), Some((last, _))) = (layout.workspaces.first(), layout.workspaces.last()) {
+            targets.push((StripTarget::Cells, (first.loc.x as f64, (last.loc.x + last.size.w) as f64)));
+        }
+        let mut from = view.loc.x as f64;
+        for (i, &(target, (_, right))) in targets.iter().enumerate() {
+            let to = targets.get(i + 1).map_or(right + CLICK_PAD, |(_, (left, _))| (right + left) / 2.0);
+            if (from..to).contains(&x) {
+                return Some(target);
+            }
+            from = to;
+        }
+        None
+    }
+
+    /// The circle goes home, the cells to the overview and the grid's number a step further out
+    /// to the whole grid; clicking the one whose view is up leaves it.
+    fn strip_open(&mut self, target: StripTarget) {
+        let overview = self.shell.view == View::Overview;
+        let whole = overview && self.shell.whole;
+        match target {
+            StripTarget::Home => self.shell_action(Action::Home),
+            StripTarget::Grid if whole => self.set_view(View::Ribbon),
+            StripTarget::Grid if self.whole_zoom().is_some() => self.set_whole(),
+            StripTarget::Grid | StripTarget::Cells if overview && !whole => self.set_view(View::Ribbon),
+            StripTarget::Grid | StripTarget::Cells => self.set_view(View::Overview),
+        }
+        tracing::debug!(?target, ?self.shell, "strip click");
+    }
+
+    /// Home's grid is up on this display, not an empty cell's content standing in for it.
+    pub fn home_up(&self) -> bool {
+        self.shell.view == View::Home && !self.empty_shown()
     }
 
     /// Within half a gap.
@@ -454,12 +518,14 @@ impl Subline {
                 solids.push((Rectangle::new((x, view.loc.y + STRIP_H / 2 - 1).into(), (3, 3).into()), DOT));
             }
         }
-        for row in 0..3 {
-            for col in 0..3 {
-                let at = layout.apps.loc + Point::from((2 + col * 7, 2 + row * 7));
-                solids.push((Rectangle::new(at, (3, 3).into()), DOT));
-            }
+        let circle = Rectangle::new(layout.home.loc + Point::from(((ICON - HOME_D) / 2, (ICON - HOME_D) / 2)), (HOME_D, HOME_D).into());
+        if !self.home_up() {
+            let hole = Rectangle::new(circle.loc + Point::from((HOME_RING, HOME_RING)), (HOME_D - 2 * HOME_RING, HOME_D - 2 * HOME_RING).into());
+            let shape = self.paint.rounded(hole.size, hole.size.w / 2, HOME_HOLE, scale);
+            elements.extend(shape.element(renderer, hole.loc, scale, 1.0).map(ShellElement::Memory));
         }
+        let shape = self.paint.rounded(circle.size, HOME_D / 2, HOME_RING_COLOR, scale);
+        elements.extend(shape.element(renderer, circle.loc, scale, 1.0).map(ShellElement::Memory));
         let label = self.paint.label(&status, FONT, WHITE, scale);
         let loc = Point::from((layout.status.loc.x, view.loc.y + (STRIP_H - label.size.h) / 2));
         elements.extend(label.element(renderer, loc, scale, 1.0).map(ShellElement::Memory));
