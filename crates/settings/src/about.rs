@@ -174,6 +174,7 @@ fn range_text(knob: &Knob) -> String {
         Kind::Number { min, max } => format!("{} ~ {}", knobs::value_text(knob, Value::Number(min)), knobs::value_text(knob, Value::Number(max))),
         Kind::Bool => "켬, 끔".to_owned(),
         Kind::Choice(choices) => choices.join(", "),
+        Kind::Color => "#rrggbb".to_owned(),
     }
 }
 

@@ -13,6 +13,8 @@ pub enum Value {
     Number(f64),
     Bool(bool),
     Choice(&'static str),
+    /// sRGB, written `"#rrggbb"`.
+    Color([u8; 3]),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -20,6 +22,7 @@ pub enum Kind {
     Number { min: f64, max: f64 },
     Bool,
     Choice(&'static [&'static str]),
+    Color,
 }
 
 #[derive(Debug)]
@@ -61,6 +64,23 @@ pub static GESTURE_ACTIONS: &[&str] = &[
 const fn gesture(key: &'static str, title: &'static str, default: &'static str, about: &'static str) -> Knob {
     Knob { key, title, kind: Kind::Choice(GESTURE_ACTIONS), default: Value::Choice(default), unit: "", about }
 }
+
+const fn color(key: &'static str, title: &'static str, default: [u8; 3], about: &'static str) -> Knob {
+    Knob { key, title, kind: Kind::Color, default: Value::Color(default), unit: "", about }
+}
+
+/// The named accent colours, libadwaita's, in its order; `appearance.accent` picks one or `custom`.
+pub static ACCENTS: &[(&str, [u8; 3])] = &[
+    ("blue", [0x35, 0x84, 0xe4]),
+    ("teal", [0x21, 0x90, 0xa4]),
+    ("green", [0x3a, 0x94, 0x4a]),
+    ("yellow", [0xc8, 0x88, 0x00]),
+    ("orange", [0xed, 0x5b, 0x00]),
+    ("red", [0xe6, 0x2d, 0x42]),
+    ("pink", [0xd5, 0x61, 0x99]),
+    ("purple", [0x91, 0x41, 0xac]),
+    ("slate", [0x6f, 0x83, 0x96]),
+];
 
 /// Every knob subline reads.
 pub static KNOBS: &[Knob] = &[
@@ -166,7 +186,68 @@ pub static KNOBS: &[Knob] = &[
         unit: "",
         about: "단축키의 Mod 키. 다른 데스크톱 안에 중첩해 띄우면 Super를 그쪽이 가져가므로 Alt를 쓴다",
     },
+    Knob {
+        key: "appearance.accent",
+        title: "강조색",
+        kind: Kind::Choice(&["blue", "teal", "green", "yellow", "orange", "red", "pink", "purple", "slate", "custom"]),
+        default: Value::Choice("blue"),
+        unit: "",
+        about: "subline의 강조색. custom이면 '직접 고른 강조색'을 쓴다",
+    },
+    color("appearance.accent_color", "직접 고른 강조색", [0x35, 0x84, 0xe4], "강조색이 custom일 때 쓰는 색"),
+    flag("appearance.sync_apps", "앱 강조색 맞추기", true, "강조색을 GTK 앱에도 알린다(GNOME의 accent-color). 직접 고른 색은 가장 가까운 이름 있는 색으로 알린다. 끄면 건드리지 않는다"),
+    flag("focus.highlight", "포커스 강조", true, "화면에 창이 둘 이상 보일 때 포커스된 창을 표시한다. 창 하나가 화면을 채우면 아무것도 그리지 않는다"),
+    flag("focus.border", "테두리", true, "포커스된 창 가장자리 안쪽에 얇은 테두리를 그린다"),
+    Knob {
+        key: "focus.border_color",
+        title: "테두리 색",
+        kind: Kind::Choice(&["accent", "custom"]),
+        default: Value::Choice("accent"),
+        unit: "",
+        about: "accent(강조색 따르기) 또는 custom('직접 고른 테두리 색')",
+    },
+    color("focus.border_custom", "직접 고른 테두리 색", [0x35, 0x84, 0xe4], "테두리 색이 custom일 때 쓰는 색"),
+    flag("focus.dim", "다른 창 어둡게", false, "포커스되지 않은 창을 조금 어둡게 덮는다"),
+    number("focus.dim_strength", "어둡게 하는 정도", 0.15, 0.05, 0.6, "비율", "다른 창을 덮는 검정의 불투명도"),
 ];
+
+impl Settings {
+    /// The accent colour: the named one picked, or the custom one.
+    pub fn accent(&self) -> [u8; 3] {
+        match self.choice("appearance.accent") {
+            "custom" => self.color("appearance.accent_color"),
+            name => ACCENTS.iter().find(|(n, _)| *n == name).map_or(ACCENTS[0].1, |(_, c)| *c),
+        }
+    }
+
+    /// The named accent closest to the accent, for what knows only the named ones.
+    pub fn accent_name(&self) -> &'static str {
+        let accent = self.accent();
+        let distance = |c: &[u8; 3]| (0..3).map(|i| (c[i] as i32 - accent[i] as i32).pow(2)).sum::<i32>();
+        ACCENTS.iter().min_by_key(|(_, c)| distance(c)).map_or("blue", |(n, _)| n)
+    }
+
+    pub fn focus_border_color(&self) -> [u8; 3] {
+        match self.choice("focus.border_color") {
+            "custom" => self.color("focus.border_custom"),
+            _ => self.accent(),
+        }
+    }
+}
+
+/// `"#rrggbb"` (the `#` optional).
+pub fn parse_color(text: &str) -> Option<[u8; 3]> {
+    let hex = text.trim().strip_prefix('#').unwrap_or(text.trim());
+    if hex.len() != 6 || !hex.is_ascii() {
+        return None;
+    }
+    let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
+    Some([byte(0)?, byte(2)?, byte(4)?])
+}
+
+pub fn color_text([r, g, b]: [u8; 3]) -> String {
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
@@ -302,6 +383,13 @@ impl Settings {
             _ => panic!("no choice setting {key}"),
         }
     }
+
+    pub fn color(&self, key: &str) -> [u8; 3] {
+        match self.values.get(key) {
+            Some(Value::Color(v)) => *v,
+            _ => panic!("no color setting {key}"),
+        }
+    }
 }
 
 fn read(knob: &Knob, value: &toml::Value) -> Result<Value, String> {
@@ -315,6 +403,10 @@ fn read(knob: &Knob, value: &toml::Value) -> Result<Value, String> {
             let v = value.as_str().ok_or("문자열이어야 합니다")?;
             choices.iter().find(|c| **c == v).map(|c| Value::Choice(c)).ok_or_else(|| format!("{v}는 {} 중 하나여야 합니다", choices.join(", ")))
         }
+        Kind::Color => {
+            let v = value.as_str().ok_or("\"#rrggbb\" 꼴의 문자열이어야 합니다")?;
+            parse_color(v).map(Value::Color).ok_or_else(|| format!("{v}는 \"#rrggbb\" 꼴이어야 합니다"))
+        }
     }
 }
 
@@ -327,11 +419,13 @@ pub fn schema_markdown() -> String {
             Kind::Number { min, max } => format!("{min}~{max}"),
             Kind::Bool => "true, false".to_owned(),
             Kind::Choice(c) => c.join(", "),
+            Kind::Color => "\"#rrggbb\"".to_owned(),
         };
         let default = match knob.default {
             Value::Number(v) => v.to_string(),
             Value::Bool(v) => v.to_string(),
             Value::Choice(v) => format!("\"{v}\""),
+            Value::Color(c) => format!("\"{}\"", color_text(c)),
         };
         out.push_str(&format!("| `{}` | {} | {} | {range} | {default} |\n", knob.key, knob.about, knob.unit));
     }
@@ -355,6 +449,7 @@ pub fn schema_json() -> String {
                     v["kind"] = "choice".into();
                     v["choices"] = c.into();
                 }
+                Kind::Color => v["kind"] = "color".into(),
             }
             v
         })
@@ -367,6 +462,7 @@ fn value_json(value: Value) -> serde_json::Value {
         Value::Number(v) => v.into(),
         Value::Bool(v) => v.into(),
         Value::Choice(v) => v.into(),
+        Value::Color(c) => color_text(c).into(),
     }
 }
 
@@ -412,6 +508,7 @@ pub fn edit(text: &str, key: &str, value: Option<Value>) -> Result<String, Strin
                 Value::Number(n) => n.into(),
                 Value::Bool(b) => b.into(),
                 Value::Choice(c) => c.into(),
+                Value::Color(c) => color_text(c).into(),
             };
             if !doc.contains_table(section) {
                 doc[section] = toml_edit::table();
@@ -916,5 +1013,33 @@ mod tests {
         }
         assert!(schema_markdown().contains("`gesture.edge_mm`"));
         let _ = s;
+    }
+
+    #[test]
+    fn accent_and_focus_colours() {
+        let s = Settings::default();
+        assert_eq!(s.accent(), [0x35, 0x84, 0xe4]);
+        assert_eq!(s.focus_border_color(), s.accent());
+        assert!(s.flag("focus.highlight") && s.flag("focus.border") && !s.flag("focus.dim"));
+        assert_eq!(s.number("focus.dim_strength"), 0.15);
+
+        let (s, warnings) = Settings::parse("[appearance]\naccent = \"green\"\n");
+        assert!(warnings.is_empty());
+        assert_eq!((s.accent(), s.accent_name()), ([0x3a, 0x94, 0x4a], "green"));
+        assert_eq!(s.focus_border_color(), [0x3a, 0x94, 0x4a], "the border follows the accent");
+
+        let (s, warnings) = Settings::parse("[appearance]\naccent = \"custom\"\naccent_color = \"#E01B24\"\n[focus]\nborder_color = \"custom\"\nborder_custom = \"#00ff00\"\n");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!((s.accent(), s.accent_name()), ([0xe0, 0x1b, 0x24], "red"), "a custom accent is told as the nearest named one");
+        assert_eq!(s.focus_border_color(), [0, 0xff, 0]);
+
+        let (s, warnings) = Settings::parse("[focus]\nborder_custom = \"green\"\ndim_strength = 2\n");
+        assert_eq!(warnings.len(), 2);
+        assert_eq!(s.color("focus.border_custom"), [0x35, 0x84, 0xe4]);
+
+        let out = edit("", "focus.border_custom", Some(Value::Color([0x12, 0xab, 0xff]))).unwrap();
+        assert_eq!(out, "version = 1\n\n[focus]\nborder_custom = \"#12abff\"\n");
+        assert_eq!(Settings::parse(&out).0.color("focus.border_custom"), [0x12, 0xab, 0xff]);
+        assert!(schema_json().contains("\"color\""));
     }
 }

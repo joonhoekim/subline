@@ -24,6 +24,10 @@ pub fn choice_label<'a>(key: &str, value: &'a str) -> &'a str {
         ("empty.content", "home") => "홈",
         ("empty.content", "none") => "없음",
         ("empty.content", "cover") => "칸 표지",
+        ("focus.border_color", "accent") => "강조색 따르기",
+        ("focus.border_color", "custom") => "직접 고르기",
+        ("appearance.accent", "custom") => "직접 고르기",
+        ("appearance.accent", name) => accent_label(name),
         (_, value) => value_label(value),
     }
 }
@@ -40,6 +44,21 @@ fn value_label(value: &str) -> &str {
     }
 }
 
+fn accent_label(name: &str) -> &str {
+    match name {
+        "blue" => "파랑",
+        "teal" => "청록",
+        "green" => "초록",
+        "yellow" => "노랑",
+        "orange" => "주황",
+        "red" => "빨강",
+        "pink" => "분홍",
+        "purple" => "보라",
+        "slate" => "회색",
+        other => other,
+    }
+}
+
 /// How a number is shown: the file's value times `scale`, with `unit` after it.
 pub struct Shown {
     pub scale: f64,
@@ -50,7 +69,7 @@ pub struct Shown {
 
 pub fn shown(knob: &Knob) -> Shown {
     let Kind::Number { min, max } = knob.kind else { return Shown { scale: 1.0, unit: "", step: 1.0, digits: 0 } };
-    if knob.unit == "화면 높이 비율" {
+    if matches!(knob.unit, "화면 높이 비율" | "비율") {
         return Shown { scale: 100.0, unit: "%", step: 5.0, digits: 0 };
     }
     if matches!(knob.unit, "개" | "번째") {
@@ -85,6 +104,7 @@ pub fn value_text(knob: &Knob, value: Value) -> String {
         Value::Bool(true) => "켬".to_owned(),
         Value::Bool(false) => "끔".to_owned(),
         Value::Choice(c) => choice_label(knob.key, c).to_owned(),
+        Value::Color(c) => subline_config::color_text(c),
     }
 }
 
@@ -149,6 +169,18 @@ const RULED: &[(&str, fn(&Settings) -> bool, &str)] = &[
     ("workspaces.count", stacked, NOT_STACKED),
     ("workspaces.default", stacked, NOT_STACKED),
     ("workspaces.start", stacked, NOT_STACKED),
+    ("focus.border", |s| !s.flag("focus.highlight"), NO_HIGHLIGHT),
+    ("focus.border_color", |s| !s.flag("focus.highlight") || !s.flag("focus.border"), "테두리를 켜면 고를 수 있다"),
+    ("focus.dim", |s| !s.flag("focus.highlight"), NO_HIGHLIGHT),
+    ("focus.dim_strength", |s| !s.flag("focus.highlight") || !s.flag("focus.dim"), "'다른 창 어둡게'를 켜면 고를 수 있다"),
+];
+
+const NO_HIGHLIGHT: &str = "'포커스 강조'를 켜면 고를 수 있다";
+
+/// Knobs that mean something only while another knob is set so: (knob, when it is shown).
+const SHOWN: &[(&str, fn(&Settings) -> bool)] = &[
+    ("appearance.accent_color", |s| s.choice("appearance.accent") == "custom"),
+    ("focus.border_custom", |s| s.choice("focus.border_color") == "custom"),
 ];
 
 fn stacked(s: &Settings) -> bool {
@@ -167,6 +199,10 @@ pub fn row(knob: &'static Knob, file: &Shared) -> adw::ActionRow {
             row.set_sensitive(!ruled);
             row.set_subtitle(&glib::markup_escape_text(if ruled { note } else { knob.about }));
         });
+    }
+    if let Some(&(_, shown)) = SHOWN.iter().find(|r| r.0 == knob.key) {
+        let row = row.clone();
+        file.listen(move |settings| row.set_visible(shown(settings)));
     }
     let reset = reset_button(knob);
     row.add_suffix(&reset);
@@ -304,6 +340,42 @@ pub fn row(knob: &'static Knob, file: &Shared) -> adw::ActionRow {
                 }
             });
         }
+        Kind::Color => {
+            let button = gtk::ColorDialogButton::new(Some(gtk::ColorDialog::builder().with_alpha(false).title(knob.title).build()));
+            button.set_valign(gtk::Align::Center);
+            row.add_suffix(&button);
+            row.set_activatable_widget(Some(&button));
+            let rgba = |[r, g, b]: [u8; 3]| gtk::gdk::RGBA::new(r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0);
+            let bytes = |c: &gtk::gdk::RGBA| [c.red(), c.green(), c.blue()].map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8);
+            {
+                let file = file.clone();
+                let set_reset = set_reset.clone();
+                button.connect_rgba_notify(move |button| {
+                    if file.updating() {
+                        return;
+                    }
+                    let v = Value::Color(bytes(&button.rgba()));
+                    if Some(v) == file.settings().value(knob.key) {
+                        return;
+                    }
+                    set_reset(v);
+                    file.set(knob.key, Some(v));
+                });
+            }
+            {
+                let file = file.clone();
+                reset.connect_clicked(move |_| file.set(knob.key, None));
+            }
+            file.listen(move |settings| {
+                let value = value_of(settings);
+                set_reset(value);
+                if let Value::Color(c) = value
+                    && bytes(&button.rgba()) != c
+                {
+                    button.set_rgba(&rgba(c));
+                }
+            });
+        }
     }
     row
 }
@@ -340,7 +412,9 @@ mod tests {
         assert_eq!(value_text(k("workspaces.start"), Value::Choice("default")), "기본 워크스페이스");
         assert_eq!(value_text(k("keys.preset"), Value::Choice("default")), "subline 기본");
         assert_eq!(value_text(k("workspaces.mode"), Value::Choice("grid")), "격자");
-        for key in ["workspaces.mode", "workspaces.start", "background.fit", "empty.content"] {
+        assert_eq!(value_text(k("focus.dim_strength"), Value::Number(0.15)), "15%");
+        assert_eq!(value_text(k("focus.border_custom"), Value::Color([0x35, 0x84, 0xe4])), "#3584e4");
+        for key in ["workspaces.mode", "workspaces.start", "background.fit", "empty.content", "appearance.accent", "focus.border_color"] {
             let Kind::Choice(choices) = k(key).kind else { panic!() };
             for c in choices {
                 assert_ne!(choice_label(key, c), *c, "{key} {c} has words");
