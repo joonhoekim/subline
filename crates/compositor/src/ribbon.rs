@@ -408,7 +408,7 @@ impl<W: PartialEq + Clone> Ribbon<W> {
                     return true;
                 }
                 ws.columns.remove(index);
-                if index < ws.active || ws.active >= ws.columns.len() {
+                if index <= ws.active {
                     ws.active = ws.active.saturating_sub(1);
                 }
                 self.normalize();
@@ -772,7 +772,15 @@ mod tests {
         assert_eq!(order(&r, 0), [1, 3]);
         let widths: Vec<_> = r.workspaces()[0].columns().iter().map(|c| c.width).collect();
         assert_eq!(widths, [ColumnWidth::Third, ColumnWidth::Half]);
-        assert_eq!(r.active_window(), Some(&3));
+        assert_eq!(r.active_window(), Some(&1), "back where it was opened from");
+    }
+
+    #[test]
+    fn closing_the_first_column_focuses_the_next() {
+        let mut r = ribbon(&[1, 2]);
+        r.focus_window(&1);
+        r.remove_window(&1);
+        assert_eq!(r.active_window(), Some(&2));
     }
 
     #[test]
