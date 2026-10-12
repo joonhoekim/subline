@@ -120,19 +120,34 @@ impl Subline {
             elements.extend(self.greeter_elements(renderer, scale));
             return elements;
         }
+        let mut spent: Vec<(&str, std::time::Duration)> = Vec::new();
+        let mut mark = std::time::Instant::now();
+        let mut lap = |name: &'static str| {
+            let now = std::time::Instant::now();
+            spent.push((name, now - mark));
+            mark = now;
+        };
         let mut elements = self.cursor_elements(renderer, scale);
         elements.extend(self.osd_elements(renderer, scale));
+        lap("cursor+osd");
         elements.extend(self.strip_elements(renderer, scale));
+        lap("strip");
         elements.extend(self.banner_elements(renderer, scale));
         elements.extend(self.launch_elements(renderer, scale));
         elements.extend(self.indicator_elements(scale).into_iter().map(ShellElement::Solid));
+        lap("banner+launch+indicator");
         elements.extend(self.osk_elements(renderer, scale));
+        lap("osk");
         elements.extend(self.dock_elements(renderer, scale));
+        lap("dock");
         elements.extend(self.handle_element(scale).map(ShellElement::Solid));
         elements.extend(self.keyboard_hint_element(scale).map(ShellElement::Solid));
         elements.extend(self.home_elements(renderer, scale));
+        lap("home");
         elements.extend(self.cover_elements(renderer, scale));
+        lap("cover");
         elements.extend(self.overview_elements(renderer, scale));
+        lap("overview");
 
         let now = self.frame;
         let (zoom, alpha) = (self.camera.zoom(now), self.camera.presence(now) as f32);
@@ -158,10 +173,13 @@ impl Subline {
             }
         }
         elements.splice(over_windows..over_windows, line);
+        lap("windows");
 
         if self.shell.view != View::Ribbon || zoom < 0.999 || alpha < 1.0 || !self.home_slots(now).is_empty() {
             if let Some(wallpaper) = self.wallpaper_element(renderer, scale.x) {
                 elements.push(wallpaper);
+                lap("wallpaper");
+                log_slow(&spent);
                 return elements;
             }
             let backdrop = &mut self.camera.backdrop;
@@ -174,7 +192,15 @@ impl Subline {
                 Kind::Unspecified,
             )));
         }
+        log_slow(&spent);
         elements
+    }
+}
+
+fn log_slow(spent: &[(&str, std::time::Duration)]) {
+    if spent.iter().map(|(_, d)| *d).sum::<std::time::Duration>() > std::time::Duration::from_millis(8) {
+        let parts: Vec<String> = spent.iter().filter(|(_, d)| d.as_micros() > 500).map(|(n, d)| format!("{n}={}us", d.as_micros())).collect();
+        tracing::debug!(parts = parts.join(" "), "slow build");
     }
 }
 
