@@ -275,13 +275,14 @@ impl<W: PartialEq + Clone> Ribbon<W> {
         self.workspaces.resize_with(count, Workspace::default);
     }
 
-    /// Each cell keeps its place if it is still there; the others go into the nearest one kept,
+    /// Each cell keeps its place relative to the middle if it is still there; the others go into
+    /// the nearest one kept,
     /// after what is there. From a ribbon the workspaces fill the cells row by row.
     fn to_grid(&mut self, rows: usize, columns: usize) {
         let before = self.grid();
         let focused = self.active_window().cloned();
         let target = |i: usize| match before {
-            Some((_, was)) => (i / was).min(rows - 1) * columns + (i % was).min(columns - 1),
+            Some(was) => centred_cell(i, was, (rows, columns)),
             None => i.min(rows * columns - 1),
         };
         let mut cells: Vec<Workspace<W>> = (0..rows * columns).map(|_| Workspace::default()).collect();
@@ -695,6 +696,14 @@ impl<W: PartialEq + Clone> Ribbon<W> {
             self.workspaces.push(Workspace::default());
         }
     }
+}
+
+/// Cell `index` of a `was` (rows, columns) grid in a `now` grid, the middles lined up and
+/// cells past the edge moved to the nearest one there.
+pub fn centred_cell(index: usize, was: (usize, usize), now: (usize, usize)) -> usize {
+    let along = |at: usize, was: usize, now: usize| (at as isize - (was as isize - 1) / 2 + (now as isize - 1) / 2).clamp(0, now as isize - 1) as usize;
+    let (cols_was, cols_now) = (was.1.max(1), now.1.max(1));
+    along(index / cols_was, was.0.max(1), now.0.max(1)) * cols_now + along(index % cols_was, cols_was, cols_now)
 }
 
 #[cfg(test)]
@@ -1123,7 +1132,7 @@ mod tests {
     }
 
     #[test]
-    fn a_smaller_grid_moves_windows_to_the_nearest_cell() {
+    fn a_smaller_grid_keeps_the_middle_and_moves_the_rest_to_the_nearest_cell() {
         let mut r = grid(3, 3);
         for (cell, w) in [(0, 1), (2, 2), (4, 3), (8, 4), (8, 5), (7, 6)] {
             r.focus_workspace_at(cell);
@@ -1133,12 +1142,22 @@ mod tests {
         r.set_mode(Mode::Grid { rows: 1, columns: 3 });
         assert_eq!(r.workspaces().len(), 3);
         assert_eq!(order(&r, 0), [1]);
-        assert_eq!(order(&r, 1), [3, 6], "the cells below join the top row's in order");
+        assert_eq!(order(&r, 1), [3, 6], "the middle row stays; the cells above and below join it");
         assert_eq!(order(&r, 2), [2, 4, 5]);
         assert_eq!((r.active_workspace(), r.active_window()), (2, Some(&4)), "the focused window keeps the focus");
         r.set_mode(Mode::Grid { rows: 3, columns: 3 });
-        assert_eq!(order(&r, 1), [3, 6], "kept where it is");
-        assert!(order(&r, 4).is_empty());
+        assert_eq!(order(&r, 4), [3, 6], "back in the middle");
+        assert!(order(&r, 1).is_empty());
+    }
+
+    #[test]
+    fn centred_cells() {
+        assert_eq!(centred_cell(12, (5, 5), (3, 3)), 4, "the middle stays the middle");
+        assert_eq!(centred_cell(6, (5, 5), (3, 3)), 0);
+        assert_eq!(centred_cell(0, (5, 5), (3, 3)), 0, "a corner past the edge goes to the nearest");
+        assert_eq!(centred_cell(4, (3, 3), (5, 5)), 12);
+        assert_eq!(centred_cell(0, (3, 3), (5, 5)), 6, "a bigger grid adds cells around");
+        assert_eq!(centred_cell(1, (1, 3), (3, 3)), 4);
     }
 
     #[test]

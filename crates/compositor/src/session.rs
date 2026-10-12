@@ -136,7 +136,7 @@ impl Subline {
         let mode = self.ribbon.mode();
         let target = |w: usize| match mode {
             Mode::Grid { rows, columns } => match saved.grid {
-                Some([_, was]) => (w / was.max(1)).min(rows - 1) * columns + (w % was.max(1)).min(columns - 1),
+                Some([was_rows, was]) => crate::ribbon::centred_cell(w, (was_rows, was), (rows, columns)),
                 None => w.min(rows * columns - 1),
             },
             Mode::Fixed(count) => w.min(count - 1),
