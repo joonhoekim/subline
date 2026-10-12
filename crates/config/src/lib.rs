@@ -608,6 +608,19 @@ fn remove_path(table: &mut dyn toml_edit::TableLike, path: &[&str]) {
 /// `text` with the workspace names set, the rest of the file as it was. Trailing empty
 /// names are dropped, and with none left the key goes.
 pub fn edit_workspace_names(text: &str, names: &[String]) -> Result<String, String> {
+    edit_cell_names(text, 0, names)
+}
+
+/// `text` with the names of grid `grid`'s cells (counted from 0) set, as `edit_workspace_names`
+/// sets grid 1's.
+pub fn edit_cell_names(text: &str, grid: usize, names: &[String]) -> Result<String, String> {
+    if grid > 8 {
+        return Err(format!("격자 {}은 없습니다", grid + 1));
+    }
+    let key = match grid {
+        0 => "names".to_owned(),
+        g => format!("names_{}", g + 1),
+    };
     let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
     if !doc.contains_key("version") {
         doc["version"] = toml_edit::value(VERSION);
@@ -615,7 +628,7 @@ pub fn edit_workspace_names(text: &str, names: &[String]) -> Result<String, Stri
     let keep = names.iter().rposition(|n| !n.trim().is_empty()).map_or(0, |i| i + 1);
     if keep == 0 {
         if let Some(table) = doc.get_mut("workspaces").and_then(|t| t.as_table_like_mut()) {
-            table.remove("names");
+            table.remove(&key);
             if table.is_empty() {
                 doc.remove("workspaces");
             }
@@ -625,7 +638,7 @@ pub fn edit_workspace_names(text: &str, names: &[String]) -> Result<String, Stri
             doc["workspaces"] = toml_edit::table();
         }
         let array: toml_edit::Array = names[..keep].iter().map(|n| n.trim()).collect();
-        doc["workspaces"]["names"] = toml_edit::value(array);
+        doc["workspaces"][&key] = toml_edit::value(array);
     }
     Ok(doc.to_string())
 }
@@ -923,6 +936,19 @@ mod tests {
         let out = edit_workspace_names("version = 1\n", &["메일".into(), "".into(), "코딩".into(), "".into()]).unwrap();
         assert_eq!(Settings::parse(&out).0.workspace_names, ["메일", "", "코딩"]);
         assert_eq!(edit_workspace_names(&out, &[]).unwrap(), "version = 1\n");
+    }
+
+    #[test]
+    fn other_grids_cell_names() {
+        let text = "# mine\nversion = 1\n\n[workspaces]\nnames = [\"메일\"] # first\n";
+        let out = edit_cell_names(text, 2, &["음악".into(), "".into(), " 문서 ".into(), "".into()]).unwrap();
+        assert!(out.starts_with("# mine\n") && out.contains("names = [\"메일\"] # first"), "{out}");
+        let s = Settings::parse(&out).0;
+        assert_eq!(s.cell_names(0), ["메일"]);
+        assert_eq!(s.cell_names(2), ["음악", "", "문서"]);
+        assert!(s.cell_names(1).is_empty());
+        assert_eq!(edit_cell_names(&out, 2, &[]).unwrap(), text);
+        assert!(edit_cell_names(text, 9, &["x".into()]).is_err());
     }
 
     #[test]
