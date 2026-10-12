@@ -18,6 +18,12 @@ pub fn choice_label<'a>(key: &str, value: &'a str) -> &'a str {
         ("workspaces.mode", "dynamic") => "아래로 쌓기",
         ("workspaces.start", "default") => "기본 워크스페이스",
         ("workspaces.start", "last") => "마지막에 있던 곳",
+        ("background.fit", "fill") => "채우기",
+        ("background.fit", "fit") => "맞추기",
+        ("background.fit", "center") => "가운데",
+        ("empty.content", "home") => "홈",
+        ("empty.content", "none") => "없음",
+        ("empty.content", "cover") => "칸 표지",
         (_, value) => value_label(value),
     }
 }
@@ -139,6 +145,7 @@ const NOT_STACKED: &str = "아래로 쌓기에서는 쓰지 않는다. 방식을
 /// Knobs other settings decide for or leave unused: (knob, when, what the row says then).
 const RULED: &[(&str, fn(&Settings) -> bool, &str)] = &[
     ("keyboard.auto_show", |s| s.flag("keyboard.follow_physical"), "물리 키보드를 따라 자동으로 정해진다. 위의 '물리 키보드 따라가기'를 끄면 직접 고를 수 있다"),
+    ("empty.content", |s| s.flag("empty.follow_physical"), "물리 키보드를 따라 자동으로 정해진다: 키보드가 있으면 없음, 없으면 홈. 위의 '물리 키보드 따라가기'를 끄면 직접 고를 수 있다"),
     ("workspaces.count", stacked, NOT_STACKED),
     ("workspaces.default", stacked, NOT_STACKED),
     ("workspaces.start", stacked, NOT_STACKED),
@@ -333,7 +340,7 @@ mod tests {
         assert_eq!(value_text(k("workspaces.start"), Value::Choice("default")), "기본 워크스페이스");
         assert_eq!(value_text(k("keys.preset"), Value::Choice("default")), "subline 기본");
         assert_eq!(value_text(k("workspaces.mode"), Value::Choice("grid")), "격자");
-        for key in ["workspaces.mode", "workspaces.start"] {
+        for key in ["workspaces.mode", "workspaces.start", "background.fit", "empty.content"] {
             let Kind::Choice(choices) = k(key).kind else { panic!() };
             for c in choices {
                 assert_ne!(choice_label(key, c), *c, "{key} {c} has words");

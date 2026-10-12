@@ -11,6 +11,7 @@ pub struct Group {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Extra {
     None,
+    Display,
     Gestures,
     Keys,
     Workspaces,
@@ -77,14 +78,16 @@ pub static PAGES: &[Page] = &[
         id: "display",
         title: "화면",
         icon: "video-display-symbolic",
-        words: "회전 힌트 핸들 스트립 아이콘",
+        words: "회전 힌트 핸들 스트립 아이콘 배경 배경화면 그림 사진 빈 칸 표지 홈 키보드",
         groups: &[
             Group { title: "크기", keys: &["display.scale"] },
             Group { title: "회전", keys: &["display.rotation_animation"] },
+            Group { title: "배경", keys: &["background.fit"] },
+            Group { title: "빈 칸", keys: &["empty.follow_physical", "empty.content"] },
             Group { title: "힌트", keys: &["hints.handle", "hints.keyboard"] },
             Group { title: "상단 스트립", keys: &["strip.ribbon_icons"] },
         ],
-        extra: Extra::None,
+        extra: Extra::Display,
     },
     Page {
         id: "haptics",

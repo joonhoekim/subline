@@ -12,6 +12,7 @@ mod bluetooth;
 mod bus;
 mod datetime;
 mod device;
+mod display;
 mod file;
 mod gestures;
 mod keys;

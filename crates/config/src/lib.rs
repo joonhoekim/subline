@@ -123,6 +123,23 @@ pub static KNOBS: &[Knob] = &[
     },
     number("overview.zoom", "오버뷰 크기", 0.5, 0.2, 0.99, "배", "오버뷰에서 창과 칸을 보는 크기. 작을수록 멀리서 더 많이 본다. 격자에서 오버뷰를 한 번 더 부르면 격자 전체를 보는 한눈에 보기가 된다"),
     flag("overview.esc", "Esc로 오버뷰 나가기", false, "Esc로 한눈에 보기에서 오버뷰로, 오버뷰에서 포커스된 창(칸)으로 돌아간다. 끄면 오버뷰에서도 Esc는 앱으로 간다"),
+    Knob {
+        key: "background.fit",
+        title: "배경 맞추기",
+        kind: Kind::Choice(&["fill", "fit", "center"]),
+        default: Value::Choice("fill"),
+        unit: "",
+        about: "배경 그림을 화면에 놓는 방식: fill(채우기, 넘치는 쪽을 잘라 화면을 채운다), fit(맞추기, 그림 전체가 보이고 남는 곳은 단색), center(가운데, 크기를 바꾸지 않는다)",
+    },
+    Knob {
+        key: "empty.content",
+        title: "빈 칸에 보일 것",
+        kind: Kind::Choice(&["home", "none", "cover"]),
+        default: Value::Choice("home"),
+        unit: "",
+        about: "창이 없는 칸(워크스페이스)에 보일 것: home(홈), none(배경과 독만), cover(칸 표지: 칸 이름, 격자 속 자리, 시계. 위로 밀면 홈이 올라온다). 하단 끌기와 홈 단축키는 어느 것에서나 홈을 부른다",
+    },
+    flag("empty.follow_physical", "물리 키보드 따라가기", true, "물리 키보드가 연결돼 있으면 빈 칸에 아무것도 두지 않고(없음), 없으면 홈을 보인다. 켜져 있는 동안 '빈 칸에 보일 것'을 대신한다"),
     flag("session.restore", "다시 열기", true, "다음 로그인 때 열려 있던 앱을 다시 열고 워크스페이스·순서·폭을 돌려준다"),
     flag("hints.handle", "하단 핸들", true, "하단 핸들을 그린다. 꺼도 하단 엣지 제스처는 동작한다"),
     flag("hints.keyboard", "키보드 힌트", true, "우측 엣지의 키보드 힌트를 그린다"),
@@ -160,11 +177,13 @@ pub struct Settings {
     pub workspace_names: Vec<String>,
     /// `[dock] pinned`: desktop file ids or app_ids, in dock order.
     pub dock_pinned: Vec<String>,
+    /// `[background] image`: a picture file's path; empty for the plain colour.
+    pub background_image: String,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), bindings: Vec::new(), workspace_names: Vec::new(), dock_pinned: Vec::new() }
+        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), bindings: Vec::new(), workspace_names: Vec::new(), dock_pinned: Vec::new(), background_image: String::new() }
     }
 }
 
@@ -225,6 +244,13 @@ impl Settings {
                             }
                         }
                         None => warnings.push("dock.pinned는 문자열 목록이어야 합니다".to_owned()),
+                    }
+                    continue;
+                }
+                if key == "background.image" {
+                    match value.as_str() {
+                        Some(path) => settings.background_image = path.trim().to_owned(),
+                        None => warnings.push("background.image는 파일 경로(문자열)여야 합니다".to_owned()),
                     }
                     continue;
                 }
@@ -495,6 +521,37 @@ pub fn edit_dock_pinned(text: &str, apps: &[String]) -> Result<String, String> {
     Ok(doc.to_string())
 }
 
+/// `text` with the background picture set, the rest of the file as it was; an empty path takes
+/// the key out.
+pub fn edit_background_image(text: &str, path: &str) -> Result<String, String> {
+    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
+    if !doc.contains_key("version") {
+        doc["version"] = toml_edit::value(VERSION);
+    }
+    let path = path.trim();
+    if path.is_empty() {
+        if let Some(table) = doc.get_mut("background").and_then(|t| t.as_table_like_mut()) {
+            table.remove("image");
+            if table.is_empty() {
+                doc.remove("background");
+            }
+        }
+        return Ok(doc.to_string());
+    }
+    if !doc.contains_table("background") {
+        doc["background"] = toml_edit::table();
+    }
+    match doc["background"].get_mut("image").and_then(|item| item.as_value_mut()) {
+        Some(value) => {
+            let decor = value.decor().clone();
+            *value = path.into();
+            *value.decor_mut() = decor;
+        }
+        None => doc["background"]["image"] = toml_edit::value(path),
+    }
+    Ok(doc.to_string())
+}
+
 /// A key combination as its modifiers and key name ("Mod+Shift+J": `main` and `shift`, "J").
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Combo {
@@ -601,7 +658,7 @@ pub fn edit_binding(text: &str, combo: &str, action: Option<&str>) -> Result<Str
 }
 
 /// `text` with every knob at its default (taken out of the file); key bindings, workspace
-/// names and pinned apps stay.
+/// names, pinned apps and the background picture stay.
 pub fn reset_knobs(text: &str) -> Result<String, String> {
     KNOBS.iter().try_fold(text.to_owned(), |text, knob| edit(&text, knob.key, None))
 }
@@ -738,6 +795,26 @@ mod tests {
         assert_eq!(Settings::parse("[dock]\npinned = \"foot\"\n").1.len(), 1);
         assert_eq!(Settings::parse(&reset_knobs("[dock]\npinned = [\"foot\"]\n").unwrap()).0.dock_pinned, ["foot"]);
         assert!(edit_dock_pinned("[dock\n", &[]).is_err(), "a broken file is not written over");
+    }
+
+    #[test]
+    fn background_and_empty_cells() {
+        let s = Settings::default();
+        assert_eq!((s.background_image.as_str(), s.choice("background.fit")), ("", "fill"));
+        assert_eq!(s.choice("empty.content"), "home");
+        assert!(s.flag("empty.follow_physical"));
+        let text = "version = 1\n\n[background]\n# mine\nimage = \"/a.png\" # here\nfit = \"center\"\n\n[empty]\ncontent = \"cover\"\n";
+        let (s, warnings) = Settings::parse(text);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!((s.background_image.as_str(), s.choice("background.fit"), s.choice("empty.content")), ("/a.png", "center", "cover"));
+        let out = edit_background_image(text, "/b.jpg").unwrap();
+        assert!(out.contains("# mine\nimage = \"/b.jpg\" # here\n"), "{out}");
+        assert_eq!(Settings::parse(&reset_knobs(&out).unwrap()).0.background_image, "/b.jpg");
+        let out = edit(&out, "background.fit", None).unwrap();
+        let out = edit_background_image(&out, "").unwrap();
+        assert!(!out.contains("background"), "{out}");
+        assert_eq!(edit_background_image("", "/c.png").unwrap(), "version = 1\n\n[background]\nimage = \"/c.png\"\n");
+        assert_eq!(Settings::parse("[background]\nimage = 3\n").1.len(), 1);
     }
 
     #[test]
