@@ -41,7 +41,7 @@ fn body(extra_page: &crate::pages::Page, ui: &Ui, file: &Shared, rows: &mut Hash
         Extra::Sound => sound::page(file, rows),
         Extra::DateTime => datetime::page(ui),
         Extra::Power => power::page(ui, file, rows),
-        Extra::Apps => apps::page(ui),
+        Extra::Apps => apps::page(ui, file),
         Extra::Locale => locale::page(ui),
         Extra::Users => users::page(ui),
         Extra::About => about::page(ui, file),

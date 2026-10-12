@@ -172,7 +172,7 @@ pub static PAGES: &[Page] = &[
         id: "apps",
         title: "앱",
         icon: "view-app-grid-symbolic",
-        words: "기본 앱 브라우저 메일 파일 텍스트 PDF 사진 동영상 음악 자동 시작 로그인 autostart",
+        words: "기본 앱 브라우저 메일 파일 텍스트 PDF 사진 동영상 음악 독 고정 순서 dock 자동 시작 로그인 autostart",
         groups: &[],
         extra: Extra::Apps,
     },

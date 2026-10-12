@@ -1,12 +1,13 @@
 //! 앱: which app opens what (the default for a kind of file or link, kept by GIO in
-//! mimeapps.list), and the apps started at login (autostart.rs).
+//! mimeapps.list), the apps pinned to the dock (pinned.rs), and the apps started at login
+//! (autostart.rs).
 
 use std::{cell::Cell, rc::Rc};
 
 use adw::prelude::*;
 use gtk::gio;
 
-use crate::{autostart, ui::Ui};
+use crate::{autostart, file::Shared, pinned, ui::Ui};
 
 pub struct Kind {
     pub title: &'static str,
@@ -86,7 +87,7 @@ fn default_row(ui: &Ui, kind: &'static Kind) -> adw::ComboRow {
     row
 }
 
-pub fn page(ui: &Ui) -> adw::PreferencesPage {
+pub fn page(ui: &Ui, file: &Shared) -> adw::PreferencesPage {
     let page = adw::PreferencesPage::new();
     let defaults = adw::PreferencesGroup::new();
     defaults.set_title("기본 앱");
@@ -95,6 +96,7 @@ pub fn page(ui: &Ui) -> adw::PreferencesPage {
         defaults.add(&default_row(ui, kind));
     }
     page.add(&defaults);
+    page.add(&pinned::group(ui, file, &page));
     page.add(&autostart::group(ui, &page));
     page
 }
