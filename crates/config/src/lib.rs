@@ -135,7 +135,7 @@ pub static KNOBS: &[Knob] = &[
         key: "empty.content",
         title: "빈 칸에 보일 것",
         kind: Kind::Choice(&["home", "none", "cover"]),
-        default: Value::Choice("home"),
+        default: Value::Choice("cover"),
         unit: "",
         about: "창이 없는 칸(워크스페이스)에 보일 것: home(홈), none(배경과 독만), cover(칸 표지: 칸 이름, 격자 속 자리, 시계. 위로 밀면 홈이 올라온다). 하단 끌기와 홈 단축키는 어느 것에서나 홈을 부른다",
     },
@@ -801,7 +801,7 @@ mod tests {
     fn background_and_empty_cells() {
         let s = Settings::default();
         assert_eq!((s.background_image.as_str(), s.choice("background.fit")), ("", "fill"));
-        assert_eq!(s.choice("empty.content"), "home");
+        assert_eq!(s.choice("empty.content"), "cover");
         assert!(s.flag("empty.follow_physical"));
         let text = "version = 1\n\n[background]\n# mine\nimage = \"/a.png\" # here\nfit = \"center\"\n\n[empty]\ncontent = \"cover\"\n";
         let (s, warnings) = Settings::parse(text);
