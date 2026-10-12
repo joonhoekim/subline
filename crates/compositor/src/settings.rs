@@ -94,6 +94,7 @@ impl Subline {
         self.settings_apply();
         if first && self.ribbon.kept() {
             self.ribbon.focus_workspace_at(self.default_workspace());
+            self.displays_replace();
             self.relayout();
         }
     }

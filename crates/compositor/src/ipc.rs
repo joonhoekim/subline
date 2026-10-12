@@ -159,8 +159,9 @@ impl Subline {
                 .ribbon
                 .workspaces()
                 .iter()
-                .map(|ws| {
-                    let tiles = self.ribbon.tile_rects(ws);
+                .enumerate()
+                .map(|(i, ws)| {
+                    let tiles = self.monitor_cell_tiles(i).unwrap_or_else(|| self.ribbon.tile_rects(ws));
                     subline_ipc::Workspace {
                         columns: ws
                             .columns()
@@ -192,6 +193,7 @@ impl Subline {
             home_bakes: self.home.bakes,
             empty: self.empty_state().map(str::to_owned),
             cover_bakes: self.empty.bakes,
+            displays: self.displays_state(),
         }
     }
 

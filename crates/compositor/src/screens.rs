@@ -5,7 +5,12 @@
 use std::time::Duration;
 
 use smithay::{
-    backend::renderer::element::{Kind, solid::{SolidColorBuffer, SolidColorRenderElement}},
+    backend::renderer::element::{
+        AsRenderElements, Kind,
+        solid::{SolidColorBuffer, SolidColorRenderElement},
+        surface::WaylandSurfaceRenderElement,
+        utils::RescaleRenderElement,
+    },
     output::Output,
     reexports::{
         calloop::timer::{TimeoutAction, Timer},
@@ -17,7 +22,7 @@ use smithay::{
 use crate::{render::ShellElement, state::Subline};
 
 /// Further apart than any grid of cells reaches.
-const VIEW_STRIDE: i32 = 1 << 20;
+pub const VIEW_STRIDE: i32 = 1 << 20;
 const BACKDROP: [f32; 4] = [0.11, 0.12, 0.14, 1.0];
 
 pub struct Screen {
@@ -28,12 +33,29 @@ pub struct Screen {
     slot: i32,
     pub global: Option<GlobalId>,
     backdrop: SolidColorBuffer,
+    /// In grid mode, the cell it shows; the main display's is the ribbon's own.
+    pub cell: Option<usize>,
+}
+
+impl Screen {
+    /// What a monitor is known by when it comes back: its EDID, and the connector.
+    fn key(&self) -> String {
+        let p = self.output.physical_properties();
+        format!("{}|{}|{}|{}", p.make, p.model, p.serial_number, self.output.name())
+    }
 }
 
 /// The first is the main display: the built-in panel, or else the first connected.
 #[derive(Default)]
 pub struct Screens {
     pub list: Vec<Screen>,
+    /// The display the keyboard is on, when not the main one.
+    focused: Option<Output>,
+    /// The cell each monitor showed when it went.
+    remembered: Vec<(String, usize)>,
+    /// The grid the cells were given in.
+    grid: Option<(usize, usize)>,
+    pub several: bool,
 }
 
 impl Screens {
@@ -85,10 +107,14 @@ impl Subline {
         let slot = (0..).find(|n| !self.screens.list.iter().any(|s| s.slot == *n)).unwrap();
         self.space.map_output(&output, (slot * VIEW_STRIDE, 0));
         tracing::info!(name = output.name(), builtin, slot, "display added");
-        let screen = Screen { output, builtin, slot, global, backdrop: SolidColorBuffer::new((1, 1), BACKDROP) };
-        if builtin {
+        let mut screen = Screen { output, builtin, slot, global, backdrop: SolidColorBuffer::new((1, 1), BACKDROP), cell: None };
+        if builtin || self.screens.list.is_empty() {
+            screen.cell = Some(self.ribbon.shown());
             self.screens.list.insert(0, screen);
         } else {
+            let key = screen.key();
+            let remembered = self.screens.remembered.iter().find(|(k, _)| *k == key).map(|(_, c)| *c);
+            screen.cell = remembered.filter(|&c| self.cell_free(c)).or_else(|| self.free_cell());
             self.screens.list.push(screen);
         }
         self.relayout();
@@ -100,6 +126,18 @@ impl Subline {
         let Some(i) = self.screens.list.iter().position(|s| &s.output == output) else { return };
         let pointer = self.pointer_global();
         let screen = self.screens.list.remove(i);
+        let key = screen.key();
+        self.screens.remembered.retain(|(k, _)| *k != key);
+        if let Some(cell) = screen.cell {
+            self.screens.remembered.push((key, cell));
+        }
+        if self.screens.focused.as_ref() == Some(output) {
+            self.screens.focused = None;
+            let main = self.screens.list.first().and_then(|s| s.cell);
+            if let Some(main) = main {
+                self.ribbon.focus_workspace_at(main);
+            }
+        }
         self.space.unmap_output(output);
         tracing::info!(name = output.name(), "display removed");
         self.relayout();
@@ -128,6 +166,104 @@ impl Subline {
             }
             x += size.w;
         }
+    }
+
+    fn cell_free(&self, cell: usize) -> bool {
+        cell < self.ribbon.workspaces().len() && cell != self.ribbon.shown() && cell != self.ribbon.active_workspace() && !self.screens.list.iter().any(|s| s.cell == Some(cell))
+    }
+
+    /// The first cell no display shows, in grid order from the one after the main display's.
+    fn free_cell(&self) -> Option<usize> {
+        self.ribbon.grid()?;
+        let n = self.ribbon.workspaces().len();
+        let from = self.ribbon.shown() + 1;
+        (0..n).map(|i| (from + i) % n).find(|&c| self.cell_free(c))
+    }
+
+    fn focused_index(&self) -> usize {
+        self.screens.focused.as_ref().and_then(|f| self.screens.list.iter().position(|s| &s.output == f)).unwrap_or(0)
+    }
+
+    /// Keeps each display on its cell as the active cell moves: the display the keyboard is on
+    /// follows it, unless another display shows that cell, which then takes the keyboard. Only a
+    /// grid is shared out; on a ribbon the monitors show nothing yet.
+    pub fn displays_follow(&mut self) {
+        if self.screens.list.is_empty() {
+            return;
+        }
+        let grid = self.ribbon.grid();
+        if grid != self.screens.grid {
+            self.screens.grid = grid;
+            self.screens.focused = None;
+            self.ribbon.set_anchor(None);
+            self.screens.list[0].cell = Some(self.ribbon.active_workspace());
+            for i in 1..self.screens.list.len() {
+                self.screens.list[i].cell = None;
+                self.screens.list[i].cell = self.free_cell();
+            }
+        }
+        if grid.is_none() {
+            return;
+        }
+        let active = self.ribbon.active_workspace();
+        let focused = self.focused_index();
+        if self.screens.list[focused].cell != Some(active) {
+            match self.screens.list.iter().position(|s| s.cell == Some(active)) {
+                Some(other) => self.screens.focused = (other != 0).then(|| self.screens.list[other].output.clone()),
+                None => self.screens.list[focused].cell = Some(active),
+            }
+        }
+        let main = self.screens.list[0].cell;
+        self.ribbon.set_anchor(if self.focused_index() == 0 { None } else { main });
+    }
+
+    /// Gives the monitors cells anew from the main display's, as when the grid changes.
+    pub fn displays_replace(&mut self) {
+        self.screens.grid = None;
+    }
+
+    /// The keyboard goes to the display `output`, to the focused tile of its cell.
+    pub fn focus_display(&mut self, output: &Output) {
+        let Some(i) = self.screens.list.iter().position(|s| &s.output == output) else { return };
+        if i == self.focused_index() {
+            return;
+        }
+        if let Some(cell) = self.screens.list[i].cell
+            && self.ribbon.focus_workspace_at(cell)
+        {
+            self.relayout();
+        }
+    }
+
+    pub fn focus_main(&mut self) {
+        if let Some(main) = self.primary_output().cloned() {
+            self.focus_display(&main);
+        }
+    }
+
+    /// The display a window is on.
+    pub fn output_of(&self, window: &smithay::desktop::Window) -> Option<Output> {
+        let at = self.space.element_location(window)?;
+        self.output_at(at.to_f64())
+    }
+
+    /// Cell `index`'s tiles as a monitor showing it lays them out.
+    pub fn monitor_cell_tiles(&self, index: usize) -> Option<Vec<crate::bsp::Rect>> {
+        let screen = self.screens.list.iter().skip(1).find(|s| s.cell == Some(index))?;
+        let view = self.space.output_geometry(&screen.output)?;
+        Some(self.ribbon.cell_tiles(index, view.size.w, view.size.h).into_iter().map(|(_, r)| r).collect())
+    }
+
+    /// Windows of cells shown on monitors, placed on them: each with its tile and the view it is in.
+    pub fn monitor_tiles(&self) -> Vec<(smithay::desktop::Window, crate::bsp::Rect, Rectangle<i32, Logical>)> {
+        let mut tiles = Vec::new();
+        for screen in self.screens.list.iter().skip(1) {
+            let (Some(cell), Some(view)) = (screen.cell, self.space.output_geometry(&screen.output)) else { continue };
+            for (window, rect) in self.ribbon.cell_tiles(cell, view.size.w, view.size.h) {
+                tiles.push((window.clone(), rect, view));
+            }
+        }
+        tiles
     }
 
     /// Each display's place in the arrangement and its view in the space.
@@ -169,8 +305,8 @@ impl Subline {
             .map(|s| s.output.clone())
     }
 
-    /// What a display other than the main one shows: for now the plain backdrop, and the cursor
-    /// while the pointer is on it.
+    /// What a display other than the main one shows: the windows of its cell over the plain
+    /// backdrop, and the cursor while the pointer is on it.
     pub fn screen_elements<R>(&mut self, renderer: &mut R, output: &Output, scale: f64) -> Vec<ShellElement<R>>
     where
         R: crate::home::Bake,
@@ -178,6 +314,15 @@ impl Subline {
     {
         let Some(view) = self.space.output_geometry(output) else { return Vec::new() };
         let mut elements = self.cursor_elements(renderer, scale, view);
+        let s = smithay::utils::Scale::from(scale);
+        let windows: Vec<_> = self.space.elements().rev().filter(|w| self.space.element_geometry(w).is_some_and(|g| g.overlaps(view))).cloned().collect();
+        for window in windows {
+            let Some(loc) = self.space.element_location(&window) else { continue };
+            let origin = (loc - window.geometry().loc - view.loc).to_physical_precise_round(s);
+            for element in window.render_elements::<WaylandSurfaceRenderElement<R>>(renderer, origin, s, 1.0) {
+                elements.push(ShellElement::Window(RescaleRenderElement::from_element(element, origin, 1.0)));
+            }
+        }
         let Some(screen) = self.screens.list.iter_mut().find(|s| &s.output == output) else { return elements };
         screen.backdrop.update(view.size, BACKDROP);
         elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(&screen.backdrop, (0, 0), scale, 1.0, Kind::Unspecified)));
@@ -191,6 +336,16 @@ impl Subline {
         R::TextureId: Clone + Send + 'static,
     {
         if self.is_primary(output) { self.render_elements(renderer, scale) } else { self.screen_elements(renderer, output, scale) }
+    }
+
+    pub fn displays_state(&self) -> Vec<subline_ipc::DisplayCell> {
+        let focused = self.focused_index();
+        self.screens
+            .list
+            .iter()
+            .enumerate()
+            .map(|(i, s)| subline_ipc::DisplayCell { output: s.output.name(), cell: s.cell, focused: i == focused })
+            .collect()
     }
 
     pub fn outputs_state(&self) -> subline_ipc::Outputs {

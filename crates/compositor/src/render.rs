@@ -186,6 +186,9 @@ impl Subline {
             }
             // The space places a window's content; its surfaces start before that by any shadow.
             let Some(geometry) = self.space.element_geometry(&window).map(|g| g.to_f64()) else { continue };
+            if geometry.loc.x >= (crate::screens::VIEW_STRIDE / 2) as f64 {
+                continue;
+            }
             let loc = geometry.loc - window.geometry().loc.to_f64();
             let spread = self.spread_offset(self.cell_center(&window, geometry), now);
             let target: Point<f64, Logical> = center + (loc - center).upscale(zoom) + spread + self.tile_shift(&window);

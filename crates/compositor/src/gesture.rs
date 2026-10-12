@@ -152,6 +152,9 @@ impl Subline {
     /// Every touch, live or replayed from a trace, enters here in device coordinates.
     pub fn on_touch(&mut self, t_us: u64, event: TouchEvent) {
         self.request_redraw();
+        if matches!(event, TouchEvent::Down { .. }) {
+            self.focus_main();
+        }
         // Nothing new starts while the screen turns; lifts still go through.
         if self.rotation.turning && matches!(event, TouchEvent::Down { .. } | TouchEvent::Motion { .. }) {
             return;

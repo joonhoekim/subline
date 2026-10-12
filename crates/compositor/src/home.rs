@@ -346,7 +346,7 @@ impl Subline {
         let (w, h) = (view.size.w, view.size.h);
         let grid = self.ribbon.grid().is_some();
         let moved = ((if grid { self.motion.0.value(now).round() as i32 } else { 0 }), self.motion.1.value(now).round() as i32);
-        let active = self.ribbon.active_workspace();
+        let active = self.ribbon.shown();
         let (ar, ac) = self.ribbon.cell_of(active);
         let workspaces = self.ribbon.workspaces();
         let near: Vec<usize> = match grid {

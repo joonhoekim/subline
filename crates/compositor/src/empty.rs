@@ -85,7 +85,7 @@ impl Subline {
 
     /// Nothing is open where home is now: in kept modes the current cell, otherwise anywhere.
     fn at_rest(&self) -> bool {
-        if self.ribbon.kept() { self.ribbon.active_is_empty() } else { !self.has_windows() }
+        if self.ribbon.kept() { self.ribbon.shown_is_empty() } else { !self.has_windows() }
     }
 
     /// Home stands on the current place in for an empty cell's content, which is not home.
@@ -118,7 +118,7 @@ impl Subline {
     /// Home up over the content (`true`) or put away, from wherever it is now.
     pub fn empty_raise(&mut self, up: bool, velocity: f64) {
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
-        self.empty.at = self.ribbon.active_workspace();
+        self.empty.at = self.ribbon.shown();
         self.empty.raise.go(if up { 1.0 } else { 0.0 }, velocity, now, omega);
         if !up {
             self.home_search_end();
@@ -128,7 +128,7 @@ impl Subline {
 
     /// Another place, a window opened, or the overview: the next empty place starts from its content.
     pub fn empty_settle(&mut self) {
-        let active = self.ribbon.active_workspace();
+        let active = self.ribbon.shown();
         if self.empty.at != active || !self.at_rest() || self.shell.view == View::Overview {
             self.empty.at = active;
             self.empty.raise = Slide::at(0.0);

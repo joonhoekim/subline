@@ -131,7 +131,7 @@ impl Subline {
         let apps = Rectangle::new((view.loc.x + PAD, y).into(), (ICON, ICON).into());
         let status = Rectangle::new((view.loc.x + view.size.w - PAD - status_w, view.loc.y).into(), (status_w, STRIP_H).into());
         // The empty workspace kept at the bottom is not shown, unless it is the current one.
-        let active = self.ribbon.active_workspace();
+        let active = self.ribbon.shown();
         let count = match self.ribbon.mode() {
             Mode::Fixed(count) => count,
             Mode::Grid { .. } => 0,
@@ -162,7 +162,7 @@ impl Subline {
         let count_w = if notes > 0 { DESK_BOX.max(8 + 7 * notes.to_string().len() as i32) } else { 0 };
         let count_gap = if count_w > 0 { 2 * ICON_GAP } else { 0 };
 
-        let ws = &self.ribbon.workspaces()[self.ribbon.active_workspace()];
+        let ws = &self.ribbon.workspaces()[self.ribbon.shown()];
         let columns = if self.settings.flag("strip.ribbon_icons") { ws.columns() } else { &[] };
         let room = (status.loc.x - left_end - 4 * PAD - count_w - count_gap).max(0);
         let fit = ((room + ICON_GAP) / (ICON + ICON_GAP)).max(1) as usize;
