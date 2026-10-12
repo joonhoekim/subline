@@ -182,6 +182,31 @@ fn holding_a_workspaces_close_button_closes_its_windows() {
     wait_for("d's workspace", || (compositor.focused_app()? == "test.d").then_some(()));
 }
 
+/// The leftmost x of `color` on the first row under `from_y` that has it.
+fn left_edge_of(shot: &common::Shot, color: [u8; 3], from_y: usize) -> Option<(usize, usize)> {
+    (from_y..952).step_by(4).find_map(|y| (0..1520).find(|&x| shot.pixel((x, y)) == color).map(|x| (x, y)))
+}
+
+#[test]
+fn a_scroll_on_the_current_ribbon_leaves_the_one_below_in_place() {
+    let compositor = Compositor::start_fixed("1520x952", 0);
+    compositor.send(subline_ipc::Request::Workspace(3));
+    let below = TestWindow::open(&compositor.wayland, "test.d", 0xff2060c0);
+    wait_for("d", || (compositor.focused_app()? == "test.d").then_some(()));
+    wait_for("first buffer", || (below.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    compositor.send(subline_ipc::Request::Workspace(2));
+    let _windows = three_columns(&compositor);
+    enter_overview(&compositor);
+
+    let blue = [0x20, 0x60, 0xc0];
+    let (x, y) = left_edge_of(&compositor.screenshot(), blue, 476).expect("the workspace below shows under the current one");
+    // Drawn as laid out by the move itself, before the slide has gone anywhere.
+    compositor.action(Action::FocusColumnLeft);
+    let moving = compositor.screenshot();
+    assert_eq!(moving.pixel((x, y)), blue, "the workspace below stays where it was");
+    assert_ne!(moving.pixel((x.saturating_sub(4), y)), blue);
+}
+
 #[test]
 fn pulling_a_tile_down_springs_back() {
     let compositor = Compositor::start_rotated("1520x952", 0);

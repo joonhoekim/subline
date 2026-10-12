@@ -14,6 +14,7 @@ use std::{
 use subline_ipc::{Action, Request, Response, ShellState, Socket};
 
 pub const DYNAMIC: &str = "version = 1\n[workspaces]\nmode = \"dynamic\"\n";
+pub const FIXED: &str = "version = 1\n[workspaces]\nmode = \"fixed\"\n";
 
 /// A `subline --headless` process with its own XDG_RUNTIME_DIR. Touch is rotated the way the
 /// traces in traces/ were held: landscape, bottom port up.
@@ -41,6 +42,11 @@ impl Compositor {
     /// Workspaces stacking downward, an empty one kept at the bottom, as they did before fixed ones.
     pub fn start_dynamic(size: &str, rotation: u32) -> Self {
         Self::start_configured(size, rotation, DYNAMIC)
+    }
+
+    /// A fixed number of workspaces stacked one above another, each a ribbon.
+    pub fn start_fixed(size: &str, rotation: u32) -> Self {
+        Self::start_configured(size, rotation, FIXED)
     }
 
     /// Starts with `config` as the settings file.

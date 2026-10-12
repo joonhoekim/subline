@@ -402,7 +402,7 @@ impl Subline {
             if toplevel.is_initial_configure_sent() {
                 toplevel.send_pending_configure();
             }
-            self.space.map_element(window.clone(), view.loc + offset + Point::from((p.x, p.y)), false);
+            self.space.map_element(window.clone(), view.loc + slid(p, offset) + Point::from((p.x, p.y)), false);
         }
 
         for (dialog, loc) in &dialogs {
@@ -449,6 +449,11 @@ impl ClientData for ClientState {
     fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
 }
 
+/// The ribbon's motion where `p` is: rows other than the current one do not slide sideways.
+fn slid(p: &crate::ribbon::Placement, offset: Point<i32, Logical>) -> Point<i32, Logical> {
+    Point::from((if p.scrolls { offset.x } else { 0 }, offset.y))
+}
+
 fn parent_of(window: &Window) -> Option<WlSurface> {
     window.toplevel().and_then(|t| t.parent())
 }
@@ -468,7 +473,7 @@ impl Subline {
                 if let Some((_, keys)) = self.osk_rect() {
                     y = y.min(keys.loc.y - view.loc.y - offset.y - size.h - 8).max(-offset.y);
                 }
-                Some((dialog.clone(), view.loc + offset + Point::from((x, y)) - dialog.geometry().loc))
+                Some((dialog.clone(), view.loc + slid(p, offset) + Point::from((x, y)) - dialog.geometry().loc))
             })
             .collect()
     }

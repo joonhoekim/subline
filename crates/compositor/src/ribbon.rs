@@ -92,6 +92,8 @@ pub struct Placement {
     pub y: i32,
     pub width: i32,
     pub height: i32,
+    /// On the row a horizontal move slides; the rows above and below keep their own scroll.
+    pub scrolls: bool,
 }
 
 /// Dynamic workspaces stack downward with an empty one kept at the bottom and emptied ones
@@ -328,7 +330,7 @@ impl<W: PartialEq> Ribbon<W> {
                 let mut x = -ws.view_x;
                 ws.columns.iter().map(move |c| {
                     let width = c.width.pixels(view_width);
-                    let placement = Placement { x, y, width, height: view_height };
+                    let placement = Placement { x, y, width, height: view_height, scrolls: i == active };
                     x += width;
                     (&c.window, placement)
                 })
