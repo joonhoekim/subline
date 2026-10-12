@@ -121,15 +121,21 @@ fn top_edge_zones_follow_the_strip() {
 }
 
 #[test]
-fn with_no_windows_there_is_only_home() {
+fn with_no_windows_the_overview_still_opens() {
     let compositor = portrait();
     assert_eq!(compositor.state().view, View::Home, "a session starts at home");
     compositor.replay("edge-bottom-45mm.jsonl");
-    assert_eq!((compositor.state().view, compositor.state().dock), (View::Home, false), "no overview without windows");
+    assert_eq!((compositor.state().view, compositor.state().dock), (View::Overview, true), "the bottom edge opens the empty grid's overview");
+    compositor.wait_still();
     compositor.action(Action::Overview);
-    // On the clock, above the apps (a tap on an icon would launch a real app).
-    compositor.replay_finger(&[(0, 0.5, 0.06)]);
-    assert_eq!(compositor.state().view, View::Home, "nor by shortcut or a tap beside the apps");
+    assert!(compositor.state().whole, "and the whole grid after it");
+    compositor.action(Action::Overview);
+    assert_eq!(compositor.state().view, View::Home, "the third Mod+O leaves, to home as the ribbon has nothing");
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    assert_eq!(compositor.state().view, View::Overview, "the shortcut opens it from home");
+    compositor.replay_finger(&[(0, 0.5, 0.5)]);
+    assert_eq!(compositor.state().view, View::Home, "a tap on the empty cell goes to it");
 
     let w = with_window(&compositor);
     assert_eq!(compositor.state().view, View::Ribbon, "the first window takes the screen once drawn");

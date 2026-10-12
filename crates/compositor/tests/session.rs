@@ -95,13 +95,11 @@ fn grids_their_displays_and_what_those_showed_come_back() {
         windows.push(w);
     }
     let grids = |c: &Compositor| c.state().grids.iter().map(|g| (g.number, g.display.clone().unwrap_or_default(), g.shown, g.windows.len())).collect::<Vec<_>>();
-    let expected = vec![(1, "headless-2".to_owned(), true, 1), (2, "headless".to_owned(), true, 1), (4, "headless".to_owned(), false, 0)];
+    let expected = vec![(1, "headless-2".to_owned(), true, 1), (2, "headless".to_owned(), true, 1)];
     wait_for("the grids", || (grids(&compositor) == expected).then_some(()));
-    assert_eq!(compositor.focused_app().as_deref(), Some("test.b"), "the panel shows grid 2 again");
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.b"), "the panel shows grid 2 again; the Dell's empty grid is not kept");
 
     compositor.send(subline_ipc::Request::OutputAdd { size: [1920, 1080], scale: None });
-    wait_for("saved", || fs::read_to_string(dir.join("subline/session.json")).ok()?.contains("\"display\": \"Dell|U2720Q|9\"").then_some(()));
-    assert_eq!(grids(&compositor)[3], (4, "headless".to_owned(), false, 0), "the Dell's grid waits for the Dell, not the new monitor");
     assert_eq!(grids(&compositor)[2], (3, "headless-3".to_owned(), true, 0), "the new monitor has a grid of its own, the lowest number free");
     let _ = fs::remove_dir_all(&dir);
 }

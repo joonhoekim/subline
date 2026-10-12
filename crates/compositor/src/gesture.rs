@@ -257,8 +257,6 @@ impl Subline {
                         }
                     }
                 }
-                // With no windows the bottom edge has no stages to pass.
-                Output::EdgeChange(_) if self.edge.is_some_and(|(e, _)| e == Edge::Bottom) && !self.has_windows() => {}
                 Output::EdgeChange(_) => self.haptic("tick"),
                 Output::EdgeEnd { outcome } => {
                     let Some((edge, _)) = self.edge.take() else { continue };
@@ -449,9 +447,8 @@ impl Subline {
 
     fn can_zoom_out(&self) -> bool {
         match self.shell.view {
-            View::Ribbon => self.has_windows(),
+            View::Ribbon | View::Home => true,
             View::Overview => !self.shell.whole && self.whole_zoom().is_some(),
-            View::Home => false,
         }
     }
 

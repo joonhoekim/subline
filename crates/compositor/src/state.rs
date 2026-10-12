@@ -619,6 +619,7 @@ impl Subline {
         if let Some(i) = self.screen_of_grid(grid) {
             self.with_screen(i, |s| s.shell_changed());
         }
+        self.grids_prune();
         true
     }
 }

@@ -40,8 +40,6 @@ pub struct Owned {
     pub display: Option<Output>,
     /// The EDID of the display it belongs to, which it goes back to when that comes back.
     pub home: Option<String>,
-    /// Made by calling its number and never given a window: it goes once it is left.
-    pub fresh: bool,
 }
 
 pub struct Screen {
@@ -412,9 +410,8 @@ impl Subline {
         }
     }
 
-    /// Grid `grid`, which none has, on display `i`. One made by calling it (`fresh`) goes when
-    /// it is left without ever getting a window.
-    fn make_grid(&mut self, grid: usize, i: usize, fresh: bool) {
+    /// Grid `grid`, which none has, on display `i`.
+    fn make_grid(&mut self, grid: usize, i: usize) {
         while self.grids.len() <= grid {
             self.grids.push(Ribbon::default());
         }
@@ -423,16 +420,23 @@ impl Subline {
         }
         *self.grid_mut(grid) = self.blank_ribbon();
         let output = self.screens.list[i].output.clone();
-        self.screens.owned[grid] = Owned { home: Some(screen_key(&output)), display: Some(output), fresh };
-        tracing::debug!(grid, display = i, fresh, "grid made");
+        self.screens.owned[grid] = Owned { home: Some(screen_key(&output)), display: Some(output) };
+        tracing::debug!(grid, display = i, "grid made");
     }
 
-    fn grid_drop_if_unused(&mut self, grid: usize) {
-        let unused = self.screens.owned.get(grid).is_some_and(|o| o.fresh) && self.grid_ref(grid).windows().next().is_none() && self.screen_of_grid(grid).is_none();
-        if unused {
-            tracing::debug!(grid, "grid dropped");
-            self.screens.owned[grid] = Owned::default();
-            *self.grid_mut(grid) = self.blank_ribbon();
+    /// Grids with no window that no display shows go, as Hyprland's empty workspaces do; those
+    /// the session still brings windows back to wait for them.
+    pub fn grids_prune(&mut self) {
+        for grid in 0..self.grids.len() {
+            let unused = self.grid_exists(grid)
+                && self.grid_ref(grid).windows().next().is_none()
+                && self.screen_of_grid(grid).is_none()
+                && !self.session_awaits(grid);
+            if unused {
+                tracing::debug!(grid, "grid dropped");
+                self.screens.owned[grid] = Owned::default();
+                *self.grid_mut(grid) = self.blank_ribbon();
+            }
         }
     }
 
@@ -476,14 +480,12 @@ impl Subline {
         for (i, grid) in shows {
             let grid = grid.unwrap_or_else(|| {
                 let g = self.grid_unused();
-                self.make_grid(g, i, false);
+                self.make_grid(g, i);
                 g
             });
             self.with_screen(i, |s| s.take_grid(grid));
         }
-        for g in 0..self.grids.len() {
-            self.grid_drop_if_unused(g);
-        }
+        self.grids_prune();
         self.relayout();
     }
 
@@ -565,25 +567,33 @@ impl Subline {
     }
 
     /// Grid `grid` shown on the display it belongs to, with the keyboard there; one there is
-    /// not yet is made on the display at hand.
+    /// not yet is made on the display at hand. Called from the overview, it shows in the
+    /// overview there.
     pub fn show_grid(&mut self, grid: usize) {
         let Some(current) = self.current_index() else { return };
         if !self.grid_exists(grid) {
             if grid >= MAX_GRIDS || self.screen_of_grid(grid).is_some() {
                 return;
             }
-            self.make_grid(grid, current, true);
+            self.make_grid(grid, current);
         }
         let Some(owner) = self.owner_of_grid(grid) else { return };
+        let overview = (self.shell.view == View::Overview).then_some(self.shell.whole);
         self.focus_display(owner);
         if grid != self.grid {
             tracing::debug!(grid, "show grid");
             self.take_grid(grid);
         }
+        match overview {
+            Some(true) if self.whole_zoom().is_some() => self.set_whole(),
+            Some(_) if self.shell.view != View::Overview => self.set_view(View::Overview),
+            _ => {}
+        }
+        self.grids_prune();
         self.relayout();
     }
 
-    /// A new grid on the display at hand, shown; it goes again if left without a window.
+    /// A new grid on the display at hand, shown; it goes again once left without a window.
     pub fn show_new_grid(&mut self) {
         if let Some(grid) = self.next_grid() {
             self.show_grid(grid);
@@ -603,7 +613,7 @@ impl Subline {
         }
         tracing::debug!(grid, display = i, "grid given");
         let output = self.screens.list[i].output.clone();
-        self.screens.owned[grid] = Owned { home: Some(screen_key(&output)), display: Some(output), fresh: false };
+        self.screens.owned[grid] = Owned { home: Some(screen_key(&output)), display: Some(output) };
         self.grids_settle(&[(i, grid)]);
     }
 
@@ -642,12 +652,11 @@ impl Subline {
             if grid >= MAX_GRIDS || self.screen_of_grid(grid).is_some() {
                 return;
             }
-            self.make_grid(grid, current, false);
+            self.make_grid(grid, current);
         }
         tracing::debug!(grid, "window to grid");
         self.ribbon.remove_window(window);
         self.grids[grid].add_window(window.clone(), width);
-        self.screens.owned[grid].fresh = false;
         self.grid_shown_changed(grid);
         self.shell_changed();
         self.relayout();
@@ -665,10 +674,8 @@ impl Subline {
         });
     }
 
-    /// The display at hand shows `grid` from now on, as it is. The one it showed goes if it was
-    /// made by calling it and never got a window.
+    /// The display at hand shows `grid` from now on, as it is.
     fn take_grid(&mut self, grid: usize) {
-        let old = self.grid;
         std::mem::swap(&mut self.ribbon, &mut self.grids[self.grid]);
         self.grid = grid;
         std::mem::swap(&mut self.ribbon, &mut self.grids[self.grid]);
@@ -678,7 +685,6 @@ impl Subline {
         if self.shell.view == View::Home && !self.ribbon.active_is_empty() {
             self.shell.view = View::Ribbon;
         }
-        self.grid_drop_if_unused(old);
         self.shell_changed();
     }
 

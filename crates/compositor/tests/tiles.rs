@@ -201,7 +201,7 @@ fn in_the_overview_a_held_tile_goes_to_another_grid_on_its_button() {
     compositor.tap(grid_button(2));
     compositor.wait_still();
     let state = compositor.state();
-    assert_eq!((state.grid_index, state.view), (2, View::Home), "the last button makes a new grid");
+    assert_eq!((state.grid_index, state.view), (2, View::Overview), "the last button makes a new grid, shown in the overview");
     assert_eq!(state.grids.len(), 3);
 }
 

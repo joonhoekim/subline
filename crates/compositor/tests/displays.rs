@@ -191,8 +191,13 @@ fn one_display_makes_grids_as_they_are_called() {
     let c = open(&compositor, "test.c");
     drop(c);
     wait_for("c gone", || compositor.state().focused_window.is_none().then_some(()));
+    assert_eq!(owners(&compositor).len(), 3, "shown, it stays empty");
     compositor.send(Request::Grid(1));
-    assert_eq!(owners(&compositor).len(), 3, "one that had a window stays, empty");
+    assert_eq!(owners(&compositor), [(1, "headless"), (2, "headless")], "one emptied goes once left too");
+
+    drop(b);
+    wait_for("b gone", || (grids(&compositor) == vec![vec![a_id]]).then_some(()));
+    assert_eq!(owners(&compositor), [(1, "headless")], "one emptied where it is not shown goes at once");
     drop(a);
 }
 
@@ -203,8 +208,9 @@ fn each_display_starts_with_a_grid_of_its_own() {
     assert_eq!(owners(&compositor), [(1, "headless"), (2, "headless-2"), (3, "headless-3")]);
 
     let compositor = Compositor::start_rotated("1520x952", 0);
-    compositor.send(Request::Grid(2));
     let _a = open(&compositor, "test.a");
+    compositor.send(Request::Grid(2));
+    let _b = open(&compositor, "test.b");
     compositor.send(Request::OutputAdd { size: [1280, 720], scale: None });
     assert_eq!(displays(&compositor).0, vec![1, 2], "the lowest number free");
     assert_eq!(owners(&compositor), [(1, "headless"), (2, "headless"), (3, "headless-2")]);
@@ -216,7 +222,27 @@ fn a_grid_called_is_made_on_the_display_with_the_keyboard() {
     compositor.pointer_by(2000.0, 300.0);
     compositor.send(Request::Grid(5));
     assert_eq!(displays(&compositor), (vec![0, 4], 1));
-    assert_eq!(owners(&compositor), [(1, "headless"), (2, "headless-2"), (5, "headless-2")]);
+    assert_eq!(owners(&compositor), [(1, "headless"), (5, "headless-2")], "the monitor's empty grid 2 went once left");
+}
+
+#[test]
+fn a_missing_grid_is_made_where_the_keyboard_is_not_where_the_pointer_is() {
+    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    let _a = open(&compositor, "test.a");
+    compositor.send(Request::Grid(3));
+    let c = open(&compositor, "test.c");
+    compositor.send(Request::Grid(1));
+    assert_eq!(owners(&compositor), [(1, "headless"), (2, "headless-2"), (3, "headless")]);
+    drop(c);
+    wait_for("grid 3 gone with its window", || (owners(&compositor) == [(1, "headless"), (2, "headless-2")]).then_some(()));
+
+    compositor.pointer_by(300.0, 300.0);
+    compositor.send(Request::Grid(2));
+    assert_eq!(displays(&compositor), (vec![0, 1], 1), "the keyboard on the monitor");
+    assert_eq!(compositor.outputs().pointer_output.as_deref(), Some("headless"), "the pointer stays on the panel");
+    compositor.send(Request::Grid(3));
+    assert_eq!(displays(&compositor), (vec![0, 2], 1), "grid 3 made on the monitor, not on the panel under the pointer");
+    assert_eq!(owners(&compositor), [(1, "headless"), (3, "headless-2")]);
 }
 
 #[test]
@@ -315,18 +341,19 @@ fn in_the_overview_a_grid_is_given_to_another_display() {
 
     compositor.replay_finger(&common::drag(grid_button(0, 1), grid_button(1, 0), 300));
     compositor.wait_still();
-    assert_eq!(owners(&compositor), [(1, "headless"), (2, "headless-2"), (3, "headless-2")], "grid 3 dragged onto the monitor's row");
+    assert_eq!(owners(&compositor), [(1, "headless"), (3, "headless-2")], "grid 3 dragged onto the monitor's row; the empty grid 2 it hid goes");
     assert_eq!(displays(&compositor), (vec![0, 2], 0), "shown there; the keyboard stays");
+    assert_eq!(compositor.state().view, View::Overview);
 
-    compositor.replay_finger(&common::drag(grid_button(1, 0), grid_button(0, 0), 300));
+    compositor.replay_finger(&common::drag(grid_button(1, 0), grid_button(0, 1), 300));
     compositor.wait_still();
-    assert_eq!(owners(&compositor), [(1, "headless"), (2, "headless"), (3, "headless-2")], "grid 2 dragged here");
-    assert_eq!(displays(&compositor), (vec![1, 2], 0));
+    assert_eq!(owners(&compositor), [(1, "headless"), (2, "headless-2"), (3, "headless")], "grid 3 dragged back here; the monitor gets a new one");
+    assert_eq!(displays(&compositor), (vec![2, 1], 0));
 
     compositor.send(Request::OutputRemove { name: "headless-2".into() });
     compositor.send(Request::OutputAdd { size: [1280, 720], scale: None });
     compositor.wait_still();
-    assert_eq!(owners(&compositor), [(1, "headless"), (2, "headless"), (3, "headless-2")], "given ones belong where they were given");
+    assert_eq!(owners(&compositor), [(1, "headless"), (2, "headless-2"), (3, "headless")], "given ones belong where they were given");
 }
 
 #[test]

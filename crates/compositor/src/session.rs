@@ -197,13 +197,29 @@ impl Subline {
                 if self.screens.owned.len() <= g {
                     self.screens.owned.resize(g + 1, Default::default());
                 }
-                self.screens.owned[g] = crate::screens::Owned { home, display: None, fresh: false };
+                self.screens.owned[g] = crate::screens::Owned { home, display: None };
             }
         }
         let last = self.settings.choice("workspaces.start") == "last";
         if self.ribbon.kept() && last {
             for (g, grid) in saved.grids.iter().enumerate() {
                 self.grid_mut(g).focus_workspace_at(target(grid.active));
+            }
+        }
+        // The slots first, so the grids whose windows are coming back stay through the settling.
+        let mut commands = Vec::new();
+        for (g, grid) in saved.grids.iter().enumerate().filter(|_| restore) {
+            for (w, ws) in grid.workspaces.iter().enumerate() {
+                for (c, col) in ws.columns.iter().enumerate() {
+                    let Some(command) = command_for(&col.app_id) else {
+                        tracing::info!(app_id = col.app_id, "restore: no desktop entry");
+                        continue;
+                    };
+                    let (active, focused) = (c == ws.active, c == ws.active && w == grid.active);
+                    let slot = Slot { grid: g, workspace: w, column: c, at: target(w), app_id: col.app_id.clone(), width: col.width.into(), active, focused, taken: None };
+                    self.session.slots.push(slot);
+                    commands.push(command);
+                }
             }
         }
         self.session_displays(&saved.displays, last);
@@ -216,22 +232,8 @@ impl Subline {
             .filter_map(|(at, ws)| Some((at, (ws.tiles.clone().filter(|_| same_grid)?, ws.active, ws.columns.len()))))
             .collect();
         self.relayout();
-        if !restore {
-            return;
-        }
-        for (g, grid) in saved.grids.iter().enumerate() {
-            for (w, ws) in grid.workspaces.iter().enumerate() {
-                for (c, col) in ws.columns.iter().enumerate() {
-                    let Some(command) = command_for(&col.app_id) else {
-                        tracing::info!(app_id = col.app_id, "restore: no desktop entry");
-                        continue;
-                    };
-                    let (active, focused) = (c == ws.active, c == ws.active && w == grid.active);
-                    let slot = Slot { grid: g, workspace: w, column: c, at: target(w), app_id: col.app_id.clone(), width: col.width.into(), active, focused, taken: None };
-                    self.session.slots.push(slot);
-                    self.launch(&command, None);
-                }
-            }
+        for command in commands {
+            self.launch(&command, None);
         }
         if !self.session.slots.is_empty() {
             tracing::info!(windows = self.session.slots.len(), "restore");
@@ -240,9 +242,16 @@ impl Subline {
             let _ = self.loop_handle.insert_source(Timer::from_deadline(until), |_, _, state| {
                 state.session.slots.clear();
                 state.session.until = None;
+                state.grids_prune();
+                state.relayout();
                 TimeoutAction::Drop
             });
         }
+    }
+
+    /// Whether windows are still awaited back in grid `grid`.
+    pub fn session_awaits(&self, grid: usize) -> bool {
+        self.session.slots.iter().any(|s| s.grid == grid && s.taken.is_none())
     }
 
     /// The grids go to their displays, and displays there now show the grids they showed;

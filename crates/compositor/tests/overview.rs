@@ -390,3 +390,46 @@ fn the_overview_zoom_follows_the_setting_as_it_changes() {
     assert_eq!(width(), 456);
     assert_eq!(compositor.state().view, View::Overview);
 }
+
+#[test]
+fn a_grid_changed_in_the_overview_shows_in_the_overview() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let _a = TestWindow::open(&compositor.wayland, "test.a", 0xff808080);
+    wait_for("first buffer", || (_a.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    compositor.wait_still();
+    enter_overview(&compositor);
+
+    compositor.send(subline_ipc::Request::Grid(2));
+    let state = compositor.state();
+    assert_eq!((state.grid_index, state.view, state.dock), (1, View::Overview, true), "a new, empty grid in the overview");
+    compositor.send(subline_ipc::Request::Grid(1));
+    assert_eq!((compositor.state().grid_index, compositor.state().view), (0, View::Overview), "and back");
+    assert_eq!(compositor.state().grids.len(), 1, "the empty grid left goes");
+
+    compositor.action(Action::Overview);
+    assert!(compositor.state().whole);
+    compositor.send(subline_ipc::Request::Grid(3));
+    let state = compositor.state();
+    assert_eq!((state.grid_index, state.view, state.whole), (2, View::Overview, true), "the whole grid stays whole");
+}
+
+#[test]
+fn a_grid_on_another_display_opens_the_overview_there() {
+    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    enter_overview(&compositor);
+    compositor.send(subline_ipc::Request::Grid(2));
+    let state = compositor.state();
+    let focused = state.displays.iter().position(|d| d.focused);
+    assert_eq!((focused, state.grid_index, state.view), (Some(1), 1, View::Overview), "the monitor shows its grid in its overview");
+}
+
+#[test]
+fn four_fingers_open_the_overview_with_no_windows() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    assert_eq!(compositor.state().view, View::Home);
+    swipe(&compositor, four_fingers(0, (0.5, 0.7), (0.5, 0.4), 160, 0));
+    assert_eq!(compositor.state().view, View::Overview, "an empty grid has an overview too");
+    compositor.wait_still();
+    swipe(&compositor, four_fingers(1_000_000, (0.5, 0.3), (0.5, 0.6), 160, 0));
+    assert_eq!(compositor.state().view, View::Home, "and leaving it comes back home");
+}
