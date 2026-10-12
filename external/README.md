@@ -17,11 +17,11 @@
 | `niri` | [YaLTeR/niri](https://github.com/YaLTeR/niri) | `main` | `ed22699` (2026-10-01) | GPL-3.0-or-later | 스크롤링 리본, 제스처·스프링 애니메이션, 오버뷰, JSON IPC(`niri-ipc/`), headless 테스트. `docs/wiki/`의 Development 문서(Design Principles, Animation Timing, Redraw Loop) |
 | `cosmic-comp` | [pop-os/cosmic-comp](https://github.com/pop-os/cosmic-comp) | `master` | `41497b4` (2026-10-05) | GPL-3.0-only | Smithay 기반 대형 컴포지터. 터치·제스처, 타일링, 세션 처리 |
 | `pinnacle` | [pinnacle-comp/pinnacle](https://github.com/pinnacle-comp/pinnacle) | `main` | `12d0241` (2026-06-27) | GPL-3.0-or-later | Smithay 기반, 설정·스크립팅 API 설계 |
-| `xwayland-satellite` | [Supreeeme/xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite) | `main` | `ae88928` (2026-10-05) | MPL-2.0 | XWayland 분리(13장) |
+| `xwayland-satellite` | [Supreeeme/xwayland-satellite](https://github.com/Supreeeme/xwayland-satellite) | `main` | `ae88928` (2026-10-05) | MPL-2.0 | XWayland 분리([구현 계획](../docs/design/implementation.md)) |
 | `DankMaterialShell` | [AvengeMedia/DankMaterialShell](https://github.com/AvengeMedia/DankMaterialShell) | `master` | `002ab659` (2026-10-11) | MIT | Quickshell(QML) 데스크톱 셸. 설정 앱의 시스템 페이지(오디오, 배터리, 날짜, 사용자, 기본 앱, 자동 시작 등)를 무엇으로 어떻게 읽고 쓰는지(`quickshell/Services`, `quickshell/Modules/Settings`) |
 | `phoc` | [World/Phosh/phoc](https://gitlab.gnome.org/World/Phosh/phoc) | `main` | `d50d76a` (2026-10-04) | GPL-3.0-or-later | 모바일·터치 컴포지터(wlroots). 엣지 제스처, OSK와의 상호작용 |
 | `squeekboard` | [World/Phosh/squeekboard](https://gitlab.gnome.org/World/Phosh/squeekboard) | `main` | `27c359c` (2026-03-31) | GPL-3.0-or-later | Rust OSK. 레이아웃 형식, input-method/text-input 처리 |
-| `libhangul` | [libhangul/libhangul](https://github.com/libhangul/libhangul) | `main` | `5094421` (2026-09-14) | LGPL-2.1 | 2벌식 오토마타의 참고 구현이자 대조 기준(8장) |
+| `libhangul` | [libhangul/libhangul](https://github.com/libhangul/libhangul) | `main` | `5094421` (2026-09-14) | LGPL-2.1 | 2벌식 오토마타의 참고 구현이자 대조 기준([화상 키보드](../docs/design/osk.md)) |
 | `wayland-protocols` | [wayland/wayland-protocols](https://gitlab.freedesktop.org/wayland/wayland-protocols) | `main` | `682ae76` (2026-10-02) | MIT | text-input-v3, input-method, presentation-time 등 원문 |
 
 ## 다시 받기

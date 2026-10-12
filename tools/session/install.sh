@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs the subline session for greetd (11장). Run from the repo after `cargo build --release`.
+# Installs the subline session for greetd (docs/design/display.md). Run from the repo after `cargo build --release`.
 #   tools/session/install.sh           install or update the files (the binary included)
 #   tools/session/install.sh tuigreet  use tuigreet as the login screen instead of subline
 #   tools/session/install.sh enable    boot into greetd instead of GDM
