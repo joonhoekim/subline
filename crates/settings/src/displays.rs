@@ -1,7 +1,9 @@
 //! 디스플레이: the displays as rectangles to drag into place (let go, one settles at the nearest
 //! side of the others), and each display's resolution, refresh, scale, rotation and whether it
-//! is on. Changes are applied by the compositor (IPC `output-set`), which remembers them for the
-//! monitors plugged in, and are kept only when confirmed within 15 seconds, as in GNOME.
+//! is on. With a monitor plugged in, how the displays go together: side by side, the monitors
+//! mirroring the main display, or the monitors alone. Changes are applied by the compositor
+//! (IPC `output-set`), which remembers them for the monitors plugged in, and are kept only when
+//! confirmed within 15 seconds, as in GNOME.
 
 use std::{
     cell::{Cell, RefCell},
@@ -42,6 +44,31 @@ pub struct Screen {
     pub transform: String,
     pub position: [i32; 2],
     pub modes: Vec<ModeInfo>,
+    /// The display it shows, by name.
+    pub mirror: Option<String>,
+}
+
+/// How the displays go together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Join {
+    /// Side by side, each with a place of its own.
+    Extend,
+    /// The others show the main display's picture.
+    Mirror,
+    /// The built-in panel off, the monitors side by side.
+    External,
+}
+
+impl Join {
+    pub const ALL: [Self; 3] = [Self::Extend, Self::Mirror, Self::External];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Extend => "확장",
+            Self::Mirror => "거울",
+            Self::External => "외부만",
+        }
+    }
 }
 
 impl Screen {
@@ -59,7 +86,13 @@ impl Screen {
             transform: o.transform.clone(),
             position: [o.logical[0], o.logical[1]],
             modes: o.modes.clone(),
+            mirror: o.mirror.clone(),
         }
+    }
+
+    /// On with a place of its own: drawn in the arrangement.
+    pub fn placed(&self) -> bool {
+        self.enabled && self.mirror.is_none()
     }
 
     /// Its size in the arrangement: the mode at its scale, turned.
@@ -109,38 +142,114 @@ fn mode_text(size: [i32; 2], refresh: i32) -> String {
     format!("{}x{}@{}.{:03}", size[0], size[1], refresh / 1000, refresh % 1000)
 }
 
-/// The displays that are on, settled side by side without overlap; the main one holds still
-/// and the top left of them all is the origin, as the compositor will have them.
+/// The displays with a place of their own, settled side by side without overlap; the main one
+/// holds still and the top left of them all is the origin, as the compositor will have them. A
+/// mirror lies where what it shows does.
 pub fn settle(screens: &mut [Screen]) {
-    let on: Vec<usize> = (0..screens.len()).filter(|&i| screens[i].enabled).collect();
+    let on: Vec<usize> = (0..screens.len()).filter(|&i| screens[i].placed()).collect();
     let rects: Vec<Rect> = on.iter().map(|&i| screens[i].rect()).collect();
     for (&i, r) in on.iter().zip(arrange::settle(&rects)) {
         screens[i].position = [r.x, r.y];
+    }
+    for i in 0..screens.len() {
+        if let Some(at) = screens[i].mirror.as_ref().and_then(|m| screens.iter().find(|s| s.name == *m)).map(|s| s.position) {
+            screens[i].position = at;
+        }
     }
 }
 
 /// Display `i` let go at `at`: at the nearest place beside the others, edges within `align`
 /// lined up with a neighbour's.
 pub fn drop_at(screens: &mut [Screen], i: usize, at: (i32, i32), align: i32) {
-    let others: Vec<Rect> = (0..screens.len()).filter(|&j| j != i && screens[j].enabled).map(|j| screens[j].rect()).collect();
+    let others: Vec<Rect> = (0..screens.len()).filter(|&j| j != i && screens[j].placed()).map(|j| screens[j].rect()).collect();
     let r = Rect { x: at.0, y: at.1, ..screens[i].rect() };
     let r = if others.is_empty() { r } else { arrange::snap(&others, r, align) };
     screens[i].position = [r.x, r.y];
     settle(screens);
 }
 
-/// A display turned on comes right of the others.
+/// A display turned on, or no longer mirroring, comes right of the others.
 pub fn turn_on(screens: &mut [Screen], i: usize) {
-    let right = screens.iter().filter(|s| s.enabled).map(|s| s.rect()).map(|r| r.x + r.w).max().unwrap_or(0);
+    let right = screens.iter().filter(|s| s.placed()).map(|s| s.rect()).map(|r| r.x + r.w).max().unwrap_or(0);
     screens[i].enabled = true;
+    screens[i].mirror = None;
     screens[i].position = [right, 0];
+    settle(screens);
+}
+
+/// A display turned off; those that mirrored it get places of their own.
+pub fn turn_off(screens: &mut [Screen], i: usize) {
+    screens[i].enabled = false;
+    screens[i].mirror = None;
+    let name = screens[i].name.clone();
+    for j in 0..screens.len() {
+        if screens[j].mirror.as_ref() == Some(&name) {
+            turn_on(screens, j);
+        }
+    }
+    settle(screens);
+}
+
+/// How the displays go together now; None with no monitor plugged in.
+pub fn join_of(screens: &[Screen]) -> Option<Join> {
+    if screens.len() < 2 {
+        return None;
+    }
+    Some(match () {
+        _ if screens.iter().any(|s| s.enabled && s.mirror.is_some()) => Join::Mirror,
+        _ if screens.iter().any(|s| s.builtin && !s.enabled) && screens.iter().any(|s| !s.builtin && s.enabled) => Join::External,
+        _ => Join::Extend,
+    })
+}
+
+/// The ways the displays can go together: the monitors alone only beside a built-in panel.
+pub fn joins(screens: &[Screen]) -> Vec<Join> {
+    match screens.len() < 2 {
+        true => Vec::new(),
+        false => Join::ALL.into_iter().filter(|j| *j != Join::External || screens.iter().any(|s| s.builtin)).collect(),
+    }
+}
+
+/// The display the others mirror: the built-in panel, else the main display.
+fn main_screen(screens: &[Screen]) -> Option<usize> {
+    screens.iter().position(|s| s.builtin).or_else(|| screens.iter().position(|s| s.primary)).or((!screens.is_empty()).then_some(0))
+}
+
+/// Every display set up to go together as `join` asks.
+pub fn join(screens: &mut [Screen], join: Join) {
+    let Some(main) = main_screen(screens) else { return };
+    match join {
+        Join::Extend | Join::External => {
+            for i in 0..screens.len() {
+                let off = join == Join::External && screens[i].builtin;
+                if off {
+                    screens[i].enabled = false;
+                    screens[i].mirror = None;
+                } else if !screens[i].placed() {
+                    turn_on(screens, i);
+                }
+            }
+        }
+        Join::Mirror => {
+            let name = screens[main].name.clone();
+            if !screens[main].placed() {
+                turn_on(screens, main);
+            }
+            for (i, s) in screens.iter_mut().enumerate() {
+                if i != main {
+                    s.enabled = true;
+                    s.mirror = Some(name.clone());
+                }
+            }
+        }
+    }
     settle(screens);
 }
 
 /// What to ask of the compositor to go from `before` to `after`. Once one display moves,
 /// every display that is on is given its place.
 pub fn changes(before: &[Screen], after: &[Screen]) -> Vec<OutputChange> {
-    let moved = after.iter().filter(|a| a.enabled).any(|a| before.iter().find(|b| b.name == a.name).is_none_or(|b| !b.enabled || b.position != a.position));
+    let moved = after.iter().filter(|a| a.placed()).any(|a| before.iter().find(|b| b.name == a.name).is_none_or(|b| !b.placed() || b.position != a.position));
     after
         .iter()
         .filter_map(|a| {
@@ -159,7 +268,10 @@ pub fn changes(before: &[Screen], after: &[Screen]) -> Vec<OutputChange> {
                 if a.transform != b.transform {
                     c.transform = Some(a.transform.clone());
                 }
-                if moved {
+                if a.mirror != b.mirror {
+                    c.mirror = Some(a.mirror.clone().unwrap_or_default());
+                }
+                if moved && a.placed() {
                     c.position = Some(a.position);
                 }
             }
@@ -178,7 +290,8 @@ pub fn restore(before: &[Screen]) -> Vec<OutputChange> {
             mode: b.enabled.then(|| mode_text(b.mode, b.refresh)),
             scale: b.enabled.then_some(b.scale),
             transform: (b.enabled && !b.builtin).then(|| b.transform.clone()),
-            position: b.enabled.then_some(b.position),
+            position: b.placed().then_some(b.position),
+            mirror: (b.enabled && !b.builtin).then(|| b.mirror.clone().unwrap_or_default()),
         })
         .collect()
 }
@@ -235,6 +348,9 @@ struct Page {
     page: adw::PreferencesPage,
     canvas: gtk::DrawingArea,
     status: adw::ActionRow,
+    join: adw::ComboRow,
+    /// The rows are being set to what is edited, not edited.
+    updating: Cell<bool>,
     apply: gtk::Button,
     reset: gtk::Button,
     groups: RefCell<Vec<adw::PreferencesGroup>>,
@@ -258,6 +374,11 @@ pub fn page(ui: &Ui) -> adw::PreferencesPage {
     let frame = gtk::Frame::new(None);
     frame.set_child(Some(&canvas));
     arrangement.add(&frame);
+    let join = adw::ComboRow::new();
+    join.set_title("모드");
+    join.set_subtitle("모니터를 화면 옆에 붙일지, 같은 화면을 보일지, 모니터만 쓸지");
+    join.set_visible(false);
+    arrangement.add(&join);
     let status = adw::ActionRow::new();
     status.set_title("디스플레이를 읽지 못했다");
     status.set_visible(false);
@@ -280,6 +401,8 @@ pub fn page(ui: &Ui) -> adw::PreferencesPage {
         page: page.clone(),
         canvas: canvas.clone(),
         status,
+        join: join.clone(),
+        updating: Cell::new(false),
         apply: apply.clone(),
         reset: reset.clone(),
         groups: RefCell::default(),
@@ -322,6 +445,22 @@ pub fn page(ui: &Ui) -> adw::PreferencesPage {
         });
     }
     canvas.add_controller(drag);
+    {
+        let weak = Rc::downgrade(&this);
+        join.connect_selected_notify(move |row| {
+            let Some(this) = weak.upgrade() else { return };
+            if this.updating.get() {
+                return;
+            }
+            let ways = joins(&this.pending.borrow());
+            let Some(&way) = ways.get(row.selected() as usize) else { return };
+            if join_of(&this.pending.borrow()) == Some(way) {
+                return;
+            }
+            self::join(&mut this.pending.borrow_mut(), way);
+            this.edited_now(true);
+        });
+    }
     {
         let this = this.clone();
         apply.connect_clicked(move |_| this.clone().apply());
@@ -388,7 +527,16 @@ impl Page {
             self.page.remove(&g);
         }
         let pending = self.pending.borrow().clone();
-        let on = pending.iter().filter(|s| s.enabled).count();
+        let ways = joins(&pending);
+        self.updating.set(true);
+        let labels: Vec<&str> = ways.iter().map(|j| j.label()).collect();
+        self.join.set_model(Some(&gtk::StringList::new(&labels)));
+        if let Some(i) = join_of(&pending).and_then(|j| ways.iter().position(|w| *w == j)) {
+            self.join.set_selected(i as u32);
+        }
+        self.join.set_visible(!ways.is_empty());
+        self.updating.set(false);
+        let on = pending.iter().filter(|s| s.placed()).count();
         let mut groups = Vec::new();
         for (i, s) in pending.iter().enumerate() {
             let g = self.group(i, s, on);
@@ -435,7 +583,7 @@ impl Page {
         let power = adw::SwitchRow::new();
         power.set_title("켜기");
         power.set_active(s.enabled);
-        if s.enabled && on == 1 {
+        if s.placed() && on == 1 {
             power.set_sensitive(false);
             power.set_subtitle("디스플레이 하나는 켜 둔다");
         }
@@ -448,7 +596,7 @@ impl Page {
                 }
                 match row.is_active() {
                     true => turn_on(&mut pending, i),
-                    false => pending[i].enabled = false,
+                    false => turn_off(&mut pending, i),
                 }
                 drop(pending);
                 this.edited_now(true);
@@ -457,6 +605,13 @@ impl Page {
         g.add(&power);
         if !s.enabled {
             return g;
+        }
+        if let Some(source) = &s.mirror {
+            let shows = adw::ActionRow::new();
+            shows.set_title("거울");
+            let title = self.pending.borrow().iter().find(|o| o.name == *source).map_or_else(|| source.clone(), Screen::title);
+            shows.set_subtitle(&glib::markup_escape_text(&format!("{title}의 화면을 비율대로 보인다")));
+            g.add(&shows);
         }
 
         let sizes = sizes(&s.modes);
@@ -506,6 +661,7 @@ impl Page {
         let labels: Vec<String> = scales.iter().map(|x| format!("{}%", (x * 100.0).round())).collect();
         let scale = combo("배율", &labels, scales.iter().position(|x| (x - s.scale).abs() < 1e-6));
         scale.set_subtitle("글자와 버튼의 크기");
+        scale.set_visible(s.mirror.is_none());
         {
             let this = self.clone();
             scale.connect_selected_notify(move |row| {
@@ -548,7 +704,7 @@ impl Page {
     }
 
     fn fit(&self, width: f64, height: f64) -> Fit {
-        let rects: Vec<Rect> = self.pending.borrow().iter().filter(|s| s.enabled).map(Screen::rect).collect();
+        let rects: Vec<Rect> = self.pending.borrow().iter().filter(|s| s.placed()).map(Screen::rect).collect();
         Fit::new(&rects, width, height, 24.0)
     }
 
@@ -558,7 +714,7 @@ impl Page {
         let (r, g, b) = (fg.red() as f64, fg.green() as f64, fg.blue() as f64);
         let dragged = self.drag.borrow().as_ref().map(|d| d.i);
         let pending = self.pending.borrow();
-        let mut order: Vec<usize> = (0..pending.len()).filter(|&i| pending[i].enabled).collect();
+        let mut order: Vec<usize> = (0..pending.len()).filter(|&i| pending[i].placed()).collect();
         order.sort_by_key(|&i| Some(i) == dragged);
         for i in order {
             let s = &pending[i];
@@ -579,7 +735,8 @@ impl Page {
             cr.set_source_rgba(r, g, b, 0.9);
             cr.select_font_face("Sans", gtk::cairo::FontSlant::Normal, gtk::cairo::FontWeight::Bold);
             cr.set_font_size(15.0);
-            centred(cr, &s.name, x + w / 2.0, y + h / 2.0 - 4.0);
+            let mirrors = pending.iter().filter(|m| m.enabled && m.mirror.as_ref() == Some(&s.name)).map(|m| m.name.as_str());
+            centred(cr, &std::iter::once(s.name.as_str()).chain(mirrors).collect::<Vec<_>>().join(" = "), x + w / 2.0, y + h / 2.0 - 4.0);
             cr.select_font_face("Sans", gtk::cairo::FontSlant::Normal, gtk::cairo::FontWeight::Normal);
             cr.set_font_size(12.0);
             centred(cr, &format!("{}×{}", s.mode[0], s.mode[1]), x + w / 2.0, y + h / 2.0 + 14.0);
@@ -592,11 +749,11 @@ impl Page {
         }
         let fit = self.fit(self.canvas.width() as f64, self.canvas.height() as f64);
         let pending = self.pending.borrow();
-        let hit = (0..pending.len()).rev().filter(|&i| pending[i].enabled).find(|&i| {
+        let hit = (0..pending.len()).rev().filter(|&i| pending[i].placed()).find(|&i| {
             let (sx, sy, w, h) = fit.to_screen(&pending[i].rect());
             x >= sx && x <= sx + w && y >= sy && y <= sy + h
         });
-        if pending.iter().filter(|s| s.enabled).count() < 2 {
+        if pending.iter().filter(|s| s.placed()).count() < 2 {
             return;
         }
         if let Some(i) = hit {
@@ -751,6 +908,7 @@ mod tests {
             transform: "normal".into(),
             position,
             modes: vec![mode_info(mode)],
+            mirror: None,
         }
     }
 
@@ -835,6 +993,68 @@ mod tests {
         assert_eq!(back[0].mode.as_deref(), Some("1520x952@60.000"));
         assert_eq!(back[0].scale, Some(2.0));
         assert_eq!(back[1], OutputChange { name: "DP-1".into(), enabled: Some(false), ..Default::default() });
+    }
+
+    fn tablet() -> Vec<Screen> {
+        let mut screens = vec![screen("eDP-1", [1520, 952], 1.0, [0, 0]), screen("DP-1", [1920, 1080], 1.0, [1520, 0])];
+        screens[0].builtin = true;
+        screens[0].primary = true;
+        screens
+    }
+
+    #[test]
+    fn the_ways_to_go_together_with_a_monitor() {
+        let mut alone = tablet();
+        alone.truncate(1);
+        assert_eq!(joins(&alone), [], "nothing to choose without a monitor");
+        assert_eq!(join_of(&alone), None);
+        assert_eq!(joins(&tablet()), Join::ALL);
+        assert_eq!(join_of(&tablet()), Some(Join::Extend));
+        let desk = vec![screen("DP-1", [1920, 1080], 1.0, [0, 0]), screen("DP-2", [1920, 1080], 1.0, [1920, 0])];
+        assert_eq!(joins(&desk), [Join::Extend, Join::Mirror], "the monitors alone only beside a panel");
+    }
+
+    #[test]
+    fn mirroring_and_back() {
+        let before = tablet();
+        let mut after = before.clone();
+        join(&mut after, Join::Mirror);
+        assert_eq!(join_of(&after), Some(Join::Mirror));
+        assert_eq!(after[1].mirror.as_deref(), Some("eDP-1"));
+        assert_eq!(after[1].position, [0, 0], "it lies where the panel does");
+        assert_eq!(changes(&before, &after), [OutputChange { name: "DP-1".into(), mirror: Some("eDP-1".into()), ..Default::default() }]);
+        assert_eq!(restore(&before)[1].mirror.as_deref(), Some(""), "going back stops it mirroring");
+
+        let mirrored = after.clone();
+        join(&mut after, Join::Extend);
+        assert_eq!(after, before, "right of the panel again");
+        assert_eq!(changes(&mirrored, &after)[1].mirror.as_deref(), Some(""));
+    }
+
+    #[test]
+    fn the_monitor_alone() {
+        let before = tablet();
+        let mut after = before.clone();
+        join(&mut after, Join::External);
+        assert_eq!(join_of(&after), Some(Join::External));
+        assert!(!after[0].enabled && after[1].enabled);
+        assert_eq!(after[1].position, [0, 0], "the monitor alone at the origin");
+        let asked = changes(&before, &after);
+        assert_eq!(asked[0], OutputChange { name: "eDP-1".into(), enabled: Some(false), ..Default::default() });
+        assert_eq!(asked[1].position, Some([0, 0]));
+        join(&mut after, Join::Mirror);
+        assert!(after[0].enabled && after[1].mirror.as_deref() == Some("eDP-1"), "mirroring brings the panel back");
+    }
+
+    #[test]
+    fn turning_off_what_is_mirrored_gives_the_mirror_a_place() {
+        let mut screens = tablet();
+        screens.push(screen("DP-2", [1280, 720], 1.0, [0, 0]));
+        join(&mut screens, Join::Mirror);
+        screens[0].builtin = false;
+        turn_off(&mut screens, 0);
+        assert!(screens[1].placed() && screens[2].placed());
+        assert_eq!((screens[1].position, screens[2].position), ([0, 0], [1920, 0]));
     }
 
     #[test]
