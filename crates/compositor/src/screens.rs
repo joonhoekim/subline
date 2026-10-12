@@ -392,11 +392,11 @@ impl Subline {
         (0..self.grids.len()).filter(|&g| self.grid_exists(g)).count()
     }
 
-    pub fn blank_ribbon(&self) -> Ribbon<Window> {
+    pub fn blank_ribbon(&self, grid: usize) -> Ribbon<Window> {
         let mut ribbon = Ribbon::default();
-        ribbon.set_mode(self.ribbon.mode());
+        ribbon.set_mode(self.grid_mode(grid));
         if ribbon.kept() {
-            ribbon.focus_workspace_at(self.default_workspace());
+            ribbon.focus_workspace_at(self.default_workspace_in(ribbon.mode()));
         }
         ribbon
     }
@@ -406,7 +406,7 @@ impl Subline {
         match (0..self.grids.len()).find(|&g| !self.grid_exists(g) && self.screen_of_grid(g).is_none()) {
             Some(g) => g,
             None => {
-                self.grids.push(Ribbon::default());
+                self.grids.push(self.blank_ribbon(self.grids.len()));
                 self.grids.len() - 1
             }
         }
@@ -420,7 +420,7 @@ impl Subline {
         if self.screens.owned.len() < self.grids.len() {
             self.screens.owned.resize(self.grids.len(), Owned::default());
         }
-        *self.grid_mut(grid) = self.blank_ribbon();
+        *self.grid_mut(grid) = self.blank_ribbon(grid);
         let output = self.screens.list[i].output.clone();
         self.screens.owned[grid] = Owned { home: Some(screen_key(&output)), display: Some(output) };
         tracing::debug!(grid, display = i, "grid made");
@@ -437,7 +437,7 @@ impl Subline {
             if unused {
                 tracing::debug!(grid, "grid dropped");
                 self.screens.owned[grid] = Owned::default();
-                *self.grid_mut(grid) = self.blank_ribbon();
+                *self.grid_mut(grid) = self.blank_ribbon(grid);
             }
         }
     }
@@ -845,6 +845,7 @@ impl Subline {
                     shown: self.screen_of_grid(g).is_some(),
                     active_workspace: ribbon.active_workspace(),
                     windows: ribbon.windows().map(crate::state::window_id).collect(),
+                    size: ribbon.grid().map(|(rows, columns)| [rows, columns]),
                 }
             })
             .collect()

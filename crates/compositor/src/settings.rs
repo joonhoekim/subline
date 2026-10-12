@@ -93,8 +93,8 @@ impl Subline {
         self.settings = settings;
         self.settings_apply();
         if first && self.ribbon.kept() {
-            let start = self.default_workspace();
             for g in 0..self.grids.len() {
+                let start = self.default_workspace_in(self.grid_ref(g).mode());
                 self.grid_mut(g).focus_workspace_at(start);
             }
             self.relayout();
@@ -103,7 +103,11 @@ impl Subline {
 
     /// The workspace a login opens, 0-based; in grid mode the middle cell.
     pub fn default_workspace(&self) -> usize {
-        match self.ribbon.mode() {
+        self.default_workspace_in(self.ribbon.mode())
+    }
+
+    pub fn default_workspace_in(&self, mode: Mode) -> usize {
+        match mode {
             Mode::Grid { rows, columns } => rows / 2 * columns + columns / 2,
             Mode::Fixed(count) => (self.settings.number("workspaces.default").round() as usize).clamp(1, count) - 1,
             Mode::Dynamic => 0,
@@ -154,15 +158,9 @@ impl Subline {
         let s = &self.settings;
         let (rate, delay) = (s.number("keyboard.repeat_rate") as i32, s.number("keyboard.repeat_delay_ms") as i32);
         self.keyboard().change_repeat_info(rate, delay);
-        let count = s.number("workspaces.count").round() as usize;
-        let mode = match s.choice("workspaces.mode") {
-            "fixed" => Mode::Fixed(count),
-            "grid" => Mode::Grid { rows: count, columns: s.number("workspaces.columns").round() as usize },
-            _ => Mode::Dynamic,
-        };
-        self.ribbon.set_mode(mode);
-        for ribbon in &mut self.grids {
-            ribbon.set_mode(mode);
+        for g in 0..self.grids.len() {
+            let mode = self.grid_mode(g);
+            self.grid_mut(g).set_mode(mode);
         }
         for i in 0..self.screens.list.len() {
             self.with_screen(i, |s| s.shell_changed());
@@ -170,6 +168,19 @@ impl Subline {
         self.accent_tell();
         self.shell_changed();
         self.relayout();
+    }
+
+    /// How grid `grid`'s workspaces lie: in grid mode its own size, if it has one.
+    pub fn grid_mode(&self, grid: usize) -> Mode {
+        let s = &self.settings;
+        match s.choice("workspaces.mode") {
+            "fixed" => Mode::Fixed(s.number("workspaces.count").round() as usize),
+            "grid" => {
+                let (rows, columns) = s.grid_size(grid);
+                Mode::Grid { rows, columns }
+            }
+            _ => Mode::Dynamic,
+        }
     }
 
     pub fn input_device_added(&mut self, device: smithay::reexports::input::Device) {

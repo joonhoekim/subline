@@ -271,6 +271,9 @@ pub struct Settings {
     pub workspace_names: Vec<String>,
     /// `[workspaces] names_2` … `names_9`: the cells of grids 2 to 9, as `names` are grid 1's.
     pub grid_names: BTreeMap<usize, Vec<String>>,
+    /// `[workspaces] size_1` … `size_9` = `"칸x줄"`: a grid's own (rows, columns) in grid mode;
+    /// the others have `count` and `columns`.
+    pub grid_sizes: BTreeMap<usize, (usize, usize)>,
     /// `[dock] pinned`: desktop file ids or app_ids, in dock order.
     pub dock_pinned: Vec<String>,
     /// `[background] image`: a picture file's path; empty for the plain colour.
@@ -282,7 +285,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), bindings: Vec::new(), workspace_names: Vec::new(), grid_names: BTreeMap::new(), dock_pinned: Vec::new(), background_image: String::new(), touch_output: String::new() }
+        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), bindings: Vec::new(), workspace_names: Vec::new(), grid_names: BTreeMap::new(), grid_sizes: BTreeMap::new(), dock_pinned: Vec::new(), background_image: String::new(), touch_output: String::new() }
     }
 }
 
@@ -337,6 +340,19 @@ impl Settings {
                             settings.grid_names.insert(n, names.iter().map(|n| n.as_str().unwrap_or("").trim().to_owned()).collect());
                         }
                         None => warnings.push(format!("{key}는 문자열 목록이어야 합니다")),
+                    }
+                    continue;
+                }
+                if let Some(n) = key.strip_prefix("workspaces.size_").and_then(|n| n.parse::<usize>().ok()).filter(|n| (1..=9).contains(n)) {
+                    match value.as_str().and_then(parse_grid_size) {
+                        Some((rows, columns)) => {
+                            let odd = |n: usize| n | 1;
+                            if (odd(rows), odd(columns)) != (rows, columns) {
+                                warnings.push(format!("{key}: 격자의 줄과 칸은 홀수라 {}x{}로 읽습니다", odd(columns), odd(rows)));
+                            }
+                            settings.grid_sizes.insert(n, (odd(rows), odd(columns)));
+                        }
+                        None => warnings.push(format!("{key}는 \"칸x줄\" 꼴(1~9, 예: \"5x3\")이어야 합니다. workspaces.count와 columns를 씁니다")),
                     }
                     continue;
                 }
@@ -413,6 +429,16 @@ impl Settings {
             0 => &self.workspace_names,
             g => self.grid_names.get(&(g + 1)).map_or(&[], Vec::as_slice),
         }
+    }
+
+    /// Grid `grid`'s (counted from 0) rows and columns in grid mode: its own size, else
+    /// `workspaces.count` by `workspaces.columns`.
+    pub fn grid_size(&self, grid: usize) -> (usize, usize) {
+        self.grid_sizes.get(&(grid + 1)).copied().unwrap_or_else(|| self.default_grid_size())
+    }
+
+    pub fn default_grid_size(&self) -> (usize, usize) {
+        (self.number("workspaces.count").round() as usize, self.number("workspaces.columns").round() as usize)
     }
 
     pub fn number(&self, key: &str) -> f64 {
@@ -649,6 +675,47 @@ pub fn edit_cell_names(text: &str, grid: usize, names: &[String]) -> Result<Stri
         }
         let array: toml_edit::Array = names[..keep].iter().map(|n| n.trim()).collect();
         doc["workspaces"][&key] = toml_edit::value(array);
+    }
+    Ok(doc.to_string())
+}
+
+/// `"5x3"`: 5 columns and 3 rows, as (rows, columns), each 1 to 9.
+pub fn parse_grid_size(text: &str) -> Option<(usize, usize)> {
+    let (columns, rows) = text.trim().split_once(['x', 'X', '×'])?;
+    let n = |t: &str| t.trim().parse::<usize>().ok().filter(|n| (1..=9).contains(n));
+    Some((n(rows)?, n(columns)?))
+}
+
+pub fn grid_size_text((rows, columns): (usize, usize)) -> String {
+    format!("{columns}x{rows}")
+}
+
+/// `text` with grid `grid`'s (counted from 0) own size set, or taken out for none; the rest of
+/// the file as it was.
+pub fn edit_grid_size(text: &str, grid: usize, size: Option<(usize, usize)>) -> Result<String, String> {
+    if grid > 8 {
+        return Err(format!("격자 {}은 없습니다", grid + 1));
+    }
+    let key = format!("size_{}", grid + 1);
+    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
+    if !doc.contains_key("version") {
+        doc["version"] = toml_edit::value(VERSION);
+    }
+    match size {
+        None => {
+            if let Some(table) = doc.get_mut("workspaces").and_then(|t| t.as_table_like_mut()) {
+                table.remove(&key);
+                if table.is_empty() {
+                    doc.remove("workspaces");
+                }
+            }
+        }
+        Some(size) => {
+            if !doc.contains_table("workspaces") {
+                doc["workspaces"] = toml_edit::table();
+            }
+            doc["workspaces"][&key] = toml_edit::value(grid_size_text(size));
+        }
     }
     Ok(doc.to_string())
 }
@@ -1081,6 +1148,31 @@ mod tests {
         let out = reset_knobs("[workspaces]\nnames = [\"메일\"]\nstart = \"last\"\n").unwrap();
         assert_eq!(Settings::parse(&out).0.workspace_names, ["메일"]);
         assert!(!out.contains("start"), "{out}");
+    }
+
+    #[test]
+    fn grids_have_their_own_sizes() {
+        let text = "[workspaces]\ncount = 3\ncolumns = 5\nsize_2 = \"5x3\"\nsize_3 = \"4X1\"\nsize_4 = \"big\"\nsize_5 = \"11x3\"\nsize_6 = 3\n";
+        let (s, warnings) = Settings::parse(text);
+        assert_eq!(warnings.len(), 4, "{warnings:?}");
+        assert_eq!(s.grid_size(0), (3, 5), "grid 1 has the global size");
+        assert_eq!(s.grid_size(1), (3, 5));
+        assert_eq!(s.grid_size(2), (1, 5), "an even count rounds up");
+        assert_eq!(s.grid_size(3), (3, 5), "what cannot be read is the global size");
+        assert_eq!(s.grid_size(4), (3, 5));
+        assert_eq!(s.grid_size(5), (3, 5));
+        assert_eq!(parse_grid_size(" 7 × 9 "), Some((9, 7)));
+        assert_eq!(parse_grid_size("0x3"), None);
+
+        let out = edit_grid_size("[workspaces]\nnames = [\"메일\"]\n", 0, Some((5, 3))).unwrap();
+        assert_eq!(out, "version = 1\n[workspaces]\nnames = [\"메일\"]\nsize_1 = \"3x5\"\n");
+        let (s, warnings) = Settings::parse(&out);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!((s.grid_size(0), s.grid_size(1)), ((5, 3), (3, 3)));
+        let out = edit_grid_size(&out, 0, None).unwrap();
+        assert_eq!(out, "version = 1\n[workspaces]\nnames = [\"메일\"]\n");
+        assert_eq!(edit_grid_size(&edit_grid_size("", 8, Some((1, 1))).unwrap(), 8, None).unwrap(), "version = 1\n");
+        assert!(edit_grid_size("", 9, None).is_err());
     }
 
     #[test]
