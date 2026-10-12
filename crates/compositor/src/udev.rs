@@ -72,6 +72,7 @@ struct Connector {
     handle: connector::Handle,
     name: String,
     modes: Vec<control::Mode>,
+    probed: Vec<control::Mode>,
 }
 
 /// One display: a connector driven by a CRTC.
@@ -253,13 +254,13 @@ pub fn init(
 /// gets its arrangement. A connector without modes yet (a USB-C adapter still reading the EDID)
 /// waits for the next change.
 fn scan(b: &Rc<RefCell<Backend>>, state: &mut Subline) {
-    let (gone, removed, added) = {
+    let (gone, removed, added, updated) = {
         let mut backend = b.borrow_mut();
         let Ok(resources) = backend.drm.resource_handles() else { return };
         let mut connected: Vec<(connector::Handle, connector::Info)> = resources
             .connectors()
             .iter()
-            .filter_map(|c| Some((*c, backend.drm.get_connector(*c, false).ok()?)))
+            .filter_map(|c| Some((*c, backend.drm.get_connector(*c, true).ok()?)))
             .filter(|(_, info)| info.state() == connector::State::Connected && !info.modes().is_empty())
             .collect();
         connected.sort_by_key(|(_, info)| !screens::is_builtin(info.interface().as_str()));
@@ -276,15 +277,22 @@ fn scan(b: &Rc<RefCell<Backend>>, state: &mut Subline) {
         let removed: Vec<String> = backend.connectors.iter().filter(|c| !connected.iter().any(|(h, _)| *h == c.handle)).map(|c| c.name.clone()).collect();
         backend.connectors.retain(|c| connected.iter().any(|(h, _)| *h == c.handle));
         let mut added = Vec::new();
+        let mut updated = Vec::new();
         for (handle, info) in &connected {
-            if backend.connectors.iter().any(|c| c.handle == *handle) {
+            if let Some(i) = backend.connectors.iter().position(|c| c.handle == *handle) {
+                if backend.connectors[i].probed != info.modes() {
+                    let (head, modes) = head_of(&backend, state, *handle, info);
+                    backend.connectors[i].modes = modes;
+                    backend.connectors[i].probed = info.modes().to_vec();
+                    updated.push(head);
+                }
                 continue;
             }
             let (head, modes) = head_of(&backend, state, *handle, info);
-            backend.connectors.push(Connector { handle: *handle, name: head.name.clone(), modes });
+            backend.connectors.push(Connector { handle: *handle, name: head.name.clone(), modes, probed: info.modes().to_vec() });
             added.push(head);
         }
-        (gone, removed, added)
+        (gone, removed, added, updated)
     };
     let changed = !removed.is_empty() || !added.is_empty();
     for output in gone {
@@ -293,11 +301,23 @@ fn scan(b: &Rc<RefCell<Backend>>, state: &mut Subline) {
     for name in removed {
         state.head_removed(&name);
     }
+    for head in updated {
+        state.head_modes_changed(head);
+    }
+    let rescan = !added.is_empty();
     for head in added {
         state.head_added(head);
     }
     if changed && let Err(err) = state.outputs_plugged() {
         tracing::warn!(%err, "displays");
+    }
+    // A USB-C display reports its first modes before its link is up; the full list comes later.
+    if rescan {
+        let b = b.clone();
+        let _ = state.loop_handle.insert_source(Timer::from_duration(Duration::from_secs(2)), move |_, _, state| {
+            scan(&b, state);
+            TimeoutAction::Drop
+        });
     }
 }
 

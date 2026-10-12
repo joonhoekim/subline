@@ -191,6 +191,15 @@ impl Subline {
         self.outputs.heads.insert(at, head);
     }
 
+    /// A connected monitor reported other modes (a USB-C link coming up fully, for one).
+    pub fn head_modes_changed(&mut self, head: Head) {
+        tracing::info!(name = head.name, modes = head.modes.len(), "display modes changed");
+        if let Some(h) = self.outputs.heads.iter_mut().find(|h| h.name == head.name) {
+            h.modes = head.modes;
+            h.preferred = head.preferred;
+        }
+    }
+
     /// A monitor disconnected; the backend has removed its screen already.
     pub fn head_removed(&mut self, name: &str) {
         self.outputs.heads.retain(|h| h.name != name);
