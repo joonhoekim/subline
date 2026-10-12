@@ -98,6 +98,9 @@ pub struct ShellState {
     pub notification_list: Vec<Notification>,
     /// The notification on the banner, while it is out.
     pub banner: Option<u32>,
+    /// How many times home has been drawn anew, for checking that moving it does not redraw it.
+    #[serde(default)]
+    pub home_bakes: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

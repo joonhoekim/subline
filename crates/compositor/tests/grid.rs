@@ -433,3 +433,52 @@ fn edge_up() -> Events {
     events.push((30 * 16_000, 0, "up", (0.0, 0.0)));
     events
 }
+
+/// Home is drawn once and moved: swiping between empty cells redraws none of it; typing does.
+#[test]
+fn home_is_drawn_once_and_moved_until_it_changes() {
+    let compositor = Compositor::start_rotated("952x1520", 0);
+    compositor.wait_still();
+    let bakes = || compositor.state().home_bakes;
+    // Icons decode in the background, each drawing home again; until two frames draw the same.
+    wait_for("icons in", || {
+        compositor.screenshot();
+        let before = bakes();
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        compositor.screenshot();
+        (bakes() == before).then_some(())
+    });
+
+    let minute = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() / 60;
+    let swipe = |from: f64, to: f64| {
+        let held = three_held((from, 0.5), (to, 0.5));
+        compositor.replay_events(&held);
+        compositor.screenshot();
+        compositor.replay_events(&lift(&held));
+        compositor.screenshot();
+        compositor.wait_still();
+        compositor.screenshot();
+    };
+    // The clock turning a minute draws it again; then the swipes are tried again.
+    loop {
+        let (start, drawn) = (minute(), bakes());
+        swipe(0.8, 0.2);
+        assert_eq!(at(&compositor), (5, View::Home), "the empty cell beside");
+        swipe(0.2, 0.8);
+        assert_eq!(at(&compositor), (4, View::Home));
+        if minute() == start {
+            assert_eq!(bakes(), drawn, "the cells moved home's picture without drawing it again");
+            break;
+        }
+    }
+
+    let drawn = bakes();
+    compositor.tap((476.0 / 952.0, 176.0 / 1520.0));
+    compositor.wait_still();
+    compositor.screenshot();
+    assert!(bakes() > drawn, "the search's caret draws home again");
+    let drawn = bakes();
+    compositor.tap(common::keys::letter('f'));
+    compositor.screenshot();
+    assert!(bakes() > drawn, "so does a letter typed");
+}

@@ -8,6 +8,7 @@ use smithay::{
             memory::MemoryRenderBufferRenderElement,
             solid::{SolidColorBuffer, SolidColorRenderElement},
             surface::WaylandSurfaceRenderElement,
+            texture::TextureRenderElement,
             utils::{CropRenderElement, RescaleRenderElement},
         },
     },
@@ -23,6 +24,7 @@ smithay::backend::renderer::element::render_elements! {
     Solid = SolidColorRenderElement,
     Memory = MemoryRenderBufferRenderElement<R>,
     Cropped = CropRenderElement<MemoryRenderBufferRenderElement<R>>,
+    Baked = TextureRenderElement<<R as smithay::backend::renderer::RendererSuper>::TextureId>,
 }
 
 pub const CLEAR: [f32; 4] = [0.05, 0.05, 0.05, 1.0];
@@ -107,7 +109,7 @@ impl Subline {
 
     pub fn render_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
+        R: crate::home::Bake,
         R::TextureId: Clone + Send + 'static,
     {
         let Some(view) = self.view() else {

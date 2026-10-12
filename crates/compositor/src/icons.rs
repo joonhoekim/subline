@@ -100,6 +100,8 @@ pub struct Icons {
     index: Option<HashMap<String, String>>,
     loaded: HashMap<Key, Slot>,
     worker: Option<mpsc::Sender<Key>>,
+    /// Counts the icons decoded, so what was drawn with one pending knows to draw again.
+    pub generation: u64,
 }
 
 impl Icons {
@@ -113,6 +115,7 @@ impl Icons {
                     None => Slot::Missing,
                 };
                 state.icons.loaded.insert(key, slot);
+                state.icons.generation += 1;
                 state.request_redraw();
             }
         });

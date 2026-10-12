@@ -175,7 +175,8 @@ fn rounded(size: Size<i32, Logical>, radius: i32, color: [u8; 4], scale: f64) ->
 
 /// Every label and shape the shell draws, rasterized once, and every block it measures, measured
 /// once, kept while it is in use: an entry not used in a frame is dropped at the frame's end, so
-/// text that changes (the clock, a search, a message) does not pile up.
+/// text that changes (the clock, a search, a message) does not pile up. What is drawn once and
+/// kept as pixels elsewhere (home) is held instead, until the next time it is drawn.
 #[derive(Default)]
 pub struct Paint {
     text: Text,
@@ -183,7 +184,11 @@ pub struct Paint {
     shapes: HashMap<(i32, i32, i32, [u8; 4], u64), (Label, u64)>,
     sizes: HashMap<(String, u32, Block), (Size<i32, Logical>, u64)>,
     frame: u64,
+    holding: bool,
 }
+
+/// The frame stamp of held entries: never the current frame, never dropped.
+const HELD: u64 = u64::MAX;
 
 impl Paint {
     pub fn label(&mut self, text: &str, size: f32, color: [u8; 4], scale: f64) -> &Label {
@@ -192,18 +197,18 @@ impl Paint {
 
     pub fn block(&mut self, text: &str, size: f32, color: [u8; 4], scale: f64, block: Block) -> &Label {
         let key = (text.to_owned(), (size * 100.0) as u32, color, (scale * 100.0) as u64, block);
-        let frame = self.frame;
+        let frame = self.stamp();
         let Self { text: raster, labels, .. } = self;
         let entry = labels.entry(key).or_insert_with(|| (raster.render(text, size, color, scale, block), frame));
-        entry.1 = frame;
+        entry.1 = entry.1.max(frame);
         &entry.0
     }
 
     pub fn rounded(&mut self, size: Size<i32, Logical>, radius: i32, color: [u8; 4], scale: f64) -> &Label {
         let key = (size.w, size.h, radius, color, (scale * 100.0) as u64);
-        let frame = self.frame;
+        let frame = self.stamp();
         let entry = self.shapes.entry(key).or_insert_with(|| (rounded(size, radius, color, scale), frame));
-        entry.1 = frame;
+        entry.1 = entry.1.max(frame);
         &entry.0
     }
 
@@ -232,18 +237,38 @@ impl Paint {
     }
 
     pub fn measure(&mut self, text: &str, size: f32, block: Block) -> Size<i32, Logical> {
-        let frame = self.frame;
+        let frame = self.stamp();
         let Self { text: raster, sizes, .. } = self;
         let entry = sizes.entry((text.to_owned(), (size * 100.0) as u32, block)).or_insert_with(|| (raster.measure(text, size, block), frame));
-        entry.1 = frame;
+        entry.1 = entry.1.max(frame);
         entry.0
     }
 
     pub fn end_frame(&mut self) {
         let frame = self.frame;
-        self.labels.retain(|_, e| e.1 == frame);
-        self.shapes.retain(|_, e| e.1 == frame);
-        self.sizes.retain(|_, e| e.1 == frame);
+        self.labels.retain(|_, e| e.1 == frame || e.1 == HELD);
+        self.shapes.retain(|_, e| e.1 == frame || e.1 == HELD);
+        self.sizes.retain(|_, e| e.1 == frame || e.1 == HELD);
         self.frame += 1;
+    }
+
+    /// From here until `hold_end` what is used is held; what the last hold used and this one
+    /// does not goes at the frame's end like the rest.
+    pub fn hold_begin(&mut self) {
+        self.holding = true;
+        let frame = self.frame;
+        for e in self.labels.values_mut().map(|e| &mut e.1).chain(self.shapes.values_mut().map(|e| &mut e.1)).chain(self.sizes.values_mut().map(|e| &mut e.1)) {
+            if *e == HELD {
+                *e = frame;
+            }
+        }
+    }
+
+    pub fn hold_end(&mut self) {
+        self.holding = false;
+    }
+
+    fn stamp(&self) -> u64 {
+        if self.holding { HELD } else { self.frame }
     }
 }

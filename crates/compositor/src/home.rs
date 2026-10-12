@@ -3,9 +3,19 @@
 use std::{collections::HashMap, time::Instant};
 
 use smithay::{
-    backend::renderer::{ImportAll, ImportMem, Renderer},
+    backend::{
+        allocator::Fourcc,
+        renderer::{
+            Bind, ContextId, ImportAll, ImportMem, Offscreen, Renderer, Texture,
+            damage::OutputDamageTracker,
+            element::{Id, Kind, texture::TextureRenderElement},
+            gles::{GlesRenderer, GlesTexture},
+            pixman::{PixmanRenderer, PixmanTexture},
+        },
+    },
     input::keyboard::{Keysym, ModifiersState},
-    utils::{Logical, Point, Rectangle},
+    reexports::pixman::Image,
+    utils::{Logical, Physical, Point, Rectangle, Size, Transform},
 };
 use subline_gesture::{projected, rubber_band};
 use subline_ipc::View;
@@ -60,6 +70,10 @@ pub struct Home {
     /// Names cut to fit under their icons; shaping text is not cheap.
     fitted: HashMap<usize, String>,
     found: HashMap<String, Option<usize>>,
+    gles: Option<Baked<GlesTexture>>,
+    pixman: Option<Baked<PixmanTexture>>,
+    /// How many times home has been drawn into its texture.
+    pub bakes: u64,
 }
 
 impl Home {
@@ -149,7 +163,7 @@ impl Subline {
         let columns = ((view.size.w - 2 * PAD) / CELL.0).max(3);
         let left = view.loc.x + (view.size.w - columns * CELL.0) / 2;
         let top = view.loc.y + STRIP_H + PAD + WIDGET_H;
-        let bottom = self.osk_rect().map_or(view.loc.y + view.size.h - BOTTOM, |(_, r)| r.loc.y.min(view.loc.y + view.size.h - BOTTOM));
+        let bottom = self.home_bottom(view);
         let area = Rectangle::new((view.loc.x, top).into(), (view.size.w, bottom - top).into());
         let rows = (count + columns - 1) / columns;
         let min = (area.size.h - rows * CELL.1).min(0) as f64;
@@ -166,6 +180,10 @@ impl Subline {
             })
             .collect();
         Some((cells, area, min))
+    }
+
+    fn home_bottom(&self, view: Rectangle<i32, Logical>) -> i32 {
+        self.osk_rect().map_or(view.loc.y + view.size.h - BOTTOM, |(_, r)| r.loc.y.min(view.loc.y + view.size.h - BOTTOM))
     }
 
     fn home_query(&self) -> String {
@@ -334,47 +352,103 @@ impl Subline {
             .collect()
     }
 
+    fn home_key(&self, scale: f64) -> Option<BakeKey> {
+        let view = self.view()?;
+        Some(BakeKey {
+            view,
+            scale: scale.to_bits(),
+            clock: crate::strip::clock(),
+            date: date(),
+            query: self.home_query(),
+            field: self.field.as_ref().map(|f| f.selected),
+            offset: self.home_offset(self.frame).round() as i32,
+            bottom: self.home_bottom(view),
+            apps: self.home.apps.as_ref().map_or(0, Vec::len),
+            icons: self.icons.generation,
+        })
+    }
+
+    /// Home is drawn once into a texture, again only when what it shows changes; each slot is
+    /// that texture moved and faded, however many there are and however they move.
     pub fn home_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
-        R: Renderer + ImportAll + ImportMem,
+        R: Bake,
         R::TextureId: Clone + Send + 'static,
     {
         let slots = self.home_slots(self.frame);
         if slots.is_empty() {
             return Vec::new();
         }
+        let (Some(view), Some(key)) = (self.view(), self.home_key(scale)) else { return Vec::new() };
         let start = Instant::now();
-        let count = slots.len();
-        let elements: Vec<_> = slots.into_iter().flat_map(|slot| self.home_slot_elements(renderer, scale, slot)).collect();
-        tracing::debug!(slots = count, elements = elements.len(), us = start.elapsed().as_micros() as u64, "home frame");
+        let context = renderer.context_id();
+        let fresh = R::baked(&mut self.home).as_ref().is_some_and(|b| b.key == key && b.context == context);
+        let size = view.size.to_f64().to_physical(scale).to_i32_round();
+        if !fresh {
+            self.paint.hold_begin();
+            let content = self.home_content(renderer, scale, Point::from((-view.loc.x, -view.loc.y)));
+            self.paint.hold_end();
+            let reuse = R::baked(&mut self.home).take().map(|b| b.texture);
+            match renderer.bake(reuse, size, scale, &content) {
+                Ok(texture) => {
+                    *R::baked(&mut self.home) = Some(Baked { key, context: context.clone(), texture, ids: Vec::new() });
+                    self.home.bakes += 1;
+                }
+                Err(err) => tracing::warn!(err, "home bake"),
+            }
+        }
+        let Some(baked) = R::baked(&mut self.home).as_mut() else { return Vec::new() };
+        let src = Rectangle::from_size((size.w as f64, size.h as f64).into());
+        let elements: Vec<_> = slots
+            .iter()
+            .enumerate()
+            .map(|(i, slot)| {
+                if baked.ids.len() <= i {
+                    baked.ids.push(Id::new());
+                }
+                let lift = ((1.0 - slot.alpha) * RISE).round() as i32;
+                let loc = (view.loc + Point::from((slot.dx, slot.dy + lift))).to_physical_precise_round::<f64, i32>(scale);
+                ShellElement::Baked(TextureRenderElement::from_static_texture(
+                    baked.ids[i].clone(),
+                    context.clone(),
+                    loc.to_f64(),
+                    baked.texture.clone(),
+                    1,
+                    Transform::Normal,
+                    Some(slot.alpha as f32),
+                    Some(src),
+                    Some(view.size),
+                    None,
+                    Kind::Unspecified,
+                ))
+            })
+            .collect();
+        tracing::debug!(slots = slots.len(), baked = !fresh, us = start.elapsed().as_micros() as u64, "home frame");
         elements
     }
 
-    fn home_slot_elements<R>(&mut self, renderer: &mut R, scale: f64, slot: HomeSlot) -> Vec<ShellElement<R>>
+    /// Everything home shows, moved by `at`, fully opaque.
+    fn home_content<R>(&mut self, renderer: &mut R, scale: f64, at: Point<i32, Logical>) -> Vec<ShellElement<R>>
     where
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
-        let now = self.frame;
-        let alpha = slot.alpha;
+        let alpha = 1.0;
         let Some(view) = self.view() else { return Vec::new() };
-        let lift = ((1.0 - alpha) * RISE).round() as i32;
-        let rise = lift + slot.dy;
-        let offset = self.home_offset(now);
+        let offset = self.home_offset(self.frame);
         let Some((cells, mut area, _)) = self.home_cells(offset) else { return Vec::new() };
-        area.loc += Point::from((slot.dx, slot.dy));
-        let alpha = alpha as f32;
+        area.loc += at;
         let mut elements = Vec::new();
 
         let mut texts: Vec<(String, f32, [u8; 4], Point<i32, Logical>)> = Vec::new();
-        let center_x = view.loc.x + view.size.w / 2 + slot.dx;
-        let widget_top = view.loc.y + STRIP_H + PAD + rise;
+        let center_x = view.loc.x + view.size.w / 2 + at.x;
+        let widget_top = view.loc.y + STRIP_H + PAD + at.y;
         texts.push((crate::strip::clock(), CLOCK_FONT, WHITE, (center_x, widget_top).into()));
         texts.push((date(), DATE_FONT, DIM, (center_x, widget_top + 70).into()));
         let query = self.home_query();
         let mut search = Vec::new();
         if let Some(mut field) = self.search_box() {
-            field.loc += Point::from((slot.dx, rise));
+            field.loc += at;
             let selected = self.field.as_ref().is_some_and(|f| f.selected);
             let (text, color) = match (&self.field, query.is_empty()) {
                 (Some(_), false) if selected => (query.clone(), WHITE),
@@ -392,20 +466,20 @@ impl Subline {
             search.extend(self.paint.rounded(field.size, field.size.h / 2, SEARCH_BG, scale).element(renderer, field.loc, scale, alpha).map(ShellElement::Memory));
         }
         if cells.is_empty() && !query.is_empty() {
-            texts.push(("찾는 앱이 없습니다".to_owned(), LABEL_FONT + 2.0, DIM, (center_x, area.loc.y + 24 + lift).into()));
+            texts.push(("찾는 앱이 없습니다".to_owned(), LABEL_FONT + 2.0, DIM, (center_x, area.loc.y + 24).into()));
         }
 
         let px = (ICON as f64 * scale).round() as u32;
         let mut tiles = Vec::new();
-        let names: Vec<(String, Option<String>)> = self.home.apps().iter().map(|a| (a.name.clone(), a.icon.clone())).collect();
         for cell in &cells {
             let mut icon = cell.icon;
-            icon.loc += Point::from((slot.dx, rise));
+            icon.loc += at;
             if icon.loc.y + ICON < area.loc.y || icon.loc.y > area.loc.y + area.size.h {
                 continue;
             }
-            let (name, icon_name) = &names[cell.app];
-            let lookup = match icon_name.as_deref() {
+            let Some(app) = self.home.apps.as_ref().and_then(|a| a.get(cell.app)) else { continue };
+            let name = &app.name;
+            let lookup = match app.icon.as_deref() {
                 Some(n) => self.icons.named(n, px),
                 None => crate::icons::Lookup::Missing,
             };
@@ -418,7 +492,7 @@ impl Subline {
                 tiles.push((icon, color));
             }
             let label = self.home.fitted.entry(cell.app).or_insert_with(|| self.paint.fit(name, LABEL_FONT, CELL.0 - 8)).clone();
-            texts.push((label, LABEL_FONT, WHITE, cell.label + Point::from((slot.dx, rise))));
+            texts.push((label, LABEL_FONT, WHITE, cell.label + at));
         }
 
         let tile_elements: Vec<_> = tiles
@@ -434,6 +508,69 @@ impl Subline {
         elements.extend(tile_elements);
         elements.extend(search);
         elements
+    }
+}
+
+pub struct Baked<T: Texture> {
+    key: BakeKey,
+    context: ContextId<T>,
+    texture: T,
+    /// One per slot, new with each bake so that damage tracking sees the new picture.
+    ids: Vec<Id>,
+}
+
+#[derive(PartialEq)]
+struct BakeKey {
+    view: Rectangle<i32, Logical>,
+    scale: u64,
+    clock: String,
+    date: String,
+    query: String,
+    field: Option<bool>,
+    offset: i32,
+    bottom: i32,
+    apps: usize,
+    icons: u64,
+}
+
+/// A renderer home can be drawn into a texture with, and where that texture is kept for it.
+pub trait Bake: Renderer + ImportAll + ImportMem + Sized {
+    fn baked(home: &mut Home) -> &mut Option<Baked<Self::TextureId>>;
+    fn bake(&mut self, reuse: Option<Self::TextureId>, size: Size<i32, Physical>, scale: f64, elements: &[ShellElement<Self>]) -> Result<Self::TextureId, String>;
+}
+
+impl Bake for GlesRenderer {
+    fn baked(home: &mut Home) -> &mut Option<Baked<GlesTexture>> {
+        &mut home.gles
+    }
+
+    fn bake(&mut self, reuse: Option<GlesTexture>, size: Size<i32, Physical>, scale: f64, elements: &[ShellElement<Self>]) -> Result<GlesTexture, String> {
+        let mut texture = match reuse.filter(|t| t.size() == (size.w, size.h).into()) {
+            Some(texture) => texture,
+            None => self.create_buffer(Fourcc::Abgr8888, (size.w, size.h).into()).map_err(|e| e.to_string())?,
+        };
+        {
+            let mut target = self.bind(&mut texture).map_err(|e| e.to_string())?;
+            let mut damage = OutputDamageTracker::new(size, scale, Transform::Normal);
+            damage.render_output(self, &mut target, 0, elements, [0.0; 4]).map_err(|e| format!("{e:?}"))?;
+        }
+        Ok(texture)
+    }
+}
+
+impl Bake for PixmanRenderer {
+    fn baked(home: &mut Home) -> &mut Option<Baked<PixmanTexture>> {
+        &mut home.pixman
+    }
+
+    fn bake(&mut self, _reuse: Option<PixmanTexture>, size: Size<i32, Physical>, scale: f64, elements: &[ShellElement<Self>]) -> Result<PixmanTexture, String> {
+        let mut image: Image<'static, 'static> = self.create_buffer(Fourcc::Argb8888, (size.w, size.h).into()).map_err(|e| e.to_string())?;
+        {
+            let mut target = self.bind(&mut image).map_err(|e| e.to_string())?;
+            let mut damage = OutputDamageTracker::new(size, scale, Transform::Normal);
+            damage.render_output(self, &mut target, 0, elements, [0.0; 4]).map_err(|e| format!("{e:?}"))?;
+        }
+        Ok(PixmanTexture::from(image))
     }
 }
 

@@ -179,6 +179,7 @@ impl Subline {
             osk: self.osk.is_up(),
             notification_list,
             banner,
+            home_bakes: self.home.bakes,
         }
     }
 
