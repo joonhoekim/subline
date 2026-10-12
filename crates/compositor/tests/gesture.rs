@@ -18,7 +18,7 @@ fn two_full_columns(compositor: &Compositor) -> (TestWindow, TestWindow) {
 
 #[test]
 fn three_finger_swipes_move_between_columns() {
-    let compositor = Compositor::start("1520x952");
+    let compositor = Compositor::start_fixed("1520x952", 90);
     let _windows = two_full_columns(&compositor);
 
     compositor.replay("three-finger-right.jsonl");
@@ -35,7 +35,7 @@ fn three_finger_swipes_move_between_columns() {
 
 #[test]
 fn peeks_spring_back_without_moving() {
-    let compositor = Compositor::start("1520x952");
+    let compositor = Compositor::start_fixed("1520x952", 90);
     let _windows = two_full_columns(&compositor);
     compositor.action(subline_ipc::Action::FocusColumnLeft);
     compositor.wait_still();
@@ -64,7 +64,7 @@ fn three_finger_swipes_move_between_workspaces() {
 
 #[test]
 fn the_app_under_a_swipe_gets_cancel_and_nothing_after() {
-    let compositor = Compositor::start("1520x952");
+    let compositor = Compositor::start_fixed("1520x952", 90);
     let (_a, b) = two_full_columns(&compositor);
 
     compositor.replay("three-finger-left.jsonl");

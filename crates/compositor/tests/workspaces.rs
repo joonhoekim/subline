@@ -35,7 +35,7 @@ fn colorful([r, g, b]: [u8; 3]) -> bool {
 
 #[test]
 fn a_login_opens_the_default_workspace_and_numbers_go_straight_there() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start_fixed("1520x952", 0);
     assert_eq!(compositor.state().workspaces.len(), 3);
     assert_eq!(at(&compositor), (1, View::Home), "the second of three, empty: home");
 
@@ -73,7 +73,7 @@ fn a_login_opens_the_default_workspace_and_numbers_go_straight_there() {
 #[test]
 fn three_finger_swipes_stop_at_the_first_and_last_workspaces() {
     // The traces were held with the bottom port up.
-    let compositor = Compositor::start("1520x952");
+    let compositor = Compositor::start_fixed("1520x952", 90);
     let _a = open(&compositor, "test.a");
     compositor.wait_still();
 
@@ -105,7 +105,7 @@ fn three_finger_swipes_stop_at_the_first_and_last_workspaces() {
 
 #[test]
 fn home_has_the_dock_until_the_keyboard_comes_up() {
-    let config = "version = 1\n[dock]\npinned = [\"test.p\"]\n";
+    let config = "version = 1\n[workspaces]\nmode = \"fixed\"\n[dock]\npinned = [\"test.p\"]\n";
     let compositor = Compositor::start_configured("1520x952", 0, config);
     compositor.wait_still();
     assert!(colorful(compositor.screenshot().pixel(DOCK_TILE)), "the dock is on home");
@@ -128,7 +128,7 @@ fn home_has_the_dock_until_the_keyboard_comes_up() {
 
 #[test]
 fn the_dock_on_home_goes_to_a_running_apps_workspace() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start_fixed("1520x952", 0);
     let _a = open(&compositor, "test.a");
     go(&compositor, 3);
     compositor.wait_still();
@@ -142,7 +142,7 @@ fn the_dock_on_home_goes_to_a_running_apps_workspace() {
 
 #[test]
 fn fewer_workspaces_hand_their_windows_to_the_last_and_stacking_comes_back() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start_fixed("1520x952", 0);
     let _a = open(&compositor, "test.a");
     go(&compositor, 3);
     let _b = open(&compositor, "test.b");
@@ -150,12 +150,12 @@ fn fewer_workspaces_hand_their_windows_to_the_last_and_stacking_comes_back() {
     let config = compositor.dir().join("subline/config.toml");
     fs::create_dir_all(config.parent().unwrap()).unwrap();
 
-    fs::write(&config, "version = 1\n[workspaces]\ncount = 1\n").unwrap();
+    fs::write(&config, "version = 1\n[workspaces]\nmode = \"fixed\"\ncount = 1\n").unwrap();
     wait_for("one workspace", || (compositor.state().workspaces.len() == 1).then_some(()));
     assert_eq!(apps(&compositor), [["test.a", "test.b", "test.c"]], "in order, appended");
     assert_eq!(compositor.focused_app().as_deref(), Some("test.c"));
 
-    fs::write(&config, "version = 1\n[workspaces]\ncount = 3\n").unwrap();
+    fs::write(&config, "version = 1\n[workspaces]\nmode = \"fixed\"\ncount = 3\n").unwrap();
     wait_for("three", || (compositor.state().workspaces.len() == 3).then_some(()));
     assert_eq!(at(&compositor), (0, View::Ribbon));
 
@@ -188,7 +188,7 @@ fn restore(start: &str) -> (Compositor, Vec<TestWindow>, std::path::PathBuf) {
     for app in ["a", "b", "c"] {
         fs::write(dir.join(format!("applications/test.{app}.desktop")), "[Desktop Entry]\nType=Application\nName=T\nExec=true\n").unwrap();
     }
-    fs::write(dir.join("subline/config.toml"), format!("version = 1\n[workspaces]\nstart = \"{start}\"\n")).unwrap();
+    fs::write(dir.join("subline/config.toml"), format!("version = 1\n[workspaces]\nmode = \"fixed\"\nstart = \"{start}\"\n")).unwrap();
     let compositor = Compositor::start_with("1520x952", 0, &["--session"], &[("XDG_STATE_HOME", &dir), ("XDG_DATA_HOME", &dir), ("XDG_CONFIG_HOME", &dir)]);
     let windows = ["c", "a", "b"]
         .iter()

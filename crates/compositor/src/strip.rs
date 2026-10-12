@@ -18,6 +18,7 @@ use smithay::{
 use crate::{
     ipc::ipc_window,
     render::ShellElement,
+    ribbon::Mode,
     shell::{PanelKind, TopZone},
     state::Subline,
 };
@@ -47,12 +48,19 @@ const DESK_BOXES: usize = 9;
 const DESK_FONT: f32 = 12.0;
 const DESK_CURRENT: [u8; 4] = [210, 210, 210, 255];
 const DESK_IDLE: [u8; 4] = [60, 62, 68, 255];
+const CELL_USED: [u8; 4] = [120, 122, 128, 255];
+/// A grid cell's square in the strip at most, and between squares.
+const CELL_MAX: i32 = 7;
+const CELL_GAP: i32 = 2;
 const DESK_TEXT_CURRENT: [u8; 4] = [20, 20, 20, 255];
 const COUNT_BG: [u8; 4] = [53, 132, 228, 255];
 
 pub struct StripLayout {
     pub apps: Rectangle<i32, Logical>,
     pub workspaces: Vec<(Rectangle<i32, Logical>, bool)>,
+    /// In grid mode the workspaces are the grid's cells drawn small in their places, without
+    /// numbers: whether each has windows.
+    pub cells: Option<Vec<bool>>,
     pub icons: Vec<StripIcon>,
     /// Columns cut off at either end.
     pub more: (bool, bool),
@@ -124,16 +132,30 @@ impl Subline {
         let status = Rectangle::new((view.loc.x + view.size.w - PAD - status_w, view.loc.y).into(), (status_w, STRIP_H).into());
         // The empty workspace kept at the bottom is not shown, unless it is the current one.
         let active = self.ribbon.active_workspace();
-        let count = match self.ribbon.fixed() {
-            Some(count) => count,
-            None => (self.ribbon.workspaces().len().saturating_sub(1)).max(active + 1).max(1),
+        let count = match self.ribbon.mode() {
+            Mode::Fixed(count) => count,
+            Mode::Grid { .. } => 0,
+            Mode::Dynamic => (self.ribbon.workspaces().len().saturating_sub(1)).max(active + 1).max(1),
         }
         .min(DESK_BOXES);
         let desk_x = apps.loc.x + apps.size.w + 10;
         let desk_y = view.loc.y + (STRIP_H - DESK_BOX) / 2;
-        let workspaces: Vec<_> = (0..count as i32)
+        let mut workspaces: Vec<_> = (0..count as i32)
             .map(|i| (Rectangle::new((desk_x + i * (DESK_BOX + DESK_GAP), desk_y).into(), (DESK_BOX, DESK_BOX).into()), i as usize == active))
             .collect();
+        let cells = self.ribbon.grid().map(|(rows, columns)| {
+            let (rows, columns) = (rows as i32, columns as i32);
+            let room = STRIP_H - 8;
+            let side = ((room - (rows - 1) * CELL_GAP) / rows).min((room - (columns - 1) * CELL_GAP) / columns).clamp(2, CELL_MAX);
+            let top = view.loc.y + (STRIP_H - rows * side - (rows - 1) * CELL_GAP) / 2;
+            workspaces = (0..rows * columns)
+                .map(|i| {
+                    let at = (desk_x + (i % columns) * (side + CELL_GAP), top + (i / columns) * (side + CELL_GAP));
+                    (Rectangle::new(at.into(), (side, side).into()), i as usize == active)
+                })
+                .collect();
+            self.ribbon.workspaces().iter().map(|ws| !ws.columns().is_empty()).collect()
+        });
         let left_end = workspaces.last().map_or(desk_x, |(r, _)| r.loc.x + r.size.w);
 
         let notes = self.notes.list.len();
@@ -151,6 +173,8 @@ impl Subline {
         for c in &columns[..first] {
             x_on_ribbon += c.width.pixels(view.size.w);
         }
+        // A cell's tiles are all on screen together.
+        let grid = cells.is_some();
         let n = shown_cols.len() as i32;
         let width = n * ICON + (n - 1).max(0) * ICON_GAP;
         let gap = if n > 0 { count_gap } else { 0 };
@@ -161,7 +185,7 @@ impl Subline {
             .zip(0..)
             .map(|(c, i)| {
                 let w = c.width.pixels(view.size.w);
-                let shown = x_on_ribbon < view.size.w && x_on_ribbon + w > 0;
+                let shown = grid || x_on_ribbon < view.size.w && x_on_ribbon + w > 0;
                 x_on_ribbon += w;
                 StripIcon {
                     rect: Rectangle::new((left + i * (ICON + ICON_GAP), y).into(), (ICON, ICON).into()),
@@ -182,7 +206,7 @@ impl Subline {
         };
         let bounds = ((left_end as f64 + from) / 2.0, (to + status.loc.x as f64) / 2.0);
         let more = (first > 0, first + shown_cols.len() < columns.len());
-        Some(StripLayout { apps, workspaces, icons, more, count, status, bounds })
+        Some(StripLayout { apps, workspaces, cells, icons, more, count, status, bounds })
     }
 
     fn status_text(&mut self) -> String {
@@ -363,14 +387,17 @@ impl Subline {
                 solids.push((bar, FOCUS_BAR));
             }
         }
-        for (i, (rect, current)) in layout.workspaces.iter().enumerate() {
+        for (i, (rect, current)) in layout.workspaces.iter().enumerate().filter(|_| layout.cells.is_none()) {
             let color = if *current { DESK_TEXT_CURRENT } else { WHITE };
             let label = self.paint.label(&(i + 1).to_string(), DESK_FONT, color, scale);
             let loc = rect.loc + Point::from(((rect.size.w - label.size.w) / 2, (rect.size.h - label.size.h) / 2));
             elements.extend(label.element(renderer, loc, scale, 1.0).map(ShellElement::Memory));
         }
-        for (rect, current) in &layout.workspaces {
-            let shape = self.paint.rounded(rect.size, 5, if *current { DESK_CURRENT } else { DESK_IDLE }, scale);
+        for (i, (rect, current)) in layout.workspaces.iter().enumerate() {
+            let used = layout.cells.as_ref().is_some_and(|cells| cells[i]);
+            let color = if *current { DESK_CURRENT } else if used { CELL_USED } else { DESK_IDLE };
+            let radius = if layout.cells.is_some() { 2 } else { 5 };
+            let shape = self.paint.rounded(rect.size, radius, color, scale);
             elements.extend(shape.element(renderer, rect.loc, scale, 1.0).map(ShellElement::Memory));
         }
         let out = if self.shell.panel.shown(PanelKind::Notifications) { self.shell.panel.reveal(self.frame).min(1.0) } else { 0.0 };

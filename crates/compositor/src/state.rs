@@ -107,7 +107,12 @@ pub struct Subline {
     pub motion: (Motion, Motion),
     /// Every animation in a frame is read at this one time.
     pub frame: Instant,
-    settled: Option<(i32, usize)>,
+    /// Where the view last rested: along the row, the row, the workspace, and the mode then.
+    settled: Option<(i32, usize, usize, crate::ribbon::Mode)>,
+    /// Each window's cell (or column) as laid out in the space, what the overview spreads apart.
+    pub cells: Vec<(Window, Rectangle<i32, Logical>)>,
+    /// In grid mode, every cell as laid out in the space, empty or not.
+    pub grid_cells: Vec<Rectangle<i32, Logical>>,
 
     pub compositor_state: CompositorState,
     pub xdg_shell_state: XdgShellState,
@@ -205,6 +210,8 @@ impl Subline {
             motion: (Motion::Still, Motion::Still),
             frame: Instant::now(),
             settled: None,
+            cells: Vec::new(),
+            grid_cells: Vec::new(),
             compositor_state,
             xdg_shell_state,
             shm_state,
@@ -335,16 +342,19 @@ impl Subline {
         let ws = self.ribbon.active_workspace();
 
         let now = Instant::now();
-        let settled = (self.ribbon.view_x(), ws);
+        let (along, row) = self.ribbon.rest(view.size.w);
+        let mode = self.ribbon.mode();
         let mut moved = false;
-        if let Some((view_x, old_ws)) = self.settled.replace(settled) {
+        if let Some((old_along, old_row, old_ws, old_mode)) = self.settled.replace((along, row, ws, mode))
+            && old_mode == mode
+        {
             moved = old_ws != ws;
             let omega = self.recognizer.config.spring_omega;
-            // Another workspace's scroll is not a horizontal move; only compare scrolls within one.
-            if old_ws == ws {
-                self.motion.0.shift((settled.0 - view_x) as f64, now, omega);
+            // Another ribbon's scroll is not a horizontal move; a grid's rows share theirs.
+            if old_row == row || self.ribbon.grid().is_some() {
+                self.motion.0.shift((along - old_along) as f64, now, omega);
             }
-            self.motion.1.shift((settled.1 as f64 - old_ws as f64) * view.size.h as f64, now, omega);
+            self.motion.1.shift((row as f64 - old_row as f64) * view.size.h as f64, now, omega);
         }
         let mut offset = Point::from((self.motion.0.value(now).round() as i32, self.motion.1.value(now).round() as i32));
         if let (Some(focus), Some((_, Some(cursor)))) = (self.text_inputs.focus().cloned(), self.text_inputs.active())
@@ -362,6 +372,21 @@ impl Subline {
         );
 
         let dialogs = self.dialog_placements(&placements, view, offset);
+        self.cells = placements.iter().map(|(w, p)| (w.clone(), place(p.cell, view.loc + slid(p, offset)))).collect();
+        self.grid_cells = match self.ribbon.grid() {
+            Some((rows, columns)) => {
+                let (ar, ac) = self.ribbon.cell_of(ws);
+                let size = (view.size.w, view.size.h - top);
+                (0..rows * columns)
+                    .map(|i| {
+                        let (r, c) = self.ribbon.cell_of(i);
+                        let loc = ((c as i32 - ac as i32) * view.size.w, (r as i32 - ar as i32) * view.size.h + top);
+                        Rectangle::new(view.loc + offset + Point::from(loc), size.into())
+                    })
+                    .collect()
+            }
+            None => Vec::new(),
+        };
         let stale: Vec<_> = self
             .space
             .elements()
@@ -415,7 +440,7 @@ impl Subline {
         }
         self.session_changed();
         let emptied = self.shell.view == subline_ipc::View::Ribbon && self.ribbon.active_is_empty() && self.drag.is_none();
-        if self.ribbon.fixed().is_some() && (moved || emptied) {
+        if self.ribbon.kept() && (moved || emptied) {
             self.workspace_moved();
         }
     }
@@ -439,6 +464,10 @@ pub struct ClientState {
 impl ClientData for ClientState {
     fn initialized(&self, _client_id: ClientId) {}
     fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
+}
+
+fn place(rect: crate::bsp::Rect, at: Point<i32, Logical>) -> Rectangle<i32, Logical> {
+    Rectangle::new(at + Point::from((rect.x, rect.y)), (rect.w, rect.h).into())
 }
 
 /// The ribbon's motion where `p` is: rows other than the current one do not slide sideways.

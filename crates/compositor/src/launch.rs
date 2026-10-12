@@ -40,12 +40,14 @@ pub struct Card {
     pub icon: Option<String>,
     pub name: String,
     pub from: Rectangle<i32, Logical>,
+    /// Where the window will be, as it was when launched.
+    to: Option<Rectangle<i32, Logical>>,
     buffer: Option<SolidColorBuffer>,
 }
 
 impl Card {
     pub fn new(icon: Option<String>, name: String, from: Rectangle<i32, Logical>) -> Self {
-        Self { icon, name, from, buffer: None }
+        Self { icon, name, from, to: None, buffer: None }
     }
 }
 
@@ -55,8 +57,15 @@ fn spring(since: Instant, now: Instant) -> f64 {
 }
 
 impl Subline {
-    pub fn launch(&mut self, command: &str, card: Option<Card>) {
+    pub fn launch(&mut self, command: &str, mut card: Option<Card>) {
         tracing::info!(command, "launch");
+        if let (Some(card), Some(view)) = (&mut card, self.view()) {
+            // In a grid cell with windows, the half of the focused tile it will share.
+            card.to = Some(match self.ribbon.incoming_tile() {
+                Some(t) => Rectangle::new((view.loc.x + t.x, view.loc.y + STRIP_H + t.y).into(), (t.w, t.h).into()),
+                None => Rectangle::new((view.loc.x, view.loc.y + STRIP_H).into(), (view.size.w, view.size.h - STRIP_H).into()),
+            });
+        }
         match Command::new("sh").arg("-c").arg(command).spawn() {
             Ok(mut child) => {
                 // Reaped on its own thread so it does not linger as a zombie.
@@ -123,7 +132,7 @@ impl Subline {
         let Some(card) = &mut launch.card else { return Vec::new() };
         let grow = spring(launch.started, now);
         let alpha = (1.0 - launch.end.map_or(0.0, |end| spring(end, now))) as f32;
-        let target = Rectangle::<i32, Logical>::new((view.loc.x, view.loc.y + STRIP_H).into(), (view.size.w, view.size.h - STRIP_H).into());
+        let target = card.to.unwrap_or(Rectangle::new((view.loc.x, view.loc.y + STRIP_H).into(), (view.size.w, view.size.h - STRIP_H).into()));
         let lerp = |a: i32, b: i32| (a as f64 + (b - a) as f64 * grow).round() as i32;
         let rect = Rectangle::<i32, Logical>::new(
             (lerp(card.from.loc.x, target.loc.x), lerp(card.from.loc.y, target.loc.y)).into(),

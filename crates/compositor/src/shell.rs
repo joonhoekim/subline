@@ -137,9 +137,9 @@ impl Subline {
     }
 
     pub fn shell_changed(&mut self) {
-        // With no windows anywhere, home it is; so is a fixed workspace with none on it.
-        let empty_fixed = self.ribbon.fixed().is_some() && self.ribbon.active_is_empty();
-        if !self.has_windows() || (empty_fixed && self.shell.view == View::Ribbon && self.drag.is_none()) {
+        // With no windows anywhere, home it is; so is a kept workspace or cell with none on it.
+        let empty_kept = self.ribbon.kept() && self.ribbon.active_is_empty();
+        if !self.has_windows() || (empty_kept && self.shell.view == View::Ribbon && self.drag.is_none()) {
             self.shell.view = View::Home;
             self.shell.dock = false;
         }
@@ -149,9 +149,9 @@ impl Subline {
         self.osk_aim();
         self.request_redraw();
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
-        // An empty fixed workspace on the ribbon shows its home: between the two nothing moves.
+        // An empty kept workspace on the ribbon shows its home: between the two nothing moves.
         let (zoom, presence) = (self.camera.zoom(now), self.camera.presence(now));
-        let alike = empty_fixed
+        let alike = empty_kept
             && match self.shell.view {
                 View::Home => zoom > 0.99 && presence > 0.99,
                 View::Ribbon => presence < 0.01,
@@ -164,7 +164,7 @@ impl Subline {
         }
     }
 
-    /// In fixed mode home is the current workspace's: going to one with windows leaves it.
+    /// With kept workspaces home is the current one's: going to one with windows leaves it.
     pub fn workspace_moved(&mut self) {
         if self.shell.view == View::Home && !self.ribbon.active_is_empty() {
             self.shell.view = View::Ribbon;
@@ -204,7 +204,7 @@ impl Subline {
             Some(TopZone::Left) if self.shell.view == View::Ribbon && self.has_windows() => {
                 let mm = progress * self.recognizer.config.screen_mm.1;
                 let pulled = (mm / LEFT_PULL_MM).clamp(0.0, 1.0);
-                self.camera.drag(1.0 - pulled * (1.0 - crate::render::OVERVIEW_ZOOM), 1.0);
+                self.camera.drag(1.0 - pulled * (1.0 - self.overview_zoom()), 1.0);
                 return;
             }
             _ => return,
@@ -227,7 +227,7 @@ impl Subline {
             (TopZone::Left, EdgeOutcome::Tap) => self.set_view(View::Home),
             (TopZone::Left, EdgeOutcome::Cancel) => self.shell_changed(),
             (TopZone::Left, _) => {
-                let zoomed = (1.0 - self.camera.zoom(now)) / (1.0 - crate::render::OVERVIEW_ZOOM);
+                let zoomed = (1.0 - self.camera.zoom(now)) / (1.0 - self.overview_zoom());
                 let view = if self.shell.view != View::Ribbon || zoomed > 0.33 { View::Overview } else { View::Ribbon };
                 self.set_view(view);
             }

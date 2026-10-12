@@ -150,16 +150,25 @@ impl Subline {
                 .ribbon
                 .workspaces()
                 .iter()
-                .map(|ws| subline_ipc::Workspace {
-                    columns: ws
-                        .columns()
-                        .iter()
-                        .map(|c| subline_ipc::Column { window: ipc_window(&c.window), width: c.width.into() })
-                        .collect(),
-                    active_column: ws.active_column(),
+                .map(|ws| {
+                    let tiles = self.ribbon.tile_rects(ws);
+                    subline_ipc::Workspace {
+                        columns: ws
+                            .columns()
+                            .iter()
+                            .enumerate()
+                            .map(|(i, c)| subline_ipc::Column {
+                                window: ipc_window(&c.window),
+                                width: c.width.into(),
+                                tile: tiles.get(i).map(|t| [t.x, t.y, t.w, t.h]),
+                            })
+                            .collect(),
+                        active_column: ws.active_column(),
+                    }
                 })
                 .collect(),
             active_workspace: self.ribbon.active_workspace(),
+            grid: self.ribbon.grid().map(|(rows, columns)| [rows, columns]),
             focused_window: self.ribbon.active_window().map(window_id),
             animating: self.is_animating(),
             view: self.shell.view,

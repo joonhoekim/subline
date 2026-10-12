@@ -2,7 +2,7 @@ mod common;
 
 use std::sync::atomic::Ordering;
 
-use common::{Compositor, client::TestWindow, drag, wait_for};
+use common::{Compositor, Events, client::TestWindow, drag, four_fingers, lift, swipe, three_fingers, wait_for};
 use subline_ipc::{Action, View};
 
 fn three_columns(compositor: &Compositor) -> Vec<TestWindow> {
@@ -28,7 +28,7 @@ fn enter_overview(compositor: &Compositor) {
 
 #[test]
 fn overview_taps_and_pans() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start_fixed("1520x952", 0);
     let _windows = three_columns(&compositor);
     compositor.action(Action::FocusColumnLeft);
     compositor.wait_still();
@@ -62,7 +62,7 @@ fn dock_tile(n: usize) -> (f64, f64) {
 
 #[test]
 fn dock_tiles_focus_their_app() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start_fixed("1520x952", 0);
     let _windows = three_columns(&compositor);
 
     enter_overview(&compositor);
@@ -107,7 +107,7 @@ fn apps(compositor: &Compositor) -> Vec<String> {
 
 #[test]
 fn throwing_a_tile_up_closes_its_window() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start_fixed("1520x952", 0);
     let windows = three_columns(&compositor);
     let start = compositor.active_workspace();
     enter_overview(&compositor);
@@ -133,7 +133,7 @@ fn throwing_a_tile_up_closes_its_window() {
 
 #[test]
 fn tapping_a_tiles_close_button_closes_it() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start_fixed("1520x952", 0);
     let windows = three_columns(&compositor);
     enter_overview(&compositor);
     // c's tile is 608x368 at the center, from y 300; its label row is the 36 px above it, the
@@ -222,7 +222,7 @@ fn pulling_a_tile_down_springs_back() {
 
 #[test]
 fn vertical_pans_start_from_empty_space() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start_fixed("1520x952", 0);
     let windows = three_columns(&compositor);
     let start = compositor.active_workspace();
     enter_overview(&compositor);
@@ -236,7 +236,7 @@ fn vertical_pans_start_from_empty_space() {
 #[test]
 fn a_workspace_swipe_shows_no_close_button_to_press() {
     // The traces were held with the bottom port up: screen (x, y) is native (y, 1 - x).
-    let compositor = Compositor::start("1520x952");
+    let compositor = Compositor::start_fixed("1520x952", 90);
     let windows = three_columns(&compositor);
     let start = compositor.active_workspace();
     compositor.action(Action::FocusWorkspaceDown);
@@ -254,32 +254,6 @@ fn a_workspace_swipe_shows_no_close_button_to_press() {
     assert_eq!(compositor.state().view, View::Ribbon);
     assert_eq!(apps(&compositor).len(), 4);
     assert!(windows.iter().chain([&other]).all(|w| !w.closed.load(Ordering::Relaxed)));
-}
-
-type Events = Vec<(u64, u32, &'static str, (f64, f64))>;
-
-/// Four fingers landing together at `from`, moving to `to` over `ms`, then held there for `hold_ms`.
-fn four_fingers(t0: u64, from: (f64, f64), to: (f64, f64), ms: u64, hold_ms: u64) -> Events {
-    let offsets = [-0.15, -0.05, 0.05, 0.15];
-    let at = |s: usize, f: f64| (from.0 + offsets[s] + (to.0 - from.0) * f, from.1 + (to.1 - from.1) * f);
-    let mut events: Events = (0..4).map(|s| (t0 + s as u64 * 8_000, s as u32, "down", at(s, 0.0))).collect();
-    let steps = ms / 8;
-    for i in 1..=steps + hold_ms / 8 {
-        let f = i.min(steps) as f64 / steps as f64;
-        events.extend((0..4).map(|s| (t0 + 100_000 + i * 8_000, s as u32, "motion", at(s, f))));
-    }
-    events
-}
-
-fn lift(events: &Events) -> Events {
-    let t = events.last().unwrap().0 + 8_000;
-    let fingers = events.iter().filter(|e| e.2 == "down").count() as u32;
-    (0..fingers).map(|s| (t, s, "up", (0.0, 0.0))).collect()
-}
-
-fn swipe(compositor: &Compositor, events: Events) {
-    compositor.replay_events(&events);
-    compositor.replay_events(&lift(&events));
 }
 
 #[test]
@@ -320,7 +294,7 @@ fn four_fingers_up_zoom_out_to_the_overview_and_down_back() {
 
 #[test]
 fn four_fingers_sideways_and_down_keep_moving_the_ribbon() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start_fixed("1520x952", 0);
     let _windows = three_columns(&compositor);
     compositor.wait_still();
     let start = compositor.active_workspace();
@@ -385,14 +359,9 @@ fn four_fingers_gathering_zoom_out_to_the_overview_and_spreading_back() {
     assert_eq!(compositor.state().view, View::Ribbon, "spreading leaves it");
 }
 
-/// Three fingers landing together at `from` and moving to `to` over `ms`.
-fn three_fingers(t0: u64, from: (f64, f64), to: (f64, f64), ms: u64) -> Events {
-    four_fingers(t0, from, to, ms, 0).into_iter().filter(|e| e.1 < 3).collect()
-}
-
 #[test]
 fn gestures_follow_their_bindings() {
-    let config = "[gestures]\nthree.up = \"overview\"\nthree.left = \"control-center\"\nfour.pinch_in = \"none\"\n";
+    let config = "[workspaces]\nmode = \"fixed\"\n[gestures]\nthree.up = \"overview\"\nthree.left = \"control-center\"\nfour.pinch_in = \"none\"\n";
     let compositor = Compositor::start_configured("1520x952", 0, config);
     let _windows = three_columns(&compositor);
     compositor.wait_still();

@@ -1,0 +1,279 @@
+mod common;
+
+use std::{fs, sync::atomic::Ordering};
+
+use common::{Compositor, Events, client::TestWindow, four_fingers, lift, wait_for};
+use subline_ipc::{Action, Request, View};
+
+const RED: (u32, [u8; 3]) = (0xffc02020, [0xc0, 0x20, 0x20]);
+const BLUE: (u32, [u8; 3]) = (0xff2040c0, [0x20, 0x40, 0xc0]);
+const GREEN: (u32, [u8; 3]) = (0xff20a040, [0x20, 0xa0, 0x40]);
+
+fn open(compositor: &Compositor, app: &str, color: u32) -> TestWindow {
+    let w = TestWindow::open(&compositor.wayland, app, color);
+    wait_for(app, || (compositor.focused_app()? == app).then_some(()));
+    wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    w
+}
+
+fn at(compositor: &Compositor) -> (usize, View) {
+    let state = compositor.state();
+    (state.active_workspace, state.view)
+}
+
+/// Each cell's apps with their tiles, row by row.
+fn cells(compositor: &Compositor) -> Vec<Vec<(String, [i32; 4])>> {
+    compositor
+        .state()
+        .workspaces
+        .iter()
+        .map(|w| w.columns.iter().map(|c| (c.window.app_id.clone().unwrap_or_default(), c.tile.expect("a grid tile"))).collect())
+        .collect()
+}
+
+fn apps(compositor: &Compositor, cell: usize) -> Vec<String> {
+    cells(compositor)[cell].iter().map(|(a, _)| a.clone()).collect()
+}
+
+/// Three fingers moving from `from` to `to` and held there, not yet lifted.
+fn three_held(from: (f64, f64), to: (f64, f64)) -> Events {
+    four_fingers(0, from, to, 160, 200).into_iter().filter(|e| e.1 < 3).collect()
+}
+
+/// The bounding box of `color` on screen: left, top, right, bottom.
+fn bounds(shot: &common::Shot, color: [u8; 3]) -> Option<(usize, usize, usize, usize)> {
+    let mut found: Option<(usize, usize, usize, usize)> = None;
+    for y in (40..952).step_by(2) {
+        for x in (0..1520).step_by(2) {
+            if shot.pixel((x, y)) == color {
+                let b = found.get_or_insert((x, y, x, y));
+                *b = (b.0.min(x), b.1.min(y), b.2.max(x), b.3.max(y));
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn a_login_starts_on_the_middle_cell_and_windows_split_it() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let state = compositor.state();
+    assert_eq!(state.grid, Some([3, 3]));
+    assert_eq!(state.workspaces.len(), 9);
+    assert_eq!(at(&compositor), (4, View::Home), "the middle of nine, empty: home");
+
+    let _a = open(&compositor, "test.a", RED.0);
+    wait_for("the ribbon", || (compositor.state().view == View::Ribbon).then_some(()));
+    assert_eq!(cells(&compositor)[4], [("test.a".to_owned(), [0, 0, 1520, 920])], "the first fills the cell under the strip");
+
+    let b = open(&compositor, "test.b", BLUE.0);
+    assert_eq!(cells(&compositor)[4], [("test.a".to_owned(), [0, 0, 760, 920]), ("test.b".to_owned(), [760, 0, 760, 920])], "the second takes half");
+    wait_for("b at half the width", || (b.drawn_width.load(Ordering::Relaxed) == 760).then_some(()));
+    let _c = open(&compositor, "test.c", GREEN.0);
+    assert_eq!(cells(&compositor)[4][1..], [("test.b".to_owned(), [760, 0, 760, 460]), ("test.c".to_owned(), [760, 460, 760, 460])], "the third halves the focused one, the long way");
+    assert!(cells(&compositor).iter().enumerate().all(|(i, c)| i == 4 || c.is_empty()), "nothing goes to another cell");
+
+    compositor.action(Action::CycleColumnWidth);
+    assert_eq!(cells(&compositor)[4][2].1, [760, 307, 760, 613], "two thirds of its split");
+    compositor.action(Action::FocusWorkspaceUp);
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.b"), "the key goes to the tile above first");
+    compositor.action(Action::FocusColumnLeft);
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
+    compositor.action(Action::FocusColumnLeft);
+    assert_eq!(at(&compositor), (3, View::Home), "past the cell's edge: the empty cell beside");
+
+    drop(b);
+    wait_for("b gone", || (apps(&compositor, 4) == ["test.a", "test.c"]).then_some(()));
+    assert_eq!(cells(&compositor)[4][1].1, [760, 0, 760, 920], "c takes b's place back");
+}
+
+#[test]
+fn moving_a_window_trades_tiles_then_crosses_into_the_next_cell() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let _a = open(&compositor, "test.a", RED.0);
+    let _b = open(&compositor, "test.b", BLUE.0);
+    compositor.action(Action::MoveColumnLeft);
+    assert_eq!(apps(&compositor, 4), ["test.b", "test.a"]);
+    compositor.action(Action::MoveColumnRight);
+    assert_eq!(apps(&compositor, 4), ["test.a", "test.b"]);
+
+    compositor.action(Action::MoveColumnRight);
+    assert_eq!(at(&compositor), (5, View::Ribbon), "the focus goes along");
+    assert_eq!(cells(&compositor)[5], [("test.b".to_owned(), [0, 0, 1520, 920])], "filling the empty cell");
+    assert_eq!(cells(&compositor)[4], [("test.a".to_owned(), [0, 0, 1520, 920])]);
+    compositor.action(Action::MoveColumnRight);
+    assert_eq!(compositor.active_workspace(), 5, "nothing right of the last column");
+
+    compositor.action(Action::FocusColumnLeft);
+    compositor.action(Action::MoveColumnRight);
+    assert_eq!(apps(&compositor, 5), ["test.b", "test.a"], "it shares the tile focused there");
+    assert_eq!(cells(&compositor)[5][1].1, [760, 0, 760, 920]);
+    assert_eq!(at(&compositor), (5, View::Ribbon));
+    compositor.send(Request::Workspace(5));
+    assert_eq!(at(&compositor), (4, View::Home), "the emptied cell shows home");
+}
+
+#[test]
+fn three_finger_swipes_go_cell_by_cell_and_stop_at_the_edges() {
+    // The traces were held with the bottom port up.
+    let compositor = Compositor::start("1520x952");
+    let _a = open(&compositor, "test.a", RED.0);
+    let _b = open(&compositor, "test.b", BLUE.0);
+    compositor.wait_still();
+    let steps = [
+        ("three-finger-right.jsonl", (3, View::Home), "content follows the fingers: the cell to the left, empty"),
+        ("three-finger-right.jsonl", (3, View::Home), "the grid's left edge"),
+        ("three-finger-left.jsonl", (4, View::Ribbon), "back, whichever tile"),
+        ("three-finger-left.jsonl", (5, View::Home), ""),
+        ("three-finger-left.jsonl", (5, View::Home), "the right edge"),
+        ("three-finger-up.jsonl", (8, View::Home), "the row below"),
+        ("three-finger-up.jsonl", (8, View::Home), "the bottom edge"),
+        ("three-finger-down.jsonl", (5, View::Home), ""),
+        ("three-finger-down.jsonl", (2, View::Home), ""),
+        ("three-finger-down.jsonl", (2, View::Home), "the top edge"),
+    ];
+    for (trace, want, why) in steps {
+        compositor.replay(trace);
+        compositor.wait_still();
+        assert_eq!(at(&compositor), want, "{trace}: {why}");
+    }
+}
+
+#[test]
+fn a_held_swipe_shows_the_next_cell_and_rubber_bands_at_the_edge() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let _a = open(&compositor, "test.a", RED.0);
+    compositor.send(Request::Workspace(6));
+    let _b = open(&compositor, "test.b", BLUE.0);
+    compositor.send(Request::Workspace(5));
+    compositor.wait_still();
+
+    // Three tenths of the width to the left, held.
+    let held = three_held((0.7, 0.5), (0.4, 0.5));
+    compositor.replay_events(&held);
+    let shot = compositor.screenshot();
+    assert_eq!(shot.pixel((1000, 500)), RED.1, "the current cell follows the fingers");
+    assert_eq!(shot.pixel((1164, 500)), BLUE.1, "the next cell comes in beside it");
+    compositor.replay_events(&lift(&held));
+    compositor.wait_still();
+    assert_eq!(compositor.active_workspace(), 4, "held and let go short of halfway: back");
+
+    compositor.action(Action::FocusColumnRight);
+    compositor.wait_still();
+    assert_eq!(compositor.active_workspace(), 5);
+    compositor.replay_events(&held);
+    let shot = compositor.screenshot();
+    assert_eq!(shot.pixel((1420, 500)), BLUE.1, "nothing beyond the last column: it hardly moves");
+    compositor.replay_events(&lift(&held));
+    compositor.wait_still();
+    assert_eq!(compositor.active_workspace(), 5);
+}
+
+#[test]
+fn the_overview_shows_the_grid_whole_and_still() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let _a = open(&compositor, "test.a", RED.0);
+    compositor.send(Request::Workspace(6));
+    let _b = open(&compositor, "test.b", BLUE.0);
+    compositor.send(Request::Workspace(2));
+    let _c = open(&compositor, "test.c", GREEN.0);
+    compositor.send(Request::Workspace(5));
+    compositor.wait_still();
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    assert_eq!(compositor.state().view, View::Overview);
+
+    let shot = compositor.screenshot();
+    let (a, b, c) = (bounds(&shot, RED.1).unwrap(), bounds(&shot, BLUE.1).unwrap(), bounds(&shot, GREEN.1).unwrap());
+    assert_eq!(a.1, b.1, "cells of a row line up");
+    assert_eq!(a.0, c.0, "cells of a column line up");
+    assert!(b.0 > a.2 && a.1 > c.3, "apart: {a:?} {b:?} {c:?}");
+    let pitch = (b.0 - a.0, a.1 - c.1);
+    for (cell, near) in [(a, 0), (b, 1), (c, 2)] {
+        assert!(cell.0 > 20 && cell.2 < 1500 && cell.1 > 40 && cell.3 < 940, "all in sight ({near}): {cell:?}");
+    }
+
+    // Going to the next cell slides the whole sheet: nothing moves against anything else.
+    compositor.action(Action::FocusColumnRight);
+    let moving = compositor.screenshot();
+    let (a2, b2, c2) = (bounds(&moving, RED.1).unwrap(), bounds(&moving, BLUE.1).unwrap(), bounds(&moving, GREEN.1).unwrap());
+    assert_eq!((a2.1, a2.0), (b2.1, c2.0), "still aligned while it moves");
+    assert_eq!((b2.0 - a2.0, a2.1 - c2.1), pitch);
+    compositor.wait_still();
+
+    // The empty cell below b is a slot: a tap goes there, to its home.
+    let settled = compositor.screenshot();
+    let b3 = bounds(&settled, BLUE.1).unwrap();
+    let slot = ((b3.0 + b3.2) / 2, (b3.1 + b3.3) / 2 + pitch.1);
+    compositor.tap((slot.0 as f64 / 1520.0, slot.1 as f64 / 952.0));
+    assert_eq!(at(&compositor), (8, View::Home));
+}
+
+#[test]
+fn the_dock_on_an_empty_cells_home_goes_to_a_running_apps_cell() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let _a = open(&compositor, "test.a", RED.0);
+    compositor.send(Request::Workspace(1));
+    compositor.wait_still();
+    assert_eq!(at(&compositor), (0, View::Home));
+    let tile = (((1520 - 76) / 2 + 12 + 26) as f64 / 1520.0, (952.0 - 54.0) / 952.0);
+    compositor.tap(tile);
+    assert_eq!(at(&compositor), (4, View::Ribbon));
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
+}
+
+/// A session saved from a three by three grid: three tiles in the middle cell (a third, then
+/// the rest halved), one in the cell right of it, which was current.
+fn restore(start: &str) -> (Compositor, Vec<TestWindow>, std::path::PathBuf) {
+    let dir = std::env::temp_dir().join(format!("subline-grid-session-{start}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("subline")).unwrap();
+    fs::create_dir_all(dir.join("applications")).unwrap();
+    let empty = r#"{"active":0,"columns":[]}"#;
+    let middle = r#"{"active":1,"columns":[{"app_id":"test.a","width":"full"},{"app_id":"test.b","width":"full"},{"app_id":"test.c","width":"full"}],
+        "tiles":{"split":{"ratio":0.3333333333333333,"first":"leaf","second":{"split":{"ratio":0.5,"first":"leaf","second":"leaf"}}}}}"#;
+    let right = r#"{"active":0,"columns":[{"app_id":"test.d","width":"full"}],"tiles":"leaf"}"#;
+    let saved = [empty, empty, empty, empty, middle, right, empty, empty, empty].join(",");
+    fs::write(dir.join("subline/session.json"), format!(r#"{{"active":5,"grid":[3,3],"workspaces":[{saved}],"widths":{{}}}}"#)).unwrap();
+    for app in ["a", "b", "c", "d"] {
+        fs::write(dir.join(format!("applications/test.{app}.desktop")), "[Desktop Entry]\nType=Application\nName=T\nExec=true\n").unwrap();
+    }
+    fs::write(dir.join("subline/config.toml"), format!("version = 1\n[workspaces]\nstart = \"{start}\"\n")).unwrap();
+    let compositor = Compositor::start_with("1520x952", 0, &["--session"], &[("XDG_STATE_HOME", &dir), ("XDG_DATA_HOME", &dir), ("XDG_CONFIG_HOME", &dir)]);
+    let windows = ["d", "c", "a", "b"]
+        .iter()
+        .map(|app| {
+            let w = TestWindow::open(&compositor.wayland, &format!("test.{app}"), 0xff303030);
+            wait_for("drawn", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+            w
+        })
+        .collect();
+    let middle_cell = |c: &Compositor| cells(c)[4].clone();
+    let want = [("test.a", [0, 0, 507, 920]), ("test.b", [507, 0, 507, 920]), ("test.c", [1014, 0, 506, 920])].map(|(a, t)| (a.to_owned(), t));
+    wait_for("the middle cell as it was", || (middle_cell(&compositor) == want).then_some(()));
+    assert_eq!(apps(&compositor, 5), ["test.d"]);
+    (compositor, windows, dir)
+}
+
+#[test]
+fn a_restored_grid_comes_back_in_shape_on_the_default_cell() {
+    let (compositor, _windows, dir) = restore("default");
+    wait_for("the middle cell's b", || (compositor.focused_app()? == "test.b").then_some(()));
+    assert_eq!(at(&compositor), (4, View::Ribbon), "the default cell, with its focused tile");
+    let saved = || fs::read_to_string(dir.join("subline/session.json")).ok();
+    wait_for("saved", || saved()?.contains("\"active\": 4").then_some(()));
+    let text = saved().unwrap();
+    assert!(text.contains("\"grid\"") && text.contains("\"split\""), "{text}");
+    assert_eq!(text.matches("\"columns\"").count(), 9, "every cell is saved: {text}");
+    drop(compositor);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_restored_grid_starts_where_it_was_left() {
+    let (compositor, _windows, dir) = restore("last");
+    wait_for("d's cell", || (compositor.focused_app()? == "test.d").then_some(()));
+    assert_eq!(at(&compositor), (5, View::Ribbon));
+    drop(compositor);
+    let _ = fs::remove_dir_all(&dir);
+}

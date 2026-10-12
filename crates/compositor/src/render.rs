@@ -28,6 +28,8 @@ smithay::backend::renderer::element::render_elements! {
 pub const CLEAR: [f32; 4] = [0.05, 0.05, 0.05, 1.0];
 /// The overview is the ribbon seen from further away.
 pub const OVERVIEW_ZOOM: f64 = 0.4;
+/// A grid is seen from further still: the current cell with all eight around it.
+const GRID_OVERVIEW_ZOOM: f64 = 0.22;
 const SHELL_BACKDROP: [f32; 4] = [0.11, 0.12, 0.14, 1.0];
 
 /// Camera over the ribbon: zoom 1.0 is the ribbon itself, smaller zooms out around the screen
@@ -93,11 +95,15 @@ impl Camera {
 }
 
 impl Subline {
+    pub fn overview_zoom(&self) -> f64 {
+        if self.ribbon.grid().is_some() { GRID_OVERVIEW_ZOOM } else { OVERVIEW_ZOOM }
+    }
+
     pub fn camera_target(&self) -> (f64, f64) {
         match self.shell.view {
             View::Ribbon => (1.0, 1.0),
-            View::Overview => (OVERVIEW_ZOOM, 1.0),
-            View::Home => (OVERVIEW_ZOOM, 0.0),
+            View::Overview => (self.overview_zoom(), 1.0),
+            View::Home => (self.overview_zoom(), 0.0),
         }
     }
 
@@ -129,7 +135,6 @@ impl Subline {
 
         let now = self.frame;
         let (zoom, alpha) = (self.camera.zoom(now), self.camera.presence(now) as f32);
-        let rows = self.row_zoom(now) - zoom;
         let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
         let scale = Scale::from(scale);
         let windows: Vec<_> = self.space.elements().rev().cloned().collect();
@@ -138,8 +143,8 @@ impl Subline {
             let Some(geometry) = self.space.element_geometry(&window).map(|g| g.to_f64()) else { continue };
             let loc = geometry.loc - window.geometry().loc.to_f64();
             let (toss, fade) = self.toss_offset(&window, now);
-            let lift = toss + (geometry.loc.y + geometry.size.h / 2.0 - center.y) * rows;
-            let target: Point<f64, Logical> = center + (loc - center).upscale(zoom) + Point::from((0.0, lift));
+            let spread = self.spread_offset(self.cell_center(&window, geometry), now);
+            let target: Point<f64, Logical> = center + (loc - center).upscale(zoom) + spread + Point::from((0.0, toss));
             let origin = target.to_physical_precise_round(scale);
             for element in window.render_elements::<WaylandSurfaceRenderElement<R>>(renderer, origin, scale, alpha * fade) {
                 elements.push(ShellElement::Window(RescaleRenderElement::from_element(element, origin, zoom)));

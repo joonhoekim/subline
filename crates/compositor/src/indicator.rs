@@ -27,7 +27,8 @@ impl Subline {
         let Some(view) = self.view() else {
             return Vec::new();
         };
-        if drag.axis != Axis::Horizontal {
+        // A grid's sideways swipe goes to a cell, which the workspace list shows.
+        if drag.axis != Axis::Horizontal || self.ribbon.grid().is_some() {
             return Vec::new();
         }
         let ws = &self.ribbon.workspaces()[self.ribbon.active_workspace()];

@@ -126,9 +126,10 @@ impl Home {
     }
 }
 
-/// Home as drawn in one workspace's place: how far down the screen and how strongly.
+/// Home as drawn in one workspace's place: how far across and down the screen and how strongly.
 #[derive(Debug, Clone, Copy)]
 pub struct HomeSlot {
+    pub dx: i32,
     pub dy: i32,
     pub alpha: f64,
     pub active: bool,
@@ -298,29 +299,37 @@ impl Subline {
         self.launch(&command, card);
     }
 
-    /// Home fades in as the ribbon fades out. In fixed mode it is the current workspace's and
-    /// what an empty workspace shows, so it rides the workspaces' vertical motion, and an empty
-    /// neighbor brought in by a swipe shows it too.
+    /// Home fades in as the ribbon fades out. With kept workspaces it is the current one's and
+    /// what an empty one shows, so it rides the workspaces' motion, and an empty neighbor
+    /// brought in by a swipe shows it too: above and below, and in grid mode beside.
     pub fn home_slots(&self, now: Instant) -> Vec<HomeSlot> {
         let Some(view) = self.view() else { return Vec::new() };
         let presence = self.camera.presence(now);
-        let Some(_) = self.ribbon.fixed() else {
-            return [HomeSlot { dy: 0, alpha: 1.0 - presence, active: true }].into_iter().filter(|s| s.alpha > 0.01).collect();
-        };
-        let zoomed_in = ((self.camera.zoom(now) - crate::render::OVERVIEW_ZOOM) / (1.0 - crate::render::OVERVIEW_ZOOM)).clamp(0.0, 1.0);
-        let h = view.size.h;
-        let moved = self.motion.1.value(now).round() as i32;
+        if !self.ribbon.kept() {
+            return [HomeSlot { dx: 0, dy: 0, alpha: 1.0 - presence, active: true }].into_iter().filter(|s| s.alpha > 0.01).collect();
+        }
+        let zoomed_in = ((self.camera.zoom(now) - self.overview_zoom()) / (1.0 - self.overview_zoom())).clamp(0.0, 1.0);
+        let (w, h) = (view.size.w, view.size.h);
+        let grid = self.ribbon.grid().is_some();
+        let moved = ((if grid { self.motion.0.value(now).round() as i32 } else { 0 }), self.motion.1.value(now).round() as i32);
         let active = self.ribbon.active_workspace();
+        let (ar, ac) = self.ribbon.cell_of(active);
         let workspaces = self.ribbon.workspaces();
-        (active.saturating_sub(1)..(active + 2).min(workspaces.len()))
+        let near: Vec<usize> = match grid {
+            true => [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)].into_iter().filter_map(|(dx, dy)| self.ribbon.cell_beside(dx, dy)).collect(),
+            false => (active.saturating_sub(1)..(active + 2).min(workspaces.len())).collect(),
+        };
+        near.into_iter()
             .filter_map(|i| {
-                let dy = (i as i32 - active as i32) * h + moved;
+                let (r, c) = self.ribbon.cell_of(i);
+                let dx = (c as i32 - ac as i32) * w + moved.0;
+                let dy = (r as i32 - ar as i32) * h + moved.1;
                 let alpha = match (workspaces[i].columns().is_empty(), i == active) {
                     (true, _) => (1.0 - presence).max(presence * zoomed_in),
                     (false, true) => 1.0 - presence,
                     (false, false) => 0.0,
                 };
-                (dy.abs() < h && alpha > 0.01).then_some(HomeSlot { dy, alpha, active: i == active })
+                (dx.abs() < w && dy.abs() < h && alpha > 0.01).then_some(HomeSlot { dx, dy, alpha, active: i == active })
             })
             .collect()
     }
@@ -346,19 +355,19 @@ impl Subline {
         let rise = lift + slot.dy;
         let offset = self.home_offset(now);
         let Some((cells, mut area, _)) = self.home_cells(offset) else { return Vec::new() };
-        area.loc.y += slot.dy;
+        area.loc += Point::from((slot.dx, slot.dy));
         let alpha = alpha as f32;
         let mut elements = Vec::new();
 
         let mut texts: Vec<(String, f32, [u8; 4], Point<i32, Logical>)> = Vec::new();
-        let center_x = view.loc.x + view.size.w / 2;
+        let center_x = view.loc.x + view.size.w / 2 + slot.dx;
         let widget_top = view.loc.y + STRIP_H + PAD + rise;
         texts.push((crate::strip::clock(), CLOCK_FONT, WHITE, (center_x, widget_top).into()));
         texts.push((date(), DATE_FONT, DIM, (center_x, widget_top + 70).into()));
         let query = self.home_query();
         let mut search = Vec::new();
         if let Some(mut field) = self.search_box() {
-            field.loc.y += rise;
+            field.loc += Point::from((slot.dx, rise));
             let selected = self.field.as_ref().is_some_and(|f| f.selected);
             let (text, color) = match (&self.field, query.is_empty()) {
                 (Some(_), false) if selected => (query.clone(), WHITE),
@@ -384,7 +393,7 @@ impl Subline {
         let names: Vec<(String, Option<String>)> = self.home.apps().iter().map(|a| (a.name.clone(), a.icon.clone())).collect();
         for cell in &cells {
             let mut icon = cell.icon;
-            icon.loc.y += rise;
+            icon.loc += Point::from((slot.dx, rise));
             if icon.loc.y + ICON < area.loc.y || icon.loc.y > area.loc.y + area.size.h {
                 continue;
             }
@@ -402,7 +411,7 @@ impl Subline {
                 tiles.push((icon, color));
             }
             let label = self.home.fitted.entry(cell.app).or_insert_with(|| self.paint.fit(name, LABEL_FONT, CELL.0 - 8)).clone();
-            texts.push((label, LABEL_FONT, WHITE, cell.label + Point::from((0, rise))));
+            texts.push((label, LABEL_FONT, WHITE, cell.label + Point::from((slot.dx, rise))));
         }
 
         let tile_elements: Vec<_> = tiles

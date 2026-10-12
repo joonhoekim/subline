@@ -79,8 +79,12 @@ pub enum ColumnWidth {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShellState {
+    /// In grid mode the cells, row by row.
     pub workspaces: Vec<Workspace>,
     pub active_workspace: usize,
+    /// Rows and columns, in grid mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid: Option<[usize; 2]>,
     pub focused_window: Option<u64>,
     pub animating: bool,
     pub view: View,
@@ -120,6 +124,9 @@ pub struct Workspace {
 pub struct Column {
     pub window: Window,
     pub width: ColumnWidth,
+    /// In grid mode, the window's tile within its cell: x, y, width, height in logical pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tile: Option<[i32; 4]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

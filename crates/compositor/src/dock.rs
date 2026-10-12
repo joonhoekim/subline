@@ -235,11 +235,11 @@ impl Subline {
         };
         // Home always has it, put away behind the keyboard while that is up.
         let keyboard = self.osk.reveal(self.frame).clamp(0.0, 1.0);
-        let home = self.home_slots(self.frame).into_iter().find(|s| s.active).map(|s| (s.alpha * (1.0 - keyboard), s.dy));
-        let (shown, dy) = match (self.shell.dock, rising, home) {
-            (true, _, _) => (1.0, 0),
-            (false, rising, Some((share, dy))) if share > rising.unwrap_or(0.0) && share > 0.01 => (share, dy),
-            (false, Some(rising), _) => (rising, 0),
+        let home = self.home_slots(self.frame).into_iter().find(|s| s.active).map(|s| (s.alpha * (1.0 - keyboard), s.dx, s.dy));
+        let (shown, dx, dy) = match (self.shell.dock, rising, home) {
+            (true, _, _) => (1.0, 0, 0),
+            (false, rising, Some((share, dx, dy))) if share > rising.unwrap_or(0.0) && share > 0.01 => (share, dx, dy),
+            (false, Some(rising), _) => (rising, 0, 0),
             _ => return None,
         };
         let view = self.view()?;
@@ -256,7 +256,7 @@ impl Subline {
         let max_scroll = (content - inner).max(0) as f64;
         let size = (inner + 2 * PAD, TILE + 2 * PAD);
         let hidden = ((1.0 - shown) * (MARGIN + size.1) as f64) as i32 + dy;
-        let origin = (view.loc.x + (view.size.w - size.0) / 2, view.loc.y + view.size.h - MARGIN - size.1 + hidden);
+        let origin = (view.loc.x + (view.size.w - size.0) / 2 + dx, view.loc.y + view.size.h - MARGIN - size.1 + hidden);
         let backdrop = Rectangle::new(origin.into(), size.into());
         let clip = Rectangle::new((origin.0 + PAD / 2, origin.1).into(), (size.0 - PAD, size.1).into());
         let scroll = self.dock.scroll.value(Instant::now()).round() as i32;

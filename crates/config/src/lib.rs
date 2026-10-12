@@ -104,7 +104,7 @@ pub static KNOBS: &[Knob] = &[
         key: "workspaces.mode",
         title: "워크스페이스 방식",
         kind: Kind::Choice(&["grid", "fixed", "dynamic"]),
-        default: Value::Choice("fixed"),
+        default: Value::Choice("grid"),
         unit: "",
         about: "grid(격자): 화면 크기의 칸이 줄과 칸으로 놓이고, 한 칸의 창들은 칸을 반씩 나눠 쓴다. 빈 칸은 홈을 보인다. fixed(고정): 정한 수의 리본이 위아래로 늘 있고 비어도 남는다. 빈 워크스페이스는 홈을 보인다. dynamic(아래로 쌓기): 창을 놓으면 아래에 새 워크스페이스가 생기고 비면 사라진다",
     },
@@ -777,7 +777,7 @@ mod tests {
     #[test]
     fn workspace_knobs_live_beside_the_names() {
         let s = Settings::default();
-        assert_eq!(s.choice("workspaces.mode"), "fixed");
+        assert_eq!(s.choice("workspaces.mode"), "grid");
         assert_eq!(s.number("workspaces.count"), 3.0);
         assert_eq!(s.number("workspaces.columns"), 3.0);
         assert_eq!(s.number("workspaces.default"), 2.0);

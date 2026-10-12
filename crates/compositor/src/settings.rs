@@ -92,16 +92,20 @@ impl Subline {
         tracing::info!(path = %path().display(), warnings = warnings.len(), "settings");
         self.settings = settings;
         self.settings_apply();
-        if first && self.ribbon.fixed().is_some() {
+        if first && self.ribbon.kept() {
             self.ribbon.focus_workspace_at(self.default_workspace());
             self.relayout();
         }
     }
 
-    /// The workspace a login opens in fixed mode, 0-based.
+    /// The workspace (in grid mode the cell) a login opens, 0-based.
     pub fn default_workspace(&self) -> usize {
-        let count = self.ribbon.fixed().unwrap_or(1);
-        (self.settings.number("workspaces.default").round() as usize).clamp(1, count) - 1
+        let nth = |key: &str, count: usize| (self.settings.number(key).round() as usize).clamp(1, count) - 1;
+        match self.ribbon.mode() {
+            Mode::Grid { rows, columns } => nth("workspaces.default", rows) * columns + nth("workspaces.default_column", columns),
+            Mode::Fixed(count) => nth("workspaces.default", count),
+            Mode::Dynamic => 0,
+        }
     }
 
     /// Changes knobs here and in the file, as the settings app would.

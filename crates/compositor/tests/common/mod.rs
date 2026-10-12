@@ -237,3 +237,34 @@ pub fn drag(from: (f64, f64), to: (f64, f64), ms: u64) -> Vec<(u64, f64, f64)> {
         })
         .collect()
 }
+
+pub type Events = Vec<(u64, u32, &'static str, (f64, f64))>;
+
+/// Four fingers landing together at `from`, moving to `to` over `ms`, then held there for `hold_ms`.
+pub fn four_fingers(t0: u64, from: (f64, f64), to: (f64, f64), ms: u64, hold_ms: u64) -> Events {
+    let offsets = [-0.15, -0.05, 0.05, 0.15];
+    let at = |s: usize, f: f64| (from.0 + offsets[s] + (to.0 - from.0) * f, from.1 + (to.1 - from.1) * f);
+    let mut events: Events = (0..4).map(|s| (t0 + s as u64 * 8_000, s as u32, "down", at(s, 0.0))).collect();
+    let steps = ms / 8;
+    for i in 1..=steps + hold_ms / 8 {
+        let f = i.min(steps) as f64 / steps as f64;
+        events.extend((0..4).map(|s| (t0 + 100_000 + i * 8_000, s as u32, "motion", at(s, f))));
+    }
+    events
+}
+
+pub fn lift(events: &Events) -> Events {
+    let t = events.last().unwrap().0 + 8_000;
+    let fingers = events.iter().filter(|e| e.2 == "down").count() as u32;
+    (0..fingers).map(|s| (t, s, "up", (0.0, 0.0))).collect()
+}
+
+pub fn swipe(compositor: &Compositor, events: Events) {
+    compositor.replay_events(&events);
+    compositor.replay_events(&lift(&events));
+}
+
+/// Three fingers landing together at `from` and moving to `to` over `ms`.
+pub fn three_fingers(t0: u64, from: (f64, f64), to: (f64, f64), ms: u64) -> Events {
+    four_fingers(t0, from, to, ms, 0).into_iter().filter(|e| e.1 < 3).collect()
+}

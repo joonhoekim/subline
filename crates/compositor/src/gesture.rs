@@ -298,14 +298,15 @@ impl Subline {
         let gain = |axis, towards: isize| -(towards as f64) * along / self.extent(axis);
         match bound {
             Bound::None => {}
-            Bound::Column(towards) => self.drag_begin(Axis::Horizontal, gain(Axis::Horizontal, towards)),
+            Bound::Column(towards) => {
+                self.drag_begin(Axis::Horizontal, gain(Axis::Horizontal, towards));
+                if self.ribbon.grid().is_some() {
+                    self.leave_empty_home();
+                }
+            }
             Bound::Workspace(towards) => {
                 self.drag_begin(Axis::Vertical, gain(Axis::Vertical, towards));
-                // From an empty fixed workspace's home the neighbors come in as on the ribbon.
-                if self.shell.view == View::Home && self.ribbon.fixed().is_some() && self.ribbon.active_is_empty() {
-                    self.shell.view = View::Ribbon;
-                    self.shell_changed();
-                }
+                self.leave_empty_home();
             }
             Bound::Overview | Bound::LeaveOverview => {
                 let sign = if bound == Bound::Overview { -1.0 } else { 1.0 };
@@ -316,6 +317,14 @@ impl Subline {
                 let mm = along * self.recognizer.config.screen_mm.1 / self.extent(Axis::Vertical);
                 self.action_swipe = Some(ActionSwipe { action, mm, past: false });
             }
+        }
+    }
+
+    /// From an empty workspace's or cell's home the neighbors come in as on the ribbon.
+    fn leave_empty_home(&mut self) {
+        if self.shell.view == View::Home && self.ribbon.kept() && self.ribbon.active_is_empty() {
+            self.shell.view = View::Ribbon;
+            self.shell_changed();
         }
     }
 
@@ -381,14 +390,11 @@ impl Subline {
         // Content follows the fingers, so dragging left brings in what is to the right.
         let towards = if projection < 0.0 { 1 } else { -1 };
         if committed {
-            match drag.axis {
-                Axis::Horizontal => self.ribbon.focus_column(towards),
-                Axis::Vertical => self.ribbon.focus_workspace(towards),
-            };
+            self.ribbon.go(drag.axis == Axis::Horizontal, towards);
         }
         let release_velocity = if has_neighbor { velocity * extent } else { 0.0 };
         self.motion_mut(drag.axis).release(release_velocity, Instant::now(), omega);
-        if !committed && self.ribbon.fixed().is_some() {
+        if !committed && self.ribbon.kept() {
             self.shell_changed();
         }
         tracing::debug!(?drag.axis, delta, velocity, projection, step, committed, "swipe end");
@@ -405,8 +411,8 @@ impl Subline {
     fn zoom_swipe_at(&self, delta: f64) -> f64 {
         let Some(swipe) = self.zoom_swipe else { return 1.0 };
         let zoom = swipe.base + 2.0 * delta * swipe.gain;
-        let span = 1.0 - crate::render::OVERVIEW_ZOOM;
-        let over = zoom - zoom.clamp(crate::render::OVERVIEW_ZOOM, 1.0);
+        let span = 1.0 - self.overview_zoom();
+        let over = zoom - zoom.clamp(self.overview_zoom(), 1.0);
         zoom - over + rubber_band(over, span * 0.1)
     }
 
@@ -420,9 +426,9 @@ impl Subline {
         let Some(swipe) = self.zoom_swipe else { return };
         let (delta, velocity) = (delta * swipe.gain, velocity * swipe.gain);
         let projected = swipe.base + 2.0 * projected(delta, velocity, decel);
-        let span = 1.0 - crate::render::OVERVIEW_ZOOM;
+        let span = 1.0 - self.overview_zoom();
         let passed = match swipe.from {
-            View::Overview => (projected - crate::render::OVERVIEW_ZOOM) / span,
+            View::Overview => (projected - self.overview_zoom()) / span,
             _ => (1.0 - projected) / span,
         };
         let committed = passed > fraction;
@@ -455,7 +461,7 @@ impl Subline {
         let settled = config.home_mm - 10.0;
         let shrink = ((mm - config.dock_threshold_mm) / (settled - config.dock_threshold_mm)).clamp(0.0, 1.0);
         let fade = ((mm - settled) / 20.0).clamp(0.0, 1.0);
-        (1.0 - shrink * (1.0 - crate::render::OVERVIEW_ZOOM), 1.0 - fade)
+        (1.0 - shrink * (1.0 - self.overview_zoom()), 1.0 - fade)
     }
 
     pub fn extent(&self, axis: Axis) -> f64 {

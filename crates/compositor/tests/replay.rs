@@ -7,7 +7,7 @@ use subline_ipc::Action;
 
 #[test]
 fn replayed_taps_move_focus_between_columns() {
-    let compositor = Compositor::start("1520x952");
+    let compositor = Compositor::start_fixed("1520x952", 90);
     let a = TestWindow::open(&compositor.wayland, "test.a", 0xffcc3333);
     wait_for("window a", || (compositor.focused_app()? == "test.a").then_some(()));
     let b = TestWindow::open(&compositor.wayland, "test.b", 0xff3333cc);
@@ -33,7 +33,7 @@ fn replayed_taps_move_focus_between_columns() {
 
 #[test]
 fn a_neighbor_shadow_does_not_take_the_touch() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start_fixed("1520x952", 0);
     let a = TestWindow::open(&compositor.wayland, "test.a", 0xffcc3333);
     wait_for("window a", || (compositor.focused_app()? == "test.a").then_some(()));
     let b = TestWindow::open_with_shadow(&compositor.wayland, "test.b", 0xff3333cc, 32);

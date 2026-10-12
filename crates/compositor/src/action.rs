@@ -43,6 +43,10 @@ const DEFAULT: &[(&str, &str)] = &[
     ("Mod+Alt+Right", "focus-column-right"),
     ("Mod+Alt+Up", "focus-workspace-up"),
     ("Mod+Alt+Down", "focus-workspace-down"),
+    ("Mod+Alt+Shift+Left", "move-column-left"),
+    ("Mod+Alt+Shift+Right", "move-column-right"),
+    ("Mod+Alt+Shift+Up", "move-column-to-workspace-up"),
+    ("Mod+Alt+Shift+Down", "move-column-to-workspace-down"),
     ("Mod+D", "toggle-dock"),
     ("Mod+H", "home"),
     ("Mod+Tab", "overview"),
@@ -254,6 +258,8 @@ mod tests {
         assert_eq!(find(&b, s, mods(false, true, false), Keysym::r), None);
         let a = ModKey::Alt;
         assert_eq!(find(&b, a, mods(false, true, false), Keysym::Down), Some(Bound::Action(Action::FocusWorkspaceDown)));
+        assert_eq!(find(&b, s, mods(true, true, true), Keysym::Right), Some(Bound::Action(Action::MoveColumnRight)), "Shift carries the window");
+        assert_eq!(find(&b, a, mods(false, true, true), Keysym::Up), Some(Bound::Action(Action::MoveColumnToWorkspaceUp)));
         assert_eq!(find(&b, a, mods(false, true, false), Keysym::q), Some(Bound::Action(Action::CloseWindow)));
         assert_eq!(find(&b, a, mods(false, false, false), Keysym::q), None);
     }

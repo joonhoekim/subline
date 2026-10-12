@@ -12,7 +12,7 @@ use subline_ipc::View;
 use crate::{
     motion::{Motion, Slide},
     ipc::ipc_window,
-    render::{OVERVIEW_ZOOM, ShellElement},
+    render::ShellElement,
     state::Subline,
     text::Block,
 };
@@ -47,6 +47,8 @@ const BUTTON_BG: [u8; 4] = [24, 24, 26, 220];
 const RAISED_BG: [u8; 4] = [66, 67, 72, 240];
 const CLOSING: [u8; 4] = [192, 48, 48, 255];
 const CURRENT_BG: [u8; 4] = [52, 92, 150, 235];
+const EMPTY_CELL: [u8; 4] = [40, 42, 48, 255];
+const CELL_RADIUS: i32 = 12;
 
 #[derive(Debug, Clone)]
 pub struct ShellTouch {
@@ -56,6 +58,8 @@ pub struct ShellTouch {
     axis: Option<Axis>,
     base: f64,
     velocity: VelocityTracker,
+    /// A grid pans both ways: the other axis' start and speed.
+    cross: Option<(f64, VelocityTracker)>,
     target: Target,
 }
 
@@ -65,6 +69,8 @@ enum Target {
     Tile(Window),
     TileClose(Window),
     Workspace(usize),
+    /// An empty grid cell.
+    Cell(usize),
     Settings,
     WorkspaceClose { index: usize, windows: Vec<Window>, at: Instant, done: bool },
 }
@@ -107,8 +113,16 @@ impl Subline {
                         TimeoutAction::Drop
                     });
                 }
-                self.shell_touch =
-                    Some(ShellTouch { slot, start: pos, last: pos, axis: None, base: 0.0, velocity: VelocityTracker::new(window), target });
+                self.shell_touch = Some(ShellTouch {
+                    slot,
+                    start: pos,
+                    last: pos,
+                    axis: None,
+                    base: 0.0,
+                    velocity: VelocityTracker::new(window),
+                    cross: None,
+                    target,
+                });
             }
             TouchEvent::Motion { slot, x, y } => {
                 let Some(pos) = self.denormalized(x, y) else { return };
@@ -131,6 +145,12 @@ impl Subline {
                         let motion = self.motion_mut(axis);
                         touch.base = motion.value(Instant::now());
                         *motion = Motion::Drag { offset: touch.base };
+                        if self.ribbon.grid().is_some() {
+                            let motion = self.motion_mut(other(axis));
+                            let base = motion.value(Instant::now());
+                            *motion = Motion::Drag { offset: base };
+                            touch.cross = Some((base, VelocityTracker::new(self.recognizer.config.velocity_window_us)));
+                        }
                     }
                 }
                 if home {
@@ -144,10 +164,17 @@ impl Subline {
                     self.toss_hold(window, y);
                     self.request_redraw();
                 } else if let Some(axis) = touch.axis {
-                    let along = along(axis, d) / self.pan_zoom(axis, Instant::now());
-                    touch.velocity.push(t_us, along);
+                    let moved = along(axis, d) / self.pan_zoom(axis, Instant::now());
+                    touch.velocity.push(t_us, moved);
                     if let Motion::Drag { offset } = self.motion_mut(axis) {
-                        *offset = touch.base + along;
+                        *offset = touch.base + moved;
+                    }
+                    if let Some((base, velocity)) = &mut touch.cross {
+                        let across = along(other(axis), d) / self.pan_zoom(other(axis), Instant::now());
+                        velocity.push(t_us, across);
+                        if let Motion::Drag { offset } = self.motion_mut(other(axis)) {
+                            *offset = *base + across;
+                        }
                     }
                     self.relayout();
                 }
@@ -160,7 +187,14 @@ impl Subline {
                     (Some(Axis::Vertical), _) if self.shell.view == View::Home => self.home_drag_end(touch.velocity.velocity()),
                     (Some(_), _) if self.shell.view == View::Home => {}
                     (Some(_), Target::Tile(window)) => self.toss_release(window, touch.velocity.velocity()),
-                    (Some(axis), _) => self.shell_pan_end(*axis, &touch),
+                    (Some(axis), _) => {
+                        let now = Instant::now();
+                        let d = touch.last - touch.start;
+                        if let Some((_, velocity)) = &touch.cross {
+                            self.shell_pan_end(other(*axis), along(other(*axis), d) / self.pan_zoom(other(*axis), now), velocity.velocity());
+                        }
+                        self.shell_pan_end(*axis, along(*axis, d) / self.pan_zoom(*axis, now), touch.velocity.velocity());
+                    }
                 }
             }
             TouchEvent::Cancel => {
@@ -191,8 +225,11 @@ impl Subline {
         if let Some((window, _)) = tiles.iter().find(|(_, r)| self.tile_close(*r).1.contains(pos)) {
             return Target::TileClose(window.clone());
         }
-        match tiles.into_iter().find(|(_, r)| r.contains(pos)) {
-            Some((window, _)) => Target::Tile(window),
+        if let Some((window, _)) = tiles.into_iter().find(|(_, r)| r.contains(pos)) {
+            return Target::Tile(window);
+        }
+        match self.empty_cells().into_iter().find(|(_, r)| r.contains(pos)) {
+            Some((index, _)) => Target::Cell(index),
             None => Target::Empty,
         }
     }
@@ -228,6 +265,9 @@ impl Subline {
                 }
                 return;
             }
+            Target::Cell(index) => {
+                self.ribbon.focus_workspace_at(index);
+            }
             Target::Empty => {}
         }
         if self.shell.view == View::Home {
@@ -243,12 +283,11 @@ impl Subline {
         self.relayout();
     }
 
-    /// A pan can carry over several columns or workspaces: the overview is for going far.
-    fn shell_pan_end(&mut self, axis: Axis, touch: &ShellTouch) {
+    /// A pan can carry over several columns, workspaces or cells: the overview is for going far.
+    /// `along_now` and `velocity` are in the ribbon's own pixels.
+    fn shell_pan_end(&mut self, axis: Axis, along_now: f64, velocity: f64) {
         let config = &self.recognizer.config;
         let (decel, omega, fraction) = (config.projection_decel_s, config.spring_omega, config.commit_fraction);
-        let along_now = along(axis, touch.last - touch.start) / self.pan_zoom(axis, Instant::now());
-        let velocity = touch.velocity.velocity();
         let mut remaining = projected(along_now, velocity, decel);
         let towards = if remaining < 0.0 { 1 } else { -1 };
         loop {
@@ -263,10 +302,7 @@ impl Subline {
             if remaining.abs() < step * fraction {
                 break;
             }
-            match axis {
-                Axis::Horizontal => self.ribbon.focus_column(towards),
-                Axis::Vertical => self.ribbon.focus_workspace(towards),
-            };
+            self.ribbon.go(axis == Axis::Horizontal, towards);
             remaining -= step * -(towards as f64);
         }
         self.motion_mut(axis).release(velocity, Instant::now(), omega);
@@ -365,7 +401,9 @@ impl Subline {
         }
     }
 
-    /// The current row is where a swipe would land while one is held.
+    /// The current row is where a swipe would land while one is held. A grid's cells are listed
+    /// row by row, a gap between the grid's rows; a list too long for the screen goes on in
+    /// another column beside it.
     fn workspace_rows(&self) -> Vec<WorkspaceRow> {
         let Some(view) = self.view() else { return Vec::new() };
         let workspaces = self.ribbon.workspaces();
@@ -374,17 +412,33 @@ impl Subline {
         let text_w = titles.iter().map(|t| text_width(t)).max().unwrap_or(0);
         let width = (WS_PAD + WS_CLOSE_D + WS_TEXT_GAP + text_w + 2 * WS_PAD).clamp(WS_ROW_MIN_W, WS_ROW_MAX_W);
         let n = workspaces.len() as i32;
-        let height = n * WS_ROW_H + (n - 1).max(0) * WS_ROW_GAP;
+        let room = view.size.h - crate::strip::STRIP_H - 2 * (WS_ROW_H + 3 * WS_ROW_GAP);
+        let per_column = ((room + WS_ROW_GAP) / (WS_ROW_H + WS_ROW_GAP)).max(1);
+        let group = match self.ribbon.grid() {
+            Some((_, columns)) if n <= per_column => columns,
+            _ => usize::MAX,
+        };
+        let gaps = |i: usize| (i / group) as i32 * 2 * WS_ROW_GAP;
+        let shown = n.min(per_column);
+        let height = shown * WS_ROW_H + (shown - 1).max(0) * WS_ROW_GAP + gaps(workspaces.len().saturating_sub(1));
         let top = view.loc.y + crate::strip::STRIP_H + (view.size.h - crate::strip::STRIP_H - height) / 2;
-        let landing = self.drag.as_ref().filter(|d| d.axis == Axis::Vertical).map_or(0, |d| d.landing);
-        let current = self.ribbon.active_workspace().saturating_add_signed(landing).min(workspaces.len().saturating_sub(1));
+        let landing = match self.drag {
+            Some(drag) if self.ribbon.grid().is_some() => {
+                let (dx, dy) = if drag.axis == Axis::Horizontal { (drag.landing, 0) } else { (0, drag.landing) };
+                self.ribbon.cell_beside(dx, dy)
+            }
+            Some(drag) if drag.axis == Axis::Vertical => self.ribbon.active_workspace().checked_add_signed(drag.landing),
+            _ => None,
+        };
+        let current = landing.unwrap_or(self.ribbon.active_workspace()).min(workspaces.len().saturating_sub(1));
         workspaces
             .iter()
             .zip(titles)
             .enumerate()
             .map(|(i, (ws, title))| {
-                let y = top + i as i32 * (WS_ROW_H + WS_ROW_GAP);
-                let row = Rectangle::new((view.loc.x + WS_MARGIN, y).into(), (width, WS_ROW_H).into());
+                let (column, line) = (i as i32 / per_column, i as i32 % per_column);
+                let y = top + line * (WS_ROW_H + WS_ROW_GAP) + gaps(i);
+                let row = Rectangle::new((view.loc.x + WS_MARGIN + column * (width + WS_MARGIN), y).into(), (width, WS_ROW_H).into());
                 let close = Rectangle::new((row.loc.x + WS_PAD, y + (WS_ROW_H - WS_CLOSE_D) / 2).into(), (WS_CLOSE_D, WS_CLOSE_D).into()).to_f64();
                 let mut hit = around(close, self.mm(TARGET_MM));
                 hit.loc.x = hit.loc.x.max(view.loc.x as f64);
@@ -418,28 +472,66 @@ impl Subline {
     }
 
     fn tile_rect(&self, window: &Window) -> Option<Rectangle<f64, Logical>> {
-        let view = self.view()?;
         let geometry = self.space.element_geometry(window)?.to_f64();
+        Some(self.zoomed(geometry, self.cell_center(window, geometry), Instant::now()))
+    }
+
+    /// `rect` of the laid-out space as the camera shows it, moved apart with the cell whose
+    /// center is `anchor`.
+    fn zoomed(&self, rect: Rectangle<f64, Logical>, anchor: Point<f64, Logical>, now: Instant) -> Rectangle<f64, Logical> {
+        let Some(view) = self.view() else { return rect };
         let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
-        let now = Instant::now();
         let zoom = self.camera.zoom(now);
-        let spread = (geometry.loc.y + geometry.size.h / 2.0 - center.y) * (self.row_zoom(now) - zoom);
-        Some(Rectangle::new(center + (geometry.loc - center).upscale(zoom) + Point::from((0.0, spread)), geometry.size.upscale(zoom)))
+        Rectangle::new(center + (rect.loc - center).upscale(zoom) + self.spread_offset(anchor, now), rect.size.upscale(zoom))
+    }
+
+    /// The center of the cell (or column) a window is laid out in, in the space.
+    pub fn cell_center(&self, window: &Window, geometry: Rectangle<f64, Logical>) -> Point<f64, Logical> {
+        let cell = self.cells.iter().find(|(w, _)| w == window).map_or(geometry, |(_, c)| c.to_f64());
+        cell.loc + cell.size.downscale(2.0).to_point()
+    }
+
+    /// How far the spreading moves what is anchored at `anchor`.
+    pub fn spread_offset(&self, anchor: Point<f64, Logical>, now: Instant) -> Point<f64, Logical> {
+        let Some(view) = self.view() else { return Point::default() };
+        let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
+        let zoom = self.camera.zoom(now);
+        let (x, y) = self.spread_zoom(now);
+        Point::from(((anchor.x - center.x) * (x - zoom), (anchor.y - center.y) * (y - zoom)))
     }
 
     /// Zoomed out, workspaces sit further apart than the ribbon's gap to make room for the label
-    /// rows; in step with the zoom so that entering the overview stays one motion.
-    pub fn row_zoom(&self, now: Instant) -> f64 {
+    /// rows, and a grid's cells sideways too; in step with the zoom so that entering the
+    /// overview stays one motion. The zoom (horizontal, vertical) at which they are spaced.
+    fn spread_zoom(&self, now: Instant) -> (f64, f64) {
         let zoom = self.camera.zoom(now);
-        let spread = ((1.0 - zoom) / (1.0 - OVERVIEW_ZOOM)).max(0.0);
-        zoom + spread * self.mm(TARGET_MM) / self.extent(Axis::Vertical)
+        let spread = ((1.0 - zoom) / (1.0 - self.overview_zoom())).max(0.0);
+        let gap = spread * self.mm(TARGET_MM);
+        let x = if self.ribbon.grid().is_some() { zoom + gap / self.extent(Axis::Horizontal) } else { zoom };
+        (x, zoom + gap / self.extent(Axis::Vertical))
     }
 
     fn pan_zoom(&self, axis: Axis, now: Instant) -> f64 {
+        let (x, y) = self.spread_zoom(now);
         match axis {
-            Axis::Horizontal => self.camera.zoom(now),
-            Axis::Vertical => self.row_zoom(now),
+            Axis::Horizontal => x,
+            Axis::Vertical => y,
         }
+    }
+
+    /// The grid's empty cells as the overview shows them.
+    fn empty_cells(&self) -> Vec<(usize, Rectangle<f64, Logical>)> {
+        let now = Instant::now();
+        let workspaces = self.ribbon.workspaces();
+        self.grid_cells
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| workspaces.get(*i).is_some_and(|ws| ws.columns().is_empty()))
+            .map(|(i, cell)| {
+                let cell = cell.to_f64();
+                (i, self.zoomed(cell, cell.loc + cell.size.downscale(2.0).to_point(), now))
+            })
+            .collect()
     }
 
     fn tile_close(&self, tile: Rectangle<f64, Logical>) -> (Rectangle<f64, Logical>, Rectangle<f64, Logical>) {
@@ -456,13 +548,15 @@ impl Subline {
     fn overview_alpha(&self) -> f32 {
         let now = self.frame;
         let zoom = self.camera.zoom(now);
-        (((1.0 - zoom) / (1.0 - OVERVIEW_ZOOM)).clamp(0.0, 1.0) * self.camera.presence(now)) as f32
+        (((1.0 - zoom) / (1.0 - self.overview_zoom())).clamp(0.0, 1.0) * self.camera.presence(now)) as f32
     }
 
-    /// In over the first 10 mm of a workspace move, out over the last.
+    /// In over the first 10 mm of a workspace move, out over the last; a grid's cells move
+    /// sideways too.
     fn workspace_move_alpha(&self) -> f32 {
         let now = self.frame;
-        ((self.motion.1.value(now).abs() / self.mm(10.0)).min(1.0) * self.camera.presence(now)) as f32
+        let sideways = if self.ribbon.grid().is_some() { self.motion.0.value(now).abs() } else { 0.0 };
+        ((self.motion.1.value(now).abs().max(sideways) / self.mm(10.0)).min(1.0) * self.camera.presence(now)) as f32
     }
 
     pub fn overview_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
@@ -522,6 +616,15 @@ impl Subline {
             elements.extend(bg.element(renderer, row.loc, scale, alpha).map(ShellElement::Memory));
         }
         let zoom = self.camera.zoom(self.frame);
+        let fit_zoom = self.overview_zoom();
+        for (_, cell) in self.empty_cells() {
+            if !cell.overlaps(screen) {
+                continue;
+            }
+            let cell = cell.to_i32_round::<i32>();
+            let slot = self.paint.rounded(cell.size, CELL_RADIUS, EMPTY_CELL, scale);
+            elements.extend(slot.element(renderer, cell.loc, scale, alpha).map(ShellElement::Memory));
+        }
         for (window, tile) in self.overview_tiles() {
             if !tile.overlaps(screen) {
                 continue;
@@ -539,7 +642,7 @@ impl Subline {
             // camera moves.
             let info = ipc_window(&window);
             let title_x = LABEL_PAD + LABEL_ICON + LABEL_PAD / 2;
-            let room = (tile.size.w * OVERVIEW_ZOOM / zoom) as i32 - title_x - (LABEL_H - CLOSE_INSET);
+            let room = (tile.size.w * fit_zoom / zoom) as i32 - title_x - (LABEL_H - CLOSE_INSET);
             let text = info.title.or(info.app_id.clone()).unwrap_or_default();
             if room > TITLE_FONT as i32 && !text.is_empty() {
                 let title = self.paint.fit(&text, TITLE_FONT, room);
@@ -570,6 +673,13 @@ fn around(rect: Rectangle<f64, Logical>, side: f64) -> Rectangle<f64, Logical> {
     let size: Size<f64, Logical> = (rect.size.w.max(side), rect.size.h.max(side)).into();
     let center = rect.loc + rect.size.downscale(2.0).to_point();
     Rectangle::new(center - size.downscale(2.0).to_point(), size)
+}
+
+fn other(axis: Axis) -> Axis {
+    match axis {
+        Axis::Horizontal => Axis::Vertical,
+        Axis::Vertical => Axis::Horizontal,
+    }
 }
 
 fn along(axis: Axis, d: Point<f64, Logical>) -> f64 {

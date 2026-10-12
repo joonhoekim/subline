@@ -186,13 +186,6 @@ impl<W: PartialEq + Clone> Ribbon<W> {
         self.mode
     }
 
-    pub fn fixed(&self) -> Option<usize> {
-        match self.mode {
-            Mode::Fixed(count) => Some(count),
-            _ => None,
-        }
-    }
-
     /// Rows and columns, in grid mode.
     pub fn grid(&self) -> Option<(usize, usize)> {
         match self.mode {
@@ -340,6 +333,11 @@ impl<W: PartialEq + Clone> Ribbon<W> {
         ws.columns.insert(index, Column { window, width });
         ws.active = index;
         self.normalize();
+    }
+
+    /// A workspace's tiles within its cell, in order; none outside grid mode.
+    pub fn tile_rects(&self, ws: &Workspace<W>) -> Vec<Rect> {
+        ws.tiles.as_ref().map(|t| t.rects(self.cell_area())).unwrap_or_default()
     }
 
     /// In grid mode, the place within the current cell a new window would get.
