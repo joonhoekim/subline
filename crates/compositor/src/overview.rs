@@ -446,14 +446,18 @@ impl Subline {
             .collect()
     }
 
-    /// A button for each grid under the list's settings row, while there is more than one:
-    /// tapped it brings that grid here (or goes to the display showing it), and a tile let go on
-    /// it goes there.
+    /// A button for each grid while there is more than one, under the list's settings row (or,
+    /// without the list, at the bottom left beside the dock): tapped it brings that grid here
+    /// (or goes to the display showing it), and a tile let go on it goes there.
     pub(crate) fn grid_chips(&self) -> Vec<(usize, Rectangle<i32, Logical>)> {
-        let (Some(view), Some(settings)) = (self.view(), self.settings_row().filter(|_| self.grids.len() > 1)) else { return Vec::new() };
-        let y = (settings.loc.y + WS_ROW_H + 3 * WS_ROW_GAP).min(view.loc.y + view.size.h - WS_MARGIN - WS_ROW_H);
+        let Some(view) = self.view().filter(|_| self.shell.view == View::Overview && self.grids.len() > 1) else { return Vec::new() };
+        let bottom = view.loc.y + view.size.h;
+        let (x, y) = match self.settings_row() {
+            Some(settings) => (settings.loc.x, (settings.loc.y + WS_ROW_H + 3 * WS_ROW_GAP).min(bottom - WS_MARGIN - WS_ROW_H)),
+            None => (view.loc.x + WS_MARGIN, bottom - (crate::dock::DOCK_H + WS_ROW_H) / 2),
+        };
         (0..self.grids.len())
-            .map(|g| (g, Rectangle::new((settings.loc.x + g as i32 * (WS_ROW_H + WS_ROW_GAP), y).into(), (WS_ROW_H, WS_ROW_H).into())))
+            .map(|g| (g, Rectangle::new((x + g as i32 * (WS_ROW_H + WS_ROW_GAP), y).into(), (WS_ROW_H, WS_ROW_H).into())))
             .collect()
     }
 
