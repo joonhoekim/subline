@@ -12,13 +12,22 @@ pub struct Rect {
 }
 
 impl Rect {
+    pub fn side_by_side(&self, flip: bool) -> bool {
+        (self.w >= self.h) != flip
+    }
+
+    pub fn contains(&self, x: f64, y: f64) -> bool {
+        x >= self.x as f64 && x < (self.x + self.w) as f64 && y >= self.y as f64 && y < (self.y + self.h) as f64
+    }
+
     fn center(&self) -> (f64, f64) {
         (self.x as f64 + self.w as f64 / 2.0, self.y as f64 + self.h as f64 / 2.0)
     }
 
-    /// The two parts of a split with `ratio` for the first.
-    fn split(&self, ratio: f64) -> (Rect, Rect) {
-        if self.w >= self.h {
+    /// The two parts of a split with `ratio` for the first: side by side along the longer side,
+    /// or across it when `flip`.
+    fn split(&self, ratio: f64, flip: bool) -> (Rect, Rect) {
+        if self.side_by_side(flip) {
             let w = (self.w as f64 * ratio).round() as i32;
             (Rect { w, ..*self }, Rect { x: self.x + w, w: self.w - w, ..*self })
         } else {
@@ -47,9 +56,24 @@ impl Dir {
         }
     }
 
-    fn horizontal(self) -> bool {
+    pub fn horizontal(self) -> bool {
         matches!(self, Self::Left | Self::Right)
     }
+
+    /// Left or above what it is beside.
+    pub fn first(self) -> bool {
+        matches!(self, Self::Left | Self::Up)
+    }
+}
+
+/// The line between a split's two parts: its place among the splits (outer before inner, first
+/// part before second), the split's rectangle, which way the parts lie, and where the line is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Seam {
+    pub split: usize,
+    pub area: Rect,
+    pub side_by_side: bool,
+    pub at: i32,
 }
 
 /// A tree's form without its windows, leaves in order: what the session keeps.
@@ -57,14 +81,21 @@ impl Dir {
 #[serde(rename_all = "kebab-case")]
 pub enum Shape {
     Leaf,
-    Split { ratio: f64, first: Box<Shape>, second: Box<Shape> },
+    Split {
+        ratio: f64,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        flip: bool,
+        first: Box<Shape>,
+        second: Box<Shape>,
+    },
 }
 
-/// Leaves are numbered in order, first part before second.
+/// Leaves are numbered in order, first part before second. A flipped split lies across its
+/// rectangle's longer side instead of along it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Node<W> {
     Leaf(W),
-    Split { ratio: f64, first: Box<Node<W>>, second: Box<Node<W>> },
+    Split { ratio: f64, flip: bool, first: Box<Node<W>>, second: Box<Node<W>> },
 }
 
 /// The least share a split leaves either part.
@@ -101,19 +132,27 @@ impl<W> Node<W> {
 
     /// Leaf `index` shares its place with `window`, put second; returns the new leaf's index.
     pub fn split(self, index: usize, window: W) -> (Self, usize) {
-        let mut at = Some(index);
-        let mut window = Some(window);
-        let node = self.split_at(&mut at, &mut window);
-        (node, index + 1)
+        self.split_with(index, window, false, false)
     }
 
-    fn split_at(self, at: &mut Option<usize>, window: &mut Option<W>) -> Self {
+    /// Leaf `index` shares its place with `window`, put first if `before`, the split flipped if
+    /// `flip`; returns the new leaf's index.
+    pub fn split_with(self, index: usize, window: W, before: bool, flip: bool) -> (Self, usize) {
+        let mut at = Some(index);
+        let mut window = Some(window);
+        let node = self.split_at(&mut at, &mut window, before, flip);
+        (node, if before { index } else { index + 1 })
+    }
+
+    fn split_at(self, at: &mut Option<usize>, window: &mut Option<W>, before: bool, flip: bool) -> Self {
         match self {
             Self::Leaf(w) => match *at {
                 Some(0) => {
                     *at = None;
-                    let new = window.take().expect("split once");
-                    Self::Split { ratio: 0.5, first: Box::new(Self::Leaf(w)), second: Box::new(Self::Leaf(new)) }
+                    let new = Box::new(Self::Leaf(window.take().expect("split once")));
+                    let old = Box::new(Self::Leaf(w));
+                    let (first, second) = if before { (new, old) } else { (old, new) };
+                    Self::Split { ratio: 0.5, flip, first, second }
                 }
                 Some(n) => {
                     *at = Some(n - 1);
@@ -121,11 +160,82 @@ impl<W> Node<W> {
                 }
                 None => Self::Leaf(w),
             },
-            Self::Split { ratio, first, second } => {
-                let first = first.split_at(at, window);
-                let second = second.split_at(at, window);
-                Self::Split { ratio, first: Box::new(first), second: Box::new(second) }
+            Self::Split { ratio, flip: own, first, second } => {
+                let first = first.split_at(at, window, before, flip);
+                let second = second.split_at(at, window, before, flip);
+                Self::Split { ratio, flip: own, first: Box::new(first), second: Box::new(second) }
             }
+        }
+    }
+
+    pub fn leaf_mut(&mut self, index: usize) -> Option<&mut W> {
+        let mut leaves = Vec::new();
+        self.leaves_mut(&mut leaves);
+        leaves.into_iter().nth(index)
+    }
+
+    pub fn map<V>(self, f: &mut impl FnMut(W) -> V) -> Node<V> {
+        match self {
+            Self::Leaf(w) => Node::Leaf(f(w)),
+            Self::Split { ratio, flip, first, second } => Node::Split { ratio, flip, first: Box::new(first.map(f)), second: Box::new(second.map(f)) },
+        }
+    }
+
+    /// Every split's line within `area`.
+    pub fn seams(&self, area: Rect) -> Vec<Seam> {
+        let mut out = Vec::new();
+        self.seams_into(area, &mut out);
+        out
+    }
+
+    fn seams_into(&self, area: Rect, out: &mut Vec<Seam>) {
+        let Self::Split { ratio, flip, first, second } = self else { return };
+        let (a, b) = area.split(*ratio, *flip);
+        let side_by_side = area.side_by_side(*flip);
+        out.push(Seam { split: out.len(), area, side_by_side, at: if side_by_side { b.x } else { b.y } });
+        first.seams_into(a, out);
+        second.seams_into(b, out);
+    }
+
+    /// Split `index`'s node, numbered as `seams` numbers them.
+    fn split_node(&mut self, index: usize) -> Option<&mut Self> {
+        let mut at = index;
+        self.split_node_at(&mut at)
+    }
+
+    fn split_node_at(&mut self, at: &mut usize) -> Option<&mut Self> {
+        if matches!(self, Self::Leaf(_)) {
+            return None;
+        }
+        if *at == 0 {
+            return Some(self);
+        }
+        *at -= 1;
+        let Self::Split { first, second, .. } = self else { return None };
+        match first.split_node_at(at) {
+            Some(found) => Some(found),
+            None => second.split_node_at(at),
+        }
+    }
+
+    /// Split `index`'s share for its first part.
+    pub fn ratio(&mut self, index: usize) -> Option<f64> {
+        match self.split_node(index)? {
+            Self::Split { ratio, .. } => Some(*ratio),
+            Self::Leaf(_) => None,
+        }
+    }
+
+    /// Gives split `index`'s first part `ratio`, kept within MIN_SHARE of either end.
+    pub fn set_ratio(&mut self, index: usize, ratio: f64) -> bool {
+        match self.split_node(index) {
+            Some(Self::Split { ratio: r, .. }) => {
+                let ratio = ratio.clamp(MIN_SHARE, 1.0 - MIN_SHARE);
+                let changed = (ratio - *r).abs() > 1e-9;
+                *r = ratio;
+                changed
+            }
+            _ => false,
         }
     }
 
@@ -154,12 +264,12 @@ impl<W> Node<W> {
                 }
                 None => Some(Self::Leaf(w)),
             },
-            Self::Split { ratio, first, second } => {
+            Self::Split { ratio, flip, first, second } => {
                 let first = first.remove_at(at, taken, first_part);
                 let second = second.remove_at(at, taken, first_part);
                 // Only the removed leaf itself comes back as nothing, so this is its parent.
                 match (first, second) {
-                    (Some(a), Some(b)) => Some(Self::Split { ratio, first: Box::new(a), second: Box::new(b) }),
+                    (Some(a), Some(b)) => Some(Self::Split { ratio, flip, first: Box::new(a), second: Box::new(b) }),
                     (Some(a), None) => {
                         *first_part = false;
                         Some(a)
@@ -184,8 +294,8 @@ impl<W> Node<W> {
     fn rects_into(&self, area: Rect, out: &mut Vec<Rect>) {
         match self {
             Self::Leaf(_) => out.push(area),
-            Self::Split { ratio, first, second } => {
-                let (a, b) = area.split(*ratio);
+            Self::Split { ratio, flip, first, second } => {
+                let (a, b) = area.split(*ratio, *flip);
                 first.rects_into(a, out);
                 second.rects_into(b, out);
             }
@@ -210,7 +320,7 @@ impl<W> Node<W> {
     }
 
     fn share_at(&self, at: &mut usize) -> Option<(f64, bool)> {
-        let Self::Split { ratio, first, second } = self else { return None };
+        let Self::Split { ratio, first, second, .. } = self else { return None };
         for (part, is_first) in [(first, true), (second, false)] {
             match part.as_ref() {
                 Self::Leaf(_) if *at == 0 => return Some((*ratio, is_first)),
@@ -235,7 +345,7 @@ impl<W> Node<W> {
     }
 
     fn set_share_at(&mut self, at: &mut usize, share: f64) -> bool {
-        let Self::Split { ratio, first, second } = self else { return false };
+        let Self::Split { ratio, first, second, .. } = self else { return false };
         for is_first in [true, false] {
             let part = if is_first { first.as_mut() } else { second.as_mut() };
             match part {
@@ -261,7 +371,7 @@ impl<W> Node<W> {
     pub fn shape(&self) -> Shape {
         match self {
             Self::Leaf(_) => Shape::Leaf,
-            Self::Split { ratio, first, second } => Shape::Split { ratio: *ratio, first: Box::new(first.shape()), second: Box::new(second.shape()) },
+            Self::Split { ratio, flip, first, second } => Shape::Split { ratio: *ratio, flip: *flip, first: Box::new(first.shape()), second: Box::new(second.shape()) },
         }
     }
 
@@ -270,11 +380,11 @@ impl<W> Node<W> {
     pub fn from_shape(shape: &Shape, windows: &mut impl Iterator<Item = Option<W>>) -> Option<Self> {
         match shape {
             Shape::Leaf => windows.next().flatten().map(Self::Leaf),
-            Shape::Split { ratio, first, second } => {
+            Shape::Split { ratio, flip, first, second } => {
                 let first = Self::from_shape(first, windows);
                 let second = Self::from_shape(second, windows);
                 match (first, second) {
-                    (Some(a), Some(b)) => Some(Self::Split { ratio: ratio.clamp(MIN_SHARE, 1.0 - MIN_SHARE), first: Box::new(a), second: Box::new(b) }),
+                    (Some(a), Some(b)) => Some(Self::Split { ratio: ratio.clamp(MIN_SHARE, 1.0 - MIN_SHARE), flip: *flip, first: Box::new(a), second: Box::new(b) }),
                     (a, b) => a.or(b),
                 }
             }
@@ -409,6 +519,39 @@ mod tests {
         node.set_share(1, 0.99);
         assert!((node.share(1).unwrap() - (1.0 - MIN_SHARE)).abs() < 1e-9);
         assert_eq!(Node::Leaf(1).share(0), None);
+    }
+
+    #[test]
+    fn seams_and_their_ratios() {
+        let mut node = tree(3);
+        let seams = node.seams(AREA);
+        assert_eq!(seams.len(), 2);
+        assert_eq!((seams[0].split, seams[0].side_by_side, seams[0].at), (0, true, 600));
+        assert_eq!((seams[1].split, seams[1].side_by_side, seams[1].at, seams[1].area), (1, false, 400, Rect { x: 600, y: 0, w: 600, h: 800 }));
+        assert!(node.set_ratio(0, 0.25));
+        assert_eq!(node.ratio(0), Some(0.25));
+        assert_eq!(node.seams(AREA)[1].area.x, 300, "the inner split moves with the outer line");
+        node.set_ratio(1, 0.95);
+        assert!((node.ratio(1).unwrap() - (1.0 - MIN_SHARE)).abs() < 1e-9);
+        assert_eq!(node.ratio(2), None);
+    }
+
+    #[test]
+    fn putting_a_window_on_a_side_of_a_tile() {
+        let (node, index) = Node::Leaf(1).split_with(0, 2, true, true);
+        assert_eq!((node.leaves(), index), (vec![&2, &1], 0));
+        assert_eq!(node.rects(AREA), [Rect { x: 0, y: 0, w: 1200, h: 400 }, Rect { x: 0, y: 400, w: 1200, h: 400 }], "flipped: across the longer side");
+        let shape = node.shape();
+        let back = Node::from_shape(&shape, &mut [Some(2), Some(1)].into_iter()).unwrap();
+        assert_eq!(back, node, "the flip is kept");
+        let turned = node.rects(Rect { x: 0, y: 0, w: 800, h: 1200 });
+        assert_eq!(turned[0].w, 400, "and turns with the screen");
+        let (node, index) = node.split_with(1, 3, false, false);
+        assert_eq!((node.leaves(), index), (vec![&2, &1, &3], 2));
+        assert_eq!(node.clone().map(&mut |w| w * 10).leaves(), [&20, &10, &30]);
+        let mut node = node;
+        *node.leaf_mut(2).unwrap() = 9;
+        assert_eq!(node.leaves(), [&2, &1, &9]);
     }
 
     #[test]
