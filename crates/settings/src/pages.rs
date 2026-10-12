@@ -133,7 +133,14 @@ pub static PAGES: &[Page] = &[
     },
     Page { id: "wifi", title: "Wi-Fi", icon: "network-wireless-symbolic", words: "와이파이 무선 네트워크 인터넷", groups: &[], extra: Extra::Wifi },
     Page { id: "bluetooth", title: "블루투스", icon: "bluetooth-symbolic", words: "bluetooth 기기 짝 페어링 키보드 이어폰", groups: &[], extra: Extra::Bluetooth },
-    Page { id: "sound", title: "사운드", icon: "audio-speakers-symbolic", words: "소리 음량 볼륨 스피커 마이크 출력 입력 음소거 이어폰", groups: &[], extra: Extra::Sound },
+    Page {
+        id: "sound",
+        title: "사운드",
+        icon: "audio-speakers-symbolic",
+        words: "소리 음량 볼륨 스피커 마이크 출력 입력 음소거 이어폰 효과음 피드백",
+        groups: &[Group { title: "효과음", keys: &["sound.volume_feedback"] }],
+        extra: Extra::Sound,
+    },
     Page {
         id: "power",
         title: "전원",

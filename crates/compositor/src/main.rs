@@ -36,6 +36,7 @@ mod screens;
 mod session;
 mod settings;
 mod shell;
+mod sound;
 mod strip;
 mod text;
 mod text_input;

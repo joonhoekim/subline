@@ -155,6 +155,13 @@ impl Subline {
                 self.pointer_button(0x110, state, time);
                 Ok(Response::Handled)
             }
+            Request::DeviceKey { code } => {
+                if !self.device_key(code, true) {
+                    return Err(format!("{code} is no device button"));
+                }
+                self.device_key(code, false);
+                Ok(Response::Handled)
+            }
             Request::Replay { path } => {
                 let trace = subline_gesture::Trace::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
                 for timed in trace.events {

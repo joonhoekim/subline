@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use smithay::{
     backend::renderer::{ImportAll, ImportMem, Renderer},
+    reexports::calloop::timer::{TimeoutAction, Timer},
     utils::{Logical, Point, Rectangle},
 };
 
@@ -12,6 +13,8 @@ use crate::{render::ShellElement, state::Subline, strip::STRIP_H, system::System
 const SHOWN: Duration = Duration::from_millis(1500);
 const FADE: f64 = 0.3;
 const STEP: f64 = 0.05;
+/// Presses closer together than this sound once, after the last.
+const FEEDBACK_QUIET: Duration = Duration::from_millis(150);
 const W: i32 = 280;
 const H: i32 = 52;
 const ICON: i32 = 24;
@@ -24,6 +27,8 @@ const WHITE: [u8; 4] = [235, 235, 235, 255];
 #[derive(Default)]
 pub struct Osd {
     until: Option<Instant>,
+    /// The last volume key press, which sounds once no other follows it.
+    pressed: Option<Instant>,
 }
 
 impl Subline {
@@ -38,6 +43,14 @@ impl Subline {
                 let step = if code == 115 { STEP } else { -STEP };
                 system.volume = system.volume.map(|v| (v + step).clamp(0.0, 1.0));
                 self.cc_command(SystemCommand::VolumeStep(step));
+                let at = Instant::now();
+                self.osd.pressed = Some(at);
+                let _ = self.loop_handle.insert_source(Timer::from_duration(FEEDBACK_QUIET), move |_, _, state| {
+                    if state.osd.pressed == Some(at) {
+                        state.volume_feedback();
+                    }
+                    TimeoutAction::Drop
+                });
             }
         }
         let until = Instant::now() + SHOWN;

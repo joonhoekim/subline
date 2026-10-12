@@ -45,6 +45,9 @@ pub enum Request {
     PointerMotion { dx: f64, dy: f64 },
     /// The left button pressed or let go, as a mouse does.
     PointerButton { pressed: bool },
+    /// One of the device's own buttons (evdev `code`: volume up 115, down 114, mute 113) pressed
+    /// and let go, as the hardware does.
+    DeviceKey { code: u32 },
 }
 
 /// Frame timing: recording costs nothing until `on`.

@@ -128,22 +128,8 @@ impl Subline {
 
     fn on_key<I: InputBackend>(&mut self, event: I::KeyboardKeyEvent) {
         let pressed = event.state() == KeyState::Pressed;
-        // The device's own buttons are the system's, never an app's.
-        match event.key_code().raw().saturating_sub(8) {
-            KEY_POWER => {
-                if pressed {
-                    let off = self.power.display_off;
-                    self.set_display(off);
-                }
-                return;
-            }
-            KEY_VOLUMEUP | KEY_VOLUMEDOWN | KEY_MUTE => {
-                if pressed && !self.power.display_off {
-                    self.volume_key(event.key_code().raw() - 8);
-                }
-                return;
-            }
-            _ => {}
+        if self.device_key(event.key_code().raw().saturating_sub(8), pressed) {
+            return;
         }
         if self.power.display_off {
             if pressed {
@@ -152,6 +138,26 @@ impl Subline {
             return;
         }
         self.key_input(event.key_code(), event.state(), event.time(), true);
+    }
+
+    /// The device's own buttons (power, volume) are the system's, never an app's: whether `code`
+    /// (evdev) is one.
+    pub fn device_key(&mut self, code: u32, pressed: bool) -> bool {
+        match code {
+            KEY_POWER => {
+                if pressed {
+                    let off = self.power.display_off;
+                    self.set_display(off);
+                }
+            }
+            KEY_VOLUMEUP | KEY_VOLUMEDOWN | KEY_MUTE => {
+                if pressed && !self.power.display_off {
+                    self.volume_key(code);
+                }
+            }
+            _ => return false,
+        }
+        true
     }
 
     /// Shell shortcuts first, then Hangul composition (physical keys, `compose`), the rest to the app.

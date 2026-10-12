@@ -63,6 +63,8 @@ pub enum SystemCommand {
     Volume(f64),
     VolumeStep(f64),
     ToggleMute,
+    /// A theme sound, after what came before (a volume set) is done.
+    Sound(&'static str),
     Media(&'static str),
     Reboot,
     PowerOff,
@@ -173,6 +175,10 @@ impl Services {
             }
             SystemCommand::ToggleMute => run("wpctl", &["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]),
             SystemCommand::Volume(v) => run("wpctl", &["set-volume", "@DEFAULT_AUDIO_SINK@", &format!("{:.2}", v.clamp(0.0, 1.0))]),
+            SystemCommand::Sound(name) => {
+                crate::sound::play(name);
+                Ok(())
+            }
             SystemCommand::Media(method) => match (&self.player, &self.session) {
                 (Some(player), Some(conn)) => Proxy::new(conn, player.as_str(), "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player")
                     .and_then(|p| p.call_method(method, &()))

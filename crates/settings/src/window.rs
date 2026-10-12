@@ -37,7 +37,7 @@ fn body(extra_page: &crate::pages::Page, ui: &Ui, file: &Shared, rows: &mut Hash
         Extra::Workspaces => workspaces::page(file, rows),
         Extra::Wifi => wifi::page(ui),
         Extra::Bluetooth => bluetooth::page(ui),
-        Extra::Sound => sound::page(),
+        Extra::Sound => sound::page(file, rows),
         Extra::DateTime => datetime::page(ui),
         Extra::Power => power::page(ui, file, rows),
         Extra::Apps => apps::page(ui),

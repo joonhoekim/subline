@@ -109,6 +109,7 @@ pub static KNOBS: &[Knob] = &[
     gesture("gestures.four.pinch_out", "네 손가락 벌리기", "none", "네 손가락을 벌릴 때. 지금 할 수 없는 동작이면 세 손가락과 같다"),
     flag("haptics.enabled", "제스처 진동", true, "제스처 단계 경계의 진동"),
     flag("haptics.keys", "키 진동", true, "화상 키보드 키를 누를 때의 진동"),
+    flag("sound.volume_feedback", "음량 바꿀 때 소리", true, "control center의 음량 슬라이더에서 손을 떼거나 음량 키를 누를 때 새 음량으로 짧은 소리를 낸다(테마의 audio-volume-change)"),
     Knob {
         key: "display.rotation_animation",
         title: "회전 애니메이션",

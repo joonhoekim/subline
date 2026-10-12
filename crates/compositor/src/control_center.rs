@@ -63,6 +63,7 @@ const LONG_PRESS: Duration = Duration::from_millis(500);
 const TOGGLES: [&str; 6] = ["Wi-Fi", "블루투스", "회전 잠금", "화상 키보드", "방해 금지", "절전"];
 const KEYBOARD: usize = 3;
 const SLIDERS: [&str; 2] = ["밝기", "음량"];
+const VOLUME: usize = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Hit {
@@ -147,6 +148,17 @@ impl Subline {
     fn system(&self, command: SystemCommand) {
         if let Some(link) = &self.cc.link {
             link.send(command);
+        }
+    }
+
+    /// The theme's volume sound at the volume just set, once that is set.
+    pub fn volume_feedback(&self) {
+        if !self.settings.flag("sound.volume_feedback") {
+            return;
+        }
+        match &self.cc.link {
+            Some(link) => link.send(SystemCommand::Sound(crate::sound::VOLUME_CHANGE)),
+            None => crate::sound::play(crate::sound::VOLUME_CHANGE),
         }
     }
 
@@ -395,7 +407,13 @@ impl Subline {
     }
 
     pub fn cc_up(&mut self, start: Point<f64, Logical>, tap: bool) -> bool {
-        if self.cc.slider.take().is_some() || self.cc.hold.take().is_some() {
+        if let Some((index, _)) = self.cc.slider.take() {
+            if index == VOLUME {
+                self.volume_feedback();
+            }
+            return true;
+        }
+        if self.cc.hold.take().is_some() {
             return true;
         }
         if !tap {
