@@ -55,6 +55,17 @@ fn bounds(shot: &common::Shot, color: [u8; 3]) -> Option<(usize, usize, usize, u
 }
 
 #[test]
+fn the_default_workspace_action_goes_to_the_middle_cell() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let _a = open(&compositor, "test.a", RED.0);
+    compositor.send(Request::Workspace(9));
+    assert_eq!(at(&compositor), (8, View::Home));
+    compositor.action(Action::FocusDefaultWorkspace);
+    assert_eq!(at(&compositor), (4, View::Ribbon), "the middle of three by three");
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
+}
+
+#[test]
 fn a_login_starts_on_the_middle_cell_and_windows_split_it() {
     let compositor = Compositor::start_rotated("1520x952", 0);
     let state = compositor.state();

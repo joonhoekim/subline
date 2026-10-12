@@ -50,6 +50,7 @@ pub static GESTURE_ACTIONS: &[&str] = &[
     "focus-column-right",
     "focus-workspace-up",
     "focus-workspace-down",
+    "focus-default-workspace",
     "overview",
     "home",
     "control-center",
@@ -121,6 +122,7 @@ pub static KNOBS: &[Knob] = &[
         about: "고정·격자 방식에서 로그인할 때 어디서 시작할지: default(기본 워크스페이스), last(마지막에 있던 워크스페이스). 창 배치는 어느 쪽이든 '다시 열기'를 따른다",
     },
     number("overview.zoom", "오버뷰 크기", 0.5, 0.2, 0.99, "배", "오버뷰에서 창과 칸을 보는 크기. 작을수록 멀리서 더 많이 본다. 격자에서 오버뷰를 한 번 더 부르면 격자 전체를 보는 한눈에 보기가 된다"),
+    flag("overview.esc", "Esc로 오버뷰 나가기", false, "Esc로 한눈에 보기에서 오버뷰로, 오버뷰에서 포커스된 창(칸)으로 돌아간다. 끄면 오버뷰에서도 Esc는 앱으로 간다"),
     flag("session.restore", "다시 열기", true, "다음 로그인 때 열려 있던 앱을 다시 열고 워크스페이스·순서·폭을 돌려준다"),
     flag("hints.handle", "하단 핸들", true, "하단 핸들을 그린다. 꺼도 하단 엣지 제스처는 동작한다"),
     flag("hints.keyboard", "키보드 힌트", true, "우측 엣지의 키보드 힌트를 그린다"),
@@ -778,6 +780,7 @@ mod tests {
     #[test]
     fn the_overview_zoom_stays_in_its_range() {
         assert_eq!(Settings::default().number("overview.zoom"), 0.5);
+        assert!(!Settings::default().flag("overview.esc"), "Esc goes to the app unless asked");
         let (s, warnings) = Settings::parse("[overview]\nzoom = 0.3\n");
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(s.number("overview.zoom"), 0.3);

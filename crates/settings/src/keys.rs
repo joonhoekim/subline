@@ -21,6 +21,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("focus-column-right", "오른쪽 창으로"),
     ("focus-workspace-up", "위 워크스페이스로"),
     ("focus-workspace-down", "아래 워크스페이스로"),
+    ("focus-default-workspace", "기본 워크스페이스·칸으로"),
     ("move-column-left", "창을 왼쪽으로 옮기기"),
     ("move-column-right", "창을 오른쪽으로 옮기기"),
     ("move-column-to-workspace-up", "창을 위 워크스페이스로 옮기기"),

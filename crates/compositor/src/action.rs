@@ -5,6 +5,8 @@ use smithay::input::keyboard::{Keysym, ModifiersState, xkb};
 
 pub use subline_ipc::Action;
 
+use subline_ipc::View;
+
 use crate::state::Subline;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,6 +21,8 @@ pub enum Bound {
     Spawn(String),
     /// 1-based, as on the keys.
     Workspace(usize),
+    /// Esc in the overview: one level back towards the ribbon.
+    OverviewBack,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,6 +101,7 @@ const IJKL: &[(&str, &str)] = &[
     ("Mod+KP_Add", "widen-column"),
     ("Mod+Return", "spawn:x-terminal-emulator"),
     ("Mod+E", "spawn:xdg-open ~"),
+    ("Mod+H", "focus-default-workspace"),
     ("Mod+Space", "home"),
     ("Mod+D", "home"),
     ("Mod+O", "overview"),
@@ -193,6 +198,7 @@ impl Subline {
                     self.relayout();
                 }
             }
+            Bound::OverviewBack => self.set_view(if self.shell.whole { View::Overview } else { View::Ribbon }),
         }
     }
 
@@ -203,6 +209,7 @@ impl Subline {
             Action::FocusColumnRight => self.ribbon.focus_column(1),
             Action::FocusWorkspaceUp => self.ribbon.focus_workspace(-1),
             Action::FocusWorkspaceDown => self.ribbon.focus_workspace(1),
+            Action::FocusDefaultWorkspace => self.ribbon.focus_workspace_at(self.default_workspace()),
             Action::MoveColumnLeft => self.ribbon.move_column(-1),
             Action::MoveColumnRight => self.ribbon.move_column(1),
             Action::MoveColumnToWorkspaceUp => self.ribbon.move_column_to_workspace(-1),
@@ -283,5 +290,8 @@ mod tests {
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::minus), Some(Bound::Action(Action::NarrowColumn)));
         assert_eq!(find(&b, s, mods(true, false, true), Keysym::equal), Some(Bound::Action(Action::WidenColumn)), "Mod+Plus");
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::u), None);
+        assert_eq!(find(&b, s, mods(true, false, false), Keysym::h), Some(Bound::Action(Action::FocusDefaultWorkspace)));
+        let (b, _) = bindings("default", &[]);
+        assert_eq!(find(&b, s, mods(true, false, false), Keysym::h), Some(Bound::Action(Action::Home)));
     }
 }

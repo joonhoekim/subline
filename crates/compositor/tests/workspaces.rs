@@ -71,6 +71,19 @@ fn a_login_opens_the_default_workspace_and_numbers_go_straight_there() {
 }
 
 #[test]
+fn the_default_workspace_action_goes_back_to_it() {
+    let config = format!("{}count = 4\ndefault = 3\n", common::FIXED);
+    let compositor = Compositor::start_configured("1520x952", 0, &config);
+    let _a = open(&compositor, "test.a");
+    go(&compositor, 1);
+    assert_eq!(at(&compositor), (0, View::Home));
+    compositor.action(Action::FocusDefaultWorkspace);
+    assert_eq!(at(&compositor), (2, View::Ribbon), "the third, with its window");
+    compositor.action(Action::FocusDefaultWorkspace);
+    assert_eq!(at(&compositor), (2, View::Ribbon), "already there");
+}
+
+#[test]
 fn three_finger_swipes_stop_at_the_first_and_last_workspaces() {
     // The traces were held with the bottom port up.
     let compositor = Compositor::start_fixed("1520x952", 90);

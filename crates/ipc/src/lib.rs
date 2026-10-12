@@ -50,6 +50,8 @@ pub enum Action {
     FocusColumnRight,
     FocusWorkspaceUp,
     FocusWorkspaceDown,
+    /// The workspace a login opens; in grid mode its cell.
+    FocusDefaultWorkspace,
     CycleColumnWidth,
     WidenColumn,
     NarrowColumn,

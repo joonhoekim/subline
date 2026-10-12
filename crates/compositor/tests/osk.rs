@@ -8,6 +8,7 @@ use common::{
     keys::{at, cell, letter},
     wait_for,
 };
+use subline_ipc::{Action, View};
 
 const BACKSPACE: (usize, f64) = (0, 14.0);
 const SPACE: (usize, f64) = (4, 7.75);
@@ -359,4 +360,51 @@ fn the_keyboard_tile_opens_a_menu_to_follow_the_physical_keyboard() {
     compositor.tap(CHEVRON);
     compositor.wait_still();
     assert!(near(compositor.screenshot().pixel(probe), PILL_OFF));
+}
+
+const ESC: u32 = 1;
+
+/// A typing window in the grid's middle cell, zoomed out to the whole grid, with the keyboard
+/// called up by hand so its Esc can be pressed there.
+fn in_the_whole_grid(config: &str) -> (Compositor, TestWindow) {
+    let compositor = Compositor::start_configured("952x1520", 0, config);
+    let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
+    wait_for("keyboard up", || compositor.state().osk.then_some(()));
+    compositor.action(Action::Overview);
+    compositor.action(Action::Overview);
+    compositor.action(Action::ToggleKeyboard);
+    wait_for("keyboard up", || compositor.state().osk.then_some(()));
+    compositor.wait_still();
+    let state = compositor.state();
+    assert_eq!((state.view, state.whole), (View::Overview, true));
+    (compositor, w)
+}
+
+fn level(compositor: &Compositor) -> (View, bool) {
+    let state = compositor.state();
+    (state.view, state.whole)
+}
+
+#[test]
+fn esc_steps_out_of_the_overview_when_set() {
+    let (compositor, w) = in_the_whole_grid("version = 1\n[overview]\nesc = true\n");
+    compositor.tap(at(0, 0.5));
+    wait_for("the overview", || (level(&compositor) == (View::Overview, false)).then_some(()));
+    compositor.wait_still();
+    compositor.tap(at(0, 0.5));
+    wait_for("the ribbon", || (level(&compositor) == (View::Ribbon, false)).then_some(()));
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.typing"));
+    assert!(!w.text.keys.lock().unwrap().iter().any(|&(k, _)| k == ESC), "the shell kept both");
+
+    compositor.wait_still();
+    compositor.tap(at(0, 0.5));
+    wait_for("Esc on the ribbon to the app", || (*w.text.keys.lock().unwrap() == [(ESC, true), (ESC, false)]).then_some(()));
+}
+
+#[test]
+fn esc_goes_to_the_app_in_the_overview_by_default() {
+    let (compositor, w) = in_the_whole_grid("version = 1\n");
+    compositor.tap(at(0, 0.5));
+    wait_for("Esc to the app", || (*w.text.keys.lock().unwrap() == [(ESC, true), (ESC, false)]).then_some(()));
+    assert_eq!(level(&compositor), (View::Overview, true), "still the whole grid");
 }

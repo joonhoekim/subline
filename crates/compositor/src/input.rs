@@ -17,7 +17,7 @@ use subline_gesture::{Output, TouchEvent};
 use subline_ipc::View;
 
 use crate::{
-    action::{ModKey, lookup},
+    action::{Bound, ModKey, lookup},
     state::Subline,
 };
 
@@ -226,6 +226,14 @@ impl Subline {
                     Some(bound) => {
                         state.keys.suppressed.push(code);
                         FilterResult::Intercept(Some(bound))
+                    }
+                    None if sym == Keysym::Escape
+                        && !(mods.ctrl || mods.alt || mods.logo || mods.shift)
+                        && state.shell.view == View::Overview
+                        && state.settings.flag("overview.esc") =>
+                    {
+                        state.keys.suppressed.push(code);
+                        FilterResult::Intercept(Some(Bound::OverviewBack))
                     }
                     None if compose && pressed && state.home_type_to_search(code.saturating_sub(8), mods, sym) => {
                         state.field_key(code.saturating_sub(8), mods, sym);
