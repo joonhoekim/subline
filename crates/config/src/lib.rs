@@ -129,10 +129,9 @@ pub static KNOBS: &[Knob] = &[
         unit: "",
         about: "grid(격자): 화면 크기의 칸이 줄과 칸으로 놓이고, 한 칸의 창들은 칸을 반씩 나눠 쓴다. 빈 칸은 홈을 보인다. fixed(고정): 정한 수의 리본이 위아래로 늘 있고 비어도 남는다. 빈 워크스페이스는 홈을 보인다. dynamic(아래로 쌓기): 창을 놓으면 아래에 새 워크스페이스가 생기고 비면 사라진다",
     },
-    number("workspaces.count", "워크스페이스 수", 3.0, 1.0, 9.0, "개", "고정 방식에서 늘 있는 워크스페이스 수, 격자 방식에서는 줄 수. 줄이면 없어지는 워크스페이스의 창은 마지막 워크스페이스로, 격자에서는 가장 가까운 칸으로 간다"),
-    number("workspaces.columns", "칸 수", 3.0, 1.0, 9.0, "개", "격자 방식에서 한 줄의 칸 수. 줄이면 없어지는 칸의 창은 가장 가까운 칸으로 간다"),
-    number("workspaces.default", "기본 워크스페이스", 2.0, 1.0, 9.0, "번째", "로그인할 때 여는 워크스페이스, 격자 방식에서는 그 줄. 수보다 크면 마지막 것이다"),
-    number("workspaces.default_column", "기본 칸", 2.0, 1.0, 9.0, "번째", "격자 방식에서 로그인할 때 여는 칸. 칸 수보다 크면 마지막 칸이다"),
+    number("workspaces.count", "워크스페이스 수", 3.0, 1.0, 9.0, "개", "고정 방식에서 늘 있는 워크스페이스 수, 격자 방식에서는 줄 수(홀수만, 짝수는 하나 큰 홀수로 읽는다). 줄이면 없어지는 워크스페이스의 창은 마지막 워크스페이스로, 격자에서는 가장 가까운 칸으로 간다"),
+    number("workspaces.columns", "칸 수", 3.0, 1.0, 9.0, "개", "격자 방식에서 한 줄의 칸 수(홀수만, 짝수는 하나 큰 홀수로 읽는다). 줄이면 없어지는 칸의 창은 가장 가까운 칸으로 간다"),
+    number("workspaces.default", "기본 워크스페이스", 2.0, 1.0, 9.0, "번째", "고정 방식에서 로그인할 때 여는 워크스페이스. 수보다 크면 마지막 것이다. 격자 방식은 늘 가운데 칸에서 시작한다"),
     Knob {
         key: "workspaces.start",
         title: "시작 워크스페이스",
@@ -336,6 +335,15 @@ impl Settings {
                     continue;
                 }
                 settings.read_knob(key, value, &mut warnings);
+            }
+        }
+        if settings.choice("workspaces.mode") == "grid" {
+            for key in ["workspaces.count", "workspaces.columns"] {
+                let n = settings.number(key).round();
+                if n % 2.0 == 0.0 {
+                    warnings.push(format!("{key}: 격자의 줄과 칸은 홀수라 {n} 대신 {}로 읽습니다", n + 1.0));
+                    settings.values.insert(key, Value::Number(n + 1.0));
+                }
             }
         }
         (settings, warnings)
@@ -972,7 +980,6 @@ mod tests {
         assert_eq!(s.number("workspaces.count"), 3.0);
         assert_eq!(s.number("workspaces.columns"), 3.0);
         assert_eq!(s.number("workspaces.default"), 2.0);
-        assert_eq!(s.number("workspaces.default_column"), 2.0);
         assert_eq!(s.choice("workspaces.start"), "default");
         let text = "version = 1\n\n[workspaces]\nnames = [\"메일\"]\nmode = \"dynamic\"\ncount = 12\n";
         let (s, warnings) = Settings::parse(text);
@@ -987,6 +994,11 @@ mod tests {
         assert_eq!(out, "version = 1\n\n[workspaces]\ncount = 5\n", "the knobs stay without names");
         let out = edit(&out, "workspaces.count", None).unwrap();
         assert_eq!(out, "version = 1\n");
+        let (s, warnings) = Settings::parse("[workspaces]\ncount = 4\ncolumns = 8\n");
+        assert_eq!((s.number("workspaces.count"), s.number("workspaces.columns"), warnings.len()), (5.0, 9.0, 2), "a grid is odd: even rounds up");
+        let (s, warnings) = Settings::parse("[workspaces]\nmode = \"fixed\"\ncount = 4\ncolumns = 2\n");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(s.number("workspaces.count"), 4.0, "a fixed count is free");
         let out = reset_knobs("[workspaces]\nnames = [\"메일\"]\nstart = \"last\"\n").unwrap();
         assert_eq!(Settings::parse(&out).0.workspace_names, ["메일"]);
         assert!(!out.contains("start"), "{out}");

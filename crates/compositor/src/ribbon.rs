@@ -1122,16 +1122,15 @@ mod tests {
             r.add_window(w, ColumnWidth::Full);
         }
         r.focus_window(&4);
-        r.set_mode(Mode::Grid { rows: 2, columns: 2 });
-        assert_eq!(r.workspaces().len(), 4);
+        r.set_mode(Mode::Grid { rows: 1, columns: 3 });
+        assert_eq!(r.workspaces().len(), 3);
         assert_eq!(order(&r, 0), [1]);
-        assert_eq!(order(&r, 1), [2], "(0, 2) goes to (0, 1)");
-        assert_eq!(order(&r, 3), [3, 6, 4, 5], "the middle stays; the cells below and beside join it in order");
-        assert_eq!((r.active_workspace(), r.active_window()), (3, Some(&4)), "the focused window keeps the focus");
-        r.set_mode(Mode::Grid { rows: 2, columns: 3 });
-        assert_eq!(order(&r, 1), [2], "kept where it is");
-        assert_eq!(order(&r, 4), [3, 6, 4, 5], "(1, 1) is index 4 now");
-        assert!(order(&r, 5).is_empty());
+        assert_eq!(order(&r, 1), [3, 6], "the cells below join the top row's in order");
+        assert_eq!(order(&r, 2), [2, 4, 5]);
+        assert_eq!((r.active_workspace(), r.active_window()), (2, Some(&4)), "the focused window keeps the focus");
+        r.set_mode(Mode::Grid { rows: 3, columns: 3 });
+        assert_eq!(order(&r, 1), [3, 6], "kept where it is");
+        assert!(order(&r, 4).is_empty());
     }
 
     #[test]
@@ -1139,13 +1138,13 @@ mod tests {
         let mut r = ribbon(&[1, 2]);
         r.focus_workspace(1);
         r.add_window(3, ColumnWidth::Half);
-        r.set_mode(Mode::Grid { rows: 2, columns: 2 });
+        r.set_mode(Mode::Grid { rows: 1, columns: 3 });
         assert_eq!(order(&r, 0), [1, 2]);
         assert_eq!(order(&r, 1), [3], "workspaces fill the cells row by row");
         assert_eq!(r.active_window(), Some(&3));
         r.set_mode(Mode::Fixed(3));
         assert_eq!(r.workspaces().len(), 3);
-        assert_eq!(order(&r, 2), Vec::<u32>::new(), "the fourth cell was empty");
+        assert_eq!(order(&r, 2), Vec::<u32>::new(), "the third cell was empty");
         assert_eq!(r.active_window(), Some(&3));
         r.focus_workspace_at(0);
         r.add_window(4, ColumnWidth::Half);
@@ -1155,13 +1154,13 @@ mod tests {
 
     #[test]
     fn a_cell_comes_back_in_its_saved_shape() {
-        let mut r = grid(1, 2);
+        let mut r = grid(1, 3);
         for w in 1..=3 {
             r.add_window(w, ColumnWidth::Full);
         }
         r.cycle_active_width();
         let shape = r.workspaces()[0].tiles().unwrap().shape();
-        let mut back = grid(1, 2);
+        let mut back = grid(1, 3);
         back.add_window(3, ColumnWidth::Full);
         back.add_window(9, ColumnWidth::Full);
         back.add_window(1, ColumnWidth::Full);

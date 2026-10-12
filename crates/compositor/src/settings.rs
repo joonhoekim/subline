@@ -98,12 +98,11 @@ impl Subline {
         }
     }
 
-    /// The workspace (in grid mode the cell) a login opens, 0-based.
+    /// The workspace a login opens, 0-based; in grid mode the middle cell.
     pub fn default_workspace(&self) -> usize {
-        let nth = |key: &str, count: usize| (self.settings.number(key).round() as usize).clamp(1, count) - 1;
         match self.ribbon.mode() {
-            Mode::Grid { rows, columns } => nth("workspaces.default", rows) * columns + nth("workspaces.default_column", columns),
-            Mode::Fixed(count) => nth("workspaces.default", count),
+            Mode::Grid { rows, columns } => rows / 2 * columns + columns / 2,
+            Mode::Fixed(count) => (self.settings.number("workspaces.default").round() as usize).clamp(1, count) - 1,
             Mode::Dynamic => 0,
         }
     }

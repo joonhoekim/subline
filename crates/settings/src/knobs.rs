@@ -167,7 +167,6 @@ const RULED: &[(&str, fn(&Settings) -> bool, &str)] = &[
     ("keyboard.auto_show", |s| s.flag("keyboard.follow_physical"), "물리 키보드를 따라 자동으로 정해진다. 위의 '물리 키보드 따라가기'를 끄면 직접 고를 수 있다"),
     ("empty.content", |s| s.flag("empty.follow_physical"), "물리 키보드를 따라 자동으로 정해진다: 키보드가 있으면 없음, 없으면 홈. 위의 '물리 키보드 따라가기'를 끄면 직접 고를 수 있다"),
     ("workspaces.count", stacked, NOT_STACKED),
-    ("workspaces.default", stacked, NOT_STACKED),
     ("workspaces.start", stacked, NOT_STACKED),
     ("focus.border", |s| !s.flag("focus.highlight"), NO_HIGHLIGHT),
     ("focus.border_color", |s| !s.flag("focus.highlight") || !s.flag("focus.border"), "테두리를 켜면 고를 수 있다"),
@@ -261,7 +260,12 @@ pub fn row(knob: &'static Knob, file: &Shared) -> adw::ActionRow {
             file.listen(move |settings| {
                 match knob.key {
                     "workspaces.default" => spin.set_range(min, settings.number("workspaces.count")),
-                    "workspaces.default_column" => spin.set_range(min, settings.number("workspaces.columns")),
+                    "workspaces.count" | "workspaces.columns" => {
+                        let odd = knob.key == "workspaces.columns" || settings.choice("workspaces.mode") == "grid";
+                        let step = if odd { 2.0 } else { 1.0 };
+                        spin.set_increments(step, step);
+                        spin.set_snap_to_ticks(odd);
+                    }
                     _ => {}
                 }
                 let value = value_of(settings);

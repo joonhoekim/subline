@@ -66,6 +66,17 @@ fn the_default_workspace_action_goes_to_the_middle_cell() {
 }
 
 #[test]
+fn any_grid_starts_on_its_middle_cell() {
+    for (config, middle) in [("count = 5\ncolumns = 5\ndefault = 1\n", 12), ("count = 1\ncolumns = 3\n", 1), ("count = 4\ncolumns = 2\n", 7)] {
+        let compositor = Compositor::start_configured("1520x952", 0, &format!("version = 1\n[workspaces]\n{config}"));
+        assert_eq!(at(&compositor), (middle, View::Home), "{config}");
+        compositor.send(Request::Workspace(1));
+        compositor.action(Action::FocusDefaultWorkspace);
+        assert_eq!(at(&compositor).0, middle, "{config}");
+    }
+}
+
+#[test]
 fn a_login_starts_on_the_middle_cell_and_windows_split_it() {
     let compositor = Compositor::start_rotated("1520x952", 0);
     let state = compositor.state();

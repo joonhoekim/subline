@@ -12,12 +12,11 @@ const NAMES: usize = 81;
 
 /// What a row says in grid mode, where the count is of rows: (knob, title, subtitle).
 const IN_GRID: &[(&str, &str, &str)] = &[
-    ("workspaces.count", "줄 수", "격자의 줄 수. 줄이면 없어지는 줄의 창은 가장 가까운 칸으로 간다"),
-    ("workspaces.default", "기본 줄", "로그인할 때 여는 칸의 줄. 줄 수보다 크면 마지막 줄이다"),
+    ("workspaces.count", "줄 수", "격자의 줄 수, 홀수만. 로그인하면 가운데 칸에서 시작한다. 줄이면 없어지는 줄의 창은 가장 가까운 칸으로 간다"),
 ];
 
-/// Only grid mode has these.
-const GRID_ONLY: &[&str] = &["workspaces.columns", "workspaces.default_column"];
+/// Knobs only one mode has: (knob, mode).
+const ONLY_IN: &[(&str, &str)] = &[("workspaces.columns", "grid"), ("workspaces.default", "fixed")];
 
 fn grid(settings: &Settings) -> Option<(usize, usize)> {
     (settings.choice("workspaces.mode") == "grid")
@@ -47,9 +46,9 @@ pub fn page(file: &Shared, rows: &mut HashMap<&'static str, adw::ActionRow>) -> 
             }
         });
     }
-    for key in GRID_ONLY {
+    for &(key, mode) in ONLY_IN {
         let row = rows[key].clone();
-        file.listen(move |settings| row.set_visible(grid(settings).is_some()));
+        file.listen(move |settings| row.set_visible(settings.choice("workspaces.mode") == mode));
     }
 
     let group = adw::PreferencesGroup::new();
