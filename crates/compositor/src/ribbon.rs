@@ -46,18 +46,20 @@ pub struct Column<W> {
 }
 
 /// A workspace's windows: columns along a ribbon, or in grid mode a cell's tiles, which then
-/// also stand in the columns, in the tiles' order.
+/// also stand in the columns, in the tiles' order. `maximized`: the focused tile fills the cell,
+/// the others behind it.
 #[derive(Debug)]
 pub struct Workspace<W> {
     columns: Vec<Column<W>>,
     active: usize,
     view_x: i32,
     tiles: Option<Node<W>>,
+    maximized: bool,
 }
 
 impl<W> Default for Workspace<W> {
     fn default() -> Self {
-        Self { columns: Vec::new(), active: 0, view_x: 0, tiles: None }
+        Self { columns: Vec::new(), active: 0, view_x: 0, tiles: None, maximized: false }
     }
 }
 
@@ -72,6 +74,29 @@ impl<W> Workspace<W> {
 
     pub fn tiles(&self) -> Option<&Node<W>> {
         self.tiles.as_ref()
+    }
+
+    pub fn maximized(&self) -> bool {
+        self.maximized
+    }
+
+    /// Focus moving to another tile lets a maximized one go.
+    fn set_active(&mut self, index: usize) {
+        if index != self.active {
+            self.maximized = false;
+        }
+        self.active = index;
+    }
+
+    /// Each tile's rectangle in `area`, the maximized one filling it.
+    fn tile_rects(&self, area: Rect) -> Vec<Rect> {
+        let mut rects = self.tiles.as_ref().map(|t| t.rects(area)).unwrap_or_default();
+        if self.maximized
+            && let Some(r) = rects.get_mut(self.active)
+        {
+            *r = area;
+        }
+        rects
     }
 
     fn column_x(&self, index: usize, view_width: i32) -> i32 {
@@ -104,6 +129,7 @@ impl<W: Clone> Workspace<W> {
 
     /// The focused tile shares its place with `window`, which takes the focus.
     fn tile_add(&mut self, window: W) {
+        self.maximized = false;
         self.tiles = Some(match self.tiles.take() {
             None => {
                 self.active = 0;
@@ -122,6 +148,7 @@ impl<W: Clone> Workspace<W> {
         let (rest, window, heir) = self.tiles.take()?.remove(index);
         self.tiles = rest;
         if index == self.active {
+            self.maximized = false;
             self.active = heir;
         } else if index < self.active {
             self.active -= 1;
@@ -142,6 +169,17 @@ pub struct Placement {
     /// What moves apart as one when the overview spreads the workspaces: the column itself, or
     /// the whole grid cell.
     pub cell: Rect,
+}
+
+/// Where a window is put by hand: in grid mode trading places with a tile, beside one on a
+/// side, sharing one as a new window would, or into a cell; on a ribbon at a column's place.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Landing<W> {
+    Swap(W),
+    Beside(W, Dir),
+    Share(W),
+    Into(usize),
+    Column { workspace: usize, column: usize },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -247,6 +285,7 @@ impl<W: PartialEq + Clone> Ribbon<W> {
         }
         for ws in &mut self.workspaces {
             ws.tiles = None;
+            ws.maximized = false;
         }
         self.mode = mode;
         let Mode::Fixed(count) = mode else {
@@ -336,9 +375,10 @@ impl<W: PartialEq + Clone> Ribbon<W> {
         self.normalize();
     }
 
-    /// A workspace's tiles within its cell, in order; none outside grid mode.
+    /// A workspace's tiles within its cell, in order, a maximized one filling it; none outside
+    /// grid mode.
     pub fn tile_rects(&self, ws: &Workspace<W>) -> Vec<Rect> {
-        ws.tiles.as_ref().map(|t| t.rects(self.cell_area())).unwrap_or_default()
+        ws.tile_rects(self.cell_area())
     }
 
     /// In grid mode, the place within the current cell a new window would get.
@@ -386,6 +426,7 @@ impl<W: PartialEq + Clone> Ribbon<W> {
         let focus = present.iter().take(active + 1).filter(|w| w.is_some()).count().saturating_sub(1);
         ws.tiles = Node::from_shape(shape, &mut present.into_iter());
         ws.active = focus;
+        ws.maximized = false;
         ws.sync();
         for window in others {
             ws.tile_add(window);
@@ -422,7 +463,7 @@ impl<W: PartialEq + Clone> Ribbon<W> {
     pub fn focus_window(&mut self, window: &W) -> bool {
         for (wi, ws) in self.workspaces.iter_mut().enumerate() {
             if let Some(index) = ws.columns.iter().position(|c| &c.window == window) {
-                ws.active = index;
+                ws.set_active(index);
                 self.active = wi;
                 self.normalize();
                 return true;
@@ -489,7 +530,7 @@ impl<W: PartialEq + Clone> Ribbon<W> {
         if let Some(tiles) = &ws.tiles {
             let rects = tiles.rects(area);
             if let Some(next) = bsp::neighbor(&rects, ws.active, dir) {
-                ws.active = next;
+                ws.set_active(next);
                 return true;
             }
             let r = rects[ws.active];
@@ -498,7 +539,8 @@ impl<W: PartialEq + Clone> Ribbon<W> {
         let Some(target) = self.cell_towards(dir) else { return false };
         self.active = target;
         let to = &mut self.workspaces[target];
-        if let Some(entered) = to.tiles.as_ref().and_then(|t| bsp::entered(&t.rects(area), area, dir, along)) {
+        // A maximized tile covers its whole cell: that is the one come into.
+        if let Some(entered) = to.tiles.as_ref().filter(|_| !to.maximized).and_then(|t| bsp::entered(&t.rects(area), area, dir, along)) {
             to.active = entered;
         }
         true
@@ -514,6 +556,7 @@ impl<W: PartialEq + Clone> Ribbon<W> {
         if let Some(next) = bsp::neighbor(&tiles.rects(area), ws.active, dir) {
             tiles.swap(ws.active, next);
             ws.active = next;
+            ws.maximized = false;
             ws.sync();
             return true;
         }
@@ -607,6 +650,174 @@ impl<W: PartialEq + Clone> Ribbon<W> {
         }
     }
 
+    /// In grid mode the focused tile fills its cell, or goes back to its place in the split.
+    pub fn toggle_maximize(&mut self) -> bool {
+        let ws = &mut self.workspaces[self.active];
+        let tiles = ws.tiles.as_ref().map_or(0, |t| t.len());
+        if !ws.maximized && tiles < 2 {
+            return false;
+        }
+        ws.maximized = !ws.maximized;
+        true
+    }
+
+    /// The lines between cell `index`'s tiles, in the cell; none while one is maximized.
+    pub fn seams(&self, index: usize) -> Vec<bsp::Seam> {
+        match self.workspaces.get(index) {
+            Some(ws) if !ws.maximized => ws.tiles.as_ref().map(|t| t.seams(self.cell_area())).unwrap_or_default(),
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn seam_ratio(&mut self, index: usize, split: usize) -> Option<f64> {
+        self.workspaces.get_mut(index)?.tiles.as_mut()?.ratio(split)
+    }
+
+    pub fn set_seam_ratio(&mut self, index: usize, split: usize, ratio: f64) -> bool {
+        self.workspaces.get_mut(index).and_then(|ws| ws.tiles.as_mut()).is_some_and(|t| t.set_ratio(split, ratio))
+    }
+
+    /// The workspace and column (in grid mode the tile) `window` is in.
+    pub fn locate(&self, window: &W) -> Option<(usize, usize)> {
+        self.workspaces.iter().enumerate().find_map(|(wi, ws)| ws.columns.iter().position(|c| &c.window == window).map(|ci| (wi, ci)))
+    }
+
+    /// `window` put where `drop` says; it keeps the focus and its workspace or cell becomes the
+    /// current one. False if nothing would change.
+    pub fn drop_window(&mut self, window: &W, drop: &Landing<W>) -> bool {
+        let Some((from, at)) = self.locate(window) else { return false };
+        let grid = self.grid().is_some();
+        match drop {
+            Landing::Swap(target) => {
+                let Some((to, ti)) = self.locate(target).filter(|_| target != window) else { return false };
+                if !grid {
+                    self.workspaces[from].columns[at].window = target.clone();
+                    self.workspaces[to].columns[ti].window = window.clone();
+                    self.workspaces[to].active = ti;
+                    self.active = to;
+                    return true;
+                }
+                if from == to {
+                    let ws = &mut self.workspaces[to];
+                    ws.tiles.as_mut().expect("tiles").swap(at, ti);
+                } else {
+                    *self.workspaces[from].tiles.as_mut().and_then(|t| t.leaf_mut(at)).expect("tile") = target.clone();
+                    *self.workspaces[to].tiles.as_mut().and_then(|t| t.leaf_mut(ti)).expect("tile") = window.clone();
+                    self.workspaces[from].maximized = false;
+                    self.workspaces[from].sync();
+                }
+                let ws = &mut self.workspaces[to];
+                ws.maximized = false;
+                ws.active = ti;
+                ws.sync();
+                self.active = to;
+                true
+            }
+            Landing::Beside(target, dir) => {
+                if !grid || target == window || self.locate(target).is_none() {
+                    return false;
+                }
+                self.workspaces[from].tile_remove(at);
+                let (to, ti) = self.locate(target).expect("still there");
+                let area = self.cell_area();
+                let ws = &mut self.workspaces[to];
+                let tiles = ws.tiles.take().expect("tiles");
+                let flip = dir.horizontal() != tiles.rects(area)[ti].side_by_side(false);
+                let (tiles, index) = tiles.split_with(ti, window.clone(), dir.first(), flip);
+                ws.tiles = Some(tiles);
+                ws.maximized = false;
+                ws.active = index;
+                ws.sync();
+                self.active = to;
+                true
+            }
+            Landing::Share(target) => {
+                if !grid || target == window || self.locate(target).is_none() {
+                    return false;
+                }
+                self.workspaces[from].tile_remove(at);
+                let (to, ti) = self.locate(target).expect("still there");
+                let ws = &mut self.workspaces[to];
+                ws.active = ti;
+                ws.tile_add(window.clone());
+                self.active = to;
+                true
+            }
+            Landing::Into(cell) => {
+                if !grid || *cell == from || *cell >= self.workspaces.len() {
+                    return false;
+                }
+                self.workspaces[from].tile_remove(at);
+                self.workspaces[*cell].tile_add(window.clone());
+                self.active = *cell;
+                true
+            }
+            Landing::Column { workspace, column } => {
+                let to = (*workspace).min(self.workspaces.len() - 1);
+                let index = if to == from && at < *column { column - 1 } else { *column };
+                if grid || (to == from && index == at) {
+                    return false;
+                }
+                let ws = &mut self.workspaces[from];
+                let moved = ws.columns.remove(at);
+                if at < ws.active || ws.active >= ws.columns.len() {
+                    ws.active = ws.active.saturating_sub(1);
+                }
+                let ws = &mut self.workspaces[to];
+                let index = index.min(ws.columns.len());
+                ws.columns.insert(index, moved);
+                ws.active = index;
+                self.active = to;
+                self.normalize();
+                true
+            }
+        }
+    }
+
+    /// In grid mode, the cell and the place in it (cell coordinates) `window`, or a new window
+    /// if none, would take if dropped as `drop` says.
+    pub fn drop_rect(&self, window: Option<&W>, drop: &Landing<W>) -> Option<(usize, Rect)> {
+        self.grid()?;
+        let area = self.cell_area();
+        let from = window.and_then(|w| self.locate(w));
+        // The cell's tiles with the window taken out, if it is there; the target's place in them.
+        let without = |cell: usize, target: &W| -> Option<(Node<Option<W>>, usize)> {
+            let tiles = self.workspaces[cell].tiles.clone()?.map(&mut |w| Some(w));
+            let tiles = match from {
+                Some((wi, at)) if wi == cell => tiles.remove(at).0?,
+                _ => tiles,
+            };
+            let index = tiles.leaves().iter().position(|w| w.as_ref() == Some(target))?;
+            Some((tiles, index))
+        };
+        match drop {
+            Landing::Swap(target) => {
+                let (cell, ti) = self.locate(target)?;
+                Some((cell, self.workspaces[cell].tile_rects(area)[ti]))
+            }
+            Landing::Beside(target, dir) => {
+                let (cell, _) = self.locate(target)?;
+                let (tiles, ti) = without(cell, target)?;
+                let flip = dir.horizontal() != tiles.rects(area)[ti].side_by_side(false);
+                let (tiles, index) = tiles.split_with(ti, None, dir.first(), flip);
+                Some((cell, tiles.rects(area)[index]))
+            }
+            Landing::Share(target) => {
+                let (cell, _) = self.locate(target)?;
+                let (tiles, ti) = without(cell, target)?;
+                let (tiles, index) = tiles.split(ti, None);
+                Some((cell, tiles.rects(area)[index]))
+            }
+            Landing::Into(cell) => {
+                let ws = self.workspaces.get(*cell)?;
+                let Some(tiles) = &ws.tiles else { return Some((*cell, area)) };
+                let (tiles, index) = tiles.clone().map(&mut |w| Some(w)).split(ws.active, None);
+                Some((*cell, tiles.rects(area)[index]))
+            }
+            Landing::Column { .. } => None,
+        }
+    }
+
     /// Workspaces lie a screen apart with their windows below the `top` the strip keeps: on a
     /// ribbon the active workspace and its neighbors above and below, in grid mode every cell.
     pub fn arrange(&mut self, view_width: i32, view_height: i32, top: i32) -> Vec<(&W, Placement)> {
@@ -622,7 +833,7 @@ impl<W: PartialEq + Clone> Ribbon<W> {
                 .flat_map(|(i, ws)| {
                     let (r, c) = ((i / columns) as i32, (i % columns) as i32);
                     let cell = Rect { x: (c - ac as i32) * view_width, y: (r - ar as i32) * view_height + top, w: view_width, h: height };
-                    let rects = ws.tiles.as_ref().map(|t| t.rects(area)).unwrap_or_default();
+                    let rects = ws.tile_rects(area);
                     ws.columns.iter().zip(rects).map(move |(column, t)| {
                         (&column.window, Placement { x: cell.x + t.x, y: cell.y + t.y, width: t.w, height: t.h, scrolls: true, cell })
                     })
@@ -1177,6 +1388,82 @@ mod tests {
         r.add_window(4, ColumnWidth::Half);
         assert_eq!(order(&r, 0), [1, 2, 4], "a ribbon again");
         assert_eq!(rects(&mut r).iter().filter(|(_, p)| p.1 == 0).count(), 3);
+    }
+
+    #[test]
+    fn a_maximized_tile_fills_its_cell_until_focus_or_a_new_window_lets_it_go() {
+        let mut r = grid(1, 3);
+        r.add_window(1, ColumnWidth::Full);
+        assert!(!r.toggle_maximize(), "a lone tile fills its cell already");
+        r.add_window(2, ColumnWidth::Full);
+        assert!(r.toggle_maximize());
+        assert!(r.workspaces()[0].maximized());
+        assert!(rects(&mut r).contains(&(2, (0, 0, 1200, 800))));
+        assert!(rects(&mut r).contains(&(1, (0, 0, 600, 800))), "the other stays behind in its place");
+        assert!(r.seams(0).is_empty(), "no lines to drag while it is maximized");
+        assert!(r.toggle_maximize());
+        assert!(rects(&mut r).contains(&(2, (600, 0, 600, 800))), "back in the split");
+        r.toggle_maximize();
+        r.focus_column(-1);
+        assert!(!r.workspaces()[0].maximized(), "focus going to another tile lets it go");
+        r.toggle_maximize();
+        r.add_window(3, ColumnWidth::Full);
+        assert!(!r.workspaces()[0].maximized(), "so does a new window");
+        r.toggle_maximize();
+        r.focus_column(1);
+        assert!(r.workspaces()[1].tiles().is_none(), "past the edge into the next cell");
+        r.focus_column(-1);
+        assert!(!r.workspaces()[0].maximized());
+    }
+
+    #[test]
+    fn dropping_a_tile_swaps_puts_it_beside_or_moves_it_to_a_cell() {
+        let mut r = grid(1, 3);
+        r.add_window(1, ColumnWidth::Full);
+        r.add_window(2, ColumnWidth::Full);
+        assert!(r.drop_window(&1, &Landing::Swap(2)));
+        assert_eq!(order(&r, 0), [2, 1]);
+        assert_eq!(r.active_window(), Some(&1), "the moved one keeps the focus");
+        assert!(!r.drop_window(&1, &Landing::Swap(1)), "onto itself: nothing");
+
+        assert_eq!(r.drop_rect(Some(&1), &Landing::Beside(2, Dir::Down)), Some((0, Rect { x: 0, y: 400, w: 1200, h: 400 })), "2 alone fills the cell, 1 goes under it");
+        assert!(r.drop_window(&1, &Landing::Beside(2, Dir::Down)));
+        assert_eq!(order(&r, 0), [2, 1]);
+        assert_eq!(rects(&mut r), [(2, (0, 0, 1200, 400)), (1, (0, 400, 1200, 400))]);
+        assert!(r.drop_window(&2, &Landing::Beside(1, Dir::Left)));
+        assert_eq!(rects(&mut r), [(2, (0, 0, 600, 800)), (1, (600, 0, 600, 800))]);
+
+        assert_eq!(r.drop_rect(Some(&1), &Landing::Into(2)), Some((2, Rect { x: 0, y: 0, w: 1200, h: 800 })));
+        assert!(r.drop_window(&1, &Landing::Into(2)));
+        assert_eq!((r.active_workspace(), order(&r, 0), order(&r, 2)), (2, vec![2], vec![1]));
+        assert!(!r.drop_window(&1, &Landing::Into(2)), "into its own cell: nothing");
+
+        r.add_window(3, ColumnWidth::Full);
+        assert!(r.drop_window(&2, &Landing::Swap(1)), "across cells");
+        assert_eq!((order(&r, 0), order(&r, 2)), (vec![1], vec![2, 3]));
+        assert_eq!((r.active_workspace(), r.active_window()), (2, Some(&2)));
+        assert_eq!(r.drop_rect(None, &Landing::Share(3)), Some((2, Rect { x: 600, y: 400, w: 600, h: 400 })), "a new window shares as it would");
+        assert!(r.drop_window(&1, &Landing::Share(3)));
+        assert_eq!(order(&r, 2), [2, 3, 1]);
+    }
+
+    #[test]
+    fn dropping_a_column_moves_it_along_or_to_another_workspace() {
+        let mut r = fixed(3);
+        for w in [1, 2, 3] {
+            r.add_window(w, ColumnWidth::Half);
+        }
+        assert!(r.drop_window(&3, &Landing::Column { workspace: 0, column: 0 }));
+        assert_eq!(order(&r, 0), [3, 1, 2]);
+        assert_eq!(r.active_window(), Some(&3));
+        assert!(r.drop_window(&3, &Landing::Column { workspace: 0, column: 2 }), "before 2, counted before 3 left");
+        assert_eq!(order(&r, 0), [1, 3, 2]);
+        assert!(!r.drop_window(&3, &Landing::Column { workspace: 0, column: 2 }), "where it is");
+        assert!(r.drop_window(&1, &Landing::Column { workspace: 2, column: 0 }));
+        assert_eq!((order(&r, 0), order(&r, 2), r.active_workspace()), (vec![3, 2], vec![1], 2));
+        assert!(r.drop_window(&2, &Landing::Swap(1)));
+        assert_eq!((order(&r, 0), order(&r, 2)), (vec![3, 1], vec![2]));
+        assert!(r.drop_rect(Some(&2), &Landing::Column { workspace: 0, column: 0 }).is_none());
     }
 
     #[test]
