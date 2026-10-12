@@ -112,11 +112,23 @@ impl Subline {
             self.set_whole();
             return;
         }
+        if action == Action::Home && self.empty_applies() {
+            let up = self.empty.raise.target == 0.0;
+            self.empty_raise(up, 0.0);
+            return;
+        }
+        if action == Action::Home && self.shell.view != View::Home {
+            self.shell.view = View::Home;
+            self.shell.dock = false;
+            self.shell_changed();
+            self.empty_raise_at_once();
+            return;
+        }
         let shell = &mut self.shell;
         match action {
             Action::ToggleDock => shell.dock = !shell.dock,
             Action::Home => {
-                shell.view = if shell.view == View::Home { View::Ribbon } else { View::Home };
+                shell.view = View::Ribbon;
                 shell.dock = false;
             }
             Action::Overview => {
@@ -144,6 +156,13 @@ impl Subline {
         self.shell_changed();
     }
 
+    /// Home called from elsewhere onto an empty place comes as home, not as the place's content.
+    pub fn empty_raise_at_once(&mut self) {
+        if self.empty_applies() {
+            self.empty.raise = crate::motion::Slide::at(1.0);
+        }
+    }
+
     pub fn set_whole(&mut self) {
         if !self.shell.whole {
             self.whole_pan_reset();
@@ -164,6 +183,7 @@ impl Subline {
         if self.shell.view != View::Overview || self.whole_zoom().is_none() {
             self.shell.whole = false;
         }
+        self.empty_settle();
         if self.shell.view != View::Home {
             self.home_search_end();
         }
@@ -194,9 +214,14 @@ impl Subline {
     }
 
     pub fn edge_outcome(&mut self, outcome: EdgeOutcome) {
+        let pulled = matches!(self.empty.raise.motion, crate::motion::Motion::Drag { .. });
+        if outcome != EdgeOutcome::Home && pulled && self.empty_shown() {
+            self.empty_raise(false, 0.0);
+        }
         match outcome {
             EdgeOutcome::Cancel if self.shell.top_zone.is_none() => {}
             EdgeOutcome::Dock => self.shell.dock = true,
+            EdgeOutcome::Home if self.empty_shown() => self.empty_raise(true, 0.0),
             EdgeOutcome::Home => {
                 self.shell.view = View::Home;
                 self.shell.dock = false;
@@ -246,7 +271,11 @@ impl Subline {
         let open = outcome == EdgeOutcome::Tap && !matches!(zone, TopZone::Center { .. })
             || self.shell.panel.shown(kind) && self.shell.panel.reveal(now) > 0.33;
         match (zone, outcome) {
-            (TopZone::Left, EdgeOutcome::Tap) => self.set_view(View::Home),
+            (TopZone::Left, EdgeOutcome::Tap) if self.empty_shown() => self.empty_raise(true, 0.0),
+            (TopZone::Left, EdgeOutcome::Tap) => {
+                self.set_view(View::Home);
+                self.empty_raise_at_once();
+            }
             (TopZone::Left, EdgeOutcome::Cancel) => self.shell_changed(),
             (TopZone::Left, _) => {
                 let zoomed = (1.0 - self.camera.zoom(now)) / (1.0 - self.overview_zoom());

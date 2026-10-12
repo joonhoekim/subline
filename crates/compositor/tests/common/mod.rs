@@ -54,6 +54,16 @@ impl Compositor {
         Self::launch(size, rotation, &[], &[], Some(config))
     }
 
+    /// Starts with `config` as the settings file and `args` on the command line.
+    pub fn start_configured_with(size: &str, rotation: u32, args: &[&str], config: &str) -> Self {
+        Self::launch(size, rotation, args, &[], Some(config))
+    }
+
+    /// Writes the settings file anew, as the settings app would.
+    pub fn configure(&self, config: &str) {
+        fs::write(self.dir.join("subline/config.toml"), config).unwrap();
+    }
+
     fn launch(size: &str, rotation: u32, args: &[&str], envs: &[(&str, &Path)], config: Option<&str>) -> Self {
         static N: AtomicU32 = AtomicU32::new(0);
         let dir = std::env::temp_dir().join(format!(

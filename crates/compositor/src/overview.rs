@@ -63,6 +63,8 @@ pub struct ShellTouch {
     /// A grid pans both ways: the other axis' start and speed.
     cross: Option<(f64, VelocityTracker)>,
     target: Target,
+    /// Home being pulled up over an empty cell's content, or back down: where the raise started.
+    raise: Option<f64>,
 }
 
 #[derive(Debug, Clone)]
@@ -126,6 +128,7 @@ impl Subline {
                     velocity: VelocityTracker::new(window),
                     cross: None,
                     target,
+                    raise: None,
                 });
             }
             TouchEvent::Motion { slot, x, y } => {
@@ -141,7 +144,9 @@ impl Subline {
                         Target::Tile(w) | Target::TileClose(w) if axis == Axis::Vertical => Target::Tile(w),
                         _ => Target::Empty,
                     };
-                    if home {
+                    if home && axis == Axis::Vertical && let Some(base) = self.empty_drag_begin(d.y > 0.0) {
+                        touch.raise = Some(base);
+                    } else if home {
                         touch.base = self.home_drag_begin();
                     } else if let Target::Tile(window) = &touch.target {
                         self.toss_hold(window, 0.0);
@@ -162,7 +167,10 @@ impl Subline {
                         }
                     }
                 }
-                if home {
+                if let Some(base) = touch.raise {
+                    touch.velocity.push(t_us, d.y);
+                    self.empty_drag(base, d.y);
+                } else if home {
                     if touch.axis == Some(Axis::Vertical) {
                         touch.velocity.push(t_us, d.y);
                         self.home_drag(touch.base, d.y);
@@ -204,6 +212,7 @@ impl Subline {
                 let Some(touch) = self.shell_touch.take().filter(|t| t.slot == slot) else { return };
                 match (&touch.axis, &touch.target) {
                     (None, _) => self.shell_tap(touch.last, touch.target),
+                    _ if touch.raise.is_some() => self.empty_drag_end(touch.velocity.velocity()),
                     (Some(Axis::Vertical), _) if self.shell.view == View::Home => self.home_drag_end(touch.velocity.velocity()),
                     (Some(_), _) if self.shell.view == View::Home => {}
                     (Some(_), Target::Tile(window)) => self.toss_release(window, touch.velocity.velocity()),
@@ -223,11 +232,11 @@ impl Subline {
                     }
                 }
             }
-            TouchEvent::Cancel => {
-                if let Some(ShellTouch { target: Target::Tile(window), axis: Some(_), .. }) = self.shell_touch.take() {
-                    self.toss_release(&window, 0.0);
-                }
-            }
+            TouchEvent::Cancel => match self.shell_touch.take() {
+                Some(ShellTouch { target: Target::Tile(window), axis: Some(_), .. }) => self.toss_release(&window, 0.0),
+                Some(ShellTouch { raise: Some(_), .. }) => self.empty_drag_end(0.0),
+                _ => {}
+            },
             _ => {}
         }
     }
@@ -297,11 +306,21 @@ impl Subline {
             Target::Empty => {}
         }
         if self.shell.view == View::Home {
+            if self.empty_shown() {
+                if self.empty_content() == crate::empty::Content::Cover && self.cover_hint().is_some_and(|r| r.to_f64().contains(pos)) {
+                    self.empty_raise(true, 0.0);
+                }
+                return;
+            }
             if let Some(app) = self.home_app_at(pos) {
                 self.home_launch(app);
                 return;
             }
             if self.home_search_tap(pos) {
+                return;
+            }
+            if self.empty_applies() {
+                self.empty_raise(false, 0.0);
                 return;
             }
         }

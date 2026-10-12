@@ -234,6 +234,9 @@ impl Subline {
                     if let Some((edge, p)) = &mut self.edge {
                         *p = progress;
                         let edge = *edge;
+                        if edge == Edge::Bottom && self.shell.view == subline_ipc::View::Home {
+                            self.empty_edge_drag(progress);
+                        }
                         if edge == Edge::Bottom && self.shell.view == subline_ipc::View::Ribbon {
                             let (zoom, presence) = self.bottom_drag_camera(progress);
                             self.camera.drag(zoom, presence);
@@ -530,6 +533,7 @@ impl Subline {
         self.osk.tick(now);
         self.shell.panel.tick(now);
         self.home.tick(now);
+        self.empty_tick(now);
         self.launch_tick(now);
         self.notes_tick(now);
         self.cc_tick();

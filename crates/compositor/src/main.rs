@@ -4,6 +4,7 @@ mod control_center;
 mod cursor;
 mod desktop;
 mod dock;
+mod empty;
 mod gesture;
 mod field;
 mod greetd;
@@ -39,6 +40,7 @@ mod turn;
 mod state;
 mod system;
 mod udev;
+mod wallpaper;
 mod winit;
 mod xwayland;
 

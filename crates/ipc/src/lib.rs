@@ -103,6 +103,13 @@ pub struct ShellState {
     /// How many times home has been drawn anew, for checking that moving it does not redraw it.
     #[serde(default)]
     pub home_bakes: u64,
+    /// What the current place shows while it is an empty one in home: "home", "none" (the
+    /// background and the dock) or "cover".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub empty: Option<String>,
+    /// How many times an empty cell's cover has been drawn anew.
+    #[serde(default)]
+    pub cover_bakes: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

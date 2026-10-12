@@ -85,6 +85,8 @@ pub struct Subline {
     pub strip: crate::strip::Strip,
     pub paint: crate::text::Paint,
     pub home: crate::home::Home,
+    pub empty: crate::empty::Empty,
+    pub wallpaper: crate::wallpaper::Wallpaper,
     pub icons: crate::icons::Icons,
     pub text_inputs: crate::text_input::TextInputs,
     pub osk: crate::osk::Osk,
@@ -190,6 +192,8 @@ impl Subline {
             strip: Default::default(),
             paint: Default::default(),
             home: Default::default(),
+            empty: Default::default(),
+            wallpaper: Default::default(),
             icons: Default::default(),
             text_inputs: Default::default(),
             osk: Default::default(),
@@ -281,6 +285,7 @@ impl Subline {
             || self.osk.is_moving()
             || self.shell.panel.is_moving()
             || self.home.is_moving()
+            || self.empty_animating()
             || self.launch_animating()
             || self.notes_animating()
             || self.cc_animating()

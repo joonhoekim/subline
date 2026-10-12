@@ -180,6 +180,8 @@ impl Subline {
             notification_list,
             banner,
             home_bakes: self.home.bakes,
+            empty: self.empty_state().map(str::to_owned),
+            cover_bakes: self.empty.bakes,
         }
     }
 

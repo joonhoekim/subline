@@ -70,8 +70,7 @@ pub struct Home {
     /// Names cut to fit under their icons; shaping text is not cheap.
     fitted: HashMap<usize, String>,
     found: HashMap<String, Option<usize>>,
-    gles: Option<Baked<GlesTexture>>,
-    pixman: Option<Baked<PixmanTexture>>,
+    baked: Textures<BakeKey>,
     /// How many times home has been drawn into its texture.
     pub bakes: u64,
 }
@@ -79,6 +78,11 @@ pub struct Home {
 impl Home {
     pub fn is_moving(&self) -> bool {
         self.motion.is_moving()
+    }
+
+    /// The grid is at rest at its top.
+    pub fn at_top(&self) -> bool {
+        self.scroll == 0.0 && !self.motion.is_moving()
     }
 
     pub fn tick(&mut self, now: Instant) -> bool {
@@ -147,6 +151,10 @@ pub struct HomeSlot {
     pub dy: i32,
     pub alpha: f64,
     pub active: bool,
+    /// The workspace (cell) it is in.
+    pub index: usize,
+    /// Nothing is open there, so what empty cells show stands in for home.
+    pub rest: bool,
 }
 
 struct Cell {
@@ -180,6 +188,10 @@ impl Subline {
             })
             .collect();
         Some((cells, area, min))
+    }
+
+    pub fn home_at_top(&self) -> bool {
+        self.home.at_top()
     }
 
     fn home_bottom(&self, view: Rectangle<i32, Logical>) -> i32 {
@@ -227,6 +239,9 @@ impl Subline {
         let letter = subline_osk_layout::us_char(evdev, false).is_some_and(|c| c.is_ascii_alphabetic());
         if !(letter || sym.key_char().is_some_and(|c| c.is_alphanumeric())) {
             return false;
+        }
+        if self.empty_shown() {
+            self.empty_raise(true, 0.0);
         }
         self.home_search_start();
         self.osk_put_away();
@@ -324,7 +339,8 @@ impl Subline {
         let Some(view) = self.view() else { return Vec::new() };
         let presence = self.camera.presence(now);
         if !self.ribbon.kept() {
-            return [HomeSlot { dx: 0, dy: 0, alpha: 1.0 - presence, active: true }].into_iter().filter(|s| s.alpha > 0.01).collect();
+            let (index, rest) = (self.ribbon.active_workspace(), !self.has_windows());
+            return [HomeSlot { dx: 0, dy: 0, alpha: 1.0 - presence, active: true, index, rest }].into_iter().filter(|s| s.alpha > 0.01).collect();
         }
         let zoomed_in = ((self.camera.zoom(now) - self.overview_zoom()) / (1.0 - self.overview_zoom())).clamp(0.0, 1.0);
         let (w, h) = (view.size.w, view.size.h);
@@ -342,12 +358,13 @@ impl Subline {
                 let (r, c) = self.ribbon.cell_of(i);
                 let dx = (c as i32 - ac as i32) * w + moved.0;
                 let dy = (r as i32 - ar as i32) * h + moved.1;
-                let alpha = match (workspaces[i].columns().is_empty(), i == active) {
+                let rest = workspaces[i].columns().is_empty();
+                let alpha = match (rest, i == active) {
                     (true, _) => (1.0 - presence).max(presence * zoomed_in),
                     (false, true) => 1.0 - presence,
                     (false, false) => 0.0,
                 };
-                (dx.abs() < w && dy.abs() < h && alpha > 0.01).then_some(HomeSlot { dx, dy, alpha, active: i == active })
+                (dx.abs() < w && dy.abs() < h && alpha > 0.01).then_some(HomeSlot { dx, dy, alpha, active: i == active, index: i, rest })
             })
             .collect()
     }
@@ -369,58 +386,38 @@ impl Subline {
     }
 
     /// Home is drawn once into a texture, again only when what it shows changes; each slot is
-    /// that texture moved and faded, however many there are and however they move.
+    /// that texture moved and faded, however many there are and however they move. Over what an
+    /// empty cell shows instead, home comes up from below as far as it is pulled.
     pub fn home_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
         R: Bake,
         R::TextureId: Clone + Send + 'static,
     {
-        let slots = self.home_slots(self.frame);
+        let now = self.frame;
+        let slots: Vec<(HomeSlot, f64)> = self.home_slots(now).into_iter().map(|s| (s, self.home_share(&s, now))).filter(|(_, h)| *h > 0.001).collect();
         if slots.is_empty() {
             return Vec::new();
         }
         let (Some(view), Some(key)) = (self.view(), self.home_key(scale)) else { return Vec::new() };
         let start = Instant::now();
         let context = renderer.context_id();
-        let fresh = R::baked(&mut self.home).as_ref().is_some_and(|b| b.key == key && b.context == context);
         let size = view.size.to_f64().to_physical(scale).to_i32_round();
+        let fresh = R::kept(&mut self.home.baked).as_ref().is_some_and(|b| b.shows(&key, &context));
         if !fresh {
             self.paint.hold_begin();
             let content = self.home_content(renderer, scale, Point::from((-view.loc.x, -view.loc.y)));
             self.paint.hold_end();
-            let reuse = R::baked(&mut self.home).take().map(|b| b.texture);
-            match renderer.bake(reuse, size, scale, &content) {
-                Ok(texture) => {
-                    *R::baked(&mut self.home) = Some(Baked { key, context: context.clone(), texture, ids: Vec::new() });
-                    self.home.bakes += 1;
-                }
-                Err(err) => tracing::warn!(err, "home bake"),
+            if bake_into(renderer, R::kept(&mut self.home.baked), key, size, scale, &content) {
+                self.home.bakes += 1;
             }
         }
-        let Some(baked) = R::baked(&mut self.home).as_mut() else { return Vec::new() };
-        let src = Rectangle::from_size((size.w as f64, size.h as f64).into());
+        let Some(baked) = R::kept(&mut self.home.baked).as_mut() else { return Vec::new() };
         let elements: Vec<_> = slots
             .iter()
             .enumerate()
-            .map(|(i, slot)| {
-                if baked.ids.len() <= i {
-                    baked.ids.push(Id::new());
-                }
-                let lift = ((1.0 - slot.alpha) * RISE).round() as i32;
-                let loc = (view.loc + Point::from((slot.dx, slot.dy + lift))).to_physical_precise_round::<f64, i32>(scale);
-                ShellElement::Baked(TextureRenderElement::from_static_texture(
-                    baked.ids[i].clone(),
-                    context.clone(),
-                    loc.to_f64(),
-                    baked.texture.clone(),
-                    1,
-                    Transform::Normal,
-                    Some(slot.alpha as f32),
-                    Some(src),
-                    Some(view.size),
-                    None,
-                    Kind::Unspecified,
-                ))
+            .map(|(i, (slot, share))| {
+                let lift = ((1.0 - slot.alpha) * RISE + (1.0 - share) * view.size.h as f64).round() as i32;
+                baked.element(i, view.loc + Point::from((slot.dx, slot.dy + lift)), view.size, scale, slot.alpha)
             })
             .collect();
         tracing::debug!(slots = slots.len(), baked = !fresh, us = start.elapsed().as_micros() as u64, "home frame");
@@ -511,12 +508,79 @@ impl Subline {
     }
 }
 
-pub struct Baked<T: Texture> {
-    key: BakeKey,
+pub struct Baked<T: Texture, K> {
+    key: K,
     context: ContextId<T>,
     texture: T,
-    /// One per slot, new with each bake so that damage tracking sees the new picture.
+    /// One per place it is drawn, new with each bake so that damage tracking sees the new picture.
     ids: Vec<Id>,
+}
+
+impl<T: Texture + Clone + Send + 'static, K: PartialEq> Baked<T, K> {
+    pub fn shows(&self, key: &K, context: &ContextId<T>) -> bool {
+        &self.key == key && &self.context == context
+    }
+
+    pub fn new(key: K, context: ContextId<T>, texture: T) -> Self {
+        Self { key, context, texture, ids: Vec::new() }
+    }
+
+    /// The `n`th place it is drawn this frame: at `loc`, `size` big, faded to `alpha`.
+    pub fn element<R>(&mut self, n: usize, loc: Point<i32, Logical>, size: Size<i32, Logical>, scale: f64, alpha: f64) -> ShellElement<R>
+    where
+        R: Renderer<TextureId = T> + ImportAll + ImportMem,
+    {
+        while self.ids.len() <= n {
+            self.ids.push(Id::new());
+        }
+        let pixels = self.texture.size();
+        let src = Rectangle::from_size((pixels.w as f64, pixels.h as f64).into());
+        ShellElement::Baked(TextureRenderElement::from_static_texture(
+            self.ids[n].clone(),
+            self.context.clone(),
+            loc.to_physical_precise_round::<f64, i32>(scale).to_f64(),
+            self.texture.clone(),
+            1,
+            Transform::Normal,
+            Some(alpha as f32),
+            Some(src),
+            Some(size),
+            None,
+            Kind::Unspecified,
+        ))
+    }
+}
+
+/// A texture for each kind of renderer: the device's and the nested one's, and the headless
+/// screenshots'.
+pub struct Textures<K> {
+    gles: Option<Baked<GlesTexture, K>>,
+    pixman: Option<Baked<PixmanTexture, K>>,
+}
+
+impl<K> Default for Textures<K> {
+    fn default() -> Self {
+        Self { gles: None, pixman: None }
+    }
+}
+
+/// Draws `content` into `kept`'s texture (reused when the size is the same) as showing `key`.
+pub fn bake_into<R: Bake, K: PartialEq>(renderer: &mut R, kept: &mut Option<Baked<R::TextureId, K>>, key: K, size: Size<i32, Physical>, scale: f64, content: &[ShellElement<R>]) -> bool
+where
+    R::TextureId: Clone + Send + 'static,
+{
+    let context = renderer.context_id();
+    let reuse = kept.take().map(|b| b.texture);
+    match renderer.bake(reuse, size, scale, content) {
+        Ok(texture) => {
+            *kept = Some(Baked::new(key, context, texture));
+            true
+        }
+        Err(err) => {
+            tracing::warn!(err, "bake");
+            false
+        }
+    }
 }
 
 #[derive(PartialEq)]
@@ -533,15 +597,15 @@ struct BakeKey {
     icons: u64,
 }
 
-/// A renderer home can be drawn into a texture with, and where that texture is kept for it.
+/// A renderer shell pictures can be drawn into a texture with, and where that texture is kept for it.
 pub trait Bake: Renderer + ImportAll + ImportMem + Sized {
-    fn baked(home: &mut Home) -> &mut Option<Baked<Self::TextureId>>;
+    fn kept<K>(textures: &mut Textures<K>) -> &mut Option<Baked<Self::TextureId, K>>;
     fn bake(&mut self, reuse: Option<Self::TextureId>, size: Size<i32, Physical>, scale: f64, elements: &[ShellElement<Self>]) -> Result<Self::TextureId, String>;
 }
 
 impl Bake for GlesRenderer {
-    fn baked(home: &mut Home) -> &mut Option<Baked<GlesTexture>> {
-        &mut home.gles
+    fn kept<K>(textures: &mut Textures<K>) -> &mut Option<Baked<GlesTexture, K>> {
+        &mut textures.gles
     }
 
     fn bake(&mut self, reuse: Option<GlesTexture>, size: Size<i32, Physical>, scale: f64, elements: &[ShellElement<Self>]) -> Result<GlesTexture, String> {
@@ -559,8 +623,8 @@ impl Bake for GlesRenderer {
 }
 
 impl Bake for PixmanRenderer {
-    fn baked(home: &mut Home) -> &mut Option<Baked<PixmanTexture>> {
-        &mut home.pixman
+    fn kept<K>(textures: &mut Textures<K>) -> &mut Option<Baked<PixmanTexture, K>> {
+        &mut textures.pixman
     }
 
     fn bake(&mut self, _reuse: Option<PixmanTexture>, size: Size<i32, Physical>, scale: f64, elements: &[ShellElement<Self>]) -> Result<PixmanTexture, String> {

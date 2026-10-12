@@ -131,6 +131,7 @@ impl Subline {
         elements.extend(self.handle_element(scale).map(ShellElement::Solid));
         elements.extend(self.keyboard_hint_element(scale).map(ShellElement::Solid));
         elements.extend(self.home_elements(renderer, scale));
+        elements.extend(self.cover_elements(renderer, scale));
         elements.extend(self.overview_elements(renderer, scale));
 
         let now = self.frame;
@@ -152,6 +153,10 @@ impl Subline {
         }
 
         if self.shell.view != View::Ribbon || zoom < 0.999 || alpha < 1.0 || !self.home_slots(now).is_empty() {
+            if let Some(wallpaper) = self.wallpaper_element(renderer, scale.x) {
+                elements.push(wallpaper);
+                return elements;
+            }
             let backdrop = &mut self.camera.backdrop;
             backdrop.update(view.size, SHELL_BACKDROP);
             elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
