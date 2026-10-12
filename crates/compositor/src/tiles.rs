@@ -132,7 +132,8 @@ impl Subline {
         if self.shell.view != View::Ribbon || self.ribbon.grid().is_none() || self.drag.is_some() || self.edge.is_some() {
             return None;
         }
-        if self.camera.zoom(Instant::now()) < 0.999 || self.over_popup(pos) {
+        let moving = self.motion.0.is_moving() || self.motion.1.is_moving();
+        if moving || self.camera.zoom(Instant::now()) < 0.999 || self.over_popup(pos) {
             return None;
         }
         let cell = self.ribbon.active_workspace();
