@@ -3,7 +3,7 @@ mod common;
 use std::time::Duration;
 
 use common::{Compositor, wait_for};
-use subline_ipc::{Action, PerfCommand, PerfStatus, Request, Response};
+use subline_ipc::{Action, PerfCommand, PerfStatus, Request, Response, View};
 
 fn perf(compositor: &Compositor, command: PerfCommand) -> PerfStatus {
     match compositor.send(Request::Perf(command)) {
@@ -72,4 +72,27 @@ fn overlay_draws_a_graph_in_the_corner() {
     compositor.action(Action::Overview);
     compositor.wait_still();
     assert_eq!(compositor.screenshot().pixel(at), before);
+}
+
+#[test]
+fn overview_empty_cells_are_rasterized_once() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    compositor.wait_still();
+    perf(&compositor, PerfCommand::On);
+    let step = |overview: bool, whole: bool| {
+        compositor.action(Action::Overview);
+        compositor.wait_still();
+        let state = compositor.state();
+        assert_eq!((state.view == View::Overview, state.whole), (overview, whole), "{:?}", state.view);
+        state.shape_bakes
+    };
+    let first = step(true, false);
+    assert!(first > 0, "the empty cells are big shapes");
+    let whole = step(true, true);
+    assert!(whole > first, "the whole grid's cells are smaller");
+    step(false, false);
+    let frames = perf(&compositor, PerfCommand::Status).frames;
+    assert_eq!(step(true, false), whole, "the second entry draws the cells from the cache");
+    assert_eq!(step(true, true), whole);
+    assert!(perf(&compositor, PerfCommand::Status).frames > frames);
 }

@@ -238,6 +238,9 @@ pub struct ShellState {
     /// How many times an empty cell's cover has been drawn anew.
     #[serde(default)]
     pub cover_bakes: u64,
+    /// How many big rounded shapes (the overview's empty cells) have been rasterized.
+    #[serde(default)]
+    pub shape_bakes: u64,
     /// The grid the focused display shows, counted from 0; `workspaces` and
     /// `active_workspace` are its.
     #[serde(default)]

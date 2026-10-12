@@ -43,6 +43,10 @@ pub struct Label {
 }
 
 impl Label {
+    fn area(&self) -> i64 {
+        self.pixels.0 as i64 * self.pixels.1 as i64
+    }
+
     /// The label at `loc` (logical). The whole buffer is the source: it holds `scale` times the
     /// logical size in pixels, and leaving `src` out would crop it to its top-left part.
     pub fn element<R>(
@@ -205,7 +209,8 @@ fn rounded(size: Size<i32, Logical>, radius: i32, color: [u8; 4], scale: f64) ->
 /// Every label and shape the shell draws, rasterized once, and every block it measures, measured
 /// once, kept while it is in use: an entry not used in a frame is dropped at the frame's end, so
 /// text that changes (the clock, a search, a message) does not pile up. What is drawn once and
-/// kept as pixels elsewhere (home) is held instead, until the next time it is drawn.
+/// kept as pixels elsewhere (home) is held instead, until the next time it is drawn. The few big
+/// shapes used last (the overview's empty cells) stay a while unused, being slow to rasterize.
 #[derive(Default)]
 pub struct Paint {
     text: Text,
@@ -214,7 +219,15 @@ pub struct Paint {
     sizes: HashMap<(String, u32, Block), (Size<i32, Logical>, u64)>,
     frame: u64,
     holding: bool,
+    /// How many big shapes have been rasterized.
+    pub big_shape_bakes: u64,
 }
+
+/// A shape is big from this many pixels on.
+const BIG: i64 = 256 * 256;
+/// The most big shapes and their bytes kept unused.
+const SPARE_SHAPES: usize = 6;
+const SPARE_BYTES: i64 = 48 << 20;
 
 /// The frame stamp of held entries: never the current frame, never dropped.
 const HELD: u64 = u64::MAX;
@@ -236,7 +249,14 @@ impl Paint {
     pub fn rounded(&mut self, size: Size<i32, Logical>, radius: i32, color: [u8; 4], scale: f64) -> &Label {
         let key = (size.w, size.h, radius, color, (scale * 100.0) as u64);
         let frame = self.stamp();
-        let entry = self.shapes.entry(key).or_insert_with(|| (rounded(size, radius, color, scale), frame));
+        let Self { shapes, big_shape_bakes, .. } = self;
+        let entry = shapes.entry(key).or_insert_with(|| {
+            let label = rounded(size, radius, color, scale);
+            if label.area() >= BIG {
+                *big_shape_bakes += 1;
+            }
+            (label, frame)
+        });
         entry.1 = entry.1.max(frame);
         &entry.0
     }
@@ -276,7 +296,15 @@ impl Paint {
     pub fn end_frame(&mut self) {
         let frame = self.frame;
         self.labels.retain(|_, e| e.1 == frame || e.1 == HELD);
-        self.shapes.retain(|_, e| e.1 == frame || e.1 == HELD);
+        let mut spare: Vec<_> = self.shapes.iter().filter(|(_, e)| e.1 != frame && e.1 != HELD && e.0.area() >= BIG).map(|(k, e)| (*k, e.1, e.0.area() * 4)).collect();
+        spare.sort_by_key(|s| std::cmp::Reverse(s.1));
+        let mut bytes = 0;
+        spare.retain(|s| {
+            bytes += s.2;
+            bytes <= SPARE_BYTES
+        });
+        spare.truncate(SPARE_SHAPES);
+        self.shapes.retain(|k, e| e.1 == frame || e.1 == HELD || spare.iter().any(|s| s.0 == *k));
         self.sizes.retain(|_, e| e.1 == frame || e.1 == HELD);
         self.frame += 1;
     }
@@ -299,5 +327,28 @@ impl Paint {
 
     fn stamp(&self) -> u64 {
         if self.holding { HELD } else { self.frame }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn big_shapes_stay_unused_a_while_and_no_more() {
+        let mut paint = Paint::default();
+        for i in 0..10 {
+            paint.rounded((300 + i, 300).into(), 8, [1, 2, 3, 255], 1.0);
+            paint.rounded((10, 10).into(), 2, [1, 2, 3, 255], 1.0);
+            paint.end_frame();
+            paint.end_frame();
+        }
+        assert_eq!(paint.big_shape_bakes, 10);
+        assert_eq!(paint.shapes.len(), SPARE_SHAPES, "only the big ones used last, and no small one");
+        paint.rounded((309, 300).into(), 8, [1, 2, 3, 255], 1.0);
+        paint.rounded((304, 300).into(), 8, [1, 2, 3, 255], 1.0);
+        assert_eq!(paint.big_shape_bakes, 10);
+        paint.rounded((303, 300).into(), 8, [1, 2, 3, 255], 1.0);
+        assert_eq!(paint.big_shape_bakes, 11);
     }
 }

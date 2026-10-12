@@ -215,6 +215,7 @@ impl Subline {
             home_bakes: self.home.bakes,
             empty: self.empty_state().map(str::to_owned),
             cover_bakes: self.empty.bakes,
+            shape_bakes: self.paint.big_shape_bakes,
             grid_index: self.grid,
             grids: self.grids_state(),
             displays: self.displays_state(),
