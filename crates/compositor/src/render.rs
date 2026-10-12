@@ -99,6 +99,7 @@ impl Subline {
     pub fn camera_target(&self) -> (f64, f64) {
         match self.shell.view {
             View::Ribbon => (1.0, 1.0),
+            View::Overview if self.shell.whole => (self.whole_zoom().unwrap_or(self.overview_zoom()), 1.0),
             View::Overview => (self.overview_zoom(), 1.0),
             View::Home => (self.overview_zoom(), 0.0),
         }

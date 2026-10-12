@@ -15,6 +15,8 @@ const LEFT_PULL_MM: f64 = 30.0;
 #[derive(Debug)]
 pub struct Shell {
     pub view: View,
+    /// The overview zoomed further out to the whole grid.
+    pub whole: bool,
     pub dock: bool,
     pub panel: Panel,
     pub top_zone: Option<TopZone>,
@@ -24,6 +26,7 @@ impl Default for Shell {
     fn default() -> Self {
         Self {
             view: View::Home,
+            whole: false,
             dock: false,
             panel: Panel::default(),
             top_zone: None,
@@ -105,6 +108,10 @@ pub enum TopZone {
 
 impl Subline {
     pub fn shell_action(&mut self, action: Action) {
+        if action == Action::Overview && self.shell.view == View::Overview && !self.shell.whole && self.whole_zoom().is_some() {
+            self.set_whole();
+            return;
+        }
         let shell = &mut self.shell;
         match action {
             Action::ToggleDock => shell.dock = !shell.dock,
@@ -132,7 +139,18 @@ impl Subline {
 
     pub fn set_view(&mut self, view: View) {
         self.shell.view = view;
+        self.shell.whole = false;
         self.shell.dock = view == View::Overview;
+        self.shell_changed();
+    }
+
+    pub fn set_whole(&mut self) {
+        if !self.shell.whole {
+            self.whole_pan_reset();
+        }
+        self.shell.view = View::Overview;
+        self.shell.whole = true;
+        self.shell.dock = true;
         self.shell_changed();
     }
 
@@ -142,6 +160,9 @@ impl Subline {
         if !self.has_windows() || (empty_kept && self.shell.view == View::Ribbon && self.drag.is_none()) {
             self.shell.view = View::Home;
             self.shell.dock = false;
+        }
+        if self.shell.view != View::Overview || self.whole_zoom().is_none() {
+            self.shell.whole = false;
         }
         if self.shell.view != View::Home {
             self.home_search_end();
@@ -182,6 +203,7 @@ impl Subline {
             }
             EdgeOutcome::Overview => {
                 self.shell.view = View::Overview;
+                self.shell.whole = false;
                 self.shell.dock = true;
             }
             EdgeOutcome::Tap | EdgeOutcome::Strip | EdgeOutcome::ControlCenter | EdgeOutcome::Cancel

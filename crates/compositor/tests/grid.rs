@@ -2,7 +2,7 @@ mod common;
 
 use std::{fs, sync::atomic::Ordering};
 
-use common::{Compositor, Events, client::TestWindow, four_fingers, lift, wait_for};
+use common::{Compositor, Events, client::TestWindow, four_fingers, four_pinch, lift, swipe, wait_for};
 use subline_ipc::{Action, Request, View};
 
 const RED: (u32, [u8; 3]) = (0xffc02020, [0xc0, 0x20, 0x20]);
@@ -281,4 +281,155 @@ fn a_restored_grid_starts_where_it_was_left() {
     assert_eq!(at(&compositor), (5, View::Ribbon));
     drop(compositor);
     let _ = fs::remove_dir_all(&dir);
+}
+
+/// Three windows: a red one in the middle cell, blue below left, green top right; current is
+/// the middle.
+fn three_cells(compositor: &Compositor) -> Vec<TestWindow> {
+    let a = open(compositor, "test.a", RED.0);
+    compositor.send(Request::Workspace(7));
+    let b = open(compositor, "test.b", BLUE.0);
+    compositor.send(Request::Workspace(3));
+    let c = open(compositor, "test.c", GREEN.0);
+    compositor.send(Request::Workspace(5));
+    compositor.wait_still();
+    vec![a, b, c]
+}
+
+fn level(compositor: &Compositor) -> (View, bool) {
+    let state = compositor.state();
+    (state.view, state.whole)
+}
+
+#[test]
+fn the_overview_called_again_shows_the_whole_grid_and_a_tap_goes_there() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let _windows = three_cells(&compositor);
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    assert_eq!(level(&compositor), (View::Overview, false));
+    let a = bounds(&compositor.screenshot(), RED.1).unwrap();
+    assert!((a.2 - a.0).abs_diff(760) <= 2, "the overview at its zoom, 0.5: {a:?}");
+
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    assert_eq!(level(&compositor), (View::Overview, true), "again: the whole grid");
+    let shot = compositor.screenshot();
+    let (a, b, c) = (bounds(&shot, RED.1).unwrap(), bounds(&shot, BLUE.1).unwrap(), bounds(&shot, GREEN.1).unwrap());
+    for cell in [a, b, c] {
+        assert!(cell.0 > 228 && cell.2 < 1512 && cell.1 > 40 && cell.3 < 870, "in sight, clear of the list and the dock: {cell:?}");
+    }
+    let pitch = (a.0 - b.0, b.1 - a.1);
+    assert!((c.0 - a.0).abs_diff(pitch.0) <= 2 && (a.1 - c.1).abs_diff(pitch.1) <= 2, "cells line up: {a:?} {b:?} {c:?}");
+    assert!(a.2 - a.0 < 400, "smaller than the overview's: {a:?}");
+
+    // Another cell becoming current moves nothing: the whole view is the grid's, not the cell's.
+    compositor.action(Action::FocusColumnLeft);
+    assert!(close(bounds(&compositor.screenshot(), RED.1).unwrap(), a), "while it moves");
+    compositor.wait_still();
+    assert!(close(bounds(&compositor.screenshot(), RED.1).unwrap(), a));
+    assert_eq!(level(&compositor), (View::Overview, true));
+
+    // A tap on green's tile goes straight to it.
+    compositor.tap((((c.0 + c.2) / 2) as f64 / 1520.0, ((c.1 + c.3) / 2) as f64 / 952.0));
+    assert_eq!((compositor.active_workspace(), level(&compositor)), (2, (View::Ribbon, false)));
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.c"));
+    compositor.wait_still();
+
+    // A tap on an empty cell goes to its home: the one right of blue's.
+    compositor.action(Action::Overview);
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    let b = bounds(&compositor.screenshot(), BLUE.1).unwrap();
+    compositor.tap((((b.0 + b.2) / 2 + pitch.0) as f64 / 1520.0, ((b.1 + b.3) / 2) as f64 / 952.0));
+    assert_eq!((compositor.active_workspace(), compositor.state().view), (7, View::Home));
+
+    compositor.send(Request::Workspace(5));
+    compositor.action(Action::Overview);
+    compositor.action(Action::Overview);
+    compositor.action(Action::Overview);
+    assert_eq!(level(&compositor), (View::Ribbon, false), "a third time leaves");
+}
+
+#[test]
+fn the_overview_gesture_again_goes_to_the_whole_grid_and_its_mirror_comes_back_a_level() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let _windows = three_cells(&compositor);
+    let start = compositor.active_workspace();
+
+    swipe(&compositor, four_pinch(0, (0.5, 0.5), 1.0, 0.4, 160, 0));
+    assert_eq!(level(&compositor), (View::Overview, false));
+    compositor.wait_still();
+    let held = four_pinch(1_000_000, (0.5, 0.5), 1.0, 0.8, 96, 160);
+    compositor.replay_events(&held);
+    assert!(compositor.state().animating || bounds(&compositor.screenshot(), GREEN.1).is_some(), "the grid comes in with the fingers");
+    compositor.replay_events(&lift(&held));
+    assert_eq!(level(&compositor), (View::Overview, false), "a small, slow gather springs back");
+    compositor.wait_still();
+    swipe(&compositor, four_pinch(2_000_000, (0.5, 0.5), 1.0, 0.4, 160, 0));
+    assert_eq!(level(&compositor), (View::Overview, true), "gathering again: the whole grid");
+    compositor.wait_still();
+    swipe(&compositor, four_pinch(3_000_000, (0.5, 0.5), 1.0, 0.4, 160, 0));
+    assert_eq!(level(&compositor), (View::Overview, true), "and no further");
+    compositor.wait_still();
+    swipe(&compositor, four_pinch(4_000_000, (0.5, 0.5), 0.5, 1.0, 160, 0));
+    assert_eq!(level(&compositor), (View::Overview, false), "spreading: back to the overview");
+    compositor.wait_still();
+    swipe(&compositor, four_pinch(5_000_000, (0.5, 0.5), 0.5, 1.0, 160, 0));
+    assert_eq!(level(&compositor), (View::Ribbon, false), "and to the cell");
+    compositor.wait_still();
+
+    swipe(&compositor, four_fingers(6_000_000, (0.5, 0.7), (0.5, 0.4), 160, 0));
+    compositor.wait_still();
+    swipe(&compositor, four_fingers(7_000_000, (0.5, 0.7), (0.5, 0.4), 160, 0));
+    assert_eq!(level(&compositor), (View::Overview, true), "four fingers up, twice");
+    compositor.wait_still();
+    swipe(&compositor, four_fingers(8_000_000, (0.5, 0.3), (0.5, 0.6), 160, 0));
+    assert_eq!(level(&compositor), (View::Overview, false), "down a level");
+    compositor.wait_still();
+    swipe(&compositor, four_fingers(9_000_000, (0.5, 0.3), (0.5, 0.6), 160, 0));
+    assert_eq!((compositor.active_workspace(), level(&compositor)), (start, (View::Ribbon, false)));
+
+    compositor.action(Action::Overview);
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    compositor.replay_events(&edge_up());
+    assert_eq!(level(&compositor), (View::Overview, false), "the bottom edge lands in the overview");
+}
+
+#[test]
+fn a_grid_too_big_for_the_screen_pans_in_the_whole_view() {
+    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[workspaces]\ncount = 9\ncolumns = 9\n");
+    compositor.send(Request::Workspace(41));
+    let _a = open(&compositor, "test.a", RED.0);
+    compositor.action(Action::Overview);
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    assert_eq!(level(&compositor), (View::Overview, true));
+    let a = bounds(&compositor.screenshot(), RED.1).unwrap();
+
+    compositor.replay_finger(&common::drag((0.5, 0.12), (0.5, 0.3), 300));
+    compositor.wait_still();
+    let moved = bounds(&compositor.screenshot(), RED.1).unwrap();
+    assert!(moved.1 > a.1 + 20, "the grid follows the finger down: {a:?} {moved:?}");
+    assert_eq!((compositor.active_workspace(), level(&compositor)), (40, (View::Overview, true)), "panning goes nowhere");
+
+    compositor.replay_finger(&common::drag((0.5, 0.12), (0.5, 0.9), 300));
+    compositor.wait_still();
+    let far = bounds(&compositor.screenshot(), RED.1).unwrap();
+    compositor.replay_finger(&common::drag((0.5, 0.12), (0.5, 0.5), 300));
+    compositor.wait_still();
+    assert_eq!(bounds(&compositor.screenshot(), RED.1), Some(far), "it stops at the grid's edge");
+}
+
+fn close(a: (usize, usize, usize, usize), b: (usize, usize, usize, usize)) -> bool {
+    [(a.0, b.0), (a.1, b.1), (a.2, b.2), (a.3, b.3)].iter().all(|(x, y)| x.abs_diff(*y) <= 2)
+}
+
+/// One finger up from the bottom edge 30% of the height and resting there: the overview's stage.
+fn edge_up() -> Events {
+    let mut events: Events = vec![(0, 0, "down", (0.5, 0.998))];
+    events.extend((1..30u64).map(|i| (i * 16_000, 0, "motion", (0.5, 0.998 - 0.3 * (i.min(19) as f64 / 19.0)))));
+    events.push((30 * 16_000, 0, "up", (0.0, 0.0)));
+    events
 }

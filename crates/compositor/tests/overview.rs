@@ -2,7 +2,7 @@ mod common;
 
 use std::sync::atomic::Ordering;
 
-use common::{Compositor, Events, client::TestWindow, drag, four_fingers, lift, swipe, three_fingers, wait_for};
+use common::{Compositor, client::TestWindow, drag, four_fingers, four_pinch, lift, swipe, three_fingers, wait_for};
 use subline_ipc::{Action, View};
 
 fn three_columns(compositor: &Compositor) -> Vec<TestWindow> {
@@ -311,23 +311,9 @@ fn four_fingers_sideways_and_down_keep_moving_the_ribbon() {
     assert_eq!((state.view, state.active_workspace), (View::Ribbon, start), "down: the workspace above");
 }
 
-/// Four fingers around `center` whose distance from it goes from `from` to `to` times the
-/// starting one over `ms`, then held for `hold_ms`.
-fn four_pinch(t0: u64, center: (f64, f64), from: f64, to: f64, ms: u64, hold_ms: u64) -> Events {
-    let offsets = [(-0.2, -0.2), (0.2, -0.2), (0.2, 0.2), (-0.2, 0.2)];
-    let at = |s: usize, k: f64| (center.0 + offsets[s].0 * k, center.1 + offsets[s].1 * k);
-    let mut events: Events = (0..4).map(|s| (t0 + s as u64 * 8_000, s as u32, "down", at(s, from))).collect();
-    let steps = ms / 8;
-    for i in 1..=steps + hold_ms / 8 {
-        let k = from + (to - from) * i.min(steps) as f64 / steps as f64;
-        events.extend((0..4).map(|s| (t0 + 100_000 + i * 8_000, s as u32, "motion", at(s, k))));
-    }
-    events
-}
-
 #[test]
 fn four_fingers_gathering_zoom_out_to_the_overview_and_spreading_back() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start_fixed("1520x952", 0);
     let w = TestWindow::open(&compositor.wayland, "test.a", 0xff808080);
     wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
     compositor.wait_still();
@@ -348,7 +334,7 @@ fn four_fingers_gathering_zoom_out_to_the_overview_and_spreading_back() {
     compositor.wait_still();
 
     swipe(&compositor, four_pinch(2_000_000, (0.5, 0.5), 1.0, 0.4, 160, 0));
-    assert_eq!(compositor.state().view, View::Overview, "gathering again in the overview does nothing");
+    assert_eq!(compositor.state().view, View::Overview, "gathering again over ribbons does nothing: they have no whole view");
     compositor.wait_still();
 
     swipe(&compositor, four_pinch(3_000_000, (0.5, 0.5), 0.5, 0.6, 96, 160));

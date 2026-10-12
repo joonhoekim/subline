@@ -49,6 +49,8 @@ const CLOSING: [u8; 4] = [192, 48, 48, 255];
 const CURRENT_BG: [u8; 4] = [52, 92, 150, 235];
 const EMPTY_CELL: [u8; 4] = [40, 42, 48, 255];
 const CELL_RADIUS: i32 = 12;
+/// A grid too big to fit at this is panned instead.
+const WHOLE_MIN_ZOOM: f64 = 0.1;
 
 #[derive(Debug, Clone)]
 pub struct ShellTouch {
@@ -96,6 +98,8 @@ struct Toss {
 #[derive(Debug, Default)]
 pub struct Overview {
     tossed: Vec<Toss>,
+    /// How far the whole view is panned off the grid's middle, in screen pixels.
+    pan: (Slide, Slide),
     /// A close button let go too soon: its row's fill going back.
     hint: Option<(usize, Instant, Slide)>,
 }
@@ -141,6 +145,11 @@ impl Subline {
                         touch.base = self.home_drag_begin();
                     } else if let Target::Tile(window) = &touch.target {
                         self.toss_hold(window, 0.0);
+                    } else if self.shell.whole {
+                        let now = Instant::now();
+                        touch.base = self.whole_pan_slide(axis).value(now);
+                        let base = self.whole_pan_slide(other(axis)).value(now);
+                        touch.cross = Some((base, VelocityTracker::new(self.recognizer.config.velocity_window_us)));
                     } else {
                         let motion = self.motion_mut(axis);
                         touch.base = motion.value(Instant::now());
@@ -162,6 +171,17 @@ impl Subline {
                     touch.velocity.push(t_us, d.y);
                     let y = if d.y < 0.0 { d.y } else { rubber_band(d.y, self.mm(PULL_DOWN_MM)) };
                     self.toss_hold(window, y);
+                    self.request_redraw();
+                } else if let Some(axis) = touch.axis
+                    && self.shell.whole
+                {
+                    touch.velocity.push(t_us, along(axis, d));
+                    self.whole_pan_hold(axis, touch.base + along(axis, d));
+                    if let Some((base, velocity)) = &mut touch.cross {
+                        velocity.push(t_us, along(other(axis), d));
+                        let base = *base;
+                        self.whole_pan_hold(other(axis), base + along(other(axis), d));
+                    }
                     self.request_redraw();
                 } else if let Some(axis) = touch.axis {
                     let moved = along(axis, d) / self.pan_zoom(axis, Instant::now());
@@ -187,6 +207,12 @@ impl Subline {
                     (Some(Axis::Vertical), _) if self.shell.view == View::Home => self.home_drag_end(touch.velocity.velocity()),
                     (Some(_), _) if self.shell.view == View::Home => {}
                     (Some(_), Target::Tile(window)) => self.toss_release(window, touch.velocity.velocity()),
+                    (Some(axis), _) if self.shell.whole => {
+                        if let Some((_, velocity)) = &touch.cross {
+                            self.whole_pan_release(other(*axis), velocity.velocity());
+                        }
+                        self.whole_pan_release(*axis, touch.velocity.velocity());
+                    }
                     (Some(axis), _) => {
                         let now = Instant::now();
                         let d = touch.last - touch.start;
@@ -371,6 +397,8 @@ impl Subline {
             _ => None,
         };
         let windows: Vec<Window> = self.ribbon.windows().cloned().collect();
+        self.overview.pan.0.settled(now, crate::motion::SETTLED_PX);
+        self.overview.pan.1.settled(now, crate::motion::SETTLED_PX);
         if self.overview.hint.as_ref().is_some_and(|(_, until, _)| *until <= now) {
             self.overview.hint = None;
         }
@@ -388,7 +416,9 @@ impl Subline {
     }
 
     pub fn overview_animating(&self) -> bool {
-        self.overview.tossed.iter().any(|t| t.y.motion.is_moving() || t.back_at.is_some())
+        self.overview.pan.0.motion.is_moving()
+            || self.overview.pan.1.motion.is_moving()
+            || self.overview.tossed.iter().any(|t| t.y.motion.is_moving() || t.back_at.is_some())
             || self.workspace_close_progress().is_some_and(|p| p < 1.0)
             || self.overview.hint.as_ref().is_some_and(|(_, _, fill)| fill.motion.is_moving())
     }
@@ -497,7 +527,102 @@ impl Subline {
         let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
         let zoom = self.camera.zoom(now);
         let (x, y) = self.spread_zoom(now);
-        Point::from(((anchor.x - center.x) * (x - zoom), (anchor.y - center.y) * (y - zoom)))
+        Point::from(((anchor.x - center.x) * (x - zoom), (anchor.y - center.y) * (y - zoom))) + self.whole_shift(now)
+    }
+
+    /// The area the whole grid is fitted into: right of the workspace list, between the strip
+    /// (and the top tiles' labels) and the dock.
+    fn whole_area(&self) -> Option<Rectangle<f64, Logical>> {
+        let view = self.view()?.to_f64();
+        let list = self.workspace_rows().iter().map(|r| r.row.loc.x + r.row.size.w).max()? as f64;
+        let margin = WS_MARGIN as f64;
+        let (left, top) = (list + margin, view.loc.y + (crate::strip::STRIP_H + LABEL_H) as f64 + margin);
+        let (right, bottom) = (view.loc.x + view.size.w - margin, view.loc.y + view.size.h - crate::dock::DOCK_H as f64 - margin);
+        Some(Rectangle::new((left, top).into(), (right - left, bottom - top).into()))
+    }
+
+    /// The zoom at which the whole grid fits beside the list, when that is further out than the
+    /// overview. Never below `WHOLE_MIN_ZOOM`: past that the grid is panned.
+    pub fn whole_zoom(&self) -> Option<f64> {
+        let (rows, columns) = self.ribbon.grid()?;
+        let area = self.whole_area()?;
+        let (r, c) = (rows as f64, columns as f64);
+        let gap = self.mm(TARGET_MM);
+        let (w, h) = (self.extent(Axis::Horizontal), self.extent(Axis::Vertical));
+        let fit_x = (area.size.w - (c - 1.0) * gap) / (c * w);
+        let fit_y = (area.size.h - (r - 1.0) * gap) / (r * h - self.strip_reserve() as f64);
+        let zoom = fit_x.min(fit_y).max(WHOLE_MIN_ZOOM);
+        (zoom < self.overview_zoom() - 0.02).then_some(zoom)
+    }
+
+    /// How far the whole grid at its zoom overflows the area, each way from the middle.
+    fn whole_overflow(&self) -> (f64, f64) {
+        let (Some((rows, columns)), Some(area), Some(zoom)) = (self.ribbon.grid(), self.whole_area(), self.whole_zoom()) else {
+            return (0.0, 0.0);
+        };
+        let gap = self.mm(TARGET_MM);
+        let (r, c) = (rows as f64, columns as f64);
+        let w = c * self.extent(Axis::Horizontal) * zoom + (c - 1.0) * gap;
+        let h = (r * self.extent(Axis::Vertical) - self.strip_reserve() as f64) * zoom + (r - 1.0) * gap;
+        (((w - area.size.w) / 2.0).max(0.0), ((h - area.size.h) / 2.0).max(0.0))
+    }
+
+    /// Zooming out past the overview brings the grid's middle to the area's, plus the pan;
+    /// whichever cell is current, the whole view holds still.
+    fn whole_shift(&self, now: Instant) -> Point<f64, Logical> {
+        let (Some(whole), Some(area), Some(view)) = (self.whole_zoom(), self.whole_area(), self.view()) else { return Point::default() };
+        let overview = self.overview_zoom();
+        let t = ((overview - self.camera.zoom(now)) / (overview - whole)).clamp(0.0, 1.0);
+        let (Some(first), Some(last)) = (self.grid_cells.first(), self.grid_cells.last()) else { return Point::default() };
+        if t == 0.0 {
+            return Point::default();
+        }
+        let middle = |r: Rectangle<f64, Logical>| r.loc + r.size.downscale(2.0).to_point();
+        let grid = (middle(first.to_f64()) + middle(last.to_f64())).downscale(2.0);
+        let center = middle(view.to_f64());
+        let (x, y) = self.spread_zoom(now);
+        let drawn = center + Point::from(((grid.x - center.x) * x, (grid.y - center.y) * y));
+        let pan = Point::from((self.overview.pan.0.value(now), self.overview.pan.1.value(now)));
+        (middle(area) + pan - drawn).upscale(t)
+    }
+
+    pub fn whole_pan_reset(&mut self) {
+        self.overview.pan = (Slide::at(0.0), Slide::at(0.0));
+    }
+
+    fn whole_pan_slide(&mut self, axis: Axis) -> &mut Slide {
+        match axis {
+            Axis::Horizontal => &mut self.overview.pan.0,
+            Axis::Vertical => &mut self.overview.pan.1,
+        }
+    }
+
+    fn whole_pan_range(&self, axis: Axis) -> f64 {
+        let (x, y) = self.whole_overflow();
+        match axis {
+            Axis::Horizontal => x,
+            Axis::Vertical => y,
+        }
+    }
+
+    /// The fingers move the grid; past its edges it gives like the ribbon's ends.
+    fn whole_pan_hold(&mut self, axis: Axis, value: f64) {
+        let range = self.whole_pan_range(axis);
+        let over = value - value.clamp(-range, range);
+        let give = self.extent(axis) * 0.1;
+        self.whole_pan_slide(axis).hold(value - over + rubber_band(over, give));
+    }
+
+    fn whole_pan_release(&mut self, axis: Axis, velocity: f64) {
+        let config = &self.recognizer.config;
+        let (decel, omega) = (config.projection_decel_s, config.spring_omega);
+        let range = self.whole_pan_range(axis);
+        let now = Instant::now();
+        let slide = self.whole_pan_slide(axis);
+        let target = projected(slide.value(now), velocity, decel).clamp(-range, range);
+        let velocity = if range > 0.0 { velocity } else { 0.0 };
+        slide.go(target, velocity, now, omega);
+        self.request_redraw();
     }
 
     /// Zoomed out, workspaces sit further apart than the ribbon's gap to make room for the label
@@ -505,7 +630,7 @@ impl Subline {
     /// overview stays one motion. The zoom (horizontal, vertical) at which they are spaced.
     fn spread_zoom(&self, now: Instant) -> (f64, f64) {
         let zoom = self.camera.zoom(now);
-        let spread = ((1.0 - zoom) / (1.0 - self.overview_zoom())).max(0.0);
+        let spread = ((1.0 - zoom) / (1.0 - self.overview_zoom())).clamp(0.0, 1.0);
         let gap = spread * self.mm(TARGET_MM);
         let x = if self.ribbon.grid().is_some() { zoom + gap / self.extent(Axis::Horizontal) } else { zoom };
         (x, zoom + gap / self.extent(Axis::Vertical))
@@ -616,7 +741,7 @@ impl Subline {
             elements.extend(bg.element(renderer, row.loc, scale, alpha).map(ShellElement::Memory));
         }
         let zoom = self.camera.zoom(self.frame);
-        let fit_zoom = self.overview_zoom();
+        let fit_zoom = if self.shell.view == View::Overview { self.camera_target().0 } else { self.overview_zoom() };
         for (_, cell) in self.empty_cells() {
             if !cell.overlaps(screen) {
                 continue;

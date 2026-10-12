@@ -88,6 +88,9 @@ pub struct ShellState {
     pub focused_window: Option<u64>,
     pub animating: bool,
     pub view: View,
+    /// In the overview, zoomed further out to the whole grid.
+    #[serde(default)]
+    pub whole: bool,
     pub dock: bool,
     pub control_center: bool,
     pub notifications: bool,

@@ -268,3 +268,17 @@ pub fn swipe(compositor: &Compositor, events: Events) {
 pub fn three_fingers(t0: u64, from: (f64, f64), to: (f64, f64), ms: u64) -> Events {
     four_fingers(t0, from, to, ms, 0).into_iter().filter(|e| e.1 < 3).collect()
 }
+
+/// Four fingers around `center` whose distance from it goes from `from` to `to` times the
+/// starting one over `ms`, then held for `hold_ms`.
+pub fn four_pinch(t0: u64, center: (f64, f64), from: f64, to: f64, ms: u64, hold_ms: u64) -> Events {
+    let offsets = [(-0.2, -0.2), (0.2, -0.2), (0.2, 0.2), (-0.2, 0.2)];
+    let at = |s: usize, k: f64| (center.0 + offsets[s].0 * k, center.1 + offsets[s].1 * k);
+    let mut events: Events = (0..4).map(|s| (t0 + s as u64 * 8_000, s as u32, "down", at(s, from))).collect();
+    let steps = ms / 8;
+    for i in 1..=steps + hold_ms / 8 {
+        let k = from + (to - from) * i.min(steps) as f64 / steps as f64;
+        events.extend((0..4).map(|s| (t0 + 100_000 + i * 8_000, s as u32, "motion", at(s, k))));
+    }
+    events
+}

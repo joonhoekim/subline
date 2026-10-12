@@ -12,7 +12,11 @@ fn reset(compositor: &Compositor) {
     let state = compositor.state();
     match state.view {
         View::Home => compositor.action(Action::Home),
-        View::Overview => compositor.action(Action::Overview),
+        View::Overview => {
+            while compositor.state().view == View::Overview {
+                compositor.action(Action::Overview);
+            }
+        }
         View::Ribbon => {}
     }
     if compositor.state().dock {

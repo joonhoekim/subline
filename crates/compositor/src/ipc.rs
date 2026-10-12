@@ -172,6 +172,7 @@ impl Subline {
             focused_window: self.ribbon.active_window().map(window_id),
             animating: self.is_animating(),
             view: self.shell.view,
+            whole: self.shell.whole,
             dock: self.shell.dock,
             control_center: self.shell.panel.is_open(crate::shell::PanelKind::ControlCenter),
             notifications: self.shell.panel.is_open(crate::shell::PanelKind::Notifications),

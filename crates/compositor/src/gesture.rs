@@ -102,7 +102,9 @@ enum Bound {
     /// Towards the next column (1) or the previous one (-1).
     Column(isize),
     Workspace(isize),
+    /// Out a level: the ribbon to the overview, the overview to the whole grid.
     Overview,
+    /// In a level.
     LeaveOverview,
     /// Fires once on release.
     Action(Action),
@@ -120,13 +122,21 @@ pub struct Drag {
     pub landing: isize,
 }
 
-/// A gesture moving the camera between the ribbon and the overview. `gain` turns the
-/// recognizer's delta into half the zoom's change.
+/// A gesture moving the camera a level in or out: the ribbon, the overview, the whole grid.
+/// `gain` turns the recognizer's delta into half the zoom's change.
 #[derive(Debug, Clone, Copy)]
 pub struct ZoomSwipe {
-    from: View,
+    from: Level,
+    to: Level,
     base: f64,
     gain: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Level {
+    Ribbon,
+    Overview,
+    Whole,
 }
 
 /// A gesture bound to a one-off action. `mm`: how far the fingers have gone that way per unit
@@ -205,7 +215,8 @@ impl Subline {
                     };
                     // Zooming by the spread's ratio keeps the content under the fingers.
                     let height = self.extent(Axis::Vertical);
-                    self.gesture_begin(fingers, gesture, height, 1.0 / (spread * height));
+                    let zoom = self.camera.zoom(Instant::now());
+                    self.gesture_begin(fingers, gesture, height, zoom / (spread * height));
                 }
                 Output::SwipeUpdate { delta } if self.zoom_swipe.is_some() => self.zoom_swipe_update(delta),
                 Output::SwipeUpdate { delta } if self.action_swipe.is_some() => self.action_swipe_update(delta),
@@ -261,9 +272,9 @@ impl Subline {
         }
     }
 
-    /// What `[gestures]` binds the gesture to here. The mirror of a gesture bound to the overview
-    /// leaves it. A four-finger gesture whose action cannot be done here does what three fingers
-    /// would.
+    /// What `[gestures]` binds the gesture to here. Bound to the overview, it zooms out a level;
+    /// its mirror in the overview zooms back in one. A four-finger gesture whose action cannot be
+    /// done here does what three fingers would.
     fn gesture_bound(&self, fingers: usize, gesture: Gesture) -> Bound {
         let counts: &[&str] = if fingers >= 4 { &["four", "three"] } else { &["three"] };
         let action = |count: &str, gesture: Gesture| {
@@ -276,7 +287,7 @@ impl Subline {
             }
             return match action(count, gesture) {
                 None => Bound::None,
-                Some(Action::Overview) if self.shell.view != View::Ribbon || !self.has_windows() => continue,
+                Some(Action::Overview) if !self.can_zoom_out() => continue,
                 Some(Action::Overview) => Bound::Overview,
                 Some(Action::FocusColumnRight) => Bound::Column(1),
                 Some(Action::FocusColumnLeft) => Bound::Column(-1),
@@ -311,7 +322,21 @@ impl Subline {
             Bound::Overview | Bound::LeaveOverview => {
                 let sign = if bound == Bound::Overview { -1.0 } else { 1.0 };
                 let gain = sign * along * zoom_per_px / 2.0;
-                self.zoom_swipe = Some(ZoomSwipe { from: self.shell.view, base: self.camera.zoom(Instant::now()), gain });
+                let from = match self.shell.view {
+                    View::Overview if self.shell.whole => Level::Whole,
+                    View::Overview => Level::Overview,
+                    _ => Level::Ribbon,
+                };
+                let to = match (from, bound) {
+                    (Level::Ribbon, _) => Level::Overview,
+                    (Level::Overview, Bound::Overview) => Level::Whole,
+                    (Level::Overview, _) => Level::Ribbon,
+                    (Level::Whole, _) => Level::Overview,
+                };
+                if to == Level::Whole {
+                    self.whole_pan_reset();
+                }
+                self.zoom_swipe = Some(ZoomSwipe { from, to, base: self.camera.zoom(Instant::now()), gain });
             }
             Bound::Action(action) => {
                 let mm = along * self.recognizer.config.screen_mm.1 / self.extent(Axis::Vertical);
@@ -408,12 +433,28 @@ impl Subline {
         self.relayout();
     }
 
+    fn can_zoom_out(&self) -> bool {
+        match self.shell.view {
+            View::Ribbon => self.has_windows(),
+            View::Overview => !self.shell.whole && self.whole_zoom().is_some(),
+            View::Home => false,
+        }
+    }
+
+    fn level_zoom(&self, level: Level) -> f64 {
+        match level {
+            Level::Ribbon => 1.0,
+            Level::Overview => self.overview_zoom(),
+            Level::Whole => self.whole_zoom().unwrap_or(self.overview_zoom()),
+        }
+    }
+
     fn zoom_swipe_at(&self, delta: f64) -> f64 {
         let Some(swipe) = self.zoom_swipe else { return 1.0 };
         let zoom = swipe.base + 2.0 * delta * swipe.gain;
-        let span = 1.0 - self.overview_zoom();
-        let over = zoom - zoom.clamp(self.overview_zoom(), 1.0);
-        zoom - over + rubber_band(over, span * 0.1)
+        let (a, b) = (self.level_zoom(swipe.from), self.level_zoom(swipe.to));
+        let over = zoom - zoom.clamp(a.min(b), a.max(b));
+        zoom - over + rubber_band(over, (a - b).abs() * 0.1)
     }
 
     fn zoom_swipe_update(&mut self, delta: f64) {
@@ -426,20 +467,17 @@ impl Subline {
         let Some(swipe) = self.zoom_swipe else { return };
         let (delta, velocity) = (delta * swipe.gain, velocity * swipe.gain);
         let projected = swipe.base + 2.0 * projected(delta, velocity, decel);
-        let span = 1.0 - self.overview_zoom();
-        let passed = match swipe.from {
-            View::Overview => (projected - self.overview_zoom()) / span,
-            _ => (1.0 - projected) / span,
-        };
-        let committed = passed > fraction;
-        let view = match (swipe.from, committed) {
-            (View::Overview, true) | (View::Ribbon, false) => View::Ribbon,
-            _ => View::Overview,
-        };
+        let (from, to) = (self.level_zoom(swipe.from), self.level_zoom(swipe.to));
+        let committed = (projected - from) / (to - from) > fraction;
+        let level = if committed { swipe.to } else { swipe.from };
         self.zoom_swipe = None;
         self.camera.release(2.0 * velocity, Instant::now(), omega);
-        tracing::debug!(delta, velocity, projected, committed, ?view, "zoom swipe end");
-        self.set_view(view);
+        tracing::debug!(delta, velocity, projected, committed, ?level, "zoom swipe end");
+        match level {
+            Level::Ribbon => self.set_view(View::Ribbon),
+            Level::Overview => self.set_view(View::Overview),
+            Level::Whole => self.set_whole(),
+        }
     }
 
     fn step(&self, axis: Axis, px: f64) -> (f64, bool) {
