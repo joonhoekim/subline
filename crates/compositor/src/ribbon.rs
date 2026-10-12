@@ -1,3 +1,5 @@
+use crate::bsp::{self, Dir, Node, Rect, Shape};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ColumnWidth {
     Third,
@@ -43,16 +45,19 @@ pub struct Column<W> {
     pub width: ColumnWidth,
 }
 
+/// A workspace's windows: columns along a ribbon, or in grid mode a cell's tiles, which then
+/// also stand in the columns, in the tiles' order.
 #[derive(Debug)]
 pub struct Workspace<W> {
     columns: Vec<Column<W>>,
     active: usize,
     view_x: i32,
+    tiles: Option<Node<W>>,
 }
 
 impl<W> Default for Workspace<W> {
     fn default() -> Self {
-        Self { columns: Vec::new(), active: 0, view_x: 0 }
+        Self { columns: Vec::new(), active: 0, view_x: 0, tiles: None }
     }
 }
 
@@ -63,6 +68,10 @@ impl<W> Workspace<W> {
 
     pub fn active_column(&self) -> usize {
         self.active
+    }
+
+    pub fn tiles(&self) -> Option<&Node<W>> {
+        self.tiles.as_ref()
     }
 
     fn column_x(&self, index: usize, view_width: i32) -> i32 {
@@ -86,6 +95,42 @@ impl<W> Workspace<W> {
     }
 }
 
+impl<W: Clone> Workspace<W> {
+    fn sync(&mut self) {
+        self.columns = self.tiles.iter().flat_map(|t| t.leaves()).map(|w| Column { window: w.clone(), width: ColumnWidth::Full }).collect();
+        self.active = self.active.min(self.columns.len().saturating_sub(1));
+        self.view_x = 0;
+    }
+
+    /// The focused tile shares its place with `window`, which takes the focus.
+    fn tile_add(&mut self, window: W) {
+        self.tiles = Some(match self.tiles.take() {
+            None => {
+                self.active = 0;
+                Node::Leaf(window)
+            }
+            Some(tiles) => {
+                let (tiles, index) = tiles.split(self.active, window);
+                self.active = index;
+                tiles
+            }
+        });
+        self.sync();
+    }
+
+    fn tile_remove(&mut self, index: usize) -> Option<W> {
+        let (rest, window, heir) = self.tiles.take()?.remove(index);
+        self.tiles = rest;
+        if index == self.active {
+            self.active = heir;
+        } else if index < self.active {
+            self.active -= 1;
+        }
+        self.sync();
+        Some(window)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Placement {
     pub x: i32,
@@ -94,24 +139,41 @@ pub struct Placement {
     pub height: i32,
     /// On the row a horizontal move slides; the rows above and below keep their own scroll.
     pub scrolls: bool,
+    /// What moves apart as one when the overview spreads the workspaces: the column itself, or
+    /// the whole grid cell.
+    pub cell: Rect,
 }
 
-/// Dynamic workspaces stack downward with an empty one kept at the bottom and emptied ones
-/// dropped when left; `fixed` keeps exactly that many, empty or not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// Workspaces stack downward with an empty one kept at the bottom; emptied ones are dropped
+    /// when left.
+    Dynamic,
+    /// Exactly that many, empty or not.
+    Fixed(usize),
+    /// Screen-sized cells in rows and columns, numbered row by row, each holding tiles.
+    Grid { rows: usize, columns: usize },
+}
+
 #[derive(Debug)]
 pub struct Ribbon<W> {
     workspaces: Vec<Workspace<W>>,
     active: usize,
-    fixed: Option<usize>,
+    mode: Mode,
+    /// A grid cell's size as last laid out, for finding the tiles beside each other.
+    cell: (i32, i32),
 }
 
 impl<W> Default for Ribbon<W> {
     fn default() -> Self {
-        Self { workspaces: vec![Workspace::default()], active: 0, fixed: None }
+        Self { workspaces: vec![Workspace::default()], active: 0, mode: Mode::Dynamic, cell: (1600, 1000) }
     }
 }
 
-impl<W: PartialEq> Ribbon<W> {
+/// A tile's share of its split steps through these.
+const SHARES: [f64; 3] = [1.0 / 3.0, 1.0 / 2.0, 2.0 / 3.0];
+
+impl<W: PartialEq + Clone> Ribbon<W> {
     pub fn workspaces(&self) -> &[Workspace<W>] {
         &self.workspaces
     }
@@ -120,15 +182,81 @@ impl<W: PartialEq> Ribbon<W> {
         self.active
     }
 
-    pub fn fixed(&self) -> Option<usize> {
-        self.fixed
+    pub fn mode(&self) -> Mode {
+        self.mode
     }
 
-    /// `Some(count)` keeps that many workspaces: those past it give their windows to the last
-    /// one kept, in order, and missing ones are added empty. `None` goes back to stacking.
-    pub fn set_fixed(&mut self, count: Option<usize>) {
-        self.fixed = count.map(|n| n.max(1));
-        let Some(count) = self.fixed else {
+    pub fn fixed(&self) -> Option<usize> {
+        match self.mode {
+            Mode::Fixed(count) => Some(count),
+            _ => None,
+        }
+    }
+
+    /// Rows and columns, in grid mode.
+    pub fn grid(&self) -> Option<(usize, usize)> {
+        match self.mode {
+            Mode::Grid { rows, columns } => Some((rows, columns)),
+            _ => None,
+        }
+    }
+
+    /// Empty workspaces stay and show home: fixed and grid.
+    pub fn kept(&self) -> bool {
+        self.mode != Mode::Dynamic
+    }
+
+    /// Row and column of workspace `index`; outside grid mode each workspace is a row.
+    pub fn cell_of(&self, index: usize) -> (usize, usize) {
+        match self.grid() {
+            Some((_, columns)) => (index / columns, index % columns),
+            None => (index, 0),
+        }
+    }
+
+    fn cell_area(&self) -> Rect {
+        Rect { x: 0, y: 0, w: self.cell.0, h: self.cell.1 }
+    }
+
+    /// In grid mode, the cell `dx` columns and `dy` rows from the current one, if there is one.
+    pub fn cell_beside(&self, dx: isize, dy: isize) -> Option<usize> {
+        let (rows, columns) = self.grid()?;
+        let (r, c) = self.cell_of(self.active);
+        let (r, c) = (r.checked_add_signed(dy)?, c.checked_add_signed(dx)?);
+        (r < rows && c < columns).then_some(r * columns + c)
+    }
+
+    fn cell_towards(&self, dir: Dir) -> Option<usize> {
+        match dir {
+            Dir::Left => self.cell_beside(-1, 0),
+            Dir::Right => self.cell_beside(1, 0),
+            Dir::Up => self.cell_beside(0, -1),
+            Dir::Down => self.cell_beside(0, 1),
+        }
+    }
+
+    /// Fixed counts keep that many workspaces: those past it give their windows to the last one
+    /// kept, in order, and missing ones are added empty. A grid with fewer rows or columns moves
+    /// the windows of the cells that go into the nearest cell kept. Going back to stacking
+    /// normalizes.
+    pub fn set_mode(&mut self, mode: Mode) {
+        let mode = match mode {
+            Mode::Fixed(count) => Mode::Fixed(count.max(1)),
+            Mode::Grid { rows, columns } => Mode::Grid { rows: rows.max(1), columns: columns.max(1) },
+            Mode::Dynamic => Mode::Dynamic,
+        };
+        if mode == self.mode {
+            return;
+        }
+        if let Mode::Grid { rows, columns } = mode {
+            self.to_grid(rows, columns);
+            return;
+        }
+        for ws in &mut self.workspaces {
+            ws.tiles = None;
+        }
+        self.mode = mode;
+        let Mode::Fixed(count) = mode else {
             self.normalize();
             return;
         };
@@ -154,6 +282,39 @@ impl<W: PartialEq> Ribbon<W> {
         self.workspaces.resize_with(count, Workspace::default);
     }
 
+    /// Each cell keeps its place if it is still there; the others go into the nearest one kept,
+    /// after what is there. From a ribbon the workspaces fill the cells row by row.
+    fn to_grid(&mut self, rows: usize, columns: usize) {
+        let before = self.grid();
+        let focused = self.active_window().cloned();
+        let target = |i: usize| match before {
+            Some((_, was)) => (i / was).min(rows - 1) * columns + (i % was).min(columns - 1),
+            None => i.min(rows * columns - 1),
+        };
+        let mut cells: Vec<Workspace<W>> = (0..rows * columns).map(|_| Workspace::default()).collect();
+        for (i, ws) in std::mem::take(&mut self.workspaces).into_iter().enumerate() {
+            let cell = &mut cells[target(i)];
+            let fresh = cell.columns.is_empty();
+            if fresh && ws.tiles.is_some() {
+                *cell = Workspace { tiles: ws.tiles, active: ws.active, ..Workspace::default() };
+                cell.sync();
+                continue;
+            }
+            for column in ws.columns {
+                cell.tile_add(column.window);
+            }
+            if fresh {
+                cell.active = ws.active.min(cell.columns.len().saturating_sub(1));
+            }
+        }
+        self.workspaces = cells;
+        self.active = target(self.active);
+        self.mode = Mode::Grid { rows, columns };
+        if let Some(window) = focused {
+            self.focus_window(&window);
+        }
+    }
+
     pub fn active_is_empty(&self) -> bool {
         self.workspaces[self.active].columns.is_empty()
     }
@@ -167,24 +328,41 @@ impl<W: PartialEq> Ribbon<W> {
         self.workspaces.iter().flat_map(|ws| ws.columns.iter().map(|c| &c.window))
     }
 
+    /// Right of the current column, or in grid mode sharing the focused tile.
     pub fn add_window(&mut self, window: W, width: ColumnWidth) {
+        let grid = self.grid().is_some();
         let ws = &mut self.workspaces[self.active];
+        if grid {
+            ws.tile_add(window);
+            return;
+        }
         let index = if ws.columns.is_empty() { 0 } else { ws.active + 1 };
         ws.columns.insert(index, Column { window, width });
         ws.active = index;
         self.normalize();
     }
 
+    /// In grid mode, the place within the current cell a new window would get.
+    pub fn incoming_tile(&self) -> Option<Rect> {
+        self.grid()?;
+        let ws = &self.workspaces[self.active];
+        let Some(tiles) = &ws.tiles else { return Some(self.cell_area()) };
+        let (split, index) = tiles.clone().split(ws.active, ws.columns[ws.active].window.clone());
+        split.rects(self.cell_area()).get(index).copied()
+    }
+
     /// `window` moved to `column` of `workspace` at `width`; with `new`, into a workspace of
-    /// its own put in at that index, the others moving down.
-    pub fn place(&mut self, window: &W, workspace: usize, column: usize, width: ColumnWidth, new: bool)
-    where
-        W: Clone,
-    {
+    /// its own put in at that index, the others moving down. In grid mode, into cell
+    /// `workspace` as a new window there would go.
+    pub fn place(&mut self, window: &W, workspace: usize, column: usize, width: ColumnWidth, new: bool) {
         self.remove_window(window);
         // The empty one at the bottom stays at the bottom; fixed ones end at the last.
         let workspace = workspace.min(self.workspaces.len() - 1);
-        if new && self.fixed.is_none() && !self.workspaces[workspace].columns.is_empty() {
+        if self.grid().is_some() {
+            self.workspaces[workspace].tile_add(window.clone());
+            return;
+        }
+        if new && self.mode == Mode::Dynamic && !self.workspaces[workspace].columns.is_empty() {
             self.workspaces.insert(workspace, Workspace::default());
             if self.active >= workspace {
                 self.active += 1;
@@ -196,7 +374,29 @@ impl<W: PartialEq> Ribbon<W> {
         self.normalize();
     }
 
+    /// Cell `index`'s tiles laid out again as `shape`, filled with `windows` in order; those not
+    /// in the cell give their place up, and any other window there is added after. The focus
+    /// goes to the `active`-th, or the nearest before it that is there.
+    pub fn restore_cell(&mut self, index: usize, shape: &Shape, windows: &[Option<W>], active: usize) {
+        if self.grid().is_none() || index >= self.workspaces.len() {
+            return;
+        }
+        let ws = &mut self.workspaces[index];
+        let present: Vec<Option<W>> = windows.iter().map(|w| w.clone().filter(|w| ws.columns.iter().any(|c| &c.window == w))).collect();
+        let others: Vec<W> = ws.columns.iter().map(|c| c.window.clone()).filter(|w| !present.contains(&Some(w.clone()))).collect();
+        let focus = present.iter().take(active + 1).filter(|w| w.is_some()).count().saturating_sub(1);
+        ws.tiles = Node::from_shape(shape, &mut present.into_iter());
+        ws.active = focus;
+        ws.sync();
+        for window in others {
+            ws.tile_add(window);
+        }
+    }
+
     pub fn set_width(&mut self, window: &W, width: ColumnWidth) {
+        if self.grid().is_some() {
+            return;
+        }
         if let Some(column) = self.workspaces.iter_mut().flat_map(|ws| ws.columns.iter_mut()).find(|c| &c.window == window) {
             column.width = width;
         }
@@ -205,6 +405,10 @@ impl<W: PartialEq> Ribbon<W> {
     pub fn remove_window(&mut self, window: &W) -> bool {
         for ws in &mut self.workspaces {
             if let Some(index) = ws.columns.iter().position(|c| &c.window == window) {
+                if ws.tiles.is_some() {
+                    ws.tile_remove(index);
+                    return true;
+                }
                 ws.columns.remove(index);
                 if index < ws.active || ws.active >= ws.columns.len() {
                     ws.active = ws.active.saturating_sub(1);
@@ -228,7 +432,11 @@ impl<W: PartialEq> Ribbon<W> {
         false
     }
 
+    /// The next column; in grid mode the tile beside, or past the cell's edge the next cell.
     pub fn focus_column(&mut self, delta: isize) -> bool {
+        if self.grid().is_some() {
+            return Dir::from_delta(delta, 0).is_some_and(|dir| self.focus_towards(dir));
+        }
         let ws = &mut self.workspaces[self.active];
         let Some(target) = ws.active.checked_add_signed(delta) else {
             return false;
@@ -240,7 +448,12 @@ impl<W: PartialEq> Ribbon<W> {
         true
     }
 
+    /// The next workspace; in grid mode the tile above or below, or past the cell's edge the
+    /// next cell.
     pub fn focus_workspace(&mut self, delta: isize) -> bool {
+        if self.grid().is_some() {
+            return Dir::from_delta(0, delta).is_some_and(|dir| self.focus_towards(dir));
+        }
         let Some(target) = self.active.checked_add_signed(delta) else {
             return false;
         };
@@ -252,7 +465,70 @@ impl<W: PartialEq> Ribbon<W> {
         true
     }
 
+    /// Where a swipe goes: the next column or workspace, or in grid mode the next cell whatever
+    /// its tiles, with the one focused there.
+    pub fn go(&mut self, horizontal: bool, delta: isize) -> bool {
+        if self.grid().is_none() {
+            return if horizontal { self.focus_column(delta) } else { self.focus_workspace(delta) };
+        }
+        let (dx, dy) = if horizontal { (delta, 0) } else { (0, delta) };
+        match self.cell_beside(dx, dy) {
+            Some(cell) => {
+                self.active = cell;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Going into the next cell, the tile at the edge come in through, level with the one left.
+    fn focus_towards(&mut self, dir: Dir) -> bool {
+        let area = self.cell_area();
+        let sideways = matches!(dir, Dir::Left | Dir::Right);
+        let ws = &mut self.workspaces[self.active];
+        let mut along = if sideways { area.h as f64 / 2.0 } else { area.w as f64 / 2.0 };
+        if let Some(tiles) = &ws.tiles {
+            let rects = tiles.rects(area);
+            if let Some(next) = bsp::neighbor(&rects, ws.active, dir) {
+                ws.active = next;
+                return true;
+            }
+            let r = rects[ws.active];
+            along = if sideways { r.y as f64 + r.h as f64 / 2.0 } else { r.x as f64 + r.w as f64 / 2.0 };
+        }
+        let Some(target) = self.cell_towards(dir) else { return false };
+        self.active = target;
+        let to = &mut self.workspaces[target];
+        if let Some(entered) = to.tiles.as_ref().and_then(|t| bsp::entered(&t.rects(area), area, dir, along)) {
+            to.active = entered;
+        }
+        true
+    }
+
+    /// The focused tile trades places with the one beside it, or past the cell's edge goes into
+    /// the next cell, sharing the tile focused there; the focus goes with it.
+    fn move_towards(&mut self, dir: Dir) -> bool {
+        let area = self.cell_area();
+        let target = self.cell_towards(dir);
+        let ws = &mut self.workspaces[self.active];
+        let Some(tiles) = &mut ws.tiles else { return false };
+        if let Some(next) = bsp::neighbor(&tiles.rects(area), ws.active, dir) {
+            tiles.swap(ws.active, next);
+            ws.active = next;
+            ws.sync();
+            return true;
+        }
+        let Some(target) = target else { return false };
+        let Some(window) = ws.tile_remove(ws.active) else { return false };
+        self.workspaces[target].tile_add(window);
+        self.active = target;
+        true
+    }
+
     pub fn move_column(&mut self, delta: isize) -> bool {
+        if self.grid().is_some() {
+            return Dir::from_delta(delta, 0).is_some_and(|dir| self.move_towards(dir));
+        }
         let ws = &mut self.workspaces[self.active];
         let Some(target) = ws.active.checked_add_signed(delta).filter(|&t| t < ws.columns.len()) else {
             return false;
@@ -263,8 +539,12 @@ impl<W: PartialEq> Ribbon<W> {
     }
 
     /// Takes the active column to the workspace `delta` away, beside that workspace's active
-    /// column, and goes with it.
+    /// column, and goes with it. In grid mode the tile goes up or down as `move_column` goes
+    /// sideways.
     pub fn move_column_to_workspace(&mut self, delta: isize) -> bool {
+        if self.grid().is_some() {
+            return Dir::from_delta(0, delta).is_some_and(|dir| self.move_towards(dir));
+        }
         let Some(target) = self.active.checked_add_signed(delta).filter(|&t| t < self.workspaces.len()) else {
             return false;
         };
@@ -283,7 +563,7 @@ impl<W: PartialEq> Ribbon<W> {
         true
     }
 
-    /// Goes to workspace `index` (0-based), if there is one.
+    /// Goes to workspace `index` (0-based; grid cells row by row), if there is one.
     pub fn focus_workspace_at(&mut self, index: usize) -> bool {
         if index >= self.workspaces.len() || index == self.active {
             return false;
@@ -293,8 +573,14 @@ impl<W: PartialEq> Ribbon<W> {
         true
     }
 
+    /// The next width preset; in grid mode the focused tile's next share of its split.
     pub fn cycle_active_width(&mut self) -> bool {
         let ws = &mut self.workspaces[self.active];
+        if let Some(tiles) = &mut ws.tiles {
+            let Some(share) = tiles.share(ws.active) else { return false };
+            let next = SHARES.into_iter().find(|s| *s > share + 1e-6).unwrap_or(SHARES[0]);
+            return tiles.set_share(ws.active, next);
+        }
         let Some(column) = ws.columns.get_mut(ws.active) else {
             return false;
         };
@@ -302,8 +588,14 @@ impl<W: PartialEq> Ribbon<W> {
         true
     }
 
+    /// A sixth of the screen wider or narrower; in grid mode a sixth more or less of the
+    /// focused tile's split.
     pub fn resize_active(&mut self, delta: i32) -> bool {
         let ws = &mut self.workspaces[self.active];
+        if let Some(tiles) = &mut ws.tiles {
+            let Some(share) = tiles.share(ws.active) else { return false };
+            return tiles.set_share(ws.active, ((share * 6.0).round() + delta as f64) / 6.0);
+        }
         let Some(column) = ws.columns.get_mut(ws.active) else {
             return false;
         };
@@ -316,8 +608,28 @@ impl<W: PartialEq> Ribbon<W> {
         }
     }
 
-    /// Places the active workspace and its neighbors above and below, one screen apart.
-    pub fn arrange(&mut self, view_width: i32, view_height: i32) -> Vec<(&W, Placement)> {
+    /// Workspaces lie a screen apart with their windows below the `top` the strip keeps: on a
+    /// ribbon the active workspace and its neighbors above and below, in grid mode every cell.
+    pub fn arrange(&mut self, view_width: i32, view_height: i32, top: i32) -> Vec<(&W, Placement)> {
+        let height = view_height - top;
+        self.cell = (view_width, height);
+        if let Some((_, columns)) = self.grid() {
+            let area = self.cell_area();
+            let (ar, ac) = self.cell_of(self.active);
+            return self
+                .workspaces
+                .iter()
+                .enumerate()
+                .flat_map(|(i, ws)| {
+                    let (r, c) = ((i / columns) as i32, (i % columns) as i32);
+                    let cell = Rect { x: (c - ac as i32) * view_width, y: (r - ar as i32) * view_height + top, w: view_width, h: height };
+                    let rects = ws.tiles.as_ref().map(|t| t.rects(area)).unwrap_or_default();
+                    ws.columns.iter().zip(rects).map(move |(column, t)| {
+                        (&column.window, Placement { x: cell.x + t.x, y: cell.y + t.y, width: t.w, height: t.h, scrolls: true, cell })
+                    })
+                })
+                .collect();
+        }
         self.workspaces[self.active].scroll_to_active(view_width);
         let first = self.active.saturating_sub(1);
         let last = (self.active + 1).min(self.workspaces.len() - 1);
@@ -326,11 +638,12 @@ impl<W: PartialEq> Ribbon<W> {
             .iter()
             .zip(first as i32..)
             .flat_map(|(ws, i)| {
-                let y = (i - active) * view_height;
+                let y = (i - active) * view_height + top;
                 let mut x = -ws.view_x;
                 ws.columns.iter().map(move |c| {
                     let width = c.width.pixels(view_width);
-                    let placement = Placement { x, y, width, height: view_height, scrolls: i == active };
+                    let cell = Rect { x, y, w: width, h: height };
+                    let placement = Placement { x, y, width, height, scrolls: i == active, cell };
                     x += width;
                     (&c.window, placement)
                 })
@@ -338,21 +651,39 @@ impl<W: PartialEq> Ribbon<W> {
             .collect()
     }
 
+    /// Where the view rests: how far along its row (px) and which row. On a grid every row
+    /// shares the horizontal position.
+    pub fn rest(&self, view_width: i32) -> (i32, usize) {
+        let (row, column) = self.cell_of(self.active);
+        match self.grid() {
+            Some(_) => (column as i32 * view_width, row),
+            None => (self.workspaces[self.active].view_x, row),
+        }
+    }
+
     pub fn view_x(&self) -> i32 {
         self.workspaces[self.active].view_x
     }
 
+    /// How far a swipe goes to the next column; in grid mode a whole cell, if there is one.
     pub fn neighbor_column_width(&self, delta: isize) -> Option<ColumnWidth> {
+        if self.grid().is_some() {
+            return self.cell_beside(delta, 0).map(|_| ColumnWidth::Full);
+        }
         let ws = &self.workspaces[self.active];
         ws.columns.get(ws.active.checked_add_signed(delta)?).map(|c| c.width)
     }
 
+    /// A workspace above or below; in grid mode a cell.
     pub fn has_neighbor_workspace(&self, delta: isize) -> bool {
+        if self.grid().is_some() {
+            return self.cell_beside(0, delta).is_some();
+        }
         self.active.checked_add_signed(delta).is_some_and(|i| i < self.workspaces.len())
     }
 
     fn normalize(&mut self) {
-        if self.fixed.is_some() {
+        if self.mode != Mode::Dynamic {
             return;
         }
         let last = self.workspaces.len() - 1;
@@ -370,6 +701,7 @@ impl<W: PartialEq> Ribbon<W> {
 
 #[cfg(test)]
 mod tests {
+
     use super::*;
 
     fn ribbon(windows: &[u32]) -> Ribbon<u32> {
@@ -467,7 +799,7 @@ mod tests {
         r.add_window(1, ColumnWidth::Half);
         r.add_window(2, ColumnWidth::Half);
         r.add_window(3, ColumnWidth::Half);
-        let xs = |r: &mut Ribbon<u32>| r.arrange(1200, 800).iter().map(|(_, p)| p.x).collect::<Vec<_>>();
+        let xs = |r: &mut Ribbon<u32>| r.arrange(1200, 800, 0).iter().map(|(_, p)| p.x).collect::<Vec<_>>();
         assert_eq!(xs(&mut r), [-600, 0, 600]);
         r.focus_column(-1);
         assert_eq!(xs(&mut r), [-600, 0, 600]);
@@ -481,9 +813,9 @@ mod tests {
         r.add_window(1, ColumnWidth::Half);
         r.add_window(2, ColumnWidth::Half);
         r.add_window(3, ColumnWidth::Half);
-        r.arrange(1200, 800);
+        r.arrange(1200, 800, 0);
         r.remove_window(&3);
-        let xs: Vec<_> = r.arrange(1200, 800).iter().map(|(_, p)| p.x).collect();
+        let xs: Vec<_> = r.arrange(1200, 800, 0).iter().map(|(_, p)| p.x).collect();
         assert_eq!(xs, [0, 600]);
     }
 
@@ -494,7 +826,7 @@ mod tests {
         r.add_window(2, ColumnWidth::Full);
         r.focus_workspace(-1);
         r.focus_workspace(1);
-        let ys: Vec<_> = r.arrange(1200, 800).iter().map(|(w, p)| (**w, p.y)).collect();
+        let ys: Vec<_> = r.arrange(1200, 800, 0).iter().map(|(w, p)| (**w, p.y)).collect();
         assert_eq!(ys, [(1, -800), (2, 0)]);
     }
 
@@ -545,7 +877,7 @@ mod tests {
 
     fn fixed(count: usize) -> Ribbon<u32> {
         let mut r = Ribbon::default();
-        r.set_fixed(Some(count));
+        r.set_mode(Mode::Fixed(count));
         r
     }
 
@@ -590,12 +922,12 @@ mod tests {
             r.focus_workspace_at(ws);
             r.add_window(w, ColumnWidth::Full);
         }
-        r.set_fixed(Some(2));
+        r.set_mode(Mode::Fixed(2));
         assert_eq!(r.workspaces().len(), 2);
         assert_eq!(order(&r, 1), [2, 3, 4, 5]);
         assert_eq!(r.active_workspace(), 1);
         assert_eq!(r.active_window(), Some(&5), "the focused window keeps the focus");
-        r.set_fixed(Some(3));
+        r.set_mode(Mode::Fixed(3));
         assert_eq!(r.workspaces().len(), 3);
         assert!(r.workspaces()[2].columns().is_empty());
     }
@@ -606,7 +938,7 @@ mod tests {
         r.focus_workspace_at(2);
         r.add_window(1, ColumnWidth::Full);
         r.focus_workspace_at(0);
-        r.set_fixed(None);
+        r.set_mode(Mode::Dynamic);
         assert_eq!(r.workspaces().len(), 3, "the current empty one stays until left");
         r.focus_workspace(1);
         assert_eq!(r.workspaces().len(), 2);
@@ -617,12 +949,12 @@ mod tests {
         r.focus_workspace(1);
         r.add_window(3, ColumnWidth::Full);
         assert_eq!(r.workspaces().len(), 4);
-        r.set_fixed(Some(2));
+        r.set_mode(Mode::Fixed(2));
         assert_eq!(r.workspaces().len(), 2);
         assert_eq!(order(&r, 1), [2, 3]);
         assert_eq!(r.active_workspace(), 1);
         let mut r = ribbon(&[1]);
-        r.set_fixed(Some(3));
+        r.set_mode(Mode::Fixed(3));
         assert_eq!(r.workspaces().len(), 3, "padded");
     }
 
@@ -636,5 +968,213 @@ mod tests {
         r.add_window(2, ColumnWidth::Full);
         r.place(&2, 7, 5, ColumnWidth::Full, true);
         assert_eq!(order(&r, 2), [1, 2], "past the last: the last, at its end");
+    }
+
+    fn grid(rows: usize, columns: usize) -> Ribbon<u32> {
+        let mut r = Ribbon::default();
+        r.set_mode(Mode::Grid { rows, columns });
+        r.arrange(1200, 800, 0);
+        r
+    }
+
+    fn rects(r: &mut Ribbon<u32>) -> Vec<(u32, (i32, i32, i32, i32))> {
+        r.arrange(1200, 800, 0).into_iter().map(|(w, p)| (*w, (p.x, p.y, p.width, p.height))).collect()
+    }
+
+    #[test]
+    fn a_grid_of_cells_each_split_by_the_windows_it_gets() {
+        let mut r = grid(3, 3);
+        assert_eq!(r.workspaces().len(), 9);
+        assert!(r.focus_workspace_at(4));
+        assert_eq!(r.cell_of(4), (1, 1));
+        r.add_window(1, ColumnWidth::Full);
+        assert_eq!(rects(&mut r), [(1, (0, 0, 1200, 800))], "the first fills the cell");
+        r.add_window(2, ColumnWidth::Full);
+        r.add_window(3, ColumnWidth::Full);
+        assert_eq!(rects(&mut r), [(1, (0, 0, 600, 800)), (2, (600, 0, 600, 400)), (3, (600, 400, 600, 400))]);
+        assert_eq!(r.active_window(), Some(&3));
+        assert_eq!(r.workspaces().len(), 9, "nothing is added or moved elsewhere");
+
+        r.focus_workspace_at(5);
+        r.add_window(4, ColumnWidth::Full);
+        let placed = rects(&mut r);
+        assert!(placed.contains(&(1, (-1200, 0, 600, 800))), "the cell to the left, a screen away: {placed:?}");
+        assert!(placed.contains(&(4, (0, 0, 1200, 800))));
+
+        r.focus_workspace_at(4);
+        r.focus_window(&2);
+        r.remove_window(&2);
+        assert_eq!(r.active_window(), Some(&3), "the sibling takes the space and the focus");
+        assert!(rects(&mut r).contains(&(3, (600, 0, 600, 800))));
+        r.remove_window(&1);
+        r.remove_window(&3);
+        assert!(r.active_is_empty());
+        assert_eq!(r.workspaces().len(), 9, "an emptied cell stays");
+    }
+
+    #[test]
+    fn keys_go_tile_by_tile_then_into_the_next_cell() {
+        let mut r = grid(3, 3);
+        r.focus_workspace_at(4);
+        for w in 1..=3 {
+            r.add_window(w, ColumnWidth::Full);
+        }
+        r.focus_workspace_at(5);
+        r.add_window(4, ColumnWidth::Full);
+        r.add_window(5, ColumnWidth::Full);
+        r.focus_workspace_at(3);
+        r.add_window(6, ColumnWidth::Full);
+        r.focus_workspace_at(4);
+        r.focus_window(&1);
+
+        assert!(r.focus_column(1));
+        assert_eq!(r.active_window(), Some(&2), "the upper of the two on the right");
+        assert!(r.focus_workspace(1));
+        assert_eq!(r.active_window(), Some(&3));
+        assert!(r.focus_column(1), "past the cell's right edge");
+        assert_eq!((r.active_workspace(), r.active_window()), (5, Some(&4)), "4 has the left half of the next cell");
+        assert!(r.focus_column(1));
+        assert_eq!(r.active_window(), Some(&5));
+        assert!(!r.focus_column(1), "nothing right of the last column");
+
+        assert!(r.focus_column(-1));
+        assert!(r.focus_column(-1));
+        assert_eq!((r.active_workspace(), r.active_window()), (4, Some(&2)), "coming back at the upper half's height");
+        assert!(r.focus_column(-1));
+        assert!(r.focus_column(-1));
+        assert_eq!((r.active_workspace(), r.active_window()), (3, Some(&6)));
+        assert!(r.focus_workspace(-1), "up into an empty cell");
+        assert_eq!((r.active_workspace(), r.active_window()), (0, None));
+        assert!(!r.focus_workspace(-1));
+        assert!(!r.focus_column(-1));
+    }
+
+    #[test]
+    fn swipes_go_cell_by_cell_whatever_the_tiles() {
+        let mut r = grid(3, 3);
+        r.focus_workspace_at(4);
+        r.add_window(1, ColumnWidth::Full);
+        r.add_window(2, ColumnWidth::Full);
+        r.focus_window(&1);
+        assert_eq!(r.neighbor_column_width(1), Some(ColumnWidth::Full));
+        assert!(r.go(true, 1));
+        assert_eq!(r.active_workspace(), 5);
+        assert!(r.neighbor_column_width(1).is_none(), "the grid ends");
+        assert!(!r.go(true, 1));
+        assert!(r.go(false, 1));
+        assert_eq!(r.active_workspace(), 8);
+        assert!(!r.has_neighbor_workspace(1));
+        assert!(!r.go(false, 1));
+        r.go(false, -1);
+        r.go(true, -1);
+        assert_eq!(r.active_window(), Some(&1), "a cell keeps its focus");
+        assert_eq!(r.rest(1200), (1200, 1), "the second column's place, on the second row");
+    }
+
+    #[test]
+    fn moving_a_tile_swaps_within_and_splits_its_way_into_the_next_cell() {
+        let mut r = grid(3, 3);
+        r.focus_workspace_at(4);
+        r.add_window(1, ColumnWidth::Full);
+        r.add_window(2, ColumnWidth::Full);
+        assert!(r.move_column(-1));
+        assert_eq!(order(&r, 4), [2, 1], "traded places");
+        assert_eq!(r.active_window(), Some(&2));
+        r.focus_workspace_at(5);
+        r.add_window(3, ColumnWidth::Full);
+        r.focus_window(&1);
+        assert!(r.move_column(1), "past the edge");
+        assert_eq!(r.active_workspace(), 5);
+        assert_eq!(order(&r, 5), [3, 1]);
+        assert_eq!(r.active_window(), Some(&1));
+        assert!(rects(&mut r).contains(&(1, (600, 0, 600, 800))), "it shares the tile focused there");
+        assert_eq!(order(&r, 4), [2]);
+        assert!(r.move_column_to_workspace(1));
+        assert_eq!((r.active_workspace(), order(&r, 8)), (8, vec![1]), "down into the empty cell, filling it");
+        assert!(!r.move_column_to_workspace(1), "nothing below the last row");
+        assert!(!r.move_column(1));
+        r.focus_workspace_at(0);
+        assert!(!r.move_column(1), "an empty cell has nothing to move");
+    }
+
+    #[test]
+    fn a_tiles_share_steps_like_widths() {
+        let mut r = grid(1, 1);
+        r.add_window(1, ColumnWidth::Full);
+        assert!(!r.cycle_active_width(), "a lone tile has no split");
+        r.add_window(2, ColumnWidth::Full);
+        let width = |r: &mut Ribbon<u32>| rects(r).iter().find(|(w, _)| *w == 2).unwrap().1.2;
+        assert!(r.cycle_active_width());
+        assert_eq!(width(&mut r), 800, "a half becomes two thirds");
+        r.cycle_active_width();
+        assert_eq!(width(&mut r), 400, "then a third");
+        assert!(r.resize_active(-1));
+        assert_eq!(width(&mut r), 200, "a sixth");
+        assert!(!r.resize_active(-1), "no less");
+        r.resize_active(1);
+        r.resize_active(1);
+        assert_eq!(width(&mut r), 600);
+    }
+
+    #[test]
+    fn a_smaller_grid_moves_windows_to_the_nearest_cell() {
+        let mut r = grid(3, 3);
+        for (cell, w) in [(0, 1), (2, 2), (4, 3), (8, 4), (8, 5), (7, 6)] {
+            r.focus_workspace_at(cell);
+            r.add_window(w, ColumnWidth::Full);
+        }
+        r.focus_window(&4);
+        r.set_mode(Mode::Grid { rows: 2, columns: 2 });
+        assert_eq!(r.workspaces().len(), 4);
+        assert_eq!(order(&r, 0), [1]);
+        assert_eq!(order(&r, 1), [2], "(0, 2) goes to (0, 1)");
+        assert_eq!(order(&r, 3), [3, 6, 4, 5], "the middle stays; the cells below and beside join it in order");
+        assert_eq!((r.active_workspace(), r.active_window()), (3, Some(&4)), "the focused window keeps the focus");
+        r.set_mode(Mode::Grid { rows: 2, columns: 3 });
+        assert_eq!(order(&r, 1), [2], "kept where it is");
+        assert_eq!(order(&r, 4), [3, 6, 4, 5], "(1, 1) is index 4 now");
+        assert!(order(&r, 5).is_empty());
+    }
+
+    #[test]
+    fn between_a_grid_and_ribbons() {
+        let mut r = ribbon(&[1, 2]);
+        r.focus_workspace(1);
+        r.add_window(3, ColumnWidth::Half);
+        r.set_mode(Mode::Grid { rows: 2, columns: 2 });
+        assert_eq!(order(&r, 0), [1, 2]);
+        assert_eq!(order(&r, 1), [3], "workspaces fill the cells row by row");
+        assert_eq!(r.active_window(), Some(&3));
+        r.set_mode(Mode::Fixed(3));
+        assert_eq!(r.workspaces().len(), 3);
+        assert_eq!(order(&r, 2), Vec::<u32>::new(), "the fourth cell was empty");
+        assert_eq!(r.active_window(), Some(&3));
+        r.focus_workspace_at(0);
+        r.add_window(4, ColumnWidth::Half);
+        assert_eq!(order(&r, 0), [1, 2, 4], "a ribbon again");
+        assert_eq!(rects(&mut r).iter().filter(|(_, p)| p.1 == 0).count(), 3);
+    }
+
+    #[test]
+    fn a_cell_comes_back_in_its_saved_shape() {
+        let mut r = grid(1, 2);
+        for w in 1..=3 {
+            r.add_window(w, ColumnWidth::Full);
+        }
+        r.cycle_active_width();
+        let shape = r.workspaces()[0].tiles().unwrap().shape();
+        let mut back = grid(1, 2);
+        back.add_window(3, ColumnWidth::Full);
+        back.add_window(9, ColumnWidth::Full);
+        back.add_window(1, ColumnWidth::Full);
+        back.restore_cell(0, &shape, &[Some(1), Some(2), Some(3)], 2);
+        assert_eq!(order(&back, 0), [1, 3, 9], "2 is not back yet; 9 was not in it");
+        assert_eq!(back.active_window(), Some(&9), "the one added after takes the focus");
+        back.add_window(2, ColumnWidth::Full);
+        back.restore_cell(0, &shape, &[Some(1), Some(2), Some(3)], 2);
+        let want = rects(&mut r);
+        let got = rects(&mut back);
+        assert_eq!(got[..2], want[..2], "as it was");
+        assert_eq!(order(&back, 0), [1, 2, 3, 9], "9 shares the last");
     }
 }

@@ -11,7 +11,7 @@ use smithay::reexports::calloop::{
 };
 use subline_config::Settings;
 
-use crate::state::Subline;
+use crate::{ribbon::Mode, state::Subline};
 
 const POLL: Duration = Duration::from_secs(1);
 
@@ -147,8 +147,13 @@ impl Subline {
         let s = &self.settings;
         let (rate, delay) = (s.number("keyboard.repeat_rate") as i32, s.number("keyboard.repeat_delay_ms") as i32);
         self.keyboard().change_repeat_info(rate, delay);
-        let fixed = (s.choice("workspaces.mode") == "fixed").then(|| s.number("workspaces.count").round() as usize);
-        self.ribbon.set_fixed(fixed);
+        let count = s.number("workspaces.count").round() as usize;
+        let mode = match s.choice("workspaces.mode") {
+            "fixed" => Mode::Fixed(count),
+            "grid" => Mode::Grid { rows: count, columns: s.number("workspaces.columns").round() as usize },
+            _ => Mode::Dynamic,
+        };
+        self.ribbon.set_mode(mode);
         self.shell_changed();
         self.relayout();
     }

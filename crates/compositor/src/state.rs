@@ -330,15 +330,7 @@ impl Subline {
         // A tap anywhere on the strip is the shell's, with a millimetre to spare.
         let top_edge = self.recognizer.config.edge_mm.max(top as f64 * screen.1 / view.size.h as f64 + 1.0);
         self.recognizer.set_screen(screen, top_edge);
-        let placements: Vec<_> = self
-            .ribbon
-            .arrange(view.size.w, view.size.h - top)
-            .into_iter()
-            .map(|(w, mut p)| {
-                p.y = p.y * view.size.h / (view.size.h - top) + top;
-                (w.clone(), p)
-            })
-            .collect();
+        let placements: Vec<_> = self.ribbon.arrange(view.size.w, view.size.h, top).into_iter().map(|(w, p)| (w.clone(), p)).collect();
         let active = self.ribbon.active_window().cloned();
         let ws = self.ribbon.active_workspace();
 
