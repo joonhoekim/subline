@@ -22,10 +22,9 @@ impl Subline {
     /// The main display, or the one named.
     pub fn screenshot(&mut self, path: &Path, name: Option<&str>) -> Result<(), String> {
         let output = match name {
-            Some(name) => self.screens.list.iter().map(|s| &s.output).find(|o| o.name() == name).ok_or_else(|| format!("no display {name}"))?,
-            None => self.primary_output().ok_or("no output")?,
-        }
-        .clone();
+            Some(name) => self.screens.named(name).ok_or_else(|| format!("no display {name}"))?,
+            None => self.primary_output().ok_or("no output")?.clone(),
+        };
         let mode = output.current_mode().ok_or("output has no mode")?;
         let scale = output.current_scale().fractional_scale();
         let (w, h) = (mode.size.w as usize, mode.size.h as usize);

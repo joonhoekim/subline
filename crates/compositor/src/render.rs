@@ -27,8 +27,9 @@ smithay::backend::renderer::element::render_elements! {
     Baked = TextureRenderElement<<R as smithay::backend::renderer::RendererSuper>::TextureId>,
 }
 
-/// A display's elements, moved from its view in the space to its own origin.
-pub type OutputElement<R> = smithay::backend::renderer::element::utils::RelocateRenderElement<ShellElement<R>>;
+/// A display's elements, moved from its view in the space to its own origin; a mirror's also
+/// scaled to fit.
+pub type OutputElement<R> = smithay::backend::renderer::element::utils::RelocateRenderElement<RescaleRenderElement<ShellElement<R>>>;
 
 pub const CLEAR: [f32; 4] = [0.05, 0.05, 0.05, 1.0];
 const SHELL_BACKDROP: [f32; 4] = [0.11, 0.12, 0.14, 1.0];
@@ -126,7 +127,7 @@ impl Subline {
             let parts: Vec<String> = laps.spent.iter().filter(|(_, d)| d.as_micros() > 500).map(|(n, d)| format!("{n}={}us", d.as_micros())).collect();
             tracing::debug!(parts = parts.join(" "), "slow build");
         }
-        let panel = self.on_main();
+        let panel = self.on_main() && !self.screens.mirroring;
         if self.perf.on && panel {
             let now = self.bake_counts();
             self.perf.built(build, laps.spent, std::array::from_fn(|i| now[i] != bakes[i]));

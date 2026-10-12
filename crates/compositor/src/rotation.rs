@@ -120,8 +120,9 @@ impl Subline {
         }
     }
 
+    /// The built-in panel turns, when it is on; off, it takes the sensor's turn when it comes on.
     pub fn set_rotation(&mut self, rotation: Rotation) {
-        if self.rotation.current == rotation && self.rotation.request.is_none() {
+        if self.rotation.current == rotation && self.rotation.request.is_none() || !self.screens.list.iter().any(|s| s.builtin) {
             return;
         }
         if self.rotation.animate {

@@ -113,6 +113,10 @@ pub struct OutputInfo {
     /// Width and height in millimetres, 0 if unknown.
     #[serde(default)]
     pub size_mm: [i32; 2],
+    /// The display it shows, by name: a mirror has no place of its own and lies where that
+    /// display does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mirror: Option<String>,
 }
 
 fn on() -> bool {
@@ -144,6 +148,9 @@ pub struct OutputChange {
     /// Top left in the arrangement; the displays then settle side by side without overlap.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub position: Option<[i32; 2]>,
+    /// The display to show instead of a place of its own, by name; empty to stop mirroring.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mirror: Option<String>,
 }
 
 /// A summary of the frames kept since the last reset (at most the last 2000).

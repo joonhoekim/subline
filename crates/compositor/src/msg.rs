@@ -1,7 +1,7 @@
 use subline_ipc::{PerfCommand, PerfStatus, Request, Response, Socket};
 
 const USAGE: &str = "usage: subline msg version|state|bindings|events|outputs|screenshot <file.png> [display]|replay <trace.jsonl>|action <name>|workspace <n>|grid <n>|send-to-grid <n>
-       subline msg output-set <name> [on|off] [mode WxH[@Hz]] [scale S] [transform normal|90|180|270|flipped[-90|-180|-270]] [position X,Y]
+       subline msg output-set <name> [on|off] [mode WxH[@Hz]] [scale S] [transform normal|90|180|270|flipped[-90|-180|-270]] [position X,Y] [mirror NAME|none]
        subline msg perf on|off|status|reset|dump [file.jsonl]|overlay on|off
   actions: focus-column-left focus-column-right focus-workspace-up focus-workspace-down
            move-column-left move-column-right move-column-to-workspace-up move-column-to-workspace-down move-window-to-display-left|right|up|down
@@ -52,9 +52,10 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                 let [x, y, w, h] = o.logical;
                 let kind = if o.builtin { " built-in" } else { "" };
                 let rate = |mhz: i32| format!("{}.{:03}", mhz / 1000, mhz % 1000);
-                let shown = match o.enabled {
-                    true => format!("{}x{}@{}  scale {}  {}  at {x},{y} size {w}x{h}", o.mode[0], o.mode[1], rate(o.refresh_mhz), o.scale, o.transform),
-                    false => "off".to_owned(),
+                let shown = match (o.enabled, &o.mirror) {
+                    (true, Some(source)) => format!("{}x{}@{}  {}  mirrors {source}", o.mode[0], o.mode[1], rate(o.refresh_mhz), o.transform),
+                    (true, None) => format!("{}x{}@{}  scale {}  {}  at {x},{y} size {w}x{h}", o.mode[0], o.mode[1], rate(o.refresh_mhz), o.scale, o.transform),
+                    (false, _) => "off".to_owned(),
                 };
                 println!("{}{kind}{}: {} {} {}  {shown}", o.name, if o.primary { " (main)" } else { "" }, o.make, o.model, o.serial);
                 let modes: Vec<String> = o
@@ -122,7 +123,8 @@ fn print_perf(s: &PerfStatus) {
     }
 }
 
-/// `on`, `off`, `mode WxH[@Hz]`, `scale S`, `transform T`, `position X,Y` in any order.
+/// `on`, `off`, `mode WxH[@Hz]`, `scale S`, `transform T`, `position X,Y`, `mirror NAME|none` in
+/// any order.
 fn output_change(name: &str, words: &[String]) -> Option<subline_ipc::OutputChange> {
     let mut change = subline_ipc::OutputChange { name: name.to_owned(), ..Default::default() };
     let mut words = words.iter().map(String::as_str);
@@ -136,6 +138,7 @@ fn output_change(name: &str, words: &[String]) -> Option<subline_ipc::OutputChan
                 let (x, y) = words.next()?.split_once(',')?;
                 change.position = Some([x.trim().parse().ok()?, y.trim().parse().ok()?]);
             }
+            "mirror" => change.mirror = Some(words.next().map(|w| if w == "none" { "" } else { w })?.to_owned()),
             _ => return None,
         }
     }

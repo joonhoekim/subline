@@ -9,14 +9,14 @@
 use std::time::Duration;
 
 use smithay::{
-    backend::renderer::element::utils::{Relocate, RelocateRenderElement},
+    backend::renderer::element::utils::{Relocate, RelocateRenderElement, RescaleRenderElement},
     desktop::Window,
     output::Output,
     reexports::{
         calloop::timer::{TimeoutAction, Timer},
         wayland_server::backend::GlobalId,
     },
-    utils::{Logical, Point, Rectangle},
+    utils::{Logical, Physical, Point, Rectangle},
 };
 use subline_ipc::View;
 
@@ -53,6 +53,17 @@ pub struct Screen {
     pub place: Option<Point<i32, Logical>>,
     /// Its shell while another display's is at hand.
     desk: Option<Box<Desk>>,
+}
+
+/// A display showing another's picture, fitted whole: it has no place, grids or shell of its
+/// own, so the pointer and windows never reach it.
+pub struct Mirror {
+    pub output: Output,
+    /// The display it shows.
+    pub source: Output,
+    /// Its own scale, kept for when it stops mirroring: its output has the source's meanwhile,
+    /// as the source's picture is drawn at that.
+    pub scale: f64,
 }
 
 /// A display's own shell: the grid it shows, the zoom, its strip, dock and overview.
@@ -124,11 +135,23 @@ pub struct Screens {
     pub keyboard: Option<Output>,
     /// Where the on-screen keyboard is.
     pub osk: Option<Output>,
+    pub mirrors: Vec<Mirror>,
+    /// A mirror's picture is being drawn: the frame is not the source's own.
+    pub mirroring: bool,
 }
 
 impl Screens {
     pub fn find(&self, output: &Output) -> Option<&Screen> {
         self.list.iter().find(|s| &s.output == output)
+    }
+
+    pub fn mirror(&self, output: &Output) -> Option<&Mirror> {
+        self.mirrors.iter().find(|m| &m.output == output)
+    }
+
+    /// A display shown, with a place of its own or as a mirror.
+    pub fn named(&self, name: &str) -> Option<Output> {
+        self.list.iter().map(|s| &s.output).chain(self.mirrors.iter().map(|m| &m.output)).find(|o| o.name() == name).cloned()
     }
 }
 
@@ -200,7 +223,9 @@ impl Subline {
 
     /// The display a touchscreen's touches land on: an internal one on the built-in display,
     /// an external (USB) one on the display `[touch] output` names (connector or EDID), else on
-    /// the first that is not built in; without either, the main display.
+    /// the first that is not built in; without either, the main display. None when its display
+    /// is connected but not shown with a place of its own (off, or mirroring): the touches go
+    /// nowhere.
     pub fn touch_screen_of(&self, device: &smithay::reexports::input::Device) -> Option<usize> {
         if self.screens.list.is_empty() {
             return None;
@@ -211,10 +236,13 @@ impl Subline {
         let external = self.screens.list.iter().position(|s| !s.builtin);
         // Safety: libinput's udev context is the one the device came from.
         let usb = unsafe { device.udev_device() }.is_some_and(|d| d.property_value("ID_BUS").is_some_and(|b| b == "usb"));
-        Some(match usb {
-            true => named.or(external).unwrap_or(0),
-            false => builtin.unwrap_or(0),
-        })
+        let heads = &self.outputs.heads;
+        match usb {
+            true if named.is_none() && !wanted.is_empty() && heads.iter().any(|h| h.name == wanted || h.id().contains(wanted)) => None,
+            true => Some(named.or(external).unwrap_or(0)),
+            false if builtin.is_none() && heads.iter().any(|h| h.builtin) => None,
+            false => Some(builtin.unwrap_or(0)),
+        }
     }
 
     /// Displays a touchscreen lies on. Without libinput (nested, headless) touch comes from the
@@ -550,6 +578,49 @@ impl Subline {
         }
     }
 
+    /// A display that shows `source`'s picture from now on.
+    pub fn add_mirror(&mut self, output: Output, source: Output) {
+        tracing::info!(name = output.name(), source = source.name(), "display mirrors");
+        let scale = output.current_scale().fractional_scale();
+        self.screens.mirrors.retain(|m| m.output != output);
+        self.screens.mirrors.push(Mirror { output, source, scale });
+        self.mirrors_follow();
+        self.request_redraw();
+    }
+
+    /// A display that stops mirroring, its own scale back.
+    pub fn remove_mirror(&mut self, output: &Output) -> Option<Mirror> {
+        let i = self.screens.mirrors.iter().position(|m| &m.output == output)?;
+        let mirror = self.screens.mirrors.remove(i);
+        mirror.output.change_current_state(None, None, Some(smithay::output::Scale::Fractional(mirror.scale)), None);
+        tracing::info!(name = output.name(), "display stops mirroring");
+        Some(mirror)
+    }
+
+    /// A display gone or turned off, whether it had a place or mirrored.
+    pub fn remove_output(&mut self, output: &Output) {
+        if self.remove_mirror(output).is_none() {
+            self.remove_screen(output);
+        }
+    }
+
+    /// Each mirror shows its source at the source's scale; one whose source went shows the main
+    /// display.
+    pub fn mirrors_follow(&mut self) {
+        let main = self.primary_output().cloned();
+        for m in &mut self.screens.mirrors {
+            if !self.screens.list.iter().any(|s| s.output == m.source)
+                && let Some(main) = &main
+            {
+                m.source = main.clone();
+            }
+            let scale = m.source.current_scale().fractional_scale();
+            if (m.output.current_scale().fractional_scale() - scale).abs() > 1e-9 {
+                m.output.change_current_state(None, None, Some(smithay::output::Scale::Fractional(scale)), None);
+            }
+        }
+    }
+
     /// The keyboard goes to display `i`, to the focused window of its grid.
     pub fn focus_display(&mut self, i: usize) {
         if i >= self.screens.list.len() || self.current_index() == Some(i) {
@@ -802,12 +873,16 @@ impl Subline {
             .map(|s| s.output.clone())
     }
 
-    /// The elements of whatever display `output` is: its own shell over its grid.
+    /// The elements of whatever display `output` is: its own shell over its grid, or for a
+    /// mirror its source's.
     pub fn output_elements<R>(&mut self, renderer: &mut R, output: &Output, scale: f64) -> Vec<OutputElement<R>>
     where
         R: crate::home::Bake,
         R::TextureId: Clone + Send + 'static,
     {
+        if let Some(source) = self.screens.mirror(output).map(|m| m.source.clone()) {
+            return self.mirror_elements(renderer, output, &source);
+        }
         let Some(i) = self.screens.list.iter().position(|s| &s.output == output) else { return Vec::new() };
         let Some(view) = self.space.output_geometry(output) else { return Vec::new() };
         // Drawn where its view lies in the space, moved to the display's own origin.
@@ -815,7 +890,30 @@ impl Subline {
         let offset = origin.to_physical_precise_round(scale);
         self.with_screen(i, |s| s.render_elements(renderer, scale))
             .into_iter()
-            .map(|e| RelocateRenderElement::from_element(e, offset, Relocate::Relative))
+            .map(|e| RelocateRenderElement::from_element(RescaleRenderElement::from_element(e, Point::default(), 1.0), offset, Relocate::Relative))
+            .collect()
+    }
+
+    /// `source`'s frame, as it draws it, scaled to fit `output` whole and centred.
+    fn mirror_elements<R>(&mut self, renderer: &mut R, output: &Output, source: &Output) -> Vec<OutputElement<R>>
+    where
+        R: crate::home::Bake,
+        R::TextureId: Clone + Send + 'static,
+    {
+        let Some(i) = self.screens.list.iter().position(|s| &s.output == source) else { return Vec::new() };
+        let (Some(view), Some(from), Some(to)) = (self.space.output_geometry(source), source.current_mode(), output.current_mode()) else { return Vec::new() };
+        let scale = source.current_scale().fractional_scale();
+        let from = source.current_transform().transform_size(from.size);
+        let to = output.current_transform().transform_size(to.size);
+        let (k, (dx, dy)) = subline_config::displays::arrange::letterbox((from.w as f64, from.h as f64), (to.w as f64, to.h as f64));
+        let origin = view.loc.to_physical_precise_round(scale);
+        let offset = Point::<i32, Physical>::from((dx.round() as i32, dy.round() as i32)) - origin;
+        self.screens.mirroring = true;
+        let elements = self.with_screen(i, |s| s.render_elements(renderer, scale));
+        self.screens.mirroring = false;
+        elements
+            .into_iter()
+            .map(|e| RelocateRenderElement::from_element(RescaleRenderElement::from_element(e, origin, k), offset, Relocate::Relative))
             .collect()
     }
 
