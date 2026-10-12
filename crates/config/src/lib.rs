@@ -201,6 +201,14 @@ pub static KNOBS: &[Knob] = &[
     },
     color("appearance.accent_color", "직접 고른 강조색", [0x35, 0x84, 0xe4], "강조색이 custom일 때 쓰는 색"),
     flag("appearance.sync_apps", "앱 강조색 맞추기", true, "강조색을 GTK 앱에도 알린다(GNOME의 accent-color). 직접 고른 색은 가장 가까운 이름 있는 색으로 알린다. 끄면 건드리지 않는다"),
+    Knob {
+        key: "dock.backdrop",
+        title: "독 판",
+        kind: Kind::Choice(&["light", "outline"]),
+        default: Value::Choice("light"),
+        unit: "",
+        about: "light(판을 조금 밝게) 또는 outline(어두운 판에 얇은 밝은 테두리). 어두운 화면 위에서 독이 묻히지 않게 한다",
+    },
     flag("focus.highlight", "포커스 강조", true, "화면에 창이 둘 이상 보일 때 포커스된 창을 표시한다. 창 하나가 화면을 채우면 아무것도 그리지 않는다"),
     flag("focus.border", "테두리", true, "포커스된 창 가장자리 안쪽에 얇은 테두리를 그린다"),
     Knob {

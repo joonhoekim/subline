@@ -79,7 +79,7 @@ pub static PAGES: &[Page] = &[
         id: "display",
         title: "화면",
         icon: "video-display-symbolic",
-        words: "회전 힌트 핸들 스트립 아이콘 배경 배경화면 그림 사진 빈 칸 표지 홈 키보드 강조색 색 테두리 포커스 어둡게",
+        words: "회전 힌트 핸들 스트립 아이콘 배경 배경화면 그림 사진 빈 칸 표지 홈 키보드 강조색 색 테두리 포커스 어둡게 독 판",
         groups: &[
             Group { title: "크기", keys: &["display.scale"] },
             Group { title: "회전", keys: &["display.rotation_animation"] },
@@ -87,7 +87,7 @@ pub static PAGES: &[Page] = &[
             Group { title: "빈 칸", keys: &["empty.follow_physical", "empty.content"] },
             Group { title: "힌트", keys: &["hints.handle", "hints.keyboard"] },
             Group { title: "상단 스트립", keys: &["strip.ribbon_icons"] },
-            Group { title: "모양", keys: &["appearance.accent", "appearance.accent_color", "appearance.sync_apps"] },
+            Group { title: "모양", keys: &["appearance.accent", "appearance.accent_color", "appearance.sync_apps", "dock.backdrop"] },
             Group { title: "포커스 강조", keys: &["focus.highlight", "focus.border", "focus.border_color", "focus.border_custom", "focus.dim", "focus.dim_strength"] },
         ],
         extra: Extra::Display,

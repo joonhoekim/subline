@@ -40,6 +40,8 @@ const RADIUS: i32 = 20;
 pub const DOCK_H: i32 = MARGIN + TILE + 2 * PAD;
 /// The panels' color at 92%, premultiplied.
 const BACKDROP: [u8; 4] = [30, 33, 38, 235];
+const BACKDROP_LIGHT: [u8; 4] = [56, 60, 67, 235];
+const OUTLINE: [u8; 4] = [80, 80, 80, 80];
 const SEPARATOR: (i32, i32) = (2, 32);
 const SEPARATOR_COLOR: [u8; 4] = [64, 64, 64, 64];
 /// The separator's place among the icons' places; no app_id has a NUL in it.
@@ -408,8 +410,14 @@ impl Subline {
         let widen = |r: Rectangle<i32, Logical>| Rectangle::<i32, Logical>::new((r.loc.x - wider / 2, r.loc.y).into(), (r.size.w + wider, r.size.h).into());
         let (clip, backdrop) = (widen(layout.clip), widen(layout.backdrop));
         elements.extend(crate::notify::cropped(parts, clip.to_physical_precise_round(scale), scale));
-        let panel = self.paint.rounded(backdrop.size, RADIUS, BACKDROP, scale);
+        let outline = self.settings.choice("dock.backdrop") == "outline";
+        let panel = self.paint.rounded(backdrop.size, RADIUS, if outline { BACKDROP } else { BACKDROP_LIGHT }, scale);
         elements.extend(panel.element(renderer, backdrop.loc, scale, layout.alpha).map(ShellElement::Memory));
+        if outline {
+            let ring = Rectangle::<i32, Logical>::new((backdrop.loc.x - 1, backdrop.loc.y - 1).into(), (backdrop.size.w + 2, backdrop.size.h + 2).into());
+            let edge = self.paint.rounded(ring.size, RADIUS + 1, OUTLINE, scale);
+            elements.extend(edge.element(renderer, ring.loc, scale, layout.alpha).map(ShellElement::Memory));
+        }
         elements
     }
 
