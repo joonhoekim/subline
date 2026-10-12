@@ -29,6 +29,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("cycle-column-width", "창 폭 차례로 바꾸기"),
     ("widen-column", "창 넓히기"),
     ("narrow-column", "창 좁히기"),
+    ("maximize-tile", "타일을 칸 가득 키우기"),
     ("close-window", "창 닫기"),
     ("toggle-dock", "독 열고 닫기"),
     ("home", "홈"),

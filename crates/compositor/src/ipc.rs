@@ -165,6 +165,7 @@ impl Subline {
                             })
                             .collect(),
                         active_column: ws.active_column(),
+                        maximized: ws.maximized(),
                     }
                 })
                 .collect(),

@@ -119,6 +119,8 @@ pub enum Action {
     MoveColumnToWorkspaceDown,
     Notifications,
     Screenshot,
+    /// In grid mode the focused tile fills its cell, or goes back into the split.
+    MaximizeTile,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -185,6 +187,9 @@ pub enum View {
 pub struct Workspace {
     pub columns: Vec<Column>,
     pub active_column: usize,
+    /// In grid mode, the focused tile fills the cell.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub maximized: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

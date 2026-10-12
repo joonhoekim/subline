@@ -59,6 +59,7 @@ pub static GESTURE_ACTIONS: &[&str] = &[
     "control-center",
     "notifications",
     "toggle-keyboard",
+    "maximize-tile",
 ];
 
 const fn gesture(key: &'static str, title: &'static str, default: &'static str, about: &'static str) -> Knob {

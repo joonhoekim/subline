@@ -64,6 +64,7 @@ const DEFAULT: &[(&str, &str)] = &[
     ("Mod+KP_Add", "widen-column"),
     ("Mod+K", "toggle-keyboard"),
     ("Mod+Comma", "spawn:subline-settings"),
+    ("Mod+F", "maximize-tile"),
     ("Mod+Shift+S", "screenshot"),
 ];
 
@@ -109,6 +110,7 @@ const IJKL: &[(&str, &str)] = &[
     ("Mod+N", "notifications"),
     ("Mod+C", "control-center"),
     ("Mod+Comma", "spawn:subline-settings"),
+    ("Mod+F", "maximize-tile"),
     ("Mod+Shift+S", "screenshot"),
 ];
 
@@ -217,6 +219,7 @@ impl Subline {
             Action::CycleColumnWidth => self.ribbon.cycle_active_width(),
             Action::WidenColumn => self.ribbon.resize_active(1),
             Action::NarrowColumn => self.ribbon.resize_active(-1),
+            Action::MaximizeTile => self.ribbon.toggle_maximize(),
             Action::ToggleKeyboard => {
                 self.osk_toggle_manual(false);
                 false
@@ -269,6 +272,7 @@ mod tests {
         assert_eq!(find(&b, a, mods(false, true, true), Keysym::Up), Some(Bound::Action(Action::MoveColumnToWorkspaceUp)));
         assert_eq!(find(&b, a, mods(false, true, false), Keysym::q), Some(Bound::Action(Action::CloseWindow)));
         assert_eq!(find(&b, a, mods(false, false, false), Keysym::q), None);
+        assert_eq!(find(&b, s, mods(true, false, false), Keysym::f), Some(Bound::Action(Action::MaximizeTile)));
     }
 
     #[test]
@@ -290,6 +294,7 @@ mod tests {
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::minus), Some(Bound::Action(Action::NarrowColumn)));
         assert_eq!(find(&b, s, mods(true, false, true), Keysym::equal), Some(Bound::Action(Action::WidenColumn)), "Mod+Plus");
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::u), None);
+        assert_eq!(find(&b, s, mods(true, false, false), Keysym::f), Some(Bound::Action(Action::MaximizeTile)));
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::h), Some(Bound::Action(Action::FocusDefaultWorkspace)));
         let (b, _) = bindings("default", &[]);
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::h), Some(Bound::Action(Action::Home)));
