@@ -2,8 +2,8 @@
 //! row of its kind on its page; a change is written into the file a moment later, keeping the
 //! rest of it, and the compositor picks it up within a second. Changes made to the file
 //! elsewhere show here as they happen. Key bindings, workspace names and the system settings
-//! (Wi-Fi, Bluetooth, sound, power, date and time, the user, language, apps) have pages of
-//! their own.
+//! (Wi-Fi, Bluetooth, sound, power, date and time, the user, language, apps and the dock's
+//! pinned apps) have pages of their own.
 
 mod about;
 mod apps;
@@ -21,6 +21,7 @@ mod knobs;
 mod locale;
 mod pages;
 mod passwd;
+mod pinned;
 mod power;
 mod search;
 mod sound;

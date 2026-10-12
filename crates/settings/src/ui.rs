@@ -150,6 +150,7 @@ pub struct Rows<R: Row = adw::ActionRow> {
     pub group: adw::PreferencesGroup,
     empty: adw::ActionRow,
     rows: RefCell<Vec<(String, R)>>,
+    ordered: bool,
 }
 
 impl<R: Row> Rows<R> {
@@ -160,7 +161,12 @@ impl<R: Row> Rows<R> {
         row.set_title(empty);
         row.add_css_class("dim-label");
         group.add(&row);
-        Self { group, empty: row, rows: RefCell::default() }
+        Self { group, empty: row, rows: RefCell::default(), ordered: false }
+    }
+
+    /// Rows always in the order of the keys given, for a list the user orders.
+    pub fn ordered(self) -> Self {
+        Self { ordered: true, ..self }
     }
 
     /// Shows a row for each of `keys`: `make` builds the ones not shown yet, `update` fills in
@@ -168,7 +174,7 @@ impl<R: Row> Rows<R> {
     pub fn show(&self, keys: &[String], make: impl Fn(&str) -> R, update: impl Fn(&str, &R)) {
         let mut rows = self.rows.borrow_mut();
         let current: Vec<String> = rows.iter().map(|(k, _)| k.clone()).collect();
-        let order = order(&current, keys);
+        let order = if self.ordered { keys.to_vec() } else { order(&current, keys) };
         if order != current {
             let mut old: HashMap<String, R> = rows.drain(..).collect();
             for row in old.values() {

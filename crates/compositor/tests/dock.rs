@@ -201,6 +201,19 @@ fn dragging_a_pinned_app_reorders_the_pinned_ones() {
 }
 
 #[test]
+fn the_pinned_apps_follow_the_file_while_running() {
+    let (compositor, _windows) = with_pinned(&["test.a", "test.b"], &["test.a", "test.b", "test.c"]);
+    let path = compositor.dir().join("subline/config.toml");
+    let text = fs::read_to_string(&path).unwrap();
+    let list = ["test.c".to_owned(), "test.a".to_owned(), "test.b".to_owned()];
+    fs::write(&path, subline_config::edit_dock_pinned(&text, &list).unwrap()).unwrap();
+    std::thread::sleep(Duration::from_millis(1500));
+    let dock = Dock { w: 1520, h: 952, tiles: 3, pinned: 3 };
+    compositor.tap(dock.tile(0));
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.c"), "c is pinned first now");
+}
+
+#[test]
 fn dropping_a_running_app_among_the_pinned_pins_it_there() {
     let (compositor, _windows) = with_pinned(&["test.a"], &["test.a", "test.b", "test.c"]);
     let dock = Dock { w: 1520, h: 952, tiles: 3, pinned: 1 };
