@@ -102,6 +102,9 @@ impl Supertonic {
     }
 
     pub fn voice(&self, name: &str) -> Res<Voice> {
+        if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric()) {
+            return Err(format!("no such voice: {name:?}").into());
+        }
         let v = json(&self.dir.join("voice_styles").join(format!("{name}.json")))?;
         let (mut ttl, mut dp) = (Vec::new(), Vec::new());
         flatten(&v["style_ttl"]["data"], &mut ttl);

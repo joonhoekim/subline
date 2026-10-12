@@ -1,7 +1,8 @@
 //! subline-tts: text on stdin, WAV out, Supertonic 3 on the NPU.
 //!
 //! Usage: subline-tts [--out FILE] [--lang LANG|auto] [--voice F1] [--speed 1.05] [--steps 8] [--seed N] [--timing]
-//! Defaults follow nautice's TTS command contract: `NAUTICE_TTS_OUT`, `NAUTICE_TTS_LANG`, `NAUTICE_TTS_RATE`.
+//! Defaults follow nautice's TTS command contract: `NAUTICE_TTS_OUT`, `NAUTICE_TTS_LANG`, `NAUTICE_TTS_RATE`,
+//! `NAUTICE_TTS_VOICE` (F1–F5, M1–M5).
 //! Data comes from `SUBLINE_VOICE_DIR` (default `~/.local/share/subline/voice`). Exit status 2 means
 //! the language is not supported, so a caller can fall back to another engine.
 
@@ -11,7 +12,7 @@ use subline_voice::{htp, supertonic::Supertonic, text, wav};
 fn main() {
     let mut out = env::var("NAUTICE_TTS_OUT").ok();
     let mut lang = env::var("NAUTICE_TTS_LANG").ok().filter(|l| !l.is_empty()).unwrap_or_else(|| "auto".into());
-    let mut voice = "F1".to_owned();
+    let mut voice = env::var("NAUTICE_TTS_VOICE").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| "F1".into());
     let rate: f32 = env::var("NAUTICE_TTS_RATE").ok().and_then(|r| r.parse().ok()).unwrap_or(1.0);
     let mut speed = 1.05 * rate;
     let mut steps = 8;
