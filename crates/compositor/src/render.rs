@@ -139,6 +139,8 @@ impl Subline {
         let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
         let scale = Scale::from(scale);
         let windows: Vec<_> = self.space.elements().rev().cloned().collect();
+        let over_windows = elements.len();
+        let mut line = Vec::new();
         for window in windows {
             // The space places a window's content; its surfaces start before that by any shadow.
             let Some(geometry) = self.space.element_geometry(&window).map(|g| g.to_f64()) else { continue };
@@ -147,10 +149,15 @@ impl Subline {
             let spread = self.spread_offset(self.cell_center(&window, geometry), now);
             let target: Point<f64, Logical> = center + (loc - center).upscale(zoom) + spread + Point::from((0.0, toss));
             let origin = target.to_physical_precise_round(scale);
+            let content = Rectangle::new(target + (geometry.loc - loc).upscale(zoom), geometry.size.upscale(zoom));
+            let (focus_line, dim) = self.highlight_elements(renderer, &window, content, zoom, alpha * fade, scale.x);
+            line.extend(focus_line);
+            elements.extend(dim);
             for element in window.render_elements::<WaylandSurfaceRenderElement<R>>(renderer, origin, scale, alpha * fade) {
                 elements.push(ShellElement::Window(RescaleRenderElement::from_element(element, origin, zoom)));
             }
         }
+        elements.splice(over_windows..over_windows, line);
 
         if self.shell.view != View::Ribbon || zoom < 0.999 || alpha < 1.0 || !self.home_slots(now).is_empty() {
             if let Some(wallpaper) = self.wallpaper_element(renderer, scale.x) {

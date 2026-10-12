@@ -158,6 +158,7 @@ impl Subline {
             _ => Mode::Dynamic,
         };
         self.ribbon.set_mode(mode);
+        self.accent_tell();
         self.shell_changed();
         self.relayout();
     }

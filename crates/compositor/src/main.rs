@@ -7,6 +7,7 @@ mod dock;
 mod empty;
 mod gesture;
 mod field;
+mod focus;
 mod greetd;
 mod greeter;
 mod handlers;
@@ -107,6 +108,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let handle = event_loop.handle();
     state.settings_watch(&handle);
+    if !greeter {
+        state.highlight.tell = true;
+        state.accent_tell();
+    }
 
     let ipc = IpcServer::start(&event_loop.handle(), &state.socket_name.to_string_lossy())?;
     tracing::info!(wayland = ?state.socket_name, ipc = %ipc.path.display(), "listening");

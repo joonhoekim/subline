@@ -1,0 +1,186 @@
+mod common;
+
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    sync::atomic::Ordering,
+    time::Duration,
+};
+
+use common::{Compositor, client::TestWindow, wait_for};
+use subline_ipc::{Action, View};
+
+const RED: (u32, [u8; 3]) = (0xffc02020, [0xc0, 0x20, 0x20]);
+const BLUE: (u32, [u8; 3]) = (0xff2040c0, [0x20, 0x40, 0xc0]);
+const ACCENT: [u8; 3] = [0x35, 0x84, 0xe4];
+const MID_Y: usize = 500;
+
+fn open(compositor: &Compositor, app: &str, color: u32) -> TestWindow {
+    let w = TestWindow::open(&compositor.wayland, app, color);
+    wait_for(app, || (compositor.focused_app()? == app).then_some(()));
+    wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    w
+}
+
+/// A cell split in two: a on the left, b (focused) on the right, each 760 wide.
+fn split(config: &str) -> (Compositor, TestWindow, TestWindow) {
+    let compositor = Compositor::start_configured("1520x952", 0, config);
+    let a = open(&compositor, "test.a", RED.0);
+    let b = open(&compositor, "test.b", BLUE.0);
+    wait_for("b at half the width", || (b.drawn_width.load(Ordering::Relaxed) == 760).then_some(()));
+    compositor.wait_still();
+    (compositor, a, b)
+}
+
+fn near(a: [u8; 3], b: [u8; 3]) -> bool {
+    a.iter().zip(b).all(|(x, y)| (*x as i32 - y as i32).abs() <= 2)
+}
+
+fn all(shot: &common::Shot, color: [u8; 3]) -> Vec<(usize, usize)> {
+    (0..1520).flat_map(|x| (40..940).map(move |y| (x, y))).filter(|&p| shot.pixel(p) == color).collect()
+}
+
+#[test]
+fn one_window_has_no_border_and_a_split_marks_the_focused_tile() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let _a = open(&compositor, "test.a", RED.0);
+    compositor.wait_still();
+    let shot = compositor.screenshot();
+    for x in [0, 1, 2, 760, 1517, 1519] {
+        assert_eq!(shot.pixel((x, MID_Y)), RED.1, "a window alone is left bare ({x})");
+    }
+    assert_eq!(shot.pixel((760, 33)), RED.1, "nothing along its top");
+
+    let b = open(&compositor, "test.b", BLUE.0);
+    wait_for("b at half the width", || (b.drawn_width.load(Ordering::Relaxed) == 760).then_some(()));
+    compositor.wait_still();
+    let shot = compositor.screenshot();
+    for x in [760, 762, 1517, 1519] {
+        assert_eq!(shot.pixel((x, MID_Y)), ACCENT, "a line just inside the focused tile ({x})");
+    }
+    assert_eq!(shot.pixel((1100, 33)), ACCENT, "along its top, under the strip");
+    assert_eq!(shot.pixel((1100, 951)), ACCENT, "and its bottom");
+    assert_eq!(shot.pixel((763, MID_Y)), BLUE.1, "three pixels wide");
+    assert_eq!(shot.pixel((1100, MID_Y)), BLUE.1);
+    for x in [0, 300, 759] {
+        assert_eq!(shot.pixel((x, MID_Y)), RED.1, "nothing on the other tile ({x})");
+    }
+
+    // Focus moves to a: the line goes with it.
+    compositor.tap((0.25, 0.5));
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
+    compositor.wait_still();
+    let shot = compositor.screenshot();
+    for x in [0, 759] {
+        assert_eq!(shot.pixel((x, MID_Y)), ACCENT, "now around a ({x})");
+    }
+    for x in [760, 1519] {
+        assert_eq!(shot.pixel((x, MID_Y)), BLUE.1, "and gone from b ({x})");
+    }
+}
+
+#[test]
+fn the_line_slides_over_when_focus_moves() {
+    let (compositor, _a, _b) = split("version = 1\n");
+    compositor.action(Action::FocusColumnLeft);
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
+    let moving = compositor.screenshot();
+    let line: Vec<usize> = (0..1520).filter(|&x| moving.pixel((x, MID_Y)) == ACCENT).collect();
+    let odd: Vec<(usize, [u8; 3])> = (0..1520).map(|x| (x, moving.pixel((x, MID_Y)))).filter(|(_, c)| *c != RED.1 && *c != BLUE.1).collect();
+    assert!(line.iter().any(|&x| x > 760), "it starts from b: {line:?} {odd:?}");
+    compositor.wait_still();
+    assert_eq!(compositor.screenshot().pixel((0, MID_Y)), ACCENT);
+}
+
+#[test]
+fn dimming_darkens_the_other_tile_only() {
+    let (compositor, _a, _b) = split("version = 1\n[focus]\ndim = true\n");
+    let shot = compositor.screenshot();
+    let dimmed = RED.1.map(|c| (c as f64 * 0.85).round() as u8);
+    assert!(near(shot.pixel((300, MID_Y)), dimmed), "a dimmed by 0.15: {:?}", shot.pixel((300, MID_Y)));
+    assert_eq!(shot.pixel((1100, MID_Y)), BLUE.1, "the focused tile is not");
+    assert_eq!(shot.pixel((761, MID_Y)), ACCENT, "the line stays with dimming on");
+
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    assert_eq!(compositor.state().view, View::Overview);
+    assert!(all(&compositor.screenshot(), RED.1).len() > 1000, "no dimming in the overview");
+}
+
+#[test]
+fn dimming_alone_without_a_border() {
+    let (compositor, _a, _b) = split("version = 1\n[focus]\ndim = true\nborder = false\ndim_strength = 0.5\n");
+    let shot = compositor.screenshot();
+    assert!(near(shot.pixel((300, MID_Y)), [0x60, 0x10, 0x10]), "{:?}", shot.pixel((300, MID_Y)));
+    assert_eq!(shot.pixel((761, MID_Y)), BLUE.1, "no line");
+}
+
+#[test]
+fn the_overview_shows_the_line_on_the_focused_tile() {
+    let (compositor, _a, _b) = split("version = 1\n");
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    let shot = compositor.screenshot();
+    let blue = all(&shot, BLUE.1);
+    let (left, right) = (blue.iter().map(|p| p.0).min().unwrap(), blue.iter().map(|p| p.0).max().unwrap());
+    let y = blue.iter().map(|p| p.1).sum::<usize>() / blue.len();
+    assert_eq!(shot.pixel((left - 2, y)), ACCENT, "left of b's content, inside its tile");
+    assert_eq!(shot.pixel((right + 2, y)), ACCENT);
+    let red: Vec<usize> = (0..1520).filter(|&x| shot.pixel((x, y)) == RED.1).collect();
+    assert!(!red.is_empty(), "a in sight");
+    assert!(!(red[0].saturating_sub(4)..red[0]).any(|x| shot.pixel((x, y)) == ACCENT), "none on a");
+}
+
+#[test]
+fn a_custom_colour_and_the_accent() {
+    let (compositor, _a, _b) = split("version = 1\n[focus]\nborder_color = \"custom\"\nborder_custom = \"#00ff00\"\n");
+    assert_eq!(compositor.screenshot().pixel((761, MID_Y)), [0, 255, 0]);
+    drop(compositor);
+
+    let (compositor, _a, _b) = split("version = 1\n[appearance]\naccent = \"orange\"\n");
+    assert_eq!(compositor.screenshot().pixel((761, MID_Y)), [0xed, 0x5b, 0x00], "the border follows the accent");
+    drop(compositor);
+
+    let (compositor, _a, _b) = split("version = 1\n[focus]\nhighlight = false\n");
+    assert_eq!(compositor.screenshot().pixel((761, MID_Y)), BLUE.1, "off");
+}
+
+/// A stand-in for gsettings that logs its arguments and reports `current` as the accent.
+fn fake_gsettings(dir: &Path, current: &str) -> PathBuf {
+    let script = dir.join("gsettings");
+    let log = dir.join("gsettings.log");
+    let body = format!("#!/bin/sh\necho \"$@\" >> '{}'\n[ \"$1\" = get ] && echo \"'{current}'\"\nexit 0\n", log.display());
+    fs::write(&script, body).unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    script
+}
+
+#[test]
+fn the_accent_is_told_to_apps_when_it_differs() {
+    let dir = std::env::temp_dir().join(format!("subline-accent-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("subline")).unwrap();
+    let config = dir.join("subline/config.toml");
+    fs::write(&config, "version = 1\n[appearance]\naccent = \"custom\"\naccent_color = \"#e01b24\"\n").unwrap();
+    let script = fake_gsettings(&dir, "blue");
+    let log = dir.join("gsettings.log");
+    let read = || fs::read_to_string(&log).unwrap_or_default();
+    let envs: [(&str, &Path); 2] = [("SUBLINE_GSETTINGS", &script), ("XDG_CONFIG_HOME", &dir)];
+
+    let compositor = Compositor::start_with("800x600", 0, &[], &envs);
+    wait_for("the accent set", || read().contains("set org.gnome.desktop.interface accent-color red").then_some(()));
+    fs::write(&config, "version = 1\n[appearance]\naccent = \"green\"\nsync_apps = false\n").unwrap();
+    std::thread::sleep(Duration::from_millis(2500));
+    assert!(!read().contains("green"), "left alone when off: {}", read());
+    drop(compositor);
+
+    fs::write(&config, "version = 1\n").unwrap();
+    fs::remove_file(&log).unwrap();
+    let compositor = Compositor::start_with("800x600", 0, &[], &envs);
+    wait_for("the accent read", || read().contains("get").then_some(()));
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!read().contains("set"), "already blue: read, not written: {}", read());
+    drop(compositor);
+    let _ = fs::remove_dir_all(&dir);
+}

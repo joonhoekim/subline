@@ -81,6 +81,7 @@ pub struct Subline {
     pub shell_touch: Option<crate::overview::ShellTouch>,
     pub shell_pointer: bool,
     pub overview: crate::overview::Overview,
+    pub highlight: crate::focus::Highlight,
     pub dock: crate::dock::Dock,
     pub strip: crate::strip::Strip,
     pub paint: crate::text::Paint,
@@ -188,6 +189,7 @@ impl Subline {
             shell_touch: None,
             shell_pointer: false,
             overview: Default::default(),
+            highlight: Default::default(),
             dock: Default::default(),
             strip: Default::default(),
             paint: Default::default(),
@@ -292,6 +294,7 @@ impl Subline {
             || self.osd_animating()
             || self.overview_animating()
             || self.dock_animating()
+            || self.highlight_animating()
     }
 
     pub fn keyboard(&self) -> KeyboardHandle<Self> {
@@ -432,6 +435,10 @@ impl Subline {
         }
         let active = dialogs.iter().rev().map(|(d, _)| d).find(|d| active.as_ref().is_some_and(|a| parent_of(d).as_ref() == Some(a.toplevel().unwrap().wl_surface()))).cloned().or(active);
 
+        let screen = crate::bsp::Rect { x: 0, y: 0, w: view.size.w, h: view.size.h };
+        let visible = placements.iter().filter(|(_, p)| overlap(&crate::bsp::Rect { x: p.x, y: p.y, w: p.width, h: p.height }, &screen)).count();
+        self.highlight_update(visible);
+
         let focus_key = (ws, active.as_ref().map(window_id));
         if self.last_focus != Some(focus_key) {
             self.last_focus = Some(focus_key);
@@ -473,6 +480,10 @@ impl ClientData for ClientState {
 
 fn place(rect: crate::bsp::Rect, at: Point<i32, Logical>) -> Rectangle<i32, Logical> {
     Rectangle::new(at + Point::from((rect.x, rect.y)), (rect.w, rect.h).into())
+}
+
+fn overlap(a: &crate::bsp::Rect, b: &crate::bsp::Rect) -> bool {
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
 }
 
 /// The ribbon's motion where `p` is: rows other than the current one do not slide sideways.

@@ -84,6 +84,7 @@ impl Compositor {
             .env("XDG_STATE_HOME", &dir)
             .env("XDG_RUNTIME_DIR", &dir)
             .env("XDG_CONFIG_HOME", &dir)
+            .env("GSETTINGS_BACKEND", "memory")
             .envs(envs.iter().copied())
             .env_remove("WAYLAND_DISPLAY")
             .env_remove(subline_ipc::SOCKET_ENV)

@@ -539,6 +539,7 @@ impl Subline {
         self.cc_tick();
         self.overview_tick(now);
         self.dock_tick(now);
+        self.highlight_tick(now);
         let moving = (self.motion.0.is_moving(), self.motion.1.is_moving());
         self.motion.0.tick(now, SETTLED_PX);
         self.motion.1.tick(now, SETTLED_PX);
