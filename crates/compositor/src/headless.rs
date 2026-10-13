@@ -1,11 +1,11 @@
-use std::time::Duration;
+use std::{cell::Cell, rc::Rc, time::Duration};
 
 use smithay::{
     backend::renderer::{Bind, damage::OutputDamageTracker, pixman::PixmanRenderer},
     output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
     reexports::{
         calloop::{
-            EventLoop,
+            EventLoop, ping,
             timer::{TimeoutAction, Timer},
         },
         pixman::{FormatCode, Image},
@@ -87,30 +87,34 @@ pub fn init(event_loop: &mut EventLoop<Subline>, state: &mut Subline, outputs: &
         tracing::warn!(%err, "displays");
     }
 
+    let wanted = Rc::new(Cell::new(true));
+    let (ping, wake) = ping::make_ping().expect("ping");
+    let w = wanted.clone();
+    event_loop.handle().insert_source(wake, move |(), _, _| w.set(true)).unwrap();
+    state.redraw = Some(ping);
+
     let mut canvases: Vec<(Output, Option<Canvas>)> = Vec::new();
     event_loop
         .handle()
         .insert_source(Timer::from_duration(FRAME), move |_, _, state| {
             state.tick_motion();
-            if state.perf.on {
-                canvases.retain(|(o, _)| state.screens.find(o).is_some());
-                for output in state.screens.list.iter().map(|s| s.output.clone()).collect::<Vec<_>>() {
-                    let size = output.current_mode().map(|m| m.size);
-                    let i = match canvases.iter().position(|(o, c)| *o == output && c.as_ref().map(|c| c.size) == size) {
-                        Some(i) => i,
-                        None => {
-                            canvases.retain(|(o, _)| *o != output);
-                            canvases.push((output.clone(), Canvas::new(&output)));
-                            canvases.len() - 1
-                        }
-                    };
-                    if let Some(canvas) = &mut canvases[i].1 {
-                        state.perf_shown(&output, std::time::Instant::now());
-                        canvas.draw(state, &output);
+            canvases.retain(|(o, _)| state.screens.find(o).is_some());
+            // As on a device: a frame when something asked for one, and on while anything moves.
+            let draw = wanted.replace(false) || state.is_animating();
+            for output in state.screens.list.iter().map(|s| s.output.clone()).collect::<Vec<_>>() {
+                let size = output.current_mode().map(|m| m.size);
+                let i = match canvases.iter().position(|(o, c)| *o == output && c.as_ref().map(|c| c.size) == size) {
+                    Some(i) => i,
+                    None => {
+                        canvases.retain(|(o, _)| *o != output);
+                        canvases.push((output.clone(), Canvas::new(&output)));
+                        canvases.len() - 1
                     }
+                };
+                if draw && let Some(canvas) = &mut canvases[i].1 {
+                    state.perf_shown(&output, std::time::Instant::now());
+                    canvas.draw(state, &output);
                 }
-            } else {
-                canvases.clear();
             }
             if let Some(output) = state.primary_output().cloned() {
                 for window in state.space.elements() {
@@ -155,8 +159,8 @@ impl Subline {
     }
 }
 
-/// Headless draws nothing, except while frames are being timed: then each frame is built and drawn
-/// on the CPU, so recording can be tested.
+/// Each display's frame built and drawn on the CPU, as a device draws it, so the tests go through
+/// what drawing does besides the pixels.
 struct Canvas {
     size: smithay::utils::Size<i32, smithay::utils::Physical>,
     renderer: PixmanRenderer,

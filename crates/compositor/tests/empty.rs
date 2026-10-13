@@ -61,6 +61,9 @@ fn the_picture_is_behind_empty_cells_and_the_overview() {
     let green = picture("green", PICTURE);
     let compositor = Compositor::start_configured(SIZE, 0, &config(Some(&green), "follow_physical = false\ncontent = \"none\""));
     let _a = open(&compositor, "test.a");
+    compositor.wait_still();
+    // Drawn while there was no window yet.
+    let bakes = compositor.state().home_bakes;
     compositor.send(Request::Workspace(6));
     compositor.wait_still();
     assert_eq!((compositor.state().view, empty(&compositor).as_deref()), (View::Home, Some("none")));
@@ -69,7 +72,7 @@ fn the_picture_is_behind_empty_cells_and_the_overview() {
         (shot.pixel((760, 476)) == PICTURE).then_some(shot)
     });
     assert_ne!(shot.pixel((760, 952 - 50)), PICTURE, "the dock is over it");
-    assert_eq!(compositor.state().home_bakes, 0, "home is not drawn at all");
+    assert_eq!(compositor.state().home_bakes, bakes, "home is not drawn for the cell");
 
     compositor.action(Action::Overview);
     compositor.wait_still();
