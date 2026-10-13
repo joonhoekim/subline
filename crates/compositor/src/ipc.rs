@@ -253,6 +253,7 @@ impl Subline {
             Request::Version => Ok(Response::Version {
                 schema: SCHEMA_VERSION,
                 compositor: env!("CARGO_PKG_VERSION").into(),
+                protocols: crate::protocols::GLOBALS.iter().copied().chain(self.caps.drm.then_some("zwp_linux_dmabuf_v1")).map(str::to_owned).collect(),
             }),
             Request::State => Ok(Response::State(self.shell_state())),
             Request::Bindings => Ok(Response::Bindings(
@@ -281,7 +282,8 @@ impl Subline {
             Request::OutputAdd { .. } | Request::OutputRemove { .. } | Request::OutputSet(_) => unreachable!("the backend's"),
             Request::PointerMotion { dx, dy } => {
                 let time = smithay::backend::input::InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
-                self.pointer_by((dx, dy).into(), time);
+                self.power_input();
+                self.pointer_by((dx, dy).into(), (dx, dy).into(), time);
                 Ok(Response::Handled)
             }
             Request::PointerButton { pressed } => {

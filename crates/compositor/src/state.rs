@@ -151,6 +151,8 @@ pub struct Subline {
     pub cc: crate::control_center::ControlCenter,
     /// A screenshot for the frame of a display to take.
     pub screenshot_request: Option<(smithay::output::Output, std::path::PathBuf)>,
+    /// Copies of displays and windows clients asked for, made at a display's frame.
+    pub captures: crate::capture::Captures,
     pub edge: Option<(subline_gesture::Edge, f64)>,
     /// Every animation in a frame is read at this one time.
     pub frame: Instant,
@@ -227,6 +229,7 @@ impl Subline {
             touch_dropped: Vec::new(),
             cc: Default::default(),
             screenshot_request: None,
+            captures: Default::default(),
             edge: None,
             frame: Instant::now(),
             frames: Default::default(),

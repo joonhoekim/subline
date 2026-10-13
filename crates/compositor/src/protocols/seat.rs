@@ -42,7 +42,11 @@ impl SeatHandler for Subline {
     }
 }
 
-impl PointerConstraintsHandler for Subline {}
+impl PointerConstraintsHandler for Subline {
+    fn new_constraint(&mut self, _surface: &WlSurface, _pointer: &smithay::input::pointer::PointerHandle<Self>) {
+        self.pointer_constraint_activate();
+    }
+}
 
 impl SelectionHandler for Subline {
     type SelectionUserData = String;

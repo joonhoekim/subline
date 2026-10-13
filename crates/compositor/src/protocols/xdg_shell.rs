@@ -70,6 +70,9 @@ impl XdgShellHandler for Subline {
     fn grab(&mut self, _surface: PopupSurface, _seat: wl_seat::WlSeat, _serial: Serial) {}
 }
 
+/// Dialogs are already laid out over their parent; a modal one is no different.
+impl smithay::wayland::shell::xdg::dialog::XdgDialogHandler for Subline {}
+
 impl Subline {
     fn unconstrain_popup(&self, popup: &PopupSurface) {
         let Ok(root) = find_popup_root_surface(&PopupKind::Xdg(popup.clone())) else {

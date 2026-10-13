@@ -84,6 +84,17 @@ impl Subline {
 
     pub fn power_input(&mut self) {
         self.power.last_input = Instant::now();
+        self.idle_activity();
+    }
+
+    pub fn power_idle_for(&self) -> Duration {
+        self.power.last_input.elapsed()
+    }
+
+    /// A window keeps the screen from going idle.
+    pub fn power_inhibited(&mut self) -> bool {
+        self.power.inhibitors.retain(|s| s.is_alive());
+        !self.power.inhibitors.is_empty()
     }
 }
 

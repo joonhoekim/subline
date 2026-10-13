@@ -5,11 +5,12 @@ use smithay::{
     },
     input::{
         keyboard::{FilterResult, Keycode, Keysym, ModifiersState},
-        pointer::{AxisFrame, ButtonEvent, MotionEvent},
+        pointer::{AxisFrame, ButtonEvent, MotionEvent, RelativeMotionEvent},
         touch::{DownEvent, MotionEvent as TouchMotionEvent, UpEvent},
     },
     reexports::calloop::timer::{TimeoutAction, Timer},
     utils::{Logical, Point, SERIAL_COUNTER},
+    wayland::pointer_constraints::{PointerConstraint, with_pointer_constraint},
 };
 use std::time::Duration;
 
@@ -111,7 +112,7 @@ impl Subline {
                 };
                 self.pointer_moved(pos, event.time());
             }
-            InputEvent::PointerMotion { event } => self.pointer_by(event.delta(), event.time()),
+            InputEvent::PointerMotion { event } => self.pointer_by(event.delta(), event.delta_unaccel(), event.time()),
             InputEvent::PointerButton { event } => self.pointer_button(event.button_code(), event.state(), event.time()),
             InputEvent::PointerAxis { event } => {
                 let mut frame = AxisFrame::new(event.time()).source(event.source());
@@ -303,10 +304,12 @@ impl Subline {
     }
 
     /// Moves the pointer across the displays as they are arranged, never off them. While it
-    /// stands in for a finger on the shell it stays on the main display.
-    pub fn pointer_by(&mut self, delta: Point<f64, Logical>, time: InputTime) {
+    /// stands in for a finger on the shell it stays on the main display. A window that locked
+    /// the pointer hears only how it moved; one that confined it keeps it inside.
+    pub fn pointer_by(&mut self, delta: Point<f64, Logical>, unaccel: Point<f64, Logical>, time: InputTime) {
         let Some(view) = self.viewport() else { return };
-        let current = self.seat.get_pointer().unwrap().current_location();
+        let pointer = self.seat.get_pointer().unwrap();
+        let current = pointer.current_location();
         let pos = if self.shell_pointer {
             let pos = current + delta;
             Point::from((
@@ -318,7 +321,41 @@ impl Subline {
             let Some(pos) = self.scene_of(global) else { return };
             pos
         };
+        let focus = if self.shell_pointer || self.desk.shell.view != View::Ribbon { None } else { self.surface_under(current) };
+        pointer.relative_motion(self, focus.clone(), &RelativeMotionEvent { delta, delta_unaccel: unaccel, time });
+        if let Some((surface, origin)) = &focus {
+            let inside = self.surface_under(pos).is_some_and(|(s, _)| &s == surface);
+            let held = with_pointer_constraint(surface, &pointer, |constraint| {
+                let Some(constraint) = constraint.filter(|c| c.is_active()) else { return false };
+                match &*constraint {
+                    PointerConstraint::Locked(_) => true,
+                    PointerConstraint::Confined(confine) => !inside || confine.region().is_some_and(|r| !r.contains((pos - *origin).to_i32_round())),
+                }
+            });
+            if held {
+                pointer.frame(self);
+                return;
+            }
+        }
         self.pointer_moved(pos, time);
+        self.pointer_constraint_activate();
+    }
+
+    /// A constraint the window under the pointer asked for takes hold once the pointer is in
+    /// its region.
+    pub fn pointer_constraint_activate(&mut self) {
+        let pointer = self.seat.get_pointer().unwrap();
+        let pos = pointer.current_location();
+        let Some((surface, origin)) = self.surface_under(pos) else { return };
+        if pointer.current_focus().as_ref() != Some(&surface) {
+            return;
+        }
+        with_pointer_constraint(&surface, &pointer, |constraint| {
+            let Some(constraint) = constraint.filter(|c| !c.is_active()) else { return };
+            if constraint.region().is_none_or(|r| r.contains((pos - origin).to_i32_round())) {
+                constraint.activate();
+            }
+        });
     }
 
     /// Puts the pointer at a point of the arrangement (or the nearest shown one) without the

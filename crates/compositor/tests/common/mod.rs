@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 pub mod bus;
+pub mod capture;
 pub mod client;
 pub mod keys;
 

@@ -633,6 +633,8 @@ impl Subline {
         if self.remove_mirror(output).is_none() {
             self.remove_screen(output, turned_off);
         }
+        self.captures_drop_gone();
+        self.image_capture_drop_gone();
     }
 
     /// Each mirror shows its source at the source's scale; one whose source went shows the main

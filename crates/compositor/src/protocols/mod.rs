@@ -3,12 +3,20 @@
 
 mod activation;
 mod compositor;
+mod cursor_shape;
+mod data_control;
 mod dmabuf;
+pub mod foreign_toplevel;
 mod fractional_scale;
 mod idle_inhibit;
+mod idle_notify;
+pub mod image_copy_capture;
 pub mod output_management;
+pub mod screencopy;
 mod seat;
 pub mod text_input;
+mod xdg_decoration;
+mod xdg_foreign;
 mod xdg_shell;
 
 use smithay::{
@@ -18,16 +26,22 @@ use smithay::{
     },
     wayland::{
         compositor::CompositorState,
+        content_type::ContentTypeState,
+        cursor_shape::CursorShapeManagerState,
         dmabuf::DmabufState,
         fractional_scale::FractionalScaleManagerState,
         idle_inhibit::IdleInhibitManagerState,
         output::OutputManagerState,
+        pointer_constraints::PointerConstraintsState,
         presentation::PresentationState,
-        selection::data_device::DataDeviceState,
-        shell::xdg::XdgShellState,
+        relative_pointer::RelativePointerManagerState,
+        selection::{data_device::DataDeviceState, ext_data_control, wlr_data_control},
+        shell::xdg::{XdgShellState, decoration::XdgDecorationState, dialog::XdgDialogState},
         shm::ShmState,
+        single_pixel_buffer::SinglePixelBufferState,
         viewporter::ViewporterState,
         xdg_activation::XdgActivationState,
+        xdg_foreign::XdgForeignState,
     },
 };
 
@@ -49,7 +63,51 @@ pub struct Protocols {
     _presentation: PresentationState,
     /// What wlr-output-management clients were last told.
     pub output_management: output_management::OutputManagement,
+    pub idle_notify: idle_notify::IdleNotify,
+    pub ext_data_control: ext_data_control::DataControlState,
+    pub wlr_data_control: wlr_data_control::DataControlState,
+    pub xdg_foreign: XdgForeignState,
+    pub foreign_toplevels: foreign_toplevel::ForeignToplevels,
+    pub image_copy_capture: image_copy_capture::ImageCopyCapture,
 }
+
+/// The globals served, by interface name, for `subline msg version`; linux-dmabuf besides on
+/// the device.
+pub const GLOBALS: &[&str] = &[
+    "wl_compositor",
+    "wl_subcompositor",
+    "wl_shm",
+    "wl_seat",
+    "wl_output",
+    "zxdg_output_manager_v1",
+    "wl_data_device_manager",
+    "xdg_wm_base",
+    "xdg_activation_v1",
+    "zxdg_decoration_manager_v1",
+    "xdg_wm_dialog_v1",
+    "zxdg_exporter_v2",
+    "zxdg_importer_v2",
+    "wp_viewporter",
+    "wp_fractional_scale_manager_v1",
+    "wp_presentation",
+    "wp_single_pixel_buffer_manager_v1",
+    "wp_content_type_manager_v1",
+    "wp_cursor_shape_manager_v1",
+    "zwp_idle_inhibit_manager_v1",
+    "ext_idle_notifier_v1",
+    "zwp_pointer_constraints_v1",
+    "zwp_relative_pointer_manager_v1",
+    "zwp_text_input_manager_v3",
+    "zwlr_output_manager_v1",
+    "zwlr_screencopy_manager_v1",
+    "ext_image_copy_capture_manager_v1",
+    "ext_output_image_capture_source_manager_v1",
+    "ext_foreign_toplevel_image_capture_source_manager_v1",
+    "ext_foreign_toplevel_list_v1",
+    "zwlr_foreign_toplevel_manager_v1",
+    "ext_data_control_manager_v1",
+    "zwlr_data_control_manager_v1",
+];
 
 impl Protocols {
     pub fn new(dh: &DisplayHandle) -> Self {
@@ -65,6 +123,15 @@ impl Protocols {
         output_management::init(dh);
         FractionalScaleManagerState::new::<Subline>(dh);
         dh.create_global::<Subline, ZwpTextInputManagerV3, _>(1, text_input::TextInputGlobal);
+        XdgDecorationState::new::<Subline>(dh);
+        XdgDialogState::new::<Subline>(dh);
+        SinglePixelBufferState::new::<Subline>(dh);
+        ContentTypeState::new::<Subline>(dh);
+        CursorShapeManagerState::new::<Subline>(dh);
+        PointerConstraintsState::new::<Subline>(dh);
+        RelativePointerManagerState::new::<Subline>(dh);
+        screencopy::init(dh);
+        idle_notify::init(dh);
         Self {
             compositor,
             xdg_shell,
@@ -76,6 +143,12 @@ impl Protocols {
             dmabuf: DmabufState::new(),
             _presentation: presentation,
             output_management: Default::default(),
+            idle_notify: Default::default(),
+            ext_data_control: ext_data_control::DataControlState::new::<Subline, _>(dh, None, |_| true),
+            wlr_data_control: wlr_data_control::DataControlState::new::<Subline, _>(dh, None, |_| true),
+            xdg_foreign: XdgForeignState::new::<Subline>(dh),
+            foreign_toplevels: foreign_toplevel::ForeignToplevels::new(dh),
+            image_copy_capture: image_copy_capture::ImageCopyCapture::new(dh),
         }
     }
 }

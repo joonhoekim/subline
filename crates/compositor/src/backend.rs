@@ -169,6 +169,18 @@ impl Backend {
         }
     }
 
+    /// Copies clients asked for, made with the renderer that draws `output`.
+    pub fn capture(&mut self, sub: &mut Subline, output: &Output, captures: Vec<crate::capture::Capture>) {
+        match self {
+            Self::Udev(udev) => sub.capture_with(udev.renderer(), output, captures),
+            Self::Winit(winit) => sub.capture_with(winit.renderer(), output, captures),
+            Self::Headless(_) => match smithay::backend::renderer::pixman::PixmanRenderer::new() {
+                Ok(mut renderer) => sub.capture_with(&mut renderer, output, captures),
+                Err(err) => tracing::warn!(?err, "screen capture"),
+            },
+        }
+    }
+
     pub fn import_dmabuf(&mut self, dmabuf: &Dmabuf) -> bool {
         match self {
             Self::Udev(udev) => udev.import_dmabuf(dmabuf),

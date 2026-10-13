@@ -1,6 +1,7 @@
 //! Each display's frame, decided here and carried out by the backend. A display asked to redraw
 //! (`queue_redraw`) draws once the event loop has gone round, at most once per vblank:
-//! stages that need this frame (a rotation's capture, a screenshot) → its elements → the screen
+//! stages that need this frame (a rotation's capture, a screenshot, copies for clients) → its
+//! elements → the screen
 //! → its windows' frame callbacks and, at the vblank, their presentation feedback. The animations
 //! move on once per turn of the loop, whichever display draws first.
 
@@ -124,6 +125,10 @@ impl State {
         if let Some(path) = sub.screenshot_due(output) {
             let result = backend.screenshot(sub, output, &path);
             sub.screenshot_done(path, result);
+        }
+        let captures = sub.captures_due(output);
+        if !captures.is_empty() {
+            backend.capture(sub, output, captures);
         }
         let rendered = backend.render(sub, output);
         sub.frame_rendered(output, rendered);

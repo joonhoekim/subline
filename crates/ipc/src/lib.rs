@@ -75,7 +75,13 @@ pub type Reply = Result<Response, String>;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Response {
-    Version { schema: u32, compositor: String },
+    Version {
+        schema: u32,
+        compositor: String,
+        /// The Wayland globals served, by interface name.
+        #[serde(default)]
+        protocols: Vec<String>,
+    },
     State(ShellState),
     Bindings(Vec<KeyBinding>),
     Handled,
