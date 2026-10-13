@@ -7,7 +7,7 @@ use crate::{
     motion::Slide,
     panel::PageKit,
     state::Subline,
-    surfaces::{Cx, Fx},
+    surfaces::{Cx, Fx, Here},
     text::Paint,
     touch::TouchTrack,
 };
@@ -286,15 +286,13 @@ fn swipe_end(cx: &Cx, notes: &mut Notes, id: u32, velocity: f64, now: Instant) {
     note.x.go(target, velocity, now, omega);
 }
 
-/// The banner's fingers, on the display at hand.
+/// The banner's fingers on display `here`, the one they landed on.
 impl Subline {
-    pub fn banner_claims(&mut self, event: TouchEvent) -> bool {
-        let Some(here) = self.here_at_hand() else { return false };
-        self.parts(&here, |p| p.desk.shell.panel.banner_claims(&p.cx, p.notes, p.paint, event))
+    pub fn banner_claims(&mut self, here: &Here, event: TouchEvent) -> bool {
+        self.parts(here, |p| p.desk.shell.panel.banner_claims(&p.cx, p.notes, p.paint, event))
     }
 
-    pub fn banner_touch(&mut self, t_us: u64, event: TouchEvent) {
-        let Some(here) = self.here_at_hand() else { return };
-        self.parts(&here, |p| p.desk.shell.panel.banner_touch(&mut p.cx, p.notes, p.paint, t_us, event));
+    pub fn banner_touch(&mut self, here: &Here, t_us: u64, event: TouchEvent) {
+        self.parts(here, |p| p.desk.shell.panel.banner_touch(&mut p.cx, p.notes, p.paint, t_us, event));
     }
 }

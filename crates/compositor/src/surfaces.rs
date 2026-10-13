@@ -367,22 +367,24 @@ impl Subline {
     }
 
     /// The first surface that claims the finger gets it; the windows take what is left.
+    /// The display at hand, the one the finger landed on, is told to the surfaces that take it.
     pub fn surfaces_touch(&mut self, t_us: u64, event: TouchEvent) {
         let modal = self.modal().is_some();
+        let here = self.here_at_hand();
         for id in claim_order().into_iter().filter(|id| id.takes_part(modal)) {
-            if self.surface_claims(id, event) {
-                self.surface_touch(id, t_us, event);
+            if self.surface_claims(here.as_ref(), id, event) {
+                self.surface_touch(here.as_ref(), id, t_us, event);
                 return;
             }
         }
     }
 
-    fn surface_claims(&mut self, id: SurfaceId, event: TouchEvent) -> bool {
+    fn surface_claims(&mut self, here: Option<&Here>, id: SurfaceId, event: TouchEvent) -> bool {
         match id {
-            Banner => self.banner_claims(event),
-            Panel => self.panel_claims(event),
+            Banner => here.is_some_and(|here| self.banner_claims(here, event)),
+            Panel => here.is_some_and(|here| self.displays.list[here.display].desk.shell.panel.claims(event)),
             Osk => self.osk_claims(event),
-            Dock => self.here_at_hand().is_some_and(|here| self.dock_claims(&here, event)),
+            Dock => here.is_some_and(|here| self.dock_claims(here, event)),
             Tiles => self.tiles_claims(event),
             Overview => self.desk().shell.view != View::Ribbon,
             Overlay => self.layer_claims(event, &[Layer::Overlay]),
@@ -392,26 +394,18 @@ impl Subline {
         }
     }
 
-    fn surface_touch(&mut self, id: SurfaceId, t_us: u64, event: TouchEvent) {
-        match id {
-            Banner => self.banner_touch(t_us, event),
-            Panel => self.panel_touch(t_us, event),
-            Osk => self.osk_touch(event),
-            Modal if self.modal() == Some(ModalKind::Lock) => self.forward_touch(t_us, event),
-            Modal => {
-                if let Some(here) = self.here_at_hand() {
-                    self.greeter_touch(&here, t_us, event);
-                }
-            }
-            Overlay | Top => self.forward_touch(t_us, event),
-            Dock => {
-                if let Some(here) = self.here_at_hand() {
-                    self.dock_touch(&here, t_us, event);
-                }
-            }
-            Tiles => self.tiles_touch(t_us, event),
-            Overview => self.shell_touch(t_us, event),
-            Windows => self.forward_touch(t_us, event),
+    fn surface_touch(&mut self, here: Option<&Here>, id: SurfaceId, t_us: u64, event: TouchEvent) {
+        match (id, here) {
+            (Banner, Some(here)) => self.banner_touch(here, t_us, event),
+            (Panel, Some(here)) => self.panel_touch(here, t_us, event),
+            (Osk, _) => self.osk_touch(event),
+            (Modal, _) if self.modal() == Some(ModalKind::Lock) => self.forward_touch(t_us, event),
+            (Modal, Some(here)) => self.greeter_touch(here, t_us, event),
+            (Overlay | Top, _) => self.forward_touch(t_us, event),
+            (Dock, Some(here)) => self.dock_touch(here, t_us, event),
+            (Tiles, _) => self.tiles_touch(t_us, event),
+            (Overview, _) => self.shell_touch(t_us, event),
+            (Windows, _) => self.forward_touch(t_us, event),
             _ => {}
         }
     }

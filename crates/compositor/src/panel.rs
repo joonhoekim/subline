@@ -685,18 +685,15 @@ impl Subline {
         self.with_panel_here(|panel, cx, kit, paint| panel.reveal_at(kind, cx, kit, paint, y))
     }
 
-    pub fn panel_claims(&mut self, event: TouchEvent) -> bool {
-        self.desk().shell.panel.claims(event)
-    }
-
     /// The notifications panel opened on its notifications, as from their count in the strip.
     pub fn panel_open_notifications(&mut self) {
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
         self.desk_mut().shell.panel.open_notifications(now, omega);
     }
 
-    pub fn panel_touch(&mut self, t_us: u64, event: TouchEvent) {
-        self.with_panel_here(|panel, cx, kit, paint| panel.touch(cx, kit, paint, t_us, event));
+    /// A finger on display `here`'s panel.
+    pub fn panel_touch(&mut self, here: &Here, t_us: u64, event: TouchEvent) {
+        self.with_panel(here, false, |panel, cx, kit, paint, _| panel.touch(cx, kit, paint, t_us, event));
     }
 
     /// The wheel over a panel is the panel's, whether or not its page scrolls.
