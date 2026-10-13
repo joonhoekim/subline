@@ -21,6 +21,7 @@ mod icons;
 mod headless;
 mod indicator;
 mod input;
+mod invariants;
 mod launch;
 mod ipc;
 mod motion;

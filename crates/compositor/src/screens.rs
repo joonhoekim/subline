@@ -55,6 +55,13 @@ pub struct Screen {
     desk: Option<Box<Desk>>,
 }
 
+impl Screen {
+    /// Its shell is in `Subline`'s fields.
+    pub fn at_hand(&self) -> bool {
+        self.desk.is_none()
+    }
+}
+
 /// A display showing another's picture, fitted whole: it has no place, grids or shell of its
 /// own, so the pointer and windows never reach it.
 pub struct Mirror {
@@ -568,6 +575,7 @@ impl Subline {
         }
         self.grids_prune();
         self.relayout();
+        self.verify_invariants();
     }
 
     /// A display that came: the built-in panel goes first, the rest to the right in the order
@@ -595,6 +603,7 @@ impl Subline {
         self.grids_settle(&[]);
         self.with_screen(i, |s| s.shell_changed());
         self.relayout();
+        self.verify_invariants();
     }
 
     /// A display that went. Its grids go, as they are, to the display with the keyboard (or the
@@ -636,6 +645,7 @@ impl Subline {
                 TimeoutAction::Drop
             });
         }
+        self.verify_invariants();
     }
 
     /// A display that shows `source`'s picture from now on.

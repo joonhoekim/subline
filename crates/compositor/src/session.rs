@@ -214,6 +214,7 @@ impl Subline {
                 TimeoutAction::Drop
             });
         }
+        self.verify_invariants();
     }
 
     /// Whether windows are still awaited back in grid `grid`.

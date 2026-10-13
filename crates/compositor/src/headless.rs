@@ -1,11 +1,15 @@
-use std::time::{Duration, Instant};
+use std::{
+    cell::Cell,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use smithay::{
     backend::renderer::{Bind, damage::OutputDamageTracker, pixman::PixmanRenderer},
     output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
     reexports::{
         calloop::{
-            EventLoop,
+            EventLoop, ping,
             timer::{TimeoutAction, Timer},
         },
         pixman::{FormatCode, Image},
@@ -87,8 +91,16 @@ pub fn init(event_loop: &mut EventLoop<Subline>, state: &mut Subline, outputs: &
         tracing::warn!(%err, "displays");
     }
 
+    let wanted = Rc::new(Cell::new(true));
+    let (ping, wake) = ping::make_ping().expect("ping");
+    let w = wanted.clone();
+    event_loop.handle().insert_source(wake, move |(), _, _| w.set(true)).unwrap();
+    state.redraw = Some(ping);
+
     // Each display's next vblank; the timer wakes for the earliest.
     let mut due: Vec<(Output, Instant)> = Vec::new();
+    // Displays asked for a frame since they last drew.
+    let mut asked: Vec<Output> = Vec::new();
     let mut canvases: Vec<(Output, Option<Canvas>)> = Vec::new();
     event_loop
         .handle()
@@ -97,9 +109,10 @@ pub fn init(event_loop: &mut EventLoop<Subline>, state: &mut Subline, outputs: &
             let outputs: Vec<Output> = state.screens.list.iter().map(|s| s.output.clone()).collect();
             due.retain(|(o, _)| outputs.contains(o));
             canvases.retain(|(o, _)| outputs.contains(o));
-            if !state.perf.on {
-                canvases.clear();
+            if wanted.replace(false) {
+                asked = outputs.clone();
             }
+            asked.retain(|o| outputs.contains(o));
             for output in outputs {
                 let at = match due.iter_mut().find(|(o, _)| *o == output) {
                     Some((_, at)) => at,
@@ -117,7 +130,9 @@ pub fn init(event_loop: &mut EventLoop<Subline>, state: &mut Subline, outputs: &
                     *at = now + refresh;
                 }
                 state.frame_begin();
-                if state.perf.on {
+                // As on a device: a frame when something asked for one, and on while anything moves.
+                let draw = asked.iter().position(|o| *o == output).map(|i| asked.remove(i)).is_some() || state.is_animating();
+                if draw {
                     let size = output.current_mode().map(|m| m.size);
                     let i = match canvases.iter().position(|(o, c)| *o == output && c.as_ref().map(|c| c.size) == size) {
                         Some(i) => i,
@@ -132,7 +147,7 @@ pub fn init(event_loop: &mut EventLoop<Subline>, state: &mut Subline, outputs: &
                         canvas.draw(state, &output);
                     }
                 }
-                state.frame_done(&output, true);
+                state.frame_done(&output, draw);
             }
             if due.is_empty() {
                 state.frame_begin();
