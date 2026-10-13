@@ -235,6 +235,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         perf_was_on: false,
     };
     live.listen();
+    live.hooks = live.raw(&Request::State).is_ok_and(|r| r.pointer("/Ok/state/idle_ms").is_some());
     live.quiet();
     if intrusive {
         live.driving(force, idle_min);
@@ -869,10 +870,12 @@ impl Live {
         let found = self.until("home to search", Duration::from_secs(3), |s| s.home_apps().ok().filter(|a| a.len() < all))?;
         self.settle();
         self.shot("search");
-        self.keys(&["Escape"])?;
-        let back = self.until("the search to clear", Duration::from_secs(3), |s| s.home_apps().ok().filter(|a| a.len() == all));
+        // A tap off the icons ends the search, whatever the keys composed (Hangul or Latin).
+        let screen = self.screen()?;
+        self.gesture("tap-end-search", g::tap(screen, (0.5, 0.85)))?;
+        let back = self.until("the search to end", Duration::from_secs(3), |s| s.home_apps().ok().filter(|a| a.len() == all));
         let names: Vec<&str> = found.iter().map(|a| a.name.as_str()).collect();
-        back.map(|_| Done::Pass(format!("typing \"calc\" left {} of {all} icons ({}); Escape brought them back", found.len(), names.join(", "))))
+        back.map(|_| Done::Pass(format!("typing c a l c left {} of {all} icons ({}); a tap below ended the search", found.len(), names.join(", "))))
     }
 
     fn d_launch(&mut self) -> Step {
@@ -906,7 +909,11 @@ impl Live {
             return Ok(Done::Skip("mpv not installed".into()));
         }
         let mark = self.mark();
+        // Never let mpv fall back to driving the panel itself (vo=gpu's drm context), and without
+        // dmabuf (a test compositor) draw into shared memory.
+        let vo: &[&str] = if self.drm()? { &["--vo=gpu", "--gpu-context=wayland"] } else { &["--vo=wlshm"] };
         let child = Command::new("mpv")
+            .args(vo)
             .args(["--fs", "--no-audio", "--ao=null", "--loop=inf", "--osc=no", "--title=subline-check", "--force-window=yes", "av://lavfi:testsrc=size=640x360:rate=30"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -1018,26 +1025,36 @@ impl Live {
         self.until("the notifications panel", Duration::from_secs(3), |s| s.state().ok().filter(|st| st.notifications))?;
         self.settle();
         self.shot("panel");
-        let mut tabs = vec![self.state()?.panel_tab];
-        for i in 0..3 {
-            if tabs.last().is_some_and(|t| t == "media") {
-                break;
-            }
-            self.gesture(&format!("panel-swipe-{i}"), g::swipe(screen, 1, (0.8, 0.3), (0.2, 0.3), 200, 0))?;
+        // The tab header runs along the panel's top, just under the strip; the panel lies in the
+        // middle of the display. Sideways swipes over it go one tab each way, a tap picks one.
+        let state = self.state()?;
+        let header = (state.work_area[1] as f64 + 32.0) / screen.h;
+        let mut tabs = vec![state.panel_tab];
+        if tabs[0] != "notifications" {
+            self.gesture("panel-tab-first", g::tap(screen, (0.33, header)))?;
+            self.settle();
+            tabs.push(self.state()?.panel_tab);
+        }
+        for i in 0..2 {
+            self.gesture(&format!("panel-swipe-{i}"), g::swipe(screen, 1, (0.6, header), (0.4, header), 200, 0))?;
             self.settle();
             tabs.push(self.state()?.panel_tab);
             self.shot(&format!("panel-{}", tabs.last().unwrap()));
         }
+        self.gesture("panel-tab-tap", g::tap(screen, (0.5, header)))?;
+        self.settle();
+        tabs.push(self.state()?.panel_tab);
         self.gesture("tap-outside", g::tap(screen, (0.5, 0.93)))?;
         let closed = self.until("the panel to close", Duration::from_secs(3), |s| s.state().ok().filter(|st| !st.notifications));
         if closed.is_err() {
             self.send(&Request::Action(Action::Notifications))?;
         }
         self.settle();
-        let moved = tabs.windows(2).any(|w| w[0] != w[1]);
+        // From notifications: a swipe to the system tab, one to media, a tap on the middle tab.
+        let moved = tabs[tabs.len() - 3..] == ["monitor", "media", "monitor"];
         match (moved, closed) {
-            (true, Ok(_)) => Ok(Done::Pass(format!("pulled from the top middle; swipes went through tabs {tabs:?}; a tap below closed it"))),
-            (false, _) => Err(format!("swipes left the tab at {tabs:?}")),
+            (true, Ok(_)) => Ok(Done::Pass(format!("pulled from the top middle; tabs {tabs:?} by swipes and a tap; a tap below closed it"))),
+            (false, _) => Err(format!("tabs went {tabs:?}, want swipes to monitor and media and a tap back to monitor")),
             (_, Err(e)) => Err(e),
         }
     }
@@ -1097,15 +1114,19 @@ impl Live {
         self.until("home from the recorded pull", Duration::from_secs(3), |s| s.view().ok().filter(|v| *v == View::Home))?;
         self.settle();
         done.push("edge-bottom-home-1: home");
+        // The top edge's traces open what their place in the strip opens, which moves with the
+        // windows' icons; the bottom edge's do not.
         self.send(&Request::Action(Action::Home))?;
         self.settle();
-        self.play(&dir.join("edge-top-control-center.jsonl"))?;
-        self.until("control center from the recorded pull", Duration::from_secs(3), |s| s.state().ok().filter(|st| st.control_center))?;
-        self.settle();
-        self.shot("trace-control-center");
-        self.send(&Request::Action(Action::ControlCenter))?;
-        self.settle();
-        done.push("edge-top-control-center: control center");
+        if self.view()? == View::Ribbon {
+            self.play(&dir.join("edge-bottom-dock-1.jsonl"))?;
+            self.until("the dock from the recorded pull", Duration::from_secs(3), |s| s.state().ok().filter(|st| st.dock && st.view == View::Ribbon))?;
+            self.settle();
+            self.shot("trace-dock");
+            self.send(&Request::Action(Action::ToggleDock))?;
+            self.settle();
+            done.push("edge-bottom-dock-1: dock");
+        }
         Ok(Done::Pass(done.join(", ")))
     }
 
@@ -1152,6 +1173,12 @@ impl Live {
         Ok(Done::Pass(format!("sensor {turn}: {initial} → {want} in {frames} frames, a top pull opened the panel on the turned screen; back to {initial}")))
     }
 
+    /// The device's own session, driving the displays through KMS: only it serves dmabuf.
+    fn drm(&self) -> Result<bool, String> {
+        let Response::Version { protocols, .. } = self.send(&Request::Version)? else { return Err("no version".into()) };
+        Ok(protocols.iter().any(|p| p == "zwp_linux_dmabuf_v1") && !self.outputs()?.iter().any(|o| o.name.starts_with("headless")))
+    }
+
     fn frames(&self) -> Result<u64, String> {
         Ok(self.perf(PerfCommand::Status)?.frames)
     }
@@ -1169,7 +1196,8 @@ impl Live {
         let on = self.until("frames after the screen came on", Duration::from_secs(3), |s| s.frames().ok().filter(|f| *f > b)).map(|f| f - b);
         self.settle();
         self.shot("screen-back");
-        if off > 1 {
+        // A test compositor draws for its screenshots whether its screen is on or not.
+        if off > 1 && self.drm()? {
             return Err(format!("{off} frames drawn in 2 s with the screen off"));
         }
         let on = on?;
@@ -1177,6 +1205,11 @@ impl Live {
     }
 
     fn d_vt(&mut self) -> Step {
+        // Only the device's own session holds a VT; switching it under a test compositor would
+        // take the screen from the owner's.
+        if !self.drm()? {
+            return Ok(Done::Skip("not a DRM session; no VT to switch".into()));
+        }
         let Some(active) = fs::read_to_string("/sys/class/tty/tty0/active").ok().and_then(|s| s.trim().strip_prefix("tty").and_then(|n| n.parse::<u32>().ok())) else {
             return Ok(Done::Skip("no VT (not on a console seat)".into()));
         };
@@ -1244,6 +1277,10 @@ impl Live {
             status.culprits.iter().map(|(n, c)| format!("{n} {c}")).collect::<Vec<_>>().join(", ")
         );
         // [잠정] more than one frame in twenty over its interval is felt.
+        // A test compositor draws with pixman, often a debug build: its times say nothing of the device.
+        if !self.drm()? {
+            return Ok(Done::Info(format!("not the device's renderer: {detail}")));
+        }
         if status.kept > 0 && status.slow * 20 > status.kept as u64 {
             return Err(format!("slow frames over 5%: {detail}"));
         }
