@@ -85,12 +85,18 @@ fn repeats(sym: Keysym) -> bool {
 impl Subline {
     pub fn input_device_added(&mut self, device: smithay::reexports::input::Device) {
         self.input_devices.push(device.clone());
+        if device.has_capability(smithay::reexports::input::DeviceCapability::Touch) {
+            // Safety: libinput's udev context is the one the device came from.
+            let usb = unsafe { device.udev_device() }.is_some_and(|d| d.property_value("ID_BUS").is_some_and(|b| b == "usb"));
+            self.touchscreens.push((device.clone(), usb));
+        }
         self.input_device_configure(device);
         self.keyboards_changed();
     }
 
     pub fn input_device_removed(&mut self, device: &smithay::reexports::input::Device) {
         self.input_devices.retain(|d| d != device);
+        self.touchscreens.retain(|(d, _)| d != device);
         self.keyboards_changed();
     }
 

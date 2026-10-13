@@ -150,6 +150,8 @@ pub struct Subline {
     pub cursor: crate::cursor::Cursor,
     /// Input devices on the device; pointers are configured from the settings as they come and change.
     pub input_devices: Vec<smithay::reexports::input::Device>,
+    /// The touchscreens among them, each with whether it is on USB (an external monitor's).
+    pub touchscreens: Vec<(smithay::reexports::input::Device, bool)>,
     /// A keyboard with letter keys is connected (not the tablet's own buttons).
     pub keyboard_attached: bool,
     /// The touchscreen of the touch going down now.
@@ -237,6 +239,7 @@ impl Subline {
             osd: Default::default(),
             cursor: Default::default(),
             input_devices: Vec::new(),
+            touchscreens: Vec::new(),
             keyboard_attached: false,
             touch_device: None,
             touch_dropped: Vec::new(),
