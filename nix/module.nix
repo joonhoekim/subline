@@ -35,11 +35,13 @@ in
 
         xdg.portal = {
           enable = true;
-          extraPortals = [ pkgs.xdg-desktop-portal-gtk ];
+          extraPortals = [ pkgs.xdg-desktop-portal-gtk pkgs.xdg-desktop-portal-wlr ];
           # tools/session/subline-portals.conf
           config.subline = {
             default = [ "gtk" ];
             "org.freedesktop.impl.portal.Secret" = [ "gnome-keyring" ];
+            "org.freedesktop.impl.portal.Screenshot" = [ "wlr" ];
+            "org.freedesktop.impl.portal.ScreenCast" = [ "wlr" ];
           };
         };
 

@@ -18,7 +18,8 @@ tools/session/install.sh enable     # 다음 부팅부터 GDM 대신 greetd (dis
 `/usr/local/bin`에 바이너리와 `subline-session`, `/usr/share/wayland-sessions/subline.desktop`,
 `/etc/xdg/xdg-desktop-portal/subline-portals.conf`, `/etc/greetd/config.toml`(subline이 로그인
 화면)을 둔다. 따로 설치할 것: greetd, mate-polkit(XDG 자동 시작으로 뜬다),
-xdg-desktop-portal-gtk, 있으면 xwayland-satellite(X11 앱)와 iio-sensor-proxy(자동 회전).
+xdg-desktop-portal-gtk, 있으면 xwayland-satellite(X11 앱), iio-sensor-proxy(자동 회전),
+xdg-desktop-portal-wlr(스크린샷·화면 공유 포털, [프로토콜](design/protocols.md)).
 
 ## NixOS — flake
 
