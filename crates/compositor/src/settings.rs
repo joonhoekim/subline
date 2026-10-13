@@ -8,7 +8,10 @@ use smithay::reexports::calloop::{
 };
 use subline_config::{Settings, file::Watch};
 
-use crate::{ribbon::Mode, state::Subline};
+use crate::{
+    ribbon::Mode,
+    state::{State, Subline},
+};
 
 const POLL: Duration = Duration::from_secs(1);
 
@@ -45,7 +48,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 impl Subline {
-    pub fn settings_watch(&mut self, handle: &LoopHandle<'static, Subline>) {
+    pub fn settings_watch(&mut self, handle: &LoopHandle<'static, State>) {
         self.settings_load(true);
         let mut watch = Watch::new(path());
         let _ = handle.insert_source(Timer::from_duration(POLL), move |_, _, state| {
@@ -118,8 +121,8 @@ impl Subline {
         config.edge_flick_mm_s = s.number("gesture.flick_mm_s");
         config.keyboard_edge_from = s.number("gesture.keyboard_edge_from");
         config.keyboard_mm = s.number("gesture.keyboard_mm");
-        self.rotation.animate = self.rotation.can_animate && s.choice("display.rotation_animation") == "turn";
-        if !self.keys.nested {
+        self.rotation.animate = self.caps.turn && s.choice("display.rotation_animation") == "turn";
+        if !self.caps.nested {
             self.keys.mod_key = if s.choice("keys.mod") == "alt" { crate::action::ModKey::Alt } else { crate::action::ModKey::Super };
         }
         let (bindings, warnings) = crate::action::bindings(s.choice("keys.preset"), &s.bindings);
@@ -131,7 +134,7 @@ impl Subline {
             self.input_device_configure(device);
         }
         // On the device; nested the host's scale holds, headless the command line's.
-        if self.cursor.drawn && !self.headless {
+        if self.caps.drm {
             let panel = self.outputs.heads.iter().find(|h| h.builtin).map(|h| ((h.preferred_mode().size.w, h.preferred_mode().size.h), h.size_mm));
             let scale = panel.and_then(|(px, mm)| self.builtin_scale(px, mm)).unwrap_or(self.settings.number("display.scale"));
             self.set_scale(scale);

@@ -22,7 +22,7 @@ use subline_ipc::{ModeInfo, OutputChange, OutputInfo};
 
 use crate::{
     displays::{is_builtin, screen_key},
-    state::Subline,
+    state::{State, Subline},
     transform::{of_transform, rotation_of, to_transform},
 };
 
@@ -94,20 +94,10 @@ pub struct Target {
     pub mirror: Option<String>,
 }
 
-/// What only the backend can do.
-pub trait Backend {
-    /// Drives the head with this set-up: an output made for it, to be shown.
-    fn enable(&mut self, state: &mut Subline, head: &Head, target: &Target) -> Result<Output, String>;
-    /// Stops driving it, once its output is no longer shown.
-    fn disable(&mut self, state: &mut Subline, name: &str);
-    fn set_mode(&mut self, state: &mut Subline, output: &Output, mode: Mode) -> Result<(), String>;
-}
-
 #[derive(Default)]
 pub struct Outputs {
     pub heads: Vec<Head>,
     pub file: Displays,
-    pub backend: Option<Box<dyn Backend>>,
     watch: Option<Watch>,
     /// What wlr-output-management clients were last told.
     pub management: crate::output_management::OutputManagement,
@@ -184,7 +174,7 @@ impl Subline {
         self.relayout();
     }
 
-    pub fn outputs_watch(&mut self, handle: &LoopHandle<'static, Subline>) {
+    pub fn outputs_watch(&mut self, handle: &LoopHandle<'static, State>) {
         let _ = handle.insert_source(Timer::from_duration(POLL), |_, _, state| {
             if state.outputs.watch.as_mut().is_some_and(Watch::changed) {
                 let file = read();
@@ -249,13 +239,6 @@ impl Subline {
                 self.add_screen(output, head.builtin, Some(global));
             }
         }
-    }
-
-    /// The set plugged in changed, or what is remembered for it: its arrangement applied if it
-    /// has one, else the displays shown stay as they are and new ones come on.
-    pub fn outputs_plugged(&mut self) -> Result<(), String> {
-        let targets = self.outputs_targets();
-        self.outputs_apply(targets)
     }
 
     /// Each head's set-up as it is now: what is shown as shown, the rest as it would come on.
@@ -343,11 +326,20 @@ impl Subline {
         targets
     }
 
+}
+
+impl State {
+    /// The set plugged in changed, or what is remembered for it: its arrangement applied if it
+    /// has one, else the displays shown stay as they are and new ones come on.
+    pub fn outputs_plugged(&mut self) -> Result<(), String> {
+        let targets = self.outputs_targets();
+        self.outputs_apply(targets)
+    }
+
     /// Brings every display to its target. A mode that cannot be set falls back to the one it
     /// had, or for a display coming on to its preferred one; what failed is reported.
     fn outputs_apply(&mut self, targets: Vec<(Head, Target)>) -> Result<(), String> {
         let mut errors = Vec::new();
-        let mut backend = self.outputs.backend.take();
         // Off, or to be shown the other way (a place of its own or a mirror, of which display):
         // the picture goes first; the connector stays driven unless it goes off.
         let mut kept = Vec::new();
@@ -361,13 +353,12 @@ impl Subline {
                 kept.push(output);
                 continue;
             }
-            match backend.as_mut() {
-                Some(b) => {
+            match self.backend.disable(&head.name) {
+                Ok(()) => {
                     tracing::info!(name = head.name, "display off");
                     self.remove_output(&output, true);
-                    b.disable(self, &head.name);
                 }
-                None => errors.push(format!("{}: cannot be turned off here", head.name)),
+                Err(err) => errors.push(format!("{}: {err}", head.name)),
             }
         }
         // Those with a place first, so mirrors find what they show.
@@ -379,12 +370,8 @@ impl Subline {
                     self.show(output, head, target);
                     continue;
                 }
-                let Some(b) = backend.as_mut() else {
-                    errors.push(format!("{}: cannot be turned on here", head.name));
-                    continue;
-                };
                 tracing::info!(name = head.name, mode = ?target.mode, scale = target.scale, mirror = target.mirror, "display on");
-                let output = match b.enable(self, head, target) {
+                let output = match self.backend.enable(head, target) {
                     Ok(output) => Some(output),
                     Err(err) => {
                         let preferred = head.preferred_mode();
@@ -392,7 +379,7 @@ impl Subline {
                         errors.push(format!("{}: {}: {err}", head.name, spec(target.mode).text()));
                         match preferred == target.mode {
                             true => None,
-                            false => b.enable(self, head, &Target { mode: preferred, ..target.clone() }).ok(),
+                            false => self.backend.enable(head, &Target { mode: preferred, ..target.clone() }).ok(),
                         }
                     }
                 };
@@ -408,16 +395,12 @@ impl Subline {
             if old == Some(target.mode) {
                 continue;
             }
-            let result = match backend.as_mut() {
-                Some(b) => b.set_mode(self, &output, target.mode),
-                None => Err("modes cannot be changed here".into()),
-            };
+            let result = self.backend.set_mode(&output, target.mode);
             if let Err(err) = result {
                 tracing::warn!(name = head.name, mode = ?target.mode, ?old, %err, "mode failed; the one before stays");
                 errors.push(format!("{}: {}: {err}", head.name, spec(target.mode).text()));
             }
         }
-        self.outputs.backend = backend;
         for (head, _) in &targets {
             let shown = self.displays.named(&head.name).is_some();
             if let Some(h) = self.outputs.heads.iter_mut().find(|h| h.name == head.name) {
@@ -533,6 +516,9 @@ impl Subline {
         result
     }
 
+}
+
+impl Subline {
     /// Keeps the arrangement of the monitors plugged in now, as it is.
     pub fn outputs_remember(&mut self) {
         let before = self.outputs.file.find(&self.outputs.heads.iter().map(Head::id).collect::<Vec<_>>()).cloned();

@@ -1,5 +1,6 @@
 mod accent;
 mod action;
+mod backend;
 mod bake;
 mod bsp;
 mod control_center;
@@ -64,7 +65,11 @@ mod xwayland;
 
 use smithay::reexports::{calloop::EventLoop, wayland_server::Display};
 
-use crate::{ipc::IpcServer, state::Subline};
+use crate::{
+    backend::Backend,
+    ipc::IpcServer,
+    state::{State, Subline},
+};
 
 const USAGE: &str = "usage: subline [--headless[=WxH[,WxH[@scale]...]] | --drm [--rotation=0|90|180|270]] [--greeter] [--notifications] [--session] [--scale=F] [--touch-rotation=0|90|180|270] [--fullscreen] [--physical-keyboard] [command ...]
        subline msg ...
@@ -112,16 +117,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .init();
 
-    let mut event_loop: EventLoop<Subline> = EventLoop::try_new()?;
-    let mut state = Subline::new(&mut event_loop, Display::new()?);
+    let mut event_loop: EventLoop<State> = EventLoop::try_new()?;
+    let mut sub = Subline::new(&mut event_loop, Display::new()?);
     if let Some(rotation) = touch_rotation {
-        state.rotation.current = rotation;
+        sub.rotation.current = rotation;
     }
-    state.keyboard_attached = physical_keyboard;
+    sub.keyboard_attached = physical_keyboard;
+    let backend = match headless {
+        Some(_) => Backend::Headless(Default::default()),
+        None if drm || greeter => udev::init(&mut event_loop, &mut sub, rotation, scale.unwrap_or(2.0))?,
+        None => winit::init(&mut event_loop, fullscreen)?,
+    };
+    sub.caps = backend.caps();
+    if sub.caps.haptics {
+        sub.haptics = haptics::Haptics::open();
+    }
+    if sub.caps.nested {
+        // The host compositor grabs Super combinations before they reach the nested window.
+        sub.keys.mod_key = action::ModKey::Alt;
+    }
+    let mut state = State { backend, sub };
     match headless {
-        Some(ref outputs) => headless::init(&mut event_loop, &mut state, outputs, scale.unwrap_or(1.0)),
-        None if drm || greeter => udev::init(&mut event_loop, &mut state, rotation, scale.unwrap_or(2.0))?,
-        None => winit::init(&mut event_loop, &mut state, fullscreen)?,
+        Some(ref outputs) => headless::start(&mut state, outputs, scale.unwrap_or(1.0)),
+        None if drm || greeter => udev::start(&mut state)?,
+        None => winit::start(&mut state),
     }
 
     let handle = event_loop.handle();
@@ -175,7 +194,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     if (drm || session) && !greeter {
-        state.session_start(state.settings.flag("session.restore"));
+        let restore = state.settings.flag("session.restore");
+        state.session_start(restore);
     }
 
     for command in args {
@@ -184,7 +204,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    event_loop.run(None, &mut state, |state| state.loop_turned())?;
+    event_loop.run(None, &mut state, |state| {
+        state.redraw_queued();
+        state.loop_turned();
+    })?;
     Ok(())
 }
 

@@ -40,28 +40,29 @@ impl Subline {
         self.request_redraw();
     }
 
-    /// A screenshot asked for from the control center is taken once the panel is closed.
+    /// A screenshot asked for from the control center is taken once the panel is closed, by the
+    /// display's next frame: the backend draws it as it draws the screen (on the device windows
+    /// are GPU buffers).
     pub fn screenshot_tick(&mut self) {
         let clear = |s: &Self, output: &Output| s.displays.list.iter().position(|d| &d.output == output).is_none_or(|i| s.panel_of_screen(i).kind.is_none());
-        if self.cc.screenshot.as_ref().is_some_and(|o| clear(self, o)) {
+        if let Some(output) = self.cc.screenshot.clone().filter(|o| clear(self, o)) {
             self.cc.screenshot = None;
-            let path = screenshot_path();
-            if self.rotation.can_animate {
-                // On the device windows are GPU buffers: the backend reads the next frame back.
-                self.screenshot_request = Some(path);
-            } else {
-                let result = self.screenshot_to(&path);
-                self.screenshot_done(path, result);
-            }
-            self.request_redraw();
+            self.screenshot_request = Some((output.clone(), screenshot_path()));
+            self.queue_redraw(&output);
         }
     }
 
-    fn screenshot_to(&mut self, path: &Path) -> Result<(), String> {
+    /// The screenshot `output`'s frame is to take.
+    pub fn screenshot_due(&mut self, output: &Output) -> Option<PathBuf> {
+        self.screenshot_request.take_if(|(o, _)| o == output).map(|(_, path)| path)
+    }
+
+    /// `screenshot` of the display named, its folder made if need be.
+    pub fn screenshot_to(&mut self, path: &Path, name: &str) -> Result<(), String> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
-        self.screenshot(path, None)
+        self.screenshot(path, Some(name))
     }
 
     pub fn screenshot_done(&mut self, path: PathBuf, result: Result<(), String>) {
@@ -111,10 +112,11 @@ impl Subline {
     }
 
     /// The frame as the GPU draws it, windows' dmabufs included, upright whatever the rotation.
-    pub fn screenshot_gles(&mut self, renderer: &mut GlesRenderer, output: &Output, scale: f64, path: &Path) -> Result<(), String> {
+    pub fn screenshot_gles(&mut self, renderer: &mut GlesRenderer, output: &Output, path: &Path) -> Result<(), String> {
         let mode = output.current_mode().ok_or("output has no mode")?.size;
         let size = output.current_transform().transform_size(mode);
-        let elements = self.render_elements(renderer, scale);
+        let scale = output.current_scale().fractional_scale();
+        let elements = self.output_elements(renderer, output, scale);
         let mut texture: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, (size.w, size.h).into()).map_err(|e| e.to_string())?;
         let mapping = {
             let mut target = renderer.bind(&mut texture).map_err(|e| e.to_string())?;

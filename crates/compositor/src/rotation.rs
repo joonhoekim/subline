@@ -13,7 +13,7 @@ use smithay::{
 
 use subline_gesture::TouchEvent;
 
-use crate::state::Subline;
+use crate::state::{State, Subline};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Rotation {
@@ -97,10 +97,9 @@ pub struct Turning {
     pub current: Rotation,
     pub lock: bool,
     pub sensor: Option<Rotation>,
-    /// The backend animates rotation: `set_rotation` leaves the turn to it.
+    /// Rotations turn on screen (the backend can, and the setting says so): `set_rotation`
+    /// leaves the turn to the frame.
     pub animate: bool,
-    /// The backend can animate rotation (DRM); the setting decides whether it does.
-    pub can_animate: bool,
     /// A turn for the backend to capture the screen for and carry out.
     pub request: Option<Rotation>,
     /// A rotation animation is on screen; shell gestures wait.
@@ -115,7 +114,7 @@ fn parse(line: &str) -> Option<Rotation> {
     Rotation::from_sensor(rest.split([',', ')']).next()?.trim())
 }
 
-pub fn watch(handle: &LoopHandle<'static, Subline>) -> std::io::Result<()> {
+pub fn watch(handle: &LoopHandle<'static, State>) -> std::io::Result<()> {
     // monitor-sensor prints through stdio, which a pipe would block-buffer.
     let mut command = Command::new("stdbuf");
     command.args(["-oL", "monitor-sensor", "--accel"]).stdout(Stdio::piped()).stderr(Stdio::null());

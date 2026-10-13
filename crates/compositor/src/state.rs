@@ -74,19 +74,38 @@ impl Insets {
     }
 }
 
+/// The compositor: the backend beside everything else, so what the event loop calls can hand
+/// the one to the other.
+pub struct State {
+    pub backend: crate::backend::Backend,
+    pub sub: Subline,
+}
+
+impl std::ops::Deref for State {
+    type Target = Subline;
+
+    fn deref(&self) -> &Subline {
+        &self.sub
+    }
+}
+
+impl std::ops::DerefMut for State {
+    fn deref_mut(&mut self) -> &mut Subline {
+        &mut self.sub
+    }
+}
+
 pub struct Subline {
     pub start_time: Instant,
     pub socket_name: OsString,
     pub display_handle: DisplayHandle,
     pub loop_signal: LoopSignal,
-    pub loop_handle: LoopHandle<'static, Self>,
+    pub loop_handle: LoopHandle<'static, State>,
     pub vt_request: Option<i32>,
-    /// Displays are simulated: tests may plug and unplug them.
-    pub headless: bool,
-    /// Wakes the backend's renderer, which otherwise sleeps while nothing changes.
-    pub redraw: Option<smithay::reexports::calloop::ping::Ping>,
+    /// What the backend can do, set once when it starts.
+    pub caps: crate::backend::BackendCaps,
     pub dmabuf_state: smithay::wayland::dmabuf::DmabufState,
-    pub dmabuf_import: Option<Box<dyn FnMut(&smithay::backend::allocator::dmabuf::Dmabuf) -> bool>>,
+    _presentation_state: smithay::wayland::presentation::PresentationState,
 
     pub space: Space<Window>,
     pub displays: crate::displays::Displays,
@@ -104,15 +123,13 @@ pub struct Subline {
     pub recognizer: Recognizer,
     pub rotation: crate::rotation::Turning,
     pub settings: subline_config::Settings,
-    /// smithay's winit backend sends no touch frames and scales touch-down y by the window
-    /// width (backend/winit/mod.rs), so frames are synthesized and positions taken from pixels.
-    pub winit_touch: bool,
+    /// Touches lifted in the nested window, whose pointer-leave smithay turns into a cancel.
     pub winit_lifted: Vec<u32>,
     pub drag: Option<Drag>,
     pub zoom_swipe: Option<ZoomSwipe>,
     pub action_swipe: Option<ActionSwipe>,
     pub indicator: Indicator,
-    /// Opened by the device backends only, so headless tests stay still.
+    /// Opened where the backend may have motors, so headless tests stay still.
     pub haptics: crate::haptics::Haptics,
     pub shell: Shell,
     pub camera: Camera,
@@ -146,14 +163,13 @@ pub struct Subline {
     pub input_devices: Vec<smithay::reexports::input::Device>,
     /// A keyboard with letter keys is connected (not the tablet's own buttons).
     pub keyboard_attached: bool,
-    /// Input comes from libinput, which says which touchscreens there are.
-    pub libinput: bool,
     /// The touchscreen of the touch going down now.
     pub touch_device: Option<smithay::reexports::input::Device>,
     /// Touches on a display not shown, let go by.
     pub touch_dropped: Vec<smithay::backend::input::TouchSlot>,
     pub cc: crate::control_center::ControlCenter,
-    pub screenshot_request: Option<std::path::PathBuf>,
+    /// A screenshot for the frame of a display to take.
+    pub screenshot_request: Option<(smithay::output::Output, std::path::PathBuf)>,
     pub edge: Option<(subline_gesture::Edge, f64)>,
     pub motion: (Motion, Motion),
     /// Every animation in a frame is read at this one time.
@@ -177,7 +193,7 @@ pub struct Subline {
 }
 
 impl Subline {
-    pub fn new(event_loop: &mut EventLoop<'static, Self>, display: Display<Self>) -> Self {
+    pub fn new(event_loop: &mut EventLoop<'static, State>, display: Display<Self>) -> Self {
         let dh = display.handle();
 
         let compositor_state = CompositorState::new::<Self>(&dh);
@@ -188,6 +204,7 @@ impl Subline {
         smithay::wayland::idle_inhibit::IdleInhibitManagerState::new::<Self>(&dh);
         smithay::wayland::viewporter::ViewporterState::new::<Self>(&dh);
         let activation_state = smithay::wayland::xdg_activation::XdgActivationState::new::<Self>(&dh);
+        let presentation_state = smithay::wayland::presentation::PresentationState::new::<Self>(&dh, <smithay::utils::Monotonic as smithay::utils::ClockSource>::ID as u32);
         Self::output_management_init(&dh);
         smithay::wayland::fractional_scale::FractionalScaleManagerState::new::<Self>(&dh);
         dh.create_global::<Self, smithay::reexports::wayland_protocols::wp::text_input::zv3::server::zwp_text_input_manager_v3::ZwpTextInputManagerV3, _>(
@@ -214,10 +231,9 @@ impl Subline {
             loop_signal: event_loop.get_signal(),
             loop_handle: event_loop.handle(),
             vt_request: None,
-            headless: false,
-            redraw: None,
+            caps: Default::default(),
             dmabuf_state: smithay::wayland::dmabuf::DmabufState::new(),
-            dmabuf_import: None,
+            _presentation_state: presentation_state,
             space: Space::default(),
             displays: Default::default(),
             outputs: crate::outputs::Outputs::load(),
@@ -230,7 +246,6 @@ impl Subline {
             recognizer: Recognizer::new(Default::default()),
             rotation: Default::default(),
             settings: Default::default(),
-            winit_touch: false,
             winit_lifted: Vec::new(),
             drag: None,
             zoom_swipe: None,
@@ -266,7 +281,6 @@ impl Subline {
             cursor: Default::default(),
             input_devices: Vec::new(),
             keyboard_attached: false,
-            libinput: false,
             touch_device: None,
             touch_dropped: Vec::new(),
             cc: Default::default(),
@@ -289,10 +303,14 @@ impl Subline {
         };
         let handle = state.loop_handle.clone();
         state.icons.start(&handle);
+        // Only wakes the loop: once round, it draws the displays queued.
+        let (ping, wake) = smithay::reexports::calloop::ping::make_ping().expect("ping");
+        handle.insert_source(wake, |(), _, _| {}).expect("wake");
+        state.frames.set_wake(ping);
         state
     }
 
-    fn init_wayland_listener(display: Display<Self>, event_loop: &mut EventLoop<Self>) -> OsString {
+    fn init_wayland_listener(display: Display<Self>, event_loop: &mut EventLoop<State>) -> OsString {
         let listening_socket = ListeningSocketSource::new_auto().unwrap();
         let socket_name = listening_socket.socket_name().to_os_string();
         let handle = event_loop.handle();
@@ -310,7 +328,7 @@ impl Subline {
             .insert_source(Generic::new(display, Interest::READ, Mode::Level), |_, display, state| {
                 // Safety: the display is never dropped while the source is alive.
                 unsafe {
-                    display.get_mut().dispatch_clients(state).unwrap();
+                    display.get_mut().dispatch_clients(&mut state.sub).unwrap();
                 }
                 // Replies (a roundtrip's callback) must go out even when no frame is drawn.
                 let _ = state.display_handle.flush_clients();
@@ -349,12 +367,6 @@ impl Subline {
 
     pub fn mm_per_s(&self, px_per_s: f64) -> f64 {
         px_per_s.abs() / self.mm(1.0)
-    }
-
-    pub fn request_redraw(&self) {
-        if let Some(ping) = &self.redraw {
-            ping.ping();
-        }
     }
 
     pub fn wake_at(&self, at: Instant) {

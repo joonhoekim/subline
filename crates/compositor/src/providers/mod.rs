@@ -369,7 +369,7 @@ impl Providers {
 
 impl Subline {
     /// The sysfs side, which the strip needs from the first frame.
-    pub fn providers_start(&mut self, handle: &LoopHandle<'static, Subline>) {
+    pub fn providers_start(&mut self, handle: &LoopHandle<'static, crate::state::State>) {
         let tx = updates(handle);
         let root = sysinfo::Root::default();
         for update in [Domain::Battery, Domain::Backlight, Domain::Network].into_iter().filter_map(|d| sampler::read(&root, d)) {
@@ -401,7 +401,7 @@ impl Subline {
     }
 }
 
-fn updates(handle: &LoopHandle<'static, Subline>) -> channel::Sender<Update> {
+fn updates(handle: &LoopHandle<'static, crate::state::State>) -> channel::Sender<Update> {
     let (tx, rx) = channel::channel();
     let _ = handle.insert_source(rx, |event, _, state| {
         if let channel::Event::Msg(update) = event {

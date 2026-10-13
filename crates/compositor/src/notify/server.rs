@@ -97,7 +97,7 @@ pub(super) fn plain(text: &str) -> String {
 
 impl Subline {
     /// Takes the session bus's notification name; another server holding it is left alone.
-    pub fn notes_start(&mut self, handle: &LoopHandle<'static, Subline>) {
+    pub fn notes_start(&mut self, handle: &LoopHandle<'static, crate::state::State>) {
         let (tx, rx) = channel::channel();
         let server = Server { next: AtomicU32::new(1), tx: Mutex::new(tx) };
         let conn = zbus::blocking::connection::Builder::session().and_then(|b| b.serve_at(PATH, server)).and_then(|b| b.name(IFACE)).and_then(|b| b.build());

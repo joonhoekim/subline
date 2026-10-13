@@ -10,7 +10,7 @@ use std::{
 use serde_json::{Value, json};
 use smithay::reexports::calloop::{LoopHandle, channel};
 
-use crate::state::Subline;
+use crate::state::State;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Request {
@@ -74,7 +74,7 @@ pub struct Greetd {
 }
 
 impl Greetd {
-    pub fn connect(handle: &LoopHandle<'static, Subline>) -> io::Result<Self> {
+    pub fn connect(handle: &LoopHandle<'static, State>) -> io::Result<Self> {
         let path = std::env::var_os("GREETD_SOCK").ok_or_else(|| io::Error::other("GREETD_SOCK unset"))?;
         let mut stream = UnixStream::connect(path)?;
         let (requests, pending) = mpsc::channel::<Request>();

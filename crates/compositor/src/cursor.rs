@@ -27,15 +27,13 @@ const SIZE: u32 = 24;
 pub struct Cursor {
     pub status: CursorImageStatus,
     pub visible: bool,
-    /// The backend draws a cursor (the device); a host desktop draws its own.
-    pub drawn: bool,
     /// The theme's image for an icon at a pixel size: buffer and hotspot in logical px.
     loaded: Option<(CursorIcon, u32, MemoryRenderBuffer, Point<i32, Logical>)>,
 }
 
 impl Default for Cursor {
     fn default() -> Self {
-        Self { status: CursorImageStatus::default_named(), visible: false, drawn: false, loaded: None }
+        Self { status: CursorImageStatus::default_named(), visible: false, loaded: None }
     }
 }
 
@@ -56,7 +54,7 @@ impl Subline {
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
-        if !self.cursor.drawn || !self.cursor.visible {
+        if !self.caps.cursor || !self.cursor.visible {
             return Vec::new();
         }
         let Some(pointer) = self.seat.get_pointer() else { return Vec::new() };

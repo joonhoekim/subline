@@ -24,7 +24,7 @@ use smithay::{
     utils::{Logical, Rectangle, Transform},
 };
 
-use crate::{desktop, state::Subline};
+use crate::{desktop, state::State};
 
 const THEMES: [&str; 2] = ["hicolor", "Adwaita"];
 const SIZES: [u32; 8] = [512, 256, 192, 128, 96, 64, 48, 32];
@@ -123,7 +123,7 @@ pub struct Icons {
 }
 
 impl Icons {
-    pub fn start(&mut self, handle: &LoopHandle<'static, Subline>) {
+    pub fn start(&mut self, handle: &LoopHandle<'static, State>) {
         let (requests, pending) = mpsc::channel::<Key>();
         let (done, source) = channel::channel::<Decoded>();
         let inserted = handle.insert_source(source, |event, _, state| {

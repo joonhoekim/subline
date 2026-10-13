@@ -17,7 +17,7 @@ use subline_ipc::{Event, Reply, Request, Response, SCHEMA_VERSION};
 
 use crate::{
     ribbon::ColumnWidth,
-    state::{Subline, window_id},
+    state::{State, Subline, window_id},
 };
 
 /// Lines a client may fall behind by, past what its socket holds, before it is let go.
@@ -25,7 +25,7 @@ const BEHIND: usize = 64;
 
 pub struct IpcServer {
     pub path: PathBuf,
-    handle: LoopHandle<'static, Subline>,
+    handle: LoopHandle<'static, State>,
     subscribers: Vec<Rc<RefCell<Conn>>>,
 }
 
@@ -36,7 +36,7 @@ impl Drop for IpcServer {
 }
 
 impl IpcServer {
-    pub fn start(handle: &LoopHandle<'static, Subline>, wayland_socket: &str) -> std::io::Result<Self> {
+    pub fn start(handle: &LoopHandle<'static, State>, wayland_socket: &str) -> std::io::Result<Self> {
         let dir = subline_ipc::socket_dir();
         // Sockets left by sessions that were killed: the pid in the name is gone.
         for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
@@ -185,7 +185,7 @@ fn send<D: 'static>(handle: &LoopHandle<'static, D>, conn: &Rc<RefCell<Conn>>, l
     true
 }
 
-fn accept(handle: &LoopHandle<'static, Subline>, stream: UnixStream) {
+fn accept(handle: &LoopHandle<'static, State>, stream: UnixStream) {
     let conn = match stream.set_nonblocking(true).and_then(|()| Conn::new(&stream)) {
         Ok(conn) => conn,
         Err(e) => return tracing::warn!(%e, "ipc client"),
@@ -225,6 +225,27 @@ fn accept(handle: &LoopHandle<'static, Subline>, stream: UnixStream) {
     }
 }
 
+impl State {
+    /// Requests the backend carries out; the rest are the shell's.
+    fn handle_request(&mut self, request: Request) -> Reply {
+        match request {
+            Request::OutputAdd { size, scale } => {
+                self.request_redraw();
+                self.headless_add(size, scale).map(|()| Response::Outputs(self.outputs_state()))
+            }
+            Request::OutputRemove { name } => {
+                self.request_redraw();
+                self.headless_remove(&name).map(|()| Response::Outputs(self.outputs_state()))
+            }
+            Request::OutputSet(changes) => {
+                self.request_redraw();
+                self.outputs_set(&changes, false).map(|()| Response::Outputs(self.outputs_state()))
+            }
+            request => self.sub.handle_request(request),
+        }
+    }
+}
+
 impl Subline {
     fn handle_request(&mut self, request: Request) -> Reply {
         self.request_redraw();
@@ -257,9 +278,7 @@ impl Subline {
             }
             Request::Screenshot { path, output } => self.screenshot(&path, output.as_deref()).map(|()| Response::Handled),
             Request::Outputs => Ok(Response::Outputs(self.outputs_state())),
-            Request::OutputAdd { size, scale } => self.headless_add(size, scale).map(|()| Response::Outputs(self.outputs_state())),
-            Request::OutputRemove { name } => self.headless_remove(&name).map(|()| Response::Outputs(self.outputs_state())),
-            Request::OutputSet(changes) => self.outputs_set(&changes, false).map(|()| Response::Outputs(self.outputs_state())),
+            Request::OutputAdd { .. } | Request::OutputRemove { .. } | Request::OutputSet(_) => unreachable!("the backend's"),
             Request::PointerMotion { dx, dy } => {
                 let time = smithay::backend::input::InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
                 self.pointer_by((dx, dy).into(), time);

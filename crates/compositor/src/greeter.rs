@@ -77,7 +77,7 @@ struct Layout {
 }
 
 impl Greeter {
-    pub fn new(handle: &smithay::reexports::calloop::LoopHandle<'static, Subline>) -> Self {
+    pub fn new(handle: &smithay::reexports::calloop::LoopHandle<'static, crate::state::State>) -> Self {
         let greetd = Greetd::connect(handle).map_err(|err| tracing::warn!(%err, "greetd")).ok();
         let users = users();
         let sessions = sessions();
