@@ -25,13 +25,14 @@ Smithay에 기대지 않는 크레이트(config, ipc, gesture, osk-layout, hangu
 
 ## 컴포지터의 층
 
-컴포지터의 거의 모든 코드는 하나의 상태 `Subline`(`state.rs`)에 `impl Subline`을 파일마다 나눠 붙인 모양이다. 파일은 모듈이지만 상태는 하나라서, 실제 경계는 "어느 필드를 읽고 쓰는가"다. 아래 층은 그 기준으로 그렸다.
+컴포지터의 거의 모든 코드는 하나의 상태 `Subline`(`state.rs`)에 `impl Subline`을 파일마다 나눠 붙인 모양이다. 파일은 모듈이지만 상태는 하나라서, 실제 경계는 "어느 필드를 읽고 쓰는가"다. 아래 층은 그 기준으로 그렸다. 이벤트 루프가 들고 있는 것은 그 바깥의 `State { backend, sub }`다(3·4단계, 2026-10-13). 루프의 콜백은 `&mut State`를 받아 `state.backend.render(&mut state.sub, output)`처럼 둘을 나눠 쓰고, `State`가 `Subline`으로 deref되어 나머지 코드는 그대로 `&mut Subline`을 받는다 \[잠정\]. Wayland 디스패치는 `Subline`만 받으므로 백엔드가 필요한 요청(dmabuf 가져오기, wlr-output-management 적용)은 `insert_idle`로 디스패치가 끝난 뒤에 한다.
 
 ```mermaid
 graph TB
   subgraph 백엔드
-    udev[udev.rs<br/>DRM·libinput·핫플러그]
-    headless[headless.rs]
+    backend["backend.rs<br/>enum Backend { Udev, Winit, Headless }·BackendCaps·make_output"]
+    udev["udev/<br/>mod: 세션·libinput·이벤트<br/>connectors: 훑기·핫플러그·EDID<br/>render: 출력마다 그리기·pageflip"]
+    headless[headless.rs<br/>pixman 그림·흉내 vblank]
     winit[winit.rs]
   end
   subgraph 입력
@@ -61,7 +62,7 @@ graph TB
   end
   subgraph 그리기
     render[render.rs<br/>장면 조립·Camera]
-    frame[frame.rs<br/>시계·프레임 끝·콜백]
+    frame[frame.rs<br/>출력마다 다시 그리기 상태·단계·콜백·presentation]
     text[text.rs<br/>Paint 캐시]
     icons[icons.rs]
     turn[turn.rs]
@@ -91,7 +92,9 @@ graph TB
   displays --> state
   state --> grids
   render --> home & overview & dock & strip & panel & notify & osk & tiles & empty
-  udev & headless & winit --> render & frame
+  frame -->|render·capture_turn·screenshot| backend
+  backend --> udev & headless & winit
+  udev & headless & winit --> render
   home & overview & dock & strip & notify & cc & osk & tiles & empty -.-> theme
   ipcrs --> action & outputs
   om --> outputs
@@ -180,19 +183,22 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-  participant D as 디스플레이 (vblank·재시도·핑)
+  participant C as 바뀐 곳 (커밋·입력·IPC·vblank)
   participant F as frame.rs
   participant M as tick_motion
-  participant R as 그리기
-  D->>F: frame_begin
-  F->>M: 루프 한 바퀴에 한 번만
-  M->>M: 움직임이 있으면 reposition (창 자리만)
-  D->>R: output_elements → 내보내기
-  D->>F: frame_done(출력, 내보냈나)
-  F->>F: 내보냈으면 그 보기 자리의 창에 콜백, 아니면 주사 한 번 뒤에
+  participant B as Backend
+  C->>F: queue_redraw(출력) / request_redraw (모두)
+  Note over F: 루프가 한 바퀴 돌면 redraw_queued
+  F->>M: frame_begin: 루프 한 바퀴에 한 번만
+  F->>B: 단계: capture_turn (내장 패널), screenshot (요청한 출력)
+  F->>B: render(출력) → Skipped / Empty / Submitted
+  F->>F: frame_rendered: 계측, 글자 캐시, 콜백, presentation 피드백 모으기
+  B->>F: frame_shown (vblank, headless는 주사 한 번 뒤, winit은 내보낸 뒤)
+  F->>F: 피드백 presented, 다시 Queued
 ```
 
-- **프레임**: 백엔드는 디스플레이마다 그리기 직전에 `frame_begin`, 그린 뒤에 `frame_done`을 부른다. 시계(`self.frame`, `tick_motion`)는 이벤트 루프 한 바퀴(`loop_turned`)에 한 번, 먼저 그리는 디스플레이에서 간다. 프레임 콜백은 그 디스플레이의 보기 자리(`VIEW_STRIDE`)에 놓인 창과 팝업에만 가고, 어느 디스플레이에도 없는 창은 995 ms마다다. 내보낼 것이 없던 프레임의 콜백은 그 디스플레이의 주사 간격 뒤 타이머로 보낸다. 그리기 캐시의 프레임 끝(`paint.end_frame`)과 회전·스크린샷은 주 디스플레이의 프레임에만 있다. udev는 무엇이든 움직이는 동안 내보내지 못한 디스플레이를 주사 간격의 절반 뒤에 다시 그린다. headless는 타이머 하나로 디스플레이마다 제 주사율에 프레임을 낸다.
+- **프레임**: 언제 그릴지는 `frame.rs`가 출력마다 정하고 백엔드(`Backend::render`)는 그리기만 한다(4단계, 2026-10-13). 출력마다 상태가 있다(`Redraw`): `Idle`, `Queued`(루프가 한 바퀴 돌면 그린다), `WaitingForVblank`(내보낸 프레임이 보이기를 기다린다. 그 사이 요청은 표시만 해 둔다), `WaitingForEstimatedVblank`(내보낼 것이 없던 프레임. 콜백은 주사 한 번 뒤 타이머로, 그 사이 요청은 바로 그린다). 무엇이 바뀌면 `queue_redraw(출력)`(거울도 함께) 또는 `request_redraw()`(모두)를 부르고, 핑이 루프를 깨워 루프의 끝(`redraw_queued`)에서 줄 선 출력을 그린다. 지금 출력을 아는 곳은 창의 커밋뿐이다(그 창이 놓인 디스플레이, `display_showing`). vblank가 오면 바뀐 것이 없어도 한 번 더 그려 본다 \[잠정\]: 전의 udev와 같은 박자이고, niri처럼 "바뀌었거나 움직일 때만"으로 줄이는 것은 기기에서 perf로 본 뒤다. 한 프레임은 `frame_begin`(시계 `self.frame`·`tick_motion`은 루프 한 바퀴에 한 번, 먼저 그리는 출력에서) → 단계(회전 캡처는 내장 패널, 스크린샷은 요청한 출력. 백엔드가 제 렌더러로 한다) → `Backend::render` → `frame_rendered`(디버그 로그와 `perf`의 `Presented`를 한 곳에서, 글자 캐시의 프레임 끝, 프레임 콜백, presentation 피드백 모으기) 차례다. 프레임 콜백은 그 디스플레이의 보기 자리(`VIEW_STRIDE`)에 놓인 창과 팝업에만 가고, 어느 디스플레이에도 없는 창은 995 ms마다다. presentation 피드백(`wp_presentation`, 시계는 CLOCK_MONOTONIC)은 같은 보기 자리의 창 가운데 그 프레임에 든 표면의 것을 모아 `frame_shown`에서 보낸다: udev는 vblank의 커널 시각과 순번, headless는 주사 한 번 뒤 타이머, winit은 내보낸 바로 뒤의 시각이다. 무엇이든 움직이는 동안 내보내지 못한 출력은 주사 간격의 절반 뒤에 다시 그려 본다. 세션이 다른 VT에 있거나 화면이 꺼진 동안(`Backend::live`)은 셸 시계도 서고 그리지 않는다. 글자·모양 캐시(`Paint`)는 출력마다 마지막 프레임에 쓴 것을 남긴다.
+- **백엔드**: `enum Backend { Udev, Winit, Headless }`(`backend.rs`)가 켜기·끄기·모드(`enable`·`disable`·`set_mode`, 안 되는 백엔드는 같은 길에서 오류로 답한다: winit의 끄기와 모드), 그리기, 단계(`capture_turn`, `screenshot`), dmabuf 가져오기를 한다. 출력 만들기는 `make_output(head, target)` 하나다. 백엔드가 무엇인지와 할 수 있는 것은 시작할 때 한 번 `Subline.caps`(`BackendCaps`: `simulated`·`nested`·`drm`·`libinput`·`cursor`·`turn`·`haptics`)에 둔다. 스크린샷 동작은 어느 백엔드든 그 디스플레이의 프레임 단계로 간다(udev·winit은 GPU로 읽고 headless는 CPU로 다시 그린다). IPC `screenshot`은 시험을 위해 그대로 CPU로 바로 그린다.
 
 - **설정**: `config.toml`을 1초마다 봐서(`subline_config::file::Watch`: 링크를 따라간 경로·inode·mtime·길이) `Settings::parse` → `settings_apply`가 인식기·키·장치·배율·격자 크기·셸을 한꺼번에 고친다. 쓰기는 `settings_set` → `file::write_atomic`(임시 파일 → 이름 바꾸기).
 - **디스플레이**: udev 변경 → `scan`(커넥터 차이) → `head_added/removed/modes_changed` → `outputs_plugged` → 목표 계산 → `outputs_apply`(끄기 → 켜기 → 모드 → 배율·회전·자리) → `add_screen`/`add_mirror` → `relayout`. IPC `output-set`과 wlr-output-management도 같은 길이다.
@@ -257,7 +263,7 @@ graph TB
 ### 구조 문제 요약
 
 - **컴포지터 핵심**: `displays.rs`(옛 `screens.rs`, 약 1000줄)가 여러 가지 일(디스플레이 목록, Desk 바꿔 끼우기, 격자 정리와 수명, 창 옮기기, 좌표 변환, 출력별 그리기, IPC 스냅숏)을 한다. 격자의 저장은 3단계에서 `grids.rs`로 뺐다. `layout_here`(112줄)가 인식기 설정, 스크롤, OSK 밀기, 칸 계산, configure, 대화상자, 강조를 한꺼번에 한다. 옛 `self.ribbon` 약 140곳은 `self.layout()`·`layout_mut()`이 되었고, 여전히 "지금 디스플레이"를 숨은 인자로 쓴다.
-- **백엔드**: 공통 추상화는 켜기·끄기·모드의 3메서드 trait 하나이고, 능력은 `Subline`의 플래그 아홉 개(`headless`, `libinput`, `cursor.drawn`, `rotation.can_animate`…)로 흩어져 있다. 스크린샷 경로를 `rotation.can_animate`로 고른다. 출력 만들기와 그리기 계측이 세 백엔드에 따로 있다(프레임 끝 처리는 `frame.rs` 하나로 모았다).
+- ~~**백엔드**: 공통 추상화는 켜기·끄기·모드의 3메서드 trait 하나이고, 능력은 `Subline`의 플래그 아홉 개(`headless`, `libinput`, `cursor.drawn`, `rotation.can_animate`…)로 흩어져 있다. 스크린샷 경로를 `rotation.can_animate`로 고른다. 출력 만들기와 그리기 계측이 세 백엔드에 따로 있다.~~ 3·4단계에서 고쳤다: `State { backend, sub }`와 `enum Backend`, `BackendCaps`, 출력마다의 프레임 파이프라인([흐름](#흐름)).
 - **셸 화면**: 같은 것을 화면마다 다시 짰다. 고무줄 끝(6곳, 한계값이 제각각), 던지기 놓기(5곳), 축 잠그기(7곳, notify는 자기 `Axis`), 길게 누르기 타이머(5곳, `LONG_PRESS`가 다섯 번 정의되고 하나는 420 ms), 아이콘이 없을 때 첫 글자(5가지), 배지·알약(5곳), 시계·날짜 머리(3곳), 색 상수(`WHITE` 10번, 강조 파랑 6번). 상수(길게 누르기 시간, 고무줄 한계, 색)는 1단계에서 `theme.rs`로 모았고, 셸의 강조 파랑은 아직 `appearance.accent`를 따르지 않는다(포커스 선만 따른다). `.element(...).map(ShellElement::Memory)`가 약 80번. 레이아웃은 캐시 없이 그리기·히트·틱·터치마다 다시 계산한다(`dock_layout` 호출 14곳).
 - **파일이 섞음**: `control_center`(효과음), `gesture.rs`(틱 묶기, 진동). `notify.rs`(D-Bus 서버, 모델, 레이아웃, 그리기, 터치)와 `control_center.rs`는 2단계에서 하위 모듈로 나눴고, `strip.rs`의 패널 그릇은 `panel.rs`로 옮겼다(sysfs 읽기는 0단계에서 5초 타이머로, 2단계에서 데이터 제공 층으로 뺐다). 그림 디코딩은 `picture.rs`로 뺐다. 스크린샷·설정 앱 열기, 굽기, `Rotation`, 홈과 빈 칸의 탭은 1단계에서 제자리로 옮겼다. `overview::shell_touch`에는 홈 끌기의 움직임과 놓기가 아직 남아 있다(`ShellTouch`의 속도 추적과 엮여 있다).
 - **설정과 파일**: 설정 파일 경로, 임시 파일 쓰기, 감시는 0단계에서 `subline_config::file` 하나로 모았다(컴포지터의 설정·디스플레이·세션 파일, 설정 앱의 설정·상태 파일. 설정 앱은 GIO 디렉터리 감시를 그대로 쓴다). (`settings.rs`의 libinput 장치 설정은 1단계에서 `input.rs`로 옮겼다.)
@@ -270,7 +276,7 @@ graph TB
 ```mermaid
 graph TB
   subgraph state["State"]
-    backend["Backend (enum: Tty·Winit·Headless)<br/>그리기 실행만"]
+    backend["Backend (enum: Udev·Winit·Headless)<br/>그리기 실행만"]
     subgraph sub["Subline"]
       displays["displays: Display { output, desk, work_area, frame }<br/>출력으로 찾는다"]
       grids["grids: Grids { 번호마다 Layout, 속한 곳, 원래 곳 }<br/>꺼내지 않는다"]
@@ -306,8 +312,8 @@ graph TB
 | 0 결함 | 프레임 콜백과 시계를 출력마다(빈 프레임은 vblank 추정 타이머, 그 출력의 창에만). 매 프레임에는 위치만 계산하고 configure·IPC·세션은 모델이 바뀔 때만. 설정·디스플레이 감시를 정규 경로+mtime으로(하나의 도우미). IPC 이벤트를 막히지 않게(구독자마다 큐, 넘치면 끊기). 스트립의 sysfs 읽기를 그리기 밖으로. `mm()`을 실제 크기로(EDID, 터치 없는 디스플레이 포함), 내장 디스플레이 배율도 밀도로. 알림·control center 보기 상태를 디스플레이마다. power 새로 읽기 겹침, `screenshot` 동작과 동작 표 하나로. 설정 키 문자열이 표에 있는지 시험. **한 것**(2026-10-13): 프레임 콜백과 시계를 출력마다(`frame.rs`, 빈 프레임은 주사 한 번 뒤), 움직이는 프레임엔 `reposition`만, 커밋마다 창 찾기 한 번, 감시 도우미(`subline_config::file`: XDG 경로, `write_atomic`, `Watch`), IPC 연결마다 큐(64줄 넘게 밀리면 끊기), 스트립의 `Status`를 5초 타이머로, `mm()`·인식기를 디스플레이의 실제 크기로(`displays::size_mm`, 틀린 패널은 `SIZE_QUIRKS`), 내장 패널 배율을 밀도로(`Settings::is_set`, `displays::panel_scale`), `NotesView`·`CcView`를 `shell::Panel`에(디스플레이마다), 설정 키 시험(config의 `every_key_the_code_reads_is_a_knob`) | 중간 (mm·배율·프레임 박자는 기기에서 느낌을 본다) |
 | 1 안전망과 정리 | `verify_invariants()`(디버그만)와 격자·핫플러그·배치 연산을 섞는 시험 **(했음: `invariants.rs`, `Ribbon::check`·`Node::check`를 도는 무작위 연산 단위 시험, IPC로 창·격자·디스플레이를 무작위로 바꾸는 `tests/random.rs`)**. headless도 늘 그리기 **(했음: 다시 그리기를 부르거나 움직이는 동안 pixman으로)**. `theme.rs`(색, 글꼴, 시간 상수). ~~경로·원자적 쓰기·감시를 config로~~(0단계에서 함). `work_area`(네 변 여백)로 `STRIP_H` 직접 사용을 바꾸고 `Ribbon::arrange`가 사각형을 받게. 작은 중복(`heads_info`, 변환 함수, `parent_of`, `session::Width`) **정리는 했다**: `theme.rs`(색은 값마다 이름 하나, 글꼴, 반지름, 길게 누르기, 고무줄 한계; 0..1 정착 문턱은 `motion::SETTLED`), 제자리로 옮긴 도우미(`time.rs`, `bake.rs`, `draw.rs`, `accent.rs`, `transform.rs`, `icons::app_color`, 스크린샷·설정 앱 열기, 입력 장치, 배율), `insets()`·`work_area()`로 `STRIP_H` 직접 사용을 바꾸고 `Ribbon::arrange`가 사각형을 받게, 작은 중복(`heads_info`, 변환 함수, `parent_of`, `session::Width`, 홈이 리본에 비키기, 격자 만들기, 디스플레이의 격자 기억, `data_dirs`, 부모가 죽으면 같이 끝나기) | 낮음 |
 | 2 패널과 데이터 | `panel.rs`(그릇)와 `PanelPage`(터치·포인터·휠·키, 자기 보기 상태). notify를 server·model·view로. 데이터 제공 층(시스템 스레드를 제어와 모니터로, 보는 쪽 수로 주기)과 시스템 정보 순수 크레이트(설정 앱도 씀). 그림 읽기를 notify 밖으로. 이 단계 뒤에 **탭 패널** 기능을 얹는다. **한 것(패널 쪽)**(2026-10-13): 패널 그릇을 `strip.rs`·`shell.rs`에서 `panel.rs`로(그리기 순서에 제 자리, z 순서는 그대로), `PanelPage`는 `PageId` enum 나누기(`PageInput`: 손가락·휠·키), 알림 패널을 탭 하나의 탭 그릇으로(`Panel.tab` 디스플레이마다, 머리/내용 나누기와 머리의 옆 밀기), 열린 패널 위의 휠(알림 목록 스크롤, IPC `pointer-axis` 시험 훅), `notify/`를 server·model·view·touch·image로, `control_center/`를 model·view·touch로 **데이터 쪽은 했다**(2026-10-13): 순수 크레이트 `subline-sysinfo`(CPU·코어 클록, 메모리, 디스크 속도와 statvfs, 네트워크 속도, hwmon·thermal 온도, 배터리, 밝기, amdgpu·devfreq·Intel GPU. 뿌리를 받아 가짜 나무로 시험, 설정 앱의 이 기기 페이지도 씀), `providers/`(영역마다 스냅숏, 사실마다 출처 하나: 배터리·밝기는 sysfs, Wi-Fi는 NM, 남은 시간은 UPower. 보는 쪽 수로 주기, 제어·샘플러·미디어 스레드, 모니터 기록 120개), MPRIS를 신호로(플레이어 여럿, 최근 재생, 위치 흘리기, 길이·그림, 명령), 그림 읽기를 `picture.rs`로. 숨은 모니터를 느리게 읽을지는 미결이다 | 중간 |
-| 3 핵심 | `Grids`(꺼내기 없애기, `self.ribbon` 약 140곳)와 창 색인. `State { backend, sub }`로 나누기. `Display { output, desk }`를 출력으로 찾기(전역 조각은 먼저 빼고), 바꿔 끼우기는 다리로만. `protocols/`. **한 것(첫 부분)**(2026-10-13): `Grids`(`grids.rs`: 번호마다 `Layout`·지금 속한 디스플레이·원래 디스플레이 EDID, 디스플레이마다 마지막에 보이던 격자). 디스플레이는 번호만 적고(`Display.grid`, 디스플레이가 없을 때 `Displays.unplugged_grid`) 바꿔 끼우기는 격자를 옮기지 않는다. `self.ribbon` 자리는 `self.layout()`·`layout_mut()`. 창 색인은 만들지 않고 저장소를 훑는다 \[잠정\](재 보니 커밋마다 한 번 1~2 µs, 디버그). 이름: `Screen`→`Display`, `Screens`→`Displays`(`displays.rs`), `view()`→`viewport()`. 불변식에서 꺼낸 자리 규칙이 빠졌다 | 중간~높음 |
-| 4 프레임 파이프라인 | 출력마다 다시 그리기 상태를 공통 코드로, `Backend` enum, 캡처·후처리 단계, presentation 피드백. `BackendCaps`는 여기서 저절로 정리된다 | 중간~높음 |
+| 3 핵심 | `Grids`(꺼내기 없애기, `self.ribbon` 약 140곳)와 창 색인. `State { backend, sub }`로 나누기. `Display { output, desk }`를 출력으로 찾기(전역 조각은 먼저 빼고), 바꿔 끼우기는 다리로만. `protocols/`. **한 것(첫 부분)**(2026-10-13): `Grids`(`grids.rs`: 번호마다 `Layout`·지금 속한 디스플레이·원래 디스플레이 EDID, 디스플레이마다 마지막에 보이던 격자). 디스플레이는 번호만 적고(`Display.grid`, 디스플레이가 없을 때 `Displays.unplugged_grid`) 바꿔 끼우기는 격자를 옮기지 않는다. `self.ribbon` 자리는 `self.layout()`·`layout_mut()`. 창 색인은 만들지 않고 저장소를 훑는다 \[잠정\](재 보니 커밋마다 한 번 1~2 µs, 디버그). 이름: `Screen`→`Display`, `Screens`→`Displays`(`displays.rs`), `view()`→`viewport()`. 불변식에서 꺼낸 자리 규칙이 빠졌다. **한 것(상태 나누기)**(2026-10-13): `State { backend, sub }`(루프와 콜백은 `State`, `Subline`으로 deref, Wayland 디스패치는 `Subline`), 백엔드를 상태에서 꺼내던 `outputs.backend.take()`와 클로저에 잡힌 `Rc<RefCell<udev::Backend>>`가 없어졌다. 출력 켜기·끄기·모드와 시험용 꽂기·뽑기는 `impl State` | 중간~높음 |
+| 4 프레임 파이프라인 | 출력마다 다시 그리기 상태를 공통 코드로, `Backend` enum, 캡처·후처리 단계, presentation 피드백. `BackendCaps`는 여기서 저절로 정리된다. **한 것**(2026-10-13): `backend.rs`(`enum Backend { Udev, Winit, Headless }`, `BackendCaps`, `make_output`), `frame.rs`의 `Redraw`(Idle·Queued·WaitingForVblank·WaitingForEstimatedVblank)와 `queue_redraw(출력)`, 단계(회전 캡처, 어느 출력이든 스크린샷)를 공통 코드에서 부르고 백엔드가 실행, wp_presentation 피드백(udev는 vblank 하드웨어 시각, headless·winit은 흉내), 계측 보고 한 길(`frame_rendered`), `udev.rs`를 `udev/{mod, connectors, render}`로, `tick_motion`·회전·스크린샷을 udev 밖으로, winit도 디스플레이 설정의 한 길로. 고친 결함: 덜 그리는 디스플레이의 글자 캐시가 주 디스플레이의 프레임마다 비워져 통째로 다시 그려지던 것(`Paint`가 출력마다 마지막 프레임을 기억), headless 그림이 버퍼 나이 0으로 매번 통째로 그려지던 것, 회전 캡처와 GPU 스크린샷이 키보드 디스플레이의 셸을 쓰던 것. 남은 것: 화면 셰이더 단계, screencopy, 다시 그리기를 "바뀌었거나 움직일 때만"으로 줄이기 | 중간~높음 |
 | 5 셸 키트와 화면 | `Scroller`·`Reveal`·`LongPress`·`TouchTrack`(손맛 값은 매개변수로 그대로), 차지·그리기 순서 표, 화면을 하나씩 구조체로, 화면별 레이아웃 캐시. 다 바뀌면 바꿔 끼우기를 지운다. `Painter`는 그 뒤에 필요하면 | 중간 |
 | 6 데스크톱 관문 | 포커스 중재와 포인터 다시 계산, 셸 프로필, layer-shell, 모달로 session-lock, screencopy, 작은 프로토콜들. input-method-v2는 따로(키 경로 하나로, 한글과 IM 배타, Smithay 포크) | 중간 |
 | 7 설정 앱 (했다) | `widgets.rs`·IPC 도우미(`ipc.rs`)·앱 고르기(`installed.rs`) 하나로, `SystemPage`(`system.rs`), 페이지 표에 빌더 함수와 `PageCtx`, `knobs`를 `Control`과 `rules.rs`로 나누기, 모델/뷰 하위 모듈, `Window::build`와 `BindingDialog` 나누기, 이름 맞추기. 0단계의 power 겹침과 동작 표 하나도 여기서 했다 | 낮음~중간 |
