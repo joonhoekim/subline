@@ -364,6 +364,37 @@ impl<W> Node<W> {
         false
     }
 
+    /// What every operation must leave true: each split within MIN_SHARE of either end, and the
+    /// leaves' rectangles filling `area` without overlap.
+    #[cfg(any(test, debug_assertions))]
+    pub fn check(&self, area: Rect) -> Result<(), String> {
+        fn ratios<W>(node: &Node<W>) -> Result<(), String> {
+            let Node::Split { ratio, first, second, .. } = node else { return Ok(()) };
+            if !(MIN_SHARE - 1e-9..=1.0 - MIN_SHARE + 1e-9).contains(ratio) {
+                return Err(format!("split ratio {ratio}"));
+            }
+            ratios(first)?;
+            ratios(second)
+        }
+        ratios(self)?;
+        let rects = self.rects(area);
+        let inside = |r: &Rect| r.w >= 0 && r.h >= 0 && r.x >= area.x && r.y >= area.y && r.x + r.w <= area.x + area.w && r.y + r.h <= area.y + area.h;
+        if let Some(r) = rects.iter().find(|r| !inside(r)) {
+            return Err(format!("tile {r:?} outside {area:?}"));
+        }
+        let covered: i64 = rects.iter().map(|r| r.w as i64 * r.h as i64).sum();
+        if covered != area.w as i64 * area.h as i64 {
+            return Err(format!("tiles cover {covered} of {area:?}"));
+        }
+        let overlap = |a: &Rect, b: &Rect| a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+        for (i, a) in rects.iter().enumerate() {
+            if let Some(b) = rects[i + 1..].iter().find(|b| overlap(a, b)) {
+                return Err(format!("tiles {a:?} and {b:?} overlap"));
+            }
+        }
+        Ok(())
+    }
+
     pub fn shape(&self) -> Shape {
         match self {
             Self::Leaf(_) => Shape::Leaf,
@@ -437,8 +468,34 @@ pub fn entered(rects: &[Rect], area: Rect, dir: Dir, along: f64) -> Option<usize
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// xorshift64*: the same sequence for a seed everywhere, for tests that try operations at
+    /// random.
+    pub(crate) struct Rng(u64);
+
+    impl Rng {
+        pub(crate) fn new(seed: u64) -> Self {
+            Self(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1)
+        }
+
+        pub(crate) fn next(&mut self) -> u64 {
+            self.0 ^= self.0 >> 12;
+            self.0 ^= self.0 << 25;
+            self.0 ^= self.0 >> 27;
+            self.0.wrapping_mul(0x2545_f491_4f6c_dd1d)
+        }
+
+        /// Below `n`.
+        pub(crate) fn below(&mut self, n: usize) -> usize {
+            (self.next() % n.max(1) as u64) as usize
+        }
+
+        pub(crate) fn chance(&mut self, one_in: usize) -> bool {
+            self.below(one_in) == 0
+        }
+    }
 
     const AREA: Rect = Rect { x: 0, y: 0, w: 1200, h: 800 };
 
@@ -563,5 +620,73 @@ mod tests {
         assert_eq!(partial.leaves(), [&1, &3]);
         assert_eq!(partial.rects(AREA)[1], Rect { x: 400, y: 0, w: 800, h: 800 });
         assert!(Node::<u32>::from_shape(&shape, &mut [None, None, None].into_iter()).is_none());
+    }
+
+    #[test]
+    fn operations_at_random_keep_the_tree_whole() {
+        for seed in 0..1000 {
+            let mut rng = Rng::new(seed);
+            let mut node: Option<Node<u32>> = None;
+            let mut windows: Vec<u32> = Vec::new();
+            let mut next = 0;
+            for step in 0..200 {
+                let len = windows.len();
+                let op = rng.below(7);
+                node = match (node.take(), op) {
+                    (None, _) => {
+                        next += 1;
+                        windows.push(next);
+                        Some(Node::Leaf(next))
+                    }
+                    (Some(n), 0 | 1) if len < 12 => {
+                        next += 1;
+                        let at = rng.below(len);
+                        let (before, flip) = (rng.chance(2), rng.chance(3));
+                        let (n, index) = n.split_with(at, next, before, flip);
+                        assert_eq!(n.leaves()[index], &next, "seed {seed} step {step}: the new leaf's index");
+                        windows.insert(index, next);
+                        Some(n)
+                    }
+                    (Some(n), 2) => {
+                        let at = rng.below(len);
+                        let (rest, w, heir) = n.remove(at);
+                        assert_eq!(w, windows.remove(at), "seed {seed} step {step}: the leaf taken");
+                        if let Some(rest) = &rest {
+                            assert!(heir < rest.len(), "seed {seed} step {step}: heir {heir} of {}", rest.len());
+                        }
+                        rest
+                    }
+                    (Some(mut n), 3) => {
+                        let (a, b) = (rng.below(len), rng.below(len));
+                        n.swap(a, b);
+                        windows.swap(a, b);
+                        Some(n)
+                    }
+                    (Some(mut n), 4) => {
+                        n.set_ratio(rng.below(len), rng.below(13) as f64 / 12.0);
+                        Some(n)
+                    }
+                    (Some(mut n), 5) => {
+                        n.set_share(rng.below(len), rng.below(13) as f64 / 12.0);
+                        Some(n)
+                    }
+                    (Some(n), _) => {
+                        let shape = n.shape();
+                        let mut kept: Vec<Option<u32>> = windows.iter().map(|&w| (!rng.chance(4)).then_some(w)).collect();
+                        let back = Node::from_shape(&shape, &mut kept.clone().into_iter());
+                        kept.retain(Option::is_some);
+                        windows = kept.into_iter().flatten().collect();
+                        back
+                    }
+                };
+                let leaves: Vec<u32> = node.as_ref().map(|n| n.leaves().into_iter().copied().collect()).unwrap_or_default();
+                assert_eq!(leaves, windows, "seed {seed} step {step} op {op}: the leaves");
+                for area in [AREA, Rect { x: 7, y: 3, w: 800, h: 1200 }] {
+                    if let Some(Err(err)) = node.as_ref().map(|n| n.check(area)) {
+                        panic!("seed {seed} step {step} op {op}: {err}");
+                    }
+                }
+            }
+        }
     }
 }

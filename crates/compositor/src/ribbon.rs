@@ -700,6 +700,7 @@ impl<W: PartialEq + Clone> Ribbon<W> {
                     self.workspaces[to].columns[ti].window = window.clone();
                     self.workspaces[to].active = ti;
                     self.active = to;
+                    self.normalize();
                     return true;
                 }
                 if from == to {
@@ -895,6 +896,52 @@ impl<W: PartialEq + Clone> Ribbon<W> {
             return self.cell_beside(0, delta).is_some();
         }
         self.active.checked_add_signed(delta).is_some_and(|i| i < self.workspaces.len())
+    }
+
+    /// What every operation must leave true.
+    #[cfg(any(test, debug_assertions))]
+    pub fn check(&self) -> Result<(), String> {
+        let n = self.workspaces.len();
+        if self.active >= n {
+            return Err(format!("active workspace {} of {n}", self.active));
+        }
+        match self.mode {
+            Mode::Fixed(count) if n != count => return Err(format!("{n} workspaces, fixed at {count}")),
+            Mode::Grid { rows, columns } if n != rows * columns => return Err(format!("{n} cells in a {rows}x{columns} grid")),
+            Mode::Dynamic if !self.workspaces[n - 1].columns.is_empty() => return Err("no empty workspace at the bottom".into()),
+            Mode::Dynamic => {
+                if let Some(i) = (0..n - 1).find(|&i| i != self.active && self.workspaces[i].columns.is_empty()) {
+                    return Err(format!("empty workspace {i} left behind (active {})", self.active));
+                }
+            }
+            _ => {}
+        }
+        let windows: Vec<&W> = self.windows().collect();
+        if (1..windows.len()).any(|i| windows[..i].contains(&windows[i])) {
+            return Err("a window in two places".into());
+        }
+        let grid = self.grid().is_some();
+        for (i, ws) in self.workspaces.iter().enumerate() {
+            if !ws.columns.is_empty() && ws.active >= ws.columns.len() {
+                return Err(format!("workspace {i}: active column {} of {}", ws.active, ws.columns.len()));
+            }
+            if ws.maximized && ws.tiles.is_none() {
+                return Err(format!("workspace {i}: maximized without tiles"));
+            }
+            match &ws.tiles {
+                Some(_) if !grid => return Err(format!("workspace {i}: tiles outside grid mode")),
+                None if grid && !ws.columns.is_empty() => return Err(format!("cell {i}: columns without tiles")),
+                Some(tiles) => {
+                    let leaves = tiles.leaves();
+                    if leaves.len() != ws.columns.len() || leaves.iter().zip(&ws.columns).any(|(l, c)| *l != &c.window || c.width != ColumnWidth::Full) {
+                        return Err(format!("cell {i}: columns out of step with the tiles"));
+                    }
+                    tiles.check(self.cell_area()).map_err(|e| format!("cell {i}: {e}"))?;
+                }
+                None => {}
+            }
+        }
+        Ok(())
     }
 
     fn normalize(&mut self) {
@@ -1492,5 +1539,132 @@ mod tests {
         let got = rects(&mut back);
         assert_eq!(got[..2], want[..2], "as it was");
         assert_eq!(order(&back, 0), [1, 2, 3, 9], "9 shares the last");
+    }
+
+    fn any_mode(rng: &mut crate::bsp::tests::Rng) -> Mode {
+        match rng.below(3) {
+            0 => Mode::Dynamic,
+            1 => Mode::Fixed(1 + rng.below(4)),
+            _ => Mode::Grid { rows: 1 + rng.below(3), columns: 1 + rng.below(3) },
+        }
+    }
+
+    fn any_width(rng: &mut crate::bsp::tests::Rng) -> ColumnWidth {
+        [ColumnWidth::Third, ColumnWidth::Half, ColumnWidth::TwoThirds, ColumnWidth::FiveSixths, ColumnWidth::Full][rng.below(5)]
+    }
+
+    #[test]
+    fn operations_at_random_keep_the_model_whole() {
+        let dirs = [Dir::Left, Dir::Right, Dir::Up, Dir::Down];
+        for seed in 0..1000 {
+            let mut rng = crate::bsp::tests::Rng::new(seed);
+            let mut r: Ribbon<u32> = Ribbon::default();
+            r.set_mode(any_mode(&mut rng));
+            let mut windows: Vec<u32> = Vec::new();
+            let mut next = 0;
+            for step in 0..150 {
+                let pick = |rng: &mut crate::bsp::tests::Rng, windows: &[u32]| windows.get(rng.below(windows.len())).copied();
+                let delta = if rng.chance(2) { -1 } else { 1 };
+                let op = rng.below(20);
+                match op {
+                    0..=2 if windows.len() < 10 => {
+                        next += 1;
+                        r.add_window(next, any_width(&mut rng));
+                        windows.push(next);
+                    }
+                    3 | 4 => {
+                        if let Some(w) = pick(&mut rng, &windows) {
+                            assert!(r.remove_window(&w));
+                            windows.retain(|&x| x != w);
+                        }
+                    }
+                    5 => {
+                        if let Some(w) = pick(&mut rng, &windows) {
+                            assert!(r.focus_window(&w));
+                            assert_eq!(r.active_window(), Some(&w), "seed {seed} step {step}: focused");
+                        }
+                    }
+                    6 => {
+                        r.focus_column(delta);
+                    }
+                    7 => {
+                        r.focus_workspace(delta);
+                    }
+                    8 => {
+                        r.go(rng.chance(2), delta);
+                    }
+                    9 => {
+                        r.move_column(delta);
+                    }
+                    10 => {
+                        r.move_column_to_workspace(delta);
+                    }
+                    11 => {
+                        r.focus_workspace_at(rng.below(r.workspaces().len() + 1));
+                    }
+                    12 => {
+                        match rng.below(3) {
+                            0 => r.cycle_active_width(),
+                            1 => r.resize_active(delta as i32),
+                            _ => r.toggle_maximize(),
+                        };
+                    }
+                    13 if rng.chance(4) => r.set_mode(any_mode(&mut rng)),
+                    14 => {
+                        if let Some(w) = pick(&mut rng, &windows) {
+                            r.set_width(&w, any_width(&mut rng));
+                        }
+                    }
+                    15 => {
+                        if let Some(w) = pick(&mut rng, &windows) {
+                            let (ws, column) = (rng.below(r.workspaces().len() + 1), rng.below(4));
+                            r.place(&w, ws, column, any_width(&mut rng), rng.chance(2));
+                        }
+                    }
+                    16 | 17 => {
+                        let (Some(w), Some(target)) = (pick(&mut rng, &windows), pick(&mut rng, &windows)) else { continue };
+                        let landing = match rng.below(5) {
+                            0 => Landing::Swap(target),
+                            1 => Landing::Beside(target, dirs[rng.below(4)]),
+                            2 => Landing::Share(target),
+                            3 => Landing::Into(rng.below(r.workspaces().len() + 1)),
+                            _ => Landing::Column { workspace: rng.below(r.workspaces().len() + 1), column: rng.below(4) },
+                        };
+                        let rect = r.drop_rect(Some(&w), &landing);
+                        r.drop_window(&w, &landing);
+                        if let Some((cell, _)) = rect {
+                            assert!(cell < r.workspaces().len(), "seed {seed} step {step}: drop rect cell");
+                        }
+                    }
+                    18 => {
+                        let index = rng.below(r.workspaces().len());
+                        let splits = r.seams(index).len();
+                        r.set_seam_ratio(index, rng.below(splits + 1), rng.below(13) as f64 / 12.0);
+                    }
+                    19 => {
+                        let index = rng.below(r.workspaces().len());
+                        if let Some(shape) = r.workspaces()[index].tiles().map(|t| t.shape()) {
+                            let mut cell: Vec<Option<u32>> = r.workspaces()[index].columns().iter().map(|c| Some(c.window)).collect();
+                            cell.reverse();
+                            if rng.chance(2) {
+                                cell[0] = None;
+                            }
+                            let active = rng.below(cell.len());
+                            r.restore_cell(index, &shape, &cell, active);
+                        }
+                    }
+                    _ => {
+                        let (w, h) = if rng.chance(2) { (1600, 1000) } else { (800, 1280) };
+                        r.arrange(w, h, rng.below(2) as i32 * 40);
+                    }
+                }
+                if let Err(err) = r.check() {
+                    panic!("seed {seed} step {step} op {op}: {err}");
+                }
+                let mut held: Vec<u32> = r.windows().copied().collect();
+                held.sort_unstable();
+                assert_eq!(held, windows, "seed {seed} step {step} op {op}: the windows");
+            }
+        }
     }
 }
