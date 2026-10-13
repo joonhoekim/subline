@@ -10,38 +10,10 @@ use std::{
 
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
-use subline_config::{Combo, Settings, edit_binding, same_combo};
+use subline_config::{ACTIONS, Action, Combo, Settings, edit_binding, same_combo};
 use subline_ipc::{Request, Response, Socket};
 
 use crate::{file::Shared, knobs, pages::PAGES, ui::Ui};
-
-/// The shell actions a key can call, with words for them.
-pub const ACTIONS: &[(&str, &str)] = &[
-    ("focus-column-left", "왼쪽 창으로"),
-    ("focus-column-right", "오른쪽 창으로"),
-    ("focus-workspace-up", "위 워크스페이스로"),
-    ("focus-workspace-down", "아래 워크스페이스로"),
-    ("focus-default-workspace", "기본 워크스페이스·칸으로"),
-    ("move-column-left", "창을 왼쪽으로 옮기기"),
-    ("move-column-right", "창을 오른쪽으로 옮기기"),
-    ("move-column-to-workspace-up", "창을 위 워크스페이스로 옮기기"),
-    ("move-column-to-workspace-down", "창을 아래 워크스페이스로 옮기기"),
-    ("move-window-to-display-left", "창을 왼쪽 디스플레이로 보내기"),
-    ("move-window-to-display-right", "창을 오른쪽 디스플레이로 보내기"),
-    ("move-window-to-display-up", "창을 위 디스플레이로 보내기"),
-    ("move-window-to-display-down", "창을 아래 디스플레이로 보내기"),
-    ("cycle-column-width", "창 폭 차례로 바꾸기"),
-    ("widen-column", "창 넓히기"),
-    ("narrow-column", "창 좁히기"),
-    ("maximize-tile", "타일을 칸 가득 키우기"),
-    ("close-window", "창 닫기"),
-    ("toggle-dock", "독 열고 닫기"),
-    ("home", "홈"),
-    ("overview", "오버뷰"),
-    ("control-center", "컨트롤 센터"),
-    ("notifications", "알림"),
-    ("toggle-keyboard", "화상 키보드 열고 닫기"),
-];
 
 /// What a binding does, as the dialog picks it.
 #[derive(Debug, Clone, PartialEq)]
@@ -80,7 +52,7 @@ impl Choice {
         if let Some(n) = action.strip_prefix("send-to-grid:") {
             return n.trim().parse().ok().filter(|&n| n >= 1).map(Choice::SendToGrid);
         }
-        ACTIONS.iter().find(|(name, _)| *name == action).map(|(name, _)| Choice::Named(name))
+        Action::get(action).map(|a| Choice::Named(a.name))
     }
 
     /// As written in the file.
@@ -97,7 +69,7 @@ impl Choice {
 
     pub fn label(&self) -> String {
         match self {
-            Choice::Named(name) => ACTIONS.iter().find(|(n, _)| n == name).map_or(*name, |(_, label)| label).to_owned(),
+            Choice::Named(name) => Action::get(name).map_or(*name, |a| a.label).to_owned(),
             Choice::Spawn(command) => format!("실행: {command}"),
             Choice::Workspace(n) => format!("워크스페이스 {n}로"),
             Choice::Grid(n) => format!("격자 {n}로"),
@@ -112,7 +84,7 @@ impl Choice {
 
     fn index(&self) -> usize {
         match self {
-            Choice::Named(name) => ACTIONS.iter().position(|(n, _)| n == name).unwrap_or(0),
+            Choice::Named(name) => ACTIONS.iter().position(|a| a.name == *name).unwrap_or(0),
             Choice::Spawn(_) => SPAWN_AT,
             Choice::Workspace(_) => WORKSPACE_AT,
             Choice::Grid(_) => GRID_AT,
@@ -445,7 +417,7 @@ impl Keys {
             combo_row.set_text(c);
         }
         list.append(&combo_row);
-        let mut labels: Vec<String> = ACTIONS.iter().map(|(_, l)| (*l).to_owned()).collect();
+        let mut labels: Vec<String> = ACTIONS.iter().map(|a| a.label.to_owned()).collect();
         labels.extend(["명령 실행".to_owned(), "워크스페이스로 가기".to_owned(), "격자로 가기".to_owned(), "창을 격자로 보내기".to_owned(), "끄기 (묶음의 키를 풀기)".to_owned()]);
         let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
         let action_row = adw::ComboRow::new();
@@ -492,7 +464,7 @@ impl Keys {
                 GRID_AT => Choice::Grid(number_row.value() as u32),
                 SEND_AT => Choice::SendToGrid(number_row.value() as u32),
                 UNBIND_AT => Choice::Unbind,
-                i => Choice::Named(ACTIONS.get(i).map_or(ACTIONS[0].0, |(n, _)| n)),
+                i => Choice::Named(ACTIONS.get(i).unwrap_or(&ACTIONS[0]).name),
             }
         };
         let partial: Rc<RefCell<Option<String>>> = Rc::default();
@@ -639,15 +611,60 @@ impl Keys {
 mod tests {
     use super::*;
 
+    /// Every action the compositor takes. A new one fails to compile in `listed` until it is
+    /// added there and here.
+    const EVERY: [subline_ipc::Action; 25] = {
+        use subline_ipc::Action::*;
+        [
+            FocusColumnLeft,
+            FocusColumnRight,
+            FocusWorkspaceUp,
+            FocusWorkspaceDown,
+            FocusDefaultWorkspace,
+            CycleColumnWidth,
+            WidenColumn,
+            NarrowColumn,
+            CloseWindow,
+            ToggleDock,
+            Home,
+            Overview,
+            ControlCenter,
+            ToggleKeyboard,
+            MoveColumnLeft,
+            MoveColumnRight,
+            MoveColumnToWorkspaceUp,
+            MoveColumnToWorkspaceDown,
+            Notifications,
+            Screenshot,
+            MaximizeTile,
+            MoveWindowToDisplayLeft,
+            MoveWindowToDisplayRight,
+            MoveWindowToDisplayUp,
+            MoveWindowToDisplayDown,
+        ]
+    };
+
+    fn listed(action: subline_ipc::Action) -> bool {
+        use subline_ipc::Action::*;
+        match action {
+            FocusColumnLeft | FocusColumnRight | FocusWorkspaceUp | FocusWorkspaceDown | FocusDefaultWorkspace | CycleColumnWidth | WidenColumn | NarrowColumn
+            | CloseWindow | ToggleDock | Home | Overview | ControlCenter | ToggleKeyboard | MoveColumnLeft | MoveColumnRight | MoveColumnToWorkspaceUp
+            | MoveColumnToWorkspaceDown | Notifications | Screenshot | MaximizeTile | MoveWindowToDisplayLeft | MoveWindowToDisplayRight
+            | MoveWindowToDisplayUp | MoveWindowToDisplayDown => EVERY.contains(&action),
+        }
+    }
+
     #[test]
-    fn every_action_is_one_the_compositor_knows() {
-        for (name, _) in ACTIONS {
-            let parsed: Result<subline_ipc::Action, _> = serde_json::from_value(serde_json::Value::String((*name).to_owned()));
-            assert!(parsed.is_ok(), "{name}");
+    fn the_action_table_is_the_compositors() {
+        for a in ACTIONS {
+            let parsed: Result<subline_ipc::Action, _> = serde_json::from_value(serde_json::Value::String(a.name.to_owned()));
+            assert!(parsed.is_ok_and(listed), "{} is no action of the compositor's", a.name);
         }
-        for name in ["focus-column-left", "notifications", "toggle-keyboard"] {
-            assert!(ACTIONS.iter().any(|(n, _)| *n == name));
+        for action in EVERY {
+            let name = serde_json::to_value(action).unwrap();
+            assert!(ACTIONS.iter().any(|a| name == a.name), "{name} has no row in the action table");
         }
+        assert_eq!(action_label("screenshot"), "스크린샷 찍기");
     }
 
     #[test]
@@ -661,8 +678,8 @@ mod tests {
         assert_eq!(action_label("workspace:2"), "워크스페이스 2로");
         assert_eq!(action_label("fly"), "모르는 동작 (fly)");
         assert!(!Choice::Spawn(String::new()).valid());
-        for (i, (name, _)) in ACTIONS.iter().enumerate() {
-            assert_eq!(Choice::Named(name).index(), i);
+        for (i, a) in ACTIONS.iter().enumerate() {
+            assert_eq!(Choice::Named(a.name).index(), i);
         }
         assert_eq!(Choice::Unbind.index(), UNBIND_AT);
     }

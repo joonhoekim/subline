@@ -40,7 +40,7 @@ fn value_label(value: &str) -> &str {
         "ijkl" => "IJKL (niri·Hyprland)",
         "super" => "Super",
         "alt" => "Alt",
-        other => crate::keys::ACTIONS.iter().find(|(name, _)| *name == other).map_or(other, |(_, label)| label),
+        other => subline_config::Action::get(other).map_or(other, |a| a.label),
     }
 }
 
