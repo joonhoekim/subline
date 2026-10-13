@@ -2,7 +2,32 @@
 
 [← 코드 구조](architecture.md)
 
-[코드 구조](architecture.md)를 쓴 뒤 두 에이전트에게 따로 리뷰를 받았다. 하나는 참고 레포(`external/`의 niri, cosmic-comp, pinnacle, smithay anvil)와 비교했고, 하나는 앞으로 넣을 기능(탭 패널, 시스템 모니터, 미디어, [데스크톱](proposals/desktop-nixos.md), 터치 없는 기기와 여러 모니터)을 기준으로 확장성을 봤다. 둘 다 코드를 직접 읽고 file:line으로 근거를 댔다. 여기에는 결론만 옮기고, 그 결과로 바꾼 순서는 [코드 구조](architecture.md#순서-잠정)에 있다.
+[코드 구조](architecture.md)를 쓴 뒤 두 에이전트에게 따로 리뷰를 받았다. 하나는 참고 레포(`external/`의 niri, cosmic-comp, pinnacle, smithay anvil)와 비교했고, 하나는 앞으로 넣을 기능(탭 패널, 시스템 모니터, 미디어, [데스크톱](proposals/desktop-nixos.md), 터치 없는 기기와 여러 모니터)을 기준으로 확장성을 봤다. 둘 다 코드를 직접 읽고 file:line으로 근거를 댔다. 여기에는 결론만 옮기고, 그 결과로 바꾼 순서와 단계마다 한 일은 [기록](architecture-log.md#단계마다-한-일)에 있다. 아래 본문의 file:line과 파일 이름(`udev.rs`, `handlers.rs`, `notify.rs` …)은 리뷰 때의 것이다.
+
+## 지금 상태 (리팩터링 뒤)
+
+| 리뷰가 말한 것 | 상태 |
+| --- | --- |
+| 결함 1: 프레임 콜백·시계가 주 디스플레이에 매임 | 했다(0단계, 4단계에서 `frame.rs`의 출력마다 파이프라인으로) |
+| 결함 2: 움직이는 프레임마다 `relayout` 전체 | 했다(0단계: 움직임엔 `reposition`) |
+| 결함 3: NixOS에서 설정 감시 | 했다(0단계: `subline_config::file::Watch`) |
+| 결함 4: 그리기 경로의 sysfs, 같은 사실을 세 길로 | 했다(0단계 타이머, 2단계 `providers/`) |
+| 결함 5: mm·내장 배율 | 했다(0단계). 느낌은 기기에서 볼 것 |
+| 결함 6: 패널 보기 상태가 전역 | 했다(0단계) |
+| 결함 7: 커밋마다 창 찾기 두 번 | 한 번으로(0단계). 색인은 만들지 않았다(재 보니 필요 없음) |
+| 상태 소유: `Subline` 하나, 백엔드 꺼내기 | 했다(3단계 `State { backend, sub }`). `Subline`이 큰 것은 그대로다 |
+| 디스플레이별 상태를 바꿔 끼우기 | 했다(3단계 `Grids`·`Desk`, 5단계 바꿔 끼우기 없애기). 손에 든 디스플레이는 보기·제스처·배치와 오버뷰·타일·홈 끌기·OSK·layer·잠금의 손가락에 남았다 |
+| 그리기 순서가 손으로 적힘 | 했다(5단계 표면 표, 6단계 layer·모달 자리) |
+| 백엔드: trait·`Rc<RefCell>`·흩어진 플래그 | 했다(4단계 `enum Backend`, `BackendCaps`) |
+| IPC 이벤트가 막힘 | 했다(0단계: 연결마다 큐, 넘치면 끊기) |
+| 설정 키 문자열이 없는 키면 패닉 | 시험으로 막았다(0단계 `every_key_the_code_reads_is_a_knob`) |
+| headless가 그리지 않아 그리기 경로가 시험되지 않음 | 했다(1단계) |
+| 모델 불변식 시험 | 했다(1단계 `verify_invariants`, 무작위 연산 단위 시험, `tests/random.rs`) |
+| 확장 지점 1~10 | 모두 했다(1: 5단계, 공통 trait 없이 / 2: 5·6단계 / 3: 2단계 / 4: 6단계 / 5: 4단계, 캡처는 6단계 / 6·7·9: 6단계 / 8: 3단계 / 10: 2단계) |
+| 탭 패널, 시스템 모니터, 미디어 탭 | 했다(2단계 뒤) |
+| layer-shell, session-lock, screencopy, input-method-v2, 작은 프로토콜, 화면 셰이더, 패키징 | 했다(4·6단계) |
+| 설정 앱 정리, 이름 맞추기 | 했다(7단계, 이름 맞추기) |
+| 남은 것 | 인식기가 하나라 터치스크린 둘을 동시에 못 쓴다. 셸 화면 가운데 휠·키를 받는 것은 패널뿐이다. 빈 칸·홈의 굽지 않는 위젯 칸이 없다. GPU 읽기에 NVIDIA가 없다. 자체 잠금 화면 \[미결\], dmabuf 캡처, 큰 단계의 기기 perf 전후 비교, `Painter`(만들지 않음). 자세한 목록은 [코드 구조의 남은 것](architecture.md#남은-것) |
 
 ## 평가
 
@@ -33,7 +58,7 @@
 
 ## 새로 찾은 결함
 
-[코드 구조](architecture.md#바로-고칠-것-기능-결함)에 없던 것이다.
+[코드 구조](architecture-log.md#바로-고칠-것-기능-결함)에 없던 것이다.
 
 1. (0단계에서 고침) **프레임 콜백과 애니메이션 시계가 주 디스플레이에만 매여 있다.** 시계는 주 디스플레이의 프레임에서만 가고(`udev.rs:545`), 모든 디스플레이의 창에 보내는 프레임 콜백도 주 디스플레이의 그리기에서만 나간다(`udev.rs:603-609`). 주 디스플레이에 그릴 것이 없으면 콜백이 바로 나간다. 그래서 144 Hz 외부 모니터의 창이 60 Hz 패널 박자로 움직이고, 다른 디스플레이의 창은 vblank에 맞춰지지 않아 헛돌 수 있으며, 외부 디스플레이의 애니메이션이 주 디스플레이 박자로 간다. layer-shell 표면은 아예 콜백을 못 받는다(quickshell이 멈춘다).
 2. (0단계에서 고침) **움직이는 프레임마다 `relayout()` 전체가 돈다**(`gesture.rs:544`). 그 안에서 모든 디스플레이의 configure, IPC 포커스 알림, 그리고 세션 저장 구조 전체를 다시 만드는 `session_changed()`까지 매 프레임 돈다. "프레임 레이아웃 캐시"(옛 6단계) 같은 최적화가 아니라 프레임 비용의 뿌리다. 매 프레임의 위치 계산과 모델이 바뀔 때의 반영(configure, IPC, 세션)을 나눠야 한다.
@@ -53,7 +78,7 @@
 | 미디어 탭(control center와 공유) | M | S–M | MPRIS를 control center가 열렸을 때만 2초마다 폴링, 플레이어 하나, 위치·길이·앨범 그림 없음. 그림 읽기 코드가 `notify.rs` 안에 갇혀 있다 |
 | layer-shell(DMS) | L | M | 쓸 수 있는 영역이 상수 `STRIP_H`(약 15곳에서 직접 씀)이고 `Layout::arrange`는 위쪽 여백만 받는다. 히트 테스트와 차지 순서에 layer 자리가 없다. 위 결함 1. → 6단계에서 했다(2026-10-13) |
 | screencopy | M | S–M | GPU 스크린샷이 주 디스플레이에만 있다 |
-| input-method-v2(fcitx5) | L | M–L | 키 경로(바인딩 → Esc → 홈 검색 → 필드 → 한글)에 IM 잡기를 넣을 자리가 따로 있어야 하고 Smithay 포크도 고쳐야 한다. **했다**(2026-10-13): 키 경로는 `text_owner` 하나로, IM은 포크를 고치지 않고 subline이 직접 서빙한다([구조](architecture.md) 6단계) |
+| input-method-v2(fcitx5) | L | M–L | 키 경로(바인딩 → Esc → 홈 검색 → 필드 → 한글)에 IM 잡기를 넣을 자리가 따로 있어야 하고 Smithay 포크도 고쳐야 한다. **했다**(2026-10-13): 키 경로는 `text_owner` 하나로, IM은 포크를 고치지 않고 subline이 직접 서빙한다([기록](architecture-log.md#6-데스크톱-관문) 6단계) |
 | session-lock | M | S–M | 그리터가 이미 "모달" 모양이지만 `greeter.is_some()` 검사 일곱 곳으로 흩어져 있다 |
 | 자체 잠금 화면(PAM) | M–L | M | 잠글 때는 greetd가 없다 |
 | xdg-decoration, cursor-shape, idle-notify, data-control | 각 S | 각 S | |
