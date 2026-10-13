@@ -5,14 +5,15 @@ use std::sync::mpsc;
 
 use image::{RgbaImage, imageops::FilterType};
 use smithay::{
-    backend::allocator::Fourcc,
-    reexports::calloop::channel,
+    backend::{allocator::Fourcc, renderer::element::solid::SolidColorBuffer},
+    reexports::calloop::{LoopHandle, channel},
+    utils::{Logical, Rectangle},
 };
 
 use crate::{
     bake::{Bake, Baked, Textures},
     render::ShellElement,
-    state::Subline,
+    state::State,
 };
 
 /// What the texture shows: the picture, how it is fitted, and the screen's size in pixels.
@@ -27,6 +28,8 @@ type Fitted = (Want, Option<Vec<u8>>);
 
 #[derive(Default)]
 pub struct Wallpaper {
+    /// The plain colour, without a picture.
+    pub backdrop: Option<SolidColorBuffer>,
     asked: Option<Want>,
     /// The worker's answer for `asked`, BGRA, until each renderer has made it a texture.
     ready: Option<Fitted>,
@@ -35,56 +38,52 @@ pub struct Wallpaper {
     pub bakes: u64,
 }
 
-impl Subline {
-    /// The picture as big as the screen, behind everything; `None` for the plain colour.
-    pub fn wallpaper_element<R>(&mut self, renderer: &mut R, scale: f64) -> Option<ShellElement<R>>
+impl Wallpaper {
+    /// The picture as big as `view`, behind everything; `None` for the plain colour.
+    pub fn element<R>(&mut self, renderer: &mut R, settings: &subline_config::Settings, loop_handle: &LoopHandle<'static, State>, view: Rectangle<i32, Logical>, scale: f64) -> Option<ShellElement<R>>
     where
         R: Bake,
         R::TextureId: Clone + Send + 'static,
     {
-        let view = self.viewport()?;
-        let path = self.settings.background_image.clone();
+        let path = settings.background_image.clone();
         if path.is_empty() {
-            self.desk_mut().wallpaper.asked = None;
-            self.desk_mut().wallpaper.ready = None;
-            *R::kept(&mut self.desk_mut().wallpaper.textures) = None;
+            self.asked = None;
+            self.ready = None;
+            *R::kept(&mut self.textures) = None;
             return None;
         }
         let size = view.size.to_f64().to_physical(scale).to_i32_round();
-        let want = Want { path, fit: self.settings.choice("background.fit"), size: (size.w, size.h) };
-        if self.desk().wallpaper.asked.as_ref() != Some(&want) {
-            self.wallpaper_ask(want);
+        let want = Want { path, fit: settings.choice("background.fit"), size: (size.w, size.h) };
+        if self.asked.as_ref() != Some(&want) {
+            self.ask(loop_handle, want);
         }
         let context = renderer.context_id();
-        let wallpaper = &mut self.desk_mut().wallpaper;
-        if let Some((want, pixels)) = &wallpaper.ready {
-            let kept = R::kept(&mut wallpaper.textures);
+        if let Some((want, pixels)) = &self.ready {
+            let kept = R::kept(&mut self.textures);
             if !kept.as_ref().is_some_and(|b| b.shows(want, &context)) {
-                wallpaper.bakes += 1;
+                self.bakes += 1;
                 *kept = pixels.as_ref().and_then(|pixels| {
                     let texture = renderer.import_memory(pixels, Fourcc::Argb8888, want.size.into(), false);
                     texture.inspect_err(|err| tracing::warn!(?err, "background picture")).ok().map(|t| Baked::new(want.clone(), context.clone(), t))
                 });
             }
         }
-        let baked = R::kept(&mut self.desk_mut().wallpaper.textures).as_mut()?;
+        let baked = R::kept(&mut self.textures).as_mut()?;
         Some(baked.element(0, view.loc, view.size, scale, 1.0))
     }
 
-    fn wallpaper_ask(&mut self, want: Want) {
-        if self.desk().wallpaper.worker.is_none() {
+    fn ask(&mut self, loop_handle: &LoopHandle<'static, State>, want: Want) {
+        if self.worker.is_none() {
             let (requests, pending) = mpsc::channel::<Want>();
             let (done, source) = channel::channel::<Fitted>();
-            let inserted = self.loop_handle.insert_source(source, |event, _, state| {
+            let inserted = loop_handle.insert_source(source, |event, _, state| {
                 // Each display asks for its own size; the answer goes to the one that asked.
                 if let channel::Event::Msg(fitted) = event {
                     let mut fitted = Some(fitted);
-                    for i in 0..state.displays.list.len().max(1) {
-                        state.with_screen(i, |s| {
-                            if s.desk().wallpaper.asked.as_ref().is_some_and(|a| fitted.as_ref().is_some_and(|f| f.0 == *a)) {
-                                s.desk_mut().wallpaper.ready = fitted.take();
-                            }
-                        });
+                    for desk in state.displays.desks_mut() {
+                        if desk.wallpaper.asked.as_ref().is_some_and(|a| fitted.as_ref().is_some_and(|f| f.0 == *a)) {
+                            desk.wallpaper.ready = fitted.take();
+                        }
                     }
                     state.request_redraw();
                 }
@@ -93,13 +92,13 @@ impl Subline {
                 return;
             }
             std::thread::spawn(move || work(pending, done));
-            self.desk_mut().wallpaper.worker = Some(requests);
+            self.worker = Some(requests);
         }
         tracing::info!(path = want.path, fit = want.fit, ?want.size, "background picture");
-        if let Some(worker) = &self.desk().wallpaper.worker {
+        if let Some(worker) = &self.worker {
             let _ = worker.send(want.clone());
         }
-        self.desk_mut().wallpaper.asked = Some(want);
+        self.asked = Some(want);
     }
 }
 

@@ -109,22 +109,33 @@ pub struct Target {
     pub grid: Option<usize>,
 }
 
-impl Subline {
-    pub fn lifting(&self) -> bool {
-        matches!(self.desk().tiles.touch, Some(TileTouch { kind: Held::Lift(_), .. }))
-    }
-
+impl Tiles {
+    /// The window a finger has lifted, if any.
     pub fn lifted(&self) -> Option<&Window> {
-        match &self.desk().tiles.touch {
+        match &self.touch {
             Some(TileTouch { kind: Held::Lift(lift), .. }) => Some(&lift.window),
             _ => None,
         }
     }
 
     /// How far from its place `window` is drawn while it springs there.
+    pub fn shift(&self, window: &Window, now: Instant) -> Point<f64, Logical> {
+        self.shifts.iter().find(|(w, ..)| w == window).map_or_else(Point::default, |(_, x, y)| (x.value(now), y.value(now)).into())
+    }
+}
+
+impl Subline {
+    pub fn lifting(&self) -> bool {
+        self.lifted().is_some()
+    }
+
+    pub fn lifted(&self) -> Option<&Window> {
+        self.desk().tiles.lifted()
+    }
+
+    /// How far from its place `window` is drawn while it springs there.
     pub fn tile_shift(&self, window: &Window) -> Point<f64, Logical> {
-        let now = self.frame;
-        self.desk().tiles.shifts.iter().find(|(w, ..)| w == window).map_or_else(Point::default, |(_, x, y)| (x.value(now), y.value(now)).into())
+        self.desk().tiles.shift(window, self.frame)
     }
 
     /// In grid mode on the ribbon at rest, the line under `pos` of the current cell's: the

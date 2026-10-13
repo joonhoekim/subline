@@ -508,7 +508,7 @@ pub fn slots(cx: &Cx, camera: &Camera, motion: &(Motion, Motion), now: Instant) 
     slots_in(cx.layout, cx.viewport, cx.settings.number("overview.zoom"), camera, motion, now)
 }
 
-fn slots_in(layout: &Layout, view: Rectangle<i32, Logical>, overview: f64, camera: &Camera, motion: &(Motion, Motion), now: Instant) -> Vec<HomeSlot> {
+pub fn slots_in(layout: &Layout, view: Rectangle<i32, Logical>, overview: f64, camera: &Camera, motion: &(Motion, Motion), now: Instant) -> Vec<HomeSlot> {
     let presence = camera.presence(now);
     if !layout.kept() {
         let (index, rest) = (layout.active_workspace(), layout.windows().next().is_none());

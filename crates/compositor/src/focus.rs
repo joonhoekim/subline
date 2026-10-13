@@ -12,12 +12,13 @@ use smithay::{
             utils::CommitCounter,
         },
     },
-    desktop::Window,
+    desktop::{Space, Window},
     utils::{Logical, Physical, Rectangle, Size, Transform},
 };
 use subline_ipc::View;
 
 use crate::{
+    grids::Layout,
     motion::{Motion, SETTLED, SETTLED_PX, Slide},
     render::ShellElement,
     state::Subline,
@@ -65,95 +66,87 @@ pub struct Highlight {
     corners: Option<(([u8; 3], i32, i32), [MemoryRenderBuffer; 4])>,
 }
 
-impl Subline {
-    fn highlight_wanted(&self) -> bool {
-        let s = &self.settings;
-        s.flag("focus.highlight") && (s.flag("focus.border") || s.flag("focus.dim"))
-    }
-
+impl Highlight {
     /// Called with each layout: `visible` is how many windows the view shows once at rest.
-    pub fn highlight_update(&mut self, visible: usize) {
+    pub fn update(&mut self, visible: usize, view: View, layout: &Layout, space: &Space<Window>, settings: &subline_config::Settings, omega: f64) {
         let now = Instant::now();
-        let omega = self.recognizer.config.spring_omega;
-        let many = match self.desk().shell.view {
-            View::Overview => self.layout().windows().nth(1).is_some(),
+        let many = match view {
+            View::Overview => layout.windows().nth(1).is_some(),
             _ => visible >= 2,
         };
-        let shown = if self.highlight_wanted() && many { 1.0 } else { 0.0 };
-        let focus = self.layout().active_window().cloned();
-        let windows: Vec<Window> = self.layout().windows().cloned().collect();
-        let h = &mut self.displays.desk_mut().highlight;
-        if h.shown.target != shown {
-            h.shown.go(shown, 0.0, now, omega);
+        let wanted = settings.flag("focus.highlight") && (settings.flag("focus.border") || settings.flag("focus.dim"));
+        let shown = if wanted && many { 1.0 } else { 0.0 };
+        let focus = layout.active_window().cloned();
+        let windows: Vec<Window> = layout.windows().cloned().collect();
+        if self.shown.target != shown {
+            self.shown.go(shown, 0.0, now, omega);
         }
 
-        if focus != h.focus {
-            let geometry = |w: &Option<Window>| w.as_ref().and_then(|w| self.space.element_geometry(w)).map(|g| g.to_f64());
-            match (geometry(&h.focus), geometry(&focus)) {
+        if focus != self.focus {
+            let geometry = |w: &Option<Window>| w.as_ref().and_then(|w| space.element_geometry(w)).map(|g| g.to_f64());
+            match (geometry(&self.focus), geometry(&focus)) {
                 (Some(old), Some(new)) => {
                     let delta = [old.loc.x - new.loc.x, old.loc.y - new.loc.y, old.size.w - new.size.w, old.size.h - new.size.h];
-                    for (m, d) in h.rect.iter_mut().zip(delta) {
+                    for (m, d) in self.rect.iter_mut().zip(delta) {
                         m.shift(d, now, omega);
                     }
                 }
-                _ => h.rect = Default::default(),
+                _ => self.rect = Default::default(),
             }
-            h.focus = focus.clone();
+            self.focus = focus.clone();
         }
 
-        h.dims.retain(|(w, ..)| windows.contains(w));
+        self.dims.retain(|(w, ..)| windows.contains(w));
         for window in windows {
             let target = if Some(&window) == focus.as_ref() { 0.0 } else { 1.0 };
-            match h.dims.iter_mut().find(|(w, ..)| *w == window) {
+            match self.dims.iter_mut().find(|(w, ..)| *w == window) {
                 Some((_, slide, _)) if slide.target != target => slide.go(target, 0.0, now, omega),
                 Some(_) => {}
-                None => h.dims.push((window, Slide::at(target), Piece::default())),
+                None => self.dims.push((window, Slide::at(target), Piece::default())),
             }
         }
     }
 
-    pub fn highlight_tick(&mut self, now: Instant) {
-        let h = &mut self.desk_mut().highlight;
-        h.shown.settled(now, SETTLED);
-        for m in &mut h.rect {
+    pub fn tick(&mut self, now: Instant) {
+        self.shown.settled(now, SETTLED);
+        for m in &mut self.rect {
             m.tick(now, SETTLED_PX);
         }
-        for (_, slide, _) in &mut h.dims {
+        for (_, slide, _) in &mut self.dims {
             slide.settled(now, SETTLED);
         }
     }
 
-    pub fn highlight_animating(&self) -> bool {
-        let h = &self.desk().highlight;
-        h.shown.motion.is_moving() || h.rect.iter().any(Motion::is_moving) || h.dims.iter().any(|(_, s, _)| s.motion.is_moving())
+    pub fn animating(&self) -> bool {
+        self.shown.motion.is_moving() || self.rect.iter().any(Motion::is_moving) || self.dims.iter().any(|(_, s, _)| s.motion.is_moving())
     }
 
     /// What goes over `window`, whose content the camera shows at `rect`: the line if it has
     /// focus (to go over every window, as it slides over others), and its dimming. `alpha` is
     /// the window's own fade.
-    pub fn highlight_elements<R>(&mut self, renderer: &mut R, window: &Window, rect: Rectangle<f64, Logical>, zoom: f64, alpha: f32, scale: f64) -> (Vec<ShellElement<R>>, Option<ShellElement<R>>)
+    #[allow(clippy::too_many_arguments)]
+    pub fn elements<R>(&mut self, renderer: &mut R, settings: &subline_config::Settings, now: Instant, window: &Window, rect: Rectangle<f64, Logical>, zoom: f64, alpha: f32, scale: f64) -> (Vec<ShellElement<R>>, Option<ShellElement<R>>)
     where
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
-        let now = self.frame;
-        let shown = self.desk().highlight.shown.value(now).clamp(0.0, 1.0) as f32 * alpha;
+        let shown = self.shown.value(now).clamp(0.0, 1.0) as f32 * alpha;
         if shown < 0.002 {
             return (Vec::new(), None);
         }
         let (mut line, mut dim) = (Vec::new(), None);
-        let border = self.settings.flag("focus.border");
-        if border && self.desk().highlight.focus.as_ref() == Some(window) {
-            let [x, y, w, h] = self.desk().highlight.rect.map(|m| m.value(now) * zoom);
+        let border = settings.flag("focus.border");
+        if border && self.focus.as_ref() == Some(window) {
+            let [x, y, w, h] = self.rect.map(|m| m.value(now) * zoom);
             let at = Rectangle::new(rect.loc + smithay::utils::Point::from((x, y)), ((rect.size.w + w).max(0.0), (rect.size.h + h).max(0.0)).into());
-            line = self.border_elements(renderer, at, shown, scale);
+            line = self.border_elements(renderer, settings.focus_border_color(), at, shown, scale);
         }
-        if self.settings.flag("focus.dim") {
+        if settings.flag("focus.dim") {
             // Dimming is for working beside other windows; the overview shows every window alike.
-            let overview = self.overview_zoom();
+            let overview = settings.number("overview.zoom");
             let near = ((zoom - overview) / (1.0 - overview).max(0.01)).clamp(0.0, 1.0);
-            let strength = self.settings.number("focus.dim_strength");
-            if let Some((_, slide, piece)) = self.desk_mut().highlight.dims.iter_mut().find(|(w, ..)| w == window) {
+            let strength = settings.number("focus.dim_strength");
+            if let Some((_, slide, piece)) = self.dims.iter_mut().find(|(w, ..)| w == window) {
                 let a = (slide.value(now).clamp(0.0, 1.0) * strength * near) as f32 * shown;
                 if a > 0.002 {
                     let geometry = rect.to_physical_precise_round(scale);
@@ -164,12 +157,11 @@ impl Subline {
         (line, dim)
     }
 
-    fn border_elements<R>(&mut self, renderer: &mut R, rect: Rectangle<f64, Logical>, alpha: f32, scale: f64) -> Vec<ShellElement<R>>
+    fn border_elements<R>(&mut self, renderer: &mut R, color: [u8; 3], rect: Rectangle<f64, Logical>, alpha: f32, scale: f64) -> Vec<ShellElement<R>>
     where
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
-        let color = self.settings.focus_border_color();
         let r = rect.to_physical_precise_round::<_, i32>(scale);
         let (x0, y0, x1, y1) = (r.loc.x, r.loc.y, r.loc.x + r.size.w, r.loc.y + r.size.h);
         let width = ((BORDER * scale).round() as i32).max(1);
@@ -177,10 +169,9 @@ impl Subline {
         if side < width {
             return Vec::new();
         }
-        let h = &mut self.desk_mut().highlight;
         let key = (color, side, width);
-        if h.corners.as_ref().is_none_or(|(k, _)| *k != key) {
-            h.corners = Some((key, corners(color, side, width)));
+        if self.corners.as_ref().is_none_or(|(k, _)| *k != key) {
+            self.corners = Some((key, corners(color, side, width)));
         }
         let rgba = color.map(|c| c as f32 / 255.0);
         let solid = [rgba[0] * alpha, rgba[1] * alpha, rgba[2] * alpha, alpha];
@@ -191,7 +182,7 @@ impl Subline {
             Rectangle::new((x0, y0 + side).into(), (width, y1 - y0 - 2 * side).into()),
             Rectangle::new((x1 - width, y0 + side).into(), (width, y1 - y0 - 2 * side).into()),
         ];
-        for (piece, edge) in h.edges.iter_mut().zip(edges) {
+        for (piece, edge) in self.edges.iter_mut().zip(edges) {
             if edge.size.w > 0 && edge.size.h > 0 {
                 elements.push(ShellElement::Solid(piece.element(edge, solid)));
             }
@@ -199,13 +190,24 @@ impl Subline {
         let size: Size<i32, Logical> = Size::from(((side as f64 / scale).round() as i32, (side as f64 / scale).round() as i32));
         let src = Rectangle::from_size((side as f64, side as f64).into());
         let at = [(x0, y0), (x1 - side, y0), (x0, y1 - side), (x1 - side, y1 - side)];
-        for (buffer, (x, y)) in h.corners.as_ref().unwrap().1.iter().zip(at) {
+        for (buffer, (x, y)) in self.corners.as_ref().unwrap().1.iter().zip(at) {
             let loc = smithay::utils::Point::<f64, Physical>::from((x as f64, y as f64));
             if let Ok(e) = MemoryRenderBufferRenderElement::from_buffer(renderer, loc, buffer, Some(alpha), Some(src), Some(size), Kind::Unspecified) {
                 elements.push(ShellElement::Memory(e));
             }
         }
         elements
+    }
+}
+
+impl Subline {
+    /// The display at hand's line follows a new layout.
+    pub fn highlight_update(&mut self, visible: usize) {
+        let omega = self.recognizer.config.spring_omega;
+        let view = self.desk().shell.view;
+        let grid = self.grid_at_hand();
+        let Subline { displays, grids, space, settings, .. } = self;
+        displays.desk_mut().highlight.update(visible, view, grids.get(grid), space, settings, omega);
     }
 }
 

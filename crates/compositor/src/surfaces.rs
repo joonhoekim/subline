@@ -123,6 +123,8 @@ pub struct Parts<'a> {
     pub osd: &'a mut crate::osd::Osd,
     pub indicator: &'a mut crate::indicator::Indicator,
     pub greeter: Option<&'a mut crate::greeter::Greeter>,
+    pub space: &'a smithay::desktop::Space<smithay::desktop::Window>,
+    pub dialogs: &'a [smithay::desktop::Window],
 }
 
 impl Subline {
@@ -154,7 +156,7 @@ impl Subline {
 
     /// `f` with Subline taken apart for `here`'s surfaces; what they asked for is done after.
     pub fn parts<T>(&mut self, here: &Here, f: impl FnOnce(&mut Parts) -> T) -> T {
-        let Subline { displays, grids, settings, recognizer, paint, icons, providers, drag, osd, indicator, greeter, .. } = self;
+        let Subline { displays, grids, settings, recognizer, paint, icons, providers, drag, osd, indicator, greeter, space, dialogs, .. } = self;
         let mut parts = Parts {
             cx: Cx { here, layout: grids.get(here.grid), settings, config: &recognizer.config, fx: Vec::new() },
             desk: &mut displays.list[here.display].desk,
@@ -165,6 +167,8 @@ impl Subline {
             osd,
             indicator,
             greeter: greeter.as_mut(),
+            space,
+            dialogs,
         };
         let out = f(&mut parts);
         let fx = std::mem::take(&mut parts.cx.fx);
@@ -369,9 +373,9 @@ impl Subline {
                     self.desk_mut().shell.panel.tick(now);
                 }
                 Cover => self.desk_mut().empty.tick(now),
-                Overview => self.overview_tick(now),
+                Overview => self.desk_mut().overview.tick(now),
                 Dock => self.dock_tick(now),
-                Windows => self.highlight_tick(now),
+                Windows => self.desk_mut().highlight.tick(now),
                 Tiles => self.tiles_tick(now),
                 _ => {}
             }
@@ -404,9 +408,9 @@ impl Subline {
         SURFACES.iter().any(|s| match s.id {
             Panel => self.desk().shell.panel.is_moving(),
             Cover => self.desk().empty.animating(),
-            Overview => self.overview_animating(),
+            Overview => self.desk().overview.animating(self.overview_held().progress),
             Dock => self.dock_animating(),
-            Windows => self.highlight_animating(),
+            Windows => self.desk().highlight.animating(),
             Tiles => self.tiles_animating(),
             _ => false,
         })
@@ -464,9 +468,9 @@ impl Subline {
                 Home => elements.extend(self.home_elements(renderer, scale)),
                 Cover => elements.extend(self.cover_elements(&here, renderer, scale)),
                 Tiles => elements.extend(self.tiles_elements(renderer, scale)),
-                Overview => elements.extend(self.overview_elements(renderer, scale)),
-                Windows => self.windows_elements(renderer, scale, view, &mut elements, laps),
-                Wallpaper => self.wallpaper_elements(renderer, scale, view, &mut elements, laps),
+                Overview => elements.extend(self.overview_elements(&here, renderer, scale)),
+                Windows => self.windows_elements(&here, renderer, scale, &mut elements, laps),
+                Wallpaper => self.wallpaper_elements(&here, renderer, scale, &mut elements, laps),
                 _ => {}
             }
             if let Some(lap) = surface.lap {

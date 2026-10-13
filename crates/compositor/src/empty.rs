@@ -366,11 +366,6 @@ impl Subline {
         }
     }
 
-    /// Cell (or workspace) `index` of the grid at hand by its name, or its number.
-    pub fn cell_name(&self, index: usize) -> String {
-        cell_name(&self.settings, self.grid_at_hand(), index)
-    }
-
     /// The covers of display `here`'s empty cells.
     pub fn cover_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where

@@ -851,12 +851,6 @@ impl Subline {
         self.output_at(at.to_f64())
     }
 
-    /// Laid out around the view at hand, not another display's.
-    pub fn laid_out_here(&self, window: &Window) -> bool {
-        let (Some(view), Some(at)) = (self.viewport(), self.space.element_location(window)) else { return false };
-        (at.x - view.loc.x).abs() < VIEW_STRIDE / 2
-    }
-
     /// Places each display where it wants to be, or right of the others, then settles them side
     /// by side without overlap (the main one holding still), and tells clients where each lies.
     pub fn arrange_screens(&mut self) {
