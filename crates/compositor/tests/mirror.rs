@@ -57,7 +57,10 @@ fn differing(main: &Shot, mirror: &Shot, k: f64, at: (usize, usize), step: usize
     n
 }
 
-const BAR: [u8; 3] = [12, 12, 12];
+/// The clear color: 0.05 is 12 on the CPU, which truncates, and 13 on a GPU, which rounds.
+fn bar(px: [u8; 3]) -> bool {
+    px.iter().all(|c| c.abs_diff(12) <= 1)
+}
 
 #[test]
 fn a_mirror_shows_the_panel_whole_with_bars() {
@@ -78,7 +81,8 @@ fn a_mirror_shows_the_panel_whole_with_bars() {
     assert_eq!(shown.pixel((240 + 720, 540)), [128, 128, 128], "the window");
     assert_eq!(differing(&main, &shown, 1.0, (240, 0), 1), 0, "the panel pixel for pixel, 240 px in");
     for y in (0..1080).step_by(60) {
-        assert_eq!((shown.pixel((0, y)), shown.pixel((239, y)), shown.pixel((1680, y)), shown.pixel((1919, y))), (BAR, BAR, BAR, BAR), "bars left and right at {y}");
+        let edges = [shown.pixel((0, y)), shown.pixel((239, y)), shown.pixel((1680, y)), shown.pixel((1919, y))];
+        assert!(edges.into_iter().all(bar), "bars left and right at {y}: {edges:?}");
     }
 
     compositor.pointer_by(5000.0, 300.0);
@@ -99,7 +103,7 @@ fn a_mirror_of_another_shape_is_scaled_to_fit() {
     let main = compositor.screenshot();
     let shown = compositor.screenshot_of(Some("headless-2"));
     // 960×600 at 1.8 is 1728×1080: bars of 96 px each side.
-    assert_eq!((shown.pixel((95, 540)), shown.pixel((1824, 540))), (BAR, BAR));
+    assert!(bar(shown.pixel((95, 540))) && bar(shown.pixel((1824, 540))));
     let samples = (600 / 8) * (960 / 8);
     let off = differing(&main, &shown, 1.8, (96, 0), 8);
     assert!(off * 20 < samples, "{off} of {samples} samples differ");
