@@ -10,7 +10,7 @@ use std::{
 use smithay::reexports::calloop::{LoopHandle, channel};
 use zbus::zvariant::OwnedValue;
 
-use crate::{motion::Slide, shell::PanelKind, state::Subline};
+use crate::{motion::Slide, panel::PanelKind, state::Subline};
 use super::*;
 
 pub(super) const PATH: &str = "/org/freedesktop/Notifications";

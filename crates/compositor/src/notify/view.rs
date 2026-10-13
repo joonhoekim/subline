@@ -261,7 +261,7 @@ impl Subline {
     }
 
     pub(super) fn notes_panel_now(&mut self, now: Instant) -> Option<(Rectangle<i32, Logical>, PanelLayout)> {
-        let panel = self.notifications_rect()?;
+        let panel = self.page_rect(crate::panel::PageId::Notifications)?;
         let scroll = self.shell.panel.notes.scroll.value(now);
         Some((panel, self.notes_panel_layout(panel.loc, panel.size.h, scroll)))
     }

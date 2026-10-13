@@ -72,7 +72,7 @@ pub struct Desk {
     view: View,
     whole: bool,
     dock_shown: bool,
-    panel: crate::shell::Panel,
+    panel: crate::panel::Panel,
     home: crate::bake::Textures<crate::home::BakeKey>,
     camera: Camera,
     overview: crate::overview::Overview,
@@ -427,16 +427,16 @@ impl Subline {
     }
 
     /// Display `i`'s panel.
-    pub fn panel_of_screen(&self, i: usize) -> &crate::shell::Panel {
+    pub fn panel_of_screen(&self, i: usize) -> &crate::panel::Panel {
         self.screens.list[i].desk.as_ref().map_or(&self.shell.panel, |d| &d.panel)
     }
 
     /// Every display's panel, the one at hand's first.
-    pub fn panels(&self) -> impl Iterator<Item = &crate::shell::Panel> {
+    pub fn panels(&self) -> impl Iterator<Item = &crate::panel::Panel> {
         std::iter::once(&self.shell.panel).chain(self.screens.list.iter().filter_map(|s| s.desk.as_ref().map(|d| &d.panel)))
     }
 
-    pub fn panels_mut(&mut self) -> impl Iterator<Item = &mut crate::shell::Panel> {
+    pub fn panels_mut(&mut self) -> impl Iterator<Item = &mut crate::panel::Panel> {
         std::iter::once(&mut self.shell.panel).chain(self.screens.list.iter_mut().filter_map(|s| s.desk.as_mut().map(|d| &mut d.panel)))
     }
 

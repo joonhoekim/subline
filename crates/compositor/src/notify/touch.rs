@@ -257,6 +257,21 @@ impl Subline {
         }
     }
 
+    /// The wheel scrolls the list within its ends, unless a finger has it.
+    pub fn notes_panel_scroll(&mut self, pos: Point<f64, Logical>, dy: f64) -> bool {
+        let now = Instant::now();
+        let Some((_, layout)) = self.notes_panel_now(now) else { return false };
+        let held = self.shell.panel.notes.touch.as_ref().is_some_and(|t| !t.banner);
+        if held || dy == 0.0 || layout.scroll_max <= 0.0 || !layout.list.to_f64().contains(pos) {
+            return false;
+        }
+        let omega = self.recognizer.config.spring_omega;
+        let scroll = &mut self.shell.panel.notes.scroll;
+        let target = (scroll.target + dy).clamp(0.0, layout.scroll_max);
+        scroll.go(target, 0.0, now, omega);
+        true
+    }
+
     pub fn notes_panel_cancel(&mut self) {
         let now = Instant::now();
         if let Some((_, layout)) = self.notes_panel_now(now) {

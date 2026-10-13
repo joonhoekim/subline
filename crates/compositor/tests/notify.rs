@@ -178,6 +178,27 @@ fn a_long_list_scrolls_inside_the_panel() {
 }
 
 #[test]
+fn the_wheel_scrolls_the_panel() {
+    let bus = Bus::start();
+    let compositor = start(&bus);
+    let ids: Vec<u32> = (0..20).map(|i| bus.notify_as(&format!("App{i}"), 0, &format!("Note {i}"), "body", "[]")).collect();
+    wait_for("listed", || (compositor.state().notification_list.len() == 20).then_some(()));
+    compositor.action(Action::Notifications);
+    compositor.wait_still();
+
+    // Over the middle of the list, turned well past its end: it stops there, and the oldest is
+    // the last card, at the panel's bottom.
+    let [x, y] = compositor.outputs().pointer;
+    compositor.pointer_by(476.0 - x, 760.0 - y);
+    compositor.send(Request::PointerAxis { dx: 0.0, dy: 5000.0 });
+    compositor.wait_still();
+    assert!(compositor.state().notifications, "the wheel does not move the panel");
+    compositor.replay_finger(&[(0, 0.5, 0.965), (30_000, 0.5, 0.965)]);
+    wait_for("the oldest tapped away", || (compositor.state().notification_list.len() == 19).then_some(()));
+    assert!(compositor.state().notification_list.iter().all(|n| n.id != ids[0]));
+}
+
+#[test]
 fn the_strip_counts_them_and_a_tap_on_the_count_opens_the_panel() {
     let bus = Bus::start();
     let compositor = start(&bus);

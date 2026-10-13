@@ -4,7 +4,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::{ipc::ipc_window, motion::Slide, shell::PanelKind, state::Subline};
+use crate::{ipc::ipc_window, motion::Slide, panel::PanelKind, state::Subline};
 use super::*;
 
 pub(super) const REVEAL_SETTLED: f64 = 0.002;

@@ -7,18 +7,18 @@ use smithay::{
 use subline_config::Value;
 
 use crate::theme::LONG_PRESS;
-use crate::{shell::PanelKind, state::Subline, system::SystemCommand};
+use crate::{panel::PanelKind, state::Subline, system::SystemCommand};
 use super::*;
 
 impl Subline {
     pub(super) fn cc_hit(&mut self, pos: Point<f64, Logical>) -> Option<Hit> {
-        let panel = self.control_center_rect()?;
+        let panel = self.page_rect(crate::panel::PageId::ControlCenter)?;
         let layout = self.cc_layout(panel.loc, panel.size.w);
         layout.hits.iter().find(|(r, _)| r.to_f64().contains(pos)).map(|(_, h)| *h)
     }
 
     pub(super) fn slider_value(&mut self, index: usize, x: f64) -> Option<f64> {
-        let panel = self.control_center_rect()?;
+        let panel = self.page_rect(crate::panel::PageId::ControlCenter)?;
         let (_, track) = *self.cc_layout(panel.loc, panel.size.w).sliders.get(index)?;
         Some(((x - track.loc.x as f64) / track.size.w as f64).clamp(0.0, 1.0))
     }

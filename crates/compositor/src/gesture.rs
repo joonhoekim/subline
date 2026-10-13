@@ -496,8 +496,7 @@ impl Subline {
 
         self.home.tick(now);
         self.launch_tick(now);
-        self.notes_tick(now);
-        self.cc_tick();
+        self.pages_tick(now);
         if moving || osk {
             self.reposition();
         }

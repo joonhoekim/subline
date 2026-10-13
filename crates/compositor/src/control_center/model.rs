@@ -5,7 +5,7 @@ use subline_config::Value;
 
 use crate::{
     motion::Slide,
-    shell::PanelKind,
+    panel::PanelKind,
     state::Subline,
     system::{System, SystemCommand, SystemLink, duration_words},
 };

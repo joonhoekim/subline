@@ -48,6 +48,8 @@ pub enum Request {
     PointerMotion { dx: f64, dy: f64 },
     /// The left button pressed or let go, as a mouse does.
     PointerButton { pressed: bool },
+    /// The wheel turned by this much where the pointer is, logical pixels (down and right positive).
+    PointerAxis { dx: f64, dy: f64 },
     /// One of the device's own buttons (evdev `code`: volume up 115, down 114, mute 113) pressed
     /// and let go, as the hardware does.
     DeviceKey { code: u32 },

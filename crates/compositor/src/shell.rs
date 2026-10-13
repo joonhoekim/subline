@@ -4,7 +4,7 @@ use subline_gesture::EdgeOutcome;
 use subline_ipc::{Action, View};
 
 use crate::{
-    motion::Slide,
+    panel::{Panel, PanelKind},
     state::Subline,
 };
 
@@ -31,77 +31,6 @@ impl Default for Shell {
             panel: Panel::default(),
             top_zone: None,
         }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PanelKind {
-    ControlCenter,
-    Notifications,
-}
-
-/// `reveal` 0 is tucked under the strip, 1 fully out. A display's own, with what its pages show.
-pub struct Panel {
-    pub kind: Option<PanelKind>,
-    /// A finger on the open panel: slot, where it landed, the reveal then, and whether it moved.
-    pub slot: Option<(u32, smithay::utils::Point<f64, smithay::utils::Logical>, f64, bool)>,
-    reveal: Slide,
-    pub notes: crate::notify::NotesView,
-    pub cc: crate::control_center::CcView,
-}
-
-impl std::fmt::Debug for Panel {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Panel").field("kind", &self.kind).field("slot", &self.slot).field("reveal", &self.reveal).finish_non_exhaustive()
-    }
-}
-
-impl Default for Panel {
-    fn default() -> Self {
-        Self { kind: None, slot: None, reveal: Slide::at(0.0), notes: Default::default(), cc: Default::default() }
-    }
-}
-
-impl Panel {
-    pub fn reveal(&self, now: Instant) -> f64 {
-        self.reveal.value(now).max(0.0)
-    }
-
-    pub fn is_open(&self, kind: PanelKind) -> bool {
-        self.kind == Some(kind) && self.reveal.target == 1.0
-    }
-
-    /// Shown at all, open or on its way.
-    pub fn shown(&self, kind: PanelKind) -> bool {
-        self.kind == Some(kind)
-    }
-
-    pub fn is_moving(&self) -> bool {
-        self.reveal.motion.is_moving()
-    }
-
-    pub fn drag(&mut self, kind: PanelKind, reveal: f64) {
-        if self.kind != Some(kind) {
-            self.reveal = Slide::at(0.0);
-        }
-        self.kind = Some(kind);
-        self.reveal.hold(reveal);
-    }
-
-    pub fn settle(&mut self, kind: PanelKind, open: bool, now: Instant, omega: f64) {
-        if self.kind != Some(kind) {
-            self.reveal = Slide::at(0.0);
-        }
-        self.kind = Some(kind);
-        self.reveal.go(if open { 1.0 } else { 0.0 }, 0.0, now, omega);
-    }
-
-    pub fn tick(&mut self, now: Instant) -> bool {
-        let moving = !self.reveal.settled(now, crate::motion::SETTLED);
-        if !moving && self.reveal.target == 0.0 {
-            self.kind = None;
-        }
-        moving
     }
 }
 

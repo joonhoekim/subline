@@ -271,6 +271,18 @@ impl Subline {
                 self.pointer_button(0x110, state, time);
                 Ok(Response::Handled)
             }
+            Request::PointerAxis { dx, dy } => {
+                use smithay::backend::input::{Axis, AxisSource};
+                let time = smithay::backend::input::InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
+                let mut frame = smithay::input::pointer::AxisFrame::new(time).source(AxisSource::Wheel);
+                for (axis, amount) in [(Axis::Horizontal, dx), (Axis::Vertical, dy)] {
+                    if amount != 0.0 {
+                        frame = frame.value(axis, amount);
+                    }
+                }
+                self.pointer_axis(frame, (dx, dy).into());
+                Ok(Response::Handled)
+            }
             Request::DeviceKey { code } => {
                 if !self.device_key(code, true) {
                     return Err(format!("{code} is no device button"));
@@ -323,8 +335,8 @@ impl Subline {
             whole: self.shell.whole,
             dock: self.shell.dock,
             dock_fade: (self.dock_fade(std::time::Instant::now()) * 1000.0).round() as u32,
-            control_center: self.shell.panel.is_open(crate::shell::PanelKind::ControlCenter),
-            notifications: self.shell.panel.is_open(crate::shell::PanelKind::Notifications),
+            control_center: self.shell.panel.is_open(crate::panel::PanelKind::ControlCenter),
+            notifications: self.shell.panel.is_open(crate::panel::PanelKind::Notifications),
             osk: self.osk.is_up(),
             notification_list,
             banner,
