@@ -1007,6 +1007,34 @@ mod tests {
         assert_eq!(guess_scale(2560, 0), 1.0, "no size known");
     }
 
+    fn display(name: &str, desk: Box<Desk>) -> Display {
+        let properties = smithay::output::PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: smithay::output::Subpixel::Unknown,
+            make: String::new(),
+            model: String::new(),
+            serial_number: String::new(),
+        };
+        Display { output: Output::new(name.into(), properties), builtin: false, slot: 0, global: None, place: None, grid: 0, desk }
+    }
+
+    #[test]
+    fn the_shell_at_hand_is_the_named_displays() {
+        let mut displays = Displays::default();
+        displays.desk_mut().shell.dock = true;
+        assert_eq!(displays.desks().count(), 1, "with no display, the spare shell");
+        let first = display("A", std::mem::take(&mut displays.spare));
+        displays.at = Some(first.output.clone());
+        displays.list.push(first);
+        displays.list.push(display("B", Box::default()));
+        assert!(displays.desk().shell.dock, "the first display took the spare shell");
+        assert_eq!(displays.desks().count(), 2, "the spare is not one of them while there are displays");
+        displays.at = Some(displays.list[1].output.clone());
+        assert!(!displays.desk().shell.dock);
+        displays.desk_mut().shell.dock = true;
+        assert!(displays.list[1].desk.shell.dock, "nothing is swapped: the shell stays with its display");
+    }
+
     #[test]
     fn clamps_to_the_nearest_display() {
         let rects = [Rectangle::new((0, 0).into(), (100, 60).into()), Rectangle::new((100, 0).into(), (200, 120).into())];
