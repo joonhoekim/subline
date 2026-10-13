@@ -476,7 +476,7 @@ impl Subline {
         self.session_changed();
         for output in moved {
             if let Some(i) = self.screens.list.iter().position(|s| s.output == output) {
-                self.with_screen(i, |s| s.workspace_moved());
+                self.with_screen(i, |s| s.home_gives_way());
             }
         }
     }
@@ -632,7 +632,7 @@ fn slid(p: &crate::ribbon::Placement, offset: Point<i32, Logical>) -> Point<i32,
     Point::from((if p.scrolls { offset.x } else { 0 }, offset.y))
 }
 
-fn parent_of(window: &Window) -> Option<WlSurface> {
+pub fn parent_of(window: &Window) -> Option<WlSurface> {
     window.toplevel().and_then(|t| t.parent())
 }
 

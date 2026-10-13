@@ -207,8 +207,9 @@ impl Subline {
         }
     }
 
-    /// With kept workspaces home is the current one's: going to one with windows leaves it.
-    pub fn workspace_moved(&mut self) {
+    /// Home shown over an empty cell gives way to the ribbon once the cell at hand has windows:
+    /// after going to another workspace or grid, or windows coming to it.
+    pub fn home_gives_way(&mut self) {
         if self.shell.view == View::Home && !self.ribbon.active_is_empty() {
             self.shell.view = View::Ribbon;
         }
