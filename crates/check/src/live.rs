@@ -348,7 +348,7 @@ impl Live {
             self.shot_n += 1;
             let name = format!("{:03}-{label}-{}.png", self.shot_n, o.name);
             let path = self.out.join(&name);
-            if self.send(&Request::Screenshot { path: path.clone(), output: Some(o.name.clone()) }).is_ok() {
+            if self.send(&Request::Screenshot { path: path.clone(), output: Some(o.name.clone()), shown: false }).is_ok() {
                 self.shots.push(name);
             }
         }
@@ -491,7 +491,7 @@ impl Live {
         let mut done = Vec::new();
         for o in outputs.iter().filter(|o| o.enabled) {
             let path = self.out.join(format!("quiet-{}.png", o.name));
-            self.send(&Request::Screenshot { path: path.clone(), output: Some(o.name.clone()) })?;
+            self.send(&Request::Screenshot { path: path.clone(), output: Some(o.name.clone()), shown: false })?;
             let image = load_png(&path)?;
             let (w, h) = (image.w as i32, image.h as i32);
             let turned = o.transform.ends_with("90") || o.transform.ends_with("270");
@@ -521,7 +521,7 @@ impl Live {
             }
             // Taken anew right after, so the two are as close in time as can be.
             let ours = self.out.join(format!("ipc-{}.png", o.name));
-            self.send(&Request::Screenshot { path: ours.clone(), output: Some(o.name.clone()) })?;
+            self.send(&Request::Screenshot { path: ours.clone(), output: Some(o.name.clone()), shown: false })?;
             let (a, b) = (load_png(&path)?, load_png(&ours)?);
             if (a.w, a.h) != (b.w, b.h) {
                 return Err(format!("{}: grim {}x{}, subline {}x{}", o.name, a.w, a.h, b.w, b.h));

@@ -228,7 +228,8 @@ impl State {
     }
 }
 
-/// A display's picture, drawn on the CPU so the drawing path is tested too.
+/// A display's picture, drawn on the CPU so the drawing path is tested too, in the display's
+/// own pixels and turned as its transform says.
 pub struct Canvas {
     size: Size<i32, Physical>,
     renderer: PixmanRenderer,
@@ -243,7 +244,7 @@ impl Canvas {
             size,
             renderer: PixmanRenderer::new().ok()?,
             image: Image::new(FormatCode::A8R8G8B8, size.w as usize, size.h as usize, true).ok()?,
-            damage: OutputDamageTracker::new(size, output.current_scale().fractional_scale(), Transform::Normal),
+            damage: OutputDamageTracker::from_output(output),
         })
     }
 

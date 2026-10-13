@@ -807,8 +807,11 @@ fn table(summary: &BTreeMap<String, BTreeMap<String, Value>>, baseline: Option<&
             };
             print!(" {:>8}{mark}", format!("{now:.2}"));
         }
+        // Counts of a few frames swing by whole numbers; the spread is of the measured ones.
         let widest = GATES
             .iter()
+            .filter(|g| g.0.ends_with("_ms") || g.0.ends_with("_mb"))
+            .filter(|g| !g.0.contains("_p") || get("frames", "median").is_some_and(|f| f >= MIN_FRAMES))
             .filter_map(|g| Some((get(g.0, "max")? - get(g.0, "min")?) / get(g.0, "median").filter(|m| *m > 0.05)?))
             .fold(0.0, f64::max);
         println!(" {:>6.0}%", widest * 100.0);
