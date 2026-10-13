@@ -33,6 +33,8 @@ const POINTER_SLOT: u32 = u32::MAX;
 pub struct Keys {
     /// Pressed keys the shell took, whose release must not reach an app.
     pub suppressed: Vec<u32>,
+    /// Pressed keys the input method's grab took, whose release goes there too.
+    pub grabbed: Vec<u32>,
     /// A key the shell itself takes (a shell field, Hangul composition), repeated while held;
     /// apps repeat their own keys.
     pub repeat: Option<KeyRepeat>,
@@ -42,8 +44,30 @@ pub struct Keys {
 
 impl Default for Keys {
     fn default() -> Self {
-        Self { suppressed: Vec::new(), repeat: None, mod_key: ModKey::Super, bindings: crate::action::bindings("default", &[]).0 }
+        Self { suppressed: Vec::new(), grabbed: Vec::new(), repeat: None, mod_key: ModKey::Super, bindings: crate::action::bindings("default", &[]).0 }
     }
+}
+
+impl Keys {
+    /// The grab went away with keys held in it: their releases reach no one.
+    pub fn grab_lost(&mut self) {
+        self.suppressed.append(&mut self.grabbed);
+    }
+}
+
+/// Who takes the keys no shortcut took, decided for each key in one place (`text_owner`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextOwner {
+    /// A shell field (home search, the greeter's password): every key, composed by the built-in
+    /// Hangul automaton, for the input method cannot reach the shell.
+    Field,
+    /// The input-method-v2 client, active and holding the keyboard grab.
+    External,
+    /// The built-in Hangul composition (physical keys by position, and the OSK), into the
+    /// app's text input; keys it does not compose go on to the app.
+    Builtin,
+    /// No one composes: the outside input method owns text input but is not taking keys now.
+    App,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -200,10 +224,27 @@ impl Subline {
         true
     }
 
-    /// Shell shortcuts first, then Hangul composition (physical keys, `compose`), the rest to the app.
+    pub fn text_owner(&self) -> TextOwner {
+        if self.field.is_some() {
+            TextOwner::Field
+        } else if !self.input_method_external() {
+            TextOwner::Builtin
+        } else if self.input_method.grabbing() {
+            TextOwner::External
+        } else {
+            TextOwner::App
+        }
+    }
+
+    /// The one key path. A release goes where its press went. A press: the system's keys (VT
+    /// switch, Ctrl+Alt+Backspace), shortcuts, the open panel, Esc in the overview, then who
+    /// owns text input (`text_owner`): a shell field, a search typed on home, the input method's
+    /// grab, the built-in composition; the rest to the app. `compose` is false for the keys the
+    /// OSK sends, which composes on its own and never starts a search.
     pub fn key_input(&mut self, keycode: Keycode, key_state: KeyState, time: InputTime, compose: bool) {
         let code = keycode.raw();
         let pressed = key_state == KeyState::Pressed;
+        let millis = time.millis();
         let action = self.keyboard().input(
             self,
             keycode,
@@ -215,6 +256,11 @@ impl Subline {
                 if !pressed {
                     if state.keys.repeat.is_some_and(|r| r.code == code) {
                         state.keys.repeat = None;
+                    }
+                    if let Some(i) = state.keys.grabbed.iter().position(|&k| k == code) {
+                        state.keys.grabbed.swap_remove(i);
+                        state.input_method_key(code, false, mods, millis);
+                        return FilterResult::Intercept(None);
                     }
                     let Some(i) = state.keys.suppressed.iter().position(|&k| k == code) else {
                         return FilterResult::Forward;
@@ -253,24 +299,23 @@ impl Subline {
                         state.keys.suppressed.push(code);
                         FilterResult::Intercept(Some(Bound::OverviewBack))
                     }
-                    None if compose && pressed && state.home_type_to_search(code.saturating_sub(8), mods, sym) => {
-                        state.field_key(code.saturating_sub(8), mods, sym);
+                    None => {
+                        let evdev = code.saturating_sub(8);
+                        let owner = state.text_owner();
+                        let field = owner == TextOwner::Field || (compose && state.home_type_to_search(evdev, mods, sym));
+                        if field {
+                            state.field_key(evdev, mods, sym);
+                        } else if owner == TextOwner::External {
+                            state.input_method_key(code, true, mods, millis);
+                            state.keys.grabbed.push(code);
+                            return FilterResult::Intercept(None);
+                        } else if !(owner == TextOwner::Builtin && compose && state.compose_key(evdev, mods, sym)) {
+                            return FilterResult::Forward;
+                        }
                         state.keys.suppressed.push(code);
                         state.key_repeat_start(code, mods, sym);
                         FilterResult::Intercept(None)
                     }
-                    None if state.field.is_some() => {
-                        state.field_key(code.saturating_sub(8), mods, sym);
-                        state.keys.suppressed.push(code);
-                        state.key_repeat_start(code, mods, sym);
-                        FilterResult::Intercept(None)
-                    }
-                    None if compose && state.compose_key(code.saturating_sub(8), mods, keysym.modified_sym()) => {
-                        state.keys.suppressed.push(code);
-                        state.key_repeat_start(code, mods, sym);
-                        FilterResult::Intercept(None)
-                    }
-                    None => FilterResult::Forward,
                 }
             },
         );

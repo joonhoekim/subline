@@ -127,9 +127,10 @@ pub static PAGES: &[Page] = &[
         id: "keyboard",
         title: "키보드",
         icon: "input-keyboard-symbolic",
-        words: "키 반복",
+        words: "키 반복 입력기 fcitx5 한글",
         groups: &[
             Group { title: "화상 키보드", keys: &["keyboard.follow_physical", "keyboard.auto_show", "keyboard.preview", "keyboard.long_press"] },
+            Group { title: "입력기", keys: &["keyboard.input_method"] },
             Group { title: "키 반복", keys: &["keyboard.repeat_delay_ms", "keyboard.repeat_rate"] },
             Group { title: "마우스·터치패드", keys: &["pointer.speed", "pointer.natural_scroll", "touchpad.tap"] },
         ],

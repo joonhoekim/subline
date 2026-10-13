@@ -39,6 +39,8 @@ const EDGE_GAP: i32 = 6;
 /// Space kept between the cursor and the keyboard when the ribbon shifts up.
 const MARGIN: i32 = 12;
 const FONT: f32 = 20.0;
+/// 한/영, sent to an outside input method.
+const KEY_HANGEUL: u32 = 122;
 /// Words on keys (Ctrl, Tab, 한/영) are set smaller than the characters.
 const WORD_FONT: f32 = 14.0;
 /// Arrows and symbols like ⌫ ⏎ ⇧ are drawn small by the font; they get more room.
@@ -184,6 +186,11 @@ impl Subline {
         Some((form, rect))
     }
 
+    /// The top of the keyboard as it stands when up, on its display.
+    pub fn osk_top(&self) -> Option<i32> {
+        self.osk_form().map(|(_, r)| r.loc.y)
+    }
+
     fn osk_keys(&self, form: Form, rect: Rectangle<i32, Logical>) -> Vec<Key> {
         layout(form, self.osk.board.shown_layer(), (rect.size.w as f64, rect.size.h as f64))
     }
@@ -253,6 +260,7 @@ impl Subline {
         if !now {
             self.osk.automaton = Automaton::new();
         }
+        self.input_method_sync();
         self.osk_aim();
         self.relayout();
     }
@@ -263,6 +271,7 @@ impl Subline {
             self.compose_flush();
         }
         self.text_inputs.set_focus(surface);
+        self.input_method_sync();
         self.osk_aim();
     }
 
@@ -575,7 +584,9 @@ impl Subline {
     }
 
     fn osk_press(&mut self, action: Action) {
-        let typing = self.typing();
+        // The outside input method composes from keys: characters go to it as their keys.
+        let external = self.text_owner() == crate::input::TextOwner::External;
+        let typing = self.typing() && !external;
         let composing = self.composing();
         let osk = &mut self.osk;
         let (mut commit, mut preedit) = (String::new(), None);
@@ -623,12 +634,18 @@ impl Subline {
                 preedit = Some(String::new());
                 let hangul = !osk.board.hangul;
                 osk.board.set_hangul(hangul);
+                if external {
+                    key = Some((KEY_HANGEUL, false));
+                }
             }
         }
         if matches!(action, Action::Char(_)) {
             osk.board.shift_spent();
         }
-        if let Some(preedit) = preedit {
+        // Clearing a preedit the built-in composition never set would clear the input method's.
+        if let Some(preedit) = preedit
+            && !(external && commit.is_empty() && preedit.is_empty())
+        {
             self.type_text(&commit, &preedit);
         }
         if let Some((code, shift)) = key {

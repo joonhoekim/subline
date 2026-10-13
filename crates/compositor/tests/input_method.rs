@@ -1,0 +1,128 @@
+//! An outside input method (input-method-v2, as fcitx5) composing for an app's text input
+//! (text-input-v3): who owns text input, its keyboard grab, its popup, the virtual keyboard.
+
+mod common;
+
+use std::sync::atomic::Ordering;
+
+use common::{Compositor, client::TestWindow, input_method::InputMethod, wait_for};
+use subline_ipc::Request;
+
+const G: u32 = 34;
+const A: u32 = 30;
+const D: u32 = 32;
+const SUPER: u32 = 125;
+
+fn key(compositor: &Compositor, code: u32, pressed: bool) {
+    compositor.send(Request::Key { code, pressed });
+}
+
+fn tap(compositor: &Compositor, code: u32) {
+    key(compositor, code, true);
+    key(compositor, code, false);
+}
+
+fn typing(config: &str) -> (Compositor, TestWindow) {
+    let compositor = Compositor::start_configured("1280x800", 0, config);
+    let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
+    wait_for("text input entered", || w.text.entered.load(Ordering::Relaxed).then_some(()));
+    compositor.wait_still();
+    (compositor, w)
+}
+
+fn active(compositor: &Compositor) -> InputMethod {
+    let im = InputMethod::connect(&compositor.wayland);
+    wait_for("input method activated", || im.log.active.load(Ordering::Relaxed).then_some(()));
+    wait_for("the grab's keymap", || im.log.keymap.load(Ordering::Relaxed).then_some(()));
+    im
+}
+
+#[test]
+fn the_input_method_takes_the_keys_and_composes_for_the_app() {
+    let (compositor, w) = typing("version = 1\n");
+    let im = active(&compositor);
+
+    tap(&compositor, G);
+    wait_for("g in the grab", || (*im.log.keys.lock().unwrap() == [(G, true), (G, false)]).then_some(()));
+    assert!(w.text.keys.lock().unwrap().is_empty(), "the app heard no key");
+    assert_eq!(*w.text.preedit.lock().unwrap(), "", "the built-in composition stayed out");
+
+    im.text(None, Some("ㅎ"));
+    wait_for("preedit ㅎ", || (*w.text.preedit.lock().unwrap() == "ㅎ").then_some(()));
+    im.text(Some("한"), None);
+    wait_for("한 committed", || (*w.text.committed.lock().unwrap() == "한").then_some(()));
+    assert_eq!(*w.text.preedit.lock().unwrap(), "");
+
+    // What the input method does not compose it gives back through a virtual keyboard.
+    im.forward(A, true);
+    im.forward(A, false);
+    wait_for("a in the app", || (*w.text.keys.lock().unwrap() == [(A, true), (A, false)]).then_some(()));
+}
+
+#[test]
+fn shortcuts_come_before_the_grab() {
+    let (compositor, _w) = typing("version = 1\n");
+    let im = active(&compositor);
+    for code in [SUPER, D] {
+        key(&compositor, code, true);
+    }
+    for code in [D, SUPER] {
+        key(&compositor, code, false);
+    }
+    tap(&compositor, G);
+    wait_for("g in the grab", || im.log.keys.lock().unwrap().contains(&(G, false)).then_some(()));
+    let keys = im.log.keys.lock().unwrap().clone();
+    assert!(!keys.iter().any(|&(k, _)| k == D), "the shortcut's key stayed with the shell: {keys:?}");
+    assert!(keys.contains(&(SUPER, true)) && keys.contains(&(SUPER, false)), "modifiers alone go to the grab: {keys:?}");
+}
+
+#[test]
+fn the_popup_stands_by_the_text_cursor() {
+    let (compositor, _w) = typing("version = 1\n");
+    let im = active(&compositor);
+    im.popup(40, 20, 0xffff0000);
+    let rect = wait_for("the text cursor told", || *im.log.rectangle.lock().unwrap());
+    // The app sets no cursor rectangle: the popup stands under the surface's corner.
+    assert_eq!(rect, (0, 0, 0, 0));
+    wait_for("the popup drawn", || {
+        let shot = compositor.screenshot();
+        (0..shot.height).step_by(2).any(|y| (0..shot.width).step_by(2).any(|x| shot.pixel((x, y)) == [255, 0, 0])).then_some(())
+    });
+}
+
+#[test]
+fn builtin_leaves_the_input_method_unavailable() {
+    let (compositor, w) = typing("version = 1\n[keyboard]\ninput_method = \"builtin\"\n");
+    let im = InputMethod::connect(&compositor.wayland);
+    wait_for("unavailable", || im.log.unavailable.load(Ordering::Relaxed).then_some(()));
+    tap(&compositor, G);
+    wait_for("ㅎ composed by subline", || (*w.text.preedit.lock().unwrap() == "ㅎ").then_some(()));
+    assert!(!im.log.active.load(Ordering::Relaxed));
+    assert!(im.log.keys.lock().unwrap().is_empty());
+}
+
+#[test]
+fn the_built_in_composition_comes_back_when_the_input_method_goes() {
+    let (compositor, w) = typing("version = 1\n");
+    let im = active(&compositor);
+    drop(im);
+    // The grab is gone once the key composes again.
+    wait_for("ㅎ composed by subline", || {
+        tap(&compositor, G);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        w.text.preedit.lock().unwrap().starts_with('ㅎ').then_some(())
+    });
+}
+
+#[test]
+fn the_osk_types_keys_into_the_input_method() {
+    let compositor = Compositor::start_rotated("952x1520", 0);
+    let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
+    wait_for("text input entered", || w.text.entered.load(Ordering::Relaxed).then_some(()));
+    let im = active(&compositor);
+    wait_for("keyboard up", || compositor.state().osk.then_some(()));
+    compositor.wait_still();
+    compositor.tap(common::keys::letter('g'));
+    wait_for("g in the grab", || im.log.keys.lock().unwrap().contains(&(G, false)).then_some(()));
+    assert_eq!(*w.text.preedit.lock().unwrap(), "", "the OSK left composing to the input method");
+}
