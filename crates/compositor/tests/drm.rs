@@ -226,7 +226,7 @@ impl Drm {
     fn screenshot(&self, output: &str) -> Shot {
         static N: AtomicU32 = AtomicU32::new(0);
         let path = self.dir.join(format!("shot-{}.png", N.fetch_add(1, Ordering::Relaxed)));
-        self.send(Request::Screenshot { path: path.clone(), output: Some(output.to_owned()) });
+        self.send(Request::Screenshot { path: path.clone(), output: Some(output.to_owned()), shown: false });
         Shot::read(&path)
     }
 
@@ -356,9 +356,9 @@ impl Kms {
     fn read(setup: &Setup) -> Option<Self> {
         let name = setup.card.file_name()?.to_string_lossy().into_owned();
         // debugfs of the device's own DRM driver has files that reboot it when read (msm's DP
-        // test entries): only vkms's state is ever read.
-        let driver = std::fs::read_link(format!("/sys/class/drm/{name}/device/driver")).ok()?;
-        if driver.file_name()? != "vkms" {
+        // test entries): only vkms's state is ever read, a faux device where configfs makes it.
+        let device = std::fs::canonicalize(format!("/sys/class/drm/{name}/device")).ok()?;
+        if !device.starts_with("/sys/devices/faux") {
             return None;
         }
         let minor = name.trim_start_matches("card").to_owned();
@@ -468,7 +468,7 @@ fn save(setup: &Setup, drm: &Drm, output: &str, name: &str) -> Shot {
         fs::create_dir_all(out.join("shots")).unwrap();
         static N: AtomicU32 = AtomicU32::new(0);
         let path = out.join(format!("shots/{:03}-{name}-{output}.png", N.fetch_add(1, Ordering::Relaxed)));
-        drm.send(Request::Screenshot { path, output: Some(output.to_owned()) });
+        drm.send(Request::Screenshot { path, output: Some(output.to_owned()), shown: false });
     }
     shot
 }
