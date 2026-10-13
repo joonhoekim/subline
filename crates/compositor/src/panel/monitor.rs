@@ -65,7 +65,7 @@ pub(super) fn readings(history: &History<MonitorSample>, battery: Option<Battery
         d.busy.map(Gpu::Busy).or(d.hz.map(|hz| Gpu::Clock(hz, d.max_hz)))
     });
     if let Some(disks) = &s.disks {
-        let sum = |f: fn(&subline_sysinfo::disk::Device) -> Option<f64>| disks.devices.iter().filter_map(f).sum::<f64>();
+        let sum = |f: fn(&subline_sysinfo::disk::Device) -> Option<f64>| disks.devices.iter().filter_map(f).fold(0.0, |a, b| a + b.max(0.0));
         if disks.devices.iter().any(|d| d.read_rate.is_some()) {
             r.disk = Some((sum(|d| d.read_rate), sum(|d| d.write_rate)));
         }
@@ -75,8 +75,8 @@ pub(super) fn readings(history: &History<MonitorSample>, battery: Option<Battery
         let rate = |i: &subline_sysinfo::net::Interface| i.receive_rate.unwrap_or(0.0) + i.send_rate.unwrap_or(0.0);
         let busiest = net.interfaces.iter().filter(|i| i.up).max_by(|a, b| rate(a).total_cmp(&rate(b)));
         if let Some(i) = busiest {
-            let down = net.interfaces.iter().filter_map(|i| i.receive_rate).sum();
-            let up = net.interfaces.iter().filter_map(|i| i.send_rate).sum();
+            let down = net.interfaces.iter().filter_map(|i| i.receive_rate).fold(0.0, |a, b| a + b.max(0.0));
+            let up = net.interfaces.iter().filter_map(|i| i.send_rate).fold(0.0, |a, b| a + b.max(0.0));
             r.network = Some((i.name.clone(), down, up));
         }
     }
@@ -264,7 +264,11 @@ impl Subline {
                     front.extend(label.element(renderer, at, scale, 1.0).map(ShellElement::Memory));
                 }
                 Item::Bar { rect, fraction } => {
-                    front.extend(crate::draw::progress_fill(&mut self.paint, renderer, rect, rect.size.h / 2, ACCENT, fraction, scale, 1.0));
+                    let w = (rect.size.w as f64 * fraction.clamp(0.0, 1.0)).round() as i32;
+                    if w > 0 {
+                        let fill = Size::from((w.max(rect.size.h), rect.size.h));
+                        front.extend(self.paint.rounded(fill, rect.size.h / 2, ACCENT, scale).element(renderer, rect.loc, scale, 1.0).map(ShellElement::Memory));
+                    }
                     back.extend(self.paint.rounded(rect.size, rect.size.h / 2, TRACK, scale).element(renderer, rect.loc, scale, 1.0).map(ShellElement::Memory));
                 }
                 Item::Spark { rect, values } => {

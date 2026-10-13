@@ -585,7 +585,7 @@ impl Subline {
         let Some(kind) = self.shell.panel.kind else { return elements };
         let (Some(panel), Some(content)) = (self.panel_rect(kind), self.content_rect(kind)) else { return elements };
         let tabs = self.panel_tabs(kind);
-        let pos = self.shell.panel.slide.value(self.frame);
+        let pos = if tabs.len() > 1 { self.shell.panel.slide.value(self.frame) } else { 0.0 };
         let at = tabs.iter().position(|t| *t == self.shell.panel.page_of(kind)).unwrap_or(0);
         if (pos - at as f64).abs() < crate::motion::SETTLED {
             elements.extend(self.page_elements(tabs[at], renderer, scale, content));
