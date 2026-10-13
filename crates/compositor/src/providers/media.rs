@@ -146,13 +146,8 @@ pub struct Media {
 
 impl Media {
     /// The one shown and commanded: the most recently started of those playing, else of those
-    /// paused; stopped players are left out.
-    pub fn active(&self) -> Option<&Player> {
-        self.active_with(None)
-    }
-
-    /// `chosen` (a player, and when it was chosen) is active instead while it is not stopped and
-    /// no other player has started playing since.
+    /// paused; stopped players are left out. `chosen` (a player, and when it was chosen) is
+    /// active instead while it is not stopped and no other player has started playing since.
     pub fn active_with(&self, chosen: Option<(&str, Instant)>) -> Option<&Player> {
         let shown = || self.players.iter().filter(|p| p.status != Status::Stopped);
         if let Some((name, at)) = chosen
@@ -449,21 +444,21 @@ mod tests {
         let now = Instant::now();
         let at = |s| now + Duration::from_secs(s);
         let mut media = Media::default();
-        assert!(media.active().is_none());
+        assert!(media.active_with(None).is_none());
         media.added("org.mpris.MediaPlayer2.a", ":1.1", now);
         media.added("org.mpris.MediaPlayer2.b", ":1.2", now);
-        assert!(media.active().is_none(), "stopped players are not shown");
+        assert!(media.active_with(None).is_none(), "stopped players are not shown");
         media.changed(":1.1", playing(Status::Playing), at(1));
         media.changed(":1.2", playing(Status::Paused), at(1));
-        assert_eq!(media.active().unwrap().player, "org.mpris.MediaPlayer2.a");
+        assert_eq!(media.active_with(None).unwrap().player, "org.mpris.MediaPlayer2.a");
         media.changed(":1.2", playing(Status::Playing), at(2));
-        assert_eq!(media.active().unwrap().player, "org.mpris.MediaPlayer2.b", "started later");
+        assert_eq!(media.active_with(None).unwrap().player, "org.mpris.MediaPlayer2.b", "started later");
         media.changed(":1.2", playing(Status::Paused), at(3));
-        assert_eq!(media.active().unwrap().player, "org.mpris.MediaPlayer2.a", "playing beats paused");
+        assert_eq!(media.active_with(None).unwrap().player, "org.mpris.MediaPlayer2.a", "playing beats paused");
         media.changed(":1.1", playing(Status::Paused), at(4));
-        assert_eq!(media.active().unwrap().player, "org.mpris.MediaPlayer2.b", "of the paused, the last to play");
+        assert_eq!(media.active_with(None).unwrap().player, "org.mpris.MediaPlayer2.b", "of the paused, the last to play");
         media.removed("org.mpris.MediaPlayer2.b");
-        assert_eq!(media.active().unwrap().player, "org.mpris.MediaPlayer2.a");
+        assert_eq!(media.active_with(None).unwrap().player, "org.mpris.MediaPlayer2.a");
         assert!(media.changed(":1.9", playing(Status::Playing), at(5)).is_none(), "an unknown sender");
     }
 

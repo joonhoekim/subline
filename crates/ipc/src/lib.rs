@@ -53,6 +53,8 @@ pub enum Request {
     /// One of the device's own buttons (evdev `code`: volume up 115, down 114, mute 113) pressed
     /// and let go, as the hardware does.
     DeviceKey { code: u32 },
+    /// A keyboard key (evdev `code`) pressed or let go, as a physical keyboard sends it.
+    Key { code: u32, pressed: bool },
 }
 
 /// Frame timing: recording costs nothing until `on`.
@@ -302,6 +304,16 @@ pub struct ShellState {
     /// Each display, the main one first, with the grid it shows.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub displays: Vec<DisplayGrid>,
+    /// The notifications panel's tab on the focused display, kept while it is closed:
+    /// "notifications", "monitor" or "media".
+    #[serde(default)]
+    pub panel_tab: String,
+    /// On how many displays the system tab is in sight (and so the monitor is read).
+    #[serde(default)]
+    pub monitor_watchers: usize,
+    /// The media player shown and commanded, by its bus name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media_player: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

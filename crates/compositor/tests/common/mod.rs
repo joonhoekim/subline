@@ -1,7 +1,10 @@
 #![allow(dead_code)]
 
+pub mod bus;
 pub mod client;
 pub mod keys;
+
+pub use bus::Bus;
 
 use std::{
     fs,

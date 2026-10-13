@@ -10,7 +10,7 @@ use std::{
 use smithay::reexports::calloop::{LoopHandle, channel};
 use zbus::zvariant::OwnedValue;
 
-use crate::{motion::Slide, panel::PanelKind, state::Subline};
+use crate::{motion::Slide, panel::PageId, state::Subline};
 use super::*;
 
 pub(super) const PATH: &str = "/org/freedesktop/Notifications";
@@ -123,7 +123,7 @@ impl Subline {
                 tracing::debug!(id, app = note.app, summary = note.summary, "notification");
                 let wake = note.expires;
                 self.notes.list.retain(|n| n.id != id);
-                let show = (!self.notes.quiet || note.critical) && !self.shell.panel.shown(PanelKind::Notifications);
+                let show = (!self.notes.quiet || note.critical) && !self.shell.panel.showing(PageId::Notifications);
                 let critical = note.critical;
                 self.notes.list.insert(0, note);
                 for gone in self.notes.list.split_off(KEPT.min(self.notes.list.len())) {

@@ -6,27 +6,10 @@ use std::{
     process::{Child, Command, Stdio},
 };
 
-use common::{Compositor, wait_for};
+use common::{Bus, Compositor, wait_for};
 use subline_ipc::{Action, Request};
 
-/// A session bus of the test's own, so the desktop's notification server is left alone.
-struct Bus {
-    daemon: Child,
-    address: String,
-}
-
 impl Bus {
-    fn start() -> Self {
-        let mut daemon = Command::new("dbus-daemon")
-            .args(["--session", "--nofork", "--print-address=1"])
-            .stdout(Stdio::piped())
-            .spawn()
-            .expect("dbus-daemon");
-        let mut address = String::new();
-        BufReader::new(daemon.stdout.take().unwrap()).read_line(&mut address).unwrap();
-        Self { daemon, address: address.trim().to_owned() }
-    }
-
     fn gdbus(&self, method: &str, args: &[&str]) -> Option<String> {
         let out = Command::new("gdbus")
             .args(["call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications"])
@@ -55,13 +38,6 @@ impl Bus {
             .stdout(Stdio::piped())
             .spawn()
             .unwrap()
-    }
-}
-
-impl Drop for Bus {
-    fn drop(&mut self) {
-        let _ = self.daemon.kill();
-        let _ = self.daemon.wait();
     }
 }
 
