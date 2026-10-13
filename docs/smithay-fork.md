@@ -27,3 +27,4 @@ subline은 [joonhoekim/smithay](https://github.com/joonhoekim/smithay)의 `subli
 | 커밋 | 내용 | 왜 | upstream |
 | --- | --- | --- | --- |
 | `7784779a` | `DmabufState::create_global_with_filter_and_default_feedback_and_version`: feedback이 있는 linux-dmabuf global을 v6 아래(v4·v5)로 광고 | smithay는 feedback이 있으면 v6을 무조건 광고한다. GTK 4.18은 v6을 bind하고 v6에서 빠진 `main_device`를 기다리다 `tranche_done`에서 죽는다. feedback 없는 v3은 Mesa가 GPU를 못 찾아 소프트웨어 GL로 떨어진다 | 미제출 |
+| `92267d33` | `LibinputInputBackend`: `udev_assign_seat`·`resume`이 큐에 쌓은 이벤트를 `before_sleep`에서 꺼내 넘김 | libinput의 fd는 다음 입력에야 읽을 수 있게 된다. 시작할 때 붙어 있던 장치가 첫 터치나 키에야 컴포지터에 왔다(`tests/drm.rs`의 `devices_there_at_start_are_taken`) | 미제출 |

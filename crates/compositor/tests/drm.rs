@@ -863,6 +863,18 @@ fn uinput_touch_and_keys_on_its_seat_reach_it() {
 }
 
 #[test]
+fn devices_there_at_start_are_taken() {
+    with_card("inputs at start", |setup| {
+        let injector = Injector::start(false);
+        let drm = Drm::start(setup);
+        drm.wait_still();
+        let inputs = drm.inputs();
+        assert!(inputs.iter().any(|d| d.name == injector.touch), "{inputs:?}");
+        assert!(inputs.iter().any(|d| d.name == injector.keyboard && d.keyboard), "{inputs:?}");
+    });
+}
+
+#[test]
 fn a_usb_touchscreen_lands_on_the_monitor_it_is_set_to() {
     with_card("usb touch", |setup| {
         plug(setup, 2, true);
