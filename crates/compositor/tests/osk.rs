@@ -408,3 +408,20 @@ fn esc_goes_to_the_app_in_the_overview_by_default() {
     wait_for("Esc to the app", || (*w.text.keys.lock().unwrap() == [(ESC, true), (ESC, false)]).then_some(()));
     assert_eq!(level(&compositor), (View::Overview, true), "still the whole grid");
 }
+
+#[test]
+fn the_keyboard_is_drawn_once_and_pressed_keys_go_over_it() {
+    let (compositor, w) = typing_compositor();
+    let bakes = compositor.state().osk_bakes;
+    assert!(bakes > 0);
+    for c in "gk".chars() {
+        compositor.tap(letter(c));
+    }
+    wait_for("preedit 하", || (*w.text.preedit.lock().unwrap() == "하").then_some(()));
+    compositor.wait_still();
+    assert_eq!(compositor.state().osk_bakes, bakes, "typed keys light up over the keyboard as it was drawn");
+
+    compositor.tap(at(SHIFT.0, SHIFT.1));
+    compositor.wait_still();
+    assert!(compositor.state().osk_bakes > bakes, "the shifted layer is drawn anew");
+}
