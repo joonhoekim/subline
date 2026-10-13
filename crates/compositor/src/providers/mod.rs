@@ -396,11 +396,17 @@ impl Providers {
     }
 }
 
+/// Where /sys and /proc are read: SUBLINE_SYSINFO_ROOT, so a test sees a machine that stays as
+/// it is (a tree of its own), or "/".
+pub fn root() -> sysinfo::Root {
+    std::env::var_os("SUBLINE_SYSINFO_ROOT").map_or_else(sysinfo::Root::default, sysinfo::Root::new)
+}
+
 impl Subline {
     /// The sysfs side, which the strip needs from the first frame.
     pub fn providers_start(&mut self, handle: &LoopHandle<'static, crate::state::State>) {
         let tx = updates(handle);
-        let root = sysinfo::Root::default();
+        let root = root();
         for update in [Domain::Battery, Domain::Backlight, Domain::Network].into_iter().filter_map(|d| sampler::read(&root, d)) {
             self.providers.apply(update);
         }

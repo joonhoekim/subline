@@ -8,7 +8,7 @@ use std::{
 };
 
 use smithay::reexports::calloop::channel;
-use subline_sysinfo::{Backlight, Root};
+use subline_sysinfo::Backlight;
 use zbus::{
     blocking::{Connection, Proxy},
     zvariant::{OwnedObjectPath, OwnedValue},
@@ -231,7 +231,7 @@ impl Services {
     fn network(&self) -> Network {
         let nm = self.sys(NM, "/org/freedesktop/NetworkManager", NM);
         let Some(wifi) = nm.as_ref().and_then(|p| p.get_property::<bool>("WirelessEnabled").ok()) else {
-            return Network { wifi_up: super::sampler::wifi_up(&Root::default()), ..Network::default() };
+            return Network { wifi_up: super::sampler::wifi_up(&super::root()), ..Network::default() };
         };
         let conn = self.system.as_ref();
         let active = |path: &OwnedObjectPath| -> Option<Proxy<'_>> { Proxy::new(conn?, NM, path.clone(), "org.freedesktop.NetworkManager.Connection.Active").ok() };
@@ -259,7 +259,7 @@ impl Services {
 /// Through logind, which may set it for the session's user; outside a logind session
 /// (tools/drm.sh) the file itself, if it lets us.
 fn brightness(services: &Services, fraction: f64) -> Result<(), String> {
-    let root = Root::default();
+    let root = super::root();
     // Never fully dark: a black screen with no way to see the slider.
     let (name, value) = Backlight::value_for(&root, fraction.clamp(0.02, 1.0)).ok_or("no backlight")?;
     let proxy = services.sys(LOGIN, "/org/freedesktop/login1/session/auto", "org.freedesktop.login1.Session").ok_or("no system bus")?;

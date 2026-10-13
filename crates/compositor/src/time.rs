@@ -1,7 +1,14 @@
+/// SUBLINE_CLOCK, seconds since the epoch, stops the clock there: the clock and date drawn then
+/// never turn over, so pictures taken a minute apart can be compared.
+fn frozen() -> Option<libc::time_t> {
+    static AT: std::sync::OnceLock<Option<libc::time_t>> = std::sync::OnceLock::new();
+    *AT.get_or_init(|| std::env::var("SUBLINE_CLOCK").ok()?.parse().ok())
+}
+
 fn local_now() -> libc::tm {
     // Safety: localtime_r only writes the tm we pass it.
     unsafe {
-        let now = libc::time(std::ptr::null_mut());
+        let now = frozen().unwrap_or_else(|| libc::time(std::ptr::null_mut()));
         let mut tm = std::mem::zeroed::<libc::tm>();
         libc::localtime_r(&now, &mut tm);
         tm

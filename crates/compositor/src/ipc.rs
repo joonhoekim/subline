@@ -50,8 +50,11 @@ impl IpcServer {
             }
         }
         let path = dir.join(format!("subline.{wayland_socket}.{}.sock", std::process::id()));
-        let _ = std::fs::remove_file(&path);
-        let listener = UnixListener::bind(&path)?;
+        // Bound under another name and renamed once listening: whoever sees the name can connect.
+        let bound = dir.join(format!(".subline.{wayland_socket}.{}.sock", std::process::id()));
+        let _ = std::fs::remove_file(&bound);
+        let listener = UnixListener::bind(&bound)?;
+        std::fs::rename(&bound, &path)?;
         listener.set_nonblocking(true)?;
 
         let client_handle = handle.clone();

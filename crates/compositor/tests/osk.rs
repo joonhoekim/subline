@@ -121,8 +121,7 @@ fn modifiers_arrows_and_numbers_are_on_the_keyboard() {
     compositor.tap(at(0, 3.5));
     chord(&compositor, at(SYMBOLS.0, SYMBOLS.1), &[letter('q'), letter('w')]);
     compositor.tap(letter('q'));
-    wait_for("ㅊ3·… then ㅂ", || (*w.text.committed.lock().unwrap() == "ㅊ3·…").then_some(()));
-    assert_eq!(*w.text.preedit.lock().unwrap(), "ㅂ");
+    wait_for("ㅊ3·… then ㅂ", || (*w.text.committed.lock().unwrap() == "ㅊ3·…" && *w.text.preedit.lock().unwrap() == "ㅂ").then_some(()));
 }
 
 #[test]

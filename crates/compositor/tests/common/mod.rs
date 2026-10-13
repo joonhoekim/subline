@@ -22,11 +22,16 @@ use std::{
 use subline_ipc::{Action, Request, Response, ShellState, Socket};
 
 pub const DYNAMIC: &str = "version = 1\n[workspaces]\nmode = \"dynamic\"\n";
+/// The time every test compositor's clock stays at (2026-10-13 09:41 UTC): pictures taken a
+/// minute apart draw the same clock.
+pub const CLOCK: &str = "1791884460";
 pub const FIXED: &str = "version = 1\n[workspaces]\nmode = \"fixed\"\n";
 
-/// A `subline --headless` process with its own XDG_RUNTIME_DIR. Touch is rotated the way the
-/// traces in traces/ were held: landscape, bottom port up. With SUBLINE_TEST_GPU set it draws on
-/// the GPU's render node where there is one.
+/// A `subline --headless` process with its own XDG_RUNTIME_DIR. Nothing of the machine comes
+/// into what it draws but its icon themes: its clock stays at CLOCK, it reads a /sys and /proc
+/// that never change, and home lists 34 apps without icons (two on the last row, as there were
+/// here). Touch is rotated the way the traces in traces/ were held: landscape, bottom port up.
+/// With SUBLINE_TEST_GPU set it draws on the GPU's render node where there is one.
 pub struct Compositor {
     child: Child,
     dir: PathBuf,
@@ -106,6 +111,44 @@ impl Compositor {
             fs::create_dir_all(dir.join("subline")).unwrap();
             fs::write(dir.join("subline/config.toml"), config).unwrap();
         }
+        let data = dir.join("data");
+        fs::create_dir_all(data.join("applications")).unwrap();
+        for i in 0..34 {
+            fs::write(data.join(format!("applications/app-{i:02}.desktop")), format!("[Desktop Entry]\nType=Application\nName=App {i:02}\nExec=true\n")).unwrap();
+        }
+        // A machine that stays as it is: a battery at 80 % and Wi-Fi up, as the strip has here,
+        // and something for each of the monitor's rows.
+        let machine = dir.join("machine");
+        for (path, text) in [
+            ("proc/stat", "cpu  100 0 100 700 100 0 0 0 0 0\ncpu0 50 0 50 350 50 0 0 0 0 0\ncpu1 50 0 50 350 50 0 0 0 0 0\n"),
+            ("proc/meminfo", "MemTotal: 15498212 kB\nMemFree: 1000 kB\nMemAvailable: 8000000 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n"),
+            ("proc/diskstats", " 259 0 nvme0n1 100 0 2000 10 50 0 4000 20 0 30 30 0 0 0 0 0 0\n"),
+            ("sys/class/hwmon/hwmon0/name", "cpu\n"),
+            ("sys/class/hwmon/hwmon0/temp1_input", "45000\n"),
+            ("sys/class/devfreq/gpu/cur_freq", "300000000\n"),
+            ("sys/class/devfreq/gpu/max_freq", "900000000\n"),
+            ("sys/class/power_supply/BAT0/type", "Battery\n"),
+            ("sys/class/power_supply/BAT0/capacity", "80\n"),
+            ("sys/class/power_supply/BAT0/status", "Discharging\n"),
+            ("sys/class/net/wlan0/operstate", "up\n"),
+            ("proc/net/dev", "Inter-|   Receive\n face |bytes\n wlan0: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n"),
+        ] {
+            fs::create_dir_all(machine.join(path).parent().unwrap()).unwrap();
+            fs::write(machine.join(path), text).unwrap();
+        }
+        // The machine's icon themes (the cursor, symbolic icons) without its apps.
+        let system = std::env::var("XDG_DATA_DIRS").ok().filter(|d| !d.is_empty()).unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+        let mut data_dirs = vec![data.clone()];
+        for (i, share) in system.split(':').enumerate() {
+            let icons = Path::new(share).join("icons");
+            if icons.is_dir() {
+                let shadow = dir.join(format!("share-{i}"));
+                fs::create_dir_all(&shadow).unwrap();
+                std::os::unix::fs::symlink(&icons, shadow.join("icons")).unwrap();
+                data_dirs.push(shadow);
+            }
+        }
+        let data_dirs = std::env::join_paths(data_dirs).unwrap();
         let gpu = Self::on_gpu() && !args.contains(&"--gpu");
         let child = Command::new(env!("CARGO_BIN_EXE_subline"))
             .arg(format!("--headless={size}"))
@@ -116,6 +159,11 @@ impl Compositor {
             .env("XDG_RUNTIME_DIR", &dir)
             .env("XDG_CONFIG_HOME", &dir)
             .env("GSETTINGS_BACKEND", "memory")
+            .env("SUBLINE_CLOCK", CLOCK)
+            .env("TZ", "UTC")
+            .env("SUBLINE_SYSINFO_ROOT", dir.join("machine"))
+            .env("XDG_DATA_HOME", &data)
+            .env("XDG_DATA_DIRS", &data_dirs)
             .envs(envs.iter().copied())
             .env_remove("WAYLAND_DISPLAY")
             .env_remove(subline_ipc::SOCKET_ENV)

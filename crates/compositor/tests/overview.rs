@@ -443,6 +443,8 @@ fn a_close_button_held_fills_only_on_its_own_display() {
     let _other = TestWindow::open(&compositor.wayland, "test.d", 0xff808080);
     wait_for("d", || (compositor.focused_app()? == "test.d").then_some(()));
     compositor.wait_still();
+    _other.caught_up();
+    compositor.wait_still();
     let before = compositor.screenshot_of(Some("headless-2"));
 
     // The touchscreen is the first display's: its first row's close button, as above.
