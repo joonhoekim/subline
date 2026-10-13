@@ -3154,7 +3154,15 @@ dependencies = [
  "serde_json",
  "subline-config",
  "subline-ipc",
+ "subline-sysinfo",
  "zbus",
+]
+
+[[package]]
+name = "subline-sysinfo"
+version = "0.1.0"
+dependencies = [
+ "libc",
 ]
 
 [[package]]
