@@ -163,11 +163,12 @@ impl Headless {
         self.renderer().is_some_and(|r| r.import_dmabuf(dmabuf, None).is_ok())
     }
 
-    /// Draws `output`'s frame into its image; one that changed is shown a refresh later.
+    /// Draws `output`'s frame into its image; one that changed is shown a refresh after it began.
     pub fn render(&mut self, sub: &mut Subline, output: &Output) -> Rendered {
         if sub.displays.named(&output.name()).as_ref() != Some(output) {
             return Rendered::skipped();
         }
+        let started = Instant::now();
         let rendered = match self {
             Self::Cpu(canvases) => {
                 let size = output.current_mode().map(|m| m.size);
@@ -186,7 +187,9 @@ impl Headless {
         };
         if rendered.outcome == Outcome::Submitted {
             let shown = output.clone();
-            let _ = sub.loop_handle.insert_source(Timer::from_duration(sub.refresh_of(output)), move |_, _, state| {
+            // A refresh after the frame began, as a vblank does not wait for the drawing.
+            let vblank = sub.refresh_of(output).saturating_sub(started.elapsed());
+            let _ = sub.loop_handle.insert_source(Timer::from_duration(vblank), move |_, _, state| {
                 state.sub.frame_shown(&shown, None);
                 TimeoutAction::Drop
             });
