@@ -419,6 +419,27 @@ impl Subline {
         moving
     }
 
+    /// `f` with each display's shell at hand in turn.
+    pub fn on_each_display(&mut self, mut f: impl FnMut(&mut Self)) {
+        for i in 0..self.screens.list.len().max(1) {
+            self.with_screen(i, &mut f);
+        }
+    }
+
+    /// Display `i`'s panel.
+    pub fn panel_of_screen(&self, i: usize) -> &crate::shell::Panel {
+        self.screens.list[i].desk.as_ref().map_or(&self.shell.panel, |d| &d.panel)
+    }
+
+    /// Every display's panel, the one at hand's first.
+    pub fn panels(&self) -> impl Iterator<Item = &crate::shell::Panel> {
+        std::iter::once(&self.shell.panel).chain(self.screens.list.iter().filter_map(|s| s.desk.as_ref().map(|d| &d.panel)))
+    }
+
+    pub fn panels_mut(&mut self) -> impl Iterator<Item = &mut crate::shell::Panel> {
+        std::iter::once(&mut self.shell.panel).chain(self.screens.list.iter_mut().filter_map(|s| s.desk.as_mut().map(|d| &mut d.panel)))
+    }
+
     /// Display `i`'s grids, by number.
     pub fn grids_of_screen(&self, i: usize) -> Vec<usize> {
         (0..self.grids.len()).filter(|&g| self.owner_of_grid(g) == Some(i)).collect()

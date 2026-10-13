@@ -40,18 +40,25 @@ pub enum PanelKind {
     Notifications,
 }
 
-/// `reveal` 0 is tucked under the strip, 1 fully out.
-#[derive(Debug)]
+/// `reveal` 0 is tucked under the strip, 1 fully out. A display's own, with what its pages show.
 pub struct Panel {
     pub kind: Option<PanelKind>,
     /// A finger on the open panel: slot, where it landed, the reveal then, and whether it moved.
     pub slot: Option<(u32, smithay::utils::Point<f64, smithay::utils::Logical>, f64, bool)>,
     reveal: Slide,
+    pub notes: crate::notify::NotesView,
+    pub cc: crate::control_center::CcView,
+}
+
+impl std::fmt::Debug for Panel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Panel").field("kind", &self.kind).field("slot", &self.slot).field("reveal", &self.reveal).finish_non_exhaustive()
+    }
 }
 
 impl Default for Panel {
     fn default() -> Self {
-        Self { kind: None, slot: None, reveal: Slide::at(0.0) }
+        Self { kind: None, slot: None, reveal: Slide::at(0.0), notes: Default::default(), cc: Default::default() }
     }
 }
 

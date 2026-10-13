@@ -142,6 +142,13 @@ pub struct Notes {
     pub list: Vec<Note>,
     conn: Option<zbus::blocking::Connection>,
     banner: Option<Banner>,
+    pub quiet: bool,
+}
+
+/// A display's notification panel as it is shown and touched there.
+#[derive(Default)]
+pub struct NotesView {
+    /// On the panel, or on the banner where the banner is.
     touch: Option<NoteTouch>,
     /// Logical px.
     scroll: Slide,
@@ -149,7 +156,6 @@ pub struct Notes {
     groups: HashMap<String, Slide>,
     /// Taller than its cards need, after one went: the panel's bottom follows the cards up.
     height: Slide,
-    pub quiet: bool,
 }
 
 struct Banner {
@@ -436,8 +442,8 @@ impl Subline {
                 note.y.go(0.0, 0.0, now, omega);
             }
         }
-        self.notes.height.hold(self.notes.height.value(now) + was_h - h);
-        self.notes.height.go(0.0, 0.0, now, omega);
+        self.shell.panel.notes.height.hold(self.shell.panel.notes.height.value(now) + was_h - h);
+        self.shell.panel.notes.height.go(0.0, 0.0, now, omega);
     }
 
     fn notes_closed(&self, id: u32, reason: u32) {
@@ -520,7 +526,9 @@ impl Subline {
         for note in &mut self.notes.list {
             note.y.settled(now, 0.5);
         }
-        self.notes.height.settled(now, 0.5);
+        for panel in self.panels_mut() {
+            panel.notes.height.settled(now, 0.5);
+        }
         let expired: Vec<u32> = self.notes.list.iter().filter(|n| n.expires.is_some_and(|e| e <= now)).map(|n| n.id).collect();
         for id in expired {
             self.notes_remove(id, 1);
@@ -529,8 +537,9 @@ impl Subline {
         for id in swiped {
             self.notes_remove(id, 2);
         }
-        let held = self.notes.touch.as_ref().is_some_and(|t| t.banner);
-        let panel = self.shell.panel.shown(PanelKind::Notifications);
+        let held = self.panels().any(|p| p.notes.touch.as_ref().is_some_and(|t| t.banner));
+        // Banners come up on the display with the keyboard.
+        let panel = self.keyboard_index().map_or(&self.shell.panel, |k| self.panel_of_screen(k)).shown(PanelKind::Notifications);
         if let Some(banner) = &mut self.notes.banner {
             if !held && (panel || banner.until.is_some_and(|u| u <= now)) && banner.reveal.target == 1.0 {
                 banner.reveal.go(0.0, 0.0, now, omega);
@@ -544,28 +553,41 @@ impl Subline {
             }
         }
         let groups = self.notes_groups();
-        self.notes.groups.retain(|key, open| {
-            let settled = open.settled(now, 0.002);
-            panel && !(settled && open.target == 0.0) && groups.iter().any(|(k, members)| k == key && members.len() > 1)
-        });
-        if !panel {
-            self.notes.scroll = Slide::default();
-        } else if self.notes.touch.as_ref().is_none_or(|t| t.banner)
-            && let Some((_, layout)) = self.notes_panel_now(now)
-            && self.notes.scroll.target > layout.scroll_max
-        {
-            self.notes.scroll.go(layout.scroll_max, 0.0, now, omega);
+        let mut open = false;
+        for panel in self.panels_mut() {
+            let shown = panel.shown(PanelKind::Notifications);
+            open |= shown;
+            panel.notes.groups.retain(|key, open| {
+                let settled = open.settled(now, 0.002);
+                shown && !(settled && open.target == 0.0) && groups.iter().any(|(k, members)| k == key && members.len() > 1)
+            });
+            if !shown {
+                panel.notes.scroll = Slide::default();
+            }
         }
-        self.notes.scroll.settled(now, 0.5);
+        if open {
+            self.on_each_display(|state| {
+                if state.shell.panel.shown(PanelKind::Notifications)
+                    && state.shell.panel.notes.touch.as_ref().is_none_or(|t| t.banner)
+                    && let Some((_, layout)) = state.notes_panel_now(now)
+                    && state.shell.panel.notes.scroll.target > layout.scroll_max
+                {
+                    state.shell.panel.notes.scroll.go(layout.scroll_max, 0.0, now, omega);
+                }
+            });
+        }
+        for panel in self.panels_mut() {
+            panel.notes.scroll.settled(now, 0.5);
+        }
     }
 
     pub fn notes_animating(&self) -> bool {
         self.notes.banner.as_ref().is_some_and(|b| b.reveal.motion.is_moving())
-            || self.notes.list.iter().any(|n| n.x.motion.is_moving())
-            || self.notes.scroll.motion.is_moving()
-            || self.notes.groups.values().any(|g| g.motion.is_moving())
-            || self.notes.list.iter().any(|n| n.y.motion.is_moving())
-            || self.notes.height.motion.is_moving()
+            || self.notes.list.iter().any(|n| n.x.motion.is_moving() || n.y.motion.is_moving())
+            || self.panels().any(|p| {
+                let v = &p.notes;
+                v.scroll.motion.is_moving() || v.groups.values().any(|g| g.motion.is_moving()) || v.height.motion.is_moving()
+            })
     }
 
     fn notes_groups(&self) -> Vec<(String, Vec<usize>)> {
@@ -582,7 +604,7 @@ impl Subline {
 
     fn notes_open_group(&mut self, key: String, open: bool) {
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
-        self.notes.groups.entry(key).or_insert_with(|| Slide::at(0.0)).go(if open { 1.0 } else { 0.0 }, 0.0, now, omega);
+        self.shell.panel.notes.groups.entry(key).or_insert_with(|| Slide::at(0.0)).go(if open { 1.0 } else { 0.0 }, 0.0, now, omega);
     }
 
     fn card_layout(&mut self, index: usize, width: i32, lines: usize) -> CardLayout {
@@ -716,7 +738,7 @@ impl Subline {
         let width = self.note_w();
         let panel_w = width + 2 * LIST_PAD;
         if self.notes.list.is_empty() {
-            let list = Rectangle::new(loc, (panel_w, EMPTY_H + self.notes.height.value(self.frame).round() as i32).into());
+            let list = Rectangle::new(loc, (panel_w, EMPTY_H + self.shell.panel.notes.height.value(self.frame).round() as i32).into());
             return PanelLayout { size: list.size, scroll_max: 0.0, list, cards: Vec::new(), folds: Vec::new() };
         }
         let top = LIST_PAD + LIST_HEADER;
@@ -724,7 +746,7 @@ impl Subline {
         let mut y = top;
         let (mut cards, mut folds) = (Vec::new(), Vec::new());
         for (key, members) in self.notes_groups() {
-            let slide = self.notes.groups.get(&key).filter(|_| members.len() > 1);
+            let slide = self.shell.panel.notes.groups.get(&key).filter(|_| members.len() > 1);
             let open = if members.len() > 1 { slide.map_or(0.0, |s| s.value(self.frame).clamp(0.0, 1.0)) } else { 1.0 };
             let stacked = members.len() > 1 && slide.is_none_or(|s| s.target == 0.0);
             if members.len() > 1 && open > 0.0 {
@@ -757,14 +779,14 @@ impl Subline {
             y = group_top + (stacked_h as f64 + (laid_h - stacked_h) as f64 * open).round() as i32 + CARD_GAP;
         }
         let full = y - CARD_GAP + LIST_PAD;
-        let h = (full + self.notes.height.value(self.frame).round() as i32).min(max_h);
+        let h = (full + self.shell.panel.notes.height.value(self.frame).round() as i32).min(max_h);
         let list = Rectangle::new(loc + Point::from((0, top)), (panel_w, h - top - LIST_PAD).into());
         PanelLayout { size: (panel_w, h).into(), scroll_max: (full - h) as f64, list, cards, folds }
     }
 
     fn notes_panel_now(&mut self, now: Instant) -> Option<(Rectangle<i32, Logical>, PanelLayout)> {
         let panel = self.notifications_rect()?;
-        let scroll = self.notes.scroll.value(now);
+        let scroll = self.shell.panel.notes.scroll.value(now);
         Some((panel, self.notes_panel_layout(panel.loc, panel.size.h, scroll)))
     }
 
@@ -785,7 +807,7 @@ impl Subline {
             return elements;
         }
         let Some(view) = self.view() else { return elements };
-        let scroll = self.notes.scroll.value(self.frame);
+        let scroll = self.shell.panel.notes.scroll.value(self.frame);
         let layout = self.notes_panel_layout(panel.loc, panel.size.h, scroll);
         let title = self.paint.label("알림", HEADER_FONT, WHITE, scale);
         let mid = |h: i32| (LIST_HEADER - h) / 2;
@@ -862,8 +884,8 @@ impl Subline {
                 let Some(pos) = self.denormalized(x, y) else { return false };
                 self.banner_layout().is_some_and(|(_, rect, _)| rect.to_f64().contains(pos))
             }
-            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => self.notes.touch.as_ref().is_some_and(|t| t.banner && t.slot == slot),
-            TouchEvent::Frame | TouchEvent::Cancel => self.notes.touch.as_ref().is_some_and(|t| t.banner),
+            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => self.shell.panel.notes.touch.as_ref().is_some_and(|t| t.banner && t.slot == slot),
+            TouchEvent::Frame | TouchEvent::Cancel => self.shell.panel.notes.touch.as_ref().is_some_and(|t| t.banner),
         }
     }
 
@@ -876,13 +898,13 @@ impl Subline {
                 let id = self.notes.list[index].id;
                 let from = self.notes.banner.as_ref().map_or(1.0, |b| b.reveal.value(now));
                 let velocity = VelocityTracker::new(self.recognizer.config.velocity_window_us);
-                self.notes.touch = Some(NoteTouch { slot, start: pos, id: Some(id), stack: None, banner: true, axis: Axis::Undecided, from, velocity });
+                self.shell.panel.notes.touch = Some(NoteTouch { slot, start: pos, id: Some(id), stack: None, banner: true, axis: Axis::Undecided, from, velocity });
             }
             TouchEvent::Motion { x, y, .. } => {
                 let Some(pos) = self.denormalized(x, y) else { return };
                 let threshold = self.mm(self.recognizer.config.move_threshold_mm);
                 let height = self.banner_layout().map_or(1.0, |(_, _, l)| (STRIP_H + LIST_PAD / 2 + l.size.h) as f64);
-                let Some(touch) = &mut self.notes.touch else { return };
+                let Some(touch) = &mut self.shell.panel.notes.touch else { return };
                 let d = pos - touch.start;
                 if touch.axis == Axis::Undecided && d.x.hypot(d.y) > threshold {
                     touch.axis = if d.x.abs() > d.y.abs() { Axis::Horizontal } else { Axis::Vertical };
@@ -907,7 +929,7 @@ impl Subline {
                 }
             }
             TouchEvent::Up { .. } => {
-                let Some(touch) = self.notes.touch.take() else { return };
+                let Some(touch) = self.shell.panel.notes.touch.take() else { return };
                 let Some(id) = touch.id else { return };
                 let velocity = touch.velocity.velocity();
                 match touch.axis {
@@ -932,7 +954,7 @@ impl Subline {
                 }
             }
             TouchEvent::Cancel => {
-                self.notes.touch = None;
+                self.shell.panel.notes.touch = None;
                 if let Some(b) = &mut self.notes.banner {
                     b.reveal.go(1.0, 0.0, now, omega);
                 }
@@ -958,23 +980,23 @@ impl Subline {
     pub fn notes_panel_down(&mut self, slot: u32, pos: Point<f64, Logical>) {
         let now = Instant::now();
         let Some((_, layout)) = self.notes_panel_now(now) else { return };
-        let gliding = self.notes.scroll.motion.velocity(now).abs() > self.mm(10.0);
-        let from = self.notes.scroll.value(now);
-        if matches!(self.notes.scroll.motion, Motion::Spring { .. }) {
-            self.notes.scroll.hold(from);
+        let gliding = self.shell.panel.notes.scroll.motion.velocity(now).abs() > self.mm(10.0);
+        let from = self.shell.panel.notes.scroll.value(now);
+        if matches!(self.shell.panel.notes.scroll.motion, Motion::Spring { .. }) {
+            self.shell.panel.notes.scroll.hold(from);
         }
         let under = layout.cards.iter().find(|c| c.hit.is_some_and(|r| r.to_f64().contains(pos))).filter(|_| !gliding && layout.list.to_f64().contains(pos));
         let id = under.map(|c| self.notes.list[c.index].id);
         let stack = under.and_then(|c| c.stack.as_ref()).filter(|s| s.stacked).map(|s| s.key.clone());
         let velocity = VelocityTracker::new(self.recognizer.config.velocity_window_us);
-        self.notes.touch = Some(NoteTouch { slot, start: pos, id, stack, banner: false, axis: Axis::Undecided, from, velocity });
+        self.shell.panel.notes.touch = Some(NoteTouch { slot, start: pos, id, stack, banner: false, axis: Axis::Undecided, from, velocity });
     }
 
     /// True if the finger swipes a card or scrolls the list rather than moving the panel.
     pub fn notes_panel_motion(&mut self, t_us: u64, pos: Point<f64, Logical>, panel_moved: bool) -> bool {
         let threshold = self.mm(self.recognizer.config.move_threshold_mm);
         let Some((_, layout)) = self.notes_panel_now(Instant::now()) else { return false };
-        let Some(touch) = &mut self.notes.touch else { return false };
+        let Some(touch) = &mut self.shell.panel.notes.touch else { return false };
         let d = pos - touch.start;
         if touch.axis == Axis::Undecided && !panel_moved {
             let at_end = touch.from >= layout.scroll_max - 0.5;
@@ -1009,7 +1031,7 @@ impl Subline {
                 } else {
                     raw
                 };
-                self.notes.scroll.hold(shown);
+                self.shell.panel.notes.scroll.hold(shown);
                 self.request_redraw();
             }
             Axis::Undecided => return false,
@@ -1020,18 +1042,18 @@ impl Subline {
     /// The panel's finger lifted; true if a card swipe, a scroll or a tap took it.
     pub fn notes_panel_up(&mut self, panel_moved: bool) -> bool {
         let now = Instant::now();
-        let Some(touch) = self.notes.touch.take() else { return false };
+        let Some(touch) = self.shell.panel.notes.touch.take() else { return false };
         let Some((panel, layout)) = self.notes_panel_now(now) else { return false };
         if self.notes_scroll_release(&layout, (touch.axis == Axis::Vertical).then(|| touch.velocity.velocity()), now) {
             return true;
         }
         if touch.axis == Axis::Horizontal {
             let velocity = touch.velocity.velocity();
-            self.notes.touch = Some(touch);
+            self.shell.panel.notes.touch = Some(touch);
             for id in self.notes_swiped() {
                 self.notes_swipe_end(id, velocity, now);
             }
-            self.notes.touch = None;
+            self.shell.panel.notes.touch = None;
             return true;
         }
         if panel_moved {
@@ -1062,7 +1084,7 @@ impl Subline {
     }
 
     fn notes_swiped(&self) -> Vec<u32> {
-        let Some(touch) = &self.notes.touch else { return Vec::new() };
+        let Some(touch) = &self.shell.panel.notes.touch else { return Vec::new() };
         match &touch.stack {
             Some(group) => self.notes.list.iter().filter(|n| n.group() == *group).map(|n| n.id).collect(),
             None => touch.id.into_iter().collect(),
@@ -1073,7 +1095,7 @@ impl Subline {
     fn notes_scroll_release(&mut self, layout: &PanelLayout, velocity: Option<f64>, now: Instant) -> bool {
         let config = &self.recognizer.config;
         let (decel, omega) = (config.projection_decel_s, config.spring_omega);
-        let (scroll, max) = (&mut self.notes.scroll, layout.scroll_max);
+        let (scroll, max) = (&mut self.shell.panel.notes.scroll, layout.scroll_max);
         let current = scroll.value(now);
         match velocity {
             Some(velocity) => {
@@ -1101,7 +1123,7 @@ impl Subline {
                 note.x.go(0.0, 0.0, now, self.recognizer.config.spring_omega);
             }
         }
-        self.notes.touch = None;
+        self.shell.panel.notes.touch = None;
     }
 
     pub fn notes_state(&self) -> (Vec<subline_ipc::Notification>, Option<u32>) {

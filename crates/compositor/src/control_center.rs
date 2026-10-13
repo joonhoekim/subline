@@ -8,6 +8,7 @@ use std::{
 
 use smithay::{
     backend::renderer::{ImportAll, ImportMem, Renderer},
+    output::Output,
     reexports::calloop::timer::{TimeoutAction, Timer},
     utils::{Logical, Point, Rectangle, Size},
 };
@@ -86,13 +87,18 @@ enum Hit {
 pub struct ControlCenter {
     pub system: System,
     link: Option<SystemLink>,
+    /// A screenshot waits for the panels of the display it was asked on to be out of the picture.
+    screenshot: Option<Output>,
+}
+
+/// A display's control center as it is shown and touched there.
+#[derive(Default)]
+pub struct CcView {
     power_menu: bool,
     slider: Option<(usize, f64)>,
     hold: Option<(Hit, Instant)>,
     /// The keyboard tile's menu: 0 closed, 1 open.
     expand: Slide,
-    /// A screenshot waits for the panel to be out of the picture.
-    screenshot: bool,
 }
 
 struct Layout {
@@ -137,7 +143,7 @@ impl Subline {
     }
 
     pub fn screenshot_soon(&mut self) {
-        self.cc.screenshot = true;
+        self.cc.screenshot = self.current_output().or(self.primary_output()).cloned();
         self.request_redraw();
     }
 
@@ -163,18 +169,22 @@ impl Subline {
     }
 
     pub fn cc_tick(&mut self) {
-        let shown = self.shell.panel.shown(PanelKind::ControlCenter);
+        let shown = self.panels().any(|p| p.shown(PanelKind::ControlCenter));
         if let Some(link) = &self.cc.link {
             link.set_open(shown);
         }
-        if !shown {
-            self.cc.power_menu = false;
-            self.cc.slider = None;
-            self.cc.expand = Slide::at(0.0);
+        let frame = self.frame;
+        for panel in self.panels_mut() {
+            if !panel.shown(PanelKind::ControlCenter) {
+                panel.cc.power_menu = false;
+                panel.cc.slider = None;
+                panel.cc.expand = Slide::at(0.0);
+            }
+            panel.cc.expand.settled(frame, 0.001);
         }
-        self.cc.expand.settled(self.frame, 0.001);
-        if self.cc.screenshot && self.shell.panel.kind.is_none() {
-            self.cc.screenshot = false;
+        let clear = |s: &Self, output: &Output| s.screens.list.iter().position(|d| &d.output == output).is_none_or(|i| s.panel_of_screen(i).kind.is_none());
+        if self.cc.screenshot.as_ref().is_some_and(|o| clear(self, o)) {
+            self.cc.screenshot = None;
             let path = screenshot_path();
             if self.rotation.can_animate {
                 // On the device windows are GPU buffers: the backend reads the next frame back.
@@ -271,7 +281,7 @@ impl Subline {
         let mut sliders = Vec::new();
         let mut media = None;
         let mut sub = None;
-        if self.cc.power_menu {
+        if self.shell.panel.cc.power_menu {
             for hit in [Hit::Logout, Hit::Reboot, Hit::PowerOff, Hit::Cancel] {
                 hits.push((Rectangle::new((x, y).into(), (inner, POWER_H).into()), hit));
                 y += POWER_H + GAP;
@@ -289,7 +299,7 @@ impl Subline {
                     y += PILL_H + GAP;
                 }
                 if i == KEYBOARD | 1 {
-                    let open = self.cc.expand.value(self.frame).max(0.0);
+                    let open = self.shell.panel.cc.expand.value(self.frame).max(0.0);
                     let card = Rectangle::new((x, y).into(), (inner, (open * SUB_H as f64).round() as i32).into());
                     if card.size.h > 0 {
                         hits.push((card, Hit::Follow));
@@ -350,9 +360,9 @@ impl Subline {
             }
             Some(hit @ (Hit::Logout | Hit::Reboot | Hit::PowerOff)) => {
                 let at = Instant::now();
-                self.cc.hold = Some((hit, at));
+                self.shell.panel.cc.hold = Some((hit, at));
                 let _ = self.loop_handle.insert_source(Timer::from_duration(LONG_PRESS), move |_, _, state| {
-                    state.cc_held(at);
+                    state.on_each_display(|state| state.cc_held(at));
                     TimeoutAction::Drop
                 });
             }
@@ -361,11 +371,11 @@ impl Subline {
     }
 
     fn cc_held(&mut self, at: Instant) {
-        let Some((hit, since)) = self.cc.hold else { return };
+        let Some((hit, since)) = self.shell.panel.cc.hold else { return };
         if since != at {
             return;
         }
-        self.cc.hold = None;
+        self.shell.panel.cc.hold = None;
         self.haptic("tick");
         match hit {
             Hit::Logout => self.loop_signal.stop(),
@@ -376,15 +386,15 @@ impl Subline {
     }
 
     pub fn cc_animating(&self) -> bool {
-        self.cc.hold.is_some() || self.cc.expand.motion.is_moving()
+        self.panels().any(|p| p.cc.hold.is_some() || p.cc.expand.motion.is_moving())
     }
 
     /// True while a slider or a held power item has the finger (and so the panel stays put).
     pub fn cc_motion(&mut self, pos: Point<f64, Logical>) -> bool {
-        if self.cc.hold.is_some() {
+        if self.shell.panel.cc.hold.is_some() {
             return true;
         }
-        let Some((i, _)) = self.cc.slider else { return false };
+        let Some((i, _)) = self.shell.panel.cc.slider else { return false };
         if let Some(v) = self.slider_value(i, pos.x) {
             self.cc_slide(i, v);
         }
@@ -392,7 +402,7 @@ impl Subline {
     }
 
     fn cc_slide(&mut self, index: usize, value: f64) {
-        self.cc.slider = Some((index, value));
+        self.shell.panel.cc.slider = Some((index, value));
         match index {
             0 => {
                 self.strip_set_brightness(value);
@@ -407,13 +417,13 @@ impl Subline {
     }
 
     pub fn cc_up(&mut self, start: Point<f64, Logical>, tap: bool) -> bool {
-        if let Some((index, _)) = self.cc.slider.take() {
+        if let Some((index, _)) = self.shell.panel.cc.slider.take() {
             if index == VOLUME {
                 self.volume_feedback();
             }
             return true;
         }
-        if self.cc.hold.take().is_some() {
+        if self.shell.panel.cc.hold.take().is_some() {
             return true;
         }
         if !tap {
@@ -431,14 +441,14 @@ impl Subline {
                 close(self);
                 self.open_settings();
             }
-            Hit::Power => self.cc.power_menu = !self.cc.power_menu,
-            Hit::Cancel => self.cc.power_menu = false,
+            Hit::Power => self.shell.panel.cc.power_menu = !self.shell.panel.cc.power_menu,
+            Hit::Cancel => self.shell.panel.cc.power_menu = false,
             Hit::Logout | Hit::Reboot | Hit::PowerOff => {}
             Hit::Media(method) => self.system(SystemCommand::Media(method)),
             Hit::Slider(_) => {}
             Hit::Expand => {
-                let open = if self.cc.expand.target > 0.5 { 0.0 } else { 1.0 };
-                self.cc.expand.go(open, 0.0, now, omega);
+                let open = if self.shell.panel.cc.expand.target > 0.5 { 0.0 } else { 1.0 };
+                self.shell.panel.cc.expand.go(open, 0.0, now, omega);
             }
             Hit::Follow => {
                 let follow = !self.settings.flag("keyboard.follow_physical");
@@ -500,7 +510,7 @@ impl Subline {
         let mut icons: Vec<(&'static str, Rectangle<i32, Logical>)> = Vec::new();
         let mut shapes: Vec<(Rectangle<i32, Logical>, i32, [u8; 4])> = Vec::new();
         let mut fills: Vec<(Rectangle<i32, Logical>, [u8; 4], f64)> = Vec::new();
-        let hold = self.cc.hold.map(|(hit, at)| (hit, (self.frame.saturating_duration_since(at).as_secs_f64() / LONG_PRESS.as_secs_f64()).min(1.0)));
+        let hold = self.shell.panel.cc.hold.map(|(hit, at)| (hit, (self.frame.saturating_duration_since(at).as_secs_f64() / LONG_PRESS.as_secs_f64()).min(1.0)));
         texts.push((self.cc_battery_text(), FONT, layout.header, WHITE, true));
         let toggles = self.cc_toggles();
         let media = self.cc.system.media.clone();
@@ -514,11 +524,11 @@ impl Subline {
                         _ => "system-shutdown-symbolic",
                     };
                     icons.push((icon, center(rect, BUTTON_ICON)));
-                    let on = *hit == Hit::Power && self.cc.power_menu;
+                    let on = *hit == Hit::Power && self.shell.panel.cc.power_menu;
                     shapes.push((*rect, BUTTON / 2, if on { PILL_ON } else { PILL_OFF }));
                 }
                 Hit::Expand => {
-                    let open = self.cc.expand.value(self.frame) > 0.5;
+                    let open = self.shell.panel.cc.expand.value(self.frame) > 0.5;
                     let on = toggles[KEYBOARD].0 == Some(true);
                     icons.push((if open { "pan-down-symbolic" } else { "pan-end-symbolic" }, center(rect, BUTTON_ICON)));
                     let line = Rectangle::new((rect.loc.x, rect.loc.y + 14).into(), (1, rect.size.h - 28).into());
@@ -573,7 +583,7 @@ impl Subline {
                 Hit::Slider(_) => {}
             }
         }
-        let held = self.cc.slider;
+        let held = self.shell.panel.cc.slider;
         let values = [self.strip_brightness().unwrap_or(0.5), self.cc.system.volume.unwrap_or(0.0)];
         for (i, ((at, track), name)) in layout.sliders.iter().zip(SLIDERS).enumerate() {
             let value = held.filter(|h| h.0 == i).map_or(values[i], |h| h.1);
