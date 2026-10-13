@@ -29,6 +29,7 @@ struct Options {
     update: bool,
     cpu: bool,
     pin: bool,
+    dumps: Option<PathBuf>,
 }
 
 /// What a scenario is given: its compositor, how to reach the baseline's world.
@@ -53,6 +54,8 @@ struct Setup {
     /// The CPUs the compositor runs on: the fastest cluster, so its time does not depend on
     /// which kind of core the scheduler picked.
     cpus: Option<Vec<usize>>,
+    /// Where each run's frame dump is kept, as <scenario>-<n>.jsonl.
+    dumps: Option<PathBuf>,
 }
 
 impl Setup {
@@ -537,7 +540,7 @@ fn spread(mut v: Vec<f64>, name: &str, into: &mut BTreeMap<String, f64>) {
 }
 
 /// One run of a scenario: its numbers by name.
-fn run(scenario: &Scenario, setup: &Setup) -> BTreeMap<String, f64> {
+fn run(scenario: &Scenario, setup: &Setup, round: usize) -> BTreeMap<String, f64> {
     let (b, open) = (scenario.setup)(setup);
     (scenario.body)(&b, &open);
     b.still();
@@ -555,6 +558,10 @@ fn run(scenario: &Scenario, setup: &Setup) -> BTreeMap<String, f64> {
     let dump = b.c.dir().join("bench.jsonl");
     perf(&b.c, PerfCommand::Dump { path: dump.clone() });
     let (rss, hwm) = memory(pid);
+    if let Some(dir) = &setup.dumps {
+        let _ = std::fs::create_dir_all(dir);
+        let _ = std::fs::copy(&dump, dir.join(format!("{}-{}.jsonl", scenario.name, round + 1)));
+    }
     let frames: Vec<Value> = std::fs::read_to_string(&dump).unwrap_or_default().lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
     drop(open);
 
@@ -658,7 +665,7 @@ fn revision() -> String {
 }
 
 fn parse() -> Result<Options, String> {
-    let mut o = Options { runs: 5, only: Vec::new(), update: false, cpu: false, pin: true };
+    let mut o = Options { runs: 5, only: Vec::new(), update: false, cpu: false, pin: true, dumps: None };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -668,13 +675,14 @@ fn parse() -> Result<Options, String> {
             "--update" => o.update = true,
             "--cpu" => o.cpu = true,
             "--no-pin" => o.pin = false,
+            "--dumps" => o.dumps = Some(args.next().ok_or("--dumps DIR")?.into()),
             "--list" => {
                 for s in scenarios() {
                     println!("{}", s.name);
                 }
                 std::process::exit(0);
             }
-            other => return Err(format!("unknown argument {other}; usage: bench [--runs N] [--only a,b] [--update] [--cpu] [--no-pin] [--list]")),
+            other => return Err(format!("unknown argument {other}; usage: bench [--runs N] [--only a,b] [--update] [--cpu] [--no-pin] [--dumps DIR] [--list]")),
         }
     }
     Ok(o)
@@ -708,7 +716,7 @@ fn main() {
         eprintln!("note: a debug build; use tools/bench.sh (cargo bench) for numbers to compare");
     }
     let cpus = if options.pin { fastest_cpus() } else { None };
-    let setup = Setup { data: data_dir(), gpu, cpus: cpus.clone() };
+    let setup = Setup { data: data_dir(), gpu, cpus: cpus.clone(), dumps: options.dumps.clone() };
     let chosen: Vec<Scenario> = scenarios().into_iter().filter(|s| options.only.is_empty() || options.only.iter().any(|o| o == s.name)).collect();
     if chosen.is_empty() {
         eprintln!("no such scenario; --list names them");
@@ -781,7 +789,7 @@ fn measure(scenarios: &[&Scenario], runs: usize, setup: &Setup, results: &mut BT
     for round in 0..runs {
         for s in scenarios {
             let started = Instant::now();
-            let m = run(s, setup);
+            let m = run(s, setup, round);
             eprintln!("run {}/{} {:<14} {:>5} frames  work p90 {:>6.2} ms  cpu {:>6.0} ms  ({:.1} s)", round + 1, runs, s.name, m["frames"], m["work_p90_ms"], m["cpu_ms"], started.elapsed().as_secs_f64());
             results.entry(s.name.to_owned()).or_default().push(m);
         }

@@ -4,9 +4,8 @@ use smithay::{
     backend::{
         allocator::Fourcc,
         renderer::{
-            Bind, ContextId, ImportAll, ImportMem, Offscreen, Renderer, Texture,
-            damage::OutputDamageTracker,
-            element::{Id, Kind, texture::TextureRenderElement},
+            Bind, Color32F, ContextId, Frame, ImportAll, ImportMem, Offscreen, Renderer, Texture,
+            element::{Element, Id, Kind, RenderElement, texture::TextureRenderElement},
             gles::{GlesRenderer, GlesTexture},
             pixman::{PixmanRenderer, PixmanTexture},
         },
@@ -110,8 +109,7 @@ impl Bake for GlesRenderer {
         };
         {
             let mut target = self.bind(&mut texture).map_err(|e| e.to_string())?;
-            let mut damage = OutputDamageTracker::new(size, scale, Transform::Normal);
-            damage.render_output(self, &mut target, 0, elements, [0.0; 4]).map_err(|e| format!("{e:?}"))?;
+            draw_all(self, &mut target, size, scale, elements)?;
         }
         Ok(texture)
     }
@@ -126,9 +124,30 @@ impl Bake for PixmanRenderer {
         let mut image: Image<'static, 'static> = self.create_buffer(Fourcc::Argb8888, (size.w, size.h).into()).map_err(|e| e.to_string())?;
         {
             let mut target = self.bind(&mut image).map_err(|e| e.to_string())?;
-            let mut damage = OutputDamageTracker::new(size, scale, Transform::Normal);
-            damage.render_output(self, &mut target, 0, elements, [0.0; 4]).map_err(|e| format!("{e:?}"))?;
+            draw_all(self, &mut target, size, scale, elements)?;
         }
         Ok(PixmanTexture::from(image))
     }
+}
+
+/// `elements` (front to back) drawn whole onto a cleared `target`. A bake draws everything once,
+/// so the damage tracker's work (each element's visible region under all those in front of it)
+/// is not needed; it cost more than the drawing for home's couple of hundred elements.
+fn draw_all<R: Renderer>(renderer: &mut R, target: &mut R::Framebuffer<'_>, size: Size<i32, Physical>, scale: f64, elements: &[ShellElement<R>]) -> Result<(), String>
+where
+    R: ImportAll + ImportMem,
+    R::TextureId: Clone + Send + 'static,
+{
+    let output = Rectangle::from_size(size);
+    let mut frame = renderer.render(target, size, Transform::Normal).map_err(|e| format!("{e:?}"))?;
+    frame.clear(Color32F::TRANSPARENT, &[output]).map_err(|e| format!("{e:?}"))?;
+    for element in elements.iter().rev() {
+        let dst = element.geometry(scale.into());
+        let Some(mut visible) = dst.intersection(output) else { continue };
+        visible.loc -= dst.loc;
+        element.draw(&mut frame, element.src(), dst, &[visible], &[], None).map_err(|e| format!("{e:?}"))?;
+    }
+    // Later draws with the texture are ordered after this on the same context.
+    let _sync = frame.finish().map_err(|e| format!("{e:?}"))?;
+    Ok(())
 }

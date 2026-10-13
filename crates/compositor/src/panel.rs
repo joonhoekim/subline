@@ -123,6 +123,8 @@ pub struct Panel {
     pub notes: crate::notify::NotesView,
     pub cc: crate::control_center::CcView,
     pub media: MediaView,
+    /// The middle of its background.
+    bg: smithay::backend::renderer::element::solid::SolidColorBuffer,
 }
 
 impl std::fmt::Debug for Panel {
@@ -149,6 +151,7 @@ impl Default for Panel {
             notes: Default::default(),
             cc: Default::default(),
             media: Default::default(),
+            bg: Default::default(),
         }
     }
 }
@@ -608,7 +611,7 @@ impl Panel {
         if tabs.len() > 1 {
             elements.extend(tab_header_elements(paint, renderer, scale, panel, &tabs, pos));
         }
-        elements.extend(paint.rounded(panel.size, RADIUS_LARGE, PANEL_BG, scale).shell(renderer, panel.loc, scale, 1.0));
+        elements.extend(crate::draw::rounded_slab(paint, renderer, &mut self.bg, panel, RADIUS_LARGE, PANEL_BG, scale, 1.0));
         elements
     }
 }
