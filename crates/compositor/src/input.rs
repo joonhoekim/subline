@@ -435,6 +435,7 @@ impl Subline {
         if let Some(now) = self.output_at(pos)
             && was.as_ref() != Some(&now)
             && !self.shell_pointer
+            && !self.touching()
         {
             self.focus_output(&now);
         }
@@ -503,6 +504,12 @@ impl Subline {
         Some(geo.loc.to_f64() + Point::from((x * geo.size.w as f64, y * geo.size.h as f64)))
     }
 
+    /// A finger is down. The display it went down on stays at hand until the last lifts: its
+    /// moves are points of that display.
+    pub fn touching(&self) -> bool {
+        self.recognizer.fingers().iter().any(|&slot| slot != POINTER_SLOT)
+    }
+
     fn pointer_as_touch(&mut self, t_us: u64, state: ButtonState, pos: Point<f64, Logical>) {
         let Some(view) = self.viewport() else { return };
         let (x, y) = ((pos.x - view.loc.x as f64) / view.size.w as f64, (pos.y - view.loc.y as f64) / view.size.h as f64);
@@ -525,7 +532,7 @@ impl Subline {
         if pressed {
             self.shader_press(at);
         }
-        if pressed && !self.shell_pointer && let Some(output) = self.output_at(at) {
+        if pressed && !self.shell_pointer && !self.touching() && let Some(output) = self.output_at(at) {
             self.focus_output(&output);
         }
         let free = self.modal().is_none();

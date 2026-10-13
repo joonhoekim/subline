@@ -105,12 +105,14 @@ impl Subline {
     /// Every touch, live or replayed from a trace, enters here in device coordinates.
     pub fn on_touch(&mut self, t_us: u64, event: TouchEvent) {
         self.request_redraw();
-        // A touch acts on the display it lands on: its grid, its shell.
+        // A touch acts on the display it lands on: its grid, its shell. Further fingers join it.
         if matches!(event, TouchEvent::Down { .. }) {
             self.cursor.visible = false;
             let device = self.touch_device.take();
             let touched = device.and_then(|d| self.touch_display_of(&d)).or_else(|| self.touch_displays().first().copied());
-            if let Some(i) = touched {
+            if let Some(i) = touched
+                && !self.touching()
+            {
                 self.focus_display(i);
             }
         }
