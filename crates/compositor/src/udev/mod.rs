@@ -139,6 +139,7 @@ pub fn init(event_loop: &mut EventLoop<'static, State>, sub: &mut Subline, rotat
                 udev.drm.pause();
             }
             state.frames_paused();
+            state.keys.lost();
         }
         SessionEvent::ActivateSession => {
             if let Some(udev) = udev(state) {

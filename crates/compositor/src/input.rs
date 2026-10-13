@@ -53,6 +53,14 @@ impl Keys {
     pub fn grab_lost(&mut self) {
         self.suppressed.append(&mut self.grabbed);
     }
+
+    /// The session went to another VT, which may keep the releases of the keys held: one left
+    /// suppressed would swallow the release of the next press an app gets.
+    pub fn lost(&mut self) {
+        self.suppressed.clear();
+        self.grabbed.clear();
+        self.repeat = None;
+    }
 }
 
 /// Who takes the keys no shortcut took, decided for each key in one place (`text_owner`).
