@@ -175,7 +175,7 @@ struct Keys {
     effect: adw::PreferencesGroup,
     effect_rows: RefCell<Vec<gtk::Widget>>,
     effect_list: RefCell<Vec<(String, String)>>,
-    reading: Cell<bool>,
+    refreshing: Cell<bool>,
     later: RefCell<Option<glib::SourceId>>,
 }
 
@@ -203,7 +203,7 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
         effect,
         effect_rows: RefCell::default(),
         effect_list: RefCell::default(),
-        reading: Cell::new(false),
+        refreshing: Cell::new(false),
         later: RefCell::default(),
     });
     {
@@ -211,16 +211,16 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
         add.connect_clicked(move |_| this.edit(Origin::New, None));
     }
     {
-        let me = Rc::downgrade(&this);
+        let this = Rc::downgrade(&this);
         file.listen(move |settings| {
-            let Some(this) = me.upgrade() else { return };
-            this.show_mine(settings);
-            this.read_later();
+            let Some(this) = this.upgrade() else { return };
+            this.render_mine(settings);
+            this.refresh_later();
         });
     }
     {
         let this = this.clone();
-        page.connect_map(move |_| this.read());
+        page.connect_map(move |_| this.refresh());
     }
     page
 }
@@ -230,7 +230,7 @@ impl Keys {
         knobs::choice_label("keys.mod", settings.choice("keys.mod")).split(' ').next().unwrap_or("Super")
     }
 
-    fn show_mine(self: &Rc<Self>, settings: &Settings) {
+    fn render_mine(self: &Rc<Self>, settings: &Settings) {
         let mut rows = self.mine_rows.borrow_mut();
         for row in rows.drain(..) {
             self.mine.remove(&row);
@@ -264,35 +264,35 @@ impl Keys {
     }
 
     /// Reads the bindings in effect again once the compositor has taken up the file.
-    fn read_later(self: &Rc<Self>) {
+    fn refresh_later(self: &Rc<Self>) {
         if let Some(id) = self.later.take() {
             id.remove();
         }
-        let me = Rc::downgrade(self);
+        let this = Rc::downgrade(self);
         let id = glib::timeout_add_local_once(Duration::from_millis(1300), move || {
-            if let Some(this) = me.upgrade() {
+            if let Some(this) = this.upgrade() {
                 this.later.replace(None);
                 if this.page.is_mapped() {
-                    this.read();
+                    this.refresh();
                 }
             }
         });
         self.later.replace(Some(id));
     }
 
-    fn read(self: &Rc<Self>) {
-        if self.reading.replace(true) {
+    fn refresh(self: &Rc<Self>) {
+        if self.refreshing.replace(true) {
             return;
         }
         let this = self.clone();
         glib::spawn_future_local(async move {
             let result = in_effect().await;
-            this.reading.set(false);
-            this.show_effect(result);
+            this.refreshing.set(false);
+            this.render_effect(result);
         });
     }
 
-    fn show_effect(self: &Rc<Self>, result: Result<Vec<(String, String)>, String>) {
+    fn render_effect(self: &Rc<Self>, result: Result<Vec<(String, String)>, String>) {
         let mut rows = self.effect_rows.borrow_mut();
         for row in rows.drain(..) {
             self.effect.remove(&row);

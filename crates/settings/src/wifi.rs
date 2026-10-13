@@ -148,7 +148,7 @@ impl Page {
         let others: Vec<String> = list.iter().filter(|n| Some(&n.ssid) != active_ssid.as_ref()).map(Network::key).collect();
         self.current_key.replace(current.first().cloned());
         self.networks.replace(list.into_iter().map(|n| (n.key(), n)).collect());
-        self.show(&current, &others);
+        self.render_rows(&current, &others);
 
         if on && self.scanned.get().is_none_or(|t| t.elapsed() >= SCAN_EVERY) {
             self.scanned.set(Some(Instant::now()));
@@ -161,7 +161,7 @@ impl Page {
         }
     }
 
-    fn show(self: &Rc<Self>, current: &[String], others: &[String]) {
+    fn render_rows(self: &Rc<Self>, current: &[String], others: &[String]) {
         let make = |key: &str| {
             let row = adw::ActionRow::new();
             row.set_use_markup(false);

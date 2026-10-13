@@ -172,11 +172,13 @@ impl Window {
         window.present();
         // The window's first focus selects the focused sidebar row, and the collapse breakpoint
         // applies after the first frames: put both on the page opened on once the window is up.
-        let me = this.clone();
-        glib::timeout_add_local_once(Duration::from_millis(300), move || {
-            me.rows[first].grab_focus();
-            me.select(first, forward);
-        });
+        {
+            let this = this.clone();
+            glib::timeout_add_local_once(Duration::from_millis(300), move || {
+                this.rows[first].grab_focus();
+                this.select(first, forward);
+            });
+        }
         this
     }
 

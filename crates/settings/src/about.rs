@@ -39,7 +39,7 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     let ui = ctx.ui;
     let file = ctx.file;
     let page = adw::PreferencesPage::new();
-    page.add(&crate::device::group());
+    page.add(&crate::about_device::group());
 
     let versions = adw::PreferencesGroup::new();
     versions.set_title("subline 설정");

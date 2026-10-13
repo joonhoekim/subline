@@ -9,7 +9,7 @@ use subline_ipc::{ModeInfo, OutputChange, OutputInfo};
 
 /// One display as the compositor reports it, or as it is being edited.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Screen {
+pub struct Display {
     pub name: String,
     pub make: String,
     pub model: String,
@@ -49,7 +49,7 @@ impl Join {
     }
 }
 
-impl Screen {
+impl Display {
     pub fn of(o: &OutputInfo) -> Self {
         Self {
             name: o.name.clone(),
@@ -116,14 +116,14 @@ pub fn rates(modes: &[ModeInfo], size: [i32; 2]) -> Vec<i32> {
     rates
 }
 
-pub fn mode_text(size: [i32; 2], refresh: i32) -> String {
+fn mode_text(size: [i32; 2], refresh: i32) -> String {
     format!("{}x{}@{}.{:03}", size[0], size[1], refresh / 1000, refresh % 1000)
 }
 
 /// The displays with a place of their own, settled side by side without overlap; the main one
 /// holds still and the top left of them all is the origin, as the compositor will have them. A
 /// mirror lies where what it shows does.
-pub fn settle(screens: &mut [Screen]) {
+pub fn settle(screens: &mut [Display]) {
     let on: Vec<usize> = (0..screens.len()).filter(|&i| screens[i].placed()).collect();
     let rects: Vec<Rect> = on.iter().map(|&i| screens[i].rect()).collect();
     for (&i, r) in on.iter().zip(arrange::settle(&rects)) {
@@ -138,7 +138,7 @@ pub fn settle(screens: &mut [Screen]) {
 
 /// Display `i` let go at `at`: at the nearest place beside the others, edges within `align`
 /// lined up with a neighbour's.
-pub fn drop_at(screens: &mut [Screen], i: usize, at: (i32, i32), align: i32) {
+pub fn drop_at(screens: &mut [Display], i: usize, at: (i32, i32), align: i32) {
     let others: Vec<Rect> = (0..screens.len()).filter(|&j| j != i && screens[j].placed()).map(|j| screens[j].rect()).collect();
     let r = Rect { x: at.0, y: at.1, ..screens[i].rect() };
     let r = if others.is_empty() { r } else { arrange::snap(&others, r, align) };
@@ -147,7 +147,7 @@ pub fn drop_at(screens: &mut [Screen], i: usize, at: (i32, i32), align: i32) {
 }
 
 /// A display turned on, or no longer mirroring, comes right of the others.
-pub fn turn_on(screens: &mut [Screen], i: usize) {
+pub fn turn_on(screens: &mut [Display], i: usize) {
     let right = screens.iter().filter(|s| s.placed()).map(|s| s.rect()).map(|r| r.x + r.w).max().unwrap_or(0);
     screens[i].enabled = true;
     screens[i].mirror = None;
@@ -156,7 +156,7 @@ pub fn turn_on(screens: &mut [Screen], i: usize) {
 }
 
 /// A display turned off; those that mirrored it get places of their own.
-pub fn turn_off(screens: &mut [Screen], i: usize) {
+pub fn turn_off(screens: &mut [Display], i: usize) {
     screens[i].enabled = false;
     screens[i].mirror = None;
     let name = screens[i].name.clone();
@@ -169,7 +169,7 @@ pub fn turn_off(screens: &mut [Screen], i: usize) {
 }
 
 /// How the displays go together now; None with no monitor plugged in.
-pub fn join_of(screens: &[Screen]) -> Option<Join> {
+pub fn join_of(screens: &[Display]) -> Option<Join> {
     if screens.len() < 2 {
         return None;
     }
@@ -181,7 +181,7 @@ pub fn join_of(screens: &[Screen]) -> Option<Join> {
 }
 
 /// The ways the displays can go together: the monitors alone only beside a built-in panel.
-pub fn joins(screens: &[Screen]) -> Vec<Join> {
+pub fn joins(screens: &[Display]) -> Vec<Join> {
     match screens.len() < 2 {
         true => Vec::new(),
         false => Join::ALL.into_iter().filter(|j| *j != Join::External || screens.iter().any(|s| s.builtin)).collect(),
@@ -189,13 +189,13 @@ pub fn joins(screens: &[Screen]) -> Vec<Join> {
 }
 
 /// The display the others mirror: the built-in panel, else the main display.
-pub fn main_screen(screens: &[Screen]) -> Option<usize> {
+fn main_display(screens: &[Display]) -> Option<usize> {
     screens.iter().position(|s| s.builtin).or_else(|| screens.iter().position(|s| s.primary)).or((!screens.is_empty()).then_some(0))
 }
 
 /// Every display set up to go together as `join` asks.
-pub fn join(screens: &mut [Screen], join: Join) {
-    let Some(main) = main_screen(screens) else { return };
+pub fn join(screens: &mut [Display], join: Join) {
+    let Some(main) = main_display(screens) else { return };
     match join {
         Join::Extend | Join::External => {
             for i in 0..screens.len() {
@@ -226,7 +226,7 @@ pub fn join(screens: &mut [Screen], join: Join) {
 
 /// What to ask of the compositor to go from `before` to `after`. Once one display moves,
 /// every display that is on is given its place.
-pub fn changes(before: &[Screen], after: &[Screen]) -> Vec<OutputChange> {
+pub fn changes(before: &[Display], after: &[Display]) -> Vec<OutputChange> {
     let moved = after.iter().filter(|a| a.placed()).any(|a| before.iter().find(|b| b.name == a.name).is_none_or(|b| !b.placed() || b.position != a.position));
     after
         .iter()
@@ -259,7 +259,7 @@ pub fn changes(before: &[Screen], after: &[Screen]) -> Vec<OutputChange> {
 }
 
 /// Everything as it was in `before`, for going back. The panel's rotation is the sensor's.
-pub fn restore(before: &[Screen]) -> Vec<OutputChange> {
+pub fn restore(before: &[Display]) -> Vec<OutputChange> {
     before
         .iter()
         .map(|b| OutputChange {
@@ -305,8 +305,8 @@ mod tests {
         ModeInfo { size: [w, h], refresh_mhz: hz * 1000, preferred }
     }
 
-    fn screen(name: &str, mode: [i32; 2], scale: f64, position: [i32; 2]) -> Screen {
-        Screen {
+    fn screen(name: &str, mode: [i32; 2], scale: f64, position: [i32; 2]) -> Display {
+        Display {
             name: name.into(),
             make: "Unknown".into(),
             model: "Unknown".into(),
@@ -406,7 +406,7 @@ mod tests {
         assert_eq!(back[1], OutputChange { name: "DP-1".into(), enabled: Some(false), ..Default::default() });
     }
 
-    fn tablet() -> Vec<Screen> {
+    fn tablet() -> Vec<Display> {
         let mut screens = vec![screen("eDP-1", [1520, 952], 1.0, [0, 0]), screen("DP-1", [1920, 1080], 1.0, [1520, 0])];
         screens[0].builtin = true;
         screens[0].primary = true;

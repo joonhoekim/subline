@@ -12,7 +12,7 @@ pub fn uevent(text: &str) -> HashMap<String, String> {
         .collect()
 }
 
-pub fn number(sysfs: &HashMap<String, String>, key: &str) -> Option<f64> {
+fn number(sysfs: &HashMap<String, String>, key: &str) -> Option<f64> {
     sysfs.get(key)?.parse().ok()
 }
 

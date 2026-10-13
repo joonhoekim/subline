@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
+pub enum Direction {
     Sink,
     Source,
 }
@@ -56,11 +56,11 @@ pub fn apply(graph: &mut Graph, chunk: Vec<Value>) {
     }
 }
 
-pub fn props(object: &Value) -> Option<&serde_json::Map<String, Value>> {
+fn props(object: &Value) -> Option<&serde_json::Map<String, Value>> {
     object.get("info")?.get("props")?.as_object()
 }
 
-pub fn text(props: &serde_json::Map<String, Value>, key: &str) -> Option<String> {
+fn text(props: &serde_json::Map<String, Value>, key: &str) -> Option<String> {
     match props.get(key)? {
         Value::String(s) if !s.is_empty() => Some(s.clone()),
         Value::Number(n) => Some(n.to_string()),
@@ -73,7 +73,7 @@ pub fn is(object: &Value, kind: &str) -> bool {
 }
 
 /// Volume and mute from a node's Props: the mean of the channel volumes, cube-rooted.
-pub fn level(object: &Value) -> (f64, bool) {
+fn level(object: &Value) -> (f64, bool) {
     let props = object.get("info").and_then(|i| i.get("params")).and_then(|p| p.get("Props")).and_then(Value::as_array);
     let Some(p) = props.and_then(|p| p.iter().find(|p| p.get("channelVolumes").is_some())) else { return (1.0, false) };
     let volumes: Vec<f64> = p.get("channelVolumes").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
@@ -83,7 +83,7 @@ pub fn level(object: &Value) -> (f64, bool) {
 
 /// The node name the "default" metadata gives for `key`, whose value is `{"name": …}` (or
 /// that as a string, from older versions).
-pub fn default_name(graph: &Graph, key: &str) -> Option<String> {
+fn default_name(graph: &Graph, key: &str) -> Option<String> {
     for object in graph.values().filter(|o| is(o, "Metadata")) {
         for entry in object.get("metadata").and_then(Value::as_array).into_iter().flatten() {
             if entry.get("key").and_then(Value::as_str) != Some(key) || entry.get("subject").and_then(Value::as_u64) != Some(0) {
@@ -113,17 +113,17 @@ pub fn audio(graph: &Graph) -> Audio {
         let class = p.get("media.class").and_then(Value::as_str).unwrap_or_default();
         let name = text(p, "node.name").unwrap_or_default();
         let (volume, mute) = level(object);
-        let kind = if class.starts_with("Audio/Sink") {
-            Some(Kind::Sink)
+        let direction = if class.starts_with("Audio/Sink") {
+            Some(Direction::Sink)
         } else if class.starts_with("Audio/Source") {
-            Some(Kind::Source)
+            Some(Direction::Source)
         } else {
             None
         };
-        if let Some(kind) = kind {
-            let is_default = match kind {
-                Kind::Sink => default_sink.as_deref() == Some(name.as_str()),
-                Kind::Source => default_source.as_deref() == Some(name.as_str()),
+        if let Some(direction) = direction {
+            let is_default = match direction {
+                Direction::Sink => default_sink.as_deref() == Some(name.as_str()),
+                Direction::Source => default_source.as_deref() == Some(name.as_str()),
             };
             let device = Device {
                 id: id as u32,
@@ -133,14 +133,14 @@ pub fn audio(graph: &Graph) -> Audio {
                 mute,
                 priority: p.get("priority.session").and_then(Value::as_i64).unwrap_or(0),
             };
-            let list = match kind {
-                Kind::Sink => &mut audio.sinks,
-                Kind::Source => &mut audio.sources,
+            let list = match direction {
+                Direction::Sink => &mut audio.sinks,
+                Direction::Source => &mut audio.sources,
             };
             if is_default {
-                match kind {
-                    Kind::Sink => audio.default_sink = Some(device.id),
-                    Kind::Source => audio.default_source = Some(device.id),
+                match direction {
+                    Direction::Sink => audio.default_sink = Some(device.id),
+                    Direction::Source => audio.default_source = Some(device.id),
                 }
             }
             list.push(device);
@@ -167,13 +167,13 @@ pub fn percent(volume: f64) -> String {
     format!("{}%", (volume * 100.0).round() as i64)
 }
 
-pub fn volume_icon(volume: f64, mute: bool, kind: Kind) -> &'static str {
+pub fn volume_icon(volume: f64, mute: bool, kind: Direction) -> &'static str {
     match (kind, mute || volume <= 0.0) {
-        (Kind::Source, true) => "microphone-disabled-symbolic",
-        (Kind::Source, false) => "audio-input-microphone-symbolic",
-        (Kind::Sink, true) => "audio-volume-muted-symbolic",
-        (Kind::Sink, false) if volume < 0.34 => "audio-volume-low-symbolic",
-        (Kind::Sink, false) if volume < 0.67 => "audio-volume-medium-symbolic",
+        (Direction::Source, true) => "microphone-disabled-symbolic",
+        (Direction::Source, false) => "audio-input-microphone-symbolic",
+        (Direction::Sink, true) => "audio-volume-muted-symbolic",
+        (Direction::Sink, false) if volume < 0.34 => "audio-volume-low-symbolic",
+        (Direction::Sink, false) if volume < 0.67 => "audio-volume-medium-symbolic",
         _ => "audio-volume-high-symbolic",
     }
 }
@@ -250,10 +250,10 @@ mod tests {
 
     #[test]
     fn icons() {
-        assert_eq!(volume_icon(0.5, true, Kind::Sink), "audio-volume-muted-symbolic");
-        assert_eq!(volume_icon(0.0, false, Kind::Sink), "audio-volume-muted-symbolic");
-        assert_eq!(volume_icon(0.2, false, Kind::Sink), "audio-volume-low-symbolic");
-        assert_eq!(volume_icon(0.9, false, Kind::Sink), "audio-volume-high-symbolic");
-        assert_eq!(volume_icon(0.9, true, Kind::Source), "microphone-disabled-symbolic");
+        assert_eq!(volume_icon(0.5, true, Direction::Sink), "audio-volume-muted-symbolic");
+        assert_eq!(volume_icon(0.0, false, Direction::Sink), "audio-volume-muted-symbolic");
+        assert_eq!(volume_icon(0.2, false, Direction::Sink), "audio-volume-low-symbolic");
+        assert_eq!(volume_icon(0.9, false, Direction::Sink), "audio-volume-high-symbolic");
+        assert_eq!(volume_icon(0.9, true, Direction::Source), "microphone-disabled-symbolic");
     }
 }

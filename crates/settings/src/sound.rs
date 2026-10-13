@@ -50,7 +50,7 @@ struct Slider {
     label: gtk::Label,
     target: Cell<Option<u32>>,
     muted: Cell<bool>,
-    kind: Kind,
+    direction: Direction,
     touched: Cell<Option<Instant>>,
     pending: Cell<Option<f64>>,
     sending: Cell<bool>,
@@ -58,13 +58,13 @@ struct Slider {
 }
 
 impl Slider {
-    fn new(kind: Kind) -> Rc<Self> {
+    fn new(direction: Direction) -> Rc<Self> {
         let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, 1.0, 0.01);
         scale.set_hexpand(true);
         scale.set_draw_value(false);
         scale.set_valign(gtk::Align::Center);
         scale.set_size_request(160, 40);
-        let mute = widgets::icon_button(volume_icon(1.0, false, kind), "음소거");
+        let mute = widgets::icon_button(volume_icon(1.0, false, direction), "음소거");
         let label = gtk::Label::new(None);
         label.set_width_chars(5);
         label.set_xalign(1.0);
@@ -76,7 +76,7 @@ impl Slider {
             label,
             target: Cell::new(None),
             muted: Cell::new(false),
-            kind,
+            direction,
             touched: Cell::new(None),
             pending: Cell::new(None),
             sending: Cell::new(false),
@@ -85,26 +85,26 @@ impl Slider {
         {
             let weak = Rc::downgrade(&this);
             this.scale.connect_value_changed(move |scale| {
-                let Some(me) = weak.upgrade() else { return };
-                me.label.set_text(&percent(scale.value()));
-                me.mute.set_icon_name(volume_icon(scale.value(), me.muted.get(), me.kind));
-                if me.filling.get() {
+                let Some(this) = weak.upgrade() else { return };
+                this.label.set_text(&percent(scale.value()));
+                this.mute.set_icon_name(volume_icon(scale.value(), this.muted.get(), this.direction));
+                if this.filling.get() {
                     return;
                 }
-                me.touched.set(Some(Instant::now()));
-                me.pending.set(Some(scale.value()));
-                me.send();
+                this.touched.set(Some(Instant::now()));
+                this.pending.set(Some(scale.value()));
+                this.send();
             });
         }
         {
             let weak = Rc::downgrade(&this);
             this.mute.connect_clicked(move |_| {
-                let Some(me) = weak.upgrade() else { return };
-                let Some(id) = me.target.get() else { return };
-                let mute = !me.muted.get();
-                me.muted.set(mute);
-                me.mute.set_icon_name(volume_icon(me.scale.value(), mute, me.kind));
-                me.touched.set(Some(Instant::now()));
+                let Some(this) = weak.upgrade() else { return };
+                let Some(id) = this.target.get() else { return };
+                let mute = !this.muted.get();
+                this.muted.set(mute);
+                this.mute.set_icon_name(volume_icon(this.scale.value(), mute, this.direction));
+                this.touched.set(Some(Instant::now()));
                 wpctl(vec!["set-mute".into(), id.to_string(), if mute { "1" } else { "0" }.into()]);
             });
         }
@@ -119,15 +119,15 @@ impl Slider {
         let Some(volume) = self.pending.take() else { return };
         self.sending.set(true);
         wpctl(vec!["set-volume".into(), id.to_string(), format!("{volume:.3}")]);
-        let me = self.clone();
+        let this = self.clone();
         glib::timeout_add_local_once(Duration::from_millis(60), move || {
-            me.sending.set(false);
-            me.send();
+            this.sending.set(false);
+            this.send();
         });
     }
 
     /// Shows a node's volume, unless the slider was touched a moment ago.
-    fn fill(&self, id: Option<u32>, volume: f64, mute: bool) {
+    fn render(&self, id: Option<u32>, volume: f64, mute: bool) {
         self.scale.set_sensitive(id.is_some());
         self.mute.set_sensitive(id.is_some());
         let switched = self.target.get() != id;
@@ -142,7 +142,7 @@ impl Slider {
         }
         self.filling.set(false);
         self.label.set_text(&percent(volume));
-        self.mute.set_icon_name(volume_icon(volume, mute, self.kind));
+        self.mute.set_icon_name(volume_icon(volume, mute, self.direction));
         self.mute.set_tooltip_text(Some(if mute { "소리 켜기" } else { "음소거" }));
     }
 
@@ -158,7 +158,7 @@ impl Slider {
 
 /// A device list with the default picked, and the default's volume.
 struct Side {
-    kind: Kind,
+    direction: Direction,
     group: adw::PreferencesGroup,
     choice: adw::ComboRow,
     names: gtk::StringList,
@@ -168,26 +168,27 @@ struct Side {
 }
 
 impl Side {
-    fn new(kind: Kind, title: &str) -> Rc<Self> {
+    fn new(direction: Direction, title: &str) -> Rc<Self> {
         let group = adw::PreferencesGroup::new();
         group.set_title(title);
-        let title = match kind {
-            Kind::Sink => "출력 장치",
-            Kind::Source => "입력 장치",
+        let title = match direction {
+            Direction::Sink => "출력 장치",
+            Direction::Source => "입력 장치",
         };
         let choice = widgets::combo_row(title, &[] as &[&str], None);
         let names = widgets::combo_list(&choice);
         group.add(&choice);
-        let slider = Slider::new(kind);
+        let slider = Slider::new(direction);
         group.add(&slider.row("음량"));
-        let this = Rc::new(Side { kind, group, choice, names, ids: RefCell::default(), slider, filling: Cell::new(false) });
+        let this = Rc::new(Side { direction, group, choice, names, ids: RefCell::default(), slider, filling: Cell::new(false) });
         {
-            let me = this.clone();
+            let weak = Rc::downgrade(&this);
             this.choice.connect_selected_notify(move |row| {
-                if me.filling.get() {
+                let Some(this) = weak.upgrade() else { return };
+                if this.filling.get() {
                     return;
                 }
-                if let Some(id) = me.ids.borrow().get(row.selected() as usize) {
+                if let Some(id) = this.ids.borrow().get(row.selected() as usize) {
                     wpctl(vec!["set-default".into(), id.to_string()]);
                 }
             });
@@ -195,7 +196,7 @@ impl Side {
         this
     }
 
-    fn fill(&self, devices: &[Device], default: Option<u32>) {
+    fn render(&self, devices: &[Device], default: Option<u32>) {
         let ids: Vec<u32> = devices.iter().map(|d| d.id).collect();
         self.filling.set(true);
         let titles: Vec<String> = devices.iter().map(|d| d.title.clone()).collect();
@@ -209,14 +210,14 @@ impl Side {
         self.choice.set_selected(selected.map_or(gtk::INVALID_LIST_POSITION, |i| i as u32));
         self.filling.set(false);
         self.choice.set_sensitive(!devices.is_empty());
-        self.choice.set_subtitle(match (devices.is_empty(), selected.is_none(), self.kind) {
-            (true, _, Kind::Sink) => "출력 장치가 없다",
-            (true, _, Kind::Source) => "입력 장치가 없다",
+        self.choice.set_subtitle(match (devices.is_empty(), selected.is_none(), self.direction) {
+            (true, _, Direction::Sink) => "출력 장치가 없다",
+            (true, _, Direction::Source) => "입력 장치가 없다",
             (false, true, _) => "고른 장치가 없다",
             _ => "",
         });
         let device = selected.map(|i| &devices[i]);
-        self.slider.fill(device.map(|d| d.id), device.map_or(0.0, |d| d.volume), device.is_some_and(|d| d.mute));
+        self.slider.render(device.map(|d| d.id), device.map_or(0.0, |d| d.volume), device.is_some_and(|d| d.mute));
     }
 }
 
@@ -255,8 +256,8 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     missing.set_visible(false);
     page.add(&missing);
     let this = Rc::new(Page {
-        outputs: Side::new(Kind::Sink, "출력"),
-        inputs: Side::new(Kind::Source, "입력"),
+        outputs: Side::new(Direction::Sink, "출력"),
+        inputs: Side::new(Direction::Source, "입력"),
         apps: Rows::new("앱", "소리를 내는 앱이 없다"),
         missing,
         graph: RefCell::default(),
@@ -269,12 +270,12 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     page.add(&this.apps.group);
     ctx.add_groups(&page);
     {
-        let me = this.clone();
-        page.connect_map(move |_| me.start());
+        let this = this.clone();
+        page.connect_map(move |_| this.start());
     }
     {
-        let me = this.clone();
-        page.connect_unmap(move |_| me.stop());
+        let this = this.clone();
+        page.connect_unmap(move |_| this.stop());
     }
     page
 }
@@ -313,31 +314,31 @@ impl Page {
                 }
             }
         });
-        let me = self.clone();
+        let this = self.clone();
         glib::spawn_future_local(async move {
             let mut first = true;
             while let Ok(chunk) = rx.recv().await {
-                if me.run.get() != run {
+                if this.run.get() != run {
                     return;
                 }
-                apply(&mut me.graph.borrow_mut(), chunk);
+                apply(&mut this.graph.borrow_mut(), chunk);
                 while let Ok(more) = rx.try_recv() {
-                    apply(&mut me.graph.borrow_mut(), more);
+                    apply(&mut this.graph.borrow_mut(), more);
                 }
                 if first {
                     first = false;
-                    me.show();
-                } else if !me.dirty.replace(true) {
-                    let me = me.clone();
+                    this.render();
+                } else if !this.dirty.replace(true) {
+                    let this = this.clone();
                     glib::timeout_add_local_once(Duration::from_millis(100), move || {
-                        me.dirty.set(false);
-                        me.show();
+                        this.dirty.set(false);
+                        this.render();
                     });
                 }
             }
-            if me.run.get() == run {
-                me.missing.set_visible(true);
-                me.stop();
+            if this.run.get() == run {
+                this.missing.set_visible(true);
+                this.stop();
             }
         });
     }
@@ -351,15 +352,15 @@ impl Page {
         self.graph.borrow_mut().clear();
     }
 
-    fn show(self: &Rc<Self>) {
+    fn render(self: &Rc<Self>) {
         self.missing.set_visible(false);
         let audio = audio(&self.graph.borrow());
-        self.outputs.fill(&audio.sinks, audio.default_sink);
-        self.inputs.fill(&audio.sources, audio.default_source);
+        self.outputs.render(&audio.sinks, audio.default_sink);
+        self.inputs.render(&audio.sources, audio.default_source);
         let keys: Vec<String> = audio.streams.iter().map(|s| s.id.to_string()).collect();
         let streams: BTreeMap<String, &Stream> = audio.streams.iter().map(|s| (s.id.to_string(), s)).collect();
         let make = |_: &str| {
-            let slider = Slider::new(Kind::Sink);
+            let slider = Slider::new(Direction::Sink);
             let row = slider.row("");
             row.set_use_markup(false);
             let icon = widgets::app_icon(None, None);
@@ -371,7 +372,7 @@ impl Page {
             r.row.set_title(&s.app);
             r.row.set_subtitle(&s.media);
             widgets::set_app_icon(&r.icon, None, s.icon.as_deref());
-            r.slider.fill(Some(s.id), s.volume, s.mute);
+            r.slider.render(Some(s.id), s.volume, s.mute);
         };
         self.apps.show(&keys, make, update);
     }

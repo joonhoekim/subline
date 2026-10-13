@@ -227,7 +227,7 @@ impl Control {
     }
 
     /// Shows `value`, unless it shows it already or someone is typing into it.
-    fn show(&self, value: Value) {
+    fn render(&self, value: Value) {
         match (self, value) {
             (Control::Number { spin, scale, .. }, Value::Number(v)) => {
                 if !widgets::is_editing(spin) && (spin.value() - v * scale).abs() > 1e-9 {
@@ -336,7 +336,7 @@ pub fn row(knob: &'static Knob, file: &Shared) -> adw::ActionRow {
         control.follow(knob, settings);
         let value = settings.value(knob.key).unwrap_or(knob.default);
         set_reset(value);
-        control.show(value);
+        control.render(value);
     });
     row
 }

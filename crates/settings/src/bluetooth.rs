@@ -312,11 +312,11 @@ impl Page {
             self.close_prompt(&device);
         }
         self.devices.replace(devices.into_iter().map(|d| (d.path.clone(), d)).collect());
-        self.show(&mine, &others);
+        self.render_rows(&mine, &others);
         self.sync_discovery();
     }
 
-    fn show(self: &Rc<Self>, mine: &[String], others: &[String]) {
+    fn render_rows(self: &Rc<Self>, mine: &[String], others: &[String]) {
         let make = |key: &str, forget: bool| {
             let row = adw::ActionRow::new();
             row.set_use_markup(false);

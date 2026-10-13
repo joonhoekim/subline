@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use adw::prelude::*;
 
 use crate::{
-    about, apps, bluetooth, datetime, display, displays, file::Shared, gestures, keys,
+    about, apps, bluetooth, datetime, display_page, displays, file::Shared, gestures, keys,
     knobs, locale, power, sound, ui::Ui, users, wifi, workspaces,
 };
 
@@ -104,7 +104,7 @@ pub static PAGES: &[Page] = &[
             Group { title: "모양", keys: &["appearance.accent", "appearance.accent_color", "appearance.sync_apps", "dock.backdrop"] },
             Group { title: "포커스 강조", keys: &["focus.highlight", "focus.border", "focus.border_color", "focus.border_custom", "focus.dim", "focus.dim_strength"] },
         ],
-        build: display::page,
+        build: display_page::page,
     },
     Page {
         id: "displays",

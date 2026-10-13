@@ -162,20 +162,29 @@ fn build(sys: System) -> Rc<Page> {
         zones: RefCell::default(),
     });
     {
-        let me = this.clone();
+        let weak = Rc::downgrade(&this);
         this.ntp.connect_active_notify(move |row| {
-            if !me.sys.filling() {
-                me.set_ntp(row.is_active());
+            let Some(this) = weak.upgrade() else { return };
+            if !this.sys.filling() {
+                this.set_ntp(row.is_active());
             }
         });
     }
     {
-        let me = this.clone();
-        this.zone.connect_activated(move |_| me.clone().pick_zone());
+        let weak = Rc::downgrade(&this);
+        this.zone.connect_activated(move |_| {
+            if let Some(this) = weak.upgrade() {
+                this.pick_zone();
+            }
+        });
     }
     {
-        let me = this.clone();
-        this.manual.connect_activated(move |_| me.clone().set_clock());
+        let weak = Rc::downgrade(&this);
+        this.manual.connect_activated(move |_| {
+            if let Some(this) = weak.upgrade() {
+                this.set_clock();
+            }
+        });
     }
     {
         let weak = Rc::downgrade(&this);
@@ -242,12 +251,12 @@ impl Page {
 
 
     fn set_ntp(self: &Rc<Self>, on: bool) {
-        let me = self.clone();
+        let this = self.clone();
         glib::spawn_future_local(async move {
-            if let Err(err) = bus::call_auth(&me.sys.bus, TIMEDATE, TIMEDATE_PATH, TIMEDATE, "SetNTP", &(on, true)).await {
-                me.sys.ui.report("자동 맞추기를 바꾸지 못했다", bus::error_name(&err));
+            if let Err(err) = bus::call_auth(&this.sys.bus, TIMEDATE, TIMEDATE_PATH, TIMEDATE, "SetNTP", &(on, true)).await {
+                this.sys.ui.report("자동 맞추기를 바꾸지 못했다", bus::error_name(&err));
             }
-            me.sys.kick();
+            this.sys.kick();
         });
     }
 
@@ -309,12 +318,12 @@ impl Page {
     }
 
     fn set_zone(self: &Rc<Self>, zone: String) {
-        let me = self.clone();
+        let this = self.clone();
         glib::spawn_future_local(async move {
-            if let Err(err) = bus::call_auth(&me.sys.bus, TIMEDATE, TIMEDATE_PATH, TIMEDATE, "SetTimezone", &(zone.as_str(), true)).await {
-                me.sys.ui.report("시간대를 바꾸지 못했다", bus::error_name(&err));
+            if let Err(err) = bus::call_auth(&this.sys.bus, TIMEDATE, TIMEDATE_PATH, TIMEDATE, "SetTimezone", &(zone.as_str(), true)).await {
+                this.sys.ui.report("시간대를 바꾸지 못했다", bus::error_name(&err));
             }
-            me.sys.kick();
+            this.sys.kick();
         });
     }
 

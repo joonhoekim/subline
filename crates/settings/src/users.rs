@@ -108,24 +108,25 @@ fn build(sys: System) -> Rc<Page> {
         remove: remove.clone(),
     });
     {
-        let me = this.clone();
+        let weak = Rc::downgrade(&this);
         this.real_name.connect_apply(move |row| {
-            if !me.sys.filling() {
-                me.call("SetRealName", row.text().trim().to_owned(), "이름을 바꾸지 못했다");
+            let Some(this) = weak.upgrade() else { return };
+            if !this.sys.filling() {
+                this.call("SetRealName", row.text().trim().to_owned(), "이름을 바꾸지 못했다");
             }
         });
     }
     {
-        let me = this.clone();
-        edit.connect_clicked(move |_| me.clone().pick_picture());
+        let this = this.clone();
+        edit.connect_clicked(move |_| this.clone().pick_picture());
     }
     {
-        let me = this.clone();
-        remove.connect_clicked(move |_| me.call("SetIconFile", String::new(), "사진을 지우지 못했다"));
+        let this = this.clone();
+        remove.connect_clicked(move |_| this.call("SetIconFile", String::new(), "사진을 지우지 못했다"));
     }
     {
-        let me = this.clone();
-        password.connect_activated(move |_| me.clone().change_password());
+        let this = this.clone();
+        password.connect_activated(move |_| this.clone().change_password());
     }
     this
 }
@@ -179,16 +180,16 @@ impl Page {
 
 
     fn call(self: &Rc<Self>, method: &'static str, arg: String, failed: &'static str) {
-        let me = self.clone();
+        let this = self.clone();
         glib::spawn_future_local(async move {
-            let result = match me.user().await {
-                Ok(path) => bus::call_auth(&me.sys.bus, ACCOUNTS, &path, USER, method, &(arg.as_str(),)).await,
+            let result = match this.user().await {
+                Ok(path) => bus::call_auth(&this.sys.bus, ACCOUNTS, &path, USER, method, &(arg.as_str(),)).await,
                 Err(e) => Err(e),
             };
             if let Err(err) = result {
-                me.sys.ui.report(failed, bus::error_name(&err));
+                this.sys.ui.report(failed, bus::error_name(&err));
             }
-            me.sys.kick();
+            this.sys.kick();
         });
     }
 

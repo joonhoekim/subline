@@ -102,28 +102,28 @@ pub fn group(ui: &Ui, file: &Shared, page: &adw::PreferencesPage) -> adw::Prefer
     let group = rows.group.clone();
     let this = Rc::new(Pinned { ui: ui.clone(), file: file.clone(), rows, apps: Default::default(), pinned: Default::default() });
     {
-        let me = this.clone();
+        let this = this.clone();
         file.listen(move |settings| {
-            me.pinned.replace(settings.dock_pinned.clone());
-            me.refresh();
+            this.pinned.replace(settings.dock_pinned.clone());
+            this.render();
         });
     }
     {
-        let me = this.clone();
+        let this = this.clone();
         page.connect_map(move |_| {
-            me.apps.replace(installed());
-            me.refresh();
+            this.apps.replace(installed());
+            this.render();
         });
     }
     {
-        let me = this.clone();
-        add.connect_clicked(move |_| me.clone().add());
+        let this = this.clone();
+        add.connect_clicked(move |_| this.clone().add());
     }
     group
 }
 
 impl Pinned {
-    fn refresh(self: &Rc<Self>) {
+    fn render(self: &Rc<Self>) {
         let keys = self.pinned.borrow().clone();
         let make = |entry: &str| {
             let row = adw::ActionRow::new();
@@ -135,12 +135,12 @@ impl Pinned {
                 row.add_suffix(b);
             }
             for (b, up) in [(&up, true), (&down, false)] {
-                let (me, entry) = (self.clone(), entry.to_owned());
-                b.connect_clicked(move |_| me.shift(&entry, up));
+                let (this, entry) = (self.clone(), entry.to_owned());
+                b.connect_clicked(move |_| this.shift(&entry, up));
             }
             {
-                let (me, entry) = (self.clone(), entry.to_owned());
-                remove.connect_clicked(move |_| me.remove(&entry));
+                let (this, entry) = (self.clone(), entry.to_owned());
+                remove.connect_clicked(move |_| this.remove(&entry));
             }
             PinRow { row, icon, up, down }
         };
@@ -181,8 +181,8 @@ impl Pinned {
         let before = self.pinned.borrow().clone();
         let name = self.name_of(entry);
         self.write(before.iter().filter(|p| *p != entry).cloned().collect());
-        let me = self.clone();
-        self.ui.toast_undo(&format!("{name}을(를) 고정 해제했다"), move || me.write(before.clone()));
+        let this = self.clone();
+        self.ui.toast_undo(&format!("{name}을(를) 고정 해제했다"), move || this.write(before.clone()));
     }
 
     fn name_of(&self, entry: &str) -> String {
@@ -204,7 +204,7 @@ impl Pinned {
                 self.write(list);
             }
             self.apps.replace(apps);
-            self.refresh();
+            self.render();
         });
     }
 }

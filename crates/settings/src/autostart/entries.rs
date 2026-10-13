@@ -39,12 +39,12 @@ pub fn set_hidden(text: &str, hidden: bool) -> String {
     text
 }
 
-pub fn truthy(keys: &BTreeMap<String, String>, key: &str) -> bool {
+fn truthy(keys: &BTreeMap<String, String>, key: &str) -> bool {
     keys.get(key).is_some_and(|v| v == "true")
 }
 
 /// Whether an entry is for `desktops` (XDG_CURRENT_DESKTOP's names) and would be started at all.
-pub fn applies(keys: &BTreeMap<String, String>, desktops: &[String]) -> bool {
+fn applies(keys: &BTreeMap<String, String>, desktops: &[String]) -> bool {
     let list = |key: &str| keys.get(key).map(|v| v.split(';').filter(|s| !s.is_empty()).map(str::to_owned).collect::<Vec<_>>());
     if list("OnlyShowIn").is_some_and(|only| !only.iter().any(|d| desktops.contains(d))) {
         return false;
@@ -56,7 +56,7 @@ pub fn applies(keys: &BTreeMap<String, String>, desktops: &[String]) -> bool {
 }
 
 /// A localized key: `Name[ko_KR]`, `Name[ko]`, then `Name`.
-pub fn localized(keys: &BTreeMap<String, String>, key: &str, languages: &[String]) -> Option<String> {
+fn localized(keys: &BTreeMap<String, String>, key: &str, languages: &[String]) -> Option<String> {
     languages.iter().find_map(|l| keys.get(&format!("{key}[{l}]"))).or_else(|| keys.get(key)).cloned()
 }
 
@@ -90,7 +90,7 @@ impl Dirs {
     }
 }
 
-pub fn desktop_files(dir: &Path) -> Vec<String> {
+fn desktop_files(dir: &Path) -> Vec<String> {
     let Ok(read) = std::fs::read_dir(dir) else { return Vec::new() };
     read.filter_map(|e| e.ok()?.file_name().into_string().ok()).filter(|n| n.ends_with(".desktop")).collect()
 }
@@ -133,7 +133,7 @@ pub fn entries(dirs: &Dirs, desktops: &[String], languages: &[String]) -> Vec<En
 
 /// What turning an entry on or off does to the user's file: `Some(text)` writes it, `None`
 /// removes it.
-pub fn toggled(user: Option<&str>, system: Option<&str>, on: bool) -> Option<String> {
+fn toggled(user: Option<&str>, system: Option<&str>, on: bool) -> Option<String> {
     match (user, system, on) {
         (_, Some(system), false) => Some(set_hidden(user.unwrap_or(system), true)),
         (Some(user), Some(system), true) if set_hidden(user, true) == set_hidden(system, true) => None,

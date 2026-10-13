@@ -226,14 +226,14 @@ impl Page {
         self.health_group.set_visible(reading.battery.is_some());
         if let Some((path, battery)) = reading.battery {
             self.battery_path.replace(Some(path));
-            self.show_battery(&battery);
+            self.render_battery(&battery);
         }
         self.plugged.0.set_visible(reading.plugged.is_some());
         self.plugged.1.set_text(if reading.plugged == Some(true) { "연결됨" } else { "연결 안 됨" });
-        self.show_profiles(reading.profiles);
+        self.render_profiles(reading.profiles);
     }
 
-    fn show_battery(&self, b: &Battery) {
+    fn render_battery(&self, b: &Battery) {
         self.icon.set_icon_name(Some(if b.icon.is_empty() { "battery-symbolic" } else { &b.icon }));
         self.level.set_title(state_text(b.state));
         self.percent.set_text(&format!("{:.0}%", b.percent));
@@ -269,7 +269,7 @@ impl Page {
         None
     }
 
-    fn show_profiles(&self, found: Option<(&'static str, &'static str, Props)>) {
+    fn render_profiles(&self, found: Option<(&'static str, &'static str, Props)>) {
         let Some((dest, path, props)) = found else {
             self.modes.set_visible(false);
             self.profiles.replace(None);
@@ -299,22 +299,22 @@ impl Page {
 
     fn set_profile(self: &Rc<Self>, name: &'static str) {
         let Some((dest, path)) = *self.profiles.borrow() else { return };
-        let me = self.clone();
+        let this = self.clone();
         glib::spawn_future_local(async move {
-            if let Err(err) = bus::set_auth(&me.sys.bus, dest, path, dest, "ActiveProfile", name).await {
-                me.sys.ui.report("전원 모드를 바꾸지 못했다", bus::error_name(&err));
-                me.sys.kick();
+            if let Err(err) = bus::set_auth(&this.sys.bus, dest, path, dest, "ActiveProfile", name).await {
+                this.sys.ui.report("전원 모드를 바꾸지 못했다", bus::error_name(&err));
+                this.sys.kick();
             }
         });
     }
 
     fn set_limit(self: &Rc<Self>, on: bool) {
         let Some(path) = self.battery_path.borrow().clone() else { return };
-        let me = self.clone();
+        let this = self.clone();
         glib::spawn_future_local(async move {
-            if let Err(err) = bus::call_auth(&me.sys.bus, UPOWER, &path, DEVICE, "EnableChargeThreshold", &(on,)).await {
-                me.sys.ui.report("충전 한도를 바꾸지 못했다", bus::error_name(&err));
-                me.sys.kick();
+            if let Err(err) = bus::call_auth(&this.sys.bus, UPOWER, &path, DEVICE, "EnableChargeThreshold", &(on,)).await {
+                this.sys.ui.report("충전 한도를 바꾸지 못했다", bus::error_name(&err));
+                this.sys.kick();
             }
         });
     }

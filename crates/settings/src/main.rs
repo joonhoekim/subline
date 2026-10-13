@@ -6,13 +6,13 @@
 //! pinned apps) have pages of their own.
 
 mod about;
+mod about_device;
 mod apps;
 mod autostart;
 mod bluetooth;
 mod bus;
 mod datetime;
-mod device;
-mod display;
+mod display_page;
 mod displays;
 mod file;
 mod gestures;

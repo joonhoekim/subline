@@ -59,12 +59,12 @@ pub fn group(ui: &Ui, page: &adw::PreferencesPage) -> adw::PreferencesGroup {
     let group = rows.group.clone();
     let this = Rc::new(Page { ui: ui.clone(), dirs: Dirs::from_env(), rows, entries: Default::default() });
     {
-        let me = this.clone();
-        page.connect_map(move |_| me.refresh());
+        let this = this.clone();
+        page.connect_map(move |_| this.refresh());
     }
     {
-        let me = this.clone();
-        add.connect_clicked(move |_| me.clone().add());
+        let this = this.clone();
+        add.connect_clicked(move |_| this.clone().add());
     }
     group
 }
@@ -86,21 +86,21 @@ impl Page {
             row.add_suffix(&switch);
             row.set_activatable_widget(Some(&switch));
             {
-                let (me, file) = (self.clone(), file.to_owned());
+                let (this, file) = (self.clone(), file.to_owned());
                 switch.connect_active_notify(move |switch| {
                     let on = switch.is_active();
-                    if me.entries.borrow().get(&file).is_some_and(|e| e.enabled != on) {
-                        if let Err(err) = set_enabled(&me.dirs, &file, on) {
-                            me.ui.report("바꾸지 못했다", err);
+                    if this.entries.borrow().get(&file).is_some_and(|e| e.enabled != on) {
+                        if let Err(err) = set_enabled(&this.dirs, &file, on) {
+                            this.ui.report("바꾸지 못했다", err);
                         }
-                        let me = me.clone();
-                        glib::idle_add_local_once(move || me.refresh());
+                        let this = this.clone();
+                        glib::idle_add_local_once(move || this.refresh());
                     }
                 });
             }
             {
-                let (me, file) = (self.clone(), file.to_owned());
-                remove.connect_clicked(move |_| me.remove(&file));
+                let (this, file) = (self.clone(), file.to_owned());
+                remove.connect_clicked(move |_| this.remove(&file));
             }
             AutoRow { row, icon, switch, remove }
         };
@@ -127,12 +127,12 @@ impl Page {
         }
         let name = self.entries.borrow().get(file).map(|e| e.name.clone()).unwrap_or_default();
         self.refresh();
-        let me = self.clone();
+        let this = self.clone();
         self.ui.toast_undo(&format!("{name}을(를) 뺐다"), move || {
             if let Err(err) = std::fs::write(&path, &text) {
-                me.ui.report("되돌리지 못했다", err);
+                this.ui.report("되돌리지 못했다", err);
             }
-            me.refresh();
+            this.refresh();
         });
     }
 

@@ -163,12 +163,20 @@ fn build(sys: System) -> Rc<Page> {
     page.add(&group);
     let this = Rc::new(Page { sys, lang, formats, current: Default::default() });
     {
-        let me = this.clone();
-        this.lang.connect_activated(move |_| me.clone().pick(false));
+        let weak = Rc::downgrade(&this);
+        this.lang.connect_activated(move |_| {
+            if let Some(this) = weak.upgrade() {
+                this.pick(false);
+            }
+        });
     }
     {
-        let me = this.clone();
-        this.formats.connect_activated(move |_| me.clone().pick(true));
+        let weak = Rc::downgrade(&this);
+        this.formats.connect_activated(move |_| {
+            if let Some(this) = weak.upgrade() {
+                this.pick(true);
+            }
+        });
     }
     this
 }

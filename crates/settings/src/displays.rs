@@ -51,14 +51,14 @@ struct Page {
     status: adw::ActionRow,
     join: adw::ComboRow,
     /// The rows are being set to what is edited, not edited.
-    updating: Cell<bool>,
+    filling: Cell<bool>,
     apply: gtk::Button,
     reset: gtk::Button,
     groups: RefCell<Vec<adw::PreferencesGroup>>,
     /// As the compositor has them.
-    current: RefCell<Vec<Screen>>,
+    current: RefCell<Vec<Display>>,
     /// As they are being edited.
-    pending: RefCell<Vec<Screen>>,
+    pending: RefCell<Vec<Display>>,
     drag: RefCell<Option<Drag>>,
     /// Asking whether to keep what was applied.
     asking: Cell<bool>,
@@ -104,7 +104,7 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
         canvas: canvas.clone(),
         status,
         join: join.clone(),
-        updating: Cell::new(false),
+        filling: Cell::new(false),
         apply: apply.clone(),
         reset: reset.clone(),
         groups: RefCell::default(),
@@ -151,7 +151,7 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
         let weak = Rc::downgrade(&this);
         join.connect_selected_notify(move |row| {
             let Some(this) = weak.upgrade() else { return };
-            if this.updating.get() {
+            if this.filling.get() {
                 return;
             }
             let ways = joins(&this.pending.borrow());
@@ -177,14 +177,14 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     }
     {
         let this = this.clone();
-        page.connect_map(move |_| this.clone().read());
+        page.connect_map(move |_| this.clone().refresh());
     }
     {
         let weak = Rc::downgrade(&this);
         glib::timeout_add_local(REFRESH_EVERY, move || {
             let Some(this) = weak.upgrade() else { return glib::ControlFlow::Break };
             if this.page.is_mapped() && !this.asking.get() && !this.edited() && this.drag.borrow().is_none() {
-                this.read();
+                this.refresh();
             }
             glib::ControlFlow::Continue
         });
@@ -198,18 +198,18 @@ impl Page {
     }
 
     /// Reads the displays again; shown anew only if they changed.
-    fn read(self: Rc<Self>) {
+    fn refresh(self: Rc<Self>) {
         glib::spawn_future_local(async move {
             let result = outputs(Request::Outputs).await;
-            self.show(result);
+            self.render(result);
         });
     }
 
-    fn show(self: &Rc<Self>, result: Result<Vec<OutputInfo>, String>) {
+    fn render(self: &Rc<Self>, result: Result<Vec<OutputInfo>, String>) {
         match result {
             Ok(outputs) => {
                 self.status.set_visible(false);
-                let screens: Vec<Screen> = outputs.iter().map(Screen::of).collect();
+                let screens: Vec<Display> = outputs.iter().map(Display::of).collect();
                 if *self.current.borrow() != screens || self.groups.borrow().is_empty() {
                     self.current.replace(screens.clone());
                     self.pending.replace(screens);
@@ -230,14 +230,14 @@ impl Page {
         }
         let pending = self.pending.borrow().clone();
         let ways = joins(&pending);
-        self.updating.set(true);
+        self.filling.set(true);
         let labels: Vec<&str> = ways.iter().map(|j| j.label()).collect();
         self.join.set_model(Some(&gtk::StringList::new(&labels)));
         if let Some(i) = join_of(&pending).and_then(|j| ways.iter().position(|w| *w == j)) {
             self.join.set_selected(i as u32);
         }
         self.join.set_visible(!ways.is_empty());
-        self.updating.set(false);
+        self.filling.set(false);
         let on = pending.iter().filter(|s| s.placed()).count();
         let mut groups = Vec::new();
         for (i, s) in pending.iter().enumerate() {
@@ -270,7 +270,7 @@ impl Page {
         }
     }
 
-    fn group(self: &Rc<Self>, i: usize, s: &Screen, on: usize) -> adw::PreferencesGroup {
+    fn group(self: &Rc<Self>, i: usize, s: &Display, on: usize) -> adw::PreferencesGroup {
         let g = adw::PreferencesGroup::new();
         g.set_title(&glib::markup_escape_text(&s.title()));
         let mut about = vec![s.name.clone()];
@@ -311,7 +311,7 @@ impl Page {
         if let Some(source) = &s.mirror {
             let shows = adw::ActionRow::new();
             shows.set_title("거울");
-            let title = self.pending.borrow().iter().find(|o| o.name == *source).map_or_else(|| source.clone(), Screen::title);
+            let title = self.pending.borrow().iter().find(|o| o.name == *source).map_or_else(|| source.clone(), Display::title);
             shows.set_subtitle(&glib::markup_escape_text(&format!("{title}의 화면을 비율대로 보인다")));
             g.add(&shows);
         }
@@ -406,7 +406,7 @@ impl Page {
     }
 
     fn fit(&self, width: f64, height: f64) -> Fit {
-        let rects: Vec<Rect> = self.pending.borrow().iter().filter(|s| s.placed()).map(Screen::rect).collect();
+        let rects: Vec<Rect> = self.pending.borrow().iter().filter(|s| s.placed()).map(Display::rect).collect();
         Fit::new(&rects, width, height, 24.0)
     }
 
@@ -489,21 +489,21 @@ impl Page {
             match result {
                 Ok(outputs) => {
                     self.current.replace(Vec::new());
-                    self.show(Ok(outputs));
+                    self.render(Ok(outputs));
                     self.keep_or_revert(before);
                 }
                 Err(err) => {
                     self.asking.set(false);
                     self.ui.report("적용하지 못했다", err);
                     self.current.replace(Vec::new());
-                    self.clone().read();
+                    self.clone().refresh();
                 }
             }
         });
     }
 
     /// Asks whether to keep what was applied; without an answer it goes back after a while.
-    fn keep_or_revert(self: &Rc<Self>, before: Vec<Screen>) {
+    fn keep_or_revert(self: &Rc<Self>, before: Vec<Display>) {
         let body = |n: u32| format!("{n}초 뒤 이전 설정으로 돌아간다.");
         let dialog = self.ui.dialog("이 디스플레이 설정을 유지할까?", &body(KEEP_SECONDS));
         dialog.add_responses(&[("revert", "되돌리기"), ("keep", "유지")]);
@@ -530,7 +530,7 @@ impl Page {
                         this.ui.report("되돌리지 못했다", err);
                     }
                     this.current.replace(Vec::new());
-                    this.clone().read();
+                    this.clone().refresh();
                 });
             }
         };
