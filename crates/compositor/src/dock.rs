@@ -21,7 +21,7 @@ use subline_ipc::View;
 
 use crate::theme::{FONT, LONG_PRESS, MUTED, PANEL_BG, RADIUS, RADIUS_LARGE, RADIUS_SMALL, RAISED, WHITE};
 use crate::{
-    icons::Lookup,
+    draw::{self, Initial, app_tile_color},
     ipc::ipc_window,
     motion::{Motion, Reveal, Scroller, Slide},
     render::ShellElement,
@@ -383,7 +383,7 @@ impl Subline {
                 let w = if item.focused { BAR } else { DOT };
                 let mark = Rectangle::<i32, Logical>::new((tile.loc.x + (TILE - w) / 2, tile.loc.y + TILE + DOT_GAP).into(), (w, DOT).into());
                 let color = if item.focused { WHITE } else { DOT_COLOR };
-                parts.extend(self.paint.rounded(mark.size, DOT / 2, color, scale).element(renderer, mark.loc, scale, layout.alpha).map(ShellElement::Memory));
+                parts.extend(self.paint.rounded(mark.size, DOT / 2, color, scale).shell(renderer, mark.loc, scale, layout.alpha));
             }
             let center = tile.to_f64().loc + Point::from((TILE as f64 / 2.0, TILE as f64 / 2.0));
             parts.extend(self.dock_icon(renderer, item, center, k, scale, layout.alpha));
@@ -391,7 +391,7 @@ impl Subline {
         if let Some(line) = layout.separator {
             let dx = self.desk.dock.shifts.get(SEPARATOR_KEY).map_or(0, |(x, _)| x.value(now).round() as i32);
             let line = Rectangle::new(line.loc + Point::from((dx, 0)), line.size);
-            parts.extend(self.paint.rounded(line.size, 1, SEPARATOR_COLOR, scale).element(renderer, line.loc, scale, layout.alpha).map(ShellElement::Memory));
+            parts.extend(self.paint.rounded(line.size, 1, SEPARATOR_COLOR, scale).shell(renderer, line.loc, scale, layout.alpha));
         }
         let wider = self.desk.dock.width.as_ref().map_or(0, |(_, m)| m.value(now).round() as i32);
         let widen = |r: Rectangle<i32, Logical>| Rectangle::<i32, Logical>::new((r.loc.x - wider / 2, r.loc.y).into(), (r.size.w + wider, r.size.h).into());
@@ -399,11 +399,11 @@ impl Subline {
         elements.extend(crate::draw::cropped(parts, clip.to_physical_precise_round(scale), scale));
         let outline = self.settings.choice("dock.backdrop") == "outline";
         let panel = self.paint.rounded(backdrop.size, RADIUS_LARGE, if outline { BACKDROP } else { BACKDROP_LIGHT }, scale);
-        elements.extend(panel.element(renderer, backdrop.loc, scale, layout.alpha).map(ShellElement::Memory));
+        elements.extend(panel.shell(renderer, backdrop.loc, scale, layout.alpha));
         if outline {
             let ring = Rectangle::<i32, Logical>::new((backdrop.loc.x - 1, backdrop.loc.y - 1).into(), (backdrop.size.w + 2, backdrop.size.h + 2).into());
             let edge = self.paint.rounded(ring.size, RADIUS_LARGE + 1, OUTLINE, scale);
-            elements.extend(edge.element(renderer, ring.loc, scale, layout.alpha).map(ShellElement::Memory));
+            elements.extend(edge.shell(renderer, ring.loc, scale, layout.alpha));
         }
         elements
     }
@@ -428,22 +428,12 @@ impl Subline {
         let side = (TILE as f64 * k).round() as i32;
         let loc = Point::from(((center.x - side as f64 / 2.0).round() as i32, (center.y - side as f64 / 2.0).round() as i32));
         let rect = Rectangle::<i32, Logical>::new(loc, (side, side).into());
-        let mut parts = Vec::new();
+        let name = self.dock_name(item);
         let icon = self.dock_icon_name(item);
-        match icon.as_deref().map(|name| self.icons.rounded(name, px, radius)) {
-            Some(Lookup::Ready(icon)) => parts.extend(icon.element(renderer, rect, scale, alpha).map(ShellElement::Memory)),
-            _ => {
-                let name = self.dock_name(item);
-                let initial: String = name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
-                let label = self.paint.label(&initial, INITIAL_FONT, WHITE, scale);
-                let loc = rect.loc + Point::from(((side - label.size.w) / 2, (side - label.size.h) / 2));
-                parts.extend(label.element(renderer, loc, scale, alpha).map(ShellElement::Memory));
-                let color = crate::icons::app_color(Some(&name)).map(|c| (c * 255.0) as u8);
-                let corner = (RADIUS_SMALL as f64 * k).round() as i32;
-                parts.extend(self.paint.rounded(rect.size, corner, color, scale).element(renderer, rect.loc, scale, alpha).map(ShellElement::Memory));
-            }
-        }
-        parts
+        let icon = icon.as_deref().and_then(|name| self.icons.rounded(name, px, radius).ready());
+        let corner = (RADIUS_SMALL as f64 * k).round() as i32;
+        let initial = Initial { name: &name, font: INITIAL_FONT, tile: Some((app_tile_color(Some(&name)), corner)) };
+        draw::app_mark(&mut self.paint, renderer, icon, Some(initial), rect, scale, alpha)
     }
 
     /// The lifted icon under the finger with "고정 해제" over it while letting go would unpin it,
@@ -467,11 +457,10 @@ impl Subline {
         let k = self.dock_size(&item.key, now);
         let alpha = unpinning.clamp(0.0, 1.0) as f32;
         if alpha > 0.0 {
-            let label = self.paint.label("고정 해제", HINT_FONT, WHITE, scale);
-            let size = label.size + (2 * MENU_PAD + 8, 2 * MENU_PAD).into();
+            let text = "고정 해제";
+            let size = self.paint.label(text, HINT_FONT, WHITE, scale).size + (2 * MENU_PAD + 8, 2 * MENU_PAD).into();
             let pill = Point::from(((center.x - size.w as f64 / 2.0).round() as i32, (center.y - TILE as f64 * k / 2.0).round() as i32 - MENU_GAP - size.h));
-            elements.extend(label.element(renderer, pill + Point::from((MENU_PAD + 4, MENU_PAD)), scale, alpha).map(ShellElement::Memory));
-            elements.extend(self.paint.rounded(size, size.h / 2, PANEL_BG, scale).element(renderer, pill, scale, alpha).map(ShellElement::Memory));
+            elements.extend(draw::pill(&mut self.paint, renderer, text, HINT_FONT, WHITE, PANEL_BG, Rectangle::new(pill, size), scale, alpha));
         }
         elements.extend(self.dock_icon(renderer, &item, center, k, scale, 1.0));
         elements
@@ -513,7 +502,7 @@ impl Subline {
         let title = self.paint.fit(&name, FONT, MENU_W - 4 * MENU_PAD);
         let label = self.paint.block(&title, FONT, MUTED, scale, Block { width: 0, lines: 1, bold: true });
         let loc = Point::from((panel.loc.x + 3 * MENU_PAD, panel.loc.y + MENU_PAD + (MENU_TITLE - label.size.h) / 2));
-        elements.extend(label.element(renderer, loc, scale, 1.0).map(ShellElement::Memory));
+        elements.extend(label.shell(renderer, loc, scale, 1.0));
         let mut shades = Vec::new();
         for (row, choice) in rows {
             let text = match choice {
@@ -523,13 +512,13 @@ impl Subline {
             };
             let label = self.paint.label(text, FONT, WHITE, scale);
             let loc = Point::from((row.loc.x + 2 * MENU_PAD, row.loc.y + (row.size.h - label.size.h) / 2));
-            elements.extend(label.element(renderer, loc, scale, 1.0).map(ShellElement::Memory));
+            elements.extend(label.shell(renderer, loc, scale, 1.0));
             if pressed == Some(choice) {
-                shades.extend(self.paint.rounded(row.size, RADIUS - MENU_PAD, RAISED, scale).element(renderer, row.loc, scale, 1.0).map(ShellElement::Memory));
+                shades.extend(self.paint.rounded(row.size, RADIUS - MENU_PAD, RAISED, scale).shell(renderer, row.loc, scale, 1.0));
             }
         }
         elements.extend(shades);
-        elements.extend(self.paint.rounded(panel.size, RADIUS, PANEL_BG, scale).element(renderer, panel.loc, scale, 1.0).map(ShellElement::Memory));
+        elements.extend(self.paint.rounded(panel.size, RADIUS, PANEL_BG, scale).shell(renderer, panel.loc, scale, 1.0));
         elements
     }
 

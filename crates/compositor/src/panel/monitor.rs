@@ -261,20 +261,20 @@ impl Subline {
                 Item::Text { text, size, color, x, mid, right } => {
                     let label = self.paint.label(&text, size, color, scale);
                     let at = Point::from((if right { x - label.size.w } else { x }, mid - label.size.h / 2));
-                    front.extend(label.element(renderer, at, scale, 1.0).map(ShellElement::Memory));
+                    front.extend(label.shell(renderer, at, scale, 1.0));
                 }
                 Item::Bar { rect, fraction } => {
                     let w = (rect.size.w as f64 * fraction.clamp(0.0, 1.0)).round() as i32;
                     if w > 0 {
                         let fill = Size::from((w.max(rect.size.h), rect.size.h));
-                        front.extend(self.paint.rounded(fill, rect.size.h / 2, ACCENT, scale).element(renderer, rect.loc, scale, 1.0).map(ShellElement::Memory));
+                        front.extend(self.paint.rounded(fill, rect.size.h / 2, ACCENT, scale).shell(renderer, rect.loc, scale, 1.0));
                     }
-                    back.extend(self.paint.rounded(rect.size, rect.size.h / 2, TRACK, scale).element(renderer, rect.loc, scale, 1.0).map(ShellElement::Memory));
+                    back.extend(self.paint.rounded(rect.size, rect.size.h / 2, TRACK, scale).shell(renderer, rect.loc, scale, 1.0));
                 }
                 Item::Spark { rect, values } => {
                     let bars = crate::draw::spark_bars(&values, 100.0, rect, SPARK_STEP, SPARK_BAR);
                     front.extend(crate::draw::spark(&mut self.paint, renderer, &bars, ACCENT, scale));
-                    back.extend(self.paint.rounded(rect.size, 6, FIELD_BG, scale).element(renderer, rect.loc, scale, 1.0).map(ShellElement::Memory));
+                    back.extend(self.paint.rounded(rect.size, 6, FIELD_BG, scale).shell(renderer, rect.loc, scale, 1.0));
                 }
                 Item::Cores { rect, values } => {
                     let n = values.len() as i32;
@@ -283,7 +283,7 @@ impl Subline {
                         let cell = Rectangle::new((rect.loc.x + i as i32 * (w + CORE_GAP), rect.loc.y).into(), (w, rect.size.h).into());
                         let bars = crate::draw::spark_bars(&[*v], 100.0, cell, w, w);
                         front.extend(crate::draw::spark(&mut self.paint, renderer, &bars, ACCENT, scale));
-                        back.extend(self.paint.rounded(cell.size, 2.min(w / 2), TRACK, scale).element(renderer, cell.loc, scale, 1.0).map(ShellElement::Memory));
+                        back.extend(self.paint.rounded(cell.size, 2.min(w / 2), TRACK, scale).shell(renderer, cell.loc, scale, 1.0));
                     }
                 }
             }

@@ -418,7 +418,7 @@ impl Subline {
         let mut elements = Vec::with_capacity(BARS + 4);
         let label = format!("{:.1} ms", graph.worst.0.as_secs_f64() * 1000.0);
         let label = self.paint.label(&label, 11.0, [255, 255, 255, 220], scale);
-        elements.extend(label.element(renderer, origin + Point::from((4, 2)), scale, 1.0).map(ShellElement::Memory));
+        elements.extend(label.shell(renderer, origin + Point::from((4, 2)), scale, 1.0));
         let limit_y = GRAPH_H - GRAPH_H / 3;
         elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(&graph.limit, at(origin + Point::from((0, limit_y))), s, 1.0, Kind::Unspecified)));
         for (i, (bar, h)) in graph.bars.iter().enumerate() {

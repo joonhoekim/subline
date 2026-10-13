@@ -541,7 +541,7 @@ impl Subline {
             let spread = SHADOW_SPREAD * ((s - 1.0) / (LIFT - 1.0)).clamp(0.0, 1.0);
             let shadow = Rectangle::new(rect.loc + Point::from((-spread / 2.0, spread / 2.0)), (rect.size.w + spread, rect.size.h + spread).into()).to_i32_round::<i32>();
             let baked = size.to_i32_round::<i32>();
-            elements.extend(self.paint.rounded(baked, RADIUS_SMALL, SHADOW, scale).element_sized(renderer, shadow.loc, shadow.size, scale, 1.0).map(ShellElement::Memory));
+            elements.extend(self.paint.rounded(baked, RADIUS_SMALL, SHADOW, scale).shell_sized(renderer, shadow.loc, shadow.size, scale, 1.0));
         }
         let target = lifted.and_then(|l| l.5).or_else(|| self.desk.tiles.dock_target.clone());
         if let Some(target) = target {
@@ -549,7 +549,7 @@ impl Subline {
             let a = PREVIEW_ALPHA;
             let color = [(r as f64 * a) as u8, (g as f64 * a) as u8, (b as f64 * a) as u8, (255.0 * a) as u8];
             let radius = RADIUS_SMALL.min(rect.size.w / 2).min(rect.size.h / 2);
-            elements.extend(self.paint.rounded(rect.size, radius, color, scale).element(renderer, rect.loc, scale, 1.0).map(ShellElement::Memory));
+            elements.extend(self.paint.rounded(rect.size, radius, color, scale).shell(renderer, rect.loc, scale, 1.0));
         }
         if let Some(line) = self.seam_line() {
             let buffer = self.desk.tiles.line.get_or_insert_with(|| SolidColorBuffer::new((1, 1), [0.0; 4]));
@@ -558,7 +558,7 @@ impl Subline {
         }
         if let Some(hole) = hole.map(|r| r.to_i32_round::<i32>()) {
             let radius = RADIUS_SMALL.min(hole.size.w / 2).min(hole.size.h / 2);
-            elements.extend(self.paint.rounded(hole.size, radius, HOLE, scale).element(renderer, hole.loc, scale, 1.0).map(ShellElement::Memory));
+            elements.extend(self.paint.rounded(hole.size, radius, HOLE, scale).shell(renderer, hole.loc, scale, 1.0));
         }
         elements
     }

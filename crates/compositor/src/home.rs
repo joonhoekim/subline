@@ -479,10 +479,10 @@ impl Subline {
             if selected {
                 let w = self.paint.width(&text, FONT_BODY) + 8;
                 let mark = Rectangle::new((center_x - w / 2, top - 2).into(), (w, FONT_BODY as i32 * 5 / 4 + 4).into());
-                search.extend(self.paint.rounded(mark.size, 4, SELECTION, scale).element(renderer, mark.loc, scale, alpha).map(ShellElement::Memory));
+                search.extend(self.paint.rounded(mark.size, 4, SELECTION, scale).shell(renderer, mark.loc, scale, alpha));
             }
             texts.push((text, FONT_BODY, color, Point::from((center_x, top))));
-            search.extend(self.paint.rounded(field.size, field.size.h / 2, FIELD_BG, scale).element(renderer, field.loc, scale, alpha).map(ShellElement::Memory));
+            search.extend(self.paint.rounded(field.size, field.size.h / 2, FIELD_BG, scale).shell(renderer, field.loc, scale, alpha));
         }
         if cells.is_empty() && !query.is_empty() {
             texts.push(("찾는 앱이 없습니다".to_owned(), FONT_LABEL + 2.0, DIM, (center_x, area.loc.y + 24).into()));
@@ -503,12 +503,11 @@ impl Subline {
                 None => crate::icons::Lookup::Missing,
             };
             if let crate::icons::Lookup::Ready(i) = lookup {
-                elements.extend(i.element(renderer, icon, scale, alpha).map(ShellElement::Memory));
+                elements.extend(i.shell(renderer, icon, scale, alpha));
             } else if let crate::icons::Lookup::Missing = lookup {
-                let initial: String = name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
-                texts.push((initial, TILE_FONT, WHITE, icon.loc + Point::from((ICON / 2, (ICON - TILE_FONT as i32 * 5 / 4) / 2))));
-                let color = crate::icons::app_color(Some(name)).map(|c| (c * 255.0) as u8);
-                tiles.push((icon, color));
+                // Set with home's other text, by its top centre.
+                texts.push((crate::draw::initial_of(name), TILE_FONT, WHITE, icon.loc + Point::from((ICON / 2, (ICON - TILE_FONT as i32 * 5 / 4) / 2))));
+                tiles.push((icon, crate::draw::app_tile_color(Some(name))));
             }
             let label = self.home.fitted.entry(cell.app).or_insert_with(|| self.paint.fit(name, FONT_LABEL, CELL.0 - 8)).clone();
             texts.push((label, FONT_LABEL, WHITE, cell.label + at));
@@ -522,7 +521,7 @@ impl Subline {
         for (text, font, color, top_center) in texts {
             let label = self.paint.label(&text, font, color, scale);
             let loc = top_center - Point::from((label.size.w / 2, 0));
-            elements.extend(label.element(renderer, loc, scale, alpha).map(ShellElement::Memory));
+            elements.extend(label.shell(renderer, loc, scale, alpha));
         }
         elements.extend(tile_elements);
         elements.extend(search);

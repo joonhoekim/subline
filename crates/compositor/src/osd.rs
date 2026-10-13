@@ -84,16 +84,16 @@ impl Subline {
         };
         let icon = Rectangle::new(rect.loc + Point::from((16, (H - ICON) / 2)), (ICON, ICON).into());
         if let Some(i) = self.icons.named(icon_name, (ICON as f64 * scale).round() as u32).ready() {
-            elements.extend(i.element(renderer, icon, scale, alpha).map(ShellElement::Memory));
+            elements.extend(i.shell(renderer, icon, scale, alpha));
         }
         let percent = self.paint.label(&format!("{:.0}%", if muted { 0.0 } else { volume * 100.0 }), 14.0, WHITE, scale);
         let text_at = Point::from((rect.loc.x + W - 16 - percent.size.w, rect.loc.y + (H - percent.size.h) / 2));
-        elements.extend(percent.element(renderer, text_at, scale, alpha).map(ShellElement::Memory));
+        elements.extend(percent.shell(renderer, text_at, scale, alpha));
         let track = Rectangle::new((icon.loc.x + ICON + 14, rect.loc.y + (H - TRACK_H) / 2).into(), (W - 16 - ICON - 14 - 14 - 44, TRACK_H).into());
         let level = if muted { 0.0 } else { volume };
         elements.extend(crate::draw::progress_fill(&mut self.paint, renderer, track, TRACK_H / 2, ACCENT, level, scale, alpha));
-        elements.extend(self.paint.rounded(track.size, TRACK_H / 2, TRACK, scale).element(renderer, track.loc, scale, alpha).map(ShellElement::Memory));
-        elements.extend(self.paint.rounded(rect.size, H / 2, OSD_BG, scale).element(renderer, rect.loc, scale, alpha).map(ShellElement::Memory));
+        elements.extend(self.paint.rounded(track.size, TRACK_H / 2, TRACK, scale).shell(renderer, track.loc, scale, alpha));
+        elements.extend(self.paint.rounded(rect.size, H / 2, OSD_BG, scale).shell(renderer, rect.loc, scale, alpha));
         elements
     }
 }

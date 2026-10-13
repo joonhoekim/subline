@@ -706,20 +706,15 @@ impl Subline {
             let block = Block { width: 0, lines: 1, bold: row.current };
             let label = self.paint.block(&title, FONT_BODY, WHITE, scale, block);
             let text_at = Point::from((row.row.loc.x + WS_PAD + WS_CLOSE_D + WS_TEXT_GAP, row.row.loc.y + (WS_ROW_H - label.size.h) / 2));
-            elements.extend(label.element(renderer, text_at, scale, shown).map(ShellElement::Memory));
+            elements.extend(label.shell(renderer, text_at, scale, shown));
             if !row.windows.is_empty() {
-                let circle = row.close.to_i32_round();
-                let cross = self.paint.label("×", CLOSE_FONT + 4.0, WHITE, scale);
-                let loc = circle.loc + Point::from(((circle.size.w - cross.size.w) / 2, (circle.size.h - cross.size.h) / 2));
-                elements.extend(cross.element(renderer, loc, scale, shown).map(ShellElement::Memory));
-                let disc = self.paint.rounded(circle.size, WS_CLOSE_D / 2, RAISED_BG, scale);
-                elements.extend(disc.element(renderer, circle.loc, scale, shown).map(ShellElement::Memory));
+                elements.extend(crate::draw::close_disc(&mut self.paint, renderer, row.close.to_i32_round(), CLOSE_FONT + 4.0, RAISED_BG, scale, shown));
             }
             if let Some(p) = held.or(hinted) {
                 elements.extend(crate::draw::progress_fill(&mut self.paint, renderer, row.row, WS_ROW_H / 2, CLOSING, p, scale, shown));
             }
             let bg = self.paint.rounded(row.row.size, WS_ROW_H / 2, if row.current { CURRENT_BG } else { BUTTON_BG }, scale);
-            elements.extend(bg.element(renderer, row.row.loc, scale, shown).map(ShellElement::Memory));
+            elements.extend(bg.shell(renderer, row.row.loc, scale, shown));
         }
         if alpha < 0.01 {
             return elements;
@@ -739,11 +734,11 @@ impl Subline {
             let text = if new { "+".to_owned() } else { (grid + 1).to_string() };
             let label = self.paint.block(&text, FONT_BODY + 2.0, WHITE, scale, Block { width: 0, lines: 1, bold: !new && grid == self.grid_at_hand() });
             let at = chip.loc + Point::from(((chip.size.w - label.size.w) / 2, (chip.size.h - label.size.h) / 2 - if new { 0 } else { 3 }));
-            elements.extend(label.element(renderer, at, scale, alpha).map(ShellElement::Memory));
+            elements.extend(label.shell(renderer, at, scale, alpha));
             if !new && self.grids.get(grid).windows().next().is_some() {
                 let dot = self.paint.rounded((6, 6).into(), 3, WHITE, scale);
                 let at = chip.loc + Point::from(((chip.size.w - 6) / 2, chip.size.h - 11));
-                elements.extend(dot.element(renderer, at, scale, alpha).map(ShellElement::Memory));
+                elements.extend(dot.shell(renderer, at, scale, alpha));
             }
             let bg = match (new, grid == self.grid_at_hand(), self.screen_of_grid(grid).is_some()) {
                 (false, true, _) => CURRENT_BG,
@@ -751,33 +746,33 @@ impl Subline {
                 _ => BUTTON_BG,
             };
             let shape = self.paint.rounded(chip.size, RADIUS_SMALL, bg, scale);
-            elements.extend(shape.element(renderer, chip.loc, scale, alpha).map(ShellElement::Memory));
+            elements.extend(shape.shell(renderer, chip.loc, scale, alpha));
         }
         if self.displays.list.len() > 1 {
             for (display, band, _) in &rows {
                 let name = self.paint.fit(&self.displays.list[*display].output.name(), FONT_LABEL, DISPLAY_W - 2 * WS_PAD);
                 let label = self.paint.label(&name, FONT_LABEL, WHITE, scale);
                 let at = band.loc + Point::from(((DISPLAY_W - label.size.w) / 2, (WS_ROW_H - label.size.h) / 2));
-                elements.extend(label.element(renderer, at, scale, alpha).map(ShellElement::Memory));
+                elements.extend(label.shell(renderer, at, scale, alpha));
                 let over = dragged.is_some_and(|(_, at)| band.to_f64().contains(at));
                 let tag = self.paint.rounded((DISPLAY_W, WS_ROW_H).into(), WS_ROW_H / 2, BUTTON_BG, scale);
-                elements.extend(tag.element(renderer, band.loc, scale, alpha).map(ShellElement::Memory));
+                elements.extend(tag.shell(renderer, band.loc, scale, alpha));
                 if dragged.is_some() {
                     let fill = self.paint.rounded(band.size + Size::from((2 * WS_PAD, 2 * WS_PAD)), WS_ROW_H / 2 + WS_PAD, if over { RAISED_BG } else { BUTTON_BG }, scale);
-                    elements.extend(fill.element(renderer, band.loc - Point::from((WS_PAD, WS_PAD)), scale, alpha).map(ShellElement::Memory));
+                    elements.extend(fill.shell(renderer, band.loc - Point::from((WS_PAD, WS_PAD)), scale, alpha));
                 }
             }
         }
         if let Some(row) = self.settings_row() {
             let label = self.paint.label("설정", FONT_BODY, WHITE, scale);
             let text_at = Point::from((row.loc.x + WS_PAD + WS_CLOSE_D + WS_TEXT_GAP, row.loc.y + (WS_ROW_H - label.size.h) / 2));
-            elements.extend(label.element(renderer, text_at, scale, alpha).map(ShellElement::Memory));
+            elements.extend(label.shell(renderer, text_at, scale, alpha));
             let icon = Rectangle::new((row.loc.x + WS_PAD + (WS_CLOSE_D - 20) / 2, row.loc.y + (WS_ROW_H - 20) / 2).into(), (20, 20).into());
             if let Some(i) = self.icons.named("preferences-system-symbolic", (20.0 * scale).round() as u32).ready() {
-                elements.extend(i.element(renderer, icon, scale, alpha).map(ShellElement::Memory));
+                elements.extend(i.shell(renderer, icon, scale, alpha));
             }
             let bg = self.paint.rounded(row.size, WS_ROW_H / 2, BUTTON_BG, scale);
-            elements.extend(bg.element(renderer, row.loc, scale, alpha).map(ShellElement::Memory));
+            elements.extend(bg.shell(renderer, row.loc, scale, alpha));
         }
         let zoom = self.desk.camera.zoom(self.frame);
         let fit_zoom = if self.desk.shell.view == View::Overview { self.camera_target().0 } else { self.overview_zoom() };
@@ -789,7 +784,7 @@ impl Subline {
             }
             let cell = cell.to_i32_round::<i32>();
             let slot = self.paint.rounded(settled, RADIUS_SMALL, HOLE, scale);
-            elements.extend(slot.element_sized(renderer, cell.loc, cell.size, scale, alpha).map(ShellElement::Memory));
+            elements.extend(slot.shell_sized(renderer, cell.loc, cell.size, scale, alpha));
         }
         if !self.settings.flag("overview.labels") {
             return elements;
@@ -800,11 +795,7 @@ impl Subline {
             }
             let row = Rectangle::new(tile.loc - Point::from((0.0, LABEL_H as f64)), (tile.size.w, LABEL_H as f64).into()).to_i32_round::<i32>();
             let circle = self.tile_close(tile).0.to_i32_round();
-            let cross = self.paint.label("×", CLOSE_FONT, WHITE, scale);
-            let loc = circle.loc + Point::from(((circle.size.w - cross.size.w) / 2, (circle.size.h - cross.size.h) / 2));
-            elements.extend(cross.element(renderer, loc, scale, alpha).map(ShellElement::Memory));
-            let disc = self.paint.rounded(circle.size, CLOSE_D / 2, RAISED_BG, scale);
-            elements.extend(disc.element(renderer, circle.loc, scale, alpha).map(ShellElement::Memory));
+            elements.extend(crate::draw::close_disc(&mut self.paint, renderer, circle, CLOSE_FONT, RAISED_BG, scale, alpha));
 
             // Fitted to the tile as the overview shows it, so the cut holds still while the
             // camera moves.
@@ -816,16 +807,16 @@ impl Subline {
                 let title = self.paint.fit(&text, FONT_LABEL, room);
                 let label = self.paint.label(&title, FONT_LABEL, WHITE, scale);
                 let loc = row.loc + Point::from((title_x, (LABEL_H - label.size.h) / 2));
-                elements.extend(label.element(renderer, loc, scale, alpha).map(ShellElement::Memory));
+                elements.extend(label.shell(renderer, loc, scale, alpha));
             }
             let icon = Rectangle::new(row.loc + Point::from((LABEL_PAD, (LABEL_H - LABEL_ICON) / 2)), (LABEL_ICON, LABEL_ICON).into());
             let px = (LABEL_ICON as f64 * scale).round() as u32;
             match info.app_id.as_deref().and_then(|id| self.icons.get(id, px).ready()) {
-                Some(i) => elements.extend(i.element(renderer, icon, scale, alpha).map(ShellElement::Memory)),
+                Some(i) => elements.extend(i.shell(renderer, icon, scale, alpha)),
                 None => {
-                    let color = crate::icons::app_color(info.app_id.as_deref()).map(|c| (c * 255.0) as u8);
+                    let color = crate::draw::app_tile_color(info.app_id.as_deref());
                     let tile = self.paint.rounded(icon.size, LABEL_ICON / 4, color, scale);
-                    elements.extend(tile.element(renderer, icon.loc, scale, alpha).map(ShellElement::Memory));
+                    elements.extend(tile.shell(renderer, icon.loc, scale, alpha));
                 }
             }
         }

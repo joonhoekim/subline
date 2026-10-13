@@ -253,7 +253,7 @@ impl Subline {
         let Some(player) = self.providers.active_player().cloned() else {
             let l = self.paint.label("재생 중인 미디어가 없어요", FONT, DIM_COOL, scale);
             let at = rect.loc + Point::from(((rect.size.w - l.size.w) / 2, (EMPTY_H - l.size.h) / 2));
-            elements.extend(l.element(renderer, at, scale, 1.0).map(ShellElement::Memory));
+            elements.extend(l.shell(renderer, at, scale, 1.0));
             return elements;
         };
         let others = self.media_others();
@@ -271,13 +271,13 @@ impl Subline {
             }
             let h = self.paint.measure(text, size, b).h;
             let label = self.paint.block(text, size, color, scale, b);
-            elements.extend(label.element(renderer, Point::from((words.loc.x, y)), scale, 1.0).map(ShellElement::Memory));
+            elements.extend(label.shell(renderer, Point::from((words.loc.x, y)), scale, 1.0));
             y += h + 4;
         }
         let name = self.paint.label(&player.name(), FONT_SMALL, DIM_COOL, scale);
         let at = Point::from((words.loc.x, words.loc.y + words.size.h - name.size.h));
         if at.y >= y {
-            elements.extend(name.element(renderer, at, scale, 1.0).map(ShellElement::Memory));
+            elements.extend(name.shell(renderer, at, scale, 1.0));
         }
         elements.extend(self.media_art_elements(renderer, scale, &player, layout.art));
 
@@ -296,7 +296,7 @@ impl Subline {
         for (text, right) in times {
             let l = self.paint.label(&text, FONT_SMALL, MUTED, scale);
             let x = if right { track.loc.x + track.size.w - l.size.w } else { track.loc.x };
-            elements.extend(l.element(renderer, Point::from((x, layout.times - l.size.h / 2)), scale, 1.0).map(ShellElement::Memory));
+            elements.extend(l.shell(renderer, Point::from((x, layout.times - l.size.h / 2)), scale, 1.0));
         }
 
         let mut icons: Vec<(&str, Rectangle<i32, Logical>)> = Vec::new();
@@ -315,13 +315,13 @@ impl Subline {
         let px = (ICON as f64 * scale).round() as u32;
         for (name, r) in icons {
             if let Some(icon) = self.icons.named(name, px).ready() {
-                elements.extend(icon.element(renderer, r, scale, 1.0).map(ShellElement::Memory));
+                elements.extend(icon.shell(renderer, r, scale, 1.0));
             }
         }
 
         if let Some(mid) = layout.others {
             let l = self.paint.label("다른 플레이어", FONT_SMALL, MUTED, scale);
-            elements.extend(l.element(renderer, Point::from((track.loc.x, mid - l.size.h / 2)), scale, 1.0).map(ShellElement::Memory));
+            elements.extend(l.shell(renderer, Point::from((track.loc.x, mid - l.size.h / 2)), scale, 1.0));
             for (r, hit) in &layout.hits {
                 let Hit::Player(i) = *hit else { continue };
                 let Some(p) = others.get(i) else { continue };
@@ -336,14 +336,14 @@ impl Subline {
                 for (text, size, color, mid) in lines {
                     let l = self.paint.block(&text, size, color, scale, one);
                     let at = Point::from((text_x, mid - l.size.h / 2));
-                    elements.extend(l.element(renderer, at, scale, 1.0).map(ShellElement::Memory));
+                    elements.extend(l.shell(renderer, at, scale, 1.0));
                 }
                 shapes.push((*r, RADIUS, RAISED));
             }
         }
 
         for (r, radius, color) in shapes {
-            elements.extend(self.paint.rounded(r.size, radius, color, scale).element(renderer, r.loc, scale, 1.0).map(ShellElement::Memory));
+            elements.extend(self.paint.rounded(r.size, radius, color, scale).shell(renderer, r.loc, scale, 1.0));
         }
         if player.playing() {
             let into = position.rem_euclid(1_000_000) as u64;
@@ -375,7 +375,7 @@ impl Subline {
         let k = rect.size.w as f64 / w.max(h) as f64;
         let size = Size::from(((w as f64 * k).round() as i32, (h as f64 * k).round() as i32));
         let at = rect.loc + Point::from(((rect.size.w - size.w) / 2, (rect.size.h - size.h) / 2));
-        icon.element(renderer, Rectangle::new(at, size), scale, 1.0).map(ShellElement::Memory).into_iter().collect()
+        icon.shell(renderer, Rectangle::new(at, size), scale, 1.0).into_iter().collect()
     }
 
     fn app_mark_elements<R>(&mut self, renderer: &mut R, scale: f64, player: &Player, rect: Rectangle<i32, Logical>) -> Vec<ShellElement<R>>
@@ -383,22 +383,12 @@ impl Subline {
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
-        let mut elements = Vec::new();
         let px = (rect.size.w as f64 * scale).round() as u32;
-        let app = player.app_id();
-        if let Some(icon) = self.icons.get(&app, px).ready() {
-            elements.extend(icon.element(renderer, rect, scale, 1.0).map(ShellElement::Memory));
-            return elements;
-        }
-        let name = player.name();
-        let initial: String = name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
-        let size = (rect.size.h as f32 * 0.45).max(FONT_SMALL);
-        let label = self.paint.label(&initial, size, WHITE, scale);
-        let at = rect.loc + Point::from(((rect.size.w - label.size.w) / 2, (rect.size.h - label.size.h) / 2));
-        elements.extend(label.element(renderer, at, scale, 1.0).map(ShellElement::Memory));
-        let color = crate::icons::app_color(Some(&name)).map(|c| (c * 255.0) as u8);
-        elements.extend(self.paint.rounded(rect.size, rect.size.w / 5, color, scale).element(renderer, rect.loc, scale, 1.0).map(ShellElement::Memory));
-        elements
+        let (app, name) = (player.app_id(), player.name());
+        let icon = self.icons.get(&app, px).ready();
+        let font = (rect.size.h as f32 * 0.45).max(FONT_SMALL);
+        let initial = crate::draw::Initial { name: &name, font, tile: Some((crate::draw::app_tile_color(Some(&name)), rect.size.w / 5)) };
+        crate::draw::app_mark(&mut self.paint, renderer, icon, Some(initial), rect, scale, 1.0)
     }
 }
 

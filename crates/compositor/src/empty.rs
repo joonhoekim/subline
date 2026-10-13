@@ -294,12 +294,12 @@ impl Subline {
         for (text, font, color, top) in texts {
             let label = self.paint.label(&text, font, color, scale);
             let loc = Point::from((center_x - label.size.w / 2, top));
-            elements.extend(label.element(renderer, loc, scale, 1.0).map(ShellElement::Memory));
+            elements.extend(label.shell(renderer, loc, scale, 1.0));
         }
         if key.touch {
             let bar = Size::from((36, 5));
             let bar_loc = Point::from((center_x - bar.w / 2, hint_bottom - HINT_H / 2 - FONT as i32 / 2 - 14));
-            elements.extend(self.paint.rounded(bar, 2, DIM, scale).element(renderer, bar_loc, scale, 1.0).map(ShellElement::Memory));
+            elements.extend(self.paint.rounded(bar, 2, DIM, scale).shell(renderer, bar_loc, scale, 1.0));
         }
         if let Some((rows, columns, row, column)) = key.place {
             let step = MAP_CELL + MAP_GAP;
@@ -310,7 +310,7 @@ impl Subline {
                     let color = if (r, c) == (row, column) { WHITE } else { MAP_OTHER };
                     let loc = Point::from((left + c as i32 * step, top + r as i32 * step));
                     let cell = self.paint.rounded((MAP_CELL, MAP_CELL).into(), 4, color, scale);
-                    elements.extend(cell.element(renderer, loc, scale, 1.0).map(ShellElement::Memory));
+                    elements.extend(cell.shell(renderer, loc, scale, 1.0));
                 }
             }
         }

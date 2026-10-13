@@ -843,11 +843,11 @@ impl Subline {
                 Mark::Text { text, font, color, center, alpha } => {
                     let label = self.paint.label(&text, font, color, scale);
                     let loc = Point::from(((center.x - label.size.w as f64 / 2.0).round() as i32, (center.y - label.size.h as f64 / 2.0).round() as i32));
-                    elements.extend(label.element(renderer, loc, scale, alpha).map(ShellElement::Memory));
+                    elements.extend(label.shell(renderer, loc, scale, alpha));
                 }
                 Mark::Shape { rect, radius, color, alpha } => {
                     let shape = self.paint.rounded(rect.size, radius, color, scale);
-                    elements.extend(shape.element(renderer, rect.loc, scale, alpha).map(ShellElement::Memory));
+                    elements.extend(shape.shell(renderer, rect.loc, scale, alpha));
                 }
                 Mark::Solid { rect, color, alpha } => {
                     if self.osk.solids.len() <= solids {

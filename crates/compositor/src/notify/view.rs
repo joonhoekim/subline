@@ -133,7 +133,7 @@ impl Subline {
                 Some(block) => paint.block(s, size, color, scale, block),
                 None => paint.label(s, size, color, scale),
             };
-            label.element(renderer, loc + at, scale, alpha).map(ShellElement::Memory)
+            label.shell(renderer, loc + at, scale, alpha)
         };
         elements.extend(text(&mut self.paint, renderer, &header, FONT_LABEL, DIM_COOL, layout.header, None));
         if let Some((at, block)) = layout.summary {
@@ -143,12 +143,10 @@ impl Subline {
             elements.extend(text(&mut self.paint, renderer, &body, FONT_BODY, WHITE, at, Some(block)));
         }
         for (rect, _, label) in &layout.actions {
-            let l = self.paint.label(label, FONT_BODY, WHITE, scale);
-            let at = loc + rect.loc + Point::from(((rect.size.w - l.size.w) / 2, (rect.size.h - l.size.h) / 2));
-            elements.extend(l.element(renderer, at, scale, alpha).map(ShellElement::Memory));
+            elements.extend(crate::draw::centered(&mut self.paint, renderer, label, FONT_BODY, WHITE, Rectangle::new(loc + rect.loc, rect.size), scale, alpha));
         }
         for (rect, _, _) in &layout.actions {
-            elements.extend(self.paint.rounded(rect.size, ACTION_H / 2, ACTION_BG, scale).element(renderer, loc + rect.loc, scale, alpha).map(ShellElement::Memory));
+            elements.extend(self.paint.rounded(rect.size, ACTION_H / 2, ACTION_BG, scale).shell(renderer, loc + rect.loc, scale, alpha));
         }
         let icon_rect = Rectangle::<i32, Logical>::new(loc + Point::from((PAD, PAD)), (ICON, ICON).into());
         let px = (ICON as f64 * scale).round() as u32;
@@ -167,14 +165,11 @@ impl Subline {
         match icon {
             Some(icon) => elements.extend(icon.map(ShellElement::Memory)),
             None => {
-                let initial: String = app.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
-                let l = self.paint.label(&initial, SUMMARY_FONT, WHITE, scale);
-                let at = icon_rect.loc + Point::from(((ICON - l.size.w) / 2, (ICON - l.size.h) / 2));
-                elements.extend(l.element(renderer, at, scale, alpha).map(ShellElement::Memory));
-                elements.extend(self.paint.rounded(icon_rect.size, ICON / 2, ICON_BG, scale).element(renderer, icon_rect.loc, scale, alpha).map(ShellElement::Memory));
+                let initial = crate::draw::Initial { name: &app, font: SUMMARY_FONT, tile: Some((ICON_BG, ICON / 2)) };
+                elements.extend(crate::draw::app_mark(&mut self.paint, renderer, None, Some(initial), icon_rect, scale, alpha));
             }
         }
-        elements.extend(self.paint.rounded(layout.size, RADIUS, bg, scale).element(renderer, loc, scale, alpha).map(ShellElement::Memory));
+        elements.extend(self.paint.rounded(layout.size, RADIUS, bg, scale).shell(renderer, loc, scale, alpha));
         elements
     }
 
@@ -282,9 +277,7 @@ impl Subline {
     {
         let mut elements = Vec::new();
         if self.notes.list.is_empty() {
-            let l = self.paint.label("알림 없음", FONT, DIM_COOL, scale);
-            let at = panel.loc + Point::from(((panel.size.w - l.size.w) / 2, (panel.size.h - l.size.h) / 2));
-            elements.extend(l.element(renderer, at, scale, 1.0).map(ShellElement::Memory));
+            elements.extend(crate::draw::centered(&mut self.paint, renderer, "알림 없음", FONT, DIM_COOL, panel, scale, 1.0));
             return elements;
         }
         let Some(view) = self.viewport() else { return elements };
@@ -293,11 +286,11 @@ impl Subline {
         let title = self.paint.label("알림", FONT, WHITE, scale);
         let mid = |h: i32| (LIST_HEADER - h) / 2;
         let at = panel.loc + Point::from((LIST_PAD + 4, LIST_PAD + mid(title.size.h)));
-        elements.extend(title.element(renderer, at, scale, 1.0).map(ShellElement::Memory));
+        elements.extend(title.shell(renderer, at, scale, 1.0));
         let clear = Self::clear_rect(panel);
         let l = self.paint.label("모두 지우기", FONT, DIM_COOL, scale);
         let at = Point::from((clear.loc.x + clear.size.w - l.size.w - 4, clear.loc.y + mid(l.size.h)));
-        elements.extend(l.element(renderer, at, scale, 1.0).map(ShellElement::Memory));
+        elements.extend(l.shell(renderer, at, scale, 1.0));
         let list = layout.list;
         // Cut off at the list's top and bottom only: a card swiped sideways leaves the panel,
         // unless the panel's tabs are sliding.
@@ -323,7 +316,7 @@ impl Subline {
                 let l = self.paint.label(text, FONT_LABEL, DIM_COOL, scale);
                 let x = if right { rect.loc.x + rect.size.w - 4 - l.size.w } else { rect.loc.x + 4 };
                 let at = Point::from((x, rect.loc.y + (GROUP_HEADER - l.size.h) / 2 - (GROUP_HEADER - rect.size.h)));
-                parts.extend(l.element(renderer, at, scale, alpha).map(ShellElement::Memory));
+                parts.extend(l.shell(renderer, at, scale, alpha));
             }
             shown(&mut elements, rect, parts);
         }
@@ -340,11 +333,10 @@ impl Subline {
             let stack = card.stack.as_ref().filter(|s| s.open < 1.0);
             let stack_alpha = alpha * (1.0 - stack.map_or(1.0, |s| s.open)) as f32;
             if let Some(stack) = stack {
-                let l = self.paint.label(&format!("+{}", stack.under), FONT_LABEL, WHITE, scale);
-                let count = Rectangle::new((at.x + size.w - PAD - l.size.w - 14, at.y + PAD + ((FONT_LABEL * 1.25).ceil() as i32 - COUNT_H) / 2).into(), (l.size.w + 14, COUNT_H).into());
-                let label_at = count.loc + Point::from((7, (COUNT_H - l.size.h) / 2));
-                parts.extend(l.element(renderer, label_at, scale, stack_alpha).map(ShellElement::Memory));
-                parts.extend(self.paint.rounded(count.size, COUNT_H / 2, ACCENT, scale).element(renderer, count.loc, scale, stack_alpha).map(ShellElement::Memory));
+                let text = format!("+{}", stack.under);
+                let w = self.paint.label(&text, FONT_LABEL, WHITE, scale).size.w;
+                let count = Rectangle::new((at.x + size.w - PAD - w - 14, at.y + PAD + ((FONT_LABEL * 1.25).ceil() as i32 - COUNT_H) / 2).into(), (w + 14, COUNT_H).into());
+                parts.extend(crate::draw::pill(&mut self.paint, renderer, &text, FONT_LABEL, WHITE, ACCENT, count, scale, stack_alpha));
             }
             parts.extend(self.card_elements(renderer, scale, index, at, &card.layout, CARD_BG, alpha * card.alpha));
             if let Some(stack) = stack {
@@ -353,7 +345,7 @@ impl Subline {
                     let inset = PEEK_INSET * k;
                     let peek = Rectangle::<i32, Logical>::new((at.x + inset, at.y + size.h + PEEK * k - 2 * RADIUS).into(), (size.w - 2 * inset, 2 * RADIUS).into());
                     let color = PEEK_BG[k as usize - 1];
-                    parts.extend(self.paint.rounded(peek.size, RADIUS, color, scale).element(renderer, peek.loc, scale, alpha).map(ShellElement::Memory));
+                    parts.extend(self.paint.rounded(peek.size, RADIUS, color, scale).shell(renderer, peek.loc, scale, alpha));
                 }
             }
             shown(&mut elements, extent, parts);

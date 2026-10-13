@@ -408,19 +408,19 @@ impl Subline {
                 let row = Rectangle::<i32, Logical>::new((panel.loc.x, y).into(), (panel.size.w, ROW_H).into());
                 let label = self.paint.label(name, FONT, if i == chosen { WHITE } else { FAINT }, scale);
                 let loc = Point::from((row.loc.x + (row.size.w - label.size.w) / 2, row.loc.y + (row.size.h - label.size.h) / 2));
-                elements.extend(label.element(renderer, loc, scale, 1.0).map(ShellElement::Memory));
+                elements.extend(label.shell(renderer, loc, scale, 1.0));
                 if i == chosen {
                     let mark = Rectangle::<i32, Logical>::new((row.loc.x + 6, row.loc.y + 4).into(), (row.size.w - 12, row.size.h - 8).into());
-                    elements.extend(self.paint.rounded(mark.size, RADIUS - 4, ACCENT, scale).element(renderer, mark.loc, scale, 1.0).map(ShellElement::Memory));
+                    elements.extend(self.paint.rounded(mark.size, RADIUS - 4, ACCENT, scale).shell(renderer, mark.loc, scale, 1.0));
                 }
             }
-            elements.extend(self.paint.rounded(panel.size, RADIUS, PICKER, scale).element(renderer, panel.loc, scale, 1.0).map(ShellElement::Memory));
+            elements.extend(self.paint.rounded(panel.size, RADIUS, PICKER, scale).shell(renderer, panel.loc, scale, 1.0));
         }
         for (text, size, color, anchor, centered) in texts {
             let label = self.paint.label(&text, size, color, scale);
             let x = if centered { anchor.x - label.size.w / 2 } else { anchor.x };
             let y = if size == CLOCK_FONT || size == DATE_FONT { anchor.y } else { anchor.y - label.size.h / 2 };
-            elements.extend(label.element(renderer, (x, y).into(), scale, 1.0).map(ShellElement::Memory));
+            elements.extend(label.shell(renderer, (x, y).into(), scale, 1.0));
         }
         let shapes = [
             (layout.button, if busy { BUTTON_BUSY } else { ACCENT }),
@@ -431,7 +431,7 @@ impl Subline {
         ];
         for (rect, color) in shapes {
             let shape = self.paint.rounded(rect.size, if rect == card { RADIUS + 6 } else { RADIUS }, color, scale);
-            elements.extend(shape.element(renderer, rect.loc, scale, 1.0).map(ShellElement::Memory));
+            elements.extend(shape.shell(renderer, rect.loc, scale, 1.0));
         }
         let Some(greeter) = &mut self.greeter else { return elements };
         let backdrop = greeter.backdrop.get_or_insert_with(|| SolidColorBuffer::new((1, 1), BACKDROP));

@@ -226,28 +226,28 @@ impl Subline {
             let one = Block { width: text_w, lines: 1, bold: false };
             let title = if m.title.is_empty() { m.name() } else { m.title.clone() };
             let label = self.paint.block(&title, FONT, WHITE, scale, one);
-            elements.extend(label.element(renderer, card.loc + Point::from((PAD, card.size.h / 2 - 20)), scale, 1.0).map(ShellElement::Memory));
+            elements.extend(label.shell(renderer, card.loc + Point::from((PAD, card.size.h / 2 - 20)), scale, 1.0));
             if !m.artist.is_empty() {
                 let label = self.paint.block(&m.artist, FONT_SMALL, MUTED, scale, one);
-                elements.extend(label.element(renderer, card.loc + Point::from((PAD, card.size.h / 2 + 2)), scale, 1.0).map(ShellElement::Memory));
+                elements.extend(label.shell(renderer, card.loc + Point::from((PAD, card.size.h / 2 + 2)), scale, 1.0));
             }
         }
         for (text, size, at, color, center_y) in &texts {
             let label = self.paint.label(text, *size, *color, scale);
             let at = *at - Point::from((0, if *center_y { label.size.h / 2 } else { 0 }));
-            elements.extend(label.element(renderer, at, scale, 1.0).map(ShellElement::Memory));
+            elements.extend(label.shell(renderer, at, scale, 1.0));
         }
         let px = (BUTTON_ICON as f64 * scale).round() as u32;
         for (name, rect) in icons {
             if let Some(icon) = self.icons.named(name, px).ready() {
-                elements.extend(icon.element(renderer, rect, scale, 1.0).map(ShellElement::Memory));
+                elements.extend(icon.shell(renderer, rect, scale, 1.0));
             }
         }
         for (rect, color, p) in fills {
             elements.extend(crate::draw::progress_fill(&mut self.paint, renderer, rect, rect.size.h / 2, color, p, scale, 1.0));
         }
         for (rect, radius, color) in shapes {
-            elements.extend(self.paint.rounded(rect.size, radius, color, scale).element(renderer, rect.loc, scale, 1.0).map(ShellElement::Memory));
+            elements.extend(self.paint.rounded(rect.size, radius, color, scale).shell(renderer, rect.loc, scale, 1.0));
         }
         elements
     }
@@ -269,7 +269,7 @@ impl Subline {
             for (text, size, color, y) in lines {
                 let label = self.paint.label(text, size, color, scale);
                 let at = Point::from((x, y - label.size.h / 2));
-                elements.extend(label.element(renderer, at, scale, alpha).map(ShellElement::Memory));
+                elements.extend(label.shell(renderer, at, scale, alpha));
             }
             let track = Rectangle::new((card.loc.x + card.size.w - PAD - SWITCH.0, mid - SWITCH.1 / 2).into(), SWITCH.into());
             let inset = (SWITCH.1 - SWITCH_KNOB) / 2;
@@ -277,11 +277,11 @@ impl Subline {
             let knob = Rectangle::new((kx, mid - SWITCH_KNOB / 2).into(), (SWITCH_KNOB, SWITCH_KNOB).into());
             for (rect, color) in [(knob, WHITE), (track, if follow { ACCENT } else { TRACK })] {
                 let shape = self.paint.rounded(rect.size, rect.size.h / 2, color, scale);
-                elements.extend(shape.element(renderer, rect.loc, scale, alpha).map(ShellElement::Memory));
+                elements.extend(shape.shell(renderer, rect.loc, scale, alpha));
             }
         }
         let shape = self.paint.rounded(card.size, 16.min(card.size.h / 2), CARD, scale);
-        elements.extend(shape.element(renderer, card.loc, scale, 1.0).map(ShellElement::Memory));
+        elements.extend(shape.shell(renderer, card.loc, scale, 1.0));
         elements
     }
 }
