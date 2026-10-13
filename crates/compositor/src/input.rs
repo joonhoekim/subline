@@ -161,7 +161,6 @@ impl Subline {
                 self.pointer_axis(frame, delta);
             }
             InputEvent::TouchDown { event } => {
-                self.cursor.visible = false;
                 let (x, y) = self.normalized(&event);
                 self.on_backend_touch(event.time().micros(), TouchEvent::Down { slot: slot_id(event.slot()), x, y });
                 if let Some(at) = self.denormalized(x, y) {
@@ -545,7 +544,7 @@ impl Subline {
             self.compose_flush();
             self.focus_at(at);
             // The button goes where the click lands, whatever the pointer last entered.
-            self.pointer_refocus();
+            self.pointer_retarget();
         }
         pointer.button(self, &ButtonEvent { button, state, serial: SERIAL_COUNTER.next_serial(), time });
         pointer.frame(self);
@@ -557,6 +556,9 @@ impl Subline {
         let at = pointer.current_location();
         if self.modal().is_none() && self.panel_scroll(at, delta) {
             return;
+        }
+        if pointer.current_focus() != self.pointer_under(at).map(|(s, _)| s) {
+            self.pointer_retarget();
         }
         pointer.axis(self, frame);
         pointer.frame(self);

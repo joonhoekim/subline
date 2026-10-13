@@ -195,16 +195,68 @@ fn a_click_after_the_keyboard_moved_focus_goes_to_the_window_under_the_cursor() 
     compositor.wait_still();
     compositor.pointer_by(760.0, 476.0);
     compositor.click();
-    wait_for("b clicked", || (b.buttons.load(Ordering::Relaxed) == 1).then_some(()));
+    wait_for("b clicked", || (b.pointer.buttons.load(Ordering::Relaxed) == 1).then_some(()));
 
     compositor.action(Action::FocusColumnLeft);
     wait_for("a focused", || (compositor.focused_app()? == "test.a").then_some(()));
     compositor.wait_still();
     assert_eq!(compositor.screenshot().pixel((700, 476)), RED.1, "a under the cursor");
     compositor.click();
-    wait_for("the click on a", || (a.buttons.load(Ordering::Relaxed) == 1).then_some(()));
-    assert_eq!(b.buttons.load(Ordering::Relaxed), 1, "none on b");
+    wait_for("the click on a", || (a.pointer.buttons.load(Ordering::Relaxed) == 1).then_some(()));
+    assert_eq!(b.pointer.buttons.load(Ordering::Relaxed), 1, "none on b");
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
+}
+
+/// A touch hides the cursor and leaves the pointer where it was; the keyboard moves another
+/// window under it. A click or the wheel without moving goes to what is under the cursor now.
+#[test]
+fn a_click_and_the_wheel_after_a_touch_go_to_the_window_under_the_cursor() {
+    let compositor = Compositor::start_configured("1520x952", 0, FIXED);
+    let a = open(&compositor, "test.a", RED.0);
+    let b = open(&compositor, "test.b", BLUE.0);
+    compositor.wait_still();
+    compositor.pointer_by(760.0, 476.0);
+    compositor.click();
+    wait_for("b clicked", || (b.pointer.buttons.load(Ordering::Relaxed) == 1).then_some(()));
+    compositor.tap((0.5, 0.5));
+
+    compositor.action(Action::FocusColumnLeft);
+    wait_for("a focused", || (compositor.focused_app()? == "test.a").then_some(()));
+    compositor.wait_still();
+    compositor.click();
+    wait_for("the click on a", || (a.pointer.buttons.load(Ordering::Relaxed) == 1).then_some(()));
+    assert_eq!(b.pointer.buttons.load(Ordering::Relaxed), 1, "none on b");
+
+    compositor.tap((0.5, 0.5));
+    compositor.action(Action::FocusColumnRight);
+    wait_for("b focused", || (compositor.focused_app()? == "test.b").then_some(()));
+    compositor.wait_still();
+    compositor.send(Request::PointerAxis { dx: 0.0, dy: 30.0 });
+    wait_for("the wheel on b", || (b.pointer.scrolls.load(Ordering::Relaxed) > 0).then_some(()));
+    assert_eq!(a.pointer.scrolls.load(Ordering::Relaxed), 0, "none on a");
+}
+
+/// A touch hides the cursor over a window, then the session locks: a click or the wheel without
+/// moving goes to the lock surface, never to the window under it.
+#[test]
+fn a_click_and_the_wheel_under_a_lock_reach_only_the_lock() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let a = open(&compositor, "test.a", RED.0);
+    compositor.wait_still();
+    compositor.pointer_by(760.0, 476.0);
+    compositor.click();
+    wait_for("a clicked", || (a.pointer.buttons.load(Ordering::Relaxed) == 1).then_some(()));
+    compositor.tap((0.5, 0.5));
+
+    let lock = TestLock::lock(&compositor.wayland, GREEN.0);
+    wait_for("locked", || lock.locked.load(Ordering::Relaxed).then_some(()));
+    wait_for("the lock surface drawn", || (compositor.screenshot().pixel((760, 476)) == GREEN.1).then_some(()));
+    compositor.click();
+    wait_for("the lock clicked", || (lock.input.buttons.load(Ordering::Relaxed) == 1).then_some(()));
+    compositor.send(Request::PointerAxis { dx: 0.0, dy: 30.0 });
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(a.pointer.buttons.load(Ordering::Relaxed), 1, "no click past the lock");
+    assert_eq!(a.pointer.scrolls.load(Ordering::Relaxed), 0, "no wheel past the lock");
 }
 
 #[test]

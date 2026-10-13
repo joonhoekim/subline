@@ -3,18 +3,21 @@
 //! a client that goes without unlocking leaves the screen locked, for another to take over.
 
 use smithay::{
-    backend::renderer::element::{
-        Kind,
-        solid::{SolidColorBuffer, SolidColorRenderElement},
-        surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
-        utils::RescaleRenderElement,
+    backend::{
+        input::InputTime,
+        renderer::element::{
+            Kind,
+            solid::{SolidColorBuffer, SolidColorRenderElement},
+            surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
+            utils::RescaleRenderElement,
+        },
     },
     output::Output,
     reexports::{
         wayland_protocols::ext::session_lock::v1::server::ext_session_lock_v1::ExtSessionLockV1,
         wayland_server::{Resource, protocol::wl_surface::WlSurface},
     },
-    utils::{Logical, Point, Scale},
+    utils::{Logical, Point, SERIAL_COUNTER, Scale},
     wayland::{
         compositor::{send_surface_state, with_states},
         fractional_scale::with_fractional_scale,
@@ -55,6 +58,16 @@ impl Subline {
         self.seat.get_touch().unwrap().cancel(self);
         self.request_redraw();
         self.relayout();
+        self.pointer_reset();
+    }
+
+    /// The pointer lets go of what it held and goes by what is under it now, whether the cursor
+    /// shows or not: no app keeps it past a lock.
+    fn pointer_reset(&mut self) {
+        let pointer = self.seat.get_pointer().unwrap();
+        let time = InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
+        pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), time);
+        self.pointer_retarget();
     }
 
     fn lock_confirm(&mut self) {
@@ -68,6 +81,7 @@ impl Subline {
         self.lock = Lock::default();
         self.request_redraw();
         self.relayout();
+        self.pointer_reset();
     }
 
     pub fn lock_surface_added(&mut self, surface: LockSurface, output: Output) {

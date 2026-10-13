@@ -107,6 +107,7 @@ impl Subline {
         self.request_redraw();
         // A touch acts on the display it lands on: its grid, its shell.
         if matches!(event, TouchEvent::Down { .. }) {
+            self.cursor.visible = false;
             let device = self.touch_device.take();
             let touched = device.and_then(|d| self.touch_display_of(&d)).or_else(|| self.touch_displays().first().copied());
             if let Some(i) = touched {
