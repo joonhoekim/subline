@@ -1,0 +1,10 @@
+[package]
+name = "subline-motion"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+subline-config = { path = "../config" }
+subline-gesture = { path = "../gesture" }

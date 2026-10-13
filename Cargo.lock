@@ -3152,6 +3152,7 @@ dependencies = [
  "subline-i18n",
  "subline-ipc",
  "subline-layout",
+ "subline-motion",
  "subline-osk-layout",
  "subline-sysinfo",
  "tracing",
@@ -3233,6 +3234,14 @@ dependencies = [
  "serde",
  "serde_json",
  "subline-geom",
+]
+
+[[package]]
+name = "subline-motion"
+version = "0.1.0"
+dependencies = [
+ "subline-config",
+ "subline-gesture",
 ]
 
 [[package]]

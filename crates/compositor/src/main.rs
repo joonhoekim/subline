@@ -35,7 +35,7 @@ mod layers;
 use subline_layout as layout;
 mod lock;
 mod ipc;
-mod motion;
+use subline_motion as motion;
 mod msg;
 mod notify;
 mod osd;

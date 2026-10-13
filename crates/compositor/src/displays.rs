@@ -21,10 +21,10 @@ use smithay::{
 use subline_ipc::View;
 
 use crate::{
-    motion::Motion,
+    motion::{Camera, Motion},
     grids::MAX_GRIDS,
     layout::{Layout, Mode},
-    render::{Camera, OutputElement},
+    render::OutputElement,
     state::Subline,
 };
 

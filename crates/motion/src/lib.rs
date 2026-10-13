@@ -1,3 +1,6 @@
+//! What moves on screen: values held by a finger or springing to rest, scrolls, reveals, and the
+//! camera over the ribbon.
+
 use std::time::Instant;
 
 use subline_gesture::{Config, Spring, projected, rubber_band};
@@ -243,6 +246,63 @@ impl Reveal {
 
     pub fn settled(&mut self, now: Instant, within: f64) -> bool {
         self.slide.settled(now, within)
+    }
+}
+
+/// Camera over the ribbon: zoom 1.0 is the ribbon itself, smaller zooms out around the screen
+/// center; presence fades the ribbon out for home. Both spring between targets and can be held by
+/// a finger, so every transition continues from what is on screen.
+pub struct Camera {
+    target: (f64, f64),
+    motion: (Motion, Motion),
+}
+
+impl Default for Camera {
+    fn default() -> Self {
+        Self { target: (subline_config::Settings::default().number("overview.zoom"), 0.0), motion: (Motion::Still, Motion::Still) }
+    }
+}
+
+impl Camera {
+    pub fn zoom(&self, now: Instant) -> f64 {
+        self.target.0 + self.motion.0.value(now)
+    }
+
+    pub fn presence(&self, now: Instant) -> f64 {
+        (self.target.1 + self.motion.1.value(now)).clamp(0.0, 1.0)
+    }
+
+    pub fn aim(&mut self, (zoom, presence): (f64, f64), now: Instant, omega: f64) {
+        self.motion.0.shift(self.target.0 - zoom, now, omega);
+        self.motion.1.shift(self.target.1 - presence, now, omega);
+        self.target = (zoom, presence);
+    }
+
+    pub fn snap(&mut self, target: (f64, f64)) {
+        self.target = target;
+        self.motion = (Motion::Still, Motion::Still);
+    }
+
+    pub fn drag(&mut self, zoom: f64, presence: f64) {
+        self.motion = (Motion::Drag { offset: zoom - self.target.0 }, Motion::Drag { offset: presence - self.target.1 });
+    }
+
+    /// `zoom_velocity` carries the fingers' speed into the zoom's spring.
+    pub fn release(&mut self, zoom_velocity: f64, now: Instant, omega: f64) {
+        for (m, velocity) in [(&mut self.motion.0, zoom_velocity), (&mut self.motion.1, 0.0)] {
+            if matches!(m, Motion::Drag { .. }) {
+                m.release(velocity, now, omega);
+            }
+        }
+    }
+
+    pub fn tick(&mut self, now: Instant) -> bool {
+        // A thousandth is well under a pixel or a shade at this panel's size.
+        self.motion.0.tick(now, SETTLED) | self.motion.1.tick(now, SETTLED)
+    }
+
+    pub fn is_moving(&self) -> bool {
+        matches!(self.motion.0, Motion::Spring { .. }) || matches!(self.motion.1, Motion::Spring { .. })
     }
 }
 
