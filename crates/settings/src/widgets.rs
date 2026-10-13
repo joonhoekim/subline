@@ -1,0 +1,127 @@
+//! Small pieces the pages build with, so the same thing looks and acts the same everywhere.
+
+use adw::prelude::*;
+use gtk::gio;
+
+pub const NO_BUS: &str = "시스템 버스에 닿지 못했다";
+
+/// A round, flat button with an icon, big enough for a finger.
+pub fn icon_button(icon: &str, tip: &str) -> gtk::Button {
+    let button = gtk::Button::from_icon_name(icon);
+    button.set_valign(gtk::Align::Center);
+    button.add_css_class("flat");
+    button.add_css_class("circular");
+    button.add_css_class("touch");
+    button.set_tooltip_text(Some(tip));
+    button
+}
+
+/// Ends a row with an arrow and makes it tappable: it opens something.
+pub fn navigable(row: &adw::ActionRow) {
+    row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+    row.set_activatable(true);
+}
+
+/// A row that opens something.
+pub fn nav_row(title: &str) -> adw::ActionRow {
+    let row = adw::ActionRow::new();
+    row.set_title(title);
+    navigable(&row);
+    row
+}
+
+/// A row with a value at its end.
+pub fn value_row(title: &str) -> (adw::ActionRow, gtk::Label) {
+    let row = adw::ActionRow::new();
+    row.set_title(title);
+    let label = gtk::Label::new(None);
+    label.add_css_class("dim-label");
+    label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    row.add_suffix(&label);
+    (row, label)
+}
+
+/// A row to pick one of `labels`; its model is a `gtk::StringList`.
+pub fn combo_row(title: &str, labels: &[impl AsRef<str>], selected: Option<usize>) -> adw::ComboRow {
+    let row = adw::ComboRow::new();
+    row.set_title(title);
+    let labels: Vec<&str> = labels.iter().map(AsRef::as_ref).collect();
+    row.set_model(Some(&gtk::StringList::new(&labels)));
+    if let Some(i) = selected {
+        row.set_selected(i as u32);
+    }
+    row
+}
+
+/// The combo row's list, to change in place.
+pub fn combo_list(row: &adw::ComboRow) -> gtk::StringList {
+    row.model().and_downcast().expect("combo_row's model is a StringList")
+}
+
+/// An app's icon: its own, the named one if the theme has it, else a generic one.
+pub fn set_app_icon(image: &gtk::Image, gicon: Option<&gio::Icon>, name: Option<&str>) {
+    if let Some(gicon) = gicon {
+        image.set_from_gicon(gicon);
+        return;
+    }
+    let theme = gtk::IconTheme::for_display(&image.display());
+    image.set_icon_name(Some(name.filter(|n| !n.is_empty() && theme.has_icon(n)).unwrap_or("application-x-executable")));
+}
+
+/// An image for an app's icon, at the size app rows show it.
+pub fn app_icon(gicon: Option<&gio::Icon>, name: Option<&str>) -> gtk::Image {
+    let image = gtk::Image::new();
+    image.set_pixel_size(32);
+    set_app_icon(&image, gicon, name);
+    image
+}
+
+/// A page that only says why it cannot show anything.
+pub fn no_bus_page(text: &str) -> adw::PreferencesPage {
+    let page = adw::PreferencesPage::new();
+    let group = adw::PreferencesGroup::new();
+    let row = adw::ActionRow::new();
+    row.set_title(text);
+    group.add(&row);
+    page.add(&group);
+    page
+}
+
+/// A query's words, lower case.
+pub fn words(query: &str) -> Vec<String> {
+    query.split_whitespace().map(str::to_lowercase).collect()
+}
+
+/// Every word is in one of the fields.
+pub fn has_words(words: &[String], fields: &[&str]) -> bool {
+    let fields: Vec<String> = fields.iter().map(|f| f.to_lowercase()).collect();
+    words.iter().all(|w| fields.iter().any(|f| f.contains(w.as_str())))
+}
+
+/// A list's filter: the indices of the texts that have every word of the query.
+pub fn words_filter(texts: Vec<String>) -> Box<dyn Fn(&str) -> Vec<usize>> {
+    Box::new(move |query| {
+        let words = words(query);
+        texts.iter().enumerate().filter(|(_, t)| has_words(&words, &[t])).map(|(i, _)| i).collect()
+    })
+}
+
+/// The widget or something in it has the keyboard focus: someone is typing into it.
+pub fn is_editing(widget: &impl IsA<gtk::Widget>) -> bool {
+    widget.root().and_then(|w| w.focus()).is_some_and(|f| f.is_ancestor(widget) || &f == widget.upcast_ref())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filtering_by_words() {
+        let filter = words_filter(vec!["Firefox Web Browser".into(), "Files".into(), "Text Editor".into()]);
+        assert_eq!(filter("fi"), [0, 1]);
+        assert_eq!(filter("WEB fire"), [0]);
+        assert_eq!(filter("  "), [0, 1, 2]);
+        assert!(has_words(&words("los ang"), &["America/Los_Angeles", "Los Angeles"]));
+        assert!(!has_words(&words("seoul"), &["Tokyo"]));
+    }
+}

@@ -1,19 +1,22 @@
 //! 전원: the battery from UPower (and the kernel's power supply where UPower knows less), the
 //! power mode from power-profiles-daemon, and when the screen goes off.
 
-use std::{cell::Cell, collections::HashMap, rc::Rc, time::Duration};
+use std::{collections::HashMap, rc::Rc, time::Duration};
 
 use adw::prelude::*;
 use gtk::glib;
-use zbus::{Connection, zvariant::OwnedObjectPath};
+use zbus::zvariant::OwnedObjectPath;
 
 use crate::{
     bus::{self, Props},
-    file::Shared,
-    knobs,
-    pages::PAGES,
-    ui::Ui,
+    pages::PageCtx,
+    system::{self, System, SystemPage},
+    widgets::value_row,
 };
+
+mod battery;
+
+use battery::*;
 
 const UPOWER: &str = "org.freedesktop.UPower";
 const UPOWER_PATH: &str = "/org/freedesktop/UPower";
@@ -26,114 +29,8 @@ const PROFILE_NAMES: [(&str, &str, &str); 3] = [
     ("performance", "성능", "배터리를 더 써서 빠르게"),
 ];
 
-/// A power supply's `uevent` as `NAME=value`, without the `POWER_SUPPLY_` prefix.
-pub fn uevent(text: &str) -> HashMap<String, String> {
-    text.lines()
-        .filter_map(|l| l.split_once('='))
-        .map(|(k, v)| (k.strip_prefix("POWER_SUPPLY_").unwrap_or(k).to_owned(), v.trim().to_owned()))
-        .collect()
-}
-
-fn number(sysfs: &HashMap<String, String>, key: &str) -> Option<f64> {
-    sysfs.get(key)?.parse().ok()
-}
-
-#[derive(Debug, Default, Clone, PartialEq)]
-pub struct Battery {
-    pub percent: f64,
-    /// UPower's State: 1 charging, 2 discharging, 3 empty, 4 full, 5 waiting to charge,
-    /// 6 waiting to discharge.
-    pub state: u32,
-    pub icon: String,
-    /// Seconds until empty while discharging, or until full while charging.
-    pub left: Option<i64>,
-    /// Of the capacity it was built with, in percent.
-    pub health: Option<f64>,
-    pub cycles: Option<i64>,
-    pub temperature: Option<f64>,
-    pub rate: Option<f64>,
-    /// Charging stops at the end and starts again below the start, in percent.
-    pub limits: Option<(u32, u32)>,
-    pub limit_on: Option<bool>,
-}
-
-pub fn battery(upower: &Props, sysfs: &HashMap<String, String>) -> Battery {
-    let state: u32 = bus::get(upower, "State").unwrap_or(0);
-    let positive = |key: &str| bus::get::<f64>(upower, key).filter(|v| *v > 0.0);
-    let left = match state {
-        1 => bus::get::<i64>(upower, "TimeToFull").filter(|s| *s > 0).or_else(|| number(sysfs, "TIME_TO_FULL_AVG").map(|s| s as i64)),
-        2 => bus::get::<i64>(upower, "TimeToEmpty").filter(|s| *s > 0).or_else(|| number(sysfs, "TIME_TO_EMPTY_AVG").map(|s| s as i64)),
-        _ => None,
-    }
-    .filter(|s| *s > 0 && *s < 7 * 24 * 3600);
-    let health = match (positive("EnergyFull"), positive("EnergyFullDesign")) {
-        (Some(full), Some(design)) => Some(full / design * 100.0),
-        _ => number(sysfs, "STATE_OF_HEALTH").or_else(|| match (number(sysfs, "CHARGE_FULL"), number(sysfs, "CHARGE_FULL_DESIGN")) {
-            (Some(full), Some(design)) if design > 0.0 => Some(full / design * 100.0),
-            _ => None,
-        }),
-    }
-    .filter(|h| *h > 0.0)
-    .map(|h| h.min(100.0));
-    let cycles = bus::get::<i32>(upower, "ChargeCycles").map(i64::from).filter(|c| *c >= 0).or_else(|| number(sysfs, "CYCLE_COUNT").map(|c| c as i64));
-    let temperature = positive("Temperature").or_else(|| number(sysfs, "TEMP").map(|t| t / 10.0).filter(|t| *t > 0.0));
-    let supported: bool = bus::get(upower, "ChargeThresholdSupported").unwrap_or(false);
-    let limits = if supported {
-        Some((bus::get(upower, "ChargeStartThreshold").unwrap_or(0), bus::get(upower, "ChargeEndThreshold").unwrap_or(100)))
-    } else {
-        match (number(sysfs, "CHARGE_CONTROL_START_THRESHOLD"), number(sysfs, "CHARGE_CONTROL_END_THRESHOLD")) {
-            (start, Some(end)) if end < 100.0 => Some((start.unwrap_or(0.0) as u32, end as u32)),
-            _ => None,
-        }
-    };
-    Battery {
-        percent: bus::get(upower, "Percentage").unwrap_or(0.0),
-        state,
-        icon: bus::get(upower, "IconName").unwrap_or_default(),
-        left,
-        health,
-        cycles,
-        temperature,
-        rate: positive("EnergyRate"),
-        limits,
-        limit_on: supported.then(|| bus::get(upower, "ChargeThresholdEnabled").unwrap_or(false)),
-    }
-}
-
-pub fn state_text(state: u32) -> &'static str {
-    match state {
-        1 => "충전 중",
-        2 | 6 => "배터리 사용 중",
-        3 => "비었다",
-        4 => "가득 찼다",
-        5 => "충전 대기",
-        _ => "상태를 모른다",
-    }
-}
-
-/// "1시간 5분", "40분", "1분 안".
-pub fn duration_text(seconds: i64) -> String {
-    let minutes = (seconds + 30) / 60;
-    match (minutes / 60, minutes % 60) {
-        (0, 0) => "1분 안".to_owned(),
-        (0, m) => format!("{m}분"),
-        (h, 0) => format!("{h}시간"),
-        (h, m) => format!("{h}시간 {m}분"),
-    }
-}
-
-fn value_row(title: &str) -> (adw::ActionRow, gtk::Label) {
-    let row = adw::ActionRow::new();
-    row.set_title(title);
-    let label = gtk::Label::new(None);
-    label.add_css_class("dim-label");
-    row.add_suffix(&label);
-    (row, label)
-}
-
 struct Page {
-    bus: Connection,
-    ui: Ui,
+    sys: System,
     battery_group: adw::PreferencesGroup,
     level: adw::ActionRow,
     icon: gtk::Image,
@@ -151,19 +48,21 @@ struct Page {
     modes: adw::PreferencesGroup,
     mode_rows: Vec<(&'static str, adw::ActionRow, gtk::CheckButton)>,
     profiles: std::cell::RefCell<Option<(&'static str, &'static str)>>,
-    filling: Cell<bool>,
 }
 
-pub fn page(ui: &Ui, file: &Shared, rows: &mut HashMap<&'static str, adw::ActionRow>) -> adw::PreferencesPage {
-    let page = adw::PreferencesPage::new();
-    let Some(bus) = ui.bus.clone() else {
-        let group = adw::PreferencesGroup::new();
-        let row = adw::ActionRow::new();
-        row.set_title("시스템 버스에 닿지 못했다");
-        group.add(&row);
-        page.add(&group);
-        return page;
-    };
+/// What a refresh reads before it shows anything.
+struct Reading {
+    battery: Option<(String, Battery)>,
+    plugged: Option<bool>,
+    profiles: Option<(&'static str, &'static str, Props)>,
+}
+
+pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
+    system::page(ctx.ui, |sys| build(sys, ctx))
+}
+
+fn build(sys: System, ctx: &mut PageCtx) -> Rc<Page> {
+    let page = sys.page.clone();
 
     let battery_group = adw::PreferencesGroup::new();
     battery_group.set_title("배터리");
@@ -228,14 +127,10 @@ pub fn page(ui: &Ui, file: &Shared, rows: &mut HashMap<&'static str, adw::Action
     }
     page.add(&modes);
 
-    let index = crate::pages::find("power").expect("a power page");
-    for group in PAGES[index].groups {
-        page.add(&knobs::group(group, file, rows));
-    }
+    ctx.add_groups(&page);
 
     let this = Rc::new(Page {
-        bus: bus.clone(),
-        ui: ui.clone(),
+        sys,
         battery_group,
         level,
         icon,
@@ -253,57 +148,59 @@ pub fn page(ui: &Ui, file: &Shared, rows: &mut HashMap<&'static str, adw::Action
         modes,
         mode_rows,
         profiles: Default::default(),
-        filling: Cell::new(false),
     });
     for (name, _, check) in &this.mode_rows {
-        let (me, name) = (this.clone(), *name);
+        let (weak, name) = (Rc::downgrade(&this), *name);
         check.connect_toggled(move |check| {
-            if check.is_active() && !me.filling.get() {
-                me.set_profile(name);
+            if let Some(this) = weak.upgrade()
+                && check.is_active()
+                && !this.sys.filling()
+            {
+                this.set_profile(name);
             }
         });
     }
     {
-        let me = this.clone();
+        let weak = Rc::downgrade(&this);
         this.limit_switch.connect_active_notify(move |row| {
-            if !me.filling.get() {
-                me.set_limit(row.is_active());
+            if let Some(this) = weak.upgrade()
+                && !this.sys.filling()
+            {
+                this.set_limit(row.is_active());
             }
         });
     }
-    let refresh = {
-        let this = this.clone();
-        move || {
-            let this = this.clone();
-            async move { this.refresh().await }
-        }
-    };
-    let kick = bus::watch(&bus, UPOWER, &page, Duration::from_millis(300), refresh.clone());
-    for (dest, _) in PROFILES {
-        let _ = bus::watch(&bus, dest, &page, Duration::from_millis(300), refresh.clone());
+    this
+}
+
+impl SystemPage for Page {
+    const SENDERS: &'static [&'static str] = &[UPOWER, PROFILES[0].0, PROFILES[1].0];
+    const DELAY: Duration = Duration::from_millis(300);
+    const EVERY: Option<Duration> = Some(Duration::from_secs(30));
+
+    fn system(&self) -> &System {
+        &self.sys
     }
-    {
-        let page = page.clone();
-        glib::timeout_add_local(Duration::from_secs(30), move || {
-            if page.is_mapped() {
-                kick.kick();
-            }
-            glib::ControlFlow::Continue
-        });
+
+    /// Reads everything first and only then shows it, all at once while filling: a check set
+    /// then must not send the password-guarded profile change back.
+    async fn refresh(self: Rc<Self>) {
+        let reading = self.read().await;
+        self.sys.fill(|| self.render(reading));
     }
-    page
 }
 
 impl Page {
-    async fn refresh(self: &Rc<Self>) {
-        let devices: Vec<OwnedObjectPath> = match bus::proxy(&self.bus, UPOWER, UPOWER_PATH, UPOWER).await {
+
+    async fn read(&self) -> Reading {
+        let devices: Vec<OwnedObjectPath> = match bus::proxy(&self.sys.bus, UPOWER, UPOWER_PATH, UPOWER).await {
             Ok(p) => p.call("EnumerateDevices", &()).await.unwrap_or_default(),
             Err(_) => Vec::new(),
         };
         let mut found = None;
         let mut plugged = None;
         for path in devices {
-            let Ok(props) = bus::props(&self.bus, UPOWER, &path, DEVICE).await else { continue };
+            let Ok(props) = bus::props(&self.sys.bus, UPOWER, &path, DEVICE).await else { continue };
             match bus::get::<u32>(&props, "Type") {
                 Some(1) => plugged = Some(plugged.unwrap_or(false) || bus::get(&props, "Online").unwrap_or(false)),
                 Some(2) if found.is_none() && bus::get(&props, "PowerSupply").unwrap_or(false) && bus::get(&props, "IsPresent").unwrap_or(false) => {
@@ -312,26 +209,31 @@ impl Page {
                 _ => {}
             }
         }
-        self.battery_group.set_visible(found.is_some());
-        self.health_group.set_visible(found.is_some());
-        self.filling.set(true);
-        if let Some((path, props)) = found {
+        let battery = found.map(|(path, props)| {
             let native: String = bus::get(&props, "NativePath").unwrap_or_default();
             let sysfs = if native.is_empty() || native.contains('/') {
                 HashMap::new()
             } else {
                 std::fs::read_to_string(format!("/sys/class/power_supply/{native}/uevent")).map(|t| uevent(&t)).unwrap_or_default()
             };
-            self.battery_path.replace(Some(path));
-            self.show_battery(&battery(&props, &sysfs));
-        }
-        self.plugged.0.set_visible(plugged.is_some());
-        self.plugged.1.set_text(if plugged == Some(true) { "연결됨" } else { "연결 안 됨" });
-        self.refresh_profiles().await;
-        self.filling.set(false);
+            (path, battery(&props, &sysfs))
+        });
+        Reading { battery, plugged, profiles: self.find_profiles().await }
     }
 
-    fn show_battery(&self, b: &Battery) {
+    fn render(&self, reading: Reading) {
+        self.battery_group.set_visible(reading.battery.is_some());
+        self.health_group.set_visible(reading.battery.is_some());
+        if let Some((path, battery)) = reading.battery {
+            self.battery_path.replace(Some(path));
+            self.render_battery(&battery);
+        }
+        self.plugged.0.set_visible(reading.plugged.is_some());
+        self.plugged.1.set_text(if reading.plugged == Some(true) { "연결됨" } else { "연결 안 됨" });
+        self.render_profiles(reading.profiles);
+    }
+
+    fn render_battery(&self, b: &Battery) {
         self.icon.set_icon_name(Some(if b.icon.is_empty() { "battery-symbolic" } else { &b.icon }));
         self.level.set_title(state_text(b.state));
         self.percent.set_text(&format!("{:.0}%", b.percent));
@@ -360,15 +262,15 @@ impl Page {
 
     async fn find_profiles(&self) -> Option<(&'static str, &'static str, Props)> {
         for (dest, path) in PROFILES {
-            if let Ok(props) = bus::props(&self.bus, dest, path, dest).await {
+            if let Ok(props) = bus::props(&self.sys.bus, dest, path, dest).await {
                 return Some((dest, path, props));
             }
         }
         None
     }
 
-    async fn refresh_profiles(&self) {
-        let Some((dest, path, props)) = self.find_profiles().await else {
+    fn render_profiles(&self, found: Option<(&'static str, &'static str, Props)>) {
+        let Some((dest, path, props)) = found else {
             self.modes.set_visible(false);
             self.profiles.replace(None);
             return;
@@ -397,99 +299,24 @@ impl Page {
 
     fn set_profile(self: &Rc<Self>, name: &'static str) {
         let Some((dest, path)) = *self.profiles.borrow() else { return };
-        let me = self.clone();
+        let this = self.clone();
         glib::spawn_future_local(async move {
-            if let Err(err) = bus::set_auth(&me.bus, dest, path, dest, "ActiveProfile", name).await {
-                me.ui.toast(&format!("전원 모드를 바꾸지 못했다: {}", bus::error_name(&err)));
-                me.refresh().await;
+            if let Err(err) = bus::set_auth(&this.sys.bus, dest, path, dest, "ActiveProfile", name).await {
+                this.sys.ui.report("전원 모드를 바꾸지 못했다", bus::error_name(&err));
+                this.sys.kick();
             }
         });
     }
 
     fn set_limit(self: &Rc<Self>, on: bool) {
         let Some(path) = self.battery_path.borrow().clone() else { return };
-        let me = self.clone();
+        let this = self.clone();
         glib::spawn_future_local(async move {
-            if let Err(err) = bus::call_auth(&me.bus, UPOWER, &path, DEVICE, "EnableChargeThreshold", &(on,)).await {
-                me.ui.toast(&format!("충전 한도를 바꾸지 못했다: {}", bus::error_name(&err)));
-                me.refresh().await;
+            if let Err(err) = bus::call_auth(&this.sys.bus, UPOWER, &path, DEVICE, "EnableChargeThreshold", &(on,)).await {
+                this.sys.ui.report("충전 한도를 바꾸지 못했다", bus::error_name(&err));
+                this.sys.kick();
             }
         });
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use zbus::zvariant::{OwnedValue, Value};
-
-    fn props(pairs: &[(&str, Value)]) -> Props {
-        pairs.iter().map(|(k, v)| (k.to_string(), OwnedValue::try_from(v.try_clone().unwrap()).unwrap())).collect()
-    }
-
-    const TABLET: &str = "POWER_SUPPLY_NAME=qcom-battmgr-bat\nPOWER_SUPPLY_STATUS=Charging\nPOWER_SUPPLY_HEALTH=Good\nPOWER_SUPPLY_CYCLE_COUNT=10\n\
-        POWER_SUPPLY_CHARGE_CONTROL_START_THRESHOLD=70\nPOWER_SUPPLY_CHARGE_CONTROL_END_THRESHOLD=80\nPOWER_SUPPLY_CAPACITY=38\nPOWER_SUPPLY_TEMP=367\n\
-        POWER_SUPPLY_TIME_TO_EMPTY_AVG=3932100\nPOWER_SUPPLY_TIME_TO_FULL_AVG=4760\nPOWER_SUPPLY_STATE_OF_HEALTH=100\n";
-
-    #[test]
-    fn upower_knows_little_and_sysfs_fills_in() {
-        let upower = props(&[
-            ("State", Value::U32(1)),
-            ("Percentage", Value::F64(38.0)),
-            ("EnergyFull", Value::F64(0.0)),
-            ("EnergyFullDesign", Value::F64(0.0)),
-            ("TimeToFull", Value::I64(0)),
-            ("TimeToEmpty", Value::I64(0)),
-            ("ChargeCycles", Value::I32(10)),
-            ("Temperature", Value::F64(36.9)),
-            ("ChargeThresholdSupported", Value::Bool(false)),
-            ("ChargeThresholdEnabled", Value::Bool(true)),
-        ]);
-        let b = battery(&upower, &uevent(TABLET));
-        assert_eq!(b.left, Some(4760), "charging: time to full, not the bogus time to empty");
-        assert_eq!(b.health, Some(100.0));
-        assert_eq!(b.cycles, Some(10));
-        assert_eq!(b.temperature, Some(36.9));
-        assert_eq!(b.limits, Some((70, 80)));
-        assert_eq!(b.limit_on, None, "UPower cannot change it here");
-        assert_eq!(state_text(b.state), "충전 중");
-    }
-
-    #[test]
-    fn upower_first() {
-        let upower = props(&[
-            ("State", Value::U32(2)),
-            ("EnergyFull", Value::F64(40.0)),
-            ("EnergyFullDesign", Value::F64(50.0)),
-            ("TimeToEmpty", Value::I64(7200)),
-            ("ChargeCycles", Value::I32(-1)),
-            ("ChargeThresholdSupported", Value::Bool(true)),
-            ("ChargeThresholdEnabled", Value::Bool(false)),
-            ("ChargeStartThreshold", Value::U32(75)),
-            ("ChargeEndThreshold", Value::U32(80)),
-        ]);
-        let b = battery(&upower, &HashMap::new());
-        assert_eq!(b.left, Some(7200));
-        assert_eq!(b.health, Some(80.0));
-        assert_eq!(b.cycles, None, "-1 is unknown");
-        assert_eq!(b.temperature, None);
-        assert_eq!((b.limits, b.limit_on), (Some((75, 80)), Some(false)));
-    }
-
-    #[test]
-    fn charge_full_and_no_limit() {
-        let sysfs = uevent("POWER_SUPPLY_CHARGE_FULL=4000000\nPOWER_SUPPLY_CHARGE_FULL_DESIGN=5000000\nPOWER_SUPPLY_CHARGE_CONTROL_END_THRESHOLD=100\n");
-        let b = battery(&props(&[("State", Value::U32(4))]), &sysfs);
-        assert_eq!(b.health, Some(80.0));
-        assert_eq!(b.limits, None);
-        assert_eq!(b.left, None);
-    }
-
-    #[test]
-    fn durations() {
-        assert_eq!(duration_text(4760), "1시간 19분");
-        assert_eq!(duration_text(3600), "1시간");
-        assert_eq!(duration_text(600), "10분");
-        assert_eq!(duration_text(20), "1분 안");
-    }
-}

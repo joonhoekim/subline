@@ -7,9 +7,9 @@ use std::{cell::Cell, rc::Rc};
 use adw::prelude::*;
 use gtk::gio;
 
-use crate::{autostart, file::Shared, pinned, ui::Ui};
+use crate::{autostart, pages::PageCtx, pinned, ui::Ui, widgets};
 
-pub struct Kind {
+pub struct FileKind {
     pub title: &'static str,
     /// The type whose apps are offered and whose default is shown.
     pub main: &'static str,
@@ -17,35 +17,32 @@ pub struct Kind {
     pub more: &'static [&'static str],
 }
 
-pub const KINDS: &[Kind] = &[
-    Kind { title: "웹 브라우저", main: "x-scheme-handler/https", more: &["x-scheme-handler/http", "text/html", "application/xhtml+xml"] },
-    Kind { title: "메일", main: "x-scheme-handler/mailto", more: &[] },
-    Kind { title: "파일", main: "inode/directory", more: &[] },
-    Kind { title: "텍스트", main: "text/plain", more: &[] },
-    Kind { title: "PDF", main: "application/pdf", more: &[] },
-    Kind { title: "사진", main: "image/png", more: &["image/jpeg", "image/gif", "image/webp", "image/bmp", "image/tiff", "image/svg+xml", "image/heif", "image/avif"] },
-    Kind {
+pub const KINDS: &[FileKind] = &[
+    FileKind { title: "웹 브라우저", main: "x-scheme-handler/https", more: &["x-scheme-handler/http", "text/html", "application/xhtml+xml"] },
+    FileKind { title: "메일", main: "x-scheme-handler/mailto", more: &[] },
+    FileKind { title: "파일", main: "inode/directory", more: &[] },
+    FileKind { title: "텍스트", main: "text/plain", more: &[] },
+    FileKind { title: "PDF", main: "application/pdf", more: &[] },
+    FileKind { title: "사진", main: "image/png", more: &["image/jpeg", "image/gif", "image/webp", "image/bmp", "image/tiff", "image/svg+xml", "image/heif", "image/avif"] },
+    FileKind {
         title: "동영상",
         main: "video/mp4",
         more: &["video/x-matroska", "video/webm", "video/quicktime", "video/x-msvideo", "video/mpeg", "video/ogg"],
     },
-    Kind { title: "음악", main: "audio/mpeg", more: &["audio/flac", "audio/ogg", "audio/x-vorbis+ogg", "audio/opus", "audio/x-wav", "audio/mp4", "audio/aac"] },
+    FileKind { title: "음악", main: "audio/mpeg", more: &["audio/flac", "audio/ogg", "audio/x-vorbis+ogg", "audio/opus", "audio/x-wav", "audio/mp4", "audio/aac"] },
 ];
 
 /// The types an app becomes the default for: the main one, and the others it says it takes
 /// (exactly, or as `image/*`).
-pub fn targets(kind: &Kind, supported: &[String]) -> Vec<&'static str> {
+pub fn targets(kind: &FileKind, supported: &[String]) -> Vec<&'static str> {
     let takes = |t: &str| supported.iter().any(|s| s == t || s.strip_suffix("/*").is_some_and(|p| t.split('/').next() == Some(p)));
     std::iter::once(kind.main).chain(kind.more.iter().copied().filter(|t| takes(t))).collect()
 }
 
-fn default_row(ui: &Ui, kind: &'static Kind) -> adw::ComboRow {
-    let row = adw::ComboRow::new();
-    row.set_title(kind.title);
+fn default_row(ui: &Ui, kind: &'static FileKind) -> adw::ComboRow {
     let apps: Vec<gio::AppInfo> = gio::AppInfo::all_for_type(kind.main).into_iter().filter(|a| a.should_show() || gio::AppInfo::default_for_type(kind.main, false).is_some_and(|d| d.equal(a))).collect();
     let names: Vec<String> = apps.iter().map(|a| a.display_name().to_string()).collect();
-    let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-    row.set_model(Some(&gtk::StringList::new(&refs)));
+    let row = widgets::combo_row(kind.title, &names, None);
     row.set_sensitive(!apps.is_empty());
     if apps.is_empty() {
         row.set_subtitle("열 수 있는 앱이 없다");
@@ -87,7 +84,9 @@ fn default_row(ui: &Ui, kind: &'static Kind) -> adw::ComboRow {
     row
 }
 
-pub fn page(ui: &Ui, file: &Shared) -> adw::PreferencesPage {
+pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
+    let ui = ctx.ui;
+    let file = ctx.file;
     let page = adw::PreferencesPage::new();
     let defaults = adw::PreferencesGroup::new();
     defaults.set_title("기본 앱");

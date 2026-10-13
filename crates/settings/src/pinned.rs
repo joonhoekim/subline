@@ -1,19 +1,16 @@
 //! 독에 고정한 앱: `[dock] pinned` as a list to order, trim and add to. The compositor's dock
 //! writes the same key when apps are pinned or moved there, and each side follows the other.
 
-use std::{
-    cell::RefCell,
-    path::{Path, PathBuf},
-    rc::Rc,
-};
+use std::{cell::RefCell, path::Path, rc::Rc};
 
 use adw::prelude::*;
 use gtk::{gio, glib};
 
 use crate::{
-    autostart::entry_keys,
     file::Shared,
-    ui::{Choice, Row, Rows, Ui},
+    installed::{self, entry_keys},
+    ui::{Row, Rows, Ui},
+    widgets::{self, icon_button},
 };
 
 /// An installed app as the dock knows it: its desktop file id without `.desktop`.
@@ -60,28 +57,20 @@ pub fn added(pinned: &[String], apps: &[Known], app: usize) -> Option<Vec<String
     Some(list)
 }
 
-fn desktop_file(id: &str) -> Option<PathBuf> {
-    std::iter::once(glib::user_data_dir()).chain(glib::system_data_dirs()).map(|d| d.join("applications").join(id)).find(|p| p.is_file())
-}
-
 fn wm_class(path: &Path) -> Option<String> {
     entry_keys(&std::fs::read_to_string(path).ok()?).remove("StartupWMClass")
 }
 
 /// The apps shown in the app grid, by name.
 fn installed() -> Vec<(Known, gio::AppInfo)> {
-    let mut apps: Vec<(Known, gio::AppInfo)> = gio::AppInfo::all()
+    installed::list()
         .into_iter()
-        .filter(|a| a.should_show())
-        .filter_map(|a| {
-            let file = a.id()?.to_string();
-            let id = file.strip_suffix(".desktop").unwrap_or(&file).to_owned();
-            let wm_class = desktop_file(&file).and_then(|p| wm_class(&p));
-            Some((Known { id, wm_class }, a))
+        .map(|app| {
+            let id = app.id.strip_suffix(".desktop").unwrap_or(&app.id).to_owned();
+            let wm_class = app.path.as_deref().and_then(wm_class);
+            (Known { id, wm_class }, app.info)
         })
-        .collect();
-    apps.sort_by_key(|(_, a)| a.display_name().to_lowercase());
-    apps
+        .collect()
 }
 
 struct PinRow {
@@ -105,63 +94,53 @@ struct Pinned {
     pinned: RefCell<Vec<String>>,
 }
 
-fn button(icon: &str, tip: &str) -> gtk::Button {
-    let b = gtk::Button::from_icon_name(icon);
-    b.set_valign(gtk::Align::Center);
-    b.add_css_class("flat");
-    b.add_css_class("touch");
-    b.set_tooltip_text(Some(tip));
-    b
-}
-
 pub fn group(ui: &Ui, file: &Shared, page: &adw::PreferencesPage) -> adw::PreferencesGroup {
     let rows = Rows::new("독에 고정한 앱", "고정한 앱이 없다").ordered();
     rows.group.set_description(Some("독의 구분선 앞에 이 차례로 놓인다. 독에서 아이콘을 길게 눌러 끌어도 바뀐다."));
-    let add = button("list-add-symbolic", "앱 고정하기");
+    let add = icon_button("list-add-symbolic", "앱 고정하기");
     rows.group.set_header_suffix(Some(&add));
     let group = rows.group.clone();
     let this = Rc::new(Pinned { ui: ui.clone(), file: file.clone(), rows, apps: Default::default(), pinned: Default::default() });
     {
-        let me = this.clone();
+        let this = this.clone();
         file.listen(move |settings| {
-            me.pinned.replace(settings.dock_pinned.clone());
-            me.refresh();
+            this.pinned.replace(settings.dock_pinned.clone());
+            this.render();
         });
     }
     {
-        let me = this.clone();
+        let this = this.clone();
         page.connect_map(move |_| {
-            me.apps.replace(installed());
-            me.refresh();
+            this.apps.replace(installed());
+            this.render();
         });
     }
     {
-        let me = this.clone();
-        add.connect_clicked(move |_| me.clone().add());
+        let this = this.clone();
+        add.connect_clicked(move |_| this.clone().add());
     }
     group
 }
 
 impl Pinned {
-    fn refresh(self: &Rc<Self>) {
+    fn render(self: &Rc<Self>) {
         let keys = self.pinned.borrow().clone();
         let make = |entry: &str| {
             let row = adw::ActionRow::new();
             row.set_use_markup(false);
-            let icon = gtk::Image::new();
-            icon.set_pixel_size(32);
+            let icon = widgets::app_icon(None, None);
             row.add_prefix(&icon);
-            let (up, down, remove) = (button("go-up-symbolic", "앞으로"), button("go-down-symbolic", "뒤로"), button("user-trash-symbolic", "고정 해제"));
+            let (up, down, remove) = (icon_button("go-up-symbolic", "앞으로"), icon_button("go-down-symbolic", "뒤로"), icon_button("user-trash-symbolic", "고정 해제"));
             for b in [&up, &down, &remove] {
                 row.add_suffix(b);
             }
             for (b, up) in [(&up, true), (&down, false)] {
-                let (me, entry) = (self.clone(), entry.to_owned());
-                b.connect_clicked(move |_| me.shift(&entry, up));
+                let (this, entry) = (self.clone(), entry.to_owned());
+                b.connect_clicked(move |_| this.shift(&entry, up));
             }
             {
-                let (me, entry) = (self.clone(), entry.to_owned());
-                remove.connect_clicked(move |_| me.remove(&entry));
+                let (this, entry) = (self.clone(), entry.to_owned());
+                remove.connect_clicked(move |_| this.remove(&entry));
             }
             PinRow { row, icon, up, down }
         };
@@ -176,15 +155,12 @@ impl Pinned {
                 Some(app) => {
                     r.row.set_title(&app.display_name());
                     r.row.set_subtitle("");
-                    match app.icon() {
-                        Some(gicon) => r.icon.set_from_gicon(&gicon),
-                        None => r.icon.set_icon_name(Some("application-x-executable")),
-                    }
+                    widgets::set_app_icon(&r.icon, app.icon().as_ref(), None);
                 }
                 None => {
                     r.row.set_title(entry);
                     r.row.set_subtitle(if apps.is_empty() { "" } else { "설치된 앱에서 찾지 못했다" });
-                    r.icon.set_icon_name(Some("application-x-executable"));
+                    widgets::set_app_icon(&r.icon, None, None);
                 }
             }
         };
@@ -205,8 +181,8 @@ impl Pinned {
         let before = self.pinned.borrow().clone();
         let name = self.name_of(entry);
         self.write(before.iter().filter(|p| *p != entry).cloned().collect());
-        let me = self.clone();
-        self.ui.toast_undo(&format!("{name}을(를) 고정 해제했다"), move || me.write(before.clone()));
+        let this = self.clone();
+        self.ui.toast_undo(&format!("{name}을(를) 고정 해제했다"), move || this.write(before.clone()));
     }
 
     fn name_of(&self, entry: &str) -> String {
@@ -220,34 +196,7 @@ impl Pinned {
         let known: Vec<Known> = apps.iter().map(|(k, _)| k.clone()).collect();
         let pinned = self.pinned.borrow().clone();
         let offered: Vec<usize> = (0..apps.len()).filter(|&i| added(&pinned, &known, i).is_some()).collect();
-        let names: Vec<String> = offered.iter().map(|&i| apps[i].1.display_name().to_lowercase()).collect();
-        let rows = offered
-            .iter()
-            .map(|&i| {
-                let app = &apps[i].1;
-                let row = adw::ActionRow::new();
-                row.set_use_markup(false);
-                row.set_title(&app.display_name());
-                let icon = gtk::Image::new();
-                icon.set_pixel_size(32);
-                match app.icon() {
-                    Some(gicon) => icon.set_from_gicon(&gicon),
-                    None => icon.set_icon_name(Some("application-x-executable")),
-                }
-                row.add_prefix(&icon);
-                row
-            })
-            .collect();
-        let choice = Choice {
-            title: "독에 고정할 앱",
-            placeholder: "앱 찾기",
-            rows,
-            filter: Box::new(move |query| {
-                let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-                names.iter().enumerate().filter(|(_, n)| words.iter().all(|w| n.contains(w.as_str()))).map(|(i, _)| i).collect()
-            }),
-            current: None,
-        };
+        let choice = installed::choice("독에 고정할 앱", offered.iter().map(|&i| &apps[i].1));
         glib::spawn_future_local(async move {
             let Some(&app) = self.ui.choose(choice).await.and_then(|i| offered.get(i)) else { return };
             let pinned = self.pinned.borrow().clone();
@@ -255,7 +204,7 @@ impl Pinned {
                 self.write(list);
             }
             self.apps.replace(apps);
-            self.refresh();
+            self.render();
         });
     }
 }

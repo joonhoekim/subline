@@ -3,49 +3,20 @@
 
 use std::{
     cell::{Cell, RefCell},
-    collections::HashMap,
     rc::Rc,
     time::Duration,
 };
 
 use adw::prelude::*;
-use gtk::{gdk, gio, glib};
-use subline_config::{Combo, Settings, edit_binding, same_combo};
-use subline_ipc::{Request, Response, Socket};
+use gtk::{gdk, glib};
+use subline_config::{ACTIONS, Action, Combo, Settings, edit_binding, same_combo};
+use subline_ipc::{Request, Response};
 
-use crate::{file::Shared, knobs, pages::PAGES, ui::Ui};
-
-/// The shell actions a key can call, with words for them.
-pub const ACTIONS: &[(&str, &str)] = &[
-    ("focus-column-left", "왼쪽 창으로"),
-    ("focus-column-right", "오른쪽 창으로"),
-    ("focus-workspace-up", "위 워크스페이스로"),
-    ("focus-workspace-down", "아래 워크스페이스로"),
-    ("focus-default-workspace", "기본 워크스페이스·칸으로"),
-    ("move-column-left", "창을 왼쪽으로 옮기기"),
-    ("move-column-right", "창을 오른쪽으로 옮기기"),
-    ("move-column-to-workspace-up", "창을 위 워크스페이스로 옮기기"),
-    ("move-column-to-workspace-down", "창을 아래 워크스페이스로 옮기기"),
-    ("move-window-to-display-left", "창을 왼쪽 디스플레이로 보내기"),
-    ("move-window-to-display-right", "창을 오른쪽 디스플레이로 보내기"),
-    ("move-window-to-display-up", "창을 위 디스플레이로 보내기"),
-    ("move-window-to-display-down", "창을 아래 디스플레이로 보내기"),
-    ("cycle-column-width", "창 폭 차례로 바꾸기"),
-    ("widen-column", "창 넓히기"),
-    ("narrow-column", "창 좁히기"),
-    ("maximize-tile", "타일을 칸 가득 키우기"),
-    ("close-window", "창 닫기"),
-    ("toggle-dock", "독 열고 닫기"),
-    ("home", "홈"),
-    ("overview", "오버뷰"),
-    ("control-center", "컨트롤 센터"),
-    ("notifications", "알림"),
-    ("toggle-keyboard", "화상 키보드 열고 닫기"),
-];
+use crate::{file::Shared, ipc, knobs, pages::PageCtx, ui::Ui, widgets};
 
 /// What a binding does, as the dialog picks it.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Choice {
+pub enum BindAction {
     Named(&'static str),
     Spawn(String),
     Workspace(u32),
@@ -62,68 +33,68 @@ const GRID_AT: usize = ACTIONS.len() + 2;
 const SEND_AT: usize = ACTIONS.len() + 3;
 const UNBIND_AT: usize = ACTIONS.len() + 4;
 
-impl Choice {
-    pub fn parse(action: &str) -> Option<Choice> {
+impl BindAction {
+    pub fn parse(action: &str) -> Option<BindAction> {
         let action = action.trim();
         if action == "none" {
-            return Some(Choice::Unbind);
+            return Some(BindAction::Unbind);
         }
         if let Some(command) = action.strip_prefix("spawn:") {
-            return Some(Choice::Spawn(command.trim().to_owned()));
+            return Some(BindAction::Spawn(command.trim().to_owned()));
         }
         if let Some(n) = action.strip_prefix("workspace:") {
-            return n.trim().parse().ok().filter(|&n| n >= 1).map(Choice::Workspace);
+            return n.trim().parse().ok().filter(|&n| n >= 1).map(BindAction::Workspace);
         }
         if let Some(n) = action.strip_prefix("grid:") {
-            return n.trim().parse().ok().filter(|&n| n >= 1).map(Choice::Grid);
+            return n.trim().parse().ok().filter(|&n| n >= 1).map(BindAction::Grid);
         }
         if let Some(n) = action.strip_prefix("send-to-grid:") {
-            return n.trim().parse().ok().filter(|&n| n >= 1).map(Choice::SendToGrid);
+            return n.trim().parse().ok().filter(|&n| n >= 1).map(BindAction::SendToGrid);
         }
-        ACTIONS.iter().find(|(name, _)| *name == action).map(|(name, _)| Choice::Named(name))
+        Action::get(action).map(|a| BindAction::Named(a.name))
     }
 
     /// As written in the file.
     pub fn text(&self) -> String {
         match self {
-            Choice::Named(name) => (*name).to_owned(),
-            Choice::Spawn(command) => format!("spawn:{command}"),
-            Choice::Workspace(n) => format!("workspace:{n}"),
-            Choice::Grid(n) => format!("grid:{n}"),
-            Choice::SendToGrid(n) => format!("send-to-grid:{n}"),
-            Choice::Unbind => "none".to_owned(),
+            BindAction::Named(name) => (*name).to_owned(),
+            BindAction::Spawn(command) => format!("spawn:{command}"),
+            BindAction::Workspace(n) => format!("workspace:{n}"),
+            BindAction::Grid(n) => format!("grid:{n}"),
+            BindAction::SendToGrid(n) => format!("send-to-grid:{n}"),
+            BindAction::Unbind => "none".to_owned(),
         }
     }
 
     pub fn label(&self) -> String {
         match self {
-            Choice::Named(name) => ACTIONS.iter().find(|(n, _)| n == name).map_or(*name, |(_, label)| label).to_owned(),
-            Choice::Spawn(command) => format!("실행: {command}"),
-            Choice::Workspace(n) => format!("워크스페이스 {n}로"),
-            Choice::Grid(n) => format!("격자 {n}로"),
-            Choice::SendToGrid(n) => format!("창을 격자 {n}로 보내기"),
-            Choice::Unbind => "끔".to_owned(),
+            BindAction::Named(name) => Action::get(name).map_or(*name, |a| a.label).to_owned(),
+            BindAction::Spawn(command) => format!("실행: {command}"),
+            BindAction::Workspace(n) => format!("워크스페이스 {n}로"),
+            BindAction::Grid(n) => format!("격자 {n}로"),
+            BindAction::SendToGrid(n) => format!("창을 격자 {n}로 보내기"),
+            BindAction::Unbind => "끔".to_owned(),
         }
     }
 
     pub fn valid(&self) -> bool {
-        !matches!(self, Choice::Spawn(command) if command.is_empty())
+        !matches!(self, BindAction::Spawn(command) if command.is_empty())
     }
 
     fn index(&self) -> usize {
         match self {
-            Choice::Named(name) => ACTIONS.iter().position(|(n, _)| n == name).unwrap_or(0),
-            Choice::Spawn(_) => SPAWN_AT,
-            Choice::Workspace(_) => WORKSPACE_AT,
-            Choice::Grid(_) => GRID_AT,
-            Choice::SendToGrid(_) => SEND_AT,
-            Choice::Unbind => UNBIND_AT,
+            BindAction::Named(name) => ACTIONS.iter().position(|a| a.name == *name).unwrap_or(0),
+            BindAction::Spawn(_) => SPAWN_AT,
+            BindAction::Workspace(_) => WORKSPACE_AT,
+            BindAction::Grid(_) => GRID_AT,
+            BindAction::SendToGrid(_) => SEND_AT,
+            BindAction::Unbind => UNBIND_AT,
         }
     }
 }
 
 pub fn action_label(action: &str) -> String {
-    Choice::parse(action).map_or_else(|| format!("모르는 동작 ({action})"), |c| c.label())
+    BindAction::parse(action).map_or_else(|| format!("모르는 동작 ({action})"), |c| c.label())
 }
 
 /// A key name as bindings write it: letters upper case ("J"), xkb's lower-case names with a
@@ -178,12 +149,10 @@ fn keycap(text: &str) -> gtk::Label {
 }
 
 /// The bindings the compositor uses now, or why they could not be read.
-fn in_effect() -> Result<Vec<(String, String)>, String> {
-    let mut socket = Socket::connect().map_err(|e| e.to_string())?;
-    match socket.send(&Request::Bindings).map_err(|e| e.to_string())? {
-        Ok(Response::Bindings(list)) => Ok(list.into_iter().map(|b| (b.combo, b.action)).collect()),
-        Ok(other) => Err(format!("{other:?}")),
-        Err(err) => Err(err),
+async fn in_effect() -> Result<Vec<(String, String)>, String> {
+    match ipc::ask_async(Request::Bindings).await? {
+        Response::Bindings(list) => Ok(list.into_iter().map(|b| (b.combo, b.action)).collect()),
+        other => Err(ipc::unexpected(other)),
     }
 }
 
@@ -206,16 +175,14 @@ struct Keys {
     effect: adw::PreferencesGroup,
     effect_rows: RefCell<Vec<gtk::Widget>>,
     effect_list: RefCell<Vec<(String, String)>>,
-    reading: Cell<bool>,
+    refreshing: Cell<bool>,
     later: RefCell<Option<glib::SourceId>>,
 }
 
-pub fn page(ui: &Ui, file: &Shared, rows: &mut HashMap<&'static str, adw::ActionRow>) -> adw::PreferencesPage {
+pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
+    let (ui, file) = (ctx.ui, ctx.file);
     let page = adw::PreferencesPage::new();
-    let index = crate::pages::find("keys").expect("a keys page");
-    for group in PAGES[index].groups {
-        page.add(&knobs::group(group, file, rows));
-    }
+    ctx.add_groups(&page);
     let mine = adw::PreferencesGroup::new();
     mine.set_title("내 단축키");
     let add = gtk::Button::new();
@@ -236,7 +203,7 @@ pub fn page(ui: &Ui, file: &Shared, rows: &mut HashMap<&'static str, adw::Action
         effect,
         effect_rows: RefCell::default(),
         effect_list: RefCell::default(),
-        reading: Cell::new(false),
+        refreshing: Cell::new(false),
         later: RefCell::default(),
     });
     {
@@ -244,16 +211,16 @@ pub fn page(ui: &Ui, file: &Shared, rows: &mut HashMap<&'static str, adw::Action
         add.connect_clicked(move |_| this.edit(Origin::New, None));
     }
     {
-        let me = Rc::downgrade(&this);
+        let this = Rc::downgrade(&this);
         file.listen(move |settings| {
-            let Some(this) = me.upgrade() else { return };
-            this.show_mine(settings);
-            this.read_later();
+            let Some(this) = this.upgrade() else { return };
+            this.render_mine(settings);
+            this.refresh_later();
         });
     }
     {
         let this = this.clone();
-        page.connect_map(move |_| this.read());
+        page.connect_map(move |_| this.refresh());
     }
     page
 }
@@ -263,7 +230,7 @@ impl Keys {
         knobs::choice_label("keys.mod", settings.choice("keys.mod")).split(' ').next().unwrap_or("Super")
     }
 
-    fn show_mine(self: &Rc<Self>, settings: &Settings) {
+    fn render_mine(self: &Rc<Self>, settings: &Settings) {
         let mut rows = self.mine_rows.borrow_mut();
         for row in rows.drain(..) {
             self.mine.remove(&row);
@@ -276,19 +243,13 @@ impl Keys {
         for (combo, action) in &settings.bindings {
             let row = adw::ActionRow::new();
             row.set_title(&glib::markup_escape_text(&action_label(action)));
-            if Choice::parse(action) == Some(Choice::Unbind) {
+            if BindAction::parse(action) == Some(BindAction::Unbind) {
                 row.set_subtitle("묶음에 있던 이 키를 쓰지 않는다");
             }
             row.add_suffix(&keycap(combo));
-            let remove = gtk::Button::from_icon_name("user-trash-symbolic");
-            remove.set_valign(gtk::Align::Center);
-            remove.add_css_class("flat");
-            remove.add_css_class("circular");
-            remove.add_css_class("touch");
-            remove.set_tooltip_text(Some("지우기"));
+            let remove = widgets::icon_button("user-trash-symbolic", "지우기");
             row.add_suffix(&remove);
-            row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-            row.set_activatable(true);
+            widgets::navigable(&row);
             {
                 let (this, combo, action) = (self.clone(), combo.clone(), action.clone());
                 row.connect_activated(move |_| this.edit(Origin::Mine(combo.clone()), Some(action.clone())));
@@ -303,35 +264,35 @@ impl Keys {
     }
 
     /// Reads the bindings in effect again once the compositor has taken up the file.
-    fn read_later(self: &Rc<Self>) {
+    fn refresh_later(self: &Rc<Self>) {
         if let Some(id) = self.later.take() {
             id.remove();
         }
-        let me = Rc::downgrade(self);
+        let this = Rc::downgrade(self);
         let id = glib::timeout_add_local_once(Duration::from_millis(1300), move || {
-            if let Some(this) = me.upgrade() {
+            if let Some(this) = this.upgrade() {
                 this.later.replace(None);
                 if this.page.is_mapped() {
-                    this.read();
+                    this.refresh();
                 }
             }
         });
         self.later.replace(Some(id));
     }
 
-    fn read(self: &Rc<Self>) {
-        if self.reading.replace(true) {
+    fn refresh(self: &Rc<Self>) {
+        if self.refreshing.replace(true) {
             return;
         }
         let this = self.clone();
         glib::spawn_future_local(async move {
-            let result = gio::spawn_blocking(in_effect).await.unwrap_or_else(|_| Err("읽다가 멈췄다".to_owned()));
-            this.reading.set(false);
-            this.show_effect(result);
+            let result = in_effect().await;
+            this.refreshing.set(false);
+            this.render_effect(result);
         });
     }
 
-    fn show_effect(self: &Rc<Self>, result: Result<Vec<(String, String)>, String>) {
+    fn render_effect(self: &Rc<Self>, result: Result<Vec<(String, String)>, String>) {
         let mut rows = self.effect_rows.borrow_mut();
         for row in rows.drain(..) {
             self.effect.remove(&row);
@@ -363,8 +324,7 @@ impl Keys {
                 row.add_suffix(&tag);
             }
             row.add_suffix(&keycap(combo));
-            row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-            row.set_activatable(true);
+            widgets::navigable(&row);
             let origin = if own { Origin::Mine(combo.clone()) } else { Origin::Preset(combo.clone()) };
             let (this, action) = (self.clone(), action.clone());
             row.connect_activated(move |_| this.edit(origin.clone(), Some(action.clone())));
@@ -414,8 +374,54 @@ impl Keys {
     }
 
     fn edit(self: &Rc<Self>, origin: Origin, action: Option<String>) {
-        let settings = self.file.settings();
-        let mod_key = settings.choice("keys.mod");
+        let editor = BindingDialog::new(self, origin, action.as_deref());
+        let (this, weak) = (self.clone(), Rc::downgrade(&editor));
+        let old_action = action.unwrap_or_default();
+        editor.dialog.connect_response(None, move |_, response| {
+            let Some(editor) = weak.upgrade() else { return };
+            match response {
+                "save" => {
+                    if let Ok(combo) = check(&editor.combo_row.text(), known_key) {
+                        this.save(&editor.origin, combo, editor.action().text());
+                    }
+                }
+                "remove" => this.remove(&editor.origin, &old_action),
+                _ => {}
+            }
+        });
+        editor.dialog.present(Some(&self.ui.window));
+        // The dialog's handlers hold it weakly; it lives until it is closed.
+        let keep = RefCell::new(Some(editor.clone()));
+        editor.dialog.connect_closed(move |_| drop(keep.take()));
+    }
+}
+
+/// The action bound to `combo` now, when saving would take it over: not when it is the
+/// binding being edited (`editing`, its old keys) or it already does `action`.
+pub fn conflict<'a>(in_effect: &'a [(String, String)], combo: &str, editing: Option<&str>, action: &str) -> Option<&'a str> {
+    in_effect.iter().find(|(c, a)| same_combo(c, combo) && !editing.is_some_and(|o| same_combo(o, c)) && a != action).map(|(_, a)| a.as_str())
+}
+
+/// The dialog that records a key combination and picks what it does.
+struct BindingDialog {
+    keys: Rc<Keys>,
+    origin: Origin,
+    mod_key: &'static str,
+    dialog: adw::AlertDialog,
+    capture: gtk::ToggleButton,
+    shown: gtk::Label,
+    combo_row: adw::EntryRow,
+    action_row: adw::ComboRow,
+    command_row: adw::EntryRow,
+    number_row: adw::SpinRow,
+    status: gtk::Label,
+    /// The modifiers held while recording, before the key comes.
+    partial: RefCell<Option<String>>,
+}
+
+impl BindingDialog {
+    fn new(keys: &Rc<Keys>, origin: Origin, action: Option<&str>) -> Rc<Self> {
+        let settings = keys.file.settings();
         let (heading, remove) = match &origin {
             Origin::New => ("단축키 더하기", None),
             Origin::Mine(_) => ("단축키 바꾸기", Some("지우기")),
@@ -425,7 +431,7 @@ impl Keys {
             Some(heading),
             Some(&format!(
                 "Mod는 {} 키다. 가운데 단추를 누른 뒤 키를 누르거나 조합을 직접 적는다. 지금 쓰는 조합은 subline이 먼저 받으므로 적어서 고른다.",
-                Self::mod_name(&settings)
+                Keys::mod_name(&settings)
             )),
         );
         let body = gtk::Box::new(gtk::Orientation::Vertical, 12);
@@ -445,12 +451,9 @@ impl Keys {
             combo_row.set_text(c);
         }
         list.append(&combo_row);
-        let mut labels: Vec<String> = ACTIONS.iter().map(|(_, l)| (*l).to_owned()).collect();
+        let mut labels: Vec<String> = ACTIONS.iter().map(|a| a.label.to_owned()).collect();
         labels.extend(["명령 실행".to_owned(), "워크스페이스로 가기".to_owned(), "격자로 가기".to_owned(), "창을 격자로 보내기".to_owned(), "끄기 (묶음의 키를 풀기)".to_owned()]);
-        let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
-        let action_row = adw::ComboRow::new();
-        action_row.set_title("동작");
-        action_row.set_model(Some(&gtk::StringList::new(&labels)));
+        let action_row = widgets::combo_row("동작", &labels, None);
         list.append(&action_row);
         let command_row = adw::EntryRow::new();
         command_row.set_title("명령");
@@ -466,11 +469,11 @@ impl Keys {
         body.append(&status);
         dialog.set_extra_child(Some(&body));
 
-        let start = action.as_deref().and_then(Choice::parse).unwrap_or(Choice::Spawn(String::new()));
+        let start = action.and_then(BindAction::parse).unwrap_or(BindAction::Spawn(String::new()));
         action_row.set_selected(start.index() as u32);
         match &start {
-            Choice::Spawn(command) => command_row.set_text(command),
-            Choice::Workspace(n) | Choice::Grid(n) | Choice::SendToGrid(n) => number_row.set_value(*n as f64),
+            BindAction::Spawn(command) => command_row.set_text(command),
+            BindAction::Workspace(n) | BindAction::Grid(n) | BindAction::SendToGrid(n) => number_row.set_value(*n as f64),
             _ => {}
         }
 
@@ -484,154 +487,165 @@ impl Keys {
         dialog.set_default_response(Some("save"));
         dialog.set_close_response("cancel");
 
-        let choice = {
-            let (action_row, command_row, number_row) = (action_row.clone(), command_row.clone(), number_row.clone());
-            move || match action_row.selected() as usize {
-                SPAWN_AT => Choice::Spawn(command_row.text().trim().to_owned()),
-                WORKSPACE_AT => Choice::Workspace(number_row.value() as u32),
-                GRID_AT => Choice::Grid(number_row.value() as u32),
-                SEND_AT => Choice::SendToGrid(number_row.value() as u32),
-                UNBIND_AT => Choice::Unbind,
-                i => Choice::Named(ACTIONS.get(i).map_or(ACTIONS[0].0, |(n, _)| n)),
+        let new = matches!(origin, Origin::New);
+        let this = Rc::new(BindingDialog {
+            keys: keys.clone(),
+            origin,
+            mod_key: settings.choice("keys.mod"),
+            dialog,
+            capture,
+            shown,
+            combo_row,
+            action_row,
+            command_row,
+            number_row,
+            status,
+            partial: RefCell::default(),
+        });
+        this.connect();
+        if new {
+            this.capture.set_active(true);
+        }
+        this.validate();
+        this
+    }
+
+    fn connect(self: &Rc<Self>) {
+        let validate = {
+            let weak = Rc::downgrade(self);
+            move || {
+                if let Some(this) = weak.upgrade() {
+                    this.validate();
+                }
             }
         };
-        let partial: Rc<RefCell<Option<String>>> = Rc::default();
-        let validate: Rc<dyn Fn()> = {
-            let (dialog, capture, shown, combo_row, command_row, number_row, status, partial) =
-                (dialog.clone(), capture.clone(), shown.clone(), combo_row.clone(), command_row.clone(), number_row.clone(), status.clone(), partial.clone());
-            let (this, origin, choice) = (self.clone(), origin.clone(), choice.clone());
-            Rc::new(move || {
-                let picked = choice();
-                command_row.set_visible(matches!(picked, Choice::Spawn(_)));
-                number_row.set_visible(matches!(picked, Choice::Workspace(_) | Choice::Grid(_) | Choice::SendToGrid(_)));
-                let checked = check(&combo_row.text(), known_key);
-                let text = combo_row.text();
-                shown.set_text(&match (capture.is_active(), partial.borrow().as_ref()) {
-                    (true, Some(p)) => format!("{p}…"),
-                    (true, None) => "키를 누른다…".to_owned(),
-                    (false, _) if text.trim().is_empty() => "눌러서 키 받기".to_owned(),
-                    (false, _) => checked.clone().unwrap_or_else(|_| text.trim().to_owned()),
-                });
-                let (message, bad) = match &checked {
-                    Err(why) => ((*why).to_owned(), !text.trim().is_empty()),
-                    Ok(_) if !picked.valid() => ("실행할 명령을 적는다".to_owned(), false),
-                    Ok(combo) => {
-                        let old = match &origin {
-                            Origin::Mine(c) | Origin::Preset(c) => Some(c.as_str()),
-                            Origin::New => None,
-                        };
-                        let taken = this
-                            .effect_list
-                            .borrow()
-                            .iter()
-                            .find(|(c, a)| same_combo(c, combo) && !old.is_some_and(|o| same_combo(o, c)) && *a != picked.text())
-                            .map(|(_, a)| action_label(a));
-                        match taken {
-                            Some(other) => (format!("{combo}는 지금 ‘{other}’에 쓰인다. 저장하면 바뀐다."), true),
-                            None => (String::new(), false),
-                        }
-                    }
-                };
-                status.set_text(&message);
-                status.set_visible(!message.is_empty());
-                if bad {
-                    status.remove_css_class("dim-label");
-                    status.add_css_class("warning");
-                } else {
-                    status.remove_css_class("warning");
-                    status.add_css_class("dim-label");
+        {
+            let validate = validate.clone();
+            self.action_row.connect_selected_notify(move |_| validate());
+        }
+        {
+            let validate = validate.clone();
+            self.command_row.connect_changed(move |_| validate());
+        }
+        {
+            let validate = validate.clone();
+            self.number_row.connect_value_notify(move |_| validate());
+        }
+        {
+            let validate = validate.clone();
+            self.combo_row.connect_changed(move |_| validate());
+        }
+        {
+            let weak = Rc::downgrade(self);
+            self.capture.connect_active_notify(move |_| {
+                if let Some(this) = weak.upgrade() {
+                    this.partial.replace(None);
+                    this.validate();
                 }
-                dialog.set_response_enabled("save", checked.is_ok() && picked.valid());
-            })
-        };
-        {
-            let validate = validate.clone();
-            action_row.connect_selected_notify(move |_| validate());
-        }
-        {
-            let validate = validate.clone();
-            command_row.connect_changed(move |_| validate());
-        }
-        {
-            let validate = validate.clone();
-            number_row.connect_value_notify(move |_| validate());
-        }
-        {
-            let validate = validate.clone();
-            combo_row.connect_changed(move |_| validate());
-        }
-        {
-            let (validate, partial) = (validate.clone(), partial.clone());
-            capture.connect_active_notify(move |_| {
-                partial.replace(None);
-                validate();
             });
         }
         {
-            let capture = capture.clone();
+            let capture = self.capture.clone();
             let focus = gtk::EventControllerFocus::new();
             focus.connect_enter(move |_| capture.set_active(false));
-            combo_row.add_controller(focus);
+            self.combo_row.add_controller(focus);
         }
         let keys = gtk::EventControllerKey::new();
         keys.set_propagation_phase(gtk::PropagationPhase::Capture);
-        {
-            let (capture, combo_row, command_row, validate, partial) =
-                (capture.clone(), combo_row.clone(), command_row.clone(), validate.clone(), partial.clone());
-            let mod_key = mod_key.to_owned();
-            keys.connect_key_pressed(move |ctl, keyval, keycode, state| {
-                if !capture.is_active() {
-                    return glib::Propagation::Proceed;
-                }
-                let name = keyval.name().map(|n| n.to_string()).unwrap_or_default();
-                let logo = state.contains(gdk::ModifierType::SUPER_MASK) || name.starts_with("Super");
-                let alt = state.contains(gdk::ModifierType::ALT_MASK) || name.starts_with("Alt");
-                let ctrl = state.contains(gdk::ModifierType::CONTROL_MASK) || name.starts_with("Control");
-                let shift = state.contains(gdk::ModifierType::SHIFT_MASK) || name.starts_with("Shift");
-                if MODIFIER_KEYS.contains(&name.as_str()) {
-                    let held = captured(&mod_key, logo, alt, ctrl, shift, "").text();
-                    partial.replace((!held.is_empty()).then_some(held));
-                    validate();
-                    return glib::Propagation::Stop;
-                }
-                if keyval == gdk::Key::Escape && !(logo || alt || ctrl || shift) {
-                    capture.set_active(false);
-                    return glib::Propagation::Stop;
-                }
-                let layout = ctl.current_event().and_then(|e| e.downcast::<gdk::KeyEvent>().ok()).map_or(0, |e| e.layout());
-                let base = ctl
-                    .widget()
-                    .and_then(|w| w.display().translate_key(keycode, gdk::ModifierType::empty(), layout as i32))
-                    .map_or(keyval, |(k, ..)| k)
-                    .to_lower();
-                let key = base.name().map(|n| n.to_string()).unwrap_or(name);
-                let combo = captured(&mod_key, logo, alt, ctrl, shift, &key);
-                combo_row.set_text(&combo.text());
-                capture.set_active(false);
-                if command_row.is_visible() && command_row.text().is_empty() {
-                    command_row.grab_focus();
-                }
-                glib::Propagation::Stop
-            });
-        }
-        dialog.add_controller(keys);
-        if matches!(origin, Origin::New) {
-            capture.set_active(true);
-        }
-        validate();
+        let weak = Rc::downgrade(self);
+        keys.connect_key_pressed(move |ctl, keyval, keycode, state| match weak.upgrade() {
+            Some(this) => this.record(ctl, keyval, keycode, state),
+            None => glib::Propagation::Proceed,
+        });
+        self.dialog.add_controller(keys);
+    }
 
-        let this = self.clone();
-        let old_action = action.unwrap_or_default();
-        dialog.connect_response(None, move |_, response| match response {
-            "save" => {
-                if let Ok(combo) = check(&combo_row.text(), known_key) {
-                    this.save(&origin, combo, choice().text());
+    /// What the rows pick.
+    fn action(&self) -> BindAction {
+        match self.action_row.selected() as usize {
+            SPAWN_AT => BindAction::Spawn(self.command_row.text().trim().to_owned()),
+            WORKSPACE_AT => BindAction::Workspace(self.number_row.value() as u32),
+            GRID_AT => BindAction::Grid(self.number_row.value() as u32),
+            SEND_AT => BindAction::SendToGrid(self.number_row.value() as u32),
+            UNBIND_AT => BindAction::Unbind,
+            i => BindAction::Named(ACTIONS.get(i).unwrap_or(&ACTIONS[0]).name),
+        }
+    }
+
+    fn validate(&self) {
+        let picked = self.action();
+        self.command_row.set_visible(matches!(picked, BindAction::Spawn(_)));
+        self.number_row.set_visible(matches!(picked, BindAction::Workspace(_) | BindAction::Grid(_) | BindAction::SendToGrid(_)));
+        let checked = check(&self.combo_row.text(), known_key);
+        let text = self.combo_row.text();
+        self.shown.set_text(&match (self.capture.is_active(), self.partial.borrow().as_ref()) {
+            (true, Some(p)) => format!("{p}…"),
+            (true, None) => "키를 누른다…".to_owned(),
+            (false, _) if text.trim().is_empty() => "눌러서 키 받기".to_owned(),
+            (false, _) => checked.clone().unwrap_or_else(|_| text.trim().to_owned()),
+        });
+        let (message, bad) = match &checked {
+            Err(why) => ((*why).to_owned(), !text.trim().is_empty()),
+            Ok(_) if !picked.valid() => ("실행할 명령을 적는다".to_owned(), false),
+            Ok(combo) => {
+                let editing = match &self.origin {
+                    Origin::Mine(c) | Origin::Preset(c) => Some(c.as_str()),
+                    Origin::New => None,
+                };
+                let in_effect = self.keys.effect_list.borrow();
+                match conflict(&in_effect, combo, editing, &picked.text()) {
+                    Some(other) => (format!("{combo}는 지금 ‘{}’에 쓰인다. 저장하면 바뀐다.", action_label(other)), true),
+                    None => (String::new(), false),
                 }
             }
-            "remove" => this.remove(&origin, &old_action),
-            _ => {}
-        });
-        dialog.present(Some(&self.ui.window));
+        };
+        self.status.set_text(&message);
+        self.status.set_visible(!message.is_empty());
+        if bad {
+            self.status.remove_css_class("dim-label");
+            self.status.add_css_class("warning");
+        } else {
+            self.status.remove_css_class("warning");
+            self.status.add_css_class("dim-label");
+        }
+        self.dialog.set_response_enabled("save", checked.is_ok() && picked.valid());
+    }
+
+    /// A key pressed while recording: modifiers show as they are held, the first other key
+    /// makes the combination.
+    fn record(&self, ctl: &gtk::EventControllerKey, keyval: gdk::Key, keycode: u32, state: gdk::ModifierType) -> glib::Propagation {
+        if !self.capture.is_active() {
+            return glib::Propagation::Proceed;
+        }
+        let name = keyval.name().map(|n| n.to_string()).unwrap_or_default();
+        let logo = state.contains(gdk::ModifierType::SUPER_MASK) || name.starts_with("Super");
+        let alt = state.contains(gdk::ModifierType::ALT_MASK) || name.starts_with("Alt");
+        let ctrl = state.contains(gdk::ModifierType::CONTROL_MASK) || name.starts_with("Control");
+        let shift = state.contains(gdk::ModifierType::SHIFT_MASK) || name.starts_with("Shift");
+        if MODIFIER_KEYS.contains(&name.as_str()) {
+            let held = captured(self.mod_key, logo, alt, ctrl, shift, "").text();
+            self.partial.replace((!held.is_empty()).then_some(held));
+            self.validate();
+            return glib::Propagation::Stop;
+        }
+        if keyval == gdk::Key::Escape && !(logo || alt || ctrl || shift) {
+            self.capture.set_active(false);
+            return glib::Propagation::Stop;
+        }
+        let layout = ctl.current_event().and_then(|e| e.downcast::<gdk::KeyEvent>().ok()).map_or(0, |e| e.layout());
+        let base = ctl
+            .widget()
+            .and_then(|w| w.display().translate_key(keycode, gdk::ModifierType::empty(), layout as i32))
+            .map_or(keyval, |(k, ..)| k)
+            .to_lower();
+        let key = base.name().map(|n| n.to_string()).unwrap_or(name);
+        let combo = captured(self.mod_key, logo, alt, ctrl, shift, &key);
+        self.combo_row.set_text(&combo.text());
+        self.capture.set_active(false);
+        if self.command_row.is_visible() && self.command_row.text().is_empty() {
+            self.command_row.grab_focus();
+        }
+        glib::Propagation::Stop
     }
 }
 
@@ -639,32 +653,87 @@ impl Keys {
 mod tests {
     use super::*;
 
+    /// Every action the compositor takes. A new one fails to compile in `listed` until it is
+    /// added there and here.
+    const EVERY: [subline_ipc::Action; 25] = {
+        use subline_ipc::Action::*;
+        [
+            FocusColumnLeft,
+            FocusColumnRight,
+            FocusWorkspaceUp,
+            FocusWorkspaceDown,
+            FocusDefaultWorkspace,
+            CycleColumnWidth,
+            WidenColumn,
+            NarrowColumn,
+            CloseWindow,
+            ToggleDock,
+            Home,
+            Overview,
+            ControlCenter,
+            ToggleKeyboard,
+            MoveColumnLeft,
+            MoveColumnRight,
+            MoveColumnToWorkspaceUp,
+            MoveColumnToWorkspaceDown,
+            Notifications,
+            Screenshot,
+            MaximizeTile,
+            MoveWindowToDisplayLeft,
+            MoveWindowToDisplayRight,
+            MoveWindowToDisplayUp,
+            MoveWindowToDisplayDown,
+        ]
+    };
+
+    fn listed(action: subline_ipc::Action) -> bool {
+        use subline_ipc::Action::*;
+        match action {
+            FocusColumnLeft | FocusColumnRight | FocusWorkspaceUp | FocusWorkspaceDown | FocusDefaultWorkspace | CycleColumnWidth | WidenColumn | NarrowColumn
+            | CloseWindow | ToggleDock | Home | Overview | ControlCenter | ToggleKeyboard | MoveColumnLeft | MoveColumnRight | MoveColumnToWorkspaceUp
+            | MoveColumnToWorkspaceDown | Notifications | Screenshot | MaximizeTile | MoveWindowToDisplayLeft | MoveWindowToDisplayRight
+            | MoveWindowToDisplayUp | MoveWindowToDisplayDown => EVERY.contains(&action),
+        }
+    }
+
     #[test]
-    fn every_action_is_one_the_compositor_knows() {
-        for (name, _) in ACTIONS {
-            let parsed: Result<subline_ipc::Action, _> = serde_json::from_value(serde_json::Value::String((*name).to_owned()));
-            assert!(parsed.is_ok(), "{name}");
+    fn the_action_table_is_the_compositors() {
+        for a in ACTIONS {
+            let parsed: Result<subline_ipc::Action, _> = serde_json::from_value(serde_json::Value::String(a.name.to_owned()));
+            assert!(parsed.is_ok_and(listed), "{} is no action of the compositor's", a.name);
         }
-        for name in ["focus-column-left", "notifications", "toggle-keyboard"] {
-            assert!(ACTIONS.iter().any(|(n, _)| *n == name));
+        for action in EVERY {
+            let name = serde_json::to_value(action).unwrap();
+            assert!(ACTIONS.iter().any(|a| name == a.name), "{name} has no row in the action table");
         }
+        assert_eq!(action_label("screenshot"), "스크린샷 찍기");
     }
 
     #[test]
     fn actions_read_and_write() {
         for text in ["close-window", "spawn:foot -e htop", "workspace:3", "grid:2", "send-to-grid:3", "none"] {
-            assert_eq!(Choice::parse(text).unwrap().text(), text);
+            assert_eq!(BindAction::parse(text).unwrap().text(), text);
         }
-        assert_eq!(Choice::parse("workspace:0"), None);
-        assert_eq!(Choice::parse("fly"), None);
+        assert_eq!(BindAction::parse("workspace:0"), None);
+        assert_eq!(BindAction::parse("fly"), None);
         assert_eq!(action_label("spawn:foot"), "실행: foot");
         assert_eq!(action_label("workspace:2"), "워크스페이스 2로");
         assert_eq!(action_label("fly"), "모르는 동작 (fly)");
-        assert!(!Choice::Spawn(String::new()).valid());
-        for (i, (name, _)) in ACTIONS.iter().enumerate() {
-            assert_eq!(Choice::Named(name).index(), i);
+        assert!(!BindAction::Spawn(String::new()).valid());
+        for (i, a) in ACTIONS.iter().enumerate() {
+            assert_eq!(BindAction::Named(a.name).index(), i);
         }
-        assert_eq!(Choice::Unbind.index(), UNBIND_AT);
+        assert_eq!(BindAction::Unbind.index(), UNBIND_AT);
+    }
+
+    #[test]
+    fn conflicts() {
+        let in_effect: Vec<(String, String)> = [("Mod+J", "focus-column-left"), ("Mod+Shift+Q", "close-window")].iter().map(|(c, a)| (c.to_string(), a.to_string())).collect();
+        assert_eq!(conflict(&in_effect, "Mod+J", None, "home"), Some("focus-column-left"));
+        assert_eq!(conflict(&in_effect, "mod+j", None, "home"), Some("focus-column-left"), "compared by keys");
+        assert_eq!(conflict(&in_effect, "Mod+J", Some("Mod+J"), "home"), None, "the binding being edited");
+        assert_eq!(conflict(&in_effect, "Mod+J", Some("Mod+K"), "focus-column-left"), None, "already does it");
+        assert_eq!(conflict(&in_effect, "Mod+K", None, "home"), None);
     }
 
     #[test]

@@ -14,8 +14,11 @@ use gtk::glib;
 use zbus::{Connection, fdo::ManagedObjects, zvariant::OwnedObjectPath};
 
 use crate::{
-    bus::{self, Kick, Props},
-    ui::{Rows, Ui},
+    bus::{self, Props},
+    pages::PageCtx,
+    system::{self, System, SystemPage},
+    ui::Rows,
+    widgets,
 };
 
 const BLUEZ: &str = "org.bluez";
@@ -191,9 +194,7 @@ impl Agent {
 }
 
 struct Page {
-    ui: Ui,
-    bus: Connection,
-    page: adw::PreferencesPage,
+    sys: System,
     power: adw::SwitchRow,
     mine: Rows,
     others: Rows,
@@ -204,19 +205,14 @@ struct Page {
     discovering: Cell<bool>,
     /// The agent's open dialog and the device it is about.
     prompt: RefCell<Option<(String, adw::AlertDialog)>>,
-    kick: RefCell<Option<Kick>>,
 }
 
-pub fn page(ui: &Ui) -> adw::PreferencesPage {
-    let page = adw::PreferencesPage::new();
-    let Some(bus) = ui.bus.clone() else {
-        let group = adw::PreferencesGroup::new();
-        let row = adw::ActionRow::new();
-        row.set_title("시스템 버스에 닿지 못했다");
-        group.add(&row);
-        page.add(&group);
-        return page;
-    };
+pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
+    system::page(ctx.ui, build)
+}
+
+fn build(sys: System) -> Rc<Page> {
+    let page = sys.page.clone();
     let top = adw::PreferencesGroup::new();
     let power = adw::SwitchRow::new();
     power.set_title("블루투스");
@@ -231,9 +227,7 @@ pub fn page(ui: &Ui) -> adw::PreferencesPage {
     page.add(&others.group);
 
     let this = Rc::new(Page {
-        ui: ui.clone(),
-        bus: bus.clone(),
-        page: page.clone(),
+        sys,
         power,
         mine,
         others,
@@ -243,26 +237,43 @@ pub fn page(ui: &Ui) -> adw::PreferencesPage {
         busy: RefCell::default(),
         discovering: Cell::new(false),
         prompt: RefCell::default(),
-        kick: RefCell::default(),
     });
     {
-        let me = this.clone();
-        this.power.connect_active_notify(move |row| me.set_powered(row.is_active()));
+        let weak = Rc::downgrade(&this);
+        this.power.connect_active_notify(move |row| {
+            if let Some(this) = weak.upgrade() {
+                this.set_powered(row.is_active());
+            }
+        });
     }
     {
-        let this = this.clone();
-        page.connect_unmap(move |_| this.sync_discovery());
+        let weak = Rc::downgrade(&this);
+        page.connect_unmap(move |_| {
+            if let Some(this) = weak.upgrade() {
+                this.sync_discovery();
+            }
+        });
     }
-    let kick = {
-        let this = this.clone();
-        bus::watch(&bus, BLUEZ, &page, Duration::from_millis(400), move || {
-            let this = this.clone();
-            async move { this.refresh().await }
-        })
-    };
-    this.kick.replace(Some(kick));
-    glib::spawn_future_local(this.agent());
-    page
+    glib::spawn_future_local(this.clone().agent());
+    this
+}
+
+impl SystemPage for Page {
+    const SENDERS: &'static [&'static str] = &[BLUEZ];
+    const DELAY: Duration = Duration::from_millis(400);
+
+    fn system(&self) -> &System {
+        &self.sys
+    }
+
+    async fn refresh(self: Rc<Self>) {
+        let objects: ManagedObjects = match bus::proxy(&self.sys.bus, BLUEZ, "/", "org.freedesktop.DBus.ObjectManager").await {
+            Ok(p) => p.call("GetManagedObjects", &()).await.unwrap_or_default(),
+            Err(_) => ManagedObjects::default(),
+        };
+        let (adapter, devices) = read(&objects);
+        self.render(adapter, devices);
+    }
 }
 
 /// Stops our discovery and drops the agent before the app goes, in case the bus connection
@@ -281,18 +292,7 @@ pub async fn shutdown(bus: &Connection) {
 }
 
 impl Page {
-    fn kick(&self) {
-        if let Some(k) = &*self.kick.borrow() {
-            k.kick();
-        }
-    }
-
-    async fn refresh(self: &Rc<Self>) {
-        let objects: ManagedObjects = match bus::proxy(&self.bus, BLUEZ, "/", "org.freedesktop.DBus.ObjectManager").await {
-            Ok(p) => p.call("GetManagedObjects", &()).await.unwrap_or_default(),
-            Err(_) => ManagedObjects::default(),
-        };
-        let (adapter, devices) = read(&objects);
+    fn render(self: &Rc<Self>, adapter: Option<Adapter>, devices: Vec<Device>) {
         let powered = adapter.as_ref().is_some_and(|a| a.powered);
         self.adapter.replace(adapter.clone());
         self.power.set_sensitive(adapter.is_some());
@@ -312,11 +312,11 @@ impl Page {
             self.close_prompt(&device);
         }
         self.devices.replace(devices.into_iter().map(|d| (d.path.clone(), d)).collect());
-        self.show(&mine, &others);
+        self.render_rows(&mine, &others);
         self.sync_discovery();
     }
 
-    fn show(self: &Rc<Self>, mine: &[String], others: &[String]) {
+    fn render_rows(self: &Rc<Self>, mine: &[String], others: &[String]) {
         let make = |key: &str, forget: bool| {
             let row = adw::ActionRow::new();
             row.set_use_markup(false);
@@ -325,11 +325,7 @@ impl Page {
             row.add_prefix(&gtk::Image::from_icon_name(&icon));
             let key = key.to_owned();
             if forget {
-                let button = gtk::Button::from_icon_name("user-trash-symbolic");
-                button.set_valign(gtk::Align::Center);
-                button.set_size_request(48, 48);
-                button.add_css_class("flat");
-                button.set_tooltip_text(Some("지우기"));
+                let button = widgets::icon_button("user-trash-symbolic", "지우기");
                 let (this, key) = (self.clone(), key.clone());
                 button.connect_clicked(move |_| this.forget(&key));
                 row.add_suffix(&button);
@@ -358,7 +354,7 @@ impl Page {
     /// connection, which discovery slows down.
     fn sync_discovery(self: &Rc<Self>) {
         let adapter = self.adapter.borrow().clone();
-        let want = self.page.is_mapped() && adapter.as_ref().is_some_and(|a| a.powered) && self.busy.borrow().is_empty();
+        let want = self.sys.page.is_mapped() && adapter.as_ref().is_some_and(|a| a.powered) && self.busy.borrow().is_empty();
         self.searching.set_spinning(want);
         if want == self.discovering.get() {
             return;
@@ -367,7 +363,7 @@ impl Page {
         self.discovering.set(want);
         let this = self.clone();
         glib::spawn_future_local(async move {
-            let Ok(p) = bus::proxy(&this.bus, BLUEZ, &adapter.path, ADAPTER).await else { return };
+            let Ok(p) = bus::proxy(&this.sys.bus, BLUEZ, &adapter.path, ADAPTER).await else { return };
             if want {
                 DISCOVERED_ON.replace(Some(adapter.path.clone()));
                 if let Err(err) = p.call_method("StartDiscovery", &()).await {
@@ -387,10 +383,10 @@ impl Page {
         }
         let this = self.clone();
         glib::spawn_future_local(async move {
-            if let Err(err) = bus::set(&this.bus, BLUEZ, &adapter.path, ADAPTER, "Powered", on).await {
-                this.ui.toast(&format!("블루투스를 {} 못했다: {}", if on { "켜지" } else { "끄지" }, bus::error_name(&err)));
+            if let Err(err) = bus::set(&this.sys.bus, BLUEZ, &adapter.path, ADAPTER, "Powered", on).await {
+                this.sys.ui.report(if on { "블루투스를 켜지 못했다" } else { "블루투스를 끄지 못했다" }, bus::error_name(&err));
             }
-            this.kick();
+            this.sys.kick();
         });
     }
 
@@ -405,21 +401,21 @@ impl Page {
             return;
         }
         self.sync_discovery();
-        self.kick();
+        self.sys.kick();
         let this = self.clone();
         glib::spawn_future_local(async move {
             let result = this.connect(&device).await;
             this.close_prompt(&device.path);
             this.busy.borrow_mut().remove(&device.path);
             if let Err((what, err)) = result {
-                this.ui.toast(&format!("{}: {what} ({})", device.alias, failure(&err)));
+                this.sys.ui.toast(&format!("{}: {what} ({})", device.alias, failure(&err)));
             }
-            this.kick();
+            this.sys.kick();
         });
     }
 
     async fn connect(&self, device: &Device) -> Result<(), (&'static str, zbus::Error)> {
-        let p = bus::proxy(&self.bus, BLUEZ, &device.path, DEVICE).await.map_err(|e| ("연결하지 못했다", e))?;
+        let p = bus::proxy(&self.sys.bus, BLUEZ, &device.path, DEVICE).await.map_err(|e| ("연결하지 못했다", e))?;
         if device.paired {
             let method = if device.connected { "Disconnect" } else { "Connect" };
             return p.call_method(method, &()).await.map(|_| ()).map_err(|e| (if device.connected { "끊지 못했다" } else { "연결하지 못했다" }, e));
@@ -429,7 +425,9 @@ impl Page {
             _ => {}
         }
         self.close_prompt(&device.path);
-        let _ = bus::set(&self.bus, BLUEZ, &device.path, DEVICE, "Trusted", true).await;
+        if let Err(err) = bus::set(&self.sys.bus, BLUEZ, &device.path, DEVICE, "Trusted", true).await {
+            self.sys.ui.report(&format!("{}: 믿는 기기로 두지 못했다", device.alias), bus::error_name(&err));
+        }
         p.call_method("Connect", &()).await.map(|_| ()).map_err(|e| ("짝은 맺었지만 연결하지 못했다", e))
     }
 
@@ -438,18 +436,18 @@ impl Page {
         let (this, path) = (self.clone(), path.to_owned());
         glib::spawn_future_local(async move {
             let name = this.name(&path);
-            if !this.ui.confirm(&format!("{name} 지우기"), "짝이 풀린다. 다시 쓰려면 짝을 다시 맺어야 한다.", "지우기").await {
+            if !this.sys.ui.confirm(&format!("{name} 지우기"), "짝이 풀린다. 다시 쓰려면 짝을 다시 맺어야 한다.", "지우기").await {
                 return;
             }
             let Ok(device) = OwnedObjectPath::try_from(path.as_str()) else { return };
-            let result = match bus::proxy(&this.bus, BLUEZ, &adapter.path, ADAPTER).await {
+            let result = match bus::proxy(&this.sys.bus, BLUEZ, &adapter.path, ADAPTER).await {
                 Ok(p) => p.call_method("RemoveDevice", &(device,)).await.map(|_| ()),
                 Err(e) => Err(e),
             };
             if let Err(err) = result {
-                this.ui.toast(&format!("{name}: 지우지 못했다 ({})", bus::error_name(&err)));
+                this.sys.ui.toast(&format!("{name}: 지우지 못했다 ({})", bus::error_name(&err)));
             }
-            this.kick();
+            this.sys.kick();
         });
     }
 
@@ -474,11 +472,11 @@ impl Page {
     /// Serves the agent and makes it BlueZ's default, unless SUBLINE_SETTINGS_NO_AGENT is set
     /// (tests that must not take pairing over from the session's agent).
     async fn register(&self, asks: async_channel::Sender<Ask>) -> zbus::Result<()> {
-        self.bus.object_server().at(AGENT_PATH, Agent { asks }).await?;
+        self.sys.bus.object_server().at(AGENT_PATH, Agent { asks }).await?;
         if std::env::var_os("SUBLINE_SETTINGS_NO_AGENT").is_some() {
             return Ok(());
         }
-        let manager = bus::proxy(&self.bus, BLUEZ, "/org/bluez", "org.bluez.AgentManager1").await?;
+        let manager = bus::proxy(&self.sys.bus, BLUEZ, "/org/bluez", "org.bluez.AgentManager1").await?;
         let path = OwnedObjectPath::try_from(AGENT_PATH).unwrap();
         manager.call_method("RegisterAgent", &(&path, "KeyboardDisplay")).await?;
         AGENT.set(true);
@@ -518,13 +516,13 @@ impl Page {
                     let this = this.clone();
                     let path = path.clone();
                     glib::spawn_future_local(async move {
-                        if let Ok(p) = bus::proxy(&this.bus, BLUEZ, &path, DEVICE).await {
+                        if let Ok(p) = bus::proxy(&this.sys.bus, BLUEZ, &path, DEVICE).await {
                             let _ = p.call_method("CancelPairing", &()).await;
                         }
                     });
                 }
             });
-            self.ui.present(&dialog);
+            self.sys.ui.present(&dialog);
             return;
         }
         match ask {
@@ -540,21 +538,21 @@ impl Page {
                 dialog.connect_response(None, move |_, r| {
                     let _ = reply.try_send(r == "yes");
                 });
-                self.ui.present(&dialog);
+                self.sys.ui.present(&dialog);
             }
             Ask::Passkey { reply, .. } => {
                 let (dialog, entry) = self.entry_dialog(&device, &format!("{name}에 보이는 숫자를 입력한다."), gtk::InputPurpose::Digits, |t| t.len() <= 6 && t.parse::<u32>().is_ok());
                 dialog.connect_response(None, move |_, r| {
                     let _ = reply.try_send(if r == "ok" { entry.text().parse().ok() } else { None });
                 });
-                self.ui.present(&dialog);
+                self.sys.ui.present(&dialog);
             }
             Ask::PinCode { reply, .. } => {
                 let (dialog, entry) = self.entry_dialog(&device, &format!("{name}의 PIN을 입력한다."), gtk::InputPurpose::FreeForm, |t| (1..=16).contains(&t.len()));
                 dialog.connect_response(None, move |_, r| {
                     let _ = reply.try_send((r == "ok").then(|| entry.text().to_string()));
                 });
-                self.ui.present(&dialog);
+                self.sys.ui.present(&dialog);
             }
             Ask::Display { .. } | Ask::Cancel => {}
         }
@@ -565,7 +563,7 @@ impl Page {
         if let Some((_, old)) = self.prompt.take() {
             old.close();
         }
-        let dialog = self.ui.dialog("블루투스 연결", "");
+        let dialog = self.sys.ui.dialog("블루투스 연결", "");
         dialog.set_body_use_markup(true);
         dialog.set_body(body);
         self.prompt.replace(Some((device.to_owned(), dialog.clone())));

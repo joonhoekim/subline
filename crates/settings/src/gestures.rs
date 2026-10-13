@@ -1,12 +1,10 @@
 //! The gesture page: what each three- and four-finger gesture does, a list of actions per row,
 //! with a button per group that puts its gestures back to their defaults, then the tuning knobs.
 
-use std::collections::HashMap;
-
 use adw::prelude::*;
 use subline_config::{Knob, Value};
 
-use crate::{file::Shared, knobs, pages::PAGES, ui::Ui};
+use crate::{file::Shared, pages::PageCtx, ui::Ui};
 
 const ABOUT: &str = "창·워크스페이스 이동과 오버뷰는 손가락을 따라 움직이고, 그 밖의 동작은 손을 뗄 때 한 번 한다. \
 오버뷰에 묶인 제스처의 반대 방향은 오버뷰 안에서 오버뷰를 나간다. \
@@ -45,17 +43,16 @@ fn reset_button(ui: &Ui, file: &Shared, title: &'static str, keys: &'static [&'s
     button
 }
 
-pub fn page(ui: &Ui, file: &Shared, rows: &mut HashMap<&'static str, adw::ActionRow>) -> adw::PreferencesPage {
+pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     let page = adw::PreferencesPage::new();
-    let index = crate::pages::find("gesture").expect("a gesture page");
     let mut first = true;
-    for group in PAGES[index].groups {
-        let g = knobs::group(group, file, rows);
+    for group in ctx.page.groups {
+        let g = ctx.group(group);
         if group.keys.iter().all(|k| k.starts_with("gestures.")) {
             if std::mem::take(&mut first) {
                 g.set_description(Some(ABOUT));
             }
-            g.set_header_suffix(Some(&reset_button(ui, file, group.title, group.keys)));
+            g.set_header_suffix(Some(&reset_button(ctx.ui, ctx.file, group.title, group.keys)));
         }
         page.add(&g);
     }

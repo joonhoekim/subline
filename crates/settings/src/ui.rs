@@ -19,6 +19,12 @@ impl Ui {
         toast
     }
 
+    /// Tells of a failure on stderr and in a toast: "{what}: {err}".
+    pub fn report(&self, what: &str, err: impl std::fmt::Display) {
+        eprintln!("subline-settings: {what}: {err}");
+        self.toast(&format!("{what}: {err}"));
+    }
+
     /// A toast with a button that takes back what it reports.
     pub fn toast_undo(&self, text: &str, undo: impl Fn() + 'static) {
         let toast = adw::Toast::new(text);

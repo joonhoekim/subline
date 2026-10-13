@@ -1,33 +1,47 @@
 //! The app's pages in sidebar order: which knobs each shows, under which group titles, and
 //! what else it holds.
 
+use std::collections::HashMap;
+
+use adw::prelude::*;
+
+use crate::{
+    about, apps, bluetooth, datetime, display_page, displays, file::Shared, gestures, keys,
+    knobs, locale, power, sound, ui::Ui, users, wifi, workspaces,
+};
+
 #[derive(Debug)]
 pub struct Group {
     pub title: &'static str,
     pub keys: &'static [&'static str],
 }
 
-/// What a page holds after its knob groups.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Extra {
-    None,
-    Display,
-    Displays,
-    Gestures,
-    Keys,
-    Workspaces,
-    Wifi,
-    Bluetooth,
-    Sound,
-    Power,
-    DateTime,
-    Users,
-    Locale,
-    Apps,
-    About,
+/// What a page is built with.
+pub struct PageCtx<'a> {
+    pub ui: &'a Ui,
+    pub file: &'a Shared,
+    pub page: &'static Page,
+    /// Every knob row by key, for search to find.
+    pub rows: &'a mut HashMap<&'static str, adw::ActionRow>,
 }
 
-#[derive(Debug)]
+impl PageCtx<'_> {
+    /// A group of the page's knob rows.
+    pub fn group(&mut self, group: &Group) -> adw::PreferencesGroup {
+        knobs::group(group, self.file, self.rows)
+    }
+
+    /// Adds every knob group of the page.
+    pub fn add_groups(&mut self, to: &adw::PreferencesPage) {
+        for group in self.page.groups {
+            to.add(&self.group(group));
+        }
+    }
+}
+
+/// Builds a page's content: its knob groups and whatever else it holds.
+pub type Build = fn(&mut PageCtx) -> adw::PreferencesPage;
+
 pub struct Page {
     /// For `--page` and the remembered page.
     pub id: &'static str,
@@ -36,7 +50,7 @@ pub struct Page {
     /// More words a search finds the page by.
     pub words: &'static str,
     pub groups: &'static [Group],
-    pub extra: Extra,
+    pub build: Build,
 }
 
 pub static PAGES: &[Page] = &[
@@ -73,7 +87,7 @@ pub static PAGES: &[Page] = &[
             Group { title: "키보드 엣지", keys: &["gesture.keyboard_edge_from", "gesture.keyboard_mm"] },
             Group { title: "움직임", keys: &["gesture.spring_omega"] },
         ],
-        extra: Extra::Gestures,
+        build: gestures::page,
     },
     Page {
         id: "display",
@@ -90,7 +104,7 @@ pub static PAGES: &[Page] = &[
             Group { title: "모양", keys: &["appearance.accent", "appearance.accent_color", "appearance.sync_apps", "dock.backdrop"] },
             Group { title: "포커스 강조", keys: &["focus.highlight", "focus.border", "focus.border_color", "focus.border_custom", "focus.dim", "focus.dim_strength"] },
         ],
-        extra: Extra::Display,
+        build: display_page::page,
     },
     Page {
         id: "displays",
@@ -98,7 +112,7 @@ pub static PAGES: &[Page] = &[
         icon: "preferences-desktop-display-symbolic",
         words: "모니터 외부 화면 해상도 주사율 배율 회전 배치 켜기 끄기 HDMI DP USB-C 확장",
         groups: &[],
-        extra: Extra::Displays,
+        build: displays::page,
     },
     Page {
         id: "haptics",
@@ -106,7 +120,7 @@ pub static PAGES: &[Page] = &[
         icon: "phone-symbolic",
         words: "햅틱 진동",
         groups: &[Group { title: "", keys: &["haptics.enabled", "haptics.keys"] }],
-        extra: Extra::None,
+        build: knobs::page,
     },
     Page {
         id: "keyboard",
@@ -118,7 +132,7 @@ pub static PAGES: &[Page] = &[
             Group { title: "키 반복", keys: &["keyboard.repeat_delay_ms", "keyboard.repeat_rate"] },
             Group { title: "마우스·터치패드", keys: &["pointer.speed", "pointer.natural_scroll", "touchpad.tap"] },
         ],
-        extra: Extra::None,
+        build: knobs::page,
     },
     Page {
         id: "keys",
@@ -126,7 +140,7 @@ pub static PAGES: &[Page] = &[
         icon: "preferences-desktop-keyboard-shortcuts-symbolic",
         words: "바인딩 키 조합 묶음 프리셋 Super Alt",
         groups: &[Group { title: "", keys: &["keys.preset", "keys.mod"] }],
-        extra: Extra::Keys,
+        build: keys::page,
     },
     Page {
         id: "workspaces",
@@ -138,17 +152,17 @@ pub static PAGES: &[Page] = &[
             Group { title: "오버뷰", keys: &["overview.zoom", "overview.esc", "overview.list", "overview.labels"] },
             Group { title: "로그인할 때", keys: &["workspaces.start", "session.restore"] },
         ],
-        extra: Extra::Workspaces,
+        build: workspaces::page,
     },
-    Page { id: "wifi", title: "Wi-Fi", icon: "network-wireless-symbolic", words: "와이파이 무선 네트워크 인터넷", groups: &[], extra: Extra::Wifi },
-    Page { id: "bluetooth", title: "블루투스", icon: "bluetooth-symbolic", words: "bluetooth 기기 짝 페어링 키보드 이어폰", groups: &[], extra: Extra::Bluetooth },
+    Page { id: "wifi", title: "Wi-Fi", icon: "network-wireless-symbolic", words: "와이파이 무선 네트워크 인터넷", groups: &[], build: wifi::page },
+    Page { id: "bluetooth", title: "블루투스", icon: "bluetooth-symbolic", words: "bluetooth 기기 짝 페어링 키보드 이어폰", groups: &[], build: bluetooth::page },
     Page {
         id: "sound",
         title: "사운드",
         icon: "audio-speakers-symbolic",
         words: "소리 음량 볼륨 스피커 마이크 출력 입력 음소거 이어폰 효과음 피드백",
         groups: &[Group { title: "효과음", keys: &["sound.volume_feedback"] }],
-        extra: Extra::Sound,
+        build: sound::page,
     },
     Page {
         id: "power",
@@ -156,7 +170,7 @@ pub static PAGES: &[Page] = &[
         icon: "battery-symbolic",
         words: "배터리 충전 전원 모드 절전 성능 수명 화면 꺼짐",
         groups: &[Group { title: "화면 꺼짐", keys: &["display.idle_off_min"] }],
-        extra: Extra::Power,
+        build: power::page,
     },
     Page {
         id: "datetime",
@@ -164,19 +178,19 @@ pub static PAGES: &[Page] = &[
         icon: "preferences-system-time-symbolic",
         words: "시계 시간대 타임존 NTP 자동 인터넷 시간",
         groups: &[],
-        extra: Extra::DateTime,
+        build: datetime::page,
     },
-    Page { id: "users", title: "사용자", icon: "system-users-symbolic", words: "계정 이름 사진 아바타 비밀번호 암호 관리자", groups: &[], extra: Extra::Users },
-    Page { id: "language", title: "언어와 지역", icon: "preferences-desktop-locale-symbolic", words: "로케일 locale 형식 날짜 숫자 단위", groups: &[], extra: Extra::Locale },
+    Page { id: "users", title: "사용자", icon: "system-users-symbolic", words: "계정 이름 사진 아바타 비밀번호 암호 관리자", groups: &[], build: users::page },
+    Page { id: "language", title: "언어와 지역", icon: "preferences-desktop-locale-symbolic", words: "로케일 locale 형식 날짜 숫자 단위", groups: &[], build: locale::page },
     Page {
         id: "apps",
         title: "앱",
         icon: "view-app-grid-symbolic",
         words: "기본 앱 브라우저 메일 파일 텍스트 PDF 사진 동영상 음악 독 고정 순서 dock 자동 시작 로그인 autostart",
         groups: &[],
-        extra: Extra::Apps,
+        build: apps::page,
     },
-    Page { id: "about", title: "정보", icon: "help-about-symbolic", words: "버전 설정 파일 config.toml 기본값 되돌리기 초기화 항목 기기 모델 운영체제 커널 프로세서 메모리 저장 공간", groups: &[], extra: Extra::About },
+    Page { id: "about", title: "정보", icon: "help-about-symbolic", words: "버전 설정 파일 config.toml 기본값 되돌리기 초기화 항목 기기 모델 운영체제 커널 프로세서 메모리 저장 공간", groups: &[], build: about::page },
 ];
 
 pub fn find(id: &str) -> Option<usize> {

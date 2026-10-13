@@ -6,16 +6,18 @@
 //! pinned apps) have pages of their own.
 
 mod about;
+mod about_device;
 mod apps;
 mod autostart;
 mod bluetooth;
 mod bus;
 mod datetime;
-mod device;
-mod display;
+mod display_page;
 mod displays;
 mod file;
 mod gestures;
+mod installed;
+mod ipc;
 mod keys;
 mod knobs;
 mod locale;
@@ -23,11 +25,14 @@ mod pages;
 mod passwd;
 mod pinned;
 mod power;
+mod rules;
 mod search;
 mod sound;
 mod state;
+mod system;
 mod ui;
 mod users;
+mod widgets;
 mod wifi;
 mod window;
 mod workspaces;

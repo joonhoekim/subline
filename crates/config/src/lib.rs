@@ -49,21 +49,84 @@ const fn flag(key: &'static str, title: &'static str, default: bool, about: &'st
     Knob { key, title, kind: Kind::Bool, default: Value::Bool(default), unit: "", about }
 }
 
-/// What a three- or four-finger gesture can be bound to: shell actions by their key-binding names.
-pub static GESTURE_ACTIONS: &[&str] = &[
-    "none",
-    "focus-column-left",
-    "focus-column-right",
-    "focus-workspace-up",
-    "focus-workspace-down",
-    "focus-default-workspace",
-    "overview",
-    "home",
-    "control-center",
-    "notifications",
-    "toggle-keyboard",
-    "maximize-tile",
+/// A shell action keys and gestures call by name, the name the settings and IPC write.
+#[derive(Debug)]
+pub struct Action {
+    pub name: &'static str,
+    /// A few words for a settings screen.
+    pub label: &'static str,
+    /// A three- or four-finger gesture can be bound to it.
+    pub gesture: bool,
+}
+
+const fn action(name: &'static str, label: &'static str, gesture: bool) -> Action {
+    Action { name, label, gesture }
+}
+
+const ACTION_LIST: [Action; 25] = [
+    action("focus-column-left", "왼쪽 창으로", true),
+    action("focus-column-right", "오른쪽 창으로", true),
+    action("focus-workspace-up", "위 워크스페이스로", true),
+    action("focus-workspace-down", "아래 워크스페이스로", true),
+    action("focus-default-workspace", "기본 워크스페이스·칸으로", true),
+    action("move-column-left", "창을 왼쪽으로 옮기기", false),
+    action("move-column-right", "창을 오른쪽으로 옮기기", false),
+    action("move-column-to-workspace-up", "창을 위 워크스페이스로 옮기기", false),
+    action("move-column-to-workspace-down", "창을 아래 워크스페이스로 옮기기", false),
+    action("move-window-to-display-left", "창을 왼쪽 디스플레이로 보내기", false),
+    action("move-window-to-display-right", "창을 오른쪽 디스플레이로 보내기", false),
+    action("move-window-to-display-up", "창을 위 디스플레이로 보내기", false),
+    action("move-window-to-display-down", "창을 아래 디스플레이로 보내기", false),
+    action("cycle-column-width", "창 폭 차례로 바꾸기", false),
+    action("widen-column", "창 넓히기", false),
+    action("narrow-column", "창 좁히기", false),
+    action("maximize-tile", "타일을 칸 가득 키우기", true),
+    action("close-window", "창 닫기", false),
+    action("toggle-dock", "독 열고 닫기", false),
+    action("home", "홈", true),
+    action("overview", "오버뷰", true),
+    action("control-center", "컨트롤 센터", true),
+    action("notifications", "알림", true),
+    action("toggle-keyboard", "화상 키보드 열고 닫기", true),
+    action("screenshot", "스크린샷 찍기", false),
 ];
+
+/// Every action, in the order a settings screen lists them.
+pub static ACTIONS: &[Action] = &ACTION_LIST;
+
+impl Action {
+    pub fn get(name: &str) -> Option<&'static Action> {
+        ACTIONS.iter().find(|a| a.name == name)
+    }
+}
+
+const GESTURE_COUNT: usize = {
+    let (mut i, mut n) = (0, 1);
+    while i < ACTION_LIST.len() {
+        if ACTION_LIST[i].gesture {
+            n += 1;
+        }
+        i += 1;
+    }
+    n
+};
+
+const GESTURE_LIST: [&str; GESTURE_COUNT] = {
+    let mut list = ["none"; GESTURE_COUNT];
+    let (mut i, mut n) = (0, 1);
+    while i < ACTION_LIST.len() {
+        if ACTION_LIST[i].gesture {
+            list[n] = ACTION_LIST[i].name;
+            n += 1;
+        }
+        i += 1;
+    }
+    list
+};
+
+/// What a three- or four-finger gesture can be bound to: "none", then the actions that take a
+/// gesture.
+pub static GESTURE_ACTIONS: &[&str] = &GESTURE_LIST;
 
 const fn gesture(key: &'static str, title: &'static str, default: &'static str, about: &'static str) -> Knob {
     Knob { key, title, kind: Kind::Choice(GESTURE_ACTIONS), default: Value::Choice(default), unit: "", about }
@@ -1145,6 +1208,17 @@ mod tests {
         assert_eq!(edit(&out, "gestures.three.down", None).unwrap(), "version = 1\n");
         assert!(schema_json().contains("\"gestures.four.pinch_in\""));
         assert!(schema_markdown().contains("`gestures.three.left`"));
+    }
+
+    #[test]
+    fn gestures_take_the_actions_marked_for_them() {
+        assert_eq!(GESTURE_ACTIONS[0], "none");
+        let marked: Vec<&str> = ACTIONS.iter().filter(|a| a.gesture).map(|a| a.name).collect();
+        assert_eq!(GESTURE_ACTIONS[1..], marked);
+        assert!(Action::get("screenshot").is_some_and(|a| !a.gesture));
+        for (i, a) in ACTIONS.iter().enumerate() {
+            assert!(ACTIONS[i + 1..].iter().all(|b| b.name != a.name), "{} twice", a.name);
+        }
     }
 
     #[test]

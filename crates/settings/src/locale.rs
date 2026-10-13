@@ -6,11 +6,13 @@ use std::{collections::BTreeMap, process::Command, rc::Rc, time::Duration};
 
 use adw::prelude::*;
 use gtk::{gio, glib};
-use zbus::Connection;
 
 use crate::{
     bus,
-    ui::{Choice, Ui},
+    pages::PageCtx,
+    system::{self, System, SystemPage},
+    ui::Choice,
+    widgets,
 };
 
 const LOCALE: &str = "org.freedesktop.locale1";
@@ -136,57 +138,59 @@ fn installed() -> Vec<String> {
 }
 
 struct Page {
-    ui: Ui,
-    bus: Connection,
+    sys: System,
     lang: adw::ActionRow,
     formats: adw::ActionRow,
     current: std::cell::RefCell<Vec<String>>,
 }
 
-pub fn page(ui: &Ui) -> adw::PreferencesPage {
-    let page = adw::PreferencesPage::new();
-    let Some(bus) = ui.bus.clone() else {
-        let group = adw::PreferencesGroup::new();
-        let row = adw::ActionRow::new();
-        row.set_title("시스템 버스에 닿지 못했다");
-        group.add(&row);
-        page.add(&group);
-        return page;
-    };
+pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
+    system::page(ctx.ui, build)
+}
+
+fn build(sys: System) -> Rc<Page> {
+    let page = sys.page.clone();
     let group = adw::PreferencesGroup::new();
     group.set_title("시스템");
     group.set_description(Some("모든 사용자와 로그인 화면에 적용되고, 다음 로그인부터 보인다."));
     let row = |title: &str| {
-        let row = adw::ActionRow::new();
-        row.set_title(title);
-        row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-        row.set_activatable(true);
+        let row = widgets::nav_row(title);
         group.add(&row);
         row
     };
     let lang = row("언어");
     let formats = row("형식");
     page.add(&group);
-    let this = Rc::new(Page { ui: ui.clone(), bus: bus.clone(), lang, formats, current: Default::default() });
+    let this = Rc::new(Page { sys, lang, formats, current: Default::default() });
     {
-        let me = this.clone();
-        this.lang.connect_activated(move |_| me.clone().pick(false));
+        let weak = Rc::downgrade(&this);
+        this.lang.connect_activated(move |_| {
+            if let Some(this) = weak.upgrade() {
+                this.pick(false);
+            }
+        });
     }
     {
-        let me = this.clone();
-        this.formats.connect_activated(move |_| me.clone().pick(true));
+        let weak = Rc::downgrade(&this);
+        this.formats.connect_activated(move |_| {
+            if let Some(this) = weak.upgrade() {
+                this.pick(true);
+            }
+        });
     }
-    let me = this.clone();
-    bus::watch(&bus, LOCALE, &page, Duration::from_millis(200), move || {
-        let me = me.clone();
-        async move { me.refresh().await }
-    });
-    page
+    this
 }
 
-impl Page {
-    async fn refresh(&self) {
-        let list: Vec<String> = match bus::props(&self.bus, LOCALE, LOCALE_PATH, LOCALE).await {
+impl SystemPage for Page {
+    const SENDERS: &'static [&'static str] = &[LOCALE];
+    const DELAY: Duration = Duration::from_millis(200);
+
+    fn system(&self) -> &System {
+        &self.sys
+    }
+
+    async fn refresh(self: Rc<Self>) {
+        let list: Vec<String> = match bus::props(&self.sys.bus, LOCALE, LOCALE_PATH, LOCALE).await {
             Ok(p) => bus::get(&p, "Locale").unwrap_or_default(),
             Err(err) => {
                 eprintln!("subline-settings: localed: {err}");
@@ -203,12 +207,14 @@ impl Page {
         }));
         self.current.replace(list);
     }
+}
 
+impl Page {
     fn pick(self: Rc<Self>, formats: bool) {
         glib::spawn_future_local(async move {
             let mut locales = gio::spawn_blocking(installed).await.unwrap_or_default();
             if locales.is_empty() {
-                self.ui.toast("설치된 로케일 목록을 읽지 못했다");
+                self.sys.ui.toast("설치된 로케일 목록을 읽지 못했다");
                 return;
             }
             locales.sort_by_key(|l| (title(l) == *l, title(l), l.clone()));
@@ -243,23 +249,20 @@ impl Page {
                 title: if formats { "형식" } else { "언어" },
                 placeholder: "언어나 나라 찾기",
                 rows,
-                filter: Box::new(move |query| {
-                    let q: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-                    found.iter().enumerate().filter(|(_, f)| q.iter().all(|w| f.contains(w.as_str()))).map(|(i, _)| i).collect()
-                }),
+                filter: widgets::words_filter(found),
                 current: items.iter().position(|i| *i == chosen),
             };
-            let Some(item) = self.ui.choose(choice).await.and_then(|i| items.get(i).cloned()) else { return };
+            let Some(item) = self.sys.ui.choose(choice).await.and_then(|i| items.get(i).cloned()) else { return };
             if item == chosen {
                 return;
             }
             let list = if formats { with(&current, None, Some(item.as_deref())) } else { with(&current, item.as_deref(), None) };
-            if let Err(err) = bus::call_auth(&self.bus, LOCALE, LOCALE_PATH, LOCALE, "SetLocale", &(list, true)).await {
-                self.ui.toast(&format!("바꾸지 못했다: {}", bus::error_name(&err)));
+            if let Err(err) = bus::call_auth(&self.sys.bus, LOCALE, LOCALE_PATH, LOCALE, "SetLocale", &(list, true)).await {
+                self.sys.ui.report("바꾸지 못했다", bus::error_name(&err));
             } else {
-                self.ui.toast("다음 로그인부터 바뀐다");
+                self.sys.ui.toast("다음 로그인부터 바뀐다");
             }
-            self.refresh().await;
+            self.sys.kick();
         });
     }
 }

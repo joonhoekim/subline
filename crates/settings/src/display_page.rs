@@ -1,25 +1,22 @@
 //! The display page: its knob groups, with the background picture chosen from a file at the head
 //! of the background group.
 
-use std::collections::HashMap;
-
 use adw::prelude::*;
 use gtk::{gio, glib};
 
-use crate::{file::Shared, knobs, pages::PAGES, ui::Ui};
+use crate::{file::Shared, pages::PageCtx, ui::Ui, widgets};
 
 const NO_PICTURE: &str = "없음. 빈 칸과 오버뷰 뒤가 단색이다";
 
-pub fn page(ui: &Ui, file: &Shared, rows: &mut HashMap<&'static str, adw::ActionRow>) -> adw::PreferencesPage {
+pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     let page = adw::PreferencesPage::new();
-    let index = crate::pages::find("display").expect("a display page");
-    for group in PAGES[index].groups {
-        let g = knobs::group(group, file, rows);
-        if group.title == "배경" {
-            let picture = picture_row(ui, file);
-            g.remove(&rows["background.fit"]);
-            g.add(&picture);
-            g.add(&rows["background.fit"]);
+    for group in ctx.page.groups {
+        let g = ctx.group(group);
+        if group.keys.contains(&"background.fit") {
+            let fit = &ctx.rows["background.fit"];
+            g.remove(fit);
+            g.add(&picture_row(ctx.ui, ctx.file));
+            g.add(fit);
         }
         page.add(&g);
     }
@@ -30,12 +27,7 @@ fn picture_row(ui: &Ui, file: &Shared) -> adw::ActionRow {
     let row = adw::ActionRow::new();
     row.set_title("배경 그림");
     row.set_subtitle_lines(0);
-    let clear = gtk::Button::from_icon_name("edit-clear-symbolic");
-    clear.set_valign(gtk::Align::Center);
-    clear.add_css_class("flat");
-    clear.add_css_class("circular");
-    clear.add_css_class("touch");
-    clear.set_tooltip_text(Some("그림 빼기(단색으로)"));
+    let clear = widgets::icon_button("edit-clear-symbolic", "그림 빼기(단색으로)");
     let choose = gtk::Button::with_label("고르기");
     choose.set_valign(gtk::Align::Center);
     row.add_suffix(&clear);

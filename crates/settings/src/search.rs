@@ -3,7 +3,10 @@
 
 use subline_config::Knob;
 
-use crate::pages::PAGES;
+use crate::{
+    pages::PAGES,
+    widgets::{has_words, words},
+};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Hit {
@@ -16,11 +19,11 @@ pub struct Hit {
 }
 
 fn matches(query: &[String], fields: &[&str]) -> bool {
-    !query.is_empty() && query.iter().all(|word| fields.iter().any(|f| f.to_lowercase().contains(word.as_str())))
+    !query.is_empty() && has_words(query, fields)
 }
 
 pub fn search(query: &str) -> Vec<Hit> {
-    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    let words = words(query);
     let mut hits = Vec::new();
     for (i, page) in PAGES.iter().enumerate() {
         if matches(&words, &[page.title, page.words, page.id]) {
