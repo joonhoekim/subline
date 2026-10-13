@@ -459,6 +459,11 @@ impl Tiles {
         Some((cell, split, ratio, done))
     }
 
+    /// The line still springing, put where it is going at once: cell, split, ratio.
+    pub fn snap_now(&mut self) -> Option<(usize, usize, f64)> {
+        self.snap.take().map(|(cell, split, slide)| (cell, split, slide.target))
+    }
+
     pub fn animating(&self) -> bool {
         !self.shifts.is_empty() || self.snap.is_some() || matches!(&self.touch, Some(TileTouch { kind: Held::Lift(l), .. }) if l.scale.motion.is_moving())
     }

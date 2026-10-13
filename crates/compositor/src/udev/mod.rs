@@ -120,7 +120,18 @@ pub fn init(event_loop: &mut EventLoop<'static, State>, sub: &mut Subline, rotat
             let shown = shown.unwrap_or_else(|| Shown { time: state.frames.clock.now().into(), seq: 0, flags: wp_presentation_feedback::Kind::Vsync });
             state.sub.frame_shown(&output, Some(shown));
         }
-        DrmEvent::Error(err) => tracing::error!(?err, "drm"),
+        DrmEvent::Error(err) => {
+            tracing::error!(?err, "drm");
+            // The flips on their way may never report back: start the displays over.
+            if let Some(udev) = udev(state) {
+                for surface in &mut udev.surfaces {
+                    surface.reset();
+                    surface.compositor.reset_buffers();
+                }
+            }
+            state.frames_paused();
+            state.request_redraw();
+        }
     })?;
 
     handle.insert_source(UdevBackend::new(&seat)?, move |event, _, state| {

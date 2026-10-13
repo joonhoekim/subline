@@ -114,6 +114,8 @@ impl Udev {
                     }
                     Err(err) => {
                         tracing::warn!(?err, "queue frame");
+                        surface.compositor.reset_buffers();
+                        sub.frame_failed(output);
                         Outcome::Empty
                     }
                 }
@@ -121,6 +123,8 @@ impl Udev {
             Ok(_) => Outcome::Empty,
             Err(err) => {
                 tracing::warn!(?err, "render frame");
+                surface.compositor.reset_buffers();
+                sub.frame_failed(output);
                 Outcome::Empty
             }
         };

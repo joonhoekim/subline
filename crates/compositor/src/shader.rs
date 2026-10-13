@@ -314,12 +314,17 @@ pub struct Stage {
 }
 
 impl Stage {
+    /// `output`'s offscreen frame goes (it is gone, or draws without the shader).
+    pub fn forget(&mut self, output: &Output) {
+        self.offscreen.retain(|o| &o.output != output);
+    }
+
     /// `elements` drawn offscreen and handed back as one element through the shader, with what
     /// became of each (for presentation feedback); None draws them as they are (no shader, or it
     /// failed).
     pub fn apply<E: RenderElement<GlesRenderer>>(&mut self, renderer: &mut GlesRenderer, pass: Option<Pass>, output: &Output, scale: f64, elements: &[E]) -> Option<(ShaderElement, RenderElementStates)> {
         let Some(pass) = pass else {
-            self.offscreen.retain(|o| &o.output != output);
+            self.forget(output);
             return None;
         };
         if self.program.as_ref().is_none_or(|(g, _)| *g != pass.generation) {
@@ -335,7 +340,7 @@ impl Stage {
             Ok((o, states)) => Some((ShaderElement { id: o.id.clone(), commit: o.commit, texture: o.texture.clone(), size: pass.size, program, uniforms: pass.inputs.uniforms() }, states)),
             Err(err) => {
                 tracing::warn!(?err, "screen shader: offscreen frame");
-                self.offscreen.retain(|o| &o.output != output);
+                self.forget(output);
                 None
             }
         }

@@ -6,10 +6,10 @@ mod common;
 use std::{
     collections::HashMap,
     path::Path,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, atomic::Ordering},
 };
 
-use common::{Bus, Compositor, drag, wait_for};
+use common::{Bus, Compositor, drag, shell::TestLock, wait_for};
 use subline_ipc::{Action, Request};
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
 
@@ -110,6 +110,23 @@ fn tabs_switch_by_tap_swipe_keys_and_click() {
     c.action(Action::Notifications);
     c.wait_still();
     assert_eq!(c.state().panel_tab, "monitor", "opens on the last tab");
+    watchers(&c, 1);
+}
+
+#[test]
+fn the_monitor_is_let_go_while_the_session_is_locked() {
+    let c = Compositor::start_with("952x1520", 0, &[], &[]);
+    c.action(Action::Notifications);
+    c.wait_still();
+    c.tap(at(TABS[1], TAB_Y));
+    wait_tab(&c, "monitor");
+    watchers(&c, 1);
+
+    let lock = TestLock::lock(&c.wayland, 0xff20a040);
+    wait_for("locked", || lock.locked.load(Ordering::Relaxed).then_some(()));
+    watchers(&c, 0);
+    lock.unlock();
+    wait_for("unlocked", || (!c.state().locked).then_some(()));
     watchers(&c, 1);
 }
 

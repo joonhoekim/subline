@@ -252,6 +252,11 @@ impl Subline {
     /// is connected but not shown with a place of its own (off, or mirroring): the touches go
     /// nowhere.
     pub fn touch_display_of(&self, device: &smithay::reexports::input::Device) -> Option<usize> {
+        let usb = self.touchscreens.iter().find(|(d, _)| d == device).is_some_and(|(_, usb)| *usb);
+        self.touch_display_on(usb)
+    }
+
+    fn touch_display_on(&self, usb: bool) -> Option<usize> {
         if self.displays.list.is_empty() {
             return None;
         }
@@ -259,8 +264,6 @@ impl Subline {
         let named = (!wanted.is_empty()).then(|| self.displays.list.iter().position(|s| s.output.name() == wanted || display_key(&s.output).contains(wanted))).flatten();
         let builtin = self.displays.list.iter().position(|s| s.builtin);
         let external = self.displays.list.iter().position(|s| !s.builtin);
-        // Safety: libinput's udev context is the one the device came from.
-        let usb = unsafe { device.udev_device() }.is_some_and(|d| d.property_value("ID_BUS").is_some_and(|b| b == "usb"));
         let heads = &self.outputs.heads;
         match usb {
             true if named.is_none() && !wanted.is_empty() && heads.iter().any(|h| h.name == wanted || h.id().contains(wanted)) => None,
@@ -276,12 +279,7 @@ impl Subline {
         if !self.caps.libinput {
             return if self.displays.list.is_empty() { Vec::new() } else { vec![0] };
         }
-        let mut displays: Vec<usize> = self
-            .input_devices
-            .iter()
-            .filter(|d| d.has_capability(smithay::reexports::input::DeviceCapability::Touch))
-            .filter_map(|d| self.touch_display_of(d))
-            .collect();
+        let mut displays: Vec<usize> = self.touchscreens.iter().filter_map(|(_, usb)| self.touch_display_on(*usb)).collect();
         displays.sort_unstable();
         displays.dedup();
         displays
@@ -607,6 +605,9 @@ impl Subline {
         let pointer = self.pointer_global();
         let grid = self.grid_of_display(i);
         let display = self.displays.list.remove(i);
+        if display.builtin {
+            self.rotation.turning = false;
+        }
         if self.displays.list.is_empty() {
             self.displays.unplugged_grid = grid;
             self.displays.at = None;
@@ -797,6 +798,10 @@ impl Subline {
 
     /// The display at hand shows `grid` from now on, as it is.
     fn take_grid(&mut self, grid: usize) {
+        if let Some((cell, split, ratio)) = self.desk_mut().tiles.snap_now() {
+            let left = self.grid_at_hand();
+            self.grids.get_mut(left).set_seam_ratio(cell, split, ratio);
+        }
         match self.current_index() {
             Some(i) => self.displays.list[i].grid = grid,
             None => self.displays.unplugged_grid = grid,

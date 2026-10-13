@@ -86,16 +86,18 @@ impl Capturer {
         let shm = globals.bind(&qh, 1..=1, ()).unwrap();
         let wlr = globals.bind(&qh, 1..=3, ()).ok();
         let ext = globals.bind::<ExtImageCopyCaptureManagerV1, _, _>(&qh, 1..=1, ()).ok().zip(globals.bind(&qh, 1..=1, ()).ok());
-        let mut state = State::default();
-        for g in globals.contents().clone_list() {
-            if g.interface == "wl_output" {
-                let output: wl_output::WlOutput = globals.registry().bind(g.name, g.version.min(4), &qh, ());
-                state.outputs.push((output, String::new()));
-            }
-        }
-        let mut capturer = Self { conn, queue, state, shm, wlr, ext, globals };
-        capturer.queue.roundtrip(&mut capturer.state).unwrap();
+        let mut capturer = Self { conn, queue, state: State::default(), shm, wlr, ext, globals };
+        capturer.bind_outputs();
         capturer
+    }
+
+    /// Binds the displays there are now, as names they go by.
+    pub fn bind_outputs(&mut self) {
+        self.queue.roundtrip(&mut self.state).unwrap();
+        let qh = self.queue.handle();
+        let globals = self.globals.contents().clone_list().into_iter().filter(|g| g.interface == "wl_output");
+        self.state.outputs = globals.map(|g| (self.globals.registry().bind(g.name, g.version.min(4), &qh, ()), String::new())).collect();
+        self.queue.roundtrip(&mut self.state).unwrap();
     }
 
     pub fn has_wlr(&self) -> bool {

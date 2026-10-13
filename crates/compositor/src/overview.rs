@@ -6,6 +6,7 @@ use std::{
 use smithay::{
     backend::renderer::{ImportAll, ImportMem, Renderer},
     desktop::{Space, Window},
+    output::Output,
     utils::{Logical, Point, Rectangle, Size},
 };
 use subline_gesture::{Axis, TouchEvent, VelocityTracker, projected};
@@ -63,6 +64,8 @@ pub struct ShellTouch {
     home: Option<HomePan>,
     /// Held on a tile it lifts it, on a workspace's close button it closes its windows.
     press: Option<LongPress>,
+    /// The display it went down on.
+    display: Option<Output>,
 }
 
 #[derive(Debug, Clone)]
@@ -126,7 +129,8 @@ impl Subline {
                     _ => None,
                 };
                 let track = TouchTrack::new(slot, pos, self.recognizer.config.velocity_window_us);
-                self.shell_touch = Some(ShellTouch { track, base: 0.0, cross: None, target, home: None, press });
+                let display = self.current_output().cloned();
+                self.shell_touch = Some(ShellTouch { track, base: 0.0, cross: None, target, home: None, press, display });
             }
             TouchEvent::Motion { slot, x, y } => {
                 let Some(pos) = self.denormalized(x, y) else { return };
@@ -1069,8 +1073,11 @@ impl Subline {
         }
     }
 
-    /// The overview's finger as it draws it.
-    pub fn overview_held(&self) -> Held {
+    /// The overview's finger as display `i` draws it: only the display it is on.
+    pub fn overview_held(&self, i: usize) -> Held {
+        if self.shell_touch.as_ref().is_none_or(|t| t.display.as_ref() != self.displays.list.get(i).map(|d| &d.output)) {
+            return Held::default();
+        }
         let row = match &self.shell_touch {
             Some(ShellTouch { target: Target::WorkspaceClose { index, .. }, .. }) => Some(*index),
             _ => None,
@@ -1088,7 +1095,7 @@ impl Subline {
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
-        let held = self.overview_held();
+        let held = self.overview_held(here.display);
         let overview = self.displays.list[here.display].desk.shell.view == View::Overview;
         let facts = (overview || held.grid.is_some()).then(|| self.grid_facts(here.display));
         self.parts(here, |p| {

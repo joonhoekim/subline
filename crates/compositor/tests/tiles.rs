@@ -3,7 +3,7 @@ mod common;
 use std::{fs, sync::atomic::Ordering, time::Duration};
 
 use common::{Compositor, Events, client::TestWindow, drag, wait_for};
-use subline_ipc::{Action, View};
+use subline_ipc::{Action, Request, View};
 
 fn open(compositor: &Compositor, app: &str) -> TestWindow {
     let w = TestWindow::open(&compositor.wayland, app, 0xff808080);
@@ -88,6 +88,30 @@ fn dragging_the_line_between_tiles_follows_the_finger_then_snaps_to_a_sixth() {
     compositor.replay_events(&[(events.last().unwrap().0 + 8_000, 0, "up", (0.99, 0.3))]);
     compositor.wait_still();
     assert_eq!(tile(&compositor, 4, "test.b")[2], 253, "no less than a sixth");
+}
+
+#[test]
+fn a_line_springing_into_place_stays_with_its_grid_when_the_display_shows_another() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    compositor.send(Request::Grid(2));
+    let _c = open(&compositor, "test.c");
+    let _d = open(&compositor, "test.d");
+    compositor.send(Request::Grid(1));
+    let _a = open(&compositor, "test.a");
+    let _b = open(&compositor, "test.b");
+    compositor.wait_still();
+    let mut events: Events = vec![(0, 0, "down", (0.5, 0.5))];
+    events.extend(path(16_000, (0.5, 0.5), &[(0.62, 0.5)]));
+    let t = events.last().unwrap().0;
+    events.extend((1..=12).map(|i| (t + i * 16_000, 0, "motion", (0.62, 0.5))));
+    events.push((t + 13 * 16_000, 0, "up", (0.62, 0.5)));
+    compositor.replay_events(&events);
+    compositor.send(Request::Grid(2));
+    compositor.wait_still();
+    assert_eq!(tile(&compositor, 4, "test.c"), [0, 0, 760, 920], "the other grid's line stays put");
+    compositor.send(Request::Grid(1));
+    compositor.wait_still();
+    assert_eq!(tile(&compositor, 4, "test.a"), [0, 0, 1013, 920], "the line let go got to its sixth");
 }
 
 #[test]

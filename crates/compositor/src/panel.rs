@@ -656,8 +656,7 @@ impl Subline {
         Some(self.with_panel(&here, false, |panel, cx, kit, paint, _| f(panel, cx, kit, paint)))
     }
 
-    /// Every page's motion, on every display; and the tabs: one turned off is left, and the
-    /// monitor and the players are watched while their tab is in sight anywhere.
+    /// Every page's motion, on every display; and the tabs: one turned off is left.
     pub fn pages_tick(&mut self, now: Instant) {
         self.notes_tick(now);
         self.cc_tick();
@@ -665,11 +664,19 @@ impl Subline {
         for panel in self.panels_mut() {
             panel.tabs_tick(&tabs, now);
         }
-        let monitor = self.panels().filter(|p| p.sees_page(&tabs, PageId::Monitor, now)).count();
-        let media = self.panels().filter(|p| p.sees_page(&tabs, PageId::Media, now)).count();
+        self.pages_watch(now);
+        self.media_tick(now);
+    }
+
+    /// The monitor and the players are watched while their tab is in sight anywhere, on a
+    /// screen that is on and not locked.
+    pub fn pages_watch(&mut self, now: Instant) {
+        let tabs = self.panel_tabs(PanelKind::Notifications);
+        let shown = !self.power.display_off && !self.lock.locked;
+        let seeing = |page| if shown { self.panels().filter(|p| p.sees_page(&tabs, page, now)).count() } else { 0 };
+        let (monitor, media) = (seeing(PageId::Monitor), seeing(PageId::Media));
         self.providers_watch(Consumer::Monitor, monitor);
         self.providers_watch(Consumer::Media, media);
-        self.media_tick(now);
     }
 
     pub fn pages_animating(&self) -> bool {

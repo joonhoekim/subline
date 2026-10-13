@@ -225,6 +225,13 @@ impl Subline {
         if turns { self.rotation.request.take() } else { None }
     }
 
+    /// Whether the turn is still on the screen that turns; a frame it skips shows none.
+    fn turning_shown(&mut self, output: &Output, turning: bool) {
+        if self.caps.turn && self.displays.get(output).is_some_and(|d| d.builtin) {
+            self.rotation.turning = turning;
+        }
+    }
+
     /// After `output` drew: the log and perf hear how it went, its windows hear now if a frame
     /// went out, else at the vblank it would have had, so a client that commits nothing new waits
     /// a refresh as it would on screen.
@@ -236,6 +243,7 @@ impl Subline {
             } else if let Redraw::WaitingForEstimatedVblank { queued, .. } = &mut f.redraw {
                 *queued = false;
             }
+            self.turning_shown(output, false);
             return;
         }
         let shown = rendered.outcome == Outcome::Submitted;
@@ -253,9 +261,7 @@ impl Subline {
         self.perf_frame(output, Presented { render: rendered.render, submit: rendered.submit, elements: rendered.elements, queued: shown });
         let displays: Vec<String> = self.displays.list.iter().map(|d| d.output.name()).chain(self.displays.mirrors.iter().map(|m| m.output.name())).collect();
         self.paint.end_frame(&output.name(), &displays);
-        if self.caps.turn && self.displays.get(output).is_some_and(|d| d.builtin) {
-            self.rotation.turning = rendered.turning;
-        }
+        self.turning_shown(output, rendered.turning);
 
         if shown {
             self.lock_queued(output);
@@ -288,20 +294,33 @@ impl Subline {
             }
             // A spring that moved less than a pixel this frame still has frames to go: another
             // try halfway to the vblank, so a frame that does move still makes it.
-            if (self.is_animating() || self.rotation.turning) && !std::mem::replace(&mut self.frames.of(output).retry, true) {
-                let again = output.clone();
-                let _ = self.loop_handle.insert_source(Timer::from_duration(self.refresh_of(output) / 2), move |_, _, state| {
-                    if let Some(f) = state.sub.frames.outputs.iter_mut().find(|f| f.output == again) {
-                        f.retry = false;
-                        state.sub.queue_redraw(&again);
-                    }
-                    TimeoutAction::Drop
-                });
+            if self.is_animating() || self.rotation.turning {
+                self.retry_frame(output, self.refresh_of(output) / 2);
             }
         }
         self.space.refresh();
         self.popups.cleanup();
         let _ = self.display_handle.flush_clients();
+    }
+
+    /// `output`'s frame did not reach the screen: it draws again a refresh later.
+    pub fn frame_failed(&mut self, output: &Output) {
+        self.retry_frame(output, self.refresh_of(output));
+    }
+
+    /// `output` draws again `after` from now, unless it already will.
+    fn retry_frame(&mut self, output: &Output, after: Duration) {
+        if std::mem::replace(&mut self.frames.of(output).retry, true) {
+            return;
+        }
+        let again = output.clone();
+        let _ = self.loop_handle.insert_source(Timer::from_duration(after), move |_, _, state| {
+            if let Some(f) = state.sub.frames.outputs.iter_mut().find(|f| f.output == again) {
+                f.retry = false;
+                state.sub.queue_redraw(&again);
+            }
+            TimeoutAction::Drop
+        });
     }
 
     /// The vblank a display that drew nothing new would have had.

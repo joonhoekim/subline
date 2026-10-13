@@ -82,6 +82,8 @@ impl Subline {
         if !on {
             self.lock_dark();
         }
+        // A screen off draws no frame to stop the panel's readings from.
+        self.pages_watch(Instant::now());
         self.request_redraw();
     }
 
