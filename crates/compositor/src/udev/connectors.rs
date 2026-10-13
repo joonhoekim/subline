@@ -86,6 +86,7 @@ pub fn scan(state: &mut State) {
             if !connected.iter().any(|(c, _)| *c == backend.surfaces[i].connector) {
                 let mut surface = backend.surfaces.remove(i);
                 let _ = surface.compositor.clear();
+                backend.shader.forget(&surface.output);
                 tracing::info!(name = surface.output.name(), "display unplugged");
                 gone.push(surface.output);
             }
@@ -233,6 +234,7 @@ impl Udev {
         let Some(i) = self.surfaces.iter().position(|s| s.output.name() == name) else { return };
         let mut surface = self.surfaces.remove(i);
         let _ = surface.compositor.clear();
+        self.shader.forget(&surface.output);
     }
 
     pub fn set_mode(&mut self, output: &Output, mode: Mode) -> Result<(), String> {
