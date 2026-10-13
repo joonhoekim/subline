@@ -63,53 +63,60 @@ subline도 같은 자리가 있다. 키보드 포커스는 `relayout()`에서 �
 - 통합 테스트로 못 박는다: headless에서 키보드 포커스 이동 → 무이동 클릭 → 버튼이 새
   창에 간다.
 
-## NixOS 패키징
+## NixOS 패키징 — 했다(2026-10-13)
 
-`flake.nix`·`default.nix`·`shell.nix`가 없다. 추가할 것 \[잠정\]:
+`flake.nix`, `nix/package.nix`, `nix/module.nix`를 두었다. 쓰는 법은 [다른 기기에 설치](../install.md).
 
-- `rustPlatform.buildRustPackage`. Smithay가 git 의존(개인 포크 `subline` 브랜치)이라
-  `cargoLock.outputHashes`에 그 리비전의 해시가 들어가야 하고, 포크를 올릴 때마다 같이
-  바뀐다. `cargo vendor`를 쓰는 쪽이 갱신이 덜 아프다.
-- 컴포지터만 따로 빌드한다(`cargo build -p subline`). 워크스페이스 통째로 빌드하면
-  `voice`가 bindgen(libclang)과 `QNN_SDK_ROOT`를 끌고 온다 — 데스크톱에는 NPU가 없다.
-- 시스템 라이브러리: libinput, mesa(gbm·EGL·GLES), libseat, udev, libxkbcommon, wayland,
-  libdrm, pixman, libdisplay-info. 설정 앱은 GTK4·libadwaita. `pkg-config`와 `wrapGAppsHook4`.
-- 러스트 1.95 edition 2024라 nixpkgs의 안정 러스트가 따라와 있어야 한다. 아니면
-  rust-overlay/fenix.
-- CI가 없다. nix 빌드를 flake check로 두면 그게 첫 CI가 된다.
+- `rustPlatform.buildRustPackage`, 소스는 `lib.fileset`으로 `Cargo.*`·`crates`·`tools/session`만.
+  Smithay git 의존은 `cargoLock.outputHashes."smithay-0.7.0"`에 해시를 둔다 \[잠정\].
+  `cargo vendor`보다 파일이 적고, 포크를 올릴 때 한 줄(`nix flake prefetch`의 값)만 바꾸면 된다.
+- `cargoBuildFlags = -p subline -p subline-settings`. voice는 소스에 있지만 짓지 않는다.
+  nix 빌드의 시험은 순수 크레이트만 돈다(headless 시험은 D-Bus 데몬이 필요하다).
+- 시스템 라이브러리: libinput, libgbm, libGL(EGL·GLES), libseat(seatd), udev, libxkbcommon, wayland,
+  libdrm, pixman. libdisplay-info는 쓰지 않는다(Smithay 기능을 켜지 않았다). 설정 앱은 GTK4·libadwaita와
+  `wrapGAppsHook4`인데, 감싸는 것은 설정 앱 하나다(컴포지터가 띄우는 앱이 GTK 경로를 물려받지
+  않게). 실행 중에 여는 EGL·libwayland-client·xkbcommon은 rpath로 넣었다.
+- 패키지가 `subline-session`(절대 경로로 고친 것), `share/wayland-sessions/subline.desktop`
+  (`passthru.providedSessions`), 설정 앱의 `.desktop`, `share/xdg-desktop-portal/subline-portals.conf`를 낸다.
+- nixos-unstable을 따른다. 러스트가 1.95보다 늦으면 그때 rust-overlay를 넣는다.
+- `checks`에 패키지를 두어 `nix flake check`가 첫 CI가 될 수 있다(CI는 아직 없다).
+- 태블릿(aarch64, Debian)에서 `sudo nix build`로 지어 보았다. 데스크톱(x86_64)에서는 아직이다.
 
 ## 배포판 전제 — 파일별
 
-NixOS에는 `/usr`가 없고 서비스는 systemd 유닛으로 선언한다. 지금 코드가 Debian을
-가정한 자리와 고칠 방향:
+NixOS에는 `/usr`가 없고 서비스는 systemd 유닛으로 선언한다. 코드가 Debian을 가정하던
+자리와 고친 것(2026-10-13, 전부 했다):
 
-| 자리 | 지금 | 방향 |
+| 자리 | 전 | 지금 |
 | --- | --- | --- |
-| `greeter.rs:124` | `/usr/share/wayland-sessions` | `$XDG_DATA_DIRS`의 각 항목 + `wayland-sessions`. NixOS는 `/run/current-system/sw/share/wayland-sessions` |
-| `greeter.rs:110` | `/etc/passwd` 직접 읽기 | NixOS에도 있지만 `getpwent`(nix `users` 크레이트)가 맞다 |
-| `icons.rs:210` | `/usr/share/pixmaps` | `$XDG_DATA_DIRS/pixmaps` |
-| `settings/src/datetime.rs:271` | `/usr/share/zoneinfo` | `$TZDIR` 우선, 없으면 `/etc/zoneinfo`(NixOS)·`/usr/share/zoneinfo` 순 |
-| `desktop.rs:54`, `sound.rs:13` | `XDG_DATA_DIRS` 없을 때 `/usr/local/share:/usr/share` | 그대로 둬도 된다. NixOS 세션은 변수가 있다 |
-| `main.rs:152-162` | `dbus-update-activation-environment --systemd`, `systemctl --user stop xdg-desktop-portal*`, `start xdg-desktop-autostart.target` | 세션 매니저(uwsm)가 하는 일과 겹친다. 플래그로 끌 수 있게 하거나, 세션 스크립트로 옮긴다 |
-| `action.rs:146` | 기본 터미널 `x-terminal-emulator` | Debian alternatives 전용. `$TERMINAL` → `xdg-terminal-exec` → 후보 목록 순 |
-| `tools/session/install.sh` | `/usr/local/bin`, `/etc/greetd`, GDM 전환 | NixOS에서는 모듈이 한다. 스크립트는 Debian용으로 남기고 모듈을 따로 둔다 |
-| `AGENTS.md`의 세션 의존 | mate-polkit 자동 시작, `/etc/xdg/xdg-desktop-portal/subline-portals.conf`, `/usr/local/bin/xwayland-satellite` | nixpkgs에 셋 다 있다(`mate.mate-polkit`, `xdg-desktop-portal` 모듈의 `config`, `xwayland-satellite`). 경로를 박지 않고 PATH와 XDG 규칙으로 찾는다 |
+| 로그인 화면의 세션 목록(`greeter.rs`) | `/usr/share/wayland-sessions` | `$XDG_DATA_DIRS`의 각 `wayland-sessions`, 앞 디렉터리의 같은 이름 파일이 이긴다(`desktop::files_in`). NixOS의 greetd는 변수가 없어 모듈이 `sessionData.desktops`를 넘긴다 |
+| 로그인 화면의 사용자(`greeter.rs`) | `/etc/passwd` 직접 읽기 | libc `getpwent`(NSS). 새 크레이트는 넣지 않았다 |
+| 아이콘의 마지막 자리(`icons.rs`) | `/usr/share/pixmaps` | `$XDG_DATA_DIRS`의 `pixmaps` |
+| 시간대 이름(`settings/src/datetime.rs`) | `/usr/share/zoneinfo` | `$TZDIR` → `/usr/share/zoneinfo` → `/etc/zoneinfo`, `zone.tab`이 있는 첫째 |
+| `XDG_DATA_DIRS`가 없을 때(`desktop.rs`) | `/usr/local/share:/usr/share` | 규격의 기본값이라 그대로. 상대 경로와 겹침만 뺀다 |
+| 세션의 systemd·D-Bus 일(`main.rs`) | 늘 `dbus-update-activation-environment --systemd`, 포털 멈추기, `xdg-desktop-autostart.target` | `session_env.rs`. uwsm이 띄웠으면(cgroup `wayland-wm@`, `UWSM_*`) `uwsm finalize`만, `--no-session-env`이면 아무것도 \[잠정\] |
+| 터미널(`action.rs`, `home.rs`) | `x-terminal-emulator` | `terminal` 동작: `$TERMINAL` → `xdg-terminal-exec` → PATH의 알려진 터미널(첫째가 `x-terminal-emulator`라 Debian은 그대로) \[잠정\] |
+| `tools/session/install.sh` | `/usr/local/bin`, `/etc/greetd`, GDM 전환 | Debian용으로 그대로 두고 NixOS는 `nix/module.nix` |
+| 세션 의존 | mate-polkit 자동 시작, `/etc/xdg/xdg-desktop-portal/subline-portals.conf`, `/usr/local/bin/xwayland-satellite` | 모듈이 셋을 갖춘다(polkit 에이전트는 사용자 유닛, 포털은 `xdg.portal.config.subline`, xwayland-satellite는 시스템 패키지). 코드는 PATH에서 찾는다 |
+| 바깥 도구 | — | 다시 확인했다: xwayland-satellite, monitor-sensor(`stdbuf`로), pw-play, wpctl, gsettings, xdg-user-dir 모두 PATH로 찾고 없으면 그 기능만 빠진다 |
 
 ## 세션 통합 — nixos-config 쪽
 
-하이프랜드 모듈(`modules/nixos/hyprland/default.nix`)과 같은 틀로 `modules/nixos/subline/`을
-둔다 \[잠정\]:
+레포의 `nixosModules.default`(`nix/module.nix`)가 공통 부분을 맡는다(2026-10-13, 기기에서
+켜 본 적은 없다): `programs.subline.enable`이 패키지와 xwayland-satellite, 세션 엔트리
+(`services.displayManager.sessionPackages`), 포털(`xdg.portal.config.subline`: gtk + gnome-keyring),
+polkit 에이전트(mate-polkit 사용자 유닛, `XDG_CURRENT_DESKTOP=subline`일 때만), dconf를,
+`greeter`가 greetd 로그인 화면을, `uwsm`이 uwsm 세션 엔트리(`programs.uwsm.waylandCompositors.subline`)를
+켠다. `nixos-config`의 `modules/nixos/subline/`은 이 모듈을 가져오고 하이프랜드 모듈과 같은
+틀로 나머지를 둔다 \[잠정\]:
 
-- 세션 엔트리는 패키지가 `share/wayland-sessions/subline.desktop`을 들고 나오게 한다.
-  greetd(tuigreet)가 그걸 읽는다. uwsm을 쓰면 하이프랜드와 같은 `wayland-wm@subline.desktop.service`
-  이름이 생기고, DMS 유닛의 `wantedBy`에 그 이름을 더하면 셸이 같이 뜬다 — 왜 target이
-  아니라 service에 거는지는 하이프랜드 모듈 주석에 있다(ordering cycle).
-- 환경 변수는 하이프랜드와 같은 사정이다: 컴포지터가 띄우는 자식과 systemd 유닛(DMS)이
-  보는 환경이 다르다. `main.rs`가 직접 `dbus-update-activation-environment`를 부르는
-  것과 uwsm이 하는 것 중 하나만 남긴다.
+- uwsm을 쓰면 하이프랜드와 같은 `wayland-wm@subline….service` 이름이 생기고, DMS 유닛의
+  `wantedBy`에 그 이름을 더하면 셸이 같이 뜬다 — 왜 target이 아니라 service에 거는지는
+  하이프랜드 모듈 주석에 있다(ordering cycle).
+- 환경 변수는 하나만 남겼다: uwsm이 띄우면 subline이 알아보고 `uwsm finalize`만 부른다.
+  그 밖의 세션 매니저면 `--no-session-env`.
 - 설정은 니리·하이프랜드처럼 `$HOME`에 시드하고(`rice_sync`), 레포로 되받는 것은
   `apps/rice/save`에 한 줄 더한다. `config.toml` 핫리로드라 이 모양이 맞다.
-- 포털: `xdg.portal` 모듈의 `config.subline`에 지금 `subline-portals.conf` 내용을 옮긴다.
 
 ## 순서 \[잠정\]
 

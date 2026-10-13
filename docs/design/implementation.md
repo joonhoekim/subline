@@ -9,6 +9,7 @@ v1은 Rust + Smithay로 만들고, 에이전트가 사람 없이 검증할 수 �
 - 언어와 라이브러리: Rust, Smithay. 참고 구현은 niri(제스처, 애니메이션, IPC)와 anvil(프로토콜 연결).
 - 백엔드: DRM/KMS + libinput(실기기), winit(개발용 중첩), headless(자동 테스트).
 - XWayland는 컴포지터에 넣지 않고 xwayland-satellite로 분리한다.
+- 설치: Debian은 `tools/session/install.sh`, NixOS는 레포의 flake(2026-10-13). [다른 기기에 설치](../install.md).
 
 **크레이트 분리**
 

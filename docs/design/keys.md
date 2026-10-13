@@ -14,6 +14,7 @@
 - 키 리매핑(Caps 레이어, tap-hold, 홈row modifier)은 subline이 하지 않는다. keyd나 kanata처럼 컴포지터 아래에서 도는 리매퍼의 몫이고, subline은 리매핑된 키를 받는다. 리매퍼가 `subline msg`를 직접 부르는 방식은 권하지 않는다. 셸 동작은 바인딩을 거쳐야 제스처와 같은 경로로 재생된다.
 - 바인딩 목록은 IPC로 읽을 수 있게 해서 치트시트를 만들 수 있게 한다([셸 인터페이스](ipc.md)).
 - 설정에서는 `[keys] preset = "default"|"ijkl"`로 프리셋을 고르고, `[keys.bind]`의 `"Mod+Shift+J" = "move-column-left"`가 그 위에 덧씌워진다. 동작은 액션 이름, `spawn:<명령>`, `workspace:<n>`(지금 격자의 칸·워크스페이스 n), `grid:<n>`(격자 n), `send-to-grid:<n>`(창을 격자 n으로)이고 `"none"`은 프리셋의 키를 푼다. 글자 키는 대소문자를 가리지 않고 Shift는 따로 적는다.
+- 터미널은 `terminal` 동작이다(ijkl의 Mod+Return, 2026-10-13) \[잠정\]: `$TERMINAL`, 없으면 `xdg-terminal-exec`, 없으면 PATH에 있는 알려진 터미널의 첫째(`x-terminal-emulator`(Debian의 대안 선택), foot, kitty, alacritty, ghostty, wezterm, ptyxis, gnome-terminal, kgx, konsole, xfce4-terminal, xterm). 홈에서 여는 터미널 앱(`Terminal=true`)도 같은 터미널로 연다. 전에는 Debian 전용 `x-terminal-emulator`를 박아 두었다.
 - `Mod`는 `keys.mod`(기본 Super)다. winit 중첩에서는 바깥 데스크톱이 Super를 가져가므로 Alt가 Mod를 대신하고, Super+Alt 조합은 Alt 하나가 된다. 목록은 `subline msg bindings`로 읽는다.
 
 | 액션 | 제스처 | 단축키 \[잠정\] |
