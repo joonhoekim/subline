@@ -63,7 +63,7 @@ pub struct Mirror {
 pub struct Desk {
     pub shell: crate::shell::Shell,
     /// Home drawn into a texture at this display's size.
-    pub home_baked: crate::bake::Textures<crate::home::BakeKey>,
+    pub home_baked: crate::home::HomeBaked,
     pub camera: Camera,
     pub overview: crate::overview::Overview,
     /// How far the view is off its rest, along the row and between rows; springs back to 0.

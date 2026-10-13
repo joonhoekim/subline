@@ -6,14 +6,14 @@ use smithay::{
     backend::renderer::{ImportAll, ImportMem, Renderer},
     desktop::Window,
     input::keyboard::{Keysym, ModifiersState},
-    utils::{Logical, Point, Rectangle},
+    utils::{Logical, Point, Rectangle, Size},
 };
 use subline_gesture::Axis;
 use subline_ipc::View;
 
 use crate::theme::{DIM, FIELD_BG, FONT_BODY, FONT_CLOCK, FONT_DATE, FONT_LABEL, WHITE};
 use crate::{
-    bake::{Bake, Textures, bake_into},
+    bake::{Bake, Baked, Textures, bake_into},
     desktop::{self, Entry},
     layout::Layout,
     motion::{Motion, SETTLED_PX, Scroller},
@@ -173,6 +173,10 @@ fn bottom(view: Rectangle<i32, Logical>, keys: Option<i32>) -> i32 {
     keys.map_or(view.loc.y + view.size.h - BOTTOM, |top| top.min(view.loc.y + view.size.h - BOTTOM))
 }
 
+fn columns(view: Rectangle<i32, Logical>) -> i32 {
+    ((view.size.w - 2 * PAD) / CELL.0).max(3)
+}
+
 fn search_box(view: Rectangle<i32, Logical>, insets: crate::state::Insets) -> Rectangle<i32, Logical> {
     let w = SEARCH.0.min(view.size.w - 2 * PAD);
     Rectangle::new((view.loc.x + (view.size.w - w) / 2, view.loc.y + insets.top + PAD + SEARCH_TOP).into(), (w, SEARCH.1).into())
@@ -184,7 +188,7 @@ impl Home {
     fn cells(&mut self, view: Rectangle<i32, Logical>, insets: crate::state::Insets, facts: &HomeFacts, offset: f64) -> (Vec<Cell>, Rectangle<i32, Logical>, f64) {
         let shown = self.shown(&facts.query);
         let count = shown.len() as i32;
-        let columns = ((view.size.w - 2 * PAD) / CELL.0).max(3);
+        let columns = columns(view);
         let left = view.loc.x + (view.size.w - columns * CELL.0) / 2;
         let top = view.loc.y + insets.top + PAD + WIDGET_H;
         let bottom = bottom(view, facts.keys);
@@ -209,24 +213,28 @@ impl Home {
     fn key(&self, cx: &Cx, facts: &HomeFacts, icons: &crate::icons::Icons, scale: f64) -> BakeKey {
         let view = cx.viewport;
         BakeKey {
-            view,
-            insets: cx.insets,
-            scale: scale.to_bits(),
-            clock: crate::time::clock(),
-            date: crate::time::date(),
-            query: facts.query.clone(),
-            field: facts.field,
+            layers: LayerKey {
+                view,
+                insets: cx.insets,
+                scale: scale.to_bits(),
+                clock: crate::time::clock(),
+                date: crate::time::date(),
+                query: facts.query.clone(),
+                field: facts.field,
+                apps: self.apps.as_ref().map_or(0, Vec::len),
+                icons: icons.generation,
+            },
             offset: self.scroll.value(cx.frame).round() as i32,
             bottom: bottom(view, facts.keys),
-            apps: self.apps.as_ref().map_or(0, Vec::len),
-            icons: icons.generation,
         }
     }
 
     /// Home is drawn once into a texture, again only when what it shows changes; each slot is
-    /// that texture moved and faded, however many there are and however they move. `slots`:
-    /// where it is drawn and how much of it shows over what an empty cell shows instead.
-    pub fn render<R>(&mut self, cx: &Cx, draw: &mut Draw<R>, baked: &mut Textures<BakeKey>, facts: &HomeFacts, slots: Vec<(HomeSlot, f64)>) -> Vec<ShellElement<R>>
+    /// that texture moved and faded, however many there are and however they move. Home's layers
+    /// are drawn once (`Bands`): a slot shown fully is the layers, so that scrolling only moves
+    /// the grid's, and the texture a fading slot shows is put together from them.
+    /// `slots`: where it is drawn and how much of it shows over what an empty cell shows instead.
+    pub fn render<R>(&mut self, cx: &Cx, draw: &mut Draw<R>, baked: &mut HomeBaked, facts: &HomeFacts, slots: Vec<(HomeSlot, f64)>) -> Vec<ShellElement<R>>
     where
         R: Bake,
         R::TextureId: Clone + Send + 'static,
@@ -239,38 +247,107 @@ impl Home {
         let key = self.key(cx, facts, draw.icons, scale);
         let start = Instant::now();
         let context = draw.renderer.context_id();
-        let size = view.size.to_f64().to_physical(scale).to_i32_round();
-        let fresh = R::kept(baked).as_ref().is_some_and(|b| b.shows(&key, &context));
-        if !fresh {
+        let (cells, area, _) = self.cells(view, cx.insets, facts, 0.0);
+        let rows = cells.last().map_or(0, |c| (c.icon.loc.y - 8 - area.loc.y) / CELL.1 + 1);
+        // Laid out for every app, so that a search does not make a new texture at each key.
+        let apps = self.apps.as_deref().unwrap_or_default();
+        let columns = columns(view);
+        let bands = Bands::new(area.loc.y - view.loc.y, (apps.len() as i32 + columns - 1) / columns, apps.iter().any(|a| a.icon.is_some()));
+        let layered = bands.height as f64 * scale <= MAX_BANDS;
+        let opaque = |slot: &HomeSlot| layered && slot.alpha >= 1.0;
+        let mut baked_now = false;
+
+        if layered && !(R::kept(&mut baked.bands).as_ref().is_some_and(|b| b.shows(&key.layers, &context)) && baked.layout == Some(bands)) {
             draw.paint.hold_begin();
-            let content = self.content(cx, draw, facts, Point::from((-view.loc.x, -view.loc.y)));
-            draw.paint.hold_end();
-            if bake_into(&mut *draw.renderer, R::kept(baked), key, size, scale, &content) {
-                self.bakes += 1;
+            let mut content = Vec::new();
+            for (layer, y) in bands.layers() {
+                let grid = layer == 0 || layer == 2;
+                let from = if grid { area.loc.y } else { view.loc.y };
+                let mut layers = self.content(cx, draw, facts, Point::from((-view.loc.x, y - from)), 0.0, !grid);
+                content.append(&mut layers[layer]);
             }
+            if !facts.query.is_empty() {
+                // Every app's name and mark stay ready for when the search is cleared.
+                let all = HomeFacts { query: String::new(), ..facts.clone() };
+                self.content(cx, draw, &all, Point::from((0, 0)), 0.0, false);
+            }
+            draw.paint.hold_end();
+            let size = Size::<i32, Logical>::from((view.size.w, bands.height)).to_f64().to_physical(scale).to_i32_round();
+            baked_now |= bake_into(&mut *draw.renderer, R::kept(&mut baked.bands), key.layers.clone(), size, scale, &content);
+            baked.layout = Some(bands);
         }
-        let Some(baked) = R::kept(baked).as_mut() else { return Vec::new() };
-        let elements: Vec<_> = slots
-            .iter()
-            .enumerate()
-            .map(|(i, (slot, share))| {
-                let lift = ((1.0 - slot.alpha) * RISE + (1.0 - share) * view.size.h as f64).round() as i32;
-                baked.element(i, view.loc + Point::from((slot.dx, slot.dy + lift)), view.size, scale, slot.alpha)
+
+        // The grid's rows at this offset, as the whole picture leaves out those wholly outside
+        // the grid's area.
+        let shown: Vec<i32> = (0..rows)
+            .filter(|r| {
+                let y = area.loc.y + r * CELL.1 + key.offset + 8;
+                y + ICON >= area.loc.y && y <= area.loc.y + area.size.h
             })
             .collect();
-        tracing::debug!(slots = slots.len(), baked = !fresh, us = start.elapsed().as_micros() as u64, "home frame");
+        // The layers with the display's corner at `origin`, as the `n`th place they are drawn.
+        let layers_at = |layers: &mut Baked<R::TextureId, LayerKey>, n: usize, origin: Point<i32, Logical>, alpha: f64| -> Vec<ShellElement<R>> {
+            let mut elements = Vec::new();
+            for (layer, y) in bands.layers() {
+                let n = 4 * n + layer;
+                if layer == 0 || layer == 2 {
+                    let (Some(first), Some(last)) = (shown.first(), shown.last()) else { continue };
+                    let part = Rectangle::new((0, y + first * CELL.1).into(), (view.size.w, (last - first + 1) * CELL.1).into());
+                    let at = origin + Point::from((0, area.loc.y - view.loc.y + key.offset + first * CELL.1));
+                    elements.push(layers.element_part(n, part, at, scale, alpha));
+                } else {
+                    let part = Rectangle::new((0, y).into(), (view.size.w, bands.top).into());
+                    elements.push(layers.element_part(n, part, origin, scale, alpha));
+                }
+            }
+            elements
+        };
+
+        if slots.iter().any(|(s, _)| !opaque(s)) {
+            if !R::kept(&mut baked.whole).as_ref().is_some_and(|b| b.shows(&key, &context)) {
+                let content = match R::kept(&mut baked.bands).as_mut().filter(|_| layered) {
+                    Some(layers) => layers_at(layers, 0, Point::from((0, 0)), 1.0),
+                    None => {
+                        draw.paint.hold_begin();
+                        let content = self.content(cx, draw, facts, Point::from((-view.loc.x, -view.loc.y)), key.offset as f64, true);
+                        draw.paint.hold_end();
+                        content.into_iter().flatten().collect()
+                    }
+                };
+                let size = view.size.to_f64().to_physical(scale).to_i32_round();
+                baked_now |= bake_into(&mut *draw.renderer, R::kept(&mut baked.whole), key.clone(), size, scale, &content);
+            }
+        }
+        if baked_now {
+            self.bakes += 1;
+        }
+
+        let mut elements = Vec::new();
+        for (i, (slot, share)) in slots.iter().enumerate() {
+            let lift = ((1.0 - slot.alpha) * RISE + (1.0 - share) * view.size.h as f64).round() as i32;
+            let origin = view.loc + Point::from((slot.dx, slot.dy + lift));
+            if opaque(slot) {
+                if let Some(layers) = R::kept(&mut baked.bands).as_mut() {
+                    elements.extend(layers_at(layers, i + 1, origin, 1.0));
+                }
+            } else if let Some(whole) = R::kept(&mut baked.whole).as_mut() {
+                elements.push(whole.element(i, origin, view.size, scale, slot.alpha));
+            }
+        }
+        tracing::debug!(slots = slots.len(), baked = baked_now, us = start.elapsed().as_micros() as u64, "home frame");
         elements
     }
 
-    /// Everything home shows, moved by `at`, fully opaque.
-    fn content<R>(&mut self, cx: &Cx, draw: &mut Draw<R>, facts: &HomeFacts, at: Point<i32, Logical>) -> Vec<ShellElement<R>>
+    /// Everything home shows, moved by `at`, fully opaque, as layers front to back: the grid's
+    /// icons, the text above the grid, the rest of the grid, the search field. `cull`: without
+    /// the rows wholly outside the grid's area.
+    fn content<R>(&mut self, cx: &Cx, draw: &mut Draw<R>, facts: &HomeFacts, at: Point<i32, Logical>, offset: f64, cull: bool) -> [Vec<ShellElement<R>>; 4]
     where
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
         let alpha = 1.0;
         let view = cx.viewport;
-        let offset = self.scroll.value(cx.frame);
         let (cells, mut area, _) = self.cells(view, cx.insets, facts, offset);
         let Draw { renderer, paint, icons, scale } = draw;
         let (renderer, paint, icons, scale) = (&mut **renderer, &mut **paint, &mut **icons, *scale);
@@ -278,6 +355,7 @@ impl Home {
         let mut elements = Vec::new();
 
         let mut texts: Vec<(String, f32, [u8; 4], Point<i32, Logical>)> = Vec::new();
+        let mut grid_texts: Vec<(String, f32, [u8; 4], Point<i32, Logical>)> = Vec::new();
         let center_x = view.loc.x + view.size.w / 2 + at.x;
         let widget_top = view.loc.y + cx.insets.top + PAD + at.y;
         texts.push((crate::time::clock(), FONT_CLOCK, WHITE, (center_x, widget_top).into()));
@@ -312,7 +390,7 @@ impl Home {
         for cell in &cells {
             let mut icon = cell.icon;
             icon.loc += at;
-            if icon.loc.y + ICON < area.loc.y || icon.loc.y > area.loc.y + area.size.h {
+            if cull && (icon.loc.y + ICON < area.loc.y || icon.loc.y > area.loc.y + area.size.h) {
                 continue;
             }
             let Some(app) = self.apps.as_ref().and_then(|a| a.get(cell.app)) else { continue };
@@ -325,11 +403,11 @@ impl Home {
                 elements.extend(i.shell(renderer, icon, scale, alpha));
             } else if let crate::icons::Lookup::Missing = lookup {
                 // Set with home's other text, by its top centre.
-                texts.push((crate::draw::initial_of(name), TILE_FONT, WHITE, icon.loc + Point::from((ICON / 2, (ICON - TILE_FONT as i32 * 5 / 4) / 2))));
+                grid_texts.push((crate::draw::initial_of(name), TILE_FONT, WHITE, icon.loc + Point::from((ICON / 2, (ICON - TILE_FONT as i32 * 5 / 4) / 2))));
                 tiles.push((icon, crate::draw::app_tile_color(Some(name))));
             }
             let label = self.fitted.entry(cell.app).or_insert_with(|| paint.fit(name, FONT_LABEL, CELL.0 - 8)).clone();
-            texts.push((label, FONT_LABEL, WHITE, cell.label + at));
+            grid_texts.push((label, FONT_LABEL, WHITE, cell.label + at));
         }
 
         let tile_elements: Vec<_> = tiles
@@ -337,15 +415,67 @@ impl Home {
             .filter_map(|(rect, color)| paint.rounded(rect.size, ICON / 4, color, scale).element(renderer, rect.loc, scale, alpha))
             .map(ShellElement::Memory)
             .collect();
-        for (text, font, color, top_center) in texts {
-            let label = paint.label(&text, font, color, scale);
-            let loc = top_center - Point::from((label.size.w / 2, 0));
-            elements.extend(label.shell(renderer, loc, scale, alpha));
-        }
-        elements.extend(tile_elements);
-        elements.extend(search);
-        elements
+        let mut set = |texts: Vec<(String, f32, [u8; 4], Point<i32, Logical>)>| -> Vec<ShellElement<R>> {
+            let mut out = Vec::new();
+            for (text, font, color, top_center) in texts {
+                let label = paint.label(&text, font, color, scale);
+                let loc = top_center - Point::from((label.size.w / 2, 0));
+                out.extend(label.shell(renderer, loc, scale, alpha));
+            }
+            out
+        };
+        let above = set(texts);
+        let mut grid = set(grid_texts);
+        grid.extend(tile_elements);
+        [elements, above, grid, search]
     }
+}
+
+/// Home's layers in one texture, top to bottom in their order front to back: the grid's icons
+/// (when it has any), the text above the grid, the rest of the grid, the search field. The grid's
+/// bands hold all its rows; the other two reach from the display's top past the grid's top, as
+/// far as the line that says a search found nothing. A gap keeps one band from bleeding into the
+/// next where the scale is not whole.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Bands {
+    top: i32,
+    grid: i32,
+    icons: bool,
+    height: i32,
+}
+
+const GAP: i32 = 2;
+/// The most texture height (px) the layers take; a longer grid is drawn whole at every offset.
+const MAX_BANDS: f64 = 8192.0;
+
+impl Bands {
+    fn new(grid_top: i32, rows: i32, icons: bool) -> Self {
+        let (top, grid) = (grid_top + 64, rows * CELL.1);
+        let height = if icons { grid + GAP } else { 0 } + 2 * (top + GAP) + grid;
+        Self { top, grid, icons, height }
+    }
+
+    /// The layers there are, with where each band starts.
+    fn layers(self) -> Vec<(usize, i32)> {
+        let mut y = 0;
+        let mut out = Vec::new();
+        for (layer, h) in [(0, self.grid), (1, self.top), (2, self.grid), (3, self.top)] {
+            if layer == 0 && !self.icons {
+                continue;
+            }
+            out.push((layer, y));
+            y += h + GAP;
+        }
+        out
+    }
+}
+
+/// Home's pictures on one display.
+#[derive(Default)]
+pub struct HomeBaked {
+    whole: Textures<BakeKey>,
+    bands: Textures<LayerKey>,
+    layout: Option<Bands>,
 }
 
 impl Subline {
@@ -605,8 +735,16 @@ pub fn slots_in(layout: &Layout<Window>, view: Rectangle<i32, Logical>, overview
         .collect()
 }
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct BakeKey {
+    layers: LayerKey,
+    offset: i32,
+    bottom: i32,
+}
+
+/// What home shows but where its grid is scrolled to and how far down it reaches.
+#[derive(Clone, PartialEq)]
+pub struct LayerKey {
     view: Rectangle<i32, Logical>,
     insets: crate::state::Insets,
     scale: u64,
@@ -614,8 +752,6 @@ pub struct BakeKey {
     date: String,
     query: String,
     field: Option<bool>,
-    offset: i32,
-    bottom: i32,
     apps: usize,
     icons: u64,
 }

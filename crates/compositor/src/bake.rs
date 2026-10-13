@@ -38,11 +38,28 @@ impl<T: Texture + Clone + Send + 'static, K: PartialEq> Baked<T, K> {
     where
         R: Renderer<TextureId = T> + ImportAll + ImportMem,
     {
+        let pixels = self.texture.size();
+        let src = Rectangle::from_size((pixels.w as f64, pixels.h as f64).into());
+        self.element_src(n, src, loc, size, scale, alpha)
+    }
+
+    /// The part `part` (logical, as baked at `scale`) drawn as the `n`th place, at `loc`.
+    pub fn element_part<R>(&mut self, n: usize, part: Rectangle<i32, Logical>, loc: Point<i32, Logical>, scale: f64, alpha: f64) -> ShellElement<R>
+    where
+        R: Renderer<TextureId = T> + ImportAll + ImportMem,
+    {
+        let src = part.to_f64().to_physical(scale);
+        let src = Rectangle::new((src.loc.x, src.loc.y).into(), (src.size.w, src.size.h).into());
+        self.element_src(n, src, loc, part.size, scale, alpha)
+    }
+
+    fn element_src<R>(&mut self, n: usize, src: Rectangle<f64, Logical>, loc: Point<i32, Logical>, size: Size<i32, Logical>, scale: f64, alpha: f64) -> ShellElement<R>
+    where
+        R: Renderer<TextureId = T> + ImportAll + ImportMem,
+    {
         while self.ids.len() <= n {
             self.ids.push(Id::new());
         }
-        let pixels = self.texture.size();
-        let src = Rectangle::from_size((pixels.w as f64, pixels.h as f64).into());
         ShellElement::Baked(TextureRenderElement::from_static_texture(
             self.ids[n].clone(),
             self.context.clone(),
