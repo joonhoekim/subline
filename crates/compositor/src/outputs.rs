@@ -21,7 +21,7 @@ use subline_config::{
 use subline_ipc::{ModeInfo, OutputChange, OutputInfo};
 
 use crate::{
-    screens::{is_builtin, screen_key},
+    displays::{is_builtin, screen_key},
     state::Subline,
     transform::{of_transform, rotation_of, to_transform},
 };
@@ -48,7 +48,7 @@ pub struct Head {
 }
 
 impl Head {
-    /// What it is known by when it comes back: as `screens::screen_key`.
+    /// What it is known by when it comes back: as `displays::screen_key`.
     pub fn id(&self) -> String {
         format!("{}|{}|{}", self.make, self.model, self.serial)
     }
@@ -168,8 +168,8 @@ impl Subline {
         if let Some(head) = self.outputs.heads.iter_mut().find(|h| h.builtin) {
             head.scale = scale;
         }
-        let Some(i) = self.screens.list.iter().position(|s| s.builtin) else { return };
-        let output = self.screens.list[i].output.clone();
+        let Some(i) = self.displays.list.iter().position(|s| s.builtin) else { return };
+        let output = self.displays.list[i].output.clone();
         if (output.current_scale().fractional_scale() - scale).abs() < 1e-6 {
             return;
         }
@@ -227,18 +227,18 @@ impl Subline {
     }
 
     fn screen_index(&self, name: &str) -> Option<usize> {
-        self.screens.list.iter().position(|s| s.output.name() == name)
+        self.displays.list.iter().position(|s| s.output.name() == name)
     }
 
     /// The display a mirror shows, by name.
     fn mirror_source(&self, name: &str) -> Option<String> {
-        self.screens.mirrors.iter().find(|m| m.output.name() == name).map(|m| m.source.name())
+        self.displays.mirrors.iter().find(|m| m.output.name() == name).map(|m| m.source.name())
     }
 
     /// An output shown: a screen of its own, or a mirror of one of the screens with its own
     /// scale put aside; a mirror whose source is not shown gets a place of its own.
     fn show(&mut self, output: Output, head: &Head, target: &Target) {
-        let source = target.mirror.as_ref().and_then(|name| self.screen_index(name)).map(|i| self.screens.list[i].output.clone());
+        let source = target.mirror.as_ref().and_then(|name| self.screen_index(name)).map(|i| self.displays.list[i].output.clone());
         match source {
             Some(source) => {
                 output.change_current_state(None, None, Some(Scale::Fractional(target.scale)), None);
@@ -264,10 +264,10 @@ impl Subline {
             .heads
             .iter()
             .map(|h| {
-                let mirror = self.screens.mirrors.iter().find(|m| m.output.name() == h.name);
+                let mirror = self.displays.mirrors.iter().find(|m| m.output.name() == h.name);
                 let target = match (self.screen_index(&h.name), mirror) {
                     (Some(i), _) => {
-                        let s = &self.screens.list[i];
+                        let s = &self.displays.list[i];
                         Target {
                             enabled: true,
                             mode: s.output.current_mode().unwrap_or(h.preferred_mode()),
@@ -352,7 +352,7 @@ impl Subline {
         // the picture goes first; the connector stays driven unless it goes off.
         let mut kept = Vec::new();
         for (head, target) in &targets {
-            let Some(output) = self.screens.named(&head.name) else { continue };
+            let Some(output) = self.displays.named(&head.name) else { continue };
             if target.enabled && self.mirror_source(&head.name) == target.mirror {
                 continue;
             }
@@ -372,7 +372,7 @@ impl Subline {
         }
         // Those with a place first, so mirrors find what they show.
         for mirrors in [false, true] {
-            let on: Vec<&(Head, Target)> = targets.iter().filter(|(h, t)| t.enabled && t.mirror.is_some() == mirrors && self.screens.named(&h.name).is_none()).collect();
+            let on: Vec<&(Head, Target)> = targets.iter().filter(|(h, t)| t.enabled && t.mirror.is_some() == mirrors && self.displays.named(&h.name).is_none()).collect();
             for (head, target) in on {
                 if let Some(k) = kept.iter().position(|o| o.name() == head.name) {
                     let output = kept.remove(k);
@@ -403,7 +403,7 @@ impl Subline {
             }
         }
         for (head, target) in targets.iter().filter(|(_, t)| t.enabled) {
-            let Some(output) = self.screens.named(&head.name) else { continue };
+            let Some(output) = self.displays.named(&head.name) else { continue };
             let old = output.current_mode();
             if old == Some(target.mode) {
                 continue;
@@ -419,14 +419,14 @@ impl Subline {
         }
         self.outputs.backend = backend;
         for (head, _) in &targets {
-            let shown = self.screens.named(&head.name).is_some();
+            let shown = self.displays.named(&head.name).is_some();
             if let Some(h) = self.outputs.heads.iter_mut().find(|h| h.name == head.name) {
                 h.off = !shown;
             }
         }
 
         for (head, target) in targets.iter().filter(|(_, t)| t.enabled) {
-            if let Some(m) = self.screens.mirrors.iter_mut().find(|m| m.output.name() == head.name) {
+            if let Some(m) = self.displays.mirrors.iter_mut().find(|m| m.output.name() == head.name) {
                 m.scale = target.scale;
                 if m.output.current_transform() != target.transform {
                     m.output.change_current_state(None, Some(target.transform), None, None);
@@ -434,8 +434,8 @@ impl Subline {
                 continue;
             }
             let Some(i) = self.screen_index(&head.name) else { continue };
-            let output = self.screens.list[i].output.clone();
-            self.screens.list[i].place = target.position;
+            let output = self.displays.list[i].output.clone();
+            self.displays.list[i].place = target.position;
             if (output.current_scale().fractional_scale() - target.scale).abs() > 1e-6 {
                 tracing::info!(name = head.name, scale = target.scale, "display scale");
                 output.change_current_state(None, None, Some(Scale::Fractional(target.scale)), None);
@@ -454,7 +454,7 @@ impl Subline {
             }
         }
         // Windows are told their display's scale anew.
-        self.screens.several = true;
+        self.displays.several = true;
         self.relayout();
         match errors.is_empty() {
             true => Ok(()),
@@ -470,7 +470,7 @@ impl Subline {
         if placing {
             for (h, t) in &mut targets {
                 if let Some(i) = self.screen_index(&h.name) {
-                    t.position = Some(self.screens.list[i].output.current_location());
+                    t.position = Some(self.displays.list[i].output.current_location());
                 }
             }
         }
@@ -542,7 +542,7 @@ impl Subline {
             .iter()
             .map(|h| {
                 let id = h.id();
-                if let Some(m) = self.screens.mirrors.iter().find(|m| m.output.name() == h.name) {
+                if let Some(m) = self.displays.mirrors.iter().find(|m| m.output.name() == h.name) {
                     let source = self.head(&m.source.name()).map_or_else(|| screen_key(&m.source), Head::id);
                     return conf::Display {
                         id,
@@ -556,7 +556,7 @@ impl Subline {
                 }
                 match self.screen_index(&h.name) {
                     Some(i) => {
-                        let o = &self.screens.list[i].output;
+                        let o = &self.displays.list[i].output;
                         conf::Display {
                             id,
                             enabled: true,
@@ -592,7 +592,7 @@ impl Subline {
     /// are listed.
     pub fn heads_info(&self) -> Vec<OutputInfo> {
         let mut out = Vec::new();
-        for (i, s) in self.screens.list.iter().enumerate() {
+        for (i, s) in self.displays.list.iter().enumerate() {
             let o = &s.output;
             let (Some(mode), Some(view)) = (o.current_mode(), self.space.output_geometry(o)) else { continue };
             let head = self.head(&o.name()).cloned().unwrap_or_else(|| Head::of_output(o, s.builtin));
@@ -606,7 +606,7 @@ impl Subline {
                 ..head_info(&head, mode, o.current_scale().fractional_scale(), o.current_transform())
             });
         }
-        for m in &self.screens.mirrors {
+        for m in &self.displays.mirrors {
             let o = &m.output;
             let Some(mode) = o.current_mode() else { continue };
             let Some(logical) = out.iter().find(|s| s.name == m.source.name()).map(|s| s.logical) else { continue };
@@ -619,7 +619,7 @@ impl Subline {
                 ..head_info(&head, mode, m.scale, o.current_transform())
             });
         }
-        for h in self.outputs.heads.iter().filter(|h| self.screens.named(&h.name).is_none()) {
+        for h in self.outputs.heads.iter().filter(|h| self.displays.named(&h.name).is_none()) {
             let t = self.outputs_fresh(h);
             out.push(head_info(h, t.mode, t.scale, t.transform));
         }

@@ -328,7 +328,7 @@ impl Subline {
     /// Held at the screen's edge on the ribbon, the grid slides to the cell beyond it, as a
     /// swipe would; it does again only after the finger has left the edges.
     fn lift_edge(&mut self, pos: Point<f64, Logical>) {
-        let Some(view) = self.view().map(|v| v.to_f64()) else { return };
+        let Some(view) = self.viewport().map(|v| v.to_f64()) else { return };
         let edge = self.mm(EDGE_MM);
         let top = view.loc.y + self.insets().top as f64;
         let toward = if pos.x < view.loc.x + edge {
@@ -414,7 +414,7 @@ impl Subline {
     /// the part of it held over; an empty cell; a row of the overview's workspace list. Nothing
     /// over the tile itself, the strip, or the dock.
     pub fn tile_target(&self, pos: Point<f64, Logical>, lifted: Option<&Window>) -> Option<Target> {
-        let view = self.view()?.to_f64();
+        let view = self.viewport()?.to_f64();
         if self.shell.view == View::Home || pos.y < view.loc.y + self.insets().top as f64 {
             return None;
         }

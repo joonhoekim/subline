@@ -179,14 +179,14 @@ impl Subline {
     }
 
     pub(super) fn note_w(&self) -> i32 {
-        self.view().map_or(NOTE_W, |v| NOTE_W.min(v.size.w - 2 * LIST_PAD))
+        self.viewport().map_or(NOTE_W, |v| NOTE_W.min(v.size.w - 2 * LIST_PAD))
     }
 
     pub(super) fn banner_layout(&mut self) -> Option<(usize, Rectangle<i32, Logical>, CardLayout)> {
         let banner = self.notes.banner.as_ref()?;
         let (id, reveal) = (banner.id, banner.reveal.value(self.frame));
         let index = self.notes.list.iter().position(|n| n.id == id)?;
-        let view = self.view()?;
+        let view = self.viewport()?;
         let width = self.note_w();
         let layout = self.card_layout(index, width, BANNER_LINES);
         let home_y = view.loc.y + self.insets().top + LIST_PAD / 2;
@@ -282,7 +282,7 @@ impl Subline {
             elements.extend(l.element(renderer, at, scale, 1.0).map(ShellElement::Memory));
             return elements;
         }
-        let Some(view) = self.view() else { return elements };
+        let Some(view) = self.viewport() else { return elements };
         let scroll = self.shell.panel.notes.scroll.value(self.frame);
         let layout = self.notes_panel_layout(panel.loc, panel.size.h, scroll);
         let title = self.paint.label("알림", FONT, WHITE, scale);

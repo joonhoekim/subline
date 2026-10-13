@@ -127,7 +127,7 @@ impl Subline {
             let parts: Vec<String> = laps.spent.iter().filter(|(_, d)| d.as_micros() > 500).map(|(n, d)| format!("{n}={}us", d.as_micros())).collect();
             tracing::debug!(parts = parts.join(" "), "slow build");
         }
-        let panel = self.on_main() && !self.screens.mirroring;
+        let panel = self.on_main() && !self.displays.mirroring;
         if self.perf.on && panel {
             let now = self.bake_counts();
             self.perf.built(build, laps.spent, std::array::from_fn(|i| now[i] != bakes[i]));
@@ -144,7 +144,7 @@ impl Subline {
         R: crate::bake::Bake,
         R::TextureId: Clone + Send + 'static,
     {
-        let Some(view) = self.view() else {
+        let Some(view) = self.viewport() else {
             return Vec::new();
         };
         let (main, keyboard) = (self.on_main(), self.on_keyboard());

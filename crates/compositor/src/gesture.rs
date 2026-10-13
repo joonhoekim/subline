@@ -472,7 +472,7 @@ impl Subline {
 
     pub fn extent(&self, axis: Axis) -> f64 {
         let size = self
-            .view()
+            .viewport()
             .map_or((1, 1), |g| (g.size.w, g.size.h));
         match axis {
             Axis::Horizontal => size.0 as f64,

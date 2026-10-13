@@ -106,7 +106,7 @@ pub fn init(event_loop: &mut EventLoop<Subline>, state: &mut Subline, outputs: &
         .handle()
         .insert_source(Timer::from_duration(FRAME), move |_, _, state| {
             let now = Instant::now();
-            let outputs: Vec<Output> = state.screens.list.iter().map(|s| s.output.clone()).collect();
+            let outputs: Vec<Output> = state.displays.list.iter().map(|s| s.output.clone()).collect();
             due.retain(|(o, _)| outputs.contains(o));
             canvases.retain(|(o, _)| outputs.contains(o));
             if wanted.replace(false) {
@@ -180,7 +180,7 @@ impl Subline {
         if !self.outputs.heads.iter().any(|h| h.name == name && !h.builtin) {
             return Err(format!("no display {name} to remove"));
         }
-        if let Some(output) = self.screens.named(name) {
+        if let Some(output) = self.displays.named(name) {
             self.remove_output(&output, false);
         }
         self.head_removed(name);

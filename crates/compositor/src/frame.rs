@@ -12,7 +12,7 @@ use smithay::{
     },
 };
 
-use crate::{screens::VIEW_STRIDE, state::Subline};
+use crate::{displays::VIEW_STRIDE, state::Subline};
 
 /// Windows no display shows still hear about once a second, as niri does.
 const THROTTLE: Duration = Duration::from_millis(995);

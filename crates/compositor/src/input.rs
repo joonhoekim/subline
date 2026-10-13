@@ -307,7 +307,7 @@ impl Subline {
     /// Moves the pointer across the displays as they are arranged, never off them. While it
     /// stands in for a finger on the shell it stays on the main display.
     pub fn pointer_by(&mut self, delta: Point<f64, Logical>, time: InputTime) {
-        let Some(view) = self.view() else { return };
+        let Some(view) = self.viewport() else { return };
         let current = self.seat.get_pointer().unwrap().current_location();
         let pos = if self.shell_pointer {
             let pos = current + delta;
@@ -411,12 +411,12 @@ impl Subline {
 
     /// A point of the display at hand, which a touch focused as it went down.
     pub fn denormalized(&self, x: f64, y: f64) -> Option<Point<f64, Logical>> {
-        let geo = self.view()?;
+        let geo = self.viewport()?;
         Some(geo.loc.to_f64() + Point::from((x * geo.size.w as f64, y * geo.size.h as f64)))
     }
 
     fn pointer_as_touch(&mut self, t_us: u64, state: ButtonState, pos: Point<f64, Logical>) {
-        let Some(view) = self.view() else { return };
+        let Some(view) = self.viewport() else { return };
         let (x, y) = ((pos.x - view.loc.x as f64) / view.size.w as f64, (pos.y - view.loc.y as f64) / view.size.h as f64);
         let event = match (state, self.shell_pointer) {
             (ButtonState::Pressed, false) => TouchEvent::Down { slot: POINTER_SLOT, x, y },
@@ -440,7 +440,7 @@ impl Subline {
         if pressed && button == BTN_LEFT && !self.shell_pointer && self.greeter.is_none() && self.strip_click(at) {
             return;
         }
-        let here = self.view().is_some_and(|v| v.to_f64().contains(at));
+        let here = self.viewport().is_some_and(|v| v.to_f64().contains(at));
         let on_shell = here && (self.shell.view != View::Ribbon || self.shell.panel.kind.is_some() || self.seam_at(at).is_some());
         let shell = pressed && on_shell && self.greeter.is_none();
         if button == BTN_LEFT && (shell || self.shell_pointer) {

@@ -18,7 +18,7 @@ impl Subline {
         use crate::{ribbon::Mode, state::window_id};
 
         let mut broken = Vec::new();
-        let list = &self.screens.list;
+        let list = &self.displays.list;
         let grids = self.grids.len();
 
         let at_hand = list.iter().filter(|s| s.at_hand()).count();
@@ -26,9 +26,9 @@ impl Subline {
             broken.push(format!("{at_hand} displays at hand of {}", list.len()));
         }
         if let Some(current) = self.current_index()
-            && self.screens.keyboard.as_ref() != Some(&list[current].output)
+            && self.displays.keyboard.as_ref() != Some(&list[current].output)
         {
-            broken.push(format!("display {current} at hand, the keyboard on {:?}", self.screens.keyboard.as_ref().map(|o| o.name())));
+            broken.push(format!("display {current} at hand, the keyboard on {:?}", self.displays.keyboard.as_ref().map(|o| o.name())));
         }
 
         if self.grid >= grids {
@@ -38,8 +38,8 @@ impl Subline {
         if self.grids[self.grid].windows().next().is_some() {
             broken.push(format!("the stand-in for grid {} holds windows", self.grid));
         }
-        if self.screens.owned.len() > grids {
-            broken.push(format!("{} grids owned of {grids}", self.screens.owned.len()));
+        if self.displays.owned.len() > grids {
+            broken.push(format!("{} grids owned of {grids}", self.displays.owned.len()));
         }
         let shown: Vec<usize> = (0..list.len()).map(|i| self.grid_of_screen(i)).collect();
         for (i, &g) in shown.iter().enumerate() {
@@ -103,17 +103,17 @@ impl Subline {
             if list[..i].iter().any(|o| o.output == s.output) {
                 broken.push(format!("display {} listed twice", s.output.name()));
             }
-            if self.screens.mirror(&s.output).is_some() {
+            if self.displays.mirror(&s.output).is_some() {
                 broken.push(format!("display {} both placed and a mirror", s.output.name()));
             }
         }
-        for m in &self.screens.mirrors {
+        for m in &self.displays.mirrors {
             if !list.is_empty() && !list.iter().any(|s| s.output == m.source) {
                 broken.push(format!("mirror {} shows {}, which is not placed", m.output.name(), m.source.name()));
             }
         }
-        for (i, (key, _)) in self.screens.remembered.iter().enumerate() {
-            if self.screens.remembered[..i].iter().any(|(k, _)| k == key) {
+        for (i, (key, _)) in self.displays.remembered.iter().enumerate() {
+            if self.displays.remembered[..i].iter().any(|(k, _)| k == key) {
                 broken.push(format!("display {key} remembered twice"));
             }
         }

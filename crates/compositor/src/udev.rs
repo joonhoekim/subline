@@ -40,7 +40,7 @@ use crate::{
     outputs::{Head, Target},
     render::CLEAR,
     rotation::Rotation,
-    screens,
+    displays,
     state::Subline,
     turn::Turn,
 };
@@ -292,7 +292,7 @@ fn scan(b: &Rc<RefCell<Backend>>, state: &mut Subline) {
             .filter_map(|c| Some((*c, backend.drm.get_connector(*c, true).ok()?)))
             .filter(|(_, info)| info.state() == connector::State::Connected && !info.modes().is_empty())
             .collect();
-        connected.sort_by_key(|(_, info)| !screens::is_builtin(info.interface().as_str()));
+        connected.sort_by_key(|(_, info)| !displays::is_builtin(info.interface().as_str()));
 
         let mut gone = Vec::new();
         for i in (0..backend.surfaces.len()).rev() {
@@ -354,7 +354,7 @@ fn scan(b: &Rc<RefCell<Backend>>, state: &mut Subline) {
 /// the drm modes they stand for.
 fn head_of(backend: &Backend, state: &Subline, handle: connector::Handle, info: &connector::Info) -> (Head, Vec<control::Mode>) {
     let name = format!("{}-{}", info.interface().as_str(), info.interface_id());
-    let builtin = screens::is_builtin(&name);
+    let builtin = displays::is_builtin(&name);
     let mut drm_modes: Vec<control::Mode> = Vec::new();
     for m in info.modes() {
         if m.flags().contains(control::ModeFlags::INTERLACE) || drm_modes.iter().any(|d| Mode::from(*d) == Mode::from(*m)) {
@@ -367,7 +367,7 @@ fn head_of(backend: &Backend, state: &Subline, handle: connector::Handle, info: 
     }
     let preferred = drm_modes.iter().position(|m| m.mode_type().contains(ModeTypeFlags::PREFERRED)).unwrap_or(0);
     let (w_mm, h_mm) = info.size().unwrap_or((0, 0));
-    let (w_mm, h_mm) = screens::real_size_mm(Mode::from(drm_modes[preferred]).size.into(), (w_mm as i32, h_mm as i32));
+    let (w_mm, h_mm) = displays::real_size_mm(Mode::from(drm_modes[preferred]).size.into(), (w_mm as i32, h_mm as i32));
     let (make, model, serial) = match edid(&backend.drm, handle) {
         Some(e) => e,
         None if builtin => ("subline".into(), "panel".into(), "0".into()),
@@ -378,7 +378,7 @@ fn head_of(backend: &Backend, state: &Subline, handle: connector::Handle, info: 
             let px = Mode::from(drm_modes[preferred]).size;
             (state.builtin_scale((px.w, px.h), (w_mm, h_mm)).unwrap_or(backend.scale), state.rotation.current.output_transform())
         }
-        false => (screens::guess_scale(drm_modes[preferred].size().0 as i32, w_mm), Transform::Normal),
+        false => (displays::guess_scale(drm_modes[preferred].size().0 as i32, w_mm), Transform::Normal),
     };
     tracing::info!(name, make, model, serial, modes = drm_modes.len(), preferred = ?drm_modes[preferred].size(), "display connected");
     let head = Head {

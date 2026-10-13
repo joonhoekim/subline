@@ -160,7 +160,7 @@ impl Subline {
 
     /// The built-in panel turns, when it is on; off, it takes the sensor's turn when it comes on.
     pub fn set_rotation(&mut self, rotation: Rotation) {
-        if self.rotation.current == rotation && self.rotation.request.is_none() || !self.screens.list.iter().any(|s| s.builtin) {
+        if self.rotation.current == rotation && self.rotation.request.is_none() || !self.displays.list.iter().any(|s| s.builtin) {
             return;
         }
         if self.rotation.animate {
@@ -173,7 +173,7 @@ impl Subline {
 
     /// The built-in panel turned; a monitor never turns with the tablet.
     pub fn apply_rotation(&mut self, rotation: Rotation) {
-        let Some(output) = self.screens.list.iter().find(|s| s.builtin).map(|s| s.output.clone()) else { return };
+        let Some(output) = self.displays.list.iter().find(|s| s.builtin).map(|s| s.output.clone()) else { return };
         if self.rotation.current == rotation && output.current_transform() == rotation.output_transform() {
             return;
         }

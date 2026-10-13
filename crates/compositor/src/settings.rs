@@ -143,7 +143,7 @@ impl Subline {
             let mode = self.grid_mode(g);
             self.grid_mut(g).set_mode(mode);
         }
-        for i in 0..self.screens.list.len() {
+        for i in 0..self.displays.list.len() {
             self.with_screen(i, |s| s.shell_changed());
         }
         self.accent_tell();

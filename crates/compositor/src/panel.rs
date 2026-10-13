@@ -235,7 +235,7 @@ impl Subline {
 
     /// Where the panel rests when fully out.
     fn panel_home(&mut self, kind: PanelKind) -> Option<Rectangle<i32, Logical>> {
-        let view = self.view()?;
+        let view = self.viewport()?;
         let page = self.shell.panel.page_of(kind);
         let header = kind.header_h();
         Some(match kind {

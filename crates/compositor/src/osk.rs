@@ -205,12 +205,12 @@ impl Subline {
         let typing = self.field.is_some() || (on_ribbon && self.text_inputs.active().is_some());
         let wanted = screen.is_some() && ((typing && !self.osk.dismissed && self.osk_auto()) || self.osk.manual);
         if wanted && let Some(i) = screen {
-            let output = self.screens.list[i].output.clone();
-            if self.screens.osk.as_ref() != Some(&output) && self.osk.is_up() {
+            let output = self.displays.list[i].output.clone();
+            if self.displays.osk.as_ref() != Some(&output) && self.osk.is_up() {
                 self.osk.motion = crate::motion::Motion::Still;
                 self.osk.target = 0.0;
             }
-            self.screens.osk = Some(output);
+            self.displays.osk = Some(output);
         }
         let target = if wanted { 1.0 } else { 0.0 };
         if target != self.osk.target {

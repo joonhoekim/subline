@@ -42,7 +42,7 @@ impl Subline {
         R: Bake,
         R::TextureId: Clone + Send + 'static,
     {
-        let view = self.view()?;
+        let view = self.viewport()?;
         let path = self.settings.background_image.clone();
         if path.is_empty() {
             self.wallpaper.asked = None;
@@ -78,7 +78,7 @@ impl Subline {
                 // Each display asks for its own size; the answer goes to the one that asked.
                 if let channel::Event::Msg(fitted) = event {
                     let mut fitted = Some(fitted);
-                    for i in 0..state.screens.list.len().max(1) {
+                    for i in 0..state.displays.list.len().max(1) {
                         state.with_screen(i, |s| {
                             if s.wallpaper.asked.as_ref().is_some_and(|a| fitted.as_ref().is_some_and(|f| f.0 == *a)) {
                                 s.wallpaper.ready = fitted.take();

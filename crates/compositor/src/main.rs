@@ -42,7 +42,7 @@ mod power;
 mod providers;
 mod rotation;
 mod screenshot;
-mod screens;
+mod displays;
 mod session;
 mod settings;
 mod shell;

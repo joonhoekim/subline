@@ -379,7 +379,7 @@ impl Subline {
         R: Bake,
         R::TextureId: Clone + Send + 'static,
     {
-        let Some(view) = self.view() else { return Vec::new() };
+        let Some(view) = self.viewport() else { return Vec::new() };
         let refresh = self.refresh_interval();
         let s = Scale::from(scale);
         let now = Instant::now();

@@ -65,7 +65,7 @@ impl Subline {
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
-        let (Some(until), Some(view)) = (self.osd.until, self.view()) else { return Vec::new() };
+        let (Some(until), Some(view)) = (self.osd.until, self.viewport()) else { return Vec::new() };
         let left = until.saturating_duration_since(self.frame).as_secs_f64();
         if left <= 0.0 {
             self.osd.until = None;

@@ -42,7 +42,7 @@ impl Subline {
 
     /// A screenshot asked for from the control center is taken once the panel is closed.
     pub fn screenshot_tick(&mut self) {
-        let clear = |s: &Self, output: &Output| s.screens.list.iter().position(|d| &d.output == output).is_none_or(|i| s.panel_of_screen(i).kind.is_none());
+        let clear = |s: &Self, output: &Output| s.displays.list.iter().position(|d| &d.output == output).is_none_or(|i| s.panel_of_screen(i).kind.is_none());
         if self.cc.screenshot.as_ref().is_some_and(|o| clear(self, o)) {
             self.cc.screenshot = None;
             let path = screenshot_path();
@@ -81,7 +81,7 @@ impl Subline {
     /// The main display, or the one named.
     pub fn screenshot(&mut self, path: &Path, name: Option<&str>) -> Result<(), String> {
         let output = match name {
-            Some(name) => self.screens.named(name).ok_or_else(|| format!("no display {name}"))?,
+            Some(name) => self.displays.named(name).ok_or_else(|| format!("no display {name}"))?,
             None => self.primary_output().ok_or("no output")?.clone(),
         };
         let mode = output.current_mode().ok_or("output has no mode")?;

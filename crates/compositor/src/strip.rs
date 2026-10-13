@@ -96,7 +96,7 @@ impl Subline {
     }
 
     pub fn strip_layout(&self, status_w: i32) -> Option<StripLayout> {
-        let view = self.view()?;
+        let view = self.viewport()?;
         let y = view.loc.y + (STRIP_H - ICON) / 2;
         let home = Rectangle::new((view.loc.x + PAD, y).into(), (ICON, ICON).into());
         let status = Rectangle::new((view.loc.x + view.size.w - PAD - status_w, view.loc.y).into(), (status_w, STRIP_H).into());
@@ -199,7 +199,7 @@ impl Subline {
 
     /// `along` is 0..1 across the screen.
     pub fn top_zone_at(&mut self, along: f64) -> TopZone {
-        let view = self.view();
+        let view = self.viewport();
         let Some((view, layout)) = view.zip(self.strip_layout_now()) else {
             return TopZone::Right;
         };
@@ -216,7 +216,7 @@ impl Subline {
     /// A click on the strip, on this display: on the left home's circle, the grid's number or
     /// its cells, each only where it is; elsewhere what a tap at the top edge there does.
     pub fn strip_click(&mut self, pos: Point<f64, Logical>) -> bool {
-        let Some(view) = self.view().map(|v| v.to_f64()) else { return false };
+        let Some(view) = self.viewport().map(|v| v.to_f64()) else { return false };
         if !view.contains(pos) || pos.y >= view.loc.y + STRIP_H as f64 {
             return false;
         }
@@ -243,7 +243,7 @@ impl Subline {
 
     /// Each of the left's targets runs to halfway to the next; the screen's edge is home's.
     pub fn strip_target_at(&mut self, x: f64) -> Option<StripTarget> {
-        let view = self.view()?;
+        let view = self.viewport()?;
         let layout = self.strip_layout_now()?;
         let span = |r: Rectangle<i32, Logical>| (r.loc.x as f64, (r.loc.x + r.size.w) as f64);
         let mut targets = vec![(StripTarget::Home, span(layout.home))];
@@ -305,7 +305,7 @@ impl Subline {
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
-        let Some(view) = self.view() else { return Vec::new() };
+        let Some(view) = self.viewport() else { return Vec::new() };
         let status = self.status_text();
         let status_w = self.paint.label(&status, FONT, WHITE, scale).size.w;
         let Some(layout) = self.strip_layout(status_w) else { return Vec::new() };

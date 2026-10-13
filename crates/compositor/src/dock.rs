@@ -246,7 +246,7 @@ impl Subline {
             _ => return None,
         };
         let fade = self.dock_fade(self.frame);
-        let view = self.view()?;
+        let view = self.viewport()?;
         let items = self.dock_items();
         if items.is_empty() {
             return None;
@@ -332,7 +332,7 @@ impl Subline {
         if !self.settings.flag("hints.handle") || self.shell.view != View::Ribbon || self.shell.dock || self.edge.is_some() {
             return None;
         }
-        let view = self.view()?;
+        let view = self.viewport()?;
         let loc = (view.loc.x + (view.size.w - HANDLE.0) / 2, view.loc.y + view.size.h - HANDLE_GAP - HANDLE.1);
         let buffer = self.dock.handle.get_or_insert_with(|| SolidColorBuffer::new(HANDLE, HANDLE_COLOR));
         let loc: Point<i32, Logical> = loc.into();
@@ -343,7 +343,7 @@ impl Subline {
         if !self.settings.flag("hints.keyboard") || self.shell.view != View::Ribbon || self.osk.is_up() || self.edge.is_some() {
             return None;
         }
-        let view = self.view()?;
+        let view = self.viewport()?;
         let from = self.recognizer.config.keyboard_edge_from;
         let zone_top = view.loc.y + (view.size.h as f64 * from) as i32;
         let zone_h = view.loc.y + view.size.h - zone_top;
@@ -484,7 +484,7 @@ impl Subline {
     /// The open menu: its panel, its title's place, and its rows.
     fn dock_menu(&mut self, layout: &DockLayout) -> Option<(Rectangle<i32, Logical>, Item, Vec<(Rectangle<i32, Logical>, Choice)>)> {
         let key = self.dock.menu.clone()?;
-        let view = self.view()?;
+        let view = self.viewport()?;
         let (tile, item) = layout.tiles.iter().find(|(_, i)| i.key == key)?;
         let mut choices = Vec::new();
         if !item.windows.is_empty() {
@@ -763,7 +763,7 @@ impl Subline {
                 if axis == Some(Axis::Horizontal) && matches!(self.dock.scroll.motion, Motion::Drag { .. }) {
                     let raw = from - d.x;
                     touch.velocity.push(t_us, raw);
-                    let limit = self.view().map_or(0.0, |v| v.size.w as f64 * crate::theme::DOCK_GIVE);
+                    let limit = self.viewport().map_or(0.0, |v| v.size.w as f64 * crate::theme::DOCK_GIVE);
                     let shown = if raw < 0.0 {
                         -rubber_band(-raw, limit)
                     } else if raw > max {

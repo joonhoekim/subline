@@ -149,7 +149,7 @@ struct Cell {
 
 impl Subline {
     fn home_cells(&mut self, offset: f64) -> Option<(Vec<Cell>, Rectangle<i32, Logical>, f64)> {
-        let view = self.view()?;
+        let view = self.viewport()?;
         let shown = self.home.shown(&self.home_query());
         let count = shown.len() as i32;
         let columns = ((view.size.w - 2 * PAD) / CELL.0).max(3);
@@ -190,7 +190,7 @@ impl Subline {
     }
 
     fn search_box(&self) -> Option<Rectangle<i32, Logical>> {
-        let view = self.view()?;
+        let view = self.viewport()?;
         let w = SEARCH.0.min(view.size.w - 2 * PAD);
         Some(Rectangle::new((view.loc.x + (view.size.w - w) / 2, view.loc.y + self.insets().top + PAD + SEARCH_TOP).into(), (w, SEARCH.1).into()))
     }
@@ -348,7 +348,7 @@ impl Subline {
     /// what an empty one shows, so it rides the workspaces' motion, and an empty neighbor
     /// brought in by a swipe shows it too: above and below, and in grid mode beside.
     pub fn home_slots(&self, now: Instant) -> Vec<HomeSlot> {
-        let Some(view) = self.view() else { return Vec::new() };
+        let Some(view) = self.viewport() else { return Vec::new() };
         let presence = self.camera.presence(now);
         if !self.ribbon.kept() {
             let (index, rest) = (self.ribbon.active_workspace(), !self.has_windows());
@@ -382,7 +382,7 @@ impl Subline {
     }
 
     fn home_key(&self, scale: f64) -> Option<BakeKey> {
-        let view = self.view()?;
+        let view = self.viewport()?;
         Some(BakeKey {
             view,
             insets: self.insets(),
@@ -411,7 +411,7 @@ impl Subline {
         if slots.is_empty() {
             return Vec::new();
         }
-        let (Some(view), Some(key)) = (self.view(), self.home_key(scale)) else { return Vec::new() };
+        let (Some(view), Some(key)) = (self.viewport(), self.home_key(scale)) else { return Vec::new() };
         let start = Instant::now();
         let context = renderer.context_id();
         let size = view.size.to_f64().to_physical(scale).to_i32_round();
@@ -444,7 +444,7 @@ impl Subline {
         R::TextureId: Clone + Send + 'static,
     {
         let alpha = 1.0;
-        let Some(view) = self.view() else { return Vec::new() };
+        let Some(view) = self.viewport() else { return Vec::new() };
         let offset = self.home_offset(self.frame);
         let Some((cells, mut area, _)) = self.home_cells(offset) else { return Vec::new() };
         area.loc += at;

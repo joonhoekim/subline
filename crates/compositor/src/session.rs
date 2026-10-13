@@ -157,14 +157,14 @@ impl Subline {
             Mode::Fixed(count) => w.min(count - 1),
             Mode::Dynamic => w,
         };
-        let main = self.primary_output().map(crate::screens::screen_key);
+        let main = self.primary_output().map(crate::displays::screen_key);
         for (g, grid) in saved.grids.iter().enumerate() {
             let home = grid.display.clone().filter(|d| !d.is_empty()).or_else(|| grid.display.as_ref().and(main.clone()));
             if home.is_some() {
-                if self.screens.owned.len() <= g {
-                    self.screens.owned.resize(g + 1, Default::default());
+                if self.displays.owned.len() <= g {
+                    self.displays.owned.resize(g + 1, Default::default());
                 }
-                self.screens.owned[g] = crate::screens::Owned { home, display: None };
+                self.displays.owned[g] = crate::displays::Owned { home, display: None };
             }
         }
         let last = self.settings.choice("workspaces.start") == "last";
@@ -228,12 +228,12 @@ impl Subline {
     fn session_displays(&mut self, saved: &[SavedDisplay], last: bool) {
         let mut want = Vec::new();
         for display in saved {
-            match self.screens.list.iter().position(|s| crate::screens::screen_key(&s.output) == display.edid) {
+            match self.displays.list.iter().position(|s| crate::displays::screen_key(&s.output) == display.edid) {
                 Some(0) if !last => {}
                 Some(i) => want.push((i, display.grid)),
                 None => {
-                    if !self.screens.remembered.iter().any(|(k, _)| *k == display.edid) {
-                        self.screens.remembered.push((display.edid.clone(), display.grid));
+                    if !self.displays.remembered.iter().any(|(k, _)| *k == display.edid) {
+                        self.displays.remembered.push((display.edid.clone(), display.grid));
                     }
                 }
             }
@@ -316,7 +316,7 @@ impl Subline {
             ..Saved::default()
         };
         for g in 0..self.grids.len() {
-            let Some(home) = self.screens.owned.get(g).and_then(|o| o.home.clone()) else {
+            let Some(home) = self.displays.owned.get(g).and_then(|o| o.home.clone()) else {
                 saved.grids.push(SavedGrid::default());
                 continue;
             };
@@ -347,9 +347,9 @@ impl Subline {
         while saved.grids.last().is_some_and(|g| g.display.is_none()) {
             saved.grids.pop();
         }
-        saved.displays = (0..self.screens.list.len())
-            .map(|i| SavedDisplay { edid: crate::screens::screen_key(&self.screens.list[i].output), grid: self.grid_of_screen(i) })
-            .chain(self.screens.remembered.iter().map(|(edid, grid)| SavedDisplay { edid: edid.clone(), grid: *grid }))
+        saved.displays = (0..self.displays.list.len())
+            .map(|i| SavedDisplay { edid: crate::displays::screen_key(&self.displays.list[i].output), grid: self.grid_of_screen(i) })
+            .chain(self.displays.remembered.iter().map(|(edid, grid)| SavedDisplay { edid: edid.clone(), grid: *grid }))
             .collect();
         // While the last session is coming back, what is on screen is not yet the arrangement.
         if saved == self.session.saved || self.session.until.is_some() {

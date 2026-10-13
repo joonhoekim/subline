@@ -107,7 +107,7 @@ impl Subline {
     }
 
     pub(super) fn cc_width(&self) -> i32 {
-        self.view().map_or(W, |v| W.min(v.size.w - 2 * MARGIN))
+        self.viewport().map_or(W, |v| W.min(v.size.w - 2 * MARGIN))
     }
 
     pub fn cc_size(&self) -> Size<i32, Logical> {

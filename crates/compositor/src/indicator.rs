@@ -24,7 +24,7 @@ impl Subline {
     /// Shown only while a sideways swipe is held: where a release would land.
     pub fn indicator_elements(&mut self, scale: f64) -> Vec<SolidColorRenderElement> {
         let Some(drag) = self.drag else { return Vec::new() };
-        let Some(view) = self.view() else {
+        let Some(view) = self.viewport() else {
             return Vec::new();
         };
         // A grid's sideways swipe goes to a cell, which the workspace list shows.

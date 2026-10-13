@@ -146,7 +146,7 @@ impl Subline {
                 let moved = d.x.hypot(d.y) > self.mm(self.recognizer.config.move_threshold_mm);
                 if let Target::Grid(grid) = touch.target
                     && moved
-                    && self.screens.list.len() > 1
+                    && self.displays.list.len() > 1
                 {
                     touch.target = Target::GridDrag(grid);
                 }
@@ -417,7 +417,7 @@ impl Subline {
     /// row by row, a gap between the grid's rows; a list too long for the screen goes on in
     /// another column beside it.
     pub(crate) fn workspace_rows(&self) -> Vec<WorkspaceRow> {
-        let Some(view) = self.view().filter(|_| self.settings.flag("overview.list")) else { return Vec::new() };
+        let Some(view) = self.viewport().filter(|_| self.settings.flag("overview.list")) else { return Vec::new() };
         let area = self.insets().shrink(view);
         let workspaces = self.ribbon.workspaces();
         let titles: Vec<String> = (0..workspaces.len()).map(|i| self.cell_name(i)).collect();
@@ -467,8 +467,8 @@ impl Subline {
     /// display's row gives the grid to that display. With several displays each row starts
     /// with the display's name.
     pub(crate) fn grid_rows(&self) -> Vec<(usize, Rectangle<i32, Logical>, Vec<Chip>)> {
-        let (Some(view), Some(here)) = (self.view().filter(|_| self.shell.view == View::Overview), self.current_index()) else { return Vec::new() };
-        let count = self.screens.list.len() as i32;
+        let (Some(view), Some(here)) = (self.viewport().filter(|_| self.shell.view == View::Overview), self.current_index()) else { return Vec::new() };
+        let count = self.displays.list.len() as i32;
         let bottom = view.loc.y + view.size.h;
         let step = WS_ROW_H + WS_ROW_GAP;
         let (x, y, down) = match self.settings_row() {
@@ -477,7 +477,7 @@ impl Subline {
         };
         let named = if count > 1 { DISPLAY_W + WS_ROW_GAP } else { 0 };
         std::iter::once(here)
-            .chain((0..self.screens.list.len()).filter(|&i| i != here))
+            .chain((0..self.displays.list.len()).filter(|&i| i != here))
             .enumerate()
             .map(|(r, display)| {
                 let y = if down { y + r as i32 * step } else { y - r as i32 * step };
@@ -521,7 +521,7 @@ impl Subline {
     /// `rect` of the laid-out space as the camera shows it, moved apart with the cell whose
     /// center is `anchor`.
     pub(crate) fn zoomed(&self, rect: Rectangle<f64, Logical>, anchor: Point<f64, Logical>, now: Instant) -> Rectangle<f64, Logical> {
-        let Some(view) = self.view() else { return rect };
+        let Some(view) = self.viewport() else { return rect };
         let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
         let zoom = self.camera.zoom(now);
         Rectangle::new(center + (rect.loc - center).upscale(zoom) + self.spread_offset(anchor, now), rect.size.upscale(zoom))
@@ -535,7 +535,7 @@ impl Subline {
 
     /// How far the spreading moves what is anchored at `anchor`.
     pub fn spread_offset(&self, anchor: Point<f64, Logical>, now: Instant) -> Point<f64, Logical> {
-        let Some(view) = self.view() else { return Point::default() };
+        let Some(view) = self.viewport() else { return Point::default() };
         let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
         let zoom = self.camera.zoom(now);
         let (x, y) = self.spread_zoom(now);
@@ -586,7 +586,7 @@ impl Subline {
     /// Zooming out past the overview brings the grid's middle to the area's, plus the pan;
     /// whichever cell is current, the whole view holds still.
     fn whole_shift(&self, now: Instant) -> Point<f64, Logical> {
-        let (Some(whole), Some(area), Some(view)) = (self.whole_zoom(), self.whole_area(), self.view()) else { return Point::default() };
+        let (Some(whole), Some(area), Some(view)) = (self.whole_zoom(), self.whole_area(), self.viewport()) else { return Point::default() };
         let overview = self.overview_zoom();
         let t = ((overview - self.camera.zoom(now)) / (overview - whole)).clamp(0.0, 1.0);
         let (Some(first), Some(last)) = (self.grid_cells.first(), self.grid_cells.last()) else { return Point::default() };
@@ -717,7 +717,7 @@ impl Subline {
     {
         let alpha = self.overview_alpha();
         let shown = alpha.max(self.workspace_move_alpha());
-        let Some(view) = self.view() else { return Vec::new() };
+        let Some(view) = self.viewport() else { return Vec::new() };
         if shown < 0.01 {
             return Vec::new();
         }
@@ -784,9 +784,9 @@ impl Subline {
             let shape = self.paint.rounded(chip.size, RADIUS_SMALL, bg, scale);
             elements.extend(shape.element(renderer, chip.loc, scale, alpha).map(ShellElement::Memory));
         }
-        if self.screens.list.len() > 1 {
+        if self.displays.list.len() > 1 {
             for (display, band, _) in &rows {
-                let name = self.paint.fit(&self.screens.list[*display].output.name(), FONT_LABEL, DISPLAY_W - 2 * WS_PAD);
+                let name = self.paint.fit(&self.displays.list[*display].output.name(), FONT_LABEL, DISPLAY_W - 2 * WS_PAD);
                 let label = self.paint.label(&name, FONT_LABEL, WHITE, scale);
                 let at = band.loc + Point::from(((DISPLAY_W - label.size.w) / 2, (WS_ROW_H - label.size.h) / 2));
                 elements.extend(label.element(renderer, at, scale, alpha).map(ShellElement::Memory));

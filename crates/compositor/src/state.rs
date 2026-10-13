@@ -90,7 +90,7 @@ pub struct Subline {
     pub dmabuf_import: Option<Box<dyn FnMut(&smithay::backend::allocator::dmabuf::Dmabuf) -> bool>>,
 
     pub space: Space<Window>,
-    pub screens: crate::screens::Screens,
+    pub displays: crate::displays::Displays,
     /// Connected monitors, how each is set up and the arrangements remembered.
     pub outputs: crate::outputs::Outputs,
     /// Windows with a parent (dialogs): over their parent's column, not columns of their own.
@@ -223,11 +223,11 @@ impl Subline {
             dmabuf_state: smithay::wayland::dmabuf::DmabufState::new(),
             dmabuf_import: None,
             space: Space::default(),
-            screens: Default::default(),
+            displays: Default::default(),
             outputs: crate::outputs::Outputs::load(),
             dialogs: Vec::new(),
             ribbon: Ribbon::default(),
-            grids: (0..crate::screens::MAX_GRIDS).map(|_| Ribbon::default()).collect(),
+            grids: (0..crate::displays::MAX_GRIDS).map(|_| Ribbon::default()).collect(),
             grid: 0,
             popups: PopupManager::default(),
             keys: Default::default(),
@@ -327,8 +327,8 @@ impl Subline {
         socket_name
     }
 
-    /// The view of the display at hand.
-    pub fn view(&self) -> Option<Rectangle<i32, Logical>> {
+    /// The display at hand's viewport: the rectangle of the space it shows.
+    pub fn viewport(&self) -> Option<Rectangle<i32, Logical>> {
         let output = self.current_output().or(self.primary_output())?;
         self.space.output_geometry(output)
     }
@@ -340,14 +340,14 @@ impl Subline {
 
     /// The display at hand's view less its insets: where windows go.
     pub fn work_area(&self) -> Option<Rectangle<i32, Logical>> {
-        Some(self.insets().shrink(self.view()?))
+        Some(self.insets().shrink(self.viewport()?))
     }
 
     /// Logical pixels for `mm` on the display at hand.
     pub fn mm(&self, mm: f64) -> f64 {
         let Some(output) = self.current_output().or(self.primary_output()) else { return 0.0 };
         self.space.output_geometry(output).map_or(0.0, |v| {
-            let (long, short) = crate::screens::size_mm(output);
+            let (long, short) = crate::displays::size_mm(output);
             let across = if v.size.w >= v.size.h { long.max(short) } else { long.min(short) };
             mm * v.size.w as f64 / across
         })
@@ -441,18 +441,18 @@ impl Subline {
         self.arrange_screens();
         self.mirrors_follow();
         self.output_management_changed();
-        if self.screens.list.is_empty() {
+        if self.displays.list.is_empty() {
             self.verify_invariants();
             return;
         }
         let current = self.current_index();
         // Windows tell their scale apart only while there are several displays, and once after.
-        let several = self.screens.list.len() > 1;
-        let rescale = std::mem::replace(&mut self.screens.several, several) || several;
+        let several = self.displays.list.len() > 1;
+        let rescale = std::mem::replace(&mut self.displays.several, several) || several;
         let mut mapped: Vec<Window> = Vec::new();
         let mut focus = None;
         let mut moved = Vec::new();
-        for i in 0..self.screens.list.len() {
+        for i in 0..self.displays.list.len() {
             let here = Some(i) == current;
             let (laid, active, went) = self.with_screen(i, |s| s.layout_here(here, rescale, true)).unwrap_or_default();
             mapped.extend(laid);
@@ -460,7 +460,7 @@ impl Subline {
                 focus = active;
             }
             if went {
-                moved.push(self.screens.list[i].output.clone());
+                moved.push(self.displays.list[i].output.clone());
             }
         }
         let stale: Vec<_> = self.space.elements().filter(|e| !mapped.contains(e)).cloned().collect();
@@ -481,7 +481,7 @@ impl Subline {
         }
         self.session_changed();
         for output in moved {
-            if let Some(i) = self.screens.list.iter().position(|s| s.output == output) {
+            if let Some(i) = self.displays.list.iter().position(|s| s.output == output) {
                 self.with_screen(i, |s| s.home_gives_way());
             }
         }
@@ -492,7 +492,7 @@ impl Subline {
     /// model in `relayout`; a model changed without one gets one here.
     pub fn reposition(&mut self) {
         let current = self.current_index();
-        for i in 0..self.screens.list.len() {
+        for i in 0..self.displays.list.len() {
             let here = Some(i) == current;
             if self.with_screen(i, |s| s.layout_here(here, false, false)).is_none() {
                 self.relayout();
@@ -507,12 +507,12 @@ impl Subline {
     /// display with the keyboard (`here`) shows a window active. Without `commit` only the
     /// windows move, and None says the view's resting place changed.
     fn layout_here(&mut self, here: bool, rescale: bool, commit: bool) -> Option<(Vec<Window>, Option<Window>, bool)> {
-        let Some(view) = self.view() else { return Some(Default::default()) };
+        let Some(view) = self.viewport() else { return Some(Default::default()) };
         let insets = self.insets();
         let top = insets.top;
         let keyboard_touch = commit && self.keyboard_index().is_some_and(|k| self.touch_screens().contains(&k));
         if commit && self.on_touch_display() && (here || !keyboard_touch) {
-            let (long, short) = self.current_output().map_or(subline_gesture::Config::default().screen_mm, crate::screens::size_mm);
+            let (long, short) = self.current_output().map_or(subline_gesture::Config::default().screen_mm, crate::displays::size_mm);
             let (long, short) = (long.max(short), long.min(short));
             let screen = if view.size.w >= view.size.h { (long, short) } else { (short, long) };
             // A tap anywhere on the strip is the shell's, with a millimetre to spare.

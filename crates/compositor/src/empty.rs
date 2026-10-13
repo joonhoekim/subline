@@ -169,7 +169,7 @@ impl Subline {
 
     /// `dy`: how far the finger has gone down since it started, in logical px.
     pub fn empty_drag(&mut self, base: f64, dy: f64) {
-        let Some(view) = self.view() else { return };
+        let Some(view) = self.viewport() else { return };
         let raw = base - dy / view.size.h as f64;
         let shown = if raw > 1.0 {
             1.0 + rubber_band(raw - 1.0, crate::theme::GIVE)
@@ -184,7 +184,7 @@ impl Subline {
 
     /// `velocity`: the finger's, down positive, logical px/s.
     pub fn empty_drag_end(&mut self, velocity: f64) {
-        let Some(view) = self.view() else { return };
+        let Some(view) = self.viewport() else { return };
         let config = &self.recognizer.config;
         let (decel, fraction) = (config.projection_decel_s, config.commit_fraction);
         let v = -velocity / view.size.h as f64;
@@ -204,7 +204,7 @@ impl Subline {
 
     /// Where a tap on the cover brings home up.
     pub fn cover_hint(&self) -> Option<Rectangle<i32, Logical>> {
-        let view = self.view()?;
+        let view = self.viewport()?;
         let bottom = view.loc.y + view.size.h - crate::dock::DOCK_H - 8;
         Some(Rectangle::new((view.loc.x, bottom - HINT_H).into(), (view.size.w, HINT_H).into()))
     }
@@ -215,7 +215,7 @@ impl Subline {
     }
 
     fn cover_key(&self, index: usize, scale: f64) -> Option<CoverKey> {
-        let view = self.view()?;
+        let view = self.viewport()?;
         let place = match self.ribbon.mode() {
             Mode::Grid { rows, columns } => Some((rows, columns, index / columns, index % columns)),
             Mode::Fixed(count) => Some((count, 1, index, 0)),
@@ -244,7 +244,7 @@ impl Subline {
             self.empty.covers.clear();
             return Vec::new();
         }
-        let Some(view) = self.view() else { return Vec::new() };
+        let Some(view) = self.viewport() else { return Vec::new() };
         let now = self.frame;
         let raise = self.empty.raise.value(now);
         let slots: Vec<(HomeSlot, f64)> = self
