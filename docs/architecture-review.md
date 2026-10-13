@@ -8,7 +8,7 @@
 
 | 면 | 평가 | 요지 |
 | --- | --- | --- |
-| 배치 모델(`ribbon.rs`, `bsp.rs`) | 좋음 | 순수하고 제네릭이며 단위 시험이 많다. niri의 `LayoutElement`와 같은 생각. 연산을 무작위로 섞어 불변식을 확인하는 시험(niri `layout/tests.rs`)은 없다 |
+| 배치 모델(`layout.rs`, `bsp.rs`) | 좋음 | 순수하고 제네릭이며 단위 시험이 많다. niri의 `LayoutElement`와 같은 생각. 연산을 무작위로 섞어 불변식을 확인하는 시험(niri `layout/tests.rs`)은 없다 |
 | 설정 표(`subline-config`) | 좋음 | 표 하나를 컴포지터와 설정 앱이 같이 쓰고, 잘못된 값은 실패 대신 경고로 넘긴다. 다만 `number("…")` 같은 문자열 키는 없는 키면 실행 중에 패닉한다 |
 | 시험 | 좋음 | 진짜 `subline --headless` 프로세스를 IPC로 몰고 실제 터치 기록을 재생한다. 대부분의 참고 레포보다 충실하다. headless는 perf가 꺼져 있으면 그리지 않아 그리기 경로는 시험되지 않는다 |
 | 한 `Space`에 디스플레이마다 떨어진 보기 자리 | 좋음 | 참고 레포에 없는 깔끔한 방법 |
@@ -51,7 +51,7 @@
 | 시스템 모니터 탭 | L | M | 데이터 제공 층이 없다. 시스템 스레드는 "control center가 열렸나" 하나로 폴링 주기를 정한다. 그래프 그리기 도구가 없다 |
 | GPU를 기기마다 | M | M | amdgpu, msm(devfreq), Intel, NVIDIA가 다 다르다. debugfs는 쓰지 않는다 |
 | 미디어 탭(control center와 공유) | M | S–M | MPRIS를 control center가 열렸을 때만 2초마다 폴링, 플레이어 하나, 위치·길이·앨범 그림 없음. 그림 읽기 코드가 `notify.rs` 안에 갇혀 있다 |
-| layer-shell(DMS) | L | M | 쓸 수 있는 영역이 상수 `STRIP_H`(약 15곳에서 직접 씀)이고 `Ribbon::arrange`는 위쪽 여백만 받는다. 히트 테스트와 차지 순서에 layer 자리가 없다. 위 결함 1. → 6단계에서 했다(2026-10-13) |
+| layer-shell(DMS) | L | M | 쓸 수 있는 영역이 상수 `STRIP_H`(약 15곳에서 직접 씀)이고 `Layout::arrange`는 위쪽 여백만 받는다. 히트 테스트와 차지 순서에 layer 자리가 없다. 위 결함 1. → 6단계에서 했다(2026-10-13) |
 | screencopy | M | S–M | GPU 스크린샷이 주 디스플레이에만 있다 |
 | input-method-v2(fcitx5) | L | M–L | 키 경로(바인딩 → Esc → 홈 검색 → 필드 → 한글)에 IM 잡기를 넣을 자리가 따로 있어야 하고 Smithay 포크도 고쳐야 한다. **했다**(2026-10-13): 키 경로는 `text_owner` 하나로, IM은 포크를 고치지 않고 subline이 직접 서빙한다([구조](architecture.md) 6단계) |
 | session-lock | M | S–M | 그리터가 이미 "모달" 모양이지만 `greeter.is_some()` 검사 일곱 곳으로 흩어져 있다 |
