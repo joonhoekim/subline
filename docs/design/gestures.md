@@ -17,7 +17,7 @@
 
 **세·네 손가락 제스처 바인딩** \[잠정\] (2026-10-12)
 
-- 손가락 수(3, 4)와 제스처(왼쪽, 오른쪽, 위, 아래, 모으기, 벌리기)마다 동작을 하나 고른다. 설정 파일의 `[gestures]`에 `three.left = "focus-column-right"`처럼 적고, 설정 앱의 제스처 페이지에서 고른다. 동작은 단축키와 같은 이름이다: 이전/다음 창(`focus-column-left`/`right`), 위/아래 워크스페이스(`focus-workspace-up`/`down`), 기본 워크스페이스·칸(`focus-default-workspace`), `overview`, `home`, `control-center`, `notifications`, `toggle-keyboard`, 타일을 칸 가득 키우기(`maximize-tile`, 2026-10-12), `none`.
+- 손가락 수(3, 4)와 제스처(왼쪽, 오른쪽, 위, 아래, 모으기, 벌리기)마다 동작을 하나 고른다. 설정 파일의 `[gestures]`에 `three.left = "focus-column-right"`처럼 적고, 설정 앱의 제스처 페이지에서 고른다. 동작은 단축키와 같은 이름이다: 이전/다음 창(`focus-column-left`/`right`), 위/아래 워크스페이스(`focus-workspace-up`/`down`), 기본 워크스페이스·칸(`focus-default-workspace`), `overview`, `home`, `control-center`, `notifications`, `toggle-keyboard`, 타일을 칸 가득 키우기(`maximize-tile`, 2026-10-12), `none`. 동작의 이름과 한국어 이름은 단축키와 같은 표(`subline_config::ACTIONS`) 하나에 있고, 제스처 목록은 그 표에서 제스처에 쓸 수 있다고 적은 동작을 표의 차례로 보인다. 스크린샷은 단축키에만 둔다 \[잠정\](2026-10-13).
 - 기본값은 위 표다: 3·4손가락 왼쪽 `focus-column-right`, 오른쪽 `focus-column-left`, 위 `focus-workspace-down`(4손가락은 `overview`), 아래 `focus-workspace-up`, 4손가락 모으기 `overview`, 나머지 모으기·벌리기 `none`. 세 손가락 핀치는 앱의 두 손가락 핀치와 헷갈리기 쉽고 맡길 셸 동작이 마땅치 않아 비워 둔다.
 - 격자 방식([창 관리](ribbon.md))에서 창·워크스페이스 동작은 칸 하나씩 간다: `focus-column-*`는 옆 칸, `focus-workspace-*`는 위아래 칸이다. 칸 안의 타일 수와 상관없이 칸 단위로 움직이고, 이웃 칸이 손가락을 따라 들어오며, 격자 끝에서는 러버밴딩한다(2026-10-12).
 - 이어지는 동작(창, 워크스페이스, 오버뷰)은 어느 제스처에 묶여도 손가락을 1:1로 따르고, 놓을 때 거리와 속도로 확정하거나 되돌아간다. 창·워크스페이스는 처음 방향의 반대로 넘어가면 반대쪽 이웃을 보인다(peek). 그 밖의 동작은 손을 뗄 때의 투영 위치가 약 15mm \[잠정\]를 넘으면 한 번 하고, 그 경계를 지날 때 햅틱 틱을 준다.

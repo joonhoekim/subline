@@ -9,7 +9,7 @@
 ```mermaid
 graph LR
   compositor["subline<br/>(compositor, 20k줄)"]
-  settings["subline-settings<br/>(GTK4 설정 앱, 8.7k줄)"]
+  settings["subline-settings<br/>(GTK4 설정 앱, 9.1k줄)"]
   config["subline-config<br/>설정 표·displays.toml·배치 계산"]
   ipc["subline-ipc<br/>요청·응답·이벤트, 클라이언트"]
   gesture["subline-gesture<br/>터치 인식기, 스프링"]
@@ -152,16 +152,26 @@ sequenceDiagram
 
 ```mermaid
 graph TB
-  main[main.rs] --> window[window.rs<br/>사이드바·검색·페이지]
-  window --> pages[pages.rs<br/>페이지 표 PAGES·Extra]
-  pages -->|Extra::None| knobs[knobs.rs<br/>설정 하나 → 줄]
-  pages -->|Extra::*| custom[페이지 모듈<br/>display·workspaces·keys·gestures·about·apps…]
-  pages -->|Extra::*| system[시스템 페이지<br/>wifi·bluetooth·sound·power·datetime·locale·users]
+  main[main.rs] --> window[window.rs<br/>사이드바·검색·페이지 스택]
+  window --> pages[pages.rs<br/>페이지 표 PAGES: 페이지마다 build 함수와 PageCtx]
+  pages -->|knobs::page| knobs[knobs.rs<br/>설정 하나 → 줄, Control]
+  knobs --> rules[rules.rs<br/>다른 설정을 따르는 줄]
+  pages -->|build| custom[페이지 모듈<br/>display_page·workspaces·keys·gestures·about·apps·displays·sound]
+  pages -->|build| system[system.rs SystemPage<br/>wifi·bluetooth·power·datetime·locale·users]
+  custom & system --> widgets[widgets.rs<br/>버튼·줄·콤보·앱 아이콘·낱말 거르기]
+  custom --> installed[installed.rs<br/>설치된 앱 고르기]
   knobs & custom --> file[file.rs<br/>config.toml 큐·감시]
   system --> bus[bus.rs<br/>zbus 동적 프록시·watch]
-  custom --> ipcs[subline-ipc<br/>Version·Bindings·Outputs]
-  file --> config[subline-config]
+  custom --> ipcs[ipc.rs → subline-ipc<br/>Version·Bindings·Outputs]
+  file --> config[subline-config<br/>설정 표·동작 표 ACTIONS]
 ```
+
+- **페이지**: `PAGES`의 항목마다 `build: fn(&mut PageCtx) -> PreferencesPage`가 있다. `PageCtx { ui, file, page, rows }`의 `page`가 그 항목이라 페이지가 자기를 다시 찾지 않고, `ctx.group()`·`add_groups()`가 설정 줄 묶음을 만든다. 설정 줄만 있는 페이지는 `knobs::page`다.
+- **설정 줄**: `knobs::row`가 종류(수·켜고 끄기·고르기·색)마다 `Control` 하나를 만들고 쓰기·기본값으로·파일 따르기는 한 번만 한다. 다른 설정에 따라 줄이 흐려지거나 숨거나 제목이 바뀌는 규칙은 모두 `rules.rs`의 `look()`·`steps()`에 있다.
+- **시스템 페이지**: 시스템 버스를 읽는 여섯 페이지는 `system::page(ui, build)`로 만든다. `System`(ui, bus, page, kick, `fill()` 보호)과 `SystemPage`(보낼 서비스들, 늦춤, 보이는 동안의 주기, `refresh()`)가 "버스 없음" 자리, 한 번에 하나만 도는 watch, Weak로 멈추는 주기 타이머를 맡는다. `refresh`는 읽고 보이며, 사람이 바꾸는 위젯을 채울 때는 읽기를 다 한 뒤 `fill()` 안에서 한 번에 `render`한다.
+- **모델과 뷰**: GTK 없이 계산하는 부분은 페이지 옆 하위 모듈에 시험과 함께 있다: `displays/model.rs`, `sound/graph.rs`, `wifi/nm.rs`, `power/battery.rs`, `autostart/entries.rs`.
+- **이름**: 핸들러에 넘기는 페이지는 `this`, 위젯을 채우는 동안의 표시는 `filling`, 읽고 보이기는 `refresh`, 보이기만은 `render`다. 실패는 `Ui::report(what, err)`가 stderr와 토스트로 알린다.
+- **동작 표**: 키와 제스처가 부르는 셸 동작은 `subline_config::ACTIONS`(이름, 한국어 이름, 제스처에 쓸 수 있는지) 하나이고 `GESTURE_ACTIONS`는 거기서 만든다. 설정 앱 시험이 이 표와 `ipc::Action`을 양쪽으로 맞춰 본다.
 
 ## 용어 \[잠정\]
 
@@ -184,8 +194,8 @@ graph TB
 
 ### 바로 고칠 것 (기능 결함)
 
-- `power.rs`: 페이지가 보일 때 `bus::watch` 셋이 동시에 `refresh()`를 돌리고 `filling` 표시를 `.await` 너머로 들고 있어, 채우는 중에 전원 모드 스위치가 신호를 내 암호가 필요한 `ActiveProfile` 설정을 보낼 수 있다.
-- 설정 앱 단축키 페이지의 동작 목록(`keys::ACTIONS`)에 `screenshot`이 없다. 그 바인딩이 "모르는 동작"으로 보이고 고를 수 없다. 동작 목록이 세 곳(`keys::ACTIONS`, `GESTURE_ACTIONS`, `ipc::Action`)에 따로 있다.
+- ~~`power.rs`: 페이지가 보일 때 `bus::watch` 셋이 동시에 `refresh()`를 돌리고 `filling` 표시를 `.await` 너머로 들고 있어, 채우는 중에 전원 모드 스위치가 신호를 내 암호가 필요한 `ActiveProfile` 설정을 보낼 수 있다.~~ 고쳤다: watch 하나가 세 서비스를 보고, 다 읽은 뒤 한 번에 채운다.
+- ~~설정 앱 단축키 페이지의 동작 목록(`keys::ACTIONS`)에 `screenshot`이 없다. 그 바인딩이 "모르는 동작"으로 보이고 고를 수 없다. 동작 목록이 세 곳(`keys::ACTIONS`, `GESTURE_ACTIONS`, `ipc::Action`)에 따로 있다.~~ 고쳤다: `subline_config::ACTIONS` 하나로.
 - `window.toplevel().unwrap()`(`dock.rs:1018`, `overview.rs:298, 410`): X11 창(xwayland-satellite)은 Wayland 창이라 괜찮을 가능성이 크지만 확인이 필요하다.
 - **여러 기기**: 주 디스플레이의 물리 크기를 `gesture::Config::default().screen_mm = (189.5, 118.4)`(Y705 패널)로 고정해 쓴다. 다른 기기에서는 mm 기준 제스처 문턱이 모두 틀린다. udev는 실제 크기를 읽고 있다.
 - IPC 이벤트 쓰기가 느린 구독자마다 최대 100 ms 컴포지터를 멈출 수 있다.
@@ -199,7 +209,7 @@ graph TB
 - **셸 화면**: 같은 것을 화면마다 다시 짰다. 고무줄 끝(6곳, 한계값이 제각각), 던지기 놓기(5곳), 축 잠그기(7곳, notify는 자기 `Axis`), 길게 누르기 타이머(5곳, `LONG_PRESS`가 다섯 번 정의되고 하나는 420 ms), 아이콘이 없을 때 첫 글자(5가지), 배지·알약(5곳), 시계·날짜 머리(3곳), 색 상수(`WHITE` 10번, 강조 파랑 6번). `.element(...).map(ShellElement::Memory)`가 약 80번. 레이아웃은 캐시 없이 그리기·히트·틱·터치마다 다시 계산한다(`dock_layout` 호출 14곳).
 - **파일이 섞음**: `notify.rs`(D-Bus 서버, 그림 디코딩, 모델, 레이아웃, 그리기, 터치), `control_center.rs`(스크린샷, 설정 앱 열기, 효과음), `strip.rs`(패널 그릇과 sysfs 읽기), `overview.rs`(홈과 빈 칸의 터치), `home.rs`(굽기 일반 코드), `gesture.rs`(틱 묶기, 진동, `Rotation`).
 - **설정과 파일**: 설정 파일 경로, 임시 파일 쓰기, 1초 감시가 컴포지터·설정 앱·`outputs.rs`에 두세 번씩 있다. `settings.rs`에 libinput 장치 설정이 있다.
-- **설정 앱**: 페이지 함수의 모양이 네 가지이고 페이지가 `pages::find("…").expect`로 자기를 다시 찾는다. `knobs::row`(197줄)가 네 종류마다 같은 쓰기·되돌리기·듣기 코드를 되풀이한다. 시스템 페이지 여섯이 같은 뼈대("버스 없음" 자리, watch 클로저, 주기 새로 읽기)를 복사했다. 설치된 앱 고르기가 pinned와 autostart에 거의 그대로 두 번 있다.
+- ~~**설정 앱**: 페이지 함수의 모양이 네 가지이고 페이지가 `pages::find("…").expect`로 자기를 다시 찾는다. `knobs::row`(197줄)가 네 종류마다 같은 쓰기·되돌리기·듣기 코드를 되풀이한다. 시스템 페이지 여섯이 같은 뼈대("버스 없음" 자리, watch 클로저, 주기 새로 읽기)를 복사했다. 설치된 앱 고르기가 pinned와 autostart에 거의 그대로 두 번 있다.~~ 7단계에서 고쳤다([설정 앱](#설정-앱)).
 
 ## 목표 구조 \[잠정\]
 
@@ -248,4 +258,4 @@ graph TB
 | 4 프레임 파이프라인 | 출력마다 다시 그리기 상태를 공통 코드로, `Backend` enum, 캡처·후처리 단계, presentation 피드백. `BackendCaps`는 여기서 저절로 정리된다 | 중간~높음 |
 | 5 셸 키트와 화면 | `Scroller`·`Reveal`·`LongPress`·`TouchTrack`(손맛 값은 매개변수로 그대로), 차지·그리기 순서 표, 화면을 하나씩 구조체로, 화면별 레이아웃 캐시. 다 바뀌면 바꿔 끼우기를 지운다. `Painter`는 그 뒤에 필요하면 | 중간 |
 | 6 데스크톱 관문 | 포커스 중재와 포인터 다시 계산, 셸 프로필, layer-shell, 모달로 session-lock, screencopy, 작은 프로토콜들. input-method-v2는 따로(키 경로 하나로, 한글과 IM 배타, Smithay 포크) | 중간 |
-| 7 설정 앱 | `widgets.rs`·IPC 도우미·앱 고르기 하나로, `SystemPage`, 페이지 표에 빌더 함수, `knobs` 나누기, 모델/뷰 | 낮음~중간 |
+| 7 설정 앱 (했다) | `widgets.rs`·IPC 도우미(`ipc.rs`)·앱 고르기(`installed.rs`) 하나로, `SystemPage`(`system.rs`), 페이지 표에 빌더 함수와 `PageCtx`, `knobs`를 `Control`과 `rules.rs`로 나누기, 모델/뷰 하위 모듈, `Window::build`와 `BindingDialog` 나누기, 이름 맞추기. 0단계의 power 겹침과 동작 표 하나도 여기서 했다 | 낮음~중간 |
