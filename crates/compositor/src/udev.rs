@@ -513,7 +513,8 @@ fn render_all(b: &Rc<RefCell<Backend>>, state: &mut Subline) {
 
 /// Queues a frame of one display for its next vblank, whose event draws the next. With nothing
 /// new the loop sleeps until `request_redraw`, and the kernel stretches the panel's refresh
-/// (idle VFP). The main display moves the animations along; the others only show.
+/// (idle VFP). Whichever display draws first in a turn of the loop moves the animations along;
+/// the main display also turns and takes screenshots.
 fn render(b: &Rc<RefCell<Backend>>, state: &mut Subline, crtc: crtc::Handle) {
     let mut guard = b.borrow_mut();
     if !guard.drm.is_active() {
@@ -541,8 +542,8 @@ fn render(b: &Rc<RefCell<Backend>>, state: &mut Subline, crtc: crtc::Handle) {
     let Surface { compositor, output, turn, .. } = surface;
     let scale = output.current_scale().fractional_scale();
     let now = std::time::Instant::now();
+    state.frame_begin();
     if main {
-        state.tick_motion();
         if let Some(rotation) = state.rotation.request.take() {
             match Turn::capture(renderer, state, output, scale, rotation) {
                 Ok(capture) => *turn = Some(capture),
@@ -600,24 +601,19 @@ fn render(b: &Rc<RefCell<Backend>>, state: &mut Subline, crtc: crtc::Handle) {
     state.perf_frame(&output, crate::perf::Presented { render: Some(rendered), submit, elements: elements.len(), queued });
     let gap = surface.last_frame.replace(now).map(|t| now - t);
     tracing::debug!(output = output.name(), elements = elements.len(), build_us = built.as_micros() as u64, render_us = (started.elapsed() - built).as_micros() as u64, gap_ms = gap.map(|g| g.as_millis() as u64), queued, "frame");
-    if !main {
-        return;
+    if main {
+        state.paint.end_frame();
     }
-    state.paint.end_frame();
+    state.frame_done(&output, queued);
 
-    for window in state.space.elements() {
-        window.send_frame(&output, state.start_time.elapsed(), Some(Duration::ZERO), |_, _| Some(output.clone()));
-    }
-    state.space.refresh();
-    state.popups.cleanup();
-    let _ = state.display_handle.flush_clients();
-
-    // A spring that moved less than a pixel this frame still has frames to go.
+    // A spring that moved less than a pixel this frame still has frames to go: another try
+    // halfway to the vblank, so a frame that does move still makes it.
     if !queued && (state.is_animating() || state.rotation.turning) && !surface.retry {
         surface.retry = true;
+        let wait = state.refresh_of(&output) / 2;
         drop(guard);
         let b = b.clone();
-        let _ = state.loop_handle.insert_source(Timer::from_duration(Duration::from_millis(8)), move |_, _, state| {
+        let _ = state.loop_handle.insert_source(Timer::from_duration(wait), move |_, _, state| {
             if let Some(surface) = b.borrow_mut().surfaces.iter_mut().find(|s| s.crtc == crtc) {
                 surface.retry = false;
             }

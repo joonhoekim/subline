@@ -330,8 +330,7 @@ impl Default for Graph {
 impl Subline {
     /// One refresh of the first output.
     pub fn refresh_interval(&self) -> Duration {
-        let mhz = self.primary_output().and_then(|o| o.current_mode()).map_or(60_000, |m| m.refresh.max(1));
-        Duration::from_nanos(1_000_000_000_000 / mhz as u64)
+        self.primary_output().map_or(Duration::from_nanos(16_666_666), |o| self.refresh_of(o))
     }
 
     /// A frame of `output` reached the screen.

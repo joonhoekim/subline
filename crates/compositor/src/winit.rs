@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use smithay::{
     backend::{
         renderer::{damage::OutputDamageTracker, gles::GlesRenderer},
@@ -66,7 +64,7 @@ pub fn init(
         WinitEvent::Input(event) => state.process_input_event(event),
         WinitEvent::Redraw => {
             state.perf.shown(std::time::Instant::now());
-            state.tick_motion();
+            state.frame_begin();
             let size = backend.window_size();
             let scale = output.current_scale().fractional_scale();
             let (render, count) = {
@@ -80,15 +78,7 @@ pub fn init(
             let submitting = std::time::Instant::now();
             backend.submit(Some(&[Rectangle::from_size(size)])).unwrap();
             state.perf.frame(crate::perf::Presented { render: Some(render), submit: Some(submitting.elapsed()), elements: count, queued: true });
-
-            for window in state.space.elements() {
-                window.send_frame(&output, state.start_time.elapsed(), Some(Duration::ZERO), |_, _| {
-                    Some(output.clone())
-                });
-            }
-            state.space.refresh();
-            state.popups.cleanup();
-            let _ = state.display_handle.flush_clients();
+            state.frame_done(&output, true);
             backend.window().request_redraw();
         }
         WinitEvent::CloseRequested => state.loop_signal.stop(),

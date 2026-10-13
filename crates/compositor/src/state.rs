@@ -127,6 +127,7 @@ pub struct Subline {
     pub motion: (Motion, Motion),
     /// Every animation in a frame is read at this one time.
     pub frame: Instant,
+    pub frames: crate::frame::Frames,
     /// Where the view last rested: along the row, the row, the workspace, and the mode then.
     pub settled: Option<(i32, usize, usize, crate::ribbon::Mode)>,
     /// Each window's cell (or column) as laid out in the space, what the overview spreads apart.
@@ -243,6 +244,7 @@ impl Subline {
             edge: None,
             motion: (Motion::Still, Motion::Still),
             frame: Instant::now(),
+            frames: Default::default(),
             settled: None,
             cells: Vec::new(),
             grid_cells: Vec::new(),
