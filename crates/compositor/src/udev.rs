@@ -639,7 +639,7 @@ mod tests {
         edid.extend_from_slice(&0xa0b1u16.to_le_bytes());
         edid.extend_from_slice(&1234u32.to_le_bytes());
         edid.resize(54, 0);
-        let mut descriptor = |tag: u8, text: &str| {
+        let descriptor = |tag: u8, text: &str| {
             let mut d = vec![0, 0, 0, tag, 0];
             d.extend_from_slice(text.as_bytes());
             d.push(b'\n');
