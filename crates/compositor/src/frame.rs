@@ -225,6 +225,13 @@ impl Subline {
         if turns { self.rotation.request.take() } else { None }
     }
 
+    /// Whether the turn is still on the screen that turns; a frame it skips shows none.
+    fn turning_shown(&mut self, output: &Output, turning: bool) {
+        if self.caps.turn && self.displays.get(output).is_some_and(|d| d.builtin) {
+            self.rotation.turning = turning;
+        }
+    }
+
     /// After `output` drew: the log and perf hear how it went, its windows hear now if a frame
     /// went out, else at the vblank it would have had, so a client that commits nothing new waits
     /// a refresh as it would on screen.
@@ -237,6 +244,7 @@ impl Subline {
             } else if let Redraw::WaitingForEstimatedVblank { queued, .. } = &mut f.redraw {
                 *queued = false;
             }
+            self.turning_shown(output, false);
             return;
         }
         let shown = rendered.outcome == Outcome::Submitted;
@@ -254,9 +262,7 @@ impl Subline {
         self.perf_frame(output, Presented { render: rendered.render, submit: rendered.submit, elements: rendered.elements, queued: shown });
         let displays: Vec<String> = self.displays.list.iter().map(|d| d.output.name()).chain(self.displays.mirrors.iter().map(|m| m.output.name())).collect();
         self.paint.end_frame(&output.name(), &displays);
-        if self.caps.turn && self.displays.get(output).is_some_and(|d| d.builtin) {
-            self.rotation.turning = rendered.turning;
-        }
+        self.turning_shown(output, rendered.turning);
 
         if shown {
             let feedback = rendered.states.as_ref().map(|states| self.take_feedback(output, states));

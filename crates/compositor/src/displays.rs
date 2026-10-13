@@ -607,6 +607,9 @@ impl Subline {
         let pointer = self.pointer_global();
         let grid = self.grid_of_display(i);
         let display = self.displays.list.remove(i);
+        if display.builtin {
+            self.rotation.turning = false;
+        }
         if self.displays.list.is_empty() {
             self.displays.unplugged_grid = grid;
             self.displays.at = None;
