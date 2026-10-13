@@ -164,13 +164,16 @@ impl Osk {
 impl Subline {
     /// The key area. It stops short of the bottom-edge zone, which stays the shell's.
     fn osk_form(&self) -> Option<(Form, Rectangle<i32, Logical>)> {
-        let view = self.osk_view()?;
+        Some(self.osk_form_in(self.osk_view()?))
+    }
+
+    fn osk_form_in(&self, view: Rectangle<i32, Logical>) -> (Form, Rectangle<i32, Logical>) {
         let form = if view.size.w > view.size.h { Form::Split } else { Form::Full };
         let config = &self.recognizer.config;
         let edge = (config.edge_mm * view.size.h as f64 / config.screen_mm.1).ceil() as i32 + EDGE_GAP;
         let h = (ROW_H * ROWS).min(view.size.h as f64 * 0.45) as i32;
         let y = view.loc.y + view.size.h - edge - h;
-        Some((form, Rectangle::new((view.loc.x, y).into(), (view.size.w, h).into())))
+        (form, Rectangle::new((view.loc.x, y).into(), (view.size.w, h).into()))
     }
 
     fn osk_panel(&self, keys: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
@@ -772,34 +775,11 @@ impl Subline {
         }
 
         let panel = self.osk_panel(rect);
-        let hints = self.settings.flag("keyboard.long_press");
-        let picture = self.osk_picture(form, rect.size, panel.size, hints, scale);
         let mut elements = Vec::new();
         let mut solids = 0;
         draw_marks(&mut self.paint, &mut self.osk.solids, renderer, scale, &front, &mut elements, &mut solids);
-        let context = renderer.context_id();
-        let Osk { baked, solids_baked, .. } = &mut self.osk;
-        if baked.held != Some((panel.size, scale)) {
-            self.paint.release(Hold::Osk);
-            baked.held = Some((panel.size, scale));
-        }
-        let pixels = panel.size.to_f64().to_physical(scale).to_i32_round();
-        let mut shown = Vec::new();
-        for (textures, marks) in [(&mut baked.labels, picture.labels), (&mut baked.keys, picture.keys)] {
-            let key = (panel.size, scale, marks);
-            let kept = R::kept(textures);
-            if !kept.as_ref().is_some_and(|b| b.shows(&key, &context)) {
-                self.paint.hold_more(Hold::Osk);
-                let mut content = Vec::new();
-                draw_marks(&mut self.paint, solids_baked, renderer, scale, &key.2, &mut content, &mut 0);
-                self.paint.hold_end();
-                if bake_into(renderer, kept, key, pixels, scale, &content) {
-                    baked.bakes += 1;
-                }
-            }
-            shown.push(kept.as_mut().map(|b| b.element(0, panel.loc, panel.size, scale, 1.0)));
-        }
-        let mut shown = shown.into_iter();
+        self.osk_bake(renderer, form, rect.size, panel.size, scale);
+        let mut shown = [&mut self.osk.baked.labels, &mut self.osk.baked.keys].map(|textures| R::kept(textures).as_mut().map(|b| b.element(0, panel.loc, panel.size, scale, 1.0))).into_iter();
         elements.extend(shown.next().flatten());
         draw_marks(&mut self.paint, &mut self.osk.solids, renderer, scale, &presses, &mut elements, &mut solids);
         elements.extend(shown.next().flatten());
@@ -815,10 +795,59 @@ impl Subline {
         elements
     }
 
+    /// Draws the keyboard's textures anew if they do not show what it shows now.
+    fn osk_bake<R>(&mut self, renderer: &mut R, form: Form, size: Size<i32, Logical>, panel: Size<i32, Logical>, scale: f64)
+    where
+        R: Bake,
+        R::TextureId: Clone + Send + 'static,
+    {
+        let hints = self.settings.flag("keyboard.long_press");
+        let picture = Self::osk_picture(&mut self.paint, &self.osk.board, form, size, panel, hints, scale);
+        let context = renderer.context_id();
+        let Osk { baked, solids_baked, .. } = &mut self.osk;
+        if baked.held != Some((panel, scale)) {
+            self.paint.release(Hold::Osk);
+            baked.held = Some((panel, scale));
+        }
+        let pixels = panel.to_f64().to_physical(scale).to_i32_round();
+        for (textures, marks) in [(&mut baked.labels, picture.labels), (&mut baked.keys, picture.keys)] {
+            let key = (panel, scale, marks);
+            let kept = R::kept(textures);
+            if kept.as_ref().is_some_and(|b| b.shows(&key, &context)) {
+                continue;
+            }
+            let start = Instant::now();
+            self.paint.hold_more(Hold::Osk);
+            let mut content = Vec::new();
+            draw_marks(&mut self.paint, solids_baked, renderer, scale, &key.2, &mut content, &mut 0);
+            self.paint.hold_end();
+            if bake_into(renderer, kept, key, pixels, scale, &content) {
+                baked.bakes += 1;
+            }
+            tracing::debug!(us = start.elapsed().as_micros() as u64, "osk bake");
+        }
+    }
+
+    /// Once its labels are ready (`osk_prepare`), the keyboard still down on `output` is drawn
+    /// into its textures for the state it is in, so that it comes up without drawing them.
+    pub fn osk_bake_ahead<R>(&mut self, output: &smithay::output::Output, renderer: &mut R, scale: f64)
+    where
+        R: Bake,
+        R::TextureId: Clone + Send + 'static,
+    {
+        if !self.osk.baked.ahead || !self.osk.baked.waiting.is_empty() {
+            return;
+        }
+        self.osk.baked.ahead = false;
+        let Some(view) = self.space.output_geometry(output) else { return };
+        let (form, rect) = self.osk_form_in(view);
+        let panel = Size::from((rect.size.w, view.loc.y + view.size.h - rect.loc.y));
+        self.osk_bake(renderer, form, rect.size, panel, scale);
+    }
+
     /// What the keyboard's textures show, in the panel's own coordinates: the panel and the
     /// keys, and over them the labels.
-    fn osk_picture(&mut self, form: Form, size: Size<i32, Logical>, panel: Size<i32, Logical>, hints_on: bool, scale: f64) -> Picture {
-        let board = &self.osk.board;
+    fn osk_picture(paint: &mut crate::text::Paint, board: &Board, form: Form, size: Size<i32, Logical>, panel: Size<i32, Logical>, hints_on: bool, scale: f64) -> Picture {
         let area = (size.w as f64, size.h as f64);
         let keys = layout(form, board.shown_layer(), area);
         let hints = if hints_on { hints(form, board.shown_layer(), area) } else { Vec::new() };
@@ -850,7 +879,7 @@ impl Subline {
                     // The language being typed stands out of 한/영.
                     let (left, right) = if board.hangul { (WHITE, FAINT_COOL) } else { (FAINT_COOL, WHITE) };
                     let w = |paint: &mut crate::text::Paint, text: &str| paint.label(text, WORD_FONT, WHITE, scale).size.w as f64;
-                    let (a, s, b) = (w(&mut self.paint, "한"), w(&mut self.paint, "/"), w(&mut self.paint, "영"));
+                    let (a, s, b) = (w(paint, "한"), w(paint, "/"), w(paint, "영"));
                     let x = c.x - (a + s + b) / 2.0;
                     labels.push(Mark::Text { text: "한".into(), font: WORD_FONT, color: left, center: (x + a / 2.0, c.y).into(), alpha: 1.0 });
                     labels.push(Mark::Text { text: "/".into(), font: WORD_FONT, color: FAINT_COOL, center: (x + a + s / 2.0, c.y).into(), alpha: 1.0 });
@@ -897,7 +926,84 @@ impl Subline {
         bodies.push(Mark::Solid { rect: Rectangle::from_size(panel), color: PANEL, alpha: 1.0 });
         Picture { labels, keys: bodies }
     }
+
+    /// The labels and keys of every layer the keyboard would show on `output` are rasterized a
+    /// few at a time while the loop is idle, so that neither its first frame nor a layer change
+    /// has to.
+    pub fn osk_prepare(&mut self, output: &smithay::output::Output, scale: f64) {
+        let Some(view) = self.space.output_geometry(output) else { return };
+        let (form, rect) = self.osk_form_in(view);
+        let panel = Size::from((rect.size.w, view.loc.y + view.size.h - rect.loc.y));
+        if self.osk.baked.prepared == Some((panel, scale)) {
+            return;
+        }
+        self.osk.baked.prepared = Some((panel, scale));
+        self.osk.baked.ahead = true;
+        if self.osk.baked.held != Some((panel, scale)) {
+            self.paint.release(Hold::Osk);
+            self.osk.baked.held = Some((panel, scale));
+        }
+        let hints = self.settings.flag("keyboard.long_press");
+        let mut boards = Vec::new();
+        for hangul in [self.osk.board.hangul, !self.osk.board.hangul] {
+            let mut board = Board { hold: None, ..self.osk.board.clone() };
+            board.set_hangul(hangul);
+            boards.push(board.clone());
+            board.set_shift(true);
+            boards.push(board.clone());
+            board.shift_locked = true;
+            boards.push(board.clone());
+            board.set_shift(false);
+            board.symbols_locked = true;
+            boards.push(board.clone());
+            board.symbols_locked = false;
+            board.hold = Some((Layer::Function, 0));
+            boards.push(board);
+        }
+        let mut waiting = Vec::new();
+        for board in &boards {
+            let picture = Self::osk_picture(&mut self.paint, board, form, rect.size, panel, hints, scale);
+            for mark in picture.labels.into_iter().chain(picture.keys) {
+                let raster = match mark {
+                    Mark::Text { text, font, color, .. } => Mark::Text { text, font, color, center: Point::default(), alpha: 1.0 },
+                    Mark::Shape { rect, radius, color, .. } => Mark::Shape { rect: Rectangle::from_size(rect.size), radius, color, alpha: 1.0 },
+                    Mark::Solid { .. } => continue,
+                };
+                if !waiting.contains(&raster) {
+                    waiting.push(raster);
+                }
+            }
+        }
+        let idle = self.osk.baked.waiting.is_empty();
+        self.osk.baked.waiting = waiting;
+        if idle {
+            // A step at a time between the loop's other events, not only when it next wakes.
+            let _ = self.loop_handle.insert_source(Timer::immediate(), |_, _, state| {
+                if state.osk_rasterize() { TimeoutAction::ToDuration(Duration::from_millis(1)) } else { TimeoutAction::Drop }
+            });
+        }
+    }
+
+    /// Rasterizes a few of what `osk_prepare` left; whether more are left.
+    fn osk_rasterize(&mut self) -> bool {
+        let Some((_, scale)) = self.osk.baked.prepared else { return false };
+        let waiting = &mut self.osk.baked.waiting;
+        let marks = waiting.split_off(waiting.len().saturating_sub(RASTER_STEP));
+        self.paint.hold_more(Hold::Osk);
+        for mark in marks {
+            match mark {
+                Mark::Text { text, font, color, .. } => _ = self.paint.label(&text, font, color, scale),
+                Mark::Shape { rect, radius, color, .. } => _ = self.paint.rounded(rect.size, radius, color, scale),
+                Mark::Solid { .. } => {}
+            }
+        }
+        self.paint.hold_end();
+        !self.osk.baked.waiting.is_empty()
+    }
 }
+
+/// How many labels and keys are rasterized at a time: about a millisecond on the device.
+const RASTER_STEP: usize = 8;
 
 /// A soft shadow this many pixels tall above the keyboard.
 const SHADOW_PX: i32 = 8;
@@ -913,6 +1019,12 @@ pub struct OskBaked {
     pub bakes: u64,
     /// The size and scale of the labels held for them.
     held: Option<(Size<i32, Logical>, f64)>,
+    /// The size and scale every layer's labels and keys are being rasterized for, and those
+    /// still to go.
+    prepared: Option<(Size<i32, Logical>, f64)>,
+    waiting: Vec<Mark>,
+    /// To be drawn while still down once `waiting` is done.
+    ahead: bool,
 }
 
 struct Picture {
