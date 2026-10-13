@@ -194,7 +194,7 @@ impl Subline {
                 Output::EdgeBegin { edge, along } => {
                     self.edge = Some((edge, 0.0));
                     if edge == Edge::Top {
-                        self.shell.top_zone = Some(self.top_zone_at(along));
+                        self.top_zone = Some(self.top_zone_at(along));
                     }
                 }
                 Output::EdgeUpdate { progress } => {

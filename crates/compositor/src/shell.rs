@@ -19,7 +19,6 @@ pub struct Shell {
     pub whole: bool,
     pub dock: bool,
     pub panel: Panel,
-    pub top_zone: Option<TopZone>,
 }
 
 impl Default for Shell {
@@ -29,7 +28,6 @@ impl Default for Shell {
             whole: false,
             dock: false,
             panel: Panel::default(),
-            top_zone: None,
         }
     }
 }
@@ -158,7 +156,7 @@ impl Subline {
             self.empty_raise(false, 0.0);
         }
         match outcome {
-            EdgeOutcome::Cancel if self.shell.top_zone.is_none() => {}
+            EdgeOutcome::Cancel if self.top_zone.is_none() => {}
             EdgeOutcome::Dock => self.shell.dock = true,
             EdgeOutcome::Home if self.empty_shown() => self.empty_raise(true, 0.0),
             EdgeOutcome::Home => {
@@ -171,9 +169,9 @@ impl Subline {
                 self.shell.dock = true;
             }
             EdgeOutcome::Tap | EdgeOutcome::Strip | EdgeOutcome::ControlCenter | EdgeOutcome::Cancel
-                if self.shell.top_zone.is_some() =>
+                if self.top_zone.is_some() =>
             {
-                let zone = self.shell.top_zone.take().unwrap();
+                let zone = self.top_zone.take().unwrap();
                 self.top_edge_outcome(zone, outcome);
             }
             EdgeOutcome::Tap | EdgeOutcome::Strip | EdgeOutcome::ControlCenter | EdgeOutcome::Cancel => {}
@@ -184,7 +182,7 @@ impl Subline {
     }
 
     pub fn top_edge_drag(&mut self, progress: f64) {
-        let kind = match self.shell.top_zone {
+        let kind = match self.top_zone {
             Some(TopZone::Center { .. }) => PanelKind::Notifications,
             Some(TopZone::Right) => PanelKind::ControlCenter,
             Some(TopZone::Left) if self.shell.view == View::Ribbon && self.has_windows() => {

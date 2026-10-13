@@ -236,7 +236,7 @@ impl Subline {
             self.request_redraw();
             return true;
         }
-        self.shell.top_zone = Some(zone);
+        self.top_zone = Some(zone);
         self.edge_outcome(subline_gesture::EdgeOutcome::Tap);
         true
     }

@@ -134,6 +134,8 @@ pub struct Subline {
     pub shell: Shell,
     pub camera: Camera,
     pub shell_touch: Option<crate::overview::ShellTouch>,
+    /// Where on the strip a pull from the top began.
+    pub top_zone: Option<crate::shell::TopZone>,
     pub shell_pointer: bool,
     pub overview: crate::overview::Overview,
     pub tiles: crate::tiles::Tiles,
@@ -255,6 +257,7 @@ impl Subline {
             shell: Shell::default(),
             camera: Camera::default(),
             shell_touch: None,
+            top_zone: None,
             shell_pointer: false,
             overview: Default::default(),
             tiles: Default::default(),
