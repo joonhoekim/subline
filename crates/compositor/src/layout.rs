@@ -52,6 +52,8 @@ pub struct Column<W> {
 /// A workspace's windows: columns along a ribbon, or in grid mode a cell's tiles, which then
 /// also stand in the columns, in the tiles' order. `maximized`: the focused tile fills the cell,
 /// the others behind it.
+/// A workspace of the ribbon, or in grid mode a cell: the grid keeps its cells as workspaces, row
+/// by row, so code for either mode walks the same list.
 #[derive(Debug)]
 pub struct Workspace<W> {
     columns: Vec<Column<W>>,
@@ -385,10 +387,9 @@ impl<W: PartialEq + Clone> Layout<W> {
         self.normalize();
     }
 
-    /// A workspace's tiles within its cell, in order, a maximized one filling it; none outside
-    /// grid mode.
-    pub fn tile_rects(&self, ws: &Workspace<W>) -> Vec<Rect> {
-        ws.tile_rects(self.cell_area())
+    /// A cell's tiles within it, in order, a maximized one filling it; none outside grid mode.
+    pub fn tile_rects(&self, cell: &Workspace<W>) -> Vec<Rect> {
+        cell.tile_rects(self.cell_area())
     }
 
     /// In grid mode, the place within the current cell a new window would get.
