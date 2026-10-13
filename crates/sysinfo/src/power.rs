@@ -1,4 +1,5 @@
-//! The battery (power_supply) and the backlight, the first of each kind.
+//! The system's battery (power_supply, not a device's such as a keyboard's) and the backlight,
+//! the first of each kind.
 
 use std::time::Instant;
 
@@ -25,7 +26,11 @@ impl Battery {
         root.entries("/sys/class/power_supply")
             .into_iter()
             .map(|name| format!("/sys/class/power_supply/{name}"))
-            .find(|dir| root.value(format!("{dir}/type")).is_some_and(|t| t == "Battery") && root.value(format!("{dir}/present")).is_none_or(|p| p != "0"))
+            .find(|dir| {
+                root.value(format!("{dir}/type")).is_some_and(|t| t == "Battery")
+                    && root.value(format!("{dir}/scope")).is_none_or(|s| s != "Device")
+                    && root.value(format!("{dir}/present")).is_none_or(|p| p != "0")
+            })
     }
 }
 
@@ -89,6 +94,9 @@ mod tests {
     fn the_battery_among_supplies() {
         let tree = Tree::new();
         tree.file("/sys/class/power_supply/AC/type", "Mains\n")
+            .file("/sys/class/power_supply/hid-aa:bb:cc:dd:ee:ff-battery/type", "Battery\n")
+            .file("/sys/class/power_supply/hid-aa:bb:cc:dd:ee:ff-battery/scope", "Device\n")
+            .file("/sys/class/power_supply/hid-aa:bb:cc:dd:ee:ff-battery/capacity", "40\n")
             .file("/sys/class/power_supply/hidpp_battery_0/type", "Battery\n")
             .file("/sys/class/power_supply/hidpp_battery_0/present", "0\n")
             .file("/sys/class/power_supply/qcom-battmgr-bat/type", "Battery\n")
@@ -104,7 +112,10 @@ mod tests {
     #[test]
     fn no_battery() {
         let tree = Tree::new();
-        tree.file("/sys/class/power_supply/AC/type", "Mains\n");
+        tree.file("/sys/class/power_supply/AC/type", "Mains\n")
+            .file("/sys/class/power_supply/hid-aa:bb:cc:dd:ee:ff-battery/type", "Battery\n")
+            .file("/sys/class/power_supply/hid-aa:bb:cc:dd:ee:ff-battery/scope", "Device\n")
+            .file("/sys/class/power_supply/hid-aa:bb:cc:dd:ee:ff-battery/capacity", "40\n");
         assert_eq!(Battery::probe(&tree.root()), Availability::Unavailable);
         assert_eq!(Battery::sample(&tree.root(), None, Instant::now()), None);
     }

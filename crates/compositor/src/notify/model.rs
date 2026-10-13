@@ -50,6 +50,8 @@ pub struct Notes {
     /// Newest first.
     pub list: Vec<Note>,
     pub(super) conn: Option<zbus::blocking::Connection>,
+    /// The name is being asked for.
+    pub(super) starting: bool,
     /// This session serves notifications (the device, or --notifications), as far as
     /// `notifications.server` lets it.
     pub serve: bool,

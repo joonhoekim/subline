@@ -316,7 +316,13 @@ impl Providers {
 
     /// To the active player.
     pub fn media_command(&self, command: MediaCommand) {
-        if let (Some(player), Some(tx)) = (self.active_player(), &self.media_calls) {
+        if let Some(player) = self.active_player() {
+            self.media_command_to(player, command);
+        }
+    }
+
+    pub fn media_command_to(&self, player: &Player, command: MediaCommand) {
+        if let Some(tx) = &self.media_calls {
             let _ = tx.send(media::Call { player: player.player.clone(), track: player.track.clone(), command });
         }
     }

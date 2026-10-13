@@ -43,17 +43,48 @@ pub fn read_or_empty(path: &Path) -> io::Result<String> {
 }
 
 /// Writes `text` whole to a file beside it and renames it into place, so no reader sees half a
-/// file. A symlink stays and its target is replaced (a target in a read-only store fails).
+/// file. A symlink stays and its target is replaced, made if it is not there yet (a target in a
+/// read-only store fails). The old file's permissions are kept.
 pub fn write_atomic(path: &Path, text: &str) -> io::Result<()> {
-    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    use std::io::Write;
+    let path = resolve(path);
     let dir = path.parent().ok_or_else(|| io::Error::other("no directory"))?;
     std::fs::create_dir_all(dir)?;
     let name = path.file_name().ok_or_else(|| io::Error::other("no file name"))?.to_string_lossy();
     let temporary = dir.join(format!(".{name}.{}.subline", std::process::id()));
-    std::fs::write(&temporary, text)?;
-    std::fs::rename(&temporary, &path).inspect_err(|_| {
+    let written = (|| {
+        let mut file = std::fs::File::create(&temporary)?;
+        if let Ok(old) = std::fs::metadata(&path) {
+            file.set_permissions(old.permissions())?;
+        }
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+        std::fs::rename(&temporary, &path)
+    })();
+    if written.is_err() {
         let _ = std::fs::remove_file(&temporary);
-    })
+    }
+    written?;
+    if let Ok(dir) = std::fs::File::open(dir) {
+        let _ = dir.sync_all();
+    }
+    Ok(())
+}
+
+/// The file `path` names through any symlinks, including a last one pointing at nothing yet.
+fn resolve(path: &Path) -> PathBuf {
+    if let Ok(real) = std::fs::canonicalize(path) {
+        return real;
+    }
+    let mut path = path.to_owned();
+    for _ in 0..40 {
+        let Ok(target) = std::fs::read_link(&path) else { break };
+        path = match path.parent() {
+            Some(dir) => dir.join(target),
+            None => target,
+        };
+    }
+    path
 }
 
 /// What a file is now, through any symlinks: a home-manager switch swaps the link for one to
@@ -182,6 +213,31 @@ mod tests {
         let names = |d: &Path| std::fs::read_dir(d).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect::<Vec<_>>();
         assert!(names(real.parent().unwrap()).iter().all(|n| !n.starts_with('.')));
         assert!(names(&dir.join("sub")).iter().all(|n| !n.starts_with('.')));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn writing_through_a_dangling_symlink_makes_its_target() {
+        let dir = dir("dangling");
+        std::fs::create_dir_all(dir.join("dotfiles")).unwrap();
+        let link = dir.join("config.toml");
+        std::os::unix::fs::symlink("dotfiles/config.toml", &link).unwrap();
+        write_atomic(&link, "new\n").unwrap();
+        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+        assert_eq!(std::fs::read_to_string(dir.join("dotfiles/config.toml")).unwrap(), "new\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn writing_keeps_the_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = dir("mode");
+        let path = dir.join("config.toml");
+        std::fs::write(&path, "old\n").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        write_atomic(&path, "new\n").unwrap();
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "new\n");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

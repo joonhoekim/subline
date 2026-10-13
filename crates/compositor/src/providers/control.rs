@@ -14,7 +14,7 @@ use zbus::{
     zvariant::{OwnedObjectPath, OwnedValue},
 };
 
-use super::{Audio, CONTROL, Domain, Network, Periods, Power, Schedule, Times, Update};
+use super::{Audio, Domain, Network, Periods, Power, Schedule, Times, Update};
 
 #[derive(Debug, Clone)]
 pub enum SystemCommand {
@@ -30,6 +30,40 @@ pub enum SystemCommand {
     Sound(&'static str),
     Reboot,
     PowerOff,
+}
+
+impl SystemCommand {
+    /// The control domain whose reading it changes.
+    fn domain(&self) -> Option<Domain> {
+        match self {
+            SystemCommand::Wifi(_) => Some(Domain::Network),
+            SystemCommand::Bluetooth(_) => Some(Domain::Bluetooth),
+            SystemCommand::PowerSaver(_) => Some(Domain::Power),
+            SystemCommand::Volume(_) | SystemCommand::VolumeStep(_) | SystemCommand::ToggleMute => Some(Domain::Audio),
+            SystemCommand::Brightness(_) | SystemCommand::Sound(_) | SystemCommand::Reboot | SystemCommand::PowerOff => None,
+        }
+    }
+}
+
+/// A burst of commands as worth carrying out: a brightness or volume set that a later one of its
+/// kind replaces is left out, except a volume set that a sound after it is to be heard at.
+fn coalesce(commands: Vec<SystemCommand>) -> Vec<SystemCommand> {
+    let (mut brightness, mut volume) = (false, false);
+    let mut kept: Vec<SystemCommand> = commands
+        .into_iter()
+        .rev()
+        .filter(|command| match command {
+            SystemCommand::Brightness(_) => !std::mem::replace(&mut brightness, true),
+            SystemCommand::Volume(_) => !std::mem::replace(&mut volume, true),
+            SystemCommand::Sound(_) => {
+                volume = false;
+                true
+            }
+            _ => true,
+        })
+        .collect();
+    kept.reverse();
+    kept
 }
 
 pub enum Message {
@@ -50,22 +84,22 @@ pub fn start(out: channel::Sender<Update>) -> mpsc::Sender<Message> {
                     Err(mpsc::RecvTimeoutError::Timeout) => Vec::new(),
                     Err(mpsc::RecvTimeoutError::Disconnected) => return,
                 };
-                // A burst of slider moves is read back once.
+                // A burst of slider moves is carried out and read back once.
                 messages.extend(rx.try_iter());
-                let mut commanded = false;
+                let mut commands = Vec::new();
                 for message in messages {
                     match message {
                         Message::Periods(periods) => schedule.set(periods, Instant::now()),
-                        Message::Command(command) => {
-                            services.apply(command);
-                            commanded = true;
-                        }
+                        Message::Command(command) => commands.push(command),
                     }
                 }
                 let mut due = schedule.take_due(Instant::now());
                 // What a command changed shows at once, whoever looks.
-                if commanded {
-                    due = CONTROL.to_vec();
+                for command in coalesce(commands) {
+                    if let Some(domain) = command.domain().filter(|d| !due.contains(d)) {
+                        due.push(domain);
+                    }
+                    services.apply(command);
                 }
                 for update in due.into_iter().filter_map(|d| services.read(d)) {
                     if out.send(update).is_err() {
@@ -245,4 +279,18 @@ fn volume() -> Option<(f64, bool)> {
 fn run(program: &str, args: &[&str]) -> Result<(), String> {
     let status = Command::new(program).args(args).status().map_err(|e| e.to_string())?;
     if status.success() { Ok(()) } else { Err(format!("{program}: {status}")) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_burst_keeps_the_last_set_of_each_kind() {
+        use SystemCommand::*;
+        let kept = coalesce(vec![Brightness(0.1), Volume(0.2), Brightness(0.3), Volume(0.4), Sound("a"), Volume(0.5), Wifi(true), Volume(0.6), Brightness(0.7), ToggleMute]);
+        assert_eq!(format!("{kept:?}"), format!("{:?}", [Volume(0.4), Sound("a"), Wifi(true), Volume(0.6), Brightness(0.7), ToggleMute]));
+        assert_eq!(kept.iter().filter_map(SystemCommand::domain).collect::<Vec<_>>(), [Domain::Audio, Domain::Network, Domain::Audio, Domain::Audio]);
+        assert!(coalesce(Vec::new()).is_empty());
+    }
 }

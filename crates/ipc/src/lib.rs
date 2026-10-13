@@ -3,6 +3,7 @@ use std::{
     io::{self, BufRead, BufReader, Write},
     os::unix::net::UnixStream,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 use serde::{Deserialize, Serialize};
@@ -445,6 +446,9 @@ pub enum SwipeAxis {
     Vertical,
 }
 
+/// How long a reply may take before the asker gives up on the compositor.
+const REPLY_WITHIN: Duration = Duration::from_secs(10);
+
 pub struct Socket {
     stream: BufReader<UnixStream>,
 }
@@ -465,8 +469,13 @@ impl Socket {
     pub fn send(&mut self, request: &Request) -> io::Result<Reply> {
         let mut line = serde_json::to_string(request)?;
         line.push('\n');
-        self.stream.get_mut().write_all(line.as_bytes())?;
-        self.read_line()
+        let stream = self.stream.get_mut();
+        stream.set_write_timeout(Some(REPLY_WITHIN))?;
+        stream.set_read_timeout(Some(REPLY_WITHIN))?;
+        stream.write_all(line.as_bytes())?;
+        let reply = self.read_line();
+        self.stream.get_mut().set_read_timeout(None)?;
+        reply
     }
 
     pub fn read_event(&mut self) -> io::Result<Event> {

@@ -502,7 +502,8 @@ impl Page {
         });
     }
 
-    /// Asks whether to keep what was applied; without an answer it goes back after a while.
+    /// Asks whether to keep what was applied; without an answer it goes back after a while, and
+    /// at once when the app quits first.
     fn keep_or_revert(self: &Rc<Self>, before: Vec<Display>) {
         let body = |n: u32| format!("{n}초 뒤 이전 설정으로 돌아간다.");
         let dialog = self.ui.dialog("이 디스플레이 설정을 유지할까?", &body(KEEP_SECONDS));
@@ -511,6 +512,24 @@ impl Page {
         dialog.set_default_response(Some("keep"));
         dialog.set_close_response("revert");
         let done = Rc::new(Cell::new(false));
+        let back = restore(&before);
+        // Until kept or put back, quitting (which runs no more of the main loop, so a way back
+        // asked for and not yet sent would be lost) puts it back there and then.
+        let quitting = self.ui.window.application().map(|app| {
+            let back = back.clone();
+            let id = app.connect_shutdown(move |_| {
+                if let Err(err) = ipc::ask(&Request::OutputSet(back.clone())) {
+                    eprintln!("subline-settings: 디스플레이 설정을 되돌리지 못했다: {err}");
+                }
+            });
+            (app, id)
+        });
+        let quitting = RefCell::new(quitting);
+        let settled = Rc::new(move || {
+            if let Some((app, id)) = quitting.take() {
+                app.disconnect(id);
+            }
+        });
         let finish = {
             let (this, done) = (self.clone(), done.clone());
             move |keep: bool| {
@@ -519,13 +538,14 @@ impl Page {
                 }
                 this.asking.set(false);
                 if keep {
+                    settled();
                     this.buttons();
                     return;
                 }
-                let back = restore(&before);
-                let this = this.clone();
+                let (back, this, settled) = (back.clone(), this.clone(), settled.clone());
                 glib::spawn_future_local(async move {
                     let result = outputs(Request::OutputSet(back)).await;
+                    settled();
                     if let Err(err) = &result {
                         this.ui.report("되돌리지 못했다", err);
                     }
@@ -546,7 +566,10 @@ impl Page {
             }
             let n = left.get().saturating_sub(1);
             left.set(n);
-            let Some(dialog) = weak.upgrade() else { return glib::ControlFlow::Break };
+            let Some(dialog) = weak.upgrade() else {
+                finish(false);
+                return glib::ControlFlow::Break;
+            };
             if n == 0 {
                 finish(false);
                 dialog.force_close();

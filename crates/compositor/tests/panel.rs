@@ -275,3 +275,12 @@ fn the_media_tab_commands_the_active_player_and_switches() {
     two.wait("Raise");
     assert!(!one.calls.lock().unwrap().iter().any(|c| c == "Raise"));
 }
+
+#[test]
+fn many_players_at_once_are_all_read() {
+    let bus = Bus::start();
+    let _players: Vec<_> = (0..40).map(|i| Fake::start(&bus, Box::leak(format!("p{i}").into_boxed_str()), "Paused", "Song")).collect();
+    let _last = Fake::start(&bus, "zz", "Playing", "Last");
+    let c = Compositor::start_with("952x1520", 0, &["--notifications"], &[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))]);
+    wait_for("the players", || (c.state().media_player.as_deref() == Some("org.mpris.MediaPlayer2.zz")).then_some(()));
+}
