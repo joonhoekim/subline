@@ -202,7 +202,7 @@ pub fn page(ui: &Ui) -> adw::PreferencesPage {
         });
     }
     let me = this.clone();
-    bus::watch(&bus, TIMEDATE, &page, Duration::from_millis(200), move || {
+    bus::watch(&bus, &[TIMEDATE], &page, Duration::from_millis(200), move || {
         let me = me.clone();
         async move { me.refresh().await }
     });

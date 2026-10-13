@@ -177,7 +177,7 @@ pub fn page(ui: &Ui) -> adw::PreferencesPage {
         this.formats.connect_activated(move |_| me.clone().pick(true));
     }
     let me = this.clone();
-    bus::watch(&bus, LOCALE, &page, Duration::from_millis(200), move || {
+    bus::watch(&bus, &[LOCALE], &page, Duration::from_millis(200), move || {
         let me = me.clone();
         async move { me.refresh().await }
     });

@@ -133,7 +133,7 @@ pub fn page(ui: &Ui) -> adw::PreferencesPage {
         password.connect_activated(move |_| me.clone().change_password());
     }
     let me = this.clone();
-    bus::watch(&bus, ACCOUNTS, &page, Duration::from_millis(200), move || {
+    bus::watch(&bus, &[ACCOUNTS], &page, Duration::from_millis(200), move || {
         let me = me.clone();
         async move { me.refresh().await }
     });

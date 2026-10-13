@@ -60,8 +60,8 @@ pub fn error_name(err: &zbus::Error) -> String {
 }
 
 /// Runs `refresh` when `page` is shown and, while it is shown, `delay` after the last burst of
-/// signals from `sender`. One refresh at a time; signals during one make another.
-pub fn watch<F, Fut>(bus: &Connection, sender: &'static str, page: &impl IsA<gtk::Widget>, delay: Duration, refresh: F) -> Kick
+/// signals from any of `senders`. One refresh at a time; signals during one make another.
+pub fn watch<F, Fut>(bus: &Connection, senders: &[&'static str], page: &impl IsA<gtk::Widget>, delay: Duration, refresh: F) -> Kick
 where
     F: Fn() -> Fut + 'static,
     Fut: Future<Output = ()>,
@@ -72,18 +72,20 @@ where
         let kick = kick.clone();
         page.connect_map(move |_| kick.kick());
     }
-    let signals = tx;
-    let bus = bus.clone();
-    glib::spawn_future_local(async move {
-        let rule = MatchRule::builder().msg_type(Type::Signal).sender(sender).map(|b| b.build());
-        let Ok(rule) = rule else { return };
-        let Ok(mut stream) = MessageStream::for_match_rule(rule, &bus, None).await else { return };
-        while stream.next().await.is_some() {
-            if signals.send(()).await.is_err() {
-                break;
+    for &sender in senders {
+        let (signals, bus) = (tx.clone(), bus.clone());
+        glib::spawn_future_local(async move {
+            let rule = MatchRule::builder().msg_type(Type::Signal).sender(sender).map(|b| b.build());
+            let Ok(rule) = rule else { return };
+            let Ok(mut stream) = MessageStream::for_match_rule(rule, &bus, None).await else { return };
+            while stream.next().await.is_some() {
+                if signals.send(()).await.is_err() {
+                    break;
+                }
             }
-        }
-    });
+        });
+    }
+    drop(tx);
     let page = page.as_ref().clone();
     let refresh = Rc::new(refresh);
     glib::spawn_future_local(async move {

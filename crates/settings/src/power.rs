@@ -8,7 +8,7 @@ use gtk::glib;
 use zbus::{Connection, zvariant::OwnedObjectPath};
 
 use crate::{
-    bus::{self, Props},
+    bus::{self, Kick, Props},
     file::Shared,
     knobs,
     pages::PAGES,
@@ -152,6 +152,14 @@ struct Page {
     mode_rows: Vec<(&'static str, adw::ActionRow, gtk::CheckButton)>,
     profiles: std::cell::RefCell<Option<(&'static str, &'static str)>>,
     filling: Cell<bool>,
+    kick: std::cell::RefCell<Option<Kick>>,
+}
+
+/// What a refresh reads before it shows anything.
+struct Reading {
+    battery: Option<(String, Battery)>,
+    plugged: Option<bool>,
+    profiles: Option<(&'static str, &'static str, Props)>,
 }
 
 pub fn page(ui: &Ui, file: &Shared, rows: &mut HashMap<&'static str, adw::ActionRow>) -> adw::PreferencesPage {
@@ -254,6 +262,7 @@ pub fn page(ui: &Ui, file: &Shared, rows: &mut HashMap<&'static str, adw::Action
         mode_rows,
         profiles: Default::default(),
         filling: Cell::new(false),
+        kick: Default::default(),
     });
     for (name, _, check) in &this.mode_rows {
         let (me, name) = (this.clone(), *name);
@@ -271,19 +280,16 @@ pub fn page(ui: &Ui, file: &Shared, rows: &mut HashMap<&'static str, adw::Action
             }
         });
     }
-    let refresh = {
+    let kick = {
         let this = this.clone();
-        move || {
+        let senders = [UPOWER, PROFILES[0].0, PROFILES[1].0];
+        bus::watch(&bus, &senders, &page, Duration::from_millis(300), move || {
             let this = this.clone();
             async move { this.refresh().await }
-        }
+        })
     };
-    let kick = bus::watch(&bus, UPOWER, &page, Duration::from_millis(300), refresh.clone());
-    for (dest, _) in PROFILES {
-        let _ = bus::watch(&bus, dest, &page, Duration::from_millis(300), refresh.clone());
-    }
     {
-        let page = page.clone();
+        let (kick, page) = (kick.clone(), page.clone());
         glib::timeout_add_local(Duration::from_secs(30), move || {
             if page.is_mapped() {
                 kick.kick();
@@ -291,11 +297,27 @@ pub fn page(ui: &Ui, file: &Shared, rows: &mut HashMap<&'static str, adw::Action
             glib::ControlFlow::Continue
         });
     }
+    this.kick.replace(Some(kick));
     page
 }
 
 impl Page {
-    async fn refresh(self: &Rc<Self>) {
+    fn kick(&self) {
+        if let Some(k) = &*self.kick.borrow() {
+            k.kick();
+        }
+    }
+
+    /// Reads everything first and only then shows it, all at once with `filling` set: a
+    /// check set while filling must not send the password-guarded profile change back.
+    async fn refresh(&self) {
+        let reading = self.read().await;
+        self.filling.set(true);
+        self.render(reading);
+        self.filling.set(false);
+    }
+
+    async fn read(&self) -> Reading {
         let devices: Vec<OwnedObjectPath> = match bus::proxy(&self.bus, UPOWER, UPOWER_PATH, UPOWER).await {
             Ok(p) => p.call("EnumerateDevices", &()).await.unwrap_or_default(),
             Err(_) => Vec::new(),
@@ -312,23 +334,28 @@ impl Page {
                 _ => {}
             }
         }
-        self.battery_group.set_visible(found.is_some());
-        self.health_group.set_visible(found.is_some());
-        self.filling.set(true);
-        if let Some((path, props)) = found {
+        let battery = found.map(|(path, props)| {
             let native: String = bus::get(&props, "NativePath").unwrap_or_default();
             let sysfs = if native.is_empty() || native.contains('/') {
                 HashMap::new()
             } else {
                 std::fs::read_to_string(format!("/sys/class/power_supply/{native}/uevent")).map(|t| uevent(&t)).unwrap_or_default()
             };
+            (path, battery(&props, &sysfs))
+        });
+        Reading { battery, plugged, profiles: self.find_profiles().await }
+    }
+
+    fn render(&self, reading: Reading) {
+        self.battery_group.set_visible(reading.battery.is_some());
+        self.health_group.set_visible(reading.battery.is_some());
+        if let Some((path, battery)) = reading.battery {
             self.battery_path.replace(Some(path));
-            self.show_battery(&battery(&props, &sysfs));
+            self.show_battery(&battery);
         }
-        self.plugged.0.set_visible(plugged.is_some());
-        self.plugged.1.set_text(if plugged == Some(true) { "연결됨" } else { "연결 안 됨" });
-        self.refresh_profiles().await;
-        self.filling.set(false);
+        self.plugged.0.set_visible(reading.plugged.is_some());
+        self.plugged.1.set_text(if reading.plugged == Some(true) { "연결됨" } else { "연결 안 됨" });
+        self.show_profiles(reading.profiles);
     }
 
     fn show_battery(&self, b: &Battery) {
@@ -367,8 +394,8 @@ impl Page {
         None
     }
 
-    async fn refresh_profiles(&self) {
-        let Some((dest, path, props)) = self.find_profiles().await else {
+    fn show_profiles(&self, found: Option<(&'static str, &'static str, Props)>) {
+        let Some((dest, path, props)) = found else {
             self.modes.set_visible(false);
             self.profiles.replace(None);
             return;
@@ -401,7 +428,7 @@ impl Page {
         glib::spawn_future_local(async move {
             if let Err(err) = bus::set_auth(&me.bus, dest, path, dest, "ActiveProfile", name).await {
                 me.ui.toast(&format!("전원 모드를 바꾸지 못했다: {}", bus::error_name(&err)));
-                me.refresh().await;
+                me.kick();
             }
         });
     }
@@ -412,7 +439,7 @@ impl Page {
         glib::spawn_future_local(async move {
             if let Err(err) = bus::call_auth(&me.bus, UPOWER, &path, DEVICE, "EnableChargeThreshold", &(on,)).await {
                 me.ui.toast(&format!("충전 한도를 바꾸지 못했다: {}", bus::error_name(&err)));
-                me.refresh().await;
+                me.kick();
             }
         });
     }

@@ -255,7 +255,7 @@ pub fn page(ui: &Ui) -> adw::PreferencesPage {
     }
     let kick = {
         let this = this.clone();
-        bus::watch(&bus, BLUEZ, &page, Duration::from_millis(400), move || {
+        bus::watch(&bus, &[BLUEZ], &page, Duration::from_millis(400), move || {
             let this = this.clone();
             async move { this.refresh().await }
         })
