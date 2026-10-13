@@ -32,6 +32,7 @@ mod osk;
 mod output_management;
 mod outputs;
 mod overview;
+mod panel;
 mod perf;
 mod record;
 mod render;

@@ -20,12 +20,13 @@ use smithay::{
 };
 use subline_ipc::{Action, View};
 
-use crate::theme::{ACCENT, FONT, FONT_SMALL, PANEL_BG, RADIUS_LARGE, WHITE};
+use crate::theme::{ACCENT, FONT, FONT_SMALL, WHITE};
 use crate::{
     ipc::ipc_window,
     render::ShellElement,
     ribbon::Mode,
-    shell::{PanelKind, TopZone},
+    panel::PanelKind,
+    shell::TopZone,
     state::Subline,
 };
 
@@ -360,111 +361,6 @@ impl Subline {
         self.strip_layout_now().and_then(|l| l.count).is_some_and(|(r, _)| (r.loc.x as f64..=(r.loc.x + r.size.w) as f64).contains(&x))
     }
 
-    fn panel_home(&mut self, kind: PanelKind) -> Option<Rectangle<i32, Logical>> {
-        let view = self.view()?;
-        Some(match kind {
-            PanelKind::Notifications => {
-                let top = STRIP_H + crate::notify::LIST_PAD / 2;
-                let size = self.notes_panel_size(view.size.h - top - crate::notify::LIST_PAD);
-                Rectangle::new((view.loc.x + (view.size.w - size.w) / 2, view.loc.y + top).into(), size)
-            }
-            PanelKind::ControlCenter => {
-                let size = self.cc_size();
-                let margin = crate::control_center::MARGIN;
-                Rectangle::new((view.loc.x + view.size.w - margin - size.w, view.loc.y + STRIP_H + margin / 2).into(), size)
-            }
-        })
-    }
-
-    fn panel_rect(&mut self, kind: PanelKind) -> Option<Rectangle<i32, Logical>> {
-        if !self.shell.panel.shown(kind) {
-            return None;
-        }
-        let mut rect = self.panel_home(kind)?;
-        let reveal = self.shell.panel.reveal(self.frame);
-        let shown = if reveal > 1.0 { 1.0 + subline_gesture::rubber_band(reveal - 1.0, crate::theme::PANEL_GIVE) } else { reveal };
-        rect.loc.y -= ((1.0 - shown) * (rect.loc.y + rect.size.h) as f64).round() as i32;
-        Some(rect)
-    }
-
-    /// `y` is logical.
-    pub fn panel_reveal_at(&mut self, kind: PanelKind, y: f64) -> Option<f64> {
-        let home = self.panel_home(kind)?;
-        let bottom = (home.loc.y + home.size.h) as f64;
-        Some(y / bottom)
-    }
-
-    pub fn notifications_rect(&mut self) -> Option<Rectangle<i32, Logical>> {
-        self.panel_rect(PanelKind::Notifications)
-    }
-
-    pub fn control_center_rect(&mut self) -> Option<Rectangle<i32, Logical>> {
-        self.panel_rect(PanelKind::ControlCenter)
-    }
-
-    pub fn panel_claims(&mut self, event: subline_gesture::TouchEvent) -> bool {
-        use subline_gesture::TouchEvent;
-        match event {
-            TouchEvent::Down { .. } => self.shell.panel.kind.is_some(),
-            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => self.shell.panel.slot.is_some_and(|p| p.0 == slot),
-            TouchEvent::Frame | TouchEvent::Cancel => self.shell.panel.slot.is_some(),
-        }
-    }
-
-    pub fn panel_touch(&mut self, t_us: u64, event: subline_gesture::TouchEvent) {
-        use subline_gesture::TouchEvent;
-        let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
-        let Some(kind) = self.shell.panel.kind else { return };
-        match event {
-            TouchEvent::Down { slot, x, y } => {
-                let Some(pos) = self.denormalized(x, y) else { return };
-                if self.panel_rect(kind).is_some_and(|r| r.to_f64().contains(pos)) {
-                    self.shell.panel.slot = Some((slot, pos, self.shell.panel.reveal(now), false));
-                    match kind {
-                        PanelKind::Notifications => self.notes_panel_down(slot, pos),
-                        PanelKind::ControlCenter => self.cc_down(pos),
-                    }
-                } else {
-                    self.shell.panel.settle(kind, false, now, omega);
-                }
-            }
-            TouchEvent::Motion { x, y, .. } => {
-                let (Some(pos), Some((slot, start, from, moved))) = (self.denormalized(x, y), self.shell.panel.slot) else { return };
-                if kind == PanelKind::Notifications && self.notes_panel_motion(t_us, pos, moved) {
-                    return;
-                }
-                if kind == PanelKind::ControlCenter && self.cc_motion(pos) {
-                    return;
-                }
-                let threshold = self.mm(self.recognizer.config.move_threshold_mm);
-                let dy = pos.y - start.y;
-                if moved || dy.abs() > threshold {
-                    self.shell.panel.slot = Some((slot, start, from, true));
-                    let bottom = self.panel_home(kind).map_or(1.0, |r| (r.loc.y + r.size.h) as f64);
-                    self.shell.panel.drag(kind, from + dy / bottom);
-                }
-            }
-            TouchEvent::Up { .. } => {
-                let Some((_, start, _, moved)) = self.shell.panel.slot.take() else { return };
-                if kind == PanelKind::Notifications && self.notes_panel_up(moved) {
-                    return;
-                }
-                if kind == PanelKind::ControlCenter && self.cc_up(start, !moved) {
-                    return;
-                }
-                if moved {
-                    let open = self.shell.panel.reveal(now) > 0.67;
-                    self.shell.panel.settle(kind, open, now, omega);
-                }
-            }
-            TouchEvent::Cancel => {
-                self.shell.panel.slot = None;
-                self.notes_panel_cancel();
-            }
-            TouchEvent::Frame => {}
-        }
-    }
-
     pub fn strip_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
         R: Renderer + ImportAll + ImportMem,
@@ -551,25 +447,6 @@ impl Subline {
                 1.0,
                 Kind::Unspecified,
             )));
-        }
-        // The strip first, so a panel coming out slides from under it.
-        elements.extend(self.panel_elements(renderer, scale));
-        elements
-    }
-
-    fn panel_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
-    where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
-    {
-        let mut elements = Vec::new();
-        let panel = match self.shell.panel.kind {
-            Some(PanelKind::ControlCenter) => self.control_center_rect().inspect(|&p| elements.extend(self.cc_elements(renderer, scale, p))),
-            Some(PanelKind::Notifications) => self.notifications_rect().inspect(|&p| elements.extend(self.notes_panel_elements(renderer, scale, p))),
-            None => None,
-        };
-        if let Some(panel) = panel {
-            elements.extend(self.paint.rounded(panel.size, RADIUS_LARGE, PANEL_BG, scale).element(renderer, panel.loc, scale, 1.0).map(ShellElement::Memory));
         }
         elements
     }

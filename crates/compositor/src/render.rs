@@ -165,6 +165,9 @@ impl Subline {
         laps.lap("cursor+osd");
         elements.extend(self.strip_elements(renderer, scale));
         laps.lap("strip");
+        // Under the strip, so a panel coming out slides from under it.
+        elements.extend(self.panel_elements(renderer, scale));
+        laps.lap("panel");
         if keyboard {
             elements.extend(self.banner_elements(renderer, scale));
             elements.extend(self.launch_elements(renderer, scale));

@@ -117,11 +117,16 @@ impl Subline {
             InputEvent::PointerButton { event } => self.pointer_button(event.button_code(), event.state(), event.time()),
             InputEvent::PointerAxis { event } => {
                 let mut frame = AxisFrame::new(event.time()).source(event.source());
+                let mut delta = Point::<f64, Logical>::from((0.0, 0.0));
                 for axis in [Axis::Horizontal, Axis::Vertical] {
                     let v120 = event.amount_v120(axis);
                     let amount = event.amount(axis).unwrap_or_else(|| v120.unwrap_or(0.0) * 15.0 / 120.0);
                     if amount != 0.0 {
                         frame = frame.value(axis, amount);
+                        match axis {
+                            Axis::Horizontal => delta.x = amount,
+                            Axis::Vertical => delta.y = amount,
+                        }
                         if let Some(v120) = v120 {
                             frame = frame.v120(axis, v120 as i32);
                         }
@@ -129,9 +134,7 @@ impl Subline {
                         frame = frame.stop(axis);
                     }
                 }
-                let pointer = self.seat.get_pointer().unwrap();
-                pointer.axis(self, frame);
-                pointer.frame(self);
+                self.pointer_axis(frame, delta);
             }
             InputEvent::TouchDown { event } => {
                 self.cursor.visible = false;
@@ -238,6 +241,10 @@ impl Subline {
                     Some(bound) => {
                         state.keys.suppressed.push(code);
                         FilterResult::Intercept(Some(bound))
+                    }
+                    None if state.panel_key(sym, *mods) => {
+                        state.keys.suppressed.push(code);
+                        FilterResult::Intercept(None)
                     }
                     None if sym == Keysym::Escape
                         && !(mods.ctrl || mods.alt || mods.logo || mods.shift)
@@ -445,6 +452,17 @@ impl Subline {
             self.focus_at(at);
         }
         pointer.button(self, &ButtonEvent { button, state, serial: SERIAL_COUNTER.next_serial(), time });
+        pointer.frame(self);
+    }
+
+    /// The wheel over a panel scrolls it; anywhere else it goes to the app under the pointer.
+    pub fn pointer_axis(&mut self, frame: AxisFrame, delta: Point<f64, Logical>) {
+        let pointer = self.seat.get_pointer().unwrap();
+        let at = pointer.current_location();
+        if self.greeter.is_none() && self.panel_scroll(at, delta) {
+            return;
+        }
+        pointer.axis(self, frame);
         pointer.frame(self);
     }
 
