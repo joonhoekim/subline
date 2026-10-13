@@ -72,6 +72,10 @@ impl Udev {
         let scale = output.current_scale().fractional_scale();
         let now = Instant::now();
         let turn = &mut surface.turn;
+        // The turn keeps a picture from before; it may show what the lock is to hide.
+        if sub.lock_pending() {
+            *turn = None;
+        }
         if let Some(t) = turn.as_mut() {
             t.begin_when(sub.windows_settled(), now);
         }

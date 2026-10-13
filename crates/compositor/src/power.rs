@@ -79,6 +79,9 @@ impl Subline {
         tracing::info!(on, "display");
         self.power.display_off = !on;
         self.power.last_input = Instant::now();
+        if !on {
+            self.lock_dark();
+        }
         self.request_redraw();
     }
 

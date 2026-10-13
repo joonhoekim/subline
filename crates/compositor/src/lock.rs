@@ -32,8 +32,11 @@ pub struct Lock {
     pub locked: bool,
     /// The client holding the lock; a dead one may be replaced.
     owner: Option<ExtSessionLockV1>,
-    /// Told once every display has drawn locked.
+    /// Told once every display has shown a locked frame.
     pending: Option<SessionLocker>,
+    /// Displays with a locked frame on its way to the screen.
+    queued: Vec<Output>,
+    /// Displays that showed one.
     drawn: Vec<Output>,
     surfaces: Vec<(Output, LockSurface)>,
     black: SolidColorBuffer,
@@ -50,6 +53,7 @@ impl Subline {
         self.lock.locked = true;
         self.lock.owner = Some(locker.ext_session_lock().clone());
         self.lock.surfaces.retain(|(_, s)| s.alive());
+        self.lock.queued.clear();
         self.lock.drawn.clear();
         self.lock.pending = Some(locker);
         if relock || self.displays.list.is_empty() || self.power.display_off {
@@ -111,17 +115,36 @@ impl Subline {
         }
     }
 
-    /// `output` drew; once every display has drawn locked the client hears the session is.
-    pub fn lock_drawn(&mut self, output: &Output) {
-        if self.lock.pending.is_none() {
+    /// The lock is not yet confirmed: what is still on some screen may be from before it.
+    pub fn lock_pending(&self) -> bool {
+        self.lock.pending.is_some()
+    }
+
+    /// `output` sent a frame to the screen, drawn locked if the lock is pending.
+    pub fn lock_queued(&mut self, output: &Output) {
+        if self.lock.pending.is_some() && !self.lock.queued.contains(output) {
+            self.lock.queued.push(output.clone());
+        }
+    }
+
+    /// `output`'s frame reached the screen. Once every display, mirrors too, has shown a locked
+    /// frame, the client hears the session is locked; a frame that failed or was never sent
+    /// (another VT has the screen) does not count.
+    pub fn lock_shown(&mut self, output: &Output) {
+        if self.lock.pending.is_none() || !self.lock.queued.contains(output) {
             return;
         }
         if !self.lock.drawn.contains(output) {
             self.lock.drawn.push(output.clone());
         }
-        if self.displays.list.iter().all(|d| self.lock.drawn.contains(&d.output)) {
+        if self.displays.list.iter().map(|d| &d.output).chain(self.displays.mirrors.iter().map(|m| &m.output)).all(|o| self.lock.drawn.contains(o)) {
             self.lock_confirm();
         }
+    }
+
+    /// The screens went dark: nothing from before the lock shows any more.
+    pub fn lock_dark(&mut self) {
+        self.lock_confirm();
     }
 
     pub fn lock_surface_of(&self, output: &Output) -> Option<WlSurface> {
