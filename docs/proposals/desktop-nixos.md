@@ -32,7 +32,7 @@ niri 세션과 같은 셸을 공유하므로 subline도 같은 것을 받쳐야 
 | 빠진 것 | 깨지는 것 | 메모 |
 | --- | --- | --- |
 | ~~layer-shell~~ | DMS 전부. 바가 안 뜨면 세션 자체가 성립 안 함 | **했다**(2026-10-13): wlr-layer-shell v5, 네 층을 표면 표의 제 자리에, 배타 영역은 네 변 모두 `work_area`에서 뺀다, 키보드 `exclusive`·`on_demand`, 팝업, 디스플레이마다 프레임 콜백. 스트립을 켠 채면 위 변의 바는 스트립 밑에 매달린다 \[잠정\]. DMS와 함께 쓸 때 끌 셸 조각은 셸 구성(`shell.strip`·`dock`·`osk`·`edges`, `notifications.server`). 기기에서 DMS를 띄워 보지는 않았다 |
-| 화면 셰이더 훅 | 하이프랜드를 두는 이유 | 지금 커스텀 셰이더는 회전 애니메이션용 하나(`turn.rs`). GLES 렌더러 끝에 오프스크린 → 전체 화면 패스를 끼우면 된다. 유니폼 규약(`tex` `time` `screen_size` `pointer_position`)을 하이프랜드와 맞추면 `nixos-config`의 셰이더 열 몇 장이 그대로 돈다. **subline에 넣을지, 그 기능을 버릴지는 \[미결\]** |
+| ~~화면 셰이더 훅~~ | 하이프랜드를 두는 이유 | **넣었다, 켜는 사람만 쓰는 선택으로**(2026-10-13, 소유자가 맡긴 결정) \[잠정\]: `display.shader`(기본 끔). 디스플레이마다 프레임을 오프스크린에 그리고 사용자 셰이더로 화면에 다시 그리는 프레임 단계(`shader.rs`). 유니폼은 하이프랜드와 같다(`tex` `v_texcoord` `time` `screen_size` `wl_output` `pointer_position` `pointer_pressed_*`). 3.00 소스는 1.00으로 옮겨 쓴다. `nixos-config`의 셰이더 일곱 장이 기기 GPU에서 컴파일된다. 대가는 직접 스캔아웃과 손상 추적(시간을 읽으면 매 주사 통째로 다시 그리기). 자세한 것은 [디스플레이·성능](../design/display.md) |
 | ~~input-method-v2~~ | fcitx5. 로드맵 "외부 입력기"가 이것 | **했다**(2026-10-13): input-method-v2(키보드 잡기, 팝업), virtual-keyboard, `keyboard.input_method`(auto·builtin·external). Smithay의 것은 쓰지 않고 subline의 text-input 위에 직접 썼다([Smithay 포크](../smithay-fork.md)). 남은 것: 자기 키맵을 가진 가상 키보드(wtype 류), 팝업의 포인터 입력. fcitx5로 기기에서 시험 전 |
 | ~~screencopy~~ / dmabuf export | 스크린샷, 화면 공유, DMS 벽지 블러 | **했다**(2026-10-13): wlr-screencopy v3와 ext-image-copy-capture(디스플레이, 창 하나), shm 버퍼, 손상 추적. 포털 설정이 스크린샷·화면 공유를 xdg-desktop-portal-wlr로 고른다. dmabuf 복사는 아직 없다 |
 | ~~session-lock~~ | 잠금 | **했다**(2026-10-13): ext-session-lock을 그리터와 같은 모달로. 디스플레이마다 잠금 표면만(없으면 검정), 입력은 모두 잠금 표면에, 클라이언트가 죽어도 잠긴 채. swaylock·DMS 잠금이 쓸 수 있다. subline 자체의 잠금 화면은 여전히 `open-questions.md`의 미결이다 |
@@ -129,8 +129,9 @@ polkit 에이전트(mate-polkit 사용자 유닛, `XDG_CURRENT_DESKTOP=subline`�
 2. ~~screencopy.~~ 스크린샷과 DMS 벽지 블러. (했다)
 3. ~~input-method-v2(fcitx5)~~. 했다(2026-10-13).
 4. ~~session-lock, xdg-decoration, 나머지 작은 것들.~~ (했다, 2026-10-13)
-5. 화면 셰이더 패스 — 별도 트랙. 넣기로 하면 `nixos-config`의 `apps/rice/chain`이 만드는
-   합성 셰이더를 그대로 받을 수 있게 유니폼 규약을 맞춘다.
+5. ~~화면 셰이더 패스~~ — 켜는 사람만 쓰는 선택으로 넣었다(2026-10-13) \[잠정\].
+   `nixos-config`의 `apps/rice/chain`이 만드는 합성 셰이더가 쓰는 유니폼(`tex` ·
+   `screen_size` · `time` · `pointer_*`)을 모두 준다.
 
 포커스 모델 결정은 1번과 같이 한다 — layer-shell이 들어오면 바 위에서도 포인터
 포커스가 갈리기 시작한다.
