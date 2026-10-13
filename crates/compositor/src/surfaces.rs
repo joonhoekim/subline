@@ -374,15 +374,18 @@ impl Subline {
         }
     }
 
-    /// The first surface that claims the finger gets it; the windows take what is left.
-    /// The display at hand, the one the finger landed on, is told to the surfaces that take it.
+    /// The first surface that claims the finger gets it; the windows take what is left. A
+    /// cancel goes to every surface holding a finger. The display at hand, the one the finger
+    /// landed on, is told to the surfaces that take it.
     pub fn surfaces_touch(&mut self, t_us: u64, event: TouchEvent) {
         let modal = self.modal().is_some();
         let here = self.here_at_hand();
         for id in claim_order().into_iter().filter(|id| id.takes_part(modal)) {
             if self.surface_claims(here.as_ref(), id, event) {
                 self.surface_touch(here.as_ref(), id, t_us, event);
-                return;
+                if event != TouchEvent::Cancel {
+                    return;
+                }
             }
         }
     }

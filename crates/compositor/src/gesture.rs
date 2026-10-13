@@ -130,6 +130,13 @@ impl Subline {
         self.handle_outputs(t_us, outputs);
     }
 
+    /// Every finger, and the pointer pressed on the shell, lets go of whatever holds it, as when
+    /// the backend cancels the touch: a lock coming mid-gesture leaves nothing half done under it.
+    pub fn touch_cancel_all(&mut self) {
+        self.shell_pointer = false;
+        self.on_touch(self.start_time.elapsed().as_micros() as u64, TouchEvent::Cancel);
+    }
+
     pub fn handle_outputs(&mut self, t_us: u64, outputs: Vec<Output>) {
         if self.modal().is_some() {
             for output in outputs {

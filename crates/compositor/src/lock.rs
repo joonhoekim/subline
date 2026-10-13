@@ -50,6 +50,9 @@ impl Subline {
         }
         let relock = self.lock.locked;
         tracing::info!(relock, "session locked");
+        if !relock {
+            self.touch_cancel_all();
+        }
         self.lock.locked = true;
         self.lock.owner = Some(locker.ext_session_lock().clone());
         self.lock.surfaces.retain(|(_, s)| s.alive());

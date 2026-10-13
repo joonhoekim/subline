@@ -259,6 +259,33 @@ fn a_click_and_the_wheel_under_a_lock_reach_only_the_lock() {
     assert_eq!(a.pointer.scrolls.load(Ordering::Relaxed), 0, "no wheel past the lock");
 }
 
+/// A lock that comes while a finger pulls the bottom edge ends the pull: once unlocked the
+/// ribbon is back as it was, not held half zoomed out.
+#[test]
+fn a_lock_mid_gesture_leaves_nothing_half_done() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let _a = open(&compositor, "test.a", RED.0);
+    compositor.wait_still();
+    let before = compositor.screenshot();
+    let pull: Vec<(u64, u32, &str, (f64, f64))> =
+        (0..12).map(|i| (i * 16_000, 0, if i == 0 { "down" } else { "motion" }, (0.5, 0.998 - i as f64 * 0.03))).collect();
+    compositor.replay_events(&pull);
+    assert!(compositor.state().animating || compositor.screenshot().pixel((20, 476)) != before.pixel((20, 476)), "the ribbon follows the pull");
+
+    let lock = TestLock::lock(&compositor.wayland, GREEN.0);
+    wait_for("locked", || lock.locked.load(Ordering::Relaxed).then_some(()));
+    compositor.replay_events(&[(300_000, 0, "up", (0.0, 0.0))]);
+    lock.unlock();
+    wait_for("unlocked", || (!compositor.state().locked).then_some(()));
+    compositor.wait_still();
+    let after = compositor.screenshot();
+    for y in (100..900).step_by(200) {
+        for x in (20..1500).step_by(300) {
+            assert_eq!(after.pixel((x, y)), before.pixel((x, y)), "({x}, {y}) as before the pull");
+        }
+    }
+}
+
 #[test]
 fn a_side_bar_keeps_the_ribbon_beside_it() {
     let compositor = Compositor::start_configured("1520x952", 0, FIXED);
