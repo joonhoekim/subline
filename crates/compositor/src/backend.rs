@@ -172,7 +172,18 @@ impl Backend {
         match self {
             Self::Udev(udev) => sub.screenshot_gles(udev.renderer(), output, path),
             Self::Winit(winit) => sub.screenshot_gles(winit.renderer(), output, path),
-            Self::Headless(headless) => headless.screenshot(sub, output, path),
+            Self::Headless(headless) => match headless.renderer() {
+                Some(renderer) => sub.screenshot_gles(renderer, output, path),
+                None => sub.screenshot_to(path, &output.name()),
+            },
+        }
+    }
+
+    /// What `output`'s buffer holds, written to `path`: headless only.
+    pub fn shown(&mut self, output: &Output, path: &Path) -> Result<(), String> {
+        match self {
+            Self::Headless(headless) => headless.shown(output, path),
+            _ => Err("only a headless display's buffer can be read".into()),
         }
     }
 

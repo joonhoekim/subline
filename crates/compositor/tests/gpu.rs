@@ -5,7 +5,7 @@ mod common;
 use std::{sync::atomic::Ordering, time::Duration};
 
 use common::{Compositor, Shot, client::TestWindow, dmabuf::DmabufWindow, wait_for};
-use subline_ipc::{PerfCommand, PerfStatus, Request, Response};
+use subline_ipc::{Action, PerfCommand, PerfStatus, Request, Response};
 
 fn perf(compositor: &Compositor, command: PerfCommand) -> PerfStatus {
     match compositor.send(Request::Perf(command)) {
@@ -96,6 +96,39 @@ fn a_screen_shader_runs_on_the_gpu() {
     let _window = TestWindow::open(&compositor.wayland, "test.a", 0xff3060c0);
     wait_for("a", || (compositor.focused_app()? == "test.a").then_some(()));
     compositor.wait_still();
-    wait_for("the shader", || near(compositor.screenshot().pixel((640, 400)), [0xcf, 0x9f, 0x3f], 1).then_some(()));
+    // A screenshot is taken before the shader; the screen shows it after.
+    wait_for("the window", || (compositor.screenshot().pixel((640, 400)) == [0x30, 0x60, 0xc0]).then_some(()));
+    wait_for("the shader", || near(compositor.shown().pixel((640, 400)), [0xcf, 0x9f, 0x3f], 1).then_some(()));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The buffer, drawn damage by damage over many frames, ends up as a frame drawn whole would.
+fn the_buffer_holds_a_whole_frame(compositor: &Compositor) {
+    let _windows: Vec<TestWindow> = ["test.a", "test.b", "test.c"]
+        .iter()
+        .zip([0xff3060c0, 0xffc06030, 0xff30a060])
+        .map(|(app, color)| {
+            let w = TestWindow::open(&compositor.wayland, app, color);
+            wait_for(app, || (compositor.focused_app()? == *app).then_some(()));
+            w
+        })
+        .collect();
+    for action in [Action::Overview, Action::Overview, Action::Home, Action::Home, Action::ToggleDock, Action::ToggleDock, Action::FocusColumnLeft] {
+        compositor.action(action);
+        compositor.wait_still();
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    let off = differ(&compositor.shown(), &compositor.screenshot(), 2);
+    assert!(off < 0.001, "{:.2}% of the pixels differ from a whole frame", off * 100.0);
+}
+
+#[test]
+fn the_cpu_buffer_holds_a_whole_frame() {
+    the_buffer_holds_a_whole_frame(&Compositor::start_rotated("1280x800", 0));
+}
+
+#[test]
+fn the_gpu_buffer_holds_a_whole_frame() {
+    let Some(compositor) = Compositor::start_gpu("1280x800", &[], None) else { return };
+    the_buffer_holds_a_whole_frame(&compositor);
 }

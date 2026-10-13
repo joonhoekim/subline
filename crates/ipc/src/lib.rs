@@ -30,6 +30,10 @@ pub enum Request {
         path: PathBuf,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         output: Option<String>,
+        /// Headless only: the picture the display shows, as last drawn into its buffer (after
+        /// the screen shader, in its own pixels), instead of the frame drawn anew.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        shown: bool,
     },
     Replay { path: PathBuf },
     EventStream,

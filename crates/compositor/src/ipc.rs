@@ -242,14 +242,18 @@ impl State {
                 self.outputs_set(&changes, false).map(|()| Response::Outputs(self.outputs_state()))
             }
             // Drawn by the backend's renderer, as the screen is: windows' dmabufs show too.
-            Request::Screenshot { path, output } => {
+            Request::Screenshot { path, output, shown } => {
                 self.request_redraw();
                 let output = match output {
                     Some(name) => self.displays.named(&name).ok_or_else(|| format!("no display {name}"))?,
                     None => self.main_output().ok_or("no output")?.clone(),
                 };
                 let State { backend, sub } = self;
-                backend.screenshot(sub, &output, &path).map(|()| Response::Handled)
+                match shown {
+                    true => backend.shown(&output, &path),
+                    false => backend.screenshot(sub, &output, &path),
+                }
+                .map(|()| Response::Handled)
             }
             request => self.sub.handle_request(request),
         }

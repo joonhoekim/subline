@@ -202,9 +202,19 @@ impl Compositor {
 
     /// The display named, or the main one, as it is drawn now.
     pub fn screenshot_of(&self, output: Option<&str>) -> Shot {
+        self.take(output, false)
+    }
+
+    /// The main display as its buffer holds it: the frames drawn so far, damage by damage,
+    /// after the screen shader.
+    pub fn shown(&self) -> Shot {
+        self.take(None, true)
+    }
+
+    fn take(&self, output: Option<&str>, shown: bool) -> Shot {
         static N: AtomicU32 = AtomicU32::new(0);
         let path = self.dir.join(format!("shot-{}.png", N.fetch_add(1, Ordering::Relaxed)));
-        self.send(Request::Screenshot { path: path.clone(), output: output.map(str::to_owned) });
+        self.send(Request::Screenshot { path: path.clone(), output: output.map(str::to_owned), shown });
         let mut reader = png::Decoder::new(std::io::BufReader::new(fs::File::open(&path).unwrap())).read_info().unwrap();
         let mut rgba = vec![0; reader.output_buffer_size().unwrap()];
         let info = reader.next_frame(&mut rgba).unwrap();

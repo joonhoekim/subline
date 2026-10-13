@@ -9,15 +9,14 @@ use smithay::{
         allocator::Fourcc,
         renderer::{
             Bind, ExportMem, Offscreen, TextureMapping,
-            element::RenderElement,
             damage::OutputDamageTracker,
-            gles::{GlesRenderer, GlesTexture},
+            gles::{GlesRenderer, GlesTarget, GlesTexture},
             pixman::PixmanRenderer,
         },
     },
     output::Output,
     reexports::pixman::{FormatCode, Image},
-    utils::{Rectangle, Transform},
+    utils::{Physical, Rectangle, Size, Transform},
 };
 
 use crate::{render::CLEAR, state::Subline};
@@ -98,40 +97,47 @@ impl Subline {
             let mut damage = OutputDamageTracker::new(mode.size, scale, Transform::Normal);
             damage.render_output(&mut renderer, &mut framebuffer, 0, &elements, CLEAR).map_err(|e| format!("{e:?}"))?;
         }
-
-        let stride = image.stride() / 4;
-        // Safety: the image owns w×h pixels at `stride` u32s per row and nothing else touches it here.
-        let pixels = unsafe { std::slice::from_raw_parts(image.data(), stride * h) };
-        let mut rgba = Vec::with_capacity(w * h * 4);
-        for row in pixels.chunks(stride) {
-            for &p in &row[..w] {
-                rgba.extend_from_slice(&[(p >> 16) as u8, (p >> 8) as u8, p as u8, (p >> 24) as u8]);
-            }
-        }
-
-        write_png(path, &rgba, w as u32, h as u32)
+        write_png(path, &pixman_rgba(&image), w as u32, h as u32)
     }
 
     /// The frame as the GPU draws it, windows' dmabufs included, upright whatever the rotation.
     pub fn screenshot_gles(&mut self, renderer: &mut GlesRenderer, output: &Output, path: &Path) -> Result<(), String> {
+        let mode = output.current_mode().ok_or("output has no mode")?.size;
+        let size = output.current_transform().transform_size(mode);
         let scale = output.current_scale().fractional_scale();
         let elements = self.output_elements(renderer, output, scale);
-        screenshot_elements(renderer, output, &elements, path)
+        let mut texture: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, (size.w, size.h).into()).map_err(|e| e.to_string())?;
+        let rgba = {
+            let mut target = renderer.bind(&mut texture).map_err(|e| e.to_string())?;
+            let mut damage = OutputDamageTracker::new(size, scale, Transform::Normal);
+            damage.render_output(renderer, &mut target, 0, &elements, CLEAR).map_err(|e| format!("{e:?}"))?;
+            gles_rgba(renderer, &target, size)?
+        };
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        write_png(path, &rgba, size.w as u32, size.h as u32)
     }
 }
 
-/// `elements` drawn as `output`'s frame on the GPU and written to `path`, upright.
-pub fn screenshot_elements<E: RenderElement<GlesRenderer>>(renderer: &mut GlesRenderer, output: &Output, elements: &[E], path: &Path) -> Result<(), String> {
-    let mode = output.current_mode().ok_or("output has no mode")?.size;
-    let size = output.current_transform().transform_size(mode);
-    let scale = output.current_scale().fractional_scale();
-    let mut texture: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, (size.w, size.h).into()).map_err(|e| e.to_string())?;
-    let mapping = {
-        let mut target = renderer.bind(&mut texture).map_err(|e| e.to_string())?;
-        let mut damage = OutputDamageTracker::new(size, scale, Transform::Normal);
-        damage.render_output(renderer, &mut target, 0, elements, CLEAR).map_err(|e| format!("{e:?}"))?;
-        renderer.copy_framebuffer(&target, Rectangle::from_size((size.w, size.h).into()), Fourcc::Abgr8888).map_err(|e| e.to_string())?
-    };
+/// A pixman image's pixels as RGBA rows from the top.
+pub fn pixman_rgba(image: &Image<'static, 'static>) -> Vec<u8> {
+    let (w, h) = (image.width(), image.height());
+    let stride = image.stride() / 4;
+    // Safety: the image owns w×h pixels at `stride` u32s per row and nothing else touches it here.
+    let pixels = unsafe { std::slice::from_raw_parts(image.data(), stride * h) };
+    let mut rgba = Vec::with_capacity(w * h * 4);
+    for row in pixels.chunks(stride) {
+        for &p in &row[..w] {
+            rgba.extend_from_slice(&[(p >> 16) as u8, (p >> 8) as u8, p as u8, (p >> 24) as u8]);
+        }
+    }
+    rgba
+}
+
+/// What the bound `target` holds, `size` from its corner, as RGBA rows from the top.
+pub fn gles_rgba(renderer: &mut GlesRenderer, target: &GlesTarget<'_>, size: Size<i32, Physical>) -> Result<Vec<u8>, String> {
+    let mapping = renderer.copy_framebuffer(target, Rectangle::from_size((size.w, size.h).into()), Fourcc::Abgr8888).map_err(|e| e.to_string())?;
     // GL reads rows bottom up; a mapping already flipped is the other way round.
     let flipped = mapping.flipped();
     let bytes = renderer.map_texture(&mapping).map_err(|e| e.to_string())?;
@@ -141,13 +147,10 @@ pub fn screenshot_elements<E: RenderElement<GlesRenderer>>(renderer: &mut GlesRe
     for r in rows {
         rgba.extend_from_slice(r);
     }
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
-    write_png(path, &rgba, size.w as u32, size.h as u32)
+    Ok(rgba)
 }
 
-fn write_png(path: &Path, rgba: &[u8], w: u32, h: u32) -> Result<(), String> {
+pub fn write_png(path: &Path, rgba: &[u8], w: u32, h: u32) -> Result<(), String> {
     {
         let file = File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let mut encoder = png::Encoder::new(BufWriter::new(file), w, h);

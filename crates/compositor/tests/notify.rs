@@ -200,7 +200,7 @@ fn image_data_is_the_icon() {
     compositor.wait_still();
 
     let path = compositor.dir().join("image.png");
-    compositor.send(Request::Screenshot { path: path.clone(), output: None });
+    compositor.send(Request::Screenshot { path: path.clone(), output: None, shown: false });
     let mut reader = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&path).unwrap())).read_info().unwrap();
     let mut rgba = vec![0; reader.output_buffer_size().unwrap()];
     let info = reader.next_frame(&mut rgba).unwrap();

@@ -141,20 +141,22 @@ impl Headless {
         }
     }
 
-    /// On the GPU, the frame as it is drawn, screen shader and turn included; on the CPU, the
-    /// shell's elements.
-    pub fn screenshot(&mut self, sub: &mut Subline, output: &Output, path: &Path) -> Result<(), String> {
-        let Self::Gpu(gpu) = self else { return sub.screenshot_to(path, &output.name()) };
-        if gpu.canvas(output).is_none() {
-            return Err("no frame to take".into());
-        }
-        let Gpu { renderer, stages, canvases } = &mut **gpu;
-        let canvas = canvases.iter_mut().find(|c| &c.output == output).ok_or("no frame to take")?;
-        let frame = stages.frame(renderer, sub, output, &mut canvas.turn);
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        }
-        crate::screenshot::screenshot_elements(renderer, output, &frame.elements, path)
+    /// What `output`'s buffer holds, frame upon frame as they were drawn: in the display's own
+    /// pixels, after the screen shader.
+    pub fn shown(&mut self, output: &Output, path: &Path) -> Result<(), String> {
+        let (rgba, size) = match self {
+            Self::Cpu(canvases) => {
+                let canvas = canvases.iter().find(|(o, _)| o == output).and_then(|(_, c)| c.as_ref()).ok_or("nothing drawn yet")?;
+                (crate::screenshot::pixman_rgba(&canvas.image), canvas.size)
+            }
+            Self::Gpu(gpu) => {
+                let Gpu { renderer, canvases, .. } = &mut **gpu;
+                let canvas = canvases.iter_mut().find(|c| &c.output == output && !c.fresh).ok_or("nothing drawn yet")?;
+                let target = renderer.bind(&mut canvas.buffer).map_err(|e| e.to_string())?;
+                (crate::screenshot::gles_rgba(renderer, &target, canvas.size)?, canvas.size)
+            }
+        };
+        crate::screenshot::write_png(path, &rgba, size.w as u32, size.h as u32)
     }
 
     pub fn import_dmabuf(&mut self, dmabuf: &Dmabuf) -> bool {
