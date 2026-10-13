@@ -15,6 +15,7 @@ mod gesture;
 mod field;
 mod focus;
 mod frame;
+mod gpu;
 mod fullscreen;
 mod greetd;
 mod greeter;
@@ -79,7 +80,7 @@ use crate::{
     state::{State, Subline},
 };
 
-const USAGE: &str = "usage: subline [--headless[=WxH[,WxH[@scale]...]] | --drm [--rotation=0|90|180|270]] [--greeter] [--notifications] [--session] [--no-session-env] [--scale=F] [--touch-rotation=0|90|180|270] [--fullscreen] [--physical-keyboard] [command ...]
+const USAGE: &str = "usage: subline [--headless[=WxH[,WxH[@scale]...]] [--gpu[=/dev/dri/renderDN]] | --drm [--rotation=0|90|180|270]] [--greeter] [--notifications] [--session] [--no-session-env] [--scale=F] [--touch-rotation=0|90|180|270] [--fullscreen] [--physical-keyboard] [command ...]
        subline msg ...
        subline record ...
        subline config schema [--json] | check [file]";
@@ -96,12 +97,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (mut drm, mut rotation) = (false, rotation::Rotation::Normal);
     let (mut greeter, mut notifications, mut session) = (false, false, false);
     let (mut physical_keyboard, mut no_session_env) = (false, false);
+    let mut gpu: Option<Option<String>> = None;
     while args.first().is_some_and(|a| a.starts_with("--")) {
         let flag = args.remove(0);
         match flag.split_once('=').unwrap_or((&flag, "")) {
             ("--headless", "") => headless = Some(vec![((1520, 952), None)]),
             // The first is the built-in panel; more are monitors to the right of it.
             ("--headless", sizes) => headless = Some(sizes.split(',').map(parse_display).collect::<Result<_, _>>()?),
+            // Headless, drawn on a GPU's render node instead of the CPU.
+            ("--gpu", "") => gpu = Some(None),
+            ("--gpu", node) => gpu = Some(Some(node.to_owned())),
             ("--touch-rotation", r) => touch_rotation = Some(rotation::Rotation::parse(r).ok_or(USAGE)?),
             ("--fullscreen", "") => fullscreen = true,
             ("--scale", s) => scale = Some(s.parse().map_err(|_| USAGE)?),
@@ -133,8 +138,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         sub.rotation.current = rotation;
     }
     sub.keyboard_attached = physical_keyboard;
+    if gpu.is_some() && headless.is_none() {
+        return Err(USAGE.into());
+    }
     let backend = match headless {
-        Some(_) => Backend::Headless(Default::default()),
+        Some(_) => match gpu {
+            Some(node) => Backend::Headless(headless::Headless::gpu(&mut sub, &headless::render_node(node.as_deref())?)?),
+            None => Backend::Headless(Default::default()),
+        },
         None if drm || greeter => udev::init(&mut event_loop, &mut sub, rotation, scale.unwrap_or(2.0))?,
         None => winit::init(&mut event_loop, fullscreen)?,
     };

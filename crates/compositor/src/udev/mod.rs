@@ -12,7 +12,7 @@ use smithay::{
     backend::{
         allocator::gbm::GbmDevice,
         drm::{DrmDevice, DrmDeviceFd, DrmEvent, DrmEventTime},
-        egl::{EGLContext, EGLDevice, EGLDisplay},
+        egl::{EGLContext, EGLDisplay},
         input::InputEvent,
         libinput::{LibinputInputBackend, LibinputSessionInterface},
         renderer::{ImportDma, gles::GlesRenderer},
@@ -29,7 +29,6 @@ use smithay::{
         wayland_protocols::wp::presentation_time::server::wp_presentation_feedback,
     },
     utils::DeviceFd,
-    wayland::dmabuf::DmabufFeedbackBuilder,
 };
 
 use crate::{
@@ -47,8 +46,7 @@ pub struct Udev {
     gbm: GbmDevice<DrmDeviceFd>,
     renderer: GlesRenderer,
     libinput: Libinput,
-    turn_program: smithay::backend::renderer::gles::GlesTexProgram,
-    shader: crate::shader::Stage,
+    stages: crate::gpu::GpuStages,
     /// The built-in panel's scale at start.
     scale: f64,
     surfaces: Vec<Surface>,
@@ -79,7 +77,7 @@ pub fn init(event_loop: &mut EventLoop<'static, State>, sub: &mut Subline, rotat
     let display = unsafe { EGLDisplay::new(gbm.clone())? };
     let context = EGLContext::new(&display)?;
     let mut renderer = unsafe { GlesRenderer::new(context)? };
-    let turn_program = crate::turn::program(&mut renderer)?;
+    let stages = crate::gpu::GpuStages::new(&mut renderer)?;
 
     let mut libinput = Libinput::new_with_udev::<LibinputSessionInterface<LibSeatSession>>(session.clone().into());
     libinput.udev_assign_seat(&seat).map_err(|()| "libinput could not take the seat")?;
@@ -170,11 +168,7 @@ pub fn init(event_loop: &mut EventLoop<'static, State>, sub: &mut Subline, rotat
         }
     })?;
 
-    // Clients render on the GPU and hand over dmabufs. v5, not v6: GTK 4.18 binds v6 and crashes
-    // without its main_device event (smithay fork, docs/smithay-fork.md).
-    let render_node = EGLDevice::device_for_display(renderer.egl_context().display())?.try_get_render_node()?.ok_or("no render node")?;
-    let feedback = DmabufFeedbackBuilder::new(render_node.dev_id(), renderer.dmabuf_formats()).build()?;
-    sub.protocols.dmabuf.create_global_with_filter_and_default_feedback_and_version::<Subline, _>(&sub.display_handle, &feedback, |_| true, 5);
+    crate::gpu::dmabuf_global(sub, &renderer)?;
 
     // The strip's clock turns over each minute.
     handle.insert_source(Timer::from_duration(Duration::from_secs(20)), |_, _, state| {
@@ -191,8 +185,7 @@ pub fn init(event_loop: &mut EventLoop<'static, State>, sub: &mut Subline, rotat
         gbm,
         renderer,
         libinput,
-        turn_program,
-        shader: Default::default(),
+        stages,
         scale,
         surfaces: Vec::new(),
         connectors: Vec::new(),

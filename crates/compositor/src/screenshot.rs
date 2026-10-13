@@ -9,6 +9,7 @@ use smithay::{
         allocator::Fourcc,
         renderer::{
             Bind, ExportMem, Offscreen, TextureMapping,
+            element::RenderElement,
             damage::OutputDamageTracker,
             gles::{GlesRenderer, GlesTexture},
             pixman::PixmanRenderer,
@@ -113,31 +114,37 @@ impl Subline {
 
     /// The frame as the GPU draws it, windows' dmabufs included, upright whatever the rotation.
     pub fn screenshot_gles(&mut self, renderer: &mut GlesRenderer, output: &Output, path: &Path) -> Result<(), String> {
-        let mode = output.current_mode().ok_or("output has no mode")?.size;
-        let size = output.current_transform().transform_size(mode);
         let scale = output.current_scale().fractional_scale();
         let elements = self.output_elements(renderer, output, scale);
-        let mut texture: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, (size.w, size.h).into()).map_err(|e| e.to_string())?;
-        let mapping = {
-            let mut target = renderer.bind(&mut texture).map_err(|e| e.to_string())?;
-            let mut damage = OutputDamageTracker::new(size, scale, Transform::Normal);
-            damage.render_output(renderer, &mut target, 0, &elements, CLEAR).map_err(|e| format!("{e:?}"))?;
-            renderer.copy_framebuffer(&target, Rectangle::from_size((size.w, size.h).into()), Fourcc::Abgr8888).map_err(|e| e.to_string())?
-        };
-        // GL reads rows bottom up; a mapping already flipped is the other way round.
-        let flipped = mapping.flipped();
-        let bytes = renderer.map_texture(&mapping).map_err(|e| e.to_string())?;
-        let row = size.w as usize * 4;
-        let mut rgba = Vec::with_capacity(bytes.len());
-        let rows: Box<dyn Iterator<Item = &[u8]>> = if !flipped { Box::new(bytes.chunks(row).rev()) } else { Box::new(bytes.chunks(row)) };
-        for r in rows {
-            rgba.extend_from_slice(r);
-        }
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        }
-        write_png(path, &rgba, size.w as u32, size.h as u32)
+        screenshot_elements(renderer, output, &elements, path)
     }
+}
+
+/// `elements` drawn as `output`'s frame on the GPU and written to `path`, upright.
+pub fn screenshot_elements<E: RenderElement<GlesRenderer>>(renderer: &mut GlesRenderer, output: &Output, elements: &[E], path: &Path) -> Result<(), String> {
+    let mode = output.current_mode().ok_or("output has no mode")?.size;
+    let size = output.current_transform().transform_size(mode);
+    let scale = output.current_scale().fractional_scale();
+    let mut texture: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, (size.w, size.h).into()).map_err(|e| e.to_string())?;
+    let mapping = {
+        let mut target = renderer.bind(&mut texture).map_err(|e| e.to_string())?;
+        let mut damage = OutputDamageTracker::new(size, scale, Transform::Normal);
+        damage.render_output(renderer, &mut target, 0, elements, CLEAR).map_err(|e| format!("{e:?}"))?;
+        renderer.copy_framebuffer(&target, Rectangle::from_size((size.w, size.h).into()), Fourcc::Abgr8888).map_err(|e| e.to_string())?
+    };
+    // GL reads rows bottom up; a mapping already flipped is the other way round.
+    let flipped = mapping.flipped();
+    let bytes = renderer.map_texture(&mapping).map_err(|e| e.to_string())?;
+    let row = size.w as usize * 4;
+    let mut rgba = Vec::with_capacity(bytes.len());
+    let rows: Box<dyn Iterator<Item = &[u8]>> = if !flipped { Box::new(bytes.chunks(row).rev()) } else { Box::new(bytes.chunks(row)) };
+    for r in rows {
+        rgba.extend_from_slice(r);
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    write_png(path, &rgba, size.w as u32, size.h as u32)
 }
 
 fn write_png(path: &Path, rgba: &[u8], w: u32, h: u32) -> Result<(), String> {

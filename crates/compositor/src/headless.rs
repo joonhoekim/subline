@@ -1,27 +1,63 @@
-use std::time::Instant;
+use std::{
+    path::{Path, PathBuf},
+    time::Instant,
+};
 
 use smithay::{
-    backend::renderer::{Bind, damage::OutputDamageTracker, pixman::PixmanRenderer},
+    backend::{
+        allocator::{Fourcc, dmabuf::Dmabuf, gbm::GbmDevice},
+        egl::{EGLContext, EGLDisplay},
+        renderer::{
+            Bind, ImportDma, Offscreen,
+            damage::OutputDamageTracker,
+            gles::{GlesRenderbuffer, GlesRenderer},
+            pixman::PixmanRenderer,
+        },
+    },
     output::{Mode, Output},
     reexports::{
         calloop::timer::{TimeoutAction, Timer},
         pixman::{FormatCode, Image},
     },
-    utils::Transform,
+    utils::{DeviceFd, Physical, Size, Transform},
 };
 
 use crate::{
     backend::{Outcome, Rendered},
+    gpu::{GpuFrame, GpuStages},
     outputs::Head,
     render::CLEAR,
+    rotation::Rotation,
     state::{State, Subline},
+    turn::Turn,
 };
 
-/// Displays that are not there, drawn on the CPU each into an image of its own, each at its own
-/// refresh as on a device.
-#[derive(Default)]
-pub struct Headless {
-    canvases: Vec<(Output, Option<Canvas>)>,
+/// Displays that are not there, each drawn into an image of its own at its own refresh as on a
+/// device: on the CPU, or with `--gpu` on a GPU's render node, which needs no seat and so runs
+/// beside a live session.
+pub enum Headless {
+    Cpu(Vec<(Output, Option<Canvas>)>),
+    Gpu(Box<Gpu>),
+}
+
+impl Default for Headless {
+    fn default() -> Self {
+        Self::Cpu(Vec::new())
+    }
+}
+
+/// The render node `--gpu` draws on: the one named, else the first there is.
+pub fn render_node(named: Option<&str>) -> Result<PathBuf, String> {
+    if let Some(path) = named {
+        return Ok(PathBuf::from(path));
+    }
+    let mut nodes: Vec<PathBuf> = std::fs::read_dir("/dev/dri")
+        .map_err(|e| format!("/dev/dri: {e}"))?
+        .filter_map(|e| Some(e.ok()?.path()))
+        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("renderD")))
+        .collect();
+    nodes.sort();
+    nodes.into_iter().next().ok_or_else(|| "no render node in /dev/dri".into())
 }
 
 /// A display that is not there, `size` in physical pixels; `scale` makes the logical size
@@ -62,8 +98,67 @@ pub fn start(state: &mut State, outputs: &[((i32, i32), Option<f64>)], scale: f6
 }
 
 impl Headless {
+    /// Draws with GLES on the render node at `path`; clients may hand over dmabufs for it.
+    pub fn gpu(sub: &mut Subline, path: &Path) -> Result<Self, Box<dyn std::error::Error>> {
+        let file = std::fs::OpenOptions::new().read(true).write(true).open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let gbm = GbmDevice::new(DeviceFd::from(std::os::fd::OwnedFd::from(file)))?;
+        // Safety: the display lives as long as the renderer that owns its context.
+        let display = unsafe { EGLDisplay::new(gbm)? };
+        let context = EGLContext::new(&display)?;
+        let mut renderer = unsafe { GlesRenderer::new(context)? };
+        let stages = GpuStages::new(&mut renderer)?;
+        crate::gpu::dmabuf_global(sub, &renderer)?;
+        tracing::info!(path = %path.display(), "headless on the GPU");
+        Ok(Self::Gpu(Box::new(Gpu { renderer, stages, canvases: Vec::new() })))
+    }
+
     pub fn forget(&mut self, name: &str) {
-        self.canvases.retain(|(o, _)| o.name() != name);
+        match self {
+            Self::Cpu(canvases) => canvases.retain(|(o, _)| o.name() != name),
+            Self::Gpu(gpu) => {
+                let Gpu { canvases, stages, .. } = &mut **gpu;
+                for c in canvases.iter().filter(|c| c.output.name() == name) {
+                    stages.shader.forget(&c.output);
+                }
+                canvases.retain(|c| c.output.name() != name);
+            }
+        }
+    }
+
+    pub fn renderer(&mut self) -> Option<&mut GlesRenderer> {
+        match self {
+            Self::Cpu(_) => None,
+            Self::Gpu(gpu) => Some(&mut gpu.renderer),
+        }
+    }
+
+    pub fn capture_turn(&mut self, sub: &mut Subline, output: &Output, to: Rotation) {
+        let Self::Gpu(gpu) = self else { return };
+        if let Some(turn) = GpuStages::capture_turn(&mut gpu.renderer, sub, output, to)
+            && let Some(canvas) = gpu.canvas(output)
+        {
+            canvas.turn = Some(turn);
+        }
+    }
+
+    /// On the GPU, the frame as it is drawn, screen shader and turn included; on the CPU, the
+    /// shell's elements.
+    pub fn screenshot(&mut self, sub: &mut Subline, output: &Output, path: &Path) -> Result<(), String> {
+        let Self::Gpu(gpu) = self else { return sub.screenshot_to(path, &output.name()) };
+        if gpu.canvas(output).is_none() {
+            return Err("no frame to take".into());
+        }
+        let Gpu { renderer, stages, canvases } = &mut **gpu;
+        let canvas = canvases.iter_mut().find(|c| &c.output == output).ok_or("no frame to take")?;
+        let frame = stages.frame(renderer, sub, output, &mut canvas.turn);
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        crate::screenshot::screenshot_elements(renderer, output, &frame.elements, path)
+    }
+
+    pub fn import_dmabuf(&mut self, dmabuf: &Dmabuf) -> bool {
+        self.renderer().is_some_and(|r| r.import_dmabuf(dmabuf, None).is_ok())
     }
 
     /// Draws `output`'s frame into its image; one that changed is shown a refresh later.
@@ -71,17 +166,22 @@ impl Headless {
         if sub.displays.named(&output.name()).as_ref() != Some(output) {
             return Rendered::skipped();
         }
-        let size = output.current_mode().map(|m| m.size);
-        let i = match self.canvases.iter().position(|(o, c)| o == output && c.as_ref().map(|c| c.size) == size) {
-            Some(i) => i,
-            None => {
-                self.canvases.retain(|(o, _)| o != output);
-                self.canvases.push((output.clone(), Canvas::new(output)));
-                self.canvases.len() - 1
+        let rendered = match self {
+            Self::Cpu(canvases) => {
+                let size = output.current_mode().map(|m| m.size);
+                let i = match canvases.iter().position(|(o, c)| o == output && c.as_ref().map(|c| c.size) == size) {
+                    Some(i) => i,
+                    None => {
+                        canvases.retain(|(o, _)| o != output);
+                        canvases.push((output.clone(), Canvas::new(output)));
+                        canvases.len() - 1
+                    }
+                };
+                let Some(canvas) = &mut canvases[i].1 else { return Rendered::skipped() };
+                canvas.draw(sub, output)
             }
+            Self::Gpu(gpu) => gpu.draw(sub, output),
         };
-        let Some(canvas) = &mut self.canvases[i].1 else { return Rendered::skipped() };
-        let rendered = canvas.draw(sub, output);
         if rendered.outcome == Outcome::Submitted {
             let shown = output.clone();
             let _ = sub.loop_handle.insert_source(Timer::from_duration(sub.refresh_of(output)), move |_, _, state| {
@@ -127,8 +227,8 @@ impl State {
 }
 
 /// A display's picture, drawn on the CPU so the drawing path is tested too.
-struct Canvas {
-    size: smithay::utils::Size<i32, smithay::utils::Physical>,
+pub struct Canvas {
+    size: Size<i32, Physical>,
     renderer: PixmanRenderer,
     image: Image<'static, 'static>,
     damage: OutputDamageTracker,
@@ -158,5 +258,77 @@ impl Canvas {
         };
         let outcome = if drawn { Outcome::Submitted } else { Outcome::Empty };
         Rendered { outcome, build, render: Some(rendering.elapsed()), submit: None, elements: elements.len(), states, turning: false }
+    }
+}
+
+/// The GPU and each display's buffer on it.
+pub struct Gpu {
+    renderer: GlesRenderer,
+    stages: GpuStages,
+    canvases: Vec<GpuCanvas>,
+}
+
+/// A display's picture on the GPU, kept from frame to frame so only what changed is drawn again,
+/// in the display's own pixels and turned as its transform says, as a CRTC would scan it out.
+struct GpuCanvas {
+    output: Output,
+    size: Size<i32, Physical>,
+    buffer: GlesRenderbuffer,
+    damage: OutputDamageTracker,
+    fresh: bool,
+    turn: Option<Turn>,
+}
+
+impl Gpu {
+    /// `output`'s canvas, made anew when its mode changed.
+    fn canvas(&mut self, output: &Output) -> Option<&mut GpuCanvas> {
+        let size = output.current_mode()?.size;
+        let i = match self.canvases.iter().position(|c| &c.output == output && c.size == size) {
+            Some(i) => i,
+            None => {
+                let turn = self.canvases.iter_mut().find(|c| &c.output == output).and_then(|c| c.turn.take());
+                self.canvases.retain(|c| &c.output != output);
+                let buffer: GlesRenderbuffer = self.renderer.create_buffer(Fourcc::Xrgb8888, (size.w, size.h).into()).inspect_err(|err| tracing::warn!(?err, "headless buffer")).ok()?;
+                self.canvases.push(GpuCanvas { output: output.clone(), size, buffer, damage: OutputDamageTracker::from_output(output), fresh: true, turn });
+                self.canvases.len() - 1
+            }
+        };
+        Some(&mut self.canvases[i])
+    }
+
+    /// `render` is issuing the GL calls; `submit` is waiting for the GPU to carry them out, where
+    /// a device would hand the frame to the CRTC.
+    fn draw(&mut self, sub: &mut Subline, output: &Output) -> Rendered {
+        if self.canvas(output).is_none() {
+            return Rendered::skipped();
+        }
+        let Gpu { renderer, stages, canvases } = self;
+        let Some(canvas) = canvases.iter_mut().find(|c| &c.output == output) else { return Rendered::skipped() };
+        let GpuFrame { elements, build, shading, offscreen } = stages.frame(renderer, sub, output, &mut canvas.turn);
+        let rendering = Instant::now();
+        let age = if canvas.fresh { 0 } else { 1 };
+        let result = match renderer.bind(&mut canvas.buffer) {
+            Ok(mut target) => canvas.damage.render_output(renderer, &mut target, age, &elements, CLEAR).map(|r| (r.damage.is_some(), r.states, r.sync)).map_err(|e| format!("{e:?}")),
+            Err(err) => Err(err.to_string()),
+        };
+        let render = shading + rendering.elapsed();
+        let turning = canvas.turn.is_some();
+        match result {
+            Ok((drawn, states, sync)) => {
+                canvas.fresh = false;
+                let finishing = Instant::now();
+                if let Err(err) = sync.wait() {
+                    tracing::warn!(?err, "headless frame");
+                }
+                let outcome = if drawn { Outcome::Submitted } else { Outcome::Empty };
+                let submit = drawn.then(|| finishing.elapsed());
+                Rendered { outcome, build, render: Some(render), submit, elements: elements.len(), states: Some(offscreen.unwrap_or(states)), turning }
+            }
+            Err(err) => {
+                tracing::warn!(%err, "headless frame");
+                canvas.fresh = true;
+                Rendered { outcome: Outcome::Empty, build, render: Some(render), submit: None, elements: elements.len(), states: None, turning }
+            }
+        }
     }
 }

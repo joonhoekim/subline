@@ -241,6 +241,16 @@ impl State {
                 self.request_redraw();
                 self.outputs_set(&changes, false).map(|()| Response::Outputs(self.outputs_state()))
             }
+            // Drawn by the backend's renderer, as the screen is: windows' dmabufs show too.
+            Request::Screenshot { path, output } => {
+                self.request_redraw();
+                let output = match output {
+                    Some(name) => self.displays.named(&name).ok_or_else(|| format!("no display {name}"))?,
+                    None => self.main_output().ok_or("no output")?.clone(),
+                };
+                let State { backend, sub } = self;
+                backend.screenshot(sub, &output, &path).map(|()| Response::Handled)
+            }
             request => self.sub.handle_request(request),
         }
     }
@@ -257,7 +267,7 @@ impl Subline {
             Request::Version => Ok(Response::Version {
                 schema: SCHEMA_VERSION,
                 compositor: env!("CARGO_PKG_VERSION").into(),
-                protocols: crate::protocols::GLOBALS.iter().copied().chain(self.caps.drm.then_some("zwp_linux_dmabuf_v1")).map(str::to_owned).collect(),
+                protocols: crate::protocols::GLOBALS.iter().copied().chain(self.caps.dmabuf.then_some("zwp_linux_dmabuf_v1")).map(str::to_owned).collect(),
             }),
             Request::State => Ok(Response::State(self.shell_state())),
             Request::Bindings => Ok(Response::Bindings(
@@ -281,9 +291,8 @@ impl Subline {
                 self.perform_bound(crate::action::Bound::SendToGrid(n));
                 Ok(Response::Handled)
             }
-            Request::Screenshot { path, output } => self.screenshot(&path, output.as_deref()).map(|()| Response::Handled),
             Request::Outputs => Ok(Response::Outputs(self.outputs_state())),
-            Request::OutputAdd { .. } | Request::OutputRemove { .. } | Request::OutputSet(_) => unreachable!("the backend's"),
+            Request::OutputAdd { .. } | Request::OutputRemove { .. } | Request::OutputSet(_) | Request::Screenshot { .. } => unreachable!("the backend's"),
             Request::PointerMotion { dx, dy } => {
                 let time = smithay::backend::input::InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
                 self.power_input();

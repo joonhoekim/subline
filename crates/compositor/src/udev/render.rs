@@ -4,10 +4,7 @@
 use std::time::Instant;
 
 use smithay::{
-    backend::{
-        drm::compositor::FrameFlags,
-        renderer::gles::GlesRenderer,
-    },
+    backend::drm::compositor::FrameFlags,
     output::Output,
     reexports::drm::control::crtc,
 };
@@ -15,18 +12,11 @@ use smithay::{
 use super::Udev;
 use crate::{
     backend::{Outcome, Rendered},
+    gpu::{GpuFrame, GpuStages},
     render::CLEAR,
     rotation::Rotation,
     state::Subline,
-    turn::Turn,
 };
-
-smithay::backend::renderer::element::render_elements! {
-    DrmElement<=GlesRenderer>;
-    Shell = crate::render::OutputElement<GlesRenderer>,
-    Turn = smithay::backend::renderer::gles::element::TextureShaderElement,
-    Shaded = crate::shader::ShaderElement,
-}
 
 impl Udev {
     /// The frame on its way to `crtc` was shown: whose it was.
@@ -41,10 +31,8 @@ impl Udev {
     pub fn capture_turn(&mut self, sub: &mut Subline, output: &Output, to: Rotation) {
         let Udev { surfaces, renderer, .. } = self;
         let Some(surface) = surfaces.iter_mut().find(|s| &s.output == output) else { return };
-        let scale = output.current_scale().fractional_scale();
-        match Turn::capture(renderer, sub, output, scale, to) {
-            Ok(capture) => surface.turn = Some(capture),
-            Err(err) => tracing::warn!(?err, "rotation capture"),
+        if let Some(capture) = GpuStages::capture_turn(renderer, sub, output, to) {
+            surface.turn = Some(capture);
         }
     }
 
@@ -54,7 +42,7 @@ impl Udev {
         if !self.drm.is_active() {
             return Rendered::skipped();
         }
-        let Udev { surfaces, renderer, turn_program, shader, .. } = self;
+        let Udev { surfaces, renderer, stages, .. } = self;
         let Some(surface) = surfaces.iter_mut().find(|s| &s.output == output) else { return Rendered::skipped() };
         if sub.power.display_off {
             if !surface.blanked {
@@ -69,38 +57,8 @@ impl Udev {
             surface.blanked = false;
             surface.compositor.reset_buffers();
         }
-        let scale = output.current_scale().fractional_scale();
-        let now = Instant::now();
-        let turn = &mut surface.turn;
-        // The turn keeps a picture from before; it may show what the lock is to hide.
-        if sub.lock_pending() {
-            *turn = None;
-        }
-        if let Some(t) = turn.as_mut() {
-            t.begin_when(sub.windows_settled(), now);
-        }
-        if turn.as_ref().is_some_and(|t| t.is_done(now)) {
-            *turn = None;
-        }
-        let size = sub.space.output_geometry(output).map_or_else(Default::default, |g| g.size);
-        let started = Instant::now();
-        let shell = sub.output_elements(renderer, output, scale);
-        let build = started.elapsed();
-        let elements: Vec<DrmElement> = match turn.as_mut().map(|t| t.elements(renderer, turn_program, size, scale, &shell, now)) {
-            Some(Ok(layers)) => layers.into_iter().map(DrmElement::Turn).collect(),
-            Some(Err(err)) => {
-                tracing::warn!(?err, "rotation layers");
-                *turn = None;
-                shell.into_iter().map(DrmElement::Shell).collect()
-            }
-            None => shell.into_iter().map(DrmElement::Shell).collect(),
-        };
+        let GpuFrame { elements, build, shading, offscreen } = stages.frame(renderer, sub, output, &mut surface.turn);
         let rendering = Instant::now();
-        let pass = sub.shader_pass(output, scale);
-        let (elements, offscreen) = match shader.apply(renderer, pass, output, scale, &elements) {
-            Some((shaded, states)) => (vec![DrmElement::Shaded(shaded)], Some(states)),
-            None => (elements, None),
-        };
         let mut submit = None;
         let mut states = None;
         let outcome = match surface.compositor.render_frame(renderer, &elements, CLEAR, FrameFlags::DEFAULT) {
@@ -128,7 +86,7 @@ impl Udev {
                 Outcome::Empty
             }
         };
-        let render = rendering.elapsed() - submit.unwrap_or_default();
+        let render = shading + rendering.elapsed() - submit.unwrap_or_default();
         Rendered { outcome, build, render: Some(render), submit, elements: elements.len(), states, turning: surface.turn.is_some() }
     }
 }

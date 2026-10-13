@@ -3,6 +3,7 @@
 pub mod bus;
 pub mod capture;
 pub mod client;
+pub mod dmabuf;
 pub mod input_method;
 pub mod keys;
 pub mod shell;
@@ -24,7 +25,8 @@ pub const DYNAMIC: &str = "version = 1\n[workspaces]\nmode = \"dynamic\"\n";
 pub const FIXED: &str = "version = 1\n[workspaces]\nmode = \"fixed\"\n";
 
 /// A `subline --headless` process with its own XDG_RUNTIME_DIR. Touch is rotated the way the
-/// traces in traces/ were held: landscape, bottom port up.
+/// traces in traces/ were held: landscape, bottom port up. With SUBLINE_TEST_GPU set it draws on
+/// the GPU's render node where there is one.
 pub struct Compositor {
     child: Child,
     dir: PathBuf,
@@ -44,6 +46,21 @@ impl Compositor {
 
     pub fn start_with(size: &str, rotation: u32, args: &[&str], envs: &[(&str, &Path)]) -> Self {
         Self::launch(size, rotation, args, envs, None)
+    }
+
+    /// Drawn on the GPU's render node (`--gpu`); None where there is none.
+    pub fn start_gpu(size: &str, args: &[&str], config: Option<&str>) -> Option<Self> {
+        let Some(_) = dmabuf::render_node() else {
+            eprintln!("no render node: skipped");
+            return None;
+        };
+        let args: Vec<&str> = std::iter::once("--gpu").chain(args.iter().copied()).collect();
+        Some(Self::launch(size, 0, &args, &[], config))
+    }
+
+    /// Whether this suite runs on the GPU (SUBLINE_TEST_GPU, and a render node is there).
+    pub fn on_gpu() -> bool {
+        std::env::var_os("SUBLINE_TEST_GPU").is_some() && dmabuf::render_node().is_some()
     }
 
     /// Workspaces stacking downward, an empty one kept at the bottom, as they did before fixed ones.
@@ -66,6 +83,11 @@ impl Compositor {
         Self::launch(size, rotation, args, &[], Some(config))
     }
 
+    /// Starts with `args`, `envs` and, if given, `config` as the settings file.
+    pub fn start_custom(size: &str, rotation: u32, args: &[&str], envs: &[(&str, &Path)], config: Option<&str>) -> Self {
+        Self::launch(size, rotation, args, envs, config)
+    }
+
     /// Writes the settings file anew, as the settings app would.
     pub fn configure(&self, config: &str) {
         fs::write(self.dir.join("subline/config.toml"), config).unwrap();
@@ -84,8 +106,10 @@ impl Compositor {
             fs::create_dir_all(dir.join("subline")).unwrap();
             fs::write(dir.join("subline/config.toml"), config).unwrap();
         }
+        let gpu = Self::on_gpu() && !args.contains(&"--gpu");
         let child = Command::new(env!("CARGO_BIN_EXE_subline"))
             .arg(format!("--headless={size}"))
+            .args(gpu.then_some("--gpu"))
             .arg(format!("--touch-rotation={rotation}"))
             .args(args)
             .env("XDG_STATE_HOME", &dir)
@@ -220,6 +244,10 @@ impl Compositor {
     /// Still running: a debug build panics as soon as one of its invariants breaks.
     pub fn alive(&mut self) -> bool {
         self.child.try_wait().ok().flatten().is_none()
+    }
+
+    pub fn pid(&self) -> u32 {
+        self.child.id()
     }
 
     pub fn dir(&self) -> &Path {

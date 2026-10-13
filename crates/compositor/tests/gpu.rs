@@ -1,0 +1,101 @@
+//! Headless on the GPU's render node (`--gpu`): skipped where there is none.
+
+mod common;
+
+use std::{sync::atomic::Ordering, time::Duration};
+
+use common::{Compositor, Shot, client::TestWindow, dmabuf::DmabufWindow, wait_for};
+use subline_ipc::{PerfCommand, PerfStatus, Request, Response};
+
+fn perf(compositor: &Compositor, command: PerfCommand) -> PerfStatus {
+    match compositor.send(Request::Perf(command)) {
+        Response::Perf(status) => status,
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+fn near(a: [u8; 3], b: [u8; 3], tolerance: u8) -> bool {
+    a.iter().zip(b).all(|(x, y)| x.abs_diff(y) <= tolerance)
+}
+
+/// The share of pixels further apart than `tolerance` in some channel.
+fn differ(a: &Shot, b: &Shot, tolerance: u8) -> f64 {
+    assert_eq!((a.width, a.height), (b.width, b.height));
+    let mut off = 0;
+    for y in 0..a.height {
+        for x in 0..a.width {
+            off += usize::from(!near(a.pixel((x, y)), b.pixel((x, y)), tolerance));
+        }
+    }
+    off as f64 / (a.width * a.height) as f64
+}
+
+#[test]
+fn the_gpu_draws_what_the_cpu_draws() {
+    let Some(gpu) = Compositor::start_gpu("1280x800", &[], None) else { return };
+    let cpu = Compositor::start_rotated("1280x800", 0);
+    let mut windows = Vec::new();
+    for c in [&cpu, &gpu] {
+        windows.push(TestWindow::open(&c.wayland, "test.a", 0xff3060c0));
+        wait_for("a", || (c.focused_app()? == "test.a").then_some(()));
+        windows.push(TestWindow::open(&c.wayland, "test.b", 0xffc06030));
+        wait_for("b", || (c.focused_app()? == "test.b").then_some(()));
+        c.wait_still();
+    }
+    let (a, b) = (cpu.screenshot(), gpu.screenshot());
+    let off = differ(&a, &b, 3);
+    assert!(off < 0.005, "{:.2}% of the pixels differ", off * 100.0);
+    let shown = (0..b.height).step_by(8).any(|y| (0..b.width).step_by(8).any(|x| b.pixel((x, y)) == [0xc0, 0x60, 0x30]));
+    assert!(shown, "the focused window is drawn");
+}
+
+#[test]
+fn a_dmabuf_window_is_drawn() {
+    let Some(compositor) = Compositor::start_gpu("1280x800", &[], None) else { return };
+    let protocols = match compositor.send(Request::Version) {
+        Response::Version { protocols, .. } => protocols,
+        other => panic!("unexpected {other:?}"),
+    };
+    assert!(protocols.iter().any(|p| p == "zwp_linux_dmabuf_v1"));
+    let window = DmabufWindow::open(&compositor.wayland, "test.dmabuf", 0xff20a040, false).unwrap();
+    wait_for("the window", || (compositor.focused_app()? == "test.dmabuf").then_some(()));
+    wait_for("a buffer", || (window.commits.load(Ordering::Relaxed) > 0).then_some(()));
+    compositor.wait_still();
+    assert!(!window.failed.load(Ordering::Relaxed), "the buffer was taken");
+    assert!(near(compositor.screenshot().pixel((640, 400)), [0x20, 0xa0, 0x40], 1));
+}
+
+#[test]
+fn a_video_on_the_gpu_draws_every_refresh_and_waits_for_the_gpu() {
+    let Some(compositor) = Compositor::start_gpu("1280x800", &[], None) else { return };
+    let video = DmabufWindow::open(&compositor.wayland, "test.video", 0xff000000, true).unwrap();
+    wait_for("the window", || (compositor.focused_app()? == "test.video").then_some(()));
+    compositor.wait_still();
+    perf(&compositor, PerfCommand::On);
+    let before = video.commits.load(Ordering::Relaxed);
+    std::thread::sleep(Duration::from_secs(1));
+    let status = perf(&compositor, PerfCommand::Status);
+    let commits = video.commits.load(Ordering::Relaxed) - before;
+    assert!((20..=70).contains(&status.frames), "{} frames in a second", status.frames);
+    assert!((20..=70).contains(&commits), "{commits} buffers in a second");
+    let path = compositor.dir().join("perf.jsonl");
+    perf(&compositor, PerfCommand::Dump { path: path.clone() });
+    let frames: Vec<serde_json::Value> = std::fs::read_to_string(&path).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert!(frames.iter().filter(|f| f["queued"] == true).all(|f| f["submit_us"].is_u64()), "a frame drawn waits for the GPU");
+    assert!(!video.failed.load(Ordering::Relaxed));
+}
+
+#[test]
+fn a_screen_shader_runs_on_the_gpu() {
+    let dir = std::env::temp_dir().join(format!("subline-test-shader-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let shader = dir.join("invert.frag");
+    std::fs::write(&shader, "precision mediump float;\nvarying vec2 v_texcoord;\nuniform sampler2D tex;\nvoid main() {\n    vec4 c = texture2D(tex, v_texcoord);\n    gl_FragColor = vec4(1.0 - c.rgb, 1.0);\n}\n").unwrap();
+    let config = format!("version = 1\n[display]\nshader = \"{}\"\n", shader.display());
+    let Some(compositor) = Compositor::start_gpu("1280x800", &[], Some(&config)) else { return };
+    let _window = TestWindow::open(&compositor.wayland, "test.a", 0xff3060c0);
+    wait_for("a", || (compositor.focused_app()? == "test.a").then_some(()));
+    compositor.wait_still();
+    wait_for("the shader", || near(compositor.screenshot().pixel((640, 400)), [0xcf, 0x9f, 0x3f], 1).then_some(()));
+    let _ = std::fs::remove_dir_all(&dir);
+}

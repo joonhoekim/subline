@@ -42,6 +42,8 @@ pub struct BackendCaps {
     pub turn: bool,
     /// Draws with GLES: a screen shader can run.
     pub shader: bool,
+    /// Takes clients' dmabufs.
+    pub dmabuf: bool,
     /// Haptics motors may be there.
     pub haptics: bool,
 }
@@ -96,8 +98,9 @@ pub fn make_output(head: &Head, target: &Target) -> Output {
 impl Backend {
     pub fn caps(&self) -> BackendCaps {
         match self {
-            Self::Udev(_) => BackendCaps { drm: true, libinput: true, cursor: true, turn: true, shader: true, haptics: true, ..Default::default() },
+            Self::Udev(_) => BackendCaps { drm: true, libinput: true, cursor: true, turn: true, shader: true, dmabuf: true, haptics: true, ..Default::default() },
             Self::Winit(_) => BackendCaps { nested: true, shader: true, haptics: true, ..Default::default() },
+            Self::Headless(Headless::Gpu(_)) => BackendCaps { simulated: true, cursor: true, turn: true, shader: true, dmabuf: true, ..Default::default() },
             Self::Headless(_) => BackendCaps { simulated: true, cursor: true, ..Default::default() },
         }
     }
@@ -157,8 +160,10 @@ impl Backend {
 
     /// Captures `output` as it stands before it turns to `to`, for the turn to start from.
     pub fn capture_turn(&mut self, sub: &mut Subline, output: &Output, to: Rotation) {
-        if let Self::Udev(udev) = self {
-            udev.capture_turn(sub, output, to);
+        match self {
+            Self::Udev(udev) => udev.capture_turn(sub, output, to),
+            Self::Headless(headless) => headless.capture_turn(sub, output, to),
+            Self::Winit(_) => {}
         }
     }
 
@@ -167,7 +172,7 @@ impl Backend {
         match self {
             Self::Udev(udev) => sub.screenshot_gles(udev.renderer(), output, path),
             Self::Winit(winit) => sub.screenshot_gles(winit.renderer(), output, path),
-            Self::Headless(_) => sub.screenshot_to(path, &output.name()),
+            Self::Headless(headless) => headless.screenshot(sub, output, path),
         }
     }
 
@@ -176,9 +181,12 @@ impl Backend {
         match self {
             Self::Udev(udev) => sub.capture_with(udev.renderer(), output, captures),
             Self::Winit(winit) => sub.capture_with(winit.renderer(), output, captures),
-            Self::Headless(_) => match smithay::backend::renderer::pixman::PixmanRenderer::new() {
-                Ok(mut renderer) => sub.capture_with(&mut renderer, output, captures),
-                Err(err) => tracing::warn!(?err, "screen capture"),
+            Self::Headless(headless) => match headless.renderer() {
+                Some(renderer) => sub.capture_with(renderer, output, captures),
+                None => match smithay::backend::renderer::pixman::PixmanRenderer::new() {
+                    Ok(mut renderer) => sub.capture_with(&mut renderer, output, captures),
+                    Err(err) => tracing::warn!(?err, "screen capture"),
+                },
             },
         }
     }
@@ -186,7 +194,8 @@ impl Backend {
     pub fn import_dmabuf(&mut self, dmabuf: &Dmabuf) -> bool {
         match self {
             Self::Udev(udev) => udev.import_dmabuf(dmabuf),
-            _ => false,
+            Self::Headless(headless) => headless.import_dmabuf(dmabuf),
+            Self::Winit(_) => false,
         }
     }
 }
