@@ -379,6 +379,20 @@ fn a_click_on_a_monitors_strip_opens_the_panel_there() {
 }
 
 #[test]
+fn a_tap_on_a_monitors_dock_takes_the_keyboard_to_the_window() {
+    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    let _a = open(&compositor, "test.a");
+    // The monitor shows its own empty grid's home, with the dock and test.a its one tile.
+    compositor.pointer_by(1520.0 + 640.0, 720.0 - 54.0);
+    compositor.click();
+    compositor.wait_still();
+    assert_eq!(displays(&compositor), (vec![0, 1], 0), "the window's display has the keyboard");
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
+    let _b = open(&compositor, "test.b");
+    assert_eq!(grids(&compositor)[0].len(), 2, "a new window goes to the keyboard's grid");
+}
+
+#[test]
 fn the_on_screen_keyboard_comes_up_only_on_a_touch_display() {
     let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
     compositor.pointer_by(2000.0, 300.0);

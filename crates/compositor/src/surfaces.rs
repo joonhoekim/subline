@@ -207,34 +207,41 @@ impl Subline {
         out
     }
 
-    /// Does what `here`'s surfaces asked for.
+    /// Does what `here`'s surfaces asked for, with that display at hand. A finger's display is
+    /// at hand already, and what it asks may move the keyboard to another display for good.
     fn fx(&mut self, here: &Here, fx: Vec<Fx>) {
         if fx.is_empty() {
             return;
         }
-        self.with_screen(here.display, |s| {
-            for fx in fx {
-                match fx {
-                    Fx::Redraw => s.request_redraw(),
-                    Fx::OskShow => s.osk_show(),
-                    Fx::Haptic(pattern) => s.haptic(pattern),
-                    Fx::DockShown(shown) => s.desk_mut().shell.dock = shown,
-                    Fx::Launch(app, from) => s.app_launch(app, from),
-                    Fx::OpenAt(app, landing) => s.tiles_open(app, landing),
-                    Fx::GoToWindow(window) => s.go_to_window(&window),
-                    Fx::Pin(pinned) => s.dock_pin(pinned),
-                    Fx::WakeAt(at) => s.wake_at(at),
-                    Fx::NoteActivate(id, key) => s.notes_activate(id, key),
-                    Fx::NotesClear => s.notes_clear(),
-                    Fx::Screenshot => s.screenshot_soon(),
-                    Fx::OpenSettings => s.open_settings(),
-                    Fx::Settings(changes) => s.settings_set(&changes),
-                    Fx::KeyboardTile => s.cc_keyboard_tap(),
-                    Fx::RotationLock => s.toggle_rotation_lock(),
-                    Fx::VolumeFeedback => s.volume_feedback(),
-                }
+        if self.current_index() == Some(here.display) {
+            self.fx_do(fx);
+        } else {
+            self.with_screen(here.display, |s| s.fx_do(fx));
+        }
+    }
+
+    fn fx_do(&mut self, fx: Vec<Fx>) {
+        for fx in fx {
+            match fx {
+                Fx::Redraw => self.request_redraw(),
+                Fx::OskShow => self.osk_show(),
+                Fx::Haptic(pattern) => self.haptic(pattern),
+                Fx::DockShown(shown) => self.desk_mut().shell.dock = shown,
+                Fx::Launch(app, from) => self.app_launch(app, from),
+                Fx::OpenAt(app, landing) => self.tiles_open(app, landing),
+                Fx::GoToWindow(window) => self.go_to_window(&window),
+                Fx::Pin(pinned) => self.dock_pin(pinned),
+                Fx::WakeAt(at) => self.wake_at(at),
+                Fx::NoteActivate(id, key) => self.notes_activate(id, key),
+                Fx::NotesClear => self.notes_clear(),
+                Fx::Screenshot => self.screenshot_soon(),
+                Fx::OpenSettings => self.open_settings(),
+                Fx::Settings(changes) => self.settings_set(&changes),
+                Fx::KeyboardTile => self.cc_keyboard_tap(),
+                Fx::RotationLock => self.toggle_rotation_lock(),
+                Fx::VolumeFeedback => self.volume_feedback(),
             }
-        });
+        }
     }
 }
 
