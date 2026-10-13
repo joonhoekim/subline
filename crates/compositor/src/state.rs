@@ -383,6 +383,7 @@ impl Subline {
         self.mirrors_follow();
         self.output_management_changed();
         if self.screens.list.is_empty() {
+            self.verify_invariants();
             return;
         }
         let current = self.current_index();
@@ -425,6 +426,7 @@ impl Subline {
                 self.with_screen(i, |s| s.workspace_moved());
             }
         }
+        self.verify_invariants();
     }
 
     /// The display at hand's grid laid out around its view: what it mapped, the window that
