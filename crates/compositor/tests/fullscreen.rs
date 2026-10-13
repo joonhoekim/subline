@@ -50,7 +50,8 @@ fn a_window_asking_covers_its_display_over_the_strip_and_a_bar() {
     a.ask(Ask::Fullscreen(None));
     configured(&a, (1520, 952, true));
     assert!(fullscreen(&compositor, "test.a"));
-    wait_for("drawn whole", || (a.drawn_width.load(Ordering::Relaxed) == 1520).then_some(()));
+    // The tile was as wide already: only the picture says the taller buffer has come.
+    wait_for("drawn whole", || (compositor.screenshot().pixel((760, 940)) == RED.1).then_some(()));
     compositor.wait_still();
     let shot = compositor.screenshot();
     assert_eq!(shot.pixel((760, 10)), RED.1, "over the strip");
