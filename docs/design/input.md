@@ -30,6 +30,12 @@
 
 외부 입력기와 내장 조합 중 누가 앱 입력란의 주인인지는 `keyboard.input_method`(`auto`·`builtin`·`external`)가 정한다 \[잠정\]. 가상 키보드(`zwp_virtual_keyboard_v1`)의 키는 이 경로를 지나지 않고 포커스된 앱에 바로 간다.
 
+**키 리매핑** (2026-10-13 사람 결정: fcitx5 같은 외부 입력기 없이 내장 한글을 쓰고, 키 배치는 kanata로 바꾼다)
+
+- 키 리매핑은 subline 밖, evdev 층의 도구(kanata, keyd)가 한다. 도구가 진짜 키보드를 잡고(EVIOCGRAB) 바꾼 키를 uinput 가상 키보드로 낸다. subline은 그 가상 키보드를 여느 키보드처럼 libinput으로 받으므로 따로 할 일이 없고, 단축키와 내장 한글도 바뀐 키 위에서 그대로 돈다.
+- 한/영 전환은 Hangul keysym이다. 리매퍼가 evdev `KEY_HANGEUL`(122)을 내보내면 된다(예: 오른쪽 Alt → 한/영). 외부 입력기를 아예 쓰지 않으려면 `keyboard.input_method = "builtin"`.
+- 리매퍼의 가상 키보드는 키보드가 붙어 있든 없든 늘 있으므로 "물리 키보드가 붙었다"(OSK 자동 숨김, `keyboard.follow_physical`)를 세지 않는다. 이름으로 알아본다(`kanata`, `keyd virtual …`로 시작) \[잠정\]. 잡힌 진짜 키보드는 여전히 libinput에 보이므로 그것으로 센다. sysfs의 `/devices/virtual`로는 가를 수 없다: 패널의 터치스크린과 블루투스 키보드(uhid)도 그 아래에 있다.
+
 **판정 방식**
 
 - 엣지에서 시작한 터치는 앱에 전달하지 않고 즉시 셸이 소유한다. 엣지 폭은 약 3\~4mm \[잠정\].

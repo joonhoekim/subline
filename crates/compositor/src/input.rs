@@ -95,11 +95,12 @@ impl Subline {
     }
 
     /// The tablet's buttons (power, volume, the headset jack) are keyboards to libinput too; a
-    /// keyboard to type on has letters.
+    /// keyboard to type on has letters. A remapper's (kanata, keyd) uinput keyboard is always
+    /// there, whether a keyboard is or not: the one it grabs still counts.
     fn keyboards_changed(&mut self) {
         const KEY_A: u32 = 30;
         let attached = self.input_devices.iter().any(|d| {
-            d.has_capability(smithay::reexports::input::DeviceCapability::Keyboard) && d.keyboard_has_key(KEY_A) == Ok(true)
+            d.has_capability(smithay::reexports::input::DeviceCapability::Keyboard) && d.keyboard_has_key(KEY_A) == Ok(true) && !is_remapper(&d.name())
         });
         if attached != self.keyboard_attached {
             tracing::info!(attached, "physical keyboard");
@@ -557,4 +558,22 @@ impl Subline {
 
 fn slot_id(slot: TouchSlot) -> u32 {
     i32::from(slot).max(0) as u32
+}
+
+/// A remapper's uinput keyboard, by the name it gives it. Not by sysfs: panels' touchscreens and
+/// Bluetooth keyboards (uhid) sit under /devices/virtual too.
+fn is_remapper(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    ["kanata", "keyd virtual"].iter().any(|n| name.starts_with(n))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn remappers_by_name() {
+        assert!(super::is_remapper("kanata"));
+        assert!(super::is_remapper("keyd virtual keyboard"));
+        assert!(!super::is_remapper("BT5.0Keyboard"));
+        assert!(!super::is_remapper("keyboard"));
+    }
 }
