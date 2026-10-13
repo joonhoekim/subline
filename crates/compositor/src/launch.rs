@@ -2,6 +2,7 @@
 //! drawn; then the view goes to the ribbon and the card fades.
 
 use std::{
+    os::unix::process::CommandExt,
     process::Command,
     time::{Duration, Instant},
 };
@@ -54,6 +55,17 @@ impl Card {
 fn spring(since: Instant, now: Instant) -> f64 {
     let t = now.saturating_duration_since(since).as_secs_f64();
     1.0 - (1.0 + CARD_OMEGA * t) * (-CARD_OMEGA * t).exp()
+}
+
+/// `command`'s process gets SIGTERM when subline goes, instead of lingering under init.
+pub fn dies_with_us(command: &mut Command) -> &mut Command {
+    // Safety: prctl only marks the child itself, and is async-signal-safe.
+    unsafe {
+        command.pre_exec(|| {
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+            Ok(())
+        })
+    }
 }
 
 impl Subline {

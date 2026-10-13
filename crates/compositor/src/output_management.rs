@@ -15,13 +15,15 @@ use smithay::reexports::{
     wayland_server::{
         Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource, WEnum,
         backend::{ClientId, ObjectId},
-        protocol::wl_output::Transform as WlTransform,
     },
 };
-use subline_config::displays::Transform as ConfTransform;
+use subline_config::displays::ModeSpec;
 use subline_ipc::{OutputChange, OutputInfo};
 
-use crate::{outputs::to_transform, state::Subline};
+use crate::{
+    state::Subline,
+    transform::{conf_transform, wl_transform},
+};
 
 pub const VERSION: u32 = 4;
 
@@ -54,24 +56,6 @@ pub struct ConfData {
 
 /// The head a configuration head sets up, unless it came too late.
 pub struct ConfHeadData(Option<(String, ZwlrOutputConfigurationV1)>);
-
-fn wl_transform(name: &str) -> WlTransform {
-    to_transform(ConfTransform::parse(name).unwrap_or_default()).into()
-}
-
-fn conf_transform(t: WlTransform) -> Option<ConfTransform> {
-    Some(match t {
-        WlTransform::Normal => ConfTransform::Normal,
-        WlTransform::_90 => ConfTransform::R90,
-        WlTransform::_180 => ConfTransform::R180,
-        WlTransform::_270 => ConfTransform::R270,
-        WlTransform::Flipped => ConfTransform::Flipped,
-        WlTransform::Flipped90 => ConfTransform::Flipped90,
-        WlTransform::Flipped180 => ConfTransform::Flipped180,
-        WlTransform::Flipped270 => ConfTransform::Flipped270,
-        _ => return None,
-    })
-}
 
 fn current_mode(info: &OutputInfo) -> Option<usize> {
     info.modes.iter().position(|m| m.size == info.mode && m.refresh_mhz == info.refresh_mhz)
@@ -336,14 +320,11 @@ impl Dispatch<ZwlrOutputConfigurationHeadV1, ConfHeadData> for Subline {
         use zwlr_output_configuration_head_v1::{Error, Request};
         match request {
             Request::SetMode { mode } => match mode.data::<ModeData>().filter(|m| &m.head == name) {
-                Some(m) => change.mode = Some(format!("{}x{}@{}.{:03}", m.size.0, m.size.1, m.refresh / 1000, m.refresh % 1000)),
+                Some(m) => change.mode = Some(ModeSpec { width: m.size.0, height: m.size.1, refresh_mhz: m.refresh }.text()),
                 None => conf_head.post_error(Error::InvalidMode, "not a mode of this head"),
             },
             Request::SetCustomMode { width, height, refresh } => {
-                change.mode = Some(match refresh {
-                    r if r > 0 => format!("{width}x{height}@{}.{:03}", r / 1000, r % 1000),
-                    _ => format!("{width}x{height}"),
-                });
+                change.mode = Some(ModeSpec { width, height, refresh_mhz: refresh.max(0) }.text());
             }
             Request::SetPosition { x, y } => change.position = Some([x, y]),
             Request::SetTransform { transform } => match transform.into_result().ok().and_then(conf_transform) {

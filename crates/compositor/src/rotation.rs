@@ -2,7 +2,7 @@
 
 use std::{
     io::Read,
-    os::{fd::AsFd, unix::process::CommandExt},
+    os::fd::AsFd,
     process::{Command, Stdio},
 };
 
@@ -119,15 +119,7 @@ pub fn watch(handle: &LoopHandle<'static, Subline>) -> std::io::Result<()> {
     // monitor-sensor prints through stdio, which a pipe would block-buffer.
     let mut command = Command::new("stdbuf");
     command.args(["-oL", "monitor-sensor", "--accel"]).stdout(Stdio::piped()).stderr(Stdio::null());
-    // Safety: prctl only marks this process; it is async-signal-safe. It dies with subline instead
-    // of lingering under init when subline is killed.
-    unsafe {
-        command.pre_exec(|| {
-            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
-            Ok(())
-        });
-    }
-    let mut child = command.spawn()?;
+    let mut child = crate::launch::dies_with_us(&mut command).spawn()?;
     let stdout = child.stdout.take().unwrap();
     smithay::reexports::rustix::io::ioctl_fionbio(stdout.as_fd(), true)?;
     let mut pending = String::new();

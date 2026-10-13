@@ -1,6 +1,10 @@
+use serde::{Deserialize, Serialize};
+
 use crate::bsp::{self, Dir, Node, Rect, Shape};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Saved by name in the session file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum ColumnWidth {
     Third,
     Half,
