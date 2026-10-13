@@ -15,7 +15,7 @@ use subline_ipc::{Request, Response};
 use wayland_client::{
     Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum, event_created_child,
     globals::{GlobalList, GlobalListContents, registry_queue_init},
-    protocol::{wl_buffer, wl_compositor, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface},
+    protocol::{wl_buffer, wl_compositor, wl_keyboard, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface},
 };
 use wayland_protocols::{
     ext::{
@@ -46,6 +46,10 @@ use wayland_protocols::{
         },
     },
     xdg::{
+        activation::v1::client::{
+            xdg_activation_token_v1::{self, XdgActivationTokenV1},
+            xdg_activation_v1::XdgActivationV1,
+        },
         decoration::zv1::client::{
             zxdg_decoration_manager_v1::ZxdgDecorationManagerV1,
             zxdg_toplevel_decoration_v1::{self, Mode, ZxdgToplevelDecorationV1},
@@ -79,6 +83,9 @@ struct State {
     offers: Vec<(ExtDataControlOfferV1, Vec<String>)>,
     selection: Option<ExtDataControlOfferV1>,
     sent: Vec<String>,
+    /// The serial of the last wl_keyboard.enter.
+    keyboard_enter: Option<u32>,
+    token: Option<String>,
 }
 
 struct Client {
@@ -307,6 +314,67 @@ fn clipboard_managers_set_and_read_the_clipboard() {
     assert_eq!(text, "copied by a clipboard manager");
 }
 
+/// A raw client with one window, mapped, and its keyboard.
+fn keyed_window(compositor: &Compositor, app_id: &str) -> (Client, wl_surface::WlSurface, wl_seat::WlSeat) {
+    let mut client = Client::connect(compositor);
+    let qh = client.queue.handle();
+    let seat: wl_seat::WlSeat = client.bind(5);
+    let _keyboard = seat.get_keyboard(&qh, ());
+    let (surface, _toplevel) = client.window(app_id);
+    surface.commit();
+    client.until("configure", |s| s.configured.is_some());
+    let size = client.state.configured.unwrap().1;
+    client.draw(&surface, size);
+    client.roundtrip();
+    (client, surface, seat)
+}
+
+/// An xdg-activation token asked for by `client` for `surface`, with `serial` if any.
+fn token(client: &mut Client, surface: &wl_surface::WlSurface, seat: &wl_seat::WlSeat, serial: Option<u32>) -> String {
+    let qh = client.queue.handle();
+    let activation: XdgActivationV1 = client.bind(1);
+    let token = activation.get_activation_token(&qh, ());
+    if let Some(serial) = serial {
+        token.set_serial(serial, seat);
+    }
+    token.set_surface(surface);
+    token.commit();
+    client.state.token = None;
+    client.until("token", |s| s.token.is_some());
+    client.state.token.take().unwrap()
+}
+
+fn activate(client: &mut Client, token: String, surface: &wl_surface::WlSurface) {
+    let activation: XdgActivationV1 = client.bind(1);
+    activation.activate(token, surface);
+    client.roundtrip();
+}
+
+/// A link clicked in the focused app brings the browser forward with the app's token; an app
+/// in the background cannot bring itself forward, with no serial or one from before it lost the
+/// keyboard.
+#[test]
+fn only_the_app_with_the_keyboard_hands_out_tokens_that_activate() {
+    let compositor = Compositor::start_rotated("1280x800", 0);
+    let (mut browser, page, _) = keyed_window(&compositor, "test.browser");
+    wait_for("the browser focused", || (compositor.focused_app()? == "test.browser").then_some(()));
+    let (mut chat, room, chat_seat) = keyed_window(&compositor, "test.chat");
+    wait_for("the chat focused", || (compositor.focused_app()? == "test.chat").then_some(()));
+    chat.until("chat keyboard", |s| s.keyboard_enter.is_some());
+    let entered = chat.state.keyboard_enter.unwrap();
+
+    let link = token(&mut chat, &room, &chat_seat, Some(entered));
+    activate(&mut browser, link, &page);
+    wait_for("the browser forward", || (compositor.focused_app()? == "test.browser").then_some(()));
+
+    let stale = token(&mut chat, &room, &chat_seat, Some(entered));
+    activate(&mut chat, stale, &room);
+    let none = token(&mut chat, &room, &chat_seat, None);
+    activate(&mut chat, none, &room);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.browser"), "the chat in the background stays there");
+}
+
 #[test]
 fn a_locked_pointer_stays_and_its_window_hears_the_motion() {
     let compositor = Compositor::start_rotated("1280x800", 0);
@@ -445,6 +513,22 @@ impl Dispatch<wl_pointer::WlPointer, ()> for State {
     }
 }
 
+impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
+    fn event(state: &mut Self, _: &wl_keyboard::WlKeyboard, event: wl_keyboard::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let wl_keyboard::Event::Enter { serial, .. } = event {
+            state.keyboard_enter = Some(serial);
+        }
+    }
+}
+
+impl Dispatch<XdgActivationTokenV1, ()> for State {
+    fn event(state: &mut Self, _: &XdgActivationTokenV1, event: xdg_activation_token_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let xdg_activation_token_v1::Event::Done { token } = event {
+            state.token = Some(token);
+        }
+    }
+}
+
 impl Dispatch<ZwpLockedPointerV1, ()> for State {
     fn event(state: &mut Self, _: &ZwpLockedPointerV1, event: zwp_locked_pointer_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
         match event {
@@ -514,7 +598,8 @@ ignore!(
     ExtIdleNotifierV1,
     ExtDataControlManagerV1,
     ZwpPointerConstraintsV1,
-    ZwpRelativePointerManagerV1
+    ZwpRelativePointerManagerV1,
+    XdgActivationV1
 );
 
 impl Dispatch<WpSecurityContextManagerV1, ()> for State {
