@@ -312,14 +312,7 @@ impl Subline {
     }
 
     pub fn is_animating(&self) -> bool {
-        self.desks_animating()
-            || self.osk.is_moving()
-
-            || self.home.is_moving()
-            || self.greeter_animating()
-            || self.launch_animating()
-            || self.pages_animating()
-            || self.osd_animating()
+        self.desks_animating() || self.surfaces_animating()
     }
 
     /// The display at hand's own motion.
@@ -327,12 +320,7 @@ impl Subline {
         self.desk.motion.0.is_moving()
             || self.desk.motion.1.is_moving()
             || self.desk.camera.is_moving()
-            || self.desk.shell.panel.is_moving()
-            || self.empty_animating()
-            || self.overview_animating()
-            || self.dock_animating()
-            || self.highlight_animating()
-            || self.tiles_animating()
+            || self.surfaces_display_animating()
     }
 
     pub fn keyboard(&self) -> KeyboardHandle<Self> {

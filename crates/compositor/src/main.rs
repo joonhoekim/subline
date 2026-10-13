@@ -50,6 +50,7 @@ mod settings;
 mod shell;
 mod sound;
 mod strip;
+mod surfaces;
 mod text;
 mod theme;
 mod terminal;

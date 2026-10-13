@@ -1,0 +1,296 @@
+//! What the shell stacks on a display, in one table: the order it is drawn in, the order fingers
+//! go to it, and the order it moves by itself. Each place is a `SurfaceId`; what a place does is
+//! a `match` here, its work in the surface's own module.
+
+use std::time::Instant;
+
+use subline_gesture::TouchEvent;
+use subline_ipc::View;
+
+use crate::{perf::Laps, render::ShellElement, state::Subline};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SurfaceId {
+    Cursor,
+    /// layer-shell's overlay layer (none yet).
+    Overlay,
+    Osd,
+    Strip,
+    /// Under the strip, so a panel coming out slides from under it.
+    Panel,
+    Banner,
+    Launch,
+    Indicator,
+    Osk,
+    /// Over everything but the keyboard and the cursor while it is up, and alone: the greeter
+    /// (later the lock screen).
+    Modal,
+    Dock,
+    /// The handle and keyboard hints along the edges of a touch display.
+    Hints,
+    /// layer-shell's top layer (none yet).
+    Top,
+    Home,
+    /// What an empty cell shows.
+    Cover,
+    Tiles,
+    /// The overview's chrome. Its finger is also home's: what the ribbon would give an app.
+    Overview,
+    Windows,
+    /// layer-shell's bottom and background layers (none yet).
+    Bottom,
+    Background,
+    Wallpaper,
+}
+
+pub struct Surface {
+    pub id: SurfaceId,
+    /// The perf part that ends with it.
+    pub lap: Option<&'static str>,
+    /// Its place in the order fingers are offered.
+    pub claim: Option<u8>,
+    /// Its place among the motions each display ticks, and among the shared ones.
+    pub display_tick: Option<u8>,
+    pub tick: Option<u8>,
+}
+
+const fn row(id: SurfaceId, lap: Option<&'static str>, claim: Option<u8>, display_tick: Option<u8>, tick: Option<u8>) -> Surface {
+    Surface { id, lap, claim, display_tick, tick }
+}
+
+use SurfaceId::*;
+
+/// Front to back. A finger goes first to the banner, which is drawn under the panel.
+pub const SURFACES: &[Surface] = &[
+    row(Cursor, None, None, None, None),
+    row(Overlay, None, None, None, None),
+    row(Osd, Some("cursor+osd"), None, None, None),
+    row(Strip, Some("strip"), None, None, None),
+    row(Panel, Some("panel"), Some(1), Some(0), Some(4)),
+    row(Banner, None, Some(0), None, None),
+    row(Launch, None, None, None, Some(3)),
+    row(Indicator, Some("banner+launch+indicator"), None, None, None),
+    row(Osk, Some("osk"), Some(2), None, Some(0)),
+    row(Modal, Some("greeter"), Some(3), None, Some(2)),
+    row(Dock, Some("dock"), Some(4), Some(3), None),
+    row(Hints, None, None, None, None),
+    row(Top, None, None, None, None),
+    row(Home, Some("home"), None, None, Some(1)),
+    row(Cover, Some("cover"), None, Some(1), None),
+    row(Tiles, None, Some(5), Some(5), None),
+    row(Overview, Some("overview"), Some(6), Some(2), None),
+    row(Windows, None, Some(7), Some(4), None),
+    row(Bottom, None, None, None, None),
+    row(Background, None, None, None, None),
+    row(Wallpaper, None, None, None, None),
+];
+
+fn ranked(rank: impl Fn(&Surface) -> Option<u8>) -> Vec<SurfaceId> {
+    let mut ids: Vec<(u8, SurfaceId)> = SURFACES.iter().filter_map(|s| Some((rank(s)?, s.id))).collect();
+    ids.sort_by_key(|(r, _)| *r);
+    ids.into_iter().map(|(_, id)| id).collect()
+}
+
+pub fn claim_order() -> Vec<SurfaceId> {
+    ranked(|s| s.claim)
+}
+
+pub fn display_ticks() -> Vec<SurfaceId> {
+    ranked(|s| s.display_tick)
+}
+
+pub fn ticks() -> Vec<SurfaceId> {
+    ranked(|s| s.tick)
+}
+
+impl SurfaceId {
+    /// While a modal is up only it and the keyboard are there; otherwise everything but it.
+    pub fn takes_part(self, modal: bool) -> bool {
+        match self {
+            Modal => modal,
+            Osk => true,
+            _ => !modal,
+        }
+    }
+}
+
+impl Subline {
+    pub fn modal(&self) -> bool {
+        self.greeter.is_some()
+    }
+
+    /// The first surface that claims the finger gets it; the windows take what is left.
+    pub fn surfaces_touch(&mut self, t_us: u64, event: TouchEvent) {
+        let modal = self.modal();
+        for id in claim_order().into_iter().filter(|id| id.takes_part(modal)) {
+            if self.surface_claims(id, event) {
+                self.surface_touch(id, t_us, event);
+                return;
+            }
+        }
+    }
+
+    fn surface_claims(&mut self, id: SurfaceId, event: TouchEvent) -> bool {
+        match id {
+            Banner => self.banner_claims(event),
+            Panel => self.panel_claims(event),
+            Osk => self.osk_claims(event),
+            Dock => self.dock_claims(event),
+            Tiles => self.tiles_claims(event),
+            Overview => self.desk.shell.view != View::Ribbon,
+            Modal | Windows => true,
+            _ => false,
+        }
+    }
+
+    fn surface_touch(&mut self, id: SurfaceId, t_us: u64, event: TouchEvent) {
+        match id {
+            Banner => self.banner_touch(t_us, event),
+            Panel => self.panel_touch(t_us, event),
+            Osk => self.osk_touch(event),
+            Modal => self.greeter_touch(t_us, event),
+            Dock => self.dock_touch(t_us, event),
+            Tiles => self.tiles_touch(t_us, event),
+            Overview => self.shell_touch(t_us, event),
+            Windows => self.forward_touch(t_us, event),
+            _ => {}
+        }
+    }
+
+    /// The display at hand's surfaces' own motion.
+    pub fn surfaces_display_tick(&mut self, now: Instant) {
+        for id in display_ticks() {
+            match id {
+                Panel => {
+                    self.desk.shell.panel.tick(now);
+                }
+                Cover => self.empty_tick(now),
+                Overview => self.overview_tick(now),
+                Dock => self.dock_tick(now),
+                Windows => self.highlight_tick(now),
+                Tiles => self.tiles_tick(now),
+                _ => {}
+            }
+        }
+    }
+
+    /// The motion the displays share, once a frame.
+    pub fn surfaces_tick(&mut self, now: Instant) {
+        for id in ticks() {
+            match id {
+                Osk => {
+                    self.osk.tick(now);
+                }
+                Home => {
+                    self.home.tick(now);
+                }
+                Modal => self.greeter_tick(now),
+                Launch => self.launch_tick(now),
+                Panel => self.pages_tick(now),
+                _ => {}
+            }
+        }
+    }
+
+    pub fn surfaces_display_animating(&self) -> bool {
+        SURFACES.iter().any(|s| match s.id {
+            Panel => self.desk.shell.panel.is_moving(),
+            Cover => self.empty_animating(),
+            Overview => self.overview_animating(),
+            Dock => self.dock_animating(),
+            Windows => self.highlight_animating(),
+            Tiles => self.tiles_animating(),
+            _ => false,
+        })
+    }
+
+    pub fn surfaces_animating(&self) -> bool {
+        SURFACES.iter().any(|s| match s.id {
+            Osk => self.osk.is_moving(),
+            Home => self.home.is_moving(),
+            Modal => self.greeter_animating(),
+            Launch => self.launch_animating(),
+            Panel => self.pages_animating(),
+            Osd => self.osd_animating(),
+            _ => false,
+        })
+    }
+
+    /// The display's elements, front first. A modal is on the main display; the others show
+    /// only the cursor meanwhile.
+    pub fn surfaces_elements<R>(&mut self, renderer: &mut R, scale: f64, laps: &mut Laps) -> Vec<ShellElement<R>>
+    where
+        R: crate::bake::Bake,
+        R::TextureId: Clone + Send + 'static,
+    {
+        let Some(view) = self.viewport() else { return Vec::new() };
+        let modal = self.modal();
+        if modal && !self.on_main() {
+            return self.cursor_elements(renderer, scale, view);
+        }
+        let (keyboard, touch) = (self.on_keyboard(), self.on_touch_display());
+        let mut elements = Vec::new();
+        for surface in SURFACES.iter().filter(|s| s.id.takes_part(modal)) {
+            match surface.id {
+                Cursor => elements.extend(self.cursor_elements(renderer, scale, view)),
+                Osd if keyboard => elements.extend(self.osd_elements(renderer, scale)),
+                Strip => elements.extend(self.strip_elements(renderer, scale)),
+                Panel => elements.extend(self.panel_elements(renderer, scale)),
+                Banner if keyboard => elements.extend(self.banner_elements(renderer, scale)),
+                Launch if keyboard => elements.extend(self.launch_elements(renderer, scale)),
+                Indicator if keyboard => elements.extend(self.indicator_elements(scale).into_iter().map(ShellElement::Solid)),
+                Osk if modal || self.on_osk_display() => elements.extend(self.osk_elements(renderer, scale)),
+                Modal => elements.extend(self.greeter_elements(renderer, scale)),
+                Dock => elements.extend(self.dock_elements(renderer, scale)),
+                Hints if touch => {
+                    elements.extend(self.handle_element(scale).map(ShellElement::Solid));
+                    elements.extend(self.keyboard_hint_element(scale).map(ShellElement::Solid));
+                }
+                Home => elements.extend(self.home_elements(renderer, scale)),
+                Cover => elements.extend(self.cover_elements(renderer, scale)),
+                Tiles => elements.extend(self.tiles_elements(renderer, scale)),
+                Overview => elements.extend(self.overview_elements(renderer, scale)),
+                Windows => self.windows_elements(renderer, scale, view, &mut elements, laps),
+                Wallpaper => self.wallpaper_elements(renderer, scale, view, &mut elements, laps),
+                _ => {}
+            }
+            if let Some(lap) = surface.lap {
+                laps.lap(lap);
+            }
+        }
+        elements
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_orders_are_todays() {
+        let stack: Vec<SurfaceId> = SURFACES.iter().map(|s| s.id).collect();
+        assert_eq!(
+            stack,
+            [
+                Cursor, Overlay, Osd, Strip, Panel, Banner, Launch, Indicator, Osk, Modal, Dock, Hints, Top, Home, Cover, Tiles, Overview, Windows,
+                Bottom, Background, Wallpaper
+            ]
+        );
+        assert_eq!(claim_order(), [Banner, Panel, Osk, Modal, Dock, Tiles, Overview, Windows]);
+        let modal: Vec<SurfaceId> = claim_order().into_iter().filter(|id| id.takes_part(true)).collect();
+        assert_eq!(modal, [Osk, Modal], "the keyboard, then the greeter");
+        assert_eq!(display_ticks(), [Panel, Cover, Overview, Dock, Windows, Tiles]);
+        assert_eq!(ticks(), [Osk, Home, Modal, Launch, Panel]);
+        let drawn_in_modal: Vec<SurfaceId> = stack.into_iter().filter(|id| id.takes_part(true)).collect();
+        assert_eq!(drawn_in_modal, [Osk, Modal]);
+    }
+
+    #[test]
+    fn every_rank_is_used_once() {
+        for rank in [|s: &Surface| s.claim, |s: &Surface| s.display_tick, |s: &Surface| s.tick] {
+            let mut ranks: Vec<u8> = SURFACES.iter().filter_map(rank).collect();
+            ranks.sort();
+            assert_eq!(ranks, (0..ranks.len() as u8).collect::<Vec<_>>());
+        }
+    }
+}
