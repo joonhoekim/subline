@@ -93,9 +93,23 @@ impl Compositor {
         Self::launch(size, rotation, args, envs, config)
     }
 
-    /// Writes the settings file anew, as the settings app would.
+    /// Writes the settings file anew, as the settings app would, and waits for the compositor to
+    /// read it.
     pub fn configure(&self, config: &str) {
-        fs::write(self.dir.join("subline/config.toml"), config).unwrap();
+        let path = self.dir.join("subline/config.toml");
+        let reads = self.state().settings_reads;
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let changed = fs::read_to_string(&path).ok().as_deref() != Some(config);
+        fs::write(&path, config).unwrap();
+        if changed {
+            wait_for("the settings read", || (self.state().settings_reads > reads).then_some(()));
+        }
+    }
+
+    /// Waits, a finger down, until every long press armed has come due: held for as long as the
+    /// compositor takes a hold to be, however slowly it runs.
+    pub fn wait_held(&self) {
+        wait_for("the long press", || (self.state().long_presses_waiting == 0).then_some(()));
     }
 
     fn launch(size: &str, rotation: u32, args: &[&str], envs: &[(&str, &Path)], config: Option<&str>) -> Self {

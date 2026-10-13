@@ -73,6 +73,7 @@ impl Subline {
             tracing::warn!(path = %path().display(), "settings: {warning}");
         }
         tracing::info!(path = %path().display(), warnings = warnings.len(), "settings");
+        self.settings_reads += 1;
         self.settings = settings;
         self.settings_apply();
         if first && self.layout().kept() {

@@ -287,7 +287,6 @@ fn letting_go_of_the_volume_or_pressing_its_keys_sounds_once() {
 
     fs::create_dir_all(compositor.dir().join("subline")).unwrap();
     compositor.configure("version = 1\n[sound]\nvolume_feedback = false\n");
-    std::thread::sleep(Duration::from_millis(1500));
     compositor.tap(at(760.0, 366.0));
     compositor.send(subline_ipc::Request::DeviceKey { code: 115 });
     quiet();
