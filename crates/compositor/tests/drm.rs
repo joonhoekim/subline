@@ -354,7 +354,14 @@ struct Kms {
 
 impl Kms {
     fn read(setup: &Setup) -> Option<Self> {
-        let minor = setup.card.file_name()?.to_string_lossy().trim_start_matches("card").to_owned();
+        let name = setup.card.file_name()?.to_string_lossy().into_owned();
+        // debugfs of the device's own DRM driver has files that reboot it when read (msm's DP
+        // test entries): only vkms's state is ever read.
+        let driver = std::fs::read_link(format!("/sys/class/drm/{name}/device/driver")).ok()?;
+        if driver.file_name()? != "vkms" {
+            return None;
+        }
+        let minor = name.trim_start_matches("card").to_owned();
         let out = Command::new("sudo").args(["-n", "cat", &format!("/sys/kernel/debug/dri/{minor}/state")]).stderr(Stdio::null()).output().ok()?;
         if !out.status.success() {
             return None;
