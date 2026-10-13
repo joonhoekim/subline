@@ -57,6 +57,20 @@ fn spring(since: Instant, now: Instant) -> f64 {
 }
 
 impl Subline {
+    pub fn open_settings(&mut self) {
+        let installed = std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("subline-settings").is_file()));
+        if installed {
+            self.launch("subline-settings", None);
+            return;
+        }
+        let path = crate::settings::path();
+        if !path.exists() {
+            let _ = path.parent().map(std::fs::create_dir_all);
+            let _ = std::fs::write(&path, "version = 1\n# subline config schema 으로 모든 설정을 볼 수 있다.\n");
+        }
+        self.launch(&format!("xdg-open '{}'", path.display()), None);
+    }
+
     pub fn launch(&mut self, command: &str, mut card: Option<Card>) {
         tracing::info!(command, "launch");
         if let (Some(card), Some(view)) = (&mut card, self.view()) {

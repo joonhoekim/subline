@@ -171,6 +171,28 @@ impl Outputs {
 }
 
 impl Subline {
+    /// The built-in panel's scale, and every surface on it told what it is. Monitors have
+    /// theirs in the display arrangement.
+    pub fn set_scale(&mut self, scale: f64) {
+        if let Some(head) = self.outputs.heads.iter_mut().find(|h| h.builtin) {
+            head.scale = scale;
+        }
+        let Some(i) = self.screens.list.iter().position(|s| s.builtin) else { return };
+        let output = self.screens.list[i].output.clone();
+        if (output.current_scale().fractional_scale() - scale).abs() < 1e-6 {
+            return;
+        }
+        tracing::info!(scale, "output scale");
+        output.change_current_state(None, None, Some(smithay::output::Scale::Fractional(scale)), None);
+        let main = self.grid_of_screen(i);
+        for window in self.grid_ref(main).windows().chain(&self.dialogs) {
+            window.with_surfaces(|_, states| {
+                smithay::wayland::fractional_scale::with_fractional_scale(states, |f| f.set_preferred_scale(scale));
+            });
+        }
+        self.relayout();
+    }
+
     pub fn outputs_watch(&mut self, handle: &LoopHandle<'static, Subline>) {
         let _ = handle.insert_source(Timer::from_duration(POLL), |_, _, state| {
             let now = modified();

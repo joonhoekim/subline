@@ -1,4 +1,8 @@
-use std::{fs::File, io::BufWriter, path::Path};
+use std::{
+    fs::File,
+    io::BufWriter,
+    path::{Path, PathBuf},
+};
 
 use smithay::{
     backend::{
@@ -17,7 +21,61 @@ use smithay::{
 
 use crate::{render::CLEAR, state::Subline};
 
+fn screenshot_path() -> PathBuf {
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let pictures = std::process::Command::new("xdg-user-dir")
+        .arg("PICTURES")
+        .output()
+        .ok()
+        .map(|o| PathBuf::from(String::from_utf8_lossy(&o.stdout).trim()))
+        .filter(|p| p.is_absolute() && *p != home)
+        .unwrap_or_else(|| home.join("Pictures"));
+    let stamp = crate::time::stamp();
+    pictures.join("Screenshots").join(format!("Screenshot from {stamp}.png"))
+}
+
 impl Subline {
+    pub fn screenshot_soon(&mut self) {
+        self.cc.screenshot = true;
+        self.request_redraw();
+    }
+
+    /// A screenshot asked for from the control center is taken once the panel is closed.
+    pub fn screenshot_tick(&mut self) {
+        if self.cc.screenshot && self.shell.panel.kind.is_none() {
+            self.cc.screenshot = false;
+            let path = screenshot_path();
+            if self.rotation.can_animate {
+                // On the device windows are GPU buffers: the backend reads the next frame back.
+                self.screenshot_request = Some(path);
+            } else {
+                let result = self.screenshot_to(&path);
+                self.screenshot_done(path, result);
+            }
+            self.request_redraw();
+        }
+    }
+
+    fn screenshot_to(&mut self, path: &Path) -> Result<(), String> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        self.screenshot(path, None)
+    }
+
+    pub fn screenshot_done(&mut self, path: PathBuf, result: Result<(), String>) {
+        match result {
+            Ok(()) => {
+                let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                self.notes_post("스크린샷", "스크린샷을 저장했어요", &name, Some(path.to_string_lossy().into_owned()));
+            }
+            Err(err) => {
+                tracing::warn!(%err, "screenshot");
+                self.notes_post("스크린샷", "스크린샷을 저장하지 못했어요", &err, None);
+            }
+        }
+    }
+
     /// Renders on the CPU from the clients' shm buffers, so it works the same under every backend.
     /// The main display, or the one named.
     pub fn screenshot(&mut self, path: &Path, name: Option<&str>) -> Result<(), String> {

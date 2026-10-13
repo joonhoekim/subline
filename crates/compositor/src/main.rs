@@ -1,3 +1,4 @@
+mod accent;
 mod action;
 mod bake;
 mod bsp;
@@ -121,7 +122,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     state.settings_watch(&handle);
     state.outputs_watch(&handle);
     if !greeter {
-        state.highlight.tell = true;
+        state.accent.tell = true;
         state.accent_tell();
     }
 

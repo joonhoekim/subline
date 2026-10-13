@@ -1,10 +1,7 @@
 //! Control center: GNOME-style quick settings dropping from the top right; the power button
 //! turns it into the power menu.
 
-use std::{
-    path::PathBuf,
-    time::Instant,
-};
+use std::time::Instant;
 
 use smithay::{
     backend::renderer::{ImportAll, ImportMem, Renderer},
@@ -82,7 +79,7 @@ pub struct ControlCenter {
     /// The keyboard tile's menu: 0 closed, 1 open.
     expand: Slide,
     /// A screenshot waits for the panel to be out of the picture.
-    screenshot: bool,
+    pub screenshot: bool,
 }
 
 struct Layout {
@@ -95,19 +92,6 @@ struct Layout {
     sub: Option<(Rectangle<i32, Logical>, f64)>,
 }
 
-fn screenshot_path() -> PathBuf {
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-    let pictures = std::process::Command::new("xdg-user-dir")
-        .arg("PICTURES")
-        .output()
-        .ok()
-        .map(|o| PathBuf::from(String::from_utf8_lossy(&o.stdout).trim()))
-        .filter(|p| p.is_absolute() && *p != home)
-        .unwrap_or_else(|| home.join("Pictures"));
-    let stamp = crate::time::stamp();
-    pictures.join("Screenshots").join(format!("Screenshot from {stamp}.png"))
-}
-
 impl Subline {
     pub fn cc_start(&mut self) {
         self.cc.link = Some(crate::system::start(&self.loop_handle));
@@ -118,11 +102,6 @@ impl Subline {
             self.cc.system = system;
             self.request_redraw();
         }
-    }
-
-    pub fn screenshot_soon(&mut self) {
-        self.cc.screenshot = true;
-        self.request_redraw();
     }
 
     pub fn cc_command(&self, command: SystemCommand) {
@@ -157,38 +136,7 @@ impl Subline {
             self.cc.expand = Slide::at(0.0);
         }
         self.cc.expand.settled(self.frame, crate::motion::SETTLED);
-        if self.cc.screenshot && self.shell.panel.kind.is_none() {
-            self.cc.screenshot = false;
-            let path = screenshot_path();
-            if self.rotation.can_animate {
-                // On the device windows are GPU buffers: the backend reads the next frame back.
-                self.screenshot_request = Some(path);
-            } else {
-                let result = self.screenshot_to(&path);
-                self.screenshot_done(path, result);
-            }
-            self.request_redraw();
-        }
-    }
-
-    fn screenshot_to(&mut self, path: &std::path::Path) -> Result<(), String> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        }
-        self.screenshot(path, None)
-    }
-
-    pub fn screenshot_done(&mut self, path: PathBuf, result: Result<(), String>) {
-        match result {
-            Ok(()) => {
-                let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                self.notes_post("스크린샷", "스크린샷을 저장했어요", &name, Some(path.to_string_lossy().into_owned()));
-            }
-            Err(err) => {
-                tracing::warn!(%err, "screenshot");
-                self.notes_post("스크린샷", "스크린샷을 저장하지 못했어요", &err, None);
-            }
-        }
+        self.screenshot_tick();
     }
 
     fn cc_battery_text(&self) -> String {
@@ -457,20 +405,6 @@ impl Subline {
         }
         self.request_redraw();
         true
-    }
-
-    pub fn open_settings(&mut self) {
-        let installed = std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("subline-settings").is_file()));
-        if installed {
-            self.launch("subline-settings", None);
-            return;
-        }
-        let path = crate::settings::path();
-        if !path.exists() {
-            let _ = path.parent().map(std::fs::create_dir_all);
-            let _ = std::fs::write(&path, "version = 1\n# subline config schema 으로 모든 설정을 볼 수 있다.\n");
-        }
-        self.launch(&format!("xdg-open '{}'", path.display()), None);
     }
 
     pub fn cc_elements<R>(&mut self, renderer: &mut R, scale: f64, panel: Rectangle<i32, Logical>) -> Vec<ShellElement<R>>

@@ -377,8 +377,6 @@ impl Subline {
         std::mem::swap(&mut self.cells, &mut desk.cells);
         std::mem::swap(&mut self.grid_cells, &mut desk.grid_cells);
         std::mem::swap(&mut self.highlight, &mut desk.highlight);
-        std::mem::swap(&mut self.highlight.told, &mut desk.highlight.told);
-        std::mem::swap(&mut self.highlight.tell, &mut desk.highlight.tell);
         std::mem::swap(&mut self.tiles, &mut desk.tiles);
         std::mem::swap(&mut self.dock, &mut desk.dock);
         std::mem::swap(&mut self.strip, &mut desk.strip);
