@@ -206,11 +206,11 @@ impl Subline {
     pub fn osk_aim(&mut self) {
         // An app's text input is behind the overview and home: the keyboard waits for the
         // ribbon. A shell field there types with it.
-        let screen = self.osk_screen();
-        let on_ribbon = screen.is_some_and(|i| self.view_of_screen(i) == subline_ipc::View::Ribbon);
+        let display = self.osk_display();
+        let on_ribbon = display.is_some_and(|i| self.view_of_display(i) == subline_ipc::View::Ribbon);
         let typing = self.field.is_some() || (on_ribbon && self.text_inputs.active().is_some());
-        let wanted = screen.is_some() && self.settings.flag("shell.osk") && ((typing && !self.osk.dismissed && self.osk_auto()) || self.osk.manual);
-        if wanted && let Some(i) = screen {
+        let wanted = display.is_some() && self.settings.flag("shell.osk") && ((typing && !self.osk.dismissed && self.osk_auto()) || self.osk.manual);
+        if wanted && let Some(i) = display {
             let output = self.displays.list[i].output.clone();
             if self.displays.osk.as_ref() != Some(&output) && self.osk.is_up() {
                 self.osk.slide = Slide::at(0.0);

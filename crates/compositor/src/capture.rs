@@ -223,7 +223,7 @@ impl Subline {
     pub fn capture(&mut self, capture: Capture) {
         let output = match &capture.source {
             Source::Output(output) => Some(output.clone()),
-            Source::Window(window) => self.display_showing(window).or_else(|| self.primary_output().cloned()),
+            Source::Window(window) => self.display_showing(window).or_else(|| self.main_output().cloned()),
         };
         self.captures.pending.push(capture);
         if let Some(output) = output {

@@ -445,7 +445,7 @@ impl Subline {
     }
 
     fn output_position<E: AbsolutePositionEvent<I>, I: InputBackend>(&self, event: &E) -> Option<Point<f64, Logical>> {
-        let output = self.primary_output()?;
+        let output = self.main_output()?;
         let geo = self.space.output_geometry(output)?;
         Some(event.position_transformed(geo.size) + geo.loc.to_f64())
     }
@@ -491,7 +491,7 @@ impl Subline {
     }
 
     fn normalized<E: AbsolutePositionEvent<I>, I: InputBackend>(&self, event: &E) -> (f64, f64) {
-        let mode = self.primary_output().and_then(|o| o.current_mode());
+        let mode = self.main_output().and_then(|o| o.current_mode());
         match mode {
             Some(mode) if self.caps.nested => (event.x() / mode.size.w as f64, event.y() / mode.size.h as f64),
             _ => (event.x_transformed(1), event.y_transformed(1)),

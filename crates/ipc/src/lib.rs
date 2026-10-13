@@ -17,7 +17,8 @@ pub enum Request {
     State,
     Bindings,
     Action(Action),
-    /// Goes to workspace `n`, counted from 1, as `workspace:<n>` bound to a key does.
+    /// Goes to workspace `n`, counted from 1, as `workspace:<n>` bound to a key does. In grid
+    /// mode, to cell `n`.
     Workspace(usize),
     /// Shows grid `n`, counted from 1, on the focused display, as `grid:<n>` does.
     Grid(usize),
@@ -107,6 +108,7 @@ pub struct OutputInfo {
     pub serial: String,
     /// The panel the touchscreen lies on.
     pub builtin: bool,
+    /// The main display.
     pub primary: bool,
     /// The mode in pixels and its refresh in mHz.
     pub mode: [i32; 2],
@@ -269,6 +271,7 @@ pub enum ColumnWidth {
 pub struct ShellState {
     /// In grid mode the cells, row by row.
     pub workspaces: Vec<Workspace>,
+    /// In grid mode, the current cell.
     pub active_workspace: usize,
     /// Rows and columns, in grid mode.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -339,6 +342,7 @@ pub struct GridState {
     pub display: Option<String>,
     /// Its display shows it.
     pub shown: bool,
+    /// Its current workspace, or in grid mode its current cell.
     pub active_workspace: usize,
     /// Its windows' ids, cell by cell.
     pub windows: Vec<u64>,
@@ -376,6 +380,7 @@ pub enum View {
     Overview,
 }
 
+/// A workspace of the ribbon, or in grid mode a cell.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Workspace {
     pub columns: Vec<Column>,
@@ -406,6 +411,7 @@ pub struct Window {
 pub enum Event {
     WindowOpened { window: Window },
     WindowClosed { id: u64 },
+    /// `workspace` is the cell in grid mode.
     FocusChanged { workspace: usize, window: Option<u64> },
     SwipeEnded { axis: SwipeAxis, committed: bool },
     EdgeEnded { edge: EdgeKind, outcome: EdgeOutcome },

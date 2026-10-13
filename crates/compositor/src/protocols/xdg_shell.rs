@@ -84,7 +84,7 @@ impl Subline {
         let Some(window_geo) = self.space.element_geometry(&window) else {
             return;
         };
-        let Some(output) = self.output_of(&window).or_else(|| self.primary_output().cloned()) else {
+        let Some(output) = self.output_of(&window).or_else(|| self.main_output().cloned()) else {
             return;
         };
         let Some(mut target) = self.space.output_geometry(&output) else { return };

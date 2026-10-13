@@ -35,7 +35,7 @@ impl Subline {
             broken.push(format!("grid {} at hand of {grids}", self.grid_at_hand()));
             return broken;
         }
-        let shown: Vec<usize> = (0..list.len()).map(|i| self.grid_of_screen(i)).collect();
+        let shown: Vec<usize> = (0..list.len()).map(|i| self.grid_of_display(i)).collect();
         for (i, &g) in shown.iter().enumerate() {
             if g >= grids {
                 broken.push(format!("display {i} shows grid {g} of {grids}"));

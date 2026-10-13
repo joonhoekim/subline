@@ -82,7 +82,7 @@ pub struct Desk {
 }
 
 /// What a monitor is known by when it comes back: its EDID.
-pub fn screen_key(output: &Output) -> String {
+pub fn display_key(output: &Output) -> String {
     let p = output.physical_properties();
     format!("{}|{}|{}", p.make, p.model, p.serial_number)
 }
@@ -205,12 +205,12 @@ fn clamp_to(rects: &[Rectangle<i32, Logical>], p: Point<f64, Logical>) -> Option
 }
 
 impl Subline {
-    pub fn primary_output(&self) -> Option<&Output> {
+    pub fn main_output(&self) -> Option<&Output> {
         self.displays.list.first().map(|s| &s.output)
     }
 
-    pub fn is_primary(&self, output: &Output) -> bool {
-        self.primary_output() == Some(output)
+    pub fn is_main(&self, output: &Output) -> bool {
+        self.main_output() == Some(output)
     }
 
     /// The display whose shell is at hand.
@@ -236,8 +236,8 @@ impl Subline {
     }
 
     /// The main display's view: the login screen's, and what sizes are measured in.
-    pub fn main_view(&self) -> Option<Rectangle<i32, Logical>> {
-        self.space.output_geometry(self.primary_output()?)
+    pub fn main_viewport(&self) -> Option<Rectangle<i32, Logical>> {
+        self.space.output_geometry(self.main_output()?)
     }
 
     /// The display the keyboard is on, which banners and the volume come up on.
@@ -250,12 +250,12 @@ impl Subline {
     /// the first that is not built in; without either, the main display. None when its display
     /// is connected but not shown with a place of its own (off, or mirroring): the touches go
     /// nowhere.
-    pub fn touch_screen_of(&self, device: &smithay::reexports::input::Device) -> Option<usize> {
+    pub fn touch_display_of(&self, device: &smithay::reexports::input::Device) -> Option<usize> {
         if self.displays.list.is_empty() {
             return None;
         }
         let wanted = self.settings.touch_output.as_str();
-        let named = (!wanted.is_empty()).then(|| self.displays.list.iter().position(|s| s.output.name() == wanted || screen_key(&s.output).contains(wanted))).flatten();
+        let named = (!wanted.is_empty()).then(|| self.displays.list.iter().position(|s| s.output.name() == wanted || display_key(&s.output).contains(wanted))).flatten();
         let builtin = self.displays.list.iter().position(|s| s.builtin);
         let external = self.displays.list.iter().position(|s| !s.builtin);
         // Safety: libinput's udev context is the one the device came from.
@@ -271,27 +271,27 @@ impl Subline {
 
     /// Displays a touchscreen lies on. Without libinput (nested, headless) touch comes from the
     /// window or a trace, and lands on the main display.
-    pub fn touch_screens(&self) -> Vec<usize> {
+    pub fn touch_displays(&self) -> Vec<usize> {
         if !self.caps.libinput {
             return if self.displays.list.is_empty() { Vec::new() } else { vec![0] };
         }
-        let mut screens: Vec<usize> = self
+        let mut displays: Vec<usize> = self
             .input_devices
             .iter()
             .filter(|d| d.has_capability(smithay::reexports::input::DeviceCapability::Touch))
-            .filter_map(|d| self.touch_screen_of(d))
+            .filter_map(|d| self.touch_display_of(d))
             .collect();
-        screens.sort_unstable();
-        screens.dedup();
-        screens
+        displays.sort_unstable();
+        displays.dedup();
+        displays
     }
 
     pub fn on_touch_display(&self) -> bool {
-        self.current_index().is_some_and(|i| self.touch_screens().contains(&i))
+        self.current_index().is_some_and(|i| self.touch_displays().contains(&i))
     }
 
     /// The view of display `i`'s shell.
-    pub fn view_of_screen(&self, i: usize) -> View {
+    pub fn view_of_display(&self, i: usize) -> View {
         self.displays.list[i].desk.shell.view
     }
 
@@ -299,8 +299,8 @@ impl Subline {
     /// typed into (a shell field is the keyboard's display's). Called up by hand, it is on the
     /// keyboard's display if that is a touch display, else the first one; with no touch display
     /// at all, the keyboard's display.
-    pub fn osk_screen(&self) -> Option<usize> {
-        let touch = self.touch_screens();
+    pub fn osk_display(&self) -> Option<usize> {
+        let touch = self.touch_displays();
         let keyboard = self.keyboard_index();
         let typed = match self.field.is_some() {
             true => keyboard,
@@ -309,7 +309,7 @@ impl Subline {
                 .focus()
                 .and_then(|s| self.window_for_surface(s))
                 .and_then(|w| self.grid_of_window(&w))
-                .and_then(|g| self.screen_of_grid(g)),
+                .and_then(|g| self.display_of_grid(g)),
         };
         if let Some(i) = typed.filter(|i| touch.contains(i)) {
             return Some(i);
@@ -336,11 +336,11 @@ impl Subline {
         self.current_index().is_some() && self.current_index() == self.osk_shown()
     }
 
-    pub fn grid_of_screen(&self, i: usize) -> usize {
+    pub fn grid_of_display(&self, i: usize) -> usize {
         self.displays.list[i].grid
     }
 
-    pub fn screen_of_grid(&self, grid: usize) -> Option<usize> {
+    pub fn display_of_grid(&self, grid: usize) -> Option<usize> {
         self.displays.list.iter().position(|s| s.grid == grid)
     }
 
@@ -377,7 +377,7 @@ impl Subline {
     }
 
     /// Runs `f` with display `i`'s shell at hand, then puts the one that was back.
-    pub fn with_screen<T>(&mut self, i: usize, f: impl FnOnce(&mut Self) -> T) -> T {
+    pub fn with_display_at<T>(&mut self, i: usize, f: impl FnOnce(&mut Self) -> T) -> T {
         let back = self.current_index().map(|c| self.displays.list[c].output.clone());
         self.switch_to(i);
         let out = f(self);
@@ -391,11 +391,11 @@ impl Subline {
     /// when it has no place of its own (gone, or a mirror).
     pub fn with_display<T>(&mut self, output: &Output, f: impl FnOnce(&mut Self) -> T) -> Option<T> {
         let i = self.displays.index(output)?;
-        Some(self.with_screen(i, f))
+        Some(self.with_display_at(i, f))
     }
 
     /// Whether any display's shell still moves.
-    pub fn desks_animating(&self) -> bool {
+    pub fn displays_animating(&self) -> bool {
         (0..self.displays.list.len()).any(|i| self.display_animating(i))
     }
 
@@ -406,7 +406,7 @@ impl Subline {
     }
 
     /// Moves every display's shell along to `now`; whether any display's ribbon was moving.
-    pub fn desks_tick(&mut self, now: std::time::Instant) -> bool {
+    pub fn displays_tick(&mut self, now: std::time::Instant) -> bool {
         let mut moving = false;
         for i in 0..self.displays.list.len() {
             if let Some(here) = self.here(i) {
@@ -428,7 +428,7 @@ impl Subline {
     }
 
     /// Display `i`'s panel.
-    pub fn panel_of_screen(&self, i: usize) -> &crate::panel::Panel {
+    pub fn panel_of_display(&self, i: usize) -> &crate::panel::Panel {
         &self.displays.list[i].desk.shell.panel
     }
 
@@ -442,7 +442,7 @@ impl Subline {
     }
 
     /// Display `i`'s grids, by number.
-    pub fn grids_of_screen(&self, i: usize) -> Vec<usize> {
+    pub fn grids_of_display(&self, i: usize) -> Vec<usize> {
         (0..self.grids.len()).filter(|&g| self.owner_of_grid(g) == Some(i)).collect()
     }
 
@@ -471,7 +471,7 @@ impl Subline {
 
     /// A number no grid has and no display stands on, the lowest first.
     fn grid_unused(&mut self) -> usize {
-        match (0..self.grids.len()).find(|&g| !self.grid_exists(g) && self.screen_of_grid(g).is_none()) {
+        match (0..self.grids.len()).find(|&g| !self.grid_exists(g) && self.display_of_grid(g).is_none()) {
             Some(g) => g,
             None => self.grids.push(self.blank_layout(self.grids.len())),
         }
@@ -481,7 +481,7 @@ impl Subline {
     /// Whether grid `grid` is there, made on display `i` if it can be.
     fn grid_or_make(&mut self, grid: usize, i: usize) -> bool {
         if !self.grid_exists(grid) {
-            if grid >= MAX_GRIDS || self.screen_of_grid(grid).is_some() {
+            if grid >= MAX_GRIDS || self.display_of_grid(grid).is_some() {
                 return false;
             }
             self.make_grid(grid, i);
@@ -491,7 +491,7 @@ impl Subline {
 
     fn make_grid(&mut self, grid: usize, i: usize) {
         let output = self.displays.list[i].output.clone();
-        self.grids.make(grid, self.blank_layout(grid), screen_key(&output), Some(output));
+        self.grids.make(grid, self.blank_layout(grid), display_key(&output), Some(output));
         tracing::debug!(grid, display = i, "grid made");
     }
 
@@ -501,7 +501,7 @@ impl Subline {
         for grid in 0..self.grids.len() {
             let unused = self.grid_exists(grid)
                 && self.grids.get(grid).windows().next().is_none()
-                && self.screen_of_grid(grid).is_none()
+                && self.display_of_grid(grid).is_none()
                 && !self.session_awaits(grid);
             if unused {
                 tracing::debug!(grid, "grid dropped");
@@ -520,21 +520,21 @@ impl Subline {
         for g in 0..self.grids.len() {
             let Some(home) = self.grids.home(g).map(str::to_owned) else { continue };
             let current = self.owner_of_grid(g);
-            let at_home = |i: &usize| screen_key(&self.displays.list[*i].output) == home;
+            let at_home = |i: &usize| display_key(&self.displays.list[*i].output) == home;
             let owner = current.filter(at_home).or_else(|| (0..self.displays.list.len()).find(at_home)).or(current).or(fallback);
             self.grids.set_owner(g, owner.map(|i| self.displays.list[i].output.clone()));
         }
         let mut shows = Vec::new();
         for i in 0..self.displays.list.len() {
-            let shown = self.grid_of_screen(i);
+            let shown = self.grid_of_display(i);
             let wanted = want.iter().find(|(d, g)| *d == i && self.owner_of_grid(*g) == Some(i)).map(|(_, g)| *g);
             let change = match wanted {
                 Some(g) => (g != shown).then_some(Some(g)),
                 None if self.grid_exists(shown) && self.owner_of_grid(shown) == Some(i) => None,
                 None => {
-                    let key = screen_key(&self.displays.list[i].output);
+                    let key = display_key(&self.displays.list[i].output);
                     let last = self.grids.remembered(&key);
-                    let own = self.grids_of_screen(i);
+                    let own = self.grids_of_display(i);
                     Some(last.filter(|g| own.contains(g)).or(own.first().copied()))
                 }
             };
@@ -545,16 +545,16 @@ impl Subline {
         // Each display that changes steps off first, so none takes a grid another still shows.
         for &(i, _) in &shows {
             let park = self.grid_unused();
-            self.with_screen(i, |s| s.take_grid(park));
+            self.with_display_at(i, |s| s.take_grid(park));
         }
         for (i, grid) in shows {
             let grid = grid.unwrap_or_else(|| {
-                let parked = (0..self.grids.len()).find(|&g| !self.grid_exists(g) && self.screen_of_grid(g).is_none_or(|s| s == i));
+                let parked = (0..self.grids.len()).find(|&g| !self.grid_exists(g) && self.display_of_grid(g).is_none_or(|s| s == i));
                 let g = parked.unwrap_or_else(|| self.grid_unused());
                 self.make_grid(g, i);
                 g
             });
-            self.with_screen(i, |s| s.take_grid(grid));
+            self.with_display_at(i, |s| s.take_grid(grid));
         }
         self.grids_prune();
         self.relayout();
@@ -564,7 +564,7 @@ impl Subline {
     /// A display that came: the built-in panel goes first, the rest to the right in the order
     /// they came. It takes back its grids and shows the one it showed; a display new to the
     /// grids shows a new one, the lowest number free (the first display grid 1).
-    pub fn add_screen(&mut self, output: Output, builtin: bool, global: Option<GlobalId>) {
+    pub fn add_display(&mut self, output: Output, builtin: bool, global: Option<GlobalId>) {
         let slot = (0..).find(|n| !self.displays.list.iter().any(|s| s.slot == *n)).unwrap();
         self.space.map_output(&output, (slot * VIEW_STRIDE, 0));
         let (grid, desk) = match self.displays.list.is_empty() {
@@ -576,16 +576,16 @@ impl Subline {
             false => (self.grid_unused(), Box::default()),
         };
         tracing::info!(name = output.name(), builtin, slot, "display added");
-        let screen = Display { output, builtin, slot, global, place: None, grid, desk };
+        let display = Display { output, builtin, slot, global, place: None, grid, desk };
         let i = if builtin {
-            self.displays.list.insert(0, screen);
+            self.displays.list.insert(0, display);
             0
         } else {
-            self.displays.list.push(screen);
+            self.displays.list.push(display);
             self.displays.list.len() - 1
         };
         self.grids_settle(&[]);
-        self.with_screen(i, |s| s.shell_changed());
+        self.with_display_at(i, |s| s.shell_changed());
         self.relayout();
         self.verify_invariants();
     }
@@ -595,7 +595,7 @@ impl Subline {
     /// it, the grid it showed stays in sight on the display taking it, and the keyboard goes
     /// along. A pointer that was on it comes back to the nearest
     /// place that is still shown, and the keyboard to the panel.
-    pub fn remove_screen(&mut self, output: &Output, turned_off: bool) {
+    pub fn remove_display(&mut self, output: &Output, turned_off: bool) {
         let Some(i) = self.displays.index(output) else { return };
         let focused = turned_off && self.keyboard_index() == Some(i);
         if self.current_index() == Some(i) && self.displays.list.len() > 1 {
@@ -604,20 +604,20 @@ impl Subline {
             self.displays.keyboard = Some(self.displays.list[to].output.clone());
         }
         let pointer = self.pointer_global();
-        let grid = self.grid_of_screen(i);
-        let screen = self.displays.list.remove(i);
+        let grid = self.grid_of_display(i);
+        let display = self.displays.list.remove(i);
         if self.displays.list.is_empty() {
             self.displays.unplugged_grid = grid;
             self.displays.at = None;
-            self.displays.spare = screen.desk;
+            self.displays.spare = display.desk;
         }
-        self.grids.remember(screen_key(output), grid);
+        self.grids.remember(display_key(output), grid);
         self.space.unmap_output(output);
         tracing::info!(name = output.name(), grid, "display removed");
         self.grids_settle(&[]);
         if focused && let Some(to) = self.owner_of_grid(grid) {
-            let key = screen_key(&self.displays.list[to].output);
-            let shown = self.grid_of_screen(to);
+            let key = display_key(&self.displays.list[to].output);
+            let shown = self.grid_of_display(to);
             self.grids.remember(key, shown);
             self.grids_settle(&[(to, grid)]);
             self.focus_display(to);
@@ -626,7 +626,7 @@ impl Subline {
             self.pointer_warp(pointer);
         }
         // Clients binding it just now must not find it gone: hidden first, removed later.
-        if let Some(global) = screen.global {
+        if let Some(global) = display.global {
             self.display_handle.disable_global::<Subline>(global.clone());
             let _ = self.loop_handle.insert_source(Timer::from_duration(Duration::from_secs(10)), move |_, _, state| {
                 state.display_handle.remove_global::<Subline>(global.clone());
@@ -659,7 +659,7 @@ impl Subline {
     pub fn remove_output(&mut self, output: &Output, turned_off: bool) {
         self.layers_close(output);
         if self.remove_mirror(output).is_none() {
-            self.remove_screen(output, turned_off);
+            self.remove_display(output, turned_off);
         }
         self.captures_drop_gone();
         self.image_capture_drop_gone();
@@ -668,7 +668,7 @@ impl Subline {
     /// Each mirror shows its source at the source's scale; one whose source went shows the main
     /// display.
     pub fn mirrors_follow(&mut self) {
-        let main = self.primary_output().cloned();
+        let main = self.main_output().cloned();
         for m in &mut self.displays.mirrors {
             if !self.displays.list.iter().any(|s| s.output == m.source)
                 && let Some(main) = &main
@@ -733,7 +733,7 @@ impl Subline {
 
     /// The number a new grid gets, while there are fewer than nine.
     pub fn next_grid(&self) -> Option<usize> {
-        (0..MAX_GRIDS).find(|&g| !self.grid_exists(g) && self.screen_of_grid(g).is_none())
+        (0..MAX_GRIDS).find(|&g| !self.grid_exists(g) && self.display_of_grid(g).is_none())
     }
 
     /// Grid `grid` belongs to display `i` from now on and shows there; the display it leaves
@@ -744,7 +744,7 @@ impl Subline {
         }
         tracing::debug!(grid, display = i, "grid given");
         let output = self.displays.list[i].output.clone();
-        self.grids.rehome(grid, screen_key(&output), Some(output));
+        self.grids.rehome(grid, display_key(&output), Some(output));
         self.grids_settle(&[(i, grid)]);
     }
 
@@ -759,7 +759,7 @@ impl Subline {
         if self.grid_of_window(&window) != Some(grid) {
             return;
         }
-        if let Some(i) = self.screen_of_grid(grid) {
+        if let Some(i) = self.display_of_grid(grid) {
             self.focus_display(i);
             self.layout_mut().focus_window(&window);
             self.home_gives_way();
@@ -790,8 +790,8 @@ impl Subline {
     /// Grid `grid` got a window: the display showing it, if any, leaves the home of an empty
     /// cell it showed.
     pub fn grid_shown_changed(&mut self, grid: usize) {
-        let Some(i) = self.screen_of_grid(grid) else { return };
-        self.with_screen(i, |s| s.home_gives_way());
+        let Some(i) = self.display_of_grid(grid) else { return };
+        self.with_display_at(i, |s| s.home_gives_way());
     }
 
     /// The display at hand shows `grid` from now on, as it is.
@@ -808,8 +808,8 @@ impl Subline {
 
     /// The focused window to the grid of the display `dx`, `dy` from this one.
     pub fn send_to_display(&mut self, dx: i32, dy: i32) {
-        if let Some(i) = self.screen_towards(dx, dy) {
-            self.send_to_grid(self.grid_of_screen(i));
+        if let Some(i) = self.display_towards(dx, dy) {
+            self.send_to_grid(self.grid_of_display(i));
         }
     }
 
@@ -830,7 +830,7 @@ impl Subline {
 
     /// The display `dx`, `dy` from the one at hand: of those whose middle lies that way, the
     /// nearest, straight ahead before aside.
-    pub fn screen_towards(&self, dx: i32, dy: i32) -> Option<usize> {
+    pub fn display_towards(&self, dx: i32, dy: i32) -> Option<usize> {
         let current = self.current_index()?;
         let middle = |r: Rectangle<i32, Logical>| (r.loc.x as f64 + r.size.w as f64 / 2.0, r.loc.y as f64 + r.size.h as f64 / 2.0);
         let (x0, y0) = middle(self.arranged(current)?);
@@ -854,16 +854,16 @@ impl Subline {
 
     /// Places each display where it wants to be, or right of the others, then settles them side
     /// by side without overlap (the main one holding still), and tells clients where each lies.
-    pub fn arrange_screens(&mut self) {
+    pub fn arrange_displays(&mut self) {
         use subline_config::displays::arrange::{Rect, settle};
         let mut wanted = Vec::new();
         let mut shown = Vec::new();
-        for screen in &self.displays.list {
-            let Some(size) = self.space.output_geometry(&screen.output).map(|g| g.size) else { continue };
+        for display in &self.displays.list {
+            let Some(size) = self.space.output_geometry(&display.output).map(|g| g.size) else { continue };
             let right = wanted.iter().map(|r: &Rect| r.x + r.w).max().unwrap_or(0);
-            let at = screen.place.unwrap_or(Point::from((right, 0)));
+            let at = display.place.unwrap_or(Point::from((right, 0)));
             wanted.push(Rect::new(at.x, at.y, size.w, size.h));
-            shown.push(screen.output.clone());
+            shown.push(display.output.clone());
         }
         for (output, r) in shown.iter().zip(settle(&wanted)) {
             let at = Point::from((r.x, r.y));
@@ -874,7 +874,7 @@ impl Subline {
     }
 
     /// Each display's place in the arrangement and its view in the space.
-    fn screen_rects(&self) -> Vec<(Rectangle<i32, Logical>, Rectangle<i32, Logical>)> {
+    fn display_rects(&self) -> Vec<(Rectangle<i32, Logical>, Rectangle<i32, Logical>)> {
         self.displays
             .list
             .iter()
@@ -887,12 +887,12 @@ impl Subline {
 
     /// Where a point of the space lies in the arrangement, if a display shows it.
     pub fn global_of(&self, pos: Point<f64, Logical>) -> Option<Point<f64, Logical>> {
-        self.screen_rects().into_iter().find(|(_, view)| view.to_f64().contains(pos)).map(|(at, view)| pos - view.loc.to_f64() + at.loc.to_f64())
+        self.display_rects().into_iter().find(|(_, view)| view.to_f64().contains(pos)).map(|(at, view)| pos - view.loc.to_f64() + at.loc.to_f64())
     }
 
     /// The point of the space shown at a point of the arrangement, or at the nearest shown one.
     pub fn scene_of(&self, global: Point<f64, Logical>) -> Option<Point<f64, Logical>> {
-        let rects = self.screen_rects();
+        let rects = self.display_rects();
         let global = clamp_to(&rects.iter().map(|(at, _)| *at).collect::<Vec<_>>(), global)?;
         let (at, view) = rects.iter().find(|(at, _)| at.to_f64().contains(global))?;
         Some(global - at.loc.to_f64() + view.loc.to_f64())
@@ -960,7 +960,7 @@ impl Subline {
         let current = self.current_index();
         (0..self.displays.list.len())
             .map(|i| {
-                let grid = self.grid_of_screen(i);
+                let grid = self.grid_of_display(i);
                 subline_ipc::DisplayGrid {
                     output: self.displays.list[i].output.name(),
                     grid,
@@ -979,7 +979,7 @@ impl Subline {
                 subline_ipc::GridState {
                     number: g + 1,
                     display: self.owner_of_grid(g).map(|i| self.displays.list[i].output.name()),
-                    shown: self.screen_of_grid(g).is_some(),
+                    shown: self.display_of_grid(g).is_some(),
                     active_workspace: layout.active_workspace(),
                     windows: layout.windows().map(crate::state::window_id).collect(),
                     size: layout.grid().map(|(rows, columns)| [rows, columns]),

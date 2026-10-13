@@ -108,7 +108,7 @@ impl Subline {
         // A touch acts on the display it lands on: its grid, its shell.
         if matches!(event, TouchEvent::Down { .. }) {
             let device = self.touch_device.take();
-            let touched = device.and_then(|d| self.touch_screen_of(&d)).or_else(|| self.touch_screens().first().copied());
+            let touched = device.and_then(|d| self.touch_display_of(&d)).or_else(|| self.touch_displays().first().copied());
             if let Some(i) = touched {
                 self.focus_display(i);
             }
@@ -480,7 +480,7 @@ impl Subline {
     pub fn tick_motion(&mut self) {
         let now = Instant::now();
         self.frame = now;
-        let moving = self.desks_tick(now);
+        let moving = self.displays_tick(now);
         let osk = self.osk.is_moving();
         self.surfaces_tick(now);
         if moving || osk {

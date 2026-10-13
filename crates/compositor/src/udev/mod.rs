@@ -203,7 +203,7 @@ fn touch_dropped(state: &mut Subline, event: &InputEvent<LibinputInputBackend>) 
     use smithay::backend::input::{Event, TouchEvent};
     match event {
         InputEvent::TouchDown { event } => {
-            let dropped = state.touch_screen_of(&event.device()).is_none();
+            let dropped = state.touch_display_of(&event.device()).is_none();
             if dropped {
                 state.touch_dropped.push(event.slot());
             }

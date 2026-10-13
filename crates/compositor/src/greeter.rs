@@ -203,7 +203,7 @@ impl Subline {
 
     /// A finger on display `here` while the login screen is up.
     pub fn greeter_touch(&mut self, here: &Here, t_us: u64, event: TouchEvent) {
-        let (Some(view), keys) = (self.main_view(), self.greeter_keys()) else { return };
+        let (Some(view), keys) = (self.main_viewport(), self.greeter_keys()) else { return };
         self.parts(here, |p| {
             if let Some(greeter) = &mut p.greeter {
                 greeter.touch(&mut p.cx, view, keys, t_us, event);

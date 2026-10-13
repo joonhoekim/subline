@@ -202,7 +202,7 @@ impl Subline {
         }
         let held = self.panels().any(|p| p.notes.touch.as_ref().is_some_and(|t| t.banner));
         // Banners come up on the display with the keyboard.
-        let panel = self.keyboard_index().map_or(&self.desk().shell.panel, |k| self.panel_of_screen(k)).showing(PageId::Notifications);
+        let panel = self.keyboard_index().map_or(&self.desk().shell.panel, |k| self.panel_of_display(k)).showing(PageId::Notifications);
         if let Some(banner) = &mut self.notes.banner {
             if !held && (panel || banner.until.is_some_and(|u| u <= now)) && banner.reveal.is_open() {
                 banner.reveal.go(false, 0.0, now, omega);

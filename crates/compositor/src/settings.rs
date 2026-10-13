@@ -149,7 +149,7 @@ impl Subline {
             self.grids.get_mut(g).set_mode(mode);
         }
         for i in 0..self.displays.list.len() {
-            self.with_screen(i, |s| s.shell_changed());
+            self.with_display_at(i, |s| s.shell_changed());
         }
         self.accent_tell();
         self.shader_configure();

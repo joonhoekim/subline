@@ -171,9 +171,9 @@ impl Subline {
             frame: self.frame,
             main: display == 0,
             keyboard: keyboard.is_none_or(|k| k == display),
-            touch: self.touch_screens().contains(&display),
+            touch: self.touch_displays().contains(&display),
             osk: self.osk_shown() == Some(display),
-            grid: self.grid_of_screen(display),
+            grid: self.grid_of_display(display),
             output,
         })
     }
@@ -217,7 +217,7 @@ impl Subline {
         if self.current_index() == Some(here.display) {
             self.fx_do(fx);
         } else {
-            self.with_screen(here.display, |s| s.fx_do(fx));
+            self.with_display_at(here.display, |s| s.fx_do(fx));
         }
     }
 

@@ -21,7 +21,7 @@ use subline_config::{
 use subline_ipc::{ModeInfo, OutputChange, OutputInfo};
 
 use crate::{
-    displays::{is_builtin, screen_key},
+    displays::{is_builtin, display_key},
     state::{State, Subline},
     transform::{of_transform, rotation_of, to_transform},
 };
@@ -48,7 +48,7 @@ pub struct Head {
 }
 
 impl Head {
-    /// What it is known by when it comes back: as `displays::screen_key`.
+    /// What it is known by when it comes back: as `displays::display_key`.
     pub fn id(&self) -> String {
         format!("{}|{}|{}", self.make, self.model, self.serial)
     }
@@ -163,7 +163,7 @@ impl Subline {
         }
         tracing::info!(scale, "output scale");
         output.change_current_state(None, None, Some(smithay::output::Scale::Fractional(scale)), None);
-        let main = self.grid_of_screen(i);
+        let main = self.grid_of_display(i);
         for window in self.grids.get(main).windows().chain(&self.dialogs) {
             window.with_surfaces(|_, states| {
                 smithay::wayland::fractional_scale::with_fractional_scale(states, |f| f.set_preferred_scale(scale));
@@ -214,7 +214,7 @@ impl Subline {
         self.outputs.heads.iter().find(|h| h.name == name)
     }
 
-    fn screen_index(&self, name: &str) -> Option<usize> {
+    fn display_index(&self, name: &str) -> Option<usize> {
         self.displays.list.iter().position(|s| s.output.name() == name)
     }
 
@@ -226,7 +226,7 @@ impl Subline {
     /// An output shown: a screen of its own, or a mirror of one of the screens with its own
     /// scale put aside; a mirror whose source is not shown gets a place of its own.
     fn show(&mut self, output: Output, head: &Head, target: &Target) {
-        let source = target.mirror.as_ref().and_then(|name| self.screen_index(name)).map(|i| self.displays.list[i].output.clone());
+        let source = target.mirror.as_ref().and_then(|name| self.display_index(name)).map(|i| self.displays.list[i].output.clone());
         match source {
             Some(source) => {
                 output.change_current_state(None, None, Some(Scale::Fractional(target.scale)), None);
@@ -234,7 +234,7 @@ impl Subline {
             }
             None => {
                 let global = output.create_global::<Subline>(&self.display_handle);
-                self.add_screen(output, head.builtin, Some(global));
+                self.add_display(output, head.builtin, Some(global));
             }
         }
     }
@@ -246,7 +246,7 @@ impl Subline {
             .iter()
             .map(|h| {
                 let mirror = self.displays.mirrors.iter().find(|m| m.output.name() == h.name);
-                let target = match (self.screen_index(&h.name), mirror) {
+                let target = match (self.display_index(&h.name), mirror) {
                     (Some(i), _) => {
                         let s = &self.displays.list[i];
                         Target {
@@ -414,7 +414,7 @@ impl State {
                 }
                 continue;
             }
-            let Some(i) = self.screen_index(&head.name) else { continue };
+            let Some(i) = self.display_index(&head.name) else { continue };
             let output = self.displays.list[i].output.clone();
             self.displays.list[i].place = target.position;
             if (output.current_scale().fractional_scale() - target.scale).abs() > 1e-6 {
@@ -450,7 +450,7 @@ impl State {
         let placing = changes.iter().any(|c| c.position.is_some());
         if placing {
             for (h, t) in &mut targets {
-                if let Some(i) = self.screen_index(&h.name) {
+                if let Some(i) = self.display_index(&h.name) {
                     t.position = Some(self.displays.list[i].output.current_location());
                 }
             }
@@ -527,7 +527,7 @@ impl Subline {
             .map(|h| {
                 let id = h.id();
                 if let Some(m) = self.displays.mirrors.iter().find(|m| m.output.name() == h.name) {
-                    let source = self.head(&m.source.name()).map_or_else(|| screen_key(&m.source), Head::id);
+                    let source = self.head(&m.source.name()).map_or_else(|| display_key(&m.source), Head::id);
                     return conf::Display {
                         id,
                         enabled: true,
@@ -538,7 +538,7 @@ impl Subline {
                         mirror: Some(source),
                     };
                 }
-                match self.screen_index(&h.name) {
+                match self.display_index(&h.name) {
                     Some(i) => {
                         let o = &self.displays.list[i].output;
                         conf::Display {

@@ -157,7 +157,7 @@ impl Subline {
             Mode::Fixed(count) => w.min(count - 1),
             Mode::Dynamic => w,
         };
-        let main = self.primary_output().map(crate::displays::screen_key);
+        let main = self.main_output().map(crate::displays::display_key);
         for (g, grid) in saved.grids.iter().enumerate() {
             let home = grid.display.clone().filter(|d| !d.is_empty()).or_else(|| grid.display.as_ref().and(main.clone()));
             if let Some(home) = home {
@@ -225,7 +225,7 @@ impl Subline {
     fn session_displays(&mut self, saved: &[SavedDisplay], last: bool) {
         let mut want = Vec::new();
         for display in saved {
-            match self.displays.list.iter().position(|s| crate::displays::screen_key(&s.output) == display.edid) {
+            match self.displays.list.iter().position(|s| crate::displays::display_key(&s.output) == display.edid) {
                 Some(0) if !last => {}
                 Some(i) => want.push((i, display.grid)),
                 None => self.grids.remember_unless_known(&display.edid, display.grid),
@@ -341,7 +341,7 @@ impl Subline {
             saved.grids.pop();
         }
         saved.displays = (0..self.displays.list.len())
-            .map(|i| SavedDisplay { edid: crate::displays::screen_key(&self.displays.list[i].output), grid: self.grid_of_screen(i) })
+            .map(|i| SavedDisplay { edid: crate::displays::display_key(&self.displays.list[i].output), grid: self.grid_of_display(i) })
             .chain(self.grids.all_remembered().iter().map(|(edid, grid)| SavedDisplay { edid: edid.clone(), grid: *grid }))
             .collect();
         // While the last session is coming back, what is on screen is not yet the arrangement.

@@ -1037,7 +1037,7 @@ impl Subline {
     /// The dock at hand fades with the cells moving.
     pub fn dock_fade_tick(&mut self, now: Instant) {
         let omega = self.recognizer.config.spring_omega;
-        let Some(output) = self.current_output().or(self.primary_output()).cloned() else { return };
+        let Some(output) = self.current_output().or(self.main_output()).cloned() else { return };
         let Some(viewport) = self.space.output_geometry(&output) else { return };
         let (insets, px_per_mm, stamp, grid) = (self.insets(), self.px_per_mm(&output), self.layout_stamp(), self.grid_at_hand());
         let Subline { displays, grids, settings, drag, space, dialogs, frame, .. } = self;

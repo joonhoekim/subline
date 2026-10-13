@@ -289,13 +289,13 @@ impl Subline {
 
     /// The display at hand's viewport: the rectangle of the space it shows.
     pub fn viewport(&self) -> Option<Rectangle<i32, Logical>> {
-        let output = self.current_output().or(self.primary_output())?;
+        let output = self.current_output().or(self.main_output())?;
         self.space.output_geometry(output)
     }
 
     /// What the shell keeps of each side of the display at hand.
     pub fn insets(&self) -> Insets {
-        self.current_output().or(self.primary_output()).map_or(Insets { top: self.strip_reserve(), ..Default::default() }, |o| self.insets_of(o))
+        self.current_output().or(self.main_output()).map_or(Insets { top: self.strip_reserve(), ..Default::default() }, |o| self.insets_of(o))
     }
 
     /// What the shell keeps of each side of display `output`.
@@ -311,7 +311,7 @@ impl Subline {
 
     /// Logical pixels for `mm` on the display at hand.
     pub fn mm(&self, mm: f64) -> f64 {
-        let Some(output) = self.current_output().or(self.primary_output()) else { return 0.0 };
+        let Some(output) = self.current_output().or(self.main_output()) else { return 0.0 };
         mm * self.px_per_mm(output)
     }
 
@@ -336,7 +336,7 @@ impl Subline {
     }
 
     pub fn is_animating(&self) -> bool {
-        self.desks_animating() || self.surfaces_animating()
+        self.displays_animating() || self.surfaces_animating()
     }
 
     pub fn keyboard(&self) -> KeyboardHandle<Self> {
@@ -402,7 +402,7 @@ impl Subline {
     /// window of the display at hand.
     pub fn relayout(&mut self) {
         self.request_redraw();
-        self.arrange_screens();
+        self.arrange_displays();
         self.mirrors_follow();
         self.layers_arrange();
         self.lock_configure();
@@ -473,7 +473,7 @@ impl Subline {
         let Some(view) = self.viewport() else { return Some(Default::default()) };
         let insets = self.insets();
         let top = self.strip_reserve();
-        let keyboard_touch = commit && self.keyboard_index().is_some_and(|k| self.touch_screens().contains(&k));
+        let keyboard_touch = commit && self.keyboard_index().is_some_and(|k| self.touch_displays().contains(&k));
         if commit && self.on_touch_display() && (here || !keyboard_touch) {
             let (long, short) = self.current_output().map_or(subline_gesture::Config::default().screen_mm, crate::displays::size_mm);
             let (long, short) = (long.max(short), long.min(short));
@@ -662,8 +662,8 @@ impl Subline {
     pub fn remove_window_anywhere(&mut self, window: &Window) -> bool {
         let Some(grid) = self.grid_of_window(window) else { return false };
         self.grids.get_mut(grid).remove_window(window);
-        if let Some(i) = self.screen_of_grid(grid) {
-            self.with_screen(i, |s| s.shell_changed());
+        if let Some(i) = self.display_of_grid(grid) {
+            self.with_display_at(i, |s| s.shell_changed());
         }
         self.grids_prune();
         true

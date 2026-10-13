@@ -24,7 +24,7 @@ impl WlrLayerShellHandler for Subline {
     }
 
     fn new_layer_surface(&mut self, surface: WlrLayerSurface, output: Option<WlOutput>, _layer: Layer, namespace: String) {
-        let output = output.as_ref().and_then(Output::from_resource).or_else(|| self.current_output().or(self.primary_output()).cloned());
+        let output = output.as_ref().and_then(Output::from_resource).or_else(|| self.current_output().or(self.main_output()).cloned());
         let Some(output) = output else {
             surface.send_close();
             return;

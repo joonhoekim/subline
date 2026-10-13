@@ -947,7 +947,7 @@ impl Overview {
 /// The overview's geometry on the display at hand, for the shell's decisions and fingers.
 impl Subline {
     pub fn scene(&self) -> Option<Scene<'_>> {
-        let output = self.current_output().or(self.primary_output())?;
+        let output = self.current_output().or(self.main_output())?;
         let desk = self.desk();
         Some(Scene {
             viewport: self.space.output_geometry(output)?,
@@ -977,10 +977,10 @@ impl Subline {
         GridFacts {
             here,
             names: self.displays.list.iter().map(|d| d.output.name()).collect(),
-            owned: (0..self.displays.list.len()).map(|i| self.grids_of_screen(i)).collect(),
+            owned: (0..self.displays.list.len()).map(|i| self.grids_of_display(i)).collect(),
             next: self.next_grid(),
             used: (0..self.grids.len()).filter(|&g| self.grids.get(g).windows().next().is_some()).collect(),
-            shown: (0..self.grids.len()).filter(|&g| self.screen_of_grid(g).is_some()).collect(),
+            shown: (0..self.grids.len()).filter(|&g| self.display_of_grid(g).is_some()).collect(),
         }
     }
 

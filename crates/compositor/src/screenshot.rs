@@ -36,7 +36,7 @@ fn screenshot_path() -> PathBuf {
 
 impl Subline {
     pub fn screenshot_soon(&mut self) {
-        self.cc.screenshot = self.current_output().or(self.primary_output()).cloned();
+        self.cc.screenshot = self.current_output().or(self.main_output()).cloned();
         self.request_redraw();
     }
 
@@ -44,7 +44,7 @@ impl Subline {
     /// display's next frame: the backend draws it as it draws the screen (on the device windows
     /// are GPU buffers).
     pub fn screenshot_tick(&mut self) {
-        let clear = |s: &Self, output: &Output| s.displays.index(output).is_none_or(|i| s.panel_of_screen(i).kind.is_none());
+        let clear = |s: &Self, output: &Output| s.displays.index(output).is_none_or(|i| s.panel_of_display(i).kind.is_none());
         if let Some(output) = self.cc.screenshot.clone().filter(|o| clear(self, o)) {
             self.cc.screenshot = None;
             self.screenshot_request = Some((output.clone(), screenshot_path()));
@@ -83,7 +83,7 @@ impl Subline {
     pub fn screenshot(&mut self, path: &Path, name: Option<&str>) -> Result<(), String> {
         let output = match name {
             Some(name) => self.displays.named(name).ok_or_else(|| format!("no display {name}"))?,
-            None => self.primary_output().ok_or("no output")?.clone(),
+            None => self.main_output().ok_or("no output")?.clone(),
         };
         let mode = output.current_mode().ok_or("output has no mode")?;
         let scale = output.current_scale().fractional_scale();

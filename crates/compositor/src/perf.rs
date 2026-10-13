@@ -330,12 +330,12 @@ impl Default for Graph {
 impl Subline {
     /// One refresh of the first output.
     pub fn refresh_interval(&self) -> Duration {
-        self.primary_output().map_or(Duration::from_nanos(16_666_666), |o| self.refresh_of(o))
+        self.main_output().map_or(Duration::from_nanos(16_666_666), |o| self.refresh_of(o))
     }
 
     /// A frame of `output` reached the screen.
     pub fn perf_shown(&mut self, output: &smithay::output::Output, now: Instant) {
-        if self.is_primary(output) {
+        if self.is_main(output) {
             self.perf.shown(now);
         } else {
             self.perf.other_shown(&output.name(), now);
@@ -344,7 +344,7 @@ impl Subline {
 
     /// What the backend measured of a frame of `output`.
     pub fn perf_frame(&mut self, output: &smithay::output::Output, presented: Presented) {
-        if self.is_primary(output) {
+        if self.is_main(output) {
             self.perf.frame(presented);
         } else {
             self.perf.other_frame(&output.name(), presented.render, presented.queued);
@@ -371,7 +371,7 @@ impl Subline {
             PerfCommand::Dump { path } => self.perf.dump(&path).map_err(|e| format!("{}: {e}", path.display()))?,
             PerfCommand::Overlay(on) => self.perf.overlay = on,
         }
-        let main = self.primary_output().map(|o| o.name()).unwrap_or_default();
+        let main = self.main_output().map(|o| o.name()).unwrap_or_default();
         Ok(self.perf.status(self.refresh_interval(), &main))
     }
 

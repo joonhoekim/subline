@@ -39,16 +39,17 @@ const HOME_RING_COLOR: [u8; 4] = [191, 191, 191, 255];
 const HOME_HOLE: [u8; 4] = [0, 0, 0, 255];
 /// Past the last of the left's targets, what still counts as a click on it.
 const CLICK_PAD: f64 = 5.0;
-const DESK_BOX: i32 = 20;
-const DESK_GAP: i32 = 4;
-const DESK_BOXES: usize = 9;
-const DESK_CURRENT: [u8; 4] = [210, 210, 210, 255];
-const DESK_IDLE: [u8; 4] = [60, 62, 68, 255];
+/// A workspace's box in the strip, and between boxes.
+const BOX: i32 = 20;
+const BOX_GAP: i32 = 4;
+const BOXES: usize = 9;
+const BOX_CURRENT: [u8; 4] = [210, 210, 210, 255];
+const BOX_IDLE: [u8; 4] = [60, 62, 68, 255];
 const CELL_USED: [u8; 4] = [120, 122, 128, 255];
 /// A grid cell's square in the strip at most, and between squares.
 const CELL_MAX: i32 = 7;
 const CELL_GAP: i32 = 2;
-const DESK_TEXT_CURRENT: [u8; 4] = [20, 20, 20, 255];
+const BOX_TEXT_CURRENT: [u8; 4] = [20, 20, 20, 255];
 /// The badge with the number of the grid the display shows.
 const GRID_BG: [u8; 4] = [78, 82, 94, 255];
 
@@ -114,13 +115,13 @@ impl Strip {
             Mode::Grid { .. } => 0,
             Mode::Dynamic => (layout.workspaces().len().saturating_sub(1)).max(active + 1).max(1),
         }
-        .min(DESK_BOXES);
+        .min(BOXES);
         let after_home = home.loc.x + home.size.w + 10;
-        let badge = (facts.grids > 1).then(|| (Rectangle::new((after_home, view.loc.y + (STRIP_H - DESK_BOX) / 2).into(), (DESK_BOX, DESK_BOX).into()), cx.grid + 1));
-        let desk_x = after_home + badge.map_or(0, |_| DESK_BOX + 6);
-        let desk_y = view.loc.y + (STRIP_H - DESK_BOX) / 2;
+        let badge = (facts.grids > 1).then(|| (Rectangle::new((after_home, view.loc.y + (STRIP_H - BOX) / 2).into(), (BOX, BOX).into()), cx.grid + 1));
+        let boxes_x = after_home + badge.map_or(0, |_| BOX + 6);
+        let boxes_y = view.loc.y + (STRIP_H - BOX) / 2;
         let mut workspaces: Vec<_> = (0..count as i32)
-            .map(|i| (Rectangle::new((desk_x + i * (DESK_BOX + DESK_GAP), desk_y).into(), (DESK_BOX, DESK_BOX).into()), i as usize == active))
+            .map(|i| (Rectangle::new((boxes_x + i * (BOX + BOX_GAP), boxes_y).into(), (BOX, BOX).into()), i as usize == active))
             .collect();
         let cells = layout.grid().map(|(rows, columns)| {
             let (rows, columns) = (rows as i32, columns as i32);
@@ -129,16 +130,16 @@ impl Strip {
             let top = view.loc.y + (STRIP_H - rows * side - (rows - 1) * CELL_GAP) / 2;
             workspaces = (0..rows * columns)
                 .map(|i| {
-                    let at = (desk_x + (i % columns) * (side + CELL_GAP), top + (i / columns) * (side + CELL_GAP));
+                    let at = (boxes_x + (i % columns) * (side + CELL_GAP), top + (i / columns) * (side + CELL_GAP));
                     (Rectangle::new(at.into(), (side, side).into()), i as usize == active)
                 })
                 .collect();
             layout.workspaces().iter().map(|ws| !ws.columns().is_empty()).collect()
         });
-        let left_end = workspaces.last().map_or(desk_x, |(r, _)| r.loc.x + r.size.w);
+        let left_end = workspaces.last().map_or(boxes_x, |(r, _)| r.loc.x + r.size.w);
 
         let notes = facts.notes;
-        let count_w = if notes > 0 { DESK_BOX.max(8 + 7 * notes.to_string().len() as i32) } else { 0 };
+        let count_w = if notes > 0 { BOX.max(8 + 7 * notes.to_string().len() as i32) } else { 0 };
         let count_gap = if count_w > 0 { 2 * ICON_GAP } else { 0 };
 
         let ws = &layout.workspaces()[layout.active_workspace()];
@@ -159,7 +160,7 @@ impl Strip {
         let width = n * ICON + (n - 1).max(0) * ICON_GAP;
         let gap = if n > 0 { count_gap } else { 0 };
         let left = view.loc.x + (view.size.w - width - gap - count_w) / 2;
-        let count = (count_w > 0).then(|| (Rectangle::new((left + width + gap, desk_y).into(), (count_w, DESK_BOX).into()), notes));
+        let count = (count_w > 0).then(|| (Rectangle::new((left + width + gap, boxes_y).into(), (count_w, BOX).into()), notes));
         let icons: Vec<StripIcon> = shown_cols
             .iter()
             .zip(0..)
@@ -299,12 +300,12 @@ impl Strip {
             elements.extend(shape.shell(renderer, rect.loc, scale, 1.0));
         }
         for (i, (rect, current)) in layout.workspaces.iter().enumerate().filter(|_| layout.cells.is_none()) {
-            let color = if *current { DESK_TEXT_CURRENT } else { WHITE };
+            let color = if *current { BOX_TEXT_CURRENT } else { WHITE };
             elements.extend(crate::draw::centered(paint, renderer, &(i + 1).to_string(), FONT_SMALL, color, *rect, scale, 1.0));
         }
         for (i, (rect, current)) in layout.workspaces.iter().enumerate() {
             let used = layout.cells.as_ref().is_some_and(|cells| cells[i]);
-            let color = if *current { DESK_CURRENT } else if used { CELL_USED } else { DESK_IDLE };
+            let color = if *current { BOX_CURRENT } else if used { CELL_USED } else { BOX_IDLE };
             let radius = if layout.cells.is_some() { 2 } else { 5 };
             let shape = paint.rounded(rect.size, radius, color, scale);
             elements.extend(shape.shell(renderer, rect.loc, scale, 1.0));
