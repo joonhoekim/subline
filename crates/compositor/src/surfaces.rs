@@ -353,7 +353,7 @@ impl Subline {
                 Panel => {
                     self.desk_mut().shell.panel.tick(now);
                 }
-                Cover => self.empty_tick(now),
+                Cover => self.desk_mut().empty.tick(now),
                 Overview => self.overview_tick(now),
                 Dock => self.dock_tick(now),
                 Windows => self.highlight_tick(now),
@@ -384,7 +384,7 @@ impl Subline {
     pub fn surfaces_display_animating(&self) -> bool {
         SURFACES.iter().any(|s| match s.id {
             Panel => self.desk().shell.panel.is_moving(),
-            Cover => self.empty_animating(),
+            Cover => self.desk().empty.animating(),
             Overview => self.overview_animating(),
             Dock => self.dock_animating(),
             Windows => self.highlight_animating(),
@@ -443,7 +443,7 @@ impl Subline {
                     elements.extend(self.keyboard_hint_element(scale).map(ShellElement::Solid));
                 }
                 Home => elements.extend(self.home_elements(renderer, scale)),
-                Cover => elements.extend(self.cover_elements(renderer, scale)),
+                Cover => elements.extend(self.cover_elements(&here, renderer, scale)),
                 Tiles => elements.extend(self.tiles_elements(renderer, scale)),
                 Overview => elements.extend(self.overview_elements(renderer, scale)),
                 Windows => self.windows_elements(renderer, scale, view, &mut elements, laps),

@@ -14,9 +14,11 @@ use crate::theme::{DIM, FIELD_BG, FONT_BODY, FONT_CLOCK, FONT_DATE, FONT_LABEL, 
 use crate::{
     bake::{Bake, bake_into},
     desktop::{self, Entry},
-    motion::{SETTLED_PX, Scroller},
-    render::ShellElement,
+    grids::Layout,
+    motion::{Motion, SETTLED_PX, Scroller},
+    render::{Camera, ShellElement},
     state::Subline,
+    surfaces::Cx,
     touch::TouchTrack,
 };
 
@@ -353,42 +355,12 @@ impl Subline {
         self.launch(&command, card);
     }
 
-    /// Home fades in as the ribbon fades out. With kept workspaces it is the current one's and
-    /// what an empty one shows, so it rides the workspaces' motion, and an empty neighbor
-    /// brought in by a swipe shows it too: above and below, and in grid mode beside.
+    /// Home's slots on the display at hand.
     pub fn home_slots(&self, now: Instant) -> Vec<HomeSlot> {
         let Some(view) = self.viewport() else { return Vec::new() };
-        let presence = self.desk().camera.presence(now);
-        if !self.layout().kept() {
-            let (index, rest) = (self.layout().active_workspace(), !self.has_windows());
-            return [HomeSlot { dx: 0, dy: 0, alpha: 1.0 - presence, active: true, index, rest }].into_iter().filter(|s| s.alpha > 0.01).collect();
-        }
-        let zoomed_in = ((self.desk().camera.zoom(now) - self.overview_zoom()) / (1.0 - self.overview_zoom())).clamp(0.0, 1.0);
-        let (w, h) = (view.size.w, view.size.h);
-        let grid = self.layout().grid().is_some();
-        let moved = ((if grid { self.desk().motion.0.value(now).round() as i32 } else { 0 }), self.desk().motion.1.value(now).round() as i32);
-        let active = self.layout().active_workspace();
-        let (ar, ac) = self.layout().cell_of(active);
-        let workspaces = self.layout().workspaces();
-        let near: Vec<usize> = match grid {
-            true => [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)].into_iter().filter_map(|(dx, dy)| self.layout().cell_beside(dx, dy)).collect(),
-            false => (active.saturating_sub(1)..(active + 2).min(workspaces.len())).collect(),
-        };
-        near.into_iter()
-            .filter_map(|i| {
-                let (r, c) = self.layout().cell_of(i);
-                let dx = (c as i32 - ac as i32) * w + moved.0;
-                let dy = (r as i32 - ar as i32) * h + moved.1;
-                let rest = workspaces[i].columns().is_empty();
-                let alpha = match (rest, i == active) {
-                    (true, _) => (1.0 - presence).max(presence * zoomed_in),
-                    (false, true) => 1.0 - presence,
-                    (false, false) => 0.0,
-                };
-                (dx.abs() < w && dy.abs() < h && alpha > 0.01).then_some(HomeSlot { dx, dy, alpha, active: i == active, index: i, rest })
-            })
-            .collect()
+        slots_in(self.layout(), view, self.overview_zoom(), &self.desk().camera, &self.desk().motion, now)
     }
+
 
     fn home_key(&self, scale: f64) -> Option<BakeKey> {
         let view = self.viewport()?;
@@ -527,6 +499,46 @@ impl Subline {
         elements.extend(search);
         elements
     }
+}
+
+/// Home fades in as the ribbon fades out. With kept workspaces it is the current one's and
+/// what an empty one shows, so it rides the workspaces' motion, and an empty neighbor brought in
+/// by a swipe shows it too: above and below, and in grid mode beside.
+pub fn slots(cx: &Cx, camera: &Camera, motion: &(Motion, Motion), now: Instant) -> Vec<HomeSlot> {
+    slots_in(cx.layout, cx.viewport, cx.settings.number("overview.zoom"), camera, motion, now)
+}
+
+fn slots_in(layout: &Layout, view: Rectangle<i32, Logical>, overview: f64, camera: &Camera, motion: &(Motion, Motion), now: Instant) -> Vec<HomeSlot> {
+    let presence = camera.presence(now);
+    if !layout.kept() {
+        let (index, rest) = (layout.active_workspace(), layout.windows().next().is_none());
+        return [HomeSlot { dx: 0, dy: 0, alpha: 1.0 - presence, active: true, index, rest }].into_iter().filter(|s| s.alpha > 0.01).collect();
+    }
+    let zoomed_in = ((camera.zoom(now) - overview) / (1.0 - overview)).clamp(0.0, 1.0);
+    let (w, h) = (view.size.w, view.size.h);
+    let grid = layout.grid().is_some();
+    let moved = ((if grid { motion.0.value(now).round() as i32 } else { 0 }), motion.1.value(now).round() as i32);
+    let active = layout.active_workspace();
+    let (ar, ac) = layout.cell_of(active);
+    let workspaces = layout.workspaces();
+    let near: Vec<usize> = match grid {
+        true => [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)].into_iter().filter_map(|(dx, dy)| layout.cell_beside(dx, dy)).collect(),
+        false => (active.saturating_sub(1)..(active + 2).min(workspaces.len())).collect(),
+    };
+    near.into_iter()
+        .filter_map(|i| {
+            let (r, c) = layout.cell_of(i);
+            let dx = (c as i32 - ac as i32) * w + moved.0;
+            let dy = (r as i32 - ar as i32) * h + moved.1;
+            let rest = workspaces[i].columns().is_empty();
+            let alpha = match (rest, i == active) {
+                (true, _) => (1.0 - presence).max(presence * zoomed_in),
+                (false, true) => 1.0 - presence,
+                (false, false) => 0.0,
+            };
+            (dx.abs() < w && dy.abs() < h && alpha > 0.01).then_some(HomeSlot { dx, dy, alpha, active: i == active, index: i, rest })
+        })
+        .collect()
 }
 
 #[derive(PartialEq)]
