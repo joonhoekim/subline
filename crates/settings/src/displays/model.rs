@@ -359,7 +359,7 @@ mod tests {
         assert_eq!(screens[1].position, [1520, 200], "over the panel: out to its nearest side");
         assert_eq!(screens[0].position, [0, 0]);
         let r = (screens[0].rect(), screens[1].rect());
-        assert!(!arrange::overlaps(&r.0, &r.1) && arrange::touches(&r.0, &r.1));
+        assert!(!r.0.overlaps(&r.1) && r.0.touches(&r.1));
     }
 
     #[test]
@@ -368,7 +368,7 @@ mod tests {
         screens[0].scale = 0.5;
         settle(&mut screens);
         let (panel, monitor) = (screens[0].rect(), screens[1].rect());
-        assert!(!arrange::overlaps(&panel, &monitor) && arrange::touches(&panel, &monitor), "{panel:?} {monitor:?}");
+        assert!(!panel.overlaps(&monitor) && panel.touches(&monitor), "{panel:?} {monitor:?}");
         assert_eq!((monitor.x, monitor.y + monitor.h), (1520, panel.y), "out of the way of the bigger panel at its nearest side, above");
     }
 

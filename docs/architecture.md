@@ -20,13 +20,15 @@ graph LR
   check["subline-check<br/>uinput 주입·잠금 클라이언트<br/>실기기 검사"]
   i18n["subline-i18n<br/>언어 고르기·Fluent 카탈로그·tr!"]
   layoutc["subline-layout<br/>배치 모델 Layout&lt;W&gt;·bsp 타일"]
-  compositor --> config & ipc & gesture & osk & hangul & sysinfo & i18n & layoutc
+  geom["subline-geom<br/>점·크기·사각형·여백·Rotation"]
+  compositor --> config & ipc & gesture & osk & hangul & sysinfo & i18n & layoutc & geom
   settings --> config & ipc & sysinfo & i18n
-  config --> i18n
+  config --> i18n & geom
+  layoutc --> geom
   check --> ipc & gesture
 ```
 
-Smithay에 기대지 않는 크레이트(config, ipc, gesture, osk-layout, hangul, sysinfo, i18n, layout)는 백엔드 없이 시험한다. sysinfo는 읽을 뿌리(기본 "/")를 받아 시험에서는 가짜 파일 나무를 읽는다. 백엔드에 기대지 않는 로직은 크레이트로 뺀다: 설정 앱과 나누는 것, 그리고 Smithay가 없는 곳(macOS 같은 다른 플랫폼)에서도 다시 쓸 모델이다. 배치 모델(`subline-layout`)이 먼저 나갔고, 컴포지터에 남은 순수 코드(EDID 읽기, `Rotation`, `.desktop` 읽기, 움직임)도 차례로 뺀다(남은 것). voice는 태블릿 전용이고 패키지(`-p subline -p subline-settings`)에 들지 않는다. check는 살아 있는 세션을 밖에서 몰고 확인하는 도구이고 역시 패키지에 들지 않는다([시험과 검증](testing.md)).
+Smithay에 기대지 않는 크레이트(config, ipc, gesture, osk-layout, hangul, sysinfo, i18n, layout, geom)는 백엔드 없이 시험한다. sysinfo는 읽을 뿌리(기본 "/")를 받아 시험에서는 가짜 파일 나무를 읽는다. 백엔드에 기대지 않는 로직은 크레이트로 뺀다: 설정 앱과 나누는 것, 그리고 Smithay가 없는 곳(macOS 같은 다른 플랫폼)에서도 다시 쓸 모델이다. 배치 모델(`subline-layout`)과 기하(`subline-geom`: `Point`·`Size`·`Rect`, 수 타입을 인자로 받고 기본은 `i32`, `Insets`, `Rotation`)가 나갔고, 컴포지터에 남은 순수 코드(EDID 읽기, `.desktop` 읽기, 움직임)도 차례로 뺀다(남은 것). 컴포지터는 경계에서 `geom.rs`의 `to_smithay()`·`to_geom()`으로 Smithay의 타입과 바꾼다(둘 다 남의 타입이라 `From`을 둘 수 없다). 컴포지터 전체를 새 타입으로 바꾸지는 않는다. voice는 태블릿 전용이고 패키지(`-p subline -p subline-settings`)에 들지 않는다. check는 살아 있는 세션을 밖에서 몰고 확인하는 도구이고 역시 패키지에 들지 않는다([시험과 검증](testing.md)).
 
 **글과 언어** \[잠정\]: 사람에게 보이는 글은 크레이트마다 `i18n/en.ftl`·`i18n/ko.ftl`(Fluent)에 두고 코드에서는 `tr!("키")`, `tr!("키", n = 3)`로 부른다. 크레이트의 `i18n.rs`는 `subline_i18n::catalog!()` 한 줄이고, 두 파일을 바이너리에 넣으며 시험 하나를 만든다: 두 언어의 키가 같은지, `tr!`이 부르는 키가 다 있는지, 아무도 안 부르는 키가 없는지. 그래서 키는 늘 글자 그대로 쓰고(`format!`으로 만들지 않는다) 고를 것이 있으면 `match`로 쓴다. 언어는 기본으로 시스템 로케일을 따른다: gettext처럼 `LANGUAGE`(목록의 첫 지원 언어) → `LC_ALL` → `LC_MESSAGES` → `LANG`에서 고르고, 없는 언어나 `C`면 영어다. 설정 `appearance.language`(auto·en·ko)가 auto가 아니면 그 언어가 앞선다(`subline_i18n::choose`). 컴포지터는 설정을 읽을 때마다 고르고, 언어가 바뀌면 홈의 앱 목록(`.desktop`의 `Name[..]`도 그 언어로)과 프레임마다의 레이아웃을 버려 다음 프레임부터 새 언어로 그린다. 설정 앱은 창을 그 언어로 다시 만든다. 한국어에 없는 키는 영어로 보인다. 글을 보는 단위 시험은 `with_lang`으로 언어를 정하고, headless 시험(`tests/common`)은 `LANGUAGE=ko`로 띄운다. 설정 파일의 키와 값, 로그, IPC는 번역하지 않는다.
 
@@ -371,7 +373,7 @@ graph TB
 
 ## 시험
 
-- **순수 크레이트와 모듈 단위 시험**: `cargo test -p subline-config -p subline-ipc -p subline-gesture -p subline-osk-layout -p subline-hangul -p subline-sysinfo -p subline-i18n -p subline-layout -p subline-settings`. 배치 모델은 연산을 무작위로 섞어 모델이 온전한지 본다(`crates/layout`의 `lib.rs`의 `operations_at_random_keep_the_model_whole`, `bsp.rs`의 `operations_at_random_keep_the_tree_whole`). 인식기는 실제 터치 기록을 재생한다(`crates/gesture/tests/recorded.rs`).
+- **순수 크레이트와 모듈 단위 시험**: `cargo test -p subline-config -p subline-ipc -p subline-gesture -p subline-osk-layout -p subline-hangul -p subline-sysinfo -p subline-i18n -p subline-layout -p subline-geom -p subline-settings`. 배치 모델은 연산을 무작위로 섞어 모델이 온전한지 본다(`crates/layout`의 `lib.rs`의 `operations_at_random_keep_the_model_whole`, `bsp.rs`의 `operations_at_random_keep_the_tree_whole`). 인식기는 실제 터치 기록을 재생한다(`crates/gesture/tests/recorded.rs`).
 - **headless 통합 시험**(`crates/compositor/tests/*.rs`, `cargo test -p subline`): 진짜 `subline --headless` 프로세스를 제 `XDG_RUNTIME_DIR`로 띄우고 IPC와 Wayland 클라이언트로 몬다. 도우미는 `tests/common/`(`Compositor`, 최소 클라이언트 `client.rs`·`shell.rs`, 키, 입력기, 캡처, 세션 버스 `bus.rs`). headless는 다시 그리기를 부르거나 움직이는 동안 늘 pixman으로 그려서 그리기 경로도 시험된다. 디버그 빌드라 매번 `verify_invariants`가 돈다.
 - **GPU headless**(`subline --headless --gpu`, `tests/gpu.rs`): 렌더 노드의 GLES로 그려 기기의 그리기 경로(`gpu.rs`), dmabuf 가져오기, 화면 셰이더까지 시험한다. 렌더 노드가 없으면 건너뛴다. `SUBLINE_TEST_GPU=1`이면 모든 headless 시험이 GPU로 돈다. 자세한 것은 [시험](testing.md#gpu-headless와-성능-기준선).
 - **성능 기준선**(`tools/bench.sh`, `benches/shell.rs`): release 빌드의 GPU headless에서 시나리오마다 `perf`와 CPU 시간·메모리를 재어 `perf/baseline/<호스트>.json`과 비교한다.
@@ -431,7 +433,7 @@ graph TB
 
 ## 남은 것
 
-- **다른 플랫폼에서 다시 쓰기**: 목표는 Smithay가 없는 곳(macOS 등)에서도 셸 로직을 되도록 많이 쓰는 것이다. 순서: (1) 기하 크레이트(점·크기·사각형·여백·`Rotation`·`Transform`, 지금 `bsp::Rect`와 `arrange::Rect`가 겹친다)를 만들고 컴포지터에서는 Smithay 타입과 바꾸는 `From`을 둔다. 이것이 나머지를 막고 있다(`smithay::utils` 기하 타입을 46개 파일이 쓴다). (2) 손대지 않고 옮길 것: `motion.rs`·`Camera`(움직임), `desktop.rs`·`picture.rs`·`time.rs`·`theme.rs`·`terminal.rs`. (3) 창·출력을 타입 인자로 받게 고쳐 옮길 것: `grids.rs`, `session.rs`의 저장 모델, `touch.rs`, 패널·제어 센터·알림의 모델과 손가락 계산, 홈·OSK·스트립·빈 화면의 모델 반. (4) `impl Subline`에 엮인 것: `gesture.rs`·`shell.rs`의 제스처 → 보기 상태 기계, 오버뷰 `Scene`, 독, 타일. 프로토콜·udev·그리기는 플랫폼의 것이라 남는다.
+- **다른 플랫폼에서 다시 쓰기**: 목표는 Smithay가 없는 곳(macOS 등)에서도 셸 로직을 되도록 많이 쓰는 것이다. 순서: (1) 했다: `subline-geom`(점·크기·사각형·여백·`Rotation`, 겹치던 `bsp::Rect`와 `arrange::Rect`는 그 `Rect`의 다른 이름이 됐다. 디스플레이 변환은 이미 `subline-config`의 `Transform`이다). 컴포지터는 경계에서만 `geom.rs`의 `to_smithay()`·`to_geom()`으로 바꾸고 `smithay::utils` 기하 타입을 계속 쓴다(46개 파일). 옮길 코드가 생길 때마다 그 경계를 이 타입으로 바꾼다. 감지기 감시(`monitor-sensor` 읽기)와 터치 이벤트 돌리기(`rotation::to_screen`)는 `rotation.rs`에 남았다. (2) 손대지 않고 옮길 것: `motion.rs`·`Camera`(움직임), `desktop.rs`·`picture.rs`·`time.rs`·`theme.rs`·`terminal.rs`. (3) 창·출력을 타입 인자로 받게 고쳐 옮길 것: `grids.rs`, `session.rs`의 저장 모델, `touch.rs`, 패널·제어 센터·알림의 모델과 손가락 계산, 홈·OSK·스트립·빈 화면의 모델 반. (4) `impl Subline`에 엮인 것: `gesture.rs`·`shell.rs`의 제스처 → 보기 상태 기계, 오버뷰 `Scene`, 독, 타일. 프로토콜·udev·그리기는 플랫폼의 것이라 남는다.
 - **손에 든 디스플레이**: 오버뷰·타일·홈 끌기·OSK·layer·잠금의 손가락과 보기 바꾸기·제스처·배치는 아직 손에 든 디스플레이(`Displays.at`)를 숨은 인자로 쓰는 `impl Subline`이다. 옮기려면 모델 자체를 옮겨야 한다(격자의 포커스와 분할, 보기, 칸의 움직임, 전체 격자 밀기). `with_display`는 배치·격자 정리·설정 적용·효과 하기에 남았다.
 - **큰 파일과 함수**: `displays.rs`(약 1050줄)가 디스플레이 목록, 손에 든 디스플레이, 격자 정리와 수명, 창 옮기기, 좌표 변환, IPC 스냅숏을 한다. `layout_here`(약 120줄)가 인식기 설정, 스크롤, OSK 밀기, 칸 계산, configure, 대화상자, 강조를 한꺼번에 한다. `layout.rs`(약 1700줄)는 순수하고 시험이 많아 급하지 않다.
 - **파일이 섞음**: `control_center`가 효과음을, `gesture.rs`가 틱 묶기와 진동을 한다.

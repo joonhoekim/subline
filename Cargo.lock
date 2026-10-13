@@ -3146,6 +3146,7 @@ dependencies = [
  "smithay",
  "smithay-client-toolkit",
  "subline-config",
+ "subline-geom",
  "subline-gesture",
  "subline-hangul",
  "subline-i18n",
@@ -3183,10 +3184,15 @@ name = "subline-config"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "subline-geom",
  "subline-i18n",
  "toml",
  "toml_edit",
 ]
+
+[[package]]
+name = "subline-geom"
+version = "0.1.0"
 
 [[package]]
 name = "subline-gesture"
@@ -3226,6 +3232,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "subline-geom",
 ]
 
 [[package]]

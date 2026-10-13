@@ -289,41 +289,10 @@ pub mod arrange {
     /// desk, and far enough from i32's ends that the sums here cannot overflow.
     pub const LIMIT: i32 = 1 << 20;
 
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub struct Rect {
-        pub x: i32,
-        pub y: i32,
-        pub w: i32,
-        pub h: i32,
-    }
-
-    impl Rect {
-        pub fn new(x: i32, y: i32, w: i32, h: i32) -> Self {
-            Self { x, y, w, h }
-        }
-
-        fn right(&self) -> i32 {
-            self.x + self.w
-        }
-
-        fn bottom(&self) -> i32 {
-            self.y + self.h
-        }
-    }
-
-    pub fn overlaps(a: &Rect, b: &Rect) -> bool {
-        a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom()
-    }
-
-    /// They share a stretch of edge, not just a corner.
-    pub fn touches(a: &Rect, b: &Rect) -> bool {
-        let across = a.y < b.bottom() && b.y < a.bottom();
-        let along = a.x < b.right() && b.x < a.right();
-        (across && (a.right() == b.x || b.right() == a.x)) || (along && (a.bottom() == b.y || b.bottom() == a.y))
-    }
+    pub use subline_geom::Rect;
 
     fn fits(placed: &[Rect], r: &Rect) -> bool {
-        !placed.iter().any(|p| overlaps(p, r)) && placed.iter().any(|p| touches(p, r))
+        !placed.iter().any(|p| p.overlaps(r)) && placed.iter().any(|p| p.touches(r))
     }
 
     /// The place nearest `r` beside one of `placed`, overlapping none. Edges within `align` of
@@ -345,7 +314,7 @@ pub mod arrange {
         let distance = |c: &Rect| (c.x - r.x) as i64 * (c.x - r.x) as i64 + (c.y - r.y) as i64 * (c.y - r.y) as i64;
         candidates
             .into_iter()
-            .filter(|c| !placed.iter().any(|p| overlaps(p, c)))
+            .filter(|c| !placed.iter().any(|p| p.overlaps(c)))
             .min_by_key(distance)
             .unwrap_or_else(|| Rect { x: placed.iter().map(Rect::right).max().unwrap_or(0), y: placed.iter().map(|p| p.y).min().unwrap_or(0), ..r })
     }
@@ -522,16 +491,8 @@ mod tests {
         assert_eq!(snap(&[panel], Rect::new(-1900, 2000, 1920, 1080), 0), Rect::new(-1900, 952, 1920, 1080), "a corner still shares a stretch of edge");
         let monitor = Rect::new(1520, 0, 1920, 1080);
         let third = snap(&[panel, monitor], Rect::new(1000, 900, 800, 600), 0);
-        assert!(!overlaps(&third, &panel) && !overlaps(&third, &monitor));
-        assert!(touches(&third, &panel) || touches(&third, &monitor));
-    }
-
-    #[test]
-    fn touching_is_more_than_a_corner() {
-        let a = Rect::new(0, 0, 100, 100);
-        assert!(touches(&a, &Rect::new(100, 50, 10, 10)));
-        assert!(!touches(&a, &Rect::new(100, 100, 10, 10)), "corner to corner");
-        assert!(!touches(&a, &Rect::new(101, 0, 10, 10)), "a gap");
+        assert!(!third.overlaps(&panel) && !third.overlaps(&monitor));
+        assert!(third.touches(&panel) || third.touches(&monitor));
     }
 
     #[test]
@@ -554,7 +515,7 @@ mod tests {
         assert_eq!(warnings.len(), 1, "{warnings:?}");
         let far = settle(&[Rect::new(i32::MAX, i32::MIN, i32::MAX, 952), Rect::new(i32::MIN, i32::MAX, 1920, 1080)]);
         assert_eq!(far.len(), 2);
-        assert!(!overlaps(&far[0], &far[1]) && touches(&far[0], &far[1]), "{far:?}");
+        assert!(!far[0].overlaps(&far[1]) && far[0].touches(&far[1]), "{far:?}");
     }
 
     #[test]

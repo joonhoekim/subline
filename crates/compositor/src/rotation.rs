@@ -6,89 +6,28 @@ use std::{
     process::{Command, Stdio},
 };
 
-use smithay::{
-    reexports::calloop::{Interest, LoopHandle, Mode, PostAction, generic::Generic},
-    utils::Transform,
-};
+use smithay::reexports::calloop::{Interest, LoopHandle, Mode, PostAction, generic::Generic};
 
 use subline_gesture::TouchEvent;
 
-use crate::state::{State, Subline};
+use crate::{
+    geom::ToSmithay,
+    state::{State, Subline},
+};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Rotation {
-    #[default]
-    Normal,
-    Rot90,
-    Rot180,
-    Rot270,
-}
+pub use subline_geom::Rotation;
 
-impl Rotation {
-    pub fn parse(s: &str) -> Option<Self> {
-        Some(match s {
-            "0" => Self::Normal,
-            "90" => Self::Rot90,
-            "180" => Self::Rot180,
-            "270" => Self::Rot270,
-            _ => return None,
-        })
-    }
-
-    fn apply(self, x: f64, y: f64) -> (f64, f64) {
-        match self {
-            Self::Normal => (x, y),
-            Self::Rot90 => (1.0 - y, x),
-            Self::Rot180 => (1.0 - x, 1.0 - y),
-            Self::Rot270 => (y, 1.0 - x),
+pub fn to_screen(rotation: Rotation, event: TouchEvent) -> TouchEvent {
+    match event {
+        TouchEvent::Down { slot, x, y } => {
+            let (x, y) = rotation.to_screen(x, y);
+            TouchEvent::Down { slot, x, y }
         }
-    }
-
-    pub fn to_screen(self, event: TouchEvent) -> TouchEvent {
-        match event {
-            TouchEvent::Down { slot, x, y } => {
-                let (x, y) = self.apply(x, y);
-                TouchEvent::Down { slot, x, y }
-            }
-            TouchEvent::Motion { slot, x, y } => {
-                let (x, y) = self.apply(x, y);
-                TouchEvent::Motion { slot, x, y }
-            }
-            other => other,
+        TouchEvent::Motion { slot, x, y } => {
+            let (x, y) = rotation.to_screen(x, y);
+            TouchEvent::Motion { slot, x, y }
         }
-    }
-}
-
-impl Rotation {
-    /// Clockwise, in degrees.
-    pub fn degrees(self) -> f32 {
-        match self {
-            Self::Normal => 0.0,
-            Self::Rot90 => 90.0,
-            Self::Rot180 => 180.0,
-            Self::Rot270 => 270.0,
-        }
-    }
-
-    pub fn output_transform(self) -> Transform {
-        match self {
-            Self::Normal => Transform::Normal,
-            Self::Rot90 => Transform::_90,
-            Self::Rot180 => Transform::_180,
-            Self::Rot270 => Transform::_270,
-        }
-    }
-
-    /// iio-sensor-proxy's names for which edge is up. `left-up` is landscape with the bottom
-    /// (USB) port on top, seen on the device 2026-10-08.
-    pub fn from_sensor(name: &str) -> Option<Self> {
-        Some(match name {
-            "normal" => Self::Normal,
-            "left-up" => Self::Rot90,
-            "bottom-up" => Self::Rot180,
-            "right-up" => Self::Rot270,
-            _ => return None,
-        })
+        other => other,
     }
 }
 
@@ -173,13 +112,13 @@ impl Subline {
     /// The built-in panel turned; a monitor never turns with the tablet.
     pub fn apply_rotation(&mut self, rotation: Rotation) {
         let Some(output) = self.displays.list.iter().find(|s| s.builtin).map(|s| s.output.clone()) else { return };
-        if self.rotation.current == rotation && output.current_transform() == rotation.output_transform() {
+        if self.rotation.current == rotation && output.current_transform() == rotation.to_smithay() {
             return;
         }
-        output.change_current_state(None, Some(rotation.output_transform()), None, None);
+        output.change_current_state(None, Some(rotation.to_smithay()), None, None);
         self.rotation.current = rotation;
         if let Some(head) = self.outputs.heads.iter_mut().find(|h| h.name == output.name()) {
-            head.transform = rotation.output_transform();
+            head.transform = rotation.to_smithay();
         }
         self.relayout();
     }

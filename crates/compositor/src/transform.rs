@@ -3,7 +3,7 @@
 use smithay::{reexports::wayland_server::protocol::wl_output::Transform as WlTransform, utils::Transform};
 use subline_config::displays as conf;
 
-use crate::rotation::Rotation;
+use crate::{geom::ToSmithay, rotation::Rotation};
 
 pub fn to_transform(t: conf::Transform) -> Transform {
     match t {
@@ -23,7 +23,7 @@ pub fn of_transform(t: Transform) -> conf::Transform {
 }
 
 pub fn rotation_of(t: Transform) -> Option<Rotation> {
-    [Rotation::Normal, Rotation::Rot90, Rotation::Rot180, Rotation::Rot270].into_iter().find(|r| r.output_transform() == t)
+    Rotation::ALL.into_iter().find(|r| r.to_smithay() == t)
 }
 
 pub fn wl_transform(name: &str) -> WlTransform {

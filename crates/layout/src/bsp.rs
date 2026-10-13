@@ -3,33 +3,21 @@
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Rect {
-    pub x: i32,
-    pub y: i32,
-    pub w: i32,
-    pub h: i32,
+pub use subline_geom::Rect;
+
+/// A split of `area` puts its parts side by side along its longer side, or across it when `flip`.
+pub fn side_by_side(area: &Rect, flip: bool) -> bool {
+    (area.w >= area.h) != flip
 }
 
-impl Rect {
-    pub fn side_by_side(&self, flip: bool) -> bool {
-        (self.w >= self.h) != flip
-    }
-
-    fn center(&self) -> (f64, f64) {
-        (self.x as f64 + self.w as f64 / 2.0, self.y as f64 + self.h as f64 / 2.0)
-    }
-
-    /// The two parts of a split with `ratio` for the first: side by side along the longer side,
-    /// or across it when `flip`.
-    fn split(&self, ratio: f64, flip: bool) -> (Rect, Rect) {
-        if self.side_by_side(flip) {
-            let w = (self.w as f64 * ratio).round() as i32;
-            (Rect { w, ..*self }, Rect { x: self.x + w, w: self.w - w, ..*self })
-        } else {
-            let h = (self.h as f64 * ratio).round() as i32;
-            (Rect { h, ..*self }, Rect { y: self.y + h, h: self.h - h, ..*self })
-        }
+/// The two parts of a split with `ratio` for the first.
+fn split(area: &Rect, ratio: f64, flip: bool) -> (Rect, Rect) {
+    if side_by_side(area, flip) {
+        let w = (area.w as f64 * ratio).round() as i32;
+        (Rect { w, ..*area }, Rect { x: area.x + w, w: area.w - w, ..*area })
+    } else {
+        let h = (area.h as f64 * ratio).round() as i32;
+        (Rect { h, ..*area }, Rect { y: area.y + h, h: area.h - h, ..*area })
     }
 }
 
@@ -186,8 +174,8 @@ impl<W> Node<W> {
 
     fn seams_into(&self, area: Rect, out: &mut Vec<Seam>) {
         let Self::Split { ratio, flip, first, second } = self else { return };
-        let (a, b) = area.split(*ratio, *flip);
-        let side_by_side = area.side_by_side(*flip);
+        let (a, b) = split(&area, *ratio, *flip);
+        let side_by_side = side_by_side(&area, *flip);
         out.push(Seam { split: out.len(), area, side_by_side, at: if side_by_side { b.x } else { b.y } });
         first.seams_into(a, out);
         second.seams_into(b, out);
@@ -291,7 +279,7 @@ impl<W> Node<W> {
         match self {
             Self::Leaf(_) => out.push(area),
             Self::Split { ratio, flip, first, second } => {
-                let (a, b) = area.split(*ratio, *flip);
+                let (a, b) = split(&area, *ratio, *flip);
                 first.rects_into(a, out);
                 second.rects_into(b, out);
             }
@@ -435,7 +423,7 @@ pub fn neighbor(rects: &[Rect], from: usize, dir: Dir) -> Option<usize> {
     };
     let distance = |c: &Rect| {
         let (a, b) = (r.center(), c.center());
-        (a.0 - b.0).hypot(a.1 - b.1)
+        (a.x - b.x).hypot(a.y - b.y)
     };
     rects
         .iter()

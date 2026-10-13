@@ -12,6 +12,7 @@ mod dock;
 mod draw;
 mod empty;
 mod gesture;
+mod geom;
 mod field;
 mod focus;
 mod frame;

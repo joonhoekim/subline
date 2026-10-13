@@ -25,6 +25,7 @@ use subline_ipc::View;
 use crate::theme::{HOLE, LONG_PRESS, RADIUS_SMALL};
 use crate::{
     bsp::{Dir, Seam},
+    geom::ToSmithay,
     motion::{Motion, SETTLED_PX, Slide},
     render::ShellElement,
     displays::Desk,
@@ -645,7 +646,8 @@ impl Scene<'_> {
     /// A place in cell `cell` (cell coordinates) where the camera shows it.
     fn cell_place(&self, cell: usize, place: crate::bsp::Rect) -> Option<Rectangle<f64, Logical>> {
         let cell_rect = self.grid_cells.get(cell)?.to_f64();
-        let rect = Rectangle::new(cell_rect.loc + Point::from((place.x as f64, place.y as f64)), (place.w as f64, place.h as f64).into());
+        let place = place.to_f64().to_smithay();
+        let rect = Rectangle::new(cell_rect.loc + place.loc, place.size);
         Some(self.zoomed(rect, cell_rect.loc + cell_rect.size.downscale(2.0).to_point(), Instant::now()))
     }
 }

@@ -6,6 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+subline-geom = { path = "../geom" }
 serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]

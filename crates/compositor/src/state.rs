@@ -27,38 +27,13 @@ use subline_gesture::Recognizer;
 
 use crate::{
     bsp::Rect,
+    geom::{ToGeom, ToSmithay},
     gesture::{ActionSwipe, Drag, ZoomSwipe},
     indicator::Indicator,
     ipc::IpcServer,
 };
 
-/// Logical px kept clear along each side of a display, by the strip today.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Insets {
-    pub top: i32,
-    pub right: i32,
-    pub bottom: i32,
-    pub left: i32,
-}
-
-impl Insets {
-    pub fn shrink(self, r: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
-        Rectangle::new((r.loc.x + self.left, r.loc.y + self.top).into(), (r.size.w - self.left - self.right, r.size.h - self.top - self.bottom).into())
-    }
-
-    /// The area inside a `w` × `h` view, from the view's corner.
-    pub fn area(self, w: i32, h: i32) -> Rect {
-        Rect { x: self.left, y: self.top, w: w - self.left - self.right, h: h - self.top - self.bottom }
-    }
-
-    pub fn vertical(self) -> i32 {
-        self.top + self.bottom
-    }
-
-    pub fn horizontal(self) -> i32 {
-        self.left + self.right
-    }
-}
+pub use subline_geom::Insets;
 
 /// The compositor: the backend beside everything else, so what the event loop calls can hand
 /// the one to the other.
@@ -321,7 +296,7 @@ impl Subline {
 
     /// The display at hand's view less its insets: where windows go.
     pub fn work_area(&self) -> Option<Rectangle<i32, Logical>> {
-        Some(self.insets().shrink(self.viewport()?))
+        Some(self.insets().shrink(self.viewport()?.to_geom()).to_smithay())
     }
 
     /// Logical pixels for `mm` on the display at hand.
@@ -620,10 +595,10 @@ impl Subline {
         }
         let active = dialogs.iter().rev().map(|(d, _)| d).find(|d| active.as_ref().is_some_and(|a| parent_of(d).as_ref() == Some(a.toplevel().unwrap().wl_surface()))).cloned().or(active);
 
-        let screen = crate::bsp::Rect { x: 0, y: 0, w: view.size.w, h: view.size.h };
+        let screen = Rect::new(0, 0, view.size.w, view.size.h);
         let visible = match covered {
             true => 1,
-            false => placements.iter().filter(|(_, p)| overlap(&crate::bsp::Rect { x: p.x, y: p.y, w: p.width, h: p.height }, &screen)).count(),
+            false => placements.iter().filter(|(_, p)| Rect::new(p.x, p.y, p.width, p.height).overlaps(&screen)).count(),
         };
         self.highlight_update(visible);
 
@@ -643,12 +618,9 @@ pub fn window_id(window: &Window) -> u64 {
         .0
 }
 
-fn place(rect: crate::bsp::Rect, at: Point<i32, Logical>) -> Rectangle<i32, Logical> {
-    Rectangle::new(at + Point::from((rect.x, rect.y)), (rect.w, rect.h).into())
-}
-
-fn overlap(a: &crate::bsp::Rect, b: &crate::bsp::Rect) -> bool {
-    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+fn place(rect: Rect, at: Point<i32, Logical>) -> Rectangle<i32, Logical> {
+    let rect = rect.to_smithay();
+    Rectangle::new(at + rect.loc, rect.size)
 }
 
 /// The ribbon's motion where `p` is: rows other than the current one do not slide sideways.

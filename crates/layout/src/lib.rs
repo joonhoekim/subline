@@ -739,7 +739,7 @@ impl<W: PartialEq + Clone> Layout<W> {
                 let area = self.cell_area();
                 let ws = &mut self.workspaces[to];
                 let tiles = ws.tiles.take().expect("tiles");
-                let flip = dir.horizontal() != tiles.rects(area)[ti].side_by_side(false);
+                let flip = dir.horizontal() != bsp::side_by_side(&tiles.rects(area)[ti], false);
                 let (tiles, index) = tiles.split_with(ti, window.clone(), dir.first(), flip);
                 ws.tiles = Some(tiles);
                 ws.maximized = false;
@@ -815,7 +815,7 @@ impl<W: PartialEq + Clone> Layout<W> {
             Landing::Beside(target, dir) => {
                 let (cell, _) = self.locate(target)?;
                 let (tiles, ti) = without(cell, target)?;
-                let flip = dir.horizontal() != tiles.rects(area)[ti].side_by_side(false);
+                let flip = dir.horizontal() != bsp::side_by_side(&tiles.rects(area)[ti], false);
                 let (tiles, index) = tiles.split_with(ti, None, dir.first(), flip);
                 Some((cell, tiles.rects(area)[index]))
             }
