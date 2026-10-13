@@ -63,7 +63,7 @@ const fn action(name: &'static str, label: &'static str, gesture: bool) -> Actio
     Action { name, label, gesture }
 }
 
-const ACTION_LIST: [Action; 26] = [
+const ACTION_LIST: [Action; 27] = [
     action("focus-column-left", "왼쪽 창으로", true),
     action("focus-column-right", "오른쪽 창으로", true),
     action("focus-workspace-up", "위 워크스페이스로", true),
@@ -81,6 +81,7 @@ const ACTION_LIST: [Action; 26] = [
     action("widen-column", "창 넓히기", false),
     action("narrow-column", "창 좁히기", false),
     action("maximize-tile", "타일을 칸 가득 키우기", true),
+    action("toggle-fullscreen", "전체 화면 켜고 끄기", true),
     action("close-window", "창 닫기", false),
     action("toggle-dock", "독 열고 닫기", false),
     action("home", "홈", true),

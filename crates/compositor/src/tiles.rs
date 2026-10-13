@@ -148,7 +148,7 @@ impl Subline {
             return None;
         }
         let moving = self.desk().motion.0.is_moving() || self.desk().motion.1.is_moving();
-        if moving || self.desk().camera.zoom(Instant::now()) < 0.999 || self.over_popup(pos) {
+        if moving || self.desk().camera.zoom(Instant::now()) < 0.999 || self.over_popup(pos) || self.fullscreen_over(pos) {
             return None;
         }
         let cell = self.layout().active_workspace();

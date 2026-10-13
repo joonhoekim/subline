@@ -351,6 +351,7 @@ impl Subline {
                                 window: ipc_window(&c.window),
                                 width: c.width.into(),
                                 tile: tiles.get(i).map(|t| [t.x, t.y, t.w, t.h]),
+                                fullscreen: self.is_fullscreen(&c.window),
                             })
                             .collect(),
                         active_column: ws.active_column(),

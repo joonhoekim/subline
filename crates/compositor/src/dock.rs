@@ -359,7 +359,6 @@ impl Dock {
     }
 
     /// A visual cue only: the bottom-edge gesture works along the whole edge.
-    // TODO: hiding it over fullscreen apps.
     pub fn handle_element(&mut self, cx: &Cx, scene: &Scene, edge: bool, scale: f64) -> Option<SolidColorRenderElement> {
         if !cx.settings.flag("hints.handle") || scene.view != View::Ribbon || scene.dock || edge {
             return None;

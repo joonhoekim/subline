@@ -145,6 +145,7 @@ impl Subline {
         R::TextureId: Clone + Send + 'static,
     {
         let (popup_window, stamp) = (self.input_popup_window(), self.layout_stamp());
+        let front = self.fullscreen_in_front(here.display);
         let Subline { displays, grids, settings, drag, space, dialogs, input_method, .. } = self;
         let Desk { shell, camera, motion, cells, grid_cells, overview, highlight, tiles, .. } = &mut *displays.list[here.display].desk;
         let scene = Scene::new(here, stamp, grids.get(here.grid), settings, *drag, shell, camera, motion, cells, grid_cells, overview, space, dialogs);
@@ -158,7 +159,7 @@ impl Subline {
         let mut line = Vec::new();
         let mut lit_time = std::time::Duration::ZERO;
         for window in windows {
-            if tiles.lifted() == Some(&window) {
+            if tiles.lifted() == Some(&window) || front.contains(&window) {
                 continue;
             }
             // The space places a window's content; its surfaces start before that by any shadow.

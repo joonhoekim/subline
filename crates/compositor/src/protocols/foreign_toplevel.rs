@@ -1,8 +1,8 @@
 //! The windows for task bars and docks: ext-foreign-toplevel-list-v1 (Smithay's, whose handles
 //! also name windows for ext-image-copy-capture) and wlr-foreign-toplevel-management-unstable-v1
-//! (DankMaterialShell, Waybar). A window is activated (shown and focused) or closed; minimizing,
-//! maximizing and fullscreen are not asked of a tiling shell and are let go. Activated is the
-//! window with the keyboard. Shaped after niri's.
+//! (DankMaterialShell, Waybar). A window is activated (shown and focused), closed, or made
+//! fullscreen and back; minimizing and maximizing are not asked of a tiling shell and are let go.
+//! Activated is the window with the keyboard. Shaped after niri's.
 
 use smithay::{
     desktop::Window,
@@ -42,6 +42,7 @@ struct Toplevel {
     title: String,
     app_id: String,
     activated: bool,
+    fullscreen: bool,
     output: Option<Output>,
     ext: ForeignToplevelHandle,
     /// Each wlr manager's handle and the outputs it was told the window is on.
@@ -74,9 +75,10 @@ fn title_and_app_id(window: &Window) -> (String, String) {
     })
 }
 
-fn wlr_states(activated: bool) -> Vec<u8> {
-    let states: &[u32] = if activated { &[zwlr_foreign_toplevel_handle_v1::State::Activated as u32] } else { &[] };
-    states.iter().flat_map(|s| s.to_ne_bytes()).collect()
+fn wlr_states(activated: bool, fullscreen: bool) -> Vec<u8> {
+    use zwlr_foreign_toplevel_handle_v1::State;
+    let states = [(activated, State::Activated), (fullscreen, State::Fullscreen)];
+    states.iter().filter(|(on, _)| *on).flat_map(|(_, s)| (*s as u32).to_ne_bytes()).collect()
 }
 
 /// Tells `handle` which of its client's outputs the window is on, if that changed.
@@ -105,7 +107,7 @@ impl Toplevel {
         manager.toplevel(&handle);
         handle.title(self.title.clone());
         handle.app_id(self.app_id.clone());
-        handle.state(wlr_states(self.activated));
+        handle.state(wlr_states(self.activated, self.fullscreen));
         let mut told = Vec::new();
         send_outputs(&handle, &mut told, self.output.as_ref());
         handle.done();
@@ -147,12 +149,13 @@ impl Subline {
         for window in order {
             let (title, app_id) = title_and_app_id(window);
             let activated = focus.as_ref() == window.toplevel().map(|t| t.wl_surface());
+            let fullscreen = self.is_fullscreen(window);
             let output = self.output_of(window);
             let ft = &mut self.protocols.foreign_toplevels;
             let Some(t) = ft.toplevels.iter_mut().find(|t| &t.window == window) else {
                 let ext = ft.list.new_toplevel::<Subline>(title.clone(), app_id.clone());
                 ext.user_data().insert_if_missing(|| window.clone());
-                let mut t = Toplevel { window: window.clone(), title, app_id, activated, output, ext, wlr: Vec::new() };
+                let mut t = Toplevel { window: window.clone(), title, app_id, activated, fullscreen, output, ext, wlr: Vec::new() };
                 for manager in &ft.managers {
                     t.add_wlr(&dh, manager);
                 }
@@ -162,7 +165,7 @@ impl Subline {
             };
             let title_changed = t.title != title;
             let app_id_changed = t.app_id != app_id;
-            let activated_changed = t.activated != activated;
+            let activated_changed = t.activated != activated || t.fullscreen != fullscreen;
             if title_changed {
                 t.ext.send_title(&title);
             }
@@ -181,7 +184,7 @@ impl Subline {
                     handle.app_id(app_id.clone());
                 }
                 if activated_changed {
-                    handle.state(wlr_states(activated));
+                    handle.state(wlr_states(activated, fullscreen));
                 }
                 changed |= title_changed || app_id_changed || activated_changed;
                 if changed {
@@ -190,7 +193,7 @@ impl Subline {
                 }
             }
             sent |= title_changed || app_id_changed;
-            (t.title, t.app_id, t.activated, t.output) = (title, app_id, activated, output);
+            (t.title, t.app_id, t.activated, t.fullscreen, t.output) = (title, app_id, activated, fullscreen, output);
         }
         // The loop runs this after dispatching; what changed goes out without waiting for a frame.
         if sent {
@@ -241,6 +244,8 @@ impl Dispatch2<ZwlrForeignToplevelHandleV1, Subline> for WlrHandleData {
                 state.go_to_window(&target);
             }
             zwlr_foreign_toplevel_handle_v1::Request::Close => window.toplevel().unwrap().send_close(),
+            zwlr_foreign_toplevel_handle_v1::Request::SetFullscreen { output } => state.set_fullscreen(&window, true, output.as_ref().and_then(Output::from_resource)),
+            zwlr_foreign_toplevel_handle_v1::Request::UnsetFullscreen => state.set_fullscreen(&window, false, None),
             _ => {}
         }
     }

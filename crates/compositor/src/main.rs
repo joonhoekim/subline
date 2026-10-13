@@ -15,6 +15,7 @@ mod gesture;
 mod field;
 mod focus;
 mod frame;
+mod fullscreen;
 mod greetd;
 mod greeter;
 mod grids;

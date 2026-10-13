@@ -256,6 +256,8 @@ pub enum Action {
     MoveWindowToDisplayDown,
     /// `$TERMINAL`, xdg-terminal-exec or the first known terminal installed.
     Terminal,
+    /// The focused window covers its whole display, or goes back to its tile.
+    ToggleFullscreen,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -398,6 +400,9 @@ pub struct Column {
     /// In grid mode, the window's tile within its cell: x, y, width, height in logical pixels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tile: Option<[i32; 4]>,
+    /// It covers its display while its cell shows in the ribbon.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fullscreen: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

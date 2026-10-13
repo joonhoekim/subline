@@ -99,6 +99,9 @@ pub struct Subline {
     pub outputs: crate::outputs::Outputs,
     /// Windows with a parent (dialogs): over their parent's column, not columns of their own.
     pub dialogs: Vec<Window>,
+    /// Windows covering their whole display wherever their cell shows in the ribbon; their
+    /// tiles stay as they were underneath.
+    pub fullscreen: Vec<Window>,
     /// Every grid by number, each display's shown one among them.
     pub grids: crate::grids::Grids,
     pub popups: PopupManager,
@@ -200,6 +203,7 @@ impl Subline {
             displays: Default::default(),
             outputs: crate::outputs::Outputs::load(),
             dialogs: Vec::new(),
+            fullscreen: Vec::new(),
             grids: Default::default(),
             popups: PopupManager::default(),
             keys: Default::default(),
@@ -362,7 +366,7 @@ impl Subline {
         if self.lock.locked {
             return self.lock_surface_under(pos);
         }
-        self.layer_surface_under(pos, crate::layers::ABOVE_WINDOWS)
+        self.layer_surface_under(pos, self.layers_over(pos))
             .or_else(|| self.window_surface_under(pos))
             .or_else(|| self.layer_surface_under(pos, crate::layers::UNDER_WINDOWS))
     }
@@ -374,7 +378,7 @@ impl Subline {
             Some(crate::surfaces::ModalKind::Greeter) => None,
             Some(crate::surfaces::ModalKind::Lock) => self.lock_surface_under(pos),
             None if self.desk().shell.view == subline_ipc::View::Ribbon => self.surface_under(pos),
-            None => self.layer_surface_under(pos, crate::layers::ABOVE_WINDOWS),
+            None => self.layer_surface_under(pos, self.layers_over(pos)),
         }
     }
 
@@ -405,6 +409,7 @@ impl Subline {
     /// window of the display at hand.
     pub fn relayout(&mut self) {
         self.request_redraw();
+        self.fullscreen_settle();
         self.arrange_displays();
         self.mirrors_follow();
         self.layers_arrange();
@@ -477,16 +482,26 @@ impl Subline {
         let Some(view) = self.viewport() else { return Some(Default::default()) };
         let insets = self.insets();
         let top = self.strip_reserve();
+        let ribbon = self.desk().shell.view == subline_ipc::View::Ribbon;
+        let covered = ribbon && self.layout().active_window().is_some_and(|a| self.fullscreen.contains(a));
         let keyboard_touch = commit && self.keyboard_index().is_some_and(|k| self.touch_displays().contains(&k));
         if commit && self.on_touch_display() && (here || !keyboard_touch) {
             let (long, short) = self.current_output().map_or(subline_gesture::Config::default().screen_mm, crate::displays::size_mm);
             let (long, short) = (long.max(short), long.min(short));
             let screen = if view.size.w >= view.size.h { (long, short) } else { (short, long) };
-            // A tap anywhere on the strip is the shell's, with a millimetre to spare.
-            let top_edge = self.recognizer.config.edge_mm.max(top as f64 * screen.1 / view.size.h as f64 + 1.0);
+            // A tap anywhere on the strip is the shell's, with a millimetre to spare; over a
+            // fullscreen window there is no strip to tap.
+            let strip = if covered { 0 } else { top };
+            let top_edge = self.recognizer.config.edge_mm.max(strip as f64 * screen.1 / view.size.h as f64 + 1.0);
             self.recognizer.set_screen(screen, top_edge);
         }
-        let placements: Vec<_> = self.layout_mut().arrange(view.size.w, view.size.h, insets.area(view.size.w, view.size.h)).into_iter().map(|(w, p)| (w.clone(), p)).collect();
+        let area = insets.area(view.size.w, view.size.h);
+        let mut placements: Vec<_> = self.layout_mut().arrange(view.size.w, view.size.h, area).into_iter().map(|(w, p)| (w.clone(), p)).collect();
+        self.desk_mut().fullscreen_laid = ribbon;
+        for (_, p) in placements.iter_mut().filter(|(w, _)| ribbon && self.fullscreen.contains(w)) {
+            // Its cell's (or column's) whole view, over the strip and what layers keep clear.
+            (p.x, p.y, p.width, p.height) = (p.cell.x - area.x, p.cell.y - area.y, view.size.w, view.size.h);
+        }
         let active = self.layout().active_window().cloned();
         let ws = self.layout().active_workspace();
 
@@ -548,6 +563,7 @@ impl Subline {
         for (window, p) in placements.iter().filter(|_| commit) {
             let toplevel = window.toplevel().unwrap();
             let is_active = here && Some(window) == active.as_ref();
+            let full = ribbon && self.fullscreen.contains(window);
             toplevel.with_pending_state(|state| {
                 state.size = Some((p.width, p.height).into());
                 for s in [
@@ -556,7 +572,16 @@ impl Subline {
                     xdg_toplevel::State::TiledTop,
                     xdg_toplevel::State::TiledBottom,
                 ] {
-                    state.states.set(s);
+                    if full {
+                        state.states.unset(s);
+                    } else {
+                        state.states.set(s);
+                    }
+                }
+                if full {
+                    state.states.set(xdg_toplevel::State::Fullscreen);
+                } else {
+                    state.states.unset(xdg_toplevel::State::Fullscreen);
                 }
                 if is_active {
                     state.states.set(xdg_toplevel::State::Activated);
@@ -579,13 +604,19 @@ impl Subline {
         for window in self.layout().maximized_windows().cloned().collect::<Vec<_>>() {
             self.space.raise_element(&window, false);
         }
+        for (window, _) in placements.iter().filter(|(w, _)| ribbon && self.fullscreen.contains(w)) {
+            self.space.raise_element(window, false);
+        }
         for (dialog, loc) in &dialogs {
             self.space.map_element(dialog.clone(), *loc, true);
         }
         let active = dialogs.iter().rev().map(|(d, _)| d).find(|d| active.as_ref().is_some_and(|a| parent_of(d).as_ref() == Some(a.toplevel().unwrap().wl_surface()))).cloned().or(active);
 
         let screen = crate::bsp::Rect { x: 0, y: 0, w: view.size.w, h: view.size.h };
-        let visible = placements.iter().filter(|(_, p)| overlap(&crate::bsp::Rect { x: p.x, y: p.y, w: p.width, h: p.height }, &screen)).count();
+        let visible = match covered {
+            true => 1,
+            false => placements.iter().filter(|(_, p)| overlap(&crate::bsp::Rect { x: p.x, y: p.y, w: p.width, h: p.height }, &screen)).count(),
+        };
         self.highlight_update(visible);
 
         let emptied = self.desk().shell.view == subline_ipc::View::Ribbon && self.layout().active_is_empty() && self.drag.is_none() && !self.lifting();

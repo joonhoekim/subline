@@ -1,9 +1,10 @@
 //! xdg-shell: a new toplevel goes into the grid at hand, a dialog over its parent; popups are
-//! kept on their window's display.
+//! kept on their window's display. Fullscreen is asked for here and kept in `fullscreen.rs`.
 
 use smithay::{
     desktop::{PopupKind, Window, find_popup_root_surface, get_popup_toplevel_coords},
-    reexports::wayland_server::protocol::wl_seat,
+    output::Output,
+    reexports::wayland_server::protocol::{wl_output, wl_seat},
     utils::Serial,
     wayland::shell::xdg::{PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState},
 };
@@ -65,6 +66,21 @@ impl XdgShellHandler for Subline {
         });
         self.unconstrain_popup(&surface);
         surface.send_repositioned(token);
+    }
+
+    fn fullscreen_request(&mut self, surface: ToplevelSurface, output: Option<wl_output::WlOutput>) {
+        match self.window_for_surface(surface.wl_surface()) {
+            Some(window) => self.set_fullscreen(&window, true, output.as_ref().and_then(Output::from_resource)),
+            None => {
+                surface.send_configure();
+            }
+        }
+    }
+
+    fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
+        if let Some(window) = self.window_for_surface(surface.wl_surface()) {
+            self.set_fullscreen(&window, false, None);
+        }
     }
 
     fn grab(&mut self, _surface: PopupSurface, _seat: wl_seat::WlSeat, _serial: Serial) {}

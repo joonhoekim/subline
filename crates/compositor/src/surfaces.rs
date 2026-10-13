@@ -273,6 +273,9 @@ pub enum SurfaceId {
     /// or the lock.
     Modal,
     Dock,
+    /// Fullscreen windows, while their display rests in the ribbon: over the strip (which
+    /// gives way), the handle and top layer surfaces.
+    Fullscreen,
     /// The handle and keyboard hints along the edges of a touch display.
     Hints,
     /// layer-shell's top layer: over the windows, home and the overview, under the shell.
@@ -320,6 +323,7 @@ pub const SURFACES: &[Surface] = &[
     row(Osk, Some("osk"), Some(3), None, Some(0)),
     row(Modal, Some("modal"), Some(4), None, Some(2)),
     row(Dock, Some("dock"), Some(5), Some(3), None),
+    row(Fullscreen, Some("fullscreen"), None, None, None),
     row(Hints, None, None, None, None),
     row(Top, Some("top"), Some(6), None, None),
     row(Home, Some("home"), None, None, Some(1)),
@@ -519,6 +523,7 @@ impl Subline {
                 Bottom => self.layer_elements(&here.output, renderer, scale, Layer::Bottom, &mut elements),
                 Background => self.layer_elements(&here.output, renderer, scale, Layer::Background, &mut elements),
                 Dock => elements.extend(self.dock_elements(here, renderer, scale)),
+                Fullscreen => elements.extend(self.fullscreen_elements(here, renderer, scale)),
                 Hints if touch => elements.extend(self.hint_elements(here, scale).into_iter().map(ShellElement::Solid)),
                 Home => elements.extend(self.home_elements(here, renderer, scale)),
                 Cover => elements.extend(self.cover_elements(here, renderer, scale)),
@@ -582,8 +587,8 @@ mod tests {
         assert_eq!(
             stack,
             [
-                Cursor, Osd, Overlay, Strip, Panel, Banner, Launch, Indicator, Osk, Modal, Dock, Hints, Top, Home, Cover, Tiles, Overview, Windows,
-                Bottom, Background, Wallpaper
+                Cursor, Osd, Overlay, Strip, Panel, Banner, Launch, Indicator, Osk, Modal, Dock, Fullscreen, Hints, Top, Home, Cover, Tiles, Overview,
+                Windows, Bottom, Background, Wallpaper
             ]
         );
         assert_eq!(claim_order(), [Banner, Panel, Overlay, Osk, Modal, Dock, Top, Tiles, Overview, Windows]);

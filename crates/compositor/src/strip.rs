@@ -399,6 +399,9 @@ impl Subline {
     /// A click on the strip, on this display.
     pub fn strip_click(&mut self, pos: Point<f64, Logical>) -> bool {
         let Some(here) = self.here_at_hand() else { return false };
+        if self.strip_covered(here.display) {
+            return false;
+        }
         let (facts, reserve) = (self.strip_facts(), self.strip_reserve());
         let Some(click) = self.parts(&here, |p| Strip::click(&p.cx, &facts, p.paint, reserve, pos)) else { return false };
         match click {
@@ -450,7 +453,7 @@ impl Subline {
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
-        if self.strip_reserve() == 0 {
+        if self.strip_reserve() == 0 || self.strip_covered(here.display) {
             return Vec::new();
         }
         let facts = self.strip_facts();

@@ -91,6 +91,7 @@ const DEFAULT: &[(&str, &str)] = &[
     ("Mod+K", "toggle-keyboard"),
     ("Mod+Comma", "spawn:subline-settings"),
     ("Mod+F", "maximize-tile"),
+    ("F11", "toggle-fullscreen"),
     ("Mod+Shift+S", "screenshot"),
 ];
 
@@ -154,6 +155,7 @@ const IJKL: &[(&str, &str)] = &[
     ("Mod+C", "control-center"),
     ("Mod+Comma", "spawn:subline-settings"),
     ("Mod+F", "maximize-tile"),
+    ("F11", "toggle-fullscreen"),
     ("Mod+Shift+S", "screenshot"),
 ];
 
@@ -221,7 +223,7 @@ pub fn bindings(preset: &str, user: &[(String, String)]) -> (Vec<Binding>, Vec<S
     (out, warnings)
 }
 
-/// `sym` is the key's unshifted symbol.
+/// `sym` is the key's unshifted symbol. A binding without Mod (F11) takes its key from apps.
 pub fn lookup<'a>(bindings: &'a [Binding], mod_key: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<&'a Binding> {
     let (main, alt) = match mod_key {
         ModKey::Super => (mods.logo, mods.alt),
@@ -229,9 +231,6 @@ pub fn lookup<'a>(bindings: &'a [Binding], mod_key: ModKey, mods: &ModifiersStat
         ModKey::Alt => (mods.alt, false),
     };
     let pressed = Mods { main, shift: mods.shift, ctrl: mods.ctrl, alt };
-    if !pressed.main {
-        return None;
-    }
     let sym = lower(sym);
     bindings.iter().find(|b| {
         let want = if mod_key == ModKey::Alt { Mods { alt: false, ..b.mods } } else { b.mods };
@@ -285,6 +284,10 @@ impl Subline {
             }
             Action::MaximizeTile => {
                 self.tiles_maximize();
+                false
+            }
+            Action::ToggleFullscreen => {
+                self.toggle_fullscreen();
                 false
             }
             Action::ToggleKeyboard => {
@@ -346,6 +349,11 @@ mod tests {
         assert_eq!(find(&b, a, mods(false, true, false), Keysym::q), Some(Bound::Action(Action::CloseWindow)));
         assert_eq!(find(&b, a, mods(false, false, false), Keysym::q), None);
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::f), Some(Bound::Action(Action::MaximizeTile)));
+        assert_eq!(find(&b, s, mods(false, false, false), Keysym::F11), Some(Bound::Action(Action::ToggleFullscreen)), "without Mod");
+        assert_eq!(find(&b, a, mods(false, false, false), Keysym::F11), Some(Bound::Action(Action::ToggleFullscreen)));
+        assert_eq!(find(&b, s, mods(true, false, false), Keysym::F11), None);
+        assert_eq!(find(&b, a, mods(false, true, false), Keysym::F11), None);
+        assert_eq!(find(&b, s, mods(false, false, false), Keysym::q), None, "letters go to the app");
     }
 
     #[test]

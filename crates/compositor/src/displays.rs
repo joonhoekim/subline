@@ -80,6 +80,8 @@ pub struct Desk {
     pub strip: crate::strip::Strip,
     pub empty: crate::empty::Empty,
     pub wallpaper: crate::wallpaper::Wallpaper,
+    /// The view was the ribbon when its grid was last laid out: fullscreen windows covered it.
+    pub fullscreen_laid: bool,
 }
 
 /// What a monitor is known by when it comes back: its EDID.

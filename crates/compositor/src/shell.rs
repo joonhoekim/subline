@@ -124,6 +124,7 @@ impl Subline {
             self.home_search_end();
         }
         self.osk_aim();
+        self.fullscreen_view_changed();
         self.request_redraw();
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
         // An empty kept workspace on the ribbon shows its home: between the two nothing moves.

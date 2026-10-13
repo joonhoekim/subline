@@ -97,6 +97,11 @@ impl Subline {
         })
     }
 
+    /// The layers drawn over the windows at `pos`: only the overlay over a fullscreen window.
+    pub fn layers_over(&self, pos: Point<f64, Logical>) -> &'static [Layer] {
+        if self.fullscreen_over(pos) { &[Layer::Overlay] } else { ABOVE_WINDOWS }
+    }
+
     /// The layer surface (on any display) whose tree or popups hold `surface`.
     pub fn layer_of(&self, surface: &WlSurface) -> Option<(Output, LayerSurface)> {
         self.displays.outputs().into_iter().chain(self.displays.mirrors.iter().map(|m| m.output.clone())).find_map(|o| {
@@ -128,7 +133,8 @@ impl Subline {
         match event {
             TouchEvent::Down { slot, x, y } => {
                 let Some(pos) = self.denormalized(x, y) else { return false };
-                if self.layer_surface_under(pos, layers).is_none() {
+                let layers: Vec<Layer> = layers.iter().copied().filter(|&l| l != Layer::Top || !self.fullscreen_over(pos)).collect();
+                if self.layer_surface_under(pos, &layers).is_none() {
                     return false;
                 }
                 self.layer_touches.push(slot);
