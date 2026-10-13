@@ -4,7 +4,7 @@ use smithay::backend::renderer::element::{
 };
 use subline_gesture::Axis;
 
-use crate::state::Subline;
+use crate::{gesture::Drag, surfaces::Cx};
 
 const DOT: i32 = 8;
 const GAP: i32 = 10;
@@ -20,18 +20,16 @@ pub struct Indicator {
     buffers: Vec<SolidColorBuffer>,
 }
 
-impl Subline {
+impl Indicator {
     /// Shown only while a sideways swipe is held: where a release would land.
-    pub fn indicator_elements(&mut self, scale: f64) -> Vec<SolidColorRenderElement> {
-        let Some(drag) = self.drag else { return Vec::new() };
-        let Some(view) = self.viewport() else {
-            return Vec::new();
-        };
+    pub fn render(&mut self, cx: &Cx, drag: Option<Drag>, scale: f64) -> Vec<SolidColorRenderElement> {
+        let Some(drag) = drag else { return Vec::new() };
+        let view = cx.viewport;
         // A grid's sideways swipe goes to a cell, which the workspace list shows.
-        if drag.axis != Axis::Horizontal || self.layout().grid().is_some() {
+        if drag.axis != Axis::Horizontal || cx.layout.grid().is_some() {
             return Vec::new();
         }
-        let ws = &self.layout().workspaces()[self.layout().active_workspace()];
+        let ws = &cx.layout.workspaces()[cx.layout.active_workspace()];
         let (count, current) = (ws.columns().len(), ws.active_column());
         if count < 2 {
             return Vec::new();
@@ -48,7 +46,7 @@ impl Subline {
             let color = if i as usize == target { ACTIVE } else { IDLE };
             rects.push(((first.0 + step.0 * i, first.1 + step.1 * i), (DOT, DOT), color));
         }
-        let buffers = &mut self.indicator.buffers;
+        let buffers = &mut self.buffers;
         buffers.resize_with(rects.len(), || SolidColorBuffer::new((1, 1), [0.0; 4]));
         // Dots first: the first element is drawn on top.
         rects

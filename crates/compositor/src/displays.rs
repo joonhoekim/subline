@@ -331,7 +331,7 @@ impl Subline {
     }
 
     /// The display the keyboard was last called up on, which it also goes away on.
-    fn osk_shown(&self) -> Option<usize> {
+    pub fn osk_shown(&self) -> Option<usize> {
         self.displays.index(self.displays.osk.as_ref()?)
     }
 

@@ -293,7 +293,12 @@ impl Subline {
 
     /// What the shell keeps of each side of the display at hand.
     pub fn insets(&self) -> Insets {
-        let layers = self.layer_insets();
+        self.current_output().or(self.primary_output()).map_or(Insets { top: self.strip_reserve(), ..Default::default() }, |o| self.insets_of(o))
+    }
+
+    /// What the shell keeps of each side of display `output`.
+    pub fn insets_of(&self, output: &smithay::output::Output) -> Insets {
+        let layers = self.layer_insets_of(output);
         Insets { top: self.strip_reserve() + layers.top, ..layers }
     }
 
@@ -305,10 +310,15 @@ impl Subline {
     /// Logical pixels for `mm` on the display at hand.
     pub fn mm(&self, mm: f64) -> f64 {
         let Some(output) = self.current_output().or(self.primary_output()) else { return 0.0 };
+        mm * self.px_per_mm(output)
+    }
+
+    /// Logical pixels in a millimetre on display `output`.
+    pub fn px_per_mm(&self, output: &smithay::output::Output) -> f64 {
         self.space.output_geometry(output).map_or(0.0, |v| {
             let (long, short) = crate::displays::size_mm(output);
             let across = if v.size.w >= v.size.h { long.max(short) } else { long.min(short) };
-            mm * v.size.w as f64 / across
+            v.size.w as f64 / across
         })
     }
 

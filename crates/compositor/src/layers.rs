@@ -49,8 +49,7 @@ impl Subline {
     }
 
     /// What layer surfaces keep clear along each side of the display at hand.
-    pub fn layer_insets(&self) -> Insets {
-        let Some(output) = self.current_output().or(self.primary_output()) else { return Insets::default() };
+    pub fn layer_insets_of(&self, output: &Output) -> Insets {
         let Some(view) = self.space.output_geometry(output) else { return Insets::default() };
         let zone = layer_map_for_output(output).non_exclusive_zone();
         if zone.size.w <= 0 || zone.size.h <= 0 {
