@@ -15,7 +15,7 @@
 - 빌드는 네이티브(aarch64, cargo 1.95). `cargo build`, `cargo test`.
 - 중첩 실행: GNOME 세션(`wayland-0`) 안에 winit 창으로 띄운다.
   `WAYLAND_DISPLAY=wayland-0 XDG_RUNTIME_DIR=/run/user/1000 ./target/debug/subline`.
-  사람이 화면을 보거나 입력해야 하는 시험은 이 순서로 한다.
+  사람이 화면을 보거나 입력해야 하는 시험은 이 순서로 한다. 기기에서 자동으로 확인할 수 있는 것([시험과 검증](docs/testing.md))은 사람을 부르지 않는다.
   1. 사전 조건을 먼저 확인하고, 모자라면 한 번에 모아 요청한다: GNOME 사용자 세션(`pgrep -a gnome-shell`, GDM 로그인 화면이면 없음),
      입력 장치(`grep ^N: /proc/bus/input/devices`), 빌드.
   2. 할 일, 기대 결과, 창이 떠 있는 시간을 채팅에 적고 `nautice say -a -c both "..."`로 부른 뒤 **턴을 끝낸다**.
@@ -26,13 +26,17 @@
   GNOME이 Super 조합을 가로채므로 winit에서는 단축키의 Super(와 Super+Alt) 자리를 Alt가 대신한다(`Alt+←`, `Alt+R`).
   GNOME 세션이 로그아웃돼 있으면 winit이 `NoCompositor`로 실패한다. 키보드 시험에는 사람이 BT 키보드를 붙인다.
 - Smithay에 의존하지 않는 크레이트(gesture, hangul, osk-layout, config, ipc, sysinfo)는 백엔드 없이 `cargo test`로 검증한다.
-- 시험은 `cargo test -p subline -p subline-config -p subline-ipc -p subline-gesture -p subline-settings -p subline-osk-layout -p subline-hangul -p subline-sysinfo`로 돌린다(voice 크레이트는 태블릿 전용이라 빼도 된다). 자리는 [코드 구조의 시험](docs/architecture.md#시험)에 있다:
+- 시험은 `cargo test -p subline -p subline-config -p subline-ipc -p subline-gesture -p subline-settings -p subline-osk-layout -p subline-hangul -p subline-sysinfo -p subline-check`로 돌린다(voice 크레이트는 태블릿 전용이라 빼도 된다). 자리는 [코드 구조의 시험](docs/architecture.md#시험)에 있다:
   - `crates/compositor/tests/*.rs`는 진짜 `subline --headless`를 제 `XDG_RUNTIME_DIR`로 띄워 IPC와 Wayland 클라이언트로 모는 통합 시험이다(도우미는 `tests/common/`). headless도 그리므로 그리기 경로까지 시험된다.
   - 디버그 빌드에서는 `verify_invariants()`(`invariants.rs`)가 격자·디스플레이를 바꿀 때마다 규칙을 확인하고 깨지면 패닉한다. `tests/random.rs`가 창·격자·디스플레이를 씨앗 있는 무작위로 바꾸고, `layout.rs`·`bsp.rs`에도 무작위 연산 시험이 있다. 규칙을 바꾸면 `invariants.rs`와 문서의 규칙 표를 함께 고친다.
   - 부하가 크면 가끔 실패하는 시험이 있다(목록은 문서의 시험 절). 다시 돌려 보고 나서 걱정한다.
   - 기기에서 띄우는 시험이 아니면 headless로 한다. 짧은 `XDG_RUNTIME_DIR`(`mktemp -d /tmp/sl.XXXX`)을 쓰고, 앱을 띄울 때는 `dbus-run-session`으로 버스를 따로 둔다(아니면 살아 있는 세션을 건드린다).
 - 기기에서는 greetd 로그인 화면(tuigreet, VT 7)에서 subline 세션으로 들어간다(`tools/session/install.sh`로 설치, `disable`로 GDM 복귀).
-  release 빌드를 고친 뒤 `tools/session/install.sh`로 바이너리를 바꾸고, 사람에게 Ctrl+Alt+Backspace 후 다시 로그인해 달라고 한다.
+  release 빌드를 고친 뒤 `tools/session/install.sh`로 바이너리를 바꾸고, 사람에게 다시 로그인(Ctrl+Alt+Backspace 후)만 부탁한다(`nautice say -c visual`).
+  새 세션이 뜨면 확인은 사람에게 묻지 않고 `tools/device-check.sh`로 한다([시험과 검증](docs/testing.md#설치한-뒤)): 조용한 단계는 늘, 운전 단계(`--intrusive`: uinput 터치·키, 회전 훅, 화면 끄기, VT 바꾸기, 잠금)는 주인이 10분 넘게 손대지 않았을 때 돈다.
+  결과는 `~/subline-checks/<시각>/report.md`와 스크린샷이다. 사람에게는 스크린샷으로도 알 수 없는 것(손맛)만 묻는다.
+  greetd `[initial_session]` 자동 로그인을 주인이 켜 두면 다시 로그인도 에이전트가 한다(세션을 끝내고 greetd를 다시 시작, [로그인 없이](docs/testing.md#로그인-없이)). 그 설정은 주인이 정하고 에이전트는 바꾸지 않는다.
+  uinput 권한은 `tools/check/install.sh`(udev 규칙), 주입기 자체 시험은 `tools/check/inject-selftest.sh`(살아 있는 세션에 닿지 않는 격리 장치).
   greetd 설정(로그인 화면)을 바꿨으면 사용자 세션을 먼저 끝내고(`loginctl terminate-session <id>`) greetd를 다시 시작한다. 세션이 살아 있는 채로 restart하면 그 세션을 맡은 옛 greetd 프로세스가 남아, 세션이 끝날 때 옛 설정의 로그인 화면을 하나 더 띄운다.
   기기 세션의 로그 수준은 `~/.config/subline/rust_log`의 첫 줄(예: `subline=debug`)이 `RUST_LOG`가 된다. 파일을 만들거나 지운 뒤 다시 로그인하면 되고, 설치된 스크립트는 고치지 않는다.
   버벅임은 다시 로그인하지 않고 프레임 계측으로 본다: `subline msg perf on`, 재현, `subline msg perf status`(간격 분포, build/render 백분위, 오래 걸린 부분, 느린 프레임과 주범), `subline msg perf dump ~/perf.jsonl`(마지막 2000 프레임, 줄마다 JSON), `subline msg perf off`. `perf overlay on|off`은 오른쪽 위에 프레임 그래프를 띄운다(초록: 주사 간격 안, 노랑: 넘음, 빨강: 늦게 표시됨).

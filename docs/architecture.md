@@ -17,11 +17,13 @@ graph LR
   hangul["subline-hangul<br/>두벌식 오토마타"]
   sysinfo["subline-sysinfo<br/>/proc·sysfs 읽기: CPU·메모리·디스크·네트워크<br/>온도·배터리·밝기·GPU"]
   voice["subline-voice<br/>TTS, 따로 진행 중"]
+  check["subline-check<br/>uinput 주입·잠금 클라이언트<br/>실기기 검사"]
   compositor --> config & ipc & gesture & osk & hangul & sysinfo
   settings --> config & ipc & sysinfo
+  check --> ipc & gesture
 ```
 
-Smithay에 기대지 않는 크레이트(config, ipc, gesture, osk-layout, hangul, sysinfo)는 백엔드 없이 시험한다. sysinfo는 읽을 뿌리(기본 "/")를 받아 시험에서는 가짜 파일 나무를 읽는다. 크레이트로 뺀 것은 설정 앱과 나누는 것뿐이다. 컴포지터만 쓰는 순수 코드(EDID 읽기, `Rotation`, `.desktop` 읽기, 배치 모델)는 모듈 안 단위 시험으로 본다. voice는 태블릿 전용이고 패키지(`-p subline -p subline-settings`)에 들지 않는다.
+Smithay에 기대지 않는 크레이트(config, ipc, gesture, osk-layout, hangul, sysinfo)는 백엔드 없이 시험한다. sysinfo는 읽을 뿌리(기본 "/")를 받아 시험에서는 가짜 파일 나무를 읽는다. 크레이트로 뺀 것은 설정 앱과 나누는 것뿐이다. 컴포지터만 쓰는 순수 코드(EDID 읽기, `Rotation`, `.desktop` 읽기, 배치 모델)는 모듈 안 단위 시험으로 본다. voice는 태블릿 전용이고 패키지(`-p subline -p subline-settings`)에 들지 않는다. check는 살아 있는 세션을 밖에서 몰고 확인하는 도구이고 역시 패키지에 들지 않는다([시험과 검증](testing.md)).
 
 ## 컴포지터의 층
 
@@ -358,6 +360,7 @@ graph TB
 - **순수 크레이트와 모듈 단위 시험**: `cargo test -p subline-config -p subline-ipc -p subline-gesture -p subline-osk-layout -p subline-hangul -p subline-sysinfo -p subline-settings`. 배치 모델은 연산을 무작위로 섞어 모델이 온전한지 본다(`layout.rs`의 `operations_at_random_keep_the_model_whole`, `bsp.rs`의 `operations_at_random_keep_the_tree_whole`). 인식기는 실제 터치 기록을 재생한다(`crates/gesture/tests/recorded.rs`).
 - **headless 통합 시험**(`crates/compositor/tests/*.rs`, `cargo test -p subline`): 진짜 `subline --headless` 프로세스를 제 `XDG_RUNTIME_DIR`로 띄우고 IPC와 Wayland 클라이언트로 몬다. 도우미는 `tests/common/`(`Compositor`, 최소 클라이언트 `client.rs`·`shell.rs`, 키, 입력기, 캡처, 세션 버스 `bus.rs`). headless는 다시 그리기를 부르거나 움직이는 동안 늘 pixman으로 그려서 그리기 경로도 시험된다. 디버그 빌드라 매번 `verify_invariants`가 돈다.
 - **무작위 시험**: `tests/random.rs`가 창·격자·디스플레이를 씨앗 있는 무작위 차례로 바꾸고, 컴포지터는 바뀔 때마다 규칙을 확인하며 시험은 IPC로 본 상태를 맞춰 본다. `tests/replay.rs`는 기록한 터치(`traces/`)를 재생한다.
+- **실기기 검사**(`tools/device-check.sh`, `crates/check`): 살아 있는 세션을 밖에서 읽고(조용한 단계), 주인이 손을 뗐을 때 uinput 터치·키와 검사 훅(`sensor`, `screen-power`, `feedback` 이벤트, `inputs`, `home-apps`, `close-window`)으로 몬다(운전 단계). 층마다 무엇을 확인하는지와 아직 못 하는 것은 [시험과 검증](testing.md)에 있다.
 - **느릴 때 흔들리는 시험**: 부하가 크면 `grid::home_is_drawn_once…`, `grid::a_restored_grid_comes_back_in_shape_on_the_default_cell`, `osk::modifiers_arrows_and_numbers_are_on_the_keyboard`, `frames::a_window_redrawing_on_one_display_leaves_the_other_still`(다른 frames 시험과 함께 돌 때), `mirror::a_mirror_shows_the_panel_whole_with_bars`, `empty::covers_are_drawn_once_and_moved`, workspaces·outputs 소켓 시험 하나가 가끔 실패한다. 다시 돌려 보고 나서 걱정한다.
 
 ## 용어 \[잠정\]
