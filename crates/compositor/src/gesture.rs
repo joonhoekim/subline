@@ -443,8 +443,8 @@ impl Subline {
     fn step(&self, axis: Axis, px: f64) -> (f64, bool) {
         let towards = if px < 0.0 { 1 } else { -1 };
         match axis {
-            Axis::Horizontal => match self.layout().neighbor_column_width(towards) {
-                Some(width) => (width.pixels(self.extent(axis) as i32) as f64, true),
+            Axis::Horizontal => match self.layout().neighbor_step(towards, self.extent(axis) as i32, self.work_area().map_or(1, |a| a.size.w)) {
+                Some(step) => (step as f64, true),
                 None => (self.extent(axis), false),
             },
             Axis::Vertical => (self.extent(axis), self.layout().has_neighbor_workspace(towards)),

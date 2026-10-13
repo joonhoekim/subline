@@ -885,13 +885,14 @@ impl<W: PartialEq + Clone> Ribbon<W> {
         self.workspaces[self.active].view_x
     }
 
-    /// How far a swipe goes to the next column; in grid mode a whole cell, if there is one.
-    pub fn neighbor_column_width(&self, delta: isize) -> Option<ColumnWidth> {
+    /// How far (px) a swipe goes to the next column, whose width is a share of `area_width`; in
+    /// grid mode a whole cell, a view apart, if there is one.
+    pub fn neighbor_step(&self, delta: isize, view_width: i32, area_width: i32) -> Option<i32> {
         if self.grid().is_some() {
-            return self.cell_beside(delta, 0).map(|_| ColumnWidth::Full);
+            return self.cell_beside(delta, 0).map(|_| view_width);
         }
         let ws = &self.workspaces[self.active];
-        ws.columns.get(ws.active.checked_add_signed(delta)?).map(|c| c.width)
+        ws.columns.get(ws.active.checked_add_signed(delta)?).map(|c| c.width.pixels(area_width))
     }
 
     /// A workspace above or below; in grid mode a cell.
@@ -1111,6 +1112,23 @@ mod tests {
         let area = Rect { x: 10, y: 32, w: 1180, h: 760 };
         let placed: Vec<_> = r.arrange(1200, 800, area).iter().map(|(w, p)| (**w, (p.x, p.y, p.width, p.height))).collect();
         assert_eq!(placed, [(1, (10, -768, 1180, 760)), (2, (10, 32, 1180, 760))]);
+    }
+
+    #[test]
+    fn a_ribbon_beside_a_bar_scrolls_within_the_area() {
+        let mut r = Ribbon::default();
+        r.add_window(1, ColumnWidth::Half);
+        r.add_window(2, ColumnWidth::Half);
+        r.add_window(3, ColumnWidth::Half);
+        let area = Rect { x: 200, y: 0, w: 1000, h: 800 };
+        let spans = |r: &mut Ribbon<u32>| r.arrange(1200, 800, area).iter().map(|(_, p)| (p.x, p.x + p.width)).collect::<Vec<_>>();
+        assert_eq!(spans(&mut r), [(-300, 200), (200, 700), (700, 1200)], "the last column rests at the right edge");
+        assert_eq!(r.rest(1200).0, 500);
+        assert_eq!(r.neighbor_step(-1, 1200, area.w), Some(500), "a column is a share of the area");
+        r.focus_column(-1);
+        r.focus_column(-1);
+        assert_eq!(spans(&mut r), [(200, 700), (700, 1200), (1200, 1700)], "the first column from the bar's edge");
+        assert_eq!(r.rest(1200).0, 0);
     }
 
     #[test]
@@ -1360,10 +1378,10 @@ mod tests {
         r.add_window(1, ColumnWidth::Full);
         r.add_window(2, ColumnWidth::Full);
         r.focus_window(&1);
-        assert_eq!(r.neighbor_column_width(1), Some(ColumnWidth::Full));
+        assert_eq!(r.neighbor_step(1, 1600, 1400), Some(1600), "a view apart");
         assert!(r.go(true, 1));
         assert_eq!(r.active_workspace(), 5);
-        assert!(r.neighbor_column_width(1).is_none(), "the grid ends");
+        assert!(r.neighbor_step(1, 1600, 1400).is_none(), "the grid ends");
         assert!(!r.go(true, 1));
         assert!(r.go(false, 1));
         assert_eq!(r.active_workspace(), 8);

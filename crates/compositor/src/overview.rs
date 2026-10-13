@@ -327,8 +327,8 @@ impl Subline {
         let towards = if remaining < 0.0 { 1 } else { -1 };
         loop {
             let step = match axis {
-                Axis::Horizontal => match self.layout().neighbor_column_width(towards) {
-                    Some(width) => width.pixels(self.extent(axis) as i32) as f64,
+                Axis::Horizontal => match self.layout().neighbor_step(towards, self.extent(axis) as i32, self.work_area().map_or(1, |a| a.size.w)) {
+                    Some(step) => step as f64,
                     None => break,
                 },
                 Axis::Vertical if self.layout().has_neighbor_workspace(towards) => self.extent(axis),

@@ -8,8 +8,9 @@ use std::{sync::atomic::Ordering, time::Duration};
 use common::{
     Compositor, FIXED,
     client::TestWindow,
+    four_fingers,
     shell::{Anchor, KeyboardInteractivity, Layer, LayerSpec, TestLayer, TestLock},
-    wait_for,
+    swipe, wait_for,
 };
 use subline_ipc::{Action, Request, Socket};
 
@@ -204,4 +205,35 @@ fn a_click_after_the_keyboard_moved_focus_goes_to_the_window_under_the_cursor() 
     wait_for("the click on a", || (a.buttons.load(Ordering::Relaxed) == 1).then_some(()));
     assert_eq!(b.buttons.load(Ordering::Relaxed), 1, "none on b");
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
+}
+
+#[test]
+fn a_side_bar_keeps_the_ribbon_beside_it() {
+    let compositor = Compositor::start_configured("1520x952", 0, FIXED);
+    let spec = LayerSpec { layer: Layer::Bottom, anchor: Anchor::LEFT | Anchor::TOP | Anchor::BOTTOM, size: (200, 0), exclusive: 200, keyboard: KeyboardInteractivity::None, color: GREEN.0, popup: false };
+    let _bar = TestLayer::open(&compositor.wayland, spec);
+    wait_for("the windows to make room", || (work_area(&compositor) == [200, 32, 1320, 920]).then_some(()));
+    let _a = open(&compositor, "test.a", RED.0);
+    let _b = open(&compositor, "test.b", BLUE.0);
+    compositor.action(Action::CycleColumnWidth);
+    compositor.wait_still();
+    let shot = compositor.screenshot();
+    assert_eq!(shot.pixel((1090, 500)), BLUE.1, "the last column, a third of the area, rests at the right edge");
+    assert_eq!(shot.pixel((1070, 500)), RED.1);
+    assert_eq!(shot.pixel((1510, 500)), BLUE.1);
+
+    compositor.action(Action::CycleColumnWidth);
+    compositor.action(Action::CycleColumnWidth);
+    compositor.action(Action::CycleColumnWidth);
+    compositor.wait_still();
+    assert_eq!(compositor.state().workspaces[compositor.active_workspace()].columns[1].width, subline_ipc::ColumnWidth::Full);
+    // Held still past half a column of the area but short of half the display: a column is a
+    // share of the area, so this goes to a.
+    swipe(&compositor, four_fingers(1_000_000, (0.3, 0.5), (0.77, 0.5), 160, 300).into_iter().filter(|e| e.1 < 3).collect());
+    wait_for("a focused", || (compositor.focused_app()? == "test.a").then_some(()));
+    compositor.wait_still();
+    let shot = compositor.screenshot();
+    assert_eq!(shot.pixel((199, 500)), GREEN.1);
+    assert_eq!(shot.pixel((210, 500)), RED.1, "a from the bar's edge");
+    assert_eq!(shot.pixel((1510, 500)), RED.1);
 }

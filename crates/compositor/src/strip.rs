@@ -141,9 +141,10 @@ impl Subline {
         let active = ws.active_column();
         let first = active.saturating_sub(fit / 2).min(columns.len().saturating_sub(fit));
         let shown_cols = &columns[first..columns.len().min(first + fit)];
+        let ribbon_w = self.work_area()?.size.w;
         let mut x_on_ribbon = -self.layout().view_x();
         for c in &columns[..first] {
-            x_on_ribbon += c.width.pixels(view.size.w);
+            x_on_ribbon += c.width.pixels(ribbon_w);
         }
         // A cell's tiles are all on screen together.
         let grid = cells.is_some();
@@ -156,8 +157,8 @@ impl Subline {
             .iter()
             .zip(0..)
             .map(|(c, i)| {
-                let w = c.width.pixels(view.size.w);
-                let shown = grid || x_on_ribbon < view.size.w && x_on_ribbon + w > 0;
+                let w = c.width.pixels(ribbon_w);
+                let shown = grid || x_on_ribbon < ribbon_w && x_on_ribbon + w > 0;
                 x_on_ribbon += w;
                 StripIcon {
                     rect: Rectangle::new((left + i * (ICON + ICON_GAP), y).into(), (ICON, ICON).into()),
