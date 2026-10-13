@@ -190,6 +190,8 @@ graph TB
 - **여러 기기**: 주 디스플레이의 물리 크기를 `gesture::Config::default().screen_mm = (189.5, 118.4)`(Y705 패널)로 고정해 쓴다. 다른 기기에서는 mm 기준 제스처 문턱이 모두 틀린다. udev는 실제 크기를 읽고 있다.
 - IPC 이벤트 쓰기가 느린 구독자마다 최대 100 ms 컴포지터를 멈출 수 있다.
 
+리뷰에서 더 찾은 실행 중 결함(프레임 콜백이 주 디스플레이에만 매임, 매 프레임 전체 relayout, NixOS에서 설정 감시 실패, 그리기 경로의 sysfs 읽기, 전역 패널 보기 상태)은 [리뷰](architecture-review.md#새로-찾은-결함)에 있다.
+
 ### 구조 문제 요약
 
 - **컴포지터 핵심**: `screens.rs`(992줄)가 일곱 가지 일(디스플레이 목록, Desk 바꿔 끼우기, 격자 소유와 수명, 창 옮기기, 좌표 변환, 출력별 그리기, IPC 스냅숏)을 한다. `layout_here`(112줄)가 인식기 설정, 스크롤, OSK 밀기, 칸 계산, configure, 대화상자, 강조를 한꺼번에 한다. `self.ribbon` 직접 접근이 약 140곳이다.
@@ -201,47 +203,49 @@ graph TB
 
 ## 목표 구조 \[잠정\]
 
+[리뷰](architecture-review.md)를 반영했다. 핵심은 세 가지다. 디스플레이는 "지금"이라는 숨은 인자 대신 인자로 넘긴다. 셸 화면은 저마다 자기 상태를 가진 구조체가 되고 좁은 문맥으로만 바깥과 말한다. 다시 그리기는 백엔드가 아니라 공통 코드가 출력마다 정한다.
+
 ```mermaid
 graph TB
-  subgraph core["핵심 (상태와 규칙)"]
-    displays["displays/<br/>Display 목록·거울·좌표·터치/OSK 디스플레이"]
-    grids["grids.rs<br/>Grids: 번호·소유·수명·꺼내기"]
-    desk["desk.rs<br/>Desk: 디스플레이 하나의 셸 상태 (한 구조체)"]
-    layoutp["layout_pass.rs<br/>relayout을 단계 함수로"]
-    winidx["windows.rs<br/>표면→창, 창→격자 색인"]
+  subgraph state["State"]
+    backend["Backend (enum: Tty·Winit·Headless)<br/>그리기 실행만"]
+    subgraph sub["Subline"]
+      displays["displays: Display { output, desk, work_area, frame }<br/>출력으로 찾는다"]
+      grids["grids: Grids { 번호마다 Layout, 속한 곳, 원래 곳 }<br/>꺼내지 않는다"]
+      windex["windows: 표면→창→격자 색인"]
+      protocols["protocols: Protocols (protocols/*.rs)"]
+      providers["providers: 전원·네트워크·오디오·미디어·모니터 스냅숏"]
+      modal["modal: 그리터 | 잠금"]
+    end
   end
-  subgraph backend["백엔드"]
-    caps["BackendCaps"]
-    frame["frame_done·make_output 공통"]
-    udevs["udev/ (세션·커넥터·그리기)"]
+  subgraph frame["프레임 파이프라인 (출력마다)"]
+    f1["만들기 → 단계(회전·셰이더·캡처) → 내보내기 → 그 출력의 콜백·presentation"]
   end
   subgraph kit["셸 키트"]
-    theme["theme.rs 색·글꼴·시간 상수"]
-    painter["draw.rs Painter·표시 목록"]
-    motionk["motion.rs Scroller·Reveal"]
-    touchk["touch.rs TouchTrack·LongPress"]
-    surfaces["surfaces.rs 차지·틱·그리기 순서 표"]
+    theme["theme.rs"] & motion["Scroller·Reveal·LongPress·TouchTrack"] & order["차지·그리기 순서 표 (layer·모달 포함)"]
   end
-  subgraph shellmods["셸 화면 (키트 위에서)"]
-    s1[home·empty] & s2[overview] & s3[dock] & s4[strip·panel] & s5["notify/ (server·model·view·touch)"] & s6[osk] & s7[control_center]
+  subgraph surfaces["셸 화면 (구조체: layout·render·input·tick)"]
+    panel["panel.rs 그릇 + PanelPage: 알림·모니터·미디어·control center"]
+    others["strip·dock·home·empty·overview·tiles·osk·osd"]
   end
-  pure["순수 크레이트로: EDID·Rotation·desktop·디스플레이 목표 계산·파일 경로·원자적 쓰기·감시"]
-  backend --> core
-  shellmods --> kit
-  shellmods --> core
-  core --> pure
+  pure["순수 크레이트: 설정 경로·원자적 쓰기·감시(정규 경로), 디스플레이 목표 계산, 시스템 정보 읽기"]
+  backend --> frame --> displays
+  surfaces --> kit
+  surfaces -->|문맥과 효과 큐| sub
+  providers --> pure
 ```
 
 ## 순서 \[잠정\]
 
-단계마다 headless 통합 시험(`crates/compositor/tests`)과 단위 시험이 그대로 지나가야 한다. 동작은 바꾸지 않는다(0단계만 결함 수정).
+단계마다 단위 시험과 headless 통합 시험(`crates/compositor/tests`)이 그대로 지나가야 한다. 0단계 말고는 동작을 바꾸지 않는다. 격자, 디스플레이, 프레임처럼 큰 단계는 기기에서 `subline msg perf`로 전후를 본다. 이름은 개념을 뽑아낼 때 [용어](#용어-잠정)대로 함께 바꾼다.
 
 | 단계 | 내용 | 위험 |
 | --- | --- | --- |
-| 0 | 결함: power 새로 읽기 겹침, `screenshot` 동작, 동작 표 하나로(양방향 시험), 주 디스플레이 mm를 실제 크기로, `toplevel().unwrap()` 확인 | 낮음~중간 (mm는 기기의 제스처 느낌이 바뀔 수 있다) |
-| 1 | 순수 코드 옮기기와 중복 지우기: `theme.rs`, 시계·날짜·굽기·`app_color`를 제자리로, EDID·`Rotation`·desktop를 순수 크레이트로, 경로·원자적 쓰기·파일 감시를 config에, `heads_info`·변환 함수·`parent_of` 하나로, `ColumnWidth` serde로 `session::Width` 없애기, 입력 장치 설정을 `input`으로, 강조색 동기화를 `accent.rs`로 | 낮음 |
-| 2 | 핵심 개념: `Grids`(꺼내기는 그대로, 접근을 API로), `Desk` 한 구조체(바꿔 끼우기를 `mem::swap` 하나로, 전역 부분은 먼저 빼기), `screens.rs`를 displays·coords·grid_moves·snapshot으로, `layout_here`를 단계 함수로 | 중간 |
-| 3 | 백엔드: `BackendCaps`, 공통 `frame_done`·`make_output`, winit도 `outputs::Backend`, 디스플레이 목표 계산을 순수 함수로 | 중간 |
-| 4 | 셸 키트: `Painter`, `Scroller`·`Reveal`, `TouchTrack`·`LongPress`, 화면 순서 표, 패널 그릇을 `panel.rs`로, notify·osk·control_center 나누기 | 중간 (그리기 순서와 손맛 값은 매개변수로 그대로 두고 나중에 맞춘다) |
-| 5 | 설정 앱: `widgets.rs`·IPC 도우미·앱 고르기 하나로, `SystemPage` 도우미, 페이지 표에 빌더 함수, `knobs` 나누기, 모델/뷰 나누기 | 낮음~중간 |
-| 6 | 이름 맞추기(위 용어 표), 프레임 레이아웃 캐시(perf로 확인) | 낮음 / 중간~높음 |
+| 0 결함 | 프레임 콜백과 시계를 출력마다(빈 프레임은 vblank 추정 타이머, 그 출력의 창에만). 매 프레임에는 위치만 계산하고 configure·IPC·세션은 모델이 바뀔 때만. 설정·디스플레이 감시를 정규 경로+mtime으로(하나의 도우미). IPC 이벤트를 막히지 않게(구독자마다 큐, 넘치면 끊기). 스트립의 sysfs 읽기를 그리기 밖으로. `mm()`을 실제 크기로(EDID, 터치 없는 디스플레이 포함), 내장 디스플레이 배율도 밀도로. 알림·control center 보기 상태를 디스플레이마다. power 새로 읽기 겹침, `screenshot` 동작과 동작 표 하나로. 설정 키 문자열이 표에 있는지 시험 | 중간 (mm·배율·프레임 박자는 기기에서 느낌을 본다) |
+| 1 안전망과 정리 | `verify_invariants()`(디버그만)와 격자·핫플러그·배치 연산을 섞는 시험. headless도 늘 그리기. `theme.rs`(색, 글꼴, 시간 상수). 경로·원자적 쓰기·감시를 config로. `work_area`(네 변 여백)로 `STRIP_H` 직접 사용을 바꾸고 `Ribbon::arrange`가 사각형을 받게. 작은 중복(`heads_info`, 변환 함수, `parent_of`, `session::Width`) | 낮음 |
+| 2 패널과 데이터 | `panel.rs`(그릇)와 `PanelPage`(터치·포인터·휠·키, 자기 보기 상태). notify를 server·model·view로. 데이터 제공 층(시스템 스레드를 제어와 모니터로, 보는 쪽 수로 주기)과 시스템 정보 순수 크레이트(설정 앱도 씀). 그림 읽기를 notify 밖으로. 이 단계 뒤에 **탭 패널** 기능을 얹는다 | 중간 |
+| 3 핵심 | `Grids`(꺼내기 없애기, `self.ribbon` 약 140곳)와 창 색인. `State { backend, sub }`로 나누기. `Display { output, desk }`를 출력으로 찾기(전역 조각은 먼저 빼고), 바꿔 끼우기는 다리로만. `protocols/` | 중간~높음 |
+| 4 프레임 파이프라인 | 출력마다 다시 그리기 상태를 공통 코드로, `Backend` enum, 캡처·후처리 단계, presentation 피드백. `BackendCaps`는 여기서 저절로 정리된다 | 중간~높음 |
+| 5 셸 키트와 화면 | `Scroller`·`Reveal`·`LongPress`·`TouchTrack`(손맛 값은 매개변수로 그대로), 차지·그리기 순서 표, 화면을 하나씩 구조체로, 화면별 레이아웃 캐시. 다 바뀌면 바꿔 끼우기를 지운다. `Painter`는 그 뒤에 필요하면 | 중간 |
+| 6 데스크톱 관문 | 포커스 중재와 포인터 다시 계산, 셸 프로필, layer-shell, 모달로 session-lock, screencopy, 작은 프로토콜들. input-method-v2는 따로(키 경로 하나로, 한글과 IM 배타, Smithay 포크) | 중간 |
+| 7 설정 앱 | `widgets.rs`·IPC 도우미·앱 고르기 하나로, `SystemPage`, 페이지 표에 빌더 함수, `knobs` 나누기, 모델/뷰 | 낮음~중간 |
