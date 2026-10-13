@@ -229,6 +229,7 @@ impl Subline {
     /// went out, else at the vblank it would have had, so a client that commits nothing new waits
     /// a refresh as it would on screen.
     pub fn frame_rendered(&mut self, output: &Output, rendered: Rendered) {
+        self.lock_drawn(output);
         if rendered.outcome == Outcome::Skipped {
             let f = self.frames.of(output);
             if let Redraw::Queued = f.redraw {
@@ -347,11 +348,18 @@ impl Subline {
                 |surface, _| surface_presentation_feedback_flags_from_states(surface, None, states),
             );
         }
+        for layer in smithay::desktop::layer_map_for_output(output).layers() {
+            layer.take_presentation_feedback(
+                &mut feedback,
+                |surface, _| states.element_render_state(Id::from(surface)).map(|_| output.clone()),
+                |surface, _| surface_presentation_feedback_flags_from_states(surface, None, states),
+            );
+        }
         feedback
     }
 
     /// Frame callbacks for the windows (with their popups) laid out around `output`'s view, and
-    /// for those no display shows once they are overdue.
+    /// for those no display shows once they are overdue; for its layer surfaces and lock surface.
     fn send_frames(&self, output: &Output) {
         let time = self.start_time.elapsed();
         let view = self.space.output_geometry(output);
@@ -360,6 +368,8 @@ impl Subline {
             window.send_frame(output, time, Some(THROTTLE), |_, _| here.then(|| output.clone()));
         }
         self.input_popup_frames(output, time, THROTTLE);
+        self.layers_send_frames(output, time, THROTTLE);
+        self.lock_send_frames(output, time);
     }
 
     /// One refresh of `output`.

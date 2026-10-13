@@ -121,6 +121,7 @@ impl Subline {
         config.edge_flick_mm_s = s.number("gesture.flick_mm_s");
         config.keyboard_edge_from = s.number("gesture.keyboard_edge_from");
         config.keyboard_mm = s.number("gesture.keyboard_mm");
+        config.edges = s.flag("shell.edges");
         self.rotation.animate = self.caps.turn && s.choice("display.rotation_animation") == "turn";
         if !self.caps.nested {
             self.keys.mod_key = if s.choice("keys.mod") == "alt" { crate::action::ModKey::Alt } else { crate::action::ModKey::Super };
@@ -151,6 +152,8 @@ impl Subline {
         }
         self.accent_tell();
         self.input_method_sync_builtin();
+        self.notes_follow();
+        self.osk_aim();
         self.shell_changed();
         self.relayout();
     }

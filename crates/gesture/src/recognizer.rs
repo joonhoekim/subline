@@ -34,6 +34,8 @@ pub struct Config {
     pub keyboard_mm: f64,
     /// A gesture bound to a one-off action fires when released past this.
     pub action_mm: f64,
+    /// Off, a touch at an edge is an app's like any other: another shell may own the edges.
+    pub edges: bool,
 }
 
 impl Default for Config {
@@ -58,6 +60,7 @@ impl Default for Config {
             keyboard_edge_from: 0.6,
             keyboard_mm: 10.0,
             action_mm: 15.0,
+            edges: true,
         }
     }
 }
@@ -161,7 +164,7 @@ impl Recognizer {
         }
 
         let mut side = false;
-        if let (State::Idle, TouchEvent::Down { slot, x, y }) = (&self.state, event) {
+        if let (State::Idle, TouchEvent::Down { slot, x, y }, true) = (&self.state, event, self.config.edges) {
             let edge_y = self.config.edge_mm / self.config.screen_mm.1;
             let edge_x = self.config.edge_mm / self.config.screen_mm.0;
             let edge = if y >= 1.0 - edge_y {
@@ -531,6 +534,17 @@ mod tests {
         assert!(has(&out, |o| *o == Output::EdgeEnd { outcome: EdgeOutcome::Home }));
         let out = feed(&mut r, &[(500_000, Down { slot: 0, x: 0.5, y: 0.5 }), (500_000, Frame)]);
         assert_eq!(out.len(), 2, "the next interior touch goes to the app");
+    }
+
+    #[test]
+    fn without_edges_an_edge_touch_is_the_apps() {
+        let mut r = Recognizer::new(Config { edges: false, ..Config::default() });
+        let out = feed(&mut r, &[(0, Down { slot: 0, x: 0.5, y: 0.995 }), (0, Frame), (50_000, Motion { slot: 0, x: 0.5, y: 0.8 }), (50_000, Frame)]);
+        assert!(!has(&out, |o| matches!(o, Output::EdgeBegin { .. })), "{out:?}");
+        assert!(has(&out, |o| matches!(o, Output::Forward(Down { .. }))));
+        let out = feed(&mut r, &[(100_000, Up { slot: 0 }), (100_000, Frame), (200_000, Down { slot: 0, x: 0.995, y: 0.8 }), (200_000, Frame)]);
+        let out2 = feed(&mut r, &[(280_000, Motion { slot: 0, x: 0.93, y: 0.8 }), (280_000, Frame)]);
+        assert!(!has(&out, |o| matches!(o, Output::EdgeBegin { .. })) && !has(&out2, |o| matches!(o, Output::EdgeBegin { .. })), "{out2:?}");
     }
 
     #[test]

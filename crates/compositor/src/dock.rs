@@ -238,6 +238,9 @@ impl Subline {
     }
 
     fn dock_layout_now(&mut self) -> Option<DockLayout> {
+        if !self.settings.flag("shell.dock") {
+            return None;
+        }
         let rising = match self.edge {
             Some((subline_gesture::Edge::Bottom, progress)) if !self.desk.shell.dock => {
                 let config = &self.recognizer.config;

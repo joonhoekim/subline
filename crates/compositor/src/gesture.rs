@@ -133,7 +133,7 @@ impl Subline {
     }
 
     pub fn handle_outputs(&mut self, t_us: u64, outputs: Vec<Output>) {
-        if self.modal() {
+        if self.modal().is_some() {
             for output in outputs {
                 if let Output::Forward(event) = output {
                     self.surfaces_touch(t_us, event);

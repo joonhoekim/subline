@@ -16,7 +16,7 @@ pub use media::MediaView;
 
 use crate::providers::Consumer;
 use crate::theme::{ACCENT, DIM_COOL, FONT, PANEL_BG, RADIUS_LARGE, WHITE};
-use crate::{motion::{Reveal, Slide}, render::ShellElement, state::Subline, strip::STRIP_H};
+use crate::{motion::{Reveal, Slide}, render::ShellElement, state::Subline};
 
 /// Where a panel comes out: the notifications from the strip's centre, control center from its right.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -366,7 +366,7 @@ impl Subline {
         let header = header_h(tabs.len());
         Some(match kind {
             PanelKind::Notifications => {
-                let top = STRIP_H + crate::notify::LIST_PAD / 2;
+                let top = self.insets().top + crate::notify::LIST_PAD / 2;
                 let max_h = view.size.h - top - crate::notify::LIST_PAD - header;
                 let last = tabs.len() - 1;
                 let pos = self.desk.shell.panel.slide.value(self.frame).clamp(0.0, last as f64);
@@ -383,7 +383,7 @@ impl Subline {
                 let mut size = self.page_size(PageId::ControlCenter, view.size.h);
                 size.h += header;
                 let margin = crate::control_center::MARGIN;
-                Rectangle::new((view.loc.x + view.size.w - margin - size.w, view.loc.y + STRIP_H + margin / 2).into(), size)
+                Rectangle::new((view.loc.x + view.size.w - margin - size.w, view.loc.y + self.insets().top + margin / 2).into(), size)
             }
         })
     }
@@ -584,7 +584,7 @@ impl Subline {
             elements.extend(self.page_elements(tabs[at], renderer, scale, content));
         } else {
             let view = self.viewport().map_or(content.size.h, |v| v.size.h);
-            let max_h = view - STRIP_H - crate::notify::LIST_PAD * 3 / 2 - header_h(tabs.len());
+            let max_h = view - self.insets().top - crate::notify::LIST_PAD * 3 / 2 - header_h(tabs.len());
             self.desk.shell.panel.clip = Some(content);
             let clip = content.to_physical_precise_round(scale);
             for (i, page) in tabs.iter().enumerate().filter(|(i, _)| (pos - *i as f64).abs() < 1.0) {

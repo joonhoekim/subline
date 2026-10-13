@@ -12,9 +12,11 @@ mod idle_inhibit;
 mod idle_notify;
 pub mod input_method;
 pub mod image_copy_capture;
+mod layer_shell;
 pub mod output_management;
 pub mod screencopy;
 mod seat;
+mod session_lock;
 pub mod text_input;
 mod virtual_keyboard;
 mod xdg_decoration;
@@ -39,7 +41,11 @@ use smithay::{
         presentation::PresentationState,
         relative_pointer::RelativePointerManagerState,
         selection::{data_device::DataDeviceState, ext_data_control, wlr_data_control},
-        shell::xdg::{XdgShellState, decoration::XdgDecorationState, dialog::XdgDialogState},
+        session_lock::SessionLockManagerState,
+        shell::{
+            wlr_layer::WlrLayerShellState,
+            xdg::{XdgShellState, decoration::XdgDecorationState, dialog::XdgDialogState},
+        },
         shm::ShmState,
         single_pixel_buffer::SinglePixelBufferState,
         viewporter::ViewporterState,
@@ -73,6 +79,8 @@ pub struct Protocols {
     pub xdg_foreign: XdgForeignState,
     pub foreign_toplevels: foreign_toplevel::ForeignToplevels,
     pub image_copy_capture: image_copy_capture::ImageCopyCapture,
+    pub layer_shell: WlrLayerShellState,
+    pub session_lock: SessionLockManagerState,
 }
 
 /// The globals served, by interface name, for `subline msg version`; linux-dmabuf besides on
@@ -113,6 +121,8 @@ pub const GLOBALS: &[&str] = &[
     "zwlr_foreign_toplevel_manager_v1",
     "ext_data_control_manager_v1",
     "zwlr_data_control_manager_v1",
+    "zwlr_layer_shell_v1",
+    "ext_session_lock_manager_v1",
 ];
 
 impl Protocols {
@@ -157,6 +167,8 @@ impl Protocols {
             xdg_foreign: XdgForeignState::new::<Subline>(dh),
             foreign_toplevels: foreign_toplevel::ForeignToplevels::new(dh),
             image_copy_capture: image_copy_capture::ImageCopyCapture::new(dh),
+            layer_shell: WlrLayerShellState::new::<Subline>(dh),
+            session_lock: SessionLockManagerState::new::<Subline, _>(dh, |_| true),
         }
     }
 }

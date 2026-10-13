@@ -32,7 +32,7 @@ use wayland_protocols::wp::text_input::zv3::client::{
 use wayland_client::{
     Connection, QueueHandle,
     globals::registry_queue_init,
-    protocol::{wl_keyboard, wl_output, wl_seat, wl_shm, wl_surface, wl_touch},
+    protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface, wl_touch},
 };
 
 /// What the compositor typed into this window: text-input-v3 text and wl_keyboard keys.
@@ -64,6 +64,8 @@ pub struct TestWindow {
     pub frames: Arc<AtomicU32>,
     /// Buffers the compositor said were shown (wp_presentation), for a window that asks.
     pub presented: Arc<AtomicU32>,
+    /// Pointer buttons pressed on it.
+    pub buttons: Arc<AtomicU32>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -112,12 +114,13 @@ impl TestWindow {
         let closed = Arc::new(AtomicBool::new(false));
         let frames = Arc::new(AtomicU32::new(0));
         let presented = Arc::new(AtomicU32::new(0));
-        let (app_id, width, log, text2, stop2, closed2) =
-            (app_id.to_owned(), drawn_width.clone(), touch.clone(), text.clone(), stop.clone(), closed.clone());
+        let buttons = Arc::new(AtomicU32::new(0));
+        let (app_id, width, log, text2, stop2, closed2, buttons2) =
+            (app_id.to_owned(), drawn_width.clone(), touch.clone(), text.clone(), stop.clone(), closed.clone(), buttons.clone());
         let heard = framed.then(|| frames.clone());
         let shown = feedback.then(|| presented.clone());
-        let thread = std::thread::spawn(move || run(stream, &app_id, color, shadow, typing, dialog, heard, shown, width, log, text2, stop2, closed2));
-        Self { drawn_width, closed, touch, text, frames, presented, stop, thread: Some(thread) }
+        let thread = std::thread::spawn(move || run(stream, &app_id, color, shadow, typing, dialog, heard, shown, width, log, text2, stop2, closed2, buttons2));
+        Self { drawn_width, closed, touch, text, frames, presented, buttons, stop, thread: Some(thread) }
     }
 }
 
@@ -136,6 +139,8 @@ struct State {
     seat: SeatState,
     wl_touch: Option<wl_touch::WlTouch>,
     wl_keyboard: Option<wl_keyboard::WlKeyboard>,
+    wl_pointer: Option<wl_pointer::WlPointer>,
+    buttons: Arc<AtomicU32>,
     touch: Arc<TouchLog>,
     text: Arc<TextLog>,
     text_input: Option<ZwpTextInputV3>,
@@ -167,6 +172,7 @@ fn run(
     text: Arc<TextLog>,
     stop: Arc<AtomicBool>,
     closed: Arc<AtomicBool>,
+    buttons: Arc<AtomicU32>,
 ) {
     let conn = Connection::from_socket(stream).unwrap();
     let (globals, mut queue) = registry_queue_init::<State>(&conn).unwrap();
@@ -190,6 +196,8 @@ fn run(
         seat: SeatState::new(&globals, &qh),
         wl_touch: None,
         wl_keyboard: None,
+        wl_pointer: None,
+        buttons,
         touch,
         text,
         text_input: None,
@@ -334,6 +342,9 @@ impl SeatHandler for State {
         if capability == Capability::Keyboard && self.wl_keyboard.is_none() {
             self.wl_keyboard = Some(seat.get_keyboard(qh, KeyboardData));
         }
+        if capability == Capability::Pointer && self.wl_pointer.is_none() {
+            self.wl_pointer = Some(seat.get_pointer(qh, PointerData));
+        }
     }
     fn remove_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat, _: Capability) {}
     fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
@@ -373,6 +384,16 @@ impl wayland_client::Dispatch<wl_keyboard::WlKeyboard, KeyboardData> for State {
         if let wl_keyboard::Event::Key { key, state: key_state, .. } = event {
             let pressed = key_state == wayland_client::WEnum::Value(wl_keyboard::KeyState::Pressed);
             state.text.keys.lock().unwrap().push((key, pressed));
+        }
+    }
+}
+
+struct PointerData;
+
+impl wayland_client::Dispatch<wl_pointer::WlPointer, PointerData> for State {
+    fn event(state: &mut Self, _: &wl_pointer::WlPointer, event: wl_pointer::Event, _: &PointerData, _: &Connection, _: &QueueHandle<Self>) {
+        if let wl_pointer::Event::Button { state: wayland_client::WEnum::Value(wl_pointer::ButtonState::Pressed), .. } = event {
+            state.buttons.fetch_add(1, Ordering::Relaxed);
         }
     }
 }

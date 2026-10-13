@@ -282,12 +282,17 @@ impl Subline {
                     state.loop_signal.stop();
                     return FilterResult::Intercept(None);
                 }
+                let owner = state.keyboard_owner();
+                if let crate::keyboard_focus::KeyboardOwner::Lock(_) = owner {
+                    return FilterResult::Forward;
+                }
                 let unshifted = keysym.raw_latin_sym_or_raw_current_sym().unwrap_or(sym);
                 match lookup(&state.keys.bindings, state.keys.mod_key, mods, unshifted).map(|b| b.bound.clone()) {
                     Some(bound) => {
                         state.keys.suppressed.push(code);
                         FilterResult::Intercept(Some(bound))
                     }
+                    None if owner.is_layer() => FilterResult::Forward,
                     None if state.panel_key(sym, *mods) => {
                         state.keys.suppressed.push(code);
                         FilterResult::Intercept(None)
@@ -367,7 +372,7 @@ impl Subline {
             let Some(pos) = self.scene_of(global) else { return };
             pos
         };
-        let focus = if self.shell_pointer || self.desk.shell.view != View::Ribbon { None } else { self.surface_under(current) };
+        let focus = if self.shell_pointer { None } else { self.pointer_under(current) };
         pointer.relative_motion(self, focus.clone(), &RelativeMotionEvent { delta, delta_unaccel: unaccel, time });
         if let Some((surface, origin)) = &focus {
             let inside = self.surface_under(pos).is_some_and(|(s, _)| &s == surface);
@@ -412,7 +417,7 @@ impl Subline {
         if pointer.current_location() == pos {
             return;
         }
-        let under = if self.desk.shell.view == View::Ribbon { self.surface_under(pos) } else { None };
+        let under = self.pointer_under(pos);
         let time = InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
         pointer.motion(self, under, &MotionEvent { location: pos, serial: SERIAL_COUNTER.next_serial(), time });
         pointer.frame(self);
@@ -431,7 +436,7 @@ impl Subline {
         {
             self.focus_output(&now);
         }
-        let under = if self.desk.shell.view == View::Ribbon { self.surface_under(pos) } else { None };
+        let under = self.pointer_under(pos);
         pointer.motion(self, under, &MotionEvent { location: pos, serial: SERIAL_COUNTER.next_serial(), time });
         pointer.frame(self);
     }
@@ -518,12 +523,14 @@ impl Subline {
         if pressed && !self.shell_pointer && let Some(output) = self.output_at(at) {
             self.focus_output(&output);
         }
-        if pressed && button == BTN_LEFT && !self.shell_pointer && self.greeter.is_none() && self.strip_click(at) {
+        let free = self.modal().is_none();
+        if pressed && button == BTN_LEFT && !self.shell_pointer && free && self.strip_click(at) {
             return;
         }
         let here = self.viewport().is_some_and(|v| v.to_f64().contains(at));
-        let on_shell = here && (self.desk.shell.view != View::Ribbon || self.desk.shell.panel.kind.is_some() || self.seam_at(at).is_some());
-        let shell = pressed && on_shell && self.greeter.is_none();
+        let on_layer = self.layer_surface_under(at, crate::layers::ABOVE_WINDOWS).is_some();
+        let on_shell = here && !on_layer && (self.desk.shell.view != View::Ribbon || self.desk.shell.panel.kind.is_some() || self.seam_at(at).is_some());
+        let shell = pressed && on_shell && free;
         if button == BTN_LEFT && (shell || self.shell_pointer) {
             self.pointer_as_touch(time.micros(), state, at);
             return;
@@ -531,6 +538,8 @@ impl Subline {
         if pressed && !pointer.is_grabbed() {
             self.compose_flush();
             self.focus_at(at);
+            // The button goes where the click lands, whatever the pointer last entered.
+            self.pointer_refocus();
         }
         pointer.button(self, &ButtonEvent { button, state, serial: SERIAL_COUNTER.next_serial(), time });
         pointer.frame(self);
@@ -540,18 +549,33 @@ impl Subline {
     pub fn pointer_axis(&mut self, frame: AxisFrame, delta: Point<f64, Logical>) {
         let pointer = self.seat.get_pointer().unwrap();
         let at = pointer.current_location();
-        if self.greeter.is_none() && self.panel_scroll(at, delta) {
+        if self.modal().is_none() && self.panel_scroll(at, delta) {
             return;
         }
         pointer.axis(self, frame);
         pointer.frame(self);
     }
 
+    /// A press gives the keyboard to what it lands on: a layer surface that takes keys when
+    /// clicked, or the window. One on a layer surface never reaches the window under it.
     fn focus_at(&mut self, pos: Point<f64, Logical>) {
-        if let Some(window) = self.window_at(pos) {
-            if self.layout_mut().focus_window(&window) {
-                self.relayout();
-            }
+        if self.modal().is_some() {
+            return;
+        }
+        let layer = |s: &Self, layers| s.layer_surface_under(pos, layers).and_then(|(surface, _)| s.layer_of(&surface)).map(|(_, l)| l);
+        let on_layer = layer(self, crate::layers::ABOVE_WINDOWS).or_else(|| self.window_at(pos).is_none().then(|| layer(self, crate::layers::UNDER_WINDOWS)).flatten());
+        let was = self.layer_focus.take();
+        if let Some(layer) = on_layer {
+            self.layer_focus = layer.can_receive_keyboard_focus().then(|| layer.wl_surface().clone()).or(was);
+            self.keyboard_focus_update();
+            return;
+        }
+        if let Some(window) = self.window_at(pos)
+            && self.layout_mut().focus_window(&window)
+        {
+            self.relayout();
+        } else if was.is_some() {
+            self.keyboard_focus_update();
         }
     }
 }

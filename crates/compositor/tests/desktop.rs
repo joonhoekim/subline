@@ -1,0 +1,207 @@
+//! What another shell (DankMaterialShell, swaylock) needs of subline: layer surfaces with their
+//! zones, layers and keyboard, a session lock, and the pointer following the keyboard.
+
+mod common;
+
+use std::{sync::atomic::Ordering, time::Duration};
+
+use common::{
+    Compositor, FIXED,
+    client::TestWindow,
+    shell::{Anchor, KeyboardInteractivity, Layer, LayerSpec, TestLayer, TestLock},
+    wait_for,
+};
+use subline_ipc::{Action, Request, Socket};
+
+const RED: (u32, [u8; 3]) = (0xffc02020, [0xc0, 0x20, 0x20]);
+const GREEN: (u32, [u8; 3]) = (0xff20a040, [0x20, 0xa0, 0x40]);
+const BLUE: (u32, [u8; 3]) = (0xff2040c0, [0x20, 0x40, 0xc0]);
+
+fn open(compositor: &Compositor, app: &str, color: u32) -> TestWindow {
+    let w = TestWindow::open(&compositor.wayland, app, color);
+    wait_for(app, || (compositor.focused_app()? == app).then_some(()));
+    wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    w
+}
+
+fn bar(color: u32, keyboard: KeyboardInteractivity) -> LayerSpec {
+    LayerSpec { layer: Layer::Top, anchor: Anchor::TOP | Anchor::LEFT | Anchor::RIGHT, size: (0, 40), exclusive: 40, keyboard, color, popup: false }
+}
+
+fn work_area(compositor: &Compositor) -> [i32; 4] {
+    compositor.state().work_area
+}
+
+fn key(compositor: &Compositor, code: u32) {
+    compositor.send(Request::Key { code, pressed: true });
+    compositor.send(Request::Key { code, pressed: false });
+}
+
+fn pressed(keys: &std::sync::Mutex<Vec<(u32, bool)>>, code: u32) -> bool {
+    keys.lock().unwrap().contains(&(code, true))
+}
+
+#[test]
+fn a_top_bar_hangs_below_the_strip_and_keeps_its_zone_clear() {
+    let compositor = Compositor::start_configured("1520x952", 0, "version = 1
+");
+    let _a = open(&compositor, "test.a", RED.0);
+    assert_eq!(work_area(&compositor), [0, 32, 1520, 920], "the strip alone");
+
+    let layer = TestLayer::open(&compositor.wayland, bar(GREEN.0, KeyboardInteractivity::None));
+    wait_for("the bar configured across the display", || (layer.size() == (1520, 40)).then_some(()));
+    wait_for("the windows to make room", || (work_area(&compositor) == [0, 72, 1520, 880]).then_some(()));
+    compositor.wait_still();
+    wait_for("a frame callback", || (layer.frames.load(Ordering::Relaxed) > 0).then_some(()));
+    let shot = compositor.screenshot();
+    assert_eq!(shot.pixel((760, 50)), GREEN.1, "the bar under the strip");
+    assert_ne!(shot.pixel((760, 10)), GREEN.1, "the strip over it");
+    assert_eq!(shot.pixel((760, 500)), RED.1, "the window below");
+    assert_eq!(shot.pixel((760, 73)), RED.1, "from the bar's edge");
+
+    drop(layer);
+    wait_for("the room back", || (work_area(&compositor) == [0, 32, 1520, 920]).then_some(()));
+
+    // Without the strip the bar is at the top.
+    compositor.configure("version = 1\n[shell]\nstrip = false\n");
+    wait_for("no strip", || (work_area(&compositor) == [0, 0, 1520, 952]).then_some(()));
+    let _layer = TestLayer::open(&compositor.wayland, bar(GREEN.0, KeyboardInteractivity::None));
+    wait_for("the bar alone", || (work_area(&compositor) == [0, 40, 1520, 912]).then_some(()));
+    compositor.wait_still();
+    let shot = compositor.screenshot();
+    assert_eq!(shot.pixel((760, 10)), GREEN.1, "the bar at the very top");
+    assert_eq!(shot.pixel((760, 41)), RED.1);
+}
+
+#[test]
+fn a_bar_menu_opens_below_the_bar_over_the_windows() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let _a = open(&compositor, "test.a", RED.0);
+    let layer = TestLayer::open(&compositor.wayland, LayerSpec { popup: true, ..bar(GREEN.0, KeyboardInteractivity::None) });
+    wait_for("the menu drawn", || layer.popup_drawn.load(Ordering::Relaxed).then_some(()));
+    compositor.wait_still();
+    wait_for("the menu on screen", || {
+        let shot = compositor.screenshot();
+        (shot.pixel((760, 50)) == GREEN.1 && shot.pixel((760, 100)) == [0xff, 0xff, 0xff] && shot.pixel((700, 100)) == RED.1).then_some(())
+    });
+}
+
+#[test]
+fn an_overlay_is_over_the_windows_and_takes_the_tap() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let a = open(&compositor, "test.a", RED.0);
+    let spec = LayerSpec { layer: Layer::Overlay, anchor: Anchor::empty(), size: (200, 200), exclusive: 0, keyboard: KeyboardInteractivity::None, color: BLUE.0, popup: false };
+    let layer = TestLayer::open(&compositor.wayland, spec);
+    wait_for("the overlay configured", || (layer.size() == (200, 200)).then_some(()));
+    compositor.wait_still();
+    let shot = compositor.screenshot();
+    assert_eq!(shot.pixel((760, 476)), BLUE.1, "over the window");
+    assert_eq!(shot.pixel((300, 476)), RED.1);
+    assert_eq!(work_area(&compositor), [0, 32, 1520, 920], "no zone");
+
+    compositor.tap((0.5, 0.5));
+    wait_for("the overlay touched", || (layer.input.touches.load(Ordering::Relaxed) == 1).then_some(()));
+    assert_eq!(a.touch.downs.load(Ordering::Relaxed), 0, "not the window under it");
+    compositor.tap((0.2, 0.5));
+    wait_for("the window touched beside it", || (a.touch.downs.load(Ordering::Relaxed) == 1).then_some(()));
+    assert_eq!(layer.input.touches.load(Ordering::Relaxed), 1);
+
+    // In the overview too.
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    compositor.tap((0.5, 0.5));
+    wait_for("the overlay touched in the overview", || (layer.input.touches.load(Ordering::Relaxed) == 2).then_some(()));
+}
+
+#[test]
+fn an_exclusive_layer_takes_the_keys_until_it_goes() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let a = open(&compositor, "test.a", RED.0);
+    key(&compositor, 30);
+    wait_for("the window typed into", || pressed(&a.text.keys, 30).then_some(()));
+
+    let spec = LayerSpec { layer: Layer::Top, anchor: Anchor::TOP, size: (300, 100), exclusive: 0, keyboard: KeyboardInteractivity::Exclusive, color: BLUE.0, popup: false };
+    let layer = TestLayer::open(&compositor.wayland, spec);
+    wait_for("the keyboard on the layer", || layer.input.keyboard_entered.load(Ordering::Relaxed).then_some(()));
+    key(&compositor, 31);
+    wait_for("the layer typed into", || pressed(&layer.input.keys, 31).then_some(()));
+    assert!(!pressed(&a.text.keys, 31), "not the window");
+
+    drop(layer);
+    std::thread::sleep(Duration::from_millis(100));
+    key(&compositor, 32);
+    wait_for("the window again", || pressed(&a.text.keys, 32).then_some(()));
+}
+
+#[test]
+fn a_lock_holds_every_display_until_unlocked() {
+    let compositor = Compositor::start_rotated("1520x952,800x600", 0);
+    let a = open(&compositor, "test.a", RED.0);
+    let lock = TestLock::lock(&compositor.wayland, GREEN.0);
+    wait_for("locked", || lock.locked.load(Ordering::Relaxed).then_some(()));
+    wait_for("both displays covered", || (lock.drawn.load(Ordering::Relaxed) >= 2).then_some(()));
+    assert!(compositor.state().locked);
+    wait_for("the lock surfaces drawn", || {
+        let (main, other) = (compositor.screenshot(), compositor.screenshot_of(Some("headless-2")));
+        (main.pixel((760, 476)) == GREEN.1 && main.pixel((760, 10)) == GREEN.1 && other.pixel((400, 300)) == GREEN.1).then_some(())
+    });
+
+    compositor.tap((0.5, 0.5));
+    wait_for("the lock touched", || (lock.input.touches.load(Ordering::Relaxed) == 1).then_some(()));
+    assert_eq!(a.touch.downs.load(Ordering::Relaxed), 0, "nothing under the lock");
+    key(&compositor, 30);
+    wait_for("the lock typed into", || pressed(&lock.input.keys, 30).then_some(()));
+    assert!(!pressed(&a.text.keys, 30), "nothing typed past the lock");
+    let refused = Socket::connect_to(&compositor.ipc).unwrap().send(&Request::Action(Action::Overview)).unwrap();
+    assert!(refused.is_err(), "no shell actions from outside while locked");
+    assert_eq!(compositor.state().view, subline_ipc::View::Ribbon);
+
+    lock.unlock();
+    wait_for("unlocked", || (!compositor.state().locked).then_some(()));
+    compositor.wait_still();
+    assert_eq!(compositor.screenshot().pixel((760, 476)), RED.1, "the window back");
+    key(&compositor, 31);
+    wait_for("the window typed into again", || pressed(&a.text.keys, 31).then_some(()));
+}
+
+#[test]
+fn a_lock_outlives_its_client_until_another_takes_it() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let _a = open(&compositor, "test.a", RED.0);
+    let lock = TestLock::lock(&compositor.wayland, GREEN.0);
+    wait_for("locked", || lock.locked.load(Ordering::Relaxed).then_some(()));
+    lock.crash();
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(compositor.state().locked, "still locked");
+    wait_for("black where the lock surface was", || (compositor.screenshot().pixel((760, 476)) == [0, 0, 0]).then_some(()));
+
+    let again = TestLock::lock(&compositor.wayland, BLUE.0);
+    wait_for("locked again", || again.locked.load(Ordering::Relaxed).then_some(()));
+    wait_for("the new lock drawn", || (compositor.screenshot().pixel((760, 476)) == BLUE.1).then_some(()));
+    let refused = TestLock::lock(&compositor.wayland, GREEN.0);
+    wait_for("a third refused", || refused.finished.load(Ordering::Relaxed).then_some(()));
+    again.unlock();
+    wait_for("unlocked", || (!compositor.state().locked).then_some(()));
+}
+
+/// The keyboard moves the ribbon under a still cursor; a click without moving goes to what is
+/// under the cursor now, not to the window the pointer last entered.
+#[test]
+fn a_click_after_the_keyboard_moved_focus_goes_to_the_window_under_the_cursor() {
+    let compositor = Compositor::start_configured("1520x952", 0, FIXED);
+    let a = open(&compositor, "test.a", RED.0);
+    let b = open(&compositor, "test.b", BLUE.0);
+    compositor.wait_still();
+    compositor.pointer_by(760.0, 476.0);
+    compositor.click();
+    wait_for("b clicked", || (b.buttons.load(Ordering::Relaxed) == 1).then_some(()));
+
+    compositor.action(Action::FocusColumnLeft);
+    wait_for("a focused", || (compositor.focused_app()? == "test.a").then_some(()));
+    compositor.wait_still();
+    assert_eq!(compositor.screenshot().pixel((700, 476)), RED.1, "a under the cursor");
+    compositor.click();
+    wait_for("the click on a", || (a.buttons.load(Ordering::Relaxed) == 1).then_some(()));
+    assert_eq!(b.buttons.load(Ordering::Relaxed), 1, "none on b");
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
+}

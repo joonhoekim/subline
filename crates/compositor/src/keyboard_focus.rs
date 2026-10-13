@@ -1,0 +1,82 @@
+//! Who the keyboard is for, decided in one place: a lock over everything, then a layer surface
+//! that asks for every key, then the shell's own text field, then a layer surface that was
+//! clicked, then the focused window. When the keyboard moves, the pointer's focus is worked out
+//! again where the cursor stands, without moving it.
+
+use smithay::{
+    backend::input::InputTime,
+    input::pointer::MotionEvent,
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    utils::SERIAL_COUNTER,
+};
+
+use crate::state::Subline;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum KeyboardOwner {
+    /// A lock client's surface on the display at hand (none while it has not made one).
+    Lock(Option<WlSurface>),
+    /// A layer surface with exclusive keyboard interactivity.
+    Layer(WlSurface),
+    /// The shell's text field (home search, the greeter's password); the window keeps the
+    /// keyboard focus but the shell takes the keys.
+    Field,
+    /// An on-demand layer surface the user clicked.
+    Clicked(WlSurface),
+    Window(Option<WlSurface>),
+}
+
+impl KeyboardOwner {
+    /// Keys go to a client surface that is not the focused window.
+    pub fn is_layer(&self) -> bool {
+        matches!(self, Self::Layer(_) | Self::Clicked(_))
+    }
+}
+
+impl Subline {
+    pub fn keyboard_owner(&self) -> KeyboardOwner {
+        if self.lock.locked {
+            return KeyboardOwner::Lock(self.lock_keyboard_surface());
+        }
+        if let Some(surface) = self.layer_exclusive() {
+            return KeyboardOwner::Layer(surface);
+        }
+        if self.field.is_some() {
+            return KeyboardOwner::Field;
+        }
+        if let Some(surface) = self.layer_focus.as_ref().filter(|s| self.layer_takes_keys(s)) {
+            return KeyboardOwner::Clicked(surface.clone());
+        }
+        KeyboardOwner::Window(self.window_focus.clone())
+    }
+
+    /// Gives wl_keyboard to whoever owns the keyboard now; if that changed, the pointer's focus
+    /// follows what is under it.
+    pub fn keyboard_focus_update(&mut self) {
+        let focus = match self.keyboard_owner() {
+            KeyboardOwner::Lock(s) | KeyboardOwner::Window(s) => s,
+            KeyboardOwner::Layer(s) | KeyboardOwner::Clicked(s) => Some(s),
+            KeyboardOwner::Field => self.window_focus.clone(),
+        };
+        let keyboard = self.keyboard();
+        if keyboard.current_focus() != focus {
+            keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
+            self.pointer_refocus();
+        }
+    }
+
+    /// The pointer's focus as the surface under the cursor now, which moving windows or a new
+    /// keyboard focus may have changed under a still cursor. Not while a button is held (the
+    /// press keeps its surface) or while the pointer is not in use.
+    pub fn pointer_refocus(&mut self) {
+        let Some(pointer) = self.seat.get_pointer() else { return };
+        if !self.cursor.visible || pointer.is_grabbed() || self.shell_pointer {
+            return;
+        }
+        let location = pointer.current_location();
+        let under = self.pointer_under(location);
+        let time = InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
+        pointer.motion(self, under, &MotionEvent { location, serial: SERIAL_COUNTER.next_serial(), time });
+        pointer.frame(self);
+    }
+}

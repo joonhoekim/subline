@@ -24,8 +24,11 @@ mod icons;
 mod headless;
 mod indicator;
 mod input;
+mod keyboard_focus;
 mod invariants;
 mod launch;
+mod layers;
+mod lock;
 mod ipc;
 mod motion;
 mod msg;
@@ -166,7 +169,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     state.ipc = Some(ipc);
     if (drm || notifications) && !greeter {
-        state.notes_start(&handle);
+        state.notes.serve = true;
+        state.notes_follow();
     }
     if headless.is_none() && !greeter {
         state.providers_control_start();

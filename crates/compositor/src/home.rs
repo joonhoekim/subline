@@ -191,7 +191,7 @@ impl Subline {
     }
 
     fn home_query(&self) -> String {
-        match (&self.field, self.greeter.is_none()) {
+        match (&self.field, self.modal().is_none()) {
             (Some(field), true) => format!("{}{}", field.text, field.preedit),
             _ => String::new(),
         }
@@ -225,7 +225,7 @@ impl Subline {
 
     /// A physical key that types something starts the search, the on-screen keyboard left down.
     pub fn home_type_to_search(&mut self, evdev: u32, mods: &ModifiersState, sym: Keysym) -> bool {
-        if self.greeter.is_some() || self.field.is_some() || self.desk.shell.view != View::Home || mods.ctrl || mods.alt || mods.logo {
+        if self.modal().is_some() || self.field.is_some() || self.desk.shell.view != View::Home || mods.ctrl || mods.alt || mods.logo {
             return false;
         }
         let letter = subline_osk_layout::us_char(evdev, false).is_some_and(|c| c.is_ascii_alphabetic());
@@ -241,7 +241,7 @@ impl Subline {
     }
 
     pub fn home_search_end(&mut self) {
-        if self.greeter.is_some() || self.field.is_none() {
+        if self.modal().is_some() || self.field.is_none() {
             return;
         }
         self.compose_flush();
