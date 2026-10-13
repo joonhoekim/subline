@@ -696,10 +696,7 @@ pub fn edit(text: &str, key: &str, value: Option<Value>) -> Result<String, Strin
                 Value::Choice(c) => c.into(),
                 Value::Color(c) => color_text(c).into(),
             };
-            if !doc.contains_table(section) {
-                doc[section] = toml_edit::table();
-            }
-            let mut table = doc[section].as_table_like_mut().ok_or_else(|| format!("[{section}]는 표여야 합니다"))?;
+            let mut table = section_mut(&mut doc, section)?;
             for part in within {
                 if table.get(part).is_none() {
                     let mut dotted = toml_edit::Table::new();
@@ -729,6 +726,14 @@ pub fn edit(text: &str, key: &str, value: Option<Value>) -> Result<String, Strin
         }
     }
     Ok(doc.to_string())
+}
+
+/// The top-level table `name`, made when it is not there; one written inline stays inline.
+fn section_mut<'a>(doc: &'a mut toml_edit::DocumentMut, name: &str) -> Result<&'a mut dyn toml_edit::TableLike, String> {
+    if !doc.contains_key(name) {
+        doc[name] = toml_edit::table();
+    }
+    doc[name].as_table_like_mut().ok_or_else(|| format!("[{name}]는 표여야 합니다"))
 }
 
 /// Takes out `path` and the tables it leaves empty on the way.
@@ -778,11 +783,8 @@ pub fn edit_cell_names(text: &str, grid: usize, names: &[String]) -> Result<Stri
             }
         }
     } else {
-        if !doc.contains_table("workspaces") {
-            doc["workspaces"] = toml_edit::table();
-        }
         let array: toml_edit::Array = names[..keep].iter().map(|n| n.trim()).collect();
-        doc["workspaces"][&key] = toml_edit::value(array);
+        section_mut(&mut doc, "workspaces")?.insert(&key, toml_edit::value(array));
     }
     Ok(doc.to_string())
 }
@@ -819,10 +821,7 @@ pub fn edit_grid_size(text: &str, grid: usize, size: Option<(usize, usize)>) -> 
             }
         }
         Some(size) => {
-            if !doc.contains_table("workspaces") {
-                doc["workspaces"] = toml_edit::table();
-            }
-            doc["workspaces"][&key] = toml_edit::value(grid_size_text(size));
+            section_mut(&mut doc, "workspaces")?.insert(&key, toml_edit::value(grid_size_text(size)));
         }
     }
     Ok(doc.to_string())
@@ -843,17 +842,17 @@ pub fn edit_dock_pinned(text: &str, apps: &[String]) -> Result<String, String> {
         }
         return Ok(doc.to_string());
     }
-    if !doc.contains_table("dock") {
-        doc["dock"] = toml_edit::table();
-    }
     let array: toml_edit::Array = apps.iter().map(String::as_str).collect();
-    match doc["dock"].get_mut("pinned").and_then(|item| item.as_value_mut()) {
+    let dock = section_mut(&mut doc, "dock")?;
+    match dock.get_mut("pinned").and_then(|item| item.as_value_mut()) {
         Some(value) => {
             let decor = value.decor().clone();
             *value = array.into();
             *value.decor_mut() = decor;
         }
-        None => doc["dock"]["pinned"] = toml_edit::value(array),
+        None => {
+            dock.insert("pinned", toml_edit::value(array));
+        }
     }
     Ok(doc.to_string())
 }
@@ -875,16 +874,16 @@ pub fn edit_background_image(text: &str, path: &str) -> Result<String, String> {
         }
         return Ok(doc.to_string());
     }
-    if !doc.contains_table("background") {
-        doc["background"] = toml_edit::table();
-    }
-    match doc["background"].get_mut("image").and_then(|item| item.as_value_mut()) {
+    let background = section_mut(&mut doc, "background")?;
+    match background.get_mut("image").and_then(|item| item.as_value_mut()) {
         Some(value) => {
             let decor = value.decor().clone();
             *value = path.into();
             *value.decor_mut() = decor;
         }
-        None => doc["background"]["image"] = toml_edit::value(path),
+        None => {
+            background.insert("image", toml_edit::value(path));
+        }
     }
     Ok(doc.to_string())
 }
@@ -979,7 +978,7 @@ pub fn edit_binding(text: &str, combo: &str, action: Option<&str>) -> Result<Str
         }
     }
     if let (Some(action), false) = (action, done) {
-        if !doc.contains_table("keys") {
+        if !doc.contains_key("keys") {
             let mut keys = toml_edit::Table::new();
             keys.set_implicit(true);
             doc["keys"] = toml_edit::Item::Table(keys);
@@ -1153,6 +1152,27 @@ mod tests {
         let out = edit_workspace_names("version = 1\n", &["메일".into(), "".into(), "코딩".into(), "".into()]).unwrap();
         assert_eq!(Settings::parse(&out).0.workspace_names, ["메일", "", "코딩"]);
         assert_eq!(edit_workspace_names(&out, &[]).unwrap(), "version = 1\n");
+    }
+
+    #[test]
+    fn edits_keep_inline_tables() {
+        let text = "version = 1\ngesture = { edge_mm = 5 }\nworkspaces = { names = [\"메일\"] }\ndock = { pinned = [\"foot\"] }\nbackground = { image = \"/a.png\" }\nkeys = { bind = { \"Mod+E\" = \"none\" } }\n";
+        let out = edit(text, "gesture.home_mm", Some(Value::Number(60.0))).unwrap();
+        let out = edit_grid_size(&out, 1, Some((3, 5))).unwrap();
+        let out = edit_cell_names(&out, 1, &["음악".into()]).unwrap();
+        let out = edit_dock_pinned(&out, &["foot".into(), "org.gnome.Calculator".into()]).unwrap();
+        let out = edit_background_image(&out, "/b.png").unwrap();
+        let out = edit_binding(&out, "Mod+Return", Some("spawn:foot")).unwrap();
+        let (s, warnings) = Settings::parse(&out);
+        assert!(warnings.is_empty(), "{warnings:?}\n{out}");
+        assert_eq!((s.number("gesture.edge_mm"), s.number("gesture.home_mm")), (5.0, 60.0), "{out}");
+        assert_eq!(s.workspace_names, ["메일"], "{out}");
+        assert_eq!(s.cell_names(1), ["음악"]);
+        assert_eq!(s.grid_sizes.get(&2), Some(&(3, 5)));
+        assert_eq!(s.dock_pinned, ["foot", "org.gnome.Calculator"]);
+        assert!(out.contains("image = \"/b.png\""), "{out}");
+        assert_eq!(s.bindings.len(), 2, "{out}");
+        assert!(edit("version = 1\ngesture = 5\n", "gesture.home_mm", Some(Value::Number(60.0))).is_err(), "not a table");
     }
 
     #[test]
