@@ -23,8 +23,9 @@ fn open(compositor: &Compositor, app: &str, color: u32) -> TestWindow {
     w
 }
 
+/// Configured so and drawn: the compositor has the buffer.
 fn configured(w: &TestWindow, want: (u32, u32, bool)) {
-    wait_for(&format!("configured {want:?}"), || (w.configured() == want).then_some(()));
+    wait_for(&format!("drawn as configured {want:?}"), || (w.drawn() == want).then_some(()));
 }
 
 fn key(compositor: &Compositor, code: u32) {

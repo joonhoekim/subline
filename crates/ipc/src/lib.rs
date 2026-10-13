@@ -393,6 +393,12 @@ pub struct ShellState {
     /// The built-in panel keeps its turn whatever the sensor says.
     #[serde(default)]
     pub rotation_lock: bool,
+    /// Long presses armed whose time has not come: a test holds a finger until there are none.
+    #[serde(default)]
+    pub long_presses_waiting: u32,
+    /// Times the settings file was read with something changed.
+    #[serde(default)]
+    pub settings_reads: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

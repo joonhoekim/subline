@@ -13,7 +13,7 @@ use smithay::{
     reexports::calloop::{Interest, LoopHandle, Mode, PostAction, RegistrationToken, generic::Generic},
     wayland::{compositor::with_states, shell::xdg::XdgToplevelSurfaceData},
 };
-use subline_ipc::{Event, Reply, Request, Response, SCHEMA_VERSION};
+use subline_ipc::{Event, PerfCommand, Reply, Request, Response, SCHEMA_VERSION};
 
 use crate::{
     layout::ColumnWidth,
@@ -50,8 +50,11 @@ impl IpcServer {
             }
         }
         let path = dir.join(format!("subline.{wayland_socket}.{}.sock", std::process::id()));
-        let _ = std::fs::remove_file(&path);
-        let listener = UnixListener::bind(&path)?;
+        // Bound under another name and renamed once listening: whoever sees the name can connect.
+        let bound = dir.join(format!(".subline.{wayland_socket}.{}.sock", std::process::id()));
+        let _ = std::fs::remove_file(&bound);
+        let listener = UnixListener::bind(&bound)?;
+        std::fs::rename(&bound, &path)?;
         listener.set_nonblocking(true)?;
 
         let client_handle = handle.clone();
@@ -262,7 +265,14 @@ impl State {
 
 impl Subline {
     fn handle_request(&mut self, request: Request) -> Reply {
-        self.request_redraw();
+        // A question changes nothing on screen: a bar polling the state keeps no display drawing.
+        let question = matches!(
+            request,
+            Request::Version | Request::State | Request::Bindings | Request::Outputs | Request::Inputs | Request::HomeApps | Request::EventStream | Request::Perf(PerfCommand::Status | PerfCommand::Dump { .. })
+        );
+        if !question {
+            self.request_redraw();
+        }
         // The shell is not to be worked from outside past a lock; input goes to the lock surfaces.
         // A restart would come back unlocked: the locker goes with the old connection.
         if self.lock.locked && matches!(request, Request::Action(_) | Request::Workspace(_) | Request::Grid(_) | Request::SendToGrid(_) | Request::Restart) {
@@ -425,6 +435,8 @@ impl Subline {
             idle_ms: self.untouched_for().as_millis() as u64,
             screen_off: self.power.display_off,
             rotation_lock: self.rotation.lock,
+            long_presses_waiting: crate::touch::LONG_PRESSES_WAITING.load(std::sync::atomic::Ordering::Relaxed),
+            settings_reads: self.settings_reads,
         }
     }
 

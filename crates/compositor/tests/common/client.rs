@@ -32,7 +32,7 @@ use wayland_protocols::wp::text_input::zv3::client::{
 use wayland_client::{
     Connection, QueueHandle,
     globals::registry_queue_init,
-    protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface, wl_touch},
+    protocol::{wl_callback, wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface, wl_touch},
 };
 
 /// What the compositor typed into this window: text-input-v3 text and wl_keyboard keys.
@@ -67,6 +67,8 @@ pub enum Ask {
     /// Fullscreen, on the output of that name if one is given.
     Fullscreen(Option<String>),
     Unfullscreen,
+    /// A round trip: the flag is set once the compositor answered it.
+    Sync(Arc<AtomicBool>),
 }
 
 /// A solid-color xdg toplevel on its own thread; it redraws at every configured size.
@@ -74,7 +76,11 @@ pub struct TestWindow {
     /// The last configure: width, height, fullscreen.
     pub configured: Arc<std::sync::Mutex<(u32, u32, bool)>>,
     ask: Arc<std::sync::Mutex<Option<Ask>>>,
+    /// The width of the last buffer the compositor has taken in: set once it answered a sync sent
+    /// after the commit, so a screenshot asked for afterwards shows it.
     pub drawn_width: Arc<AtomicU32>,
+    /// The configure (width, height, fullscreen) of that buffer.
+    pub drawn: Arc<std::sync::Mutex<(u32, u32, bool)>>,
     /// The compositor asked it to close; it does, like an app with nothing to save.
     pub closed: Arc<AtomicBool>,
     pub touch: Arc<TouchLog>,
@@ -105,6 +111,19 @@ impl TestWindow {
 
     pub fn configured(&self) -> (u32, u32, bool) {
         *self.configured.lock().unwrap()
+    }
+
+    pub fn drawn(&self) -> (u32, u32, bool) {
+        *self.drawn.lock().unwrap()
+    }
+
+    /// Has heard every configure the compositor sent so far and drawn the last one, and the
+    /// compositor has that buffer.
+    pub fn caught_up(&self) {
+        let done = Arc::new(AtomicBool::new(false));
+        self.ask(Ask::Sync(done.clone()));
+        super::wait_for("a round trip", || done.load(Ordering::Relaxed).then_some(()));
+        super::wait_for("the last configure drawn", || (self.drawn() == self.configured()).then_some(()));
     }
 
     pub fn open_typing(wayland_socket: &Path, app_id: &str, color: u32) -> Self {
@@ -142,14 +161,15 @@ impl TestWindow {
         let presented = Arc::new(AtomicU32::new(0));
         let pointer = Arc::new(PointerLog::default());
         let configured = Arc::new(std::sync::Mutex::new((0, 0, false)));
+        let drawn = Arc::new(std::sync::Mutex::new((0, 0, false)));
         let ask: Arc<std::sync::Mutex<Option<Ask>>> = Arc::default();
         let (app_id, width, log, text2, stop2, closed2, pointer2) =
             (app_id.to_owned(), drawn_width.clone(), touch.clone(), text.clone(), stop.clone(), closed.clone(), pointer.clone());
-        let (configured2, ask2) = (configured.clone(), ask.clone());
+        let (configured2, ask2, drawn2) = (configured.clone(), ask.clone(), drawn.clone());
         let heard = framed.then(|| frames.clone());
         let shown = feedback.then(|| presented.clone());
-        let thread = std::thread::spawn(move || run(stream, &app_id, color, shadow, typing, dialog, heard, shown, width, log, text2, stop2, closed2, pointer2, configured2, ask2));
-        Self { configured, ask, drawn_width, closed, touch, text, frames, presented, pointer, stop, thread: Some(thread) }
+        let thread = std::thread::spawn(move || run(stream, &app_id, color, shadow, typing, dialog, heard, shown, width, log, text2, stop2, closed2, pointer2, configured2, ask2, drawn2));
+        Self { configured, ask, drawn_width, drawn, closed, touch, text, frames, presented, pointer, stop, thread: Some(thread) }
     }
 }
 
@@ -181,6 +201,7 @@ struct State {
     color: u32,
     shadow: i32,
     drawn_width: Arc<AtomicU32>,
+    drawn: Arc<std::sync::Mutex<(u32, u32, bool)>>,
     closed: Arc<AtomicBool>,
     frames: Option<Arc<AtomicU32>>,
     framing: bool,
@@ -205,6 +226,7 @@ fn run(
     pointer: Arc<PointerLog>,
     configured: Arc<std::sync::Mutex<(u32, u32, bool)>>,
     ask: Arc<std::sync::Mutex<Option<Ask>>>,
+    drawn: Arc<std::sync::Mutex<(u32, u32, bool)>>,
 ) {
     let conn = Connection::from_socket(stream).unwrap();
     let (globals, mut queue) = registry_queue_init::<State>(&conn).unwrap();
@@ -241,6 +263,7 @@ fn run(
         color,
         shadow,
         drawn_width,
+        drawn,
         closed,
         frames,
         framing: false,
@@ -261,6 +284,7 @@ fn run(
                 state.window.set_fullscreen(output.as_ref());
             }
             Some(Ask::Unfullscreen) => state.window.unset_fullscreen(),
+            Some(Ask::Sync(done)) => Synced::then(&conn, &qh, move || done.store(true, Ordering::Relaxed)),
             None => {}
         }
         queue.flush().unwrap();
@@ -282,7 +306,7 @@ fn run(
 }
 
 impl State {
-    fn draw(&mut self, width: u32, height: u32) {
+    fn draw(&mut self, conn: &Connection, qh: &QueueHandle<Self>, width: u32, height: u32) {
         let m = self.shadow;
         let (bw, bh) = (width as i32 + 2 * m, height as i32 + 2 * m);
         let (buffer, canvas) = self.pool.create_buffer(bw, bh, bw * 4, wl_shm::Format::Argb8888).unwrap();
@@ -296,7 +320,11 @@ impl State {
             self.window.set_window_geometry(m as u32, m as u32, width, height);
         }
         self.window.commit();
-        self.drawn_width.store(width, Ordering::Relaxed);
+        let (configured, drawn, drawn_width) = (*self.configured.lock().unwrap(), self.drawn.clone(), self.drawn_width.clone());
+        Synced::then(conn, qh, move || {
+            *drawn.lock().unwrap() = configured;
+            drawn_width.store(configured.0, Ordering::Relaxed);
+        });
     }
 }
 
@@ -305,7 +333,7 @@ impl WindowHandler for State {
         self.closed.store(true, Ordering::Relaxed);
     }
 
-    fn configure(&mut self, _: &Connection, qh: &QueueHandle<Self>, window: &Window, configure: WindowConfigure, _: u32) {
+    fn configure(&mut self, conn: &Connection, qh: &QueueHandle<Self>, window: &Window, configure: WindowConfigure, _: u32) {
         if self.dialog.as_ref() == Some(window) {
             let (w, h) = (configure.new_size.0.map_or(300, |v| v.get()), configure.new_size.1.map_or(200, |v| v.get()));
             let (buffer, canvas) = self.pool.create_buffer(w as i32, h as i32, w as i32 * 4, wl_shm::Format::Argb8888).unwrap();
@@ -325,7 +353,7 @@ impl WindowHandler for State {
         if let Some((presentation, presented)) = &self.presentation {
             presentation.feedback(self.window.wl_surface(), qh, presented.clone());
         }
-        self.draw(width, height);
+        self.draw(conn, qh, width, height);
     }
 }
 
@@ -476,6 +504,32 @@ impl wayland_client::Dispatch<ZwpTextInputV3, TextInputData> for State {
             }
             _ => {}
         }
+    }
+}
+
+/// What a client tells the test once the compositor has taken in everything sent before: a
+/// wl_display.sync answers after the requests ahead of it, so a screenshot asked for afterwards
+/// sees the buffer committed.
+pub struct Synced(Box<dyn Fn() + Send + Sync>);
+
+impl Synced {
+    pub fn then<D>(conn: &Connection, qh: &QueueHandle<D>, f: impl Fn() + Send + Sync + 'static)
+    where
+        D: wayland_client::Dispatch<wl_callback::WlCallback, Synced> + 'static,
+    {
+        conn.display().sync(qh, Synced(Box::new(f)));
+    }
+
+    pub fn done(&self, event: wl_callback::Event) {
+        if let wl_callback::Event::Done { .. } = event {
+            (self.0)();
+        }
+    }
+}
+
+impl wayland_client::Dispatch<wl_callback::WlCallback, Synced> for State {
+    fn event(_: &mut Self, _: &wl_callback::WlCallback, event: wl_callback::Event, synced: &Synced, _: &Connection, _: &QueueHandle<Self>) {
+        synced.done(event);
     }
 }
 

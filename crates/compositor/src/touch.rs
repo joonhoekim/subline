@@ -1,7 +1,10 @@
 //! What a shell surface keeps of a finger: where it landed and went, which way it moves, how
 //! fast, and a long press.
 
-use std::time::{Duration, Instant};
+use std::{
+    sync::atomic::{AtomicU32, Ordering},
+    time::{Duration, Instant},
+};
 
 use smithay::{
     reexports::calloop::{
@@ -73,6 +76,9 @@ pub fn other(axis: Axis) -> Axis {
     }
 }
 
+/// Long presses armed whose time has not come yet; a test holds a finger until there are none.
+pub static LONG_PRESSES_WAITING: AtomicU32 = AtomicU32::new(0);
+
 /// A finger held still for `after` from `at`. Its timer fires once with the press and the token
 /// it was armed with; whoever it reaches checks the press is still theirs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,7 +90,9 @@ pub struct LongPress {
 impl LongPress {
     pub fn arm<T: Clone + 'static>(handle: &LoopHandle<'static, State>, after: Duration, token: T, fire: fn(&mut Subline, Self, T)) -> Self {
         let press = Self { at: Instant::now(), after };
+        LONG_PRESSES_WAITING.fetch_add(1, Ordering::Relaxed);
         let _ = handle.insert_source(Timer::from_duration(after), move |_, _, state| {
+            LONG_PRESSES_WAITING.fetch_sub(1, Ordering::Relaxed);
             fire(state, press, token.clone());
             TimeoutAction::Drop
         });

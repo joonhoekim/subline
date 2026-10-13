@@ -174,7 +174,6 @@ fn covers_are_drawn_once_and_moved() {
     let compositor = Compositor::start_configured(SIZE, 0, &config(None, "follow_physical = false"));
     compositor.wait_still();
     let bakes = || compositor.state().cover_bakes;
-    let minute = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() / 60;
     let swipe = |from: f64, to: f64| {
         let held: Events = four_fingers(0, (from, 0.5), (to, 0.5), 160, 200).into_iter().filter(|e| e.1 < 3).collect();
         compositor.replay_events(&held);
@@ -186,16 +185,11 @@ fn covers_are_drawn_once_and_moved() {
     };
     swipe(0.8, 0.2);
     swipe(0.2, 0.8);
-    loop {
-        let (start, drawn) = (minute(), bakes());
-        swipe(0.8, 0.2);
-        assert_eq!(compositor.active_workspace(), 5);
-        swipe(0.2, 0.8);
-        assert_eq!(compositor.active_workspace(), 4);
-        if minute() == start {
-            assert_eq!(bakes(), drawn, "the cells moved their covers without drawing them again");
-            break;
-        }
-    }
+    let drawn = bakes();
+    swipe(0.8, 0.2);
+    assert_eq!(compositor.active_workspace(), 5);
+    swipe(0.2, 0.8);
+    assert_eq!(compositor.active_workspace(), 4);
+    assert_eq!(bakes(), drawn, "the cells moved their covers without drawing them again");
     assert_eq!(compositor.state().home_bakes, 0);
 }

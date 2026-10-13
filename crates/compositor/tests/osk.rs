@@ -121,8 +121,7 @@ fn modifiers_arrows_and_numbers_are_on_the_keyboard() {
     compositor.tap(at(0, 3.5));
     chord(&compositor, at(SYMBOLS.0, SYMBOLS.1), &[letter('q'), letter('w')]);
     compositor.tap(letter('q'));
-    wait_for("ㅊ3·… then ㅂ", || (*w.text.committed.lock().unwrap() == "ㅊ3·…").then_some(()));
-    assert_eq!(*w.text.preedit.lock().unwrap(), "ㅂ");
+    wait_for("ㅊ3·… then ㅂ", || (*w.text.committed.lock().unwrap() == "ㅊ3·…" && *w.text.preedit.lock().unwrap() == "ㅂ").then_some(()));
 }
 
 #[test]
@@ -192,9 +191,7 @@ fn landscape_right_edge_calls_recorded_on_the_device() {
 fn a_pressed_key_lights_up_and_its_preview_follows_the_finger() {
     let (compositor, w) = typing_compositor();
     // Previews are off unless asked for.
-    std::fs::create_dir_all(compositor.dir().join("subline")).unwrap();
-    std::fs::write(compositor.dir().join("subline/config.toml"), "[keyboard]\npreview = true\n").unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(1500));
+    compositor.configure("[keyboard]\npreview = true\n");
     let (g, h) = (letter('g'), letter('h'));
     // g's cell starts 5.75 units into the second letter row, h's a unit further; a preview stands
     // above its key, a little wider.
@@ -225,7 +222,7 @@ fn a_long_press_offers_the_shifted_key_and_the_symbol() {
     let (r, t) = (letter('r'), letter('t'));
     let hold = |events: &[(u64, u32, &str, (f64, f64))]| {
         compositor.replay_events(&events[..1]);
-        std::thread::sleep(std::time::Duration::from_millis(700));
+        compositor.wait_held();
         compositor.replay_events(&events[1..]);
     };
 
@@ -260,10 +257,7 @@ fn backspace_held_takes_the_syllable_apart_and_keeps_deleting() {
 }
 
 fn write_config(compositor: &Compositor, text: &str) {
-    std::fs::create_dir_all(compositor.dir().join("subline")).unwrap();
-    std::fs::write(compositor.dir().join("subline/config.toml"), text).unwrap();
-    // The compositor looks at the file once a second.
-    std::thread::sleep(std::time::Duration::from_millis(1500));
+    compositor.configure(text);
 }
 
 fn config(compositor: &Compositor) -> String {

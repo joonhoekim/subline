@@ -72,12 +72,14 @@ fn a_video_on_the_gpu_draws_every_refresh_and_waits_for_the_gpu() {
     wait_for("the window", || (compositor.focused_app()? == "test.video").then_some(()));
     compositor.wait_still();
     perf(&compositor, PerfCommand::On);
-    let before = video.commits.load(Ordering::Relaxed);
-    std::thread::sleep(Duration::from_secs(1));
+    let (before, start) = (video.commits.load(Ordering::Relaxed), std::time::Instant::now());
+    // Each buffer is drawn, one a refresh at most: as many frames as buffers, never faster than
+    // 60 Hz however slowly the machine goes.
+    wait_for("sixty buffers", || (video.commits.load(Ordering::Relaxed) >= before + 60).then_some(()));
     let status = perf(&compositor, PerfCommand::Status);
-    let commits = video.commits.load(Ordering::Relaxed) - before;
-    assert!((20..=70).contains(&status.frames), "{} frames in a second", status.frames);
-    assert!((20..=70).contains(&commits), "{commits} buffers in a second");
+    let (commits, seconds) = (video.commits.load(Ordering::Relaxed) - before, start.elapsed().as_secs_f64());
+    assert!(status.frames.abs_diff(commits as u64) <= 3, "{} frames for {commits} buffers", status.frames);
+    assert!(commits as f64 <= seconds * 66.0 + 2.0, "{commits} buffers in {seconds:.2} s");
     let path = compositor.dir().join("perf.jsonl");
     perf(&compositor, PerfCommand::Dump { path: path.clone() });
     let frames: Vec<serde_json::Value> = std::fs::read_to_string(&path).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();

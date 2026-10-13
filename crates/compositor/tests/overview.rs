@@ -171,7 +171,7 @@ fn holding_a_workspaces_close_button_closes_its_windows() {
     assert_eq!(compositor.state().view, View::Overview);
 
     compositor.replay_events(&[(0, 0, "down", button)]);
-    std::thread::sleep(std::time::Duration::from_millis(900));
+    compositor.wait_held();
     compositor.replay_events(&[(900_000, 0, "up", button)]);
     wait_for("a, b and c to close", || (apps(&compositor) == ["test.d"]).then_some(()));
     assert!(windows.iter().all(|w| w.closed.load(Ordering::Relaxed)));
@@ -442,6 +442,8 @@ fn a_close_button_held_fills_only_on_its_own_display() {
     compositor.send(subline_ipc::Request::Grid(2));
     let _other = TestWindow::open(&compositor.wayland, "test.d", 0xff808080);
     wait_for("d", || (compositor.focused_app()? == "test.d").then_some(()));
+    compositor.wait_still();
+    _other.caught_up();
     compositor.wait_still();
     let before = compositor.screenshot_of(Some("headless-2"));
 

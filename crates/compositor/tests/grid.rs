@@ -223,9 +223,10 @@ fn the_overview_from_far_enough_shows_the_grid_whole_and_still() {
     // Going to the next cell slides the whole sheet: nothing moves against anything else.
     compositor.action(Action::FocusColumnRight);
     let moving = compositor.screenshot();
-    let (a2, b2, c2) = (bounds(&moving, RED.1).unwrap(), bounds(&moving, BLUE.1).unwrap(), bounds(&moving, GREEN.1).unwrap());
-    assert_eq!((a2.1, a2.0), (b2.1, c2.0), "still aligned while it moves");
-    assert_eq!((b2.0 - a2.0, a2.1 - c2.1), pitch);
+    // b takes the focus ring, drawn over its edges as it comes: a and c show the sheet.
+    let (a2, c2) = (bounds(&moving, RED.1).unwrap(), bounds(&moving, GREEN.1).unwrap());
+    assert_eq!((a2.0, a2.2), (c2.0, c2.2), "still aligned while it moves");
+    assert_eq!(a2.1 - c2.1, pitch.1);
     compositor.wait_still();
 
     // The empty cell below b is a slot: a tap goes there, to its home.
@@ -504,16 +505,8 @@ fn home_is_drawn_once_and_moved_until_it_changes() {
     let compositor = Compositor::start_rotated("952x1520", 0);
     compositor.wait_still();
     let bakes = || compositor.state().home_bakes;
-    // Icons decode in the background, each drawing home again; until two frames draw the same.
-    wait_for("icons in", || {
-        compositor.screenshot();
-        let before = bakes();
-        std::thread::sleep(std::time::Duration::from_millis(100));
-        compositor.screenshot();
-        (bakes() == before).then_some(())
-    });
+    compositor.screenshot();
 
-    let minute = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() / 60;
     let swipe = |from: f64, to: f64| {
         let held = three_held((from, 0.5), (to, 0.5));
         compositor.replay_events(&held);
@@ -523,29 +516,19 @@ fn home_is_drawn_once_and_moved_until_it_changes() {
         compositor.wait_still();
         compositor.screenshot();
     };
-    // The clock turning a minute draws it again; then the swipes are tried again.
-    let mut start_minute;
-    loop {
-        let (start, drawn) = (minute(), bakes());
-        start_minute = start;
-        swipe(0.8, 0.2);
-        assert_eq!(at(&compositor), (5, View::Home), "the empty cell beside");
-        swipe(0.2, 0.8);
-        assert_eq!(at(&compositor), (4, View::Home));
-        if minute() == start {
-            assert_eq!(bakes(), drawn, "the cells moved home's picture without drawing it again");
-            break;
-        }
-    }
+    let drawn = bakes();
+    swipe(0.8, 0.2);
+    assert_eq!(at(&compositor), (5, View::Home), "the empty cell beside");
+    swipe(0.2, 0.8);
+    assert_eq!(at(&compositor), (4, View::Home));
+    assert_eq!(bakes(), drawn, "the cells moved home's picture without drawing it again");
 
     // Scrolling the apps moves the grid's layer: home is not drawn again for each offset.
     let drawn = bakes();
     compositor.replay_finger(&common::drag((0.5, 0.8), (0.5, 0.6), 300));
     compositor.wait_still();
     compositor.screenshot();
-    if minute() == start_minute {
-        assert_eq!(bakes(), drawn, "scrolled without drawing home again");
-    }
+    assert_eq!(bakes(), drawn, "scrolled without drawing home again");
 
     let drawn = bakes();
     compositor.tap((476.0 / 952.0, 176.0 / 1520.0));

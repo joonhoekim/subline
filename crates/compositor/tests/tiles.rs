@@ -52,7 +52,7 @@ fn path(t0: u64, from: (f64, f64), to: &[(f64, f64)]) -> Events {
 /// Holds `from` past the long press, then moves through `to`, not yet letting go.
 fn hold_and_move(compositor: &Compositor, from: (f64, f64), to: &[(f64, f64)]) -> u64 {
     compositor.replay_events(&[(0, 0, "down", from)]);
-    std::thread::sleep(Duration::from_millis(700));
+    compositor.wait_held();
     let events = path(700_000, from, to);
     compositor.replay_events(&events);
     events.last().map_or(700_000, |e| e.0)
@@ -258,10 +258,8 @@ fn a_dock_icon_dropped_on_an_empty_cell_in_the_overview_opens_the_app_there() {
     let entry = format!("[Desktop Entry]\nType=Application\nName=Launcher\nExec=touch {}\n", marker.display());
     fs::write(data.join("applications/test.launcher.desktop"), entry).unwrap();
     let compositor = Compositor::start_with("1520x952", 0, &[], &[("XDG_DATA_HOME", &data)]);
-    fs::create_dir_all(compositor.dir().join("subline")).unwrap();
-    fs::write(compositor.dir().join("subline/config.toml"), "[dock]\npinned = [\"test.launcher\"]\n").unwrap();
+    compositor.configure("[dock]\npinned = [\"test.launcher\"]\n");
     let _a = open(&compositor, "test.a");
-    std::thread::sleep(Duration::from_millis(1500));
     compositor.action(Action::Overview);
     compositor.wait_still();
 

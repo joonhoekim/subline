@@ -16,6 +16,29 @@
 | 실기기 조용한 단계 | `tools/device-check.sh` | 기기의 살아 있는 세션 | 읽기만: IPC, 디스플레이, 입력 장치의 자리, 스크린샷과 grim, 실제 클라이언트(foreign-toplevel, swayidle, wl-clipboard), 로그와 저널, 쉴 때의 CPU와 프레임 |
 | 실기기 운전 단계 | `tools/device-check.sh --intrusive` | 기기의 살아 있는 세션, 주인이 손을 뗐을 때 | 진짜 커널·udev·libinput 경로의 터치와 키(uinput), DRM 백엔드 위의 회전, 화면 끄기, VT 바꾸기, 잠금, 실제 앱(mpv, GNOME 앱)과 MPRIS |
 
+### headless 시험이 같은 결과를 내는 법
+
+시험이 실패하면 그 실패를 믿을 수 있어야 한다. 그래서 headless 시험은 기계에 따라, 또 기계가 얼마나 바쁜지에 따라 결과가 바뀌지 않게 한다.
+
+시험의 컴포지터(`tests/common/mod.rs`의 `Compositor`)에는 기계의 것이 그려지지 않는다.
+
+- 시계: `SUBLINE_CLOCK`(유닉스 초)이 있으면 시계와 날짜가 그 시각에 서 있다. 시험은 2026-10-13 09:41에 `TZ=UTC`로 둔다. 전에는 스트립의 시계가 두 스크린샷 사이에 분을 넘겨 그림이 달라졌다.
+- 기계: `SUBLINE_SYSINFO_ROOT`가 있으면 `/sys`·`/proc`를 그 아래에서 읽는다. 시험은 바뀌지 않는 작은 나무를 준다: 배터리 80% 방전 중, 올라온 `wlan0`, CPU·메모리·디스크·온도·GPU 하나씩(모니터 탭의 줄이 다 있다). 전에는 태블릿의 배터리와 Wi-Fi가 스트립에 그려지고 그 너비와 숫자가 바뀌었다.
+- 앱: `XDG_DATA_HOME`·`XDG_DATA_DIRS`를 시험의 디렉터리로 두고 아이콘 없는 앱 34개(`App 00`…)를 둔다. 34개는 세로 952 폭에서 마지막 줄에 둘이 남아 화면 가운데가 비는 수다(시험들이 거기를 빈 곳으로 탭한다). 아이콘 테마(커서, 기호 아이콘)는 기계의 데이터 디렉터리의 `icons`만 이어 준다. 전에는 기계에 깔린 앱의 아이콘이 시작한 뒤 1초 넘게 하나씩 풀리며 홈을 모든 디스플레이에서 다시 그렸다.
+
+시험은 시간이 아니라 일어난 일을 기다린다.
+
+- 그렸다: 시험 클라이언트(`client.rs`의 창, `shell.rs`의 layer·팝업·잠금)는 버퍼를 커밋한 뒤 `wl_display.sync`를 보내고, 그 답이 와야 그렸다고 한다(`Synced`). 답은 앞선 요청을 모두 처리한 뒤에 오므로, 그 뒤에 IPC로 청한 스크린샷에는 그 버퍼가 보인다. `drawn()`은 그 버퍼의 configure(너비, 높이, 전체 화면)이고, `TestWindow::caught_up()`은 왕복 한 번으로 보낸 configure를 다 들은 뒤 마지막 것을 그렸는지 기다린다.
+- 긴 누름: 상태의 `long_presses_waiting`은 시간이 아직 안 된 긴 누름 타이머의 수다. `Compositor::wait_held()`는 손가락을 내린 뒤 그것이 0이 될 때까지 기다린다. 컴포지터가 얼마나 느리든 그가 긴 누름이라고 볼 만큼 누른다.
+- 설정: 상태의 `settings_reads`는 바뀐 설정 파일을 읽은 횟수다. `Compositor::configure()`는 파일을 쓰고(내용이 바뀌었으면) 그것이 늘 때까지 기다린다.
+- 프레임: 정한 시간 동안 몇 프레임인지가 아니라 정한 수의 프레임이 걸린 시간을 재고, 상한(주사율보다 빠르지 않다)만 시간과 견준다. 바쁜 기계는 느려질 수만 있기 때문이다.
+- IPC의 물음(state, outputs, perf status 등)은 다시 그리기를 부르지 않는다(`frames::questions_draw_nothing`). 전에는 시험이 상태를 물을 때마다 모든 디스플레이가 그려져, "다른 디스플레이는 가만히 있다"를 볼 수 없었다.
+- 소켓: IPC 소켓은 듣기 시작한 뒤에 제 이름이 보인다.
+
+남은 `sleep`은 "그동안 아무 일도 없다"를 보는 것뿐이다(예: 잠금 너머로 클릭이 가지 않는다). 느린 기계에서는 통과만 하고 실패하지 않는다.
+
+확인: 2026-10-14, 바쁜 루프(`sh -c 'while :; do :; done'`) 8개를 곁에 두고(다른 에이전트의 빌드도 돌아 부하 평균 15~20) 전체 시험(554개)을 20번 연달아 돌렸다. 한 번도 실패하지 않았다(한 번에 250~550초). 고치기 전에는 같은 부하에서 한 번에 넷이 실패했다. `SUBLINE_TEST_GPU=1`로도 모두 통과한다.
+
 ## 실기기 검사
 
 `tools/device-check.sh`는 `subline-check`(이 레포의 `crates/check`, 패키지에는 들지 않는다)를 짓고 `subline-check live`를 돌린다. 소켓은 `$SUBLINE_SOCKET`, 없으면 `$XDG_RUNTIME_DIR`에서 살아 있는 가장 새 `subline.*.sock`이고, 그 이름(`subline.<WAYLAND_DISPLAY>.<pid>.sock`)에서 클라이언트가 붙을 `WAYLAND_DISPLAY`와 컴포지터의 pid를 얻는다. SSH로 붙은 에이전트도 그대로 쓴다.
@@ -397,4 +420,5 @@ osk-window의 build p99는 1.9 → 3.9 ms로 늘었다: 층이 바뀌는 프레�
 - 홈에서 여는 앱: GNOME 계산기, 시계, 문자표, 글꼴 가운데 처음 깔린 것.
 - 주입한 장치의 이름은 `subline-check touchscreen`·`keyboard`, 격리하면 `subline-check isolated …`, USB로 보이게 하면 `subline-check isolated usb …`.
 - 제자리 다시 시작: 주인이 손댄 지 10분이 지났거나 화면이 꺼졌을 때만(`install.sh --restart`). 도우미를 1초, 버리기를 5초 기다리고, 새 이미지는 시트를 10초 다시 해 보며 첫 pageflip을 15초 기다린다.
+- headless 시험의 세계: 시계 2026-10-13 09:41 UTC, 가짜 기계(배터리 80% 방전 중, Wi-Fi), 아이콘 없는 앱 34개. 변수 이름 `SUBLINE_CLOCK`, `SUBLINE_SYSINFO_ROOT`. 상태의 시험용 수 `long_presses_waiting`, `settings_reads`.
 - DRM 검사: 검사 시트의 이름 `seat-subline-check`, vkms 장치 `subline-check`(커넥터 셋, Virtual-1이 내장). 60 Hz에서 2초에 flip 110개 이상, 새것 없는 창의 프레임 콜백 90~130개. 거울과 원본의 차 평균 4, GLES 읽기·pixman·grim 사이 8.

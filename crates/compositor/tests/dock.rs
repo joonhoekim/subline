@@ -56,7 +56,7 @@ fn open(compositor: &Compositor, apps: &[&str]) -> Vec<TestWindow> {
 
 fn long_press(compositor: &Compositor, at: (f64, f64)) {
     compositor.replay_events(&[(0, 0, "down", at)]);
-    std::thread::sleep(Duration::from_millis(700));
+    compositor.wait_held();
     compositor.replay_events(&[(700_000, 0, "up", at)]);
 }
 
@@ -113,10 +113,8 @@ fn a_pinned_app_that_is_not_running_launches() {
     let entry = format!("[Desktop Entry]\nType=Application\nName=Launcher\nExec=touch {}\n", marker.display());
     fs::write(data.join("applications/test.launcher.desktop"), entry).unwrap();
     let compositor = Compositor::start_with("1520x952", 0, &[], &[("XDG_DATA_HOME", &data)]);
-    fs::create_dir_all(compositor.dir().join("subline")).unwrap();
-    fs::write(compositor.dir().join("subline/config.toml"), "[dock]\npinned = [\"test.launcher\"]\n").unwrap();
+    compositor.configure("[dock]\npinned = [\"test.launcher\"]\n");
     let _windows = open(&compositor, &["test.a"]);
-    std::thread::sleep(Duration::from_millis(1500));
 
     compositor.action(Action::ToggleDock);
     let dock = Dock { w: 1520, h: 952, tiles: 2, pinned: 1 };
@@ -160,7 +158,7 @@ fn an_overflowing_dock_scrolls_and_still_swipes_away() {
 /// Holds `from` past the long press, then moves through each of `to` in turn and lets go.
 fn hold_and_drag(compositor: &Compositor, from: (f64, f64), to: &[(f64, f64)]) {
     compositor.replay_events(&[(0, 0, "down", from)]);
-    std::thread::sleep(Duration::from_millis(700));
+    compositor.wait_held();
     let mut path = vec![from];
     for &next in to {
         let last = *path.last().unwrap();
@@ -176,9 +174,7 @@ fn with_pinned(apps: &[&str], running: &[&str]) -> (Compositor, Vec<TestWindow>)
     let compositor = Compositor::start_rotated("1520x952", 0);
     let windows = open(&compositor, running);
     let list: Vec<String> = apps.iter().map(|a| format!("\"{a}\"")).collect();
-    fs::create_dir_all(compositor.dir().join("subline")).unwrap();
-    fs::write(compositor.dir().join("subline/config.toml"), format!("[dock]\npinned = [{}]\n", list.join(", "))).unwrap();
-    std::thread::sleep(Duration::from_millis(1500));
+    compositor.configure(&format!("[dock]\npinned = [{}]\n", list.join(", ")));
     compositor.action(Action::ToggleDock);
     (compositor, windows)
 }
@@ -206,8 +202,7 @@ fn the_pinned_apps_follow_the_file_while_running() {
     let path = compositor.dir().join("subline/config.toml");
     let text = fs::read_to_string(&path).unwrap();
     let list = ["test.c".to_owned(), "test.a".to_owned(), "test.b".to_owned()];
-    fs::write(&path, subline_config::edit_dock_pinned(&text, &list).unwrap()).unwrap();
-    std::thread::sleep(Duration::from_millis(1500));
+    compositor.configure(&subline_config::edit_dock_pinned(&text, &list).unwrap());
     let dock = Dock { w: 1520, h: 952, tiles: 3, pinned: 3 };
     compositor.tap(dock.tile(0));
     assert_eq!(compositor.focused_app().as_deref(), Some("test.c"), "c is pinned first now");

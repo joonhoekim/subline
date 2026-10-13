@@ -66,7 +66,8 @@ fn a_top_bar_hangs_below_the_strip_and_keeps_its_zone_clear() {
     // Without the strip the bar is at the top.
     compositor.configure("version = 1\n[shell]\nstrip = false\n");
     wait_for("no strip", || (work_area(&compositor) == [0, 0, 1520, 952]).then_some(()));
-    let _layer = TestLayer::open(&compositor.wayland, bar(GREEN.0, KeyboardInteractivity::None));
+    let layer = TestLayer::open(&compositor.wayland, bar(GREEN.0, KeyboardInteractivity::None));
+    wait_for("the bar drawn", || (layer.size() == (1520, 40)).then_some(()));
     wait_for("the bar alone", || (work_area(&compositor) == [0, 40, 1520, 912]).then_some(()));
     compositor.wait_still();
     let shot = compositor.screenshot();
@@ -302,9 +303,8 @@ fn the_session_ends_past_a_lock_only_when_its_client_is_gone() {
         }
     };
     end(&compositor);
-    std::thread::sleep(Duration::from_millis(300));
+    wait_for("the keys at the lock", || pressed(&lock.input.keys, 14).then_some(()));
     assert!(compositor.alive(), "the session goes on under the lock");
-    assert!(pressed(&lock.input.keys, 14), "the keys went to the lock");
 
     lock.crash();
     std::thread::sleep(Duration::from_millis(200));

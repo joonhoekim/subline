@@ -33,8 +33,10 @@ use wayland_protocols::xdg::shell::client::{xdg_positioner, xdg_wm_base};
 use wayland_client::{
     Connection, QueueHandle,
     globals::registry_queue_init,
-    protocol::{wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface, wl_touch},
+    protocol::{wl_callback, wl_keyboard, wl_output, wl_pointer, wl_seat, wl_shm, wl_surface, wl_touch},
 };
+
+use super::client::Synced;
 
 pub use smithay_client_toolkit::shell::wlr_layer::{Anchor, KeyboardInteractivity, Layer};
 
@@ -277,14 +279,15 @@ impl LayerShellHandler for Client {
         self.layer = None;
     }
 
-    fn configure(&mut self, _: &Connection, qh: &QueueHandle<Self>, layer: &LayerSurface, configure: LayerSurfaceConfigure, _: u32) {
+    fn configure(&mut self, conn: &Connection, qh: &QueueHandle<Self>, layer: &LayerSurface, configure: LayerSurfaceConfigure, _: u32) {
         let (w, h) = (if configure.new_size.0 == 0 { 64 } else { configure.new_size.0 }, if configure.new_size.1 == 0 { 64 } else { configure.new_size.1 });
         let surface = layer.wl_surface().clone();
         surface.frame(qh, smithay_client_toolkit::compositor::FrameCallbackData(surface.clone()));
         self.fill(&surface, w, h);
         layer.commit();
         if let Some((_, size, _)) = &self.layer {
-            *size.lock().unwrap() = (w, h);
+            let size = size.clone();
+            Synced::then(conn, qh, move || *size.lock().unwrap() = (w, h));
         }
         if let Some(menu) = &mut self.menu
             && menu.popup.is_none()
@@ -303,7 +306,7 @@ impl LayerShellHandler for Client {
 }
 
 impl PopupHandler for Client {
-    fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, popup: &Popup, config: PopupConfigure) {
+    fn configure(&mut self, conn: &Connection, qh: &QueueHandle<Self>, popup: &Popup, config: PopupConfigure) {
         let (w, h) = (config.width.max(1) as u32, config.height.max(1) as u32);
         let surface = popup.wl_surface().clone();
         let color = std::mem::replace(&mut self.color, 0xffffffff);
@@ -311,7 +314,8 @@ impl PopupHandler for Client {
         self.color = color;
         surface.commit();
         if let Some(menu) = &self.menu {
-            menu.drawn.store(true, Ordering::Relaxed);
+            let drawn = menu.drawn.clone();
+            Synced::then(conn, qh, move || drawn.store(true, Ordering::Relaxed));
         }
     }
 
@@ -334,14 +338,23 @@ impl SessionLockHandler for Client {
         }
     }
 
-    fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, surface: SessionLockSurface, configure: SessionLockSurfaceConfigure, _: u32) {
+    fn configure(&mut self, conn: &Connection, qh: &QueueHandle<Self>, surface: SessionLockSurface, configure: SessionLockSurfaceConfigure, _: u32) {
         let (w, h) = configure.new_size;
         let wl = surface.wl_surface().clone();
         self.fill(&wl, w, h);
         wl.commit();
         if let Some(lock) = &self.lock {
-            lock.drawn.fetch_add(1, Ordering::Relaxed);
+            let drawn = lock.drawn.clone();
+            Synced::then(conn, qh, move || {
+                drawn.fetch_add(1, Ordering::Relaxed);
+            });
         }
+    }
+}
+
+impl wayland_client::Dispatch<wl_callback::WlCallback, Synced> for Client {
+    fn event(_: &mut Self, _: &wl_callback::WlCallback, event: wl_callback::Event, synced: &Synced, _: &Connection, _: &QueueHandle<Self>) {
+        synced.done(event);
     }
 }
 

@@ -226,7 +226,9 @@ impl Capturer {
             frame.attach_buffer(&buffer);
             frame.damage_buffer(0, 0, w as i32, h as i32);
             frame.capture();
-            let done = self.until(timeout, |s| s.ready || s.failed);
+            // The first copy of a session comes at once; only a later one waits for damage.
+            let wait = if copies.is_empty() { timeout.max(Duration::from_secs(5)) } else { timeout };
+            let done = self.until(wait, |s| s.ready || s.failed);
             copies.push((done && self.state.ready).then(|| self.read(&file, w, h, w * 4)));
             frame.destroy();
         }

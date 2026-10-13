@@ -167,7 +167,11 @@ fn frames_are_timed_per_display() {
         other => panic!("unexpected {other:?}"),
     };
     perf(PerfCommand::On);
-    let status = wait_for("frames on both", || Some(perf(PerfCommand::Status)).filter(|s| s.outputs.len() == 2 && s.outputs.iter().all(|o| o.frames >= 5)));
+    // A screenshot draws every display again; asking the state or perf does not.
+    let status = wait_for("frames on both", || {
+        compositor.screenshot();
+        Some(perf(PerfCommand::Status)).filter(|s| s.outputs.len() == 2 && s.outputs.iter().all(|o| o.frames >= 5))
+    });
     assert_eq!(status.outputs[0].name, "headless");
     assert_eq!(status.outputs[0].frames, status.frames, "the summary is the panel's");
     assert_eq!(status.outputs[1].name, "headless-2");
