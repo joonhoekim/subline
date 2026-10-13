@@ -4,17 +4,27 @@
 
 use std::{cell::RefCell, time::Instant};
 
+use smithay::wayland::shell::wlr_layer::Layer;
 use subline_gesture::TouchEvent;
 use subline_ipc::View;
 
 use crate::{perf::Laps, render::ShellElement, state::Subline};
 
+/// What holds a session alone while it is up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModalKind {
+    /// The login screen, on the main display.
+    Greeter,
+    /// A lock client's surfaces, one on each display.
+    Lock,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SurfaceId {
     Cursor,
-    /// layer-shell's overlay layer (none yet).
-    Overlay,
     Osd,
+    /// layer-shell's overlay layer: over the shell, under the cursor and the OSD.
+    Overlay,
     Strip,
     /// Under the strip, so a panel coming out slides from under it.
     Panel,
@@ -23,12 +33,12 @@ pub enum SurfaceId {
     Indicator,
     Osk,
     /// Over everything but the keyboard and the cursor while it is up, and alone: the greeter
-    /// (later the lock screen).
+    /// or the lock.
     Modal,
     Dock,
     /// The handle and keyboard hints along the edges of a touch display.
     Hints,
-    /// layer-shell's top layer (none yet).
+    /// layer-shell's top layer: over the windows, home and the overview, under the shell.
     Top,
     Home,
     /// What an empty cell shows.
@@ -37,7 +47,7 @@ pub enum SurfaceId {
     /// The overview's chrome. Its finger is also home's: what the ribbon would give an app.
     Overview,
     Windows,
-    /// layer-shell's bottom and background layers (none yet).
+    /// layer-shell's bottom and background layers; a background replaces the wallpaper.
     Bottom,
     Background,
     Wallpaper,
@@ -63,25 +73,25 @@ use SurfaceId::*;
 /// Front to back. A finger goes first to the banner, which is drawn under the panel.
 pub const SURFACES: &[Surface] = &[
     row(Cursor, None, None, None, None),
-    row(Overlay, None, None, None, None),
     row(Osd, Some("cursor+osd"), None, None, None),
+    row(Overlay, Some("overlay"), Some(2), None, None),
     row(Strip, Some("strip"), None, None, None),
     row(Panel, Some("panel"), Some(1), Some(0), Some(4)),
     row(Banner, None, Some(0), None, None),
     row(Launch, None, None, None, Some(3)),
     row(Indicator, Some("banner+launch+indicator"), None, None, None),
-    row(Osk, Some("osk"), Some(2), None, Some(0)),
-    row(Modal, Some("greeter"), Some(3), None, Some(2)),
-    row(Dock, Some("dock"), Some(4), Some(3), None),
+    row(Osk, Some("osk"), Some(3), None, Some(0)),
+    row(Modal, Some("modal"), Some(4), None, Some(2)),
+    row(Dock, Some("dock"), Some(5), Some(3), None),
     row(Hints, None, None, None, None),
-    row(Top, None, None, None, None),
+    row(Top, Some("top"), Some(6), None, None),
     row(Home, Some("home"), None, None, Some(1)),
     row(Cover, Some("cover"), None, Some(1), None),
-    row(Tiles, None, Some(5), Some(5), None),
-    row(Overview, Some("overview"), Some(6), Some(2), None),
-    row(Windows, None, Some(7), Some(4), None),
+    row(Tiles, None, Some(7), Some(5), None),
+    row(Overview, Some("overview"), Some(8), Some(2), None),
+    row(Windows, None, Some(9), Some(4), None),
     row(Bottom, None, None, None, None),
-    row(Background, None, None, None, None),
+    row(Background, Some("bottom+background"), None, None, None),
     row(Wallpaper, None, None, None, None),
 ];
 
@@ -104,24 +114,32 @@ pub fn ticks() -> Vec<SurfaceId> {
 }
 
 impl SurfaceId {
-    /// While a modal is up only it and the keyboard are there; otherwise everything but it.
+    /// While a modal is up only it, the keyboard and the cursor are there; otherwise everything
+    /// but it.
     pub fn takes_part(self, modal: bool) -> bool {
         match self {
             Modal => modal,
-            Osk => true,
+            Cursor | Osk => true,
             _ => !modal,
         }
     }
 }
 
 impl Subline {
-    pub fn modal(&self) -> bool {
-        self.greeter.is_some()
+    /// A lock holds even over the greeter.
+    pub fn modal(&self) -> Option<ModalKind> {
+        if self.lock.locked {
+            Some(ModalKind::Lock)
+        } else if self.greeter.is_some() {
+            Some(ModalKind::Greeter)
+        } else {
+            None
+        }
     }
 
     /// The first surface that claims the finger gets it; the windows take what is left.
     pub fn surfaces_touch(&mut self, t_us: u64, event: TouchEvent) {
-        let modal = self.modal();
+        let modal = self.modal().is_some();
         for id in claim_order().into_iter().filter(|id| id.takes_part(modal)) {
             if self.surface_claims(id, event) {
                 self.surface_touch(id, t_us, event);
@@ -138,6 +156,8 @@ impl Subline {
             Dock => self.dock_claims(event),
             Tiles => self.tiles_claims(event),
             Overview => self.desk.shell.view != View::Ribbon,
+            Overlay => self.layer_claims(event, &[Layer::Overlay]),
+            Top => self.layer_claims(event, &[Layer::Top]),
             Modal | Windows => true,
             _ => false,
         }
@@ -148,7 +168,9 @@ impl Subline {
             Banner => self.banner_touch(t_us, event),
             Panel => self.panel_touch(t_us, event),
             Osk => self.osk_touch(event),
+            Modal if self.modal() == Some(ModalKind::Lock) => self.forward_touch(t_us, event),
             Modal => self.greeter_touch(t_us, event),
+            Overlay | Top => self.forward_touch(t_us, event),
             Dock => self.dock_touch(t_us, event),
             Tiles => self.tiles_touch(t_us, event),
             Overview => self.shell_touch(t_us, event),
@@ -224,8 +246,9 @@ impl Subline {
         R::TextureId: Clone + Send + 'static,
     {
         let Some(view) = self.viewport() else { return Vec::new() };
-        let modal = self.modal();
-        if modal && !self.on_main() {
+        let held = self.modal();
+        let modal = held.is_some();
+        if held == Some(ModalKind::Greeter) && !self.on_main() {
             return self.cursor_elements(renderer, scale, view);
         }
         let (keyboard, touch) = (self.on_keyboard(), self.on_touch_display());
@@ -240,7 +263,12 @@ impl Subline {
                 Launch if keyboard => elements.extend(self.launch_elements(renderer, scale)),
                 Indicator if keyboard => elements.extend(self.indicator_elements(scale).into_iter().map(ShellElement::Solid)),
                 Osk if modal || self.on_osk_display() => elements.extend(self.osk_elements(renderer, scale)),
+                Modal if held == Some(ModalKind::Lock) => elements.extend(self.lock_elements(renderer, scale)),
                 Modal => elements.extend(self.greeter_elements(renderer, scale)),
+                Overlay => self.layer_elements(renderer, scale, Layer::Overlay, &mut elements),
+                Top => self.layer_elements(renderer, scale, Layer::Top, &mut elements),
+                Bottom => self.layer_elements(renderer, scale, Layer::Bottom, &mut elements),
+                Background => self.layer_elements(renderer, scale, Layer::Background, &mut elements),
                 Dock => elements.extend(self.dock_elements(renderer, scale)),
                 Hints if touch => {
                     elements.extend(self.handle_element(scale).map(ShellElement::Solid));
@@ -308,17 +336,17 @@ mod tests {
         assert_eq!(
             stack,
             [
-                Cursor, Overlay, Osd, Strip, Panel, Banner, Launch, Indicator, Osk, Modal, Dock, Hints, Top, Home, Cover, Tiles, Overview, Windows,
+                Cursor, Osd, Overlay, Strip, Panel, Banner, Launch, Indicator, Osk, Modal, Dock, Hints, Top, Home, Cover, Tiles, Overview, Windows,
                 Bottom, Background, Wallpaper
             ]
         );
-        assert_eq!(claim_order(), [Banner, Panel, Osk, Modal, Dock, Tiles, Overview, Windows]);
+        assert_eq!(claim_order(), [Banner, Panel, Overlay, Osk, Modal, Dock, Top, Tiles, Overview, Windows]);
         let modal: Vec<SurfaceId> = claim_order().into_iter().filter(|id| id.takes_part(true)).collect();
-        assert_eq!(modal, [Osk, Modal], "the keyboard, then the greeter");
+        assert_eq!(modal, [Osk, Modal], "the keyboard, then the greeter or the lock");
         assert_eq!(display_ticks(), [Panel, Cover, Overview, Dock, Windows, Tiles]);
         assert_eq!(ticks(), [Osk, Home, Modal, Launch, Panel]);
         let drawn_in_modal: Vec<SurfaceId> = stack.into_iter().filter(|id| id.takes_part(true)).collect();
-        assert_eq!(drawn_in_modal, [Osk, Modal]);
+        assert_eq!(drawn_in_modal, [Cursor, Osk, Modal]);
     }
 
     #[test]

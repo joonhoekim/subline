@@ -44,6 +44,9 @@ impl CompositorHandler for Subline {
 
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
+        if self.layer_commit(surface) {
+            return;
+        }
         let mut root = surface.clone();
         while let Some(parent) = get_parent(&root) {
             root = parent;

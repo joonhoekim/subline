@@ -4,6 +4,7 @@ pub mod bus;
 pub mod capture;
 pub mod client;
 pub mod keys;
+pub mod shell;
 
 pub use bus::Bus;
 

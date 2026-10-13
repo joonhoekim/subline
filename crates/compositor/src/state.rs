@@ -19,7 +19,7 @@ use smithay::{
         wayland_protocols::xdg::shell::server::xdg_toplevel,
         wayland_server::{Display, DisplayHandle, protocol::wl_surface::WlSurface},
     },
-    utils::{Logical, Point, Rectangle, SERIAL_COUNTER},
+    utils::{Logical, Point, Rectangle},
     wayland::socket::ListeningSocketSource,
 };
 
@@ -134,6 +134,15 @@ pub struct Subline {
     pub osk: crate::osk::Osk,
     pub field: Option<crate::field::Field>,
     pub greeter: Option<crate::greeter::Greeter>,
+    /// The session as a lock client holds it.
+    pub lock: crate::lock::Lock,
+    /// The window of the display at hand's grid the keyboard goes to when nothing above it
+    /// (a lock, a layer surface, a shell field) takes it.
+    pub window_focus: Option<WlSurface>,
+    /// A layer surface that asks for keys once clicked, and was.
+    pub layer_focus: Option<WlSurface>,
+    /// Fingers held by layer surfaces.
+    pub layer_touches: Vec<u32>,
     pub launch: Option<crate::launch::Launch>,
     pub notes: crate::notify::Notes,
     pub session: crate::session::Session,
@@ -217,6 +226,10 @@ impl Subline {
             osk: Default::default(),
             field: None,
             greeter: None,
+            lock: Default::default(),
+            window_focus: None,
+            layer_focus: None,
+            layer_touches: Vec::new(),
             launch: None,
             notes: Default::default(),
             session: Default::default(),
@@ -281,7 +294,8 @@ impl Subline {
 
     /// What the shell keeps of each side of the display at hand.
     pub fn insets(&self) -> Insets {
-        Insets { top: self.strip_reserve(), ..Default::default() }
+        let layers = self.layer_insets();
+        Insets { top: self.strip_reserve() + layers.top, ..layers }
     }
 
     /// The display at hand's view less its insets: where windows go.
@@ -340,7 +354,29 @@ impl Subline {
             .cloned()
     }
 
+    /// The client surface at `pos` as drawn in the ribbon: layer surfaces above the windows,
+    /// the windows (popups first), layer surfaces under them; while locked only lock surfaces.
     pub fn surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
+        if self.lock.locked {
+            return self.lock_surface_under(pos);
+        }
+        self.layer_surface_under(pos, crate::layers::ABOVE_WINDOWS)
+            .or_else(|| self.window_surface_under(pos))
+            .or_else(|| self.layer_surface_under(pos, crate::layers::UNDER_WINDOWS))
+    }
+
+    /// Where the pointer is over a client: in the ribbon whatever is drawn there, in home and
+    /// the overview only layer surfaces above the shell; nothing over the greeter.
+    pub fn pointer_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
+        match self.modal() {
+            Some(crate::surfaces::ModalKind::Greeter) => None,
+            Some(crate::surfaces::ModalKind::Lock) => self.lock_surface_under(pos),
+            None if self.desk.shell.view == subline_ipc::View::Ribbon => self.surface_under(pos),
+            None => self.layer_surface_under(pos, crate::layers::ABOVE_WINDOWS),
+        }
+    }
+
+    fn window_surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
         let origin = |w: &Window| self.space.element_location(w).map(|l| l - w.geometry().loc);
         // Popups may lie outside their window's column.
         let popup = self.space.elements().rev().find_map(|w| {
@@ -369,6 +405,8 @@ impl Subline {
         self.request_redraw();
         self.arrange_screens();
         self.mirrors_follow();
+        self.layers_arrange();
+        self.lock_configure();
         self.output_management_changed();
         if self.displays.list.is_empty() {
             self.verify_invariants();
@@ -404,11 +442,8 @@ impl Subline {
             self.emit(subline_ipc::Event::FocusChanged { workspace: focus_key.0, window: focus_key.1 });
         }
 
-        let focus = focus.map(|w| w.toplevel().unwrap().wl_surface().clone());
-        let keyboard = self.keyboard();
-        if keyboard.current_focus() != focus {
-            keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
-        }
+        self.window_focus = focus.map(|w| w.toplevel().unwrap().wl_surface().clone());
+        self.keyboard_focus_update();
         self.session_changed();
         for output in moved {
             self.with_display(&output, |s| s.home_gives_way());
@@ -438,7 +473,7 @@ impl Subline {
     fn layout_here(&mut self, here: bool, rescale: bool, commit: bool) -> Option<(Vec<Window>, Option<Window>, bool)> {
         let Some(view) = self.viewport() else { return Some(Default::default()) };
         let insets = self.insets();
-        let top = insets.top;
+        let top = self.strip_reserve();
         let keyboard_touch = commit && self.keyboard_index().is_some_and(|k| self.touch_screens().contains(&k));
         if commit && self.on_touch_display() && (here || !keyboard_touch) {
             let (long, short) = self.current_output().map_or(subline_gesture::Config::default().screen_mm, crate::displays::size_mm);

@@ -322,6 +322,13 @@ pub struct ShellState {
     /// The media player shown and commanded, by its bus name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub media_player: Option<String>,
+    /// Where windows go on the focused display, x, y, width, height from its corner: the
+    /// display less the strip and layer surfaces' exclusive zones.
+    #[serde(default)]
+    pub work_area: [i32; 4],
+    /// A lock client holds the session.
+    #[serde(default)]
+    pub locked: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

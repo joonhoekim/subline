@@ -197,6 +197,9 @@ impl Subline {
         if !(self.desk.shell.view != View::Ribbon || zoom < 0.999 || alpha < 1.0 || !self.home_slots(now).is_empty()) {
             return;
         }
+        if self.current_output().is_some_and(|o| self.layer_background(o)) {
+            return;
+        }
         if let Some(wallpaper) = self.wallpaper_element(renderer, scale) {
             elements.push(wallpaper);
             laps.lap("wallpaper");

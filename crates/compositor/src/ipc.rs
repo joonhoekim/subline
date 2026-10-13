@@ -249,6 +249,10 @@ impl State {
 impl Subline {
     fn handle_request(&mut self, request: Request) -> Reply {
         self.request_redraw();
+        // The shell is not to be worked from outside past a lock; input goes to the lock surfaces.
+        if self.lock.locked && matches!(request, Request::Action(_) | Request::Workspace(_) | Request::Grid(_) | Request::SendToGrid(_)) {
+            return Err("the session is locked".into());
+        }
         match request {
             Request::Version => Ok(Response::Version {
                 schema: SCHEMA_VERSION,
@@ -377,6 +381,11 @@ impl Subline {
             panel_tab: self.desk.shell.panel.tab.name().to_owned(),
             monitor_watchers: self.providers.watching(crate::providers::Consumer::Monitor),
             media_player: self.providers.active_player().map(|p| p.player.clone()),
+            work_area: self.viewport().map_or([0; 4], |v| {
+                let a = self.insets().area(v.size.w, v.size.h);
+                [a.x, a.y, a.w, a.h]
+            }),
+            locked: self.lock.locked,
         }
     }
 
