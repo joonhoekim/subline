@@ -128,15 +128,14 @@ impl Subline {
     }
 
     /// The display at hand while locked: its lock surface, or black.
-    pub fn lock_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    pub fn lock_elements<R>(&mut self, output: &Output, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
         R::TextureId: Clone + Send + 'static,
     {
-        let Some(output) = self.current_output().or(self.primary_output()).cloned() else { return Vec::new() };
-        let Some(view) = self.space.output_geometry(&output) else { return Vec::new() };
+        let Some(view) = self.space.output_geometry(output) else { return Vec::new() };
         let origin = view.loc.to_physical_precise_round(scale);
-        if let Some(surface) = self.lock_surface_of(&output) {
+        if let Some(surface) = self.lock_surface_of(output) {
             let parts: Vec<WaylandSurfaceRenderElement<R>> = render_elements_from_surface_tree(renderer, &surface, origin, Scale::from(scale), 1.0, Kind::Unspecified);
             return parts.into_iter().map(|e| ShellElement::Window(RescaleRenderElement::from_element(e, origin, 1.0))).collect();
         }

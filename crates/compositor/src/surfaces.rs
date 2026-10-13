@@ -1,14 +1,250 @@
 //! What the shell stacks on a display, in one table: the order it is drawn in, the order fingers
 //! go to it, and the order it moves by itself. Each place is a `SurfaceId`; what a place does is
 //! a `match` here, its work in the surface's own module.
+//!
+//! A surface is told which display it is on: `Here` is that display this frame or event, `Cx`
+//! adds what of the rest of the shell it may read, `Draw` the tools it draws with. It changes
+//! its own state and asks for everything else through `Cx::fx`, done once it returns.
 
 use std::{cell::RefCell, time::Instant};
 
-use smithay::wayland::shell::wlr_layer::Layer;
+use smithay::{
+    output::Output,
+    utils::{Logical, Rectangle},
+    wayland::shell::wlr_layer::Layer,
+};
 use subline_gesture::TouchEvent;
 use subline_ipc::View;
 
-use crate::{perf::Laps, render::ShellElement, state::Subline};
+use crate::{
+    displays::Desk,
+    grids::Layout,
+    perf::Laps,
+    render::ShellElement,
+    state::{Insets, Subline},
+};
+
+/// A display as its surfaces see it, worked out once for a frame or an event.
+#[derive(Debug, Clone)]
+pub struct Here {
+    pub output: Output,
+    pub display: usize,
+    pub viewport: Rectangle<i32, Logical>,
+    pub insets: Insets,
+    px_per_mm: f64,
+    /// The time every motion in the frame is read at.
+    pub frame: Instant,
+    /// The main display, the keyboard's, one a touchscreen lies on, the one the on-screen
+    /// keyboard is up on.
+    pub main: bool,
+    pub keyboard: bool,
+    pub touch: bool,
+    pub osk: bool,
+    /// The grid it shows.
+    pub grid: usize,
+}
+
+impl Here {
+    /// Logical px for `mm` on this display.
+    pub fn mm(&self, mm: f64) -> f64 {
+        mm * self.px_per_mm
+    }
+
+    /// The point at `x`, `y` across the viewport, 0..1 each way.
+    pub fn at(&self, x: f64, y: f64) -> smithay::utils::Point<f64, Logical> {
+        let geo = self.viewport;
+        geo.loc.to_f64() + smithay::utils::Point::from((x * geo.size.w as f64, y * geo.size.h as f64))
+    }
+
+    /// The viewport less the insets: where windows go.
+    pub fn work_area(&self) -> Rectangle<i32, Logical> {
+        self.insets.shrink(self.viewport)
+    }
+}
+
+/// What a surface may read besides its own state, and what it asks the shell to do.
+pub struct Cx<'a> {
+    here: &'a Here,
+    pub layout: &'a Layout,
+    pub settings: &'a subline_config::Settings,
+    pub config: &'a subline_gesture::Config,
+    pub loop_handle: &'a smithay::reexports::calloop::LoopHandle<'static, crate::state::State>,
+    /// What a layout kept for this frame is checked against; a redraw asked for moves it on.
+    pub stamp: Stamp,
+    /// Asked for while the surface ran, done in order once it returns.
+    pub fx: Vec<Fx>,
+}
+
+impl std::ops::Deref for Cx<'_> {
+    type Target = Here;
+
+    fn deref(&self) -> &Here {
+        self.here
+    }
+}
+
+impl Cx<'_> {
+    pub fn redraw(&mut self) {
+        self.stamp.1 += 1;
+        self.fx.push(Fx::Redraw);
+    }
+}
+
+/// What a surface asks of the shell.
+#[derive(Debug)]
+pub enum Fx {
+    Redraw,
+    /// The on-screen keyboard up, for the shell's own field.
+    OskShow,
+    Haptic(&'static str),
+    /// The dock called up or put away.
+    DockShown(bool),
+    /// An installed app launched, its card grown from where it was tapped.
+    Launch(usize, Option<Rectangle<i32, Logical>>),
+    /// An installed app launched for its window to go to a place.
+    OpenAt(usize, crate::ribbon::Landing<smithay::desktop::Window>),
+    GoToWindow(smithay::desktop::Window),
+    /// The dock's pinned apps, written to the settings.
+    Pin(Vec<String>),
+    /// Redrawn then, as a clock's next second.
+    WakeAt(Instant),
+    /// A notification's action, or the notification itself, by its key.
+    NoteActivate(u32, Option<String>),
+    NotesClear,
+    /// A screenshot once the panels are out of the picture.
+    Screenshot,
+    OpenSettings,
+    Settings(Vec<(&'static str, subline_config::Value)>),
+    /// The keyboard tile tapped: whether the keyboard comes up by itself is the person's now.
+    KeyboardTile,
+    RotationLock,
+    /// The volume's sound, at the volume just set.
+    VolumeFeedback,
+}
+
+/// `Draw` from `Parts`, beside the surface's own state.
+macro_rules! draw {
+    ($parts:expr, $renderer:expr, $scale:expr) => {
+        $crate::surfaces::Draw { renderer: &mut *$renderer, paint: &mut *$parts.paint, icons: &mut *$parts.icons, scale: $scale }
+    };
+}
+pub(crate) use draw;
+
+/// What a surface draws with.
+pub struct Draw<'a, R> {
+    pub renderer: &'a mut R,
+    pub paint: &'a mut crate::text::Paint,
+    pub icons: &'a mut crate::icons::Icons,
+    pub scale: f64,
+}
+
+/// Subline taken apart for one display's surfaces: the display's shell, what they read, and the
+/// shared surfaces' own state.
+pub struct Parts<'a> {
+    pub cx: Cx<'a>,
+    pub desk: &'a mut Desk,
+    pub paint: &'a mut crate::text::Paint,
+    pub icons: &'a mut crate::icons::Icons,
+    pub providers: &'a mut crate::providers::Providers,
+    pub drag: Option<crate::gesture::Drag>,
+    pub osd: &'a mut crate::osd::Osd,
+    pub indicator: &'a mut crate::indicator::Indicator,
+    pub greeter: Option<&'a mut crate::greeter::Greeter>,
+    pub home: &'a mut crate::home::Home,
+    pub notes: &'a mut crate::notify::Notes,
+    pub space: &'a smithay::desktop::Space<smithay::desktop::Window>,
+    pub dialogs: &'a [smithay::desktop::Window],
+}
+
+impl Subline {
+    /// Display `display` as its surfaces see it now.
+    pub fn here(&self, display: usize) -> Option<Here> {
+        let output = self.displays.list.get(display)?.output.clone();
+        let viewport = self.space.output_geometry(&output)?;
+        let keyboard = self.displays.keyboard.as_ref().and_then(|k| self.displays.index(k));
+        Some(Here {
+            display,
+            viewport,
+            insets: self.insets_of(&output),
+            px_per_mm: self.px_per_mm(&output),
+            frame: self.frame,
+            main: display == 0,
+            keyboard: keyboard.is_none_or(|k| k == display),
+            touch: self.touch_screens().contains(&display),
+            osk: self.osk_shown() == Some(display),
+            grid: self.grid_of_screen(display),
+            output,
+        })
+    }
+
+    /// The display at hand as its surfaces see it.
+    pub fn here_at_hand(&self) -> Option<Here> {
+        self.here(self.current_index()?)
+    }
+
+    /// `f` with Subline taken apart for `here`'s surfaces; what they asked for is done after.
+    pub fn parts<T>(&mut self, here: &Here, f: impl FnOnce(&mut Parts) -> T) -> T {
+        let stamp = self.layout_stamp();
+        let Subline { displays, grids, settings, recognizer, loop_handle, paint, icons, providers, drag, osd, indicator, greeter, home, notes, space, dialogs, .. } = self;
+        let mut parts = Parts {
+            cx: Cx { here, layout: grids.get(here.grid), settings, config: &recognizer.config, loop_handle, stamp, fx: Vec::new() },
+            desk: &mut displays.list[here.display].desk,
+            paint,
+            icons,
+            providers,
+            drag: *drag,
+            osd,
+            indicator,
+            greeter: greeter.as_mut(),
+            home,
+            notes,
+            space,
+            dialogs,
+        };
+        let out = f(&mut parts);
+        let fx = std::mem::take(&mut parts.cx.fx);
+        self.fx(here, fx);
+        out
+    }
+
+    /// Does what `here`'s surfaces asked for, with that display at hand. A finger's display is
+    /// at hand already, and what it asks may move the keyboard to another display for good.
+    fn fx(&mut self, here: &Here, fx: Vec<Fx>) {
+        if fx.is_empty() {
+            return;
+        }
+        if self.current_index() == Some(here.display) {
+            self.fx_do(fx);
+        } else {
+            self.with_screen(here.display, |s| s.fx_do(fx));
+        }
+    }
+
+    fn fx_do(&mut self, fx: Vec<Fx>) {
+        for fx in fx {
+            match fx {
+                Fx::Redraw => self.request_redraw(),
+                Fx::OskShow => self.osk_show(),
+                Fx::Haptic(pattern) => self.haptic(pattern),
+                Fx::DockShown(shown) => self.desk_mut().shell.dock = shown,
+                Fx::Launch(app, from) => self.app_launch(app, from),
+                Fx::OpenAt(app, landing) => self.tiles_open(app, landing),
+                Fx::GoToWindow(window) => self.go_to_window(&window),
+                Fx::Pin(pinned) => self.dock_pin(pinned),
+                Fx::WakeAt(at) => self.wake_at(at),
+                Fx::NoteActivate(id, key) => self.notes_activate(id, key),
+                Fx::NotesClear => self.notes_clear(),
+                Fx::Screenshot => self.screenshot_soon(),
+                Fx::OpenSettings => self.open_settings(),
+                Fx::Settings(changes) => self.settings_set(&changes),
+                Fx::KeyboardTile => self.cc_keyboard_tap(),
+                Fx::RotationLock => self.toggle_rotation_lock(),
+                Fx::VolumeFeedback => self.volume_feedback(),
+            }
+        }
+    }
+}
+
 
 /// What holds a session alone while it is up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -138,24 +374,26 @@ impl Subline {
     }
 
     /// The first surface that claims the finger gets it; the windows take what is left.
+    /// The display at hand, the one the finger landed on, is told to the surfaces that take it.
     pub fn surfaces_touch(&mut self, t_us: u64, event: TouchEvent) {
         let modal = self.modal().is_some();
+        let here = self.here_at_hand();
         for id in claim_order().into_iter().filter(|id| id.takes_part(modal)) {
-            if self.surface_claims(id, event) {
-                self.surface_touch(id, t_us, event);
+            if self.surface_claims(here.as_ref(), id, event) {
+                self.surface_touch(here.as_ref(), id, t_us, event);
                 return;
             }
         }
     }
 
-    fn surface_claims(&mut self, id: SurfaceId, event: TouchEvent) -> bool {
+    fn surface_claims(&mut self, here: Option<&Here>, id: SurfaceId, event: TouchEvent) -> bool {
         match id {
-            Banner => self.banner_claims(event),
-            Panel => self.panel_claims(event),
+            Banner => here.is_some_and(|here| self.banner_claims(here, event)),
+            Panel => here.is_some_and(|here| self.displays.list[here.display].desk.shell.panel.claims(event)),
             Osk => self.osk_claims(event),
-            Dock => self.dock_claims(event),
+            Dock => here.is_some_and(|here| self.dock_claims(here, event)),
             Tiles => self.tiles_claims(event),
-            Overview => self.desk.shell.view != View::Ribbon,
+            Overview => self.desk().shell.view != View::Ribbon,
             Overlay => self.layer_claims(event, &[Layer::Overlay]),
             Top => self.layer_claims(event, &[Layer::Top]),
             Modal | Windows => true,
@@ -163,34 +401,35 @@ impl Subline {
         }
     }
 
-    fn surface_touch(&mut self, id: SurfaceId, t_us: u64, event: TouchEvent) {
-        match id {
-            Banner => self.banner_touch(t_us, event),
-            Panel => self.panel_touch(t_us, event),
-            Osk => self.osk_touch(event),
-            Modal if self.modal() == Some(ModalKind::Lock) => self.forward_touch(t_us, event),
-            Modal => self.greeter_touch(t_us, event),
-            Overlay | Top => self.forward_touch(t_us, event),
-            Dock => self.dock_touch(t_us, event),
-            Tiles => self.tiles_touch(t_us, event),
-            Overview => self.shell_touch(t_us, event),
-            Windows => self.forward_touch(t_us, event),
+    fn surface_touch(&mut self, here: Option<&Here>, id: SurfaceId, t_us: u64, event: TouchEvent) {
+        match (id, here) {
+            (Banner, Some(here)) => self.banner_touch(here, t_us, event),
+            (Panel, Some(here)) => self.panel_touch(here, t_us, event),
+            (Osk, _) => self.osk_touch(event),
+            (Modal, _) if self.modal() == Some(ModalKind::Lock) => self.forward_touch(t_us, event),
+            (Modal, Some(here)) => self.greeter_touch(here, t_us, event),
+            (Overlay | Top, _) => self.forward_touch(t_us, event),
+            (Dock, Some(here)) => self.dock_touch(here, t_us, event),
+            (Tiles, _) => self.tiles_touch(t_us, event),
+            (Overview, _) => self.shell_touch(t_us, event),
+            (Windows, _) => self.forward_touch(t_us, event),
             _ => {}
         }
     }
 
-    /// The display at hand's surfaces' own motion.
-    pub fn surfaces_display_tick(&mut self, now: Instant) {
+    /// Display `here`'s surfaces' own motion.
+    pub fn surfaces_display_tick(&mut self, here: &Here, now: Instant) {
         for id in display_ticks() {
+            let desk = &mut self.displays.list[here.display].desk;
             match id {
                 Panel => {
-                    self.desk.shell.panel.tick(now);
+                    desk.shell.panel.tick(now);
                 }
-                Cover => self.empty_tick(now),
-                Overview => self.overview_tick(now),
-                Dock => self.dock_tick(now),
-                Windows => self.highlight_tick(now),
-                Tiles => self.tiles_tick(now),
+                Cover => desk.empty.tick(now),
+                Overview => desk.overview.tick(now),
+                Dock => self.dock_tick(here, now),
+                Windows => desk.highlight.tick(now),
+                Tiles => self.tiles_tick(here, now),
                 _ => {}
             }
         }
@@ -206,7 +445,11 @@ impl Subline {
                 Home => {
                     self.home.tick(now);
                 }
-                Modal => self.greeter_tick(now),
+                Modal => {
+                    if let Some(greeter) = &mut self.greeter {
+                        greeter.tick(now);
+                    }
+                }
                 Launch => self.launch_tick(now),
                 Panel => self.pages_tick(now),
                 _ => {}
@@ -214,14 +457,16 @@ impl Subline {
         }
     }
 
-    pub fn surfaces_display_animating(&self) -> bool {
+    /// Display `i`'s surfaces' own motion.
+    pub fn surfaces_display_animating(&self, i: usize) -> bool {
+        let desk = &self.displays.list[i].desk;
         SURFACES.iter().any(|s| match s.id {
-            Panel => self.desk.shell.panel.is_moving(),
-            Cover => self.empty_animating(),
-            Overview => self.overview_animating(),
-            Dock => self.dock_animating(),
-            Windows => self.highlight_animating(),
-            Tiles => self.tiles_animating(),
+            Panel => desk.shell.panel.is_moving(),
+            Cover => desk.empty.animating(),
+            Overview => desk.overview.animating(self.overview_held().progress),
+            Dock => desk.dock.animating(),
+            Windows => desk.highlight.animating(),
+            Tiles => desk.tiles.animating(),
             _ => false,
         })
     }
@@ -230,56 +475,53 @@ impl Subline {
         SURFACES.iter().any(|s| match s.id {
             Osk => self.osk.is_moving(),
             Home => self.home.is_moving(),
-            Modal => self.greeter_animating(),
+            Modal => self.greeter.as_ref().is_some_and(|g| g.animating()),
             Launch => self.launch_animating(),
             Panel => self.pages_animating(),
-            Osd => self.osd_animating(),
+            Osd => self.osd.animating(self.frame),
             _ => false,
         })
     }
 
     /// The display's elements, front first. A modal is on the main display; the others show
     /// only the cursor meanwhile.
-    pub fn surfaces_elements<R>(&mut self, renderer: &mut R, scale: f64, laps: &mut Laps) -> Vec<ShellElement<R>>
+    pub fn surfaces_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64, laps: &mut Laps) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
         R::TextureId: Clone + Send + 'static,
     {
-        let Some(view) = self.viewport() else { return Vec::new() };
+        let view = here.viewport;
         let held = self.modal();
         let modal = held.is_some();
-        if held == Some(ModalKind::Greeter) && !self.on_main() {
+        if held == Some(ModalKind::Greeter) && !here.main {
             return self.cursor_elements(renderer, scale, view);
         }
-        let (keyboard, touch) = (self.on_keyboard(), self.on_touch_display());
+        let (keyboard, touch) = (here.keyboard, here.touch);
         let mut elements = Vec::new();
         for surface in SURFACES.iter().filter(|s| s.id.takes_part(modal)) {
             match surface.id {
                 Cursor => elements.extend(self.cursor_elements(renderer, scale, view)),
-                Osd if keyboard => elements.extend(self.osd_elements(renderer, scale)),
-                Strip => elements.extend(self.strip_elements(renderer, scale)),
-                Panel => elements.extend(self.panel_elements(renderer, scale)),
-                Banner if keyboard => elements.extend(self.banner_elements(renderer, scale)),
-                Launch if keyboard => elements.extend(self.launch_elements(renderer, scale)),
-                Indicator if keyboard => elements.extend(self.indicator_elements(scale).into_iter().map(ShellElement::Solid)),
-                Osk if modal || self.on_osk_display() => elements.extend(self.osk_elements(renderer, scale)),
-                Modal if held == Some(ModalKind::Lock) => elements.extend(self.lock_elements(renderer, scale)),
-                Modal => elements.extend(self.greeter_elements(renderer, scale)),
-                Overlay => self.layer_elements(renderer, scale, Layer::Overlay, &mut elements),
-                Top => self.layer_elements(renderer, scale, Layer::Top, &mut elements),
-                Bottom => self.layer_elements(renderer, scale, Layer::Bottom, &mut elements),
-                Background => self.layer_elements(renderer, scale, Layer::Background, &mut elements),
-                Dock => elements.extend(self.dock_elements(renderer, scale)),
-                Hints if touch => {
-                    elements.extend(self.handle_element(scale).map(ShellElement::Solid));
-                    elements.extend(self.keyboard_hint_element(scale).map(ShellElement::Solid));
-                }
-                Home => elements.extend(self.home_elements(renderer, scale)),
-                Cover => elements.extend(self.cover_elements(renderer, scale)),
-                Tiles => elements.extend(self.tiles_elements(renderer, scale)),
-                Overview => elements.extend(self.overview_elements(renderer, scale)),
-                Windows => self.windows_elements(renderer, scale, view, &mut elements, laps),
-                Wallpaper => self.wallpaper_elements(renderer, scale, view, &mut elements, laps),
+                Osd if keyboard => elements.extend(self.parts(here, |p| p.osd.render(&p.cx, &mut draw!(p, renderer, scale), &p.providers.audio))),
+                Strip => elements.extend(self.strip_elements(here, renderer, scale)),
+                Panel => elements.extend(self.panel_elements(here, renderer, scale)),
+                Banner if keyboard => elements.extend(self.banner_elements(here, renderer, scale)),
+                Launch if keyboard => elements.extend(self.launch_elements(here, renderer, scale)),
+                Indicator if keyboard => elements.extend(self.parts(here, |p| p.indicator.render(&p.cx, p.drag, scale)).into_iter().map(ShellElement::Solid)),
+                Osk if modal || here.osk => elements.extend(self.osk_elements(renderer, scale)),
+                Modal if held == Some(ModalKind::Lock) => elements.extend(self.lock_elements(&here.output, renderer, scale)),
+                Modal => elements.extend(self.greeter_elements(here, renderer, scale)),
+                Overlay => self.layer_elements(&here.output, renderer, scale, Layer::Overlay, &mut elements),
+                Top => self.layer_elements(&here.output, renderer, scale, Layer::Top, &mut elements),
+                Bottom => self.layer_elements(&here.output, renderer, scale, Layer::Bottom, &mut elements),
+                Background => self.layer_elements(&here.output, renderer, scale, Layer::Background, &mut elements),
+                Dock => elements.extend(self.dock_elements(here, renderer, scale)),
+                Hints if touch => elements.extend(self.hint_elements(here, scale).into_iter().map(ShellElement::Solid)),
+                Home => elements.extend(self.home_elements(here, renderer, scale)),
+                Cover => elements.extend(self.cover_elements(here, renderer, scale)),
+                Tiles => elements.extend(self.tiles_elements(here, renderer, scale)),
+                Overview => elements.extend(self.overview_elements(here, renderer, scale)),
+                Windows => self.windows_elements(here, renderer, scale, &mut elements, laps),
+                Wallpaper => self.wallpaper_elements(here, renderer, scale, &mut elements, laps),
                 _ => {}
             }
             if let Some(lap) = surface.lap {

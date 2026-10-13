@@ -94,8 +94,6 @@ pub struct Subline {
     pub protocols: crate::protocols::Protocols,
 
     pub space: Space<Window>,
-    /// The shell of the display at hand.
-    pub desk: Box<crate::displays::Desk>,
     pub displays: crate::displays::Displays,
     /// Connected monitors, how each is set up and the arrangements remembered.
     pub outputs: crate::outputs::Outputs,
@@ -197,7 +195,6 @@ impl Subline {
             caps: Default::default(),
             protocols,
             space: Space::default(),
-            desk: Default::default(),
             displays: Default::default(),
             outputs: crate::outputs::Outputs::load(),
             dialogs: Vec::new(),
@@ -298,7 +295,12 @@ impl Subline {
 
     /// What the shell keeps of each side of the display at hand.
     pub fn insets(&self) -> Insets {
-        let layers = self.layer_insets();
+        self.current_output().or(self.primary_output()).map_or(Insets { top: self.strip_reserve(), ..Default::default() }, |o| self.insets_of(o))
+    }
+
+    /// What the shell keeps of each side of display `output`.
+    pub fn insets_of(&self, output: &smithay::output::Output) -> Insets {
+        let layers = self.layer_insets_of(output);
         Insets { top: self.strip_reserve() + layers.top, ..layers }
     }
 
@@ -310,15 +312,16 @@ impl Subline {
     /// Logical pixels for `mm` on the display at hand.
     pub fn mm(&self, mm: f64) -> f64 {
         let Some(output) = self.current_output().or(self.primary_output()) else { return 0.0 };
+        mm * self.px_per_mm(output)
+    }
+
+    /// Logical pixels in a millimetre on display `output`.
+    pub fn px_per_mm(&self, output: &smithay::output::Output) -> f64 {
         self.space.output_geometry(output).map_or(0.0, |v| {
             let (long, short) = crate::displays::size_mm(output);
             let across = if v.size.w >= v.size.h { long.max(short) } else { long.min(short) };
-            mm * v.size.w as f64 / across
+            v.size.w as f64 / across
         })
-    }
-
-    pub fn mm_per_s(&self, px_per_s: f64) -> f64 {
-        px_per_s.abs() / self.mm(1.0)
     }
 
     pub fn wake_at(&self, at: Instant) {
@@ -334,14 +337,6 @@ impl Subline {
 
     pub fn is_animating(&self) -> bool {
         self.desks_animating() || self.surfaces_animating()
-    }
-
-    /// The display at hand's own motion.
-    pub fn desk_animating(&self) -> bool {
-        self.desk.motion.0.is_moving()
-            || self.desk.motion.1.is_moving()
-            || self.desk.camera.is_moving()
-            || self.surfaces_display_animating()
     }
 
     pub fn keyboard(&self) -> KeyboardHandle<Self> {
@@ -375,7 +370,7 @@ impl Subline {
         match self.modal() {
             Some(crate::surfaces::ModalKind::Greeter) => None,
             Some(crate::surfaces::ModalKind::Lock) => self.lock_surface_under(pos),
-            None if self.desk.shell.view == subline_ipc::View::Ribbon => self.surface_under(pos),
+            None if self.desk().shell.view == subline_ipc::View::Ribbon => self.surface_under(pos),
             None => self.layer_surface_under(pos, crate::layers::ABOVE_WINDOWS),
         }
     }
@@ -495,22 +490,22 @@ impl Subline {
         let (along, row) = self.layout().rest(view.size.w);
         let mode = self.layout().mode();
         let mut moved = false;
-        if !commit && self.desk.settled != Some((along, row, ws, mode)) {
+        if !commit && self.desk().settled != Some((along, row, ws, mode)) {
             return None;
         }
-        if let Some((old_along, old_row, old_ws, old_mode)) = self.desk.settled.replace((along, row, ws, mode))
+        if let Some((old_along, old_row, old_ws, old_mode)) = self.desk_mut().settled.replace((along, row, ws, mode))
             && old_mode == mode
         {
             moved = old_ws != ws;
             let omega = self.recognizer.config.spring_omega;
             // Another ribbon's scroll is not a horizontal move; a grid's rows share theirs.
             if old_row == row || self.layout().grid().is_some() {
-                self.desk.motion.0.shift((along - old_along) as f64, now, omega);
+                self.desk_mut().motion.0.shift((along - old_along) as f64, now, omega);
             }
-            self.desk.motion.1.shift((row as f64 - old_row as f64) * view.size.h as f64, now, omega);
+            self.desk_mut().motion.1.shift((row as f64 - old_row as f64) * view.size.h as f64, now, omega);
         }
         self.dock_fade_tick(now);
-        let mut offset = Point::from((self.desk.motion.0.value(now).round() as i32, self.desk.motion.1.value(now).round() as i32));
+        let mut offset = Point::from((self.desk().motion.0.value(now).round() as i32, self.desk().motion.1.value(now).round() as i32));
         if self.on_osk_display()
             && let (Some(focus), Some((_, Some(cursor)))) = (self.text_inputs.focus().cloned(), self.text_inputs.active())
             && let Some((window, p)) = placements.iter().find(|(w, _)| w.toplevel().unwrap().wl_surface() == &focus)
@@ -530,8 +525,8 @@ impl Subline {
         }
 
         let dialogs = self.dialog_placements(&placements, view, offset);
-        self.desk.cells = placements.iter().map(|(w, p)| (w.clone(), place(p.cell, view.loc + slid(p, offset)))).collect();
-        self.desk.grid_cells = match self.layout().grid() {
+        self.desk_mut().cells = placements.iter().map(|(w, p)| (w.clone(), place(p.cell, view.loc + slid(p, offset)))).collect();
+        self.desk_mut().grid_cells = match self.layout().grid() {
             Some((rows, columns)) => {
                 let (ar, ac) = self.layout().cell_of(ws);
                 let area = insets.area(view.size.w, view.size.h);
@@ -589,7 +584,7 @@ impl Subline {
         let visible = placements.iter().filter(|(_, p)| overlap(&crate::bsp::Rect { x: p.x, y: p.y, w: p.width, h: p.height }, &screen)).count();
         self.highlight_update(visible);
 
-        let emptied = self.desk.shell.view == subline_ipc::View::Ribbon && self.layout().active_is_empty() && self.drag.is_none() && !self.lifting();
+        let emptied = self.desk().shell.view == subline_ipc::View::Ribbon && self.layout().active_is_empty() && self.drag.is_none() && !self.lifting();
         let mapped = placements.into_iter().map(|(w, _)| w).chain(dialogs.into_iter().map(|(d, _)| d)).collect();
         Some((mapped, active, self.layout().kept() && (moved || emptied)))
     }

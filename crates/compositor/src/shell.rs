@@ -42,23 +42,23 @@ pub enum TopZone {
 
 impl Subline {
     pub fn shell_action(&mut self, action: Action) {
-        if action == Action::Overview && self.desk.shell.view == View::Overview && !self.desk.shell.whole && self.whole_zoom().is_some() {
+        if action == Action::Overview && self.desk().shell.view == View::Overview && !self.desk().shell.whole && self.whole_zoom().is_some() {
             self.set_whole();
             return;
         }
         if action == Action::Home && self.empty_applies() {
-            let up = self.desk.empty.raise.target() == 0.0;
+            let up = self.desk().empty.raise.target() == 0.0;
             self.empty_raise(up, 0.0);
             return;
         }
-        if action == Action::Home && self.desk.shell.view != View::Home {
-            self.desk.shell.view = View::Home;
-            self.desk.shell.dock = false;
+        if action == Action::Home && self.desk().shell.view != View::Home {
+            self.desk_mut().shell.view = View::Home;
+            self.desk_mut().shell.dock = false;
             self.shell_changed();
             self.empty_raise_at_once();
             return;
         }
-        let shell = &mut self.desk.shell;
+        let shell = &mut self.displays.desk_mut().shell;
         match action {
             Action::ToggleDock => shell.dock = !shell.dock,
             Action::Home => {
@@ -79,31 +79,31 @@ impl Subline {
             }
             _ => return,
         }
-        tracing::debug!(?self.desk.shell, "shell");
+        tracing::debug!(shell = ?self.desk().shell, "shell");
         self.shell_changed();
     }
 
     pub fn set_view(&mut self, view: View) {
-        self.desk.shell.view = view;
-        self.desk.shell.whole = false;
-        self.desk.shell.dock = view == View::Overview;
+        self.desk_mut().shell.view = view;
+        self.desk_mut().shell.whole = false;
+        self.desk_mut().shell.dock = view == View::Overview;
         self.shell_changed();
     }
 
     /// Home called from elsewhere onto an empty place comes as home, not as the place's content.
     pub fn empty_raise_at_once(&mut self) {
         if self.empty_applies() {
-            self.desk.empty.raise = crate::motion::Reveal::at(1.0);
+            self.desk_mut().empty.raise = crate::motion::Reveal::at(1.0);
         }
     }
 
     pub fn set_whole(&mut self) {
-        if !self.desk.shell.whole {
+        if !self.desk().shell.whole {
             self.whole_pan_reset();
         }
-        self.desk.shell.view = View::Overview;
-        self.desk.shell.whole = true;
-        self.desk.shell.dock = true;
+        self.desk_mut().shell.view = View::Overview;
+        self.desk_mut().shell.whole = true;
+        self.desk_mut().shell.dock = true;
         self.shell_changed();
     }
 
@@ -111,62 +111,64 @@ impl Subline {
         // A ribbon with no windows is home; so is a kept workspace or cell with none on it. The
         // overview stays, empty or not.
         let empty_kept = self.layout().kept() && self.layout().active_is_empty();
-        let ribbon = self.desk.shell.view == View::Ribbon;
+        let ribbon = self.desk().shell.view == View::Ribbon;
         if ribbon && (!self.has_windows() || (empty_kept && self.drag.is_none() && !self.lifting())) {
-            self.desk.shell.view = View::Home;
-            self.desk.shell.dock = false;
+            self.desk_mut().shell.view = View::Home;
+            self.desk_mut().shell.dock = false;
         }
-        if self.desk.shell.view != View::Overview || self.whole_zoom().is_none() {
-            self.desk.shell.whole = false;
+        if self.desk().shell.view != View::Overview || self.whole_zoom().is_none() {
+            self.desk_mut().shell.whole = false;
         }
         self.empty_settle();
-        if self.desk.shell.view != View::Home {
+        if self.desk().shell.view != View::Home {
             self.home_search_end();
         }
         self.osk_aim();
         self.request_redraw();
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
         // An empty kept workspace on the ribbon shows its home: between the two nothing moves.
-        let (zoom, presence) = (self.desk.camera.zoom(now), self.desk.camera.presence(now));
+        let (zoom, presence) = (self.desk().camera.zoom(now), self.desk().camera.presence(now));
         let alike = empty_kept
-            && match self.desk.shell.view {
+            && match self.desk().shell.view {
                 View::Home => zoom > 0.99 && presence > 0.99,
                 View::Ribbon => presence < 0.01,
                 View::Overview => false,
             };
         if alike {
-            self.desk.camera.snap(self.camera_target());
+            let target = self.camera_target();
+            self.desk_mut().camera.snap(target);
         } else {
-            self.desk.camera.aim(self.camera_target(), now, omega);
+            let target = self.camera_target();
+            self.desk_mut().camera.aim(target, now, omega);
         }
     }
 
     /// Home shown over an empty cell gives way to the ribbon once the cell at hand has windows:
     /// after going to another workspace or grid, or windows coming to it.
     pub fn home_gives_way(&mut self) {
-        if self.desk.shell.view == View::Home && !self.layout().active_is_empty() {
-            self.desk.shell.view = View::Ribbon;
+        if self.desk().shell.view == View::Home && !self.layout().active_is_empty() {
+            self.desk_mut().shell.view = View::Ribbon;
         }
         self.shell_changed();
     }
 
     pub fn edge_outcome(&mut self, outcome: EdgeOutcome) {
-        let pulled = self.desk.empty.raise.is_held();
+        let pulled = self.desk().empty.raise.is_held();
         if outcome != EdgeOutcome::Home && pulled && self.empty_shown() {
             self.empty_raise(false, 0.0);
         }
         match outcome {
             EdgeOutcome::Cancel if self.top_zone.is_none() => {}
-            EdgeOutcome::Dock => self.desk.shell.dock = true,
+            EdgeOutcome::Dock => self.desk_mut().shell.dock = true,
             EdgeOutcome::Home if self.empty_shown() => self.empty_raise(true, 0.0),
             EdgeOutcome::Home => {
-                self.desk.shell.view = View::Home;
-                self.desk.shell.dock = false;
+                self.desk_mut().shell.view = View::Home;
+                self.desk_mut().shell.dock = false;
             }
             EdgeOutcome::Overview => {
-                self.desk.shell.view = View::Overview;
-                self.desk.shell.whole = false;
-                self.desk.shell.dock = true;
+                self.desk_mut().shell.view = View::Overview;
+                self.desk_mut().shell.whole = false;
+                self.desk_mut().shell.dock = true;
             }
             EdgeOutcome::Tap | EdgeOutcome::Strip | EdgeOutcome::ControlCenter | EdgeOutcome::Cancel
                 if self.top_zone.is_some() =>
@@ -177,7 +179,7 @@ impl Subline {
             EdgeOutcome::Tap | EdgeOutcome::Strip | EdgeOutcome::ControlCenter | EdgeOutcome::Cancel => {}
             EdgeOutcome::Keyboard => self.osk_toggle_manual(true),
         }
-        tracing::debug!(?outcome, ?self.desk.shell, "edge");
+        tracing::debug!(?outcome, shell = ?self.desk().shell, "edge");
         self.shell_changed();
     }
 
@@ -185,17 +187,18 @@ impl Subline {
         let kind = match self.top_zone {
             Some(TopZone::Center { .. }) => PanelKind::Notifications,
             Some(TopZone::Right) => PanelKind::ControlCenter,
-            Some(TopZone::Left) if self.desk.shell.view == View::Ribbon && self.has_windows() => {
+            Some(TopZone::Left) if self.desk().shell.view == View::Ribbon && self.has_windows() => {
                 let mm = progress * self.recognizer.config.screen_mm.1;
                 let pulled = (mm / LEFT_PULL_MM).clamp(0.0, 1.0);
-                self.desk.camera.drag(1.0 - pulled * (1.0 - self.overview_zoom()), 1.0);
+                let zoom = 1.0 - pulled * (1.0 - self.overview_zoom());
+                self.desk_mut().camera.drag(zoom, 1.0);
                 return;
             }
             _ => return,
         };
         let finger = progress * self.extent(subline_gesture::Axis::Vertical);
         if let Some(reveal) = self.panel_reveal_at(kind, finger) {
-            self.desk.shell.panel.drag(kind, reveal);
+            self.desk_mut().shell.panel.drag(kind, reveal);
         }
     }
 
@@ -206,7 +209,7 @@ impl Subline {
             _ => PanelKind::ControlCenter,
         };
         let open = outcome == EdgeOutcome::Tap && !matches!(zone, TopZone::Center { .. })
-            || self.desk.shell.panel.shown(kind) && self.desk.shell.panel.reveal(now) > 0.33;
+            || self.desk().shell.panel.shown(kind) && self.desk().shell.panel.reveal(now) > 0.33;
         match (zone, outcome) {
             (TopZone::Left, EdgeOutcome::Tap) if self.empty_shown() => self.empty_raise(true, 0.0),
             (TopZone::Left, EdgeOutcome::Tap) => {
@@ -215,18 +218,18 @@ impl Subline {
             }
             (TopZone::Left, EdgeOutcome::Cancel) => self.shell_changed(),
             (TopZone::Left, _) => {
-                let zoomed = (1.0 - self.desk.camera.zoom(now)) / (1.0 - self.overview_zoom());
-                let view = if self.desk.shell.view != View::Ribbon || zoomed > 0.33 { View::Overview } else { View::Ribbon };
+                let zoomed = (1.0 - self.desk().camera.zoom(now)) / (1.0 - self.overview_zoom());
+                let view = if self.desk().shell.view != View::Ribbon || zoomed > 0.33 { View::Overview } else { View::Ribbon };
                 self.set_view(view);
             }
             (TopZone::Center { x }, EdgeOutcome::Tap) => {
                 // The tap itself may have drawn the panel out a little.
-                if !self.desk.shell.panel.is_open(kind) && self.strip_count_at(x) {
+                if !self.desk().shell.panel.is_open(kind) && self.strip_count_at(x) {
                     self.panel_open_notifications();
                     return;
                 }
-                if self.desk.shell.panel.shown(kind) {
-                    self.desk.shell.panel.settle(kind, false, now, omega);
+                if self.desk().shell.panel.shown(kind) {
+                    self.desk_mut().shell.panel.settle(kind, false, now, omega);
                 }
                 if let Some(window) = self.strip_window_at(x) {
                     self.layout_mut().focus_window(&window);
@@ -234,7 +237,7 @@ impl Subline {
                     self.relayout();
                 }
             }
-            _ => self.desk.shell.panel.settle(kind, open, now, omega),
+            _ => self.desk_mut().shell.panel.settle(kind, open, now, omega),
         }
     }
 }

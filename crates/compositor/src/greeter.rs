@@ -21,6 +21,7 @@ use crate::{
     motion::{SETTLED_PX, Scroller},
     render::ShellElement,
     state::Subline,
+    surfaces::{Cx, Draw, Fx, Here},
 };
 
 const CARD_W: i32 = 420;
@@ -175,136 +176,40 @@ impl Subline {
         self.osk_toggle_manual(false);
     }
 
-    fn greeter_layout(&self) -> Option<Layout> {
-        let view = self.main_view()?;
-        let w = CARD_W.min(view.size.w - 2 * PAD);
-        let h = 2 * PAD + 4 * ROW_H + 3 * GAP;
-        let floor = self.osk_rect().map_or(view.loc.y + view.size.h, |(_, r)| r.loc.y) - PAD;
-        let clock_h = 120;
-        let top = (view.loc.y + clock_h + (floor - view.loc.y - clock_h - h) / 2).max(view.loc.y + clock_h);
-        let card = Rectangle::new((view.loc.x + (view.size.w - w) / 2, top).into(), (w, h).into());
-        let row = |i: i32| Rectangle::new((card.loc.x + PAD, card.loc.y + PAD + i * (ROW_H + GAP)).into(), (w - 2 * PAD, ROW_H).into());
-        let clock = Point::from((view.loc.x + view.size.w / 2, (top - clock_h).max(view.loc.y) + 16));
-        Some(Layout { card, user: row(0), password: row(1), session: row(2), button: row(3), clock })
-    }
-
-    fn picker_panel(&self) -> Option<(Rectangle<i32, Logical>, usize, f64)> {
-        let (view, layout, greeter) = (self.main_view()?, self.greeter_layout()?, self.greeter.as_ref()?);
-        let picker = greeter.picker.as_ref()?;
-        let (row, count) = if picker.sessions { (layout.session, greeter.sessions.len()) } else { (layout.user, greeter.users.len()) };
-        let floor = self.osk_rect().map_or(view.loc.y + view.size.h, |(_, r)| r.loc.y) - PAD;
-        let room = (floor - view.loc.y - PAD).max(ROW_H);
-        let h = (count as i32 * ROW_H).min(room);
-        let top = row.loc.y.min(floor - h).max(view.loc.y + PAD);
-        let panel = Rectangle::new((row.loc.x, top).into(), (row.size.w, h).into());
-        Some((panel, count, (count as i32 * ROW_H - h).max(0) as f64))
-    }
-
-    pub fn greeter_touch(&mut self, t_us: u64, event: TouchEvent) {
-        if self.greeter.as_ref().is_some_and(|g| g.picker.is_some()) {
-            self.picker_touch(t_us, event);
-            return;
-        }
-        let TouchEvent::Up { .. } = event else {
-            if let TouchEvent::Down { x, y, .. } = event {
-                let pos = self.denormalized(x, y);
-                if let Some(greeter) = &mut self.greeter {
-                    greeter.pressed = pos;
-                }
-            }
-            return;
-        };
-        let pressed = self.greeter.as_mut().and_then(|g| g.pressed.take());
-        let (Some(pos), Some(layout)) = (pressed, self.greeter_layout()) else { return };
-        let window = self.recognizer.config.velocity_window_us;
-        let Some(greeter) = &mut self.greeter else { return };
-        if greeter.stage != Stage::Idle {
-            return;
-        }
-        if layout.user.to_f64().contains(pos) && greeter.users.len() > 1 {
-            greeter.picker = Some(Picker::new(false, window));
-        } else if layout.session.to_f64().contains(pos) && greeter.sessions.len() > 1 {
-            greeter.picker = Some(Picker::new(true, window));
-        } else if layout.button.to_f64().contains(pos) {
-            self.greeter_login();
-        } else if layout.password.to_f64().contains(pos) {
-            self.osk_show();
-        }
-        self.request_redraw();
-    }
-
-    fn picker_touch(&mut self, t_us: u64, event: TouchEvent) {
-        let panel = self.picker_panel();
-        let (threshold, gliding) = (self.mm(self.recognizer.config.move_threshold_mm), self.mm(10.0));
-        let pos = match event {
-            TouchEvent::Down { x, y, .. } | TouchEvent::Motion { x, y, .. } => self.denormalized(x, y),
-            _ => None,
-        };
-        let now = Instant::now();
-        let config = &self.recognizer.config;
-        let Some(greeter) = &mut self.greeter else { return };
-        let Some(picker) = &mut greeter.picker else { return };
-        match (event, pos, panel) {
-            (TouchEvent::Down { .. }, Some(pos), _) => {
-                greeter.pressed = Some(pos);
-                let (_, glide) = picker.scroll.grab(now, gliding);
-                picker.drag = Some((pos.y, glide));
-                picker.velocity = VelocityTracker::new(config.velocity_window_us);
-            }
-            (TouchEvent::Motion { .. }, Some(pos), Some((_, _, max))) => {
-                if let (Some((last, moved)), Some(start)) = (picker.drag, greeter.pressed) {
-                    let moved = moved || (pos.y - start.y).abs() > threshold;
-                    if moved {
-                        let raw = picker.scroll.value(now) - (pos.y - last);
-                        picker.velocity.push(t_us, raw);
-                        picker.scroll.fit(0.0, max, 0.0).drag(raw);
-                    }
-                    picker.drag = Some((pos.y, moved));
-                }
-            }
-            (TouchEvent::Up { .. }, _, Some((rect, count, max))) => {
-                let moved = picker.drag.take().is_some_and(|d| d.1);
-                let Some(pos) = greeter.pressed.take() else { return };
-                if moved {
-                    picker.scroll.fit(0.0, max, 0.0).release(picker.velocity.velocity(), now, config);
-                    self.request_redraw();
-                    return;
-                }
-                if rect.to_f64().contains(pos) {
-                    let index = ((pos.y - rect.loc.y as f64 + picker.scroll.value(now)) / ROW_H as f64) as usize;
-                    if index < count {
-                        if picker.sessions { greeter.session = index } else { greeter.user = index }
-                    }
-                }
-                greeter.picker = None;
-            }
-            _ => {}
-        }
-        self.request_redraw();
-    }
-
-    pub fn greeter_tick(&mut self, now: Instant) {
-        if let Some(picker) = self.greeter.as_mut().and_then(|g| g.picker.as_mut()) {
-            picker.scroll.slide.settled(now, SETTLED_PX);
-        }
-    }
-
-    pub fn greeter_animating(&self) -> bool {
-        self.greeter.as_ref().and_then(|g| g.picker.as_ref()).is_some_and(|p| p.scroll.slide.is_springing())
-    }
-
     pub fn greeter_login(&mut self) {
-        let Some(greeter) = &mut self.greeter else { return };
-        if greeter.stage != Stage::Idle {
-            return;
+        if self.greeter.as_mut().is_some_and(Greeter::login) {
+            self.request_redraw();
         }
-        let Some(greetd) = &greeter.greetd else { return };
-        greeter.message = None;
-        greeter.stage = Stage::Authenticating { answered: false };
-        greetd.request(Request::CreateSession { username: greeter.users[greeter.user].clone() });
-        self.request_redraw();
     }
 
+    /// The top of the on-screen keyboard while it is up, which the login card stays above.
+    pub fn greeter_keys(&self) -> Option<i32> {
+        self.osk_rect().map(|(_, r)| r.loc.y)
+    }
+
+    /// The login screen as drawn on display `here`, the main one.
+    pub fn greeter_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    where
+        R: Renderer + ImportAll + ImportMem,
+        R::TextureId: Clone + Send + 'static,
+    {
+        let keys = self.greeter_keys();
+        let password = self.field.as_ref().map(Field::shown).unwrap_or_default();
+        self.parts(here, |p| match &mut p.greeter {
+            Some(greeter) => greeter.render(&p.cx, &mut crate::surfaces::draw!(p, renderer, scale), keys, password),
+            None => Vec::new(),
+        })
+    }
+
+    /// A finger on display `here` while the login screen is up.
+    pub fn greeter_touch(&mut self, here: &Here, t_us: u64, event: TouchEvent) {
+        let (Some(view), keys) = (self.main_view(), self.greeter_keys()) else { return };
+        self.parts(here, |p| {
+            if let Some(greeter) = &mut p.greeter {
+                greeter.touch(&mut p.cx, view, keys, t_us, event);
+            }
+        });
+    }
     pub fn greetd_response(&mut self, response: std::io::Result<Response>) {
         tracing::debug!(?response, "greetd");
         let password = self.field.as_ref().map(|f| f.text.clone()).unwrap_or_default();
@@ -363,18 +268,149 @@ impl Subline {
         }
         self.request_redraw();
     }
+}
 
-    pub fn greeter_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+impl Greeter {
+    /// The card and its rows on the login screen's display, `view`; `keys` is the top of the
+    /// on-screen keyboard while it is up.
+    fn layout(view: Rectangle<i32, Logical>, keys: Option<i32>) -> Layout {
+        let w = CARD_W.min(view.size.w - 2 * PAD);
+        let h = 2 * PAD + 4 * ROW_H + 3 * GAP;
+        let floor = keys.unwrap_or(view.loc.y + view.size.h) - PAD;
+        let clock_h = 120;
+        let top = (view.loc.y + clock_h + (floor - view.loc.y - clock_h - h) / 2).max(view.loc.y + clock_h);
+        let card = Rectangle::new((view.loc.x + (view.size.w - w) / 2, top).into(), (w, h).into());
+        let row = |i: i32| Rectangle::new((card.loc.x + PAD, card.loc.y + PAD + i * (ROW_H + GAP)).into(), (w - 2 * PAD, ROW_H).into());
+        let clock = Point::from((view.loc.x + view.size.w / 2, (top - clock_h).max(view.loc.y) + 16));
+        Layout { card, user: row(0), password: row(1), session: row(2), button: row(3), clock }
+    }
+
+    fn picker_panel(&self, view: Rectangle<i32, Logical>, keys: Option<i32>) -> Option<(Rectangle<i32, Logical>, usize, f64)> {
+        let layout = Self::layout(view, keys);
+        let picker = self.picker.as_ref()?;
+        let (row, count) = if picker.sessions { (layout.session, self.sessions.len()) } else { (layout.user, self.users.len()) };
+        let floor = keys.unwrap_or(view.loc.y + view.size.h) - PAD;
+        let room = (floor - view.loc.y - PAD).max(ROW_H);
+        let h = (count as i32 * ROW_H).min(room);
+        let top = row.loc.y.min(floor - h).max(view.loc.y + PAD);
+        let panel = Rectangle::new((row.loc.x, top).into(), (row.size.w, h).into());
+        Some((panel, count, (count as i32 * ROW_H - h).max(0) as f64))
+    }
+
+    /// A finger on the display `cx` is, the login screen being on `view`.
+    pub fn touch(&mut self, cx: &mut Cx, view: Rectangle<i32, Logical>, keys: Option<i32>, t_us: u64, event: TouchEvent) {
+        if self.picker.is_some() {
+            self.picker_touch(cx, view, keys, t_us, event);
+            return;
+        }
+        let TouchEvent::Up { .. } = event else {
+            if let TouchEvent::Down { x, y, .. } = event {
+                self.pressed = Some(cx.at(x, y));
+            }
+            return;
+        };
+        let Some(pos) = self.pressed.take() else { return };
+        let layout = Self::layout(view, keys);
+        if self.stage != Stage::Idle {
+            return;
+        }
+        let window = cx.config.velocity_window_us;
+        if layout.user.to_f64().contains(pos) && self.users.len() > 1 {
+            self.picker = Some(Picker::new(false, window));
+        } else if layout.session.to_f64().contains(pos) && self.sessions.len() > 1 {
+            self.picker = Some(Picker::new(true, window));
+        } else if layout.button.to_f64().contains(pos) {
+            if self.login() {
+                cx.redraw();
+            }
+        } else if layout.password.to_f64().contains(pos) {
+            cx.fx.push(Fx::OskShow);
+        }
+        cx.redraw();
+    }
+
+    fn picker_touch(&mut self, cx: &mut Cx, view: Rectangle<i32, Logical>, keys: Option<i32>, t_us: u64, event: TouchEvent) {
+        let panel = self.picker_panel(view, keys);
+        let (threshold, gliding) = (cx.mm(cx.config.move_threshold_mm), cx.mm(10.0));
+        let pos = match event {
+            TouchEvent::Down { x, y, .. } | TouchEvent::Motion { x, y, .. } => Some(cx.at(x, y)),
+            _ => None,
+        };
+        let now = Instant::now();
+        let config = cx.config;
+        let Some(picker) = &mut self.picker else { return };
+        match (event, pos, panel) {
+            (TouchEvent::Down { .. }, Some(pos), _) => {
+                self.pressed = Some(pos);
+                let (_, glide) = picker.scroll.grab(now, gliding);
+                picker.drag = Some((pos.y, glide));
+                picker.velocity = VelocityTracker::new(config.velocity_window_us);
+            }
+            (TouchEvent::Motion { .. }, Some(pos), Some((_, _, max))) => {
+                if let (Some((last, moved)), Some(start)) = (picker.drag, self.pressed) {
+                    let moved = moved || (pos.y - start.y).abs() > threshold;
+                    if moved {
+                        let raw = picker.scroll.value(now) - (pos.y - last);
+                        picker.velocity.push(t_us, raw);
+                        picker.scroll.fit(0.0, max, 0.0).drag(raw);
+                    }
+                    picker.drag = Some((pos.y, moved));
+                }
+            }
+            (TouchEvent::Up { .. }, _, Some((rect, count, max))) => {
+                let moved = picker.drag.take().is_some_and(|d| d.1);
+                let Some(pos) = self.pressed.take() else { return };
+                if moved {
+                    picker.scroll.fit(0.0, max, 0.0).release(picker.velocity.velocity(), now, config);
+                    cx.redraw();
+                    return;
+                }
+                if rect.to_f64().contains(pos) {
+                    let index = ((pos.y - rect.loc.y as f64 + picker.scroll.value(now)) / ROW_H as f64) as usize;
+                    if index < count {
+                        if picker.sessions { self.session = index } else { self.user = index }
+                    }
+                }
+                self.picker = None;
+            }
+            _ => {}
+        }
+        cx.redraw();
+    }
+
+    pub fn tick(&mut self, now: Instant) {
+        if let Some(picker) = &mut self.picker {
+            picker.scroll.slide.settled(now, SETTLED_PX);
+        }
+    }
+
+    pub fn animating(&self) -> bool {
+        self.picker.as_ref().is_some_and(|p| p.scroll.slide.is_springing())
+    }
+
+    /// Asks greetd for a session for the user picked; false if one is under way already.
+    pub fn login(&mut self) -> bool {
+        if self.stage != Stage::Idle {
+            return false;
+        }
+        let Some(greetd) = &self.greetd else { return false };
+        self.message = None;
+        self.stage = Stage::Authenticating { answered: false };
+        greetd.request(Request::CreateSession { username: self.users[self.user].clone() });
+        true
+    }
+
+    /// The login screen on the display `cx` is; `password` as the field shows it.
+    pub fn render<R>(&mut self, cx: &Cx, draw: &mut Draw<R>, keys: Option<i32>, password: String) -> Vec<ShellElement<R>>
     where
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
-        let (Some(view), Some(layout)) = (self.main_view(), self.greeter_layout()) else {
-            return Vec::new();
-        };
-        let shown = self.field.as_ref().map(Field::shown).unwrap_or_default();
-        let Some(greeter) = &mut self.greeter else { return Vec::new() };
-        let busy = greeter.stage != Stage::Idle;
+        let Draw { renderer, paint, scale, .. } = draw;
+        let (renderer, scale) = (&mut **renderer, *scale);
+        let view = cx.viewport;
+        let layout = Self::layout(view, keys);
+        let busy = self.stage != Stage::Idle;
 
         // (text, size, color, anchor, centered)
         let mut texts: Vec<(String, f32, [u8; 4], Point<i32, Logical>, bool)> = vec![
@@ -383,41 +419,41 @@ impl Subline {
         ];
         let mid = |r: Rectangle<i32, Logical>| Point::from((r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2));
         let left = |r: Rectangle<i32, Logical>| Point::from((r.loc.x + 16, r.loc.y + r.size.h / 2));
-        texts.push((greeter.users[greeter.user].clone(), FONT + 2.0, WHITE, mid(layout.user), true));
-        let (password, color) = if shown.is_empty() { ("비밀번호".to_owned(), FAINT) } else { (shown, WHITE) };
+        texts.push((self.users[self.user].clone(), FONT + 2.0, WHITE, mid(layout.user), true));
+        let (password, color) = if password.is_empty() { ("비밀번호".to_owned(), FAINT) } else { (password, WHITE) };
         texts.push((password, FONT, color, left(layout.password), false));
-        texts.push((format!("세션: {} ▾", greeter.sessions[greeter.session].0), FONT, FAINT, mid(layout.session), true));
+        texts.push((format!("세션: {} ▾", self.sessions[self.session].0), FONT, FAINT, mid(layout.session), true));
         texts.push((if busy { "확인 중…" } else { "로그인" }.to_owned(), FONT, WHITE, mid(layout.button), true));
-        if let Some(message) = &greeter.message {
+        if let Some(message) = &self.message {
             texts.push((message.clone(), FONT - 2.0, WARN, Point::from((mid(layout.card).x, layout.card.loc.y + layout.card.size.h + 22)), true));
         }
 
         let card = layout.card;
-        let frame = self.frame;
-        let picker = greeter.picker.as_ref().map(|p| {
-            let names: Vec<String> = if p.sessions { greeter.sessions.iter().map(|s| s.0.clone()).collect() } else { greeter.users.clone() };
-            (p.scroll.value(frame), names, if p.sessions { greeter.session } else { greeter.user })
+        let frame = cx.frame;
+        let picker = self.picker.as_ref().map(|p| {
+            let names: Vec<String> = if p.sessions { self.sessions.iter().map(|s| s.0.clone()).collect() } else { self.users.clone() };
+            (p.scroll.value(frame), names, if p.sessions { self.session } else { self.user })
         });
         let mut elements = Vec::new();
-        if let (Some((offset, names, chosen)), Some((panel, ..))) = (picker, self.picker_panel()) {
+        if let (Some((offset, names, chosen)), Some((panel, ..))) = (picker, self.picker_panel(view, keys)) {
             for (i, name) in names.iter().enumerate() {
                 let y = panel.loc.y + i as i32 * ROW_H - offset.round() as i32;
                 if y < panel.loc.y || y + ROW_H > panel.loc.y + panel.size.h {
                     continue;
                 }
                 let row = Rectangle::<i32, Logical>::new((panel.loc.x, y).into(), (panel.size.w, ROW_H).into());
-                let label = self.paint.label(name, FONT, if i == chosen { WHITE } else { FAINT }, scale);
+                let label = paint.label(name, FONT, if i == chosen { WHITE } else { FAINT }, scale);
                 let loc = Point::from((row.loc.x + (row.size.w - label.size.w) / 2, row.loc.y + (row.size.h - label.size.h) / 2));
                 elements.extend(label.shell(renderer, loc, scale, 1.0));
                 if i == chosen {
                     let mark = Rectangle::<i32, Logical>::new((row.loc.x + 6, row.loc.y + 4).into(), (row.size.w - 12, row.size.h - 8).into());
-                    elements.extend(self.paint.rounded(mark.size, RADIUS - 4, ACCENT, scale).shell(renderer, mark.loc, scale, 1.0));
+                    elements.extend(paint.rounded(mark.size, RADIUS - 4, ACCENT, scale).shell(renderer, mark.loc, scale, 1.0));
                 }
             }
-            elements.extend(self.paint.rounded(panel.size, RADIUS, PICKER, scale).shell(renderer, panel.loc, scale, 1.0));
+            elements.extend(paint.rounded(panel.size, RADIUS, PICKER, scale).shell(renderer, panel.loc, scale, 1.0));
         }
         for (text, size, color, anchor, centered) in texts {
-            let label = self.paint.label(&text, size, color, scale);
+            let label = paint.label(&text, size, color, scale);
             let x = if centered { anchor.x - label.size.w / 2 } else { anchor.x };
             let y = if size == CLOCK_FONT || size == DATE_FONT { anchor.y } else { anchor.y - label.size.h / 2 };
             elements.extend(label.shell(renderer, (x, y).into(), scale, 1.0));
@@ -430,11 +466,10 @@ impl Subline {
             (layout.card, CARD_BG),
         ];
         for (rect, color) in shapes {
-            let shape = self.paint.rounded(rect.size, if rect == card { RADIUS + 6 } else { RADIUS }, color, scale);
+            let shape = paint.rounded(rect.size, if rect == card { RADIUS + 6 } else { RADIUS }, color, scale);
             elements.extend(shape.shell(renderer, rect.loc, scale, 1.0));
         }
-        let Some(greeter) = &mut self.greeter else { return elements };
-        let backdrop = greeter.backdrop.get_or_insert_with(|| SolidColorBuffer::new((1, 1), BACKDROP));
+        let backdrop = self.backdrop.get_or_insert_with(|| SolidColorBuffer::new((1, 1), BACKDROP));
         backdrop.update(view.size, BACKDROP);
         elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
             backdrop,

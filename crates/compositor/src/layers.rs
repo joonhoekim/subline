@@ -49,8 +49,7 @@ impl Subline {
     }
 
     /// What layer surfaces keep clear along each side of the display at hand.
-    pub fn layer_insets(&self) -> Insets {
-        let Some(output) = self.current_output().or(self.primary_output()) else { return Insets::default() };
+    pub fn layer_insets_of(&self, output: &Output) -> Insets {
         let Some(view) = self.space.output_geometry(output) else { return Insets::default() };
         let zone = layer_map_for_output(output).non_exclusive_zone();
         if zone.size.w <= 0 || zone.size.h <= 0 {
@@ -72,13 +71,12 @@ impl Subline {
     }
 
     /// The display at hand's layer surfaces on `layer`, as drawn: outside the camera.
-    pub fn layer_elements<R>(&mut self, renderer: &mut R, scale: f64, layer: Layer, elements: &mut Vec<ShellElement<R>>)
+    pub fn layer_elements<R>(&mut self, output: &Output, renderer: &mut R, scale: f64, layer: Layer, elements: &mut Vec<ShellElement<R>>)
     where
         R: crate::bake::Bake,
         R::TextureId: Clone + Send + 'static,
     {
-        let Some(output) = self.current_output().or(self.primary_output()).cloned() else { return };
-        for (surface, at) in self.layers_on(&output, &[layer]) {
+        for (surface, at) in self.layers_on(output, &[layer]) {
             let origin = at.to_physical_precise_round(scale);
             let parts: Vec<WaylandSurfaceRenderElement<R>> = surface.render_elements(renderer, origin, Scale::from(scale), 1.0);
             elements.extend(parts.into_iter().map(|e| ShellElement::Window(RescaleRenderElement::from_element(e, origin, 1.0))));

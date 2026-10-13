@@ -171,13 +171,6 @@ impl Subline {
     }
 
     /// The window the input method's popups belong to: the one holding the active text input.
-    fn input_popup_window(&self) -> Option<Window> {
-        if !self.input_method.active() || self.input_method.popups.is_empty() {
-            return None;
-        }
-        self.window_for_surface(self.text_inputs.focus()?)
-    }
-
     /// Puts each popup under the text cursor, above it if there is no room below (the display's
     /// bottom or the on-screen keyboard), kept inside the display sideways.
     pub fn input_popups_place(&mut self) {
@@ -224,18 +217,24 @@ impl Subline {
         }
     }
 
-    /// The popups shown with `window`, whose surface starts at `origin` (physical, before the
-    /// window's zoom about that point), front first.
-    pub fn input_popup_elements<R>(&self, renderer: &mut R, window: &Window, origin: Point<i32, Physical>, scale: Scale<f64>, zoom: f64, alpha: f32) -> Vec<ShellElement<R>>
+    /// The window the input method's popups go with.
+    pub fn input_popup_window(&self) -> Option<Window> {
+        if !self.input_method.active() || self.input_method.popups.is_empty() {
+            return None;
+        }
+        self.window_for_surface(self.text_inputs.focus()?)
+    }
+}
+
+impl InputMethod {
+    /// The popups, over a window whose surface starts at `origin`, front first.
+    pub fn popup_elements<R>(&self, renderer: &mut R, origin: Point<i32, Physical>, scale: Scale<f64>, zoom: f64, alpha: f32) -> Vec<ShellElement<R>>
     where
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + 'static,
     {
-        if self.input_method.popups.is_empty() || self.input_popup_window().as_ref() != Some(window) {
-            return Vec::new();
-        }
         let mut elements = Vec::new();
-        for popup in self.input_method.popups.iter().rev() {
+        for popup in self.popups.iter().rev() {
             let at = origin + popup.at.to_f64().to_physical_precise_round(scale);
             for element in render_elements_from_surface_tree::<R, WaylandSurfaceRenderElement<R>>(renderer, &popup.surface, at, scale, alpha, Kind::Unspecified) {
                 elements.push(ShellElement::Window(RescaleRenderElement::from_element(element, origin, zoom)));
@@ -243,7 +242,9 @@ impl Subline {
         }
         elements
     }
+}
 
+impl Subline {
     /// Frame callbacks for the popups shown on `output`.
     pub fn input_popup_frames(&self, output: &Output, time: std::time::Duration, throttle: std::time::Duration) {
         let Some(window) = self.input_popup_window() else { return };

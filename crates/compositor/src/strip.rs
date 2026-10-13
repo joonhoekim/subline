@@ -21,6 +21,7 @@ use crate::{
     panel::PanelKind,
     shell::TopZone,
     state::Subline,
+    surfaces::{Cx, Draw, Here},
 };
 
 pub const STRIP_H: i32 = 32;
@@ -89,33 +90,39 @@ pub struct Strip {
     solids: Vec<SolidColorBuffer>,
 }
 
-impl Subline {
-    // TODO: the hidden setting, where nothing is reserved and a top-edge pull peeks the strip.
-    pub fn strip_reserve(&self) -> i32 {
-        if self.settings.flag("shell.strip") { STRIP_H } else { 0 }
-    }
+/// What the strip shows besides the display's own layout.
+#[derive(Debug, Clone)]
+pub struct StripFacts {
+    pub status: String,
+    /// Notifications kept.
+    pub notes: usize,
+    /// Grids there are.
+    pub grids: usize,
+}
 
-    pub fn strip_layout(&self, status_w: i32) -> Option<StripLayout> {
-        let view = self.viewport()?;
+impl Strip {
+    pub fn layout(cx: &Cx, facts: &StripFacts, status_w: i32) -> StripLayout {
+        let view = cx.viewport;
+        let layout = cx.layout;
         let y = view.loc.y + (STRIP_H - ICON) / 2;
         let home = Rectangle::new((view.loc.x + PAD, y).into(), (ICON, ICON).into());
         let status = Rectangle::new((view.loc.x + view.size.w - PAD - status_w, view.loc.y).into(), (status_w, STRIP_H).into());
         // The empty workspace kept at the bottom is not shown, unless it is the current one.
-        let active = self.layout().active_workspace();
-        let count = match self.layout().mode() {
+        let active = layout.active_workspace();
+        let count = match layout.mode() {
             Mode::Fixed(count) => count,
             Mode::Grid { .. } => 0,
-            Mode::Dynamic => (self.layout().workspaces().len().saturating_sub(1)).max(active + 1).max(1),
+            Mode::Dynamic => (layout.workspaces().len().saturating_sub(1)).max(active + 1).max(1),
         }
         .min(DESK_BOXES);
         let after_home = home.loc.x + home.size.w + 10;
-        let badge = (self.grid_count() > 1).then(|| (Rectangle::new((after_home, view.loc.y + (STRIP_H - DESK_BOX) / 2).into(), (DESK_BOX, DESK_BOX).into()), self.grid_at_hand() + 1));
+        let badge = (facts.grids > 1).then(|| (Rectangle::new((after_home, view.loc.y + (STRIP_H - DESK_BOX) / 2).into(), (DESK_BOX, DESK_BOX).into()), cx.grid + 1));
         let desk_x = after_home + badge.map_or(0, |_| DESK_BOX + 6);
         let desk_y = view.loc.y + (STRIP_H - DESK_BOX) / 2;
         let mut workspaces: Vec<_> = (0..count as i32)
             .map(|i| (Rectangle::new((desk_x + i * (DESK_BOX + DESK_GAP), desk_y).into(), (DESK_BOX, DESK_BOX).into()), i as usize == active))
             .collect();
-        let cells = self.layout().grid().map(|(rows, columns)| {
+        let cells = layout.grid().map(|(rows, columns)| {
             let (rows, columns) = (rows as i32, columns as i32);
             let room = STRIP_H - 8;
             let side = ((room - (rows - 1) * CELL_GAP) / rows).min((room - (columns - 1) * CELL_GAP) / columns).clamp(2, CELL_MAX);
@@ -126,23 +133,23 @@ impl Subline {
                     (Rectangle::new(at.into(), (side, side).into()), i as usize == active)
                 })
                 .collect();
-            self.layout().workspaces().iter().map(|ws| !ws.columns().is_empty()).collect()
+            layout.workspaces().iter().map(|ws| !ws.columns().is_empty()).collect()
         });
         let left_end = workspaces.last().map_or(desk_x, |(r, _)| r.loc.x + r.size.w);
 
-        let notes = self.notes.list.len();
+        let notes = facts.notes;
         let count_w = if notes > 0 { DESK_BOX.max(8 + 7 * notes.to_string().len() as i32) } else { 0 };
         let count_gap = if count_w > 0 { 2 * ICON_GAP } else { 0 };
 
-        let ws = &self.layout().workspaces()[self.layout().active_workspace()];
-        let columns = if self.settings.flag("strip.ribbon_icons") { ws.columns() } else { &[] };
+        let ws = &layout.workspaces()[layout.active_workspace()];
+        let columns = if cx.settings.flag("strip.ribbon_icons") { ws.columns() } else { &[] };
         let room = (status.loc.x - left_end - 4 * PAD - count_w - count_gap).max(0);
         let fit = ((room + ICON_GAP) / (ICON + ICON_GAP)).max(1) as usize;
         let active = ws.active_column();
         let first = active.saturating_sub(fit / 2).min(columns.len().saturating_sub(fit));
         let shown_cols = &columns[first..columns.len().min(first + fit)];
-        let ribbon_w = self.work_area()?.size.w;
-        let mut x_on_ribbon = -self.layout().view_x();
+        let ribbon_w = cx.work_area().size.w;
+        let mut x_on_ribbon = -layout.view_x();
         for c in &columns[..first] {
             x_on_ribbon += c.width.pixels(ribbon_w);
         }
@@ -179,31 +186,17 @@ impl Subline {
         };
         let bounds = ((left_end as f64 + from) / 2.0, (to + status.loc.x as f64) / 2.0);
         let more = (first > 0, first + shown_cols.len() < columns.len());
-        Some(StripLayout { home, workspaces, cells, icons, more, count, grid: badge, status, bounds })
+        StripLayout { home, workspaces, cells, icons, more, count, grid: badge, status, bounds }
     }
 
-    fn status_text(&self) -> String {
-        let system = &self.providers;
-        format!(
-            "{}{}   {}",
-            if system.network.wifi_up { "Wi-Fi   " } else { "" },
-            system.battery.map(|b| format!("{:.0}%", b.percent)).unwrap_or_default(),
-            crate::time::clock()
-        )
-    }
-
-    fn strip_layout_now(&mut self) -> Option<StripLayout> {
-        let status = self.status_text();
-        let width = self.paint.width(&status, FONT);
-        self.strip_layout(width)
+    /// As measured for a hit rather than drawn.
+    pub fn layout_measured(cx: &Cx, facts: &StripFacts, paint: &mut crate::text::Paint) -> StripLayout {
+        Self::layout(cx, facts, paint.width(&facts.status, FONT))
     }
 
     /// `along` is 0..1 across the screen.
-    pub fn top_zone_at(&mut self, along: f64) -> TopZone {
-        let view = self.viewport();
-        let Some((view, layout)) = view.zip(self.strip_layout_now()) else {
-            return TopZone::Right;
-        };
+    pub fn zone_at(cx: &Cx, layout: &StripLayout, along: f64) -> TopZone {
+        let view = cx.viewport;
         let x = view.loc.x as f64 + along * view.size.w as f64;
         if x < layout.bounds.0 {
             TopZone::Left
@@ -214,38 +207,8 @@ impl Subline {
         }
     }
 
-    /// A click on the strip, on this display: on the left home's circle, the grid's number or
-    /// its cells, each only where it is; elsewhere what a tap at the top edge there does.
-    pub fn strip_click(&mut self, pos: Point<f64, Logical>) -> bool {
-        let Some(view) = self.viewport().map(|v| v.to_f64()) else { return false };
-        if !view.contains(pos) || pos.y >= view.loc.y + self.strip_reserve() as f64 {
-            return false;
-        }
-        let zone = self.top_zone_at((pos.x - view.loc.x) / view.size.w);
-        if zone == TopZone::Left {
-            if let Some(target) = self.strip_target_at(pos.x) {
-                self.strip_open(target);
-            }
-            return true;
-        }
-        // A mouse cannot pull the notifications down: a click beside the windows opens them.
-        if let TopZone::Center { x } = zone
-            && self.strip_window_at(x).is_none()
-        {
-            let open = !self.desk.shell.panel.is_open(PanelKind::Notifications);
-            self.desk.shell.panel.settle(PanelKind::Notifications, open, Instant::now(), self.recognizer.config.spring_omega);
-            self.request_redraw();
-            return true;
-        }
-        self.top_zone = Some(zone);
-        self.edge_outcome(subline_gesture::EdgeOutcome::Tap);
-        true
-    }
-
     /// Each of the left's targets runs to halfway to the next; the screen's edge is home's.
-    pub fn strip_target_at(&mut self, x: f64) -> Option<StripTarget> {
-        let view = self.viewport()?;
-        let layout = self.strip_layout_now()?;
+    pub fn target_at(cx: &Cx, layout: &StripLayout, x: f64) -> Option<StripTarget> {
         let span = |r: Rectangle<i32, Logical>| (r.loc.x as f64, (r.loc.x + r.size.w) as f64);
         let mut targets = vec![(StripTarget::Home, span(layout.home))];
         if let Some((rect, _)) = layout.grid {
@@ -254,7 +217,7 @@ impl Subline {
         if let (Some((first, _)), Some((last, _))) = (layout.workspaces.first(), layout.workspaces.last()) {
             targets.push((StripTarget::Cells, (first.loc.x as f64, (last.loc.x + last.size.w) as f64)));
         }
-        let mut from = view.loc.x as f64;
+        let mut from = cx.viewport.loc.x as f64;
         for (i, &(target, (_, right))) in targets.iter().enumerate() {
             let to = targets.get(i + 1).map_or(right + CLICK_PAD, |(_, (left, _))| (right + left) / 2.0);
             if (from..to).contains(&x) {
@@ -265,29 +228,8 @@ impl Subline {
         None
     }
 
-    /// The circle goes home, the cells to the overview and the grid's number a step further out
-    /// to the whole grid; clicking the one whose view is up leaves it.
-    fn strip_open(&mut self, target: StripTarget) {
-        let overview = self.desk.shell.view == View::Overview;
-        let whole = overview && self.desk.shell.whole;
-        match target {
-            StripTarget::Home => self.shell_action(Action::Home),
-            StripTarget::Grid if whole => self.set_view(View::Ribbon),
-            StripTarget::Grid if self.whole_zoom().is_some() => self.set_whole(),
-            StripTarget::Grid | StripTarget::Cells if overview && !whole => self.set_view(View::Ribbon),
-            StripTarget::Grid | StripTarget::Cells => self.set_view(View::Overview),
-        }
-        tracing::debug!(?target, ?self.desk.shell, "strip click");
-    }
-
-    /// Home's grid is up on this display, not an empty cell's content standing in for it.
-    pub fn home_up(&self) -> bool {
-        self.desk.shell.view == View::Home && !self.empty_shown()
-    }
-
     /// Within half a gap.
-    pub fn strip_window_at(&mut self, x: f64) -> Option<Window> {
-        let layout = self.strip_layout_now()?;
+    pub fn window_at(layout: StripLayout, x: f64) -> Option<Window> {
         layout
             .icons
             .into_iter()
@@ -297,26 +239,51 @@ impl Subline {
             .map(|(_, w)| w)
     }
 
-    pub fn strip_count_at(&mut self, x: f64) -> bool {
-        self.strip_layout_now().and_then(|l| l.count).is_some_and(|(r, _)| (r.loc.x as f64..=(r.loc.x + r.size.w) as f64).contains(&x))
+    pub fn count_at(layout: &StripLayout, x: f64) -> bool {
+        layout.count.is_some_and(|(r, _)| (r.loc.x as f64..=(r.loc.x + r.size.w) as f64).contains(&x))
     }
 
-    pub fn strip_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    /// A click on the strip: on the left home's circle, the grid's number or its cells, each only
+    /// where it is; beside the windows the notifications; elsewhere what a tap at the top edge
+    /// there does. None off the strip.
+    pub fn click(cx: &Cx, facts: &StripFacts, paint: &mut crate::text::Paint, reserve: i32, pos: Point<f64, Logical>) -> Option<StripClick> {
+        let view = cx.viewport.to_f64();
+        if !view.contains(pos) || pos.y >= view.loc.y + reserve as f64 {
+            return None;
+        }
+        let layout = Self::layout_measured(cx, facts, paint);
+        let zone = Self::zone_at(cx, &layout, (pos.x - view.loc.x) / view.size.w);
+        if zone == TopZone::Left {
+            return Some(StripClick::Left(Self::target_at(cx, &layout, pos.x)));
+        }
+        // A mouse cannot pull the notifications down: a click beside the windows opens them.
+        if let TopZone::Center { x } = zone
+            && Self::window_at(Self::layout_measured(cx, facts, paint), x).is_none()
+        {
+            return Some(StripClick::Notifications);
+        }
+        Some(StripClick::Edge(zone))
+    }
+
+    /// `out`: how far the notifications panel is out; `home_up`: home's own grid is up.
+    pub fn render<R>(&mut self, cx: &Cx, draw: &mut Draw<R>, facts: &StripFacts, out: f64, home_up: bool) -> Vec<ShellElement<R>>
     where
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
-        let Some(view) = self.viewport().filter(|_| self.strip_reserve() > 0) else { return Vec::new() };
-        let status = self.status_text();
-        let status_w = self.paint.label(&status, FONT, WHITE, scale).size.w;
-        let Some(layout) = self.strip_layout(status_w) else { return Vec::new() };
+        let Draw { renderer, paint, icons, scale } = draw;
+        let (renderer, scale) = (&mut **renderer, *scale);
+        let view = cx.viewport;
+        let status = &facts.status;
+        let status_w = paint.label(status, FONT, WHITE, scale).size.w;
+        let layout = Self::layout(cx, facts, status_w);
 
         let mut elements = Vec::new();
         let mut solids: Vec<(Rectangle<i32, Logical>, [f32; 4])> = Vec::new();
         for icon in &layout.icons {
             let app_id = ipc_window(&icon.window).app_id;
             let px = (ICON as f64 * scale).round() as u32;
-            match app_id.as_deref().and_then(|id| self.icons.get(id, px).ready()) {
+            match app_id.as_deref().and_then(|id| icons.get(id, px).ready()) {
                 Some(i) => elements.extend(i.shell(renderer, icon.rect, scale, 1.0)),
                 None => solids.push((icon.rect, crate::icons::app_color(app_id.as_deref()))),
             }
@@ -326,26 +293,25 @@ impl Subline {
             }
         }
         if let Some((rect, n)) = layout.grid {
-            let label = self.paint.block(&n.to_string(), FONT_SMALL + 1.0, WHITE, scale, crate::text::Block { width: 0, lines: 1, bold: true });
+            let label = paint.block(&n.to_string(), FONT_SMALL + 1.0, WHITE, scale, crate::text::Block { width: 0, lines: 1, bold: true });
             elements.extend(label.shell(renderer, label.centered_in(rect), scale, 1.0));
-            let shape = self.paint.rounded(rect.size, 5, GRID_BG, scale);
+            let shape = paint.rounded(rect.size, 5, GRID_BG, scale);
             elements.extend(shape.shell(renderer, rect.loc, scale, 1.0));
         }
         for (i, (rect, current)) in layout.workspaces.iter().enumerate().filter(|_| layout.cells.is_none()) {
             let color = if *current { DESK_TEXT_CURRENT } else { WHITE };
-            elements.extend(crate::draw::centered(&mut self.paint, renderer, &(i + 1).to_string(), FONT_SMALL, color, *rect, scale, 1.0));
+            elements.extend(crate::draw::centered(paint, renderer, &(i + 1).to_string(), FONT_SMALL, color, *rect, scale, 1.0));
         }
         for (i, (rect, current)) in layout.workspaces.iter().enumerate() {
             let used = layout.cells.as_ref().is_some_and(|cells| cells[i]);
             let color = if *current { DESK_CURRENT } else if used { CELL_USED } else { DESK_IDLE };
             let radius = if layout.cells.is_some() { 2 } else { 5 };
-            let shape = self.paint.rounded(rect.size, radius, color, scale);
+            let shape = paint.rounded(rect.size, radius, color, scale);
             elements.extend(shape.shell(renderer, rect.loc, scale, 1.0));
         }
-        let out = if self.desk.shell.panel.shown(PanelKind::Notifications) { self.desk.shell.panel.reveal(self.frame).min(1.0) } else { 0.0 };
         if let Some((rect, n)) = layout.count.filter(|_| out < 1.0) {
             let alpha = (1.0 - out) as f32;
-            elements.extend(crate::draw::pill(&mut self.paint, renderer, &n.to_string(), FONT_SMALL, WHITE, ACCENT, rect, scale, alpha));
+            elements.extend(crate::draw::pill(paint, renderer, &n.to_string(), FONT_SMALL, WHITE, ACCENT, rect, scale, alpha));
         }
         let shown: Vec<_> = layout.icons.iter().filter(|i| i.shown).map(|i| i.rect).collect();
         if let (Some(a), Some(b)) = (shown.first(), shown.last()) {
@@ -358,20 +324,19 @@ impl Subline {
             }
         }
         let circle = Rectangle::new(layout.home.loc + Point::from(((ICON - HOME_D) / 2, (ICON - HOME_D) / 2)), (HOME_D, HOME_D).into());
-        if !self.home_up() {
+        if !home_up {
             let hole = Rectangle::new(circle.loc + Point::from((HOME_RING, HOME_RING)), (HOME_D - 2 * HOME_RING, HOME_D - 2 * HOME_RING).into());
-            let shape = self.paint.rounded(hole.size, hole.size.w / 2, HOME_HOLE, scale);
+            let shape = paint.rounded(hole.size, hole.size.w / 2, HOME_HOLE, scale);
             elements.extend(shape.shell(renderer, hole.loc, scale, 1.0));
         }
-        let shape = self.paint.rounded(circle.size, HOME_D / 2, HOME_RING_COLOR, scale);
+        let shape = paint.rounded(circle.size, HOME_D / 2, HOME_RING_COLOR, scale);
         elements.extend(shape.shell(renderer, circle.loc, scale, 1.0));
-        let label = self.paint.label(&status, FONT, WHITE, scale);
+        let label = paint.label(status, FONT, WHITE, scale);
         let loc = Point::from((layout.status.loc.x, view.loc.y + (STRIP_H - label.size.h) / 2));
         elements.extend(label.shell(renderer, loc, scale, 1.0));
         solids.push((Rectangle::new(view.loc, (view.size.w, STRIP_H).into()), STRIP_BG));
-        let strip = &mut self.desk.strip;
-        strip.solids.resize_with(solids.len(), || SolidColorBuffer::new((1, 1), [0.0; 4]));
-        for ((rect, color), buffer) in solids.into_iter().zip(strip.solids.iter_mut()) {
+        self.solids.resize_with(solids.len(), || SolidColorBuffer::new((1, 1), [0.0; 4]));
+        for ((rect, color), buffer) in solids.into_iter().zip(self.solids.iter_mut()) {
             buffer.update(rect.size, color);
             elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
                 buffer,
@@ -382,5 +347,117 @@ impl Subline {
             )));
         }
         elements
+    }
+}
+
+/// What a click on the strip does.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum StripClick {
+    Left(Option<StripTarget>),
+    Notifications,
+    Edge(TopZone),
+}
+
+/// The strip's status: the network, the battery and the clock.
+pub fn status_text(system: &crate::providers::Providers) -> String {
+    format!(
+        "{}{}   {}",
+        if system.network.wifi_up { "Wi-Fi   " } else { "" },
+        system.battery.map(|b| format!("{:.0}%", b.percent)).unwrap_or_default(),
+        crate::time::clock()
+    )
+}
+
+impl Subline {
+    // TODO: the hidden setting, where nothing is reserved and a top-edge pull peeks the strip.
+    pub fn strip_reserve(&self) -> i32 {
+        if self.settings.flag("shell.strip") { STRIP_H } else { 0 }
+    }
+
+    pub fn strip_facts(&self) -> StripFacts {
+        StripFacts { status: status_text(&self.providers), notes: self.notes.list.len(), grids: self.grid_count() }
+    }
+
+    /// The strip of the display at hand, as measured for a hit.
+    fn strip_layout_now(&mut self) -> Option<StripLayout> {
+        let here = self.here_at_hand()?;
+        let facts = self.strip_facts();
+        Some(self.parts(&here, |p| Strip::layout_measured(&p.cx, &facts, p.paint)))
+    }
+
+    /// `along` is 0..1 across the screen.
+    pub fn top_zone_at(&mut self, along: f64) -> TopZone {
+        let Some(here) = self.here_at_hand() else { return TopZone::Right };
+        let facts = self.strip_facts();
+        self.parts(&here, |p| {
+            let layout = Strip::layout_measured(&p.cx, &facts, p.paint);
+            Strip::zone_at(&p.cx, &layout, along)
+        })
+    }
+
+    /// A click on the strip, on this display.
+    pub fn strip_click(&mut self, pos: Point<f64, Logical>) -> bool {
+        let Some(here) = self.here_at_hand() else { return false };
+        let (facts, reserve) = (self.strip_facts(), self.strip_reserve());
+        let Some(click) = self.parts(&here, |p| Strip::click(&p.cx, &facts, p.paint, reserve, pos)) else { return false };
+        match click {
+            StripClick::Left(target) => {
+                if let Some(target) = target {
+                    self.strip_open(target);
+                }
+            }
+            StripClick::Notifications => {
+                let open = !self.desk().shell.panel.is_open(PanelKind::Notifications);
+                self.displays.desk_mut().shell.panel.settle(PanelKind::Notifications, open, Instant::now(), self.recognizer.config.spring_omega);
+                self.request_redraw();
+            }
+            StripClick::Edge(zone) => {
+                self.top_zone = Some(zone);
+                self.edge_outcome(subline_gesture::EdgeOutcome::Tap);
+            }
+        }
+        true
+    }
+
+    /// The circle goes home, the cells to the overview and the grid's number a step further out
+    /// to the whole grid; clicking the one whose view is up leaves it.
+    fn strip_open(&mut self, target: StripTarget) {
+        let overview = self.desk().shell.view == View::Overview;
+        let whole = overview && self.desk().shell.whole;
+        match target {
+            StripTarget::Home => self.shell_action(Action::Home),
+            StripTarget::Grid if whole => self.set_view(View::Ribbon),
+            StripTarget::Grid if self.whole_zoom().is_some() => self.set_whole(),
+            StripTarget::Grid | StripTarget::Cells if overview && !whole => self.set_view(View::Ribbon),
+            StripTarget::Grid | StripTarget::Cells => self.set_view(View::Overview),
+        }
+        tracing::debug!(?target, shell = ?self.desk().shell, "strip click");
+    }
+
+    /// Within half a gap.
+    pub fn strip_window_at(&mut self, x: f64) -> Option<Window> {
+        Strip::window_at(self.strip_layout_now()?, x)
+    }
+
+    pub fn strip_count_at(&mut self, x: f64) -> bool {
+        self.strip_layout_now().is_some_and(|l| Strip::count_at(&l, x))
+    }
+
+    /// The strip of display `here`, as drawn.
+    pub fn strip_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    where
+        R: Renderer + ImportAll + ImportMem,
+        R::TextureId: Clone + Send + 'static,
+    {
+        if self.strip_reserve() == 0 {
+            return Vec::new();
+        }
+        let facts = self.strip_facts();
+        let panel = &self.displays.list[here.display].desk.shell.panel;
+        let out = if panel.shown(PanelKind::Notifications) { panel.reveal(here.frame).min(1.0) } else { 0.0 };
+        let desk = &self.displays.list[here.display].desk;
+        let layout = self.grids.get(here.grid);
+        let home_up = desk.shell.view == View::Home && !desk.empty.shown(crate::empty::applies(desk.shell.view, layout, self.empty_content()));
+        self.parts(here, |p| p.desk.strip.render(&p.cx, &mut crate::surfaces::draw!(p, renderer, scale), &facts, out, home_up))
     }
 }

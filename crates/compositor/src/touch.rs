@@ -82,10 +82,10 @@ pub struct LongPress {
 }
 
 impl LongPress {
-    pub fn arm<T: Copy + 'static>(handle: &LoopHandle<'static, State>, after: Duration, token: T, fire: fn(&mut Subline, Self, T)) -> Self {
+    pub fn arm<T: Clone + 'static>(handle: &LoopHandle<'static, State>, after: Duration, token: T, fire: fn(&mut Subline, Self, T)) -> Self {
         let press = Self { at: Instant::now(), after };
         let _ = handle.insert_source(Timer::from_duration(after), move |_, _, state| {
-            fire(state, press, token);
+            fire(state, press, token.clone());
             TimeoutAction::Drop
         });
         press

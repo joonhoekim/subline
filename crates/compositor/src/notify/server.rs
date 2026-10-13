@@ -136,7 +136,7 @@ impl Subline {
                 tracing::debug!(id, app = note.app, summary = note.summary, "notification");
                 let wake = note.expires;
                 self.notes.list.retain(|n| n.id != id);
-                let show = (!self.notes.quiet || note.critical) && !self.desk.shell.panel.showing(PageId::Notifications);
+                let show = (!self.notes.quiet || note.critical) && !self.desk().shell.panel.showing(PageId::Notifications);
                 let critical = note.critical;
                 self.notes.list.insert(0, note);
                 for gone in self.notes.list.split_off(KEPT.min(self.notes.list.len())) {

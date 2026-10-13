@@ -7,5 +7,5 @@ mod view;
 
 use self::model::*;
 
-pub use model::{CcView, ControlCenter};
+pub use model::{CcFacts, CcView, ControlCenter};
 pub use view::MARGIN;

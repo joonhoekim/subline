@@ -16,7 +16,7 @@ use smithay::{
 };
 use subline_ipc::View;
 
-use crate::{motion::Motion, perf::Laps, state::Subline};
+use crate::{displays::Desk, motion::Motion, overview::Scene, perf::Laps, state::Subline, surfaces::Here};
 
 smithay::backend::renderer::element::render_elements! {
     pub ShellElement<R> where R: ImportAll + ImportMem;
@@ -40,16 +40,11 @@ const SHELL_BACKDROP: [f32; 4] = [0.11, 0.12, 0.14, 1.0];
 pub struct Camera {
     target: (f64, f64),
     motion: (Motion, Motion),
-    backdrop: SolidColorBuffer,
 }
 
 impl Default for Camera {
     fn default() -> Self {
-        Self {
-            target: (subline_config::Settings::default().number("overview.zoom"), 0.0),
-            motion: (Motion::Still, Motion::Still),
-            backdrop: SolidColorBuffer::new((1, 1), SHELL_BACKDROP),
-        }
+        Self { target: (subline_config::Settings::default().number("overview.zoom"), 0.0), motion: (Motion::Still, Motion::Still) }
     }
 }
 
@@ -102,111 +97,119 @@ impl Subline {
         self.settings.number("overview.zoom")
     }
 
+    /// Where the display at hand's camera rests for its view.
     pub fn camera_target(&self) -> (f64, f64) {
-        match self.desk.shell.view {
-            View::Ribbon => (1.0, 1.0),
-            View::Overview if self.desk.shell.whole => (self.whole_zoom().unwrap_or(self.overview_zoom()), 1.0),
-            View::Overview => (self.overview_zoom(), 1.0),
-            View::Home => (self.overview_zoom(), 0.0),
+        match self.scene() {
+            Some(scene) => scene.camera_target(),
+            None => match self.desk().shell.view {
+                View::Ribbon => (1.0, 1.0),
+                View::Overview => (self.overview_zoom(), 1.0),
+                View::Home => (self.overview_zoom(), 0.0),
+            },
         }
     }
 
     /// The frame's elements, front first. Each part's build time goes to the slow-build log and,
     /// while recording, to `perf`.
-    pub fn render_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    pub fn render_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
         R::TextureId: Clone + Send + 'static,
     {
         let started = Instant::now();
-        let bakes = self.bake_counts();
+        let bakes = self.bake_counts(here.display);
         let mut laps = Laps::new(started);
-        let mut elements = self.scene_elements(renderer, scale, &mut laps);
+        let mut elements = self.surfaces_elements(here, renderer, scale, &mut laps);
         let build = started.elapsed();
         if build > self.refresh_interval() {
             let parts: Vec<String> = laps.spent.iter().filter(|(_, d)| d.as_micros() > 500).map(|(n, d)| format!("{n}={}us", d.as_micros())).collect();
             tracing::debug!(parts = parts.join(" "), "slow build");
         }
-        let panel = self.on_main() && !self.displays.mirroring;
+        let panel = here.main && !self.displays.mirroring;
         if self.perf.on && panel {
-            let now = self.bake_counts();
+            let now = self.bake_counts(here.display);
             self.perf.built(build, laps.spent, std::array::from_fn(|i| now[i] != bakes[i]));
         }
         if self.perf.overlay && panel {
-            let overlay = self.perf_overlay(renderer, &elements, scale);
+            let overlay = self.perf_overlay(here.viewport, renderer, &elements, scale);
             elements.splice(0..0, overlay);
         }
         elements
     }
 
-    fn scene_elements<R>(&mut self, renderer: &mut R, scale: f64, laps: &mut Laps) -> Vec<ShellElement<R>>
-    where
-        R: crate::bake::Bake,
-        R::TextureId: Clone + Send + 'static,
-    {
-        self.surfaces_elements(renderer, scale, laps)
-    }
-
-    /// The windows laid out on this display through the camera, each with its focus line and
+    /// The windows laid out on display `here` through its camera, each with its focus line and
     /// dimming; the lines go over every window.
-    pub fn windows_elements<R>(&mut self, renderer: &mut R, scale: f64, view: Rectangle<i32, Logical>, elements: &mut Vec<ShellElement<R>>, laps: &mut Laps)
+    pub fn windows_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64, elements: &mut Vec<ShellElement<R>>, laps: &mut Laps)
     where
         R: crate::bake::Bake,
         R::TextureId: Clone + Send + 'static,
     {
-        let now = self.frame;
-        let (zoom, alpha) = (self.desk.camera.zoom(now), self.desk.camera.presence(now) as f32);
+        let (popup_window, stamp) = (self.input_popup_window(), self.layout_stamp());
+        let Subline { displays, grids, settings, drag, space, dialogs, input_method, .. } = self;
+        let Desk { shell, camera, motion, cells, grid_cells, overview, highlight, tiles, .. } = &mut *displays.list[here.display].desk;
+        let scene = Scene::new(here, stamp, grids.get(here.grid), settings, *drag, shell, camera, motion, cells, grid_cells, overview, space, dialogs);
+        let now = here.frame;
+        let view = here.viewport;
+        let (zoom, alpha) = (camera.zoom(now), camera.presence(now) as f32);
         let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
         let scale = Scale::from(scale);
-        let windows: Vec<_> = self.space.elements().rev().filter(|w| self.laid_out_here(w)).cloned().collect();
+        let windows: Vec<_> = space.elements().rev().filter(|w| scene.laid_out_here(w)).cloned().collect();
         let over_windows = elements.len();
         let mut line = Vec::new();
-        let mut highlight = std::time::Duration::ZERO;
+        let mut lit_time = std::time::Duration::ZERO;
         for window in windows {
-            if self.lifted() == Some(&window) {
+            if tiles.lifted() == Some(&window) {
                 continue;
             }
             // The space places a window's content; its surfaces start before that by any shadow.
-            let Some(geometry) = self.space.element_geometry(&window).map(|g| g.to_f64()) else { continue };
+            let Some(geometry) = space.element_geometry(&window).map(|g| g.to_f64()) else { continue };
             let loc = geometry.loc - window.geometry().loc.to_f64();
-            let spread = self.spread_offset(self.cell_center(&window, geometry), now);
-            let target: Point<f64, Logical> = center + (loc - center).upscale(zoom) + spread + self.tile_shift(&window);
+            let spread = scene.spread_offset(scene.cell_center(&window, geometry), now);
+            let target: Point<f64, Logical> = center + (loc - center).upscale(zoom) + spread + tiles.shift(&window, now);
             let origin = target.to_physical_precise_round(scale);
             let content = Rectangle::new(target + (geometry.loc - loc).upscale(zoom), geometry.size.upscale(zoom));
             let lit = Instant::now();
-            let (focus_line, dim) = self.highlight_elements(renderer, &window, content, zoom, alpha, scale.x);
-            highlight += lit.elapsed();
+            let (focus_line, dim) = highlight.elements(renderer, settings, now, &window, content, zoom, alpha, scale.x);
+            lit_time += lit.elapsed();
             line.extend(focus_line);
             elements.extend(dim);
-            elements.extend(self.input_popup_elements(renderer, &window, origin, scale, zoom, alpha));
+            if popup_window.as_ref() == Some(&window) {
+                elements.extend(input_method.popup_elements(renderer, origin, scale, zoom, alpha));
+            }
             for element in window.render_elements::<WaylandSurfaceRenderElement<R>>(renderer, origin, scale, alpha) {
                 elements.push(ShellElement::Window(RescaleRenderElement::from_element(element, origin, zoom)));
             }
         }
         elements.splice(over_windows..over_windows, line);
-        laps.lap_without("windows", "highlight", highlight);
+        laps.lap_without("windows", "highlight", lit_time);
     }
 
-    /// Behind all, wherever the ribbon does not cover the display.
-    pub fn wallpaper_elements<R>(&mut self, renderer: &mut R, scale: f64, view: Rectangle<i32, Logical>, elements: &mut Vec<ShellElement<R>>, laps: &mut Laps)
+    /// Behind all on display `here`, wherever the ribbon does not cover it.
+    pub fn wallpaper_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64, elements: &mut Vec<ShellElement<R>>, laps: &mut Laps)
     where
         R: crate::bake::Bake,
         R::TextureId: Clone + Send + 'static,
     {
-        let now = self.frame;
-        let (zoom, alpha) = (self.desk.camera.zoom(now), self.desk.camera.presence(now) as f32);
-        if !(self.desk.shell.view != View::Ribbon || zoom < 0.999 || alpha < 1.0 || !self.home_slots(now).is_empty()) {
+        let now = here.frame;
+        let view = here.viewport;
+        let background = self.layer_background(&here.output);
+        let overview = self.overview_zoom();
+        let Subline { displays, grids, settings, loop_handle, .. } = self;
+        let Desk { shell, camera, motion, wallpaper, .. } = &mut *displays.list[here.display].desk;
+        let (zoom, alpha) = (camera.zoom(now), camera.presence(now) as f32);
+        let home = !crate::home::slots_in(grids.get(here.grid), view, overview, camera, motion, now).is_empty();
+        if !(shell.view != View::Ribbon || zoom < 0.999 || alpha < 1.0 || home) {
             return;
         }
-        if self.current_output().is_some_and(|o| self.layer_background(o)) {
+        if background {
             return;
         }
-        if let Some(wallpaper) = self.wallpaper_element(renderer, scale) {
-            elements.push(wallpaper);
+        if let Some(picture) = wallpaper.element(renderer, settings, loop_handle, view, scale) {
+            elements.push(picture);
             laps.lap("wallpaper");
             return;
         }
-        let backdrop = &mut self.desk.camera.backdrop;
+        let backdrop = wallpaper.backdrop.get_or_insert_with(|| SolidColorBuffer::new((1, 1), SHELL_BACKDROP));
         backdrop.update(view.size, SHELL_BACKDROP);
         elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
             backdrop,

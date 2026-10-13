@@ -3,8 +3,8 @@
 //! out around one display never reach another.
 //!
 //! Grids belong to displays: each display shows one of its own, by number, with a shell of its
-//! own. The display at hand (the keyboard's, or the one being laid out or drawn) has its shell
-//! in `Subline`'s fields; the others keep theirs in a `Desk` until they are at hand.
+//! own, its `Desk`. The display at hand (the keyboard's, or the one being laid out) is named by
+//! `Displays.at`; code that is not told which display reads that one's.
 
 use std::time::Duration;
 
@@ -43,15 +43,7 @@ pub struct Display {
     pub place: Option<Point<i32, Logical>>,
     /// The number of the grid it shows.
     grid: usize,
-    /// Its shell while another display's is at hand.
-    desk: Option<Box<Desk>>,
-}
-
-impl Display {
-    /// Its shell is in `Subline`'s fields.
-    pub fn at_hand(&self) -> bool {
-        self.desk.is_none()
-    }
+    pub desk: Box<Desk>,
 }
 
 /// A display showing another's picture, fitted whole: it has no place, grids or shell of its
@@ -65,9 +57,8 @@ pub struct Mirror {
     pub scale: f64,
 }
 
-/// A display's own shell: its view, zoom, strip, dock, overview, panel and their touches. The
-/// display at hand's is `Subline.desk`; each other display keeps its own. Everything else of the
-/// shell and of input is one for all displays.
+/// A display's own shell: its view, zoom, strip, dock, overview, panel and their touches.
+/// Everything else of the shell and of input is one for all displays.
 #[derive(Default)]
 pub struct Desk {
     pub shell: crate::shell::Shell,
@@ -88,8 +79,6 @@ pub struct Desk {
     pub strip: crate::strip::Strip,
     pub empty: crate::empty::Empty,
     pub wallpaper: crate::wallpaper::Wallpaper,
-    /// Something of it was still moving when it was put away.
-    animating: bool,
 }
 
 /// What a monitor is known by when it comes back: its EDID.
@@ -102,6 +91,10 @@ pub fn screen_key(output: &Output) -> String {
 #[derive(Default)]
 pub struct Displays {
     pub list: Vec<Display>,
+    /// The display at hand; None only while there is no display.
+    at: Option<Output>,
+    /// The shell while no display is plugged in, which the first to come takes.
+    spare: Box<Desk>,
     /// The grid shown while no display is plugged in, which the first to come shows.
     unplugged_grid: usize,
     /// Windows were told their display's scale while there were several displays.
@@ -122,6 +115,32 @@ impl Displays {
 
     pub fn get(&self, output: &Output) -> Option<&Display> {
         self.list.iter().find(|s| &s.output == output)
+    }
+
+    /// The display at hand's shell.
+    pub fn desk(&self) -> &Desk {
+        match self.at.as_ref().and_then(|o| self.get(o)) {
+            Some(d) => &d.desk,
+            None => &self.spare,
+        }
+    }
+
+    pub fn desk_mut(&mut self) -> &mut Desk {
+        match self.at.as_ref().and_then(|o| self.list.iter().position(|d| &d.output == o)) {
+            Some(i) => &mut self.list[i].desk,
+            None => &mut self.spare,
+        }
+    }
+
+    /// Every display's shell; with no display, the one there is.
+    pub fn desks(&self) -> impl Iterator<Item = &Desk> {
+        let spare = self.list.is_empty().then_some(&*self.spare);
+        self.list.iter().map(|d| &*d.desk).chain(spare)
+    }
+
+    pub fn desks_mut(&mut self) -> impl Iterator<Item = &mut Desk> {
+        let spare = self.list.is_empty().then_some(&mut *self.spare);
+        self.list.iter_mut().map(|d| &mut *d.desk).chain(spare)
     }
 
     /// Every display with a place of its own, for going through them while the state changes.
@@ -196,7 +215,15 @@ impl Subline {
 
     /// The display whose shell is at hand.
     pub fn current_index(&self) -> Option<usize> {
-        self.displays.list.iter().position(|s| s.desk.is_none())
+        self.displays.index(self.displays.at.as_ref()?)
+    }
+
+    pub fn desk(&self) -> &Desk {
+        self.displays.desk()
+    }
+
+    pub fn desk_mut(&mut self) -> &mut Desk {
+        self.displays.desk_mut()
     }
 
     pub fn current_output(&self) -> Option<&Output> {
@@ -216,11 +243,6 @@ impl Subline {
     /// The display the keyboard is on, which banners and the volume come up on.
     pub fn keyboard_index(&self) -> Option<usize> {
         self.displays.keyboard.as_ref().and_then(|k| self.displays.index(k)).or(self.current_index())
-    }
-
-    /// The shell at hand is the keyboard's display's.
-    pub fn on_keyboard(&self) -> bool {
-        self.current_index() == self.keyboard_index()
     }
 
     /// The display a touchscreen's touches land on: an internal one on the built-in display,
@@ -270,7 +292,7 @@ impl Subline {
 
     /// The view of display `i`'s shell.
     pub fn view_of_screen(&self, i: usize) -> View {
-        self.displays.list[i].desk.as_ref().map_or(self.desk.shell.view, |d| d.shell.view)
+        self.displays.list[i].desk.shell.view
     }
 
     /// Where the on-screen keyboard comes up: on the touch display whose grid holds what is
@@ -302,7 +324,7 @@ impl Subline {
     }
 
     /// The display the keyboard was last called up on, which it also goes away on.
-    fn osk_shown(&self) -> Option<usize> {
+    pub fn osk_shown(&self) -> Option<usize> {
         self.displays.index(self.displays.osk.as_ref()?)
     }
 
@@ -345,15 +367,13 @@ impl Subline {
         self.grids.windows()
     }
 
-    /// Display `i`'s shell at hand, the one at hand put away.
+    /// Display `i`'s shell at hand.
     fn switch_to(&mut self, i: usize) {
         let Some(current) = self.current_index() else { return };
         if current == i || i >= self.displays.list.len() {
             return;
         }
-        let Some(mut desk) = self.displays.list[i].desk.take() else { return };
-        self.swap_desk(&mut desk);
-        self.displays.list[current].desk = Some(desk);
+        self.displays.at = Some(self.displays.list[i].output.clone());
     }
 
     /// Runs `f` with display `i`'s shell at hand, then puts the one that was back.
@@ -374,47 +394,51 @@ impl Subline {
         Some(self.with_screen(i, f))
     }
 
-    /// Trades the shell at hand for `desk`'s.
-    fn swap_desk(&mut self, desk: &mut Box<Desk>) {
-        let animating = self.desk_animating();
-        std::mem::swap(&mut self.desk, desk);
-        desk.animating = animating;
-    }
-
     /// Whether any display's shell still moves.
     pub fn desks_animating(&self) -> bool {
-        self.desk_animating() || self.displays.list.iter().any(|s| s.desk.as_ref().is_some_and(|d| d.animating))
+        (0..self.displays.list.len()).any(|i| self.display_animating(i))
+    }
+
+    /// Display `i`'s own motion: its cells, its camera, its surfaces.
+    pub fn display_animating(&self, i: usize) -> bool {
+        let desk = &self.displays.list[i].desk;
+        desk.motion.0.is_moving() || desk.motion.1.is_moving() || desk.camera.is_moving() || self.surfaces_display_animating(i)
     }
 
     /// Moves every display's shell along to `now`; whether any display's ribbon was moving.
     pub fn desks_tick(&mut self, now: std::time::Instant) -> bool {
         let mut moving = false;
-        self.on_each_display(|s| moving |= s.desk_tick(now));
+        for i in 0..self.displays.list.len() {
+            if let Some(here) = self.here(i) {
+                moving |= self.display_tick(&here, now);
+            }
+        }
         moving
     }
 
-    /// `f` with each display's shell at hand in turn; with no display, the one shell there is.
-    pub fn on_each_display(&mut self, mut f: impl FnMut(&mut Self)) {
-        if self.displays.list.is_empty() {
-            return f(self);
-        }
-        for output in self.displays.outputs() {
-            self.with_display(&output, &mut f);
-        }
+    /// Display `here`'s own motion; whether its ribbon was moving.
+    fn display_tick(&mut self, here: &crate::surfaces::Here, now: std::time::Instant) -> bool {
+        self.displays.list[here.display].desk.camera.tick(now);
+        self.surfaces_display_tick(here, now);
+        let motion = &mut self.displays.list[here.display].desk.motion;
+        let moving = motion.0.is_moving() || motion.1.is_moving();
+        motion.0.tick(now, crate::motion::SETTLED_PX);
+        motion.1.tick(now, crate::motion::SETTLED_PX);
+        moving
     }
 
     /// Display `i`'s panel.
     pub fn panel_of_screen(&self, i: usize) -> &crate::panel::Panel {
-        self.displays.list[i].desk.as_ref().map_or(&self.desk.shell.panel, |d| &d.shell.panel)
+        &self.displays.list[i].desk.shell.panel
     }
 
-    /// Every display's panel, the one at hand's first.
+    /// Every display's panel.
     pub fn panels(&self) -> impl Iterator<Item = &crate::panel::Panel> {
-        std::iter::once(&self.desk.shell.panel).chain(self.displays.list.iter().filter_map(|s| s.desk.as_ref().map(|d| &d.shell.panel)))
+        self.displays.desks().map(|d| &d.shell.panel)
     }
 
     pub fn panels_mut(&mut self) -> impl Iterator<Item = &mut crate::panel::Panel> {
-        std::iter::once(&mut self.desk.shell.panel).chain(self.displays.list.iter_mut().filter_map(|s| s.desk.as_mut().map(|d| &mut d.shell.panel)))
+        self.displays.desks_mut().map(|d| &mut d.shell.panel)
     }
 
     /// Display `i`'s grids, by number.
@@ -546,9 +570,10 @@ impl Subline {
         let (grid, desk) = match self.displays.list.is_empty() {
             true => {
                 self.displays.keyboard = Some(output.clone());
-                (self.displays.unplugged_grid, None)
+                self.displays.at = Some(output.clone());
+                (self.displays.unplugged_grid, std::mem::take(&mut self.displays.spare))
             }
-            false => (self.grid_unused(), Some(Box::default())),
+            false => (self.grid_unused(), Box::default()),
         };
         tracing::info!(name = output.name(), builtin, slot, "display added");
         let screen = Display { output, builtin, slot, global, place: None, grid, desk };
@@ -581,8 +606,10 @@ impl Subline {
         let pointer = self.pointer_global();
         let grid = self.grid_of_screen(i);
         let screen = self.displays.list.remove(i);
-        if screen.at_hand() {
+        if self.displays.list.is_empty() {
             self.displays.unplugged_grid = grid;
+            self.displays.at = None;
+            self.displays.spare = screen.desk;
         }
         self.grids.remember(screen_key(output), grid);
         self.space.unmap_output(output);
@@ -682,7 +709,7 @@ impl Subline {
             return;
         }
         let Some(owner) = self.owner_of_grid(grid) else { return };
-        let overview = (self.desk.shell.view == View::Overview).then_some(self.desk.shell.whole);
+        let overview = (self.desk().shell.view == View::Overview).then_some(self.desk().shell.whole);
         self.focus_display(owner);
         if grid != self.grid_at_hand() {
             tracing::debug!(grid, "show grid");
@@ -690,7 +717,7 @@ impl Subline {
         }
         match overview {
             Some(true) if self.whole_zoom().is_some() => self.set_whole(),
-            Some(_) if self.desk.shell.view != View::Overview => self.set_view(View::Overview),
+            Some(_) if self.desk().shell.view != View::Overview => self.set_view(View::Overview),
             _ => {}
         }
         self.grids_prune();
@@ -773,8 +800,8 @@ impl Subline {
             Some(i) => self.displays.list[i].grid = grid,
             None => self.displays.unplugged_grid = grid,
         }
-        self.desk.settled = None;
-        self.desk.motion = (Motion::Still, Motion::Still);
+        self.desk_mut().settled = None;
+        self.desk_mut().motion = (Motion::Still, Motion::Still);
         self.whole_pan_reset();
         self.home_gives_way();
     }
@@ -823,12 +850,6 @@ impl Subline {
     pub fn output_of(&self, window: &Window) -> Option<Output> {
         let at = self.space.element_location(window)?;
         self.output_at(at.to_f64())
-    }
-
-    /// Laid out around the view at hand, not another display's.
-    pub fn laid_out_here(&self, window: &Window) -> bool {
-        let (Some(view), Some(at)) = (self.viewport(), self.space.element_location(window)) else { return false };
-        (at.x - view.loc.x).abs() < VIEW_STRIDE / 2
     }
 
     /// Places each display where it wants to be, or right of the others, then settles them side
@@ -905,8 +926,8 @@ impl Subline {
         // Drawn where its view lies in the space, moved to the display's own origin.
         let origin = Point::<i32, Logical>::default() - view.loc;
         let offset = origin.to_physical_precise_round(scale);
-        self.with_display(output, |s| s.render_elements(renderer, scale))
-            .unwrap_or_default()
+        let Some(here) = self.displays.index(output).and_then(|i| self.here(i)) else { return Vec::new() };
+        self.render_elements(&here, renderer, scale)
             .into_iter()
             .map(|e| RelocateRenderElement::from_element(RescaleRenderElement::from_element(e, Point::default(), 1.0), offset, Relocate::Relative))
             .collect()
@@ -925,11 +946,11 @@ impl Subline {
         let (k, (dx, dy)) = subline_config::displays::arrange::letterbox((from.w as f64, from.h as f64), (to.w as f64, to.h as f64));
         let origin = view.loc.to_physical_precise_round(scale);
         let offset = Point::<i32, Physical>::from((dx.round() as i32, dy.round() as i32)) - origin;
+        let Some(here) = self.displays.index(source).and_then(|i| self.here(i)) else { return Vec::new() };
         self.displays.mirroring = true;
-        let elements = self.with_display(source, |s| s.render_elements(renderer, scale));
+        let elements = self.render_elements(&here, renderer, scale);
         self.displays.mirroring = false;
         elements
-            .unwrap_or_default()
             .into_iter()
             .map(|e| RelocateRenderElement::from_element(RescaleRenderElement::from_element(e, origin, k), offset, Relocate::Relative))
             .collect()
@@ -984,6 +1005,34 @@ mod tests {
         assert_eq!(guess_scale(3840, 597), 1.5, "27-inch 4K");
         assert_eq!(guess_scale(3840, 698), 1.25, "32-inch 4K");
         assert_eq!(guess_scale(2560, 0), 1.0, "no size known");
+    }
+
+    fn display(name: &str, desk: Box<Desk>) -> Display {
+        let properties = smithay::output::PhysicalProperties {
+            size: (0, 0).into(),
+            subpixel: smithay::output::Subpixel::Unknown,
+            make: String::new(),
+            model: String::new(),
+            serial_number: String::new(),
+        };
+        Display { output: Output::new(name.into(), properties), builtin: false, slot: 0, global: None, place: None, grid: 0, desk }
+    }
+
+    #[test]
+    fn the_shell_at_hand_is_the_named_displays() {
+        let mut displays = Displays::default();
+        displays.desk_mut().shell.dock = true;
+        assert_eq!(displays.desks().count(), 1, "with no display, the spare shell");
+        let first = display("A", std::mem::take(&mut displays.spare));
+        displays.at = Some(first.output.clone());
+        displays.list.push(first);
+        displays.list.push(display("B", Box::default()));
+        assert!(displays.desk().shell.dock, "the first display took the spare shell");
+        assert_eq!(displays.desks().count(), 2, "the spare is not one of them while there are displays");
+        displays.at = Some(displays.list[1].output.clone());
+        assert!(!displays.desk().shell.dock);
+        displays.desk_mut().shell.dock = true;
+        assert!(displays.list[1].desk.shell.dock, "nothing is swapped: the shell stays with its display");
     }
 
     #[test]

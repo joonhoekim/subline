@@ -21,7 +21,7 @@ impl Subline {
         let list = &self.displays.list;
         let grids = self.grids.len();
 
-        let at_hand = list.iter().filter(|s| s.at_hand()).count();
+        let at_hand = usize::from(self.current_index().is_some());
         if !list.is_empty() && at_hand != 1 {
             broken.push(format!("{at_hand} displays at hand of {}", list.len()));
         }

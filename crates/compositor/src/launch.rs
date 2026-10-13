@@ -113,7 +113,7 @@ impl Subline {
     /// or, as the first window seen from home, one of its own. Away from home only a launch with
     /// a card (from the dock) waits for its window.
     pub fn launch_window_added(&mut self, id: u64, first: bool) {
-        let home = self.desk.shell.view == View::Home;
+        let home = self.desk().shell.view == View::Home;
         match &mut self.launch {
             Some(launch) if launch.window.is_none() && launch.end.is_none() && (home || launch.card.is_some()) => launch.window = Some(id),
             _ if !home => {}
@@ -154,13 +154,14 @@ impl Subline {
         self.launch.as_ref().is_some_and(|l| l.card.is_some())
     }
 
-    pub fn launch_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    /// The launch card on the display `here`, the keyboard's.
+    pub fn launch_elements<R>(&mut self, here: &crate::surfaces::Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
-        let Some(area) = self.work_area() else { return Vec::new() };
-        let now = self.frame;
+        let area = here.work_area();
+        let now = here.frame;
         let Some(launch) = &mut self.launch else { return Vec::new() };
         let Some(card) = &mut launch.card else { return Vec::new() };
         let grow = spring(launch.started, now);
