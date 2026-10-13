@@ -5,6 +5,10 @@ use std::{
 
 use smithay::{
     desktop::Window,
+    reexports::calloop::{
+        LoopHandle,
+        timer::{TimeoutAction, Timer},
+    },
     backend::renderer::{
         ImportAll, ImportMem, Renderer,
         element::{
@@ -100,19 +104,22 @@ pub struct StripIcon {
 #[derive(Default)]
 pub struct Strip {
     solids: Vec<SolidColorBuffer>,
+}
+
+const STATUS_EVERY: Duration = Duration::from_secs(5);
+
+/// What the strip and control center show of the system, read on a timer, not while drawing.
+#[derive(Default)]
+pub struct Status {
     battery: Option<u8>,
     wifi: bool,
     brightness: Option<f64>,
-    read_at: Option<Instant>,
+    /// Set from the shell: the backlight is still getting there.
+    brightness_set: Option<Instant>,
 }
 
-impl Strip {
-    /// Read at most every few seconds, not every frame.
-    fn refresh(&mut self) {
-        if self.read_at.is_some_and(|t| t.elapsed() < Duration::from_secs(5)) {
-            return;
-        }
-        self.read_at = Some(Instant::now());
+impl Status {
+    fn read(&mut self) {
         self.battery = fs::read_dir("/sys/class/power_supply").ok().and_then(|dir| {
             dir.filter_map(Result::ok)
                 .filter(|e| fs::read_to_string(e.path().join("type")).is_ok_and(|t| t.trim() == "Battery"))
@@ -124,7 +131,14 @@ impl Strip {
                     && fs::read_to_string(e.path().join("operstate")).is_ok_and(|s| s.trim() == "up")
             })
         });
-        self.brightness = brightness();
+        if self.brightness_set.is_none_or(|t| t.elapsed() >= STATUS_EVERY) {
+            self.brightness_set = None;
+            self.brightness = brightness();
+        }
+    }
+
+    fn shown(&self) -> (Option<u8>, bool, Option<f64>) {
+        (self.battery, self.wifi, self.brightness)
     }
 }
 
@@ -230,13 +244,24 @@ impl Subline {
         Some(StripLayout { home, workspaces, cells, icons, more, count, grid: badge, status, bounds })
     }
 
-    fn status_text(&mut self) -> String {
-        let strip = &mut self.strip;
-        strip.refresh();
+    pub fn status_watch(&mut self, handle: &LoopHandle<'static, Subline>) {
+        self.status.read();
+        let _ = handle.insert_source(Timer::from_duration(STATUS_EVERY), |_, _, state| {
+            let was = state.status.shown();
+            state.status.read();
+            if state.status.shown() != was {
+                state.request_redraw();
+            }
+            TimeoutAction::ToDuration(STATUS_EVERY)
+        });
+    }
+
+    fn status_text(&self) -> String {
+        let status = &self.status;
         format!(
             "{}{}   {}",
-            if strip.wifi { "Wi-Fi   " } else { "" },
-            strip.battery.map(|b| format!("{b}%")).unwrap_or_default(),
+            if status.wifi { "Wi-Fi   " } else { "" },
+            status.battery.map(|b| format!("{b}%")).unwrap_or_default(),
             clock()
         )
     }
@@ -565,16 +590,16 @@ impl Subline {
     }
 
     pub fn strip_battery(&self) -> Option<u8> {
-        self.strip.battery
+        self.status.battery
     }
 
     pub fn strip_brightness(&self) -> Option<f64> {
-        self.strip.brightness
+        self.status.brightness
     }
 
     /// Shown at once; the backlight follows on the system thread.
     pub fn strip_set_brightness(&mut self, value: f64) {
-        self.strip.brightness = Some(value);
-        self.strip.read_at = Some(Instant::now());
+        self.status.brightness = Some(value);
+        self.status.brightness_set = Some(Instant::now());
     }
 }
