@@ -2,3 +2,4 @@
 /external/*
 !/external/README.md
 .claude/worktrees/
+perf/runs/
