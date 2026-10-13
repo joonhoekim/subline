@@ -11,7 +11,6 @@ use smithay::{
         calloop::timer::{TimeoutAction, Timer},
         wayland_server::{Resource, protocol::wl_surface::WlSurface},
     },
-    wayland::idle_inhibit::IdleInhibitHandler,
 };
 
 use subline_sysinfo::Charge;
@@ -26,7 +25,7 @@ const BATTERY_WARNINGS: [u8; 2] = [15, 5];
 pub struct Power {
     pub display_off: bool,
     last_input: Instant,
-    inhibitors: HashSet<WlSurface>,
+    pub inhibitors: HashSet<WlSurface>,
     warned: Option<u8>,
 }
 
@@ -88,12 +87,3 @@ impl Subline {
     }
 }
 
-impl IdleInhibitHandler for Subline {
-    fn inhibit(&mut self, surface: WlSurface) {
-        self.power.inhibitors.insert(surface);
-    }
-
-    fn uninhibit(&mut self, surface: WlSurface) {
-        self.power.inhibitors.remove(&surface);
-    }
-}

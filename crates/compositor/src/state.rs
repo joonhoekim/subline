@@ -9,7 +9,7 @@ use std::{
 
 use smithay::{
     desktop::{PopupManager, Space, Window, WindowSurfaceType},
-    input::{Seat, SeatState, keyboard::KeyboardHandle},
+    input::{Seat, keyboard::KeyboardHandle},
     reexports::{
         calloop::{
             EventLoop, Interest, LoopHandle, LoopSignal, Mode, PostAction,
@@ -17,21 +17,10 @@ use smithay::{
             timer::{TimeoutAction, Timer},
         },
         wayland_protocols::xdg::shell::server::xdg_toplevel,
-        wayland_server::{
-            Display, DisplayHandle,
-            backend::{ClientData, ClientId, DisconnectReason},
-            protocol::wl_surface::WlSurface,
-        },
+        wayland_server::{Display, DisplayHandle, protocol::wl_surface::WlSurface},
     },
     utils::{Logical, Point, Rectangle, SERIAL_COUNTER},
-    wayland::{
-        compositor::{CompositorClientState, CompositorState},
-        output::OutputManagerState,
-        selection::data_device::DataDeviceState,
-        shell::xdg::XdgShellState,
-        shm::ShmState,
-        socket::ListeningSocketSource,
-    },
+    wayland::socket::ListeningSocketSource,
 };
 
 use subline_gesture::Recognizer;
@@ -40,10 +29,7 @@ use crate::{
     bsp::Rect,
     gesture::{ActionSwipe, Drag, ZoomSwipe},
     indicator::Indicator,
-    shell::Shell,
     ipc::IpcServer,
-    motion::Motion,
-    render::Camera,
 };
 
 /// Logical px kept clear along each side of a display, by the strip today.
@@ -104,10 +90,12 @@ pub struct Subline {
     pub vt_request: Option<i32>,
     /// What the backend can do, set once when it starts.
     pub caps: crate::backend::BackendCaps,
-    pub dmabuf_state: smithay::wayland::dmabuf::DmabufState,
-    _presentation_state: smithay::wayland::presentation::PresentationState,
+    /// What Smithay keeps of each protocol served.
+    pub protocols: crate::protocols::Protocols,
 
     pub space: Space<Window>,
+    /// The shell of the display at hand.
+    pub desk: Box<crate::displays::Desk>,
     pub displays: crate::displays::Displays,
     /// Connected monitors, how each is set up and the arrangements remembered.
     pub outputs: crate::outputs::Outputs,
@@ -131,25 +119,18 @@ pub struct Subline {
     pub indicator: Indicator,
     /// Opened where the backend may have motors, so headless tests stay still.
     pub haptics: crate::haptics::Haptics,
-    pub shell: Shell,
-    pub camera: Camera,
     pub shell_touch: Option<crate::overview::ShellTouch>,
+    /// Where on the strip a pull from the top began.
+    pub top_zone: Option<crate::shell::TopZone>,
     pub shell_pointer: bool,
-    pub overview: crate::overview::Overview,
-    pub tiles: crate::tiles::Tiles,
-    pub highlight: crate::focus::Highlight,
     pub accent: crate::accent::Accent,
-    pub dock: crate::dock::Dock,
-    pub strip: crate::strip::Strip,
     /// What the shell shows of the system.
     pub providers: crate::providers::Providers,
     pub paint: crate::text::Paint,
     pub home: crate::home::Home,
-    pub empty: crate::empty::Empty,
-    pub wallpaper: crate::wallpaper::Wallpaper,
     pub perf: crate::perf::Perf,
     pub icons: crate::icons::Icons,
-    pub text_inputs: crate::text_input::TextInputs,
+    pub text_inputs: crate::protocols::text_input::TextInputs,
     pub osk: crate::osk::Osk,
     pub field: Option<crate::field::Field>,
     pub greeter: Option<crate::greeter::Greeter>,
@@ -171,24 +152,9 @@ pub struct Subline {
     /// A screenshot for the frame of a display to take.
     pub screenshot_request: Option<(smithay::output::Output, std::path::PathBuf)>,
     pub edge: Option<(subline_gesture::Edge, f64)>,
-    pub motion: (Motion, Motion),
     /// Every animation in a frame is read at this one time.
     pub frame: Instant,
     pub frames: crate::frame::Frames,
-    /// Where the view last rested: along the row, the row, the workspace, and the mode then.
-    pub settled: Option<(i32, usize, usize, crate::ribbon::Mode)>,
-    /// Each window's cell (or column) as laid out in the space, what the overview spreads apart.
-    pub cells: Vec<(Window, Rectangle<i32, Logical>)>,
-    /// In grid mode, every cell as laid out in the space, empty or not.
-    pub grid_cells: Vec<Rectangle<i32, Logical>>,
-
-    pub compositor_state: CompositorState,
-    pub xdg_shell_state: XdgShellState,
-    pub shm_state: ShmState,
-    pub _output_manager_state: OutputManagerState,
-    pub seat_state: SeatState<Self>,
-    pub data_device_state: DataDeviceState,
-    pub activation_state: smithay::wayland::xdg_activation::XdgActivationState,
     pub seat: Seat<Self>,
 }
 
@@ -196,24 +162,8 @@ impl Subline {
     pub fn new(event_loop: &mut EventLoop<'static, State>, display: Display<Self>) -> Self {
         let dh = display.handle();
 
-        let compositor_state = CompositorState::new::<Self>(&dh);
-        let xdg_shell_state = XdgShellState::new::<Self>(&dh);
-        let shm_state = ShmState::new::<Self>(&dh, vec![]);
-        let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
-        let data_device_state = DataDeviceState::new::<Self>(&dh);
-        smithay::wayland::idle_inhibit::IdleInhibitManagerState::new::<Self>(&dh);
-        smithay::wayland::viewporter::ViewporterState::new::<Self>(&dh);
-        let activation_state = smithay::wayland::xdg_activation::XdgActivationState::new::<Self>(&dh);
-        let presentation_state = smithay::wayland::presentation::PresentationState::new::<Self>(&dh, <smithay::utils::Monotonic as smithay::utils::ClockSource>::ID as u32);
-        Self::output_management_init(&dh);
-        smithay::wayland::fractional_scale::FractionalScaleManagerState::new::<Self>(&dh);
-        dh.create_global::<Self, smithay::reexports::wayland_protocols::wp::text_input::zv3::server::zwp_text_input_manager_v3::ZwpTextInputManagerV3, _>(
-            1,
-            crate::text_input::TextInputGlobal,
-        );
-
-        let mut seat_state = SeatState::new();
-        let mut seat = seat_state.new_wl_seat(&dh, "seat0");
+        let mut protocols = crate::protocols::Protocols::new(&dh);
+        let mut seat = protocols.seat.new_wl_seat(&dh, "seat0");
         // Right Alt is 한/영, as on Korean keyboards.
         let xkb = smithay::input::keyboard::XkbConfig { options: Some("korean:ralt_hangul".into()), ..Default::default() };
         // Key repeat after 500 ms at 30 per second, GNOME's defaults; quick OSK taps on arrows
@@ -232,9 +182,9 @@ impl Subline {
             loop_handle: event_loop.handle(),
             vt_request: None,
             caps: Default::default(),
-            dmabuf_state: smithay::wayland::dmabuf::DmabufState::new(),
-            _presentation_state: presentation_state,
+            protocols,
             space: Space::default(),
+            desk: Default::default(),
             displays: Default::default(),
             outputs: crate::outputs::Outputs::load(),
             dialogs: Vec::new(),
@@ -252,21 +202,13 @@ impl Subline {
             action_swipe: None,
             indicator: Indicator::default(),
             haptics: Default::default(),
-            shell: Shell::default(),
-            camera: Camera::default(),
             shell_touch: None,
+            top_zone: None,
             shell_pointer: false,
-            overview: Default::default(),
-            tiles: Default::default(),
-            highlight: Default::default(),
             accent: Default::default(),
-            dock: Default::default(),
-            strip: Default::default(),
             providers: Default::default(),
             paint: Default::default(),
             home: Default::default(),
-            empty: Default::default(),
-            wallpaper: Default::default(),
             perf: Default::default(),
             icons: Default::default(),
             text_inputs: Default::default(),
@@ -286,19 +228,8 @@ impl Subline {
             cc: Default::default(),
             screenshot_request: None,
             edge: None,
-            motion: (Motion::Still, Motion::Still),
             frame: Instant::now(),
             frames: Default::default(),
-            settled: None,
-            cells: Vec::new(),
-            grid_cells: Vec::new(),
-            compositor_state,
-            xdg_shell_state,
-            shm_state,
-            _output_manager_state: output_manager_state,
-            seat_state,
-            data_device_state,
-            activation_state,
             seat,
         };
         let handle = state.loop_handle.clone();
@@ -319,7 +250,7 @@ impl Subline {
             .insert_source(listening_socket, |stream, _, state| {
                 state
                     .display_handle
-                    .insert_client(stream, Arc::new(ClientState::default()))
+                    .insert_client(stream, Arc::new(crate::protocols::ClientState::default()))
                     .unwrap();
             })
             .expect("wayland listening socket");
@@ -392,10 +323,10 @@ impl Subline {
 
     /// The display at hand's own motion.
     pub fn desk_animating(&self) -> bool {
-        self.motion.0.is_moving()
-            || self.motion.1.is_moving()
-            || self.camera.is_moving()
-            || self.shell.panel.is_moving()
+        self.desk.motion.0.is_moving()
+            || self.desk.motion.1.is_moving()
+            || self.desk.camera.is_moving()
+            || self.desk.shell.panel.is_moving()
             || self.empty_animating()
             || self.overview_animating()
             || self.dock_animating()
@@ -451,22 +382,22 @@ impl Subline {
             self.verify_invariants();
             return;
         }
-        let current = self.current_index();
+        let current = self.current_output().cloned();
         // Windows tell their scale apart only while there are several displays, and once after.
         let several = self.displays.list.len() > 1;
         let rescale = std::mem::replace(&mut self.displays.several, several) || several;
         let mut mapped: Vec<Window> = Vec::new();
         let mut focus = None;
         let mut moved = Vec::new();
-        for i in 0..self.displays.list.len() {
-            let here = Some(i) == current;
-            let (laid, active, went) = self.with_screen(i, |s| s.layout_here(here, rescale, true)).unwrap_or_default();
+        for output in self.displays.outputs() {
+            let here = current.as_ref() == Some(&output);
+            let (laid, active, went) = self.with_display(&output, |s| s.layout_here(here, rescale, true)).flatten().unwrap_or_default();
             mapped.extend(laid);
             if here {
                 focus = active;
             }
             if went {
-                moved.push(self.displays.list[i].output.clone());
+                moved.push(output);
             }
         }
         let stale: Vec<_> = self.space.elements().filter(|e| !mapped.contains(e)).cloned().collect();
@@ -487,9 +418,7 @@ impl Subline {
         }
         self.session_changed();
         for output in moved {
-            if let Some(i) = self.displays.list.iter().position(|s| s.output == output) {
-                self.with_screen(i, |s| s.home_gives_way());
-            }
+            self.with_display(&output, |s| s.home_gives_way());
         }
     }
 
@@ -497,10 +426,10 @@ impl Subline {
     /// told and what is told about them (sizes, focus, scale, IPC, the session) follow the
     /// model in `relayout`; a model changed without one gets one here.
     pub fn reposition(&mut self) {
-        let current = self.current_index();
-        for i in 0..self.displays.list.len() {
-            let here = Some(i) == current;
-            if self.with_screen(i, |s| s.layout_here(here, false, false)).is_none() {
+        let current = self.current_output().cloned();
+        for output in self.displays.outputs() {
+            let here = current.as_ref() == Some(&output);
+            if let Some(None) = self.with_display(&output, |s| s.layout_here(here, false, false)) {
                 self.relayout();
                 return;
             }
@@ -533,22 +462,22 @@ impl Subline {
         let (along, row) = self.layout().rest(view.size.w);
         let mode = self.layout().mode();
         let mut moved = false;
-        if !commit && self.settled != Some((along, row, ws, mode)) {
+        if !commit && self.desk.settled != Some((along, row, ws, mode)) {
             return None;
         }
-        if let Some((old_along, old_row, old_ws, old_mode)) = self.settled.replace((along, row, ws, mode))
+        if let Some((old_along, old_row, old_ws, old_mode)) = self.desk.settled.replace((along, row, ws, mode))
             && old_mode == mode
         {
             moved = old_ws != ws;
             let omega = self.recognizer.config.spring_omega;
             // Another ribbon's scroll is not a horizontal move; a grid's rows share theirs.
             if old_row == row || self.layout().grid().is_some() {
-                self.motion.0.shift((along - old_along) as f64, now, omega);
+                self.desk.motion.0.shift((along - old_along) as f64, now, omega);
             }
-            self.motion.1.shift((row as f64 - old_row as f64) * view.size.h as f64, now, omega);
+            self.desk.motion.1.shift((row as f64 - old_row as f64) * view.size.h as f64, now, omega);
         }
         self.dock_fade_tick(now);
-        let mut offset = Point::from((self.motion.0.value(now).round() as i32, self.motion.1.value(now).round() as i32));
+        let mut offset = Point::from((self.desk.motion.0.value(now).round() as i32, self.desk.motion.1.value(now).round() as i32));
         if self.on_osk_display()
             && let (Some(focus), Some((_, Some(cursor)))) = (self.text_inputs.focus().cloned(), self.text_inputs.active())
             && let Some((window, p)) = placements.iter().find(|(w, _)| w.toplevel().unwrap().wl_surface() == &focus)
@@ -568,8 +497,8 @@ impl Subline {
         }
 
         let dialogs = self.dialog_placements(&placements, view, offset);
-        self.cells = placements.iter().map(|(w, p)| (w.clone(), place(p.cell, view.loc + slid(p, offset)))).collect();
-        self.grid_cells = match self.layout().grid() {
+        self.desk.cells = placements.iter().map(|(w, p)| (w.clone(), place(p.cell, view.loc + slid(p, offset)))).collect();
+        self.desk.grid_cells = match self.layout().grid() {
             Some((rows, columns)) => {
                 let (ar, ac) = self.layout().cell_of(ws);
                 let area = insets.area(view.size.w, view.size.h);
@@ -627,7 +556,7 @@ impl Subline {
         let visible = placements.iter().filter(|(_, p)| overlap(&crate::bsp::Rect { x: p.x, y: p.y, w: p.width, h: p.height }, &screen)).count();
         self.highlight_update(visible);
 
-        let emptied = self.shell.view == subline_ipc::View::Ribbon && self.layout().active_is_empty() && self.drag.is_none() && !self.lifting();
+        let emptied = self.desk.shell.view == subline_ipc::View::Ribbon && self.layout().active_is_empty() && self.drag.is_none() && !self.lifting();
         let mapped = placements.into_iter().map(|(w, _)| w).chain(dialogs.into_iter().map(|(d, _)| d)).collect();
         Some((mapped, active, self.layout().kept() && (moved || emptied)))
     }
@@ -641,16 +570,6 @@ pub fn window_id(window: &Window) -> u64 {
         .user_data()
         .get_or_insert_threadsafe(|| WindowId(NEXT.fetch_add(1, Ordering::Relaxed)))
         .0
-}
-
-#[derive(Default)]
-pub struct ClientState {
-    pub compositor_state: CompositorClientState,
-}
-
-impl ClientData for ClientState {
-    fn initialized(&self, _client_id: ClientId) {}
-    fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
 }
 
 fn place(rect: crate::bsp::Rect, at: Point<i32, Logical>) -> Rectangle<i32, Logical> {

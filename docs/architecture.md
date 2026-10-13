@@ -42,7 +42,7 @@ graph TB
   end
   subgraph 모델
     ribbon["ribbon.rs·bsp.rs<br/>배치 모델(순수)"]
-    displays[displays.rs<br/>디스플레이·격자 정리·Desk 바꿔 끼우기]
+    displays[displays.rs<br/>디스플레이·Desk·격자 정리·바꿔 끼우기]
     grids[grids.rs<br/>번호마다 격자: Layout·속한 곳·원래 곳]
     outputs[outputs.rs<br/>머리·목표·displays.toml]
     transform[transform.rs<br/>회전·뒤집기 이름 바꾸기]
@@ -73,9 +73,12 @@ graph TB
     theme[theme.rs<br/>색·글꼴·반지름·시간·고무줄]
     time[time.rs<br/>시계·날짜]
   end
+  subgraph 프로토콜
+    protocols["protocols/<br/>mod: 전역 만들기·Protocols<br/>compositor·xdg_shell·seat·dmabuf·activation<br/>fractional_scale·idle_inhibit·text_input"]
+    om[protocols/output_management.rs]
+  end
   subgraph 바깥
     ipcrs[ipc.rs·msg.rs]
-    om[output_management.rs]
     providers["providers/<br/>영역마다 스냅숏, 보는 쪽 수로 주기<br/>control·sampler·media 스레드"]
     picture[picture.rs<br/>그림 읽기·줄이기]
     accent[accent.rs<br/>강조색 → gsettings]
@@ -99,6 +102,8 @@ graph TB
   home & overview & dock & strip & notify & cc & osk & tiles & empty -.-> theme
   ipcrs --> action & outputs
   om --> outputs
+  protocols -->|새 창·커밋| state
+  protocols -.->|text_input| osk
   providers --> cc & strip & panel
   notify -.-> picture
   providers -.-> picture
@@ -109,11 +114,16 @@ graph TB
 ```mermaid
 classDiagram
   class Subline {
+    desk : Box~Desk~ — 지금 디스플레이의 셸
     grids : Grids
-    camera, overview, tiles, dock, strip, empty ... : 지금 디스플레이의 셸
     home, osk, notes, cc, icons, paint ... : 전역 셸
-    recognizer, drag, edge, shell_touch ... : 입력
+    recognizer, drag, edge, shell_touch, top_zone ... : 전역 입력
+    protocols : Protocols
     settings, session, outputs
+  }
+  class Protocols {
+    compositor, xdg_shell, shm, seat, data_device
+    activation, dmabuf, output_management ...
   }
   class Grids {
     slots : Vec~GridSlot~ — 번호마다
@@ -130,14 +140,17 @@ classDiagram
     mirrors : Vec~Mirror~
   }
   class Display {
-    output
+    output — 디스플레이는 이것으로 찾는다
     grid : 보이는 격자 번호
     desk : Option~Box~Desk~~ — 지금 디스플레이만 None
   }
   class Desk {
-    지금이 아닌 디스플레이의 셸 상태
-    — Subline 필드 17개를 같은 이름으로 한 벌 더
+    shell : Shell — 보기·whole·독·패널
+    camera, overview, motion, settled, cells, grid_cells
+    highlight, tiles, dock, strip, empty, wallpaper, home_baked
   }
+  Subline --> Desk : 지금
+  Subline --> Protocols
   Subline --> Grids
   Grids --> GridSlot
   Subline --> Displays
@@ -146,21 +159,22 @@ classDiagram
   Display ..> GridSlot : 번호로
 ```
 
-- **지금 디스플레이**: 다룰 디스플레이의 셸 상태는 `Subline`의 필드에 직접 있고, 나머지 디스플레이의 것은 `Display.desk`에 넣어 둔다. `with_screen(i, f)`가 둘을 바꿔 끼우고(`swap_desk`) 일을 마친 뒤 되돌린다. 셸 코드가 디스플레이 하나만 아는 모양으로 남는 대신, 같은 필드 목록이 네 곳(구조체, 초기화, `Desk::new`, `swap_desk`)에 있어 손으로 맞춰야 한다.
+- **지금 디스플레이**: 디스플레이 하나의 셸 상태는 모두 `Desk` 한 구조체다(3단계, 2026-10-13). 다룰 디스플레이의 것은 `Subline.desk`에 있고, 나머지 디스플레이는 제 것을 `Display.desk`에 갖는다. 셸 코드는 `self.desk.camera`, `self.desk.shell.view`처럼 지금 디스플레이의 것을 읽는다. `with_display(출력, f)`(또는 아직 번호로 세는 코드를 위한 다리 `with_screen(i, f)`)가 상자 둘을 `mem::swap` 하나로 바꿔 끼우고(`swap_desk`) 일을 마친 뒤 되돌린다. 디스플레이는 출력으로 찾는다(`Displays::index`·`get`, 차례로 돌 때는 `outputs()`). 그리기(`output_elements`), 배치(`relayout`·`reposition`), 셸 시계(`desks_tick`·`on_each_display`)는 출력을 돌며 `with_display`를 부르므로 도는 사이 디스플레이가 빠져도 다음 것과 헷갈리지 않는다. 화면을 하나씩 구조체로 바꾸면(5단계) 바꿔 끼우기 없이 `Desk`를 인자로 넘긴다.
+- **프로토콜**: Smithay의 핸들러는 `protocols/`에 프로토콜마다 파일 하나다. `Protocols::new`가 시작할 때 전역을 모두 만들고(dmabuf 전역만 가져올 수 있는 백엔드, 곧 udev가 만든다) Smithay가 두는 상태를 `Subline.protocols`에 둔다. 핸들러의 `*_state()`는 그 필드를 돌려준다. 시트(`Subline.seat`)와 text-input의 모델(`Subline.text_inputs`)은 셸과 입력이 늘 쓰므로 바깥에 있다. layer-shell, session-lock, screencopy는 여기에 파일을 더한다(6단계).
 - **격자**: 모든 격자는 `Grids`에 번호마다 있고 꺼내지 않는다(3단계, 2026-10-13). 디스플레이는 보이는 격자의 번호(`Display.grid`)만 적어 두고, 셸 코드는 `self.layout()`·`self.layout_mut()`로 지금 디스플레이가 보이는 격자의 배치 모델(`Layout`, 지금은 `Ribbon<Window>`의 별명)을 쓴다. 번호를 아는 코드는 `self.grids.get(g)`·`get_mut(g)`. 격자가 없는 번호(`home`이 없는 자리)도 빈 `Layout`을 갖고 있어서, 격자를 정리하는 동안 디스플레이가 잠깐 그 번호에 서 있을 수 있다(`grids_settle`이 먼저 모두 비켜 세운다). 창 찾기(`window_for_surface`, `grid_of_window`)는 색인 없이 저장소를 훑는다 \[잠정\]: 디버그 빌드에서 창 1~40개에 한 번 0.5~1.7 µs라 커밋마다 한 번이면 색인과 그것을 맞출 규칙이 값을 못 한다.
 
 ### 드러나지 않은 규칙
 
-코드 어디에도 적혀 있지 않지만 깨지면 안 되는 것들이다. 리팩터링에서 타입으로 옮기는 것이 목표다. 그때까지 1~5는 디버그 빌드에서 `verify_invariants()`(`invariants.rs`)가 `relayout`, `grids_settle`, `add_screen`, `remove_screen`, `session_start`가 끝날 때마다 확인하고, 깨지면 깨진 규칙을 모두 적고 패닉한다. 릴리스 빌드에서는 아무것도 하지 않는다. 함께 확인하는 것: 각 격자의 모델(`Ribbon::check`: 방식마다 워크스페이스 수, 동적 방식의 맨 아래 빈 워크스페이스, 칸과 `tiles`의 짝, 분할 비율과 타일이 칸을 겹침 없이 채우는지), 디스플레이마다 있는 번호의 자기 격자를 보이는지, 창마다 한 격자에만 있고 대화상자와 겹치지 않는지, 격자가 없는 번호에 창이 없는지, 공간에 놓인 창이 모두 어느 격자에 있는지, 창이 있는 격자마다 꽂힌 디스플레이가 있는지, 미러의 원본이 자리를 가진 디스플레이인지, 디스플레이마다 기억한 격자가 하나인지. 6~8은 입력과 보기 상태라 맞는 값을 따로 알 길이 없어 확인하지 않는다. (3단계 전에는 꺼낸 격자의 자리가 비었는지도 확인했다. 꺼내기가 없어져 그 규칙도 없다.)
+코드 어디에도 적혀 있지 않지만 깨지면 안 되는 것들이다. 리팩터링에서 타입으로 옮기는 것이 목표다. 그때까지 1~5는 디버그 빌드에서 `verify_invariants()`(`invariants.rs`)가 `relayout`, `grids_settle`, `add_screen`, `remove_screen`, `session_start`가 끝날 때마다 확인하고, 깨지면 깨진 규칙을 모두 적고 패닉한다. 릴리스 빌드에서는 아무것도 하지 않는다. 함께 확인하는 것: 각 격자의 모델(`Ribbon::check`: 방식마다 워크스페이스 수, 동적 방식의 맨 아래 빈 워크스페이스, 칸과 `tiles`의 짝, 분할 비율과 타일이 칸을 겹침 없이 채우는지), 디스플레이마다 있는 번호의 자기 격자를 보이는지, 창마다 한 격자에만 있고 대화상자와 겹치지 않는지, 격자가 없는 번호에 창이 없는지, 공간에 놓인 창이 모두 어느 격자에 있는지, 창이 있는 격자마다 꽂힌 디스플레이가 있는지, 미러의 원본이 자리를 가진 디스플레이인지, 디스플레이마다 기억한 격자가 하나인지. 6은 맞는 값을 따로 알 길이 없어 확인하지 않는다. 7~8은 타입(`Desk`의 필드)이 지킨다. (3단계 전에는 꺼낸 격자의 자리가 비었는지도 확인했다. 꺼내기가 없어져 그 규칙도 없다.)
 
-1. 디스플레이가 있으면 `desk == None`인 `Screen`은 정확히 하나다.
+1. 디스플레이가 있으면 `desk == None`인 `Display`는 정확히 하나이고, 그 셸이 `Subline.desk`다.
 2. `with_screen` 밖에서는 지금 디스플레이가 키보드 디스플레이다. 새 창은 `self.layout_mut()`, 곧 지금 디스플레이가 보이는 격자로 간다.
 3. 두 디스플레이가 한 격자를 보이지 않는다(`grids_settle`이 먼저 모두 비켜 세운다).
 4. 모든 격자가 같은 방식(`workspaces.mode`)이라 세션 코드는 지금 격자의 `self.layout().kept()`·`grid()`를 모든 격자의 것으로 쓴다.
 5. 격자 방식에서 `Workspace.columns`는 `tiles`에서 나온다. `tiles`를 바꾸면 `sync()`를 불러야 한다.
-6. `Ribbon.cell`, `Subline.cells`·`grid_cells`·`settled`는 같은 디스플레이를 다시 배치한 뒤에만 맞다. 오버뷰와 타일 코드가 이것을 읽는다.
-7. 입력 상태 가운데 `tiles.touch`는 디스플레이마다, `drag`·`edge`·`shell_touch`·`shell.top_zone`은 전역이다. 입력이 먼저 `focus_display`를 부르기 때문에 맞는다.
-8. `Shell`, `Home`은 일부 필드만 디스플레이마다다. GTK 앱에 알린 강조색은 전역 `Accent`다(1단계 전에는 `Highlight` 안에 있어 바꿔 끼운 뒤 되돌렸다).
+6. `Ribbon.cell`, `Desk.cells`·`grid_cells`·`settled`는 같은 디스플레이를 다시 배치한 뒤에만 맞다. 오버뷰와 타일 코드가 이것을 읽는다.
+7. 디스플레이마다인 상태는 `Desk`의 필드뿐이고 나머지는 모두 전역이다. 타입이 곧 목록이라 `Desk`의 정의를 보면 확인된다. 입력 상태 가운데 디스플레이마다인 것은 `Desk` 안의 손가락(`tiles`·`dock`의 터치, `shell.panel`의 손가락과 밀기)이고, 인식기, `drag`·`edge`·`zoom_swipe`·`action_swipe`·`shell_touch`·`shell_pointer`·`top_zone`(3단계에서 `Shell` 밖으로 뺐다), 홈의 스크롤은 전역이다. 전역 입력이 맞는 것은 입력이 먼저 `focus_display`를 불러 손가락이 닿은 디스플레이를 지금 디스플레이로 만들기 때문이다.
+8. `Shell`(보기, `whole`, 독, 패널)은 통째로 디스플레이마다(`Desk.shell`)이고 `Home`은 통째로 전역이다(디스플레이 크기로 구운 텍스처만 `Desk.home_baked`). GTK 앱에 알린 강조색은 전역 `Accent`, 포커스 선은 디스플레이마다 `Desk.highlight`다.
 9. 모델(격자, 창 크기, 포커스, 보기)을 바꾸는 코드는 `relayout`을 부른다. 움직임만 바뀔 때는 `reposition`이 창 자리만 옮기고, 디스플레이의 쉬는 자리(`settled`)가 `relayout`이 남긴 것과 다르면 `relayout`으로 넘어간다.
 10. 창이 놓이는 곳은 `work_area()`, 곧 지금 디스플레이의 보기에서 `insets()`(네 변)를 뺀 사각형이다. 지금은 위쪽만 스트립 높이이고 나머지는 0이다. `Ribbon::arrange`는 이 사각형을 받지만, 스크롤 끝(`rest`, `extent`)과 제스처는 아직 보기 너비를 쓴다. 옆 여백이 생기면 그쪽도 고친다.
 
@@ -241,7 +255,7 @@ graph TB
 | 화면 하나(모니터, 패널) | **Display** (`displays.rs`) | screen/display/output/head/desk (타입과 파일은 3단계에서 `Display`·`Displays`·`displays.rs`로) |
 | 백엔드가 아는 커넥터 설명 | **Head** | (그대로) |
 | Smithay의 출력 | `Output` (smithay 타입에만) | |
-| 디스플레이 하나의 셸 상태 | **Desk** | `Desk`와 `Subline`의 흩어진 필드 |
+| 디스플레이 하나의 셸 상태 | **Desk** (`Subline.desk`, `Display.desk`) | (3단계에서 한 구조체로) |
 | 번호 붙은 격자(1~9) | **Grid** (`grids.rs`의 `Grids`) | `Ribbon::grid()`, 함수 이름의 `screen` (`grid_of_screen` 등) |
 | 격자 안의 배치 모델 | **Layout** (지금은 `Ribbon<Window>`의 별명) | ribbon(타입이자 `View::Ribbon`) |
 | 격자 방식의 칸 / 리본 방식의 워크스페이스 | **Cell** / **Workspace** | 서로 섞임 |
@@ -313,7 +327,7 @@ graph TB
 | 0 결함 | 프레임 콜백과 시계를 출력마다(빈 프레임은 vblank 추정 타이머, 그 출력의 창에만). 매 프레임에는 위치만 계산하고 configure·IPC·세션은 모델이 바뀔 때만. 설정·디스플레이 감시를 정규 경로+mtime으로(하나의 도우미). IPC 이벤트를 막히지 않게(구독자마다 큐, 넘치면 끊기). 스트립의 sysfs 읽기를 그리기 밖으로. `mm()`을 실제 크기로(EDID, 터치 없는 디스플레이 포함), 내장 디스플레이 배율도 밀도로. 알림·control center 보기 상태를 디스플레이마다. power 새로 읽기 겹침, `screenshot` 동작과 동작 표 하나로. 설정 키 문자열이 표에 있는지 시험. **한 것**(2026-10-13): 프레임 콜백과 시계를 출력마다(`frame.rs`, 빈 프레임은 주사 한 번 뒤), 움직이는 프레임엔 `reposition`만, 커밋마다 창 찾기 한 번, 감시 도우미(`subline_config::file`: XDG 경로, `write_atomic`, `Watch`), IPC 연결마다 큐(64줄 넘게 밀리면 끊기), 스트립의 `Status`를 5초 타이머로, `mm()`·인식기를 디스플레이의 실제 크기로(`displays::size_mm`, 틀린 패널은 `SIZE_QUIRKS`), 내장 패널 배율을 밀도로(`Settings::is_set`, `displays::panel_scale`), `NotesView`·`CcView`를 `shell::Panel`에(디스플레이마다), 설정 키 시험(config의 `every_key_the_code_reads_is_a_knob`) | 중간 (mm·배율·프레임 박자는 기기에서 느낌을 본다) |
 | 1 안전망과 정리 | `verify_invariants()`(디버그만)와 격자·핫플러그·배치 연산을 섞는 시험 **(했음: `invariants.rs`, `Ribbon::check`·`Node::check`를 도는 무작위 연산 단위 시험, IPC로 창·격자·디스플레이를 무작위로 바꾸는 `tests/random.rs`)**. headless도 늘 그리기 **(했음: 다시 그리기를 부르거나 움직이는 동안 pixman으로)**. `theme.rs`(색, 글꼴, 시간 상수). ~~경로·원자적 쓰기·감시를 config로~~(0단계에서 함). `work_area`(네 변 여백)로 `STRIP_H` 직접 사용을 바꾸고 `Ribbon::arrange`가 사각형을 받게. 작은 중복(`heads_info`, 변환 함수, `parent_of`, `session::Width`) **정리는 했다**: `theme.rs`(색은 값마다 이름 하나, 글꼴, 반지름, 길게 누르기, 고무줄 한계; 0..1 정착 문턱은 `motion::SETTLED`), 제자리로 옮긴 도우미(`time.rs`, `bake.rs`, `draw.rs`, `accent.rs`, `transform.rs`, `icons::app_color`, 스크린샷·설정 앱 열기, 입력 장치, 배율), `insets()`·`work_area()`로 `STRIP_H` 직접 사용을 바꾸고 `Ribbon::arrange`가 사각형을 받게, 작은 중복(`heads_info`, 변환 함수, `parent_of`, `session::Width`, 홈이 리본에 비키기, 격자 만들기, 디스플레이의 격자 기억, `data_dirs`, 부모가 죽으면 같이 끝나기) | 낮음 |
 | 2 패널과 데이터 | `panel.rs`(그릇)와 `PanelPage`(터치·포인터·휠·키, 자기 보기 상태). notify를 server·model·view로. 데이터 제공 층(시스템 스레드를 제어와 모니터로, 보는 쪽 수로 주기)과 시스템 정보 순수 크레이트(설정 앱도 씀). 그림 읽기를 notify 밖으로. 이 단계 뒤에 **탭 패널** 기능을 얹는다. **한 것(패널 쪽)**(2026-10-13): 패널 그릇을 `strip.rs`·`shell.rs`에서 `panel.rs`로(그리기 순서에 제 자리, z 순서는 그대로), `PanelPage`는 `PageId` enum 나누기(`PageInput`: 손가락·휠·키), 알림 패널을 탭 하나의 탭 그릇으로(`Panel.tab` 디스플레이마다, 머리/내용 나누기와 머리의 옆 밀기), 열린 패널 위의 휠(알림 목록 스크롤, IPC `pointer-axis` 시험 훅), `notify/`를 server·model·view·touch·image로, `control_center/`를 model·view·touch로 **데이터 쪽은 했다**(2026-10-13): 순수 크레이트 `subline-sysinfo`(CPU·코어 클록, 메모리, 디스크 속도와 statvfs, 네트워크 속도, hwmon·thermal 온도, 배터리, 밝기, amdgpu·devfreq·Intel GPU. 뿌리를 받아 가짜 나무로 시험, 설정 앱의 이 기기 페이지도 씀), `providers/`(영역마다 스냅숏, 사실마다 출처 하나: 배터리·밝기는 sysfs, Wi-Fi는 NM, 남은 시간은 UPower. 보는 쪽 수로 주기, 제어·샘플러·미디어 스레드, 모니터 기록 120개), MPRIS를 신호로(플레이어 여럿, 최근 재생, 위치 흘리기, 길이·그림, 명령), 그림 읽기를 `picture.rs`로. 숨은 모니터를 느리게 읽을지는 미결이다. **탭 패널도 얹었다**(2026-10-13): 알림 · 시스템 · 미디어 탭(`panel/monitor.rs`, `panel/media.rs`), 머리 누르기·옆으로 밀기·키, 탭마다 보는 쪽(`Consumer::Monitor`·`Media`), MPRIS 명령을 미디어 스레드 옆으로, IPC 시험 훅(`key`, 상태의 `panel_tab`·`monitor_watchers`·`media_player`) | 중간 |
-| 3 핵심 | `Grids`(꺼내기 없애기, `self.ribbon` 약 140곳)와 창 색인. `State { backend, sub }`로 나누기. `Display { output, desk }`를 출력으로 찾기(전역 조각은 먼저 빼고), 바꿔 끼우기는 다리로만. `protocols/`. **한 것(첫 부분)**(2026-10-13): `Grids`(`grids.rs`: 번호마다 `Layout`·지금 속한 디스플레이·원래 디스플레이 EDID, 디스플레이마다 마지막에 보이던 격자). 디스플레이는 번호만 적고(`Display.grid`, 디스플레이가 없을 때 `Displays.unplugged_grid`) 바꿔 끼우기는 격자를 옮기지 않는다. `self.ribbon` 자리는 `self.layout()`·`layout_mut()`. 창 색인은 만들지 않고 저장소를 훑는다 \[잠정\](재 보니 커밋마다 한 번 1~2 µs, 디버그). 이름: `Screen`→`Display`, `Screens`→`Displays`(`displays.rs`), `view()`→`viewport()`. 불변식에서 꺼낸 자리 규칙이 빠졌다. **한 것(상태 나누기)**(2026-10-13): `State { backend, sub }`(루프와 콜백은 `State`, `Subline`으로 deref, Wayland 디스패치는 `Subline`), 백엔드를 상태에서 꺼내던 `outputs.backend.take()`와 클로저에 잡힌 `Rc<RefCell<udev::Backend>>`가 없어졌다. 출력 켜기·끄기·모드와 시험용 꽂기·뽑기는 `impl State` | 중간~높음 |
+| 3 핵심 | `Grids`(꺼내기 없애기, `self.ribbon` 약 140곳)와 창 색인. `State { backend, sub }`로 나누기. `Display { output, desk }`를 출력으로 찾기(전역 조각은 먼저 빼고), 바꿔 끼우기는 다리로만. `protocols/`. **한 것(첫 부분)**(2026-10-13): `Grids`(`grids.rs`: 번호마다 `Layout`·지금 속한 디스플레이·원래 디스플레이 EDID, 디스플레이마다 마지막에 보이던 격자). 디스플레이는 번호만 적고(`Display.grid`, 디스플레이가 없을 때 `Displays.unplugged_grid`) 바꿔 끼우기는 격자를 옮기지 않는다. `self.ribbon` 자리는 `self.layout()`·`layout_mut()`. 창 색인은 만들지 않고 저장소를 훑는다 \[잠정\](재 보니 커밋마다 한 번 1~2 µs, 디버그). 이름: `Screen`→`Display`, `Screens`→`Displays`(`displays.rs`), `view()`→`viewport()`. 불변식에서 꺼낸 자리 규칙이 빠졌다. **한 것(상태 나누기)**(2026-10-13): `State { backend, sub }`(루프와 콜백은 `State`, `Subline`으로 deref, Wayland 디스패치는 `Subline`), 백엔드를 상태에서 꺼내던 `outputs.backend.take()`와 클로저에 잡힌 `Rc<RefCell<udev::Backend>>`가 없어졌다. 출력 켜기·끄기·모드와 시험용 꽂기·뽑기는 `impl State`. **한 것(Desk·출력·프로토콜)**(2026-10-13): 전역 조각을 먼저 뺐다(`shell.top_zone` → `Subline.top_zone`, 홈의 텍스처만 디스플레이마다로 남기고 `Home`은 전역). `Desk` 한 구조체(`Shell`과 필드 13개, 전에는 `Subline`·`Desk`·`Desk::new`·`swap_desk`에 17개씩)를 지금 디스플레이는 `Subline.desk`, 나머지는 `Display.desk`에 두고, `swap_desk`는 상자 둘의 `mem::swap` 하나. 디스플레이를 출력으로 찾기(`Displays::index`·`get`·`outputs`, `with_display`), 그리기·배치·셸 시계는 출력을 돈다. `with_screen(i, f)`는 번호로 세는 코드(격자 정리 등)를 위한 다리로 남았다. `protocols/`(프로토콜마다 파일, `Protocols::new`가 전역을 만들고 상태를 `Subline.protocols`에), wlr-output-management의 클라이언트 상태도 `Protocols`로. 바꿔 끼우는 것과 아닌 것은 그대로다 | 중간~높음 |
 | 4 프레임 파이프라인 | 출력마다 다시 그리기 상태를 공통 코드로, `Backend` enum, 캡처·후처리 단계, presentation 피드백. `BackendCaps`는 여기서 저절로 정리된다. **한 것**(2026-10-13): `backend.rs`(`enum Backend { Udev, Winit, Headless }`, `BackendCaps`, `make_output`), `frame.rs`의 `Redraw`(Idle·Queued·WaitingForVblank·WaitingForEstimatedVblank)와 `queue_redraw(출력)`, 단계(회전 캡처, 어느 출력이든 스크린샷)를 공통 코드에서 부르고 백엔드가 실행, wp_presentation 피드백(udev는 vblank 하드웨어 시각, headless·winit은 흉내), 계측 보고 한 길(`frame_rendered`), `udev.rs`를 `udev/{mod, connectors, render}`로, `tick_motion`·회전·스크린샷을 udev 밖으로, winit도 디스플레이 설정의 한 길로. 고친 결함: 덜 그리는 디스플레이의 글자 캐시가 주 디스플레이의 프레임마다 비워져 통째로 다시 그려지던 것(`Paint`가 출력마다 마지막 프레임을 기억), headless 그림이 버퍼 나이 0으로 매번 통째로 그려지던 것, 회전 캡처와 GPU 스크린샷이 키보드 디스플레이의 셸을 쓰던 것. 남은 것: 화면 셰이더 단계, screencopy, 다시 그리기를 "바뀌었거나 움직일 때만"으로 줄이기 | 중간~높음 |
 | 5 셸 키트와 화면 | `Scroller`·`Reveal`·`LongPress`·`TouchTrack`(손맛 값은 매개변수로 그대로), 차지·그리기 순서 표, 화면을 하나씩 구조체로, 화면별 레이아웃 캐시. 다 바뀌면 바꿔 끼우기를 지운다. `Painter`는 그 뒤에 필요하면 | 중간 |
 | 6 데스크톱 관문 | 포커스 중재와 포인터 다시 계산, 셸 프로필, layer-shell, 모달로 session-lock, screencopy, 작은 프로토콜들. input-method-v2는 따로(키 경로 하나로, 한글과 IM 배타, Smithay 포크). 패키징과 배포판 전제 빼기([desktop-nixos.md](proposals/desktop-nixos.md)). **한 것(패키징)**(2026-10-13): `/usr`·Debian 가정을 XDG·PATH·NSS로(세션 목록은 `$XDG_DATA_DIRS`의 `wayland-sessions`(`desktop::files_in`), 사용자는 `getpwent`, `pixmaps`, `$TZDIR`), 터미널은 `terminal` 동작과 `terminal.rs`(`$TERMINAL` → `xdg-terminal-exec` → 알려진 목록), 세션의 systemd·D-Bus 일은 `session_env.rs`(직접·uwsm이면 `uwsm finalize`·`--no-session-env`), `flake.nix`·`nix/package.nix`(subline·subline-settings만, Smithay `outputHashes`)·`nix/module.nix`(세션 엔트리, 포털, polkit 에이전트 유닛, greetd 로그인 화면, uwsm 엔트리), [설치 문서](install.md) | 중간 |

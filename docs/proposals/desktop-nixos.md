@@ -37,7 +37,7 @@ niri 세션과 같은 셸을 공유하므로 subline도 같은 것을 받쳐야 
 | screencopy / dmabuf export | 스크린샷, 화면 공유, DMS 벽지 블러 | 내부 `subline msg screenshot`은 있음(`screenshot.rs`). 포털 설정에 "아직 없다"고 적어 둔 상태(`tools/session/subline-portals.conf`) |
 | session-lock | 잠금 | `open-questions.md`에 미결. greetd 그리터는 자체 구현이라 잠금만 비어 있다 |
 | xdg-decoration | 모든 창이 CSD. GTK·Qt·Chromium은 제목줄을 스스로 그린다 | 타일링에서는 SSD 선호를 내려 줘야 틀이 사라진다 |
-| cursor-shape, idle-notify, data-control, presentation-time, relative-pointer, pointer-constraints 전역 | 커서 모양 불일치, 유휴 감지, 클립보드 관리자, 게임·원격 데스크톱 | 각각 작다. pointer-constraints는 핸들러만 있고 전역이 없다(`handlers.rs`) |
+| cursor-shape, idle-notify, data-control, presentation-time, relative-pointer, pointer-constraints 전역 | 커서 모양 불일치, 유휴 감지, 클립보드 관리자, 게임·원격 데스크톱 | 각각 작다. pointer-constraints는 핸들러만 있고 전역이 없다(`protocols/seat.rs`) |
 
 있는 것: xdg-shell, xdg-activation, fractional-scale, viewporter, idle-inhibit,
 wlr-output-management, linux-dmabuf(import), text-input-v3, XWayland(xwayland-satellite가

@@ -106,19 +106,21 @@ fn send_head(dh: &DisplayHandle, client: &Client, bound: &mut Bound, info: &Outp
     bound.heads.push((info.name.clone(), head, modes));
 }
 
-impl Subline {
-    pub fn output_management_init(dh: &DisplayHandle) {
-        dh.create_global::<Subline, ZwlrOutputManagerV1, _>(VERSION, ());
-    }
+pub fn init(dh: &DisplayHandle) {
+    dh.create_global::<Subline, ZwlrOutputManagerV1, _>(VERSION, ());
+}
 
+impl smithay::wayland::output::OutputHandler for Subline {}
+
+impl Subline {
     /// Tells clients what changed once the loop is idle, after any reply to an apply.
     pub fn output_management_changed(&mut self) {
-        if self.outputs.management.queued || self.outputs.management.clients.is_empty() {
+        if self.protocols.output_management.queued || self.protocols.output_management.clients.is_empty() {
             return;
         }
-        self.outputs.management.queued = true;
+        self.protocols.output_management.queued = true;
         self.loop_handle.insert_idle(|state| {
-            state.outputs.management.queued = false;
+            state.protocols.output_management.queued = false;
             state.output_management_notify();
         });
     }
@@ -126,7 +128,7 @@ impl Subline {
     fn output_management_notify(&mut self) {
         let new = self.heads_info();
         let dh = self.display_handle.clone();
-        let m = &mut self.outputs.management;
+        let m = &mut self.protocols.output_management;
         if new == m.current {
             return;
         }
@@ -169,7 +171,7 @@ impl GlobalDispatch<ZwlrOutputManagerV1, ()> for Subline {
     fn bind(state: &mut Self, dh: &DisplayHandle, client: &Client, resource: New<ZwlrOutputManagerV1>, _: &(), data_init: &mut DataInit<'_, Self>) {
         let manager = data_init.init(resource, ());
         state.output_management_notify();
-        let m = &mut state.outputs.management;
+        let m = &mut state.protocols.output_management;
         let mut bound = Bound { manager: manager.clone(), heads: Vec::new(), confs: HashMap::new() };
         let infos = m.current.clone();
         for info in &infos {
@@ -190,7 +192,7 @@ impl Dispatch<ZwlrOutputManagerV1, ()> for Subline {
         _: &DisplayHandle,
         data_init: &mut DataInit<'_, Self>,
     ) {
-        let m = &mut state.outputs.management;
+        let m = &mut state.protocols.output_management;
         match request {
             zwlr_output_manager_v1::Request::CreateConfiguration { id, serial } => {
                 let conf = data_init.init(id, ConfData { serial });
@@ -210,7 +212,7 @@ impl Dispatch<ZwlrOutputManagerV1, ()> for Subline {
     }
 
     fn destroyed(state: &mut Self, client: ClientId, _: &ZwlrOutputManagerV1, _: &()) {
-        state.outputs.management.clients.remove(&client);
+        state.protocols.output_management.clients.remove(&client);
     }
 }
 
@@ -218,7 +220,7 @@ impl Dispatch<ZwlrOutputHeadV1, String> for Subline {
     fn request(_: &mut Self, _: &Client, _: &ZwlrOutputHeadV1, _: zwlr_output_head_v1::Request, _: &String, _: &DisplayHandle, _: &mut DataInit<'_, Self>) {}
 
     fn destroyed(state: &mut Self, client: ClientId, resource: &ZwlrOutputHeadV1, _: &String) {
-        if let Some(bound) = state.outputs.management.clients.get_mut(&client) {
+        if let Some(bound) = state.protocols.output_management.clients.get_mut(&client) {
             bound.heads.retain(|(_, h, _)| h != resource);
         }
     }
@@ -238,7 +240,7 @@ impl Dispatch<ZwlrOutputConfigurationV1, ConfData> for Subline {
         _: &DisplayHandle,
         data_init: &mut DataInit<'_, Self>,
     ) {
-        let m = &mut state.outputs.management;
+        let m = &mut state.protocols.output_management;
         let outdated = data.serial != m.serial;
         let changes = m.clients.get_mut(&client.id()).and_then(|b| b.confs.get_mut(&conf.id()));
         match request {
@@ -287,7 +289,7 @@ impl Dispatch<ZwlrOutputConfigurationV1, ConfData> for Subline {
     }
 
     fn destroyed(state: &mut Self, client: ClientId, resource: &ZwlrOutputConfigurationV1, _: &ConfData) {
-        if let Some(bound) = state.outputs.management.clients.get_mut(&client) {
+        if let Some(bound) = state.protocols.output_management.clients.get_mut(&client) {
             bound.confs.remove(&resource.id());
         }
     }
@@ -321,7 +323,7 @@ impl Dispatch<ZwlrOutputConfigurationHeadV1, ConfHeadData> for Subline {
         _: &mut DataInit<'_, Self>,
     ) {
         let Some((name, conf)) = &data.0 else { return };
-        let Some(Some(list)) = state.outputs.management.clients.get_mut(&client.id()).and_then(|b| b.confs.get_mut(&conf.id())) else {
+        let Some(Some(list)) = state.protocols.output_management.clients.get_mut(&client.id()).and_then(|b| b.confs.get_mut(&conf.id())) else {
             return;
         };
         let Some(change) = list.iter_mut().find(|c| &c.name == name) else { return };

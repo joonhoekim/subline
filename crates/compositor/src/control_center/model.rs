@@ -139,11 +139,11 @@ impl Subline {
     }
 
     pub(super) fn cc_held(&mut self, at: Instant) {
-        let Some((hit, since)) = self.shell.panel.cc.hold else { return };
+        let Some((hit, since)) = self.desk.shell.panel.cc.hold else { return };
         if since != at {
             return;
         }
-        self.shell.panel.cc.hold = None;
+        self.desk.shell.panel.cc.hold = None;
         self.haptic("tick");
         match hit {
             Hit::Logout => self.loop_signal.stop(),
@@ -158,7 +158,7 @@ impl Subline {
     }
 
     pub(super) fn cc_slide(&mut self, index: usize, value: f64) {
-        self.shell.panel.cc.slider = Some((index, value));
+        self.desk.shell.panel.cc.slider = Some((index, value));
         match index {
             0 => self.providers.set_brightness(value),
             _ => {

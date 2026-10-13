@@ -231,12 +231,12 @@ impl Subline {
         if let TopZone::Center { x } = zone
             && self.strip_window_at(x).is_none()
         {
-            let open = !self.shell.panel.is_open(PanelKind::Notifications);
-            self.shell.panel.settle(PanelKind::Notifications, open, Instant::now(), self.recognizer.config.spring_omega);
+            let open = !self.desk.shell.panel.is_open(PanelKind::Notifications);
+            self.desk.shell.panel.settle(PanelKind::Notifications, open, Instant::now(), self.recognizer.config.spring_omega);
             self.request_redraw();
             return true;
         }
-        self.shell.top_zone = Some(zone);
+        self.top_zone = Some(zone);
         self.edge_outcome(subline_gesture::EdgeOutcome::Tap);
         true
     }
@@ -267,8 +267,8 @@ impl Subline {
     /// The circle goes home, the cells to the overview and the grid's number a step further out
     /// to the whole grid; clicking the one whose view is up leaves it.
     fn strip_open(&mut self, target: StripTarget) {
-        let overview = self.shell.view == View::Overview;
-        let whole = overview && self.shell.whole;
+        let overview = self.desk.shell.view == View::Overview;
+        let whole = overview && self.desk.shell.whole;
         match target {
             StripTarget::Home => self.shell_action(Action::Home),
             StripTarget::Grid if whole => self.set_view(View::Ribbon),
@@ -276,12 +276,12 @@ impl Subline {
             StripTarget::Grid | StripTarget::Cells if overview && !whole => self.set_view(View::Ribbon),
             StripTarget::Grid | StripTarget::Cells => self.set_view(View::Overview),
         }
-        tracing::debug!(?target, ?self.shell, "strip click");
+        tracing::debug!(?target, ?self.desk.shell, "strip click");
     }
 
     /// Home's grid is up on this display, not an empty cell's content standing in for it.
     pub fn home_up(&self) -> bool {
-        self.shell.view == View::Home && !self.empty_shown()
+        self.desk.shell.view == View::Home && !self.empty_shown()
     }
 
     /// Within half a gap.
@@ -344,7 +344,7 @@ impl Subline {
             let shape = self.paint.rounded(rect.size, radius, color, scale);
             elements.extend(shape.element(renderer, rect.loc, scale, 1.0).map(ShellElement::Memory));
         }
-        let out = if self.shell.panel.shown(PanelKind::Notifications) { self.shell.panel.reveal(self.frame).min(1.0) } else { 0.0 };
+        let out = if self.desk.shell.panel.shown(PanelKind::Notifications) { self.desk.shell.panel.reveal(self.frame).min(1.0) } else { 0.0 };
         if let Some((rect, n)) = layout.count.filter(|_| out < 1.0) {
             let alpha = (1.0 - out) as f32;
             let label = self.paint.label(&n.to_string(), FONT_SMALL, WHITE, scale);
@@ -375,7 +375,7 @@ impl Subline {
         let loc = Point::from((layout.status.loc.x, view.loc.y + (STRIP_H - label.size.h) / 2));
         elements.extend(label.element(renderer, loc, scale, 1.0).map(ShellElement::Memory));
         solids.push((Rectangle::new(view.loc, (view.size.w, STRIP_H).into()), STRIP_BG));
-        let strip = &mut self.strip;
+        let strip = &mut self.desk.strip;
         strip.solids.resize_with(solids.len(), || SolidColorBuffer::new((1, 1), [0.0; 4]));
         for ((rect, color), buffer) in solids.into_iter().zip(strip.solids.iter_mut()) {
             buffer.update(rect.size, color);

@@ -161,7 +161,7 @@ pub fn init(event_loop: &mut EventLoop<'static, State>, sub: &mut Subline, rotat
     // without its main_device event (smithay fork, docs/smithay-fork.md).
     let render_node = EGLDevice::device_for_display(renderer.egl_context().display())?.try_get_render_node()?.ok_or("no render node")?;
     let feedback = DmabufFeedbackBuilder::new(render_node.dev_id(), renderer.dmabuf_formats()).build()?;
-    sub.dmabuf_state.create_global_with_filter_and_default_feedback_and_version::<Subline, _>(&sub.display_handle, &feedback, |_| true, 5);
+    sub.protocols.dmabuf.create_global_with_filter_and_default_feedback_and_version::<Subline, _>(&sub.display_handle, &feedback, |_| true, 5);
 
     // The strip's clock turns over each minute.
     handle.insert_source(Timer::from_duration(Duration::from_secs(20)), |_, _, state| {

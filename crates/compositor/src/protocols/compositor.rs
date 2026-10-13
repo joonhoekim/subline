@@ -1,0 +1,98 @@
+//! wl_compositor, wl_shm and buffers: a commit redraws the display its window is on and brings
+//! a new window or popup its first configure.
+
+use smithay::{
+    backend::renderer::utils::on_commit_buffer_handler,
+    desktop::PopupKind,
+    reexports::wayland_server::{
+        Client,
+        backend::{ClientData, ClientId, DisconnectReason},
+        protocol::{wl_buffer, wl_surface::WlSurface},
+    },
+    wayland::{
+        buffer::BufferHandler,
+        compositor::{CompositorClientState, CompositorHandler, CompositorState, get_parent, is_sync_subsurface},
+        shm::{ShmHandler, ShmState},
+    },
+};
+
+use subline_ipc::Event;
+
+use crate::{
+    ipc::ipc_window,
+    state::{Subline, window_id},
+};
+
+#[derive(Default)]
+pub struct ClientState {
+    pub compositor_state: CompositorClientState,
+}
+
+impl ClientData for ClientState {
+    fn initialized(&self, _client_id: ClientId) {}
+    fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
+}
+
+impl CompositorHandler for Subline {
+    fn compositor_state(&mut self) -> &mut CompositorState {
+        &mut self.protocols.compositor
+    }
+
+    fn client_compositor_state<'a>(&self, client: &'a Client) -> &'a CompositorClientState {
+        &client.get_data::<ClientState>().unwrap().compositor_state
+    }
+
+    fn commit(&mut self, surface: &WlSurface) {
+        on_commit_buffer_handler::<Self>(surface);
+        let mut root = surface.clone();
+        while let Some(parent) = get_parent(&root) {
+            root = parent;
+        }
+        let found = self.window_for_surface(&root);
+        match found.as_ref().and_then(|w| self.display_showing(w)) {
+            Some(output) => self.queue_redraw(&output),
+            None => self.request_redraw(),
+        }
+        let mut window = None;
+        if !is_sync_subsurface(surface)
+            && let Some(w) = found
+        {
+            w.on_commit();
+            // Focus came with the window when it was added; a later window may have taken it
+            // since, which this does not undo.
+            if !w.geometry().is_empty() {
+                self.launch_window_drew(window_id(&w));
+            }
+            window = (root == *surface).then_some(w);
+        }
+
+        if let Some(window) = window {
+            let toplevel = window.toplevel().unwrap();
+            if !toplevel.is_initial_configure_sent() {
+                if toplevel.parent().is_some() && !self.dialogs.contains(&window) {
+                    self.dialog_parent_changed(&window);
+                }
+                self.session_window_ready(&window);
+                toplevel.send_configure();
+                self.emit(Event::WindowOpened { window: ipc_window(&window) });
+            }
+        }
+
+        self.popups.commit(surface);
+        if let Some(PopupKind::Xdg(popup)) = self.popups.find_popup(surface)
+            && !popup.is_initial_configure_sent()
+        {
+            popup.send_configure().expect("initial popup configure");
+        }
+    }
+}
+
+impl BufferHandler for Subline {
+    fn buffer_destroyed(&mut self, _buffer: &wl_buffer::WlBuffer) {}
+}
+
+impl ShmHandler for Subline {
+    fn shm_state(&self) -> &ShmState {
+        &self.protocols.shm
+    }
+}

@@ -65,52 +65,31 @@ pub struct Mirror {
     pub scale: f64,
 }
 
-/// A display's own shell: the zoom, its strip, dock and overview.
+/// A display's own shell: its view, zoom, strip, dock, overview, panel and their touches. The
+/// display at hand's is `Subline.desk`; each other display keeps its own. Everything else of the
+/// shell and of input is one for all displays.
+#[derive(Default)]
 pub struct Desk {
-    view: View,
-    whole: bool,
-    dock_shown: bool,
-    panel: crate::panel::Panel,
-    home: crate::bake::Textures<crate::home::BakeKey>,
-    camera: Camera,
-    overview: crate::overview::Overview,
-    motion: (Motion, Motion),
-    settled: Option<(i32, usize, usize, Mode)>,
-    cells: Vec<(Window, Rectangle<i32, Logical>)>,
-    grid_cells: Vec<Rectangle<i32, Logical>>,
-    highlight: crate::focus::Highlight,
-    tiles: crate::tiles::Tiles,
-    dock: crate::dock::Dock,
-    strip: crate::strip::Strip,
-    empty: crate::empty::Empty,
-    wallpaper: crate::wallpaper::Wallpaper,
+    pub shell: crate::shell::Shell,
+    /// Home drawn into a texture at this display's size.
+    pub home_baked: crate::bake::Textures<crate::home::BakeKey>,
+    pub camera: Camera,
+    pub overview: crate::overview::Overview,
+    pub motion: (Motion, Motion),
+    /// Where the view last rested: along the row, the row, the workspace, and the mode then.
+    pub settled: Option<(i32, usize, usize, Mode)>,
+    /// Each window's cell (or column) as laid out in the space, what the overview spreads apart.
+    pub cells: Vec<(Window, Rectangle<i32, Logical>)>,
+    /// In grid mode, every cell as laid out in the space, empty or not.
+    pub grid_cells: Vec<Rectangle<i32, Logical>>,
+    pub highlight: crate::focus::Highlight,
+    pub tiles: crate::tiles::Tiles,
+    pub dock: crate::dock::Dock,
+    pub strip: crate::strip::Strip,
+    pub empty: crate::empty::Empty,
+    pub wallpaper: crate::wallpaper::Wallpaper,
     /// Something of it was still moving when it was put away.
     animating: bool,
-}
-
-impl Desk {
-    fn new() -> Self {
-        Self {
-            view: View::Home,
-            whole: false,
-            dock_shown: false,
-            panel: Default::default(),
-            home: Default::default(),
-            camera: Camera::default(),
-            overview: Default::default(),
-            motion: (Motion::Still, Motion::Still),
-            settled: None,
-            cells: Vec::new(),
-            grid_cells: Vec::new(),
-            highlight: Default::default(),
-            tiles: Default::default(),
-            dock: Default::default(),
-            strip: Default::default(),
-            empty: Default::default(),
-            wallpaper: Default::default(),
-            animating: false,
-        }
-    }
 }
 
 /// What a monitor is known by when it comes back: its EDID.
@@ -136,6 +115,20 @@ pub struct Displays {
 }
 
 impl Displays {
+    /// Where display `output` is in the list, if it has a place of its own.
+    pub fn index(&self, output: &Output) -> Option<usize> {
+        self.list.iter().position(|s| &s.output == output)
+    }
+
+    pub fn get(&self, output: &Output) -> Option<&Display> {
+        self.list.iter().find(|s| &s.output == output)
+    }
+
+    /// Every display with a place of its own, for going through them while the state changes.
+    pub fn outputs(&self) -> Vec<Output> {
+        self.list.iter().map(|s| s.output.clone()).collect()
+    }
+
     pub fn mirror(&self, output: &Output) -> Option<&Mirror> {
         self.mirrors.iter().find(|m| &m.output == output)
     }
@@ -222,7 +215,7 @@ impl Subline {
 
     /// The display the keyboard is on, which banners and the volume come up on.
     pub fn keyboard_index(&self) -> Option<usize> {
-        self.displays.keyboard.as_ref().and_then(|k| self.displays.list.iter().position(|s| &s.output == k)).or(self.current_index())
+        self.displays.keyboard.as_ref().and_then(|k| self.displays.index(k)).or(self.current_index())
     }
 
     /// The shell at hand is the keyboard's display's.
@@ -277,7 +270,7 @@ impl Subline {
 
     /// The view of display `i`'s shell.
     pub fn view_of_screen(&self, i: usize) -> View {
-        self.displays.list[i].desk.as_ref().map_or(self.shell.view, |d| d.view)
+        self.displays.list[i].desk.as_ref().map_or(self.desk.shell.view, |d| d.shell.view)
     }
 
     /// Where the on-screen keyboard comes up: on the touch display whose grid holds what is
@@ -310,8 +303,7 @@ impl Subline {
 
     /// The display the keyboard was last called up on, which it also goes away on.
     fn osk_shown(&self) -> Option<usize> {
-        let at = self.displays.osk.as_ref()?;
-        self.displays.list.iter().position(|s| &s.output == at)
+        self.displays.index(self.displays.osk.as_ref()?)
     }
 
     pub fn osk_view(&self) -> Option<Rectangle<i32, Logical>> {
@@ -369,32 +361,23 @@ impl Subline {
         let back = self.current_index().map(|c| self.displays.list[c].output.clone());
         self.switch_to(i);
         let out = f(self);
-        if let Some(b) = back.and_then(|back| self.displays.list.iter().position(|s| s.output == back)) {
+        if let Some(b) = back.and_then(|back| self.displays.index(&back)) {
             self.switch_to(b);
         }
         out
     }
 
+    /// Runs `f` with display `output`'s shell at hand, then puts the one that was back; None
+    /// when it has no place of its own (gone, or a mirror).
+    pub fn with_display<T>(&mut self, output: &Output, f: impl FnOnce(&mut Self) -> T) -> Option<T> {
+        let i = self.displays.index(output)?;
+        Some(self.with_screen(i, f))
+    }
+
     /// Trades the shell at hand for `desk`'s.
-    fn swap_desk(&mut self, desk: &mut Desk) {
+    fn swap_desk(&mut self, desk: &mut Box<Desk>) {
         let animating = self.desk_animating();
-        std::mem::swap(&mut self.shell.view, &mut desk.view);
-        std::mem::swap(&mut self.shell.whole, &mut desk.whole);
-        std::mem::swap(&mut self.shell.dock, &mut desk.dock_shown);
-        std::mem::swap(&mut self.shell.panel, &mut desk.panel);
-        std::mem::swap(&mut self.home.baked, &mut desk.home);
-        std::mem::swap(&mut self.camera, &mut desk.camera);
-        std::mem::swap(&mut self.overview, &mut desk.overview);
-        std::mem::swap(&mut self.motion, &mut desk.motion);
-        std::mem::swap(&mut self.settled, &mut desk.settled);
-        std::mem::swap(&mut self.cells, &mut desk.cells);
-        std::mem::swap(&mut self.grid_cells, &mut desk.grid_cells);
-        std::mem::swap(&mut self.highlight, &mut desk.highlight);
-        std::mem::swap(&mut self.tiles, &mut desk.tiles);
-        std::mem::swap(&mut self.dock, &mut desk.dock);
-        std::mem::swap(&mut self.strip, &mut desk.strip);
-        std::mem::swap(&mut self.empty, &mut desk.empty);
-        std::mem::swap(&mut self.wallpaper, &mut desk.wallpaper);
+        std::mem::swap(&mut self.desk, desk);
         desk.animating = animating;
     }
 
@@ -406,31 +389,32 @@ impl Subline {
     /// Moves every display's shell along to `now`; whether any display's ribbon was moving.
     pub fn desks_tick(&mut self, now: std::time::Instant) -> bool {
         let mut moving = false;
-        for i in 0..self.displays.list.len().max(1) {
-            moving |= self.with_screen(i, |s| s.desk_tick(now));
-        }
+        self.on_each_display(|s| moving |= s.desk_tick(now));
         moving
     }
 
-    /// `f` with each display's shell at hand in turn.
+    /// `f` with each display's shell at hand in turn; with no display, the one shell there is.
     pub fn on_each_display(&mut self, mut f: impl FnMut(&mut Self)) {
-        for i in 0..self.displays.list.len().max(1) {
-            self.with_screen(i, &mut f);
+        if self.displays.list.is_empty() {
+            return f(self);
+        }
+        for output in self.displays.outputs() {
+            self.with_display(&output, &mut f);
         }
     }
 
     /// Display `i`'s panel.
     pub fn panel_of_screen(&self, i: usize) -> &crate::panel::Panel {
-        self.displays.list[i].desk.as_ref().map_or(&self.shell.panel, |d| &d.panel)
+        self.displays.list[i].desk.as_ref().map_or(&self.desk.shell.panel, |d| &d.shell.panel)
     }
 
     /// Every display's panel, the one at hand's first.
     pub fn panels(&self) -> impl Iterator<Item = &crate::panel::Panel> {
-        std::iter::once(&self.shell.panel).chain(self.displays.list.iter().filter_map(|s| s.desk.as_ref().map(|d| &d.panel)))
+        std::iter::once(&self.desk.shell.panel).chain(self.displays.list.iter().filter_map(|s| s.desk.as_ref().map(|d| &d.shell.panel)))
     }
 
     pub fn panels_mut(&mut self) -> impl Iterator<Item = &mut crate::panel::Panel> {
-        std::iter::once(&mut self.shell.panel).chain(self.displays.list.iter_mut().filter_map(|s| s.desk.as_mut().map(|d| &mut d.panel)))
+        std::iter::once(&mut self.desk.shell.panel).chain(self.displays.list.iter_mut().filter_map(|s| s.desk.as_mut().map(|d| &mut d.shell.panel)))
     }
 
     /// Display `i`'s grids, by number.
@@ -440,8 +424,7 @@ impl Subline {
 
     /// The display a grid belongs to.
     pub fn owner_of_grid(&self, grid: usize) -> Option<usize> {
-        let display = self.grids.owner(grid)?;
-        self.displays.list.iter().position(|s| &s.output == display)
+        self.displays.index(self.grids.owner(grid)?)
     }
 
     pub fn grid_exists(&self, grid: usize) -> bool {
@@ -565,7 +548,7 @@ impl Subline {
                 self.displays.keyboard = Some(output.clone());
                 (self.displays.unplugged_grid, None)
             }
-            false => (self.grid_unused(), Some(Box::new(Desk::new()))),
+            false => (self.grid_unused(), Some(Box::default())),
         };
         tracing::info!(name = output.name(), builtin, slot, "display added");
         let screen = Display { output, builtin, slot, global, place: None, grid, desk };
@@ -588,7 +571,7 @@ impl Subline {
     /// along. A pointer that was on it comes back to the nearest
     /// place that is still shown, and the keyboard to the panel.
     pub fn remove_screen(&mut self, output: &Output, turned_off: bool) {
-        let Some(i) = self.displays.list.iter().position(|s| &s.output == output) else { return };
+        let Some(i) = self.displays.index(output) else { return };
         let focused = turned_off && self.keyboard_index() == Some(i);
         if self.current_index() == Some(i) && self.displays.list.len() > 1 {
             let to = if i == 0 { 1 } else { 0 };
@@ -682,7 +665,7 @@ impl Subline {
     }
 
     pub fn focus_output(&mut self, output: &Output) {
-        if let Some(i) = self.displays.list.iter().position(|s| &s.output == output) {
+        if let Some(i) = self.displays.index(output) {
             self.focus_display(i);
         }
     }
@@ -696,7 +679,7 @@ impl Subline {
             return;
         }
         let Some(owner) = self.owner_of_grid(grid) else { return };
-        let overview = (self.shell.view == View::Overview).then_some(self.shell.whole);
+        let overview = (self.desk.shell.view == View::Overview).then_some(self.desk.shell.whole);
         self.focus_display(owner);
         if grid != self.grid_at_hand() {
             tracing::debug!(grid, "show grid");
@@ -704,7 +687,7 @@ impl Subline {
         }
         match overview {
             Some(true) if self.whole_zoom().is_some() => self.set_whole(),
-            Some(_) if self.shell.view != View::Overview => self.set_view(View::Overview),
+            Some(_) if self.desk.shell.view != View::Overview => self.set_view(View::Overview),
             _ => {}
         }
         self.grids_prune();
@@ -787,8 +770,8 @@ impl Subline {
             Some(i) => self.displays.list[i].grid = grid,
             None => self.displays.unplugged_grid = grid,
         }
-        self.settled = None;
-        self.motion = (Motion::Still, Motion::Still);
+        self.desk.settled = None;
+        self.desk.motion = (Motion::Still, Motion::Still);
         self.whole_pan_reset();
         self.home_gives_way();
     }
@@ -915,12 +898,12 @@ impl Subline {
         if let Some(source) = self.displays.mirror(output).map(|m| m.source.clone()) {
             return self.mirror_elements(renderer, output, &source);
         }
-        let Some(i) = self.displays.list.iter().position(|s| &s.output == output) else { return Vec::new() };
         let Some(view) = self.space.output_geometry(output) else { return Vec::new() };
         // Drawn where its view lies in the space, moved to the display's own origin.
         let origin = Point::<i32, Logical>::default() - view.loc;
         let offset = origin.to_physical_precise_round(scale);
-        self.with_screen(i, |s| s.render_elements(renderer, scale))
+        self.with_display(output, |s| s.render_elements(renderer, scale))
+            .unwrap_or_default()
             .into_iter()
             .map(|e| RelocateRenderElement::from_element(RescaleRenderElement::from_element(e, Point::default(), 1.0), offset, Relocate::Relative))
             .collect()
@@ -932,7 +915,6 @@ impl Subline {
         R: crate::bake::Bake,
         R::TextureId: Clone + Send + 'static,
     {
-        let Some(i) = self.displays.list.iter().position(|s| &s.output == source) else { return Vec::new() };
         let (Some(view), Some(from), Some(to)) = (self.space.output_geometry(source), source.current_mode(), output.current_mode()) else { return Vec::new() };
         let scale = source.current_scale().fractional_scale();
         let from = source.current_transform().transform_size(from.size);
@@ -941,9 +923,10 @@ impl Subline {
         let origin = view.loc.to_physical_precise_round(scale);
         let offset = Point::<i32, Physical>::from((dx.round() as i32, dy.round() as i32)) - origin;
         self.displays.mirroring = true;
-        let elements = self.with_screen(i, |s| s.render_elements(renderer, scale));
+        let elements = self.with_display(source, |s| s.render_elements(renderer, scale));
         self.displays.mirroring = false;
         elements
+            .unwrap_or_default()
             .into_iter()
             .map(|e| RelocateRenderElement::from_element(RescaleRenderElement::from_element(e, origin, k), offset, Relocate::Relative))
             .collect()

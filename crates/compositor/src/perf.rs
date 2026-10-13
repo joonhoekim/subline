@@ -352,7 +352,7 @@ impl Subline {
     }
 
     pub fn bake_counts(&self) -> [u64; 3] {
-        [self.home.bakes, self.empty.bakes, self.wallpaper.bakes]
+        [self.home.bakes, self.desk.empty.bakes, self.desk.wallpaper.bakes]
     }
 
     pub fn perf_request(&mut self, command: PerfCommand) -> Result<PerfStatus, String> {

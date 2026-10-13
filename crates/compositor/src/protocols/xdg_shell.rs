@@ -1,0 +1,94 @@
+//! xdg-shell: a new toplevel goes into the grid at hand, a dialog over its parent; popups are
+//! kept on their window's display.
+
+use smithay::{
+    desktop::{PopupKind, Window, find_popup_root_surface, get_popup_toplevel_coords},
+    reexports::wayland_server::protocol::wl_seat,
+    utils::Serial,
+    wayland::shell::xdg::{PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState},
+};
+
+use subline_ipc::Event;
+
+use crate::{
+    ribbon::ColumnWidth,
+    state::{Subline, window_id},
+};
+
+impl XdgShellHandler for Subline {
+    fn xdg_shell_state(&mut self) -> &mut XdgShellState {
+        &mut self.protocols.xdg_shell
+    }
+
+    fn new_toplevel(&mut self, surface: ToplevelSurface) {
+        // An empty kept workspace is home as much as having no windows at all is.
+        let first = !self.has_windows() || (self.layout().kept() && self.layout().active_is_empty());
+        let window = Window::new_wayland_window(surface);
+        self.launch_window_added(window_id(&window), first);
+        self.layout_mut().add_window(window.clone(), ColumnWidth::Full);
+        if let Some(landing) = self.tiles_take_pending() {
+            self.layout_mut().drop_window(&window, &landing);
+        }
+        self.relayout();
+    }
+
+    fn parent_changed(&mut self, surface: ToplevelSurface) {
+        if let Some(window) = self.window_for_surface(surface.wl_surface()) {
+            self.dialog_parent_changed(&window);
+        }
+    }
+
+    fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        if let Some(i) = self.dialogs.iter().position(|d| d.toplevel().unwrap().wl_surface() == surface.wl_surface()) {
+            self.dialogs.remove(i);
+            self.relayout();
+            return;
+        }
+        if let Some(window) = self.window_for_surface(surface.wl_surface()) {
+            self.emit(Event::WindowClosed { id: window_id(&window) });
+            self.launch_window_gone(window_id(&window));
+            self.remove_window_anywhere(&window);
+            self.shell_changed();
+            self.relayout();
+        }
+    }
+
+    fn new_popup(&mut self, surface: PopupSurface, _positioner: PositionerState) {
+        self.unconstrain_popup(&surface);
+        let _ = self.popups.track_popup(PopupKind::Xdg(surface));
+    }
+
+    fn reposition_request(&mut self, surface: PopupSurface, positioner: PositionerState, token: u32) {
+        surface.with_pending_state(|state| {
+            state.geometry = positioner.get_geometry();
+            state.positioner = positioner;
+        });
+        self.unconstrain_popup(&surface);
+        surface.send_repositioned(token);
+    }
+
+    fn grab(&mut self, _surface: PopupSurface, _seat: wl_seat::WlSeat, _serial: Serial) {}
+}
+
+impl Subline {
+    fn unconstrain_popup(&self, popup: &PopupSurface) {
+        let Ok(root) = find_popup_root_surface(&PopupKind::Xdg(popup.clone())) else {
+            return;
+        };
+        let Some(window) = self.window_for_surface(&root) else {
+            return;
+        };
+        let Some(window_geo) = self.space.element_geometry(&window) else {
+            return;
+        };
+        let Some(output) = self.output_of(&window).or_else(|| self.primary_output().cloned()) else {
+            return;
+        };
+        let Some(mut target) = self.space.output_geometry(&output) else { return };
+        target.loc -= get_popup_toplevel_coords(&PopupKind::Xdg(popup.clone()));
+        target.loc -= window_geo.loc;
+        popup.with_pending_state(|state| {
+            state.geometry = state.positioner.get_unconstrained_geometry(target);
+        });
+    }
+}

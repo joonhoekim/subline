@@ -151,7 +151,7 @@ impl Subline {
                 Output::Forward(event) if self.osk_claims(event) => self.osk_touch(event),
                 Output::Forward(event) if self.dock_claims(event) => self.dock_touch(t_us, event),
                 Output::Forward(event) if self.tiles_claims(event) => self.tiles_touch(t_us, event),
-                Output::Forward(event) if self.shell.view != subline_ipc::View::Ribbon => self.shell_touch(t_us, event),
+                Output::Forward(event) if self.desk.shell.view != subline_ipc::View::Ribbon => self.shell_touch(t_us, event),
                 Output::Forward(event) => self.forward_touch(t_us, event),
                 Output::CancelApp => {
                     self.seat.get_touch().unwrap().cancel(self);
@@ -182,7 +182,7 @@ impl Subline {
                     };
                     // Zooming by the spread's ratio keeps the content under the fingers.
                     let height = self.extent(Axis::Vertical);
-                    let zoom = self.camera.zoom(Instant::now());
+                    let zoom = self.desk.camera.zoom(Instant::now());
                     self.gesture_begin(fingers, gesture, height, zoom / (spread * height));
                 }
                 Output::SwipeUpdate { delta } if self.zoom_swipe.is_some() => self.zoom_swipe_update(delta),
@@ -194,19 +194,19 @@ impl Subline {
                 Output::EdgeBegin { edge, along } => {
                     self.edge = Some((edge, 0.0));
                     if edge == Edge::Top {
-                        self.shell.top_zone = Some(self.top_zone_at(along));
+                        self.top_zone = Some(self.top_zone_at(along));
                     }
                 }
                 Output::EdgeUpdate { progress } => {
                     if let Some((edge, p)) = &mut self.edge {
                         *p = progress;
                         let edge = *edge;
-                        if edge == Edge::Bottom && self.shell.view == subline_ipc::View::Home {
+                        if edge == Edge::Bottom && self.desk.shell.view == subline_ipc::View::Home {
                             self.empty_edge_drag(progress);
                         }
-                        if edge == Edge::Bottom && self.shell.view == subline_ipc::View::Ribbon {
+                        if edge == Edge::Bottom && self.desk.shell.view == subline_ipc::View::Ribbon {
                             let (zoom, presence) = self.bottom_drag_camera(progress);
-                            self.camera.drag(zoom, presence);
+                            self.desk.camera.drag(zoom, presence);
                         }
                         if edge == Edge::Top {
                             self.top_edge_drag(progress);
@@ -216,7 +216,7 @@ impl Subline {
                 Output::EdgeChange(_) => self.haptic("tick"),
                 Output::EdgeEnd { outcome } => {
                     let Some((edge, _)) = self.edge.take() else { continue };
-                    self.camera.release(0.0, Instant::now(), self.recognizer.config.spring_omega);
+                    self.desk.camera.release(0.0, Instant::now(), self.recognizer.config.spring_omega);
                     self.edge_outcome(outcome);
                     self.emit(subline_ipc::Event::EdgeEnded {
                         edge: match edge {
@@ -250,7 +250,7 @@ impl Subline {
             serde_json::from_value::<Action>(name.into()).ok()
         };
         for count in counts {
-            if self.shell.view == View::Overview && action(count, gesture.mirror()) == Some(Action::Overview) {
+            if self.desk.shell.view == View::Overview && action(count, gesture.mirror()) == Some(Action::Overview) {
                 return Bound::LeaveOverview;
             }
             return match action(count, gesture) {
@@ -290,8 +290,8 @@ impl Subline {
             Bound::Overview | Bound::LeaveOverview => {
                 let sign = if bound == Bound::Overview { -1.0 } else { 1.0 };
                 let gain = sign * along * zoom_per_px / 2.0;
-                let from = match self.shell.view {
-                    View::Overview if self.shell.whole => Level::Whole,
+                let from = match self.desk.shell.view {
+                    View::Overview if self.desk.shell.whole => Level::Whole,
                     View::Overview => Level::Overview,
                     _ => Level::Ribbon,
                 };
@@ -304,7 +304,7 @@ impl Subline {
                 if to == Level::Whole {
                     self.whole_pan_reset();
                 }
-                self.zoom_swipe = Some(ZoomSwipe { from, to, base: self.camera.zoom(Instant::now()), gain });
+                self.zoom_swipe = Some(ZoomSwipe { from, to, base: self.desk.camera.zoom(Instant::now()), gain });
             }
             Bound::Action(action) => {
                 let mm = along * self.recognizer.config.screen_mm.1 / self.extent(Axis::Vertical);
@@ -315,8 +315,8 @@ impl Subline {
 
     /// From an empty workspace's or cell's home the neighbors come in as on the ribbon.
     fn leave_empty_home(&mut self) {
-        if self.shell.view == View::Home && self.layout().kept() && self.layout().active_is_empty() {
-            self.shell.view = View::Ribbon;
+        if self.desk.shell.view == View::Home && self.layout().kept() && self.layout().active_is_empty() {
+            self.desk.shell.view = View::Ribbon;
             self.shell_changed();
         }
     }
@@ -403,9 +403,9 @@ impl Subline {
     }
 
     fn can_zoom_out(&self) -> bool {
-        match self.shell.view {
+        match self.desk.shell.view {
             View::Ribbon | View::Home => true,
-            View::Overview => !self.shell.whole && self.whole_zoom().is_some(),
+            View::Overview => !self.desk.shell.whole && self.whole_zoom().is_some(),
         }
     }
 
@@ -426,7 +426,7 @@ impl Subline {
     }
 
     fn zoom_swipe_update(&mut self, delta: f64) {
-        self.camera.drag(self.zoom_swipe_at(delta), 1.0);
+        self.desk.camera.drag(self.zoom_swipe_at(delta), 1.0);
     }
 
     fn zoom_swipe_end(&mut self, delta: f64, velocity: f64) {
@@ -439,7 +439,7 @@ impl Subline {
         let committed = (projected - from) / (to - from) > fraction;
         let level = if committed { swipe.to } else { swipe.from };
         self.zoom_swipe = None;
-        self.camera.release(2.0 * velocity, Instant::now(), omega);
+        self.desk.camera.release(2.0 * velocity, Instant::now(), omega);
         tracing::debug!(delta, velocity, projected, committed, ?level, "zoom swipe end");
         match level {
             Level::Ribbon => self.set_view(View::Ribbon),
@@ -482,8 +482,8 @@ impl Subline {
 
     pub fn motion_mut(&mut self, axis: Axis) -> &mut Motion {
         match axis {
-            Axis::Horizontal => &mut self.motion.0,
-            Axis::Vertical => &mut self.motion.1,
+            Axis::Horizontal => &mut self.desk.motion.0,
+            Axis::Vertical => &mut self.desk.motion.1,
         }
     }
 
@@ -504,16 +504,16 @@ impl Subline {
 
     /// The display at hand's own motion; whether its ribbon was moving.
     pub fn desk_tick(&mut self, now: Instant) -> bool {
-        self.camera.tick(now);
-        self.shell.panel.tick(now);
+        self.desk.camera.tick(now);
+        self.desk.shell.panel.tick(now);
         self.empty_tick(now);
         self.overview_tick(now);
         self.dock_tick(now);
         self.highlight_tick(now);
         self.tiles_tick(now);
-        let moving = self.motion.0.is_moving() || self.motion.1.is_moving();
-        self.motion.0.tick(now, SETTLED_PX);
-        self.motion.1.tick(now, SETTLED_PX);
+        let moving = self.desk.motion.0.is_moving() || self.desk.motion.1.is_moving();
+        self.desk.motion.0.tick(now, SETTLED_PX);
+        self.desk.motion.1.tick(now, SETTLED_PX);
         moving
     }
 

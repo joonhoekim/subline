@@ -103,9 +103,9 @@ impl Subline {
     }
 
     pub fn camera_target(&self) -> (f64, f64) {
-        match self.shell.view {
+        match self.desk.shell.view {
             View::Ribbon => (1.0, 1.0),
-            View::Overview if self.shell.whole => (self.whole_zoom().unwrap_or(self.overview_zoom()), 1.0),
+            View::Overview if self.desk.shell.whole => (self.whole_zoom().unwrap_or(self.overview_zoom()), 1.0),
             View::Overview => (self.overview_zoom(), 1.0),
             View::Home => (self.overview_zoom(), 0.0),
         }
@@ -193,7 +193,7 @@ impl Subline {
         laps.lap("overview");
 
         let now = self.frame;
-        let (zoom, alpha) = (self.camera.zoom(now), self.camera.presence(now) as f32);
+        let (zoom, alpha) = (self.desk.camera.zoom(now), self.desk.camera.presence(now) as f32);
         let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
         let scale = Scale::from(scale);
         let windows: Vec<_> = self.space.elements().rev().filter(|w| self.laid_out_here(w)).cloned().collect();
@@ -223,13 +223,13 @@ impl Subline {
         elements.splice(over_windows..over_windows, line);
         laps.lap_without("windows", "highlight", highlight);
 
-        if self.shell.view != View::Ribbon || zoom < 0.999 || alpha < 1.0 || !self.home_slots(now).is_empty() {
+        if self.desk.shell.view != View::Ribbon || zoom < 0.999 || alpha < 1.0 || !self.home_slots(now).is_empty() {
             if let Some(wallpaper) = self.wallpaper_element(renderer, scale.x) {
                 elements.push(wallpaper);
                 laps.lap("wallpaper");
                 return elements;
             }
-            let backdrop = &mut self.camera.backdrop;
+            let backdrop = &mut self.desk.camera.backdrop;
             backdrop.update(view.size, SHELL_BACKDROP);
             elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
                 backdrop,
