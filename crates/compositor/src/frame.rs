@@ -294,20 +294,33 @@ impl Subline {
             }
             // A spring that moved less than a pixel this frame still has frames to go: another
             // try halfway to the vblank, so a frame that does move still makes it.
-            if (self.is_animating() || self.rotation.turning) && !std::mem::replace(&mut self.frames.of(output).retry, true) {
-                let again = output.clone();
-                let _ = self.loop_handle.insert_source(Timer::from_duration(self.refresh_of(output) / 2), move |_, _, state| {
-                    if let Some(f) = state.sub.frames.outputs.iter_mut().find(|f| f.output == again) {
-                        f.retry = false;
-                        state.sub.queue_redraw(&again);
-                    }
-                    TimeoutAction::Drop
-                });
+            if self.is_animating() || self.rotation.turning {
+                self.retry_frame(output, self.refresh_of(output) / 2);
             }
         }
         self.space.refresh();
         self.popups.cleanup();
         let _ = self.display_handle.flush_clients();
+    }
+
+    /// `output`'s frame did not reach the screen: it draws again a refresh later.
+    pub fn frame_failed(&mut self, output: &Output) {
+        self.retry_frame(output, self.refresh_of(output));
+    }
+
+    /// `output` draws again `after` from now, unless it already will.
+    fn retry_frame(&mut self, output: &Output, after: Duration) {
+        if std::mem::replace(&mut self.frames.of(output).retry, true) {
+            return;
+        }
+        let again = output.clone();
+        let _ = self.loop_handle.insert_source(Timer::from_duration(after), move |_, _, state| {
+            if let Some(f) = state.sub.frames.outputs.iter_mut().find(|f| f.output == again) {
+                f.retry = false;
+                state.sub.queue_redraw(&again);
+            }
+            TimeoutAction::Drop
+        });
     }
 
     /// The vblank a display that drew nothing new would have had.
