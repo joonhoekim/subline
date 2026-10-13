@@ -126,7 +126,7 @@ display-picture-dialog = Choose a Background Picture
 keyboard-osk = On-Screen Keyboard
 keyboard-input-method = Input Method
 keyboard-repeat = Key Repeat
-keyboard-pointer = Mouse & Touchpad
+keyboard-pointer = Mouse and Touchpad
 
 ## Workspaces
 
@@ -320,14 +320,14 @@ datetime-month-9 = September
 datetime-month-10 = October
 datetime-month-11 = November
 datetime-month-12 = December
-datetime-automatic = Automatic Date & Time
+datetime-automatic = Automatic Date and Time
 datetime-ntp-missing = No time synchronization service
 datetime-ntp-synced = Set from internet time
 datetime-ntp-not-yet = Not yet set from internet time
 datetime-ntp-off = Off
 datetime-ntp-failed = Could not change automatic time
 datetime-no-service = Could not reach timedated
-datetime-set = Set Date & Time
+datetime-set = Set Date and Time
 datetime-set-body = Sets the time in { $zone }.
 datetime-set-verb = Set
 datetime-set-failed = Could not set the time

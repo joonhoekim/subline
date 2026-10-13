@@ -123,6 +123,7 @@ impl Window {
         let window = adw::ApplicationWindow::new(app);
         let ui = Ui { window: window.clone(), toasts: adw::ToastOverlay::new(), bus };
         let file = File::open(default_path());
+        subline_i18n::choose(file.settings().language());
         {
             let ui = ui.clone();
             file.on_error(move |text| {
@@ -164,6 +165,7 @@ impl Window {
         this.follow_sidebar(navs);
         this.follow_warnings(banners);
         this.follow_search(&side);
+        this.follow_language(app, ui.bus.clone(), &window);
         window.add_controller(this.shortcuts(&side));
 
         let remembered = State::load().page.and_then(|id| crate::pages::find(&id));
@@ -219,6 +221,27 @@ impl Window {
             for (banner, page) in banners.iter().zip(PAGES) {
                 banner.set_revealed(bad && page.id != "about");
             }
+        });
+    }
+
+    /// Another language chosen: the window is built again in it, on the same page.
+    fn follow_language(&self, app: &adw::Application, bus: Option<zbus::Connection>, window: &adw::ApplicationWindow) {
+        let (app, window, file) = (app.clone(), window.clone(), self.file.clone());
+        let built = subline_i18n::lang();
+        let gone = std::cell::Cell::new(false);
+        self.file.listen(move |settings| {
+            subline_i18n::choose(settings.language());
+            if gone.get() || subline_i18n::lang() == built {
+                return;
+            }
+            gone.set(true);
+            let (app, window, file, bus) = (app.clone(), window.clone(), file.clone(), bus.clone());
+            glib::idle_add_local_once(move || {
+                file.flush();
+                let page = State::load().page.and_then(|id| crate::pages::find(&id));
+                Window::build(&app, bus, page);
+                window.destroy();
+            });
         });
     }
 
