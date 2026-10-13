@@ -468,7 +468,7 @@ impl Subline {
 
     fn focus_at(&mut self, pos: Point<f64, Logical>) {
         if let Some(window) = self.window_at(pos) {
-            if self.ribbon.focus_window(&window) {
+            if self.layout_mut().focus_window(&window) {
                 self.relayout();
             }
         }

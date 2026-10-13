@@ -31,15 +31,9 @@ impl Subline {
             broken.push(format!("display {current} at hand, the keyboard on {:?}", self.displays.keyboard.as_ref().map(|o| o.name())));
         }
 
-        if self.grid >= grids {
-            broken.push(format!("grid {} at hand of {grids}", self.grid));
+        if self.grid_at_hand() >= grids {
+            broken.push(format!("grid {} at hand of {grids}", self.grid_at_hand()));
             return broken;
-        }
-        if self.grids[self.grid].windows().next().is_some() {
-            broken.push(format!("the stand-in for grid {} holds windows", self.grid));
-        }
-        if self.displays.owned.len() > grids {
-            broken.push(format!("{} grids owned of {grids}", self.displays.owned.len()));
         }
         let shown: Vec<usize> = (0..list.len()).map(|i| self.grid_of_screen(i)).collect();
         for (i, &g) in shown.iter().enumerate() {
@@ -59,7 +53,7 @@ impl Subline {
         let mut modes: Vec<(usize, Mode)> = Vec::new();
         let mut windows = Vec::new();
         for g in 0..grids {
-            let ribbon = self.grid_ref(g);
+            let ribbon = self.grids.get(g);
             if let Err(err) = ribbon.check() {
                 broken.push(format!("grid {g}: {err}"));
             }
@@ -112,8 +106,9 @@ impl Subline {
                 broken.push(format!("mirror {} shows {}, which is not placed", m.output.name(), m.source.name()));
             }
         }
-        for (i, (key, _)) in self.displays.remembered.iter().enumerate() {
-            if self.displays.remembered[..i].iter().any(|(k, _)| k == key) {
+        let remembered = self.grids.all_remembered();
+        for (i, (key, _)) in remembered.iter().enumerate() {
+            if remembered[..i].iter().any(|(k, _)| k == key) {
                 broken.push(format!("display {key} remembered twice"));
             }
         }

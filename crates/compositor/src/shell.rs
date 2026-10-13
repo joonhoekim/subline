@@ -112,7 +112,7 @@ impl Subline {
     pub fn shell_changed(&mut self) {
         // A ribbon with no windows is home; so is a kept workspace or cell with none on it. The
         // overview stays, empty or not.
-        let empty_kept = self.ribbon.kept() && self.ribbon.active_is_empty();
+        let empty_kept = self.layout().kept() && self.layout().active_is_empty();
         let ribbon = self.shell.view == View::Ribbon;
         if ribbon && (!self.has_windows() || (empty_kept && self.drag.is_none() && !self.lifting())) {
             self.shell.view = View::Home;
@@ -146,7 +146,7 @@ impl Subline {
     /// Home shown over an empty cell gives way to the ribbon once the cell at hand has windows:
     /// after going to another workspace or grid, or windows coming to it.
     pub fn home_gives_way(&mut self) {
-        if self.shell.view == View::Home && !self.ribbon.active_is_empty() {
+        if self.shell.view == View::Home && !self.layout().active_is_empty() {
             self.shell.view = View::Ribbon;
         }
         self.shell_changed();
@@ -231,7 +231,7 @@ impl Subline {
                     self.shell.panel.settle(kind, false, now, omega);
                 }
                 if let Some(window) = self.strip_window_at(x) {
-                    self.ribbon.focus_window(&window);
+                    self.layout_mut().focus_window(&window);
                     self.set_view(View::Ribbon);
                     self.relayout();
                 }

@@ -350,24 +350,24 @@ impl Subline {
     pub fn home_slots(&self, now: Instant) -> Vec<HomeSlot> {
         let Some(view) = self.viewport() else { return Vec::new() };
         let presence = self.camera.presence(now);
-        if !self.ribbon.kept() {
-            let (index, rest) = (self.ribbon.active_workspace(), !self.has_windows());
+        if !self.layout().kept() {
+            let (index, rest) = (self.layout().active_workspace(), !self.has_windows());
             return [HomeSlot { dx: 0, dy: 0, alpha: 1.0 - presence, active: true, index, rest }].into_iter().filter(|s| s.alpha > 0.01).collect();
         }
         let zoomed_in = ((self.camera.zoom(now) - self.overview_zoom()) / (1.0 - self.overview_zoom())).clamp(0.0, 1.0);
         let (w, h) = (view.size.w, view.size.h);
-        let grid = self.ribbon.grid().is_some();
+        let grid = self.layout().grid().is_some();
         let moved = ((if grid { self.motion.0.value(now).round() as i32 } else { 0 }), self.motion.1.value(now).round() as i32);
-        let active = self.ribbon.active_workspace();
-        let (ar, ac) = self.ribbon.cell_of(active);
-        let workspaces = self.ribbon.workspaces();
+        let active = self.layout().active_workspace();
+        let (ar, ac) = self.layout().cell_of(active);
+        let workspaces = self.layout().workspaces();
         let near: Vec<usize> = match grid {
-            true => [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)].into_iter().filter_map(|(dx, dy)| self.ribbon.cell_beside(dx, dy)).collect(),
+            true => [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)].into_iter().filter_map(|(dx, dy)| self.layout().cell_beside(dx, dy)).collect(),
             false => (active.saturating_sub(1)..(active + 2).min(workspaces.len())).collect(),
         };
         near.into_iter()
             .filter_map(|i| {
-                let (r, c) = self.ribbon.cell_of(i);
+                let (r, c) = self.layout().cell_of(i);
                 let dx = (c as i32 - ac as i32) * w + moved.0;
                 let dy = (r as i32 - ar as i32) * h + moved.1;
                 let rest = workspaces[i].columns().is_empty();

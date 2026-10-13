@@ -87,7 +87,7 @@ impl Subline {
         tracing::info!(command, "launch");
         if let (Some(card), Some(area)) = (&mut card, self.work_area()) {
             // In a grid cell with windows, the half of the focused tile it will share.
-            card.to = Some(match self.ribbon.incoming_tile() {
+            card.to = Some(match self.layout().incoming_tile() {
                 Some(t) => Rectangle::new((area.loc.x + t.x, area.loc.y + t.y).into(), (t.w, t.h).into()),
                 None => area,
             });

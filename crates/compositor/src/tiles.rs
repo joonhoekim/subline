@@ -130,17 +130,17 @@ impl Subline {
     /// In grid mode on the ribbon at rest, the line under `pos` of the current cell's: the
     /// nearest whose finger-wide band holds it.
     pub fn seam_at(&self, pos: Point<f64, Logical>) -> Option<(usize, Seam)> {
-        if self.shell.view != View::Ribbon || self.ribbon.grid().is_none() || self.drag.is_some() || self.edge.is_some() {
+        if self.shell.view != View::Ribbon || self.layout().grid().is_none() || self.drag.is_some() || self.edge.is_some() {
             return None;
         }
         let moving = self.motion.0.is_moving() || self.motion.1.is_moving();
         if moving || self.camera.zoom(Instant::now()) < 0.999 || self.over_popup(pos) {
             return None;
         }
-        let cell = self.ribbon.active_workspace();
+        let cell = self.layout().active_workspace();
         let origin = self.grid_cells.get(cell)?.loc.to_f64();
         let half = self.mm(SEAM_MM) / 2.0;
-        self.ribbon
+        self.layout()
             .seams(cell)
             .into_iter()
             .filter_map(|seam| {
@@ -174,7 +174,7 @@ impl Subline {
                 }
                 let Some(pos) = self.denormalized(x, y) else { return false };
                 let Some((cell, seam)) = self.seam_at(pos) else { return false };
-                let Some(base) = self.ribbon.seam_ratio(cell, seam.split) else { return false };
+                let Some(base) = self.layout_mut().seam_ratio(cell, seam.split) else { return false };
                 let at = Instant::now();
                 self.tiles.snap = None;
                 let velocity = VelocityTracker::new(self.recognizer.config.velocity_window_us);
@@ -223,7 +223,7 @@ impl Subline {
                         if tick {
                             self.haptic("tick");
                         }
-                        if self.ribbon.set_seam_ratio(cell, split, ratio) {
+                        if self.layout_mut().set_seam_ratio(cell, split, ratio) {
                             self.relayout();
                         }
                     }
@@ -263,7 +263,7 @@ impl Subline {
         let config = &self.recognizer.config;
         let (decel, omega) = (config.projection_decel_s, config.spring_omega);
         let len = if drag.seam.side_by_side { drag.seam.area.w } else { drag.seam.area.h } as f64;
-        let Some(now_ratio) = self.ribbon.seam_ratio(drag.cell, drag.seam.split) else { return };
+        let Some(now_ratio) = self.layout_mut().seam_ratio(drag.cell, drag.seam.split) else { return };
         let min = crate::bsp::MIN_SHARE;
         let aim = (drag.base + projected(along, velocity, decel) / len).clamp(min, 1.0 - min);
         let target = ((aim * 6.0).round() / 6.0).clamp(min, 1.0 - min);
@@ -292,7 +292,7 @@ impl Subline {
             return;
         }
         let (slot, start) = (*slot, *start);
-        let Some(window) = self.window_at(start).filter(|w| self.ribbon.windows().any(|r| r == w)) else { return };
+        let Some(window) = self.window_at(start).filter(|w| self.layout().windows().any(|r| r == w)) else { return };
         self.tiles.last_tap = None;
         self.tiles_lift(slot, window, start);
     }
@@ -351,7 +351,7 @@ impl Subline {
             return;
         }
         lift.armed = false;
-        if self.ribbon.go(horizontal, delta) {
+        if self.layout_mut().go(horizontal, delta) {
             self.haptic("tick");
             self.relayout();
         }
@@ -368,10 +368,10 @@ impl Subline {
         let s = lift.scale.value(Instant::now());
         let mut before = self.drawn_tiles();
         before.push((lift.window.clone(), pos + lift.grab.upscale(s)));
-        let landed = landing.is_some_and(|l| self.ribbon.drop_window(&lift.window, &l));
+        let landed = landing.is_some_and(|l| self.layout_mut().drop_window(&lift.window, &l));
         tracing::debug!(landed, "tile dropped");
         if !landed {
-            self.ribbon.focus_window(&lift.window);
+            self.layout_mut().focus_window(&lift.window);
         }
         self.relayout();
         self.shell_changed();
@@ -381,7 +381,7 @@ impl Subline {
     /// The focused tile fills its cell, or goes back, springing from where it was.
     pub fn tiles_maximize(&mut self) {
         let before = self.drawn_tiles();
-        if self.ribbon.toggle_maximize() {
+        if self.layout_mut().toggle_maximize() {
             self.relayout();
             self.tiles_spring_from(before);
         }
@@ -389,7 +389,7 @@ impl Subline {
 
     /// Every window's corner as drawn now.
     fn drawn_tiles(&self) -> Vec<(Window, Point<f64, Logical>)> {
-        self.ribbon.windows().filter_map(|w| Some((w.clone(), self.tile_rect(w)?.loc + self.tile_shift(w)))).collect()
+        self.layout().windows().filter_map(|w| Some((w.clone(), self.tile_rect(w)?.loc + self.tile_shift(w)))).collect()
     }
 
     /// Windows whose place changed are drawn where they were and spring to the new place.
@@ -421,13 +421,13 @@ impl Subline {
         if lifted.is_some()
             && let Some(chip) = self.grid_chips().into_iter().find(|c| c.rect.to_f64().contains(pos))
         {
-            return (chip.grid != self.grid).then(|| Target { landing: Landing::Into(0), preview: chip.rect.to_f64(), grid: Some(chip.grid) });
+            return (chip.grid != self.grid_at_hand()).then(|| Target { landing: Landing::Into(0), preview: chip.rect.to_f64(), grid: Some(chip.grid) });
         }
         if self.shell.dock && pos.y > view.loc.y + view.size.h - crate::dock::DOCK_H as f64 {
             return None;
         }
-        let grid = self.ribbon.grid().is_some();
-        let from = lifted.and_then(|w| self.ribbon.locate(w));
+        let grid = self.layout().grid().is_some();
+        let from = lifted.and_then(|w| self.layout().locate(w));
         if self.shell.view == View::Overview {
             for row in self.workspace_rows() {
                 if !row.row.to_f64().contains(pos) {
@@ -450,7 +450,7 @@ impl Subline {
             }
             let (u, v) = ((pos.x - rect.loc.x) / rect.size.w, (pos.y - rect.loc.y) / rect.size.h);
             if !grid {
-                let (workspace, at) = self.ribbon.locate(&window)?;
+                let (workspace, at) = self.layout().locate(&window)?;
                 let after = u >= 0.5;
                 let column = at + after as usize;
                 if from.is_some_and(|(ws, i)| ws == workspace && (column == i || column == i + 1)) {
@@ -470,7 +470,7 @@ impl Subline {
                     Landing::Beside(window, side)
                 }
             };
-            let (cell, place) = self.ribbon.drop_rect(lifted, &landing)?;
+            let (cell, place) = self.layout().drop_rect(lifted, &landing)?;
             return Some(Target { preview: self.cell_place(cell, place)?, landing, grid: None });
         }
         let (cell, rect) = self.empty_cells().into_iter().find(|(_, r)| r.contains(pos))?;
@@ -514,7 +514,7 @@ impl Subline {
             if done {
                 tiles.snap = None;
             }
-            if self.ribbon.set_seam_ratio(cell, split, ratio) || done {
+            if self.layout_mut().set_seam_ratio(cell, split, ratio) || done {
                 self.relayout();
             }
         }
@@ -574,7 +574,7 @@ impl Subline {
             (_, Some((cell, split, _))) => (*cell, *split),
             _ => return None,
         };
-        let seam = self.ribbon.seams(cell).into_iter().find(|s| s.split == split)?;
+        let seam = self.layout().seams(cell).into_iter().find(|s| s.split == split)?;
         let origin = self.grid_cells.get(cell)?.loc;
         let a = seam.area;
         Some(match seam.side_by_side {

@@ -176,7 +176,7 @@ impl Subline {
         tracing::info!(scale, "output scale");
         output.change_current_state(None, None, Some(smithay::output::Scale::Fractional(scale)), None);
         let main = self.grid_of_screen(i);
-        for window in self.grid_ref(main).windows().chain(&self.dialogs) {
+        for window in self.grids.get(main).windows().chain(&self.dialogs) {
             window.with_surfaces(|_, states| {
                 smithay::wayland::fractional_scale::with_fractional_scale(states, |f| f.set_preferred_scale(scale));
             });

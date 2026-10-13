@@ -44,7 +44,6 @@ use crate::{
     ipc::IpcServer,
     motion::Motion,
     render::Camera,
-    ribbon::Ribbon,
 };
 
 /// Logical px kept clear along each side of a display, by the strip today.
@@ -95,11 +94,8 @@ pub struct Subline {
     pub outputs: crate::outputs::Outputs,
     /// Windows with a parent (dialogs): over their parent's column, not columns of their own.
     pub dialogs: Vec<Window>,
-    /// The grid the display at hand shows; `grids` holds every other one by number (those not
-    /// made yet empty), and an empty stand-in at this one's index.
-    pub ribbon: Ribbon<Window>,
-    pub grids: Vec<Ribbon<Window>>,
-    pub grid: usize,
+    /// Every grid by number, each display's shown one among them.
+    pub grids: crate::grids::Grids,
     pub popups: PopupManager,
     pub keys: crate::input::Keys,
     pub ipc: Option<IpcServer>,
@@ -226,9 +222,7 @@ impl Subline {
             displays: Default::default(),
             outputs: crate::outputs::Outputs::load(),
             dialogs: Vec::new(),
-            ribbon: Ribbon::default(),
-            grids: (0..crate::displays::MAX_GRIDS).map(|_| Ribbon::default()).collect(),
-            grid: 0,
+            grids: Default::default(),
             popups: PopupManager::default(),
             keys: Default::default(),
             ipc: None,
@@ -371,7 +365,7 @@ impl Subline {
     }
 
     pub fn has_windows(&self) -> bool {
-        self.ribbon.windows().next().is_some()
+        self.layout().windows().next().is_some()
     }
 
     pub fn is_animating(&self) -> bool {
@@ -468,7 +462,7 @@ impl Subline {
             self.space.unmap_elem(&window);
         }
 
-        let focus_key = (self.ribbon.active_workspace(), focus.as_ref().map(window_id));
+        let focus_key = (self.layout().active_workspace(), focus.as_ref().map(window_id));
         if self.last_focus != Some(focus_key) {
             self.last_focus = Some(focus_key);
             self.emit(subline_ipc::Event::FocusChanged { workspace: focus_key.0, window: focus_key.1 });
@@ -519,13 +513,13 @@ impl Subline {
             let top_edge = self.recognizer.config.edge_mm.max(top as f64 * screen.1 / view.size.h as f64 + 1.0);
             self.recognizer.set_screen(screen, top_edge);
         }
-        let placements: Vec<_> = self.ribbon.arrange(view.size.w, view.size.h, insets.area(view.size.w, view.size.h)).into_iter().map(|(w, p)| (w.clone(), p)).collect();
-        let active = self.ribbon.active_window().cloned();
-        let ws = self.ribbon.active_workspace();
+        let placements: Vec<_> = self.layout_mut().arrange(view.size.w, view.size.h, insets.area(view.size.w, view.size.h)).into_iter().map(|(w, p)| (w.clone(), p)).collect();
+        let active = self.layout().active_window().cloned();
+        let ws = self.layout().active_workspace();
 
         let now = Instant::now();
-        let (along, row) = self.ribbon.rest(view.size.w);
-        let mode = self.ribbon.mode();
+        let (along, row) = self.layout().rest(view.size.w);
+        let mode = self.layout().mode();
         let mut moved = false;
         if !commit && self.settled != Some((along, row, ws, mode)) {
             return None;
@@ -536,7 +530,7 @@ impl Subline {
             moved = old_ws != ws;
             let omega = self.recognizer.config.spring_omega;
             // Another ribbon's scroll is not a horizontal move; a grid's rows share theirs.
-            if old_row == row || self.ribbon.grid().is_some() {
+            if old_row == row || self.layout().grid().is_some() {
                 self.motion.0.shift((along - old_along) as f64, now, omega);
             }
             self.motion.1.shift((row as f64 - old_row as f64) * view.size.h as f64, now, omega);
@@ -552,10 +546,10 @@ impl Subline {
         }
         if commit {
             tracing::debug!(
-                grid = self.grid,
+                grid = self.grid_at_hand(),
                 workspace = ws,
-                workspaces = self.ribbon.workspaces().len(),
-                columns = self.ribbon.workspaces()[ws].columns().len(),
+                workspaces = self.layout().workspaces().len(),
+                columns = self.layout().workspaces()[ws].columns().len(),
                 placements = ?placements.iter().map(|(_, p)| (p.x, p.width)).collect::<Vec<_>>(),
                 "relayout"
             );
@@ -563,13 +557,13 @@ impl Subline {
 
         let dialogs = self.dialog_placements(&placements, view, offset);
         self.cells = placements.iter().map(|(w, p)| (w.clone(), place(p.cell, view.loc + slid(p, offset)))).collect();
-        self.grid_cells = match self.ribbon.grid() {
+        self.grid_cells = match self.layout().grid() {
             Some((rows, columns)) => {
-                let (ar, ac) = self.ribbon.cell_of(ws);
+                let (ar, ac) = self.layout().cell_of(ws);
                 let area = insets.area(view.size.w, view.size.h);
                 (0..rows * columns)
                     .map(|i| {
-                        let (r, c) = self.ribbon.cell_of(i);
+                        let (r, c) = self.layout().cell_of(i);
                         let loc = ((c as i32 - ac as i32) * view.size.w + area.x, (r as i32 - ar as i32) * view.size.h + area.y);
                         Rectangle::new(view.loc + offset + Point::from(loc), (area.w, area.h).into())
                     })
@@ -609,7 +603,7 @@ impl Subline {
             self.space.map_element(window.clone(), view.loc + slid(p, offset) + Point::from((p.x, p.y)), false);
         }
 
-        for window in self.ribbon.maximized_windows().cloned().collect::<Vec<_>>() {
+        for window in self.layout().maximized_windows().cloned().collect::<Vec<_>>() {
             self.space.raise_element(&window, false);
         }
         for (dialog, loc) in &dialogs {
@@ -621,9 +615,9 @@ impl Subline {
         let visible = placements.iter().filter(|(_, p)| overlap(&crate::bsp::Rect { x: p.x, y: p.y, w: p.width, h: p.height }, &screen)).count();
         self.highlight_update(visible);
 
-        let emptied = self.shell.view == subline_ipc::View::Ribbon && self.ribbon.active_is_empty() && self.drag.is_none() && !self.lifting();
+        let emptied = self.shell.view == subline_ipc::View::Ribbon && self.layout().active_is_empty() && self.drag.is_none() && !self.lifting();
         let mapped = placements.into_iter().map(|(w, _)| w).chain(dialogs.into_iter().map(|(d, _)| d)).collect();
-        Some((mapped, active, self.ribbon.kept() && (moved || emptied)))
+        Some((mapped, active, self.layout().kept() && (moved || emptied)))
     }
 }
 
@@ -698,7 +692,7 @@ impl Subline {
             self.dialogs.push(window.clone());
         } else if !is_dialog && let Some(i) = self.dialogs.iter().position(|d| d == window) {
             self.dialogs.remove(i);
-            self.ribbon.add_window(window.clone(), crate::ribbon::ColumnWidth::Full);
+            self.layout_mut().add_window(window.clone(), crate::ribbon::ColumnWidth::Full);
         }
         self.shell_changed();
         self.relayout();
@@ -708,7 +702,7 @@ impl Subline {
     /// sees it go.
     pub fn remove_window_anywhere(&mut self, window: &Window) -> bool {
         let Some(grid) = self.grid_of_window(window) else { return false };
-        self.grid_mut(grid).remove_window(window);
+        self.grids.get_mut(grid).remove_window(window);
         if let Some(i) = self.screen_of_grid(grid) {
             self.with_screen(i, |s| s.shell_changed());
         }

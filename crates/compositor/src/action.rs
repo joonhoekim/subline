@@ -245,7 +245,7 @@ impl Subline {
             Bound::Action(action) => self.perform(action),
             Bound::Spawn(command) => self.launch(&command, None),
             Bound::Workspace(n) => {
-                if self.ribbon.focus_workspace_at(n - 1) {
+                if self.layout_mut().focus_workspace_at(n - 1) {
                     self.relayout();
                 }
             }
@@ -258,18 +258,21 @@ impl Subline {
     pub fn perform(&mut self, action: Action) {
         tracing::debug!(?action, "perform");
         let changed = match action {
-            Action::FocusColumnLeft => self.ribbon.focus_column(-1),
-            Action::FocusColumnRight => self.ribbon.focus_column(1),
-            Action::FocusWorkspaceUp => self.ribbon.focus_workspace(-1),
-            Action::FocusWorkspaceDown => self.ribbon.focus_workspace(1),
-            Action::FocusDefaultWorkspace => self.ribbon.focus_workspace_at(self.default_workspace()),
-            Action::MoveColumnLeft => self.ribbon.move_column(-1),
-            Action::MoveColumnRight => self.ribbon.move_column(1),
-            Action::MoveColumnToWorkspaceUp => self.ribbon.move_column_to_workspace(-1),
-            Action::MoveColumnToWorkspaceDown => self.ribbon.move_column_to_workspace(1),
-            Action::CycleColumnWidth => self.ribbon.cycle_active_width(),
-            Action::WidenColumn => self.ribbon.resize_active(1),
-            Action::NarrowColumn => self.ribbon.resize_active(-1),
+            Action::FocusColumnLeft => self.layout_mut().focus_column(-1),
+            Action::FocusColumnRight => self.layout_mut().focus_column(1),
+            Action::FocusWorkspaceUp => self.layout_mut().focus_workspace(-1),
+            Action::FocusWorkspaceDown => self.layout_mut().focus_workspace(1),
+            Action::FocusDefaultWorkspace => {
+                let start = self.default_workspace();
+                self.layout_mut().focus_workspace_at(start)
+            }
+            Action::MoveColumnLeft => self.layout_mut().move_column(-1),
+            Action::MoveColumnRight => self.layout_mut().move_column(1),
+            Action::MoveColumnToWorkspaceUp => self.layout_mut().move_column_to_workspace(-1),
+            Action::MoveColumnToWorkspaceDown => self.layout_mut().move_column_to_workspace(1),
+            Action::CycleColumnWidth => self.layout_mut().cycle_active_width(),
+            Action::WidenColumn => self.layout_mut().resize_active(1),
+            Action::NarrowColumn => self.layout_mut().resize_active(-1),
             Action::MoveWindowToDisplayLeft | Action::MoveWindowToDisplayRight | Action::MoveWindowToDisplayUp | Action::MoveWindowToDisplayDown => {
                 let (dx, dy) = match action {
                     Action::MoveWindowToDisplayLeft => (-1, 0),
@@ -297,7 +300,7 @@ impl Subline {
                 false
             }
             Action::CloseWindow => {
-                if let Some(window) = self.ribbon.active_window() {
+                if let Some(window) = self.layout().active_window() {
                     window.toplevel().unwrap().send_close();
                 }
                 false

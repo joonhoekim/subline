@@ -83,7 +83,7 @@ impl Subline {
 
     /// Nothing is open where home is now: in kept modes the current cell, otherwise anywhere.
     fn at_rest(&self) -> bool {
-        if self.ribbon.kept() { self.ribbon.active_is_empty() } else { !self.has_windows() }
+        if self.layout().kept() { self.layout().active_is_empty() } else { !self.has_windows() }
     }
 
     /// Home stands on the current place in for an empty cell's content, which is not home.
@@ -127,7 +127,7 @@ impl Subline {
 
     pub fn empty_raise(&mut self, up: bool, velocity: f64) {
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
-        self.empty.at = self.ribbon.active_workspace();
+        self.empty.at = self.layout().active_workspace();
         self.empty.raise.go(if up { 1.0 } else { 0.0 }, velocity, now, omega);
         if !up {
             self.home_search_end();
@@ -137,7 +137,7 @@ impl Subline {
 
     /// Another place, a window opened, or the overview: the next empty place starts from its content.
     pub fn empty_settle(&mut self) {
-        let active = self.ribbon.active_workspace();
+        let active = self.layout().active_workspace();
         if self.empty.at != active || !self.at_rest() || self.shell.view == View::Overview {
             self.empty.at = active;
             self.empty.raise = Slide::at(0.0);
@@ -211,12 +211,12 @@ impl Subline {
 
     /// Cell (or workspace) `index` of the grid at hand by its name, or its number.
     pub fn cell_name(&self, index: usize) -> String {
-        self.settings.cell_names(self.grid).get(index).filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| format!("워크스페이스 {}", index + 1))
+        self.settings.cell_names(self.grid_at_hand()).get(index).filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| format!("워크스페이스 {}", index + 1))
     }
 
     fn cover_key(&self, index: usize, scale: f64) -> Option<CoverKey> {
         let view = self.viewport()?;
-        let place = match self.ribbon.mode() {
+        let place = match self.layout().mode() {
             Mode::Grid { rows, columns } => Some((rows, columns, index / columns, index % columns)),
             Mode::Fixed(count) => Some((count, 1, index, 0)),
             Mode::Dynamic => None,

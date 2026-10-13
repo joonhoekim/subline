@@ -306,11 +306,11 @@ impl Subline {
         let (notification_list, banner) = self.notes_state();
         subline_ipc::ShellState {
             workspaces: self
-                .ribbon
+                .layout()
                 .workspaces()
                 .iter()
                 .map(|ws| {
-                    let tiles = self.ribbon.tile_rects(ws);
+                    let tiles = self.layout().tile_rects(ws);
                     subline_ipc::Workspace {
                         columns: ws
                             .columns()
@@ -327,9 +327,9 @@ impl Subline {
                     }
                 })
                 .collect(),
-            active_workspace: self.ribbon.active_workspace(),
-            grid: self.ribbon.grid().map(|(rows, columns)| [rows, columns]),
-            focused_window: self.ribbon.active_window().map(window_id),
+            active_workspace: self.layout().active_workspace(),
+            grid: self.layout().grid().map(|(rows, columns)| [rows, columns]),
+            focused_window: self.layout().active_window().map(window_id),
             animating: self.is_animating(),
             view: self.shell.view,
             whole: self.shell.whole,
@@ -344,7 +344,7 @@ impl Subline {
             empty: self.empty_state().map(str::to_owned),
             cover_bakes: self.empty.bakes,
             shape_bakes: self.paint.big_shape_bakes,
-            grid_index: self.grid,
+            grid_index: self.grid_at_hand(),
             grids: self.grids_state(),
             displays: self.displays_state(),
         }

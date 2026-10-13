@@ -101,21 +101,21 @@ impl Subline {
         let home = Rectangle::new((view.loc.x + PAD, y).into(), (ICON, ICON).into());
         let status = Rectangle::new((view.loc.x + view.size.w - PAD - status_w, view.loc.y).into(), (status_w, STRIP_H).into());
         // The empty workspace kept at the bottom is not shown, unless it is the current one.
-        let active = self.ribbon.active_workspace();
-        let count = match self.ribbon.mode() {
+        let active = self.layout().active_workspace();
+        let count = match self.layout().mode() {
             Mode::Fixed(count) => count,
             Mode::Grid { .. } => 0,
-            Mode::Dynamic => (self.ribbon.workspaces().len().saturating_sub(1)).max(active + 1).max(1),
+            Mode::Dynamic => (self.layout().workspaces().len().saturating_sub(1)).max(active + 1).max(1),
         }
         .min(DESK_BOXES);
         let after_home = home.loc.x + home.size.w + 10;
-        let badge = (self.grid_count() > 1).then(|| (Rectangle::new((after_home, view.loc.y + (STRIP_H - DESK_BOX) / 2).into(), (DESK_BOX, DESK_BOX).into()), self.grid + 1));
+        let badge = (self.grid_count() > 1).then(|| (Rectangle::new((after_home, view.loc.y + (STRIP_H - DESK_BOX) / 2).into(), (DESK_BOX, DESK_BOX).into()), self.grid_at_hand() + 1));
         let desk_x = after_home + badge.map_or(0, |_| DESK_BOX + 6);
         let desk_y = view.loc.y + (STRIP_H - DESK_BOX) / 2;
         let mut workspaces: Vec<_> = (0..count as i32)
             .map(|i| (Rectangle::new((desk_x + i * (DESK_BOX + DESK_GAP), desk_y).into(), (DESK_BOX, DESK_BOX).into()), i as usize == active))
             .collect();
-        let cells = self.ribbon.grid().map(|(rows, columns)| {
+        let cells = self.layout().grid().map(|(rows, columns)| {
             let (rows, columns) = (rows as i32, columns as i32);
             let room = STRIP_H - 8;
             let side = ((room - (rows - 1) * CELL_GAP) / rows).min((room - (columns - 1) * CELL_GAP) / columns).clamp(2, CELL_MAX);
@@ -126,7 +126,7 @@ impl Subline {
                     (Rectangle::new(at.into(), (side, side).into()), i as usize == active)
                 })
                 .collect();
-            self.ribbon.workspaces().iter().map(|ws| !ws.columns().is_empty()).collect()
+            self.layout().workspaces().iter().map(|ws| !ws.columns().is_empty()).collect()
         });
         let left_end = workspaces.last().map_or(desk_x, |(r, _)| r.loc.x + r.size.w);
 
@@ -134,14 +134,14 @@ impl Subline {
         let count_w = if notes > 0 { DESK_BOX.max(8 + 7 * notes.to_string().len() as i32) } else { 0 };
         let count_gap = if count_w > 0 { 2 * ICON_GAP } else { 0 };
 
-        let ws = &self.ribbon.workspaces()[self.ribbon.active_workspace()];
+        let ws = &self.layout().workspaces()[self.layout().active_workspace()];
         let columns = if self.settings.flag("strip.ribbon_icons") { ws.columns() } else { &[] };
         let room = (status.loc.x - left_end - 4 * PAD - count_w - count_gap).max(0);
         let fit = ((room + ICON_GAP) / (ICON + ICON_GAP)).max(1) as usize;
         let active = ws.active_column();
         let first = active.saturating_sub(fit / 2).min(columns.len().saturating_sub(fit));
         let shown_cols = &columns[first..columns.len().min(first + fit)];
-        let mut x_on_ribbon = -self.ribbon.view_x();
+        let mut x_on_ribbon = -self.layout().view_x();
         for c in &columns[..first] {
             x_on_ribbon += c.width.pixels(view.size.w);
         }

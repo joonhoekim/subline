@@ -205,7 +205,7 @@ impl Subline {
                 items.push(Item { key, app, windows: Vec::new(), pinned: true, focused: false });
             }
         }
-        let active = self.ribbon.active_window().cloned();
+        let active = self.layout().active_window().cloned();
         let windows: Vec<Window> = self.all_windows().cloned().collect();
         for window in windows {
             let app_id = ipc_window(&window).app_id.unwrap_or_default();
@@ -280,10 +280,10 @@ impl Subline {
     /// A cell move under way, outside the overview: whether a finger has it, and how far it is
     /// from rest as a share of the screen.
     fn cell_move(&self, now: Instant) -> Option<(bool, f64)> {
-        if !self.ribbon.kept() || self.shell.view == View::Overview {
+        if !self.layout().kept() || self.shell.view == View::Overview {
             return None;
         }
-        let across = self.ribbon.grid().map(|_| (&self.motion.0, self.extent(Axis::Horizontal)));
+        let across = self.layout().grid().map(|_| (&self.motion.0, self.extent(Axis::Horizontal)));
         let moving: Vec<_> = across.into_iter().chain([(&self.motion.1, self.extent(Axis::Vertical))]).filter(|(m, _)| m.is_moving()).collect();
         if moving.is_empty() {
             return None;
@@ -975,7 +975,7 @@ impl Subline {
             self.request_redraw();
             return;
         }
-        let active = self.ribbon.active_window().cloned();
+        let active = self.layout().active_window().cloned();
         let next = active.and_then(|a| item.windows.iter().position(|w| *w == a)).map_or(0, |i| (i + 1) % item.windows.len());
         self.shell.dock = false;
         self.go_to_window(&item.windows[next]);

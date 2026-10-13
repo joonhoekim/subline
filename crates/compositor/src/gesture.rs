@@ -279,7 +279,7 @@ impl Subline {
             Bound::None => {}
             Bound::Column(towards) => {
                 self.drag_begin(Axis::Horizontal, gain(Axis::Horizontal, towards));
-                if self.ribbon.grid().is_some() {
+                if self.layout().grid().is_some() {
                     self.leave_empty_home();
                 }
             }
@@ -315,7 +315,7 @@ impl Subline {
 
     /// From an empty workspace's or cell's home the neighbors come in as on the ribbon.
     fn leave_empty_home(&mut self) {
-        if self.shell.view == View::Home && self.ribbon.kept() && self.ribbon.active_is_empty() {
+        if self.shell.view == View::Home && self.layout().kept() && self.layout().active_is_empty() {
             self.shell.view = View::Ribbon;
             self.shell_changed();
         }
@@ -384,11 +384,11 @@ impl Subline {
         // Content follows the fingers, so dragging left brings in what is to the right.
         let towards = if projection < 0.0 { 1 } else { -1 };
         if committed {
-            self.ribbon.go(drag.axis == Axis::Horizontal, towards);
+            self.layout_mut().go(drag.axis == Axis::Horizontal, towards);
         }
         let release_velocity = if has_neighbor { velocity * extent } else { 0.0 };
         self.motion_mut(drag.axis).release(release_velocity, Instant::now(), omega);
-        if !committed && self.ribbon.kept() {
+        if !committed && self.layout().kept() {
             self.shell_changed();
         }
         tracing::debug!(?drag.axis, delta, velocity, projection, step, committed, "swipe end");
@@ -451,11 +451,11 @@ impl Subline {
     fn step(&self, axis: Axis, px: f64) -> (f64, bool) {
         let towards = if px < 0.0 { 1 } else { -1 };
         match axis {
-            Axis::Horizontal => match self.ribbon.neighbor_column_width(towards) {
+            Axis::Horizontal => match self.layout().neighbor_column_width(towards) {
                 Some(width) => (width.pixels(self.extent(axis) as i32) as f64, true),
                 None => (self.extent(axis), false),
             },
-            Axis::Vertical => (self.extent(axis), self.ribbon.has_neighbor_workspace(towards)),
+            Axis::Vertical => (self.extent(axis), self.layout().has_neighbor_workspace(towards)),
         }
     }
 

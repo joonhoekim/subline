@@ -2,9 +2,9 @@
 //! where its own view lies in the space of windows. Views lie far apart there, so the cells laid
 //! out around one display never reach another.
 //!
-//! Grids belong to displays: each display shows one of its own with a shell of its own. The
-//! display at hand (the keyboard's, or the one being laid out or drawn) has its shell in
-//! `Subline`'s fields; the others keep theirs in a `Desk` until they are at hand.
+//! Grids belong to displays: each display shows one of its own, by number, with a shell of its
+//! own. The display at hand (the keyboard's, or the one being laid out or drawn) has its shell
+//! in `Subline`'s fields; the others keep theirs in a `Desk` until they are at hand.
 
 use std::time::Duration;
 
@@ -22,25 +22,15 @@ use subline_ipc::View;
 
 use crate::{
     motion::Motion,
+    grids::{Layout, MAX_GRIDS},
     render::{Camera, OutputElement},
-    ribbon::{Mode, Ribbon},
+    ribbon::Mode,
     state::Subline,
 };
 
 /// Further apart than any grid of cells reaches.
 pub const VIEW_STRIDE: i32 = 1 << 20;
 
-/// Grids are called by number, 1 to 9.
-pub const MAX_GRIDS: usize = 9;
-
-/// Whose a grid is. A number no grid has yet has no home.
-#[derive(Debug, Default, Clone)]
-pub struct Owned {
-    /// The display it is on, while one is plugged in.
-    pub display: Option<Output>,
-    /// The EDID of the display it belongs to, which it goes back to when that comes back.
-    pub home: Option<String>,
-}
 
 pub struct Display {
     pub output: Output,
@@ -51,6 +41,8 @@ pub struct Display {
     pub global: Option<GlobalId>,
     /// Where it wants to be in the arrangement; without a place, right of the others.
     pub place: Option<Point<i32, Logical>>,
+    /// The number of the grid it shows.
+    grid: usize,
     /// Its shell while another display's is at hand.
     desk: Option<Box<Desk>>,
 }
@@ -73,9 +65,8 @@ pub struct Mirror {
     pub scale: f64,
 }
 
-/// A display's own shell: the grid it shows, the zoom, its strip, dock and overview.
+/// A display's own shell: the zoom, its strip, dock and overview.
 pub struct Desk {
-    grid: usize,
     view: View,
     whole: bool,
     dock_shown: bool,
@@ -98,9 +89,8 @@ pub struct Desk {
 }
 
 impl Desk {
-    fn new(grid: usize) -> Self {
+    fn new() -> Self {
         Self {
-            grid,
             view: View::Home,
             whole: false,
             dock_shown: false,
@@ -133,10 +123,8 @@ pub fn screen_key(output: &Output) -> String {
 #[derive(Default)]
 pub struct Displays {
     pub list: Vec<Display>,
-    /// Each grid's display, by number.
-    pub owned: Vec<Owned>,
-    /// The grid each display showed when it went, by its EDID.
-    pub remembered: Vec<(String, usize)>,
+    /// The grid shown while no display is plugged in, which the first to come shows.
+    unplugged_grid: usize,
     /// Windows were told their display's scale while there were several displays.
     pub several: bool,
     pub keyboard: Option<Output>,
@@ -148,12 +136,6 @@ pub struct Displays {
 }
 
 impl Displays {
-    /// The display with EDID `key` gets `grid` back when it comes again.
-    fn remember(&mut self, key: String, grid: usize) {
-        self.remembered.retain(|(k, _)| *k != key);
-        self.remembered.push((key, grid));
-    }
-
     pub fn mirror(&self, output: &Output) -> Option<&Mirror> {
         self.mirrors.iter().find(|m| &m.output == output)
     }
@@ -341,27 +323,34 @@ impl Subline {
     }
 
     pub fn grid_of_screen(&self, i: usize) -> usize {
-        self.displays.list[i].desk.as_ref().map_or(self.grid, |d| d.grid)
+        self.displays.list[i].grid
     }
 
     pub fn screen_of_grid(&self, grid: usize) -> Option<usize> {
-        (0..self.displays.list.len()).find(|&i| self.grid_of_screen(i) == grid)
+        self.displays.list.iter().position(|s| s.grid == grid)
     }
 
-    pub fn grid_ref(&self, grid: usize) -> &Ribbon<Window> {
-        if grid == self.grid { &self.ribbon } else { &self.grids[grid] }
+    /// The number of the grid the display at hand shows.
+    pub fn grid_at_hand(&self) -> usize {
+        self.current_index().map_or(self.displays.unplugged_grid, |i| self.displays.list[i].grid)
     }
 
-    pub fn grid_mut(&mut self, grid: usize) -> &mut Ribbon<Window> {
-        if grid == self.grid { &mut self.ribbon } else { &mut self.grids[grid] }
+    /// The layout of the grid the display at hand shows.
+    pub fn layout(&self) -> &Layout {
+        self.grids.get(self.grid_at_hand())
+    }
+
+    pub fn layout_mut(&mut self) -> &mut Layout {
+        let grid = self.grid_at_hand();
+        self.grids.get_mut(grid)
     }
 
     pub fn grid_of_window(&self, window: &Window) -> Option<usize> {
-        (0..self.grids.len()).find(|&g| self.grid_ref(g).windows().any(|w| w == window))
+        self.grids.grid_of_window(window)
     }
 
     pub fn all_windows(&self) -> impl Iterator<Item = &Window> {
-        std::iter::once(&self.ribbon).chain(self.grids.iter()).flat_map(|r| r.windows())
+        self.grids.windows()
     }
 
     /// Display `i`'s shell at hand, the one at hand put away.
@@ -386,12 +375,9 @@ impl Subline {
         out
     }
 
-    /// Trades the shell at hand for `desk`'s; the grid shown goes with it.
+    /// Trades the shell at hand for `desk`'s.
     fn swap_desk(&mut self, desk: &mut Desk) {
         let animating = self.desk_animating();
-        std::mem::swap(&mut self.ribbon, &mut self.grids[self.grid]);
-        std::mem::swap(&mut self.grid, &mut desk.grid);
-        std::mem::swap(&mut self.ribbon, &mut self.grids[self.grid]);
         std::mem::swap(&mut self.shell.view, &mut desk.view);
         std::mem::swap(&mut self.shell.whole, &mut desk.whole);
         std::mem::swap(&mut self.shell.dock, &mut desk.dock_shown);
@@ -454,35 +440,33 @@ impl Subline {
 
     /// The display a grid belongs to.
     pub fn owner_of_grid(&self, grid: usize) -> Option<usize> {
-        let display = self.displays.owned.get(grid)?.display.as_ref()?;
+        let display = self.grids.owner(grid)?;
         self.displays.list.iter().position(|s| &s.output == display)
     }
 
     pub fn grid_exists(&self, grid: usize) -> bool {
-        self.displays.owned.get(grid).is_some_and(|o| o.home.is_some())
+        self.grids.exists(grid)
     }
 
     pub fn grid_count(&self) -> usize {
-        (0..self.grids.len()).filter(|&g| self.grid_exists(g)).count()
+        self.grids.numbers().count()
     }
 
-    pub fn blank_ribbon(&self, grid: usize) -> Ribbon<Window> {
-        let mut ribbon = Ribbon::default();
-        ribbon.set_mode(self.grid_mode(grid));
-        if ribbon.kept() {
-            ribbon.focus_workspace_at(self.default_workspace_in(ribbon.mode()));
+    /// An empty layout for grid `grid`, in its mode and on the workspace a login opens.
+    pub fn blank_layout(&self, grid: usize) -> Layout {
+        let mut layout = Layout::default();
+        layout.set_mode(self.grid_mode(grid));
+        if layout.kept() {
+            layout.focus_workspace_at(self.default_workspace_in(layout.mode()));
         }
-        ribbon
+        layout
     }
 
     /// A number no grid has and no display stands on, the lowest first.
     fn grid_unused(&mut self) -> usize {
         match (0..self.grids.len()).find(|&g| !self.grid_exists(g) && self.screen_of_grid(g).is_none()) {
             Some(g) => g,
-            None => {
-                self.grids.push(self.blank_ribbon(self.grids.len()));
-                self.grids.len() - 1
-            }
+            None => self.grids.push(self.blank_layout(self.grids.len())),
         }
     }
 
@@ -499,15 +483,8 @@ impl Subline {
     }
 
     fn make_grid(&mut self, grid: usize, i: usize) {
-        while self.grids.len() <= grid {
-            self.grids.push(Ribbon::default());
-        }
-        if self.displays.owned.len() < self.grids.len() {
-            self.displays.owned.resize(self.grids.len(), Owned::default());
-        }
-        *self.grid_mut(grid) = self.blank_ribbon(grid);
         let output = self.displays.list[i].output.clone();
-        self.displays.owned[grid] = Owned { home: Some(screen_key(&output)), display: Some(output) };
+        self.grids.make(grid, self.blank_layout(grid), screen_key(&output), Some(output));
         tracing::debug!(grid, display = i, "grid made");
     }
 
@@ -516,13 +493,12 @@ impl Subline {
     pub fn grids_prune(&mut self) {
         for grid in 0..self.grids.len() {
             let unused = self.grid_exists(grid)
-                && self.grid_ref(grid).windows().next().is_none()
+                && self.grids.get(grid).windows().next().is_none()
                 && self.screen_of_grid(grid).is_none()
                 && !self.session_awaits(grid);
             if unused {
                 tracing::debug!(grid, "grid dropped");
-                self.displays.owned[grid] = Owned::default();
-                *self.grid_mut(grid) = self.blank_ribbon(grid);
+                self.grids.drop_grid(grid, self.blank_layout(grid));
             }
         }
     }
@@ -534,12 +510,12 @@ impl Subline {
     /// of theirs to show.
     pub fn grids_settle(&mut self, want: &[(usize, usize)]) {
         let fallback = self.keyboard_index().or((!self.displays.list.is_empty()).then_some(0));
-        for g in 0..self.displays.owned.len() {
-            let Some(home) = self.displays.owned[g].home.clone() else { continue };
+        for g in 0..self.grids.len() {
+            let Some(home) = self.grids.home(g).map(str::to_owned) else { continue };
             let current = self.owner_of_grid(g);
             let at_home = |i: &usize| screen_key(&self.displays.list[*i].output) == home;
             let owner = current.filter(at_home).or_else(|| (0..self.displays.list.len()).find(at_home)).or(current).or(fallback);
-            self.displays.owned[g].display = owner.map(|i| self.displays.list[i].output.clone());
+            self.grids.set_owner(g, owner.map(|i| self.displays.list[i].output.clone()));
         }
         let mut shows = Vec::new();
         for i in 0..self.displays.list.len() {
@@ -550,7 +526,7 @@ impl Subline {
                 None if self.grid_exists(shown) && self.owner_of_grid(shown) == Some(i) => None,
                 None => {
                     let key = screen_key(&self.displays.list[i].output);
-                    let last = self.displays.remembered.iter().find(|(k, _)| *k == key).map(|(_, g)| *g);
+                    let last = self.grids.remembered(&key);
                     let own = self.grids_of_screen(i);
                     Some(last.filter(|g| own.contains(g)).or(own.first().copied()))
                 }
@@ -584,15 +560,15 @@ impl Subline {
     pub fn add_screen(&mut self, output: Output, builtin: bool, global: Option<GlobalId>) {
         let slot = (0..).find(|n| !self.displays.list.iter().any(|s| s.slot == *n)).unwrap();
         self.space.map_output(&output, (slot * VIEW_STRIDE, 0));
-        let desk = match self.displays.list.is_empty() {
+        let (grid, desk) = match self.displays.list.is_empty() {
             true => {
                 self.displays.keyboard = Some(output.clone());
-                None
+                (self.displays.unplugged_grid, None)
             }
-            false => Some(Box::new(Desk::new(self.grid_unused()))),
+            false => (self.grid_unused(), Some(Box::new(Desk::new()))),
         };
         tracing::info!(name = output.name(), builtin, slot, "display added");
-        let screen = Display { output, builtin, slot, global, place: None, desk };
+        let screen = Display { output, builtin, slot, global, place: None, grid, desk };
         let i = if builtin {
             self.displays.list.insert(0, screen);
             0
@@ -622,15 +598,17 @@ impl Subline {
         let pointer = self.pointer_global();
         let grid = self.grid_of_screen(i);
         let screen = self.displays.list.remove(i);
-        let key = screen_key(output);
-        self.displays.remember(key, grid);
+        if screen.at_hand() {
+            self.displays.unplugged_grid = grid;
+        }
+        self.grids.remember(screen_key(output), grid);
         self.space.unmap_output(output);
         tracing::info!(name = output.name(), grid, "display removed");
         self.grids_settle(&[]);
         if focused && let Some(to) = self.owner_of_grid(grid) {
             let key = screen_key(&self.displays.list[to].output);
             let shown = self.grid_of_screen(to);
-            self.displays.remember(key, shown);
+            self.grids.remember(key, shown);
             self.grids_settle(&[(to, grid)]);
             self.focus_display(to);
         }
@@ -720,7 +698,7 @@ impl Subline {
         let Some(owner) = self.owner_of_grid(grid) else { return };
         let overview = (self.shell.view == View::Overview).then_some(self.shell.whole);
         self.focus_display(owner);
-        if grid != self.grid {
+        if grid != self.grid_at_hand() {
             tracing::debug!(grid, "show grid");
             self.take_grid(grid);
         }
@@ -753,15 +731,15 @@ impl Subline {
         }
         tracing::debug!(grid, display = i, "grid given");
         let output = self.displays.list[i].output.clone();
-        self.displays.owned[grid] = Owned { home: Some(screen_key(&output)), display: Some(output) };
+        self.grids.rehome(grid, screen_key(&output), Some(output));
         self.grids_settle(&[(i, grid)]);
     }
 
     /// The focused window to grid `grid`, into its current cell as a new window there goes.
     /// When a display shows that grid the keyboard goes along; otherwise it stays here.
     pub fn send_to_grid(&mut self, grid: usize) {
-        let Some(window) = self.ribbon.active_window().cloned() else { return };
-        if grid == self.grid {
+        let Some(window) = self.layout().active_window().cloned() else { return };
+        if grid == self.grid_at_hand() {
             return;
         }
         self.move_window_to_grid(&window, grid);
@@ -770,7 +748,7 @@ impl Subline {
         }
         if let Some(i) = self.screen_of_grid(grid) {
             self.focus_display(i);
-            self.ribbon.focus_window(&window);
+            self.layout_mut().focus_window(&window);
             self.home_gives_way();
         }
         self.relayout();
@@ -780,17 +758,17 @@ impl Subline {
     /// display if there is none; the keyboard stays.
     pub fn move_window_to_grid(&mut self, window: &Window, grid: usize) {
         let Some(current) = self.current_index() else { return };
-        if grid == self.grid {
+        if grid == self.grid_at_hand() {
             return;
         }
-        let width = self.ribbon.workspaces().iter().flat_map(|ws| ws.columns()).find(|c| &c.window == window).map(|c| c.width);
+        let width = self.layout().workspaces().iter().flat_map(|ws| ws.columns()).find(|c| &c.window == window).map(|c| c.width);
         let Some(width) = width else { return };
         if !self.grid_or_make(grid, current) {
             return;
         }
         tracing::debug!(grid, "window to grid");
-        self.ribbon.remove_window(window);
-        self.grids[grid].add_window(window.clone(), width);
+        self.layout_mut().remove_window(window);
+        self.grids.get_mut(grid).add_window(window.clone(), width);
         self.grid_shown_changed(grid);
         self.shell_changed();
         self.relayout();
@@ -805,9 +783,10 @@ impl Subline {
 
     /// The display at hand shows `grid` from now on, as it is.
     fn take_grid(&mut self, grid: usize) {
-        std::mem::swap(&mut self.ribbon, &mut self.grids[self.grid]);
-        self.grid = grid;
-        std::mem::swap(&mut self.ribbon, &mut self.grids[self.grid]);
+        match self.current_index() {
+            Some(i) => self.displays.list[i].grid = grid,
+            None => self.displays.unplugged_grid = grid,
+        }
         self.settled = None;
         self.motion = (Motion::Still, Motion::Still);
         self.whole_pan_reset();
@@ -825,7 +804,7 @@ impl Subline {
     pub fn go_to_window(&mut self, window: &Window) {
         let Some(grid) = self.grid_of_window(window) else { return };
         self.show_grid(grid);
-        self.ribbon.focus_window(window);
+        self.layout_mut().focus_window(window);
         self.set_view(View::Ribbon);
         self.relayout();
     }
@@ -978,7 +957,7 @@ impl Subline {
                 subline_ipc::DisplayGrid {
                     output: self.displays.list[i].output.name(),
                     grid,
-                    cell: self.grid_ref(grid).active_workspace(),
+                    cell: self.grids.get(grid).active_workspace(),
                     focused: Some(i) == current,
                 }
             })
@@ -986,10 +965,10 @@ impl Subline {
     }
 
     pub fn grids_state(&self) -> Vec<subline_ipc::GridState> {
-        (0..self.grids.len())
-            .filter(|&g| self.grid_exists(g))
+        self.grids
+            .numbers()
             .map(|g| {
-                let ribbon = self.grid_ref(g);
+                let ribbon = self.grids.get(g);
                 subline_ipc::GridState {
                     number: g + 1,
                     display: self.owner_of_grid(g).map(|i| self.displays.list[i].output.name()),

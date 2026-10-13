@@ -170,7 +170,7 @@ impl Subline {
                         let motion = self.motion_mut(axis);
                         touch.base = motion.value(Instant::now());
                         *motion = Motion::Drag { offset: touch.base };
-                        if self.ribbon.grid().is_some() {
+                        if self.layout().grid().is_some() {
                             let motion = self.motion_mut(other(axis));
                             let base = motion.value(Instant::now());
                             *motion = Motion::Drag { offset: base };
@@ -291,7 +291,7 @@ impl Subline {
                 return;
             }
             Target::Tile(window) => {
-                self.ribbon.focus_window(&window);
+                self.layout_mut().focus_window(&window);
             }
             Target::WorkspaceClose { index, at, done, .. } => {
                 if !done {
@@ -310,13 +310,13 @@ impl Subline {
                 return;
             }
             Target::Workspace(index) => {
-                if self.ribbon.focus_workspace_at(index) {
+                if self.layout_mut().focus_workspace_at(index) {
                     self.relayout();
                 }
                 return;
             }
             Target::Cell(index) => {
-                self.ribbon.focus_workspace_at(index);
+                self.layout_mut().focus_workspace_at(index);
             }
             Target::Grid(grid) => {
                 self.show_grid(grid);
@@ -345,17 +345,17 @@ impl Subline {
         let towards = if remaining < 0.0 { 1 } else { -1 };
         loop {
             let step = match axis {
-                Axis::Horizontal => match self.ribbon.neighbor_column_width(towards) {
+                Axis::Horizontal => match self.layout().neighbor_column_width(towards) {
                     Some(width) => width.pixels(self.extent(axis) as i32) as f64,
                     None => break,
                 },
-                Axis::Vertical if self.ribbon.has_neighbor_workspace(towards) => self.extent(axis),
+                Axis::Vertical if self.layout().has_neighbor_workspace(towards) => self.extent(axis),
                 Axis::Vertical => break,
             };
             if remaining.abs() < step * fraction {
                 break;
             }
-            self.ribbon.go(axis == Axis::Horizontal, towards);
+            self.layout_mut().go(axis == Axis::Horizontal, towards);
             remaining -= step * -(towards as f64);
         }
         self.motion_mut(axis).release(velocity, Instant::now(), omega);
@@ -419,14 +419,14 @@ impl Subline {
     pub(crate) fn workspace_rows(&self) -> Vec<WorkspaceRow> {
         let Some(view) = self.viewport().filter(|_| self.settings.flag("overview.list")) else { return Vec::new() };
         let area = self.insets().shrink(view);
-        let workspaces = self.ribbon.workspaces();
+        let workspaces = self.layout().workspaces();
         let titles: Vec<String> = (0..workspaces.len()).map(|i| self.cell_name(i)).collect();
         let text_w = titles.iter().map(|t| text_width(t)).max().unwrap_or(0);
         let width = (WS_PAD + WS_CLOSE_D + WS_TEXT_GAP + text_w + 2 * WS_PAD).clamp(WS_ROW_MIN_W, WS_ROW_MAX_W);
         let n = workspaces.len() as i32;
         let room = area.size.h - 2 * (WS_ROW_H + 3 * WS_ROW_GAP);
         let per_column = ((room + WS_ROW_GAP) / (WS_ROW_H + WS_ROW_GAP)).max(1);
-        let group = match self.ribbon.grid() {
+        let group = match self.layout().grid() {
             Some((_, columns)) if n <= per_column => columns,
             _ => usize::MAX,
         };
@@ -435,14 +435,14 @@ impl Subline {
         let height = shown * WS_ROW_H + (shown - 1).max(0) * WS_ROW_GAP + gaps(workspaces.len().saturating_sub(1));
         let top = area.loc.y + (area.size.h - height) / 2;
         let landing = match self.drag {
-            Some(drag) if self.ribbon.grid().is_some() => {
+            Some(drag) if self.layout().grid().is_some() => {
                 let (dx, dy) = if drag.axis == Axis::Horizontal { (drag.landing, 0) } else { (0, drag.landing) };
-                self.ribbon.cell_beside(dx, dy)
+                self.layout().cell_beside(dx, dy)
             }
-            Some(drag) if drag.axis == Axis::Vertical => self.ribbon.active_workspace().checked_add_signed(drag.landing),
+            Some(drag) if drag.axis == Axis::Vertical => self.layout().active_workspace().checked_add_signed(drag.landing),
             _ => None,
         };
-        let current = landing.unwrap_or(self.ribbon.active_workspace()).min(workspaces.len().saturating_sub(1));
+        let current = landing.unwrap_or(self.layout().active_workspace()).min(workspaces.len().saturating_sub(1));
         workspaces
             .iter()
             .zip(titles)
@@ -557,7 +557,7 @@ impl Subline {
     /// The zoom at which the whole grid fits beside the list, when that is further out than the
     /// overview. Never below `WHOLE_MIN_ZOOM`: past that the grid is panned.
     pub fn whole_zoom(&self) -> Option<f64> {
-        let (rows, columns) = self.ribbon.grid()?;
+        let (rows, columns) = self.layout().grid()?;
         let area = self.whole_area()?;
         let (r, c) = (rows as f64, columns as f64);
         let (w, h) = (self.extent(Axis::Horizontal), self.extent(Axis::Vertical));
@@ -573,7 +573,7 @@ impl Subline {
 
     /// How far the whole grid at its zoom overflows the area, each way from the middle.
     fn whole_overflow(&self) -> (f64, f64) {
-        let (Some((rows, columns)), Some(area), Some(zoom)) = (self.ribbon.grid(), self.whole_area(), self.whole_zoom()) else {
+        let (Some((rows, columns)), Some(area), Some(zoom)) = (self.layout().grid(), self.whole_area(), self.whole_zoom()) else {
             return (0.0, 0.0);
         };
         let (r, c) = (rows as f64, columns as f64);
@@ -654,7 +654,7 @@ impl Subline {
     /// The gap the overview at `zoom` opens beyond the laid-out one. Without label rows a grid's
     /// cells stand as far apart sideways as the strip keeps them up and down.
     fn spread_gap(&self, axis: Axis, zoom: f64) -> f64 {
-        match (axis, self.ribbon.grid().is_some(), self.settings.flag("overview.labels")) {
+        match (axis, self.layout().grid().is_some(), self.settings.flag("overview.labels")) {
             (Axis::Horizontal, false, _) => 0.0,
             (_, _, true) => self.mm(TARGET_MM),
             (Axis::Horizontal, true, false) => self.insets().vertical() as f64 * zoom,
@@ -673,7 +673,7 @@ impl Subline {
     /// The grid's empty cells as the overview shows them.
     pub(crate) fn empty_cells(&self) -> Vec<(usize, Rectangle<f64, Logical>)> {
         let now = Instant::now();
-        let workspaces = self.ribbon.workspaces();
+        let workspaces = self.layout().workspaces();
         self.grid_cells
             .iter()
             .enumerate()
@@ -706,7 +706,7 @@ impl Subline {
     /// sideways too.
     fn workspace_move_alpha(&self) -> f32 {
         let now = self.frame;
-        let sideways = if self.ribbon.grid().is_some() { self.motion.0.value(now).abs() } else { 0.0 };
+        let sideways = if self.layout().grid().is_some() { self.motion.0.value(now).abs() } else { 0.0 };
         ((self.motion.1.value(now).abs().max(sideways) / self.mm(10.0)).min(1.0) * self.camera.presence(now)) as f32
     }
 
@@ -768,15 +768,15 @@ impl Subline {
         chips.extend(rows.iter().flat_map(|(_, _, c)| c).filter(|c| dragged.is_none_or(|(g, _)| g != c.grid || c.new)).map(|c| (c.grid, c.new, c.rect)));
         for (grid, new, chip) in chips {
             let text = if new { "+".to_owned() } else { (grid + 1).to_string() };
-            let label = self.paint.block(&text, FONT_BODY + 2.0, WHITE, scale, Block { width: 0, lines: 1, bold: !new && grid == self.grid });
+            let label = self.paint.block(&text, FONT_BODY + 2.0, WHITE, scale, Block { width: 0, lines: 1, bold: !new && grid == self.grid_at_hand() });
             let at = chip.loc + Point::from(((chip.size.w - label.size.w) / 2, (chip.size.h - label.size.h) / 2 - if new { 0 } else { 3 }));
             elements.extend(label.element(renderer, at, scale, alpha).map(ShellElement::Memory));
-            if !new && self.grid_ref(grid).windows().next().is_some() {
+            if !new && self.grids.get(grid).windows().next().is_some() {
                 let dot = self.paint.rounded((6, 6).into(), 3, WHITE, scale);
                 let at = chip.loc + Point::from(((chip.size.w - 6) / 2, chip.size.h - 11));
                 elements.extend(dot.element(renderer, at, scale, alpha).map(ShellElement::Memory));
             }
-            let bg = match (new, grid == self.grid, self.screen_of_grid(grid).is_some()) {
+            let bg = match (new, grid == self.grid_at_hand(), self.screen_of_grid(grid).is_some()) {
                 (false, true, _) => CURRENT_BG,
                 (false, false, true) => RAISED_BG,
                 _ => BUTTON_BG,

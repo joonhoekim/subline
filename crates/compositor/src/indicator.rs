@@ -28,10 +28,10 @@ impl Subline {
             return Vec::new();
         };
         // A grid's sideways swipe goes to a cell, which the workspace list shows.
-        if drag.axis != Axis::Horizontal || self.ribbon.grid().is_some() {
+        if drag.axis != Axis::Horizontal || self.layout().grid().is_some() {
             return Vec::new();
         }
-        let ws = &self.ribbon.workspaces()[self.ribbon.active_workspace()];
+        let ws = &self.layout().workspaces()[self.layout().active_workspace()];
         let (count, current) = (ws.columns().len(), ws.active_column());
         if count < 2 {
             return Vec::new();

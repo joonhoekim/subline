@@ -76,16 +76,17 @@ impl Subline {
         let now = Instant::now();
         let omega = self.recognizer.config.spring_omega;
         let many = match self.shell.view {
-            View::Overview => self.ribbon.windows().nth(1).is_some(),
+            View::Overview => self.layout().windows().nth(1).is_some(),
             _ => visible >= 2,
         };
         let shown = if self.highlight_wanted() && many { 1.0 } else { 0.0 };
+        let focus = self.layout().active_window().cloned();
+        let windows: Vec<Window> = self.layout().windows().cloned().collect();
         let h = &mut self.highlight;
         if h.shown.target != shown {
             h.shown.go(shown, 0.0, now, omega);
         }
 
-        let focus = self.ribbon.active_window().cloned();
         if focus != h.focus {
             let geometry = |w: &Option<Window>| w.as_ref().and_then(|w| self.space.element_geometry(w)).map(|g| g.to_f64());
             match (geometry(&h.focus), geometry(&focus)) {
@@ -100,7 +101,6 @@ impl Subline {
             h.focus = focus.clone();
         }
 
-        let windows: Vec<Window> = self.ribbon.windows().cloned().collect();
         h.dims.retain(|(w, ..)| windows.contains(w));
         for window in windows {
             let target = if Some(&window) == focus.as_ref() { 0.0 } else { 1.0 };

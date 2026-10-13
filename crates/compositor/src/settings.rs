@@ -71,10 +71,10 @@ impl Subline {
         tracing::info!(path = %path().display(), warnings = warnings.len(), "settings");
         self.settings = settings;
         self.settings_apply();
-        if first && self.ribbon.kept() {
+        if first && self.layout().kept() {
             for g in 0..self.grids.len() {
-                let start = self.default_workspace_in(self.grid_ref(g).mode());
-                self.grid_mut(g).focus_workspace_at(start);
+                let start = self.default_workspace_in(self.grids.get(g).mode());
+                self.grids.get_mut(g).focus_workspace_at(start);
             }
             self.relayout();
         }
@@ -82,7 +82,7 @@ impl Subline {
 
     /// The workspace a login opens, 0-based; in grid mode the middle cell.
     pub fn default_workspace(&self) -> usize {
-        self.default_workspace_in(self.ribbon.mode())
+        self.default_workspace_in(self.layout().mode())
     }
 
     pub fn default_workspace_in(&self, mode: Mode) -> usize {
@@ -141,7 +141,7 @@ impl Subline {
         self.keyboard().change_repeat_info(rate, delay);
         for g in 0..self.grids.len() {
             let mode = self.grid_mode(g);
-            self.grid_mut(g).set_mode(mode);
+            self.grids.get_mut(g).set_mode(mode);
         }
         for i in 0..self.displays.list.len() {
             self.with_screen(i, |s| s.shell_changed());
