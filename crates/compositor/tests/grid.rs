@@ -524,8 +524,10 @@ fn home_is_drawn_once_and_moved_until_it_changes() {
         compositor.screenshot();
     };
     // The clock turning a minute draws it again; then the swipes are tried again.
+    let mut start_minute;
     loop {
         let (start, drawn) = (minute(), bakes());
+        start_minute = start;
         swipe(0.8, 0.2);
         assert_eq!(at(&compositor), (5, View::Home), "the empty cell beside");
         swipe(0.2, 0.8);
@@ -534,6 +536,15 @@ fn home_is_drawn_once_and_moved_until_it_changes() {
             assert_eq!(bakes(), drawn, "the cells moved home's picture without drawing it again");
             break;
         }
+    }
+
+    // Scrolling the apps moves the grid's layer: home is not drawn again for each offset.
+    let drawn = bakes();
+    compositor.replay_finger(&common::drag((0.5, 0.8), (0.5, 0.6), 300));
+    compositor.wait_still();
+    compositor.screenshot();
+    if minute() == start_minute {
+        assert_eq!(bakes(), drawn, "scrolled without drawing home again");
     }
 
     let drawn = bakes();

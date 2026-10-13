@@ -113,6 +113,23 @@ fn tabs_switch_by_tap_swipe_keys_and_click() {
     watchers(&c, 1);
 }
 
+/// The panel's height follows the page's as the tabs slide: its background is not rasterized
+/// anew at each height.
+#[test]
+fn the_panel_grows_with_its_page_without_rasterizing_it() {
+    let c = Compositor::start_with("952x1520", 0, &[], &[]);
+    c.wait_still();
+    let shapes = || c.state().shape_bakes;
+    let before = shapes();
+    c.action(Action::Notifications);
+    c.wait_still();
+    for tab in [1, 2, 0, 1] {
+        c.tap(at(TABS[tab], TAB_Y));
+        wait_tab(&c, ["notifications", "monitor", "media"][tab]);
+    }
+    assert_eq!(shapes(), before, "no big shape for the panel");
+}
+
 #[test]
 fn the_monitor_is_let_go_while_the_session_is_locked() {
     let c = Compositor::start_with("952x1520", 0, &[], &[]);
