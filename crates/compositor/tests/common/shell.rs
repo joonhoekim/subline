@@ -21,9 +21,15 @@ use smithay_client_toolkit::{
     shell::{
         WaylandSurface,
         wlr_layer::{LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure},
+        xdg::{
+            XdgPositioner,
+            popup::{Popup, PopupConfigure, PopupHandler},
+        },
     },
+    registry::SimpleGlobal,
     shm::{Shm, ShmHandler, slot::SlotPool},
 };
+use wayland_protocols::xdg::shell::client::{xdg_positioner, xdg_wm_base};
 use wayland_client::{
     Connection, QueueHandle,
     globals::registry_queue_init,
@@ -51,6 +57,8 @@ pub struct LayerSpec {
     pub exclusive: i32,
     pub keyboard: KeyboardInteractivity,
     pub color: u32,
+    /// Once configured it opens a 100×50 popup (white) below its middle, as a bar's menu.
+    pub popup: bool,
 }
 
 /// A layer surface drawn at whatever size it is configured to.
@@ -59,6 +67,8 @@ pub struct TestLayer {
     pub size: Arc<Mutex<(u32, u32)>>,
     pub input: Arc<InputLog>,
     pub frames: Arc<AtomicU32>,
+    /// Its popup was configured and drawn.
+    pub popup_drawn: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -70,7 +80,8 @@ impl TestLayer {
         let input = Arc::new(InputLog::default());
         let frames = Arc::new(AtomicU32::new(0));
         let stop = Arc::new(AtomicBool::new(false));
-        let (size2, input2, frames2, stop2) = (size.clone(), input.clone(), frames.clone(), stop.clone());
+        let popup_drawn = Arc::new(AtomicBool::new(false));
+        let (size2, input2, frames2, stop2, popup2) = (size.clone(), input.clone(), frames.clone(), stop.clone(), popup_drawn.clone());
         let thread = std::thread::spawn(move || {
             let conn = Connection::from_socket(stream).unwrap();
             let (globals, mut queue) = registry_queue_init::<Client>(&conn).unwrap();
@@ -86,9 +97,14 @@ impl TestLayer {
             layer.commit();
             let mut client = Client::new(&globals, &qh, shm, spec.color, input2);
             client.layer = Some((layer, size2, frames2));
+            if spec.popup {
+                let wm_base: xdg_wm_base::XdgWmBase = globals.bind(&qh, 1..=5, smithay_client_toolkit::globals::GlobalData).unwrap();
+                let xdg = (SimpleGlobal::from_bound(wm_base.clone()), SimpleGlobal::from_bound(wm_base));
+                client.menu = Some(Menu { xdg, compositor, popup: None, drawn: popup2 });
+            }
             run(&conn, &mut queue, &mut client, &stop2, |_| {});
         });
-        Self { size, input, frames, stop, thread: Some(thread) }
+        Self { size, input, frames, popup_drawn, stop, thread: Some(thread) }
     }
 
     pub fn size(&self) -> (u32, u32) {
@@ -195,7 +211,16 @@ struct Client {
     wl_keyboard: Option<wl_keyboard::WlKeyboard>,
     wl_pointer: Option<wl_pointer::WlPointer>,
     layer: Option<(LayerSurface, Arc<Mutex<(u32, u32)>>, Arc<AtomicU32>)>,
+    menu: Option<Menu>,
     lock: Option<LockState>,
+}
+
+struct Menu {
+    /// xdg_wm_base as the positioner and the popup each ask for it.
+    xdg: (SimpleGlobal<xdg_wm_base::XdgWmBase, 6>, SimpleGlobal<xdg_wm_base::XdgWmBase, 5>),
+    compositor: CompositorState,
+    popup: Option<Popup>,
+    drawn: Arc<AtomicBool>,
 }
 
 impl Client {
@@ -212,6 +237,7 @@ impl Client {
             wl_keyboard: None,
             wl_pointer: None,
             layer: None,
+            menu: None,
             lock: None,
         }
     }
@@ -260,7 +286,36 @@ impl LayerShellHandler for Client {
         if let Some((_, size, _)) = &self.layer {
             *size.lock().unwrap() = (w, h);
         }
+        if let Some(menu) = &mut self.menu
+            && menu.popup.is_none()
+        {
+            let positioner = XdgPositioner::new(&menu.xdg.0).unwrap();
+            positioner.set_size(100, 50);
+            positioner.set_anchor_rect(0, 0, w as i32, h as i32);
+            positioner.set_anchor(xdg_positioner::Anchor::Bottom);
+            positioner.set_gravity(xdg_positioner::Gravity::Bottom);
+            let popup = Popup::from_surface(None, &positioner, qh, menu.compositor.create_surface(qh), &menu.xdg.1).unwrap();
+            layer.get_popup(popup.xdg_popup());
+            popup.wl_surface().commit();
+            menu.popup = Some(popup);
+        }
     }
+}
+
+impl PopupHandler for Client {
+    fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, popup: &Popup, config: PopupConfigure) {
+        let (w, h) = (config.width.max(1) as u32, config.height.max(1) as u32);
+        let surface = popup.wl_surface().clone();
+        let color = std::mem::replace(&mut self.color, 0xffffffff);
+        self.fill(&surface, w, h);
+        self.color = color;
+        surface.commit();
+        if let Some(menu) = &self.menu {
+            menu.drawn.store(true, Ordering::Relaxed);
+        }
+    }
+
+    fn done(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &Popup) {}
 }
 
 impl SessionLockHandler for Client {

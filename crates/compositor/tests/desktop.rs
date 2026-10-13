@@ -25,7 +25,7 @@ fn open(compositor: &Compositor, app: &str, color: u32) -> TestWindow {
 }
 
 fn bar(color: u32, keyboard: KeyboardInteractivity) -> LayerSpec {
-    LayerSpec { layer: Layer::Top, anchor: Anchor::TOP | Anchor::LEFT | Anchor::RIGHT, size: (0, 40), exclusive: 40, keyboard, color }
+    LayerSpec { layer: Layer::Top, anchor: Anchor::TOP | Anchor::LEFT | Anchor::RIGHT, size: (0, 40), exclusive: 40, keyboard, color, popup: false }
 }
 
 fn work_area(compositor: &Compositor) -> [i32; 4] {
@@ -74,10 +74,23 @@ fn a_top_bar_hangs_below_the_strip_and_keeps_its_zone_clear() {
 }
 
 #[test]
+fn a_bar_menu_opens_below_the_bar_over_the_windows() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let _a = open(&compositor, "test.a", RED.0);
+    let layer = TestLayer::open(&compositor.wayland, LayerSpec { popup: true, ..bar(GREEN.0, KeyboardInteractivity::None) });
+    wait_for("the menu drawn", || layer.popup_drawn.load(Ordering::Relaxed).then_some(()));
+    compositor.wait_still();
+    wait_for("the menu on screen", || {
+        let shot = compositor.screenshot();
+        (shot.pixel((760, 50)) == GREEN.1 && shot.pixel((760, 100)) == [0xff, 0xff, 0xff] && shot.pixel((700, 100)) == RED.1).then_some(())
+    });
+}
+
+#[test]
 fn an_overlay_is_over_the_windows_and_takes_the_tap() {
     let compositor = Compositor::start_rotated("1520x952", 0);
     let a = open(&compositor, "test.a", RED.0);
-    let spec = LayerSpec { layer: Layer::Overlay, anchor: Anchor::empty(), size: (200, 200), exclusive: 0, keyboard: KeyboardInteractivity::None, color: BLUE.0 };
+    let spec = LayerSpec { layer: Layer::Overlay, anchor: Anchor::empty(), size: (200, 200), exclusive: 0, keyboard: KeyboardInteractivity::None, color: BLUE.0, popup: false };
     let layer = TestLayer::open(&compositor.wayland, spec);
     wait_for("the overlay configured", || (layer.size() == (200, 200)).then_some(()));
     compositor.wait_still();
@@ -107,7 +120,7 @@ fn an_exclusive_layer_takes_the_keys_until_it_goes() {
     key(&compositor, 30);
     wait_for("the window typed into", || pressed(&a.text.keys, 30).then_some(()));
 
-    let spec = LayerSpec { layer: Layer::Top, anchor: Anchor::TOP, size: (300, 100), exclusive: 0, keyboard: KeyboardInteractivity::Exclusive, color: BLUE.0 };
+    let spec = LayerSpec { layer: Layer::Top, anchor: Anchor::TOP, size: (300, 100), exclusive: 0, keyboard: KeyboardInteractivity::Exclusive, color: BLUE.0, popup: false };
     let layer = TestLayer::open(&compositor.wayland, spec);
     wait_for("the keyboard on the layer", || layer.input.keyboard_entered.load(Ordering::Relaxed).then_some(()));
     key(&compositor, 31);

@@ -57,13 +57,14 @@ impl WlrLayerShellHandler for Subline {
 
 impl Subline {
     /// A commit of a layer surface or one of its subsurfaces: the first one is answered with a
-    /// configure, later ones lay its display's layers out again. False for other surfaces.
+    /// configure, later ones lay its display's layers out again. False for other surfaces,
+    /// popups of layer surfaces among them (they are mapped as any popup).
     pub fn layer_commit(&mut self, surface: &WlSurface) -> bool {
         let mut root = surface.clone();
         while let Some(parent) = get_parent(&root) {
             root = parent;
         }
-        let Some((output, _)) = self.layer_of(&root) else { return false };
+        let Some((output, _)) = self.layer_of(&root).filter(|(_, l)| *l.wl_surface() == root) else { return false };
         self.queue_redraw(&output);
         if *surface != root {
             return true;
