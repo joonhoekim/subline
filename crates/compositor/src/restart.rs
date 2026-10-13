@@ -22,6 +22,8 @@ struct Start {
     args: Vec<OsString>,
     env: Vec<(OsString, OsString)>,
     restarted: Option<OsString>,
+    /// Descriptors the starter passed on, by number, device and inode: passed on again.
+    inherited: Vec<(i32, u64, u64)>,
 }
 
 static START: OnceLock<Start> = OnceLock::new();
@@ -35,7 +37,8 @@ pub unsafe fn remember() {
     if restarted.is_some() {
         unsafe { std::env::remove_var(RESTARTED) };
     }
-    let start = Start { args: std::env::args_os().collect(), env: std::env::vars_os().collect(), restarted };
+    let inherited = open_fds().into_iter().filter_map(|fd| Some((fd, identity(fd)?))).map(|(fd, (dev, ino))| (fd, dev, ino)).collect();
+    let start = Start { args: std::env::args_os().collect(), env: std::env::vars_os().collect(), restarted, inherited };
     let _ = START.set(start);
 }
 
@@ -80,10 +83,25 @@ fn binary() -> PathBuf {
     if path.is_file() { path } else { exe }
 }
 
-/// Every descriptor but stdio closes on exec: the seat, DRM, input, sockets, pipes.
-fn close_on_exec() {
-    let fds: Vec<i32> = std::fs::read_dir("/proc/self/fd").into_iter().flatten().flatten().filter_map(|e| e.file_name().to_str()?.parse().ok()).collect();
-    for fd in fds.into_iter().filter(|&fd| fd > 2) {
+fn open_fds() -> Vec<i32> {
+    std::fs::read_dir("/proc/self/fd").into_iter().flatten().flatten().filter_map(|e| e.file_name().to_str()?.parse().ok()).filter(|&fd| fd > 2).collect()
+}
+
+fn identity(fd: i32) -> Option<(u64, u64)> {
+    let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
+    (unsafe { libc::fstat(fd, stat.as_mut_ptr()) } == 0).then(|| {
+        let stat = unsafe { stat.assume_init() };
+        (stat.st_dev as u64, stat.st_ino as u64)
+    })
+}
+
+/// Every descriptor of this image closes on exec (the seat, DRM, input, sockets, pipes); stdio
+/// and what the starter passed stay as they came.
+fn close_on_exec(inherited: &[(i32, u64, u64)]) {
+    for fd in open_fds() {
+        if identity(fd).is_some_and(|(dev, ino)| inherited.contains(&(fd, dev, ino))) {
+            continue;
+        }
         unsafe {
             let flags = libc::fcntl(fd, libc::F_GETFD);
             if flags >= 0 {
@@ -94,11 +112,11 @@ fn close_on_exec() {
 }
 
 fn exec(socket: &OsString) -> ! {
-    close_on_exec();
     let Some(start) = START.get() else {
         tracing::error!("restart: the start was not remembered");
         std::process::exit(1);
     };
+    close_on_exec(&start.inherited);
     let binary = binary();
     tracing::info!(binary = %binary.display(), "restart: exec");
     let mut command = Command::new(&binary);

@@ -37,6 +37,7 @@ graph TB
     main["main.rs<br/>인자·루프·하위 명령"]
     msg["msg.rs<br/>subline msg: IPC 클라이언트"]
     record["record.rs<br/>subline record: 터치 기록"]
+    restart["restart.rs<br/>제자리 다시 시작: 같은 PID로 exec<br/>도우미 프로세스"]
   end
   subgraph be["백엔드와 기기"]
     backend["backend.rs<br/>enum Backend: Udev·Winit·Headless<br/>BackendCaps·make_output"]
@@ -278,7 +279,7 @@ sequenceDiagram
 - **디스플레이**: udev 변경 → `scan`(커넥터 차이, `udev/connectors.rs`) → `head_added`·`head_removed`·`modes_changed` → `outputs_plugged` → 목표 계산(`subline-config`의 displays) → `outputs_apply`(끄기 → 켜기 → 모드 → 배율·회전·자리) → `add_display`·`add_mirror` → `grids_settle` → `relayout`. IPC `output-set`과 wlr-output-management도 같은 길이다. 디스플레이를 다시 꽂으면 EDID(`display_key`)로 기억한 격자를 돌려준다.
 - **IPC**: 유닉스 소켓의 JSON 줄(`subline-ipc`). `State::handle_request`가 백엔드가 필요한 요청(출력 더하기·빼기·설정)을 하고 나머지는 `Subline::handle_request`가 `perform`·`screenshot`·상태·시험 훅으로 나눈다. 이벤트는 연결마다 큐에 쌓고, 64줄 넘게 밀린 구독자는 끊는다. `subline msg`(`msg.rs`)가 같은 소켓의 클라이언트다.
 - **시스템 값**: `providers/`가 영역마다(배터리, 밝기, 네트워크, 블루투스, 오디오, 전원, 미디어, 모니터) 스냅숏 하나를 `Subline.providers`에 둔다. 보는 쪽(`Consumer`: 스트립, control center, 시스템 탭, 미디어 탭, 배터리 경고)이 보이는 수를 `providers_watch`로 알리면 `Interest`가 영역마다 주기를 정하고, 제어 스레드(`control.rs`: D-Bus·`wpctl`)와 샘플러 스레드(`sampler.rs`: `subline-sysinfo`로 sysfs·/proc)가 그 주기로 깨어 calloop 채널로 `Update`를 보낸다. 미디어 스레드(`media.rs`)는 MPRIS 신호로 움직이고 headless `--notifications`에서도 돈다. 신호를 받는 연결과 플레이어에 묻는 연결은 따로다(거르지 않은 신호 큐에 답도 쌓여, 차면 묻는 답을 못 받는다). 제어 스레드는 한 번에 온 명령을 줄이고(`coalesce`: 같은 종류의 밝기·볼륨은 마지막 것만) 명령이 바꾼 영역만 바로 다시 읽는다. 바뀐 영역을 보는 쪽이 있을 때만 다시 그린다. 명령은 `providers.send(SystemCommand)`, 미디어는 `media_command`로 활성 플레이어(`active_player`: 미디어 탭에서 고른 것이 먼저)에 간다. 미디어 탭은 손가락이 닿을 때 보이던 플레이어에 보낸다(`media_command_to`).
-- **세션**: `session.rs`가 모든 격자의 배치를 바뀔 때마다 `~/.local/state/subline/session.json`에 적고, 시작할 때(`session_start`) 앱을 띄워 제자리에 놓는다. `--drm` 세션의 systemd·D-Bus 환경은 `session_env.rs`(직접, uwsm, 끔), X11 앱은 `xwayland.rs`(xwayland-satellite), 터미널 고르기는 `terminal.rs`다.
+- **세션**: `session.rs`가 모든 격자의 배치를 바뀔 때마다 `~/.local/state/subline/session.json`에 적고(1초 뒤, 다시 시작할 때는 바로 `session_save_now`), 시작할 때(`session_start`) 앱을 띄워 제자리에 놓는다. `--drm` 세션의 systemd·D-Bus 환경은 `session_env.rs`(직접, uwsm, 끔), X11 앱은 `xwayland.rs`(xwayland-satellite), 터미널 고르기는 `terminal.rs`다.
 
 ## 셸 화면
 
@@ -359,6 +360,8 @@ graph TB
 - **이름**: 핸들러에 넘기는 페이지는 `this`, 위젯을 채우는 동안의 표시는 `filling`, 읽고 보이기는 `refresh`, 보이기만은 `render`다. 실패는 `Ui::report(what, err)`가 stderr와 토스트로 알린다.
 - **동작 표**: 키와 제스처가 부르는 셸 동작은 `subline_config::ACTIONS`(이름, 한국어 이름, 제스처에 쓸 수 있는지) 하나이고 `GESTURE_ACTIONS`는 거기서 만든다.
 
+- **다시 시작**: IPC `restart`나 동작 `restart` → `Subline::restart`(배치를 바로 쓰고 `restart_requested`, 루프를 멈춘다. 답은 그 앞에 나간다) → `main`이 루프가 끝난 뒤 `restart::run`: 도우미(`restart::helper`로 띄운 xwayland-satellite, monitor-sensor)를 끝내고, 상태를 버리고, 시트의 소스(`Backend::seat_source`)를 루프에서 빼 시트를 닫고, 디스크립터를 close-on-exec로 해서 처음의 명령줄·환경으로 설치된 파일을 exec한다. 새 이미지는 `restart::restarted()`로 알고 같은 Wayland 이름을 잡으며, udev는 시트를 다시 해 보고 첫 pageflip을 지켜본다. 자세한 것은 [시험과 검증](testing.md#제자리-다시-시작).
+
 ## 시험
 
 - **순수 크레이트와 모듈 단위 시험**: `cargo test -p subline-config -p subline-ipc -p subline-gesture -p subline-osk-layout -p subline-hangul -p subline-sysinfo -p subline-settings`. 배치 모델은 연산을 무작위로 섞어 모델이 온전한지 본다(`layout.rs`의 `operations_at_random_keep_the_model_whole`, `bsp.rs`의 `operations_at_random_keep_the_tree_whole`). 인식기는 실제 터치 기록을 재생한다(`crates/gesture/tests/recorded.rs`).
@@ -367,6 +370,7 @@ graph TB
 - **성능 기준선**(`tools/bench.sh`, `benches/shell.rs`): release 빌드의 GPU headless에서 시나리오마다 `perf`와 CPU 시간·메모리를 재어 `perf/baseline/<호스트>.json`과 비교한다.
 - **무작위 시험**: `tests/random.rs`가 창·격자·디스플레이를 씨앗 있는 무작위 차례로 바꾸고, 컴포지터는 바뀔 때마다 규칙을 확인하며 시험은 IPC로 본 상태를 맞춰 본다. `tests/replay.rs`는 기록한 터치(`traces/`)를 재생한다.
 - **실기기 검사**(`tools/device-check.sh`, `crates/check`): 살아 있는 세션을 밖에서 읽고(조용한 단계), 주인이 손을 뗐을 때 uinput 터치·키와 검사 훅(`sensor`, `screen-power`, `feedback` 이벤트, `inputs`, `home-apps`, `close-window`)으로 몬다(운전 단계). 층마다 무엇을 확인하는지와 아직 못 하는 것은 [시험과 검증](testing.md)에 있다.
+- **다시 시작**(`tests/restart.rs`): 바이너리 사본으로 띄운 headless를 그 파일을 바꾼 뒤 다시 시작해, PID·소켓이 같고 바꾼 파일이 돌며 배치가 바로 저장되고 디스크립터가 새지 않으며 앱의 창이 제자리로 오는지 본다. DRM 검사의 `a_restart_takes_the_card_again`이 vkms에서 카드와 vblank를 다시 얻는지 본다.
 - **DRM 검사**(`tools/drm-check.sh`, `tests/drm.rs`): vkms의 configfs로 만든 가상 카드와 따로 둔 시트(`seat-subline-check`)에 두 번째 `subline --drm`을 띄운다(`--drm-device`·`--seat`, libseat의 noop 백엔드, `SUBLINE_BUILTIN_CONNECTOR=Virtual-1`이 내장 패널 자리). 진짜 udev 백엔드의 KMS·pageflip·핫플러그·libinput을 지나고, 커넥터를 꽂고 빼며 커널의 원자 상태(debugfs)로 맞춰 본다. 변수가 없으면 시험은 그냥 지나간다.
 - **느릴 때 흔들리는 시험**: 부하가 크면 `grid::home_is_drawn_once…`, `grid::a_restored_grid_comes_back_in_shape_on_the_default_cell`, `osk::modifiers_arrows_and_numbers_are_on_the_keyboard`, `frames::a_window_redrawing_on_one_display_leaves_the_other_still`(다른 frames 시험과 함께 돌 때), `mirror::a_mirror_shows_the_panel_whole_with_bars`, `empty::covers_are_drawn_once_and_moved`, `displays::a_tap_on_a_monitors_dock_takes_the_keyboard_to_the_window`, `overview::a_close_button_held_fills_only_on_its_own_display`, `gpu::a_video_on_the_gpu_draws_every_refresh_and_waits_for_the_gpu`(release 빌드가 함께 돌 때), workspaces·outputs 소켓 시험 하나가 가끔 실패한다. 다시 돌려 보고 나서 걱정한다.
 
@@ -397,6 +401,7 @@ graph TB
 | 셸 단축키가 가져가지 않은 키의 주인 | **TextOwner** (`Field`·`External`·`Builtin`·`App`) | |
 | 키보드 포커스의 주인 | **KeyboardOwner** (`keyboard_focus.rs`) | |
 | 그리터와 잠금 | **modal** (`modal()`, `ModalKind`) | 옛 `greeter.is_some()` 검사 |
+| 같은 프로세스에서 바이너리를 다시 exec함 | **restart** (`restart.rs`, `Subline::restart`, 새 이미지는 `restarted()`) | 컴포지터에 딸린 프로세스는 **helper**(`restart::helper`) |
 | 시스템 값의 한 영역과 그것을 보는 쪽 | **provider**, **Consumer** (`providers/`) | |
 | 패널이 보이는 것 | **page** (`PageId`, `PageInput`) | |
 | 창 하나가 제 디스플레이 전체를 덮음 | **fullscreen** (`Subline.fullscreen`, `fullscreen_in_front`, `strip_covered`) | 칸을 채우는 타일은 **maximize**(`maximize-tile`, `Workspace.maximized`) |

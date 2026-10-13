@@ -655,7 +655,7 @@ mod tests {
 
     /// Every action the compositor takes. A new one fails to compile in `listed` until it is
     /// added there and here.
-    const EVERY: [subline_ipc::Action; 27] = {
+    const EVERY: [subline_ipc::Action; 28] = {
         use subline_ipc::Action::*;
         [
             FocusColumnLeft,

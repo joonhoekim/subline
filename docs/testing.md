@@ -142,6 +142,7 @@ tools/drm-check.sh setup            # 카드와 규칙만 (손으로 띄워 볼 
 | uinput | `inject --isolated serve` | 검사 시트의 터치스크린과 키보드를 libinput이 보고 패널에 놓으며, 위 엣지 끌기가 패널을 열고, 홈 검색에 친 글자가 아이콘을 줄인다 |
 | usb touch | `[touch] output = "Virtual-3"`, `inject --isolated --usb serve` | 터치스크린이 Virtual-3에 놓이고 거기서 끈 엣지가 그 디스플레이에서 패널을 연다 |
 | lock | `subline-check lock --seconds 3` | 잠기고 패널에 잠금 표면이 그려지며 풀린다 |
+| restart | `restart` | PID가 같고, 패널이 KMS에서 다시 켜지며, 카드를 쥔 디스크립터 수가 전과 같다(옛 이미지의 것이 닫혔다). monitor-sensor가 하나, 새 창에 프레임 콜백이 다시 온다(60개가 10초 안에, 박자는 vblank 시험이 본다), 새 monitor-sensor의 말로 패널이 돈다, 알림 이름을 다시 잡는다. noop 백엔드라 logind의 `TakeControl`·`ReleaseControl`은 지나지 않는다 |
 | pause | | 건너뜀: 아래 표 |
 | live | 운전 단계 전체(`live --intrusive --force --isolated --skip vt,journal,traces`), 패널을 2560x1600으로 | 운전 단계의 표가 모두 통과. vt는 seat0의 화면을 가져가고, journal은 주인의 로그이며, traces는 기기의 세로 패널에서 기록한 것이라 뺀다 |
 
@@ -154,16 +155,52 @@ DRM 검사로 찾은 것(2026-10-13): 작은 디스플레이(1024x768이나 800x
 
 ## 설치한 뒤
 
-에이전트가 기기에서 바이너리를 바꾼 뒤의 차례다. 사람은 로그인만 한다.
+에이전트가 기기에서 바이너리를 바꾼 뒤의 차례다. 사람이 할 일은 없다(제자리 다시 시작이 안 될 때만 로그인).
 
-1. release 빌드를 고치고 `tools/session/install.sh`로 바이너리를 바꾼다.
-2. 사람에게 Ctrl+Alt+Backspace 뒤 다시 로그인해 달라고 한다(`nautice say -c visual`, 배너만). 아래 자동 로그인을 켜 두었으면 이 단계도 없다.
-3. 새 세션이 뜨면(`subline msg version`이 답하면) `tools/device-check.sh`를 돌린다. 운전 단계는 사람이 기기를 떠난 뒤 `--intrusive`로, 아니면 다음 기회에.
+1. release 빌드를 고치고 `tools/session/install.sh --restart`로 바이너리를 바꾼다. 살아 있는 세션이 있고 주인이 10분 넘게 손대지 않았거나 화면이 꺼져 있으면 그 세션을 [제자리에서 다시 시작](#제자리-다시-시작)하고(`subline msg restart`가 새 이미지가 답할 때까지 기다린다), 아니면 왜 하지 않았는지 말하고 끝낸다. 잠긴 세션은 다시 시작하지 않는다.
+2. 다시 시작하지 않았으면 나중에 주인이 손을 뗐을 때 `subline msg restart`를 하거나, 사람에게 Ctrl+Alt+Backspace 뒤 다시 로그인해 달라고 한다(`nautice say -c visual`, 배너만).
+3. 새 이미지가 뜨면(`subline msg version`이 답하면) `tools/device-check.sh`를 돌린다. 운전 단계는 사람이 기기를 떠난 뒤 `--intrusive`로, 아니면 다음 기회에.
 4. `report.md`의 실패를 고친다. 보이는 모습은 스크린샷으로 본다.
+
+### 제자리 다시 시작
+
+`subline msg restart`(IPC `restart`, 묶을 수 있는 동작 `restart`)는 컴포지터가 같은 프로세스에서 제 바이너리를 다시 exec하게 한다. PID가 그대로라 logind 세션, 그 scope, greetd의 자식이 남고, 로그인 화면을 거치지 않는다. 하는 일과 차례(`restart.rs`):
+
+1. 요청에 먼저 답하고 루프를 멈춘다. 배치(`session.json`)는 저장 지연(1초)을 기다리지 않고 바로 쓴다.
+2. 도우미(`PR_SET_PDEATHSIG`로 띄운 xwayland-satellite, monitor-sensor)를 SIGTERM으로 끝내고 1초까지 기다린다. exec는 죽음이 아니라 그대로 두면 새 이미지의 것과 둘이 된다.
+3. 로그아웃할 때처럼 상태를 버린다: DRM은 시작 전의 상태로 되돌리고(콘솔이 잠깐 보일 수 있다), 시트의 이벤트 소스를 루프에서 빼서 libseat 시트를 닫는다(logind 백엔드는 `ReleaseControl`을 동기로 부른다). 루프의 핸들을 쥔 소스가 루프를 살려 두므로 시트는 손으로 뺀다.
+4. stdio와 시작할 때 물려받은 것(번호, 장치, inode가 같은 것) 밖의 모든 디스크립터를 close-on-exec로 하고, 처음 시작한 명령줄과 환경에 `SUBLINE_RESTARTED=<Wayland 이름>`을 더해 exec한다. 바이너리는 `/proc/self/exe`가 가리키던 경로다: 설치가 파일을 바꿨으면(링크가 "… (deleted)") 그 경로의 새 파일, 아무것도 없으면 옛 이미지 그대로. 버리기가 5초 넘게 걸리면 다른 스레드가 그냥 exec한다.
+5. 새 이미지는 그 변수를 환경에서 지우고 같은 Wayland 이름을 다시 잡는다(IPC 소켓은 PID가 같아 경로도 같다). 시트 열기는 10초까지 다시 해 본다(logind가 옛 컨트롤러가 간 것을 아직 못 봤을 때). 세션이 활성인데 15초 안에 pageflip이 하나도 없으면 오류로 끝난다: greetd가 로그인 화면을 보이고, 검은 화면에 멈춰 있지 않는다. 옛 이미지가 띄운 앱은 새 이미지의 자식으로 남아 끝나는 대로 거둔다.
+6. 클라이언트는 연결을 잃고 끝난다. 배치 복원이 앱을 다시 띄워 제자리에 놓는다(`--drm`이나 `--session`).
+
+정한 것 \[잠정\]: Wayland 소켓은 넘기지 않고 같은 이름으로 다시 만든다(클라이언트는 어차피 끊긴다). 잠긴 세션은 다시 시작하지 않는다(잠근 프로그램이 연결과 함께 사라져 새 이미지는 잠기지 않은 채로 뜬다). xwayland-satellite가 SIGTERM에 Xwayland의 잠금 파일을 남기면 새 이미지는 다음 빈 X 디스플레이를 쓴다.
+
+**logind의 길.** DRM 검사(noop 백엔드)는 디스크립터가 닫혀 DRM master가 새 이미지로 넘어가는 것까지만 본다. 기기 세션은 logind 백엔드이고, systemd 257과 libseat 0.9.1의 소스로 본 차례는 이렇다:
+
+- logind는 세션 컨트롤러를 D-Bus 연결의 고유 이름으로 쥐고(`sd_bus_track`) 연결이 끊기면 `session_drop_controller`로 놓는다. 명시적인 `ReleaseControl`도 같은 함수다: 장치를 모두 풀고(DRM은 master를 떨구고, evdev는 revoke) VT를 텍스트 모드·자동 전환으로 되돌린다(`session_restore_vt`).
+- `TakeControl`은 같은 세션의 소유자면 받고, 다른 컨트롤러가 있으면 `force=false`(libseat가 늘 이것)로는 EBUSY다. 세션은 libseat가 `XDG_SESSION_ID`나 PID로 찾으므로 PID가 같은 새 이미지는 같은 세션을 연다. 새 컨트롤러는 VT를 다시 그래픽 모드로 바꾼다(`session_prepare_vt`).
+- subline은 exec 전에 시트를 닫아 `ReleaseControl`을 기다려 받으므로, 새 이미지의 `TakeControl`이 먼저 오는 경쟁은 없다. 시트를 닫지 못하고 exec하면(버리기가 걸려 다른 스레드가 exec했을 때) 연결이 끊긴 것을 logind가 볼 때까지 EBUSY일 수 있어 10초 동안 다시 해 본다.
+- 세션의 fifo(pam_systemd가 CLOEXEC로 dup한 것)는 greetd의 PAM 프로세스가 쥐고 subline에는 없어서, 디스크립터를 닫아도 세션이 끝나지 않는다.
+- 위험: VT가 텍스트 모드로 돌았다 오는 사이 콘솔이 잠깐 보인다. 세션이 다른 VT에 있을 때 다시 시작하면 새 이미지는 비활성 세션으로 뜨고 화면은 돌아왔을 때 켜진다(첫 프레임 감시는 활성일 때만 센다). 새 이미지가 시트나 카드를 못 얻으면 오류로 끝나 greetd의 로그인 화면이 뜬다. 처음 몇 번은 아래로 확인한다.
+
+**처음 실기기에서 돌릴 때 확인할 것.** 이 기능이 들어가기 전의 세션은 `restart`를 모르므로 처음 한 번은 다시 로그인해야 한다. 그 뒤 주인이 손을 뗐을 때 `tools/session/install.sh --restart`(또는 `subline msg restart`)를 하고 에이전트가 스스로 맞춰 본다:
+
+| 확인 | 어떻게 |
+| --- | --- |
+| 같은 프로세스, 새 바이너리 | 전후의 `pgrep -u $USER -x subline`이 같고, `readlink /proc/<pid>/exe`에 "(deleted)"가 없다 |
+| 같은 로그인 세션 | `loginctl show-session <id> -p State -p Active -p Type`이 `active`, `yes`, `wayland`이고 세션 id가 같다(`loginctl list-sessions`) |
+| 시트를 다시 잡았다 | `~/.local/state/subline/session.log`에 `restart: exec`, `restarted`가 있고 `the seat is not free yet`나 `no frame shown`이 없다. `journalctl -b -u systemd-logind`에 그 시각의 오류가 없다 |
+| 화면이 그린다 | `subline msg perf on`, 2초 뒤 `perf status`의 프레임 수가 0이 아니다. `subline msg screenshot`이 셸을 보인다 |
+| 입력 | `subline msg inputs`가 터치스크린과 키보드를 전처럼 보인다(revoke된 옛 디스크립터가 아니라 새로 연 것) |
+| 도우미가 하나씩 | `pgrep -P <pid> -a`에 monitor-sensor 하나, xwayland-satellite 하나 |
+| 앱이 돌아왔다 | `subline msg state`의 창이 다시 시작하기 전의 `session.json`과 같은 자리 |
+| 환경 | `systemctl --user show-environment`의 `WAYLAND_DISPLAY`가 같은 이름, polkit 에이전트가 다시 떴다(`pgrep -a polkit`) |
+
+사람에게는 VT가 텍스트로 돌았다 오는 깜박임이 거슬리는지만 묻는다.
 
 ### 로그인 없이
 
-로그인을 사람 없이 하는 길은 greetd의 `[initial_session]`이다. greetd는 시작할 때 한 번 이 명령을 그 사용자로 비밀번호 없이 띄우고, 그 세션이 끝나면 평소의 로그인 화면(`[default_session]`)을 보인다.
+바이너리를 바꾼 뒤의 길은 위의 제자리 다시 시작이 먼저다. 그것이 안 될 때(실패해 로그인 화면으로 떨어졌을 때, 세션이 잠겼을 때, 이 기능 전의 세션) 로그인을 사람 없이 하는 다른 길은 greetd의 `[initial_session]`이다. greetd는 시작할 때 한 번 이 명령을 그 사용자로 비밀번호 없이 띄우고, 그 세션이 끝나면 평소의 로그인 화면(`[default_session]`)을 보인다.
 
 ```toml
 [initial_session]
@@ -308,6 +345,7 @@ tools/bench.sh --dumps DIR          # 번마다의 perf 덤프를 DIR/<시나리
 | 카드와 시트 고르기 | | | 다른 카드·seat0 입력을 열지 않음, 누구도 그 카드를 열지 않음 | | | |
 | 세션 저장·복원 | | session 시험 | live | | `session.json` 비교 | |
 | 그리터·greetd 로그인 | | greeter 시험 | | | | 실제 PAM 로그인(아래) |
+| 제자리 다시 시작 | | restart 시험(같은 PID, 바꾼 파일, 같은 소켓, 바로 저장, 새는 디스크립터, 창이 제자리로) | restart(noop 시트, KMS, vblank, 도우미) | | | logind 시트 넘기기(아래) |
 | 설정 앱 | 순수 부분 | | | | | GTK 화면(아래) |
 
 ## 아직 확인하지 못하는 것
@@ -322,6 +360,7 @@ tools/bench.sh --dumps DIR          # 번마다의 perf 덤프를 DIR/<시나리
 | 기기 패널이 실제로 꺼졌는지(DPMS) | DRM 검사가 같은 코드로 vkms의 CRTC가 꺼지는 것은 보지만, 기기의 실기기 검사는 프레임이 멈춘 것만 본다 | 실기기 검사가 패널 카드의 `/sys/kernel/debug/dri/1/state`를 읽기만 해서(`sudo -n`) DSI-1의 CRTC `active`를 맞춰 본다. 패널 자체(백라이트)는 남는다 |
 | 기기에서 기록한 trace를 DRM 위에서 | trace는 기기의 세로 패널(1904x3040) 좌표이고 vkms에는 세로 모드가 없다 | headless `replay`와 기기의 운전 단계가 본다 |
 | 두 터치스크린 동시 | 인식기가 하나다([코드 구조](architecture.md#남은-것)) | 인식기를 장치마다로 나눈 뒤 주입기로 장치 둘을 만들어 동시에 넣는다 |
+| 제자리 다시 시작의 logind 길(`ReleaseControl` → exec → `TakeControl`, VT 모드) | DRM 검사의 인스턴스는 noop 백엔드이고, logind는 seat0의 세션만 맡는다 | 위 [처음 실기기에서 돌릴 때](#제자리-다시-시작)의 표를 에이전트가 IPC·`loginctl`·로그로 맞춰 본다. 실패하면 새 이미지가 끝나 로그인 화면이 뜬다 |
 | 실제 PAM 로그인(그리터 → greetd → 세션) | 비밀번호가 필요하다 | 시험 사용자를 만들어 그 비밀번호로 주입기가 그리터에 친다. 주인이 사용자를 만들지 정한다 |
 | 설정 앱의 화면 | GTK 앱을 몰 도구가 없다 | headless subline 위에 띄워 AT-SPI(접근성 버스)로 위젯을 찾고 누르며 스크린샷을 남긴다 |
 | 블루투스 키보드 | 기기가 있어야 한다 | uhid로 블루투스 HID 장치를 만들어 검사 시트에 앉힌다. USB 터치 모니터의 매핑은 DRM 검사의 `--usb`가 본다 |
@@ -333,4 +372,5 @@ tools/bench.sh --dumps DIR          # 번마다의 perf 덤프를 DIR/<시나리
 - 느린 프레임 5% 넘으면 실패.
 - 홈에서 여는 앱: GNOME 계산기, 시계, 문자표, 글꼴 가운데 처음 깔린 것.
 - 주입한 장치의 이름은 `subline-check touchscreen`·`keyboard`, 격리하면 `subline-check isolated …`, USB로 보이게 하면 `subline-check isolated usb …`.
+- 제자리 다시 시작: 주인이 손댄 지 10분이 지났거나 화면이 꺼졌을 때만(`install.sh --restart`). 도우미를 1초, 버리기를 5초 기다리고, 새 이미지는 시트를 10초 다시 해 보며 첫 pageflip을 15초 기다린다.
 - DRM 검사: 검사 시트의 이름 `seat-subline-check`, vkms 장치 `subline-check`(커넥터 셋, Virtual-1이 내장). 60 Hz에서 2초에 flip 110개 이상, 새것 없는 창의 프레임 콜백 90~130개. 거울과 원본의 차 평균 4, GLES 읽기·pixman·grim 사이 8.
