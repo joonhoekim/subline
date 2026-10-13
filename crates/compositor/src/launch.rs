@@ -15,11 +15,10 @@ use smithay::{
             solid::{SolidColorBuffer, SolidColorRenderElement},
         },
     },
-    utils::{Logical, Point, Rectangle},
+    utils::{Logical, Rectangle},
 };
 use subline_ipc::View;
 
-use crate::theme::WHITE;
 use crate::{render::ShellElement, state::Subline};
 
 /// Past this the card gives up.
@@ -181,15 +180,9 @@ impl Subline {
         let backdrop = SolidColorRenderElement::from_buffer(buffer, rect.loc.to_physical_precise_round(scale), scale, alpha, Kind::Unspecified);
         let (icon_name, name) = (card.icon.clone(), card.name.clone());
         let px = (CARD_ICON as f64 * scale).round() as u32;
-        match icon_name.as_deref().and_then(|n| self.icons.named(n, px).ready()) {
-            Some(i) => elements.extend(i.element(renderer, icon, scale, alpha).map(ShellElement::Memory)),
-            None => {
-                let initial: String = name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
-                let label = self.paint.label(&initial, INITIAL_FONT, WHITE, scale);
-                let loc = icon.loc + Point::from(((side - label.size.w) / 2, (side - label.size.h) / 2));
-                elements.extend(label.element(renderer, loc, scale, alpha).map(ShellElement::Memory));
-            }
-        }
+        let ready = icon_name.as_deref().and_then(|n| self.icons.named(n, px).ready());
+        let initial = crate::draw::Initial { name: &name, font: INITIAL_FONT, tile: None };
+        elements.extend(crate::draw::app_mark(&mut self.paint, renderer, ready, Some(initial), icon, scale, alpha));
         elements.push(ShellElement::Solid(backdrop));
         elements
     }

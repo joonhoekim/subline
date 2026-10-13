@@ -10,13 +10,13 @@ use smithay::{
     input::keyboard::{Keysym, ModifiersState},
     utils::{Logical, Point, Rectangle, Size},
 };
-use subline_gesture::{TouchEvent, VelocityTracker, projected, rubber_band};
+use subline_gesture::{TouchEvent, VelocityTracker, projected};
 
 pub use media::MediaView;
 
 use crate::providers::Consumer;
 use crate::theme::{ACCENT, DIM_COOL, FONT, PANEL_BG, RADIUS_LARGE, WHITE};
-use crate::{motion::Slide, render::ShellElement, state::Subline, strip::STRIP_H};
+use crate::{motion::{Reveal, Slide}, render::ShellElement, state::Subline, strip::STRIP_H};
 
 /// Where a panel comes out: the notifications from the strip's centre, control center from its right.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -105,7 +105,7 @@ pub struct PanelFinger {
 pub struct Panel {
     pub kind: Option<PanelKind>,
     pub finger: Option<PanelFinger>,
-    reveal: Slide,
+    reveal: Reveal,
     /// The notifications panel's tab, kept while it is away.
     pub tab: PageId,
     /// Where the tabs stand, counted in tabs from the first: whole at rest, between while they
@@ -135,7 +135,7 @@ impl Default for Panel {
         Self {
             kind: None,
             finger: None,
-            reveal: Slide::at(0.0),
+            reveal: Reveal::at(0.0),
             tab: PageId::Notifications,
             slide: Slide::at(0.0),
             swipe: None,
@@ -153,7 +153,7 @@ impl Panel {
     }
 
     pub fn is_open(&self, kind: PanelKind) -> bool {
-        self.kind == Some(kind) && self.reveal.target == 1.0
+        self.kind == Some(kind) && self.reveal.is_open()
     }
 
     /// Shown at all, open or on its way.
@@ -167,12 +167,12 @@ impl Panel {
     }
 
     pub fn is_moving(&self) -> bool {
-        self.reveal.motion.is_moving()
+        self.reveal.is_moving()
     }
 
     pub fn drag(&mut self, kind: PanelKind, reveal: f64) {
         if self.kind != Some(kind) {
-            self.reveal = Slide::at(0.0);
+            self.reveal = Reveal::at(0.0);
         }
         self.kind = Some(kind);
         self.reveal.hold(reveal);
@@ -180,15 +180,15 @@ impl Panel {
 
     pub fn settle(&mut self, kind: PanelKind, open: bool, now: Instant, omega: f64) {
         if self.kind != Some(kind) {
-            self.reveal = Slide::at(0.0);
+            self.reveal = Reveal::at(0.0);
         }
         self.kind = Some(kind);
-        self.reveal.go(if open { 1.0 } else { 0.0 }, 0.0, now, omega);
+        self.reveal.go(open, 0.0, now, omega);
     }
 
     pub fn tick(&mut self, now: Instant) -> bool {
         let moving = !self.reveal.settled(now, crate::motion::SETTLED);
-        if !moving && self.reveal.target == 0.0 {
+        if !moving && self.reveal.target() == 0.0 {
             self.kind = None;
         }
         moving
@@ -233,14 +233,7 @@ pub fn tab_at(header: Rectangle<i32, Logical>, count: usize, x: f64) -> usize {
 
 /// Pulled past the first or the last tab, the pages give a little.
 pub fn banded(pos: f64, last: usize) -> f64 {
-    let last = last as f64;
-    if pos < 0.0 {
-        -rubber_band(-pos, TAB_GIVE)
-    } else if pos > last {
-        last + rubber_band(pos - last, TAB_GIVE)
-    } else {
-        pos
-    }
+    crate::motion::banded(pos, 0.0, last as f64, TAB_GIVE)
 }
 
 /// The tab a swipe across the header comes to rest on: where it was let go, carried on by its
@@ -401,7 +394,7 @@ impl Subline {
         }
         let mut rect = self.panel_home(kind)?;
         let reveal = self.desk.shell.panel.reveal(self.frame);
-        let shown = if reveal > 1.0 { 1.0 + subline_gesture::rubber_band(reveal - 1.0, crate::theme::PANEL_GIVE) } else { reveal };
+        let shown = Reveal::past_open(reveal, crate::theme::PANEL_GIVE);
         rect.loc.y -= ((1.0 - shown) * (rect.loc.y + rect.size.h) as f64).round() as i32;
         Some(rect)
     }
@@ -606,7 +599,7 @@ impl Subline {
         if tabs.len() > 1 {
             elements.extend(self.tab_header_elements(renderer, scale, panel, &tabs, pos));
         }
-        elements.extend(self.paint.rounded(panel.size, RADIUS_LARGE, PANEL_BG, scale).element(renderer, panel.loc, scale, 1.0).map(ShellElement::Memory));
+        elements.extend(self.paint.rounded(panel.size, RADIUS_LARGE, PANEL_BG, scale).shell(renderer, panel.loc, scale, 1.0));
         elements
     }
 
@@ -622,14 +615,12 @@ impl Subline {
         let near = (pos.round().max(0.0) as usize).min(tabs.len() - 1);
         for (cell, page) in cells.iter().zip(tabs) {
             let color = if *page == tabs[near] { WHITE } else { DIM_COOL };
-            let label = self.paint.label(page.title(), FONT, color, scale);
-            let at = cell.loc + Point::from(((cell.size.w - label.size.w) / 2, (cell.size.h - label.size.h) / 2));
-            elements.extend(label.element(renderer, at, scale, 1.0).map(ShellElement::Memory));
+            elements.extend(crate::draw::centered(&mut self.paint, renderer, page.title(), FONT, color, *cell, scale, 1.0));
         }
         let first = cells[0];
         let x = first.loc.x + (pos * first.size.w as f64).round() as i32;
         let mark = Rectangle::<i32, Logical>::new((x + 2, first.loc.y).into(), (first.size.w - 4, first.size.h).into());
-        elements.extend(self.paint.rounded(mark.size, mark.size.h / 2, ACCENT, scale).element(renderer, mark.loc, scale, 1.0).map(ShellElement::Memory));
+        elements.extend(self.paint.rounded(mark.size, mark.size.h / 2, ACCENT, scale).shell(renderer, mark.loc, scale, 1.0));
         elements
     }
 }

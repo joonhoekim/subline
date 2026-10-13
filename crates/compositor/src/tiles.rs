@@ -16,7 +16,6 @@ use smithay::{
         },
     },
     desktop::{Window, WindowSurfaceType},
-    reexports::calloop::timer::{TimeoutAction, Timer},
     utils::{Logical, Point, Rectangle, Size},
 };
 use smithay::backend::renderer::element::AsRenderElements;
@@ -30,6 +29,7 @@ use crate::{
     render::ShellElement,
     ribbon::Landing,
     state::Subline,
+    touch::LongPress,
 };
 
 /// A line's place for the finger, whatever is drawn.
@@ -83,7 +83,7 @@ struct SeamDrag {
     cell: usize,
     seam: Seam,
     base: f64,
-    at: Instant,
+    press: LongPress,
     moved: bool,
     clamped: bool,
     velocity: VelocityTracker,
@@ -175,15 +175,11 @@ impl Subline {
                 let Some(pos) = self.denormalized(x, y) else { return false };
                 let Some((cell, seam)) = self.seam_at(pos) else { return false };
                 let Some(base) = self.layout_mut().seam_ratio(cell, seam.split) else { return false };
-                let at = Instant::now();
                 self.desk.tiles.snap = None;
                 let velocity = VelocityTracker::new(self.recognizer.config.velocity_window_us);
-                let drag = SeamDrag { cell, seam, base, at, moved: false, clamped: false, velocity };
+                let press = LongPress::arm(&self.loop_handle, LONG_PRESS, (), |state, press, ()| state.seam_held(press));
+                let drag = SeamDrag { cell, seam, base, press, moved: false, clamped: false, velocity };
                 self.desk.tiles.touch = Some(TileTouch { slot, start: pos, last: pos, kind: Held::Seam(drag) });
-                let _ = self.loop_handle.insert_source(Timer::from_duration(LONG_PRESS), move |_, _, state| {
-                    state.seam_held(at);
-                    TimeoutAction::Drop
-                });
                 self.request_redraw();
                 true
             }
@@ -286,9 +282,9 @@ impl Subline {
         }
     }
 
-    fn seam_held(&mut self, at: Instant) {
+    fn seam_held(&mut self, press: LongPress) {
         let Some(TileTouch { slot, start, kind: Held::Seam(drag), .. }) = &self.desk.tiles.touch else { return };
-        if drag.at != at || drag.moved {
+        if drag.press != press || drag.moved {
             return;
         }
         let (slot, start) = (*slot, *start);
@@ -429,7 +425,7 @@ impl Subline {
         let grid = self.layout().grid().is_some();
         let from = lifted.and_then(|w| self.layout().locate(w));
         if self.desk.shell.view == View::Overview {
-            for row in self.workspace_rows() {
+            for row in self.workspace_rows().iter() {
                 if !row.row.to_f64().contains(pos) {
                     continue;
                 }
@@ -545,7 +541,7 @@ impl Subline {
             let spread = SHADOW_SPREAD * ((s - 1.0) / (LIFT - 1.0)).clamp(0.0, 1.0);
             let shadow = Rectangle::new(rect.loc + Point::from((-spread / 2.0, spread / 2.0)), (rect.size.w + spread, rect.size.h + spread).into()).to_i32_round::<i32>();
             let baked = size.to_i32_round::<i32>();
-            elements.extend(self.paint.rounded(baked, RADIUS_SMALL, SHADOW, scale).element_sized(renderer, shadow.loc, shadow.size, scale, 1.0).map(ShellElement::Memory));
+            elements.extend(self.paint.rounded(baked, RADIUS_SMALL, SHADOW, scale).shell_sized(renderer, shadow.loc, shadow.size, scale, 1.0));
         }
         let target = lifted.and_then(|l| l.5).or_else(|| self.desk.tiles.dock_target.clone());
         if let Some(target) = target {
@@ -553,7 +549,7 @@ impl Subline {
             let a = PREVIEW_ALPHA;
             let color = [(r as f64 * a) as u8, (g as f64 * a) as u8, (b as f64 * a) as u8, (255.0 * a) as u8];
             let radius = RADIUS_SMALL.min(rect.size.w / 2).min(rect.size.h / 2);
-            elements.extend(self.paint.rounded(rect.size, radius, color, scale).element(renderer, rect.loc, scale, 1.0).map(ShellElement::Memory));
+            elements.extend(self.paint.rounded(rect.size, radius, color, scale).shell(renderer, rect.loc, scale, 1.0));
         }
         if let Some(line) = self.seam_line() {
             let buffer = self.desk.tiles.line.get_or_insert_with(|| SolidColorBuffer::new((1, 1), [0.0; 4]));
@@ -562,7 +558,7 @@ impl Subline {
         }
         if let Some(hole) = hole.map(|r| r.to_i32_round::<i32>()) {
             let radius = RADIUS_SMALL.min(hole.size.w / 2).min(hole.size.h / 2);
-            elements.extend(self.paint.rounded(hole.size, radius, HOLE, scale).element(renderer, hole.loc, scale, 1.0).map(ShellElement::Memory));
+            elements.extend(self.paint.rounded(hole.size, radius, HOLE, scale).shell(renderer, hole.loc, scale, 1.0));
         }
         elements
     }

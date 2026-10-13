@@ -133,12 +133,10 @@ impl Subline {
     }
 
     pub fn handle_outputs(&mut self, t_us: u64, outputs: Vec<Output>) {
-        if self.greeter.is_some() {
+        if self.modal() {
             for output in outputs {
-                match output {
-                    Output::Forward(event) if self.osk_claims(event) => self.osk_touch(event),
-                    Output::Forward(event) => self.greeter_touch(event),
-                    _ => {}
+                if let Output::Forward(event) = output {
+                    self.surfaces_touch(t_us, event);
                 }
             }
             return;
@@ -146,13 +144,7 @@ impl Subline {
         let mut outputs = outputs.into_iter().peekable();
         while let Some(output) = outputs.next() {
             match output {
-                Output::Forward(event) if self.banner_claims(event) => self.banner_touch(t_us, event),
-                Output::Forward(event) if self.panel_claims(event) => self.panel_touch(t_us, event),
-                Output::Forward(event) if self.osk_claims(event) => self.osk_touch(event),
-                Output::Forward(event) if self.dock_claims(event) => self.dock_touch(t_us, event),
-                Output::Forward(event) if self.tiles_claims(event) => self.tiles_touch(t_us, event),
-                Output::Forward(event) if self.desk.shell.view != subline_ipc::View::Ribbon => self.shell_touch(t_us, event),
-                Output::Forward(event) => self.forward_touch(t_us, event),
+                Output::Forward(event) => self.surfaces_touch(t_us, event),
                 Output::CancelApp => {
                     self.seat.get_touch().unwrap().cancel(self);
                     self.tiles_touch(t_us, TouchEvent::Cancel);
@@ -492,25 +484,18 @@ impl Subline {
         self.frame = now;
         let moving = self.desks_tick(now);
         let osk = self.osk.is_moving();
-        self.osk.tick(now);
-
-        self.home.tick(now);
-        self.launch_tick(now);
-        self.pages_tick(now);
+        self.surfaces_tick(now);
         if moving || osk {
             self.reposition();
         }
+        // The ticks moved what is laid out; drawing lays it out anew.
+        self.layouts_changed();
     }
 
     /// The display at hand's own motion; whether its ribbon was moving.
     pub fn desk_tick(&mut self, now: Instant) -> bool {
         self.desk.camera.tick(now);
-        self.desk.shell.panel.tick(now);
-        self.empty_tick(now);
-        self.overview_tick(now);
-        self.dock_tick(now);
-        self.highlight_tick(now);
-        self.tiles_tick(now);
+        self.surfaces_display_tick(now);
         let moving = self.desk.motion.0.is_moving() || self.desk.motion.1.is_moving();
         self.desk.motion.0.tick(now, SETTLED_PX);
         self.desk.motion.1.tick(now, SETTLED_PX);

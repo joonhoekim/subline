@@ -316,7 +316,7 @@ impl Subline {
             let app_id = ipc_window(&icon.window).app_id;
             let px = (ICON as f64 * scale).round() as u32;
             match app_id.as_deref().and_then(|id| self.icons.get(id, px).ready()) {
-                Some(i) => elements.extend(i.element(renderer, icon.rect, scale, 1.0).map(ShellElement::Memory)),
+                Some(i) => elements.extend(i.shell(renderer, icon.rect, scale, 1.0)),
                 None => solids.push((icon.rect, crate::icons::app_color(app_id.as_deref()))),
             }
             if icon.focused {
@@ -326,32 +326,25 @@ impl Subline {
         }
         if let Some((rect, n)) = layout.grid {
             let label = self.paint.block(&n.to_string(), FONT_SMALL + 1.0, WHITE, scale, crate::text::Block { width: 0, lines: 1, bold: true });
-            let loc = rect.loc + Point::from(((rect.size.w - label.size.w) / 2, (rect.size.h - label.size.h) / 2));
-            elements.extend(label.element(renderer, loc, scale, 1.0).map(ShellElement::Memory));
+            elements.extend(label.shell(renderer, label.centered_in(rect), scale, 1.0));
             let shape = self.paint.rounded(rect.size, 5, GRID_BG, scale);
-            elements.extend(shape.element(renderer, rect.loc, scale, 1.0).map(ShellElement::Memory));
+            elements.extend(shape.shell(renderer, rect.loc, scale, 1.0));
         }
         for (i, (rect, current)) in layout.workspaces.iter().enumerate().filter(|_| layout.cells.is_none()) {
             let color = if *current { DESK_TEXT_CURRENT } else { WHITE };
-            let label = self.paint.label(&(i + 1).to_string(), FONT_SMALL, color, scale);
-            let loc = rect.loc + Point::from(((rect.size.w - label.size.w) / 2, (rect.size.h - label.size.h) / 2));
-            elements.extend(label.element(renderer, loc, scale, 1.0).map(ShellElement::Memory));
+            elements.extend(crate::draw::centered(&mut self.paint, renderer, &(i + 1).to_string(), FONT_SMALL, color, *rect, scale, 1.0));
         }
         for (i, (rect, current)) in layout.workspaces.iter().enumerate() {
             let used = layout.cells.as_ref().is_some_and(|cells| cells[i]);
             let color = if *current { DESK_CURRENT } else if used { CELL_USED } else { DESK_IDLE };
             let radius = if layout.cells.is_some() { 2 } else { 5 };
             let shape = self.paint.rounded(rect.size, radius, color, scale);
-            elements.extend(shape.element(renderer, rect.loc, scale, 1.0).map(ShellElement::Memory));
+            elements.extend(shape.shell(renderer, rect.loc, scale, 1.0));
         }
         let out = if self.desk.shell.panel.shown(PanelKind::Notifications) { self.desk.shell.panel.reveal(self.frame).min(1.0) } else { 0.0 };
         if let Some((rect, n)) = layout.count.filter(|_| out < 1.0) {
             let alpha = (1.0 - out) as f32;
-            let label = self.paint.label(&n.to_string(), FONT_SMALL, WHITE, scale);
-            let loc = rect.loc + Point::from(((rect.size.w - label.size.w) / 2, (rect.size.h - label.size.h) / 2));
-            elements.extend(label.element(renderer, loc, scale, alpha).map(ShellElement::Memory));
-            let shape = self.paint.rounded(rect.size, rect.size.h / 2, ACCENT, scale);
-            elements.extend(shape.element(renderer, rect.loc, scale, alpha).map(ShellElement::Memory));
+            elements.extend(crate::draw::pill(&mut self.paint, renderer, &n.to_string(), FONT_SMALL, WHITE, ACCENT, rect, scale, alpha));
         }
         let shown: Vec<_> = layout.icons.iter().filter(|i| i.shown).map(|i| i.rect).collect();
         if let (Some(a), Some(b)) = (shown.first(), shown.last()) {
@@ -367,13 +360,13 @@ impl Subline {
         if !self.home_up() {
             let hole = Rectangle::new(circle.loc + Point::from((HOME_RING, HOME_RING)), (HOME_D - 2 * HOME_RING, HOME_D - 2 * HOME_RING).into());
             let shape = self.paint.rounded(hole.size, hole.size.w / 2, HOME_HOLE, scale);
-            elements.extend(shape.element(renderer, hole.loc, scale, 1.0).map(ShellElement::Memory));
+            elements.extend(shape.shell(renderer, hole.loc, scale, 1.0));
         }
         let shape = self.paint.rounded(circle.size, HOME_D / 2, HOME_RING_COLOR, scale);
-        elements.extend(shape.element(renderer, circle.loc, scale, 1.0).map(ShellElement::Memory));
+        elements.extend(shape.shell(renderer, circle.loc, scale, 1.0));
         let label = self.paint.label(&status, FONT, WHITE, scale);
         let loc = Point::from((layout.status.loc.x, view.loc.y + (STRIP_H - label.size.h) / 2));
-        elements.extend(label.element(renderer, loc, scale, 1.0).map(ShellElement::Memory));
+        elements.extend(label.shell(renderer, loc, scale, 1.0));
         solids.push((Rectangle::new(view.loc, (view.size.w, STRIP_H).into()), STRIP_BG));
         let strip = &mut self.desk.strip;
         strip.solids.resize_with(solids.len(), || SolidColorBuffer::new((1, 1), [0.0; 4]));

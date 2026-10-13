@@ -1,9 +1,111 @@
 use smithay::{
     backend::renderer::{ImportAll, ImportMem, Renderer, element::utils::CropRenderElement},
-    utils::{Logical, Physical, Rectangle},
+    utils::{Logical, Physical, Point, Rectangle, Size},
 };
 
-use crate::render::ShellElement;
+use crate::{icons::Icon, render::ShellElement, text::{Label, Paint}};
+
+impl Label {
+    pub fn shell<R>(&self, renderer: &mut R, loc: Point<i32, Logical>, scale: f64, alpha: f32) -> Option<ShellElement<R>>
+    where
+        R: Renderer + ImportAll + ImportMem,
+        R::TextureId: Clone + Send + 'static,
+    {
+        self.element(renderer, loc, scale, alpha).map(ShellElement::Memory)
+    }
+
+    pub fn shell_sized<R>(&self, renderer: &mut R, loc: Point<i32, Logical>, size: Size<i32, Logical>, scale: f64, alpha: f32) -> Option<ShellElement<R>>
+    where
+        R: Renderer + ImportAll + ImportMem,
+        R::TextureId: Clone + Send + 'static,
+    {
+        self.element_sized(renderer, loc, size, scale, alpha).map(ShellElement::Memory)
+    }
+
+    /// Where it sits centered in `rect`.
+    pub fn centered_in(&self, rect: Rectangle<i32, Logical>) -> Point<i32, Logical> {
+        rect.loc + Point::from(((rect.size.w - self.size.w) / 2, (rect.size.h - self.size.h) / 2))
+    }
+}
+
+impl Icon {
+    pub fn shell<R>(&self, renderer: &mut R, rect: Rectangle<i32, Logical>, scale: f64, alpha: f32) -> Option<ShellElement<R>>
+    where
+        R: Renderer + ImportAll + ImportMem,
+        R::TextureId: Clone + Send + 'static,
+    {
+        self.element(renderer, rect, scale, alpha).map(ShellElement::Memory)
+    }
+}
+
+/// `text` centered in `rect`.
+#[allow(clippy::too_many_arguments)]
+pub fn centered<R>(paint: &mut Paint, renderer: &mut R, text: &str, font: f32, color: [u8; 4], rect: Rectangle<i32, Logical>, scale: f64, alpha: f32) -> Option<ShellElement<R>>
+where
+    R: Renderer + ImportAll + ImportMem,
+    R::TextureId: Clone + Send + 'static,
+{
+    let label = paint.label(text, font, color, scale);
+    label.shell(renderer, label.centered_in(rect), scale, alpha)
+}
+
+/// A pill (or a badge): `text` centered on a shape rounded to half its height.
+#[allow(clippy::too_many_arguments)]
+pub fn pill<R>(paint: &mut Paint, renderer: &mut R, text: &str, font: f32, color: [u8; 4], bg: [u8; 4], rect: Rectangle<i32, Logical>, scale: f64, alpha: f32) -> Vec<ShellElement<R>>
+where
+    R: Renderer + ImportAll + ImportMem,
+    R::TextureId: Clone + Send + 'static,
+{
+    let mut elements: Vec<_> = centered(paint, renderer, text, font, color, rect, scale, alpha).into_iter().collect();
+    elements.extend(paint.rounded(rect.size, rect.size.h / 2, bg, scale).shell(renderer, rect.loc, scale, alpha));
+    elements
+}
+
+/// A close button: × on a disc filling `circle`.
+pub fn close_disc<R>(paint: &mut Paint, renderer: &mut R, circle: Rectangle<i32, Logical>, font: f32, bg: [u8; 4], scale: f64, alpha: f32) -> Vec<ShellElement<R>>
+where
+    R: Renderer + ImportAll + ImportMem,
+    R::TextureId: Clone + Send + 'static,
+{
+    let mut elements: Vec<_> = centered(paint, renderer, "×", font, crate::theme::WHITE, circle, scale, alpha).into_iter().collect();
+    elements.extend(paint.rounded(circle.size, circle.size.w / 2, bg, scale).shell(renderer, circle.loc, scale, alpha));
+    elements
+}
+
+/// What stands for an app without an icon: the first letter of its name, on a shape if it has one.
+pub struct Initial<'a> {
+    pub name: &'a str,
+    pub font: f32,
+    /// The shape's color and corner radius.
+    pub tile: Option<([u8; 4], i32)>,
+}
+
+pub fn initial_of(name: &str) -> String {
+    name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default()
+}
+
+/// The color an app without an icon is shown in, premultiplied.
+pub fn app_tile_color(name: Option<&str>) -> [u8; 4] {
+    crate::icons::app_color(name).map(|c| (c * 255.0) as u8)
+}
+
+/// An app's icon filling `rect`, or else its initial; nothing while neither is given.
+#[allow(clippy::too_many_arguments)]
+pub fn app_mark<R>(paint: &mut Paint, renderer: &mut R, icon: Option<&Icon>, initial: Option<Initial>, rect: Rectangle<i32, Logical>, scale: f64, alpha: f32) -> Vec<ShellElement<R>>
+where
+    R: Renderer + ImportAll + ImportMem,
+    R::TextureId: Clone + Send + 'static,
+{
+    if let Some(icon) = icon {
+        return icon.shell(renderer, rect, scale, alpha).into_iter().collect();
+    }
+    let Some(initial) = initial else { return Vec::new() };
+    let mut elements: Vec<_> = centered(paint, renderer, &initial_of(initial.name), initial.font, crate::theme::WHITE, rect, scale, alpha).into_iter().collect();
+    if let Some((color, radius)) = initial.tile {
+        elements.extend(paint.rounded(rect.size, radius, color, scale).shell(renderer, rect.loc, scale, alpha));
+    }
+    elements
+}
 
 pub fn cropped<R>(elements: Vec<ShellElement<R>>, clip: Rectangle<i32, Physical>, scale: f64) -> Vec<ShellElement<R>>
 where

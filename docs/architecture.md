@@ -37,7 +37,7 @@ graph TB
   end
   subgraph 입력
     input[input.rs<br/>키·포인터·터치 정규화]
-    gesture[gesture.rs<br/>인식기 출력 → 셸 동작, 차지 순서]
+    gesture[gesture.rs<br/>인식기 출력 → 셸 동작]
     action[action.rs<br/>바인딩 → 동작]
   end
   subgraph 모델
@@ -55,6 +55,7 @@ graph TB
     state[state.rs<br/>relayout·layout_here·insets·work_area]
   end
   subgraph 셸 화면
+    surfaces["surfaces.rs<br/>표면 표: 그리기·차지·틱 순서<br/>Memo(프레임마다 레이아웃)"]
     shell["shell.rs<br/>보기 상태(홈·리본·오버뷰)"]
     home[home.rs] & overview[overview.rs] & dock[dock.rs] & strip[strip.rs]
     panel["panel.rs<br/>패널 그릇·페이지·탭<br/>panel/monitor·media"]
@@ -67,12 +68,13 @@ graph TB
     icons[icons.rs]
     turn[turn.rs]
     bake[bake.rs<br/>한 번 굽고 텍스처로]
-    draw[draw.rs<br/>자르기·채우기]
+    draw[draw.rs<br/>자르기·채우기·가운데 글자·알약·닫기 단추·앱 표시]
     capture[capture.rs<br/>클라이언트의 화면 복사]
   end
   subgraph 공통
     theme[theme.rs<br/>색·글꼴·반지름·시간·고무줄]
     time[time.rs<br/>시계·날짜]
+    kit["motion.rs·touch.rs<br/>셸 키트: Slide·Scroller·Reveal<br/>TouchTrack·LongPress"]
   end
   subgraph 프로토콜
     protocols["protocols/<br/>mod: 전역 만들기·Protocols·GLOBALS<br/>compositor·xdg_shell·seat·dmabuf·activation<br/>fractional_scale·idle_inhibit·idle_notify·text_input<br/>xdg_decoration·xdg_foreign·cursor_shape·data_control<br/>foreign_toplevel·screencopy·image_copy_capture"]
@@ -89,19 +91,21 @@ graph TB
   udev & headless & winit --> input --> gesture --> shell
   input --> action --> shell
   udev & headless --> outputs --> displays
-  gesture --> home & overview & dock & strip & panel & notify & osk & tiles & empty
+  gesture --> surfaces
   input -->|휠·키| panel
   panel -->|PanelPage| notify & cc
   shell --> state
   displays --> grids --> ribbon
   displays --> state
   state --> grids
-  render --> home & overview & dock & strip & panel & notify & osk & tiles & empty
+  render --> surfaces
+  surfaces --> home & overview & dock & strip & panel & notify & osk & tiles & empty & greeter
   frame -->|render·capture_turn·screenshot·capture| backend
   frame --> capture
   backend --> udev & headless & winit
   udev & headless & winit --> render
   home & overview & dock & strip & notify & cc & osk & tiles & empty -.-> theme
+  home & overview & dock & panel & notify & cc & osk & tiles & empty & greeter -.-> kit
   ipcrs --> action & outputs
   om --> outputs
   protocols -->|새 창·커밋| state
@@ -179,6 +183,7 @@ classDiagram
 8. `Shell`(보기, `whole`, 독, 패널)은 통째로 디스플레이마다(`Desk.shell`)이고 `Home`은 통째로 전역이다(디스플레이 크기로 구운 텍스처만 `Desk.home_baked`). GTK 앱에 알린 강조색은 전역 `Accent`, 포커스 선은 디스플레이마다 `Desk.highlight`다.
 9. 모델(격자, 창 크기, 포커스, 보기)을 바꾸는 코드는 `relayout`을 부른다. 움직임만 바뀔 때는 `reposition`이 창 자리만 옮기고, 디스플레이의 쉬는 자리(`settled`)가 `relayout`이 남긴 것과 다르면 `relayout`으로 넘어간다.
 10. 창이 놓이는 곳은 `work_area()`, 곧 지금 디스플레이의 보기에서 `insets()`(네 변)를 뺀 사각형이다. 지금은 위쪽만 스트립 높이이고 나머지는 0이다. `Ribbon::arrange`는 이 사각형을 받지만, 스크롤 끝(`rest`, `extent`)과 제스처는 아직 보기 너비를 쓴다. 옆 여백이 생기면 그쪽도 고친다.
+11. 프레임마다 레이아웃(`surfaces::Memo`: 독, 오버뷰의 워크스페이스 줄과 격자 단추, 알림 목록)은 그 프레임(`self.frame`)과 "다시 그리기 요청 수"(`layout_stamp`)가 같은 동안만 쓴다. 다시 그리기 요청(입력·커밋·모델 변화가 모두 한다), `relayout`·`reposition`의 끝, 틱의 끝이 그 수를 올린다. 다시 그리기를 부르지 않고 배치되는 것을 바꾸는 코드는 `layouts_changed()`를 부른다(알림 카드가 오고 갈 때, 틈이 닫힐 때).
 
 ### 흐름
 
@@ -194,7 +199,7 @@ sequenceDiagram
   I->>I: 키: 바인딩·Esc·검색·필드·한글
   I->>R: 터치 (0..1로 정규화, 회전 적용)
   R->>G: Output(Forward / SwipeBegin / Edge…)
-  G->>S: Forward는 차지 순서: 배너→패널→OSK→독→타일→셸→앱
+  G->>S: Forward는 표면 표의 차지 순서: 배너→패널→OSK→(모달)→독→타일→셸→앱
   S->>L: 상태가 바뀌면 relayout
 ```
 
@@ -220,6 +225,8 @@ sequenceDiagram
 - **설정**: `config.toml`을 1초마다 봐서(`subline_config::file::Watch`: 링크를 따라간 경로·inode·mtime·길이) `Settings::parse` → `settings_apply`가 인식기·키·장치·배율·격자 크기·셸을 한꺼번에 고친다. 쓰기는 `settings_set` → `file::write_atomic`(임시 파일 → 이름 바꾸기).
 - **디스플레이**: udev 변경 → `scan`(커넥터 차이) → `head_added/removed/modes_changed` → `outputs_plugged` → 목표 계산 → `outputs_apply`(끄기 → 켜기 → 모드 → 배율·회전·자리) → `add_screen`/`add_mirror` → `relayout`. IPC `output-set`과 wlr-output-management도 같은 길이다.
 - **패널** \[잠정\]: 스트립 밑에서 나오는 패널(알림, control center)의 그릇은 `panel.rs`다. 쉬는 자리, 나오는 정도(`reveal`), 패널을 움직이는 손가락, 배경을 맡고, 그리기 순서에서 스트립 바로 밑에 제 자리가 있다. 패널이 보이는 것은 페이지(`PageId`)다. 화면이 아직 `impl Subline`이라 페이지는 trait 객체가 아니라 enum이고, `page_size`·`page_input`·`page_elements`·`pages_tick`·`pages_animating`이 페이지마다 notify와 control center의 메서드로 나눈다. `PageInput`은 손가락(버튼을 누른 포인터도 손가락으로 온다), 휠(`Scroll`), 키를 담고, 페이지는 그 입력을 자기가 가졌는지 돌려준다. 페이지가 갖지 않은 세로 끌기는 그릇이 패널을 움직인다. 페이지의 보기 상태(`NotesView`, `CcView`, `MediaView`)는 디스플레이마다의 `Panel`에 있다. 알림 패널은 탭 그릇이다: `panel_tabs`가 설정을 따라 알림·시스템(`PageId::Monitor`, `panel/monitor.rs`)·미디어(`PageId::Media`, `panel/media.rs`)를 늘어놓는다. 디스플레이마다 고른 탭(`Panel.tab`, 입력이 가는 페이지)과 탭이 선 자리(`Panel.slide`, 탭 단위의 실수, 그리기와 패널 높이)를 갖는다. 탭 머리는 탭이 둘 이상일 때만 높이를 갖는다. 머리를 누르면 그 탭으로, 옆으로 밀면 `slide`가 손가락을 따르고 놓으면 `snap_tab`(놓은 자리 + 속도, 한 탭까지)으로 스프링으로 간다. 미는 동안 보이는 두 페이지를 옆으로 밀어 그리고 내용 사각형으로 자른다(`Panel.clip`: 알림 목록처럼 스스로 자른 요소도 그 안으로). 패널 높이는 두 페이지 높이 사이를 오간다. 내용에서 옆으로 끄는 것(카드 지우기, 위치 막대)은 페이지의 것이다. 휠은 포인터 밑의 열린 패널이 먼저 갖고(앱에 가지 않는다), 키는 바인딩 다음, 앱 앞에 탭(Ctrl+Tab, ←·→)과 보이는 페이지에 간다(아직 키를 갖는 페이지는 없다). `pages_tick`이 꺼진 탭에서 물러나고, 시스템·미디어 탭이 어느 디스플레이에서든 보이는 수를 `Consumer::Monitor`·`Consumer::Media`로 알린다. 시스템 탭은 순수 함수 둘(`readings`: 스냅숏·기록 → 보일 값, `layout`: 값 → 그릴 것)과 그리기로, 미디어 탭은 순수한 `layout`·`seek_fraction`과 입력·그리기로 나뉜다. 스파크라인은 `draw::spark_bars`(순수 기하)다.
+- **표면 표** \[잠정\]: 셸이 디스플레이에 쌓는 것은 `surfaces.rs`의 표 하나(`SURFACES`)다(5단계, 2026-10-13). 줄마다 자리(`SurfaceId`)가 있고 앞(위)에서 뒤 순서다: 커서, (overlay 층), OSD, 스트립, 패널, 배너, 실행 카드, 표시기, OSK, 모달(그리터, 뒤에 잠금 화면), 독, 힌트, (top 층), 홈, 빈 칸, 타일, 오버뷰, 창, (bottom·background 층), 배경. 줄마다 perf 부분 이름, 차지 순위, 디스플레이마다의 틱 순위, 함께 쓰는 틱 순위를 적는다. 그리기(`surfaces_elements`), 손가락(`surfaces_touch`), 틱(`surfaces_display_tick`·`surfaces_tick`), 움직이는 중인지(`surfaces_display_animating`·`surfaces_animating`)가 이 표를 돌고, 자리마다 하는 일은 `match`로 각 화면 모듈의 메서드를 부른다(trait 객체가 아니다). 차지 순서는 그리기 순서와 조금 다르다: 배너는 패널 밑에 그리지만 손가락은 먼저 받는다. 틱 순서도 오늘 차례 그대로다(앞 틱이 옮긴 것을 뒤 틱이 읽는다). 시험(`the_orders_are_todays`)이 세 순서를 지킨다. 모달이 떠 있으면 모달과 OSK만 참여하고(주 디스플레이에 그리고, 다른 디스플레이는 커서만), 아니면 모달을 뺀 모두다. layer-shell의 네 층은 자리만 있고 비어 있다(6단계에서 채운다). 카메라와 리본의 움직임은 표 밖에서 디스플레이마다 처음과 끝에 틱한다.
+- **셸 키트** \[잠정\]: 화면들이 같이 쓰는 손가락과 움직임이다(5단계, 2026-10-13). `motion.rs`: `Slide`(목표 + 움직임, `aim`은 속도를 이어 목표를 바꾼다), `Scroller { slide, min, max, give }`(`grab`이 미끄러짐을 멈추고 미끄러지던 중이었는지 알린다, `drag`가 끝 너머에서 고무줄, `release`가 투사한 자리로 던지고 끝 안에서만 속도를 잇는다, `fling`은 속도를 이을지 직접 정한다, `settle`), `Reveal`(0 숨음 ~ 1 다 나옴, `pull`은 다 나온 너머만, `pull_within`은 양끝 너머 고무줄, `opens`는 투사한 자리가 문턱을 넘는지), `banded`. `touch.rs`: `TouchTrack { slot, start, last, axis, velocity }`(`lock_axis(문턱, 같을 때의 축)`), `LongPress::arm(루프, 시간, 토큰, 함수)`와 `fraction`. 손맛 값(고무줄 한계, 정착 문턱, 스프링 ω, 길게 누르기 시간, 열림 문턱)은 모두 부르는 쪽이 그대로 넘긴다: 키트는 코드만 하나로 했고 값은 하나로 하지 않았다. 문턱마다 규칙이 다른 것(패널 0.67, 상단 엣지 0.33, 배너 0.75와 속도, 빈 칸은 투사와 방향)도 그대로다.
 - **IPC**: 유닉스 소켓의 JSON 줄. `handle_request`가 `perform`·`outputs_set`·`screenshot`·시험 훅으로 나눈다. 이벤트는 모든 구독자에게 동기로 쓴다.
 - **시스템 값**: `providers/`가 영역마다(배터리, 밝기, 네트워크, 블루투스, 오디오, 전원, 미디어, 모니터) 스냅숏 하나를 `Subline.providers`에 둔다. 보는 쪽(`Consumer`: 스트립, control center, 배터리 경고, 모니터)이 보이는 수를 `providers_watch`로 알리면 `Interest`가 영역마다 주기를 정하고, 제어 스레드(`control.rs`: D-Bus·`wpctl`·명령)와 샘플러 스레드(`sampler.rs`: sysfs·/proc을 `subline-sysinfo`로)가 그 주기의 `Schedule`로 깨어 읽어 calloop 채널로 `Update`를 보낸다. 미디어 스레드(`media.rs`)는 MPRIS 신호로 움직인다. 바뀐 영역을 보는 쪽이 있을 때만 다시 그린다. 명령은 `providers.send(SystemCommand)`, 미디어는 `media_command`로 활성 플레이어(`active_player`: 미디어 탭에서 고른 것이 먼저)에 미디어 명령 스레드를 거쳐 간다. 미디어 쪽(신호와 명령)은 제어 스레드와 따로 서서 headless `--notifications`에서도 돈다(시험이 자기 세션 버스에 가짜 플레이어를 띄운다).
 
@@ -281,7 +288,7 @@ graph TB
 
 - **컴포지터 핵심**: `displays.rs`(옛 `screens.rs`, 약 1000줄)가 여러 가지 일(디스플레이 목록, Desk 바꿔 끼우기, 격자 정리와 수명, 창 옮기기, 좌표 변환, 출력별 그리기, IPC 스냅숏)을 한다. 격자의 저장은 3단계에서 `grids.rs`로 뺐다. `layout_here`(112줄)가 인식기 설정, 스크롤, OSK 밀기, 칸 계산, configure, 대화상자, 강조를 한꺼번에 한다. 옛 `self.ribbon` 약 140곳은 `self.layout()`·`layout_mut()`이 되었고, 여전히 "지금 디스플레이"를 숨은 인자로 쓴다.
 - ~~**백엔드**: 공통 추상화는 켜기·끄기·모드의 3메서드 trait 하나이고, 능력은 `Subline`의 플래그 아홉 개(`headless`, `libinput`, `cursor.drawn`, `rotation.can_animate`…)로 흩어져 있다. 스크린샷 경로를 `rotation.can_animate`로 고른다. 출력 만들기와 그리기 계측이 세 백엔드에 따로 있다.~~ 3·4단계에서 고쳤다: `State { backend, sub }`와 `enum Backend`, `BackendCaps`, 출력마다의 프레임 파이프라인([흐름](#흐름)).
-- **셸 화면**: 같은 것을 화면마다 다시 짰다. 고무줄 끝(6곳, 한계값이 제각각), 던지기 놓기(5곳), 축 잠그기(7곳, notify는 자기 `Axis`), 길게 누르기 타이머(5곳, `LONG_PRESS`가 다섯 번 정의되고 하나는 420 ms), 아이콘이 없을 때 첫 글자(5가지), 배지·알약(5곳), 시계·날짜 머리(3곳), 색 상수(`WHITE` 10번, 강조 파랑 6번). 상수(길게 누르기 시간, 고무줄 한계, 색)는 1단계에서 `theme.rs`로 모았고, 셸의 강조 파랑은 아직 `appearance.accent`를 따르지 않는다(포커스 선만 따른다). `.element(...).map(ShellElement::Memory)`가 약 80번. 레이아웃은 캐시 없이 그리기·히트·틱·터치마다 다시 계산한다(`dock_layout` 호출 14곳).
+- **셸 화면**: ~~같은 것을 화면마다 다시 짰다. 고무줄 끝(6곳, 한계값이 제각각), 던지기 놓기(5곳), 축 잠그기(7곳, notify는 자기 `Axis`), 길게 누르기 타이머(5곳), 아이콘이 없을 때 첫 글자(5가지), 배지·알약(5곳), `.element(...).map(ShellElement::Memory)` 약 80번, 레이아웃을 캐시 없이 그리기·히트·틱·터치마다 다시 계산(`dock_layout` 호출 14곳).~~ 5단계에서 셸 키트(`Scroller`·`Reveal`·`TouchTrack`·`LongPress`), `draw.rs`의 도우미(`shell`, `centered`, `pill`, `close_disc`, `app_mark`), 프레임마다 레이아웃(`Memo`)으로 했다. 남은 것: 시계·날짜 머리(3곳), 리본 자체의 고무줄(`gesture.rs`, 이웃이 없을 때와 줌)과 칸 선의 던지기(1/6로 붙기)는 모양이 달라 그대로다. 홈의 첫 글자는 구운 글자들과 함께 윗변 가운데로 놓여 `app_mark`를 쓰지 않는다(가운데로 맞추면 홀수 폭 글자가 1픽셀 옮겨진다). 셸의 강조 파랑은 아직 `appearance.accent`를 따르지 않는다(포커스 선만 따른다). 화면은 아직 `impl Subline`이라 바꿔 끼우기(`with_display`)가 남아 있다.
 - **파일이 섞음**: `control_center`(효과음), `gesture.rs`(틱 묶기, 진동). `notify.rs`(D-Bus 서버, 모델, 레이아웃, 그리기, 터치)와 `control_center.rs`는 2단계에서 하위 모듈로 나눴고, `strip.rs`의 패널 그릇은 `panel.rs`로 옮겼다(sysfs 읽기는 0단계에서 5초 타이머로, 2단계에서 데이터 제공 층으로 뺐다). 그림 디코딩은 `picture.rs`로 뺐다. 스크린샷·설정 앱 열기, 굽기, `Rotation`, 홈과 빈 칸의 탭은 1단계에서 제자리로 옮겼다. `overview::shell_touch`에는 홈 끌기의 움직임과 놓기가 아직 남아 있다(`ShellTouch`의 속도 추적과 엮여 있다).
 - **설정과 파일**: 설정 파일 경로, 임시 파일 쓰기, 감시는 0단계에서 `subline_config::file` 하나로 모았다(컴포지터의 설정·디스플레이·세션 파일, 설정 앱의 설정·상태 파일. 설정 앱은 GIO 디렉터리 감시를 그대로 쓴다). (`settings.rs`의 libinput 장치 설정은 1단계에서 `input.rs`로 옮겼다.)
 - ~~**설정 앱**: 페이지 함수의 모양이 네 가지이고 페이지가 `pages::find("…").expect`로 자기를 다시 찾는다. `knobs::row`(197줄)가 네 종류마다 같은 쓰기·되돌리기·듣기 코드를 되풀이한다. 시스템 페이지 여섯이 같은 뼈대("버스 없음" 자리, watch 클로저, 주기 새로 읽기)를 복사했다. 설치된 앱 고르기가 pinned와 autostart에 거의 그대로 두 번 있다.~~ 7단계에서 고쳤다([설정 앱](#설정-앱)).
@@ -331,6 +338,6 @@ graph TB
 | 2 패널과 데이터 | `panel.rs`(그릇)와 `PanelPage`(터치·포인터·휠·키, 자기 보기 상태). notify를 server·model·view로. 데이터 제공 층(시스템 스레드를 제어와 모니터로, 보는 쪽 수로 주기)과 시스템 정보 순수 크레이트(설정 앱도 씀). 그림 읽기를 notify 밖으로. 이 단계 뒤에 **탭 패널** 기능을 얹는다. **한 것(패널 쪽)**(2026-10-13): 패널 그릇을 `strip.rs`·`shell.rs`에서 `panel.rs`로(그리기 순서에 제 자리, z 순서는 그대로), `PanelPage`는 `PageId` enum 나누기(`PageInput`: 손가락·휠·키), 알림 패널을 탭 하나의 탭 그릇으로(`Panel.tab` 디스플레이마다, 머리/내용 나누기와 머리의 옆 밀기), 열린 패널 위의 휠(알림 목록 스크롤, IPC `pointer-axis` 시험 훅), `notify/`를 server·model·view·touch·image로, `control_center/`를 model·view·touch로 **데이터 쪽은 했다**(2026-10-13): 순수 크레이트 `subline-sysinfo`(CPU·코어 클록, 메모리, 디스크 속도와 statvfs, 네트워크 속도, hwmon·thermal 온도, 배터리, 밝기, amdgpu·devfreq·Intel GPU. 뿌리를 받아 가짜 나무로 시험, 설정 앱의 이 기기 페이지도 씀), `providers/`(영역마다 스냅숏, 사실마다 출처 하나: 배터리·밝기는 sysfs, Wi-Fi는 NM, 남은 시간은 UPower. 보는 쪽 수로 주기, 제어·샘플러·미디어 스레드, 모니터 기록 120개), MPRIS를 신호로(플레이어 여럿, 최근 재생, 위치 흘리기, 길이·그림, 명령), 그림 읽기를 `picture.rs`로. 숨은 모니터를 느리게 읽을지는 미결이다. **탭 패널도 얹었다**(2026-10-13): 알림 · 시스템 · 미디어 탭(`panel/monitor.rs`, `panel/media.rs`), 머리 누르기·옆으로 밀기·키, 탭마다 보는 쪽(`Consumer::Monitor`·`Media`), MPRIS 명령을 미디어 스레드 옆으로, IPC 시험 훅(`key`, 상태의 `panel_tab`·`monitor_watchers`·`media_player`) | 중간 |
 | 3 핵심 | `Grids`(꺼내기 없애기, `self.ribbon` 약 140곳)와 창 색인. `State { backend, sub }`로 나누기. `Display { output, desk }`를 출력으로 찾기(전역 조각은 먼저 빼고), 바꿔 끼우기는 다리로만. `protocols/`. **한 것(첫 부분)**(2026-10-13): `Grids`(`grids.rs`: 번호마다 `Layout`·지금 속한 디스플레이·원래 디스플레이 EDID, 디스플레이마다 마지막에 보이던 격자). 디스플레이는 번호만 적고(`Display.grid`, 디스플레이가 없을 때 `Displays.unplugged_grid`) 바꿔 끼우기는 격자를 옮기지 않는다. `self.ribbon` 자리는 `self.layout()`·`layout_mut()`. 창 색인은 만들지 않고 저장소를 훑는다 \[잠정\](재 보니 커밋마다 한 번 1~2 µs, 디버그). 이름: `Screen`→`Display`, `Screens`→`Displays`(`displays.rs`), `view()`→`viewport()`. 불변식에서 꺼낸 자리 규칙이 빠졌다. **한 것(상태 나누기)**(2026-10-13): `State { backend, sub }`(루프와 콜백은 `State`, `Subline`으로 deref, Wayland 디스패치는 `Subline`), 백엔드를 상태에서 꺼내던 `outputs.backend.take()`와 클로저에 잡힌 `Rc<RefCell<udev::Backend>>`가 없어졌다. 출력 켜기·끄기·모드와 시험용 꽂기·뽑기는 `impl State`. **한 것(Desk·출력·프로토콜)**(2026-10-13): 전역 조각을 먼저 뺐다(`shell.top_zone` → `Subline.top_zone`, 홈의 텍스처만 디스플레이마다로 남기고 `Home`은 전역). `Desk` 한 구조체(`Shell`과 필드 13개, 전에는 `Subline`·`Desk`·`Desk::new`·`swap_desk`에 17개씩)를 지금 디스플레이는 `Subline.desk`, 나머지는 `Display.desk`에 두고, `swap_desk`는 상자 둘의 `mem::swap` 하나. 디스플레이를 출력으로 찾기(`Displays::index`·`get`·`outputs`, `with_display`), 그리기·배치·셸 시계는 출력을 돈다. `with_screen(i, f)`는 번호로 세는 코드(격자 정리 등)를 위한 다리로 남았다. `protocols/`(프로토콜마다 파일, `Protocols::new`가 전역을 만들고 상태를 `Subline.protocols`에), wlr-output-management의 클라이언트 상태도 `Protocols`로. 바꿔 끼우는 것과 아닌 것은 그대로다 | 중간~높음 |
 | 4 프레임 파이프라인 | 출력마다 다시 그리기 상태를 공통 코드로, `Backend` enum, 캡처·후처리 단계, presentation 피드백. `BackendCaps`는 여기서 저절로 정리된다. **한 것**(2026-10-13): `backend.rs`(`enum Backend { Udev, Winit, Headless }`, `BackendCaps`, `make_output`), `frame.rs`의 `Redraw`(Idle·Queued·WaitingForVblank·WaitingForEstimatedVblank)와 `queue_redraw(출력)`, 단계(회전 캡처, 어느 출력이든 스크린샷)를 공통 코드에서 부르고 백엔드가 실행, wp_presentation 피드백(udev는 vblank 하드웨어 시각, headless·winit은 흉내), 계측 보고 한 길(`frame_rendered`), `udev.rs`를 `udev/{mod, connectors, render}`로, `tick_motion`·회전·스크린샷을 udev 밖으로, winit도 디스플레이 설정의 한 길로. 고친 결함: 덜 그리는 디스플레이의 글자 캐시가 주 디스플레이의 프레임마다 비워져 통째로 다시 그려지던 것(`Paint`가 출력마다 마지막 프레임을 기억), headless 그림이 버퍼 나이 0으로 매번 통째로 그려지던 것, 회전 캡처와 GPU 스크린샷이 키보드 디스플레이의 셸을 쓰던 것. 남은 것: 화면 셰이더 단계, 다시 그리기를 "바뀌었거나 움직일 때만"으로 줄이기(screencopy는 6단계에서 했다) | 중간~높음 |
-| 5 셸 키트와 화면 | `Scroller`·`Reveal`·`LongPress`·`TouchTrack`(손맛 값은 매개변수로 그대로), 차지·그리기 순서 표, 화면을 하나씩 구조체로, 화면별 레이아웃 캐시. 다 바뀌면 바꿔 끼우기를 지운다. `Painter`는 그 뒤에 필요하면 | 중간 |
+| 5 셸 키트와 화면 | `Scroller`·`Reveal`·`LongPress`·`TouchTrack`(손맛 값은 매개변수로 그대로), 차지·그리기 순서 표, 화면을 하나씩 구조체로, 화면별 레이아웃 캐시. 다 바뀌면 바꿔 끼우기를 지운다. `Painter`는 그 뒤에 필요하면. **한 것**(2026-10-13): [셸 키트](#흐름)(`motion.rs`의 `Scroller`·`Reveal`·`banded`·`Slide::aim`, `touch.rs`의 `TouchTrack`·`LongPress`)를 독 줄, 알림 목록, 홈 앱, 전체 격자 밀기, 빈 칸 올리기, 그리터 고르기, 패널·배너 나오기, control center 키보드 메뉴, 독 숨기기, 길게 누르기 여섯 곳(독, 전원 항목, 오버뷰 타일과 닫기 단추, OSK 420 ms, 칸 선)에 썼다. notify의 `Axis`가 없어지고 OSK·홈의 손으로 짠 슬라이드가 `Slide`가 됐다. 홈 끌기를 `overview::shell_touch`에서 `home.rs`의 `HomePan`으로 옮겼다. [표면 표](#흐름)(`surfaces.rs`: `SurfaceId`와 `SURFACES`, 그리기·차지·틱·움직임이 이 표를 돈다, layer 네 층과 모달 자리). `draw.rs` 도우미. 프레임마다 레이아웃(`Memo`: 독, 워크스페이스 줄, 격자 단추, 알림 목록)과 히트 테스트를 `self.frame`으로(독, 타일, 빈 칸). headless(1520x952, 창 여섯, 독과 오버뷰를 48번, 디버그 빌드)에서 프레임 만들기 p50 6.9 → 4.2 ms, p90 약 9.7 → 5.6 ms, 오버뷰 부분 1.33 → 0.88 s, 창 부분 0.41 → 0.20 s(독 부분은 그리기라 그대로). 바뀐 동작: 그리터의 사용자·세션 목록이 던지면 미끄러진다. 홈을 옆으로 밀거나 터치가 취소되면 홈 스크롤을 놓는다(전에는 잡힌 채 남아 계속 다시 그렸다). 남은 것: 화면을 구조체로(디스플레이를 인자로) 바꾸고 바꿔 끼우기 지우기, 시계·날짜 머리 | 중간 |
 | 6 데스크톱 관문 | 포커스 중재와 포인터 다시 계산, 셸 프로필, layer-shell, 모달로 session-lock, screencopy, 작은 프로토콜들. input-method-v2는 따로(키 경로 하나로, 한글과 IM 배타, Smithay 포크). 패키징과 배포판 전제 빼기([desktop-nixos.md](proposals/desktop-nixos.md)). **한 것(패키징)**(2026-10-13): `/usr`·Debian 가정을 XDG·PATH·NSS로(세션 목록은 `$XDG_DATA_DIRS`의 `wayland-sessions`(`desktop::files_in`), 사용자는 `getpwent`, `pixmaps`, `$TZDIR`), 터미널은 `terminal` 동작과 `terminal.rs`(`$TERMINAL` → `xdg-terminal-exec` → 알려진 목록), 세션의 systemd·D-Bus 일은 `session_env.rs`(직접·uwsm이면 `uwsm finalize`·`--no-session-env`), `flake.nix`·`nix/package.nix`(subline·subline-settings만, Smithay `outputHashes`)·`nix/module.nix`(세션 엔트리, 포털, polkit 에이전트 유닛, greetd 로그인 화면, uwsm 엔트리), [설치 문서](install.md). **한 것(프로토콜)**(2026-10-13): 화면 캡처(wlr-screencopy v3, ext-image-copy-capture의 디스플레이·창 소스)를 프레임 단계(`capture.rs`: `Captures`에 기다렸다가 그 출력의 프레임에서 백엔드 렌더러로 다시 그려 shm 버퍼에 읽어 넣기, 클라이언트마다 손상 추적)로, foreign-toplevel(ext 목록, wlr 관리: 활성화·닫기, 루프마다 맞추기), xdg-decoration(언제나 서버 쪽, 그리지 않음), ext-idle-notify(직접, 알림마다 타이머 하나), pointer-constraints·relative-pointer(`pointer_by`가 잠금·가둠을 지킨다), cursor-shape, ext·wlr data-control, xdg-foreign, xdg-dialog, single-pixel-buffer, content-type. IPC `version`의 `protocols`, [프로토콜](design/protocols.md), 포털 설정의 스크린샷·화면 공유를 xdg-desktop-portal-wlr로. 남은 것: layer-shell, session-lock, dmabuf 캡처, security-context | 중간 |
 | 7 설정 앱 (했다) | `widgets.rs`·IPC 도우미(`ipc.rs`)·앱 고르기(`installed.rs`) 하나로, `SystemPage`(`system.rs`), 페이지 표에 빌더 함수와 `PageCtx`, `knobs`를 `Control`과 `rules.rs`로 나누기, 모델/뷰 하위 모듈, `Window::build`와 `BindingDialog` 나누기, 이름 맞추기. 0단계의 power 겹침과 동작 표 하나도 여기서 했다 | 낮음~중간 |

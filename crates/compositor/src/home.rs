@@ -7,16 +7,17 @@ use smithay::{
     input::keyboard::{Keysym, ModifiersState},
     utils::{Logical, Point, Rectangle},
 };
-use subline_gesture::{Axis, projected, rubber_band};
+use subline_gesture::Axis;
 use subline_ipc::View;
 
 use crate::theme::{DIM, FIELD_BG, FONT_BODY, FONT_CLOCK, FONT_DATE, FONT_LABEL, WHITE};
 use crate::{
     bake::{Bake, bake_into},
     desktop::{self, Entry},
-    motion::{Motion, SETTLED_PX},
+    motion::{SETTLED_PX, Scroller},
     render::ShellElement,
     state::Subline,
+    touch::TouchTrack,
 };
 
 const CELL: (i32, i32) = (108, 116);
@@ -48,9 +49,8 @@ pub struct App {
 #[derive(Default)]
 pub struct Home {
     apps: Option<Vec<App>>,
-    /// Settled scroll offset (logical px, 0 or less) and the motion around it.
-    scroll: f64,
-    motion: Motion,
+    /// Logical px, 0 or less.
+    scroll: Scroller,
     /// Names cut to fit under their icons; shaping text is not cheap.
     fitted: HashMap<usize, String>,
     found: HashMap<String, Option<usize>>,
@@ -60,16 +60,16 @@ pub struct Home {
 
 impl Home {
     pub fn is_moving(&self) -> bool {
-        self.motion.is_moving()
+        self.scroll.slide.motion.is_moving()
     }
 
     /// The grid is at rest at its top.
     pub fn at_top(&self) -> bool {
-        self.scroll == 0.0 && !self.motion.is_moving()
+        self.scroll.slide.target == 0.0 && !self.is_moving()
     }
 
     pub fn tick(&mut self, now: Instant) -> bool {
-        self.motion.tick(now, SETTLED_PX)
+        !self.scroll.slide.settled(now, SETTLED_PX)
     }
 
     fn apps(&mut self) -> &[App] {
@@ -125,6 +125,15 @@ impl Home {
         found.sort();
         found.into_iter().map(|(_, i)| i).collect()
     }
+}
+
+/// A finger panning home: up or down over an empty cell it raises or lowers home over the
+/// cell's content, from where the raise stood; otherwise up and down scroll the apps from where
+/// they stood, and sideways holds them.
+#[derive(Debug, Clone, Copy)]
+pub enum HomePan {
+    Raise(f64),
+    Scroll { from: f64, vertical: bool },
 }
 
 /// Home as drawn in one workspace's place: how far across and down the screen and how strongly.
@@ -210,7 +219,7 @@ impl Subline {
     fn home_search_start(&mut self) {
         if self.field.is_none() {
             self.field = Some(crate::field::Field::new(crate::field::Purpose::Search));
-            self.home.scroll = 0.0;
+            self.home.scroll.slide.target = 0.0;
         }
     }
 
@@ -237,7 +246,7 @@ impl Subline {
         }
         self.compose_flush();
         self.field = None;
-        self.home.scroll = 0.0;
+        self.home.scroll.slide.target = 0.0;
         self.osk_wake();
     }
 
@@ -250,7 +259,7 @@ impl Subline {
     }
 
     fn home_offset(&self, now: Instant) -> f64 {
-        self.home.scroll + self.home.motion.value(now)
+        self.home.scroll.value(now)
     }
 
     pub fn home_app_at(&mut self, pos: Point<f64, Logical>) -> Option<usize> {
@@ -284,49 +293,45 @@ impl Subline {
         false
     }
 
-    /// A pan on home starts: up or down over an empty cell raises or lowers home over it
-    /// (where it started is the first), otherwise up and down scroll the apps (from the second).
-    pub fn home_pan_begin(&mut self, axis: Axis, down: bool) -> (Option<f64>, f64) {
+    /// `down`: the finger's first move is downward.
+    pub fn home_pan_begin(&mut self, axis: Axis, down: bool) -> HomePan {
         if axis == Axis::Vertical && let Some(base) = self.empty_drag_begin(down) {
-            return (Some(base), 0.0);
+            return HomePan::Raise(base);
         }
-        (None, self.home_drag_begin())
+        let from = self.home.scroll.value(Instant::now());
+        self.home.scroll.slide.hold(from);
+        HomePan::Scroll { from, vertical: axis == Axis::Vertical }
     }
 
-    pub fn home_drag_begin(&mut self) -> f64 {
-        let now = Instant::now();
-        let base = self.home.motion.value(now);
-        self.home.motion = Motion::Drag { offset: base };
-        base
+    pub fn home_pan_move(&mut self, pan: HomePan, track: &mut TouchTrack, t_us: u64) {
+        let dy = track.moved().y;
+        match pan {
+            HomePan::Raise(base) => {
+                track.velocity.push(t_us, dy);
+                self.empty_drag(base, dy);
+            }
+            HomePan::Scroll { from, vertical: true } => {
+                track.velocity.push(t_us, dy);
+                let Some((_, area, min)) = self.home_cells(0.0) else { return };
+                self.home.scroll.fit(min, 0.0, area.size.h as f64 * crate::theme::GIVE).drag(from + dy);
+                self.request_redraw();
+            }
+            HomePan::Scroll { vertical: false, .. } => {}
+        }
     }
 
-    pub fn home_drag(&mut self, base: f64, along: f64) {
-        let Some((_, area, min)) = self.home_cells(0.0) else { return };
-        let raw = self.home.scroll + base + along;
-        let limit = area.size.h as f64 * crate::theme::GIVE;
-        let shown = if raw > 0.0 {
-            rubber_band(raw, limit)
-        } else if raw < min {
-            min - rubber_band(min - raw, limit)
-        } else {
-            raw
-        };
-        self.home.motion = Motion::Drag { offset: shown - self.home.scroll };
-        self.request_redraw();
-    }
-
-    pub fn home_drag_end(&mut self, velocity: f64) {
-        let Some((_, _, min)) = self.home_cells(0.0) else { return };
-        let now = Instant::now();
-        let config = &self.recognizer.config;
-        let (decel, omega) = (config.projection_decel_s, config.spring_omega);
-        let current = self.home_offset(now);
-        let target = projected(current, velocity, decel).clamp(min, 0.0);
-        self.home.motion = Motion::Drag { offset: current - target };
-        self.home.scroll = target;
-        let inside = (min..=0.0).contains(&current);
-        self.home.motion.release(if inside { velocity } else { 0.0 }, now, omega);
-        self.request_redraw();
+    /// `velocity`: the finger's, down positive, logical px/s; 0 when the touch was cancelled.
+    pub fn home_pan_end(&mut self, pan: HomePan, velocity: f64) {
+        match pan {
+            HomePan::Raise(_) => self.empty_drag_end(velocity),
+            HomePan::Scroll { vertical, .. } => {
+                let Some((_, _, min)) = self.home_cells(0.0) else { return };
+                let give = self.home.scroll.give;
+                let velocity = if vertical { velocity } else { 0.0 };
+                self.home.scroll.fit(min, 0.0, give).release(velocity, Instant::now(), &self.recognizer.config);
+                self.request_redraw();
+            }
+        }
     }
 
     pub fn home_launch(&mut self, index: usize) {
@@ -474,10 +479,10 @@ impl Subline {
             if selected {
                 let w = self.paint.width(&text, FONT_BODY) + 8;
                 let mark = Rectangle::new((center_x - w / 2, top - 2).into(), (w, FONT_BODY as i32 * 5 / 4 + 4).into());
-                search.extend(self.paint.rounded(mark.size, 4, SELECTION, scale).element(renderer, mark.loc, scale, alpha).map(ShellElement::Memory));
+                search.extend(self.paint.rounded(mark.size, 4, SELECTION, scale).shell(renderer, mark.loc, scale, alpha));
             }
             texts.push((text, FONT_BODY, color, Point::from((center_x, top))));
-            search.extend(self.paint.rounded(field.size, field.size.h / 2, FIELD_BG, scale).element(renderer, field.loc, scale, alpha).map(ShellElement::Memory));
+            search.extend(self.paint.rounded(field.size, field.size.h / 2, FIELD_BG, scale).shell(renderer, field.loc, scale, alpha));
         }
         if cells.is_empty() && !query.is_empty() {
             texts.push(("찾는 앱이 없습니다".to_owned(), FONT_LABEL + 2.0, DIM, (center_x, area.loc.y + 24).into()));
@@ -498,12 +503,11 @@ impl Subline {
                 None => crate::icons::Lookup::Missing,
             };
             if let crate::icons::Lookup::Ready(i) = lookup {
-                elements.extend(i.element(renderer, icon, scale, alpha).map(ShellElement::Memory));
+                elements.extend(i.shell(renderer, icon, scale, alpha));
             } else if let crate::icons::Lookup::Missing = lookup {
-                let initial: String = name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
-                texts.push((initial, TILE_FONT, WHITE, icon.loc + Point::from((ICON / 2, (ICON - TILE_FONT as i32 * 5 / 4) / 2))));
-                let color = crate::icons::app_color(Some(name)).map(|c| (c * 255.0) as u8);
-                tiles.push((icon, color));
+                // Set with home's other text, by its top centre.
+                texts.push((crate::draw::initial_of(name), TILE_FONT, WHITE, icon.loc + Point::from((ICON / 2, (ICON - TILE_FONT as i32 * 5 / 4) / 2))));
+                tiles.push((icon, crate::draw::app_tile_color(Some(name))));
             }
             let label = self.home.fitted.entry(cell.app).or_insert_with(|| self.paint.fit(name, FONT_LABEL, CELL.0 - 8)).clone();
             texts.push((label, FONT_LABEL, WHITE, cell.label + at));
@@ -517,7 +521,7 @@ impl Subline {
         for (text, font, color, top_center) in texts {
             let label = self.paint.label(&text, font, color, scale);
             let loc = top_center - Point::from((label.size.w / 2, 0));
-            elements.extend(label.element(renderer, loc, scale, alpha).map(ShellElement::Memory));
+            elements.extend(label.shell(renderer, loc, scale, alpha));
         }
         elements.extend(tile_elements);
         elements.extend(search);

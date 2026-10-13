@@ -144,54 +144,16 @@ impl Subline {
         R: crate::bake::Bake,
         R::TextureId: Clone + Send + 'static,
     {
-        let Some(view) = self.viewport() else {
-            return Vec::new();
-        };
-        let (main, keyboard) = (self.on_main(), self.on_keyboard());
-        if self.greeter.is_some() {
-            if !main {
-                return self.cursor_elements(renderer, scale, view);
-            }
-            let mut elements = self.osk_elements(renderer, scale);
-            laps.lap("osk");
-            elements.extend(self.greeter_elements(renderer, scale));
-            laps.lap("greeter");
-            return elements;
-        }
-        let mut elements = self.cursor_elements(renderer, scale, view);
-        if keyboard {
-            elements.extend(self.osd_elements(renderer, scale));
-        }
-        laps.lap("cursor+osd");
-        elements.extend(self.strip_elements(renderer, scale));
-        laps.lap("strip");
-        // Under the strip, so a panel coming out slides from under it.
-        elements.extend(self.panel_elements(renderer, scale));
-        laps.lap("panel");
-        if keyboard {
-            elements.extend(self.banner_elements(renderer, scale));
-            elements.extend(self.launch_elements(renderer, scale));
-            elements.extend(self.indicator_elements(scale).into_iter().map(ShellElement::Solid));
-        }
-        laps.lap("banner+launch+indicator");
-        if self.on_osk_display() {
-            elements.extend(self.osk_elements(renderer, scale));
-        }
-        laps.lap("osk");
-        elements.extend(self.dock_elements(renderer, scale));
-        laps.lap("dock");
-        if self.on_touch_display() {
-            elements.extend(self.handle_element(scale).map(ShellElement::Solid));
-            elements.extend(self.keyboard_hint_element(scale).map(ShellElement::Solid));
-        }
-        elements.extend(self.home_elements(renderer, scale));
-        laps.lap("home");
-        elements.extend(self.cover_elements(renderer, scale));
-        laps.lap("cover");
-        elements.extend(self.tiles_elements(renderer, scale));
-        elements.extend(self.overview_elements(renderer, scale));
-        laps.lap("overview");
+        self.surfaces_elements(renderer, scale, laps)
+    }
 
+    /// The windows laid out on this display through the camera, each with its focus line and
+    /// dimming; the lines go over every window.
+    pub fn windows_elements<R>(&mut self, renderer: &mut R, scale: f64, view: Rectangle<i32, Logical>, elements: &mut Vec<ShellElement<R>>, laps: &mut Laps)
+    where
+        R: crate::bake::Bake,
+        R::TextureId: Clone + Send + 'static,
+    {
         let now = self.frame;
         let (zoom, alpha) = (self.desk.camera.zoom(now), self.desk.camera.presence(now) as f32);
         let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
@@ -222,24 +184,33 @@ impl Subline {
         }
         elements.splice(over_windows..over_windows, line);
         laps.lap_without("windows", "highlight", highlight);
+    }
 
-        if self.desk.shell.view != View::Ribbon || zoom < 0.999 || alpha < 1.0 || !self.home_slots(now).is_empty() {
-            if let Some(wallpaper) = self.wallpaper_element(renderer, scale.x) {
-                elements.push(wallpaper);
-                laps.lap("wallpaper");
-                return elements;
-            }
-            let backdrop = &mut self.desk.camera.backdrop;
-            backdrop.update(view.size, SHELL_BACKDROP);
-            elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
-                backdrop,
-                view.loc.to_physical_precise_round(scale),
-                scale,
-                1.0,
-                Kind::Unspecified,
-            )));
-            laps.lap("wallpaper");
+    /// Behind all, wherever the ribbon does not cover the display.
+    pub fn wallpaper_elements<R>(&mut self, renderer: &mut R, scale: f64, view: Rectangle<i32, Logical>, elements: &mut Vec<ShellElement<R>>, laps: &mut Laps)
+    where
+        R: crate::bake::Bake,
+        R::TextureId: Clone + Send + 'static,
+    {
+        let now = self.frame;
+        let (zoom, alpha) = (self.desk.camera.zoom(now), self.desk.camera.presence(now) as f32);
+        if !(self.desk.shell.view != View::Ribbon || zoom < 0.999 || alpha < 1.0 || !self.home_slots(now).is_empty()) {
+            return;
         }
-        elements
+        if let Some(wallpaper) = self.wallpaper_element(renderer, scale) {
+            elements.push(wallpaper);
+            laps.lap("wallpaper");
+            return;
+        }
+        let backdrop = &mut self.desk.camera.backdrop;
+        backdrop.update(view.size, SHELL_BACKDROP);
+        elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
+            backdrop,
+            view.loc.to_physical_precise_round(Scale::from(scale)),
+            scale,
+            1.0,
+            Kind::Unspecified,
+        )));
+        laps.lap("wallpaper");
     }
 }

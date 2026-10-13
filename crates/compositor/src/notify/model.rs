@@ -1,10 +1,13 @@
 use std::{
     collections::HashMap,
+    rc::Rc,
     sync::atomic::{AtomicU32, Ordering},
     time::{Duration, Instant},
 };
 
-use crate::{ipc::ipc_window, motion::Slide, panel::{PageId, PanelKind}, state::Subline};
+use smithay::utils::{Logical, Point};
+
+use crate::{ipc::ipc_window, motion::{Reveal, Scroller, Slide}, panel::{PageId, PanelKind}, state::Subline, surfaces::Memo};
 use super::*;
 
 pub(super) const REVEAL_SETTLED: f64 = 0.002;
@@ -57,16 +60,17 @@ pub struct NotesView {
     /// On the panel, or on the banner where the banner is.
     pub(super) touch: Option<NoteTouch>,
     /// Logical px.
-    pub(super) scroll: Slide,
+    pub(super) scroll: Scroller,
     /// Groups opened in the panel, by key: 1 laid out, 0 stacked. One not here is stacked.
     pub(super) groups: HashMap<String, Slide>,
     /// Taller than its cards need, after one went: the panel's bottom follows the cards up.
     pub(super) height: Slide,
+    pub(super) layout: Memo<(Point<i32, Logical>, i32, u64), Rc<PanelLayout>>,
 }
 
 pub(super) struct Banner {
     pub(super) id: u32,
-    pub(super) reveal: Slide,
+    pub(super) reveal: Reveal,
     pub(super) until: Option<Instant>,
 }
 
@@ -76,6 +80,7 @@ impl Subline {
         let before = self.notes.list.len();
         let was = self.notes_places(Instant::now());
         self.notes.list.retain(|n| n.id != id);
+        self.layouts_changed();
         if let Some(was) = was {
             self.notes_close_gap(was);
         }
@@ -105,6 +110,7 @@ impl Subline {
         }
         self.desk.shell.panel.notes.height.hold(self.desk.shell.panel.notes.height.value(now) + was_h - h);
         self.desk.shell.panel.notes.height.go(0.0, 0.0, now, omega);
+        self.layouts_changed();
     }
 
     /// Numbered apart from the bus's notifications.
@@ -194,10 +200,10 @@ impl Subline {
         // Banners come up on the display with the keyboard.
         let panel = self.keyboard_index().map_or(&self.desk.shell.panel, |k| self.panel_of_screen(k)).showing(PageId::Notifications);
         if let Some(banner) = &mut self.notes.banner {
-            if !held && (panel || banner.until.is_some_and(|u| u <= now)) && banner.reveal.target == 1.0 {
-                banner.reveal.go(0.0, 0.0, now, omega);
+            if !held && (panel || banner.until.is_some_and(|u| u <= now)) && banner.reveal.is_open() {
+                banner.reveal.go(false, 0.0, now, omega);
             }
-            if banner.reveal.settled(now, REVEAL_SETTLED) && banner.reveal.target == 0.0 {
+            if banner.reveal.settled(now, REVEAL_SETTLED) && banner.reveal.target() == 0.0 {
                 let id = banner.id;
                 self.notes.banner = None;
                 if self.notes.list.iter().any(|n| n.id == id && n.transient) {
@@ -215,7 +221,7 @@ impl Subline {
                 shown && !(settled && open.target == 0.0) && groups.iter().any(|(k, members)| k == key && members.len() > 1)
             });
             if !shown {
-                panel.notes.scroll = Slide::default();
+                panel.notes.scroll = Scroller::default();
             }
         }
         if open {
@@ -223,23 +229,23 @@ impl Subline {
                 if state.desk.shell.panel.shown(PanelKind::Notifications)
                     && state.desk.shell.panel.notes.touch.as_ref().is_none_or(|t| t.banner)
                     && let Some((_, layout)) = state.notes_panel_now(now)
-                    && state.desk.shell.panel.notes.scroll.target > layout.scroll_max
+                    && state.desk.shell.panel.notes.scroll.slide.target > layout.scroll_max
                 {
-                    state.desk.shell.panel.notes.scroll.go(layout.scroll_max, 0.0, now, omega);
+                    state.desk.shell.panel.notes.scroll.slide.go(layout.scroll_max, 0.0, now, omega);
                 }
             });
         }
         for panel in self.panels_mut() {
-            panel.notes.scroll.settled(now, crate::motion::SETTLED_PX);
+            panel.notes.scroll.slide.settled(now, crate::motion::SETTLED_PX);
         }
     }
 
     pub fn notes_animating(&self) -> bool {
-        self.notes.banner.as_ref().is_some_and(|b| b.reveal.motion.is_moving())
+        self.notes.banner.as_ref().is_some_and(|b| b.reveal.is_moving())
             || self.notes.list.iter().any(|n| n.x.motion.is_moving() || n.y.motion.is_moving())
             || self.panels().any(|p| {
                 let v = &p.notes;
-                v.scroll.motion.is_moving() || v.groups.values().any(|g| g.motion.is_moving()) || v.height.motion.is_moving()
+                v.scroll.slide.motion.is_moving() || v.groups.values().any(|g| g.motion.is_moving()) || v.height.motion.is_moving()
             })
     }
 
@@ -262,6 +268,6 @@ impl Subline {
 
     pub fn notes_state(&self) -> (Vec<subline_ipc::Notification>, Option<u32>) {
         let list = self.notes.list.iter().map(|n| subline_ipc::Notification { id: n.id, app: n.app.clone(), summary: n.summary.clone(), body: n.body.clone() }).collect();
-        (list, self.notes.banner.as_ref().filter(|b| b.reveal.target == 1.0).map(|b| b.id))
+        (list, self.notes.banner.as_ref().filter(|b| b.reveal.is_open()).map(|b| b.id))
     }
 }

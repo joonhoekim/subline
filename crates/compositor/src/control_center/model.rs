@@ -1,15 +1,14 @@
-use std::time::Instant;
-
 use smithay::output::Output;
 use subline_config::Value;
 use subline_sysinfo::Charge;
 
 use crate::{
-    motion::Slide,
+    motion::Reveal,
     panel::PanelKind,
     state::Subline,
     providers::{Consumer, SystemCommand},
     time::duration_words,
+    touch::LongPress,
 };
 
 pub(super) const TOGGLES: [&str; 6] = ["Wi-Fi", "블루투스", "회전 잠금", "화상 키보드", "방해 금지", "절전"];
@@ -45,9 +44,9 @@ pub struct ControlCenter {
 pub struct CcView {
     pub(super) power_menu: bool,
     pub(super) slider: Option<(usize, f64)>,
-    pub(super) hold: Option<(Hit, Instant)>,
-    /// The keyboard tile's menu: 0 closed, 1 open.
-    pub(super) expand: Slide,
+    pub(super) hold: Option<(Hit, LongPress)>,
+    /// The keyboard tile's menu.
+    pub(super) expand: Reveal,
 }
 
 impl Subline {
@@ -77,7 +76,7 @@ impl Subline {
             if !panel.shown(PanelKind::ControlCenter) {
                 panel.cc.power_menu = false;
                 panel.cc.slider = None;
-                panel.cc.expand = Slide::at(0.0);
+                panel.cc.expand = Reveal::at(0.0);
             }
             panel.cc.expand.settled(frame, crate::motion::SETTLED);
         }
@@ -138,9 +137,9 @@ impl Subline {
         self.settings_set(&[("keyboard.follow_physical", Value::Bool(false)), ("keyboard.auto_show", Value::Bool(auto))]);
     }
 
-    pub(super) fn cc_held(&mut self, at: Instant) {
+    pub(super) fn cc_held(&mut self, press: LongPress) {
         let Some((hit, since)) = self.desk.shell.panel.cc.hold else { return };
-        if since != at {
+        if since != press {
             return;
         }
         self.desk.shell.panel.cc.hold = None;
@@ -154,7 +153,7 @@ impl Subline {
     }
 
     pub fn cc_animating(&self) -> bool {
-        self.panels().any(|p| p.cc.hold.is_some() || p.cc.expand.motion.is_moving())
+        self.panels().any(|p| p.cc.hold.is_some() || p.cc.expand.is_moving())
     }
 
     pub(super) fn cc_slide(&mut self, index: usize, value: f64) {

@@ -5,14 +5,13 @@
 use std::time::Instant;
 
 use smithay::utils::{Logical, Point, Rectangle, Size};
-use subline_gesture::{projected, rubber_band};
 use subline_ipc::View;
 
 use crate::theme::{DIM, FONT, FONT_CLOCK, FONT_DATE, WHITE};
 use crate::{
     bake::{Bake, Textures, bake_into},
     home::HomeSlot,
-    motion::Slide,
+    motion::Reveal,
     render::ShellElement,
     ribbon::Mode,
     state::Subline,
@@ -47,7 +46,7 @@ const MAP_OTHER: [u8; 4] = [90, 94, 104, 255];
 #[derive(Default)]
 pub struct Empty {
     /// 0 shows the content, 1 home pulled all the way up over it.
-    pub raise: Slide,
+    pub raise: Reveal,
     /// The workspace the raise belongs to; another one starts from its content.
     at: usize,
     covers: Vec<(usize, Textures<CoverKey>)>,
@@ -93,7 +92,7 @@ impl Subline {
 
     /// The content is up, home put away (or on its way).
     pub fn empty_shown(&self) -> bool {
-        self.empty_applies() && self.desk.empty.raise.target == 0.0
+        self.empty_applies() && self.desk.empty.raise.target() == 0.0
     }
 
     /// How much of home a slot shows: all of it, unless the cell's content stands in for it.
@@ -108,7 +107,7 @@ impl Subline {
     /// What the IPC state reports the current place shows, when it is an empty one.
     pub fn empty_state(&self) -> Option<&'static str> {
         (self.desk.shell.view == View::Home && self.at_rest()).then(|| match self.empty_content() {
-            _ if self.desk.empty.raise.target == 1.0 => "home",
+            _ if self.desk.empty.raise.is_open() => "home",
             content => content.name(),
         })
     }
@@ -128,7 +127,7 @@ impl Subline {
     pub fn empty_raise(&mut self, up: bool, velocity: f64) {
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
         self.desk.empty.at = self.layout().active_workspace();
-        self.desk.empty.raise.go(if up { 1.0 } else { 0.0 }, velocity, now, omega);
+        self.desk.empty.raise.go(up, velocity, now, omega);
         if !up {
             self.home_search_end();
         }
@@ -140,7 +139,7 @@ impl Subline {
         let active = self.layout().active_workspace();
         if self.desk.empty.at != active || !self.at_rest() || self.desk.shell.view == View::Overview {
             self.desk.empty.at = active;
-            self.desk.empty.raise = Slide::at(0.0);
+            self.desk.empty.raise = Reveal::at(0.0);
         }
     }
 
@@ -149,7 +148,7 @@ impl Subline {
     }
 
     pub fn empty_animating(&self) -> bool {
-        self.desk.empty.raise.motion.is_moving()
+        self.desk.empty.raise.is_moving()
     }
 
     /// A finger on the content, or pulling home back down from the top of its grid, moves home
@@ -158,7 +157,7 @@ impl Subline {
         if !self.empty_applies() {
             return None;
         }
-        let up = self.desk.empty.raise.target == 1.0;
+        let up = self.desk.empty.raise.is_open();
         if up && !(down && self.home_at_top()) {
             return None;
         }
@@ -170,15 +169,7 @@ impl Subline {
     /// `dy`: how far the finger has gone down since it started, in logical px.
     pub fn empty_drag(&mut self, base: f64, dy: f64) {
         let Some(view) = self.viewport() else { return };
-        let raw = base - dy / view.size.h as f64;
-        let shown = if raw > 1.0 {
-            1.0 + rubber_band(raw - 1.0, crate::theme::GIVE)
-        } else if raw < 0.0 {
-            -rubber_band(-raw, crate::theme::GIVE)
-        } else {
-            raw
-        };
-        self.desk.empty.raise.hold(shown);
+        self.desk.empty.raise.pull_within(base - dy / view.size.h as f64, crate::theme::GIVE);
         self.request_redraw();
     }
 
@@ -189,9 +180,9 @@ impl Subline {
         let (decel, fraction) = (config.projection_decel_s, config.commit_fraction);
         let v = -velocity / view.size.h as f64;
         let now = Instant::now();
-        let to = projected(self.desk.empty.raise.value(now), v, decel);
-        let up = if self.desk.empty.raise.target == 0.0 { to > fraction } else { to > 1.0 - fraction };
-        let inside = (0.0..=1.0).contains(&self.desk.empty.raise.value(now));
+        let raise = &self.desk.empty.raise;
+        let up = raise.opens(now, v, decel, if raise.target() == 0.0 { fraction } else { 1.0 - fraction });
+        let inside = (0.0..=1.0).contains(&raise.value(now));
         self.empty_raise(up, if inside { v } else { 0.0 });
     }
 
@@ -303,12 +294,12 @@ impl Subline {
         for (text, font, color, top) in texts {
             let label = self.paint.label(&text, font, color, scale);
             let loc = Point::from((center_x - label.size.w / 2, top));
-            elements.extend(label.element(renderer, loc, scale, 1.0).map(ShellElement::Memory));
+            elements.extend(label.shell(renderer, loc, scale, 1.0));
         }
         if key.touch {
             let bar = Size::from((36, 5));
             let bar_loc = Point::from((center_x - bar.w / 2, hint_bottom - HINT_H / 2 - FONT as i32 / 2 - 14));
-            elements.extend(self.paint.rounded(bar, 2, DIM, scale).element(renderer, bar_loc, scale, 1.0).map(ShellElement::Memory));
+            elements.extend(self.paint.rounded(bar, 2, DIM, scale).shell(renderer, bar_loc, scale, 1.0));
         }
         if let Some((rows, columns, row, column)) = key.place {
             let step = MAP_CELL + MAP_GAP;
@@ -319,7 +310,7 @@ impl Subline {
                     let color = if (r, c) == (row, column) { WHITE } else { MAP_OTHER };
                     let loc = Point::from((left + c as i32 * step, top + r as i32 * step));
                     let cell = self.paint.rounded((MAP_CELL, MAP_CELL).into(), 4, color, scale);
-                    elements.extend(cell.element(renderer, loc, scale, 1.0).map(ShellElement::Memory));
+                    elements.extend(cell.shell(renderer, loc, scale, 1.0));
                 }
             }
         }

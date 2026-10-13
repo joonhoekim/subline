@@ -1,6 +1,6 @@
 //! Login screen: subline run as greetd's greeter.
 
-use std::{fs, path::PathBuf};
+use std::{fs, path::PathBuf, time::Instant};
 
 use smithay::{
     backend::renderer::{
@@ -12,12 +12,13 @@ use smithay::{
     },
     utils::{Logical, Point, Rectangle},
 };
-use subline_gesture::TouchEvent;
+use subline_gesture::{TouchEvent, VelocityTracker};
 
 use crate::theme::{ACCENT, CARD_BG, FAINT, WHITE};
 use crate::{
     field::{Field, Purpose},
     greetd::{Greetd, Request, Response},
+    motion::{SETTLED_PX, Scroller},
     render::ShellElement,
     state::Subline,
 };
@@ -58,13 +59,21 @@ pub struct Greeter {
     pressed: Option<Point<f64, Logical>>,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct Picker {
     sessions: bool,
-    /// Logical px.
-    offset: f64,
-    /// The finger's last y while it drags the list, and whether it has moved enough to scroll.
+    /// Logical px; it stops at its ends, and glides on when let go.
+    scroll: Scroller,
+    /// The finger's last y while it drags the list, and whether it has moved enough to scroll
+    /// (or landed on a glide, which it stops).
     drag: Option<(f64, bool)>,
+    velocity: VelocityTracker,
+}
+
+impl Picker {
+    fn new(sessions: bool, window_us: u64) -> Self {
+        Self { sessions, scroll: Scroller::default(), drag: None, velocity: VelocityTracker::new(window_us) }
+    }
 }
 
 struct Layout {
@@ -181,7 +190,7 @@ impl Subline {
 
     fn picker_panel(&self) -> Option<(Rectangle<i32, Logical>, usize, f64)> {
         let (view, layout, greeter) = (self.main_view()?, self.greeter_layout()?, self.greeter.as_ref()?);
-        let picker = greeter.picker?;
+        let picker = greeter.picker.as_ref()?;
         let (row, count) = if picker.sessions { (layout.session, greeter.sessions.len()) } else { (layout.user, greeter.users.len()) };
         let floor = self.osk_rect().map_or(view.loc.y + view.size.h, |(_, r)| r.loc.y) - PAD;
         let room = (floor - view.loc.y - PAD).max(ROW_H);
@@ -191,9 +200,9 @@ impl Subline {
         Some((panel, count, (count as i32 * ROW_H - h).max(0) as f64))
     }
 
-    pub fn greeter_touch(&mut self, event: TouchEvent) {
+    pub fn greeter_touch(&mut self, t_us: u64, event: TouchEvent) {
         if self.greeter.as_ref().is_some_and(|g| g.picker.is_some()) {
-            self.picker_touch(event);
+            self.picker_touch(t_us, event);
             return;
         }
         let TouchEvent::Up { .. } = event else {
@@ -207,14 +216,15 @@ impl Subline {
         };
         let pressed = self.greeter.as_mut().and_then(|g| g.pressed.take());
         let (Some(pos), Some(layout)) = (pressed, self.greeter_layout()) else { return };
+        let window = self.recognizer.config.velocity_window_us;
         let Some(greeter) = &mut self.greeter else { return };
         if greeter.stage != Stage::Idle {
             return;
         }
         if layout.user.to_f64().contains(pos) && greeter.users.len() > 1 {
-            greeter.picker = Some(Picker { sessions: false, offset: 0.0, drag: None });
+            greeter.picker = Some(Picker::new(false, window));
         } else if layout.session.to_f64().contains(pos) && greeter.sessions.len() > 1 {
-            greeter.picker = Some(Picker { sessions: true, offset: 0.0, drag: None });
+            greeter.picker = Some(Picker::new(true, window));
         } else if layout.button.to_f64().contains(pos) {
             self.greeter_login();
         } else if layout.password.to_f64().contains(pos) {
@@ -223,38 +233,45 @@ impl Subline {
         self.request_redraw();
     }
 
-    fn picker_touch(&mut self, event: TouchEvent) {
+    fn picker_touch(&mut self, t_us: u64, event: TouchEvent) {
         let panel = self.picker_panel();
-        let threshold = self.mm(self.recognizer.config.move_threshold_mm);
+        let (threshold, gliding) = (self.mm(self.recognizer.config.move_threshold_mm), self.mm(10.0));
         let pos = match event {
             TouchEvent::Down { x, y, .. } | TouchEvent::Motion { x, y, .. } => self.denormalized(x, y),
             _ => None,
         };
+        let now = Instant::now();
+        let config = &self.recognizer.config;
         let Some(greeter) = &mut self.greeter else { return };
         let Some(picker) = &mut greeter.picker else { return };
         match (event, pos, panel) {
             (TouchEvent::Down { .. }, Some(pos), _) => {
                 greeter.pressed = Some(pos);
-                picker.drag = Some((pos.y, false));
+                let (_, glide) = picker.scroll.grab(now, gliding);
+                picker.drag = Some((pos.y, glide));
+                picker.velocity = VelocityTracker::new(config.velocity_window_us);
             }
             (TouchEvent::Motion { .. }, Some(pos), Some((_, _, max))) => {
                 if let (Some((last, moved)), Some(start)) = (picker.drag, greeter.pressed) {
                     let moved = moved || (pos.y - start.y).abs() > threshold;
                     if moved {
-                        picker.offset = (picker.offset - (pos.y - last)).clamp(0.0, max);
+                        let raw = picker.scroll.value(now) - (pos.y - last);
+                        picker.velocity.push(t_us, raw);
+                        picker.scroll.fit(0.0, max, 0.0).drag(raw);
                     }
                     picker.drag = Some((pos.y, moved));
                 }
             }
-            (TouchEvent::Up { .. }, _, Some((rect, count, _))) => {
+            (TouchEvent::Up { .. }, _, Some((rect, count, max))) => {
                 let moved = picker.drag.take().is_some_and(|d| d.1);
                 let Some(pos) = greeter.pressed.take() else { return };
                 if moved {
+                    picker.scroll.fit(0.0, max, 0.0).release(picker.velocity.velocity(), now, config);
                     self.request_redraw();
                     return;
                 }
                 if rect.to_f64().contains(pos) {
-                    let index = ((pos.y - rect.loc.y as f64 + picker.offset) / ROW_H as f64) as usize;
+                    let index = ((pos.y - rect.loc.y as f64 + picker.scroll.value(now)) / ROW_H as f64) as usize;
                     if index < count {
                         if picker.sessions { greeter.session = index } else { greeter.user = index }
                     }
@@ -264,6 +281,16 @@ impl Subline {
             _ => {}
         }
         self.request_redraw();
+    }
+
+    pub fn greeter_tick(&mut self, now: Instant) {
+        if let Some(picker) = self.greeter.as_mut().and_then(|g| g.picker.as_mut()) {
+            picker.scroll.slide.settled(now, SETTLED_PX);
+        }
+    }
+
+    pub fn greeter_animating(&self) -> bool {
+        self.greeter.as_ref().and_then(|g| g.picker.as_ref()).is_some_and(|p| p.scroll.slide.is_springing())
     }
 
     pub fn greeter_login(&mut self) {
@@ -366,9 +393,10 @@ impl Subline {
         }
 
         let card = layout.card;
-        let picker = greeter.picker.map(|p| {
+        let frame = self.frame;
+        let picker = greeter.picker.as_ref().map(|p| {
             let names: Vec<String> = if p.sessions { greeter.sessions.iter().map(|s| s.0.clone()).collect() } else { greeter.users.clone() };
-            (p.offset, names, if p.sessions { greeter.session } else { greeter.user })
+            (p.scroll.value(frame), names, if p.sessions { greeter.session } else { greeter.user })
         });
         let mut elements = Vec::new();
         if let (Some((offset, names, chosen)), Some((panel, ..))) = (picker, self.picker_panel()) {
@@ -380,19 +408,19 @@ impl Subline {
                 let row = Rectangle::<i32, Logical>::new((panel.loc.x, y).into(), (panel.size.w, ROW_H).into());
                 let label = self.paint.label(name, FONT, if i == chosen { WHITE } else { FAINT }, scale);
                 let loc = Point::from((row.loc.x + (row.size.w - label.size.w) / 2, row.loc.y + (row.size.h - label.size.h) / 2));
-                elements.extend(label.element(renderer, loc, scale, 1.0).map(ShellElement::Memory));
+                elements.extend(label.shell(renderer, loc, scale, 1.0));
                 if i == chosen {
                     let mark = Rectangle::<i32, Logical>::new((row.loc.x + 6, row.loc.y + 4).into(), (row.size.w - 12, row.size.h - 8).into());
-                    elements.extend(self.paint.rounded(mark.size, RADIUS - 4, ACCENT, scale).element(renderer, mark.loc, scale, 1.0).map(ShellElement::Memory));
+                    elements.extend(self.paint.rounded(mark.size, RADIUS - 4, ACCENT, scale).shell(renderer, mark.loc, scale, 1.0));
                 }
             }
-            elements.extend(self.paint.rounded(panel.size, RADIUS, PICKER, scale).element(renderer, panel.loc, scale, 1.0).map(ShellElement::Memory));
+            elements.extend(self.paint.rounded(panel.size, RADIUS, PICKER, scale).shell(renderer, panel.loc, scale, 1.0));
         }
         for (text, size, color, anchor, centered) in texts {
             let label = self.paint.label(&text, size, color, scale);
             let x = if centered { anchor.x - label.size.w / 2 } else { anchor.x };
             let y = if size == CLOCK_FONT || size == DATE_FONT { anchor.y } else { anchor.y - label.size.h / 2 };
-            elements.extend(label.element(renderer, (x, y).into(), scale, 1.0).map(ShellElement::Memory));
+            elements.extend(label.shell(renderer, (x, y).into(), scale, 1.0));
         }
         let shapes = [
             (layout.button, if busy { BUTTON_BUSY } else { ACCENT }),
@@ -403,7 +431,7 @@ impl Subline {
         ];
         for (rect, color) in shapes {
             let shape = self.paint.rounded(rect.size, if rect == card { RADIUS + 6 } else { RADIUS }, color, scale);
-            elements.extend(shape.element(renderer, rect.loc, scale, 1.0).map(ShellElement::Memory));
+            elements.extend(shape.shell(renderer, rect.loc, scale, 1.0));
         }
         let Some(greeter) = &mut self.greeter else { return elements };
         let backdrop = greeter.backdrop.get_or_insert_with(|| SolidColorBuffer::new((1, 1), BACKDROP));

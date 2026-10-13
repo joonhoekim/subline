@@ -69,11 +69,13 @@ pub struct Frames {
     wake: Option<Ping>,
     outputs: Vec<OutputFrame>,
     pub clock: Clock<Monotonic>,
+    /// Counts redraw requests and layout changes: a layout kept for this frame holds until it moves.
+    layouts: u64,
 }
 
 impl Default for Frames {
     fn default() -> Self {
-        Self { ticked: false, wake: None, outputs: Vec::new(), clock: Clock::new() }
+        Self { ticked: false, wake: None, outputs: Vec::new(), clock: Clock::new(), layouts: 0 }
     }
 }
 
@@ -148,6 +150,7 @@ impl State {
 impl Subline {
     /// `output` draws again soon, and every display mirroring it.
     pub fn queue_redraw(&mut self, output: &Output) {
+        self.frames.layouts += 1;
         let mirrors: Vec<Output> = self.displays.mirrors.iter().filter(|m| &m.source == output).map(|m| m.output.clone()).collect();
         for o in std::iter::once(output).chain(&mirrors) {
             let f = self.frames.of(o);
@@ -196,6 +199,15 @@ impl Subline {
     }
 
     /// Moves the animations along to now, unless a display drew already this turn of the loop.
+    /// Something the surfaces lay out changed without asking for a redraw (yet).
+    pub fn layouts_changed(&mut self) {
+        self.frames.layouts += 1;
+    }
+
+    pub fn layout_stamp(&self) -> crate::surfaces::Stamp {
+        (self.frame, self.frames.layouts)
+    }
+
     pub fn frame_begin(&mut self) {
         if !std::mem::replace(&mut self.frames.ticked, true) {
             self.tick_motion();
