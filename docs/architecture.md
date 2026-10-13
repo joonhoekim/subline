@@ -10,7 +10,7 @@
 graph LR
   compositor["subline<br/>(compositor, 20k줄)"]
   settings["subline-settings<br/>(GTK4 설정 앱, 8.7k줄)"]
-  config["subline-config<br/>설정 표·displays.toml·배치 계산"]
+  config["subline-config<br/>설정 표·displays.toml·배치 계산<br/>경로·원자적 쓰기·감시(file)"]
   ipc["subline-ipc<br/>요청·응답·이벤트, 클라이언트"]
   gesture["subline-gesture<br/>터치 인식기, 스프링"]
   osk["subline-osk-layout<br/>OSK 배열·히트"]
@@ -144,7 +144,7 @@ sequenceDiagram
   S->>L: 상태가 바뀌면 relayout
 ```
 
-- **설정**: `config.toml`을 1초마다 봐서 `Settings::parse` → `settings_apply`가 인식기·키·장치·배율·격자 크기·셸을 한꺼번에 고친다. 쓰기는 `settings_set` → 임시 파일 → 이름 바꾸기.
+- **설정**: `config.toml`을 1초마다 봐서(`subline_config::file::Watch`: 링크를 따라간 경로·inode·mtime·길이) `Settings::parse` → `settings_apply`가 인식기·키·장치·배율·격자 크기·셸을 한꺼번에 고친다. 쓰기는 `settings_set` → `file::write_atomic`(임시 파일 → 이름 바꾸기).
 - **디스플레이**: udev 변경 → `scan`(커넥터 차이) → `head_added/removed/modes_changed` → `outputs_plugged` → 목표 계산 → `outputs_apply`(끄기 → 켜기 → 모드 → 배율·회전·자리) → `add_screen`/`add_mirror` → `relayout`. IPC `output-set`과 wlr-output-management도 같은 길이다.
 - **IPC**: 유닉스 소켓의 JSON 줄. `handle_request`가 `perform`·`outputs_set`·`screenshot`·시험 훅으로 나눈다. 이벤트는 모든 구독자에게 동기로 쓴다.
 
@@ -187,18 +187,18 @@ graph TB
 - `power.rs`: 페이지가 보일 때 `bus::watch` 셋이 동시에 `refresh()`를 돌리고 `filling` 표시를 `.await` 너머로 들고 있어, 채우는 중에 전원 모드 스위치가 신호를 내 암호가 필요한 `ActiveProfile` 설정을 보낼 수 있다.
 - 설정 앱 단축키 페이지의 동작 목록(`keys::ACTIONS`)에 `screenshot`이 없다. 그 바인딩이 "모르는 동작"으로 보이고 고를 수 없다. 동작 목록이 세 곳(`keys::ACTIONS`, `GESTURE_ACTIONS`, `ipc::Action`)에 따로 있다.
 - `window.toplevel().unwrap()`(`dock.rs:1018`, `overview.rs:298, 410`): X11 창(xwayland-satellite)은 Wayland 창이라 괜찮을 가능성이 크지만 확인이 필요하다.
-- **여러 기기**: 주 디스플레이의 물리 크기를 `gesture::Config::default().screen_mm = (189.5, 118.4)`(Y705 패널)로 고정해 쓴다. 다른 기기에서는 mm 기준 제스처 문턱이 모두 틀린다. udev는 실제 크기를 읽고 있다.
-- IPC 이벤트 쓰기가 느린 구독자마다 최대 100 ms 컴포지터를 멈출 수 있다.
+- ~~**여러 기기**: 주 디스플레이의 물리 크기를 Y705 패널로 고정해 쓴다.~~ 0단계에서 고침: `mm()`과 인식기가 디스플레이의 실제 크기를 쓴다(모르면 Y705 패널, 틀리게 알리는 패널은 `screens::SIZE_QUIRKS`).
+- ~~IPC 이벤트 쓰기가 느린 구독자마다 최대 100 ms 컴포지터를 멈출 수 있다.~~ 0단계에서 고침: 연결마다 큐, 64줄 넘게 밀리면 끊는다.
 
-리뷰에서 더 찾은 실행 중 결함(프레임 콜백이 주 디스플레이에만 매임, 매 프레임 전체 relayout, NixOS에서 설정 감시 실패, 그리기 경로의 sysfs 읽기, 전역 패널 보기 상태)은 [리뷰](architecture-review.md#새로-찾은-결함)에 있다.
+리뷰에서 더 찾은 실행 중 결함(프레임 콜백이 주 디스플레이에만 매임, 매 프레임 전체 relayout, NixOS에서 설정 감시 실패, 그리기 경로의 sysfs 읽기, 전역 패널 보기 상태)은 [리뷰](architecture-review.md#새로-찾은-결함)에 있다. 설정 감시, sysfs 읽기, 패널 보기 상태는 0단계에서 고쳤다.
 
 ### 구조 문제 요약
 
 - **컴포지터 핵심**: `screens.rs`(992줄)가 일곱 가지 일(디스플레이 목록, Desk 바꿔 끼우기, 격자 소유와 수명, 창 옮기기, 좌표 변환, 출력별 그리기, IPC 스냅숏)을 한다. `layout_here`(112줄)가 인식기 설정, 스크롤, OSK 밀기, 칸 계산, configure, 대화상자, 강조를 한꺼번에 한다. `self.ribbon` 직접 접근이 약 140곳이다.
 - **백엔드**: 공통 추상화는 켜기·끄기·모드의 3메서드 trait 하나이고, 능력은 `Subline`의 플래그 아홉 개(`headless`, `libinput`, `cursor.drawn`, `rotation.can_animate`…)로 흩어져 있다. 스크린샷 경로를 `rotation.can_animate`로 고른다. 프레임 끝 처리, 출력 만들기, 그리기 계측이 세 백엔드에 따로 있다.
 - **셸 화면**: 같은 것을 화면마다 다시 짰다. 고무줄 끝(6곳, 한계값이 제각각), 던지기 놓기(5곳), 축 잠그기(7곳, notify는 자기 `Axis`), 길게 누르기 타이머(5곳, `LONG_PRESS`가 다섯 번 정의되고 하나는 420 ms), 아이콘이 없을 때 첫 글자(5가지), 배지·알약(5곳), 시계·날짜 머리(3곳), 색 상수(`WHITE` 10번, 강조 파랑 6번). `.element(...).map(ShellElement::Memory)`가 약 80번. 레이아웃은 캐시 없이 그리기·히트·틱·터치마다 다시 계산한다(`dock_layout` 호출 14곳).
-- **파일이 섞음**: `notify.rs`(D-Bus 서버, 그림 디코딩, 모델, 레이아웃, 그리기, 터치), `control_center.rs`(스크린샷, 설정 앱 열기, 효과음), `strip.rs`(패널 그릇과 sysfs 읽기), `overview.rs`(홈과 빈 칸의 터치), `home.rs`(굽기 일반 코드), `gesture.rs`(틱 묶기, 진동, `Rotation`).
-- **설정과 파일**: 설정 파일 경로, 임시 파일 쓰기, 1초 감시가 컴포지터·설정 앱·`outputs.rs`에 두세 번씩 있다. `settings.rs`에 libinput 장치 설정이 있다.
+- **파일이 섞음**: `notify.rs`(D-Bus 서버, 그림 디코딩, 모델, 레이아웃, 그리기, 터치), `control_center.rs`(스크린샷, 설정 앱 열기, 효과음), `strip.rs`(패널 그릇과 sysfs 읽기. 읽기는 0단계에서 5초 타이머로 뺐다), `overview.rs`(홈과 빈 칸의 터치), `home.rs`(굽기 일반 코드), `gesture.rs`(틱 묶기, 진동, `Rotation`).
+- **설정과 파일**: 설정 파일 경로, 임시 파일 쓰기, 감시는 0단계에서 `subline_config::file` 하나로 모았다(컴포지터의 설정·디스플레이·세션 파일, 설정 앱의 설정·상태 파일. 설정 앱은 GIO 디렉터리 감시를 그대로 쓴다). `settings.rs`에 libinput 장치 설정이 있다.
 - **설정 앱**: 페이지 함수의 모양이 네 가지이고 페이지가 `pages::find("…").expect`로 자기를 다시 찾는다. `knobs::row`(197줄)가 네 종류마다 같은 쓰기·되돌리기·듣기 코드를 되풀이한다. 시스템 페이지 여섯이 같은 뼈대("버스 없음" 자리, watch 클로저, 주기 새로 읽기)를 복사했다. 설치된 앱 고르기가 pinned와 autostart에 거의 그대로 두 번 있다.
 
 ## 목표 구조 \[잠정\]
@@ -241,8 +241,8 @@ graph TB
 
 | 단계 | 내용 | 위험 |
 | --- | --- | --- |
-| 0 결함 | 프레임 콜백과 시계를 출력마다(빈 프레임은 vblank 추정 타이머, 그 출력의 창에만). 매 프레임에는 위치만 계산하고 configure·IPC·세션은 모델이 바뀔 때만. 설정·디스플레이 감시를 정규 경로+mtime으로(하나의 도우미). IPC 이벤트를 막히지 않게(구독자마다 큐, 넘치면 끊기). 스트립의 sysfs 읽기를 그리기 밖으로. `mm()`을 실제 크기로(EDID, 터치 없는 디스플레이 포함), 내장 디스플레이 배율도 밀도로. 알림·control center 보기 상태를 디스플레이마다. power 새로 읽기 겹침, `screenshot` 동작과 동작 표 하나로. 설정 키 문자열이 표에 있는지 시험 | 중간 (mm·배율·프레임 박자는 기기에서 느낌을 본다) |
-| 1 안전망과 정리 | `verify_invariants()`(디버그만)와 격자·핫플러그·배치 연산을 섞는 시험. headless도 늘 그리기. `theme.rs`(색, 글꼴, 시간 상수). 경로·원자적 쓰기·감시를 config로. `work_area`(네 변 여백)로 `STRIP_H` 직접 사용을 바꾸고 `Ribbon::arrange`가 사각형을 받게. 작은 중복(`heads_info`, 변환 함수, `parent_of`, `session::Width`) | 낮음 |
+| 0 결함 | 프레임 콜백과 시계를 출력마다(빈 프레임은 vblank 추정 타이머, 그 출력의 창에만). 매 프레임에는 위치만 계산하고 configure·IPC·세션은 모델이 바뀔 때만. 설정·디스플레이 감시를 정규 경로+mtime으로(하나의 도우미). IPC 이벤트를 막히지 않게(구독자마다 큐, 넘치면 끊기). 스트립의 sysfs 읽기를 그리기 밖으로. `mm()`을 실제 크기로(EDID, 터치 없는 디스플레이 포함), 내장 디스플레이 배율도 밀도로. 알림·control center 보기 상태를 디스플레이마다. power 새로 읽기 겹침, `screenshot` 동작과 동작 표 하나로. 설정 키 문자열이 표에 있는지 시험. **한 것**(2026-10-13): 감시 도우미(`subline_config::file`: XDG 경로, `write_atomic`, `Watch`), IPC 연결마다 큐(64줄 넘게 밀리면 끊기), 스트립의 `Status`를 5초 타이머로, `mm()`·인식기를 디스플레이의 실제 크기로(`screens::size_mm`, 틀린 패널은 `SIZE_QUIRKS`), 내장 패널 배율을 밀도로(`Settings::is_set`, `displays::panel_scale`), `NotesView`·`CcView`를 `shell::Panel`에(디스플레이마다), 설정 키 시험(config의 `every_key_the_code_reads_is_a_knob`) | 중간 (mm·배율·프레임 박자는 기기에서 느낌을 본다) |
+| 1 안전망과 정리 | `verify_invariants()`(디버그만)와 격자·핫플러그·배치 연산을 섞는 시험. headless도 늘 그리기. `theme.rs`(색, 글꼴, 시간 상수). ~~경로·원자적 쓰기·감시를 config로~~(0단계에서 함). `work_area`(네 변 여백)로 `STRIP_H` 직접 사용을 바꾸고 `Ribbon::arrange`가 사각형을 받게. 작은 중복(`heads_info`, 변환 함수, `parent_of`, `session::Width`) | 낮음 |
 | 2 패널과 데이터 | `panel.rs`(그릇)와 `PanelPage`(터치·포인터·휠·키, 자기 보기 상태). notify를 server·model·view로. 데이터 제공 층(시스템 스레드를 제어와 모니터로, 보는 쪽 수로 주기)과 시스템 정보 순수 크레이트(설정 앱도 씀). 그림 읽기를 notify 밖으로. 이 단계 뒤에 **탭 패널** 기능을 얹는다 | 중간 |
 | 3 핵심 | `Grids`(꺼내기 없애기, `self.ribbon` 약 140곳)와 창 색인. `State { backend, sub }`로 나누기. `Display { output, desk }`를 출력으로 찾기(전역 조각은 먼저 빼고), 바꿔 끼우기는 다리로만. `protocols/` | 중간~높음 |
 | 4 프레임 파이프라인 | 출력마다 다시 그리기 상태를 공통 코드로, `Backend` enum, 캡처·후처리 단계, presentation 피드백. `BackendCaps`는 여기서 저절로 정리된다 | 중간~높음 |
