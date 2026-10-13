@@ -1,7 +1,8 @@
 //! Who the keyboard is for, decided in one place: a lock over everything, then a layer surface
 //! that asks for every key, then the shell's own text field, then a layer surface that was
 //! clicked, then the focused window. When the keyboard moves, the pointer's focus is worked out
-//! again where the cursor stands, without moving it.
+//! again where the cursor stands, without moving it; a press, the wheel and a lock work it out
+//! even while the cursor is hidden, since the last touch may have left it on another surface.
 
 use smithay::{
     backend::input::InputTime,
@@ -66,11 +67,18 @@ impl Subline {
     }
 
     /// The pointer's focus as the surface under the cursor now, which moving windows or a new
-    /// keyboard focus may have changed under a still cursor. Not while a button is held (the
-    /// press keeps its surface) or while the pointer is not in use.
+    /// keyboard focus may have changed under a still cursor. Not while the pointer is not in use.
     pub fn pointer_refocus(&mut self) {
+        if self.cursor.visible {
+            self.pointer_retarget();
+        }
+    }
+
+    /// The pointer's focus as the surface under it now, shown or not: what a press, the wheel or
+    /// a lock goes by. Not while a button is held (the press keeps its surface).
+    pub fn pointer_retarget(&mut self) {
         let Some(pointer) = self.seat.get_pointer() else { return };
-        if !self.cursor.visible || pointer.is_grabbed() || self.shell_pointer {
+        if pointer.is_grabbed() || self.shell_pointer {
             return;
         }
         let location = pointer.current_location();

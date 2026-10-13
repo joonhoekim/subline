@@ -9,12 +9,17 @@ use std::{
 };
 
 use wayland_client::{
-    Connection, Dispatch, EventQueue, QueueHandle, WEnum,
-    globals::{GlobalListContents, registry_queue_init},
+    Connection, Dispatch, EventQueue, QueueHandle, WEnum, event_created_child,
+    globals::{GlobalList, GlobalListContents, registry_queue_init},
     protocol::{wl_buffer, wl_output, wl_registry, wl_shm, wl_shm_pool},
 };
 use wayland_protocols::ext::{
+    foreign_toplevel_list::v1::client::{
+        ext_foreign_toplevel_handle_v1::{self, ExtForeignToplevelHandleV1},
+        ext_foreign_toplevel_list_v1::{self, ExtForeignToplevelListV1},
+    },
     image_capture_source::v1::client::{
+        ext_foreign_toplevel_image_capture_source_manager_v1::ExtForeignToplevelImageCaptureSourceManagerV1,
         ext_image_capture_source_v1::ExtImageCaptureSourceV1,
         ext_output_image_capture_source_manager_v1::ExtOutputImageCaptureSourceManagerV1,
     },
@@ -59,6 +64,8 @@ struct State {
     damage: Vec<(u32, u32, u32, u32)>,
     ready: bool,
     failed: bool,
+    /// Toplevels listed, with their app ids.
+    toplevels: Vec<(ExtForeignToplevelHandleV1, String)>,
 }
 
 pub struct Capturer {
@@ -68,6 +75,7 @@ pub struct Capturer {
     shm: wl_shm::WlShm,
     wlr: Option<ZwlrScreencopyManagerV1>,
     ext: Option<(ExtImageCopyCaptureManagerV1, ExtOutputImageCaptureSourceManagerV1)>,
+    globals: GlobalList,
 }
 
 impl Capturer {
@@ -85,7 +93,7 @@ impl Capturer {
                 state.outputs.push((output, String::new()));
             }
         }
-        let mut capturer = Self { conn, queue, state, shm, wlr, ext };
+        let mut capturer = Self { conn, queue, state, shm, wlr, ext, globals };
         capturer.queue.roundtrip(&mut capturer.state).unwrap();
         capturer
     }
@@ -177,9 +185,29 @@ impl Capturer {
     /// after the first waits for damage.
     pub fn image_copy(&mut self, output: &str, frames: usize, timeout: Duration) -> Vec<Option<Copy>> {
         let qh = self.queue.handle();
-        let (manager, sources) = self.ext.clone().expect("ext_image_copy_capture_manager_v1");
+        let (_, sources) = self.ext.clone().expect("ext_image_copy_capture_manager_v1");
         let output = self.output(output);
-        let source: ExtImageCaptureSourceV1 = sources.create_source(&output, &qh, ());
+        let source = sources.create_source(&output, &qh, ());
+        self.copy_source(source, frames, timeout)
+    }
+
+    /// The window with `app_id` through ext-image-copy-capture, found in ext-foreign-toplevel-list.
+    pub fn window_copy(&mut self, app_id: &str, frames: usize, timeout: Duration) -> Vec<Option<Copy>> {
+        self.state.toplevels.clear();
+        let qh = self.queue.handle();
+        let list: ExtForeignToplevelListV1 = self.globals.bind(&qh, 1..=1, ()).expect("ext_foreign_toplevel_list_v1");
+        let sources: ExtForeignToplevelImageCaptureSourceManagerV1 = self.globals.bind(&qh, 1..=1, ()).expect("toplevel capture sources");
+        assert!(self.until(Duration::from_secs(5), |s| s.toplevels.iter().any(|(_, a)| a == app_id)), "{app_id} listed");
+        let handle = self.state.toplevels.iter().find(|(_, a)| a == app_id).unwrap().0.clone();
+        let source = sources.create_source(&handle, &qh, ());
+        let copies = self.copy_source(source, frames, timeout);
+        list.stop();
+        copies
+    }
+
+    fn copy_source(&mut self, source: ExtImageCaptureSourceV1, frames: usize, timeout: Duration) -> Vec<Option<Copy>> {
+        let qh = self.queue.handle();
+        let (manager, _) = self.ext.clone().expect("ext_image_copy_capture_manager_v1");
         let session = manager.create_session(&source, Options::empty(), &qh, ());
         self.state.constraints_done = false;
         self.state.formats.clear();
@@ -249,6 +277,26 @@ impl Dispatch<ExtImageCopyCaptureSessionV1, ()> for State {
     }
 }
 
+impl Dispatch<ExtForeignToplevelListV1, ()> for State {
+    fn event(state: &mut Self, _: &ExtForeignToplevelListV1, event: ext_foreign_toplevel_list_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let ext_foreign_toplevel_list_v1::Event::Toplevel { toplevel } = event {
+            state.toplevels.push((toplevel, String::new()));
+        }
+    }
+
+    event_created_child!(State, ExtForeignToplevelListV1, [ext_foreign_toplevel_list_v1::EVT_TOPLEVEL_OPCODE => (ExtForeignToplevelHandleV1, ())]);
+}
+
+impl Dispatch<ExtForeignToplevelHandleV1, ()> for State {
+    fn event(state: &mut Self, handle: &ExtForeignToplevelHandleV1, event: ext_foreign_toplevel_handle_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let ext_foreign_toplevel_handle_v1::Event::AppId { app_id } = event
+            && let Some(t) = state.toplevels.iter_mut().find(|(h, _)| h == handle)
+        {
+            t.1 = app_id;
+        }
+    }
+}
+
 impl Dispatch<ExtImageCopyCaptureFrameV1, ()> for State {
     fn event(state: &mut Self, _: &ExtImageCopyCaptureFrameV1, event: ext_image_copy_capture_frame_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
         match event {
@@ -275,5 +323,6 @@ ignore!(
     ZwlrScreencopyManagerV1,
     ExtImageCopyCaptureManagerV1,
     ExtOutputImageCaptureSourceManagerV1,
+    ExtForeignToplevelImageCaptureSourceManagerV1,
     ExtImageCaptureSourceV1
 );

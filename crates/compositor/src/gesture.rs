@@ -105,11 +105,14 @@ impl Subline {
     /// Every touch, live or replayed from a trace, enters here in device coordinates.
     pub fn on_touch(&mut self, t_us: u64, event: TouchEvent) {
         self.request_redraw();
-        // A touch acts on the display it lands on: its grid, its shell.
+        // A touch acts on the display it lands on: its grid, its shell. Further fingers join it.
         if matches!(event, TouchEvent::Down { .. }) {
+            self.cursor.visible = false;
             let device = self.touch_device.take();
             let touched = device.and_then(|d| self.touch_display_of(&d)).or_else(|| self.touch_displays().first().copied());
-            if let Some(i) = touched {
+            if let Some(i) = touched
+                && !self.touching()
+            {
                 self.focus_display(i);
             }
         }
@@ -127,6 +130,13 @@ impl Subline {
         }
         let outputs = self.recognizer.handle(t_us, event);
         self.handle_outputs(t_us, outputs);
+    }
+
+    /// Every finger, and the pointer pressed on the shell, lets go of whatever holds it, as when
+    /// the backend cancels the touch: a lock coming mid-gesture leaves nothing half done under it.
+    pub fn touch_cancel_all(&mut self) {
+        self.shell_pointer = false;
+        self.on_touch(self.start_time.elapsed().as_micros() as u64, TouchEvent::Cancel);
     }
 
     pub fn handle_outputs(&mut self, t_us: u64, outputs: Vec<Output>) {

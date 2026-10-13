@@ -155,7 +155,7 @@ pub struct Subline {
     /// The touchscreen of the touch going down now.
     pub touch_device: Option<smithay::reexports::input::Device>,
     /// Touches on a display not shown, let go by.
-    pub touch_dropped: Vec<smithay::backend::input::TouchSlot>,
+    pub touch_dropped: Vec<(smithay::reexports::input::Device, smithay::backend::input::TouchSlot)>,
     pub cc: crate::control_center::ControlCenter,
     /// A screenshot for the frame of a display to take.
     pub screenshot_request: Option<(smithay::output::Output, std::path::PathBuf)>,

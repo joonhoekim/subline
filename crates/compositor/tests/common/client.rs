@@ -53,6 +53,15 @@ pub struct TouchLog {
     pub cancels: AtomicU32,
 }
 
+/// What the pointer did on this window.
+#[derive(Default)]
+pub struct PointerLog {
+    /// Buttons pressed.
+    pub buttons: AtomicU32,
+    /// Wheel events.
+    pub scrolls: AtomicU32,
+}
+
 /// A solid-color xdg toplevel on its own thread; it redraws at every configured size.
 pub struct TestWindow {
     pub drawn_width: Arc<AtomicU32>,
@@ -64,8 +73,7 @@ pub struct TestWindow {
     pub frames: Arc<AtomicU32>,
     /// Buffers the compositor said were shown (wp_presentation), for a window that asks.
     pub presented: Arc<AtomicU32>,
-    /// Pointer buttons pressed on it.
-    pub buttons: Arc<AtomicU32>,
+    pub pointer: Arc<PointerLog>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -114,13 +122,13 @@ impl TestWindow {
         let closed = Arc::new(AtomicBool::new(false));
         let frames = Arc::new(AtomicU32::new(0));
         let presented = Arc::new(AtomicU32::new(0));
-        let buttons = Arc::new(AtomicU32::new(0));
-        let (app_id, width, log, text2, stop2, closed2, buttons2) =
-            (app_id.to_owned(), drawn_width.clone(), touch.clone(), text.clone(), stop.clone(), closed.clone(), buttons.clone());
+        let pointer = Arc::new(PointerLog::default());
+        let (app_id, width, log, text2, stop2, closed2, pointer2) =
+            (app_id.to_owned(), drawn_width.clone(), touch.clone(), text.clone(), stop.clone(), closed.clone(), pointer.clone());
         let heard = framed.then(|| frames.clone());
         let shown = feedback.then(|| presented.clone());
-        let thread = std::thread::spawn(move || run(stream, &app_id, color, shadow, typing, dialog, heard, shown, width, log, text2, stop2, closed2, buttons2));
-        Self { drawn_width, closed, touch, text, frames, presented, buttons, stop, thread: Some(thread) }
+        let thread = std::thread::spawn(move || run(stream, &app_id, color, shadow, typing, dialog, heard, shown, width, log, text2, stop2, closed2, pointer2));
+        Self { drawn_width, closed, touch, text, frames, presented, pointer, stop, thread: Some(thread) }
     }
 }
 
@@ -140,7 +148,7 @@ struct State {
     wl_touch: Option<wl_touch::WlTouch>,
     wl_keyboard: Option<wl_keyboard::WlKeyboard>,
     wl_pointer: Option<wl_pointer::WlPointer>,
-    buttons: Arc<AtomicU32>,
+    pointer: Arc<PointerLog>,
     touch: Arc<TouchLog>,
     text: Arc<TextLog>,
     text_input: Option<ZwpTextInputV3>,
@@ -172,7 +180,7 @@ fn run(
     text: Arc<TextLog>,
     stop: Arc<AtomicBool>,
     closed: Arc<AtomicBool>,
-    buttons: Arc<AtomicU32>,
+    pointer: Arc<PointerLog>,
 ) {
     let conn = Connection::from_socket(stream).unwrap();
     let (globals, mut queue) = registry_queue_init::<State>(&conn).unwrap();
@@ -197,7 +205,7 @@ fn run(
         wl_touch: None,
         wl_keyboard: None,
         wl_pointer: None,
-        buttons,
+        pointer,
         touch,
         text,
         text_input: None,
@@ -392,8 +400,14 @@ struct PointerData;
 
 impl wayland_client::Dispatch<wl_pointer::WlPointer, PointerData> for State {
     fn event(state: &mut Self, _: &wl_pointer::WlPointer, event: wl_pointer::Event, _: &PointerData, _: &Connection, _: &QueueHandle<Self>) {
-        if let wl_pointer::Event::Button { state: wayland_client::WEnum::Value(wl_pointer::ButtonState::Pressed), .. } = event {
-            state.buttons.fetch_add(1, Ordering::Relaxed);
+        match event {
+            wl_pointer::Event::Button { state: wayland_client::WEnum::Value(wl_pointer::ButtonState::Pressed), .. } => {
+                state.pointer.buttons.fetch_add(1, Ordering::Relaxed);
+            }
+            wl_pointer::Event::Axis { .. } => {
+                state.pointer.scrolls.fetch_add(1, Ordering::Relaxed);
+            }
+            _ => {}
         }
     }
 }

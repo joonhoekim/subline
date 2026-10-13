@@ -229,7 +229,6 @@ impl Subline {
     /// went out, else at the vblank it would have had, so a client that commits nothing new waits
     /// a refresh as it would on screen.
     pub fn frame_rendered(&mut self, output: &Output, rendered: Rendered) {
-        self.lock_drawn(output);
         if rendered.outcome == Outcome::Skipped {
             let f = self.frames.of(output);
             if let Redraw::Queued = f.redraw {
@@ -259,6 +258,7 @@ impl Subline {
         }
 
         if shown {
+            self.lock_queued(output);
             let feedback = rendered.states.as_ref().map(|states| self.take_feedback(output, states));
             let f = self.frames.of(output);
             if let Redraw::WaitingForEstimatedVblank { token, .. } = f.redraw {
@@ -317,6 +317,7 @@ impl Subline {
     /// again to see whether anything moved meanwhile.
     pub fn frame_shown(&mut self, output: &Output, shown: Option<Shown>) {
         self.perf_shown(output, Instant::now());
+        self.lock_shown(output);
         let refresh = self.refresh_of(output);
         let shown = shown.unwrap_or_else(|| Shown { time: self.frames.clock.now().into(), seq: 0, flags: wp_presentation_feedback::Kind::empty() });
         let Some(f) = self.frames.outputs.iter_mut().find(|f| &f.output == output) else { return };

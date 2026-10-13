@@ -195,16 +195,124 @@ fn a_click_after_the_keyboard_moved_focus_goes_to_the_window_under_the_cursor() 
     compositor.wait_still();
     compositor.pointer_by(760.0, 476.0);
     compositor.click();
-    wait_for("b clicked", || (b.buttons.load(Ordering::Relaxed) == 1).then_some(()));
+    wait_for("b clicked", || (b.pointer.buttons.load(Ordering::Relaxed) == 1).then_some(()));
 
     compositor.action(Action::FocusColumnLeft);
     wait_for("a focused", || (compositor.focused_app()? == "test.a").then_some(()));
     compositor.wait_still();
     assert_eq!(compositor.screenshot().pixel((700, 476)), RED.1, "a under the cursor");
     compositor.click();
-    wait_for("the click on a", || (a.buttons.load(Ordering::Relaxed) == 1).then_some(()));
-    assert_eq!(b.buttons.load(Ordering::Relaxed), 1, "none on b");
+    wait_for("the click on a", || (a.pointer.buttons.load(Ordering::Relaxed) == 1).then_some(()));
+    assert_eq!(b.pointer.buttons.load(Ordering::Relaxed), 1, "none on b");
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
+}
+
+/// A touch hides the cursor and leaves the pointer where it was; the keyboard moves another
+/// window under it. A click or the wheel without moving goes to what is under the cursor now.
+#[test]
+fn a_click_and_the_wheel_after_a_touch_go_to_the_window_under_the_cursor() {
+    let compositor = Compositor::start_configured("1520x952", 0, FIXED);
+    let a = open(&compositor, "test.a", RED.0);
+    let b = open(&compositor, "test.b", BLUE.0);
+    compositor.wait_still();
+    compositor.pointer_by(760.0, 476.0);
+    compositor.click();
+    wait_for("b clicked", || (b.pointer.buttons.load(Ordering::Relaxed) == 1).then_some(()));
+    compositor.tap((0.5, 0.5));
+
+    compositor.action(Action::FocusColumnLeft);
+    wait_for("a focused", || (compositor.focused_app()? == "test.a").then_some(()));
+    compositor.wait_still();
+    compositor.click();
+    wait_for("the click on a", || (a.pointer.buttons.load(Ordering::Relaxed) == 1).then_some(()));
+    assert_eq!(b.pointer.buttons.load(Ordering::Relaxed), 1, "none on b");
+
+    compositor.tap((0.5, 0.5));
+    compositor.action(Action::FocusColumnRight);
+    wait_for("b focused", || (compositor.focused_app()? == "test.b").then_some(()));
+    compositor.wait_still();
+    compositor.send(Request::PointerAxis { dx: 0.0, dy: 30.0 });
+    wait_for("the wheel on b", || (b.pointer.scrolls.load(Ordering::Relaxed) > 0).then_some(()));
+    assert_eq!(a.pointer.scrolls.load(Ordering::Relaxed), 0, "none on a");
+}
+
+/// A touch hides the cursor over a window, then the session locks: a click or the wheel without
+/// moving goes to the lock surface, never to the window under it.
+#[test]
+fn a_click_and_the_wheel_under_a_lock_reach_only_the_lock() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let a = open(&compositor, "test.a", RED.0);
+    compositor.wait_still();
+    compositor.pointer_by(760.0, 476.0);
+    compositor.click();
+    wait_for("a clicked", || (a.pointer.buttons.load(Ordering::Relaxed) == 1).then_some(()));
+    compositor.tap((0.5, 0.5));
+
+    let lock = TestLock::lock(&compositor.wayland, GREEN.0);
+    wait_for("locked", || lock.locked.load(Ordering::Relaxed).then_some(()));
+    wait_for("the lock surface drawn", || (compositor.screenshot().pixel((760, 476)) == GREEN.1).then_some(()));
+    compositor.click();
+    wait_for("the lock clicked", || (lock.input.buttons.load(Ordering::Relaxed) == 1).then_some(()));
+    compositor.send(Request::PointerAxis { dx: 0.0, dy: 30.0 });
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(a.pointer.buttons.load(Ordering::Relaxed), 1, "no click past the lock");
+    assert_eq!(a.pointer.scrolls.load(Ordering::Relaxed), 0, "no wheel past the lock");
+}
+
+/// A lock that comes while a finger pulls the bottom edge ends the pull: once unlocked the
+/// ribbon is back as it was, not held half zoomed out.
+#[test]
+fn a_lock_mid_gesture_leaves_nothing_half_done() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let _a = open(&compositor, "test.a", RED.0);
+    compositor.wait_still();
+    let before = compositor.screenshot();
+    let pull: Vec<(u64, u32, &str, (f64, f64))> =
+        (0..12).map(|i| (i * 16_000, 0, if i == 0 { "down" } else { "motion" }, (0.5, 0.998 - i as f64 * 0.03))).collect();
+    compositor.replay_events(&pull);
+    assert!(compositor.state().animating || compositor.screenshot().pixel((20, 476)) != before.pixel((20, 476)), "the ribbon follows the pull");
+
+    let lock = TestLock::lock(&compositor.wayland, GREEN.0);
+    wait_for("locked", || lock.locked.load(Ordering::Relaxed).then_some(()));
+    compositor.replay_events(&[(300_000, 0, "up", (0.0, 0.0))]);
+    lock.unlock();
+    wait_for("unlocked", || (!compositor.state().locked).then_some(()));
+    compositor.wait_still();
+    let after = compositor.screenshot();
+    for y in (100..900).step_by(200) {
+        for x in (20..1500).step_by(300) {
+            assert_eq!(after.pixel((x, y)), before.pixel((x, y)), "({x}, {y}) as before the pull");
+        }
+    }
+}
+
+/// Ctrl+Alt+Backspace does not end a locked session; once the lock's client is gone and the
+/// screen is left black, it does.
+#[test]
+fn the_session_ends_past_a_lock_only_when_its_client_is_gone() {
+    let mut compositor = Compositor::start_rotated("1520x952", 0);
+    let lock = TestLock::lock(&compositor.wayland, GREEN.0);
+    wait_for("locked", || lock.locked.load(Ordering::Relaxed).then_some(()));
+    let end = |c: &Compositor| {
+        for code in [29, 56, 14] {
+            c.send(Request::Key { code, pressed: true });
+        }
+        for code in [14, 56, 29] {
+            c.send(Request::Key { code, pressed: false });
+        }
+    };
+    end(&compositor);
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(compositor.alive(), "the session goes on under the lock");
+    assert!(pressed(&lock.input.keys, 14), "the keys went to the lock");
+
+    lock.crash();
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(compositor.state().locked);
+    for code in [29, 56, 14] {
+        let _ = Socket::connect_to(&compositor.ipc).map(|mut s| s.send(&Request::Key { code, pressed: true }));
+    }
+    assert!(compositor.wait_exit(), "the way out of a dead lock");
 }
 
 #[test]

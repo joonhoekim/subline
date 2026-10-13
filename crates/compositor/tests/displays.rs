@@ -105,6 +105,24 @@ fn touch_stays_on_the_panel() {
     assert_eq!(compositor.focused_app().as_deref(), Some("test.b"), "the right half of the panel, not of both displays");
 }
 
+/// A finger down on the panel keeps the panel at hand while the mouse goes to the monitor: its
+/// moves are still the panel's. Once it lifts, the pointer takes the keyboard along again.
+#[test]
+fn a_finger_keeps_its_display_while_the_mouse_moves_away() {
+    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    let a = open(&compositor, "test.a");
+    compositor.wait_still();
+    compositor.replay_events(&[(0, 0, "down", (0.5, 0.5)), (16_000, 0, "motion", (0.5, 0.52))]);
+    compositor.pointer_by(2000.0, 300.0);
+    assert_eq!(displays(&compositor).1, 0, "the panel stays at hand");
+    compositor.replay_events(&[(300_000, 0, "motion", (0.5, 0.54)), (316_000, 0, "up", (0.0, 0.0))]);
+    wait_for("the lift", || (a.touch.ups.load(Ordering::Relaxed) == 1).then_some(()));
+    assert_eq!(displays(&compositor).1, 0);
+    compositor.pointer_by(-1000.0, 0.0);
+    compositor.pointer_by(1000.0, 0.0);
+    assert_eq!(displays(&compositor).1, 1, "the monitor, with the pointer");
+}
+
 #[test]
 fn plugging_and_unplugging_moves_no_window() {
     let compositor = Compositor::start_rotated("1520x952", 0);

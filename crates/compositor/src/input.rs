@@ -53,6 +53,14 @@ impl Keys {
     pub fn grab_lost(&mut self) {
         self.suppressed.append(&mut self.grabbed);
     }
+
+    /// The session went to another VT, which may keep the releases of the keys held: one left
+    /// suppressed would swallow the release of the next press an app gets.
+    pub fn lost(&mut self) {
+        self.suppressed.clear();
+        self.grabbed.clear();
+        self.repeat = None;
+    }
 }
 
 /// Who takes the keys no shortcut took, decided for each key in one place (`text_owner`).
@@ -161,7 +169,6 @@ impl Subline {
                 self.pointer_axis(frame, delta);
             }
             InputEvent::TouchDown { event } => {
-                self.cursor.visible = false;
                 let (x, y) = self.normalized(&event);
                 self.on_backend_touch(event.time().micros(), TouchEvent::Down { slot: slot_id(event.slot()), x, y });
                 if let Some(at) = self.denormalized(x, y) {
@@ -241,7 +248,7 @@ impl Subline {
     }
 
     /// The one key path. A release goes where its press went. A press: the system's keys (VT
-    /// switch, Ctrl+Alt+Backspace), shortcuts, the open panel, Esc in the overview, then who
+    /// switch, Ctrl+Alt+Backspace unless locked), shortcuts, the open panel, Esc in the overview, then who
     /// owns text input (`text_owner`): a shell field, a search typed on home, the input method's
     /// grab, the built-in composition; the rest to the app. `compose` is false for the keys the
     /// OSK sends, which composes on its own and never starts a search.
@@ -280,8 +287,9 @@ impl Subline {
                     state.keys.suppressed.push(code);
                     return FilterResult::Intercept(None);
                 }
-                // The way out of a session on the device, with or without ssh.
-                if mods.ctrl && mods.alt && sym == smithay::input::keyboard::Keysym::BackSpace {
+                // The way out of a session on the device, with or without ssh: not past a lock, but
+                // out of one whose client died and left the screen black.
+                if mods.ctrl && mods.alt && sym == smithay::input::keyboard::Keysym::BackSpace && !state.lock_held() {
                     state.loop_signal.stop();
                     return FilterResult::Intercept(None);
                 }
@@ -436,6 +444,7 @@ impl Subline {
         if let Some(now) = self.output_at(pos)
             && was.as_ref() != Some(&now)
             && !self.shell_pointer
+            && !self.touching()
         {
             self.focus_output(&now);
         }
@@ -504,6 +513,12 @@ impl Subline {
         Some(geo.loc.to_f64() + Point::from((x * geo.size.w as f64, y * geo.size.h as f64)))
     }
 
+    /// A finger is down. The display it went down on stays at hand until the last lifts: its
+    /// moves are points of that display.
+    pub fn touching(&self) -> bool {
+        self.recognizer.fingers().iter().any(|&slot| slot != POINTER_SLOT)
+    }
+
     fn pointer_as_touch(&mut self, t_us: u64, state: ButtonState, pos: Point<f64, Logical>) {
         let Some(view) = self.viewport() else { return };
         let (x, y) = ((pos.x - view.loc.x as f64) / view.size.w as f64, (pos.y - view.loc.y as f64) / view.size.h as f64);
@@ -526,7 +541,7 @@ impl Subline {
         if pressed {
             self.shader_press(at);
         }
-        if pressed && !self.shell_pointer && let Some(output) = self.output_at(at) {
+        if pressed && !self.shell_pointer && !self.touching() && let Some(output) = self.output_at(at) {
             self.focus_output(&output);
         }
         let free = self.modal().is_none();
@@ -545,7 +560,7 @@ impl Subline {
             self.compose_flush();
             self.focus_at(at);
             // The button goes where the click lands, whatever the pointer last entered.
-            self.pointer_refocus();
+            self.pointer_retarget();
         }
         pointer.button(self, &ButtonEvent { button, state, serial: SERIAL_COUNTER.next_serial(), time });
         pointer.frame(self);
@@ -557,6 +572,9 @@ impl Subline {
         let at = pointer.current_location();
         if self.modal().is_none() && self.panel_scroll(at, delta) {
             return;
+        }
+        if pointer.current_focus() != self.pointer_under(at).map(|(s, _)| s) {
+            self.pointer_retarget();
         }
         pointer.axis(self, frame);
         pointer.frame(self);
