@@ -112,6 +112,8 @@ pub(super) fn clock(us: i64) -> String {
 
 struct MediaTouch {
     hit: Option<Hit>,
+    /// The player shown when the finger went down, which its commands go to.
+    player: Option<Player>,
     start: Point<f64, Logical>,
     moved: bool,
 }
@@ -174,7 +176,8 @@ impl super::Panel {
         match input {
             PageInput::Down { pos, .. } => {
                 let hit = self.media_hit(cx, kit, paint, pos);
-                self.media.touch = Some(MediaTouch { hit, start: pos, moved: false });
+                let player = kit.providers.active_player().cloned();
+                self.media.touch = Some(MediaTouch { hit, player, start: pos, moved: false });
                 if hit == Some(Hit::Seek) {
                     self.media_seek(cx, kit, paint, pos.x);
                 }
@@ -193,12 +196,18 @@ impl super::Panel {
             }
             PageInput::Up { panel_moved, .. } => {
                 let Some(touch) = self.media.touch.take() else { return false };
+                let command = |providers: &crate::providers::Providers, command| {
+                    if let Some(player) = &touch.player {
+                        providers.media_command_to(player, command);
+                    }
+                };
                 if let Some(f) = self.media.seek.take() {
-                    let length = kit.providers.active_player().and_then(|p| p.length).unwrap_or(0);
+                    let length = touch.player.as_ref().and_then(|p| p.length).unwrap_or(0);
                     if length > 0 {
                         let position = (f * length as f64) as i64;
-                        self.media.sent = Some((position, Instant::now()));
-                        kit.providers.media_command(MediaCommand::SetPosition(position));
+                        let still = kit.providers.active_player().map(|p| &p.player) == touch.player.as_ref().map(|p| &p.player);
+                        self.media.sent = still.then(|| (position, Instant::now()));
+                        command(kit.providers, MediaCommand::SetPosition(position));
                     }
                     cx.redraw();
                     return true;
@@ -207,10 +216,10 @@ impl super::Panel {
                     return false;
                 }
                 match touch.hit {
-                    Some(Hit::Art) => kit.providers.media_command(MediaCommand::Raise),
-                    Some(Hit::Previous) => kit.providers.media_command(MediaCommand::Previous),
-                    Some(Hit::PlayPause) => kit.providers.media_command(MediaCommand::PlayPause),
-                    Some(Hit::Next) => kit.providers.media_command(MediaCommand::Next),
+                    Some(Hit::Art) => command(kit.providers, MediaCommand::Raise),
+                    Some(Hit::Previous) => command(kit.providers, MediaCommand::Previous),
+                    Some(Hit::PlayPause) => command(kit.providers, MediaCommand::PlayPause),
+                    Some(Hit::Next) => command(kit.providers, MediaCommand::Next),
                     Some(Hit::Player(i)) => {
                         if let Some(p) = media_others(kit.providers).get(i) {
                             kit.providers.choose_player(&p.player);
