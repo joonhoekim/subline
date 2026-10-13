@@ -146,6 +146,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if headless.is_none() && !greeter {
         state.providers_control_start();
     }
+    // Headless with --notifications runs on a test's own session bus.
+    if (headless.is_none() || notifications) && !greeter {
+        state.providers_media_start();
+    }
     if drm && !greeter {
         state.power_start();
     }

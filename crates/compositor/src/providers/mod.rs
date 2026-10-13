@@ -19,7 +19,7 @@ use smithay::reexports::calloop::{LoopHandle, channel};
 use subline_sysinfo as sysinfo;
 
 pub use control::SystemCommand;
-pub use media::{Media, MediaCommand};
+pub use media::{Media, MediaCommand, Player};
 pub use sampler::MonitorSample;
 
 use crate::state::Subline;
@@ -28,14 +28,15 @@ use crate::state::Subline;
 pub enum Consumer {
     Strip,
     ControlCenter,
-    /// The system monitor view (to come with the tab panel).
-    #[allow(dead_code)]
+    /// The panel's system monitor tab.
     Monitor,
+    /// The panel's media tab.
+    Media,
     BatteryWarning,
 }
 
 impl Consumer {
-    const ALL: [Consumer; 4] = [Consumer::Strip, Consumer::ControlCenter, Consumer::Monitor, Consumer::BatteryWarning];
+    const ALL: [Consumer; 5] = [Consumer::Strip, Consumer::ControlCenter, Consumer::Monitor, Consumer::Media, Consumer::BatteryWarning];
 
     /// What it shows, and how fresh it needs that while shown.
     fn wants(self) -> (&'static [Domain], Duration) {
@@ -43,7 +44,8 @@ impl Consumer {
         match self {
             Consumer::Strip => (&[Battery, Backlight, Network], Duration::from_secs(5)),
             Consumer::ControlCenter => (&[Battery, Backlight, Network, Bluetooth, Audio, Power, Media], Duration::from_secs(2)),
-            Consumer::Monitor => (&[Monitor], Duration::from_secs(1)),
+            Consumer::Monitor => (&[Monitor, Battery], Duration::from_secs(1)),
+            Consumer::Media => (&[Media], Duration::from_secs(1)),
             Consumer::BatteryWarning => (&[Battery], Duration::from_secs(10)),
         }
     }
@@ -83,6 +85,10 @@ impl Interest {
     pub fn set(&mut self, consumer: Consumer, count: usize) -> bool {
         let i = Consumer::ALL.iter().position(|c| *c == consumer).unwrap_or(0);
         std::mem::replace(&mut self.counts[i], count) != count
+    }
+
+    pub fn count(&self, consumer: Consumer) -> usize {
+        Consumer::ALL.iter().position(|c| *c == consumer).map_or(0, |i| self.counts[i])
     }
 
     pub fn period(&self, domain: Domain) -> Option<Duration> {
@@ -174,12 +180,10 @@ impl<T> History<T> {
         self.items.clear();
     }
 
-    #[allow(dead_code)]
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &T> {
         self.items.iter()
     }
 
-    #[allow(dead_code)]
     pub fn latest(&self) -> Option<&T> {
         self.items.back()
     }
@@ -264,10 +268,12 @@ pub struct Providers {
     pub audio: Audio,
     pub power: Power,
     pub media: Media,
-    #[allow(dead_code)]
+    /// The player picked in the media tab, and when.
+    chosen: Option<(String, Instant)>,
     pub monitor: History<MonitorSample>,
     interest: Interest,
     control: Option<mpsc::Sender<control::Message>>,
+    media_calls: Option<mpsc::Sender<media::Call>>,
     sampler: Option<mpsc::Sender<Periods>>,
 }
 
@@ -282,9 +288,11 @@ impl Default for Providers {
             audio: Audio::default(),
             power: Power::default(),
             media: Media::default(),
+            chosen: None,
             monitor: History::new(HISTORY),
             interest: Interest::default(),
             control: None,
+            media_calls: None,
             sampler: None,
         }
     }
@@ -296,11 +304,26 @@ impl Providers {
         self.control.as_ref().is_some_and(|tx| tx.send(control::Message::Command(command)).is_ok())
     }
 
+    /// The player shown and commanded.
+    pub fn active_player(&self) -> Option<&Player> {
+        self.media.active_with(self.chosen.as_ref().map(|(p, at)| (p.as_str(), *at)))
+    }
+
+    /// Made the active player until another starts playing.
+    pub fn choose_player(&mut self, player: &str) {
+        self.chosen = Some((player.to_owned(), Instant::now()));
+    }
+
     /// To the active player.
     pub fn media_command(&self, command: MediaCommand) {
-        if let Some(player) = self.media.active() {
-            self.send(SystemCommand::Media { player: player.player.clone(), track: player.track.clone(), command });
+        if let (Some(player), Some(tx)) = (self.active_player(), &self.media_calls) {
+            let _ = tx.send(media::Call { player: player.player.clone(), track: player.track.clone(), command });
         }
+    }
+
+    /// How many show `consumer` now.
+    pub fn watching(&self, consumer: Consumer) -> usize {
+        self.interest.count(consumer)
     }
 
     /// 0..1 of the backlight's range.
@@ -380,12 +403,16 @@ impl Subline {
         self.providers.retime();
     }
 
-    /// The D-Bus side: services, commands and media.
+    /// The D-Bus side: services and their commands.
     pub fn providers_control_start(&mut self) {
         let tx = updates(&self.loop_handle);
-        self.providers.control = Some(control::start(tx.clone()));
-        media::start(tx);
+        self.providers.control = Some(control::start(tx));
         self.providers.retime();
+    }
+
+    /// MPRIS players on the session bus, and commands to them.
+    pub fn providers_media_start(&mut self) {
+        self.providers.media_calls = Some(media::start(updates(&self.loop_handle)));
     }
 
     /// How many of `consumer` are shown now; called whenever that may have changed.

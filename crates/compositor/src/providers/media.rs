@@ -1,14 +1,15 @@
 //! MPRIS players, kept by their PropertiesChanged and Seeked signals and the bus's
 //! NameOwnerChanged on a thread of their own. The position goes on locally between signals.
+//! Commands go to the players from a second thread, so a player slow to answer holds up neither.
 
-use std::{collections::HashMap, sync::Arc, time::Instant};
+use std::{collections::HashMap, sync::{Arc, mpsc}, time::Instant};
 
 use smithay::reexports::calloop::channel;
 use zbus::{
     MatchRule,
     blocking::{Connection, MessageIterator, Proxy, fdo::DBusProxy},
     message::Type,
-    zvariant::OwnedValue,
+    zvariant::{OwnedObjectPath, OwnedValue},
 };
 
 use super::Update;
@@ -17,16 +18,17 @@ use crate::picture::{self, Pixels};
 const PREFIX: &str = "org.mpris.MediaPlayer2.";
 const PATH: &str = "/org/mpris/MediaPlayer2";
 const PLAYER: &str = "org.mpris.MediaPlayer2.Player";
+const ROOT: &str = "org.mpris.MediaPlayer2";
 /// Album art is kept this big at most [px].
 const ART_PX: u32 = 256;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
 pub enum MediaCommand {
     PlayPause,
     Next,
     Previous,
     /// By this much [µs].
+    #[allow(dead_code)]
     Seek(i64),
     /// To here in the current track [µs].
     SetPosition(i64),
@@ -42,12 +44,14 @@ pub enum Status {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-#[allow(dead_code)]
 pub struct Player {
     /// The bus name, org.mpris.MediaPlayer2.…
     pub player: String,
     /// Its unique name, which signals come from.
     owner: String,
+    /// The player's own name for itself ("Firefox"), and its desktop entry.
+    pub identity: String,
+    pub desktop: Option<String>,
     pub status: Status,
     pub title: String,
     pub artist: String,
@@ -70,6 +74,8 @@ impl Player {
         Self {
             player,
             owner,
+            identity: String::new(),
+            desktop: None,
             status: Status::Stopped,
             title: String::new(),
             artist: String::new(),
@@ -89,8 +95,21 @@ impl Player {
         self.status == Status::Playing
     }
 
+    /// What to call it: its identity, else its bus name without the prefix and instance.
+    pub fn name(&self) -> String {
+        if !self.identity.is_empty() {
+            return self.identity.clone();
+        }
+        let name = self.player.trim_start_matches(PREFIX);
+        name.split(".instance").next().unwrap_or(name).to_owned()
+    }
+
+    /// What to look its icon up by.
+    pub fn app_id(&self) -> String {
+        self.desktop.clone().unwrap_or_else(|| self.name().to_lowercase())
+    }
+
     /// [µs]
-    #[allow(dead_code)]
     pub fn position(&self, now: Instant) -> i64 {
         if !self.playing() {
             return self.position;
@@ -129,7 +148,27 @@ impl Media {
     /// The one shown and commanded: the most recently started of those playing, else of those
     /// paused; stopped players are left out.
     pub fn active(&self) -> Option<&Player> {
-        self.players.iter().filter(|p| p.status != Status::Stopped).max_by_key(|p| (p.playing(), p.since))
+        self.active_with(None)
+    }
+
+    /// `chosen` (a player, and when it was chosen) is active instead while it is not stopped and
+    /// no other player has started playing since.
+    pub fn active_with(&self, chosen: Option<(&str, Instant)>) -> Option<&Player> {
+        let shown = || self.players.iter().filter(|p| p.status != Status::Stopped);
+        if let Some((name, at)) = chosen
+            && let Some(p) = shown().find(|p| p.player == name)
+            && !shown().any(|o| o.player != name && o.playing() && o.since.is_some_and(|s| s > at))
+        {
+            return Some(p);
+        }
+        shown().max_by_key(|p| (p.playing(), p.since))
+    }
+
+    /// The players shown besides the active one, most recently playing first.
+    pub fn others<'a>(&'a self, active: &'a Player) -> impl Iterator<Item = &'a Player> + 'a {
+        let mut others: Vec<&Player> = self.players.iter().filter(|p| p.status != Status::Stopped && p.player != active.player).collect();
+        others.sort_by_key(|p| std::cmp::Reverse((p.playing(), p.since)));
+        others.into_iter()
     }
 
     pub fn added(&mut self, player: &str, owner: &str, now: Instant) {
@@ -226,7 +265,14 @@ pub fn changes(props: &HashMap<String, OwnedValue>) -> Changes {
     }
 }
 
-pub fn start(out: channel::Sender<Update>) {
+/// A command for one player: its bus name and track id (which SetPosition needs).
+pub struct Call {
+    pub player: String,
+    pub track: Option<String>,
+    pub command: MediaCommand,
+}
+
+pub fn start(out: channel::Sender<Update>) -> mpsc::Sender<Call> {
     std::thread::Builder::new()
         .name("media".into())
         .spawn(move || {
@@ -235,6 +281,39 @@ pub fn start(out: channel::Sender<Update>) {
             }
         })
         .expect("media thread");
+    let (tx, rx) = mpsc::channel::<Call>();
+    std::thread::Builder::new()
+        .name("media-commands".into())
+        .spawn(move || {
+            let mut conn = None;
+            for call in rx {
+                if conn.is_none() {
+                    conn = Connection::session().inspect_err(|err| tracing::warn!(%err, "session bus")).ok();
+                }
+                let Some(conn) = &conn else { continue };
+                if let Err(err) = command(conn, call) {
+                    tracing::warn!(%err, "media command");
+                }
+            }
+        })
+        .expect("media command thread");
+    tx
+}
+
+fn command(conn: &Connection, call: Call) -> Result<(), String> {
+    let proxy = |iface| Proxy::new(conn, call.player.as_str(), PATH, iface).map_err(|e| e.to_string());
+    let result = match call.command {
+        MediaCommand::PlayPause => proxy(PLAYER)?.call_method("PlayPause", &()),
+        MediaCommand::Next => proxy(PLAYER)?.call_method("Next", &()),
+        MediaCommand::Previous => proxy(PLAYER)?.call_method("Previous", &()),
+        MediaCommand::Seek(offset) => proxy(PLAYER)?.call_method("Seek", &(offset,)),
+        MediaCommand::SetPosition(position) => {
+            let track = call.track.and_then(|t| OwnedObjectPath::try_from(t).ok()).ok_or("no track id")?;
+            proxy(PLAYER)?.call_method("SetPosition", &(track, position))
+        }
+        MediaCommand::Raise => proxy(ROOT)?.call_method("Raise", &()),
+    };
+    result.map(|_| ()).map_err(|e| e.to_string())
 }
 
 struct Watch<'a> {
@@ -250,6 +329,13 @@ impl Watch<'_> {
             .and_then(|p| p.call("GetAll", &(PLAYER,)))
             .unwrap_or_default();
         self.media.changed(owner, changes(&props), now);
+        let root: HashMap<String, OwnedValue> = Proxy::new(self.conn, player, PATH, "org.freedesktop.DBus.Properties")
+            .and_then(|p| p.call("GetAll", &(ROOT,)))
+            .unwrap_or_default();
+        if let Some(p) = self.media.players.iter_mut().find(|p| p.player == player) {
+            p.identity = root.get("Identity").and_then(text).unwrap_or_default();
+            p.desktop = root.get("DesktopEntry").and_then(text).filter(|d| !d.is_empty());
+        }
         self.art(player);
     }
 
@@ -379,6 +465,26 @@ mod tests {
         media.removed("org.mpris.MediaPlayer2.b");
         assert_eq!(media.active().unwrap().player, "org.mpris.MediaPlayer2.a");
         assert!(media.changed(":1.9", playing(Status::Playing), at(5)).is_none(), "an unknown sender");
+    }
+
+    #[test]
+    fn a_chosen_player_stays_active_until_another_starts() {
+        let now = Instant::now();
+        let at = |s| now + Duration::from_secs(s);
+        let mut media = Media::default();
+        media.added("org.mpris.MediaPlayer2.a", ":1.1", now);
+        media.added("org.mpris.MediaPlayer2.b.instance_2", ":1.2", now);
+        media.changed(":1.1", playing(Status::Playing), at(1));
+        media.changed(":1.2", playing(Status::Paused), at(1));
+        let b = "org.mpris.MediaPlayer2.b.instance_2";
+        assert_eq!(media.active_with(Some((b, at(2)))).unwrap().player, b, "chosen over the one playing");
+        assert_eq!(media.others(media.active_with(Some((b, at(2)))).unwrap()).map(|p| p.name()).collect::<Vec<_>>(), ["a"]);
+        media.changed(":1.1", playing(Status::Paused), at(3));
+        media.changed(":1.1", playing(Status::Playing), at(4));
+        assert_eq!(media.active_with(Some((b, at(2)))).unwrap().player, "org.mpris.MediaPlayer2.a", "a started since");
+        media.changed(":1.2", playing(Status::Stopped), at(5));
+        assert_eq!(media.active_with(Some((b, at(5)))).unwrap().player, "org.mpris.MediaPlayer2.a", "a stopped choice is not shown");
+        assert_eq!(media.players[1].name(), "b");
     }
 
     #[test]
