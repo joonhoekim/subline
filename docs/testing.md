@@ -168,6 +168,7 @@ tools/bench.sh --runs 3 --only overview,dock
 tools/bench.sh --update             # 이번 결과를 기준선으로 (커밋한다)
 tools/bench.sh --cpu                # pixman으로 (기준선 <호스트>-cpu.json)
 tools/bench.sh --list
+tools/bench.sh --dumps DIR          # 번마다의 perf 덤프를 DIR/<시나리오>-<번>.jsonl로 남긴다
 ```
 
 `cargo bench -p subline --bench shell`(`crates/compositor/benches/shell.rs`, `harness = false`)을 부른다. release로 짓고, 시나리오의 각 번마다 새 `subline --headless=1904x3040@2 --gpu`(기기의 패널, 세로, 배율 2, 60 Hz)를 띄운다. 한 번 몸풀기로 돌린 뒤 `perf`를 켜고 비우고 다시 돌려 잰다.
@@ -212,6 +213,25 @@ tools/bench.sh --list
 4. 다른 기기에서는 `perf/baseline/<그 호스트>.json`을 처음 `--update`로 만든다. 기준선은 기기마다 따로다.
 
 2026-10-13 이 태블릿(Adreno 840, freedreno, Mesa 26.1, 커널 7.3.0-rc4-tb323fu-t49)의 기준선(`perf/baseline/baldur.json`)은 5번의 중앙값이다. 다섯 번 가운데 넷은 p90이 ±5%, CPU 시간이 ±3% 안이었지만, 한 번(첫 바퀴)은 모든 시나리오의 CPU 시간이 절반쯤이고 GPU p90이 1.5~2.5배였다(CPU와 GPU의 클럭이 다른 상태로 보인다). 그런 바퀴가 섞인 3번짜리 비교에서 dock의 GPU p90이 1.30 → 3.33 ms로 거짓 실패가 났고, 그래서 실패한 시나리오를 다시 재는 단계를 두었다. 거짓 실패가 잦으면 `--runs`를 늘린다. 눈에 띈 것: panel-tabs는 시스템 탭에서 build p90이 7~15 ms이고 느린 프레임이 15개쯤이다(패널 부분 평균 2.2 ms). home은 build p99가 16 ms이고 느린 프레임이 14개쯤이다(검색과 끌기 동안 홈 부분). screen-shader는 1904x3040에서 GPU p90이 14 ms다.
+
+같은 날 덤프(`--dumps`)로 원인을 찾아 고쳤다(같은 고정 코어, 5번의 중앙값, 기준선을 다시 씀):
+
+- panel-tabs: 느린 프레임은 모니터의 숫자가 아니라 탭이 미끄러지는 동안이었다. 패널의 높이가 페이지를 따라가는데 배경이 패널만 한 둥근 모양이라, 프레임마다 약 1800x2600 px를 CPU로 새로 래스터했다(패널 부분 5~16 ms). 이제 `draw::rounded_slab`(두 끝 + 단색 가운데)이다. 모니터 탭이 그대로 있는 동안은 표본마다(1 Hz) 한 프레임뿐이고, 그 프레임의 GPU 기다림(10~12 ms)은 쉬던 GPU의 첫 프레임이다(패널을 처음 여는 프레임도 같다).
+- home: 스크롤하는 프레임마다 홈 전체(요소 약 180개)를 다시 구웠고, 굽기의 damage 추적이 그리기보다 비쌌다(굽기 5 ms 가운데 3 ms). 굽기는 요소를 바로 그리고, 홈은 층을 띠로 한 번 굽고 스크롤은 띠를 옮긴다(`home::Bands`). 검색을 지울 때 앱 이름 60개를 다시 래스터하던 것(16~20 ms)도 굽기가 모든 이름을 붙들어 없앴다.
+
+| 시나리오 | 지표 | 전 | 후 |
+| --- | --- | --- | --- |
+| panel-tabs | work p90 / p99 | 15.6 / 23.8 ms | 5.2 / 15.9 ms |
+| | build p90 / p99 | 10.2 / 15.8 ms | 0.34 / 1.6 ms |
+| | 느린 프레임 | 19 | 1 |
+| | CPU 시간 | 972 ms | 332 ms |
+| home | work p90 / p99 | 12.0 / 21.3 ms | 6.9 / 13.5 ms |
+| | build p90 / p99 | 5.6 / 11.4 ms | 0.65 / 5.0 ms |
+| | render p90, GPU p90 | 4.5, 4.9 ms | 2.9, 4.3 ms |
+| | 느린 프레임 | 7 | 1 |
+| | CPU 시간 | 1583 ms | 551 ms |
+
+다른 시나리오는 나빠지지 않았다. 남은 것: home에서 화상 키보드가 떠 있는 동안 render가 4~5 ms(키보드의 요소 약 280개를 damage 추적이 매 프레임 본다), 키보드가 처음 뜨는 프레임에 키 글자를 래스터한다(약 6 ms). screen-shader의 GPU 시간은 셰이더 자체의 값이다.
 
 ### 이 층에서 알 수 없는 것
 
