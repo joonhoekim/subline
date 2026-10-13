@@ -81,7 +81,7 @@ impl Rotation {
 
     /// iio-sensor-proxy's names for which edge is up. `left-up` is landscape with the bottom
     /// (USB) port on top, seen on the device 2026-10-08.
-    fn from_sensor(name: &str) -> Option<Self> {
+    pub fn from_sensor(name: &str) -> Option<Self> {
         Some(match name {
             "normal" => Self::Normal,
             "left-up" => Self::Rot90,

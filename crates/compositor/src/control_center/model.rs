@@ -68,8 +68,10 @@ impl Subline {
     }
 
     /// The theme's volume sound at the volume just set, once that is set.
-    pub fn volume_feedback(&self) {
-        if !self.settings.flag("sound.volume_feedback") {
+    pub fn volume_feedback(&mut self) {
+        let on = self.settings.flag("sound.volume_feedback");
+        self.emit(subline_ipc::Event::Feedback { kind: subline_ipc::FeedbackKind::Sound, name: crate::sound::VOLUME_CHANGE.into(), on });
+        if !on {
             return;
         }
         if !self.providers.send(SystemCommand::Sound(crate::sound::VOLUME_CHANGE)) {

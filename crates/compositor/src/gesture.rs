@@ -506,6 +506,7 @@ impl Subline {
             _ => self.settings.flag("haptics.enabled"),
         };
         tracing::debug!(pattern, on, "haptic");
+        self.emit(subline_ipc::Event::Feedback { kind: subline_ipc::FeedbackKind::Haptic, name: pattern.to_owned(), on });
         if on {
             self.haptics.play(pattern);
         }

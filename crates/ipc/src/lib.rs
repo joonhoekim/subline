@@ -57,6 +57,17 @@ pub enum Request {
     DeviceKey { code: u32 },
     /// A keyboard key (evdev `code`) pressed or let go, as a physical keyboard sends it.
     Key { code: u32, pressed: bool },
+    /// An accelerometer reading in iio-sensor-proxy's names (`normal`, `left-up`, `bottom-up`,
+    /// `right-up`), taken as monitor-sensor's: the built-in panel turns unless rotation is locked.
+    Sensor(String),
+    /// The screen blanked (false) or lit (true), as the power key and idle do.
+    ScreenPower(bool),
+    /// The input devices libinput has, each touchscreen with the display its touches land on.
+    Inputs,
+    /// Home's app icons where they lie on the focused display, while it shows home.
+    HomeApps,
+    /// Asks window `id` to close, as close-window asks the focused one.
+    CloseWindow(u64),
 }
 
 /// Frame timing: recording costs nothing until `on`.
@@ -89,6 +100,30 @@ pub enum Response {
     Handled,
     Perf(PerfStatus),
     Outputs(Outputs),
+    Inputs(Vec<InputDevice>),
+    HomeApps(Vec<HomeApp>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InputDevice {
+    pub name: String,
+    pub touch: bool,
+    /// A keyboard to type on: it has letters.
+    pub keyboard: bool,
+    pub pointer: bool,
+    /// Where a touchscreen's touches land, by connector; none while that display is not shown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HomeApp {
+    /// The desktop file id.
+    pub id: String,
+    pub name: String,
+    /// The icon, x, y, width, height in logical pixels from the display's corner; only icons
+    /// wholly in sight are listed.
+    pub rect: [i32; 4],
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -335,6 +370,13 @@ pub struct ShellState {
     /// A lock client holds the session.
     #[serde(default)]
     pub locked: bool,
+    /// Since the last touch, key, pointer move or button: how long the owner has left the
+    /// device alone.
+    #[serde(default)]
+    pub idle_ms: u64,
+    /// The screen is blanked.
+    #[serde(default)]
+    pub screen_off: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -421,6 +463,15 @@ pub enum Event {
     FocusChanged { workspace: usize, window: Option<u64> },
     SwipeEnded { axis: SwipeAxis, committed: bool },
     EdgeEnded { edge: EdgeKind, outcome: EdgeOutcome },
+    /// A feedback sound or haptic pattern was due; `on` says whether the settings let it play.
+    Feedback { kind: FeedbackKind, name: String, on: bool },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FeedbackKind {
+    Sound,
+    Haptic,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

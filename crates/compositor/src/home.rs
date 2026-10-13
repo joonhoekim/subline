@@ -365,6 +365,26 @@ impl Subline {
         self.home.at_top()
     }
 
+    /// The icons home shows wholly on the display at hand, from its corner: where a tap opens
+    /// each app.
+    pub fn home_targets(&mut self) -> Vec<subline_ipc::HomeApp> {
+        if self.desk().shell.view != View::Home || self.empty_state().is_some_and(|e| e != "home") {
+            return Vec::new();
+        }
+        let Some(view) = self.viewport() else { return Vec::new() };
+        let Some((cells, area, _)) = self.home_cells(self.home_offset(Instant::now())) else { return Vec::new() };
+        let apps = self.home.apps.as_deref().unwrap_or_default();
+        cells
+            .iter()
+            .filter(|c| area.contains_rect(c.icon))
+            .filter_map(|c| {
+                let app = apps.get(c.app)?;
+                let at = c.icon.loc - view.loc;
+                Some(subline_ipc::HomeApp { id: app.id.clone(), name: app.name.clone(), rect: [at.x, at.y, c.icon.size.w, c.icon.size.h] })
+            })
+            .collect()
+    }
+
     fn home_query(&self) -> String {
         match (&self.field, self.modal().is_none()) {
             (Some(field), true) => format!("{}{}", field.text, field.preedit),

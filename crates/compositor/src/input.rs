@@ -123,6 +123,24 @@ impl Subline {
         }
     }
 
+    pub fn inputs_state(&self) -> Vec<subline_ipc::InputDevice> {
+        use smithay::reexports::input::DeviceCapability;
+        const KEY_A: u32 = 30;
+        self.input_devices
+            .iter()
+            .map(|d| {
+                let touch = d.has_capability(DeviceCapability::Touch);
+                subline_ipc::InputDevice {
+                    name: d.name().into_owned(),
+                    touch,
+                    keyboard: d.has_capability(DeviceCapability::Keyboard) && d.keyboard_has_key(KEY_A) == Ok(true),
+                    pointer: d.has_capability(DeviceCapability::Pointer),
+                    display: touch.then(|| self.touch_display_of(d)).flatten().map(|i| self.displays.list[i].output.name()),
+                }
+            })
+            .collect()
+    }
+
     pub fn input_device_configure(&self, mut device: smithay::reexports::input::Device) {
         let s = &self.settings;
         if device.config_accel_is_available() {

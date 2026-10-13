@@ -321,6 +321,22 @@ impl Subline {
                 self.key_input((code + 8).into(), state, time, true);
                 Ok(Response::Handled)
             }
+            Request::Sensor(name) => {
+                let rotation = crate::rotation::Rotation::from_sensor(&name).ok_or_else(|| format!("{name} is no orientation: normal, left-up, bottom-up or right-up"))?;
+                self.sensor_rotation(rotation);
+                Ok(Response::Handled)
+            }
+            Request::ScreenPower(on) => {
+                self.set_display(on);
+                Ok(Response::Handled)
+            }
+            Request::Inputs => Ok(Response::Inputs(self.inputs_state())),
+            Request::HomeApps => Ok(Response::HomeApps(self.home_targets())),
+            Request::CloseWindow(id) => {
+                let window = self.grids.windows().find(|w| window_id(w) == id).cloned().ok_or_else(|| format!("no window {id}"))?;
+                window.toplevel().unwrap().send_close();
+                Ok(Response::Handled)
+            }
             Request::Replay { path } => {
                 let trace = subline_gesture::Trace::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
                 for timed in trace.events {
@@ -387,6 +403,8 @@ impl Subline {
                 [a.x, a.y, a.w, a.h]
             }),
             locked: self.lock.locked,
+            idle_ms: self.untouched_for().as_millis() as u64,
+            screen_off: self.power.display_off,
         }
     }
 

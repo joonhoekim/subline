@@ -25,13 +25,15 @@ const BATTERY_WARNINGS: [u8; 2] = [15, 5];
 pub struct Power {
     pub display_off: bool,
     last_input: Instant,
+    /// The owner's last input; `last_input` also restarts when the screen goes on or off.
+    touched: Instant,
     pub inhibitors: HashSet<WlSurface>,
     warned: Option<u8>,
 }
 
 impl Default for Power {
     fn default() -> Self {
-        Self { display_off: false, last_input: Instant::now(), inhibitors: HashSet::new(), warned: None }
+        Self { display_off: false, last_input: Instant::now(), touched: Instant::now(), inhibitors: HashSet::new(), warned: None }
     }
 }
 
@@ -89,7 +91,12 @@ impl Subline {
 
     pub fn power_input(&mut self) {
         self.power.last_input = Instant::now();
+        self.power.touched = self.power.last_input;
         self.idle_activity();
+    }
+
+    pub fn untouched_for(&self) -> Duration {
+        self.power.touched.elapsed()
     }
 
     pub fn power_idle_for(&self) -> Duration {
