@@ -39,6 +39,7 @@ use wayland_protocols::{
             zwp_locked_pointer_v1::{self, ZwpLockedPointerV1},
             zwp_pointer_constraints_v1::{Lifetime, ZwpPointerConstraintsV1},
         },
+        security_context::v1::client::{wp_security_context_manager_v1::WpSecurityContextManagerV1, wp_security_context_v1::WpSecurityContextV1},
         relative_pointer::zv1::client::{
             zwp_relative_pointer_manager_v1::ZwpRelativePointerManagerV1,
             zwp_relative_pointer_v1::{self, ZwpRelativePointerV1},
@@ -176,6 +177,46 @@ fn version_lists_the_globals_served() {
     }
     for p in ["zwlr_screencopy_manager_v1", "ext_image_copy_capture_manager_v1", "zxdg_decoration_manager_v1", "ext_idle_notifier_v1", "zwlr_foreign_toplevel_manager_v1"] {
         assert!(protocols.iter().any(|g| g == p), "{p}");
+    }
+}
+
+#[test]
+fn a_sandboxed_client_sees_no_privileged_globals() {
+    let compositor = Compositor::start_rotated("1280x800", 0);
+    let mut client = Client::connect(&compositor);
+    let manager: WpSecurityContextManagerV1 = client.bind(1);
+    let path = compositor.dir().join("sandbox.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+    let (_close, close_peer) = UnixStream::pair().unwrap();
+    let context = manager.create_listener(listener.as_fd(), close_peer.as_fd(), &client.queue.handle(), ());
+    context.set_sandbox_engine("org.flatpak".into());
+    context.set_app_id("org.example.App".into());
+    context.commit();
+    client.roundtrip();
+
+    let conn = Connection::from_socket(UnixStream::connect(&path).unwrap()).unwrap();
+    let (globals, _queue) = registry_queue_init::<State>(&conn).unwrap();
+    let seen: Vec<String> = globals.contents().clone_list().into_iter().map(|g| g.interface).collect();
+    for p in ["wl_compositor", "xdg_wm_base", "wl_seat", "wl_output", "zwp_text_input_manager_v3", "wl_data_device_manager"] {
+        assert!(seen.iter().any(|g| g == p), "{p} is for every app");
+    }
+    for p in [
+        "zwlr_screencopy_manager_v1",
+        "ext_image_copy_capture_manager_v1",
+        "ext_output_image_capture_source_manager_v1",
+        "ext_foreign_toplevel_image_capture_source_manager_v1",
+        "ext_foreign_toplevel_list_v1",
+        "zwlr_foreign_toplevel_manager_v1",
+        "ext_data_control_manager_v1",
+        "zwlr_data_control_manager_v1",
+        "zwlr_output_manager_v1",
+        "zwp_input_method_manager_v2",
+        "zwp_virtual_keyboard_manager_v1",
+        "zwlr_layer_shell_v1",
+        "ext_session_lock_manager_v1",
+        "wp_security_context_manager_v1",
+    ] {
+        assert!(!seen.iter().any(|g| g == p), "{p} is hidden from a sandbox");
     }
 }
 
@@ -475,3 +516,11 @@ ignore!(
     ZwpPointerConstraintsV1,
     ZwpRelativePointerManagerV1
 );
+
+impl Dispatch<WpSecurityContextManagerV1, ()> for State {
+    fn event(_: &mut Self, _: &WpSecurityContextManagerV1, _: <WpSecurityContextManagerV1 as Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+}
+
+impl Dispatch<WpSecurityContextV1, ()> for State {
+    fn event(_: &mut Self, _: &WpSecurityContextV1, _: <WpSecurityContextV1 as Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+}

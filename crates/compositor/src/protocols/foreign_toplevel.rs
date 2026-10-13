@@ -56,7 +56,7 @@ pub struct WlrHandleData(WlSurface);
 impl ForeignToplevels {
     pub fn new(dh: &DisplayHandle) -> Self {
         dh.create_global::<Subline, ZwlrForeignToplevelManagerV1, _>(WLR_VERSION, WlrGlobal);
-        Self { list: ForeignToplevelListState::new::<Subline>(dh), managers: Vec::new(), toplevels: Vec::new() }
+        Self { list: ForeignToplevelListState::new_with_filter::<Subline>(dh, super::unrestricted), managers: Vec::new(), toplevels: Vec::new() }
     }
 }
 
@@ -212,6 +212,10 @@ impl GlobalDispatch2<ZwlrForeignToplevelManagerV1, Subline> for WlrGlobal {
             t.add_wlr(dh, &manager);
         }
         ft.managers.push(manager);
+    }
+
+    fn can_view(&self, client: &Client) -> bool {
+        super::unrestricted(client)
     }
 }
 

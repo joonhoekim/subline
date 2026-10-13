@@ -307,6 +307,10 @@ impl GlobalDispatch2<ZwpInputMethodManagerV2, Subline> for InputMethodGlobal {
     fn bind(&self, _state: &mut Subline, _handle: &DisplayHandle, _client: &Client, resource: New<ZwpInputMethodManagerV2>, data_init: &mut DataInit<'_, Subline>) {
         data_init.init(resource, InputMethodManagerData);
     }
+
+    fn can_view(&self, client: &Client) -> bool {
+        super::unrestricted(client)
+    }
 }
 
 impl Dispatch2<ZwpInputMethodManagerV2, Subline> for InputMethodManagerData {

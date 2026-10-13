@@ -180,6 +180,10 @@ impl GlobalDispatch<ZwlrOutputManagerV1, ()> for Subline {
         manager.done(m.serial);
         m.clients.insert(client.id(), bound);
     }
+
+    fn can_view(client: Client, _: &()) -> bool {
+        super::unrestricted(&client)
+    }
 }
 
 impl Dispatch<ZwlrOutputManagerV1, ()> for Subline {

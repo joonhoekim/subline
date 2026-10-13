@@ -16,6 +16,7 @@ mod layer_shell;
 pub mod output_management;
 pub mod screencopy;
 mod seat;
+mod security_context;
 mod session_lock;
 pub mod text_input;
 mod virtual_keyboard;
@@ -41,6 +42,7 @@ use smithay::{
         presentation::PresentationState,
         relative_pointer::RelativePointerManagerState,
         selection::{data_device::DataDeviceState, ext_data_control, wlr_data_control},
+        security_context::SecurityContextState,
         session_lock::SessionLockManagerState,
         shell::{
             wlr_layer::WlrLayerShellState,
@@ -55,7 +57,7 @@ use smithay::{
     },
 };
 
-pub use compositor::ClientState;
+pub use compositor::{ClientState, unrestricted};
 
 use crate::state::Subline;
 
@@ -81,6 +83,7 @@ pub struct Protocols {
     pub image_copy_capture: image_copy_capture::ImageCopyCapture,
     pub layer_shell: WlrLayerShellState,
     pub session_lock: SessionLockManagerState,
+    _security_context: SecurityContextState,
 }
 
 /// The globals served, by interface name, for `subline msg version`; linux-dmabuf besides on
@@ -123,6 +126,7 @@ pub const GLOBALS: &[&str] = &[
     "zwlr_data_control_manager_v1",
     "zwlr_layer_shell_v1",
     "ext_session_lock_manager_v1",
+    "wp_security_context_manager_v1",
 ];
 
 impl Protocols {
@@ -140,7 +144,7 @@ impl Protocols {
         FractionalScaleManagerState::new::<Subline>(dh);
         dh.create_global::<Subline, ZwpTextInputManagerV3, _>(1, text_input::TextInputGlobal);
         dh.create_global::<Subline, ZwpInputMethodManagerV2, _>(1, input_method::InputMethodGlobal);
-        VirtualKeyboardManagerState::new::<Subline, _>(dh, |_| true);
+        VirtualKeyboardManagerState::new::<Subline, _>(dh, unrestricted);
         XdgDecorationState::new::<Subline>(dh);
         XdgDialogState::new::<Subline>(dh);
         SinglePixelBufferState::new::<Subline>(dh);
@@ -162,13 +166,14 @@ impl Protocols {
             _presentation: presentation,
             output_management: Default::default(),
             idle_notify: Default::default(),
-            ext_data_control: ext_data_control::DataControlState::new::<Subline, _>(dh, None, |_| true),
-            wlr_data_control: wlr_data_control::DataControlState::new::<Subline, _>(dh, None, |_| true),
+            ext_data_control: ext_data_control::DataControlState::new::<Subline, _>(dh, None, unrestricted),
+            wlr_data_control: wlr_data_control::DataControlState::new::<Subline, _>(dh, None, unrestricted),
             xdg_foreign: XdgForeignState::new::<Subline>(dh),
             foreign_toplevels: foreign_toplevel::ForeignToplevels::new(dh),
             image_copy_capture: image_copy_capture::ImageCopyCapture::new(dh),
-            layer_shell: WlrLayerShellState::new::<Subline>(dh),
-            session_lock: SessionLockManagerState::new::<Subline, _>(dh, |_| true),
+            layer_shell: WlrLayerShellState::new_with_filter::<Subline, _>(dh, unrestricted),
+            session_lock: SessionLockManagerState::new::<Subline, _>(dh, unrestricted),
+            _security_context: SecurityContextState::new::<Subline, _>(dh, unrestricted),
         }
     }
 }

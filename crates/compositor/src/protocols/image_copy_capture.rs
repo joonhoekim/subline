@@ -36,9 +36,9 @@ struct SessionKey(u64);
 impl ImageCopyCapture {
     pub fn new(dh: &smithay::reexports::wayland_server::DisplayHandle) -> Self {
         Self {
-            copy: ImageCopyCaptureState::new::<Subline>(dh),
-            outputs: OutputCaptureSourceState::new::<Subline>(dh),
-            toplevels: ToplevelCaptureSourceState::new::<Subline>(dh),
+            copy: ImageCopyCaptureState::new_with_filter::<Subline, _>(dh, super::unrestricted),
+            outputs: OutputCaptureSourceState::new_with_filter::<Subline, _>(dh, super::unrestricted),
+            toplevels: ToplevelCaptureSourceState::new_with_filter::<Subline, _>(dh, super::unrestricted),
             sessions: Vec::new(),
         }
     }

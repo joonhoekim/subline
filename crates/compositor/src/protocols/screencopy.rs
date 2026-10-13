@@ -42,6 +42,10 @@ impl GlobalDispatch2<ZwlrScreencopyManagerV1, Subline> for ScreencopyGlobal {
     fn bind(&self, state: &mut Subline, _: &DisplayHandle, _: &Client, manager: New<ZwlrScreencopyManagerV1>, data_init: &mut DataInit<'_, Subline>) {
         data_init.init(manager, ManagerData(state.captures.key()));
     }
+
+    fn can_view(&self, client: &Client) -> bool {
+        super::unrestricted(client)
+    }
 }
 
 /// `rect` (logical, from the display's corner) as a region of its buffer, or none if it misses.

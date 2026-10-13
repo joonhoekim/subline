@@ -26,6 +26,14 @@ use crate::{
 #[derive(Default)]
 pub struct ClientState {
     pub compositor_state: CompositorClientState,
+    /// Came in through a sandbox's security context: the privileged globals are hidden from it.
+    pub restricted: bool,
+}
+
+/// Whether `client` may see the privileged globals (capture, clipboard, input injection, other
+/// shells' surfaces, display settings).
+pub fn unrestricted(client: &Client) -> bool {
+    client.get_data::<ClientState>().is_none_or(|c| !c.restricted)
 }
 
 impl ClientData for ClientState {
