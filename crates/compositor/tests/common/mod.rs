@@ -210,6 +210,11 @@ impl Compositor {
         false
     }
 
+    /// Still running: a debug build panics as soon as one of its invariants breaks.
+    pub fn alive(&mut self) -> bool {
+        self.child.try_wait().ok().flatten().is_none()
+    }
+
     pub fn dir(&self) -> &Path {
         &self.dir
     }
