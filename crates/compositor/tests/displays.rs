@@ -431,3 +431,22 @@ fn a_grid_count_from_before_changes_nothing() {
     assert_eq!(displays(&compositor).0, vec![0, 1]);
     assert_eq!(owners(&compositor), [(1, "headless"), (2, "headless-2")]);
 }
+
+#[test]
+fn a_small_display_draws_every_view() {
+    // vkms's 1024x768 and 800x600 at scale 2 (tools/drm-check.sh) once panicked the overview's
+    // fit and home's grid on negative sizes.
+    for size in ["1024x768@2", "800x600@2"] {
+        let mut compositor = Compositor::start_rotated(size, 0);
+        let _w = open(&compositor, "test.small");
+        compositor.wait_still();
+        for action in [Action::Overview, Action::Home, Action::ToggleDock, Action::Notifications, Action::ControlCenter, Action::ToggleKeyboard] {
+            compositor.action(action);
+            compositor.wait_still();
+            compositor.screenshot();
+            compositor.action(action);
+            compositor.wait_still();
+            assert!(compositor.alive(), "{size} after {action:?}");
+        }
+    }
+}

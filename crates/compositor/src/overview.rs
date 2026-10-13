@@ -656,7 +656,8 @@ impl Scene<'_> {
         let margin = WS_MARGIN as f64;
         let (left, top) = (list + margin, area.loc.y + labels as f64 + margin);
         let (right, bottom) = (area.loc.x + area.size.w - margin, area.loc.y + area.size.h - crate::dock::DOCK_H as f64 - margin);
-        Rectangle::new((left, top).into(), (right - left, bottom - top).into())
+        // A small display (1024x768 at scale 2) leaves no room beside the list.
+        Rectangle::new((left, top).into(), ((right - left).max(0.0), (bottom - top).max(0.0)).into())
     }
 
     /// The zoom at which the whole grid fits beside the list, when that is further out than the

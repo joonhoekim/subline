@@ -188,7 +188,8 @@ impl Home {
         let left = view.loc.x + (view.size.w - columns * CELL.0) / 2;
         let top = view.loc.y + insets.top + PAD + WIDGET_H;
         let bottom = bottom(view, facts.keys);
-        let area = Rectangle::new((view.loc.x, top).into(), (view.size.w, bottom - top).into());
+        // A short display (800x600 at scale 2) leaves the apps no room under the clock.
+        let area = Rectangle::new((view.loc.x, top).into(), (view.size.w, (bottom - top).max(0)).into());
         let rows = (count + columns - 1) / columns;
         let min = (area.size.h - rows * CELL.1).min(0) as f64;
         let cells = (0..count)
