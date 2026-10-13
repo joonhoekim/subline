@@ -389,8 +389,11 @@ impl Watch<'_> {
 }
 
 fn run(out: &channel::Sender<Update>) -> zbus::Result<()> {
+    // Signals and calls go over connections of their own: the unfiltered signal queue holds
+    // every reply too, and once full it would hold back the reply a call waits for.
     let conn = Connection::session()?;
-    let bus = DBusProxy::new(&conn)?;
+    let calls = Connection::session()?;
+    let bus = DBusProxy::new(&calls)?;
     let rules = [
         MatchRule::builder().msg_type(Type::Signal).path(PATH)?.interface("org.freedesktop.DBus.Properties")?.member("PropertiesChanged")?.build(),
         MatchRule::builder().msg_type(Type::Signal).path(PATH)?.interface(PLAYER)?.member("Seeked")?.build(),
@@ -398,10 +401,11 @@ fn run(out: &channel::Sender<Update>) -> zbus::Result<()> {
     ];
     // Listening before looking, so nothing in between is missed.
     let messages = MessageIterator::from(&conn);
+    let matches = DBusProxy::new(&conn)?;
     for rule in rules {
-        bus.add_match_rule(rule)?;
+        matches.add_match_rule(rule)?;
     }
-    let mut watch = Watch { conn: &conn, media: Media::default() };
+    let mut watch = Watch { conn: &calls, media: Media::default() };
     for name in bus.list_names()?.into_iter().filter(|n| n.starts_with(PREFIX)) {
         if let Ok(owner) = bus.get_name_owner(name.as_ref()) {
             watch.read_all(name.as_str(), owner.as_str());
