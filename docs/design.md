@@ -65,6 +65,7 @@ subline은 8.8인치 태블릿(Y705)용 Wayland 컴포지터로, 손가락에 �
 - [구현 계획](design/implementation.md)
 - [로드맵 (v1 이후)](design/roadmap.md)
 - [미결 질문](design/open-questions.md)
+- [코드 구조](architecture.md): 모듈 지도, 드러나지 않은 규칙, 리팩터링 순서
 
 **부록과 히스토리**
 
