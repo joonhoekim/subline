@@ -1,0 +1,11 @@
+# Installed by tools/drm-check.sh as /etc/udev/rules.d/73-subline-drm-check.rules while it runs.
+#
+# Virtual cards (vkms: the module's default device and the ones drm-check makes in configfs) sit
+# on the check seat, with the isolated injector's devices: the live session (seat0) never sees
+# them, and logind makes no seat of them.
+SUBSYSTEM=="drm", KERNEL=="card*", SUBSYSTEMS=="faux", KERNELS=="vkms|subline-check*", ENV{ID_SEAT}="seat-subline-check", TAG-="master-of-seat", TAG-="uaccess"
+SUBSYSTEM=="drm", KERNEL=="card*", SUBSYSTEMS=="platform", KERNELS=="vkms", ENV{ID_SEAT}="seat-subline-check", TAG-="master-of-seat", TAG-="uaccess"
+
+# `subline-check inject --isolated --usb` stands for a USB touch monitor: subline maps a touchscreen
+# by ID_BUS. It is on the check seat already (72-subline-check.rules).
+SUBSYSTEM=="input", ATTRS{name}=="subline-check isolated usb*", ENV{ID_BUS}="usb"
