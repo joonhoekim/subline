@@ -159,6 +159,8 @@ setting-keys-preset = Shortcut Set
 setting-keys-preset-about = The set of shortcuts: default (subline's own), ijkl (the IJKL keymap from niri and Hyprland). [keys.bind] entries of "combination" = "action" go on top of it
 setting-keys-mod = Mod Key
 setting-keys-mod-about = The Mod key of shortcuts. Nested inside another desktop, that desktop takes Super, so use Alt
+setting-appearance-language = Language
+setting-appearance-language-about = The language of subline's shell and settings: auto follows the system language (LANG), en is English, ko is Korean
 setting-appearance-accent = Accent Color
 setting-appearance-accent-about = subline's accent color. custom uses 'Custom Accent Color'
 setting-appearance-accent-color = Custom Accent Color

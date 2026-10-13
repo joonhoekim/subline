@@ -336,6 +336,14 @@ pub static KNOBS: &[Knob] = &[
         about: || tr!("setting-keys-mod-about"),
     },
     Knob {
+        key: "appearance.language",
+        title: || tr!("setting-appearance-language"),
+        kind: Kind::Choice(&["auto", "en", "ko"]),
+        default: Value::Choice("auto"),
+        unit: Unit::Plain,
+        about: || tr!("setting-appearance-language-about"),
+    },
+    Knob {
         key: "appearance.accent",
         title: || tr!("setting-appearance-accent"),
         kind: Kind::Choice(&["blue", "teal", "green", "yellow", "orange", "red", "pink", "purple", "slate", "custom"]),
@@ -617,6 +625,11 @@ impl Settings {
             Some(Value::Choice(v)) => v,
             _ => panic!("no choice setting {key}"),
         }
+    }
+
+    /// The language chosen over the session's, `None` to follow the session.
+    pub fn language(&self) -> Option<subline_i18n::Lang> {
+        subline_i18n::Lang::parse(self.choice("appearance.language"))
     }
 
     pub fn color(&self, key: &str) -> [u8; 3] {

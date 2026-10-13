@@ -159,6 +159,8 @@ setting-keys-preset = 단축키 묶음
 setting-keys-preset-about = 단축키 묶음: default(subline 기본), ijkl(niri·Hyprland에서 쓰던 IJKL 키맵). [keys.bind]의 "조합" = "동작"이 그 위에 덧씌워진다
 setting-keys-mod = Mod 키
 setting-keys-mod-about = 단축키의 Mod 키. 다른 데스크톱 안에 중첩해 띄우면 Super를 그쪽이 가져가므로 Alt를 쓴다
+setting-appearance-language = 언어
+setting-appearance-language-about = subline의 셸과 설정의 언어. auto는 시스템 언어(LANG)를 따르고, en은 영어, ko는 한국어
 setting-appearance-accent = 강조색
 setting-appearance-accent-about = subline의 강조색. custom이면 '직접 고른 강조색'을 쓴다
 setting-appearance-accent-color = 직접 고른 강조색

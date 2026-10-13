@@ -5,7 +5,10 @@ use std::{
     cell::Cell,
     collections::BTreeSet,
     path::Path,
-    sync::OnceLock,
+    sync::{
+        OnceLock,
+        atomic::{AtomicU8, Ordering},
+    },
 };
 
 pub use fluent_bundle::{FluentArgs, FluentValue};
@@ -49,10 +52,22 @@ thread_local! {
     static OVERRIDE: Cell<Option<Lang>> = const { Cell::new(None) };
 }
 
-/// The language words come in: the session's, or the one `with_lang` holds on this thread.
+static CHOSEN: AtomicU8 = AtomicU8::new(0);
+
+/// The language words come in: the one `with_lang` holds on this thread, else the one the
+/// person chose in the settings, else the session's.
 pub fn lang() -> Lang {
     static SESSION: OnceLock<Lang> = OnceLock::new();
-    OVERRIDE.get().unwrap_or_else(|| *SESSION.get_or_init(Lang::from_env))
+    OVERRIDE.get().or_else(chosen).unwrap_or_else(|| *SESSION.get_or_init(Lang::from_env))
+}
+
+/// The language the person chose over the session's, or `None` to follow the session.
+pub fn choose(lang: Option<Lang>) {
+    CHOSEN.store(lang.map_or(0, |l| l.index() as u8 + 1), Ordering::Relaxed);
+}
+
+pub fn chosen() -> Option<Lang> {
+    Lang::ALL.get((CHOSEN.load(Ordering::Relaxed) as usize).checked_sub(1)?).copied()
 }
 
 /// Runs `f` with words in `lang` on this thread; for tests that look at words.
@@ -255,6 +270,19 @@ mod tests {
         assert_eq!(with_lang(Lang::En, lang), Lang::En);
         assert_eq!(with_lang(Lang::Ko, || with_lang(Lang::En, lang)), Lang::En);
         assert_eq!(with_lang(Lang::Ko, lang), Lang::Ko);
+    }
+
+    #[test]
+    fn a_chosen_language_goes_over_the_session() {
+        choose(Some(Lang::Ko));
+        assert_eq!(chosen(), Some(Lang::Ko));
+        assert_eq!(lang(), Lang::Ko);
+        assert_eq!(with_lang(Lang::En, lang), Lang::En);
+        choose(Some(Lang::En));
+        assert_eq!(lang(), Lang::En);
+        choose(None);
+        assert_eq!(chosen(), None);
+        assert_eq!(lang(), Lang::from_env());
     }
 
     #[test]
