@@ -19,6 +19,8 @@ pub(super) const IFACE: &str = "org.freedesktop.Notifications";
 pub enum Message {
     Notify(Note),
     Close(u32),
+    /// The name taken (or not), from the thread that asked the bus for it.
+    Served(zbus::Result<zbus::blocking::Connection>),
 }
 
 pub(super) struct Server {
@@ -96,21 +98,43 @@ pub(super) fn plain(text: &str) -> String {
 }
 
 impl Subline {
-    /// Takes the session bus's notification name; another server holding it is left alone.
+    /// Takes the session bus's notification name on a thread of its own, so a slow bus does not
+    /// hold up the frames; another server holding it is left alone.
     fn notes_start(&mut self, handle: &LoopHandle<'static, crate::state::State>) {
         let (tx, rx) = channel::channel();
-        let server = Server { next: AtomicU32::new(1), tx: Mutex::new(tx) };
-        let conn = zbus::blocking::connection::Builder::session().and_then(|b| b.serve_at(PATH, server)).and_then(|b| b.name(IFACE)).and_then(|b| b.build());
+        let server = Server { next: AtomicU32::new(1), tx: Mutex::new(tx.clone()) };
+        if handle
+            .insert_source(rx, |event, _, state| {
+                if let channel::Event::Msg(message) = event {
+                    state.notes_message(message);
+                }
+            })
+            .is_err()
+        {
+            return;
+        }
+        self.notes.starting = true;
+        let spawned = std::thread::Builder::new().name("notifications".into()).spawn(move || {
+            let conn = zbus::blocking::connection::Builder::session().and_then(|b| b.serve_at(PATH, server)).and_then(|b| b.name(IFACE)).and_then(|b| b.build());
+            let _ = tx.send(Message::Served(conn));
+        });
+        if spawned.is_err() {
+            self.notes.starting = false;
+        }
+    }
+
+    fn notes_wanted(&self) -> bool {
+        self.notes.serve && self.settings.flag("notifications.server")
+    }
+
+    fn notes_served(&mut self, conn: zbus::Result<zbus::blocking::Connection>) {
+        self.notes.starting = false;
         match conn {
-            Ok(conn) => {
+            Ok(conn) if self.notes_wanted() => {
                 tracing::info!("notification server");
                 self.notes.conn = Some(conn);
-                let _ = handle.insert_source(rx, |event, _, state| {
-                    if let channel::Event::Msg(message) = event {
-                        state.notes_message(message);
-                    }
-                });
             }
+            Ok(_) => {}
             Err(err) => tracing::warn!(%err, "no notification server"),
         }
     }
@@ -118,8 +142,8 @@ impl Subline {
     /// Holds the notification name while this session serves notifications and the settings
     /// say so; let go, another daemon may take it.
     pub fn notes_follow(&mut self) {
-        let want = self.notes.serve && self.settings.flag("notifications.server");
-        if want && self.notes.conn.is_none() {
+        let want = self.notes_wanted();
+        if want && self.notes.conn.is_none() && !self.notes.starting {
             let handle = self.loop_handle.clone();
             self.notes_start(&handle);
         } else if !want && self.notes.conn.take().is_some() {
@@ -161,6 +185,7 @@ impl Subline {
                 }
             }
             Message::Close(id) => self.notes_remove(id, 3),
+            Message::Served(conn) => self.notes_served(conn),
         }
         self.request_redraw();
     }
