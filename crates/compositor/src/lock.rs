@@ -62,6 +62,8 @@ impl Subline {
         self.seat.get_touch().unwrap().cancel(self);
         self.request_redraw();
         self.relayout();
+        // relayout gives the keyboard out only while there are displays.
+        self.keyboard_focus_update();
         self.pointer_reset();
     }
 
@@ -85,6 +87,7 @@ impl Subline {
         self.lock = Lock::default();
         self.request_redraw();
         self.relayout();
+        self.keyboard_focus_update();
         self.pointer_reset();
     }
 
