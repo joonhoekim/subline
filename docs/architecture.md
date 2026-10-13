@@ -44,6 +44,7 @@ graph TB
     outputs[outputs.rs<br/>머리·목표·displays.toml]
     session[session.rs<br/>배치 저장·복원]
     settingsrs[settings.rs<br/>config.toml 감시·적용]
+    invariants[invariants.rs<br/>드러나지 않은 규칙 확인(디버그)]
   end
   subgraph 배치
     state[state.rs<br/>relayout·layout_here]
@@ -115,7 +116,7 @@ classDiagram
 
 ### 드러나지 않은 규칙
 
-코드 어디에도 적혀 있지 않지만 깨지면 안 되는 것들이다. 리팩터링에서 타입으로 옮기는 것이 목표다.
+코드 어디에도 적혀 있지 않지만 깨지면 안 되는 것들이다. 리팩터링에서 타입으로 옮기는 것이 목표다. 그때까지 1~5는 디버그 빌드에서 `verify_invariants()`(`invariants.rs`)가 `relayout`, `grids_settle`, `add_screen`, `remove_screen`, `session_start`가 끝날 때마다 확인하고, 깨지면 깨진 규칙을 모두 적고 패닉한다. 릴리스 빌드에서는 아무것도 하지 않는다. 함께 확인하는 것: 각 격자의 모델(`Ribbon::check`: 방식마다 워크스페이스 수, 동적 방식의 맨 아래 빈 워크스페이스, 칸과 `tiles`의 짝, 분할 비율과 타일이 칸을 겹침 없이 채우는지), 꺼낸 자리 `grids[grid]`가 비었는지, 창마다 한 격자에만 있고 대화상자와 겹치지 않는지, 공간에 놓인 창이 모두 어느 격자에 있는지, 창이 있는 격자마다 꽂힌 디스플레이가 있는지, 미러의 원본이 자리를 가진 디스플레이인지. 6~8은 입력과 보기 상태라 맞는 값을 따로 알 길이 없어 확인하지 않는다.
 
 1. 디스플레이가 있으면 `desk == None`인 `Screen`은 정확히 하나다.
 2. `with_screen` 밖에서는 지금 디스플레이가 키보드 디스플레이다. 새 창은 `self.ribbon`, 곧 지금 디스플레이로 간다.
@@ -242,7 +243,7 @@ graph TB
 | 단계 | 내용 | 위험 |
 | --- | --- | --- |
 | 0 결함 | 프레임 콜백과 시계를 출력마다(빈 프레임은 vblank 추정 타이머, 그 출력의 창에만). 매 프레임에는 위치만 계산하고 configure·IPC·세션은 모델이 바뀔 때만. 설정·디스플레이 감시를 정규 경로+mtime으로(하나의 도우미). IPC 이벤트를 막히지 않게(구독자마다 큐, 넘치면 끊기). 스트립의 sysfs 읽기를 그리기 밖으로. `mm()`을 실제 크기로(EDID, 터치 없는 디스플레이 포함), 내장 디스플레이 배율도 밀도로. 알림·control center 보기 상태를 디스플레이마다. power 새로 읽기 겹침, `screenshot` 동작과 동작 표 하나로. 설정 키 문자열이 표에 있는지 시험 | 중간 (mm·배율·프레임 박자는 기기에서 느낌을 본다) |
-| 1 안전망과 정리 | `verify_invariants()`(디버그만)와 격자·핫플러그·배치 연산을 섞는 시험. headless도 늘 그리기. `theme.rs`(색, 글꼴, 시간 상수). 경로·원자적 쓰기·감시를 config로. `work_area`(네 변 여백)로 `STRIP_H` 직접 사용을 바꾸고 `Ribbon::arrange`가 사각형을 받게. 작은 중복(`heads_info`, 변환 함수, `parent_of`, `session::Width`) | 낮음 |
+| 1 안전망과 정리 | `verify_invariants()`(디버그만)와 격자·핫플러그·배치 연산을 섞는 시험 **(했음: `invariants.rs`, `Ribbon::check`·`Node::check`를 도는 무작위 연산 단위 시험, IPC로 창·격자·디스플레이를 무작위로 바꾸는 `tests/random.rs`)**. headless도 늘 그리기 **(했음: 다시 그리기를 부르거나 움직이는 동안 pixman으로)**. `theme.rs`(색, 글꼴, 시간 상수). 경로·원자적 쓰기·감시를 config로. `work_area`(네 변 여백)로 `STRIP_H` 직접 사용을 바꾸고 `Ribbon::arrange`가 사각형을 받게. 작은 중복(`heads_info`, 변환 함수, `parent_of`, `session::Width`) | 낮음 |
 | 2 패널과 데이터 | `panel.rs`(그릇)와 `PanelPage`(터치·포인터·휠·키, 자기 보기 상태). notify를 server·model·view로. 데이터 제공 층(시스템 스레드를 제어와 모니터로, 보는 쪽 수로 주기)과 시스템 정보 순수 크레이트(설정 앱도 씀). 그림 읽기를 notify 밖으로. 이 단계 뒤에 **탭 패널** 기능을 얹는다 | 중간 |
 | 3 핵심 | `Grids`(꺼내기 없애기, `self.ribbon` 약 140곳)와 창 색인. `State { backend, sub }`로 나누기. `Display { output, desk }`를 출력으로 찾기(전역 조각은 먼저 빼고), 바꿔 끼우기는 다리로만. `protocols/` | 중간~높음 |
 | 4 프레임 파이프라인 | 출력마다 다시 그리기 상태를 공통 코드로, `Backend` enum, 캡처·후처리 단계, presentation 피드백. `BackendCaps`는 여기서 저절로 정리된다 | 중간~높음 |
