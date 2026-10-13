@@ -19,6 +19,8 @@ use smithay::{
     utils::{Physical, Rectangle, Size, Transform},
 };
 
+use subline_i18n::tr;
+
 use crate::{render::CLEAR, state::Subline};
 
 fn screenshot_path() -> PathBuf {
@@ -69,11 +71,11 @@ impl Subline {
         match result {
             Ok(()) => {
                 let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                self.notes_post("스크린샷", "스크린샷을 저장했어요", &name, Some(path.to_string_lossy().into_owned()));
+                self.notes_post(&tr!("screenshot-app"), &tr!("screenshot-saved"), &name, Some(path.to_string_lossy().into_owned()));
             }
             Err(err) => {
                 tracing::warn!(%err, "screenshot");
-                self.notes_post("스크린샷", "스크린샷을 저장하지 못했어요", &err, None);
+                self.notes_post(&tr!("screenshot-app"), &tr!("screenshot-failed"), &err, None);
             }
         }
     }

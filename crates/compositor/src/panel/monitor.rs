@@ -4,6 +4,7 @@ use smithay::{
     backend::renderer::{ImportAll, ImportMem, Renderer},
     utils::{Logical, Point, Rectangle, Size},
 };
+use subline_i18n::tr;
 use subline_sysinfo::{Battery, Charge};
 
 use crate::providers::{History, MonitorSample};
@@ -136,13 +137,13 @@ fn scaled(b: f64, unit: usize) -> (f64, &'static str) {
 }
 
 fn charge(b: &Battery) -> String {
-    let state = match b.charge {
-        Charge::Charging => "충전 중",
-        Charge::Discharging => "사용 중",
-        Charge::Full => "충전 완료",
-        Charge::NotCharging => "충전 안 함",
-    };
-    format!("{:.0}% · {state}", b.percent)
+    let percent = format!("{:.0}", b.percent);
+    match b.charge {
+        Charge::Charging => tr!("monitor-battery-charging", percent = percent),
+        Charge::Discharging => tr!("monitor-battery-discharging", percent = percent),
+        Charge::Full => tr!("monitor-battery-full", percent = percent),
+        Charge::NotCharging => tr!("monitor-battery-not-charging", percent = percent),
+    }
 }
 
 /// Something the tab draws. Text is centred on `mid`, from `x` or, `right`, ending there.
@@ -187,7 +188,7 @@ pub(super) fn layout(r: &Readings, loc: Point<i32, Logical>, width: i32) -> (i32
     }
     y += GAP;
 
-    row(&mut items, &mut y, "메모리".into(), r.memory.map_or_else(none, |(used, total)| of(used, total)));
+    row(&mut items, &mut y, tr!("monitor-memory"), r.memory.map_or_else(none, |(used, total)| of(used, total)));
     bar(&mut items, &mut y, r.memory.map_or(0.0, |(used, total)| used as f64 / total.max(1) as f64));
     y += GAP;
 
@@ -203,7 +204,7 @@ pub(super) fn layout(r: &Readings, loc: Point<i32, Logical>, width: i32) -> (i32
         y += GAP;
     }
 
-    row(&mut items, &mut y, "디스크".into(), r.disk.map_or_else(none, |(read, write)| format!("읽기 {} · 쓰기 {}", rate(read), rate(write))));
+    row(&mut items, &mut y, tr!("monitor-disk"), r.disk.map_or_else(none, |(read, write)| tr!("monitor-disk-rates", read = rate(read), write = rate(write))));
     if let Some((used, total)) = r.root {
         line(&mut items, &mut y, "/".into(), of(used, total));
         y += 2;
@@ -212,14 +213,14 @@ pub(super) fn layout(r: &Readings, loc: Point<i32, Logical>, width: i32) -> (i32
     y += GAP;
 
     let (title, value) = match &r.network {
-        Some((name, down, up)) => (format!("네트워크 · {name}"), format!("↓ {}  ↑ {}", rate(*down), rate(*up))),
-        None => ("네트워크".to_owned(), "연결 없음".to_owned()),
+        Some((name, down, up)) => (tr!("monitor-network-named", name = name.as_str()), format!("↓ {}  ↑ {}", rate(*down), rate(*up))),
+        None => (tr!("monitor-network"), tr!("monitor-no-connection")),
     };
     row(&mut items, &mut y, title, value);
     y += GAP - 4;
 
     if let Some(hottest) = r.hottest {
-        row(&mut items, &mut y, "온도".into(), format!("{hottest:.0}°C"));
+        row(&mut items, &mut y, tr!("monitor-temperature"), format!("{hottest:.0}°C"));
         let half = (inner - GAP) / 2;
         for pair in r.sensors.chunks(2) {
             let mid = y + LINE_H / 2;
@@ -234,7 +235,7 @@ pub(super) fn layout(r: &Readings, loc: Point<i32, Logical>, width: i32) -> (i32
     }
 
     if let Some(b) = &r.battery {
-        row(&mut items, &mut y, "배터리".into(), charge(b));
+        row(&mut items, &mut y, tr!("monitor-battery"), charge(b));
         bar(&mut items, &mut y, b.percent / 100.0);
         y += GAP;
     }
@@ -367,9 +368,13 @@ mod tests {
     fn what_is_missing_takes_no_room() {
         let loc = Point::from((0, 0));
         let empty = Readings::default();
-        let (h, items) = layout(&empty, loc, 400);
-        let texts: Vec<&str> = items.iter().filter_map(|i| if let Item::Text { text, .. } = i { Some(text.as_str()) } else { None }).collect();
-        assert_eq!(texts, ["CPU", "—", "메모리", "—", "디스크", "—", "네트워크", "연결 없음"], "no GPU, temperature or battery");
+        let texts = |lang| {
+            let (_, items) = subline_i18n::with_lang(lang, || layout(&empty, loc, 400));
+            items.into_iter().filter_map(|i| if let Item::Text { text, .. } = i { Some(text) } else { None }).collect::<Vec<_>>()
+        };
+        assert_eq!(texts(subline_i18n::Lang::Ko), ["CPU", "—", "메모리", "—", "디스크", "—", "네트워크", "연결 없음"], "no GPU, temperature or battery");
+        assert_eq!(texts(subline_i18n::Lang::En), ["CPU", "—", "Memory", "—", "Disk", "—", "Network", "No connection"]);
+        let (h, _) = layout(&empty, loc, 400);
         let full = Readings {
             gpu: Some(Gpu::Busy(37.0)),
             hottest: Some(52.0),
@@ -377,7 +382,7 @@ mod tests {
             battery: Some(Battery { percent: 78.0, charge: Charge::Charging }),
             ..Readings::default()
         };
-        let (taller, items) = layout(&full, loc, 400);
+        let (taller, items) = subline_i18n::with_lang(subline_i18n::Lang::Ko, || layout(&full, loc, 400));
         assert!(taller > h);
         assert!(items.contains(&Item::Text { text: "78% · 충전 중".into(), size: FONT, color: WHITE, x: 384, mid: items.iter().find_map(|i| match i {
             Item::Text { text, mid, .. } if text == "배터리" => Some(*mid),

@@ -18,6 +18,7 @@ use smithay::{
     utils::{Logical, Point, Rectangle},
 };
 use subline_gesture::{Axis, TouchEvent};
+use subline_i18n::tr;
 use subline_ipc::View;
 
 use crate::theme::{FONT, LONG_PRESS, MUTED, PANEL_BG, RADIUS, RADIUS_LARGE, RADIUS_SMALL, RAISED, WHITE};
@@ -436,7 +437,7 @@ impl Dock {
         }
     }
 
-    /// The lifted icon under the finger with "고정 해제" over it while letting go would unpin it,
+    /// The lifted icon under the finger with "Unpin" over it while letting go would unpin it,
     /// and an app just dropped off the dock.
     fn lifted_elements<R>(&self, home: &mut Home, draw: &mut Draw<R>, now: Instant) -> Vec<ShellElement<R>>
     where
@@ -458,7 +459,7 @@ impl Dock {
         if alpha > 0.0 {
             let Draw { renderer, paint, scale, .. } = draw;
             let (renderer, scale) = (&mut **renderer, *scale);
-            let text = "고정 해제";
+            let text = &tr!("dock-unpin");
             let size = paint.label(text, HINT_FONT, WHITE, scale).size + (2 * MENU_PAD + 8, 2 * MENU_PAD).into();
             let pill = Point::from(((center.x - size.w as f64 / 2.0).round() as i32, (center.y - TILE as f64 * k / 2.0).round() as i32 - MENU_GAP - size.h));
             elements.extend(draw::pill(paint, renderer, text, HINT_FONT, WHITE, PANEL_BG, Rectangle::new(pill, size), scale, alpha));
@@ -509,11 +510,11 @@ impl Dock {
         let mut shades = Vec::new();
         for (row, choice) in rows {
             let text = match choice {
-                Choice::CloseAll => "모든 창 닫기",
-                Choice::Pin => "독에 고정",
-                Choice::Unpin => "고정 해제",
+                Choice::CloseAll => tr!("dock-close-all"),
+                Choice::Pin => tr!("dock-pin"),
+                Choice::Unpin => tr!("dock-unpin"),
             };
-            let label = paint.label(text, FONT, WHITE, scale);
+            let label = paint.label(&text, FONT, WHITE, scale);
             let loc = Point::from((row.loc.x + 2 * MENU_PAD, row.loc.y + (row.size.h - label.size.h) / 2));
             elements.extend(label.shell(renderer, loc, scale, 1.0));
             if pressed == Some(choice) {

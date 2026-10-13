@@ -9,6 +9,7 @@ use smithay::{
     utils::{Logical, Point, Rectangle, Size},
 };
 use subline_gesture::Axis;
+use subline_i18n::tr;
 use subline_ipc::View;
 
 use crate::theme::{DIM, FIELD_BG, FONT_BODY, FONT_CLOCK, FONT_DATE, FONT_LABEL, WHITE};
@@ -371,7 +372,7 @@ impl Home {
                 (Some(_), false) if selected => (query.clone(), WHITE),
                 (Some(_), false) => (format!("{query}|"), WHITE),
                 (Some(_), true) => ("|".to_owned(), WHITE),
-                (None, _) => ("앱 검색".to_owned(), DIM),
+                (None, _) => (tr!("home-search"), DIM),
             };
             let top = field.loc.y + (field.size.h - FONT_BODY as i32 * 5 / 4) / 2;
             if selected {
@@ -383,7 +384,7 @@ impl Home {
             search.extend(paint.rounded(field.size, field.size.h / 2, FIELD_BG, scale).shell(renderer, field.loc, scale, alpha));
         }
         if cells.is_empty() && !query.is_empty() {
-            texts.push(("찾는 앱이 없습니다".to_owned(), FONT_LABEL + 2.0, DIM, (center_x, area.loc.y + 24).into()));
+            texts.push((tr!("home-no-apps"), FONT_LABEL + 2.0, DIM, (center_x, area.loc.y + 24).into()));
         }
 
         let px = (ICON as f64 * scale).round() as u32;

@@ -8,6 +8,7 @@ use smithay::{
     desktop::Window,
     utils::{Logical, Point, Rectangle, Size},
 };
+use subline_i18n::tr;
 use subline_ipc::View;
 
 use crate::theme::{DIM, FONT, FONT_CLOCK, FONT_DATE, WHITE};
@@ -98,7 +99,7 @@ pub fn applies(view: View, layout: &Layout<Window>, content: Content) -> bool {
 
 /// Cell (or workspace) `index` of grid `grid` by its name, or its number.
 pub fn cell_name(settings: &subline_config::Settings, grid: usize, index: usize) -> String {
-    settings.cell_names(grid).get(index).filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| format!("워크스페이스 {}", index + 1))
+    settings.cell_names(grid).get(index).filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| tr!("empty-workspace", n = index + 1))
 }
 
 /// Where a tap on the cover brings home up.
@@ -267,8 +268,8 @@ where
     let name = paint.fit(&key.name, NAME_FONT, w - 2 * PAD);
     texts.push((name, NAME_FONT, WHITE, name_top));
     let hint_bottom = h - crate::dock::DOCK_H - 8;
-    let hint = if key.touch { "위로 밀어 홈 열기" } else { "눌러서 홈 열기" };
-    texts.push((hint.to_owned(), FONT, DIM, hint_bottom - HINT_H / 2 - FONT as i32 / 2));
+    let hint = if key.touch { tr!("empty-swipe-for-home") } else { tr!("empty-click-for-home") };
+    texts.push((hint, FONT, DIM, hint_bottom - HINT_H / 2 - FONT as i32 / 2));
     let mut elements = Vec::new();
     for (text, font, color, top) in texts {
         let label = paint.label(&text, font, color, scale);

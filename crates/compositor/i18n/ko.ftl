@@ -23,3 +23,121 @@ month-12 = 12
 minutes = { $m }분
 hours = { $h }시간
 hours-minutes = { $h }시간 { $m }분
+
+## 제어 센터
+
+control-battery = 배터리 { $percent }%
+control-battery-full = { $percent }% · 충전 완료
+control-battery-charging = { $percent }% · 충전 중
+control-battery-charging-until = { $percent }% · 충전 중 · { $time } 후 완료
+control-battery-left = { $percent }% · { $time } 남음
+control-wifi = Wi-Fi
+control-bluetooth = 블루투스
+control-rotation-lock = 회전 잠금
+control-keyboard = 화상 키보드
+control-do-not-disturb = 방해 금지
+control-power-saver = 절전
+control-on = 켜짐
+control-off = 꺼짐
+control-unavailable = 없음
+control-keyboard-auto-attached = 자동 · 키보드 있음
+control-keyboard-auto-detached = 자동 · 키보드 없음
+control-keyboard-on-input = 입력할 때 뜸
+control-keyboard-on-request = 부를 때만
+control-follow-keyboard = 물리 키보드 따라가기
+control-follow-keyboard-detail = 키보드가 연결돼 있으면 띄우지 않음
+control-brightness = 밝기
+control-volume = 음량
+control-muted = 음소거
+control-log-out = 로그아웃
+control-restart = 다시 시작
+control-power-off = 전원 끄기
+control-cancel = 취소
+control-hold = 길게 누르기
+
+## 패널
+
+panel-notifications = 알림
+panel-system = 시스템
+panel-media = 미디어
+
+## 알림
+
+notify-title = 알림
+notify-none = 알림 없음
+notify-clear-all = 모두 지우기
+notify-fold = 접기
+notify-unknown-app = 알림
+notify-now = 지금
+notify-minutes-ago = { $m }분 전
+notify-hours-ago = { $h }시간 전
+
+## 시스템 탭
+
+monitor-memory = 메모리
+monitor-disk = 디스크
+monitor-disk-rates = 읽기 { $read } · 쓰기 { $write }
+monitor-network = 네트워크
+monitor-network-named = 네트워크 · { $name }
+monitor-no-connection = 연결 없음
+monitor-temperature = 온도
+monitor-battery = 배터리
+monitor-battery-charging = { $percent }% · 충전 중
+monitor-battery-discharging = { $percent }% · 사용 중
+monitor-battery-full = { $percent }% · 충전 완료
+monitor-battery-not-charging = { $percent }% · 충전 안 함
+
+## 미디어 탭
+
+media-nothing-playing = 재생 중인 미디어가 없어요
+media-other-players = 다른 플레이어
+media-playing = 재생 중
+media-paused = 일시 정지
+
+## 독
+
+dock-pin = 독에 고정
+dock-unpin = 고정 해제
+dock-close-all = 모든 창 닫기
+
+## 홈
+
+home-search = 앱 검색
+home-no-apps = 찾는 앱이 없습니다
+
+## 빈 칸
+
+empty-workspace = 워크스페이스 { $n }
+empty-swipe-for-home = 위로 밀어 홈 열기
+empty-click-for-home = 눌러서 홈 열기
+
+## 개요
+
+overview-settings = 설정
+
+## 전원
+
+power-battery = 배터리
+power-battery-left = 배터리 { $level }% 남음
+power-charge = 충전기를 연결해 주세요
+power-charge-now = 곧 꺼집니다. 지금 충전기를 연결해 주세요
+
+## 스크린샷
+
+screenshot-app = 스크린샷
+screenshot-saved = 스크린샷을 저장했어요
+screenshot-failed = 스크린샷을 저장하지 못했어요
+
+## 로그인 화면
+
+greeter-password = 비밀번호
+greeter-session = 세션: { $session } ▾
+greeter-log-in = 로그인
+greeter-checking = 확인 중…
+greeter-wrong-password = 비밀번호가 맞지 않습니다
+greeter-no-greetd = greetd에 연결하지 못했습니다
+greeter-error = greetd 오류: { $error }
+
+## 설정 파일
+
+launch-config-hint = subline config schema 으로 모든 설정을 볼 수 있다.

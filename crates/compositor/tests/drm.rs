@@ -239,7 +239,8 @@ impl Drm {
         let path = wait_long("the shell's screenshot", Duration::from_secs(10), || {
             let path = fs::read_dir(&dir).ok()?.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|e| e == "png"))?;
             // Written whole once the notification about it is posted.
-            self.state().notification_list.iter().any(|n| n.summary.contains("스크린샷")).then_some(path)
+            let name = path.file_name()?.to_string_lossy().into_owned();
+            self.state().notification_list.iter().any(|n| n.body == name).then_some(path)
         });
         Shot::read(&path)
     }

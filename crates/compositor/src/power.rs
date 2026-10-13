@@ -13,6 +13,7 @@ use smithay::{
     },
 };
 
+use subline_i18n::tr;
 use subline_sysinfo::Charge;
 
 use crate::{providers::Consumer, state::Subline};
@@ -56,9 +57,9 @@ impl Subline {
         let due = BATTERY_WARNINGS.into_iter().filter(|w| level <= *w).min();
         if let Some(w) = due.filter(|w| self.power.warned.is_none_or(|warned| *w < warned)) {
             self.power.warned = Some(w);
-            let summary = format!("배터리 {level}% 남음");
-            let body = if w <= 5 { "곧 꺼집니다. 지금 충전기를 연결해 주세요" } else { "충전기를 연결해 주세요" };
-            self.notes_post("배터리", &summary, body, Some("battery-caution-symbolic".into()));
+            let summary = tr!("power-battery-left", level = level);
+            let body = if w <= 5 { tr!("power-charge-now") } else { tr!("power-charge") };
+            self.notes_post(&tr!("power-battery"), &summary, &body, Some("battery-caution-symbolic".into()));
         }
     }
 

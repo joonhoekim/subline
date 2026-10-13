@@ -4,6 +4,7 @@ use smithay::{
     backend::renderer::{ImportAll, ImportMem, Renderer},
     utils::{Logical, Point, Rectangle, Size},
 };
+use subline_i18n::tr;
 
 use crate::theme::{ACCENT, DIM_COOL, FONT, FONT_BODY, FONT_LABEL, RADIUS, WHITE};
 use super::Notes;
@@ -83,9 +84,9 @@ impl Stack {
 
 pub(super) fn ago(since: Instant, now: Instant) -> String {
     match now.saturating_duration_since(since).as_secs() / 60 {
-        0 => "지금".to_owned(),
-        m @ 1..60 => format!("{m}분 전"),
-        m => format!("{}시간 전", m / 60),
+        0 => tr!("notify-now"),
+        m @ 1..60 => tr!("notify-minutes-ago", m = m),
+        m => tr!("notify-hours-ago", h = m / 60),
     }
 }
 
@@ -132,7 +133,7 @@ where
     let Draw { renderer, paint, icons, scale } = draw;
     let (renderer, scale) = (&mut **renderer, *scale);
     let note = &notes.list[index];
-    let app = if note.app.is_empty() { "알림".to_owned() } else { note.app.clone() };
+    let app = if note.app.is_empty() { tr!("notify-unknown-app") } else { note.app.clone() };
     let header = format!("{app} · {}", ago(note.arrived, now));
     let (summary, body, icon_name, desktop) = (note.summary.clone(), note.body.clone(), note.icon.clone(), note.desktop.clone());
     let mut elements = Vec::new();
@@ -303,18 +304,18 @@ impl crate::panel::Panel {
         let mut elements = Vec::new();
         let scale = draw.scale;
         if kit.notes.list.is_empty() {
-            elements.extend(crate::draw::centered(draw.paint, &mut *draw.renderer, "알림 없음", FONT, DIM_COOL, panel, scale, 1.0));
+            elements.extend(crate::draw::centered(draw.paint, &mut *draw.renderer, &tr!("notify-none"), FONT, DIM_COOL, panel, scale, 1.0));
             return elements;
         }
         let view = cx.viewport;
         let scroll = self.notes.scroll.value(cx.frame);
         let layout = self.notes_layout(cx, kit, draw.paint, panel.loc, panel.size.h, scroll);
-        let title = draw.paint.label("알림", FONT, WHITE, scale);
+        let title = draw.paint.label(&tr!("notify-title"), FONT, WHITE, scale);
         let mid = |h: i32| (LIST_HEADER - h) / 2;
         let at = panel.loc + Point::from((LIST_PAD + 4, LIST_PAD + mid(title.size.h)));
         elements.extend(title.shell(&mut *draw.renderer, at, scale, 1.0));
         let clear = clear_rect(panel);
-        let l = draw.paint.label("모두 지우기", FONT, DIM_COOL, scale);
+        let l = draw.paint.label(&tr!("notify-clear-all"), FONT, DIM_COOL, scale);
         let at = Point::from((clear.loc.x + clear.size.w - l.size.w - 4, clear.loc.y + mid(l.size.h)));
         elements.extend(l.shell(&mut *draw.renderer, at, scale, 1.0));
         let list = layout.list;
@@ -336,10 +337,10 @@ impl crate::panel::Panel {
             }
             let alpha = open as f32;
             let app = &kit.notes.list[index].app;
-            let name = if app.is_empty() { "알림".to_owned() } else { app.clone() };
+            let name = if app.is_empty() { tr!("notify-unknown-app") } else { app.clone() };
             let mut parts = Vec::new();
-            for (text, right) in [(name.as_str(), false), ("접기", true)] {
-                let l = draw.paint.label(text, FONT_LABEL, DIM_COOL, scale);
+            for (text, right) in [(name, false), (tr!("notify-fold"), true)] {
+                let l = draw.paint.label(&text, FONT_LABEL, DIM_COOL, scale);
                 let x = if right { rect.loc.x + rect.size.w - 4 - l.size.w } else { rect.loc.x + 4 };
                 let at = Point::from((x, rect.loc.y + (GROUP_HEADER - l.size.h) / 2 - (GROUP_HEADER - rect.size.h)));
                 parts.extend(l.shell(&mut *draw.renderer, at, scale, alpha));
@@ -415,8 +416,14 @@ mod tests {
     fn age_in_words() {
         let now = Instant::now();
         let t = |s| now - Duration::from_secs(s);
-        assert_eq!(ago(now, now), "지금");
-        assert_eq!(ago(t(150), now), "2분 전");
-        assert_eq!(ago(t(7300), now), "2시간 전");
+        subline_i18n::with_lang(subline_i18n::Lang::Ko, || {
+            assert_eq!(ago(now, now), "지금");
+            assert_eq!(ago(t(150), now), "2분 전");
+            assert_eq!(ago(t(7300), now), "2시간 전");
+        });
+        subline_i18n::with_lang(subline_i18n::Lang::En, || {
+            assert_eq!(ago(t(70), now), "1 min ago");
+            assert_eq!(ago(t(7300), now), "2 h ago");
+        });
     }
 }
