@@ -433,3 +433,24 @@ fn four_fingers_open_the_overview_with_no_windows() {
     swipe(&compositor, four_fingers(1_000_000, (0.5, 0.3), (0.5, 0.6), 160, 0));
     assert_eq!(compositor.state().view, View::Home, "and leaving it comes back home");
 }
+
+#[test]
+fn a_close_button_held_fills_only_on_its_own_display() {
+    let compositor = Compositor::start_dynamic("1520x952,1520x952", 0);
+    let _windows = three_columns(&compositor);
+    enter_overview(&compositor);
+    compositor.send(subline_ipc::Request::Grid(2));
+    let _other = TestWindow::open(&compositor.wayland, "test.d", 0xff808080);
+    wait_for("d", || (compositor.focused_app()? == "test.d").then_some(()));
+    compositor.wait_still();
+    let before = compositor.screenshot_of(Some("headless-2"));
+
+    // The touchscreen is the first display's: its first row's close button, as above.
+    let button = (30.0 / 1520.0, 442.0 / 952.0);
+    compositor.replay_events(&[(0, 0, "down", button)]);
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    let held = compositor.screenshot_of(Some("headless-2"));
+    compositor.replay_events(&[(400_000, 0, "up", (0.5, 0.05))]);
+    let differ = (0..952).step_by(2).flat_map(|y| (0..400).step_by(2).map(move |x| (x, y))).filter(|&p| before.pixel(p) != held.pixel(p)).count();
+    assert_eq!(differ, 0, "the other display's list stays as it was");
+}

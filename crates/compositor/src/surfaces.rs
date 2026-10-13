@@ -464,7 +464,7 @@ impl Subline {
         SURFACES.iter().any(|s| match s.id {
             Panel => desk.shell.panel.is_moving(),
             Cover => desk.empty.animating(),
-            Overview => desk.overview.animating(self.overview_held().progress),
+            Overview => desk.overview.animating(self.overview_held(i).progress),
             Dock => desk.dock.animating(),
             Windows => desk.highlight.animating(),
             Tiles => desk.tiles.animating(),
