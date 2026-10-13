@@ -11,12 +11,17 @@ use smithay::{
     utils::{Logical, Point, Rectangle, Size},
 };
 
-use super::PageInput;
+use super::{PageInput, PageKit};
 use crate::icons::Icon;
 use crate::picture::{Pixels, shrink};
 use crate::providers::{MediaCommand, Player};
 use crate::theme::{ACCENT, DIM_COOL, FONT, FONT_SMALL, MUTED, RADIUS, RAISED, TRACK, WHITE};
-use crate::{render::ShellElement, state::Subline, text::Block};
+use crate::{
+    render::ShellElement,
+    state::Subline,
+    surfaces::{Cx, Draw, Fx},
+    text::{Block, Paint},
+};
 
 const PAD: i32 = 16;
 pub(super) const ART: i32 = 96;
@@ -124,37 +129,37 @@ pub struct MediaView {
     wake: Option<Instant>,
 }
 
-impl Subline {
-    fn media_others(&self) -> Vec<Player> {
-        let Some(active) = self.providers.active_player() else { return Vec::new() };
-        self.providers.media.others(active).cloned().collect()
+fn media_others(providers: &crate::providers::Providers) -> Vec<Player> {
+    let Some(active) = providers.active_player() else { return Vec::new() };
+    providers.media.others(active).cloned().collect()
+}
+
+pub(super) fn size(cx: &Cx, kit: &PageKit) -> Size<i32, Logical> {
+    let width = crate::notify::notes_width(cx.viewport);
+    if kit.providers.active_player().is_none() {
+        return (width, EMPTY_H).into();
+    }
+    layout(Point::from((0, 0)), width, media_others(kit.providers).len()).size
+}
+
+impl super::Panel {
+    fn media_layout(&mut self, cx: &Cx, kit: &mut PageKit, paint: &mut Paint) -> Option<Layout> {
+        kit.providers.active_player()?;
+        let rect = self.page_rect(super::PageId::Media, cx, kit, paint)?;
+        Some(layout(rect.loc, rect.size.w, media_others(kit.providers).len()))
     }
 
-    pub(super) fn media_size(&mut self) -> Size<i32, Logical> {
-        let width = self.notes_width();
-        if self.providers.active_player().is_none() {
-            return (width, EMPTY_H).into();
-        }
-        layout(Point::from((0, 0)), width, self.media_others().len()).size
-    }
-
-    fn media_layout(&mut self) -> Option<Layout> {
-        self.providers.active_player()?;
-        let rect = self.page_rect(super::PageId::Media)?;
-        Some(layout(rect.loc, rect.size.w, self.media_others().len()))
-    }
-
-    fn media_hit(&mut self, pos: Point<f64, Logical>) -> Option<Hit> {
-        self.media_layout()?.hits.iter().find(|(r, _)| r.to_f64().contains(pos)).map(|(_, h)| *h)
+    fn media_hit(&mut self, cx: &Cx, kit: &mut PageKit, paint: &mut Paint, pos: Point<f64, Logical>) -> Option<Hit> {
+        self.media_layout(cx, kit, paint)?.hits.iter().find(|(r, _)| r.to_f64().contains(pos)).map(|(_, h)| *h)
     }
 
     /// Where the track is [µs]: held, asked for, or as the player goes.
     fn media_position(&self, player: &Player, now: Instant) -> i64 {
         let length = player.length.unwrap_or(0);
-        if let Some(f) = self.desk().shell.panel.media.seek {
+        if let Some(f) = self.media.seek {
             return (f * length as f64) as i64;
         }
-        match self.desk().shell.panel.media.sent {
+        match self.media.sent {
             Some((at, when)) if now.saturating_duration_since(when) < SENT_FOR => {
                 let gone = if player.playing() { now.saturating_duration_since(when).as_micros() as i64 } else { 0 };
                 (at + gone).min(length.max(at))
@@ -165,122 +170,125 @@ impl Subline {
 
     /// True while it keeps the finger: the position bar holds it from the first touch; a tap
     /// acts on lifting.
-    pub(super) fn media_input(&mut self, input: PageInput) -> bool {
+    pub(super) fn media_input(&mut self, cx: &mut Cx, kit: &mut PageKit, paint: &mut Paint, input: PageInput) -> bool {
         match input {
             PageInput::Down { pos, .. } => {
-                let hit = self.media_hit(pos);
-                self.desk_mut().shell.panel.media.touch = Some(MediaTouch { hit, start: pos, moved: false });
+                let hit = self.media_hit(cx, kit, paint, pos);
+                self.media.touch = Some(MediaTouch { hit, start: pos, moved: false });
                 if hit == Some(Hit::Seek) {
-                    self.media_seek(pos.x);
+                    self.media_seek(cx, kit, paint, pos.x);
                 }
                 true
             }
             PageInput::Motion { pos, .. } => {
-                let threshold = self.mm(self.recognizer.config.move_threshold_mm);
-                let Some(touch) = &mut self.desk_mut().shell.panel.media.touch else { return false };
+                let threshold = cx.mm(cx.config.move_threshold_mm);
+                let Some(touch) = &mut self.media.touch else { return false };
                 let d = pos - touch.start;
                 touch.moved |= d.x.hypot(d.y) > threshold;
-                if self.desk().shell.panel.media.seek.is_some() {
-                    self.media_seek(pos.x);
+                if self.media.seek.is_some() {
+                    self.media_seek(cx, kit, paint, pos.x);
                     return true;
                 }
                 false
             }
             PageInput::Up { panel_moved, .. } => {
-                let Some(touch) = self.desk_mut().shell.panel.media.touch.take() else { return false };
-                if let Some(f) = self.desk_mut().shell.panel.media.seek.take() {
-                    let length = self.providers.active_player().and_then(|p| p.length).unwrap_or(0);
+                let Some(touch) = self.media.touch.take() else { return false };
+                if let Some(f) = self.media.seek.take() {
+                    let length = kit.providers.active_player().and_then(|p| p.length).unwrap_or(0);
                     if length > 0 {
                         let position = (f * length as f64) as i64;
-                        self.desk_mut().shell.panel.media.sent = Some((position, Instant::now()));
-                        self.providers.media_command(MediaCommand::SetPosition(position));
+                        self.media.sent = Some((position, Instant::now()));
+                        kit.providers.media_command(MediaCommand::SetPosition(position));
                     }
-                    self.request_redraw();
+                    cx.redraw();
                     return true;
                 }
                 if panel_moved || touch.moved {
                     return false;
                 }
                 match touch.hit {
-                    Some(Hit::Art) => self.providers.media_command(MediaCommand::Raise),
-                    Some(Hit::Previous) => self.providers.media_command(MediaCommand::Previous),
-                    Some(Hit::PlayPause) => self.providers.media_command(MediaCommand::PlayPause),
-                    Some(Hit::Next) => self.providers.media_command(MediaCommand::Next),
+                    Some(Hit::Art) => kit.providers.media_command(MediaCommand::Raise),
+                    Some(Hit::Previous) => kit.providers.media_command(MediaCommand::Previous),
+                    Some(Hit::PlayPause) => kit.providers.media_command(MediaCommand::PlayPause),
+                    Some(Hit::Next) => kit.providers.media_command(MediaCommand::Next),
                     Some(Hit::Player(i)) => {
-                        if let Some(p) = self.media_others().get(i) {
-                            self.providers.choose_player(&p.player);
+                        if let Some(p) = media_others(kit.providers).get(i) {
+                            kit.providers.choose_player(&p.player);
                         }
                     }
                     Some(Hit::Seek) | None => return false,
                 }
-                self.request_redraw();
+                cx.redraw();
                 true
             }
             PageInput::Cancel => {
-                self.desk_mut().shell.panel.media.touch = None;
-                self.desk_mut().shell.panel.media.seek = None;
+                self.media.touch = None;
+                self.media.seek = None;
                 true
             }
             PageInput::Scroll { .. } | PageInput::Key { .. } => false,
         }
     }
 
-    fn media_seek(&mut self, x: f64) {
-        let Some(layout) = self.media_layout() else { return };
-        self.desk_mut().shell.panel.media.seek = Some(seek_fraction(layout.track, x));
-        self.request_redraw();
+    fn media_seek(&mut self, cx: &mut Cx, kit: &mut PageKit, paint: &mut Paint, x: f64) {
+        let Some(layout) = self.media_layout(cx, kit, paint) else { return };
+        self.media.seek = Some(seek_fraction(layout.track, x));
+        cx.redraw();
     }
 
     /// A tab out of sight lets go of its finger; a position asked for is forgotten in time.
-    pub(super) fn media_tick(&mut self, now: Instant) {
-        for panel in self.panels_mut() {
-            if !panel.showing(super::PageId::Media) {
-                panel.media.touch = None;
-                panel.media.seek = None;
-            }
-            if panel.media.sent.is_some_and(|(_, when)| now.saturating_duration_since(when) >= SENT_FOR) {
-                panel.media.sent = None;
-            }
+    pub fn media_tick(&mut self, now: Instant) {
+        if !self.showing(super::PageId::Media) {
+            self.media.touch = None;
+            self.media.seek = None;
+        }
+        if self.media.sent.is_some_and(|(_, when)| now.saturating_duration_since(when) >= SENT_FOR) {
+            self.media.sent = None;
         }
     }
 
-    pub(super) fn media_elements<R>(&mut self, renderer: &mut R, scale: f64, rect: Rectangle<i32, Logical>) -> Vec<ShellElement<R>>
+    pub(super) fn media_elements<R>(&mut self, cx: &mut Cx, kit: &mut PageKit, draw: &mut Draw<R>, rect: Rectangle<i32, Logical>) -> Vec<ShellElement<R>>
     where
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
         let mut elements = Vec::new();
-        let Some(player) = self.providers.active_player().cloned() else {
-            let l = self.paint.label("재생 중인 미디어가 없어요", FONT, DIM_COOL, scale);
+        let Some(player) = kit.providers.active_player().cloned() else {
+            let (paint, renderer, scale) = (&mut *draw.paint, &mut *draw.renderer, draw.scale);
+            let l = paint.label("재생 중인 미디어가 없어요", FONT, DIM_COOL, scale);
             let at = rect.loc + Point::from(((rect.size.w - l.size.w) / 2, (EMPTY_H - l.size.h) / 2));
             elements.extend(l.shell(renderer, at, scale, 1.0));
             return elements;
         };
-        let others = self.media_others();
+        let others = media_others(kit.providers);
         let layout = layout(rect.loc, rect.size.w, others.len());
-        let now = self.frame;
+        let now = cx.frame;
         let mut shapes: Vec<(Rectangle<i32, Logical>, i32, [u8; 4])> = Vec::new();
 
         let words = layout.words;
         let title = if player.title.is_empty() { player.name() } else { player.title.clone() };
         let mut y = words.loc.y;
         let block = |lines, bold| Block { width: words.size.w, lines, bold };
-        for (text, size, color, b) in [(title.as_str(), TITLE_FONT, WHITE, block(2, true)), (player.artist.as_str(), FONT, WHITE, block(1, false)), (player.album.as_str(), FONT_SMALL, MUTED, block(1, false))] {
-            if text.is_empty() {
-                continue;
+        {
+            let (paint, renderer, scale) = (&mut *draw.paint, &mut *draw.renderer, draw.scale);
+            for (text, size, color, b) in [(title.as_str(), TITLE_FONT, WHITE, block(2, true)), (player.artist.as_str(), FONT, WHITE, block(1, false)), (player.album.as_str(), FONT_SMALL, MUTED, block(1, false))] {
+                if text.is_empty() {
+                    continue;
+                }
+                let h = paint.measure(text, size, b).h;
+                let label = paint.block(text, size, color, scale, b);
+                elements.extend(label.shell(renderer, Point::from((words.loc.x, y)), scale, 1.0));
+                y += h + 4;
             }
-            let h = self.paint.measure(text, size, b).h;
-            let label = self.paint.block(text, size, color, scale, b);
-            elements.extend(label.shell(renderer, Point::from((words.loc.x, y)), scale, 1.0));
-            y += h + 4;
+            let name = paint.label(&player.name(), FONT_SMALL, DIM_COOL, scale);
+            let at = Point::from((words.loc.x, words.loc.y + words.size.h - name.size.h));
+            if at.y >= y {
+                elements.extend(name.shell(renderer, at, scale, 1.0));
+            }
         }
-        let name = self.paint.label(&player.name(), FONT_SMALL, DIM_COOL, scale);
-        let at = Point::from((words.loc.x, words.loc.y + words.size.h - name.size.h));
-        if at.y >= y {
-            elements.extend(name.shell(renderer, at, scale, 1.0));
-        }
-        elements.extend(self.media_art_elements(renderer, scale, &player, layout.art));
+        elements.extend(self.media_art_elements(draw, &player, layout.art));
 
+        let (paint, icons, renderer, scale) = (&mut *draw.paint, &mut *draw.icons, &mut *draw.renderer, draw.scale);
         let length = player.length.filter(|l| *l > 0);
         let position = self.media_position(&player, now);
         let fraction = length.map_or(0.0, |l| position as f64 / l as f64).clamp(0.0, 1.0);
@@ -294,12 +302,12 @@ impl Subline {
         shapes.push((track, TRACK_H / 2, TRACK));
         let times = [(clock(position), false), (length.map_or_else(|| "--:--".to_owned(), clock), true)];
         for (text, right) in times {
-            let l = self.paint.label(&text, FONT_SMALL, MUTED, scale);
+            let l = paint.label(&text, FONT_SMALL, MUTED, scale);
             let x = if right { track.loc.x + track.size.w - l.size.w } else { track.loc.x };
             elements.extend(l.shell(renderer, Point::from((x, layout.times - l.size.h / 2)), scale, 1.0));
         }
 
-        let mut icons: Vec<(&str, Rectangle<i32, Logical>)> = Vec::new();
+        let mut marks: Vec<(&str, Rectangle<i32, Logical>)> = Vec::new();
         let center = |r: &Rectangle<i32, Logical>, side: i32| Rectangle::new((r.loc.x + (r.size.w - side) / 2, r.loc.y + (r.size.h - side) / 2).into(), (side, side).into());
         for (r, hit) in &layout.hits {
             let (icon, color) = match hit {
@@ -309,24 +317,24 @@ impl Subline {
                 Hit::PlayPause => ("media-playback-start-symbolic", ACCENT),
                 _ => continue,
             };
-            icons.push((icon, center(r, ICON)));
+            marks.push((icon, center(r, ICON)));
             shapes.push((*r, r.size.w / 2, color));
         }
         let px = (ICON as f64 * scale).round() as u32;
-        for (name, r) in icons {
-            if let Some(icon) = self.icons.named(name, px).ready() {
+        for (name, r) in marks {
+            if let Some(icon) = icons.named(name, px).ready() {
                 elements.extend(icon.shell(renderer, r, scale, 1.0));
             }
         }
 
         if let Some(mid) = layout.others {
-            let l = self.paint.label("다른 플레이어", FONT_SMALL, MUTED, scale);
+            let l = paint.label("다른 플레이어", FONT_SMALL, MUTED, scale);
             elements.extend(l.shell(renderer, Point::from((track.loc.x, mid - l.size.h / 2)), scale, 1.0));
             for (r, hit) in &layout.hits {
                 let Hit::Player(i) = *hit else { continue };
                 let Some(p) = others.get(i) else { continue };
                 let icon = Rectangle::new((r.loc.x + 8, r.loc.y + (r.size.h - ROW_ICON) / 2).into(), (ROW_ICON, ROW_ICON).into());
-                elements.extend(self.app_mark_elements(renderer, scale, p, icon));
+                elements.extend(app_mark_elements(&mut Draw { renderer: &mut *renderer, paint: &mut *paint, icons: &mut *icons, scale }, p, icon));
                 let text_x = icon.loc.x + ROW_ICON + 12;
                 let text_w = r.loc.x + r.size.w - 8 - text_x;
                 let one = Block { width: text_w, lines: 1, bold: false };
@@ -334,7 +342,7 @@ impl Subline {
                 let detail = if p.title.is_empty() { state.to_owned() } else { format!("{} · {state}", p.title) };
                 let lines = [(p.name(), FONT, WHITE, r.loc.y + r.size.h / 2 - 10), (detail, FONT_SMALL, MUTED, r.loc.y + r.size.h / 2 + 10)];
                 for (text, size, color, mid) in lines {
-                    let l = self.paint.block(&text, size, color, scale, one);
+                    let l = paint.block(&text, size, color, scale, one);
                     let at = Point::from((text_x, mid - l.size.h / 2));
                     elements.extend(l.shell(renderer, at, scale, 1.0));
                 }
@@ -343,28 +351,29 @@ impl Subline {
         }
 
         for (r, radius, color) in shapes {
-            elements.extend(self.paint.rounded(r.size, radius, color, scale).shell(renderer, r.loc, scale, 1.0));
+            elements.extend(paint.rounded(r.size, radius, color, scale).shell(renderer, r.loc, scale, 1.0));
         }
         if player.playing() {
             let into = position.rem_euclid(1_000_000) as u64;
             let next = now + Duration::from_micros(1_000_000 - into);
-            if self.desk().shell.panel.media.wake.is_none_or(|w| w <= now) {
-                self.desk_mut().shell.panel.media.wake = Some(next);
-                self.wake_at(next);
+            if self.media.wake.is_none_or(|w| w <= now) {
+                self.media.wake = Some(next);
+                cx.fx.push(Fx::WakeAt(next));
             }
         }
         elements
     }
 
     /// The album art, else the player's icon, else its initial on its colour.
-    fn media_art_elements<R>(&mut self, renderer: &mut R, scale: f64, player: &Player, rect: Rectangle<i32, Logical>) -> Vec<ShellElement<R>>
+    fn media_art_elements<R>(&mut self, draw: &mut Draw<R>, player: &Player, rect: Rectangle<i32, Logical>) -> Vec<ShellElement<R>>
     where
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
-        let Some(art) = &player.art else { return self.app_mark_elements(renderer, scale, player, rect) };
+        let Some(art) = &player.art else { return app_mark_elements(draw, player, rect) };
+        let scale = draw.scale;
         let px = (rect.size.w as f64 * scale).round() as u32;
-        let view = &mut self.desk_mut().shell.panel.media;
+        let view = &mut self.media;
         if view.art.as_ref().is_none_or(|(kept, at, _)| !Arc::ptr_eq(kept, art) || *at != px) {
             let (pixels, w, h) = &**art;
             let (bgra, w, h) = shrink(pixels, *w, *h, px);
@@ -375,20 +384,30 @@ impl Subline {
         let k = rect.size.w as f64 / w.max(h) as f64;
         let size = Size::from(((w as f64 * k).round() as i32, (h as f64 * k).round() as i32));
         let at = rect.loc + Point::from(((rect.size.w - size.w) / 2, (rect.size.h - size.h) / 2));
-        icon.shell(renderer, Rectangle::new(at, size), scale, 1.0).into_iter().collect()
+        icon.shell(&mut *draw.renderer, Rectangle::new(at, size), scale, 1.0).into_iter().collect()
     }
+}
 
-    fn app_mark_elements<R>(&mut self, renderer: &mut R, scale: f64, player: &Player, rect: Rectangle<i32, Logical>) -> Vec<ShellElement<R>>
-    where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
-    {
-        let px = (rect.size.w as f64 * scale).round() as u32;
-        let (app, name) = (player.app_id(), player.name());
-        let icon = self.icons.get(&app, px).ready();
-        let font = (rect.size.h as f32 * 0.45).max(FONT_SMALL);
-        let initial = crate::draw::Initial { name: &name, font, tile: Some((crate::draw::app_tile_color(Some(&name)), rect.size.w / 5)) };
-        crate::draw::app_mark(&mut self.paint, renderer, icon, Some(initial), rect, scale, 1.0)
+fn app_mark_elements<R>(draw: &mut Draw<R>, player: &Player, rect: Rectangle<i32, Logical>) -> Vec<ShellElement<R>>
+where
+    R: Renderer + ImportAll + ImportMem,
+    R::TextureId: Clone + Send + 'static,
+{
+    let scale = draw.scale;
+    let px = (rect.size.w as f64 * scale).round() as u32;
+    let (app, name) = (player.app_id(), player.name());
+    let icon = draw.icons.get(&app, px).ready();
+    let font = (rect.size.h as f32 * 0.45).max(FONT_SMALL);
+    let initial = crate::draw::Initial { name: &name, font, tile: Some((crate::draw::app_tile_color(Some(&name)), rect.size.w / 5)) };
+    crate::draw::app_mark(&mut *draw.paint, &mut *draw.renderer, icon, Some(initial), rect, scale, 1.0)
+}
+
+/// Each display's media tab, for the shell's tick.
+impl Subline {
+    pub(super) fn media_tick(&mut self, now: Instant) {
+        for panel in self.panels_mut() {
+            panel.media_tick(now);
+        }
     }
 }
 

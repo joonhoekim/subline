@@ -4,7 +4,15 @@ use smithay::{
 };
 
 use crate::theme::{ACCENT, FIELD_BG, FONT, FONT_SMALL, MUTED, RAISED, TRACK, WHITE};
-use crate::{render::ShellElement, state::Subline, text::Block};
+use std::time::Instant;
+
+use crate::{
+    panel::PageKit,
+    providers::Providers,
+    render::ShellElement,
+    surfaces::{Cx, Draw},
+    text::Block,
+};
 use super::*;
 
 pub(super) const W: i32 = 380;
@@ -43,8 +51,8 @@ pub(super) struct Layout {
     pub(super) sub: Option<(Rectangle<i32, Logical>, f64)>,
 }
 
-impl Subline {
-    pub(super) fn cc_layout(&self, loc: Point<i32, Logical>, width: i32) -> Layout {
+impl crate::panel::Panel {
+    pub(super) fn cc_layout(&self, providers: &Providers, frame: Instant, loc: Point<i32, Logical>, width: i32) -> Layout {
         let (x, inner) = (loc.x + PAD, width - 2 * PAD);
         let mut hits = Vec::new();
         let mut y = loc.y + PAD;
@@ -57,7 +65,7 @@ impl Subline {
         let mut sliders = Vec::new();
         let mut media = None;
         let mut sub = None;
-        if self.desk().shell.panel.cc.power_menu {
+        if self.cc.power_menu {
             for hit in [Hit::Logout, Hit::Reboot, Hit::PowerOff, Hit::Cancel] {
                 hits.push((Rectangle::new((x, y).into(), (inner, POWER_H).into()), hit));
                 y += POWER_H + GAP;
@@ -75,7 +83,7 @@ impl Subline {
                     y += PILL_H + GAP;
                 }
                 if i == KEYBOARD | 1 {
-                    let open = self.desk().shell.panel.cc.expand.value(self.frame).max(0.0);
+                    let open = self.cc.expand.value(frame).max(0.0);
                     let card = Rectangle::new((x, y).into(), (inner, (open * SUB_H as f64).round() as i32).into());
                     if card.size.h > 0 {
                         hits.push((card, Hit::Follow));
@@ -91,7 +99,7 @@ impl Subline {
                 hits.push((row, Hit::Slider(i)));
                 y += SLIDER_H;
             }
-            if self.providers.active_player().is_some() {
+            if providers.active_player().is_some() {
                 y += GAP;
                 let card = Rectangle::new((x, y).into(), (inner, MEDIA_H).into());
                 let mut bx = x + inner - GAP - MEDIA_BUTTON;
@@ -106,29 +114,31 @@ impl Subline {
         Layout { size: (width, y - loc.y + PAD - GAP).into(), header, hits, sliders, media, sub }
     }
 
-    pub(super) fn cc_width(&self) -> i32 {
-        self.viewport().map_or(W, |v| W.min(v.size.w - 2 * MARGIN))
+    pub(crate) fn cc_size(&self, cx: &Cx, kit: &PageKit) -> Size<i32, Logical> {
+        let width = W.min(cx.viewport.size.w - 2 * MARGIN);
+        self.cc_layout(kit.providers, cx.frame, Point::from((0, 0)), width).size
     }
 
-    pub fn cc_size(&self) -> Size<i32, Logical> {
-        self.cc_layout(Point::from((0, 0)), self.cc_width()).size
-    }
-
-    pub fn cc_elements<R>(&mut self, renderer: &mut R, scale: f64, panel: Rectangle<i32, Logical>) -> Vec<ShellElement<R>>
+    pub(crate) fn cc_elements<R>(&mut self, cx: &Cx, kit: &mut PageKit, draw: &mut Draw<R>, panel: Rectangle<i32, Logical>) -> Vec<ShellElement<R>>
     where
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
-        let layout = self.cc_layout(panel.loc, panel.size.w);
+        let frame = cx.frame;
+        let providers = &*kit.providers;
+        let facts = kit.cc.clone().unwrap_or_default();
+        let layout = self.cc_layout(providers, frame, panel.loc, panel.size.w);
+        let Draw { renderer, paint, icons, scale } = draw;
+        let (renderer, paint, icons, scale) = (&mut **renderer, &mut **paint, &mut **icons, *scale);
         // Front to back: text and icons, then knobs and fills, then pills and tracks.
         let mut texts: Vec<(String, f32, Point<i32, Logical>, [u8; 4], bool)> = Vec::new();
-        let mut icons: Vec<(&'static str, Rectangle<i32, Logical>)> = Vec::new();
+        let mut marks: Vec<(&'static str, Rectangle<i32, Logical>)> = Vec::new();
         let mut shapes: Vec<(Rectangle<i32, Logical>, i32, [u8; 4])> = Vec::new();
         let mut fills: Vec<(Rectangle<i32, Logical>, [u8; 4], f64)> = Vec::new();
-        let hold = self.desk().shell.panel.cc.hold.map(|(hit, press)| (hit, press.fraction(self.frame)));
-        texts.push((self.cc_battery_text(), FONT, layout.header, WHITE, true));
-        let toggles = self.cc_toggles();
-        let media = self.providers.active_player().cloned();
+        let hold = self.cc.hold.map(|(hit, press)| (hit, press.fraction(frame)));
+        texts.push((facts.battery.clone(), FONT, layout.header, WHITE, true));
+        let toggles = facts.toggles.clone();
+        let media = providers.active_player().cloned();
         let center = |r: &Rectangle<i32, Logical>, side: i32| Rectangle::new((r.loc.x + (r.size.w - side) / 2, r.loc.y + (r.size.h - side) / 2).into(), (side, side).into());
         for (rect, hit) in &layout.hits {
             match *hit {
@@ -138,14 +148,14 @@ impl Subline {
                         Hit::Settings => "preferences-system-symbolic",
                         _ => "system-shutdown-symbolic",
                     };
-                    icons.push((icon, center(rect, BUTTON_ICON)));
-                    let on = *hit == Hit::Power && self.desk().shell.panel.cc.power_menu;
+                    marks.push((icon, center(rect, BUTTON_ICON)));
+                    let on = *hit == Hit::Power && self.cc.power_menu;
                     shapes.push((*rect, BUTTON / 2, if on { ACCENT } else { RAISED }));
                 }
                 Hit::Expand => {
-                    let open = self.desk().shell.panel.cc.expand.value(self.frame) > 0.5;
+                    let open = self.cc.expand.value(frame) > 0.5;
                     let on = toggles[KEYBOARD].0 == Some(true);
-                    icons.push((if open { "pan-down-symbolic" } else { "pan-end-symbolic" }, center(rect, BUTTON_ICON)));
+                    marks.push((if open { "pan-down-symbolic" } else { "pan-end-symbolic" }, center(rect, BUTTON_ICON)));
                     let line = Rectangle::new((rect.loc.x, rect.loc.y + 14).into(), (1, rect.size.h - 28).into());
                     shapes.push((line, 0, if on { DETAIL_ON } else { MUTED }));
                 }
@@ -171,7 +181,7 @@ impl Subline {
                         _ if media.as_ref().is_some_and(|m| m.playing()) => "media-playback-pause-symbolic",
                         _ => "media-playback-start-symbolic",
                     };
-                    icons.push((icon, center(rect, BUTTON_ICON)));
+                    marks.push((icon, center(rect, BUTTON_ICON)));
                 }
                 Hit::Logout | Hit::Reboot | Hit::PowerOff | Hit::Cancel => {
                     let (label, icon, color) = match hit {
@@ -182,12 +192,12 @@ impl Subline {
                     };
                     let mut at = rect.loc + Point::from((PAD, rect.size.h / 2));
                     if let Some(icon) = icon {
-                        icons.push((icon, Rectangle::new((at.x, at.y - BUTTON_ICON / 2).into(), (BUTTON_ICON, BUTTON_ICON).into())));
+                        marks.push((icon, Rectangle::new((at.x, at.y - BUTTON_ICON / 2).into(), (BUTTON_ICON, BUTTON_ICON).into())));
                         at.x += BUTTON_ICON + 12;
                     }
                     texts.push((label.to_owned(), FONT, at, WHITE, true));
                     if *hit != Hit::Cancel {
-                        let hint = self.paint.label("길게 누르기", FONT_SMALL, DETAIL_ON, scale).size.w;
+                        let hint = paint.label("길게 누르기", FONT_SMALL, DETAIL_ON, scale).size.w;
                         texts.push(("길게 누르기".to_owned(), FONT_SMALL, rect.loc + Point::from((rect.size.w - PAD - hint, rect.size.h / 2)), DETAIL_ON, true));
                     }
                     if let Some((_, p)) = hold.filter(|(h, _)| h == hit) {
@@ -198,12 +208,12 @@ impl Subline {
                 Hit::Slider(_) => {}
             }
         }
-        let held = self.desk().shell.panel.cc.slider;
-        let values = [self.providers.brightness().unwrap_or(0.5), self.providers.audio.volume.unwrap_or(0.0)];
+        let held = self.cc.slider;
+        let values = [providers.brightness().unwrap_or(0.5), providers.audio.volume.unwrap_or(0.0)];
         for (i, ((at, track), name)) in layout.sliders.iter().zip(SLIDERS).enumerate() {
             let value = held.filter(|h| h.0 == i).map_or(values[i], |h| h.1);
-            let available = i == 0 || self.providers.audio.volume.is_some();
-            let name = if i == 1 && self.providers.audio.muted { "음소거" } else { name };
+            let available = i == 0 || providers.audio.volume.is_some();
+            let name = if i == 1 && providers.audio.muted { "음소거" } else { name };
             texts.push((name.to_owned(), FONT, *at, MUTED, true));
             let fill_w = ((track.size.w as f64 * value).round() as i32).max(track.size.h);
             if available {
@@ -219,69 +229,68 @@ impl Subline {
 
         let mut elements = Vec::new();
         if let Some((card, open)) = layout.sub {
-            elements.extend(self.cc_sub_elements(renderer, scale, card, open));
+            elements.extend(sub_elements(paint, renderer, scale, facts.follow, card, open));
         }
         if let (Some(card), Some(m)) = (layout.media, &media) {
             let text_w = card.size.w - 2 * PAD - 3 * (MEDIA_BUTTON + 4);
             let one = Block { width: text_w, lines: 1, bold: false };
             let title = if m.title.is_empty() { m.name() } else { m.title.clone() };
-            let label = self.paint.block(&title, FONT, WHITE, scale, one);
+            let label = paint.block(&title, FONT, WHITE, scale, one);
             elements.extend(label.shell(renderer, card.loc + Point::from((PAD, card.size.h / 2 - 20)), scale, 1.0));
             if !m.artist.is_empty() {
-                let label = self.paint.block(&m.artist, FONT_SMALL, MUTED, scale, one);
+                let label = paint.block(&m.artist, FONT_SMALL, MUTED, scale, one);
                 elements.extend(label.shell(renderer, card.loc + Point::from((PAD, card.size.h / 2 + 2)), scale, 1.0));
             }
         }
         for (text, size, at, color, center_y) in &texts {
-            let label = self.paint.label(text, *size, *color, scale);
+            let label = paint.label(text, *size, *color, scale);
             let at = *at - Point::from((0, if *center_y { label.size.h / 2 } else { 0 }));
             elements.extend(label.shell(renderer, at, scale, 1.0));
         }
         let px = (BUTTON_ICON as f64 * scale).round() as u32;
-        for (name, rect) in icons {
-            if let Some(icon) = self.icons.named(name, px).ready() {
+        for (name, rect) in marks {
+            if let Some(icon) = icons.named(name, px).ready() {
                 elements.extend(icon.shell(renderer, rect, scale, 1.0));
             }
         }
         for (rect, color, p) in fills {
-            elements.extend(crate::draw::progress_fill(&mut self.paint, renderer, rect, rect.size.h / 2, color, p, scale, 1.0));
+            elements.extend(crate::draw::progress_fill(paint, renderer, rect, rect.size.h / 2, color, p, scale, 1.0));
         }
         for (rect, radius, color) in shapes {
-            elements.extend(self.paint.rounded(rect.size, radius, color, scale).shell(renderer, rect.loc, scale, 1.0));
+            elements.extend(paint.rounded(rect.size, radius, color, scale).shell(renderer, rect.loc, scale, 1.0));
         }
         elements
     }
+}
 
-    /// The keyboard tile's menu: one row, following the physical keyboard. Its words fade in
-    /// as it opens.
-    pub(super) fn cc_sub_elements<R>(&mut self, renderer: &mut R, scale: f64, card: Rectangle<i32, Logical>, open: f64) -> Vec<ShellElement<R>>
-    where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
-    {
-        let alpha = ((open - 0.4) / 0.6).clamp(0.0, 1.0) as f32;
-        let follow = self.settings.flag("keyboard.follow_physical");
-        let mid = card.loc.y + card.size.h / 2;
-        let mut elements = Vec::new();
-        if alpha > 0.0 {
-            let x = card.loc.x + PAD;
-            let lines = [("물리 키보드 따라가기", FONT, WHITE, mid - 10), ("키보드가 연결돼 있으면 띄우지 않음", FONT_SMALL, MUTED, mid + 10)];
-            for (text, size, color, y) in lines {
-                let label = self.paint.label(text, size, color, scale);
-                let at = Point::from((x, y - label.size.h / 2));
-                elements.extend(label.shell(renderer, at, scale, alpha));
-            }
-            let track = Rectangle::new((card.loc.x + card.size.w - PAD - SWITCH.0, mid - SWITCH.1 / 2).into(), SWITCH.into());
-            let inset = (SWITCH.1 - SWITCH_KNOB) / 2;
-            let kx = if follow { track.loc.x + track.size.w - inset - SWITCH_KNOB } else { track.loc.x + inset };
-            let knob = Rectangle::new((kx, mid - SWITCH_KNOB / 2).into(), (SWITCH_KNOB, SWITCH_KNOB).into());
-            for (rect, color) in [(knob, WHITE), (track, if follow { ACCENT } else { TRACK })] {
-                let shape = self.paint.rounded(rect.size, rect.size.h / 2, color, scale);
-                elements.extend(shape.shell(renderer, rect.loc, scale, alpha));
-            }
+/// The keyboard tile's menu: one row, following the physical keyboard. Its words fade in as it
+/// opens.
+fn sub_elements<R>(paint: &mut crate::text::Paint, renderer: &mut R, scale: f64, follow: bool, card: Rectangle<i32, Logical>, open: f64) -> Vec<ShellElement<R>>
+where
+    R: Renderer + ImportAll + ImportMem,
+    R::TextureId: Clone + Send + 'static,
+{
+    let alpha = ((open - 0.4) / 0.6).clamp(0.0, 1.0) as f32;
+    let mid = card.loc.y + card.size.h / 2;
+    let mut elements = Vec::new();
+    if alpha > 0.0 {
+        let x = card.loc.x + PAD;
+        let lines = [("물리 키보드 따라가기", FONT, WHITE, mid - 10), ("키보드가 연결돼 있으면 띄우지 않음", FONT_SMALL, MUTED, mid + 10)];
+        for (text, size, color, y) in lines {
+            let label = paint.label(text, size, color, scale);
+            let at = Point::from((x, y - label.size.h / 2));
+            elements.extend(label.shell(renderer, at, scale, alpha));
         }
-        let shape = self.paint.rounded(card.size, 16.min(card.size.h / 2), CARD, scale);
-        elements.extend(shape.shell(renderer, card.loc, scale, 1.0));
-        elements
+        let track = Rectangle::new((card.loc.x + card.size.w - PAD - SWITCH.0, mid - SWITCH.1 / 2).into(), SWITCH.into());
+        let inset = (SWITCH.1 - SWITCH_KNOB) / 2;
+        let kx = if follow { track.loc.x + track.size.w - inset - SWITCH_KNOB } else { track.loc.x + inset };
+        let knob = Rectangle::new((kx, mid - SWITCH_KNOB / 2).into(), (SWITCH_KNOB, SWITCH_KNOB).into());
+        for (rect, color) in [(knob, WHITE), (track, if follow { ACCENT } else { TRACK })] {
+            let shape = paint.rounded(rect.size, rect.size.h / 2, color, scale);
+            elements.extend(shape.shell(renderer, rect.loc, scale, alpha));
+        }
     }
+    let shape = paint.rounded(card.size, 16.min(card.size.h / 2), CARD, scale);
+    elements.extend(shape.shell(renderer, card.loc, scale, 1.0));
+    elements
 }

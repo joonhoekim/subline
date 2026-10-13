@@ -322,10 +322,6 @@ impl Subline {
         })
     }
 
-    pub fn mm_per_s(&self, px_per_s: f64) -> f64 {
-        px_per_s.abs() / self.mm(1.0)
-    }
-
     pub fn wake_at(&self, at: Instant) {
         let _ = self.loop_handle.insert_source(Timer::from_deadline(at), |_, _, state| {
             state.request_redraw();

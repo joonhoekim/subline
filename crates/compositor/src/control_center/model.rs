@@ -39,6 +39,15 @@ pub struct ControlCenter {
     pub screenshot: Option<Output>,
 }
 
+/// What the control center shows of the rest of the shell, made for drawing it.
+#[derive(Debug, Clone, Default)]
+pub struct CcFacts {
+    pub battery: String,
+    pub toggles: [(Option<bool>, String); 6],
+    /// The keyboard follows the physical one.
+    pub follow: bool,
+}
+
 /// A display's control center as it is shown and touched there.
 #[derive(Default)]
 pub struct CcView {
@@ -132,17 +141,24 @@ impl Subline {
 
     /// The tile flips what it shows, and with that the choice is the person's: following the
     /// physical keyboard stops.
-    pub(super) fn cc_keyboard_tap(&mut self) {
+    pub fn cc_keyboard_tap(&mut self) {
         let auto = !self.osk_auto();
         self.settings_set(&[("keyboard.follow_physical", Value::Bool(false)), ("keyboard.auto_show", Value::Bool(auto))]);
     }
 
-    pub(super) fn cc_held(&mut self, press: LongPress) {
-        let Some((hit, since)) = self.desk().shell.panel.cc.hold else { return };
+    pub fn cc_facts(&self) -> CcFacts {
+        CcFacts { battery: self.cc_battery_text(), toggles: self.cc_toggles(), follow: self.settings.flag("keyboard.follow_physical") }
+    }
+
+    /// A power item on display `output`'s control center held long enough.
+    pub(super) fn cc_held(&mut self, output: &Output, press: LongPress) {
+        let Some(i) = self.displays.index(output) else { return };
+        let cc = &mut self.displays.list[i].desk.shell.panel.cc;
+        let Some((hit, since)) = cc.hold else { return };
         if since != press {
             return;
         }
-        self.desk_mut().shell.panel.cc.hold = None;
+        cc.hold = None;
         self.haptic("tick");
         match hit {
             Hit::Logout => self.loop_signal.stop(),
@@ -156,15 +172,4 @@ impl Subline {
         self.panels().any(|p| p.cc.hold.is_some() || p.cc.expand.is_moving())
     }
 
-    pub(super) fn cc_slide(&mut self, index: usize, value: f64) {
-        self.desk_mut().shell.panel.cc.slider = Some((index, value));
-        match index {
-            0 => self.providers.set_brightness(value),
-            _ => {
-                self.providers.audio.volume = Some(value);
-                self.system(SystemCommand::Volume(value));
-            }
-        }
-        self.request_redraw();
-    }
 }

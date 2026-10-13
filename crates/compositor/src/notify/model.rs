@@ -147,7 +147,7 @@ impl Subline {
         }
     }
 
-    pub(super) fn notes_activate(&mut self, id: u32, key: Option<String>) {
+    pub fn notes_activate(&mut self, id: u32, key: Option<String>) {
         let Some(note) = self.notes.list.iter().find(|n| n.id == id) else { return };
         let key = key.or_else(|| note.actions.iter().any(|(k, _)| k == "default").then(|| "default".to_owned()));
         let resident = note.resident;
@@ -215,7 +215,7 @@ impl Subline {
                 }
             }
         }
-        let groups = self.notes_groups();
+        let groups = groups(&self.notes);
         let mut open = false;
         for panel in self.panels_mut() {
             let shown = panel.shown(PanelKind::Notifications);
@@ -229,15 +229,9 @@ impl Subline {
             }
         }
         if open {
-            self.on_each_display(|state| {
-                if state.desk().shell.panel.shown(PanelKind::Notifications)
-                    && state.desk().shell.panel.notes.touch.as_ref().is_none_or(|t| t.banner)
-                    && let Some((_, layout)) = state.notes_panel_now(now)
-                    && state.desk().shell.panel.notes.scroll.slide.target > layout.scroll_max
-                {
-                    state.desk_mut().shell.panel.notes.scroll.slide.go(layout.scroll_max, 0.0, now, omega);
-                }
-            });
+            for here in (0..self.displays.list.len()).filter_map(|i| self.here(i)).collect::<Vec<_>>() {
+                self.with_panel(&here, false, |panel, cx, kit, paint, _| panel.notes_clamp(cx, kit, paint, now));
+            }
         }
         for panel in self.panels_mut() {
             panel.notes.scroll.slide.settled(now, crate::motion::SETTLED_PX);
@@ -251,23 +245,6 @@ impl Subline {
                 let v = &p.notes;
                 v.scroll.slide.motion.is_moving() || v.groups.values().any(|g| g.motion.is_moving()) || v.height.motion.is_moving()
             })
-    }
-
-    pub(super) fn notes_groups(&self) -> Vec<(String, Vec<usize>)> {
-        let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
-        for (index, note) in self.notes.list.iter().enumerate() {
-            let key = note.group();
-            match groups.iter_mut().find(|(k, _)| *k == key) {
-                Some((_, members)) => members.push(index),
-                None => groups.push((key, vec![index])),
-            }
-        }
-        groups
-    }
-
-    pub(super) fn notes_open_group(&mut self, key: String, open: bool) {
-        let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
-        self.desk_mut().shell.panel.notes.groups.entry(key).or_insert_with(|| Slide::at(0.0)).go(if open { 1.0 } else { 0.0 }, 0.0, now, omega);
     }
 
     pub fn notes_state(&self) -> (Vec<subline_ipc::Notification>, Option<u32>) {

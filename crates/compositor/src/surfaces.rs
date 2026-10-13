@@ -106,6 +106,20 @@ pub enum Fx {
     GoToWindow(smithay::desktop::Window),
     /// The dock's pinned apps, written to the settings.
     Pin(Vec<String>),
+    /// Redrawn then, as a clock's next second.
+    WakeAt(Instant),
+    /// A notification's action, or the notification itself, by its key.
+    NoteActivate(u32, Option<String>),
+    NotesClear,
+    /// A screenshot once the panels are out of the picture.
+    Screenshot,
+    OpenSettings,
+    Settings(Vec<(&'static str, subline_config::Value)>),
+    /// The keyboard tile tapped: whether the keyboard comes up by itself is the person's now.
+    KeyboardTile,
+    RotationLock,
+    /// The volume's sound, at the volume just set.
+    VolumeFeedback,
 }
 
 /// `Draw` from `Parts`, beside the surface's own state.
@@ -131,12 +145,13 @@ pub struct Parts<'a> {
     pub desk: &'a mut Desk,
     pub paint: &'a mut crate::text::Paint,
     pub icons: &'a mut crate::icons::Icons,
-    pub providers: &'a crate::providers::Providers,
+    pub providers: &'a mut crate::providers::Providers,
     pub drag: Option<crate::gesture::Drag>,
     pub osd: &'a mut crate::osd::Osd,
     pub indicator: &'a mut crate::indicator::Indicator,
     pub greeter: Option<&'a mut crate::greeter::Greeter>,
     pub home: &'a mut crate::home::Home,
+    pub notes: &'a mut crate::notify::Notes,
     pub space: &'a smithay::desktop::Space<smithay::desktop::Window>,
     pub dialogs: &'a [smithay::desktop::Window],
 }
@@ -170,7 +185,7 @@ impl Subline {
     /// `f` with Subline taken apart for `here`'s surfaces; what they asked for is done after.
     pub fn parts<T>(&mut self, here: &Here, f: impl FnOnce(&mut Parts) -> T) -> T {
         let stamp = self.layout_stamp();
-        let Subline { displays, grids, settings, recognizer, loop_handle, paint, icons, providers, drag, osd, indicator, greeter, home, space, dialogs, .. } = self;
+        let Subline { displays, grids, settings, recognizer, loop_handle, paint, icons, providers, drag, osd, indicator, greeter, home, notes, space, dialogs, .. } = self;
         let mut parts = Parts {
             cx: Cx { here, layout: grids.get(here.grid), settings, config: &recognizer.config, loop_handle, stamp, fx: Vec::new() },
             desk: &mut displays.list[here.display].desk,
@@ -182,6 +197,7 @@ impl Subline {
             indicator,
             greeter: greeter.as_mut(),
             home,
+            notes,
             space,
             dialogs,
         };
@@ -207,6 +223,15 @@ impl Subline {
                     Fx::OpenAt(app, landing) => s.tiles_open(app, landing),
                     Fx::GoToWindow(window) => s.go_to_window(&window),
                     Fx::Pin(pinned) => s.dock_pin(pinned),
+                    Fx::WakeAt(at) => s.wake_at(at),
+                    Fx::NoteActivate(id, key) => s.notes_activate(id, key),
+                    Fx::NotesClear => s.notes_clear(),
+                    Fx::Screenshot => s.screenshot_soon(),
+                    Fx::OpenSettings => s.open_settings(),
+                    Fx::Settings(changes) => s.settings_set(&changes),
+                    Fx::KeyboardTile => s.cc_keyboard_tap(),
+                    Fx::RotationLock => s.toggle_rotation_lock(),
+                    Fx::VolumeFeedback => s.volume_feedback(),
                 }
             }
         });
@@ -479,8 +504,8 @@ impl Subline {
                 Cursor => elements.extend(self.cursor_elements(renderer, scale, view)),
                 Osd if keyboard => elements.extend(self.parts(&here, |p| p.osd.render(&p.cx, &mut draw!(p, renderer, scale), &p.providers.audio))),
                 Strip => elements.extend(self.strip_elements(&here, renderer, scale)),
-                Panel => elements.extend(self.panel_elements(renderer, scale)),
-                Banner if keyboard => elements.extend(self.banner_elements(renderer, scale)),
+                Panel => elements.extend(self.panel_elements(&here, renderer, scale)),
+                Banner if keyboard => elements.extend(self.banner_elements(&here, renderer, scale)),
                 Launch if keyboard => elements.extend(self.launch_elements(&here, renderer, scale)),
                 Indicator if keyboard => elements.extend(self.parts(&here, |p| p.indicator.render(&p.cx, p.drag, scale)).into_iter().map(ShellElement::Solid)),
                 Osk if modal || self.on_osk_display() => elements.extend(self.osk_elements(renderer, scale)),

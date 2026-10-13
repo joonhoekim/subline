@@ -8,7 +8,11 @@ use subline_sysinfo::{Battery, Charge};
 
 use crate::providers::{History, MonitorSample};
 use crate::theme::{ACCENT, FIELD_BG, FONT, FONT_LABEL, FONT_SMALL, MUTED, TRACK, WHITE};
-use crate::{render::ShellElement, state::Subline};
+use super::PageKit;
+use crate::{
+    render::ShellElement,
+    surfaces::{Cx, Draw},
+};
 
 const PAD: i32 = 16;
 const ROW_H: i32 = 22;
@@ -237,60 +241,60 @@ pub(super) fn layout(r: &Readings, loc: Point<i32, Logical>, width: i32) -> (i32
     (y - GAP + PAD - loc.y, items)
 }
 
-impl Subline {
-    fn monitor_readings(&self) -> Readings {
-        readings(&self.providers.monitor, self.providers.battery, self.settings.choice("monitor.sensors") != "none")
-    }
+fn monitor_readings(cx: &Cx, kit: &PageKit) -> Readings {
+    readings(&kit.providers.monitor, kit.providers.battery, cx.settings.choice("monitor.sensors") != "none")
+}
 
-    pub(super) fn monitor_size(&mut self) -> Size<i32, Logical> {
-        let width = self.notes_width();
-        (width, layout(&self.monitor_readings(), Point::from((0, 0)), width).0).into()
-    }
+pub(super) fn size(cx: &Cx, kit: &PageKit) -> Size<i32, Logical> {
+    let width = crate::notify::notes_width(cx.viewport);
+    (width, layout(&monitor_readings(cx, kit), Point::from((0, 0)), width).0).into()
+}
 
-    pub(super) fn monitor_elements<R>(&mut self, renderer: &mut R, scale: f64, rect: Rectangle<i32, Logical>) -> Vec<ShellElement<R>>
-    where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
-    {
-        let (_, items) = layout(&self.monitor_readings(), rect.loc, rect.size.w);
-        // Front to back: text, then fills, then the tracks under them.
-        let mut front = Vec::new();
-        let mut back = Vec::new();
-        for item in items {
-            match item {
-                Item::Text { text, size, color, x, mid, right } => {
-                    let label = self.paint.label(&text, size, color, scale);
-                    let at = Point::from((if right { x - label.size.w } else { x }, mid - label.size.h / 2));
-                    front.extend(label.shell(renderer, at, scale, 1.0));
+pub(super) fn elements<R>(cx: &Cx, kit: &PageKit, draw: &mut Draw<R>, rect: Rectangle<i32, Logical>) -> Vec<ShellElement<R>>
+where
+    R: Renderer + ImportAll + ImportMem,
+    R::TextureId: Clone + Send + 'static,
+{
+    let Draw { renderer, paint, scale, .. } = draw;
+    let (renderer, scale) = (&mut **renderer, *scale);
+    let (_, items) = layout(&monitor_readings(cx, kit), rect.loc, rect.size.w);
+    // Front to back: text, then fills, then the tracks under them.
+    let mut front = Vec::new();
+    let mut back = Vec::new();
+    for item in items {
+        match item {
+            Item::Text { text, size, color, x, mid, right } => {
+                let label = paint.label(&text, size, color, scale);
+                let at = Point::from((if right { x - label.size.w } else { x }, mid - label.size.h / 2));
+                front.extend(label.shell(renderer, at, scale, 1.0));
+            }
+            Item::Bar { rect, fraction } => {
+                let w = (rect.size.w as f64 * fraction.clamp(0.0, 1.0)).round() as i32;
+                if w > 0 {
+                    let fill = Size::from((w.max(rect.size.h), rect.size.h));
+                    front.extend(paint.rounded(fill, rect.size.h / 2, ACCENT, scale).shell(renderer, rect.loc, scale, 1.0));
                 }
-                Item::Bar { rect, fraction } => {
-                    let w = (rect.size.w as f64 * fraction.clamp(0.0, 1.0)).round() as i32;
-                    if w > 0 {
-                        let fill = Size::from((w.max(rect.size.h), rect.size.h));
-                        front.extend(self.paint.rounded(fill, rect.size.h / 2, ACCENT, scale).shell(renderer, rect.loc, scale, 1.0));
-                    }
-                    back.extend(self.paint.rounded(rect.size, rect.size.h / 2, TRACK, scale).shell(renderer, rect.loc, scale, 1.0));
-                }
-                Item::Spark { rect, values } => {
-                    let bars = crate::draw::spark_bars(&values, 100.0, rect, SPARK_STEP, SPARK_BAR);
-                    front.extend(crate::draw::spark(&mut self.paint, renderer, &bars, ACCENT, scale));
-                    back.extend(self.paint.rounded(rect.size, 6, FIELD_BG, scale).shell(renderer, rect.loc, scale, 1.0));
-                }
-                Item::Cores { rect, values } => {
-                    let n = values.len() as i32;
-                    let w = ((rect.size.w - (n - 1) * CORE_GAP) / n).max(1);
-                    for (i, v) in values.iter().enumerate() {
-                        let cell = Rectangle::new((rect.loc.x + i as i32 * (w + CORE_GAP), rect.loc.y).into(), (w, rect.size.h).into());
-                        let bars = crate::draw::spark_bars(&[*v], 100.0, cell, w, w);
-                        front.extend(crate::draw::spark(&mut self.paint, renderer, &bars, ACCENT, scale));
-                        back.extend(self.paint.rounded(cell.size, 2.min(w / 2), TRACK, scale).shell(renderer, cell.loc, scale, 1.0));
-                    }
+                back.extend(paint.rounded(rect.size, rect.size.h / 2, TRACK, scale).shell(renderer, rect.loc, scale, 1.0));
+            }
+            Item::Spark { rect, values } => {
+                let bars = crate::draw::spark_bars(&values, 100.0, rect, SPARK_STEP, SPARK_BAR);
+                front.extend(crate::draw::spark(paint, renderer, &bars, ACCENT, scale));
+                back.extend(paint.rounded(rect.size, 6, FIELD_BG, scale).shell(renderer, rect.loc, scale, 1.0));
+            }
+            Item::Cores { rect, values } => {
+                let n = values.len() as i32;
+                let w = ((rect.size.w - (n - 1) * CORE_GAP) / n).max(1);
+                for (i, v) in values.iter().enumerate() {
+                    let cell = Rectangle::new((rect.loc.x + i as i32 * (w + CORE_GAP), rect.loc.y).into(), (w, rect.size.h).into());
+                    let bars = crate::draw::spark_bars(&[*v], 100.0, cell, w, w);
+                    front.extend(crate::draw::spark(paint, renderer, &bars, ACCENT, scale));
+                    back.extend(paint.rounded(cell.size, 2.min(w / 2), TRACK, scale).shell(renderer, cell.loc, scale, 1.0));
                 }
             }
         }
-        front.extend(back);
-        front
     }
+    front.extend(back);
+    front
 }
 
 #[cfg(test)]
