@@ -63,8 +63,10 @@ pub fn start(manager: Manager, socket: &OsStr) {
                 .status();
             // The desktop entries in autostart (systemd's generator honors OnlyShowIn/NotShowIn
             // against XDG_CURRENT_DESKTOP, set just above): the polkit agent among them. Their
-            // target refuses a start of its own; the session's target wants it.
-            let status = Command::new("systemctl").args(["--user", "start", "--no-block", TARGET]).status();
+            // target refuses a start of its own; the session's target wants it. After an in-place
+            // restart the autostart programs lost their display: they start again with it.
+            let verb = if crate::restart::restarted().is_some() { "restart" } else { "start" };
+            let status = Command::new("systemctl").args(["--user", verb, "--no-block", TARGET]).status();
             if !status.as_ref().is_ok_and(|s| s.success()) {
                 tracing::warn!(?status, "{TARGET} not started: no graphical-session.target, no autostart");
             }
