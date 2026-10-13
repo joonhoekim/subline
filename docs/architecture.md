@@ -126,6 +126,8 @@ classDiagram
     grids : Grids
     home, osk, notes, cc, icons, paint ... : 전역 셸
     recognizer, drag, edge, shell_touch, top_zone ... : 전역 입력
+    greeter, lock : 모달 (modal()이 하나로 본다)
+    window_focus, layer_focus : 키보드 주인을 정할 재료
     protocols : Protocols
     settings, session, outputs
   }
