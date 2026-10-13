@@ -19,18 +19,6 @@ const NAMES: usize = 81;
 /// Grids are numbered 1 to 9, and each can have its cells' names whether it exists now or not.
 const GRIDS: usize = 9;
 
-/// What a row says in grid mode, where the count is of rows: (knob, title, subtitle).
-const IN_GRID: &[(&str, &str, &str)] = &[
-    ("workspaces.count", "줄 수", "격자의 줄 수, 홀수만. 로그인하면 가운데 칸에서 시작한다. 줄이면 없어지는 줄의 창은 가장 가까운 칸으로 간다"),
-];
-
-/// Knobs only one mode has: (knob, mode).
-const ONLY_IN: &[(&str, &str)] = &[("workspaces.columns", "grid"), ("workspaces.default", "fixed")];
-
-fn grid(settings: &Settings) -> Option<(usize, usize)> {
-    (settings.choice("workspaces.mode") == "grid").then(|| settings.default_grid_size())
-}
-
 /// Grid `g`'s (counted from 0) rows and columns, in grid mode.
 fn grid_of(settings: &Settings, g: usize) -> Option<(usize, usize)> {
     (settings.choice("workspaces.mode") == "grid").then(|| settings.grid_size(g))
@@ -76,20 +64,6 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     let page = adw::PreferencesPage::new();
     let (first, rest) = ctx.page.groups.split_first().expect("the workspaces page's groups");
     page.add(&ctx.group(first));
-    for &(key, title, about) in IN_GRID {
-        let (row, knob) = (ctx.rows[key].clone(), subline_config::Knob::get(key).expect("a workspace knob"));
-        file.listen(move |settings| {
-            let (title, about) = if grid(settings).is_some() { (title, about) } else { (knob.title, knob.about) };
-            row.set_title(title);
-            if row.is_sensitive() {
-                row.set_subtitle(&glib::markup_escape_text(about));
-            }
-        });
-    }
-    for &(key, mode) in ONLY_IN {
-        let row = ctx.rows[key].clone();
-        file.listen(move |settings| row.set_visible(settings.choice("workspaces.mode") == mode));
-    }
 
     let group = adw::PreferencesGroup::new();
     group.set_title("워크스페이스 이름");

@@ -25,6 +25,7 @@ mod pages;
 mod passwd;
 mod pinned;
 mod power;
+mod rules;
 mod search;
 mod sound;
 mod state;

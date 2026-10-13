@@ -2,7 +2,7 @@
 //! choices. Each row has a reset button while it is off its default, to the left of the
 //! control so the control does not move under a finger, and follows the file.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, rc::Rc};
 
 use adw::prelude::*;
 use gtk::glib;
@@ -11,7 +11,7 @@ use subline_config::{Kind, Knob, Settings, Value};
 use crate::{
     file::Shared,
     pages::{Group, PageCtx},
-    widgets,
+    rules, widgets,
 };
 
 /// Words for a knob's choice values, where the value itself says little.
@@ -92,18 +92,22 @@ pub fn shown(knob: &Knob) -> Shown {
     Shown { scale: 1.0, unit: knob.unit, step, digits }
 }
 
+/// A number already formatted, with its unit after it as the unit wants.
+fn with_unit(n: String, unit: &str) -> String {
+    match unit {
+        "" => n,
+        "%" => format!("{n}%"),
+        "개" | "번째" => format!("{n}{unit}"),
+        unit => format!("{n} {unit}"),
+    }
+}
+
 /// A value as the screen shows it: "3.5 mm", "60%", "켬".
 pub fn value_text(knob: &Knob, value: Value) -> String {
     match value {
         Value::Number(v) => {
             let s = shown(knob);
-            let n = format!("{:.*}", s.digits as usize, v * s.scale);
-            match s.unit {
-                "" => n,
-                "%" => format!("{n}%"),
-                unit @ ("개" | "번째") => format!("{n}{unit}"),
-                unit => format!("{n} {unit}"),
-            }
+            with_unit(format!("{:.*}", s.digits as usize, v * s.scale), s.unit)
         }
         Value::Bool(true) => "켬".to_owned(),
         Value::Bool(false) => "끔".to_owned(),
@@ -153,30 +157,134 @@ pub fn touch_spin(spin: &gtk::SpinButton) {
     text.add_controller(focus);
 }
 
-const NOT_STACKED: &str = "아래로 쌓기에서는 쓰지 않는다. 방식을 '격자'나 '고정'으로 바꾸면 고를 수 있다";
+/// The control at the end of a knob's row, of the knob's kind.
+enum Control {
+    Number { spin: gtk::SpinButton, scale: f64, min: f64 },
+    Bool(gtk::Switch),
+    Choice { drop: gtk::DropDown, choices: &'static [&'static str] },
+    Color(gtk::ColorDialogButton),
+}
 
-/// Knobs other settings decide for or leave unused: (knob, when, what the row says then).
-const RULED: &[(&str, fn(&Settings) -> bool, &str)] = &[
-    ("keyboard.auto_show", |s| s.flag("keyboard.follow_physical"), "물리 키보드를 따라 자동으로 정해진다. 위의 '물리 키보드 따라가기'를 끄면 직접 고를 수 있다"),
-    ("empty.content", |s| s.flag("empty.follow_physical"), "물리 키보드를 따라 자동으로 정해진다: 키보드가 있으면 없음, 없으면 홈. 위의 '물리 키보드 따라가기'를 끄면 직접 고를 수 있다"),
-    ("workspaces.count", stacked, NOT_STACKED),
-    ("workspaces.start", stacked, NOT_STACKED),
-    ("focus.border", |s| !s.flag("focus.highlight"), NO_HIGHLIGHT),
-    ("focus.border_color", |s| !s.flag("focus.highlight") || !s.flag("focus.border"), "테두리를 켜면 고를 수 있다"),
-    ("focus.dim", |s| !s.flag("focus.highlight"), NO_HIGHLIGHT),
-    ("focus.dim_strength", |s| !s.flag("focus.highlight") || !s.flag("focus.dim"), "'다른 창 어둡게'를 켜면 고를 수 있다"),
-];
+fn rgba([r, g, b]: [u8; 3]) -> gtk::gdk::RGBA {
+    gtk::gdk::RGBA::new(r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0)
+}
 
-const NO_HIGHLIGHT: &str = "'포커스 강조'를 켜면 고를 수 있다";
+fn bytes(c: &gtk::gdk::RGBA) -> [u8; 3] {
+    [c.red(), c.green(), c.blue()].map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8)
+}
 
-/// Knobs that mean something only while another knob is set so: (knob, when it is shown).
-const SHOWN: &[(&str, fn(&Settings) -> bool)] = &[
-    ("appearance.accent_color", |s| s.choice("appearance.accent") == "custom"),
-    ("focus.border_custom", |s| s.choice("focus.border_color") == "custom"),
-];
+impl Control {
+    fn new(knob: &'static Knob) -> Self {
+        match knob.kind {
+            Kind::Number { min, max } => {
+                let s = shown(knob);
+                let spin = gtk::SpinButton::with_range(min * s.scale, max * s.scale, s.step);
+                spin.set_digits(s.digits);
+                spin.set_numeric(false);
+                spin.set_width_chars(8);
+                touch_spin(&spin);
+                let (unit, digits) = (s.unit, s.digits as usize);
+                spin.connect_output(move |spin| {
+                    let text = with_unit(format!("{:.*}", digits, spin.value()), unit);
+                    if spin.text() != text {
+                        spin.set_text(&text);
+                    }
+                    glib::Propagation::Stop
+                });
+                spin.connect_input(|spin| {
+                    let text = spin.text();
+                    let number: String = text.trim().chars().take_while(|c| c.is_ascii_digit() || *c == '.' || *c == '-').collect();
+                    Some(number.parse::<f64>().map_err(|_| ()))
+                });
+                Control::Number { spin, scale: s.scale, min }
+            }
+            Kind::Bool => Control::Bool(gtk::Switch::new()),
+            Kind::Choice(choices) => {
+                let labels: Vec<&str> = choices.iter().map(|c| choice_label(knob.key, c)).collect();
+                Control::Choice { drop: gtk::DropDown::from_strings(&labels), choices }
+            }
+            Kind::Color => Control::Color(gtk::ColorDialogButton::new(Some(gtk::ColorDialog::builder().with_alpha(false).title(knob.title).build()))),
+        }
+    }
 
-fn stacked(s: &Settings) -> bool {
-    s.choice("workspaces.mode") == "dynamic"
+    fn widget(&self) -> gtk::Widget {
+        match self {
+            Control::Number { spin, .. } => spin.clone().upcast(),
+            Control::Bool(switch) => switch.clone().upcast(),
+            Control::Choice { drop, .. } => drop.clone().upcast(),
+            Control::Color(button) => button.clone().upcast(),
+        }
+    }
+
+    /// The value set in the control.
+    fn value(&self) -> Option<Value> {
+        match self {
+            Control::Number { spin, scale, .. } => Some(Value::Number(spin.value() / scale)),
+            Control::Bool(switch) => Some(Value::Bool(switch.is_active())),
+            Control::Choice { drop, choices } => choices.get(drop.selected() as usize).map(|c| Value::Choice(c)),
+            Control::Color(button) => Some(Value::Color(bytes(&button.rgba()))),
+        }
+    }
+
+    /// Shows `value`, unless it shows it already or someone is typing into it.
+    fn show(&self, value: Value) {
+        match (self, value) {
+            (Control::Number { spin, scale, .. }, Value::Number(v)) => {
+                if !widgets::is_editing(spin) && (spin.value() - v * scale).abs() > 1e-9 {
+                    spin.set_value(v * scale);
+                }
+            }
+            (Control::Bool(switch), Value::Bool(v)) => {
+                if switch.is_active() != v {
+                    switch.set_active(v);
+                }
+            }
+            (Control::Choice { drop, choices }, Value::Choice(v)) => {
+                if let Some(i) = choices.iter().position(|c| *c == v)
+                    && drop.selected() != i as u32
+                {
+                    drop.set_selected(i as u32);
+                }
+            }
+            (Control::Color(button), Value::Color(c)) => {
+                if bytes(&button.rgba()) != c {
+                    button.set_rgba(&rgba(c));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn connect_changed(&self, f: impl Fn() + 'static) {
+        match self {
+            Control::Number { spin, .. } => {
+                spin.connect_value_changed(move |_| f());
+            }
+            Control::Bool(switch) => {
+                switch.connect_active_notify(move |_| f());
+            }
+            Control::Choice { drop: d, .. } => {
+                d.connect_selected_notify(move |_| f());
+            }
+            Control::Color(button) => {
+                button.connect_rgba_notify(move |_| f());
+            }
+        }
+    }
+
+    /// Settings other than the knob's own that change the control.
+    fn follow(&self, knob: &Knob, settings: &Settings) {
+        if let Control::Number { spin, min, .. } = self
+            && let Some((range, step, snap)) = rules::steps(knob, *min, settings)
+        {
+            if let Some((low, high)) = range {
+                spin.set_range(low, high);
+            } else {
+                spin.set_increments(step, step);
+                spin.set_snap_to_ticks(snap);
+            }
+        }
+    }
 }
 
 pub fn row(knob: &'static Knob, file: &Shared) -> adw::ActionRow {
@@ -184,196 +292,52 @@ pub fn row(knob: &'static Knob, file: &Shared) -> adw::ActionRow {
     row.set_title(knob.title);
     row.set_subtitle(&glib::markup_escape_text(knob.about));
     row.set_subtitle_lines(0);
-    if let Some(&(_, ruled, note)) = RULED.iter().find(|r| r.0 == knob.key) {
-        let row = row.clone();
-        file.listen(move |settings| {
-            let ruled = ruled(settings);
-            row.set_sensitive(!ruled);
-            row.set_subtitle(&glib::markup_escape_text(if ruled { note } else { knob.about }));
-        });
-    }
-    if let Some(&(_, shown)) = SHOWN.iter().find(|r| r.0 == knob.key) {
-        let row = row.clone();
-        file.listen(move |settings| row.set_visible(shown(settings)));
-    }
     let reset = reset_button(knob);
     row.add_suffix(&reset);
+    let control = Rc::new(Control::new(knob));
+    let widget = control.widget();
+    widget.set_valign(gtk::Align::Center);
+    row.add_suffix(&widget);
+    if !matches!(*control, Control::Number { .. }) {
+        row.set_activatable_widget(Some(&widget));
+    }
     let set_reset = {
         let reset = reset.clone();
         move |value: Value| reset.set_visible(value != knob.default)
     };
-    let value_of = move |s: &Settings| s.value(knob.key).unwrap_or(knob.default);
-    match knob.kind {
-        Kind::Number { min, max } => {
-            let s = shown(knob);
-            let spin = gtk::SpinButton::with_range(min * s.scale, max * s.scale, s.step);
-            spin.set_digits(s.digits);
-            spin.set_valign(gtk::Align::Center);
-            spin.set_numeric(false);
-            spin.set_width_chars(8);
-            touch_spin(&spin);
-            let unit = s.unit;
-            let digits = s.digits as usize;
-            spin.connect_output(move |spin| {
-                let n = format!("{:.*}", digits, spin.value());
-                let text = match unit {
-                    "" => n,
-                    "%" => format!("{n}%"),
-                    unit @ ("개" | "번째") => format!("{n}{unit}"),
-                    unit => format!("{n} {unit}"),
-                };
-                if spin.text() != text {
-                    spin.set_text(&text);
-                }
-                glib::Propagation::Stop
-            });
-            spin.connect_input(|spin| {
-                let text = spin.text();
-                let number: String = text.trim().chars().take_while(|c| c.is_ascii_digit() || *c == '.' || *c == '-').collect();
-                Some(number.parse::<f64>().map_err(|_| ()))
-            });
-            row.add_suffix(&spin);
-            let scale = s.scale;
-            {
-                let file = file.clone();
-                let set_reset = set_reset.clone();
-                spin.connect_value_changed(move |spin| {
-                    if file.updating() {
-                        return;
-                    }
-                    let v = Value::Number(spin.value() / scale);
-                    set_reset(v);
-                    file.set(knob.key, Some(v));
-                });
+    {
+        let (file, weak, set_reset) = (file.clone(), Rc::downgrade(&control), set_reset.clone());
+        control.connect_changed(move || {
+            let Some(control) = weak.upgrade() else { return };
+            if file.updating() {
+                return;
             }
-            {
-                let file = file.clone();
-                reset.connect_clicked(move |_| file.set(knob.key, None));
+            let Some(v) = control.value() else { return };
+            if matches!(*control, Control::Color(_)) && Some(v) == file.settings().value(knob.key) {
+                return;
             }
-            file.listen(move |settings| {
-                match knob.key {
-                    "workspaces.default" => spin.set_range(min, settings.number("workspaces.count")),
-                    "workspaces.count" | "workspaces.columns" => {
-                        let odd = knob.key == "workspaces.columns" || settings.choice("workspaces.mode") == "grid";
-                        let step = if odd { 2.0 } else { 1.0 };
-                        spin.set_increments(step, step);
-                        spin.set_snap_to_ticks(odd);
-                    }
-                    _ => {}
-                }
-                let value = value_of(settings);
-                set_reset(value);
-                if let Value::Number(v) = value
-                    && !widgets::is_editing(&spin)
-                    && (spin.value() - v * scale).abs() > 1e-9
-                {
-                    spin.set_value(v * scale);
-                }
-            });
-        }
-        Kind::Bool => {
-            let switch = gtk::Switch::new();
-            switch.set_valign(gtk::Align::Center);
-            row.add_suffix(&switch);
-            row.set_activatable_widget(Some(&switch));
-            {
-                let file = file.clone();
-                let set_reset = set_reset.clone();
-                switch.connect_active_notify(move |switch| {
-                    if file.updating() {
-                        return;
-                    }
-                    let v = Value::Bool(switch.is_active());
-                    set_reset(v);
-                    file.set(knob.key, Some(v));
-                });
-            }
-            {
-                let file = file.clone();
-                reset.connect_clicked(move |_| file.set(knob.key, None));
-            }
-            file.listen(move |settings| {
-                let value = value_of(settings);
-                set_reset(value);
-                if let Value::Bool(v) = value
-                    && switch.is_active() != v
-                {
-                    switch.set_active(v);
-                }
-            });
-        }
-        Kind::Choice(choices) => {
-            let labels: Vec<&str> = choices.iter().map(|c| choice_label(knob.key, c)).collect();
-            let drop = gtk::DropDown::from_strings(&labels);
-            drop.set_valign(gtk::Align::Center);
-            row.add_suffix(&drop);
-            row.set_activatable_widget(Some(&drop));
-            {
-                let file = file.clone();
-                let set_reset = set_reset.clone();
-                drop.connect_selected_notify(move |drop| {
-                    if file.updating() {
-                        return;
-                    }
-                    if let Some(c) = choices.get(drop.selected() as usize) {
-                        let v = Value::Choice(c);
-                        set_reset(v);
-                        file.set(knob.key, Some(v));
-                    }
-                });
-            }
-            {
-                let file = file.clone();
-                reset.connect_clicked(move |_| file.set(knob.key, None));
-            }
-            file.listen(move |settings| {
-                let value = value_of(settings);
-                set_reset(value);
-                if let Value::Choice(v) = value
-                    && let Some(i) = choices.iter().position(|c| *c == v)
-                    && drop.selected() != i as u32
-                {
-                    drop.set_selected(i as u32);
-                }
-            });
-        }
-        Kind::Color => {
-            let button = gtk::ColorDialogButton::new(Some(gtk::ColorDialog::builder().with_alpha(false).title(knob.title).build()));
-            button.set_valign(gtk::Align::Center);
-            row.add_suffix(&button);
-            row.set_activatable_widget(Some(&button));
-            let rgba = |[r, g, b]: [u8; 3]| gtk::gdk::RGBA::new(r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0);
-            let bytes = |c: &gtk::gdk::RGBA| [c.red(), c.green(), c.blue()].map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8);
-            {
-                let file = file.clone();
-                let set_reset = set_reset.clone();
-                button.connect_rgba_notify(move |button| {
-                    if file.updating() {
-                        return;
-                    }
-                    let v = Value::Color(bytes(&button.rgba()));
-                    if Some(v) == file.settings().value(knob.key) {
-                        return;
-                    }
-                    set_reset(v);
-                    file.set(knob.key, Some(v));
-                });
-            }
-            {
-                let file = file.clone();
-                reset.connect_clicked(move |_| file.set(knob.key, None));
-            }
-            file.listen(move |settings| {
-                let value = value_of(settings);
-                set_reset(value);
-                if let Value::Color(c) = value
-                    && bytes(&button.rgba()) != c
-                {
-                    button.set_rgba(&rgba(c));
-                }
-            });
-        }
+            set_reset(v);
+            file.set(knob.key, Some(v));
+        });
     }
+    {
+        let file = file.clone();
+        reset.connect_clicked(move |_| file.set(knob.key, None));
+    }
+    let row2 = row.clone();
+    file.listen(move |settings| {
+        let look = rules::look(knob, settings);
+        row2.set_title(look.title);
+        row2.set_subtitle(&glib::markup_escape_text(look.subtitle));
+        row2.set_sensitive(look.sensitive);
+        if let Some(visible) = look.visible {
+            row2.set_visible(visible);
+        }
+        control.follow(knob, settings);
+        let value = settings.value(knob.key).unwrap_or(knob.default);
+        set_reset(value);
+        control.show(value);
+    });
     row
 }
 
