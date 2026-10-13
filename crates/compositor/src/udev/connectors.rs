@@ -79,7 +79,7 @@ pub fn scan(state: &mut State) {
             .filter_map(|c| Some((*c, backend.drm.get_connector(*c, true).ok()?)))
             .filter(|(_, info)| info.state() == connector::State::Connected && !info.modes().is_empty())
             .collect();
-        connected.sort_by_key(|(_, info)| !displays::is_builtin(info.interface().as_str()));
+        connected.sort_by_key(|(_, info)| !displays::is_builtin(&format!("{}-{}", info.interface().as_str(), info.interface_id())));
 
         let mut gone = Vec::new();
         for i in (0..backend.surfaces.len()).rev() {

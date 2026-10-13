@@ -30,6 +30,7 @@
   - `crates/compositor/tests/*.rs`는 진짜 `subline --headless`를 제 `XDG_RUNTIME_DIR`로 띄워 IPC와 Wayland 클라이언트로 모는 통합 시험이다(도우미는 `tests/common/`). headless도 그리므로 그리기 경로까지 시험된다.
   - 디버그 빌드에서는 `verify_invariants()`(`invariants.rs`)가 격자·디스플레이를 바꿀 때마다 규칙을 확인하고 깨지면 패닉한다. `tests/random.rs`가 창·격자·디스플레이를 씨앗 있는 무작위로 바꾸고, `layout.rs`·`bsp.rs`에도 무작위 연산 시험이 있다. 규칙을 바꾸면 `invariants.rs`와 문서의 규칙 표를 함께 고친다.
   - 부하가 크면 가끔 실패하는 시험이 있다(목록은 문서의 시험 절). 다시 돌려 보고 나서 걱정한다.
+  - udev 백엔드, 출력 적용, 프레임 박자, 회전, 스크린샷·화면 복사, 입력 장치 매핑을 고쳤으면(그리고 기기에 설치하기 전에) `tools/drm-check.sh`를 돌린다([DRM 검사](docs/testing.md#drm-검사)). vkms 가상 카드와 따로 둔 시트(`seat-subline-check`)에 두 번째 `subline --drm`을 띄워 진짜 KMS·핫플러그·pageflip·libinput을 지난다. 주인의 세션(seat0, 패널의 카드)에 닿지 않아 언제든 돌려도 되고 사람을 부르지 않는다. 2분쯤 걸리고 결과는 `~/subline-checks/<시각>-drm/report.md`다. `tests/drm.rs`는 변수(`SUBLINE_DRM_CHECK_CARD`)가 없으면 그냥 지나간다.
   - 기기에서 띄우는 시험이 아니면 headless로 한다. 짧은 `XDG_RUNTIME_DIR`(`mktemp -d /tmp/sl.XXXX`)을 쓰고, 앱을 띄울 때는 `dbus-run-session`으로 버스를 따로 둔다(아니면 살아 있는 세션을 건드린다).
   - GPU 그리기(GLES, dmabuf, 화면 셰이더, 회전 애니메이션)는 `subline --headless --gpu`가 렌더 노드에서 세션 옆에 띄워 본다. `cargo test -p subline --test gpu`, 그리기를 고쳤으면 `SUBLINE_TEST_GPU=1 cargo test -p subline`으로 모든 headless 시험을 GPU로도 돌린다.
 - 성능에 닿는 것(그리기, 프레임, 셸 화면, 데이터 제공, IPC)을 바꾸면 `tools/bench.sh`(release, GPU headless, 시나리오마다 5번, 약 12분, `--only a,b`로 좁힌다)를 돌려 `perf/baseline/<호스트>.json`과 비교한다. 끝 상태 1이면 나빠진 것이니 `perf/runs/`의 JSON에서 부분을 보고 고친다.

@@ -12,6 +12,7 @@
 | headless | `cargo test -p subline` (`crates/compositor/tests/*.rs`) | 어디서나 | 진짜 `subline --headless`를 IPC와 Wayland 클라이언트로 몬다. pixman으로 그려 그리기 경로도 지나고, 디버그 빌드라 `verify_invariants`가 돈다. 제스처는 IPC `replay`로 넣는다 |
 | GPU headless | `cargo test -p subline --test gpu`, `SUBLINE_TEST_GPU=1 cargo test -p subline` | 렌더 노드가 있는 곳(세션 옆에서) | 기기의 GLES 그리기 경로, dmabuf 가져오기, 화면 셰이더, 회전 애니메이션, damage 추적([아래](#gpu-headless와-성능-기준선)) |
 | 성능 기준선 | `tools/bench.sh` | 기준선을 만든 기기 | release GPU headless의 시나리오마다 프레임 비용, CPU 시간, 메모리를 기준선과 비교 |
+| DRM(vkms) | `tools/drm-check.sh` (`crates/compositor/tests/drm.rs`) | 기기(vkms가 있는 커널), 주인의 세션 옆에서 | 진짜 udev 백엔드: KMS 모드 설정, 커넥터 핫플러그, 출력마다의 pageflip과 vblank, DPMS, GBM·EGL(Mesa kmsro로 기기 GPU에서 그린다), libinput의 uinput 터치·키, monitor-sensor → 회전, screencopy, 잠금. 커널의 원자 상태(debugfs)로 맞춰 본다. 끝에 운전 단계 전체를 이 인스턴스에 돌린다 |
 | 실기기 조용한 단계 | `tools/device-check.sh` | 기기의 살아 있는 세션 | 읽기만: IPC, 디스플레이, 입력 장치의 자리, 스크린샷과 grim, 실제 클라이언트(foreign-toplevel, swayidle, wl-clipboard), 로그와 저널, 쉴 때의 CPU와 프레임 |
 | 실기기 운전 단계 | `tools/device-check.sh --intrusive` | 기기의 살아 있는 세션, 주인이 손을 뗐을 때 | 진짜 커널·udev·libinput 경로의 터치와 키(uinput), DRM 백엔드 위의 회전, 화면 끄기, VT 바꾸기, 잠금, 실제 앱(mpv, GNOME 앱)과 MPRIS |
 
@@ -109,6 +110,47 @@ dbus-run-session -- sh -c 'subline --headless=1904x3040@2 --touch-rotation=0 --n
 - 격리: `--isolated`로 만든 장치는 같은 규칙이 `ID_SEAT=seat-subline-check`에 앉힌다. seat0의 세션(살아 있는 subline의 libinput)은 그것을 열지 않고, 노드를 직접 연 리더만 본다. `tools/check/inject-selftest.sh`가 이것으로 주입기 자체를 시험한다: 장치를 만들고, 살아 있는 subline이 열지 않았는지 확인한 뒤(열었으면 아무것도 넣지 않고 멈춘다) `libinput debug-events`로 읽어 탭의 자리, 기록한 trace의 길이(5% 안), 키 차례를 맞춰 본다.
 
 uinput 키보드가 있는 동안 subline은 물리 키보드가 붙었다고 본다(화상 키보드가 저절로 뜨지 않는다). 운전 단계가 끝나면 장치가 사라져 원래대로다.
+
+`--isolated --usb`로 만든 장치는 DRM 검사의 규칙(`73-subline-drm-check.rules`)이 `ID_BUS=usb`를 붙여 USB 터치 모니터처럼 `[touch] output`의 디스플레이에 놓인다. `subline-check live --isolated`는 운전 단계의 장치를 격리해 만든다: 검사 시트의 subline(아래 DRM 검사)만 그것을 받는다.
+
+## DRM 검사
+
+`tools/drm-check.sh`는 주인의 세션(seat0, 패널의 카드)을 건드리지 않고 진짜 `--drm` 백엔드를 시험한다. 언제든 돌려도 된다: 주인의 화면·입력·센서에 닿지 않고, 소리(`SUBLINE_SOUND_CMD=true`)와 진동(다른 시트의 모터는 열지 않는다)도 없다.
+
+```sh
+tools/drm-check.sh                  # 준비, 시험, 정리, ~/subline-checks/<시각>-drm/report.md
+tools/drm-check.sh --no-live        # 운전 단계 전체(약 1분)는 빼고
+tools/drm-check.sh -- uinput        # cargo test의 거르기
+tools/drm-check.sh setup            # 카드와 규칙만 (손으로 띄워 볼 때), teardown으로 치운다
+```
+
+- 준비: udev 규칙 둘(`tools/check/72-subline-check.rules`, `73-subline-drm-check.rules`)을 깔고(없던 것만, 정리할 때 다시 뺀다), `vkms`를 `create_default_dev=0`으로 올리고(이미 올라 있었으면 그대로 두고 내리지도 않는다), configfs에 `/sys/kernel/config/vkms/subline-check`를 만든다: CRTC 셋, 각각 주 평면과 커서 평면, 인코더, 커넥터. Virtual-1은 내장 패널 자리(`SUBLINE_BUILTIN_CONNECTOR`), Virtual-2·3은 모니터로 처음엔 빠져 있다. 커넥터의 `status` 파일은 사용자에게 넘겨 시험이 sudo 없이 꽂고 뺀다. 규칙이 카드를 `ID_SEAT=seat-subline-check`에 앉히고 `master-of-seat`·`uaccess`를 떼므로 seat0의 세션과 logind는 그 카드를 보지 않는다. 카드가 그 시트에 앉지 않았으면 아무것도 띄우지 않고 멈춘다.
+- 시험마다 `subline --drm --drm-device=/dev/dri/cardN --seat=seat-subline-check --no-session-env`을 사용자로 띄운다(`LIBSEAT_BACKEND=noop`: 사용자가 `video`·`input` 그룹이라 노드를 직접 연다. vkms에는 다른 마스터가 없어 DRM 마스터가 된다). `XDG_RUNTIME_DIR`·설정·상태·`HOME`은 시험의 임시 폴더, 세션 버스는 시험의 것이다. `monitor-sensor`는 PATH 앞의 대역이 시험이 쓰는 파이프를 읽어 iio-sensor-proxy의 말을 그대로 낸다.
+- 커널 쪽 확인은 `sudo -n cat /sys/kernel/debug/dri/N/state`(커넥터 → CRTC, CRTC의 `active`와 모드)다. sudo가 안 되면 그 확인만 빼고 알린다.
+- 결과: `report.md`(시험마다 ok/FAILED와 잰 값: 프레임 수, 간격, 스크린샷 차이), `cargo-test.txt`, `shots/`, 실패한 시험의 컴포지터 로그 `logs/`, 운전 단계의 `live/report.md`.
+
+| 시험 | 하는 것 | 확인 |
+| --- | --- | --- |
+| card and seat | 띄우기 | Virtual-1이 내장·주 디스플레이로 1024x768@60, KMS에서 켜짐. 다른 누구도 카드를 열지 않았고 subline은 다른 카드와 seat0의 입력 노드를 열지 않았다 |
+| vblank | 패널과 모니터에 창 하나씩, 그다음 `es2gears_wayland` 하나씩 | 새것 없는 창도 2초에 90~130번 프레임 콜백, GL 창이 있으면 출력마다 2초에 110번 넘게 flip하고 간격이 8.4 ms 아래이거나 33.4 ms 넘는 일이 거의 없다 |
+| hotplug | Virtual-2 꽂기, 거기 창, 빼기, 다시 꽂기, Virtual-3 | 모니터가 패널 오른쪽, 빼면 그 격자가 패널로 와서 기다리고 KMS에서 꺼짐, 다시 꽂으면 돌려받음, 셋이면 CRTC 셋 |
+| mirror | Virtual-2를 Virtual-1의 거울로, 다시 따로, Virtual-1 끄기 | 거울은 자리가 없고 KMS에서 켜져 있으며 그림이 같다(평균 차 4 아래), 모니터만 남으면 셸을 그린다 |
+| modes | Virtual-2를 1920x1080, Virtual-1을 800x600, 빼고 꽂기, 컴포지터 다시 띄우기 | KMS의 모드, 스크린샷 크기, `displays.toml`로 다시 꽂아도 새 세션에서도 같은 모드 |
+| dpms | `screen-power off`, `on` | KMS에서 CRTC가 꺼지고 프레임 0~1개, 켜면 다시 켜지고 그린다 |
+| readback | 단색 창 | IPC 스크린샷(pixman)과 셸의 스크린샷(GLES로 읽어 옴)에서 창의 색, 둘의 차, grim(wlr-screencopy)과 IPC의 차가 평균 8 이하 |
+| sensor | monitor-sensor가 `left-up`, `normal`을 말함 | 패널 출력이 90으로 돌고 회전 애니메이션(캡처와 층)이 오류 없이 끝나며, 두 스크린샷이 세워진 768x1024로 같다. KMS 모드는 그대로 |
+| uinput | `inject --isolated serve` | 검사 시트의 터치스크린과 키보드를 libinput이 보고 패널에 놓으며, 위 엣지 끌기가 패널을 열고, 홈 검색에 친 글자가 아이콘을 줄인다 |
+| usb touch | `[touch] output = "Virtual-3"`, `inject --isolated --usb serve` | 터치스크린이 Virtual-3에 놓이고 거기서 끈 엣지가 그 디스플레이에서 패널을 연다 |
+| lock | `subline-check lock --seconds 3` | 잠기고 패널에 잠금 표면이 그려지며 풀린다 |
+| pause | | 건너뜀: 아래 표 |
+| live | 운전 단계 전체(`live --intrusive --force --isolated --skip vt,journal,traces`), 패널을 2560x1600으로 | 운전 단계의 표가 모두 통과. vt는 seat0의 화면을 가져가고, journal은 주인의 로그이며, traces는 기기의 세로 패널에서 기록한 것이라 뺀다 |
+
+DRM 검사로 찾은 것(2026-10-13): 작은 디스플레이(1024x768이나 800x600을 배율 2로)에서 오버뷰의 맞춤 영역과 홈의 앱 영역이 음수 크기가 되어 컴포지터가 패닉했다(headless 회귀 시험 `displays::a_small_display_draws_every_view`). 돌아간 출력의 IPC 스크린샷이 모드 크기로 잘렸다(`hooks::a_sensor_reading_turns_the_panel`).
+
+### 언제 돌리나
+
+- udev 백엔드(`udev/`), 출력 적용(`outputs.rs`, `displays.rs`), 프레임 박자(`frame.rs`), 회전·스크린샷·화면 복사, 입력 장치 매핑을 고쳤을 때, 기기에 설치하기 전에.
+- 커널을 바꾼 뒤(vkms, configfs, debugfs가 그대로인지).
 
 ## 설치한 뒤
 
@@ -223,44 +265,46 @@ tools/bench.sh --list
 
 ## 동작마다 확인하는 층
 
-| 영역 | 단위 | headless | 실기기 조용한 | 실기기 운전 | 남은 것 |
-| --- | --- | --- | --- | --- | --- |
-| 배치 모델(리본, 격자, BSP, 규칙) | 무작위 연산 | 무작위 시험, `verify_invariants` | 창 수(toplevels) | 창 열고 닫기 | |
-| 제스처 인식(엣지, 세 ·네 손가락, 모으기, 탭) | 기록 재생 | `replay` | | uinput 합성·기록 trace, `edge-ended` | 주인 손의 느낌(아래) |
-| 터치 → 디스플레이 매핑, 터치 회전 | 회전 좌표 | | `inputs` | uinput + `sensor` | 두 터치스크린 동시 |
-| 키 경로, 단축키, 한글 조합 | 두벌식 벡터 | IPC `key`, 입력기 시험 | | uinput 키보드(F11, 홈 검색) | |
-| 홈, 독, 오버뷰, 패널과 탭, control center | | IPC 상태, 스크린샷 | 스크린샷 | 제스처 + 상태 + 스크린샷 | |
-| 길게 누르기 메뉴(독 아이콘, 타일 들기) | | 일부(tiles 시험) | | 스크린샷만 | 메뉴 상태를 IPC로 |
-| 전체 화면 | | fullscreen 시험 | | mpv `--fs`, F11 | |
-| 미디어 탭(MPRIS) | | 버스 시험 | | mpv-mpris | |
-| 회전과 회전 애니메이션 | | `sensor` 훅(애니메이션 없이) | 출력 회전 | `sensor` 훅, DRM 위 애니메이션 | 실제 가속도계 |
-| 화면 끄기(DPMS) | | `screen-power` 상태 | 상태 | 끄기·켜기, 프레임 | 패널이 실제로 꺼졌는지 |
-| VT 바꾸기, 세션 멈춤·되살리기 | | | | `chvt` 왕복, 프레임 | |
-| 잠금(ext-session-lock) | | lock 시험 | | 잠그는 클라이언트 | |
-| 진동, 효과음 | | `feedback` 이벤트 | | `feedback` 이벤트 | 모터와 스피커의 실제 출력 |
-| 화면 캡처(screencopy), 스크린샷 | | capture 시험 | grim 대 IPC | 단계마다 | |
-| foreign-toplevel, data-control, idle-notify | | protocols 시험 | 실제 클라이언트 | | |
-| 디스플레이 핫플러그, 모드 설정 | 배치 계산 | `output-add`·`output-remove` | 모드 | | 실제 커넥터와 KMS |
-| 프레임 박자, 성능 | | perf 시험, `tools/bench.sh`(GPU, 기준선) | 쉴 때 CPU·프레임 | 단계 동안 분포 | 실제 주사율·pageflip·스캔아웃(위 GPU headless 절) |
-| GPU 그리기, dmabuf, 화면 셰이더 | 셰이더 변환 | `tests/gpu.rs`, `SUBLINE_TEST_GPU=1` | | 실제 앱 | |
-| 세션 저장·복원 | | session 시험 | | `session.json` 비교 | |
-| 그리터·greetd 로그인 | | greeter 시험 | | | 실제 PAM 로그인(아래) |
-| 설정 앱 | 순수 부분 | | | | GTK 화면(아래) |
+| 영역 | 단위 | headless | DRM(vkms) | 실기기 조용한 | 실기기 운전 | 남은 것 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 배치 모델(리본, 격자, BSP, 규칙) | 무작위 연산 | 무작위 시험, `verify_invariants` | live(창 열고 닫기) | 창 수(toplevels) | 창 열고 닫기 | |
+| 제스처 인식(엣지, 세 ·네 손가락, 모으기, 탭) | 기록 재생 | `replay` | uinput 엣지, live의 합성 제스처 | | uinput 합성·기록 trace, `edge-ended` | 주인 손의 느낌(아래) |
+| 터치 → 디스플레이 매핑, 터치 회전 | 회전 좌표 | | 검사 시트의 uinput: 내장, USB(`[touch] output`) | `inputs` | uinput + `sensor` | 두 터치스크린 동시 |
+| 키 경로, 단축키, 한글 조합 | 두벌식 벡터 | IPC `key`, 입력기 시험 | uinput 키보드(홈 검색), live | | uinput 키보드(F11, 홈 검색) | |
+| 홈, 독, 오버뷰, 패널과 탭, control center | | IPC 상태, 스크린샷, 작은 디스플레이 | live | 스크린샷 | 제스처 + 상태 + 스크린샷 | |
+| 길게 누르기 메뉴(독 아이콘, 타일 들기) | | 일부(tiles 시험) | | | 스크린샷만 | 메뉴 상태를 IPC로 |
+| 전체 화면 | | fullscreen 시험 | live(mpv) | | mpv `--fs`, F11 | |
+| 미디어 탭(MPRIS) | | 버스 시험 | live(mpv-mpris) | | mpv-mpris | |
+| 회전과 회전 애니메이션 | | `sensor` 훅(애니메이션 없이), 스크린샷 크기 | monitor-sensor의 말 → 출력 회전, DRM 위 애니메이션, 두 스크린샷 | 출력 회전 | `sensor` 훅, DRM 위 애니메이션 | iio-sensor-proxy 자체(아래) |
+| 화면 끄기(DPMS) | | `screen-power` 상태 | 커널의 CRTC `active`, 프레임 | 상태 | 끄기·켜기, 프레임 | 기기 패널의 CRTC(아래) |
+| VT 바꾸기, 세션 멈춤·되살리기 | | | 건너뜀(아래) | | `chvt` 왕복, 프레임 | |
+| 잠금(ext-session-lock) | | lock 시험 | 잠그는 클라이언트, 잠금 표면의 색 | | 잠그는 클라이언트 | |
+| 진동, 효과음 | | `feedback` 이벤트 | 다른 시트의 모터를 열지 않음 | | `feedback` 이벤트 | 모터와 스피커의 실제 출력 |
+| 화면 캡처(screencopy), 스크린샷 | | capture 시험, 회전한 출력 | pixman 대 GLES 읽기 대 grim, 돌린 패널 | grim 대 IPC | 단계마다 | |
+| foreign-toplevel, data-control, idle-notify | | protocols 시험 | live | 실제 클라이언트 | | |
+| 디스플레이 핫플러그, 모드 설정 | 배치 계산 | `output-add`·`output-remove` | configfs로 꽂고 빼기, 거울, 모니터만, KMS 모드, `displays.toml` | 모드 | | |
+| 프레임 박자, 성능 | | perf 시험 | 출력마다 vblank의 flip 수와 간격(es2gears) | 쉴 때 CPU·프레임 | 단계 동안 분포 | GPU headless 절 |
+| GPU 그리기, dmabuf, 화면 셰이더 | 셰이더 변환 | `tests/gpu.rs`, `SUBLINE_TEST_GPU=1` |  | | 실제 앱 | |
+| 카드와 시트 고르기 | | | 다른 카드·seat0 입력을 열지 않음, 누구도 그 카드를 열지 않음 | | | |
+| 세션 저장·복원 | | session 시험 | live | | `session.json` 비교 | |
+| 그리터·greetd 로그인 | | greeter 시험 | | | | 실제 PAM 로그인(아래) |
+| 설정 앱 | 순수 부분 | | | | | GTK 화면(아래) |
 
 ## 아직 확인하지 못하는 것
 
 | 무엇 | 왜 못 하나 | 계획 |
 | --- | --- | --- |
-| 실제 모니터 핫플러그와 DRM 모드 설정 | 이 커널에 가상 KMS가 없다. headless의 `output-add`는 KMS를 지나지 않는다 | y705 커널에 `CONFIG_DRM_VKMS`를 켠다. vkms의 configfs(`/sys/kernel/config/vkms`)로 커넥터를 만들고 꽂고 빼며 `subline --drm`이 그것을 보게 한다. 검사에 hotplug 단계(디스플레이 수, `outputs`, 격자 넘기기, 스크린샷)를 더한다 |
-| 실제 가속도계 | IIO 더미 장치가 없다. 지금은 `sensor` 훅이 monitor-sensor 자리에 값을 넣는다 | `CONFIG_IIO_SIMPLE_DUMMY`(configfs의 iio sw 장치)를 켜 iio-sensor-proxy가 읽는 가짜 가속도계를 두고, 값을 써서 monitor-sensor → subline 전체를 지난다 |
+| iio-sensor-proxy가 가속도계를 읽어 monitor-sensor에 말하기까지 | 기기의 가속도계는 IIO가 아니라 SSC 센서 허브(libssc, QRTR)로 오고, iio-sensor-proxy는 시스템 버스의 서비스 하나다. `iio_simple_dummy`(configfs `iio/devices/dummy`)는 축이 x 하나(`in_accel_x_raw`, 값을 쓸 수 없다)라 프록시의 udev 규칙(x·y·z)에 들지 않는다. 가짜 가속도계를 시스템 프록시가 보게 하면 주인의 화면이 돌 수 있고, 따로 띄운 프록시도 같은 SSC 허브를 연다 | 확인하는 경계는 monitor-sensor의 출력이다: DRM 검사가 그 출력을 그대로 내는 대역으로 monitor-sensor → subline(파싱, 회전, 애니메이션, KMS)을 지나고, 파싱은 기록한 줄로 단위 시험한다. 프록시까지 보려면 \[미결\]: uinput 가속도계(`INPUT_PROP_ACCELEROMETER`, 프록시의 `input-accel`)를 따로 둔 시스템 버스(`DBUS_SYSTEM_BUS_ADDRESS`)와 SSC를 막은 마운트 이름공간의 프록시에 물리는 길. 주인이 정한다 |
+| 세션 멈춤·되살리기(libseat) | DRM 검사의 인스턴스는 libseat의 noop 백엔드라 세션이 멈추지 않고, seat0이 아닌 시트에는 VT가 없으며 seatd·logind는 여기서 seat0만 맡는다 | 기기 세션의 운전 단계 `vt`(`chvt` 왕복)가 확인한다. 가상 시트에서 하려면 logind 다중 시트에 그 시트의 세션이 있어야 한다 |
 | 진동 모터와 스피커의 실제 출력 | 소리는 내지 않기로 했고(기기 오디오 DSP가 재생 중 세션이 바뀌면 멈춘다), 모터의 떨림은 읽을 길이 없다 | 효과음은 `pw-dump`로 재생 스트림이 생겼다 사라지는지를 소리 없이 본다(널 싱크로 보낸 `SUBLINE_SOUND_CMD`나 음소거 싱크). 진동은 `feedback` 이벤트와 force-feedback 장치에 올라간 효과(EVIOCSFF 성공, 쓰기 성공)를 로그로 확인하는 데서 멈춘다 |
 | 손맛(스프링, 던지기, 고무줄) | 느낌은 사람의 것이다 | 느낌을 수치로 바꾼다: 기록한 trace를 넣고 perf 덤프나 새 IPC로 프레임마다의 위치 궤적을 받아, 손가락을 따르는 지연(프레임 수), 놓은 뒤 스프링의 오버슈트와 안착 시간, 던지기의 거리를 기준값과 비교한다. 기준값은 주인이 좋다고 한 빌드의 궤적이다 |
 | 길게 누르기 메뉴, 독 메뉴, 타일 들기의 화면 | IPC 상태에 없다 | 메뉴와 들린 타일을 `state`에 내놓는다(`menu`, `lifted`). 그때까지 운전 단계는 스크린샷만 남긴다 |
-| 패널이 실제로 꺼졌는지(DPMS) | 프레임이 멈춘 것만 본다 | DRM 커넥터의 `DPMS`·`ACTIVE` 속성을 IPC `outputs`에 내놓는다(sysfs의 DRM 쓰기는 하지 않는다) |
+| 기기 패널이 실제로 꺼졌는지(DPMS) | DRM 검사가 같은 코드로 vkms의 CRTC가 꺼지는 것은 보지만, 기기의 실기기 검사는 프레임이 멈춘 것만 본다 | 실기기 검사가 패널 카드의 `/sys/kernel/debug/dri/1/state`를 읽기만 해서(`sudo -n`) DSI-1의 CRTC `active`를 맞춰 본다. 패널 자체(백라이트)는 남는다 |
+| 기기에서 기록한 trace를 DRM 위에서 | trace는 기기의 세로 패널(1904x3040) 좌표이고 vkms에는 세로 모드가 없다 | headless `replay`와 기기의 운전 단계가 본다 |
 | 두 터치스크린 동시 | 인식기가 하나다([코드 구조](architecture.md#남은-것)) | 인식기를 장치마다로 나눈 뒤 주입기로 장치 둘을 만들어 동시에 넣는다 |
 | 실제 PAM 로그인(그리터 → greetd → 세션) | 비밀번호가 필요하다 | 시험 사용자를 만들어 그 비밀번호로 주입기가 그리터에 친다. 주인이 사용자를 만들지 정한다 |
 | 설정 앱의 화면 | GTK 앱을 몰 도구가 없다 | headless subline 위에 띄워 AT-SPI(접근성 버스)로 위젯을 찾고 누르며 스크린샷을 남긴다 |
-| 블루투스 키보드, 외부 USB 터치 모니터 | 기기가 있어야 한다 | 주입기에 `BUS_USB`로 만드는 옵션을 더해 USB 터치 모니터의 매핑(`[touch] output`)을 본다. 블루투스는 uhid로 같은 것을 만든다 |
+| 블루투스 키보드 | 기기가 있어야 한다 | uhid로 블루투스 HID 장치를 만들어 검사 시트에 앉힌다. USB 터치 모니터의 매핑은 DRM 검사의 `--usb`가 본다 |
 
 ## 정한 것 \[잠정\]
 
@@ -268,4 +312,5 @@ tools/bench.sh --list
 - 쉴 때의 기준: CPU 5%, 10초에 프레임 30개. grim과 IPC 스크린샷의 차이는 채널마다 평균 8.
 - 느린 프레임 5% 넘으면 실패.
 - 홈에서 여는 앱: GNOME 계산기, 시계, 문자표, 글꼴 가운데 처음 깔린 것.
-- 주입한 장치의 이름은 `subline-check touchscreen`·`keyboard`, 격리하면 `subline-check isolated …`.
+- 주입한 장치의 이름은 `subline-check touchscreen`·`keyboard`, 격리하면 `subline-check isolated …`, USB로 보이게 하면 `subline-check isolated usb …`.
+- DRM 검사: 검사 시트의 이름 `seat-subline-check`, vkms 장치 `subline-check`(커넥터 셋, Virtual-1이 내장). 60 Hz에서 2초에 flip 110개 이상, 새것 없는 창의 프레임 콜백 90~130개. 거울과 원본의 차 평균 4, GLES 읽기·pixman·grim 사이 8.

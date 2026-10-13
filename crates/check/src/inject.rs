@@ -12,7 +12,7 @@ use subline_gesture::{Trace, TouchEvent};
 
 use crate::uinput::{Axes, Device, NAME_PREFIX, Touch};
 
-pub const USAGE: &str = "usage: subline-check inject [--isolated] [--axes WxH] <what>
+pub const USAGE: &str = "usage: subline-check inject [--isolated [--usb]] [--axes WxH] <what>
   what: serve                      commands as JSON lines on stdin, a reply line each
         trace <file.jsonl>...      recorded traces (native panel coordinates), in real time
         tap X Y | long-press X Y MS | swipe FINGERS X0 Y0 X1 Y1 MS | edge top|bottom|left|right ALONG MM MS [REST_MS]
@@ -21,6 +21,8 @@ pub const USAGE: &str = "usage: subline-check inject [--isolated] [--axes WxH] <
         text STRING | key COMBO     e.g. key alt+F11
   --isolated  names the devices so the udev rule (tools/check/install.sh) puts them on a seat of
               their own: no session takes them, only a reader opened on the node
+  --usb       names them so the DRM check's rule (tools/drm-check.sh) says they are on USB:
+              subline maps the touchscreen as a USB touch monitor's (`[touch] output`)
   --axes      the touchscreen's axes when there is no panel to copy them from";
 
 /// What `serve` reads, one per line.
@@ -52,8 +54,12 @@ pub struct Injector {
 }
 
 impl Injector {
-    pub fn new(isolated: bool, axes: Option<Axes>) -> io::Result<Self> {
-        let prefix = if isolated { format!("{NAME_PREFIX} isolated") } else { NAME_PREFIX.to_owned() };
+    pub fn new(isolated: bool, usb: bool, axes: Option<Axes>) -> io::Result<Self> {
+        let prefix = match (isolated, usb) {
+            (true, true) => format!("{NAME_PREFIX} isolated usb"),
+            (true, false) => format!("{NAME_PREFIX} isolated"),
+            (false, _) => NAME_PREFIX.to_owned(),
+        };
         let panel = crate::uinput::panel_touchscreen();
         let like = panel.as_ref().map(|(path, name, _)| format!("{name} ({})", path.display()));
         let axes = panel.map(|(_, _, axes)| axes).or(axes).unwrap_or(Axes::pixels(1904, 3040));
@@ -199,16 +205,21 @@ fn parse_axes(s: &str) -> Option<Axes> {
 
 pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let mut args: Vec<String> = args.to_vec();
-    let (mut isolated, mut axes) = (false, None);
+    let (mut isolated, mut usb, mut axes) = (false, false, None);
     while let Some(flag) = args.first().filter(|a| a.starts_with("--")).cloned() {
         args.remove(0);
         match flag.as_str() {
             "--isolated" => isolated = true,
+            "--usb" => usb = true,
             "--axes" if !args.is_empty() => axes = Some(parse_axes(&args.remove(0)).ok_or(USAGE)?),
             _ => return Err(USAGE.into()),
         }
     }
-    let mut injector = Injector::new(isolated, axes)?;
+    // A device on USB without the isolated seat would land on the live session.
+    if usb && !isolated {
+        return Err(USAGE.into());
+    }
+    let mut injector = Injector::new(isolated, usb, axes)?;
     if args.first().map(String::as_str) == Some("serve") {
         return serve(&mut injector);
     }

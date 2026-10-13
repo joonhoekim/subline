@@ -14,6 +14,9 @@ fn a_sensor_reading_turns_the_panel() {
     let transform = || compositor.outputs().outputs[0].transform.clone();
     compositor.send(Request::Sensor("left-up".into()));
     assert_eq!(transform(), "90");
+    compositor.wait_still();
+    let shot = compositor.screenshot();
+    assert_eq!((shot.width, shot.height), (1520, 952), "the screenshot is upright, the mode turned");
     compositor.send(Request::Sensor("normal".into()));
     assert_eq!(transform(), "normal");
     let reply = Socket::connect_to(&compositor.ipc).unwrap().send(&Request::Sensor("sideways".into())).unwrap();

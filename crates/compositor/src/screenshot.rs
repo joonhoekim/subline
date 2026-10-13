@@ -85,6 +85,7 @@ impl Subline {
             Some(name) => self.displays.named(name).ok_or_else(|| format!("no display {name}"))?,
             None => self.main_output().ok_or("no output")?.clone(),
         };
+        // Upright, as screenshot_gles: a turned display's picture is the mode turned.
         let size = output.current_transform().transform_size(output.current_mode().ok_or("output has no mode")?.size);
         let scale = output.current_scale().fractional_scale();
         let (w, h) = (size.w as usize, size.h as usize);

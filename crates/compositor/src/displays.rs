@@ -161,8 +161,12 @@ impl Displays {
     }
 }
 
+/// `SUBLINE_BUILTIN_CONNECTOR` names one more connector that stands for the panel: a virtual
+/// card's (vkms) in the DRM check, which has no panel connectors.
 pub fn is_builtin(connector_name: &str) -> bool {
-    ["eDP", "DSI", "LVDS"].iter().any(|p| connector_name.starts_with(p))
+    static EXTRA: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    let extra = EXTRA.get_or_init(|| std::env::var("SUBLINE_BUILTIN_CONNECTOR").ok().filter(|s| !s.is_empty()));
+    ["eDP", "DSI", "LVDS"].iter().any(|p| connector_name.starts_with(p)) || extra.as_deref() == Some(connector_name)
 }
 
 /// A guess for a monitor's scale from its density, until the user picks one: 1 per 110 ppi in

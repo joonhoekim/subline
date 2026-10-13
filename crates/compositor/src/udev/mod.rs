@@ -60,12 +60,25 @@ fn udev(state: &mut State) -> Option<&mut Udev> {
     }
 }
 
-pub fn init(event_loop: &mut EventLoop<'static, State>, sub: &mut Subline, rotation: Rotation, scale: f64) -> Result<Backend, Box<dyn std::error::Error>> {
+/// Where the backend runs: the session's seat and its first GPU unless told otherwise. A second
+/// instance on a virtual card (tools/drm-check.sh) names both, under libseat's noop backend.
+#[derive(Default)]
+pub struct Place {
+    pub device: Option<PathBuf>,
+    pub seat: Option<String>,
+}
+
+pub fn init(event_loop: &mut EventLoop<'static, State>, sub: &mut Subline, place: Place, rotation: Rotation, scale: f64) -> Result<Backend, Box<dyn std::error::Error>> {
     let (mut session, session_events) = LibSeatSession::new()?;
-    let seat = session.seat();
-    let path: PathBuf = match primary_gpu(&seat)? {
+    let seat = place.seat.unwrap_or_else(|| session.seat());
+    // primary_gpu prefers a card with a render node: a virtual one (vkms) never wins over the
+    // device's own.
+    let path: PathBuf = match place.device {
         Some(path) => path,
-        None => all_gpus(&seat)?.into_iter().next().ok_or("no GPU")?,
+        None => match primary_gpu(&seat)? {
+            Some(path) => path,
+            None => all_gpus(&seat)?.into_iter().next().ok_or("no GPU")?,
+        },
     };
     tracing::info!(?path, seat, "drm device");
     let fd = session.open(&path, OFlags::RDWR | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NONBLOCK)?;
@@ -168,7 +181,10 @@ pub fn init(event_loop: &mut EventLoop<'static, State>, sub: &mut Subline, rotat
         }
     })?;
 
-    crate::gpu::dmabuf_global(sub, &renderer)?;
+    // A card without a render node (vkms, drawn through kms_swrast) leaves clients to shared memory.
+    if let Err(err) = crate::gpu::dmabuf_global(sub, &renderer) {
+        tracing::info!(%err, "no dmabuf: clients draw in shared memory");
+    }
 
     // The strip's clock turns over each minute.
     handle.insert_source(Timer::from_duration(Duration::from_secs(20)), |_, _, state| {
