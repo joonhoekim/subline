@@ -425,22 +425,22 @@ impl Subline {
             self.verify_invariants();
             return;
         }
-        let current = self.current_index();
+        let current = self.current_output().cloned();
         // Windows tell their scale apart only while there are several displays, and once after.
         let several = self.displays.list.len() > 1;
         let rescale = std::mem::replace(&mut self.displays.several, several) || several;
         let mut mapped: Vec<Window> = Vec::new();
         let mut focus = None;
         let mut moved = Vec::new();
-        for i in 0..self.displays.list.len() {
-            let here = Some(i) == current;
-            let (laid, active, went) = self.with_screen(i, |s| s.layout_here(here, rescale, true)).unwrap_or_default();
+        for output in self.displays.outputs() {
+            let here = current.as_ref() == Some(&output);
+            let (laid, active, went) = self.with_display(&output, |s| s.layout_here(here, rescale, true)).flatten().unwrap_or_default();
             mapped.extend(laid);
             if here {
                 focus = active;
             }
             if went {
-                moved.push(self.displays.list[i].output.clone());
+                moved.push(output);
             }
         }
         let stale: Vec<_> = self.space.elements().filter(|e| !mapped.contains(e)).cloned().collect();
@@ -461,9 +461,7 @@ impl Subline {
         }
         self.session_changed();
         for output in moved {
-            if let Some(i) = self.displays.list.iter().position(|s| s.output == output) {
-                self.with_screen(i, |s| s.home_gives_way());
-            }
+            self.with_display(&output, |s| s.home_gives_way());
         }
     }
 
@@ -471,10 +469,10 @@ impl Subline {
     /// told and what is told about them (sizes, focus, scale, IPC, the session) follow the
     /// model in `relayout`; a model changed without one gets one here.
     pub fn reposition(&mut self) {
-        let current = self.current_index();
-        for i in 0..self.displays.list.len() {
-            let here = Some(i) == current;
-            if self.with_screen(i, |s| s.layout_here(here, false, false)).is_none() {
+        let current = self.current_output().cloned();
+        for output in self.displays.outputs() {
+            let here = current.as_ref() == Some(&output);
+            if let Some(None) = self.with_display(&output, |s| s.layout_here(here, false, false)) {
                 self.relayout();
                 return;
             }

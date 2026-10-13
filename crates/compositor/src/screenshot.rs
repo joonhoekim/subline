@@ -44,7 +44,7 @@ impl Subline {
     /// display's next frame: the backend draws it as it draws the screen (on the device windows
     /// are GPU buffers).
     pub fn screenshot_tick(&mut self) {
-        let clear = |s: &Self, output: &Output| s.displays.list.iter().position(|d| &d.output == output).is_none_or(|i| s.panel_of_screen(i).kind.is_none());
+        let clear = |s: &Self, output: &Output| s.displays.index(output).is_none_or(|i| s.panel_of_screen(i).kind.is_none());
         if let Some(output) = self.cc.screenshot.clone().filter(|o| clear(self, o)) {
             self.cc.screenshot = None;
             self.screenshot_request = Some((output.clone(), screenshot_path()));

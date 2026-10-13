@@ -204,7 +204,7 @@ impl Subline {
 
     /// The turn a rotation request asks of `output`, if it is the display that turns and can.
     fn turn_due(&mut self, output: &Output) -> Option<crate::rotation::Rotation> {
-        let turns = self.caps.turn && self.displays.list.iter().any(|d| d.builtin && &d.output == output);
+        let turns = self.caps.turn && self.displays.get(output).is_some_and(|d| d.builtin);
         if turns { self.rotation.request.take() } else { None }
     }
 
@@ -236,7 +236,7 @@ impl Subline {
         self.perf_frame(output, Presented { render: rendered.render, submit: rendered.submit, elements: rendered.elements, queued: shown });
         let displays: Vec<String> = self.displays.list.iter().map(|d| d.output.name()).chain(self.displays.mirrors.iter().map(|m| m.output.name())).collect();
         self.paint.end_frame(&output.name(), &displays);
-        if self.caps.turn && self.displays.list.iter().any(|d| d.builtin && &d.output == output) {
+        if self.caps.turn && self.displays.get(output).is_some_and(|d| d.builtin) {
             self.rotation.turning = rendered.turning;
         }
 

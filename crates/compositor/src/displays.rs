@@ -115,6 +115,20 @@ pub struct Displays {
 }
 
 impl Displays {
+    /// Where display `output` is in the list, if it has a place of its own.
+    pub fn index(&self, output: &Output) -> Option<usize> {
+        self.list.iter().position(|s| &s.output == output)
+    }
+
+    pub fn get(&self, output: &Output) -> Option<&Display> {
+        self.list.iter().find(|s| &s.output == output)
+    }
+
+    /// Every display with a place of its own, for going through them while the state changes.
+    pub fn outputs(&self) -> Vec<Output> {
+        self.list.iter().map(|s| s.output.clone()).collect()
+    }
+
     pub fn mirror(&self, output: &Output) -> Option<&Mirror> {
         self.mirrors.iter().find(|m| &m.output == output)
     }
@@ -201,7 +215,7 @@ impl Subline {
 
     /// The display the keyboard is on, which banners and the volume come up on.
     pub fn keyboard_index(&self) -> Option<usize> {
-        self.displays.keyboard.as_ref().and_then(|k| self.displays.list.iter().position(|s| &s.output == k)).or(self.current_index())
+        self.displays.keyboard.as_ref().and_then(|k| self.displays.index(k)).or(self.current_index())
     }
 
     /// The shell at hand is the keyboard's display's.
@@ -289,8 +303,7 @@ impl Subline {
 
     /// The display the keyboard was last called up on, which it also goes away on.
     fn osk_shown(&self) -> Option<usize> {
-        let at = self.displays.osk.as_ref()?;
-        self.displays.list.iter().position(|s| &s.output == at)
+        self.displays.index(self.displays.osk.as_ref()?)
     }
 
     pub fn osk_view(&self) -> Option<Rectangle<i32, Logical>> {
@@ -348,10 +361,17 @@ impl Subline {
         let back = self.current_index().map(|c| self.displays.list[c].output.clone());
         self.switch_to(i);
         let out = f(self);
-        if let Some(b) = back.and_then(|back| self.displays.list.iter().position(|s| s.output == back)) {
+        if let Some(b) = back.and_then(|back| self.displays.index(&back)) {
             self.switch_to(b);
         }
         out
+    }
+
+    /// Runs `f` with display `output`'s shell at hand, then puts the one that was back; None
+    /// when it has no place of its own (gone, or a mirror).
+    pub fn with_display<T>(&mut self, output: &Output, f: impl FnOnce(&mut Self) -> T) -> Option<T> {
+        let i = self.displays.index(output)?;
+        Some(self.with_screen(i, f))
     }
 
     /// Trades the shell at hand for `desk`'s.
@@ -369,16 +389,17 @@ impl Subline {
     /// Moves every display's shell along to `now`; whether any display's ribbon was moving.
     pub fn desks_tick(&mut self, now: std::time::Instant) -> bool {
         let mut moving = false;
-        for i in 0..self.displays.list.len().max(1) {
-            moving |= self.with_screen(i, |s| s.desk_tick(now));
-        }
+        self.on_each_display(|s| moving |= s.desk_tick(now));
         moving
     }
 
-    /// `f` with each display's shell at hand in turn.
+    /// `f` with each display's shell at hand in turn; with no display, the one shell there is.
     pub fn on_each_display(&mut self, mut f: impl FnMut(&mut Self)) {
-        for i in 0..self.displays.list.len().max(1) {
-            self.with_screen(i, &mut f);
+        if self.displays.list.is_empty() {
+            return f(self);
+        }
+        for output in self.displays.outputs() {
+            self.with_display(&output, &mut f);
         }
     }
 
@@ -403,8 +424,7 @@ impl Subline {
 
     /// The display a grid belongs to.
     pub fn owner_of_grid(&self, grid: usize) -> Option<usize> {
-        let display = self.grids.owner(grid)?;
-        self.displays.list.iter().position(|s| &s.output == display)
+        self.displays.index(self.grids.owner(grid)?)
     }
 
     pub fn grid_exists(&self, grid: usize) -> bool {
@@ -551,7 +571,7 @@ impl Subline {
     /// along. A pointer that was on it comes back to the nearest
     /// place that is still shown, and the keyboard to the panel.
     pub fn remove_screen(&mut self, output: &Output, turned_off: bool) {
-        let Some(i) = self.displays.list.iter().position(|s| &s.output == output) else { return };
+        let Some(i) = self.displays.index(output) else { return };
         let focused = turned_off && self.keyboard_index() == Some(i);
         if self.current_index() == Some(i) && self.displays.list.len() > 1 {
             let to = if i == 0 { 1 } else { 0 };
@@ -645,7 +665,7 @@ impl Subline {
     }
 
     pub fn focus_output(&mut self, output: &Output) {
-        if let Some(i) = self.displays.list.iter().position(|s| &s.output == output) {
+        if let Some(i) = self.displays.index(output) {
             self.focus_display(i);
         }
     }
@@ -878,12 +898,12 @@ impl Subline {
         if let Some(source) = self.displays.mirror(output).map(|m| m.source.clone()) {
             return self.mirror_elements(renderer, output, &source);
         }
-        let Some(i) = self.displays.list.iter().position(|s| &s.output == output) else { return Vec::new() };
         let Some(view) = self.space.output_geometry(output) else { return Vec::new() };
         // Drawn where its view lies in the space, moved to the display's own origin.
         let origin = Point::<i32, Logical>::default() - view.loc;
         let offset = origin.to_physical_precise_round(scale);
-        self.with_screen(i, |s| s.render_elements(renderer, scale))
+        self.with_display(output, |s| s.render_elements(renderer, scale))
+            .unwrap_or_default()
             .into_iter()
             .map(|e| RelocateRenderElement::from_element(RescaleRenderElement::from_element(e, Point::default(), 1.0), offset, Relocate::Relative))
             .collect()
@@ -895,7 +915,6 @@ impl Subline {
         R: crate::bake::Bake,
         R::TextureId: Clone + Send + 'static,
     {
-        let Some(i) = self.displays.list.iter().position(|s| &s.output == source) else { return Vec::new() };
         let (Some(view), Some(from), Some(to)) = (self.space.output_geometry(source), source.current_mode(), output.current_mode()) else { return Vec::new() };
         let scale = source.current_scale().fractional_scale();
         let from = source.current_transform().transform_size(from.size);
@@ -904,9 +923,10 @@ impl Subline {
         let origin = view.loc.to_physical_precise_round(scale);
         let offset = Point::<i32, Physical>::from((dx.round() as i32, dy.round() as i32)) - origin;
         self.displays.mirroring = true;
-        let elements = self.with_screen(i, |s| s.render_elements(renderer, scale));
+        let elements = self.with_display(source, |s| s.render_elements(renderer, scale));
         self.displays.mirroring = false;
         elements
+            .unwrap_or_default()
             .into_iter()
             .map(|e| RelocateRenderElement::from_element(RescaleRenderElement::from_element(e, origin, k), offset, Relocate::Relative))
             .collect()
