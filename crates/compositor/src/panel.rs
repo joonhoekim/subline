@@ -458,13 +458,13 @@ impl Panel {
         let (now, omega) = (Instant::now(), cx.config.spring_omega);
         let Some(kind) = self.kind else { return };
         let page = self.page_of(kind);
-        let tabs = tabs(cx.settings, kind).len();
+        let count = tabs(cx.settings, kind).len();
         match event {
             TouchEvent::Down { slot, x, y } => {
                 let pos = cx.at(x, y);
                 match self.rect(kind, cx, kit, paint).filter(|r| r.to_f64().contains(pos)) {
                     Some(rect) => {
-                        let region = region_at(rect, header_h(tabs), pos);
+                        let region = region_at(rect, header_h(count), pos);
                         let from = self.reveal(now);
                         self.finger = Some(PanelFinger { slot, start: pos, from, moved: false, region, switching: None });
                         if region == Region::Content {
@@ -482,7 +482,7 @@ impl Panel {
                 }
                 let threshold = cx.mm(cx.config.move_threshold_mm);
                 let d = pos - finger.start;
-                let across = finger.region == Region::Header && !finger.moved && tabs > 1 && d.x.abs() > threshold && d.x.abs() > d.y.abs();
+                let across = finger.region == Region::Header && !finger.moved && count > 1 && d.x.abs() > threshold && d.x.abs() > d.y.abs();
                 if finger.switching.is_some() || across {
                     let from = match finger.switching {
                         Some(from) => from,
@@ -497,7 +497,7 @@ impl Panel {
                     if let Some(swipe) = &mut self.swipe {
                         swipe.push(t_us, pulled);
                     }
-                    self.slide.hold(banded(pulled, tabs - 1));
+                    self.slide.hold(banded(pulled, count - 1));
                     return;
                 }
                 if finger.moved || d.y.abs() > threshold {
@@ -512,17 +512,17 @@ impl Panel {
                 if let Some(from) = finger.switching {
                     let velocity = self.swipe.take().map_or(0.0, |s| s.velocity());
                     let pos = self.slide.value(now);
-                    let start = (from.round().max(0.0) as usize).min(tabs - 1);
-                    let to = snap_tab(start, pos, velocity, cx.config.projection_decel_s, tabs);
+                    let start = (from.round().max(0.0) as usize).min(count - 1);
+                    let to = snap_tab(start, pos, velocity, cx.config.projection_decel_s, count);
                     self.go_tab(cx, to, velocity);
                     return;
                 }
                 if finger.region == Region::Header && !finger.moved {
-                    if tabs > 1
+                    if count > 1
                         && let Some(rect) = self.rect(kind, cx, kit, paint)
                     {
                         let header = Rectangle::new(rect.loc, (rect.size.w, TAB_H).into());
-                        self.go_tab(cx, tab_at(header, tabs, finger.start.x), 0.0);
+                        self.go_tab(cx, tab_at(header, count, finger.start.x), 0.0);
                     }
                     return;
                 }
@@ -538,7 +538,7 @@ impl Panel {
                 if let Some(finger) = self.finger.take()
                     && finger.switching.is_some()
                 {
-                    let index = tabs_of(cx, kind).iter().position(|t| *t == self.tab).unwrap_or(0);
+                    let index = tabs(cx.settings, kind).iter().position(|t| *t == self.tab).unwrap_or(0);
                     self.go_tab(cx, index, 0.0);
                 }
                 self.page_input(page, cx, kit, paint, PageInput::Cancel);
@@ -611,10 +611,6 @@ impl Panel {
         elements.extend(paint.rounded(panel.size, RADIUS_LARGE, PANEL_BG, scale).shell(renderer, panel.loc, scale, 1.0));
         elements
     }
-}
-
-fn tabs_of(cx: &Cx, kind: PanelKind) -> Vec<PageId> {
-    tabs(cx.settings, kind)
 }
 
 /// The tabs' names, and behind them a mark that goes where the tabs stand.
