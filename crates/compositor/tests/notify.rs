@@ -94,7 +94,7 @@ fn replaced_closed_and_swiped_away() {
     compositor.action(Action::Notifications);
     compositor.wait_still();
     assert_eq!(compositor.state().banner, None, "the panel takes over from the banner");
-    let swipe: Vec<_> = (0..12).map(|i| (i * 8000, 0.35 + i as f64 * 0.05, 0.08)).collect();
+    let swipe: Vec<_> = (0..12).map(|i| (i * 8000, 0.35 + i as f64 * 0.05, 0.11)).collect();
     compositor.replay_finger(&swipe);
     signals(&mut monitor, &[&format!("NotificationClosed (uint32 {id}, uint32 2)")]);
     assert!(compositor.state().notifications, "the panel stays out");
@@ -220,34 +220,34 @@ fn an_apps_notifications_stack_and_open_with_a_tap() {
     compositor.action(Action::Notifications);
     compositor.wait_still();
 
-    // Cards are 100 px from y 86, 8 apart: Mail's, then Chat's three stacked under its newest.
+    // Under the tab header, cards are 100 px from y 130, 8 apart: Mail's, then Chat's three stacked under its newest.
     // A tap on the stack opens it rather than acting: under a 30 px row with "접기", the
-    // cards lie at 222, 330 and 438.
-    compositor.replay_finger(&[(0, 0.5, 244.0 / 1520.0), (30_000, 0.5, 244.0 / 1520.0)]);
+    // cards lie at 266, 374 and 482.
+    compositor.replay_finger(&[(0, 0.5, 288.0 / 1520.0), (30_000, 0.5, 288.0 / 1520.0)]);
     compositor.wait_still();
     assert!(compositor.state().notifications, "opening a stack keeps the panel out");
-    compositor.replay_finger(&[(0, 0.5, 380.0 / 1520.0), (30_000, 0.5, 380.0 / 1520.0)]);
+    compositor.replay_finger(&[(0, 0.5, 424.0 / 1520.0), (30_000, 0.5, 424.0 / 1520.0)]);
     signals(&mut monitor, &[&format!("ActionInvoked (uint32 {}, 'default')", chat[1])]);
 
     // Reopened, the rest of Chat's are stacked again. Opened, "접기" stacks them back: the
-    // panel ends above 380 then, and a tap there is outside it.
+    // panel ends above 424 then, and a tap there is outside it.
     compositor.wait_still();
     compositor.action(Action::Notifications);
     compositor.wait_still();
-    compositor.replay_finger(&[(0, 0.5, 244.0 / 1520.0), (30_000, 0.5, 244.0 / 1520.0)]);
+    compositor.replay_finger(&[(0, 0.5, 288.0 / 1520.0), (30_000, 0.5, 288.0 / 1520.0)]);
     compositor.wait_still();
-    compositor.replay_finger(&[(0, 0.5, 209.0 / 1520.0), (30_000, 0.5, 209.0 / 1520.0)]);
+    compositor.replay_finger(&[(0, 0.5, 253.0 / 1520.0), (30_000, 0.5, 253.0 / 1520.0)]);
     compositor.wait_still();
-    compositor.replay_finger(&[(0, 0.5, 380.0 / 1520.0), (30_000, 0.5, 380.0 / 1520.0)]);
+    compositor.replay_finger(&[(0, 0.5, 424.0 / 1520.0), (30_000, 0.5, 424.0 / 1520.0)]);
     compositor.wait_still();
     let state = compositor.state();
     assert!(!state.notifications);
-    assert_eq!(state.notification_list.len(), 3, "Chat's oldest, under 380 had the stack stayed open, was not tapped");
+    assert_eq!(state.notification_list.len(), 3, "Chat's oldest, under 424 had the stack stayed open, was not tapped");
 
     // Swiped sideways, a stack goes together.
     compositor.action(Action::Notifications);
     compositor.wait_still();
-    let swipe: Vec<_> = (0..12).map(|i| (i * 8000, 0.35 + i as f64 * 0.05, 244.0 / 1520.0)).collect();
+    let swipe: Vec<_> = (0..12).map(|i| (i * 8000, 0.35 + i as f64 * 0.05, 288.0 / 1520.0)).collect();
     compositor.replay_finger(&swipe);
     signals(&mut monitor, &[&format!("NotificationClosed (uint32 {}, uint32 2)", chat[2]), &format!("NotificationClosed (uint32 {}, uint32 2)", chat[0])]);
     compositor.wait_still();
