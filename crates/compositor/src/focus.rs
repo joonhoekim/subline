@@ -145,7 +145,7 @@ impl Subline {
         let border = self.settings.flag("focus.border");
         if border && self.highlight.focus.as_ref() == Some(window) {
             let [x, y, w, h] = self.highlight.rect.map(|m| m.value(now) * zoom);
-            let at = Rectangle::new(rect.loc + smithay::utils::Point::from((x, y)), (rect.size.w + w, rect.size.h + h).into());
+            let at = Rectangle::new(rect.loc + smithay::utils::Point::from((x, y)), ((rect.size.w + w).max(0.0), (rect.size.h + h).max(0.0)).into());
             line = self.border_elements(renderer, at, shown, scale);
         }
         if self.settings.flag("focus.dim") {
