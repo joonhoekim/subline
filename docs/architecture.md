@@ -223,7 +223,7 @@ classDiagram
 | 13 | 프레임마다 레이아웃(`surfaces::Memo`: 독, 오버뷰의 워크스페이스 줄과 격자 단추, 알림 목록)은 그 프레임(`self.frame`)과 다시 그리기 요청 수(`layout_stamp`, 화면 안에서는 `Cx.stamp`)가 같은 동안만 쓴다. 다시 그리기를 부르지 않고 배치되는 것을 바꾸는 코드는 `layouts_changed()`를 부른다(알림 카드가 오고 갈 때, 틈이 닫힐 때). | 약속 |
 | 14 | 표면 표의 그리기·차지·틱 순서는 오늘 차례 그대로다(앞 틱이 옮긴 것을 뒤 틱이 읽는다). | 시험(`the_orders_are_todays`) |
 | 15 | 컴포지터가 읽는 설정 키는 모두 설정 표에 있다. 동작 표(`ACTIONS`)와 `ipc::Action`이 양쪽으로 맞는다. | 시험(`every_key_the_code_reads_is_a_knob`, 설정 앱 시험) |
-| 16 | 셸이 프레임마다 하는 그리기는 바뀐 것만 래스터하거나 굽는다 \[잠정\]: 글자와 모양은 `Paint`가 내용으로 들고 있고, 크기가 계속 바뀌는 큰 둥근 판(패널 배경)은 `draw::rounded_slab`(작은 모양에서 자른 두 끝과 단색 가운데)이라 크기마다 새로 래스터하지 않는다. 홈은 층을 한 번 굽고(`home::Bands`) 스크롤과 키보드는 그 띠를 옮기고 자르기만 한다. 굽기(`bake.rs`)는 damage 추적 없이 요소를 그대로 그린다. | 시험(`the_panel_grows_with_its_page_without_rasterizing_it`, `home_is_drawn_once_and_moved_until_it_changes`), `tools/bench.sh` |
+| 16 | 셸이 프레임마다 하는 그리기는 바뀐 것만 래스터하거나 굽는다 \[잠정\]: 글자와 모양은 `Paint`가 내용으로 들고 있고, 크기가 계속 바뀌는 큰 둥근 판(패널 배경)은 `draw::rounded_slab`(작은 모양에서 자른 두 끝과 단색 가운데)이라 크기마다 새로 래스터하지 않는다. 홈은 층을 한 번 굽고(`home::Bands`) 스크롤과 키보드는 그 띠를 옮기고 자르기만 한다. 화상 키보드는 판과 키, 글자를 두 텍스처로 굽고 눌린 키·미리보기·팝업만 요소로 그 위에 둔다(`osk::OskBaked`). 굽기(`bake.rs`)는 damage 추적 없이 요소를 그대로 그리고, 구운 쪽이 쓴 글자는 `Paint`에서 그 주인(`text::Hold`)이 붙든다. | 시험(`the_panel_grows_with_its_page_without_rasterizing_it`, `home_is_drawn_once_and_moved_until_it_changes`, `the_keyboard_is_drawn_once_and_pressed_keys_go_over_it`), `tools/bench.sh` |
 
 ## 흐름
 
@@ -332,6 +332,8 @@ sequenceDiagram
 화면들이 같이 쓰는 손가락과 움직임이다. `motion.rs`: `Slide`(목표 + 움직임, `aim`은 속도를 이어 목표를 바꾼다), `Scroller { slide, min, max, give }`(`grab`, `drag`는 끝 너머 고무줄, `release`는 투사한 자리로 던지기, `fling`, `settle`), `Reveal`(0 숨음 ~ 1 다 나옴, `pull`, `pull_within`, `opens`), `banded`. `touch.rs`: `TouchTrack { slot, start, last, axis, velocity }`(`lock_axis`), `LongPress::arm(루프, 시간, 토큰, 함수)`와 `fraction`. 손맛 값(고무줄 한계, 정착 문턱, 스프링 ω, 길게 누르기 시간, 열림 문턱)은 부르는 쪽이 그대로 넘긴다: 키트는 코드만 하나로 했고 값은 하나로 하지 않았다. 색·글꼴·반지름·시간 상수는 `theme.rs`, 0..1 정착 문턱은 `motion::SETTLED`, 그리기 도우미(`shell`, `centered`, `pill`, `close_disc`, `app_mark`, `spark_bars`, 크기가 바뀌는 큰 둥근 판 `rounded_slab`)는 `draw.rs`, 한 번 굽고 텍스처로 보이는 것은 `bake.rs`다(`Baked::element_part`는 텍스처의 일부를 보인다).
 
 홈(`home.rs`)은 디스플레이마다 텍스처 둘을 갖는다(`Desk.home_baked`, `HomeBaked`). 띠 텍스처(`Bands`)에는 홈의 층이 가리는 차례대로 위에서 아래로 한 번씩 구워진다: 격자의 아이콘, 격자 위의 글자(시계, 날짜, 검색 글자), 격자의 나머지(이름, 머리글자, 판), 검색 칸. 격자의 띠는 모든 앱의 모든 줄이라 검색해도 텍스처가 그대로이고, 다 보이는 자리(불투명)는 띠를 그 차례로 그리되 격자는 지금 스크롤에서 보일 줄만 잘라 옮긴다. 흐려지는 자리는 띠로 맞춘 화면 크기의 텍스처 하나를 흐리게 그린다(층을 따로 흐리면 겹친 곳이 달라진다). 띠가 8192 px보다 길면 예전처럼 홈 전체를 스크롤마다 굽는다.
+
+화상 키보드(`osk.rs`)는 판 크기의 텍스처 둘을 갖는다(`Osk.baked`, `OskBaked`): 판과 키의 몸통(`keys`), 그 위의 글자와 잠금 표시(`labels`). 눌린 키는 몸통과 글자 사이에 그려져서 하나로 구울 수 없다. 프레임은 앞에서부터 팝업·미리보기, 글자 텍스처, 눌린 키, 몸통 텍스처, 판 위의 그림자(단색 8줄)다. 그림자는 투명 위에 구우면 반올림이 달라져 요소로 남긴다. 텍스처의 열쇠는 그 안에 그릴 표시(`Mark`) 목록 자체와 크기·배율이라, 층·래치·한/영·크기가 바뀔 때만 다시 굽는다. 키보드가 내려가 있는 동안(또는 제 디스플레이에 떠 있는 동안) `osk_prepare`가 그 디스플레이의 모든 층(한글·영문, Shift, Shift 잠금, 기호, Fn)의 글자와 키 모양을 꼽아 두고, 타이머가 1 ms쯤 걸리는 여덟 개씩 래스터해 붙든다(`Hold::Osk`). 다 되면 `osk_bake_ahead`가 그 디스플레이의 다음 프레임에 지금 상태의 텍스처를 미리 굽는다. 크기나 배율이 바뀌면 붙든 것을 놓고 다시 한다 \[잠정\].
 
 ## 설정 앱
 

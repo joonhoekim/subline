@@ -34,7 +34,7 @@ fn records_frames_while_on() {
         assert!(status.parts.iter().any(|p| p.name == part), "{part} in {:?}", status.parts);
     }
     assert!(status.gaps.iter().sum::<u64>() > 0, "{:?}", status.gaps);
-    assert_eq!(status.bakes.len(), 3);
+    assert_eq!(status.bakes.len(), 4);
 
     let path = compositor.dir().join("perf.jsonl");
     let dumped = perf(&compositor, PerfCommand::Dump { path: path.clone() });

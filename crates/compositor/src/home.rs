@@ -259,7 +259,7 @@ impl Home {
         let mut baked_now = false;
 
         if layered && !(R::kept(&mut baked.bands).as_ref().is_some_and(|b| b.shows(&key.layers, &context)) && baked.layout == Some(bands)) {
-            draw.paint.hold_begin();
+            draw.paint.hold_begin(crate::text::Hold::Home);
             let mut content = Vec::new();
             for (layer, y) in bands.layers() {
                 let grid = layer == 0 || layer == 2;
@@ -309,7 +309,7 @@ impl Home {
                 let content = match R::kept(&mut baked.bands).as_mut().filter(|_| layered) {
                     Some(layers) => layers_at(layers, 0, Point::from((0, 0)), 1.0),
                     None => {
-                        draw.paint.hold_begin();
+                        draw.paint.hold_begin(crate::text::Hold::Home);
                         let content = self.content(cx, draw, facts, Point::from((-view.loc.x, -view.loc.y)), key.offset as f64, true);
                         draw.paint.hold_end();
                         content.into_iter().flatten().collect()

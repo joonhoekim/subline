@@ -26,7 +26,7 @@ const IDLE: Duration = Duration::from_millis(250);
 const BARS: usize = 120;
 const BAR_W: i32 = 2;
 const GRAPH_H: i32 = 64;
-const BAKES: [&str; 3] = ["home", "cover", "wallpaper"];
+const BAKES: [&str; 4] = ["home", "cover", "wallpaper", "osk"];
 
 /// Splits a build into named parts, each the time since the previous lap.
 pub struct Laps {
@@ -64,7 +64,7 @@ struct Frame {
     gap: Option<Duration>,
     elements: usize,
     queued: bool,
-    baked: [bool; 3],
+    baked: [bool; 4],
 }
 
 impl Frame {
@@ -116,7 +116,7 @@ pub struct Perf {
     since: Option<Instant>,
     frames: VecDeque<Frame>,
     total: u64,
-    built: Option<(Duration, Vec<(&'static str, Duration)>, [bool; 3])>,
+    built: Option<(Duration, Vec<(&'static str, Duration)>, [bool; 4])>,
     last_shown: Option<Instant>,
     graph: Graph,
     /// Displays other than the main one, which only count their frames and gaps.
@@ -150,7 +150,7 @@ fn spread(mut v: Vec<Duration>) -> Option<Spread> {
 
 impl Perf {
     /// The build `render_elements` just finished; the backend's `frame` completes it.
-    pub fn built(&mut self, build: Duration, parts: Vec<(&'static str, Duration)>, baked: [bool; 3]) {
+    pub fn built(&mut self, build: Duration, parts: Vec<(&'static str, Duration)>, baked: [bool; 4]) {
         self.built = Some((build, parts, baked));
     }
 
@@ -352,9 +352,9 @@ impl Subline {
     }
 
     /// How many times home, display `i`'s covers and its background have been drawn anew.
-    pub fn bake_counts(&self, i: usize) -> [u64; 3] {
+    pub fn bake_counts(&self, i: usize) -> [u64; 4] {
         let desk = &self.displays.list[i].desk;
-        [self.home.bakes, desk.empty.bakes, desk.wallpaper.bakes]
+        [self.home.bakes, desk.empty.bakes, desk.wallpaper.bakes, self.osk.baked.bakes]
     }
 
     pub fn perf_request(&mut self, command: PerfCommand) -> Result<PerfStatus, String> {

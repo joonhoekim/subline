@@ -240,7 +240,7 @@ fn rounded_pixels(w: i32, h: i32, radius: f64, color: [u8; 4]) -> Vec<u8> {
 /// Every label and shape the shell draws, rasterized once, and every block it measures, measured
 /// once, kept while it is in use: an entry no display used in its last frame is dropped at a
 /// frame's end, so text that changes (the clock, a search, a message) does not pile up. What is drawn once and
-/// kept as pixels elsewhere (home) is held instead, until the next time it is drawn. The few big
+/// kept as pixels elsewhere (home, the keyboard) is held instead, by its owner, until that owner lets it go. The few big
 /// shapes used last (the overview's empty cells) stay a while unused, being slow to rasterize.
 #[derive(Default)]
 pub struct Paint {
@@ -251,7 +251,7 @@ pub struct Paint {
     frame: u64,
     /// Each display's last frame, by name: what it used then is kept until it draws again.
     drawn: Vec<(String, u64)>,
-    holding: bool,
+    holding: Option<Hold>,
     /// How many big shapes have been rasterized.
     pub big_shape_bakes: u64,
 }
@@ -262,8 +262,19 @@ const BIG: i64 = 256 * 256;
 const SPARE_SHAPES: usize = 6;
 const SPARE_BYTES: i64 = 48 << 20;
 
-/// The frame stamp of held entries: never the current frame, never dropped.
-const HELD: u64 = u64::MAX;
+/// Who holds what it drew once into a texture of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hold {
+    Home,
+    Osk,
+}
+
+impl Hold {
+    /// The frame stamp of what it holds: never the current frame, never dropped.
+    fn stamp(self) -> u64 {
+        u64::MAX - self as u64
+    }
+}
 
 impl Paint {
     pub fn label(&mut self, text: &str, size: f32, color: [u8; 4], scale: f64) -> &Label {
@@ -347,24 +358,34 @@ impl Paint {
         self.frame += 1;
     }
 
-    /// From here until `hold_end` what is used is held; what the last hold used and this one
-    /// does not goes at the frame's end like the rest.
-    pub fn hold_begin(&mut self) {
-        self.holding = true;
-        let frame = self.frame;
+    /// From here until `hold_end` what is used is held by `hold`; what it held before and does
+    /// not use now goes at the frame's end like the rest.
+    pub fn hold_begin(&mut self, hold: Hold) {
+        self.release(hold);
+        self.hold_more(hold);
+    }
+
+    /// From here until `hold_end` what is used is held by `hold`, as well as what it holds.
+    pub fn hold_more(&mut self, hold: Hold) {
+        self.holding = Some(hold);
+    }
+
+    /// What `hold` holds goes at the frame's end unless used.
+    pub fn release(&mut self, hold: Hold) {
+        let (held, frame) = (hold.stamp(), self.frame);
         for e in self.labels.values_mut().map(|e| &mut e.1).chain(self.shapes.values_mut().map(|e| &mut e.1)).chain(self.sizes.values_mut().map(|e| &mut e.1)) {
-            if *e == HELD {
+            if *e == held {
                 *e = frame;
             }
         }
     }
 
     pub fn hold_end(&mut self) {
-        self.holding = false;
+        self.holding = None;
     }
 
     fn stamp(&self) -> u64 {
-        if self.holding { HELD } else { self.frame }
+        self.holding.map_or(self.frame, Hold::stamp)
     }
 }
 

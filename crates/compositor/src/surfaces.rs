@@ -515,7 +515,17 @@ impl Subline {
                 Banner if keyboard => elements.extend(self.banner_elements(here, renderer, scale)),
                 Launch if keyboard => elements.extend(self.launch_elements(here, renderer, scale)),
                 Indicator if keyboard => elements.extend(self.parts(here, |p| p.indicator.render(&p.cx, p.drag, scale)).into_iter().map(ShellElement::Solid)),
-                Osk if modal || here.osk => elements.extend(self.osk_elements(renderer, scale)),
+                Osk => {
+                    // Down, it will most likely come up first on the first touch display.
+                    if here.osk || (self.osk_shown().is_none() && self.touch_displays().first() == Some(&here.display)) {
+                        self.osk_prepare(&here.output, scale);
+                    }
+                    if modal || here.osk {
+                        elements.extend(self.osk_elements(renderer, scale));
+                    } else {
+                        self.osk_bake_ahead(&here.output, renderer, scale);
+                    }
+                }
                 Modal if held == Some(ModalKind::Lock) => elements.extend(self.lock_elements(&here.output, renderer, scale)),
                 Modal => elements.extend(self.greeter_elements(here, renderer, scale)),
                 Overlay => self.layer_elements(&here.output, renderer, scale, Layer::Overlay, &mut elements),

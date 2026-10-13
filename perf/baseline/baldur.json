@@ -418,34 +418,34 @@
     },
     "home": {
       "build_max_ms": {
-        "max": 12.571,
-        "median": 9.817,
-        "min": 6.541
+        "max": 13.643,
+        "median": 6.841,
+        "min": 3.329
       },
       "build_p50_ms": {
-        "max": 0.147,
-        "median": 0.141,
-        "min": 0.127
+        "max": 0.045,
+        "median": 0.04,
+        "min": 0.031
       },
       "build_p90_ms": {
-        "max": 0.675,
-        "median": 0.651,
-        "min": 0.642
+        "max": 0.155,
+        "median": 0.139,
+        "min": 0.119
       },
       "build_p99_ms": {
-        "max": 5.409,
-        "median": 5.033,
-        "min": 4.565
+        "max": 4.319,
+        "median": 3.166,
+        "min": 2.556
       },
       "cpu_ms": {
-        "max": 569.642,
-        "median": 551.199,
-        "min": 536.812
+        "max": 132.573,
+        "median": 126.866,
+        "min": 115.887
       },
       "cpu_pct": {
-        "max": 11.551,
-        "median": 11.243,
-        "min": 10.943
+        "max": 2.692,
+        "median": 2.47,
+        "min": 2.359
       },
       "drawn": {
         "max": 227.0,
@@ -463,9 +463,9 @@
         "min": 11.313
       },
       "gpu_p50_ms": {
-        "max": 2.044,
-        "median": 2.007,
-        "min": 1.986
+        "max": 1.98,
+        "median": 1.869,
+        "min": 1.805
       },
       "gpu_p90_ms": {
         "max": 4.528,
@@ -483,34 +483,34 @@
         "min": 123.594
       },
       "late": {
-        "max": 224.0,
-        "median": 223.0,
-        "min": 213.0
+        "max": 136.0,
+        "median": 85.0,
+        "min": 58.0
       },
       "part_banner+launch+indicator_ms": {
-        "max": 0.001,
-        "median": 0.001,
+        "max": 0.0,
+        "median": 0.0,
         "min": 0.0
       },
       "part_bottom+background_ms": {
-        "max": 0.001,
-        "median": 0.001,
-        "min": 0.001
+        "max": 0.0,
+        "median": 0.0,
+        "min": 0.0
       },
       "part_cover_ms": {
-        "max": 0.001,
-        "median": 0.001,
-        "min": 0.001
+        "max": 0.0,
+        "median": 0.0,
+        "min": 0.0
       },
       "part_cursor+osd_ms": {
-        "max": 0.002,
-        "median": 0.001,
-        "min": 0.001
+        "max": 0.0,
+        "median": 0.0,
+        "min": 0.0
       },
       "part_dock_ms": {
-        "max": 0.035,
-        "median": 0.033,
-        "min": 0.03
+        "max": 0.04,
+        "median": 0.012,
+        "min": 0.011
       },
       "part_fullscreen_ms": {
         "max": 0.0,
@@ -518,29 +518,29 @@
         "min": 0.0
       },
       "part_highlight_ms": {
-        "max": 0.001,
-        "median": 0.001,
-        "min": 0.001
+        "max": 0.0,
+        "median": 0.0,
+        "min": 0.0
       },
       "part_home_ms": {
-        "max": 0.107,
-        "median": 0.098,
-        "min": 0.094
+        "max": 0.09,
+        "median": 0.073,
+        "min": 0.041
       },
       "part_osk_ms": {
-        "max": 0.152,
-        "median": 0.149,
-        "min": 0.139
+        "max": 0.038,
+        "median": 0.022,
+        "min": 0.02
       },
       "part_overlay_ms": {
-        "max": 0.001,
-        "median": 0.001,
+        "max": 0.0,
+        "median": 0.0,
         "min": 0.0
       },
       "part_overview_ms": {
-        "max": 0.026,
-        "median": 0.025,
-        "min": 0.024
+        "max": 0.032,
+        "median": 0.017,
+        "min": 0.013
       },
       "part_panel_ms": {
         "max": 0.001,
@@ -548,44 +548,44 @@
         "min": 0.0
       },
       "part_strip_ms": {
-        "max": 0.047,
-        "median": 0.044,
-        "min": 0.04
+        "max": 0.013,
+        "median": 0.011,
+        "min": 0.009
       },
       "part_top_ms": {
-        "max": 0.002,
-        "median": 0.002,
-        "min": 0.002
+        "max": 0.001,
+        "median": 0.0,
+        "min": 0.0
       },
       "part_wallpaper_ms": {
-        "max": 0.002,
-        "median": 0.001,
-        "min": 0.001
+        "max": 0.0,
+        "median": 0.0,
+        "min": 0.0
       },
       "part_windows_ms": {
-        "max": 0.027,
-        "median": 0.026,
-        "min": 0.024
+        "max": 0.009,
+        "median": 0.007,
+        "min": 0.006
       },
       "render_max_ms": {
-        "max": 10.274,
-        "median": 9.712,
-        "min": 8.188
+        "max": 150.471,
+        "median": 9.442,
+        "min": 5.104
       },
       "render_p50_ms": {
-        "max": 0.406,
-        "median": 0.401,
-        "min": 0.389
+        "max": 0.125,
+        "median": 0.115,
+        "min": 0.103
       },
       "render_p90_ms": {
-        "max": 2.989,
-        "median": 2.868,
-        "min": 2.721
+        "max": 0.743,
+        "median": 0.727,
+        "min": 0.687
       },
       "render_p99_ms": {
-        "max": 6.45,
-        "median": 5.381,
-        "min": 5.048
+        "max": 5.47,
+        "median": 3.974,
+        "min": 2.369
       },
       "rss_mb": {
         "max": 124.559,
@@ -603,19 +603,19 @@
         "min": 4.903
       },
       "work_max_ms": {
-        "max": 24.05,
-        "median": 21.477,
-        "min": 21.375
+        "max": 159.322,
+        "median": 20.359,
+        "min": 16.541
       },
       "work_p50_ms": {
-        "max": 2.493,
-        "median": 2.48,
-        "min": 2.428
+        "max": 1.974,
+        "median": 1.813,
+        "min": 1.795
       },
       "work_p90_ms": {
-        "max": 7.274,
-        "median": 6.889,
-        "min": 6.665
+        "max": 7.418,
+        "median": 6.398,
+        "min": 5.689
       },
       "work_p99_ms": {
         "max": 13.584,
@@ -2671,6 +2671,415 @@
         "max": 2.882,
         "median": 2.861,
         "min": 2.553
+      }
+    },
+    "osk-home": {
+      "build_max_ms": {
+        "max": 12.012,
+        "median": 7.449,
+        "min": 6.079
+      },
+      "build_p50_ms": {
+        "max": 0.114,
+        "median": 0.104,
+        "min": 0.101
+      },
+      "build_p90_ms": {
+        "max": 0.307,
+        "median": 0.274,
+        "min": 0.23
+      },
+      "build_p99_ms": {
+        "max": 4.348,
+        "median": 4.214,
+        "min": 3.376
+      },
+      "cpu_ms": {
+        "max": 183.828,
+        "median": 179.477,
+        "min": 174.184
+      },
+      "cpu_pct": {
+        "max": 3.124,
+        "median": 3.055,
+        "min": 2.945
+      },
+      "drawn": {
+        "max": 323.0,
+        "median": 314.0,
+        "min": 305.0
+      },
+      "frames": {
+        "max": 369.0,
+        "median": 357.0,
+        "min": 346.0
+      },
+      "gpu_max_ms": {
+        "max": 18.997,
+        "median": 16.8,
+        "min": 15.223
+      },
+      "gpu_p50_ms": {
+        "max": 1.394,
+        "median": 1.264,
+        "min": 0.394
+      },
+      "gpu_p90_ms": {
+        "max": 7.776,
+        "median": 6.036,
+        "min": 4.998
+      },
+      "gpu_p99_ms": {
+        "max": 16.475,
+        "median": 11.766,
+        "min": 9.229
+      },
+      "hwm_mb": {
+        "max": 128.336,
+        "median": 125.469,
+        "min": 125.352
+      },
+      "late": {
+        "max": 156.0,
+        "median": 109.0,
+        "min": 73.0
+      },
+      "part_banner+launch+indicator_ms": {
+        "max": 0.0,
+        "median": 0.0,
+        "min": 0.0
+      },
+      "part_bottom+background_ms": {
+        "max": 0.0,
+        "median": 0.0,
+        "min": 0.0
+      },
+      "part_cover_ms": {
+        "max": 0.0,
+        "median": 0.0,
+        "min": 0.0
+      },
+      "part_cursor+osd_ms": {
+        "max": 0.0,
+        "median": 0.0,
+        "min": 0.0
+      },
+      "part_dock_ms": {
+        "max": 0.007,
+        "median": 0.007,
+        "min": 0.006
+      },
+      "part_fullscreen_ms": {
+        "max": 0.0,
+        "median": 0.0,
+        "min": 0.0
+      },
+      "part_highlight_ms": {
+        "max": 0.0,
+        "median": 0.0,
+        "min": 0.0
+      },
+      "part_home_ms": {
+        "max": 0.128,
+        "median": 0.099,
+        "min": 0.063
+      },
+      "part_osk_ms": {
+        "max": 0.144,
+        "median": 0.131,
+        "min": 0.126
+      },
+      "part_overlay_ms": {
+        "max": 0.0,
+        "median": 0.0,
+        "min": 0.0
+      },
+      "part_overview_ms": {
+        "max": 0.032,
+        "median": 0.021,
+        "min": 0.012
+      },
+      "part_panel_ms": {
+        "max": 0.0,
+        "median": 0.0,
+        "min": 0.0
+      },
+      "part_strip_ms": {
+        "max": 0.013,
+        "median": 0.012,
+        "min": 0.011
+      },
+      "part_top_ms": {
+        "max": 0.0,
+        "median": 0.0,
+        "min": 0.0
+      },
+      "part_wallpaper_ms": {
+        "max": 0.0,
+        "median": 0.0,
+        "min": 0.0
+      },
+      "part_windows_ms": {
+        "max": 0.008,
+        "median": 0.007,
+        "min": 0.006
+      },
+      "render_max_ms": {
+        "max": 16.961,
+        "median": 11.104,
+        "min": 5.255
+      },
+      "render_p50_ms": {
+        "max": 0.293,
+        "median": 0.127,
+        "min": 0.097
+      },
+      "render_p90_ms": {
+        "max": 1.472,
+        "median": 0.741,
+        "min": 0.69
+      },
+      "render_p99_ms": {
+        "max": 6.044,
+        "median": 3.384,
+        "min": 2.681
+      },
+      "rss_mb": {
+        "max": 128.336,
+        "median": 125.469,
+        "min": 125.352
+      },
+      "slow": {
+        "max": 7.0,
+        "median": 1.0,
+        "min": 1.0
+      },
+      "wall_s": {
+        "max": 5.915,
+        "median": 5.874,
+        "min": 5.84
+      },
+      "work_max_ms": {
+        "max": 23.979,
+        "median": 23.57,
+        "min": 17.419
+      },
+      "work_p50_ms": {
+        "max": 1.593,
+        "median": 0.73,
+        "min": 0.592
+      },
+      "work_p90_ms": {
+        "max": 8.696,
+        "median": 7.131,
+        "min": 5.917
+      },
+      "work_p99_ms": {
+        "max": 19.971,
+        "median": 14.449,
+        "min": 12.788
+      }
+    },
+    "osk-window": {
+      "build_max_ms": {
+        "max": 6.965,
+        "median": 6.3,
+        "min": 3.91
+      },
+      "build_p50_ms": {
+        "max": 0.109,
+        "median": 0.104,
+        "min": 0.104
+      },
+      "build_p90_ms": {
+        "max": 0.162,
+        "median": 0.148,
+        "min": 0.138
+      },
+      "build_p99_ms": {
+        "max": 3.173,
+        "median": 3.111,
+        "min": 2.557
+      },
+      "cpu_ms": {
+        "max": 95.976,
+        "median": 93.768,
+        "min": 90.384
+      },
+      "cpu_pct": {
+        "max": 2.213,
+        "median": 2.174,
+        "min": 2.064
+      },
+      "drawn": {
+        "max": 238.0,
+        "median": 237.0,
+        "min": 227.0
+      },
+      "frames": {
+        "max": 267.0,
+        "median": 259.0,
+        "min": 247.0
+      },
+      "gpu_max_ms": {
+        "max": 18.086,
+        "median": 14.626,
+        "min": 10.996
+      },
+      "gpu_p50_ms": {
+        "max": 2.117,
+        "median": 0.422,
+        "min": 0.412
+      },
+      "gpu_p90_ms": {
+        "max": 8.854,
+        "median": 5.555,
+        "min": 3.036
+      },
+      "gpu_p99_ms": {
+        "max": 15.567,
+        "median": 12.729,
+        "min": 7.948
+      },
+      "hwm_mb": {
+        "max": 124.578,
+        "median": 123.633,
+        "min": 122.613
+      },
+      "late": {
+        "max": 148.0,
+        "median": 104.0,
+        "min": 73.0
+      },
+      "part_banner+launch+indicator_ms": {
+        "max": 0.0,
+        "median": 0.0,
+        "min": 0.0
+      },
+      "part_bottom+background_ms": {
+        "max": 0.0,
+        "median": 0.0,
+        "min": 0.0
+      },
+      "part_cover_ms": {
+        "max": 0.001,
+        "median": 0.0,
+        "min": 0.0
+      },
+      "part_cursor+osd_ms": {
+        "max": 0.0,
+        "median": 0.0,
+        "min": 0.0
+      },
+      "part_dock_ms": {
+        "max": 0.001,
+        "median": 0.0,
+        "min": 0.0
+      },
+      "part_fullscreen_ms": {
+        "max": 0.0,
+        "median": 0.0,
+        "min": 0.0
+      },
+      "part_highlight_ms": {
+        "max": 0.002,
+        "median": 0.002,
+        "min": 0.002
+      },
+      "part_home_ms": {
+        "max": 0.0,
+        "median": 0.0,
+        "min": 0.0
+      },
+      "part_osk_ms": {
+        "max": 0.172,
+        "median": 0.168,
+        "min": 0.142
+      },
+      "part_overlay_ms": {
+        "max": 0.0,
+        "median": 0.0,
+        "min": 0.0
+      },
+      "part_overview_ms": {
+        "max": 0.0,
+        "median": 0.0,
+        "min": 0.0
+      },
+      "part_panel_ms": {
+        "max": 0.0,
+        "median": 0.0,
+        "min": 0.0
+      },
+      "part_strip_ms": {
+        "max": 0.014,
+        "median": 0.013,
+        "min": 0.013
+      },
+      "part_top_ms": {
+        "max": 0.0,
+        "median": 0.0,
+        "min": 0.0
+      },
+      "part_windows_ms": {
+        "max": 0.008,
+        "median": 0.008,
+        "min": 0.007
+      },
+      "render_max_ms": {
+        "max": 10.268,
+        "median": 6.15,
+        "min": 3.139
+      },
+      "render_p50_ms": {
+        "max": 0.124,
+        "median": 0.114,
+        "min": 0.107
+      },
+      "render_p90_ms": {
+        "max": 0.507,
+        "median": 0.213,
+        "min": 0.191
+      },
+      "render_p99_ms": {
+        "max": 2.008,
+        "median": 0.638,
+        "min": 0.485
+      },
+      "rss_mb": {
+        "max": 123.633,
+        "median": 123.516,
+        "min": 122.613
+      },
+      "slow": {
+        "max": 2.0,
+        "median": 2.0,
+        "min": 0.0
+      },
+      "wall_s": {
+        "max": 4.38,
+        "median": 4.363,
+        "min": 4.312
+      },
+      "work_max_ms": {
+        "max": 19.97,
+        "median": 17.681,
+        "min": 15.321
+      },
+      "work_p50_ms": {
+        "max": 1.718,
+        "median": 0.671,
+        "min": 0.639
+      },
+      "work_p90_ms": {
+        "max": 8.969,
+        "median": 5.826,
+        "min": 3.477
+      },
+      "work_p99_ms": {
+        "max": 16.035,
+        "median": 13.187,
+        "min": 10.957
       }
     }
   }

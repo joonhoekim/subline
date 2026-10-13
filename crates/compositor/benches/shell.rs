@@ -267,6 +267,37 @@ fn scenarios() -> Vec<Scenario> {
             },
         },
         Scenario {
+            name: "osk-home",
+            setup: |s| {
+                let b = s.start(PANEL, None, &[], None);
+                let w = windows(&b.c, 2);
+                (b, w)
+            },
+            body: |b, _| {
+                b.action(Action::Home);
+                b.still();
+                b.tap(at(476.0, 176.0));
+                b.still();
+                type_on_keyboard(b);
+                b.keys(&[1]);
+                b.still();
+                b.action(Action::Home);
+                b.still();
+            },
+        },
+        Scenario {
+            name: "osk-window",
+            setup: |s| {
+                let b = s.start(PANEL, None, &[], None);
+                let mut w = windows(&b.c, 1);
+                w.push(Box::new(TestWindow::open_typing(&b.c.wayland, "bench.typing", 0xff202020)));
+                wait_for("keyboard up", || b.c.state().osk.then_some(()));
+                b.c.wait_still();
+                (b, w)
+            },
+            body: |b, _| type_on_keyboard(b),
+        },
+        Scenario {
             name: "panel-tabs",
             setup: |s| {
                 let b = s.start(PANEL, None, &[], None);
@@ -427,6 +458,25 @@ fn scenarios() -> Vec<Scenario> {
             body: |_, _| std::thread::sleep(Duration::from_secs(3)),
         },
     ]
+}
+
+/// Taps on the on-screen keyboard at a quick typist's pace: Hangul, Shift, the symbols locked
+/// and let go, Latin, then everything rubbed out. Each layer change draws a new keyboard.
+fn type_on_keyboard(b: &Bench) {
+    use common::keys::{at as key, letter};
+    let (shift, symbols, language, backspace) = (key(3, 1.0), key(2, 0.875), key(4, 3.875), key(0, 14.0));
+    let mut taps: Vec<(f64, f64)> = "gksrmf".chars().map(letter).collect();
+    taps.push(shift);
+    taps.extend("rt".chars().map(letter));
+    taps.extend([symbols, letter('q'), letter('w'), symbols, language]);
+    taps.extend("app".chars().map(letter));
+    taps.push(language);
+    taps.extend([backspace; 12]);
+    for p in taps {
+        b.tap(p);
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    b.still();
 }
 
 /// A recorded trace's touch events, timed as recorded.
