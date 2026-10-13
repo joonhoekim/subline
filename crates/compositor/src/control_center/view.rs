@@ -1,205 +1,50 @@
-//! Control center: GNOME-style quick settings dropping from the top right; the power button
-//! turns it into the power menu.
-
-use std::time::Instant;
-
 use smithay::{
     backend::renderer::{ImportAll, ImportMem, Renderer},
-    output::Output,
-    reexports::calloop::timer::{TimeoutAction, Timer},
     utils::{Logical, Point, Rectangle, Size},
 };
 
-use subline_config::Value;
-
 use crate::theme::{ACCENT, FIELD_BG, FONT, FONT_SMALL, LONG_PRESS, MUTED, RAISED, TRACK, WHITE};
-use crate::{
-    motion::Slide,
-    render::ShellElement,
-    shell::PanelKind,
-    state::Subline,
-    system::{System, SystemCommand, SystemLink, duration_words},
-    text::Block,
-};
+use crate::{render::ShellElement, state::Subline, text::Block};
+use super::*;
 
-const W: i32 = 380;
+pub(super) const W: i32 = 380;
 pub const MARGIN: i32 = 8;
-const PAD: i32 = 16;
-const HEADER_H: i32 = 40;
-const BUTTON: i32 = 40;
-const BUTTON_ICON: i32 = 20;
-const GAP: i32 = 10;
-const PILL_H: i32 = 56;
-const SLIDER_H: i32 = 44;
-const SLIDER_LABEL: i32 = 56;
-const KNOB_D: i32 = 22;
-const TRACK_H: i32 = 6;
-const MEDIA_H: i32 = 64;
-const MEDIA_BUTTON: i32 = 40;
-const POWER_H: i32 = 52;
+pub(super) const PAD: i32 = 16;
+pub(super) const HEADER_H: i32 = 40;
+pub(super) const BUTTON: i32 = 40;
+pub(super) const BUTTON_ICON: i32 = 20;
+pub(super) const GAP: i32 = 10;
+pub(super) const PILL_H: i32 = 56;
+pub(super) const SLIDER_H: i32 = 44;
+pub(super) const SLIDER_LABEL: i32 = 56;
+pub(super) const KNOB_D: i32 = 22;
+pub(super) const TRACK_H: i32 = 6;
+pub(super) const MEDIA_H: i32 = 64;
+pub(super) const MEDIA_BUTTON: i32 = 40;
+pub(super) const POWER_H: i32 = 52;
 /// The keyboard tile's right end, which opens its menu.
-const CHEVRON: i32 = 44;
-const SUB_H: i32 = 60;
-const SWITCH: (i32, i32) = (40, 22);
-const SWITCH_KNOB: i32 = 18;
+pub(super) const CHEVRON: i32 = 44;
+pub(super) const SUB_H: i32 = 60;
+pub(super) const SWITCH: (i32, i32) = (40, 22);
+pub(super) const SWITCH_KNOB: i32 = 18;
 
-const DETAIL_ON: [u8; 4] = [222, 234, 250, 255];
-const CARD: [u8; 4] = [46, 49, 56, 255];
-const DANGER: [u8; 4] = [120, 40, 34, 255];
-const HOLD_DANGER: [u8; 4] = [214, 64, 50, 255];
+pub(super) const DETAIL_ON: [u8; 4] = [222, 234, 250, 255];
+pub(super) const CARD: [u8; 4] = [46, 49, 56, 255];
+pub(super) const DANGER: [u8; 4] = [120, 40, 34, 255];
+pub(super) const HOLD_DANGER: [u8; 4] = [214, 64, 50, 255];
 
-const TOGGLES: [&str; 6] = ["Wi-Fi", "블루투스", "회전 잠금", "화상 키보드", "방해 금지", "절전"];
-const KEYBOARD: usize = 3;
-const SLIDERS: [&str; 2] = ["밝기", "음량"];
-const VOLUME: usize = 1;
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Hit {
-    Screenshot,
-    Settings,
-    Power,
-    Toggle(usize),
-    /// The keyboard tile's menu, opened and closed.
-    Expand,
-    Follow,
-    Slider(usize),
-    Media(&'static str),
-    Logout,
-    Reboot,
-    PowerOff,
-    Cancel,
-}
-
-#[derive(Default)]
-pub struct ControlCenter {
-    pub system: System,
-    link: Option<SystemLink>,
-    /// A screenshot waits for the panels of the display it was asked on to be out of the picture.
-    pub screenshot: Option<Output>,
-}
-
-/// A display's control center as it is shown and touched there.
-#[derive(Default)]
-pub struct CcView {
-    power_menu: bool,
-    slider: Option<(usize, f64)>,
-    hold: Option<(Hit, Instant)>,
-    /// The keyboard tile's menu: 0 closed, 1 open.
-    expand: Slide,
-}
-
-struct Layout {
-    size: Size<i32, Logical>,
-    header: Point<i32, Logical>,
-    hits: Vec<(Rectangle<i32, Logical>, Hit)>,
-    sliders: Vec<(Point<i32, Logical>, Rectangle<i32, Logical>)>,
-    media: Option<Rectangle<i32, Logical>>,
+pub(super) struct Layout {
+    pub(super) size: Size<i32, Logical>,
+    pub(super) header: Point<i32, Logical>,
+    pub(super) hits: Vec<(Rectangle<i32, Logical>, Hit)>,
+    pub(super) sliders: Vec<(Point<i32, Logical>, Rectangle<i32, Logical>)>,
+    pub(super) media: Option<Rectangle<i32, Logical>>,
     /// The keyboard tile's menu as far as it is open, and how open.
-    sub: Option<(Rectangle<i32, Logical>, f64)>,
+    pub(super) sub: Option<(Rectangle<i32, Logical>, f64)>,
 }
 
 impl Subline {
-    pub fn cc_start(&mut self) {
-        self.cc.link = Some(crate::system::start(&self.loop_handle));
-    }
-
-    pub fn system_update(&mut self, system: System) {
-        if self.cc.system != system {
-            self.cc.system = system;
-            self.request_redraw();
-        }
-    }
-
-    pub fn cc_command(&self, command: SystemCommand) {
-        self.system(command);
-    }
-
-    fn system(&self, command: SystemCommand) {
-        if let Some(link) = &self.cc.link {
-            link.send(command);
-        }
-    }
-
-    /// The theme's volume sound at the volume just set, once that is set.
-    pub fn volume_feedback(&self) {
-        if !self.settings.flag("sound.volume_feedback") {
-            return;
-        }
-        match &self.cc.link {
-            Some(link) => link.send(SystemCommand::Sound(crate::sound::VOLUME_CHANGE)),
-            None => crate::sound::play(crate::sound::VOLUME_CHANGE),
-        }
-    }
-
-    pub fn cc_tick(&mut self) {
-        let shown = self.panels().any(|p| p.shown(PanelKind::ControlCenter));
-        if let Some(link) = &self.cc.link {
-            link.set_open(shown);
-        }
-        let frame = self.frame;
-        for panel in self.panels_mut() {
-            if !panel.shown(PanelKind::ControlCenter) {
-                panel.cc.power_menu = false;
-                panel.cc.slider = None;
-                panel.cc.expand = Slide::at(0.0);
-            }
-            panel.cc.expand.settled(frame, crate::motion::SETTLED);
-        }
-        self.screenshot_tick();
-    }
-
-    fn cc_battery_text(&self) -> String {
-        match &self.cc.system.battery {
-            Some(b) if b.full => format!("{:.0}% · 충전 완료", b.percent),
-            Some(b) if b.charging && b.seconds > 0 => format!("{:.0}% · 충전 중 · {} 후 완료", b.percent, duration_words(b.seconds)),
-            Some(b) if b.charging => format!("{:.0}% · 충전 중", b.percent),
-            Some(b) if b.seconds > 0 => format!("{:.0}% · {} 남음", b.percent, duration_words(b.seconds)),
-            Some(b) => format!("{:.0}%", b.percent),
-            None => self.strip_battery().map(|b| format!("배터리 {b}%")).unwrap_or_default(),
-        }
-    }
-
-    fn cc_toggles(&self) -> [(Option<bool>, String); 6] {
-        let s = &self.cc.system;
-        let word = |on: Option<bool>| match on {
-            Some(true) => "켜짐".to_owned(),
-            Some(false) => "꺼짐".to_owned(),
-            None => "없음".to_owned(),
-        };
-        let wifi = match (s.wifi, &s.network) {
-            (Some(true), Some(name)) => name.clone(),
-            (on, _) => word(on),
-        };
-        [
-            (s.wifi, wifi),
-            (s.bluetooth, word(s.bluetooth)),
-            (Some(self.rotation.lock), word(Some(self.rotation.lock))),
-            self.cc_keyboard_toggle(),
-            (Some(self.notes.quiet), word(Some(self.notes.quiet))),
-            (s.power_saver, word(s.power_saver)),
-        ]
-    }
-
-    /// What the keyboard tile shows: whether the keyboard comes up by itself, and who decides.
-    fn cc_keyboard_toggle(&self) -> (Option<bool>, String) {
-        let auto = self.osk_auto();
-        let detail = match (self.settings.flag("keyboard.follow_physical"), self.keyboard_attached, auto) {
-            (true, true, _) => "자동 · 키보드 있음",
-            (true, false, _) => "자동 · 키보드 없음",
-            (false, _, true) => "입력할 때 뜸",
-            (false, _, false) => "부를 때만",
-        };
-        (Some(auto), detail.to_owned())
-    }
-
-    /// The tile flips what it shows, and with that the choice is the person's: following the
-    /// physical keyboard stops.
-    fn cc_keyboard_tap(&mut self) {
-        let auto = !self.osk_auto();
-        self.settings_set(&[("keyboard.follow_physical", Value::Bool(false)), ("keyboard.auto_show", Value::Bool(auto))]);
-    }
-
-    fn cc_layout(&self, loc: Point<i32, Logical>, width: i32) -> Layout {
+    pub(super) fn cc_layout(&self, loc: Point<i32, Logical>, width: i32) -> Layout {
         let (x, inner) = (loc.x + PAD, width - 2 * PAD);
         let mut hits = Vec::new();
         let mut y = loc.y + PAD;
@@ -261,159 +106,12 @@ impl Subline {
         Layout { size: (width, y - loc.y + PAD - GAP).into(), header, hits, sliders, media, sub }
     }
 
-    fn cc_width(&self) -> i32 {
+    pub(super) fn cc_width(&self) -> i32 {
         self.view().map_or(W, |v| W.min(v.size.w - 2 * MARGIN))
     }
 
     pub fn cc_size(&self) -> Size<i32, Logical> {
         self.cc_layout(Point::from((0, 0)), self.cc_width()).size
-    }
-
-    fn cc_hit(&mut self, pos: Point<f64, Logical>) -> Option<Hit> {
-        let panel = self.control_center_rect()?;
-        let layout = self.cc_layout(panel.loc, panel.size.w);
-        layout.hits.iter().find(|(r, _)| r.to_f64().contains(pos)).map(|(_, h)| *h)
-    }
-
-    fn slider_value(&mut self, index: usize, x: f64) -> Option<f64> {
-        let panel = self.control_center_rect()?;
-        let (_, track) = *self.cc_layout(panel.loc, panel.size.w).sliders.get(index)?;
-        Some(((x - track.loc.x as f64) / track.size.w as f64).clamp(0.0, 1.0))
-    }
-
-    /// A slider takes the finger at once, where it landed.
-    pub fn cc_down(&mut self, pos: Point<f64, Logical>) {
-        match self.cc_hit(pos) {
-            Some(Hit::Slider(i)) => {
-                if let Some(v) = self.slider_value(i, pos.x) {
-                    self.cc_slide(i, v);
-                }
-            }
-            Some(hit @ (Hit::Logout | Hit::Reboot | Hit::PowerOff)) => {
-                let at = Instant::now();
-                self.shell.panel.cc.hold = Some((hit, at));
-                let _ = self.loop_handle.insert_source(Timer::from_duration(LONG_PRESS), move |_, _, state| {
-                    state.on_each_display(|state| state.cc_held(at));
-                    TimeoutAction::Drop
-                });
-            }
-            _ => {}
-        }
-    }
-
-    fn cc_held(&mut self, at: Instant) {
-        let Some((hit, since)) = self.shell.panel.cc.hold else { return };
-        if since != at {
-            return;
-        }
-        self.shell.panel.cc.hold = None;
-        self.haptic("tick");
-        match hit {
-            Hit::Logout => self.loop_signal.stop(),
-            Hit::Reboot => self.system(SystemCommand::Reboot),
-            Hit::PowerOff => self.system(SystemCommand::PowerOff),
-            _ => {}
-        }
-    }
-
-    pub fn cc_animating(&self) -> bool {
-        self.panels().any(|p| p.cc.hold.is_some() || p.cc.expand.motion.is_moving())
-    }
-
-    /// True while a slider or a held power item has the finger (and so the panel stays put).
-    pub fn cc_motion(&mut self, pos: Point<f64, Logical>) -> bool {
-        if self.shell.panel.cc.hold.is_some() {
-            return true;
-        }
-        let Some((i, _)) = self.shell.panel.cc.slider else { return false };
-        if let Some(v) = self.slider_value(i, pos.x) {
-            self.cc_slide(i, v);
-        }
-        true
-    }
-
-    fn cc_slide(&mut self, index: usize, value: f64) {
-        self.shell.panel.cc.slider = Some((index, value));
-        match index {
-            0 => {
-                self.strip_set_brightness(value);
-                self.system(SystemCommand::Brightness(value));
-            }
-            _ => {
-                self.cc.system.volume = Some(value);
-                self.system(SystemCommand::Volume(value));
-            }
-        }
-        self.request_redraw();
-    }
-
-    pub fn cc_up(&mut self, start: Point<f64, Logical>, tap: bool) -> bool {
-        if let Some((index, _)) = self.shell.panel.cc.slider.take() {
-            if index == VOLUME {
-                self.volume_feedback();
-            }
-            return true;
-        }
-        if self.shell.panel.cc.hold.take().is_some() {
-            return true;
-        }
-        if !tap {
-            return false;
-        }
-        let Some(hit) = self.cc_hit(start) else { return true };
-        let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
-        let close = |state: &mut Self| state.shell.panel.settle(PanelKind::ControlCenter, false, now, omega);
-        match hit {
-            Hit::Screenshot => {
-                close(self);
-                self.screenshot_soon();
-            }
-            Hit::Settings => {
-                close(self);
-                self.open_settings();
-            }
-            Hit::Power => self.shell.panel.cc.power_menu = !self.shell.panel.cc.power_menu,
-            Hit::Cancel => self.shell.panel.cc.power_menu = false,
-            Hit::Logout | Hit::Reboot | Hit::PowerOff => {}
-            Hit::Media(method) => self.system(SystemCommand::Media(method)),
-            Hit::Slider(_) => {}
-            Hit::Expand => {
-                let open = if self.shell.panel.cc.expand.target > 0.5 { 0.0 } else { 1.0 };
-                self.shell.panel.cc.expand.go(open, 0.0, now, omega);
-            }
-            Hit::Follow => {
-                let follow = !self.settings.flag("keyboard.follow_physical");
-                self.settings_set(&[("keyboard.follow_physical", Value::Bool(follow))]);
-            }
-            Hit::Toggle(KEYBOARD) => self.cc_keyboard_tap(),
-            Hit::Toggle(i) => {
-                let s = &mut self.cc.system;
-                match i {
-                    0 => {
-                        if let Some(on) = s.wifi {
-                            s.wifi = Some(!on);
-                            self.system(SystemCommand::Wifi(!on));
-                        }
-                    }
-                    1 => {
-                        if let Some(on) = s.bluetooth {
-                            s.bluetooth = Some(!on);
-                            self.system(SystemCommand::Bluetooth(!on));
-                        }
-                    }
-                    2 => self.toggle_rotation_lock(),
-                    4 => self.notes.quiet = !self.notes.quiet,
-                    _ => {
-                        if let Some(on) = s.power_saver {
-                            s.power_saver = Some(!on);
-                            self.system(SystemCommand::PowerSaver(!on));
-                        }
-                    }
-                }
-            }
-        }
-        self.request_redraw();
-        true
     }
 
     pub fn cc_elements<R>(&mut self, renderer: &mut R, scale: f64, panel: Rectangle<i32, Logical>) -> Vec<ShellElement<R>>
@@ -556,7 +254,7 @@ impl Subline {
 
     /// The keyboard tile's menu: one row, following the physical keyboard. Its words fade in
     /// as it opens.
-    fn cc_sub_elements<R>(&mut self, renderer: &mut R, scale: f64, card: Rectangle<i32, Logical>, open: f64) -> Vec<ShellElement<R>>
+    pub(super) fn cc_sub_elements<R>(&mut self, renderer: &mut R, scale: f64, card: Rectangle<i32, Logical>, open: f64) -> Vec<ShellElement<R>>
     where
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
@@ -587,4 +285,3 @@ impl Subline {
         elements
     }
 }
-
