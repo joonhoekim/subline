@@ -137,7 +137,12 @@ set -e
     echo
     echo "| test | result |"
     echo "| --- | --- |"
-    grep -E '^test .* \.\.\. ' "$out/cargo-test.txt" | sed -E 's/^test (.*) \.\.\. (.*)$/| \1 | \2 |/'
+    # Children's stderr can land on a test's line, so the failures come from cargo's own list.
+    failed=$(sed -n '/^failures:$/,/^test result/p' "$out/cargo-test.txt" | sed -n 's/^    \([a-z_0-9]*\)$/\1/p')
+    grep -oE '^test [a-z_0-9]+ \.\.\. ' "$out/cargo-test.txt" | awk '{print $2}' | while read -r t; do
+        if grep -qx "$t" <<< "$failed"; then echo "| $t | FAILED |"; else echo "| $t | ok |"; fi
+    done
+    [[ $status == 0 || -n $failed ]] || echo "| (cargo test) | exit $status, see cargo-test.txt |"
     echo
     if [[ -e $out/notes.md ]]; then
         echo "## Notes"

@@ -774,24 +774,25 @@ fn screenshots_and_screencopy_read_what_was_drawn() {
         };
         let blue = |px: [u8; 3]| px.iter().zip([0x33, 0x66, 0xcc]).all(|(a, b)| a.abs_diff(b) <= 2);
         assert!(blue(shot.pixel(center)), "the window's color in the IPC screenshot (pixman) at {center:?}: {:?}", shot.pixel(center));
+        // grim first: the shell's screenshot posts a banner.
+        if Command::new("grim").arg("-h").output().is_ok() {
+            let path = drm.dir.join("grim.png");
+            let status = drm.client("grim").args(["-o", "Virtual-1"]).arg(&path).status().unwrap();
+            assert!(status.success(), "grim");
+            let grim = Shot::read(&path);
+            let ipc = drm.screenshot("Virtual-1");
+            let diff = grim.diff(&ipc);
+            note(setup, &format!("grim (wlr-screencopy) against the IPC screenshot: mean difference {diff:.2}"));
+            assert!(diff <= 8.0, "{diff}");
+        } else {
+            note(setup, "grim not installed: screencopy not checked");
+        }
+
         let gles = drm.gles_shot();
         assert_eq!((gles.width, gles.height), (1024, 768));
         assert!(blue(gles.pixel(center)), "the window's color read back from the GPU at {center:?}: {:?}", gles.pixel(center));
         let diff = gles.diff(&shot);
         note(setup, &format!("the shell's screenshot (GLES readback) against the IPC one (pixman): mean difference {diff:.2}"));
-        assert!(diff <= 8.0, "{diff}");
-
-        if Command::new("grim").arg("-h").output().is_err() {
-            note(setup, "grim not installed: screencopy not checked");
-            return;
-        }
-        let path = drm.dir.join("grim.png");
-        let status = drm.client("grim").args(["-o", "Virtual-1"]).arg(&path).status().unwrap();
-        assert!(status.success(), "grim");
-        let grim = Shot::read(&path);
-        let ipc = drm.screenshot("Virtual-1");
-        let diff = grim.diff(&ipc);
-        note(setup, &format!("grim (wlr-screencopy) against the IPC screenshot: mean difference {diff:.2}"));
         assert!(diff <= 8.0, "{diff}");
     });
 }
@@ -921,6 +922,7 @@ fn the_live_runner_drives_it() {
             .env("DBUS_SESSION_BUS_ADDRESS", &drm._bus.address)
             .args(["live", "--intrusive", "--force", "--isolated", "--skip", "vt,journal,traces", "--out"])
             .arg(&out)
+            .stdout(Stdio::null())
             .status()
             .unwrap();
         note(setup, &format!("live runner on vkms: {} (report {})", if status.success() { "passed" } else { "failed" }, out.join("report.md").display()));
