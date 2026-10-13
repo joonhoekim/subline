@@ -4,7 +4,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::{ipc::ipc_window, motion::Slide, panel::PanelKind, state::Subline};
+use crate::{ipc::ipc_window, motion::Slide, panel::{PageId, PanelKind}, state::Subline};
 use super::*;
 
 pub(super) const REVEAL_SETTLED: f64 = 0.002;
@@ -192,7 +192,7 @@ impl Subline {
         }
         let held = self.panels().any(|p| p.notes.touch.as_ref().is_some_and(|t| t.banner));
         // Banners come up on the display with the keyboard.
-        let panel = self.keyboard_index().map_or(&self.shell.panel, |k| self.panel_of_screen(k)).shown(PanelKind::Notifications);
+        let panel = self.keyboard_index().map_or(&self.shell.panel, |k| self.panel_of_screen(k)).showing(PageId::Notifications);
         if let Some(banner) = &mut self.notes.banner {
             if !held && (panel || banner.until.is_some_and(|u| u <= now)) && banner.reveal.target == 1.0 {
                 banner.reveal.go(0.0, 0.0, now, omega);

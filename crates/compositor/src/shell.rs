@@ -224,7 +224,7 @@ impl Subline {
             (TopZone::Center { x }, EdgeOutcome::Tap) => {
                 // The tap itself may have drawn the panel out a little.
                 if !self.shell.panel.is_open(kind) && self.strip_count_at(x) {
-                    self.shell.panel.settle(kind, true, now, omega);
+                    self.panel_open_notifications();
                     return;
                 }
                 if self.shell.panel.shown(kind) {

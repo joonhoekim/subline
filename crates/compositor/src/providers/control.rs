@@ -1,5 +1,4 @@
-//! The D-Bus side: NetworkManager, BlueZ, power-profiles-daemon, UPower, logind, MPRIS commands
-//! and `wpctl`, read and set on a thread of its own so a slow service never holds up a frame.
+//! The D-Bus side: NetworkManager, BlueZ, power-profiles-daemon, UPower, logind and `wpctl`, read and set on a thread of its own so a slow service never holds up a frame.
 
 use std::{
     collections::HashMap,
@@ -15,7 +14,7 @@ use zbus::{
     zvariant::{OwnedObjectPath, OwnedValue},
 };
 
-use super::{Audio, CONTROL, Domain, MediaCommand, Network, Periods, Power, Schedule, Times, Update};
+use super::{Audio, CONTROL, Domain, Network, Periods, Power, Schedule, Times, Update};
 
 #[derive(Debug, Clone)]
 pub enum SystemCommand {
@@ -29,7 +28,6 @@ pub enum SystemCommand {
     ToggleMute,
     /// A theme sound, after what came before (a volume set) is done.
     Sound(&'static str),
-    Media { player: String, track: Option<String>, command: MediaCommand },
     Reboot,
     PowerOff,
 }
@@ -82,7 +80,6 @@ pub fn start(out: channel::Sender<Update>) -> mpsc::Sender<Message> {
 
 struct Services {
     system: Option<Connection>,
-    session: Option<Connection>,
     /// Devices connected when Bluetooth went off, to connect again when it comes back.
     reconnect: Vec<OwnedObjectPath>,
 }
@@ -92,8 +89,6 @@ const BLUEZ: &str = "org.bluez";
 const PROFILES: &str = "net.hadess.PowerProfiles";
 const UPOWER: &str = "org.freedesktop.UPower";
 const LOGIN: &str = "org.freedesktop.login1";
-const MPRIS_PATH: &str = "/org/mpris/MediaPlayer2";
-const MPRIS_PLAYER: &str = "org.mpris.MediaPlayer2.Player";
 
 /// NM_ACTIVE_CONNECTION_STATE_ACTIVATED.
 const ACTIVATED: u32 = 2;
@@ -101,8 +96,7 @@ const ACTIVATED: u32 = 2;
 impl Services {
     fn connect() -> Self {
         let system = Connection::system().inspect_err(|err| tracing::warn!(%err, "system bus")).ok();
-        let session = Connection::session().inspect_err(|err| tracing::warn!(%err, "session bus")).ok();
-        Self { system, session, reconnect: Vec::new() }
+        Self { system, reconnect: Vec::new() }
     }
 
     fn proxy<'a>(conn: &'a Option<Connection>, dest: &'static str, path: &'static str, iface: &'static str) -> Option<Proxy<'a>> {
@@ -138,30 +132,12 @@ impl Services {
                 crate::sound::play(name);
                 Ok(())
             }
-            SystemCommand::Media { player, track, command } => self.media(&player, track, command),
             SystemCommand::Reboot => self.call(LOGIN, "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "Reboot", false),
             SystemCommand::PowerOff => self.call(LOGIN, "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "PowerOff", false),
         };
         if let Err(err) = result {
             tracing::warn!(%err, "system");
         }
-    }
-
-    fn media(&self, player: &str, track: Option<String>, command: MediaCommand) -> Result<(), String> {
-        let conn = self.session.as_ref().ok_or("no session bus")?;
-        let proxy = |iface| Proxy::new(conn, player, MPRIS_PATH, iface).map_err(|e| e.to_string());
-        let result = match command {
-            MediaCommand::PlayPause => proxy(MPRIS_PLAYER)?.call_method("PlayPause", &()),
-            MediaCommand::Next => proxy(MPRIS_PLAYER)?.call_method("Next", &()),
-            MediaCommand::Previous => proxy(MPRIS_PLAYER)?.call_method("Previous", &()),
-            MediaCommand::Seek(offset) => proxy(MPRIS_PLAYER)?.call_method("Seek", &(offset,)),
-            MediaCommand::SetPosition(position) => {
-                let track = track.and_then(|t| OwnedObjectPath::try_from(t).ok()).ok_or("no track id")?;
-                proxy(MPRIS_PLAYER)?.call_method("SetPosition", &(track, position))
-            }
-            MediaCommand::Raise => proxy("org.mpris.MediaPlayer2")?.call_method("Raise", &()),
-        };
-        result.map(|_| ()).map_err(|e| e.to_string())
     }
 
     fn set<T>(&self, dest: &'static str, path: &'static str, iface: &'static str, name: &str, value: T) -> Result<(), String>

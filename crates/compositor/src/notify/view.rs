@@ -182,6 +182,11 @@ impl Subline {
         self.viewport().map_or(NOTE_W, |v| NOTE_W.min(v.size.w - 2 * LIST_PAD))
     }
 
+    /// The notifications panel's width, which its other tabs share.
+    pub fn notes_width(&self) -> i32 {
+        self.note_w() + 2 * LIST_PAD
+    }
+
     pub(super) fn banner_layout(&mut self) -> Option<(usize, Rectangle<i32, Logical>, CardLayout)> {
         let banner = self.notes.banner.as_ref()?;
         let (id, reveal) = (banner.id, banner.reveal.value(self.frame));
@@ -294,8 +299,10 @@ impl Subline {
         let at = Point::from((clear.loc.x + clear.size.w - l.size.w - 4, clear.loc.y + mid(l.size.h)));
         elements.extend(l.element(renderer, at, scale, 1.0).map(ShellElement::Memory));
         let list = layout.list;
-        // Cut off at the list's top and bottom only: a card swiped sideways leaves the panel.
-        let clip = Rectangle::<i32, Logical>::new((view.loc.x, list.loc.y).into(), (view.size.w, list.size.h).into()).to_physical_precise_round(scale);
+        // Cut off at the list's top and bottom only: a card swiped sideways leaves the panel,
+        // unless the panel's tabs are sliding.
+        let (x, w) = self.shell.panel.clip.map_or((view.loc.x, view.size.w), |c| (c.loc.x, c.size.w));
+        let clip = Rectangle::<i32, Logical>::new((x, list.loc.y).into(), (w, list.size.h).into()).to_physical_precise_round(scale);
         let shown = |elements: &mut Vec<ShellElement<R>>, rect: Rectangle<i32, Logical>, parts: Vec<ShellElement<R>>| {
             if rect.loc.y < list.loc.y || rect.loc.y + rect.size.h > list.loc.y + list.size.h {
                 elements.extend(crate::draw::cropped(parts, clip, scale));

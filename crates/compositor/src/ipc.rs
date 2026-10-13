@@ -290,6 +290,12 @@ impl Subline {
                 self.device_key(code, false);
                 Ok(Response::Handled)
             }
+            Request::Key { code, pressed } => {
+                let time = smithay::backend::input::InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
+                let state = if pressed { smithay::backend::input::KeyState::Pressed } else { smithay::backend::input::KeyState::Released };
+                self.key_input((code + 8).into(), state, time, true);
+                Ok(Response::Handled)
+            }
             Request::Replay { path } => {
                 let trace = subline_gesture::Trace::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
                 for timed in trace.events {
@@ -347,6 +353,9 @@ impl Subline {
             grid_index: self.grid_at_hand(),
             grids: self.grids_state(),
             displays: self.displays_state(),
+            panel_tab: self.shell.panel.tab.name().to_owned(),
+            monitor_watchers: self.providers.watching(crate::providers::Consumer::Monitor),
+            media_player: self.providers.active_player().map(|p| p.player.clone()),
         }
     }
 

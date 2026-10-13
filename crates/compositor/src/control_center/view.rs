@@ -91,7 +91,7 @@ impl Subline {
                 hits.push((row, Hit::Slider(i)));
                 y += SLIDER_H;
             }
-            if self.providers.media.active().is_some() {
+            if self.providers.active_player().is_some() {
                 y += GAP;
                 let card = Rectangle::new((x, y).into(), (inner, MEDIA_H).into());
                 let mut bx = x + inner - GAP - MEDIA_BUTTON;
@@ -128,7 +128,7 @@ impl Subline {
         let hold = self.shell.panel.cc.hold.map(|(hit, at)| (hit, (self.frame.saturating_duration_since(at).as_secs_f64() / LONG_PRESS.as_secs_f64()).min(1.0)));
         texts.push((self.cc_battery_text(), FONT, layout.header, WHITE, true));
         let toggles = self.cc_toggles();
-        let media = self.providers.media.active().cloned();
+        let media = self.providers.active_player().cloned();
         let center = |r: &Rectangle<i32, Logical>, side: i32| Rectangle::new((r.loc.x + (r.size.w - side) / 2, r.loc.y + (r.size.h - side) / 2).into(), (side, side).into());
         for (rect, hit) in &layout.hits {
             match *hit {
@@ -224,7 +224,7 @@ impl Subline {
         if let (Some(card), Some(m)) = (layout.media, &media) {
             let text_w = card.size.w - 2 * PAD - 3 * (MEDIA_BUTTON + 4);
             let one = Block { width: text_w, lines: 1, bold: false };
-            let title = if m.title.is_empty() { m.player.trim_start_matches("org.mpris.MediaPlayer2.").to_owned() } else { m.title.clone() };
+            let title = if m.title.is_empty() { m.name() } else { m.title.clone() };
             let label = self.paint.block(&title, FONT, WHITE, scale, one);
             elements.extend(label.element(renderer, card.loc + Point::from((PAD, card.size.h / 2 - 20)), scale, 1.0).map(ShellElement::Memory));
             if !m.artist.is_empty() {
