@@ -1,0 +1,9 @@
+# Installed by tools/check/install.sh as /etc/udev/rules.d/72-subline-check.rules.
+#
+# The input group may make virtual input devices, so `subline-check inject` runs without sudo.
+# Anyone in that group can then type and touch as the owner; it can already read every key.
+KERNEL=="uinput", SUBSYSTEM=="misc", GROUP="input", MODE="0660", OPTIONS+="static_node=uinput"
+
+# Devices `subline-check inject --isolated` makes sit on a seat no session runs on: the live
+# session's libinput (seat0) leaves them alone and only a reader opened on the node sees them.
+SUBSYSTEM=="input", ATTRS{name}=="subline-check isolated*", ENV{ID_SEAT}="seat-subline-check"

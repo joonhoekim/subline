@@ -3108,6 +3108,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "subline-check"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "png",
+ "serde",
+ "serde_json",
+ "smithay-client-toolkit",
+ "subline-gesture",
+ "subline-ipc",
+ "wayland-client",
+ "wayland-protocols-wlr",
+]
+
+[[package]]
 name = "subline-config"
 version = "0.1.0"
 dependencies = [

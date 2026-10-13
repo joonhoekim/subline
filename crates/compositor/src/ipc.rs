@@ -405,6 +405,7 @@ impl Subline {
             locked: self.lock.locked,
             idle_ms: self.untouched_for().as_millis() as u64,
             screen_off: self.power.display_off,
+            rotation_lock: self.rotation.lock,
         }
     }
 

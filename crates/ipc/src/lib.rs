@@ -377,6 +377,9 @@ pub struct ShellState {
     /// The screen is blanked.
     #[serde(default)]
     pub screen_off: bool,
+    /// The built-in panel keeps its turn whatever the sensor says.
+    #[serde(default)]
+    pub rotation_lock: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
