@@ -51,6 +51,12 @@ impl Here {
         mm * self.px_per_mm
     }
 
+    /// The point at `x`, `y` across the viewport, 0..1 each way.
+    pub fn at(&self, x: f64, y: f64) -> smithay::utils::Point<f64, Logical> {
+        let geo = self.viewport;
+        geo.loc.to_f64() + smithay::utils::Point::from((x * geo.size.w as f64, y * geo.size.h as f64))
+    }
+
     /// The viewport less the insets: where windows go.
     pub fn work_area(&self) -> Rectangle<i32, Logical> {
         self.insets.shrink(self.viewport)
@@ -85,6 +91,8 @@ impl Cx<'_> {
 #[derive(Debug)]
 pub enum Fx {
     Redraw,
+    /// The on-screen keyboard up, for the shell's own field.
+    OskShow,
 }
 
 /// `Draw` from `Parts`, beside the surface's own state.
@@ -114,6 +122,7 @@ pub struct Parts<'a> {
     pub drag: Option<crate::gesture::Drag>,
     pub osd: &'a mut crate::osd::Osd,
     pub indicator: &'a mut crate::indicator::Indicator,
+    pub greeter: Option<&'a mut crate::greeter::Greeter>,
 }
 
 impl Subline {
@@ -145,7 +154,7 @@ impl Subline {
 
     /// `f` with Subline taken apart for `here`'s surfaces; what they asked for is done after.
     pub fn parts<T>(&mut self, here: &Here, f: impl FnOnce(&mut Parts) -> T) -> T {
-        let Subline { displays, grids, settings, recognizer, paint, icons, providers, drag, osd, indicator, .. } = self;
+        let Subline { displays, grids, settings, recognizer, paint, icons, providers, drag, osd, indicator, greeter, .. } = self;
         let mut parts = Parts {
             cx: Cx { here, layout: grids.get(here.grid), settings, config: &recognizer.config, fx: Vec::new() },
             desk: &mut displays.list[here.display].desk,
@@ -155,6 +164,7 @@ impl Subline {
             drag: *drag,
             osd,
             indicator,
+            greeter: greeter.as_mut(),
         };
         let out = f(&mut parts);
         let fx = std::mem::take(&mut parts.cx.fx);
@@ -171,6 +181,7 @@ impl Subline {
         for fx in fx {
             match fx {
                 Fx::Redraw => self.request_redraw(),
+                Fx::OskShow => self.osk_show(),
             }
         }
     }
@@ -336,7 +347,11 @@ impl Subline {
             Panel => self.panel_touch(t_us, event),
             Osk => self.osk_touch(event),
             Modal if self.modal() == Some(ModalKind::Lock) => self.forward_touch(t_us, event),
-            Modal => self.greeter_touch(t_us, event),
+            Modal => {
+                if let Some(here) = self.here_at_hand() {
+                    self.greeter_touch(&here, t_us, event);
+                }
+            }
             Overlay | Top => self.forward_touch(t_us, event),
             Dock => self.dock_touch(t_us, event),
             Tiles => self.tiles_touch(t_us, event),
@@ -373,7 +388,11 @@ impl Subline {
                 Home => {
                     self.home.tick(now);
                 }
-                Modal => self.greeter_tick(now),
+                Modal => {
+                    if let Some(greeter) = &mut self.greeter {
+                        greeter.tick(now);
+                    }
+                }
                 Launch => self.launch_tick(now),
                 Panel => self.pages_tick(now),
                 _ => {}
@@ -397,7 +416,7 @@ impl Subline {
         SURFACES.iter().any(|s| match s.id {
             Osk => self.osk.is_moving(),
             Home => self.home.is_moving(),
-            Modal => self.greeter_animating(),
+            Modal => self.greeter.as_ref().is_some_and(|g| g.animating()),
             Launch => self.launch_animating(),
             Panel => self.pages_animating(),
             Osd => self.osd.animating(self.frame),
@@ -432,7 +451,7 @@ impl Subline {
                 Indicator if keyboard => elements.extend(self.parts(&here, |p| p.indicator.render(&p.cx, p.drag, scale)).into_iter().map(ShellElement::Solid)),
                 Osk if modal || self.on_osk_display() => elements.extend(self.osk_elements(renderer, scale)),
                 Modal if held == Some(ModalKind::Lock) => elements.extend(self.lock_elements(renderer, scale)),
-                Modal => elements.extend(self.greeter_elements(renderer, scale)),
+                Modal => elements.extend(self.greeter_elements(&here, renderer, scale)),
                 Overlay => self.layer_elements(renderer, scale, Layer::Overlay, &mut elements),
                 Top => self.layer_elements(renderer, scale, Layer::Top, &mut elements),
                 Bottom => self.layer_elements(renderer, scale, Layer::Bottom, &mut elements),
