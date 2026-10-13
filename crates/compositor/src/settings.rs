@@ -150,6 +150,7 @@ impl Subline {
             self.with_screen(i, |s| s.shell_changed());
         }
         self.accent_tell();
+        self.input_method_sync_builtin();
         self.shell_changed();
         self.relayout();
     }

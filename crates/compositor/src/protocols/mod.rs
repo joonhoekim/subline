@@ -10,11 +10,13 @@ pub mod foreign_toplevel;
 mod fractional_scale;
 mod idle_inhibit;
 mod idle_notify;
+pub mod input_method;
 pub mod image_copy_capture;
 pub mod output_management;
 pub mod screencopy;
 mod seat;
 pub mod text_input;
+mod virtual_keyboard;
 mod xdg_decoration;
 mod xdg_foreign;
 mod xdg_shell;
@@ -22,6 +24,7 @@ mod xdg_shell;
 use smithay::{
     reexports::{
         wayland_protocols::wp::text_input::zv3::server::zwp_text_input_manager_v3::ZwpTextInputManagerV3,
+        wayland_protocols_misc::zwp_input_method_v2::server::zwp_input_method_manager_v2::ZwpInputMethodManagerV2,
         wayland_server::DisplayHandle,
     },
     wayland::{
@@ -40,6 +43,7 @@ use smithay::{
         shm::ShmState,
         single_pixel_buffer::SinglePixelBufferState,
         viewporter::ViewporterState,
+        virtual_keyboard::VirtualKeyboardManagerState,
         xdg_activation::XdgActivationState,
         xdg_foreign::XdgForeignState,
     },
@@ -98,6 +102,8 @@ pub const GLOBALS: &[&str] = &[
     "zwp_pointer_constraints_v1",
     "zwp_relative_pointer_manager_v1",
     "zwp_text_input_manager_v3",
+    "zwp_input_method_manager_v2",
+    "zwp_virtual_keyboard_manager_v1",
     "zwlr_output_manager_v1",
     "zwlr_screencopy_manager_v1",
     "ext_image_copy_capture_manager_v1",
@@ -123,6 +129,8 @@ impl Protocols {
         output_management::init(dh);
         FractionalScaleManagerState::new::<Subline>(dh);
         dh.create_global::<Subline, ZwpTextInputManagerV3, _>(1, text_input::TextInputGlobal);
+        dh.create_global::<Subline, ZwpInputMethodManagerV2, _>(1, input_method::InputMethodGlobal);
+        VirtualKeyboardManagerState::new::<Subline, _>(dh, |_| true);
         XdgDecorationState::new::<Subline>(dh);
         XdgDialogState::new::<Subline>(dh);
         SinglePixelBufferState::new::<Subline>(dh);

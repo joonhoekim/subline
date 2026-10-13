@@ -1,11 +1,12 @@
-//! text-input-v3, served by the compositor itself: it is the input method, so there is no
-//! zwp_input_method_v2 in between and the cursor rectangle stays at hand for the OSK shift.
+//! text-input-v3, served by the compositor itself so the cursor rectangle stays at hand for the
+//! OSK shift. Text comes from the built-in composition or, when it owns text input, from the
+//! input-method-v2 client (`input_method.rs`), which hears of the active text input from here.
 
 use smithay::{
     reexports::{
         wayland_protocols::wp::text_input::zv3::server::{
             zwp_text_input_manager_v3::{self, ZwpTextInputManagerV3},
-            zwp_text_input_v3::{self, ZwpTextInputV3},
+            zwp_text_input_v3::{self, ChangeCause, ContentHint, ContentPurpose, ZwpTextInputV3},
         },
         wayland_server::{
             Client, DataInit, DisplayHandle, New, Resource, backend::ClientId, protocol::wl_surface::WlSurface,
@@ -21,10 +22,13 @@ pub struct TextInputGlobal;
 pub struct TextInputManagerData;
 pub struct TextInputData;
 
-#[derive(Debug, Default, Clone, Copy)]
-struct Pending {
+#[derive(Debug, Default, Clone)]
+pub struct Pending {
     enable: Option<bool>,
-    cursor: Option<Rectangle<i32, Logical>>,
+    pub cursor: Option<Rectangle<i32, Logical>>,
+    pub surrounding: Option<(String, u32, u32)>,
+    pub cause: Option<ChangeCause>,
+    pub content: Option<(ContentHint, ContentPurpose)>,
 }
 
 #[derive(Debug)]
@@ -35,6 +39,9 @@ struct Instance {
     pending: Pending,
     enabled: bool,
     cursor: Option<Rectangle<i32, Logical>>,
+    /// What the app last said of itself, for an input method activated later.
+    surrounding: Option<(String, u32, u32)>,
+    content: Option<(ContentHint, ContentPurpose)>,
 }
 
 #[derive(Debug, Default)]
@@ -75,17 +82,33 @@ impl TextInputs {
         self.focus = surface;
     }
 
+    /// What the active text input said of its text, to tell an input method activated for it.
+    pub fn state_of(&self, object: &ZwpTextInputV3) -> Pending {
+        let Some(i) = self.instances.iter().find(|i| &i.object == object) else { return Pending::default() };
+        Pending { enable: None, cursor: i.cursor, surrounding: i.surrounding.clone(), cause: None, content: i.content }
+    }
+
     /// Sends composed text to the active text input: commit, then the new preedit, then done.
     pub fn send(&self, commit: &str, preedit: &str) {
+        let cursor = preedit.len() as i32;
+        self.deliver(None, commit, preedit, (cursor, cursor));
+    }
+
+    /// One done's worth of text for the active text input: the surrounding text to delete
+    /// (before, after the cursor, in bytes), the text to commit, and the new preedit with its
+    /// cursor.
+    pub fn deliver(&self, delete: Option<(u32, u32)>, commit: &str, preedit: &str, (begin, end): (i32, i32)) {
         let Some(focus) = &self.focus else { return };
         let Some(i) = self.instances.iter().find(|i| i.enabled && i.object.id().same_client_as(&focus.id())) else {
             return;
         };
+        if let Some((before, after)) = delete {
+            i.object.delete_surrounding_text(before, after);
+        }
         if !commit.is_empty() {
             i.object.commit_string(Some(commit.to_owned()));
         }
-        let cursor = preedit.len() as i32;
-        i.object.preedit_string((!preedit.is_empty()).then(|| preedit.to_owned()), cursor, cursor);
+        i.object.preedit_string((!preedit.is_empty()).then(|| preedit.to_owned()), begin, end);
         i.object.done(i.serial);
     }
 }
@@ -126,6 +149,8 @@ impl Dispatch2<ZwpTextInputManagerV3, Subline> for TextInputManagerData {
                 pending: Pending::default(),
                 enabled: false,
                 cursor: None,
+                surrounding: None,
+                content: None,
             });
         }
     }
@@ -146,11 +171,21 @@ impl Dispatch2<ZwpTextInputV3, Subline> for TextInputData {
         match request {
             zwp_text_input_v3::Request::Enable => {
                 // Enabling starts from a clean state (text-input-v3).
-                i.pending = Pending { enable: Some(true), cursor: None };
+                i.pending = Pending { enable: Some(true), ..Pending::default() };
             }
             zwp_text_input_v3::Request::Disable => i.pending.enable = Some(false),
             zwp_text_input_v3::Request::SetCursorRectangle { x, y, width, height } => {
                 i.pending.cursor = Some(Rectangle::new((x, y).into(), (width, height).into()));
+            }
+            zwp_text_input_v3::Request::SetSurroundingText { text, cursor, anchor } => {
+                i.pending.surrounding = Some((text, cursor.max(0) as u32, anchor.max(0) as u32));
+            }
+            zwp_text_input_v3::Request::SetTextChangeCause { cause } => {
+                i.pending.cause = Some(cause.into_result().unwrap_or(ChangeCause::Other));
+            }
+            zwp_text_input_v3::Request::SetContentType { hint, purpose } => {
+                let hint = ContentHint::from_bits_truncate(u32::from(hint));
+                i.pending.content = Some((hint, purpose.into_result().unwrap_or(ContentPurpose::Normal)));
             }
             zwp_text_input_v3::Request::Commit => {
                 i.serial = i.serial.wrapping_add(1);
@@ -159,21 +194,31 @@ impl Dispatch2<ZwpTextInputV3, Subline> for TextInputData {
                     i.enabled = enable;
                     if !enable {
                         i.cursor = None;
+                        i.surrounding = None;
+                        i.content = None;
                     }
                 }
                 if let Some(cursor) = pending.cursor {
                     i.cursor = Some(cursor);
+                }
+                if pending.surrounding.is_some() {
+                    i.surrounding.clone_from(&pending.surrounding);
+                }
+                if pending.content.is_some() {
+                    i.content = pending.content;
                 }
                 // Only the focused client's text input counts: another client enabling or
                 // disabling its own must not touch the keyboard or what is being composed.
                 let after = state.text_inputs.active().is_some();
                 if before != after {
                     state.text_input_changed(before, after);
-                } else if after && pending.cursor.is_some() {
-                    state.relayout();
+                } else if after {
+                    if pending.cursor.is_some() {
+                        state.relayout();
+                    }
+                    state.input_method_text_input(resource, &pending);
                 }
             }
-            // Surrounding text, change cause and content type are not used yet.
             _ => {}
         }
     }

@@ -347,6 +347,7 @@ impl Subline {
             let here = view.zip(self.space.element_location(window)).is_some_and(|(v, at)| (at.x - v.loc.x).abs() < VIEW_STRIDE / 2);
             window.send_frame(output, time, Some(THROTTLE), |_, _| here.then(|| output.clone()));
         }
+        self.input_popup_frames(output, time, THROTTLE);
     }
 
     /// One refresh of `output`.

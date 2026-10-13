@@ -216,6 +216,7 @@ impl Subline {
             highlight += lit.elapsed();
             line.extend(focus_line);
             elements.extend(dim);
+            elements.extend(self.input_popup_elements(renderer, &window, origin, scale, zoom, alpha));
             for element in window.render_elements::<WaylandSurfaceRenderElement<R>>(renderer, origin, scale, alpha) {
                 elements.push(ShellElement::Window(RescaleRenderElement::from_element(element, origin, zoom)));
             }

@@ -248,6 +248,14 @@ pub static KNOBS: &[Knob] = &[
     flag("keyboard.auto_show", "입력할 때 띄우기", true, "입력칸에 포커스가 가면 화상 키보드를 띄운다. 끄면 우측 엣지 쓸기나 단축키로 부를 때만 뜬다"),
     flag("keyboard.preview", "글자 미리보기", false, "화상 키보드에서 누른 글자를 키 위에 크게 보인다"),
     flag("keyboard.long_press", "길게 눌러 다른 글자", true, "화상 키보드의 글자 키를 길게 누르면 같은 자리의 Shift·기호 글자를 고른다. 켜면 키 귀퉁이에 무엇이 나오는지 작게 적힌다"),
+    Knob {
+        key: "keyboard.input_method",
+        title: "입력기",
+        kind: Kind::Choice(&["auto", "builtin", "external"]),
+        default: Value::Choice("auto"),
+        unit: "",
+        about: "앱 입력란에 글자를 조합하는 쪽: builtin(subline의 한글 조합, 화상 키보드와 한/영 키), external(fcitx5·ibus 같은 input-method-v2 입력기), auto(입력기가 붙어 있으면 그것, 없으면 builtin). 셸의 입력칸(홈 검색, 로그인)은 언제나 builtin이다",
+    },
     number("keyboard.repeat_delay_ms", "반복 지연", 500.0, 150.0, 2000.0, "ms", "키를 누르고 있으면 이 시간 뒤부터 반복된다"),
     number("keyboard.repeat_rate", "반복 속도", 30.0, 5.0, 60.0, "회/s", "키 반복 속도"),
     Knob {
