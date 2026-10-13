@@ -12,22 +12,11 @@ use std::{
 use adw::prelude::*;
 use gtk::{gio, glib};
 
-use crate::ui::{Choice, Row, Rows, Ui};
-
-/// The `[Desktop Entry]` group's keys.
-pub fn entry_keys(text: &str) -> BTreeMap<String, String> {
-    let mut keys = BTreeMap::new();
-    let mut inside = false;
-    for line in text.lines() {
-        let line = line.trim();
-        if line.starts_with('[') {
-            inside = line == "[Desktop Entry]";
-        } else if inside && let Some((k, v)) = line.split_once('=') {
-            keys.entry(k.trim().to_owned()).or_insert_with(|| v.trim().to_owned());
-        }
-    }
-    keys
-}
+use crate::{
+    installed::{self, entry_keys},
+    ui::{Row, Rows, Ui},
+    widgets::{self, icon_button},
+};
 
 /// `text` with Hidden set in its `[Desktop Entry]` group, the rest as it was.
 pub fn set_hidden(text: &str, hidden: bool) -> String {
@@ -179,11 +168,6 @@ pub fn set_enabled(dirs: &Dirs, file: &str, on: bool) -> std::io::Result<()> {
     }
 }
 
-/// Where an installed app's desktop file is, by its id.
-fn desktop_file(id: &str) -> Option<PathBuf> {
-    std::iter::once(glib::user_data_dir()).chain(glib::system_data_dirs()).map(|d| d.join("applications").join(id)).find(|p| p.is_file())
-}
-
 fn desktops() -> Vec<String> {
     let names: Vec<String> = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().split(':').filter(|s| !s.is_empty()).map(str::to_owned).collect();
     if names.is_empty() { vec!["subline".to_owned()] } else { names }
@@ -216,10 +200,7 @@ struct Page {
 pub fn group(ui: &Ui, page: &adw::PreferencesPage) -> adw::PreferencesGroup {
     let rows = Rows::new("로그인할 때 시작", "로그인할 때 시작하는 앱이 없다");
     rows.group.set_description(Some("바꾼 것은 다음 로그인부터 적용된다."));
-    let add = gtk::Button::from_icon_name("list-add-symbolic");
-    add.add_css_class("flat");
-    add.add_css_class("touch");
-    add.set_tooltip_text(Some("앱 더하기"));
+    let add = icon_button("list-add-symbolic", "앱 더하기");
     rows.group.set_header_suffix(Some(&add));
     let group = rows.group.clone();
     let this = Rc::new(Page { ui: ui.clone(), dirs: Dirs::from_env(), rows, entries: Default::default() });
@@ -242,14 +223,9 @@ impl Page {
         let make = |file: &str| {
             let row = adw::ActionRow::new();
             row.set_use_markup(false);
-            let icon = gtk::Image::new();
-            icon.set_pixel_size(32);
+            let icon = widgets::app_icon(None, None);
             row.add_prefix(&icon);
-            let remove = gtk::Button::from_icon_name("user-trash-symbolic");
-            remove.set_valign(gtk::Align::Center);
-            remove.add_css_class("flat");
-            remove.add_css_class("touch");
-            remove.set_tooltip_text(Some("목록에서 빼기"));
+            let remove = icon_button("user-trash-symbolic", "목록에서 빼기");
             row.add_suffix(&remove);
             let switch = gtk::Switch::new();
             switch.set_valign(gtk::Align::Center);
@@ -261,7 +237,7 @@ impl Page {
                     let on = switch.is_active();
                     if me.entries.borrow().get(&file).is_some_and(|e| e.enabled != on) {
                         if let Err(err) = set_enabled(&me.dirs, &file, on) {
-                            me.ui.toast(&format!("바꾸지 못했다: {err}"));
+                            me.ui.report("바꾸지 못했다", err);
                         }
                         let me = me.clone();
                         glib::idle_add_local_once(move || me.refresh());
@@ -279,8 +255,7 @@ impl Page {
             let Some(e) = entries.get(file) else { return };
             r.row.set_title(&e.name);
             r.row.set_subtitle(&e.comment);
-            let theme = gtk::IconTheme::for_display(&r.row.display());
-            r.icon.set_icon_name(Some(if !e.icon.is_empty() && theme.has_icon(&e.icon) { &e.icon } else { "application-x-executable" }));
+            widgets::set_app_icon(&r.icon, None, Some(&e.icon));
             if r.switch.is_active() != e.enabled {
                 r.switch.set_active(e.enabled);
             }
@@ -293,57 +268,34 @@ impl Page {
         let path = self.dirs.user.join(file);
         let Ok(text) = std::fs::read_to_string(&path) else { return };
         if let Err(err) = std::fs::remove_file(&path) {
-            self.ui.toast(&format!("빼지 못했다: {err}"));
+            self.ui.report("빼지 못했다", err);
             return;
         }
         let name = self.entries.borrow().get(file).map(|e| e.name.clone()).unwrap_or_default();
         self.refresh();
         let me = self.clone();
         self.ui.toast_undo(&format!("{name}을(를) 뺐다"), move || {
-            let _ = std::fs::write(&path, &text);
+            if let Err(err) = std::fs::write(&path, &text) {
+                me.ui.report("되돌리지 못했다", err);
+            }
             me.refresh();
         });
     }
 
     /// Picks an installed app to start at login: its desktop file is copied in.
     fn add(self: Rc<Self>) {
-        let mut apps: Vec<(gio::AppInfo, PathBuf)> = gio::AppInfo::all().into_iter().filter(|a| a.should_show()).filter_map(|a| Some((a.clone(), desktop_file(&a.id()?)?))).collect();
-        apps.sort_by_key(|(a, _)| a.display_name().to_lowercase());
-        let names: Vec<String> = apps.iter().map(|(a, _)| a.display_name().to_lowercase()).collect();
-        let rows = apps
-            .iter()
-            .map(|(app, _)| {
-                let row = adw::ActionRow::new();
-                row.set_use_markup(false);
-                row.set_title(&app.display_name());
-                let icon = gtk::Image::new();
-                icon.set_pixel_size(32);
-                match app.icon() {
-                    Some(gicon) => icon.set_from_gicon(&gicon),
-                    None => icon.set_icon_name(Some("application-x-executable")),
-                }
-                row.add_prefix(&icon);
-                row
-            })
-            .collect();
-        let choice = Choice {
-            title: "로그인할 때 시작할 앱",
-            placeholder: "앱 찾기",
-            rows,
-            filter: Box::new(move |query| {
-                let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-                names.iter().enumerate().filter(|(_, n)| words.iter().all(|w| n.contains(w.as_str()))).map(|(i, _)| i).collect()
-            }),
-            current: None,
-        };
+        let apps: Vec<(gio::AppInfo, PathBuf)> = installed::list().into_iter().filter_map(|a| Some((a.info, a.path?))).collect();
+        let choice = installed::choice("로그인할 때 시작할 앱", apps.iter().map(|(a, _)| a));
         glib::spawn_future_local(async move {
             let Some((app, source)) = self.ui.choose(choice).await.and_then(|i| apps.get(i)) else { return };
             let Some(name) = source.file_name() else { return };
             let target = self.dirs.user.join(name);
             let result = std::fs::create_dir_all(&self.dirs.user).and_then(|_| std::fs::read_to_string(source)).and_then(|text| std::fs::write(&target, set_hidden(&text, false)));
             match result {
-                Ok(()) => self.ui.toast(&format!("{}을(를) 로그인할 때 시작한다", app.display_name())),
-                Err(err) => self.ui.toast(&format!("더하지 못했다: {err}")),
+                Ok(()) => {
+                    self.ui.toast(&format!("{}을(를) 로그인할 때 시작한다", app.display_name()));
+                }
+                Err(err) => self.ui.report("더하지 못했다", err),
             };
             self.refresh();
         });

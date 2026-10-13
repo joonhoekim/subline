@@ -21,6 +21,7 @@ use crate::{
     knobs,
     pages::PAGES,
     ui::{Row, Rows},
+    widgets,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -235,11 +236,7 @@ impl Slider {
         scale.set_draw_value(false);
         scale.set_valign(gtk::Align::Center);
         scale.set_size_request(160, 40);
-        let mute = gtk::Button::new();
-        mute.add_css_class("flat");
-        mute.add_css_class("circular");
-        mute.add_css_class("touch");
-        mute.set_valign(gtk::Align::Center);
+        let mute = widgets::icon_button(volume_icon(1.0, false, kind), "음소거");
         let label = gtk::Label::new(None);
         label.set_width_chars(5);
         label.set_xalign(1.0);
@@ -346,13 +343,12 @@ impl Side {
     fn new(kind: Kind, title: &str) -> Rc<Self> {
         let group = adw::PreferencesGroup::new();
         group.set_title(title);
-        let names = gtk::StringList::new(&[]);
-        let choice = adw::ComboRow::new();
-        choice.set_title(match kind {
+        let title = match kind {
             Kind::Sink => "출력 장치",
             Kind::Source => "입력 장치",
-        });
-        choice.set_model(Some(&names));
+        };
+        let choice = widgets::combo_row(title, &[] as &[&str], None);
+        let names = widgets::combo_list(&choice);
         group.add(&choice);
         let slider = Slider::new(kind);
         group.add(&slider.row("음량"));
@@ -541,8 +537,7 @@ impl Page {
             let slider = Slider::new(Kind::Sink);
             let row = slider.row("");
             row.set_use_markup(false);
-            let icon = gtk::Image::new();
-            icon.set_pixel_size(32);
+            let icon = widgets::app_icon(None, None);
             row.add_prefix(&icon);
             AppRow { row, icon, slider }
         };
@@ -550,9 +545,7 @@ impl Page {
             let Some(s) = streams.get(key) else { return };
             r.row.set_title(&s.app);
             r.row.set_subtitle(&s.media);
-            let theme = gtk::IconTheme::for_display(&r.row.display());
-            let icon = s.icon.as_deref().filter(|i| theme.has_icon(i)).unwrap_or("application-x-executable");
-            r.icon.set_icon_name(Some(icon));
+            widgets::set_app_icon(&r.icon, None, s.icon.as_deref());
             r.slider.fill(Some(s.id), s.volume, s.mute);
         };
         self.apps.show(&keys, make, update);

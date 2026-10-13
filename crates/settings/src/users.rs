@@ -7,7 +7,7 @@ use adw::prelude::*;
 use gtk::{gdk, gdk_pixbuf, gio, glib};
 use zbus::{Connection, zvariant::OwnedObjectPath};
 
-use crate::{bus, passwd, ui::Ui};
+use crate::{bus, passwd, ui::Ui, widgets};
 
 const ACCOUNTS: &str = "org.freedesktop.Accounts";
 const ACCOUNTS_PATH: &str = "/org/freedesktop/Accounts";
@@ -54,15 +54,8 @@ struct Page {
 }
 
 pub fn page(ui: &Ui) -> adw::PreferencesPage {
+    let Some(bus) = ui.bus.clone() else { return widgets::no_bus_page(widgets::NO_BUS) };
     let page = adw::PreferencesPage::new();
-    let Some(bus) = ui.bus.clone() else {
-        let group = adw::PreferencesGroup::new();
-        let row = adw::ActionRow::new();
-        row.set_title("시스템 버스에 닿지 못했다");
-        group.add(&row);
-        page.add(&group);
-        return page;
-    };
 
     let top = adw::PreferencesGroup::new();
     let column = gtk::Box::new(gtk::Orientation::Vertical, 6);
@@ -94,10 +87,7 @@ pub fn page(ui: &Ui) -> adw::PreferencesPage {
     kind.add_css_class("property");
     kind.set_title("계정 종류");
     group.add(&kind);
-    let password = adw::ActionRow::new();
-    password.set_title("비밀번호 바꾸기");
-    password.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-    password.set_activatable(true);
+    let password = widgets::nav_row("비밀번호 바꾸기");
     group.add(&password);
     page.add(&group);
 
@@ -172,8 +162,7 @@ impl Page {
         let texture = (!icon.is_empty()).then(|| gdk::Texture::from_filename(&icon).ok()).flatten();
         self.avatar.set_custom_image(texture.as_ref());
         self.remove.set_visible(texture.is_some());
-        let typing = self.real_name.root().and_then(|w| w.focus()).is_some_and(|f| f.is_ancestor(&self.real_name));
-        if !typing && self.real_name.text() != real {
+        if !widgets::is_editing(&self.real_name) && self.real_name.text() != real {
             self.filling.set(true);
             self.real_name.set_text(&real);
             self.filling.set(false);
@@ -189,7 +178,7 @@ impl Page {
                 Err(e) => Err(e),
             };
             if let Err(err) = result {
-                me.ui.toast(&format!("{failed}: {}", bus::error_name(&err)));
+                me.ui.report(failed, bus::error_name(&err));
             }
             me.refresh().await;
         });
@@ -211,9 +200,7 @@ impl Page {
             let Some(path) = file.path() else { return };
             match picture(&path) {
                 Ok(made) => self.call("SetIconFile", made.to_string_lossy().into_owned(), "사진을 바꾸지 못했다"),
-                Err(err) => {
-                    self.ui.toast(&format!("사진을 읽지 못했다: {err}"));
-                }
+                Err(err) => self.ui.report("사진을 읽지 못했다", err),
             }
         });
     }

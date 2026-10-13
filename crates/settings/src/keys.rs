@@ -9,11 +9,11 @@ use std::{
 };
 
 use adw::prelude::*;
-use gtk::{gdk, gio, glib};
+use gtk::{gdk, glib};
 use subline_config::{ACTIONS, Action, Combo, Settings, edit_binding, same_combo};
-use subline_ipc::{Request, Response, Socket};
+use subline_ipc::{Request, Response};
 
-use crate::{file::Shared, knobs, pages::PAGES, ui::Ui};
+use crate::{file::Shared, ipc, knobs, pages::PAGES, ui::Ui, widgets};
 
 /// What a binding does, as the dialog picks it.
 #[derive(Debug, Clone, PartialEq)]
@@ -150,12 +150,10 @@ fn keycap(text: &str) -> gtk::Label {
 }
 
 /// The bindings the compositor uses now, or why they could not be read.
-fn in_effect() -> Result<Vec<(String, String)>, String> {
-    let mut socket = Socket::connect().map_err(|e| e.to_string())?;
-    match socket.send(&Request::Bindings).map_err(|e| e.to_string())? {
-        Ok(Response::Bindings(list)) => Ok(list.into_iter().map(|b| (b.combo, b.action)).collect()),
-        Ok(other) => Err(format!("{other:?}")),
-        Err(err) => Err(err),
+async fn in_effect() -> Result<Vec<(String, String)>, String> {
+    match ipc::ask_async(Request::Bindings).await? {
+        Response::Bindings(list) => Ok(list.into_iter().map(|b| (b.combo, b.action)).collect()),
+        other => Err(ipc::unexpected(other)),
     }
 }
 
@@ -252,15 +250,9 @@ impl Keys {
                 row.set_subtitle("묶음에 있던 이 키를 쓰지 않는다");
             }
             row.add_suffix(&keycap(combo));
-            let remove = gtk::Button::from_icon_name("user-trash-symbolic");
-            remove.set_valign(gtk::Align::Center);
-            remove.add_css_class("flat");
-            remove.add_css_class("circular");
-            remove.add_css_class("touch");
-            remove.set_tooltip_text(Some("지우기"));
+            let remove = widgets::icon_button("user-trash-symbolic", "지우기");
             row.add_suffix(&remove);
-            row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-            row.set_activatable(true);
+            widgets::navigable(&row);
             {
                 let (this, combo, action) = (self.clone(), combo.clone(), action.clone());
                 row.connect_activated(move |_| this.edit(Origin::Mine(combo.clone()), Some(action.clone())));
@@ -297,7 +289,7 @@ impl Keys {
         }
         let this = self.clone();
         glib::spawn_future_local(async move {
-            let result = gio::spawn_blocking(in_effect).await.unwrap_or_else(|_| Err("읽다가 멈췄다".to_owned()));
+            let result = in_effect().await;
             this.reading.set(false);
             this.show_effect(result);
         });
@@ -335,8 +327,7 @@ impl Keys {
                 row.add_suffix(&tag);
             }
             row.add_suffix(&keycap(combo));
-            row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-            row.set_activatable(true);
+            widgets::navigable(&row);
             let origin = if own { Origin::Mine(combo.clone()) } else { Origin::Preset(combo.clone()) };
             let (this, action) = (self.clone(), action.clone());
             row.connect_activated(move |_| this.edit(origin.clone(), Some(action.clone())));
@@ -419,10 +410,7 @@ impl Keys {
         list.append(&combo_row);
         let mut labels: Vec<String> = ACTIONS.iter().map(|a| a.label.to_owned()).collect();
         labels.extend(["명령 실행".to_owned(), "워크스페이스로 가기".to_owned(), "격자로 가기".to_owned(), "창을 격자로 보내기".to_owned(), "끄기 (묶음의 키를 풀기)".to_owned()]);
-        let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
-        let action_row = adw::ComboRow::new();
-        action_row.set_title("동작");
-        action_row.set_model(Some(&gtk::StringList::new(&labels)));
+        let action_row = widgets::combo_row("동작", &labels, None);
         list.append(&action_row);
         let command_row = adw::EntryRow::new();
         command_row.set_title("명령");

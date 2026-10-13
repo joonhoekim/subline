@@ -18,6 +18,7 @@ use zbus::{
 use crate::{
     bus::{self, Kick},
     ui::{Row, Rows, Ui},
+    widgets,
 };
 
 const NM: &str = "org.freedesktop.NetworkManager";
@@ -212,15 +213,8 @@ struct Page {
 }
 
 pub fn page(ui: &Ui) -> adw::PreferencesPage {
+    let Some(bus) = ui.bus.clone() else { return widgets::no_bus_page(widgets::NO_BUS) };
     let page = adw::PreferencesPage::new();
-    let Some(bus) = ui.bus.clone() else {
-        let group = adw::PreferencesGroup::new();
-        let row = adw::ActionRow::new();
-        row.set_title("시스템 버스에 닿지 못했다");
-        group.add(&row);
-        page.add(&group);
-        return page;
-    };
     let top = adw::PreferencesGroup::new();
     let power = adw::SwitchRow::new();
     power.set_title("Wi-Fi");
@@ -330,11 +324,7 @@ impl Page {
             let lock = gtk::Image::from_icon_name("channel-secure-symbolic");
             lock.add_css_class("dim-label");
             row.add_suffix(&lock);
-            let forget = gtk::Button::from_icon_name("user-trash-symbolic");
-            forget.set_valign(gtk::Align::Center);
-            forget.set_size_request(48, 48);
-            forget.add_css_class("flat");
-            forget.set_tooltip_text(Some("지우기"));
+            let forget = widgets::icon_button("user-trash-symbolic", "지우기");
             {
                 let (this, key) = (self.clone(), key.to_owned());
                 forget.connect_clicked(move |_| this.forget(&key));
@@ -376,7 +366,7 @@ impl Page {
         let this = self.clone();
         glib::spawn_future_local(async move {
             if let Err(err) = bus::set(&this.bus, NM, NM_PATH, NM, "WirelessEnabled", on).await {
-                this.ui.toast(&format!("Wi-Fi를 {} 못했다: {}", if on { "켜지" } else { "끄지" }, bus::error_name(&err)));
+                this.ui.report(if on { "Wi-Fi를 켜지 못했다" } else { "Wi-Fi를 끄지 못했다" }, bus::error_name(&err));
             }
             this.kick();
         });

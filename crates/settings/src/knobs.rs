@@ -8,7 +8,7 @@ use adw::prelude::*;
 use gtk::glib;
 use subline_config::{Kind, Knob, Settings, Value};
 
-use crate::{file::Shared, pages::Group};
+use crate::{file::Shared, pages::Group, widgets};
 
 /// Words for a knob's choice values, where the value itself says little.
 pub fn choice_label<'a>(key: &str, value: &'a str) -> &'a str {
@@ -109,18 +109,7 @@ pub fn value_text(knob: &Knob, value: Value) -> String {
 }
 
 fn reset_button(knob: &Knob) -> gtk::Button {
-    let button = gtk::Button::from_icon_name("edit-undo-symbolic");
-    button.set_valign(gtk::Align::Center);
-    button.add_css_class("flat");
-    button.add_css_class("circular");
-    button.add_css_class("touch");
-    button.set_tooltip_text(Some(&format!("기본값({})으로", value_text(knob, knob.default))));
-    button
-}
-
-/// The row's control has the keyboard focus: someone is typing into it.
-fn editing(widget: &impl IsA<gtk::Widget>) -> bool {
-    widget.root().and_then(|w| w.focus()).is_some_and(|f| f.is_ancestor(widget) || &f == widget.upcast_ref())
+    widgets::icon_button("edit-undo-symbolic", &format!("기본값({})으로", value_text(knob, knob.default)))
 }
 
 fn text_of(widget: &gtk::Widget) -> Option<gtk::Text> {
@@ -271,7 +260,7 @@ pub fn row(knob: &'static Knob, file: &Shared) -> adw::ActionRow {
                 let value = value_of(settings);
                 set_reset(value);
                 if let Value::Number(v) = value
-                    && !editing(&spin)
+                    && !widgets::is_editing(&spin)
                     && (spin.value() - v * scale).abs() > 1e-9
                 {
                     spin.set_value(v * scale);

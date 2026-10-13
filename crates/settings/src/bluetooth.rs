@@ -16,6 +16,7 @@ use zbus::{Connection, fdo::ManagedObjects, zvariant::OwnedObjectPath};
 use crate::{
     bus::{self, Kick, Props},
     ui::{Rows, Ui},
+    widgets,
 };
 
 const BLUEZ: &str = "org.bluez";
@@ -208,15 +209,8 @@ struct Page {
 }
 
 pub fn page(ui: &Ui) -> adw::PreferencesPage {
+    let Some(bus) = ui.bus.clone() else { return widgets::no_bus_page(widgets::NO_BUS) };
     let page = adw::PreferencesPage::new();
-    let Some(bus) = ui.bus.clone() else {
-        let group = adw::PreferencesGroup::new();
-        let row = adw::ActionRow::new();
-        row.set_title("시스템 버스에 닿지 못했다");
-        group.add(&row);
-        page.add(&group);
-        return page;
-    };
     let top = adw::PreferencesGroup::new();
     let power = adw::SwitchRow::new();
     power.set_title("블루투스");
@@ -325,11 +319,7 @@ impl Page {
             row.add_prefix(&gtk::Image::from_icon_name(&icon));
             let key = key.to_owned();
             if forget {
-                let button = gtk::Button::from_icon_name("user-trash-symbolic");
-                button.set_valign(gtk::Align::Center);
-                button.set_size_request(48, 48);
-                button.add_css_class("flat");
-                button.set_tooltip_text(Some("지우기"));
+                let button = widgets::icon_button("user-trash-symbolic", "지우기");
                 let (this, key) = (self.clone(), key.clone());
                 button.connect_clicked(move |_| this.forget(&key));
                 row.add_suffix(&button);
@@ -388,7 +378,7 @@ impl Page {
         let this = self.clone();
         glib::spawn_future_local(async move {
             if let Err(err) = bus::set(&this.bus, BLUEZ, &adapter.path, ADAPTER, "Powered", on).await {
-                this.ui.toast(&format!("블루투스를 {} 못했다: {}", if on { "켜지" } else { "끄지" }, bus::error_name(&err)));
+                this.ui.report(if on { "블루투스를 켜지 못했다" } else { "블루투스를 끄지 못했다" }, bus::error_name(&err));
             }
             this.kick();
         });
@@ -429,7 +419,9 @@ impl Page {
             _ => {}
         }
         self.close_prompt(&device.path);
-        let _ = bus::set(&self.bus, BLUEZ, &device.path, DEVICE, "Trusted", true).await;
+        if let Err(err) = bus::set(&self.bus, BLUEZ, &device.path, DEVICE, "Trusted", true).await {
+            self.ui.report(&format!("{}: 믿는 기기로 두지 못했다", device.alias), bus::error_name(&err));
+        }
         p.call_method("Connect", &()).await.map(|_| ()).map_err(|e| ("짝은 맺었지만 연결하지 못했다", e))
     }
 

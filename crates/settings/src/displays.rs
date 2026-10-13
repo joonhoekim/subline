@@ -12,14 +12,14 @@ use std::{
 };
 
 use adw::prelude::*;
-use gtk::{gio, glib};
+use gtk::glib;
 use subline_config::displays::{
     Transform,
     arrange::{self, Rect},
 };
-use subline_ipc::{ModeInfo, OutputChange, OutputInfo, Request, Response, Socket};
+use subline_ipc::{ModeInfo, OutputChange, OutputInfo, Request, Response};
 
-use crate::ui::Ui;
+use crate::{ipc, ui::Ui, widgets::combo_row};
 
 const KEEP_SECONDS: u32 = 15;
 const REFRESH_EVERY: Duration = Duration::from_secs(2);
@@ -319,21 +319,11 @@ impl Fit {
     }
 }
 
-fn outputs() -> Result<Vec<OutputInfo>, String> {
-    let mut socket = Socket::connect().map_err(|e| e.to_string())?;
-    match socket.send(&Request::Outputs).map_err(|e| e.to_string())? {
-        Ok(Response::Outputs(o)) => Ok(o.outputs),
-        Ok(other) => Err(format!("{other:?}")),
-        Err(err) => Err(err),
-    }
-}
-
-fn output_set(changes: Vec<OutputChange>) -> Result<Vec<OutputInfo>, String> {
-    let mut socket = Socket::connect().map_err(|e| e.to_string())?;
-    match socket.send(&Request::OutputSet(changes)).map_err(|e| e.to_string())? {
-        Ok(Response::Outputs(o)) => Ok(o.outputs),
-        Ok(other) => Err(format!("{other:?}")),
-        Err(err) => Err(err),
+/// The displays after a request that answers with them.
+async fn outputs(request: Request) -> Result<Vec<OutputInfo>, String> {
+    match ipc::ask_async(request).await? {
+        Response::Outputs(o) => Ok(o.outputs),
+        other => Err(ipc::unexpected(other)),
     }
 }
 
@@ -498,7 +488,7 @@ impl Page {
     /// Reads the displays again; shown anew only if they changed.
     fn read(self: Rc<Self>) {
         glib::spawn_future_local(async move {
-            let result = gio::spawn_blocking(outputs).await.unwrap_or_else(|_| Err("읽다가 멈췄다".into()));
+            let result = outputs(Request::Outputs).await;
             self.show(result);
         });
     }
@@ -617,7 +607,7 @@ impl Page {
         let sizes = sizes(&s.modes);
         let preferred: Vec<[i32; 2]> = s.modes.iter().filter(|m| m.preferred).map(|m| m.size).collect();
         let labels: Vec<String> = sizes.iter().map(|z| format!("{} × {}{}", z[0], z[1], if preferred.contains(z) { " (권장)" } else { "" })).collect();
-        let resolution = combo("해상도", &labels, sizes.iter().position(|z| *z == s.mode));
+        let resolution = combo_row("해상도", &labels, sizes.iter().position(|z| *z == s.mode));
         {
             let this = self.clone();
             resolution.connect_selected_notify(move |row| {
@@ -638,7 +628,7 @@ impl Page {
 
         let rates = rates(&s.modes, s.mode);
         let labels: Vec<String> = rates.iter().map(|r| format!("{:.2} Hz", *r as f64 / 1000.0)).collect();
-        let refresh = combo("주사율", &labels, rates.iter().position(|r| *r == s.refresh));
+        let refresh = combo_row("주사율", &labels, rates.iter().position(|r| *r == s.refresh));
         refresh.set_sensitive(rates.len() > 1);
         {
             let this = self.clone();
@@ -659,7 +649,7 @@ impl Page {
             scales.sort_by(f64::total_cmp);
         }
         let labels: Vec<String> = scales.iter().map(|x| format!("{}%", (x * 100.0).round())).collect();
-        let scale = combo("배율", &labels, scales.iter().position(|x| (x - s.scale).abs() < 1e-6));
+        let scale = combo_row("배율", &labels, scales.iter().position(|x| (x - s.scale).abs() < 1e-6));
         scale.set_subtitle("글자와 버튼의 크기");
         scale.set_visible(s.mirror.is_none());
         {
@@ -686,7 +676,7 @@ impl Page {
                 turns.push((s.transform.clone(), format!("뒤집힘 ({})", s.transform)));
             }
             let labels: Vec<String> = turns.iter().map(|(_, l)| l.clone()).collect();
-            let turn = combo("회전", &labels, turns.iter().position(|(n, _)| *n == s.transform));
+            let turn = combo_row("회전", &labels, turns.iter().position(|(n, _)| *n == s.transform));
             {
                 let this = self.clone();
                 turn.connect_selected_notify(move |row| {
@@ -783,7 +773,7 @@ impl Page {
         self.asking.set(true);
         self.buttons();
         glib::spawn_future_local(async move {
-            let result = gio::spawn_blocking(move || output_set(asked)).await.unwrap_or_else(|_| Err("적용하다 멈췄다".into()));
+            let result = outputs(Request::OutputSet(asked)).await;
             match result {
                 Ok(outputs) => {
                     self.current.replace(Vec::new());
@@ -792,7 +782,7 @@ impl Page {
                 }
                 Err(err) => {
                     self.asking.set(false);
-                    self.ui.toast(&format!("적용하지 못했다: {err}"));
+                    self.ui.report("적용하지 못했다", err);
                     self.current.replace(Vec::new());
                     self.clone().read();
                 }
@@ -823,9 +813,9 @@ impl Page {
                 let back = restore(&before);
                 let this = this.clone();
                 glib::spawn_future_local(async move {
-                    let result = gio::spawn_blocking(move || output_set(back)).await.unwrap_or_else(|_| Err("되돌리다 멈췄다".into()));
+                    let result = outputs(Request::OutputSet(back)).await;
                     if let Err(err) = &result {
-                        this.ui.toast(&format!("되돌리지 못했다: {err}"));
+                        this.ui.report("되돌리지 못했다", err);
                     }
                     this.current.replace(Vec::new());
                     this.clone().read();
@@ -855,17 +845,6 @@ impl Page {
         });
         self.ui.present(&dialog);
     }
-}
-
-fn combo(title: &str, labels: &[String], selected: Option<usize>) -> adw::ComboRow {
-    let row = adw::ComboRow::new();
-    row.set_title(title);
-    let list = gtk::StringList::new(&labels.iter().map(String::as_str).collect::<Vec<_>>());
-    row.set_model(Some(&list));
-    if let Some(i) = selected {
-        row.set_selected(i as u32);
-    }
-    row
 }
 
 fn rounded(cr: &gtk::cairo::Context, x: f64, y: f64, w: f64, h: f64, r: f64) {

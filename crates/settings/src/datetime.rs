@@ -15,6 +15,7 @@ use zbus::Connection;
 use crate::{
     bus,
     ui::{Choice, Ui},
+    widgets,
 };
 
 const TIMEDATE: &str = "org.freedesktop.timedate1";
@@ -95,14 +96,11 @@ pub fn zones(ids: &[String], zone_tab: &str, iso3166: &str) -> Vec<Zone> {
 
 /// The zones whose names have every word of the query, cities that begin with it first.
 pub fn search(zones: &[Zone], query: &str) -> Vec<usize> {
-    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    let words = widgets::words(query);
     let mut found: Vec<(bool, usize)> = zones
         .iter()
         .enumerate()
-        .filter(|(_, z)| {
-            let fields = [z.id.to_lowercase(), z.city.to_lowercase(), z.place.to_lowercase(), z.words.to_lowercase()];
-            words.iter().all(|w| fields.iter().any(|f| f.contains(w.as_str())))
-        })
+        .filter(|(_, z)| widgets::has_words(&words, &[&z.id, &z.city, &z.place, &z.words]))
         .map(|(i, z)| {
             let first = words.first().is_some_and(|w| z.city.to_lowercase().starts_with(w.as_str()) || z.words.split(' ').any(|k| k.starts_with(w.as_str())));
             (!first, i)
@@ -136,15 +134,8 @@ struct Page {
 }
 
 pub fn page(ui: &Ui) -> adw::PreferencesPage {
+    let Some(bus) = ui.bus.clone() else { return widgets::no_bus_page(widgets::NO_BUS) };
     let page = adw::PreferencesPage::new();
-    let Some(bus) = ui.bus.clone() else {
-        let group = adw::PreferencesGroup::new();
-        let row = adw::ActionRow::new();
-        row.set_title("시스템 버스에 닿지 못했다");
-        group.add(&row);
-        page.add(&group);
-        return page;
-    };
     let group = adw::PreferencesGroup::new();
     let clock = adw::ActionRow::new();
     clock.add_css_class("property");
@@ -153,15 +144,9 @@ pub fn page(ui: &Ui) -> adw::PreferencesPage {
     let ntp = adw::SwitchRow::new();
     ntp.set_title("자동으로 맞추기");
     group.add(&ntp);
-    let manual = adw::ActionRow::new();
-    manual.set_title("날짜와 시간 맞추기");
-    manual.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-    manual.set_activatable(true);
+    let manual = widgets::nav_row("날짜와 시간 맞추기");
     group.add(&manual);
-    let zone = adw::ActionRow::new();
-    zone.set_title("시간대");
-    zone.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-    zone.set_activatable(true);
+    let zone = widgets::nav_row("시간대");
     group.add(&zone);
     page.add(&group);
 
@@ -254,7 +239,7 @@ impl Page {
         let me = self.clone();
         glib::spawn_future_local(async move {
             if let Err(err) = bus::call_auth(&me.bus, TIMEDATE, TIMEDATE_PATH, TIMEDATE, "SetNTP", &(on, true)).await {
-                me.ui.toast(&format!("자동 맞추기를 바꾸지 못했다: {}", bus::error_name(&err)));
+                me.ui.report("자동 맞추기를 바꾸지 못했다", bus::error_name(&err));
             }
             me.refresh().await;
         });
@@ -321,7 +306,7 @@ impl Page {
         let me = self.clone();
         glib::spawn_future_local(async move {
             if let Err(err) = bus::call_auth(&me.bus, TIMEDATE, TIMEDATE_PATH, TIMEDATE, "SetTimezone", &(zone.as_str(), true)).await {
-                me.ui.toast(&format!("시간대를 바꾸지 못했다: {}", bus::error_name(&err)));
+                me.ui.report("시간대를 바꾸지 못했다", bus::error_name(&err));
             }
             me.refresh().await;
         });
@@ -365,7 +350,7 @@ impl Page {
             let Ok(chosen) = glib::DateTime::new(&tz, day.year(), day.month(), day.day_of_month(), hour.value() as i32, minute.value() as i32, 0.0) else { return };
             let usec = chosen.to_unix() * 1_000_000;
             if let Err(err) = bus::call_auth(&self.bus, TIMEDATE, TIMEDATE_PATH, TIMEDATE, "SetTime", &(usec, false, true)).await {
-                self.ui.toast(&format!("시간을 맞추지 못했다: {}", bus::error_name(&err)));
+                self.ui.report("시간을 맞추지 못했다", bus::error_name(&err));
             }
             self.refresh().await;
         });

@@ -4,20 +4,16 @@
 use std::{cell::RefCell, process::Command, rc::Rc};
 
 use adw::prelude::*;
-use gtk::{gio, glib};
+use gtk::glib;
 use subline_config::{KNOBS, Kind, Knob, Value};
-use subline_ipc::{Request, Response, Socket};
+use subline_ipc::{Request, Response};
 
-use crate::{file::Shared, knobs, pages::PAGES, ui::Ui};
+use crate::{file::Shared, ipc, knobs, pages::PAGES, ui::Ui, widgets};
 
 fn value_row(title: &str, value: &str) -> (adw::ActionRow, gtk::Label) {
-    let row = adw::ActionRow::new();
-    row.set_title(title);
-    let label = gtk::Label::new(Some(value));
-    label.add_css_class("dim-label");
+    let (row, label) = widgets::value_row(title);
+    label.set_text(value);
     label.set_selectable(true);
-    label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    row.add_suffix(&label);
     (row, label)
 }
 
@@ -32,12 +28,10 @@ fn link_row(title: &str, subtitle: &str, icon: &str) -> adw::ActionRow {
     row
 }
 
-fn compositor_version() -> Result<String, String> {
-    let mut socket = Socket::connect().map_err(|e| e.to_string())?;
-    match socket.send(&Request::Version).map_err(|e| e.to_string())? {
-        Ok(Response::Version { compositor, .. }) => Ok(compositor),
-        Ok(other) => Err(format!("{other:?}")),
-        Err(err) => Err(err),
+async fn compositor_version() -> Result<String, String> {
+    match ipc::ask_async(Request::Version).await? {
+        Response::Version { compositor, .. } => Ok(compositor),
+        other => Err(ipc::unexpected(other)),
     }
 }
 
@@ -55,10 +49,7 @@ pub fn page(ui: &Ui, file: &Shared) -> adw::PreferencesPage {
     page.connect_map(move |_| {
         let label = shell_label.clone();
         glib::spawn_future_local(async move {
-            let text = match gio::spawn_blocking(compositor_version).await {
-                Ok(Ok(v)) => v,
-                _ => "돌고 있지 않다".to_owned(),
-            };
+            let text = compositor_version().await.unwrap_or_else(|_| "돌고 있지 않다".to_owned());
             label.set_text(&text);
         });
     });
@@ -119,7 +110,8 @@ pub fn page(ui: &Ui, file: &Shared) -> adw::PreferencesPage {
     page.add(&files);
 
     let schema = adw::PreferencesGroup::new();
-    let all = link_row("모든 설정 항목", "파일에 적는 키와 범위, 기본값", "go-next-symbolic");
+    let all = widgets::nav_row("모든 설정 항목");
+    all.set_subtitle("파일에 적는 키와 범위, 기본값");
     {
         let ui = ui.clone();
         all.connect_activated(move |_| schema_dialog(&ui));

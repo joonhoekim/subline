@@ -11,6 +11,7 @@ use zbus::Connection;
 use crate::{
     bus,
     ui::{Choice, Ui},
+    widgets,
 };
 
 const LOCALE: &str = "org.freedesktop.locale1";
@@ -144,23 +145,13 @@ struct Page {
 }
 
 pub fn page(ui: &Ui) -> adw::PreferencesPage {
+    let Some(bus) = ui.bus.clone() else { return widgets::no_bus_page(widgets::NO_BUS) };
     let page = adw::PreferencesPage::new();
-    let Some(bus) = ui.bus.clone() else {
-        let group = adw::PreferencesGroup::new();
-        let row = adw::ActionRow::new();
-        row.set_title("시스템 버스에 닿지 못했다");
-        group.add(&row);
-        page.add(&group);
-        return page;
-    };
     let group = adw::PreferencesGroup::new();
     group.set_title("시스템");
     group.set_description(Some("모든 사용자와 로그인 화면에 적용되고, 다음 로그인부터 보인다."));
     let row = |title: &str| {
-        let row = adw::ActionRow::new();
-        row.set_title(title);
-        row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
-        row.set_activatable(true);
+        let row = widgets::nav_row(title);
         group.add(&row);
         row
     };
@@ -243,10 +234,7 @@ impl Page {
                 title: if formats { "형식" } else { "언어" },
                 placeholder: "언어나 나라 찾기",
                 rows,
-                filter: Box::new(move |query| {
-                    let q: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-                    found.iter().enumerate().filter(|(_, f)| q.iter().all(|w| f.contains(w.as_str()))).map(|(i, _)| i).collect()
-                }),
+                filter: widgets::words_filter(found),
                 current: items.iter().position(|i| *i == chosen),
             };
             let Some(item) = self.ui.choose(choice).await.and_then(|i| items.get(i).cloned()) else { return };
@@ -255,7 +243,7 @@ impl Page {
             }
             let list = if formats { with(&current, None, Some(item.as_deref())) } else { with(&current, item.as_deref(), None) };
             if let Err(err) = bus::call_auth(&self.bus, LOCALE, LOCALE_PATH, LOCALE, "SetLocale", &(list, true)).await {
-                self.ui.toast(&format!("바꾸지 못했다: {}", bus::error_name(&err)));
+                self.ui.report("바꾸지 못했다", bus::error_name(&err));
             } else {
                 self.ui.toast("다음 로그인부터 바뀐다");
             }

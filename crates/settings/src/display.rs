@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use adw::prelude::*;
 use gtk::{gio, glib};
 
-use crate::{file::Shared, knobs, pages::PAGES, ui::Ui};
+use crate::{file::Shared, knobs, pages::PAGES, ui::Ui, widgets};
 
 const NO_PICTURE: &str = "없음. 빈 칸과 오버뷰 뒤가 단색이다";
 
@@ -30,12 +30,7 @@ fn picture_row(ui: &Ui, file: &Shared) -> adw::ActionRow {
     let row = adw::ActionRow::new();
     row.set_title("배경 그림");
     row.set_subtitle_lines(0);
-    let clear = gtk::Button::from_icon_name("edit-clear-symbolic");
-    clear.set_valign(gtk::Align::Center);
-    clear.add_css_class("flat");
-    clear.add_css_class("circular");
-    clear.add_css_class("touch");
-    clear.set_tooltip_text(Some("그림 빼기(단색으로)"));
+    let clear = widgets::icon_button("edit-clear-symbolic", "그림 빼기(단색으로)");
     let choose = gtk::Button::with_label("고르기");
     choose.set_valign(gtk::Align::Center);
     row.add_suffix(&clear);

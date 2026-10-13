@@ -13,6 +13,7 @@ use crate::{
     knobs,
     pages::PAGES,
     ui::Ui,
+    widgets::{self, value_row},
 };
 
 const UPOWER: &str = "org.freedesktop.UPower";
@@ -122,15 +123,6 @@ pub fn duration_text(seconds: i64) -> String {
     }
 }
 
-fn value_row(title: &str) -> (adw::ActionRow, gtk::Label) {
-    let row = adw::ActionRow::new();
-    row.set_title(title);
-    let label = gtk::Label::new(None);
-    label.add_css_class("dim-label");
-    row.add_suffix(&label);
-    (row, label)
-}
-
 struct Page {
     bus: Connection,
     ui: Ui,
@@ -163,15 +155,8 @@ struct Reading {
 }
 
 pub fn page(ui: &Ui, file: &Shared, rows: &mut HashMap<&'static str, adw::ActionRow>) -> adw::PreferencesPage {
+    let Some(bus) = ui.bus.clone() else { return widgets::no_bus_page(widgets::NO_BUS) };
     let page = adw::PreferencesPage::new();
-    let Some(bus) = ui.bus.clone() else {
-        let group = adw::PreferencesGroup::new();
-        let row = adw::ActionRow::new();
-        row.set_title("시스템 버스에 닿지 못했다");
-        group.add(&row);
-        page.add(&group);
-        return page;
-    };
 
     let battery_group = adw::PreferencesGroup::new();
     battery_group.set_title("배터리");
@@ -427,7 +412,7 @@ impl Page {
         let me = self.clone();
         glib::spawn_future_local(async move {
             if let Err(err) = bus::set_auth(&me.bus, dest, path, dest, "ActiveProfile", name).await {
-                me.ui.toast(&format!("전원 모드를 바꾸지 못했다: {}", bus::error_name(&err)));
+                me.ui.report("전원 모드를 바꾸지 못했다", bus::error_name(&err));
                 me.kick();
             }
         });
@@ -438,7 +423,7 @@ impl Page {
         let me = self.clone();
         glib::spawn_future_local(async move {
             if let Err(err) = bus::call_auth(&me.bus, UPOWER, &path, DEVICE, "EnableChargeThreshold", &(on,)).await {
-                me.ui.toast(&format!("충전 한도를 바꾸지 못했다: {}", bus::error_name(&err)));
+                me.ui.report("충전 한도를 바꾸지 못했다", bus::error_name(&err));
                 me.kick();
             }
         });

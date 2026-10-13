@@ -7,7 +7,7 @@ use std::{cell::Cell, rc::Rc};
 use adw::prelude::*;
 use gtk::gio;
 
-use crate::{autostart, file::Shared, pinned, ui::Ui};
+use crate::{autostart, file::Shared, pinned, ui::Ui, widgets};
 
 pub struct Kind {
     pub title: &'static str,
@@ -40,12 +40,9 @@ pub fn targets(kind: &Kind, supported: &[String]) -> Vec<&'static str> {
 }
 
 fn default_row(ui: &Ui, kind: &'static Kind) -> adw::ComboRow {
-    let row = adw::ComboRow::new();
-    row.set_title(kind.title);
     let apps: Vec<gio::AppInfo> = gio::AppInfo::all_for_type(kind.main).into_iter().filter(|a| a.should_show() || gio::AppInfo::default_for_type(kind.main, false).is_some_and(|d| d.equal(a))).collect();
     let names: Vec<String> = apps.iter().map(|a| a.display_name().to_string()).collect();
-    let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-    row.set_model(Some(&gtk::StringList::new(&refs)));
+    let row = widgets::combo_row(kind.title, &names, None);
     row.set_sensitive(!apps.is_empty());
     if apps.is_empty() {
         row.set_subtitle("열 수 있는 앱이 없다");

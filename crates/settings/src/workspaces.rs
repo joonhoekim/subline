@@ -9,7 +9,12 @@ use std::{
 use adw::prelude::*;
 use subline_config::Settings;
 
-use crate::{file::Shared, knobs, pages::PAGES};
+use crate::{
+    file::Shared,
+    knobs,
+    pages::PAGES,
+    widgets::{combo_list, combo_row, is_editing},
+};
 
 /// Every cell of the largest grid can have a name.
 const NAMES: usize = 81;
@@ -91,17 +96,13 @@ pub fn page(file: &Shared, rows: &mut HashMap<&'static str, adw::ActionRow>) -> 
 
     let group = adw::PreferencesGroup::new();
     group.set_title("워크스페이스 이름");
-    let pick = adw::ComboRow::new();
-    pick.set_title("격자");
-    pick.set_subtitle("이름을 고칠 격자. 지금 없는 격자의 이름도 적어 둘 수 있다");
     let labels: Vec<String> = (1..=GRIDS).map(|g| format!("격자 {g}")).collect();
-    pick.set_model(Some(&gtk::StringList::new(&labels.iter().map(String::as_str).collect::<Vec<_>>())));
+    let pick = combo_row("격자", &labels, None);
+    pick.set_subtitle("이름을 고칠 격자. 지금 없는 격자의 이름도 적어 둘 수 있다");
     group.add(&pick);
-    let size = adw::ComboRow::new();
-    size.set_title("크기");
+    let size = combo_row("크기", &[] as &[&str], None);
     size.set_subtitle("이 격자만의 칸 수와 줄 수. 기본은 위의 줄 수와 칸 수다. 줄이면 없어지는 칸의 창은 가장 가까운 칸으로 간다");
-    let size_list = gtk::StringList::new(&[]);
-    size.set_model(Some(&size_list));
+    let size_list = combo_list(&size);
     group.add(&size);
     let names: Rc<RefCell<Vec<String>>> = Rc::default();
     let filling = Rc::new(Cell::new(false));
@@ -160,7 +161,7 @@ pub fn page(file: &Shared, rows: &mut HashMap<&'static str, adw::ActionRow>) -> 
             for (i, (row, name)) in entries.iter().zip(&wanted).enumerate() {
                 row.set_visible(i < shown);
                 row.set_title(&name_title(i, grid));
-                let typing = !switched && row.root().and_then(|w| w.focus()).is_some_and(|f| f.is_ancestor(row));
+                let typing = !switched && is_editing(row);
                 if !typing && row.text().trim() != name.trim() {
                     row.set_text(name);
                 }
