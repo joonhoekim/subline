@@ -3150,6 +3150,7 @@ dependencies = [
  "subline-hangul",
  "subline-i18n",
  "subline-ipc",
+ "subline-layout",
  "subline-osk-layout",
  "subline-sysinfo",
  "tracing",
@@ -3213,6 +3214,14 @@ dependencies = [
 
 [[package]]
 name = "subline-ipc"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "subline-layout"
 version = "0.1.0"
 dependencies = [
  "serde",

@@ -1,6 +1,11 @@
+//! The window model: workspaces of columns along a ribbon, or a grid of cells tiled as binary
+//! splits. Generic over the window, it knows no compositor and no backend.
+
+pub mod bsp;
+
 use serde::{Deserialize, Serialize};
 
-use crate::bsp::{self, Dir, Node, Rect, Shape};
+use crate::bsp::{Dir, Node, Rect, Shape};
 
 /// Saved by name in the session file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
