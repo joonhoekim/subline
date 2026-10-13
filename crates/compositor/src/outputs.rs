@@ -20,7 +20,7 @@ use subline_config::displays::{self as conf, Arrangement, Displays, ModeSpec};
 use subline_ipc::{ModeInfo, OutputChange, OutputInfo};
 
 use crate::{
-    gesture::Rotation,
+    rotation::Rotation,
     screens::{is_builtin, screen_key},
     state::Subline,
 };

@@ -12,6 +12,8 @@ pub enum Motion {
 }
 
 pub const SETTLED_PX: f64 = 0.5;
+/// For a 0-to-1 slide.
+pub const SETTLED: f64 = 0.001;
 
 impl Motion {
     pub fn value(&self, now: Instant) -> f64 {

@@ -9,6 +9,7 @@ use smithay::{
 use subline_gesture::{Axis, TouchEvent, VelocityTracker, projected, rubber_band};
 use subline_ipc::View;
 
+use crate::theme::{FONT_BODY, FONT_LABEL, HOLE, LONG_PRESS, RADIUS_SMALL, WHITE};
 use crate::{
     motion::{Motion, Slide},
     ipc::ipc_window,
@@ -20,7 +21,6 @@ use crate::{
 const LABEL_H: i32 = 36;
 const LABEL_ICON: i32 = 20;
 const LABEL_PAD: i32 = 8;
-const TITLE_FONT: f32 = 13.0;
 const CLOSE_D: i32 = 24;
 const CLOSE_INSET: i32 = (LABEL_H - CLOSE_D) / 2;
 /// The least a button takes for a finger, whatever is drawn.
@@ -34,20 +34,14 @@ const WS_PAD: i32 = 6;
 const WS_TEXT_GAP: i32 = 10;
 const WS_ROW_MIN_W: i32 = 180;
 const WS_ROW_MAX_W: i32 = 220;
-const WS_FONT: f32 = 16.0;
 /// A display's name before its row of grid buttons.
 const DISPLAY_W: i32 = 84;
-const DISPLAY_FONT: f32 = 13.0;
-const LONG_PRESS: Duration = Duration::from_millis(500);
 const HINT_TIME: Duration = Duration::from_millis(1500);
-const WHITE: [u8; 4] = [235, 235, 235, 255];
 // Premultiplied.
 const BUTTON_BG: [u8; 4] = [24, 24, 26, 220];
 const RAISED_BG: [u8; 4] = [66, 67, 72, 240];
 const CLOSING: [u8; 4] = [192, 48, 48, 255];
 const CURRENT_BG: [u8; 4] = [52, 92, 150, 235];
-const EMPTY_CELL: [u8; 4] = [40, 42, 48, 255];
-const CELL_RADIUS: i32 = 12;
 /// A grid too big to fit at this is panned instead.
 const WHOLE_MIN_ZOOM: f64 = 0.1;
 
@@ -165,10 +159,8 @@ impl Subline {
                     let axis = if d.x.abs() >= d.y.abs() { Axis::Horizontal } else { Axis::Vertical };
                     touch.axis = Some(axis);
                     touch.target = Target::Empty;
-                    if home && axis == Axis::Vertical && let Some(base) = self.empty_drag_begin(d.y > 0.0) {
-                        touch.raise = Some(base);
-                    } else if home {
-                        touch.base = self.home_drag_begin();
+                    if home {
+                        (touch.raise, touch.base) = self.home_pan_begin(axis, d.y > 0.0);
                     } else if self.shell.whole {
                         let now = Instant::now();
                         touch.base = self.whole_pan_slide(axis).value(now);
@@ -337,24 +329,8 @@ impl Subline {
             Target::GridDrag(_) => return,
             Target::Empty => {}
         }
-        if self.shell.view == View::Home {
-            if self.empty_shown() {
-                if self.empty_content() == crate::empty::Content::Cover && self.cover_hint().is_some_and(|r| r.to_f64().contains(pos)) {
-                    self.empty_raise(true, 0.0);
-                }
-                return;
-            }
-            if let Some(app) = self.home_app_at(pos) {
-                self.home_launch(app);
-                return;
-            }
-            if self.home_search_tap(pos) {
-                return;
-            }
-            if self.empty_applies() {
-                self.empty_raise(false, 0.0);
-                return;
-            }
+        if self.shell.view == View::Home && self.home_tap(pos) {
+            return;
         }
         self.set_view(View::Ribbon);
         self.relayout();
@@ -646,7 +622,7 @@ impl Subline {
     fn whole_pan_hold(&mut self, axis: Axis, value: f64) {
         let range = self.whole_pan_range(axis);
         let over = value - value.clamp(-range, range);
-        let give = self.extent(axis) * 0.1;
+        let give = self.extent(axis) * crate::theme::GIVE;
         self.whole_pan_slide(axis).hold(value - over + rubber_band(over, give));
     }
 
@@ -754,9 +730,9 @@ impl Subline {
             let held = progress.filter(|_| held_index == Some(row.index));
             let hinted = hint.filter(|(i, _)| *i == row.index).map(|(_, fill)| fill);
             let room = row.row.size.w - (WS_PAD + WS_CLOSE_D + WS_TEXT_GAP) - WS_PAD;
-            let title = self.paint.fit(&row.title, WS_FONT, room);
+            let title = self.paint.fit(&row.title, FONT_BODY, room);
             let block = Block { width: 0, lines: 1, bold: row.current };
-            let label = self.paint.block(&title, WS_FONT, WHITE, scale, block);
+            let label = self.paint.block(&title, FONT_BODY, WHITE, scale, block);
             let text_at = Point::from((row.row.loc.x + WS_PAD + WS_CLOSE_D + WS_TEXT_GAP, row.row.loc.y + (WS_ROW_H - label.size.h) / 2));
             elements.extend(label.element(renderer, text_at, scale, shown).map(ShellElement::Memory));
             if !row.windows.is_empty() {
@@ -768,7 +744,7 @@ impl Subline {
                 elements.extend(disc.element(renderer, circle.loc, scale, shown).map(ShellElement::Memory));
             }
             if let Some(p) = held.or(hinted) {
-                elements.extend(crate::render::progress_fill(&mut self.paint, renderer, row.row, WS_ROW_H / 2, CLOSING, p, scale, shown));
+                elements.extend(crate::draw::progress_fill(&mut self.paint, renderer, row.row, WS_ROW_H / 2, CLOSING, p, scale, shown));
             }
             let bg = self.paint.rounded(row.row.size, WS_ROW_H / 2, if row.current { CURRENT_BG } else { BUTTON_BG }, scale);
             elements.extend(bg.element(renderer, row.row.loc, scale, shown).map(ShellElement::Memory));
@@ -789,7 +765,7 @@ impl Subline {
         chips.extend(rows.iter().flat_map(|(_, _, c)| c).filter(|c| dragged.is_none_or(|(g, _)| g != c.grid || c.new)).map(|c| (c.grid, c.new, c.rect)));
         for (grid, new, chip) in chips {
             let text = if new { "+".to_owned() } else { (grid + 1).to_string() };
-            let label = self.paint.block(&text, WS_FONT + 2.0, WHITE, scale, Block { width: 0, lines: 1, bold: !new && grid == self.grid });
+            let label = self.paint.block(&text, FONT_BODY + 2.0, WHITE, scale, Block { width: 0, lines: 1, bold: !new && grid == self.grid });
             let at = chip.loc + Point::from(((chip.size.w - label.size.w) / 2, (chip.size.h - label.size.h) / 2 - if new { 0 } else { 3 }));
             elements.extend(label.element(renderer, at, scale, alpha).map(ShellElement::Memory));
             if !new && self.grid_ref(grid).windows().next().is_some() {
@@ -802,13 +778,13 @@ impl Subline {
                 (false, false, true) => RAISED_BG,
                 _ => BUTTON_BG,
             };
-            let shape = self.paint.rounded(chip.size, CELL_RADIUS, bg, scale);
+            let shape = self.paint.rounded(chip.size, RADIUS_SMALL, bg, scale);
             elements.extend(shape.element(renderer, chip.loc, scale, alpha).map(ShellElement::Memory));
         }
         if self.screens.list.len() > 1 {
             for (display, band, _) in &rows {
-                let name = self.paint.fit(&self.screens.list[*display].output.name(), DISPLAY_FONT, DISPLAY_W - 2 * WS_PAD);
-                let label = self.paint.label(&name, DISPLAY_FONT, WHITE, scale);
+                let name = self.paint.fit(&self.screens.list[*display].output.name(), FONT_LABEL, DISPLAY_W - 2 * WS_PAD);
+                let label = self.paint.label(&name, FONT_LABEL, WHITE, scale);
                 let at = band.loc + Point::from(((DISPLAY_W - label.size.w) / 2, (WS_ROW_H - label.size.h) / 2));
                 elements.extend(label.element(renderer, at, scale, alpha).map(ShellElement::Memory));
                 let over = dragged.is_some_and(|(_, at)| band.to_f64().contains(at));
@@ -821,7 +797,7 @@ impl Subline {
             }
         }
         if let Some(row) = self.settings_row() {
-            let label = self.paint.label("설정", WS_FONT, WHITE, scale);
+            let label = self.paint.label("설정", FONT_BODY, WHITE, scale);
             let text_at = Point::from((row.loc.x + WS_PAD + WS_CLOSE_D + WS_TEXT_GAP, row.loc.y + (WS_ROW_H - label.size.h) / 2));
             elements.extend(label.element(renderer, text_at, scale, alpha).map(ShellElement::Memory));
             let icon = Rectangle::new((row.loc.x + WS_PAD + (WS_CLOSE_D - 20) / 2, row.loc.y + (WS_ROW_H - 20) / 2).into(), (20, 20).into());
@@ -840,7 +816,7 @@ impl Subline {
                 continue;
             }
             let cell = cell.to_i32_round::<i32>();
-            let slot = self.paint.rounded(settled, CELL_RADIUS, EMPTY_CELL, scale);
+            let slot = self.paint.rounded(settled, RADIUS_SMALL, HOLE, scale);
             elements.extend(slot.element_sized(renderer, cell.loc, cell.size, scale, alpha).map(ShellElement::Memory));
         }
         if !self.settings.flag("overview.labels") {
@@ -864,9 +840,9 @@ impl Subline {
             let title_x = LABEL_PAD + LABEL_ICON + LABEL_PAD / 2;
             let room = (tile.size.w * fit_zoom / zoom) as i32 - title_x - (LABEL_H - CLOSE_INSET);
             let text = info.title.or(info.app_id.clone()).unwrap_or_default();
-            if room > TITLE_FONT as i32 && !text.is_empty() {
-                let title = self.paint.fit(&text, TITLE_FONT, room);
-                let label = self.paint.label(&title, TITLE_FONT, WHITE, scale);
+            if room > FONT_LABEL as i32 && !text.is_empty() {
+                let title = self.paint.fit(&text, FONT_LABEL, room);
+                let label = self.paint.label(&title, FONT_LABEL, WHITE, scale);
                 let loc = row.loc + Point::from((title_x, (LABEL_H - label.size.h) / 2));
                 elements.extend(label.element(renderer, loc, scale, alpha).map(ShellElement::Memory));
             }
@@ -875,7 +851,7 @@ impl Subline {
             match info.app_id.as_deref().and_then(|id| self.icons.get(id, px).ready()) {
                 Some(i) => elements.extend(i.element(renderer, icon, scale, alpha).map(ShellElement::Memory)),
                 None => {
-                    let color = crate::dock::app_color(info.app_id.as_deref()).map(|c| (c * 255.0) as u8);
+                    let color = crate::icons::app_color(info.app_id.as_deref()).map(|c| (c * 255.0) as u8);
                     let tile = self.paint.rounded(icon.size, LABEL_ICON / 4, color, scale);
                     elements.extend(tile.element(renderer, icon.loc, scale, alpha).map(ShellElement::Memory));
                 }
@@ -911,5 +887,5 @@ fn along(axis: Axis, d: Point<f64, Logical>) -> f64 {
 
 /// An estimate that holds still: wide for Hangul, narrower for Latin.
 fn text_width(text: &str) -> i32 {
-    (text.chars().map(|c| if c.is_ascii() { 0.6 } else { 1.0 }).sum::<f64>() * WS_FONT as f64).ceil() as i32
+    (text.chars().map(|c| if c.is_ascii() { 0.6 } else { 1.0 }).sum::<f64>() * FONT_BODY as f64).ceil() as i32
 }

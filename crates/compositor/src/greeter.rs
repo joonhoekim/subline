@@ -14,6 +14,7 @@ use smithay::{
 };
 use subline_gesture::TouchEvent;
 
+use crate::theme::{ACCENT, CARD_BG, FAINT, WHITE};
 use crate::{
     field::{Field, Purpose},
     greetd::{Greetd, Request, Response},
@@ -30,13 +31,9 @@ const FONT: f32 = 17.0;
 const CLOCK_FONT: f32 = 56.0;
 const DATE_FONT: f32 = 18.0;
 const BACKDROP: [f32; 4] = [0.07, 0.08, 0.09, 1.0];
-const CARD: [u8; 4] = [33, 36, 41, 255];
 const FIELD: [u8; 4] = [52, 55, 62, 255];
 const PICKER: [u8; 4] = [44, 47, 54, 255];
-const BUTTON: [u8; 4] = [53, 132, 228, 255];
 const BUTTON_BUSY: [u8; 4] = [70, 90, 120, 255];
-const WHITE: [u8; 4] = [235, 235, 235, 255];
-const DIM: [u8; 4] = [150, 150, 150, 255];
 const WARN: [u8; 4] = [240, 140, 120, 255];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,6 +55,7 @@ pub struct Greeter {
     message: Option<String>,
     backdrop: Option<SolidColorBuffer>,
     picker: Option<Picker>,
+    pressed: Option<Point<f64, Logical>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -101,6 +99,7 @@ impl Greeter {
             message,
             backdrop: None,
             picker: None,
+            pressed: None,
         }
     }
 }
@@ -189,11 +188,15 @@ impl Subline {
         }
         let TouchEvent::Up { .. } = event else {
             if let TouchEvent::Down { x, y, .. } = event {
-                self.greeter_pressed = self.denormalized(x, y);
+                let pos = self.denormalized(x, y);
+                if let Some(greeter) = &mut self.greeter {
+                    greeter.pressed = pos;
+                }
             }
             return;
         };
-        let (Some(pos), Some(layout)) = (self.greeter_pressed.take(), self.greeter_layout()) else { return };
+        let pressed = self.greeter.as_mut().and_then(|g| g.pressed.take());
+        let (Some(pos), Some(layout)) = (pressed, self.greeter_layout()) else { return };
         let Some(greeter) = &mut self.greeter else { return };
         if greeter.stage != Stage::Idle {
             return;
@@ -221,11 +224,11 @@ impl Subline {
         let Some(picker) = &mut greeter.picker else { return };
         match (event, pos, panel) {
             (TouchEvent::Down { .. }, Some(pos), _) => {
-                self.greeter_pressed = Some(pos);
+                greeter.pressed = Some(pos);
                 picker.drag = Some((pos.y, false));
             }
             (TouchEvent::Motion { .. }, Some(pos), Some((_, _, max))) => {
-                if let (Some((last, moved)), Some(start)) = (picker.drag, self.greeter_pressed) {
+                if let (Some((last, moved)), Some(start)) = (picker.drag, greeter.pressed) {
                     let moved = moved || (pos.y - start.y).abs() > threshold;
                     if moved {
                         picker.offset = (picker.offset - (pos.y - last)).clamp(0.0, max);
@@ -235,7 +238,7 @@ impl Subline {
             }
             (TouchEvent::Up { .. }, _, Some((rect, count, _))) => {
                 let moved = picker.drag.take().is_some_and(|d| d.1);
-                let Some(pos) = self.greeter_pressed.take() else { return };
+                let Some(pos) = greeter.pressed.take() else { return };
                 if moved {
                     self.request_redraw();
                     return;
@@ -338,15 +341,15 @@ impl Subline {
 
         // (text, size, color, anchor, centered)
         let mut texts: Vec<(String, f32, [u8; 4], Point<i32, Logical>, bool)> = vec![
-            (crate::strip::clock(), CLOCK_FONT, WHITE, layout.clock, true),
-            (crate::home::date(), DATE_FONT, DIM, layout.clock + Point::from((0, 76)), true),
+            (crate::time::clock(), CLOCK_FONT, WHITE, layout.clock, true),
+            (crate::time::date(), DATE_FONT, FAINT, layout.clock + Point::from((0, 76)), true),
         ];
         let mid = |r: Rectangle<i32, Logical>| Point::from((r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2));
         let left = |r: Rectangle<i32, Logical>| Point::from((r.loc.x + 16, r.loc.y + r.size.h / 2));
         texts.push((greeter.users[greeter.user].clone(), FONT + 2.0, WHITE, mid(layout.user), true));
-        let (password, color) = if shown.is_empty() { ("비밀번호".to_owned(), DIM) } else { (shown, WHITE) };
+        let (password, color) = if shown.is_empty() { ("비밀번호".to_owned(), FAINT) } else { (shown, WHITE) };
         texts.push((password, FONT, color, left(layout.password), false));
-        texts.push((format!("세션: {} ▾", greeter.sessions[greeter.session].0), FONT, DIM, mid(layout.session), true));
+        texts.push((format!("세션: {} ▾", greeter.sessions[greeter.session].0), FONT, FAINT, mid(layout.session), true));
         texts.push((if busy { "확인 중…" } else { "로그인" }.to_owned(), FONT, WHITE, mid(layout.button), true));
         if let Some(message) = &greeter.message {
             texts.push((message.clone(), FONT - 2.0, WARN, Point::from((mid(layout.card).x, layout.card.loc.y + layout.card.size.h + 22)), true));
@@ -365,12 +368,12 @@ impl Subline {
                     continue;
                 }
                 let row = Rectangle::<i32, Logical>::new((panel.loc.x, y).into(), (panel.size.w, ROW_H).into());
-                let label = self.paint.label(name, FONT, if i == chosen { WHITE } else { DIM }, scale);
+                let label = self.paint.label(name, FONT, if i == chosen { WHITE } else { FAINT }, scale);
                 let loc = Point::from((row.loc.x + (row.size.w - label.size.w) / 2, row.loc.y + (row.size.h - label.size.h) / 2));
                 elements.extend(label.element(renderer, loc, scale, 1.0).map(ShellElement::Memory));
                 if i == chosen {
                     let mark = Rectangle::<i32, Logical>::new((row.loc.x + 6, row.loc.y + 4).into(), (row.size.w - 12, row.size.h - 8).into());
-                    elements.extend(self.paint.rounded(mark.size, RADIUS - 4, BUTTON, scale).element(renderer, mark.loc, scale, 1.0).map(ShellElement::Memory));
+                    elements.extend(self.paint.rounded(mark.size, RADIUS - 4, ACCENT, scale).element(renderer, mark.loc, scale, 1.0).map(ShellElement::Memory));
                 }
             }
             elements.extend(self.paint.rounded(panel.size, RADIUS, PICKER, scale).element(renderer, panel.loc, scale, 1.0).map(ShellElement::Memory));
@@ -382,11 +385,11 @@ impl Subline {
             elements.extend(label.element(renderer, (x, y).into(), scale, 1.0).map(ShellElement::Memory));
         }
         let shapes = [
-            (layout.button, if busy { BUTTON_BUSY } else { BUTTON }),
+            (layout.button, if busy { BUTTON_BUSY } else { ACCENT }),
             (layout.session, FIELD),
             (layout.password, FIELD),
-            (layout.user, CARD),
-            (layout.card, CARD),
+            (layout.user, CARD_BG),
+            (layout.card, CARD_BG),
         ];
         for (rect, color) in shapes {
             let shape = self.paint.rounded(rect.size, if rect == card { RADIUS + 6 } else { RADIUS }, color, scale);

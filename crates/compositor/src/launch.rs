@@ -18,6 +18,7 @@ use smithay::{
 };
 use subline_ipc::View;
 
+use crate::theme::WHITE;
 use crate::{render::ShellElement, state::Subline, strip::STRIP_H};
 
 /// Past this the card gives up.
@@ -26,7 +27,6 @@ const CARD_OMEGA: f64 = 18.0;
 const CARD: [f32; 4] = [0.15, 0.16, 0.18, 1.0];
 const CARD_ICON: i32 = 96;
 const INITIAL_FONT: f32 = 28.0;
-const WHITE: [u8; 4] = [235, 235, 235, 255];
 
 pub struct Launch {
     started: Instant,

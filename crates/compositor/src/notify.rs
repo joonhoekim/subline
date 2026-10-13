@@ -10,16 +10,14 @@ use std::{
 };
 
 use smithay::{
-    backend::renderer::{ImportAll, ImportMem, Renderer, element::utils::CropRenderElement},
-    reexports::calloop::{
-        LoopHandle, channel,
-        timer::{TimeoutAction, Timer},
-    },
-    utils::{Logical, Physical, Point, Rectangle, Size},
+    backend::renderer::{ImportAll, ImportMem, Renderer},
+    reexports::calloop::{LoopHandle, channel},
+    utils::{Logical, Point, Rectangle, Size},
 };
 use subline_gesture::{TouchEvent, VelocityTracker, projected, rubber_band};
 use zbus::zvariant::{OwnedValue, Value};
 
+use crate::theme::{ACCENT, DIM_COOL, FONT, FONT_BODY, FONT_LABEL, RADIUS, WHITE};
 use crate::{
     icons::Icon,
     ipc::ipc_window,
@@ -34,6 +32,7 @@ use crate::{
 const PATH: &str = "/org/freedesktop/Notifications";
 const IFACE: &str = "org.freedesktop.Notifications";
 
+const REVEAL_SETTLED: f64 = 0.002;
 const BANNER_TIME: Duration = Duration::from_secs(5);
 const KEPT: usize = 50;
 /// px; enough for the icon at 3×.
@@ -43,34 +42,27 @@ pub const NOTE_W: i32 = 480;
 const PAD: i32 = 16;
 const ICON: i32 = 36;
 const ICON_GAP: i32 = 12;
-const APP_FONT: f32 = 13.0;
 const SUMMARY_FONT: f32 = 18.0;
-const BODY_FONT: f32 = 16.0;
 const LINE_GAP: i32 = 4;
 const ACTION_H: i32 = 36;
 const ACTION_GAP: i32 = 8;
-const CARD_RADIUS: i32 = 16;
 const BANNER_LINES: usize = 3;
 const PANEL_LINES: usize = 8;
 pub const LIST_PAD: i32 = 12;
 const LIST_HEADER: i32 = 36;
 const CARD_GAP: i32 = 8;
 const EMPTY_H: i32 = 96;
-const HEADER_FONT: f32 = 15.0;
 /// A stacked group shows this much of each of up to two cards under its top one.
 const PEEK: i32 = 10;
 const PEEK_INSET: i32 = 12;
 const GROUP_HEADER: i32 = 30;
 const COUNT_H: i32 = 20;
 
-const WHITE: [u8; 4] = [235, 235, 235, 255];
-const DIM: [u8; 4] = [160, 163, 170, 255];
 const CARD_BG: [u8; 4] = [48, 51, 58, 255];
 const BANNER_BG: [u8; 4] = [40, 43, 49, 255];
 const ACTION_BG: [u8; 4] = [64, 68, 77, 255];
 const ICON_BG: [u8; 4] = [70, 74, 84, 255];
 const PEEK_BG: [[u8; 4]; 2] = [[74, 78, 88, 255], [58, 62, 71, 255]];
-const COUNT_BG: [u8; 4] = [53, 132, 228, 255];
 
 pub enum Message {
     Notify(Note),
@@ -397,13 +389,6 @@ impl Subline {
         self.request_redraw();
     }
 
-    pub fn wake_at(&self, at: Instant) {
-        let _ = self.loop_handle.insert_source(Timer::from_deadline(at), |_, _, state| {
-            state.request_redraw();
-            TimeoutAction::Drop
-        });
-    }
-
     /// `reason` as the spec counts: 1 expired, 2 dismissed, 3 closed by the app.
     fn notes_remove(&mut self, id: u32, reason: u32) {
         let before = self.notes.list.len();
@@ -518,14 +503,14 @@ impl Subline {
     pub fn notes_tick(&mut self, now: Instant) {
         let omega = self.recognizer.config.spring_omega;
         for note in &mut self.notes.list {
-            note.y.settled(now, 0.5);
+            note.y.settled(now, crate::motion::SETTLED_PX);
         }
-        self.notes.height.settled(now, 0.5);
+        self.notes.height.settled(now, crate::motion::SETTLED_PX);
         let expired: Vec<u32> = self.notes.list.iter().filter(|n| n.expires.is_some_and(|e| e <= now)).map(|n| n.id).collect();
         for id in expired {
             self.notes_remove(id, 1);
         }
-        let swiped: Vec<u32> = self.notes.list.iter_mut().filter_map(|n| (n.x.settled(now, 0.5) && n.x.target != 0.0).then_some(n.id)).collect();
+        let swiped: Vec<u32> = self.notes.list.iter_mut().filter_map(|n| (n.x.settled(now, crate::motion::SETTLED_PX) && n.x.target != 0.0).then_some(n.id)).collect();
         for id in swiped {
             self.notes_remove(id, 2);
         }
@@ -535,7 +520,7 @@ impl Subline {
             if !held && (panel || banner.until.is_some_and(|u| u <= now)) && banner.reveal.target == 1.0 {
                 banner.reveal.go(0.0, 0.0, now, omega);
             }
-            if banner.reveal.settled(now, 0.002) && banner.reveal.target == 0.0 {
+            if banner.reveal.settled(now, REVEAL_SETTLED) && banner.reveal.target == 0.0 {
                 let id = banner.id;
                 self.notes.banner = None;
                 if self.notes.list.iter().any(|n| n.id == id && n.transient) {
@@ -545,7 +530,7 @@ impl Subline {
         }
         let groups = self.notes_groups();
         self.notes.groups.retain(|key, open| {
-            let settled = open.settled(now, 0.002);
+            let settled = open.settled(now, REVEAL_SETTLED);
             panel && !(settled && open.target == 0.0) && groups.iter().any(|(k, members)| k == key && members.len() > 1)
         });
         if !panel {
@@ -556,7 +541,7 @@ impl Subline {
         {
             self.notes.scroll.go(layout.scroll_max, 0.0, now, omega);
         }
-        self.notes.scroll.settled(now, 0.5);
+        self.notes.scroll.settled(now, crate::motion::SETTLED_PX);
     }
 
     pub fn notes_animating(&self) -> bool {
@@ -591,7 +576,7 @@ impl Subline {
         let text_w = width - text_x - PAD;
         let mut y = PAD;
         let header = Point::from((text_x, y));
-        y += (APP_FONT * 1.25).ceil() as i32;
+        y += (FONT_LABEL * 1.25).ceil() as i32;
         let (summary, body) = (note.summary.clone(), note.body.clone());
         let buttons: Vec<(String, String)> = note.buttons().cloned().collect();
         let mut place = |text: &str, size: f32, block: Block, y: &mut i32| {
@@ -603,7 +588,7 @@ impl Subline {
             })
         };
         let summary = place(&summary, SUMMARY_FONT, Block { width: text_w, lines: 2, bold: true }, &mut y);
-        let body = place(&body, BODY_FONT, Block { width: text_w, lines, bold: false }, &mut y);
+        let body = place(&body, FONT_BODY, Block { width: text_w, lines, bold: false }, &mut y);
         let mut actions = Vec::new();
         if !buttons.is_empty() {
             y += ACTION_GAP + LINE_GAP;
@@ -637,15 +622,15 @@ impl Subline {
             };
             label.element(renderer, loc + at, scale, alpha).map(ShellElement::Memory)
         };
-        elements.extend(text(&mut self.paint, renderer, &header, APP_FONT, DIM, layout.header, None));
+        elements.extend(text(&mut self.paint, renderer, &header, FONT_LABEL, DIM_COOL, layout.header, None));
         if let Some((at, block)) = layout.summary {
             elements.extend(text(&mut self.paint, renderer, &summary, SUMMARY_FONT, WHITE, at, Some(block)));
         }
         if let Some((at, block)) = layout.body {
-            elements.extend(text(&mut self.paint, renderer, &body, BODY_FONT, WHITE, at, Some(block)));
+            elements.extend(text(&mut self.paint, renderer, &body, FONT_BODY, WHITE, at, Some(block)));
         }
         for (rect, _, label) in &layout.actions {
-            let l = self.paint.label(label, BODY_FONT, WHITE, scale);
+            let l = self.paint.label(label, FONT_BODY, WHITE, scale);
             let at = loc + rect.loc + Point::from(((rect.size.w - l.size.w) / 2, (rect.size.h - l.size.h) / 2));
             elements.extend(l.element(renderer, at, scale, alpha).map(ShellElement::Memory));
         }
@@ -676,7 +661,7 @@ impl Subline {
                 elements.extend(self.paint.rounded(icon_rect.size, ICON / 2, ICON_BG, scale).element(renderer, icon_rect.loc, scale, alpha).map(ShellElement::Memory));
             }
         }
-        elements.extend(self.paint.rounded(layout.size, CARD_RADIUS, bg, scale).element(renderer, loc, scale, alpha).map(ShellElement::Memory));
+        elements.extend(self.paint.rounded(layout.size, RADIUS, bg, scale).element(renderer, loc, scale, alpha).map(ShellElement::Memory));
         elements
     }
 
@@ -779,7 +764,7 @@ impl Subline {
     {
         let mut elements = Vec::new();
         if self.notes.list.is_empty() {
-            let l = self.paint.label("알림 없음", HEADER_FONT, DIM, scale);
+            let l = self.paint.label("알림 없음", FONT, DIM_COOL, scale);
             let at = panel.loc + Point::from(((panel.size.w - l.size.w) / 2, (panel.size.h - l.size.h) / 2));
             elements.extend(l.element(renderer, at, scale, 1.0).map(ShellElement::Memory));
             return elements;
@@ -787,12 +772,12 @@ impl Subline {
         let Some(view) = self.view() else { return elements };
         let scroll = self.notes.scroll.value(self.frame);
         let layout = self.notes_panel_layout(panel.loc, panel.size.h, scroll);
-        let title = self.paint.label("알림", HEADER_FONT, WHITE, scale);
+        let title = self.paint.label("알림", FONT, WHITE, scale);
         let mid = |h: i32| (LIST_HEADER - h) / 2;
         let at = panel.loc + Point::from((LIST_PAD + 4, LIST_PAD + mid(title.size.h)));
         elements.extend(title.element(renderer, at, scale, 1.0).map(ShellElement::Memory));
         let clear = Self::clear_rect(panel);
-        let l = self.paint.label("모두 지우기", HEADER_FONT, DIM, scale);
+        let l = self.paint.label("모두 지우기", FONT, DIM_COOL, scale);
         let at = Point::from((clear.loc.x + clear.size.w - l.size.w - 4, clear.loc.y + mid(l.size.h)));
         elements.extend(l.element(renderer, at, scale, 1.0).map(ShellElement::Memory));
         let list = layout.list;
@@ -800,7 +785,7 @@ impl Subline {
         let clip = Rectangle::<i32, Logical>::new((view.loc.x, list.loc.y).into(), (view.size.w, list.size.h).into()).to_physical_precise_round(scale);
         let shown = |elements: &mut Vec<ShellElement<R>>, rect: Rectangle<i32, Logical>, parts: Vec<ShellElement<R>>| {
             if rect.loc.y < list.loc.y || rect.loc.y + rect.size.h > list.loc.y + list.size.h {
-                elements.extend(cropped(parts, clip, scale));
+                elements.extend(crate::draw::cropped(parts, clip, scale));
             } else {
                 elements.extend(parts);
             }
@@ -815,7 +800,7 @@ impl Subline {
             let name = if app.is_empty() { "알림".to_owned() } else { app.clone() };
             let mut parts = Vec::new();
             for (text, right) in [(name.as_str(), false), ("접기", true)] {
-                let l = self.paint.label(text, APP_FONT, DIM, scale);
+                let l = self.paint.label(text, FONT_LABEL, DIM_COOL, scale);
                 let x = if right { rect.loc.x + rect.size.w - 4 - l.size.w } else { rect.loc.x + 4 };
                 let at = Point::from((x, rect.loc.y + (GROUP_HEADER - l.size.h) / 2 - (GROUP_HEADER - rect.size.h)));
                 parts.extend(l.element(renderer, at, scale, alpha).map(ShellElement::Memory));
@@ -835,20 +820,20 @@ impl Subline {
             let stack = card.stack.as_ref().filter(|s| s.open < 1.0);
             let stack_alpha = alpha * (1.0 - stack.map_or(1.0, |s| s.open)) as f32;
             if let Some(stack) = stack {
-                let l = self.paint.label(&format!("+{}", stack.under), APP_FONT, WHITE, scale);
-                let count = Rectangle::new((at.x + size.w - PAD - l.size.w - 14, at.y + PAD + ((APP_FONT * 1.25).ceil() as i32 - COUNT_H) / 2).into(), (l.size.w + 14, COUNT_H).into());
+                let l = self.paint.label(&format!("+{}", stack.under), FONT_LABEL, WHITE, scale);
+                let count = Rectangle::new((at.x + size.w - PAD - l.size.w - 14, at.y + PAD + ((FONT_LABEL * 1.25).ceil() as i32 - COUNT_H) / 2).into(), (l.size.w + 14, COUNT_H).into());
                 let label_at = count.loc + Point::from((7, (COUNT_H - l.size.h) / 2));
                 parts.extend(l.element(renderer, label_at, scale, stack_alpha).map(ShellElement::Memory));
-                parts.extend(self.paint.rounded(count.size, COUNT_H / 2, COUNT_BG, scale).element(renderer, count.loc, scale, stack_alpha).map(ShellElement::Memory));
+                parts.extend(self.paint.rounded(count.size, COUNT_H / 2, ACCENT, scale).element(renderer, count.loc, scale, stack_alpha).map(ShellElement::Memory));
             }
             parts.extend(self.card_elements(renderer, scale, index, at, &card.layout, CARD_BG, alpha * card.alpha));
             if let Some(stack) = stack {
                 let alpha = stack_alpha;
                 for k in 1..=stack.peeks() {
                     let inset = PEEK_INSET * k;
-                    let peek = Rectangle::<i32, Logical>::new((at.x + inset, at.y + size.h + PEEK * k - 2 * CARD_RADIUS).into(), (size.w - 2 * inset, 2 * CARD_RADIUS).into());
+                    let peek = Rectangle::<i32, Logical>::new((at.x + inset, at.y + size.h + PEEK * k - 2 * RADIUS).into(), (size.w - 2 * inset, 2 * RADIUS).into());
                     let color = PEEK_BG[k as usize - 1];
-                    parts.extend(self.paint.rounded(peek.size, CARD_RADIUS, color, scale).element(renderer, peek.loc, scale, alpha).map(ShellElement::Memory));
+                    parts.extend(self.paint.rounded(peek.size, RADIUS, color, scale).element(renderer, peek.loc, scale, alpha).map(ShellElement::Memory));
                 }
             }
             shown(&mut elements, extent, parts);
@@ -898,7 +883,7 @@ impl Subline {
                     Axis::Vertical => {
                         let reveal = from + d.y / height;
                         touch.velocity.push(t_us, reveal);
-                        let reveal = if reveal > 1.0 { 1.0 + rubber_band(reveal - 1.0, 0.05) } else { reveal };
+                        let reveal = if reveal > 1.0 { 1.0 + rubber_band(reveal - 1.0, crate::theme::BANNER_GIVE) } else { reveal };
                         if let Some(b) = &mut self.notes.banner {
                             b.reveal.hold(reveal);
                         }
@@ -951,10 +936,6 @@ impl Subline {
         note.x.go(target, velocity, now, omega);
     }
 
-    pub fn mm_per_s(&self, px_per_s: f64) -> f64 {
-        px_per_s.abs() / self.mm(1.0)
-    }
-
     pub fn notes_panel_down(&mut self, slot: u32, pos: Point<f64, Logical>) {
         let now = Instant::now();
         let Some((_, layout)) = self.notes_panel_now(now) else { return };
@@ -1001,7 +982,7 @@ impl Subline {
             Axis::Vertical => {
                 let raw = touch.from - d.y;
                 touch.velocity.push(t_us, raw);
-                let (max, limit) = (layout.scroll_max, layout.list.size.h as f64 * 0.1);
+                let (max, limit) = (layout.scroll_max, layout.list.size.h as f64 * crate::theme::GIVE);
                 let shown = if raw < 0.0 {
                     -rubber_band(-raw, limit)
                 } else if raw > max {
@@ -1108,20 +1089,6 @@ impl Subline {
         let list = self.notes.list.iter().map(|n| subline_ipc::Notification { id: n.id, app: n.app.clone(), summary: n.summary.clone(), body: n.body.clone() }).collect();
         (list, self.notes.banner.as_ref().filter(|b| b.reveal.target == 1.0).map(|b| b.id))
     }
-}
-
-pub fn cropped<R>(elements: Vec<ShellElement<R>>, clip: Rectangle<i32, Physical>, scale: f64) -> Vec<ShellElement<R>>
-where
-    R: Renderer + ImportAll + ImportMem,
-    R::TextureId: Clone + Send + 'static,
-{
-    elements
-        .into_iter()
-        .filter_map(|e| match e {
-            ShellElement::Memory(m) => CropRenderElement::from_element(m, scale, clip).map(ShellElement::Cropped),
-            other => Some(other),
-        })
-        .collect()
 }
 
 fn fade(x: f64, width: i32) -> f32 {

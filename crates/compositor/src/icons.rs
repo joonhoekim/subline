@@ -4,6 +4,7 @@
 use std::{
     collections::HashMap,
     fs,
+    hash::{DefaultHasher, Hash, Hasher},
     path::{Path, PathBuf},
     sync::mpsc,
 };
@@ -31,6 +32,23 @@ const SIZES: [u32; 8] = [512, 256, 192, 128, 96, 64, 48, 32];
 pub struct Icon {
     buffer: MemoryRenderBuffer,
     pixels: (i32, i32),
+}
+
+pub fn app_color(app_id: Option<&str>) -> [f32; 4] {
+    let mut h = DefaultHasher::new();
+    app_id.hash(&mut h);
+    let hue = (h.finish() % 360) as f32 / 60.0;
+    let x = 1.0 - (hue % 2.0 - 1.0).abs();
+    let (r, g, b) = match hue as u32 {
+        0 => (1.0, x, 0.0),
+        1 => (x, 1.0, 0.0),
+        2 => (0.0, 1.0, x),
+        3 => (0.0, x, 1.0),
+        4 => (x, 0.0, 1.0),
+        _ => (1.0, 0.0, x),
+    };
+    let (lo, span) = (0.35, 0.5);
+    [lo + span * r, lo + span * g, lo + span * b, 1.0]
 }
 
 impl Icon {

@@ -8,8 +8,10 @@ use smithay::utils::{Logical, Point, Rectangle, Size};
 use subline_gesture::{projected, rubber_band};
 use subline_ipc::View;
 
+use crate::theme::{DIM, FONT, FONT_CLOCK, FONT_DATE, WHITE};
 use crate::{
-    home::{Bake, HomeSlot, Textures, bake_into},
+    bake::{Bake, Textures, bake_into},
+    home::HomeSlot,
     motion::Slide,
     render::ShellElement,
     ribbon::Mode,
@@ -37,16 +39,10 @@ impl Content {
 /// Covers kept drawn, the current cell's and the ones a swipe brings in and out.
 const KEPT: usize = 6;
 const NAME_FONT: f32 = 40.0;
-const CLOCK_FONT: f32 = 52.0;
-const DATE_FONT: f32 = 17.0;
-const HINT_FONT: f32 = 15.0;
 const PAD: i32 = 16;
 const MAP_CELL: i32 = 16;
 const MAP_GAP: i32 = 5;
 const HINT_H: i32 = 72;
-const WHITE: [u8; 4] = [235, 235, 235, 255];
-const DIM: [u8; 4] = [180, 180, 180, 255];
-const MAP_HERE: [u8; 4] = [235, 235, 235, 255];
 const MAP_OTHER: [u8; 4] = [90, 94, 104, 255];
 
 #[derive(Default)]
@@ -118,6 +114,17 @@ impl Subline {
     }
 
     /// Home up over the content (`true`) or put away, from wherever it is now.
+    /// Over an empty cell's content every tap is the cell's: the cover's hint raises home.
+    pub fn empty_tap(&mut self, pos: Point<f64, Logical>) -> bool {
+        if !self.empty_shown() {
+            return false;
+        }
+        if self.empty_content() == Content::Cover && self.cover_hint().is_some_and(|r| r.to_f64().contains(pos)) {
+            self.empty_raise(true, 0.0);
+        }
+        true
+    }
+
     pub fn empty_raise(&mut self, up: bool, velocity: f64) {
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
         self.empty.at = self.ribbon.active_workspace();
@@ -138,7 +145,7 @@ impl Subline {
     }
 
     pub fn empty_tick(&mut self, now: Instant) {
-        self.empty.raise.settled(now, 0.001);
+        self.empty.raise.settled(now, crate::motion::SETTLED);
     }
 
     pub fn empty_animating(&self) -> bool {
@@ -165,9 +172,9 @@ impl Subline {
         let Some(view) = self.view() else { return };
         let raw = base - dy / view.size.h as f64;
         let shown = if raw > 1.0 {
-            1.0 + rubber_band(raw - 1.0, 0.1)
+            1.0 + rubber_band(raw - 1.0, crate::theme::GIVE)
         } else if raw < 0.0 {
-            -rubber_band(-raw, 0.1)
+            -rubber_band(-raw, crate::theme::GIVE)
         } else {
             raw
         };
@@ -217,8 +224,8 @@ impl Subline {
         Some(CoverKey {
             view: view.size,
             scale: scale.to_bits(),
-            clock: crate::strip::clock(),
-            date: crate::home::date(),
+            clock: crate::time::clock(),
+            date: crate::time::date(),
             name: self.cell_name(index),
             place,
             touch: self.on_touch_display(),
@@ -282,15 +289,15 @@ impl Subline {
         let (w, h) = (key.view.w, key.view.h);
         let center_x = w / 2;
         let mut texts: Vec<(String, f32, [u8; 4], i32)> = vec![
-            (key.clock.clone(), CLOCK_FONT, WHITE, STRIP_H + PAD),
-            (key.date.clone(), DATE_FONT, DIM, STRIP_H + PAD + 70),
+            (key.clock.clone(), FONT_CLOCK, WHITE, STRIP_H + PAD),
+            (key.date.clone(), FONT_DATE, DIM, STRIP_H + PAD + 70),
         ];
         let name_top = h * 2 / 5 - NAME_FONT as i32;
         let name = self.paint.fit(&key.name, NAME_FONT, w - 2 * PAD);
         texts.push((name, NAME_FONT, WHITE, name_top));
         let hint_bottom = h - crate::dock::DOCK_H - 8;
         let hint = if key.touch { "위로 밀어 홈 열기" } else { "눌러서 홈 열기" };
-        texts.push((hint.to_owned(), HINT_FONT, DIM, hint_bottom - HINT_H / 2 - HINT_FONT as i32 / 2));
+        texts.push((hint.to_owned(), FONT, DIM, hint_bottom - HINT_H / 2 - FONT as i32 / 2));
         let mut elements = Vec::new();
         for (text, font, color, top) in texts {
             let label = self.paint.label(&text, font, color, scale);
@@ -299,7 +306,7 @@ impl Subline {
         }
         if key.touch {
             let bar = Size::from((36, 5));
-            let bar_loc = Point::from((center_x - bar.w / 2, hint_bottom - HINT_H / 2 - HINT_FONT as i32 / 2 - 14));
+            let bar_loc = Point::from((center_x - bar.w / 2, hint_bottom - HINT_H / 2 - FONT as i32 / 2 - 14));
             elements.extend(self.paint.rounded(bar, 2, DIM, scale).element(renderer, bar_loc, scale, 1.0).map(ShellElement::Memory));
         }
         if let Some((rows, columns, row, column)) = key.place {
@@ -308,7 +315,7 @@ impl Subline {
             let top = name_top + NAME_FONT as i32 * 5 / 4 + 28;
             for r in 0..rows {
                 for c in 0..columns {
-                    let color = if (r, c) == (row, column) { MAP_HERE } else { MAP_OTHER };
+                    let color = if (r, c) == (row, column) { WHITE } else { MAP_OTHER };
                     let loc = Point::from((left + c as i32 * step, top + r as i32 * step));
                     let cell = self.paint.rounded((MAP_CELL, MAP_CELL).into(), 4, color, scale);
                     elements.extend(cell.element(renderer, loc, scale, 1.0).map(ShellElement::Memory));

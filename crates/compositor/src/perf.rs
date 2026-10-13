@@ -18,7 +18,7 @@ use smithay::{
 };
 use subline_ipc::{PartStat, PerfCommand, PerfStatus, Spread};
 
-use crate::{home::Bake, render::ShellElement, state::Subline};
+use crate::{bake::Bake, render::ShellElement, state::Subline};
 
 pub const RING: usize = 2000;
 /// A gap longer than this follows idle time, not a missed frame.

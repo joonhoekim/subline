@@ -90,7 +90,7 @@ impl Panel {
     }
 
     pub fn tick(&mut self, now: Instant) -> bool {
-        let moving = !self.reveal.settled(now, 0.001);
+        let moving = !self.reveal.settled(now, crate::motion::SETTLED);
         if !moving && self.reveal.target == 0.0 {
             self.kind = None;
         }

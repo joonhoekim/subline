@@ -8,6 +8,7 @@ use smithay::{
     utils::{Logical, Point, Rectangle},
 };
 
+use crate::theme::{ACCENT, OSD_BG, TRACK, WHITE};
 use crate::{render::ShellElement, state::Subline, strip::STRIP_H, system::SystemCommand};
 
 const SHOWN: Duration = Duration::from_millis(1500);
@@ -19,10 +20,6 @@ const W: i32 = 280;
 const H: i32 = 52;
 const ICON: i32 = 24;
 const TRACK_H: i32 = 6;
-const BG: [u8; 4] = [33, 36, 41, 245];
-const TRACK: [u8; 4] = [70, 72, 78, 255];
-const FILL: [u8; 4] = [53, 132, 228, 255];
-const WHITE: [u8; 4] = [235, 235, 235, 255];
 
 #[derive(Default)]
 pub struct Osd {
@@ -93,9 +90,9 @@ impl Subline {
         elements.extend(percent.element(renderer, text_at, scale, alpha).map(ShellElement::Memory));
         let track = Rectangle::new((icon.loc.x + ICON + 14, rect.loc.y + (H - TRACK_H) / 2).into(), (W - 16 - ICON - 14 - 14 - 44, TRACK_H).into());
         let level = if muted { 0.0 } else { volume };
-        elements.extend(crate::render::progress_fill(&mut self.paint, renderer, track, TRACK_H / 2, FILL, level, scale, alpha));
+        elements.extend(crate::draw::progress_fill(&mut self.paint, renderer, track, TRACK_H / 2, ACCENT, level, scale, alpha));
         elements.extend(self.paint.rounded(track.size, TRACK_H / 2, TRACK, scale).element(renderer, track.loc, scale, alpha).map(ShellElement::Memory));
-        elements.extend(self.paint.rounded(rect.size, H / 2, BG, scale).element(renderer, rect.loc, scale, alpha).map(ShellElement::Memory));
+        elements.extend(self.paint.rounded(rect.size, H / 2, OSD_BG, scale).element(renderer, rect.loc, scale, alpha).map(ShellElement::Memory));
         elements
     }
 }

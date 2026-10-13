@@ -18,7 +18,7 @@ use smithay::{
 use subline_ipc::View;
 
 use crate::{
-    motion::{Motion, SETTLED_PX, Slide},
+    motion::{Motion, SETTLED, SETTLED_PX, Slide},
     render::ShellElement,
     state::Subline,
 };
@@ -26,7 +26,6 @@ use crate::{
 /// The line's width and the curve of its inner corners, logical px.
 pub const BORDER: f64 = 3.0;
 const INNER_RADIUS: f64 = 10.0;
-const SHADE: f64 = 0.001;
 
 /// A solid piece whose colour (alpha included) counts as a change for damage tracking.
 struct Piece {
@@ -118,12 +117,12 @@ impl Subline {
 
     pub fn highlight_tick(&mut self, now: Instant) {
         let h = &mut self.highlight;
-        h.shown.settled(now, SHADE);
+        h.shown.settled(now, SETTLED);
         for m in &mut h.rect {
             m.tick(now, SETTLED_PX);
         }
         for (_, slide, _) in &mut h.dims {
-            slide.settled(now, SHADE);
+            slide.settled(now, SETTLED);
         }
     }
 

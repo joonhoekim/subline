@@ -1,0 +1,134 @@
+//! Shell pictures drawn once into a texture and shown from it until what they show changes.
+
+use smithay::{
+    backend::{
+        allocator::Fourcc,
+        renderer::{
+            Bind, ContextId, ImportAll, ImportMem, Offscreen, Renderer, Texture,
+            damage::OutputDamageTracker,
+            element::{Id, Kind, texture::TextureRenderElement},
+            gles::{GlesRenderer, GlesTexture},
+            pixman::{PixmanRenderer, PixmanTexture},
+        },
+    },
+    reexports::pixman::Image,
+    utils::{Logical, Physical, Point, Rectangle, Size, Transform},
+};
+
+use crate::render::ShellElement;
+
+pub struct Baked<T: Texture, K> {
+    key: K,
+    context: ContextId<T>,
+    texture: T,
+    /// One per place it is drawn, new with each bake so that damage tracking sees the new picture.
+    ids: Vec<Id>,
+}
+
+impl<T: Texture + Clone + Send + 'static, K: PartialEq> Baked<T, K> {
+    pub fn shows(&self, key: &K, context: &ContextId<T>) -> bool {
+        &self.key == key && &self.context == context
+    }
+
+    pub fn new(key: K, context: ContextId<T>, texture: T) -> Self {
+        Self { key, context, texture, ids: Vec::new() }
+    }
+
+    /// The `n`th place it is drawn this frame: at `loc`, `size` big, faded to `alpha`.
+    pub fn element<R>(&mut self, n: usize, loc: Point<i32, Logical>, size: Size<i32, Logical>, scale: f64, alpha: f64) -> ShellElement<R>
+    where
+        R: Renderer<TextureId = T> + ImportAll + ImportMem,
+    {
+        while self.ids.len() <= n {
+            self.ids.push(Id::new());
+        }
+        let pixels = self.texture.size();
+        let src = Rectangle::from_size((pixels.w as f64, pixels.h as f64).into());
+        ShellElement::Baked(TextureRenderElement::from_static_texture(
+            self.ids[n].clone(),
+            self.context.clone(),
+            loc.to_physical_precise_round::<f64, i32>(scale).to_f64(),
+            self.texture.clone(),
+            1,
+            Transform::Normal,
+            Some(alpha as f32),
+            Some(src),
+            Some(size),
+            None,
+            Kind::Unspecified,
+        ))
+    }
+}
+
+/// A texture for each kind of renderer: the device's and the nested one's, and the headless
+/// screenshots'.
+pub struct Textures<K> {
+    gles: Option<Baked<GlesTexture, K>>,
+    pixman: Option<Baked<PixmanTexture, K>>,
+}
+
+impl<K> Default for Textures<K> {
+    fn default() -> Self {
+        Self { gles: None, pixman: None }
+    }
+}
+
+/// Draws `content` into `kept`'s texture (reused when the size is the same) as showing `key`.
+pub fn bake_into<R: Bake, K: PartialEq>(renderer: &mut R, kept: &mut Option<Baked<R::TextureId, K>>, key: K, size: Size<i32, Physical>, scale: f64, content: &[ShellElement<R>]) -> bool
+where
+    R::TextureId: Clone + Send + 'static,
+{
+    let context = renderer.context_id();
+    let reuse = kept.take().map(|b| b.texture);
+    match renderer.bake(reuse, size, scale, content) {
+        Ok(texture) => {
+            *kept = Some(Baked::new(key, context, texture));
+            true
+        }
+        Err(err) => {
+            tracing::warn!(err, "bake");
+            false
+        }
+    }
+}
+
+/// A renderer shell pictures can be drawn into a texture with, and where that texture is kept for it.
+pub trait Bake: Renderer + ImportAll + ImportMem + Sized {
+    fn kept<K>(textures: &mut Textures<K>) -> &mut Option<Baked<Self::TextureId, K>>;
+    fn bake(&mut self, reuse: Option<Self::TextureId>, size: Size<i32, Physical>, scale: f64, elements: &[ShellElement<Self>]) -> Result<Self::TextureId, String>;
+}
+
+impl Bake for GlesRenderer {
+    fn kept<K>(textures: &mut Textures<K>) -> &mut Option<Baked<GlesTexture, K>> {
+        &mut textures.gles
+    }
+
+    fn bake(&mut self, reuse: Option<GlesTexture>, size: Size<i32, Physical>, scale: f64, elements: &[ShellElement<Self>]) -> Result<GlesTexture, String> {
+        let mut texture = match reuse.filter(|t| t.size() == (size.w, size.h).into()) {
+            Some(texture) => texture,
+            None => self.create_buffer(Fourcc::Abgr8888, (size.w, size.h).into()).map_err(|e| e.to_string())?,
+        };
+        {
+            let mut target = self.bind(&mut texture).map_err(|e| e.to_string())?;
+            let mut damage = OutputDamageTracker::new(size, scale, Transform::Normal);
+            damage.render_output(self, &mut target, 0, elements, [0.0; 4]).map_err(|e| format!("{e:?}"))?;
+        }
+        Ok(texture)
+    }
+}
+
+impl Bake for PixmanRenderer {
+    fn kept<K>(textures: &mut Textures<K>) -> &mut Option<Baked<PixmanTexture, K>> {
+        &mut textures.pixman
+    }
+
+    fn bake(&mut self, _reuse: Option<PixmanTexture>, size: Size<i32, Physical>, scale: f64, elements: &[ShellElement<Self>]) -> Result<PixmanTexture, String> {
+        let mut image: Image<'static, 'static> = self.create_buffer(Fourcc::Argb8888, (size.w, size.h).into()).map_err(|e| e.to_string())?;
+        {
+            let mut target = self.bind(&mut image).map_err(|e| e.to_string())?;
+            let mut damage = OutputDamageTracker::new(size, scale, Transform::Normal);
+            damage.render_output(self, &mut target, 0, elements, [0.0; 4]).map_err(|e| format!("{e:?}"))?;
+        }
+        Ok(PixmanTexture::from(image))
+    }
+}

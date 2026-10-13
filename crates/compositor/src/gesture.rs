@@ -8,50 +8,6 @@ use crate::{
     state::Subline,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Rotation {
-    #[default]
-    Normal,
-    Rot90,
-    Rot180,
-    Rot270,
-}
-
-impl Rotation {
-    pub fn parse(s: &str) -> Option<Self> {
-        Some(match s {
-            "0" => Self::Normal,
-            "90" => Self::Rot90,
-            "180" => Self::Rot180,
-            "270" => Self::Rot270,
-            _ => return None,
-        })
-    }
-
-    fn apply(self, x: f64, y: f64) -> (f64, f64) {
-        match self {
-            Self::Normal => (x, y),
-            Self::Rot90 => (1.0 - y, x),
-            Self::Rot180 => (1.0 - x, 1.0 - y),
-            Self::Rot270 => (y, 1.0 - x),
-        }
-    }
-
-    pub fn to_screen(self, event: TouchEvent) -> TouchEvent {
-        match event {
-            TouchEvent::Down { slot, x, y } => {
-                let (x, y) = self.apply(x, y);
-                TouchEvent::Down { slot, x, y }
-            }
-            TouchEvent::Motion { slot, x, y } => {
-                let (x, y) = self.apply(x, y);
-                TouchEvent::Motion { slot, x, y }
-            }
-            other => other,
-        }
-    }
-}
-
 /// A three- or four-finger gesture, as `[gestures]` names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Gesture {
@@ -401,7 +357,7 @@ impl Subline {
         let extent = self.extent(drag.axis);
         let px = delta * extent;
         let (step, has_neighbor) = self.step(drag.axis, px);
-        let offset = if has_neighbor { px } else { rubber_band(px, extent * 0.1) };
+        let offset = if has_neighbor { px } else { rubber_band(px, extent * crate::theme::GIVE) };
         if let Motion::Drag { offset: o } = self.motion_mut(drag.axis) {
             *o = drag.base + offset;
         }
@@ -465,7 +421,7 @@ impl Subline {
         let zoom = swipe.base + 2.0 * delta * swipe.gain;
         let (a, b) = (self.level_zoom(swipe.from), self.level_zoom(swipe.to));
         let over = zoom - zoom.clamp(a.min(b), a.max(b));
-        zoom - over + rubber_band(over, (a - b).abs() * 0.1)
+        zoom - over + rubber_band(over, (a - b).abs() * crate::theme::GIVE)
     }
 
     fn zoom_swipe_update(&mut self, delta: f64) {

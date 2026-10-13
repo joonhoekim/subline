@@ -3,7 +3,7 @@
 
 use std::{
     path::PathBuf,
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 use smithay::{
@@ -14,6 +14,7 @@ use smithay::{
 
 use subline_config::Value;
 
+use crate::theme::{ACCENT, FIELD_BG, FONT, FONT_SMALL, LONG_PRESS, MUTED, RAISED, TRACK, WHITE};
 use crate::{
     motion::Slide,
     render::ShellElement,
@@ -26,8 +27,6 @@ use crate::{
 const W: i32 = 380;
 pub const MARGIN: i32 = 8;
 const PAD: i32 = 16;
-const FONT: f32 = 15.0;
-const SMALL: f32 = 12.0;
 const HEADER_H: i32 = 40;
 const BUTTON: i32 = 40;
 const BUTTON_ICON: i32 = 20;
@@ -46,19 +45,10 @@ const SUB_H: i32 = 60;
 const SWITCH: (i32, i32) = (40, 22);
 const SWITCH_KNOB: i32 = 18;
 
-const WHITE: [u8; 4] = [235, 235, 235, 255];
-const DIM: [u8; 4] = [170, 170, 170, 255];
-const PILL_OFF: [u8; 4] = [56, 59, 66, 255];
-const PILL_ON: [u8; 4] = [53, 132, 228, 255];
 const DETAIL_ON: [u8; 4] = [222, 234, 250, 255];
-const PILL_NONE: [u8; 4] = [44, 47, 53, 255];
-const TRACK: [u8; 4] = [70, 72, 78, 255];
-const KNOB: [u8; 4] = [235, 235, 235, 255];
 const CARD: [u8; 4] = [46, 49, 56, 255];
 const DANGER: [u8; 4] = [120, 40, 34, 255];
-const HOLD_FILL: [u8; 4] = [53, 132, 228, 255];
 const HOLD_DANGER: [u8; 4] = [214, 64, 50, 255];
-const LONG_PRESS: Duration = Duration::from_millis(500);
 
 const TOGGLES: [&str; 6] = ["Wi-Fi", "블루투스", "회전 잠금", "화상 키보드", "방해 금지", "절전"];
 const KEYBOARD: usize = 3;
@@ -114,13 +104,7 @@ fn screenshot_path() -> PathBuf {
         .map(|o| PathBuf::from(String::from_utf8_lossy(&o.stdout).trim()))
         .filter(|p| p.is_absolute() && *p != home)
         .unwrap_or_else(|| home.join("Pictures"));
-    // Safety: localtime_r only writes the tm we pass it.
-    let stamp = unsafe {
-        let now = libc::time(std::ptr::null_mut());
-        let mut tm = std::mem::zeroed::<libc::tm>();
-        libc::localtime_r(&now, &mut tm);
-        format!("{}-{:02}-{:02} {:02}-{:02}-{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec)
-    };
+    let stamp = crate::time::stamp();
     pictures.join("Screenshots").join(format!("Screenshot from {stamp}.png"))
 }
 
@@ -172,7 +156,7 @@ impl Subline {
             self.cc.slider = None;
             self.cc.expand = Slide::at(0.0);
         }
-        self.cc.expand.settled(self.frame, 0.001);
+        self.cc.expand.settled(self.frame, crate::motion::SETTLED);
         if self.cc.screenshot && self.shell.panel.kind.is_none() {
             self.cc.screenshot = false;
             let path = screenshot_path();
@@ -515,26 +499,26 @@ impl Subline {
                     };
                     icons.push((icon, center(rect, BUTTON_ICON)));
                     let on = *hit == Hit::Power && self.cc.power_menu;
-                    shapes.push((*rect, BUTTON / 2, if on { PILL_ON } else { PILL_OFF }));
+                    shapes.push((*rect, BUTTON / 2, if on { ACCENT } else { RAISED }));
                 }
                 Hit::Expand => {
                     let open = self.cc.expand.value(self.frame) > 0.5;
                     let on = toggles[KEYBOARD].0 == Some(true);
                     icons.push((if open { "pan-down-symbolic" } else { "pan-end-symbolic" }, center(rect, BUTTON_ICON)));
                     let line = Rectangle::new((rect.loc.x, rect.loc.y + 14).into(), (1, rect.size.h - 28).into());
-                    shapes.push((line, 0, if on { DETAIL_ON } else { DIM }));
+                    shapes.push((line, 0, if on { DETAIL_ON } else { MUTED }));
                 }
                 Hit::Follow => {}
                 Hit::Toggle(i) => {
                     let (on, detail) = &toggles[i];
                     let name_at = rect.loc + Point::from((PAD, rect.size.h / 2 - 9));
-                    texts.push((TOGGLES[i].to_owned(), FONT, name_at, if on.is_some() { WHITE } else { DIM }, true));
-                    let detail_color = if *on == Some(true) { DETAIL_ON } else { DIM };
-                    texts.push((detail.clone(), SMALL, rect.loc + Point::from((PAD, rect.size.h / 2 + 10)), detail_color, true));
+                    texts.push((TOGGLES[i].to_owned(), FONT, name_at, if on.is_some() { WHITE } else { MUTED }, true));
+                    let detail_color = if *on == Some(true) { DETAIL_ON } else { MUTED };
+                    texts.push((detail.clone(), FONT_SMALL, rect.loc + Point::from((PAD, rect.size.h / 2 + 10)), detail_color, true));
                     let color = match on {
-                        Some(true) => PILL_ON,
-                        Some(false) => PILL_OFF,
-                        None => PILL_NONE,
+                        Some(true) => ACCENT,
+                        Some(false) => RAISED,
+                        None => FIELD_BG,
                     };
                     let pill = if i == KEYBOARD { Rectangle::new(rect.loc, (rect.size.w + CHEVRON, rect.size.h).into()) } else { *rect };
                     shapes.push((pill, PILL_H / 2, color));
@@ -550,8 +534,8 @@ impl Subline {
                 }
                 Hit::Logout | Hit::Reboot | Hit::PowerOff | Hit::Cancel => {
                     let (label, icon, color) = match hit {
-                        Hit::Logout => ("로그아웃", Some("system-log-out-symbolic"), PILL_OFF),
-                        Hit::Reboot => ("다시 시작", Some("system-reboot-symbolic"), PILL_OFF),
+                        Hit::Logout => ("로그아웃", Some("system-log-out-symbolic"), RAISED),
+                        Hit::Reboot => ("다시 시작", Some("system-reboot-symbolic"), RAISED),
                         Hit::PowerOff => ("전원 끄기", Some("system-shutdown-symbolic"), DANGER),
                         _ => ("취소", None, CARD),
                     };
@@ -562,11 +546,11 @@ impl Subline {
                     }
                     texts.push((label.to_owned(), FONT, at, WHITE, true));
                     if *hit != Hit::Cancel {
-                        let hint = self.paint.label("길게 누르기", SMALL, DETAIL_ON, scale).size.w;
-                        texts.push(("길게 누르기".to_owned(), SMALL, rect.loc + Point::from((rect.size.w - PAD - hint, rect.size.h / 2)), DETAIL_ON, true));
+                        let hint = self.paint.label("길게 누르기", FONT_SMALL, DETAIL_ON, scale).size.w;
+                        texts.push(("길게 누르기".to_owned(), FONT_SMALL, rect.loc + Point::from((rect.size.w - PAD - hint, rect.size.h / 2)), DETAIL_ON, true));
                     }
                     if let Some((_, p)) = hold.filter(|(h, _)| h == hit) {
-                        fills.push((*rect, if *hit == Hit::PowerOff { HOLD_DANGER } else { HOLD_FILL }, p));
+                        fills.push((*rect, if *hit == Hit::PowerOff { HOLD_DANGER } else { ACCENT }, p));
                     }
                     shapes.push((*rect, POWER_H / 2, color));
                 }
@@ -579,12 +563,12 @@ impl Subline {
             let value = held.filter(|h| h.0 == i).map_or(values[i], |h| h.1);
             let available = i == 0 || self.cc.system.volume.is_some();
             let name = if i == 1 && self.cc.system.muted { "음소거" } else { name };
-            texts.push((name.to_owned(), FONT, *at, DIM, true));
+            texts.push((name.to_owned(), FONT, *at, MUTED, true));
             let fill_w = ((track.size.w as f64 * value).round() as i32).max(track.size.h);
             if available {
                 let knob = Rectangle::new((track.loc.x + fill_w - KNOB_D / 2, track.loc.y + TRACK_H / 2 - KNOB_D / 2).into(), (KNOB_D, KNOB_D).into());
-                shapes.push((knob, KNOB_D / 2, KNOB));
-                shapes.push((Rectangle::new(track.loc, (fill_w, track.size.h).into()), TRACK_H / 2, PILL_ON));
+                shapes.push((knob, KNOB_D / 2, WHITE));
+                shapes.push((Rectangle::new(track.loc, (fill_w, track.size.h).into()), TRACK_H / 2, ACCENT));
             }
             shapes.push((*track, TRACK_H / 2, TRACK));
         }
@@ -603,7 +587,7 @@ impl Subline {
             let label = self.paint.block(&title, FONT, WHITE, scale, one);
             elements.extend(label.element(renderer, card.loc + Point::from((PAD, card.size.h / 2 - 20)), scale, 1.0).map(ShellElement::Memory));
             if !m.artist.is_empty() {
-                let label = self.paint.block(&m.artist, SMALL, DIM, scale, one);
+                let label = self.paint.block(&m.artist, FONT_SMALL, MUTED, scale, one);
                 elements.extend(label.element(renderer, card.loc + Point::from((PAD, card.size.h / 2 + 2)), scale, 1.0).map(ShellElement::Memory));
             }
         }
@@ -619,7 +603,7 @@ impl Subline {
             }
         }
         for (rect, color, p) in fills {
-            elements.extend(crate::render::progress_fill(&mut self.paint, renderer, rect, rect.size.h / 2, color, p, scale, 1.0));
+            elements.extend(crate::draw::progress_fill(&mut self.paint, renderer, rect, rect.size.h / 2, color, p, scale, 1.0));
         }
         for (rect, radius, color) in shapes {
             elements.extend(self.paint.rounded(rect.size, radius, color, scale).element(renderer, rect.loc, scale, 1.0).map(ShellElement::Memory));
@@ -640,7 +624,7 @@ impl Subline {
         let mut elements = Vec::new();
         if alpha > 0.0 {
             let x = card.loc.x + PAD;
-            let lines = [("물리 키보드 따라가기", FONT, WHITE, mid - 10), ("키보드가 연결돼 있으면 띄우지 않음", SMALL, DIM, mid + 10)];
+            let lines = [("물리 키보드 따라가기", FONT, WHITE, mid - 10), ("키보드가 연결돼 있으면 띄우지 않음", FONT_SMALL, MUTED, mid + 10)];
             for (text, size, color, y) in lines {
                 let label = self.paint.label(text, size, color, scale);
                 let at = Point::from((x, y - label.size.h / 2));
@@ -650,7 +634,7 @@ impl Subline {
             let inset = (SWITCH.1 - SWITCH_KNOB) / 2;
             let kx = if follow { track.loc.x + track.size.w - inset - SWITCH_KNOB } else { track.loc.x + inset };
             let knob = Rectangle::new((kx, mid - SWITCH_KNOB / 2).into(), (SWITCH_KNOB, SWITCH_KNOB).into());
-            for (rect, color) in [(knob, KNOB), (track, if follow { PILL_ON } else { TRACK })] {
+            for (rect, color) in [(knob, WHITE), (track, if follow { ACCENT } else { TRACK })] {
                 let shape = self.paint.rounded(rect.size, rect.size.h / 2, color, scale);
                 elements.extend(shape.element(renderer, rect.loc, scale, alpha).map(ShellElement::Memory));
             }

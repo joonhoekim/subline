@@ -11,7 +11,11 @@ use smithay::{
     desktop::{PopupManager, Space, Window, WindowSurfaceType},
     input::{Seat, SeatState, keyboard::KeyboardHandle},
     reexports::{
-        calloop::{EventLoop, Interest, LoopHandle, LoopSignal, Mode, PostAction, generic::Generic},
+        calloop::{
+            EventLoop, Interest, LoopHandle, LoopSignal, Mode, PostAction,
+            generic::Generic,
+            timer::{TimeoutAction, Timer},
+        },
         wayland_protocols::xdg::shell::server::xdg_toplevel,
         wayland_server::{
             Display, DisplayHandle,
@@ -104,7 +108,6 @@ pub struct Subline {
     pub osk: crate::osk::Osk,
     pub field: Option<crate::field::Field>,
     pub greeter: Option<crate::greeter::Greeter>,
-    pub greeter_pressed: Option<Point<f64, Logical>>,
     pub launch: Option<crate::launch::Launch>,
     pub notes: crate::notify::Notes,
     pub session: crate::session::Session,
@@ -226,7 +229,6 @@ impl Subline {
             osk: Default::default(),
             field: None,
             greeter: None,
-            greeter_pressed: None,
             launch: None,
             notes: Default::default(),
             session: Default::default(),
@@ -304,10 +306,21 @@ impl Subline {
         })
     }
 
+    pub fn mm_per_s(&self, px_per_s: f64) -> f64 {
+        px_per_s.abs() / self.mm(1.0)
+    }
+
     pub fn request_redraw(&self) {
         if let Some(ping) = &self.redraw {
             ping.ping();
         }
+    }
+
+    pub fn wake_at(&self, at: Instant) {
+        let _ = self.loop_handle.insert_source(Timer::from_deadline(at), |_, _, state| {
+            state.request_redraw();
+            TimeoutAction::Drop
+        });
     }
 
     pub fn has_windows(&self) -> bool {

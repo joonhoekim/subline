@@ -2,8 +2,7 @@
 
 use std::{
     collections::HashMap,
-    hash::{DefaultHasher, Hash, Hasher},
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 use smithay::{
@@ -21,6 +20,7 @@ use smithay::{
 use subline_gesture::{Axis, TouchEvent, VelocityTracker, projected, rubber_band};
 use subline_ipc::View;
 
+use crate::theme::{FONT, LONG_PRESS, MUTED, PANEL_BG, RADIUS, RADIUS_LARGE, RADIUS_SMALL, RAISED, WHITE};
 use crate::{
     icons::Lookup,
     ipc::ipc_window,
@@ -31,11 +31,9 @@ use crate::{
 };
 
 const TILE: i32 = 52;
-const TILE_RADIUS: i32 = 12;
 const GAP: i32 = 12;
 const PAD: i32 = 12;
 const MARGIN: i32 = 16;
-const RADIUS: i32 = 20;
 /// From the screen's bottom to the dock's top.
 pub const DOCK_H: i32 = MARGIN + TILE + 2 * PAD;
 /// The panels' color at 92%, premultiplied.
@@ -50,8 +48,6 @@ const DOT: i32 = 5;
 const BAR: i32 = 16;
 const DOT_GAP: i32 = 2;
 const DOT_COLOR: [u8; 4] = [190, 190, 190, 255];
-const WHITE: [u8; 4] = [235, 235, 235, 255];
-const DIM: [u8; 4] = [170, 170, 170, 255];
 const INITIAL_FONT: f32 = 24.0;
 const PRESSED: f64 = 0.9;
 const LIFT: f64 = 1.1;
@@ -59,16 +55,11 @@ const UNPINNING: f64 = 0.75;
 /// Logical px/s at the very ends of an overflowing row while an icon is held there.
 const AUTOSCROLL: f64 = 360.0;
 const HINT_FONT: f32 = 14.0;
-const LONG_PRESS: Duration = Duration::from_millis(500);
 const MENU_W: i32 = 220;
 const MENU_PAD: i32 = 6;
 const MENU_TITLE: i32 = 40;
 const MENU_ROW: i32 = 56;
 const MENU_GAP: i32 = 8;
-const MENU_RADIUS: i32 = 16;
-const MENU_FONT: f32 = 15.0;
-const MENU_BG: [u8; 4] = [33, 36, 41, 247];
-const MENU_PRESSED: [u8; 4] = [56, 59, 66, 255];
 /// How far into a cell move, as a share of the screen, the dock is gone.
 const FADE_SPAN: f64 = 0.15;
 /// Against the spring's own: out quickly, back in gently.
@@ -319,7 +310,7 @@ impl Subline {
             None if hide.target != 0.0 || matches!(hide.motion, Motion::Drag { .. }) => hide.go(0.0, 0.0, now, omega * FADE_IN),
             _ => {}
         }
-        hide.settled(now, 0.001);
+        hide.settled(now, crate::motion::SETTLED);
     }
 
     /// `Some` on the dock: the app under `pos`, if any.
@@ -409,13 +400,13 @@ impl Subline {
         let wider = self.dock.width.as_ref().map_or(0, |(_, m)| m.value(now).round() as i32);
         let widen = |r: Rectangle<i32, Logical>| Rectangle::<i32, Logical>::new((r.loc.x - wider / 2, r.loc.y).into(), (r.size.w + wider, r.size.h).into());
         let (clip, backdrop) = (widen(layout.clip), widen(layout.backdrop));
-        elements.extend(crate::notify::cropped(parts, clip.to_physical_precise_round(scale), scale));
+        elements.extend(crate::draw::cropped(parts, clip.to_physical_precise_round(scale), scale));
         let outline = self.settings.choice("dock.backdrop") == "outline";
-        let panel = self.paint.rounded(backdrop.size, RADIUS, if outline { BACKDROP } else { BACKDROP_LIGHT }, scale);
+        let panel = self.paint.rounded(backdrop.size, RADIUS_LARGE, if outline { BACKDROP } else { BACKDROP_LIGHT }, scale);
         elements.extend(panel.element(renderer, backdrop.loc, scale, layout.alpha).map(ShellElement::Memory));
         if outline {
             let ring = Rectangle::<i32, Logical>::new((backdrop.loc.x - 1, backdrop.loc.y - 1).into(), (backdrop.size.w + 2, backdrop.size.h + 2).into());
-            let edge = self.paint.rounded(ring.size, RADIUS + 1, OUTLINE, scale);
+            let edge = self.paint.rounded(ring.size, RADIUS_LARGE + 1, OUTLINE, scale);
             elements.extend(edge.element(renderer, ring.loc, scale, layout.alpha).map(ShellElement::Memory));
         }
         elements
@@ -436,7 +427,7 @@ impl Subline {
         R::TextureId: Clone + Send + 'static,
     {
         let px = (TILE as f64 * scale).round() as u32;
-        let radius = (TILE_RADIUS as f64 * scale).round() as u32;
+        let radius = (RADIUS_SMALL as f64 * scale).round() as u32;
         let alpha = ((k - 0.5) / (PRESSED - 0.5)).clamp(0.0, 1.0) as f32 * fade;
         let side = (TILE as f64 * k).round() as i32;
         let loc = Point::from(((center.x - side as f64 / 2.0).round() as i32, (center.y - side as f64 / 2.0).round() as i32));
@@ -451,8 +442,8 @@ impl Subline {
                 let label = self.paint.label(&initial, INITIAL_FONT, WHITE, scale);
                 let loc = rect.loc + Point::from(((side - label.size.w) / 2, (side - label.size.h) / 2));
                 parts.extend(label.element(renderer, loc, scale, alpha).map(ShellElement::Memory));
-                let color = app_color(Some(&name)).map(|c| (c * 255.0) as u8);
-                let corner = (TILE_RADIUS as f64 * k).round() as i32;
+                let color = crate::icons::app_color(Some(&name)).map(|c| (c * 255.0) as u8);
+                let corner = (RADIUS_SMALL as f64 * k).round() as i32;
                 parts.extend(self.paint.rounded(rect.size, corner, color, scale).element(renderer, rect.loc, scale, alpha).map(ShellElement::Memory));
             }
         }
@@ -484,7 +475,7 @@ impl Subline {
             let size = label.size + (2 * MENU_PAD + 8, 2 * MENU_PAD).into();
             let pill = Point::from(((center.x - size.w as f64 / 2.0).round() as i32, (center.y - TILE as f64 * k / 2.0).round() as i32 - MENU_GAP - size.h));
             elements.extend(label.element(renderer, pill + Point::from((MENU_PAD + 4, MENU_PAD)), scale, alpha).map(ShellElement::Memory));
-            elements.extend(self.paint.rounded(size, size.h / 2, MENU_BG, scale).element(renderer, pill, scale, alpha).map(ShellElement::Memory));
+            elements.extend(self.paint.rounded(size, size.h / 2, PANEL_BG, scale).element(renderer, pill, scale, alpha).map(ShellElement::Memory));
         }
         elements.extend(self.dock_icon(renderer, &item, center, k, scale, 1.0));
         elements
@@ -523,8 +514,8 @@ impl Subline {
         };
         let mut elements = Vec::new();
         let name = self.dock_name(&item);
-        let title = self.paint.fit(&name, MENU_FONT, MENU_W - 4 * MENU_PAD);
-        let label = self.paint.block(&title, MENU_FONT, DIM, scale, Block { width: 0, lines: 1, bold: true });
+        let title = self.paint.fit(&name, FONT, MENU_W - 4 * MENU_PAD);
+        let label = self.paint.block(&title, FONT, MUTED, scale, Block { width: 0, lines: 1, bold: true });
         let loc = Point::from((panel.loc.x + 3 * MENU_PAD, panel.loc.y + MENU_PAD + (MENU_TITLE - label.size.h) / 2));
         elements.extend(label.element(renderer, loc, scale, 1.0).map(ShellElement::Memory));
         let mut shades = Vec::new();
@@ -534,15 +525,15 @@ impl Subline {
                 Choice::Pin => "독에 고정",
                 Choice::Unpin => "고정 해제",
             };
-            let label = self.paint.label(text, MENU_FONT, WHITE, scale);
+            let label = self.paint.label(text, FONT, WHITE, scale);
             let loc = Point::from((row.loc.x + 2 * MENU_PAD, row.loc.y + (row.size.h - label.size.h) / 2));
             elements.extend(label.element(renderer, loc, scale, 1.0).map(ShellElement::Memory));
             if pressed == Some(choice) {
-                shades.extend(self.paint.rounded(row.size, MENU_RADIUS - MENU_PAD, MENU_PRESSED, scale).element(renderer, row.loc, scale, 1.0).map(ShellElement::Memory));
+                shades.extend(self.paint.rounded(row.size, RADIUS - MENU_PAD, RAISED, scale).element(renderer, row.loc, scale, 1.0).map(ShellElement::Memory));
             }
         }
         elements.extend(shades);
-        elements.extend(self.paint.rounded(panel.size, MENU_RADIUS, MENU_BG, scale).element(renderer, panel.loc, scale, 1.0).map(ShellElement::Memory));
+        elements.extend(self.paint.rounded(panel.size, RADIUS, PANEL_BG, scale).element(renderer, panel.loc, scale, 1.0).map(ShellElement::Memory));
         elements
     }
 
@@ -550,7 +541,7 @@ impl Subline {
         self.dock_fade_tick(now);
         let omega = self.recognizer.config.spring_omega;
         if let Some((_, size)) = &mut self.dock.press
-            && size.settled(now, 0.001)
+            && size.settled(now, crate::motion::SETTLED)
             && size.target == 1.0
             && self.dock.touch.is_none()
         {
@@ -569,10 +560,10 @@ impl Subline {
         }
         self.dock_autoscroll(now);
         if let Some(Target::Drag(drag)) = self.dock.touch.as_mut().map(|t| &mut t.target) {
-            drag.unpinning.settled(now, 0.001);
+            drag.unpinning.settled(now, crate::motion::SETTLED);
         }
         if let Some((_, _, size)) = &mut self.dock.ghost
-            && size.settled(now, 0.001)
+            && size.settled(now, crate::motion::SETTLED)
         {
             self.dock.ghost = None;
         }
@@ -678,23 +669,6 @@ impl Subline {
     }
 }
 
-pub fn app_color(app_id: Option<&str>) -> [f32; 4] {
-    let mut h = DefaultHasher::new();
-    app_id.hash(&mut h);
-    let hue = (h.finish() % 360) as f32 / 60.0;
-    let x = 1.0 - (hue % 2.0 - 1.0).abs();
-    let (r, g, b) = match hue as u32 {
-        0 => (1.0, x, 0.0),
-        1 => (x, 1.0, 0.0),
-        2 => (0.0, 1.0, x),
-        3 => (0.0, x, 1.0),
-        4 => (x, 0.0, 1.0),
-        _ => (1.0, 0.0, x),
-    };
-    let (lo, span) = (0.35, 0.5);
-    [lo + span * r, lo + span * g, lo + span * b, 1.0]
-}
-
 impl Subline {
     /// Touches that start on the dock are the dock's, and so is every touch while its menu is
     /// open; any other touch closes a dock shown over the ribbon and goes on to the app.
@@ -789,7 +763,7 @@ impl Subline {
                 if axis == Some(Axis::Horizontal) && matches!(self.dock.scroll.motion, Motion::Drag { .. }) {
                     let raw = from - d.x;
                     touch.velocity.push(t_us, raw);
-                    let limit = self.view().map_or(0.0, |v| v.size.w as f64 * 0.05);
+                    let limit = self.view().map_or(0.0, |v| v.size.w as f64 * crate::theme::DOCK_GIVE);
                     let shown = if raw < 0.0 {
                         -rubber_band(-raw, limit)
                     } else if raw > max {

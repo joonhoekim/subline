@@ -37,9 +37,9 @@ use smithay::{
 };
 
 use crate::{
-    gesture::Rotation,
     outputs::{Head, Target},
     render::CLEAR,
+    rotation::Rotation,
     screens,
     state::Subline,
     turn::Turn,

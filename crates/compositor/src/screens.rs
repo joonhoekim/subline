@@ -73,7 +73,7 @@ pub struct Desk {
     whole: bool,
     dock_shown: bool,
     panel: crate::shell::Panel,
-    home: crate::home::Textures<crate::home::BakeKey>,
+    home: crate::bake::Textures<crate::home::BakeKey>,
     camera: Camera,
     overview: crate::overview::Overview,
     motion: (Motion, Motion),
@@ -889,7 +889,7 @@ impl Subline {
     /// mirror its source's.
     pub fn output_elements<R>(&mut self, renderer: &mut R, output: &Output, scale: f64) -> Vec<OutputElement<R>>
     where
-        R: crate::home::Bake,
+        R: crate::bake::Bake,
         R::TextureId: Clone + Send + 'static,
     {
         if let Some(source) = self.screens.mirror(output).map(|m| m.source.clone()) {
@@ -909,7 +909,7 @@ impl Subline {
     /// `source`'s frame, as it draws it, scaled to fit `output` whole and centred.
     fn mirror_elements<R>(&mut self, renderer: &mut R, output: &Output, source: &Output) -> Vec<OutputElement<R>>
     where
-        R: crate::home::Bake,
+        R: crate::bake::Bake,
         R::TextureId: Clone + Send + 'static,
     {
         let Some(i) = self.screens.list.iter().position(|s| &s.output == source) else { return Vec::new() };

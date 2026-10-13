@@ -17,7 +17,7 @@ use smithay::{
     utils::{Logical, Physical, Size, Transform},
 };
 
-use crate::{gesture::Rotation, render::CLEAR, state::Subline};
+use crate::{render::CLEAR, rotation::Rotation, state::Subline};
 
 /// Android's 90° rotation length; a half turn takes 100 ms more.
 const QUARTER_TURN: f64 = 0.283;
