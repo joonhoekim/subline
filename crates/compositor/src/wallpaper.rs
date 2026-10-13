@@ -45,33 +45,34 @@ impl Subline {
         let view = self.viewport()?;
         let path = self.settings.background_image.clone();
         if path.is_empty() {
-            self.desk.wallpaper.asked = None;
-            self.desk.wallpaper.ready = None;
-            *R::kept(&mut self.desk.wallpaper.textures) = None;
+            self.desk_mut().wallpaper.asked = None;
+            self.desk_mut().wallpaper.ready = None;
+            *R::kept(&mut self.desk_mut().wallpaper.textures) = None;
             return None;
         }
         let size = view.size.to_f64().to_physical(scale).to_i32_round();
         let want = Want { path, fit: self.settings.choice("background.fit"), size: (size.w, size.h) };
-        if self.desk.wallpaper.asked.as_ref() != Some(&want) {
+        if self.desk().wallpaper.asked.as_ref() != Some(&want) {
             self.wallpaper_ask(want);
         }
         let context = renderer.context_id();
-        if let Some((want, pixels)) = &self.desk.wallpaper.ready {
-            let kept = R::kept(&mut self.desk.wallpaper.textures);
+        let wallpaper = &mut self.desk_mut().wallpaper;
+        if let Some((want, pixels)) = &wallpaper.ready {
+            let kept = R::kept(&mut wallpaper.textures);
             if !kept.as_ref().is_some_and(|b| b.shows(want, &context)) {
-                self.desk.wallpaper.bakes += 1;
+                wallpaper.bakes += 1;
                 *kept = pixels.as_ref().and_then(|pixels| {
                     let texture = renderer.import_memory(pixels, Fourcc::Argb8888, want.size.into(), false);
                     texture.inspect_err(|err| tracing::warn!(?err, "background picture")).ok().map(|t| Baked::new(want.clone(), context.clone(), t))
                 });
             }
         }
-        let baked = R::kept(&mut self.desk.wallpaper.textures).as_mut()?;
+        let baked = R::kept(&mut self.desk_mut().wallpaper.textures).as_mut()?;
         Some(baked.element(0, view.loc, view.size, scale, 1.0))
     }
 
     fn wallpaper_ask(&mut self, want: Want) {
-        if self.desk.wallpaper.worker.is_none() {
+        if self.desk().wallpaper.worker.is_none() {
             let (requests, pending) = mpsc::channel::<Want>();
             let (done, source) = channel::channel::<Fitted>();
             let inserted = self.loop_handle.insert_source(source, |event, _, state| {
@@ -80,8 +81,8 @@ impl Subline {
                     let mut fitted = Some(fitted);
                     for i in 0..state.displays.list.len().max(1) {
                         state.with_screen(i, |s| {
-                            if s.desk.wallpaper.asked.as_ref().is_some_and(|a| fitted.as_ref().is_some_and(|f| f.0 == *a)) {
-                                s.desk.wallpaper.ready = fitted.take();
+                            if s.desk().wallpaper.asked.as_ref().is_some_and(|a| fitted.as_ref().is_some_and(|f| f.0 == *a)) {
+                                s.desk_mut().wallpaper.ready = fitted.take();
                             }
                         });
                     }
@@ -92,13 +93,13 @@ impl Subline {
                 return;
             }
             std::thread::spawn(move || work(pending, done));
-            self.desk.wallpaper.worker = Some(requests);
+            self.desk_mut().wallpaper.worker = Some(requests);
         }
         tracing::info!(path = want.path, fit = want.fit, ?want.size, "background picture");
-        if let Some(worker) = &self.desk.wallpaper.worker {
+        if let Some(worker) = &self.desk().wallpaper.worker {
             let _ = worker.send(want.clone());
         }
-        self.desk.wallpaper.asked = Some(want);
+        self.desk_mut().wallpaper.asked = Some(want);
     }
 }
 

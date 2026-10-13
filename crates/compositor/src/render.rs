@@ -103,9 +103,9 @@ impl Subline {
     }
 
     pub fn camera_target(&self) -> (f64, f64) {
-        match self.desk.shell.view {
+        match self.desk().shell.view {
             View::Ribbon => (1.0, 1.0),
-            View::Overview if self.desk.shell.whole => (self.whole_zoom().unwrap_or(self.overview_zoom()), 1.0),
+            View::Overview if self.desk().shell.whole => (self.whole_zoom().unwrap_or(self.overview_zoom()), 1.0),
             View::Overview => (self.overview_zoom(), 1.0),
             View::Home => (self.overview_zoom(), 0.0),
         }
@@ -155,7 +155,7 @@ impl Subline {
         R::TextureId: Clone + Send + 'static,
     {
         let now = self.frame;
-        let (zoom, alpha) = (self.desk.camera.zoom(now), self.desk.camera.presence(now) as f32);
+        let (zoom, alpha) = (self.desk().camera.zoom(now), self.desk().camera.presence(now) as f32);
         let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
         let scale = Scale::from(scale);
         let windows: Vec<_> = self.space.elements().rev().filter(|w| self.laid_out_here(w)).cloned().collect();
@@ -194,8 +194,8 @@ impl Subline {
         R::TextureId: Clone + Send + 'static,
     {
         let now = self.frame;
-        let (zoom, alpha) = (self.desk.camera.zoom(now), self.desk.camera.presence(now) as f32);
-        if !(self.desk.shell.view != View::Ribbon || zoom < 0.999 || alpha < 1.0 || !self.home_slots(now).is_empty()) {
+        let (zoom, alpha) = (self.desk().camera.zoom(now), self.desk().camera.presence(now) as f32);
+        if !(self.desk().shell.view != View::Ribbon || zoom < 0.999 || alpha < 1.0 || !self.home_slots(now).is_empty()) {
             return;
         }
         if self.current_output().is_some_and(|o| self.layer_background(o)) {
@@ -206,7 +206,7 @@ impl Subline {
             laps.lap("wallpaper");
             return;
         }
-        let backdrop = &mut self.desk.camera.backdrop;
+        let backdrop = &mut self.desk_mut().camera.backdrop;
         backdrop.update(view.size, SHELL_BACKDROP);
         elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
             backdrop,

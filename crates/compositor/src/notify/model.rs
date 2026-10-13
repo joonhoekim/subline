@@ -111,8 +111,9 @@ impl Subline {
                 note.y.go(0.0, 0.0, now, omega);
             }
         }
-        self.desk.shell.panel.notes.height.hold(self.desk.shell.panel.notes.height.value(now) + was_h - h);
-        self.desk.shell.panel.notes.height.go(0.0, 0.0, now, omega);
+        let height = self.desk().shell.panel.notes.height.value(now);
+        self.desk_mut().shell.panel.notes.height.hold(height + was_h - h);
+        self.desk_mut().shell.panel.notes.height.go(0.0, 0.0, now, omega);
         self.layouts_changed();
     }
 
@@ -178,8 +179,8 @@ impl Subline {
         if !resident {
             self.notes_remove(id, 2);
         }
-        if self.desk.shell.panel.shown(PanelKind::Notifications) {
-            self.desk.shell.panel.settle(PanelKind::Notifications, false, Instant::now(), self.recognizer.config.spring_omega);
+        if self.desk().shell.panel.shown(PanelKind::Notifications) {
+            self.displays.desk_mut().shell.panel.settle(PanelKind::Notifications, false, Instant::now(), self.recognizer.config.spring_omega);
         }
     }
 
@@ -201,7 +202,7 @@ impl Subline {
         }
         let held = self.panels().any(|p| p.notes.touch.as_ref().is_some_and(|t| t.banner));
         // Banners come up on the display with the keyboard.
-        let panel = self.keyboard_index().map_or(&self.desk.shell.panel, |k| self.panel_of_screen(k)).showing(PageId::Notifications);
+        let panel = self.keyboard_index().map_or(&self.desk().shell.panel, |k| self.panel_of_screen(k)).showing(PageId::Notifications);
         if let Some(banner) = &mut self.notes.banner {
             if !held && (panel || banner.until.is_some_and(|u| u <= now)) && banner.reveal.is_open() {
                 banner.reveal.go(false, 0.0, now, omega);
@@ -229,12 +230,12 @@ impl Subline {
         }
         if open {
             self.on_each_display(|state| {
-                if state.desk.shell.panel.shown(PanelKind::Notifications)
-                    && state.desk.shell.panel.notes.touch.as_ref().is_none_or(|t| t.banner)
+                if state.desk().shell.panel.shown(PanelKind::Notifications)
+                    && state.desk().shell.panel.notes.touch.as_ref().is_none_or(|t| t.banner)
                     && let Some((_, layout)) = state.notes_panel_now(now)
-                    && state.desk.shell.panel.notes.scroll.slide.target > layout.scroll_max
+                    && state.desk().shell.panel.notes.scroll.slide.target > layout.scroll_max
                 {
-                    state.desk.shell.panel.notes.scroll.slide.go(layout.scroll_max, 0.0, now, omega);
+                    state.desk_mut().shell.panel.notes.scroll.slide.go(layout.scroll_max, 0.0, now, omega);
                 }
             });
         }
@@ -266,7 +267,7 @@ impl Subline {
 
     pub(super) fn notes_open_group(&mut self, key: String, open: bool) {
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
-        self.desk.shell.panel.notes.groups.entry(key).or_insert_with(|| Slide::at(0.0)).go(if open { 1.0 } else { 0.0 }, 0.0, now, omega);
+        self.desk_mut().shell.panel.notes.groups.entry(key).or_insert_with(|| Slide::at(0.0)).go(if open { 1.0 } else { 0.0 }, 0.0, now, omega);
     }
 
     pub fn notes_state(&self) -> (Vec<subline_ipc::Notification>, Option<u32>) {

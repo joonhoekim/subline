@@ -225,7 +225,7 @@ impl Subline {
 
     /// A physical key that types something starts the search, the on-screen keyboard left down.
     pub fn home_type_to_search(&mut self, evdev: u32, mods: &ModifiersState, sym: Keysym) -> bool {
-        if self.modal().is_some() || self.field.is_some() || self.desk.shell.view != View::Home || mods.ctrl || mods.alt || mods.logo {
+        if self.modal().is_some() || self.field.is_some() || self.desk().shell.view != View::Home || mods.ctrl || mods.alt || mods.logo {
             return false;
         }
         let letter = subline_osk_layout::us_char(evdev, false).is_some_and(|c| c.is_ascii_alphabetic());
@@ -358,15 +358,15 @@ impl Subline {
     /// brought in by a swipe shows it too: above and below, and in grid mode beside.
     pub fn home_slots(&self, now: Instant) -> Vec<HomeSlot> {
         let Some(view) = self.viewport() else { return Vec::new() };
-        let presence = self.desk.camera.presence(now);
+        let presence = self.desk().camera.presence(now);
         if !self.layout().kept() {
             let (index, rest) = (self.layout().active_workspace(), !self.has_windows());
             return [HomeSlot { dx: 0, dy: 0, alpha: 1.0 - presence, active: true, index, rest }].into_iter().filter(|s| s.alpha > 0.01).collect();
         }
-        let zoomed_in = ((self.desk.camera.zoom(now) - self.overview_zoom()) / (1.0 - self.overview_zoom())).clamp(0.0, 1.0);
+        let zoomed_in = ((self.desk().camera.zoom(now) - self.overview_zoom()) / (1.0 - self.overview_zoom())).clamp(0.0, 1.0);
         let (w, h) = (view.size.w, view.size.h);
         let grid = self.layout().grid().is_some();
-        let moved = ((if grid { self.desk.motion.0.value(now).round() as i32 } else { 0 }), self.desk.motion.1.value(now).round() as i32);
+        let moved = ((if grid { self.desk().motion.0.value(now).round() as i32 } else { 0 }), self.desk().motion.1.value(now).round() as i32);
         let active = self.layout().active_workspace();
         let (ar, ac) = self.layout().cell_of(active);
         let workspaces = self.layout().workspaces();
@@ -424,16 +424,16 @@ impl Subline {
         let start = Instant::now();
         let context = renderer.context_id();
         let size = view.size.to_f64().to_physical(scale).to_i32_round();
-        let fresh = R::kept(&mut self.desk.home_baked).as_ref().is_some_and(|b| b.shows(&key, &context));
+        let fresh = R::kept(&mut self.desk_mut().home_baked).as_ref().is_some_and(|b| b.shows(&key, &context));
         if !fresh {
             self.paint.hold_begin();
             let content = self.home_content(renderer, scale, Point::from((-view.loc.x, -view.loc.y)));
             self.paint.hold_end();
-            if bake_into(renderer, R::kept(&mut self.desk.home_baked), key, size, scale, &content) {
+            if bake_into(renderer, R::kept(&mut self.desk_mut().home_baked), key, size, scale, &content) {
                 self.home.bakes += 1;
             }
         }
-        let Some(baked) = R::kept(&mut self.desk.home_baked).as_mut() else { return Vec::new() };
+        let Some(baked) = R::kept(&mut self.desk_mut().home_baked).as_mut() else { return Vec::new() };
         let elements: Vec<_> = slots
             .iter()
             .enumerate()

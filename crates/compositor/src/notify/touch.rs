@@ -22,8 +22,8 @@ impl Subline {
                 let Some(pos) = self.denormalized(x, y) else { return false };
                 self.banner_layout().is_some_and(|(_, rect, _)| rect.to_f64().contains(pos))
             }
-            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => self.desk.shell.panel.notes.touch.as_ref().is_some_and(|t| t.banner && t.track.slot == slot),
-            TouchEvent::Frame | TouchEvent::Cancel => self.desk.shell.panel.notes.touch.as_ref().is_some_and(|t| t.banner),
+            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => self.desk().shell.panel.notes.touch.as_ref().is_some_and(|t| t.banner && t.track.slot == slot),
+            TouchEvent::Frame | TouchEvent::Cancel => self.desk().shell.panel.notes.touch.as_ref().is_some_and(|t| t.banner),
         }
     }
 
@@ -36,13 +36,13 @@ impl Subline {
                 let id = self.notes.list[index].id;
                 let from = self.notes.banner.as_ref().map_or(1.0, |b| b.reveal.value(now));
                 let track = TouchTrack::new(slot, pos, self.recognizer.config.velocity_window_us);
-                self.desk.shell.panel.notes.touch = Some(NoteTouch { track, id: Some(id), stack: None, banner: true, from });
+                self.desk_mut().shell.panel.notes.touch = Some(NoteTouch { track, id: Some(id), stack: None, banner: true, from });
             }
             TouchEvent::Motion { x, y, .. } => {
                 let Some(pos) = self.denormalized(x, y) else { return };
                 let threshold = self.mm(self.recognizer.config.move_threshold_mm);
                 let height = self.banner_layout().map_or(1.0, |(_, _, l)| (self.insets().top + LIST_PAD / 2 + l.size.h) as f64);
-                let Some(touch) = &mut self.desk.shell.panel.notes.touch else { return };
+                let Some(touch) = &mut self.desk_mut().shell.panel.notes.touch else { return };
                 touch.track.last = pos;
                 touch.track.lock_axis(threshold, Axis::Vertical);
                 let d = touch.track.moved();
@@ -65,7 +65,7 @@ impl Subline {
                 }
             }
             TouchEvent::Up { .. } => {
-                let Some(touch) = self.desk.shell.panel.notes.touch.take() else { return };
+                let Some(touch) = self.desk_mut().shell.panel.notes.touch.take() else { return };
                 let Some(id) = touch.id else { return };
                 let velocity = touch.track.velocity.velocity();
                 match touch.track.axis {
@@ -90,7 +90,7 @@ impl Subline {
                 }
             }
             TouchEvent::Cancel => {
-                self.desk.shell.panel.notes.touch = None;
+                self.desk_mut().shell.panel.notes.touch = None;
                 if let Some(b) = &mut self.notes.banner {
                     b.reveal.go(true, 0.0, now, omega);
                 }
@@ -113,19 +113,19 @@ impl Subline {
         let now = Instant::now();
         let Some((_, layout)) = self.notes_panel_now(now) else { return };
         let gliding = self.mm(10.0);
-        let (from, gliding) = self.desk.shell.panel.notes.scroll.grab(now, gliding);
+        let (from, gliding) = self.desk_mut().shell.panel.notes.scroll.grab(now, gliding);
         let under = layout.cards.iter().find(|c| c.hit.is_some_and(|r| r.to_f64().contains(pos))).filter(|_| !gliding && layout.list.to_f64().contains(pos));
         let id = under.map(|c| self.notes.list[c.index].id);
         let stack = under.and_then(|c| c.stack.as_ref()).filter(|s| s.stacked).map(|s| s.key.clone());
         let track = TouchTrack::new(slot, pos, self.recognizer.config.velocity_window_us);
-        self.desk.shell.panel.notes.touch = Some(NoteTouch { track, id, stack, banner: false, from });
+        self.desk_mut().shell.panel.notes.touch = Some(NoteTouch { track, id, stack, banner: false, from });
     }
 
     /// True if the finger swipes a card or scrolls the list rather than moving the panel.
     pub fn notes_panel_motion(&mut self, t_us: u64, pos: Point<f64, Logical>, panel_moved: bool) -> bool {
         let threshold = self.mm(self.recognizer.config.move_threshold_mm);
         let Some((_, layout)) = self.notes_panel_now(Instant::now()) else { return false };
-        let Some(touch) = &mut self.desk.shell.panel.notes.touch else { return false };
+        let Some(touch) = &mut self.desk_mut().shell.panel.notes.touch else { return false };
         touch.track.last = pos;
         let d = touch.track.moved();
         if touch.track.axis.is_none() && !panel_moved {
@@ -153,7 +153,7 @@ impl Subline {
             Some(Axis::Vertical) => {
                 let raw = touch.from - d.y;
                 touch.track.velocity.push(t_us, raw);
-                self.desk.shell.panel.notes.scroll.fit(0.0, layout.scroll_max, layout.list.size.h as f64 * crate::theme::GIVE).drag(raw);
+                self.desk_mut().shell.panel.notes.scroll.fit(0.0, layout.scroll_max, layout.list.size.h as f64 * crate::theme::GIVE).drag(raw);
                 self.request_redraw();
             }
             None => return false,
@@ -164,18 +164,18 @@ impl Subline {
     /// The panel's finger lifted; true if a card swipe, a scroll or a tap took it.
     pub fn notes_panel_up(&mut self, panel_moved: bool) -> bool {
         let now = Instant::now();
-        let Some(touch) = self.desk.shell.panel.notes.touch.take() else { return false };
+        let Some(touch) = self.desk_mut().shell.panel.notes.touch.take() else { return false };
         let Some((panel, layout)) = self.notes_panel_now(now) else { return false };
         if self.notes_scroll_release(&layout, (touch.track.axis == Some(Axis::Vertical)).then(|| touch.track.velocity.velocity()), now) {
             return true;
         }
         if touch.track.axis == Some(Axis::Horizontal) {
             let velocity = touch.track.velocity.velocity();
-            self.desk.shell.panel.notes.touch = Some(touch);
+            self.desk_mut().shell.panel.notes.touch = Some(touch);
             for id in self.notes_swiped() {
                 self.notes_swipe_end(id, velocity, now);
             }
-            self.desk.shell.panel.notes.touch = None;
+            self.desk_mut().shell.panel.notes.touch = None;
             return true;
         }
         if panel_moved {
@@ -207,7 +207,7 @@ impl Subline {
     }
 
     pub(super) fn notes_swiped(&self) -> Vec<u32> {
-        let Some(touch) = &self.desk.shell.panel.notes.touch else { return Vec::new() };
+        let Some(touch) = &self.desk().shell.panel.notes.touch else { return Vec::new() };
         match &touch.stack {
             Some(group) => self.notes.list.iter().filter(|n| n.group() == *group).map(|n| n.id).collect(),
             None => touch.id.into_iter().collect(),
@@ -216,7 +216,7 @@ impl Subline {
 
     /// True if the list was scrolling and glides on; otherwise it springs back within its ends.
     pub(super) fn notes_scroll_release(&mut self, layout: &PanelLayout, velocity: Option<f64>, now: Instant) -> bool {
-        let scroll = &mut self.desk.shell.panel.notes.scroll;
+        let scroll = &mut self.displays.desk_mut().shell.panel.notes.scroll;
         let give = scroll.give;
         scroll.fit(0.0, layout.scroll_max, give);
         match velocity {
@@ -235,12 +235,12 @@ impl Subline {
     pub fn notes_panel_scroll(&mut self, pos: Point<f64, Logical>, dy: f64) -> bool {
         let now = Instant::now();
         let Some((_, layout)) = self.notes_panel_now(now) else { return false };
-        let held = self.desk.shell.panel.notes.touch.as_ref().is_some_and(|t| !t.banner);
+        let held = self.desk().shell.panel.notes.touch.as_ref().is_some_and(|t| !t.banner);
         if held || dy == 0.0 || layout.scroll_max <= 0.0 || !layout.list.to_f64().contains(pos) {
             return false;
         }
         let omega = self.recognizer.config.spring_omega;
-        let scroll = &mut self.desk.shell.panel.notes.scroll.slide;
+        let scroll = &mut self.desk_mut().shell.panel.notes.scroll.slide;
         let target = (scroll.target + dy).clamp(0.0, layout.scroll_max);
         scroll.go(target, 0.0, now, omega);
         true
@@ -256,6 +256,6 @@ impl Subline {
                 note.x.go(0.0, 0.0, now, self.recognizer.config.spring_omega);
             }
         }
-        self.desk.shell.panel.notes.touch = None;
+        self.desk_mut().shell.panel.notes.touch = None;
     }
 }

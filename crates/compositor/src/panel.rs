@@ -369,7 +369,7 @@ impl Subline {
                 let top = self.insets().top + crate::notify::LIST_PAD / 2;
                 let max_h = view.size.h - top - crate::notify::LIST_PAD - header;
                 let last = tabs.len() - 1;
-                let pos = self.desk.shell.panel.slide.value(self.frame).clamp(0.0, last as f64);
+                let pos = self.desk().shell.panel.slide.value(self.frame).clamp(0.0, last as f64);
                 let (a, b) = (pos.floor() as usize, pos.ceil() as usize);
                 let mut size = self.page_size(tabs[a], max_h);
                 if b != a {
@@ -389,11 +389,11 @@ impl Subline {
     }
 
     pub fn panel_rect(&mut self, kind: PanelKind) -> Option<Rectangle<i32, Logical>> {
-        if !self.desk.shell.panel.shown(kind) {
+        if !self.desk().shell.panel.shown(kind) {
             return None;
         }
         let mut rect = self.panel_home(kind)?;
-        let reveal = self.desk.shell.panel.reveal(self.frame);
+        let reveal = self.desk().shell.panel.reveal(self.frame);
         let shown = Reveal::past_open(reveal, crate::theme::PANEL_GIVE);
         rect.loc.y -= ((1.0 - shown) * (rect.loc.y + rect.size.h) as f64).round() as i32;
         Some(rect)
@@ -410,7 +410,7 @@ impl Subline {
 
     /// The page's part of the panel, below the tab header, while it is the page shown.
     pub fn page_rect(&mut self, page: PageId) -> Option<Rectangle<i32, Logical>> {
-        let kind = self.desk.shell.panel.kind.filter(|_| self.desk.shell.panel.page() == Some(page))?;
+        let kind = self.desk().shell.panel.kind.filter(|_| self.desk().shell.panel.page() == Some(page))?;
         self.content_rect(kind)
     }
 
@@ -423,18 +423,18 @@ impl Subline {
 
     pub fn panel_claims(&mut self, event: TouchEvent) -> bool {
         match event {
-            TouchEvent::Down { .. } => self.desk.shell.panel.kind.is_some(),
-            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => self.desk.shell.panel.finger.is_some_and(|f| f.slot == slot),
-            TouchEvent::Frame | TouchEvent::Cancel => self.desk.shell.panel.finger.is_some(),
+            TouchEvent::Down { .. } => self.desk().shell.panel.kind.is_some(),
+            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => self.desk().shell.panel.finger.is_some_and(|f| f.slot == slot),
+            TouchEvent::Frame | TouchEvent::Cancel => self.desk().shell.panel.finger.is_some(),
         }
     }
 
     /// The notifications panel opened on its notifications, as from their count in the strip.
     pub fn panel_open_notifications(&mut self) {
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
-        self.desk.shell.panel.tab = PageId::Notifications;
-        self.desk.shell.panel.slide = Slide::at(0.0);
-        self.desk.shell.panel.settle(PanelKind::Notifications, true, now, omega);
+        self.desk_mut().shell.panel.tab = PageId::Notifications;
+        self.desk_mut().shell.panel.slide = Slide::at(0.0);
+        self.desk_mut().shell.panel.settle(PanelKind::Notifications, true, now, omega);
     }
 
     /// To tab `index`, springing there from wherever the tabs stand.
@@ -442,8 +442,8 @@ impl Subline {
         let tabs = self.panel_tabs(PanelKind::Notifications);
         let index = index.min(tabs.len() - 1);
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
-        self.desk.shell.panel.tab = tabs[index];
-        self.desk.shell.panel.slide.go(index as f64, velocity, now, omega);
+        self.desk_mut().shell.panel.tab = tabs[index];
+        self.desk_mut().shell.panel.slide.go(index as f64, velocity, now, omega);
         self.request_redraw();
     }
 
@@ -451,8 +451,8 @@ impl Subline {
     /// the tab header a tap picks a tab and a sideways swipe pulls the pages across.
     pub fn panel_touch(&mut self, t_us: u64, event: TouchEvent) {
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
-        let Some(kind) = self.desk.shell.panel.kind else { return };
-        let page = self.desk.shell.panel.page_of(kind);
+        let Some(kind) = self.desk().shell.panel.kind else { return };
+        let page = self.desk().shell.panel.page_of(kind);
         let tabs = self.panel_tabs(kind).len();
         match event {
             TouchEvent::Down { slot, x, y } => {
@@ -460,17 +460,17 @@ impl Subline {
                 match self.panel_rect(kind).filter(|r| r.to_f64().contains(pos)) {
                     Some(rect) => {
                         let region = region_at(rect, header_h(tabs), pos);
-                        let from = self.desk.shell.panel.reveal(now);
-                        self.desk.shell.panel.finger = Some(PanelFinger { slot, start: pos, from, moved: false, region, switching: None });
+                        let from = self.desk().shell.panel.reveal(now);
+                        self.desk_mut().shell.panel.finger = Some(PanelFinger { slot, start: pos, from, moved: false, region, switching: None });
                         if region == Region::Content {
                             self.page_input(page, PageInput::Down { slot, pos });
                         }
                     }
-                    None => self.desk.shell.panel.settle(kind, false, now, omega),
+                    None => self.desk_mut().shell.panel.settle(kind, false, now, omega),
                 }
             }
             TouchEvent::Motion { x, y, .. } => {
-                let (Some(pos), Some(finger)) = (self.denormalized(x, y), self.desk.shell.panel.finger) else { return };
+                let (Some(pos), Some(finger)) = (self.denormalized(x, y), self.desk().shell.panel.finger) else { return };
                 if finger.region == Region::Content && self.page_input(page, PageInput::Motion { t_us, pos, panel_moved: finger.moved }) {
                     return;
                 }
@@ -481,30 +481,30 @@ impl Subline {
                     let from = match finger.switching {
                         Some(from) => from,
                         None => {
-                            self.desk.shell.panel.swipe = Some(VelocityTracker::new(self.recognizer.config.velocity_window_us));
-                            self.desk.shell.panel.slide.value(now)
+                            self.desk_mut().shell.panel.swipe = Some(VelocityTracker::new(self.recognizer.config.velocity_window_us));
+                            self.desk().shell.panel.slide.value(now)
                         }
                     };
-                    self.desk.shell.panel.finger = Some(PanelFinger { switching: Some(from), ..finger });
+                    self.desk_mut().shell.panel.finger = Some(PanelFinger { switching: Some(from), ..finger });
                     let w = self.panel_rect(kind).map_or(1.0, |r| r.size.w.max(1) as f64);
                     let pulled = from - d.x / w;
-                    if let Some(swipe) = &mut self.desk.shell.panel.swipe {
+                    if let Some(swipe) = &mut self.desk_mut().shell.panel.swipe {
                         swipe.push(t_us, pulled);
                     }
-                    self.desk.shell.panel.slide.hold(banded(pulled, tabs - 1));
+                    self.desk_mut().shell.panel.slide.hold(banded(pulled, tabs - 1));
                     return;
                 }
                 if finger.moved || d.y.abs() > threshold {
-                    self.desk.shell.panel.finger = Some(PanelFinger { moved: true, ..finger });
+                    self.desk_mut().shell.panel.finger = Some(PanelFinger { moved: true, ..finger });
                     let bottom = self.panel_home(kind).map_or(1.0, |r| (r.loc.y + r.size.h) as f64);
-                    self.desk.shell.panel.drag(kind, finger.from + d.y / bottom);
+                    self.desk_mut().shell.panel.drag(kind, finger.from + d.y / bottom);
                 }
             }
             TouchEvent::Up { .. } => {
-                let Some(finger) = self.desk.shell.panel.finger.take() else { return };
+                let Some(finger) = self.desk_mut().shell.panel.finger.take() else { return };
                 if let Some(from) = finger.switching {
-                    let velocity = self.desk.shell.panel.swipe.take().map_or(0.0, |s| s.velocity());
-                    let pos = self.desk.shell.panel.slide.value(now);
+                    let velocity = self.desk_mut().shell.panel.swipe.take().map_or(0.0, |s| s.velocity());
+                    let pos = self.desk().shell.panel.slide.value(now);
                     let start = (from.round().max(0.0) as usize).min(tabs - 1);
                     let to = snap_tab(start, pos, velocity, self.recognizer.config.projection_decel_s, tabs);
                     self.panel_go_tab(to, velocity);
@@ -523,15 +523,15 @@ impl Subline {
                     return;
                 }
                 if finger.moved {
-                    let open = self.desk.shell.panel.reveal(now) > 0.67;
-                    self.desk.shell.panel.settle(kind, open, now, omega);
+                    let open = self.desk().shell.panel.reveal(now) > 0.67;
+                    self.desk_mut().shell.panel.settle(kind, open, now, omega);
                 }
             }
             TouchEvent::Cancel => {
-                if let Some(finger) = self.desk.shell.panel.finger.take()
+                if let Some(finger) = self.desk_mut().shell.panel.finger.take()
                     && finger.switching.is_some()
                 {
-                    let index = self.panel_tabs(kind).iter().position(|t| *t == self.desk.shell.panel.tab).unwrap_or(0);
+                    let index = self.panel_tabs(kind).iter().position(|t| *t == self.desk().shell.panel.tab).unwrap_or(0);
                     self.panel_go_tab(index, 0.0);
                 }
                 self.page_input(page, PageInput::Cancel);
@@ -542,8 +542,8 @@ impl Subline {
 
     /// The wheel over a panel is the panel's, whether or not its page scrolls.
     pub fn panel_scroll(&mut self, pos: Point<f64, Logical>, delta: Point<f64, Logical>) -> bool {
-        let Some(kind) = self.desk.shell.panel.kind else { return false };
-        let page = self.desk.shell.panel.page_of(kind);
+        let Some(kind) = self.desk().shell.panel.kind else { return false };
+        let page = self.desk().shell.panel.page_of(kind);
         if !self.panel_rect(kind).is_some_and(|r| r.to_f64().contains(pos)) {
             return false;
         }
@@ -556,16 +556,16 @@ impl Subline {
     /// A key goes to the panel shown on this display before the app: the tabs' keys, then the
     /// page. True if either took it.
     pub fn panel_key(&mut self, sym: Keysym, mods: ModifiersState) -> bool {
-        let Some(kind) = self.desk.shell.panel.kind.filter(|k| self.desk.shell.panel.is_open(*k)) else { return false };
+        let Some(kind) = self.desk().shell.panel.kind.filter(|k| self.desk().shell.panel.is_open(*k)) else { return false };
         let tabs = self.panel_tabs(kind);
         if tabs.len() > 1
             && let Some((step, wraps)) = tab_step(sym, mods)
         {
-            let index = tabs.iter().position(|t| *t == self.desk.shell.panel.tab).unwrap_or(0);
+            let index = tabs.iter().position(|t| *t == self.desk().shell.panel.tab).unwrap_or(0);
             self.panel_go_tab(stepped(index, step, wraps, tabs.len()), 0.0);
             return true;
         }
-        let page = self.desk.shell.panel.page_of(kind);
+        let page = self.desk().shell.panel.page_of(kind);
         self.page_input(page, PageInput::Key { sym, mods })
     }
 
@@ -575,17 +575,17 @@ impl Subline {
         R::TextureId: Clone + Send + 'static,
     {
         let mut elements = Vec::new();
-        let Some(kind) = self.desk.shell.panel.kind else { return elements };
+        let Some(kind) = self.desk().shell.panel.kind else { return elements };
         let (Some(panel), Some(content)) = (self.panel_rect(kind), self.content_rect(kind)) else { return elements };
         let tabs = self.panel_tabs(kind);
-        let pos = if tabs.len() > 1 { self.desk.shell.panel.slide.value(self.frame) } else { 0.0 };
-        let at = tabs.iter().position(|t| *t == self.desk.shell.panel.page_of(kind)).unwrap_or(0);
+        let pos = if tabs.len() > 1 { self.desk().shell.panel.slide.value(self.frame) } else { 0.0 };
+        let at = tabs.iter().position(|t| *t == self.desk().shell.panel.page_of(kind)).unwrap_or(0);
         if (pos - at as f64).abs() < crate::motion::SETTLED {
             elements.extend(self.page_elements(tabs[at], renderer, scale, content));
         } else {
             let view = self.viewport().map_or(content.size.h, |v| v.size.h);
             let max_h = view - self.insets().top - crate::notify::LIST_PAD * 3 / 2 - header_h(tabs.len());
-            self.desk.shell.panel.clip = Some(content);
+            self.desk_mut().shell.panel.clip = Some(content);
             let clip = content.to_physical_precise_round(scale);
             for (i, page) in tabs.iter().enumerate().filter(|(i, _)| (pos - *i as f64).abs() < 1.0) {
                 let size = self.page_size(*page, max_h);
@@ -594,7 +594,7 @@ impl Subline {
                 let page = self.page_elements(*page, renderer, scale, rect);
                 elements.extend(crate::draw::cropped(page, clip, scale));
             }
-            self.desk.shell.panel.clip = None;
+            self.desk_mut().shell.panel.clip = None;
         }
         if tabs.len() > 1 {
             elements.extend(self.tab_header_elements(renderer, scale, panel, &tabs, pos));

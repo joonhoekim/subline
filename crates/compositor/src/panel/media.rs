@@ -151,10 +151,10 @@ impl Subline {
     /// Where the track is [µs]: held, asked for, or as the player goes.
     fn media_position(&self, player: &Player, now: Instant) -> i64 {
         let length = player.length.unwrap_or(0);
-        if let Some(f) = self.desk.shell.panel.media.seek {
+        if let Some(f) = self.desk().shell.panel.media.seek {
             return (f * length as f64) as i64;
         }
-        match self.desk.shell.panel.media.sent {
+        match self.desk().shell.panel.media.sent {
             Some((at, when)) if now.saturating_duration_since(when) < SENT_FOR => {
                 let gone = if player.playing() { now.saturating_duration_since(when).as_micros() as i64 } else { 0 };
                 (at + gone).min(length.max(at))
@@ -169,7 +169,7 @@ impl Subline {
         match input {
             PageInput::Down { pos, .. } => {
                 let hit = self.media_hit(pos);
-                self.desk.shell.panel.media.touch = Some(MediaTouch { hit, start: pos, moved: false });
+                self.desk_mut().shell.panel.media.touch = Some(MediaTouch { hit, start: pos, moved: false });
                 if hit == Some(Hit::Seek) {
                     self.media_seek(pos.x);
                 }
@@ -177,22 +177,22 @@ impl Subline {
             }
             PageInput::Motion { pos, .. } => {
                 let threshold = self.mm(self.recognizer.config.move_threshold_mm);
-                let Some(touch) = &mut self.desk.shell.panel.media.touch else { return false };
+                let Some(touch) = &mut self.desk_mut().shell.panel.media.touch else { return false };
                 let d = pos - touch.start;
                 touch.moved |= d.x.hypot(d.y) > threshold;
-                if self.desk.shell.panel.media.seek.is_some() {
+                if self.desk().shell.panel.media.seek.is_some() {
                     self.media_seek(pos.x);
                     return true;
                 }
                 false
             }
             PageInput::Up { panel_moved, .. } => {
-                let Some(touch) = self.desk.shell.panel.media.touch.take() else { return false };
-                if let Some(f) = self.desk.shell.panel.media.seek.take() {
+                let Some(touch) = self.desk_mut().shell.panel.media.touch.take() else { return false };
+                if let Some(f) = self.desk_mut().shell.panel.media.seek.take() {
                     let length = self.providers.active_player().and_then(|p| p.length).unwrap_or(0);
                     if length > 0 {
                         let position = (f * length as f64) as i64;
-                        self.desk.shell.panel.media.sent = Some((position, Instant::now()));
+                        self.desk_mut().shell.panel.media.sent = Some((position, Instant::now()));
                         self.providers.media_command(MediaCommand::SetPosition(position));
                     }
                     self.request_redraw();
@@ -217,8 +217,8 @@ impl Subline {
                 true
             }
             PageInput::Cancel => {
-                self.desk.shell.panel.media.touch = None;
-                self.desk.shell.panel.media.seek = None;
+                self.desk_mut().shell.panel.media.touch = None;
+                self.desk_mut().shell.panel.media.seek = None;
                 true
             }
             PageInput::Scroll { .. } | PageInput::Key { .. } => false,
@@ -227,7 +227,7 @@ impl Subline {
 
     fn media_seek(&mut self, x: f64) {
         let Some(layout) = self.media_layout() else { return };
-        self.desk.shell.panel.media.seek = Some(seek_fraction(layout.track, x));
+        self.desk_mut().shell.panel.media.seek = Some(seek_fraction(layout.track, x));
         self.request_redraw();
     }
 
@@ -348,8 +348,8 @@ impl Subline {
         if player.playing() {
             let into = position.rem_euclid(1_000_000) as u64;
             let next = now + Duration::from_micros(1_000_000 - into);
-            if self.desk.shell.panel.media.wake.is_none_or(|w| w <= now) {
-                self.desk.shell.panel.media.wake = Some(next);
+            if self.desk().shell.panel.media.wake.is_none_or(|w| w <= now) {
+                self.desk_mut().shell.panel.media.wake = Some(next);
                 self.wake_at(next);
             }
         }
@@ -364,7 +364,7 @@ impl Subline {
     {
         let Some(art) = &player.art else { return self.app_mark_elements(renderer, scale, player, rect) };
         let px = (rect.size.w as f64 * scale).round() as u32;
-        let view = &mut self.desk.shell.panel.media;
+        let view = &mut self.desk_mut().shell.panel.media;
         if view.art.as_ref().is_none_or(|(kept, at, _)| !Arc::ptr_eq(kept, art) || *at != px) {
             let (pixels, w, h) = &**art;
             let (bgra, w, h) = shrink(pixels, *w, *h, px);

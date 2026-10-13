@@ -194,7 +194,7 @@ impl Subline {
     /// Pinned apps in their order, then running apps not pinned in ribbon order.
     fn dock_items(&mut self) -> Vec<Item> {
         let mut items: Vec<Item> = Vec::new();
-        let pinned = match self.desk.dock.drag() {
+        let pinned = match self.desk().dock.drag() {
             Some(drag) => drag.outcome(drag.slot),
             None => self.settings.dock_pinned.clone(),
         };
@@ -230,11 +230,11 @@ impl Subline {
     /// Where the dock and its icons are this frame.
     fn dock_layout(&mut self) -> Option<Rc<DockLayout>> {
         let stamp = self.layout_stamp();
-        if let Some(layout) = self.desk.dock.layout.get(stamp, &()) {
+        if let Some(layout) = self.desk().dock.layout.get(stamp, &()) {
             return layout;
         }
         let layout = self.dock_layout_now().map(Rc::new);
-        self.desk.dock.layout.put(stamp, (), layout)
+        self.desk().dock.layout.put(stamp, (), layout)
     }
 
     fn dock_layout_now(&mut self) -> Option<DockLayout> {
@@ -242,7 +242,7 @@ impl Subline {
             return None;
         }
         let rising = match self.edge {
-            Some((subline_gesture::Edge::Bottom, progress)) if !self.desk.shell.dock => {
+            Some((subline_gesture::Edge::Bottom, progress)) if !self.desk().shell.dock => {
                 let config = &self.recognizer.config;
                 Some((progress * config.screen_mm.1 / config.dock_threshold_mm).min(1.0))
             }
@@ -251,7 +251,7 @@ impl Subline {
         // Home always has it, put away behind the keyboard while that is up.
         let keyboard = self.osk.reveal(self.frame).clamp(0.0, 1.0);
         let home = self.home_slots(self.frame).into_iter().find(|s| s.active).map(|s| s.alpha * (1.0 - keyboard));
-        let shown = match (self.desk.shell.dock, rising, home) {
+        let shown = match (self.desk().shell.dock, rising, home) {
             (true, _, _) => 1.0,
             (false, rising, Some(share)) if share > rising.unwrap_or(0.0) && share > 0.01 => share,
             (false, Some(rising), _) => rising,
@@ -275,11 +275,11 @@ impl Subline {
         let origin = (view.loc.x + (view.size.w - size.0) / 2, view.loc.y + view.size.h - MARGIN - size.1 + hidden);
         let backdrop = Rectangle::new(origin.into(), size.into());
         let clip = Rectangle::new((origin.0 + PAD / 2, origin.1).into(), (size.0 - PAD, size.1).into());
-        let scroll = self.desk.dock.scroll.value(self.frame).round() as i32;
+        let scroll = self.desk().dock.scroll.value(self.frame).round() as i32;
         let left = origin.0 + PAD - scroll;
         let x = |i: i32| left + i * (TILE + GAP) + if separated && i >= pinned { sep_room } else { 0 };
         let separator = separated.then(|| Rectangle::new((x(pinned) - sep_room, origin.1 + PAD + (TILE - SEPARATOR.1) / 2).into(), SEPARATOR.into()));
-        let lifted = self.desk.dock.drag().map(|d| d.item.key.clone());
+        let lifted = self.desk().dock.drag().map(|d| d.item.key.clone());
         let tiles = items
             .into_iter()
             .zip(0..)
@@ -292,11 +292,11 @@ impl Subline {
     /// A cell move under way, outside the overview: whether a finger has it, and how far it is
     /// from rest as a share of the screen.
     fn cell_move(&self, now: Instant) -> Option<(bool, f64)> {
-        if !self.layout().kept() || self.desk.shell.view == View::Overview {
+        if !self.layout().kept() || self.desk().shell.view == View::Overview {
             return None;
         }
-        let across = self.layout().grid().map(|_| (&self.desk.motion.0, self.extent(Axis::Horizontal)));
-        let moving: Vec<_> = across.into_iter().chain([(&self.desk.motion.1, self.extent(Axis::Vertical))]).filter(|(m, _)| m.is_moving()).collect();
+        let across = self.layout().grid().map(|_| (&self.desk().motion.0, self.extent(Axis::Horizontal)));
+        let moving: Vec<_> = across.into_iter().chain([(&self.desk().motion.1, self.extent(Axis::Vertical))]).filter(|(m, _)| m.is_moving()).collect();
         if moving.is_empty() {
             return None;
         }
@@ -309,13 +309,13 @@ impl Subline {
     pub fn dock_fade(&self, now: Instant) -> f64 {
         match self.cell_move(now) {
             Some((true, share)) => 1.0 - (share / FADE_SPAN).min(1.0),
-            _ => 1.0 - self.desk.dock.hide.value(now).clamp(0.0, 1.0),
+            _ => 1.0 - self.desk().dock.hide.value(now).clamp(0.0, 1.0),
         }
     }
 
     pub fn dock_fade_tick(&mut self, now: Instant) {
         let (omega, cells) = (self.recognizer.config.spring_omega, self.cell_move(now));
-        let hide = &mut self.desk.dock.hide;
+        let hide = &mut self.desk_mut().dock.hide;
         match cells {
             Some((true, share)) => *hide = Reveal::held((share / FADE_SPAN).min(1.0)),
             Some((false, _)) if hide.target() != 1.0 => hide.go(true, 0.0, now, omega * FADE_OUT),
@@ -341,18 +341,18 @@ impl Subline {
     /// A visual cue only: the bottom-edge gesture works along the whole edge.
     // TODO: hiding it over fullscreen apps.
     pub fn handle_element(&mut self, scale: f64) -> Option<SolidColorRenderElement> {
-        if !self.settings.flag("hints.handle") || self.desk.shell.view != View::Ribbon || self.desk.shell.dock || self.edge.is_some() {
+        if !self.settings.flag("hints.handle") || self.desk().shell.view != View::Ribbon || self.desk().shell.dock || self.edge.is_some() {
             return None;
         }
         let view = self.viewport()?;
         let loc = (view.loc.x + (view.size.w - HANDLE.0) / 2, view.loc.y + view.size.h - HANDLE_GAP - HANDLE.1);
-        let buffer = self.desk.dock.handle.get_or_insert_with(|| SolidColorBuffer::new(HANDLE, HANDLE_COLOR));
+        let buffer = self.desk_mut().dock.handle.get_or_insert_with(|| SolidColorBuffer::new(HANDLE, HANDLE_COLOR));
         let loc: Point<i32, Logical> = loc.into();
         Some(SolidColorRenderElement::from_buffer(buffer, loc.to_physical_precise_round(scale), scale, 1.0, Kind::Unspecified))
     }
 
     pub fn keyboard_hint_element(&mut self, scale: f64) -> Option<SolidColorRenderElement> {
-        if !self.settings.flag("hints.keyboard") || self.desk.shell.view != View::Ribbon || self.osk.is_up() || self.edge.is_some() {
+        if !self.settings.flag("hints.keyboard") || self.desk().shell.view != View::Ribbon || self.osk.is_up() || self.edge.is_some() {
             return None;
         }
         let view = self.viewport()?;
@@ -361,7 +361,7 @@ impl Subline {
         let zone_h = view.loc.y + view.size.h - zone_top;
         let loc: Point<i32, Logical> =
             (view.loc.x + view.size.w - HANDLE_GAP - KEYBOARD_HINT.0, zone_top + (zone_h - KEYBOARD_HINT.1) / 2).into();
-        let buffer = self.desk.dock.keyboard_hint.get_or_insert_with(|| SolidColorBuffer::new(KEYBOARD_HINT, HANDLE_COLOR));
+        let buffer = self.desk_mut().dock.keyboard_hint.get_or_insert_with(|| SolidColorBuffer::new(KEYBOARD_HINT, HANDLE_COLOR));
         Some(SolidColorRenderElement::from_buffer(buffer, loc.to_physical_precise_round(scale), scale, 1.0, Kind::Unspecified))
     }
 
@@ -393,7 +393,7 @@ impl Subline {
         let mut parts = Vec::new();
         for (tile, item) in &layout.tiles {
             let k = self.dock_size(&item.key, now);
-            let (dx, dy) = self.desk.dock.shifts.get(&item.key).map_or((0.0, 0.0), |(x, y)| (x.value(now), y.value(now)));
+            let (dx, dy) = self.desk().dock.shifts.get(&item.key).map_or((0.0, 0.0), |(x, y)| (x.value(now), y.value(now)));
             let tile = Rectangle::new(tile.loc + Point::from((dx.round() as i32, dy.round() as i32)), tile.size);
             if !item.windows.is_empty() {
                 let w = if item.focused { BAR } else { DOT };
@@ -405,11 +405,11 @@ impl Subline {
             parts.extend(self.dock_icon(renderer, item, center, k, scale, layout.alpha));
         }
         if let Some(line) = layout.separator {
-            let dx = self.desk.dock.shifts.get(SEPARATOR_KEY).map_or(0, |(x, _)| x.value(now).round() as i32);
+            let dx = self.desk().dock.shifts.get(SEPARATOR_KEY).map_or(0, |(x, _)| x.value(now).round() as i32);
             let line = Rectangle::new(line.loc + Point::from((dx, 0)), line.size);
             parts.extend(self.paint.rounded(line.size, 1, SEPARATOR_COLOR, scale).shell(renderer, line.loc, scale, layout.alpha));
         }
-        let wider = self.desk.dock.width.as_ref().map_or(0, |(_, m)| m.value(now).round() as i32);
+        let wider = self.desk().dock.width.as_ref().map_or(0, |(_, m)| m.value(now).round() as i32);
         let widen = |r: Rectangle<i32, Logical>| Rectangle::<i32, Logical>::new((r.loc.x - wider / 2, r.loc.y).into(), (r.size.w + wider, r.size.h).into());
         let (clip, backdrop) = (widen(layout.clip), widen(layout.backdrop));
         elements.extend(crate::draw::cropped(parts, clip.to_physical_precise_round(scale), scale));
@@ -425,7 +425,7 @@ impl Subline {
     }
 
     fn dock_size(&self, key: &str, now: Instant) -> f64 {
-        match &self.desk.dock.press {
+        match &self.desk().dock.press {
             Some((pressed, size)) if pressed == key => size.value(now),
             _ => 1.0,
         }
@@ -461,10 +461,10 @@ impl Subline {
     {
         let now = self.frame;
         let mut elements = Vec::new();
-        if let Some((item, center, size)) = self.desk.dock.ghost.clone() {
+        if let Some((item, center, size)) = self.desk().dock.ghost.clone() {
             elements.extend(self.dock_icon(renderer, &item, center, size.value(now), scale, 1.0));
         }
-        let lifted = self.desk.dock.touch.as_ref().and_then(|t| match &t.target {
+        let lifted = self.desk().dock.touch.as_ref().and_then(|t| match &t.target {
             Target::Drag(drag) => Some((drag.item.clone(), t.track.last + drag.grab, drag.unpinning.value(now))),
             _ => None,
         });
@@ -484,7 +484,7 @@ impl Subline {
 
     /// The open menu: its panel, its title's place, and its rows.
     fn dock_menu(&mut self, layout: &DockLayout) -> Option<(Rectangle<i32, Logical>, Item, Vec<(Rectangle<i32, Logical>, Choice)>)> {
-        let key = self.desk.dock.menu.clone()?;
+        let key = self.desk().dock.menu.clone()?;
         let view = self.viewport()?;
         let (tile, item) = layout.tiles.iter().find(|(_, i)| i.key == key)?;
         let mut choices = Vec::new();
@@ -509,7 +509,7 @@ impl Subline {
         R::TextureId: Clone + Send + 'static,
     {
         let Some((panel, item, rows)) = self.dock_menu(layout) else { return Vec::new() };
-        let pressed = match &self.desk.dock.touch {
+        let pressed = match &self.desk().dock.touch {
             Some(DockTouch { target: Target::Menu(Some(c)), track: TouchTrack { axis: None, .. }, .. }) => Some(*c),
             _ => None,
         };
@@ -541,37 +541,37 @@ impl Subline {
     pub fn dock_tick(&mut self, now: Instant) {
         self.dock_fade_tick(now);
         let omega = self.recognizer.config.spring_omega;
-        if let Some((_, size)) = &mut self.desk.dock.press
+        if let Some((_, size)) = &mut self.desk_mut().dock.press
             && size.settled(now, crate::motion::SETTLED)
             && size.target == 1.0
-            && self.desk.dock.touch.is_none()
+            && self.desk().dock.touch.is_none()
         {
-            self.desk.dock.press = None;
+            self.desk_mut().dock.press = None;
         }
-        self.desk.dock.scroll.slide.settled(now, crate::motion::SETTLED_PX);
-        if !self.desk.dock.scroll.slide.motion.is_moving() && self.desk.dock.touch.is_none() {
+        self.desk_mut().dock.scroll.slide.settled(now, crate::motion::SETTLED_PX);
+        if !self.desk().dock.scroll.slide.motion.is_moving() && self.desk().dock.touch.is_none() {
             match self.dock_layout() {
                 None => {
-                    self.desk.dock.scroll = Scroller::default();
-                    self.desk.dock.menu = None;
+                    self.desk_mut().dock.scroll = Scroller::default();
+                    self.desk_mut().dock.menu = None;
                 }
-                Some(layout) if self.desk.dock.scroll.slide.target > layout.max_scroll => self.desk.dock.scroll.slide.go(layout.max_scroll, 0.0, now, omega),
+                Some(layout) if self.desk_mut().dock.scroll.slide.target > layout.max_scroll => self.desk_mut().dock.scroll.slide.go(layout.max_scroll, 0.0, now, omega),
                 Some(_) => {}
             }
         }
         self.dock_autoscroll(now);
-        if let Some(Target::Drag(drag)) = self.desk.dock.touch.as_mut().map(|t| &mut t.target) {
+        if let Some(Target::Drag(drag)) = self.desk_mut().dock.touch.as_mut().map(|t| &mut t.target) {
             drag.unpinning.settled(now, crate::motion::SETTLED);
         }
-        if let Some((_, _, size)) = &mut self.desk.dock.ghost
+        if let Some((_, _, size)) = &mut self.desk_mut().dock.ghost
             && size.settled(now, crate::motion::SETTLED)
         {
-            self.desk.dock.ghost = None;
+            self.desk_mut().dock.ghost = None;
         }
-        if let Some((_, wider)) = &mut self.desk.dock.width {
+        if let Some((_, wider)) = &mut self.desk_mut().dock.width {
             wider.tick(now, crate::motion::SETTLED_PX);
         }
-        self.desk.dock.shifts.retain(|_, (x, y)| {
+        self.desk_mut().dock.shifts.retain(|_, (x, y)| {
             let moving = x.tick(now, crate::motion::SETTLED_PX);
             y.tick(now, crate::motion::SETTLED_PX) || moving
         });
@@ -582,10 +582,10 @@ impl Subline {
     fn dock_track(&mut self, now: Instant) {
         let omega = self.recognizer.config.spring_omega;
         let Some(layout) = self.dock_layout() else {
-            self.desk.dock.placed.clear();
-            self.desk.dock.shifts.clear();
-            self.desk.dock.width = None;
-            self.desk.dock.ghost = None;
+            self.desk_mut().dock.placed.clear();
+            self.desk_mut().dock.shifts.clear();
+            self.desk_mut().dock.width = None;
+            self.desk_mut().dock.ghost = None;
             return;
         };
         let mut placed = HashMap::new();
@@ -593,30 +593,30 @@ impl Subline {
         let tiles = layout.tiles.iter().map(|(r, item)| (*r, item.key.as_str()));
         for (rect, key) in tiles.chain(separator) {
             let x = rect.loc.x + layout.scroll;
-            if let Some(&old) = self.desk.dock.placed.get(key)
+            if let Some(&old) = self.desk().dock.placed.get(key)
                 && old != x
             {
-                self.desk.dock.shifts.entry(key.to_owned()).or_default().0.shift((old - x) as f64, now, omega);
+                self.desk_mut().dock.shifts.entry(key.to_owned()).or_default().0.shift((old - x) as f64, now, omega);
             }
             placed.insert(key.to_owned(), x);
         }
-        self.desk.dock.shifts.retain(|key, _| placed.contains_key(key));
-        self.desk.dock.placed = placed;
+        self.desk_mut().dock.shifts.retain(|key, _| placed.contains_key(key));
+        self.desk_mut().dock.placed = placed;
         let w = layout.backdrop.size.w;
-        match &mut self.desk.dock.width {
+        match &mut self.desk_mut().dock.width {
             Some((old, wider)) if *old != w => {
                 wider.shift((*old - w) as f64, now, omega);
                 *old = w;
             }
             Some(_) => {}
-            None => self.desk.dock.width = Some((w, Motion::Still)),
+            None => self.desk_mut().dock.width = Some((w, Motion::Still)),
         }
     }
 
     /// While a lifted icon is held near an end of an overflowing row, the row scrolls under it,
     /// faster the closer it is.
     fn dock_autoscroll(&mut self, now: Instant) {
-        let Some(DockTouch { track: TouchTrack { last, .. }, target: Target::Drag(drag), .. }) = &self.desk.dock.touch else { return };
+        let Some(DockTouch { track: TouchTrack { last, .. }, target: Target::Drag(drag), .. }) = &self.desk().dock.touch else { return };
         let (pos, scrolled_at) = (*last, drag.scrolled_at);
         let Some(layout) = self.dock_layout() else { return };
         let edge = TILE as f64;
@@ -629,14 +629,14 @@ impl Subline {
             0.0
         }
         .clamp(-1.0, 1.0);
-        let from = self.desk.dock.scroll.value(now);
+        let from = self.desk().dock.scroll.value(now);
         let room = if depth < 0.0 { from > 0.0 } else { depth > 0.0 && from < layout.max_scroll };
         let at = room.then_some(now);
         if room {
             let dt = scrolled_at.map_or(0.0, |t| now.duration_since(t).as_secs_f64().min(0.05));
-            self.desk.dock.scroll.slide = Slide::at((from + depth * AUTOSCROLL * dt).clamp(0.0, layout.max_scroll));
+            self.desk_mut().dock.scroll.slide = Slide::at((from + depth * AUTOSCROLL * dt).clamp(0.0, layout.max_scroll));
         }
-        if let Some(Target::Drag(drag)) = self.desk.dock.touch.as_mut().map(|t| &mut t.target) {
+        if let Some(Target::Drag(drag)) = self.desk_mut().dock.touch.as_mut().map(|t| &mut t.target) {
             drag.scrolled_at = at;
         }
         if room {
@@ -646,24 +646,24 @@ impl Subline {
 
     pub fn dock_animating(&self) -> bool {
         let spring = |m: &Motion| matches!(m, Motion::Spring { .. });
-        self.desk.dock.press.as_ref().is_some_and(|(_, s)| spring(&s.motion))
-            || self.desk.dock.scroll.slide.is_springing()
-            || !self.desk.dock.shifts.is_empty()
-            || self.desk.dock.width.as_ref().is_some_and(|(_, m)| m.is_moving())
-            || self.desk.dock.ghost.is_some()
-            || self.desk.dock.hide.target() != 0.0
-            || self.desk.dock.hide.is_moving()
-            || self.desk.dock.drag().is_some_and(|d| d.scrolled_at.is_some() || spring(&d.unpinning.motion))
+        self.desk().dock.press.as_ref().is_some_and(|(_, s)| spring(&s.motion))
+            || self.desk().dock.scroll.slide.is_springing()
+            || !self.desk().dock.shifts.is_empty()
+            || self.desk().dock.width.as_ref().is_some_and(|(_, m)| m.is_moving())
+            || self.desk().dock.ghost.is_some()
+            || self.desk().dock.hide.target() != 0.0
+            || self.desk().dock.hide.is_moving()
+            || self.desk().dock.drag().is_some_and(|d| d.scrolled_at.is_some() || spring(&d.unpinning.motion))
     }
 
     fn dock_press(&mut self, key: Option<String>, size: f64) {
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
         if let Some(key) = key
-            && self.desk.dock.press.as_ref().is_none_or(|(k, _)| *k != key)
+            && self.desk().dock.press.as_ref().is_none_or(|(k, _)| *k != key)
         {
-            self.desk.dock.press = Some((key, Slide::at(1.0)));
+            self.desk_mut().dock.press = Some((key, Slide::at(1.0)));
         }
-        if let Some((_, slide)) = &mut self.desk.dock.press {
+        if let Some((_, slide)) = &mut self.desk_mut().dock.press {
             slide.go(size, 0.0, now, omega);
         }
         self.request_redraw();
@@ -677,13 +677,13 @@ impl Subline {
         match event {
             TouchEvent::Down { slot, x, y } => {
                 let Some(pos) = self.denormalized(x, y) else { return false };
-                if self.desk.dock.touch.is_some() {
+                if self.desk().dock.touch.is_some() {
                     return false;
                 }
                 let track = TouchTrack::new(slot, pos, self.recognizer.config.velocity_window_us);
                 let now = Instant::now();
-                let from = self.desk.dock.scroll.value(now);
-                if self.desk.dock.menu.is_some()
+                let from = self.desk().dock.scroll.value(now);
+                if self.desk().dock.menu.is_some()
                     && let Some(layout) = self.dock_layout()
                 {
                     let target = match self.dock_menu(&layout) {
@@ -691,23 +691,23 @@ impl Subline {
                             Target::Menu(rows.into_iter().find(|(r, _)| r.to_f64().contains(pos)).map(|(_, c)| c))
                         }
                         _ => {
-                            self.desk.dock.menu = None;
+                            self.desk_mut().dock.menu = None;
                             Target::Menu(None)
                         }
                     };
-                    self.desk.dock.touch = Some(DockTouch { track, from, target });
+                    self.desk_mut().dock.touch = Some(DockTouch { track, from, target });
                     self.request_redraw();
                     return true;
                 }
-                self.desk.dock.menu = None;
+                self.desk_mut().dock.menu = None;
                 let Some(hit) = self.dock_item_at(pos) else {
-                    if self.desk.shell.dock && self.desk.shell.view == View::Ribbon {
-                        self.desk.shell.dock = false;
+                    if self.desk().shell.dock && self.desk().shell.view == View::Ribbon {
+                        self.desk_mut().shell.dock = false;
                     }
                     return false;
                 };
                 let gliding = self.mm(10.0);
-                let (from, gliding) = self.desk.dock.scroll.grab(now, gliding);
+                let (from, gliding) = self.desk_mut().dock.scroll.grab(now, gliding);
                 let target = match hit {
                     Some((_, item)) if !gliding => {
                         self.dock_press(Some(item.key.clone()), PRESSED);
@@ -716,11 +716,11 @@ impl Subline {
                     }
                     _ => Target::Backdrop,
                 };
-                self.desk.dock.touch = Some(DockTouch { track, from, target });
+                self.desk_mut().dock.touch = Some(DockTouch { track, from, target });
                 true
             }
-            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => self.desk.dock.touch.as_ref().is_some_and(|t| t.track.slot == slot),
-            TouchEvent::Frame | TouchEvent::Cancel => self.desk.dock.touch.is_some(),
+            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => self.desk().dock.touch.as_ref().is_some_and(|t| t.track.slot == slot),
+            TouchEvent::Frame | TouchEvent::Cancel => self.desk().dock.touch.is_some(),
         }
     }
 
@@ -729,7 +729,7 @@ impl Subline {
             TouchEvent::Motion { x, y, .. } => {
                 let Some(pos) = self.denormalized(x, y) else { return };
                 let threshold = self.mm(self.recognizer.config.move_threshold_mm);
-                match &mut self.desk.dock.touch {
+                match &mut self.desk_mut().dock.touch {
                     Some(touch @ DockTouch { target: Target::Drag(_), .. }) => {
                         touch.track.last = pos;
                         self.dock_drag_to(pos);
@@ -744,7 +744,8 @@ impl Subline {
                 }
                 let Some(max) = self.dock_layout().map(|l| l.max_scroll) else { return };
                 let give = self.viewport().map_or(0.0, |v| v.size.w as f64 * crate::theme::DOCK_GIVE);
-                let Some(touch) = &mut self.desk.dock.touch else { return };
+                let dock = &mut self.desk_mut().dock;
+                let Some(touch) = &mut dock.touch else { return };
                 touch.track.last = pos;
                 let d = touch.track.moved();
                 let mut released = false;
@@ -752,30 +753,30 @@ impl Subline {
                 if !held && let Some(axis) = touch.track.lock_axis(threshold, Axis::Horizontal) {
                     released = matches!(touch.target, Target::App { .. });
                     if axis == Axis::Horizontal && max > 0.0 && !matches!(touch.target, Target::Menu(_)) {
-                        self.desk.dock.scroll.slide.hold(touch.from);
+                        dock.scroll.slide.hold(touch.from);
                     }
                 }
                 let (axis, from) = (touch.track.axis, touch.from);
-                if axis == Some(Axis::Horizontal) && self.desk.dock.scroll.slide.is_held() {
+                if axis == Some(Axis::Horizontal) && dock.scroll.slide.is_held() {
                     let raw = from - d.x;
                     touch.track.velocity.push(t_us, raw);
-                    self.desk.dock.scroll.fit(0.0, max, give).drag(raw);
+                    dock.scroll.fit(0.0, max, give).drag(raw);
                     self.request_redraw();
                 }
                 if released {
                     self.dock_press(None, 1.0);
                 }
-                let menu = matches!(self.desk.dock.touch.as_ref().map(|t| &t.target), Some(Target::Menu(_)));
+                let menu = matches!(self.desk().dock.touch.as_ref().map(|t| &t.target), Some(Target::Menu(_)));
                 if axis == Some(Axis::Vertical) && !menu && d.y > 2.0 * threshold {
-                    self.desk.dock.touch = None;
-                    if self.desk.shell.view == View::Ribbon {
-                        self.desk.shell.dock = false;
+                    self.desk_mut().dock.touch = None;
+                    if self.desk().shell.view == View::Ribbon {
+                        self.desk_mut().shell.dock = false;
                     }
                 }
             }
             TouchEvent::Up { .. } => {
-                let Some(touch) = self.desk.dock.touch.take() else { return };
-                if self.desk.dock.scroll.slide.is_held() {
+                let Some(touch) = self.desk_mut().dock.touch.take() else { return };
+                if self.desk().dock.scroll.slide.is_held() {
                     self.dock_scroll_release(touch.track.velocity.velocity());
                 }
                 match touch.target {
@@ -791,12 +792,12 @@ impl Subline {
                 self.request_redraw();
             }
             TouchEvent::Cancel => {
-                if let Some(touch) = self.desk.dock.touch.take() {
+                if let Some(touch) = self.desk_mut().dock.touch.take() {
                     if let Target::Drag(drag) = touch.target {
                         self.dock_drop(*drag, touch.track.last, false);
                         return;
                     }
-                    if self.desk.dock.scroll.slide.is_held() {
+                    if self.desk().dock.scroll.slide.is_held() {
                         self.dock_scroll_release(0.0);
                     }
                     self.dock_press(None, 1.0);
@@ -825,8 +826,8 @@ impl Subline {
             seen.push((app, key));
         }
         let now = Instant::now();
-        self.desk.dock.scroll.slide = Slide::at(self.desk.dock.scroll.value(now).clamp(0.0, layout.max_scroll));
-        self.desk.dock.menu = None;
+        self.desk_mut().dock.scroll.slide = Slide::at(self.desk_mut().dock.scroll.value(now).clamp(0.0, layout.max_scroll));
+        self.desk_mut().dock.menu = None;
         let drag = DockDrag {
             entry: entry.unwrap_or_else(|| item.key.clone()),
             item,
@@ -838,10 +839,10 @@ impl Subline {
             unpinning: Slide::at(0.0),
             scrolled_at: None,
         };
-        let Some(touch) = &mut self.desk.dock.touch else { return };
+        let Some(touch) = &mut self.desk_mut().dock.touch else { return };
         touch.target = Target::Drag(Box::new(drag));
         touch.track.last = pos;
-        self.desk.dock.placed.remove(key);
+        self.desk_mut().dock.placed.remove(key);
         self.dock_press(Some(key.to_owned()), LIFT);
         self.dock_drag_to(pos);
     }
@@ -852,19 +853,19 @@ impl Subline {
     fn dock_drag_to(&mut self, pos: Point<f64, Logical>) {
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
         let Some(layout) = self.dock_layout() else { return };
-        let scroll = self.desk.dock.scroll.value(now);
-        let Some(Target::Drag(drag)) = self.desk.dock.touch.as_ref().map(|t| &t.target) else { return };
+        let scroll = self.desk().dock.scroll.value(now);
+        let Some(Target::Drag(drag)) = self.desk().dock.touch.as_ref().map(|t| &t.target) else { return };
         let corner = pos + drag.grab;
         let out = corner.y < (layout.backdrop.loc.y - TILE) as f64;
         let launchable = drag.item.app.is_some();
-        let open = if out && launchable && self.desk.shell.view == View::Overview { self.tile_target(pos, None) } else { None };
-        let was_open = self.desk.tiles.dock_target.as_ref().map(|t| t.landing.clone());
+        let open = if out && launchable && self.desk().shell.view == View::Overview { self.tile_target(pos, None) } else { None };
+        let was_open = self.desk().tiles.dock_target.as_ref().map(|t| t.landing.clone());
         let opening = open.is_some();
         if was_open != open.as_ref().map(|t| t.landing.clone()) && (opening || was_open.is_some()) {
             self.haptic("tick");
         }
-        self.desk.tiles.dock_target = open;
-        let Some(Target::Drag(drag)) = self.desk.dock.touch.as_mut().map(|t| &mut t.target) else { return };
+        self.desk_mut().tiles.dock_target = open;
+        let Some(Target::Drag(drag)) = self.desk_mut().dock.touch.as_mut().map(|t| &mut t.target) else { return };
         let k = ((corner.x - drag.origin + scroll) / (TILE + GAP) as f64).round().max(0.0) as usize;
         let slot = (!out && k <= drag.pinned.len()).then_some(k);
         let (was, unpinning) = (drag.from.is_some() && drag.slot.is_none(), drag.from.is_some() && slot.is_none() && !opening);
@@ -882,7 +883,7 @@ impl Subline {
     /// let go if it left the dock. Cancelled, it goes back where it was.
     fn dock_drop(&mut self, drag: DockDrag, pos: Point<f64, Logical>, commit: bool) {
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
-        let open = self.desk.tiles.dock_target.take().filter(|_| commit).zip(drag.item.app);
+        let open = self.desk_mut().tiles.dock_target.take().filter(|_| commit).zip(drag.item.app);
         let slot = if commit && open.is_none() { drag.slot } else { drag.from };
         if slot != drag.from {
             self.dock_pin(drag.outcome(slot));
@@ -892,15 +893,15 @@ impl Subline {
             let mut size = Slide::at(self.dock_size(&drag.item.key, now));
             size.go(0.5, 0.0, now, omega);
             let center = pos + drag.grab + Point::from((TILE as f64 / 2.0, TILE as f64 / 2.0));
-            self.desk.dock.ghost = Some((drag.item, center, size));
-            self.desk.dock.press = None;
+            self.desk_mut().dock.ghost = Some((drag.item, center, size));
+            self.desk_mut().dock.press = None;
             self.tiles_open(app, target.landing);
             self.request_redraw();
             return;
         }
         self.dock_track(now);
         let Some(layout) = self.dock_layout() else {
-            self.desk.dock.press = None;
+            self.desk_mut().dock.press = None;
             return;
         };
         let corner = pos + drag.grab;
@@ -911,15 +912,15 @@ impl Subline {
                 let mut y = Motion::Drag { offset: corner.y - tile.loc.y as f64 };
                 x.release(0.0, now, omega);
                 y.release(0.0, now, omega);
-                self.desk.dock.shifts.insert(key.clone(), (x, y));
+                self.desk_mut().dock.shifts.insert(key.clone(), (x, y));
                 self.dock_press(Some(key), 1.0);
             }
             None => {
                 let mut size = Slide::at(self.dock_size(&key, now));
                 size.go(0.5, 0.0, now, omega);
                 let center = corner + Point::from((TILE as f64 / 2.0, TILE as f64 / 2.0));
-                self.desk.dock.ghost = Some((drag.item, center, size));
-                self.desk.dock.press = None;
+                self.desk_mut().dock.ghost = Some((drag.item, center, size));
+                self.desk_mut().dock.press = None;
             }
         }
         self.request_redraw();
@@ -927,18 +928,18 @@ impl Subline {
 
     fn dock_scroll_release(&mut self, velocity: f64) {
         let Some(max) = self.dock_layout().map(|l| l.max_scroll) else { return };
-        let give = self.desk.dock.scroll.give;
-        self.desk.dock.scroll.fit(0.0, max, give).release(velocity, Instant::now(), &self.recognizer.config);
+        let give = self.desk().dock.scroll.give;
+        self.displays.desk_mut().dock.scroll.fit(0.0, max, give).release(velocity, Instant::now(), &self.recognizer.config);
         self.request_redraw();
     }
 
     fn dock_held(&mut self, press: LongPress) {
-        let Some(DockTouch { target: Target::App { key, press: since, held }, track: TouchTrack { axis: None, .. }, .. }) = &mut self.desk.dock.touch else { return };
+        let Some(DockTouch { target: Target::App { key, press: since, held }, track: TouchTrack { axis: None, .. }, .. }) = &mut self.desk_mut().dock.touch else { return };
         if *since != press {
             return;
         }
         *held = true;
-        self.desk.dock.menu = Some(key.clone());
+        self.desk_mut().dock.menu = Some(key.clone());
         self.haptic("tick");
         self.request_redraw();
     }
@@ -951,8 +952,8 @@ impl Subline {
         if item.windows.is_empty() {
             let Some(app) = item.app else { return };
             tracing::info!(app = item.key, "dock launch");
-            if self.desk.shell.view == View::Ribbon {
-                self.desk.shell.dock = false;
+            if self.desk().shell.view == View::Ribbon {
+                self.desk_mut().shell.dock = false;
             }
             self.app_launch(app, Some(tile));
             self.request_redraw();
@@ -960,12 +961,12 @@ impl Subline {
         }
         let active = self.layout().active_window().cloned();
         let next = active.and_then(|a| item.windows.iter().position(|w| *w == a)).map_or(0, |i| (i + 1) % item.windows.len());
-        self.desk.shell.dock = false;
+        self.desk_mut().shell.dock = false;
         self.go_to_window(&item.windows[next]);
     }
 
     fn dock_choose(&mut self, choice: Choice) {
-        let Some(key) = self.desk.dock.menu.take() else { return };
+        let Some(key) = self.desk_mut().dock.menu.take() else { return };
         let Some(layout) = self.dock_layout() else { return };
         let Some((_, item)) = layout.tiles.iter().find(|(_, i)| i.key == key).cloned() else { return };
         let mut pinned = self.settings.dock_pinned.clone();

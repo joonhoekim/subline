@@ -57,7 +57,7 @@ impl Subline {
         let mut sliders = Vec::new();
         let mut media = None;
         let mut sub = None;
-        if self.desk.shell.panel.cc.power_menu {
+        if self.desk().shell.panel.cc.power_menu {
             for hit in [Hit::Logout, Hit::Reboot, Hit::PowerOff, Hit::Cancel] {
                 hits.push((Rectangle::new((x, y).into(), (inner, POWER_H).into()), hit));
                 y += POWER_H + GAP;
@@ -75,7 +75,7 @@ impl Subline {
                     y += PILL_H + GAP;
                 }
                 if i == KEYBOARD | 1 {
-                    let open = self.desk.shell.panel.cc.expand.value(self.frame).max(0.0);
+                    let open = self.desk().shell.panel.cc.expand.value(self.frame).max(0.0);
                     let card = Rectangle::new((x, y).into(), (inner, (open * SUB_H as f64).round() as i32).into());
                     if card.size.h > 0 {
                         hits.push((card, Hit::Follow));
@@ -125,7 +125,7 @@ impl Subline {
         let mut icons: Vec<(&'static str, Rectangle<i32, Logical>)> = Vec::new();
         let mut shapes: Vec<(Rectangle<i32, Logical>, i32, [u8; 4])> = Vec::new();
         let mut fills: Vec<(Rectangle<i32, Logical>, [u8; 4], f64)> = Vec::new();
-        let hold = self.desk.shell.panel.cc.hold.map(|(hit, press)| (hit, press.fraction(self.frame)));
+        let hold = self.desk().shell.panel.cc.hold.map(|(hit, press)| (hit, press.fraction(self.frame)));
         texts.push((self.cc_battery_text(), FONT, layout.header, WHITE, true));
         let toggles = self.cc_toggles();
         let media = self.providers.active_player().cloned();
@@ -139,11 +139,11 @@ impl Subline {
                         _ => "system-shutdown-symbolic",
                     };
                     icons.push((icon, center(rect, BUTTON_ICON)));
-                    let on = *hit == Hit::Power && self.desk.shell.panel.cc.power_menu;
+                    let on = *hit == Hit::Power && self.desk().shell.panel.cc.power_menu;
                     shapes.push((*rect, BUTTON / 2, if on { ACCENT } else { RAISED }));
                 }
                 Hit::Expand => {
-                    let open = self.desk.shell.panel.cc.expand.value(self.frame) > 0.5;
+                    let open = self.desk().shell.panel.cc.expand.value(self.frame) > 0.5;
                     let on = toggles[KEYBOARD].0 == Some(true);
                     icons.push((if open { "pan-down-symbolic" } else { "pan-end-symbolic" }, center(rect, BUTTON_ICON)));
                     let line = Rectangle::new((rect.loc.x, rect.loc.y + 14).into(), (1, rect.size.h - 28).into());
@@ -198,7 +198,7 @@ impl Subline {
                 Hit::Slider(_) => {}
             }
         }
-        let held = self.desk.shell.panel.cc.slider;
+        let held = self.desk().shell.panel.cc.slider;
         let values = [self.providers.brightness().unwrap_or(0.5), self.providers.audio.volume.unwrap_or(0.0)];
         for (i, ((at, track), name)) in layout.sliders.iter().zip(SLIDERS).enumerate() {
             let value = held.filter(|h| h.0 == i).map_or(values[i], |h| h.1);

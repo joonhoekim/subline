@@ -130,7 +130,7 @@ impl Subline {
                 let Some(mut touch) = self.shell_touch.take().filter(|t| t.track.slot == slot) else { return };
                 touch.track.last = pos;
                 let d = touch.track.moved();
-                let home = self.desk.shell.view == View::Home;
+                let home = self.desk().shell.view == View::Home;
                 let threshold = self.mm(self.recognizer.config.move_threshold_mm);
                 if let Target::Grid(grid) = touch.target
                     && touch.track.past(threshold)
@@ -147,7 +147,7 @@ impl Subline {
                     touch.target = Target::Empty;
                     if home {
                         touch.home = Some(self.home_pan_begin(axis, d.y > 0.0));
-                    } else if self.desk.shell.whole {
+                    } else if self.desk().shell.whole {
                         let now = Instant::now();
                         touch.base = self.whole_pan(axis).value(now);
                         let base = self.whole_pan(other(axis)).value(now);
@@ -168,7 +168,7 @@ impl Subline {
                     self.home_pan_move(pan, &mut touch.track, t_us);
                 } else if home {
                 } else if let Some(axis) = touch.track.axis
-                    && self.desk.shell.whole
+                    && self.desk().shell.whole
                 {
                     touch.track.velocity.push(t_us, along(axis, d));
                     self.whole_pan_hold(axis, touch.base + along(axis, d));
@@ -207,8 +207,8 @@ impl Subline {
                     }
                     (None, _) => self.shell_tap(touch.track.last, touch.target, touch.press),
                     _ if touch.home.is_some() => self.home_pan_end(touch.home.unwrap(), velocity),
-                    (Some(_), _) if self.desk.shell.view == View::Home => {}
-                    (Some(axis), _) if self.desk.shell.whole => {
+                    (Some(_), _) if self.desk().shell.view == View::Home => {}
+                    (Some(axis), _) if self.desk().shell.whole => {
                         if let Some((_, velocity)) = &touch.cross {
                             self.whole_pan_release(other(axis), velocity.velocity());
                         }
@@ -234,7 +234,7 @@ impl Subline {
     }
 
     fn overview_target(&self, pos: Point<f64, Logical>) -> Target {
-        if self.desk.shell.view != View::Overview {
+        if self.desk().shell.view != View::Overview {
             return Target::Empty;
         }
         if self.settings_row().is_some_and(|r| r.to_f64().contains(pos)) {
@@ -280,7 +280,7 @@ impl Subline {
                     let now = Instant::now();
                     let mut fill = Slide::at(press.fraction(now));
                     fill.go(0.0, 0.0, now, self.recognizer.config.spring_omega);
-                    self.desk.overview.hint = Some((index, now + HINT_TIME, fill));
+                    self.desk_mut().overview.hint = Some((index, now + HINT_TIME, fill));
                     self.wake_at(now + HINT_TIME);
                 }
                 return;
@@ -311,7 +311,7 @@ impl Subline {
             Target::GridDrag(_) => return,
             Target::Empty => {}
         }
-        if self.desk.shell.view == View::Home && self.home_tap(pos) {
+        if self.desk().shell.view == View::Home && self.home_tap(pos) {
             return;
         }
         self.set_view(View::Ribbon);
@@ -347,7 +347,7 @@ impl Subline {
     /// A tile held still is lifted to be put elsewhere; the finger is the lifted tile's now.
     fn overview_tile_held(&mut self, press: LongPress) {
         let Some(ShellTouch { target: Target::Tile(window), track: TouchTrack { axis: None, slot, last, .. }, press: since, .. }) = &self.shell_touch else { return };
-        if *since != Some(press) || self.desk.shell.view != View::Overview {
+        if *since != Some(press) || self.desk().shell.view != View::Overview {
             return;
         }
         let (window, slot, last) = (window.clone(), *slot, *last);
@@ -367,24 +367,24 @@ impl Subline {
         for window in windows.iter() {
             window.toplevel().unwrap().send_close();
         }
-        self.desk.overview.hint = None;
+        self.desk_mut().overview.hint = None;
         self.haptic("tick");
         self.request_redraw();
     }
 
     pub fn overview_tick(&mut self, now: Instant) {
-        self.desk.overview.pan.0.slide.settled(now, crate::motion::SETTLED_PX);
-        self.desk.overview.pan.1.slide.settled(now, crate::motion::SETTLED_PX);
-        if self.desk.overview.hint.as_ref().is_some_and(|(_, until, _)| *until <= now) {
-            self.desk.overview.hint = None;
+        self.desk_mut().overview.pan.0.slide.settled(now, crate::motion::SETTLED_PX);
+        self.desk_mut().overview.pan.1.slide.settled(now, crate::motion::SETTLED_PX);
+        if self.desk().overview.hint.as_ref().is_some_and(|(_, until, _)| *until <= now) {
+            self.desk_mut().overview.hint = None;
         }
     }
 
     pub fn overview_animating(&self) -> bool {
-        self.desk.overview.pan.0.slide.motion.is_moving()
-            || self.desk.overview.pan.1.slide.motion.is_moving()
+        self.desk().overview.pan.0.slide.motion.is_moving()
+            || self.desk().overview.pan.1.slide.motion.is_moving()
             || self.workspace_close_progress().is_some_and(|p| p < 1.0)
-            || self.desk.overview.hint.as_ref().is_some_and(|(_, _, fill)| fill.motion.is_moving())
+            || self.desk().overview.hint.as_ref().is_some_and(|(_, _, fill)| fill.motion.is_moving())
     }
 
     fn workspace_close_progress(&self) -> Option<f64> {
@@ -400,10 +400,10 @@ impl Subline {
     /// another column beside it.
     pub(crate) fn workspace_rows(&self) -> Rc<Vec<WorkspaceRow>> {
         let stamp = self.layout_stamp();
-        if let Some(rows) = self.desk.overview.rows.get(stamp, &()) {
+        if let Some(rows) = self.desk().overview.rows.get(stamp, &()) {
             return rows;
         }
-        self.desk.overview.rows.put(stamp, (), Rc::new(self.workspace_rows_now()))
+        self.desk().overview.rows.put(stamp, (), Rc::new(self.workspace_rows_now()))
     }
 
     fn workspace_rows_now(&self) -> Vec<WorkspaceRow> {
@@ -458,14 +458,14 @@ impl Subline {
     /// with the display's name.
     pub(crate) fn grid_rows(&self) -> Rc<Vec<GridRow>> {
         let stamp = self.layout_stamp();
-        if let Some(rows) = self.desk.overview.grids.get(stamp, &()) {
+        if let Some(rows) = self.desk().overview.grids.get(stamp, &()) {
             return rows;
         }
-        self.desk.overview.grids.put(stamp, (), Rc::new(self.grid_rows_now()))
+        self.desk().overview.grids.put(stamp, (), Rc::new(self.grid_rows_now()))
     }
 
     fn grid_rows_now(&self) -> Vec<GridRow> {
-        let (Some(view), Some(here)) = (self.viewport().filter(|_| self.desk.shell.view == View::Overview), self.current_index()) else { return Vec::new() };
+        let (Some(view), Some(here)) = (self.viewport().filter(|_| self.desk().shell.view == View::Overview), self.current_index()) else { return Vec::new() };
         let count = self.displays.list.len() as i32;
         let bottom = view.loc.y + view.size.h;
         let step = WS_ROW_H + WS_ROW_GAP;
@@ -499,7 +499,7 @@ impl Subline {
     }
 
     fn settings_row(&self) -> Option<Rectangle<i32, Logical>> {
-        if self.desk.shell.view != View::Overview {
+        if self.desk().shell.view != View::Overview {
             return None;
         }
         let last = self.workspace_rows().last()?.row;
@@ -521,13 +521,13 @@ impl Subline {
     pub(crate) fn zoomed(&self, rect: Rectangle<f64, Logical>, anchor: Point<f64, Logical>, now: Instant) -> Rectangle<f64, Logical> {
         let Some(view) = self.viewport() else { return rect };
         let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
-        let zoom = self.desk.camera.zoom(now);
+        let zoom = self.desk().camera.zoom(now);
         Rectangle::new(center + (rect.loc - center).upscale(zoom) + self.spread_offset(anchor, now), rect.size.upscale(zoom))
     }
 
     /// The center of the cell (or column) a window is laid out in, in the space.
     pub fn cell_center(&self, window: &Window, geometry: Rectangle<f64, Logical>) -> Point<f64, Logical> {
-        let cell = self.desk.cells.iter().find(|(w, _)| w == window).map_or(geometry, |(_, c)| c.to_f64());
+        let cell = self.desk().cells.iter().find(|(w, _)| w == window).map_or(geometry, |(_, c)| c.to_f64());
         cell.loc + cell.size.downscale(2.0).to_point()
     }
 
@@ -535,7 +535,7 @@ impl Subline {
     pub fn spread_offset(&self, anchor: Point<f64, Logical>, now: Instant) -> Point<f64, Logical> {
         let Some(view) = self.viewport() else { return Point::default() };
         let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
-        let zoom = self.desk.camera.zoom(now);
+        let zoom = self.desk().camera.zoom(now);
         let (x, y) = self.spread_zoom(now);
         Point::from(((anchor.x - center.x) * (x - zoom), (anchor.y - center.y) * (y - zoom))) + self.whole_shift(now)
     }
@@ -586,8 +586,8 @@ impl Subline {
     fn whole_shift(&self, now: Instant) -> Point<f64, Logical> {
         let (Some(whole), Some(area), Some(view)) = (self.whole_zoom(), self.whole_area(), self.viewport()) else { return Point::default() };
         let overview = self.overview_zoom();
-        let t = ((overview - self.desk.camera.zoom(now)) / (overview - whole)).clamp(0.0, 1.0);
-        let (Some(first), Some(last)) = (self.desk.grid_cells.first(), self.desk.grid_cells.last()) else { return Point::default() };
+        let t = ((overview - self.desk().camera.zoom(now)) / (overview - whole)).clamp(0.0, 1.0);
+        let (Some(first), Some(last)) = (self.desk().grid_cells.first(), self.desk().grid_cells.last()) else { return Point::default() };
         if t == 0.0 {
             return Point::default();
         }
@@ -596,18 +596,18 @@ impl Subline {
         let center = middle(view.to_f64());
         let (x, y) = self.spread_zoom(now);
         let drawn = center + Point::from(((grid.x - center.x) * x, (grid.y - center.y) * y));
-        let pan = Point::from((self.desk.overview.pan.0.value(now), self.desk.overview.pan.1.value(now)));
+        let pan = Point::from((self.desk().overview.pan.0.value(now), self.desk().overview.pan.1.value(now)));
         (middle(area) + pan - drawn).upscale(t)
     }
 
     pub fn whole_pan_reset(&mut self) {
-        self.desk.overview.pan = (Scroller::default(), Scroller::default());
+        self.desk_mut().overview.pan = (Scroller::default(), Scroller::default());
     }
 
     fn whole_pan(&mut self, axis: Axis) -> &mut Scroller {
         match axis {
-            Axis::Horizontal => &mut self.desk.overview.pan.0,
-            Axis::Vertical => &mut self.desk.overview.pan.1,
+            Axis::Horizontal => &mut self.desk_mut().overview.pan.0,
+            Axis::Vertical => &mut self.desk_mut().overview.pan.1,
         }
     }
 
@@ -640,7 +640,7 @@ impl Subline {
     /// rows, and a grid's cells sideways too; in step with the zoom so that entering the
     /// overview stays one motion. The zoom (horizontal, vertical) at which they are spaced.
     fn spread_zoom(&self, now: Instant) -> (f64, f64) {
-        let zoom = self.desk.camera.zoom(now);
+        let zoom = self.desk().camera.zoom(now);
         let spread = ((1.0 - zoom) / (1.0 - self.overview_zoom())).clamp(0.0, 1.0);
         let at = |axis| zoom + spread * self.spread_gap(axis, zoom) / self.extent(axis);
         (at(Axis::Horizontal), at(Axis::Vertical))
@@ -669,7 +669,7 @@ impl Subline {
     pub(crate) fn empty_cells(&self) -> Vec<(usize, Rectangle<f64, Logical>)> {
         let now = self.frame;
         let workspaces = self.layout().workspaces();
-        self.desk.grid_cells
+        self.desk().grid_cells
             .iter()
             .enumerate()
             .filter(|(i, _)| workspaces.get(*i).is_some_and(|ws| ws.columns().is_empty()))
@@ -693,16 +693,16 @@ impl Subline {
 
     fn overview_alpha(&self) -> f32 {
         let now = self.frame;
-        let zoom = self.desk.camera.zoom(now);
-        (((1.0 - zoom) / (1.0 - self.overview_zoom())).clamp(0.0, 1.0) * self.desk.camera.presence(now)) as f32
+        let zoom = self.desk().camera.zoom(now);
+        (((1.0 - zoom) / (1.0 - self.overview_zoom())).clamp(0.0, 1.0) * self.desk().camera.presence(now)) as f32
     }
 
     /// In over the first 10 mm of a workspace move, out over the last; a grid's cells move
     /// sideways too.
     fn workspace_move_alpha(&self) -> f32 {
         let now = self.frame;
-        let sideways = if self.layout().grid().is_some() { self.desk.motion.0.value(now).abs() } else { 0.0 };
-        ((self.desk.motion.1.value(now).abs().max(sideways) / self.mm(10.0)).min(1.0) * self.desk.camera.presence(now)) as f32
+        let sideways = if self.layout().grid().is_some() { self.desk().motion.0.value(now).abs() } else { 0.0 };
+        ((self.desk().motion.1.value(now).abs().max(sideways) / self.mm(10.0)).min(1.0) * self.desk().camera.presence(now)) as f32
     }
 
     pub fn overview_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
@@ -723,7 +723,7 @@ impl Subline {
             Some(ShellTouch { target: Target::WorkspaceClose { index, .. }, .. }) => Some(*index),
             _ => None,
         };
-        let hint = self.desk.overview.hint.as_ref().map(|(i, _, fill)| (*i, fill.value(self.frame)));
+        let hint = self.desk().overview.hint.as_ref().map(|(i, _, fill)| (*i, fill.value(self.frame)));
         for row in self.workspace_rows().iter() {
             let held = progress.filter(|_| held_index == Some(row.index));
             let hinted = hint.filter(|(i, _)| *i == row.index).map(|(_, fill)| fill);
@@ -800,8 +800,8 @@ impl Subline {
             let bg = self.paint.rounded(row.size, WS_ROW_H / 2, BUTTON_BG, scale);
             elements.extend(bg.shell(renderer, row.loc, scale, alpha));
         }
-        let zoom = self.desk.camera.zoom(self.frame);
-        let fit_zoom = if self.desk.shell.view == View::Overview { self.camera_target().0 } else { self.overview_zoom() };
+        let zoom = self.desk().camera.zoom(self.frame);
+        let fit_zoom = if self.desk().shell.view == View::Overview { self.camera_target().0 } else { self.overview_zoom() };
         // Drawn once at the size the zoom settles on and stretched on the way there.
         let settled = view.size.to_f64().upscale(fit_zoom).to_i32_round::<i32>();
         for (_, cell) in self.empty_cells() {

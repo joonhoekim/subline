@@ -75,14 +75,14 @@ impl Subline {
     pub fn highlight_update(&mut self, visible: usize) {
         let now = Instant::now();
         let omega = self.recognizer.config.spring_omega;
-        let many = match self.desk.shell.view {
+        let many = match self.desk().shell.view {
             View::Overview => self.layout().windows().nth(1).is_some(),
             _ => visible >= 2,
         };
         let shown = if self.highlight_wanted() && many { 1.0 } else { 0.0 };
         let focus = self.layout().active_window().cloned();
         let windows: Vec<Window> = self.layout().windows().cloned().collect();
-        let h = &mut self.desk.highlight;
+        let h = &mut self.displays.desk_mut().highlight;
         if h.shown.target != shown {
             h.shown.go(shown, 0.0, now, omega);
         }
@@ -113,7 +113,7 @@ impl Subline {
     }
 
     pub fn highlight_tick(&mut self, now: Instant) {
-        let h = &mut self.desk.highlight;
+        let h = &mut self.desk_mut().highlight;
         h.shown.settled(now, SETTLED);
         for m in &mut h.rect {
             m.tick(now, SETTLED_PX);
@@ -124,7 +124,7 @@ impl Subline {
     }
 
     pub fn highlight_animating(&self) -> bool {
-        let h = &self.desk.highlight;
+        let h = &self.desk().highlight;
         h.shown.motion.is_moving() || h.rect.iter().any(Motion::is_moving) || h.dims.iter().any(|(_, s, _)| s.motion.is_moving())
     }
 
@@ -137,14 +137,14 @@ impl Subline {
         R::TextureId: Clone + Send + 'static,
     {
         let now = self.frame;
-        let shown = self.desk.highlight.shown.value(now).clamp(0.0, 1.0) as f32 * alpha;
+        let shown = self.desk().highlight.shown.value(now).clamp(0.0, 1.0) as f32 * alpha;
         if shown < 0.002 {
             return (Vec::new(), None);
         }
         let (mut line, mut dim) = (Vec::new(), None);
         let border = self.settings.flag("focus.border");
-        if border && self.desk.highlight.focus.as_ref() == Some(window) {
-            let [x, y, w, h] = self.desk.highlight.rect.map(|m| m.value(now) * zoom);
+        if border && self.desk().highlight.focus.as_ref() == Some(window) {
+            let [x, y, w, h] = self.desk().highlight.rect.map(|m| m.value(now) * zoom);
             let at = Rectangle::new(rect.loc + smithay::utils::Point::from((x, y)), ((rect.size.w + w).max(0.0), (rect.size.h + h).max(0.0)).into());
             line = self.border_elements(renderer, at, shown, scale);
         }
@@ -153,7 +153,7 @@ impl Subline {
             let overview = self.overview_zoom();
             let near = ((zoom - overview) / (1.0 - overview).max(0.01)).clamp(0.0, 1.0);
             let strength = self.settings.number("focus.dim_strength");
-            if let Some((_, slide, piece)) = self.desk.highlight.dims.iter_mut().find(|(w, ..)| w == window) {
+            if let Some((_, slide, piece)) = self.desk_mut().highlight.dims.iter_mut().find(|(w, ..)| w == window) {
                 let a = (slide.value(now).clamp(0.0, 1.0) * strength * near) as f32 * shown;
                 if a > 0.002 {
                     let geometry = rect.to_physical_precise_round(scale);
@@ -177,7 +177,7 @@ impl Subline {
         if side < width {
             return Vec::new();
         }
-        let h = &mut self.desk.highlight;
+        let h = &mut self.desk_mut().highlight;
         let key = (color, side, width);
         if h.corners.as_ref().is_none_or(|(k, _)| *k != key) {
             h.corners = Some((key, corners(color, side, width)));

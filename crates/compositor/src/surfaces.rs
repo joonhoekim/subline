@@ -155,7 +155,7 @@ impl Subline {
             Osk => self.osk_claims(event),
             Dock => self.dock_claims(event),
             Tiles => self.tiles_claims(event),
-            Overview => self.desk.shell.view != View::Ribbon,
+            Overview => self.desk().shell.view != View::Ribbon,
             Overlay => self.layer_claims(event, &[Layer::Overlay]),
             Top => self.layer_claims(event, &[Layer::Top]),
             Modal | Windows => true,
@@ -184,7 +184,7 @@ impl Subline {
         for id in display_ticks() {
             match id {
                 Panel => {
-                    self.desk.shell.panel.tick(now);
+                    self.desk_mut().shell.panel.tick(now);
                 }
                 Cover => self.empty_tick(now),
                 Overview => self.overview_tick(now),
@@ -216,7 +216,7 @@ impl Subline {
 
     pub fn surfaces_display_animating(&self) -> bool {
         SURFACES.iter().any(|s| match s.id {
-            Panel => self.desk.shell.panel.is_moving(),
+            Panel => self.desk().shell.panel.is_moving(),
             Cover => self.empty_animating(),
             Overview => self.overview_animating(),
             Dock => self.dock_animating(),

@@ -87,27 +87,27 @@ impl Subline {
 
     /// Home stands on the current place in for an empty cell's content, which is not home.
     pub fn empty_applies(&self) -> bool {
-        self.desk.shell.view == View::Home && self.at_rest() && self.empty_content() != Content::Home
+        self.desk().shell.view == View::Home && self.at_rest() && self.empty_content() != Content::Home
     }
 
     /// The content is up, home put away (or on its way).
     pub fn empty_shown(&self) -> bool {
-        self.empty_applies() && self.desk.empty.raise.target() == 0.0
+        self.empty_applies() && self.desk().empty.raise.target() == 0.0
     }
 
     /// How much of home a slot shows: all of it, unless the cell's content stands in for it.
     pub fn home_share(&self, slot: &HomeSlot, now: Instant) -> f64 {
         match (slot.rest && self.empty_content() != Content::Home, slot.active) {
             (false, _) => 1.0,
-            (true, true) => self.desk.empty.raise.value(now).clamp(0.0, 1.0),
+            (true, true) => self.desk().empty.raise.value(now).clamp(0.0, 1.0),
             (true, false) => 0.0,
         }
     }
 
     /// What the IPC state reports the current place shows, when it is an empty one.
     pub fn empty_state(&self) -> Option<&'static str> {
-        (self.desk.shell.view == View::Home && self.at_rest()).then(|| match self.empty_content() {
-            _ if self.desk.empty.raise.is_open() => "home",
+        (self.desk().shell.view == View::Home && self.at_rest()).then(|| match self.empty_content() {
+            _ if self.desk().empty.raise.is_open() => "home",
             content => content.name(),
         })
     }
@@ -126,8 +126,8 @@ impl Subline {
 
     pub fn empty_raise(&mut self, up: bool, velocity: f64) {
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
-        self.desk.empty.at = self.layout().active_workspace();
-        self.desk.empty.raise.go(up, velocity, now, omega);
+        self.desk_mut().empty.at = self.layout().active_workspace();
+        self.desk_mut().empty.raise.go(up, velocity, now, omega);
         if !up {
             self.home_search_end();
         }
@@ -137,18 +137,18 @@ impl Subline {
     /// Another place, a window opened, or the overview: the next empty place starts from its content.
     pub fn empty_settle(&mut self) {
         let active = self.layout().active_workspace();
-        if self.desk.empty.at != active || !self.at_rest() || self.desk.shell.view == View::Overview {
-            self.desk.empty.at = active;
-            self.desk.empty.raise = Reveal::at(0.0);
+        if self.desk().empty.at != active || !self.at_rest() || self.desk().shell.view == View::Overview {
+            self.desk_mut().empty.at = active;
+            self.desk_mut().empty.raise = Reveal::at(0.0);
         }
     }
 
     pub fn empty_tick(&mut self, now: Instant) {
-        self.desk.empty.raise.settled(now, crate::motion::SETTLED);
+        self.desk_mut().empty.raise.settled(now, crate::motion::SETTLED);
     }
 
     pub fn empty_animating(&self) -> bool {
-        self.desk.empty.raise.is_moving()
+        self.desk().empty.raise.is_moving()
     }
 
     /// A finger on the content, or pulling home back down from the top of its grid, moves home
@@ -157,19 +157,19 @@ impl Subline {
         if !self.empty_applies() {
             return None;
         }
-        let up = self.desk.empty.raise.is_open();
+        let up = self.desk().empty.raise.is_open();
         if up && !(down && self.home_at_top()) {
             return None;
         }
-        let base = self.desk.empty.raise.value(Instant::now());
-        self.desk.empty.raise.hold(base);
+        let base = self.desk().empty.raise.value(Instant::now());
+        self.desk_mut().empty.raise.hold(base);
         Some(base)
     }
 
     /// `dy`: how far the finger has gone down since it started, in logical px.
     pub fn empty_drag(&mut self, base: f64, dy: f64) {
         let Some(view) = self.viewport() else { return };
-        self.desk.empty.raise.pull_within(base - dy / view.size.h as f64, crate::theme::GIVE);
+        self.desk_mut().empty.raise.pull_within(base - dy / view.size.h as f64, crate::theme::GIVE);
         self.request_redraw();
     }
 
@@ -180,7 +180,7 @@ impl Subline {
         let (decel, fraction) = (config.projection_decel_s, config.commit_fraction);
         let v = -velocity / view.size.h as f64;
         let now = Instant::now();
-        let raise = &self.desk.empty.raise;
+        let raise = &self.desk().empty.raise;
         let up = raise.opens(now, v, decel, if raise.target() == 0.0 { fraction } else { 1.0 - fraction });
         let inside = (0.0..=1.0).contains(&raise.value(now));
         self.empty_raise(up, if inside { v } else { 0.0 });
@@ -189,7 +189,7 @@ impl Subline {
     /// The bottom edge pulled `progress` of the screen's height up over the content.
     pub fn empty_edge_drag(&mut self, progress: f64) {
         if self.empty_shown() {
-            self.desk.empty.raise.hold(progress.clamp(0.0, 1.0));
+            self.desk_mut().empty.raise.hold(progress.clamp(0.0, 1.0));
         }
     }
 
@@ -232,12 +232,12 @@ impl Subline {
         R::TextureId: Clone + Send + 'static,
     {
         if self.empty_content() != Content::Cover {
-            self.desk.empty.covers.clear();
+            self.desk_mut().empty.covers.clear();
             return Vec::new();
         }
         let Some(view) = self.viewport() else { return Vec::new() };
         let now = self.frame;
-        let raise = self.desk.empty.raise.value(now);
+        let raise = self.desk().empty.raise.value(now);
         let slots: Vec<(HomeSlot, f64)> = self
             .home_slots(now)
             .into_iter()
@@ -250,23 +250,23 @@ impl Subline {
         let mut elements = Vec::new();
         for (n, (slot, raise)) in slots.into_iter().enumerate() {
             let Some(key) = self.cover_key(slot.index, scale) else { continue };
-            let found = self.desk.empty.covers.iter().position(|(i, _)| *i == slot.index);
+            let found = self.desk().empty.covers.iter().position(|(i, _)| *i == slot.index);
             let mut entry = match found {
-                Some(at) => self.desk.empty.covers.remove(at),
+                Some(at) => self.desk_mut().empty.covers.remove(at),
                 None => (slot.index, Textures::default()),
             };
             if !R::kept(&mut entry.1).as_ref().is_some_and(|b| b.shows(&key, &context)) {
                 let content = self.cover_content(renderer, scale, &key);
                 if bake_into(renderer, R::kept(&mut entry.1), key, size, scale, &content) {
-                    self.desk.empty.bakes += 1;
+                    self.desk_mut().empty.bakes += 1;
                 }
             }
             if let Some(baked) = R::kept(&mut entry.1).as_mut() {
                 let lift = (raise * view.size.h as f64).round() as i32;
                 elements.push(baked.element(n, view.loc + Point::from((slot.dx, slot.dy - lift)), view.size, scale, slot.alpha));
             }
-            self.desk.empty.covers.insert(0, entry);
-            self.desk.empty.covers.truncate(KEPT);
+            self.desk_mut().empty.covers.insert(0, entry);
+            self.desk_mut().empty.covers.truncate(KEPT);
         }
         elements
     }
