@@ -3,19 +3,20 @@ use std::time::{Duration, Instant};
 use smithay::{
     backend::renderer::{ImportAll, ImportMem, Renderer},
     desktop::Window,
-    reexports::calloop::timer::{TimeoutAction, Timer},
     utils::{Logical, Point, Rectangle, Size},
 };
-use subline_gesture::{Axis, TouchEvent, VelocityTracker, projected, rubber_band};
+use subline_gesture::{Axis, TouchEvent, VelocityTracker, projected};
 use subline_ipc::View;
 
 use crate::theme::{FONT_BODY, FONT_LABEL, HOLE, LONG_PRESS, RADIUS_SMALL, WHITE};
 use crate::{
-    motion::{Motion, Slide},
+    home::HomePan,
     ipc::ipc_window,
+    motion::{Motion, Scroller, Slide},
     render::ShellElement,
     state::Subline,
     text::Block,
+    touch::{LongPress, TouchTrack, along, other},
 };
 
 const LABEL_H: i32 = 36;
@@ -47,18 +48,14 @@ const WHOLE_MIN_ZOOM: f64 = 0.1;
 
 #[derive(Debug, Clone)]
 pub struct ShellTouch {
-    slot: u32,
-    start: Point<f64, Logical>,
-    last: Point<f64, Logical>,
-    axis: Option<Axis>,
+    track: TouchTrack,
     base: f64,
-    velocity: VelocityTracker,
     /// A grid pans both ways: the other axis' start and speed.
     cross: Option<(f64, VelocityTracker)>,
     target: Target,
-    /// Home being pulled up over an empty cell's content, or back down: where the raise started.
-    raise: Option<f64>,
-    pressed: Instant,
+    home: Option<HomePan>,
+    /// Held on a tile it lifts it, on a workspace's close button it closes its windows.
+    press: Option<LongPress>,
 }
 
 #[derive(Debug, Clone)]
@@ -76,7 +73,7 @@ enum Target {
     /// A grid's button being dragged to another display's row.
     GridDrag(usize),
     Settings,
-    WorkspaceClose { index: usize, windows: Vec<Window>, at: Instant, done: bool },
+    WorkspaceClose { index: usize, windows: Vec<Window>, done: bool },
 }
 
 pub(crate) struct WorkspaceRow {
@@ -99,7 +96,7 @@ pub(crate) struct Chip {
 #[derive(Debug, Default)]
 pub struct Overview {
     /// How far the whole view is panned off the grid's middle, in screen pixels.
-    pan: (Slide, Slide),
+    pan: (Scroller, Scroller),
     /// A close button let go too soon: its row's fill going back.
     hint: Option<(usize, Instant, Slide)>,
 }
@@ -109,43 +106,24 @@ impl Subline {
         match event {
             TouchEvent::Down { slot, x, y } if self.shell_touch.is_none() => {
                 let Some(pos) = self.denormalized(x, y) else { return };
-                let window = self.recognizer.config.velocity_window_us;
                 let target = self.overview_target(pos);
-                let pressed = Instant::now();
-                if let Target::WorkspaceClose { at, .. } = target {
-                    let _ = self.loop_handle.insert_source(Timer::from_duration(LONG_PRESS), move |_, _, state| {
-                        state.workspace_close_held(at);
-                        TimeoutAction::Drop
-                    });
-                }
-                if let Target::Tile(_) = target {
-                    let _ = self.loop_handle.insert_source(Timer::from_duration(LONG_PRESS), move |_, _, state| {
-                        state.overview_tile_held(pressed);
-                        TimeoutAction::Drop
-                    });
-                }
-                self.shell_touch = Some(ShellTouch {
-                    slot,
-                    start: pos,
-                    last: pos,
-                    axis: None,
-                    base: 0.0,
-                    velocity: VelocityTracker::new(window),
-                    cross: None,
-                    target,
-                    raise: None,
-                    pressed,
-                });
+                let press = match target {
+                    Target::WorkspaceClose { .. } => Some(LongPress::arm(&self.loop_handle, LONG_PRESS, (), |state, press, ()| state.workspace_close_held(press))),
+                    Target::Tile(_) => Some(LongPress::arm(&self.loop_handle, LONG_PRESS, (), |state, press, ()| state.overview_tile_held(press))),
+                    _ => None,
+                };
+                let track = TouchTrack::new(slot, pos, self.recognizer.config.velocity_window_us);
+                self.shell_touch = Some(ShellTouch { track, base: 0.0, cross: None, target, home: None, press });
             }
             TouchEvent::Motion { slot, x, y } => {
                 let Some(pos) = self.denormalized(x, y) else { return };
-                let Some(mut touch) = self.shell_touch.take().filter(|t| t.slot == slot) else { return };
-                touch.last = pos;
-                let d = pos - touch.start;
+                let Some(mut touch) = self.shell_touch.take().filter(|t| t.track.slot == slot) else { return };
+                touch.track.last = pos;
+                let d = touch.track.moved();
                 let home = self.desk.shell.view == View::Home;
-                let moved = d.x.hypot(d.y) > self.mm(self.recognizer.config.move_threshold_mm);
+                let threshold = self.mm(self.recognizer.config.move_threshold_mm);
                 if let Target::Grid(grid) = touch.target
-                    && moved
+                    && touch.track.past(threshold)
                     && self.displays.list.len() > 1
                 {
                     touch.target = Target::GridDrag(grid);
@@ -155,16 +133,14 @@ impl Subline {
                     self.shell_touch = Some(touch);
                     return;
                 }
-                if touch.axis.is_none() && moved {
-                    let axis = if d.x.abs() >= d.y.abs() { Axis::Horizontal } else { Axis::Vertical };
-                    touch.axis = Some(axis);
+                if let Some(axis) = touch.track.lock_axis(threshold, Axis::Horizontal) {
                     touch.target = Target::Empty;
                     if home {
-                        (touch.raise, touch.base) = self.home_pan_begin(axis, d.y > 0.0);
+                        touch.home = Some(self.home_pan_begin(axis, d.y > 0.0));
                     } else if self.desk.shell.whole {
                         let now = Instant::now();
-                        touch.base = self.whole_pan_slide(axis).value(now);
-                        let base = self.whole_pan_slide(other(axis)).value(now);
+                        touch.base = self.whole_pan(axis).value(now);
+                        let base = self.whole_pan(other(axis)).value(now);
                         touch.cross = Some((base, VelocityTracker::new(self.recognizer.config.velocity_window_us)));
                     } else {
                         let motion = self.motion_mut(axis);
@@ -178,18 +154,13 @@ impl Subline {
                         }
                     }
                 }
-                if let Some(base) = touch.raise {
-                    touch.velocity.push(t_us, d.y);
-                    self.empty_drag(base, d.y);
+                if let Some(pan) = touch.home {
+                    self.home_pan_move(pan, &mut touch.track, t_us);
                 } else if home {
-                    if touch.axis == Some(Axis::Vertical) {
-                        touch.velocity.push(t_us, d.y);
-                        self.home_drag(touch.base, d.y);
-                    }
-                } else if let Some(axis) = touch.axis
+                } else if let Some(axis) = touch.track.axis
                     && self.desk.shell.whole
                 {
-                    touch.velocity.push(t_us, along(axis, d));
+                    touch.track.velocity.push(t_us, along(axis, d));
                     self.whole_pan_hold(axis, touch.base + along(axis, d));
                     if let Some((base, velocity)) = &mut touch.cross {
                         velocity.push(t_us, along(other(axis), d));
@@ -197,9 +168,9 @@ impl Subline {
                         self.whole_pan_hold(other(axis), base + along(other(axis), d));
                     }
                     self.request_redraw();
-                } else if let Some(axis) = touch.axis {
+                } else if let Some(axis) = touch.track.axis {
                     let moved = along(axis, d) / self.pan_zoom(axis, Instant::now());
-                    touch.velocity.push(t_us, moved);
+                    touch.track.velocity.push(t_us, moved);
                     if let Motion::Drag { offset } = self.motion_mut(axis) {
                         *offset = touch.base + moved;
                     }
@@ -215,38 +186,39 @@ impl Subline {
                 self.shell_touch = Some(touch);
             }
             TouchEvent::Up { slot } => {
-                let Some(touch) = self.shell_touch.take().filter(|t| t.slot == slot) else { return };
-                match (&touch.axis, &touch.target) {
+                let Some(touch) = self.shell_touch.take().filter(|t| t.track.slot == slot) else { return };
+                let velocity = touch.track.velocity.velocity();
+                match (touch.track.axis, &touch.target) {
                     (_, Target::GridDrag(grid)) => {
-                        if let Some((display, _, _)) = self.grid_rows().into_iter().find(|(_, band, _)| band.to_f64().contains(touch.last)) {
+                        if let Some((display, _, _)) = self.grid_rows().into_iter().find(|(_, band, _)| band.to_f64().contains(touch.track.last)) {
                             self.give_grid(*grid, display);
                         }
                         self.request_redraw();
                     }
-                    (None, _) => self.shell_tap(touch.last, touch.target),
-                    _ if touch.raise.is_some() => self.empty_drag_end(touch.velocity.velocity()),
-                    (Some(Axis::Vertical), _) if self.desk.shell.view == View::Home => self.home_drag_end(touch.velocity.velocity()),
+                    (None, _) => self.shell_tap(touch.track.last, touch.target, touch.press),
+                    _ if touch.home.is_some() => self.home_pan_end(touch.home.unwrap(), velocity),
                     (Some(_), _) if self.desk.shell.view == View::Home => {}
                     (Some(axis), _) if self.desk.shell.whole => {
                         if let Some((_, velocity)) = &touch.cross {
-                            self.whole_pan_release(other(*axis), velocity.velocity());
+                            self.whole_pan_release(other(axis), velocity.velocity());
                         }
-                        self.whole_pan_release(*axis, touch.velocity.velocity());
+                        self.whole_pan_release(axis, velocity);
                     }
                     (Some(axis), _) => {
                         let now = Instant::now();
-                        let d = touch.last - touch.start;
+                        let d = touch.track.moved();
                         if let Some((_, velocity)) = &touch.cross {
-                            self.shell_pan_end(other(*axis), along(other(*axis), d) / self.pan_zoom(other(*axis), now), velocity.velocity());
+                            self.shell_pan_end(other(axis), along(other(axis), d) / self.pan_zoom(other(axis), now), velocity.velocity());
                         }
-                        self.shell_pan_end(*axis, along(*axis, d) / self.pan_zoom(*axis, now), touch.velocity.velocity());
+                        self.shell_pan_end(axis, along(axis, d) / self.pan_zoom(axis, now), velocity);
                     }
                 }
             }
-            TouchEvent::Cancel => match self.shell_touch.take() {
-                Some(ShellTouch { raise: Some(_), .. }) => self.empty_drag_end(0.0),
-                _ => {}
-            },
+            TouchEvent::Cancel => {
+                if let Some(ShellTouch { home: Some(pan), .. }) = self.shell_touch.take() {
+                    self.home_pan_end(pan, 0.0);
+                }
+            }
             _ => {}
         }
     }
@@ -263,7 +235,7 @@ impl Subline {
         }
         for row in self.workspace_rows() {
             if !row.windows.is_empty() && row.hit.contains(pos) {
-                return Target::WorkspaceClose { index: row.index, windows: row.windows, at: Instant::now(), done: false };
+                return Target::WorkspaceClose { index: row.index, windows: row.windows, done: false };
             }
             if row.row.to_f64().contains(pos) {
                 return Target::Workspace(row.index);
@@ -284,7 +256,7 @@ impl Subline {
         }
     }
 
-    fn shell_tap(&mut self, pos: Point<f64, Logical>, target: Target) {
+    fn shell_tap(&mut self, pos: Point<f64, Logical>, target: Target, press: Option<LongPress>) {
         match target {
             Target::TileClose(window) => {
                 window.toplevel().unwrap().send_close();
@@ -293,10 +265,10 @@ impl Subline {
             Target::Tile(window) => {
                 self.layout_mut().focus_window(&window);
             }
-            Target::WorkspaceClose { index, at, done, .. } => {
-                if !done {
+            Target::WorkspaceClose { index, done, .. } => {
+                if !done && let Some(press) = press {
                     let now = Instant::now();
-                    let mut fill = Slide::at(hold_fraction(at, now));
+                    let mut fill = Slide::at(press.fraction(now));
                     fill.go(0.0, 0.0, now, self.recognizer.config.spring_omega);
                     self.desk.overview.hint = Some((index, now + HINT_TIME, fill));
                     self.wake_at(now + HINT_TIME);
@@ -363,9 +335,9 @@ impl Subline {
     }
 
     /// A tile held still is lifted to be put elsewhere; the finger is the lifted tile's now.
-    fn overview_tile_held(&mut self, at: Instant) {
-        let Some(ShellTouch { target: Target::Tile(window), axis: None, pressed, slot, last, .. }) = &self.shell_touch else { return };
-        if *pressed != at || self.desk.shell.view != View::Overview {
+    fn overview_tile_held(&mut self, press: LongPress) {
+        let Some(ShellTouch { target: Target::Tile(window), track: TouchTrack { axis: None, slot, last, .. }, press: since, .. }) = &self.shell_touch else { return };
+        if *since != Some(press) || self.desk.shell.view != View::Overview {
             return;
         }
         let (window, slot, last) = (window.clone(), *slot, *last);
@@ -373,12 +345,12 @@ impl Subline {
         self.tiles_lift(slot, window, last);
     }
 
-    fn workspace_close_held(&mut self, at: Instant) {
-        let Some(ShellTouch { target: Target::WorkspaceClose { windows, at: since, done, .. }, axis: None, .. }) = &mut self.shell_touch
+    fn workspace_close_held(&mut self, press: LongPress) {
+        let Some(ShellTouch { target: Target::WorkspaceClose { windows, done, .. }, track: TouchTrack { axis: None, .. }, press: since, .. }) = &mut self.shell_touch
         else {
             return;
         };
-        if *since != at || *done {
+        if *since != Some(press) || *done {
             return;
         }
         *done = true;
@@ -391,16 +363,16 @@ impl Subline {
     }
 
     pub fn overview_tick(&mut self, now: Instant) {
-        self.desk.overview.pan.0.settled(now, crate::motion::SETTLED_PX);
-        self.desk.overview.pan.1.settled(now, crate::motion::SETTLED_PX);
+        self.desk.overview.pan.0.slide.settled(now, crate::motion::SETTLED_PX);
+        self.desk.overview.pan.1.slide.settled(now, crate::motion::SETTLED_PX);
         if self.desk.overview.hint.as_ref().is_some_and(|(_, until, _)| *until <= now) {
             self.desk.overview.hint = None;
         }
     }
 
     pub fn overview_animating(&self) -> bool {
-        self.desk.overview.pan.0.motion.is_moving()
-            || self.desk.overview.pan.1.motion.is_moving()
+        self.desk.overview.pan.0.slide.motion.is_moving()
+            || self.desk.overview.pan.1.slide.motion.is_moving()
             || self.workspace_close_progress().is_some_and(|p| p < 1.0)
             || self.desk.overview.hint.as_ref().is_some_and(|(_, _, fill)| fill.motion.is_moving())
     }
@@ -408,7 +380,7 @@ impl Subline {
     fn workspace_close_progress(&self) -> Option<f64> {
         match &self.shell_touch {
             Some(ShellTouch { target: Target::WorkspaceClose { done: true, .. }, .. }) => Some(1.0),
-            Some(ShellTouch { target: Target::WorkspaceClose { at, .. }, .. }) => Some(hold_fraction(*at, self.frame)),
+            Some(ShellTouch { target: Target::WorkspaceClose { .. }, press: Some(press), .. }) => Some(press.fraction(self.frame)),
             _ => None,
         }
     }
@@ -603,10 +575,10 @@ impl Subline {
     }
 
     pub fn whole_pan_reset(&mut self) {
-        self.desk.overview.pan = (Slide::at(0.0), Slide::at(0.0));
+        self.desk.overview.pan = (Scroller::default(), Scroller::default());
     }
 
-    fn whole_pan_slide(&mut self, axis: Axis) -> &mut Slide {
+    fn whole_pan(&mut self, axis: Axis) -> &mut Scroller {
         match axis {
             Axis::Horizontal => &mut self.desk.overview.pan.0,
             Axis::Vertical => &mut self.desk.overview.pan.1,
@@ -624,20 +596,17 @@ impl Subline {
     /// The fingers move the grid; past its edges it gives like the ribbon's ends.
     fn whole_pan_hold(&mut self, axis: Axis, value: f64) {
         let range = self.whole_pan_range(axis);
-        let over = value - value.clamp(-range, range);
         let give = self.extent(axis) * crate::theme::GIVE;
-        self.whole_pan_slide(axis).hold(value - over + rubber_band(over, give));
+        self.whole_pan(axis).fit(-range, range, give).drag(value);
     }
 
+    /// Unlike a list's, the grid keeps its speed when let go past an edge, as long as it pans.
     fn whole_pan_release(&mut self, axis: Axis, velocity: f64) {
-        let config = &self.recognizer.config;
-        let (decel, omega) = (config.projection_decel_s, config.spring_omega);
         let range = self.whole_pan_range(axis);
-        let now = Instant::now();
-        let slide = self.whole_pan_slide(axis);
-        let target = projected(slide.value(now), velocity, decel).clamp(-range, range);
-        let velocity = if range > 0.0 { velocity } else { 0.0 };
-        slide.go(target, velocity, now, omega);
+        let config = self.recognizer.config.clone();
+        let pan = self.whole_pan(axis);
+        let give = pan.give;
+        pan.fit(-range, range, give).fling(velocity, range > 0.0, Instant::now(), &config);
         self.request_redraw();
     }
 
@@ -756,7 +725,7 @@ impl Subline {
             return elements;
         }
         let dragged = match &self.shell_touch {
-            Some(ShellTouch { target: Target::GridDrag(grid), last, .. }) => Some((*grid, *last)),
+            Some(ShellTouch { target: Target::GridDrag(grid), track, .. }) => Some((*grid, track.last)),
             _ => None,
         };
         let rows = self.grid_rows();
@@ -864,28 +833,10 @@ impl Subline {
     }
 }
 
-fn hold_fraction(at: Instant, now: Instant) -> f64 {
-    (now.saturating_duration_since(at).as_secs_f64() / LONG_PRESS.as_secs_f64()).min(1.0)
-}
-
 fn around(rect: Rectangle<f64, Logical>, side: f64) -> Rectangle<f64, Logical> {
     let size: Size<f64, Logical> = (rect.size.w.max(side), rect.size.h.max(side)).into();
     let center = rect.loc + rect.size.downscale(2.0).to_point();
     Rectangle::new(center - size.downscale(2.0).to_point(), size)
-}
-
-fn other(axis: Axis) -> Axis {
-    match axis {
-        Axis::Horizontal => Axis::Vertical,
-        Axis::Vertical => Axis::Horizontal,
-    }
-}
-
-fn along(axis: Axis, d: Point<f64, Logical>) -> f64 {
-    match axis {
-        Axis::Horizontal => d.x,
-        Axis::Vertical => d.y,
-    }
 }
 
 /// An estimate that holds still: wide for Hangul, narrower for Latin.

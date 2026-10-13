@@ -137,7 +137,7 @@ impl Subline {
             for output in outputs {
                 match output {
                     Output::Forward(event) if self.osk_claims(event) => self.osk_touch(event),
-                    Output::Forward(event) => self.greeter_touch(event),
+                    Output::Forward(event) => self.greeter_touch(t_us, event),
                     _ => {}
                 }
             }
@@ -495,6 +495,7 @@ impl Subline {
         self.osk.tick(now);
 
         self.home.tick(now);
+        self.greeter_tick(now);
         self.launch_tick(now);
         self.pages_tick(now);
         if moving || osk {

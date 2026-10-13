@@ -16,7 +16,6 @@ use smithay::{
         },
     },
     desktop::{Window, WindowSurfaceType},
-    reexports::calloop::timer::{TimeoutAction, Timer},
     utils::{Logical, Point, Rectangle, Size},
 };
 use smithay::backend::renderer::element::AsRenderElements;
@@ -30,6 +29,7 @@ use crate::{
     render::ShellElement,
     ribbon::Landing,
     state::Subline,
+    touch::LongPress,
 };
 
 /// A line's place for the finger, whatever is drawn.
@@ -83,7 +83,7 @@ struct SeamDrag {
     cell: usize,
     seam: Seam,
     base: f64,
-    at: Instant,
+    press: LongPress,
     moved: bool,
     clamped: bool,
     velocity: VelocityTracker,
@@ -175,15 +175,11 @@ impl Subline {
                 let Some(pos) = self.denormalized(x, y) else { return false };
                 let Some((cell, seam)) = self.seam_at(pos) else { return false };
                 let Some(base) = self.layout_mut().seam_ratio(cell, seam.split) else { return false };
-                let at = Instant::now();
                 self.desk.tiles.snap = None;
                 let velocity = VelocityTracker::new(self.recognizer.config.velocity_window_us);
-                let drag = SeamDrag { cell, seam, base, at, moved: false, clamped: false, velocity };
+                let press = LongPress::arm(&self.loop_handle, LONG_PRESS, (), |state, press, ()| state.seam_held(press));
+                let drag = SeamDrag { cell, seam, base, press, moved: false, clamped: false, velocity };
                 self.desk.tiles.touch = Some(TileTouch { slot, start: pos, last: pos, kind: Held::Seam(drag) });
-                let _ = self.loop_handle.insert_source(Timer::from_duration(LONG_PRESS), move |_, _, state| {
-                    state.seam_held(at);
-                    TimeoutAction::Drop
-                });
                 self.request_redraw();
                 true
             }
@@ -286,9 +282,9 @@ impl Subline {
         }
     }
 
-    fn seam_held(&mut self, at: Instant) {
+    fn seam_held(&mut self, press: LongPress) {
         let Some(TileTouch { slot, start, kind: Held::Seam(drag), .. }) = &self.desk.tiles.touch else { return };
-        if drag.at != at || drag.moved {
+        if drag.press != press || drag.moved {
             return;
         }
         let (slot, start) = (*slot, *start);

@@ -55,6 +55,7 @@ mod theme;
 mod terminal;
 mod tiles;
 mod time;
+mod touch;
 mod transform;
 mod turn;
 mod state;

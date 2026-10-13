@@ -1,9 +1,6 @@
 use std::time::Instant;
 
-use smithay::{
-    reexports::calloop::timer::{TimeoutAction, Timer},
-    utils::{Logical, Point},
-};
+use smithay::utils::{Logical, Point};
 use subline_config::Value;
 
 use crate::theme::LONG_PRESS;
@@ -11,6 +8,7 @@ use crate::{
     panel::PanelKind,
     providers::{MediaCommand, SystemCommand},
     state::Subline,
+    touch::LongPress,
 };
 use super::*;
 
@@ -36,12 +34,8 @@ impl Subline {
                 }
             }
             Some(hit @ (Hit::Logout | Hit::Reboot | Hit::PowerOff)) => {
-                let at = Instant::now();
-                self.desk.shell.panel.cc.hold = Some((hit, at));
-                let _ = self.loop_handle.insert_source(Timer::from_duration(LONG_PRESS), move |_, _, state| {
-                    state.on_each_display(|state| state.cc_held(at));
-                    TimeoutAction::Drop
-                });
+                let press = LongPress::arm(&self.loop_handle, LONG_PRESS, (), |state, press, ()| state.on_each_display(|state| state.cc_held(press)));
+                self.desk.shell.panel.cc.hold = Some((hit, press));
             }
             _ => {}
         }
@@ -94,7 +88,7 @@ impl Subline {
             }),
             Hit::Slider(_) => {}
             Hit::Expand => {
-                let open = if self.desk.shell.panel.cc.expand.target > 0.5 { 0.0 } else { 1.0 };
+                let open = self.desk.shell.panel.cc.expand.target() <= 0.5;
                 self.desk.shell.panel.cc.expand.go(open, 0.0, now, omega);
             }
             Hit::Follow => {

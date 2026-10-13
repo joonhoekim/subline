@@ -316,6 +316,7 @@ impl Subline {
             || self.osk.is_moving()
 
             || self.home.is_moving()
+            || self.greeter_animating()
             || self.launch_animating()
             || self.pages_animating()
             || self.osd_animating()

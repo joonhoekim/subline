@@ -47,7 +47,7 @@ impl Subline {
             return;
         }
         if action == Action::Home && self.empty_applies() {
-            let up = self.desk.empty.raise.target == 0.0;
+            let up = self.desk.empty.raise.target() == 0.0;
             self.empty_raise(up, 0.0);
             return;
         }
@@ -93,7 +93,7 @@ impl Subline {
     /// Home called from elsewhere onto an empty place comes as home, not as the place's content.
     pub fn empty_raise_at_once(&mut self) {
         if self.empty_applies() {
-            self.desk.empty.raise = crate::motion::Slide::at(1.0);
+            self.desk.empty.raise = crate::motion::Reveal::at(1.0);
         }
     }
 
@@ -151,7 +151,7 @@ impl Subline {
     }
 
     pub fn edge_outcome(&mut self, outcome: EdgeOutcome) {
-        let pulled = matches!(self.desk.empty.raise.motion, crate::motion::Motion::Drag { .. });
+        let pulled = self.desk.empty.raise.is_held();
         if outcome != EdgeOutcome::Home && pulled && self.empty_shown() {
             self.empty_raise(false, 0.0);
         }

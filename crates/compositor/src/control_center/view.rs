@@ -3,7 +3,7 @@ use smithay::{
     utils::{Logical, Point, Rectangle, Size},
 };
 
-use crate::theme::{ACCENT, FIELD_BG, FONT, FONT_SMALL, LONG_PRESS, MUTED, RAISED, TRACK, WHITE};
+use crate::theme::{ACCENT, FIELD_BG, FONT, FONT_SMALL, MUTED, RAISED, TRACK, WHITE};
 use crate::{render::ShellElement, state::Subline, text::Block};
 use super::*;
 
@@ -125,7 +125,7 @@ impl Subline {
         let mut icons: Vec<(&'static str, Rectangle<i32, Logical>)> = Vec::new();
         let mut shapes: Vec<(Rectangle<i32, Logical>, i32, [u8; 4])> = Vec::new();
         let mut fills: Vec<(Rectangle<i32, Logical>, [u8; 4], f64)> = Vec::new();
-        let hold = self.desk.shell.panel.cc.hold.map(|(hit, at)| (hit, (self.frame.saturating_duration_since(at).as_secs_f64() / LONG_PRESS.as_secs_f64()).min(1.0)));
+        let hold = self.desk.shell.panel.cc.hold.map(|(hit, press)| (hit, press.fraction(self.frame)));
         texts.push((self.cc_battery_text(), FONT, layout.header, WHITE, true));
         let toggles = self.cc_toggles();
         let media = self.providers.active_player().cloned();

@@ -10,7 +10,7 @@ use std::{
 use smithay::reexports::calloop::{LoopHandle, channel};
 use zbus::zvariant::OwnedValue;
 
-use crate::{motion::Slide, panel::PageId, state::Subline};
+use crate::{motion::{Reveal, Slide}, panel::PageId, state::Subline};
 use super::*;
 
 pub(super) const PATH: &str = "/org/freedesktop/Notifications";
@@ -132,10 +132,10 @@ impl Subline {
                 if show {
                     let reveal = match self.notes.banner.take() {
                         Some(b) => b.reveal,
-                        None => Slide::at(0.0),
+                        None => Reveal::at(0.0),
                     };
                     let mut banner = Banner { id, reveal, until: (!critical).then(|| now + BANNER_TIME) };
-                    banner.reveal.go(1.0, 0.0, now, self.recognizer.config.spring_omega);
+                    banner.reveal.go(true, 0.0, now, self.recognizer.config.spring_omega);
                     if let Some(until) = banner.until {
                         self.wake_at(until);
                     }

@@ -22,7 +22,7 @@ use subline_hangul::Automaton;
 use subline_osk_layout::{Action, Board, Form, Key, Latch, Layer, alternates, code, hints, hit, layout, us_char, us_key};
 
 use crate::theme::{FAINT_COOL, FONT_SMALL, OSK_LONG_PRESS, RAISED, WHITE};
-use crate::{motion::Motion, render::ShellElement, state::Subline};
+use crate::{motion::Slide, render::ShellElement, state::Subline};
 
 fn layer_of(action: Action) -> Layer {
     if action == Action::Function { Layer::Function } else { Layer::Symbols }
@@ -102,8 +102,8 @@ pub struct Osk {
     dismissed: bool,
     /// Slides in and out sideways, having been called from the right edge.
     from_side: bool,
-    target: f64,
-    motion: Motion,
+    /// 0 hidden, 1 fully up.
+    slide: Slide,
     touches: Vec<Touch>,
     fades: Vec<Fade>,
     solids: Vec<SolidColorBuffer>,
@@ -117,8 +117,7 @@ impl Default for Osk {
             manual: false,
             dismissed: false,
             from_side: false,
-            target: 0.0,
-            motion: Motion::Still,
+            slide: Slide::at(0.0),
             touches: Vec::new(),
             fades: Vec::new(),
             solids: Vec::new(),
@@ -129,20 +128,20 @@ impl Default for Osk {
 impl Osk {
     /// 0 hidden, 1 fully up.
     pub fn reveal(&self, now: Instant) -> f64 {
-        (self.target + self.motion.value(now)).clamp(0.0, 1.0)
+        self.slide.value(now).clamp(0.0, 1.0)
     }
 
     pub fn is_moving(&self) -> bool {
-        self.motion.is_moving() || !self.fades.is_empty()
+        self.slide.motion.is_moving() || !self.fades.is_empty()
     }
 
     pub fn tick(&mut self, now: Instant) -> bool {
         self.fades.retain(|f| now.saturating_duration_since(f.at) < PRESS_FADE.max(PREVIEW_FADE));
-        self.motion.tick(now, crate::motion::SETTLED) || !self.fades.is_empty()
+        !self.slide.settled(now, crate::motion::SETTLED) || !self.fades.is_empty()
     }
 
     pub fn is_up(&self) -> bool {
-        self.target > 0.5
+        self.slide.target > 0.5
     }
 
     fn touch(&mut self, slot: u32) -> &mut Touch {
@@ -207,18 +206,13 @@ impl Subline {
         if wanted && let Some(i) = screen {
             let output = self.displays.list[i].output.clone();
             if self.displays.osk.as_ref() != Some(&output) && self.osk.is_up() {
-                self.osk.motion = crate::motion::Motion::Still;
-                self.osk.target = 0.0;
+                self.osk.slide = Slide::at(0.0);
             }
             self.displays.osk = Some(output);
         }
         let target = if wanted { 1.0 } else { 0.0 };
-        if target != self.osk.target {
-            let now = Instant::now();
-            let omega = self.recognizer.config.spring_omega;
-            let delta = self.osk.target - target;
-            self.osk.motion.shift(delta, now, omega);
-            self.osk.target = target;
+        if target != self.osk.slide.target {
+            self.osk.slide.aim(target, Instant::now(), self.recognizer.config.spring_omega);
             if !wanted {
                 self.osk_release_held();
             }
@@ -418,10 +412,7 @@ impl Subline {
         if let Some(Action::Char(_)) = action
             && self.settings.flag("keyboard.long_press")
         {
-            let _ = self.loop_handle.insert_source(Timer::from_duration(OSK_LONG_PRESS), move |_, _, state| {
-                state.osk_long_press(slot, since);
-                TimeoutAction::Drop
-            });
+            crate::touch::LongPress::arm(&self.loop_handle, OSK_LONG_PRESS, (slot, since), |state, _, (slot, since)| state.osk_long_press(slot, since));
         }
         self.osk.board.hold_used = true;
         let code = match action {
