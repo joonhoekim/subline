@@ -297,7 +297,7 @@ tools/bench.sh --dumps DIR          # 번마다의 perf 덤프를 DIR/<시나리
 | | CPU 시간 | 781 ms | 99 ms |
 | | RSS | 140 MB | 127 MB |
 
-osk-window의 build p99는 1.9 → 3.9 ms로 늘었다: 층이 바뀌는 프레임의 굽기다.
+osk-window의 build p99는 1.9 → 3.9 ms로 늘었다: 층이 바뀌는 프레임의 굽기다. 기기가 조용해지지 않아 기준선은 부하 아래 잰 한 바퀴(5번)로 고쳤다: home은 그 바퀴의 중앙값이 더 낮은 지표만 바꾸고(GPU p90 4.3 ms, 프레임 수는 그대로), osk-home·osk-window는 새로 넣었다. 그래서 두 새 시나리오의 GPU p90(약 6 ms)은 조용한 기기에서는 넉넉하다. 조용할 때 `--update --only osk-home,osk-window`로 다시 잰다.
 
 ### 이 층에서 알 수 없는 것
 
