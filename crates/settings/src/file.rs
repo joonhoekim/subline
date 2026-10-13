@@ -29,7 +29,9 @@ pub struct File {
     updating: Cell<bool>,
     listeners: RefCell<Vec<Listener>>,
     errors: RefCell<Option<Rc<dyn Fn(&str)>>>,
-    monitor: RefCell<Option<gio::FileMonitor>>,
+    monitors: RefCell<Vec<gio::FileMonitor>>,
+    /// What the file is a symlink to, when it is one.
+    target: RefCell<Option<PathBuf>>,
 }
 
 pub type Shared = Rc<File>;
@@ -57,7 +59,8 @@ impl File {
             updating: Cell::new(false),
             listeners: RefCell::default(),
             errors: RefCell::default(),
-            monitor: RefCell::default(),
+            monitors: RefCell::default(),
+            target: RefCell::default(),
         });
         file.watch();
         file
@@ -184,14 +187,23 @@ impl File {
         }
     }
 
+    /// Watches the file's directory, and when the file is a symlink its target's as well, for an
+    /// edit of the target made there. A link pointed elsewhere is watched anew.
     fn watch(self: &Rc<Self>) {
-        let (Some(dir), Some(name)) = (self.path.parent(), self.path.file_name()) else { return };
+        let target = std::fs::canonicalize(&self.path).ok().filter(|t| *t != self.path);
+        let monitors = std::iter::once(&self.path).chain(&target).filter_map(|path| self.monitor(path)).collect();
+        self.monitors.replace(monitors);
+        self.target.replace(target);
+    }
+
+    fn monitor(self: &Rc<Self>, path: &Path) -> Option<gio::FileMonitor> {
+        let (dir, name) = (path.parent()?, path.file_name()?);
         let _ = std::fs::create_dir_all(dir);
         let monitor = match gio::File::for_path(dir).monitor_directory(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE) {
             Ok(m) => m,
             Err(err) => {
                 eprintln!("subline-settings: cannot watch {}: {err}", dir.display());
-                return;
+                return None;
             }
         };
         let name = name.to_owned();
@@ -209,12 +221,15 @@ impl File {
             let id = glib::timeout_add_local_once(READ_AFTER, move || {
                 if let Some(me) = weak.upgrade() {
                     me.read.replace(None);
+                    if std::fs::canonicalize(&me.path).ok().filter(|t| *t != me.path) != *me.target.borrow() {
+                        me.watch();
+                    }
                     me.reload();
                 }
             });
             me.read.replace(Some(id));
         });
-        self.monitor.replace(Some(monitor));
+        Some(monitor)
     }
 
     fn reload(&self) {
@@ -234,8 +249,12 @@ impl File {
 mod tests {
     use super::*;
 
+    /// The tests share the default main context, which one thread holds at a time.
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn edits_are_replayed_on_the_file_as_it_is() {
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let context = glib::MainContext::default();
         let _owner = context.acquire().unwrap();
         let dir = std::env::temp_dir().join(format!("subline-settings-test-{}", std::process::id()));
@@ -275,6 +294,29 @@ mod tests {
         file.set("haptics.keys", Some(Value::Bool(false)));
         assert_eq!(errors.get(), 1, "a broken file is not edited");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "[gesture\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_edit_of_a_symlinks_target_is_read() {
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let context = glib::MainContext::default();
+        let _owner = context.acquire().unwrap();
+        let dir = std::env::temp_dir().join(format!("subline-settings-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (target, link) = (dir.join("dotfiles/config.toml"), dir.join("config/config.toml"));
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::fs::write(&target, "version = 1\n").unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let file = File::open(link);
+        std::fs::write(&target, "version = 1\n[gesture]\nhome_mm = 60\n").unwrap();
+        let until = std::time::Instant::now() + Duration::from_secs(5);
+        while file.settings().number("gesture.home_mm") != 60.0 && std::time::Instant::now() < until {
+            context.iteration(false);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(file.settings().number("gesture.home_mm"), 60.0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
