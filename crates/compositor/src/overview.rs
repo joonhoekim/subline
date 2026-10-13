@@ -1,4 +1,7 @@
-use std::time::{Duration, Instant};
+use std::{
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use smithay::{
     backend::renderer::{ImportAll, ImportMem, Renderer},
@@ -15,6 +18,7 @@ use crate::{
     motion::{Motion, Scroller, Slide},
     render::ShellElement,
     state::Subline,
+    surfaces::Memo,
     text::Block,
     touch::{LongPress, TouchTrack, along, other},
 };
@@ -87,6 +91,7 @@ pub(crate) struct WorkspaceRow {
 }
 
 /// A grid's button; `new` is the one that makes grid `grid`.
+#[derive(Clone)]
 pub(crate) struct Chip {
     pub grid: usize,
     pub new: bool,
@@ -99,7 +104,12 @@ pub struct Overview {
     pan: (Scroller, Scroller),
     /// A close button let go too soon: its row's fill going back.
     hint: Option<(usize, Instant, Slide)>,
+    rows: Memo<(), Rc<Vec<WorkspaceRow>>>,
+    grids: Memo<(), Rc<Vec<GridRow>>>,
 }
+
+/// A display's row of grid buttons: the display, the row, its buttons.
+pub(crate) type GridRow = (usize, Rectangle<i32, Logical>, Vec<Chip>);
 
 impl Subline {
     pub fn shell_touch(&mut self, t_us: u64, event: TouchEvent) {
@@ -190,7 +200,7 @@ impl Subline {
                 let velocity = touch.track.velocity.velocity();
                 match (touch.track.axis, &touch.target) {
                     (_, Target::GridDrag(grid)) => {
-                        if let Some((display, _, _)) = self.grid_rows().into_iter().find(|(_, band, _)| band.to_f64().contains(touch.track.last)) {
+                        if let Some(&(display, _, _)) = self.grid_rows().iter().find(|(_, band, _)| band.to_f64().contains(touch.track.last)) {
                             self.give_grid(*grid, display);
                         }
                         self.request_redraw();
@@ -233,9 +243,9 @@ impl Subline {
         if let Some(chip) = self.grid_chips().into_iter().find(|c| c.rect.to_f64().contains(pos)) {
             return if chip.new { Target::NewGrid } else { Target::Grid(chip.grid) };
         }
-        for row in self.workspace_rows() {
+        for row in self.workspace_rows().iter() {
             if !row.windows.is_empty() && row.hit.contains(pos) {
-                return Target::WorkspaceClose { index: row.index, windows: row.windows, done: false };
+                return Target::WorkspaceClose { index: row.index, windows: row.windows.clone(), done: false };
             }
             if row.row.to_f64().contains(pos) {
                 return Target::Workspace(row.index);
@@ -388,7 +398,15 @@ impl Subline {
     /// The current row is where a swipe would land while one is held. A grid's cells are listed
     /// row by row, a gap between the grid's rows; a list too long for the screen goes on in
     /// another column beside it.
-    pub(crate) fn workspace_rows(&self) -> Vec<WorkspaceRow> {
+    pub(crate) fn workspace_rows(&self) -> Rc<Vec<WorkspaceRow>> {
+        let stamp = self.layout_stamp();
+        if let Some(rows) = self.desk.overview.rows.get(stamp, &()) {
+            return rows;
+        }
+        self.desk.overview.rows.put(stamp, (), Rc::new(self.workspace_rows_now()))
+    }
+
+    fn workspace_rows_now(&self) -> Vec<WorkspaceRow> {
         let Some(view) = self.viewport().filter(|_| self.settings.flag("overview.list")) else { return Vec::new() };
         let area = self.insets().shrink(view);
         let workspaces = self.layout().workspaces();
@@ -438,7 +456,15 @@ impl Subline {
     /// a tile let go on a button goes into that grid, and a button dragged onto another
     /// display's row gives the grid to that display. With several displays each row starts
     /// with the display's name.
-    pub(crate) fn grid_rows(&self) -> Vec<(usize, Rectangle<i32, Logical>, Vec<Chip>)> {
+    pub(crate) fn grid_rows(&self) -> Rc<Vec<GridRow>> {
+        let stamp = self.layout_stamp();
+        if let Some(rows) = self.desk.overview.grids.get(stamp, &()) {
+            return rows;
+        }
+        self.desk.overview.grids.put(stamp, (), Rc::new(self.grid_rows_now()))
+    }
+
+    fn grid_rows_now(&self) -> Vec<GridRow> {
         let (Some(view), Some(here)) = (self.viewport().filter(|_| self.desk.shell.view == View::Overview), self.current_index()) else { return Vec::new() };
         let count = self.displays.list.len() as i32;
         let bottom = view.loc.y + view.size.h;
@@ -469,14 +495,14 @@ impl Subline {
     }
 
     pub(crate) fn grid_chips(&self) -> Vec<Chip> {
-        self.grid_rows().into_iter().flat_map(|(_, _, chips)| chips).collect()
+        self.grid_rows().iter().flat_map(|(_, _, chips)| chips.iter().cloned()).collect()
     }
 
     fn settings_row(&self) -> Option<Rectangle<i32, Logical>> {
         if self.desk.shell.view != View::Overview {
             return None;
         }
-        let last = self.workspace_rows().pop()?.row;
+        let last = self.workspace_rows().last()?.row;
         Some(Rectangle::new((last.loc.x, last.loc.y + WS_ROW_H + 3 * WS_ROW_GAP).into(), last.size))
     }
 
@@ -487,7 +513,7 @@ impl Subline {
 
     pub(crate) fn tile_rect(&self, window: &Window) -> Option<Rectangle<f64, Logical>> {
         let geometry = self.space.element_geometry(window)?.to_f64();
-        Some(self.zoomed(geometry, self.cell_center(window, geometry), Instant::now()))
+        Some(self.zoomed(geometry, self.cell_center(window, geometry), self.frame))
     }
 
     /// `rect` of the laid-out space as the camera shows it, moved apart with the cell whose
@@ -641,7 +667,7 @@ impl Subline {
 
     /// The grid's empty cells as the overview shows them.
     pub(crate) fn empty_cells(&self) -> Vec<(usize, Rectangle<f64, Logical>)> {
-        let now = Instant::now();
+        let now = self.frame;
         let workspaces = self.layout().workspaces();
         self.desk.grid_cells
             .iter()
@@ -698,7 +724,7 @@ impl Subline {
             _ => None,
         };
         let hint = self.desk.overview.hint.as_ref().map(|(i, _, fill)| (*i, fill.value(self.frame)));
-        for row in self.workspace_rows() {
+        for row in self.workspace_rows().iter() {
             let held = progress.filter(|_| held_index == Some(row.index));
             let hinted = hint.filter(|(i, _)| *i == row.index).map(|(_, fill)| fill);
             let room = row.row.size.w - (WS_PAD + WS_CLOSE_D + WS_TEXT_GAP) - WS_PAD;
@@ -749,7 +775,7 @@ impl Subline {
             elements.extend(shape.shell(renderer, chip.loc, scale, alpha));
         }
         if self.displays.list.len() > 1 {
-            for (display, band, _) in &rows {
+            for (display, band, _) in rows.iter() {
                 let name = self.paint.fit(&self.displays.list[*display].output.name(), FONT_LABEL, DISPLAY_W - 2 * WS_PAD);
                 let label = self.paint.label(&name, FONT_LABEL, WHITE, scale);
                 let at = band.loc + Point::from(((DISPLAY_W - label.size.w) / 2, (WS_ROW_H - label.size.h) / 2));

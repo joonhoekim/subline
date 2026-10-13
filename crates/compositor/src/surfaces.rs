@@ -2,7 +2,7 @@
 //! go to it, and the order it moves by itself. Each place is a `SurfaceId`; what a place does is
 //! a `match` here, its work in the surface's own module.
 
-use std::time::Instant;
+use std::{cell::RefCell, time::Instant};
 
 use subline_gesture::TouchEvent;
 use subline_ipc::View;
@@ -262,6 +262,42 @@ impl Subline {
     }
 }
 
+/// When a layout was worked out: the frame, and the count of redraw requests and layout changes.
+pub type Stamp = (Instant, u64);
+
+/// A surface's layout kept for one frame, for what draws, ticks and hit-tests it in that frame,
+/// until something asks for a redraw or says the layout changed. `K` is what else it was worked
+/// out for.
+pub struct Memo<K, T> {
+    slot: RefCell<Option<(Stamp, K, T)>>,
+}
+
+impl<K, T> Default for Memo<K, T> {
+    fn default() -> Self {
+        Self { slot: RefCell::new(None) }
+    }
+}
+
+impl<K, T> std::fmt::Debug for Memo<K, T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Memo")
+    }
+}
+
+impl<K: PartialEq, T: Clone> Memo<K, T> {
+    pub fn get(&self, stamp: Stamp, key: &K) -> Option<T> {
+        match &*self.slot.borrow() {
+            Some((s, k, value)) if *s == stamp && k == key => Some(value.clone()),
+            _ => None,
+        }
+    }
+
+    pub fn put(&self, stamp: Stamp, key: K, value: T) -> T {
+        *self.slot.borrow_mut() = Some((stamp, key, value.clone()));
+        value
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -283,6 +319,18 @@ mod tests {
         assert_eq!(ticks(), [Osk, Home, Modal, Launch, Panel]);
         let drawn_in_modal: Vec<SurfaceId> = stack.into_iter().filter(|id| id.takes_part(true)).collect();
         assert_eq!(drawn_in_modal, [Osk, Modal]);
+    }
+
+    #[test]
+    fn a_memo_holds_for_its_frame_and_key() {
+        let memo: Memo<i32, u8> = Memo::default();
+        let now = Instant::now();
+        assert_eq!(memo.get((now, 0), &1), None);
+        memo.put((now, 0), 1, 7);
+        assert_eq!(memo.get((now, 0), &1), Some(7));
+        assert_eq!(memo.get((now, 1), &1), None, "a redraw asked for since");
+        assert_eq!(memo.get((now, 0), &2), None, "for something else");
+        assert_eq!(memo.get((now + std::time::Duration::from_millis(16), 0), &1), None, "the next frame");
     }
 
     #[test]

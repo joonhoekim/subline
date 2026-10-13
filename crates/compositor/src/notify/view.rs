@@ -1,4 +1,4 @@
-use std::time::Instant;
+use std::{rc::Rc, time::Instant};
 
 use smithay::{
     backend::renderer::{ImportAll, ImportMem, Renderer},
@@ -210,7 +210,16 @@ impl Subline {
     }
 
     /// Past `max_h` the panel stops growing and the list scrolls instead.
-    pub(super) fn notes_panel_layout(&mut self, loc: Point<i32, Logical>, max_h: i32, scroll: f64) -> PanelLayout {
+    pub(super) fn notes_panel_layout(&mut self, loc: Point<i32, Logical>, max_h: i32, scroll: f64) -> Rc<PanelLayout> {
+        let (stamp, key) = (self.layout_stamp(), (loc, max_h, scroll.to_bits()));
+        if let Some(layout) = self.desk.shell.panel.notes.layout.get(stamp, &key) {
+            return layout;
+        }
+        let layout = Rc::new(self.notes_panel_layout_now(loc, max_h, scroll));
+        self.desk.shell.panel.notes.layout.put(stamp, key, layout)
+    }
+
+    fn notes_panel_layout_now(&mut self, loc: Point<i32, Logical>, max_h: i32, scroll: f64) -> PanelLayout {
         let width = self.note_w();
         let panel_w = width + 2 * LIST_PAD;
         if self.notes.list.is_empty() {
@@ -260,7 +269,7 @@ impl Subline {
         PanelLayout { size: (panel_w, h).into(), scroll_max: (full - h) as f64, list, cards, folds }
     }
 
-    pub(super) fn notes_panel_now(&mut self, now: Instant) -> Option<(Rectangle<i32, Logical>, PanelLayout)> {
+    pub(super) fn notes_panel_now(&mut self, now: Instant) -> Option<(Rectangle<i32, Logical>, Rc<PanelLayout>)> {
         let panel = self.page_rect(crate::panel::PageId::Notifications)?;
         let scroll = self.desk.shell.panel.notes.scroll.value(now);
         Some((panel, self.notes_panel_layout(panel.loc, panel.size.h, scroll)))
@@ -304,7 +313,7 @@ impl Subline {
             }
         };
         let within = |rect: Rectangle<i32, Logical>| rect.loc.y + rect.size.h > list.loc.y && rect.loc.y < list.loc.y + list.size.h;
-        for (_, index, rect, open) in layout.folds {
+        for &(_, index, rect, open) in &layout.folds {
             if !within(rect) {
                 continue;
             }
@@ -320,7 +329,7 @@ impl Subline {
             }
             shown(&mut elements, rect, parts);
         }
-        for card in layout.cards {
+        for card in &layout.cards {
             let (index, at, size) = (card.index, card.at, card.layout.size);
             let extent = Rectangle::new(at, (size.w, size.h + card.stack.as_ref().filter(|s| s.open < 1.0).map_or(0, |s| PEEK * s.peeks())).into());
             if !within(extent) || card.alpha <= 0.01 {

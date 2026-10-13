@@ -1,10 +1,13 @@
 use std::{
     collections::HashMap,
+    rc::Rc,
     sync::atomic::{AtomicU32, Ordering},
     time::{Duration, Instant},
 };
 
-use crate::{ipc::ipc_window, motion::{Reveal, Scroller, Slide}, panel::{PageId, PanelKind}, state::Subline};
+use smithay::utils::{Logical, Point};
+
+use crate::{ipc::ipc_window, motion::{Reveal, Scroller, Slide}, panel::{PageId, PanelKind}, state::Subline, surfaces::Memo};
 use super::*;
 
 pub(super) const REVEAL_SETTLED: f64 = 0.002;
@@ -62,6 +65,7 @@ pub struct NotesView {
     pub(super) groups: HashMap<String, Slide>,
     /// Taller than its cards need, after one went: the panel's bottom follows the cards up.
     pub(super) height: Slide,
+    pub(super) layout: Memo<(Point<i32, Logical>, i32, u64), Rc<PanelLayout>>,
 }
 
 pub(super) struct Banner {
@@ -76,6 +80,7 @@ impl Subline {
         let before = self.notes.list.len();
         let was = self.notes_places(Instant::now());
         self.notes.list.retain(|n| n.id != id);
+        self.layouts_changed();
         if let Some(was) = was {
             self.notes_close_gap(was);
         }
@@ -105,6 +110,7 @@ impl Subline {
         }
         self.desk.shell.panel.notes.height.hold(self.desk.shell.panel.notes.height.value(now) + was_h - h);
         self.desk.shell.panel.notes.height.go(0.0, 0.0, now, omega);
+        self.layouts_changed();
     }
 
     /// Numbered apart from the bus's notifications.

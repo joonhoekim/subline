@@ -425,7 +425,7 @@ impl Subline {
         let grid = self.layout().grid().is_some();
         let from = lifted.and_then(|w| self.layout().locate(w));
         if self.desk.shell.view == View::Overview {
-            for row in self.workspace_rows() {
+            for row in self.workspace_rows().iter() {
                 if !row.row.to_f64().contains(pos) {
                     continue;
                 }

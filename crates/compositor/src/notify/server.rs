@@ -117,6 +117,7 @@ impl Subline {
 
     pub(super) fn notes_message(&mut self, message: Message) {
         let now = Instant::now();
+        self.layouts_changed();
         match message {
             Message::Notify(note) => {
                 let id = note.id;

@@ -186,8 +186,8 @@ impl Subline {
             self.notes_clear();
             return true;
         }
-        if let Some((key, ..)) = layout.folds.into_iter().find(|(_, _, rect, _)| rect.to_f64().contains(start)) {
-            self.notes_open_group(key, false);
+        if let Some((key, ..)) = layout.folds.iter().find(|(_, _, rect, _)| rect.to_f64().contains(start)) {
+            self.notes_open_group(key.clone(), false);
             return true;
         }
         let Some(id) = touch.id else { return false };

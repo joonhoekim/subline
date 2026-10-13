@@ -488,6 +488,8 @@ impl Subline {
         if moving || osk {
             self.reposition();
         }
+        // The ticks moved what is laid out; drawing lays it out anew.
+        self.layouts_changed();
     }
 
     /// The display at hand's own motion; whether its ribbon was moving.

@@ -393,6 +393,7 @@ impl Subline {
         for window in stale {
             self.space.unmap_elem(&window);
         }
+        self.layouts_changed();
 
         let focus_key = (self.layout().active_workspace(), focus.as_ref().map(window_id));
         if self.last_focus != Some(focus_key) {
@@ -423,6 +424,7 @@ impl Subline {
                 return;
             }
         }
+        self.layouts_changed();
         self.verify_invariants();
     }
 

@@ -2,6 +2,7 @@
 
 use std::{
     collections::HashMap,
+    rc::Rc,
     time::Instant,
 };
 
@@ -26,6 +27,7 @@ use crate::{
     motion::{Motion, Reveal, Scroller, Slide},
     render::ShellElement,
     state::Subline,
+    surfaces::Memo,
     text::Block,
     touch::{LongPress, TouchTrack},
 };
@@ -87,6 +89,7 @@ pub struct Dock {
     ghost: Option<(Item, Point<f64, Logical>, Slide)>,
     /// 1 faded out while the cells move, 0 in place.
     hide: Reveal,
+    layout: Memo<(), Option<Rc<DockLayout>>>,
 }
 
 impl Dock {
@@ -224,7 +227,17 @@ impl Subline {
         (app, key)
     }
 
-    fn dock_layout(&mut self) -> Option<DockLayout> {
+    /// Where the dock and its icons are this frame.
+    fn dock_layout(&mut self) -> Option<Rc<DockLayout>> {
+        let stamp = self.layout_stamp();
+        if let Some(layout) = self.desk.dock.layout.get(stamp, &()) {
+            return layout;
+        }
+        let layout = self.dock_layout_now().map(Rc::new);
+        self.desk.dock.layout.put(stamp, (), layout)
+    }
+
+    fn dock_layout_now(&mut self) -> Option<DockLayout> {
         let rising = match self.edge {
             Some((subline_gesture::Edge::Bottom, progress)) if !self.desk.shell.dock => {
                 let config = &self.recognizer.config;
@@ -259,7 +272,7 @@ impl Subline {
         let origin = (view.loc.x + (view.size.w - size.0) / 2, view.loc.y + view.size.h - MARGIN - size.1 + hidden);
         let backdrop = Rectangle::new(origin.into(), size.into());
         let clip = Rectangle::new((origin.0 + PAD / 2, origin.1).into(), (size.0 - PAD, size.1).into());
-        let scroll = self.desk.dock.scroll.value(Instant::now()).round() as i32;
+        let scroll = self.desk.dock.scroll.value(self.frame).round() as i32;
         let left = origin.0 + PAD - scroll;
         let x = |i: i32| left + i * (TILE + GAP) + if separated && i >= pinned { sep_room } else { 0 };
         let separator = separated.then(|| Rectangle::new((x(pinned) - sep_room, origin.1 + PAD + (TILE - SEPARATOR.1) / 2).into(), SEPARATOR.into()));
@@ -316,10 +329,10 @@ impl Subline {
             return None;
         }
         let clip = layout.clip.to_f64();
-        Some(layout.tiles.into_iter().find(|(r, _)| {
+        Some(layout.tiles.iter().find(|(r, _)| {
             let hit = Rectangle::<i32, Logical>::new((r.loc.x - GAP / 2, layout.backdrop.loc.y).into(), (TILE + GAP, layout.backdrop.size.h).into());
             hit.to_f64().contains(pos) && clip.contains(pos)
-        }))
+        }).cloned())
     }
 
     /// A visual cue only: the bottom-edge gesture works along the whole edge.
@@ -931,7 +944,7 @@ impl Subline {
     /// app that is not running is launched.
     fn dock_activate(&mut self, key: &str) {
         let Some(layout) = self.dock_layout() else { return };
-        let Some((tile, item)) = layout.tiles.into_iter().find(|(_, i)| i.key == key) else { return };
+        let Some((tile, item)) = layout.tiles.iter().find(|(_, i)| i.key == key).cloned() else { return };
         if item.windows.is_empty() {
             let Some(app) = item.app else { return };
             tracing::info!(app = item.key, "dock launch");
@@ -951,7 +964,7 @@ impl Subline {
     fn dock_choose(&mut self, choice: Choice) {
         let Some(key) = self.desk.dock.menu.take() else { return };
         let Some(layout) = self.dock_layout() else { return };
-        let Some((_, item)) = layout.tiles.into_iter().find(|(_, i)| i.key == key) else { return };
+        let Some((_, item)) = layout.tiles.iter().find(|(_, i)| i.key == key).cloned() else { return };
         let mut pinned = self.settings.dock_pinned.clone();
         match choice {
             Choice::CloseAll => {
