@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub mod displays;
 pub mod file;
+mod i18n;
 
 /// The settings format's version; files from later versions are read for the keys known here.
 pub const VERSION: i64 = 1;

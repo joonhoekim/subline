@@ -175,6 +175,7 @@ impl Compositor {
             .env("GSETTINGS_BACKEND", "memory")
             .env("SUBLINE_CLOCK", CLOCK)
             .env("TZ", "UTC")
+            .env("LANGUAGE", "ko")
             .env("SUBLINE_SYSINFO_ROOT", dir.join("machine"))
             .env("XDG_DATA_HOME", &data)
             .env("XDG_DATA_DIRS", &data_dirs)

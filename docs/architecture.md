@@ -18,12 +18,16 @@ graph LR
   sysinfo["subline-sysinfo<br/>/proc·sysfs 읽기: CPU·메모리·디스크·네트워크<br/>온도·배터리·밝기·GPU"]
   voice["subline-voice<br/>TTS, 따로 진행 중"]
   check["subline-check<br/>uinput 주입·잠금 클라이언트<br/>실기기 검사"]
-  compositor --> config & ipc & gesture & osk & hangul & sysinfo
-  settings --> config & ipc & sysinfo
+  i18n["subline-i18n<br/>언어 고르기·Fluent 카탈로그·tr!"]
+  compositor --> config & ipc & gesture & osk & hangul & sysinfo & i18n
+  settings --> config & ipc & sysinfo & i18n
+  config --> i18n
   check --> ipc & gesture
 ```
 
-Smithay에 기대지 않는 크레이트(config, ipc, gesture, osk-layout, hangul, sysinfo)는 백엔드 없이 시험한다. sysinfo는 읽을 뿌리(기본 "/")를 받아 시험에서는 가짜 파일 나무를 읽는다. 크레이트로 뺀 것은 설정 앱과 나누는 것뿐이다. 컴포지터만 쓰는 순수 코드(EDID 읽기, `Rotation`, `.desktop` 읽기, 배치 모델)는 모듈 안 단위 시험으로 본다. voice는 태블릿 전용이고 패키지(`-p subline -p subline-settings`)에 들지 않는다. check는 살아 있는 세션을 밖에서 몰고 확인하는 도구이고 역시 패키지에 들지 않는다([시험과 검증](testing.md)).
+Smithay에 기대지 않는 크레이트(config, ipc, gesture, osk-layout, hangul, sysinfo, i18n)는 백엔드 없이 시험한다. sysinfo는 읽을 뿌리(기본 "/")를 받아 시험에서는 가짜 파일 나무를 읽는다. 크레이트로 뺀 것은 설정 앱과 나누는 것뿐이다. 컴포지터만 쓰는 순수 코드(EDID 읽기, `Rotation`, `.desktop` 읽기, 배치 모델)는 모듈 안 단위 시험으로 본다. voice는 태블릿 전용이고 패키지(`-p subline -p subline-settings`)에 들지 않는다. check는 살아 있는 세션을 밖에서 몰고 확인하는 도구이고 역시 패키지에 들지 않는다([시험과 검증](testing.md)).
+
+**글과 언어** \[잠정\]: 사람에게 보이는 글은 크레이트마다 `i18n/en.ftl`·`i18n/ko.ftl`(Fluent)에 두고 코드에서는 `tr!("키")`, `tr!("키", n = 3)`로 부른다. 크레이트의 `i18n.rs`는 `subline_i18n::catalog!()` 한 줄이고, 두 파일을 바이너리에 넣으며 시험 하나를 만든다: 두 언어의 키가 같은지, `tr!`이 부르는 키가 다 있는지, 아무도 안 부르는 키가 없는지. 그래서 키는 늘 글자 그대로 쓰고(`format!`으로 만들지 않는다) 고를 것이 있으면 `match`로 쓴다. 언어는 시작할 때 한 번 gettext처럼 `LANGUAGE`(목록의 첫 지원 언어) → `LC_ALL` → `LC_MESSAGES` → `LANG`에서 고르고, 없는 언어나 `C`면 영어다. 한국어에 없는 키는 영어로 보인다. 글을 보는 단위 시험은 `with_lang`으로 언어를 정하고, headless 시험(`tests/common`)은 `LANGUAGE=ko`로 띄운다. 설정 파일의 키와 값, 로그, IPC는 번역하지 않는다.
 
 ## 컴포지터의 층
 
@@ -435,6 +439,5 @@ graph TB
 - **셸의 남은 중복과 모양**: 시계·날짜 머리(3곳). 리본 자체의 고무줄(`gesture.rs`, 이웃이 없을 때와 줌)과 칸 선의 던지기(1/6로 붙기)는 키트와 모양이 달라 그대로다. 셸의 강조 파랑은 아직 `appearance.accent`를 따르지 않는다(포커스 선만 따른다).
 - **입력**: 인식기가 하나라 터치스크린 둘을 동시에 못 쓴다. 셸 위의 포인터는 손가락으로 흉내 내고(`shell_pointer`), 휠과 키를 받는 셸 화면은 패널뿐이다.
 - **프로토콜**: dmabuf 캡처(지금은 shm 버퍼만), 거울 디스플레이의 layer 표면, 자체 잠금 화면(PAM, 잠글 때는 greetd가 없다) \[미결\].
-- **다국어**: 셸과 설정 앱의 글이 코드에 한국어로 박혀 있다. 영어와 한국어부터, 세션 로케일(`LANG`)을 따라 고르게 한다. 문자열을 한곳에 모으는 방식(카탈로그 파일, 크레이트)은 정하지 않았다.
 - **확인할 것**: `window.toplevel().unwrap()`(17곳): X11 창(xwayland-satellite)도 Wayland 창이라 괜찮을 가능성이 크지만 확인이 필요하다.
 - **\[미결\]과 TODO(미결)**: 숨은 모니터 탭을 느리게 읽을지(`providers/mod.rs`), GNOME 전용 항목을 홈에서 숨길지(`home.rs`), 분리형 키보드의 두벌식 배열(`osk-layout`). 나머지는 [미결 질문](design/open-questions.md).

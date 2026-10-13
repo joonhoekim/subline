@@ -21,6 +21,7 @@ mod greetd;
 mod greeter;
 mod grids;
 mod haptics;
+mod i18n;
 mod home;
 mod icons;
 mod headless;
