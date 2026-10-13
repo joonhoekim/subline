@@ -32,7 +32,7 @@ subline이 내놓는 Wayland 전역과, 데스크톱 도구가 그것으로 무�
 | `ext_foreign_toplevel_list_v1` | 작업 표시줄, 창 캡처의 창 고르기 | 모든 창(대화상자 포함)의 제목과 app id |
 | `zwlr_foreign_toplevel_manager_v1` (v3) | DankMaterialShell, Waybar | 활성은 키보드 포커스를 가진 창 하나다. 활성화는 그 창의 격자를 보이고 포커스한다(대화상자면 부모). 닫기는 창에 닫기를 청한다. 최소화·최대화·전체 화면 요청은 타일링 셸에서 받지 않고 버린다 \[잠정\] |
 | `zwlr_screencopy_manager_v1` (v3) | grim, wf-recorder, xdg-desktop-portal-wlr, 셸의 배경 흐림 | 디스플레이 전체나 그 일부(논리 좌표 영역). 손상과 함께(`copy_with_damage`) 청하면 그 클라이언트가 마지막으로 받은 뒤 바뀐 것이 있을 때 보내고 바뀐 곳을 알린다 |
-| `zwp_input_method_manager_v2` | fcitx5, ibus | 좌석마다 하나. 나중에 붙는 것과 `keyboard.input_method = "builtin"`일 때 붙는 것은 `unavailable`을 받는다. 포커스된 앱의 text-input이 enable이면 활성, 키보드 잡기는 셸 단축키 다음의 키를 받는다(키맵·반복·modifier를 보낸다). 팝업은 커서 사각형 밑에 놓고 창 바로 앞에 그린다([OSK](osk.md)의 외부 입력기) |
+| `zwp_input_method_manager_v2` | fcitx5 (ibus는 Wayland 프론트엔드가 v2를 말할 때) | 좌석마다 하나. 나중에 붙는 것과 `keyboard.input_method = "builtin"`일 때 붙는 것은 `unavailable`을 받는다. 포커스된 앱의 text-input이 enable이면 활성, 키보드 잡기는 셸 단축키 다음의 키를 받는다(키맵·반복·modifier를 보낸다). 팝업은 커서 사각형 밑에 놓고 창 바로 앞에 그린다([OSK](osk.md)의 외부 입력기) |
 | `zwp_virtual_keyboard_manager_v1` | fcitx5(조합하지 않는 키 돌려주기), wtype | 키는 단축키와 입력기를 지나지 않고 포커스된 앱에 바로 간다. 좌석의 키맵으로 읽는다: 자기 키맵을 올리는 클라이언트(wtype)의 글자는 틀릴 수 있다 |
 | `ext_image_copy_capture_manager_v1`, `ext_output_image_capture_source_manager_v1`, `ext_foreign_toplevel_image_capture_source_manager_v1` | 새 grim, xdg-desktop-portal-wlr 0.8 | 디스플레이와 창 하나(ext-foreign-toplevel-list의 창). 세션의 첫 프레임은 바로, 다음부터는 바뀐 것이 있을 때 보낸다. 창 크기가 바뀌면 새 버퍼 크기를 알리고 그 프레임은 실패한다 |
 

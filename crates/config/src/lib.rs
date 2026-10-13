@@ -254,7 +254,7 @@ pub static KNOBS: &[Knob] = &[
         kind: Kind::Choice(&["auto", "builtin", "external"]),
         default: Value::Choice("auto"),
         unit: "",
-        about: "앱 입력란에 글자를 조합하는 쪽: builtin(subline의 한글 조합, 화상 키보드와 한/영 키), external(fcitx5·ibus 같은 input-method-v2 입력기), auto(입력기가 붙어 있으면 그것, 없으면 builtin). 셸의 입력칸(홈 검색, 로그인)은 언제나 builtin이다",
+        about: "앱 입력란에 글자를 조합하는 쪽: builtin(subline의 한글 조합, 화상 키보드와 한/영 키), external(fcitx5 같은 input-method-v2 입력기), auto(입력기가 붙어 있으면 그것, 없으면 builtin). 셸의 입력칸(홈 검색, 로그인)은 언제나 builtin이다",
     },
     number("keyboard.repeat_delay_ms", "반복 지연", 500.0, 150.0, 2000.0, "ms", "키를 누르고 있으면 이 시간 뒤부터 반복된다"),
     number("keyboard.repeat_rate", "반복 속도", 30.0, 5.0, 60.0, "회/s", "키 반복 속도"),

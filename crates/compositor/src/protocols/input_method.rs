@@ -1,4 +1,4 @@
-//! input-method-v2: an outside input method (fcitx5, ibus) composing for the app's text input.
+//! input-method-v2: an outside input method (fcitx5) composing for the app's text input.
 //! One per seat. While it owns text input (`keyboard.input_method`) it is activated for the
 //! active text input, its keyboard grab gets the keys no shortcut took (`input.rs`), and its
 //! popup stands under the text cursor, drawn just in front of the window typed into.
