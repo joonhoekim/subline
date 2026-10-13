@@ -427,10 +427,8 @@ mod tests {
         assert_eq!(value_text(k("gesture.home_mm"), Value::Number(50.0)), "50 mm");
         assert_eq!(value_text(k("haptics.keys"), Value::Bool(true)), "켬");
         assert_eq!(value_text(k("display.rotation_animation"), Value::Choice("turn")), "함께 돌기");
-        subline_i18n::with_lang(subline_i18n::Lang::Ko, || {
-            assert_eq!(value_text(k("gestures.four.pinch_in"), Value::Choice("overview")), "오버뷰");
-            assert_eq!(value_text(k("workspaces.count"), Value::Number(3.0)), "3개");
-        });
+        assert_eq!(value_text(k("gestures.four.pinch_in"), Value::Choice("overview")), "오버뷰");
+        assert_eq!(value_text(k("workspaces.count"), Value::Number(3.0)), "3개");
         assert_eq!(value_text(k("workspaces.start"), Value::Choice("default")), "기본 워크스페이스");
         assert_eq!(value_text(k("keys.preset"), Value::Choice("default")), "subline 기본");
         assert_eq!(value_text(k("workspaces.mode"), Value::Choice("grid")), "격자");

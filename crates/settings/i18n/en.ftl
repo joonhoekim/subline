@@ -141,8 +141,8 @@ workspaces-grid = Grid
 workspaces-grid-n = Grid { $n }
 workspaces-grid-about = The grid whose names to edit. Grids that don't exist yet can have names too
 workspaces-grid-size = Size
-workspaces-grid-size-about = Columns and rows of this grid only. The default is the rows and columns above. Windows in cells that go move to the nearest cell
-workspaces-size = { $columns } wide × { $rows } high
+workspaces-grid-size-about = This grid's own columns × rows
+workspaces-size = { $columns } × { $rows }
 workspaces-size-default = Default ({ $size })
 
 ## Sound
@@ -487,7 +487,7 @@ displays-on = On
 displays-keep-one = One display stays on
 displays-mirrors = Shows { $display }'s picture, keeping its proportions
 displays-resolution = Resolution
-displays-size-preferred = { $width } × { $height } (Recommended)
+displays-size-preferred = { $width } × { $height } (Native)
 displays-refresh = Refresh Rate
 displays-scale = Scale
 displays-scale-about = Size of text and buttons
