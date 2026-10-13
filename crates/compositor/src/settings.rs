@@ -132,7 +132,9 @@ impl Subline {
         }
         // On the device; nested the host's scale holds, headless the command line's.
         if self.cursor.drawn && !self.headless {
-            self.set_scale(self.settings.number("display.scale"));
+            let panel = self.outputs.heads.iter().find(|h| h.builtin).map(|h| ((h.preferred_mode().size.w, h.preferred_mode().size.h), h.size_mm));
+            let scale = panel.and_then(|(px, mm)| self.builtin_scale(px, mm)).unwrap_or(self.settings.number("display.scale"));
+            self.set_scale(scale);
         }
         let s = &self.settings;
         let (rate, delay) = (s.number("keyboard.repeat_rate") as i32, s.number("keyboard.repeat_delay_ms") as i32);
@@ -202,6 +204,14 @@ impl Subline {
 
     /// The built-in panel's scale, and every surface on it told what it is. Monitors have
     /// theirs in the display arrangement.
+    /// The built-in panel's scale: `display.scale` if the file sets it, else from its density.
+    pub fn builtin_scale(&self, px: (i32, i32), mm: (i32, i32)) -> Option<f64> {
+        if self.settings.is_set("display.scale") {
+            return Some(self.settings.number("display.scale"));
+        }
+        subline_config::displays::panel_scale(px, mm)
+    }
+
     fn set_scale(&mut self, scale: f64) {
         if let Some(head) = self.outputs.heads.iter_mut().find(|h| h.builtin) {
             head.scale = scale;

@@ -3,7 +3,7 @@
 //! type or out of range falls back to its default with a warning; nothing in a settings file
 //! can stop the shell.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub mod displays;
 pub mod file;
@@ -121,7 +121,7 @@ pub static KNOBS: &[Knob] = &[
         unit: "",
         about: "자동 회전 때의 애니메이션: none(바로 바뀜), turn(옛 화면과 새 화면이 함께 돈다)",
     },
-    number("display.scale", "배율", 2.0, 1.0, 3.0, "배", "글자와 버튼의 크기. 화면 픽셀에 대한 배율이다. 기기 세션에서만 바뀐다"),
+    number("display.scale", "배율", 2.0, 1.0, 3.0, "배", "글자와 버튼의 크기. 화면 픽셀에 대한 배율이다. 정하지 않으면 내장 화면의 밀도로 고른다(모르면 2). 기기 세션에서만 바뀐다"),
     number("pointer.speed", "포인터 속도", 0.0, -1.0, 1.0, "", "마우스·터치패드 포인터의 빠르기. 0이 기본, -1이 가장 느리고 1이 가장 빠르다"),
     flag("pointer.natural_scroll", "자연 스크롤", false, "마우스 휠·터치패드 스크롤이 화면 내용을 미는 방향으로 움직인다"),
     flag("touchpad.tap", "탭하여 클릭", true, "터치패드를 탭하면 클릭한다"),
@@ -266,6 +266,8 @@ pub fn color_text([r, g, b]: [u8; 3]) -> String {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
     values: BTreeMap<&'static str, Value>,
+    /// Knobs the file gives a usable value, or the shell set.
+    given: BTreeSet<&'static str>,
     /// `[keys.bind]`: key combination → action, in file order.
     pub bindings: Vec<(String, String)>,
     /// `[workspaces] names`: the first workspace's name first; empty for none.
@@ -286,7 +288,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), bindings: Vec::new(), workspace_names: Vec::new(), grid_names: BTreeMap::new(), grid_sizes: BTreeMap::new(), dock_pinned: Vec::new(), background_image: String::new(), touch_output: String::new() }
+        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), given: BTreeSet::new(), bindings: Vec::new(), workspace_names: Vec::new(), grid_names: BTreeMap::new(), grid_sizes: BTreeMap::new(), dock_pinned: Vec::new(), background_image: String::new(), touch_output: String::new() }
     }
 }
 
@@ -419,6 +421,7 @@ impl Settings {
         match read(knob, value) {
             Ok(v) => {
                 self.values.insert(knob.key, v);
+                self.given.insert(knob.key);
             }
             Err(why) => warnings.push(format!("{key}: {why}, 기본값을 씁니다")),
         }
@@ -564,7 +567,14 @@ impl Settings {
             && std::mem::discriminant(&knob.default) == std::mem::discriminant(&value)
         {
             self.values.insert(knob.key, value);
+            self.given.insert(knob.key);
         }
+    }
+
+    /// Whether the knob has a value of its own rather than its default; some defaults are
+    /// worked out from the machine (`display.scale` from the panel's density).
+    pub fn is_set(&self, key: &str) -> bool {
+        self.given.contains(key)
     }
 }
 
@@ -1216,6 +1226,17 @@ mod tests {
         s.set("no.such", Value::Bool(true));
         assert!(!s.flag("keyboard.auto_show"));
         assert!(s.flag("keyboard.follow_physical"));
+        assert!(s.is_set("keyboard.auto_show") && !s.is_set("keyboard.follow_physical"));
+    }
+
+    #[test]
+    fn a_knob_is_set_only_by_a_usable_value() {
+        let (s, _) = Settings::parse("[display]\nscale = 2.0\n");
+        assert!(s.is_set("display.scale"), "even at the default");
+        let (s, _) = Settings::parse("[display]\nscale = 9.0\n");
+        assert!(!s.is_set("display.scale"));
+        assert_ne!(Settings::parse("[display]\nscale = 2.0\n").0, Settings::default(), "a removed value is a change");
+        assert!(!Settings::default().is_set("display.scale"));
     }
 
     #[test]

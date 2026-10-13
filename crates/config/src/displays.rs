@@ -390,9 +390,34 @@ pub mod arrange {
     }
 }
 
+/// A built-in panel's scale from its density, in quarters from 1 to 3: a small one (under
+/// 13.5 inches across) is held close, a step for about every 200 ppi, a laptop's is seen from
+/// as far as a monitor, a step for about every 110. None when its size is not known.
+pub fn panel_scale(px: (i32, i32), mm: (i32, i32)) -> Option<f64> {
+    if px.0 <= 0 || px.1 <= 0 || mm.0 <= 0 || mm.1 <= 0 {
+        return None;
+    }
+    let inches = (mm.0 as f64).hypot(mm.1 as f64) / 25.4;
+    let ppi = (px.0 as f64).hypot(px.1 as f64) / inches;
+    let step = if inches < 13.5 { 200.0 } else { 110.0 };
+    Some((ppi / step * 4.0).round().clamp(4.0, 12.0) / 4.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{arrange::*, *};
+
+    #[test]
+    fn panel_scales() {
+        assert_eq!(panel_scale((2944, 1840), (189, 118)), Some(2.0), "Y705 as first measured");
+        assert_eq!(panel_scale((1904, 3040), (118, 190)), Some(2.0), "Y705's panel, portrait");
+        assert_eq!(panel_scale((2560, 1600), (251, 157)), Some(1.25), "an 11.6-inch tablet");
+        assert_eq!(panel_scale((1920, 1200), (302, 189)), Some(1.5), "a 14-inch laptop");
+        assert_eq!(panel_scale((1920, 1080), (344, 194)), Some(1.25), "a 15.6-inch laptop");
+        assert_eq!(panel_scale((1366, 768), (344, 194)), Some(1.0));
+        assert_eq!(panel_scale((2880, 1800), (302, 189)), Some(2.25));
+        assert_eq!(panel_scale((1920, 1080), (0, 0)), None);
+    }
 
     #[test]
     fn modes_read_and_written() {

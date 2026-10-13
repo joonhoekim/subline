@@ -169,6 +169,24 @@ pub fn guess_scale(width_px: i32, width_mm: i32) -> f64 {
     ((ppi / 110.0) * 4.0).round().clamp(4.0, 12.0) / 4.0
 }
 
+/// A display's size in mm as it reports it; one that does not (nested, headless) is taken to be
+/// the Y705's panel, which the recorded traces are measured on.
+pub fn size_mm(output: &Output) -> (f64, f64) {
+    let size = output.physical_properties().size;
+    if size.w > 0 && size.h > 0 { (size.w as f64, size.h as f64) } else { subline_gesture::Config::default().screen_mm }
+}
+
+/// Panels whose driver reports a size they do not have: (mode, reported, real), in px and mm.
+const SIZE_QUIRKS: &[((i32, i32), (i32, i32), (i32, i32))] = &[
+    // The Y705's panel through the nt36523 driver patch.
+    ((1904, 3040), (168, 268), (118, 190)),
+];
+
+/// A connector's size in mm, as reported unless it is known to be wrong.
+pub fn real_size_mm(mode: (i32, i32), reported: (i32, i32)) -> (i32, i32) {
+    SIZE_QUIRKS.iter().find(|(m, r, _)| *m == mode && *r == reported).map_or(reported, |(_, _, real)| *real)
+}
+
 /// The point of `rects` nearest `p`.
 fn clamp_to(rects: &[Rectangle<i32, Logical>], p: Point<f64, Logical>) -> Option<Point<f64, Logical>> {
     rects

@@ -319,7 +319,7 @@ impl Fit {
     }
 }
 
-fn outputs() -> Result<Vec<OutputInfo>, String> {
+pub fn outputs() -> Result<Vec<OutputInfo>, String> {
     let mut socket = Socket::connect().map_err(|e| e.to_string())?;
     match socket.send(&Request::Outputs).map_err(|e| e.to_string())? {
         Ok(Response::Outputs(o)) => Ok(o.outputs),

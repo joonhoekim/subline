@@ -297,10 +297,11 @@ impl Subline {
         self.space.output_geometry(output)
     }
 
-    /// Logical pixels for `mm` on the panel; monitors are taken to be about as dense.
+    /// Logical pixels for `mm` on the display at hand.
     pub fn mm(&self, mm: f64) -> f64 {
-        self.main_view().map_or(0.0, |v| {
-            let (long, short) = subline_gesture::Config::default().screen_mm;
+        let Some(output) = self.current_output().or(self.primary_output()) else { return 0.0 };
+        self.space.output_geometry(output).map_or(0.0, |v| {
+            let (long, short) = crate::screens::size_mm(output);
             let across = if v.size.w >= v.size.h { long.max(short) } else { long.min(short) };
             mm * v.size.w as f64 / across
         })
@@ -437,8 +438,7 @@ impl Subline {
         let top = self.strip_reserve();
         let keyboard_touch = self.keyboard_index().is_some_and(|k| self.touch_screens().contains(&k));
         if self.on_touch_display() && (here || !keyboard_touch) {
-            let size = self.current_output().map(|o| o.physical_properties().size).filter(|s| s.w > 0 && s.h > 0 && !self.on_main());
-            let (long, short) = size.map_or(subline_gesture::Config::default().screen_mm, |s| (s.w as f64, s.h as f64));
+            let (long, short) = self.current_output().map_or(subline_gesture::Config::default().screen_mm, crate::screens::size_mm);
             let (long, short) = (long.max(short), long.min(short));
             let screen = if view.size.w >= view.size.h { (long, short) } else { (short, long) };
             // A tap anywhere on the strip is the shell's, with a millimetre to spare.

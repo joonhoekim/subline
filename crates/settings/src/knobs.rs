@@ -114,8 +114,25 @@ fn reset_button(knob: &Knob) -> gtk::Button {
     button.add_css_class("flat");
     button.add_css_class("circular");
     button.add_css_class("touch");
-    button.set_tooltip_text(Some(&format!("기본값({})으로", value_text(knob, knob.default))));
+    let tooltip = match worked_out(knob.key) {
+        true => "화면에 맞게 자동으로".to_owned(),
+        false => format!("기본값({})으로", value_text(knob, knob.default)),
+    };
+    button.set_tooltip_text(Some(&tooltip));
     button
+}
+
+/// Whether the shell works the knob's value out itself while the file leaves it out.
+fn worked_out(key: &str) -> bool {
+    key == "display.scale"
+}
+
+/// What the shell has worked out for such a knob now.
+fn worked_out_value(key: &str) -> Option<Value> {
+    match key {
+        "display.scale" => crate::displays::outputs().ok()?.into_iter().find(|o| o.builtin).map(|o| Value::Number(o.scale)),
+        _ => None,
+    }
 }
 
 /// The row's control has the keyboard focus: someone is typing into it.
@@ -257,6 +274,7 @@ pub fn row(knob: &'static Knob, file: &Shared) -> adw::ActionRow {
                 let file = file.clone();
                 reset.connect_clicked(move |_| file.set(knob.key, None));
             }
+            let reset_shown = reset.clone();
             file.listen(move |settings| {
                 match knob.key {
                     "workspaces.default" => spin.set_range(min, settings.number("workspaces.count")),
@@ -268,8 +286,14 @@ pub fn row(knob: &'static Knob, file: &Shared) -> adw::ActionRow {
                     }
                     _ => {}
                 }
-                let value = value_of(settings);
-                set_reset(value);
+                let value = match worked_out(knob.key) && !settings.is_set(knob.key) {
+                    true => worked_out_value(knob.key).unwrap_or_else(|| value_of(settings)),
+                    false => value_of(settings),
+                };
+                match worked_out(knob.key) {
+                    true => reset_shown.set_visible(settings.is_set(knob.key)),
+                    false => set_reset(value),
+                }
                 if let Value::Number(v) = value
                     && !editing(&spin)
                     && (spin.value() - v * scale).abs() > 1e-9

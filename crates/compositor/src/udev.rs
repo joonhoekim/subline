@@ -367,14 +367,18 @@ fn head_of(backend: &Backend, state: &Subline, handle: connector::Handle, info: 
     }
     let preferred = drm_modes.iter().position(|m| m.mode_type().contains(ModeTypeFlags::PREFERRED)).unwrap_or(0);
     let (w_mm, h_mm) = info.size().unwrap_or((0, 0));
+    let (w_mm, h_mm) = screens::real_size_mm(Mode::from(drm_modes[preferred]).size.into(), (w_mm as i32, h_mm as i32));
     let (make, model, serial) = match edid(&backend.drm, handle) {
         Some(e) => e,
         None if builtin => ("subline".into(), "panel".into(), "0".into()),
         None => ("Unknown".into(), "Unknown".into(), String::new()),
     };
     let (scale, transform) = match builtin {
-        true => (backend.scale, state.rotation.current.output_transform()),
-        false => (screens::guess_scale(drm_modes[preferred].size().0 as i32, w_mm as i32), Transform::Normal),
+        true => {
+            let px = Mode::from(drm_modes[preferred]).size;
+            (state.builtin_scale((px.w, px.h), (w_mm, h_mm)).unwrap_or(backend.scale), state.rotation.current.output_transform())
+        }
+        false => (screens::guess_scale(drm_modes[preferred].size().0 as i32, w_mm), Transform::Normal),
     };
     tracing::info!(name, make, model, serial, modes = drm_modes.len(), preferred = ?drm_modes[preferred].size(), "display connected");
     let head = Head {
@@ -382,7 +386,7 @@ fn head_of(backend: &Backend, state: &Subline, handle: connector::Handle, info: 
         make,
         model,
         serial,
-        size_mm: (w_mm as i32, h_mm as i32),
+        size_mm: (w_mm, h_mm),
         modes: drm_modes.iter().map(|m| Mode::from(*m)).collect(),
         preferred,
         builtin,
