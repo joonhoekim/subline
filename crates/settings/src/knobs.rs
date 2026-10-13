@@ -2,7 +2,7 @@
 //! choices. Each row has a reset button while it is off its default, to the left of the
 //! control so the control does not move under a finger, and follows the file.
 
-use std::{collections::HashMap, rc::Rc};
+use std::{cell::Cell, collections::HashMap, rc::Rc};
 
 use adw::prelude::*;
 use gtk::glib;
@@ -130,9 +130,9 @@ fn worked_out(key: &str) -> bool {
 }
 
 /// What the shell has worked out for such a knob now.
-fn worked_out_value(key: &str) -> Option<Value> {
+async fn worked_out_value(key: &str) -> Option<Value> {
     match key {
-        "display.scale" => match crate::ipc::ask(&subline_ipc::Request::Outputs).ok()? {
+        "display.scale" => match crate::ipc::ask_async(subline_ipc::Request::Outputs).await.ok()? {
             subline_ipc::Response::Outputs(o) => o.outputs.into_iter().find(|o| o.builtin).map(|o| Value::Number(o.scale)),
             _ => None,
         },
@@ -346,6 +346,7 @@ pub fn row(knob: &'static Knob, file: &Shared) -> adw::ActionRow {
     }
     let row2 = row.clone();
     let reset_shown = reset.clone();
+    let (weak_file, asked) = (Rc::downgrade(file), Rc::new(Cell::new(0u64)));
     file.listen(move |settings| {
         let look = rules::look(knob, settings);
         row2.set_title(look.title);
@@ -355,15 +356,24 @@ pub fn row(knob: &'static Knob, file: &Shared) -> adw::ActionRow {
             row2.set_visible(visible);
         }
         control.follow(knob, settings);
-        let value = match worked_out(knob.key) && !settings.is_set(knob.key) {
-            true => worked_out_value(knob.key).unwrap_or_else(|| settings.value(knob.key).unwrap_or(knob.default)),
-            false => settings.value(knob.key).unwrap_or(knob.default),
-        };
+        let value = settings.value(knob.key).unwrap_or(knob.default);
+        asked.set(asked.get() + 1);
         match worked_out(knob.key) {
             true => reset_shown.set_visible(settings.is_set(knob.key)),
             false => set_reset(value),
         }
         control.render(value);
+        if worked_out(knob.key) && !settings.is_set(knob.key) {
+            let (control, file, asked, now) = (control.clone(), weak_file.clone(), asked.clone(), asked.get());
+            glib::spawn_future_local(async move {
+                let Some(value) = worked_out_value(knob.key).await else { return };
+                if let Some(file) = file.upgrade()
+                    && asked.get() == now
+                {
+                    file.quietly(|| control.render(value));
+                }
+            });
+        }
     });
     row
 }

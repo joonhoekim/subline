@@ -77,6 +77,13 @@ impl File {
         self.updating.get()
     }
 
+    /// Runs `f`, which sets rows, as a change from the file.
+    pub fn quietly(&self, f: impl FnOnce()) {
+        let was = self.updating.replace(true);
+        f();
+        self.updating.set(was);
+    }
+
     /// Calls `f` with the settings now and whenever they change, from here or from outside.
     pub fn listen(&self, f: impl Fn(&Settings) + 'static) {
         let f: Listener = Rc::new(f);
