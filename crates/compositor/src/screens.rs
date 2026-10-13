@@ -141,10 +141,6 @@ pub struct Screens {
 }
 
 impl Screens {
-    pub fn find(&self, output: &Output) -> Option<&Screen> {
-        self.list.iter().find(|s| &s.output == output)
-    }
-
     pub fn mirror(&self, output: &Output) -> Option<&Mirror> {
         self.mirrors.iter().find(|m| &m.output == output)
     }

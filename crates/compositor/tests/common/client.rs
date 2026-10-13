@@ -59,6 +59,8 @@ pub struct TestWindow {
     pub closed: Arc<AtomicBool>,
     pub touch: Arc<TouchLog>,
     pub text: Arc<TextLog>,
+    /// Frame callbacks heard, for a window that asks for one after each.
+    pub frames: Arc<AtomicU32>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -80,24 +82,32 @@ impl TestWindow {
 
     /// A window and, once it is up, a 300x200 dialog of its own (set_parent).
     pub fn open_with_dialog(wayland_socket: &Path, app_id: &str, color: u32) -> Self {
-        Self::spawn_full(wayland_socket, app_id, color, 0, false, true)
+        Self::spawn_full(wayland_socket, app_id, color, 0, false, true, false)
+    }
+
+    /// A window that, like a video player, asks for the next frame each time it hears of one and
+    /// commits again with nothing new.
+    pub fn open_framed(wayland_socket: &Path, app_id: &str, color: u32) -> Self {
+        Self::spawn_full(wayland_socket, app_id, color, 0, false, false, true)
     }
 
     fn spawn(wayland_socket: &Path, app_id: &str, color: u32, shadow: i32, typing: bool) -> Self {
-        Self::spawn_full(wayland_socket, app_id, color, shadow, typing, false)
+        Self::spawn_full(wayland_socket, app_id, color, shadow, typing, false, false)
     }
 
-    fn spawn_full(wayland_socket: &Path, app_id: &str, color: u32, shadow: i32, typing: bool, dialog: bool) -> Self {
+    fn spawn_full(wayland_socket: &Path, app_id: &str, color: u32, shadow: i32, typing: bool, dialog: bool, framed: bool) -> Self {
         let stream = UnixStream::connect(wayland_socket).expect("connect to subline");
         let drawn_width = Arc::new(AtomicU32::new(0));
         let touch = Arc::new(TouchLog::default());
         let text = Arc::new(TextLog::default());
         let stop = Arc::new(AtomicBool::new(false));
         let closed = Arc::new(AtomicBool::new(false));
+        let frames = Arc::new(AtomicU32::new(0));
         let (app_id, width, log, text2, stop2, closed2) =
             (app_id.to_owned(), drawn_width.clone(), touch.clone(), text.clone(), stop.clone(), closed.clone());
-        let thread = std::thread::spawn(move || run(stream, &app_id, color, shadow, typing, dialog, width, log, text2, stop2, closed2));
-        Self { drawn_width, closed, touch, text, stop, thread: Some(thread) }
+        let heard = framed.then(|| frames.clone());
+        let thread = std::thread::spawn(move || run(stream, &app_id, color, shadow, typing, dialog, heard, width, log, text2, stop2, closed2));
+        Self { drawn_width, closed, touch, text, frames, stop, thread: Some(thread) }
     }
 }
 
@@ -128,6 +138,8 @@ struct State {
     shadow: i32,
     drawn_width: Arc<AtomicU32>,
     closed: Arc<AtomicBool>,
+    frames: Option<Arc<AtomicU32>>,
+    framing: bool,
 }
 
 fn run(
@@ -137,6 +149,7 @@ fn run(
     shadow: i32,
     typing: bool,
     dialog: bool,
+    frames: Option<Arc<AtomicU32>>,
     drawn_width: Arc<AtomicU32>,
     touch: Arc<TouchLog>,
     text: Arc<TextLog>,
@@ -177,6 +190,8 @@ fn run(
         shadow,
         drawn_width,
         closed,
+        frames,
+        framing: false,
     };
     let manager: Option<ZwpTextInputManagerV3> = globals.bind(&qh, 1..=1, TextInputData).ok();
     if let (true, Some(manager), Some(seat)) = (typing, manager, state.seat.seats().next()) {
@@ -225,7 +240,7 @@ impl WindowHandler for State {
         self.closed.store(true, Ordering::Relaxed);
     }
 
-    fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, window: &Window, configure: WindowConfigure, _: u32) {
+    fn configure(&mut self, _: &Connection, qh: &QueueHandle<Self>, window: &Window, configure: WindowConfigure, _: u32) {
         if self.dialog.as_ref() == Some(window) {
             let (w, h) = (configure.new_size.0.map_or(300, |v| v.get()), configure.new_size.1.map_or(200, |v| v.get()));
             let (buffer, canvas) = self.pool.create_buffer(w as i32, h as i32, w as i32 * 4, wl_shm::Format::Argb8888).unwrap();
@@ -237,6 +252,10 @@ impl WindowHandler for State {
         }
         let width = configure.new_size.0.map_or(256, |v| v.get());
         let height = configure.new_size.1.map_or(256, |v| v.get());
+        if self.frames.is_some() && !std::mem::replace(&mut self.framing, true) {
+            let surface = self.window.wl_surface();
+            surface.frame(qh, smithay_client_toolkit::compositor::FrameCallbackData(surface.clone()));
+        }
         self.draw(width, height);
     }
 }
@@ -251,7 +270,13 @@ impl CompositorHandler for State {
         _: wl_output::Transform,
     ) {
     }
-    fn frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: u32) {}
+    fn frame(&mut self, _: &Connection, qh: &QueueHandle<Self>, surface: &wl_surface::WlSurface, _: u32) {
+        if let Some(frames) = &self.frames {
+            frames.fetch_add(1, Ordering::Relaxed);
+            surface.frame(qh, smithay_client_toolkit::compositor::FrameCallbackData(surface.clone()));
+            surface.commit();
+        }
+    }
     fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
     fn surface_leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
 }

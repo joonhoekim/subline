@@ -128,6 +128,7 @@ pub struct Subline {
     pub motion: (Motion, Motion),
     /// Every animation in a frame is read at this one time.
     pub frame: Instant,
+    pub frames: crate::frame::Frames,
     /// Where the view last rested: along the row, the row, the workspace, and the mode then.
     pub settled: Option<(i32, usize, usize, crate::ribbon::Mode)>,
     /// Each window's cell (or column) as laid out in the space, what the overview spreads apart.
@@ -245,6 +246,7 @@ impl Subline {
             edge: None,
             motion: (Motion::Still, Motion::Still),
             frame: Instant::now(),
+            frames: Default::default(),
             settled: None,
             cells: Vec::new(),
             grid_cells: Vec::new(),
@@ -397,7 +399,7 @@ impl Subline {
         let mut moved = Vec::new();
         for i in 0..self.screens.list.len() {
             let here = Some(i) == current;
-            let (laid, active, went) = self.with_screen(i, |s| s.layout_here(here, rescale));
+            let (laid, active, went) = self.with_screen(i, |s| s.layout_here(here, rescale, true)).unwrap_or_default();
             mapped.extend(laid);
             if here {
                 focus = active;
@@ -430,14 +432,29 @@ impl Subline {
         }
     }
 
+    /// Moves every display's windows to where its motion has them this frame. What windows are
+    /// told and what is told about them (sizes, focus, scale, IPC, the session) follow the
+    /// model in `relayout`; a model changed without one gets one here.
+    pub fn reposition(&mut self) {
+        let current = self.current_index();
+        for i in 0..self.screens.list.len() {
+            let here = Some(i) == current;
+            if self.with_screen(i, |s| s.layout_here(here, false, false)).is_none() {
+                self.relayout();
+                return;
+            }
+        }
+    }
+
     /// The display at hand's grid laid out around its view: what it mapped, the window that
     /// would have the keyboard, and whether its kept workspace changed or emptied. Only the
-    /// display with the keyboard (`here`) shows a window active.
-    fn layout_here(&mut self, here: bool, rescale: bool) -> (Vec<Window>, Option<Window>, bool) {
-        let Some(view) = self.view() else { return (Vec::new(), None, false) };
+    /// display with the keyboard (`here`) shows a window active. Without `commit` only the
+    /// windows move, and None says the view's resting place changed.
+    fn layout_here(&mut self, here: bool, rescale: bool, commit: bool) -> Option<(Vec<Window>, Option<Window>, bool)> {
+        let Some(view) = self.view() else { return Some(Default::default()) };
         let top = self.strip_reserve();
-        let keyboard_touch = self.keyboard_index().is_some_and(|k| self.touch_screens().contains(&k));
-        if self.on_touch_display() && (here || !keyboard_touch) {
+        let keyboard_touch = commit && self.keyboard_index().is_some_and(|k| self.touch_screens().contains(&k));
+        if commit && self.on_touch_display() && (here || !keyboard_touch) {
             let (long, short) = self.current_output().map_or(subline_gesture::Config::default().screen_mm, crate::screens::size_mm);
             let (long, short) = (long.max(short), long.min(short));
             let screen = if view.size.w >= view.size.h { (long, short) } else { (short, long) };
@@ -453,6 +470,9 @@ impl Subline {
         let (along, row) = self.ribbon.rest(view.size.w);
         let mode = self.ribbon.mode();
         let mut moved = false;
+        if !commit && self.settled != Some((along, row, ws, mode)) {
+            return None;
+        }
         if let Some((old_along, old_row, old_ws, old_mode)) = self.settled.replace((along, row, ws, mode))
             && old_mode == mode
         {
@@ -473,14 +493,16 @@ impl Subline {
             let origin_y = view.loc.y + offset.y + p.y - window.geometry().loc.y;
             offset.y -= self.osk_shift(origin_y + cursor.loc.y + cursor.size.h).round() as i32;
         }
-        tracing::debug!(
-            grid = self.grid,
-            workspace = ws,
-            workspaces = self.ribbon.workspaces().len(),
-            columns = self.ribbon.workspaces()[ws].columns().len(),
-            placements = ?placements.iter().map(|(_, p)| (p.x, p.width)).collect::<Vec<_>>(),
-            "relayout"
-        );
+        if commit {
+            tracing::debug!(
+                grid = self.grid,
+                workspace = ws,
+                workspaces = self.ribbon.workspaces().len(),
+                columns = self.ribbon.workspaces()[ws].columns().len(),
+                placements = ?placements.iter().map(|(_, p)| (p.x, p.width)).collect::<Vec<_>>(),
+                "relayout"
+            );
+        }
 
         let dialogs = self.dialog_placements(&placements, view, offset);
         self.cells = placements.iter().map(|(w, p)| (w.clone(), place(p.cell, view.loc + slid(p, offset)))).collect();
@@ -499,7 +521,7 @@ impl Subline {
             None => Vec::new(),
         };
 
-        for (window, p) in &placements {
+        for (window, p) in placements.iter().filter(|_| commit) {
             let toplevel = window.toplevel().unwrap();
             let is_active = here && Some(window) == active.as_ref();
             toplevel.with_pending_state(|state| {
@@ -521,11 +543,13 @@ impl Subline {
             if toplevel.is_initial_configure_sent() {
                 toplevel.send_pending_configure();
             }
-            self.space.map_element(window.clone(), view.loc + slid(p, offset) + Point::from((p.x, p.y)), false);
             if rescale && let Some(output) = self.current_output().cloned() {
                 let scale = output.current_scale().fractional_scale();
                 window.with_surfaces(|_, states| smithay::wayland::fractional_scale::with_fractional_scale(states, |f| f.set_preferred_scale(scale)));
             }
+        }
+        for (window, p) in &placements {
+            self.space.map_element(window.clone(), view.loc + slid(p, offset) + Point::from((p.x, p.y)), false);
         }
 
         for window in self.ribbon.maximized_windows().cloned().collect::<Vec<_>>() {
@@ -542,7 +566,7 @@ impl Subline {
 
         let emptied = self.shell.view == subline_ipc::View::Ribbon && self.ribbon.active_is_empty() && self.drag.is_none() && !self.lifting();
         let mapped = placements.into_iter().map(|(w, _)| w).chain(dialogs.into_iter().map(|(d, _)| d)).collect();
-        (mapped, active, self.ribbon.kept() && (moved || emptied))
+        Some((mapped, active, self.ribbon.kept() && (moved || emptied)))
     }
 }
 

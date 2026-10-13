@@ -55,6 +55,7 @@ graph TB
   end
   subgraph 그리기
     render[render.rs<br/>장면 조립·Camera]
+    frame[frame.rs<br/>시계·프레임 끝·콜백]
     text[text.rs<br/>Paint 캐시]
     icons[icons.rs]
     turn[turn.rs]
@@ -72,7 +73,7 @@ graph TB
   screens --> state
   state --> ribbon
   render --> home & overview & dock & strip & notify & cc & osk & tiles & empty
-  udev & headless & winit --> render
+  udev & headless & winit --> render & frame
   ipcrs --> action & outputs
   om --> outputs
   system --> cc
@@ -125,6 +126,7 @@ classDiagram
 6. `Ribbon.cell`, `Subline.cells`·`grid_cells`·`settled`는 같은 디스플레이를 다시 배치한 뒤에만 맞다. 오버뷰와 타일 코드가 이것을 읽는다.
 7. 입력 상태 가운데 `tiles.touch`는 디스플레이마다, `drag`·`edge`·`shell_touch`·`shell.top_zone`은 전역이다. 입력이 먼저 `focus_display`를 부르기 때문에 맞는다.
 8. `Shell`, `Home`, `Highlight`는 일부 필드만 디스플레이마다다(`highlight.told/tell`은 바꿔 끼운 뒤 다시 되돌린다).
+9. 모델(격자, 창 크기, 포커스, 보기)을 바꾸는 코드는 `relayout`을 부른다. 움직임만 바뀔 때는 `reposition`이 창 자리만 옮기고, 디스플레이의 쉬는 자리(`settled`)가 `relayout`이 남긴 것과 다르면 `relayout`으로 넘어간다.
 
 ### 흐름
 
@@ -143,6 +145,22 @@ sequenceDiagram
   G->>S: Forward는 차지 순서: 배너→패널→OSK→독→타일→셸→앱
   S->>L: 상태가 바뀌면 relayout
 ```
+
+```mermaid
+sequenceDiagram
+  participant D as 디스플레이 (vblank·재시도·핑)
+  participant F as frame.rs
+  participant M as tick_motion
+  participant R as 그리기
+  D->>F: frame_begin
+  F->>M: 루프 한 바퀴에 한 번만
+  M->>M: 움직임이 있으면 reposition (창 자리만)
+  D->>R: output_elements → 내보내기
+  D->>F: frame_done(출력, 내보냈나)
+  F->>F: 내보냈으면 그 보기 자리의 창에 콜백, 아니면 주사 한 번 뒤에
+```
+
+- **프레임**: 백엔드는 디스플레이마다 그리기 직전에 `frame_begin`, 그린 뒤에 `frame_done`을 부른다. 시계(`self.frame`, `tick_motion`)는 이벤트 루프 한 바퀴(`loop_turned`)에 한 번, 먼저 그리는 디스플레이에서 간다. 프레임 콜백은 그 디스플레이의 보기 자리(`VIEW_STRIDE`)에 놓인 창과 팝업에만 가고, 어느 디스플레이에도 없는 창은 995 ms마다다. 내보낼 것이 없던 프레임의 콜백은 그 디스플레이의 주사 간격 뒤 타이머로 보낸다. 그리기 캐시의 프레임 끝(`paint.end_frame`)과 회전·스크린샷은 주 디스플레이의 프레임에만 있다. udev는 무엇이든 움직이는 동안 내보내지 못한 디스플레이를 주사 간격의 절반 뒤에 다시 그린다. headless는 타이머 하나로 디스플레이마다 제 주사율에 프레임을 낸다.
 
 - **설정**: `config.toml`을 1초마다 봐서(`subline_config::file::Watch`: 링크를 따라간 경로·inode·mtime·길이) `Settings::parse` → `settings_apply`가 인식기·키·장치·배율·격자 크기·셸을 한꺼번에 고친다. 쓰기는 `settings_set` → `file::write_atomic`(임시 파일 → 이름 바꾸기).
 - **디스플레이**: udev 변경 → `scan`(커넥터 차이) → `head_added/removed/modes_changed` → `outputs_plugged` → 목표 계산 → `outputs_apply`(끄기 → 켜기 → 모드 → 배율·회전·자리) → `add_screen`/`add_mirror` → `relayout`. IPC `output-set`과 wlr-output-management도 같은 길이다.
@@ -190,12 +208,12 @@ graph TB
 - ~~**여러 기기**: 주 디스플레이의 물리 크기를 Y705 패널로 고정해 쓴다.~~ 0단계에서 고침: `mm()`과 인식기가 디스플레이의 실제 크기를 쓴다(모르면 Y705 패널, 틀리게 알리는 패널은 `screens::SIZE_QUIRKS`).
 - ~~IPC 이벤트 쓰기가 느린 구독자마다 최대 100 ms 컴포지터를 멈출 수 있다.~~ 0단계에서 고침: 연결마다 큐, 64줄 넘게 밀리면 끊는다.
 
-리뷰에서 더 찾은 실행 중 결함(프레임 콜백이 주 디스플레이에만 매임, 매 프레임 전체 relayout, NixOS에서 설정 감시 실패, 그리기 경로의 sysfs 읽기, 전역 패널 보기 상태)은 [리뷰](architecture-review.md#새로-찾은-결함)에 있다. 설정 감시, sysfs 읽기, 패널 보기 상태는 0단계에서 고쳤다.
+리뷰에서 더 찾은 실행 중 결함(프레임 콜백이 주 디스플레이에만 매임, 매 프레임 전체 relayout, NixOS에서 설정 감시 실패, 그리기 경로의 sysfs 읽기, 전역 패널 보기 상태)은 [리뷰](architecture-review.md#새로-찾은-결함)에 있고, 모두 0단계에서 고쳤다(창 찾기는 커밋마다 한 번으로 줄였다).
 
 ### 구조 문제 요약
 
 - **컴포지터 핵심**: `screens.rs`(992줄)가 일곱 가지 일(디스플레이 목록, Desk 바꿔 끼우기, 격자 소유와 수명, 창 옮기기, 좌표 변환, 출력별 그리기, IPC 스냅숏)을 한다. `layout_here`(112줄)가 인식기 설정, 스크롤, OSK 밀기, 칸 계산, configure, 대화상자, 강조를 한꺼번에 한다. `self.ribbon` 직접 접근이 약 140곳이다.
-- **백엔드**: 공통 추상화는 켜기·끄기·모드의 3메서드 trait 하나이고, 능력은 `Subline`의 플래그 아홉 개(`headless`, `libinput`, `cursor.drawn`, `rotation.can_animate`…)로 흩어져 있다. 스크린샷 경로를 `rotation.can_animate`로 고른다. 프레임 끝 처리, 출력 만들기, 그리기 계측이 세 백엔드에 따로 있다.
+- **백엔드**: 공통 추상화는 켜기·끄기·모드의 3메서드 trait 하나이고, 능력은 `Subline`의 플래그 아홉 개(`headless`, `libinput`, `cursor.drawn`, `rotation.can_animate`…)로 흩어져 있다. 스크린샷 경로를 `rotation.can_animate`로 고른다. 출력 만들기와 그리기 계측이 세 백엔드에 따로 있다(프레임 끝 처리는 `frame.rs` 하나로 모았다).
 - **셸 화면**: 같은 것을 화면마다 다시 짰다. 고무줄 끝(6곳, 한계값이 제각각), 던지기 놓기(5곳), 축 잠그기(7곳, notify는 자기 `Axis`), 길게 누르기 타이머(5곳, `LONG_PRESS`가 다섯 번 정의되고 하나는 420 ms), 아이콘이 없을 때 첫 글자(5가지), 배지·알약(5곳), 시계·날짜 머리(3곳), 색 상수(`WHITE` 10번, 강조 파랑 6번). `.element(...).map(ShellElement::Memory)`가 약 80번. 레이아웃은 캐시 없이 그리기·히트·틱·터치마다 다시 계산한다(`dock_layout` 호출 14곳).
 - **파일이 섞음**: `notify.rs`(D-Bus 서버, 그림 디코딩, 모델, 레이아웃, 그리기, 터치), `control_center.rs`(스크린샷, 설정 앱 열기, 효과음), `strip.rs`(패널 그릇과 sysfs 읽기. 읽기는 0단계에서 5초 타이머로 뺐다), `overview.rs`(홈과 빈 칸의 터치), `home.rs`(굽기 일반 코드), `gesture.rs`(틱 묶기, 진동, `Rotation`).
 - **설정과 파일**: 설정 파일 경로, 임시 파일 쓰기, 감시는 0단계에서 `subline_config::file` 하나로 모았다(컴포지터의 설정·디스플레이·세션 파일, 설정 앱의 설정·상태 파일. 설정 앱은 GIO 디렉터리 감시를 그대로 쓴다). `settings.rs`에 libinput 장치 설정이 있다.
@@ -241,7 +259,7 @@ graph TB
 
 | 단계 | 내용 | 위험 |
 | --- | --- | --- |
-| 0 결함 | 프레임 콜백과 시계를 출력마다(빈 프레임은 vblank 추정 타이머, 그 출력의 창에만). 매 프레임에는 위치만 계산하고 configure·IPC·세션은 모델이 바뀔 때만. 설정·디스플레이 감시를 정규 경로+mtime으로(하나의 도우미). IPC 이벤트를 막히지 않게(구독자마다 큐, 넘치면 끊기). 스트립의 sysfs 읽기를 그리기 밖으로. `mm()`을 실제 크기로(EDID, 터치 없는 디스플레이 포함), 내장 디스플레이 배율도 밀도로. 알림·control center 보기 상태를 디스플레이마다. power 새로 읽기 겹침, `screenshot` 동작과 동작 표 하나로. 설정 키 문자열이 표에 있는지 시험. **한 것**(2026-10-13): 감시 도우미(`subline_config::file`: XDG 경로, `write_atomic`, `Watch`), IPC 연결마다 큐(64줄 넘게 밀리면 끊기), 스트립의 `Status`를 5초 타이머로, `mm()`·인식기를 디스플레이의 실제 크기로(`screens::size_mm`, 틀린 패널은 `SIZE_QUIRKS`), 내장 패널 배율을 밀도로(`Settings::is_set`, `displays::panel_scale`), `NotesView`·`CcView`를 `shell::Panel`에(디스플레이마다), 설정 키 시험(config의 `every_key_the_code_reads_is_a_knob`) | 중간 (mm·배율·프레임 박자는 기기에서 느낌을 본다) |
+| 0 결함 | 프레임 콜백과 시계를 출력마다(빈 프레임은 vblank 추정 타이머, 그 출력의 창에만). 매 프레임에는 위치만 계산하고 configure·IPC·세션은 모델이 바뀔 때만. 설정·디스플레이 감시를 정규 경로+mtime으로(하나의 도우미). IPC 이벤트를 막히지 않게(구독자마다 큐, 넘치면 끊기). 스트립의 sysfs 읽기를 그리기 밖으로. `mm()`을 실제 크기로(EDID, 터치 없는 디스플레이 포함), 내장 디스플레이 배율도 밀도로. 알림·control center 보기 상태를 디스플레이마다. power 새로 읽기 겹침, `screenshot` 동작과 동작 표 하나로. 설정 키 문자열이 표에 있는지 시험. **한 것**(2026-10-13): 프레임 콜백과 시계를 출력마다(`frame.rs`, 빈 프레임은 주사 한 번 뒤), 움직이는 프레임엔 `reposition`만, 커밋마다 창 찾기 한 번, 감시 도우미(`subline_config::file`: XDG 경로, `write_atomic`, `Watch`), IPC 연결마다 큐(64줄 넘게 밀리면 끊기), 스트립의 `Status`를 5초 타이머로, `mm()`·인식기를 디스플레이의 실제 크기로(`screens::size_mm`, 틀린 패널은 `SIZE_QUIRKS`), 내장 패널 배율을 밀도로(`Settings::is_set`, `displays::panel_scale`), `NotesView`·`CcView`를 `shell::Panel`에(디스플레이마다), 설정 키 시험(config의 `every_key_the_code_reads_is_a_knob`) | 중간 (mm·배율·프레임 박자는 기기에서 느낌을 본다) |
 | 1 안전망과 정리 | `verify_invariants()`(디버그만)와 격자·핫플러그·배치 연산을 섞는 시험. headless도 늘 그리기. `theme.rs`(색, 글꼴, 시간 상수). ~~경로·원자적 쓰기·감시를 config로~~(0단계에서 함). `work_area`(네 변 여백)로 `STRIP_H` 직접 사용을 바꾸고 `Ribbon::arrange`가 사각형을 받게. 작은 중복(`heads_info`, 변환 함수, `parent_of`, `session::Width`) | 낮음 |
 | 2 패널과 데이터 | `panel.rs`(그릇)와 `PanelPage`(터치·포인터·휠·키, 자기 보기 상태). notify를 server·model·view로. 데이터 제공 층(시스템 스레드를 제어와 모니터로, 보는 쪽 수로 주기)과 시스템 정보 순수 크레이트(설정 앱도 씀). 그림 읽기를 notify 밖으로. 이 단계 뒤에 **탭 패널** 기능을 얹는다 | 중간 |
 | 3 핵심 | `Grids`(꺼내기 없애기, `self.ribbon` 약 140곳)와 창 색인. `State { backend, sub }`로 나누기. `Display { output, desk }`를 출력으로 찾기(전역 조각은 먼저 빼고), 바꿔 끼우기는 다리로만. `protocols/` | 중간~높음 |

@@ -8,6 +8,7 @@ mod empty;
 mod gesture;
 mod field;
 mod focus;
+mod frame;
 mod greetd;
 mod greeter;
 mod handlers;
@@ -173,7 +174,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    event_loop.run(None, &mut state, |_| {})?;
+    event_loop.run(None, &mut state, |state| state.loop_turned())?;
     Ok(())
 }
 

@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use smithay::{
     backend::renderer::{Bind, damage::OutputDamageTracker, pixman::PixmanRenderer},
@@ -87,14 +87,37 @@ pub fn init(event_loop: &mut EventLoop<Subline>, state: &mut Subline, outputs: &
         tracing::warn!(%err, "displays");
     }
 
+    // Each display's next vblank; the timer wakes for the earliest.
+    let mut due: Vec<(Output, Instant)> = Vec::new();
     let mut canvases: Vec<(Output, Option<Canvas>)> = Vec::new();
     event_loop
         .handle()
         .insert_source(Timer::from_duration(FRAME), move |_, _, state| {
-            state.tick_motion();
-            if state.perf.on {
-                canvases.retain(|(o, _)| state.screens.find(o).is_some());
-                for output in state.screens.list.iter().map(|s| s.output.clone()).collect::<Vec<_>>() {
+            let now = Instant::now();
+            let outputs: Vec<Output> = state.screens.list.iter().map(|s| s.output.clone()).collect();
+            due.retain(|(o, _)| outputs.contains(o));
+            canvases.retain(|(o, _)| outputs.contains(o));
+            if !state.perf.on {
+                canvases.clear();
+            }
+            for output in outputs {
+                let at = match due.iter_mut().find(|(o, _)| *o == output) {
+                    Some((_, at)) => at,
+                    None => {
+                        due.push((output.clone(), now));
+                        &mut due.last_mut().unwrap().1
+                    }
+                };
+                if *at > now {
+                    continue;
+                }
+                let refresh = state.refresh_of(&output);
+                *at += refresh;
+                if *at <= now {
+                    *at = now + refresh;
+                }
+                state.frame_begin();
+                if state.perf.on {
                     let size = output.current_mode().map(|m| m.size);
                     let i = match canvases.iter().position(|(o, c)| *o == output && c.as_ref().map(|c| c.size) == size) {
                         Some(i) => i,
@@ -105,22 +128,17 @@ pub fn init(event_loop: &mut EventLoop<Subline>, state: &mut Subline, outputs: &
                         }
                     };
                     if let Some(canvas) = &mut canvases[i].1 {
-                        state.perf_shown(&output, std::time::Instant::now());
+                        state.perf_shown(&output, Instant::now());
                         canvas.draw(state, &output);
                     }
                 }
-            } else {
-                canvases.clear();
+                state.frame_done(&output, true);
             }
-            if let Some(output) = state.primary_output().cloned() {
-                for window in state.space.elements() {
-                    window.send_frame(&output, state.start_time.elapsed(), Some(Duration::ZERO), |_, _| Some(output.clone()));
-                }
+            if due.is_empty() {
+                state.frame_begin();
+                return TimeoutAction::ToDuration(FRAME);
             }
-            state.space.refresh();
-            state.popups.cleanup();
-            let _ = state.display_handle.flush_clients();
-            TimeoutAction::ToDuration(FRAME)
+            TimeoutAction::ToInstant(due.iter().map(|(_, at)| *at).min().unwrap())
         })
         .unwrap();
 }

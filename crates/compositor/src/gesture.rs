@@ -412,7 +412,8 @@ impl Subline {
             self.haptic("tick");
         }
         self.drag = Some(drag);
-        self.relayout();
+        self.reposition();
+        self.request_redraw();
     }
 
     fn swipe_end(&mut self, delta: f64, velocity: f64) {
@@ -542,7 +543,7 @@ impl Subline {
         self.notes_tick(now);
         self.cc_tick();
         if moving || osk {
-            self.relayout();
+            self.reposition();
         }
     }
 
