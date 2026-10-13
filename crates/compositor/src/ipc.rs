@@ -1,13 +1,16 @@
 use std::{
-    io::{ErrorKind, Read, Write},
+    cell::RefCell,
+    collections::VecDeque,
+    io::{self, ErrorKind, Read, Write},
+    net::Shutdown,
     os::unix::net::{UnixListener, UnixStream},
     path::PathBuf,
-    time::Duration,
+    rc::Rc,
 };
 
 use smithay::{
     desktop::Window,
-    reexports::calloop::{Interest, LoopHandle, Mode, PostAction, generic::Generic},
+    reexports::calloop::{Interest, LoopHandle, Mode, PostAction, RegistrationToken, generic::Generic},
     wayland::{compositor::with_states, shell::xdg::XdgToplevelSurfaceData},
 };
 use subline_ipc::{Event, Reply, Request, Response, SCHEMA_VERSION};
@@ -17,9 +20,13 @@ use crate::{
     state::{Subline, window_id},
 };
 
+/// Lines a client may fall behind by, past what its socket holds, before it is let go.
+const BEHIND: usize = 64;
+
 pub struct IpcServer {
     pub path: PathBuf,
-    event_streams: Vec<UnixStream>,
+    handle: LoopHandle<'static, Subline>,
+    subscribers: Vec<Rc<RefCell<Conn>>>,
 }
 
 impl Drop for IpcServer {
@@ -61,23 +68,134 @@ impl IpcServer {
             })
             .map_err(|e| e.error)?;
 
-        Ok(Self { path, event_streams: Vec::new() })
+        Ok(Self { path, handle: handle.clone(), subscribers: Vec::new() })
     }
 
     pub fn broadcast(&mut self, event: &Event) {
-        let mut line = serde_json::to_string(event).unwrap();
-        line.push('\n');
-        self.event_streams.retain_mut(|s| s.write_all(line.as_bytes()).is_ok());
+        let mut line = serde_json::to_vec(event).unwrap();
+        line.push(b'\n');
+        let handle = &self.handle;
+        self.subscribers.retain(|conn| send(handle, conn, line.clone()));
     }
 }
 
+/// Lines waiting for a client to read them, written as its socket takes them.
+#[derive(Default)]
+struct Outbox {
+    lines: VecDeque<Vec<u8>>,
+    /// Of the first line.
+    written: usize,
+}
+
+impl Outbox {
+    /// Writes as much as the socket takes without waiting.
+    fn flush(&mut self, mut to: impl Write) -> io::Result<()> {
+        while let Some(line) = self.lines.front() {
+            match to.write(&line[self.written..]) {
+                Ok(0) => return Err(ErrorKind::WriteZero.into()),
+                Ok(n) => {
+                    self.written += n;
+                    if self.written == line.len() {
+                        self.lines.pop_front();
+                        self.written = 0;
+                    }
+                }
+                Err(e) if e.kind() == ErrorKind::WouldBlock => return Ok(()),
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+
+    /// Queues `line` and writes what it can; an error when the client is gone or too far behind.
+    fn send(&mut self, to: impl Write, line: Vec<u8>) -> io::Result<()> {
+        self.lines.push_back(line);
+        self.flush(to)?;
+        if self.lines.len() > BEHIND {
+            return Err(io::Error::other("the client does not read"));
+        }
+        Ok(())
+    }
+}
+
+struct Conn {
+    stream: UnixStream,
+    outbox: Outbox,
+    /// Waiting for the socket to take more.
+    writer: Option<RegistrationToken>,
+    gone: bool,
+}
+
+impl Conn {
+    fn new(stream: &UnixStream) -> io::Result<Rc<RefCell<Self>>> {
+        Ok(Rc::new(RefCell::new(Self { stream: stream.try_clone()?, outbox: Outbox::default(), writer: None, gone: false })))
+    }
+
+    fn end(&mut self) {
+        self.gone = true;
+        self.outbox = Outbox::default();
+        let _ = self.stream.shutdown(Shutdown::Both);
+    }
+}
+
+/// Sends a line without waiting on the client; false once the client is let go.
+fn send<D: 'static>(handle: &LoopHandle<'static, D>, conn: &Rc<RefCell<Conn>>, line: Vec<u8>) -> bool {
+    let mut c = conn.borrow_mut();
+    if c.gone {
+        return false;
+    }
+    let Conn { stream, outbox, .. } = &mut *c;
+    if let Err(err) = outbox.send(&*stream, line) {
+        tracing::debug!(%err, "ipc client let go");
+        if let Some(token) = c.writer.take() {
+            handle.remove(token);
+        }
+        c.end();
+        return false;
+    }
+    if !c.outbox.lines.is_empty() && c.writer.is_none() {
+        let Ok(fd) = c.stream.try_clone() else {
+            c.end();
+            return false;
+        };
+        let weak = Rc::downgrade(conn);
+        let token = handle.insert_source(Generic::new(fd, Interest::WRITE, Mode::Level), move |_, _, _| {
+            let Some(conn) = weak.upgrade() else { return Ok(PostAction::Remove) };
+            let mut c = conn.borrow_mut();
+            let Conn { stream, outbox, .. } = &mut *c;
+            let result = outbox.flush(&*stream);
+            if result.is_ok() && !c.outbox.lines.is_empty() {
+                return Ok(PostAction::Continue);
+            }
+            c.writer = None;
+            if result.is_err() {
+                c.end();
+            }
+            Ok(PostAction::Remove)
+        });
+        match token {
+            Ok(token) => c.writer = Some(token),
+            Err(_) => {
+                c.end();
+                return false;
+            }
+        }
+    }
+    true
+}
+
 fn accept(handle: &LoopHandle<'static, Subline>, stream: UnixStream) {
-    // A client that stops reading must not stall the compositor.
-    let _ = stream.set_write_timeout(Some(Duration::from_millis(100)));
+    let conn = match stream.set_nonblocking(true).and_then(|()| Conn::new(&stream)) {
+        Ok(conn) => conn,
+        Err(e) => return tracing::warn!(%e, "ipc client"),
+    };
+    let writer = handle.clone();
     let mut buf = Vec::new();
     let result = handle.insert_source(Generic::new(stream, Interest::READ, Mode::Level), move |_, stream, state| {
         let mut chunk = [0; 4096];
         let n = match (&**stream).read(&mut chunk) {
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) => return Ok(PostAction::Continue),
             Ok(0) | Err(_) => return Ok(PostAction::Remove),
             Ok(n) => n,
         };
@@ -85,21 +203,18 @@ fn accept(handle: &LoopHandle<'static, Subline>, stream: UnixStream) {
         while let Some(end) = buf.iter().position(|&b| b == b'\n') {
             let line: Vec<u8> = buf.drain(..=end).collect();
             let reply: Reply = match serde_json::from_slice::<Request>(&line) {
-                Ok(Request::EventStream) => match stream.try_clone() {
-                    Ok(s) => {
-                        if let Some(ipc) = &mut state.ipc {
-                            ipc.event_streams.push(s);
-                        }
-                        Ok(Response::Handled)
+                Ok(Request::EventStream) => {
+                    if let Some(ipc) = &mut state.ipc {
+                        ipc.subscribers.push(conn.clone());
                     }
-                    Err(e) => Err(e.to_string()),
-                },
+                    Ok(Response::Handled)
+                }
                 Ok(request) => state.handle_request(request),
                 Err(e) => Err(format!("bad request: {e}")),
             };
-            let mut out = serde_json::to_string(&reply).unwrap();
-            out.push('\n');
-            if (&**stream).write_all(out.as_bytes()).is_err() {
+            let mut out = serde_json::to_vec(&reply).unwrap();
+            out.push(b'\n');
+            if !send(&writer, &conn, out) {
                 return Ok(PostAction::Remove);
             }
         }
@@ -247,5 +362,72 @@ impl From<ColumnWidth> for subline_ipc::ColumnWidth {
             ColumnWidth::FiveSixths => Self::FiveSixths,
             ColumnWidth::Full => Self::Full,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use smithay::reexports::calloop::EventLoop;
+
+    use super::*;
+
+    #[test]
+    fn a_client_that_never_reads_is_let_go_without_waiting() {
+        let mut event_loop: EventLoop<()> = EventLoop::try_new().unwrap();
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
+        ours.set_nonblocking(true).unwrap();
+        let conn = Conn::new(&ours).unwrap();
+        let line = vec![b'x'; 200];
+        let start = Instant::now();
+        let mut sent = 0;
+        while send(&event_loop.handle(), &conn, line.clone()) {
+            sent += 1;
+            assert!(sent < 1_000_000, "never let go");
+        }
+        assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
+        assert!(sent > BEHIND, "the socket holds some");
+        assert!(!send(&event_loop.handle(), &conn, line.clone()), "stays gone");
+        event_loop.dispatch(Some(Duration::ZERO), &mut ()).unwrap();
+        drop(ours);
+        theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let mut got = Vec::new();
+        theirs.read_to_end(&mut got).unwrap();
+        assert!(got.len() >= (sent - BEHIND) * line.len(), "what the socket took, then the end");
+    }
+
+    #[test]
+    fn a_slow_reader_gets_every_line_in_order() {
+        let mut event_loop: EventLoop<()> = EventLoop::try_new().unwrap();
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        ours.set_nonblocking(true).unwrap();
+        let conn = Conn::new(&ours).unwrap();
+        let reader = std::thread::spawn(move || {
+            let mut lines = std::io::BufRead::lines(std::io::BufReader::new(theirs));
+            let mut n = 0;
+            while let Some(Ok(line)) = lines.next() {
+                assert_eq!(line, format!("{n:0>4000}"));
+                n += 1;
+                if n % 100 == 0 {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            }
+            n
+        });
+        let total = 2000;
+        for n in 0..total {
+            assert!(send(&event_loop.handle(), &conn, format!("{n:0>4000}\n").into_bytes()), "line {n}");
+            while conn.borrow().outbox.lines.len() > BEHIND / 2 {
+                event_loop.dispatch(Some(Duration::from_millis(100)), &mut ()).unwrap();
+            }
+        }
+        while conn.borrow().writer.is_some() {
+            event_loop.dispatch(Some(Duration::from_millis(100)), &mut ()).unwrap();
+        }
+        assert!(conn.borrow().outbox.lines.is_empty());
+        drop(conn);
+        drop(ours);
+        assert_eq!(reader.join().unwrap(), total);
     }
 }
