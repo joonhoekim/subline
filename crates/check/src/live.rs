@@ -482,6 +482,9 @@ impl Live {
         }
         let Response::Inputs(devices) = self.send(&Request::Inputs)? else { return Err("no inputs".into()) };
         self.save("inputs.json", &devices);
+        if devices.is_empty() && !self.isolated {
+            return Err("no input devices: not even the power key".into());
+        }
         let panel = self.panel()?;
         let touch: Vec<_> = devices.iter().filter(|d| d.touch).collect();
         if touch.is_empty() {
