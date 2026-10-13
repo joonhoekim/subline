@@ -202,7 +202,7 @@ impl Subline {
         let screen = self.osk_screen();
         let on_ribbon = screen.is_some_and(|i| self.view_of_screen(i) == subline_ipc::View::Ribbon);
         let typing = self.field.is_some() || (on_ribbon && self.text_inputs.active().is_some());
-        let wanted = screen.is_some() && ((typing && !self.osk.dismissed && self.osk_auto()) || self.osk.manual);
+        let wanted = screen.is_some() && self.settings.flag("shell.osk") && ((typing && !self.osk.dismissed && self.osk_auto()) || self.osk.manual);
         if wanted && let Some(i) = screen {
             let output = self.displays.list[i].output.clone();
             if self.displays.osk.as_ref() != Some(&output) && self.osk.is_up() {

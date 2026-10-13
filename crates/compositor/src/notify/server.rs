@@ -97,7 +97,7 @@ pub(super) fn plain(text: &str) -> String {
 
 impl Subline {
     /// Takes the session bus's notification name; another server holding it is left alone.
-    pub fn notes_start(&mut self, handle: &LoopHandle<'static, crate::state::State>) {
+    fn notes_start(&mut self, handle: &LoopHandle<'static, crate::state::State>) {
         let (tx, rx) = channel::channel();
         let server = Server { next: AtomicU32::new(1), tx: Mutex::new(tx) };
         let conn = zbus::blocking::connection::Builder::session().and_then(|b| b.serve_at(PATH, server)).and_then(|b| b.name(IFACE)).and_then(|b| b.build());
@@ -112,6 +112,18 @@ impl Subline {
                 });
             }
             Err(err) => tracing::warn!(%err, "no notification server"),
+        }
+    }
+
+    /// Holds the notification name while this session serves notifications and the settings
+    /// say so; let go, another daemon may take it.
+    pub fn notes_follow(&mut self) {
+        let want = self.notes.serve && self.settings.flag("notifications.server");
+        if want && self.notes.conn.is_none() {
+            let handle = self.loop_handle.clone();
+            self.notes_start(&handle);
+        } else if !want && self.notes.conn.take().is_some() {
+            tracing::info!("notification server let go");
         }
     }
 

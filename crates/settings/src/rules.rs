@@ -4,6 +4,7 @@
 use subline_config::{Knob, Settings};
 
 const NOT_STACKED: &str = "아래로 쌓기에서는 쓰지 않는다. 방식을 '격자'나 '고정'으로 바꾸면 고를 수 있다";
+const NO_OSK: &str = "화상 키보드를 끄면 쓰이지 않는다. 화면 페이지 '셸 구성'의 화상 키보드를 켜면 고를 수 있다";
 const NO_HIGHLIGHT: &str = "'포커스 강조'를 켜면 고를 수 있다";
 
 /// Knobs other settings decide for or leave unused: (knob, when, what the row says then).
@@ -12,6 +13,10 @@ const RULED: &[(&str, fn(&Settings) -> bool, &str)] = &[
     ("empty.content", |s| s.flag("empty.follow_physical"), "물리 키보드를 따라 자동으로 정해진다: 키보드가 있으면 없음, 없으면 홈. 위의 '물리 키보드 따라가기'를 끄면 직접 고를 수 있다"),
     ("workspaces.count", stacked, NOT_STACKED),
     ("workspaces.start", stacked, NOT_STACKED),
+    ("strip.ribbon_icons", |s| !s.flag("shell.strip"), "상단 스트립을 끄면 쓰이지 않는다. '셸 구성'의 상단 스트립을 켜면 고를 수 있다"),
+    ("keyboard.auto_show", |s| !s.flag("shell.osk"), NO_OSK),
+    ("keyboard.preview", |s| !s.flag("shell.osk"), NO_OSK),
+    ("keyboard.long_press", |s| !s.flag("shell.osk"), NO_OSK),
     ("focus.border", |s| !s.flag("focus.highlight"), NO_HIGHLIGHT),
     ("focus.border_color", |s| !s.flag("focus.highlight") || !s.flag("focus.border"), "테두리를 켜면 고를 수 있다"),
     ("focus.dim", |s| !s.flag("focus.highlight"), NO_HIGHLIGHT),

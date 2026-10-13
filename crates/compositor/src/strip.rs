@@ -92,7 +92,7 @@ pub struct Strip {
 impl Subline {
     // TODO: the hidden setting, where nothing is reserved and a top-edge pull peeks the strip.
     pub fn strip_reserve(&self) -> i32 {
-        STRIP_H
+        if self.settings.flag("shell.strip") { STRIP_H } else { 0 }
     }
 
     pub fn strip_layout(&self, status_w: i32) -> Option<StripLayout> {
@@ -217,7 +217,7 @@ impl Subline {
     /// its cells, each only where it is; elsewhere what a tap at the top edge there does.
     pub fn strip_click(&mut self, pos: Point<f64, Logical>) -> bool {
         let Some(view) = self.viewport().map(|v| v.to_f64()) else { return false };
-        if !view.contains(pos) || pos.y >= view.loc.y + STRIP_H as f64 {
+        if !view.contains(pos) || pos.y >= view.loc.y + self.strip_reserve() as f64 {
             return false;
         }
         let zone = self.top_zone_at((pos.x - view.loc.x) / view.size.w);
@@ -305,7 +305,7 @@ impl Subline {
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
-        let Some(view) = self.viewport() else { return Vec::new() };
+        let Some(view) = self.viewport().filter(|_| self.strip_reserve() > 0) else { return Vec::new() };
         let status = self.status_text();
         let status_w = self.paint.label(&status, FONT, WHITE, scale).size.w;
         let Some(layout) = self.strip_layout(status_w) else { return Vec::new() };

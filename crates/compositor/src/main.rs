@@ -166,7 +166,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     state.ipc = Some(ipc);
     if (drm || notifications) && !greeter {
-        state.notes_start(&handle);
+        state.notes.serve = true;
+        state.notes_follow();
     }
     if headless.is_none() && !greeter {
         state.providers_control_start();
