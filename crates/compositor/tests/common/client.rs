@@ -62,8 +62,18 @@ pub struct PointerLog {
     pub scrolls: AtomicU32,
 }
 
+/// What the window asks of the compositor next.
+pub enum Ask {
+    /// Fullscreen, on the output of that name if one is given.
+    Fullscreen(Option<String>),
+    Unfullscreen,
+}
+
 /// A solid-color xdg toplevel on its own thread; it redraws at every configured size.
 pub struct TestWindow {
+    /// The last configure: width, height, fullscreen.
+    pub configured: Arc<std::sync::Mutex<(u32, u32, bool)>>,
+    ask: Arc<std::sync::Mutex<Option<Ask>>>,
     pub drawn_width: Arc<AtomicU32>,
     /// The compositor asked it to close; it does, like an app with nothing to save.
     pub closed: Arc<AtomicBool>,
@@ -87,6 +97,14 @@ impl TestWindow {
     /// side and the default input region covers all of it.
     pub fn open_with_shadow(wayland_socket: &Path, app_id: &str, color: u32, shadow: i32) -> Self {
         Self::spawn(wayland_socket, app_id, color, shadow, false)
+    }
+
+    pub fn ask(&self, ask: Ask) {
+        *self.ask.lock().unwrap() = Some(ask);
+    }
+
+    pub fn configured(&self) -> (u32, u32, bool) {
+        *self.configured.lock().unwrap()
     }
 
     pub fn open_typing(wayland_socket: &Path, app_id: &str, color: u32) -> Self {
@@ -123,12 +141,15 @@ impl TestWindow {
         let frames = Arc::new(AtomicU32::new(0));
         let presented = Arc::new(AtomicU32::new(0));
         let pointer = Arc::new(PointerLog::default());
+        let configured = Arc::new(std::sync::Mutex::new((0, 0, false)));
+        let ask: Arc<std::sync::Mutex<Option<Ask>>> = Arc::default();
         let (app_id, width, log, text2, stop2, closed2, pointer2) =
             (app_id.to_owned(), drawn_width.clone(), touch.clone(), text.clone(), stop.clone(), closed.clone(), pointer.clone());
+        let (configured2, ask2) = (configured.clone(), ask.clone());
         let heard = framed.then(|| frames.clone());
         let shown = feedback.then(|| presented.clone());
-        let thread = std::thread::spawn(move || run(stream, &app_id, color, shadow, typing, dialog, heard, shown, width, log, text2, stop2, closed2, pointer2));
-        Self { drawn_width, closed, touch, text, frames, presented, pointer, stop, thread: Some(thread) }
+        let thread = std::thread::spawn(move || run(stream, &app_id, color, shadow, typing, dialog, heard, shown, width, log, text2, stop2, closed2, pointer2, configured2, ask2));
+        Self { configured, ask, drawn_width, closed, touch, text, frames, presented, pointer, stop, thread: Some(thread) }
     }
 }
 
@@ -164,6 +185,7 @@ struct State {
     frames: Option<Arc<AtomicU32>>,
     framing: bool,
     presentation: Option<(WpPresentation, Arc<AtomicU32>)>,
+    configured: Arc<std::sync::Mutex<(u32, u32, bool)>>,
 }
 
 fn run(
@@ -181,6 +203,8 @@ fn run(
     stop: Arc<AtomicBool>,
     closed: Arc<AtomicBool>,
     pointer: Arc<PointerLog>,
+    configured: Arc<std::sync::Mutex<(u32, u32, bool)>>,
+    ask: Arc<std::sync::Mutex<Option<Ask>>>,
 ) {
     let conn = Connection::from_socket(stream).unwrap();
     let (globals, mut queue) = registry_queue_init::<State>(&conn).unwrap();
@@ -221,6 +245,7 @@ fn run(
         frames,
         framing: false,
         presentation: None,
+        configured,
     };
     if let Some(presented) = presented {
         state.presentation = Some((globals.bind(&qh, 1..=2, ()).expect("wp_presentation"), presented));
@@ -230,6 +255,14 @@ fn run(
         state.text_input = Some(manager.get_text_input(&seat, &qh, TextInputData));
     }
     while !stop.load(Ordering::Relaxed) && !state.closed.load(Ordering::Relaxed) {
+        match ask.lock().unwrap().take() {
+            Some(Ask::Fullscreen(name)) => {
+                let output = name.and_then(|n| state.output.outputs().find(|o| state.output.info(o).and_then(|i| i.name).as_deref() == Some(&n)));
+                state.window.set_fullscreen(output.as_ref());
+            }
+            Some(Ask::Unfullscreen) => state.window.unset_fullscreen(),
+            None => {}
+        }
         queue.flush().unwrap();
         if let Some(guard) = queue.prepare_read() {
             let mut pfd = libc::pollfd { fd: guard.connection_fd().as_raw_fd(), events: libc::POLLIN, revents: 0 };
@@ -284,6 +317,7 @@ impl WindowHandler for State {
         }
         let width = configure.new_size.0.map_or(256, |v| v.get());
         let height = configure.new_size.1.map_or(256, |v| v.get());
+        *self.configured.lock().unwrap() = (width, height, configure.is_fullscreen());
         if self.frames.is_some() && !std::mem::replace(&mut self.framing, true) {
             let surface = self.window.wl_surface();
             surface.frame(qh, smithay_client_toolkit::compositor::FrameCallbackData(surface.clone()));

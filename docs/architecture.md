@@ -61,6 +61,7 @@ graph TB
   end
   subgraph place["배치"]
     state["state.rs<br/>State·Subline<br/>relayout·reposition·layout_here<br/>insets·work_area"]
+    fullscreen["fullscreen.rs<br/>전체 화면 창: 자리 덮어쓰기<br/>앞에 그리기·히트"]
   end
   subgraph shellsg["셸 화면"]
     surfaces["surfaces.rs<br/>표면 표 SURFACES<br/>Here·Cx·Draw·Fx·Parts·Memo"]
@@ -103,6 +104,7 @@ graph TB
   shell --> state
   state --> grids --> layout
   state --> displays
+  state --> fullscreen
   outputs --> displays
   udev & headless & winit --> outputs
   frame --> backend
@@ -139,6 +141,7 @@ classDiagram
     recognizer, drag, edge, shell_touch, top_zone : 전역 입력
     greeter, lock : 모달
     window_focus, layer_focus : 키보드 주인의 재료
+    dialogs, fullscreen : 대화상자, 전체 화면 창
     settings, session, outputs, frames, captures, shader
   }
   class Displays {
@@ -191,9 +194,10 @@ classDiagram
 - **격자**: 모든 격자는 `Grids`에 번호마다 있고 꺼내지 않는다. 디스플레이는 보이는 격자의 번호(`Display.grid`)만 적는다. 셸 코드는 `self.layout()`·`layout_mut()`로 손에 든 디스플레이가 보이는 격자의 `Layout<Window>`(`layout.rs`)를 쓰고, 번호를 아는 코드는 `self.grids.get(g)`·`get_mut(g)`. 격자가 없는 번호(`home`이 없는 자리)도 빈 `Layout`을 갖고 있어 격자를 정리하는 동안 디스플레이가 잠깐 그 번호에 설 수 있다(`grids_settle`이 먼저 모두 비켜 세운다). 창 찾기(`window_for_surface`, `grid_of_window`)는 색인 없이 저장소를 훑는다: 디버그 빌드에서 창 1~40개에 한 번 0.5~1.7 µs라 커밋마다 한 번이면 색인과 그것을 맞출 규칙이 값을 못 한다.
 - **손에 든 디스플레이**: 디스플레이를 말하지 않는 코드는 `Displays.at`의 것을 `desk()`·`desk_mut()`·`layout()`·`viewport()`·`insets()`·`mm()`로 읽는다: 보기 상태 바꾸기(`shell.rs`), 제스처(`gesture.rs`), 배치(`relayout`·`layout_here`), 격자 정리, 동작과 IPC, 오버뷰·타일·홈 끌기·OSK·layer·잠금의 손가락. 손가락이 하나라도 닿아 있는 동안(`touching()`)은 포인터도 다른 손가락도 손에 든 디스플레이를 옮기지 않는다: 손가락의 좌표가 손에 든 디스플레이의 점이기 때문이다. 입력은 먼저 `focus_display`로 손가락이 닿은 디스플레이를 키보드 디스플레이로 만들고, 그 밖에서 손에 든 디스플레이는 늘 키보드 디스플레이다. `with_display(출력, f)`·`with_display_at(i, f)`는 이 이름만 잠깐 옮기고, 쓰는 곳은 배치(`relayout`·`reposition`이 디스플레이마다 `layout_here`, 새 격자에 `home_gives_way`), 격자 정리(`take_grid`), 설정 적용과 디스플레이 추가 때의 `shell_changed`, 효과 하기뿐이다.
 - **프로토콜**: Smithay의 핸들러는 `protocols/`에 프로토콜마다 파일 하나다. `Protocols::new`가 시작할 때 전역을 모두 만들고(dmabuf 전역만 가져올 수 있는 백엔드, 곧 udev가 만든다) Smithay가 두는 상태를 `Subline.protocols`에 둔다. 핸들러의 `*_state()`는 그 필드를 돌려준다. 시트(`Subline.seat`)와 text-input·input-method의 모델(`Subline.text_inputs`·`input_method`)은 셸과 입력이 늘 쓰므로 바깥에 있다. Smithay에 없는 wlr-screencopy·wlr-foreign-toplevel-management, Smithay의 것이 Smithay의 text-input에 묶인 input-method-v2, Smithay의 것이 루프 상태를 디스패치 상태로 요구하는 ext-idle-notify는 여기서 쓴 디스패치(`Dispatch2`)다. 내놓는 전역의 이름은 `GLOBALS`에 적고 IPC `version`이 돌려주며, 시험이 레지스트리와 맞춰 본다. security-context로 들어온 제한된 클라이언트에는 특권 전역을 숨긴다(`unrestricted`).
-- **layer 표면**: 디스플레이마다의 저장은 Smithay의 `layer_map_for_output`(출력의 user data)이고 subline은 따로 들고 있지 않다. 공간에서의 자리는 그 디스플레이 보기의 구석 + 지도의 자리이고, 스트립이 보이는 동안 위 변에 매달린 표면은 스트립 높이만큼 내린다(`layers_on`). `insets()`는 스트립 높이에 지도의 남은 영역(`non_exclusive_zone`)을 네 변으로 더한다(`layer_insets`). `relayout`이 처음에 모든 디스플레이의 지도를 다시 놓고, 커밋은 그 디스플레이의 지도만 다시 놓고 남은 영역이 바뀌면 `relayout`을 부른다. 히트 테스트는 `surface_under` 하나다: 잠긴 동안은 잠금 표면만, 아니면 overlay·top → 창(팝업 먼저) → bottom·background. 포인터는 `pointer_under`가 그 위에 보기를 얹는다(리본이면 `surface_under`, 홈·오버뷰는 overlay·top만, 그리터 위는 없음).
+- **layer 표면**: 디스플레이마다의 저장은 Smithay의 `layer_map_for_output`(출력의 user data)이고 subline은 따로 들고 있지 않다. 공간에서의 자리는 그 디스플레이 보기의 구석 + 지도의 자리이고, 스트립이 보이는 동안 위 변에 매달린 표면은 스트립 높이만큼 내린다(`layers_on`). `insets()`는 스트립 높이에 지도의 남은 영역(`non_exclusive_zone`)을 네 변으로 더한다(`layer_insets`). `relayout`이 처음에 모든 디스플레이의 지도를 다시 놓고, 커밋은 그 디스플레이의 지도만 다시 놓고 남은 영역이 바뀌면 `relayout`을 부른다. 히트 테스트는 `surface_under` 하나다: 잠긴 동안은 잠금 표면만, 아니면 overlay·top → 창(팝업 먼저) → bottom·background. 전체 화면 창 위에서는 top이 빠진다(`layers_over`). 포인터는 `pointer_under`가 그 위에 보기를 얹는다(리본이면 `surface_under`, 홈·오버뷰는 overlay·top만, 그리터 위는 없음).
 - **모달**: 그리터와 잠금은 한 모달 상태다(`Subline::modal() -> Option<ModalKind>`, 잠금이 먼저). 입력·홈·제스처·표면 표가 모두 이것을 본다. 상태는 각자 갖는다: 그리터는 `Subline.greeter`(greetd와는 `greetd.rs`), 잠금은 `Subline.lock`(`lock.rs`: 잠갔는지, 잠근 클라이언트, 확인을 기다리는 `SessionLocker`와 이미 그린 디스플레이, 디스플레이마다 잠금 표면). 잠금 확인은 모든 디스플레이가 잠긴 프레임을 그린 뒤(`frame_rendered` → `lock_drawn`)다. 잠근 클라이언트가 죽어도 잠긴 채이고, 잠긴 동안 IPC의 셸 동작은 거절한다.
 - **키보드 포커스**: 누가 키보드를 갖는지는 `keyboard_focus.rs`의 `keyboard_owner()` 하나가 정한다(`KeyboardOwner`: 잠금 > 배타 layer > 셸 입력칸 > 눌러 고른 요청형 layer > 창). `relayout`은 포커스된 창을 `Subline.window_focus`에 적기만 하고, wl_keyboard 포커스는 `keyboard_focus_update()`가 준다(layer 커밋·사라짐, 잠금·풀기, 누르기도 부른다). 포커스가 바뀌면 `pointer_refocus()`가 커서 자리의 히트 테스트로 포인터 포커스를 다시 보낸다(커서는 옮기지 않는다). 클릭도 버튼 전에 같은 것을 부른다.
+- **전체 화면**: 배치 모델은 모른다. `Subline.fullscreen`(창 목록)에 든 창은 `layout_here`가 보기가 리본일 때 제 칸(컬럼)의 보기 전체로 자리를 덮어쓰고 `fullscreen` 상태로 configure한다. `relayout`이 처음에 `fullscreen_settle`로 제 워크스페이스의 포커스가 아닌 창(과 격자를 떠난 창)을 목록에서 뺀다. 그리기는 표면 표의 `Fullscreen` 자리가 디스플레이가 리본에 쉬는 동안만 하고(`fullscreen_in_front`), 그동안 `Windows`는 그 창을 건너뛰며 스트립은 패널이 없으면 숨는다(`strip_covered`). 보기가 리본과 오버뷰·홈 사이로 바뀌면 `shell_changed`가 다음 루프에 `relayout`을 건다(`fullscreen_view_changed`, `Desk.fullscreen_laid`).
 
 ## 규칙
 
@@ -291,6 +295,7 @@ sequenceDiagram
 | `Osk` | `osk.rs` | 전역 `osk`, 제 디스플레이 `Displays.osk` | 4 |
 | `Modal` | `greeter.rs`, `lock.rs` | 전역 `greeter`·`lock` | 5 |
 | `Dock` | `dock.rs` | `Desk.dock` | 6 |
+| `Fullscreen` | `fullscreen.rs` | 전역 `fullscreen`(창 목록) | (창의 차지로) |
 | `Hints` | `dock.rs` | (터치 디스플레이의 핸들·힌트) | |
 | `Top` | `layers.rs` | 출력의 layer 지도 | 7 |
 | `Home` | `home.rs` | 전역 `home`, `Desk.home_baked` | (오버뷰의 손가락) |
@@ -384,6 +389,7 @@ graph TB
 | 그리터와 잠금 | **modal** (`modal()`, `ModalKind`) | 옛 `greeter.is_some()` 검사 |
 | 시스템 값의 한 영역과 그것을 보는 쪽 | **provider**, **Consumer** (`providers/`) | |
 | 패널이 보이는 것 | **page** (`PageId`, `PageInput`) | |
+| 창 하나가 제 디스플레이 전체를 덮음 | **fullscreen** (`Subline.fullscreen`, `fullscreen_in_front`, `strip_covered`) | 칸을 채우는 타일은 **maximize**(`maximize-tile`, `Workspace.maximized`) |
 
 ## 진행
 

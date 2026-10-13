@@ -9,11 +9,11 @@
 - 단축키는 설정의 바인딩 표(키 조합 → 액션 이름)로 정한다. 아래 표는 기본 프리셋이다. 앱 실행(spawn) 액션도 바인딩할 수 있다 \[P6\].
 - 다른 컴포지터에서 쓰던 키맵을 프리셋으로 제공한다. 첫 프리셋은 niri·Hyprland에서 쓰던 IJKL 키맵이다 \[잠정\]:
   - Mod+IJKL과 방향키로 이동, Shift를 더하면 창을 데리고 이동, Ctrl을 더하면 창을 그쪽 디스플레이의 격자로 보내기, Mod+1~9 격자(격자 N을 그 격자의 디스플레이에, 없으면 포커스된 디스플레이에 만들어, [여러 디스플레이](multi-display.md)), Mod+Ctrl+1~9 창을 격자 N으로 보내기(2026-10-12 사람 결정, 같은 날 격자가 디스플레이에 속하도록 바꿨다). 칸은 Mod+방향으로 간다.
-  - 기호와 머슬 메모리를 따른다: Mod+-/+ 폭 1/6씩, Mod+F 타일을 칸 가득 키우기(두 프리셋 모두), Mod+E 파일 관리자(Windows 탐색기처럼), Mod+O 오버뷰(격자의 오버뷰에서 다시 누르면 한눈에 보기, 한 번 더 누르면 리본), Mod+H 기본 칸(격자에서는 가운데 칸, 고정 방식에서는 기본 워크스페이스, 2026-10-12), Mod+C control center, Mod+N 알림, Mod+Return 터미널, Mod+Q 닫기.
+  - 기호와 머슬 메모리를 따른다: Mod+-/+ 폭 1/6씩, Mod+F 타일을 칸 가득 키우기(두 프리셋 모두), F11 전체 화면(두 프리셋 모두, 브라우저처럼), Mod+E 파일 관리자(Windows 탐색기처럼), Mod+O 오버뷰(격자의 오버뷰에서 다시 누르면 한눈에 보기, 한 번 더 누르면 리본), Mod+H 기본 칸(격자에서는 가운데 칸, 고정 방식에서는 기본 워크스페이스, 2026-10-12), Mod+C control center, Mod+N 알림, Mod+Return 터미널, Mod+Q 닫기.
   - Mod+Space는 런처, 곧 홈이다. 따로 런처를 두지 않는다: 아이콘과 함께 앱이 나열되고 바로 타이핑해 거르는 홈이 런처가 하는 일(앱 이름으로 켜기)을 그대로 한다. Mod+,는 설정 UI가 생기면 그것을 연다. Mod+U는 비워 둔다.
 - 키 리매핑(Caps 레이어, tap-hold, 홈row modifier)은 subline이 하지 않는다. keyd나 kanata처럼 컴포지터 아래에서 도는 리매퍼의 몫이고, subline은 리매핑된 키를 받는다. 리매퍼가 `subline msg`를 직접 부르는 방식은 권하지 않는다. 셸 동작은 바인딩을 거쳐야 제스처와 같은 경로로 재생된다.
 - 바인딩 목록은 IPC로 읽을 수 있게 해서 치트시트를 만들 수 있게 한다([셸 인터페이스](ipc.md)).
-- 설정에서는 `[keys] preset = "default"|"ijkl"`로 프리셋을 고르고, `[keys.bind]`의 `"Mod+Shift+J" = "move-column-left"`가 그 위에 덧씌워진다. 동작은 액션 이름, `spawn:<명령>`, `workspace:<n>`(지금 격자의 칸·워크스페이스 n), `grid:<n>`(격자 n), `send-to-grid:<n>`(창을 격자 n으로)이고 `"none"`은 프리셋의 키를 푼다. 글자 키는 대소문자를 가리지 않고 Shift는 따로 적는다.
+- 설정에서는 `[keys] preset = "default"|"ijkl"`로 프리셋을 고르고, `[keys.bind]`의 `"Mod+Shift+J" = "move-column-left"`가 그 위에 덧씌워진다. 동작은 액션 이름, `spawn:<명령>`, `workspace:<n>`(지금 격자의 칸·워크스페이스 n), `grid:<n>`(격자 n), `send-to-grid:<n>`(창을 격자 n으로)이고 `"none"`은 프리셋의 키를 푼다. 글자 키는 대소문자를 가리지 않고 Shift는 따로 적는다. Mod 없는 조합(`"F11"`)도 묶을 수 있고, 그 키는 앱에 가지 않는다(2026-10-13).
 - 터미널은 `terminal` 동작이다(ijkl의 Mod+Return, 2026-10-13) \[잠정\]: `$TERMINAL`, 없으면 `xdg-terminal-exec`, 없으면 PATH에 있는 알려진 터미널의 첫째(`x-terminal-emulator`(Debian의 대안 선택), foot, kitty, alacritty, ghostty, wezterm, ptyxis, gnome-terminal, kgx, konsole, xfce4-terminal, xterm). 홈에서 여는 터미널 앱(`Terminal=true`)도 같은 터미널로 연다. 전에는 Debian 전용 `x-terminal-emulator`를 박아 두었다.
 - `Mod`는 `keys.mod`(기본 Super)다. winit 중첩에서는 바깥 데스크톱이 Super를 가져가므로 Alt가 Mod를 대신하고, Super+Alt 조합은 Alt 하나가 된다. 목록은 `subline msg bindings`로 읽는다.
 
@@ -36,5 +36,6 @@
 | 컬럼 폭 순환 (격자: 타일의 몫 1/3·1/2·2/3) | — | Super+R |
 | 컬럼 폭 1/6 넓히기/좁히기 (격자: 타일의 몫 1/6씩) | 격자: 타일 사이 경계 끌기 | Super+=/- |
 | 타일을 칸 가득 키우기, 다시 하면 되돌리기 (`maximize-tile`, 격자만) | 경계 두 번 탭 (`[gestures]`에서도 고를 수 있다) | Super+F (2026-10-12) |
+| 전체 화면 켜고 끄기 (`toggle-fullscreen`, [전체 화면](fullscreen.md)) | — (`[gestures]`에서 고를 수 있다) | F11, Mod 없이 (두 프리셋, 2026-10-13) |
 | 타일 옮기기 (격자) | 경계를 길게 눌러 끌기, 오버뷰에서 타일을 길게 눌러 끌기 | Super+Alt+Shift+방향 |
 | 키보드(OSK) 토글 | 우측 엣지 아래쪽에서 안쪽으로 쓸기 | Super+K |

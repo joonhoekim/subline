@@ -29,7 +29,7 @@ impl Rng {
     }
 }
 
-const ACTIONS: [Action; 16] = [
+const ACTIONS: [Action; 17] = [
     Action::FocusColumnLeft,
     Action::FocusColumnRight,
     Action::FocusWorkspaceUp,
@@ -46,6 +46,7 @@ const ACTIONS: [Action; 16] = [
     Action::MoveWindowToDisplayRight,
     Action::FocusDefaultWorkspace,
     Action::WidenColumn,
+    Action::ToggleFullscreen,
 ];
 
 /// Windows first: they hang up before the compositor goes.

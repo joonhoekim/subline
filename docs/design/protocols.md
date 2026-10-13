@@ -9,7 +9,7 @@ subline이 내놓는 Wayland 전역과, 데스크톱 도구가 그것으로 무�
 | 전역 | 쓰는 것 | 메모 |
 | --- | --- | --- |
 | `wl_compositor`, `wl_subcompositor`, `wl_shm`, `wl_seat`, `wl_output`, `zxdg_output_manager_v1`, `wl_data_device_manager` | 모든 앱 | 끌어 놓기는 받지 않는다(시작하면 바로 취소) |
-| `xdg_wm_base` | 모든 앱 | 창은 격자에, 부모가 있는 창은 부모 위의 대화상자로 |
+| `xdg_wm_base` | 모든 앱 | 창은 격자에, 부모가 있는 창은 부모 위의 대화상자로. 전체 화면 요청을 받는다(청한 디스플레이는 그 창이 손에 든 디스플레이의 격자에 있을 때만 따른다, [전체 화면](fullscreen.md)). 최대화·최소화 요청은 받지 않는다 |
 | `xdg_activation_v1` | 링크 열기, 알림 동작 | 10초 안의 토큰만 창을 앞으로 부른다. 앱이 청한 토큰은 키보드를 가진 앱이 그 뒤의 입력 이벤트 serial을 붙여 청했을 때만 쓸 수 있다(뒤에 있는 앱이 스스로 앞으로 나오지 못한다). subline이 만든 토큰(알림 동작)은 늘 쓴다. 샌드박스 앱도 같은 규칙이고, 쓸 수 없는 토큰의 창을 표시(urgent)하는 것은 없다 \[잠정\] |
 | `zwp_text_input_manager_v3` | GTK·Qt 입력란 | 화상 키보드와 한글 조합, 외부 입력기가 쓴다([OSK](osk.md)) |
 | `wp_viewporter`, `wp_fractional_scale_manager_v1`, `wp_single_pixel_buffer_manager_v1`, `wp_content_type_manager_v1` | 동영상, HiDPI 앱 | content-type은 받기만 하고 아직 쓰지 않는다 |
@@ -30,7 +30,7 @@ subline이 내놓는 Wayland 전역과, 데스크톱 도구가 그것으로 무�
 | `zwp_pointer_constraints_v1`, `zwp_relative_pointer_manager_v1` | 게임, 원격 데스크톱, 3D 도구 | 잠긴 포인터는 움직이지 않고 창은 상대 움직임만 듣는다. 가둔 포인터는 창(과 지정한 영역) 밖으로 나가지 않는다. 포인터가 영역 안에 있을 때 걸리고, 창을 떠나면 풀린다. 마우스가 셸을 손가락처럼 쓰는 동안(셸 포인터)은 걸지 않는다 |
 | `ext_data_control_manager_v1`, `zwlr_data_control_manager_v1` | cliphist, `wl-paste --watch`, 셸의 클립보드 기록 | 창 없이 클립보드를 읽고 쓴다. 기본 선택(primary selection)은 없다 |
 | `ext_foreign_toplevel_list_v1` | 작업 표시줄, 창 캡처의 창 고르기 | 모든 창(대화상자 포함)의 제목과 app id |
-| `zwlr_foreign_toplevel_manager_v1` (v3) | DankMaterialShell, Waybar | 활성은 키보드 포커스를 가진 창 하나다. 활성화는 그 창의 격자를 보이고 포커스한다(대화상자면 부모). 닫기는 창에 닫기를 청한다. 최소화·최대화·전체 화면 요청은 타일링 셸에서 받지 않고 버린다 \[잠정\] |
+| `zwlr_foreign_toplevel_manager_v1` (v3) | DankMaterialShell, Waybar | 활성은 키보드 포커스를 가진 창 하나다. 활성화는 그 창의 격자를 보이고 포커스한다(대화상자면 부모). 닫기는 창에 닫기를 청한다. 전체 화면 켜기·끄기는 앱의 요청과 같은 길이고 상태(`fullscreen`)도 알린다([전체 화면](fullscreen.md), 2026-10-13). 최소화·최대화 요청은 타일링 셸에서 받지 않고 버린다 \[잠정\] |
 | `zwlr_screencopy_manager_v1` (v3) | grim, wf-recorder, xdg-desktop-portal-wlr, 셸의 배경 흐림 | 디스플레이 전체나 그 일부(논리 좌표 영역). 손상과 함께(`copy_with_damage`) 청하면 그 클라이언트가 마지막으로 받은 뒤 바뀐 것이 있을 때 보내고 바뀐 곳을 알린다 |
 | `zwp_input_method_manager_v2` | fcitx5 (ibus는 Wayland 프론트엔드가 v2를 말할 때) | 좌석마다 하나. 나중에 붙는 것과 `keyboard.input_method = "builtin"`일 때 붙는 것은 `unavailable`을 받는다. 포커스된 앱의 text-input이 enable이면 활성, 키보드 잡기는 셸 단축키 다음의 키를 받는다(키맵·반복·modifier를 보낸다). 팝업은 커서 사각형 밑에 놓고 창 바로 앞에 그린다([OSK](osk.md)의 외부 입력기) |
 | `zwp_virtual_keyboard_manager_v1` | fcitx5(조합하지 않는 키 돌려주기), wtype | 키는 단축키와 입력기를 지나지 않고 포커스된 앱에 바로 간다. 좌석의 키맵으로 읽는다: 자기 키맵을 올리는 클라이언트(wtype)의 글자는 틀릴 수 있다 |
