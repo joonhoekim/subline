@@ -24,6 +24,7 @@ use smithay_client_toolkit::{
     },
     shm::{Shm, ShmHandler, slot::SlotPool},
 };
+use wayland_protocols::wp::presentation_time::client::{wp_presentation::WpPresentation, wp_presentation_feedback::{self, WpPresentationFeedback}};
 use wayland_protocols::wp::text_input::zv3::client::{
     zwp_text_input_manager_v3::{self, ZwpTextInputManagerV3},
     zwp_text_input_v3::{self, ZwpTextInputV3},
@@ -61,6 +62,8 @@ pub struct TestWindow {
     pub text: Arc<TextLog>,
     /// Frame callbacks heard, for a window that asks for one after each.
     pub frames: Arc<AtomicU32>,
+    /// Buffers the compositor said were shown (wp_presentation), for a window that asks.
+    pub presented: Arc<AtomicU32>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -82,20 +85,25 @@ impl TestWindow {
 
     /// A window and, once it is up, a 300x200 dialog of its own (set_parent).
     pub fn open_with_dialog(wayland_socket: &Path, app_id: &str, color: u32) -> Self {
-        Self::spawn_full(wayland_socket, app_id, color, 0, false, true, false)
+        Self::spawn_full(wayland_socket, app_id, color, 0, false, true, false, false)
     }
 
     /// A window that, like a video player, asks for the next frame each time it hears of one and
     /// commits again with nothing new.
     pub fn open_framed(wayland_socket: &Path, app_id: &str, color: u32) -> Self {
-        Self::spawn_full(wayland_socket, app_id, color, 0, false, false, true)
+        Self::spawn_full(wayland_socket, app_id, color, 0, false, false, true, false)
+    }
+
+    /// A window that asks to hear when each of its buffers is shown.
+    pub fn open_with_feedback(wayland_socket: &Path, app_id: &str, color: u32) -> Self {
+        Self::spawn_full(wayland_socket, app_id, color, 0, false, false, false, true)
     }
 
     fn spawn(wayland_socket: &Path, app_id: &str, color: u32, shadow: i32, typing: bool) -> Self {
-        Self::spawn_full(wayland_socket, app_id, color, shadow, typing, false, false)
+        Self::spawn_full(wayland_socket, app_id, color, shadow, typing, false, false, false)
     }
 
-    fn spawn_full(wayland_socket: &Path, app_id: &str, color: u32, shadow: i32, typing: bool, dialog: bool, framed: bool) -> Self {
+    fn spawn_full(wayland_socket: &Path, app_id: &str, color: u32, shadow: i32, typing: bool, dialog: bool, framed: bool, feedback: bool) -> Self {
         let stream = UnixStream::connect(wayland_socket).expect("connect to subline");
         let drawn_width = Arc::new(AtomicU32::new(0));
         let touch = Arc::new(TouchLog::default());
@@ -103,11 +111,13 @@ impl TestWindow {
         let stop = Arc::new(AtomicBool::new(false));
         let closed = Arc::new(AtomicBool::new(false));
         let frames = Arc::new(AtomicU32::new(0));
+        let presented = Arc::new(AtomicU32::new(0));
         let (app_id, width, log, text2, stop2, closed2) =
             (app_id.to_owned(), drawn_width.clone(), touch.clone(), text.clone(), stop.clone(), closed.clone());
         let heard = framed.then(|| frames.clone());
-        let thread = std::thread::spawn(move || run(stream, &app_id, color, shadow, typing, dialog, heard, width, log, text2, stop2, closed2));
-        Self { drawn_width, closed, touch, text, frames, stop, thread: Some(thread) }
+        let shown = feedback.then(|| presented.clone());
+        let thread = std::thread::spawn(move || run(stream, &app_id, color, shadow, typing, dialog, heard, shown, width, log, text2, stop2, closed2));
+        Self { drawn_width, closed, touch, text, frames, presented, stop, thread: Some(thread) }
     }
 }
 
@@ -140,6 +150,7 @@ struct State {
     closed: Arc<AtomicBool>,
     frames: Option<Arc<AtomicU32>>,
     framing: bool,
+    presentation: Option<(WpPresentation, Arc<AtomicU32>)>,
 }
 
 fn run(
@@ -150,6 +161,7 @@ fn run(
     typing: bool,
     dialog: bool,
     frames: Option<Arc<AtomicU32>>,
+    presented: Option<Arc<AtomicU32>>,
     drawn_width: Arc<AtomicU32>,
     touch: Arc<TouchLog>,
     text: Arc<TextLog>,
@@ -192,7 +204,11 @@ fn run(
         closed,
         frames,
         framing: false,
+        presentation: None,
     };
+    if let Some(presented) = presented {
+        state.presentation = Some((globals.bind(&qh, 1..=2, ()).expect("wp_presentation"), presented));
+    }
     let manager: Option<ZwpTextInputManagerV3> = globals.bind(&qh, 1..=1, TextInputData).ok();
     if let (true, Some(manager), Some(seat)) = (typing, manager, state.seat.seats().next()) {
         state.text_input = Some(manager.get_text_input(&seat, &qh, TextInputData));
@@ -255,6 +271,9 @@ impl WindowHandler for State {
         if self.frames.is_some() && !std::mem::replace(&mut self.framing, true) {
             let surface = self.window.wl_surface();
             surface.frame(qh, smithay_client_toolkit::compositor::FrameCallbackData(surface.clone()));
+        }
+        if let Some((presentation, presented)) = &self.presentation {
+            presentation.feedback(self.window.wl_surface(), qh, presented.clone());
         }
         self.draw(width, height);
     }
@@ -387,6 +406,18 @@ impl wayland_client::Dispatch<ZwpTextInputV3, TextInputData> for State {
                 *state.text.preedit.lock().unwrap() = preedit;
             }
             _ => {}
+        }
+    }
+}
+
+impl wayland_client::Dispatch<WpPresentation, ()> for State {
+    fn event(_: &mut Self, _: &WpPresentation, _: <WpPresentation as wayland_client::Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+}
+
+impl wayland_client::Dispatch<WpPresentationFeedback, Arc<AtomicU32>> for State {
+    fn event(_: &mut Self, _: &WpPresentationFeedback, event: wp_presentation_feedback::Event, presented: &Arc<AtomicU32>, _: &Connection, _: &QueueHandle<Self>) {
+        if let wp_presentation_feedback::Event::Presented { .. } = event {
+            presented.fetch_add(1, Ordering::Relaxed);
         }
     }
 }

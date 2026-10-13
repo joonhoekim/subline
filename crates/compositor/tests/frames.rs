@@ -3,7 +3,7 @@ mod common;
 use std::{sync::atomic::Ordering, time::Duration};
 
 use common::{Compositor, client::TestWindow, wait_for};
-use subline_ipc::{OutputChange, Request};
+use subline_ipc::{Action, OutputChange, PerfCommand, PerfStatus, Request, Response};
 
 fn open(compositor: &Compositor, app: &str) -> TestWindow {
     let w = TestWindow::open_framed(&compositor.wayland, app, 0xff808080);
@@ -37,4 +37,59 @@ fn each_display_paces_the_windows_on_it() {
     let [p, m] = heard([&panel, &monitor], Duration::from_secs(2));
     assert!((80..=130).contains(&p), "the panel's window at 60 Hz heard {p} in 2 s");
     assert!((35..=70).contains(&m), "the monitor's window at 30 Hz heard {m} in 2 s");
+}
+
+fn perf(compositor: &Compositor, command: PerfCommand) -> PerfStatus {
+    match compositor.send(Request::Perf(command)) {
+        Response::Perf(status) => status,
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+fn frames_of(status: &PerfStatus, name: &str) -> u64 {
+    status.outputs.iter().find(|o| o.name == name).map_or(0, |o| o.frames)
+}
+
+#[test]
+fn a_screenshot_is_taken_of_the_display_with_the_keyboard() {
+    let home = std::env::temp_dir().join(format!("subline-test-home-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::create_dir_all(&home).unwrap();
+    let compositor = Compositor::start_with("1520x952,1280x720", 0, &[], &[("HOME", &home)]);
+    compositor.send(Request::Grid(2));
+    assert!(compositor.state().displays[1].focused, "grid 2 is the monitor's: the keyboard goes there");
+    compositor.wait_still();
+    compositor.action(Action::Screenshot);
+    let dir = home.join("Pictures/Screenshots");
+    let path = wait_for("the screenshot", || std::fs::read_dir(&dir).ok()?.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|e| e == "png")));
+    let size = wait_for("the whole file", || {
+        let file = std::fs::File::open(&path).ok()?;
+        let reader = png::Decoder::new(std::io::BufReader::new(file)).read_info().ok()?;
+        Some((reader.info().width, reader.info().height))
+    });
+    assert_eq!(size, (1280, 720), "the monitor's frame, not the panel's");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn a_window_hears_when_its_buffer_was_shown() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let window = TestWindow::open_with_feedback(&compositor.wayland, "test.shown", 0xff808080);
+    wait_for("presented", || (window.presented.load(Ordering::Relaxed) > 0).then_some(()));
+}
+
+#[test]
+fn a_window_redrawing_on_one_display_leaves_the_other_still() {
+    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    let window = TestWindow::open_framed(&compositor.wayland, "test.framed", 0xff808080);
+    wait_for("frames", || (window.frames.load(Ordering::Relaxed) > 5).then_some(()));
+    compositor.wait_still();
+    perf(&compositor, PerfCommand::On);
+    let before = perf(&compositor, PerfCommand::Status);
+    std::thread::sleep(Duration::from_millis(500));
+    let after = perf(&compositor, PerfCommand::Status);
+    let main = frames_of(&after, "headless") - frames_of(&before, "headless");
+    let monitor = frames_of(&after, "headless-2") - frames_of(&before, "headless-2");
+    assert!(main >= 10, "the window's display draws as it commits: {main}");
+    assert!(monitor <= 3, "the monitor has nothing new: {monitor}");
 }

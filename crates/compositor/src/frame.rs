@@ -1,30 +1,195 @@
-//! What every backend does around a display's frame: the animations move on once per turn of
-//! the event loop, whichever display draws first, and after the frame the windows laid out on
-//! that display hear it was shown.
+//! Each display's frame, decided here and carried out by the backend. A display asked to redraw
+//! (`queue_redraw`) draws once the event loop has gone round, at most once per vblank:
+//! stages that need this frame (a rotation's capture, a screenshot) → its elements → the screen
+//! → its windows' frame callbacks and, at the vblank, their presentation feedback. The animations
+//! move on once per turn of the loop, whichever display draws first.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use smithay::{
+    backend::renderer::element::{Id, RenderElementStates},
+    desktop::utils::{OutputPresentationFeedback, surface_presentation_feedback_flags_from_states},
     output::Output,
-    reexports::calloop::{
-        RegistrationToken,
-        timer::{TimeoutAction, Timer},
+    reexports::{
+        calloop::{
+            RegistrationToken,
+            ping::Ping,
+            timer::{TimeoutAction, Timer},
+        },
+        wayland_protocols::wp::presentation_time::server::wp_presentation_feedback,
     },
+    utils::{Clock, Monotonic},
+    wayland::presentation::Refresh,
 };
 
-use crate::{displays::VIEW_STRIDE, state::Subline};
+use crate::{
+    backend::{Outcome, Rendered},
+    displays::VIEW_STRIDE,
+    perf::Presented,
+    state::{State, Subline},
+};
 
 /// Windows no display shows still hear about once a second, as niri does.
 const THROTTLE: Duration = Duration::from_millis(995);
 
-#[derive(Default)]
+/// Where a display's frame stands.
+#[derive(Debug)]
+pub enum Redraw {
+    Idle,
+    /// To be drawn once the loop has gone round.
+    Queued,
+    /// A frame went to the screen; the next waits for its vblank. `queued`: asked for meanwhile.
+    WaitingForVblank { queued: bool },
+    /// Nothing new was drawn: the windows hear at the vblank it would have had. Asked for
+    /// meanwhile, it draws at once, as a frame that does change makes the next vblank.
+    WaitingForEstimatedVblank { token: RegistrationToken, queued: bool },
+}
+
+struct OutputFrame {
+    output: Output,
+    redraw: Redraw,
+    /// A try halfway to the vblank is scheduled after a frame with nothing new.
+    retry: bool,
+    /// What the windows on it are told once the frame on its way is shown.
+    feedback: Option<OutputPresentationFeedback>,
+    last: Option<Instant>,
+}
+
+/// When a frame reached the screen.
+pub struct Shown {
+    pub time: Duration,
+    pub seq: u64,
+    pub flags: wp_presentation_feedback::Kind,
+}
+
 pub struct Frames {
     ticked: bool,
-    /// Displays that drew nothing new, waiting for the vblank they would have had.
-    waiting: Vec<(Output, RegistrationToken)>,
+    /// Wakes the loop when a display is queued, so it goes round to draw it.
+    wake: Option<Ping>,
+    outputs: Vec<OutputFrame>,
+    pub clock: Clock<Monotonic>,
+}
+
+impl Default for Frames {
+    fn default() -> Self {
+        Self { ticked: false, wake: None, outputs: Vec::new(), clock: Clock::new() }
+    }
+}
+
+impl Frames {
+    pub fn set_wake(&mut self, ping: Ping) {
+        self.wake = Some(ping);
+    }
+
+    fn of(&mut self, output: &Output) -> &mut OutputFrame {
+        match self.outputs.iter().position(|f| &f.output == output) {
+            Some(i) => &mut self.outputs[i],
+            None => {
+                self.outputs.push(OutputFrame { output: output.clone(), redraw: Redraw::Idle, retry: false, feedback: None, last: None });
+                self.outputs.last_mut().unwrap()
+            }
+        }
+    }
+
+    fn due(&self) -> Vec<Output> {
+        self.outputs
+            .iter()
+            .filter(|f| matches!(f.redraw, Redraw::Queued | Redraw::WaitingForEstimatedVblank { queued: true, .. }))
+            .map(|f| f.output.clone())
+            .collect()
+    }
+}
+
+impl State {
+    /// Draws every display queued; the event loop calls it each time round.
+    pub fn redraw_queued(&mut self) {
+        for output in self.sub.frames.due() {
+            self.redraw(&output);
+        }
+    }
+
+    /// One frame of `output`: the stages it has, its elements, the screen.
+    fn redraw(&mut self, output: &Output) {
+        let State { backend, sub } = self;
+        if !backend.live(sub) {
+            let rendered = backend.render(sub, output);
+            sub.frame_rendered(output, rendered);
+            return;
+        }
+        sub.frame_begin();
+        if let Some(rotation) = sub.turn_due(output) {
+            backend.capture_turn(sub, output, rotation);
+            sub.apply_rotation(rotation);
+        }
+        if let Some(path) = sub.screenshot_due(output) {
+            let result = backend.screenshot(sub, output, &path);
+            sub.screenshot_done(path, result);
+        }
+        let rendered = backend.render(sub, output);
+        sub.frame_rendered(output, rendered);
+    }
+
+    /// Sessions switched away: frames on their way are not coming back.
+    pub fn frames_paused(&mut self) {
+        for f in &mut self.sub.frames.outputs {
+            if let Redraw::WaitingForVblank { .. } = f.redraw {
+                f.redraw = Redraw::Idle;
+                f.feedback = None;
+            }
+        }
+    }
 }
 
 impl Subline {
+    /// `output` draws again soon, and every display mirroring it.
+    pub fn queue_redraw(&mut self, output: &Output) {
+        let mirrors: Vec<Output> = self.displays.mirrors.iter().filter(|m| &m.source == output).map(|m| m.output.clone()).collect();
+        for o in std::iter::once(output).chain(&mirrors) {
+            let f = self.frames.of(o);
+            let wake = match &mut f.redraw {
+                Redraw::Idle => {
+                    f.redraw = Redraw::Queued;
+                    true
+                }
+                Redraw::Queued => false,
+                Redraw::WaitingForVblank { queued } => {
+                    *queued = true;
+                    false
+                }
+                Redraw::WaitingForEstimatedVblank { queued, .. } => !std::mem::replace(queued, true),
+            };
+            if wake && let Some(ping) = &self.frames.wake {
+                ping.ping();
+            }
+        }
+    }
+
+    /// The one display that draws `window`: the one it is laid out on, unless it is lifted by a
+    /// finger, which may carry it anywhere.
+    pub fn display_showing(&self, window: &smithay::desktop::Window) -> Option<Output> {
+        if self.lifted() == Some(window) {
+            return None;
+        }
+        let at = self.space.element_location(window)?;
+        self.displays.list.iter().map(|d| &d.output).find(|o| self.space.output_geometry(o).is_some_and(|v| (at.x - v.loc.x).abs() < VIEW_STRIDE / 2)).cloned()
+    }
+
+    /// Every display draws again soon.
+    pub fn request_redraw(&mut self) {
+        let outputs: Vec<Output> = self.displays.list.iter().map(|d| d.output.clone()).chain(self.displays.mirrors.iter().map(|m| m.output.clone())).collect();
+        let loop_handle = &self.loop_handle;
+        self.frames.outputs.retain(|f| {
+            let known = outputs.contains(&f.output);
+            if !known && let Redraw::WaitingForEstimatedVblank { token, .. } = f.redraw {
+                loop_handle.remove(token);
+            }
+            known
+        });
+        for output in &outputs {
+            self.queue_redraw(output);
+        }
+    }
+
     /// Moves the animations along to now, unless a display drew already this turn of the loop.
     pub fn frame_begin(&mut self) {
         if !std::mem::replace(&mut self.frames.ticked, true) {
@@ -37,31 +202,135 @@ impl Subline {
         self.frames.ticked = false;
     }
 
-    /// After `output` drew: its windows hear now if a frame went out, else at the vblank it would
-    /// have had, so a client that commits nothing new waits a refresh as it would on screen.
-    pub fn frame_done(&mut self, output: &Output, shown: bool) {
+    /// The turn a rotation request asks of `output`, if it is the display that turns and can.
+    fn turn_due(&mut self, output: &Output) -> Option<crate::rotation::Rotation> {
+        let turns = self.caps.turn && self.displays.list.iter().any(|d| d.builtin && &d.output == output);
+        if turns { self.rotation.request.take() } else { None }
+    }
+
+    /// After `output` drew: the log and perf hear how it went, its windows hear now if a frame
+    /// went out, else at the vblank it would have had, so a client that commits nothing new waits
+    /// a refresh as it would on screen.
+    pub fn frame_rendered(&mut self, output: &Output, rendered: Rendered) {
+        if rendered.outcome == Outcome::Skipped {
+            let f = self.frames.of(output);
+            if let Redraw::Queued = f.redraw {
+                f.redraw = Redraw::Idle;
+            } else if let Redraw::WaitingForEstimatedVblank { queued, .. } = &mut f.redraw {
+                *queued = false;
+            }
+            return;
+        }
+        let shown = rendered.outcome == Outcome::Submitted;
+        let now = Instant::now();
+        let gap = self.frames.of(output).last.replace(now).map(|t| now - t);
+        tracing::debug!(
+            output = output.name(),
+            elements = rendered.elements,
+            build_us = rendered.build.as_micros() as u64,
+            render_us = rendered.render.unwrap_or_default().as_micros() as u64,
+            gap_ms = gap.map(|g| g.as_millis() as u64),
+            queued = shown,
+            "frame"
+        );
+        self.perf_frame(output, Presented { render: rendered.render, submit: rendered.submit, elements: rendered.elements, queued: shown });
+        let displays: Vec<String> = self.displays.list.iter().map(|d| d.output.name()).chain(self.displays.mirrors.iter().map(|m| m.output.name())).collect();
+        self.paint.end_frame(&output.name(), &displays);
+        if self.caps.turn && self.displays.list.iter().any(|d| d.builtin && &d.output == output) {
+            self.rotation.turning = rendered.turning;
+        }
+
         if shown {
-            if let Some(i) = self.frames.waiting.iter().position(|(o, _)| o == output) {
-                let (_, token) = self.frames.waiting.remove(i);
+            let feedback = rendered.states.as_ref().map(|states| self.take_feedback(output, states));
+            let f = self.frames.of(output);
+            if let Redraw::WaitingForEstimatedVblank { token, .. } = f.redraw {
                 self.loop_handle.remove(token);
             }
+            let f = self.frames.of(output);
+            f.redraw = Redraw::WaitingForVblank { queued: false };
+            f.feedback = feedback;
             self.send_frames(output);
-        } else if !self.frames.waiting.iter().any(|(o, _)| o == output) {
-            let waiting = output.clone();
-            let timer = Timer::from_duration(self.refresh_of(output));
-            let token = self.loop_handle.insert_source(timer, move |_, _, state| {
-                state.frames.waiting.retain(|(o, _)| *o != waiting);
-                state.send_frames(&waiting);
-                let _ = state.display_handle.flush_clients();
-                TimeoutAction::Drop
-            });
-            if let Ok(token) = token {
-                self.frames.waiting.push((output.clone(), token));
+        } else {
+            let f = self.frames.of(output);
+            match &mut f.redraw {
+                Redraw::WaitingForEstimatedVblank { queued, .. } => *queued = false,
+                _ => {
+                    let waiting = output.clone();
+                    let timer = Timer::from_duration(self.refresh_of(output));
+                    let token = self.loop_handle.insert_source(timer, move |_, _, state| {
+                        state.sub.estimated_vblank(&waiting);
+                        TimeoutAction::Drop
+                    });
+                    let f = self.frames.of(output);
+                    f.redraw = match token {
+                        Ok(token) => Redraw::WaitingForEstimatedVblank { token, queued: false },
+                        Err(_) => Redraw::Idle,
+                    };
+                }
+            }
+            // A spring that moved less than a pixel this frame still has frames to go: another
+            // try halfway to the vblank, so a frame that does move still makes it.
+            if (self.is_animating() || self.rotation.turning) && !std::mem::replace(&mut self.frames.of(output).retry, true) {
+                let again = output.clone();
+                let _ = self.loop_handle.insert_source(Timer::from_duration(self.refresh_of(output) / 2), move |_, _, state| {
+                    if let Some(f) = state.sub.frames.outputs.iter_mut().find(|f| f.output == again) {
+                        f.retry = false;
+                        state.sub.queue_redraw(&again);
+                    }
+                    TimeoutAction::Drop
+                });
             }
         }
         self.space.refresh();
         self.popups.cleanup();
         let _ = self.display_handle.flush_clients();
+    }
+
+    /// The vblank a display that drew nothing new would have had.
+    fn estimated_vblank(&mut self, output: &Output) {
+        let Some(f) = self.frames.outputs.iter_mut().find(|f| &f.output == output) else { return };
+        let Redraw::WaitingForEstimatedVblank { queued, .. } = f.redraw else { return };
+        f.redraw = if queued { Redraw::Queued } else { Redraw::Idle };
+        self.send_frames(output);
+        let _ = self.display_handle.flush_clients();
+    }
+
+    /// `output`'s frame reached the screen: the windows that were in it hear when, and it draws
+    /// again to see whether anything moved meanwhile.
+    pub fn frame_shown(&mut self, output: &Output, shown: Option<Shown>) {
+        self.perf_shown(output, Instant::now());
+        let refresh = self.refresh_of(output);
+        let shown = shown.unwrap_or_else(|| Shown { time: self.frames.clock.now().into(), seq: 0, flags: wp_presentation_feedback::Kind::empty() });
+        let Some(f) = self.frames.outputs.iter_mut().find(|f| &f.output == output) else { return };
+        if let Some(mut feedback) = f.feedback.take() {
+            feedback.presented::<_, Monotonic>(shown.time, Refresh::fixed(refresh), shown.seq, shown.flags);
+        }
+        if let Redraw::WaitingForVblank { .. } = f.redraw {
+            f.redraw = Redraw::Queued;
+            if let Some(ping) = &self.frames.wake {
+                ping.ping();
+            }
+        }
+        let _ = self.display_handle.flush_clients();
+    }
+
+    /// The presentation feedback of the windows laid out around `output`'s view whose surfaces
+    /// were in its frame.
+    fn take_feedback(&self, output: &Output, states: &RenderElementStates) -> OutputPresentationFeedback {
+        let mut feedback = OutputPresentationFeedback::new(output);
+        let view = self.space.output_geometry(output);
+        for window in self.space.elements() {
+            let here = view.zip(self.space.element_location(window)).is_some_and(|(v, at)| (at.x - v.loc.x).abs() < VIEW_STRIDE / 2);
+            if !here {
+                continue;
+            }
+            window.take_presentation_feedback(
+                &mut feedback,
+                |surface, _| states.element_render_state(Id::from(surface)).map(|_| output.clone()),
+                |surface, _| surface_presentation_feedback_flags_from_states(surface, None, states),
+            );
+        }
+        feedback
     }
 
     /// Frame callbacks for the windows (with their popups) laid out around `output`'s view, and

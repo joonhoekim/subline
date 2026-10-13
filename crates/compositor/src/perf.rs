@@ -154,7 +154,7 @@ impl Perf {
         self.built = Some((build, parts, baked));
     }
 
-    /// A frame reached the screen (a vblank, or the nested backends' frame start); the gap is
+    /// A frame reached the screen (a vblank, or where there is none the time it would be); the gap is
     /// told to the frame that was shown.
     pub fn shown(&mut self, now: Instant) {
         if !self.on {

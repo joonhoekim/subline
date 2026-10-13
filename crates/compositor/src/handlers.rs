@@ -99,22 +99,26 @@ impl CompositorHandler for Subline {
 
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
-        self.request_redraw();
+        let mut root = surface.clone();
+        while let Some(parent) = get_parent(&root) {
+            root = parent;
+        }
+        let found = self.window_for_surface(&root);
+        match found.as_ref().and_then(|w| self.display_showing(w)) {
+            Some(output) => self.queue_redraw(&output),
+            None => self.request_redraw(),
+        }
         let mut window = None;
-        if !is_sync_subsurface(surface) {
-            let mut root = surface.clone();
-            while let Some(parent) = get_parent(&root) {
-                root = parent;
+        if !is_sync_subsurface(surface)
+            && let Some(w) = found
+        {
+            w.on_commit();
+            // Focus came with the window when it was added; a later window may have taken it
+            // since, which this does not undo.
+            if !w.geometry().is_empty() {
+                self.launch_window_drew(window_id(&w));
             }
-            if let Some(w) = self.window_for_surface(&root) {
-                w.on_commit();
-                // Focus came with the window when it was added; a later window may have taken it
-                // since, which this does not undo.
-                if !w.geometry().is_empty() {
-                    self.launch_window_drew(window_id(&w));
-                }
-                window = (root == *surface).then_some(w);
-            }
+            window = (root == *surface).then_some(w);
         }
 
         if let Some(window) = window {
@@ -153,11 +157,14 @@ impl smithay::wayland::dmabuf::DmabufHandler for Subline {
         dmabuf: smithay::backend::allocator::dmabuf::Dmabuf,
         notifier: smithay::wayland::dmabuf::ImportNotifier,
     ) {
-        if self.dmabuf_import.as_mut().is_some_and(|import| import(&dmabuf)) {
-            let _ = notifier.successful::<Self>();
-        } else {
-            notifier.failed();
-        }
+        // The renderer is the backend's: the import is tried once this dispatch is done.
+        self.loop_handle.insert_idle(move |state| {
+            if state.backend.import_dmabuf(&dmabuf) {
+                let _ = notifier.successful::<Subline>();
+            } else {
+                notifier.failed();
+            }
+        });
     }
 }
 

@@ -36,14 +36,12 @@ pub struct Keys {
     /// apps repeat their own keys.
     pub repeat: Option<KeyRepeat>,
     pub mod_key: ModKey,
-    /// Nested in another desktop, which keeps Super: Mod is Alt whatever the setting says.
-    pub nested: bool,
     pub bindings: Vec<crate::action::Binding>,
 }
 
 impl Default for Keys {
     fn default() -> Self {
-        Self { suppressed: Vec::new(), repeat: None, mod_key: ModKey::Super, nested: false, bindings: crate::action::bindings("default", &[]).0 }
+        Self { suppressed: Vec::new(), repeat: None, mod_key: ModKey::Super, bindings: crate::action::bindings("default", &[]).0 }
     }
 }
 
@@ -147,7 +145,7 @@ impl Subline {
             }
             InputEvent::TouchUp { event } => {
                 let slot = slot_id(event.slot());
-                if self.winit_touch {
+                if self.caps.nested {
                     self.winit_lifted.push(slot);
                 }
                 self.on_backend_touch(event.time().micros(), TouchEvent::Up { slot });
@@ -363,7 +361,7 @@ impl Subline {
 
     fn on_backend_touch(&mut self, t_us: u64, event: TouchEvent) {
         self.on_touch(t_us, event);
-        if self.winit_touch {
+        if self.caps.nested {
             self.on_touch(t_us, TouchEvent::Frame);
         }
     }
@@ -404,7 +402,7 @@ impl Subline {
     fn normalized<E: AbsolutePositionEvent<I>, I: InputBackend>(&self, event: &E) -> (f64, f64) {
         let mode = self.primary_output().and_then(|o| o.current_mode());
         match mode {
-            Some(mode) if self.winit_touch => (event.x() / mode.size.w as f64, event.y() / mode.size.h as f64),
+            Some(mode) if self.caps.nested => (event.x() / mode.size.w as f64, event.y() / mode.size.h as f64),
             _ => (event.x_transformed(1), event.y_transformed(1)),
         }
     }

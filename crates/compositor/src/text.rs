@@ -207,8 +207,8 @@ fn rounded(size: Size<i32, Logical>, radius: i32, color: [u8; 4], scale: f64) ->
 }
 
 /// Every label and shape the shell draws, rasterized once, and every block it measures, measured
-/// once, kept while it is in use: an entry not used in a frame is dropped at the frame's end, so
-/// text that changes (the clock, a search, a message) does not pile up. What is drawn once and
+/// once, kept while it is in use: an entry no display used in its last frame is dropped at a
+/// frame's end, so text that changes (the clock, a search, a message) does not pile up. What is drawn once and
 /// kept as pixels elsewhere (home) is held instead, until the next time it is drawn. The few big
 /// shapes used last (the overview's empty cells) stay a while unused, being slow to rasterize.
 #[derive(Default)]
@@ -218,6 +218,8 @@ pub struct Paint {
     shapes: HashMap<(i32, i32, i32, [u8; 4], u64), (Label, u64)>,
     sizes: HashMap<(String, u32, Block), (Size<i32, Logical>, u64)>,
     frame: u64,
+    /// Each display's last frame, by name: what it used then is kept until it draws again.
+    drawn: Vec<(String, u64)>,
     holding: bool,
     /// How many big shapes have been rasterized.
     pub big_shape_bakes: u64,
@@ -293,10 +295,15 @@ impl Paint {
         entry.0
     }
 
-    pub fn end_frame(&mut self) {
-        let frame = self.frame;
-        self.labels.retain(|_, e| e.1 == frame || e.1 == HELD);
-        let mut spare: Vec<_> = self.shapes.iter().filter(|(_, e)| e.1 != frame && e.1 != HELD && e.0.area() >= BIG).map(|(k, e)| (*k, e.1, e.0.area() * 4)).collect();
+    /// The frame of the display `name` is done; `displays` are those there are.
+    pub fn end_frame(&mut self, name: &str, displays: &[String]) {
+        let now = self.frame;
+        self.drawn.retain(|(n, _)| n != name && displays.contains(n));
+        self.drawn.push((name.to_owned(), now));
+        let frame = self.drawn.iter().map(|(_, f)| *f).min().unwrap_or(now);
+        let kept = |stamp: u64| stamp >= frame;
+        self.labels.retain(|_, e| kept(e.1));
+        let mut spare: Vec<_> = self.shapes.iter().filter(|(_, e)| !kept(e.1) && e.0.area() >= BIG).map(|(k, e)| (*k, e.1, e.0.area() * 4)).collect();
         spare.sort_by_key(|s| std::cmp::Reverse(s.1));
         let mut bytes = 0;
         spare.retain(|s| {
@@ -304,8 +311,8 @@ impl Paint {
             bytes <= SPARE_BYTES
         });
         spare.truncate(SPARE_SHAPES);
-        self.shapes.retain(|k, e| e.1 == frame || e.1 == HELD || spare.iter().any(|s| s.0 == *k));
-        self.sizes.retain(|_, e| e.1 == frame || e.1 == HELD);
+        self.shapes.retain(|k, e| kept(e.1) || spare.iter().any(|s| s.0 == *k));
+        self.sizes.retain(|_, e| kept(e.1));
         self.frame += 1;
     }
 
@@ -340,8 +347,8 @@ mod tests {
         for i in 0..10 {
             paint.rounded((300 + i, 300).into(), 8, [1, 2, 3, 255], 1.0);
             paint.rounded((10, 10).into(), 2, [1, 2, 3, 255], 1.0);
-            paint.end_frame();
-            paint.end_frame();
+            paint.end_frame("a", &["a".into()]);
+            paint.end_frame("a", &["a".into()]);
         }
         assert_eq!(paint.big_shape_bakes, 10);
         assert_eq!(paint.shapes.len(), SPARE_SHAPES, "only the big ones used last, and no small one");

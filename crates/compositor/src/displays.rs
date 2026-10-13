@@ -257,7 +257,7 @@ impl Subline {
     /// Displays a touchscreen lies on. Without libinput (nested, headless) touch comes from the
     /// window or a trace, and lands on the main display.
     pub fn touch_screens(&self) -> Vec<usize> {
-        if !self.libinput {
+        if !self.caps.libinput {
             return if self.displays.list.is_empty() { Vec::new() } else { vec![0] };
         }
         let mut screens: Vec<usize> = self

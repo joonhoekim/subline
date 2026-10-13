@@ -261,13 +261,21 @@ impl Dispatch<ZwlrOutputConfigurationV1, ConfData> for Subline {
                     conf.cancelled();
                     return;
                 }
-                match state.outputs_set(&list, test) {
-                    Ok(()) => conf.succeeded(),
-                    Err(err) => {
-                        tracing::warn!(%err, test, "output configuration failed");
-                        conf.failed();
+                // The backend turns displays on and off: done once this dispatch is.
+                let conf = conf.clone();
+                state.loop_handle.insert_idle(move |state| {
+                    if !conf.is_alive() {
+                        return;
                     }
-                }
+                    match state.outputs_set(&list, test) {
+                        Ok(()) => conf.succeeded(),
+                        Err(err) => {
+                            tracing::warn!(%err, test, "output configuration failed");
+                            conf.failed();
+                        }
+                    }
+                    let _ = state.display_handle.flush_clients();
+                });
             }
             zwlr_output_configuration_v1::Request::Destroy => {
                 if let Some(bound) = m.clients.get_mut(&client.id()) {
