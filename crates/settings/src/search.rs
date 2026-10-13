@@ -34,9 +34,9 @@ pub fn search(query: &str) -> Vec<Hit> {
         for group in page.groups {
             for key in group.keys {
                 let Some(knob) = Knob::get(key) else { continue };
-                if matches(&words, &[knob.title, knob.about, knob.key, group.title]) {
+                if matches(&words, &[&knob.title(), &knob.about(), knob.key, group.title]) {
                     let place = if group.title.is_empty() { page.title.to_owned() } else { format!("{} › {}", page.title, group.title) };
-                    hits.push(Hit { page: i, key: Some(knob.key), title: knob.title.to_owned(), place });
+                    hits.push(Hit { page: i, key: Some(knob.key), title: knob.title(), place });
                 }
             }
         }
@@ -50,18 +50,20 @@ mod tests {
 
     #[test]
     fn finds_pages_and_knobs() {
-        assert!(search("").is_empty());
-        assert!(search("   ").is_empty());
-        let hits = search("진동");
-        assert_eq!(hits[0].key, None, "the page first");
-        assert!(hits.iter().any(|h| h.key == Some("haptics.keys")));
-        let hits = search("하단 홈");
-        assert!(hits.iter().any(|h| h.key == Some("gesture.home_mm")), "{hits:?}");
-        assert!(hits.iter().all(|h| h.key.is_some()));
-        assert!(search("EDGE_MM").iter().any(|h| h.key == Some("gesture.edge_mm")));
-        assert_eq!(search("와이파이")[0].title, "Wi-Fi");
-        assert!(search("없는말").is_empty());
-        let place = &search("키보드 호출")[0].place;
-        assert_eq!(place, "제스처 › 키보드 엣지");
+        subline_i18n::with_lang(subline_i18n::Lang::Ko, || {
+            assert!(search("").is_empty());
+            assert!(search("   ").is_empty());
+            let hits = search("진동");
+            assert_eq!(hits[0].key, None, "the page first");
+            assert!(hits.iter().any(|h| h.key == Some("haptics.keys")));
+            let hits = search("하단 홈");
+            assert!(hits.iter().any(|h| h.key == Some("gesture.home_mm")), "{hits:?}");
+            assert!(hits.iter().all(|h| h.key.is_some()));
+            assert!(search("EDGE_MM").iter().any(|h| h.key == Some("gesture.edge_mm")));
+            assert_eq!(search("와이파이")[0].title, "Wi-Fi");
+            assert!(search("없는말").is_empty());
+            let place = &search("키보드 호출")[0].place;
+            assert_eq!(place, "제스처 › 키보드 엣지");
+        });
     }
 }
