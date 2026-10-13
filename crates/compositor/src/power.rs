@@ -79,6 +79,8 @@ impl Subline {
         tracing::info!(on, "display");
         self.power.display_off = !on;
         self.power.last_input = Instant::now();
+        // A screen off draws no frame to stop the panel's readings from.
+        self.pages_watch(Instant::now());
         self.request_redraw();
     }
 
