@@ -9,11 +9,8 @@ use zbus::zvariant::OwnedObjectPath;
 
 use crate::{
     bus::{self, Props},
-    file::Shared,
-    knobs,
-    pages::PAGES,
+    pages::PageCtx,
     system::{self, System, SystemPage},
-    ui::Ui,
     widgets::value_row,
 };
 
@@ -152,11 +149,11 @@ struct Reading {
     profiles: Option<(&'static str, &'static str, Props)>,
 }
 
-pub fn page(ui: &Ui, file: &Shared, rows: &mut HashMap<&'static str, adw::ActionRow>) -> adw::PreferencesPage {
-    system::page(ui, |sys| build(sys, file, rows))
+pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
+    system::page(ctx.ui, |sys| build(sys, ctx))
 }
 
-fn build(sys: System, file: &Shared, rows: &mut HashMap<&'static str, adw::ActionRow>) -> Rc<Page> {
+fn build(sys: System, ctx: &mut PageCtx) -> Rc<Page> {
     let page = sys.page.clone();
 
     let battery_group = adw::PreferencesGroup::new();
@@ -222,10 +219,7 @@ fn build(sys: System, file: &Shared, rows: &mut HashMap<&'static str, adw::Actio
     }
     page.add(&modes);
 
-    let index = crate::pages::find("power").expect("a power page");
-    for group in PAGES[index].groups {
-        page.add(&knobs::group(group, file, rows));
-    }
+    ctx.add_groups(&page);
 
     let this = Rc::new(Page {
         sys,

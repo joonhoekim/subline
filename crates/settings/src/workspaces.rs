@@ -2,7 +2,6 @@
 
 use std::{
     cell::{Cell, RefCell},
-    collections::HashMap,
     rc::Rc,
 };
 
@@ -10,9 +9,7 @@ use adw::prelude::*;
 use subline_config::Settings;
 
 use crate::{
-    file::Shared,
-    knobs,
-    pages::PAGES,
+    pages::PageCtx,
     widgets::{combo_list, combo_row, is_editing},
 };
 
@@ -74,13 +71,13 @@ fn wanted(settings: &Settings, grid: usize) -> Vec<String> {
     wanted
 }
 
-pub fn page(file: &Shared, rows: &mut HashMap<&'static str, adw::ActionRow>) -> adw::PreferencesPage {
+pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
+    let file = ctx.file;
     let page = adw::PreferencesPage::new();
-    let index = crate::pages::find("workspaces").expect("a workspaces page");
-    let (first, rest) = PAGES[index].groups.split_first().expect("the workspaces page's groups");
-    page.add(&knobs::group(first, file, rows));
+    let (first, rest) = ctx.page.groups.split_first().expect("the workspaces page's groups");
+    page.add(&ctx.group(first));
     for &(key, title, about) in IN_GRID {
-        let (row, knob) = (rows[key].clone(), subline_config::Knob::get(key).expect("a workspace knob"));
+        let (row, knob) = (ctx.rows[key].clone(), subline_config::Knob::get(key).expect("a workspace knob"));
         file.listen(move |settings| {
             let (title, about) = if grid(settings).is_some() { (title, about) } else { (knob.title, knob.about) };
             row.set_title(title);
@@ -90,7 +87,7 @@ pub fn page(file: &Shared, rows: &mut HashMap<&'static str, adw::ActionRow>) -> 
         });
     }
     for &(key, mode) in ONLY_IN {
-        let row = rows[key].clone();
+        let row = ctx.rows[key].clone();
         file.listen(move |settings| row.set_visible(settings.choice("workspaces.mode") == mode));
     }
 
@@ -182,7 +179,7 @@ pub fn page(file: &Shared, rows: &mut HashMap<&'static str, adw::ActionRow>) -> 
     }
     page.add(&group);
     for group in rest {
-        page.add(&knobs::group(group, file, rows));
+        page.add(&ctx.group(group));
     }
     page
 }

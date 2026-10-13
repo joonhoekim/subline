@@ -1,25 +1,22 @@
 //! The display page: its knob groups, with the background picture chosen from a file at the head
 //! of the background group.
 
-use std::collections::HashMap;
-
 use adw::prelude::*;
 use gtk::{gio, glib};
 
-use crate::{file::Shared, knobs, pages::PAGES, ui::Ui, widgets};
+use crate::{file::Shared, pages::PageCtx, ui::Ui, widgets};
 
 const NO_PICTURE: &str = "없음. 빈 칸과 오버뷰 뒤가 단색이다";
 
-pub fn page(ui: &Ui, file: &Shared, rows: &mut HashMap<&'static str, adw::ActionRow>) -> adw::PreferencesPage {
+pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     let page = adw::PreferencesPage::new();
-    let index = crate::pages::find("display").expect("a display page");
-    for group in PAGES[index].groups {
-        let g = knobs::group(group, file, rows);
-        if group.title == "배경" {
-            let picture = picture_row(ui, file);
-            g.remove(&rows["background.fit"]);
-            g.add(&picture);
-            g.add(&rows["background.fit"]);
+    for group in ctx.page.groups {
+        let g = ctx.group(group);
+        if group.keys.contains(&"background.fit") {
+            let fit = &ctx.rows["background.fit"];
+            g.remove(fit);
+            g.add(&picture_row(ctx.ui, ctx.file));
+            g.add(fit);
         }
         page.add(&g);
     }

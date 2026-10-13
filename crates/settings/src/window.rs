@@ -8,17 +8,11 @@ use adw::prelude::*;
 use gtk::glib;
 
 use crate::{
-    about, apps, bluetooth, datetime, display, displays,
     file::{File, Shared, default_path},
-    gestures,
-    keys, knobs, locale,
-    pages::{Extra, PAGES},
-    power,
+    pages::{PAGES, PageCtx},
     search::{self, Hit},
-    sound,
     state::State,
     ui::Ui,
-    users, wifi, workspaces,
 };
 
 pub struct Window {
@@ -27,32 +21,6 @@ pub struct Window {
     sidebar: gtk::ListBox,
     rows: Vec<gtk::ListBoxRow>,
     knob_rows: HashMap<&'static str, adw::ActionRow>,
-}
-
-fn body(extra_page: &crate::pages::Page, ui: &Ui, file: &Shared, rows: &mut HashMap<&'static str, adw::ActionRow>) -> adw::PreferencesPage {
-    match extra_page.extra {
-        Extra::Display => display::page(ui, file, rows),
-        Extra::Displays => displays::page(ui),
-        Extra::Gestures => gestures::page(ui, file, rows),
-        Extra::Keys => keys::page(ui, file, rows),
-        Extra::Workspaces => workspaces::page(file, rows),
-        Extra::Wifi => wifi::page(ui),
-        Extra::Bluetooth => bluetooth::page(ui),
-        Extra::Sound => sound::page(file, rows),
-        Extra::DateTime => datetime::page(ui),
-        Extra::Power => power::page(ui, file, rows),
-        Extra::Apps => apps::page(ui, file),
-        Extra::Locale => locale::page(ui),
-        Extra::Users => users::page(ui),
-        Extra::About => about::page(ui, file),
-        Extra::None => {
-            let page = adw::PreferencesPage::new();
-            for group in extra_page.groups {
-                page.add(&knobs::group(group, file, rows));
-            }
-            page
-        }
-    }
 }
 
 fn sidebar_row(title: &str, icon: &str) -> gtk::ListBoxRow {
@@ -105,7 +73,7 @@ impl Window {
             let row = sidebar_row(page.title, page.icon);
             sidebar.append(&row);
             rows.push(row);
-            let content = body(page, &ui, &file, &mut knob_rows);
+            let content = (page.build)(&mut PageCtx { ui: &ui, file: &file, page, rows: &mut knob_rows });
             let banner = adw::Banner::new("설정 파일에 읽지 못한 값이 있어 그 자리는 기본값을 쓴다");
             banner.set_button_label(Some("자세히"));
             let view = adw::ToolbarView::new();
@@ -189,7 +157,7 @@ impl Window {
                 split.set_show_content(true);
             });
         }
-        let about = crate::pages::find("about").expect("an about page");
+        let about = crate::pages::find("about").unwrap_or(0);
         for banner in &banners {
             let this = this.clone();
             banner.connect_button_clicked(move |_| this.open(about, None));
@@ -199,7 +167,7 @@ impl Window {
             file.listen(move |_| {
                 let bad = !file2.warnings().is_empty();
                 for (banner, page) in banners.iter().zip(PAGES) {
-                    banner.set_revealed(bad && page.extra != Extra::About);
+                    banner.set_revealed(bad && page.id != "about");
                 }
             });
         }

@@ -19,7 +19,7 @@ use subline_config::displays::{
 };
 use subline_ipc::{ModeInfo, OutputChange, OutputInfo, Request, Response};
 
-use crate::{ipc, ui::Ui, widgets::combo_row};
+use crate::{ipc, pages::PageCtx, ui::Ui, widgets::combo_row};
 
 const KEEP_SECONDS: u32 = 15;
 const REFRESH_EVERY: Duration = Duration::from_secs(2);
@@ -353,7 +353,8 @@ struct Page {
     asking: Cell<bool>,
 }
 
-pub fn page(ui: &Ui) -> adw::PreferencesPage {
+pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
+    let ui = ctx.ui;
     let page = adw::PreferencesPage::new();
     let arrangement = adw::PreferencesGroup::new();
     arrangement.set_title("배치");

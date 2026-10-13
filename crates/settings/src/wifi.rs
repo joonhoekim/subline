@@ -17,8 +17,9 @@ use zbus::{
 
 use crate::{
     bus,
+    pages::PageCtx,
     system::{self, System, SystemPage},
-    ui::{Row, Rows, Ui},
+    ui::{Row, Rows},
     widgets,
 };
 
@@ -211,8 +212,8 @@ struct Page {
     scanned: Cell<Option<Instant>>,
 }
 
-pub fn page(ui: &Ui) -> adw::PreferencesPage {
-    system::page(ui, build)
+pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
+    system::page(ctx.ui, build)
 }
 
 fn build(sys: System) -> Rc<Page> {

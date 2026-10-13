@@ -8,7 +8,11 @@ use adw::prelude::*;
 use gtk::glib;
 use subline_config::{Kind, Knob, Settings, Value};
 
-use crate::{file::Shared, pages::Group, widgets};
+use crate::{
+    file::Shared,
+    pages::{Group, PageCtx},
+    widgets,
+};
 
 /// Words for a knob's choice values, where the value itself says little.
 pub fn choice_label<'a>(key: &str, value: &'a str) -> &'a str {
@@ -371,6 +375,13 @@ pub fn row(knob: &'static Knob, file: &Shared) -> adw::ActionRow {
         }
     }
     row
+}
+
+/// A page of knob rows only.
+pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
+    let page = adw::PreferencesPage::new();
+    ctx.add_groups(&page);
+    page
 }
 
 /// A group of knob rows; each row is also put in `rows` by key, for search to find.

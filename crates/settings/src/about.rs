@@ -8,7 +8,7 @@ use gtk::glib;
 use subline_config::{KNOBS, Kind, Knob, Value};
 use subline_ipc::{Request, Response};
 
-use crate::{file::Shared, ipc, knobs, pages::PAGES, ui::Ui, widgets};
+use crate::{file::Shared, ipc, knobs, pages::{PAGES, PageCtx}, ui::Ui, widgets};
 
 fn value_row(title: &str, value: &str) -> (adw::ActionRow, gtk::Label) {
     let (row, label) = widgets::value_row(title);
@@ -35,7 +35,9 @@ async fn compositor_version() -> Result<String, String> {
     }
 }
 
-pub fn page(ui: &Ui, file: &Shared) -> adw::PreferencesPage {
+pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
+    let ui = ctx.ui;
+    let file = ctx.file;
     let page = adw::PreferencesPage::new();
     page.add(&crate::device::group());
 

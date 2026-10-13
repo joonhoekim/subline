@@ -7,7 +7,7 @@ use std::{cell::Cell, rc::Rc};
 use adw::prelude::*;
 use gtk::gio;
 
-use crate::{autostart, file::Shared, pinned, ui::Ui, widgets};
+use crate::{autostart, pages::PageCtx, pinned, ui::Ui, widgets};
 
 pub struct Kind {
     pub title: &'static str,
@@ -84,7 +84,9 @@ fn default_row(ui: &Ui, kind: &'static Kind) -> adw::ComboRow {
     row
 }
 
-pub fn page(ui: &Ui, file: &Shared) -> adw::PreferencesPage {
+pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
+    let ui = ctx.ui;
+    let file = ctx.file;
     let page = adw::PreferencesPage::new();
     let defaults = adw::PreferencesGroup::new();
     defaults.set_title("기본 앱");

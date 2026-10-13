@@ -9,8 +9,9 @@ use gtk::{gio, glib};
 
 use crate::{
     bus,
+    pages::PageCtx,
     system::{self, System, SystemPage},
-    ui::{Choice, Ui},
+    ui::Choice,
     widgets,
 };
 
@@ -143,8 +144,8 @@ struct Page {
     current: std::cell::RefCell<Vec<String>>,
 }
 
-pub fn page(ui: &Ui) -> adw::PreferencesPage {
-    system::page(ui, build)
+pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
+    system::page(ctx.ui, build)
 }
 
 fn build(sys: System) -> Rc<Page> {

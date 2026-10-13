@@ -8,9 +8,10 @@ use gtk::{gdk, gdk_pixbuf, gio, glib};
 use zbus::zvariant::OwnedObjectPath;
 
 use crate::{
-    bus, passwd,
+    bus,
+    pages::PageCtx,
+    passwd,
     system::{self, System, SystemPage},
-    ui::Ui,
     widgets,
 };
 
@@ -56,8 +57,8 @@ struct Page {
     remove: gtk::Button,
 }
 
-pub fn page(ui: &Ui) -> adw::PreferencesPage {
-    system::page(ui, build)
+pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
+    system::page(ctx.ui, build)
 }
 
 fn build(sys: System) -> Rc<Page> {

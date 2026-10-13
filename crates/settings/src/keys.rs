@@ -3,7 +3,6 @@
 
 use std::{
     cell::{Cell, RefCell},
-    collections::HashMap,
     rc::Rc,
     time::Duration,
 };
@@ -13,7 +12,7 @@ use gtk::{gdk, glib};
 use subline_config::{ACTIONS, Action, Combo, Settings, edit_binding, same_combo};
 use subline_ipc::{Request, Response};
 
-use crate::{file::Shared, ipc, knobs, pages::PAGES, ui::Ui, widgets};
+use crate::{file::Shared, ipc, knobs, pages::PageCtx, ui::Ui, widgets};
 
 /// What a binding does, as the dialog picks it.
 #[derive(Debug, Clone, PartialEq)]
@@ -180,12 +179,10 @@ struct Keys {
     later: RefCell<Option<glib::SourceId>>,
 }
 
-pub fn page(ui: &Ui, file: &Shared, rows: &mut HashMap<&'static str, adw::ActionRow>) -> adw::PreferencesPage {
+pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
+    let (ui, file) = (ctx.ui, ctx.file);
     let page = adw::PreferencesPage::new();
-    let index = crate::pages::find("keys").expect("a keys page");
-    for group in PAGES[index].groups {
-        page.add(&knobs::group(group, file, rows));
-    }
+    ctx.add_groups(&page);
     let mine = adw::PreferencesGroup::new();
     mine.set_title("내 단축키");
     let add = gtk::Button::new();

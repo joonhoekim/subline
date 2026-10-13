@@ -4,7 +4,7 @@
 
 use std::{
     cell::{Cell, RefCell},
-    collections::{BTreeMap, HashMap},
+    collections::BTreeMap,
     io::BufReader,
     os::unix::process::CommandExt,
     process::{Child, Command, Stdio},
@@ -17,9 +17,7 @@ use gtk::{gio, glib};
 use serde_json::Value;
 
 use crate::{
-    file::Shared,
-    knobs,
-    pages::PAGES,
+    pages::PageCtx,
     ui::{Row, Rows},
     widgets,
 };
@@ -416,7 +414,7 @@ struct Page {
     dirty: Cell<bool>,
 }
 
-pub fn page(file: &Shared, rows: &mut HashMap<&'static str, adw::ActionRow>) -> adw::PreferencesPage {
+pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     let page = adw::PreferencesPage::new();
     let missing = adw::PreferencesGroup::new();
     let row = adw::ActionRow::new();
@@ -439,10 +437,7 @@ pub fn page(file: &Shared, rows: &mut HashMap<&'static str, adw::ActionRow>) -> 
     page.add(&this.outputs.group);
     page.add(&this.inputs.group);
     page.add(&this.apps.group);
-    let index = crate::pages::find("sound").expect("a sound page");
-    for group in PAGES[index].groups {
-        page.add(&knobs::group(group, file, rows));
-    }
+    ctx.add_groups(&page);
     {
         let me = this.clone();
         page.connect_map(move |_| me.start());

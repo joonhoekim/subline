@@ -15,8 +15,9 @@ use zbus::{Connection, fdo::ManagedObjects, zvariant::OwnedObjectPath};
 
 use crate::{
     bus::{self, Props},
+    pages::PageCtx,
     system::{self, System, SystemPage},
-    ui::{Rows, Ui},
+    ui::Rows,
     widgets,
 };
 
@@ -206,8 +207,8 @@ struct Page {
     prompt: RefCell<Option<(String, adw::AlertDialog)>>,
 }
 
-pub fn page(ui: &Ui) -> adw::PreferencesPage {
-    system::page(ui, build)
+pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
+    system::page(ctx.ui, build)
 }
 
 fn build(sys: System) -> Rc<Page> {
