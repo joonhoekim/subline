@@ -11,6 +11,7 @@ use smithay::{
     utils::{Logical, Point, Rectangle, Size},
 };
 use subline_gesture::{TouchEvent, VelocityTracker, projected};
+use subline_i18n::tr;
 
 pub use media::MediaView;
 
@@ -41,12 +42,12 @@ pub enum PageId {
 }
 
 impl PageId {
-    fn title(self) -> &'static str {
+    fn title(self) -> String {
         match self {
-            Self::Notifications => "알림",
-            Self::Monitor => "시스템",
-            Self::Media => "미디어",
-            Self::ControlCenter => "",
+            Self::Notifications => tr!("panel-notifications"),
+            Self::Monitor => tr!("panel-system"),
+            Self::Media => tr!("panel-media"),
+            Self::ControlCenter => String::new(),
         }
     }
 
@@ -628,7 +629,7 @@ where
     let near = (pos.round().max(0.0) as usize).min(tabs.len() - 1);
     for (cell, page) in cells.iter().zip(tabs) {
         let color = if *page == tabs[near] { WHITE } else { DIM_COOL };
-        elements.extend(crate::draw::centered(paint, renderer, page.title(), FONT, color, *cell, scale, 1.0));
+        elements.extend(crate::draw::centered(paint, renderer, &page.title(), FONT, color, *cell, scale, 1.0));
     }
     let first = cells[0];
     let x = first.loc.x + (pos * first.size.w as f64).round() as i32;

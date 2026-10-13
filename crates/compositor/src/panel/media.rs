@@ -11,6 +11,8 @@ use smithay::{
     utils::{Logical, Point, Rectangle, Size},
 };
 
+use subline_i18n::tr;
+
 use super::{PageInput, PageKit};
 use crate::icons::Icon;
 use crate::picture::{Pixels, shrink};
@@ -264,7 +266,7 @@ impl super::Panel {
         let mut elements = Vec::new();
         let Some(player) = kit.providers.active_player().cloned() else {
             let (paint, renderer, scale) = (&mut *draw.paint, &mut *draw.renderer, draw.scale);
-            let l = paint.label("재생 중인 미디어가 없어요", FONT, DIM_COOL, scale);
+            let l = paint.label(&tr!("media-nothing-playing"), FONT, DIM_COOL, scale);
             let at = rect.loc + Point::from(((rect.size.w - l.size.w) / 2, (EMPTY_H - l.size.h) / 2));
             elements.extend(l.shell(renderer, at, scale, 1.0));
             return elements;
@@ -337,7 +339,7 @@ impl super::Panel {
         }
 
         if let Some(mid) = layout.others {
-            let l = paint.label("다른 플레이어", FONT_SMALL, MUTED, scale);
+            let l = paint.label(&tr!("media-other-players"), FONT_SMALL, MUTED, scale);
             elements.extend(l.shell(renderer, Point::from((track.loc.x, mid - l.size.h / 2)), scale, 1.0));
             for (r, hit) in &layout.hits {
                 let Hit::Player(i) = *hit else { continue };
@@ -347,8 +349,8 @@ impl super::Panel {
                 let text_x = icon.loc.x + ROW_ICON + 12;
                 let text_w = r.loc.x + r.size.w - 8 - text_x;
                 let one = Block { width: text_w, lines: 1, bold: false };
-                let state = if p.playing() { "재생 중" } else { "일시 정지" };
-                let detail = if p.title.is_empty() { state.to_owned() } else { format!("{} · {state}", p.title) };
+                let state = if p.playing() { tr!("media-playing") } else { tr!("media-paused") };
+                let detail = if p.title.is_empty() { state } else { format!("{} · {state}", p.title) };
                 let lines = [(p.name(), FONT, WHITE, r.loc.y + r.size.h / 2 - 10), (detail, FONT_SMALL, MUTED, r.loc.y + r.size.h / 2 + 10)];
                 for (text, size, color, mid) in lines {
                     let l = paint.block(&text, size, color, scale, one);

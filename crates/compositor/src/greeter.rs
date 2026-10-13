@@ -13,6 +13,7 @@ use smithay::{
     utils::{Logical, Point, Rectangle},
 };
 use subline_gesture::{TouchEvent, VelocityTracker};
+use subline_i18n::tr;
 
 use crate::theme::{ACCENT, CARD_BG, FAINT, WHITE};
 use crate::{
@@ -98,7 +99,7 @@ impl Greeter {
             .position(|s| Some(&s.0) == last_session.as_ref())
             .or_else(|| sessions.iter().position(|s| s.0 == "subline"))
             .unwrap_or(0);
-        let message = greetd.is_none().then(|| "greetd에 연결하지 못했습니다".to_owned());
+        let message = greetd.is_none().then(|| tr!("greeter-no-greetd"));
         Self {
             greetd,
             users,
@@ -227,7 +228,7 @@ impl Subline {
             // stays the failure's.
             (Stage::Cancelling, _) => greeter.stage = Stage::Idle,
             (_, Err(err)) => {
-                greeter.message = Some(format!("greetd 오류: {err}"));
+                greeter.message = Some(tr!("greeter-error", error = err.to_string()));
                 greeter.stage = Stage::Idle;
             }
             (Stage::Authenticating { answered: false }, Ok(Response::AuthMessage { info: false, .. })) => {
@@ -256,7 +257,7 @@ impl Subline {
                 return;
             }
             (_, Ok(Response::Error { auth, description })) => {
-                let message = if auth { "비밀번호가 맞지 않습니다".to_owned() } else { description };
+                let message = if auth { tr!("greeter-wrong-password") } else { description };
                 fail(greeter, message);
             }
             (_, Ok(other)) => tracing::debug!(?other, "greetd: unexpected"),
@@ -420,10 +421,10 @@ impl Greeter {
         let mid = |r: Rectangle<i32, Logical>| Point::from((r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2));
         let left = |r: Rectangle<i32, Logical>| Point::from((r.loc.x + 16, r.loc.y + r.size.h / 2));
         texts.push((self.users[self.user].clone(), FONT + 2.0, WHITE, mid(layout.user), true));
-        let (password, color) = if password.is_empty() { ("비밀번호".to_owned(), FAINT) } else { (password, WHITE) };
+        let (password, color) = if password.is_empty() { (tr!("greeter-password"), FAINT) } else { (password, WHITE) };
         texts.push((password, FONT, color, left(layout.password), false));
-        texts.push((format!("세션: {} ▾", self.sessions[self.session].0), FONT, FAINT, mid(layout.session), true));
-        texts.push((if busy { "확인 중…" } else { "로그인" }.to_owned(), FONT, WHITE, mid(layout.button), true));
+        texts.push((tr!("greeter-session", session = self.sessions[self.session].0.as_str()), FONT, FAINT, mid(layout.session), true));
+        texts.push((if busy { tr!("greeter-checking") } else { tr!("greeter-log-in") }, FONT, WHITE, mid(layout.button), true));
         if let Some(message) = &self.message {
             texts.push((message.clone(), FONT - 2.0, WARN, Point::from((mid(layout.card).x, layout.card.loc.y + layout.card.size.h + 22)), true));
         }

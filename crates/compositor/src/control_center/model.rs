@@ -1,5 +1,6 @@
 use smithay::output::Output;
 use subline_config::Value;
+use subline_i18n::tr;
 use subline_sysinfo::Charge;
 
 use crate::{
@@ -11,10 +12,28 @@ use crate::{
     touch::LongPress,
 };
 
-pub(super) const TOGGLES: [&str; 6] = ["Wi-Fi", "블루투스", "회전 잠금", "화상 키보드", "방해 금지", "절전"];
+pub(super) const TOGGLES: usize = 6;
 pub(super) const KEYBOARD: usize = 3;
-pub(super) const SLIDERS: [&str; 2] = ["밝기", "음량"];
+pub(super) const SLIDERS: usize = 2;
 pub(super) const VOLUME: usize = 1;
+
+pub(super) fn toggle_name(i: usize) -> String {
+    match i {
+        0 => tr!("control-wifi"),
+        1 => tr!("control-bluetooth"),
+        2 => tr!("control-rotation-lock"),
+        3 => tr!("control-keyboard"),
+        4 => tr!("control-do-not-disturb"),
+        _ => tr!("control-power-saver"),
+    }
+}
+
+pub(super) fn slider_name(i: usize) -> String {
+    match i {
+        0 => tr!("control-brightness"),
+        _ => tr!("control-volume"),
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) enum Hit {
@@ -96,24 +115,25 @@ impl Subline {
 
     pub(super) fn cc_battery_text(&self) -> String {
         let Some(b) = self.providers.battery else { return String::new() };
-        let Some(times) = self.providers.power.upower else { return format!("배터리 {:.0}%", b.percent) };
+        let percent = format!("{:.0}", b.percent);
+        let Some(times) = self.providers.power.upower else { return tr!("control-battery", percent = percent) };
         let charging = b.charge == Charge::Charging;
         let seconds = if charging { times.to_full } else { times.to_empty };
         match b.charge {
-            Charge::Full => format!("{:.0}% · 충전 완료", b.percent),
-            _ if charging && seconds > 0 => format!("{:.0}% · 충전 중 · {} 후 완료", b.percent, duration_words(seconds)),
-            _ if charging => format!("{:.0}% · 충전 중", b.percent),
-            _ if seconds > 0 => format!("{:.0}% · {} 남음", b.percent, duration_words(seconds)),
-            _ => format!("{:.0}%", b.percent),
+            Charge::Full => tr!("control-battery-full", percent = percent),
+            _ if charging && seconds > 0 => tr!("control-battery-charging-until", percent = percent, time = duration_words(seconds)),
+            _ if charging => tr!("control-battery-charging", percent = percent),
+            _ if seconds > 0 => tr!("control-battery-left", percent = percent, time = duration_words(seconds)),
+            _ => format!("{percent}%"),
         }
     }
 
     pub(super) fn cc_toggles(&self) -> [(Option<bool>, String); 6] {
         let s = &self.providers;
         let word = |on: Option<bool>| match on {
-            Some(true) => "켜짐".to_owned(),
-            Some(false) => "꺼짐".to_owned(),
-            None => "없음".to_owned(),
+            Some(true) => tr!("control-on"),
+            Some(false) => tr!("control-off"),
+            None => tr!("control-unavailable"),
         };
         let wifi = match (s.network.wifi, &s.network.connection) {
             (Some(true), Some(name)) => name.clone(),
@@ -133,12 +153,12 @@ impl Subline {
     pub(super) fn cc_keyboard_toggle(&self) -> (Option<bool>, String) {
         let auto = self.osk_auto();
         let detail = match (self.settings.flag("keyboard.follow_physical"), self.keyboard_attached, auto) {
-            (true, true, _) => "자동 · 키보드 있음",
-            (true, false, _) => "자동 · 키보드 없음",
-            (false, _, true) => "입력할 때 뜸",
-            (false, _, false) => "부를 때만",
+            (true, true, _) => tr!("control-keyboard-auto-attached"),
+            (true, false, _) => tr!("control-keyboard-auto-detached"),
+            (false, _, true) => tr!("control-keyboard-on-input"),
+            (false, _, false) => tr!("control-keyboard-on-request"),
         };
-        (Some(auto), detail.to_owned())
+        (Some(auto), detail)
     }
 
     /// The tile flips what it shows, and with that the choice is the person's: following the

@@ -5,6 +5,7 @@ use smithay::{
 
 use crate::theme::{ACCENT, FIELD_BG, FONT, FONT_SMALL, MUTED, RAISED, TRACK, WHITE};
 use std::time::Instant;
+use subline_i18n::tr;
 
 use crate::{
     panel::PageKit,
@@ -72,7 +73,7 @@ impl crate::panel::Panel {
             }
         } else {
             let pill_w = (inner - GAP) / 2;
-            for i in 0..TOGGLES.len() {
+            for i in 0..TOGGLES {
                 let mut rect = Rectangle::new((x + (i as i32 % 2) * (pill_w + GAP), y).into(), (pill_w, PILL_H).into());
                 if i == KEYBOARD {
                     rect.size.w -= CHEVRON;
@@ -92,7 +93,7 @@ impl crate::panel::Panel {
                     y += (open * (SUB_H + GAP) as f64).round() as i32;
                 }
             }
-            for i in 0..SLIDERS.len() {
+            for i in 0..SLIDERS {
                 let row = Rectangle::new((x, y).into(), (inner, SLIDER_H).into());
                 let track = Rectangle::new((x + SLIDER_LABEL, y + (SLIDER_H - TRACK_H) / 2).into(), (inner - SLIDER_LABEL - KNOB_D / 2, TRACK_H).into());
                 sliders.push((Point::from((x, y + SLIDER_H / 2)), track));
@@ -163,7 +164,7 @@ impl crate::panel::Panel {
                 Hit::Toggle(i) => {
                     let (on, detail) = &toggles[i];
                     let name_at = rect.loc + Point::from((PAD, rect.size.h / 2 - 9));
-                    texts.push((TOGGLES[i].to_owned(), FONT, name_at, if on.is_some() { WHITE } else { MUTED }, true));
+                    texts.push((toggle_name(i), FONT, name_at, if on.is_some() { WHITE } else { MUTED }, true));
                     let detail_color = if *on == Some(true) { DETAIL_ON } else { MUTED };
                     texts.push((detail.clone(), FONT_SMALL, rect.loc + Point::from((PAD, rect.size.h / 2 + 10)), detail_color, true));
                     let color = match on {
@@ -185,20 +186,21 @@ impl crate::panel::Panel {
                 }
                 Hit::Logout | Hit::Reboot | Hit::PowerOff | Hit::Cancel => {
                     let (label, icon, color) = match hit {
-                        Hit::Logout => ("로그아웃", Some("system-log-out-symbolic"), RAISED),
-                        Hit::Reboot => ("다시 시작", Some("system-reboot-symbolic"), RAISED),
-                        Hit::PowerOff => ("전원 끄기", Some("system-shutdown-symbolic"), DANGER),
-                        _ => ("취소", None, CARD),
+                        Hit::Logout => (tr!("control-log-out"), Some("system-log-out-symbolic"), RAISED),
+                        Hit::Reboot => (tr!("control-restart"), Some("system-reboot-symbolic"), RAISED),
+                        Hit::PowerOff => (tr!("control-power-off"), Some("system-shutdown-symbolic"), DANGER),
+                        _ => (tr!("control-cancel"), None, CARD),
                     };
                     let mut at = rect.loc + Point::from((PAD, rect.size.h / 2));
                     if let Some(icon) = icon {
                         marks.push((icon, Rectangle::new((at.x, at.y - BUTTON_ICON / 2).into(), (BUTTON_ICON, BUTTON_ICON).into())));
                         at.x += BUTTON_ICON + 12;
                     }
-                    texts.push((label.to_owned(), FONT, at, WHITE, true));
+                    texts.push((label, FONT, at, WHITE, true));
                     if *hit != Hit::Cancel {
-                        let hint = paint.label("길게 누르기", FONT_SMALL, DETAIL_ON, scale).size.w;
-                        texts.push(("길게 누르기".to_owned(), FONT_SMALL, rect.loc + Point::from((rect.size.w - PAD - hint, rect.size.h / 2)), DETAIL_ON, true));
+                        let hint_text = tr!("control-hold");
+                        let hint = paint.label(&hint_text, FONT_SMALL, DETAIL_ON, scale).size.w;
+                        texts.push((hint_text, FONT_SMALL, rect.loc + Point::from((rect.size.w - PAD - hint, rect.size.h / 2)), DETAIL_ON, true));
                     }
                     if let Some((_, p)) = hold.filter(|(h, _)| h == hit) {
                         fills.push((*rect, if *hit == Hit::PowerOff { HOLD_DANGER } else { ACCENT }, p));
@@ -210,11 +212,11 @@ impl crate::panel::Panel {
         }
         let held = self.cc.slider;
         let values = [providers.brightness().unwrap_or(0.5), providers.audio.volume.unwrap_or(0.0)];
-        for (i, ((at, track), name)) in layout.sliders.iter().zip(SLIDERS).enumerate() {
+        for (i, (at, track)) in layout.sliders.iter().enumerate() {
             let value = held.filter(|h| h.0 == i).map_or(values[i], |h| h.1);
             let available = i == 0 || providers.audio.volume.is_some();
-            let name = if i == 1 && providers.audio.muted { "음소거" } else { name };
-            texts.push((name.to_owned(), FONT, *at, MUTED, true));
+            let name = if i == VOLUME && providers.audio.muted { tr!("control-muted") } else { slider_name(i) };
+            texts.push((name, FONT, *at, MUTED, true));
             let fill_w = ((track.size.w as f64 * value).round() as i32).max(track.size.h);
             if available {
                 let knob = Rectangle::new((track.loc.x + fill_w - KNOB_D / 2, track.loc.y + TRACK_H / 2 - KNOB_D / 2).into(), (KNOB_D, KNOB_D).into());
@@ -275,9 +277,9 @@ where
     let mut elements = Vec::new();
     if alpha > 0.0 {
         let x = card.loc.x + PAD;
-        let lines = [("물리 키보드 따라가기", FONT, WHITE, mid - 10), ("키보드가 연결돼 있으면 띄우지 않음", FONT_SMALL, MUTED, mid + 10)];
+        let lines = [(tr!("control-follow-keyboard"), FONT, WHITE, mid - 10), (tr!("control-follow-keyboard-detail"), FONT_SMALL, MUTED, mid + 10)];
         for (text, size, color, y) in lines {
-            let label = paint.label(text, size, color, scale);
+            let label = paint.label(&text, size, color, scale);
             let at = Point::from((x, y - label.size.h / 2));
             elements.extend(label.shell(renderer, at, scale, alpha));
         }

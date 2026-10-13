@@ -17,6 +17,7 @@ use smithay::{
     },
     utils::{Logical, Rectangle},
 };
+use subline_i18n::tr;
 use subline_ipc::View;
 
 use crate::{render::ShellElement, state::Subline};
@@ -85,7 +86,7 @@ impl Subline {
         let path = crate::settings::path();
         if !path.exists() {
             let _ = path.parent().map(std::fs::create_dir_all);
-            let _ = std::fs::write(&path, "version = 1\n# subline config schema 으로 모든 설정을 볼 수 있다.\n");
+            let _ = std::fs::write(&path, format!("version = 1\n# {}\n", tr!("launch-config-hint")));
         }
         self.launch(&format!("xdg-open '{}'", path.display()), None);
     }

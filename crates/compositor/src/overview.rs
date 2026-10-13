@@ -10,6 +10,7 @@ use smithay::{
     utils::{Logical, Point, Rectangle, Size},
 };
 use subline_gesture::{Axis, TouchEvent, VelocityTracker, projected};
+use subline_i18n::tr;
 use subline_ipc::View;
 
 use crate::theme::{FONT_BODY, FONT_LABEL, HOLE, LONG_PRESS, RADIUS_SMALL, WHITE};
@@ -889,7 +890,7 @@ impl Overview {
             }
         }
         if let Some(row) = scene.settings_row() {
-            let label = paint.label("설정", FONT_BODY, WHITE, scale);
+            let label = paint.label(&tr!("overview-settings"), FONT_BODY, WHITE, scale);
             let text_at = Point::from((row.loc.x + WS_PAD + WS_CLOSE_D + WS_TEXT_GAP, row.loc.y + (WS_ROW_H - label.size.h) / 2));
             elements.extend(label.shell(renderer, text_at, scale, alpha));
             let icon = Rectangle::new((row.loc.x + WS_PAD + (WS_CLOSE_D - 20) / 2, row.loc.y + (WS_ROW_H - 20) / 2).into(), (20, 20).into());
