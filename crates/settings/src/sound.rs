@@ -15,6 +15,7 @@ use std::{
 use adw::prelude::*;
 use gtk::{gio, glib};
 use serde_json::Value;
+use subline_i18n::tr;
 
 use crate::{
     pages::PageCtx,
@@ -64,7 +65,7 @@ impl Slider {
         scale.set_draw_value(false);
         scale.set_valign(gtk::Align::Center);
         scale.set_size_request(160, 40);
-        let mute = widgets::icon_button(volume_icon(1.0, false, direction), "음소거");
+        let mute = widgets::icon_button(volume_icon(1.0, false, direction), &tr!("sound-mute"));
         let label = gtk::Label::new(None);
         label.set_width_chars(5);
         label.set_xalign(1.0);
@@ -143,7 +144,7 @@ impl Slider {
         self.filling.set(false);
         self.label.set_text(&percent(volume));
         self.mute.set_icon_name(volume_icon(volume, mute, self.direction));
-        self.mute.set_tooltip_text(Some(if mute { "소리 켜기" } else { "음소거" }));
+        self.mute.set_tooltip_text(Some(&if mute { tr!("sound-unmute") } else { tr!("sound-mute") }));
     }
 
     fn row(&self, title: &str) -> adw::ActionRow {
@@ -172,14 +173,14 @@ impl Side {
         let group = adw::PreferencesGroup::new();
         group.set_title(title);
         let title = match direction {
-            Direction::Sink => "출력 장치",
-            Direction::Source => "입력 장치",
+            Direction::Sink => tr!("sound-output-device"),
+            Direction::Source => tr!("sound-input-device"),
         };
-        let choice = widgets::combo_row(title, &[] as &[&str], None);
+        let choice = widgets::combo_row(&title, &[] as &[&str], None);
         let names = widgets::combo_list(&choice);
         group.add(&choice);
         let slider = Slider::new(direction);
-        group.add(&slider.row("음량"));
+        group.add(&slider.row(&tr!("sound-volume")));
         let this = Rc::new(Side { direction, group, choice, names, ids: RefCell::default(), slider, filling: Cell::new(false) });
         {
             let weak = Rc::downgrade(&this);
@@ -210,11 +211,11 @@ impl Side {
         self.choice.set_selected(selected.map_or(gtk::INVALID_LIST_POSITION, |i| i as u32));
         self.filling.set(false);
         self.choice.set_sensitive(!devices.is_empty());
-        self.choice.set_subtitle(match (devices.is_empty(), selected.is_none(), self.direction) {
-            (true, _, Direction::Sink) => "출력 장치가 없다",
-            (true, _, Direction::Source) => "입력 장치가 없다",
-            (false, true, _) => "고른 장치가 없다",
-            _ => "",
+        self.choice.set_subtitle(&match (devices.is_empty(), selected.is_none(), self.direction) {
+            (true, _, Direction::Sink) => tr!("sound-no-output"),
+            (true, _, Direction::Source) => tr!("sound-no-input"),
+            (false, true, _) => tr!("sound-none-chosen"),
+            _ => String::new(),
         });
         let device = selected.map(|i| &devices[i]);
         self.slider.render(device.map(|d| d.id), device.map_or(0.0, |d| d.volume), device.is_some_and(|d| d.mute));
@@ -249,16 +250,16 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     let page = adw::PreferencesPage::new();
     let missing = adw::PreferencesGroup::new();
     let row = adw::ActionRow::new();
-    row.set_title("PipeWire에 닿지 못했다");
-    row.set_subtitle("pw-dump와 wpctl(WirePlumber)이 있어야 한다");
+    row.set_title(&tr!("sound-no-pipewire"));
+    row.set_subtitle(&tr!("sound-no-pipewire-about"));
     row.add_prefix(&gtk::Image::from_icon_name("dialog-warning-symbolic"));
     missing.add(&row);
     missing.set_visible(false);
     page.add(&missing);
     let this = Rc::new(Page {
-        outputs: Side::new(Direction::Sink, "출력"),
-        inputs: Side::new(Direction::Source, "입력"),
-        apps: Rows::new("앱", "소리를 내는 앱이 없다"),
+        outputs: Side::new(Direction::Sink, &tr!("sound-output")),
+        inputs: Side::new(Direction::Source, &tr!("sound-input")),
+        apps: Rows::new(&tr!("sound-apps"), &tr!("sound-apps-empty")),
         missing,
         graph: RefCell::default(),
         child: RefCell::default(),

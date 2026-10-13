@@ -14,6 +14,7 @@ use std::{
 use adw::prelude::*;
 use gtk::glib;
 use subline_config::displays::arrange::Rect;
+use subline_i18n::tr;
 use subline_ipc::{OutputInfo, Request, Response};
 
 use crate::{ipc, pages::PageCtx, ui::Ui, widgets::combo_row};
@@ -25,7 +26,7 @@ use model::*;
 const KEEP_SECONDS: u32 = 15;
 const REFRESH_EVERY: Duration = Duration::from_secs(2);
 const SCALES: [f64; 9] = [1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 2.75, 3.0];
-const TURNS: [(&str, &str); 4] = [("normal", "없음"), ("90", "90°"), ("180", "180°"), ("270", "270°")];
+const TURNS: [&str; 4] = ["normal", "90", "180", "270"];
 /// How near, on screen, an edge lines up with its neighbour's when let go.
 const ALIGN_PX: f64 = 24.0;
 const CANVAS_HEIGHT: i32 = 280;
@@ -68,8 +69,8 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     let ui = ctx.ui;
     let page = adw::PreferencesPage::new();
     let arrangement = adw::PreferencesGroup::new();
-    arrangement.set_title("배치");
-    arrangement.set_description(Some("끌어 옮기면 가장 가까운 변에 붙는다"));
+    arrangement.set_title(&tr!("displays-arrangement"));
+    arrangement.set_description(Some(&tr!("displays-arrangement-about")));
     let canvas = gtk::DrawingArea::new();
     canvas.set_content_height(CANVAS_HEIGHT);
     canvas.set_hexpand(true);
@@ -77,21 +78,21 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     frame.set_child(Some(&canvas));
     arrangement.add(&frame);
     let join = adw::ComboRow::new();
-    join.set_title("모드");
-    join.set_subtitle("모니터를 화면 옆에 붙일지, 같은 화면을 보일지, 모니터만 쓸지");
+    join.set_title(&tr!("displays-mode"));
+    join.set_subtitle(&tr!("displays-mode-about"));
     join.set_visible(false);
     arrangement.add(&join);
     let status = adw::ActionRow::new();
-    status.set_title("디스플레이를 읽지 못했다");
+    status.set_title(&tr!("displays-read-failed"));
     status.set_visible(false);
     arrangement.add(&status);
     page.add(&arrangement);
 
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     bar.set_valign(gtk::Align::End);
-    let reset = gtk::Button::with_label("되돌리기");
+    let reset = gtk::Button::with_label(&tr!("displays-reset"));
     reset.add_css_class("pill");
-    let apply = gtk::Button::with_label("적용");
+    let apply = gtk::Button::with_label(&tr!("displays-apply"));
     apply.add_css_class("pill");
     apply.add_css_class("suggested-action");
     bar.append(&reset);
@@ -217,7 +218,7 @@ impl Page {
                 }
             }
             Err(err) => {
-                self.status.set_subtitle(&glib::markup_escape_text(&format!("subline에 묻지 못했다: {err}")));
+                self.status.set_subtitle(&glib::markup_escape_text(&tr!("displays-ask-failed", err = err)));
                 self.status.set_visible(true);
             }
         }
@@ -231,7 +232,8 @@ impl Page {
         let pending = self.pending.borrow().clone();
         let ways = joins(&pending);
         self.filling.set(true);
-        let labels: Vec<&str> = ways.iter().map(|j| j.label()).collect();
+        let labels: Vec<String> = ways.iter().map(|j| j.label()).collect();
+        let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
         self.join.set_model(Some(&gtk::StringList::new(&labels)));
         if let Some(i) = join_of(&pending).and_then(|j| ways.iter().position(|w| *w == j)) {
             self.join.set_selected(i as u32);
@@ -275,19 +277,19 @@ impl Page {
         g.set_title(&glib::markup_escape_text(&s.title()));
         let mut about = vec![s.name.clone()];
         if s.builtin {
-            about.push("내장".into());
+            about.push(tr!("displays-builtin"));
         }
         if s.primary {
-            about.push("주 디스플레이".into());
+            about.push(tr!("displays-primary"));
         }
         g.set_description(Some(&about.join(" · ")));
 
         let power = adw::SwitchRow::new();
-        power.set_title("켜기");
+        power.set_title(&tr!("displays-on"));
         power.set_active(s.enabled);
         if s.placed() && on == 1 {
             power.set_sensitive(false);
-            power.set_subtitle("디스플레이 하나는 켜 둔다");
+            power.set_subtitle(&tr!("displays-keep-one"));
         }
         {
             let this = self.clone();
@@ -310,16 +312,16 @@ impl Page {
         }
         if let Some(source) = &s.mirror {
             let shows = adw::ActionRow::new();
-            shows.set_title("거울");
+            shows.set_title(&tr!("displays-join-mirror"));
             let title = self.pending.borrow().iter().find(|o| o.name == *source).map_or_else(|| source.clone(), Display::title);
-            shows.set_subtitle(&glib::markup_escape_text(&format!("{title}의 화면을 비율대로 보인다")));
+            shows.set_subtitle(&glib::markup_escape_text(&tr!("displays-mirrors", display = title)));
             g.add(&shows);
         }
 
         let sizes = sizes(&s.modes);
         let preferred: Vec<[i32; 2]> = s.modes.iter().filter(|m| m.preferred).map(|m| m.size).collect();
-        let labels: Vec<String> = sizes.iter().map(|z| format!("{} × {}{}", z[0], z[1], if preferred.contains(z) { " (권장)" } else { "" })).collect();
-        let resolution = combo_row("해상도", &labels, sizes.iter().position(|z| *z == s.mode));
+        let labels: Vec<String> = sizes.iter().map(|z| if preferred.contains(z) { tr!("displays-size-preferred", width = z[0], height = z[1]) } else { format!("{} × {}", z[0], z[1]) }).collect();
+        let resolution = combo_row(&tr!("displays-resolution"), &labels, sizes.iter().position(|z| *z == s.mode));
         {
             let this = self.clone();
             resolution.connect_selected_notify(move |row| {
@@ -340,7 +342,7 @@ impl Page {
 
         let rates = rates(&s.modes, s.mode);
         let labels: Vec<String> = rates.iter().map(|r| format!("{:.2} Hz", *r as f64 / 1000.0)).collect();
-        let refresh = combo_row("주사율", &labels, rates.iter().position(|r| *r == s.refresh));
+        let refresh = combo_row(&tr!("displays-refresh"), &labels, rates.iter().position(|r| *r == s.refresh));
         refresh.set_sensitive(rates.len() > 1);
         {
             let this = self.clone();
@@ -361,8 +363,8 @@ impl Page {
             scales.sort_by(f64::total_cmp);
         }
         let labels: Vec<String> = scales.iter().map(|x| format!("{}%", (x * 100.0).round())).collect();
-        let scale = combo_row("배율", &labels, scales.iter().position(|x| (x - s.scale).abs() < 1e-6));
-        scale.set_subtitle("글자와 버튼의 크기");
+        let scale = combo_row(&tr!("displays-scale"), &labels, scales.iter().position(|x| (x - s.scale).abs() < 1e-6));
+        scale.set_subtitle(&tr!("displays-scale-about"));
         scale.set_visible(s.mirror.is_none());
         {
             let this = self.clone();
@@ -379,16 +381,20 @@ impl Page {
 
         if s.builtin {
             let turn = adw::ActionRow::new();
-            turn.set_title("회전");
-            turn.set_subtitle("기기를 돌리면 따라 돈다. control center에서 잠근다");
+            turn.set_title(&tr!("displays-rotation"));
+            turn.set_subtitle(&tr!("displays-rotation-auto"));
             g.add(&turn);
         } else {
-            let mut turns: Vec<(String, String)> = TURNS.iter().map(|(n, l)| (n.to_string(), l.to_string())).collect();
+            let label = |n: &str| match n {
+                "normal" => tr!("displays-rotation-none"),
+                n => format!("{n}°"),
+            };
+            let mut turns: Vec<(String, String)> = TURNS.iter().map(|n| (n.to_string(), label(n))).collect();
             if !turns.iter().any(|(n, _)| *n == s.transform) {
-                turns.push((s.transform.clone(), format!("뒤집힘 ({})", s.transform)));
+                turns.push((s.transform.clone(), tr!("displays-rotation-flipped", transform = s.transform.as_str())));
             }
             let labels: Vec<String> = turns.iter().map(|(_, l)| l.clone()).collect();
-            let turn = combo_row("회전", &labels, turns.iter().position(|(n, _)| *n == s.transform));
+            let turn = combo_row(&tr!("displays-rotation"), &labels, turns.iter().position(|(n, _)| *n == s.transform));
             {
                 let this = self.clone();
                 turn.connect_selected_notify(move |row| {
@@ -494,7 +500,7 @@ impl Page {
                 }
                 Err(err) => {
                     self.asking.set(false);
-                    self.ui.report("적용하지 못했다", err);
+                    self.ui.report(&tr!("displays-apply-failed"), err);
                     self.current.replace(Vec::new());
                     self.clone().refresh();
                 }
@@ -505,9 +511,9 @@ impl Page {
     /// Asks whether to keep what was applied; without an answer it goes back after a while, and
     /// at once when the app quits first.
     fn keep_or_revert(self: &Rc<Self>, before: Vec<Display>) {
-        let body = |n: u32| format!("{n}초 뒤 이전 설정으로 돌아간다.");
-        let dialog = self.ui.dialog("이 디스플레이 설정을 유지할까?", &body(KEEP_SECONDS));
-        dialog.add_responses(&[("revert", "되돌리기"), ("keep", "유지")]);
+        let body = |n: u32| tr!("displays-keep-body", n = n);
+        let dialog = self.ui.dialog(&tr!("displays-keep-heading"), &body(KEEP_SECONDS));
+        dialog.add_responses(&[("revert", &tr!("displays-revert")), ("keep", &tr!("displays-keep"))]);
         dialog.set_response_appearance("keep", adw::ResponseAppearance::Suggested);
         dialog.set_default_response(Some("keep"));
         dialog.set_close_response("revert");
@@ -547,7 +553,7 @@ impl Page {
                     let result = outputs(Request::OutputSet(back)).await;
                     settled();
                     if let Err(err) = &result {
-                        this.ui.report("되돌리지 못했다", err);
+                        this.ui.report(&tr!("displays-revert-failed"), err);
                     }
                     this.current.replace(Vec::new());
                     this.clone().refresh();

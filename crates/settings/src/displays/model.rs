@@ -5,6 +5,7 @@ use subline_config::displays::{
     Transform,
     arrange::{self, Rect},
 };
+use subline_i18n::tr;
 use subline_ipc::{ModeInfo, OutputChange, OutputInfo};
 
 /// One display as the compositor reports it, or as it is being edited.
@@ -40,11 +41,11 @@ pub enum Join {
 impl Join {
     pub const ALL: [Self; 3] = [Self::Extend, Self::Mirror, Self::External];
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::Extend => "확장",
-            Self::Mirror => "거울",
-            Self::External => "외부만",
+            Self::Extend => tr!("displays-join-extend"),
+            Self::Mirror => tr!("displays-join-mirror"),
+            Self::External => tr!("displays-join-external"),
         }
     }
 }

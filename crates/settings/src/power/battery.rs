@@ -2,6 +2,8 @@
 
 use std::collections::HashMap;
 
+use subline_i18n::tr;
+
 use crate::bus::{self, Props};
 
 /// A power supply's `uevent` as `NAME=value`, without the `POWER_SUPPLY_` prefix.
@@ -78,25 +80,25 @@ pub fn battery(upower: &Props, sysfs: &HashMap<String, String>) -> Battery {
     }
 }
 
-pub fn state_text(state: u32) -> &'static str {
+pub fn state_text(state: u32) -> String {
     match state {
-        1 => "충전 중",
-        2 | 6 => "배터리 사용 중",
-        3 => "비었다",
-        4 => "가득 찼다",
-        5 => "충전 대기",
-        _ => "상태를 모른다",
+        1 => tr!("battery-charging"),
+        2 | 6 => tr!("battery-discharging"),
+        3 => tr!("battery-empty"),
+        4 => tr!("battery-full"),
+        5 => tr!("battery-pending"),
+        _ => tr!("battery-unknown"),
     }
 }
 
-/// "1시간 5분", "40분", "1분 안".
+/// "1 h 5 min", "40 min", "under a minute".
 pub fn duration_text(seconds: i64) -> String {
     let minutes = (seconds + 30) / 60;
     match (minutes / 60, minutes % 60) {
-        (0, 0) => "1분 안".to_owned(),
-        (0, m) => format!("{m}분"),
-        (h, 0) => format!("{h}시간"),
-        (h, m) => format!("{h}시간 {m}분"),
+        (0, 0) => tr!("battery-under-a-minute"),
+        (0, m) => tr!("battery-minutes", m = m),
+        (h, 0) => tr!("battery-hours", h = h),
+        (h, m) => tr!("battery-hours-minutes", h = h, m = m),
     }
 }
 
@@ -134,7 +136,7 @@ mod tests {
         assert_eq!(b.temperature, Some(36.9));
         assert_eq!(b.limits, Some((70, 80)));
         assert_eq!(b.limit_on, None, "UPower cannot change it here");
-        assert_eq!(state_text(b.state), "충전 중");
+        subline_i18n::with_lang(subline_i18n::Lang::Ko, || assert_eq!(state_text(b.state), "충전 중"));
     }
 
     #[test]
@@ -169,9 +171,12 @@ mod tests {
 
     #[test]
     fn durations() {
-        assert_eq!(duration_text(4760), "1시간 19분");
-        assert_eq!(duration_text(3600), "1시간");
-        assert_eq!(duration_text(600), "10분");
-        assert_eq!(duration_text(20), "1분 안");
+        subline_i18n::with_lang(subline_i18n::Lang::Ko, || {
+            assert_eq!(duration_text(4760), "1시간 19분");
+            assert_eq!(duration_text(3600), "1시간");
+            assert_eq!(duration_text(600), "10분");
+            assert_eq!(duration_text(20), "1분 안");
+        });
+        subline_i18n::with_lang(subline_i18n::Lang::En, || assert_eq!(duration_text(4760), "1 h 19 min"));
     }
 }

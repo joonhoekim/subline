@@ -147,10 +147,60 @@ workspaces-size-default = 기본 ({ $size })
 ## 사운드
 
 sound-feedback = 효과음
+sound-output = 출력
+sound-input = 입력
+sound-output-device = 출력 장치
+sound-input-device = 입력 장치
+sound-no-output = 출력 장치가 없다
+sound-no-input = 입력 장치가 없다
+sound-none-chosen = 고른 장치가 없다
+sound-volume = 음량
+sound-mute = 음소거
+sound-unmute = 소리 켜기
+sound-apps = 앱
+sound-apps-empty = 소리를 내는 앱이 없다
+sound-no-pipewire = PipeWire에 닿지 못했다
+sound-no-pipewire-about = pw-dump와 wpctl(WirePlumber)이 있어야 한다
 
 ## 전원
 
 power-screen-off = 화면 꺼짐
+power-battery = 배터리
+power-time-left = 남은 시간
+power-time-to-full = 가득 찰 때까지
+power-plugged = 전원
+power-plugged-in = 연결됨
+power-unplugged = 연결 안 됨
+power-health-group = 배터리 상태
+power-health = 수명
+power-health-about = 처음 용량에 견준 지금 용량
+power-cycles = 충전 횟수
+power-cycles-n = { $n }번
+power-temperature = 온도
+power-limit = 충전 한도
+power-limit-about = 오래 꽂아 두어도 이 사이에서만 충전한다
+power-limit-on-about = { $start }%에서 충전을 시작해 { $end }%에서 멈춘다. 오래 꽂아 두는 기기의 배터리를 아낀다.
+power-limit-failed = 충전 한도를 바꾸지 못했다
+power-mode = 전원 모드
+power-saver = 절전
+power-saver-about = 성능을 낮춰 배터리를 오래 쓴다
+power-balanced = 균형
+power-balanced-about = 성능과 배터리 사이
+power-performance = 성능
+power-performance-about = 배터리를 더 써서 빠르게
+power-mode-no-driver = 이 기기에는 전원 모드를 맡을 드라이버가 없다. 모드를 바꾸면 그것을 따르는 앱만 달라진다.
+power-mode-degraded = 기기가 뜨거워 성능 모드를 제대로 쓰지 못하고 있다.
+power-mode-failed = 전원 모드를 바꾸지 못했다
+battery-charging = 충전 중
+battery-discharging = 배터리 사용 중
+battery-empty = 비었다
+battery-full = 가득 찼다
+battery-pending = 충전 대기
+battery-unknown = 상태를 모른다
+battery-under-a-minute = 1분 안
+battery-minutes = { $m }분
+battery-hours = { $h }시간
+battery-hours-minutes = { $h }시간 { $m }분
 
 ## 설정 파일
 
@@ -398,3 +448,64 @@ bluetooth-allow = 허락
 bluetooth-enter-code = { $name }에 보이는 숫자를 입력한다.
 bluetooth-enter-pin = { $name }의 PIN을 입력한다.
 bluetooth-connect = 연결
+
+## 디스플레이
+
+displays-arrangement = 배치
+displays-arrangement-about = 끌어 옮기면 가장 가까운 변에 붙는다
+displays-mode = 모드
+displays-mode-about = 모니터를 화면 옆에 붙일지, 같은 화면을 보일지, 모니터만 쓸지
+displays-join-extend = 확장
+displays-join-mirror = 거울
+displays-join-external = 외부만
+displays-read-failed = 디스플레이를 읽지 못했다
+displays-ask-failed = subline에 묻지 못했다: { $err }
+displays-reset = 되돌리기
+displays-apply = 적용
+displays-apply-failed = 적용하지 못했다
+displays-builtin = 내장
+displays-primary = 주 디스플레이
+displays-on = 켜기
+displays-keep-one = 디스플레이 하나는 켜 둔다
+displays-mirrors = { $display }의 화면을 비율대로 보인다
+displays-resolution = 해상도
+displays-size-preferred = { $width } × { $height } (권장)
+displays-refresh = 주사율
+displays-scale = 배율
+displays-scale-about = 글자와 버튼의 크기
+displays-rotation = 회전
+displays-rotation-auto = 기기를 돌리면 따라 돈다. control center에서 잠근다
+displays-rotation-none = 없음
+displays-rotation-flipped = 뒤집힘 ({ $transform })
+displays-keep-heading = 이 디스플레이 설정을 유지할까?
+displays-keep-body = { $n }초 뒤 이전 설정으로 돌아간다.
+displays-revert = 되돌리기
+displays-keep = 유지
+displays-revert-failed = 되돌리지 못했다
+
+## Wi-Fi
+
+wifi-no-device = 무선 장치가 없다
+wifi-hardware-off = 하드웨어 스위치가 꺼져 있다
+wifi-on-failed = Wi-Fi를 켜지 못했다
+wifi-off-failed = Wi-Fi를 끄지 못했다
+wifi-current = 지금 연결
+wifi-current-empty = 연결된 네트워크가 없다
+wifi-others = 다른 네트워크
+wifi-others-about = 저장된 네트워크는 탭하면 바로 연결하고, 처음 보는 네트워크는 비밀번호를 묻는다.
+wifi-searching = 찾는 중…
+wifi-connecting = 연결하는 중…
+wifi-connected = 연결됨
+wifi-saved = 저장됨
+wifi-unsupported = { $name }: 이 보안 방식은 아직 지원하지 않는다
+wifi-password = 비밀번호를 입력한다.
+wifi-connect = 연결
+wifi-connecting-to = { $name }에 연결하는 중…
+wifi-connected-to = { $name }에 연결했다
+wifi-connect-failed = { $name }에 연결하지 못했다
+wifi-connect-failed-password = { $name }에 연결하지 못했다. 비밀번호를 확인한다
+wifi-forget = 지우기
+wifi-forget-heading = { $name } 지우기
+wifi-forget-current = 저장된 비밀번호를 지우고 지금 연결을 끊는다.
+wifi-forget-body = 저장된 비밀번호를 지운다. 다시 연결하려면 비밀번호를 다시 입력해야 한다.
+wifi-forget-failed = { $name }: 지우지 못했다 ({ $why })

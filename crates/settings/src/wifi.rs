@@ -10,6 +10,7 @@ use std::{
 
 use adw::prelude::*;
 use gtk::glib;
+use subline_i18n::tr;
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, Value};
 
 use crate::{
@@ -73,9 +74,9 @@ fn build(sys: System) -> Rc<Page> {
     power.set_title("Wi-Fi");
     top.add(&power);
     page.add(&top);
-    let current = Rows::new("지금 연결", "연결된 네트워크가 없다");
-    let others = Rows::new("다른 네트워크", "찾는 중…");
-    others.group.set_description(Some("저장된 네트워크는 탭하면 바로 연결하고, 처음 보는 네트워크는 비밀번호를 묻는다."));
+    let current = Rows::new(&tr!("wifi-current"), &tr!("wifi-current-empty"));
+    let others = Rows::new(&tr!("wifi-others"), &tr!("wifi-searching"));
+    others.group.set_description(Some(&tr!("wifi-others-about")));
     page.add(&current.group);
     page.add(&others.group);
 
@@ -133,10 +134,10 @@ impl Page {
             self.power.set_active(snap.enabled);
         }
         self.power.set_sensitive(snap.device.is_some() && snap.hardware);
-        self.power.set_subtitle(match (snap.device.is_some(), snap.hardware) {
-            (false, _) => "무선 장치가 없다",
-            (true, false) => "하드웨어 스위치가 꺼져 있다",
-            _ => "",
+        self.power.set_subtitle(&match (snap.device.is_some(), snap.hardware) {
+            (false, _) => tr!("wifi-no-device"),
+            (true, false) => tr!("wifi-hardware-off"),
+            _ => String::new(),
         });
         let on = snap.enabled && snap.device.is_some();
         self.current.group.set_visible(on);
@@ -170,7 +171,7 @@ impl Page {
             let lock = gtk::Image::from_icon_name("channel-secure-symbolic");
             lock.add_css_class("dim-label");
             row.add_suffix(&lock);
-            let forget = widgets::icon_button("user-trash-symbolic", "지우기");
+            let forget = widgets::icon_button("user-trash-symbolic", &tr!("wifi-forget"));
             {
                 let (this, key) = (self.clone(), key.to_owned());
                 forget.connect_clicked(move |_| this.forget(&key));
@@ -187,14 +188,14 @@ impl Page {
             let is_current = self.current_key.borrow().as_deref() == Some(key);
             row.set_title(&n.name);
             let state = self.state.get();
-            row.set_subtitle(if self.busy.borrow().contains(key) || (is_current && (40..100).contains(&state)) {
-                "연결하는 중…"
+            row.set_subtitle(&if self.busy.borrow().contains(key) || (is_current && (40..100).contains(&state)) {
+                tr!("wifi-connecting")
             } else if is_current && state == 100 {
-                "연결됨"
+                tr!("wifi-connected")
             } else if n.saved.is_some() {
-                "저장됨"
+                tr!("wifi-saved")
             } else {
-                ""
+                String::new()
             });
             row.set_activatable(!is_current);
             r.signal.set_icon_name(Some(signal_icon(n.strength)));
@@ -212,7 +213,7 @@ impl Page {
         let this = self.clone();
         glib::spawn_future_local(async move {
             if let Err(err) = bus::set(&this.sys.bus, NM, NM_PATH, NM, "WirelessEnabled", on).await {
-                this.sys.ui.report(if on { "Wi-Fi를 켜지 못했다" } else { "Wi-Fi를 끄지 못했다" }, bus::error_name(&err));
+                this.sys.ui.report(&if on { tr!("wifi-on-failed") } else { tr!("wifi-off-failed") }, bus::error_name(&err));
             }
             this.sys.kick();
         });
@@ -225,7 +226,7 @@ impl Page {
             return;
         }
         if net.saved.is_none() && matches!(net.security, Security::Wep | Security::Enterprise) {
-            self.sys.ui.toast(&format!("{}: 이 보안 방식은 아직 지원하지 않는다", net.name));
+            self.sys.ui.toast(&tr!("wifi-unsupported", name = net.name.as_str()));
             return;
         }
         let (this, key) = (self.clone(), key.to_owned());
@@ -246,12 +247,12 @@ impl Page {
     }
 
     async fn password(&self, net: &Network) -> Option<String> {
-        let dialog = self.sys.ui.dialog(&net.name, "비밀번호를 입력한다.");
+        let dialog = self.sys.ui.dialog(&net.name, &tr!("wifi-password"));
         let entry = gtk::PasswordEntry::new();
         entry.set_show_peek_icon(true);
         entry.set_activates_default(true);
         dialog.set_extra_child(Some(&entry));
-        dialog.add_responses(&[("cancel", "취소"), ("ok", "연결")]);
+        dialog.add_responses(&[("cancel", &tr!("ui-cancel")), ("ok", &tr!("wifi-connect"))]);
         dialog.set_response_appearance("ok", adw::ResponseAppearance::Suggested);
         dialog.set_default_response(Some("ok"));
         dialog.set_close_response("cancel");
@@ -267,7 +268,7 @@ impl Page {
     /// Activates the saved connection, or adds one; then follows the activation to its end. A
     /// connection added here that fails is removed again, so the next try asks anew.
     async fn activate(&self, net: &Network, device: &str, password: Option<String>) {
-        let waiting = self.sys.ui.toast(&format!("{}에 연결하는 중…", net.name));
+        let waiting = self.sys.ui.toast(&tr!("wifi-connecting-to", name = net.name.as_str()));
         let (Ok(device), Ok(ap)) = (ObjectPath::try_from(device), ObjectPath::try_from(net.ap.as_str())) else { return };
         let started: zbus::Result<(OwnedObjectPath, Option<OwnedObjectPath>)> = async {
             let nm = bus::proxy(&self.sys.bus, NM, NM_PATH, NM).await?;
@@ -304,10 +305,10 @@ impl Page {
         };
         waiting.dismiss();
         if ok {
-            self.sys.ui.toast(&format!("{}에 연결했다", net.name));
+            self.sys.ui.toast(&tr!("wifi-connected-to", name = net.name.as_str()));
             return;
         }
-        self.sys.ui.toast(&format!("{}에 연결하지 못했다{}", net.name, if password.is_some() { ". 비밀번호를 확인한다" } else { "" }));
+        self.sys.ui.toast(&if password.is_some() { tr!("wifi-connect-failed-password", name = net.name.as_str()) } else { tr!("wifi-connect-failed", name = net.name.as_str()) });
         if let Ok((_, Some(added))) = started
             && let Ok(p) = bus::proxy(&self.sys.bus, NM, &added, CONNECTION).await
         {
@@ -333,8 +334,8 @@ impl Page {
         let is_current = self.current_key.borrow().as_deref() == Some(key);
         let this = self.clone();
         glib::spawn_future_local(async move {
-            let body = if is_current { "저장된 비밀번호를 지우고 지금 연결을 끊는다." } else { "저장된 비밀번호를 지운다. 다시 연결하려면 비밀번호를 다시 입력해야 한다." };
-            if !this.sys.ui.confirm(&format!("{} 지우기", net.name), body, "지우기").await {
+            let body = if is_current { tr!("wifi-forget-current") } else { tr!("wifi-forget-body") };
+            if !this.sys.ui.confirm(&tr!("wifi-forget-heading", name = net.name.as_str()), &body, &tr!("wifi-forget")).await {
                 return;
             }
             let result = match bus::proxy(&this.sys.bus, NM, &saved, CONNECTION).await {
@@ -342,7 +343,7 @@ impl Page {
                 Err(e) => Err(e),
             };
             if let Err(err) = result {
-                this.sys.ui.toast(&format!("{}: 지우지 못했다 ({})", net.name, bus::error_name(&err)));
+                this.sys.ui.toast(&tr!("wifi-forget-failed", name = net.name.as_str(), why = bus::error_name(&err)));
             }
             this.sys.kick();
         });

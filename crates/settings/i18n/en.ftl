@@ -147,10 +147,60 @@ workspaces-size-default = Default ({ $size })
 ## Sound
 
 sound-feedback = Sound Effects
+sound-output = Output
+sound-input = Input
+sound-output-device = Output Device
+sound-input-device = Input Device
+sound-no-output = No output devices
+sound-no-input = No input devices
+sound-none-chosen = No device chosen
+sound-volume = Volume
+sound-mute = Mute
+sound-unmute = Unmute
+sound-apps = Apps
+sound-apps-empty = No apps are playing sound
+sound-no-pipewire = Could not reach PipeWire
+sound-no-pipewire-about = pw-dump and wpctl (WirePlumber) are needed
 
 ## Power
 
 power-screen-off = Blank Screen
+power-battery = Battery
+power-time-left = Time Left
+power-time-to-full = Until Full
+power-plugged = Power
+power-plugged-in = Plugged in
+power-unplugged = Unplugged
+power-health-group = Battery Health
+power-health = Health
+power-health-about = Capacity now against when new
+power-cycles = Charge Cycles
+power-cycles-n = { $n }
+power-temperature = Temperature
+power-limit = Charge Limit
+power-limit-about = Charges only within this range, even when left plugged in
+power-limit-on-about = Starts charging at { $start }% and stops at { $end }%. Saves the battery of a device left plugged in.
+power-limit-failed = Could not change the charge limit
+power-mode = Power Mode
+power-saver = Power Saver
+power-saver-about = Lower performance, longer battery life
+power-balanced = Balanced
+power-balanced-about = Between performance and battery life
+power-performance = Performance
+power-performance-about = Faster, using more battery
+power-mode-no-driver = This device has no driver for power modes. Changing the mode only affects apps that follow it.
+power-mode-degraded = The device is hot, so performance mode is held back.
+power-mode-failed = Could not change the power mode
+battery-charging = Charging
+battery-discharging = On Battery
+battery-empty = Empty
+battery-full = Fully Charged
+battery-pending = Waiting to Charge
+battery-unknown = Unknown State
+battery-under-a-minute = Under a minute
+battery-minutes = { $m } min
+battery-hours = { $h } h
+battery-hours-minutes = { $h } h { $m } min
 
 ## Settings file
 
@@ -414,3 +464,68 @@ bluetooth-allow = Allow
 bluetooth-enter-code = Type the number { $name } shows.
 bluetooth-enter-pin = Type the PIN for { $name }.
 bluetooth-connect = Connect
+
+## Displays
+
+displays-arrangement = Arrangement
+displays-arrangement-about = Drag a display; it snaps to the nearest side
+displays-mode = Mode
+displays-mode-about = Monitors beside the screen, showing the same picture, or alone
+displays-join-extend = Extend
+displays-join-mirror = Mirror
+displays-join-external = External Only
+displays-read-failed = Could not read the displays
+displays-ask-failed = Could not ask subline: { $err }
+displays-reset = Reset
+displays-apply = Apply
+displays-apply-failed = Could not apply
+displays-builtin = Built-in
+displays-primary = Primary
+displays-on = On
+displays-keep-one = One display stays on
+displays-mirrors = Shows { $display }'s picture, keeping its proportions
+displays-resolution = Resolution
+displays-size-preferred = { $width } × { $height } (Recommended)
+displays-refresh = Refresh Rate
+displays-scale = Scale
+displays-scale-about = Size of text and buttons
+displays-rotation = Rotation
+displays-rotation-auto = Follows the device as it turns. Lock it in the control center
+displays-rotation-none = None
+displays-rotation-flipped = Flipped ({ $transform })
+displays-keep-heading = Keep These Display Settings?
+displays-keep-body =
+    { $n ->
+        [one] Going back to the previous settings in 1 second.
+       *[other] Going back to the previous settings in { $n } seconds.
+    }
+displays-revert = Revert
+displays-keep = Keep
+displays-revert-failed = Could not revert
+
+## Wi-Fi
+
+wifi-no-device = No wireless device
+wifi-hardware-off = The hardware switch is off
+wifi-on-failed = Could not turn Wi-Fi on
+wifi-off-failed = Could not turn Wi-Fi off
+wifi-current = Connected
+wifi-current-empty = Not connected to a network
+wifi-others = Other Networks
+wifi-others-about = Tap a saved network to connect at once; a new one asks for its password.
+wifi-searching = Searching…
+wifi-connecting = Connecting…
+wifi-connected = Connected
+wifi-saved = Saved
+wifi-unsupported = { $name }: this security type is not supported yet
+wifi-password = Type the password.
+wifi-connect = Connect
+wifi-connecting-to = Connecting to { $name }…
+wifi-connected-to = Connected to { $name }
+wifi-connect-failed = Could not connect to { $name }
+wifi-connect-failed-password = Could not connect to { $name }. Check the password
+wifi-forget = Forget
+wifi-forget-heading = Forget { $name }
+wifi-forget-current = The saved password is removed and the connection is closed.
+wifi-forget-body = The saved password is removed. To connect again, type the password again.
+wifi-forget-failed = { $name }: could not forget it ({ $why })
