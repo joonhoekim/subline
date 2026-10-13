@@ -111,6 +111,12 @@ impl Subline {
     }
 
     pub fn settings_apply(&mut self) {
+        let lang = subline_i18n::lang();
+        subline_i18n::choose(self.settings.language());
+        if subline_i18n::lang() != lang {
+            self.home.forget_apps();
+            self.layouts_changed();
+        }
         let s = &self.settings;
         let config = &mut self.recognizer.config;
         config.edge_mm = s.number("gesture.edge_mm");

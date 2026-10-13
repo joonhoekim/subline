@@ -95,7 +95,8 @@ impl crate::panel::Panel {
             }
             for i in 0..SLIDERS {
                 let row = Rectangle::new((x, y).into(), (inner, SLIDER_H).into());
-                let track = Rectangle::new((x + SLIDER_LABEL, y + (SLIDER_H - TRACK_H) / 2).into(), (inner - SLIDER_LABEL - KNOB_D / 2, TRACK_H).into());
+                let label = self.cc.label_w.map_or(SLIDER_LABEL, |(_, w)| w);
+                let track = Rectangle::new((x + label, y + (SLIDER_H - TRACK_H) / 2).into(), (inner - label - KNOB_D / 2, TRACK_H).into());
                 sliders.push((Point::from((x, y + SLIDER_H / 2)), track));
                 hits.push((row, Hit::Slider(i)));
                 y += SLIDER_H;
@@ -128,6 +129,11 @@ impl crate::panel::Panel {
         let frame = cx.frame;
         let providers = &*kit.providers;
         let facts = kit.cc.clone().unwrap_or_default();
+        let lang = subline_i18n::lang();
+        if self.cc.label_w.is_none_or(|(l, _)| l != lang) {
+            let widest = [slider_name(0), slider_name(1), tr!("control-muted")].iter().map(|n| draw.paint.width(n, FONT)).max().unwrap_or(0);
+            self.cc.label_w = Some((lang, SLIDER_LABEL.max(widest + 12)));
+        }
         let layout = self.cc_layout(providers, frame, panel.loc, panel.size.w);
         let Draw { renderer, paint, icons, scale } = draw;
         let (renderer, paint, icons, scale) = (&mut **renderer, &mut **paint, &mut **icons, *scale);

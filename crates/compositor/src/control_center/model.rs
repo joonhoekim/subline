@@ -75,6 +75,8 @@ pub struct CcView {
     pub(super) hold: Option<(Hit, LongPress)>,
     /// The keyboard tile's menu.
     pub(super) expand: Reveal,
+    /// The sliders' names' column, as wide as the language's names want, and that language.
+    pub(super) label_w: Option<(subline_i18n::Lang, i32)>,
 }
 
 impl Subline {

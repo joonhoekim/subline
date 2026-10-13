@@ -76,6 +76,13 @@ impl Home {
         !self.scroll.slide.settled(now, SETTLED_PX)
     }
 
+    /// Read the apps again, as names in another language.
+    pub fn forget_apps(&mut self) {
+        self.apps = None;
+        self.fitted.clear();
+        self.found.clear();
+    }
+
     fn apps(&mut self) -> &[App] {
         self.apps.get_or_insert_with(load_apps)
     }

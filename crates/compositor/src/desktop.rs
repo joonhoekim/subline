@@ -110,7 +110,13 @@ pub fn applications() -> Vec<(String, Entry)> {
     entries
 }
 
+/// The locale entries' names are looked up in: the language chosen in the settings, or LANG.
 pub fn lang() -> String {
+    match subline_i18n::chosen() {
+        Some(subline_i18n::Lang::En) => return "en".into(),
+        Some(subline_i18n::Lang::Ko) => return "ko".into(),
+        None => {}
+    }
     let lang = std::env::var("LANG").unwrap_or_default();
     lang.split(['.', '@']).next().unwrap_or("").to_owned()
 }
