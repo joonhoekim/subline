@@ -34,7 +34,6 @@ pub struct Here {
     px_per_mm: f64,
     /// The time every motion in the frame is read at.
     pub frame: Instant,
-    pub stamp: Stamp,
     /// The main display, the keyboard's, one a touchscreen lies on, the one the on-screen
     /// keyboard is up on.
     pub main: bool,
@@ -69,6 +68,9 @@ pub struct Cx<'a> {
     pub layout: &'a Layout,
     pub settings: &'a subline_config::Settings,
     pub config: &'a subline_gesture::Config,
+    pub loop_handle: &'a smithay::reexports::calloop::LoopHandle<'static, crate::state::State>,
+    /// What a layout kept for this frame is checked against; a redraw asked for moves it on.
+    pub stamp: Stamp,
     /// Asked for while the surface ran, done in order once it returns.
     pub fx: Vec<Fx>,
 }
@@ -83,6 +85,7 @@ impl std::ops::Deref for Cx<'_> {
 
 impl Cx<'_> {
     pub fn redraw(&mut self) {
+        self.stamp.1 += 1;
         self.fx.push(Fx::Redraw);
     }
 }
@@ -93,6 +96,16 @@ pub enum Fx {
     Redraw,
     /// The on-screen keyboard up, for the shell's own field.
     OskShow,
+    Haptic(&'static str),
+    /// The dock called up or put away.
+    DockShown(bool),
+    /// An installed app launched, its card grown from where it was tapped.
+    Launch(usize, Option<Rectangle<i32, Logical>>),
+    /// An installed app launched for its window to go to a place.
+    OpenAt(usize, crate::ribbon::Landing<smithay::desktop::Window>),
+    GoToWindow(smithay::desktop::Window),
+    /// The dock's pinned apps, written to the settings.
+    Pin(Vec<String>),
 }
 
 /// `Draw` from `Parts`, beside the surface's own state.
@@ -123,6 +136,7 @@ pub struct Parts<'a> {
     pub osd: &'a mut crate::osd::Osd,
     pub indicator: &'a mut crate::indicator::Indicator,
     pub greeter: Option<&'a mut crate::greeter::Greeter>,
+    pub home: &'a mut crate::home::Home,
     pub space: &'a smithay::desktop::Space<smithay::desktop::Window>,
     pub dialogs: &'a [smithay::desktop::Window],
 }
@@ -139,7 +153,6 @@ impl Subline {
             insets: self.insets_of(&output),
             px_per_mm: self.px_per_mm(&output),
             frame: self.frame,
-            stamp: self.layout_stamp(),
             main: display == 0,
             keyboard: keyboard.is_none_or(|k| k == display),
             touch: self.touch_screens().contains(&display),
@@ -156,9 +169,10 @@ impl Subline {
 
     /// `f` with Subline taken apart for `here`'s surfaces; what they asked for is done after.
     pub fn parts<T>(&mut self, here: &Here, f: impl FnOnce(&mut Parts) -> T) -> T {
-        let Subline { displays, grids, settings, recognizer, paint, icons, providers, drag, osd, indicator, greeter, space, dialogs, .. } = self;
+        let stamp = self.layout_stamp();
+        let Subline { displays, grids, settings, recognizer, loop_handle, paint, icons, providers, drag, osd, indicator, greeter, home, space, dialogs, .. } = self;
         let mut parts = Parts {
-            cx: Cx { here, layout: grids.get(here.grid), settings, config: &recognizer.config, fx: Vec::new() },
+            cx: Cx { here, layout: grids.get(here.grid), settings, config: &recognizer.config, loop_handle, stamp, fx: Vec::new() },
             desk: &mut displays.list[here.display].desk,
             paint,
             icons,
@@ -167,6 +181,7 @@ impl Subline {
             osd,
             indicator,
             greeter: greeter.as_mut(),
+            home,
             space,
             dialogs,
         };
@@ -181,13 +196,20 @@ impl Subline {
         if fx.is_empty() {
             return;
         }
-        let _ = here;
-        for fx in fx {
-            match fx {
-                Fx::Redraw => self.request_redraw(),
-                Fx::OskShow => self.osk_show(),
+        self.with_screen(here.display, |s| {
+            for fx in fx {
+                match fx {
+                    Fx::Redraw => s.request_redraw(),
+                    Fx::OskShow => s.osk_show(),
+                    Fx::Haptic(pattern) => s.haptic(pattern),
+                    Fx::DockShown(shown) => s.desk_mut().shell.dock = shown,
+                    Fx::Launch(app, from) => s.app_launch(app, from),
+                    Fx::OpenAt(app, landing) => s.tiles_open(app, landing),
+                    Fx::GoToWindow(window) => s.go_to_window(&window),
+                    Fx::Pin(pinned) => s.dock_pin(pinned),
+                }
             }
-        }
+        });
     }
 }
 
@@ -335,7 +357,7 @@ impl Subline {
             Banner => self.banner_claims(event),
             Panel => self.panel_claims(event),
             Osk => self.osk_claims(event),
-            Dock => self.dock_claims(event),
+            Dock => self.here_at_hand().is_some_and(|here| self.dock_claims(&here, event)),
             Tiles => self.tiles_claims(event),
             Overview => self.desk().shell.view != View::Ribbon,
             Overlay => self.layer_claims(event, &[Layer::Overlay]),
@@ -357,7 +379,11 @@ impl Subline {
                 }
             }
             Overlay | Top => self.forward_touch(t_us, event),
-            Dock => self.dock_touch(t_us, event),
+            Dock => {
+                if let Some(here) = self.here_at_hand() {
+                    self.dock_touch(&here, t_us, event);
+                }
+            }
             Tiles => self.tiles_touch(t_us, event),
             Overview => self.shell_touch(t_us, event),
             Windows => self.forward_touch(t_us, event),
@@ -374,7 +400,11 @@ impl Subline {
                 }
                 Cover => self.desk_mut().empty.tick(now),
                 Overview => self.desk_mut().overview.tick(now),
-                Dock => self.dock_tick(now),
+                Dock => {
+                    if let Some(here) = self.here_at_hand() {
+                        self.dock_tick(&here, now);
+                    }
+                }
                 Windows => self.desk_mut().highlight.tick(now),
                 Tiles => self.tiles_tick(now),
                 _ => {}
@@ -409,7 +439,7 @@ impl Subline {
             Panel => self.desk().shell.panel.is_moving(),
             Cover => self.desk().empty.animating(),
             Overview => self.desk().overview.animating(self.overview_held().progress),
-            Dock => self.dock_animating(),
+            Dock => self.desk().dock.animating(),
             Windows => self.desk().highlight.animating(),
             Tiles => self.tiles_animating(),
             _ => false,
@@ -451,20 +481,17 @@ impl Subline {
                 Strip => elements.extend(self.strip_elements(&here, renderer, scale)),
                 Panel => elements.extend(self.panel_elements(renderer, scale)),
                 Banner if keyboard => elements.extend(self.banner_elements(renderer, scale)),
-                Launch if keyboard => elements.extend(self.launch_elements(renderer, scale)),
+                Launch if keyboard => elements.extend(self.launch_elements(&here, renderer, scale)),
                 Indicator if keyboard => elements.extend(self.parts(&here, |p| p.indicator.render(&p.cx, p.drag, scale)).into_iter().map(ShellElement::Solid)),
                 Osk if modal || self.on_osk_display() => elements.extend(self.osk_elements(renderer, scale)),
-                Modal if held == Some(ModalKind::Lock) => elements.extend(self.lock_elements(renderer, scale)),
+                Modal if held == Some(ModalKind::Lock) => elements.extend(self.lock_elements(&here.output, renderer, scale)),
                 Modal => elements.extend(self.greeter_elements(&here, renderer, scale)),
-                Overlay => self.layer_elements(renderer, scale, Layer::Overlay, &mut elements),
-                Top => self.layer_elements(renderer, scale, Layer::Top, &mut elements),
-                Bottom => self.layer_elements(renderer, scale, Layer::Bottom, &mut elements),
-                Background => self.layer_elements(renderer, scale, Layer::Background, &mut elements),
-                Dock => elements.extend(self.dock_elements(renderer, scale)),
-                Hints if touch => {
-                    elements.extend(self.handle_element(scale).map(ShellElement::Solid));
-                    elements.extend(self.keyboard_hint_element(scale).map(ShellElement::Solid));
-                }
+                Overlay => self.layer_elements(&here.output, renderer, scale, Layer::Overlay, &mut elements),
+                Top => self.layer_elements(&here.output, renderer, scale, Layer::Top, &mut elements),
+                Bottom => self.layer_elements(&here.output, renderer, scale, Layer::Bottom, &mut elements),
+                Background => self.layer_elements(&here.output, renderer, scale, Layer::Background, &mut elements),
+                Dock => elements.extend(self.dock_elements(&here, renderer, scale)),
+                Hints if touch => elements.extend(self.hint_elements(&here, scale).into_iter().map(ShellElement::Solid)),
                 Home => elements.extend(self.home_elements(renderer, scale)),
                 Cover => elements.extend(self.cover_elements(&here, renderer, scale)),
                 Tiles => elements.extend(self.tiles_elements(renderer, scale)),

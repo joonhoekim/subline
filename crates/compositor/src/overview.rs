@@ -382,17 +382,21 @@ impl Subline {
 pub struct Scene<'a> {
     pub viewport: Rectangle<i32, Logical>,
     pub insets: Insets,
-    px_per_mm: f64,
+    pub px_per_mm: f64,
     pub frame: Instant,
     pub stamp: Stamp,
     pub view: View,
     pub whole: bool,
+    /// The dock is called up.
+    pub dock: bool,
     /// The grid it shows.
     pub grid: usize,
     pub layout: &'a Layout,
     pub settings: &'a subline_config::Settings,
     pub drag: Option<Drag>,
     pub camera: &'a Camera,
+    /// The cells' motion along and across.
+    pub motion: &'a (Motion, Motion),
     pub cells: &'a [(Window, Rectangle<i32, Logical>)],
     pub grid_cells: &'a [Rectangle<i32, Logical>],
     pub overview: &'a Overview,
@@ -413,15 +417,17 @@ pub struct GridFacts {
 }
 
 impl<'a> Scene<'a> {
-    /// The scene of display `here`, from the parts of its shell.
+    /// The scene of display `here` as laid out at `stamp`, from the parts of its shell.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         here: &Here,
+        stamp: Stamp,
         layout: &'a Layout,
         settings: &'a subline_config::Settings,
         drag: Option<Drag>,
         shell: &crate::shell::Shell,
         camera: &'a Camera,
+        motion: &'a (Motion, Motion),
         cells: &'a [(Window, Rectangle<i32, Logical>)],
         grid_cells: &'a [Rectangle<i32, Logical>],
         overview: &'a Overview,
@@ -433,14 +439,16 @@ impl<'a> Scene<'a> {
             insets: here.insets,
             px_per_mm: here.mm(1.0),
             frame: here.frame,
-            stamp: here.stamp,
+            stamp,
             view: shell.view,
             whole: shell.whole,
+            dock: shell.dock,
             grid: here.grid,
             layout,
             settings,
             drag,
             camera,
+            motion,
             cells,
             grid_cells,
             overview,
@@ -451,7 +459,7 @@ impl<'a> Scene<'a> {
 
     /// The scene of the display `cx` is made for, from its shell.
     pub fn of(cx: &Cx<'a>, desk: &'a Desk, drag: Option<Drag>, space: &'a Space<Window>, dialogs: &'a [Window]) -> Self {
-        Self::new(cx, cx.layout, cx.settings, drag, &desk.shell, &desk.camera, &desk.cells, &desk.grid_cells, &desk.overview, space, dialogs)
+        Self::new(cx, cx.stamp, cx.layout, cx.settings, drag, &desk.shell, &desk.camera, &desk.motion, &desk.cells, &desk.grid_cells, &desk.overview, space, dialogs)
     }
 }
 
@@ -949,11 +957,13 @@ impl Subline {
             stamp: self.layout_stamp(),
             view: desk.shell.view,
             whole: desk.shell.whole,
+            dock: desk.shell.dock,
             grid: self.grid_at_hand(),
             layout: self.layout(),
             settings: &self.settings,
             drag: self.drag,
             camera: &desk.camera,
+            motion: &desk.motion,
             cells: &desk.cells,
             grid_cells: &desk.grid_cells,
             overview: &desk.overview,
@@ -997,10 +1007,6 @@ impl Subline {
 
     pub(crate) fn tile_rect(&self, window: &Window) -> Option<Rectangle<f64, Logical>> {
         self.scene()?.tile_rect(window)
-    }
-
-    pub(crate) fn zoomed(&self, rect: Rectangle<f64, Logical>, anchor: Point<f64, Logical>, now: Instant) -> Rectangle<f64, Logical> {
-        self.scene().map_or(rect, |s| s.zoomed(rect, anchor, now))
     }
 
     pub fn whole_zoom(&self) -> Option<f64> {

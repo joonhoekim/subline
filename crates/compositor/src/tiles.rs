@@ -27,6 +27,7 @@ use crate::{
     bsp::{Dir, Seam},
     motion::{Motion, SETTLED_PX, Slide},
     render::ShellElement,
+    overview::Scene,
     ribbon::Landing,
     state::Subline,
     touch::LongPress,
@@ -417,81 +418,10 @@ impl Subline {
         self.request_redraw();
     }
 
-    /// What is under `pos` to drop `lifted` (a new window from the dock if none) on: a tile, by
-    /// the part of it held over; an empty cell; a row of the overview's workspace list. Nothing
-    /// over the tile itself, the strip, or the dock.
+    /// What is under `pos` on the display at hand to drop `lifted` on.
     pub fn tile_target(&self, pos: Point<f64, Logical>, lifted: Option<&Window>) -> Option<Target> {
-        let view = self.viewport()?.to_f64();
-        if self.desk().shell.view == View::Home || pos.y < view.loc.y + self.insets().top as f64 {
-            return None;
-        }
-        if lifted.is_some()
-            && let Some(chip) = self.grid_chips().into_iter().find(|c| c.rect.to_f64().contains(pos))
-        {
-            return (chip.grid != self.grid_at_hand()).then(|| Target { landing: Landing::Into(0), preview: chip.rect.to_f64(), grid: Some(chip.grid) });
-        }
-        if self.desk().shell.dock && pos.y > view.loc.y + view.size.h - crate::dock::DOCK_H as f64 {
-            return None;
-        }
-        let grid = self.layout().grid().is_some();
-        let from = lifted.and_then(|w| self.layout().locate(w));
-        if self.desk().shell.view == View::Overview {
-            for row in self.workspace_rows().iter() {
-                if !row.row.to_f64().contains(pos) {
-                    continue;
-                }
-                let landing = match grid {
-                    true if from.is_some_and(|(cell, _)| cell == row.index) => return None,
-                    true => Landing::Into(row.index),
-                    false => Landing::Column { workspace: row.index, column: row.windows.len() },
-                };
-                return Some(Target { landing, preview: row.row.to_f64(), grid: None });
-            }
-        }
-        for (window, rect) in self.overview_tiles() {
-            if !rect.contains(pos) {
-                continue;
-            }
-            if Some(&window) == lifted {
-                return None;
-            }
-            let (u, v) = ((pos.x - rect.loc.x) / rect.size.w, (pos.y - rect.loc.y) / rect.size.h);
-            if !grid {
-                let (workspace, at) = self.layout().locate(&window)?;
-                let after = u >= 0.5;
-                let column = at + after as usize;
-                if from.is_some_and(|(ws, i)| ws == workspace && (column == i || column == i + 1)) {
-                    return None;
-                }
-                let x = if after { rect.loc.x + rect.size.w } else { rect.loc.x };
-                let mark = Rectangle::new((x - COLUMN_MARK / 2.0, rect.loc.y).into(), (COLUMN_MARK, rect.size.h).into());
-                return Some(Target { landing: Landing::Column { workspace, column }, preview: mark, grid: None });
-            }
-            let middle = (u - 0.5).abs() < MIDDLE && (v - 0.5).abs() < MIDDLE;
-            let landing = match (middle, lifted) {
-                (true, Some(_)) => Landing::Swap(window),
-                (true, None) => Landing::Share(window),
-                (false, _) => {
-                    let sides = [(u, Dir::Left), (1.0 - u, Dir::Right), (v, Dir::Up), (1.0 - v, Dir::Down)];
-                    let side = sides.into_iter().min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, d)| d)?;
-                    Landing::Beside(window, side)
-                }
-            };
-            let (cell, place) = self.layout().drop_rect(lifted, &landing)?;
-            return Some(Target { preview: self.cell_place(cell, place)?, landing, grid: None });
-        }
-        let (cell, rect) = self.empty_cells().into_iter().find(|(_, r)| r.contains(pos))?;
-        if from.is_some_and(|(c, _)| c == cell) {
-            return None;
-        }
-        Some(Target { landing: Landing::Into(cell), preview: rect, grid: None })
-    }
-
-    /// A place in cell `cell` (cell coordinates) where the camera shows it.
-    fn cell_place(&self, cell: usize, place: crate::bsp::Rect) -> Option<Rectangle<f64, Logical>> {
-        let cell_rect = self.desk().grid_cells.get(cell)?.to_f64();
-        let rect = Rectangle::new(cell_rect.loc + Point::from((place.x as f64, place.y as f64)), (place.w as f64, place.h as f64).into());
-        Some(self.zoomed(rect, cell_rect.loc + cell_rect.size.downscale(2.0).to_point(), Instant::now()))
+        let here = self.current_index()?;
+        self.scene()?.tile_target(pos, lifted, || Some(self.grid_facts(here)))
     }
 
     /// A window from the dock, launched to go to `landing` when it comes.
@@ -605,5 +535,85 @@ impl Subline {
             .into_iter()
             .map(|e| ShellElement::Window(RescaleRenderElement::from_element(e, origin, zoom)))
             .collect()
+    }
+}
+
+impl Scene<'_> {
+    /// What is under `pos` to drop `lifted` (a new window from the dock if none) on: a tile, by
+    /// the part of it held over; an empty cell; a row of the overview's workspace list. Nothing
+    /// over the tile itself, the strip, or the dock.
+    pub fn tile_target(&self, pos: Point<f64, Logical>, lifted: Option<&Window>, facts: impl FnOnce() -> Option<crate::overview::GridFacts>) -> Option<Target> {
+        let view = self.viewport.to_f64();
+        if self.view == View::Home || pos.y < view.loc.y + self.insets.top as f64 {
+            return None;
+        }
+        if lifted.is_some()
+            && let Some(chip) = self.grid_rows(facts).iter().flat_map(|(_, _, chips)| chips.iter()).find(|c| c.rect.to_f64().contains(pos)).cloned()
+        {
+            return (chip.grid != self.grid).then(|| Target { landing: Landing::Into(0), preview: chip.rect.to_f64(), grid: Some(chip.grid) });
+        }
+        if self.dock && pos.y > view.loc.y + view.size.h - crate::dock::DOCK_H as f64 {
+            return None;
+        }
+        let layout = self.layout;
+        let grid = layout.grid().is_some();
+        let from = lifted.and_then(|w| layout.locate(w));
+        if self.view == View::Overview {
+            for row in self.workspace_rows().iter() {
+                if !row.row.to_f64().contains(pos) {
+                    continue;
+                }
+                let landing = match grid {
+                    true if from.is_some_and(|(cell, _)| cell == row.index) => return None,
+                    true => Landing::Into(row.index),
+                    false => Landing::Column { workspace: row.index, column: row.windows.len() },
+                };
+                return Some(Target { landing, preview: row.row.to_f64(), grid: None });
+            }
+        }
+        for (window, rect) in self.overview_tiles() {
+            if !rect.contains(pos) {
+                continue;
+            }
+            if Some(&window) == lifted {
+                return None;
+            }
+            let (u, v) = ((pos.x - rect.loc.x) / rect.size.w, (pos.y - rect.loc.y) / rect.size.h);
+            if !grid {
+                let (workspace, at) = layout.locate(&window)?;
+                let after = u >= 0.5;
+                let column = at + after as usize;
+                if from.is_some_and(|(ws, i)| ws == workspace && (column == i || column == i + 1)) {
+                    return None;
+                }
+                let x = if after { rect.loc.x + rect.size.w } else { rect.loc.x };
+                let mark = Rectangle::new((x - COLUMN_MARK / 2.0, rect.loc.y).into(), (COLUMN_MARK, rect.size.h).into());
+                return Some(Target { landing: Landing::Column { workspace, column }, preview: mark, grid: None });
+            }
+            let middle = (u - 0.5).abs() < MIDDLE && (v - 0.5).abs() < MIDDLE;
+            let landing = match (middle, lifted) {
+                (true, Some(_)) => Landing::Swap(window),
+                (true, None) => Landing::Share(window),
+                (false, _) => {
+                    let sides = [(u, Dir::Left), (1.0 - u, Dir::Right), (v, Dir::Up), (1.0 - v, Dir::Down)];
+                    let side = sides.into_iter().min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, d)| d)?;
+                    Landing::Beside(window, side)
+                }
+            };
+            let (cell, place) = layout.drop_rect(lifted, &landing)?;
+            return Some(Target { preview: self.cell_place(cell, place)?, landing, grid: None });
+        }
+        let (cell, rect) = self.empty_cells().into_iter().find(|(_, r)| r.contains(pos))?;
+        if from.is_some_and(|(c, _)| c == cell) {
+            return None;
+        }
+        Some(Target { landing: Landing::Into(cell), preview: rect, grid: None })
+    }
+
+    /// A place in cell `cell` (cell coordinates) where the camera shows it.
+    fn cell_place(&self, cell: usize, place: crate::bsp::Rect) -> Option<Rectangle<f64, Logical>> {
+        let cell_rect = self.grid_cells.get(cell)?.to_f64();
+        let rect = Rectangle::new(cell_rect.loc + Point::from((place.x as f64, place.y as f64)), (place.w as f64, place.h as f64).into());
+        Some(self.zoomed(rect, cell_rect.loc + cell_rect.size.downscale(2.0).to_point(), Instant::now()))
     }
 }
