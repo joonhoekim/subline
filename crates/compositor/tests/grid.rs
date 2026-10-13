@@ -288,7 +288,7 @@ fn a_restored_grid_comes_back_in_shape_on_the_default_cell() {
     wait_for("the middle cell's b", || (compositor.focused_app()? == "test.b").then_some(()));
     assert_eq!(at(&compositor), (4, View::Ribbon), "the default cell, with its focused tile");
     let saved = || fs::read_to_string(dir.join("subline/session.json")).ok();
-    wait_for("saved", || saved()?.contains("\"active\": 4").then_some(()));
+    wait_for("saved", || saved().filter(|t| t.contains("\"active\": 4") && t.contains("\"split\"")).map(drop));
     let text = saved().unwrap();
     assert!(text.contains("\"grid\"") && text.contains("\"split\""), "{text}");
     assert_eq!(text.matches("\"columns\"").count(), 9, "every cell is saved: {text}");
