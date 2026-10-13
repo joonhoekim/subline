@@ -12,7 +12,7 @@ pub fn start() -> Option<String> {
     let display = format!(":{n}");
     let mut command = Command::new("xwayland-satellite");
     command.arg(&display);
-    match crate::launch::dies_with_us(&mut command).spawn() {
+    match crate::restart::helper(&mut command) {
         Ok(_) => Some(display),
         Err(err) => {
             tracing::warn!(%err, "xwayland-satellite");

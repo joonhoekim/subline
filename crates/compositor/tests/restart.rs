@@ -1,0 +1,176 @@
+//! `restart`: a headless subline started from a copy of the binary execs itself again, in the
+//! same process, after the copy was replaced as an install replaces it.
+
+mod common;
+
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::{Child, Command},
+    sync::atomic::Ordering,
+    time::{Duration, Instant},
+};
+
+use common::{client::TestWindow, wait_for};
+use subline_ipc::{Request, Response, ShellState, Socket};
+
+struct Instance {
+    child: Child,
+    dir: PathBuf,
+    bin: PathBuf,
+    wayland: PathBuf,
+    ipc: PathBuf,
+}
+
+impl Instance {
+    fn start(dir: &Path) -> Self {
+        let bin = dir.join("bin/subline");
+        install(&bin);
+        let log = fs::File::create(dir.join("log.txt")).unwrap();
+        let child = Command::new(&bin)
+            .args(["--headless=952x1520", "--session"])
+            .env("XDG_STATE_HOME", dir)
+            .env("XDG_RUNTIME_DIR", dir)
+            .env("XDG_CONFIG_HOME", dir)
+            .env("XDG_DATA_HOME", dir)
+            .env("GSETTINGS_BACKEND", "memory")
+            .env_remove("WAYLAND_DISPLAY")
+            .env_remove("DISPLAY")
+            .env_remove(subline_ipc::SOCKET_ENV)
+            .env("RUST_LOG", std::env::var("SUBLINE_TEST_LOG").unwrap_or_else(|_| "info".into()))
+            .stdout(log.try_clone().unwrap())
+            .stderr(log)
+            .spawn()
+            .unwrap();
+        let mut instance = Self { child, dir: dir.to_owned(), bin, wayland: PathBuf::new(), ipc: PathBuf::new() };
+        (instance.wayland, instance.ipc) = instance.sockets();
+        instance
+    }
+
+    fn sockets(&mut self) -> (PathBuf, PathBuf) {
+        let dir = self.dir.clone();
+        wait_for("sockets", || {
+            assert!(self.child.try_wait().unwrap().is_none(), "subline exited:\n{}", self.log());
+            let names: Vec<_> = fs::read_dir(&dir).ok()?.filter_map(|e| Some(e.ok()?.path())).collect();
+            let find = |pred: &dyn Fn(&str) -> bool| names.iter().find(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(pred)).cloned();
+            Some((find(&|n| n.starts_with("wayland-") && !n.ends_with(".lock"))?, find(&|n| n.starts_with("subline.") && n.ends_with(".sock"))?))
+        })
+    }
+
+    fn log(&self) -> String {
+        fs::read_to_string(self.dir.join("log.txt")).unwrap_or_default()
+    }
+
+    fn try_send(&self, request: &Request) -> Option<Response> {
+        Socket::connect_to(&self.ipc).ok()?.send(request).ok()?.ok()
+    }
+
+    fn state(&self) -> ShellState {
+        match self.try_send(&Request::State) {
+            Some(Response::State(state)) => state,
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    fn apps(&self) -> Vec<Vec<String>> {
+        self.state()
+            .workspaces
+            .iter()
+            .map(|w| w.columns.iter().map(|c| c.window.app_id.clone().unwrap_or_default()).collect::<Vec<_>>())
+            .filter(|w| !w.is_empty())
+            .collect()
+    }
+
+    fn exe(&self) -> String {
+        fs::read_link(format!("/proc/{}/exe", self.child.id())).unwrap().to_string_lossy().into_owned()
+    }
+
+    fn fds(&self) -> usize {
+        fs::read_dir(format!("/proc/{}/fd", self.child.id())).unwrap().count()
+    }
+
+    /// Restarts it and waits for the new image to answer.
+    fn restart(&mut self) {
+        assert_eq!(self.try_send(&Request::Restart), Some(Response::Handled), "answered before it goes");
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            assert!(self.child.try_wait().unwrap().is_none(), "subline exited on restart:\n{}", self.log());
+            if matches!(self.try_send(&Request::Version), Some(Response::Version { .. })) {
+                break;
+            }
+            assert!(Instant::now() < deadline, "no answer after the restart:\n{}", self.log());
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+impl Drop for Instance {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        if !std::thread::panicking() {
+            let _ = fs::remove_dir_all(&self.dir);
+        }
+    }
+}
+
+/// A new file in place, as `install` puts one: the running image's link then reads "(deleted)".
+fn install(bin: &Path) {
+    fs::create_dir_all(bin.parent().unwrap()).unwrap();
+    let _ = fs::remove_file(bin);
+    fs::copy(env!("CARGO_BIN_EXE_subline"), bin).unwrap();
+}
+
+#[test]
+fn a_restart_keeps_the_process_and_brings_the_windows_back() {
+    let dir = PathBuf::from(format!("/tmp/sl-restart-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("subline")).unwrap();
+    fs::create_dir_all(dir.join("applications")).unwrap();
+    fs::write(dir.join("subline/config.toml"), common::DYNAMIC).unwrap();
+    for app in ["a", "b"] {
+        fs::write(dir.join(format!("applications/test.{app}.desktop")), "[Desktop Entry]\nType=Application\nName=T\nExec=true\n").unwrap();
+    }
+    let mut sl = Instance::start(&dir);
+    let pid = sl.child.id();
+    let (wayland, ipc) = (sl.wayland.clone(), sl.ipc.clone());
+    let fds = {
+        sl.state();
+        sl.fds()
+    };
+
+    let mut windows = Vec::new();
+    for (n, app) in ["test.a", "test.b"].into_iter().enumerate() {
+        windows.push(TestWindow::open(&sl.wayland, app, 0xff303030));
+        wait_for(app, || (sl.apps().concat().len() == n + 1).then_some(()));
+    }
+    let before = sl.apps();
+
+    install(&sl.bin);
+    assert!(sl.exe().ends_with(" (deleted)"), "{}", sl.exe());
+    sl.restart();
+    // Saved at once, not a second later as a change is.
+    let saved = fs::read_to_string(dir.join("subline/session.json")).unwrap();
+    assert!(saved.contains("test.a") && saved.contains("test.b"), "{saved}");
+    assert_eq!(sl.child.id(), pid);
+    assert_eq!(sl.exe(), sl.bin.to_string_lossy(), "the replaced file runs");
+    assert_eq!(sl.sockets(), (wayland.clone(), ipc.clone()), "the same display and IPC socket");
+    let log = sl.log();
+    assert!(log.contains("restarted"), "{log}");
+    assert!(sl.fds() <= fds + 3, "descriptors leaked across exec: {} before, {} after", fds, sl.fds());
+    drop(windows);
+
+    // The apps are started again; their windows go back where they were, whatever the order.
+    assert!(sl.apps().is_empty(), "{:?}", sl.apps());
+    let windows: Vec<TestWindow> = ["test.b", "test.a"].into_iter().map(|app| TestWindow::open(&wayland, app, 0xff303030)).collect();
+    for w in &windows {
+        wait_for("drawn again", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    }
+    wait_for("the arrangement back", || (sl.apps() == before).then_some(()));
+    drop(windows);
+
+    // Again: the new image restarts as the first did.
+    sl.restart();
+    assert_eq!(sl.sockets(), (wayland, ipc));
+    assert!(sl.fds() <= fds + 3, "descriptors leaked across two execs: {} before, {} after", fds, sl.fds());
+}

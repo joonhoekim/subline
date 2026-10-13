@@ -45,6 +45,7 @@ mod perf;
 mod picture;
 mod record;
 mod render;
+mod restart;
 mod power;
 mod protocols;
 mod providers;
@@ -93,6 +94,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some("config") => return settings::run(&args[1..]),
         _ => {}
     }
+    // Safety: no other thread yet.
+    unsafe { restart::remember() };
     let (mut headless, mut touch_rotation, mut fullscreen, mut scale) = (None, None, false, None);
     let (mut drm, mut rotation) = (false, rotation::Rotation::Normal);
     let mut place = udev::Place::default();
@@ -135,6 +138,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
         .init();
+    if let Some(socket) = restart::restarted() {
+        tracing::info!(socket, "restarted");
+        restart::adopt();
+    }
 
     let mut event_loop: EventLoop<State> = EventLoop::try_new()?;
     let mut sub = Subline::new(&mut event_loop, Display::new()?);
@@ -222,6 +229,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.redraw_queued();
         state.loop_turned();
     })?;
+    if state.restart_requested {
+        let socket = state.socket_name.clone();
+        let seat = state.backend.seat_source();
+        restart::run(socket, move || {
+            drop(state);
+            // Sources that hold the loop's handle keep it alive: the seat is let go by hand.
+            if let Some(token) = seat {
+                event_loop.handle().remove(token);
+            }
+            drop(event_loop);
+        });
+    }
     Ok(())
 }
 

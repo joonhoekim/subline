@@ -4,6 +4,7 @@ const USAGE: &str = "usage: subline msg version|state|bindings|events|outputs|sc
        subline msg output-set <name> [on|off] [mode WxH[@Hz]] [scale S] [transform normal|90|180|270|flipped[-90|-180|-270]] [position X,Y] [mirror NAME|none]
        subline msg perf on|off|status|reset|dump [file.jsonl]|overlay on|off
        subline msg inputs|home-apps|close-window <id>|screen on|off|sensor normal|left-up|bottom-up|right-up
+       subline msg restart   (waits until the restarted compositor answers)
   actions: focus-column-left focus-column-right focus-workspace-up focus-workspace-down
            move-column-left move-column-right move-column-to-workspace-up move-column-to-workspace-down move-window-to-display-left|right|up|down
            cycle-column-width widen-column narrow-column close-window toggle-dock home overview control-center notifications toggle-keyboard";
@@ -26,6 +27,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         [cmd, on] if cmd == "screen" && (on == "on" || on == "off") => Request::ScreenPower(on == "on"),
         [cmd] if cmd == "inputs" => Request::Inputs,
         [cmd] if cmd == "home-apps" => Request::HomeApps,
+        [cmd] if cmd == "restart" => return restart(),
         [cmd, id] if cmd == "close-window" => Request::CloseWindow(id.parse()?),
         [cmd, name] if cmd == "action" => Request::Action(serde_json::from_value(name.as_str().into())?),
         [cmd, rest @ ..] if cmd == "perf" => Request::Perf(match rest {
@@ -86,6 +88,23 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         other => println!("{}", serde_json::to_string(&other)?),
     }
     Ok(())
+}
+
+/// Asks for a restart and waits for the new image to answer on the same socket.
+fn restart() -> Result<(), Box<dyn std::error::Error>> {
+    let path = subline_ipc::socket_path()?;
+    Socket::connect_to(&path)?.send(&Request::Restart)?.map_err(|e| format!("subline: {e}"))?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        if let Ok(Ok(Response::Version { compositor, .. })) = Socket::connect_to(&path).and_then(|mut s| s.send(&Request::Version)) {
+            println!("restarted: subline {compositor}");
+            return Ok(());
+        }
+        if std::time::Instant::now() > deadline {
+            return Err(format!("no answer on {} after 30 s", path.display()).into());
+        }
+    }
 }
 
 fn print_perf(s: &PerfStatus) {

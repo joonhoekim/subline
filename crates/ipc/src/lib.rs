@@ -72,6 +72,10 @@ pub enum Request {
     HomeApps,
     /// Asks window `id` to close, as close-window asks the focused one.
     CloseWindow(u64),
+    /// The compositor runs its binary again in the same process, the installed file if it was
+    /// replaced: the login session stays, windows' apps are opened again by session restore.
+    /// Answered before it goes; refused while locked.
+    Restart,
 }
 
 /// Frame timing: recording costs nothing until `on`.
@@ -297,6 +301,8 @@ pub enum Action {
     Terminal,
     /// The focused window covers its whole display, or goes back to its tile.
     ToggleFullscreen,
+    /// As the `restart` request.
+    Restart,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -518,11 +524,7 @@ pub struct Socket {
 
 impl Socket {
     pub fn connect() -> io::Result<Self> {
-        let path = match env::var_os(SOCKET_ENV) {
-            Some(path) => PathBuf::from(path),
-            None => newest_socket()?,
-        };
-        Self::connect_to(path)
+        Self::connect_to(socket_path()?)
     }
 
     pub fn connect_to(path: impl AsRef<Path>) -> io::Result<Self> {
@@ -551,6 +553,14 @@ impl Socket {
             return Err(io::ErrorKind::UnexpectedEof.into());
         }
         Ok(serde_json::from_str(&line)?)
+    }
+}
+
+/// The socket `connect` would use.
+pub fn socket_path() -> io::Result<PathBuf> {
+    match env::var_os(SOCKET_ENV) {
+        Some(path) => Ok(PathBuf::from(path)),
+        None => newest_socket(),
     }
 }
 

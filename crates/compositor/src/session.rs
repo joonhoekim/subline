@@ -354,18 +354,32 @@ impl Subline {
         }
         self.session.save_pending = true;
         let _ = self.loop_handle.insert_source(Timer::from_duration(SAVE_DELAY), |_, _, state| {
-            state.session.save_pending = false;
-            let path = path();
-            match serde_json::to_string_pretty(&state.session.saved) {
-                Ok(text) => {
-                    if let Err(err) = subline_config::file::write_atomic(&path, &text) {
-                        tracing::warn!(%err, path = %path.display(), "session");
-                    }
-                }
-                Err(err) => tracing::warn!(%err, "session"),
+            if state.session.save_pending {
+                state.session_write();
             }
             TimeoutAction::Drop
         });
+    }
+
+    /// Writes a save still waiting out its delay, now: the process is about to go.
+    pub fn session_save_now(&mut self) {
+        self.session_changed();
+        if self.session.save_pending {
+            self.session_write();
+        }
+    }
+
+    fn session_write(&mut self) {
+        self.session.save_pending = false;
+        let path = path();
+        match serde_json::to_string_pretty(&self.session.saved) {
+            Ok(text) => {
+                if let Err(err) = subline_config::file::write_atomic(&path, &text) {
+                    tracing::warn!(%err, path = %path.display(), "session");
+                }
+            }
+            Err(err) => tracing::warn!(%err, "session"),
+        }
     }
 }
 

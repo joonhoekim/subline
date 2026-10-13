@@ -118,7 +118,7 @@ pub fn watch(handle: &LoopHandle<'static, State>) -> std::io::Result<()> {
     // monitor-sensor prints through stdio, which a pipe would block-buffer.
     let mut command = Command::new("stdbuf");
     command.args(["-oL", "monitor-sensor", "--accel"]).stdout(Stdio::piped()).stderr(Stdio::null());
-    let mut child = crate::launch::dies_with_us(&mut command).spawn()?;
+    let mut child = crate::restart::helper(&mut command)?;
     let stdout = child.stdout.take().unwrap();
     smithay::reexports::rustix::io::ioctl_fionbio(stdout.as_fd(), true)?;
     let mut pending = String::new();

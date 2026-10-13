@@ -6,7 +6,10 @@
 mod connectors;
 mod render;
 
-use std::{path::PathBuf, time::Duration};
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
 use smithay::{
     backend::{
@@ -21,7 +24,7 @@ use smithay::{
     },
     reexports::{
         calloop::{
-            EventLoop,
+            EventLoop, RegistrationToken,
             timer::{TimeoutAction, Timer},
         },
         input::Libinput,
@@ -51,7 +54,16 @@ pub struct Udev {
     scale: f64,
     surfaces: Vec<Surface>,
     connectors: Vec<connectors::Connector>,
+    /// The seat's events; removing it closes the seat (logind: ReleaseControl).
+    seat_source: RegistrationToken,
+    /// Page flips completed.
+    flips: u64,
 }
+
+/// A restarted image waits this long for the seat its image before let go of.
+const SEAT_WAIT: Duration = Duration::from_secs(10);
+/// A restarted image that has shown no frame by then exits, for the display manager to take over.
+const FIRST_FLIP_WAIT: Duration = Duration::from_secs(15);
 
 fn udev(state: &mut State) -> Option<&mut Udev> {
     match &mut state.backend {
@@ -69,7 +81,7 @@ pub struct Place {
 }
 
 pub fn init(event_loop: &mut EventLoop<'static, State>, sub: &mut Subline, place: Place, rotation: Rotation, scale: f64) -> Result<Backend, Box<dyn std::error::Error>> {
-    let (mut session, session_events) = LibSeatSession::new()?;
+    let (mut session, session_events) = open_seat()?;
     let seat = place.seat.unwrap_or_else(|| session.seat());
     // primary_gpu prefers a card with a render node: a virtual one (vkms) never wins over the
     // device's own.
@@ -119,7 +131,12 @@ pub fn init(event_loop: &mut EventLoop<'static, State>, sub: &mut Subline, place
 
     handle.insert_source(drm_events, move |event, metadata, state| match event {
         DrmEvent::VBlank(crtc) => {
-            let Some(output) = udev(state).and_then(|udev| udev.frame_submitted(crtc)) else { return };
+            let Some(output) = udev(state).and_then(|udev| {
+                udev.flips += 1;
+                udev.frame_submitted(crtc)
+            }) else {
+                return;
+            };
             let shown = metadata.as_ref().and_then(|m| match m.time {
                 DrmEventTime::Monotonic(time) if !time.is_zero() => Some(Shown {
                     time,
@@ -154,7 +171,7 @@ pub fn init(event_loop: &mut EventLoop<'static, State>, sub: &mut Subline, place
         }
     })?;
 
-    handle.insert_source(session_events, move |event, _, state| match event {
+    let seat_source = handle.insert_source(session_events, move |event, _, state| match event {
         SessionEvent::PauseSession => {
             if let Some(udev) = udev(state) {
                 udev.libinput.suspend();
@@ -205,7 +222,24 @@ pub fn init(event_loop: &mut EventLoop<'static, State>, sub: &mut Subline, place
         scale,
         surfaces: Vec::new(),
         connectors: Vec::new(),
+        seat_source,
+        flips: 0,
     })))
+}
+
+/// A restart's new image may ask before logind has seen the old one let go: it asks again.
+fn open_seat() -> Result<(LibSeatSession, smithay::backend::session::libseat::LibSeatSessionNotifier), Box<dyn std::error::Error>> {
+    let deadline = crate::restart::restarted().map(|_| Instant::now() + SEAT_WAIT);
+    loop {
+        match LibSeatSession::new() {
+            Ok(opened) => return Ok(opened),
+            Err(err) if deadline.is_some_and(|d| Instant::now() < d) => {
+                tracing::warn!(%err, "restart: the seat is not free yet");
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            Err(err) => return Err(err.into()),
+        }
+    }
 }
 
 /// The displays connected at start come on.
@@ -215,6 +249,19 @@ pub fn start(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
         return Err("no connected display".into());
     }
     state.request_redraw();
+    if crate::restart::restarted().is_some() {
+        // Never a black screen: without a frame the session ends and the display manager shows.
+        state.loop_handle.insert_source(Timer::from_duration(FIRST_FLIP_WAIT), |_, _, state| {
+            if let Some(udev) = udev(state)
+                && udev.live()
+                && udev.flips == 0
+            {
+                tracing::error!("restart: no frame shown; exiting");
+                std::process::exit(1);
+            }
+            TimeoutAction::Drop
+        })?;
+    }
     Ok(())
 }
 
@@ -249,6 +296,10 @@ fn touch_dropped(state: &mut Subline, event: &InputEvent<LibinputInputBackend>) 
 impl Udev {
     pub fn live(&self) -> bool {
         self.drm.is_active()
+    }
+
+    pub fn seat_source(&self) -> RegistrationToken {
+        self.seat_source
     }
 
     pub fn renderer(&mut self) -> &mut GlesRenderer {

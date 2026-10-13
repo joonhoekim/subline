@@ -88,6 +88,8 @@ pub struct Subline {
     pub loop_signal: LoopSignal,
     pub loop_handle: LoopHandle<'static, State>,
     pub vt_request: Option<i32>,
+    /// The loop stopped to exec the binary again.
+    pub restart_requested: bool,
     /// What the backend can do, set once when it starts.
     pub caps: crate::backend::BackendCaps,
     /// What Smithay keeps of each protocol served.
@@ -197,6 +199,7 @@ impl Subline {
             loop_signal: event_loop.get_signal(),
             loop_handle: event_loop.handle(),
             vt_request: None,
+            restart_requested: false,
             caps: Default::default(),
             protocols,
             space: Space::default(),
@@ -266,7 +269,9 @@ impl Subline {
     }
 
     fn init_wayland_listener(display: Display<Self>, event_loop: &mut EventLoop<State>) -> OsString {
-        let listening_socket = ListeningSocketSource::new_auto().unwrap();
+        // A restart takes the display name back, so the session's environment still holds.
+        let again = crate::restart::restarted().and_then(|name| ListeningSocketSource::with_name(&name).inspect_err(|err| tracing::warn!(%err, name, "restart: the display name is taken")).ok());
+        let listening_socket = again.unwrap_or_else(|| ListeningSocketSource::new_auto().unwrap());
         let socket_name = listening_socket.socket_name().to_os_string();
         let handle = event_loop.handle();
 

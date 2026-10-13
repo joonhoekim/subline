@@ -264,7 +264,8 @@ impl Subline {
     fn handle_request(&mut self, request: Request) -> Reply {
         self.request_redraw();
         // The shell is not to be worked from outside past a lock; input goes to the lock surfaces.
-        if self.lock.locked && matches!(request, Request::Action(_) | Request::Workspace(_) | Request::Grid(_) | Request::SendToGrid(_)) {
+        // A restart would come back unlocked: the locker goes with the old connection.
+        if self.lock.locked && matches!(request, Request::Action(_) | Request::Workspace(_) | Request::Grid(_) | Request::SendToGrid(_) | Request::Restart) {
             return Err("the session is locked".into());
         }
         match request {
@@ -358,6 +359,10 @@ impl Subline {
                 Ok(Response::Handled)
             }
             Request::Perf(command) => self.perf_request(command).map(Response::Perf),
+            Request::Restart => {
+                self.restart();
+                Ok(Response::Handled)
+            }
             Request::EventStream => unreachable!("handled by the connection"),
         }
     }

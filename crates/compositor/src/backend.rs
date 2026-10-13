@@ -96,6 +96,14 @@ pub fn make_output(head: &Head, target: &Target) -> Output {
 }
 
 impl Backend {
+    /// The event source holding the seat open, where there is one.
+    pub fn seat_source(&self) -> Option<smithay::reexports::calloop::RegistrationToken> {
+        match self {
+            Self::Udev(udev) => Some(udev.seat_source()),
+            _ => None,
+        }
+    }
+
     pub fn caps(&self) -> BackendCaps {
         match self {
             Self::Udev(_) => BackendCaps { drm: true, libinput: true, cursor: true, turn: true, shader: true, dmabuf: true, haptics: true, ..Default::default() },

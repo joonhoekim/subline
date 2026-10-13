@@ -1,13 +1,46 @@
 #!/bin/sh
 # Installs the subline session for greetd (docs/design/display.md). Run from the repo after `cargo build --release`.
 #   tools/session/install.sh           install or update the files (the binary included)
+#   tools/session/install.sh --restart also restart the running session in place on the new
+#                                      binary (`subline msg restart`), if its owner has left it alone
 #   tools/session/install.sh tuigreet  use tuigreet as the login screen instead of subline
 #   tools/session/install.sh enable    boot into greetd instead of GDM
 #   tools/session/install.sh disable   back to GDM (GDM is never removed)
 set -eu
 here=$(dirname "$0")
+# The owner has not touched it for this long, or its screen is off (as device-check's driving).
+idle_min=10
+
+# Restarts the live session in place, unless its owner may be using it.
+restart() {
+    export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+    if ! state=$(/usr/local/bin/subline msg state 2>/dev/null); then
+        echo "no live subline session: the new binary runs at the next login"
+        return 0
+    fi
+    idle_ms=$(printf '%s\n' "$state" | sed -n 's/^ *"idle_ms": *\([0-9]*\).*/\1/p')
+    screen_off=$(printf '%s\n' "$state" | sed -n 's/^ *"screen_off": *\(true\|false\).*/\1/p')
+    locked=$(printf '%s\n' "$state" | sed -n 's/^ *"locked": *\(true\|false\).*/\1/p')
+    if [ -z "$idle_ms" ]; then
+        echo "the running subline is too old to say whether its owner is there: log in again (Ctrl+Alt+Backspace)"
+        return 0
+    fi
+    if [ "$locked" = true ]; then
+        echo "the session is locked, and a restart would come back unlocked: log in again, or restart once unlocked"
+        return 0
+    fi
+    if [ "$screen_off" != true ] && [ "$idle_ms" -lt $((idle_min * 60000)) ]; then
+        echo "the owner used the session $((idle_ms / 1000)) s ago: not restarted (later: subline msg restart, or log in again)"
+        return 0
+    fi
+    if ! /usr/local/bin/subline msg restart; then
+        echo "restart failed: see ~/.local/state/subline/session.log and journalctl --user -b; logging in again starts the new binary" >&2
+        return 1
+    fi
+}
+
 case "${1:-}" in
-"")
+""|--restart)
     sudo install -m 755 "$here/../../target/release/subline" /usr/local/bin/subline
     sudo install -m 755 "$here/../../target/release/subline-settings" /usr/local/bin/subline-settings
     sudo install -m 644 "$here/io.github.joonhoekim.SublineSettings.desktop" /usr/local/share/applications/io.github.joonhoekim.SublineSettings.desktop
@@ -25,6 +58,9 @@ case "${1:-}" in
         sudo -u _greetd ln -sf /dev/null "$home/.config/systemd/user/$unit"
     done
     echo "installed; 'enable' switches the boot display manager to greetd"
+    if [ "${1:-}" = --restart ]; then
+        restart
+    fi
     ;;
 tuigreet)
     sudo install -m 644 "$here/greetd-tuigreet.toml" /etc/greetd/config.toml
@@ -40,5 +76,5 @@ disable)
     sudo systemctl enable gdm
     echo "GDM at next boot (or: sudo systemctl stop greetd; sudo systemctl start gdm)"
     ;;
-*) sed -n '2,7p' "$0"; exit 2 ;;
+*) sed -n '2,9p' "$0"; exit 2 ;;
 esac

@@ -1,0 +1,166 @@
+//! Restarting in place: the compositor execs its binary again in the same process, so the PID,
+//! and with it the login session, its scope and greetd's child, stay. The new image gets the
+//! command line and environment the first one started with, plus the Wayland display name to
+//! take again. Clients lose their connection; session restore opens the apps again.
+
+use std::{
+    ffi::OsString,
+    os::unix::process::CommandExt,
+    path::PathBuf,
+    process::{Child, Command},
+    sync::{Mutex, OnceLock},
+    time::{Duration, Instant},
+};
+
+/// Set for the new image only: the Wayland display it takes again.
+const RESTARTED: &str = "SUBLINE_RESTARTED";
+/// A drop that hangs must not keep the screen black: exec anyway past this.
+const TEARDOWN_WAIT: Duration = Duration::from_secs(5);
+const HELPERS_WAIT: Duration = Duration::from_secs(1);
+
+struct Start {
+    args: Vec<OsString>,
+    env: Vec<(OsString, OsString)>,
+    restarted: Option<OsString>,
+}
+
+static START: OnceLock<Start> = OnceLock::new();
+/// Processes that belong to this compositor (xwayland-satellite, monitor-sensor). They die with
+/// it, but an exec is no death.
+static HELPERS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+/// Before anything changes the environment. Safety: while single-threaded.
+pub unsafe fn remember() {
+    let restarted = std::env::var_os(RESTARTED);
+    if restarted.is_some() {
+        unsafe { std::env::remove_var(RESTARTED) };
+    }
+    let start = Start { args: std::env::args_os().collect(), env: std::env::vars_os().collect(), restarted };
+    let _ = START.set(start);
+}
+
+/// The Wayland display the image before had, when this one is a restart.
+pub fn restarted() -> Option<String> {
+    START.get()?.restarted.as_ref().map(|s| s.to_string_lossy().into_owned())
+}
+
+/// Spawns a helper that goes when the compositor does, restarts included.
+pub fn helper(command: &mut Command) -> std::io::Result<Child> {
+    let child = crate::launch::dies_with_us(command).spawn()?;
+    HELPERS.lock().unwrap_or_else(|e| e.into_inner()).push(child.id());
+    Ok(child)
+}
+
+fn stop_helpers() {
+    let pids = std::mem::take(&mut *HELPERS.lock().unwrap_or_else(|e| e.into_inner()));
+    for &pid in &pids {
+        unsafe { libc::kill(pid as i32, libc::SIGTERM) };
+    }
+    let deadline = Instant::now() + HELPERS_WAIT;
+    let mut left = pids;
+    while !left.is_empty() && Instant::now() < deadline {
+        left.retain(|&pid| unsafe { libc::waitpid(pid as i32, std::ptr::null_mut(), libc::WNOHANG) } == 0);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    for pid in left {
+        tracing::warn!(pid, "helper did not stop; killed");
+        unsafe {
+            libc::kill(pid as i32, libc::SIGKILL);
+            libc::waitpid(pid as i32, std::ptr::null_mut(), 0);
+        }
+    }
+}
+
+/// The installed binary: the file this process was started from, even when it has since been
+/// replaced (the link then reads "… (deleted)"); the old image itself if nothing is there now.
+fn binary() -> PathBuf {
+    let exe = PathBuf::from("/proc/self/exe");
+    let Ok(link) = std::fs::read_link(&exe) else { return exe };
+    let path = PathBuf::from(link.to_string_lossy().strip_suffix(" (deleted)").map(OsString::from).unwrap_or_else(|| link.clone().into_os_string()));
+    if path.is_file() { path } else { exe }
+}
+
+/// Every descriptor but stdio closes on exec: the seat, DRM, input, sockets, pipes.
+fn close_on_exec() {
+    let fds: Vec<i32> = std::fs::read_dir("/proc/self/fd").into_iter().flatten().flatten().filter_map(|e| e.file_name().to_str()?.parse().ok()).collect();
+    for fd in fds.into_iter().filter(|&fd| fd > 2) {
+        unsafe {
+            let flags = libc::fcntl(fd, libc::F_GETFD);
+            if flags >= 0 {
+                libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC);
+            }
+        }
+    }
+}
+
+fn exec(socket: &OsString) -> ! {
+    close_on_exec();
+    let Some(start) = START.get() else {
+        tracing::error!("restart: the start was not remembered");
+        std::process::exit(1);
+    };
+    let binary = binary();
+    tracing::info!(binary = %binary.display(), "restart: exec");
+    let mut command = Command::new(&binary);
+    if let Some(arg0) = start.args.first() {
+        command.arg0(arg0);
+    }
+    let err = command.args(start.args.iter().skip(1)).env_clear().envs(start.env.iter().cloned()).env(RESTARTED, socket).exec();
+    tracing::error!(%err, binary = %binary.display(), "restart: exec failed");
+    std::process::exit(1);
+}
+
+/// After the loop stopped for a restart: helpers stop, everything else is dropped as at logout
+/// (the seat is released, DRM master dropped, sockets removed), then the binary execs again.
+pub fn run<T>(socket: OsString, teardown: T) -> !
+where
+    T: FnOnce(),
+{
+    stop_helpers();
+    let late = socket.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(TEARDOWN_WAIT);
+        tracing::error!("restart: teardown hangs; exec anyway");
+        exec(&late);
+    });
+    teardown();
+    exec(&socket);
+}
+
+/// Children of the image before (apps it launched) are this one's now, with nobody waiting on
+/// them: reaped as they end.
+pub fn adopt() {
+    let me = std::process::id();
+    let children: Vec<i32> = std::fs::read_dir("/proc")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse::<i32>().ok())
+        .filter(|&pid| {
+            let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+            // The command name may hold spaces and parentheses; the fields follow the last ')'.
+            stat.rsplit_once(')').and_then(|(_, rest)| rest.split_whitespace().nth(1)?.parse::<u32>().ok()) == Some(me)
+        })
+        .collect();
+    if children.is_empty() {
+        return;
+    }
+    tracing::info!(?children, "restart: adopted");
+    let _ = std::thread::Builder::new().name("adopted".into()).spawn(move || {
+        let mut left = children;
+        while !left.is_empty() {
+            left.retain(|&pid| unsafe { libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG) } == 0);
+            std::thread::sleep(Duration::from_secs(1));
+        }
+    });
+}
+
+impl crate::state::Subline {
+    /// The loop stops; main restarts once it has returned. The IPC reply goes out first.
+    pub fn restart(&mut self) {
+        tracing::info!("restart requested");
+        self.session_save_now();
+        self.restart_requested = true;
+        self.loop_signal.stop();
+    }
+}

@@ -63,7 +63,7 @@ const fn action(name: &'static str, label: &'static str, gesture: bool) -> Actio
     Action { name, label, gesture }
 }
 
-const ACTION_LIST: [Action; 27] = [
+const ACTION_LIST: [Action; 28] = [
     action("focus-column-left", "왼쪽 창으로", true),
     action("focus-column-right", "오른쪽 창으로", true),
     action("focus-workspace-up", "위 워크스페이스로", true),
@@ -91,6 +91,7 @@ const ACTION_LIST: [Action; 27] = [
     action("toggle-keyboard", "화상 키보드 열고 닫기", true),
     action("screenshot", "스크린샷 찍기", false),
     action("terminal", "터미널 열기", false),
+    action("restart", "컴포지터 다시 시작", false),
 ];
 
 /// Every action, in the order a settings screen lists them.

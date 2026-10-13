@@ -314,6 +314,10 @@ impl Subline {
                 }
                 false
             }
+            Action::Restart => {
+                self.restart();
+                false
+            }
         };
         if changed {
             self.relayout();
