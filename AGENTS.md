@@ -31,6 +31,9 @@
   - 디버그 빌드에서는 `verify_invariants()`(`invariants.rs`)가 격자·디스플레이를 바꿀 때마다 규칙을 확인하고 깨지면 패닉한다. `tests/random.rs`가 창·격자·디스플레이를 씨앗 있는 무작위로 바꾸고, `layout.rs`·`bsp.rs`에도 무작위 연산 시험이 있다. 규칙을 바꾸면 `invariants.rs`와 문서의 규칙 표를 함께 고친다.
   - 부하가 크면 가끔 실패하는 시험이 있다(목록은 문서의 시험 절). 다시 돌려 보고 나서 걱정한다.
   - 기기에서 띄우는 시험이 아니면 headless로 한다. 짧은 `XDG_RUNTIME_DIR`(`mktemp -d /tmp/sl.XXXX`)을 쓰고, 앱을 띄울 때는 `dbus-run-session`으로 버스를 따로 둔다(아니면 살아 있는 세션을 건드린다).
+  - GPU 그리기(GLES, dmabuf, 화면 셰이더, 회전 애니메이션)는 `subline --headless --gpu`가 렌더 노드에서 세션 옆에 띄워 본다. `cargo test -p subline --test gpu`, 그리기를 고쳤으면 `SUBLINE_TEST_GPU=1 cargo test -p subline`으로 모든 headless 시험을 GPU로도 돌린다.
+- 성능에 닿는 것(그리기, 프레임, 셸 화면, 데이터 제공, IPC)을 바꾸면 `tools/bench.sh`(release, GPU headless, 시나리오마다 5번, 약 12분, `--only a,b`로 좁힌다)를 돌려 `perf/baseline/<호스트>.json`과 비교한다. 끝 상태 1이면 나빠진 것이니 `perf/runs/`의 JSON에서 부분을 보고 고친다.
+  일부러 비용이 바뀌었으면 `tools/bench.sh --update`로 기준선을 다시 쓰고 커밋 메시지에 무엇이 왜 움직였는지 적는다. 다른 빌드가 도는 동안에는 재지 않는다. 자세한 것은 [시험과 검증](docs/testing.md#gpu-headless와-성능-기준선).
 - 기기에서는 greetd 로그인 화면(tuigreet, VT 7)에서 subline 세션으로 들어간다(`tools/session/install.sh`로 설치, `disable`로 GDM 복귀).
   release 빌드를 고친 뒤 `tools/session/install.sh`로 바이너리를 바꾸고, 사람에게 다시 로그인(Ctrl+Alt+Backspace 후)만 부탁한다(`nautice say -c visual`).
   새 세션이 뜨면 확인은 사람에게 묻지 않고 `tools/device-check.sh`로 한다([시험과 검증](docs/testing.md#설치한-뒤)): 조용한 단계는 늘, 운전 단계(`--intrusive`: uinput 터치·키, 회전 훅, 화면 끄기, VT 바꾸기, 잠금)는 주인이 10분 넘게 손대지 않았을 때 돈다.

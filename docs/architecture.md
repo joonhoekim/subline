@@ -42,7 +42,7 @@ graph TB
     backend["backend.rs<br/>enum Backend: Udev·Winit·Headless<br/>BackendCaps·make_output"]
     udev["udev/<br/>mod: 세션·libinput·이벤트<br/>connectors: 훑기·핫플러그·EDID<br/>render: 출력마다 그리기·pageflip"]
     winit["winit.rs<br/>다른 데스크톱 안의 창"]
-    headless["headless.rs<br/>pixman 그림·흉내 vblank"]
+    headless["headless.rs<br/>pixman 또는 --gpu: 렌더 노드의 GLES<br/>흉내 vblank"]
     device["rotation.rs 자동 회전<br/>power.rs 화면 전원·idle<br/>haptics.rs·sound.rs"]
   end
   subgraph inp["입력"]
@@ -80,7 +80,7 @@ graph TB
     render["render.rs<br/>장면 조립·Camera·창"]
     frame["frame.rs<br/>출력마다 다시 그리기·단계·콜백·presentation"]
     paint["text.rs·icons.rs·bake.rs·draw.rs"]
-    stages["turn.rs 회전 캡처<br/>shader.rs 화면 셰이더<br/>capture.rs 클라이언트 캡처<br/>screenshot.rs"]
+    stages["gpu.rs GPU 프레임 만들기: 셸·회전·셰이더<br/>turn.rs 회전 캡처<br/>shader.rs 화면 셰이더<br/>capture.rs 클라이언트 캡처<br/>screenshot.rs"]
     perf["perf.rs<br/>프레임 계측"]
   end
   subgraph common["공통"]
@@ -266,9 +266,9 @@ sequenceDiagram
 ```
 
 - 언제 그릴지는 `frame.rs`가 출력마다 정하고 백엔드(`Backend::render`)는 그리기만 한다. 출력마다 상태(`Redraw`)는 `Idle`, `Queued`, `WaitingForVblank`(그 사이 요청은 표시만), `WaitingForEstimatedVblank`(내보낼 것이 없던 프레임. 콜백은 주사 한 번 뒤 타이머로)다. 지금 출력을 아는 곳은 창의 커밋뿐이다(그 창이 놓인 디스플레이, `display_showing`). vblank가 오면 바뀐 것이 없어도 한 번 더 그려 본다.
-- 한 프레임은 `frame_begin`(시계 `self.frame`·`tick_motion`은 루프 한 바퀴에 한 번) → 단계(회전 캡처 `turn.rs`는 내장 패널, 스크린샷은 요청한 출력, 클라이언트의 화면 복사 `capture.rs`는 그 출력과 어느 창이든. 백엔드가 제 렌더러로 한다) → `Backend::render`(udev·winit은 화면 셰이더가 켜져 있으면 `shader.rs`의 오프스크린 단계를 거친다) → `frame_rendered`(디버그 로그와 `perf`, 글자 캐시의 프레임 끝, 프레임 콜백, presentation 피드백 모으기) 차례다.
+- 한 프레임은 `frame_begin`(시계 `self.frame`·`tick_motion`은 루프 한 바퀴에 한 번) → 단계(회전 캡처 `turn.rs`는 내장 패널, 스크린샷은 요청한 출력, 클라이언트의 화면 복사 `capture.rs`는 그 출력과 어느 창이든. 백엔드가 제 렌더러로 한다) → `Backend::render`(GLES로 그리는 udev와 headless `--gpu`는 `gpu.rs`의 `GpuStages::frame` 하나로 셸 요소에 회전 애니메이션과 화면 셰이더를 입힌다. winit은 셰이더만) → `frame_rendered`(디버그 로그와 `perf`, 글자 캐시의 프레임 끝, 프레임 콜백, presentation 피드백 모으기) 차례다.
 - 프레임 콜백은 그 디스플레이의 보기 자리에 놓인 창과 팝업, 그 디스플레이의 layer 표면과 잠금 표면에만 가고, 어느 디스플레이에도 없는 창은 995 ms마다다. presentation 피드백은 udev가 vblank의 커널 시각과 순번, headless는 주사 한 번 뒤 타이머, winit은 내보낸 바로 뒤의 시각이다. 세션이 다른 VT에 있거나 화면이 꺼진 동안(`Backend::live`)은 셸 시계도 서고 그리지 않는다.
-- 백엔드가 무엇인지와 할 수 있는 것은 시작할 때 한 번 `Subline.caps`(`BackendCaps`: `simulated`·`nested`·`drm`·`libinput`·`cursor`·`turn`·`haptics`)에 둔다. 켜기·끄기·모드(`enable`·`disable`·`set_mode`)가 안 되는 백엔드는 같은 길에서 오류로 답한다. 출력 만들기는 `make_output(head, target)` 하나다.
+- 백엔드가 무엇인지와 할 수 있는 것은 시작할 때 한 번 `Subline.caps`(`BackendCaps`: `simulated`·`nested`·`drm`·`libinput`·`cursor`·`turn`·`shader`·`dmabuf`·`haptics`)에 둔다. 켜기·끄기·모드(`enable`·`disable`·`set_mode`)가 안 되는 백엔드는 같은 길에서 오류로 답한다. 출력 만들기는 `make_output(head, target)` 하나다.
 
 ### 설정, 디스플레이, IPC, 시스템 값
 
@@ -359,9 +359,11 @@ graph TB
 
 - **순수 크레이트와 모듈 단위 시험**: `cargo test -p subline-config -p subline-ipc -p subline-gesture -p subline-osk-layout -p subline-hangul -p subline-sysinfo -p subline-settings`. 배치 모델은 연산을 무작위로 섞어 모델이 온전한지 본다(`layout.rs`의 `operations_at_random_keep_the_model_whole`, `bsp.rs`의 `operations_at_random_keep_the_tree_whole`). 인식기는 실제 터치 기록을 재생한다(`crates/gesture/tests/recorded.rs`).
 - **headless 통합 시험**(`crates/compositor/tests/*.rs`, `cargo test -p subline`): 진짜 `subline --headless` 프로세스를 제 `XDG_RUNTIME_DIR`로 띄우고 IPC와 Wayland 클라이언트로 몬다. 도우미는 `tests/common/`(`Compositor`, 최소 클라이언트 `client.rs`·`shell.rs`, 키, 입력기, 캡처, 세션 버스 `bus.rs`). headless는 다시 그리기를 부르거나 움직이는 동안 늘 pixman으로 그려서 그리기 경로도 시험된다. 디버그 빌드라 매번 `verify_invariants`가 돈다.
+- **GPU headless**(`subline --headless --gpu`, `tests/gpu.rs`): 렌더 노드의 GLES로 그려 기기의 그리기 경로(`gpu.rs`), dmabuf 가져오기, 화면 셰이더까지 시험한다. 렌더 노드가 없으면 건너뛴다. `SUBLINE_TEST_GPU=1`이면 모든 headless 시험이 GPU로 돈다. 자세한 것은 [시험](testing.md#gpu-headless와-성능-기준선).
+- **성능 기준선**(`tools/bench.sh`, `benches/shell.rs`): release 빌드의 GPU headless에서 시나리오마다 `perf`와 CPU 시간·메모리를 재어 `perf/baseline/<호스트>.json`과 비교한다.
 - **무작위 시험**: `tests/random.rs`가 창·격자·디스플레이를 씨앗 있는 무작위 차례로 바꾸고, 컴포지터는 바뀔 때마다 규칙을 확인하며 시험은 IPC로 본 상태를 맞춰 본다. `tests/replay.rs`는 기록한 터치(`traces/`)를 재생한다.
 - **실기기 검사**(`tools/device-check.sh`, `crates/check`): 살아 있는 세션을 밖에서 읽고(조용한 단계), 주인이 손을 뗐을 때 uinput 터치·키와 검사 훅(`sensor`, `screen-power`, `feedback` 이벤트, `inputs`, `home-apps`, `close-window`)으로 몬다(운전 단계). 층마다 무엇을 확인하는지와 아직 못 하는 것은 [시험과 검증](testing.md)에 있다.
-- **느릴 때 흔들리는 시험**: 부하가 크면 `grid::home_is_drawn_once…`, `grid::a_restored_grid_comes_back_in_shape_on_the_default_cell`, `osk::modifiers_arrows_and_numbers_are_on_the_keyboard`, `frames::a_window_redrawing_on_one_display_leaves_the_other_still`(다른 frames 시험과 함께 돌 때), `mirror::a_mirror_shows_the_panel_whole_with_bars`, `empty::covers_are_drawn_once_and_moved`, workspaces·outputs 소켓 시험 하나가 가끔 실패한다. 다시 돌려 보고 나서 걱정한다.
+- **느릴 때 흔들리는 시험**: 부하가 크면 `grid::home_is_drawn_once…`, `grid::a_restored_grid_comes_back_in_shape_on_the_default_cell`, `osk::modifiers_arrows_and_numbers_are_on_the_keyboard`, `frames::a_window_redrawing_on_one_display_leaves_the_other_still`(다른 frames 시험과 함께 돌 때), `mirror::a_mirror_shows_the_panel_whole_with_bars`, `empty::covers_are_drawn_once_and_moved`, `fullscreen::a_window_asking_covers_its_display_over_the_strip_and_a_bar`, `displays::a_tap_on_a_monitors_dock_takes_the_keyboard_to_the_window`, `overview::a_close_button_held_fills_only_on_its_own_display`, `gpu::a_video_on_the_gpu_draws_every_refresh_and_waits_for_the_gpu`(release 빌드가 함께 돌 때), workspaces·outputs 소켓 시험 하나가 가끔 실패한다. 다시 돌려 보고 나서 걱정한다.
 
 ## 용어 \[잠정\]
 

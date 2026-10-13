@@ -10,7 +10,8 @@
 | --- | --- | --- | --- |
 | 단위 | `cargo test -p subline-config -p subline-ipc -p subline-gesture -p subline-osk-layout -p subline-hangul -p subline-sysinfo -p subline-settings -p subline-check`, 컴포지터 모듈의 `#[cfg(test)]` | 어디서나 | 순수 계산: 배치 모델, 인식기(기록한 터치 재생), 두벌식, OSK 히트, 설정 표, sysinfo(가짜 파일 나무), 회전 좌표, 합성 제스처, uinput ioctl 번호 |
 | headless | `cargo test -p subline` (`crates/compositor/tests/*.rs`) | 어디서나 | 진짜 `subline --headless`를 IPC와 Wayland 클라이언트로 몬다. pixman으로 그려 그리기 경로도 지나고, 디버그 빌드라 `verify_invariants`가 돈다. 제스처는 IPC `replay`로 넣는다 |
-| GPU headless | 다른 절(성능 시험) | 기기 | GLES로 그리는 headless와 성능 시나리오. 이 문서의 다른 절이 맡는다 |
+| GPU headless | `cargo test -p subline --test gpu`, `SUBLINE_TEST_GPU=1 cargo test -p subline` | 렌더 노드가 있는 곳(세션 옆에서) | 기기의 GLES 그리기 경로, dmabuf 가져오기, 화면 셰이더, 회전 애니메이션, damage 추적([아래](#gpu-headless와-성능-기준선)) |
+| 성능 기준선 | `tools/bench.sh` | 기준선을 만든 기기 | release GPU headless의 시나리오마다 프레임 비용, CPU 시간, 메모리를 기준선과 비교 |
 | 실기기 조용한 단계 | `tools/device-check.sh` | 기기의 살아 있는 세션 | 읽기만: IPC, 디스플레이, 입력 장치의 자리, 스크린샷과 grim, 실제 클라이언트(foreign-toplevel, swayidle, wl-clipboard), 로그와 저널, 쉴 때의 CPU와 프레임 |
 | 실기기 운전 단계 | `tools/device-check.sh --intrusive` | 기기의 살아 있는 세션, 주인이 손을 뗐을 때 | 진짜 커널·udev·libinput 경로의 터치와 키(uinput), DRM 백엔드 위의 회전, 화면 끄기, VT 바꾸기, 잠금, 실제 앱(mpv, GNOME 앱)과 MPRIS |
 
@@ -132,6 +133,94 @@ user = "baldur"
 
 다른 길은 쓰지 않는다: greetd의 소켓으로 로그인하려면 비밀번호를 알아야 하고, `tools/drm.sh`(seatd)는 로그인 세션이 아니라 설치한 세션 그대로가 아니다.
 
+## GPU headless와 성능 기준선
+
+pixman으로 그리는 headless는 기기의 그리기 경로(GLES, dmabuf, 화면 셰이더, 회전 애니메이션)를 지나지 않고, 기기의 성능은 사람이 세션에서 `subline msg perf`를 켜야 보였다. 둘 다 렌더 노드에서 사람 없이 본다.
+
+### GPU headless
+
+`subline --headless[=WxH[@배율],...] --gpu[=/dev/dri/renderDN]`은 디스플레이마다 GPU의 렌더 노드(주지 않으면 `/dev/dri`의 첫 `renderD*`)에 GLES 렌더버퍼 하나를 두고 그 주사율로 그린다. 렌더 노드는 DRM master도 seat도 필요 없어서 주인의 세션이 도는 옆에서 돈다.
+
+- 프레임은 기기와 같은 `gpu.rs`(`GpuStages::frame`)가 만든다: 셸 요소, 회전 애니메이션(`turn.rs`), 화면 셰이더(`shader.rs`). 렌더버퍼는 패널의 픽셀 그대로이고 출력의 회전을 입혀 그린다(CRTC가 읽는 모양). pixman headless도 같은 모양으로 그린다.
+- linux-dmabuf를 그 렌더 노드로 내놓는다. GPU로 그리는 앱(mpv, Firefox, Chromium)이 기기처럼 버퍼를 넘기고, 시험의 `DmabufWindow`(`tests/common/dmabuf.rs`)는 GBM에서 받은 버퍼를 넘긴다.
+- `perf`의 render는 GL 호출을 내는 시간, submit은 GPU의 펜스를 기다린 시간이다(기기에서는 pageflip에 넘기는 시간인 자리). 그래서 GPU가 실제로 쓴 시간이 보인다.
+- `BackendCaps`: `turn`, `shader`, `dmabuf`가 켜진다. 회전은 기기처럼 애니메이션한다(`sensor` 훅).
+- IPC `screenshot`은 기기처럼 셰이더를 거치기 전의 프레임을 새로 그린 것이다(GPU에서는 GLES로, 그래서 dmabuf 창도 보인다). `shown: true`는 headless에서만, 디스플레이의 버퍼가 지금 담은 것(지난 프레임들이 damage마다 덧그린 결과, 셰이더 뒤, 패널 픽셀)을 읽는다. 둘이 같아야 damage 추적이 맞다.
+
+시험:
+
+| 시험 | 본다 |
+| --- | --- |
+| `gpu::the_gpu_draws_what_the_cpu_draws` | 같은 창 둘에서 GPU와 pixman의 스크린샷이 채널마다 3 안으로 99.5% 넘게 같다 |
+| `gpu::a_dmabuf_window_is_drawn` | dmabuf 창의 버퍼가 받아들여져 그 색으로 보인다 |
+| `gpu::a_video_on_the_gpu_draws_every_refresh_and_waits_for_the_gpu` | 프레임마다 새 dmabuf를 내는 창이 있으면 초마다 프레임이 오고, 그린 프레임마다 GPU를 기다린 시간이 있다 |
+| `gpu::a_screen_shader_runs_on_the_gpu` | 스크린샷은 셰이더 앞, 버퍼(`shown`)는 셰이더 뒤 |
+| `gpu::the_cpu_buffer_holds_a_whole_frame`, `the_gpu_buffer_holds_a_whole_frame` | 창 열기, 오버뷰, 홈, 독을 지난 뒤 버퍼가 새로 그린 프레임과 같다(damage 추적) |
+| `gpu::the_cpu_turns_a_display`, `the_gpu_animates_a_turn` | 돌린 뒤 스크린샷은 바로 선 크기, 버퍼는 패널 크기. GPU는 회전을 프레임마다 그린다 |
+
+`tests/gpu.rs`는 렌더 노드가 없으면 건너뛴다. `SUBLINE_TEST_GPU=1 cargo test -p subline`은 모든 headless 시험을 `--gpu`로 돌린다. 2026-10-13에 처음 돌렸을 때 330개 가운데 거울 시험 둘만 실패했다: 지우는 색 0.05가 pixman에서는 버림으로 12, GPU에서는 반올림으로 13이다. 그 두 시험이 한 단계 차이를 받게 한 뒤 341개가 모두 통과한다. 화소를 그대로 비교하는 시험을 새로 쓸 때는 이 차이를 생각한다.
+
+### 성능 기준선
+
+```sh
+tools/bench.sh                      # 모든 시나리오 5번, 표, 기준선보다 나빠지면 끝 상태 1
+tools/bench.sh --runs 3 --only overview,dock
+tools/bench.sh --update             # 이번 결과를 기준선으로 (커밋한다)
+tools/bench.sh --cpu                # pixman으로 (기준선 <호스트>-cpu.json)
+tools/bench.sh --list
+```
+
+`cargo bench -p subline --bench shell`(`crates/compositor/benches/shell.rs`, `harness = false`)을 부른다. release로 짓고, 시나리오의 각 번마다 새 `subline --headless=1904x3040@2 --gpu`(기기의 패널, 세로, 배율 2, 60 Hz)를 띄운다. 한 번 몸풀기로 돌린 뒤 `perf`를 켜고 비우고 다시 돌려 잰다.
+
+| 시나리오 | 하는 것 |
+| --- | --- |
+| idle | 창 넷, 10초 쉼. 바쁜 루프를 잡는다 |
+| ribbon-swipe | 리본(고정 워크스페이스) 창 여섯, 세 손가락 스와이프 왼쪽 셋, 오른쪽 셋 |
+| ribbon-trace | 같은 리본에 기록한 trace(`three-finger-right`·`left`, 기록된 시각대로) |
+| overview | 격자의 창 여섯, 오버뷰 들어가고 나오기 네 번 |
+| dock | 창 열여섯, 독 띄우기, 넘치는 독 옆으로 끌기 두 번, 내리기를 두 번 |
+| home | 홈, 위아래 끌기 두 번, 검색 칸 탭(화상 키보드), "app 1" 치고 지우기 |
+| panel-tabs | 패널 열기, 시스템 탭(모니터가 3초 동안 갱신), 미디어, 알림, 닫기 |
+| notifications | 제 세션 버스에 알림 20개, 패널에서 목록 끌기 |
+| fullscreen | 창 셋, 전체 화면 켜고 끄기 세 번 |
+| two-displays | 패널과 2560x1440, 모니터에 영상 창(dmabuf, 프레임마다), 패널에서 오버뷰 세 번 |
+| screen-shader | `tests/shaders/crt.frag`(시간으로 움직인다) 3초와 오버뷰 한 번 |
+| tile-drag | 격자의 타일 둘, 선을 잡고 끌고 다니다 제자리에 놓기 |
+| video | 영상 창 하나(dmabuf, 프레임마다 새 버퍼) 3초 |
+
+같은 결과를 내려고: 홈의 앱은 아이콘 없는 가짜 `.desktop` 60개(`XDG_DATA_DIRS`), 창은 정해진 단색, 제스처는 정해진 합성 경로나 기록한 trace를 실제 시간으로 넣는다. 컴포지터는 가장 빠른 CPU 묶음(cpufreq 정책의 최고 주파수, 이 태블릿은 6·7번)에 묶는다(`--no-pin`으로 끈다). 묶기 전에는 어느 코어에 앉느냐에 따라 CPU 시간이 두 갈래로 갈려 같은 시나리오가 296~553 ms로 흔들렸다.
+
+재는 것(시나리오의 한 번마다): `perf` 덤프의 프레임마다 build·render·GPU 기다림과 그 합(work)의 p50·p90·p99·최대, 프레임 수, 느린 프레임(work가 주사 간격을 넘김), 늦은 간격, 부분마다 평균, 둘째 디스플레이의 프레임과 render p90. 프로세스에서: CPU 시간(스레드마다 `/proc/<pid>/task/*/sched`의 `se.sum_exec_runtime`을 더함. 없으면 `stat`의 utime+stime), CPU %, `VmRSS`, `VmHWM`.
+
+결과는 `perf/runs/<호스트>-<시각>.json`(커밋하지 않는다)에 번마다의 값과 요약을 쓴다. 기준선은 `perf/baseline/<호스트>.json`(커밋한다)이고, 지표마다 번들의 중앙값·최소·최대다. 판정은 중앙값을 기준선의 중앙값과 견주어, 허용 폭(상대와 절대 가운데 큰 것)을 넘으면 실패다 \[잠정\]:
+
+| 지표 | 허용 |
+| --- | --- |
+| work·build·render·GPU p90 | 15% 또는 0.5 ms |
+| CPU 시간 | 15% 또는 30 ms |
+| RSS | 10% 또는 8 MB |
+| 프레임 수 | 25% 또는 10 |
+| 느린 프레임 | 50% 또는 3 |
+
+기준선의 프레임이 30개보다 적은 시나리오(idle)는 백분위수를 판정하지 않는다. 표의 `!`는 나빠진 것, `+`는 좋아진 것, spread는 판정하는 연속 지표(백분위수, CPU, RSS) 가운데 번들 사이에서 가장 크게 흔들린 폭이다. 실패한 시나리오는 같은 횟수를 한 번 더 재고 모든 번으로 다시 판정한다(기기가 가끔 한 바퀴를 통째로 다른 상태로 돈다, 아래).
+
+흐름:
+
+1. 그리기, 프레임, 셸 화면, 데이터 제공, IPC처럼 성능에 닿는 것을 바꾸면 `tools/bench.sh`를 돌린다(전체 약 12분, 고친 곳만 `--only`로).
+2. 실패하면 `perf/runs/`의 JSON에서 부분(`part_*`)과 번마다의 값을 보고 원인을 찾는다. 다시 돌려 같으면 진짜다.
+3. 일부러 비용을 늘렸거나(새 기능) 줄였으면 `--update`로 기준선을 다시 쓰고, 커밋 메시지에 무엇이 왜 움직였는지 적는다.
+4. 다른 기기에서는 `perf/baseline/<그 호스트>.json`을 처음 `--update`로 만든다. 기준선은 기기마다 따로다.
+
+2026-10-13 이 태블릿(Adreno 840, freedreno, Mesa 26.1, 커널 7.3.0-rc4-tb323fu-t49)의 기준선(`perf/baseline/baldur.json`)은 5번의 중앙값이다. 다섯 번 가운데 넷은 p90이 ±5%, CPU 시간이 ±3% 안이었지만, 한 번(첫 바퀴)은 모든 시나리오의 CPU 시간이 절반쯤이고 GPU p90이 1.5~2.5배였다(CPU와 GPU의 클럭이 다른 상태로 보인다). 그런 바퀴가 섞인 3번짜리 비교에서 dock의 GPU p90이 1.30 → 3.33 ms로 거짓 실패가 났고, 그래서 실패한 시나리오를 다시 재는 단계를 두었다. 거짓 실패가 잦으면 `--runs`를 늘린다. 눈에 띈 것: panel-tabs는 시스템 탭에서 build p90이 7~15 ms이고 느린 프레임이 15개쯤이다(패널 부분 평균 2.2 ms). home은 build p99가 16 ms이고 느린 프레임이 14개쯤이다(검색과 끌기 동안 홈 부분). screen-shader는 1904x3040에서 GPU p90이 14 ms다.
+
+### 이 층에서 알 수 없는 것
+
+- 기기의 실제 주사율과 박자: headless는 60 Hz이고 vblank는 프레임을 시작한 때부터 주사 한 번 뒤의 타이머다. 164 Hz 패널의 pageflip, VRR, 커널이 늘이는 주사 간격, 직접 스캔아웃과 오버레이 평면은 실기기 검사의 perf(`device-check`)가 본다.
+- 손가락에서 화면까지의 지연: IPC `replay`는 libinput을 지나지 않는다.
+- 화면에 실제로 보이는 것(색, 감마, 패널의 잔상)과 전력, 발열로 느려지는 것.
+- 다른 일과 함께 돌 때: 기준선은 기기가 한가할 때 잰다. 다른 빌드가 돌면 CPU 시간과 GPU 기다림이 흔들린다.
+- 실제 앱의 그리기 비용: 시나리오의 창은 단색이고 영상은 CPU가 채운 dmabuf다. 실제 앱은 손으로 한 번 확인했다(2026-10-13): `mpv --vo=gpu --gpu-context=wayland`가 GPU headless에 붙어 그렸고(스크린샷에 영상), 3초에 프레임 164개, build p90 0.18 ms, render p90 0.42 ms였다. 기준선에는 넣지 않았다(앱의 버전과 설정에 따라 바뀐다).
+
 ## 동작마다 확인하는 층
 
 | 영역 | 단위 | headless | 실기기 조용한 | 실기기 운전 | 남은 것 |
@@ -152,7 +241,8 @@ user = "baldur"
 | 화면 캡처(screencopy), 스크린샷 | | capture 시험 | grim 대 IPC | 단계마다 | |
 | foreign-toplevel, data-control, idle-notify | | protocols 시험 | 실제 클라이언트 | | |
 | 디스플레이 핫플러그, 모드 설정 | 배치 계산 | `output-add`·`output-remove` | 모드 | | 실제 커넥터와 KMS |
-| 프레임 박자, 성능 | | perf 시험 | 쉴 때 CPU·프레임 | 단계 동안 분포 | GPU headless 절 |
+| 프레임 박자, 성능 | | perf 시험, `tools/bench.sh`(GPU, 기준선) | 쉴 때 CPU·프레임 | 단계 동안 분포 | 실제 주사율·pageflip·스캔아웃(위 GPU headless 절) |
+| GPU 그리기, dmabuf, 화면 셰이더 | 셰이더 변환 | `tests/gpu.rs`, `SUBLINE_TEST_GPU=1` | | 실제 앱 | |
 | 세션 저장·복원 | | session 시험 | | `session.json` 비교 | |
 | 그리터·greetd 로그인 | | greeter 시험 | | | 실제 PAM 로그인(아래) |
 | 설정 앱 | 순수 부분 | | | | GTK 화면(아래) |
@@ -167,7 +257,6 @@ user = "baldur"
 | 손맛(스프링, 던지기, 고무줄) | 느낌은 사람의 것이다 | 느낌을 수치로 바꾼다: 기록한 trace를 넣고 perf 덤프나 새 IPC로 프레임마다의 위치 궤적을 받아, 손가락을 따르는 지연(프레임 수), 놓은 뒤 스프링의 오버슈트와 안착 시간, 던지기의 거리를 기준값과 비교한다. 기준값은 주인이 좋다고 한 빌드의 궤적이다 |
 | 길게 누르기 메뉴, 독 메뉴, 타일 들기의 화면 | IPC 상태에 없다 | 메뉴와 들린 타일을 `state`에 내놓는다(`menu`, `lifted`). 그때까지 운전 단계는 스크린샷만 남긴다 |
 | 패널이 실제로 꺼졌는지(DPMS) | 프레임이 멈춘 것만 본다 | DRM 커넥터의 `DPMS`·`ACTIVE` 속성을 IPC `outputs`에 내놓는다(sysfs의 DRM 쓰기는 하지 않는다) |
-| headless 회전 스크린샷 | headless 캔버스가 회전한 출력도 모드 크기(세로)로 그려, `sensor`로 돌린 뒤의 스크린샷이 잘린다(2026-10-13 운전 단계 시험에서 봄) | headless 캔버스를 출력 회전에 맞춘다(GPU headless 작업과 함께) |
 | 두 터치스크린 동시 | 인식기가 하나다([코드 구조](architecture.md#남은-것)) | 인식기를 장치마다로 나눈 뒤 주입기로 장치 둘을 만들어 동시에 넣는다 |
 | 실제 PAM 로그인(그리터 → greetd → 세션) | 비밀번호가 필요하다 | 시험 사용자를 만들어 그 비밀번호로 주입기가 그리터에 친다. 주인이 사용자를 만들지 정한다 |
 | 설정 앱의 화면 | GTK 앱을 몰 도구가 없다 | headless subline 위에 띄워 AT-SPI(접근성 버스)로 위젯을 찾고 누르며 스크린샷을 남긴다 |
