@@ -9,6 +9,8 @@ subline은 8.8인치 태블릿 Lenovo Legion Tab Y700 5세대(Y705)를 위한 Wa
 창들이 이어진 리본이라는 하나의 선(line)이다.
 
 - 설계: [docs/design.md](docs/design.md) (v1.2)
+- 코드 구조: [docs/architecture.md](docs/architecture.md)
+- 설치(Debian, NixOS): [docs/install.md](docs/install.md)
 - 에이전트 규칙과 개발 루프: [AGENTS.md](AGENTS.md)
 
 ## 구조
@@ -20,7 +22,9 @@ subline은 8.8인치 태블릿 Lenovo Legion Tab Y700 5세대(Y705)를 위한 Wa
 | `crates/osk-layout` | 키 배치, 히트 테스트 | 없음 |
 | `crates/config` | knob 스키마, 검증, 마이그레이션 | 없음 |
 | `crates/ipc` | IPC 메시지 타입과 클라이언트 소켓 ([셸 인터페이스](docs/design/ipc.md)) | 없음 |
-| `crates/compositor` | 백엔드, 프로토콜, 렌더 (바이너리 `subline`) | 있음 |
+| `crates/sysinfo` | /proc·sysfs 읽기 (CPU, 메모리, 디스크, 네트워크, 온도, 배터리, 밝기, GPU) | 없음 |
+| `crates/compositor` | 백엔드, 프로토콜, 셸, 렌더 (바이너리 `subline`) | 있음 |
+| `crates/settings` | GTK4 설정 앱 (바이너리 `subline-settings`) | 없음 |
 
 ## 빌드
 
@@ -32,3 +36,5 @@ subline은 8.8인치 태블릿 Lenovo Legion Tab Y700 5세대(Y705)를 위한 Wa
 Mesa가 backports에서 왔으면 `libgbm-dev`도 backports에서 받아야 Mesa가 내려가지 않는다.
 
     cargo build
+
+NixOS는 레포의 `flake.nix`로 짓는다([설치](docs/install.md)).

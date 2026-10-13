@@ -66,7 +66,7 @@ subline은 8.8인치 태블릿(Y705)용 Wayland 컴포지터로, 손가락에 �
 - [구현 계획](design/implementation.md)
 - [로드맵 (v1 이후)](design/roadmap.md)
 - [미결 질문](design/open-questions.md)
-- [코드 구조](architecture.md): 모듈 지도, 드러나지 않은 규칙, 리팩터링 순서
+- [코드 구조](architecture.md): 모듈 지도, 규칙, 흐름, 시험, 남은 일 ([리뷰](architecture-review.md))
 
 **부록과 히스토리**
 
@@ -74,6 +74,7 @@ subline은 8.8인치 태블릿(Y705)용 Wayland 컴포지터로, 손가락에 �
 - [부록 B: floating과 자동 배치의 UX 분석](design/floating-ux.md)
 - [부록 C: 이름](design/naming.md)
 - [변경 이력](design/history.md)
+- [코드 구조 기록](architecture-log.md): 리팩터링 단계마다 한 일
 
 ## 변경 이력
 

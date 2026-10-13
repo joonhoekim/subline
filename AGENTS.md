@@ -3,6 +3,7 @@
 설계의 기준은 [docs/design.md](docs/design.md)다. 문서 앞머리의 "읽는 법"과 결정 표기(\[확정\]/\[잠정\]/\[미결\])를 따른다.
 \[미결\]은 임의로 정하지 않는다. 가장 단순한 동작으로 두고 `TODO(미결)`을 달거나 사람에게 묻는다.
 진행 순서와 완료 기준은 [구현 계획](docs/design/implementation.md)(P0~P6)이다.
+코드가 어떻게 나뉘어 있는지(크레이트, 컴포지터의 층, 상태 모델, 규칙, 흐름, 표면 표, 용어, 남은 일)는 [코드 구조](docs/architecture.md)를 먼저 읽는다. 구조를 바꾸면 그 지도도 고치고, 새 개념의 이름은 그 문서의 용어 표를 따른다.
 
 기기 포팅 작업은 별개의 y705 레포에서 한다. 기기 쪽 사정(접속, 함정, 하드웨어 상태)은 그쪽 `AGENTS.md`와 `y705-hardware-status.md`를 본다.
 
@@ -24,7 +25,12 @@
   4. 결과는 로그와 대조한 표로 보여주고, 사람에게는 로그로 알 수 없는 것(보이는 모습)만 묻는다.
   GNOME이 Super 조합을 가로채므로 winit에서는 단축키의 Super(와 Super+Alt) 자리를 Alt가 대신한다(`Alt+←`, `Alt+R`).
   GNOME 세션이 로그아웃돼 있으면 winit이 `NoCompositor`로 실패한다. 키보드 시험에는 사람이 BT 키보드를 붙인다.
-- Smithay에 의존하지 않는 크레이트(gesture, hangul, osk-layout, config)는 백엔드 없이 `cargo test`로 검증한다.
+- Smithay에 의존하지 않는 크레이트(gesture, hangul, osk-layout, config, ipc, sysinfo)는 백엔드 없이 `cargo test`로 검증한다.
+- 시험은 `cargo test -p subline -p subline-config -p subline-ipc -p subline-gesture -p subline-settings -p subline-osk-layout -p subline-hangul -p subline-sysinfo`로 돌린다(voice 크레이트는 태블릿 전용이라 빼도 된다). 자리는 [코드 구조의 시험](docs/architecture.md#시험)에 있다:
+  - `crates/compositor/tests/*.rs`는 진짜 `subline --headless`를 제 `XDG_RUNTIME_DIR`로 띄워 IPC와 Wayland 클라이언트로 모는 통합 시험이다(도우미는 `tests/common/`). headless도 그리므로 그리기 경로까지 시험된다.
+  - 디버그 빌드에서는 `verify_invariants()`(`invariants.rs`)가 격자·디스플레이를 바꿀 때마다 규칙을 확인하고 깨지면 패닉한다. `tests/random.rs`가 창·격자·디스플레이를 씨앗 있는 무작위로 바꾸고, `layout.rs`·`bsp.rs`에도 무작위 연산 시험이 있다. 규칙을 바꾸면 `invariants.rs`와 문서의 규칙 표를 함께 고친다.
+  - 부하가 크면 가끔 실패하는 시험이 있다(목록은 문서의 시험 절). 다시 돌려 보고 나서 걱정한다.
+  - 기기에서 띄우는 시험이 아니면 headless로 한다. 짧은 `XDG_RUNTIME_DIR`(`mktemp -d /tmp/sl.XXXX`)을 쓰고, 앱을 띄울 때는 `dbus-run-session`으로 버스를 따로 둔다(아니면 살아 있는 세션을 건드린다).
 - 기기에서는 greetd 로그인 화면(tuigreet, VT 7)에서 subline 세션으로 들어간다(`tools/session/install.sh`로 설치, `disable`로 GDM 복귀).
   release 빌드를 고친 뒤 `tools/session/install.sh`로 바이너리를 바꾸고, 사람에게 Ctrl+Alt+Backspace 후 다시 로그인해 달라고 한다.
   greetd 설정(로그인 화면)을 바꿨으면 사용자 세션을 먼저 끝내고(`loginctl terminate-session <id>`) greetd를 다시 시작한다. 세션이 살아 있는 채로 restart하면 그 세션을 맡은 옛 greetd 프로세스가 남아, 세션이 끝날 때 옛 설정의 로그인 화면을 하나 더 띄운다.
@@ -36,7 +42,8 @@
 - 기기 세션이 기대는 것: mate-polkit(인증 에이전트, XDG 자동 시작으로 뜸), `/etc/xdg/xdg-desktop-portal/subline-portals.conf`(install.sh가 설치), `/usr/local/bin/xwayland-satellite`(X11 앱, 소스에서 빌드: `~/build/xwayland-satellite`). 배치 복원 상태는 `~/.local/state/subline/session.json`이다. 시험 중 앱이 마구 다시 열리면 이 파일을 지우거나 `session.restore = false`.
 - 다른 기기 설치는 [docs/install.md](docs/install.md): Debian은 `tools/session/install.sh`, NixOS는 레포의 `flake.nix`(`nix/package.nix`, NixOS 모듈 `nix/module.nix`, `nix develop`).
   둘 다 `-p subline -p subline-settings`만 짓는다(voice 크레이트는 태블릿 전용). `Cargo.lock`의 Smithay 리비전을 올리면 `nix/package.nix`의 `outputHashes`도 바꾼다.
-  태블릿에도 nix가 있지만 사용자가 `nix-users`에 없어 `sudo nix build`로 짓는다. 경로(`/usr/...`)나 Debian 전용 명령을 코드에 박지 않는다: XDG 변수, PATH, NSS로 찾는다.
+  태블릿에도 nix가 있지만 사용자가 `nix-users`에 없어 `sudo nix build`(패키지), `sudo nix flake check`(패키지와 순수 크레이트 시험, 컴포지터의 headless 시험은 빠진다)로 짓는다. `nix develop`은 같은 라이브러리를 갖춘 셸이다.
+  경로(`/usr/...`)나 Debian 전용 명령을 코드에 박지 않는다: XDG 변수, PATH, NSS로 찾는다.
 - 참고 레포는 `external/`에 있다([external/README.md](external/README.md)). 기기·커널 배경 자료는 `~/y705`(y705 레포의 읽기 전용 사본.
   Windows PC의 y705에는 푸시 안 한 커밋이 많아서 GitHub가 아니라 PC에서 `git push baldur:y705 HEAD:main`으로 갱신한다)의 `AGENTS.md`, `y705-hardware-status.md`, `y705-mainline-plan.md`를 본다.
 - 태블릿은 시험 커널로 돌기 때문에 갑자기 재부팅될 수 있다. 커밋을 자주 하고, 단계가 끝나면 푸시한다.
