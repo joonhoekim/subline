@@ -330,7 +330,7 @@ impl Subline {
     fn lift_edge(&mut self, pos: Point<f64, Logical>) {
         let Some(view) = self.view().map(|v| v.to_f64()) else { return };
         let edge = self.mm(EDGE_MM);
-        let top = view.loc.y + self.strip_reserve() as f64;
+        let top = view.loc.y + self.insets().top as f64;
         let toward = if pos.x < view.loc.x + edge {
             Some((true, -1))
         } else if pos.x > view.loc.x + view.size.w - edge {
@@ -415,7 +415,7 @@ impl Subline {
     /// over the tile itself, the strip, or the dock.
     pub fn tile_target(&self, pos: Point<f64, Logical>, lifted: Option<&Window>) -> Option<Target> {
         let view = self.view()?.to_f64();
-        if self.shell.view == View::Home || pos.y < view.loc.y + crate::strip::STRIP_H as f64 {
+        if self.shell.view == View::Home || pos.y < view.loc.y + self.insets().top as f64 {
             return None;
         }
         if lifted.is_some()

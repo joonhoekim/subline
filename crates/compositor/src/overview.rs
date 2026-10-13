@@ -418,12 +418,13 @@ impl Subline {
     /// another column beside it.
     pub(crate) fn workspace_rows(&self) -> Vec<WorkspaceRow> {
         let Some(view) = self.view().filter(|_| self.settings.flag("overview.list")) else { return Vec::new() };
+        let area = self.insets().shrink(view);
         let workspaces = self.ribbon.workspaces();
         let titles: Vec<String> = (0..workspaces.len()).map(|i| self.cell_name(i)).collect();
         let text_w = titles.iter().map(|t| text_width(t)).max().unwrap_or(0);
         let width = (WS_PAD + WS_CLOSE_D + WS_TEXT_GAP + text_w + 2 * WS_PAD).clamp(WS_ROW_MIN_W, WS_ROW_MAX_W);
         let n = workspaces.len() as i32;
-        let room = view.size.h - crate::strip::STRIP_H - 2 * (WS_ROW_H + 3 * WS_ROW_GAP);
+        let room = area.size.h - 2 * (WS_ROW_H + 3 * WS_ROW_GAP);
         let per_column = ((room + WS_ROW_GAP) / (WS_ROW_H + WS_ROW_GAP)).max(1);
         let group = match self.ribbon.grid() {
             Some((_, columns)) if n <= per_column => columns,
@@ -432,7 +433,7 @@ impl Subline {
         let gaps = |i: usize| (i / group) as i32 * 2 * WS_ROW_GAP;
         let shown = n.min(per_column);
         let height = shown * WS_ROW_H + (shown - 1).max(0) * WS_ROW_GAP + gaps(workspaces.len().saturating_sub(1));
-        let top = view.loc.y + crate::strip::STRIP_H + (view.size.h - crate::strip::STRIP_H - height) / 2;
+        let top = area.loc.y + (area.size.h - height) / 2;
         let landing = match self.drag {
             Some(drag) if self.ribbon.grid().is_some() => {
                 let (dx, dy) = if drag.axis == Axis::Horizontal { (drag.landing, 0) } else { (0, drag.landing) };
@@ -544,12 +545,12 @@ impl Subline {
     /// The area the whole grid is fitted into: right of the workspace list, between the strip
     /// (and the top tiles' labels) and the dock; what is turned off leaves its room.
     fn whole_area(&self) -> Option<Rectangle<f64, Logical>> {
-        let view = self.view()?.to_f64();
-        let list = self.workspace_rows().iter().map(|r| r.row.loc.x + r.row.size.w).max().map_or(view.loc.x, f64::from);
+        let area = self.work_area()?.to_f64();
+        let list = self.workspace_rows().iter().map(|r| r.row.loc.x + r.row.size.w).max().map_or(area.loc.x, f64::from);
         let labels = if self.settings.flag("overview.labels") { LABEL_H } else { 0 };
         let margin = WS_MARGIN as f64;
-        let (left, top) = (list + margin, view.loc.y + (crate::strip::STRIP_H + labels) as f64 + margin);
-        let (right, bottom) = (view.loc.x + view.size.w - margin, view.loc.y + view.size.h - crate::dock::DOCK_H as f64 - margin);
+        let (left, top) = (list + margin, area.loc.y + labels as f64 + margin);
+        let (right, bottom) = (area.loc.x + area.size.w - margin, area.loc.y + area.size.h - crate::dock::DOCK_H as f64 - margin);
         Some(Rectangle::new((left, top).into(), (right - left, bottom - top).into()))
     }
 
@@ -563,8 +564,9 @@ impl Subline {
         // Each gap is fixed plus in proportion to the zoom.
         let gap = |axis| (self.spread_gap(axis, 0.0), self.spread_gap(axis, 1.0) - self.spread_gap(axis, 0.0));
         let ((gx, gx_zoom), (gy, gy_zoom)) = (gap(Axis::Horizontal), gap(Axis::Vertical));
-        let fit_x = (area.size.w - (c - 1.0) * gx) / (c * w + (c - 1.0) * gx_zoom);
-        let fit_y = (area.size.h - (r - 1.0) * gy) / (r * h - self.strip_reserve() as f64 + (r - 1.0) * gy_zoom);
+        let insets = self.insets();
+        let fit_x = (area.size.w - (c - 1.0) * gx) / (c * w - insets.horizontal() as f64 + (c - 1.0) * gx_zoom);
+        let fit_y = (area.size.h - (r - 1.0) * gy) / (r * h - insets.vertical() as f64 + (r - 1.0) * gy_zoom);
         let zoom = fit_x.min(fit_y).max(WHOLE_MIN_ZOOM);
         (zoom < self.overview_zoom() - 0.02).then_some(zoom)
     }
@@ -575,8 +577,9 @@ impl Subline {
             return (0.0, 0.0);
         };
         let (r, c) = (rows as f64, columns as f64);
-        let w = c * self.extent(Axis::Horizontal) * zoom + (c - 1.0) * self.spread_gap(Axis::Horizontal, zoom);
-        let h = (r * self.extent(Axis::Vertical) - self.strip_reserve() as f64) * zoom + (r - 1.0) * self.spread_gap(Axis::Vertical, zoom);
+        let insets = self.insets();
+        let w = (c * self.extent(Axis::Horizontal) - insets.horizontal() as f64) * zoom + (c - 1.0) * self.spread_gap(Axis::Horizontal, zoom);
+        let h = (r * self.extent(Axis::Vertical) - insets.vertical() as f64) * zoom + (r - 1.0) * self.spread_gap(Axis::Vertical, zoom);
         (((w - area.size.w) / 2.0).max(0.0), ((h - area.size.h) / 2.0).max(0.0))
     }
 
@@ -654,7 +657,7 @@ impl Subline {
         match (axis, self.ribbon.grid().is_some(), self.settings.flag("overview.labels")) {
             (Axis::Horizontal, false, _) => 0.0,
             (_, _, true) => self.mm(TARGET_MM),
-            (Axis::Horizontal, true, false) => self.strip_reserve() as f64 * zoom,
+            (Axis::Horizontal, true, false) => self.insets().vertical() as f64 * zoom,
             (Axis::Vertical, _, false) => 0.0,
         }
     }

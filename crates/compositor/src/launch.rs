@@ -19,7 +19,7 @@ use smithay::{
 use subline_ipc::View;
 
 use crate::theme::WHITE;
-use crate::{render::ShellElement, state::Subline, strip::STRIP_H};
+use crate::{render::ShellElement, state::Subline};
 
 /// Past this the card gives up.
 const LAUNCH_WAIT: Duration = Duration::from_secs(10);
@@ -73,11 +73,11 @@ impl Subline {
 
     pub fn launch(&mut self, command: &str, mut card: Option<Card>) {
         tracing::info!(command, "launch");
-        if let (Some(card), Some(view)) = (&mut card, self.view()) {
+        if let (Some(card), Some(area)) = (&mut card, self.work_area()) {
             // In a grid cell with windows, the half of the focused tile it will share.
             card.to = Some(match self.ribbon.incoming_tile() {
-                Some(t) => Rectangle::new((view.loc.x + t.x, view.loc.y + STRIP_H + t.y).into(), (t.w, t.h).into()),
-                None => Rectangle::new((view.loc.x, view.loc.y + STRIP_H).into(), (view.size.w, view.size.h - STRIP_H).into()),
+                Some(t) => Rectangle::new((area.loc.x + t.x, area.loc.y + t.y).into(), (t.w, t.h).into()),
+                None => area,
             });
         }
         match Command::new("sh").arg("-c").arg(command).spawn() {
@@ -140,13 +140,13 @@ impl Subline {
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
-        let Some(view) = self.view() else { return Vec::new() };
+        let Some(area) = self.work_area() else { return Vec::new() };
         let now = self.frame;
         let Some(launch) = &mut self.launch else { return Vec::new() };
         let Some(card) = &mut launch.card else { return Vec::new() };
         let grow = spring(launch.started, now);
         let alpha = (1.0 - launch.end.map_or(0.0, |end| spring(end, now))) as f32;
-        let target = card.to.unwrap_or(Rectangle::new((view.loc.x, view.loc.y + STRIP_H).into(), (view.size.w, view.size.h - STRIP_H).into()));
+        let target = card.to.unwrap_or(area);
         let lerp = |a: i32, b: i32| (a as f64 + (b - a) as f64 * grow).round() as i32;
         let rect = Rectangle::<i32, Logical>::new(
             (lerp(card.from.loc.x, target.loc.x), lerp(card.from.loc.y, target.loc.y)).into(),

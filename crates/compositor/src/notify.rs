@@ -25,7 +25,6 @@ use crate::{
     render::ShellElement,
     shell::PanelKind,
     state::Subline,
-    strip::STRIP_H,
     text::Block,
 };
 
@@ -676,7 +675,7 @@ impl Subline {
         let view = self.view()?;
         let width = self.note_w();
         let layout = self.card_layout(index, width, BANNER_LINES);
-        let home_y = view.loc.y + STRIP_H + LIST_PAD / 2;
+        let home_y = view.loc.y + self.insets().top + LIST_PAD / 2;
         let y = home_y - ((1.0 - reveal) * (home_y + layout.size.h) as f64).round() as i32;
         let x = view.loc.x + (view.size.w - width) / 2 + self.notes.list[index].x.value(self.frame).round() as i32;
         Some((index, Rectangle::new((x, y).into(), layout.size), layout))
@@ -866,7 +865,7 @@ impl Subline {
             TouchEvent::Motion { x, y, .. } => {
                 let Some(pos) = self.denormalized(x, y) else { return };
                 let threshold = self.mm(self.recognizer.config.move_threshold_mm);
-                let height = self.banner_layout().map_or(1.0, |(_, _, l)| (STRIP_H + LIST_PAD / 2 + l.size.h) as f64);
+                let height = self.banner_layout().map_or(1.0, |(_, _, l)| (self.insets().top + LIST_PAD / 2 + l.size.h) as f64);
                 let Some(touch) = &mut self.notes.touch else { return };
                 let d = pos - touch.start;
                 if touch.axis == Axis::Undecided && d.x.hypot(d.y) > threshold {

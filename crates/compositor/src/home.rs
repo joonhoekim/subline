@@ -17,7 +17,6 @@ use crate::{
     motion::{Motion, SETTLED_PX},
     render::ShellElement,
     state::Subline,
-    strip::STRIP_H,
 };
 
 const CELL: (i32, i32) = (108, 116);
@@ -155,7 +154,7 @@ impl Subline {
         let count = shown.len() as i32;
         let columns = ((view.size.w - 2 * PAD) / CELL.0).max(3);
         let left = view.loc.x + (view.size.w - columns * CELL.0) / 2;
-        let top = view.loc.y + STRIP_H + PAD + WIDGET_H;
+        let top = view.loc.y + self.insets().top + PAD + WIDGET_H;
         let bottom = self.home_bottom(view);
         let area = Rectangle::new((view.loc.x, top).into(), (view.size.w, bottom - top).into());
         let rows = (count + columns - 1) / columns;
@@ -193,7 +192,7 @@ impl Subline {
     fn search_box(&self) -> Option<Rectangle<i32, Logical>> {
         let view = self.view()?;
         let w = SEARCH.0.min(view.size.w - 2 * PAD);
-        Some(Rectangle::new((view.loc.x + (view.size.w - w) / 2, view.loc.y + STRIP_H + PAD + SEARCH_TOP).into(), (w, SEARCH.1).into()))
+        Some(Rectangle::new((view.loc.x + (view.size.w - w) / 2, view.loc.y + self.insets().top + PAD + SEARCH_TOP).into(), (w, SEARCH.1).into()))
     }
 
     pub fn home_search_tap(&mut self, pos: Point<f64, Logical>) -> bool {
@@ -386,6 +385,7 @@ impl Subline {
         let view = self.view()?;
         Some(BakeKey {
             view,
+            insets: self.insets(),
             scale: scale.to_bits(),
             clock: crate::time::clock(),
             date: crate::time::date(),
@@ -452,7 +452,7 @@ impl Subline {
 
         let mut texts: Vec<(String, f32, [u8; 4], Point<i32, Logical>)> = Vec::new();
         let center_x = view.loc.x + view.size.w / 2 + at.x;
-        let widget_top = view.loc.y + STRIP_H + PAD + at.y;
+        let widget_top = view.loc.y + self.insets().top + PAD + at.y;
         texts.push((crate::time::clock(), FONT_CLOCK, WHITE, (center_x, widget_top).into()));
         texts.push((crate::time::date(), FONT_DATE, DIM, (center_x, widget_top + 70).into()));
         let query = self.home_query();
@@ -524,6 +524,7 @@ impl Subline {
 #[derive(PartialEq)]
 pub struct BakeKey {
     view: Rectangle<i32, Logical>,
+    insets: crate::state::Insets,
     scale: u64,
     clock: String,
     date: String,

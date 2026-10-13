@@ -16,7 +16,6 @@ use crate::{
     render::ShellElement,
     ribbon::Mode,
     state::Subline,
-    strip::STRIP_H,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +58,7 @@ pub struct Empty {
 #[derive(PartialEq)]
 struct CoverKey {
     view: Size<i32, Logical>,
+    top: i32,
     scale: u64,
     clock: String,
     date: String,
@@ -223,6 +223,7 @@ impl Subline {
         };
         Some(CoverKey {
             view: view.size,
+            top: self.insets().top,
             scale: scale.to_bits(),
             clock: crate::time::clock(),
             date: crate::time::date(),
@@ -289,8 +290,8 @@ impl Subline {
         let (w, h) = (key.view.w, key.view.h);
         let center_x = w / 2;
         let mut texts: Vec<(String, f32, [u8; 4], i32)> = vec![
-            (key.clock.clone(), FONT_CLOCK, WHITE, STRIP_H + PAD),
-            (key.date.clone(), FONT_DATE, DIM, STRIP_H + PAD + 70),
+            (key.clock.clone(), FONT_CLOCK, WHITE, key.top + PAD),
+            (key.date.clone(), FONT_DATE, DIM, key.top + PAD + 70),
         ];
         let name_top = h * 2 / 5 - NAME_FONT as i32;
         let name = self.paint.fit(&key.name, NAME_FONT, w - 2 * PAD);

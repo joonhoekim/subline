@@ -9,7 +9,7 @@ use smithay::{
 };
 
 use crate::theme::{ACCENT, OSD_BG, TRACK, WHITE};
-use crate::{render::ShellElement, state::Subline, strip::STRIP_H, system::SystemCommand};
+use crate::{render::ShellElement, state::Subline, system::SystemCommand};
 
 const SHOWN: Duration = Duration::from_millis(1500);
 const FADE: f64 = 0.3;
@@ -73,7 +73,8 @@ impl Subline {
         }
         let alpha = (left / FADE).min(1.0) as f32;
         let (volume, muted) = (self.cc.system.volume.unwrap_or(0.0), self.cc.system.muted);
-        let rect = Rectangle::<i32, Logical>::new((view.loc.x + (view.size.w - W) / 2, view.loc.y + STRIP_H + 12).into(), (W, H).into());
+        let area = self.insets().shrink(view);
+        let rect = Rectangle::<i32, Logical>::new((area.loc.x + (area.size.w - W) / 2, area.loc.y + 12).into(), (W, H).into());
         let mut elements = Vec::new();
         let icon_name = match (muted, volume) {
             (true, _) => "audio-volume-muted-symbolic",

@@ -37,6 +37,7 @@ use smithay::{
 use subline_gesture::Recognizer;
 
 use crate::{
+    bsp::Rect,
     gesture::{ActionSwipe, Drag, ZoomSwipe},
     indicator::Indicator,
     shell::Shell,
@@ -45,6 +46,34 @@ use crate::{
     render::Camera,
     ribbon::Ribbon,
 };
+
+/// Logical px kept clear along each side of a display, by the strip today.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Insets {
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+    pub left: i32,
+}
+
+impl Insets {
+    pub fn shrink(self, r: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
+        Rectangle::new((r.loc.x + self.left, r.loc.y + self.top).into(), (r.size.w - self.left - self.right, r.size.h - self.top - self.bottom).into())
+    }
+
+    /// The area inside a `w` × `h` view, from the view's corner.
+    pub fn area(self, w: i32, h: i32) -> Rect {
+        Rect { x: self.left, y: self.top, w: w - self.left - self.right, h: h - self.top - self.bottom }
+    }
+
+    pub fn vertical(self) -> i32 {
+        self.top + self.bottom
+    }
+
+    pub fn horizontal(self) -> i32 {
+        self.left + self.right
+    }
+}
 
 pub struct Subline {
     pub start_time: Instant,
@@ -299,6 +328,16 @@ impl Subline {
         self.space.output_geometry(output)
     }
 
+    /// What the shell keeps of each side of the display at hand.
+    pub fn insets(&self) -> Insets {
+        Insets { top: self.strip_reserve(), ..Default::default() }
+    }
+
+    /// The display at hand's view less its insets: where windows go.
+    pub fn work_area(&self) -> Option<Rectangle<i32, Logical>> {
+        Some(self.insets().shrink(self.view()?))
+    }
+
     /// Logical pixels for `mm` on the panel; monitors are taken to be about as dense.
     pub fn mm(&self, mm: f64) -> f64 {
         self.main_view().map_or(0.0, |v| {
@@ -447,7 +486,8 @@ impl Subline {
     /// display with the keyboard (`here`) shows a window active.
     fn layout_here(&mut self, here: bool, rescale: bool) -> (Vec<Window>, Option<Window>, bool) {
         let Some(view) = self.view() else { return (Vec::new(), None, false) };
-        let top = self.strip_reserve();
+        let insets = self.insets();
+        let top = insets.top;
         let keyboard_touch = self.keyboard_index().is_some_and(|k| self.touch_screens().contains(&k));
         if self.on_touch_display() && (here || !keyboard_touch) {
             let size = self.current_output().map(|o| o.physical_properties().size).filter(|s| s.w > 0 && s.h > 0 && !self.on_main());
@@ -458,7 +498,7 @@ impl Subline {
             let top_edge = self.recognizer.config.edge_mm.max(top as f64 * screen.1 / view.size.h as f64 + 1.0);
             self.recognizer.set_screen(screen, top_edge);
         }
-        let placements: Vec<_> = self.ribbon.arrange(view.size.w, view.size.h, top).into_iter().map(|(w, p)| (w.clone(), p)).collect();
+        let placements: Vec<_> = self.ribbon.arrange(view.size.w, view.size.h, insets.area(view.size.w, view.size.h)).into_iter().map(|(w, p)| (w.clone(), p)).collect();
         let active = self.ribbon.active_window().cloned();
         let ws = self.ribbon.active_workspace();
 
@@ -500,12 +540,12 @@ impl Subline {
         self.grid_cells = match self.ribbon.grid() {
             Some((rows, columns)) => {
                 let (ar, ac) = self.ribbon.cell_of(ws);
-                let size = (view.size.w, view.size.h - top);
+                let area = insets.area(view.size.w, view.size.h);
                 (0..rows * columns)
                     .map(|i| {
                         let (r, c) = self.ribbon.cell_of(i);
-                        let loc = ((c as i32 - ac as i32) * view.size.w, (r as i32 - ar as i32) * view.size.h + top);
-                        Rectangle::new(view.loc + offset + Point::from(loc), size.into())
+                        let loc = ((c as i32 - ac as i32) * view.size.w + area.x, (r as i32 - ar as i32) * view.size.h + area.y);
+                        Rectangle::new(view.loc + offset + Point::from(loc), (area.w, area.h).into())
                     })
                     .collect()
             }
