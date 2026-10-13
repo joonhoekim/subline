@@ -9,7 +9,7 @@ use smithay::{
 };
 
 use crate::theme::{ACCENT, OSD_BG, TRACK, WHITE};
-use crate::{render::ShellElement, state::Subline, system::SystemCommand};
+use crate::{render::ShellElement, state::Subline, providers::SystemCommand};
 
 const SHOWN: Duration = Duration::from_millis(1500);
 const FADE: f64 = 0.3;
@@ -30,15 +30,15 @@ pub struct Osd {
 
 impl Subline {
     pub fn volume_key(&mut self, evdev: u32) {
-        let system = &mut self.cc.system;
+        let audio = &mut self.providers.audio;
         match evdev {
             113 => {
-                system.muted = !system.muted;
+                audio.muted = !audio.muted;
                 self.cc_command(SystemCommand::ToggleMute);
             }
             code => {
                 let step = if code == 115 { STEP } else { -STEP };
-                system.volume = system.volume.map(|v| (v + step).clamp(0.0, 1.0));
+                audio.volume = audio.volume.map(|v| (v + step).clamp(0.0, 1.0));
                 self.cc_command(SystemCommand::VolumeStep(step));
                 let at = Instant::now();
                 self.osd.pressed = Some(at);
@@ -72,7 +72,7 @@ impl Subline {
             return Vec::new();
         }
         let alpha = (left / FADE).min(1.0) as f32;
-        let (volume, muted) = (self.cc.system.volume.unwrap_or(0.0), self.cc.system.muted);
+        let (volume, muted) = (self.providers.audio.volume.unwrap_or(0.0), self.providers.audio.muted);
         let area = self.insets().shrink(view);
         let rect = Rectangle::<i32, Logical>::new((area.loc.x + (area.size.w - W) / 2, area.loc.y + 12).into(), (W, H).into());
         let mut elements = Vec::new();

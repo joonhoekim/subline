@@ -91,7 +91,7 @@ impl Subline {
                 hits.push((row, Hit::Slider(i)));
                 y += SLIDER_H;
             }
-            if self.cc.system.media.is_some() {
+            if self.providers.media.active().is_some() {
                 y += GAP;
                 let card = Rectangle::new((x, y).into(), (inner, MEDIA_H).into());
                 let mut bx = x + inner - GAP - MEDIA_BUTTON;
@@ -128,7 +128,7 @@ impl Subline {
         let hold = self.shell.panel.cc.hold.map(|(hit, at)| (hit, (self.frame.saturating_duration_since(at).as_secs_f64() / LONG_PRESS.as_secs_f64()).min(1.0)));
         texts.push((self.cc_battery_text(), FONT, layout.header, WHITE, true));
         let toggles = self.cc_toggles();
-        let media = self.cc.system.media.clone();
+        let media = self.providers.media.active().cloned();
         let center = |r: &Rectangle<i32, Logical>, side: i32| Rectangle::new((r.loc.x + (r.size.w - side) / 2, r.loc.y + (r.size.h - side) / 2).into(), (side, side).into());
         for (rect, hit) in &layout.hits {
             match *hit {
@@ -168,7 +168,7 @@ impl Subline {
                     let icon = match method {
                         "Previous" => "media-skip-backward-symbolic",
                         "Next" => "media-skip-forward-symbolic",
-                        _ if media.as_ref().is_some_and(|m| m.playing) => "media-playback-pause-symbolic",
+                        _ if media.as_ref().is_some_and(|m| m.playing()) => "media-playback-pause-symbolic",
                         _ => "media-playback-start-symbolic",
                     };
                     icons.push((icon, center(rect, BUTTON_ICON)));
@@ -199,11 +199,11 @@ impl Subline {
             }
         }
         let held = self.shell.panel.cc.slider;
-        let values = [self.strip_brightness().unwrap_or(0.5), self.cc.system.volume.unwrap_or(0.0)];
+        let values = [self.providers.brightness().unwrap_or(0.5), self.providers.audio.volume.unwrap_or(0.0)];
         for (i, ((at, track), name)) in layout.sliders.iter().zip(SLIDERS).enumerate() {
             let value = held.filter(|h| h.0 == i).map_or(values[i], |h| h.1);
-            let available = i == 0 || self.cc.system.volume.is_some();
-            let name = if i == 1 && self.cc.system.muted { "음소거" } else { name };
+            let available = i == 0 || self.providers.audio.volume.is_some();
+            let name = if i == 1 && self.providers.audio.muted { "음소거" } else { name };
             texts.push((name.to_owned(), FONT, *at, MUTED, true));
             let fill_w = ((track.size.w as f64 * value).round() as i32).max(track.size.h);
             if available {

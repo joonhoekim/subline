@@ -128,7 +128,8 @@ pub struct Subline {
     pub accent: crate::accent::Accent,
     pub dock: crate::dock::Dock,
     pub strip: crate::strip::Strip,
-    pub status: crate::strip::Status,
+    /// What the shell shows of the system.
+    pub providers: crate::providers::Providers,
     pub paint: crate::text::Paint,
     pub home: crate::home::Home,
     pub empty: crate::empty::Empty,
@@ -252,7 +253,7 @@ impl Subline {
             accent: Default::default(),
             dock: Default::default(),
             strip: Default::default(),
-            status: Default::default(),
+            providers: Default::default(),
             paint: Default::default(),
             home: Default::default(),
             empty: Default::default(),

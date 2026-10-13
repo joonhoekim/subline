@@ -1,0 +1,100 @@
+//! The sysfs and /proc side, on a thread of its own: battery, backlight, the system monitor, and
+//! the network where there is no control thread.
+
+use std::{sync::mpsc, time::Instant};
+
+use smithay::reexports::calloop::channel;
+use subline_sysinfo::{self as sysinfo, Availability, Root, Sampler};
+
+use super::{Domain, Network, Periods, Schedule, Update};
+
+/// One look at the whole machine for the monitor.
+#[derive(Debug, Clone, Default, PartialEq)]
+#[allow(dead_code)]
+pub struct MonitorSample {
+    pub at: Option<Instant>,
+    pub cpu: Option<sysinfo::Cpu>,
+    pub memory: Option<sysinfo::Memory>,
+    pub disks: Option<sysinfo::Disks>,
+    pub network: Option<sysinfo::Network>,
+    pub sensors: Option<sysinfo::Sensors>,
+    pub gpu: Option<sysinfo::Gpu>,
+}
+
+/// The monitor's previous sample, for rates, and whether there is a GPU to ask.
+#[derive(Default)]
+struct Monitor {
+    prev: Option<MonitorSample>,
+    gpu: Option<Availability>,
+}
+
+impl Monitor {
+    fn sample(&mut self, root: &Root) -> MonitorSample {
+        let at = Instant::now();
+        let prev = self.prev.take().unwrap_or_default();
+        let gpu = *self.gpu.get_or_insert_with(|| sysinfo::Gpu::probe(root));
+        let sample = MonitorSample {
+            at: Some(at),
+            cpu: sysinfo::Cpu::sample(root, prev.cpu.as_ref(), at),
+            memory: sysinfo::Memory::sample(root, None, at),
+            disks: sysinfo::Disks::sample(root, prev.disks.as_ref(), at),
+            network: sysinfo::Network::sample(root, prev.network.as_ref(), at),
+            sensors: sysinfo::Sensors::sample(root, None, at),
+            gpu: (gpu == Availability::Available).then(|| sysinfo::Gpu::sample(root, None, at)).flatten(),
+        };
+        self.prev = Some(sample.clone());
+        sample
+    }
+}
+
+/// Wi-Fi from sysfs: a wireless interface that is up.
+pub fn wifi_up(root: &Root) -> bool {
+    sysinfo::Network::sample(root, None, Instant::now()).is_some_and(|n| n.wifi_up())
+}
+
+/// The plain reads; the monitor keeps state and is read on the thread.
+pub fn read(root: &Root, domain: Domain) -> Option<Update> {
+    let now = Instant::now();
+    Some(match domain {
+        Domain::Battery => Update::Battery(sysinfo::Battery::sample(root, None, now)),
+        Domain::Backlight => Update::Backlight(sysinfo::Backlight::sample(root, None, now).map(|b| b.fraction())),
+        Domain::Network => Update::Network(Network { wifi_up: wifi_up(root), ..Network::default() }),
+        _ => return None,
+    })
+}
+
+pub fn start(root: Root, out: channel::Sender<Update>) -> mpsc::Sender<Periods> {
+    let (tx, rx) = mpsc::channel::<Periods>();
+    std::thread::Builder::new()
+        .name("sampler".into())
+        .spawn(move || {
+            let mut schedule = Schedule::default();
+            let mut monitor = Monitor::default();
+            loop {
+                match rx.recv_timeout(schedule.wait(Instant::now())) {
+                    Ok(periods) => {
+                        schedule.set(periods, Instant::now());
+                        if schedule.period(Domain::Monitor).is_none() {
+                            monitor = Monitor::default();
+                        }
+                    }
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                }
+                for domain in schedule.take_due(Instant::now()) {
+                    let update = match domain {
+                        Domain::Monitor => Update::Monitor(Box::new(monitor.sample(&root))),
+                        _ => match read(&root, domain) {
+                            Some(update) => update,
+                            None => continue,
+                        },
+                    };
+                    if out.send(update).is_err() {
+                        return;
+                    }
+                }
+            }
+        })
+        .expect("sampler thread");
+    tx
+}

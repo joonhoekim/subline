@@ -1,0 +1,505 @@
+//! What the shell shows of the system: one typed snapshot per domain, one source per fact, read
+//! only as often as whoever shows it needs while it is shown.
+//!
+//! Three threads feed the snapshots: `control` (D-Bus services and `wpctl`, and every command),
+//! `sampler` (sysfs and /proc through subline-sysinfo) and `media` (MPRIS signals). The first two
+//! wake on a [`Schedule`] made from the [`Interest`] of the consumers being shown.
+
+pub mod control;
+pub mod media;
+mod sampler;
+
+use std::{
+    collections::VecDeque,
+    sync::mpsc,
+    time::{Duration, Instant},
+};
+
+use smithay::reexports::calloop::{LoopHandle, channel};
+use subline_sysinfo as sysinfo;
+
+pub use control::SystemCommand;
+pub use media::{Media, MediaCommand};
+pub use sampler::MonitorSample;
+
+use crate::state::Subline;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Consumer {
+    Strip,
+    ControlCenter,
+    /// The system monitor view (to come with the tab panel).
+    #[allow(dead_code)]
+    Monitor,
+    BatteryWarning,
+}
+
+impl Consumer {
+    const ALL: [Consumer; 4] = [Consumer::Strip, Consumer::ControlCenter, Consumer::Monitor, Consumer::BatteryWarning];
+
+    /// What it shows, and how fresh it needs that while shown.
+    fn wants(self) -> (&'static [Domain], Duration) {
+        use Domain::*;
+        match self {
+            Consumer::Strip => (&[Battery, Backlight, Network], Duration::from_secs(5)),
+            Consumer::ControlCenter => (&[Battery, Backlight, Network, Bluetooth, Audio, Power, Media], Duration::from_secs(2)),
+            Consumer::Monitor => (&[Monitor], Duration::from_secs(1)),
+            Consumer::BatteryWarning => (&[Battery], Duration::from_secs(10)),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Domain {
+    /// Percent and charging, from sysfs.
+    Battery,
+    Backlight,
+    /// Wi-Fi radio, connection and whether Wi-Fi is up, from NetworkManager (sysfs without it).
+    Network,
+    Bluetooth,
+    Audio,
+    /// Power profile, and UPower's time to empty or full.
+    Power,
+    /// MPRIS; it comes by signals, so its period only says someone shows it.
+    Media,
+    Monitor,
+}
+
+const DOMAINS: usize = 8;
+const ALL_DOMAINS: [Domain; DOMAINS] =
+    [Domain::Battery, Domain::Backlight, Domain::Network, Domain::Bluetooth, Domain::Audio, Domain::Power, Domain::Media, Domain::Monitor];
+
+/// How often each domain is to be read; None while nobody shows it.
+pub type Periods = [Option<Duration>; DOMAINS];
+
+/// How many of each consumer are being shown (a panel open on two displays counts two).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Interest {
+    counts: [usize; Consumer::ALL.len()],
+}
+
+impl Interest {
+    /// Whether that changed anything.
+    pub fn set(&mut self, consumer: Consumer, count: usize) -> bool {
+        let i = Consumer::ALL.iter().position(|c| *c == consumer).unwrap_or(0);
+        std::mem::replace(&mut self.counts[i], count) != count
+    }
+
+    pub fn period(&self, domain: Domain) -> Option<Duration> {
+        Consumer::ALL.iter().zip(self.counts).filter(|(_, n)| *n > 0).filter_map(|(c, _)| {
+            let (domains, period) = c.wants();
+            domains.contains(&domain).then_some(period)
+        }).min()
+    }
+
+    pub fn watched(&self, domain: Domain) -> bool {
+        self.period(domain).is_some()
+    }
+
+    /// Only the domains in `of`; the rest are left unread.
+    pub fn periods(&self, of: &[Domain]) -> Periods {
+        ALL_DOMAINS.map(|d| self.period(d).filter(|_| of.contains(&d)))
+    }
+}
+
+/// When each domain is next due, on a worker thread.
+#[derive(Debug, Clone, Default)]
+pub struct Schedule {
+    periods: Periods,
+    due: [Option<Instant>; DOMAINS],
+}
+
+impl Schedule {
+    /// A domain that starts being watched, or more often, is read at once.
+    pub fn set(&mut self, periods: Periods, now: Instant) {
+        for (i, (old, new)) in self.periods.iter().zip(periods).enumerate() {
+            self.due[i] = match (*old, new) {
+                (_, None) => None,
+                (None, Some(_)) => Some(now),
+                (Some(old), Some(new)) if new < old => Some(now),
+                (Some(_), Some(new)) => self.due[i].map(|d| d.min(now + new)),
+            };
+        }
+        self.periods = periods;
+    }
+
+    pub fn period(&self, domain: Domain) -> Option<Duration> {
+        self.periods[domain as usize]
+    }
+
+    pub fn next(&self) -> Option<Instant> {
+        self.due.iter().flatten().min().copied()
+    }
+
+    /// How long a worker may sleep; long when nothing is watched.
+    pub fn wait(&self, now: Instant) -> Duration {
+        self.next().map_or(Duration::from_secs(3600), |t| t.saturating_duration_since(now))
+    }
+
+    /// The domains due by `now`, each then put off by its period.
+    pub fn take_due(&mut self, now: Instant) -> Vec<Domain> {
+        let mut out = Vec::new();
+        for (i, domain) in ALL_DOMAINS.into_iter().enumerate() {
+            if let (Some(due), Some(period)) = (self.due[i], self.periods[i])
+                && due <= now
+            {
+                self.due[i] = Some(now + period);
+                out.push(domain);
+            }
+        }
+        out
+    }
+}
+
+/// The last samples, for graphs.
+#[derive(Debug, Clone)]
+pub struct History<T> {
+    cap: usize,
+    items: VecDeque<T>,
+}
+
+impl<T> History<T> {
+    pub fn new(cap: usize) -> Self {
+        Self { cap, items: VecDeque::with_capacity(cap) }
+    }
+
+    pub fn push(&mut self, item: T) {
+        if self.items.len() == self.cap {
+            self.items.pop_front();
+        }
+        self.items.push_back(item);
+    }
+
+    pub fn clear(&mut self) {
+        self.items.clear();
+    }
+
+    #[allow(dead_code)]
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &T> {
+        self.items.iter()
+    }
+
+    #[allow(dead_code)]
+    pub fn latest(&self) -> Option<&T> {
+        self.items.back()
+    }
+}
+
+/// Samples kept for the monitor's graphs: two minutes at 1 Hz.
+const HISTORY: usize = 120;
+
+/// After the shell sets the brightness, readings are not believed for a while: the backlight is
+/// still getting there.
+const BRIGHTNESS_HOLD: Duration = Duration::from_secs(5);
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Network {
+    /// The Wi-Fi radio; None without NetworkManager.
+    pub wifi: Option<bool>,
+    /// The primary connection's name.
+    pub connection: Option<String>,
+    /// A Wi-Fi connection is up.
+    pub wifi_up: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Audio {
+    pub volume: Option<f64>,
+    pub muted: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Power {
+    pub saver: Option<bool>,
+    /// None without UPower or its battery.
+    pub upower: Option<Times>,
+}
+
+/// UPower's estimates [s]; 0 where it has none.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Times {
+    pub to_empty: i64,
+    pub to_full: i64,
+}
+
+#[derive(Debug, Clone)]
+pub enum Update {
+    Battery(Option<sysinfo::Battery>),
+    Backlight(Option<f64>),
+    Network(Network),
+    Bluetooth(Option<bool>),
+    Audio(Audio),
+    Power(Power),
+    Media(Media),
+    Monitor(Box<MonitorSample>),
+}
+
+impl Update {
+    fn domain(&self) -> Domain {
+        match self {
+            Update::Battery(_) => Domain::Battery,
+            Update::Backlight(_) => Domain::Backlight,
+            Update::Network(_) => Domain::Network,
+            Update::Bluetooth(_) => Domain::Bluetooth,
+            Update::Audio(_) => Domain::Audio,
+            Update::Power(_) => Domain::Power,
+            Update::Media(_) => Domain::Media,
+            Update::Monitor(_) => Domain::Monitor,
+        }
+    }
+}
+
+/// The domains each thread reads. Without the control thread (headless, the greeter) the sampler
+/// reads the network from sysfs.
+const CONTROL: [Domain; 4] = [Domain::Network, Domain::Bluetooth, Domain::Audio, Domain::Power];
+const SAMPLER: [Domain; 3] = [Domain::Battery, Domain::Backlight, Domain::Monitor];
+const SAMPLER_ALONE: [Domain; 4] = [Domain::Battery, Domain::Backlight, Domain::Monitor, Domain::Network];
+
+pub struct Providers {
+    pub battery: Option<sysinfo::Battery>,
+    backlight: Option<f64>,
+    backlight_set: Option<Instant>,
+    pub network: Network,
+    pub bluetooth: Option<bool>,
+    pub audio: Audio,
+    pub power: Power,
+    pub media: Media,
+    #[allow(dead_code)]
+    pub monitor: History<MonitorSample>,
+    interest: Interest,
+    control: Option<mpsc::Sender<control::Message>>,
+    sampler: Option<mpsc::Sender<Periods>>,
+}
+
+impl Default for Providers {
+    fn default() -> Self {
+        Self {
+            battery: None,
+            backlight: None,
+            backlight_set: None,
+            network: Network::default(),
+            bluetooth: None,
+            audio: Audio::default(),
+            power: Power::default(),
+            media: Media::default(),
+            monitor: History::new(HISTORY),
+            interest: Interest::default(),
+            control: None,
+            sampler: None,
+        }
+    }
+}
+
+impl Providers {
+    /// Whether there is a control thread to take it.
+    pub fn send(&self, command: SystemCommand) -> bool {
+        self.control.as_ref().is_some_and(|tx| tx.send(control::Message::Command(command)).is_ok())
+    }
+
+    /// To the active player.
+    pub fn media_command(&self, command: MediaCommand) {
+        if let Some(player) = self.media.active() {
+            self.send(SystemCommand::Media { player: player.player.clone(), track: player.track.clone(), command });
+        }
+    }
+
+    /// 0..1 of the backlight's range.
+    pub fn brightness(&self) -> Option<f64> {
+        self.backlight
+    }
+
+    /// Shown at once; the backlight follows on the control thread.
+    pub fn set_brightness(&mut self, value: f64) {
+        self.backlight = Some(value);
+        self.backlight_set = Some(Instant::now());
+        self.send(SystemCommand::Brightness(value));
+    }
+
+    fn retime(&self) {
+        if let Some(tx) = &self.control {
+            let _ = tx.send(control::Message::Periods(self.interest.periods(&CONTROL)));
+        }
+        if let Some(tx) = &self.sampler {
+            let _ = tx.send(self.interest.periods(if self.control.is_some() { &SAMPLER } else { &SAMPLER_ALONE }));
+        }
+    }
+
+    /// Whether it differs from what was there.
+    fn apply(&mut self, update: Update) -> bool {
+        fn put<T: PartialEq>(slot: &mut T, value: T) -> bool {
+            let changed = *slot != value;
+            *slot = value;
+            changed
+        }
+        match update {
+            Update::Battery(b) => put(&mut self.battery, b),
+            Update::Backlight(b) => {
+                if self.backlight_set.is_some_and(|t| t.elapsed() < BRIGHTNESS_HOLD) {
+                    return false;
+                }
+                self.backlight_set = None;
+                put(&mut self.backlight, b)
+            }
+            Update::Network(n) => put(&mut self.network, n),
+            Update::Bluetooth(b) => put(&mut self.bluetooth, b),
+            Update::Audio(a) => put(&mut self.audio, a),
+            Update::Power(p) => put(&mut self.power, p),
+            Update::Media(m) => put(&mut self.media, m),
+            Update::Monitor(sample) => {
+                if self.interest.watched(Domain::Monitor) {
+                    self.monitor.push(*sample);
+                }
+                true
+            }
+        }
+    }
+
+    fn watch(&mut self, consumer: Consumer, count: usize) {
+        if !self.interest.set(consumer, count) {
+            return;
+        }
+        // TODO(미결): whether the monitor keeps sampling slowly while hidden, so its graphs are not
+        // empty when it opens. For now it stops and forgets.
+        if !self.interest.watched(Domain::Monitor) {
+            self.monitor.clear();
+        }
+        self.retime();
+    }
+}
+
+impl Subline {
+    /// The sysfs side, which the strip needs from the first frame.
+    pub fn providers_start(&mut self, handle: &LoopHandle<'static, Subline>) {
+        let tx = updates(handle);
+        let root = sysinfo::Root::default();
+        for update in [Domain::Battery, Domain::Backlight, Domain::Network].into_iter().filter_map(|d| sampler::read(&root, d)) {
+            self.providers.apply(update);
+        }
+        self.providers.sampler = Some(sampler::start(root, tx));
+        self.providers.watch(Consumer::Strip, 1);
+        self.providers.retime();
+    }
+
+    /// The D-Bus side: services, commands and media.
+    pub fn providers_control_start(&mut self) {
+        let tx = updates(&self.loop_handle);
+        self.providers.control = Some(control::start(tx.clone()));
+        media::start(tx);
+        self.providers.retime();
+    }
+
+    /// How many of `consumer` are shown now; called whenever that may have changed.
+    pub fn providers_watch(&mut self, consumer: Consumer, count: usize) {
+        self.providers.watch(consumer, count);
+    }
+
+    fn providers_update(&mut self, update: Update) {
+        let domain = update.domain();
+        if self.providers.apply(update) && self.providers.interest.watched(domain) {
+            self.request_redraw();
+        }
+    }
+}
+
+fn updates(handle: &LoopHandle<'static, Subline>) -> channel::Sender<Update> {
+    let (tx, rx) = channel::channel();
+    let _ = handle.insert_source(rx, |event, _, state| {
+        if let channel::Event::Msg(update) = event {
+            state.providers_update(update);
+        }
+    });
+    tx
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const S: fn(u64) -> Option<Duration> = |s| Some(Duration::from_secs(s));
+
+    #[test]
+    fn the_most_eager_consumer_sets_the_period() {
+        let mut interest = Interest::default();
+        assert_eq!(interest.period(Domain::Battery), None);
+        assert!(interest.set(Consumer::Strip, 1));
+        assert!(!interest.set(Consumer::Strip, 1), "the same again changes nothing");
+        assert_eq!(interest.period(Domain::Battery), S(5));
+        assert_eq!(interest.period(Domain::Bluetooth), None, "the strip does not show it");
+        interest.set(Consumer::ControlCenter, 2);
+        assert_eq!(interest.period(Domain::Battery), S(2));
+        assert_eq!(interest.period(Domain::Bluetooth), S(2));
+        interest.set(Consumer::ControlCenter, 0);
+        assert_eq!(interest.period(Domain::Battery), S(5));
+        assert_eq!(interest.period(Domain::Monitor), None, "the monitor is off unless watched");
+        interest.set(Consumer::Monitor, 1);
+        assert_eq!(interest.period(Domain::Monitor), S(1));
+        let periods = interest.periods(&CONTROL);
+        assert_eq!(periods[Domain::Network as usize], S(5));
+        assert_eq!(periods[Domain::Battery as usize], None, "another thread's");
+    }
+
+    #[test]
+    fn schedule_reads_at_once_when_wanted_sooner() {
+        let now = Instant::now();
+        let mut interest = Interest::default();
+        interest.set(Consumer::Strip, 1);
+        let mut schedule = Schedule::default();
+        assert_eq!(schedule.wait(now), Duration::from_secs(3600));
+        schedule.set(interest.periods(&SAMPLER), now);
+        assert_eq!(schedule.take_due(now), [Domain::Battery, Domain::Backlight]);
+        assert!(schedule.take_due(now + Duration::from_secs(4)).is_empty());
+        assert_eq!(schedule.wait(now + Duration::from_secs(4)), Duration::from_secs(1));
+        assert_eq!(schedule.take_due(now + Duration::from_secs(5)), [Domain::Battery, Domain::Backlight]);
+
+        let later = now + Duration::from_secs(6);
+        interest.set(Consumer::ControlCenter, 1);
+        schedule.set(interest.periods(&SAMPLER), later);
+        assert_eq!(schedule.take_due(later), [Domain::Battery, Domain::Backlight], "the panel opened");
+        interest.set(Consumer::ControlCenter, 0);
+        schedule.set(interest.periods(&SAMPLER), later);
+        assert_eq!(schedule.take_due(later + Duration::from_secs(2)).len(), 2, "what was due still is");
+        assert!(schedule.take_due(later + Duration::from_secs(6)).is_empty(), "then the strip's pace");
+        assert_eq!(schedule.take_due(later + Duration::from_secs(7)).len(), 2);
+
+        interest.set(Consumer::Strip, 0);
+        schedule.set(interest.periods(&SAMPLER), later);
+        assert_eq!(schedule.next(), None);
+    }
+
+    #[test]
+    fn history_keeps_the_last() {
+        let mut h = History::new(3);
+        for i in 0..5 {
+            h.push(i);
+        }
+        assert_eq!(h.iter().copied().collect::<Vec<_>>(), [2, 3, 4]);
+        assert_eq!(h.latest(), Some(&4));
+        h.clear();
+        assert_eq!(h.latest(), None);
+    }
+
+    #[test]
+    fn monitor_samples_only_while_watched() {
+        let mut p = Providers::default();
+        p.apply(Update::Monitor(Box::default()));
+        assert_eq!(p.monitor.iter().count(), 0);
+        p.watch(Consumer::Monitor, 1);
+        p.apply(Update::Monitor(Box::default()));
+        p.apply(Update::Monitor(Box::default()));
+        assert_eq!(p.monitor.iter().count(), 2);
+        p.watch(Consumer::Monitor, 0);
+        assert_eq!(p.monitor.iter().count(), 0, "forgotten when nobody watches");
+    }
+
+    #[test]
+    fn a_set_brightness_holds_against_readings() {
+        let mut p = Providers::default();
+        p.apply(Update::Backlight(Some(0.3)));
+        p.set_brightness(0.8);
+        assert!(!p.apply(Update::Backlight(Some(0.3))));
+        assert_eq!(p.brightness(), Some(0.8));
+        p.backlight_set = Some(Instant::now() - BRIGHTNESS_HOLD);
+        assert!(p.apply(Update::Backlight(Some(0.3))));
+        assert_eq!(p.brightness(), Some(0.3));
+    }
+}

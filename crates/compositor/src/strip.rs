@@ -1,14 +1,7 @@
-use std::{
-    fs,
-    time::{Duration, Instant},
-};
+use std::time::Instant;
 
 use smithay::{
     desktop::Window,
-    reexports::calloop::{
-        LoopHandle,
-        timer::{TimeoutAction, Timer},
-    },
     backend::renderer::{
         ImportAll, ImportMem, Renderer,
         element::{
@@ -34,12 +27,6 @@ pub const STRIP_H: i32 = 32;
 const PAD: i32 = 16;
 const STRIP_BG: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 // Premultiplied alpha.
-/// 0..1.
-fn brightness() -> Option<f64> {
-    let dir = fs::read_dir("/sys/class/backlight").ok()?.filter_map(Result::ok).next()?.path();
-    let read = |name: &str| fs::read_to_string(dir.join(name)).ok()?.trim().parse::<f64>().ok();
-    Some(read("brightness")? / read("max_brightness")?.max(1.0))
-}
 const ICON: i32 = 20;
 const ICON_GAP: i32 = 8;
 const SHOWN_BG: [f32; 4] = [0.20, 0.21, 0.24, 1.0];
@@ -100,42 +87,6 @@ pub struct StripIcon {
 #[derive(Default)]
 pub struct Strip {
     solids: Vec<SolidColorBuffer>,
-}
-
-const STATUS_EVERY: Duration = Duration::from_secs(5);
-
-/// What the strip and control center show of the system, read on a timer, not while drawing.
-#[derive(Default)]
-pub struct Status {
-    battery: Option<u8>,
-    wifi: bool,
-    brightness: Option<f64>,
-    /// Set from the shell: the backlight is still getting there.
-    brightness_set: Option<Instant>,
-}
-
-impl Status {
-    fn read(&mut self) {
-        self.battery = fs::read_dir("/sys/class/power_supply").ok().and_then(|dir| {
-            dir.filter_map(Result::ok)
-                .filter(|e| fs::read_to_string(e.path().join("type")).is_ok_and(|t| t.trim() == "Battery"))
-                .find_map(|e| fs::read_to_string(e.path().join("capacity")).ok()?.trim().parse().ok())
-        });
-        self.wifi = fs::read_dir("/sys/class/net").ok().is_some_and(|dir| {
-            dir.filter_map(Result::ok).any(|e| {
-                e.file_name().to_string_lossy().starts_with("wl")
-                    && fs::read_to_string(e.path().join("operstate")).is_ok_and(|s| s.trim() == "up")
-            })
-        });
-        if self.brightness_set.is_none_or(|t| t.elapsed() >= STATUS_EVERY) {
-            self.brightness_set = None;
-            self.brightness = brightness();
-        }
-    }
-
-    fn shown(&self) -> (Option<u8>, bool, Option<f64>) {
-        (self.battery, self.wifi, self.brightness)
-    }
 }
 
 impl Subline {
@@ -230,24 +181,12 @@ impl Subline {
         Some(StripLayout { home, workspaces, cells, icons, more, count, grid: badge, status, bounds })
     }
 
-    pub fn status_watch(&mut self, handle: &LoopHandle<'static, Subline>) {
-        self.status.read();
-        let _ = handle.insert_source(Timer::from_duration(STATUS_EVERY), |_, _, state| {
-            let was = state.status.shown();
-            state.status.read();
-            if state.status.shown() != was {
-                state.request_redraw();
-            }
-            TimeoutAction::ToDuration(STATUS_EVERY)
-        });
-    }
-
     fn status_text(&self) -> String {
-        let status = &self.status;
+        let system = &self.providers;
         format!(
             "{}{}   {}",
-            if status.wifi { "Wi-Fi   " } else { "" },
-            status.battery.map(|b| format!("{b}%")).unwrap_or_default(),
+            if system.network.wifi_up { "Wi-Fi   " } else { "" },
+            system.battery.map(|b| format!("{:.0}%", b.percent)).unwrap_or_default(),
             crate::time::clock()
         )
     }
@@ -449,19 +388,5 @@ impl Subline {
             )));
         }
         elements
-    }
-
-    pub fn strip_battery(&self) -> Option<u8> {
-        self.status.battery
-    }
-
-    pub fn strip_brightness(&self) -> Option<f64> {
-        self.status.brightness
-    }
-
-    /// Shown at once; the backlight follows on the system thread.
-    pub fn strip_set_brightness(&mut self, value: f64) {
-        self.status.brightness = Some(value);
-        self.status.brightness_set = Some(Instant::now());
     }
 }

@@ -14,7 +14,9 @@ use smithay::{
     wayland::idle_inhibit::IdleInhibitHandler,
 };
 
-use crate::state::Subline;
+use subline_sysinfo::Charge;
+
+use crate::{providers::Consumer, state::Subline};
 
 const IDLE_CHECK: Duration = Duration::from_secs(10);
 
@@ -34,16 +36,9 @@ impl Default for Power {
     }
 }
 
-fn battery() -> Option<(u8, bool)> {
-    let dir = std::fs::read_dir("/sys/class/power_supply").ok()?.filter_map(Result::ok).find(|e| {
-        std::fs::read_to_string(e.path().join("type")).is_ok_and(|t| t.trim() == "Battery")
-    })?;
-    let read = |name: &str| std::fs::read_to_string(dir.path().join(name)).ok().map(|s| s.trim().to_owned());
-    Some((read("capacity")?.parse().ok()?, read("status")? == "Discharging"))
-}
-
 impl Subline {
     pub fn power_start(&mut self) {
+        self.providers_watch(Consumer::BatteryWarning, 1);
         let _ = self.loop_handle.insert_source(Timer::from_duration(IDLE_CHECK), |_, _, state| {
             state.power_idle_check();
             TimeoutAction::ToDuration(IDLE_CHECK)
@@ -51,8 +46,9 @@ impl Subline {
     }
 
     fn power_battery_check(&mut self) {
-        let Some((level, discharging)) = battery() else { return };
-        if !discharging {
+        let Some(battery) = self.providers.battery else { return };
+        let level = battery.percent.round() as u8;
+        if battery.charge != Charge::Discharging {
             self.power.warned = None;
             return;
         }

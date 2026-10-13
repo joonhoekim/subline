@@ -7,7 +7,11 @@ use smithay::{
 use subline_config::Value;
 
 use crate::theme::LONG_PRESS;
-use crate::{panel::PanelKind, state::Subline, system::SystemCommand};
+use crate::{
+    panel::PanelKind,
+    providers::{MediaCommand, SystemCommand},
+    state::Subline,
+};
 use super::*;
 
 impl Subline {
@@ -83,7 +87,11 @@ impl Subline {
             Hit::Power => self.shell.panel.cc.power_menu = !self.shell.panel.cc.power_menu,
             Hit::Cancel => self.shell.panel.cc.power_menu = false,
             Hit::Logout | Hit::Reboot | Hit::PowerOff => {}
-            Hit::Media(method) => self.system(SystemCommand::Media(method)),
+            Hit::Media(method) => self.providers.media_command(match method {
+                "Next" => MediaCommand::Next,
+                "Previous" => MediaCommand::Previous,
+                _ => MediaCommand::PlayPause,
+            }),
             Hit::Slider(_) => {}
             Hit::Expand => {
                 let open = if self.shell.panel.cc.expand.target > 0.5 { 0.0 } else { 1.0 };
@@ -95,11 +103,11 @@ impl Subline {
             }
             Hit::Toggle(KEYBOARD) => self.cc_keyboard_tap(),
             Hit::Toggle(i) => {
-                let s = &mut self.cc.system;
+                let s = &mut self.providers;
                 match i {
                     0 => {
-                        if let Some(on) = s.wifi {
-                            s.wifi = Some(!on);
+                        if let Some(on) = s.network.wifi {
+                            s.network.wifi = Some(!on);
                             self.system(SystemCommand::Wifi(!on));
                         }
                     }
@@ -112,8 +120,8 @@ impl Subline {
                     2 => self.toggle_rotation_lock(),
                     4 => self.notes.quiet = !self.notes.quiet,
                     _ => {
-                        if let Some(on) = s.power_saver {
-                            s.power_saver = Some(!on);
+                        if let Some(on) = s.power.saver {
+                            s.power.saver = Some(!on);
                             self.system(SystemCommand::PowerSaver(!on));
                         }
                     }

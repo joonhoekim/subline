@@ -2,12 +2,14 @@ use std::time::Instant;
 
 use smithay::output::Output;
 use subline_config::Value;
+use subline_sysinfo::Charge;
 
 use crate::{
     motion::Slide,
     panel::PanelKind,
     state::Subline,
-    system::{System, SystemCommand, SystemLink, duration_words},
+    providers::{Consumer, SystemCommand},
+    time::duration_words,
 };
 
 pub(super) const TOGGLES: [&str; 6] = ["Wi-Fi", "블루투스", "회전 잠금", "화상 키보드", "방해 금지", "절전"];
@@ -34,8 +36,6 @@ pub(super) enum Hit {
 
 #[derive(Default)]
 pub struct ControlCenter {
-    pub system: System,
-    pub(super) link: Option<SystemLink>,
     /// A screenshot waits for the panels of the display it was asked on to be out of the picture.
     pub screenshot: Option<Output>,
 }
@@ -51,25 +51,12 @@ pub struct CcView {
 }
 
 impl Subline {
-    pub fn cc_start(&mut self) {
-        self.cc.link = Some(crate::system::start(&self.loop_handle));
-    }
-
-    pub fn system_update(&mut self, system: System) {
-        if self.cc.system != system {
-            self.cc.system = system;
-            self.request_redraw();
-        }
-    }
-
     pub fn cc_command(&self, command: SystemCommand) {
         self.system(command);
     }
 
     pub(super) fn system(&self, command: SystemCommand) {
-        if let Some(link) = &self.cc.link {
-            link.send(command);
-        }
+        self.providers.send(command);
     }
 
     /// The theme's volume sound at the volume just set, once that is set.
@@ -77,17 +64,14 @@ impl Subline {
         if !self.settings.flag("sound.volume_feedback") {
             return;
         }
-        match &self.cc.link {
-            Some(link) => link.send(SystemCommand::Sound(crate::sound::VOLUME_CHANGE)),
-            None => crate::sound::play(crate::sound::VOLUME_CHANGE),
+        if !self.providers.send(SystemCommand::Sound(crate::sound::VOLUME_CHANGE)) {
+            crate::sound::play(crate::sound::VOLUME_CHANGE);
         }
     }
 
     pub fn cc_tick(&mut self) {
-        let shown = self.panels().any(|p| p.shown(PanelKind::ControlCenter));
-        if let Some(link) = &self.cc.link {
-            link.set_open(shown);
-        }
+        let shown = self.panels().filter(|p| p.shown(PanelKind::ControlCenter)).count();
+        self.providers_watch(Consumer::ControlCenter, shown);
         let frame = self.frame;
         for panel in self.panels_mut() {
             if !panel.shown(PanelKind::ControlCenter) {
@@ -101,34 +85,37 @@ impl Subline {
     }
 
     pub(super) fn cc_battery_text(&self) -> String {
-        match &self.cc.system.battery {
-            Some(b) if b.full => format!("{:.0}% · 충전 완료", b.percent),
-            Some(b) if b.charging && b.seconds > 0 => format!("{:.0}% · 충전 중 · {} 후 완료", b.percent, duration_words(b.seconds)),
-            Some(b) if b.charging => format!("{:.0}% · 충전 중", b.percent),
-            Some(b) if b.seconds > 0 => format!("{:.0}% · {} 남음", b.percent, duration_words(b.seconds)),
-            Some(b) => format!("{:.0}%", b.percent),
-            None => self.strip_battery().map(|b| format!("배터리 {b}%")).unwrap_or_default(),
+        let Some(b) = self.providers.battery else { return String::new() };
+        let Some(times) = self.providers.power.upower else { return format!("배터리 {:.0}%", b.percent) };
+        let charging = b.charge == Charge::Charging;
+        let seconds = if charging { times.to_full } else { times.to_empty };
+        match b.charge {
+            Charge::Full => format!("{:.0}% · 충전 완료", b.percent),
+            _ if charging && seconds > 0 => format!("{:.0}% · 충전 중 · {} 후 완료", b.percent, duration_words(seconds)),
+            _ if charging => format!("{:.0}% · 충전 중", b.percent),
+            _ if seconds > 0 => format!("{:.0}% · {} 남음", b.percent, duration_words(seconds)),
+            _ => format!("{:.0}%", b.percent),
         }
     }
 
     pub(super) fn cc_toggles(&self) -> [(Option<bool>, String); 6] {
-        let s = &self.cc.system;
+        let s = &self.providers;
         let word = |on: Option<bool>| match on {
             Some(true) => "켜짐".to_owned(),
             Some(false) => "꺼짐".to_owned(),
             None => "없음".to_owned(),
         };
-        let wifi = match (s.wifi, &s.network) {
+        let wifi = match (s.network.wifi, &s.network.connection) {
             (Some(true), Some(name)) => name.clone(),
             (on, _) => word(on),
         };
         [
-            (s.wifi, wifi),
+            (s.network.wifi, wifi),
             (s.bluetooth, word(s.bluetooth)),
             (Some(self.rotation.lock), word(Some(self.rotation.lock))),
             self.cc_keyboard_toggle(),
             (Some(self.notes.quiet), word(Some(self.notes.quiet))),
-            (s.power_saver, word(s.power_saver)),
+            (s.power.saver, word(s.power.saver)),
         ]
     }
 
@@ -173,12 +160,9 @@ impl Subline {
     pub(super) fn cc_slide(&mut self, index: usize, value: f64) {
         self.shell.panel.cc.slider = Some((index, value));
         match index {
-            0 => {
-                self.strip_set_brightness(value);
-                self.system(SystemCommand::Brightness(value));
-            }
+            0 => self.providers.set_brightness(value),
             _ => {
-                self.cc.system.volume = Some(value);
+                self.providers.audio.volume = Some(value);
                 self.system(SystemCommand::Volume(value));
             }
         }
