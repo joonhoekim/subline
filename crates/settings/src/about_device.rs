@@ -4,6 +4,7 @@ use std::{fs::read_to_string, time::Instant};
 
 use adw::prelude::*;
 use gtk::glib;
+use subline_i18n::tr;
 use subline_sysinfo::{Memory, Root, Sampler};
 
 /// PRETTY_NAME (or NAME) from os-release.
@@ -55,9 +56,9 @@ fn processor() -> Option<String> {
     });
     match (name, cores) {
         (Some(n), 0) => Some(n),
-        (Some(n), c) => Some(format!("{n} · 코어 {c}개")),
+        (Some(n), c) => Some(format!("{n} · {}", tr!("device-cores", n = c))),
         (None, 0) => None,
-        (None, c) => Some(format!("코어 {c}개")),
+        (None, c) => Some(tr!("device-cores", n = c)),
     }
 }
 
@@ -72,21 +73,22 @@ fn row(title: &str, value: &str) -> adw::ActionRow {
 
 pub fn group() -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::new();
-    group.set_title("이 기기");
-    let mut rows: Vec<(&str, Option<String>)> = vec![
-        ("모델", model()),
-        ("이름", file("/proc/sys/kernel/hostname")),
-        ("운영체제", read_to_string("/etc/os-release").or_else(|_| read_to_string("/usr/lib/os-release")).ok().and_then(|t| os_name(&t))),
-        ("커널", file("/proc/sys/kernel/osrelease").map(|r| format!("Linux {r}"))),
-        ("프로세서", processor()),
-        ("메모리", Memory::sample(&Root::default(), None, Instant::now()).map(|m| glib::format_size(m.total).to_string())),
+    group.set_title(&tr!("device-title"));
+    let mut rows: Vec<(String, Option<String>)> = vec![
+        (tr!("device-model"), model()),
+        (tr!("device-name"), file("/proc/sys/kernel/hostname")),
+        (tr!("device-os"), read_to_string("/etc/os-release").or_else(|_| read_to_string("/usr/lib/os-release")).ok().and_then(|t| os_name(&t))),
+        (tr!("device-kernel"), file("/proc/sys/kernel/osrelease").map(|r| format!("Linux {r}"))),
+        (tr!("device-processor"), processor()),
+        (tr!("device-memory"), Memory::sample(&Root::default(), None, Instant::now()).map(|m| glib::format_size(m.total).to_string())),
     ];
     if let Some(space) = subline_sysinfo::disk::space("/") {
-        rows.push(("저장 공간", Some(format!("{} 중 {} 남음", glib::format_size(space.total), glib::format_size(space.available)))));
+        let (total, free) = (glib::format_size(space.total).to_string(), glib::format_size(space.available).to_string());
+        rows.push((tr!("device-storage"), Some(tr!("device-storage-free", free = free, total = total))));
     }
     for (title, value) in rows {
         if let Some(value) = value {
-            group.add(&row(title, &value));
+            group.add(&row(&title, &value));
         }
     }
     group

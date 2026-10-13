@@ -5,6 +5,7 @@ use std::{cell::RefCell, path::Path, rc::Rc};
 
 use adw::prelude::*;
 use gtk::{gio, glib};
+use subline_i18n::tr;
 
 use crate::{
     file::Shared,
@@ -95,9 +96,9 @@ struct Pinned {
 }
 
 pub fn group(ui: &Ui, file: &Shared, page: &adw::PreferencesPage) -> adw::PreferencesGroup {
-    let rows = Rows::new("독에 고정한 앱", "고정한 앱이 없다").ordered();
-    rows.group.set_description(Some("독의 구분선 앞에 이 차례로 놓인다. 독에서 아이콘을 길게 눌러 끌어도 바뀐다."));
-    let add = icon_button("list-add-symbolic", "앱 고정하기");
+    let rows = Rows::new(&tr!("pinned-title"), &tr!("pinned-empty")).ordered();
+    rows.group.set_description(Some(&tr!("pinned-about")));
+    let add = icon_button("list-add-symbolic", &tr!("pinned-add"));
     rows.group.set_header_suffix(Some(&add));
     let group = rows.group.clone();
     let this = Rc::new(Pinned { ui: ui.clone(), file: file.clone(), rows, apps: Default::default(), pinned: Default::default() });
@@ -130,7 +131,7 @@ impl Pinned {
             row.set_use_markup(false);
             let icon = widgets::app_icon(None, None);
             row.add_prefix(&icon);
-            let (up, down, remove) = (icon_button("go-up-symbolic", "앞으로"), icon_button("go-down-symbolic", "뒤로"), icon_button("user-trash-symbolic", "고정 해제"));
+            let (up, down, remove) = (icon_button("go-up-symbolic", &tr!("pinned-up")), icon_button("go-down-symbolic", &tr!("pinned-down")), icon_button("user-trash-symbolic", &tr!("pinned-unpin")));
             for b in [&up, &down, &remove] {
                 row.add_suffix(b);
             }
@@ -159,7 +160,7 @@ impl Pinned {
                 }
                 None => {
                     r.row.set_title(entry);
-                    r.row.set_subtitle(if apps.is_empty() { "" } else { "설치된 앱에서 찾지 못했다" });
+                    r.row.set_subtitle(&if apps.is_empty() { String::new() } else { tr!("pinned-not-installed") });
                     widgets::set_app_icon(&r.icon, None, None);
                 }
             }
@@ -182,7 +183,7 @@ impl Pinned {
         let name = self.name_of(entry);
         self.write(before.iter().filter(|p| *p != entry).cloned().collect());
         let this = self.clone();
-        self.ui.toast_undo(&format!("{name}을(를) 고정 해제했다"), move || this.write(before.clone()));
+        self.ui.toast_undo(&tr!("pinned-unpinned", name = name), move || this.write(before.clone()));
     }
 
     fn name_of(&self, entry: &str) -> String {
@@ -196,7 +197,7 @@ impl Pinned {
         let known: Vec<Known> = apps.iter().map(|(k, _)| k.clone()).collect();
         let pinned = self.pinned.borrow().clone();
         let offered: Vec<usize> = (0..apps.len()).filter(|&i| added(&pinned, &known, i).is_some()).collect();
-        let choice = installed::choice("독에 고정할 앱", offered.iter().map(|&i| &apps[i].1));
+        let choice = installed::choice(tr!("pinned-choose"), offered.iter().map(|&i| &apps[i].1));
         glib::spawn_future_local(async move {
             let Some(&app) = self.ui.choose(choice).await.and_then(|i| offered.get(i)) else { return };
             let pinned = self.pinned.borrow().clone();

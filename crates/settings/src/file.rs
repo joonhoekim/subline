@@ -13,6 +13,7 @@ use std::{
 
 use gtk::{gio, glib, prelude::*};
 use subline_config::{Settings, Value};
+use subline_i18n::tr;
 
 const WRITE_AFTER: Duration = Duration::from_millis(250);
 const READ_AFTER: Duration = Duration::from_millis(150);
@@ -133,7 +134,7 @@ impl File {
                 self.text.replace(text);
             }
             Err(err) => {
-                self.error(&format!("설정 파일을 고치지 못했다: {err}"));
+                self.error(&tr!("file-edit-failed", err = err));
                 self.changed();
                 return;
             }
@@ -164,21 +165,21 @@ impl File {
         let disk = match read(&self.path) {
             Ok(text) => text,
             Err(err) => {
-                self.error(&format!("{}을 읽지 못해 바꾼 값을 쓰지 못했다: {err}", self.path.display()));
+                self.error(&tr!("file-read-failed", path = self.path.display().to_string(), err = err.to_string()));
                 return;
             }
         };
         let text = match edits.iter().try_fold(disk.clone(), |text, edit| edit(&text)) {
             Ok(text) => text,
             Err(err) => {
-                self.error(&format!("설정 파일이 그사이 바뀌어 고치지 못했다: {err}"));
+                self.error(&tr!("file-changed-meanwhile", err = err));
                 self.text.replace(disk);
                 self.changed();
                 return;
             }
         };
         if let Err(err) = subline_config::file::write_atomic(&self.path, &text) {
-            self.error(&format!("{}에 쓰지 못했다: {err}", self.path.display()));
+            self.error(&tr!("file-write-failed", path = self.path.display().to_string(), err = err.to_string()));
         }
         let differs = *self.text.borrow() != text;
         self.text.replace(text);

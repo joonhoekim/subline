@@ -11,6 +11,7 @@ use std::{
 
 use adw::prelude::*;
 use gtk::glib;
+use subline_i18n::tr;
 
 use crate::{
     bus,
@@ -152,14 +153,14 @@ fn build(sys: System) -> Rc<Page> {
     let group = adw::PreferencesGroup::new();
     let clock = adw::ActionRow::new();
     clock.add_css_class("property");
-    clock.set_title("지금");
+    clock.set_title(&tr!("datetime-now"));
     group.add(&clock);
     let ntp = adw::SwitchRow::new();
-    ntp.set_title("자동으로 맞추기");
+    ntp.set_title(&tr!("datetime-automatic"));
     group.add(&ntp);
-    let manual = widgets::nav_row("날짜와 시간 맞추기");
+    let manual = widgets::nav_row(&tr!("datetime-set"));
     group.add(&manual);
-    let zone = widgets::nav_row("시간대");
+    let zone = widgets::nav_row(&tr!("datetime-zone"));
     group.add(&zone);
     page.add(&group);
 
@@ -223,7 +224,7 @@ impl SystemPage for Page {
             Ok(p) => p,
             Err(err) => {
                 eprintln!("subline-settings: timedated: {err}");
-                self.clock.set_subtitle("timedated에 닿지 못했다");
+                self.clock.set_subtitle(&tr!("datetime-no-service"));
                 return;
             }
         };
@@ -239,11 +240,11 @@ impl SystemPage for Page {
             }
         });
         self.ntp.set_sensitive(can);
-        self.ntp.set_subtitle(match (can, ntp, synced) {
-            (false, _, _) => "시간 동기화 서비스가 없다",
-            (true, true, true) => "인터넷 시간에 맞춰져 있다",
-            (true, true, false) => "아직 인터넷 시간에 맞추지 못했다",
-            (true, false, _) => "꺼져 있다",
+        self.ntp.set_subtitle(&match (can, ntp, synced) {
+            (false, _, _) => tr!("datetime-ntp-missing"),
+            (true, true, true) => tr!("datetime-ntp-synced"),
+            (true, true, false) => tr!("datetime-ntp-not-yet"),
+            (true, false, _) => tr!("datetime-ntp-off"),
         });
         self.manual.set_visible(!ntp);
         let abbreviation = zone_now(&zone).map(|n| format!("{} · {}", n.format("%Z").map(|s| s.to_string()).unwrap_or_default(), offset_text(n.utc_offset().as_seconds()))).unwrap_or_default();
@@ -255,17 +256,39 @@ impl Page {
     fn tick(&self) {
         let zone = self.timezone.borrow().clone();
         if let Some(now) = zone_now(&zone) {
-            let day = ["월", "화", "수", "목", "금", "토", "일"][(now.day_of_week() as usize).clamp(1, 7) - 1];
-            self.clock.set_subtitle(&format!("{}년 {}월 {}일 ({day}) {}", now.year(), now.month(), now.day_of_month(), now.format("%H:%M:%S").map(|s| s.to_string()).unwrap_or_default()));
+            let weekday = match now.day_of_week() {
+                1 => tr!("datetime-weekday-1"),
+                2 => tr!("datetime-weekday-2"),
+                3 => tr!("datetime-weekday-3"),
+                4 => tr!("datetime-weekday-4"),
+                5 => tr!("datetime-weekday-5"),
+                6 => tr!("datetime-weekday-6"),
+                _ => tr!("datetime-weekday-7"),
+            };
+            let month = match now.month() {
+                1 => tr!("datetime-month-1"),
+                2 => tr!("datetime-month-2"),
+                3 => tr!("datetime-month-3"),
+                4 => tr!("datetime-month-4"),
+                5 => tr!("datetime-month-5"),
+                6 => tr!("datetime-month-6"),
+                7 => tr!("datetime-month-7"),
+                8 => tr!("datetime-month-8"),
+                9 => tr!("datetime-month-9"),
+                10 => tr!("datetime-month-10"),
+                11 => tr!("datetime-month-11"),
+                _ => tr!("datetime-month-12"),
+            };
+            let time = now.format("%H:%M:%S").map(|s| s.to_string()).unwrap_or_default();
+            self.clock.set_subtitle(&tr!("datetime-clock", year = now.year(), month = month, day = now.day_of_month(), weekday = weekday, time = time));
         }
     }
-
 
     fn set_ntp(self: &Rc<Self>, on: bool) {
         let this = self.clone();
         glib::spawn_future_local(async move {
             if let Err(err) = bus::call_auth(&this.sys.bus, TIMEDATE, TIMEDATE_PATH, TIMEDATE, "SetNTP", &(on, true)).await {
-                this.sys.ui.report("자동 맞추기를 바꾸지 못했다", bus::error_name(&err));
+                this.sys.ui.report(&tr!("datetime-ntp-failed"), bus::error_name(&err));
             }
             this.sys.kick();
         });
@@ -290,7 +313,7 @@ impl Page {
         glib::spawn_future_local(async move {
             let zones = self.all_zones().await;
             if zones.is_empty() {
-                self.sys.ui.toast("시간대 목록을 읽지 못했다");
+                self.sys.ui.toast(&tr!("datetime-zones-failed"));
                 return;
             }
             let current = self.timezone.borrow().clone();
@@ -315,8 +338,8 @@ impl Page {
                 .collect();
             let all = zones.clone();
             let choice = Choice {
-                title: "시간대",
-                placeholder: "도시나 나라 찾기",
+                title: tr!("datetime-zone"),
+                placeholder: tr!("datetime-zone-search"),
                 rows,
                 filter: Box::new(move |query| search(&all, query)),
                 current: zones.iter().position(|z| z.id == current),
@@ -333,7 +356,7 @@ impl Page {
         let this = self.clone();
         glib::spawn_future_local(async move {
             if let Err(err) = bus::call_auth(&this.sys.bus, TIMEDATE, TIMEDATE_PATH, TIMEDATE, "SetTimezone", &(zone.as_str(), true)).await {
-                this.sys.ui.report("시간대를 바꾸지 못했다", bus::error_name(&err));
+                this.sys.ui.report(&tr!("datetime-zone-failed"), bus::error_name(&err));
             }
             this.sys.kick();
         });
@@ -364,9 +387,9 @@ impl Page {
         let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
         content.append(&calendar);
         content.append(&time);
-        let dialog = self.sys.ui.dialog("날짜와 시간", &format!("{zone} 시간으로 맞춘다."));
+        let dialog = self.sys.ui.dialog(&tr!("page-datetime"), &tr!("datetime-set-body", zone = zone.as_str()));
         dialog.set_extra_child(Some(&content));
-        dialog.add_responses(&[("cancel", "취소"), ("set", "맞추기")]);
+        dialog.add_responses(&[("cancel", &tr!("ui-cancel")), ("set", &tr!("datetime-set-verb"))]);
         dialog.set_response_appearance("set", adw::ResponseAppearance::Suggested);
         dialog.set_close_response("cancel");
         glib::spawn_future_local(async move {
@@ -377,7 +400,7 @@ impl Page {
             let Ok(chosen) = glib::DateTime::new(&tz, day.year(), day.month(), day.day_of_month(), hour.value() as i32, minute.value() as i32, 0.0) else { return };
             let usec = chosen.to_unix() * 1_000_000;
             if let Err(err) = bus::call_auth(&self.sys.bus, TIMEDATE, TIMEDATE_PATH, TIMEDATE, "SetTime", &(usec, false, true)).await {
-                self.sys.ui.report("시간을 맞추지 못했다", bus::error_name(&err));
+                self.sys.ui.report(&tr!("datetime-set-failed"), bus::error_name(&err));
             }
             self.sys.kick();
         });

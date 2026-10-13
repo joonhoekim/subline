@@ -2,6 +2,7 @@
 //! title, description, key or group.
 
 use subline_config::Knob;
+use subline_i18n::tr;
 
 use crate::{
     pages::PAGES,
@@ -14,7 +15,7 @@ pub struct Hit {
     /// The knob found, or `None` for the page itself.
     pub key: Option<&'static str>,
     pub title: String,
-    /// Where it is: "제스처 › 하단 엣지".
+    /// Where it is: "Gestures › Bottom Edge".
     pub place: String,
 }
 
@@ -26,16 +27,18 @@ pub fn search(query: &str) -> Vec<Hit> {
     let words = words(query);
     let mut hits = Vec::new();
     for (i, page) in PAGES.iter().enumerate() {
-        if matches(&words, &[page.title, page.words, page.id]) {
-            hits.push(Hit { page: i, key: None, title: page.title.to_owned(), place: "페이지".to_owned() });
+        let title = (page.title)();
+        if matches(&words, &[&title, &(page.words)(), page.id]) {
+            hits.push(Hit { page: i, key: None, title, place: tr!("search-page") });
         }
     }
     for (i, page) in PAGES.iter().enumerate() {
         for group in page.groups {
+            let group_title = (group.title)();
             for key in group.keys {
                 let Some(knob) = Knob::get(key) else { continue };
-                if matches(&words, &[knob.title, knob.about, knob.key, group.title]) {
-                    let place = if group.title.is_empty() { page.title.to_owned() } else { format!("{} › {}", page.title, group.title) };
+                if matches(&words, &[knob.title, knob.about, knob.key, &group_title]) {
+                    let place = if group_title.is_empty() { (page.title)() } else { format!("{} › {}", (page.title)(), group_title) };
                     hits.push(Hit { page: i, key: Some(knob.key), title: knob.title.to_owned(), place });
                 }
             }
@@ -50,6 +53,15 @@ mod tests {
 
     #[test]
     fn finds_pages_and_knobs() {
+        subline_i18n::with_lang(subline_i18n::Lang::Ko, finds_in_korean);
+        subline_i18n::with_lang(subline_i18n::Lang::En, || {
+            assert_eq!(search("wireless")[0].title, "Wi-Fi");
+            assert_eq!(search("vibration")[0].key, None);
+            assert!(search("와이파이").is_empty());
+        });
+    }
+
+    fn finds_in_korean() {
         assert!(search("").is_empty());
         assert!(search("   ").is_empty());
         let hits = search("진동");

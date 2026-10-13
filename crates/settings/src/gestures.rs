@@ -3,12 +3,9 @@
 
 use adw::prelude::*;
 use subline_config::{Knob, Value};
+use subline_i18n::tr;
 
 use crate::{file::Shared, pages::PageCtx, ui::Ui};
-
-const ABOUT: &str = "창·워크스페이스 이동과 오버뷰는 손가락을 따라 움직이고, 그 밖의 동작은 손을 뗄 때 한 번 한다. \
-오버뷰에 묶인 제스처의 반대 방향은 오버뷰 안에서 오버뷰를 나간다. \
-네 손가락은 지금 할 수 없는 동작(오버뷰 안에서 다시 오버뷰 등)이면 세 손가락과 같다.";
 
 /// The knobs of a group that are off their defaults, with their values.
 pub fn changed(settings: &subline_config::Settings, keys: &[&'static str]) -> Vec<(&'static str, Value)> {
@@ -20,8 +17,8 @@ pub fn changed(settings: &subline_config::Settings, keys: &[&'static str]) -> Ve
         .collect()
 }
 
-fn reset_button(ui: &Ui, file: &Shared, title: &'static str, keys: &'static [&'static str]) -> gtk::Button {
-    let button = gtk::Button::with_label("기본값으로");
+fn reset_button(ui: &Ui, file: &Shared, title: fn() -> String, keys: &'static [&'static str]) -> gtk::Button {
+    let button = gtk::Button::with_label(&tr!("gesture-reset"));
     button.add_css_class("flat");
     button.set_valign(gtk::Align::Center);
     {
@@ -30,7 +27,7 @@ fn reset_button(ui: &Ui, file: &Shared, title: &'static str, keys: &'static [&'s
             let before = changed(&file.settings(), keys);
             file.change(move |text| keys.iter().try_fold(text.to_owned(), |text, key| subline_config::edit(&text, key, None)));
             let undo_file = file.clone();
-            ui.toast_undo(&format!("{title} 제스처를 기본값으로 되돌렸다"), move || {
+            ui.toast_undo(&tr!("gesture-reset-done", group = title()), move || {
                 let before = before.clone();
                 undo_file.change(move |text| before.iter().try_fold(text.to_owned(), |text, (key, value)| subline_config::edit(&text, key, Some(*value))));
             });
@@ -50,7 +47,7 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
         let g = ctx.group(group);
         if group.keys.iter().all(|k| k.starts_with("gestures.")) {
             if std::mem::take(&mut first) {
-                g.set_description(Some(ABOUT));
+                g.set_description(Some(&tr!("gesture-about")));
             }
             g.set_header_suffix(Some(&reset_button(ctx.ui, ctx.file, group.title, group.keys)));
         }

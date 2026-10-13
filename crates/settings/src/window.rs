@@ -6,6 +6,7 @@ use std::{collections::HashMap, rc::Rc, time::Duration};
 
 use adw::prelude::*;
 use gtk::glib;
+use subline_i18n::tr;
 
 use crate::{
     file::{File, Shared, default_path},
@@ -62,15 +63,15 @@ struct Stack {
 fn stack(ui: &Ui, file: &Shared) -> Stack {
     let mut stack = Stack { rows: Vec::new(), navs: Vec::new(), banners: Vec::new(), knob_rows: HashMap::new() };
     for page in PAGES {
-        stack.rows.push(sidebar_row(page.title, page.icon));
+        stack.rows.push(sidebar_row(&(page.title)(), page.icon));
         let content = (page.build)(&mut PageCtx { ui, file, page, rows: &mut stack.knob_rows });
-        let banner = adw::Banner::new("설정 파일에 읽지 못한 값이 있어 그 자리는 기본값을 쓴다");
-        banner.set_button_label(Some("자세히"));
+        let banner = adw::Banner::new(&tr!("window-unreadable"));
+        banner.set_button_label(Some(&tr!("window-details")));
         let view = adw::ToolbarView::new();
         view.add_top_bar(&adw::HeaderBar::new());
         view.add_top_bar(&banner);
         view.set_content(Some(&content));
-        stack.navs.push(adw::NavigationPage::builder().title(page.title).tag(page.id).child(&view).build());
+        stack.navs.push(adw::NavigationPage::builder().title((page.title)()).tag(page.id).child(&view).build());
         stack.banners.push(banner);
     }
     stack
@@ -87,19 +88,19 @@ struct Side {
 
 fn side(sidebar: &gtk::ListBox) -> Side {
     let entry = gtk::SearchEntry::new();
-    entry.set_placeholder_text(Some("설정 찾기"));
+    entry.set_placeholder_text(Some(&tr!("window-search-placeholder")));
     entry.set_hexpand(true);
     let bar = gtk::SearchBar::new();
     bar.set_child(Some(&entry));
     bar.connect_entry(&entry);
     let button = gtk::ToggleButton::new();
     button.set_icon_name("system-search-symbolic");
-    button.set_tooltip_text(Some("찾기 (Ctrl+F)"));
+    button.set_tooltip_text(Some(&tr!("window-search-tooltip")));
     button.bind_property("active", &bar, "search-mode-enabled").bidirectional().sync_create().build();
     let results = gtk::ListBox::new();
     results.add_css_class("navigation-sidebar");
     results.set_selection_mode(gtk::SelectionMode::None);
-    let nothing = adw::StatusPage::builder().icon_name("system-search-symbolic").title("찾는 설정이 없다").build();
+    let nothing = adw::StatusPage::builder().icon_name("system-search-symbolic").title(tr!("window-nothing-found")).build();
     nothing.add_css_class("compact");
     let stack = gtk::Stack::new();
     let scroll = |child: &gtk::Widget| gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never).child(child).vexpand(true).build();
@@ -113,7 +114,7 @@ fn side(sidebar: &gtk::ListBox) -> Side {
     view.add_top_bar(&header);
     view.add_top_bar(&bar);
     view.set_content(Some(&stack));
-    let page = adw::NavigationPage::builder().title("subline 설정").child(&view).build();
+    let page = adw::NavigationPage::builder().title(tr!("window-title")).child(&view).build();
     Side { page, entry, bar, results, stack }
 }
 
@@ -151,7 +152,7 @@ impl Window {
                 glib::Propagation::Proceed
             });
         }
-        window.set_title(Some("subline 설정"));
+        window.set_title(Some(&tr!("window-title")));
         window.set_default_size(960, 720);
         ui.toasts.set_child(Some(&split));
         window.set_content(Some(&ui.toasts));

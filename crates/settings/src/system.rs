@@ -10,6 +10,7 @@ use std::{
 
 use adw::prelude::*;
 use gtk::glib;
+use subline_i18n::tr;
 use zbus::Connection;
 
 use crate::{
@@ -64,7 +65,7 @@ pub trait SystemPage: 'static {
 /// The page, or one that says the bus could not be reached. `make` adds the widgets and
 /// connects them; the page's state lives as long as the window.
 pub fn page<P: SystemPage>(ui: &Ui, make: impl FnOnce(System) -> Rc<P>) -> adw::PreferencesPage {
-    let Some(bus) = ui.bus.clone() else { return widgets::no_bus_page(widgets::NO_BUS) };
+    let Some(bus) = ui.bus.clone() else { return widgets::no_bus_page(&tr!("no-bus")) };
     let page = adw::PreferencesPage::new();
     let system = System { ui: ui.clone(), bus: bus.clone(), page: page.clone(), kick: OnceCell::new(), filling: Cell::new(false) };
     let this = make(system);

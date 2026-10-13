@@ -1,0 +1,329 @@
+## Pages
+
+page-gesture = Gestures
+page-gesture-words = touch finger edge swipe pinch
+page-display = Screen
+page-display-words = rotation hints handle strip icons shell parts dock on-screen keyboard edges notifications server other shell DankMaterialShell panel tab system monitor media temperature sensors background wallpaper picture photo empty workspace cover home keyboard accent color border focus dim dock backdrop appearance
+page-displays = Displays
+page-displays-words = monitor external screen resolution refresh rate scale rotation arrangement on off HDMI DP USB-C extend
+page-haptics = Vibration
+page-haptics-words = haptics vibration feedback
+page-keyboard = Keyboard
+page-keyboard-words = keys repeat input method fcitx5 hangul korean mouse touchpad
+page-keys = Shortcuts
+page-keys-words = bindings keys keyboard shortcuts combinations preset Super Alt
+page-workspaces = Workspaces
+page-workspaces-words = workspaces names session login restore grid cells rows fixed stacked count default start overview size zoom Esc leave list names titles
+page-wifi = Wi-Fi
+page-wifi-words = wifi wireless network internet
+page-bluetooth = Bluetooth
+page-bluetooth-words = bluetooth devices pair pairing keyboard earphones headphones
+page-sound = Sound
+page-sound-words = sound volume speakers microphone output input mute earphones headphones feedback
+page-power = Power
+page-power-words = battery charging power mode saver performance health screen blank off
+page-datetime = Date & Time
+page-datetime-words = clock time zone timezone NTP automatic internet time
+page-users = Users
+page-users-words = account name picture avatar password administrator
+page-language = Language & Region
+page-language-words = locale formats dates numbers units region
+page-apps = Apps
+page-apps-words = default apps browser mail files text PDF photos videos music dock pinned order autostart login startup
+page-about = About
+page-about-words = version settings file config.toml defaults reset entries device model operating system kernel processor memory storage disk
+
+## Window
+
+window-title = subline Settings
+window-unreadable = Some values in the settings file could not be read; defaults are used for them
+window-details = Details
+window-search-placeholder = Search settings
+window-search-tooltip = Search (Ctrl+F)
+window-nothing-found = No Settings Found
+search-page = Page
+ui-undo = Undo
+ui-cancel = Cancel
+no-bus = Could not reach the system bus
+ipc-stuck = subline stopped answering
+apps-find = Search apps
+
+## Settings rows
+
+value-on = On
+value-off = Off
+knob-reset-auto = Fit to the screen automatically
+knob-reset = Reset to default ({ $value })
+choice-none = None
+choice-custom = Custom
+choice-mode-grid = Grid
+choice-mode-fixed = Fixed
+choice-mode-dynamic = Stacked downward
+choice-start-default = Default workspace
+choice-start-last = Where you left off
+choice-fit-fill = Fill
+choice-fit-fit = Fit
+choice-fit-center = Center
+choice-empty-home = Home
+choice-empty-cover = Workspace cover
+choice-border-accent = Follow accent color
+choice-turn = Turn together
+choice-preset-default = subline default
+accent-blue = Blue
+accent-teal = Teal
+accent-green = Green
+accent-yellow = Yellow
+accent-orange = Orange
+accent-red = Red
+accent-pink = Pink
+accent-purple = Purple
+accent-slate = Slate
+rule-not-stacked = Not used when stacking downward. Switch the mode to Grid or Fixed to choose
+rule-no-osk = Not used while the on-screen keyboard is off. Turn it on under Shell Parts on the Screen page to choose
+rule-no-highlight = Turn on Focus Highlight to choose
+rule-osk-follows = Set automatically by the physical keyboard. Turn off Follow Physical Keyboard above to choose
+rule-empty-follows = Set automatically by the physical keyboard: none with a keyboard, home without. Turn off Follow Physical Keyboard above to choose
+rule-no-strip = Not used while the top strip is off. Turn it on under Shell Parts to choose
+rule-no-border = Turn on the border to choose
+rule-no-dim = Turn on Dim Other Windows to choose
+rule-grid-rows = Rows
+rule-grid-rows-about = Rows in the grid, odd numbers only. Login starts in the middle cell. Windows on removed rows move to the nearest cell
+
+## Gestures
+
+gesture-three-fingers = Three Fingers
+gesture-four-fingers = Four Fingers
+gesture-recognition = Recognition
+gesture-bottom-edge = Bottom Edge
+gesture-keyboard-edge = Keyboard Edge
+gesture-motion = Motion
+gesture-about = Moving windows and workspaces and the overview follow the fingers; other actions happen once when the fingers lift. The opposite direction of a gesture bound to the overview leaves the overview. Four fingers act as three when their action can't be done now (such as the overview inside the overview).
+gesture-reset = Reset
+gesture-reset-done = { $group } gestures reset to defaults
+
+## Screen
+
+display-size = Size
+display-rotation = Rotation
+display-background = Background
+display-empty = Empty Workspaces
+display-hints = Hints
+display-strip = Top Strip
+display-shell = Shell Parts
+display-panel = Top Panel
+display-look = Appearance
+display-focus = Focus Highlight
+display-picture = Background Picture
+display-picture-clear = Remove picture (solid color)
+display-picture-choose = Choose…
+display-no-picture = None. Empty workspaces and the overview show a solid color
+display-pictures = Pictures
+display-picture-dialog = Choose a Background Picture
+
+## Keyboard
+
+keyboard-osk = On-Screen Keyboard
+keyboard-input-method = Input Method
+keyboard-repeat = Key Repeat
+keyboard-pointer = Mouse & Touchpad
+
+## Workspaces
+
+workspaces-overview = Overview
+workspaces-login = At Login
+
+## Sound
+
+sound-feedback = Sound Effects
+
+## Power
+
+power-screen-off = Blank Screen
+
+## Settings file
+
+file-edit-failed = Could not change the settings file: { $err }
+file-read-failed = Could not read { $path }, so the changes were not written: { $err }
+file-changed-meanwhile = The settings file changed meanwhile and could not be edited: { $err }
+file-write-failed = Could not write to { $path }: { $err }
+
+## Apps
+
+apps-defaults = Default Apps
+apps-defaults-about = Apps used to open files and links
+apps-browser = Web Browser
+apps-mail = Mail
+apps-files = Files
+apps-text = Text
+apps-pdf = PDF
+apps-photos = Photos
+apps-videos = Videos
+apps-music = Music
+apps-none-can-open = No app can open these
+apps-default-failed = { $kind }: could not change the default app ({ $err })
+pinned-title = Pinned to the Dock
+pinned-empty = No pinned apps
+pinned-about = Placed in this order before the dock's divider. Long-press and drag an icon in the dock to change it there too.
+pinned-add = Pin an app
+pinned-up = Move up
+pinned-down = Move down
+pinned-unpin = Unpin
+pinned-not-installed = Not found among installed apps
+pinned-unpinned = Unpinned { $name }
+pinned-choose = Pin to the Dock
+autostart-title = Start at Login
+autostart-empty = No apps start at login
+autostart-about = Changes apply from the next login.
+autostart-add = Add an app
+autostart-remove = Remove from the list
+autostart-change-failed = Could not change it
+autostart-remove-failed = Could not remove it
+autostart-removed = Removed { $name }
+autostart-undo-failed = Could not undo
+autostart-choose = Start at Login
+autostart-added = { $name } will start at login
+autostart-add-failed = Could not add it
+
+## About
+
+device-title = This Device
+device-model = Model
+device-name = Name
+device-os = Operating System
+device-kernel = Kernel
+device-processor = Processor
+device-memory = Memory
+device-storage = Storage
+device-storage-free = { $free } free of { $total }
+device-cores =
+    { $n ->
+        [one] 1 core
+       *[other] { $n } cores
+    }
+about-app-version = App Version
+about-not-running = Not running
+about-file = Settings File
+about-file-about = Only values changed here are written to the file. Edits made to the file directly show in subline and here as soon as it is saved.
+about-file-open = Open in a text editor
+about-file-none = Nothing has been changed yet, so there is no file
+about-file-no-opener = No app found to open the file
+about-folder-open = Open Folder
+about-folder-no-opener = No app found to open the folder
+about-unreadable =
+    { $n ->
+        [one] 1 unreadable value
+       *[other] { $n } unreadable values
+    }
+about-unreadable-about = Defaults are used instead
+about-schema = All Settings
+about-schema-about = Keys in the file, ranges and defaults
+about-schema-range = Range { $range } · Default { $default }
+about-reset-all = Reset All
+about-reset-all-about = Puts every page back to its defaults. Shortcuts and workspace names stay.
+about-reset-button = Reset…
+about-reset-nothing = Everything is already at its default
+about-reset-body =
+    { $n ->
+        [one] 1 value differs from its default and will be reset.
+       *[other] { $n } values differ from their defaults and will be reset.
+    }
+about-reset-verb = Reset
+about-reset-done =
+    { $n ->
+        [one] 1 value reset to default
+       *[other] { $n } values reset to defaults
+    }
+
+## Date & Time
+
+datetime-now = Now
+datetime-clock = { $weekday }, { $month } { $day }, { $year }, { $time }
+datetime-weekday-1 = Monday
+datetime-weekday-2 = Tuesday
+datetime-weekday-3 = Wednesday
+datetime-weekday-4 = Thursday
+datetime-weekday-5 = Friday
+datetime-weekday-6 = Saturday
+datetime-weekday-7 = Sunday
+datetime-month-1 = January
+datetime-month-2 = February
+datetime-month-3 = March
+datetime-month-4 = April
+datetime-month-5 = May
+datetime-month-6 = June
+datetime-month-7 = July
+datetime-month-8 = August
+datetime-month-9 = September
+datetime-month-10 = October
+datetime-month-11 = November
+datetime-month-12 = December
+datetime-automatic = Automatic Date & Time
+datetime-ntp-missing = No time synchronization service
+datetime-ntp-synced = Set from internet time
+datetime-ntp-not-yet = Not yet set from internet time
+datetime-ntp-off = Off
+datetime-ntp-failed = Could not change automatic time
+datetime-no-service = Could not reach timedated
+datetime-set = Set Date & Time
+datetime-set-body = Sets the time in { $zone }.
+datetime-set-verb = Set
+datetime-set-failed = Could not set the time
+datetime-zone = Time Zone
+datetime-zone-search = Search cities or countries
+datetime-zones-failed = Could not read the list of time zones
+datetime-zone-failed = Could not change the time zone
+
+## Language & Region
+
+language-system = System
+language-system-about = Applies to every user and the login screen, from the next login.
+language-language = Language
+language-formats = Formats
+language-same = Same as language
+language-no-service = Could not reach localed
+language-list-failed = Could not read the installed locales
+language-search = Search languages or countries
+language-failed = Could not change it
+language-next-login = Changes from the next login
+
+## Shortcuts
+
+keys-mine = My Shortcuts
+keys-mine-about = Shortcuts laid over the chosen preset. Mod is the { $key } key now.
+keys-mine-about-none = Shortcuts laid over the chosen preset. Mod is the { $key } key now. None yet.
+keys-add-button = Add
+keys-unbound = This preset key is turned off
+keys-remove = Remove
+keys-turn-off = Turn Off
+keys-removed = Removed the { $combo } shortcut
+keys-turned-off = Turned off { $combo }
+keys-in-effect = Shortcuts in Use
+keys-in-effect-about = The preset and your shortcuts together, as subline uses them now. Tap one to change its keys or action.
+keys-in-effect-failed = Could not read the list from subline
+keys-own-tag = Mine
+keys-add = Add Shortcut
+keys-change = Change Shortcut
+keys-dialog-about = Mod is the { $key } key. Tap the button in the middle and press the keys, or type the combination. Combinations in use reach subline first, so type those.
+keys-combo = Key Combination
+keys-action = Action
+keys-action-spawn = Run a command
+keys-action-workspace = Go to a workspace
+keys-action-grid = Go to a grid cell
+keys-action-send-to-grid = Send window to a grid cell
+keys-action-unbind = Off (free the preset's key)
+keys-command = Command
+keys-number = Number
+keys-save = Save
+keys-press = Press keys…
+keys-tap-to-record = Tap to record keys
+keys-command-needed = Type the command to run
+keys-conflict = { $combo } is now used for “{ $action }”. Saving replaces it.
+keys-check-empty = Press or type a key combination
+keys-check-modifiers = Only Mod, Ctrl, Alt and Shift can be modifiers
+keys-check-mod = Must be pressed with the Mod key
+keys-check-unknown = Unknown key name
+keys-spawn = Run: { $command }
+keys-workspace = Go to workspace { $n }
+keys-grid = Go to grid cell { $n }
+keys-send-to-grid = Send window to grid cell { $n }
+keys-unknown-action = Unknown action ({ $action })

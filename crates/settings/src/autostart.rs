@@ -11,6 +11,7 @@ use std::{
 
 use adw::prelude::*;
 use gtk::{gio, glib};
+use subline_i18n::tr;
 
 use crate::{
     installed,
@@ -52,9 +53,9 @@ struct Page {
 }
 
 pub fn group(ui: &Ui, page: &adw::PreferencesPage) -> adw::PreferencesGroup {
-    let rows = Rows::new("로그인할 때 시작", "로그인할 때 시작하는 앱이 없다");
-    rows.group.set_description(Some("바꾼 것은 다음 로그인부터 적용된다."));
-    let add = icon_button("list-add-symbolic", "앱 더하기");
+    let rows = Rows::new(&tr!("autostart-title"), &tr!("autostart-empty"));
+    rows.group.set_description(Some(&tr!("autostart-about")));
+    let add = icon_button("list-add-symbolic", &tr!("autostart-add"));
     rows.group.set_header_suffix(Some(&add));
     let group = rows.group.clone();
     let this = Rc::new(Page { ui: ui.clone(), dirs: Dirs::from_env(), rows, entries: Default::default() });
@@ -79,7 +80,7 @@ impl Page {
             row.set_use_markup(false);
             let icon = widgets::app_icon(None, None);
             row.add_prefix(&icon);
-            let remove = icon_button("user-trash-symbolic", "목록에서 빼기");
+            let remove = icon_button("user-trash-symbolic", &tr!("autostart-remove"));
             row.add_suffix(&remove);
             let switch = gtk::Switch::new();
             switch.set_valign(gtk::Align::Center);
@@ -91,7 +92,7 @@ impl Page {
                     let on = switch.is_active();
                     if this.entries.borrow().get(&file).is_some_and(|e| e.enabled != on) {
                         if let Err(err) = set_enabled(&this.dirs, &file, on) {
-                            this.ui.report("바꾸지 못했다", err);
+                            this.ui.report(&tr!("autostart-change-failed"), err);
                         }
                         let this = this.clone();
                         glib::idle_add_local_once(move || this.refresh());
@@ -122,15 +123,15 @@ impl Page {
         let path = self.dirs.user.join(file);
         let Ok(text) = std::fs::read_to_string(&path) else { return };
         if let Err(err) = std::fs::remove_file(&path) {
-            self.ui.report("빼지 못했다", err);
+            self.ui.report(&tr!("autostart-remove-failed"), err);
             return;
         }
         let name = self.entries.borrow().get(file).map(|e| e.name.clone()).unwrap_or_default();
         self.refresh();
         let this = self.clone();
-        self.ui.toast_undo(&format!("{name}을(를) 뺐다"), move || {
+        self.ui.toast_undo(&tr!("autostart-removed", name = name), move || {
             if let Err(err) = std::fs::write(&path, &text) {
-                this.ui.report("되돌리지 못했다", err);
+                this.ui.report(&tr!("autostart-undo-failed"), err);
             }
             this.refresh();
         });
@@ -139,7 +140,7 @@ impl Page {
     /// Picks an installed app to start at login: its desktop file is copied in.
     fn add(self: Rc<Self>) {
         let apps: Vec<(gio::AppInfo, PathBuf)> = installed::list().into_iter().filter_map(|a| Some((a.info, a.path?))).collect();
-        let choice = installed::choice("로그인할 때 시작할 앱", apps.iter().map(|(a, _)| a));
+        let choice = installed::choice(tr!("autostart-choose"), apps.iter().map(|(a, _)| a));
         glib::spawn_future_local(async move {
             let Some((app, source)) = self.ui.choose(choice).await.and_then(|i| apps.get(i)) else { return };
             let Some(name) = source.file_name() else { return };
@@ -147,9 +148,9 @@ impl Page {
             let result = std::fs::create_dir_all(&self.dirs.user).and_then(|_| std::fs::read_to_string(source)).and_then(|text| std::fs::write(&target, set_hidden(&text, false)));
             match result {
                 Ok(()) => {
-                    self.ui.toast(&format!("{}을(를) 로그인할 때 시작한다", app.display_name()));
+                    self.ui.toast(&tr!("autostart-added", name = app.display_name().to_string()));
                 }
-                Err(err) => self.ui.report("더하지 못했다", err),
+                Err(err) => self.ui.report(&tr!("autostart-add-failed"), err),
             };
             self.refresh();
         });

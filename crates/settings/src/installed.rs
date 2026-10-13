@@ -5,6 +5,7 @@ use std::{collections::BTreeMap, path::PathBuf};
 
 use adw::prelude::*;
 use gtk::{gio, glib};
+use subline_i18n::tr;
 
 use crate::{ui::Choice, widgets};
 
@@ -51,7 +52,7 @@ pub fn list() -> Vec<App> {
 }
 
 /// A list of apps to pick one from, found by name.
-pub fn choice<'a>(title: &'static str, apps: impl IntoIterator<Item = &'a gio::AppInfo>) -> Choice {
+pub fn choice<'a>(title: String, apps: impl IntoIterator<Item = &'a gio::AppInfo>) -> Choice {
     let (rows, names) = apps
         .into_iter()
         .map(|app| {
@@ -62,5 +63,5 @@ pub fn choice<'a>(title: &'static str, apps: impl IntoIterator<Item = &'a gio::A
             (row, app.display_name().to_lowercase())
         })
         .unzip();
-    Choice { title, placeholder: "앱 찾기", rows, filter: widgets::words_filter(names), current: None }
+    Choice { title, placeholder: tr!("apps-find"), rows, filter: widgets::words_filter(names), current: None }
 }

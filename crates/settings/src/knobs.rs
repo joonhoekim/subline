@@ -7,6 +7,7 @@ use std::{cell::Cell, collections::HashMap, rc::Rc};
 use adw::prelude::*;
 use gtk::glib;
 use subline_config::{Kind, Knob, Settings, Value};
+use subline_i18n::tr;
 
 use crate::{
     file::Shared,
@@ -15,51 +16,51 @@ use crate::{
 };
 
 /// Words for a knob's choice values, where the value itself says little.
-pub fn choice_label<'a>(key: &str, value: &'a str) -> &'a str {
+pub fn choice_label(key: &str, value: &str) -> String {
     match (key, value) {
-        ("workspaces.mode", "grid") => "격자",
-        ("workspaces.mode", "fixed") => "고정",
-        ("workspaces.mode", "dynamic") => "아래로 쌓기",
-        ("workspaces.start", "default") => "기본 워크스페이스",
-        ("workspaces.start", "last") => "마지막에 있던 곳",
-        ("background.fit", "fill") => "채우기",
-        ("background.fit", "fit") => "맞추기",
-        ("background.fit", "center") => "가운데",
-        ("empty.content", "home") => "홈",
-        ("empty.content", "none") => "없음",
-        ("empty.content", "cover") => "칸 표지",
-        ("focus.border_color", "accent") => "강조색 따르기",
-        ("focus.border_color", "custom") => "직접 고르기",
-        ("appearance.accent", "custom") => "직접 고르기",
+        ("workspaces.mode", "grid") => tr!("choice-mode-grid"),
+        ("workspaces.mode", "fixed") => tr!("choice-mode-fixed"),
+        ("workspaces.mode", "dynamic") => tr!("choice-mode-dynamic"),
+        ("workspaces.start", "default") => tr!("choice-start-default"),
+        ("workspaces.start", "last") => tr!("choice-start-last"),
+        ("background.fit", "fill") => tr!("choice-fit-fill"),
+        ("background.fit", "fit") => tr!("choice-fit-fit"),
+        ("background.fit", "center") => tr!("choice-fit-center"),
+        ("empty.content", "home") => tr!("choice-empty-home"),
+        ("empty.content", "none") => tr!("choice-none"),
+        ("empty.content", "cover") => tr!("choice-empty-cover"),
+        ("focus.border_color", "accent") => tr!("choice-border-accent"),
+        ("focus.border_color", "custom") => tr!("choice-custom"),
+        ("appearance.accent", "custom") => tr!("choice-custom"),
         ("appearance.accent", name) => accent_label(name),
         (_, value) => value_label(value),
     }
 }
 
-fn value_label(value: &str) -> &str {
+fn value_label(value: &str) -> String {
     match value {
-        "none" => "없음",
-        "turn" => "함께 돌기",
-        "default" => "subline 기본",
-        "ijkl" => "IJKL (niri·Hyprland)",
-        "super" => "Super",
-        "alt" => "Alt",
-        other => subline_config::Action::get(other).map_or(other, |a| a.label),
+        "none" => tr!("choice-none"),
+        "turn" => tr!("choice-turn"),
+        "default" => tr!("choice-preset-default"),
+        "ijkl" => "IJKL (niri·Hyprland)".to_owned(),
+        "super" => "Super".to_owned(),
+        "alt" => "Alt".to_owned(),
+        other => subline_config::Action::get(other).map_or(other, |a| a.label).to_owned(),
     }
 }
 
-fn accent_label(name: &str) -> &str {
+fn accent_label(name: &str) -> String {
     match name {
-        "blue" => "파랑",
-        "teal" => "청록",
-        "green" => "초록",
-        "yellow" => "노랑",
-        "orange" => "주황",
-        "red" => "빨강",
-        "pink" => "분홍",
-        "purple" => "보라",
-        "slate" => "회색",
-        other => other,
+        "blue" => tr!("accent-blue"),
+        "teal" => tr!("accent-teal"),
+        "green" => tr!("accent-green"),
+        "yellow" => tr!("accent-yellow"),
+        "orange" => tr!("accent-orange"),
+        "red" => tr!("accent-red"),
+        "pink" => tr!("accent-pink"),
+        "purple" => tr!("accent-purple"),
+        "slate" => tr!("accent-slate"),
+        other => other.to_owned(),
     }
 }
 
@@ -102,24 +103,24 @@ fn with_unit(n: String, unit: &str) -> String {
     }
 }
 
-/// A value as the screen shows it: "3.5 mm", "60%", "켬".
+/// A value as the screen shows it: "3.5 mm", "60%", "On".
 pub fn value_text(knob: &Knob, value: Value) -> String {
     match value {
         Value::Number(v) => {
             let s = shown(knob);
             with_unit(format!("{:.*}", s.digits as usize, v * s.scale), s.unit)
         }
-        Value::Bool(true) => "켬".to_owned(),
-        Value::Bool(false) => "끔".to_owned(),
-        Value::Choice(c) => choice_label(knob.key, c).to_owned(),
+        Value::Bool(true) => tr!("value-on"),
+        Value::Bool(false) => tr!("value-off"),
+        Value::Choice(c) => choice_label(knob.key, c),
         Value::Color(c) => subline_config::color_text(c),
     }
 }
 
 fn reset_button(knob: &Knob) -> gtk::Button {
     let tooltip = match worked_out(knob.key) {
-        true => "화면에 맞게 자동으로".to_owned(),
-        false => format!("기본값({})으로", value_text(knob, knob.default)),
+        true => tr!("knob-reset-auto"),
+        false => tr!("knob-reset", value = value_text(knob, knob.default)),
     };
     widgets::icon_button("edit-undo-symbolic", &tooltip)
 }
@@ -220,7 +221,8 @@ impl Control {
             }
             Kind::Bool => Control::Bool(gtk::Switch::new()),
             Kind::Choice(choices) => {
-                let labels: Vec<&str> = choices.iter().map(|c| choice_label(knob.key, c)).collect();
+                let labels: Vec<String> = choices.iter().map(|c| choice_label(knob.key, c)).collect();
+                let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
                 Control::Choice { drop: gtk::DropDown::from_strings(&labels), choices }
             }
             Kind::Color => Control::Color(gtk::ColorDialogButton::new(Some(gtk::ColorDialog::builder().with_alpha(false).title(knob.title).build()))),
@@ -349,8 +351,8 @@ pub fn row(knob: &'static Knob, file: &Shared) -> adw::ActionRow {
     let (weak_file, asked) = (Rc::downgrade(file), Rc::new(Cell::new(0u64)));
     file.listen(move |settings| {
         let look = rules::look(knob, settings);
-        row2.set_title(look.title);
-        row2.set_subtitle(&glib::markup_escape_text(look.subtitle));
+        row2.set_title(&look.title);
+        row2.set_subtitle(&glib::markup_escape_text(&look.subtitle));
         row2.set_sensitive(look.sensitive);
         if let Some(visible) = look.visible {
             row2.set_visible(visible);
@@ -388,8 +390,9 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
 /// A group of knob rows; each row is also put in `rows` by key, for search to find.
 pub fn group(group: &Group, file: &Shared, rows: &mut HashMap<&'static str, adw::ActionRow>) -> adw::PreferencesGroup {
     let g = adw::PreferencesGroup::new();
-    if !group.title.is_empty() {
-        g.set_title(group.title);
+    let title = (group.title)();
+    if !title.is_empty() {
+        g.set_title(&title);
     }
     for key in group.keys {
         let knob = Knob::get(key).expect("pages name knobs");
@@ -406,6 +409,15 @@ mod tests {
 
     #[test]
     fn values_read_well() {
+        subline_i18n::with_lang(subline_i18n::Lang::Ko, values_read_well_in_korean);
+        let k = |key| Knob::get(key).unwrap();
+        subline_i18n::with_lang(subline_i18n::Lang::En, || {
+            assert_eq!(value_text(k("haptics.keys"), Value::Bool(true)), "On");
+            assert_eq!(value_text(k("workspaces.mode"), Value::Choice("grid")), "Grid");
+        });
+    }
+
+    fn values_read_well_in_korean() {
         let k = |key| Knob::get(key).unwrap();
         assert_eq!(value_text(k("gesture.edge_mm"), Value::Number(3.5)), "3.5 mm");
         assert_eq!(value_text(k("gesture.keyboard_edge_from"), Value::Number(0.6)), "60%");

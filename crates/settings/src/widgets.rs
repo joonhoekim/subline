@@ -3,8 +3,6 @@
 use adw::prelude::*;
 use gtk::gio;
 
-pub const NO_BUS: &str = "시스템 버스에 닿지 못했다";
-
 /// A round, flat button with an icon, big enough for a finger.
 pub fn icon_button(icon: &str, tip: &str) -> gtk::Button {
     let button = gtk::Button::from_icon_name(icon);

@@ -2,25 +2,34 @@
 //! rows that mean something only in one state, and the workspace rows that change with the mode.
 
 use subline_config::{Knob, Settings};
+use subline_i18n::tr;
 
-const NOT_STACKED: &str = "아래로 쌓기에서는 쓰지 않는다. 방식을 '격자'나 '고정'으로 바꾸면 고를 수 있다";
-const NO_OSK: &str = "화상 키보드를 끄면 쓰이지 않는다. 화면 페이지 '셸 구성'의 화상 키보드를 켜면 고를 수 있다";
-const NO_HIGHLIGHT: &str = "'포커스 강조'를 켜면 고를 수 있다";
+fn not_stacked() -> String {
+    tr!("rule-not-stacked")
+}
+
+fn no_osk() -> String {
+    tr!("rule-no-osk")
+}
+
+fn no_highlight() -> String {
+    tr!("rule-no-highlight")
+}
 
 /// Knobs other settings decide for or leave unused: (knob, when, what the row says then).
-const RULED: &[(&str, fn(&Settings) -> bool, &str)] = &[
-    ("keyboard.auto_show", |s| s.flag("keyboard.follow_physical"), "물리 키보드를 따라 자동으로 정해진다. 위의 '물리 키보드 따라가기'를 끄면 직접 고를 수 있다"),
-    ("empty.content", |s| s.flag("empty.follow_physical"), "물리 키보드를 따라 자동으로 정해진다: 키보드가 있으면 없음, 없으면 홈. 위의 '물리 키보드 따라가기'를 끄면 직접 고를 수 있다"),
-    ("workspaces.count", stacked, NOT_STACKED),
-    ("workspaces.start", stacked, NOT_STACKED),
-    ("strip.ribbon_icons", |s| !s.flag("shell.strip"), "상단 스트립을 끄면 쓰이지 않는다. '셸 구성'의 상단 스트립을 켜면 고를 수 있다"),
-    ("keyboard.auto_show", |s| !s.flag("shell.osk"), NO_OSK),
-    ("keyboard.preview", |s| !s.flag("shell.osk"), NO_OSK),
-    ("keyboard.long_press", |s| !s.flag("shell.osk"), NO_OSK),
-    ("focus.border", |s| !s.flag("focus.highlight"), NO_HIGHLIGHT),
-    ("focus.border_color", |s| !s.flag("focus.highlight") || !s.flag("focus.border"), "테두리를 켜면 고를 수 있다"),
-    ("focus.dim", |s| !s.flag("focus.highlight"), NO_HIGHLIGHT),
-    ("focus.dim_strength", |s| !s.flag("focus.highlight") || !s.flag("focus.dim"), "'다른 창 어둡게'를 켜면 고를 수 있다"),
+const RULED: &[(&str, fn(&Settings) -> bool, fn() -> String)] = &[
+    ("keyboard.auto_show", |s| s.flag("keyboard.follow_physical"), || tr!("rule-osk-follows")),
+    ("empty.content", |s| s.flag("empty.follow_physical"), || tr!("rule-empty-follows")),
+    ("workspaces.count", stacked, not_stacked),
+    ("workspaces.start", stacked, not_stacked),
+    ("strip.ribbon_icons", |s| !s.flag("shell.strip"), || tr!("rule-no-strip")),
+    ("keyboard.auto_show", |s| !s.flag("shell.osk"), no_osk),
+    ("keyboard.preview", |s| !s.flag("shell.osk"), no_osk),
+    ("keyboard.long_press", |s| !s.flag("shell.osk"), no_osk),
+    ("focus.border", |s| !s.flag("focus.highlight"), no_highlight),
+    ("focus.border_color", |s| !s.flag("focus.highlight") || !s.flag("focus.border"), || tr!("rule-no-border")),
+    ("focus.dim", |s| !s.flag("focus.highlight"), no_highlight),
+    ("focus.dim_strength", |s| !s.flag("focus.highlight") || !s.flag("focus.dim"), || tr!("rule-no-dim")),
 ];
 
 /// Knobs that mean something only while other knobs are set so: (knob, when it is shown).
@@ -32,8 +41,8 @@ const SHOWN: &[(&str, fn(&Settings) -> bool)] = &[
 ];
 
 /// What a row says in grid mode, where the count is of rows: (knob, title, subtitle).
-const IN_GRID: &[(&str, &str, &str)] = &[
-    ("workspaces.count", "줄 수", "격자의 줄 수, 홀수만. 로그인하면 가운데 칸에서 시작한다. 줄이면 없어지는 줄의 창은 가장 가까운 칸으로 간다"),
+const IN_GRID: &[(&str, fn() -> String, fn() -> String)] = &[
+    ("workspaces.count", || tr!("rule-grid-rows"), || tr!("rule-grid-rows-about")),
 ];
 
 fn stacked(s: &Settings) -> bool {
@@ -47,8 +56,8 @@ fn grid(s: &Settings) -> bool {
 /// How a knob's row looks now.
 #[derive(Debug, PartialEq)]
 pub struct Look {
-    pub title: &'static str,
-    pub subtitle: &'static str,
+    pub title: String,
+    pub subtitle: String,
     pub sensitive: bool,
     /// `None` for rows that are always shown.
     pub visible: Option<bool>,
@@ -58,8 +67,8 @@ pub fn look(knob: &Knob, settings: &Settings) -> Look {
     let in_grid = IN_GRID.iter().find(|r| r.0 == knob.key && grid(settings));
     let ruled = RULED.iter().find(|r| r.0 == knob.key && (r.1)(settings));
     Look {
-        title: in_grid.map_or(knob.title, |r| r.1),
-        subtitle: ruled.map(|r| r.2).or(in_grid.map(|r| r.2)).unwrap_or(knob.about),
+        title: in_grid.map_or(knob.title.to_owned(), |r| (r.1)()),
+        subtitle: ruled.map(|r| (r.2)()).or(in_grid.map(|r| (r.2)())).unwrap_or(knob.about.to_owned()),
         sensitive: ruled.is_none(),
         visible: SHOWN.iter().find(|r| r.0 == knob.key).map(|r| (r.1)(settings)),
     }
@@ -98,12 +107,14 @@ mod tests {
     fn the_workspace_count_by_mode() {
         let parse = |mode: &str| Settings::parse(&format!("[workspaces]\nmode = \"{mode}\"\n")).0;
         let count = knob("workspaces.count");
-        let grid = look(count, &parse("grid"));
-        assert_eq!((grid.title, grid.sensitive), ("줄 수", true));
+        let grid = subline_i18n::with_lang(subline_i18n::Lang::Ko, || look(count, &parse("grid")));
+        assert_eq!((grid.title.as_str(), grid.sensitive), ("줄 수", true));
+        let grid = subline_i18n::with_lang(subline_i18n::Lang::En, || look(count, &parse("grid")));
+        assert_eq!(grid.title, "Rows");
         let stacked = look(count, &parse("dynamic"));
-        assert_eq!((stacked.title, stacked.subtitle, stacked.sensitive), (count.title, NOT_STACKED, false));
+        assert_eq!((stacked.title, stacked.subtitle, stacked.sensitive), (count.title.to_owned(), not_stacked(), false));
         let fixed = look(count, &parse("fixed"));
-        assert_eq!((fixed.title, fixed.subtitle, fixed.visible), (count.title, count.about, None));
+        assert_eq!((fixed.title, fixed.subtitle, fixed.visible), (count.title.to_owned(), count.about.to_owned(), None));
         assert_eq!(look(knob("workspaces.default"), &parse("fixed")).visible, Some(true));
         assert_eq!(look(knob("workspaces.columns"), &parse("fixed")).visible, Some(false));
         assert_eq!(steps(count, 1.0, &parse("grid")), Some((None, 2.0, true)));

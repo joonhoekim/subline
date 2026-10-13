@@ -6,11 +6,12 @@ use std::{cell::Cell, rc::Rc};
 
 use adw::prelude::*;
 use gtk::gio;
+use subline_i18n::tr;
 
 use crate::{autostart, pages::PageCtx, pinned, ui::Ui, widgets};
 
 pub struct FileKind {
-    pub title: &'static str,
+    pub title: fn() -> String,
     /// The type whose apps are offered and whose default is shown.
     pub main: &'static str,
     /// Types set along with it, where the chosen app takes them.
@@ -18,18 +19,18 @@ pub struct FileKind {
 }
 
 pub const KINDS: &[FileKind] = &[
-    FileKind { title: "웹 브라우저", main: "x-scheme-handler/https", more: &["x-scheme-handler/http", "text/html", "application/xhtml+xml"] },
-    FileKind { title: "메일", main: "x-scheme-handler/mailto", more: &[] },
-    FileKind { title: "파일", main: "inode/directory", more: &[] },
-    FileKind { title: "텍스트", main: "text/plain", more: &[] },
-    FileKind { title: "PDF", main: "application/pdf", more: &[] },
-    FileKind { title: "사진", main: "image/png", more: &["image/jpeg", "image/gif", "image/webp", "image/bmp", "image/tiff", "image/svg+xml", "image/heif", "image/avif"] },
+    FileKind { title: || tr!("apps-browser"), main: "x-scheme-handler/https", more: &["x-scheme-handler/http", "text/html", "application/xhtml+xml"] },
+    FileKind { title: || tr!("apps-mail"), main: "x-scheme-handler/mailto", more: &[] },
+    FileKind { title: || tr!("apps-files"), main: "inode/directory", more: &[] },
+    FileKind { title: || tr!("apps-text"), main: "text/plain", more: &[] },
+    FileKind { title: || tr!("apps-pdf"), main: "application/pdf", more: &[] },
+    FileKind { title: || tr!("apps-photos"), main: "image/png", more: &["image/jpeg", "image/gif", "image/webp", "image/bmp", "image/tiff", "image/svg+xml", "image/heif", "image/avif"] },
     FileKind {
-        title: "동영상",
+        title: || tr!("apps-videos"),
         main: "video/mp4",
         more: &["video/x-matroska", "video/webm", "video/quicktime", "video/x-msvideo", "video/mpeg", "video/ogg"],
     },
-    FileKind { title: "음악", main: "audio/mpeg", more: &["audio/flac", "audio/ogg", "audio/x-vorbis+ogg", "audio/opus", "audio/x-wav", "audio/mp4", "audio/aac"] },
+    FileKind { title: || tr!("apps-music"), main: "audio/mpeg", more: &["audio/flac", "audio/ogg", "audio/x-vorbis+ogg", "audio/opus", "audio/x-wav", "audio/mp4", "audio/aac"] },
 ];
 
 /// The types an app becomes the default for: the main one, and the others it says it takes
@@ -42,10 +43,10 @@ pub fn targets(kind: &FileKind, supported: &[String]) -> Vec<&'static str> {
 fn default_row(ui: &Ui, kind: &'static FileKind) -> adw::ComboRow {
     let apps: Vec<gio::AppInfo> = gio::AppInfo::all_for_type(kind.main).into_iter().filter(|a| a.should_show() || gio::AppInfo::default_for_type(kind.main, false).is_some_and(|d| d.equal(a))).collect();
     let names: Vec<String> = apps.iter().map(|a| a.display_name().to_string()).collect();
-    let row = widgets::combo_row(kind.title, &names, None);
+    let row = widgets::combo_row(&(kind.title)(), &names, None);
     row.set_sensitive(!apps.is_empty());
     if apps.is_empty() {
-        row.set_subtitle("열 수 있는 앱이 없다");
+        row.set_subtitle(&tr!("apps-none-can-open"));
     }
     let filling = Rc::new(Cell::new(true));
     let show = {
@@ -70,7 +71,7 @@ fn default_row(ui: &Ui, kind: &'static FileKind) -> adw::ComboRow {
             let supported: Vec<String> = app.supported_types().iter().map(|s| s.to_string()).collect();
             for t in targets(kind, &supported) {
                 if let Err(err) = app.set_as_default_for_type(t) {
-                    ui.toast(&format!("{}: 기본 앱을 바꾸지 못했다 ({err})", kind.title));
+                    ui.toast(&tr!("apps-default-failed", kind = (kind.title)(), err = err.to_string()));
                     show();
                     return;
                 }
@@ -89,8 +90,8 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     let file = ctx.file;
     let page = adw::PreferencesPage::new();
     let defaults = adw::PreferencesGroup::new();
-    defaults.set_title("기본 앱");
-    defaults.set_description(Some("파일이나 링크를 열 때 쓰는 앱"));
+    defaults.set_title(&tr!("apps-defaults"));
+    defaults.set_description(Some(&tr!("apps-defaults-about")));
     for kind in KINDS {
         defaults.add(&default_row(ui, kind));
     }
@@ -112,7 +113,7 @@ mod tests {
     fn types_set_with_the_main_one() {
         let browser = &KINDS[0];
         assert_eq!(targets(browser, &s(&["text/html", "x-scheme-handler/http", "x-scheme-handler/https"])), ["x-scheme-handler/https", "x-scheme-handler/http", "text/html"]);
-        let photos = KINDS.iter().find(|k| k.title == "사진").unwrap();
+        let photos = KINDS.iter().find(|k| k.main == "image/png").unwrap();
         assert_eq!(targets(photos, &s(&["image/png", "image/jpeg"])), ["image/png", "image/jpeg"]);
         assert_eq!(targets(photos, &s(&["image/*"])).len(), 1 + photos.more.len());
         assert_eq!(targets(photos, &s(&[])), ["image/png"], "the main type even when the app does not say");

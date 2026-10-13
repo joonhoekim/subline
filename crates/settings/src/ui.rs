@@ -3,6 +3,7 @@
 use std::{cell::RefCell, collections::HashMap};
 
 use adw::prelude::*;
+use subline_i18n::tr;
 
 #[derive(Clone)]
 pub struct Ui {
@@ -29,7 +30,7 @@ impl Ui {
     pub fn toast_undo(&self, text: &str, undo: impl Fn() + 'static) {
         let toast = adw::Toast::new(text);
         toast.set_use_markup(false);
-        toast.set_button_label(Some("되돌리기"));
+        toast.set_button_label(Some(&tr!("ui-undo")));
         toast.connect_button_clicked(move |_| undo());
         self.toasts.add_toast(toast);
     }
@@ -47,7 +48,7 @@ impl Ui {
     /// Asks before something that cannot be taken back; true when `verb` was chosen.
     pub async fn confirm(&self, heading: &str, body: &str, verb: &str) -> bool {
         let dialog = self.dialog(heading, body);
-        dialog.add_responses(&[("cancel", "취소"), ("yes", verb)]);
+        dialog.add_responses(&[("cancel", &tr!("ui-cancel")), ("yes", verb)]);
         dialog.set_response_appearance("yes", adw::ResponseAppearance::Destructive);
         dialog.set_close_response("cancel");
         dialog.choose_future(Some(&self.window)).await == "yes"
@@ -56,8 +57,8 @@ impl Ui {
 
 /// A long list to choose one of, with a search field over it.
 pub struct Choice {
-    pub title: &'static str,
-    pub placeholder: &'static str,
+    pub title: String,
+    pub placeholder: String,
     pub rows: Vec<adw::ActionRow>,
     /// The rows a query shows, in no particular order.
     pub filter: Box<dyn Fn(&str) -> Vec<usize>>,
@@ -69,11 +70,11 @@ impl Ui {
     /// Shows the list; the index of the row tapped, or `None` when closed.
     pub async fn choose(&self, choice: Choice) -> Option<usize> {
         let dialog = adw::Dialog::new();
-        dialog.set_title(choice.title);
+        dialog.set_title(&choice.title);
         dialog.set_content_width(520);
         dialog.set_content_height(640);
         let entry = gtk::SearchEntry::new();
-        entry.set_placeholder_text(Some(choice.placeholder));
+        entry.set_placeholder_text(Some(&choice.placeholder));
         entry.set_hexpand(true);
         let list = gtk::ListBox::new();
         list.add_css_class("boxed-list");

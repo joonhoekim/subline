@@ -3,10 +3,9 @@
 
 use adw::prelude::*;
 use gtk::{gio, glib};
+use subline_i18n::tr;
 
 use crate::{file::Shared, pages::PageCtx, ui::Ui, widgets};
-
-const NO_PICTURE: &str = "없음. 빈 칸과 오버뷰 뒤가 단색이다";
 
 pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     let page = adw::PreferencesPage::new();
@@ -25,10 +24,10 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
 
 fn picture_row(ui: &Ui, file: &Shared) -> adw::ActionRow {
     let row = adw::ActionRow::new();
-    row.set_title("배경 그림");
+    row.set_title(&tr!("display-picture"));
     row.set_subtitle_lines(0);
-    let clear = widgets::icon_button("edit-clear-symbolic", "그림 빼기(단색으로)");
-    let choose = gtk::Button::with_label("고르기");
+    let clear = widgets::icon_button("edit-clear-symbolic", &tr!("display-picture-clear"));
+    let choose = gtk::Button::with_label(&tr!("display-picture-choose"));
     choose.set_valign(gtk::Align::Center);
     row.add_suffix(&clear);
     row.add_suffix(&choose);
@@ -46,7 +45,7 @@ fn picture_row(ui: &Ui, file: &Shared) -> adw::ActionRow {
         file.listen(move |settings| {
             let path = settings.background_image.as_str();
             clear.set_visible(!path.is_empty());
-            row.set_subtitle(&glib::markup_escape_text(if path.is_empty() { NO_PICTURE } else { path }));
+            row.set_subtitle(&glib::markup_escape_text(&if path.is_empty() { tr!("display-no-picture") } else { path.to_owned() }));
         });
     }
     row
@@ -54,13 +53,13 @@ fn picture_row(ui: &Ui, file: &Shared) -> adw::ActionRow {
 
 fn pick(ui: &Ui, file: &Shared) {
     let filter = gtk::FileFilter::new();
-    filter.set_name(Some("그림"));
+    filter.set_name(Some(&tr!("display-pictures")));
     for mime in ["image/png", "image/jpeg", "image/webp"] {
         filter.add_mime_type(mime);
     }
     let filters = gio::ListStore::new::<gtk::FileFilter>();
     filters.append(&filter);
-    let dialog = gtk::FileDialog::builder().title("배경 그림 고르기").modal(true).filters(&filters).build();
+    let dialog = gtk::FileDialog::builder().title(tr!("display-picture-dialog")).modal(true).filters(&filters).build();
     let current = file.settings().background_image;
     match std::path::Path::new(&current).parent().filter(|_| !current.is_empty()) {
         Some(dir) => dialog.set_initial_folder(Some(&gio::File::for_path(dir))),

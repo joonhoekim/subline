@@ -10,6 +10,7 @@ use std::{
 use adw::prelude::*;
 use gtk::{gdk, glib};
 use subline_config::{ACTIONS, Action, Combo, Settings, edit_binding, same_combo};
+use subline_i18n::tr;
 use subline_ipc::{Request, Response};
 
 use crate::{file::Shared, ipc, knobs, pages::PageCtx, ui::Ui, widgets};
@@ -69,11 +70,11 @@ impl BindAction {
     pub fn label(&self) -> String {
         match self {
             BindAction::Named(name) => Action::get(name).map_or(*name, |a| a.label).to_owned(),
-            BindAction::Spawn(command) => format!("실행: {command}"),
-            BindAction::Workspace(n) => format!("워크스페이스 {n}로"),
-            BindAction::Grid(n) => format!("격자 {n}로"),
-            BindAction::SendToGrid(n) => format!("창을 격자 {n}로 보내기"),
-            BindAction::Unbind => "끔".to_owned(),
+            BindAction::Spawn(command) => tr!("keys-spawn", command = command.as_str()),
+            BindAction::Workspace(n) => tr!("keys-workspace", n = *n),
+            BindAction::Grid(n) => tr!("keys-grid", n = *n),
+            BindAction::SendToGrid(n) => tr!("keys-send-to-grid", n = *n),
+            BindAction::Unbind => tr!("value-off"),
         }
     }
 
@@ -94,7 +95,7 @@ impl BindAction {
 }
 
 pub fn action_label(action: &str) -> String {
-    BindAction::parse(action).map_or_else(|| format!("모르는 동작 ({action})"), |c| c.label())
+    BindAction::parse(action).map_or_else(|| tr!("keys-unknown-action", action = action), |c| c.label())
 }
 
 /// A key name as bindings write it: letters upper case ("J"), xkb's lower-case names with a
@@ -115,17 +116,17 @@ pub fn captured(mod_key: &str, logo: bool, alt: bool, ctrl: bool, shift: bool, k
 }
 
 /// A typed or recorded combination made ready for the file, or why it cannot be bound.
-pub fn check(text: &str, known_key: impl Fn(&str) -> bool) -> Result<String, &'static str> {
+pub fn check(text: &str, known_key: impl Fn(&str) -> bool) -> Result<String, String> {
     if text.trim().is_empty() {
-        return Err("키 조합을 누르거나 적는다");
+        return Err(tr!("keys-check-empty"));
     }
-    let mut combo = Combo::parse(text).ok_or("수식 키는 Mod, Ctrl, Alt, Shift만 쓴다")?;
+    let mut combo = Combo::parse(text).ok_or_else(|| tr!("keys-check-modifiers"))?;
     combo.key = key_text(&combo.key);
     if !combo.main {
-        return Err("Mod 키와 함께 눌러야 한다");
+        return Err(tr!("keys-check-mod"));
     }
     if !known_key(&combo.key) {
-        return Err("모르는 키 이름이다");
+        return Err(tr!("keys-check-unknown"));
     }
     Ok(combo.text())
 }
@@ -184,15 +185,15 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     let page = adw::PreferencesPage::new();
     ctx.add_groups(&page);
     let mine = adw::PreferencesGroup::new();
-    mine.set_title("내 단축키");
+    mine.set_title(&tr!("keys-mine"));
     let add = gtk::Button::new();
-    add.set_child(Some(&adw::ButtonContent::builder().icon_name("list-add-symbolic").label("더하기").build()));
+    add.set_child(Some(&adw::ButtonContent::builder().icon_name("list-add-symbolic").label(tr!("keys-add-button")).build()));
     add.add_css_class("flat");
     add.add_css_class("touch");
     mine.set_header_suffix(Some(&add));
     page.add(&mine);
     let effect = adw::PreferencesGroup::new();
-    effect.set_title("지금 쓰는 단축키");
+    effect.set_title(&tr!("keys-in-effect"));
     page.add(&effect);
     let this = Rc::new(Keys {
         ui: ui.clone(),
@@ -226,8 +227,8 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
 }
 
 impl Keys {
-    fn mod_name(settings: &Settings) -> &'static str {
-        knobs::choice_label("keys.mod", settings.choice("keys.mod")).split(' ').next().unwrap_or("Super")
+    fn mod_name(settings: &Settings) -> String {
+        knobs::choice_label("keys.mod", settings.choice("keys.mod")).split(' ').next().unwrap_or("Super").to_owned()
     }
 
     fn render_mine(self: &Rc<Self>, settings: &Settings) {
@@ -235,19 +236,16 @@ impl Keys {
         for row in rows.drain(..) {
             self.mine.remove(&row);
         }
-        self.mine.set_description(Some(&format!(
-            "고른 묶음 위에 덧씌우는 단축키다. Mod는 지금 {} 키다.{}",
-            Self::mod_name(settings),
-            if settings.bindings.is_empty() { " 아직 없다." } else { "" }
-        )));
+        let key = Self::mod_name(settings);
+        self.mine.set_description(Some(&if settings.bindings.is_empty() { tr!("keys-mine-about-none", key = key) } else { tr!("keys-mine-about", key = key) }));
         for (combo, action) in &settings.bindings {
             let row = adw::ActionRow::new();
             row.set_title(&glib::markup_escape_text(&action_label(action)));
             if BindAction::parse(action) == Some(BindAction::Unbind) {
-                row.set_subtitle("묶음에 있던 이 키를 쓰지 않는다");
+                row.set_subtitle(&tr!("keys-unbound"));
             }
             row.add_suffix(&keycap(combo));
-            let remove = widgets::icon_button("user-trash-symbolic", "지우기");
+            let remove = widgets::icon_button("user-trash-symbolic", &tr!("keys-remove"));
             row.add_suffix(&remove);
             widgets::navigable(&row);
             {
@@ -302,7 +300,7 @@ impl Keys {
             Err(err) => {
                 self.effect.set_description(None);
                 let row = adw::ActionRow::new();
-                row.set_title("subline에서 목록을 읽지 못했다");
+                row.set_title(&tr!("keys-in-effect-failed"));
                 row.set_subtitle(&glib::markup_escape_text(&err));
                 row.add_css_class("dim-label");
                 self.effect.add(&row);
@@ -311,14 +309,14 @@ impl Keys {
                 return;
             }
         };
-        self.effect.set_description(Some("묶음과 내 단축키를 합친, subline이 지금 쓰는 단축키다. 누르면 키나 동작을 바꾼다."));
+        self.effect.set_description(Some(&tr!("keys-in-effect-about")));
         let mine = self.file.settings().bindings;
         for (combo, action) in &list {
             let row = adw::ActionRow::new();
             row.set_title(&glib::markup_escape_text(&action_label(action)));
             let own = mine.iter().any(|(c, _)| same_combo(c, combo));
             if own {
-                let tag = gtk::Label::new(Some("내 설정"));
+                let tag = gtk::Label::new(Some(&tr!("keys-own-tag")));
                 tag.add_css_class("tag");
                 tag.set_valign(gtk::Align::Center);
                 row.add_suffix(&tag);
@@ -340,7 +338,7 @@ impl Keys {
                 let c = combo.clone();
                 self.file.change(move |text| edit_binding(text, &c, None));
                 let (file, action) = (self.file.clone(), action.to_owned());
-                self.ui.toast_undo(&format!("{combo} 단축키를 지웠다"), move || {
+                self.ui.toast_undo(&tr!("keys-removed", combo = combo.as_str()), move || {
                     let (combo, action) = (combo.clone(), action.clone());
                     file.change(move |text| edit_binding(text, &combo, Some(&action)));
                 });
@@ -349,7 +347,7 @@ impl Keys {
                 let c = combo.clone();
                 self.file.change(move |text| edit_binding(text, &c, Some("none")));
                 let file = self.file.clone();
-                self.ui.toast_undo(&format!("{combo}를 껐다"), move || {
+                self.ui.toast_undo(&tr!("keys-turned-off", combo = combo.as_str()), move || {
                     let combo = combo.clone();
                     file.change(move |text| edit_binding(text, &combo, None));
                 });
@@ -423,17 +421,11 @@ impl BindingDialog {
     fn new(keys: &Rc<Keys>, origin: Origin, action: Option<&str>) -> Rc<Self> {
         let settings = keys.file.settings();
         let (heading, remove) = match &origin {
-            Origin::New => ("단축키 더하기", None),
-            Origin::Mine(_) => ("단축키 바꾸기", Some("지우기")),
-            Origin::Preset(_) => ("단축키 바꾸기", Some("끄기")),
+            Origin::New => (tr!("keys-add"), None),
+            Origin::Mine(_) => (tr!("keys-change"), Some(tr!("keys-remove"))),
+            Origin::Preset(_) => (tr!("keys-change"), Some(tr!("keys-turn-off"))),
         };
-        let dialog = adw::AlertDialog::new(
-            Some(heading),
-            Some(&format!(
-                "Mod는 {} 키다. 가운데 단추를 누른 뒤 키를 누르거나 조합을 직접 적는다. 지금 쓰는 조합은 subline이 먼저 받으므로 적어서 고른다.",
-                Keys::mod_name(&settings)
-            )),
-        );
+        let dialog = adw::AlertDialog::new(Some(&heading), Some(&tr!("keys-dialog-about", key = Keys::mod_name(&settings))));
         let body = gtk::Box::new(gtk::Orientation::Vertical, 12);
         let capture = gtk::ToggleButton::new();
         capture.add_css_class("capture");
@@ -446,20 +438,20 @@ impl BindingDialog {
         list.add_css_class("boxed-list");
         list.set_selection_mode(gtk::SelectionMode::None);
         let combo_row = adw::EntryRow::new();
-        combo_row.set_title("키 조합");
+        combo_row.set_title(&tr!("keys-combo"));
         if let Origin::Mine(c) | Origin::Preset(c) = &origin {
             combo_row.set_text(c);
         }
         list.append(&combo_row);
         let mut labels: Vec<String> = ACTIONS.iter().map(|a| a.label.to_owned()).collect();
-        labels.extend(["명령 실행".to_owned(), "워크스페이스로 가기".to_owned(), "격자로 가기".to_owned(), "창을 격자로 보내기".to_owned(), "끄기 (묶음의 키를 풀기)".to_owned()]);
-        let action_row = widgets::combo_row("동작", &labels, None);
+        labels.extend([tr!("keys-action-spawn"), tr!("keys-action-workspace"), tr!("keys-action-grid"), tr!("keys-action-send-to-grid"), tr!("keys-action-unbind")]);
+        let action_row = widgets::combo_row(&tr!("keys-action"), &labels, None);
         list.append(&action_row);
         let command_row = adw::EntryRow::new();
-        command_row.set_title("명령");
+        command_row.set_title(&tr!("keys-command"));
         list.append(&command_row);
         let number_row = adw::SpinRow::with_range(1.0, 20.0, 1.0);
-        number_row.set_title("번호");
+        number_row.set_title(&tr!("keys-number"));
         number_row.set_focus_on_click(false);
         list.append(&number_row);
         body.append(&list);
@@ -477,12 +469,12 @@ impl BindingDialog {
             _ => {}
         }
 
-        dialog.add_response("cancel", "취소");
+        dialog.add_response("cancel", &tr!("ui-cancel"));
         if let Some(verb) = remove {
-            dialog.add_response("remove", verb);
+            dialog.add_response("remove", &verb);
             dialog.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
         }
-        dialog.add_response("save", "저장");
+        dialog.add_response("save", &tr!("keys-save"));
         dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);
         dialog.set_default_response(Some("save"));
         dialog.set_close_response("cancel");
@@ -580,13 +572,13 @@ impl BindingDialog {
         let text = self.combo_row.text();
         self.shown.set_text(&match (self.capture.is_active(), self.partial.borrow().as_ref()) {
             (true, Some(p)) => format!("{p}…"),
-            (true, None) => "키를 누른다…".to_owned(),
-            (false, _) if text.trim().is_empty() => "눌러서 키 받기".to_owned(),
+            (true, None) => tr!("keys-press"),
+            (false, _) if text.trim().is_empty() => tr!("keys-tap-to-record"),
             (false, _) => checked.clone().unwrap_or_else(|_| text.trim().to_owned()),
         });
         let (message, bad) = match &checked {
-            Err(why) => ((*why).to_owned(), !text.trim().is_empty()),
-            Ok(_) if !picked.valid() => ("실행할 명령을 적는다".to_owned(), false),
+            Err(why) => (why.clone(), !text.trim().is_empty()),
+            Ok(_) if !picked.valid() => (tr!("keys-command-needed"), false),
             Ok(combo) => {
                 let editing = match &self.origin {
                     Origin::Mine(c) | Origin::Preset(c) => Some(c.as_str()),
@@ -594,7 +586,7 @@ impl BindingDialog {
                 };
                 let in_effect = self.keys.effect_list.borrow();
                 match conflict(&in_effect, combo, editing, &picked.text()) {
-                    Some(other) => (format!("{combo}는 지금 ‘{}’에 쓰인다. 저장하면 바뀐다.", action_label(other)), true),
+                    Some(other) => (tr!("keys-conflict", combo = combo.as_str(), action = action_label(other)), true),
                     None => (String::new(), false),
                 }
             }
@@ -709,7 +701,7 @@ mod tests {
             let name = serde_json::to_value(action).unwrap();
             assert!(ACTIONS.iter().any(|a| name == a.name), "{name} has no row in the action table");
         }
-        assert_eq!(action_label("screenshot"), "스크린샷 찍기");
+        subline_i18n::with_lang(subline_i18n::Lang::Ko, || assert_eq!(action_label("screenshot"), "스크린샷 찍기"));
     }
 
     #[test]
@@ -719,9 +711,12 @@ mod tests {
         }
         assert_eq!(BindAction::parse("workspace:0"), None);
         assert_eq!(BindAction::parse("fly"), None);
-        assert_eq!(action_label("spawn:foot"), "실행: foot");
-        assert_eq!(action_label("workspace:2"), "워크스페이스 2로");
-        assert_eq!(action_label("fly"), "모르는 동작 (fly)");
+        subline_i18n::with_lang(subline_i18n::Lang::Ko, || {
+            assert_eq!(action_label("spawn:foot"), "실행: foot");
+            assert_eq!(action_label("workspace:2"), "워크스페이스 2로");
+            assert_eq!(action_label("fly"), "모르는 동작 (fly)");
+        });
+        subline_i18n::with_lang(subline_i18n::Lang::En, || assert_eq!(action_label("workspace:2"), "Go to workspace 2"));
         assert!(!BindAction::Spawn(String::new()).valid());
         for (i, a) in ACTIONS.iter().enumerate() {
             assert_eq!(BindAction::Named(a.name).index(), i);

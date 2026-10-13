@@ -6,6 +6,7 @@ use std::{collections::BTreeMap, process::Command, rc::Rc, time::Duration};
 
 use adw::prelude::*;
 use gtk::{gio, glib};
+use subline_i18n::tr;
 
 use crate::{
     bus,
@@ -151,15 +152,15 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
 fn build(sys: System) -> Rc<Page> {
     let page = sys.page.clone();
     let group = adw::PreferencesGroup::new();
-    group.set_title("시스템");
-    group.set_description(Some("모든 사용자와 로그인 화면에 적용되고, 다음 로그인부터 보인다."));
-    let row = |title: &str| {
-        let row = widgets::nav_row(title);
+    group.set_title(&tr!("language-system"));
+    group.set_description(Some(&tr!("language-system-about")));
+    let row = |title: String| {
+        let row = widgets::nav_row(&title);
         group.add(&row);
         row
     };
-    let lang = row("언어");
-    let formats = row("형식");
+    let lang = row(tr!("language-language"));
+    let formats = row(tr!("language-formats"));
     page.add(&group);
     let this = Rc::new(Page { sys, lang, formats, current: Default::default() });
     {
@@ -194,7 +195,7 @@ impl SystemPage for Page {
             Ok(p) => bus::get(&p, "Locale").unwrap_or_default(),
             Err(err) => {
                 eprintln!("subline-settings: localed: {err}");
-                self.lang.set_subtitle("localed에 닿지 못했다");
+                self.lang.set_subtitle(&tr!("language-no-service"));
                 return;
             }
         };
@@ -203,7 +204,7 @@ impl SystemPage for Page {
         self.lang.set_subtitle(&glib::markup_escape_text(&format!("{} · {lang}", title(&lang))));
         self.formats.set_subtitle(&glib::markup_escape_text(&match v.get("LC_TIME") {
             Some(f) if *f != lang => format!("{} · {f}", title(f)),
-            _ => "언어와 같게".to_owned(),
+            _ => tr!("language-same"),
         }));
         self.current.replace(list);
     }
@@ -214,7 +215,7 @@ impl Page {
         glib::spawn_future_local(async move {
             let mut locales = gio::spawn_blocking(installed).await.unwrap_or_default();
             if locales.is_empty() {
-                self.sys.ui.toast("설치된 로케일 목록을 읽지 못했다");
+                self.sys.ui.toast(&tr!("language-list-failed"));
                 return;
             }
             locales.sort_by_key(|l| (title(l) == *l, title(l), l.clone()));
@@ -236,7 +237,7 @@ impl Page {
                             row.set_title(&title(l));
                             row.set_subtitle(l);
                         }
-                        None => row.set_title("언어와 같게"),
+                        None => row.set_title(&tr!("language-same")),
                     }
                     if *item == chosen {
                         row.add_suffix(&gtk::Image::from_icon_name("object-select-symbolic"));
@@ -244,10 +245,10 @@ impl Page {
                     row
                 })
                 .collect();
-            let found: Vec<String> = items.iter().map(|i| i.as_deref().map(words).unwrap_or_else(|| "언어와 같게".into())).collect();
+            let found: Vec<String> = items.iter().map(|i| i.as_deref().map(words).unwrap_or_else(|| tr!("language-same").to_lowercase())).collect();
             let choice = Choice {
-                title: if formats { "형식" } else { "언어" },
-                placeholder: "언어나 나라 찾기",
+                title: if formats { tr!("language-formats") } else { tr!("language-language") },
+                placeholder: tr!("language-search"),
                 rows,
                 filter: widgets::words_filter(found),
                 current: items.iter().position(|i| *i == chosen),
@@ -258,9 +259,9 @@ impl Page {
             }
             let list = if formats { with(&current, None, Some(item.as_deref())) } else { with(&current, item.as_deref(), None) };
             if let Err(err) = bus::call_auth(&self.sys.bus, LOCALE, LOCALE_PATH, LOCALE, "SetLocale", &(list, true)).await {
-                self.sys.ui.report("바꾸지 못했다", bus::error_name(&err));
+                self.sys.ui.report(&tr!("language-failed"), bus::error_name(&err));
             } else {
-                self.sys.ui.toast("다음 로그인부터 바뀐다");
+                self.sys.ui.toast(&tr!("language-next-login"));
             }
             self.sys.kick();
         });
