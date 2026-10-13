@@ -83,6 +83,7 @@ rustPlatform.buildRustPackage {
     substituteInPlace $out/share/wayland-sessions/subline.desktop --replace-fail "Exec=subline-session" "Exec=$out/bin/subline-session"
     install -Dm644 tools/session/io.github.joonhoekim.SublineSettings.desktop -t $out/share/applications
     install -Dm644 tools/session/subline-portals.conf -t $out/share/xdg-desktop-portal
+    install -Dm644 tools/session/subline-session.target -t $out/lib/systemd/user
   '';
 
   # EGL, the Wayland client library (nested in winit) and xkbcommon are opened at run time.

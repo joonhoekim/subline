@@ -933,13 +933,14 @@ fn the_live_runner_drives_it() {
         kms_shows(setup, "Virtual-1", Some("2560x1600"));
         drm.wait_still();
         let out = setup.out.clone().unwrap_or_else(|| drm.dir.clone()).join("live");
-        // vt: a VT switch takes seat0's screen, the owner's. journal: the owner's session log.
+        // vt: a VT switch takes seat0's screen, the owner's. journal, session: the owner's session log
+        // and units.
         // traces: recorded on the tablet's portrait panel, which no vkms mode is (replay.rs plays
         // them headless).
         let status = drm
             .client(subline_check())
             .env("DBUS_SESSION_BUS_ADDRESS", &drm._bus.address)
-            .args(["live", "--intrusive", "--force", "--isolated", "--skip", "vt,journal,traces", "--out"])
+            .args(["live", "--intrusive", "--force", "--isolated", "--skip", "vt,journal,session,traces", "--out"])
             .arg(&out)
             .stdout(Stdio::null())
             .status()

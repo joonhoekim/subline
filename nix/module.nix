@@ -32,6 +32,8 @@ in
           pkgs.xwayland-satellite
         ];
         services.displayManager.sessionPackages = [ cfg.package ];
+        # subline-session.target, which subline starts and stops.
+        systemd.packages = [ cfg.package ];
 
         xdg.portal = {
           enable = true;

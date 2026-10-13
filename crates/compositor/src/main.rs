@@ -209,8 +209,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if greeter {
         state.greeter_start();
-    } else if drm {
-        session_env::start(session_env::manager(no_session_env), &state.socket_name);
+    }
+    let manager = (drm && !greeter).then(|| session_env::manager(no_session_env));
+    if let Some(manager) = manager {
+        session_env::start(manager, &state.socket_name);
     }
 
     if (drm || session) && !greeter {
@@ -229,6 +231,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.redraw_queued();
         state.loop_turned();
     })?;
+    if !state.restart_requested
+        && let Some(manager) = manager
+    {
+        session_env::stop(manager);
+    }
     if state.restart_requested {
         let socket = state.socket_name.clone();
         let seat = state.backend.seat_source();

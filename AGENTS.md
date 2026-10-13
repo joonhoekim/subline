@@ -49,7 +49,7 @@
   덤프 요약: `jq -s 'map(.parts|to_entries[])|group_by(.key)|map({part:.[0].key,total_ms:(map(.value)|add/1000),worst_ms:(map(.value)|max/1000)})|sort_by(-.total_ms)' ~/perf.jsonl`.
   로그인 없이 빨리 돌려 볼 때는 `tools/drm.sh start|restart|stop`을 쓴다(디스플레이 매니저를 내리고 seatd로 실행. 이때는 로그인 세션이 아니라 센서를 쓰려면 `tools/polkit` 규칙이 필요하다).
   디스플레이 매니저를 내리기 전에 nautice 소리가 끝났는지 확인한다(재생 중 세션이 바뀌면 오디오가 멈출 수 있다).
-- 기기 세션이 기대는 것: mate-polkit(인증 에이전트, XDG 자동 시작으로 뜸), `/etc/xdg/xdg-desktop-portal/subline-portals.conf`(install.sh가 설치), `/usr/local/bin/xwayland-satellite`(X11 앱, 소스에서 빌드: `~/build/xwayland-satellite`). 배치 복원 상태는 `~/.local/state/subline/session.json`이다. 시험 중 앱이 마구 다시 열리면 이 파일을 지우거나 `session.restore = false`.
+- 기기 세션이 기대는 것: mate-polkit(인증 에이전트, XDG 자동 시작으로 뜸. subline이 시작하는 `subline-session.target`이 `xdg-desktop-autostart.target`을 끌어온다), `/etc/xdg/xdg-desktop-portal/subline-portals.conf`(install.sh가 설치), `/usr/local/bin/xwayland-satellite`(X11 앱, 소스에서 빌드: `~/build/xwayland-satellite`). 배치 복원 상태는 `~/.local/state/subline/session.json`이다. 시험 중 앱이 마구 다시 열리면 이 파일을 지우거나 `session.restore = false`.
 - 다른 기기 설치는 [docs/install.md](docs/install.md): Debian은 `tools/session/install.sh`, NixOS는 레포의 `flake.nix`(`nix/package.nix`, NixOS 모듈 `nix/module.nix`, `nix develop`).
   둘 다 `-p subline -p subline-settings`만 짓는다(voice 크레이트는 태블릿 전용). `Cargo.lock`의 Smithay 리비전을 올리면 `nix/package.nix`의 `outputHashes`도 바꾼다.
   태블릿에도 nix가 있지만 사용자가 `nix-users`에 없어 `sudo nix build`(패키지), `sudo nix flake check`(패키지와 순수 크레이트 시험, 컴포지터의 headless 시험은 빠진다)로 짓는다. `nix develop`은 같은 라이브러리를 갖춘 셸이다.

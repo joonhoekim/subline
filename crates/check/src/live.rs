@@ -430,6 +430,7 @@ impl Live {
         self.step("quiet", "toplevels", Self::q_toplevels);
         self.step("quiet", "swayidle", Self::q_swayidle);
         self.step("quiet", "clipboard", Self::q_clipboard);
+        self.step("quiet", "session", Self::q_session);
         self.step("quiet", "journal", Self::q_journal);
         self.step("quiet", "idle-perf", Self::q_idle_perf);
     }
@@ -614,6 +615,26 @@ impl Live {
             (true, Some(p)) if p == token => Ok(Done::Pass(format!("wl-copy → wl-paste round trip; owner's {} restored", if saved.is_some() { "text" } else { "empty clipboard" }))),
             (ok, p) => Err(format!("wl-copy ok {ok}, wl-paste gave {p:?}")),
         }
+    }
+
+    /// The session's target is up and has brought graphical-session.target and autostart (the
+    /// polkit agent) with it.
+    fn q_session(&mut self) -> Step {
+        if !have("systemctl") {
+            return Ok(Done::Skip("no systemctl".into()));
+        }
+        let units = ["subline-session.target", "graphical-session.target"];
+        let down: Vec<&str> = units.iter().copied().filter(|u| output("systemctl", &["--user", "is-active", "--quiet", u]).is_none()).collect();
+        if !down.is_empty() {
+            return Err(format!("not active: {down:?}"));
+        }
+        let list = |state: &str| output("systemctl", &["--user", "list-units", "--plain", "--no-legend", "--state", state, "app-*@autostart.service"]).unwrap_or_default();
+        let failed: Vec<String> = list("failed").lines().filter_map(|l| l.split_whitespace().next().map(str::to_owned)).collect();
+        if !failed.is_empty() {
+            return Err(format!("autostart failed: {failed:?}"));
+        }
+        let running: Vec<String> = list("active").lines().filter_map(|l| l.split_whitespace().next().map(str::to_owned)).collect();
+        Ok(Done::Pass(format!("targets up; autostart: {}", running.join(", "))))
     }
 
     fn q_journal(&mut self) -> Step {

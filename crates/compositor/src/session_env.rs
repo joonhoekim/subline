@@ -62,9 +62,22 @@ pub fn start(manager: Manager, socket: &OsStr) {
                 .args(["--user", "stop", "xdg-desktop-portal.service", "xdg-desktop-portal-gtk.service", "xdg-desktop-portal-gnome.service"])
                 .status();
             // The desktop entries in autostart (systemd's generator honors OnlyShowIn/NotShowIn
-            // against XDG_CURRENT_DESKTOP, set just above): the polkit agent among them.
-            let _ = Command::new("systemctl").args(["--user", "start", "--no-block", "xdg-desktop-autostart.target"]).status();
+            // against XDG_CURRENT_DESKTOP, set just above): the polkit agent among them. Their
+            // target refuses a start of its own; the session's target wants it.
+            let status = Command::new("systemctl").args(["--user", "start", "--no-block", TARGET]).status();
+            if !status.as_ref().is_ok_and(|s| s.success()) {
+                tracing::warn!(?status, "{TARGET} not started: no graphical-session.target, no autostart");
+            }
         }
+    }
+}
+
+const TARGET: &str = "subline-session.target";
+
+/// The session is over (not restarted): graphical-session.target and what is part of it stop.
+pub fn stop(manager: Manager) {
+    if manager == Manager::Own {
+        let _ = Command::new("systemctl").args(["--user", "stop", TARGET]).status();
     }
 }
 

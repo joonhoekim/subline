@@ -47,6 +47,8 @@ case "${1:-}" in
     sudo install -m 755 "$here/subline-session" /usr/local/bin/subline-session
     sudo install -m 644 "$here/subline.desktop" /usr/share/wayland-sessions/subline.desktop
     sudo install -D -m 644 "$here/subline-portals.conf" /etc/xdg/xdg-desktop-portal/subline-portals.conf
+    sudo install -D -m 644 "$here/subline-session.target" /usr/local/lib/systemd/user/subline-session.target
+    systemctl --user daemon-reload
     [ -f /etc/greetd/config.toml.dist ] || sudo cp /etc/greetd/config.toml /etc/greetd/config.toml.dist
     sudo install -m 644 "$here/greetd.toml" /etc/greetd/config.toml
     # The greeter needs no sound, and a second PipeWire holding the audio DSP next to the user's
