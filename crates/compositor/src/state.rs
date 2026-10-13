@@ -447,6 +447,7 @@ impl Subline {
         for output in moved {
             self.with_display(&output, |s| s.home_gives_way());
         }
+        self.verify_invariants();
     }
 
     /// Moves every display's windows to where its motion has them this frame. What windows are
