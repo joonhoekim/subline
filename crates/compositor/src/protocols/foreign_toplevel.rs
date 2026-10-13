@@ -139,6 +139,7 @@ impl Subline {
         if closed {
             self.captures_drop_gone();
         }
+        let mut sent = closed;
 
         // The window losing the keyboard is told before the one gaining it.
         let mut order: Vec<&Window> = windows.iter().collect();
@@ -156,6 +157,7 @@ impl Subline {
                     t.add_wlr(&dh, manager);
                 }
                 ft.toplevels.push(t);
+                sent = true;
                 continue;
             };
             let title_changed = t.title != title;
@@ -184,9 +186,15 @@ impl Subline {
                 changed |= title_changed || app_id_changed || activated_changed;
                 if changed {
                     handle.done();
+                    sent = true;
                 }
             }
+            sent |= title_changed || app_id_changed;
             (t.title, t.app_id, t.activated, t.output) = (title, app_id, activated, output);
+        }
+        // The loop runs this after dispatching; what changed goes out without waiting for a frame.
+        if sent {
+            let _ = self.display_handle.flush_clients();
         }
     }
 

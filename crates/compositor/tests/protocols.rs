@@ -1,0 +1,477 @@
+//! The small desktop protocols, each as the tool that uses it would: task bars
+//! (foreign-toplevel), clipboard managers (data-control), idle daemons (idle-notify), games
+//! (pointer-constraints, relative-pointer), toolkits (xdg-decoration).
+
+mod common;
+
+use std::{
+    os::{fd::AsFd, fd::AsRawFd, unix::net::UnixStream},
+    sync::atomic::Ordering,
+    time::{Duration, Instant},
+};
+
+use common::{Compositor, client::TestWindow, wait_for};
+use subline_ipc::{Request, Response};
+use wayland_client::{
+    Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum, event_created_child,
+    globals::{GlobalList, GlobalListContents, registry_queue_init},
+    protocol::{wl_buffer, wl_compositor, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface},
+};
+use wayland_protocols::{
+    ext::{
+        data_control::v1::client::{
+            ext_data_control_device_v1::{self, ExtDataControlDeviceV1},
+            ext_data_control_manager_v1::ExtDataControlManagerV1,
+            ext_data_control_offer_v1::{self, ExtDataControlOfferV1},
+            ext_data_control_source_v1::{self, ExtDataControlSourceV1},
+        },
+        foreign_toplevel_list::v1::client::{
+            ext_foreign_toplevel_handle_v1::{self, ExtForeignToplevelHandleV1},
+            ext_foreign_toplevel_list_v1::{self, ExtForeignToplevelListV1},
+        },
+        idle_notify::v1::client::{
+            ext_idle_notification_v1::{self, ExtIdleNotificationV1},
+            ext_idle_notifier_v1::ExtIdleNotifierV1,
+        },
+    },
+    wp::{
+        pointer_constraints::zv1::client::{
+            zwp_locked_pointer_v1::{self, ZwpLockedPointerV1},
+            zwp_pointer_constraints_v1::{Lifetime, ZwpPointerConstraintsV1},
+        },
+        relative_pointer::zv1::client::{
+            zwp_relative_pointer_manager_v1::ZwpRelativePointerManagerV1,
+            zwp_relative_pointer_v1::{self, ZwpRelativePointerV1},
+        },
+    },
+    xdg::{
+        decoration::zv1::client::{
+            zxdg_decoration_manager_v1::ZxdgDecorationManagerV1,
+            zxdg_toplevel_decoration_v1::{self, Mode, ZxdgToplevelDecorationV1},
+        },
+        shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base},
+    },
+};
+use wayland_protocols_wlr::foreign_toplevel::v1::client::{
+    zwlr_foreign_toplevel_handle_v1::{self, ZwlrForeignToplevelHandleV1},
+    zwlr_foreign_toplevel_manager_v1::{self, ZwlrForeignToplevelManagerV1},
+};
+
+#[derive(Default, Debug, Clone)]
+struct Toplevel {
+    title: String,
+    app_id: String,
+    activated: bool,
+    closed: bool,
+}
+
+#[derive(Default)]
+struct State {
+    wlr: Vec<(ZwlrForeignToplevelHandleV1, Toplevel)>,
+    ext: Vec<(ExtForeignToplevelHandleV1, Toplevel)>,
+    idle: Vec<&'static str>,
+    decoration: Option<Mode>,
+    configured: Option<(u32, (i32, i32))>,
+    entered: bool,
+    locked: bool,
+    relative: (f64, f64),
+    offers: Vec<(ExtDataControlOfferV1, Vec<String>)>,
+    selection: Option<ExtDataControlOfferV1>,
+    sent: Vec<String>,
+}
+
+struct Client {
+    _conn: Connection,
+    queue: EventQueue<State>,
+    state: State,
+    globals: GlobalList,
+}
+
+impl Client {
+    fn connect(compositor: &Compositor) -> Self {
+        let conn = Connection::from_socket(UnixStream::connect(&compositor.wayland).unwrap()).unwrap();
+        let (globals, queue) = registry_queue_init::<State>(&conn).unwrap();
+        Self { _conn: conn, queue, state: State::default(), globals }
+    }
+
+    fn bind<I: Proxy + 'static>(&self, version: u32) -> I
+    where
+        State: Dispatch<I, ()>,
+    {
+        self.globals.bind(&self.queue.handle(), 1..=version, ()).unwrap_or_else(|_| panic!("{}", I::interface().name))
+    }
+
+    fn until(&mut self, what: &str, done: impl Fn(&State) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !done(&self.state) {
+            assert!(Instant::now() < deadline, "timed out waiting for {what}");
+            self.queue.flush().unwrap();
+            if let Some(guard) = self.queue.prepare_read() {
+                let mut pfd = libc::pollfd { fd: guard.connection_fd().as_raw_fd(), events: libc::POLLIN, revents: 0 };
+                // Safety: one valid pollfd for the duration of the call.
+                if unsafe { libc::poll(&mut pfd, 1, 20) } > 0 {
+                    let _ = guard.read();
+                }
+            }
+            self.queue.dispatch_pending(&mut self.state).unwrap();
+        }
+    }
+
+    fn roundtrip(&mut self) {
+        self.queue.roundtrip(&mut self.state).unwrap();
+    }
+
+    /// A gray xdg toplevel, drawn at the size it is configured to.
+    fn window(&mut self, app_id: &str) -> (wl_surface::WlSurface, xdg_toplevel::XdgToplevel) {
+        let qh = self.queue.handle();
+        let compositor: wl_compositor::WlCompositor = self.bind(4);
+        let wm: xdg_wm_base::XdgWmBase = self.bind(1);
+        let surface = compositor.create_surface(&qh, ());
+        let xdg = wm.get_xdg_surface(&surface, &qh, ());
+        let toplevel = xdg.get_toplevel(&qh, ());
+        toplevel.set_app_id(app_id.into());
+        (surface, toplevel)
+    }
+
+    fn draw(&mut self, surface: &wl_surface::WlSurface, (w, h): (i32, i32)) {
+        let qh = self.queue.handle();
+        let shm: wl_shm::WlShm = self.bind(1);
+        let file = tempfile();
+        file.set_len((w * h * 4) as u64).unwrap();
+        let pool = shm.create_pool(file.as_fd(), w * h * 4, &qh, ());
+        let buffer = pool.create_buffer(0, w, h, w * 4, wl_shm::Format::Xrgb8888, &qh, ());
+        pool.destroy();
+        surface.attach(Some(&buffer), 0, 0);
+        surface.damage_buffer(0, 0, w, h);
+        surface.commit();
+    }
+}
+
+fn tempfile() -> std::fs::File {
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let path = std::env::temp_dir().join(format!("subline-proto-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+    let file = std::fs::File::options().read(true).write(true).create(true).truncate(true).open(&path).unwrap();
+    let _ = std::fs::remove_file(&path);
+    file
+}
+
+fn open(compositor: &Compositor, app: &str) -> TestWindow {
+    let w = TestWindow::open(&compositor.wayland, app, 0xff808080);
+    wait_for(app, || (compositor.focused_app()? == app).then_some(()));
+    wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    w
+}
+
+#[test]
+fn version_lists_the_globals_served() {
+    let compositor = Compositor::start_rotated("1280x800", 0);
+    let Response::Version { protocols, .. } = compositor.send(Request::Version) else { panic!() };
+    let client = Client::connect(&compositor);
+    let served: Vec<String> = client.globals.contents().clone_list().into_iter().map(|g| g.interface).collect();
+    for p in &protocols {
+        assert!(served.contains(p), "{p} is listed but not served");
+    }
+    for p in &served {
+        assert!(protocols.contains(p), "{p} is served but not listed");
+    }
+    for p in ["zwlr_screencopy_manager_v1", "ext_image_copy_capture_manager_v1", "zxdg_decoration_manager_v1", "ext_idle_notifier_v1", "zwlr_foreign_toplevel_manager_v1"] {
+        assert!(protocols.iter().any(|g| g == p), "{p}");
+    }
+}
+
+#[test]
+fn windows_are_told_the_server_decorates_them() {
+    let compositor = Compositor::start_rotated("1280x800", 0);
+    let mut client = Client::connect(&compositor);
+    let qh = client.queue.handle();
+    let manager: ZxdgDecorationManagerV1 = client.bind(1);
+    let (surface, toplevel) = client.window("test.decorated");
+    let decoration = manager.get_toplevel_decoration(&toplevel, &qh, ());
+    decoration.set_mode(Mode::ClientSide);
+    surface.commit();
+    client.until("configure", |s| s.configured.is_some());
+    assert_eq!(client.state.decoration, Some(Mode::ServerSide), "asked for client side, told server side");
+}
+
+#[test]
+fn task_bars_list_activate_and_close_windows() {
+    let compositor = Compositor::start_rotated("1280x800", 0);
+    let a = open(&compositor, "test.a");
+    let _b = open(&compositor, "test.b");
+    let mut client = Client::connect(&compositor);
+    let _wlr: ZwlrForeignToplevelManagerV1 = client.bind(3);
+    let _ext: ExtForeignToplevelListV1 = client.bind(1);
+    client.until("both windows listed", |s| s.wlr.iter().filter(|(_, t)| t.app_id.starts_with("test.")).count() == 2 && s.ext.len() == 2);
+    let app = |s: &State, id: &str| s.wlr.iter().find(|(_, t)| t.app_id == id).unwrap().1.clone();
+    assert!(app(&client.state, "test.b").activated && !app(&client.state, "test.a").activated, "the focused window is the activated one");
+    assert!(client.state.ext.iter().any(|(_, t)| t.app_id == "test.a"));
+
+    let seat: wl_seat::WlSeat = client.bind(1);
+    let handle = client.state.wlr.iter().find(|(_, t)| t.app_id == "test.a").unwrap().0.clone();
+    handle.activate(&seat);
+    client.until("a activated", |s| s.wlr.iter().any(|(_, t)| t.app_id == "test.a" && t.activated));
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
+
+    handle.close();
+    client.roundtrip();
+    wait_for("a closes", || a.closed.load(Ordering::Relaxed).then_some(()));
+    client.until("a gone from the lists", |s| s.wlr.iter().any(|(_, t)| t.app_id == "test.a" && t.closed) && s.ext.iter().any(|(_, t)| t.app_id == "test.a" && t.closed));
+}
+
+#[test]
+fn idle_is_heard_after_quiet_and_ends_with_input() {
+    let compositor = Compositor::start_rotated("1280x800", 0);
+    let mut client = Client::connect(&compositor);
+    let qh = client.queue.handle();
+    let notifier: ExtIdleNotifierV1 = client.bind(2);
+    let seat: wl_seat::WlSeat = client.bind(1);
+    let _n = notifier.get_idle_notification(300, &seat, &qh, ());
+    client.until("idled", |s| s.idle == ["idled"]);
+    compositor.pointer_by(5.0, 0.0);
+    client.until("resumed", |s| s.idle == ["idled", "resumed"]);
+    client.until("idle again", |s| s.idle.len() >= 3);
+    assert_eq!(client.state.idle, ["idled", "resumed", "idled"]);
+}
+
+#[test]
+fn clipboard_managers_set_and_read_the_clipboard() {
+    let compositor = Compositor::start_rotated("1280x800", 0);
+    let mut setter = Client::connect(&compositor);
+    let qh = setter.queue.handle();
+    let manager: ExtDataControlManagerV1 = setter.bind(1);
+    let seat: wl_seat::WlSeat = setter.bind(1);
+    let source = manager.create_data_source(&qh, ());
+    source.offer("text/plain;charset=utf-8".into());
+    let device = manager.get_data_device(&seat, &qh, ());
+    device.set_selection(Some(&source));
+    setter.roundtrip();
+
+    let mut reader = Client::connect(&compositor);
+    let qh = reader.queue.handle();
+    let manager: ExtDataControlManagerV1 = reader.bind(1);
+    let seat: wl_seat::WlSeat = reader.bind(1);
+    let _device = manager.get_data_device(&seat, &qh, ());
+    reader.until("the selection", |s| s.selection.is_some());
+    let offer = reader.state.selection.clone().unwrap();
+    let mimes = reader.state.offers.iter().find(|(o, _)| *o == offer).map(|(_, m)| m.clone()).unwrap_or_default();
+    assert!(mimes.iter().any(|m| m == "text/plain;charset=utf-8"), "{mimes:?}");
+
+    let (mut rx, tx) = std::io::pipe().unwrap();
+    offer.receive("text/plain;charset=utf-8".into(), tx.as_fd());
+    drop(tx);
+    reader.roundtrip();
+    setter.until("asked to send", |s| !s.sent.is_empty());
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut rx, &mut text).unwrap();
+    assert_eq!(text, "copied by a clipboard manager");
+}
+
+#[test]
+fn a_locked_pointer_stays_and_its_window_hears_the_motion() {
+    let compositor = Compositor::start_rotated("1280x800", 0);
+    let mut client = Client::connect(&compositor);
+    let qh = client.queue.handle();
+    let seat: wl_seat::WlSeat = client.bind(5);
+    let pointer = seat.get_pointer(&qh, ());
+    let constraints: ZwpPointerConstraintsV1 = client.bind(1);
+    let relative: ZwpRelativePointerManagerV1 = client.bind(1);
+    let _relative = relative.get_relative_pointer(&pointer, &qh, ());
+    let (surface, _toplevel) = client.window("test.game");
+    surface.commit();
+    client.until("configure", |s| s.configured.is_some());
+    let size = client.state.configured.unwrap().1;
+    client.draw(&surface, size);
+    client.roundtrip();
+    wait_for("the game focused", || (compositor.focused_app()? == "test.game").then_some(()));
+    compositor.wait_still();
+    let [x, y] = compositor.outputs().pointer;
+    compositor.pointer_by(640.0 - x, 400.0 - y);
+    client.until("pointer enter", |s| s.entered);
+
+    let _lock = constraints.lock_pointer(&surface, &pointer, None, Lifetime::Persistent, &qh, ());
+    surface.commit();
+    client.until("locked", |s| s.locked);
+    let before = compositor.outputs().pointer;
+    compositor.pointer_by(40.0, -25.0);
+    client.until("relative motion", |s| s.relative == (40.0, -25.0));
+    assert_eq!(compositor.outputs().pointer, before, "the pointer stays where it was locked");
+}
+
+impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for State {
+    fn event(_: &mut Self, _: &wl_registry::WlRegistry, _: wl_registry::Event, _: &GlobalListContents, _: &Connection, _: &QueueHandle<Self>) {}
+}
+
+impl Dispatch<xdg_wm_base::XdgWmBase, ()> for State {
+    fn event(_: &mut Self, wm: &xdg_wm_base::XdgWmBase, event: xdg_wm_base::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let xdg_wm_base::Event::Ping { serial } = event {
+            wm.pong(serial);
+        }
+    }
+}
+
+impl Dispatch<xdg_surface::XdgSurface, ()> for State {
+    fn event(state: &mut Self, xdg: &xdg_surface::XdgSurface, event: xdg_surface::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let xdg_surface::Event::Configure { serial } = event {
+            xdg.ack_configure(serial);
+            let size = state.configured.map_or((640, 480), |c| c.1);
+            state.configured = Some((serial, size));
+        }
+    }
+}
+
+impl Dispatch<xdg_toplevel::XdgToplevel, ()> for State {
+    fn event(state: &mut Self, _: &xdg_toplevel::XdgToplevel, event: xdg_toplevel::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let xdg_toplevel::Event::Configure { width, height, .. } = event
+            && width > 0
+            && height > 0
+        {
+            state.configured = Some((state.configured.map_or(0, |c| c.0), (width, height)));
+        }
+    }
+}
+
+impl Dispatch<ZxdgToplevelDecorationV1, ()> for State {
+    fn event(state: &mut Self, _: &ZxdgToplevelDecorationV1, event: zxdg_toplevel_decoration_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let zxdg_toplevel_decoration_v1::Event::Configure { mode: WEnum::Value(mode) } = event {
+            state.decoration = Some(mode);
+        }
+    }
+}
+
+impl Dispatch<ZwlrForeignToplevelManagerV1, ()> for State {
+    fn event(state: &mut Self, _: &ZwlrForeignToplevelManagerV1, event: zwlr_foreign_toplevel_manager_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let zwlr_foreign_toplevel_manager_v1::Event::Toplevel { toplevel } = event {
+            state.wlr.push((toplevel, Toplevel::default()));
+        }
+    }
+
+    event_created_child!(State, ZwlrForeignToplevelManagerV1, [zwlr_foreign_toplevel_manager_v1::EVT_TOPLEVEL_OPCODE => (ZwlrForeignToplevelHandleV1, ())]);
+}
+
+impl Dispatch<ZwlrForeignToplevelHandleV1, ()> for State {
+    fn event(state: &mut Self, handle: &ZwlrForeignToplevelHandleV1, event: zwlr_foreign_toplevel_handle_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        let Some((_, t)) = state.wlr.iter_mut().find(|(h, _)| h == handle) else { return };
+        match event {
+            zwlr_foreign_toplevel_handle_v1::Event::Title { title } => t.title = title,
+            zwlr_foreign_toplevel_handle_v1::Event::AppId { app_id } => t.app_id = app_id,
+            zwlr_foreign_toplevel_handle_v1::Event::State { state } => {
+                let activated = zwlr_foreign_toplevel_handle_v1::State::Activated as u32;
+                t.activated = state.chunks_exact(4).any(|s| u32::from_ne_bytes(s.try_into().unwrap()) == activated);
+            }
+            zwlr_foreign_toplevel_handle_v1::Event::Closed => t.closed = true,
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<ExtForeignToplevelListV1, ()> for State {
+    fn event(state: &mut Self, _: &ExtForeignToplevelListV1, event: ext_foreign_toplevel_list_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let ext_foreign_toplevel_list_v1::Event::Toplevel { toplevel } = event {
+            state.ext.push((toplevel, Toplevel::default()));
+        }
+    }
+
+    event_created_child!(State, ExtForeignToplevelListV1, [ext_foreign_toplevel_list_v1::EVT_TOPLEVEL_OPCODE => (ExtForeignToplevelHandleV1, ())]);
+}
+
+impl Dispatch<ExtForeignToplevelHandleV1, ()> for State {
+    fn event(state: &mut Self, handle: &ExtForeignToplevelHandleV1, event: ext_foreign_toplevel_handle_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        let Some((_, t)) = state.ext.iter_mut().find(|(h, _)| h == handle) else { return };
+        match event {
+            ext_foreign_toplevel_handle_v1::Event::Title { title } => t.title = title,
+            ext_foreign_toplevel_handle_v1::Event::AppId { app_id } => t.app_id = app_id,
+            ext_foreign_toplevel_handle_v1::Event::Closed => t.closed = true,
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<ExtIdleNotificationV1, ()> for State {
+    fn event(state: &mut Self, _: &ExtIdleNotificationV1, event: ext_idle_notification_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        match event {
+            ext_idle_notification_v1::Event::Idled => state.idle.push("idled"),
+            ext_idle_notification_v1::Event::Resumed => state.idle.push("resumed"),
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<wl_pointer::WlPointer, ()> for State {
+    fn event(state: &mut Self, _: &wl_pointer::WlPointer, event: wl_pointer::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let wl_pointer::Event::Enter { .. } = event {
+            state.entered = true;
+        }
+    }
+}
+
+impl Dispatch<ZwpLockedPointerV1, ()> for State {
+    fn event(state: &mut Self, _: &ZwpLockedPointerV1, event: zwp_locked_pointer_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        match event {
+            zwp_locked_pointer_v1::Event::Locked => state.locked = true,
+            zwp_locked_pointer_v1::Event::Unlocked => state.locked = false,
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<ZwpRelativePointerV1, ()> for State {
+    fn event(state: &mut Self, _: &ZwpRelativePointerV1, event: zwp_relative_pointer_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let zwp_relative_pointer_v1::Event::RelativeMotion { dx, dy, .. } = event {
+            state.relative.0 += dx;
+            state.relative.1 += dy;
+        }
+    }
+}
+
+impl Dispatch<ExtDataControlDeviceV1, ()> for State {
+    fn event(state: &mut Self, _: &ExtDataControlDeviceV1, event: ext_data_control_device_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        match event {
+            ext_data_control_device_v1::Event::DataOffer { id } => state.offers.push((id, Vec::new())),
+            ext_data_control_device_v1::Event::Selection { id } => state.selection = id,
+            _ => {}
+        }
+    }
+
+    event_created_child!(State, ExtDataControlDeviceV1, [ext_data_control_device_v1::EVT_DATA_OFFER_OPCODE => (ExtDataControlOfferV1, ())]);
+}
+
+impl Dispatch<ExtDataControlOfferV1, ()> for State {
+    fn event(state: &mut Self, offer: &ExtDataControlOfferV1, event: ext_data_control_offer_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let ext_data_control_offer_v1::Event::Offer { mime_type } = event
+            && let Some((_, mimes)) = state.offers.iter_mut().find(|(o, _)| o == offer)
+        {
+            mimes.push(mime_type);
+        }
+    }
+}
+
+impl Dispatch<ExtDataControlSourceV1, ()> for State {
+    fn event(state: &mut Self, _: &ExtDataControlSourceV1, event: ext_data_control_source_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let ext_data_control_source_v1::Event::Send { mime_type, fd } = event {
+            std::io::Write::write_all(&mut std::fs::File::from(fd), b"copied by a clipboard manager").unwrap();
+            state.sent.push(mime_type);
+        }
+    }
+}
+
+macro_rules! ignore {
+    ($($t:ty),*) => {$(
+        impl Dispatch<$t, ()> for State {
+            fn event(_: &mut Self, _: &$t, _: <$t as Proxy>::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+        }
+    )*};
+}
+
+ignore!(
+    wl_compositor::WlCompositor,
+    wl_surface::WlSurface,
+    wl_seat::WlSeat,
+    wl_shm::WlShm,
+    wl_shm_pool::WlShmPool,
+    wl_buffer::WlBuffer,
+    ZxdgDecorationManagerV1,
+    ExtIdleNotifierV1,
+    ExtDataControlManagerV1,
+    ZwpPointerConstraintsV1,
+    ZwpRelativePointerManagerV1
+);

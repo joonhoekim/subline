@@ -61,6 +61,7 @@ impl Subline {
         } else if quiet >= n.timeout {
             n.idle = true;
             n.obj.idled();
+            let _ = self.display_handle.flush_clients();
             return;
         } else {
             n.timeout - quiet
