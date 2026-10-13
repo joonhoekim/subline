@@ -263,7 +263,10 @@ fn read_display(value: &toml::Value, warnings: &mut Vec<String>) -> Option<Displ
             "position" => v
                 .as_array()
                 .filter(|a| a.len() == 2)
-                .and_then(|a| Some((i32::try_from(a[0].as_integer()?).ok()?, i32::try_from(a[1].as_integer()?).ok()?)))
+                .and_then(|a| {
+                    let at = |v: &toml::Value| v.as_integer().filter(|v| v.abs() <= arrange::LIMIT as i64).map(|v| v as i32);
+                    Some((at(&a[0])?, at(&a[1])?))
+                })
                 .map(|p| d.position = Some(p))
                 .is_some(),
             "mirror" => v.as_str().filter(|m| !m.is_empty() && *m != id).map(|m| d.mirror = Some(m.to_owned())).is_some(),
@@ -281,6 +284,10 @@ fn read_display(value: &toml::Value, warnings: &mut Vec<String>) -> Option<Displ
 
 /// Placing displays side by side: none overlaps another and each shares an edge with one.
 pub mod arrange {
+    /// How far from the origin a display may be put, and how big it may be [px]: well past any
+    /// desk, and far enough from i32's ends that the sums here cannot overflow.
+    pub const LIMIT: i32 = 1 << 20;
+
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub struct Rect {
         pub x: i32,
@@ -345,6 +352,10 @@ pub mod arrange {
     /// Every display where it wants to be if it can be, else at the nearest place beside the
     /// others; the first stays put. Then the whole moved so its top left is the origin.
     pub fn settle(wanted: &[Rect]) -> Vec<Rect> {
+        let wanted: Vec<Rect> = wanted
+            .iter()
+            .map(|r| Rect::new(r.x.clamp(-LIMIT, LIMIT), r.y.clamp(-LIMIT, LIMIT), r.w.clamp(0, LIMIT), r.h.clamp(0, LIMIT)))
+            .collect();
         let Some(&first) = wanted.first() else { return Vec::new() };
         let mut out = vec![None; wanted.len()];
         out[0] = Some(first);
@@ -528,6 +539,17 @@ mod tests {
         let chain = settle(&[panel, Rect::new(3440, 0, 1000, 800), Rect::new(1520, 0, 1920, 1080)]);
         assert_eq!(chain[1], Rect::new(3440, 0, 1000, 800), "beside the one beside the panel");
         assert_eq!(settle(&[panel, panel]), vec![panel, Rect::new(0, 952, 1520, 952)], "two in one place: the nearer side");
+    }
+
+    #[test]
+    fn far_off_places_neither_overflow_nor_are_read() {
+        let (d, warnings) = Displays::parse("[[set]]\n[[set.display]]\nid = \"a\"\nposition = [2147483000, 0]\n[[set.display]]\nid = \"b\"\nposition = [-1048576, 1048576]\n");
+        assert_eq!(d.sets[0].displays[0].position, None);
+        assert_eq!(d.sets[0].displays[1].position, Some((-LIMIT, LIMIT)));
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        let far = settle(&[Rect::new(i32::MAX, i32::MIN, i32::MAX, 952), Rect::new(i32::MIN, i32::MAX, 1920, 1080)]);
+        assert_eq!(far.len(), 2);
+        assert!(!overlaps(&far[0], &far[1]) && touches(&far[0], &far[1]), "{far:?}");
     }
 
     #[test]

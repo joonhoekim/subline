@@ -861,7 +861,7 @@ impl Subline {
         let mut shown = Vec::new();
         for display in &self.displays.list {
             let Some(size) = self.space.output_geometry(&display.output).map(|g| g.size) else { continue };
-            let right = wanted.iter().map(|r: &Rect| r.x + r.w).max().unwrap_or(0);
+            let right = wanted.iter().map(|r: &Rect| r.x.saturating_add(r.w)).max().unwrap_or(0);
             let at = display.place.unwrap_or(Point::from((right, 0)));
             wanted.push(Rect::new(at.x, at.y, size.w, size.h));
             shown.push(display.output.clone());

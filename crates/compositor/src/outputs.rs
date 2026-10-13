@@ -486,6 +486,10 @@ impl State {
                 t.transform = to_transform(transform);
             }
             if let Some([x, y]) = change.position {
+                let limit = conf::arrange::LIMIT;
+                if x.abs() > limit || y.abs() > limit {
+                    return Err(format!("{}: position {x},{y} is beyond ±{limit}", head.name));
+                }
                 t.position = Some((x, y).into());
             }
             match change.mirror.as_deref() {
