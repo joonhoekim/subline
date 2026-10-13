@@ -1,13 +1,18 @@
 //! 사용자: one's own account from AccountsService on the system bus: the picture, the name
 //! shown, the account type, and changing the password (through `passwd`, see passwd.rs).
 
-use std::{cell::Cell, path::PathBuf, rc::Rc, time::Duration};
+use std::{path::PathBuf, rc::Rc, time::Duration};
 
 use adw::prelude::*;
 use gtk::{gdk, gdk_pixbuf, gio, glib};
-use zbus::{Connection, zvariant::OwnedObjectPath};
+use zbus::zvariant::OwnedObjectPath;
 
-use crate::{bus, passwd, ui::Ui, widgets};
+use crate::{
+    bus, passwd,
+    system::{self, System, SystemPage},
+    ui::Ui,
+    widgets,
+};
 
 const ACCOUNTS: &str = "org.freedesktop.Accounts";
 const ACCOUNTS_PATH: &str = "/org/freedesktop/Accounts";
@@ -42,20 +47,21 @@ pub fn new_password_problem(new: &str, again: &str) -> Option<&'static str> {
 }
 
 struct Page {
-    ui: Ui,
-    bus: Connection,
+    sys: System,
     path: std::cell::RefCell<Option<OwnedObjectPath>>,
     avatar: adw::Avatar,
     user_name: gtk::Label,
     real_name: adw::EntryRow,
     kind: adw::ActionRow,
     remove: gtk::Button,
-    filling: Cell<bool>,
 }
 
 pub fn page(ui: &Ui) -> adw::PreferencesPage {
-    let Some(bus) = ui.bus.clone() else { return widgets::no_bus_page(widgets::NO_BUS) };
-    let page = adw::PreferencesPage::new();
+    system::page(ui, build)
+}
+
+fn build(sys: System) -> Rc<Page> {
+    let page = sys.page.clone();
 
     let top = adw::PreferencesGroup::new();
     let column = gtk::Box::new(gtk::Orientation::Vertical, 6);
@@ -92,20 +98,18 @@ pub fn page(ui: &Ui) -> adw::PreferencesPage {
     page.add(&group);
 
     let this = Rc::new(Page {
-        ui: ui.clone(),
-        bus: bus.clone(),
+        sys,
         path: Default::default(),
         avatar,
         user_name,
         real_name,
         kind,
         remove: remove.clone(),
-        filling: Cell::new(false),
     });
     {
         let me = this.clone();
         this.real_name.connect_apply(move |row| {
-            if !me.filling.get() {
+            if !me.sys.filling() {
                 me.call("SetRealName", row.text().trim().to_owned(), "이름을 바꾸지 못했다");
             }
         });
@@ -122,28 +126,20 @@ pub fn page(ui: &Ui) -> adw::PreferencesPage {
         let me = this.clone();
         password.connect_activated(move |_| me.clone().change_password());
     }
-    let me = this.clone();
-    bus::watch(&bus, &[ACCOUNTS], &page, Duration::from_millis(200), move || {
-        let me = me.clone();
-        async move { me.refresh().await }
-    });
-    page
+    this
 }
 
-impl Page {
-    async fn user(&self) -> zbus::Result<OwnedObjectPath> {
-        if let Some(p) = &*self.path.borrow() {
-            return Ok(p.clone());
-        }
-        let uid = unsafe { libc::getuid() } as i64;
-        let path: OwnedObjectPath = bus::proxy(&self.bus, ACCOUNTS, ACCOUNTS_PATH, ACCOUNTS).await?.call("FindUserById", &(uid,)).await?;
-        self.path.replace(Some(path.clone()));
-        Ok(path)
+impl SystemPage for Page {
+    const SENDERS: &'static [&'static str] = &[ACCOUNTS];
+    const DELAY: Duration = Duration::from_millis(200);
+
+    fn system(&self) -> &System {
+        &self.sys
     }
 
-    async fn refresh(&self) {
+    async fn refresh(self: Rc<Self>) {
         let props = match self.user().await {
-            Ok(path) => bus::props(&self.bus, ACCOUNTS, &path, USER).await,
+            Ok(path) => bus::props(&self.sys.bus, ACCOUNTS, &path, USER).await,
             Err(e) => Err(e),
         };
         let props = match props {
@@ -163,24 +159,35 @@ impl Page {
         self.avatar.set_custom_image(texture.as_ref());
         self.remove.set_visible(texture.is_some());
         if !widgets::is_editing(&self.real_name) && self.real_name.text() != real {
-            self.filling.set(true);
-            self.real_name.set_text(&real);
-            self.filling.set(false);
+            self.sys.fill(|| self.real_name.set_text(&real));
         }
         self.kind.set_subtitle(account_type(bus::get(&props, "AccountType").unwrap_or(0)));
     }
+}
+
+impl Page {
+    async fn user(&self) -> zbus::Result<OwnedObjectPath> {
+        if let Some(p) = &*self.path.borrow() {
+            return Ok(p.clone());
+        }
+        let uid = unsafe { libc::getuid() } as i64;
+        let path: OwnedObjectPath = bus::proxy(&self.sys.bus, ACCOUNTS, ACCOUNTS_PATH, ACCOUNTS).await?.call("FindUserById", &(uid,)).await?;
+        self.path.replace(Some(path.clone()));
+        Ok(path)
+    }
+
 
     fn call(self: &Rc<Self>, method: &'static str, arg: String, failed: &'static str) {
         let me = self.clone();
         glib::spawn_future_local(async move {
             let result = match me.user().await {
-                Ok(path) => bus::call_auth(&me.bus, ACCOUNTS, &path, USER, method, &(arg.as_str(),)).await,
+                Ok(path) => bus::call_auth(&me.sys.bus, ACCOUNTS, &path, USER, method, &(arg.as_str(),)).await,
                 Err(e) => Err(e),
             };
             if let Err(err) = result {
-                me.ui.report(failed, bus::error_name(&err));
+                me.sys.ui.report(failed, bus::error_name(&err));
             }
-            me.refresh().await;
+            me.sys.kick();
         });
     }
 
@@ -194,13 +201,13 @@ impl Page {
         if let Some(pictures) = glib::user_special_dir(glib::UserDirectory::Pictures) {
             dialog.set_initial_folder(Some(&gio::File::for_path(pictures)));
         }
-        let window = self.ui.window.clone();
+        let window = self.sys.ui.window.clone();
         glib::spawn_future_local(async move {
             let Ok(file) = dialog.open_future(Some(&window)).await else { return };
             let Some(path) = file.path() else { return };
             match picture(&path) {
                 Ok(made) => self.call("SetIconFile", made.to_string_lossy().into_owned(), "사진을 바꾸지 못했다"),
-                Err(err) => self.ui.report("사진을 읽지 못했다", err),
+                Err(err) => self.sys.ui.report("사진을 읽지 못했다", err),
             }
         });
     }
@@ -224,7 +231,7 @@ impl Page {
         for e in [current.upcast_ref::<gtk::Widget>(), new.upcast_ref(), again.upcast_ref(), hint.upcast_ref()] {
             entries.append(e);
         }
-        let dialog = self.ui.dialog("비밀번호 바꾸기", "다음 로그인부터 새 비밀번호를 쓴다. 키링이 있으면 그 비밀번호는 따로 바뀌지 않을 수 있다.");
+        let dialog = self.sys.ui.dialog("비밀번호 바꾸기", "다음 로그인부터 새 비밀번호를 쓴다. 키링이 있으면 그 비밀번호는 따로 바뀌지 않을 수 있다.");
         dialog.set_extra_child(Some(&entries));
         dialog.add_responses(&[("cancel", "취소"), ("change", "바꾸기")]);
         dialog.set_response_appearance("change", adw::ResponseAppearance::Suggested);
@@ -246,14 +253,14 @@ impl Page {
         check();
         current.grab_focus();
         glib::spawn_future_local(async move {
-            if dialog.choose_future(Some(&self.ui.window)).await != "change" {
+            if dialog.choose_future(Some(&self.sys.ui.window)).await != "change" {
                 return;
             }
             let (old, new) = (current.text().to_string(), new.text().to_string());
-            let waiting = self.ui.toast("비밀번호를 바꾸는 중…");
+            let waiting = self.sys.ui.toast("비밀번호를 바꾸는 중…");
             let outcome = gio::spawn_blocking(move || passwd::change(&["passwd"], &old, &new)).await.unwrap_or(passwd::Outcome::Failed("passwd를 돌리지 못했다".into()));
             waiting.dismiss();
-            self.ui.toast(&match outcome {
+            self.sys.ui.toast(&match outcome {
                 passwd::Outcome::Changed => "비밀번호를 바꿨다".to_owned(),
                 passwd::Outcome::WrongCurrent => "지금 비밀번호가 맞지 않는다".to_owned(),
                 passwd::Outcome::Rejected(why) => format!("새 비밀번호를 받지 않았다: {why}"),

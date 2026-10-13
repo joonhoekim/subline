@@ -1,19 +1,20 @@
 //! 전원: the battery from UPower (and the kernel's power supply where UPower knows less), the
 //! power mode from power-profiles-daemon, and when the screen goes off.
 
-use std::{cell::Cell, collections::HashMap, rc::Rc, time::Duration};
+use std::{collections::HashMap, rc::Rc, time::Duration};
 
 use adw::prelude::*;
 use gtk::glib;
-use zbus::{Connection, zvariant::OwnedObjectPath};
+use zbus::zvariant::OwnedObjectPath;
 
 use crate::{
-    bus::{self, Kick, Props},
+    bus::{self, Props},
     file::Shared,
     knobs,
     pages::PAGES,
+    system::{self, System, SystemPage},
     ui::Ui,
-    widgets::{self, value_row},
+    widgets::value_row,
 };
 
 const UPOWER: &str = "org.freedesktop.UPower";
@@ -124,8 +125,7 @@ pub fn duration_text(seconds: i64) -> String {
 }
 
 struct Page {
-    bus: Connection,
-    ui: Ui,
+    sys: System,
     battery_group: adw::PreferencesGroup,
     level: adw::ActionRow,
     icon: gtk::Image,
@@ -143,8 +143,6 @@ struct Page {
     modes: adw::PreferencesGroup,
     mode_rows: Vec<(&'static str, adw::ActionRow, gtk::CheckButton)>,
     profiles: std::cell::RefCell<Option<(&'static str, &'static str)>>,
-    filling: Cell<bool>,
-    kick: std::cell::RefCell<Option<Kick>>,
 }
 
 /// What a refresh reads before it shows anything.
@@ -155,8 +153,11 @@ struct Reading {
 }
 
 pub fn page(ui: &Ui, file: &Shared, rows: &mut HashMap<&'static str, adw::ActionRow>) -> adw::PreferencesPage {
-    let Some(bus) = ui.bus.clone() else { return widgets::no_bus_page(widgets::NO_BUS) };
-    let page = adw::PreferencesPage::new();
+    system::page(ui, |sys| build(sys, file, rows))
+}
+
+fn build(sys: System, file: &Shared, rows: &mut HashMap<&'static str, adw::ActionRow>) -> Rc<Page> {
+    let page = sys.page.clone();
 
     let battery_group = adw::PreferencesGroup::new();
     battery_group.set_title("배터리");
@@ -227,8 +228,7 @@ pub fn page(ui: &Ui, file: &Shared, rows: &mut HashMap<&'static str, adw::Action
     }
 
     let this = Rc::new(Page {
-        bus: bus.clone(),
-        ui: ui.clone(),
+        sys,
         battery_group,
         level,
         icon,
@@ -246,71 +246,59 @@ pub fn page(ui: &Ui, file: &Shared, rows: &mut HashMap<&'static str, adw::Action
         modes,
         mode_rows,
         profiles: Default::default(),
-        filling: Cell::new(false),
-        kick: Default::default(),
     });
     for (name, _, check) in &this.mode_rows {
-        let (me, name) = (this.clone(), *name);
+        let (weak, name) = (Rc::downgrade(&this), *name);
         check.connect_toggled(move |check| {
-            if check.is_active() && !me.filling.get() {
-                me.set_profile(name);
+            if let Some(this) = weak.upgrade()
+                && check.is_active()
+                && !this.sys.filling()
+            {
+                this.set_profile(name);
             }
         });
     }
     {
-        let me = this.clone();
+        let weak = Rc::downgrade(&this);
         this.limit_switch.connect_active_notify(move |row| {
-            if !me.filling.get() {
-                me.set_limit(row.is_active());
+            if let Some(this) = weak.upgrade()
+                && !this.sys.filling()
+            {
+                this.set_limit(row.is_active());
             }
         });
     }
-    let kick = {
-        let this = this.clone();
-        let senders = [UPOWER, PROFILES[0].0, PROFILES[1].0];
-        bus::watch(&bus, &senders, &page, Duration::from_millis(300), move || {
-            let this = this.clone();
-            async move { this.refresh().await }
-        })
-    };
-    {
-        let (kick, page) = (kick.clone(), page.clone());
-        glib::timeout_add_local(Duration::from_secs(30), move || {
-            if page.is_mapped() {
-                kick.kick();
-            }
-            glib::ControlFlow::Continue
-        });
+    this
+}
+
+impl SystemPage for Page {
+    const SENDERS: &'static [&'static str] = &[UPOWER, PROFILES[0].0, PROFILES[1].0];
+    const DELAY: Duration = Duration::from_millis(300);
+    const EVERY: Option<Duration> = Some(Duration::from_secs(30));
+
+    fn system(&self) -> &System {
+        &self.sys
     }
-    this.kick.replace(Some(kick));
-    page
+
+    /// Reads everything first and only then shows it, all at once while filling: a check set
+    /// then must not send the password-guarded profile change back.
+    async fn refresh(self: Rc<Self>) {
+        let reading = self.read().await;
+        self.sys.fill(|| self.render(reading));
+    }
 }
 
 impl Page {
-    fn kick(&self) {
-        if let Some(k) = &*self.kick.borrow() {
-            k.kick();
-        }
-    }
-
-    /// Reads everything first and only then shows it, all at once with `filling` set: a
-    /// check set while filling must not send the password-guarded profile change back.
-    async fn refresh(&self) {
-        let reading = self.read().await;
-        self.filling.set(true);
-        self.render(reading);
-        self.filling.set(false);
-    }
 
     async fn read(&self) -> Reading {
-        let devices: Vec<OwnedObjectPath> = match bus::proxy(&self.bus, UPOWER, UPOWER_PATH, UPOWER).await {
+        let devices: Vec<OwnedObjectPath> = match bus::proxy(&self.sys.bus, UPOWER, UPOWER_PATH, UPOWER).await {
             Ok(p) => p.call("EnumerateDevices", &()).await.unwrap_or_default(),
             Err(_) => Vec::new(),
         };
         let mut found = None;
         let mut plugged = None;
         for path in devices {
-            let Ok(props) = bus::props(&self.bus, UPOWER, &path, DEVICE).await else { continue };
+            let Ok(props) = bus::props(&self.sys.bus, UPOWER, &path, DEVICE).await else { continue };
             match bus::get::<u32>(&props, "Type") {
                 Some(1) => plugged = Some(plugged.unwrap_or(false) || bus::get(&props, "Online").unwrap_or(false)),
                 Some(2) if found.is_none() && bus::get(&props, "PowerSupply").unwrap_or(false) && bus::get(&props, "IsPresent").unwrap_or(false) => {
@@ -372,7 +360,7 @@ impl Page {
 
     async fn find_profiles(&self) -> Option<(&'static str, &'static str, Props)> {
         for (dest, path) in PROFILES {
-            if let Ok(props) = bus::props(&self.bus, dest, path, dest).await {
+            if let Ok(props) = bus::props(&self.sys.bus, dest, path, dest).await {
                 return Some((dest, path, props));
             }
         }
@@ -411,9 +399,9 @@ impl Page {
         let Some((dest, path)) = *self.profiles.borrow() else { return };
         let me = self.clone();
         glib::spawn_future_local(async move {
-            if let Err(err) = bus::set_auth(&me.bus, dest, path, dest, "ActiveProfile", name).await {
-                me.ui.report("전원 모드를 바꾸지 못했다", bus::error_name(&err));
-                me.kick();
+            if let Err(err) = bus::set_auth(&me.sys.bus, dest, path, dest, "ActiveProfile", name).await {
+                me.sys.ui.report("전원 모드를 바꾸지 못했다", bus::error_name(&err));
+                me.sys.kick();
             }
         });
     }
@@ -422,9 +410,9 @@ impl Page {
         let Some(path) = self.battery_path.borrow().clone() else { return };
         let me = self.clone();
         glib::spawn_future_local(async move {
-            if let Err(err) = bus::call_auth(&me.bus, UPOWER, &path, DEVICE, "EnableChargeThreshold", &(on,)).await {
-                me.ui.report("충전 한도를 바꾸지 못했다", bus::error_name(&err));
-                me.kick();
+            if let Err(err) = bus::call_auth(&me.sys.bus, UPOWER, &path, DEVICE, "EnableChargeThreshold", &(on,)).await {
+                me.sys.ui.report("충전 한도를 바꾸지 못했다", bus::error_name(&err));
+                me.sys.kick();
             }
         });
     }

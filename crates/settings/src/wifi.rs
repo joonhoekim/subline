@@ -16,7 +16,8 @@ use zbus::{
 };
 
 use crate::{
-    bus::{self, Kick},
+    bus,
+    system::{self, System, SystemPage},
     ui::{Row, Rows, Ui},
     widgets,
 };
@@ -197,8 +198,7 @@ impl Row for NetRow {
 }
 
 struct Page {
-    ui: Ui,
-    bus: Connection,
+    sys: System,
     power: adw::SwitchRow,
     current: Rows<NetRow>,
     others: Rows<NetRow>,
@@ -209,12 +209,14 @@ struct Page {
     networks: RefCell<HashMap<String, Network>>,
     busy: RefCell<HashSet<String>>,
     scanned: Cell<Option<Instant>>,
-    kick: RefCell<Option<Kick>>,
 }
 
 pub fn page(ui: &Ui) -> adw::PreferencesPage {
-    let Some(bus) = ui.bus.clone() else { return widgets::no_bus_page(widgets::NO_BUS) };
-    let page = adw::PreferencesPage::new();
+    system::page(ui, build)
+}
+
+fn build(sys: System) -> Rc<Page> {
+    let page = &sys.page;
     let top = adw::PreferencesGroup::new();
     let power = adw::SwitchRow::new();
     power.set_title("Wi-Fi");
@@ -227,8 +229,7 @@ pub fn page(ui: &Ui) -> adw::PreferencesPage {
     page.add(&others.group);
 
     let this = Rc::new(Page {
-        ui: ui.clone(),
-        bus: bus.clone(),
+        sys,
         power,
         current,
         others,
@@ -239,47 +240,41 @@ pub fn page(ui: &Ui) -> adw::PreferencesPage {
         networks: RefCell::default(),
         busy: RefCell::default(),
         scanned: Cell::new(None),
-        kick: RefCell::default(),
     });
     {
-        let me = this.clone();
-        this.power.connect_active_notify(move |row| me.set_enabled(row.is_active()));
-    }
-    let kick = {
-        let this = this.clone();
-        bus::watch(&bus, &[NM], &page, Duration::from_millis(800), move || {
-            let this = this.clone();
-            async move { this.refresh().await }
-        })
-    };
-    {
-        let (kick, page) = (kick.clone(), page.clone());
-        glib::timeout_add_local(SCAN_EVERY, move || {
-            if page.is_mapped() {
-                kick.kick();
+        let weak = Rc::downgrade(&this);
+        this.power.connect_active_notify(move |row| {
+            if let Some(this) = weak.upgrade() {
+                this.set_enabled(row.is_active());
             }
-            glib::ControlFlow::Continue
         });
     }
-    this.kick.replace(Some(kick));
-    page
+    this
 }
 
-impl Page {
-    fn kick(&self) {
-        if let Some(k) = &*self.kick.borrow() {
-            k.kick();
-        }
+impl SystemPage for Page {
+    const SENDERS: &'static [&'static str] = &[NM];
+    const DELAY: Duration = Duration::from_millis(800);
+    const EVERY: Option<Duration> = Some(SCAN_EVERY);
+
+    fn system(&self) -> &System {
+        &self.sys
     }
 
-    async fn refresh(self: &Rc<Self>) {
-        let snap = match read(&self.bus).await {
+    async fn refresh(self: Rc<Self>) {
+        let snap = match read(&self.sys.bus).await {
             Ok(snap) => snap,
             Err(err) => {
                 eprintln!("subline-settings: NetworkManager: {err}");
                 Snapshot::default()
             }
         };
+        self.render(snap);
+    }
+}
+
+impl Page {
+    fn render(self: &Rc<Self>, snap: Snapshot) {
         self.enabled.set(snap.enabled);
         self.state.set(snap.state);
         self.device.replace(snap.device.clone());
@@ -306,7 +301,7 @@ impl Page {
 
         if on && self.scanned.get().is_none_or(|t| t.elapsed() >= SCAN_EVERY) {
             self.scanned.set(Some(Instant::now()));
-            let (bus, device) = (self.bus.clone(), snap.device.clone().unwrap_or_default());
+            let (bus, device) = (self.sys.bus.clone(), snap.device.clone().unwrap_or_default());
             glib::spawn_future_local(async move {
                 if let Ok(p) = bus::proxy(&bus, NM, &device, WIRELESS).await {
                     let _ = p.call_method("RequestScan", &(HashMap::<&str, Value>::new(),)).await;
@@ -365,10 +360,10 @@ impl Page {
         }
         let this = self.clone();
         glib::spawn_future_local(async move {
-            if let Err(err) = bus::set(&this.bus, NM, NM_PATH, NM, "WirelessEnabled", on).await {
-                this.ui.report(if on { "Wi-Fi를 켜지 못했다" } else { "Wi-Fi를 끄지 못했다" }, bus::error_name(&err));
+            if let Err(err) = bus::set(&this.sys.bus, NM, NM_PATH, NM, "WirelessEnabled", on).await {
+                this.sys.ui.report(if on { "Wi-Fi를 켜지 못했다" } else { "Wi-Fi를 끄지 못했다" }, bus::error_name(&err));
             }
-            this.kick();
+            this.sys.kick();
         });
     }
 
@@ -379,7 +374,7 @@ impl Page {
             return;
         }
         if net.saved.is_none() && matches!(net.security, Security::Wep | Security::Enterprise) {
-            self.ui.toast(&format!("{}: 이 보안 방식은 아직 지원하지 않는다", net.name));
+            self.sys.ui.toast(&format!("{}: 이 보안 방식은 아직 지원하지 않는다", net.name));
             return;
         }
         let (this, key) = (self.clone(), key.to_owned());
@@ -392,15 +387,15 @@ impl Page {
                 _ => None,
             };
             this.busy.borrow_mut().insert(key.clone());
-            this.kick();
+            this.sys.kick();
             this.activate(&net, &device, password).await;
             this.busy.borrow_mut().remove(&key);
-            this.kick();
+            this.sys.kick();
         });
     }
 
     async fn password(&self, net: &Network) -> Option<String> {
-        let dialog = self.ui.dialog(&net.name, "비밀번호를 입력한다.");
+        let dialog = self.sys.ui.dialog(&net.name, "비밀번호를 입력한다.");
         let entry = gtk::PasswordEntry::new();
         entry.set_show_peek_icon(true);
         entry.set_activates_default(true);
@@ -415,16 +410,16 @@ impl Page {
             entry.connect_changed(move |e| d.set_response_enabled("ok", password_fits(security, &e.text())));
         }
         entry.grab_focus();
-        (dialog.choose_future(Some(&self.ui.window)).await == "ok").then(|| entry.text().to_string())
+        (dialog.choose_future(Some(&self.sys.ui.window)).await == "ok").then(|| entry.text().to_string())
     }
 
     /// Activates the saved connection, or adds one; then follows the activation to its end. A
     /// connection added here that fails is removed again, so the next try asks anew.
     async fn activate(&self, net: &Network, device: &str, password: Option<String>) {
-        let waiting = self.ui.toast(&format!("{}에 연결하는 중…", net.name));
+        let waiting = self.sys.ui.toast(&format!("{}에 연결하는 중…", net.name));
         let (Ok(device), Ok(ap)) = (ObjectPath::try_from(device), ObjectPath::try_from(net.ap.as_str())) else { return };
         let started: zbus::Result<(OwnedObjectPath, Option<OwnedObjectPath>)> = async {
-            let nm = bus::proxy(&self.bus, NM, NM_PATH, NM).await?;
+            let nm = bus::proxy(&self.sys.bus, NM, NM_PATH, NM).await?;
             if let Some(saved) = &net.saved {
                 let active: OwnedObjectPath = nm.call("ActivateConnection", &(ObjectPath::try_from(saved.as_str())?, &device, &ap)).await?;
                 return Ok((active, None));
@@ -458,12 +453,12 @@ impl Page {
         };
         waiting.dismiss();
         if ok {
-            self.ui.toast(&format!("{}에 연결했다", net.name));
+            self.sys.ui.toast(&format!("{}에 연결했다", net.name));
             return;
         }
-        self.ui.toast(&format!("{}에 연결하지 못했다{}", net.name, if password.is_some() { ". 비밀번호를 확인한다" } else { "" }));
+        self.sys.ui.toast(&format!("{}에 연결하지 못했다{}", net.name, if password.is_some() { ". 비밀번호를 확인한다" } else { "" }));
         if let Ok((_, Some(added))) = started
-            && let Ok(p) = bus::proxy(&self.bus, NM, &added, CONNECTION).await
+            && let Ok(p) = bus::proxy(&self.sys.bus, NM, &added, CONNECTION).await
         {
             let _ = p.call_method("Delete", &()).await;
         }
@@ -472,7 +467,7 @@ impl Page {
     /// Waits for an active connection to be up (true) or gone (false), two minutes at most.
     async fn follow(&self, active: &str) -> bool {
         for _ in 0..240 {
-            match bus::props(&self.bus, NM, active, ACTIVE).await.ok().and_then(|p| bus::get::<u32>(&p, "State")) {
+            match bus::props(&self.sys.bus, NM, active, ACTIVE).await.ok().and_then(|p| bus::get::<u32>(&p, "State")) {
                 Some(2) => return true,
                 Some(3 | 4) | None => return false,
                 _ => glib::timeout_future(Duration::from_millis(500)).await,
@@ -488,17 +483,17 @@ impl Page {
         let this = self.clone();
         glib::spawn_future_local(async move {
             let body = if is_current { "저장된 비밀번호를 지우고 지금 연결을 끊는다." } else { "저장된 비밀번호를 지운다. 다시 연결하려면 비밀번호를 다시 입력해야 한다." };
-            if !this.ui.confirm(&format!("{} 지우기", net.name), body, "지우기").await {
+            if !this.sys.ui.confirm(&format!("{} 지우기", net.name), body, "지우기").await {
                 return;
             }
-            let result = match bus::proxy(&this.bus, NM, &saved, CONNECTION).await {
+            let result = match bus::proxy(&this.sys.bus, NM, &saved, CONNECTION).await {
                 Ok(p) => p.call_method("Delete", &()).await.map(|_| ()),
                 Err(e) => Err(e),
             };
             if let Err(err) = result {
-                this.ui.toast(&format!("{}: 지우지 못했다 ({})", net.name, bus::error_name(&err)));
+                this.sys.ui.toast(&format!("{}: 지우지 못했다 ({})", net.name, bus::error_name(&err)));
             }
-            this.kick();
+            this.sys.kick();
         });
     }
 }

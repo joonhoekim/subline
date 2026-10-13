@@ -28,6 +28,7 @@ mod power;
 mod search;
 mod sound;
 mod state;
+mod system;
 mod ui;
 mod users;
 mod widgets;

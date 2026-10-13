@@ -2,7 +2,7 @@
 //! system bus. Changes ask polkit, which may show its password dialog.
 
 use std::{
-    cell::{Cell, RefCell},
+    cell::RefCell,
     collections::HashMap,
     rc::Rc,
     time::Duration,
@@ -10,10 +10,10 @@ use std::{
 
 use adw::prelude::*;
 use gtk::glib;
-use zbus::Connection;
 
 use crate::{
     bus,
+    system::{self, System, SystemPage},
     ui::{Choice, Ui},
     widgets,
 };
@@ -122,20 +122,21 @@ fn zone_now(id: &str) -> Option<glib::DateTime> {
 }
 
 struct Page {
-    ui: Ui,
-    bus: Connection,
+    sys: System,
     clock: adw::ActionRow,
     ntp: adw::SwitchRow,
     manual: adw::ActionRow,
     zone: adw::ActionRow,
     timezone: RefCell<String>,
-    filling: Cell<bool>,
     zones: RefCell<Option<Rc<Vec<Zone>>>>,
 }
 
 pub fn page(ui: &Ui) -> adw::PreferencesPage {
-    let Some(bus) = ui.bus.clone() else { return widgets::no_bus_page(widgets::NO_BUS) };
-    let page = adw::PreferencesPage::new();
+    system::page(ui, build)
+}
+
+fn build(sys: System) -> Rc<Page> {
+    let page = sys.page.clone();
     let group = adw::PreferencesGroup::new();
     let clock = adw::ActionRow::new();
     clock.add_css_class("property");
@@ -151,20 +152,18 @@ pub fn page(ui: &Ui) -> adw::PreferencesPage {
     page.add(&group);
 
     let this = Rc::new(Page {
-        ui: ui.clone(),
-        bus: bus.clone(),
+        sys,
         clock,
         ntp,
         manual,
         zone,
         timezone: RefCell::new("UTC".into()),
-        filling: Cell::new(false),
         zones: RefCell::default(),
     });
     {
         let me = this.clone();
         this.ntp.connect_active_notify(move |row| {
-            if !me.filling.get() {
+            if !me.sys.filling() {
                 me.set_ntp(row.is_active());
             }
         });
@@ -178,33 +177,28 @@ pub fn page(ui: &Ui) -> adw::PreferencesPage {
         this.manual.connect_activated(move |_| me.clone().set_clock());
     }
     {
-        let (me, page) = (this.clone(), page.clone());
+        let weak = Rc::downgrade(&this);
         glib::timeout_add_local(Duration::from_secs(1), move || {
-            if page.is_mapped() {
-                me.tick();
+            let Some(this) = weak.upgrade() else { return glib::ControlFlow::Break };
+            if this.sys.page.is_mapped() {
+                this.tick();
             }
             glib::ControlFlow::Continue
         });
     }
-    let me = this.clone();
-    bus::watch(&bus, &[TIMEDATE], &page, Duration::from_millis(200), move || {
-        let me = me.clone();
-        async move { me.refresh().await }
-    });
-    page
+    this
 }
 
-impl Page {
-    fn tick(&self) {
-        let zone = self.timezone.borrow().clone();
-        if let Some(now) = zone_now(&zone) {
-            let day = ["월", "화", "수", "목", "금", "토", "일"][(now.day_of_week() as usize).clamp(1, 7) - 1];
-            self.clock.set_subtitle(&format!("{}년 {}월 {}일 ({day}) {}", now.year(), now.month(), now.day_of_month(), now.format("%H:%M:%S").map(|s| s.to_string()).unwrap_or_default()));
-        }
+impl SystemPage for Page {
+    const SENDERS: &'static [&'static str] = &[TIMEDATE];
+    const DELAY: Duration = Duration::from_millis(200);
+
+    fn system(&self) -> &System {
+        &self.sys
     }
 
-    async fn refresh(self: &Rc<Self>) {
-        let props = match bus::props(&self.bus, TIMEDATE, TIMEDATE_PATH, TIMEDATE).await {
+    async fn refresh(self: Rc<Self>) {
+        let props = match bus::props(&self.sys.bus, TIMEDATE, TIMEDATE_PATH, TIMEDATE).await {
             Ok(p) => p,
             Err(err) => {
                 eprintln!("subline-settings: timedated: {err}");
@@ -218,11 +212,11 @@ impl Page {
         let synced: bool = bus::get(&props, "NTPSynchronized").unwrap_or(false);
         self.timezone.replace(zone.clone());
         self.tick();
-        self.filling.set(true);
-        if self.ntp.is_active() != ntp {
-            self.ntp.set_active(ntp);
-        }
-        self.filling.set(false);
+        self.sys.fill(|| {
+            if self.ntp.is_active() != ntp {
+                self.ntp.set_active(ntp);
+            }
+        });
         self.ntp.set_sensitive(can);
         self.ntp.set_subtitle(match (can, ntp, synced) {
             (false, _, _) => "시간 동기화 서비스가 없다",
@@ -234,14 +228,25 @@ impl Page {
         let abbreviation = zone_now(&zone).map(|n| format!("{} · {}", n.format("%Z").map(|s| s.to_string()).unwrap_or_default(), offset_text(n.utc_offset().as_seconds()))).unwrap_or_default();
         self.zone.set_subtitle(&glib::markup_escape_text(&format!("{zone} ({abbreviation})")));
     }
+}
+
+impl Page {
+    fn tick(&self) {
+        let zone = self.timezone.borrow().clone();
+        if let Some(now) = zone_now(&zone) {
+            let day = ["월", "화", "수", "목", "금", "토", "일"][(now.day_of_week() as usize).clamp(1, 7) - 1];
+            self.clock.set_subtitle(&format!("{}년 {}월 {}일 ({day}) {}", now.year(), now.month(), now.day_of_month(), now.format("%H:%M:%S").map(|s| s.to_string()).unwrap_or_default()));
+        }
+    }
+
 
     fn set_ntp(self: &Rc<Self>, on: bool) {
         let me = self.clone();
         glib::spawn_future_local(async move {
-            if let Err(err) = bus::call_auth(&me.bus, TIMEDATE, TIMEDATE_PATH, TIMEDATE, "SetNTP", &(on, true)).await {
-                me.ui.report("자동 맞추기를 바꾸지 못했다", bus::error_name(&err));
+            if let Err(err) = bus::call_auth(&me.sys.bus, TIMEDATE, TIMEDATE_PATH, TIMEDATE, "SetNTP", &(on, true)).await {
+                me.sys.ui.report("자동 맞추기를 바꾸지 못했다", bus::error_name(&err));
             }
-            me.refresh().await;
+            me.sys.kick();
         });
     }
 
@@ -249,7 +254,7 @@ impl Page {
         if let Some(z) = &*self.zones.borrow() {
             return z.clone();
         }
-        let ids: Vec<String> = match bus::proxy(&self.bus, TIMEDATE, TIMEDATE_PATH, TIMEDATE).await {
+        let ids: Vec<String> = match bus::proxy(&self.sys.bus, TIMEDATE, TIMEDATE_PATH, TIMEDATE).await {
             Ok(p) => p.call("ListTimezones", &()).await.unwrap_or_default(),
             Err(_) => Vec::new(),
         };
@@ -263,7 +268,7 @@ impl Page {
         glib::spawn_future_local(async move {
             let zones = self.all_zones().await;
             if zones.is_empty() {
-                self.ui.toast("시간대 목록을 읽지 못했다");
+                self.sys.ui.toast("시간대 목록을 읽지 못했다");
                 return;
             }
             let current = self.timezone.borrow().clone();
@@ -294,7 +299,7 @@ impl Page {
                 filter: Box::new(move |query| search(&all, query)),
                 current: zones.iter().position(|z| z.id == current),
             };
-            if let Some(z) = self.ui.choose(choice).await.and_then(|i| zones.get(i))
+            if let Some(z) = self.sys.ui.choose(choice).await.and_then(|i| zones.get(i))
                 && z.id != current
             {
                 self.set_zone(z.id.clone());
@@ -305,10 +310,10 @@ impl Page {
     fn set_zone(self: &Rc<Self>, zone: String) {
         let me = self.clone();
         glib::spawn_future_local(async move {
-            if let Err(err) = bus::call_auth(&me.bus, TIMEDATE, TIMEDATE_PATH, TIMEDATE, "SetTimezone", &(zone.as_str(), true)).await {
-                me.ui.report("시간대를 바꾸지 못했다", bus::error_name(&err));
+            if let Err(err) = bus::call_auth(&me.sys.bus, TIMEDATE, TIMEDATE_PATH, TIMEDATE, "SetTimezone", &(zone.as_str(), true)).await {
+                me.sys.ui.report("시간대를 바꾸지 못했다", bus::error_name(&err));
             }
-            me.refresh().await;
+            me.sys.kick();
         });
     }
 
@@ -337,22 +342,22 @@ impl Page {
         let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
         content.append(&calendar);
         content.append(&time);
-        let dialog = self.ui.dialog("날짜와 시간", &format!("{zone} 시간으로 맞춘다."));
+        let dialog = self.sys.ui.dialog("날짜와 시간", &format!("{zone} 시간으로 맞춘다."));
         dialog.set_extra_child(Some(&content));
         dialog.add_responses(&[("cancel", "취소"), ("set", "맞추기")]);
         dialog.set_response_appearance("set", adw::ResponseAppearance::Suggested);
         dialog.set_close_response("cancel");
         glib::spawn_future_local(async move {
-            if dialog.choose_future(Some(&self.ui.window)).await != "set" {
+            if dialog.choose_future(Some(&self.sys.ui.window)).await != "set" {
                 return;
             }
             let day = calendar.date();
             let Ok(chosen) = glib::DateTime::new(&tz, day.year(), day.month(), day.day_of_month(), hour.value() as i32, minute.value() as i32, 0.0) else { return };
             let usec = chosen.to_unix() * 1_000_000;
-            if let Err(err) = bus::call_auth(&self.bus, TIMEDATE, TIMEDATE_PATH, TIMEDATE, "SetTime", &(usec, false, true)).await {
-                self.ui.report("시간을 맞추지 못했다", bus::error_name(&err));
+            if let Err(err) = bus::call_auth(&self.sys.bus, TIMEDATE, TIMEDATE_PATH, TIMEDATE, "SetTime", &(usec, false, true)).await {
+                self.sys.ui.report("시간을 맞추지 못했다", bus::error_name(&err));
             }
-            self.refresh().await;
+            self.sys.kick();
         });
     }
 }
