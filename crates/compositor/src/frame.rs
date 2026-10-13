@@ -1,7 +1,7 @@
 //! Each display's frame, decided here and carried out by the backend. A display asked to redraw
 //! (`queue_redraw`) draws once the event loop has gone round, at most once per vblank:
 //! stages that need this frame (a rotation's capture, a screenshot, copies for clients) → its
-//! elements → the screen
+//! elements (through the screen shader, if one is on) → the screen
 //! → its windows' frame callbacks and, at the vblank, their presentation feedback. The animations
 //! move on once per turn of the loop, whichever display draws first.
 

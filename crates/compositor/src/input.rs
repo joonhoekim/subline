@@ -164,6 +164,9 @@ impl Subline {
                 self.cursor.visible = false;
                 let (x, y) = self.normalized(&event);
                 self.on_backend_touch(event.time().micros(), TouchEvent::Down { slot: slot_id(event.slot()), x, y });
+                if let Some(at) = self.denormalized(x, y) {
+                    self.shader_press(at);
+                }
             }
             InputEvent::TouchMotion { event } => {
                 let (x, y) = self.normalized(&event);
@@ -520,6 +523,9 @@ impl Subline {
         let at = pointer.current_location();
         tracing::debug!(?state, ?at, "pointer button");
         let pressed = state == ButtonState::Pressed;
+        if pressed {
+            self.shader_press(at);
+        }
         if pressed && !self.shell_pointer && let Some(output) = self.output_at(at) {
             self.focus_output(&output);
         }

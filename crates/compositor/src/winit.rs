@@ -23,6 +23,13 @@ const NAME: &str = "winit";
 pub struct Winit {
     backend: WinitGraphicsBackend<GlesRenderer>,
     output: Option<(Output, OutputDamageTracker)>,
+    shader: crate::shader::Stage,
+}
+
+smithay::backend::renderer::element::render_elements! {
+    WinitElement<=GlesRenderer>;
+    Shell = crate::render::OutputElement<GlesRenderer>,
+    Shaded = crate::shader::ShaderElement,
 }
 
 pub fn init(event_loop: &mut EventLoop<'static, State>, fullscreen: bool) -> Result<Backend, Box<dyn std::error::Error>> {
@@ -46,7 +53,7 @@ pub fn init(event_loop: &mut EventLoop<'static, State>, fullscreen: bool) -> Res
         WinitEvent::CloseRequested => state.loop_signal.stop(),
         _ => {}
     })?;
-    Ok(Backend::Winit(Box::new(Winit { backend, output: None })))
+    Ok(Backend::Winit(Box::new(Winit { backend, output: None, shader: Default::default() })))
 }
 
 /// The window comes on as the built-in panel.
@@ -95,13 +102,19 @@ impl Winit {
         let scale = output.current_scale().fractional_scale();
         let (build, render, count, states, drawn) = {
             let age = self.backend.buffer_age().unwrap_or(0);
-            let Ok((renderer, mut framebuffer)) = self.backend.bind() else { return Rendered::skipped() };
             let started = std::time::Instant::now();
-            let elements = sub.output_elements(renderer, output, scale);
+            let renderer = self.backend.renderer();
+            let shell = sub.output_elements(renderer, output, scale);
+            let pass = sub.shader_pass(output, scale);
+            let (elements, offscreen): (Vec<WinitElement>, _) = match self.shader.apply(renderer, pass, output, scale, &shell) {
+                Some((shaded, states)) => (vec![WinitElement::Shaded(shaded)], Some(states)),
+                None => (shell.into_iter().map(WinitElement::Shell).collect(), None),
+            };
             let build = started.elapsed();
+            let Ok((renderer, mut framebuffer)) = self.backend.bind() else { return Rendered::skipped() };
             let rendering = std::time::Instant::now();
             match damage.render_output(renderer, &mut framebuffer, age, &elements, CLEAR) {
-                Ok(result) => (build, rendering.elapsed(), elements.len(), Some(result.states), result.damage.is_some()),
+                Ok(result) => (build, rendering.elapsed(), elements.len(), Some(offscreen.unwrap_or(result.states)), result.damage.is_some()),
                 Err(err) => {
                     tracing::warn!(?err, "render");
                     (build, rendering.elapsed(), elements.len(), None, false)

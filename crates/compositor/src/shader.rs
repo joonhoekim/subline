@@ -1,0 +1,642 @@
+//! The screen shader (`display.shader`): each display's frame is drawn offscreen, then to the
+//! screen through a fragment shader of the user's, as Hyprland's `decoration:screen_shader`.
+//! Hyprland's shaders run as they are: `v_texcoord` (0..1, y up), `tex`, `time`, `screen_size`
+//! (also `fullSize`, `screenSize`), `wl_output`, `pointer_position`, `pointer_pressed_positions`
+//! and `pointer_pressed_times`; GLSL ES 3.00 sources are brought down to the 1.00 the renderer's
+//! vertex stage speaks. GLES only.
+
+use std::{collections::VecDeque, path::PathBuf, sync::Arc, time::Instant};
+
+use smithay::{
+    backend::renderer::{
+        Bind, Offscreen,
+        damage::OutputDamageTracker,
+        element::{Element, Id, Kind, RenderElement, RenderElementStates},
+        gles::{GlesError, GlesFrame, GlesRenderer, GlesTexProgram, GlesTexture, Uniform, UniformName, UniformType},
+        utils::{CommitCounter, OpaqueRegions},
+    },
+    output::Output,
+    utils::{Buffer, Logical, Physical, Point, Rectangle, Scale, Size, Transform, user_data::UserDataMap},
+};
+use subline_config::file::Watch;
+
+use crate::{render::CLEAR, state::Subline};
+
+/// As many presses as Hyprland keeps.
+pub const PRESSES: usize = 32;
+
+/// A source ready for the renderer.
+#[derive(Debug, PartialEq)]
+pub struct Prepared {
+    pub glsl: String,
+    /// It reads the time, so every frame differs and the display draws continuously.
+    pub animated: bool,
+}
+
+/// The user's source as a GLSL ES 1.00 texture shader, or why it cannot be one.
+pub fn prepare(source: &str) -> Result<Prepared, String> {
+    let code = strip_comments(source);
+    if !identifiers(&code).any(|w| w == "main") {
+        return Err("no main()".into());
+    }
+    let animated = identifiers(&code).any(|w| w == "time" || w == "pointer_pressed_times");
+    let mut extensions = String::new();
+    if identifiers(&code).any(|w| matches!(w, "dFdx" | "dFdy" | "fwidth")) && !code.contains("GL_OES_standard_derivatives") {
+        extensions.push_str("#extension GL_OES_standard_derivatives : enable\n");
+    }
+    let mut out_name = None;
+    let mut body = String::new();
+    for line in code.lines() {
+        let words: Vec<&str> = line.split(|c: char| c.is_whitespace() || c == ';').filter(|w| !w.is_empty()).collect();
+        let decl = |qualifier: &str| {
+            let rest = words.iter().skip_while(|w| **w != qualifier).skip(1).filter(|w| !matches!(**w, "highp" | "mediump" | "lowp"));
+            let rest: Vec<&&str> = rest.collect();
+            (rest.len() == 2 && words.iter().any(|w| *w == qualifier)).then(|| (*rest[0], *rest[1]))
+        };
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("#version") {
+            body.push('\n');
+        } else if trimmed.starts_with("#extension") {
+            extensions.push_str(trimmed);
+            extensions.push('\n');
+            body.push('\n');
+        } else if matches!(decl("in").or(decl("varying")), Some(("vec2", "v_texcoord"))) {
+            body.push('\n');
+        } else if let Some(("vec4", name)) = decl("out") {
+            out_name = Some(name.to_owned());
+            body.push('\n');
+        } else {
+            body.push_str(&texture_calls(line));
+            body.push('\n');
+        }
+    }
+    let out = out_name.map_or(String::new(), |name| format!("#define {name} gl_FragColor\n"));
+    let glsl = format!(
+        "#version 100\n//_DEFINES_\n{extensions}#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\nvarying vec2 v_coords;\n#define v_texcoord vec2(v_coords.x, 1.0 - v_coords.y)\n{out}{body}"
+    );
+    Ok(Prepared { glsl, animated })
+}
+
+/// Comments blanked out, lines kept where they were.
+fn strip_comments(source: &str) -> String {
+    let mut out = String::with_capacity(source.len());
+    let mut chars = source.chars().peekable();
+    while let Some(c) = chars.next() {
+        match (c, chars.peek()) {
+            ('/', Some('/')) => {
+                while chars.peek().is_some_and(|c| *c != '\n') {
+                    chars.next();
+                }
+            }
+            ('/', Some('*')) => {
+                chars.next();
+                let mut last = ' ';
+                for c in chars.by_ref() {
+                    if c == '\n' {
+                        out.push('\n');
+                    }
+                    if last == '*' && c == '/' {
+                        break;
+                    }
+                    last = c;
+                }
+                out.push(' ');
+            }
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+fn identifiers(code: &str) -> impl Iterator<Item = &str> {
+    code.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).filter(|w| w.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_'))
+}
+
+/// `texture(` as `texture2D(`.
+fn texture_calls(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut rest = line;
+    while let Some(i) = rest.find("texture") {
+        let before = rest[..i].chars().next_back();
+        let after = &rest[i + "texture".len()..];
+        let word = !before.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
+        out.push_str(&rest[..i]);
+        if word && after.trim_start().starts_with('(') {
+            out.push_str("texture2D");
+        } else {
+            out.push_str("texture");
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The uniforms a screen shader may read, as the program is compiled with them.
+pub fn uniform_names() -> Vec<UniformName<'static>> {
+    let mut names = vec![
+        UniformName::new("time", UniformType::_1f),
+        UniformName::new("screen_size", UniformType::_2f),
+        UniformName::new("fullSize", UniformType::_2f),
+        UniformName::new("screenSize", UniformType::_2f),
+        UniformName::new("wl_output", UniformType::_1i),
+        UniformName::new("pointer_position", UniformType::_2f),
+    ];
+    for i in 0..PRESSES {
+        names.push(UniformName::new(format!("pointer_pressed_positions[{i}]"), UniformType::_2f));
+        names.push(UniformName::new(format!("pointer_pressed_times[{i}]"), UniformType::_1f));
+    }
+    names
+}
+
+/// What a frame tells the shader. Positions are 0..1 across the display, y up as `v_texcoord`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Inputs {
+    /// Seconds since the shader was loaded.
+    pub time: f32,
+    /// The frame's size in pixels.
+    pub size: (f32, f32),
+    pub output: i32,
+    pub pointer: (f32, f32),
+    /// The latest press first: where, and how many seconds ago.
+    pub presses: Vec<((f32, f32), f32)>,
+    /// Seconds since the start, for the presses there have not been.
+    pub never: f32,
+}
+
+impl Inputs {
+    /// What a shader that does not read the time sees change.
+    fn steady(&self) -> Self {
+        Self { time: 0.0, never: 0.0, presses: self.presses.iter().map(|(at, _)| (*at, 0.0)).collect(), ..self.clone() }
+    }
+
+    pub fn uniforms(&self) -> Vec<Uniform<'static>> {
+        let mut u = vec![
+            Uniform::new("time", self.time),
+            Uniform::new("screen_size", self.size),
+            Uniform::new("fullSize", self.size),
+            Uniform::new("screenSize", self.size),
+            Uniform::new("wl_output", self.output),
+            Uniform::new("pointer_position", self.pointer),
+        ];
+        for i in 0..PRESSES {
+            let (at, age) = self.presses.get(i).copied().unwrap_or(((0.0, 0.0), self.never));
+            u.push(Uniform::new(format!("pointer_pressed_positions[{i}]"), at));
+            u.push(Uniform::new(format!("pointer_pressed_times[{i}]"), age));
+        }
+        u
+    }
+}
+
+/// `at` (logical, in the space) as 0..1 across `view`, y up.
+fn across(at: Point<f64, Logical>, view: Rectangle<i32, Logical>) -> (f32, f32) {
+    let x = (at.x - view.loc.x as f64) / view.size.w.max(1) as f64;
+    let y = (at.y - view.loc.y as f64) / view.size.h.max(1) as f64;
+    (x as f32, (1.0 - y) as f32)
+}
+
+/// The shader the settings name, loaded.
+#[derive(Default)]
+pub struct ScreenShader {
+    /// As the settings give it.
+    path: String,
+    watch: Option<Watch>,
+    current: Option<Arc<Prepared>>,
+    /// Counts loads, so a backend compiles each once.
+    generation: u64,
+    loaded: Option<Instant>,
+    presses: VecDeque<(Point<f64, Logical>, Instant)>,
+}
+
+/// One display's frame through the shader, as common code hands it to the backend.
+pub struct Pass {
+    pub prepared: Arc<Prepared>,
+    pub generation: u64,
+    pub inputs: Inputs,
+    pub size: Size<i32, Physical>,
+}
+
+fn expand(path: &str) -> PathBuf {
+    match path.strip_prefix("~/") {
+        Some(rest) => std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(rest),
+        None => PathBuf::from(path),
+    }
+}
+
+impl Subline {
+    /// After the settings change: loads the shader they name, or none.
+    pub fn shader_configure(&mut self) {
+        let path = self.settings.display_shader.clone();
+        if path == self.shader.path {
+            return;
+        }
+        self.shader.path = path;
+        self.shader.watch = (!self.shader.path.is_empty()).then(|| Watch::new(expand(&self.shader.path)));
+        self.shader_load();
+    }
+
+    /// The file changed: loads it again.
+    pub fn shader_poll(&mut self) {
+        if self.shader.watch.as_mut().is_some_and(|w| w.changed()) {
+            self.shader_load();
+        }
+    }
+
+    fn shader_load(&mut self) {
+        let was = self.shader.current.take();
+        self.shader.generation += 1;
+        if !self.shader.path.is_empty() {
+            if !self.caps.shader {
+                tracing::info!(path = self.shader.path, "screen shader: not on this backend (GLES only), ignored");
+                return;
+            }
+            let path = expand(&self.shader.path);
+            match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|s| prepare(&s)) {
+                Ok(prepared) => {
+                    tracing::info!(path = %path.display(), animated = prepared.animated, "screen shader");
+                    self.shader.current = Some(Arc::new(prepared));
+                    self.shader.loaded = Some(Instant::now());
+                }
+                Err(err) => tracing::warn!(path = %path.display(), %err, "screen shader: off"),
+            }
+        }
+        if was.is_some() || self.shader.current.is_some() {
+            self.request_redraw();
+        }
+    }
+
+    /// A finger or a button went down at `at`.
+    pub fn shader_press(&mut self, at: Point<f64, Logical>) {
+        if self.shader.current.is_none() {
+            return;
+        }
+        self.shader.presses.push_front((at, Instant::now()));
+        self.shader.presses.truncate(PRESSES);
+    }
+
+    /// What `output`'s frame goes through, if a shader is on.
+    pub fn shader_pass(&self, output: &Output, scale: f64) -> Option<Pass> {
+        let prepared = self.shader.current.clone()?;
+        let view = self.space.output_geometry(output)?;
+        let size = view.size.to_f64().to_physical(scale).to_i32_round();
+        let now = Instant::now();
+        let pointer = self.seat.get_pointer().map_or(Point::default(), |p| p.current_location());
+        let output_index = self.displays.list.iter().map(|d| &d.output).chain(self.displays.mirrors.iter().map(|m| &m.output)).position(|o| o == output);
+        let inputs = Inputs {
+            time: self.shader.loaded.map_or(0.0, |t| now.duration_since(t).as_secs_f32()),
+            size: (size.w as f32, size.h as f32),
+            output: output_index.map_or(0, |i| i as i32),
+            pointer: across(pointer, view),
+            presses: self.shader.presses.iter().map(|(at, when)| (across(*at, view), now.duration_since(*when).as_secs_f32())).collect(),
+            never: now.duration_since(self.start_time).as_secs_f32(),
+        };
+        Some(Pass { prepared, generation: self.shader.generation, inputs, size })
+    }
+}
+
+/// A display's frame drawn offscreen, upside down as GL keeps framebuffers, for the shader.
+struct Frame {
+    output: Output,
+    texture: GlesTexture,
+    size: Size<i32, Physical>,
+    damage: OutputDamageTracker,
+    fresh: bool,
+    id: Id,
+    commit: CommitCounter,
+    last: Option<Inputs>,
+}
+
+/// The backend's side: the compiled program and each display's offscreen frame.
+#[derive(Default)]
+pub struct Stage {
+    program: Option<(u64, Option<GlesTexProgram>)>,
+    offscreen: Vec<Frame>,
+}
+
+impl Stage {
+    /// `elements` drawn offscreen and handed back as one element through the shader, with what
+    /// became of each (for presentation feedback); None draws them as they are (no shader, or it
+    /// failed).
+    pub fn apply<E: RenderElement<GlesRenderer>>(&mut self, renderer: &mut GlesRenderer, pass: Option<Pass>, output: &Output, scale: f64, elements: &[E]) -> Option<(ShaderElement, RenderElementStates)> {
+        let Some(pass) = pass else {
+            self.offscreen.retain(|o| &o.output != output);
+            return None;
+        };
+        if self.program.as_ref().is_none_or(|(g, _)| *g != pass.generation) {
+            let program = renderer.compile_custom_texture_shader(&pass.prepared.glsl, &uniform_names());
+            let program = program.inspect_err(|err| tracing::warn!(?err, "screen shader: does not compile, off")).ok();
+            self.program = Some((pass.generation, program));
+            for o in &mut self.offscreen {
+                o.last = None;
+            }
+        }
+        let program = self.program.as_ref()?.1.clone()?;
+        match self.draw(renderer, output, pass.size, scale, elements, &pass) {
+            Ok((o, states)) => Some((ShaderElement { id: o.id.clone(), commit: o.commit, texture: o.texture.clone(), size: pass.size, program, uniforms: pass.inputs.uniforms() }, states)),
+            Err(err) => {
+                tracing::warn!(?err, "screen shader: offscreen frame");
+                self.offscreen.retain(|o| &o.output != output);
+                None
+            }
+        }
+    }
+
+    fn draw<E: RenderElement<GlesRenderer>>(&mut self, renderer: &mut GlesRenderer, output: &Output, size: Size<i32, Physical>, scale: f64, elements: &[E], pass: &Pass) -> Result<(&Frame, RenderElementStates), GlesError> {
+        let i = match self.offscreen.iter().position(|o| &o.output == output && o.size == size) {
+            Some(i) => i,
+            None => {
+                self.offscreen.retain(|o| &o.output != output);
+                let texture: GlesTexture = renderer.create_buffer(smithay::backend::allocator::Fourcc::Abgr8888, (size.w, size.h).into())?;
+                let damage = OutputDamageTracker::new(size, scale, Transform::Flipped180);
+                self.offscreen.push(Frame { output: output.clone(), texture, size, damage, fresh: true, id: Id::new(), commit: CommitCounter::default(), last: None });
+                self.offscreen.len() - 1
+            }
+        };
+        let o = &mut self.offscreen[i];
+        let age = if o.fresh { 0 } else { 1 };
+        let (changed, states) = {
+            let mut target = renderer.bind(&mut o.texture)?;
+            let result = o.damage.render_output(renderer, &mut target, age, elements, CLEAR).map_err(|_| GlesError::FramebufferBindingError)?;
+            (result.damage.is_some(), result.states)
+        };
+        o.fresh = false;
+        let steady = pass.inputs.steady();
+        if changed || pass.prepared.animated || o.last.as_ref() != Some(&steady) {
+            o.commit.increment();
+        }
+        o.last = Some(steady);
+        Ok((o, states))
+    }
+}
+
+/// The offscreen frame through the shader, over the whole display. It changes only when the
+/// frame or the uniforms do, so a still screen stays still.
+#[derive(Debug)]
+pub struct ShaderElement {
+    id: Id,
+    commit: CommitCounter,
+    texture: GlesTexture,
+    size: Size<i32, Physical>,
+    program: GlesTexProgram,
+    uniforms: Vec<Uniform<'static>>,
+}
+
+impl Element for ShaderElement {
+    fn id(&self) -> &Id {
+        &self.id
+    }
+
+    fn current_commit(&self) -> CommitCounter {
+        self.commit
+    }
+
+    fn src(&self) -> Rectangle<f64, Buffer> {
+        Rectangle::from_size((self.size.w as f64, self.size.h as f64).into())
+    }
+
+    fn geometry(&self, _: Scale<f64>) -> Rectangle<i32, Physical> {
+        Rectangle::from_size(self.size)
+    }
+
+    fn opaque_regions(&self, _: Scale<f64>) -> OpaqueRegions<i32, Physical> {
+        OpaqueRegions::from_slice(&[Rectangle::from_size(self.size)])
+    }
+
+    fn kind(&self) -> Kind {
+        Kind::Unspecified
+    }
+}
+
+impl RenderElement<GlesRenderer> for ShaderElement {
+    fn draw(&self, frame: &mut GlesFrame<'_, '_>, src: Rectangle<f64, Buffer>, dst: Rectangle<i32, Physical>, damage: &[Rectangle<i32, Physical>], opaque: &[Rectangle<i32, Physical>], _: Option<&UserDataMap>) -> Result<(), GlesError> {
+        frame.render_texture_from_to(&self.texture, src, dst, damage, opaque, Transform::Normal, 1.0, Some(&self.program), &self.uniforms)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HYPRLAND_300: &str = "#version 300 es
+// a comment with texture( and time in it
+precision highp float;
+in vec2 v_texcoord;
+layout(location = 0) out vec4 fragColor;
+uniform sampler2D tex;
+uniform vec2 screen_size;
+
+void main() {
+    vec4 c = texture(tex, v_texcoord); /* texture(tex,
+    v_texcoord) */
+    fragColor = vec4(c.rgb * 0.5, 1.0);
+}
+";
+
+    const HYPRLAND_100: &str = "precision mediump float;
+varying vec2 v_texcoord;
+uniform sampler2D tex;
+uniform float time;
+void main() {
+    gl_FragColor = texture2D(tex, v_texcoord) * (0.5 + 0.5 * sin(time));
+}
+";
+
+    #[test]
+    fn a_glsl_300_shader_is_brought_down_to_100() {
+        let p = prepare(HYPRLAND_300).unwrap();
+        assert!(!p.animated, "`time` only in a comment");
+        assert!(p.glsl.starts_with("#version 100\n//_DEFINES_\n"), "{}", p.glsl);
+        assert!(p.glsl.contains("#define fragColor gl_FragColor"));
+        assert!(p.glsl.contains("vec4 c = texture2D(tex, v_texcoord);"), "{}", p.glsl);
+        assert!(!p.glsl.contains("#version 300"));
+        assert!(!p.glsl.contains("in vec2 v_texcoord"));
+        assert!(!p.glsl.contains("out vec4"));
+        assert!(!p.glsl.contains("comment"));
+        assert_eq!(p.glsl.matches("#version").count(), 1);
+        let body = p.glsl.split("#define fragColor gl_FragColor\n").nth(1).unwrap();
+        assert_eq!(body.lines().count(), HYPRLAND_300.lines().count(), "the user's lines stay where they were");
+    }
+
+    #[test]
+    fn a_glsl_100_shader_keeps_its_calls_and_animates_with_time() {
+        let p = prepare(HYPRLAND_100).unwrap();
+        assert!(p.animated);
+        assert!(p.glsl.contains("gl_FragColor = texture2D(tex, v_texcoord)"));
+        assert!(!p.glsl.contains("texture2D2D"));
+        assert!(!p.glsl.contains("varying vec2 v_texcoord"));
+        assert!(p.glsl.contains("varying vec2 v_coords;\n#define v_texcoord vec2(v_coords.x, 1.0 - v_coords.y)"));
+    }
+
+    #[test]
+    fn extensions_go_before_the_precision() {
+        let p = prepare("#version 300 es\n#extension GL_OES_standard_derivatives : enable\nvoid main() {}\n").unwrap();
+        let ext = p.glsl.find("#extension").unwrap();
+        assert!(ext < p.glsl.find("precision").unwrap());
+        assert_eq!(p.glsl.matches("#extension").count(), 1);
+    }
+
+    #[test]
+    fn a_source_without_main_is_refused() {
+        assert!(prepare("uniform float time;\n").is_err());
+        assert!(prepare("// void main() {}\n").is_err(), "only in a comment");
+    }
+
+    #[test]
+    fn texture_is_renamed_only_as_a_call() {
+        assert_eq!(texture_calls("vec4 a = texture (tex, uv); float texture_size; mytexture(x);"), "vec4 a = texture2D (tex, uv); float texture_size; mytexture(x);");
+    }
+
+    #[test]
+    fn the_crt_shader_prepares() {
+        let p = prepare(include_str!("../tests/shaders/crt.frag")).unwrap();
+        assert!(p.animated);
+        assert!(p.glsl.contains("#define fragColor gl_FragColor"));
+        assert!(p.glsl.contains("#extension GL_OES_standard_derivatives : enable"), "it calls fwidth");
+        assert!(!p.glsl.contains(" texture("));
+        assert!(!p.glsl.contains("in vec2 v_texcoord"));
+    }
+
+    #[test]
+    fn uniforms_name_every_press_and_fill_the_missing_ones() {
+        let inputs = Inputs { time: 1.5, size: (1600.0, 2560.0), output: 1, pointer: (0.25, 0.75), presses: vec![((0.5, 0.5), 0.1)], never: 99.0 };
+        let uniforms = inputs.uniforms();
+        let names = uniform_names();
+        assert_eq!(uniforms.len(), names.len());
+        for (u, n) in uniforms.iter().zip(&names) {
+            assert_eq!(u.name, n.name, "same order");
+        }
+        let value = |name: &str| format!("{:?}", uniforms.iter().find(|u| u.name == name).unwrap().value);
+        assert_eq!(value("pointer_pressed_times[0]"), format!("{:?}", smithay::backend::renderer::gles::UniformValue::_1f(0.1)));
+        assert_eq!(value("pointer_pressed_times[1]"), format!("{:?}", smithay::backend::renderer::gles::UniformValue::_1f(99.0)), "never pressed: since the start");
+        assert_eq!(value("screenSize"), value("screen_size"));
+        assert_eq!(value("wl_output"), format!("{:?}", smithay::backend::renderer::gles::UniformValue::_1i(1)));
+    }
+
+    #[test]
+    fn positions_are_across_the_display_with_y_up() {
+        let view = Rectangle::new((1000, 0).into(), (800, 400).into());
+        assert_eq!(across((1000.0, 0.0).into(), view), (0.0, 1.0), "top left");
+        assert_eq!(across((1400.0, 400.0).into(), view), (0.5, 0.0));
+    }
+
+    /// On a GPU's render node, offscreen; skipped where there is none.
+    mod gles {
+        use smithay::{
+            backend::{
+                allocator::{Fourcc, gbm::GbmDevice},
+                egl::{EGLContext, EGLDisplay},
+                renderer::{
+                    ExportMem, TextureMapping,
+                    element::{Kind, solid::{SolidColorBuffer, SolidColorRenderElement}},
+                },
+            },
+            output::{PhysicalProperties, Subpixel},
+            utils::DeviceFd,
+        };
+
+        use super::super::*;
+
+        const W: i32 = 64;
+        const H: i32 = 32;
+
+        fn renderer() -> Option<GlesRenderer> {
+            let file = std::fs::OpenOptions::new().read(true).write(true).open("/dev/dri/renderD128").ok()?;
+            let gbm = GbmDevice::new(DeviceFd::from(std::os::fd::OwnedFd::from(file))).ok()?;
+            // Safety: the display lives as long as the renderer that owns its context.
+            let display = unsafe { EGLDisplay::new(gbm).ok()? };
+            let context = EGLContext::new(&display).ok()?;
+            unsafe { GlesRenderer::new(context).ok() }
+        }
+
+        fn output() -> Output {
+            Output::new("test".into(), PhysicalProperties { size: (0, 0).into(), subpixel: Subpixel::Unknown, make: String::new(), model: String::new(), serial_number: String::new() })
+        }
+
+        fn pass(source: &str, generation: u64) -> Pass {
+            let inputs = Inputs { time: 0.0, size: (W as f32, H as f32), output: 0, pointer: (0.25, 0.75), presses: Vec::new(), never: 10.0 };
+            Pass { prepared: Arc::new(prepare(source).unwrap()), generation, inputs, size: (W, H).into() }
+        }
+
+        /// Red over blue: the top half red.
+        fn scene() -> Vec<SolidColorRenderElement> {
+            let red = SolidColorBuffer::new((W, H / 2), [1.0, 0.0, 0.0, 1.0]);
+            let blue = SolidColorBuffer::new((W, H / 2), [0.0, 0.0, 1.0, 1.0]);
+            vec![SolidColorRenderElement::from_buffer(&red, (0, 0), 1.0, 1.0, Kind::Unspecified), SolidColorRenderElement::from_buffer(&blue, (0, H / 2), 1.0, 1.0, Kind::Unspecified)]
+        }
+
+        /// The element as it lands on a screen: rows from the top, RGBA.
+        fn shown(renderer: &mut GlesRenderer, element: ShaderElement) -> Vec<u8> {
+            let mut texture: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, (W, H).into()).unwrap();
+            let mapping = {
+                let mut target = renderer.bind(&mut texture).unwrap();
+                let mut damage = OutputDamageTracker::new((W, H), 1.0, Transform::Normal);
+                damage.render_output(renderer, &mut target, 0, &[element], [0.0, 0.0, 0.0, 1.0]).unwrap();
+                renderer.copy_framebuffer(&target, Rectangle::from_size((W, H).into()), Fourcc::Abgr8888).unwrap()
+            };
+            let flipped = mapping.flipped();
+            let bytes = renderer.map_texture(&mapping).unwrap().to_vec();
+            let rows: Vec<&[u8]> = bytes.chunks(W as usize * 4).collect();
+            if flipped { rows.concat() } else { rows.into_iter().rev().collect::<Vec<_>>().concat() }
+        }
+
+        fn pixel(rgba: &[u8], x: i32, y: i32) -> [u8; 3] {
+            let i = (y * W + x) as usize * 4;
+            [rgba[i], rgba[i + 1], rgba[i + 2]]
+        }
+
+        #[test]
+        fn a_hyprland_shader_sees_the_frame_upright_with_y_up() {
+            let Some(mut r) = renderer() else { return eprintln!("no render node: skipped") };
+            let mut stage = Stage::default();
+            let o = output();
+            let same = "#version 300 es\nprecision highp float;\nin vec2 v_texcoord;\nout vec4 fragColor;\nuniform sampler2D tex;\nvoid main() { fragColor = texture(tex, v_texcoord); }\n";
+            let (element, _) = stage.apply(&mut r, Some(pass(same, 1)), &o, 1.0, &scene()).unwrap();
+            let rgba = shown(&mut r, element);
+            assert_eq!(pixel(&rgba, 10, 2), [255, 0, 0], "red on top");
+            assert_eq!(pixel(&rgba, 10, H - 2), [0, 0, 255]);
+
+            let y = "precision highp float;\nvarying vec2 v_texcoord;\nuniform vec2 pointer_position;\nvoid main() { gl_FragColor = vec4(v_texcoord.y, pointer_position, 1.0); }\n";
+            let (element, _) = stage.apply(&mut r, Some(pass(y, 2)), &o, 1.0, &scene()).unwrap();
+            let rgba = shown(&mut r, element);
+            assert!(pixel(&rgba, 10, 0)[0] > 240, "y is 1 at the top: {:?}", pixel(&rgba, 10, 0));
+            assert!(pixel(&rgba, 10, H - 1)[0] < 15);
+            assert_eq!(pixel(&rgba, 10, 10)[1..], [64, 191], "the pointer");
+        }
+
+        #[test]
+        fn the_crt_shader_compiles() {
+            let Some(mut r) = renderer() else { return eprintln!("no render node: skipped") };
+            let mut stage = Stage::default();
+            let crt = pass(include_str!("../tests/shaders/crt.frag"), 1);
+            assert!(stage.apply(&mut r, Some(crt), &output(), 1.0, &scene()).is_some());
+        }
+
+        #[test]
+        fn a_broken_shader_leaves_the_frame_as_it_is() {
+            let Some(mut r) = renderer() else { return eprintln!("no render node: skipped") };
+            let mut stage = Stage::default();
+            let broken = pass("void main() { gl_FragColor = nope; }\n", 1);
+            assert!(stage.apply(&mut r, Some(broken), &output(), 1.0, &scene()).is_none());
+            let broken = pass("void main() { gl_FragColor = nope; }\n", 1);
+            assert!(stage.apply(&mut r, Some(broken), &output(), 1.0, &scene()).is_none(), "not tried again");
+        }
+
+        #[test]
+        fn a_still_frame_keeps_its_commit_and_time_moves_it() {
+            let Some(mut r) = renderer() else { return eprintln!("no render node: skipped") };
+            let mut stage = Stage::default();
+            let o = output();
+            let still = "varying vec2 v_texcoord;\nuniform sampler2D tex;\nvoid main() { gl_FragColor = texture2D(tex, v_texcoord); }\n";
+            let elements = scene();
+            let first = stage.apply(&mut r, Some(pass(still, 1)), &o, 1.0, &elements).unwrap().0;
+            let mut later = pass(still, 1);
+            later.inputs.time = 5.0;
+            let second = stage.apply(&mut r, Some(later), &o, 1.0, &elements).unwrap().0;
+            assert_eq!((first.id(), first.current_commit()), (second.id(), second.current_commit()), "nothing new to draw");
+            let moving = "uniform float time;\nvoid main() { gl_FragColor = vec4(fract(time)); }\n";
+            let a = stage.apply(&mut r, Some(pass(moving, 2)), &o, 1.0, &elements).unwrap().0;
+            let b = stage.apply(&mut r, Some(pass(moving, 2)), &o, 1.0, &elements).unwrap().0;
+            assert_ne!(a.current_commit(), b.current_commit(), "every frame differs");
+        }
+    }
+}

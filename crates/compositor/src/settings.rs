@@ -55,6 +55,7 @@ impl Subline {
             if watch.changed() {
                 state.settings_load(false);
             }
+            state.shader_poll();
             TimeoutAction::ToDuration(POLL)
         });
     }
@@ -151,6 +152,7 @@ impl Subline {
             self.with_screen(i, |s| s.shell_changed());
         }
         self.accent_tell();
+        self.shader_configure();
         self.input_method_sync_builtin();
         self.notes_follow();
         self.osk_aim();

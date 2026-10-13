@@ -25,6 +25,7 @@ smithay::backend::renderer::element::render_elements! {
     DrmElement<=GlesRenderer>;
     Shell = crate::render::OutputElement<GlesRenderer>,
     Turn = smithay::backend::renderer::gles::element::TextureShaderElement,
+    Shaded = crate::shader::ShaderElement,
 }
 
 impl Udev {
@@ -53,7 +54,7 @@ impl Udev {
         if !self.drm.is_active() {
             return Rendered::skipped();
         }
-        let Udev { surfaces, renderer, turn_program, .. } = self;
+        let Udev { surfaces, renderer, turn_program, shader, .. } = self;
         let Some(surface) = surfaces.iter_mut().find(|s| &s.output == output) else { return Rendered::skipped() };
         if sub.power.display_off {
             if !surface.blanked {
@@ -91,11 +92,16 @@ impl Udev {
             None => shell.into_iter().map(DrmElement::Shell).collect(),
         };
         let rendering = Instant::now();
+        let pass = sub.shader_pass(output, scale);
+        let (elements, offscreen) = match shader.apply(renderer, pass, output, scale, &elements) {
+            Some((shaded, states)) => (vec![DrmElement::Shaded(shaded)], Some(states)),
+            None => (elements, None),
+        };
         let mut submit = None;
         let mut states = None;
         let outcome = match surface.compositor.render_frame(renderer, &elements, CLEAR, FrameFlags::DEFAULT) {
             Ok(frame) if !frame.is_empty => {
-                states = Some(frame.states);
+                states = Some(offscreen.unwrap_or(frame.states));
                 let queueing = Instant::now();
                 match surface.compositor.queue_frame(()) {
                     Ok(()) => {

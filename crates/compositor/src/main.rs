@@ -50,6 +50,7 @@ mod rotation;
 mod screenshot;
 mod session;
 mod session_env;
+mod shader;
 mod settings;
 mod shell;
 mod sound;

@@ -48,6 +48,7 @@ pub struct Udev {
     renderer: GlesRenderer,
     libinput: Libinput,
     turn_program: smithay::backend::renderer::gles::GlesTexProgram,
+    shader: crate::shader::Stage,
     /// The built-in panel's scale at start.
     scale: f64,
     surfaces: Vec<Surface>,
@@ -179,6 +180,7 @@ pub fn init(event_loop: &mut EventLoop<'static, State>, sub: &mut Subline, rotat
         renderer,
         libinput,
         turn_program,
+        shader: Default::default(),
         scale,
         surfaces: Vec::new(),
         connectors: Vec::new(),

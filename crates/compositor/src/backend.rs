@@ -40,6 +40,8 @@ pub struct BackendCaps {
     pub cursor: bool,
     /// Can animate a rotation (a GLES shader over a capture).
     pub turn: bool,
+    /// Draws with GLES: a screen shader can run.
+    pub shader: bool,
     /// Haptics motors may be there.
     pub haptics: bool,
 }
@@ -94,8 +96,8 @@ pub fn make_output(head: &Head, target: &Target) -> Output {
 impl Backend {
     pub fn caps(&self) -> BackendCaps {
         match self {
-            Self::Udev(_) => BackendCaps { drm: true, libinput: true, cursor: true, turn: true, haptics: true, ..Default::default() },
-            Self::Winit(_) => BackendCaps { nested: true, haptics: true, ..Default::default() },
+            Self::Udev(_) => BackendCaps { drm: true, libinput: true, cursor: true, turn: true, shader: true, haptics: true, ..Default::default() },
+            Self::Winit(_) => BackendCaps { nested: true, shader: true, haptics: true, ..Default::default() },
             Self::Headless(_) => BackendCaps { simulated: true, cursor: true, ..Default::default() },
         }
     }

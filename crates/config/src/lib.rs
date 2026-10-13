@@ -371,11 +371,14 @@ pub struct Settings {
     /// `[touch] output`: the display an external (USB) touchscreen lies on, by connector
     /// ("DP-1") or a piece of its EDID ("make|model|serial"); empty for the first monitor.
     pub touch_output: String,
+    /// `[display] shader`: a fragment shader file every frame goes through (Hyprland's
+    /// screen_shader); empty for none.
+    pub display_shader: String,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), given: BTreeSet::new(), bindings: Vec::new(), workspace_names: Vec::new(), grid_names: BTreeMap::new(), grid_sizes: BTreeMap::new(), dock_pinned: Vec::new(), background_image: String::new(), touch_output: String::new() }
+        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), given: BTreeSet::new(), bindings: Vec::new(), workspace_names: Vec::new(), grid_names: BTreeMap::new(), grid_sizes: BTreeMap::new(), dock_pinned: Vec::new(), background_image: String::new(), touch_output: String::new(), display_shader: String::new() }
     }
 }
 
@@ -465,6 +468,13 @@ impl Settings {
                     match value.as_str() {
                         Some(output) => settings.touch_output = output.trim().to_owned(),
                         None => warnings.push("touch.output는 문자열이어야 합니다".to_owned()),
+                    }
+                    continue;
+                }
+                if key == "display.shader" {
+                    match value.as_str() {
+                        Some(path) => settings.display_shader = path.trim().to_owned(),
+                        None => warnings.push("display.shader는 파일 경로(문자열)여야 합니다".to_owned()),
                     }
                     continue;
                 }
@@ -1175,6 +1185,16 @@ mod tests {
         assert_eq!(Settings::parse("[dock]\npinned = \"foot\"\n").1.len(), 1);
         assert_eq!(Settings::parse(&reset_knobs("[dock]\npinned = [\"foot\"]\n").unwrap()).0.dock_pinned, ["foot"]);
         assert!(edit_dock_pinned("[dock\n", &[]).is_err(), "a broken file is not written over");
+    }
+
+    #[test]
+    fn a_screen_shader_is_a_path_and_off_by_default() {
+        assert_eq!(Settings::default().display_shader, "");
+        let (s, warnings) = Settings::parse("[display]\nshader = \" ~/crt.frag \"\n");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(s.display_shader, "~/crt.frag");
+        let (s, warnings) = Settings::parse("[display]\nshader = 1\n");
+        assert_eq!((s.display_shader.as_str(), warnings.len()), ("", 1));
     }
 
     #[test]

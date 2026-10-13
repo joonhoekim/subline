@@ -163,6 +163,7 @@ pub struct Subline {
     pub screenshot_request: Option<(smithay::output::Output, std::path::PathBuf)>,
     /// Copies of displays and windows clients asked for, made at a display's frame.
     pub captures: crate::capture::Captures,
+    pub shader: crate::shader::ScreenShader,
     pub edge: Option<(subline_gesture::Edge, f64)>,
     /// Every animation in a frame is read at this one time.
     pub frame: Instant,
@@ -245,6 +246,7 @@ impl Subline {
             cc: Default::default(),
             screenshot_request: None,
             captures: Default::default(),
+            shader: Default::default(),
             edge: None,
             frame: Instant::now(),
             frames: Default::default(),
