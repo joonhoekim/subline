@@ -33,7 +33,7 @@ struct Saved {
     workspaces: Vec<SavedWorkspace>,
     #[serde(default)]
     grids: Vec<SavedGrid>,
-    widths: HashMap<String, Width>,
+    widths: HashMap<String, ColumnWidth>,
     /// Rows and columns, when saved from a grid.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     grid: Option<[usize; 2]>,
@@ -92,41 +92,7 @@ struct SavedWorkspace {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct SavedColumn {
     app_id: String,
-    width: Width,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-enum Width {
-    Third,
-    Half,
-    TwoThirds,
-    FiveSixths,
-    Full,
-}
-
-impl From<ColumnWidth> for Width {
-    fn from(w: ColumnWidth) -> Self {
-        match w {
-            ColumnWidth::Third => Self::Third,
-            ColumnWidth::Half => Self::Half,
-            ColumnWidth::TwoThirds => Self::TwoThirds,
-            ColumnWidth::FiveSixths => Self::FiveSixths,
-            ColumnWidth::Full => Self::Full,
-        }
-    }
-}
-
-impl From<Width> for ColumnWidth {
-    fn from(w: Width) -> Self {
-        match w {
-            Width::Third => Self::Third,
-            Width::Half => Self::Half,
-            Width::TwoThirds => Self::TwoThirds,
-            Width::FiveSixths => Self::FiveSixths,
-            Width::Full => Self::Full,
-        }
-    }
+    width: ColumnWidth,
 }
 
 /// `grid`, `workspace` and `column` are where it was saved; `at` the workspace it goes to, which
@@ -217,7 +183,7 @@ impl Subline {
                         continue;
                     };
                     let (active, focused) = (c == ws.active, c == ws.active && w == grid.active);
-                    let slot = Slot { grid: g, workspace: w, column: c, at: target(g, w), app_id: col.app_id.clone(), width: col.width.into(), active, focused, taken: None };
+                    let slot = Slot { grid: g, workspace: w, column: c, at: target(g, w), app_id: col.app_id.clone(), width: col.width, active, focused, taken: None };
                     self.session.slots.push(slot);
                     commands.push(command);
                 }
@@ -333,7 +299,7 @@ impl Subline {
             }
             self.grid_shown_changed(grid);
         } else if let Some(width) = self.session.saved.widths.get(&app_id) {
-            self.ribbon.set_width(window, (*width).into());
+            self.ribbon.set_width(window, *width);
         }
         self.relayout();
     }
@@ -362,8 +328,8 @@ impl Subline {
                     .iter()
                     .filter_map(|c| {
                         let app_id = ipc_window(&c.window).app_id?;
-                        saved.widths.insert(app_id.clone(), c.width.into());
-                        Some(SavedColumn { app_id, width: c.width.into() })
+                        saved.widths.insert(app_id.clone(), c.width);
+                        Some(SavedColumn { app_id, width: c.width })
                     })
                     .collect();
                 // A shape only fits when every window in it is saved.
@@ -418,17 +384,58 @@ mod tests {
         let saved = Saved {
             grids: vec![SavedGrid {
                 active: 0,
-                workspaces: vec![SavedWorkspace { active: 0, columns: vec![SavedColumn { app_id: "org.gnome.Console".into(), width: Width::Third }], tiles: None }],
+                workspaces: vec![SavedWorkspace { active: 0, columns: vec![SavedColumn { app_id: "org.gnome.Console".into(), width: ColumnWidth::Third }], tiles: None }],
                 display: Some("Dell|U2720Q|123".into()),
                 size: None,
             }],
-            widths: HashMap::from([("firefox".to_owned(), Width::TwoThirds)]),
+            widths: HashMap::from([("firefox".to_owned(), ColumnWidth::TwoThirds)]),
             displays: vec![SavedDisplay { edid: "Dell|U2720Q|123".into(), grid: 1 }],
             ..Saved::default()
         };
         let text = serde_json::to_string(&saved).unwrap();
         assert!(text.contains("\"two-thirds\""), "{text}");
         assert_eq!(Saved::read(&text).unwrap(), saved);
+    }
+
+    /// A session.json as written before the widths were the layout's own type.
+    const OLD_FILE: &str = r#"{
+  "grids": [
+    {
+      "active": 1,
+      "workspaces": [
+        {
+          "active": 0,
+          "columns": [
+            { "app_id": "a", "width": "third" },
+            { "app_id": "b", "width": "half" },
+            { "app_id": "c", "width": "two-thirds" }
+          ]
+        },
+        {
+          "active": 1,
+          "columns": [
+            { "app_id": "d", "width": "five-sixths" },
+            { "app_id": "e", "width": "full" }
+          ],
+          "tiles": { "split": { "ratio": 0.5, "first": "leaf", "second": "leaf" } }
+        }
+      ],
+      "display": ""
+    }
+  ],
+  "widths": { "a": "third", "e": "full" },
+  "grid": [1, 2],
+  "displays": [{ "edid": "Dell|U2720Q|123", "grid": 0 }]
+}"#;
+
+    #[test]
+    fn an_old_file_reads_and_writes_the_same() {
+        let saved = Saved::read(OLD_FILE).unwrap();
+        let widths: Vec<ColumnWidth> = saved.grids[0].workspaces.iter().flat_map(|w| &w.columns).map(|c| c.width).collect();
+        use ColumnWidth::*;
+        assert_eq!(widths, [Third, Half, TwoThirds, FiveSixths, Full]);
+        let written = serde_json::to_value(&saved).unwrap();
+        assert_eq!(written, serde_json::from_str::<serde_json::Value>(OLD_FILE).unwrap());
     }
 
     #[test]

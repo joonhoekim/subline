@@ -2,7 +2,7 @@ use std::time::Instant;
 
 use smithay::{
     backend::renderer::{
-        ImportAll, ImportMem, Renderer,
+        ImportAll, ImportMem,
         element::{
             AsRenderElements, Kind,
             memory::MemoryRenderBufferRenderElement,
@@ -88,7 +88,7 @@ impl Camera {
 
     pub fn tick(&mut self, now: Instant) -> bool {
         // A thousandth is well under a pixel or a shade at this panel's size.
-        self.motion.0.tick(now, 0.001) | self.motion.1.tick(now, 0.001)
+        self.motion.0.tick(now, crate::motion::SETTLED) | self.motion.1.tick(now, crate::motion::SETTLED)
     }
 
     pub fn is_moving(&self) -> bool {
@@ -115,7 +115,7 @@ impl Subline {
     /// while recording, to `perf`.
     pub fn render_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
-        R: crate::home::Bake,
+        R: crate::bake::Bake,
         R::TextureId: Clone + Send + 'static,
     {
         let started = Instant::now();
@@ -141,7 +141,7 @@ impl Subline {
 
     fn scene_elements<R>(&mut self, renderer: &mut R, scale: f64, laps: &mut Laps) -> Vec<ShellElement<R>>
     where
-        R: crate::home::Bake,
+        R: crate::bake::Bake,
         R::TextureId: Clone + Send + 'static,
     {
         let Some(view) = self.view() else {
@@ -239,30 +239,4 @@ impl Subline {
         }
         elements
     }
-}
-
-/// `rect`'s rounded shape filled from the left to `fraction` of its width: the whole shape cut
-/// off, so its left end keeps the curve at any fraction.
-#[allow(clippy::too_many_arguments)]
-pub fn progress_fill<R>(
-    paint: &mut crate::text::Paint,
-    renderer: &mut R,
-    rect: Rectangle<i32, Logical>,
-    radius: i32,
-    color: [u8; 4],
-    fraction: f64,
-    scale: f64,
-    alpha: f32,
-) -> Option<ShellElement<R>>
-where
-    R: Renderer + ImportAll + ImportMem,
-    R::TextureId: Clone + Send + 'static,
-{
-    let w = (rect.size.w as f64 * fraction.clamp(0.0, 1.0)).round() as i32;
-    if w <= 0 {
-        return None;
-    }
-    let element = paint.rounded(rect.size, radius, color, scale).element(renderer, rect.loc, scale, alpha)?;
-    let clip = Rectangle::<i32, Logical>::new(rect.loc, (w, rect.size.h).into()).to_physical_precise_round(scale);
-    CropRenderElement::from_element(element, scale, clip).map(ShellElement::Cropped)
 }

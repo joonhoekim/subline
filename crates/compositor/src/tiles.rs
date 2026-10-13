@@ -23,6 +23,7 @@ use smithay::backend::renderer::element::AsRenderElements;
 use subline_gesture::{TouchEvent, VelocityTracker, projected};
 use subline_ipc::View;
 
+use crate::theme::{HOLE, LONG_PRESS, RADIUS_SMALL};
 use crate::{
     bsp::{Dir, Seam},
     motion::{Motion, SETTLED_PX, Slide},
@@ -34,7 +35,7 @@ use crate::{
 /// A line's place for the finger, whatever is drawn.
 const SEAM_MM: f64 = 9.0;
 const LINE: i32 = 2;
-const LONG_PRESS: Duration = Duration::from_millis(500);
+const SNAP_SETTLED: f64 = 0.0005;
 const DOUBLE_TAP: Duration = Duration::from_millis(350);
 /// Held this close to the screen's edge, a lifted tile takes the grid along to the next cell.
 const EDGE_MM: f64 = 8.0;
@@ -43,13 +44,11 @@ const LIFT: f64 = 1.03;
 const MIDDLE: f64 = 0.25;
 const COLUMN_MARK: f64 = 8.0;
 const PREVIEW_ALPHA: f64 = 0.35;
-const PREVIEW_RADIUS: i32 = 12;
 const SHADOW: [u8; 4] = [0, 0, 0, 90];
 const SHADOW_SPREAD: f64 = 10.0;
 /// Held up, a tile lets the place it would land show through.
 const LIFTED_ALPHA: f32 = 0.85;
 /// Premultiplied: the place a lifted tile left, as the overview draws an empty cell.
-const HOLE: [u8; 4] = [40, 42, 48, 255];
 /// A window from the dock waits this long to come to its place.
 const OPEN_WAIT: Duration = Duration::from_secs(10);
 
@@ -331,7 +330,7 @@ impl Subline {
     fn lift_edge(&mut self, pos: Point<f64, Logical>) {
         let Some(view) = self.view().map(|v| v.to_f64()) else { return };
         let edge = self.mm(EDGE_MM);
-        let top = view.loc.y + self.strip_reserve() as f64;
+        let top = view.loc.y + self.insets().top as f64;
         let toward = if pos.x < view.loc.x + edge {
             Some((true, -1))
         } else if pos.x > view.loc.x + view.size.w - edge {
@@ -416,7 +415,7 @@ impl Subline {
     /// over the tile itself, the strip, or the dock.
     pub fn tile_target(&self, pos: Point<f64, Logical>, lifted: Option<&Window>) -> Option<Target> {
         let view = self.view()?.to_f64();
-        if self.shell.view == View::Home || pos.y < view.loc.y + crate::strip::STRIP_H as f64 {
+        if self.shell.view == View::Home || pos.y < view.loc.y + self.insets().top as f64 {
             return None;
         }
         if lifted.is_some()
@@ -506,11 +505,11 @@ impl Subline {
             y.tick(now, SETTLED_PX) || moving
         });
         if let Some(TileTouch { kind: Held::Lift(lift), .. }) = &mut tiles.touch {
-            lift.scale.settled(now, 0.001);
+            lift.scale.settled(now, crate::motion::SETTLED);
         }
         if let Some((cell, split, slide)) = &mut tiles.snap {
             let (cell, split, target) = (*cell, *split, slide.target);
-            let done = slide.settled(now, 0.0005);
+            let done = slide.settled(now, SNAP_SETTLED);
             let ratio = if done { target } else { slide.value(now) };
             if done {
                 tiles.snap = None;
@@ -546,14 +545,14 @@ impl Subline {
             let spread = SHADOW_SPREAD * ((s - 1.0) / (LIFT - 1.0)).clamp(0.0, 1.0);
             let shadow = Rectangle::new(rect.loc + Point::from((-spread / 2.0, spread / 2.0)), (rect.size.w + spread, rect.size.h + spread).into()).to_i32_round::<i32>();
             let baked = size.to_i32_round::<i32>();
-            elements.extend(self.paint.rounded(baked, PREVIEW_RADIUS, SHADOW, scale).element_sized(renderer, shadow.loc, shadow.size, scale, 1.0).map(ShellElement::Memory));
+            elements.extend(self.paint.rounded(baked, RADIUS_SMALL, SHADOW, scale).element_sized(renderer, shadow.loc, shadow.size, scale, 1.0).map(ShellElement::Memory));
         }
         let target = lifted.and_then(|l| l.5).or_else(|| self.tiles.dock_target.clone());
         if let Some(target) = target {
             let rect = target.preview.to_i32_round::<i32>();
             let a = PREVIEW_ALPHA;
             let color = [(r as f64 * a) as u8, (g as f64 * a) as u8, (b as f64 * a) as u8, (255.0 * a) as u8];
-            let radius = PREVIEW_RADIUS.min(rect.size.w / 2).min(rect.size.h / 2);
+            let radius = RADIUS_SMALL.min(rect.size.w / 2).min(rect.size.h / 2);
             elements.extend(self.paint.rounded(rect.size, radius, color, scale).element(renderer, rect.loc, scale, 1.0).map(ShellElement::Memory));
         }
         if let Some(line) = self.seam_line() {
@@ -562,7 +561,7 @@ impl Subline {
             elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(buffer, line.loc.to_physical_precise_round(scale), scale, 1.0, Kind::Unspecified)));
         }
         if let Some(hole) = hole.map(|r| r.to_i32_round::<i32>()) {
-            let radius = PREVIEW_RADIUS.min(hole.size.w / 2).min(hole.size.h / 2);
+            let radius = RADIUS_SMALL.min(hole.size.w / 2).min(hole.size.h / 2);
             elements.extend(self.paint.rounded(hole.size, radius, HOLE, scale).element(renderer, hole.loc, scale, 1.0).map(ShellElement::Memory));
         }
         elements

@@ -11,7 +11,11 @@ use smithay::{
     desktop::{PopupManager, Space, Window, WindowSurfaceType},
     input::{Seat, SeatState, keyboard::KeyboardHandle},
     reexports::{
-        calloop::{EventLoop, Interest, LoopHandle, LoopSignal, Mode, PostAction, generic::Generic},
+        calloop::{
+            EventLoop, Interest, LoopHandle, LoopSignal, Mode, PostAction,
+            generic::Generic,
+            timer::{TimeoutAction, Timer},
+        },
         wayland_protocols::xdg::shell::server::xdg_toplevel,
         wayland_server::{
             Display, DisplayHandle,
@@ -33,6 +37,7 @@ use smithay::{
 use subline_gesture::Recognizer;
 
 use crate::{
+    bsp::Rect,
     gesture::{ActionSwipe, Drag, ZoomSwipe},
     indicator::Indicator,
     shell::Shell,
@@ -41,6 +46,34 @@ use crate::{
     render::Camera,
     ribbon::Ribbon,
 };
+
+/// Logical px kept clear along each side of a display, by the strip today.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Insets {
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+    pub left: i32,
+}
+
+impl Insets {
+    pub fn shrink(self, r: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
+        Rectangle::new((r.loc.x + self.left, r.loc.y + self.top).into(), (r.size.w - self.left - self.right, r.size.h - self.top - self.bottom).into())
+    }
+
+    /// The area inside a `w` × `h` view, from the view's corner.
+    pub fn area(self, w: i32, h: i32) -> Rect {
+        Rect { x: self.left, y: self.top, w: w - self.left - self.right, h: h - self.top - self.bottom }
+    }
+
+    pub fn vertical(self) -> i32 {
+        self.top + self.bottom
+    }
+
+    pub fn horizontal(self) -> i32 {
+        self.left + self.right
+    }
+}
 
 pub struct Subline {
     pub start_time: Instant,
@@ -92,6 +125,7 @@ pub struct Subline {
     pub overview: crate::overview::Overview,
     pub tiles: crate::tiles::Tiles,
     pub highlight: crate::focus::Highlight,
+    pub accent: crate::accent::Accent,
     pub dock: crate::dock::Dock,
     pub strip: crate::strip::Strip,
     pub status: crate::strip::Status,
@@ -105,7 +139,6 @@ pub struct Subline {
     pub osk: crate::osk::Osk,
     pub field: Option<crate::field::Field>,
     pub greeter: Option<crate::greeter::Greeter>,
-    pub greeter_pressed: Option<Point<f64, Logical>>,
     pub launch: Option<crate::launch::Launch>,
     pub notes: crate::notify::Notes,
     pub session: crate::session::Session,
@@ -216,6 +249,7 @@ impl Subline {
             overview: Default::default(),
             tiles: Default::default(),
             highlight: Default::default(),
+            accent: Default::default(),
             dock: Default::default(),
             strip: Default::default(),
             status: Default::default(),
@@ -229,7 +263,6 @@ impl Subline {
             osk: Default::default(),
             field: None,
             greeter: None,
-            greeter_pressed: None,
             launch: None,
             notes: Default::default(),
             session: Default::default(),
@@ -299,6 +332,16 @@ impl Subline {
         self.space.output_geometry(output)
     }
 
+    /// What the shell keeps of each side of the display at hand.
+    pub fn insets(&self) -> Insets {
+        Insets { top: self.strip_reserve(), ..Default::default() }
+    }
+
+    /// The display at hand's view less its insets: where windows go.
+    pub fn work_area(&self) -> Option<Rectangle<i32, Logical>> {
+        Some(self.insets().shrink(self.view()?))
+    }
+
     /// Logical pixels for `mm` on the display at hand.
     pub fn mm(&self, mm: f64) -> f64 {
         let Some(output) = self.current_output().or(self.primary_output()) else { return 0.0 };
@@ -309,10 +352,21 @@ impl Subline {
         })
     }
 
+    pub fn mm_per_s(&self, px_per_s: f64) -> f64 {
+        px_per_s.abs() / self.mm(1.0)
+    }
+
     pub fn request_redraw(&self) {
         if let Some(ping) = &self.redraw {
             ping.ping();
         }
+    }
+
+    pub fn wake_at(&self, at: Instant) {
+        let _ = self.loop_handle.insert_source(Timer::from_deadline(at), |_, _, state| {
+            state.request_redraw();
+            TimeoutAction::Drop
+        });
     }
 
     pub fn has_windows(&self) -> bool {
@@ -427,7 +481,7 @@ impl Subline {
         self.session_changed();
         for output in moved {
             if let Some(i) = self.screens.list.iter().position(|s| s.output == output) {
-                self.with_screen(i, |s| s.workspace_moved());
+                self.with_screen(i, |s| s.home_gives_way());
             }
         }
     }
@@ -452,7 +506,8 @@ impl Subline {
     /// windows move, and None says the view's resting place changed.
     fn layout_here(&mut self, here: bool, rescale: bool, commit: bool) -> Option<(Vec<Window>, Option<Window>, bool)> {
         let Some(view) = self.view() else { return Some(Default::default()) };
-        let top = self.strip_reserve();
+        let insets = self.insets();
+        let top = insets.top;
         let keyboard_touch = commit && self.keyboard_index().is_some_and(|k| self.touch_screens().contains(&k));
         if commit && self.on_touch_display() && (here || !keyboard_touch) {
             let (long, short) = self.current_output().map_or(subline_gesture::Config::default().screen_mm, crate::screens::size_mm);
@@ -462,7 +517,7 @@ impl Subline {
             let top_edge = self.recognizer.config.edge_mm.max(top as f64 * screen.1 / view.size.h as f64 + 1.0);
             self.recognizer.set_screen(screen, top_edge);
         }
-        let placements: Vec<_> = self.ribbon.arrange(view.size.w, view.size.h, top).into_iter().map(|(w, p)| (w.clone(), p)).collect();
+        let placements: Vec<_> = self.ribbon.arrange(view.size.w, view.size.h, insets.area(view.size.w, view.size.h)).into_iter().map(|(w, p)| (w.clone(), p)).collect();
         let active = self.ribbon.active_window().cloned();
         let ws = self.ribbon.active_workspace();
 
@@ -509,12 +564,12 @@ impl Subline {
         self.grid_cells = match self.ribbon.grid() {
             Some((rows, columns)) => {
                 let (ar, ac) = self.ribbon.cell_of(ws);
-                let size = (view.size.w, view.size.h - top);
+                let area = insets.area(view.size.w, view.size.h);
                 (0..rows * columns)
                     .map(|i| {
                         let (r, c) = self.ribbon.cell_of(i);
-                        let loc = ((c as i32 - ac as i32) * view.size.w, (r as i32 - ar as i32) * view.size.h + top);
-                        Rectangle::new(view.loc + offset + Point::from(loc), size.into())
+                        let loc = ((c as i32 - ac as i32) * view.size.w + area.x, (r as i32 - ar as i32) * view.size.h + area.y);
+                        Rectangle::new(view.loc + offset + Point::from(loc), (area.w, area.h).into())
                     })
                     .collect()
             }
@@ -603,7 +658,7 @@ fn slid(p: &crate::ribbon::Placement, offset: Point<i32, Logical>) -> Point<i32,
     Point::from((if p.scrolls { offset.x } else { 0 }, offset.y))
 }
 
-fn parent_of(window: &Window) -> Option<WlSurface> {
+pub fn parent_of(window: &Window) -> Option<WlSurface> {
     window.toplevel().and_then(|t| t.parent())
 }
 

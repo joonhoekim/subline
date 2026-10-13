@@ -8,7 +8,8 @@ use smithay::{
     utils::{Logical, Point, Rectangle},
 };
 
-use crate::{render::ShellElement, state::Subline, strip::STRIP_H, system::SystemCommand};
+use crate::theme::{ACCENT, OSD_BG, TRACK, WHITE};
+use crate::{render::ShellElement, state::Subline, system::SystemCommand};
 
 const SHOWN: Duration = Duration::from_millis(1500);
 const FADE: f64 = 0.3;
@@ -19,10 +20,6 @@ const W: i32 = 280;
 const H: i32 = 52;
 const ICON: i32 = 24;
 const TRACK_H: i32 = 6;
-const BG: [u8; 4] = [33, 36, 41, 245];
-const TRACK: [u8; 4] = [70, 72, 78, 255];
-const FILL: [u8; 4] = [53, 132, 228, 255];
-const WHITE: [u8; 4] = [235, 235, 235, 255];
 
 #[derive(Default)]
 pub struct Osd {
@@ -76,7 +73,8 @@ impl Subline {
         }
         let alpha = (left / FADE).min(1.0) as f32;
         let (volume, muted) = (self.cc.system.volume.unwrap_or(0.0), self.cc.system.muted);
-        let rect = Rectangle::<i32, Logical>::new((view.loc.x + (view.size.w - W) / 2, view.loc.y + STRIP_H + 12).into(), (W, H).into());
+        let area = self.insets().shrink(view);
+        let rect = Rectangle::<i32, Logical>::new((area.loc.x + (area.size.w - W) / 2, area.loc.y + 12).into(), (W, H).into());
         let mut elements = Vec::new();
         let icon_name = match (muted, volume) {
             (true, _) => "audio-volume-muted-symbolic",
@@ -93,9 +91,9 @@ impl Subline {
         elements.extend(percent.element(renderer, text_at, scale, alpha).map(ShellElement::Memory));
         let track = Rectangle::new((icon.loc.x + ICON + 14, rect.loc.y + (H - TRACK_H) / 2).into(), (W - 16 - ICON - 14 - 14 - 44, TRACK_H).into());
         let level = if muted { 0.0 } else { volume };
-        elements.extend(crate::render::progress_fill(&mut self.paint, renderer, track, TRACK_H / 2, FILL, level, scale, alpha));
+        elements.extend(crate::draw::progress_fill(&mut self.paint, renderer, track, TRACK_H / 2, ACCENT, level, scale, alpha));
         elements.extend(self.paint.rounded(track.size, TRACK_H / 2, TRACK, scale).element(renderer, track.loc, scale, alpha).map(ShellElement::Memory));
-        elements.extend(self.paint.rounded(rect.size, H / 2, BG, scale).element(renderer, rect.loc, scale, alpha).map(ShellElement::Memory));
+        elements.extend(self.paint.rounded(rect.size, H / 2, OSD_BG, scale).element(renderer, rect.loc, scale, alpha).map(ShellElement::Memory));
         elements
     }
 }

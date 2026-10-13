@@ -1,6 +1,10 @@
+use serde::{Deserialize, Serialize};
+
 use crate::bsp::{self, Dir, Node, Rect, Shape};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Saved by name in the session file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum ColumnWidth {
     Third,
     Half,
@@ -823,13 +827,13 @@ impl<W: PartialEq + Clone> Ribbon<W> {
         }
     }
 
-    /// Workspaces lie a screen apart with their windows below the `top` the strip keeps: on a
-    /// ribbon the active workspace and its neighbors above and below, in grid mode every cell.
-    pub fn arrange(&mut self, view_width: i32, view_height: i32, top: i32) -> Vec<(&W, Placement)> {
-        let height = view_height - top;
-        self.cell = (view_width, height);
+    /// Workspaces lie a screen apart with their windows in `area`, the part of the view the shell
+    /// leaves them: on a ribbon the active workspace and its neighbors above and below, in grid
+    /// mode every cell.
+    pub fn arrange(&mut self, view_width: i32, view_height: i32, area: Rect) -> Vec<(&W, Placement)> {
+        self.cell = (area.w, area.h);
         if let Some((_, columns)) = self.grid() {
-            let area = self.cell_area();
+            let cell_area = self.cell_area();
             let (ar, ac) = self.cell_of(self.active);
             return self
                 .workspaces
@@ -837,15 +841,15 @@ impl<W: PartialEq + Clone> Ribbon<W> {
                 .enumerate()
                 .flat_map(|(i, ws)| {
                     let (r, c) = ((i / columns) as i32, (i % columns) as i32);
-                    let cell = Rect { x: (c - ac as i32) * view_width, y: (r - ar as i32) * view_height + top, w: view_width, h: height };
-                    let rects = ws.tile_rects(area);
+                    let cell = Rect { x: (c - ac as i32) * view_width + area.x, y: (r - ar as i32) * view_height + area.y, w: area.w, h: area.h };
+                    let rects = ws.tile_rects(cell_area);
                     ws.columns.iter().zip(rects).map(move |(column, t)| {
                         (&column.window, Placement { x: cell.x + t.x, y: cell.y + t.y, width: t.w, height: t.h, scrolls: true, cell })
                     })
                 })
                 .collect();
         }
-        self.workspaces[self.active].scroll_to_active(view_width);
+        self.workspaces[self.active].scroll_to_active(area.w);
         let first = self.active.saturating_sub(1);
         let last = (self.active + 1).min(self.workspaces.len() - 1);
         let active = self.active as i32;
@@ -853,12 +857,12 @@ impl<W: PartialEq + Clone> Ribbon<W> {
             .iter()
             .zip(first as i32..)
             .flat_map(|(ws, i)| {
-                let y = (i - active) * view_height + top;
-                let mut x = -ws.view_x;
+                let y = (i - active) * view_height + area.y;
+                let mut x = area.x - ws.view_x;
                 ws.columns.iter().map(move |c| {
-                    let width = c.width.pixels(view_width);
-                    let cell = Rect { x, y, w: width, h: height };
-                    let placement = Placement { x, y, width, height, scrolls: i == active, cell };
+                    let width = c.width.pixels(area.w);
+                    let cell = Rect { x, y, w: width, h: area.h };
+                    let placement = Placement { x, y, width, height: area.h, scrolls: i == active, cell };
                     x += width;
                     (&c.window, placement)
                 })
@@ -926,6 +930,8 @@ pub fn centred_cell(index: usize, was: (usize, usize), now: (usize, usize)) -> u
 mod tests {
 
     use super::*;
+
+    const WHOLE: Rect = Rect { x: 0, y: 0, w: 1200, h: 800 };
 
     fn ribbon(windows: &[u32]) -> Ribbon<u32> {
         let mut r = Ribbon::default();
@@ -1030,7 +1036,7 @@ mod tests {
         r.add_window(1, ColumnWidth::Half);
         r.add_window(2, ColumnWidth::Half);
         r.add_window(3, ColumnWidth::Half);
-        let xs = |r: &mut Ribbon<u32>| r.arrange(1200, 800, 0).iter().map(|(_, p)| p.x).collect::<Vec<_>>();
+        let xs = |r: &mut Ribbon<u32>| r.arrange(1200, 800, WHOLE).iter().map(|(_, p)| p.x).collect::<Vec<_>>();
         assert_eq!(xs(&mut r), [-600, 0, 600]);
         r.focus_column(-1);
         assert_eq!(xs(&mut r), [-600, 0, 600]);
@@ -1044,10 +1050,30 @@ mod tests {
         r.add_window(1, ColumnWidth::Half);
         r.add_window(2, ColumnWidth::Half);
         r.add_window(3, ColumnWidth::Half);
-        r.arrange(1200, 800, 0);
+        r.arrange(1200, 800, WHOLE);
         r.remove_window(&3);
-        let xs: Vec<_> = r.arrange(1200, 800, 0).iter().map(|(_, p)| p.x).collect();
+        let xs: Vec<_> = r.arrange(1200, 800, WHOLE).iter().map(|(_, p)| p.x).collect();
         assert_eq!(xs, [0, 600]);
+    }
+
+    #[test]
+    fn arrange_keeps_windows_in_the_area() {
+        let mut r = ribbon(&[1]);
+        r.focus_workspace(1);
+        r.add_window(2, ColumnWidth::Full);
+        let area = Rect { x: 10, y: 32, w: 1180, h: 760 };
+        let placed: Vec<_> = r.arrange(1200, 800, area).iter().map(|(w, p)| (**w, (p.x, p.y, p.width, p.height))).collect();
+        assert_eq!(placed, [(1, (10, -768, 1180, 760)), (2, (10, 32, 1180, 760))]);
+    }
+
+    #[test]
+    fn a_grid_keeps_its_cells_in_the_area() {
+        let mut r: Ribbon<u32> = Ribbon::default();
+        r.set_mode(Mode::Grid { rows: 2, columns: 2 });
+        r.add_window(1, ColumnWidth::Full);
+        let area = Rect { x: 10, y: 32, w: 1180, h: 760 };
+        let placed: Vec<_> = r.arrange(1200, 800, area).iter().map(|(_, p)| (p.x, p.y, p.width, p.height, p.cell)).collect();
+        assert_eq!(placed, [(10, 32, 1180, 760, area)]);
     }
 
     #[test]
@@ -1057,7 +1083,7 @@ mod tests {
         r.add_window(2, ColumnWidth::Full);
         r.focus_workspace(-1);
         r.focus_workspace(1);
-        let ys: Vec<_> = r.arrange(1200, 800, 0).iter().map(|(w, p)| (**w, p.y)).collect();
+        let ys: Vec<_> = r.arrange(1200, 800, WHOLE).iter().map(|(w, p)| (**w, p.y)).collect();
         assert_eq!(ys, [(1, -800), (2, 0)]);
     }
 
@@ -1204,12 +1230,12 @@ mod tests {
     fn grid(rows: usize, columns: usize) -> Ribbon<u32> {
         let mut r = Ribbon::default();
         r.set_mode(Mode::Grid { rows, columns });
-        r.arrange(1200, 800, 0);
+        r.arrange(1200, 800, WHOLE);
         r
     }
 
     fn rects(r: &mut Ribbon<u32>) -> Vec<(u32, (i32, i32, i32, i32))> {
-        r.arrange(1200, 800, 0).into_iter().map(|(w, p)| (*w, (p.x, p.y, p.width, p.height))).collect()
+        r.arrange(1200, 800, WHOLE).into_iter().map(|(w, p)| (*w, (p.x, p.y, p.width, p.height))).collect()
     }
 
     #[test]

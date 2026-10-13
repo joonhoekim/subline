@@ -3,50 +3,34 @@
 use std::{collections::HashMap, time::Instant};
 
 use smithay::{
-    backend::{
-        allocator::Fourcc,
-        renderer::{
-            Bind, ContextId, ImportAll, ImportMem, Offscreen, Renderer, Texture,
-            damage::OutputDamageTracker,
-            element::{Id, Kind, texture::TextureRenderElement},
-            gles::{GlesRenderer, GlesTexture},
-            pixman::{PixmanRenderer, PixmanTexture},
-        },
-    },
+    backend::renderer::{ImportAll, ImportMem, Renderer},
     input::keyboard::{Keysym, ModifiersState},
-    reexports::pixman::Image,
-    utils::{Logical, Physical, Point, Rectangle, Size, Transform},
+    utils::{Logical, Point, Rectangle},
 };
-use subline_gesture::{projected, rubber_band};
+use subline_gesture::{Axis, projected, rubber_band};
 use subline_ipc::View;
 
+use crate::theme::{DIM, FIELD_BG, FONT_BODY, FONT_CLOCK, FONT_DATE, FONT_LABEL, WHITE};
 use crate::{
+    bake::{Bake, Textures, bake_into},
     desktop::{self, Entry},
     motion::{Motion, SETTLED_PX},
     render::ShellElement,
     state::Subline,
-    strip::STRIP_H,
 };
 
 const CELL: (i32, i32) = (108, 116);
 const ICON: i32 = 60;
-const LABEL_FONT: f32 = 13.0;
 const TILE_FONT: f32 = 28.0;
-const CLOCK_FONT: f32 = 52.0;
-const DATE_FONT: f32 = 17.0;
 const WIDGET_H: i32 = 168;
 const SEARCH: (i32, i32) = (480, 44);
 const SEARCH_TOP: i32 = 106;
-const SEARCH_FONT: f32 = 16.0;
-const SEARCH_BG: [u8; 4] = [44, 47, 53, 255];
 const SELECTION: [u8; 4] = [53, 100, 170, 255];
 const PAD: i32 = 16;
 /// Room under the grid for the dock.
 const BOTTOM: i32 = crate::dock::DOCK_H + 8;
 /// How far home sits below its place while it fades in, rising as it comes.
 const RISE: f64 = 40.0;
-const WHITE: [u8; 4] = [235, 235, 235, 255];
-const DIM: [u8; 4] = [180, 180, 180, 255];
 
 pub struct App {
     /// The desktop file id.
@@ -170,7 +154,7 @@ impl Subline {
         let count = shown.len() as i32;
         let columns = ((view.size.w - 2 * PAD) / CELL.0).max(3);
         let left = view.loc.x + (view.size.w - columns * CELL.0) / 2;
-        let top = view.loc.y + STRIP_H + PAD + WIDGET_H;
+        let top = view.loc.y + self.insets().top + PAD + WIDGET_H;
         let bottom = self.home_bottom(view);
         let area = Rectangle::new((view.loc.x, top).into(), (view.size.w, bottom - top).into());
         let rows = (count + columns - 1) / columns;
@@ -208,7 +192,7 @@ impl Subline {
     fn search_box(&self) -> Option<Rectangle<i32, Logical>> {
         let view = self.view()?;
         let w = SEARCH.0.min(view.size.w - 2 * PAD);
-        Some(Rectangle::new((view.loc.x + (view.size.w - w) / 2, view.loc.y + STRIP_H + PAD + SEARCH_TOP).into(), (w, SEARCH.1).into()))
+        Some(Rectangle::new((view.loc.x + (view.size.w - w) / 2, view.loc.y + self.insets().top + PAD + SEARCH_TOP).into(), (w, SEARCH.1).into()))
     }
 
     pub fn home_search_tap(&mut self, pos: Point<f64, Logical>) -> bool {
@@ -282,6 +266,34 @@ impl Subline {
         }).map(|c| c.app)
     }
 
+    /// A tap on home that was not on the shell's own buttons; false if it was on nothing.
+    pub fn home_tap(&mut self, pos: Point<f64, Logical>) -> bool {
+        if self.empty_tap(pos) {
+            return true;
+        }
+        if let Some(app) = self.home_app_at(pos) {
+            self.home_launch(app);
+            return true;
+        }
+        if self.home_search_tap(pos) {
+            return true;
+        }
+        if self.empty_applies() {
+            self.empty_raise(false, 0.0);
+            return true;
+        }
+        false
+    }
+
+    /// A pan on home starts: up or down over an empty cell raises or lowers home over it
+    /// (where it started is the first), otherwise up and down scroll the apps (from the second).
+    pub fn home_pan_begin(&mut self, axis: Axis, down: bool) -> (Option<f64>, f64) {
+        if axis == Axis::Vertical && let Some(base) = self.empty_drag_begin(down) {
+            return (Some(base), 0.0);
+        }
+        (None, self.home_drag_begin())
+    }
+
     pub fn home_drag_begin(&mut self) -> f64 {
         let now = Instant::now();
         let base = self.home.motion.value(now);
@@ -292,7 +304,7 @@ impl Subline {
     pub fn home_drag(&mut self, base: f64, along: f64) {
         let Some((_, area, min)) = self.home_cells(0.0) else { return };
         let raw = self.home.scroll + base + along;
-        let limit = area.size.h as f64 * 0.1;
+        let limit = area.size.h as f64 * crate::theme::GIVE;
         let shown = if raw > 0.0 {
             rubber_band(raw, limit)
         } else if raw < min {
@@ -373,9 +385,10 @@ impl Subline {
         let view = self.view()?;
         Some(BakeKey {
             view,
+            insets: self.insets(),
             scale: scale.to_bits(),
-            clock: crate::strip::clock(),
-            date: date(),
+            clock: crate::time::clock(),
+            date: crate::time::date(),
             query: self.home_query(),
             field: self.field.as_ref().map(|f| f.selected),
             offset: self.home_offset(self.frame).round() as i32,
@@ -439,9 +452,9 @@ impl Subline {
 
         let mut texts: Vec<(String, f32, [u8; 4], Point<i32, Logical>)> = Vec::new();
         let center_x = view.loc.x + view.size.w / 2 + at.x;
-        let widget_top = view.loc.y + STRIP_H + PAD + at.y;
-        texts.push((crate::strip::clock(), CLOCK_FONT, WHITE, (center_x, widget_top).into()));
-        texts.push((date(), DATE_FONT, DIM, (center_x, widget_top + 70).into()));
+        let widget_top = view.loc.y + self.insets().top + PAD + at.y;
+        texts.push((crate::time::clock(), FONT_CLOCK, WHITE, (center_x, widget_top).into()));
+        texts.push((crate::time::date(), FONT_DATE, DIM, (center_x, widget_top + 70).into()));
         let query = self.home_query();
         let mut search = Vec::new();
         if let Some(mut field) = self.search_box() {
@@ -453,17 +466,17 @@ impl Subline {
                 (Some(_), true) => ("|".to_owned(), WHITE),
                 (None, _) => ("앱 검색".to_owned(), DIM),
             };
-            let top = field.loc.y + (field.size.h - SEARCH_FONT as i32 * 5 / 4) / 2;
+            let top = field.loc.y + (field.size.h - FONT_BODY as i32 * 5 / 4) / 2;
             if selected {
-                let w = self.paint.width(&text, SEARCH_FONT) + 8;
-                let mark = Rectangle::new((center_x - w / 2, top - 2).into(), (w, SEARCH_FONT as i32 * 5 / 4 + 4).into());
+                let w = self.paint.width(&text, FONT_BODY) + 8;
+                let mark = Rectangle::new((center_x - w / 2, top - 2).into(), (w, FONT_BODY as i32 * 5 / 4 + 4).into());
                 search.extend(self.paint.rounded(mark.size, 4, SELECTION, scale).element(renderer, mark.loc, scale, alpha).map(ShellElement::Memory));
             }
-            texts.push((text, SEARCH_FONT, color, Point::from((center_x, top))));
-            search.extend(self.paint.rounded(field.size, field.size.h / 2, SEARCH_BG, scale).element(renderer, field.loc, scale, alpha).map(ShellElement::Memory));
+            texts.push((text, FONT_BODY, color, Point::from((center_x, top))));
+            search.extend(self.paint.rounded(field.size, field.size.h / 2, FIELD_BG, scale).element(renderer, field.loc, scale, alpha).map(ShellElement::Memory));
         }
         if cells.is_empty() && !query.is_empty() {
-            texts.push(("찾는 앱이 없습니다".to_owned(), LABEL_FONT + 2.0, DIM, (center_x, area.loc.y + 24).into()));
+            texts.push(("찾는 앱이 없습니다".to_owned(), FONT_LABEL + 2.0, DIM, (center_x, area.loc.y + 24).into()));
         }
 
         let px = (ICON as f64 * scale).round() as u32;
@@ -485,11 +498,11 @@ impl Subline {
             } else if let crate::icons::Lookup::Missing = lookup {
                 let initial: String = name.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_default();
                 texts.push((initial, TILE_FONT, WHITE, icon.loc + Point::from((ICON / 2, (ICON - TILE_FONT as i32 * 5 / 4) / 2))));
-                let color = crate::dock::app_color(Some(name)).map(|c| (c * 255.0) as u8);
+                let color = crate::icons::app_color(Some(name)).map(|c| (c * 255.0) as u8);
                 tiles.push((icon, color));
             }
-            let label = self.home.fitted.entry(cell.app).or_insert_with(|| self.paint.fit(name, LABEL_FONT, CELL.0 - 8)).clone();
-            texts.push((label, LABEL_FONT, WHITE, cell.label + at));
+            let label = self.home.fitted.entry(cell.app).or_insert_with(|| self.paint.fit(name, FONT_LABEL, CELL.0 - 8)).clone();
+            texts.push((label, FONT_LABEL, WHITE, cell.label + at));
         }
 
         let tile_elements: Vec<_> = tiles
@@ -508,84 +521,10 @@ impl Subline {
     }
 }
 
-pub struct Baked<T: Texture, K> {
-    key: K,
-    context: ContextId<T>,
-    texture: T,
-    /// One per place it is drawn, new with each bake so that damage tracking sees the new picture.
-    ids: Vec<Id>,
-}
-
-impl<T: Texture + Clone + Send + 'static, K: PartialEq> Baked<T, K> {
-    pub fn shows(&self, key: &K, context: &ContextId<T>) -> bool {
-        &self.key == key && &self.context == context
-    }
-
-    pub fn new(key: K, context: ContextId<T>, texture: T) -> Self {
-        Self { key, context, texture, ids: Vec::new() }
-    }
-
-    /// The `n`th place it is drawn this frame: at `loc`, `size` big, faded to `alpha`.
-    pub fn element<R>(&mut self, n: usize, loc: Point<i32, Logical>, size: Size<i32, Logical>, scale: f64, alpha: f64) -> ShellElement<R>
-    where
-        R: Renderer<TextureId = T> + ImportAll + ImportMem,
-    {
-        while self.ids.len() <= n {
-            self.ids.push(Id::new());
-        }
-        let pixels = self.texture.size();
-        let src = Rectangle::from_size((pixels.w as f64, pixels.h as f64).into());
-        ShellElement::Baked(TextureRenderElement::from_static_texture(
-            self.ids[n].clone(),
-            self.context.clone(),
-            loc.to_physical_precise_round::<f64, i32>(scale).to_f64(),
-            self.texture.clone(),
-            1,
-            Transform::Normal,
-            Some(alpha as f32),
-            Some(src),
-            Some(size),
-            None,
-            Kind::Unspecified,
-        ))
-    }
-}
-
-/// A texture for each kind of renderer: the device's and the nested one's, and the headless
-/// screenshots'.
-pub struct Textures<K> {
-    gles: Option<Baked<GlesTexture, K>>,
-    pixman: Option<Baked<PixmanTexture, K>>,
-}
-
-impl<K> Default for Textures<K> {
-    fn default() -> Self {
-        Self { gles: None, pixman: None }
-    }
-}
-
-/// Draws `content` into `kept`'s texture (reused when the size is the same) as showing `key`.
-pub fn bake_into<R: Bake, K: PartialEq>(renderer: &mut R, kept: &mut Option<Baked<R::TextureId, K>>, key: K, size: Size<i32, Physical>, scale: f64, content: &[ShellElement<R>]) -> bool
-where
-    R::TextureId: Clone + Send + 'static,
-{
-    let context = renderer.context_id();
-    let reuse = kept.take().map(|b| b.texture);
-    match renderer.bake(reuse, size, scale, content) {
-        Ok(texture) => {
-            *kept = Some(Baked::new(key, context, texture));
-            true
-        }
-        Err(err) => {
-            tracing::warn!(err, "bake");
-            false
-        }
-    }
-}
-
 #[derive(PartialEq)]
 pub struct BakeKey {
     view: Rectangle<i32, Logical>,
+    insets: crate::state::Insets,
     scale: u64,
     clock: String,
     date: String,
@@ -595,59 +534,6 @@ pub struct BakeKey {
     bottom: i32,
     apps: usize,
     icons: u64,
-}
-
-/// A renderer shell pictures can be drawn into a texture with, and where that texture is kept for it.
-pub trait Bake: Renderer + ImportAll + ImportMem + Sized {
-    fn kept<K>(textures: &mut Textures<K>) -> &mut Option<Baked<Self::TextureId, K>>;
-    fn bake(&mut self, reuse: Option<Self::TextureId>, size: Size<i32, Physical>, scale: f64, elements: &[ShellElement<Self>]) -> Result<Self::TextureId, String>;
-}
-
-impl Bake for GlesRenderer {
-    fn kept<K>(textures: &mut Textures<K>) -> &mut Option<Baked<GlesTexture, K>> {
-        &mut textures.gles
-    }
-
-    fn bake(&mut self, reuse: Option<GlesTexture>, size: Size<i32, Physical>, scale: f64, elements: &[ShellElement<Self>]) -> Result<GlesTexture, String> {
-        let mut texture = match reuse.filter(|t| t.size() == (size.w, size.h).into()) {
-            Some(texture) => texture,
-            None => self.create_buffer(Fourcc::Abgr8888, (size.w, size.h).into()).map_err(|e| e.to_string())?,
-        };
-        {
-            let mut target = self.bind(&mut texture).map_err(|e| e.to_string())?;
-            let mut damage = OutputDamageTracker::new(size, scale, Transform::Normal);
-            damage.render_output(self, &mut target, 0, elements, [0.0; 4]).map_err(|e| format!("{e:?}"))?;
-        }
-        Ok(texture)
-    }
-}
-
-impl Bake for PixmanRenderer {
-    fn kept<K>(textures: &mut Textures<K>) -> &mut Option<Baked<PixmanTexture, K>> {
-        &mut textures.pixman
-    }
-
-    fn bake(&mut self, _reuse: Option<PixmanTexture>, size: Size<i32, Physical>, scale: f64, elements: &[ShellElement<Self>]) -> Result<PixmanTexture, String> {
-        let mut image: Image<'static, 'static> = self.create_buffer(Fourcc::Argb8888, (size.w, size.h).into()).map_err(|e| e.to_string())?;
-        {
-            let mut target = self.bind(&mut image).map_err(|e| e.to_string())?;
-            let mut damage = OutputDamageTracker::new(size, scale, Transform::Normal);
-            damage.render_output(self, &mut target, 0, elements, [0.0; 4]).map_err(|e| format!("{e:?}"))?;
-        }
-        Ok(PixmanTexture::from(image))
-    }
-}
-
-pub fn date() -> String {
-    // Safety: localtime_r only writes the tm we pass it.
-    let tm = unsafe {
-        let now = libc::time(std::ptr::null_mut());
-        let mut tm = std::mem::zeroed::<libc::tm>();
-        libc::localtime_r(&now, &mut tm);
-        tm
-    };
-    const DAYS: [&str; 7] = ["일", "월", "화", "수", "목", "금", "토"];
-    format!("{}월 {}일 {}요일", tm.tm_mon + 1, tm.tm_mday, DAYS[tm.tm_wday as usize % 7])
 }
 
 fn load_apps() -> Vec<App> {

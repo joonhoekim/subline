@@ -21,9 +21,9 @@ use subline_config::{
 use subline_ipc::{ModeInfo, OutputChange, OutputInfo};
 
 use crate::{
-    gesture::Rotation,
     screens::{is_builtin, screen_key},
     state::Subline,
+    transform::{of_transform, rotation_of, to_transform},
 };
 
 const POLL: Duration = Duration::from_secs(1);
@@ -130,25 +130,25 @@ fn write(displays: &Displays) -> Result<(), String> {
     subline_config::file::write_atomic(&path(), &displays.write()).map_err(|e| e.to_string())
 }
 
-pub fn to_transform(t: conf::Transform) -> Transform {
-    match t {
-        conf::Transform::Normal => Transform::Normal,
-        conf::Transform::R90 => Transform::_90,
-        conf::Transform::R180 => Transform::_180,
-        conf::Transform::R270 => Transform::_270,
-        conf::Transform::Flipped => Transform::Flipped,
-        conf::Transform::Flipped90 => Transform::Flipped90,
-        conf::Transform::Flipped180 => Transform::Flipped180,
-        conf::Transform::Flipped270 => Transform::Flipped270,
+/// `head` as IPC shows it, off and in no place.
+fn head_info(head: &Head, mode: Mode, scale: f64, transform: Transform) -> OutputInfo {
+    OutputInfo {
+        name: head.name.clone(),
+        make: head.make.clone(),
+        model: head.model.clone(),
+        serial: head.serial.clone(),
+        builtin: head.builtin,
+        primary: false,
+        mode: [mode.size.w, mode.size.h],
+        refresh_mhz: mode.refresh,
+        scale,
+        transform: of_transform(transform).name().into(),
+        logical: [0, 0, 0, 0],
+        enabled: false,
+        modes: modes_info(head),
+        size_mm: [head.size_mm.0, head.size_mm.1],
+        mirror: None,
     }
-}
-
-pub fn of_transform(t: Transform) -> conf::Transform {
-    conf::Transform::ALL.into_iter().find(|c| to_transform(*c) == t).unwrap_or_default()
-}
-
-fn rotation_of(t: Transform) -> Option<Rotation> {
-    [Rotation::Normal, Rotation::Rot90, Rotation::Rot180, Rotation::Rot270].into_iter().find(|r| r.output_transform() == t)
 }
 
 fn spec(mode: Mode) -> ModeSpec {
@@ -162,6 +162,28 @@ impl Outputs {
 }
 
 impl Subline {
+    /// The built-in panel's scale, and every surface on it told what it is. Monitors have
+    /// theirs in the display arrangement.
+    pub fn set_scale(&mut self, scale: f64) {
+        if let Some(head) = self.outputs.heads.iter_mut().find(|h| h.builtin) {
+            head.scale = scale;
+        }
+        let Some(i) = self.screens.list.iter().position(|s| s.builtin) else { return };
+        let output = self.screens.list[i].output.clone();
+        if (output.current_scale().fractional_scale() - scale).abs() < 1e-6 {
+            return;
+        }
+        tracing::info!(scale, "output scale");
+        output.change_current_state(None, None, Some(smithay::output::Scale::Fractional(scale)), None);
+        let main = self.grid_of_screen(i);
+        for window in self.grid_ref(main).windows().chain(&self.dialogs) {
+            window.with_surfaces(|_, states| {
+                smithay::wayland::fractional_scale::with_fractional_scale(states, |f| f.set_preferred_scale(scale));
+            });
+        }
+        self.relayout();
+    }
+
     pub fn outputs_watch(&mut self, handle: &LoopHandle<'static, Subline>) {
         let _ = handle.insert_source(Timer::from_duration(POLL), |_, _, state| {
             if state.outputs.watch.as_mut().is_some_and(Watch::changed) {
@@ -577,20 +599,11 @@ impl Subline {
             let at = o.current_location();
             out.push(OutputInfo {
                 name: o.name(),
-                make: head.make.clone(),
-                model: head.model.clone(),
-                serial: head.serial.clone(),
                 builtin: s.builtin,
                 primary: i == 0,
-                mode: [mode.size.w, mode.size.h],
-                refresh_mhz: mode.refresh,
-                scale: o.current_scale().fractional_scale(),
-                transform: of_transform(o.current_transform()).name().into(),
                 logical: [at.x, at.y, view.size.w, view.size.h],
                 enabled: true,
-                modes: modes_info(&head),
-                size_mm: [head.size_mm.0, head.size_mm.1],
-                mirror: None,
+                ..head_info(&head, mode, o.current_scale().fractional_scale(), o.current_transform())
             });
         }
         for m in &self.screens.mirrors {
@@ -600,41 +613,15 @@ impl Subline {
             let head = self.head(&o.name()).cloned().unwrap_or_else(|| Head::of_output(o, false));
             out.push(OutputInfo {
                 name: o.name(),
-                make: head.make.clone(),
-                model: head.model.clone(),
-                serial: head.serial.clone(),
-                builtin: head.builtin,
-                primary: false,
-                mode: [mode.size.w, mode.size.h],
-                refresh_mhz: mode.refresh,
-                scale: m.scale,
-                transform: of_transform(o.current_transform()).name().into(),
                 logical,
                 enabled: true,
-                modes: modes_info(&head),
-                size_mm: [head.size_mm.0, head.size_mm.1],
                 mirror: Some(m.source.name()),
+                ..head_info(&head, mode, m.scale, o.current_transform())
             });
         }
         for h in self.outputs.heads.iter().filter(|h| self.screens.named(&h.name).is_none()) {
             let t = self.outputs_fresh(h);
-            out.push(OutputInfo {
-                name: h.name.clone(),
-                make: h.make.clone(),
-                model: h.model.clone(),
-                serial: h.serial.clone(),
-                builtin: h.builtin,
-                primary: false,
-                mode: [t.mode.size.w, t.mode.size.h],
-                refresh_mhz: t.mode.refresh,
-                scale: t.scale,
-                transform: of_transform(t.transform).name().into(),
-                logical: [0, 0, 0, 0],
-                enabled: false,
-                modes: modes_info(h),
-                size_mm: [h.size_mm.0, h.size_mm.1],
-                mirror: None,
-            });
+            out.push(head_info(h, t.mode, t.scale, t.transform));
         }
         out
     }

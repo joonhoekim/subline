@@ -1,9 +1,12 @@
+mod accent;
 mod action;
+mod bake;
 mod bsp;
 mod control_center;
 mod cursor;
 mod desktop;
 mod dock;
+mod draw;
 mod empty;
 mod gesture;
 mod field;
@@ -42,8 +45,11 @@ mod shell;
 mod sound;
 mod strip;
 mod text;
+mod theme;
 mod text_input;
 mod tiles;
+mod time;
+mod transform;
 mod turn;
 mod state;
 mod system;
@@ -70,7 +76,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         _ => {}
     }
     let (mut headless, mut touch_rotation, mut fullscreen, mut scale) = (None, None, false, None);
-    let (mut drm, mut rotation) = (false, gesture::Rotation::Normal);
+    let (mut drm, mut rotation) = (false, rotation::Rotation::Normal);
     let (mut greeter, mut notifications, mut session) = (false, false, false);
     let mut physical_keyboard = false;
     while args.first().is_some_and(|a| a.starts_with("--")) {
@@ -79,7 +85,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ("--headless", "") => headless = Some(vec![((1520, 952), None)]),
             // The first is the built-in panel; more are monitors to the right of it.
             ("--headless", sizes) => headless = Some(sizes.split(',').map(parse_display).collect::<Result<_, _>>()?),
-            ("--touch-rotation", r) => touch_rotation = Some(gesture::Rotation::parse(r).ok_or(USAGE)?),
+            ("--touch-rotation", r) => touch_rotation = Some(rotation::Rotation::parse(r).ok_or(USAGE)?),
             ("--fullscreen", "") => fullscreen = true,
             ("--scale", s) => scale = Some(s.parse().map_err(|_| USAGE)?),
             ("--drm", "") => drm = true,
@@ -89,7 +95,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ("--notifications", "") => notifications = true,
             // Saving and restoring the arrangement, which a --drm session does anyway.
             ("--session", "") => session = true,
-            ("--rotation", r) => rotation = gesture::Rotation::parse(r).ok_or(USAGE)?,
+            ("--rotation", r) => rotation = rotation::Rotation::parse(r).ok_or(USAGE)?,
             // Without libinput (nested, headless) no keyboard is seen; this says one is there.
             ("--physical-keyboard", "") => physical_keyboard = true,
             _ => return Err(USAGE.into()),
@@ -119,7 +125,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     state.outputs_watch(&handle);
     state.status_watch(&handle);
     if !greeter {
-        state.highlight.tell = true;
+        state.accent.tell = true;
         state.accent_tell();
     }
 

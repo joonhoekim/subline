@@ -60,6 +60,44 @@ fn repeats(sym: Keysym) -> bool {
 }
 
 impl Subline {
+    pub fn input_device_added(&mut self, device: smithay::reexports::input::Device) {
+        self.input_devices.push(device.clone());
+        self.input_device_configure(device);
+        self.keyboards_changed();
+    }
+
+    pub fn input_device_removed(&mut self, device: &smithay::reexports::input::Device) {
+        self.input_devices.retain(|d| d != device);
+        self.keyboards_changed();
+    }
+
+    /// The tablet's buttons (power, volume, the headset jack) are keyboards to libinput too; a
+    /// keyboard to type on has letters.
+    fn keyboards_changed(&mut self) {
+        const KEY_A: u32 = 30;
+        let attached = self.input_devices.iter().any(|d| {
+            d.has_capability(smithay::reexports::input::DeviceCapability::Keyboard) && d.keyboard_has_key(KEY_A) == Ok(true)
+        });
+        if attached != self.keyboard_attached {
+            tracing::info!(attached, "physical keyboard");
+            self.keyboard_attached = attached;
+            self.osk_keyboard_changed();
+        }
+    }
+
+    pub fn input_device_configure(&self, mut device: smithay::reexports::input::Device) {
+        let s = &self.settings;
+        if device.config_accel_is_available() {
+            let _ = device.config_accel_set_speed(s.number("pointer.speed"));
+        }
+        if device.config_scroll_has_natural_scroll() {
+            let _ = device.config_scroll_set_natural_scroll_enabled(s.flag("pointer.natural_scroll"));
+        }
+        if device.config_tap_finger_count() > 0 {
+            let _ = device.config_tap_set_enabled(s.flag("touchpad.tap"));
+        }
+    }
+
     pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
         self.request_redraw();
         self.power_input();

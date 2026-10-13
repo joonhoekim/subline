@@ -1,7 +1,7 @@
 //! X11 apps through xwayland-satellite, which runs Xwayland rootless and turns its windows into
 //! ordinary xdg toplevels; subline itself has no X11 window manager.
 
-use std::{os::unix::process::CommandExt, path::Path, process::Command};
+use std::{path::Path, process::Command};
 
 /// Starts xwayland-satellite on a free display, if it is installed, and returns that display.
 pub fn start() -> Option<String> {
@@ -13,14 +13,7 @@ pub fn start() -> Option<String> {
     let display = format!(":{n}");
     let mut command = Command::new("xwayland-satellite");
     command.arg(&display);
-    // Safety: prctl only sets this process's own parent-death signal.
-    unsafe {
-        command.pre_exec(|| {
-            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
-            Ok(())
-        });
-    }
-    match command.spawn() {
+    match crate::launch::dies_with_us(&mut command).spawn() {
         Ok(_) => Some(display),
         Err(err) => {
             tracing::warn!(%err, "xwayland-satellite");

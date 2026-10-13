@@ -262,16 +262,12 @@ impl smithay::wayland::xdg_activation::XdgActivationHandler for Subline {
             return;
         }
         let Some(window) = self.window_for_surface(&surface) else { return };
-        let target = match parent_of_window(&window).and_then(|p| self.window_for_surface(&p)) {
+        let target = match crate::state::parent_of(&window).and_then(|p| self.window_for_surface(&p)) {
             Some(parent) => parent,
             None => window,
         };
         self.go_to_window(&target);
     }
-}
-
-fn parent_of_window(window: &Window) -> Option<WlSurface> {
-    window.toplevel().and_then(|t| t.parent())
 }
 
 impl smithay::wayland::fractional_scale::FractionalScaleHandler for Subline {

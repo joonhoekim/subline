@@ -10,7 +10,7 @@ use smithay::{
 };
 
 use crate::{
-    home::{Bake, Baked, Textures},
+    bake::{Bake, Baked, Textures},
     render::ShellElement,
     state::Subline,
 };

@@ -73,7 +73,7 @@ pub struct Desk {
     whole: bool,
     dock_shown: bool,
     panel: crate::shell::Panel,
-    home: crate::home::Textures<crate::home::BakeKey>,
+    home: crate::bake::Textures<crate::home::BakeKey>,
     camera: Camera,
     overview: crate::overview::Overview,
     motion: (Motion, Motion),
@@ -141,6 +141,12 @@ pub struct Screens {
 }
 
 impl Screens {
+    /// The display with EDID `key` gets `grid` back when it comes again.
+    fn remember(&mut self, key: String, grid: usize) {
+        self.remembered.retain(|(k, _)| *k != key);
+        self.remembered.push((key, grid));
+    }
+
     pub fn mirror(&self, output: &Output) -> Option<&Mirror> {
         self.mirrors.iter().find(|m| &m.output == output)
     }
@@ -391,8 +397,6 @@ impl Subline {
         std::mem::swap(&mut self.cells, &mut desk.cells);
         std::mem::swap(&mut self.grid_cells, &mut desk.grid_cells);
         std::mem::swap(&mut self.highlight, &mut desk.highlight);
-        std::mem::swap(&mut self.highlight.told, &mut desk.highlight.told);
-        std::mem::swap(&mut self.highlight.tell, &mut desk.highlight.tell);
         std::mem::swap(&mut self.tiles, &mut desk.tiles);
         std::mem::swap(&mut self.dock, &mut desk.dock);
         std::mem::swap(&mut self.strip, &mut desk.strip);
@@ -476,6 +480,17 @@ impl Subline {
     }
 
     /// Grid `grid`, which none has, on display `i`.
+    /// Whether grid `grid` is there, made on display `i` if it can be.
+    fn grid_or_make(&mut self, grid: usize, i: usize) -> bool {
+        if !self.grid_exists(grid) {
+            if grid >= MAX_GRIDS || self.screen_of_grid(grid).is_some() {
+                return false;
+            }
+            self.make_grid(grid, i);
+        }
+        true
+    }
+
     fn make_grid(&mut self, grid: usize, i: usize) {
         while self.grids.len() <= grid {
             self.grids.push(Ribbon::default());
@@ -599,16 +614,14 @@ impl Subline {
         let grid = self.grid_of_screen(i);
         let screen = self.screens.list.remove(i);
         let key = screen_key(output);
-        self.screens.remembered.retain(|(k, _)| *k != key);
-        self.screens.remembered.push((key, grid));
+        self.screens.remember(key, grid);
         self.space.unmap_output(output);
         tracing::info!(name = output.name(), grid, "display removed");
         self.grids_settle(&[]);
         if focused && let Some(to) = self.owner_of_grid(grid) {
             let key = screen_key(&self.screens.list[to].output);
             let shown = self.grid_of_screen(to);
-            self.screens.remembered.retain(|(k, _)| *k != key);
-            self.screens.remembered.push((key, shown));
+            self.screens.remember(key, shown);
             self.grids_settle(&[(to, grid)]);
             self.focus_display(to);
         }
@@ -691,11 +704,8 @@ impl Subline {
     /// overview there.
     pub fn show_grid(&mut self, grid: usize) {
         let Some(current) = self.current_index() else { return };
-        if !self.grid_exists(grid) {
-            if grid >= MAX_GRIDS || self.screen_of_grid(grid).is_some() {
-                return;
-            }
-            self.make_grid(grid, current);
+        if !self.grid_or_make(grid, current) {
+            return;
         }
         let Some(owner) = self.owner_of_grid(grid) else { return };
         let overview = (self.shell.view == View::Overview).then_some(self.shell.whole);
@@ -751,10 +761,7 @@ impl Subline {
         if let Some(i) = self.screen_of_grid(grid) {
             self.focus_display(i);
             self.ribbon.focus_window(&window);
-            if self.shell.view == View::Home {
-                self.shell.view = View::Ribbon;
-            }
-            self.shell_changed();
+            self.home_gives_way();
         }
         self.relayout();
     }
@@ -768,11 +775,8 @@ impl Subline {
         }
         let width = self.ribbon.workspaces().iter().flat_map(|ws| ws.columns()).find(|c| &c.window == window).map(|c| c.width);
         let Some(width) = width else { return };
-        if !self.grid_exists(grid) {
-            if grid >= MAX_GRIDS || self.screen_of_grid(grid).is_some() {
-                return;
-            }
-            self.make_grid(grid, current);
+        if !self.grid_or_make(grid, current) {
+            return;
         }
         tracing::debug!(grid, "window to grid");
         self.ribbon.remove_window(window);
@@ -786,12 +790,7 @@ impl Subline {
     /// cell it showed.
     pub fn grid_shown_changed(&mut self, grid: usize) {
         let Some(i) = self.screen_of_grid(grid) else { return };
-        self.with_screen(i, |s| {
-            if s.shell.view == View::Home && !s.ribbon.active_is_empty() {
-                s.shell.view = View::Ribbon;
-            }
-            s.shell_changed();
-        });
+        self.with_screen(i, |s| s.home_gives_way());
     }
 
     /// The display at hand shows `grid` from now on, as it is.
@@ -802,10 +801,7 @@ impl Subline {
         self.settled = None;
         self.motion = (Motion::Still, Motion::Still);
         self.whole_pan_reset();
-        if self.shell.view == View::Home && !self.ribbon.active_is_empty() {
-            self.shell.view = View::Ribbon;
-        }
-        self.shell_changed();
+        self.home_gives_way();
     }
 
     /// The focused window to the grid of the display `dx`, `dy` from this one.
@@ -924,7 +920,7 @@ impl Subline {
     /// mirror its source's.
     pub fn output_elements<R>(&mut self, renderer: &mut R, output: &Output, scale: f64) -> Vec<OutputElement<R>>
     where
-        R: crate::home::Bake,
+        R: crate::bake::Bake,
         R::TextureId: Clone + Send + 'static,
     {
         if let Some(source) = self.screens.mirror(output).map(|m| m.source.clone()) {
@@ -944,7 +940,7 @@ impl Subline {
     /// `source`'s frame, as it draws it, scaled to fit `output` whole and centred.
     fn mirror_elements<R>(&mut self, renderer: &mut R, output: &Output, source: &Output) -> Vec<OutputElement<R>>
     where
-        R: crate::home::Bake,
+        R: crate::bake::Bake,
         R::TextureId: Clone + Send + 'static,
     {
         let Some(i) = self.screens.list.iter().position(|s| &s.output == source) else { return Vec::new() };

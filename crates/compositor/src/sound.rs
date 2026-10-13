@@ -10,8 +10,7 @@ pub const VOLUME_CHANGE: &str = "audio-volume-change";
 
 /// `name`'s file in the freedesktop theme, wherever the data directories have it.
 fn theme_file(name: &str) -> Option<PathBuf> {
-    let dirs = std::env::var("XDG_DATA_DIRS").ok().filter(|d| !d.is_empty()).unwrap_or_else(|| "/usr/local/share:/usr/share".into());
-    dirs.split(':').map(|dir| PathBuf::from(dir).join("sounds/freedesktop/stereo").join(format!("{name}.oga"))).find(|p| p.is_file())
+    crate::desktop::data_dirs().into_iter().map(|dir| dir.join("sounds/freedesktop/stereo").join(format!("{name}.oga"))).find(|p| p.is_file())
 }
 
 /// Plays `name` with pw-play, or the program `SUBLINE_SOUND_CMD` names, given the file; without

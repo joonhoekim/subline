@@ -20,6 +20,7 @@ use smithay::{
 };
 use subline_ipc::{Action, View};
 
+use crate::theme::{ACCENT, FONT, FONT_SMALL, PANEL_BG, RADIUS_LARGE, WHITE};
 use crate::{
     ipc::ipc_window,
     render::ShellElement,
@@ -30,12 +31,8 @@ use crate::{
 
 pub const STRIP_H: i32 = 32;
 const PAD: i32 = 16;
-const FONT: f32 = 15.0;
-const WHITE: [u8; 4] = [235, 235, 235, 255];
 const STRIP_BG: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 // Premultiplied alpha.
-const PANEL_BG: [u8; 4] = [33, 36, 41, 247];
-const PANEL_RADIUS: i32 = 20;
 /// 0..1.
 fn brightness() -> Option<f64> {
     let dir = fs::read_dir("/sys/class/backlight").ok()?.filter_map(Result::ok).next()?.path();
@@ -56,7 +53,6 @@ const CLICK_PAD: f64 = 5.0;
 const DESK_BOX: i32 = 20;
 const DESK_GAP: i32 = 4;
 const DESK_BOXES: usize = 9;
-const DESK_FONT: f32 = 12.0;
 const DESK_CURRENT: [u8; 4] = [210, 210, 210, 255];
 const DESK_IDLE: [u8; 4] = [60, 62, 68, 255];
 const CELL_USED: [u8; 4] = [120, 122, 128, 255];
@@ -64,7 +60,6 @@ const CELL_USED: [u8; 4] = [120, 122, 128, 255];
 const CELL_MAX: i32 = 7;
 const CELL_GAP: i32 = 2;
 const DESK_TEXT_CURRENT: [u8; 4] = [20, 20, 20, 255];
-const COUNT_BG: [u8; 4] = [53, 132, 228, 255];
 /// The badge with the number of the grid the display shows.
 const GRID_BG: [u8; 4] = [78, 82, 94, 255];
 
@@ -139,16 +134,6 @@ impl Status {
 
     fn shown(&self) -> (Option<u8>, bool, Option<f64>) {
         (self.battery, self.wifi, self.brightness)
-    }
-}
-
-pub fn clock() -> String {
-    // Safety: localtime_r only writes the tm we pass it.
-    unsafe {
-        let now = libc::time(std::ptr::null_mut());
-        let mut tm = std::mem::zeroed::<libc::tm>();
-        libc::localtime_r(&now, &mut tm);
-        format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
     }
 }
 
@@ -262,7 +247,7 @@ impl Subline {
             "{}{}   {}",
             if status.wifi { "Wi-Fi   " } else { "" },
             status.battery.map(|b| format!("{b}%")).unwrap_or_default(),
-            clock()
+            crate::time::clock()
         )
     }
 
@@ -397,7 +382,7 @@ impl Subline {
         }
         let mut rect = self.panel_home(kind)?;
         let reveal = self.shell.panel.reveal(self.frame);
-        let shown = if reveal > 1.0 { 1.0 + subline_gesture::rubber_band(reveal - 1.0, 0.08) } else { reveal };
+        let shown = if reveal > 1.0 { 1.0 + subline_gesture::rubber_band(reveal - 1.0, crate::theme::PANEL_GIVE) } else { reveal };
         rect.loc.y -= ((1.0 - shown) * (rect.loc.y + rect.size.h) as f64).round() as i32;
         Some(rect)
     }
@@ -497,7 +482,7 @@ impl Subline {
             let px = (ICON as f64 * scale).round() as u32;
             match app_id.as_deref().and_then(|id| self.icons.get(id, px).ready()) {
                 Some(i) => elements.extend(i.element(renderer, icon.rect, scale, 1.0).map(ShellElement::Memory)),
-                None => solids.push((icon.rect, crate::dock::app_color(app_id.as_deref()))),
+                None => solids.push((icon.rect, crate::icons::app_color(app_id.as_deref()))),
             }
             if icon.focused {
                 let bar = Rectangle::new((icon.rect.loc.x, view.loc.y + STRIP_H - 4).into(), (ICON, 2).into());
@@ -505,7 +490,7 @@ impl Subline {
             }
         }
         if let Some((rect, n)) = layout.grid {
-            let label = self.paint.block(&n.to_string(), DESK_FONT + 1.0, WHITE, scale, crate::text::Block { width: 0, lines: 1, bold: true });
+            let label = self.paint.block(&n.to_string(), FONT_SMALL + 1.0, WHITE, scale, crate::text::Block { width: 0, lines: 1, bold: true });
             let loc = rect.loc + Point::from(((rect.size.w - label.size.w) / 2, (rect.size.h - label.size.h) / 2));
             elements.extend(label.element(renderer, loc, scale, 1.0).map(ShellElement::Memory));
             let shape = self.paint.rounded(rect.size, 5, GRID_BG, scale);
@@ -513,7 +498,7 @@ impl Subline {
         }
         for (i, (rect, current)) in layout.workspaces.iter().enumerate().filter(|_| layout.cells.is_none()) {
             let color = if *current { DESK_TEXT_CURRENT } else { WHITE };
-            let label = self.paint.label(&(i + 1).to_string(), DESK_FONT, color, scale);
+            let label = self.paint.label(&(i + 1).to_string(), FONT_SMALL, color, scale);
             let loc = rect.loc + Point::from(((rect.size.w - label.size.w) / 2, (rect.size.h - label.size.h) / 2));
             elements.extend(label.element(renderer, loc, scale, 1.0).map(ShellElement::Memory));
         }
@@ -527,10 +512,10 @@ impl Subline {
         let out = if self.shell.panel.shown(PanelKind::Notifications) { self.shell.panel.reveal(self.frame).min(1.0) } else { 0.0 };
         if let Some((rect, n)) = layout.count.filter(|_| out < 1.0) {
             let alpha = (1.0 - out) as f32;
-            let label = self.paint.label(&n.to_string(), DESK_FONT, WHITE, scale);
+            let label = self.paint.label(&n.to_string(), FONT_SMALL, WHITE, scale);
             let loc = rect.loc + Point::from(((rect.size.w - label.size.w) / 2, (rect.size.h - label.size.h) / 2));
             elements.extend(label.element(renderer, loc, scale, alpha).map(ShellElement::Memory));
-            let shape = self.paint.rounded(rect.size, rect.size.h / 2, COUNT_BG, scale);
+            let shape = self.paint.rounded(rect.size, rect.size.h / 2, ACCENT, scale);
             elements.extend(shape.element(renderer, rect.loc, scale, alpha).map(ShellElement::Memory));
         }
         let shown: Vec<_> = layout.icons.iter().filter(|i| i.shown).map(|i| i.rect).collect();
@@ -584,7 +569,7 @@ impl Subline {
             None => None,
         };
         if let Some(panel) = panel {
-            elements.extend(self.paint.rounded(panel.size, PANEL_RADIUS, PANEL_BG, scale).element(renderer, panel.loc, scale, 1.0).map(ShellElement::Memory));
+            elements.extend(self.paint.rounded(panel.size, RADIUS_LARGE, PANEL_BG, scale).element(renderer, panel.loc, scale, 1.0).map(ShellElement::Memory));
         }
         elements
     }

@@ -18,7 +18,7 @@ use smithay::{
 use subline_ipc::View;
 
 use crate::{
-    motion::{Motion, SETTLED_PX, Slide},
+    motion::{Motion, SETTLED, SETTLED_PX, Slide},
     render::ShellElement,
     state::Subline,
 };
@@ -26,7 +26,6 @@ use crate::{
 /// The line's width and the curve of its inner corners, logical px.
 pub const BORDER: f64 = 3.0;
 const INNER_RADIUS: f64 = 10.0;
-const SHADE: f64 = 0.001;
 
 /// A solid piece whose colour (alpha included) counts as a change for damage tracking.
 struct Piece {
@@ -64,9 +63,6 @@ pub struct Highlight {
     dims: Vec<(Window, Slide, Piece)>,
     /// Corner pieces for (colour, physical side, physical width): top-left, top-right, bottom-left, bottom-right.
     corners: Option<(([u8; 3], i32, i32), [MemoryRenderBuffer; 4])>,
-    /// The accent last told to GTK apps; telling waits for the session (never the greeter).
-    pub told: Option<&'static str>,
-    pub tell: bool,
 }
 
 impl Subline {
@@ -118,12 +114,12 @@ impl Subline {
 
     pub fn highlight_tick(&mut self, now: Instant) {
         let h = &mut self.highlight;
-        h.shown.settled(now, SHADE);
+        h.shown.settled(now, SETTLED);
         for m in &mut h.rect {
             m.tick(now, SETTLED_PX);
         }
         for (_, slide, _) in &mut h.dims {
-            slide.settled(now, SHADE);
+            slide.settled(now, SETTLED);
         }
     }
 
@@ -210,36 +206,6 @@ impl Subline {
             }
         }
         elements
-    }
-
-    /// Tells GTK apps subline's accent, by its nearest named colour, when it changed.
-    pub fn accent_tell(&mut self) {
-        if !self.highlight.tell || !self.settings.flag("appearance.sync_apps") {
-            return;
-        }
-        let name = self.settings.accent_name();
-        if self.highlight.told == Some(name) {
-            return;
-        }
-        self.highlight.told = Some(name);
-        std::thread::spawn(move || {
-            let program = std::env::var_os("SUBLINE_GSETTINGS").unwrap_or_else(|| "gsettings".into());
-            let run = |args: &[&str]| std::process::Command::new(&program).args(args).stderr(std::process::Stdio::null()).output();
-            let key = ["org.gnome.desktop.interface", "accent-color"];
-            let current = match run(&["get", key[0], key[1]]) {
-                Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout).trim().trim_matches('\'').to_owned(),
-                other => {
-                    tracing::debug!(?other, "accent: no accent-color to set");
-                    return;
-                }
-            };
-            if current != name {
-                match run(&["set", key[0], key[1], name]) {
-                    Ok(out) if out.status.success() => tracing::info!(name, "accent told to apps"),
-                    other => tracing::debug!(?other, "accent: not set"),
-                }
-            }
-        });
     }
 }
 

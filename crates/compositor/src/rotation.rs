@@ -2,7 +2,7 @@
 
 use std::{
     io::Read,
-    os::{fd::AsFd, unix::process::CommandExt},
+    os::fd::AsFd,
     process::{Command, Stdio},
 };
 
@@ -11,7 +11,53 @@ use smithay::{
     utils::Transform,
 };
 
-use crate::{gesture::Rotation, state::Subline};
+use subline_gesture::TouchEvent;
+
+use crate::state::Subline;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Rotation {
+    #[default]
+    Normal,
+    Rot90,
+    Rot180,
+    Rot270,
+}
+
+impl Rotation {
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "0" => Self::Normal,
+            "90" => Self::Rot90,
+            "180" => Self::Rot180,
+            "270" => Self::Rot270,
+            _ => return None,
+        })
+    }
+
+    fn apply(self, x: f64, y: f64) -> (f64, f64) {
+        match self {
+            Self::Normal => (x, y),
+            Self::Rot90 => (1.0 - y, x),
+            Self::Rot180 => (1.0 - x, 1.0 - y),
+            Self::Rot270 => (y, 1.0 - x),
+        }
+    }
+
+    pub fn to_screen(self, event: TouchEvent) -> TouchEvent {
+        match event {
+            TouchEvent::Down { slot, x, y } => {
+                let (x, y) = self.apply(x, y);
+                TouchEvent::Down { slot, x, y }
+            }
+            TouchEvent::Motion { slot, x, y } => {
+                let (x, y) = self.apply(x, y);
+                TouchEvent::Motion { slot, x, y }
+            }
+            other => other,
+        }
+    }
+}
 
 impl Rotation {
     /// Clockwise, in degrees.
@@ -73,15 +119,7 @@ pub fn watch(handle: &LoopHandle<'static, Subline>) -> std::io::Result<()> {
     // monitor-sensor prints through stdio, which a pipe would block-buffer.
     let mut command = Command::new("stdbuf");
     command.args(["-oL", "monitor-sensor", "--accel"]).stdout(Stdio::piped()).stderr(Stdio::null());
-    // Safety: prctl only marks this process; it is async-signal-safe. It dies with subline instead
-    // of lingering under init when subline is killed.
-    unsafe {
-        command.pre_exec(|| {
-            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
-            Ok(())
-        });
-    }
-    let mut child = command.spawn()?;
+    let mut child = crate::launch::dies_with_us(&mut command).spawn()?;
     let stdout = child.stdout.take().unwrap();
     smithay::reexports::rustix::io::ioctl_fionbio(stdout.as_fd(), true)?;
     let mut pending = String::new();
