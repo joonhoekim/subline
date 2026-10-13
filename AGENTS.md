@@ -29,7 +29,7 @@
 - 시험은 `cargo test -p subline -p subline-config -p subline-ipc -p subline-gesture -p subline-settings -p subline-osk-layout -p subline-hangul -p subline-sysinfo -p subline-check`로 돌린다(voice 크레이트는 태블릿 전용이라 빼도 된다). 자리는 [코드 구조의 시험](docs/architecture.md#시험)에 있다:
   - `crates/compositor/tests/*.rs`는 진짜 `subline --headless`를 제 `XDG_RUNTIME_DIR`로 띄워 IPC와 Wayland 클라이언트로 모는 통합 시험이다(도우미는 `tests/common/`). headless도 그리므로 그리기 경로까지 시험된다.
   - 디버그 빌드에서는 `verify_invariants()`(`invariants.rs`)가 격자·디스플레이를 바꿀 때마다 규칙을 확인하고 깨지면 패닉한다. `tests/random.rs`가 창·격자·디스플레이를 씨앗 있는 무작위로 바꾸고, `layout.rs`·`bsp.rs`에도 무작위 연산 시험이 있다. 규칙을 바꾸면 `invariants.rs`와 문서의 규칙 표를 함께 고친다.
-  - 부하가 크면 가끔 실패하는 시험이 있다(목록은 문서의 시험 절). 다시 돌려 보고 나서 걱정한다.
+  - 시험은 부하가 커도 실패하지 않아야 한다. 실패하면 다시 돌리기 전에 원인(시간을 기다리는지, 기계의 것이 그려지는지)을 찾는다([시험과 검증](docs/testing.md#headless-시험이-같은-결과를-내는-법)).
   - udev 백엔드, 출력 적용, 프레임 박자, 회전, 스크린샷·화면 복사, 입력 장치 매핑을 고쳤으면(그리고 기기에 설치하기 전에) `tools/drm-check.sh`를 돌린다([DRM 검사](docs/testing.md#drm-검사)). vkms 가상 카드와 따로 둔 시트(`seat-subline-check`)에 두 번째 `subline --drm`을 띄워 진짜 KMS·핫플러그·pageflip·libinput을 지난다. 주인의 세션(seat0, 패널의 카드)에 닿지 않아 언제든 돌려도 되고 사람을 부르지 않는다. 2분쯤 걸리고 결과는 `~/subline-checks/<시각>-drm/report.md`다. `tests/drm.rs`는 변수(`SUBLINE_DRM_CHECK_CARD`)가 없으면 그냥 지나간다.
   - 기기에서 띄우는 시험이 아니면 headless로 한다. 짧은 `XDG_RUNTIME_DIR`(`mktemp -d /tmp/sl.XXXX`)을 쓰고, 앱을 띄울 때는 `dbus-run-session`으로 버스를 따로 둔다(아니면 살아 있는 세션을 건드린다).
   - GPU 그리기(GLES, dmabuf, 화면 셰이더, 회전 애니메이션)는 `subline --headless --gpu`가 렌더 노드에서 세션 옆에 띄워 본다. `cargo test -p subline --test gpu`, 그리기를 고쳤으면 `SUBLINE_TEST_GPU=1 cargo test -p subline`으로 모든 headless 시험을 GPU로도 돌린다.
