@@ -190,7 +190,7 @@ unit-minutes = min
 unit-count = { "" }
 unit-ordinal = { "" }
 unit-fraction = fraction
-unit-repeats-per-second = per second
+unit-repeats-per-second = /s
 
 ## Problems in the settings file
 

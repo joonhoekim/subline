@@ -101,6 +101,7 @@ fn with_unit(n: String, unit: &str) -> String {
     match unit {
         "" => n,
         "%" => format!("{n}%"),
+        unit if unit.starts_with('/') => format!("{n}{unit}"),
         "개" | "번째" => format!("{n}{unit}"),
         unit => format!("{n} {unit}"),
     }
