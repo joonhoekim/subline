@@ -5,7 +5,7 @@ mod common;
 
 use std::{sync::atomic::Ordering, time::Duration};
 
-use common::{Compositor, Shot, capture::{Capturer, Copy}, client::TestWindow, wait_for};
+use common::{Compositor, Shot, capture::{Capturer, Copy}, client::TestWindow, shell::TestLock, wait_for};
 
 fn open(compositor: &Compositor, app: &str, color: u32) -> TestWindow {
     let w = TestWindow::open(&compositor.wayland, app, color);
@@ -83,4 +83,19 @@ fn image_copy_capture_sees_what_the_screenshot_sees() {
     let shot = compositor.screenshot_of(Some("headless-2"));
     assert_eq!((copy.width, copy.height), (800, 600));
     assert_eq!(differing(copy, &shot, (0, 0)), 0);
+}
+
+/// A window's copies come blank while the session is locked, as its display does.
+#[test]
+fn a_window_copy_shows_nothing_while_locked() {
+    let compositor = Compositor::start_rotated("1280x800", 0);
+    let _w = open(&compositor, "test.copied", 0xff3366cc);
+    let mut capturer = Capturer::connect(&compositor.wayland);
+    let copy = capturer.window_copy("test.copied", 1, Duration::from_secs(5)).remove(0).expect("a copy of the window");
+    assert_eq!(copy.pixel((copy.width / 2, copy.height / 2)), [0x33, 0x66, 0xcc]);
+
+    let lock = TestLock::lock(&compositor.wayland, 0xff20a040);
+    wait_for("locked", || lock.locked.load(Ordering::Relaxed).then_some(()));
+    let copy = capturer.window_copy("test.copied", 1, Duration::from_secs(5)).remove(0).expect("a copy, blank");
+    assert_ne!(copy.pixel((copy.width / 2, copy.height / 2)), [0x33, 0x66, 0xcc], "the window is not seen past the lock");
 }
