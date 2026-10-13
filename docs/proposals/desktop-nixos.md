@@ -31,11 +31,11 @@ niri 세션과 같은 셸을 공유하므로 subline도 같은 것을 받쳐야 
 
 | 빠진 것 | 깨지는 것 | 메모 |
 | --- | --- | --- |
-| layer-shell | DMS 전부. 바가 안 뜨면 세션 자체가 성립 안 함 | Smithay에 `wlr_layer_shell` 핸들러가 있어 구현 비용은 프로토콜 중 가장 낮다. 리본 레이아웃이 exclusive zone을 빼고 계산해야 한다 |
+| ~~layer-shell~~ | DMS 전부. 바가 안 뜨면 세션 자체가 성립 안 함 | **했다**(2026-10-13): wlr-layer-shell v5, 네 층을 표면 표의 제 자리에, 배타 영역은 네 변 모두 `work_area`에서 뺀다, 키보드 `exclusive`·`on_demand`, 팝업, 디스플레이마다 프레임 콜백. 스트립을 켠 채면 위 변의 바는 스트립 밑에 매달린다 \[잠정\]. DMS와 함께 쓸 때 끌 셸 조각은 셸 구성(`shell.strip`·`dock`·`osk`·`edges`, `notifications.server`). 기기에서 DMS를 띄워 보지는 않았다 |
 | 화면 셰이더 훅 | 하이프랜드를 두는 이유 | 지금 커스텀 셰이더는 회전 애니메이션용 하나(`turn.rs`). GLES 렌더러 끝에 오프스크린 → 전체 화면 패스를 끼우면 된다. 유니폼 규약(`tex` `time` `screen_size` `pointer_position`)을 하이프랜드와 맞추면 `nixos-config`의 셰이더 열 몇 장이 그대로 돈다. **subline에 넣을지, 그 기능을 버릴지는 \[미결\]** |
 | input-method-v2 | fcitx5. 로드맵 "외부 입력기"가 이것 | 데스크톱에서는 OSK가 없으니 필수. Smithay 보강이 필요하다고 로드맵에 적혀 있다 |
 | ~~screencopy~~ / dmabuf export | 스크린샷, 화면 공유, DMS 벽지 블러 | **했다**(2026-10-13): wlr-screencopy v3와 ext-image-copy-capture(디스플레이, 창 하나), shm 버퍼, 손상 추적. 포털 설정이 스크린샷·화면 공유를 xdg-desktop-portal-wlr로 고른다. dmabuf 복사는 아직 없다 |
-| session-lock | 잠금 | `open-questions.md`에 미결. greetd 그리터는 자체 구현이라 잠금만 비어 있다 |
+| ~~session-lock~~ | 잠금 | **했다**(2026-10-13): ext-session-lock을 그리터와 같은 모달로. 디스플레이마다 잠금 표면만(없으면 검정), 입력은 모두 잠금 표면에, 클라이언트가 죽어도 잠긴 채. swaylock·DMS 잠금이 쓸 수 있다. subline 자체의 잠금 화면은 여전히 `open-questions.md`의 미결이다 |
 | ~~xdg-decoration~~ | 모든 창이 CSD. GTK·Qt·Chromium은 제목줄을 스스로 그린다 | **했다**(2026-10-13): 언제나 서버 쪽 장식이라고 답하고 아무것도 그리지 않는다(창은 테두리 없이) |
 | ~~cursor-shape, idle-notify, data-control, presentation-time, relative-pointer, pointer-constraints 전역~~ | 커서 모양 불일치, 유휴 감지, 클립보드 관리자, 게임·원격 데스크톱 | **했다**(2026-10-13, presentation-time은 4단계): ext-idle-notify, ext·wlr data-control, 포인터 잠그기·가두기와 상대 움직임, 그리고 foreign-toplevel(ext 목록, wlr 관리), xdg-foreign, xdg-dialog, single-pixel-buffer, content-type. 목록과 메모는 [프로토콜](../design/protocols.md) |
 
@@ -44,7 +44,9 @@ wlr-output-management, linux-dmabuf(import), text-input-v3, XWayland(xwayland-sa
 PATH에 있을 때), 그리고 위에서 했다고 적은 것들. 전체 목록은 [프로토콜](../design/protocols.md)이고
 돌고 있는 subline에서는 `subline msg version`의 `protocols`로 본다.
 
-## 포커스 모델 — 하이프랜드에서 배운 것
+## 포커스 모델 — 하이프랜드에서 배운 것 (했다, 2026-10-13)
+
+아래 세 가지를 모두 했다. 키보드 포커스는 한 함수가 잠금 > 배타 layer > 셸 입력란 > 요청형 layer > 리본 창 순으로 정하고(`keyboard_focus.rs`), 바뀌면 포인터 포커스를 커서 자리에서 다시 계산한다. 클릭은 버튼 전에 히트 테스트로 다시 정한다. 시험은 `tests/desktop.rs`의 `a_click_after_the_keyboard_moved_focus_goes_to_the_window_under_the_cursor`(고치기 전 코드에서는 실패한다). 규칙은 [입력](../design/input.md)에 있다.
 
 하이프랜드 0.56.2에서 "키보드로 포커스를 옮긴 뒤 마우스를 안 움직이고 클릭하면 이전
 창으로 돌아간다"를 잡았다(`nixos-config` `docs/postmortems/2026-10-13-hyprland-click-after-keyboard-focus.md`).
@@ -121,12 +123,12 @@ polkit 에이전트(mate-polkit 사용자 유닛, `XDG_CURRENT_DESKTOP=subline`�
 
 ## 순서 \[잠정\]
 
-1. **layer-shell.** 이게 들어와야 DMS가 뜨고, 그때부터 하이프랜드 옆 셋째 세션으로
+1. ~~**layer-shell.**~~ 이게 들어와야 DMS가 뜨고, 그때부터 하이프랜드 옆 셋째 세션으로
    놓고 매일 비교할 수 있다. 패키징은 그 뒤에 — 그 전까지는 GNOME 안 winit 중첩이
-   더 빠르다.
-2. screencopy. 스크린샷과 DMS 벽지 블러.
+   더 빠르다. (했다, 2026-10-13)
+2. ~~screencopy.~~ 스크린샷과 DMS 벽지 블러. (했다)
 3. input-method-v2(fcitx5). 로드맵 항목을 앞당긴다.
-4. session-lock, xdg-decoration, 나머지 작은 것들.
+4. ~~session-lock, xdg-decoration, 나머지 작은 것들.~~ (했다, 2026-10-13)
 5. 화면 셰이더 패스 — 별도 트랙. 넣기로 하면 `nixos-config`의 `apps/rice/chain`이 만드는
    합성 셰이더를 그대로 받을 수 있게 유니폼 규약을 맞춘다.
 
