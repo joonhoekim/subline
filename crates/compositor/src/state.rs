@@ -9,7 +9,7 @@ use std::{
 
 use smithay::{
     desktop::{PopupManager, Space, Window, WindowSurfaceType},
-    input::{Seat, SeatState, keyboard::KeyboardHandle},
+    input::{Seat, keyboard::KeyboardHandle},
     reexports::{
         calloop::{
             EventLoop, Interest, LoopHandle, LoopSignal, Mode, PostAction,
@@ -17,21 +17,10 @@ use smithay::{
             timer::{TimeoutAction, Timer},
         },
         wayland_protocols::xdg::shell::server::xdg_toplevel,
-        wayland_server::{
-            Display, DisplayHandle,
-            backend::{ClientData, ClientId, DisconnectReason},
-            protocol::wl_surface::WlSurface,
-        },
+        wayland_server::{Display, DisplayHandle, protocol::wl_surface::WlSurface},
     },
     utils::{Logical, Point, Rectangle, SERIAL_COUNTER},
-    wayland::{
-        compositor::{CompositorClientState, CompositorState},
-        output::OutputManagerState,
-        selection::data_device::DataDeviceState,
-        shell::xdg::XdgShellState,
-        shm::ShmState,
-        socket::ListeningSocketSource,
-    },
+    wayland::socket::ListeningSocketSource,
 };
 
 use subline_gesture::Recognizer;
@@ -101,8 +90,8 @@ pub struct Subline {
     pub vt_request: Option<i32>,
     /// What the backend can do, set once when it starts.
     pub caps: crate::backend::BackendCaps,
-    pub dmabuf_state: smithay::wayland::dmabuf::DmabufState,
-    _presentation_state: smithay::wayland::presentation::PresentationState,
+    /// What Smithay keeps of each protocol served.
+    pub protocols: crate::protocols::Protocols,
 
     pub space: Space<Window>,
     /// The shell of the display at hand.
@@ -141,7 +130,7 @@ pub struct Subline {
     pub home: crate::home::Home,
     pub perf: crate::perf::Perf,
     pub icons: crate::icons::Icons,
-    pub text_inputs: crate::text_input::TextInputs,
+    pub text_inputs: crate::protocols::text_input::TextInputs,
     pub osk: crate::osk::Osk,
     pub field: Option<crate::field::Field>,
     pub greeter: Option<crate::greeter::Greeter>,
@@ -166,14 +155,6 @@ pub struct Subline {
     /// Every animation in a frame is read at this one time.
     pub frame: Instant,
     pub frames: crate::frame::Frames,
-
-    pub compositor_state: CompositorState,
-    pub xdg_shell_state: XdgShellState,
-    pub shm_state: ShmState,
-    pub _output_manager_state: OutputManagerState,
-    pub seat_state: SeatState<Self>,
-    pub data_device_state: DataDeviceState,
-    pub activation_state: smithay::wayland::xdg_activation::XdgActivationState,
     pub seat: Seat<Self>,
 }
 
@@ -181,24 +162,8 @@ impl Subline {
     pub fn new(event_loop: &mut EventLoop<'static, State>, display: Display<Self>) -> Self {
         let dh = display.handle();
 
-        let compositor_state = CompositorState::new::<Self>(&dh);
-        let xdg_shell_state = XdgShellState::new::<Self>(&dh);
-        let shm_state = ShmState::new::<Self>(&dh, vec![]);
-        let output_manager_state = OutputManagerState::new_with_xdg_output::<Self>(&dh);
-        let data_device_state = DataDeviceState::new::<Self>(&dh);
-        smithay::wayland::idle_inhibit::IdleInhibitManagerState::new::<Self>(&dh);
-        smithay::wayland::viewporter::ViewporterState::new::<Self>(&dh);
-        let activation_state = smithay::wayland::xdg_activation::XdgActivationState::new::<Self>(&dh);
-        let presentation_state = smithay::wayland::presentation::PresentationState::new::<Self>(&dh, <smithay::utils::Monotonic as smithay::utils::ClockSource>::ID as u32);
-        Self::output_management_init(&dh);
-        smithay::wayland::fractional_scale::FractionalScaleManagerState::new::<Self>(&dh);
-        dh.create_global::<Self, smithay::reexports::wayland_protocols::wp::text_input::zv3::server::zwp_text_input_manager_v3::ZwpTextInputManagerV3, _>(
-            1,
-            crate::text_input::TextInputGlobal,
-        );
-
-        let mut seat_state = SeatState::new();
-        let mut seat = seat_state.new_wl_seat(&dh, "seat0");
+        let mut protocols = crate::protocols::Protocols::new(&dh);
+        let mut seat = protocols.seat.new_wl_seat(&dh, "seat0");
         // Right Alt is 한/영, as on Korean keyboards.
         let xkb = smithay::input::keyboard::XkbConfig { options: Some("korean:ralt_hangul".into()), ..Default::default() };
         // Key repeat after 500 ms at 30 per second, GNOME's defaults; quick OSK taps on arrows
@@ -217,8 +182,7 @@ impl Subline {
             loop_handle: event_loop.handle(),
             vt_request: None,
             caps: Default::default(),
-            dmabuf_state: smithay::wayland::dmabuf::DmabufState::new(),
-            _presentation_state: presentation_state,
+            protocols,
             space: Space::default(),
             desk: Default::default(),
             displays: Default::default(),
@@ -266,13 +230,6 @@ impl Subline {
             edge: None,
             frame: Instant::now(),
             frames: Default::default(),
-            compositor_state,
-            xdg_shell_state,
-            shm_state,
-            _output_manager_state: output_manager_state,
-            seat_state,
-            data_device_state,
-            activation_state,
             seat,
         };
         let handle = state.loop_handle.clone();
@@ -293,7 +250,7 @@ impl Subline {
             .insert_source(listening_socket, |stream, _, state| {
                 state
                     .display_handle
-                    .insert_client(stream, Arc::new(ClientState::default()))
+                    .insert_client(stream, Arc::new(crate::protocols::ClientState::default()))
                     .unwrap();
             })
             .expect("wayland listening socket");
@@ -613,16 +570,6 @@ pub fn window_id(window: &Window) -> u64 {
         .user_data()
         .get_or_insert_threadsafe(|| WindowId(NEXT.fetch_add(1, Ordering::Relaxed)))
         .0
-}
-
-#[derive(Default)]
-pub struct ClientState {
-    pub compositor_state: CompositorClientState,
-}
-
-impl ClientData for ClientState {
-    fn initialized(&self, _client_id: ClientId) {}
-    fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
 }
 
 fn place(rect: crate::bsp::Rect, at: Point<i32, Logical>) -> Rectangle<i32, Logical> {

@@ -99,8 +99,6 @@ pub struct Outputs {
     pub heads: Vec<Head>,
     pub file: Displays,
     watch: Option<Watch>,
-    /// What wlr-output-management clients were last told.
-    pub management: crate::output_management::OutputManagement,
 }
 
 pub fn path() -> PathBuf {

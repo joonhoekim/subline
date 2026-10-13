@@ -144,7 +144,7 @@ impl Subline {
         match key {
             Some(key) => {
                 // Sent first so the app can bring its window forward when it acts.
-                let token = self.activation_state.create_external_token(None).0.to_string();
+                let token = self.protocols.activation.create_external_token(None).0.to_string();
                 if let Some(conn) = &self.notes.conn
                     && let Err(err) = conn.emit_signal(None::<&str>, PATH, IFACE, "ActivationToken", &(id, token.as_str()))
                 {
