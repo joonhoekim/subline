@@ -1,5 +1,12 @@
 use smithay::{
-    backend::renderer::{ImportAll, ImportMem, Renderer, element::utils::CropRenderElement},
+    backend::renderer::{
+        ImportAll, ImportMem, Renderer,
+        element::{
+            Kind,
+            solid::{SolidColorBuffer, SolidColorRenderElement},
+            utils::CropRenderElement,
+        },
+    },
     utils::{Logical, Physical, Point, Rectangle, Size},
 };
 
@@ -145,6 +152,40 @@ where
     let element = paint.rounded(rect.size, radius, color, scale).element(renderer, rect.loc, scale, alpha)?;
     let clip = Rectangle::<i32, Logical>::new(rect.loc, (w, rect.size.h).into()).to_physical_precise_round(scale);
     CropRenderElement::from_element(element, scale, clip).map(ShellElement::Cropped)
+}
+
+/// `rect` filled with a shape rounded by `radius` (`color` premultiplied RGBA), for a big one
+/// whose size keeps changing (a panel growing to its page): its ends are cut from small shapes
+/// and its middle is `middle` filled, the same pixels as the whole shape without rasterizing
+/// millions of them at every size.
+#[allow(clippy::too_many_arguments)]
+pub fn rounded_slab<R>(paint: &mut Paint, renderer: &mut R, middle: &mut SolidColorBuffer, rect: Rectangle<i32, Logical>, radius: i32, color: [u8; 4], scale: f64, alpha: f32) -> Vec<ShellElement<R>>
+where
+    R: Renderer + ImportAll + ImportMem,
+    R::TextureId: Clone + Send + 'static,
+{
+    let Size { w, h, .. } = rect.size;
+    let small = (w as f64 * h as f64 * scale * scale) < (256 * 256) as f64;
+    if small || radius <= 0 || h <= 2 * radius || w < 2 * radius {
+        return paint.rounded(rect.size, radius, color, scale).shell(renderer, rect.loc, scale, alpha).into_iter().collect();
+    }
+    let cap = Size::from((w, radius));
+    let rows = (radius as f64 * scale).round() as i32;
+    let mut elements = Vec::new();
+    // Rows counted from a rounded shape's end are the same at any height past both corners. The
+    // bottom end comes from a shape a pixel taller so that its buffer, and so its element id, is
+    // its own.
+    let top = paint.rounded((w, 2 * radius).into(), radius, color, scale);
+    elements.extend(top.element_rows(renderer, 0..rows, rect.loc, cap, scale, alpha).map(ShellElement::Memory));
+    let bottom = paint.rounded((w, 2 * radius + 1).into(), radius, color, scale);
+    let end = bottom.pixel_height();
+    let at = rect.loc + Point::from((0, h - radius));
+    elements.extend(bottom.element_rows(renderer, end - rows..end, at, cap, scale, alpha).map(ShellElement::Memory));
+    let [r, g, b, a] = color.map(|c| c as f32 / 255.0);
+    middle.update((w, h - 2 * radius), [r, g, b, a]);
+    let loc = (rect.loc + Point::from((0, radius))).to_physical_precise_round(scale);
+    elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(middle, loc, scale, alpha, Kind::Unspecified)));
+    elements
 }
 
 /// A sparkline as bars `step` apart, the newest at the right: each of `values` (0..=`max`) a bar

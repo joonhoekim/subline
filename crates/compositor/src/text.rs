@@ -103,6 +103,31 @@ impl Label {
     }
 }
 
+impl Label {
+    /// The rows `rows` (buffer pixels) of the picture, at `loc`, `size` big (logical).
+    pub fn element_rows<R>(
+        &self,
+        renderer: &mut R,
+        rows: std::ops::Range<i32>,
+        loc: Point<i32, Logical>,
+        size: Size<i32, Logical>,
+        scale: f64,
+        alpha: f32,
+    ) -> Option<MemoryRenderBufferRenderElement<R>>
+    where
+        R: Renderer + ImportMem,
+        R::TextureId: Clone + Send + 'static,
+    {
+        let src = Rectangle::new((0.0, rows.start as f64).into(), (self.pixels.0 as f64, (rows.end - rows.start) as f64).into());
+        MemoryRenderBufferRenderElement::from_buffer(renderer, loc.to_f64().to_physical(scale), &self.buffer, Some(alpha), Some(src), Some(size), Kind::Unspecified).ok()
+    }
+
+    /// Its height in buffer pixels.
+    pub fn pixel_height(&self) -> i32 {
+        self.pixels.1
+    }
+}
+
 impl Text {
     /// `size` and `block.width` are in the pixels the text is shaped for.
     fn shape(&mut self, text: &str, size: f32, block: Block) -> (Buffer, f32, usize) {
@@ -185,7 +210,14 @@ fn keep_words(text: &str) -> String {
 /// A filled rounded rectangle (`radius` and `size` logical, `color` premultiplied RGBA).
 fn rounded(size: Size<i32, Logical>, radius: i32, color: [u8; 4], scale: f64) -> Label {
     let (w, h) = (((size.w as f64 * scale).round() as i32).max(1), ((size.h as f64 * scale).round() as i32).max(1));
-    let r = (radius as f64 * scale).min(w.min(h) as f64 / 2.0);
+    let pixels = rounded_pixels(w, h, radius as f64 * scale, color);
+    let buffer = MemoryRenderBuffer::from_slice(&pixels, Fourcc::Argb8888, (w, h), 1, Transform::Normal, None);
+    Label { buffer, pixels: (w, h), size }
+}
+
+/// `w` by `h` Argb8888 pixels of a rounded rectangle with corners `radius` px.
+fn rounded_pixels(w: i32, h: i32, radius: f64, color: [u8; 4]) -> Vec<u8> {
+    let r = radius.min(w.min(h) as f64 / 2.0);
     let mut pixels = vec![0u8; (w * h * 4) as usize];
     for y in 0..h {
         for x in 0..w {
@@ -202,8 +234,7 @@ fn rounded(size: Size<i32, Logical>, radius: i32, color: [u8; 4], scale: f64) ->
             pixels[i..i + 4].copy_from_slice(&[cb, cg, cr, ca]);
         }
     }
-    let buffer = MemoryRenderBuffer::from_slice(&pixels, Fourcc::Argb8888, (w, h), 1, Transform::Normal, None);
-    Label { buffer, pixels: (w, h), size }
+    pixels
 }
 
 /// Every label and shape the shell draws, rasterized once, and every block it measures, measured
@@ -340,6 +371,25 @@ impl Paint {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What `draw::rounded_slab` puts together: the ends of short shapes and a solid middle.
+    #[test]
+    fn a_rounded_shapes_ends_are_the_same_at_any_height() {
+        let (w, r, color) = (40, 12.0, [33, 36, 41, 247]);
+        let row = |p: &[u8], y: i32| p[(y * w * 4) as usize..((y + 1) * w * 4) as usize].to_vec();
+        let top = rounded_pixels(w, 24, r, color);
+        let bottom = rounded_pixels(w, 25, r, color);
+        for h in [25, 26, 100] {
+            let whole = rounded_pixels(w, h, r, color);
+            for y in 0..12 {
+                assert_eq!(row(&whole, y), row(&top, y), "top row {y} at {h}");
+                assert_eq!(row(&whole, h - 1 - y), row(&bottom, 24 - y), "bottom row {y} at {h}");
+            }
+            for y in 12..h - 12 {
+                assert!(row(&whole, y).chunks(4).all(|p| p == [41, 36, 33, 247]), "middle row {y} at {h} is solid");
+            }
+        }
+    }
 
     #[test]
     fn big_shapes_stay_unused_a_while_and_no_more() {
