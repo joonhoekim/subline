@@ -100,22 +100,24 @@ impl CompositorHandler for Subline {
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
         self.request_redraw();
+        let mut window = None;
         if !is_sync_subsurface(surface) {
             let mut root = surface.clone();
             while let Some(parent) = get_parent(&root) {
                 root = parent;
             }
-            if let Some(window) = self.window_for_surface(&root) {
-                window.on_commit();
+            if let Some(w) = self.window_for_surface(&root) {
+                w.on_commit();
                 // Focus came with the window when it was added; a later window may have taken it
                 // since, which this does not undo.
-                if !window.geometry().is_empty() {
-                    self.launch_window_drew(window_id(&window));
+                if !w.geometry().is_empty() {
+                    self.launch_window_drew(window_id(&w));
                 }
+                window = (root == *surface).then_some(w);
             }
         }
 
-        if let Some(window) = self.window_for_surface(surface) {
+        if let Some(window) = window {
             let toplevel = window.toplevel().unwrap();
             if !toplevel.is_initial_configure_sent() {
                 if toplevel.parent().is_some() && !self.dialogs.contains(&window) {
