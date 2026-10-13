@@ -286,6 +286,35 @@ fn a_lock_mid_gesture_leaves_nothing_half_done() {
     }
 }
 
+/// Ctrl+Alt+Backspace does not end a locked session; once the lock's client is gone and the
+/// screen is left black, it does.
+#[test]
+fn the_session_ends_past_a_lock_only_when_its_client_is_gone() {
+    let mut compositor = Compositor::start_rotated("1520x952", 0);
+    let lock = TestLock::lock(&compositor.wayland, GREEN.0);
+    wait_for("locked", || lock.locked.load(Ordering::Relaxed).then_some(()));
+    let end = |c: &Compositor| {
+        for code in [29, 56, 14] {
+            c.send(Request::Key { code, pressed: true });
+        }
+        for code in [14, 56, 29] {
+            c.send(Request::Key { code, pressed: false });
+        }
+    };
+    end(&compositor);
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(compositor.alive(), "the session goes on under the lock");
+    assert!(pressed(&lock.input.keys, 14), "the keys went to the lock");
+
+    lock.crash();
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(compositor.state().locked);
+    for code in [29, 56, 14] {
+        let _ = Socket::connect_to(&compositor.ipc).map(|mut s| s.send(&Request::Key { code, pressed: true }));
+    }
+    assert!(compositor.wait_exit(), "the way out of a dead lock");
+}
+
 #[test]
 fn a_side_bar_keeps_the_ribbon_beside_it() {
     let compositor = Compositor::start_configured("1520x952", 0, FIXED);

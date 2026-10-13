@@ -45,7 +45,7 @@ pub struct Lock {
 impl Subline {
     /// A client asks to lock. One alive holding the lock already keeps it.
     pub fn lock_request(&mut self, locker: SessionLocker) {
-        if self.lock.locked && self.lock.owner.as_ref().is_some_and(|o| o.is_alive()) {
+        if self.lock_held() {
             return;
         }
         let relock = self.lock.locked;
@@ -77,6 +77,11 @@ impl Subline {
         let time = InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
         pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), time);
         self.pointer_retarget();
+    }
+
+    /// Locked by a client that is still there.
+    pub fn lock_held(&self) -> bool {
+        self.lock.locked && self.lock.owner.as_ref().is_some_and(|o| o.is_alive())
     }
 
     fn lock_confirm(&mut self) {

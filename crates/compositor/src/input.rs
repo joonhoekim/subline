@@ -240,7 +240,7 @@ impl Subline {
     }
 
     /// The one key path. A release goes where its press went. A press: the system's keys (VT
-    /// switch, Ctrl+Alt+Backspace), shortcuts, the open panel, Esc in the overview, then who
+    /// switch, Ctrl+Alt+Backspace unless locked), shortcuts, the open panel, Esc in the overview, then who
     /// owns text input (`text_owner`): a shell field, a search typed on home, the input method's
     /// grab, the built-in composition; the rest to the app. `compose` is false for the keys the
     /// OSK sends, which composes on its own and never starts a search.
@@ -279,8 +279,9 @@ impl Subline {
                     state.keys.suppressed.push(code);
                     return FilterResult::Intercept(None);
                 }
-                // The way out of a session on the device, with or without ssh.
-                if mods.ctrl && mods.alt && sym == smithay::input::keyboard::Keysym::BackSpace {
+                // The way out of a session on the device, with or without ssh: not past a lock, but
+                // out of one whose client died and left the screen black.
+                if mods.ctrl && mods.alt && sym == smithay::input::keyboard::Keysym::BackSpace && !state.lock_held() {
                     state.loop_signal.stop();
                     return FilterResult::Intercept(None);
                 }
