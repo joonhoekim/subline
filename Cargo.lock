@@ -3146,6 +3146,7 @@ dependencies = [
  "smithay",
  "smithay-client-toolkit",
  "subline-config",
+ "subline-desktop",
  "subline-geom",
  "subline-gesture",
  "subline-hangul",
@@ -3189,6 +3190,16 @@ dependencies = [
  "subline-i18n",
  "toml",
  "toml_edit",
+]
+
+[[package]]
+name = "subline-desktop"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "libc",
+ "subline-i18n",
+ "tracing",
 ]
 
 [[package]]

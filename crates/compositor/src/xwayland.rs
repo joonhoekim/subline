@@ -5,7 +5,7 @@ use std::{path::Path, process::Command};
 
 /// Starts xwayland-satellite on a free display, if it is installed, and returns that display.
 pub fn start() -> Option<String> {
-    if !crate::launch::on_path("xwayland-satellite") {
+    if !crate::desktop::on_path("xwayland-satellite") {
         return None;
     }
     let n = (0..32).find(|n| !Path::new(&format!("/tmp/.X11-unix/X{n}")).exists() && !Path::new(&format!("/tmp/.X{n}-lock")).exists())?;

@@ -96,7 +96,7 @@ NixOS에는 `/usr`가 없고 서비스는 systemd 유닛으로 선언한다. 코
 | 로그인 화면의 사용자(`greeter.rs`) | `/etc/passwd` 직접 읽기 | libc `getpwent`(NSS). 새 크레이트는 넣지 않았다 |
 | 아이콘의 마지막 자리(`icons.rs`) | `/usr/share/pixmaps` | `$XDG_DATA_DIRS`의 `pixmaps` |
 | 시간대 이름(`settings/src/datetime.rs`) | `/usr/share/zoneinfo` | `$TZDIR` → `/usr/share/zoneinfo` → `/etc/zoneinfo`, `zone.tab`이 있는 첫째 |
-| `XDG_DATA_DIRS`가 없을 때(`desktop.rs`) | `/usr/local/share:/usr/share` | 규격의 기본값이라 그대로. 상대 경로와 겹침만 뺀다 |
+| `XDG_DATA_DIRS`가 없을 때(`subline-desktop`의 `lib.rs`) | `/usr/local/share:/usr/share` | 규격의 기본값이라 그대로. 상대 경로와 겹침만 뺀다 |
 | 세션의 systemd·D-Bus 일(`main.rs`) | 늘 `dbus-update-activation-environment --systemd`, 포털 멈추기, `xdg-desktop-autostart.target` | `session_env.rs`. uwsm이 띄웠으면(cgroup `wayland-wm@`, `UWSM_*`) `uwsm finalize`만, `--no-session-env`이면 아무것도 \[잠정\] |
 | 터미널(`action.rs`, `home.rs`) | `x-terminal-emulator` | `terminal` 동작: `$TERMINAL` → `xdg-terminal-exec` → PATH의 알려진 터미널(첫째가 `x-terminal-emulator`라 Debian은 그대로) \[잠정\] |
 | `tools/session/install.sh` | `/usr/local/bin`, `/etc/greetd`, GDM 전환 | Debian용으로 그대로 두고 NixOS는 `nix/module.nix` |

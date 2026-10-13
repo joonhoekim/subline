@@ -7,6 +7,7 @@ license.workspace = true
 
 [dependencies]
 subline-geom = { path = "../geom" }
+subline-desktop = { path = "../desktop" }
 subline-gesture = { path = "../gesture" }
 subline-hangul = { path = "../hangul" }
 subline-i18n = { path = "../i18n" }

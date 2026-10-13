@@ -3,7 +3,7 @@
 
 use std::ffi::OsStr;
 
-use crate::launch::in_path;
+use crate::in_path;
 
 /// Program and the arguments that come before a command it should run.
 const KNOWN: &[(&str, &str)] = &[

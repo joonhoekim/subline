@@ -1,4 +1,13 @@
-//! Desktop entries (.desktop files).
+//! What a desktop shell knows outside the backend: desktop entries (.desktop files) and where
+//! data lives, programs on the PATH, the terminal, pictures apps hand over, the clock in words,
+//! and the shell's colours and sizes.
+
+pub mod picture;
+pub mod terminal;
+pub mod theme;
+pub mod time;
+
+mod i18n;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -108,6 +117,15 @@ pub fn applications() -> Vec<(String, Entry)> {
         }
     }
     entries
+}
+
+/// Whether a program of that name is installed: a file in one of `$PATH`'s directories.
+pub fn on_path(name: &str) -> bool {
+    in_path(name, std::env::var_os("PATH").as_deref())
+}
+
+pub fn in_path(name: &str, path: Option<&std::ffi::OsStr>) -> bool {
+    path.is_some_and(|p| std::env::split_paths(p).any(|d| d.join(name).is_file()))
 }
 
 /// The locale entries' names are looked up in: the language chosen in the settings, or LANG.

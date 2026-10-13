@@ -20,7 +20,7 @@ use smithay::{
 use subline_i18n::tr;
 use subline_ipc::View;
 
-use crate::{render::ShellElement, state::Subline};
+use crate::{desktop::on_path, render::ShellElement, state::Subline};
 
 /// Past this the card gives up.
 const LAUNCH_WAIT: Duration = Duration::from_secs(10);
@@ -66,15 +66,6 @@ pub fn dies_with_us(command: &mut Command) -> &mut Command {
             Ok(())
         })
     }
-}
-
-/// Whether a program of that name is installed: a file in one of `$PATH`'s directories.
-pub fn on_path(name: &str) -> bool {
-    in_path(name, std::env::var_os("PATH").as_deref())
-}
-
-pub fn in_path(name: &str, path: Option<&std::ffi::OsStr>) -> bool {
-    path.is_some_and(|p| std::env::split_paths(p).any(|d| d.join(name).is_file()))
 }
 
 impl Subline {

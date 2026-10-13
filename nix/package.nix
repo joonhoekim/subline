@@ -56,6 +56,7 @@ rustPlatform.buildRustPackage {
     "-p" "subline-layout"
     "-p" "subline-geom"
     "-p" "subline-motion"
+    "-p" "subline-desktop"
   ];
 
   nativeBuildInputs = [
