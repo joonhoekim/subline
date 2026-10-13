@@ -53,7 +53,7 @@
 | 미디어 탭(control center와 공유) | M | S–M | MPRIS를 control center가 열렸을 때만 2초마다 폴링, 플레이어 하나, 위치·길이·앨범 그림 없음. 그림 읽기 코드가 `notify.rs` 안에 갇혀 있다 |
 | layer-shell(DMS) | L | M | 쓸 수 있는 영역이 상수 `STRIP_H`(약 15곳에서 직접 씀)이고 `Ribbon::arrange`는 위쪽 여백만 받는다. 히트 테스트와 차지 순서에 layer 자리가 없다. 위 결함 1 |
 | screencopy | M | S–M | GPU 스크린샷이 주 디스플레이에만 있다 |
-| input-method-v2(fcitx5) | L | M–L | 키 경로(바인딩 → Esc → 홈 검색 → 필드 → 한글)에 IM 잡기를 넣을 자리가 따로 있어야 하고 Smithay 포크도 고쳐야 한다 |
+| input-method-v2(fcitx5) | L | M–L | 키 경로(바인딩 → Esc → 홈 검색 → 필드 → 한글)에 IM 잡기를 넣을 자리가 따로 있어야 하고 Smithay 포크도 고쳐야 한다. **했다**(2026-10-13): 키 경로는 `text_owner` 하나로, IM은 포크를 고치지 않고 subline이 직접 서빙한다([구조](architecture.md) 6단계) |
 | session-lock | M | S–M | 그리터가 이미 "모달" 모양이지만 `greeter.is_some()` 검사 일곱 곳으로 흩어져 있다 |
 | 자체 잠금 화면(PAM) | M–L | M | 잠글 때는 greetd가 없다 |
 | xdg-decoration, cursor-shape, idle-notify, data-control | 각 S | 각 S | |

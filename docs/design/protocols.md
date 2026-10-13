@@ -11,7 +11,7 @@ subline이 내놓는 Wayland 전역과, 데스크톱 도구가 그것으로 무�
 | `wl_compositor`, `wl_subcompositor`, `wl_shm`, `wl_seat`, `wl_output`, `zxdg_output_manager_v1`, `wl_data_device_manager` | 모든 앱 | 끌어 놓기는 받지 않는다(시작하면 바로 취소) |
 | `xdg_wm_base` | 모든 앱 | 창은 격자에, 부모가 있는 창은 부모 위의 대화상자로 |
 | `xdg_activation_v1` | 링크 열기, 알림 동작 | 10초 안의 토큰만 창을 앞으로 부른다 |
-| `zwp_text_input_manager_v3` | GTK·Qt 입력란 | 화상 키보드와 한글 조합이 쓴다([OSK](osk.md)) |
+| `zwp_text_input_manager_v3` | GTK·Qt 입력란 | 화상 키보드와 한글 조합, 외부 입력기가 쓴다([OSK](osk.md)) |
 | `wp_viewporter`, `wp_fractional_scale_manager_v1`, `wp_single_pixel_buffer_manager_v1`, `wp_content_type_manager_v1` | 동영상, HiDPI 앱 | content-type은 받기만 하고 아직 쓰지 않는다 |
 | `wp_presentation` | 동영상, 게임 | 기기에서는 vblank의 하드웨어 시각([디스플레이·성능](display.md)) |
 | `zwp_linux_dmabuf_v1` | GPU로 그리는 앱 | 기기(udev)에서만. 가져오기만 한다 |
@@ -32,6 +32,8 @@ subline이 내놓는 Wayland 전역과, 데스크톱 도구가 그것으로 무�
 | `ext_foreign_toplevel_list_v1` | 작업 표시줄, 창 캡처의 창 고르기 | 모든 창(대화상자 포함)의 제목과 app id |
 | `zwlr_foreign_toplevel_manager_v1` (v3) | DankMaterialShell, Waybar | 활성은 키보드 포커스를 가진 창 하나다. 활성화는 그 창의 격자를 보이고 포커스한다(대화상자면 부모). 닫기는 창에 닫기를 청한다. 최소화·최대화·전체 화면 요청은 타일링 셸에서 받지 않고 버린다 \[잠정\] |
 | `zwlr_screencopy_manager_v1` (v3) | grim, wf-recorder, xdg-desktop-portal-wlr, 셸의 배경 흐림 | 디스플레이 전체나 그 일부(논리 좌표 영역). 손상과 함께(`copy_with_damage`) 청하면 그 클라이언트가 마지막으로 받은 뒤 바뀐 것이 있을 때 보내고 바뀐 곳을 알린다 |
+| `zwp_input_method_manager_v2` | fcitx5, ibus | 좌석마다 하나. 나중에 붙는 것과 `keyboard.input_method = "builtin"`일 때 붙는 것은 `unavailable`을 받는다. 포커스된 앱의 text-input이 enable이면 활성, 키보드 잡기는 셸 단축키 다음의 키를 받는다(키맵·반복·modifier를 보낸다). 팝업은 커서 사각형 밑에 놓고 창 바로 앞에 그린다([OSK](osk.md)의 외부 입력기) |
+| `zwp_virtual_keyboard_manager_v1` | fcitx5(조합하지 않는 키 돌려주기), wtype | 키는 단축키와 입력기를 지나지 않고 포커스된 앱에 바로 간다. 좌석의 키맵으로 읽는다: 자기 키맵을 올리는 클라이언트(wtype)의 글자는 틀릴 수 있다 |
 | `ext_image_copy_capture_manager_v1`, `ext_output_image_capture_source_manager_v1`, `ext_foreign_toplevel_image_capture_source_manager_v1` | 새 grim, xdg-desktop-portal-wlr 0.8 | 디스플레이와 창 하나(ext-foreign-toplevel-list의 창). 세션의 첫 프레임은 바로, 다음부터는 바뀐 것이 있을 때 보낸다. 창 크기가 바뀌면 새 버퍼 크기를 알리고 그 프레임은 실패한다 |
 
 **화면 캡처**: 복사는 디스플레이의 프레임 단계 하나다(`capture.rs`, [구조](../architecture.md)의 프레임). 복사를 청하면 그 디스플레이가 다음에 그릴 때(창이면 어느 디스플레이든 먼저 그릴 때) 백엔드의 렌더러(기기는 GLES, headless는 pixman)로 한 번 더 그려 클라이언트의 shm 버퍼에 읽어 넣는다. 그래서 어느 백엔드와 디스플레이에서나 같게 된다. 버퍼는 shm(`xrgb8888`, `argb8888`)뿐이고 dmabuf 복사는 아직 없다 \[잠정\]: GPU 읽기가 프레임마다 들어서 화면 녹화는 기기에서 무거울 수 있다. 포인터는 화면에 그려진 대로 복사에 들어가고, 커서만 따로 주지는 않는다. 회전한 디스플레이의 복사는 스캔아웃 방향(모드 크기)이고 클라이언트가 `wl_output`의 회전을 적용한다. 화면이 꺼졌거나 세션이 다른 VT에 있는 동안은 복사가 기다린다.
@@ -41,7 +43,6 @@ subline이 내놓는 Wayland 전역과, 데스크톱 도구가 그것으로 무�
 ## 없는 것
 
 - layer-shell, session-lock: 6단계의 남은 일이다(셸 프로필과 모달).
-- input-method-v2, virtual-keyboard: 외부 입력기는 [로드맵](roadmap.md)이다.
 - security-context: Flatpak 앱도 보통 앱처럼 모든 전역을 본다. 캡처와 클립보드 관리를 샌드박스에서 막으려면 이것이 먼저다.
 - xdg-system-bell, xdg-toplevel-icon, keyboard-shortcuts-inhibit, tablet: 받을 곳이 아직 없다.
 - dmabuf 캡처, wlr-gamma-control, ext-workspace.

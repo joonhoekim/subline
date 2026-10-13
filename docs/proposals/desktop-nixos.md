@@ -20,7 +20,7 @@ niri 세션과 같은 셸을 공유하므로 subline도 같은 것을 받쳐야 
 | --- | --- | --- |
 | 바·런처·알림·잠금 | DankMaterialShell (quickshell) | **layer-shell**, foreign-toplevel, idle-notify, session-lock(DMS의 잠금은 ext-session-lock), screencopy(벽지 블러·미리보기) |
 | 화면 전체 셰이더 | `decoration:screen_shader` (CRT·물·네온) — 하이프랜드 세션이 존재하는 유일한 이유 | 렌더 끝에 프래그먼트 셰이더 한 장을 거는 후처리 패스 |
-| 한글 | fcitx5 | **input-method-v2** (+ text-input-v3는 있음) |
+| 한글 | fcitx5 | input-method-v2 (했다, 2026-10-13) + text-input-v3 |
 | 스크린샷·화면 공유 | hyprshot(grim/slurp), 포털 | **screencopy** 또는 image-copy-capture, dmabuf export |
 | 키보드로 마우스 | keyd + `pointerd`(uinput 포인터) | libinput 경로라 그대로 됨. 다만 virtual-pointer를 쓰는 도구(wlrctl 류)는 없음 |
 | 두 모니터 | DP-1 + HDMI-A-1, 배율·회전 다름 | 있음(P-A~P-D). 데스크톱 GPU에서는 시험 안 됨 |
@@ -33,7 +33,7 @@ niri 세션과 같은 셸을 공유하므로 subline도 같은 것을 받쳐야 
 | --- | --- | --- |
 | layer-shell | DMS 전부. 바가 안 뜨면 세션 자체가 성립 안 함 | Smithay에 `wlr_layer_shell` 핸들러가 있어 구현 비용은 프로토콜 중 가장 낮다. 리본 레이아웃이 exclusive zone을 빼고 계산해야 한다 |
 | 화면 셰이더 훅 | 하이프랜드를 두는 이유 | 지금 커스텀 셰이더는 회전 애니메이션용 하나(`turn.rs`). GLES 렌더러 끝에 오프스크린 → 전체 화면 패스를 끼우면 된다. 유니폼 규약(`tex` `time` `screen_size` `pointer_position`)을 하이프랜드와 맞추면 `nixos-config`의 셰이더 열 몇 장이 그대로 돈다. **subline에 넣을지, 그 기능을 버릴지는 \[미결\]** |
-| input-method-v2 | fcitx5. 로드맵 "외부 입력기"가 이것 | 데스크톱에서는 OSK가 없으니 필수. Smithay 보강이 필요하다고 로드맵에 적혀 있다 |
+| ~~input-method-v2~~ | fcitx5. 로드맵 "외부 입력기"가 이것 | **했다**(2026-10-13): input-method-v2(키보드 잡기, 팝업), virtual-keyboard, `keyboard.input_method`(auto·builtin·external). Smithay의 것은 쓰지 않고 subline의 text-input 위에 직접 썼다([Smithay 포크](../smithay-fork.md)). 남은 것: 자기 키맵을 가진 가상 키보드(wtype 류), 팝업의 포인터 입력. fcitx5로 기기에서 시험 전 |
 | ~~screencopy~~ / dmabuf export | 스크린샷, 화면 공유, DMS 벽지 블러 | **했다**(2026-10-13): wlr-screencopy v3와 ext-image-copy-capture(디스플레이, 창 하나), shm 버퍼, 손상 추적. 포털 설정이 스크린샷·화면 공유를 xdg-desktop-portal-wlr로 고른다. dmabuf 복사는 아직 없다 |
 | session-lock | 잠금 | `open-questions.md`에 미결. greetd 그리터는 자체 구현이라 잠금만 비어 있다 |
 | ~~xdg-decoration~~ | 모든 창이 CSD. GTK·Qt·Chromium은 제목줄을 스스로 그린다 | **했다**(2026-10-13): 언제나 서버 쪽 장식이라고 답하고 아무것도 그리지 않는다(창은 테두리 없이) |
@@ -125,7 +125,7 @@ polkit 에이전트(mate-polkit 사용자 유닛, `XDG_CURRENT_DESKTOP=subline`�
    놓고 매일 비교할 수 있다. 패키징은 그 뒤에 — 그 전까지는 GNOME 안 winit 중첩이
    더 빠르다.
 2. screencopy. 스크린샷과 DMS 벽지 블러.
-3. input-method-v2(fcitx5). 로드맵 항목을 앞당긴다.
+3. ~~input-method-v2(fcitx5)~~. 했다(2026-10-13).
 4. session-lock, xdg-decoration, 나머지 작은 것들.
 5. 화면 셰이더 패스 — 별도 트랙. 넣기로 하면 `nixos-config`의 `apps/rice/chain`이 만드는
    합성 셰이더를 그대로 받을 수 있게 유니폼 규약을 맞춘다.
