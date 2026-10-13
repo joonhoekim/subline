@@ -1681,7 +1681,7 @@ mod tests {
                     }
                     _ => {
                         let (w, h) = if rng.chance(2) { (1600, 1000) } else { (800, 1280) };
-                        r.arrange(w, h, rng.below(2) as i32 * 40);
+                        { let top = rng.below(2) as i32 * 40; r.arrange(w, h, crate::bsp::Rect { x: 0, y: top, w, h: h - top }); }
                     }
                 }
                 if let Err(err) = r.check() {
