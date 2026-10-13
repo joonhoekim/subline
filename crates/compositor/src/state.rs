@@ -490,10 +490,10 @@ impl Subline {
         let (along, row) = self.layout().rest(view.size.w);
         let mode = self.layout().mode();
         let mut moved = false;
-        if !commit && self.desk().settled != Some((along, row, ws, mode)) {
+        if !commit && self.desk().last_rest != Some((along, row, ws, mode)) {
             return None;
         }
-        if let Some((old_along, old_row, old_ws, old_mode)) = self.desk_mut().settled.replace((along, row, ws, mode))
+        if let Some((old_along, old_row, old_ws, old_mode)) = self.desk_mut().last_rest.replace((along, row, ws, mode))
             && old_mode == mode
         {
             moved = old_ws != ws;

@@ -54,10 +54,10 @@ impl Motion {
         *self = Self::Spring { spring: Spring::new(omega, self.value(now), velocity), start: now };
     }
 
-    /// Returns whether it is still moving; `settled` is in this motion's units.
-    pub fn tick(&mut self, now: Instant, settled: f64) -> bool {
+    /// Returns whether it is still moving; `within` is in this motion's units.
+    pub fn tick(&mut self, now: Instant, within: f64) -> bool {
         if let Self::Spring { spring, start } = *self
-            && spring.is_done(now.duration_since(start).as_secs_f64(), settled)
+            && spring.is_done(now.duration_since(start).as_secs_f64(), within)
         {
             *self = Self::Still;
         }

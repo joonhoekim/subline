@@ -30,14 +30,14 @@ pub const VERSION: u32 = 4;
 #[derive(Default)]
 pub struct OutputManagement {
     serial: u32,
-    clients: HashMap<ClientId, Bound>,
+    clients: HashMap<ClientId, BoundManager>,
     current: Vec<OutputInfo>,
     /// A notice to clients is waiting for the loop to be idle.
     queued: bool,
 }
 
 /// A client's manager and the heads it was sent.
-struct Bound {
+struct BoundManager {
     manager: ZwlrOutputManagerV1,
     heads: Vec<(String, ZwlrOutputHeadV1, Vec<ZwlrOutputModeV1>)>,
     /// Each configuration's changes so far; `None` once applied or tested.
@@ -74,7 +74,7 @@ fn send_state(head: &ZwlrOutputHeadV1, modes: &[ZwlrOutputModeV1], info: &Output
     head.scale(info.scale);
 }
 
-fn send_head(dh: &DisplayHandle, client: &Client, bound: &mut Bound, info: &OutputInfo) {
+fn send_head(dh: &DisplayHandle, client: &Client, bound: &mut BoundManager, info: &OutputInfo) {
     let version = bound.manager.version();
     let Ok(head) = client.create_resource::<ZwlrOutputHeadV1, String, Subline>(dh, version, info.name.clone()) else { return };
     bound.manager.head(&head);
@@ -172,7 +172,7 @@ impl GlobalDispatch<ZwlrOutputManagerV1, ()> for Subline {
         let manager = data_init.init(resource, ());
         state.output_management_notify();
         let m = &mut state.protocols.output_management;
-        let mut bound = Bound { manager: manager.clone(), heads: Vec::new(), confs: HashMap::new() };
+        let mut bound = BoundManager { manager: manager.clone(), heads: Vec::new(), confs: HashMap::new() };
         let infos = m.current.clone();
         for info in &infos {
             send_head(dh, client, &mut bound, info);

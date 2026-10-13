@@ -50,7 +50,7 @@ impl Gesture {
 
 /// What a gesture does where it began.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Bound {
+enum GestureBound {
     None,
     /// Towards the next column (1) or the previous one (-1).
     Column(isize),
@@ -232,7 +232,7 @@ impl Subline {
     /// What `[gestures]` binds the gesture to here. Bound to the overview, it zooms out a level;
     /// its mirror in the overview zooms back in one. A four-finger gesture whose action cannot be
     /// done here does what three fingers would.
-    fn gesture_bound(&self, fingers: usize, gesture: Gesture) -> Bound {
+    fn gesture_bound(&self, fingers: usize, gesture: Gesture) -> GestureBound {
         let counts: &[&str] = if fingers >= 4 { &["four", "three"] } else { &["three"] };
         let action = |count: &str, gesture: Gesture| {
             let name = self.settings.choice(&format!("gestures.{count}.{}", gesture.name()));
@@ -240,20 +240,20 @@ impl Subline {
         };
         for count in counts {
             if self.desk().shell.view == View::Overview && action(count, gesture.mirror()) == Some(Action::Overview) {
-                return Bound::LeaveOverview;
+                return GestureBound::LeaveOverview;
             }
             return match action(count, gesture) {
-                None => Bound::None,
+                None => GestureBound::None,
                 Some(Action::Overview) if !self.can_zoom_out() => continue,
-                Some(Action::Overview) => Bound::Overview,
-                Some(Action::FocusColumnRight) => Bound::Column(1),
-                Some(Action::FocusColumnLeft) => Bound::Column(-1),
-                Some(Action::FocusWorkspaceDown) => Bound::Workspace(1),
-                Some(Action::FocusWorkspaceUp) => Bound::Workspace(-1),
-                Some(action) => Bound::Action(action),
+                Some(Action::Overview) => GestureBound::Overview,
+                Some(Action::FocusColumnRight) => GestureBound::Column(1),
+                Some(Action::FocusColumnLeft) => GestureBound::Column(-1),
+                Some(Action::FocusWorkspaceDown) => GestureBound::Workspace(1),
+                Some(Action::FocusWorkspaceUp) => GestureBound::Workspace(-1),
+                Some(action) => GestureBound::Action(action),
             };
         }
-        Bound::None
+        GestureBound::None
     }
 
     /// `travel`: pixels the fingers go per unit of the recognizer's delta; `zoom_per_px`: how much
@@ -265,19 +265,19 @@ impl Subline {
         // Content follows the fingers, so going towards the next column moves the ribbon back.
         let gain = |axis, towards: isize| -(towards as f64) * along / self.extent(axis);
         match bound {
-            Bound::None => {}
-            Bound::Column(towards) => {
+            GestureBound::None => {}
+            GestureBound::Column(towards) => {
                 self.drag_begin(Axis::Horizontal, gain(Axis::Horizontal, towards));
                 if self.layout().grid().is_some() {
                     self.leave_empty_home();
                 }
             }
-            Bound::Workspace(towards) => {
+            GestureBound::Workspace(towards) => {
                 self.drag_begin(Axis::Vertical, gain(Axis::Vertical, towards));
                 self.leave_empty_home();
             }
-            Bound::Overview | Bound::LeaveOverview => {
-                let sign = if bound == Bound::Overview { -1.0 } else { 1.0 };
+            GestureBound::Overview | GestureBound::LeaveOverview => {
+                let sign = if bound == GestureBound::Overview { -1.0 } else { 1.0 };
                 let gain = sign * along * zoom_per_px / 2.0;
                 let from = match self.desk().shell.view {
                     View::Overview if self.desk().shell.whole => Level::Whole,
@@ -286,7 +286,7 @@ impl Subline {
                 };
                 let to = match (from, bound) {
                     (Level::Ribbon, _) => Level::Overview,
-                    (Level::Overview, Bound::Overview) => Level::Whole,
+                    (Level::Overview, GestureBound::Overview) => Level::Whole,
                     (Level::Overview, _) => Level::Ribbon,
                     (Level::Whole, _) => Level::Overview,
                 };
@@ -295,7 +295,7 @@ impl Subline {
                 }
                 self.zoom_swipe = Some(ZoomSwipe { from, to, base: self.desk().camera.zoom(Instant::now()), gain });
             }
-            Bound::Action(action) => {
+            GestureBound::Action(action) => {
                 let mm = along * self.recognizer.config.screen_mm.1 / self.extent(Axis::Vertical);
                 self.action_swipe = Some(ActionSwipe { action, mm, past: false });
             }

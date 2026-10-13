@@ -48,7 +48,7 @@ struct Incoming {
 }
 
 #[derive(Debug)]
-struct Bound {
+struct BoundMethod {
     object: ZwpInputMethodV2,
     /// Done events sent.
     done: u32,
@@ -73,7 +73,7 @@ struct Popup {
 
 #[derive(Debug, Default)]
 pub struct InputMethod {
-    bound: Option<Bound>,
+    bound: Option<BoundMethod>,
     popups: Vec<Popup>,
 }
 
@@ -331,7 +331,7 @@ impl Dispatch2<ZwpInputMethodManagerV2, Subline> for InputMethodManagerData {
                 return;
             }
             tracing::info!("input method bound");
-            state.input_method.bound = Some(Bound { object, done: 0, active: None, incoming: Incoming::default(), grab: None, mods: None });
+            state.input_method.bound = Some(BoundMethod { object, done: 0, active: None, incoming: Incoming::default(), grab: None, mods: None });
             state.input_method_sync_builtin();
         }
     }

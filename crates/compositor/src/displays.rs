@@ -66,9 +66,10 @@ pub struct Desk {
     pub home_baked: crate::bake::Textures<crate::home::BakeKey>,
     pub camera: Camera,
     pub overview: crate::overview::Overview,
+    /// How far the view is off its rest, along the row and between rows; springs back to 0.
     pub motion: (Motion, Motion),
     /// Where the view last rested: along the row, the row, the workspace, and the mode then.
-    pub settled: Option<(i32, usize, usize, Mode)>,
+    pub last_rest: Option<(i32, usize, usize, Mode)>,
     /// Each window's cell (or column) as laid out in the space, what the overview spreads apart.
     pub cells: Vec<(Window, Rectangle<i32, Logical>)>,
     /// In grid mode, every cell as laid out in the space, empty or not.
@@ -800,7 +801,7 @@ impl Subline {
             Some(i) => self.displays.list[i].grid = grid,
             None => self.displays.unplugged_grid = grid,
         }
-        self.desk_mut().settled = None;
+        self.desk_mut().last_rest = None;
         self.desk_mut().motion = (Motion::Still, Motion::Still);
         self.whole_pan_reset();
         self.home_gives_way();
