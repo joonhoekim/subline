@@ -6,7 +6,7 @@ use std::{cell::Cell, collections::HashMap, rc::Rc};
 
 use adw::prelude::*;
 use gtk::glib;
-use subline_config::{Kind, Knob, Settings, Value};
+use subline_config::{Kind, Knob, Settings, Unit, Value};
 
 use crate::{
     file::Shared,
@@ -15,7 +15,7 @@ use crate::{
 };
 
 /// Words for a knob's choice values, where the value itself says little.
-pub fn choice_label<'a>(key: &str, value: &'a str) -> &'a str {
+pub fn choice_label(key: &str, value: &str) -> String {
     match (key, value) {
         ("workspaces.mode", "grid") => "격자",
         ("workspaces.mode", "fixed") => "고정",
@@ -32,11 +32,12 @@ pub fn choice_label<'a>(key: &str, value: &'a str) -> &'a str {
         ("focus.border_color", "custom") => "직접 고르기",
         ("appearance.accent", "custom") => "직접 고르기",
         ("appearance.accent", name) => accent_label(name),
-        (_, value) => value_label(value),
+        (_, value) => return value_label(value),
     }
+    .to_owned()
 }
 
-fn value_label(value: &str) -> &str {
+fn value_label(value: &str) -> String {
     match value {
         "none" => "없음",
         "turn" => "함께 돌기",
@@ -44,8 +45,9 @@ fn value_label(value: &str) -> &str {
         "ijkl" => "IJKL (niri·Hyprland)",
         "super" => "Super",
         "alt" => "Alt",
-        other => subline_config::Action::get(other).map_or(other, |a| a.label),
+        other => return subline_config::Action::get(other).map_or_else(|| other.to_owned(), |a| a.label()),
     }
+    .to_owned()
 }
 
 fn accent_label(name: &str) -> &str {
@@ -66,18 +68,18 @@ fn accent_label(name: &str) -> &str {
 /// How a number is shown: the file's value times `scale`, with `unit` after it.
 pub struct Shown {
     pub scale: f64,
-    pub unit: &'static str,
+    pub unit: String,
     pub step: f64,
     pub digits: u32,
 }
 
 pub fn shown(knob: &Knob) -> Shown {
-    let Kind::Number { min, max } = knob.kind else { return Shown { scale: 1.0, unit: "", step: 1.0, digits: 0 } };
-    if matches!(knob.unit, "화면 높이 비율" | "비율") {
-        return Shown { scale: 100.0, unit: "%", step: 5.0, digits: 0 };
+    let Kind::Number { min, max } = knob.kind else { return Shown { scale: 1.0, unit: String::new(), step: 1.0, digits: 0 } };
+    if matches!(knob.unit, Unit::ScreenHeight | Unit::Fraction) {
+        return Shown { scale: 100.0, unit: "%".to_owned(), step: 5.0, digits: 0 };
     }
-    if matches!(knob.unit, "개" | "번째") {
-        return Shown { scale: 1.0, unit: knob.unit, step: 1.0, digits: 0 };
+    if matches!(knob.unit, Unit::Count | Unit::Ordinal) {
+        return Shown { scale: 1.0, unit: knob.unit.text(), step: 1.0, digits: 0 };
     }
     let span = max - min;
     let (step, digits) = if span <= 2.0 {
@@ -89,7 +91,7 @@ pub fn shown(knob: &Knob) -> Shown {
     } else {
         (10.0, 0)
     };
-    Shown { scale: 1.0, unit: knob.unit, step, digits }
+    Shown { scale: 1.0, unit: knob.unit.text(), step, digits }
 }
 
 /// A number already formatted, with its unit after it as the unit wants.
@@ -107,11 +109,11 @@ pub fn value_text(knob: &Knob, value: Value) -> String {
     match value {
         Value::Number(v) => {
             let s = shown(knob);
-            with_unit(format!("{:.*}", s.digits as usize, v * s.scale), s.unit)
+            with_unit(format!("{:.*}", s.digits as usize, v * s.scale), &s.unit)
         }
         Value::Bool(true) => "켬".to_owned(),
         Value::Bool(false) => "끔".to_owned(),
-        Value::Choice(c) => choice_label(knob.key, c).to_owned(),
+        Value::Choice(c) => choice_label(knob.key, c),
         Value::Color(c) => subline_config::color_text(c),
     }
 }
@@ -205,7 +207,7 @@ impl Control {
                 touch_spin(&spin);
                 let (unit, digits) = (s.unit, s.digits as usize);
                 spin.connect_output(move |spin| {
-                    let text = with_unit(format!("{:.*}", digits, spin.value()), unit);
+                    let text = with_unit(format!("{:.*}", digits, spin.value()), &unit);
                     if spin.text() != text {
                         spin.set_text(&text);
                     }
@@ -220,10 +222,10 @@ impl Control {
             }
             Kind::Bool => Control::Bool(gtk::Switch::new()),
             Kind::Choice(choices) => {
-                let labels: Vec<&str> = choices.iter().map(|c| choice_label(knob.key, c)).collect();
-                Control::Choice { drop: gtk::DropDown::from_strings(&labels), choices }
+                let labels: Vec<String> = choices.iter().map(|c| choice_label(knob.key, c)).collect();
+                Control::Choice { drop: gtk::DropDown::from_strings(&labels.iter().map(String::as_str).collect::<Vec<_>>()), choices }
             }
-            Kind::Color => Control::Color(gtk::ColorDialogButton::new(Some(gtk::ColorDialog::builder().with_alpha(false).title(knob.title).build()))),
+            Kind::Color => Control::Color(gtk::ColorDialogButton::new(Some(gtk::ColorDialog::builder().with_alpha(false).title(knob.title()).build()))),
         }
     }
 
@@ -309,8 +311,8 @@ impl Control {
 
 pub fn row(knob: &'static Knob, file: &Shared) -> adw::ActionRow {
     let row = adw::ActionRow::new();
-    row.set_title(knob.title);
-    row.set_subtitle(&glib::markup_escape_text(knob.about));
+    row.set_title(&knob.title());
+    row.set_subtitle(&glib::markup_escape_text(&knob.about()));
     row.set_subtitle_lines(0);
     let reset = reset_button(knob);
     row.add_suffix(&reset);
@@ -349,8 +351,8 @@ pub fn row(knob: &'static Knob, file: &Shared) -> adw::ActionRow {
     let (weak_file, asked) = (Rc::downgrade(file), Rc::new(Cell::new(0u64)));
     file.listen(move |settings| {
         let look = rules::look(knob, settings);
-        row2.set_title(look.title);
-        row2.set_subtitle(&glib::markup_escape_text(look.subtitle));
+        row2.set_title(&look.title);
+        row2.set_subtitle(&glib::markup_escape_text(&look.subtitle));
         row2.set_sensitive(look.sensitive);
         if let Some(visible) = look.visible {
             row2.set_visible(visible);
@@ -412,8 +414,10 @@ mod tests {
         assert_eq!(value_text(k("gesture.home_mm"), Value::Number(50.0)), "50 mm");
         assert_eq!(value_text(k("haptics.keys"), Value::Bool(true)), "켬");
         assert_eq!(value_text(k("display.rotation_animation"), Value::Choice("turn")), "함께 돌기");
-        assert_eq!(value_text(k("gestures.four.pinch_in"), Value::Choice("overview")), "오버뷰");
-        assert_eq!(value_text(k("workspaces.count"), Value::Number(3.0)), "3개");
+        subline_i18n::with_lang(subline_i18n::Lang::Ko, || {
+            assert_eq!(value_text(k("gestures.four.pinch_in"), Value::Choice("overview")), "오버뷰");
+            assert_eq!(value_text(k("workspaces.count"), Value::Number(3.0)), "3개");
+        });
         assert_eq!(value_text(k("workspaces.start"), Value::Choice("default")), "기본 워크스페이스");
         assert_eq!(value_text(k("keys.preset"), Value::Choice("default")), "subline 기본");
         assert_eq!(value_text(k("workspaces.mode"), Value::Choice("grid")), "격자");

@@ -47,8 +47,8 @@ fn grid(s: &Settings) -> bool {
 /// How a knob's row looks now.
 #[derive(Debug, PartialEq)]
 pub struct Look {
-    pub title: &'static str,
-    pub subtitle: &'static str,
+    pub title: String,
+    pub subtitle: String,
     pub sensitive: bool,
     /// `None` for rows that are always shown.
     pub visible: Option<bool>,
@@ -58,8 +58,8 @@ pub fn look(knob: &Knob, settings: &Settings) -> Look {
     let in_grid = IN_GRID.iter().find(|r| r.0 == knob.key && grid(settings));
     let ruled = RULED.iter().find(|r| r.0 == knob.key && (r.1)(settings));
     Look {
-        title: in_grid.map_or(knob.title, |r| r.1),
-        subtitle: ruled.map(|r| r.2).or(in_grid.map(|r| r.2)).unwrap_or(knob.about),
+        title: in_grid.map_or_else(|| knob.title(), |r| r.1.to_owned()),
+        subtitle: ruled.map(|r| r.2).or(in_grid.map(|r| r.2)).map_or_else(|| knob.about(), str::to_owned),
         sensitive: ruled.is_none(),
         visible: SHOWN.iter().find(|r| r.0 == knob.key).map(|r| (r.1)(settings)),
     }
@@ -99,11 +99,11 @@ mod tests {
         let parse = |mode: &str| Settings::parse(&format!("[workspaces]\nmode = \"{mode}\"\n")).0;
         let count = knob("workspaces.count");
         let grid = look(count, &parse("grid"));
-        assert_eq!((grid.title, grid.sensitive), ("줄 수", true));
+        assert_eq!((grid.title.as_str(), grid.sensitive), ("줄 수", true));
         let stacked = look(count, &parse("dynamic"));
-        assert_eq!((stacked.title, stacked.subtitle, stacked.sensitive), (count.title, NOT_STACKED, false));
+        assert_eq!((stacked.title, stacked.subtitle.as_str(), stacked.sensitive), (count.title(), NOT_STACKED, false));
         let fixed = look(count, &parse("fixed"));
-        assert_eq!((fixed.title, fixed.subtitle, fixed.visible), (count.title, count.about, None));
+        assert_eq!((fixed.title, fixed.subtitle, fixed.visible), (count.title(), count.about(), None));
         assert_eq!(look(knob("workspaces.default"), &parse("fixed")).visible, Some(true));
         assert_eq!(look(knob("workspaces.columns"), &parse("fixed")).visible, Some(false));
         assert_eq!(steps(count, 1.0, &parse("grid")), Some((None, 2.0, true)));

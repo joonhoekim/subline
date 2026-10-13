@@ -68,7 +68,7 @@ impl BindAction {
 
     pub fn label(&self) -> String {
         match self {
-            BindAction::Named(name) => Action::get(name).map_or(*name, |a| a.label).to_owned(),
+            BindAction::Named(name) => Action::get(name).map_or_else(|| (*name).to_owned(), |a| a.label()),
             BindAction::Spawn(command) => format!("실행: {command}"),
             BindAction::Workspace(n) => format!("워크스페이스 {n}로"),
             BindAction::Grid(n) => format!("격자 {n}로"),
@@ -226,8 +226,8 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
 }
 
 impl Keys {
-    fn mod_name(settings: &Settings) -> &'static str {
-        knobs::choice_label("keys.mod", settings.choice("keys.mod")).split(' ').next().unwrap_or("Super")
+    fn mod_name(settings: &Settings) -> String {
+        knobs::choice_label("keys.mod", settings.choice("keys.mod")).split(' ').next().unwrap_or("Super").to_owned()
     }
 
     fn render_mine(self: &Rc<Self>, settings: &Settings) {
@@ -451,7 +451,7 @@ impl BindingDialog {
             combo_row.set_text(c);
         }
         list.append(&combo_row);
-        let mut labels: Vec<String> = ACTIONS.iter().map(|a| a.label.to_owned()).collect();
+        let mut labels: Vec<String> = ACTIONS.iter().map(|a| a.label()).collect();
         labels.extend(["명령 실행".to_owned(), "워크스페이스로 가기".to_owned(), "격자로 가기".to_owned(), "창을 격자로 보내기".to_owned(), "끄기 (묶음의 키를 풀기)".to_owned()]);
         let action_row = widgets::combo_row("동작", &labels, None);
         list.append(&action_row);
@@ -709,7 +709,7 @@ mod tests {
             let name = serde_json::to_value(action).unwrap();
             assert!(ACTIONS.iter().any(|a| name == a.name), "{name} has no row in the action table");
         }
-        assert_eq!(action_label("screenshot"), "스크린샷 찍기");
+        subline_i18n::with_lang(subline_i18n::Lang::Ko, || assert_eq!(action_label("screenshot"), "스크린샷 찍기"));
     }
 
     #[test]
