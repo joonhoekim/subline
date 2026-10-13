@@ -937,6 +937,71 @@ fn the_live_runner_drives_it() {
     });
 }
 
+/// Children of `pid` whose command line mentions `what`.
+fn children_with(pid: u32, what: &str) -> usize {
+    fs::read_dir("/proc")
+        .unwrap()
+        .flatten()
+        .filter(|e| {
+            let stat = fs::read_to_string(e.path().join("stat")).unwrap_or_default();
+            let ppid = stat.rsplit_once(')').and_then(|(_, rest)| rest.split_whitespace().nth(1)?.parse::<u32>().ok());
+            ppid == Some(pid) && fs::read(e.path().join("cmdline")).is_ok_and(|c| String::from_utf8_lossy(&c).contains(what))
+        })
+        .count()
+}
+
+/// Descriptors `pid` holds on `card`.
+fn card_fds(pid: u32, card: &Path) -> usize {
+    let card = fs::canonicalize(card).unwrap();
+    fs::read_dir(format!("/proc/{pid}/fd")).unwrap().flatten().filter(|fd| fs::read_link(fd.path()).is_ok_and(|t| t == card)).count()
+}
+
+#[test]
+fn a_restart_takes_the_card_again() {
+    with_card("restart", |setup| {
+        // libseat's noop backend: the new image opens the card itself and becomes DRM master
+        // only once every descriptor of the old one closed. logind's TakeControl and
+        // ReleaseControl are not exercised here (docs/testing.md).
+        let mut drm = Drm::start(setup);
+        let pid = drm.pid();
+        let fifo = drm.dir.join("sensor").to_string_lossy().into_owned();
+        let _window = drm.open("test.before", 0xff406080, true);
+        wait_for("monitor-sensor", || (children_with(pid, &fifo) == 1).then_some(()));
+        let card = card_fds(pid, &setup.card);
+        assert_eq!(drm.send(Request::Restart), Response::Handled);
+        wait_long("the new image", Duration::from_secs(20), || {
+            assert!(drm.alive(), "subline exited on restart:\n{}", drm.log());
+            matches!(Socket::connect_to(&drm.ipc).and_then(|mut s| s.send(&Request::Version)), Ok(Ok(Response::Version { .. }))).then_some(())
+        });
+        assert_eq!(drm.pid(), pid);
+        assert!(drm.alive());
+        wait_long("the panel on again", Duration::from_secs(10), || drm.outputs().iter().any(|o| o.name == "Virtual-1" && o.enabled).then_some(()));
+        kms_shows(setup, "Virtual-1", Some("1024x768"));
+        assert_eq!(drm.trespasses(setup), Vec::<String>::new());
+        assert_eq!(card_fds(pid, &setup.card), card, "the old image's card descriptors closed");
+        wait_for("one monitor-sensor", || (children_with(pid, &fifo) == 1).then_some(()));
+
+        // Frames come at the vblank again, and the new monitor-sensor is heard.
+        let window = drm.open("test.after", 0xff806040, true);
+        let before = window.frames.load(Ordering::Relaxed);
+        std::thread::sleep(Duration::from_secs(1));
+        let frames = window.frames.load(Ordering::Relaxed) - before;
+        note(setup, &format!("after a restart: frame callbacks in 1 s {frames}, card descriptors {card} before and after"));
+        assert!((45..=65).contains(&frames), "{frames} frame callbacks in 1 s at 60 Hz");
+        let shot = save(setup, &drm, "Virtual-1", "after-restart");
+        assert!(shot.distinct_colors() > 3);
+        drm.sensor("left-up");
+        wait_for("the panel turned", || (drm.output("Virtual-1")?.transform == "90").then_some(()));
+        let log = drm.log();
+        assert!(log.contains("restarted"), "{log}");
+        let restart = &log[log.find("restart requested").unwrap()..];
+        let plain = |l: &str| l.split('\x1b').map(|p| p.split_once('m').map_or(p, |(_, r)| r)).collect::<String>();
+        let warned: Vec<String> = restart.lines().filter(|l| l.contains("WARN") || l.contains("ERROR")).map(|l| plain(l).chars().skip(28).collect()).collect();
+        note(setup, &format!("warnings from the restart on: {warned:?}"));
+        assert_eq!(log.matches("notification server").count(), 2, "the bus name taken again:\n{log}");
+    });
+}
+
 #[test]
 fn kms_state_is_read() {
     let text = "plane[35]: plane-0\n\tcrtc=crtc-0\ncrtc[65]: crtc-0\n\tenable=1\n\tactive=1\n\tmode: \"1024x768\": 60 65000\ncrtc[66]: crtc-1\n\tenable=0\n\tactive=0\n\tmode: \"\": 0 0\nconnector[71]: Virtual-1\n\tcrtc=crtc-0\nconnector[72]: Virtual-2\n\tcrtc=(null)\n";
