@@ -308,10 +308,6 @@ impl Subline {
         self.desk().empty.shown(self.empty_applies())
     }
 
-    pub fn home_share(&self, slot: &HomeSlot, now: Instant) -> f64 {
-        self.desk().empty.share(slot, self.empty_content(), now)
-    }
-
     pub fn empty_state(&self) -> Option<&'static str> {
         self.desk().empty.state(self.desk().shell.view, self.layout(), self.empty_content())
     }

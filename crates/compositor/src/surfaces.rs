@@ -416,22 +416,19 @@ impl Subline {
         }
     }
 
-    /// The display at hand's surfaces' own motion.
-    pub fn surfaces_display_tick(&mut self, now: Instant) {
+    /// Display `here`'s surfaces' own motion.
+    pub fn surfaces_display_tick(&mut self, here: &Here, now: Instant) {
         for id in display_ticks() {
+            let desk = &mut self.displays.list[here.display].desk;
             match id {
                 Panel => {
-                    self.desk_mut().shell.panel.tick(now);
+                    desk.shell.panel.tick(now);
                 }
-                Cover => self.desk_mut().empty.tick(now),
-                Overview => self.desk_mut().overview.tick(now),
-                Dock => {
-                    if let Some(here) = self.here_at_hand() {
-                        self.dock_tick(&here, now);
-                    }
-                }
-                Windows => self.desk_mut().highlight.tick(now),
-                Tiles => self.tiles_tick(now),
+                Cover => desk.empty.tick(now),
+                Overview => desk.overview.tick(now),
+                Dock => self.dock_tick(here, now),
+                Windows => desk.highlight.tick(now),
+                Tiles => self.tiles_tick(here, now),
                 _ => {}
             }
         }
@@ -459,14 +456,16 @@ impl Subline {
         }
     }
 
-    pub fn surfaces_display_animating(&self) -> bool {
+    /// Display `i`'s surfaces' own motion.
+    pub fn surfaces_display_animating(&self, i: usize) -> bool {
+        let desk = &self.displays.list[i].desk;
         SURFACES.iter().any(|s| match s.id {
-            Panel => self.desk().shell.panel.is_moving(),
-            Cover => self.desk().empty.animating(),
-            Overview => self.desk().overview.animating(self.overview_held().progress),
-            Dock => self.desk().dock.animating(),
-            Windows => self.desk().highlight.animating(),
-            Tiles => self.tiles_animating(),
+            Panel => desk.shell.panel.is_moving(),
+            Cover => desk.empty.animating(),
+            Overview => desk.overview.animating(self.overview_held().progress),
+            Dock => desk.dock.animating(),
+            Windows => desk.highlight.animating(),
+            Tiles => desk.tiles.animating(),
             _ => false,
         })
     }
@@ -485,44 +484,43 @@ impl Subline {
 
     /// The display's elements, front first. A modal is on the main display; the others show
     /// only the cursor meanwhile.
-    pub fn surfaces_elements<R>(&mut self, renderer: &mut R, scale: f64, laps: &mut Laps) -> Vec<ShellElement<R>>
+    pub fn surfaces_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64, laps: &mut Laps) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
         R::TextureId: Clone + Send + 'static,
     {
-        let Some(here) = self.here_at_hand() else { return Vec::new() };
         let view = here.viewport;
         let held = self.modal();
         let modal = held.is_some();
-        if held == Some(ModalKind::Greeter) && !self.on_main() {
+        if held == Some(ModalKind::Greeter) && !here.main {
             return self.cursor_elements(renderer, scale, view);
         }
-        let (keyboard, touch) = (self.on_keyboard(), self.on_touch_display());
+        let (keyboard, touch) = (here.keyboard, here.touch);
         let mut elements = Vec::new();
         for surface in SURFACES.iter().filter(|s| s.id.takes_part(modal)) {
             match surface.id {
                 Cursor => elements.extend(self.cursor_elements(renderer, scale, view)),
-                Osd if keyboard => elements.extend(self.parts(&here, |p| p.osd.render(&p.cx, &mut draw!(p, renderer, scale), &p.providers.audio))),
-                Strip => elements.extend(self.strip_elements(&here, renderer, scale)),
-                Panel => elements.extend(self.panel_elements(&here, renderer, scale)),
-                Banner if keyboard => elements.extend(self.banner_elements(&here, renderer, scale)),
-                Launch if keyboard => elements.extend(self.launch_elements(&here, renderer, scale)),
-                Indicator if keyboard => elements.extend(self.parts(&here, |p| p.indicator.render(&p.cx, p.drag, scale)).into_iter().map(ShellElement::Solid)),
-                Osk if modal || self.on_osk_display() => elements.extend(self.osk_elements(renderer, scale)),
+                Osd if keyboard => elements.extend(self.parts(here, |p| p.osd.render(&p.cx, &mut draw!(p, renderer, scale), &p.providers.audio))),
+                Strip => elements.extend(self.strip_elements(here, renderer, scale)),
+                Panel => elements.extend(self.panel_elements(here, renderer, scale)),
+                Banner if keyboard => elements.extend(self.banner_elements(here, renderer, scale)),
+                Launch if keyboard => elements.extend(self.launch_elements(here, renderer, scale)),
+                Indicator if keyboard => elements.extend(self.parts(here, |p| p.indicator.render(&p.cx, p.drag, scale)).into_iter().map(ShellElement::Solid)),
+                Osk if modal || here.osk => elements.extend(self.osk_elements(renderer, scale)),
                 Modal if held == Some(ModalKind::Lock) => elements.extend(self.lock_elements(&here.output, renderer, scale)),
-                Modal => elements.extend(self.greeter_elements(&here, renderer, scale)),
+                Modal => elements.extend(self.greeter_elements(here, renderer, scale)),
                 Overlay => self.layer_elements(&here.output, renderer, scale, Layer::Overlay, &mut elements),
                 Top => self.layer_elements(&here.output, renderer, scale, Layer::Top, &mut elements),
                 Bottom => self.layer_elements(&here.output, renderer, scale, Layer::Bottom, &mut elements),
                 Background => self.layer_elements(&here.output, renderer, scale, Layer::Background, &mut elements),
-                Dock => elements.extend(self.dock_elements(&here, renderer, scale)),
-                Hints if touch => elements.extend(self.hint_elements(&here, scale).into_iter().map(ShellElement::Solid)),
-                Home => elements.extend(self.home_elements(renderer, scale)),
-                Cover => elements.extend(self.cover_elements(&here, renderer, scale)),
-                Tiles => elements.extend(self.tiles_elements(renderer, scale)),
-                Overview => elements.extend(self.overview_elements(&here, renderer, scale)),
-                Windows => self.windows_elements(&here, renderer, scale, &mut elements, laps),
-                Wallpaper => self.wallpaper_elements(&here, renderer, scale, &mut elements, laps),
+                Dock => elements.extend(self.dock_elements(here, renderer, scale)),
+                Hints if touch => elements.extend(self.hint_elements(here, scale).into_iter().map(ShellElement::Solid)),
+                Home => elements.extend(self.home_elements(here, renderer, scale)),
+                Cover => elements.extend(self.cover_elements(here, renderer, scale)),
+                Tiles => elements.extend(self.tiles_elements(here, renderer, scale)),
+                Overview => elements.extend(self.overview_elements(here, renderer, scale)),
+                Windows => self.windows_elements(here, renderer, scale, &mut elements, laps),
+                Wallpaper => self.wallpaper_elements(here, renderer, scale, &mut elements, laps),
                 _ => {}
             }
             if let Some(lap) = surface.lap {

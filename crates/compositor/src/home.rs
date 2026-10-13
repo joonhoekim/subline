@@ -12,13 +12,13 @@ use subline_ipc::View;
 
 use crate::theme::{DIM, FIELD_BG, FONT_BODY, FONT_CLOCK, FONT_DATE, FONT_LABEL, WHITE};
 use crate::{
-    bake::{Bake, bake_into},
+    bake::{Bake, Textures, bake_into},
     desktop::{self, Entry},
     grids::Layout,
     motion::{Motion, SETTLED_PX, Scroller},
     render::{Camera, ShellElement},
     state::Subline,
-    surfaces::Cx,
+    surfaces::{Cx, Draw, Here},
     touch::TouchTrack,
 };
 
@@ -157,15 +157,36 @@ struct Cell {
     app: usize,
 }
 
-impl Subline {
-    fn home_cells(&mut self, offset: f64) -> Option<(Vec<Cell>, Rectangle<i32, Logical>, f64)> {
-        let view = self.viewport()?;
-        let shown = self.home.shown(&self.home_query());
+/// What home shows that is not its own: the search typed, the field's state, and where the
+/// on-screen keyboard's top is while it is up.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HomeFacts {
+    pub query: String,
+    /// The search field is focused, and whether its text is selected.
+    pub field: Option<bool>,
+    pub keys: Option<i32>,
+}
+
+/// Where home's grid ends on a display showing `view`: above the dock, or the keyboard.
+fn bottom(view: Rectangle<i32, Logical>, keys: Option<i32>) -> i32 {
+    keys.map_or(view.loc.y + view.size.h - BOTTOM, |top| top.min(view.loc.y + view.size.h - BOTTOM))
+}
+
+fn search_box(view: Rectangle<i32, Logical>, insets: crate::state::Insets) -> Rectangle<i32, Logical> {
+    let w = SEARCH.0.min(view.size.w - 2 * PAD);
+    Rectangle::new((view.loc.x + (view.size.w - w) / 2, view.loc.y + insets.top + PAD + SEARCH_TOP).into(), (w, SEARCH.1).into())
+}
+
+impl Home {
+    /// The apps' cells on a display showing `view`, the area they scroll in, and how far up
+    /// they scroll at most.
+    fn cells(&mut self, view: Rectangle<i32, Logical>, insets: crate::state::Insets, facts: &HomeFacts, offset: f64) -> (Vec<Cell>, Rectangle<i32, Logical>, f64) {
+        let shown = self.shown(&facts.query);
         let count = shown.len() as i32;
         let columns = ((view.size.w - 2 * PAD) / CELL.0).max(3);
         let left = view.loc.x + (view.size.w - columns * CELL.0) / 2;
-        let top = view.loc.y + self.insets().top + PAD + WIDGET_H;
-        let bottom = self.home_bottom(view);
+        let top = view.loc.y + insets.top + PAD + WIDGET_H;
+        let bottom = bottom(view, facts.keys);
         let area = Rectangle::new((view.loc.x, top).into(), (view.size.w, bottom - top).into());
         let rows = (count + columns - 1) / columns;
         let min = (area.size.h - rows * CELL.1).min(0) as f64;
@@ -181,15 +202,166 @@ impl Subline {
                 }
             })
             .collect();
-        Some((cells, area, min))
+        (cells, area, min)
+    }
+
+    fn key(&self, cx: &Cx, facts: &HomeFacts, icons: &crate::icons::Icons, scale: f64) -> BakeKey {
+        let view = cx.viewport;
+        BakeKey {
+            view,
+            insets: cx.insets,
+            scale: scale.to_bits(),
+            clock: crate::time::clock(),
+            date: crate::time::date(),
+            query: facts.query.clone(),
+            field: facts.field,
+            offset: self.scroll.value(cx.frame).round() as i32,
+            bottom: bottom(view, facts.keys),
+            apps: self.apps.as_ref().map_or(0, Vec::len),
+            icons: icons.generation,
+        }
+    }
+
+    /// Home is drawn once into a texture, again only when what it shows changes; each slot is
+    /// that texture moved and faded, however many there are and however they move. `slots`:
+    /// where it is drawn and how much of it shows over what an empty cell shows instead.
+    pub fn render<R>(&mut self, cx: &Cx, draw: &mut Draw<R>, baked: &mut Textures<BakeKey>, facts: &HomeFacts, slots: Vec<(HomeSlot, f64)>) -> Vec<ShellElement<R>>
+    where
+        R: Bake,
+        R::TextureId: Clone + Send + 'static,
+    {
+        if slots.is_empty() {
+            return Vec::new();
+        }
+        let view = cx.viewport;
+        let scale = draw.scale;
+        let key = self.key(cx, facts, draw.icons, scale);
+        let start = Instant::now();
+        let context = draw.renderer.context_id();
+        let size = view.size.to_f64().to_physical(scale).to_i32_round();
+        let fresh = R::kept(baked).as_ref().is_some_and(|b| b.shows(&key, &context));
+        if !fresh {
+            draw.paint.hold_begin();
+            let content = self.content(cx, draw, facts, Point::from((-view.loc.x, -view.loc.y)));
+            draw.paint.hold_end();
+            if bake_into(&mut *draw.renderer, R::kept(baked), key, size, scale, &content) {
+                self.bakes += 1;
+            }
+        }
+        let Some(baked) = R::kept(baked).as_mut() else { return Vec::new() };
+        let elements: Vec<_> = slots
+            .iter()
+            .enumerate()
+            .map(|(i, (slot, share))| {
+                let lift = ((1.0 - slot.alpha) * RISE + (1.0 - share) * view.size.h as f64).round() as i32;
+                baked.element(i, view.loc + Point::from((slot.dx, slot.dy + lift)), view.size, scale, slot.alpha)
+            })
+            .collect();
+        tracing::debug!(slots = slots.len(), baked = !fresh, us = start.elapsed().as_micros() as u64, "home frame");
+        elements
+    }
+
+    /// Everything home shows, moved by `at`, fully opaque.
+    fn content<R>(&mut self, cx: &Cx, draw: &mut Draw<R>, facts: &HomeFacts, at: Point<i32, Logical>) -> Vec<ShellElement<R>>
+    where
+        R: Renderer + ImportAll + ImportMem,
+        R::TextureId: Clone + Send + 'static,
+    {
+        let alpha = 1.0;
+        let view = cx.viewport;
+        let offset = self.scroll.value(cx.frame);
+        let (cells, mut area, _) = self.cells(view, cx.insets, facts, offset);
+        let Draw { renderer, paint, icons, scale } = draw;
+        let (renderer, paint, icons, scale) = (&mut **renderer, &mut **paint, &mut **icons, *scale);
+        area.loc += at;
+        let mut elements = Vec::new();
+
+        let mut texts: Vec<(String, f32, [u8; 4], Point<i32, Logical>)> = Vec::new();
+        let center_x = view.loc.x + view.size.w / 2 + at.x;
+        let widget_top = view.loc.y + cx.insets.top + PAD + at.y;
+        texts.push((crate::time::clock(), FONT_CLOCK, WHITE, (center_x, widget_top).into()));
+        texts.push((crate::time::date(), FONT_DATE, DIM, (center_x, widget_top + 70).into()));
+        let query = facts.query.clone();
+        let mut search = Vec::new();
+        {
+            let mut field = search_box(view, cx.insets);
+            field.loc += at;
+            let selected = facts.field == Some(true);
+            let (text, color) = match (facts.field, query.is_empty()) {
+                (Some(_), false) if selected => (query.clone(), WHITE),
+                (Some(_), false) => (format!("{query}|"), WHITE),
+                (Some(_), true) => ("|".to_owned(), WHITE),
+                (None, _) => ("앱 검색".to_owned(), DIM),
+            };
+            let top = field.loc.y + (field.size.h - FONT_BODY as i32 * 5 / 4) / 2;
+            if selected {
+                let w = paint.width(&text, FONT_BODY) + 8;
+                let mark = Rectangle::new((center_x - w / 2, top - 2).into(), (w, FONT_BODY as i32 * 5 / 4 + 4).into());
+                search.extend(paint.rounded(mark.size, 4, SELECTION, scale).shell(renderer, mark.loc, scale, alpha));
+            }
+            texts.push((text, FONT_BODY, color, Point::from((center_x, top))));
+            search.extend(paint.rounded(field.size, field.size.h / 2, FIELD_BG, scale).shell(renderer, field.loc, scale, alpha));
+        }
+        if cells.is_empty() && !query.is_empty() {
+            texts.push(("찾는 앱이 없습니다".to_owned(), FONT_LABEL + 2.0, DIM, (center_x, area.loc.y + 24).into()));
+        }
+
+        let px = (ICON as f64 * scale).round() as u32;
+        let mut tiles = Vec::new();
+        for cell in &cells {
+            let mut icon = cell.icon;
+            icon.loc += at;
+            if icon.loc.y + ICON < area.loc.y || icon.loc.y > area.loc.y + area.size.h {
+                continue;
+            }
+            let Some(app) = self.apps.as_ref().and_then(|a| a.get(cell.app)) else { continue };
+            let name = &app.name;
+            let lookup = match app.icon.as_deref() {
+                Some(n) => icons.named(n, px),
+                None => crate::icons::Lookup::Missing,
+            };
+            if let crate::icons::Lookup::Ready(i) = lookup {
+                elements.extend(i.shell(renderer, icon, scale, alpha));
+            } else if let crate::icons::Lookup::Missing = lookup {
+                // Set with home's other text, by its top centre.
+                texts.push((crate::draw::initial_of(name), TILE_FONT, WHITE, icon.loc + Point::from((ICON / 2, (ICON - TILE_FONT as i32 * 5 / 4) / 2))));
+                tiles.push((icon, crate::draw::app_tile_color(Some(name))));
+            }
+            let label = self.fitted.entry(cell.app).or_insert_with(|| paint.fit(name, FONT_LABEL, CELL.0 - 8)).clone();
+            texts.push((label, FONT_LABEL, WHITE, cell.label + at));
+        }
+
+        let tile_elements: Vec<_> = tiles
+            .into_iter()
+            .filter_map(|(rect, color)| paint.rounded(rect.size, ICON / 4, color, scale).element(renderer, rect.loc, scale, alpha))
+            .map(ShellElement::Memory)
+            .collect();
+        for (text, font, color, top_center) in texts {
+            let label = paint.label(&text, font, color, scale);
+            let loc = top_center - Point::from((label.size.w / 2, 0));
+            elements.extend(label.shell(renderer, loc, scale, alpha));
+        }
+        elements.extend(tile_elements);
+        elements.extend(search);
+        elements
+    }
+}
+
+impl Subline {
+    /// What home shows that is not its own, now.
+    pub fn home_facts(&self) -> HomeFacts {
+        HomeFacts { query: self.home_query(), field: self.field.as_ref().map(|f| f.selected), keys: self.osk_rect().map(|(_, r)| r.loc.y) }
+    }
+
+    /// Home's cells on the display at hand.
+    fn home_cells(&mut self, offset: f64) -> Option<(Vec<Cell>, Rectangle<i32, Logical>, f64)> {
+        let view = self.viewport()?;
+        let (insets, facts) = (self.insets(), self.home_facts());
+        Some(self.home.cells(view, insets, &facts, offset))
     }
 
     pub fn home_at_top(&self) -> bool {
         self.home.at_top()
-    }
-
-    fn home_bottom(&self, view: Rectangle<i32, Logical>) -> i32 {
-        self.osk_rect().map_or(view.loc.y + view.size.h - BOTTOM, |(_, r)| r.loc.y.min(view.loc.y + view.size.h - BOTTOM))
     }
 
     fn home_query(&self) -> String {
@@ -199,14 +371,8 @@ impl Subline {
         }
     }
 
-    fn search_box(&self) -> Option<Rectangle<i32, Logical>> {
-        let view = self.viewport()?;
-        let w = SEARCH.0.min(view.size.w - 2 * PAD);
-        Some(Rectangle::new((view.loc.x + (view.size.w - w) / 2, view.loc.y + self.insets().top + PAD + SEARCH_TOP).into(), (w, SEARCH.1).into()))
-    }
-
     pub fn home_search_tap(&mut self, pos: Point<f64, Logical>) -> bool {
-        if self.search_box().is_some_and(|r| r.to_f64().contains(pos)) {
+        if self.viewport().is_some_and(|v| search_box(v, self.insets()).to_f64().contains(pos)) {
             self.home_search_start();
             self.osk_wake();
             return true;
@@ -355,149 +521,26 @@ impl Subline {
         self.launch(&command, card);
     }
 
-    /// Home's slots on the display at hand.
-    pub fn home_slots(&self, now: Instant) -> Vec<HomeSlot> {
-        let Some(view) = self.viewport() else { return Vec::new() };
-        slots_in(self.layout(), view, self.overview_zoom(), &self.desk().camera, &self.desk().motion, now)
-    }
 
 
-    fn home_key(&self, scale: f64) -> Option<BakeKey> {
-        let view = self.viewport()?;
-        Some(BakeKey {
-            view,
-            insets: self.insets(),
-            scale: scale.to_bits(),
-            clock: crate::time::clock(),
-            date: crate::time::date(),
-            query: self.home_query(),
-            field: self.field.as_ref().map(|f| f.selected),
-            offset: self.home_offset(self.frame).round() as i32,
-            bottom: self.home_bottom(view),
-            apps: self.home.apps.as_ref().map_or(0, Vec::len),
-            icons: self.icons.generation,
-        })
-    }
-
-    /// Home is drawn once into a texture, again only when what it shows changes; each slot is
-    /// that texture moved and faded, however many there are and however they move. Over what an
-    /// empty cell shows instead, home comes up from below as far as it is pulled.
-    pub fn home_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    /// Home on display `here`.
+    pub fn home_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
         R: Bake,
         R::TextureId: Clone + Send + 'static,
     {
-        let now = self.frame;
-        let slots: Vec<(HomeSlot, f64)> = self.home_slots(now).into_iter().map(|s| (s, self.home_share(&s, now))).filter(|(_, h)| *h > 0.001).collect();
-        if slots.is_empty() {
-            return Vec::new();
-        }
-        let (Some(view), Some(key)) = (self.viewport(), self.home_key(scale)) else { return Vec::new() };
-        let start = Instant::now();
-        let context = renderer.context_id();
-        let size = view.size.to_f64().to_physical(scale).to_i32_round();
-        let fresh = R::kept(&mut self.desk_mut().home_baked).as_ref().is_some_and(|b| b.shows(&key, &context));
-        if !fresh {
-            self.paint.hold_begin();
-            let content = self.home_content(renderer, scale, Point::from((-view.loc.x, -view.loc.y)));
-            self.paint.hold_end();
-            if bake_into(renderer, R::kept(&mut self.desk_mut().home_baked), key, size, scale, &content) {
-                self.home.bakes += 1;
-            }
-        }
-        let Some(baked) = R::kept(&mut self.desk_mut().home_baked).as_mut() else { return Vec::new() };
-        let elements: Vec<_> = slots
-            .iter()
-            .enumerate()
-            .map(|(i, (slot, share))| {
-                let lift = ((1.0 - slot.alpha) * RISE + (1.0 - share) * view.size.h as f64).round() as i32;
-                baked.element(i, view.loc + Point::from((slot.dx, slot.dy + lift)), view.size, scale, slot.alpha)
-            })
-            .collect();
-        tracing::debug!(slots = slots.len(), baked = !fresh, us = start.elapsed().as_micros() as u64, "home frame");
-        elements
-    }
-
-    /// Everything home shows, moved by `at`, fully opaque.
-    fn home_content<R>(&mut self, renderer: &mut R, scale: f64, at: Point<i32, Logical>) -> Vec<ShellElement<R>>
-    where
-        R: Renderer + ImportAll + ImportMem,
-        R::TextureId: Clone + Send + 'static,
-    {
-        let alpha = 1.0;
-        let Some(view) = self.viewport() else { return Vec::new() };
-        let offset = self.home_offset(self.frame);
-        let Some((cells, mut area, _)) = self.home_cells(offset) else { return Vec::new() };
-        area.loc += at;
-        let mut elements = Vec::new();
-
-        let mut texts: Vec<(String, f32, [u8; 4], Point<i32, Logical>)> = Vec::new();
-        let center_x = view.loc.x + view.size.w / 2 + at.x;
-        let widget_top = view.loc.y + self.insets().top + PAD + at.y;
-        texts.push((crate::time::clock(), FONT_CLOCK, WHITE, (center_x, widget_top).into()));
-        texts.push((crate::time::date(), FONT_DATE, DIM, (center_x, widget_top + 70).into()));
-        let query = self.home_query();
-        let mut search = Vec::new();
-        if let Some(mut field) = self.search_box() {
-            field.loc += at;
-            let selected = self.field.as_ref().is_some_and(|f| f.selected);
-            let (text, color) = match (&self.field, query.is_empty()) {
-                (Some(_), false) if selected => (query.clone(), WHITE),
-                (Some(_), false) => (format!("{query}|"), WHITE),
-                (Some(_), true) => ("|".to_owned(), WHITE),
-                (None, _) => ("앱 검색".to_owned(), DIM),
-            };
-            let top = field.loc.y + (field.size.h - FONT_BODY as i32 * 5 / 4) / 2;
-            if selected {
-                let w = self.paint.width(&text, FONT_BODY) + 8;
-                let mark = Rectangle::new((center_x - w / 2, top - 2).into(), (w, FONT_BODY as i32 * 5 / 4 + 4).into());
-                search.extend(self.paint.rounded(mark.size, 4, SELECTION, scale).shell(renderer, mark.loc, scale, alpha));
-            }
-            texts.push((text, FONT_BODY, color, Point::from((center_x, top))));
-            search.extend(self.paint.rounded(field.size, field.size.h / 2, FIELD_BG, scale).shell(renderer, field.loc, scale, alpha));
-        }
-        if cells.is_empty() && !query.is_empty() {
-            texts.push(("찾는 앱이 없습니다".to_owned(), FONT_LABEL + 2.0, DIM, (center_x, area.loc.y + 24).into()));
-        }
-
-        let px = (ICON as f64 * scale).round() as u32;
-        let mut tiles = Vec::new();
-        for cell in &cells {
-            let mut icon = cell.icon;
-            icon.loc += at;
-            if icon.loc.y + ICON < area.loc.y || icon.loc.y > area.loc.y + area.size.h {
-                continue;
-            }
-            let Some(app) = self.home.apps.as_ref().and_then(|a| a.get(cell.app)) else { continue };
-            let name = &app.name;
-            let lookup = match app.icon.as_deref() {
-                Some(n) => self.icons.named(n, px),
-                None => crate::icons::Lookup::Missing,
-            };
-            if let crate::icons::Lookup::Ready(i) = lookup {
-                elements.extend(i.shell(renderer, icon, scale, alpha));
-            } else if let crate::icons::Lookup::Missing = lookup {
-                // Set with home's other text, by its top centre.
-                texts.push((crate::draw::initial_of(name), TILE_FONT, WHITE, icon.loc + Point::from((ICON / 2, (ICON - TILE_FONT as i32 * 5 / 4) / 2))));
-                tiles.push((icon, crate::draw::app_tile_color(Some(name))));
-            }
-            let label = self.home.fitted.entry(cell.app).or_insert_with(|| self.paint.fit(name, FONT_LABEL, CELL.0 - 8)).clone();
-            texts.push((label, FONT_LABEL, WHITE, cell.label + at));
-        }
-
-        let tile_elements: Vec<_> = tiles
-            .into_iter()
-            .filter_map(|(rect, color)| self.paint.rounded(rect.size, ICON / 4, color, scale).element(renderer, rect.loc, scale, alpha))
-            .map(ShellElement::Memory)
-            .collect();
-        for (text, font, color, top_center) in texts {
-            let label = self.paint.label(&text, font, color, scale);
-            let loc = top_center - Point::from((label.size.w / 2, 0));
-            elements.extend(label.shell(renderer, loc, scale, alpha));
-        }
-        elements.extend(tile_elements);
-        elements.extend(search);
-        elements
+        let (facts, content) = (self.home_facts(), self.empty_content());
+        let overview = self.overview_zoom();
+        self.parts(here, |p| {
+            let now = p.cx.frame;
+            let crate::displays::Desk { camera, motion, empty, home_baked, .. } = &mut *p.desk;
+            let slots: Vec<(HomeSlot, f64)> = slots_in(p.cx.layout, p.cx.viewport, overview, camera, motion, now)
+                .into_iter()
+                .map(|s| (s, empty.share(&s, content, now)))
+                .filter(|(_, h)| *h > 0.001)
+                .collect();
+            p.home.render(&p.cx, &mut crate::surfaces::draw!(p, renderer, scale), home_baked, &facts, slots)
+        })
     }
 }
 

@@ -111,38 +111,30 @@ impl Subline {
 
     /// The frame's elements, front first. Each part's build time goes to the slow-build log and,
     /// while recording, to `perf`.
-    pub fn render_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    pub fn render_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
         R::TextureId: Clone + Send + 'static,
     {
         let started = Instant::now();
-        let bakes = self.bake_counts();
+        let bakes = self.bake_counts(here.display);
         let mut laps = Laps::new(started);
-        let mut elements = self.scene_elements(renderer, scale, &mut laps);
+        let mut elements = self.surfaces_elements(here, renderer, scale, &mut laps);
         let build = started.elapsed();
         if build > self.refresh_interval() {
             let parts: Vec<String> = laps.spent.iter().filter(|(_, d)| d.as_micros() > 500).map(|(n, d)| format!("{n}={}us", d.as_micros())).collect();
             tracing::debug!(parts = parts.join(" "), "slow build");
         }
-        let panel = self.on_main() && !self.displays.mirroring;
+        let panel = here.main && !self.displays.mirroring;
         if self.perf.on && panel {
-            let now = self.bake_counts();
+            let now = self.bake_counts(here.display);
             self.perf.built(build, laps.spent, std::array::from_fn(|i| now[i] != bakes[i]));
         }
         if self.perf.overlay && panel {
-            let overlay = self.perf_overlay(renderer, &elements, scale);
+            let overlay = self.perf_overlay(here.viewport, renderer, &elements, scale);
             elements.splice(0..0, overlay);
         }
         elements
-    }
-
-    fn scene_elements<R>(&mut self, renderer: &mut R, scale: f64, laps: &mut Laps) -> Vec<ShellElement<R>>
-    where
-        R: crate::bake::Bake,
-        R::TextureId: Clone + Send + 'static,
-    {
-        self.surfaces_elements(renderer, scale, laps)
     }
 
     /// The windows laid out on display `here` through its camera, each with its focus line and

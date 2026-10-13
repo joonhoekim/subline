@@ -351,8 +351,10 @@ impl Subline {
         }
     }
 
-    pub fn bake_counts(&self) -> [u64; 3] {
-        [self.home.bakes, self.desk().empty.bakes, self.desk().wallpaper.bakes]
+    /// How many times home, display `i`'s covers and its background have been drawn anew.
+    pub fn bake_counts(&self, i: usize) -> [u64; 3] {
+        let desk = &self.displays.list[i].desk;
+        [self.home.bakes, desk.empty.bakes, desk.wallpaper.bakes]
     }
 
     pub fn perf_request(&mut self, command: PerfCommand) -> Result<PerfStatus, String> {
@@ -374,12 +376,11 @@ impl Subline {
     }
 
     /// The graph over `scene` (front first), updated only if `scene` differs from the last frame's.
-    pub fn perf_overlay<R>(&mut self, renderer: &mut R, scene: &[ShellElement<R>], scale: f64) -> Vec<ShellElement<R>>
+    pub fn perf_overlay<R>(&mut self, view: Rectangle<i32, Logical>, renderer: &mut R, scene: &[ShellElement<R>], scale: f64) -> Vec<ShellElement<R>>
     where
         R: Bake,
         R::TextureId: Clone + Send + 'static,
     {
-        let Some(view) = self.viewport() else { return Vec::new() };
         let refresh = self.refresh_interval();
         let s = Scale::from(scale);
         let now = Instant::now();

@@ -3,10 +3,7 @@ use std::time::Instant;
 use subline_gesture::{Axis, Edge, EdgeOutcome, Output, TouchEvent, projected, rubber_band};
 use subline_ipc::{Action, View};
 
-use crate::{
-    motion::{Motion, SETTLED_PX},
-    state::Subline,
-};
+use crate::{motion::Motion, state::Subline};
 
 /// A three- or four-finger gesture, as `[gestures]` names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -491,16 +488,6 @@ impl Subline {
         }
         // The ticks moved what is laid out; drawing lays it out anew.
         self.layouts_changed();
-    }
-
-    /// The display at hand's own motion; whether its ribbon was moving.
-    pub fn desk_tick(&mut self, now: Instant) -> bool {
-        self.desk_mut().camera.tick(now);
-        self.surfaces_display_tick(now);
-        let moving = self.desk().motion.0.is_moving() || self.desk().motion.1.is_moving();
-        self.desk_mut().motion.0.tick(now, SETTLED_PX);
-        self.desk_mut().motion.1.tick(now, SETTLED_PX);
-        moving
     }
 
     pub fn haptic(&mut self, pattern: &str) {

@@ -15,7 +15,7 @@ use smithay::{
             utils::RescaleRenderElement,
         },
     },
-    desktop::{Window, WindowSurfaceType},
+    desktop::{Space, Window, WindowSurfaceType},
     utils::{Logical, Point, Rectangle, Size},
 };
 use smithay::backend::renderer::element::AsRenderElements;
@@ -27,9 +27,11 @@ use crate::{
     bsp::{Dir, Seam},
     motion::{Motion, SETTLED_PX, Slide},
     render::ShellElement,
+    displays::Desk,
     overview::Scene,
     ribbon::Landing,
     state::Subline,
+    surfaces::{Draw, Here},
     touch::LongPress,
 };
 
@@ -434,107 +436,132 @@ impl Subline {
     pub fn tiles_take_pending(&mut self) -> Option<Landing<Window>> {
         self.desk_mut().tiles.pending.take().filter(|(at, _)| at.elapsed() < OPEN_WAIT).map(|(_, l)| l)
     }
+}
 
-    pub fn tiles_tick(&mut self, now: Instant) {
-        let tiles = &mut self.desk_mut().tiles;
-        tiles.shifts.retain_mut(|(_, x, y)| {
+impl Tiles {
+    /// The shifts spring on and a lifted tile grows; a line let go springs to its sixth. What
+    /// the line's split is to become, if anything: cell, split, ratio, and whether it is there.
+    pub fn tick(&mut self, now: Instant) -> Option<(usize, usize, f64, bool)> {
+        self.shifts.retain_mut(|(_, x, y)| {
             let moving = x.tick(now, SETTLED_PX);
             y.tick(now, SETTLED_PX) || moving
         });
-        if let Some(TileTouch { kind: Held::Lift(lift), .. }) = &mut tiles.touch {
+        if let Some(TileTouch { kind: Held::Lift(lift), .. }) = &mut self.touch {
             lift.scale.settled(now, crate::motion::SETTLED);
         }
-        if let Some((cell, split, slide)) = &mut tiles.snap {
-            let (cell, split, target) = (*cell, *split, slide.target);
-            let done = slide.settled(now, SNAP_SETTLED);
-            let ratio = if done { target } else { slide.value(now) };
-            if done {
-                tiles.snap = None;
-            }
-            if self.layout_mut().set_seam_ratio(cell, split, ratio) || done {
-                self.relayout();
-            }
+        let (cell, split, slide) = self.snap.as_mut()?;
+        let (cell, split, target) = (*cell, *split, slide.target);
+        let done = slide.settled(now, SNAP_SETTLED);
+        let ratio = if done { target } else { slide.value(now) };
+        if done {
+            self.snap = None;
         }
+        Some((cell, split, ratio, done))
     }
 
-    pub fn tiles_animating(&self) -> bool {
-        let t = &self.desk().tiles;
-        !t.shifts.is_empty() || t.snap.is_some() || matches!(&t.touch, Some(TileTouch { kind: Held::Lift(l), .. }) if l.scale.motion.is_moving())
+    pub fn animating(&self) -> bool {
+        !self.shifts.is_empty() || self.snap.is_some() || matches!(&self.touch, Some(TileTouch { kind: Held::Lift(l), .. }) if l.scale.motion.is_moving())
     }
 
     /// The touched line, the lifted tile with its shadow, and where it (or a dock icon) would land.
-    pub fn tiles_elements<R>(&mut self, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    pub fn render<R>(&mut self, scene: &Scene, draw: &mut Draw<R>) -> Vec<ShellElement<R>>
     where
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
-        let now = self.frame;
+        let now = scene.frame;
+        let Draw { renderer, paint, scale, .. } = draw;
+        let (renderer, paint, scale) = (&mut **renderer, &mut **paint, *scale);
         let mut elements = Vec::new();
-        let [r, g, b] = self.settings.focus_border_color();
-        let lifted = match &self.desk().tiles.touch {
+        let [r, g, b] = scene.settings.focus_border_color();
+        let lifted = match &self.touch {
             Some(TileTouch { last, kind: Held::Lift(lift), .. }) => Some((lift.window.clone(), *last, lift.grab, lift.size, lift.scale.value(now), lift.target.clone())),
             _ => None,
         };
-        let hole = lifted.as_ref().and_then(|(window, ..)| self.tile_rect(window));
+        let hole = lifted.as_ref().and_then(|(window, ..)| scene.tile_rect(window));
         if let Some((window, last, grab, size, s, _)) = &lifted {
             let rect = Rectangle::new(*last + grab.upscale(*s), size.upscale(*s));
-            elements.extend(self.lifted_elements(renderer, window, rect, scale));
+            elements.extend(lifted_elements(scene.space, renderer, window, rect, scale));
             let spread = SHADOW_SPREAD * ((s - 1.0) / (LIFT - 1.0)).clamp(0.0, 1.0);
             let shadow = Rectangle::new(rect.loc + Point::from((-spread / 2.0, spread / 2.0)), (rect.size.w + spread, rect.size.h + spread).into()).to_i32_round::<i32>();
             let baked = size.to_i32_round::<i32>();
-            elements.extend(self.paint.rounded(baked, RADIUS_SMALL, SHADOW, scale).shell_sized(renderer, shadow.loc, shadow.size, scale, 1.0));
+            elements.extend(paint.rounded(baked, RADIUS_SMALL, SHADOW, scale).shell_sized(renderer, shadow.loc, shadow.size, scale, 1.0));
         }
-        let target = lifted.and_then(|l| l.5).or_else(|| self.desk().tiles.dock_target.clone());
+        let target = lifted.and_then(|l| l.5).or_else(|| self.dock_target.clone());
         if let Some(target) = target {
             let rect = target.preview.to_i32_round::<i32>();
             let a = PREVIEW_ALPHA;
             let color = [(r as f64 * a) as u8, (g as f64 * a) as u8, (b as f64 * a) as u8, (255.0 * a) as u8];
             let radius = RADIUS_SMALL.min(rect.size.w / 2).min(rect.size.h / 2);
-            elements.extend(self.paint.rounded(rect.size, radius, color, scale).shell(renderer, rect.loc, scale, 1.0));
+            elements.extend(paint.rounded(rect.size, radius, color, scale).shell(renderer, rect.loc, scale, 1.0));
         }
-        if let Some(line) = self.seam_line() {
-            let buffer = self.desk_mut().tiles.line.get_or_insert_with(|| SolidColorBuffer::new((1, 1), [0.0; 4]));
+        if let Some(line) = self.seam_line(scene) {
+            let buffer = self.line.get_or_insert_with(|| SolidColorBuffer::new((1, 1), [0.0; 4]));
             buffer.update(line.size, [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0]);
             elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(buffer, line.loc.to_physical_precise_round(scale), scale, 1.0, Kind::Unspecified)));
         }
         if let Some(hole) = hole.map(|r| r.to_i32_round::<i32>()) {
             let radius = RADIUS_SMALL.min(hole.size.w / 2).min(hole.size.h / 2);
-            elements.extend(self.paint.rounded(hole.size, radius, HOLE, scale).shell(renderer, hole.loc, scale, 1.0));
+            elements.extend(paint.rounded(hole.size, radius, HOLE, scale).shell(renderer, hole.loc, scale, 1.0));
         }
         elements
     }
 
     /// The line being dragged, or springing into place, on screen.
-    fn seam_line(&self) -> Option<Rectangle<i32, Logical>> {
-        let (cell, split) = match (&self.desk().tiles.touch, &self.desk().tiles.snap) {
+    fn seam_line(&self, scene: &Scene) -> Option<Rectangle<i32, Logical>> {
+        let (cell, split) = match (&self.touch, &self.snap) {
             (Some(TileTouch { kind: Held::Seam(drag), .. }), _) => (drag.cell, drag.seam.split),
             (_, Some((cell, split, _))) => (*cell, *split),
             _ => return None,
         };
-        let seam = self.layout().seams(cell).into_iter().find(|s| s.split == split)?;
-        let origin = self.desk().grid_cells.get(cell)?.loc;
+        let seam = scene.layout.seams(cell).into_iter().find(|s| s.split == split)?;
+        let origin = scene.grid_cells.get(cell)?.loc;
         let a = seam.area;
         Some(match seam.side_by_side {
             true => Rectangle::new((origin.x + seam.at - LINE / 2, origin.y + a.y).into(), (LINE, a.h).into()),
             false => Rectangle::new((origin.x + a.x, origin.y + seam.at - LINE / 2).into(), (a.w, LINE).into()),
         })
     }
+}
 
-    fn lifted_elements<R>(&mut self, renderer: &mut R, window: &Window, rect: Rectangle<f64, Logical>, scale: f64) -> Vec<ShellElement<R>>
+fn lifted_elements<R>(space: &Space<Window>, renderer: &mut R, window: &Window, rect: Rectangle<f64, Logical>, scale: f64) -> Vec<ShellElement<R>>
+where
+    R: Renderer + ImportAll + ImportMem,
+    R::TextureId: Clone + Send + 'static,
+{
+    let Some(geometry) = space.element_geometry(window) else { return Vec::new() };
+    let zoom = rect.size.w / geometry.size.w.max(1) as f64;
+    let scale = smithay::utils::Scale::from(scale);
+    let target = rect.loc - window.geometry().loc.to_f64().upscale(zoom);
+    let origin = target.to_physical_precise_round(scale);
+    window
+        .render_elements::<WaylandSurfaceRenderElement<R>>(renderer, origin, scale, LIFTED_ALPHA)
+        .into_iter()
+        .map(|e| ShellElement::Window(RescaleRenderElement::from_element(e, origin, zoom)))
+        .collect()
+}
+
+/// The tiles of a display, for the frame.
+impl Subline {
+    /// Display `here`'s tiles move on; a line springing into place moves its split, and the
+    /// grid is laid out anew.
+    pub fn tiles_tick(&mut self, here: &Here, now: Instant) {
+        let Some((cell, split, ratio, done)) = self.displays.list[here.display].desk.tiles.tick(now) else { return };
+        if self.grids.get_mut(here.grid).set_seam_ratio(cell, split, ratio) || done {
+            self.relayout();
+        }
+    }
+
+    pub fn tiles_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
-        let Some(geometry) = self.space.element_geometry(window) else { return Vec::new() };
-        let zoom = rect.size.w / geometry.size.w.max(1) as f64;
-        let scale = smithay::utils::Scale::from(scale);
-        let target = rect.loc - window.geometry().loc.to_f64().upscale(zoom);
-        let origin = target.to_physical_precise_round(scale);
-        window
-            .render_elements::<WaylandSurfaceRenderElement<R>>(renderer, origin, scale, LIFTED_ALPHA)
-            .into_iter()
-            .map(|e| ShellElement::Window(RescaleRenderElement::from_element(e, origin, zoom)))
-            .collect()
+        self.parts(here, |p| {
+            let Desk { tiles, shell, camera, motion, cells, grid_cells, overview, .. } = &mut *p.desk;
+            let scene = Scene::new(&p.cx, p.cx.stamp, p.cx.layout, p.cx.settings, p.drag, shell, camera, motion, cells, grid_cells, overview, p.space, p.dialogs);
+            tiles.render(&scene, &mut crate::surfaces::draw!(p, renderer, scale))
+        })
     }
 }
 

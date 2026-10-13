@@ -433,11 +433,6 @@ impl Subline {
         tracing::debug!(?target, shell = ?self.desk().shell, "strip click");
     }
 
-    /// Home's grid is up on this display, not an empty cell's content standing in for it.
-    pub fn home_up(&self) -> bool {
-        self.desk().shell.view == View::Home && !self.empty_shown()
-    }
-
     /// Within half a gap.
     pub fn strip_window_at(&mut self, x: f64) -> Option<Window> {
         Strip::window_at(self.strip_layout_now()?, x)
@@ -459,7 +454,9 @@ impl Subline {
         let facts = self.strip_facts();
         let panel = &self.displays.list[here.display].desk.shell.panel;
         let out = if panel.shown(PanelKind::Notifications) { panel.reveal(here.frame).min(1.0) } else { 0.0 };
-        let home_up = self.home_up();
+        let desk = &self.displays.list[here.display].desk;
+        let layout = self.grids.get(here.grid);
+        let home_up = desk.shell.view == View::Home && !desk.empty.shown(crate::empty::applies(desk.shell.view, layout, self.empty_content()));
         self.parts(here, |p| p.desk.strip.render(&p.cx, &mut crate::surfaces::draw!(p, renderer, scale), &facts, out, home_up))
     }
 }

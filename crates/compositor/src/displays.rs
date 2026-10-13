@@ -79,8 +79,6 @@ pub struct Desk {
     pub strip: crate::strip::Strip,
     pub empty: crate::empty::Empty,
     pub wallpaper: crate::wallpaper::Wallpaper,
-    /// Something of it was still moving when another display was last taken in hand.
-    animating: bool,
 }
 
 /// What a monitor is known by when it comes back: its EDID.
@@ -247,11 +245,6 @@ impl Subline {
         self.displays.keyboard.as_ref().and_then(|k| self.displays.index(k)).or(self.current_index())
     }
 
-    /// The shell at hand is the keyboard's display's.
-    pub fn on_keyboard(&self) -> bool {
-        self.current_index() == self.keyboard_index()
-    }
-
     /// The display a touchscreen's touches land on: an internal one on the built-in display,
     /// an external (USB) one on the display `[touch] output` names (connector or EDID), else on
     /// the first that is not built in; without either, the main display. None when its display
@@ -380,8 +373,6 @@ impl Subline {
         if current == i || i >= self.displays.list.len() {
             return;
         }
-        let animating = self.desk_animating();
-        self.displays.list[current].desk.animating = animating;
         self.displays.at = Some(self.displays.list[i].output.clone());
     }
 
@@ -405,25 +396,35 @@ impl Subline {
 
     /// Whether any display's shell still moves.
     pub fn desks_animating(&self) -> bool {
-        let current = self.current_index();
-        self.desk_animating() || self.displays.list.iter().enumerate().any(|(i, s)| Some(i) != current && s.desk.animating)
+        (0..self.displays.list.len()).any(|i| self.display_animating(i))
+    }
+
+    /// Display `i`'s own motion: its cells, its camera, its surfaces.
+    pub fn display_animating(&self, i: usize) -> bool {
+        let desk = &self.displays.list[i].desk;
+        desk.motion.0.is_moving() || desk.motion.1.is_moving() || desk.camera.is_moving() || self.surfaces_display_animating(i)
     }
 
     /// Moves every display's shell along to `now`; whether any display's ribbon was moving.
     pub fn desks_tick(&mut self, now: std::time::Instant) -> bool {
         let mut moving = false;
-        self.on_each_display(|s| moving |= s.desk_tick(now));
+        for i in 0..self.displays.list.len() {
+            if let Some(here) = self.here(i) {
+                moving |= self.display_tick(&here, now);
+            }
+        }
         moving
     }
 
-    /// `f` with each display's shell at hand in turn; with no display, the one shell there is.
-    pub fn on_each_display(&mut self, mut f: impl FnMut(&mut Self)) {
-        if self.displays.list.is_empty() {
-            return f(self);
-        }
-        for output in self.displays.outputs() {
-            self.with_display(&output, &mut f);
-        }
+    /// Display `here`'s own motion; whether its ribbon was moving.
+    fn display_tick(&mut self, here: &crate::surfaces::Here, now: std::time::Instant) -> bool {
+        self.displays.list[here.display].desk.camera.tick(now);
+        self.surfaces_display_tick(here, now);
+        let motion = &mut self.displays.list[here.display].desk.motion;
+        let moving = motion.0.is_moving() || motion.1.is_moving();
+        motion.0.tick(now, crate::motion::SETTLED_PX);
+        motion.1.tick(now, crate::motion::SETTLED_PX);
+        moving
     }
 
     /// Display `i`'s panel.
@@ -925,8 +926,8 @@ impl Subline {
         // Drawn where its view lies in the space, moved to the display's own origin.
         let origin = Point::<i32, Logical>::default() - view.loc;
         let offset = origin.to_physical_precise_round(scale);
-        self.with_display(output, |s| s.render_elements(renderer, scale))
-            .unwrap_or_default()
+        let Some(here) = self.displays.index(output).and_then(|i| self.here(i)) else { return Vec::new() };
+        self.render_elements(&here, renderer, scale)
             .into_iter()
             .map(|e| RelocateRenderElement::from_element(RescaleRenderElement::from_element(e, Point::default(), 1.0), offset, Relocate::Relative))
             .collect()
@@ -945,11 +946,11 @@ impl Subline {
         let (k, (dx, dy)) = subline_config::displays::arrange::letterbox((from.w as f64, from.h as f64), (to.w as f64, to.h as f64));
         let origin = view.loc.to_physical_precise_round(scale);
         let offset = Point::<i32, Physical>::from((dx.round() as i32, dy.round() as i32)) - origin;
+        let Some(here) = self.displays.index(source).and_then(|i| self.here(i)) else { return Vec::new() };
         self.displays.mirroring = true;
-        let elements = self.with_display(source, |s| s.render_elements(renderer, scale));
+        let elements = self.render_elements(&here, renderer, scale);
         self.displays.mirroring = false;
         elements
-            .unwrap_or_default()
             .into_iter()
             .map(|e| RelocateRenderElement::from_element(RescaleRenderElement::from_element(e, origin, k), offset, Relocate::Relative))
             .collect()

@@ -337,14 +337,6 @@ impl Subline {
         self.desks_animating() || self.surfaces_animating()
     }
 
-    /// The display at hand's own motion.
-    pub fn desk_animating(&self) -> bool {
-        self.desk().motion.0.is_moving()
-            || self.desk().motion.1.is_moving()
-            || self.desk().camera.is_moving()
-            || self.surfaces_display_animating()
-    }
-
     pub fn keyboard(&self) -> KeyboardHandle<Self> {
         self.seat.get_keyboard().unwrap()
     }
