@@ -62,12 +62,13 @@ tools/device-check.sh --intrusive --skip vt,lock
 | version | 스키마가 맞고 데스크톱 클라이언트가 기대는 전역(session-lock, screencopy, idle-notify, foreign-toplevel, data-control, layer-shell, input-method)이 모두 있다 |
 | state | 정보: 보기, 창 수, 잠김, 쉰 시간, 화면 |
 | outputs | 켜진 디스플레이마다 모드와 주사율이 있다 |
-| inputs | 터치스크린이 모두 어느 디스플레이에 닿고, 그 가운데 내장 디스플레이가 있다 |
+| inputs | 장치가 하나라도 있고(시작할 때 붙어 있던 것도), 터치스크린이 모두 어느 디스플레이에 닿고, 그 가운데 내장 디스플레이가 있다 |
 | screenshots | 켜진 디스플레이마다 IPC 스크린샷이 모드(회전하면 뒤바뀐 모드) 크기이고 한 색이 아니다 |
 | grim | `grim -o`(wlr-screencopy)가 IPC 스크린샷과 크기가 같고 채널마다 평균 8 이하로 다르다 |
 | toplevels | wlr-foreign-toplevel이 격자의 창만큼 있고 지금 격자의 앱이 모두 있다 |
 | swayidle | `swayidle -w timeout 3600 true`가 2초 동안 살아 있다(ext-idle-notify) |
 | clipboard | wl-copy로 넣은 것을 wl-paste가 그대로 읽는다(data-control) |
+| session | `subline-session.target`과 `graphical-session.target`이 활성이고 실패한 자동 시작 유닛(`app-*@autostart.service`)이 없다. 도는 것은 정보로 남긴다 |
 | journal | 세션 로그(`~/.local/state/subline/session.log`)에 ERROR와 패닉이 없다. 세션 시작 뒤의 사용자 저널(warning 이상)과 시스템 저널(err 이상)은 `journal.txt`에 모은다 |
 | idle-perf | 10초 동안 CPU 5% 이하, 그릴 창이 없으면 프레임 30개 이하. 그동안 주인이 만졌으면 정보로만 남긴다 |
 
@@ -211,13 +212,13 @@ DRM 검사로 찾은 것(2026-10-13): 작은 디스플레이(1024x768이나 800x
 | 확인 | 어떻게 |
 | --- | --- |
 | 같은 프로세스, 새 바이너리 | 전후의 `pgrep -u $USER -x subline`이 같고, `readlink /proc/<pid>/exe`에 "(deleted)"가 없다 |
-| 같은 로그인 세션 | `loginctl show-session <id> -p State -p Active -p Type`이 `active`, `yes`, `wayland`이고 세션 id가 같다(`loginctl list-sessions`) |
+| 같은 로그인 세션 | `loginctl show-session <id> -p State -p Active -p Type`이 `active`, `yes`이고 Type과 세션 id가 전과 같다(greetd 세션은 `tty`) |
 | 시트를 다시 잡았다 | `~/.local/state/subline/session.log`에 `restart: exec`, `restarted`가 있고 `the seat is not free yet`나 `no frame shown`이 없다. `journalctl -b -u systemd-logind`에 그 시각의 오류가 없다 |
 | 화면이 그린다 | `subline msg perf on`, 2초 뒤 `perf status`의 프레임 수가 0이 아니다. `subline msg screenshot`이 셸을 보인다 |
 | 입력 | `subline msg inputs`가 터치스크린과 키보드를 전처럼 보인다(revoke된 옛 디스크립터가 아니라 새로 연 것) |
 | 도우미가 하나씩 | `pgrep -P <pid> -a`에 monitor-sensor 하나, xwayland-satellite 하나 |
 | 앱이 돌아왔다 | `subline msg state`의 창이 다시 시작하기 전의 `session.json`과 같은 자리 |
-| 환경 | `systemctl --user show-environment`의 `WAYLAND_DISPLAY`가 같은 이름, polkit 에이전트가 다시 떴다(`pgrep -a polkit`) |
+| 환경 | `systemctl --user show-environment`의 `WAYLAND_DISPLAY`가 같은 이름. 새 이미지가 `subline-session.target`을 멈췄다 다시 시작해 자동 시작(polkit 에이전트)이 새 디스플레이로 다시 떴다(`device-check`의 `quiet/session`) |
 
 사람에게는 VT가 텍스트로 돌았다 오는 깜박임이 거슬리는지만 묻는다.
 
