@@ -131,6 +131,18 @@ keyboard-pointer = 마우스·터치패드
 
 workspaces-overview = 오버뷰
 workspaces-login = 로그인할 때
+workspaces-names = 워크스페이스 이름
+workspaces-names-about-grid = 오버뷰의 워크스페이스 목록에 보인다. 왼쪽 위 칸부터 줄마다 차례로 붙고(Mod+숫자와 같은 차례), 비워 두면 "워크스페이스 N"이다.
+workspaces-names-about = 오버뷰의 워크스페이스 목록에 보인다. 위에서부터 자리마다 붙고, 비워 두면 "워크스페이스 N"이다.
+workspaces-name = 워크스페이스 { $n }
+workspaces-name-cell = 워크스페이스 { $n } · { $row }줄 { $column }칸
+workspaces-grid = 격자
+workspaces-grid-n = 격자 { $n }
+workspaces-grid-about = 이름을 고칠 격자. 지금 없는 격자의 이름도 적어 둘 수 있다
+workspaces-grid-size = 크기
+workspaces-grid-size-about = 이 격자만의 칸 수와 줄 수. 기본은 위의 줄 수와 칸 수다. 줄이면 없어지는 칸의 창은 가장 가까운 칸으로 간다
+workspaces-size = { $columns }칸 × { $rows }줄
+workspaces-size-default = 기본 ({ $size })
 
 ## 사운드
 
@@ -311,3 +323,78 @@ keys-workspace = 워크스페이스 { $n }로
 keys-grid = 격자 { $n }로
 keys-send-to-grid = 창을 격자 { $n }로 보내기
 keys-unknown-action = 모르는 동작 ({ $action })
+
+## 사용자
+
+users-picture-change = 사진 바꾸기…
+users-picture-remove = 지우기
+users-pictures = 사진
+users-picture-dialog = 사진 고르기
+users-picture-failed = 사진을 바꾸지 못했다
+users-picture-remove-failed = 사진을 지우지 못했다
+users-picture-read-failed = 사진을 읽지 못했다
+users-picture-scale-failed = 크기를 바꾸지 못했다
+users-name = 이름
+users-name-failed = 이름을 바꾸지 못했다
+users-account-type = 계정 종류
+users-administrator = 관리자
+users-standard = 일반 사용자
+users-no-service = AccountsService에 닿지 못했다
+users-password-change = 비밀번호 바꾸기
+users-password-about = 다음 로그인부터 새 비밀번호를 쓴다. 키링이 있으면 그 비밀번호는 따로 바뀌지 않을 수 있다.
+users-password-verb = 바꾸기
+users-password-current = 지금 비밀번호
+users-password-new = 새 비밀번호
+users-password-again = 새 비밀번호 한 번 더
+users-password-current-needed = 지금 비밀번호를 적는다
+users-password-new-needed = 새 비밀번호를 적는다
+users-password-again-needed = 한 번 더 적는다
+users-password-mismatch = 두 비밀번호가 다르다
+users-password-changing = 비밀번호를 바꾸는 중…
+users-password-changed = 비밀번호를 바꿨다
+users-password-wrong = 지금 비밀번호가 맞지 않는다
+users-password-rejected = 새 비밀번호를 받지 않았다
+users-password-rejected-why = 새 비밀번호를 받지 않았다: { $why }
+users-password-failed = 비밀번호를 바꾸지 못했다: { $why }
+users-passwd-failed = passwd를 돌리지 못했다
+users-passwd-silent = passwd가 답하지 않는다
+
+## 블루투스
+
+bluetooth-no-adapter = 블루투스 장치가 없다
+bluetooth-on-failed = 블루투스를 켜지 못했다
+bluetooth-off-failed = 블루투스를 끄지 못했다
+bluetooth-mine = 내 기기
+bluetooth-mine-empty = 짝을 맺은 기기가 없다
+bluetooth-others = 다른 기기
+bluetooth-others-about = 이 화면이 열려 있는 동안 주변 기기를 찾는다. 탭하면 짝을 맺고 연결한다.
+bluetooth-searching = 찾는 중…
+bluetooth-connecting = 연결하는 중…
+bluetooth-connected = 연결됨
+bluetooth-not-connected = 연결 안 됨
+bluetooth-forget = 지우기
+bluetooth-forget-heading = { $name } 지우기
+bluetooth-forget-body = 짝이 풀린다. 다시 쓰려면 짝을 다시 맺어야 한다.
+bluetooth-forget-failed = { $name }: 지우지 못했다 ({ $why })
+bluetooth-failed = { $device }: { $what } ({ $why })
+bluetooth-connect-failed = 연결하지 못했다
+bluetooth-disconnect-failed = 끊지 못했다
+bluetooth-pair-failed = 짝을 맺지 못했다
+bluetooth-paired-not-connected = 짝은 맺었지만 연결하지 못했다
+bluetooth-trust-failed = { $device }: 믿는 기기로 두지 못했다
+bluetooth-canceled = 취소했다
+bluetooth-auth-failed = 인증에 실패했다
+bluetooth-timeout = 시간이 지났다
+bluetooth-no-answer = 기기가 응답하지 않는다
+bluetooth-in-progress = 이미 하고 있다
+bluetooth-pairing = 블루투스 연결
+bluetooth-type-code = { $name }에서 이 숫자를 입력하고 Enter를 누른다.
+bluetooth-same-code = { $name }에 이 숫자가 보이나?
+bluetooth-code-differs = 다르다
+bluetooth-code-same = 같다
+bluetooth-wants-to-connect = { $name }이(가) 연결하려 한다.
+bluetooth-deny = 거절
+bluetooth-allow = 허락
+bluetooth-enter-code = { $name }에 보이는 숫자를 입력한다.
+bluetooth-enter-pin = { $name }의 PIN을 입력한다.
+bluetooth-connect = 연결

@@ -14,6 +14,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+use subline_i18n::tr;
+
 #[derive(Debug, PartialEq)]
 pub enum Outcome {
     Changed,
@@ -53,8 +55,7 @@ fn reason(text: &str) -> String {
         .map(|l| l.trim().trim_start_matches("passwd:").trim())
         .filter(|l| !l.is_empty() && prompt(l).is_none())
         .last()
-        .unwrap_or("새 비밀번호를 받지 않았다")
-        .to_owned()
+        .map_or_else(|| tr!("users-password-rejected"), str::to_owned)
 }
 
 /// How a run that ended by itself went; `answered_new` tells a refused current password from a
@@ -117,7 +118,7 @@ fn run(program: &[&str], current: &str, new: &str) -> std::io::Result<Outcome> {
     let mut buf = [0u8; 1024];
     let outcome = loop {
         if start.elapsed() > Duration::from_secs(60) {
-            break Some(Outcome::Failed("passwd가 답하지 않는다".into()));
+            break Some(Outcome::Failed(tr!("users-passwd-silent")));
         }
         match tty.read(&mut buf) {
             Ok(0) => break None,

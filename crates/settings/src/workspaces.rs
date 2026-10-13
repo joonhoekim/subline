@@ -7,6 +7,7 @@ use std::{
 
 use adw::prelude::*;
 use subline_config::Settings;
+use subline_i18n::tr;
 
 use crate::{
     pages::PageCtx,
@@ -31,12 +32,12 @@ fn sizes() -> Vec<(usize, usize)> {
 }
 
 fn size_label((rows, columns): (usize, usize)) -> String {
-    format!("{columns}칸 × {rows}줄")
+    tr!("workspaces-size", columns = columns, rows = rows)
 }
 
 /// The size row's choices: the shared size first, then `sizes()`.
 fn size_labels(settings: &Settings) -> Vec<String> {
-    std::iter::once(format!("기본 ({})", size_label(settings.default_grid_size()))).chain(sizes().into_iter().map(size_label)).collect()
+    std::iter::once(tr!("workspaces-size-default", size = size_label(settings.default_grid_size()))).chain(sizes().into_iter().map(size_label)).collect()
 }
 
 /// Which of the size row's choices grid `g` has.
@@ -47,8 +48,8 @@ fn size_choice(settings: &Settings, g: usize) -> u32 {
 /// A name row's title: in grid mode the cell's place too, counted the way Mod+number counts.
 fn name_title(i: usize, grid: Option<(usize, usize)>) -> String {
     match grid {
-        Some((_, columns)) => format!("워크스페이스 {} · {}줄 {}칸", i + 1, i / columns + 1, i % columns + 1),
-        None => format!("워크스페이스 {}", i + 1),
+        Some((_, columns)) => tr!("workspaces-name-cell", n = i + 1, row = i / columns + 1, column = i % columns + 1),
+        None => tr!("workspaces-name", n = i + 1),
     }
 }
 
@@ -66,13 +67,13 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     page.add(&ctx.group(first));
 
     let group = adw::PreferencesGroup::new();
-    group.set_title("워크스페이스 이름");
-    let labels: Vec<String> = (1..=GRIDS).map(|g| format!("격자 {g}")).collect();
-    let pick = combo_row("격자", &labels, None);
-    pick.set_subtitle("이름을 고칠 격자. 지금 없는 격자의 이름도 적어 둘 수 있다");
+    group.set_title(&tr!("workspaces-names"));
+    let labels: Vec<String> = (1..=GRIDS).map(|g| tr!("workspaces-grid-n", n = g)).collect();
+    let pick = combo_row(&tr!("workspaces-grid"), &labels, None);
+    pick.set_subtitle(&tr!("workspaces-grid-about"));
     group.add(&pick);
-    let size = combo_row("크기", &[] as &[&str], None);
-    size.set_subtitle("이 격자만의 칸 수와 줄 수. 기본은 위의 줄 수와 칸 수다. 줄이면 없어지는 칸의 창은 가장 가까운 칸으로 간다");
+    let size = combo_row(&tr!("workspaces-grid-size"), &[] as &[&str], None);
+    size.set_subtitle(&tr!("workspaces-grid-size-about"));
     let size_list = combo_list(&size);
     group.add(&size);
     let names: Rc<RefCell<Vec<String>>> = Rc::default();
@@ -118,9 +119,9 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
             size.set_selected(size_choice(settings, g));
             size.set_visible(grid.is_some());
             filling.set(false);
-            group.set_description(Some(match grid {
-                Some(_) => "오버뷰의 워크스페이스 목록에 보인다. 왼쪽 위 칸부터 줄마다 차례로 붙고(Mod+숫자와 같은 차례), 비워 두면 \"워크스페이스 N\"이다.",
-                None => "오버뷰의 워크스페이스 목록에 보인다. 위에서부터 자리마다 붙고, 비워 두면 \"워크스페이스 N\"이다.",
+            group.set_description(Some(&match grid {
+                Some(_) => tr!("workspaces-names-about-grid"),
+                None => tr!("workspaces-names-about"),
             }));
             let wanted = wanted(settings, g);
             let shown = match (settings.choice("workspaces.mode"), grid) {
@@ -164,12 +165,19 @@ mod tests {
 
     #[test]
     fn grid_names_tell_the_cell() {
-        assert_eq!(name_title(4, Some((3, 3))), "워크스페이스 5 · 2줄 2칸");
-        assert_eq!(name_title(2, None), "워크스페이스 3");
+        subline_i18n::with_lang(subline_i18n::Lang::Ko, || {
+            assert_eq!(name_title(4, Some((3, 3))), "워크스페이스 5 · 2줄 2칸");
+            assert_eq!(name_title(2, None), "워크스페이스 3");
+        });
+        subline_i18n::with_lang(subline_i18n::Lang::En, || assert_eq!(name_title(4, Some((3, 3))), "Workspace 5 · row 2, column 2"));
     }
 
     #[test]
     fn each_grid_picks_its_size() {
+        subline_i18n::with_lang(subline_i18n::Lang::Ko, sizes_by_grid);
+    }
+
+    fn sizes_by_grid() {
         let text = "[workspaces]\ncolumns = 5\nsize_2 = \"3x5\"\nsize_3 = \"4x4\"\n";
         let settings = Settings::parse(text).0;
         assert_eq!(size_labels(&settings)[0], "기본 (5칸 × 3줄)");

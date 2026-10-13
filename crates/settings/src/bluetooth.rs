@@ -11,6 +11,7 @@ use std::{
 
 use adw::prelude::*;
 use gtk::glib;
+use subline_i18n::tr;
 use zbus::{Connection, fdo::ManagedObjects, zvariant::OwnedObjectPath};
 
 use crate::{
@@ -115,11 +116,11 @@ fn split(devices: &[Device]) -> (Vec<&Device>, Vec<&Device>) {
 /// Words for BlueZ's errors from Pair and Connect.
 fn failure(err: &zbus::Error) -> String {
     match bus::error_name(err).as_str() {
-        "AuthenticationCanceled" => "취소했다".to_owned(),
-        "AuthenticationRejected" | "AuthenticationFailed" => "인증에 실패했다".to_owned(),
-        "AuthenticationTimeout" => "시간이 지났다".to_owned(),
-        "ConnectionAttemptFailed" | "Failed" | "NotAvailable" => "기기가 응답하지 않는다".to_owned(),
-        "InProgress" => "이미 하고 있다".to_owned(),
+        "AuthenticationCanceled" => tr!("bluetooth-canceled"),
+        "AuthenticationRejected" | "AuthenticationFailed" => tr!("bluetooth-auth-failed"),
+        "AuthenticationTimeout" => tr!("bluetooth-timeout"),
+        "ConnectionAttemptFailed" | "Failed" | "NotAvailable" => tr!("bluetooth-no-answer"),
+        "InProgress" => tr!("bluetooth-in-progress"),
         other => other.to_owned(),
     }
 }
@@ -215,12 +216,12 @@ fn build(sys: System) -> Rc<Page> {
     let page = sys.page.clone();
     let top = adw::PreferencesGroup::new();
     let power = adw::SwitchRow::new();
-    power.set_title("블루투스");
+    power.set_title(&tr!("page-bluetooth"));
     top.add(&power);
     page.add(&top);
-    let mine = Rows::new("내 기기", "짝을 맺은 기기가 없다");
-    let others = Rows::new("다른 기기", "찾는 중…");
-    others.group.set_description(Some("이 화면이 열려 있는 동안 주변 기기를 찾는다. 탭하면 짝을 맺고 연결한다."));
+    let mine = Rows::new(&tr!("bluetooth-mine"), &tr!("bluetooth-mine-empty"));
+    let others = Rows::new(&tr!("bluetooth-others"), &tr!("bluetooth-searching"));
+    others.group.set_description(Some(&tr!("bluetooth-others-about")));
     let searching = gtk::Spinner::new();
     others.group.set_header_suffix(Some(&searching));
     page.add(&mine.group);
@@ -296,7 +297,7 @@ impl Page {
         let powered = adapter.as_ref().is_some_and(|a| a.powered);
         self.adapter.replace(adapter.clone());
         self.power.set_sensitive(adapter.is_some());
-        self.power.set_subtitle(if adapter.is_none() { "블루투스 장치가 없다" } else { "" });
+        self.power.set_subtitle(&if adapter.is_none() { tr!("bluetooth-no-adapter") } else { String::new() });
         if self.power.is_active() != powered {
             self.power.set_active(powered);
         }
@@ -325,7 +326,7 @@ impl Page {
             row.add_prefix(&gtk::Image::from_icon_name(&icon));
             let key = key.to_owned();
             if forget {
-                let button = widgets::icon_button("user-trash-symbolic", "지우기");
+                let button = widgets::icon_button("user-trash-symbolic", &tr!("bluetooth-forget"));
                 let (this, key) = (self.clone(), key.clone());
                 button.connect_clicked(move |_| this.forget(&key));
                 row.add_suffix(&button);
@@ -339,11 +340,11 @@ impl Page {
             let Some(d) = devices.get(key) else { return };
             row.set_title(&d.alias);
             let busy = self.busy.borrow().contains(key);
-            row.set_subtitle(match (busy, d.paired, d.connected) {
-                (true, _, _) => "연결하는 중…",
-                (false, true, true) => "연결됨",
-                (false, true, false) => "연결 안 됨",
-                (false, false, _) => "",
+            row.set_subtitle(&match (busy, d.paired, d.connected) {
+                (true, _, _) => tr!("bluetooth-connecting"),
+                (false, true, true) => tr!("bluetooth-connected"),
+                (false, true, false) => tr!("bluetooth-not-connected"),
+                (false, false, _) => String::new(),
             });
         };
         self.mine.show(mine, |k| make(k, true), update);
@@ -384,7 +385,7 @@ impl Page {
         let this = self.clone();
         glib::spawn_future_local(async move {
             if let Err(err) = bus::set(&this.sys.bus, BLUEZ, &adapter.path, ADAPTER, "Powered", on).await {
-                this.sys.ui.report(if on { "블루투스를 켜지 못했다" } else { "블루투스를 끄지 못했다" }, bus::error_name(&err));
+                this.sys.ui.report(&if on { tr!("bluetooth-on-failed") } else { tr!("bluetooth-off-failed") }, bus::error_name(&err));
             }
             this.sys.kick();
         });
@@ -408,27 +409,27 @@ impl Page {
             this.close_prompt(&device.path);
             this.busy.borrow_mut().remove(&device.path);
             if let Err((what, err)) = result {
-                this.sys.ui.toast(&format!("{}: {what} ({})", device.alias, failure(&err)));
+                this.sys.ui.toast(&tr!("bluetooth-failed", device = device.alias.as_str(), what = what, why = failure(&err)));
             }
             this.sys.kick();
         });
     }
 
-    async fn connect(&self, device: &Device) -> Result<(), (&'static str, zbus::Error)> {
-        let p = bus::proxy(&self.sys.bus, BLUEZ, &device.path, DEVICE).await.map_err(|e| ("연결하지 못했다", e))?;
+    async fn connect(&self, device: &Device) -> Result<(), (String, zbus::Error)> {
+        let p = bus::proxy(&self.sys.bus, BLUEZ, &device.path, DEVICE).await.map_err(|e| (tr!("bluetooth-connect-failed"), e))?;
         if device.paired {
             let method = if device.connected { "Disconnect" } else { "Connect" };
-            return p.call_method(method, &()).await.map(|_| ()).map_err(|e| (if device.connected { "끊지 못했다" } else { "연결하지 못했다" }, e));
+            return p.call_method(method, &()).await.map(|_| ()).map_err(|e| (if device.connected { tr!("bluetooth-disconnect-failed") } else { tr!("bluetooth-connect-failed") }, e));
         }
         match p.call_method("Pair", &()).await {
-            Err(err) if bus::error_name(&err) != "AlreadyExists" => return Err(("짝을 맺지 못했다", err)),
+            Err(err) if bus::error_name(&err) != "AlreadyExists" => return Err((tr!("bluetooth-pair-failed"), err)),
             _ => {}
         }
         self.close_prompt(&device.path);
         if let Err(err) = bus::set(&self.sys.bus, BLUEZ, &device.path, DEVICE, "Trusted", true).await {
-            self.sys.ui.report(&format!("{}: 믿는 기기로 두지 못했다", device.alias), bus::error_name(&err));
+            self.sys.ui.report(&tr!("bluetooth-trust-failed", device = device.alias.as_str()), bus::error_name(&err));
         }
-        p.call_method("Connect", &()).await.map(|_| ()).map_err(|e| ("짝은 맺었지만 연결하지 못했다", e))
+        p.call_method("Connect", &()).await.map(|_| ()).map_err(|e| (tr!("bluetooth-paired-not-connected"), e))
     }
 
     fn forget(self: &Rc<Self>, path: &str) {
@@ -436,7 +437,7 @@ impl Page {
         let (this, path) = (self.clone(), path.to_owned());
         glib::spawn_future_local(async move {
             let name = this.name(&path);
-            if !this.sys.ui.confirm(&format!("{name} 지우기"), "짝이 풀린다. 다시 쓰려면 짝을 다시 맺어야 한다.", "지우기").await {
+            if !this.sys.ui.confirm(&tr!("bluetooth-forget-heading", name = name.as_str()), &tr!("bluetooth-forget-body"), &tr!("bluetooth-forget")).await {
                 return;
             }
             let Ok(device) = OwnedObjectPath::try_from(path.as_str()) else { return };
@@ -445,7 +446,7 @@ impl Page {
                 Err(e) => Err(e),
             };
             if let Err(err) = result {
-                this.sys.ui.toast(&format!("{name}: 지우지 못했다 ({})", bus::error_name(&err)));
+                this.sys.ui.toast(&tr!("bluetooth-forget-failed", name = name.as_str(), why = bus::error_name(&err)));
             }
             this.sys.kick();
         });
@@ -498,7 +499,7 @@ impl Page {
         let big = |code: &str| format!("<span size=\"xx-large\" weight=\"bold\" letter_spacing=\"4000\">{code}</span>");
         if let Ask::Display { code, entered, .. } = &ask {
             let typed = entered.map(|n| format!("\n\n{}", (0..code.len()).map(|i| if i < n as usize { '●' } else { '○' }).collect::<String>())).unwrap_or_default();
-            let body = format!("{name}에서 이 숫자를 입력하고 Enter를 누른다.\n\n{}{typed}", big(code));
+            let body = format!("{}\n\n{}{typed}", tr!("bluetooth-type-code", name = name.as_str()), big(code));
             if let Some((d, dialog)) = &*self.prompt.borrow()
                 && d == &device
                 && dialog.is_mapped()
@@ -507,7 +508,7 @@ impl Page {
                 return;
             }
             let dialog = self.prompt_dialog(&device, &body);
-            dialog.add_responses(&[("cancel", "취소")]);
+            dialog.add_responses(&[("cancel", &tr!("ui-cancel"))]);
             let (this, path) = (self.clone(), device.clone());
             dialog.connect_response(None, move |dialog, _| {
                 let mine = this.prompt.borrow().as_ref().is_some_and(|(_, d)| d == dialog);
@@ -528,11 +529,11 @@ impl Page {
         match ask {
             Ask::Confirm { passkey, reply, .. } => {
                 let (body, no, yes) = match passkey {
-                    Some(k) => (format!("{name}에 이 숫자가 보이나?\n\n{}", big(&format!("{k:06}"))), "다르다", "같다"),
-                    None => (format!("{name}이(가) 연결하려 한다."), "거절", "허락"),
+                    Some(k) => (format!("{}\n\n{}", tr!("bluetooth-same-code", name = name.as_str()), big(&format!("{k:06}"))), tr!("bluetooth-code-differs"), tr!("bluetooth-code-same")),
+                    None => (tr!("bluetooth-wants-to-connect", name = name.as_str()), tr!("bluetooth-deny"), tr!("bluetooth-allow")),
                 };
                 let dialog = self.prompt_dialog(&device, &body);
-                dialog.add_responses(&[("no", no), ("yes", yes)]);
+                dialog.add_responses(&[("no", &no), ("yes", &yes)]);
                 dialog.set_response_appearance("yes", adw::ResponseAppearance::Suggested);
                 dialog.set_close_response("no");
                 dialog.connect_response(None, move |_, r| {
@@ -541,14 +542,14 @@ impl Page {
                 self.sys.ui.present(&dialog);
             }
             Ask::Passkey { reply, .. } => {
-                let (dialog, entry) = self.entry_dialog(&device, &format!("{name}에 보이는 숫자를 입력한다."), gtk::InputPurpose::Digits, |t| t.len() <= 6 && t.parse::<u32>().is_ok());
+                let (dialog, entry) = self.entry_dialog(&device, &tr!("bluetooth-enter-code", name = name.as_str()), gtk::InputPurpose::Digits, |t| t.len() <= 6 && t.parse::<u32>().is_ok());
                 dialog.connect_response(None, move |_, r| {
                     let _ = reply.try_send(if r == "ok" { entry.text().parse().ok() } else { None });
                 });
                 self.sys.ui.present(&dialog);
             }
             Ask::PinCode { reply, .. } => {
-                let (dialog, entry) = self.entry_dialog(&device, &format!("{name}의 PIN을 입력한다."), gtk::InputPurpose::FreeForm, |t| (1..=16).contains(&t.len()));
+                let (dialog, entry) = self.entry_dialog(&device, &tr!("bluetooth-enter-pin", name = name.as_str()), gtk::InputPurpose::FreeForm, |t| (1..=16).contains(&t.len()));
                 dialog.connect_response(None, move |_, r| {
                     let _ = reply.try_send((r == "ok").then(|| entry.text().to_string()));
                 });
@@ -563,7 +564,7 @@ impl Page {
         if let Some((_, old)) = self.prompt.take() {
             old.close();
         }
-        let dialog = self.sys.ui.dialog("블루투스 연결", "");
+        let dialog = self.sys.ui.dialog(&tr!("bluetooth-pairing"), "");
         dialog.set_body_use_markup(true);
         dialog.set_body(body);
         self.prompt.replace(Some((device.to_owned(), dialog.clone())));
@@ -576,7 +577,7 @@ impl Page {
         entry.set_input_purpose(purpose);
         entry.set_activates_default(true);
         dialog.set_extra_child(Some(&entry));
-        dialog.add_responses(&[("cancel", "취소"), ("ok", "연결")]);
+        dialog.add_responses(&[("cancel", &tr!("ui-cancel")), ("ok", &tr!("bluetooth-connect"))]);
         dialog.set_response_appearance("ok", adw::ResponseAppearance::Suggested);
         dialog.set_default_response(Some("ok"));
         dialog.set_close_response("cancel");

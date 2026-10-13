@@ -131,6 +131,18 @@ keyboard-pointer = Mouse & Touchpad
 
 workspaces-overview = Overview
 workspaces-login = At Login
+workspaces-names = Workspace Names
+workspaces-names-about-grid = Shown in the overview's list of workspaces. They go row by row from the top-left cell (the order of Mod+number); empty ones read “Workspace N”.
+workspaces-names-about = Shown in the overview's list of workspaces, from the top down; empty ones read “Workspace N”.
+workspaces-name = Workspace { $n }
+workspaces-name-cell = Workspace { $n } · row { $row }, column { $column }
+workspaces-grid = Grid
+workspaces-grid-n = Grid { $n }
+workspaces-grid-about = The grid whose names to edit. Grids that don't exist yet can have names too
+workspaces-grid-size = Size
+workspaces-grid-size-about = Columns and rows of this grid only. The default is the rows and columns above. Windows in cells that go move to the nearest cell
+workspaces-size = { $columns } wide × { $rows } high
+workspaces-size-default = Default ({ $size })
 
 ## Sound
 
@@ -327,3 +339,78 @@ keys-workspace = Go to workspace { $n }
 keys-grid = Go to grid cell { $n }
 keys-send-to-grid = Send window to grid cell { $n }
 keys-unknown-action = Unknown action ({ $action })
+
+## Users
+
+users-picture-change = Change Picture…
+users-picture-remove = Remove
+users-pictures = Pictures
+users-picture-dialog = Choose a Picture
+users-picture-failed = Could not change the picture
+users-picture-remove-failed = Could not remove the picture
+users-picture-read-failed = Could not read the picture
+users-picture-scale-failed = Could not resize it
+users-name = Name
+users-name-failed = Could not change the name
+users-account-type = Account Type
+users-administrator = Administrator
+users-standard = Standard
+users-no-service = Could not reach AccountsService
+users-password-change = Change Password
+users-password-about = The new password is used from the next login. A keyring's password may not change with it.
+users-password-verb = Change
+users-password-current = Current password
+users-password-new = New password
+users-password-again = New password again
+users-password-current-needed = Type the current password
+users-password-new-needed = Type a new password
+users-password-again-needed = Type it once more
+users-password-mismatch = The passwords differ
+users-password-changing = Changing the password…
+users-password-changed = Password changed
+users-password-wrong = The current password is wrong
+users-password-rejected = The new password was not accepted
+users-password-rejected-why = The new password was not accepted: { $why }
+users-password-failed = Could not change the password: { $why }
+users-passwd-failed = Could not run passwd
+users-passwd-silent = passwd does not answer
+
+## Bluetooth
+
+bluetooth-no-adapter = No Bluetooth adapter
+bluetooth-on-failed = Could not turn Bluetooth on
+bluetooth-off-failed = Could not turn Bluetooth off
+bluetooth-mine = My Devices
+bluetooth-mine-empty = No paired devices
+bluetooth-others = Other Devices
+bluetooth-others-about = Devices nearby are searched for while this page is open. Tap one to pair and connect.
+bluetooth-searching = Searching…
+bluetooth-connecting = Connecting…
+bluetooth-connected = Connected
+bluetooth-not-connected = Not connected
+bluetooth-forget = Forget
+bluetooth-forget-heading = Forget { $name }
+bluetooth-forget-body = It will be unpaired. To use it again, pair it again.
+bluetooth-forget-failed = { $name }: could not forget it ({ $why })
+bluetooth-failed = { $device }: { $what } ({ $why })
+bluetooth-connect-failed = could not connect
+bluetooth-disconnect-failed = could not disconnect
+bluetooth-pair-failed = could not pair
+bluetooth-paired-not-connected = paired but could not connect
+bluetooth-trust-failed = { $device }: could not mark it as trusted
+bluetooth-canceled = canceled
+bluetooth-auth-failed = authentication failed
+bluetooth-timeout = timed out
+bluetooth-no-answer = the device does not respond
+bluetooth-in-progress = already in progress
+bluetooth-pairing = Bluetooth Pairing
+bluetooth-type-code = Type this number on { $name } and press Enter.
+bluetooth-same-code = Does { $name } show this number?
+bluetooth-code-differs = It Differs
+bluetooth-code-same = It Matches
+bluetooth-wants-to-connect = { $name } wants to connect.
+bluetooth-deny = Deny
+bluetooth-allow = Allow
+bluetooth-enter-code = Type the number { $name } shows.
+bluetooth-enter-pin = Type the PIN for { $name }.
+bluetooth-connect = Connect
