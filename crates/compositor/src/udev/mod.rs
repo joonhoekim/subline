@@ -199,25 +199,27 @@ pub fn start(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 /// Whether a touch goes nowhere: it lands on a display not shown, as the built-in panel when only
-/// the monitor is on. Its moves and lift go with it.
+/// the monitor is on. Its moves and lift go with it; each touch device numbers its own slots.
 fn touch_dropped(state: &mut Subline, event: &InputEvent<LibinputInputBackend>) -> bool {
     use smithay::backend::input::{Event, TouchEvent};
     match event {
         InputEvent::TouchDown { event } => {
             let dropped = state.touch_display_of(&event.device()).is_none();
             if dropped {
-                state.touch_dropped.push(event.slot());
+                state.touch_dropped.push((event.device(), event.slot()));
             }
             dropped
         }
-        InputEvent::TouchMotion { event } => state.touch_dropped.contains(&event.slot()),
+        InputEvent::TouchMotion { event } => state.touch_dropped.contains(&(event.device(), event.slot())),
         InputEvent::TouchUp { event } => {
             let before = state.touch_dropped.len();
-            state.touch_dropped.retain(|s| *s != event.slot());
+            let lifted = (event.device(), event.slot());
+            state.touch_dropped.retain(|t| *t != lifted);
             state.touch_dropped.len() != before
         }
-        InputEvent::TouchCancel { .. } => {
-            state.touch_dropped.clear();
+        InputEvent::TouchCancel { event } => {
+            let device = event.device();
+            state.touch_dropped.retain(|(d, _)| *d != device);
             false
         }
         _ => false,
