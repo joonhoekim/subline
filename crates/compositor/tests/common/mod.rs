@@ -7,6 +7,7 @@ pub mod input_method;
 pub mod keys;
 pub mod shell;
 
+#[allow(unused_imports)]
 pub use bus::Bus;
 
 use std::{
