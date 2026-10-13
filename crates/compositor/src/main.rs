@@ -46,6 +46,7 @@ mod providers;
 mod rotation;
 mod screenshot;
 mod session;
+mod session_env;
 mod settings;
 mod shell;
 mod sound;
@@ -53,6 +54,7 @@ mod strip;
 mod text;
 mod theme;
 mod text_input;
+mod terminal;
 mod tiles;
 mod time;
 mod transform;
@@ -71,7 +73,7 @@ use crate::{
     state::{State, Subline},
 };
 
-const USAGE: &str = "usage: subline [--headless[=WxH[,WxH[@scale]...]] | --drm [--rotation=0|90|180|270]] [--greeter] [--notifications] [--session] [--scale=F] [--touch-rotation=0|90|180|270] [--fullscreen] [--physical-keyboard] [command ...]
+const USAGE: &str = "usage: subline [--headless[=WxH[,WxH[@scale]...]] | --drm [--rotation=0|90|180|270]] [--greeter] [--notifications] [--session] [--no-session-env] [--scale=F] [--touch-rotation=0|90|180|270] [--fullscreen] [--physical-keyboard] [command ...]
        subline msg ...
        subline record ...
        subline config schema [--json] | check [file]";
@@ -87,7 +89,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (mut headless, mut touch_rotation, mut fullscreen, mut scale) = (None, None, false, None);
     let (mut drm, mut rotation) = (false, rotation::Rotation::Normal);
     let (mut greeter, mut notifications, mut session) = (false, false, false);
-    let mut physical_keyboard = false;
+    let (mut physical_keyboard, mut no_session_env) = (false, false);
     while args.first().is_some_and(|a| a.starts_with("--")) {
         let flag = args.remove(0);
         match flag.split_once('=').unwrap_or((&flag, "")) {
@@ -104,6 +106,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ("--notifications", "") => notifications = true,
             // Saving and restoring the arrangement, which a --drm session does anyway.
             ("--session", "") => session = true,
+            // A --drm session leaves systemd's and D-Bus's environment to whatever started it.
+            ("--no-session-env", "") => no_session_env = true,
             ("--rotation", r) => rotation = rotation::Rotation::parse(r).ok_or(USAGE)?,
             // Without libinput (nested, headless) no keyboard is seen; this says one is there.
             ("--physical-keyboard", "") => physical_keyboard = true,
@@ -176,25 +180,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if greeter {
         state.greeter_start();
     } else if drm {
-        // A session of its own: D-Bus-activated services (the portal above all, which GTK apps
-        // wait on at startup) must find this display, not the desktop that ran before.
-        unsafe { std::env::set_var("XDG_CURRENT_DESKTOP", "subline") };
-        let mut env = vec![format!("WAYLAND_DISPLAY={}", state.socket_name.to_string_lossy()), "XDG_CURRENT_DESKTOP=subline".into(), "XDG_SESSION_DESKTOP=subline".into()];
-        if let Some(x) = xwayland::start() {
-            unsafe { std::env::set_var("DISPLAY", &x) };
-            env.push(format!("DISPLAY={x}"));
-        }
-        let status = std::process::Command::new("dbus-update-activation-environment").arg("--systemd").args(&env).status();
-        if !status.as_ref().is_ok_and(|s| s.success()) {
-            tracing::warn!(?status, "could not update the D-Bus activation environment");
-        }
-        // Portals already running serve another display; stopped, they start again on demand.
-        let _ = std::process::Command::new("systemctl")
-            .args(["--user", "stop", "xdg-desktop-portal.service", "xdg-desktop-portal-gtk.service", "xdg-desktop-portal-gnome.service"])
-            .status();
-        // The desktop entries in autostart (systemd's generator honors OnlyShowIn/NotShowIn
-        // against XDG_CURRENT_DESKTOP, set just above): the polkit agent among them.
-        let _ = std::process::Command::new("systemctl").args(["--user", "start", "--no-block", "xdg-desktop-autostart.target"]).status();
+        session_env::start(session_env::manager(no_session_env), &state.socket_name);
     }
 
     if (drm || session) && !greeter {

@@ -225,7 +225,7 @@ fn icon_path(name: &str) -> Option<PathBuf> {
             }
         }
     }
-    ["svg", "png"].iter().map(|ext| PathBuf::from(format!("/usr/share/pixmaps/{name}.{ext}"))).find(|p| p.is_file())
+    desktop::system_data_dirs().iter().flat_map(|d| ["svg", "png"].map(|ext| d.join(format!("pixmaps/{name}.{ext}")))).find(|p| p.is_file())
 }
 
 /// Pixels for an Argb8888 buffer: B, G, R, A in memory, premultiplied (resvg already is).

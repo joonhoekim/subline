@@ -50,11 +50,44 @@ impl Entry {
 pub fn data_dirs() -> Vec<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
     let mut dirs = vec![std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".local/share"))];
-    let system = std::env::var("XDG_DATA_DIRS").ok().filter(|s| !s.is_empty());
-    dirs.extend(system.as_deref().unwrap_or("/usr/local/share:/usr/share").split(':').map(PathBuf::from));
+    dirs.extend(system_data_dirs());
     dirs.push(home.join(".local/share/flatpak/exports/share"));
     dirs.push("/var/lib/flatpak/exports/share".into());
     dirs
+}
+
+/// `$XDG_DATA_DIRS` in order, or the spec's default when it is unset (NixOS sets it).
+pub fn system_data_dirs() -> Vec<PathBuf> {
+    split_dirs(std::env::var("XDG_DATA_DIRS").ok().as_deref())
+}
+
+fn split_dirs(var: Option<&str>) -> Vec<PathBuf> {
+    let list = var.filter(|s| !s.is_empty()).unwrap_or("/usr/local/share:/usr/share");
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    for dir in list.split(':').filter(|d| d.starts_with('/')).map(PathBuf::from) {
+        if !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
+    dirs
+}
+
+/// The files with `ext` in `sub` of each directory, by file name; the first directory's
+/// copy shadows the later ones'.
+pub fn files_in(dirs: &[PathBuf], sub: &str, ext: &str) -> Vec<PathBuf> {
+    let mut seen = HashSet::new();
+    let mut found = Vec::new();
+    for dir in dirs.iter().map(|d| d.join(sub)) {
+        let Ok(files) = fs::read_dir(&dir) else { continue };
+        let mut paths: Vec<_> = files.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == ext)).collect();
+        paths.sort();
+        for path in paths {
+            if path.file_name().is_some_and(|n| seen.insert(n.to_owned())) {
+                found.push(path);
+            }
+        }
+    }
+    found
 }
 
 /// By desktop file id; the user's own copy shadows the system's.
@@ -94,5 +127,26 @@ mod tests {
         assert_eq!(entry.localized("Name", "en_US"), Some("Editor"));
         assert!(entry.flag("NoDisplay"));
         assert_eq!(entry.get("StartupWMClass"), None);
+    }
+
+    #[test]
+    fn data_dirs_follow_the_variable_in_order() {
+        assert_eq!(split_dirs(None), [PathBuf::from("/usr/local/share"), "/usr/share".into()]);
+        assert_eq!(split_dirs(Some("")), split_dirs(None));
+        let nixos = "/run/current-system/sw/share:/etc/profiles/per-user/me/share::relative:/run/current-system/sw/share";
+        assert_eq!(split_dirs(Some(nixos)), [PathBuf::from("/run/current-system/sw/share"), "/etc/profiles/per-user/me/share".into()]);
+    }
+
+    #[test]
+    fn the_first_directory_shadows_a_file_of_the_same_name() {
+        let root = std::env::temp_dir().join(format!("subline-files-in-{}", std::process::id()));
+        let (a, b) = (root.join("a"), root.join("b"));
+        for (dir, name) in [(&a, "subline.desktop"), (&b, "subline.desktop"), (&b, "niri.desktop"), (&b, "notes.txt")] {
+            fs::create_dir_all(dir.join("wayland-sessions")).unwrap();
+            fs::write(dir.join("wayland-sessions").join(name), "").unwrap();
+        }
+        let found = files_in(&[a.clone(), root.join("missing"), b.clone()], "wayland-sessions", "desktop");
+        assert_eq!(found, [a.join("wayland-sessions/subline.desktop"), b.join("wayland-sessions/niri.desktop")]);
+        fs::remove_dir_all(&root).unwrap();
     }
 }

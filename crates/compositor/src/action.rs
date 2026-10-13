@@ -143,7 +143,7 @@ const IJKL: &[(&str, &str)] = &[
     ("Mod+Shift+Equal", "widen-column"),
     ("Mod+KP_Subtract", "narrow-column"),
     ("Mod+KP_Add", "widen-column"),
-    ("Mod+Return", "spawn:x-terminal-emulator"),
+    ("Mod+Return", "terminal"),
     ("Mod+E", "spawn:xdg-open ~"),
     ("Mod+H", "focus-default-workspace"),
     ("Mod+Space", "home"),
@@ -297,6 +297,12 @@ impl Subline {
             }
             Action::Screenshot => {
                 self.screenshot_soon();
+                false
+            }
+            Action::Terminal => {
+                if let Some(terminal) = crate::terminal::find() {
+                    self.launch(&terminal.command(None), None);
+                }
                 false
             }
             Action::CloseWindow => {

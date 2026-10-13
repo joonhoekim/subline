@@ -106,26 +106,36 @@ impl Greeter {
 
 /// Accounts a person logs into: uid 1000 and up with a real shell.
 fn users() -> Vec<String> {
-    let passwd = fs::read_to_string("/etc/passwd").unwrap_or_default();
-    let users: Vec<String> = passwd
-        .lines()
-        .filter_map(|l| {
-            let f: Vec<&str> = l.split(':').collect();
-            let uid: u32 = f.get(2)?.parse().ok()?;
-            let shell = f.get(6)?;
-            ((1000..60000).contains(&uid) && !shell.ends_with("nologin") && !shell.ends_with("false")).then(|| f[0].to_owned())
-        })
-        .collect();
+    let mut users = Vec::new();
+    // Through NSS rather than /etc/passwd, so accounts from elsewhere (LDAP, homed) are seen.
+    // Safety: the greeter is single-threaded and nothing else walks the database meanwhile.
+    unsafe {
+        libc::setpwent();
+        loop {
+            let pw = libc::getpwent();
+            if pw.is_null() {
+                break;
+            }
+            let name = std::ffi::CStr::from_ptr((*pw).pw_name).to_string_lossy().into_owned();
+            let shell = if (*pw).pw_shell.is_null() { String::new() } else { std::ffi::CStr::from_ptr((*pw).pw_shell).to_string_lossy().into_owned() };
+            if is_login((*pw).pw_uid, &shell) && !users.contains(&name) {
+                users.push(name);
+            }
+        }
+        libc::endpwent();
+    }
     if users.is_empty() { vec!["root".to_owned()] } else { users }
 }
 
+fn is_login(uid: u32, shell: &str) -> bool {
+    (1000..60000).contains(&uid) && !shell.ends_with("nologin") && !shell.ends_with("false")
+}
+
+/// The wayland session entries of every data directory.
 fn sessions() -> Vec<(String, String)> {
-    let mut sessions: Vec<(String, String)> = fs::read_dir("/usr/share/wayland-sessions")
+    let mut sessions: Vec<(String, String)> = crate::desktop::files_in(&crate::desktop::system_data_dirs(), "wayland-sessions", "desktop")
         .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| {
-            let path = e.path();
+        .filter_map(|path| {
             let entry = crate::desktop::Entry::read(&path)?;
             Some((entry.get("Name")?.to_owned(), entry.get("Exec")?.to_owned()))
         })
@@ -406,5 +416,21 @@ impl Subline {
             Kind::Unspecified,
         )));
         elements
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn people_log_in_and_system_accounts_do_not() {
+        assert!(is_login(1000, "/bin/bash"));
+        assert!(is_login(1001, "/run/current-system/sw/bin/zsh"));
+        assert!(!is_login(999, "/bin/bash"));
+        assert!(!is_login(65534, "/bin/sh"));
+        assert!(!is_login(1002, "/usr/sbin/nologin"));
+        assert!(!is_login(1003, "/run/current-system/sw/bin/nologin"));
+        assert!(!is_login(1004, "/bin/false"));
     }
 }

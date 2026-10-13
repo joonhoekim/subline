@@ -245,6 +245,8 @@ pub enum Action {
     MoveWindowToDisplayRight,
     MoveWindowToDisplayUp,
     MoveWindowToDisplayDown,
+    /// `$TERMINAL`, xdg-terminal-exec or the first known terminal installed.
+    Terminal,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

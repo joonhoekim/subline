@@ -339,7 +339,12 @@ impl Subline {
     /// The launch card grows from `from`, the app's icon where it was tapped.
     pub fn app_launch(&mut self, index: usize, from: Option<Rectangle<i32, Logical>>) {
         let Some(app) = self.home.apps().get(index) else { return };
-        let command = if app.terminal { format!("x-terminal-emulator -e {}", app.exec) } else { app.exec.clone() };
+        let command = if app.terminal {
+            let Some(terminal) = crate::terminal::find() else { return };
+            terminal.command(Some(&app.exec))
+        } else {
+            app.exec.clone()
+        };
         let card = from.map(|from| crate::launch::Card::new(app.icon.clone(), app.name.clone(), from));
         self.launch(&command, card);
     }

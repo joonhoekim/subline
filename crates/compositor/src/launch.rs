@@ -68,10 +68,18 @@ pub fn dies_with_us(command: &mut Command) -> &mut Command {
     }
 }
 
+/// Whether a program of that name is installed: a file in one of `$PATH`'s directories.
+pub fn on_path(name: &str) -> bool {
+    in_path(name, std::env::var_os("PATH").as_deref())
+}
+
+pub fn in_path(name: &str, path: Option<&std::ffi::OsStr>) -> bool {
+    path.is_some_and(|p| std::env::split_paths(p).any(|d| d.join(name).is_file()))
+}
+
 impl Subline {
     pub fn open_settings(&mut self) {
-        let installed = std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("subline-settings").is_file()));
-        if installed {
+        if on_path("subline-settings") {
             self.launch("subline-settings", None);
             return;
         }

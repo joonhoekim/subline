@@ -1,0 +1,88 @@
+//! A `--drm` session tells the user's systemd and D-Bus where its display is, as a session
+//! manager would. Under uwsm that is left to `uwsm finalize`; `--no-session-env` leaves it all
+//! to whatever started subline.
+
+use std::{ffi::OsStr, process::Command};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Manager {
+    /// subline is the session: it exports the environment, stops stale portals and starts the
+    /// autostart target.
+    Own,
+    /// Started by uwsm (`wayland-wm@….service`), which does the rest once told the display.
+    Uwsm,
+    /// `--no-session-env`: nothing outside this process.
+    Skip,
+}
+
+pub fn manager(skip: bool) -> Manager {
+    let cgroup = std::fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
+    detect(skip, std::env::vars_os().map(|(k, _)| k), &cgroup)
+}
+
+fn detect(skip: bool, vars: impl IntoIterator<Item = std::ffi::OsString>, cgroup: &str) -> Manager {
+    if skip {
+        Manager::Skip
+    } else if cgroup.contains("/wayland-wm@") || vars.into_iter().any(|k| k.to_string_lossy().starts_with("UWSM_")) {
+        Manager::Uwsm
+    } else {
+        Manager::Own
+    }
+}
+
+/// `socket` is the Wayland display. Starts xwayland-satellite too, whose display goes along.
+pub fn start(manager: Manager, socket: &OsStr) {
+    // A session of its own: D-Bus-activated services (the portal above all, which GTK apps
+    // wait on at startup) must find this display, not the desktop that ran before.
+    // Safety: still single-threaded here.
+    unsafe { std::env::set_var("XDG_CURRENT_DESKTOP", "subline") };
+    let mut env = vec![format!("WAYLAND_DISPLAY={}", socket.to_string_lossy()), "XDG_CURRENT_DESKTOP=subline".into(), "XDG_SESSION_DESKTOP=subline".into()];
+    if let Some(x) = crate::xwayland::start() {
+        unsafe { std::env::set_var("DISPLAY", &x) };
+        env.push(format!("DISPLAY={x}"));
+    }
+    tracing::info!(?manager, "session environment");
+    match manager {
+        Manager::Skip => {}
+        Manager::Uwsm => {
+            // Exports WAYLAND_DISPLAY and DISPLAY to systemd and D-Bus, then tells the unit it is up.
+            let names: Vec<&str> = env.iter().filter_map(|e| e.split_once('=').map(|(k, _)| k)).collect();
+            let status = Command::new("uwsm").arg("finalize").args(names).status();
+            if !status.as_ref().is_ok_and(|s| s.success()) {
+                tracing::warn!(?status, "uwsm finalize failed");
+            }
+        }
+        Manager::Own => {
+            let status = Command::new("dbus-update-activation-environment").arg("--systemd").args(&env).status();
+            if !status.as_ref().is_ok_and(|s| s.success()) {
+                tracing::warn!(?status, "could not update the D-Bus activation environment");
+            }
+            // Portals already running serve another display; stopped, they start again on demand.
+            let _ = Command::new("systemctl")
+                .args(["--user", "stop", "xdg-desktop-portal.service", "xdg-desktop-portal-gtk.service", "xdg-desktop-portal-gnome.service"])
+                .status();
+            // The desktop entries in autostart (systemd's generator honors OnlyShowIn/NotShowIn
+            // against XDG_CURRENT_DESKTOP, set just above): the polkit agent among them.
+            let _ = Command::new("systemctl").args(["--user", "start", "--no-block", "xdg-desktop-autostart.target"]).status();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn vars(names: &[&str]) -> Vec<std::ffi::OsString> {
+        names.iter().map(Into::into).collect()
+    }
+
+    #[test]
+    fn who_sets_up_the_session() {
+        let plain = "0::/user.slice/user-1000.slice/session-3.scope\n";
+        assert_eq!(detect(false, vars(&["HOME", "PATH"]), plain), Manager::Own);
+        let uwsm = "0::/user.slice/user-1000.slice/user@1000.service/session.slice/wayland-wm@subline.desktop.service\n";
+        assert_eq!(detect(false, vars(&["HOME"]), uwsm), Manager::Uwsm);
+        assert_eq!(detect(false, vars(&["UWSM_WAIT_VARNAMES"]), plain), Manager::Uwsm);
+        assert_eq!(detect(true, vars(&["UWSM_WAIT_VARNAMES"]), uwsm), Manager::Skip);
+    }
+}

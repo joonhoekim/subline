@@ -4,6 +4,7 @@
 use std::{
     cell::RefCell,
     collections::HashMap,
+    path::{Path, PathBuf},
     rc::Rc,
     time::Duration,
 };
@@ -93,6 +94,16 @@ pub fn zones(ids: &[String], zone_tab: &str, iso3166: &str) -> Vec<Zone> {
             Zone { id: id.clone(), city, place, words }
         })
         .collect()
+}
+
+/// tzdata: `$TZDIR` first, then where Debian and NixOS keep it; the first that has `zone.tab`.
+pub fn zoneinfo_dir(tzdir: Option<&str>, has: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    tzdir
+        .filter(|d| !d.is_empty())
+        .into_iter()
+        .chain(["/usr/share/zoneinfo", "/etc/zoneinfo"])
+        .map(PathBuf::from)
+        .find(|d| has(&d.join("zone.tab")))
 }
 
 /// The zones whose names have every word of the query, cities that begin with it first.
@@ -268,7 +279,8 @@ impl Page {
             Ok(p) => p.call("ListTimezones", &()).await.unwrap_or_default(),
             Err(_) => Vec::new(),
         };
-        let read = |name: &str| std::fs::read_to_string(format!("/usr/share/zoneinfo/{name}")).unwrap_or_default();
+        let dir = zoneinfo_dir(std::env::var("TZDIR").ok().as_deref(), Path::is_file);
+        let read = |name: &str| dir.as_ref().and_then(|d| std::fs::read_to_string(d.join(name)).ok()).unwrap_or_default();
         let list = Rc::new(zones(&ids, &read("zone.tab"), &read("iso3166.tab")));
         self.zones.replace(Some(list.clone()));
         list
@@ -378,6 +390,16 @@ mod tests {
 
     const ZONE_TAB: &str = "# comment\nKR\t+3733+12658\tAsia/Seoul\nUS\t+340308-1181434\tAmerica/Los_Angeles\tPacific\nUS\t+404251-0740023\tAmerica/New_York\tEastern (most areas)\nJP\t+353916+1394441\tAsia/Tokyo\n";
     const ISO: &str = "# comment\nKR\tKorea (South)\nUS\tUnited States\nJP\tJapan\n";
+
+    #[test]
+    fn tzdir_comes_first_then_debian_then_nixos() {
+        let only = |dirs: &'static [&'static str]| move |p: &Path| dirs.iter().any(|d| p == Path::new(d).join("zone.tab"));
+        let all = only(&["/nix/store/x-tzdata/share/zoneinfo", "/usr/share/zoneinfo", "/etc/zoneinfo"]);
+        assert_eq!(zoneinfo_dir(Some("/nix/store/x-tzdata/share/zoneinfo"), &all), Some(PathBuf::from("/nix/store/x-tzdata/share/zoneinfo")));
+        assert_eq!(zoneinfo_dir(Some(""), &all), Some(PathBuf::from("/usr/share/zoneinfo")));
+        assert_eq!(zoneinfo_dir(Some("/nowhere"), only(&["/etc/zoneinfo"])), Some(PathBuf::from("/etc/zoneinfo")));
+        assert_eq!(zoneinfo_dir(None, only(&[])), None);
+    }
 
     fn list() -> Vec<Zone> {
         let ids: Vec<String> = ["America/Los_Angeles", "America/New_York", "Asia/Seoul", "Asia/Tokyo", "Etc/UTC"].iter().map(|s| s.to_string()).collect();
