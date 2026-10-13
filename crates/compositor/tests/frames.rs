@@ -86,10 +86,30 @@ fn a_window_redrawing_on_one_display_leaves_the_other_still() {
     compositor.wait_still();
     perf(&compositor, PerfCommand::On);
     let before = perf(&compositor, PerfCommand::Status);
-    std::thread::sleep(Duration::from_millis(500));
-    let after = perf(&compositor, PerfCommand::Status);
-    let main = frames_of(&after, "headless") - frames_of(&before, "headless");
+    // However long thirty of the window's frames take, the monitor draws none of them.
+    let after = wait_for("the window's display drawing as it commits", || {
+        let status = perf(&compositor, PerfCommand::Status);
+        (frames_of(&status, "headless") >= frames_of(&before, "headless") + 30).then_some(status)
+    });
     let monitor = frames_of(&after, "headless-2") - frames_of(&before, "headless-2");
-    assert!(main >= 10, "the window's display draws as it commits: {main}");
     assert!(monitor <= 3, "the monitor has nothing new: {monitor}");
+}
+
+/// A bar polling the state or a tool reading perf changes nothing on screen: no display draws for it.
+#[test]
+fn questions_draw_nothing() {
+    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    compositor.wait_still();
+    perf(&compositor, PerfCommand::On);
+    let before = perf(&compositor, PerfCommand::Status);
+    for _ in 0..50 {
+        compositor.state();
+        compositor.outputs();
+        perf(&compositor, PerfCommand::Status);
+    }
+    let after = perf(&compositor, PerfCommand::Status);
+    for name in ["headless", "headless-2"] {
+        let drawn = frames_of(&after, name) - frames_of(&before, name);
+        assert!(drawn <= 1, "{name} drew {drawn} frames for questions");
+    }
 }

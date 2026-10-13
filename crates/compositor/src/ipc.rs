@@ -13,7 +13,7 @@ use smithay::{
     reexports::calloop::{Interest, LoopHandle, Mode, PostAction, RegistrationToken, generic::Generic},
     wayland::{compositor::with_states, shell::xdg::XdgToplevelSurfaceData},
 };
-use subline_ipc::{Event, Reply, Request, Response, SCHEMA_VERSION};
+use subline_ipc::{Event, PerfCommand, Reply, Request, Response, SCHEMA_VERSION};
 
 use crate::{
     layout::ColumnWidth,
@@ -265,7 +265,14 @@ impl State {
 
 impl Subline {
     fn handle_request(&mut self, request: Request) -> Reply {
-        self.request_redraw();
+        // A question changes nothing on screen: a bar polling the state keeps no display drawing.
+        let question = matches!(
+            request,
+            Request::Version | Request::State | Request::Bindings | Request::Outputs | Request::Inputs | Request::HomeApps | Request::EventStream | Request::Perf(PerfCommand::Status | PerfCommand::Dump { .. })
+        );
+        if !question {
+            self.request_redraw();
+        }
         // The shell is not to be worked from outside past a lock; input goes to the lock surfaces.
         if self.lock.locked && matches!(request, Request::Action(_) | Request::Workspace(_) | Request::Grid(_) | Request::SendToGrid(_)) {
             return Err("the session is locked".into());
