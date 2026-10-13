@@ -1,0 +1,88 @@
+# The NixOS side of what tools/session/install.sh does on Debian: the session entry, the portal
+# choice, a polkit agent, and optionally subline as greetd's login screen or a uwsm session.
+self:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+
+let
+  cfg = config.programs.subline;
+in
+{
+  options.programs.subline = {
+    enable = lib.mkEnableOption "the subline Wayland session";
+    package = lib.mkOption {
+      type = lib.types.package;
+      default = self.packages.${pkgs.stdenv.hostPlatform.system}.subline;
+      description = "The subline package (compositor, settings app, session entry).";
+    };
+    greeter = lib.mkEnableOption "subline as greetd's login screen, listing every installed session";
+    uwsm = lib.mkEnableOption "a second session entry started through uwsm, which then sets up the systemd environment";
+  };
+
+  config = lib.mkIf cfg.enable (
+    lib.mkMerge [
+      {
+        environment.systemPackages = [
+          cfg.package
+          # X11 apps; subline finds it on PATH and runs without it.
+          pkgs.xwayland-satellite
+        ];
+        services.displayManager.sessionPackages = [ cfg.package ];
+
+        xdg.portal = {
+          enable = true;
+          extraPortals = [ pkgs.xdg-desktop-portal-gtk ];
+          # tools/session/subline-portals.conf
+          config.subline = {
+            default = [ "gtk" ];
+            "org.freedesktop.impl.portal.Secret" = [ "gnome-keyring" ];
+          };
+        };
+
+        security.polkit.enable = true;
+        # Debian starts mate-polkit from XDG autostart; here a unit does, under either target
+        # the session reaches (subline's own start, or uwsm's graphical-session).
+        systemd.user.services.subline-polkit-agent = {
+          description = "polkit authentication agent for subline";
+          wantedBy = [
+            "xdg-desktop-autostart.target"
+            "graphical-session.target"
+          ];
+          partOf = [ "graphical-session.target" ];
+          unitConfig.ConditionEnvironment = "XDG_CURRENT_DESKTOP=subline";
+          serviceConfig = {
+            ExecStart = "${pkgs.mate-polkit}/libexec/polkit-mate-authentication-agent-1";
+            Restart = "on-failure";
+          };
+        };
+
+        # The accent colour is told to GTK apps through gsettings.
+        programs.dconf.enable = lib.mkDefault true;
+      }
+
+      (lib.mkIf cfg.uwsm {
+        programs.uwsm = {
+          enable = true;
+          waylandCompositors.subline = {
+            prettyName = "subline";
+            comment = "subline started by uwsm";
+            binPath = "${cfg.package}/bin/subline-session";
+          };
+        };
+      })
+
+      (lib.mkIf cfg.greeter {
+        services.greetd = {
+          enable = true;
+          # The greeter's environment has no XDG_DATA_DIRS of the system's; it lists the
+          # sessions from there.
+          settings.default_session.command = "env XDG_DATA_DIRS=${config.services.displayManager.sessionData.desktops}/share ${lib.getExe cfg.package} --greeter";
+        };
+      })
+    ]
+  );
+}

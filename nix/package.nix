@@ -1,0 +1,103 @@
+{
+  lib,
+  rustPlatform,
+  pkg-config,
+  wrapGAppsHook4,
+  libinput,
+  libgbm,
+  libGL,
+  libdrm,
+  libxkbcommon,
+  pixman,
+  seatd,
+  udev,
+  wayland,
+  gtk4,
+  libadwaita,
+}:
+
+let
+  # Only what the build reads: a change to the docs does not rebuild.
+  src = lib.fileset.toSource {
+    root = ../.;
+    fileset = lib.fileset.unions [
+      ../Cargo.toml
+      ../Cargo.lock
+      ../crates
+      ../tools/session
+      # Recorded touches the gesture tests replay.
+      ../traces
+    ];
+  };
+in
+rustPlatform.buildRustPackage {
+  pname = "subline";
+  version = (lib.importTOML ../Cargo.toml).workspace.package.version;
+  inherit src;
+
+  cargoLock = {
+    lockFile = ../Cargo.lock;
+    # The Smithay fork's revision in Cargo.lock. When it moves, put lib.fakeHash here, build,
+    # and copy the hash nix reports (or: nix flake prefetch "git+https://github.com/joonhoekim/smithay.git?rev=<rev>").
+    outputHashes."smithay-0.7.0" = "sha256-DmRmSHQWT6nyYONlyMnLkX7Ebl30dvVA9QV4NELDPpM=";
+  };
+
+  # Not the voice crate: it wants libclang and a Qualcomm SDK, and only the tablet has the NPU.
+  cargoBuildFlags = [ "-p" "subline" "-p" "subline-settings" ];
+  # The compositor's own tests start compositors and D-Bus daemons; these need nothing.
+  cargoTestFlags = [
+    "-p" "subline-config"
+    "-p" "subline-ipc"
+    "-p" "subline-gesture"
+    "-p" "subline-osk-layout"
+    "-p" "subline-hangul"
+    "-p" "subline-sysinfo"
+  ];
+
+  nativeBuildInputs = [
+    pkg-config
+    wrapGAppsHook4
+  ];
+
+  buildInputs = [
+    libinput
+    libgbm
+    libGL
+    libdrm
+    libxkbcommon
+    pixman
+    seatd
+    udev
+    wayland
+    gtk4
+    libadwaita
+  ];
+
+  # Only the settings app is a GTK app; the compositor's children should not inherit GTK's paths.
+  dontWrapGApps = true;
+
+  postInstall = ''
+    install -Dm755 tools/session/subline-session $out/bin/subline-session
+    substituteInPlace $out/bin/subline-session --replace-fail "exec subline " "exec $out/bin/subline "
+    install -Dm644 tools/session/subline.desktop $out/share/wayland-sessions/subline.desktop
+    substituteInPlace $out/share/wayland-sessions/subline.desktop --replace-fail "Exec=subline-session" "Exec=$out/bin/subline-session"
+    install -Dm644 tools/session/io.github.joonhoekim.SublineSettings.desktop -t $out/share/applications
+    install -Dm644 tools/session/subline-portals.conf -t $out/share/xdg-desktop-portal
+  '';
+
+  # EGL, the Wayland client library (nested in winit) and xkbcommon are opened at run time.
+  postFixup = ''
+    patchelf --add-rpath ${lib.makeLibraryPath [ libGL wayland libxkbcommon ]} $out/bin/subline
+    wrapGApp $out/bin/subline-settings
+  '';
+
+  passthru.providedSessions = [ "subline" ];
+
+  meta = {
+    description = "A touch-first Wayland compositor and its settings app";
+    homepage = "https://github.com/joonhoekim/subline";
+    license = lib.licenses.gpl3Plus;
+    platforms = lib.platforms.linux;
+    mainProgram = "subline";
+  };
+}
