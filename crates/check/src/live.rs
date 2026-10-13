@@ -28,6 +28,7 @@ pub const USAGE: &str = "usage: subline-check live [--intrusive] [--force] [--id
   --intrusive  also drive it: only when the owner has not touched it for M minutes (default 10)
                or the screen is off, unless --force
   --via replay feeds touches through IPC replay instead of uinput (a headless subline has no libinput)
+  --isolated   makes the uinput devices on the check seat: for a subline on that seat (tools/drm-check.sh)
   intrusive steps: inject home search launch mpv media swipe overview dock panel control-center
                    pinch long-press traces rotation screen-power vt lock";
 
@@ -104,7 +105,7 @@ struct Server {
 }
 
 impl Server {
-    fn start() -> Result<Self, String> {
+    fn start(isolated: bool) -> Result<Self, String> {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let writable = fs::OpenOptions::new().write(true).open("/dev/uinput").is_ok();
         let mut command = if writable {
@@ -114,7 +115,11 @@ impl Server {
             sudo.arg("-n").arg(&exe);
             sudo
         };
-        command.args(["inject", "serve"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit());
+        command.arg("inject");
+        if isolated {
+            command.arg("--isolated");
+        }
+        command.arg("serve").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit());
         let mut child = command.spawn().map_err(|e| format!("injector: {e}"))?;
         let stdin = child.stdin.take().unwrap();
         let mut stdout = BufReader::new(child.stdout.take().unwrap());
@@ -159,6 +164,7 @@ pub struct Live {
     opened: Vec<u64>,
     children: Vec<Child>,
     vt: Option<u32>,
+    isolated: bool,
     only: Vec<String>,
     skip: Vec<String>,
     initial: Option<ShellState>,
@@ -168,6 +174,7 @@ pub struct Live {
 
 pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let (mut intrusive, mut force, mut idle_min, mut out, mut via, mut only, mut skip, mut vt) = (false, false, 10.0, None, Via::Uinput, Vec::new(), Vec::new(), None);
+    let mut isolated = false;
     let mut args = args.iter();
     let list = |s: Option<&String>| -> Result<Vec<String>, &str> { Ok(s.ok_or(USAGE)?.split(',').map(str::to_owned).collect()) };
     while let Some(arg) = args.next() {
@@ -186,6 +193,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             "--only" => only = list(args.next())?,
             "--skip" => skip = list(args.next())?,
             "--vt" => vt = Some(args.next().and_then(|s| s.parse().ok()).ok_or(USAGE)?),
+            "--isolated" => isolated = true,
             _ => return Err(USAGE.into()),
         }
     }
@@ -233,6 +241,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         initial: None,
         initial_transform: "normal".into(),
         perf_was_on: false,
+        isolated,
     };
     live.listen();
     live.hooks = live.raw(&Request::State).is_ok_and(|r| r.pointer("/Ok/state/idle_ms").is_some());
@@ -773,7 +782,7 @@ impl Live {
         if self.via == Via::Replay {
             return Ok(Done::Info("touches go through IPC replay, keys through IPC key".into()));
         }
-        let server = Server::start()?;
+        let server = Server::start(self.isolated)?;
         let ready = server.ready.clone();
         self.server = Some(server);
         let panel = self.panel()?;

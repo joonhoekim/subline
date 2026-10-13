@@ -30,8 +30,8 @@ const TICK: (u16, u16) = (18, 0xffff);
 const KEY: (u16, u16) = (10, 0x9000);
 
 impl Haptics {
-    /// Opens the force-feedback devices named like haptics motors (Y705: two aw86927).
-    pub fn open() -> Self {
+    /// Opens the force-feedback devices named like haptics motors (Y705: two aw86927) on `seat`.
+    pub fn open(seat: &str) -> Self {
         let mut motors = Vec::new();
         for entry in fs::read_dir("/sys/class/input").into_iter().flatten().flatten() {
             let name = entry.file_name();
@@ -40,7 +40,7 @@ impl Haptics {
                 continue;
             }
             let device = fs::read_to_string(entry.path().join("device/name")).unwrap_or_default();
-            if !device.contains("haptic") {
+            if !device.contains("haptic") || seat_of(&name) != seat {
                 continue;
             }
             let path = format!("/dev/input/{name}");
@@ -75,6 +75,14 @@ impl Haptics {
             }
         }
     }
+}
+
+/// The seat udev puts an input node on, as libinput reads it.
+fn seat_of(event_node: &str) -> String {
+    smithay::reexports::udev::Device::from_subsystem_sysname("input".into(), event_node.into())
+        .ok()
+        .and_then(|d| d.property_value("ID_SEAT").map(|s| s.to_string_lossy().into_owned()))
+        .unwrap_or_else(|| "seat0".into())
 }
 
 /// Uploads a rumble of (length in ms, strong magnitude) and returns its effect id.

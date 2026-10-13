@@ -79,7 +79,7 @@ use crate::{
     state::{State, Subline},
 };
 
-const USAGE: &str = "usage: subline [--headless[=WxH[,WxH[@scale]...]] | --drm [--rotation=0|90|180|270]] [--greeter] [--notifications] [--session] [--no-session-env] [--scale=F] [--touch-rotation=0|90|180|270] [--fullscreen] [--physical-keyboard] [command ...]
+const USAGE: &str = "usage: subline [--headless[=WxH[,WxH[@scale]...]] | --drm [--rotation=0|90|180|270] [--drm-device=PATH] [--seat=NAME]] [--greeter] [--notifications] [--session] [--no-session-env] [--scale=F] [--touch-rotation=0|90|180|270] [--fullscreen] [--physical-keyboard] [command ...]
        subline msg ...
        subline record ...
        subline config schema [--json] | check [file]";
@@ -94,6 +94,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let (mut headless, mut touch_rotation, mut fullscreen, mut scale) = (None, None, false, None);
     let (mut drm, mut rotation) = (false, rotation::Rotation::Normal);
+    let mut place = udev::Place::default();
     let (mut greeter, mut notifications, mut session) = (false, false, false);
     let (mut physical_keyboard, mut no_session_env) = (false, false);
     while args.first().is_some_and(|a| a.starts_with("--")) {
@@ -115,6 +116,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             // A --drm session leaves systemd's and D-Bus's environment to whatever started it.
             ("--no-session-env", "") => no_session_env = true,
             ("--rotation", r) => rotation = rotation::Rotation::parse(r).ok_or(USAGE)?,
+            // A card and a seat other than the session's: a test instance on vkms.
+            ("--drm-device", path) if !path.is_empty() => place.device = Some(path.into()),
+            ("--seat", seat) if !seat.is_empty() => place.seat = Some(seat.into()),
             // Without libinput (nested, headless) no keyboard is seen; this says one is there.
             ("--physical-keyboard", "") => physical_keyboard = true,
             _ => return Err(USAGE.into()),
@@ -133,14 +137,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         sub.rotation.current = rotation;
     }
     sub.keyboard_attached = physical_keyboard;
+    let seat = place.seat.clone().unwrap_or_else(|| "seat0".into());
     let backend = match headless {
         Some(_) => Backend::Headless(Default::default()),
-        None if drm || greeter => udev::init(&mut event_loop, &mut sub, rotation, scale.unwrap_or(2.0))?,
+        None if drm || greeter => udev::init(&mut event_loop, &mut sub, place, rotation, scale.unwrap_or(2.0))?,
         None => winit::init(&mut event_loop, fullscreen)?,
     };
     sub.caps = backend.caps();
     if sub.caps.haptics {
-        sub.haptics = haptics::Haptics::open();
+        sub.haptics = haptics::Haptics::open(&seat);
     }
     if sub.caps.nested {
         // The host compositor grabs Super combinations before they reach the nested window.
