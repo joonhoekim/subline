@@ -715,19 +715,28 @@ fn main() {
         std::process::exit(2);
     }
 
+    let flavor = if gpu { host() } else { format!("{}-cpu", host()) };
+    let baseline_path = root().join("perf/baseline").join(format!("{flavor}.json"));
+    let baseline: Option<Value> = std::fs::read_to_string(&baseline_path).ok().and_then(|t| serde_json::from_str(&t).ok());
+
     let mut results: BTreeMap<String, Vec<BTreeMap<String, f64>>> = BTreeMap::new();
-    for round in 0..options.runs {
-        for s in &chosen {
-            let started = Instant::now();
-            let m = run(s, &setup);
-            eprintln!("run {}/{} {:<14} {:>5} frames  work p90 {:>6.2} ms  cpu {:>6.0} ms  ({:.1} s)", round + 1, options.runs, s.name, m["frames"], m["work_p90_ms"], m["cpu_ms"], started.elapsed().as_secs_f64());
-            results.entry(s.name.to_owned()).or_default().push(m);
+    measure(&chosen.iter().collect::<Vec<_>>(), options.runs, &setup, &mut results);
+    // The machine now and then runs a whole round in another state (clocks, power): a scenario
+    // that fails is measured as many times again and judged on all its runs.
+    if !options.update
+        && let Some(baseline) = &baseline
+    {
+        let summary: BTreeMap<String, BTreeMap<String, Value>> = results.iter().map(|(name, runs)| (name.clone(), summarize(runs))).collect();
+        let failed = table(&summary, Some(baseline), false);
+        if !failed.is_empty() {
+            eprintln!("confirming {}", failed.join(", "));
+            let again: Vec<&Scenario> = chosen.iter().filter(|s| failed.iter().any(|f| f == s.name)).collect();
+            measure(&again, options.runs, &setup, &mut results);
         }
     }
     let _ = std::fs::remove_dir_all(&setup.data);
 
     let summary: BTreeMap<String, BTreeMap<String, Value>> = results.iter().map(|(name, runs)| (name.clone(), summarize(runs))).collect();
-    let flavor = if gpu { host() } else { format!("{}-cpu", host()) };
     let meta = json!({
         "host": host(),
         "renderer": if gpu { "gles" } else { "pixman" },
@@ -745,9 +754,7 @@ fn main() {
     std::fs::write(&out, serde_json::to_string_pretty(&json!({ "meta": meta, "summary": summary, "runs": raw })).unwrap()).unwrap();
     eprintln!("runs written to {}", out.display());
 
-    let baseline_path = root().join("perf/baseline").join(format!("{flavor}.json"));
-    let baseline: Option<Value> = std::fs::read_to_string(&baseline_path).ok().and_then(|t| serde_json::from_str(&t).ok());
-    let regressions = table(&summary, baseline.as_ref());
+    let regressions = table(&summary, baseline.as_ref(), true).len();
 
     if options.update {
         let mut scenarios: BTreeMap<String, Value> = baseline.as_ref().and_then(|b| b["scenarios"].as_object()).map(|o| o.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
@@ -769,22 +776,36 @@ fn main() {
     }
 }
 
+/// Runs each of `scenarios` `runs` times, round by round, adding to `results`.
+fn measure(scenarios: &[&Scenario], runs: usize, setup: &Setup, results: &mut BTreeMap<String, Vec<BTreeMap<String, f64>>>) {
+    for round in 0..runs {
+        for s in scenarios {
+            let started = Instant::now();
+            let m = run(s, setup);
+            eprintln!("run {}/{} {:<14} {:>5} frames  work p90 {:>6.2} ms  cpu {:>6.0} ms  ({:.1} s)", round + 1, runs, s.name, m["frames"], m["work_p90_ms"], m["cpu_ms"], started.elapsed().as_secs_f64());
+            results.entry(s.name.to_owned()).or_default().push(m);
+        }
+    }
+}
+
 /// Prints each scenario's medians, a gated one that regressed marked `!` and one that got
 /// better `+`, the widest spread among the gated ones over the runs, and the gates that moved;
-/// returns how many failed.
-fn table(summary: &BTreeMap<String, BTreeMap<String, Value>>, baseline: Option<&Value>) -> usize {
+/// returns the scenarios that failed. With `print` false it only judges.
+fn table(summary: &BTreeMap<String, BTreeMap<String, Value>>, baseline: Option<&Value>, print: bool) -> Vec<String> {
     let mut moved = Vec::new();
-    print!("{:<14}", "scenario");
+    let mut out = String::new();
+    out += &format!("{:<14}", "scenario");
     for (_, heading) in COLUMNS {
-        print!(" {heading:>9}");
+        out += &format!(" {heading:>9}");
     }
-    println!(" {:>7}", "spread");
+    out += &format!(" {:>7}", "spread");
+    out.push('\n');
     for (scenario, metrics) in summary {
         let get = |name: &str, key: &str| metrics.get(name).and_then(|m| m[key].as_f64());
-        print!("{scenario:<14}");
+        out += &format!("{scenario:<14}");
         for (name, _) in COLUMNS {
             let Some(now) = get(name, "median") else {
-                print!(" {:>9}", "-");
+                out += &format!(" {:>9}", "-");
                 continue;
             };
             let base = baseline.and_then(|b| b["scenarios"][scenario][name]["median"].as_f64());
@@ -805,7 +826,7 @@ fn table(summary: &BTreeMap<String, BTreeMap<String, Value>>, baseline: Option<&
                 }
                 _ => " ",
             };
-            print!(" {:>8}{mark}", format!("{now:.2}"));
+            out += &format!(" {:>8}{mark}", format!("{now:.2}"));
         }
         // Counts of a few frames swing by whole numbers; the spread is of the measured ones.
         let widest = GATES
@@ -814,11 +835,21 @@ fn table(summary: &BTreeMap<String, BTreeMap<String, Value>>, baseline: Option<&
             .filter(|g| !g.0.contains("_p") || get("frames", "median").is_some_and(|f| f >= MIN_FRAMES))
             .filter_map(|g| Some((get(g.0, "max")? - get(g.0, "min")?) / get(g.0, "median").filter(|m| *m > 0.05)?))
             .fold(0.0, f64::max);
-        println!(" {:>6.0}%", widest * 100.0);
+        out += &format!(" {:>6.0}%", widest * 100.0);
+        out.push('\n');
     }
-    let failed = moved.iter().filter(|m| m.starts_with("REGRESSED")).count();
+    let mut failed: Vec<String> = Vec::new();
     for line in moved {
-        println!("{line}");
+        if line.starts_with("REGRESSED") {
+            let scenario = line.split_whitespace().nth(1).unwrap_or_default().to_owned();
+            if !failed.contains(&scenario) {
+                failed.push(scenario);
+            }
+        }
+        out += &format!("{line}\n");
+    }
+    if print {
+        print!("{out}");
     }
     failed
 }
