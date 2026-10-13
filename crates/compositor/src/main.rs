@@ -32,10 +32,12 @@ mod output_management;
 mod outputs;
 mod overview;
 mod perf;
+mod picture;
 mod record;
 mod render;
 mod ribbon;
 mod power;
+mod providers;
 mod rotation;
 mod screenshot;
 mod screens;
@@ -52,7 +54,6 @@ mod time;
 mod transform;
 mod turn;
 mod state;
-mod system;
 mod udev;
 mod wallpaper;
 mod winit;
@@ -123,7 +124,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let handle = event_loop.handle();
     state.settings_watch(&handle);
     state.outputs_watch(&handle);
-    state.status_watch(&handle);
+    state.providers_start(&handle);
     if !greeter {
         state.accent.tell = true;
         state.accent_tell();
@@ -141,7 +142,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.notes_start(&handle);
     }
     if headless.is_none() && !greeter {
-        state.cc_start();
+        state.providers_control_start();
     }
     if drm && !greeter {
         state.power_start();

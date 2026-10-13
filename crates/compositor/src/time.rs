@@ -24,3 +24,24 @@ pub fn stamp() -> String {
     let tm = local_now();
     format!("{}-{:02}-{:02} {:02}-{:02}-{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec)
 }
+
+pub fn duration_words(seconds: i64) -> String {
+    let minutes = seconds / 60;
+    match (minutes / 60, minutes % 60) {
+        (0, m) => format!("{m}분"),
+        (h, 0) => format!("{h}시간"),
+        (h, m) => format!("{h}시간 {m}분"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn durations_in_words() {
+        assert_eq!(duration_words(25 * 60), "25분");
+        assert_eq!(duration_words(2 * 3600), "2시간");
+        assert_eq!(duration_words(4800), "1시간 20분");
+    }
+}
