@@ -11,7 +11,7 @@ use smithay::{
 use subline_ipc::Event;
 
 use crate::{
-    ribbon::ColumnWidth,
+    layout::ColumnWidth,
     state::{Subline, window_id},
 };
 

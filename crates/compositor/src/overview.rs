@@ -15,7 +15,7 @@ use crate::theme::{FONT_BODY, FONT_LABEL, HOLE, LONG_PRESS, RADIUS_SMALL, WHITE}
 use crate::{
     displays::Desk,
     gesture::Drag,
-    grids::Layout,
+    layout::Layout,
     home::HomePan,
     ipc::ipc_window,
     motion::{Motion, Scroller, Slide},
@@ -391,7 +391,7 @@ pub struct Scene<'a> {
     pub dock: bool,
     /// The grid it shows.
     pub grid: usize,
-    pub layout: &'a Layout,
+    pub layout: &'a Layout<Window>,
     pub settings: &'a subline_config::Settings,
     pub drag: Option<Drag>,
     pub camera: &'a Camera,
@@ -422,7 +422,7 @@ impl<'a> Scene<'a> {
     pub fn new(
         here: &Here,
         stamp: Stamp,
-        layout: &'a Layout,
+        layout: &'a Layout<Window>,
         settings: &'a subline_config::Settings,
         drag: Option<Drag>,
         shell: &crate::shell::Shell,

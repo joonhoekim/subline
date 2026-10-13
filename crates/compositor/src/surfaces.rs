@@ -9,6 +9,7 @@
 use std::{cell::RefCell, time::Instant};
 
 use smithay::{
+    desktop::Window,
     output::Output,
     utils::{Logical, Rectangle},
     wayland::shell::wlr_layer::Layer,
@@ -18,7 +19,7 @@ use subline_ipc::View;
 
 use crate::{
     displays::Desk,
-    grids::Layout,
+    layout::Layout,
     perf::Laps,
     render::ShellElement,
     state::{Insets, Subline},
@@ -65,7 +66,7 @@ impl Here {
 /// What a surface may read besides its own state, and what it asks the shell to do.
 pub struct Cx<'a> {
     here: &'a Here,
-    pub layout: &'a Layout,
+    pub layout: &'a Layout<Window>,
     pub settings: &'a subline_config::Settings,
     pub config: &'a subline_gesture::Config,
     pub loop_handle: &'a smithay::reexports::calloop::LoopHandle<'static, crate::state::State>,
@@ -102,7 +103,7 @@ pub enum Fx {
     /// An installed app launched, its card grown from where it was tapped.
     Launch(usize, Option<Rectangle<i32, Logical>>),
     /// An installed app launched for its window to go to a place.
-    OpenAt(usize, crate::ribbon::Landing<smithay::desktop::Window>),
+    OpenAt(usize, crate::layout::Landing<smithay::desktop::Window>),
     GoToWindow(smithay::desktop::Window),
     /// The dock's pinned apps, written to the settings.
     Pin(Vec<String>),

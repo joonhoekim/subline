@@ -29,7 +29,7 @@ use crate::{
     render::ShellElement,
     displays::Desk,
     overview::Scene,
-    ribbon::Landing,
+    layout::Landing,
     state::Subline,
     surfaces::{Draw, Here},
     touch::LongPress,

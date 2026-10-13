@@ -4,6 +4,7 @@ use std::{collections::HashMap, time::Instant};
 
 use smithay::{
     backend::renderer::{ImportAll, ImportMem, Renderer},
+    desktop::Window,
     input::keyboard::{Keysym, ModifiersState},
     utils::{Logical, Point, Rectangle},
 };
@@ -14,7 +15,7 @@ use crate::theme::{DIM, FIELD_BG, FONT_BODY, FONT_CLOCK, FONT_DATE, FONT_LABEL, 
 use crate::{
     bake::{Bake, Textures, bake_into},
     desktop::{self, Entry},
-    grids::Layout,
+    layout::Layout,
     motion::{Motion, SETTLED_PX, Scroller},
     render::{Camera, ShellElement},
     state::Subline,
@@ -551,7 +552,7 @@ pub fn slots(cx: &Cx, camera: &Camera, motion: &(Motion, Motion), now: Instant) 
     slots_in(cx.layout, cx.viewport, cx.settings.number("overview.zoom"), camera, motion, now)
 }
 
-pub fn slots_in(layout: &Layout, view: Rectangle<i32, Logical>, overview: f64, camera: &Camera, motion: &(Motion, Motion), now: Instant) -> Vec<HomeSlot> {
+pub fn slots_in(layout: &Layout<Window>, view: Rectangle<i32, Logical>, overview: f64, camera: &Camera, motion: &(Motion, Motion), now: Instant) -> Vec<HomeSlot> {
     let presence = camera.presence(now);
     if !layout.kept() {
         let (index, rest) = (layout.active_workspace(), layout.windows().next().is_none());

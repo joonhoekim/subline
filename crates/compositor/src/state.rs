@@ -609,7 +609,7 @@ fn overlap(a: &crate::bsp::Rect, b: &crate::bsp::Rect) -> bool {
 }
 
 /// The ribbon's motion where `p` is: rows other than the current one do not slide sideways.
-fn slid(p: &crate::ribbon::Placement, offset: Point<i32, Logical>) -> Point<i32, Logical> {
+fn slid(p: &crate::layout::Placement, offset: Point<i32, Logical>) -> Point<i32, Logical> {
     Point::from((if p.scrolls { offset.x } else { 0 }, offset.y))
 }
 
@@ -619,7 +619,7 @@ pub fn parent_of(window: &Window) -> Option<WlSurface> {
 
 impl Subline {
     /// A dialog whose parent is not laid out (another workspace) is not shown.
-    fn dialog_placements(&self, placements: &[(Window, crate::ribbon::Placement)], view: Rectangle<i32, Logical>, offset: Point<i32, Logical>) -> Vec<(Window, Point<i32, Logical>)> {
+    fn dialog_placements(&self, placements: &[(Window, crate::layout::Placement)], view: Rectangle<i32, Logical>, offset: Point<i32, Logical>) -> Vec<(Window, Point<i32, Logical>)> {
         self.dialogs
             .iter()
             .filter_map(|dialog| {
@@ -651,7 +651,7 @@ impl Subline {
             self.dialogs.push(window.clone());
         } else if !is_dialog && let Some(i) = self.dialogs.iter().position(|d| d == window) {
             self.dialogs.remove(i);
-            self.layout_mut().add_window(window.clone(), crate::ribbon::ColumnWidth::Full);
+            self.layout_mut().add_window(window.clone(), crate::layout::ColumnWidth::Full);
         }
         self.shell_changed();
         self.relayout();

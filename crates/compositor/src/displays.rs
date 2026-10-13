@@ -22,9 +22,9 @@ use subline_ipc::View;
 
 use crate::{
     motion::Motion,
-    grids::{Layout, MAX_GRIDS},
+    grids::MAX_GRIDS,
+    layout::{Layout, Mode},
     render::{Camera, OutputElement},
-    ribbon::Mode,
     state::Subline,
 };
 
@@ -350,11 +350,11 @@ impl Subline {
     }
 
     /// The layout of the grid the display at hand shows.
-    pub fn layout(&self) -> &Layout {
+    pub fn layout(&self) -> &Layout<Window> {
         self.grids.get(self.grid_at_hand())
     }
 
-    pub fn layout_mut(&mut self) -> &mut Layout {
+    pub fn layout_mut(&mut self) -> &mut Layout<Window> {
         let grid = self.grid_at_hand();
         self.grids.get_mut(grid)
     }
@@ -460,7 +460,7 @@ impl Subline {
     }
 
     /// An empty layout for grid `grid`, in its mode and on the workspace a login opens.
-    pub fn blank_layout(&self, grid: usize) -> Layout {
+    pub fn blank_layout(&self, grid: usize) -> Layout<Window> {
         let mut layout = Layout::default();
         layout.set_mode(self.grid_mode(grid));
         if layout.kept() {
@@ -975,14 +975,14 @@ impl Subline {
         self.grids
             .numbers()
             .map(|g| {
-                let ribbon = self.grids.get(g);
+                let layout = self.grids.get(g);
                 subline_ipc::GridState {
                     number: g + 1,
                     display: self.owner_of_grid(g).map(|i| self.displays.list[i].output.name()),
                     shown: self.screen_of_grid(g).is_some(),
-                    active_workspace: ribbon.active_workspace(),
-                    windows: ribbon.windows().map(crate::state::window_id).collect(),
-                    size: ribbon.grid().map(|(rows, columns)| [rows, columns]),
+                    active_workspace: layout.active_workspace(),
+                    windows: layout.windows().map(crate::state::window_id).collect(),
+                    size: layout.grid().map(|(rows, columns)| [rows, columns]),
                 }
             })
             .collect()

@@ -77,7 +77,7 @@ impl Picker {
     }
 }
 
-struct Layout {
+struct GreeterLayout {
     card: Rectangle<i32, Logical>,
     user: Rectangle<i32, Logical>,
     password: Rectangle<i32, Logical>,
@@ -273,7 +273,7 @@ impl Subline {
 impl Greeter {
     /// The card and its rows on the login screen's display, `view`; `keys` is the top of the
     /// on-screen keyboard while it is up.
-    fn layout(view: Rectangle<i32, Logical>, keys: Option<i32>) -> Layout {
+    fn layout(view: Rectangle<i32, Logical>, keys: Option<i32>) -> GreeterLayout {
         let w = CARD_W.min(view.size.w - 2 * PAD);
         let h = 2 * PAD + 4 * ROW_H + 3 * GAP;
         let floor = keys.unwrap_or(view.loc.y + view.size.h) - PAD;
@@ -282,7 +282,7 @@ impl Greeter {
         let card = Rectangle::new((view.loc.x + (view.size.w - w) / 2, top).into(), (w, h).into());
         let row = |i: i32| Rectangle::new((card.loc.x + PAD, card.loc.y + PAD + i * (ROW_H + GAP)).into(), (w - 2 * PAD, ROW_H).into());
         let clock = Point::from((view.loc.x + view.size.w / 2, (top - clock_h).max(view.loc.y) + 16));
-        Layout { card, user: row(0), password: row(1), session: row(2), button: row(3), clock }
+        GreeterLayout { card, user: row(0), password: row(1), session: row(2), button: row(3), clock }
     }
 
     fn picker_panel(&self, view: Rectangle<i32, Logical>, keys: Option<i32>) -> Option<(Rectangle<i32, Logical>, usize, f64)> {

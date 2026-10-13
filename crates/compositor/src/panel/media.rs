@@ -55,7 +55,7 @@ pub(super) enum Hit {
     Player(usize),
 }
 
-pub(super) struct Layout {
+pub(super) struct MediaLayout {
     pub(super) size: Size<i32, Logical>,
     pub(super) art: Rectangle<i32, Logical>,
     /// Where the title, artist and album go, beside the art.
@@ -67,7 +67,7 @@ pub(super) struct Layout {
 }
 
 /// Top-left at `loc`, with `others` other players listed under the buttons.
-pub(super) fn layout(loc: Point<i32, Logical>, width: i32, others: usize) -> Layout {
+pub(super) fn layout(loc: Point<i32, Logical>, width: i32, others: usize) -> MediaLayout {
     let (x, inner) = (loc.x + PAD, width - 2 * PAD);
     let mut hits = Vec::new();
     let mut y = loc.y + PAD;
@@ -96,7 +96,7 @@ pub(super) fn layout(loc: Point<i32, Logical>, width: i32, others: usize) -> Lay
         }
         y += PAD / 2;
     }
-    Layout { size: (width, y - loc.y).into(), art, words, track, times, hits, others: list }
+    MediaLayout { size: (width, y - loc.y).into(), art, words, track, times, hits, others: list }
 }
 
 /// Where a finger at `x` puts the position, 0..1 of the track.
@@ -143,7 +143,7 @@ pub(super) fn size(cx: &Cx, kit: &PageKit) -> Size<i32, Logical> {
 }
 
 impl super::Panel {
-    fn media_layout(&mut self, cx: &Cx, kit: &mut PageKit, paint: &mut Paint) -> Option<Layout> {
+    fn media_layout(&mut self, cx: &Cx, kit: &mut PageKit, paint: &mut Paint) -> Option<MediaLayout> {
         kit.providers.active_player()?;
         let rect = self.page_rect(super::PageId::Media, cx, kit, paint)?;
         Some(layout(rect.loc, rect.size.w, media_others(kit.providers).len()))

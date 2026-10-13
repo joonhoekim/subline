@@ -9,7 +9,7 @@ use smithay::reexports::calloop::{
 use subline_config::{Settings, file::Watch};
 
 use crate::{
-    ribbon::Mode,
+    layout::Mode,
     state::{State, Subline},
 };
 

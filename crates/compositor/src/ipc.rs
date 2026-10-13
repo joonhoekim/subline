@@ -16,7 +16,7 @@ use smithay::{
 use subline_ipc::{Event, Reply, Request, Response, SCHEMA_VERSION};
 
 use crate::{
-    ribbon::ColumnWidth,
+    layout::ColumnWidth,
     state::{State, Subline, window_id},
 };
 

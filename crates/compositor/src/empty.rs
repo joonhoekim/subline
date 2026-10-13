@@ -4,18 +4,20 @@
 
 use std::time::Instant;
 
-use smithay::utils::{Logical, Point, Rectangle, Size};
+use smithay::{
+    desktop::Window,
+    utils::{Logical, Point, Rectangle, Size},
+};
 use subline_ipc::View;
 
 use crate::theme::{DIM, FONT, FONT_CLOCK, FONT_DATE, WHITE};
 use crate::{
     bake::{Bake, Textures, bake_into},
     displays::Desk,
-    grids::Layout,
+    layout::{Layout, Mode},
     home::HomeSlot,
     motion::Reveal,
     render::ShellElement,
-    ribbon::Mode,
     state::Subline,
     surfaces::{Cx, Draw, Here},
 };
@@ -85,12 +87,12 @@ pub fn content(settings: &subline_config::Settings, keyboard_attached: bool) -> 
 }
 
 /// Nothing is open where home is now: in kept modes the current cell, otherwise anywhere.
-pub fn at_rest(layout: &Layout) -> bool {
+pub fn at_rest(layout: &Layout<Window>) -> bool {
     if layout.kept() { layout.active_is_empty() } else { layout.windows().next().is_none() }
 }
 
 /// Home stands on the current place in for an empty cell's content, which is not home.
-pub fn applies(view: View, layout: &Layout, content: Content) -> bool {
+pub fn applies(view: View, layout: &Layout<Window>, content: Content) -> bool {
     view == View::Home && at_rest(layout) && content != Content::Home
 }
 
@@ -121,7 +123,7 @@ impl Empty {
     }
 
     /// What the IPC state reports the current place shows, when it is an empty one.
-    pub fn state(&self, view: View, layout: &Layout, content: Content) -> Option<&'static str> {
+    pub fn state(&self, view: View, layout: &Layout<Window>, content: Content) -> Option<&'static str> {
         (view == View::Home && at_rest(layout)).then(|| match content {
             _ if self.raise.is_open() => "home",
             content => content.name(),

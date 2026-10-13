@@ -370,6 +370,7 @@ pub struct Notification {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum View {
+    /// The windows at work, in whichever mode the grid is: a ribbon of workspaces or cells.
     Ribbon,
     Home,
     Overview,

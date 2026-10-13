@@ -197,8 +197,9 @@ pub enum Mode {
     Grid { rows: usize, columns: usize },
 }
 
+/// A grid's arrangement of windows: workspaces in a ribbon, or cells in rows and columns.
 #[derive(Debug)]
-pub struct Ribbon<W> {
+pub struct Layout<W> {
     workspaces: Vec<Workspace<W>>,
     active: usize,
     mode: Mode,
@@ -206,7 +207,7 @@ pub struct Ribbon<W> {
     cell: (i32, i32),
 }
 
-impl<W> Default for Ribbon<W> {
+impl<W> Default for Layout<W> {
     fn default() -> Self {
         Self { workspaces: vec![Workspace::default()], active: 0, mode: Mode::Dynamic, cell: (1600, 1000) }
     }
@@ -215,7 +216,7 @@ impl<W> Default for Ribbon<W> {
 /// A tile's share of its split steps through these.
 const SHARES: [f64; 3] = [1.0 / 3.0, 1.0 / 2.0, 2.0 / 3.0];
 
-impl<W: PartialEq + Clone> Ribbon<W> {
+impl<W: PartialEq + Clone> Layout<W> {
     pub fn workspaces(&self) -> &[Workspace<W>] {
         &self.workspaces
     }
@@ -981,15 +982,15 @@ mod tests {
 
     const WHOLE: Rect = Rect { x: 0, y: 0, w: 1200, h: 800 };
 
-    fn ribbon(windows: &[u32]) -> Ribbon<u32> {
-        let mut r = Ribbon::default();
+    fn ribbon(windows: &[u32]) -> Layout<u32> {
+        let mut r = Layout::default();
         for &w in windows {
             r.add_window(w, ColumnWidth::Full);
         }
         r
     }
 
-    fn order(r: &Ribbon<u32>, ws: usize) -> Vec<u32> {
+    fn order(r: &Layout<u32>, ws: usize) -> Vec<u32> {
         r.workspaces()[ws].columns().iter().map(|c| c.window).collect()
     }
 
@@ -1042,7 +1043,7 @@ mod tests {
 
     #[test]
     fn closing_keeps_other_widths_and_order() {
-        let mut r = Ribbon::default();
+        let mut r = Layout::default();
         r.add_window(1, ColumnWidth::Third);
         r.add_window(2, ColumnWidth::TwoThirds);
         r.add_window(3, ColumnWidth::Half);
@@ -1080,11 +1081,11 @@ mod tests {
 
     #[test]
     fn arrange_scrolls_minimally() {
-        let mut r = Ribbon::default();
+        let mut r = Layout::default();
         r.add_window(1, ColumnWidth::Half);
         r.add_window(2, ColumnWidth::Half);
         r.add_window(3, ColumnWidth::Half);
-        let xs = |r: &mut Ribbon<u32>| r.arrange(1200, 800, WHOLE).iter().map(|(_, p)| p.x).collect::<Vec<_>>();
+        let xs = |r: &mut Layout<u32>| r.arrange(1200, 800, WHOLE).iter().map(|(_, p)| p.x).collect::<Vec<_>>();
         assert_eq!(xs(&mut r), [-600, 0, 600]);
         r.focus_column(-1);
         assert_eq!(xs(&mut r), [-600, 0, 600]);
@@ -1094,7 +1095,7 @@ mod tests {
 
     #[test]
     fn arrange_pulls_columns_after_close() {
-        let mut r = Ribbon::default();
+        let mut r = Layout::default();
         r.add_window(1, ColumnWidth::Half);
         r.add_window(2, ColumnWidth::Half);
         r.add_window(3, ColumnWidth::Half);
@@ -1116,12 +1117,12 @@ mod tests {
 
     #[test]
     fn a_ribbon_beside_a_bar_scrolls_within_the_area() {
-        let mut r = Ribbon::default();
+        let mut r = Layout::default();
         r.add_window(1, ColumnWidth::Half);
         r.add_window(2, ColumnWidth::Half);
         r.add_window(3, ColumnWidth::Half);
         let area = Rect { x: 200, y: 0, w: 1000, h: 800 };
-        let spans = |r: &mut Ribbon<u32>| r.arrange(1200, 800, area).iter().map(|(_, p)| (p.x, p.x + p.width)).collect::<Vec<_>>();
+        let spans = |r: &mut Layout<u32>| r.arrange(1200, 800, area).iter().map(|(_, p)| (p.x, p.x + p.width)).collect::<Vec<_>>();
         assert_eq!(spans(&mut r), [(-300, 200), (200, 700), (700, 1200)], "the last column rests at the right edge");
         assert_eq!(r.rest(1200).0, 500);
         assert_eq!(r.neighbor_step(-1, 1200, area.w), Some(500), "a column is a share of the area");
@@ -1133,7 +1134,7 @@ mod tests {
 
     #[test]
     fn a_grid_keeps_its_cells_in_the_area() {
-        let mut r: Ribbon<u32> = Ribbon::default();
+        let mut r: Layout<u32> = Layout::default();
         r.set_mode(Mode::Grid { rows: 2, columns: 2 });
         r.add_window(1, ColumnWidth::Full);
         let area = Rect { x: 10, y: 32, w: 1180, h: 760 };
@@ -1154,7 +1155,7 @@ mod tests {
 
     #[test]
     fn widening_and_narrowing_by_sixths() {
-        let mut r = Ribbon::default();
+        let mut r = Layout::default();
         r.add_window(1, ColumnWidth::Half);
         assert!(r.resize_active(1));
         assert_eq!(r.workspaces()[0].columns()[0].width.pixels(1200), 800);
@@ -1172,7 +1173,7 @@ mod tests {
 
     #[test]
     fn width_cycles_through_presets() {
-        let mut r = Ribbon::default();
+        let mut r = Layout::default();
         r.add_window(1, ColumnWidth::Third);
         let mut seen = vec![];
         for _ in 0..4 {
@@ -1197,8 +1198,8 @@ mod tests {
         assert!(!r.focus_workspace_at(9));
     }
 
-    fn fixed(count: usize) -> Ribbon<u32> {
-        let mut r = Ribbon::default();
+    fn fixed(count: usize) -> Layout<u32> {
+        let mut r = Layout::default();
         r.set_mode(Mode::Fixed(count));
         r
     }
@@ -1292,14 +1293,14 @@ mod tests {
         assert_eq!(order(&r, 2), [1, 2], "past the last: the last, at its end");
     }
 
-    fn grid(rows: usize, columns: usize) -> Ribbon<u32> {
-        let mut r = Ribbon::default();
+    fn grid(rows: usize, columns: usize) -> Layout<u32> {
+        let mut r = Layout::default();
         r.set_mode(Mode::Grid { rows, columns });
         r.arrange(1200, 800, WHOLE);
         r
     }
 
-    fn rects(r: &mut Ribbon<u32>) -> Vec<(u32, (i32, i32, i32, i32))> {
+    fn rects(r: &mut Layout<u32>) -> Vec<(u32, (i32, i32, i32, i32))> {
         r.arrange(1200, 800, WHOLE).into_iter().map(|(w, p)| (*w, (p.x, p.y, p.width, p.height))).collect()
     }
 
@@ -1425,7 +1426,7 @@ mod tests {
         r.add_window(1, ColumnWidth::Full);
         assert!(!r.cycle_active_width(), "a lone tile has no split");
         r.add_window(2, ColumnWidth::Full);
-        let width = |r: &mut Ribbon<u32>| rects(r).iter().find(|(w, _)| *w == 2).unwrap().1.2;
+        let width = |r: &mut Layout<u32>| rects(r).iter().find(|(w, _)| *w == 2).unwrap().1.2;
         assert!(r.cycle_active_width());
         assert_eq!(width(&mut r), 800, "a half becomes two thirds");
         r.cycle_active_width();
@@ -1602,7 +1603,7 @@ mod tests {
         let dirs = [Dir::Left, Dir::Right, Dir::Up, Dir::Down];
         for seed in 0..1000 {
             let mut rng = crate::bsp::tests::Rng::new(seed);
-            let mut r: Ribbon<u32> = Ribbon::default();
+            let mut r: Layout<u32> = Layout::default();
             r.set_mode(any_mode(&mut rng));
             let mut windows: Vec<u32> = Vec::new();
             let mut next = 0;

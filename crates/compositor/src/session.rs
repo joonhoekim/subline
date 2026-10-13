@@ -16,7 +16,7 @@ use crate::{
     bsp::Shape,
     desktop,
     ipc::ipc_window,
-    ribbon::{ColumnWidth, Mode},
+    layout::{ColumnWidth, Mode},
     state::{Subline, window_id},
 };
 
@@ -151,7 +151,7 @@ impl Subline {
         let modes: Vec<Mode> = (0..saved.grids.len()).map(|g| self.grids.get(g).mode()).collect();
         let target = |g: usize, w: usize| match modes[g] {
             Mode::Grid { rows, columns } => match was(g) {
-                Some([was_rows, was]) => crate::ribbon::centred_cell(w, (was_rows, was), (rows, columns)),
+                Some([was_rows, was]) => crate::layout::centred_cell(w, (was_rows, was), (rows, columns)),
                 None => w.min(rows * columns - 1),
             },
             Mode::Fixed(count) => w.min(count - 1),
@@ -313,10 +313,10 @@ impl Subline {
                 saved.grids.push(SavedGrid::default());
                 continue;
             };
-            let ribbon = self.grids.get(g);
-            let size = ribbon.grid().map(|(rows, columns)| [rows, columns]);
-            let mut grid = SavedGrid { active: ribbon.active_workspace(), workspaces: Vec::new(), display: Some(home), size };
-            for ws in ribbon.workspaces() {
+            let layout = self.grids.get(g);
+            let size = layout.grid().map(|(rows, columns)| [rows, columns]);
+            let mut grid = SavedGrid { active: layout.active_workspace(), workspaces: Vec::new(), display: Some(home), size };
+            for ws in layout.workspaces() {
                 let columns: Vec<SavedColumn> = ws
                     .columns()
                     .iter()

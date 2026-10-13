@@ -17,7 +17,7 @@ use crate::theme::{ACCENT, FONT, FONT_SMALL, WHITE};
 use crate::{
     ipc::ipc_window,
     render::ShellElement,
-    ribbon::Mode,
+    layout::Mode,
     panel::PanelKind,
     shell::TopZone,
     state::Subline,

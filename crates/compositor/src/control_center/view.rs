@@ -41,7 +41,7 @@ pub(super) const CARD: [u8; 4] = [46, 49, 56, 255];
 pub(super) const DANGER: [u8; 4] = [120, 40, 34, 255];
 pub(super) const HOLD_DANGER: [u8; 4] = [214, 64, 50, 255];
 
-pub(super) struct Layout {
+pub(super) struct CcLayout {
     pub(super) size: Size<i32, Logical>,
     pub(super) header: Point<i32, Logical>,
     pub(super) hits: Vec<(Rectangle<i32, Logical>, Hit)>,
@@ -52,7 +52,7 @@ pub(super) struct Layout {
 }
 
 impl crate::panel::Panel {
-    pub(super) fn cc_layout(&self, providers: &Providers, frame: Instant, loc: Point<i32, Logical>, width: i32) -> Layout {
+    pub(super) fn cc_layout(&self, providers: &Providers, frame: Instant, loc: Point<i32, Logical>, width: i32) -> CcLayout {
         let (x, inner) = (loc.x + PAD, width - 2 * PAD);
         let mut hits = Vec::new();
         let mut y = loc.y + PAD;
@@ -111,7 +111,7 @@ impl crate::panel::Panel {
                 y += MEDIA_H + GAP;
             }
         }
-        Layout { size: (width, y - loc.y + PAD - GAP).into(), header, hits, sliders, media, sub }
+        CcLayout { size: (width, y - loc.y + PAD - GAP).into(), header, hits, sliders, media, sub }
     }
 
     pub(crate) fn cc_size(&self, cx: &Cx, kit: &PageKit) -> Size<i32, Logical> {
