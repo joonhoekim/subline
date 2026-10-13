@@ -5,6 +5,8 @@ mod common;
 
 use std::{sync::atomic::Ordering, time::Duration};
 
+use subline_ipc::Request;
+
 use common::{Compositor, Shot, capture::{Capturer, Copy}, client::TestWindow, wait_for};
 
 fn open(compositor: &Compositor, app: &str, color: u32) -> TestWindow {
@@ -83,4 +85,17 @@ fn image_copy_capture_sees_what_the_screenshot_sees() {
     let shot = compositor.screenshot_of(Some("headless-2"));
     assert_eq!((copy.width, copy.height), (800, 600));
     assert_eq!(differing(copy, &shot, (0, 0)), 0);
+}
+
+#[test]
+fn screencopy_with_damage_sees_a_display_plugged_in_again() {
+    let compositor = Compositor::start_rotated("1280x800,800x600", 0);
+    let mut capturer = Capturer::connect(&compositor.wayland);
+    assert!(capturer.screencopy("headless-2", None, true, Duration::from_secs(5)).is_some(), "the first copy");
+
+    compositor.send(Request::OutputRemove { name: "headless-2".into() });
+    compositor.send(Request::OutputAdd { size: [1024, 768], scale: None });
+    capturer.bind_outputs();
+    let copy = capturer.screencopy("headless-2", None, true, Duration::from_secs(5)).expect("the display back under the same name is copied");
+    assert!(copy.damage.contains(&(0, 0, 1024, 768)), "all of it is new: {:?}", copy.damage);
 }

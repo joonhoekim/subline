@@ -18,7 +18,7 @@ use smithay::{
         },
     },
     desktop::Window,
-    output::Output,
+    output::{Output, OutputModeSource},
     reexports::{
         pixman::Image,
         wayland_protocols_wlr::screencopy::v1::server::zwlr_screencopy_frame_v1::{self, ZwlrScreencopyFrameV1},
@@ -34,7 +34,7 @@ use smithay::{
 use crate::{render::CLEAR, state::Subline};
 
 /// What a copy is made of: a display, or one window alone (made at any display's frame).
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub enum Source {
     Output(Output),
     Window(Window),
@@ -99,7 +99,7 @@ pub fn constraints(size: Size<i32, Buffer>) -> BufferConstraints {
 pub struct Captures {
     pending: Vec<Capture>,
     /// What each client object last saw of each source.
-    trackers: HashMap<(u64, String), OutputDamageTracker>,
+    trackers: HashMap<(u64, Source), OutputDamageTracker>,
     next: u64,
 }
 
@@ -245,14 +245,15 @@ impl Subline {
         due
     }
 
-    /// Copies of displays and windows that are gone fail.
+    /// Copies of displays and windows that are gone fail, and what was seen of them is forgotten.
     pub fn captures_drop_gone(&mut self) {
-        let known = |c: &Capture| match &c.source {
+        let known = |s: &Source| match s {
             Source::Output(o) => self.displays.list.iter().any(|d| &d.output == o) || self.displays.mirrors.iter().any(|m| &m.output == o),
             Source::Window(w) => w.alive(),
         };
-        let (keep, gone): (Vec<_>, Vec<_>) = std::mem::take(&mut self.captures.pending).into_iter().partition(known);
+        let (keep, gone): (Vec<_>, Vec<_>) = std::mem::take(&mut self.captures.pending).into_iter().partition(|c| known(&c.source));
         self.captures.pending = keep;
+        self.captures.trackers.retain(|(_, s), _| known(s));
         for c in gone {
             c.reply.fail();
         }
@@ -308,7 +309,7 @@ impl Subline {
             let damage = match capture.damage {
                 None => None,
                 Some(key) => {
-                    let tracker = self.captures.trackers.entry((key, output.name())).or_insert_with(|| OutputDamageTracker::from_output(output));
+                    let tracker = self.captures.trackers.entry((key, Source::Output(output.clone()))).or_insert_with(|| OutputDamageTracker::from_output(output));
                     match tracker.damage_output(1, &elements) {
                         Ok((Some(damage), _)) => Some(damage.iter().map(|r| buffer_rect(transform.invert().transform_rect_in(*r, &geo))).collect()),
                         Ok((None, _)) => {
@@ -347,8 +348,10 @@ impl Subline {
         let damage = match capture.damage {
             None => None,
             Some(key) => {
-                let key = (key, format!("window {} {}x{}", crate::state::window_id(&window), size.w, size.h));
-                let tracker = self.captures.trackers.entry(key).or_insert_with(|| OutputDamageTracker::new(physical, scale, Transform::Normal));
+                let tracker = self.captures.trackers.entry((key, capture.source.clone())).or_insert_with(|| OutputDamageTracker::new(physical, scale, Transform::Normal));
+                if *tracker.mode() != (OutputModeSource::Static { size: physical, scale: scale.into(), transform: Transform::Normal }) {
+                    *tracker = OutputDamageTracker::new(physical, scale, Transform::Normal);
+                }
                 match tracker.damage_output(1, &elements) {
                     Ok((Some(damage), _)) => Some(damage.iter().map(|r| buffer_rect(*r)).collect()),
                     Ok((None, _)) => {
