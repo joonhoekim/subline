@@ -219,7 +219,7 @@ impl Subline {
         let width = self.note_w();
         let panel_w = width + 2 * LIST_PAD;
         if self.notes.list.is_empty() {
-            let list = Rectangle::new(loc, (panel_w, EMPTY_H + self.shell.panel.notes.height.value(self.frame).round() as i32).into());
+            let list = Rectangle::new(loc, (panel_w, EMPTY_H + self.desk.shell.panel.notes.height.value(self.frame).round() as i32).into());
             return PanelLayout { size: list.size, scroll_max: 0.0, list, cards: Vec::new(), folds: Vec::new() };
         }
         let top = LIST_PAD + LIST_HEADER;
@@ -227,7 +227,7 @@ impl Subline {
         let mut y = top;
         let (mut cards, mut folds) = (Vec::new(), Vec::new());
         for (key, members) in self.notes_groups() {
-            let slide = self.shell.panel.notes.groups.get(&key).filter(|_| members.len() > 1);
+            let slide = self.desk.shell.panel.notes.groups.get(&key).filter(|_| members.len() > 1);
             let open = if members.len() > 1 { slide.map_or(0.0, |s| s.value(self.frame).clamp(0.0, 1.0)) } else { 1.0 };
             let stacked = members.len() > 1 && slide.is_none_or(|s| s.target == 0.0);
             if members.len() > 1 && open > 0.0 {
@@ -260,14 +260,14 @@ impl Subline {
             y = group_top + (stacked_h as f64 + (laid_h - stacked_h) as f64 * open).round() as i32 + CARD_GAP;
         }
         let full = y - CARD_GAP + LIST_PAD;
-        let h = (full + self.shell.panel.notes.height.value(self.frame).round() as i32).min(max_h);
+        let h = (full + self.desk.shell.panel.notes.height.value(self.frame).round() as i32).min(max_h);
         let list = Rectangle::new(loc + Point::from((0, top)), (panel_w, h - top - LIST_PAD).into());
         PanelLayout { size: (panel_w, h).into(), scroll_max: (full - h) as f64, list, cards, folds }
     }
 
     pub(super) fn notes_panel_now(&mut self, now: Instant) -> Option<(Rectangle<i32, Logical>, PanelLayout)> {
         let panel = self.page_rect(crate::panel::PageId::Notifications)?;
-        let scroll = self.shell.panel.notes.scroll.value(now);
+        let scroll = self.desk.shell.panel.notes.scroll.value(now);
         Some((panel, self.notes_panel_layout(panel.loc, panel.size.h, scroll)))
     }
 
@@ -288,7 +288,7 @@ impl Subline {
             return elements;
         }
         let Some(view) = self.viewport() else { return elements };
-        let scroll = self.shell.panel.notes.scroll.value(self.frame);
+        let scroll = self.desk.shell.panel.notes.scroll.value(self.frame);
         let layout = self.notes_panel_layout(panel.loc, panel.size.h, scroll);
         let title = self.paint.label("알림", FONT, WHITE, scale);
         let mid = |h: i32| (LIST_HEADER - h) / 2;
@@ -301,7 +301,7 @@ impl Subline {
         let list = layout.list;
         // Cut off at the list's top and bottom only: a card swiped sideways leaves the panel,
         // unless the panel's tabs are sliding.
-        let (x, w) = self.shell.panel.clip.map_or((view.loc.x, view.size.w), |c| (c.loc.x, c.size.w));
+        let (x, w) = self.desk.shell.panel.clip.map_or((view.loc.x, view.size.w), |c| (c.loc.x, c.size.w));
         let clip = Rectangle::<i32, Logical>::new((x, list.loc.y).into(), (w, list.size.h).into()).to_physical_precise_round(scale);
         let shown = |elements: &mut Vec<ShellElement<R>>, rect: Rectangle<i32, Logical>, parts: Vec<ShellElement<R>>| {
             if rect.loc.y < list.loc.y || rect.loc.y + rect.size.h > list.loc.y + list.size.h {

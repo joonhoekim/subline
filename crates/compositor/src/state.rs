@@ -40,10 +40,7 @@ use crate::{
     bsp::Rect,
     gesture::{ActionSwipe, Drag, ZoomSwipe},
     indicator::Indicator,
-    shell::Shell,
     ipc::IpcServer,
-    motion::Motion,
-    render::Camera,
 };
 
 /// Logical px kept clear along each side of a display, by the strip today.
@@ -108,6 +105,8 @@ pub struct Subline {
     _presentation_state: smithay::wayland::presentation::PresentationState,
 
     pub space: Space<Window>,
+    /// The shell of the display at hand.
+    pub desk: Box<crate::displays::Desk>,
     pub displays: crate::displays::Displays,
     /// Connected monitors, how each is set up and the arrangements remembered.
     pub outputs: crate::outputs::Outputs,
@@ -131,24 +130,15 @@ pub struct Subline {
     pub indicator: Indicator,
     /// Opened where the backend may have motors, so headless tests stay still.
     pub haptics: crate::haptics::Haptics,
-    pub shell: Shell,
-    pub camera: Camera,
     pub shell_touch: Option<crate::overview::ShellTouch>,
     /// Where on the strip a pull from the top began.
     pub top_zone: Option<crate::shell::TopZone>,
     pub shell_pointer: bool,
-    pub overview: crate::overview::Overview,
-    pub tiles: crate::tiles::Tiles,
-    pub highlight: crate::focus::Highlight,
     pub accent: crate::accent::Accent,
-    pub dock: crate::dock::Dock,
-    pub strip: crate::strip::Strip,
     /// What the shell shows of the system.
     pub providers: crate::providers::Providers,
     pub paint: crate::text::Paint,
     pub home: crate::home::Home,
-    pub empty: crate::empty::Empty,
-    pub wallpaper: crate::wallpaper::Wallpaper,
     pub perf: crate::perf::Perf,
     pub icons: crate::icons::Icons,
     pub text_inputs: crate::text_input::TextInputs,
@@ -173,16 +163,9 @@ pub struct Subline {
     /// A screenshot for the frame of a display to take.
     pub screenshot_request: Option<(smithay::output::Output, std::path::PathBuf)>,
     pub edge: Option<(subline_gesture::Edge, f64)>,
-    pub motion: (Motion, Motion),
     /// Every animation in a frame is read at this one time.
     pub frame: Instant,
     pub frames: crate::frame::Frames,
-    /// Where the view last rested: along the row, the row, the workspace, and the mode then.
-    pub settled: Option<(i32, usize, usize, crate::ribbon::Mode)>,
-    /// Each window's cell (or column) as laid out in the space, what the overview spreads apart.
-    pub cells: Vec<(Window, Rectangle<i32, Logical>)>,
-    /// In grid mode, every cell as laid out in the space, empty or not.
-    pub grid_cells: Vec<Rectangle<i32, Logical>>,
 
     pub compositor_state: CompositorState,
     pub xdg_shell_state: XdgShellState,
@@ -237,6 +220,7 @@ impl Subline {
             dmabuf_state: smithay::wayland::dmabuf::DmabufState::new(),
             _presentation_state: presentation_state,
             space: Space::default(),
+            desk: Default::default(),
             displays: Default::default(),
             outputs: crate::outputs::Outputs::load(),
             dialogs: Vec::new(),
@@ -254,22 +238,13 @@ impl Subline {
             action_swipe: None,
             indicator: Indicator::default(),
             haptics: Default::default(),
-            shell: Shell::default(),
-            camera: Camera::default(),
             shell_touch: None,
             top_zone: None,
             shell_pointer: false,
-            overview: Default::default(),
-            tiles: Default::default(),
-            highlight: Default::default(),
             accent: Default::default(),
-            dock: Default::default(),
-            strip: Default::default(),
             providers: Default::default(),
             paint: Default::default(),
             home: Default::default(),
-            empty: Default::default(),
-            wallpaper: Default::default(),
             perf: Default::default(),
             icons: Default::default(),
             text_inputs: Default::default(),
@@ -289,12 +264,8 @@ impl Subline {
             cc: Default::default(),
             screenshot_request: None,
             edge: None,
-            motion: (Motion::Still, Motion::Still),
             frame: Instant::now(),
             frames: Default::default(),
-            settled: None,
-            cells: Vec::new(),
-            grid_cells: Vec::new(),
             compositor_state,
             xdg_shell_state,
             shm_state,
@@ -395,10 +366,10 @@ impl Subline {
 
     /// The display at hand's own motion.
     pub fn desk_animating(&self) -> bool {
-        self.motion.0.is_moving()
-            || self.motion.1.is_moving()
-            || self.camera.is_moving()
-            || self.shell.panel.is_moving()
+        self.desk.motion.0.is_moving()
+            || self.desk.motion.1.is_moving()
+            || self.desk.camera.is_moving()
+            || self.desk.shell.panel.is_moving()
             || self.empty_animating()
             || self.overview_animating()
             || self.dock_animating()
@@ -536,22 +507,22 @@ impl Subline {
         let (along, row) = self.layout().rest(view.size.w);
         let mode = self.layout().mode();
         let mut moved = false;
-        if !commit && self.settled != Some((along, row, ws, mode)) {
+        if !commit && self.desk.settled != Some((along, row, ws, mode)) {
             return None;
         }
-        if let Some((old_along, old_row, old_ws, old_mode)) = self.settled.replace((along, row, ws, mode))
+        if let Some((old_along, old_row, old_ws, old_mode)) = self.desk.settled.replace((along, row, ws, mode))
             && old_mode == mode
         {
             moved = old_ws != ws;
             let omega = self.recognizer.config.spring_omega;
             // Another ribbon's scroll is not a horizontal move; a grid's rows share theirs.
             if old_row == row || self.layout().grid().is_some() {
-                self.motion.0.shift((along - old_along) as f64, now, omega);
+                self.desk.motion.0.shift((along - old_along) as f64, now, omega);
             }
-            self.motion.1.shift((row as f64 - old_row as f64) * view.size.h as f64, now, omega);
+            self.desk.motion.1.shift((row as f64 - old_row as f64) * view.size.h as f64, now, omega);
         }
         self.dock_fade_tick(now);
-        let mut offset = Point::from((self.motion.0.value(now).round() as i32, self.motion.1.value(now).round() as i32));
+        let mut offset = Point::from((self.desk.motion.0.value(now).round() as i32, self.desk.motion.1.value(now).round() as i32));
         if self.on_osk_display()
             && let (Some(focus), Some((_, Some(cursor)))) = (self.text_inputs.focus().cloned(), self.text_inputs.active())
             && let Some((window, p)) = placements.iter().find(|(w, _)| w.toplevel().unwrap().wl_surface() == &focus)
@@ -571,8 +542,8 @@ impl Subline {
         }
 
         let dialogs = self.dialog_placements(&placements, view, offset);
-        self.cells = placements.iter().map(|(w, p)| (w.clone(), place(p.cell, view.loc + slid(p, offset)))).collect();
-        self.grid_cells = match self.layout().grid() {
+        self.desk.cells = placements.iter().map(|(w, p)| (w.clone(), place(p.cell, view.loc + slid(p, offset)))).collect();
+        self.desk.grid_cells = match self.layout().grid() {
             Some((rows, columns)) => {
                 let (ar, ac) = self.layout().cell_of(ws);
                 let area = insets.area(view.size.w, view.size.h);
@@ -630,7 +601,7 @@ impl Subline {
         let visible = placements.iter().filter(|(_, p)| overlap(&crate::bsp::Rect { x: p.x, y: p.y, w: p.width, h: p.height }, &screen)).count();
         self.highlight_update(visible);
 
-        let emptied = self.shell.view == subline_ipc::View::Ribbon && self.layout().active_is_empty() && self.drag.is_none() && !self.lifting();
+        let emptied = self.desk.shell.view == subline_ipc::View::Ribbon && self.layout().active_is_empty() && self.drag.is_none() && !self.lifting();
         let mapped = placements.into_iter().map(|(w, _)| w).chain(dialogs.into_iter().map(|(d, _)| d)).collect();
         Some((mapped, active, self.layout().kept() && (moved || emptied)))
     }

@@ -111,11 +111,11 @@ pub struct Target {
 
 impl Subline {
     pub fn lifting(&self) -> bool {
-        matches!(self.tiles.touch, Some(TileTouch { kind: Held::Lift(_), .. }))
+        matches!(self.desk.tiles.touch, Some(TileTouch { kind: Held::Lift(_), .. }))
     }
 
     pub fn lifted(&self) -> Option<&Window> {
-        match &self.tiles.touch {
+        match &self.desk.tiles.touch {
             Some(TileTouch { kind: Held::Lift(lift), .. }) => Some(&lift.window),
             _ => None,
         }
@@ -124,21 +124,21 @@ impl Subline {
     /// How far from its place `window` is drawn while it springs there.
     pub fn tile_shift(&self, window: &Window) -> Point<f64, Logical> {
         let now = self.frame;
-        self.tiles.shifts.iter().find(|(w, ..)| w == window).map_or_else(Point::default, |(_, x, y)| (x.value(now), y.value(now)).into())
+        self.desk.tiles.shifts.iter().find(|(w, ..)| w == window).map_or_else(Point::default, |(_, x, y)| (x.value(now), y.value(now)).into())
     }
 
     /// In grid mode on the ribbon at rest, the line under `pos` of the current cell's: the
     /// nearest whose finger-wide band holds it.
     pub fn seam_at(&self, pos: Point<f64, Logical>) -> Option<(usize, Seam)> {
-        if self.shell.view != View::Ribbon || self.layout().grid().is_none() || self.drag.is_some() || self.edge.is_some() {
+        if self.desk.shell.view != View::Ribbon || self.layout().grid().is_none() || self.drag.is_some() || self.edge.is_some() {
             return None;
         }
-        let moving = self.motion.0.is_moving() || self.motion.1.is_moving();
-        if moving || self.camera.zoom(Instant::now()) < 0.999 || self.over_popup(pos) {
+        let moving = self.desk.motion.0.is_moving() || self.desk.motion.1.is_moving();
+        if moving || self.desk.camera.zoom(Instant::now()) < 0.999 || self.over_popup(pos) {
             return None;
         }
         let cell = self.layout().active_workspace();
-        let origin = self.grid_cells.get(cell)?.loc.to_f64();
+        let origin = self.desk.grid_cells.get(cell)?.loc.to_f64();
         let half = self.mm(SEAM_MM) / 2.0;
         self.layout()
             .seams(cell)
@@ -169,17 +169,17 @@ impl Subline {
     pub fn tiles_claims(&mut self, event: TouchEvent) -> bool {
         match event {
             TouchEvent::Down { slot, x, y } => {
-                if self.tiles.touch.is_some() {
+                if self.desk.tiles.touch.is_some() {
                     return false;
                 }
                 let Some(pos) = self.denormalized(x, y) else { return false };
                 let Some((cell, seam)) = self.seam_at(pos) else { return false };
                 let Some(base) = self.layout_mut().seam_ratio(cell, seam.split) else { return false };
                 let at = Instant::now();
-                self.tiles.snap = None;
+                self.desk.tiles.snap = None;
                 let velocity = VelocityTracker::new(self.recognizer.config.velocity_window_us);
                 let drag = SeamDrag { cell, seam, base, at, moved: false, clamped: false, velocity };
-                self.tiles.touch = Some(TileTouch { slot, start: pos, last: pos, kind: Held::Seam(drag) });
+                self.desk.tiles.touch = Some(TileTouch { slot, start: pos, last: pos, kind: Held::Seam(drag) });
                 let _ = self.loop_handle.insert_source(Timer::from_duration(LONG_PRESS), move |_, _, state| {
                     state.seam_held(at);
                     TimeoutAction::Drop
@@ -187,8 +187,8 @@ impl Subline {
                 self.request_redraw();
                 true
             }
-            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => self.tiles.touch.as_ref().is_some_and(|t| t.slot == slot),
-            TouchEvent::Frame | TouchEvent::Cancel => self.tiles.touch.is_some(),
+            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => self.desk.tiles.touch.as_ref().is_some_and(|t| t.slot == slot),
+            TouchEvent::Frame | TouchEvent::Cancel => self.desk.tiles.touch.is_some(),
         }
     }
 
@@ -197,7 +197,7 @@ impl Subline {
             TouchEvent::Motion { x, y, .. } => {
                 let Some(pos) = self.denormalized(x, y) else { return };
                 let threshold = self.mm(self.recognizer.config.move_threshold_mm);
-                let Some(touch) = &mut self.tiles.touch else { return };
+                let Some(touch) = &mut self.desk.tiles.touch else { return };
                 touch.last = pos;
                 let d = pos - touch.start;
                 match &mut touch.kind {
@@ -230,7 +230,7 @@ impl Subline {
                 }
             }
             TouchEvent::Up { .. } => {
-                let Some(touch) = self.tiles.touch.take() else { return };
+                let Some(touch) = self.desk.tiles.touch.take() else { return };
                 match touch.kind {
                     Held::Lift(lift) => self.lift_drop(lift, touch.last, true),
                     Held::Seam(drag) if drag.moved => {
@@ -243,7 +243,7 @@ impl Subline {
                 self.request_redraw();
             }
             TouchEvent::Cancel => {
-                let Some(touch) = self.tiles.touch.take() else { return };
+                let Some(touch) = self.desk.tiles.touch.take() else { return };
                 match touch.kind {
                     Held::Lift(lift) => self.lift_drop(lift, touch.last, false),
                     Held::Seam(drag) if drag.moved => {
@@ -270,7 +270,7 @@ impl Subline {
         let mut slide = Slide::at(now_ratio);
         let inside = (min..=1.0 - min).contains(&(drag.base + along / len));
         slide.go(target, if inside { velocity / len } else { 0.0 }, Instant::now(), omega);
-        self.tiles.snap = Some((drag.cell, drag.seam.split, slide));
+        self.desk.tiles.snap = Some((drag.cell, drag.seam.split, slide));
         self.request_redraw();
     }
 
@@ -278,22 +278,22 @@ impl Subline {
     fn seam_tap(&mut self, pos: Point<f64, Logical>) {
         let now = Instant::now();
         let near = self.mm(SEAM_MM);
-        match self.tiles.last_tap.take() {
+        match self.desk.tiles.last_tap.take() {
             Some((at, last)) if now.duration_since(at) < DOUBLE_TAP && (pos - last).x.hypot((pos - last).y) < near => {
                 self.tiles_maximize();
             }
-            _ => self.tiles.last_tap = Some((now, pos)),
+            _ => self.desk.tiles.last_tap = Some((now, pos)),
         }
     }
 
     fn seam_held(&mut self, at: Instant) {
-        let Some(TileTouch { slot, start, kind: Held::Seam(drag), .. }) = &self.tiles.touch else { return };
+        let Some(TileTouch { slot, start, kind: Held::Seam(drag), .. }) = &self.desk.tiles.touch else { return };
         if drag.at != at || drag.moved {
             return;
         }
         let (slot, start) = (*slot, *start);
         let Some(window) = self.window_at(start).filter(|w| self.layout().windows().any(|r| r == w)) else { return };
-        self.tiles.last_tap = None;
+        self.desk.tiles.last_tap = None;
         self.tiles_lift(slot, window, start);
     }
 
@@ -301,22 +301,22 @@ impl Subline {
     pub fn tiles_lift(&mut self, slot: u32, window: Window, pos: Point<f64, Logical>) {
         let Some(rect) = self.tile_rect(&window) else { return };
         let rect = Rectangle::new(rect.loc + self.tile_shift(&window), rect.size);
-        self.tiles.shifts.retain(|(w, ..)| *w != window);
+        self.desk.tiles.shifts.retain(|(w, ..)| *w != window);
         let mut scale = Slide::at(1.0);
         scale.go(LIFT, 0.0, Instant::now(), self.recognizer.config.spring_omega);
         let lift = Lift { window, grab: rect.loc - pos, size: rect.size, scale, target: None, armed: true };
-        self.tiles.touch = Some(TileTouch { slot, start: pos, last: pos, kind: Held::Lift(lift) });
+        self.desk.tiles.touch = Some(TileTouch { slot, start: pos, last: pos, kind: Held::Lift(lift) });
         self.haptic("tick");
         self.lift_move(pos);
     }
 
     fn lift_move(&mut self, pos: Point<f64, Logical>) {
         let Some(window) = self.lifted().cloned() else { return };
-        if self.shell.view == View::Ribbon {
+        if self.desk.shell.view == View::Ribbon {
             self.lift_edge(pos);
         }
         let target = self.tile_target(pos, Some(&window));
-        let Some(TileTouch { kind: Held::Lift(lift), .. }) = &mut self.tiles.touch else { return };
+        let Some(TileTouch { kind: Held::Lift(lift), .. }) = &mut self.desk.tiles.touch else { return };
         let changed = lift.target.as_ref().map(|t| (&t.landing, t.grid)) != target.as_ref().map(|t| (&t.landing, t.grid));
         lift.target = target;
         if changed {
@@ -342,7 +342,7 @@ impl Subline {
         } else {
             None
         };
-        let Some(TileTouch { kind: Held::Lift(lift), .. }) = &mut self.tiles.touch else { return };
+        let Some(TileTouch { kind: Held::Lift(lift), .. }) = &mut self.desk.tiles.touch else { return };
         let Some((horizontal, delta)) = toward else {
             lift.armed = true;
             return;
@@ -398,14 +398,14 @@ impl Subline {
         for (window, was) in before {
             let Some(rect) = self.tile_rect(&window) else { continue };
             let d = was - rect.loc;
-            self.tiles.shifts.retain(|(w, ..)| *w != window);
+            self.desk.tiles.shifts.retain(|(w, ..)| *w != window);
             if d.x.abs().max(d.y.abs()) < SETTLED_PX {
                 continue;
             }
             let (mut x, mut y) = (Motion::Drag { offset: d.x }, Motion::Drag { offset: d.y });
             x.release(0.0, now, omega);
             y.release(0.0, now, omega);
-            self.tiles.shifts.push((window, x, y));
+            self.desk.tiles.shifts.push((window, x, y));
         }
         self.request_redraw();
     }
@@ -415,7 +415,7 @@ impl Subline {
     /// over the tile itself, the strip, or the dock.
     pub fn tile_target(&self, pos: Point<f64, Logical>, lifted: Option<&Window>) -> Option<Target> {
         let view = self.viewport()?.to_f64();
-        if self.shell.view == View::Home || pos.y < view.loc.y + self.insets().top as f64 {
+        if self.desk.shell.view == View::Home || pos.y < view.loc.y + self.insets().top as f64 {
             return None;
         }
         if lifted.is_some()
@@ -423,12 +423,12 @@ impl Subline {
         {
             return (chip.grid != self.grid_at_hand()).then(|| Target { landing: Landing::Into(0), preview: chip.rect.to_f64(), grid: Some(chip.grid) });
         }
-        if self.shell.dock && pos.y > view.loc.y + view.size.h - crate::dock::DOCK_H as f64 {
+        if self.desk.shell.dock && pos.y > view.loc.y + view.size.h - crate::dock::DOCK_H as f64 {
             return None;
         }
         let grid = self.layout().grid().is_some();
         let from = lifted.and_then(|w| self.layout().locate(w));
-        if self.shell.view == View::Overview {
+        if self.desk.shell.view == View::Overview {
             for row in self.workspace_rows() {
                 if !row.row.to_f64().contains(pos) {
                     continue;
@@ -482,24 +482,24 @@ impl Subline {
 
     /// A place in cell `cell` (cell coordinates) where the camera shows it.
     fn cell_place(&self, cell: usize, place: crate::bsp::Rect) -> Option<Rectangle<f64, Logical>> {
-        let cell_rect = self.grid_cells.get(cell)?.to_f64();
+        let cell_rect = self.desk.grid_cells.get(cell)?.to_f64();
         let rect = Rectangle::new(cell_rect.loc + Point::from((place.x as f64, place.y as f64)), (place.w as f64, place.h as f64).into());
         Some(self.zoomed(rect, cell_rect.loc + cell_rect.size.downscale(2.0).to_point(), Instant::now()))
     }
 
     /// A window from the dock, launched to go to `landing` when it comes.
     pub fn tiles_open(&mut self, app: usize, landing: Landing<Window>) {
-        self.tiles.pending = Some((Instant::now(), landing));
+        self.desk.tiles.pending = Some((Instant::now(), landing));
         self.app_launch(app, None);
     }
 
     /// Where a new window goes, if the dock sent it somewhere.
     pub fn tiles_take_pending(&mut self) -> Option<Landing<Window>> {
-        self.tiles.pending.take().filter(|(at, _)| at.elapsed() < OPEN_WAIT).map(|(_, l)| l)
+        self.desk.tiles.pending.take().filter(|(at, _)| at.elapsed() < OPEN_WAIT).map(|(_, l)| l)
     }
 
     pub fn tiles_tick(&mut self, now: Instant) {
-        let tiles = &mut self.tiles;
+        let tiles = &mut self.desk.tiles;
         tiles.shifts.retain_mut(|(_, x, y)| {
             let moving = x.tick(now, SETTLED_PX);
             y.tick(now, SETTLED_PX) || moving
@@ -521,7 +521,7 @@ impl Subline {
     }
 
     pub fn tiles_animating(&self) -> bool {
-        let t = &self.tiles;
+        let t = &self.desk.tiles;
         !t.shifts.is_empty() || t.snap.is_some() || matches!(&t.touch, Some(TileTouch { kind: Held::Lift(l), .. }) if l.scale.motion.is_moving())
     }
 
@@ -534,7 +534,7 @@ impl Subline {
         let now = self.frame;
         let mut elements = Vec::new();
         let [r, g, b] = self.settings.focus_border_color();
-        let lifted = match &self.tiles.touch {
+        let lifted = match &self.desk.tiles.touch {
             Some(TileTouch { last, kind: Held::Lift(lift), .. }) => Some((lift.window.clone(), *last, lift.grab, lift.size, lift.scale.value(now), lift.target.clone())),
             _ => None,
         };
@@ -547,7 +547,7 @@ impl Subline {
             let baked = size.to_i32_round::<i32>();
             elements.extend(self.paint.rounded(baked, RADIUS_SMALL, SHADOW, scale).element_sized(renderer, shadow.loc, shadow.size, scale, 1.0).map(ShellElement::Memory));
         }
-        let target = lifted.and_then(|l| l.5).or_else(|| self.tiles.dock_target.clone());
+        let target = lifted.and_then(|l| l.5).or_else(|| self.desk.tiles.dock_target.clone());
         if let Some(target) = target {
             let rect = target.preview.to_i32_round::<i32>();
             let a = PREVIEW_ALPHA;
@@ -556,7 +556,7 @@ impl Subline {
             elements.extend(self.paint.rounded(rect.size, radius, color, scale).element(renderer, rect.loc, scale, 1.0).map(ShellElement::Memory));
         }
         if let Some(line) = self.seam_line() {
-            let buffer = self.tiles.line.get_or_insert_with(|| SolidColorBuffer::new((1, 1), [0.0; 4]));
+            let buffer = self.desk.tiles.line.get_or_insert_with(|| SolidColorBuffer::new((1, 1), [0.0; 4]));
             buffer.update(line.size, [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0]);
             elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(buffer, line.loc.to_physical_precise_round(scale), scale, 1.0, Kind::Unspecified)));
         }
@@ -569,13 +569,13 @@ impl Subline {
 
     /// The line being dragged, or springing into place, on screen.
     fn seam_line(&self) -> Option<Rectangle<i32, Logical>> {
-        let (cell, split) = match (&self.tiles.touch, &self.tiles.snap) {
+        let (cell, split) = match (&self.desk.tiles.touch, &self.desk.tiles.snap) {
             (Some(TileTouch { kind: Held::Seam(drag), .. }), _) => (drag.cell, drag.seam.split),
             (_, Some((cell, split, _))) => (*cell, *split),
             _ => return None,
         };
         let seam = self.layout().seams(cell).into_iter().find(|s| s.split == split)?;
-        let origin = self.grid_cells.get(cell)?.loc;
+        let origin = self.desk.grid_cells.get(cell)?.loc;
         let a = seam.area;
         Some(match seam.side_by_side {
             true => Rectangle::new((origin.x + seam.at - LINE / 2, origin.y + a.y).into(), (LINE, a.h).into()),

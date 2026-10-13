@@ -251,7 +251,7 @@ impl Subline {
             }
             Bound::Grid(n) => self.show_grid(n - 1),
             Bound::SendToGrid(n) => self.send_to_grid(n - 1),
-            Bound::OverviewBack => self.set_view(if self.shell.whole { View::Overview } else { View::Ribbon }),
+            Bound::OverviewBack => self.set_view(if self.desk.shell.whole { View::Overview } else { View::Ribbon }),
         }
     }
 

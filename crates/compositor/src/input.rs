@@ -246,7 +246,7 @@ impl Subline {
                     }
                     None if sym == Keysym::Escape
                         && !(mods.ctrl || mods.alt || mods.logo || mods.shift)
-                        && state.shell.view == View::Overview
+                        && state.desk.shell.view == View::Overview
                         && state.settings.flag("overview.esc") =>
                     {
                         state.keys.suppressed.push(code);
@@ -329,7 +329,7 @@ impl Subline {
         if pointer.current_location() == pos {
             return;
         }
-        let under = if self.shell.view == View::Ribbon { self.surface_under(pos) } else { None };
+        let under = if self.desk.shell.view == View::Ribbon { self.surface_under(pos) } else { None };
         let time = InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
         pointer.motion(self, under, &MotionEvent { location: pos, serial: SERIAL_COUNTER.next_serial(), time });
         pointer.frame(self);
@@ -348,7 +348,7 @@ impl Subline {
         {
             self.focus_output(&now);
         }
-        let under = if self.shell.view == View::Ribbon { self.surface_under(pos) } else { None };
+        let under = if self.desk.shell.view == View::Ribbon { self.surface_under(pos) } else { None };
         pointer.motion(self, under, &MotionEvent { location: pos, serial: SERIAL_COUNTER.next_serial(), time });
         pointer.frame(self);
     }
@@ -439,7 +439,7 @@ impl Subline {
             return;
         }
         let here = self.viewport().is_some_and(|v| v.to_f64().contains(at));
-        let on_shell = here && (self.shell.view != View::Ribbon || self.shell.panel.kind.is_some() || self.seam_at(at).is_some());
+        let on_shell = here && (self.desk.shell.view != View::Ribbon || self.desk.shell.panel.kind.is_some() || self.seam_at(at).is_some());
         let shell = pressed && on_shell && self.greeter.is_none();
         if button == BTN_LEFT && (shell || self.shell_pointer) {
             self.pointer_as_touch(time.micros(), state, at);

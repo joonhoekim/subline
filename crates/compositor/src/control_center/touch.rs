@@ -37,7 +37,7 @@ impl Subline {
             }
             Some(hit @ (Hit::Logout | Hit::Reboot | Hit::PowerOff)) => {
                 let at = Instant::now();
-                self.shell.panel.cc.hold = Some((hit, at));
+                self.desk.shell.panel.cc.hold = Some((hit, at));
                 let _ = self.loop_handle.insert_source(Timer::from_duration(LONG_PRESS), move |_, _, state| {
                     state.on_each_display(|state| state.cc_held(at));
                     TimeoutAction::Drop
@@ -49,10 +49,10 @@ impl Subline {
 
     /// True while a slider or a held power item has the finger (and so the panel stays put).
     pub fn cc_motion(&mut self, pos: Point<f64, Logical>) -> bool {
-        if self.shell.panel.cc.hold.is_some() {
+        if self.desk.shell.panel.cc.hold.is_some() {
             return true;
         }
-        let Some((i, _)) = self.shell.panel.cc.slider else { return false };
+        let Some((i, _)) = self.desk.shell.panel.cc.slider else { return false };
         if let Some(v) = self.slider_value(i, pos.x) {
             self.cc_slide(i, v);
         }
@@ -60,13 +60,13 @@ impl Subline {
     }
 
     pub fn cc_up(&mut self, start: Point<f64, Logical>, tap: bool) -> bool {
-        if let Some((index, _)) = self.shell.panel.cc.slider.take() {
+        if let Some((index, _)) = self.desk.shell.panel.cc.slider.take() {
             if index == VOLUME {
                 self.volume_feedback();
             }
             return true;
         }
-        if self.shell.panel.cc.hold.take().is_some() {
+        if self.desk.shell.panel.cc.hold.take().is_some() {
             return true;
         }
         if !tap {
@@ -74,7 +74,7 @@ impl Subline {
         }
         let Some(hit) = self.cc_hit(start) else { return true };
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
-        let close = |state: &mut Self| state.shell.panel.settle(PanelKind::ControlCenter, false, now, omega);
+        let close = |state: &mut Self| state.desk.shell.panel.settle(PanelKind::ControlCenter, false, now, omega);
         match hit {
             Hit::Screenshot => {
                 close(self);
@@ -84,8 +84,8 @@ impl Subline {
                 close(self);
                 self.open_settings();
             }
-            Hit::Power => self.shell.panel.cc.power_menu = !self.shell.panel.cc.power_menu,
-            Hit::Cancel => self.shell.panel.cc.power_menu = false,
+            Hit::Power => self.desk.shell.panel.cc.power_menu = !self.desk.shell.panel.cc.power_menu,
+            Hit::Cancel => self.desk.shell.panel.cc.power_menu = false,
             Hit::Logout | Hit::Reboot | Hit::PowerOff => {}
             Hit::Media(method) => self.providers.media_command(match method {
                 "Next" => MediaCommand::Next,
@@ -94,8 +94,8 @@ impl Subline {
             }),
             Hit::Slider(_) => {}
             Hit::Expand => {
-                let open = if self.shell.panel.cc.expand.target > 0.5 { 0.0 } else { 1.0 };
-                self.shell.panel.cc.expand.go(open, 0.0, now, omega);
+                let open = if self.desk.shell.panel.cc.expand.target > 0.5 { 0.0 } else { 1.0 };
+                self.desk.shell.panel.cc.expand.go(open, 0.0, now, omega);
             }
             Hit::Follow => {
                 let follow = !self.settings.flag("keyboard.follow_physical");
