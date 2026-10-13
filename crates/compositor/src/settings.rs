@@ -1,46 +1,27 @@
 //! The settings file: read at start, read again whenever it changes, applied at once.
 
-use std::{
-    path::PathBuf,
-    time::{Duration, SystemTime},
-};
+use std::{path::PathBuf, time::Duration};
 
 use smithay::reexports::calloop::{
     LoopHandle,
     timer::{TimeoutAction, Timer},
 };
-use subline_config::Settings;
+use subline_config::{Settings, file::Watch};
 
 use crate::{ribbon::Mode, state::Subline};
 
 const POLL: Duration = Duration::from_secs(1);
 
 pub fn path() -> PathBuf {
-    let base = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| {
-        std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(".config")
-    });
-    base.join("subline/config.toml")
-}
-
-fn modified() -> Option<SystemTime> {
-    std::fs::metadata(path()).and_then(|m| m.modified()).ok()
+    subline_config::file::config_path()
 }
 
 /// Edits the file as it is on disk now, so a change made by hand or by the settings app is kept.
-/// Written whole and renamed into place (behind a symlink, if it is one): the watchers never
-/// read half a file.
 pub fn change(edit: impl FnOnce(&str) -> Result<String, String>) -> Result<(), String> {
-    let path = std::fs::canonicalize(path()).unwrap_or_else(|_| path());
-    let text = match std::fs::read_to_string(&path) {
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
-        other => other.map_err(|e| e.to_string())?,
-    };
+    let path = path();
+    let text = subline_config::file::read_or_empty(&path).map_err(|e| e.to_string())?;
     let text = edit(&text)?;
-    let dir = path.parent().ok_or("no directory")?;
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let temporary = dir.join(".config.toml.subline");
-    std::fs::write(&temporary, text).map_err(|e| e.to_string())?;
-    std::fs::rename(&temporary, &path).map_err(|e| e.to_string())
+    subline_config::file::write_atomic(&path, &text).map_err(|e| e.to_string())
 }
 
 /// `subline config schema [--json] | check [file]`.
@@ -66,11 +47,9 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
 impl Subline {
     pub fn settings_watch(&mut self, handle: &LoopHandle<'static, Subline>) {
         self.settings_load(true);
-        let mut seen = modified();
+        let mut watch = Watch::new(path());
         let _ = handle.insert_source(Timer::from_duration(POLL), move |_, _, state| {
-            let now = modified();
-            if now != seen {
-                seen = now;
+            if watch.changed() {
                 state.settings_load(false);
             }
             TimeoutAction::ToDuration(POLL)

@@ -35,17 +35,11 @@ pub struct File {
 pub type Shared = Rc<File>;
 
 pub fn default_path() -> PathBuf {
-    let base = std::env::var_os("XDG_CONFIG_HOME").filter(|s| !s.is_empty()).map(PathBuf::from).unwrap_or_else(|| {
-        std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(".config")
-    });
-    base.join("subline/config.toml")
+    subline_config::file::config_path()
 }
 
 fn read(path: &Path) -> io::Result<String> {
-    match std::fs::read_to_string(path) {
-        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(String::new()),
-        other => other,
-    }
+    subline_config::file::read_or_empty(path)
 }
 
 impl File {
@@ -173,10 +167,7 @@ impl File {
                 return;
             }
         };
-        if let Some(dir) = self.path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        if let Err(err) = std::fs::write(&self.path, &text) {
+        if let Err(err) = subline_config::file::write_atomic(&self.path, &text) {
             self.error(&format!("{}에 쓰지 못했다: {err}", self.path.display()));
         }
         let differs = *self.text.borrow() != text;

@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 
 pub mod displays;
+pub mod file;
 
 /// The settings format's version; files from later versions are read for the keys known here.
 pub const VERSION: i64 = 1;
@@ -894,6 +895,38 @@ pub fn reset_knobs(text: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn every_key_the_code_reads_is_a_knob() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut unknown = Vec::new();
+        let mut seen = 0;
+        for dir in ["compositor/src", "settings/src"] {
+            for entry in std::fs::read_dir(root.join(dir)).unwrap() {
+                let path = entry.unwrap().path();
+                if path.extension().is_none_or(|e| e != "rs") {
+                    continue;
+                }
+                let text = std::fs::read_to_string(&path).unwrap();
+                for call in [".number(\"", ".flag(\"", ".choice(\"", ".color(\"", ".is_set(\""] {
+                    for (at, _) in text.match_indices(call) {
+                        let rest = &text[at + call.len()..];
+                        let key = &rest[..rest.find('"').unwrap()];
+                        // Desktop entries' keys ("NoDisplay") have no dot.
+                        if !key.contains('.') {
+                            continue;
+                        }
+                        seen += 1;
+                        if Knob::get(key).is_none() {
+                            unknown.push(format!("{}: {key}", path.display()));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(seen > 50, "the scan found the calls ({seen})");
+        assert!(unknown.is_empty(), "not in KNOBS: {unknown:?}");
+    }
+
     use super::*;
 
     #[test]

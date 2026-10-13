@@ -3,10 +3,7 @@
 //! arrangement as soon as it is plugged in; a monitor new to the set goes right of the others.
 //! The built-in panel's scale is `display.scale` and its rotation the sensor's.
 
-use std::{
-    path::PathBuf,
-    time::{Duration, SystemTime},
-};
+use std::{path::PathBuf, time::Duration};
 
 use smithay::{
     output::{Mode, Output, Scale},
@@ -16,7 +13,10 @@ use smithay::{
     },
     utils::{Logical, Point, Transform},
 };
-use subline_config::displays::{self as conf, Arrangement, Displays, ModeSpec};
+use subline_config::{
+    displays::{self as conf, Arrangement, Displays, ModeSpec},
+    file::Watch,
+};
 use subline_ipc::{ModeInfo, OutputChange, OutputInfo};
 
 use crate::{
@@ -107,17 +107,13 @@ pub struct Outputs {
     pub heads: Vec<Head>,
     pub file: Displays,
     pub backend: Option<Box<dyn Backend>>,
-    seen: Option<SystemTime>,
+    watch: Option<Watch>,
     /// What wlr-output-management clients were last told.
     pub management: crate::output_management::OutputManagement,
 }
 
 pub fn path() -> PathBuf {
-    crate::settings::path().with_file_name("displays.toml")
-}
-
-fn modified() -> Option<SystemTime> {
-    std::fs::metadata(path()).and_then(|m| m.modified()).ok()
+    subline_config::file::displays_path()
 }
 
 fn read() -> Displays {
@@ -129,14 +125,8 @@ fn read() -> Displays {
     displays
 }
 
-/// Written whole and renamed into place, so a watcher never reads half a file.
 fn write(displays: &Displays) -> Result<(), String> {
-    let path = std::fs::canonicalize(path()).unwrap_or_else(|_| path());
-    let dir = path.parent().ok_or("no directory")?;
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let temporary = dir.join(".displays.toml.subline");
-    std::fs::write(&temporary, displays.write()).map_err(|e| e.to_string())?;
-    std::fs::rename(&temporary, &path).map_err(|e| e.to_string())
+    subline_config::file::write_atomic(&path(), &displays.write()).map_err(|e| e.to_string())
 }
 
 pub fn to_transform(t: conf::Transform) -> Transform {
@@ -166,16 +156,14 @@ fn spec(mode: Mode) -> ModeSpec {
 
 impl Outputs {
     pub fn load() -> Self {
-        Self { file: read(), seen: modified(), ..Default::default() }
+        Self { file: read(), watch: Some(Watch::new(path())), ..Default::default() }
     }
 }
 
 impl Subline {
     pub fn outputs_watch(&mut self, handle: &LoopHandle<'static, Subline>) {
         let _ = handle.insert_source(Timer::from_duration(POLL), |_, _, state| {
-            let now = modified();
-            if now != state.outputs.seen {
-                state.outputs.seen = now;
+            if state.outputs.watch.as_mut().is_some_and(Watch::changed) {
                 let file = read();
                 if file != state.outputs.file {
                     tracing::info!(path = %path().display(), "displays");
@@ -568,7 +556,11 @@ impl Subline {
             .collect();
         self.outputs.file.remember(Arrangement { displays });
         match write(&self.outputs.file) {
-            Ok(()) => self.outputs.seen = modified(),
+            Ok(()) => {
+                if let Some(watch) = &mut self.outputs.watch {
+                    watch.seen_now();
+                }
+            }
             Err(err) => tracing::warn!(%err, path = %path().display(), "displays: not saved"),
         }
     }

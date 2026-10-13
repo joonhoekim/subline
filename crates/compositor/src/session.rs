@@ -159,10 +159,7 @@ pub struct Session {
 }
 
 fn path() -> PathBuf {
-    let base = std::env::var_os("XDG_STATE_HOME").map(PathBuf::from).unwrap_or_else(|| {
-        std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(".local/state")
-    });
-    base.join("subline/session.json")
+    subline_config::file::state_dir().join("session.json")
 }
 
 fn command_for(app_id: &str) -> Option<String> {
@@ -399,12 +396,9 @@ impl Subline {
         let _ = self.loop_handle.insert_source(Timer::from_duration(SAVE_DELAY), |_, _, state| {
             state.session.save_pending = false;
             let path = path();
-            if let Some(dir) = path.parent() {
-                let _ = std::fs::create_dir_all(dir);
-            }
             match serde_json::to_string_pretty(&state.session.saved) {
                 Ok(text) => {
-                    if let Err(err) = std::fs::write(&path, text) {
+                    if let Err(err) = subline_config::file::write_atomic(&path, &text) {
                         tracing::warn!(%err, path = %path.display(), "session");
                     }
                 }

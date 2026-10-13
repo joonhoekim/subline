@@ -33,20 +33,14 @@ impl State {
 
     pub fn save(&self) {
         let path = path();
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        if let Err(err) = std::fs::write(&path, self.text()) {
+        if let Err(err) = subline_config::file::write_atomic(&path, &self.text()) {
             eprintln!("subline-settings: {}: {err}", path.display());
         }
     }
 }
 
 fn path() -> PathBuf {
-    let base = std::env::var_os("XDG_STATE_HOME").filter(|s| !s.is_empty()).map(PathBuf::from).unwrap_or_else(|| {
-        std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(".local/state")
-    });
-    base.join("subline/settings-app")
+    subline_config::file::state_dir().join("settings-app")
 }
 
 #[cfg(test)]
