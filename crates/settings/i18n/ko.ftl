@@ -56,6 +56,7 @@ knob-reset-auto = 화면에 맞게 자동으로
 knob-reset = 기본값({ $value })으로
 choice-none = 없음
 choice-custom = 직접 고르기
+choice-language-auto = 시스템 언어
 choice-mode-grid = 격자
 choice-mode-fixed = 고정
 choice-mode-dynamic = 아래로 쌓기
@@ -322,6 +323,7 @@ datetime-zone-failed = 시간대를 바꾸지 못했다
 ## 언어와 지역
 
 language-system = 시스템
+language-subline = subline
 language-system-about = 모든 사용자와 로그인 화면에 적용되고, 다음 로그인부터 보인다.
 language-language = 언어
 language-formats = 형식

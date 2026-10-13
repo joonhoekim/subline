@@ -67,8 +67,8 @@ pub fn look(knob: &Knob, settings: &Settings) -> Look {
     let in_grid = IN_GRID.iter().find(|r| r.0 == knob.key && grid(settings));
     let ruled = RULED.iter().find(|r| r.0 == knob.key && (r.1)(settings));
     Look {
-        title: in_grid.map_or(knob.title.to_owned(), |r| (r.1)()),
-        subtitle: ruled.map(|r| (r.2)()).or(in_grid.map(|r| (r.2)())).unwrap_or(knob.about.to_owned()),
+        title: in_grid.map_or_else(|| knob.title(), |r| (r.1)()),
+        subtitle: ruled.map(|r| (r.2)()).or(in_grid.map(|r| (r.2)())).unwrap_or_else(|| knob.about()),
         sensitive: ruled.is_none(),
         visible: SHOWN.iter().find(|r| r.0 == knob.key).map(|r| (r.1)(settings)),
     }
@@ -112,9 +112,9 @@ mod tests {
         let grid = subline_i18n::with_lang(subline_i18n::Lang::En, || look(count, &parse("grid")));
         assert_eq!(grid.title, "Rows");
         let stacked = look(count, &parse("dynamic"));
-        assert_eq!((stacked.title, stacked.subtitle, stacked.sensitive), (count.title.to_owned(), not_stacked(), false));
+        assert_eq!((stacked.title, stacked.subtitle, stacked.sensitive), (count.title(), not_stacked(), false));
         let fixed = look(count, &parse("fixed"));
-        assert_eq!((fixed.title, fixed.subtitle, fixed.visible), (count.title.to_owned(), count.about.to_owned(), None));
+        assert_eq!((fixed.title, fixed.subtitle, fixed.visible), (count.title(), count.about(), None));
         assert_eq!(look(knob("workspaces.default"), &parse("fixed")).visible, Some(true));
         assert_eq!(look(knob("workspaces.columns"), &parse("fixed")).visible, Some(false));
         assert_eq!(steps(count, 1.0, &parse("grid")), Some((None, 2.0, true)));

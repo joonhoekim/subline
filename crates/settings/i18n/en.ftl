@@ -56,6 +56,7 @@ knob-reset-auto = Fit to the screen automatically
 knob-reset = Reset to default ({ $value })
 choice-none = None
 choice-custom = Custom
+choice-language-auto = System language
 choice-mode-grid = Grid
 choice-mode-fixed = Fixed
 choice-mode-dynamic = Stacked downward
@@ -338,6 +339,7 @@ datetime-zone-failed = Could not change the time zone
 ## Language & Region
 
 language-system = System
+language-subline = subline
 language-system-about = Applies to every user and the login screen, from the next login.
 language-language = Language
 language-formats = Formats

@@ -188,8 +188,8 @@ fn schema_dialog(ui: &Ui) {
             for key in group.keys {
                 let Some(knob) = Knob::get(key) else { continue };
                 let row = adw::ActionRow::new();
-                row.set_title(knob.title);
-                row.set_subtitle(&glib::markup_escape_text(&format!("{}\n{}\n{}", knob.key, knob.about, tr!("about-schema-range", range = range_text(knob), default = knobs::value_text(knob, knob.default)))));
+                row.set_title(&knob.title());
+                row.set_subtitle(&glib::markup_escape_text(&format!("{}\n{}\n{}", knob.key, knob.about(), tr!("about-schema-range", range = range_text(knob), default = knobs::value_text(knob, knob.default)))));
                 row.set_subtitle_lines(6);
                 row.set_subtitle_selectable(true);
                 g.add(&row);

@@ -37,9 +37,9 @@ pub fn search(query: &str) -> Vec<Hit> {
             let group_title = (group.title)();
             for key in group.keys {
                 let Some(knob) = Knob::get(key) else { continue };
-                if matches(&words, &[knob.title, knob.about, knob.key, &group_title]) {
+                if matches(&words, &[&knob.title(), &knob.about(), knob.key, &group_title]) {
                     let place = if group_title.is_empty() { (page.title)() } else { format!("{} › {}", (page.title)(), group_title) };
-                    hits.push(Hit { page: i, key: Some(knob.key), title: knob.title.to_owned(), place });
+                    hits.push(Hit { page: i, key: Some(knob.key), title: knob.title(), place });
                 }
             }
         }

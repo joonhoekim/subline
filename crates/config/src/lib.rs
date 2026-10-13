@@ -5,6 +5,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use subline_i18n::tr;
+
 pub mod displays;
 pub mod file;
 mod i18n;
@@ -33,66 +35,112 @@ pub enum Kind {
 pub struct Knob {
     /// `section.name`, as written in the file.
     pub key: &'static str,
-    /// A few words for a settings screen.
-    pub title: &'static str,
+    title: fn() -> String,
     pub kind: Kind,
     pub default: Value,
-    pub unit: &'static str,
-    /// What it does, for people and for agents editing the file.
-    pub about: &'static str,
+    pub unit: Unit,
+    about: fn() -> String,
 }
 
-const fn number(key: &'static str, title: &'static str, default: f64, min: f64, max: f64, unit: &'static str, about: &'static str) -> Knob {
+impl Knob {
+    /// A few words for a settings screen.
+    pub fn title(&self) -> String {
+        (self.title)()
+    }
+
+    /// What it does, for people and for agents editing the file.
+    pub fn about(&self) -> String {
+        (self.about)()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unit {
+    Plain,
+    Mm,
+    Ms,
+    PerSecond,
+    MmPerSecond,
+    /// A fraction of the screen's height.
+    ScreenHeight,
+    Times,
+    Minutes,
+    Count,
+    Ordinal,
+    Fraction,
+    RepeatsPerSecond,
+}
+
+impl Unit {
+    /// As written after a number; empty for none.
+    pub fn text(self) -> String {
+        match self {
+            Unit::Plain => String::new(),
+            Unit::Mm => "mm".to_owned(),
+            Unit::Ms => "ms".to_owned(),
+            Unit::PerSecond => "1/s".to_owned(),
+            Unit::MmPerSecond => "mm/s".to_owned(),
+            Unit::ScreenHeight => tr!("unit-screen-height"),
+            Unit::Times => tr!("unit-times"),
+            Unit::Minutes => tr!("unit-minutes"),
+            Unit::Count => tr!("unit-count"),
+            Unit::Ordinal => tr!("unit-ordinal"),
+            Unit::Fraction => tr!("unit-fraction"),
+            Unit::RepeatsPerSecond => tr!("unit-repeats-per-second"),
+        }
+    }
+}
+
+const fn number(key: &'static str, title: fn() -> String, default: f64, min: f64, max: f64, unit: Unit, about: fn() -> String) -> Knob {
     Knob { key, title, kind: Kind::Number { min, max }, default: Value::Number(default), unit, about }
 }
 
-const fn flag(key: &'static str, title: &'static str, default: bool, about: &'static str) -> Knob {
-    Knob { key, title, kind: Kind::Bool, default: Value::Bool(default), unit: "", about }
+const fn flag(key: &'static str, title: fn() -> String, default: bool, about: fn() -> String) -> Knob {
+    Knob { key, title, kind: Kind::Bool, default: Value::Bool(default), unit: Unit::Plain, about }
 }
 
 /// A shell action keys and gestures call by name, the name the settings and IPC write.
 #[derive(Debug)]
 pub struct Action {
     pub name: &'static str,
-    /// A few words for a settings screen.
-    pub label: &'static str,
+    label: fn() -> String,
     /// A three- or four-finger gesture can be bound to it.
     pub gesture: bool,
 }
 
-const fn action(name: &'static str, label: &'static str, gesture: bool) -> Action {
+const fn action(name: &'static str, label: fn() -> String, gesture: bool) -> Action {
     Action { name, label, gesture }
 }
 
 const ACTION_LIST: [Action; 28] = [
-    action("focus-column-left", "왼쪽 창으로", true),
-    action("focus-column-right", "오른쪽 창으로", true),
-    action("focus-workspace-up", "위 워크스페이스로", true),
-    action("focus-workspace-down", "아래 워크스페이스로", true),
-    action("focus-default-workspace", "기본 워크스페이스·칸으로", true),
-    action("move-column-left", "창을 왼쪽으로 옮기기", false),
-    action("move-column-right", "창을 오른쪽으로 옮기기", false),
-    action("move-column-to-workspace-up", "창을 위 워크스페이스로 옮기기", false),
-    action("move-column-to-workspace-down", "창을 아래 워크스페이스로 옮기기", false),
-    action("move-window-to-display-left", "창을 왼쪽 디스플레이로 보내기", false),
-    action("move-window-to-display-right", "창을 오른쪽 디스플레이로 보내기", false),
-    action("move-window-to-display-up", "창을 위 디스플레이로 보내기", false),
-    action("move-window-to-display-down", "창을 아래 디스플레이로 보내기", false),
-    action("cycle-column-width", "창 폭 차례로 바꾸기", false),
-    action("widen-column", "창 넓히기", false),
-    action("narrow-column", "창 좁히기", false),
-    action("maximize-tile", "타일을 칸 가득 키우기", true),
-    action("toggle-fullscreen", "전체 화면 켜고 끄기", true),
-    action("close-window", "창 닫기", false),
-    action("toggle-dock", "독 열고 닫기", false),
-    action("home", "홈", true),
-    action("overview", "오버뷰", true),
-    action("control-center", "컨트롤 센터", true),
-    action("notifications", "알림", true),
-    action("toggle-keyboard", "화상 키보드 열고 닫기", true),
-    action("screenshot", "스크린샷 찍기", false),
-    action("terminal", "터미널 열기", false),
-    action("restart", "컴포지터 다시 시작", false),
+    action("focus-column-left", || tr!("action-focus-column-left"), true),
+    action("focus-column-right", || tr!("action-focus-column-right"), true),
+    action("focus-workspace-up", || tr!("action-focus-workspace-up"), true),
+    action("focus-workspace-down", || tr!("action-focus-workspace-down"), true),
+    action("focus-default-workspace", || tr!("action-focus-default-workspace"), true),
+    action("move-column-left", || tr!("action-move-column-left"), false),
+    action("move-column-right", || tr!("action-move-column-right"), false),
+    action("move-column-to-workspace-up", || tr!("action-move-column-to-workspace-up"), false),
+    action("move-column-to-workspace-down", || tr!("action-move-column-to-workspace-down"), false),
+    action("move-window-to-display-left", || tr!("action-move-window-to-display-left"), false),
+    action("move-window-to-display-right", || tr!("action-move-window-to-display-right"), false),
+    action("move-window-to-display-up", || tr!("action-move-window-to-display-up"), false),
+    action("move-window-to-display-down", || tr!("action-move-window-to-display-down"), false),
+    action("cycle-column-width", || tr!("action-cycle-column-width"), false),
+    action("widen-column", || tr!("action-widen-column"), false),
+    action("narrow-column", || tr!("action-narrow-column"), false),
+    action("maximize-tile", || tr!("action-maximize-tile"), true),
+    action("toggle-fullscreen", || tr!("action-toggle-fullscreen"), true),
+    action("close-window", || tr!("action-close-window"), false),
+    action("toggle-dock", || tr!("action-toggle-dock"), false),
+    action("home", || tr!("action-home"), true),
+    action("overview", || tr!("action-overview"), true),
+    action("control-center", || tr!("action-control-center"), true),
+    action("notifications", || tr!("action-notifications"), true),
+    action("toggle-keyboard", || tr!("action-toggle-keyboard"), true),
+    action("screenshot", || tr!("action-screenshot"), false),
+    action("terminal", || tr!("action-terminal"), false),
+    action("restart", || tr!("action-restart"), false),
 ];
 
 /// Every action, in the order a settings screen lists them.
@@ -101,6 +149,11 @@ pub static ACTIONS: &[Action] = &ACTION_LIST;
 impl Action {
     pub fn get(name: &str) -> Option<&'static Action> {
         ACTIONS.iter().find(|a| a.name == name)
+    }
+
+    /// A few words for a settings screen.
+    pub fn label(&self) -> String {
+        (self.label)()
     }
 }
 
@@ -132,12 +185,12 @@ const GESTURE_LIST: [&str; GESTURE_COUNT] = {
 /// gesture.
 pub static GESTURE_ACTIONS: &[&str] = &GESTURE_LIST;
 
-const fn gesture(key: &'static str, title: &'static str, default: &'static str, about: &'static str) -> Knob {
-    Knob { key, title, kind: Kind::Choice(GESTURE_ACTIONS), default: Value::Choice(default), unit: "", about }
+const fn gesture(key: &'static str, title: fn() -> String, default: &'static str, about: fn() -> String) -> Knob {
+    Knob { key, title, kind: Kind::Choice(GESTURE_ACTIONS), default: Value::Choice(default), unit: Unit::Plain, about }
 }
 
-const fn color(key: &'static str, title: &'static str, default: [u8; 3], about: &'static str) -> Knob {
-    Knob { key, title, kind: Kind::Color, default: Value::Color(default), unit: "", about }
+const fn color(key: &'static str, title: fn() -> String, default: [u8; 3], about: fn() -> String) -> Knob {
+    Knob { key, title, kind: Kind::Color, default: Value::Color(default), unit: Unit::Plain, about }
 }
 
 /// The named accent colours, libadwaita's, in its order; `appearance.accent` picks one or `custom`.
@@ -155,164 +208,172 @@ pub static ACCENTS: &[(&str, [u8; 3])] = &[
 
 /// Every knob subline reads.
 pub static KNOBS: &[Knob] = &[
-    number("gesture.edge_mm", "엣지 폭", 3.5, 2.0, 8.0, "mm", "화면 위·아래 끝에서 이만큼 안에서 시작한 터치는 셸이 바로 가져간다"),
-    number("gesture.decision_window_ms", "세 손가락 판정 시간", 60.0, 20.0, 200.0, "ms", "세 번째 손가락이 첫 손가락 뒤 이 시간 안에 닿아야 셸 제스처 후보가 된다"),
-    number("gesture.move_threshold_mm", "움직임 문턱", 3.0, 1.0, 10.0, "mm", "손가락이 이만큼 움직여야 제스처가 시작된다"),
-    number("gesture.pinch_mm", "핀치 문턱", 3.0, 1.0, 10.0, "mm", "손가락 사이가 이만큼 좁아지거나 넓어지고 그 변화가 손가락들이 함께 움직인 거리보다 크면 쓸기가 아니라 핀치다"),
-    number("gesture.spring_omega", "스프링 세기", 20.0, 8.0, 40.0, "1/s", "손을 뗀 뒤의 스프링 상수. 클수록 빨리 멈춘다"),
-    number("gesture.dock_mm", "독 거리", 25.0, 10.0, 60.0, "mm", "하단 끌기: 이보다 짧으면 독, 길면 오버뷰"),
-    number("gesture.home_mm", "홈 거리", 50.0, 20.0, 100.0, "mm", "하단 끌기: 이보다 길면 홈"),
-    number("gesture.flick_mm_s", "던지기 속도", 300.0, 100.0, 1000.0, "mm/s", "하단에서 이보다 빠르게 던지면 거리와 상관없이 홈"),
-    number("gesture.keyboard_edge_from", "키보드 엣지 시작 높이", 0.6, 0.2, 0.9, "화면 높이 비율", "우측 엣지의 이 높이 아래에서 안쪽으로 쓸면 키보드를 부른다"),
-    number("gesture.keyboard_mm", "키보드 호출 거리", 10.0, 4.0, 30.0, "mm", "우측 엣지에서 키보드를 부르려면 이만큼 안쪽으로 쓸어야 한다"),
-    gesture("gestures.three.left", "세 손가락 왼쪽", "focus-column-right", "세 손가락으로 왼쪽으로 쓸 때"),
-    gesture("gestures.three.right", "세 손가락 오른쪽", "focus-column-left", "세 손가락으로 오른쪽으로 쓸 때"),
-    gesture("gestures.three.up", "세 손가락 위", "focus-workspace-down", "세 손가락으로 위로 쓸 때"),
-    gesture("gestures.three.down", "세 손가락 아래", "focus-workspace-up", "세 손가락으로 아래로 쓸 때"),
-    gesture("gestures.three.pinch_in", "세 손가락 모으기", "none", "세 손가락을 모을 때"),
-    gesture("gestures.three.pinch_out", "세 손가락 벌리기", "none", "세 손가락을 벌릴 때"),
-    gesture("gestures.four.left", "네 손가락 왼쪽", "focus-column-right", "네 손가락으로 왼쪽으로 쓸 때. 지금 할 수 없는 동작이면 세 손가락과 같다"),
-    gesture("gestures.four.right", "네 손가락 오른쪽", "focus-column-left", "네 손가락으로 오른쪽으로 쓸 때. 지금 할 수 없는 동작이면 세 손가락과 같다"),
-    gesture("gestures.four.up", "네 손가락 위", "overview", "네 손가락으로 위로 쓸 때. 지금 할 수 없는 동작이면 세 손가락과 같다"),
-    gesture("gestures.four.down", "네 손가락 아래", "focus-workspace-up", "네 손가락으로 아래로 쓸 때. 지금 할 수 없는 동작이면 세 손가락과 같다"),
-    gesture("gestures.four.pinch_in", "네 손가락 모으기", "overview", "네 손가락을 모을 때. 지금 할 수 없는 동작이면 세 손가락과 같다"),
-    gesture("gestures.four.pinch_out", "네 손가락 벌리기", "none", "네 손가락을 벌릴 때. 지금 할 수 없는 동작이면 세 손가락과 같다"),
-    flag("haptics.enabled", "제스처 진동", true, "제스처 단계 경계의 진동"),
-    flag("haptics.keys", "키 진동", true, "화상 키보드 키를 누를 때의 진동"),
-    flag("sound.volume_feedback", "음량 바꿀 때 소리", true, "control center의 음량 슬라이더에서 손을 떼거나 음량 키를 누를 때 새 음량으로 짧은 소리를 낸다(테마의 audio-volume-change)"),
+    number("gesture.edge_mm", || tr!("setting-gesture-edge-mm"), 3.5, 2.0, 8.0, Unit::Mm, || tr!("setting-gesture-edge-mm-about")),
+    number("gesture.decision_window_ms", || tr!("setting-gesture-decision-window-ms"), 60.0, 20.0, 200.0, Unit::Ms, || tr!("setting-gesture-decision-window-ms-about")),
+    number("gesture.move_threshold_mm", || tr!("setting-gesture-move-threshold-mm"), 3.0, 1.0, 10.0, Unit::Mm, || tr!("setting-gesture-move-threshold-mm-about")),
+    number("gesture.pinch_mm", || tr!("setting-gesture-pinch-mm"), 3.0, 1.0, 10.0, Unit::Mm, || tr!("setting-gesture-pinch-mm-about")),
+    number("gesture.spring_omega", || tr!("setting-gesture-spring-omega"), 20.0, 8.0, 40.0, Unit::PerSecond, || tr!("setting-gesture-spring-omega-about")),
+    number("gesture.dock_mm", || tr!("setting-gesture-dock-mm"), 25.0, 10.0, 60.0, Unit::Mm, || tr!("setting-gesture-dock-mm-about")),
+    number("gesture.home_mm", || tr!("setting-gesture-home-mm"), 50.0, 20.0, 100.0, Unit::Mm, || tr!("setting-gesture-home-mm-about")),
+    number("gesture.flick_mm_s", || tr!("setting-gesture-flick-mm-s"), 300.0, 100.0, 1000.0, Unit::MmPerSecond, || tr!("setting-gesture-flick-mm-s-about")),
+    number("gesture.keyboard_edge_from", || tr!("setting-gesture-keyboard-edge-from"), 0.6, 0.2, 0.9, Unit::ScreenHeight, || tr!("setting-gesture-keyboard-edge-from-about")),
+    number("gesture.keyboard_mm", || tr!("setting-gesture-keyboard-mm"), 10.0, 4.0, 30.0, Unit::Mm, || tr!("setting-gesture-keyboard-mm-about")),
+    gesture("gestures.three.left", || tr!("setting-gestures-three-left"), "focus-column-right", || tr!("setting-gestures-three-left-about")),
+    gesture("gestures.three.right", || tr!("setting-gestures-three-right"), "focus-column-left", || tr!("setting-gestures-three-right-about")),
+    gesture("gestures.three.up", || tr!("setting-gestures-three-up"), "focus-workspace-down", || tr!("setting-gestures-three-up-about")),
+    gesture("gestures.three.down", || tr!("setting-gestures-three-down"), "focus-workspace-up", || tr!("setting-gestures-three-down-about")),
+    gesture("gestures.three.pinch_in", || tr!("setting-gestures-three-pinch-in"), "none", || tr!("setting-gestures-three-pinch-in-about")),
+    gesture("gestures.three.pinch_out", || tr!("setting-gestures-three-pinch-out"), "none", || tr!("setting-gestures-three-pinch-out-about")),
+    gesture("gestures.four.left", || tr!("setting-gestures-four-left"), "focus-column-right", || tr!("setting-gestures-four-left-about")),
+    gesture("gestures.four.right", || tr!("setting-gestures-four-right"), "focus-column-left", || tr!("setting-gestures-four-right-about")),
+    gesture("gestures.four.up", || tr!("setting-gestures-four-up"), "overview", || tr!("setting-gestures-four-up-about")),
+    gesture("gestures.four.down", || tr!("setting-gestures-four-down"), "focus-workspace-up", || tr!("setting-gestures-four-down-about")),
+    gesture("gestures.four.pinch_in", || tr!("setting-gestures-four-pinch-in"), "overview", || tr!("setting-gestures-four-pinch-in-about")),
+    gesture("gestures.four.pinch_out", || tr!("setting-gestures-four-pinch-out"), "none", || tr!("setting-gestures-four-pinch-out-about")),
+    flag("haptics.enabled", || tr!("setting-haptics-enabled"), true, || tr!("setting-haptics-enabled-about")),
+    flag("haptics.keys", || tr!("setting-haptics-keys"), true, || tr!("setting-haptics-keys-about")),
+    flag("sound.volume_feedback", || tr!("setting-sound-volume-feedback"), true, || tr!("setting-sound-volume-feedback-about")),
     Knob {
         key: "display.rotation_animation",
-        title: "회전 애니메이션",
+        title: || tr!("setting-display-rotation-animation"),
         kind: Kind::Choice(&["none", "turn"]),
         default: Value::Choice("none"),
-        unit: "",
-        about: "자동 회전 때의 애니메이션: none(바로 바뀜), turn(옛 화면과 새 화면이 함께 돈다)",
+        unit: Unit::Plain,
+        about: || tr!("setting-display-rotation-animation-about"),
     },
-    number("display.scale", "배율", 2.0, 1.0, 3.0, "배", "글자와 버튼의 크기. 화면 픽셀에 대한 배율이다. 정하지 않으면 내장 화면의 밀도로 고른다(모르면 2). 기기 세션에서만 바뀐다"),
-    number("pointer.speed", "포인터 속도", 0.0, -1.0, 1.0, "", "마우스·터치패드 포인터의 빠르기. 0이 기본, -1이 가장 느리고 1이 가장 빠르다"),
-    flag("pointer.natural_scroll", "자연 스크롤", false, "마우스 휠·터치패드 스크롤이 화면 내용을 미는 방향으로 움직인다"),
-    flag("touchpad.tap", "탭하여 클릭", true, "터치패드를 탭하면 클릭한다"),
-    number("display.idle_off_min", "화면 꺼짐", 5.0, 0.0, 60.0, "분", "입력이 없으면 이만큼 뒤에 화면을 끈다. 0이면 끄지 않는다. 동영상처럼 앱이 막으면 끄지 않는다"),
+    number("display.scale", || tr!("setting-display-scale"), 2.0, 1.0, 3.0, Unit::Times, || tr!("setting-display-scale-about")),
+    number("pointer.speed", || tr!("setting-pointer-speed"), 0.0, -1.0, 1.0, Unit::Plain, || tr!("setting-pointer-speed-about")),
+    flag("pointer.natural_scroll", || tr!("setting-pointer-natural-scroll"), false, || tr!("setting-pointer-natural-scroll-about")),
+    flag("touchpad.tap", || tr!("setting-touchpad-tap"), true, || tr!("setting-touchpad-tap-about")),
+    number("display.idle_off_min", || tr!("setting-display-idle-off-min"), 5.0, 0.0, 60.0, Unit::Minutes, || tr!("setting-display-idle-off-min-about")),
     Knob {
         key: "workspaces.mode",
-        title: "워크스페이스 방식",
+        title: || tr!("setting-workspaces-mode"),
         kind: Kind::Choice(&["grid", "fixed", "dynamic"]),
         default: Value::Choice("grid"),
-        unit: "",
-        about: "grid(격자): 화면 크기의 칸이 줄과 칸으로 놓이고, 한 칸의 창들은 칸을 반씩 나눠 쓴다. 빈 칸은 홈을 보인다. fixed(고정): 정한 수의 리본이 위아래로 늘 있고 비어도 남는다. 빈 워크스페이스는 홈을 보인다. dynamic(아래로 쌓기): 창을 놓으면 아래에 새 워크스페이스가 생기고 비면 사라진다",
+        unit: Unit::Plain,
+        about: || tr!("setting-workspaces-mode-about"),
     },
-    number("workspaces.count", "워크스페이스 수", 3.0, 1.0, 9.0, "개", "고정 방식에서 늘 있는 워크스페이스 수, 격자 방식에서는 줄 수(홀수만, 짝수는 하나 큰 홀수로 읽는다). 줄이면 없어지는 워크스페이스의 창은 마지막 워크스페이스로, 격자에서는 가장 가까운 칸으로 간다"),
-    number("workspaces.columns", "칸 수", 3.0, 1.0, 9.0, "개", "격자 방식에서 한 줄의 칸 수(홀수만, 짝수는 하나 큰 홀수로 읽는다). 줄이면 없어지는 칸의 창은 가장 가까운 칸으로 간다"),
-    number("workspaces.default", "기본 워크스페이스", 2.0, 1.0, 9.0, "번째", "고정 방식에서 로그인할 때 여는 워크스페이스. 수보다 크면 마지막 것이다. 격자 방식은 늘 가운데 칸에서 시작한다"),
+    number("workspaces.count", || tr!("setting-workspaces-count"), 3.0, 1.0, 9.0, Unit::Count, || tr!("setting-workspaces-count-about")),
+    number("workspaces.columns", || tr!("setting-workspaces-columns"), 3.0, 1.0, 9.0, Unit::Count, || tr!("setting-workspaces-columns-about")),
+    number("workspaces.default", || tr!("setting-workspaces-default"), 2.0, 1.0, 9.0, Unit::Ordinal, || tr!("setting-workspaces-default-about")),
     Knob {
         key: "workspaces.start",
-        title: "시작 워크스페이스",
+        title: || tr!("setting-workspaces-start"),
         kind: Kind::Choice(&["default", "last"]),
         default: Value::Choice("default"),
-        unit: "",
-        about: "고정·격자 방식에서 로그인할 때 어디서 시작할지: default(기본 워크스페이스), last(마지막에 있던 워크스페이스). 창 배치는 어느 쪽이든 '다시 열기'를 따른다",
+        unit: Unit::Plain,
+        about: || tr!("setting-workspaces-start-about"),
     },
-    number("overview.zoom", "오버뷰 크기", 0.5, 0.2, 0.99, "배", "오버뷰에서 창과 칸을 보는 크기. 작을수록 멀리서 더 많이 본다. 격자에서 오버뷰를 한 번 더 부르면 격자 전체를 보는 한눈에 보기가 된다"),
-    flag("overview.esc", "Esc로 오버뷰 나가기", false, "Esc로 한눈에 보기에서 오버뷰로, 오버뷰에서 포커스된 창(칸)으로 돌아간다. 끄면 오버뷰에서도 Esc는 앱으로 간다"),
-    flag("overview.list", "워크스페이스 목록", true, "오버뷰 왼쪽에 워크스페이스 목록과 설정 줄을 보인다. 끄면 오버뷰 밖에서 워크스페이스를 옮길 때도 목록이 나타나지 않고, 그 자리를 오버뷰가 쓴다"),
-    flag("overview.labels", "타일 이름 줄", true, "오버뷰의 타일 위에 앱 아이콘, 창 제목, 닫기 버튼을 보인다. 끄면 이름 줄과 그 자리로 벌리던 간격이 없어진다"),
+    number("overview.zoom", || tr!("setting-overview-zoom"), 0.5, 0.2, 0.99, Unit::Times, || tr!("setting-overview-zoom-about")),
+    flag("overview.esc", || tr!("setting-overview-esc"), false, || tr!("setting-overview-esc-about")),
+    flag("overview.list", || tr!("setting-overview-list"), true, || tr!("setting-overview-list-about")),
+    flag("overview.labels", || tr!("setting-overview-labels"), true, || tr!("setting-overview-labels-about")),
     Knob {
         key: "background.fit",
-        title: "배경 맞추기",
+        title: || tr!("setting-background-fit"),
         kind: Kind::Choice(&["fill", "fit", "center"]),
         default: Value::Choice("fill"),
-        unit: "",
-        about: "배경 그림을 화면에 놓는 방식: fill(채우기, 넘치는 쪽을 잘라 화면을 채운다), fit(맞추기, 그림 전체가 보이고 남는 곳은 단색), center(가운데, 크기를 바꾸지 않는다)",
+        unit: Unit::Plain,
+        about: || tr!("setting-background-fit-about"),
     },
     Knob {
         key: "empty.content",
-        title: "빈 칸에 보일 것",
+        title: || tr!("setting-empty-content"),
         kind: Kind::Choice(&["home", "none", "cover"]),
         default: Value::Choice("cover"),
-        unit: "",
-        about: "창이 없는 칸(워크스페이스)에 보일 것: home(홈), none(배경과 독만), cover(칸 표지: 칸 이름, 격자 속 자리, 시계. 위로 밀면 홈이 올라온다). 하단 끌기와 홈 단축키는 어느 것에서나 홈을 부른다",
+        unit: Unit::Plain,
+        about: || tr!("setting-empty-content-about"),
     },
-    flag("empty.follow_physical", "물리 키보드 따라가기", true, "물리 키보드가 연결돼 있으면 빈 칸에 아무것도 두지 않고(없음), 없으면 홈을 보인다. 켜져 있는 동안 '빈 칸에 보일 것'을 대신한다"),
-    flag("session.restore", "다시 열기", true, "다음 로그인 때 열려 있던 앱을 다시 열고 워크스페이스·순서·폭을 돌려준다"),
-    flag("hints.handle", "하단 핸들", true, "하단 핸들을 그린다. 꺼도 하단 엣지 제스처는 동작한다"),
-    flag("hints.keyboard", "키보드 힌트", true, "우측 엣지의 키보드 힌트를 그린다"),
-    flag("shell.strip", "상단 스트립", true, "subline의 상단 스트립을 그리고 그 높이를 창 자리에서 뺀다. 다른 셸(DankMaterialShell 등)의 바를 쓸 때 끈다"),
-    flag("shell.dock", "독", true, "하단 끌기와 홈에서 subline의 독을 보인다. 끄면 독이 나오지 않는다"),
-    flag("shell.osk", "화상 키보드", true, "subline의 화상 키보드를 쓴다. 끄면 입력칸에서도, 우측 엣지나 단축키로도 뜨지 않는다"),
-    flag("shell.edges", "엣지 제스처", true, "화면 위·아래·오른쪽 끝에서 시작한 터치를 셸이 가져간다(패널, 독·홈·오버뷰, 키보드). 끄면 끝의 터치도 앱이나 다른 셸의 것이다"),
-    flag("notifications.server", "알림 서버", true, "세션 버스의 알림 이름(org.freedesktop.Notifications)을 subline이 맡는다. 끄면 다른 알림 데몬(DankMaterialShell, mako 등)이 맡을 수 있게 놓아 둔다"),
-    flag("strip.ribbon_icons", "창 아이콘", true, "상단 스트립 가운데에 리본 순서대로 창 아이콘을 보인다"),
-    flag("panel.system_tab", "시스템 탭", true, "상단 가운데에서 내리는 패널에 시스템 탭(CPU, 메모리, GPU, 디스크, 네트워크, 온도, 배터리)을 둔다. 탭이 보이는 동안만 1초마다 읽는다"),
-    flag("panel.media_tab", "미디어 탭", true, "상단 가운데에서 내리는 패널에 미디어 탭(재생 중인 앱의 그림·제목, 위치 막대, 재생 단추, 다른 플레이어)을 둔다"),
+    flag("empty.follow_physical", || tr!("setting-empty-follow-physical"), true, || tr!("setting-empty-follow-physical-about")),
+    flag("session.restore", || tr!("setting-session-restore"), true, || tr!("setting-session-restore-about")),
+    flag("hints.handle", || tr!("setting-hints-handle"), true, || tr!("setting-hints-handle-about")),
+    flag("hints.keyboard", || tr!("setting-hints-keyboard"), true, || tr!("setting-hints-keyboard-about")),
+    flag("shell.strip", || tr!("setting-shell-strip"), true, || tr!("setting-shell-strip-about")),
+    flag("shell.dock", || tr!("setting-shell-dock"), true, || tr!("setting-shell-dock-about")),
+    flag("shell.osk", || tr!("setting-shell-osk"), true, || tr!("setting-shell-osk-about")),
+    flag("shell.edges", || tr!("setting-shell-edges"), true, || tr!("setting-shell-edges-about")),
+    flag("notifications.server", || tr!("setting-notifications-server"), true, || tr!("setting-notifications-server-about")),
+    flag("strip.ribbon_icons", || tr!("setting-strip-ribbon-icons"), true, || tr!("setting-strip-ribbon-icons-about")),
+    flag("panel.system_tab", || tr!("setting-panel-system-tab"), true, || tr!("setting-panel-system-tab-about")),
+    flag("panel.media_tab", || tr!("setting-panel-media-tab"), true, || tr!("setting-panel-media-tab-about")),
     Knob {
         key: "monitor.sensors",
-        title: "온도 센서",
+        title: || tr!("setting-monitor-sensors"),
         kind: Kind::Choice(&["auto", "none"]),
         default: Value::Choice("auto"),
-        unit: "",
-        about: "시스템 탭에 보일 온도: auto(가장 뜨거운 온도와 이름 있는 센서 네 개까지), none(온도를 보이지 않는다)",
+        unit: Unit::Plain,
+        about: || tr!("setting-monitor-sensors-about"),
     },
-    flag("keyboard.follow_physical", "물리 키보드 따라가기", true, "물리 키보드가 연결돼 있으면 입력칸을 눌러도 화상 키보드를 띄우지 않고, 없으면 띄운다. 켜져 있는 동안 '입력할 때 띄우기'를 대신한다"),
-    flag("keyboard.auto_show", "입력할 때 띄우기", true, "입력칸에 포커스가 가면 화상 키보드를 띄운다. 끄면 우측 엣지 쓸기나 단축키로 부를 때만 뜬다"),
-    flag("keyboard.preview", "글자 미리보기", false, "화상 키보드에서 누른 글자를 키 위에 크게 보인다"),
-    flag("keyboard.long_press", "길게 눌러 다른 글자", true, "화상 키보드의 글자 키를 길게 누르면 같은 자리의 Shift·기호 글자를 고른다. 켜면 키 귀퉁이에 무엇이 나오는지 작게 적힌다"),
+    flag("keyboard.follow_physical", || tr!("setting-keyboard-follow-physical"), true, || tr!("setting-keyboard-follow-physical-about")),
+    flag("keyboard.auto_show", || tr!("setting-keyboard-auto-show"), true, || tr!("setting-keyboard-auto-show-about")),
+    flag("keyboard.preview", || tr!("setting-keyboard-preview"), false, || tr!("setting-keyboard-preview-about")),
+    flag("keyboard.long_press", || tr!("setting-keyboard-long-press"), true, || tr!("setting-keyboard-long-press-about")),
     Knob {
         key: "keyboard.input_method",
-        title: "입력기",
+        title: || tr!("setting-keyboard-input-method"),
         kind: Kind::Choice(&["auto", "builtin", "external"]),
         default: Value::Choice("auto"),
-        unit: "",
-        about: "앱 입력란에 글자를 조합하는 쪽: builtin(subline의 한글 조합, 화상 키보드와 한/영 키), external(fcitx5 같은 input-method-v2 입력기), auto(입력기가 붙어 있으면 그것, 없으면 builtin). 셸의 입력칸(홈 검색, 로그인)은 언제나 builtin이다",
+        unit: Unit::Plain,
+        about: || tr!("setting-keyboard-input-method-about"),
     },
-    number("keyboard.repeat_delay_ms", "반복 지연", 500.0, 150.0, 2000.0, "ms", "키를 누르고 있으면 이 시간 뒤부터 반복된다"),
-    number("keyboard.repeat_rate", "반복 속도", 30.0, 5.0, 60.0, "회/s", "키 반복 속도"),
+    number("keyboard.repeat_delay_ms", || tr!("setting-keyboard-repeat-delay-ms"), 500.0, 150.0, 2000.0, Unit::Ms, || tr!("setting-keyboard-repeat-delay-ms-about")),
+    number("keyboard.repeat_rate", || tr!("setting-keyboard-repeat-rate"), 30.0, 5.0, 60.0, Unit::RepeatsPerSecond, || tr!("setting-keyboard-repeat-rate-about")),
     Knob {
         key: "keys.preset",
-        title: "단축키 묶음",
+        title: || tr!("setting-keys-preset"),
         kind: Kind::Choice(&["default", "ijkl"]),
         default: Value::Choice("default"),
-        unit: "",
-        about: "단축키 묶음: default(subline 기본), ijkl(niri·Hyprland에서 쓰던 IJKL 키맵). [keys.bind]의 \"조합\" = \"동작\"이 그 위에 덧씌워진다",
+        unit: Unit::Plain,
+        about: || tr!("setting-keys-preset-about"),
     },
     Knob {
         key: "keys.mod",
-        title: "Mod 키",
+        title: || tr!("setting-keys-mod"),
         kind: Kind::Choice(&["super", "alt"]),
         default: Value::Choice("super"),
-        unit: "",
-        about: "단축키의 Mod 키. 다른 데스크톱 안에 중첩해 띄우면 Super를 그쪽이 가져가므로 Alt를 쓴다",
+        unit: Unit::Plain,
+        about: || tr!("setting-keys-mod-about"),
+    },
+    Knob {
+        key: "appearance.language",
+        title: || tr!("setting-appearance-language"),
+        kind: Kind::Choice(&["auto", "en", "ko"]),
+        default: Value::Choice("auto"),
+        unit: Unit::Plain,
+        about: || tr!("setting-appearance-language-about"),
     },
     Knob {
         key: "appearance.accent",
-        title: "강조색",
+        title: || tr!("setting-appearance-accent"),
         kind: Kind::Choice(&["blue", "teal", "green", "yellow", "orange", "red", "pink", "purple", "slate", "custom"]),
         default: Value::Choice("blue"),
-        unit: "",
-        about: "subline의 강조색. custom이면 '직접 고른 강조색'을 쓴다",
+        unit: Unit::Plain,
+        about: || tr!("setting-appearance-accent-about"),
     },
-    color("appearance.accent_color", "직접 고른 강조색", [0x35, 0x84, 0xe4], "강조색이 custom일 때 쓰는 색"),
-    flag("appearance.sync_apps", "앱 강조색 맞추기", true, "강조색을 GTK 앱에도 알린다(GNOME의 accent-color). 직접 고른 색은 가장 가까운 이름 있는 색으로 알린다. 끄면 건드리지 않는다"),
+    color("appearance.accent_color", || tr!("setting-appearance-accent-color"), [0x35, 0x84, 0xe4], || tr!("setting-appearance-accent-color-about")),
+    flag("appearance.sync_apps", || tr!("setting-appearance-sync-apps"), true, || tr!("setting-appearance-sync-apps-about")),
     Knob {
         key: "dock.backdrop",
-        title: "독 판",
+        title: || tr!("setting-dock-backdrop"),
         kind: Kind::Choice(&["light", "outline"]),
         default: Value::Choice("light"),
-        unit: "",
-        about: "light(판을 조금 밝게) 또는 outline(어두운 판에 얇은 밝은 테두리). 어두운 화면 위에서 독이 묻히지 않게 한다",
+        unit: Unit::Plain,
+        about: || tr!("setting-dock-backdrop-about"),
     },
-    flag("focus.highlight", "포커스 강조", true, "화면에 창이 둘 이상 보일 때 포커스된 창을 표시한다. 창 하나가 화면을 채우면 아무것도 그리지 않는다"),
-    flag("focus.border", "테두리", true, "포커스된 창 가장자리 안쪽에 얇은 테두리를 그린다"),
+    flag("focus.highlight", || tr!("setting-focus-highlight"), true, || tr!("setting-focus-highlight-about")),
+    flag("focus.border", || tr!("setting-focus-border"), true, || tr!("setting-focus-border-about")),
     Knob {
         key: "focus.border_color",
-        title: "테두리 색",
+        title: || tr!("setting-focus-border-color"),
         kind: Kind::Choice(&["accent", "custom"]),
         default: Value::Choice("accent"),
-        unit: "",
-        about: "accent(강조색 따르기) 또는 custom('직접 고른 테두리 색')",
+        unit: Unit::Plain,
+        about: || tr!("setting-focus-border-color-about"),
     },
-    color("focus.border_custom", "직접 고른 테두리 색", [0x35, 0x84, 0xe4], "테두리 색이 custom일 때 쓰는 색"),
-    flag("focus.dim", "다른 창 어둡게", false, "포커스되지 않은 창을 조금 어둡게 덮는다"),
-    number("focus.dim_strength", "어둡게 하는 정도", 0.15, 0.05, 0.6, "비율", "다른 창을 덮는 검정의 불투명도"),
+    color("focus.border_custom", || tr!("setting-focus-border-custom"), [0x35, 0x84, 0xe4], || tr!("setting-focus-border-custom-about")),
+    flag("focus.dim", || tr!("setting-focus-dim"), false, || tr!("setting-focus-dim-about")),
+    number("focus.dim_strength", || tr!("setting-focus-dim-strength"), 0.15, 0.05, 0.6, Unit::Fraction, || tr!("setting-focus-dim-strength-about")),
 ];
 
 impl Settings {
@@ -392,19 +453,19 @@ impl Settings {
         let mut warnings = Vec::new();
         let table: toml::Table = match text.parse() {
             Ok(table) => table,
-            Err(err) => return (settings, vec![format!("설정 파일을 읽지 못해 기본값을 씁니다: {err}")]),
+            Err(err) => return (settings, vec![tr!("warning-unreadable", error = err.to_string())]),
         };
         for (section, entries) in &table {
             if section == "version" {
                 match entries.as_integer() {
-                    Some(v) if v > VERSION => warnings.push(format!("version {v}은 이 subline({VERSION})보다 새 형식입니다. 아는 값만 읽습니다")),
+                    Some(v) if v > VERSION => warnings.push(tr!("warning-newer-version", version = v, known = VERSION)),
                     Some(_) => {}
-                    None => warnings.push("version은 정수여야 합니다".to_owned()),
+                    None => warnings.push(tr!("warning-version-not-integer")),
                 }
                 continue;
             }
             let Some(entries) = entries.as_table() else {
-                warnings.push(format!("[{section}]는 표여야 합니다"));
+                warnings.push(tr!("config-section-not-table", section = section.as_str()));
                 continue;
             };
             for (name, value) in entries {
@@ -415,18 +476,18 @@ impl Settings {
                             for (combo, action) in binds {
                                 match action.as_str() {
                                     Some(action) => settings.bindings.push((combo.clone(), action.to_owned())),
-                                    None => warnings.push(format!("keys.bind.{combo}: 동작은 문자열이어야 합니다")),
+                                    None => warnings.push(tr!("warning-binding-not-string", combo = combo.as_str())),
                                 }
                             }
                         }
-                        None => warnings.push("[keys.bind]는 표여야 합니다".to_owned()),
+                        None => warnings.push(tr!("config-section-not-table", section = "keys.bind")),
                     }
                     continue;
                 }
                 if key == "workspaces.names" {
                     match value.as_array() {
                         Some(names) => settings.workspace_names = names.iter().map(|n| n.as_str().unwrap_or("").trim().to_owned()).collect(),
-                        None => warnings.push("workspaces.names는 문자열 목록이어야 합니다".to_owned()),
+                        None => warnings.push(tr!("warning-not-string-list", key = "workspaces.names")),
                     }
                     continue;
                 }
@@ -435,7 +496,7 @@ impl Settings {
                         Some(names) => {
                             settings.grid_names.insert(n, names.iter().map(|n| n.as_str().unwrap_or("").trim().to_owned()).collect());
                         }
-                        None => warnings.push(format!("{key}는 문자열 목록이어야 합니다")),
+                        None => warnings.push(tr!("warning-not-string-list", key = key.as_str())),
                     }
                     continue;
                 }
@@ -444,11 +505,11 @@ impl Settings {
                         Some((rows, columns)) => {
                             let odd = |n: usize| n | 1;
                             if (odd(rows), odd(columns)) != (rows, columns) {
-                                warnings.push(format!("{key}: 격자의 줄과 칸은 홀수라 {}x{}로 읽습니다", odd(columns), odd(rows)));
+                                warnings.push(tr!("warning-grid-size-odd", key = key.as_str(), size = grid_size_text((odd(rows), odd(columns)))));
                             }
                             settings.grid_sizes.insert(n, (odd(rows), odd(columns)));
                         }
-                        None => warnings.push(format!("{key}는 \"칸x줄\" 꼴(1~9, 예: \"5x3\")이어야 합니다. workspaces.count와 columns를 씁니다")),
+                        None => warnings.push(tr!("warning-grid-size-form", key = key.as_str())),
                     }
                     continue;
                 }
@@ -459,32 +520,32 @@ impl Settings {
                                 match app.as_str().map(str::trim) {
                                     Some(id) if !id.is_empty() && !settings.dock_pinned.iter().any(|p| p == id) => settings.dock_pinned.push(id.to_owned()),
                                     Some(_) => {}
-                                    None => warnings.push("dock.pinned: 앱은 문자열이어야 합니다".to_owned()),
+                                    None => warnings.push(tr!("warning-pinned-app-not-string")),
                                 }
                             }
                         }
-                        None => warnings.push("dock.pinned는 문자열 목록이어야 합니다".to_owned()),
+                        None => warnings.push(tr!("warning-not-string-list", key = "dock.pinned")),
                     }
                     continue;
                 }
                 if key == "touch.output" {
                     match value.as_str() {
                         Some(output) => settings.touch_output = output.trim().to_owned(),
-                        None => warnings.push("touch.output는 문자열이어야 합니다".to_owned()),
+                        None => warnings.push(tr!("warning-not-string", key = "touch.output")),
                     }
                     continue;
                 }
                 if key == "display.shader" {
                     match value.as_str() {
                         Some(path) => settings.display_shader = path.trim().to_owned(),
-                        None => warnings.push("display.shader는 파일 경로(문자열)여야 합니다".to_owned()),
+                        None => warnings.push(tr!("warning-not-path", key = "display.shader")),
                     }
                     continue;
                 }
                 if key == "background.image" {
                     match value.as_str() {
                         Some(path) => settings.background_image = path.trim().to_owned(),
-                        None => warnings.push("background.image는 파일 경로(문자열)여야 합니다".to_owned()),
+                        None => warnings.push(tr!("warning-not-path", key = "background.image")),
                     }
                     continue;
                 }
@@ -495,7 +556,7 @@ impl Settings {
             for key in ["workspaces.count", "workspaces.columns"] {
                 let n = settings.number(key).round();
                 if n % 2.0 == 0.0 {
-                    warnings.push(format!("{key}: 격자의 줄과 칸은 홀수라 {n} 대신 {}로 읽습니다", n + 1.0));
+                    warnings.push(tr!("warning-grid-count-odd", key = key, given = n, read = n + 1.0));
                     settings.values.insert(key, Value::Number(n + 1.0));
                 }
             }
@@ -513,8 +574,8 @@ impl Settings {
                         self.read_knob(format!("{prefix}{name}"), value, warnings);
                     }
                 }
-                _ if key == "workspaces.grids" => warnings.push("workspaces.grids는 이제 없습니다. 격자는 Mod+숫자로 부를 때 생깁니다".to_owned()),
-                _ => warnings.push(format!("모르는 설정 {key}")),
+                _ if key == "workspaces.grids" => warnings.push(tr!("warning-grids-gone")),
+                _ => warnings.push(tr!("config-unknown", key = key.as_str())),
             }
             return;
         };
@@ -523,7 +584,7 @@ impl Settings {
                 self.values.insert(knob.key, v);
                 self.given.insert(knob.key);
             }
-            Err(why) => warnings.push(format!("{key}: {why}, 기본값을 씁니다")),
+            Err(why) => warnings.push(tr!("warning-bad-value", key = key.as_str(), reason = why)),
         }
     }
 
@@ -566,6 +627,11 @@ impl Settings {
         }
     }
 
+    /// The language chosen over the session's, `None` to follow the session.
+    pub fn language(&self) -> Option<subline_i18n::Lang> {
+        subline_i18n::Lang::parse(self.choice("appearance.language"))
+    }
+
     pub fn color(&self, key: &str) -> [u8; 3] {
         match self.values.get(key) {
             Some(Value::Color(v)) => *v,
@@ -577,25 +643,27 @@ impl Settings {
 fn read(knob: &Knob, value: &toml::Value) -> Result<Value, String> {
     match knob.kind {
         Kind::Number { min, max } => {
-            let v = value.as_float().or_else(|| value.as_integer().map(|i| i as f64)).ok_or("숫자여야 합니다")?;
-            if (min..=max).contains(&v) { Ok(Value::Number(v)) } else { Err(format!("{v}는 {min}~{max} 밖입니다")) }
+            let v = value.as_float().or_else(|| value.as_integer().map(|i| i as f64)).ok_or_else(|| tr!("value-not-number"))?;
+            if (min..=max).contains(&v) { Ok(Value::Number(v)) } else { Err(tr!("value-out-of-range", value = v, min = min, max = max)) }
         }
-        Kind::Bool => value.as_bool().map(Value::Bool).ok_or_else(|| "true나 false여야 합니다".to_owned()),
+        Kind::Bool => value.as_bool().map(Value::Bool).ok_or_else(|| tr!("value-not-bool")),
         Kind::Choice(choices) => {
-            let v = value.as_str().ok_or("문자열이어야 합니다")?;
-            choices.iter().find(|c| **c == v).map(|c| Value::Choice(c)).ok_or_else(|| format!("{v}는 {} 중 하나여야 합니다", choices.join(", ")))
+            let v = value.as_str().ok_or_else(|| tr!("value-not-string"))?;
+            choices.iter().find(|c| **c == v).map(|c| Value::Choice(c)).ok_or_else(|| tr!("value-not-a-choice", value = v, choices = choices.join(", ")))
         }
         Kind::Color => {
-            let v = value.as_str().ok_or("\"#rrggbb\" 꼴의 문자열이어야 합니다")?;
-            parse_color(v).map(Value::Color).ok_or_else(|| format!("{v}는 \"#rrggbb\" 꼴이어야 합니다"))
+            let v = value.as_str().ok_or_else(|| tr!("value-not-color-string"))?;
+            parse_color(v).map(Value::Color).ok_or_else(|| tr!("value-not-color", value = v))
         }
     }
 }
 
 /// The schema as a Markdown table: every knob, what it does, its unit, range and default.
 pub fn schema_markdown() -> String {
-    let mut out = format!("subline 설정 (version {VERSION}). `~/.config/subline/config.toml`, 저장하면 바로 적용된다.\n\n");
-    out.push_str("| 키 | 설명 | 단위 | 범위 | 기본값 |\n| --- | --- | --- | --- | --- |\n");
+    let mut out = tr!("schema-head", version = VERSION);
+    out.push_str("\n\n");
+    out.push_str(&tr!("schema-columns"));
+    out.push_str("\n| --- | --- | --- | --- | --- |\n");
     for knob in KNOBS {
         let range = match knob.kind {
             Kind::Number { min, max } => format!("{min}~{max}"),
@@ -609,7 +677,7 @@ pub fn schema_markdown() -> String {
             Value::Choice(v) => format!("\"{v}\""),
             Value::Color(c) => format!("\"{}\"", color_text(c)),
         };
-        out.push_str(&format!("| `{}` | {} | {} | {range} | {default} |\n", knob.key, knob.about, knob.unit));
+        out.push_str(&format!("| `{}` | {} | {} | {range} | {default} |\n", knob.key, knob.about(), knob.unit.text()));
     }
     out
 }
@@ -619,7 +687,7 @@ pub fn schema_json() -> String {
     let knobs: Vec<serde_json::Value> = KNOBS
         .iter()
         .map(|k| {
-            let mut v = serde_json::json!({ "key": k.key, "title": k.title, "about": k.about, "unit": k.unit, "default": value_json(k.default) });
+            let mut v = serde_json::json!({ "key": k.key, "title": k.title(), "about": k.about(), "unit": k.unit.text(), "default": value_json(k.default) });
             match k.kind {
                 Kind::Number { min, max } => {
                     v["kind"] = "number".into();
@@ -682,7 +750,7 @@ impl Settings {
 /// comments and order included, stays as it was. A value equal to the default is taken out too,
 /// so the file holds only what was changed.
 pub fn edit(text: &str, key: &str, value: Option<Value>) -> Result<String, String> {
-    let knob = Knob::get(key).ok_or_else(|| format!("모르는 설정 {key}"))?;
+    let knob = Knob::get(key).ok_or_else(|| tr!("config-unknown", key = key))?;
     let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
     if !doc.contains_key("version") {
         doc["version"] = toml_edit::value(VERSION);
@@ -706,7 +774,7 @@ pub fn edit(text: &str, key: &str, value: Option<Value>) -> Result<String, Strin
                     dotted.set_dotted(true);
                     table.insert(part, toml_edit::Item::Table(dotted));
                 }
-                table = table.get_mut(part).and_then(|t| t.as_table_like_mut()).ok_or_else(|| format!("{section}.{part}는 표여야 합니다"))?;
+                table = table.get_mut(part).and_then(|t| t.as_table_like_mut()).ok_or_else(|| tr!("config-key-not-table", key = format!("{section}.{part}")))?;
             }
             match table.get_mut(name).and_then(|item| item.as_value_mut()) {
                 Some(value) => {
@@ -736,7 +804,7 @@ fn section_mut<'a>(doc: &'a mut toml_edit::DocumentMut, name: &str) -> Result<&'
     if !doc.contains_key(name) {
         doc[name] = toml_edit::table();
     }
-    doc[name].as_table_like_mut().ok_or_else(|| format!("[{name}]는 표여야 합니다"))
+    doc[name].as_table_like_mut().ok_or_else(|| tr!("config-section-not-table", section = name))
 }
 
 /// Takes out `path` and the tables it leaves empty on the way.
@@ -767,7 +835,7 @@ pub fn edit_workspace_names(text: &str, names: &[String]) -> Result<String, Stri
 /// sets grid 1's.
 pub fn edit_cell_names(text: &str, grid: usize, names: &[String]) -> Result<String, String> {
     if grid > 8 {
-        return Err(format!("격자 {}은 없습니다", grid + 1));
+        return Err(tr!("config-no-grid", grid = grid + 1));
     }
     let key = match grid {
         0 => "names".to_owned(),
@@ -807,7 +875,7 @@ pub fn grid_size_text((rows, columns): (usize, usize)) -> String {
 /// the file as it was.
 pub fn edit_grid_size(text: &str, grid: usize, size: Option<(usize, usize)>) -> Result<String, String> {
     if grid > 8 {
-        return Err(format!("격자 {}은 없습니다", grid + 1));
+        return Err(tr!("config-no-grid", grid = grid + 1));
     }
     let key = format!("size_{}", grid + 1);
     let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
@@ -986,11 +1054,11 @@ pub fn edit_binding(text: &str, combo: &str, action: Option<&str>) -> Result<Str
             keys.set_implicit(true);
             doc["keys"] = toml_edit::Item::Table(keys);
         }
-        let keys = doc["keys"].as_table_like_mut().ok_or("[keys]는 표여야 합니다")?;
+        let keys = doc["keys"].as_table_like_mut().ok_or_else(|| tr!("config-section-not-table", section = "keys"))?;
         if keys.get("bind").is_none() {
             keys.insert("bind", toml_edit::table());
         }
-        let bind = keys.get_mut("bind").and_then(|b| b.as_table_like_mut()).ok_or("[keys.bind]는 표여야 합니다")?;
+        let bind = keys.get_mut("bind").and_then(|b| b.as_table_like_mut()).ok_or_else(|| tr!("config-section-not-table", section = "keys.bind"))?;
         bind.insert(combo.trim(), toml_edit::value(action));
     }
     Ok(doc.to_string())
@@ -1275,6 +1343,26 @@ mod tests {
         assert_eq!(edit(&out, "gestures.three.down", None).unwrap(), "version = 1\n");
         assert!(schema_json().contains("\"gestures.four.pinch_in\""));
         assert!(schema_markdown().contains("`gestures.three.left`"));
+    }
+
+    #[test]
+    fn words_in_either_language() {
+        use subline_i18n::{Lang, with_lang};
+        let screenshot = Action::get("screenshot").unwrap();
+        let edge = Knob::get("gesture.edge_mm").unwrap();
+        let out_of_range = || Settings::parse("[gesture]\nedge_mm = 9.5\n").1;
+        with_lang(Lang::Ko, || {
+            assert_eq!(screenshot.label(), "스크린샷 찍기");
+            assert_eq!((edge.title(), edge.unit.text()), ("엣지 폭".to_owned(), "mm".to_owned()));
+            assert_eq!(out_of_range(), ["gesture.edge_mm: 9.5는 2~8 밖입니다, 기본값을 씁니다"]);
+            assert_eq!(Unit::Count.text(), "개");
+        });
+        with_lang(Lang::En, || {
+            assert_eq!(screenshot.label(), "Take a screenshot");
+            assert_eq!(edge.title(), "Edge Width");
+            assert_eq!(out_of_range(), ["gesture.edge_mm: 9.5 is outside 2–8, using the default"]);
+            assert_eq!(Unit::Count.text(), "");
+        });
     }
 
     #[test]

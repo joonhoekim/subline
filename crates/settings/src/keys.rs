@@ -69,7 +69,7 @@ impl BindAction {
 
     pub fn label(&self) -> String {
         match self {
-            BindAction::Named(name) => Action::get(name).map_or(*name, |a| a.label).to_owned(),
+            BindAction::Named(name) => Action::get(name).map_or_else(|| (*name).to_owned(), |a| a.label()),
             BindAction::Spawn(command) => tr!("keys-spawn", command = command.as_str()),
             BindAction::Workspace(n) => tr!("keys-workspace", n = *n),
             BindAction::Grid(n) => tr!("keys-grid", n = *n),
@@ -443,7 +443,7 @@ impl BindingDialog {
             combo_row.set_text(c);
         }
         list.append(&combo_row);
-        let mut labels: Vec<String> = ACTIONS.iter().map(|a| a.label.to_owned()).collect();
+        let mut labels: Vec<String> = ACTIONS.iter().map(|a| a.label()).collect();
         labels.extend([tr!("keys-action-spawn"), tr!("keys-action-workspace"), tr!("keys-action-grid"), tr!("keys-action-send-to-grid"), tr!("keys-action-unbind")]);
         let action_row = widgets::combo_row(&tr!("keys-action"), &labels, None);
         list.append(&action_row);

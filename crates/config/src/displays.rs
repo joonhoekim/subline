@@ -4,7 +4,7 @@
 
 use std::fmt::Write as _;
 
-pub const FILE_HEAD: &str = "# 디스플레이 배치: 함께 꽂힌 모니터 묶음마다 하나. subline이 설정 앱이나\n# wlr-output-management로 배치를 바꿀 때 쓴다. 모니터는 EDID(제조사|모델|일련번호)로 알아본다.\n";
+use subline_i18n::tr;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Transform {
@@ -178,21 +178,21 @@ impl Displays {
         let mut warnings = Vec::new();
         let table: toml::Table = match text.parse() {
             Ok(t) => t,
-            Err(err) => return (Self::default(), vec![format!("디스플레이 파일을 읽지 못했습니다: {err}")]),
+            Err(err) => return (Self::default(), vec![format!("the displays file does not parse: {err}")]),
         };
         let mut sets = Vec::new();
         for (name, value) in &table {
             if name != "set" {
-                warnings.push(format!("모르는 항목 {name}"));
+                warnings.push(format!("unknown entry {name}"));
                 continue;
             }
             let Some(list) = value.as_array() else {
-                warnings.push("set은 [[set]] 표의 목록이어야 합니다".into());
+                warnings.push("set must be a list of [[set]] tables".into());
                 continue;
             };
             for set in list {
                 let Some(displays) = set.get("display").and_then(|d| d.as_array()) else {
-                    warnings.push("[[set]]에 [[set.display]]가 없습니다".into());
+                    warnings.push("a [[set]] without [[set.display]]".into());
                     continue;
                 };
                 let displays: Vec<Display> = displays.iter().filter_map(|d| read_display(d, &mut warnings)).collect();
@@ -205,7 +205,8 @@ impl Displays {
     }
 
     pub fn write(&self) -> String {
-        let mut out = FILE_HEAD.to_owned();
+        let mut out = tr!("displays-file-head");
+        out.push('\n');
         for set in &self.sets {
             out.push_str("\n[[set]]\n");
             for d in &set.displays {
@@ -240,11 +241,11 @@ fn quote(s: &str) -> String {
 
 fn read_display(value: &toml::Value, warnings: &mut Vec<String>) -> Option<Display> {
     let Some(table) = value.as_table() else {
-        warnings.push("[[set.display]]는 표여야 합니다".into());
+        warnings.push("[[set.display]] must be a table".into());
         return None;
     };
     let Some(id) = table.get("id").and_then(|v| v.as_str()) else {
-        warnings.push("[[set.display]]에 id가 없습니다".into());
+        warnings.push("a [[set.display]] without an id".into());
         return None;
     };
     let mut d = Display::new(id);
@@ -271,12 +272,12 @@ fn read_display(value: &toml::Value, warnings: &mut Vec<String>) -> Option<Displ
                 .is_some(),
             "mirror" => v.as_str().filter(|m| !m.is_empty() && *m != id).map(|m| d.mirror = Some(m.to_owned())).is_some(),
             _ => {
-                warnings.push(format!("{id}: 모르는 항목 {key}"));
+                warnings.push(format!("{id}: unknown entry {key}"));
                 true
             }
         };
         if !ok {
-            warnings.push(format!("{id}: {key} 값을 읽지 못했습니다"));
+            warnings.push(format!("{id}: {key} cannot be read"));
         }
     }
     Some(d)
@@ -478,6 +479,10 @@ mod tests {
         let (read, warnings) = Displays::parse(&text);
         assert!(warnings.is_empty(), "{warnings:?}\n{text}");
         assert_eq!(read, displays);
+        for lang in subline_i18n::Lang::ALL {
+            let text = subline_i18n::with_lang(lang, || displays.write());
+            assert!(text.lines().take(2).all(|l| l.starts_with("# ")) && text.lines().nth(2) == Some(""), "{text}");
+        }
     }
 
     #[test]

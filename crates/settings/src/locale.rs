@@ -146,10 +146,10 @@ struct Page {
 }
 
 pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
-    system::page(ctx.ui, build)
+    system::page(ctx.ui, |sys| build(sys, ctx))
 }
 
-fn build(sys: System) -> Rc<Page> {
+fn build(sys: System, ctx: &mut PageCtx) -> Rc<Page> {
     let page = sys.page.clone();
     let group = adw::PreferencesGroup::new();
     group.set_title(&tr!("language-system"));
@@ -162,6 +162,7 @@ fn build(sys: System) -> Rc<Page> {
     let lang = row(tr!("language-language"));
     let formats = row(tr!("language-formats"));
     page.add(&group);
+    ctx.add_groups(&page);
     let this = Rc::new(Page { sys, lang, formats, current: Default::default() });
     {
         let weak = Rc::downgrade(&this);

@@ -6,7 +6,7 @@ use std::{cell::Cell, collections::HashMap, rc::Rc};
 
 use adw::prelude::*;
 use gtk::glib;
-use subline_config::{Kind, Knob, Settings, Value};
+use subline_config::{Kind, Knob, Settings, Unit, Value};
 use subline_i18n::tr;
 
 use crate::{
@@ -33,6 +33,9 @@ pub fn choice_label(key: &str, value: &str) -> String {
         ("focus.border_color", "custom") => tr!("choice-custom"),
         ("appearance.accent", "custom") => tr!("choice-custom"),
         ("appearance.accent", name) => accent_label(name),
+        ("appearance.language", "auto") => tr!("choice-language-auto"),
+        ("appearance.language", "en") => "English".to_owned(),
+        ("appearance.language", "ko") => "한국어".to_owned(),
         (_, value) => value_label(value),
     }
 }
@@ -45,7 +48,7 @@ fn value_label(value: &str) -> String {
         "ijkl" => "IJKL (niri·Hyprland)".to_owned(),
         "super" => "Super".to_owned(),
         "alt" => "Alt".to_owned(),
-        other => subline_config::Action::get(other).map_or(other, |a| a.label).to_owned(),
+        other => subline_config::Action::get(other).map_or_else(|| other.to_owned(), |a| a.label()),
     }
 }
 
@@ -67,18 +70,18 @@ fn accent_label(name: &str) -> String {
 /// How a number is shown: the file's value times `scale`, with `unit` after it.
 pub struct Shown {
     pub scale: f64,
-    pub unit: &'static str,
+    pub unit: String,
     pub step: f64,
     pub digits: u32,
 }
 
 pub fn shown(knob: &Knob) -> Shown {
-    let Kind::Number { min, max } = knob.kind else { return Shown { scale: 1.0, unit: "", step: 1.0, digits: 0 } };
-    if matches!(knob.unit, "화면 높이 비율" | "비율") {
-        return Shown { scale: 100.0, unit: "%", step: 5.0, digits: 0 };
+    let Kind::Number { min, max } = knob.kind else { return Shown { scale: 1.0, unit: String::new(), step: 1.0, digits: 0 } };
+    if matches!(knob.unit, Unit::ScreenHeight | Unit::Fraction) {
+        return Shown { scale: 100.0, unit: "%".to_owned(), step: 5.0, digits: 0 };
     }
-    if matches!(knob.unit, "개" | "번째") {
-        return Shown { scale: 1.0, unit: knob.unit, step: 1.0, digits: 0 };
+    if matches!(knob.unit, Unit::Count | Unit::Ordinal) {
+        return Shown { scale: 1.0, unit: knob.unit.text(), step: 1.0, digits: 0 };
     }
     let span = max - min;
     let (step, digits) = if span <= 2.0 {
@@ -90,7 +93,7 @@ pub fn shown(knob: &Knob) -> Shown {
     } else {
         (10.0, 0)
     };
-    Shown { scale: 1.0, unit: knob.unit, step, digits }
+    Shown { scale: 1.0, unit: knob.unit.text(), step, digits }
 }
 
 /// A number already formatted, with its unit after it as the unit wants.
@@ -108,7 +111,7 @@ pub fn value_text(knob: &Knob, value: Value) -> String {
     match value {
         Value::Number(v) => {
             let s = shown(knob);
-            with_unit(format!("{:.*}", s.digits as usize, v * s.scale), s.unit)
+            with_unit(format!("{:.*}", s.digits as usize, v * s.scale), &s.unit)
         }
         Value::Bool(true) => tr!("value-on"),
         Value::Bool(false) => tr!("value-off"),
@@ -206,7 +209,7 @@ impl Control {
                 touch_spin(&spin);
                 let (unit, digits) = (s.unit, s.digits as usize);
                 spin.connect_output(move |spin| {
-                    let text = with_unit(format!("{:.*}", digits, spin.value()), unit);
+                    let text = with_unit(format!("{:.*}", digits, spin.value()), &unit);
                     if spin.text() != text {
                         spin.set_text(&text);
                     }
@@ -225,7 +228,7 @@ impl Control {
                 let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
                 Control::Choice { drop: gtk::DropDown::from_strings(&labels), choices }
             }
-            Kind::Color => Control::Color(gtk::ColorDialogButton::new(Some(gtk::ColorDialog::builder().with_alpha(false).title(knob.title).build()))),
+            Kind::Color => Control::Color(gtk::ColorDialogButton::new(Some(gtk::ColorDialog::builder().with_alpha(false).title(knob.title()).build()))),
         }
     }
 
@@ -311,8 +314,8 @@ impl Control {
 
 pub fn row(knob: &'static Knob, file: &Shared) -> adw::ActionRow {
     let row = adw::ActionRow::new();
-    row.set_title(knob.title);
-    row.set_subtitle(&glib::markup_escape_text(knob.about));
+    row.set_title(&knob.title());
+    row.set_subtitle(&glib::markup_escape_text(&knob.about()));
     row.set_subtitle_lines(0);
     let reset = reset_button(knob);
     row.add_suffix(&reset);
@@ -424,14 +427,16 @@ mod tests {
         assert_eq!(value_text(k("gesture.home_mm"), Value::Number(50.0)), "50 mm");
         assert_eq!(value_text(k("haptics.keys"), Value::Bool(true)), "켬");
         assert_eq!(value_text(k("display.rotation_animation"), Value::Choice("turn")), "함께 돌기");
-        assert_eq!(value_text(k("gestures.four.pinch_in"), Value::Choice("overview")), "오버뷰");
-        assert_eq!(value_text(k("workspaces.count"), Value::Number(3.0)), "3개");
+        subline_i18n::with_lang(subline_i18n::Lang::Ko, || {
+            assert_eq!(value_text(k("gestures.four.pinch_in"), Value::Choice("overview")), "오버뷰");
+            assert_eq!(value_text(k("workspaces.count"), Value::Number(3.0)), "3개");
+        });
         assert_eq!(value_text(k("workspaces.start"), Value::Choice("default")), "기본 워크스페이스");
         assert_eq!(value_text(k("keys.preset"), Value::Choice("default")), "subline 기본");
         assert_eq!(value_text(k("workspaces.mode"), Value::Choice("grid")), "격자");
         assert_eq!(value_text(k("focus.dim_strength"), Value::Number(0.15)), "15%");
         assert_eq!(value_text(k("focus.border_custom"), Value::Color([0x35, 0x84, 0xe4])), "#3584e4");
-        for key in ["workspaces.mode", "workspaces.start", "background.fit", "empty.content", "appearance.accent", "focus.border_color"] {
+        for key in ["workspaces.mode", "workspaces.start", "background.fit", "empty.content", "appearance.accent", "appearance.language", "focus.border_color"] {
             let Kind::Choice(choices) = k(key).kind else { panic!() };
             for c in choices {
                 assert_ne!(choice_label(key, c), *c, "{key} {c} has words");

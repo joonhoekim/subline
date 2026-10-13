@@ -19,13 +19,14 @@ graph LR
   voice["subline-voice<br/>TTS, 따로 진행 중"]
   check["subline-check<br/>uinput 주입·잠금 클라이언트<br/>실기기 검사"]
   i18n["subline-i18n<br/>언어 고르기·Fluent 카탈로그·tr!"]
-  compositor --> config & ipc & gesture & osk & hangul & sysinfo & i18n
+  layoutc["subline-layout<br/>배치 모델 Layout&lt;W&gt;·bsp 타일"]
+  compositor --> config & ipc & gesture & osk & hangul & sysinfo & i18n & layoutc
   settings --> config & ipc & sysinfo & i18n
   config --> i18n
   check --> ipc & gesture
 ```
 
-Smithay에 기대지 않는 크레이트(config, ipc, gesture, osk-layout, hangul, sysinfo, i18n)는 백엔드 없이 시험한다. sysinfo는 읽을 뿌리(기본 "/")를 받아 시험에서는 가짜 파일 나무를 읽는다. 크레이트로 뺀 것은 설정 앱과 나누는 것뿐이다. 컴포지터만 쓰는 순수 코드(EDID 읽기, `Rotation`, `.desktop` 읽기, 배치 모델)는 모듈 안 단위 시험으로 본다. voice는 태블릿 전용이고 패키지(`-p subline -p subline-settings`)에 들지 않는다. check는 살아 있는 세션을 밖에서 몰고 확인하는 도구이고 역시 패키지에 들지 않는다([시험과 검증](testing.md)).
+Smithay에 기대지 않는 크레이트(config, ipc, gesture, osk-layout, hangul, sysinfo, i18n, layout)는 백엔드 없이 시험한다. sysinfo는 읽을 뿌리(기본 "/")를 받아 시험에서는 가짜 파일 나무를 읽는다. 백엔드에 기대지 않는 로직은 크레이트로 뺀다: 설정 앱과 나누는 것, 그리고 Smithay가 없는 곳(macOS 같은 다른 플랫폼)에서도 다시 쓸 모델이다. 배치 모델(`subline-layout`)이 먼저 나갔고, 컴포지터에 남은 순수 코드(EDID 읽기, `Rotation`, `.desktop` 읽기, 움직임)도 차례로 뺀다(남은 것). voice는 태블릿 전용이고 패키지(`-p subline -p subline-settings`)에 들지 않는다. check는 살아 있는 세션을 밖에서 몰고 확인하는 도구이고 역시 패키지에 들지 않는다([시험과 검증](testing.md)).
 
 **글과 언어** \[잠정\]: 사람에게 보이는 글은 크레이트마다 `i18n/en.ftl`·`i18n/ko.ftl`(Fluent)에 두고 코드에서는 `tr!("키")`, `tr!("키", n = 3)`로 부른다. 크레이트의 `i18n.rs`는 `subline_i18n::catalog!()` 한 줄이고, 두 파일을 바이너리에 넣으며 시험 하나를 만든다: 두 언어의 키가 같은지, `tr!`이 부르는 키가 다 있는지, 아무도 안 부르는 키가 없는지. 그래서 키는 늘 글자 그대로 쓰고(`format!`으로 만들지 않는다) 고를 것이 있으면 `match`로 쓴다. 언어는 시작할 때 한 번 gettext처럼 `LANGUAGE`(목록의 첫 지원 언어) → `LC_ALL` → `LC_MESSAGES` → `LANG`에서 고르고, 없는 언어나 `C`면 영어다. 한국어에 없는 키는 영어로 보인다. 글을 보는 단위 시험은 `with_lang`으로 언어를 정하고, headless 시험(`tests/common`)은 `LANGUAGE=ko`로 띄운다. 설정 파일의 키와 값, 로그, IPC는 번역하지 않는다.
 
@@ -58,7 +59,7 @@ graph TB
     field["field.rs<br/>셸 입력칸"]
   end
   subgraph model["모델"]
-    layout["layout.rs·bsp.rs<br/>배치 모델, 순수"]
+    layout["subline-layout<br/>배치 모델, 순수"]
     grids["grids.rs<br/>번호마다 격자: Layout·속한 곳·원래 곳"]
     displays["displays.rs<br/>Display·Desk·손에 든 디스플레이·격자 정리"]
     outputs["outputs.rs·transform.rs<br/>머리·목표·displays.toml"]
@@ -198,7 +199,7 @@ classDiagram
 ```
 
 - **디스플레이와 그 셸**: 디스플레이 하나의 셸 상태는 모두 `Desk`이고 늘 제 `Display.desk`에 있다. 디스플레이가 하나도 없는 동안의 셸은 `Displays.spare`이고 처음 꽂히는 디스플레이가 가져가며, 마지막 디스플레이가 빠지면 그것의 셸이 다시 `spare`가 된다. 디스플레이는 출력으로 찾는다(`Displays::index`·`get`, 차례로 돌 때는 `outputs()`, 모든 셸은 `desks()`·`desks_mut()`). 디스플레이마다인 상태는 `Desk`의 필드뿐이고 나머지는 전역이다.
-- **격자**: 모든 격자는 `Grids`에 번호마다 있고 꺼내지 않는다. 디스플레이는 보이는 격자의 번호(`Display.grid`)만 적는다. 셸 코드는 `self.layout()`·`layout_mut()`로 손에 든 디스플레이가 보이는 격자의 `Layout<Window>`(`layout.rs`)를 쓰고, 번호를 아는 코드는 `self.grids.get(g)`·`get_mut(g)`. 격자가 없는 번호(`home`이 없는 자리)도 빈 `Layout`을 갖고 있어 격자를 정리하는 동안 디스플레이가 잠깐 그 번호에 설 수 있다(`grids_settle`이 먼저 모두 비켜 세운다). 창 찾기(`window_for_surface`, `grid_of_window`)는 색인 없이 저장소를 훑는다: 디버그 빌드에서 창 1~40개에 한 번 0.5~1.7 µs라 커밋마다 한 번이면 색인과 그것을 맞출 규칙이 값을 못 한다.
+- **격자**: 모든 격자는 `Grids`에 번호마다 있고 꺼내지 않는다. 디스플레이는 보이는 격자의 번호(`Display.grid`)만 적는다. 셸 코드는 `self.layout()`·`layout_mut()`로 손에 든 디스플레이가 보이는 격자의 `Layout<Window>`(`subline-layout`)를 쓰고, 번호를 아는 코드는 `self.grids.get(g)`·`get_mut(g)`. 격자가 없는 번호(`home`이 없는 자리)도 빈 `Layout`을 갖고 있어 격자를 정리하는 동안 디스플레이가 잠깐 그 번호에 설 수 있다(`grids_settle`이 먼저 모두 비켜 세운다). 창 찾기(`window_for_surface`, `grid_of_window`)는 색인 없이 저장소를 훑는다: 디버그 빌드에서 창 1~40개에 한 번 0.5~1.7 µs라 커밋마다 한 번이면 색인과 그것을 맞출 규칙이 값을 못 한다.
 - **손에 든 디스플레이**: 디스플레이를 말하지 않는 코드는 `Displays.at`의 것을 `desk()`·`desk_mut()`·`layout()`·`viewport()`·`insets()`·`mm()`로 읽는다: 보기 상태 바꾸기(`shell.rs`), 제스처(`gesture.rs`), 배치(`relayout`·`layout_here`), 격자 정리, 동작과 IPC, 오버뷰·타일·홈 끌기·OSK·layer·잠금의 손가락. 손가락이 하나라도 닿아 있는 동안(`touching()`)은 포인터도 다른 손가락도 손에 든 디스플레이를 옮기지 않는다: 손가락의 좌표가 손에 든 디스플레이의 점이기 때문이다. 입력은 먼저 `focus_display`로 손가락이 닿은 디스플레이를 키보드 디스플레이로 만들고, 그 밖에서 손에 든 디스플레이는 늘 키보드 디스플레이다. `with_display(출력, f)`·`with_display_at(i, f)`는 이 이름만 잠깐 옮기고, 쓰는 곳은 배치(`relayout`·`reposition`이 디스플레이마다 `layout_here`, 새 격자에 `home_gives_way`), 격자 정리(`take_grid`), 설정 적용과 디스플레이 추가 때의 `shell_changed`, 효과 하기뿐이다.
 - **프로토콜**: Smithay의 핸들러는 `protocols/`에 프로토콜마다 파일 하나다. `Protocols::new`가 시작할 때 전역을 모두 만들고(dmabuf 전역만 가져올 수 있는 백엔드, 곧 udev가 렌더 노드가 있을 때 만든다. vkms처럼 없으면 클라이언트는 공유 메모리로 그린다) Smithay가 두는 상태를 `Subline.protocols`에 둔다. 핸들러의 `*_state()`는 그 필드를 돌려준다. 시트(`Subline.seat`)와 text-input·input-method의 모델(`Subline.text_inputs`·`input_method`)은 셸과 입력이 늘 쓰므로 바깥에 있다. Smithay에 없는 wlr-screencopy·wlr-foreign-toplevel-management, Smithay의 것이 Smithay의 text-input에 묶인 input-method-v2, Smithay의 것이 루프 상태를 디스패치 상태로 요구하는 ext-idle-notify는 여기서 쓴 디스패치(`Dispatch2`)다. 내놓는 전역의 이름은 `GLOBALS`에 적고 IPC `version`이 돌려주며, 시험이 레지스트리와 맞춰 본다. security-context로 들어온 제한된 클라이언트에는 특권 전역을 숨긴다(`unrestricted`).
 - **layer 표면**: 디스플레이마다의 저장은 Smithay의 `layer_map_for_output`(출력의 user data)이고 subline은 따로 들고 있지 않다. 공간에서의 자리는 그 디스플레이 보기의 구석 + 지도의 자리이고, 스트립이 보이는 동안 위 변에 매달린 표면은 스트립 높이만큼 내린다(`layers_on`). `insets()`는 스트립 높이에 지도의 남은 영역(`non_exclusive_zone`)을 네 변으로 더한다(`layer_insets`). `relayout`이 처음에 모든 디스플레이의 지도를 다시 놓고, 커밋은 그 디스플레이의 지도만 다시 놓고 남은 영역이 바뀌면 `relayout`을 부른다. 히트 테스트는 `surface_under` 하나다: 잠긴 동안은 잠금 표면만, 아니면 overlay·top → 창(팝업 먼저) → bottom·background. 전체 화면 창 위에서는 top이 빠진다(`layers_over`). 포인터는 `pointer_under`가 그 위에 보기를 얹는다(리본이면 `surface_under`, 홈·오버뷰는 overlay·top만, 그리터 위는 없음).
@@ -309,7 +310,7 @@ sequenceDiagram
 | `Top` | `layers.rs` | 출력의 layer 지도 | 7 |
 | `Home` | `home.rs` | 전역 `home`, `Desk.home_baked` | (오버뷰의 손가락) |
 | `Cover` | `empty.rs` | `Desk.empty` | |
-| `Tiles` | `tiles.rs`, `bsp.rs` | `Desk.tiles` | 8 |
+| `Tiles` | `tiles.rs`, `subline-layout`의 `bsp.rs` | `Desk.tiles` | 8 |
 | `Overview` | `overview.rs` | `Desk.overview` | 9 |
 | `Windows` | `render.rs`, `focus.rs` | 공간, `Desk.highlight` | 10 |
 | `Bottom`, `Background` | `layers.rs` | 출력의 layer 지도 | |
@@ -370,7 +371,7 @@ graph TB
 
 ## 시험
 
-- **순수 크레이트와 모듈 단위 시험**: `cargo test -p subline-config -p subline-ipc -p subline-gesture -p subline-osk-layout -p subline-hangul -p subline-sysinfo -p subline-settings`. 배치 모델은 연산을 무작위로 섞어 모델이 온전한지 본다(`layout.rs`의 `operations_at_random_keep_the_model_whole`, `bsp.rs`의 `operations_at_random_keep_the_tree_whole`). 인식기는 실제 터치 기록을 재생한다(`crates/gesture/tests/recorded.rs`).
+- **순수 크레이트와 모듈 단위 시험**: `cargo test -p subline-config -p subline-ipc -p subline-gesture -p subline-osk-layout -p subline-hangul -p subline-sysinfo -p subline-i18n -p subline-layout -p subline-settings`. 배치 모델은 연산을 무작위로 섞어 모델이 온전한지 본다(`crates/layout`의 `lib.rs`의 `operations_at_random_keep_the_model_whole`, `bsp.rs`의 `operations_at_random_keep_the_tree_whole`). 인식기는 실제 터치 기록을 재생한다(`crates/gesture/tests/recorded.rs`).
 - **headless 통합 시험**(`crates/compositor/tests/*.rs`, `cargo test -p subline`): 진짜 `subline --headless` 프로세스를 제 `XDG_RUNTIME_DIR`로 띄우고 IPC와 Wayland 클라이언트로 몬다. 도우미는 `tests/common/`(`Compositor`, 최소 클라이언트 `client.rs`·`shell.rs`, 키, 입력기, 캡처, 세션 버스 `bus.rs`). headless는 다시 그리기를 부르거나 움직이는 동안 늘 pixman으로 그려서 그리기 경로도 시험된다. 디버그 빌드라 매번 `verify_invariants`가 돈다.
 - **GPU headless**(`subline --headless --gpu`, `tests/gpu.rs`): 렌더 노드의 GLES로 그려 기기의 그리기 경로(`gpu.rs`), dmabuf 가져오기, 화면 셰이더까지 시험한다. 렌더 노드가 없으면 건너뛴다. `SUBLINE_TEST_GPU=1`이면 모든 headless 시험이 GPU로 돈다. 자세한 것은 [시험](testing.md#gpu-headless와-성능-기준선).
 - **성능 기준선**(`tools/bench.sh`, `benches/shell.rs`): release 빌드의 GPU headless에서 시나리오마다 `perf`와 CPU 시간·메모리를 재어 `perf/baseline/<호스트>.json`과 비교한다.
@@ -395,7 +396,7 @@ graph TB
 | 디스플레이의 격자를 카메라로 본 모습 | **Scene** (`overview.rs`) | |
 | 디스플레이를 말하지 않는 코드가 읽는 디스플레이 | **손에 든 디스플레이** (`Displays.at`) | 잠깐 옮기기는 `with_display(출력, f)`, 번호로 세는 코드의 `with_display_at(i, f)` |
 | 번호 붙은 격자(1~9) | **Grid** (`grids.rs`의 `Grids`) | 격자의 크기는 `Layout::grid()`(행과 열) |
-| 격자 안의 배치 모델 | **Layout** (`layout.rs`의 `Layout<W>`, 창으로는 `Layout<Window>`) | 옛 `Ribbon<W>`(`ribbon.rs`). 셸 화면의 자리 계산은 `DockLayout`·`StripLayout`·`CardLayout`·`PanelLayout`·`GreeterLayout`·`CcLayout`·`MediaLayout`, 창을 다시 놓기는 `relayout`·`layout_here` |
+| 격자 안의 배치 모델 | **Layout** (`subline-layout`의 `Layout<W>`, 창으로는 `Layout<Window>`) | 옛 `Ribbon<W>`(`ribbon.rs`). 셸 화면의 자리 계산은 `DockLayout`·`StripLayout`·`CardLayout`·`PanelLayout`·`GreeterLayout`·`CcLayout`·`MediaLayout`, 창을 다시 놓기는 `relayout`·`layout_here` |
 | 격자 방식의 칸 / 리본 방식의 워크스페이스 | **Cell** / **Workspace** | 모델은 칸도 `Workspace`로 둔다. 격자 방식에서만 뜻이 있는 것은 `cell`(`cell_of`, `cell_beside`, `restore_cell`, `tile_rects(cell)`). IPC의 `workspaces`·`active_workspace`·`workspace`는 클라이언트를 위해 그대로 두고 격자 방식에서는 칸이라고 주석에 적었다 |
 | 셸의 보기 상태(홈·리본·오버뷰) | **View** (`View::Ribbon`·`Home`·`Overview`) | `View::Ribbon`은 설계의 "리본"(작업 보기)이라 격자 방식에서도 이 이름이다. 제스처의 `Level::Ribbon`도 같은 뜻 |
 | 디스플레이의 보이는 사각형 | **Viewport** (`viewport()`, `main_viewport()`) | 옛 `view()`·`main_view`. 지역 변수 `view`는 남았다 |
@@ -430,6 +431,7 @@ graph TB
 
 ## 남은 것
 
+- **다른 플랫폼에서 다시 쓰기**: 목표는 Smithay가 없는 곳(macOS 등)에서도 셸 로직을 되도록 많이 쓰는 것이다. 순서: (1) 기하 크레이트(점·크기·사각형·여백·`Rotation`·`Transform`, 지금 `bsp::Rect`와 `arrange::Rect`가 겹친다)를 만들고 컴포지터에서는 Smithay 타입과 바꾸는 `From`을 둔다. 이것이 나머지를 막고 있다(`smithay::utils` 기하 타입을 46개 파일이 쓴다). (2) 손대지 않고 옮길 것: `motion.rs`·`Camera`(움직임), `desktop.rs`·`picture.rs`·`time.rs`·`theme.rs`·`terminal.rs`. (3) 창·출력을 타입 인자로 받게 고쳐 옮길 것: `grids.rs`, `session.rs`의 저장 모델, `touch.rs`, 패널·제어 센터·알림의 모델과 손가락 계산, 홈·OSK·스트립·빈 화면의 모델 반. (4) `impl Subline`에 엮인 것: `gesture.rs`·`shell.rs`의 제스처 → 보기 상태 기계, 오버뷰 `Scene`, 독, 타일. 프로토콜·udev·그리기는 플랫폼의 것이라 남는다.
 - **손에 든 디스플레이**: 오버뷰·타일·홈 끌기·OSK·layer·잠금의 손가락과 보기 바꾸기·제스처·배치는 아직 손에 든 디스플레이(`Displays.at`)를 숨은 인자로 쓰는 `impl Subline`이다. 옮기려면 모델 자체를 옮겨야 한다(격자의 포커스와 분할, 보기, 칸의 움직임, 전체 격자 밀기). `with_display`는 배치·격자 정리·설정 적용·효과 하기에 남았다.
 - **큰 파일과 함수**: `displays.rs`(약 1050줄)가 디스플레이 목록, 손에 든 디스플레이, 격자 정리와 수명, 창 옮기기, 좌표 변환, IPC 스냅숏을 한다. `layout_here`(약 120줄)가 인식기 설정, 스크롤, OSK 밀기, 칸 계산, configure, 대화상자, 강조를 한꺼번에 한다. `layout.rs`(약 1700줄)는 순수하고 시험이 많아 급하지 않다.
 - **파일이 섞음**: `control_center`가 효과음을, `gesture.rs`가 틱 묶기와 진동을 한다.

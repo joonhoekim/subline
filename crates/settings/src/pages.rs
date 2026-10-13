@@ -184,7 +184,7 @@ pub static PAGES: &[Page] = &[
         build: datetime::page,
     },
     Page { id: "users", title: || tr!("page-users"), icon: "system-users-symbolic", words: || tr!("page-users-words"), groups: &[], build: users::page },
-    Page { id: "language", title: || tr!("page-language"), icon: "preferences-desktop-locale-symbolic", words: || tr!("page-language-words"), groups: &[], build: locale::page },
+    Page { id: "language", title: || tr!("page-language"), icon: "preferences-desktop-locale-symbolic", words: || tr!("page-language-words"), groups: &[Group { title: || tr!("language-subline"), keys: &["appearance.language"] }], build: locale::page },
     Page {
         id: "apps",
         title: || tr!("page-apps"),

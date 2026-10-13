@@ -393,7 +393,7 @@ impl Subline {
                             .enumerate()
                             .map(|(i, c)| subline_ipc::Column {
                                 window: ipc_window(&c.window),
-                                width: c.width.into(),
+                                width: ipc_width(c.width),
                                 tile: tiles.get(i).map(|t| [t.x, t.y, t.w, t.h]),
                                 fullscreen: self.is_fullscreen(&c.window),
                             })
@@ -455,15 +455,13 @@ pub fn ipc_window(window: &Window) -> subline_ipc::Window {
     subline_ipc::Window { id: window_id(window), app_id, title }
 }
 
-impl From<ColumnWidth> for subline_ipc::ColumnWidth {
-    fn from(width: ColumnWidth) -> Self {
-        match width {
-            ColumnWidth::Third => Self::Third,
-            ColumnWidth::Half => Self::Half,
-            ColumnWidth::TwoThirds => Self::TwoThirds,
-            ColumnWidth::FiveSixths => Self::FiveSixths,
-            ColumnWidth::Full => Self::Full,
-        }
+fn ipc_width(width: ColumnWidth) -> subline_ipc::ColumnWidth {
+    match width {
+        ColumnWidth::Third => subline_ipc::ColumnWidth::Third,
+        ColumnWidth::Half => subline_ipc::ColumnWidth::Half,
+        ColumnWidth::TwoThirds => subline_ipc::ColumnWidth::TwoThirds,
+        ColumnWidth::FiveSixths => subline_ipc::ColumnWidth::FiveSixths,
+        ColumnWidth::Full => subline_ipc::ColumnWidth::Full,
     }
 }
 

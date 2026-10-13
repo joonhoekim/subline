@@ -53,6 +53,7 @@ rustPlatform.buildRustPackage {
     "-p" "subline-hangul"
     "-p" "subline-sysinfo"
     "-p" "subline-i18n"
+    "-p" "subline-layout"
   ];
 
   nativeBuildInputs = [
