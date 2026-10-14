@@ -151,6 +151,7 @@ impl Subline {
         let s = &self.settings;
         let (rate, delay) = (s.number("keyboard.repeat_rate") as i32, s.number("keyboard.repeat_delay_ms") as i32);
         self.keyboard().change_repeat_info(rate, delay);
+        self.keyboard_layout_apply();
         for g in 0..self.grids.len() {
             let mode = self.grid_mode(g);
             self.grids.get_mut(g).set_mode(mode);

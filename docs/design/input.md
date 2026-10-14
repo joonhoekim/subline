@@ -83,3 +83,12 @@ Wayland에는 앱이 터치를 처리했는지 알려주는 피드백이 없다.
 스크롤 속도는 libinput에 없어서 subline이 축 이벤트의 양(과 v120)에 곱한다. 어느 쪽인지는 이벤트의 출처로 가른다: `finger`는 터치패드, 나머지는 마우스다.
 
 전의 `pointer.speed`, `pointer.natural_scroll`은 둘로 나뉘었다. 설정 파일이 옛 키를 갖고 있으면 그 값이 새 키 둘 가운데 파일이 따로 정하지 않은 것에 쓰이고(경고를 남긴다), 설정 앱이나 셸이 파일을 고치는 다음 번에 옛 키가 새 키로 옮겨 간다(`subline_config::RENAMED`). `touchpad.tap`은 그대로다. 설정 앱의 키보드 페이지는 마우스와 터치패드 묶음을 늘 보인다(장치가 없어도) \[잠정\].
+
+**키보드 배열** \[잠정\] (2026-10-14)
+
+- 물리 키보드의 keymap은 `keyboard.xkb_layout`, `keyboard.xkb_variant`, `keyboard.xkb_options`(setxkbmap이 받는 그대로, 쉼표로 나눈 글)로 만든다. 기본은 지금까지와 같다: 배열과 변형은 비어 있어 xkb의 기본(us), 옵션은 `korean:ralt_hangul`(오른쪽 Alt가 한/영 키). 옵션을 바꿀 때 한/영 키를 지키려면 `korean:ralt_hangul`을 남긴다.
+- 설정 파일이 바뀌면 그 자리에서 새 keymap을 만들어 앱에 알린다. xkb가 만들지 못하는 값(없는 배열)이면 경고를 남기고 앞의 keymap을 둔다.
+- 셸 단축키는 keymap의 글자(라틴 글자가 없는 배열이면 그 키 자리의 라틴 글자)로 찾는다. 내장 한글은 keymap과 상관없이 키 자리(US 배열 기준)로 조합하므로 어느 배열에서도 두벌식이다([화상 키보드](osk.md)).
+- 화상 키보드는 키 자리(evdev 코드)를 보내므로 QWERTY가 아닌 배열에서는 그 자리의 그 배열 글자가 입력된다 \[미결: 화상 키보드가 지금 배열의 글자를 그리고 보낼지\].
+- 설정 앱의 키보드 페이지 "배열" 묶음 맨 위에 xkeyboard-config가 아는 배열·변형 목록(검색할 수 있다)이 있고, 고르면 배열과 변형을 쓴다. 여러 배열(`us,de`)은 그 밑의 글 칸에 적는다. 목록은 `$XKB_CONFIG_ROOT`, 데이터 디렉터리(`$XDG_DATA_DIRS`)의 `X11/xkb/rules/evdev.xml`, 없으면 PATH의 `xkbcli list`로 읽는다(`subline-desktop`의 `xkb`).
+- 설정 표에는 글 knob(`Kind::Text`)이 생겼다. 값은 앞뒤 공백을 뗀 글이다.

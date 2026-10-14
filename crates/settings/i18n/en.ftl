@@ -52,6 +52,7 @@ apps-find = Search apps
 
 value-on = On
 value-off = Off
+value-empty = (empty)
 knob-reset-auto = Fit to the screen automatically
 knob-reset = Reset to default ({ $value })
 choice-none = None
@@ -140,6 +141,10 @@ display-picture-dialog = Choose a Background Picture
 keyboard-osk = On-Screen Keyboard
 keyboard-input-method = Input Method
 keyboard-repeat = Key Repeat
+keyboard-layout = Layout
+keyboard-layout-choose = Choose a Layout
+keyboard-layout-none = No list of layouts was found (xkeyboard-config); write them below
+keyboard-layout-as-written = As written below
 keyboard-mouse = Mouse
 keyboard-touchpad = Touchpad
 
@@ -278,6 +283,7 @@ device-cores =
         [one] 1 core
        *[other] { $n } cores
     }
+about-range-text = text
 about-app-version = App Version
 about-not-running = Not running
 about-file = Settings File

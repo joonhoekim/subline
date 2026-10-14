@@ -19,6 +19,7 @@ mod gestures;
 mod i18n;
 mod installed;
 mod ipc;
+mod keyboard;
 mod keys;
 mod knobs;
 mod locale;

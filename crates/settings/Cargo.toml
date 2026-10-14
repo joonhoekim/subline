@@ -10,6 +10,7 @@ adw = { version = "0.9", package = "libadwaita", features = ["v1_5"] }
 gtk = { version = "0.11", package = "gtk4", features = ["v4_12"] }
 glib = { version = "0.22", features = ["v2_68"] }
 subline-config = { path = "../config" }
+subline-desktop = { path = "../desktop" }
 subline-i18n = { path = "../i18n" }
 subline-ipc = { path = "../ipc" }
 subline-sysinfo = { path = "../sysinfo" }

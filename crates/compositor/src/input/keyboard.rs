@@ -23,11 +23,13 @@ pub struct Keys {
     pub repeat: Option<KeyRepeat>,
     pub mod_key: ModKey,
     pub bindings: Vec<crate::action::Binding>,
+    /// The xkb layout, variant and options the keymap was last made with.
+    xkb: [&'static str; 3],
 }
 
 impl Default for Keys {
     fn default() -> Self {
-        Self { suppressed: Vec::new(), grabbed: Vec::new(), repeat: None, mod_key: ModKey::Super, bindings: crate::action::bindings("default", &[]).0 }
+        Self { suppressed: Vec::new(), grabbed: Vec::new(), repeat: None, mod_key: ModKey::Super, bindings: crate::action::bindings("default", &[]).0, xkb: XKB_START }
     }
 }
 
@@ -69,6 +71,9 @@ pub struct KeyRepeat {
     started: u64,
 }
 
+/// The keymap the seat's keyboard starts with: `keyboard.xkb_*`'s defaults.
+pub const XKB_START: [&str; 3] = ["", "", "korean:ralt_hangul"];
+
 fn repeats(sym: Keysym) -> bool {
     !matches!(sym, Keysym::Return | Keysym::KP_Enter | Keysym::Escape | Keysym::Tab | Keysym::ISO_Left_Tab | Keysym::Hangul)
 }
@@ -86,6 +91,25 @@ impl Subline {
             return;
         }
         self.key_input(event.key_code(), event.state(), event.time(), true);
+    }
+
+    /// A new keymap from `keyboard.xkb_*` when they changed; one xkb cannot make leaves the old.
+    pub fn keyboard_layout_apply(&mut self) {
+        let s = &self.settings;
+        let xkb = [s.text("keyboard.xkb_layout"), s.text("keyboard.xkb_variant"), s.text("keyboard.xkb_options")];
+        if xkb == self.keys.xkb {
+            return;
+        }
+        let [layout, variant, options] = xkb;
+        let config = smithay::input::keyboard::XkbConfig { layout, variant, options: (!options.is_empty()).then(|| options.to_owned()), ..Default::default() };
+        let keyboard = self.keyboard();
+        match keyboard.set_xkb_config(self, config) {
+            Ok(()) => {
+                tracing::info!(layout, variant, options, "keymap");
+                self.keys.xkb = xkb;
+            }
+            Err(err) => tracing::warn!(layout, variant, options, ?err, "keymap: xkb could not make it; the one before stays"),
+        }
     }
 
     pub fn text_owner(&self) -> TextOwner {

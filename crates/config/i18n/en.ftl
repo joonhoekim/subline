@@ -191,6 +191,12 @@ setting-keyboard-long-press = Long Press for More
 setting-keyboard-long-press-about = Holding a letter key on the on-screen keyboard picks the Shift or symbol character in the same place. When on, each key shows what it gives in a corner
 setting-keyboard-input-method = Input Method
 setting-keyboard-input-method-about = What composes text in apps' fields: builtin (subline's Hangul composition, the on-screen keyboard and the Hangul/English key), external (an input-method-v2 input method such as fcitx5), auto (an input method if one is connected, otherwise builtin). The shell's own fields (home search, login) always use builtin
+setting-keyboard-xkb-layout = Layout
+setting-keyboard-xkb-layout-about = The xkb layout keys are read with, as `setxkbmap -layout` takes it: "us", or several "us,de" to switch between. Empty is xkb's own default (us). Hangul is composed by key position whatever the layout
+setting-keyboard-xkb-variant = Variant
+setting-keyboard-xkb-variant-about = The layout's variant, as `setxkbmap -variant` takes it ("dvorak", or one for each layout "dvorak,"); empty for the plain one
+setting-keyboard-xkb-options = Options
+setting-keyboard-xkb-options-about = xkb options, comma-separated as `setxkbmap -option` takes them. korean:ralt_hangul makes the right Alt switch between Hangul and English; caps:escape, ctrl:nocaps and the like are added after a comma
 setting-keyboard-repeat-delay-ms = Repeat Delay
 setting-keyboard-repeat-delay-ms-about = Holding a key repeats it after this long
 setting-keyboard-repeat-rate = Repeat Rate
@@ -267,6 +273,7 @@ config-no-grid = There is no grid { $grid }
 
 schema-head = subline settings (version { $version }). `~/.config/subline/config.toml`; changes apply as soon as it is saved.
 schema-columns = | Key | Description | Unit | Range | Default |
+schema-text = text
 
 ## Displays file
 

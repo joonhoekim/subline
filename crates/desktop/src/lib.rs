@@ -6,6 +6,7 @@ pub mod picture;
 pub mod terminal;
 pub mod theme;
 pub mod time;
+pub mod xkb;
 
 mod i18n;
 

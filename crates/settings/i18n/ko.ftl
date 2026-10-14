@@ -52,6 +52,7 @@ apps-find = 앱 찾기
 
 value-on = 켬
 value-off = 끔
+value-empty = (비어 있음)
 knob-reset-auto = 화면에 맞게 자동으로
 knob-reset = 기본값({ $value })으로
 choice-none = 없음
@@ -140,6 +141,10 @@ display-picture-dialog = 배경 그림 고르기
 keyboard-osk = 화상 키보드
 keyboard-input-method = 입력기
 keyboard-repeat = 키 반복
+keyboard-layout = 배열
+keyboard-layout-choose = 배열 고르기
+keyboard-layout-none = 배열 목록(xkeyboard-config)을 찾지 못했다. 아래에 직접 적는다
+keyboard-layout-as-written = 아래에 적은 대로
 keyboard-mouse = 마우스
 keyboard-touchpad = 터치패드
 
@@ -274,6 +279,7 @@ device-memory = 메모리
 device-storage = 저장 공간
 device-storage-free = { $total } 중 { $free } 남음
 device-cores = 코어 { $n }개
+about-range-text = 글
 about-app-version = 앱 버전
 about-not-running = 돌고 있지 않다
 about-file = 설정 파일

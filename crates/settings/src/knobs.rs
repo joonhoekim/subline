@@ -134,6 +134,8 @@ pub fn value_text(knob: &Knob, value: Value) -> String {
         Value::Bool(false) => tr!("value-off"),
         Value::Choice(c) => choice_label(knob.key, c),
         Value::Color(c) => subline_config::color_text(c),
+        Value::Text("") => tr!("value-empty"),
+        Value::Text(t) => t.to_owned(),
     }
 }
 
@@ -204,6 +206,8 @@ enum Control {
     Bool(gtk::Switch),
     Choice { drop: gtk::DropDown, choices: &'static [&'static str] },
     Color(gtk::ColorDialogButton),
+    /// Written to the file when Enter is pressed or the focus leaves it.
+    Text(gtk::Entry),
 }
 
 fn rgba([r, g, b]: [u8; 3]) -> gtk::gdk::RGBA {
@@ -246,6 +250,11 @@ impl Control {
                 Control::Choice { drop: gtk::DropDown::from_strings(&labels), choices }
             }
             Kind::Color => Control::Color(gtk::ColorDialogButton::new(Some(gtk::ColorDialog::builder().with_alpha(false).title(knob.title()).build()))),
+            Kind::Text => {
+                let entry = gtk::Entry::new();
+                entry.set_width_chars(18);
+                Control::Text(entry)
+            }
         }
     }
 
@@ -255,6 +264,7 @@ impl Control {
             Control::Bool(switch) => switch.clone().upcast(),
             Control::Choice { drop, .. } => drop.clone().upcast(),
             Control::Color(button) => button.clone().upcast(),
+            Control::Text(entry) => entry.clone().upcast(),
         }
     }
 
@@ -265,6 +275,7 @@ impl Control {
             Control::Bool(switch) => Some(Value::Bool(switch.is_active())),
             Control::Choice { drop, choices } => choices.get(drop.selected() as usize).map(|c| Value::Choice(c)),
             Control::Color(button) => Some(Value::Color(bytes(&button.rgba()))),
+            Control::Text(entry) => Some(Value::Text(subline_config::intern(entry.text().trim()))),
         }
     }
 
@@ -293,6 +304,11 @@ impl Control {
                     button.set_rgba(&rgba(c));
                 }
             }
+            (Control::Text(entry), Value::Text(t)) => {
+                if !entry.has_focus() && entry.text() != t {
+                    entry.set_text(t);
+                }
+            }
             _ => {}
         }
     }
@@ -310,6 +326,14 @@ impl Control {
             }
             Control::Color(button) => {
                 button.connect_rgba_notify(move |_| f());
+            }
+            Control::Text(entry) => {
+                let f = Rc::new(f);
+                let g = f.clone();
+                entry.connect_activate(move |_| g());
+                let leave = gtk::EventControllerFocus::new();
+                leave.connect_leave(move |_| f());
+                entry.add_controller(leave);
             }
         }
     }
@@ -340,7 +364,7 @@ pub fn row(knob: &'static Knob, file: &Shared) -> adw::ActionRow {
     let widget = control.widget();
     widget.set_valign(gtk::Align::Center);
     row.add_suffix(&widget);
-    if !matches!(*control, Control::Number { .. }) {
+    if !matches!(*control, Control::Number { .. } | Control::Text(_)) {
         row.set_activatable_widget(Some(&widget));
     }
     let set_reset = {
@@ -355,7 +379,7 @@ pub fn row(knob: &'static Knob, file: &Shared) -> adw::ActionRow {
                 return;
             }
             let Some(v) = control.value() else { return };
-            if matches!(*control, Control::Color(_)) && Some(v) == file.settings().value(knob.key) {
+            if matches!(*control, Control::Color(_) | Control::Text(_)) && Some(v) == file.settings().value(knob.key) {
                 return;
             }
             set_reset(v);

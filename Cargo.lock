@@ -3484,6 +3484,7 @@ dependencies = [
  "libc",
  "serde_json",
  "subline-config",
+ "subline-desktop",
  "subline-i18n",
  "subline-ipc",
  "subline-sysinfo",

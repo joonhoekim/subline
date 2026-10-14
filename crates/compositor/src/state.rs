@@ -164,7 +164,8 @@ impl Subline {
         let mut protocols = crate::protocols::Protocols::new(&dh);
         let mut seat = protocols.seat.new_wl_seat(&dh, "seat0");
         // Right Alt is 한/영, as on Korean keyboards.
-        let xkb = smithay::input::keyboard::XkbConfig { options: Some("korean:ralt_hangul".into()), ..Default::default() };
+        let [layout, variant, options] = crate::input::XKB_START;
+        let xkb = smithay::input::keyboard::XkbConfig { layout, variant, options: Some(options.into()), ..Default::default() };
         // Key repeat after 500 ms at 30 per second, GNOME's defaults; quick OSK taps on arrows
         // must not reach the delay.
         seat.add_keyboard(xkb, 500, 30).unwrap();

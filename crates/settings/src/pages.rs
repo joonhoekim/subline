@@ -7,7 +7,7 @@ use adw::prelude::*;
 use subline_i18n::tr;
 
 use crate::{
-    about, apps, bluetooth, datetime, display_page, displays, file::Shared, gestures, keys,
+    about, apps, bluetooth, datetime, display_page, displays, file::Shared, gestures, keyboard, keys,
     knobs, locale, power, sound, ui::Ui, users, wifi, workspaces,
 };
 
@@ -132,6 +132,7 @@ pub static PAGES: &[Page] = &[
         groups: &[
             Group { title: || tr!("keyboard-osk"), keys: &["keyboard.follow_physical", "keyboard.auto_show", "keyboard.preview", "keyboard.long_press"] },
             Group { title: || tr!("keyboard-input-method"), keys: &["keyboard.input_method"] },
+            Group { title: || tr!("keyboard-layout"), keys: &["keyboard.xkb_layout", "keyboard.xkb_variant", "keyboard.xkb_options"] },
             Group { title: || tr!("keyboard-repeat"), keys: &["keyboard.repeat_delay_ms", "keyboard.repeat_rate"] },
             Group { title: || tr!("keyboard-mouse"), keys: &["mouse.speed", "mouse.accel_profile", "mouse.natural_scroll", "mouse.scroll_factor", "mouse.left_handed"] },
             Group {
@@ -150,7 +151,7 @@ pub static PAGES: &[Page] = &[
                 ],
             },
         ],
-        build: knobs::page,
+        build: keyboard::page,
     },
     Page {
         id: "keys",

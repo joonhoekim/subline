@@ -21,6 +21,8 @@ pub enum Value {
     Choice(&'static str),
     /// sRGB, written `"#rrggbb"`.
     Color([u8; 3]),
+    /// Free text, trimmed; kept once for the life of the process (`intern`).
+    Text(&'static str),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -29,6 +31,7 @@ pub enum Kind {
     Bool,
     Choice(&'static [&'static str]),
     Color,
+    Text,
 }
 
 #[derive(Debug)]
@@ -190,6 +193,23 @@ pub static GESTURE_ACTIONS: &[&str] = &GESTURE_LIST;
 
 const fn gesture(key: &'static str, title: fn() -> String, default: &'static str, about: fn() -> String) -> Knob {
     Knob { key, title, kind: Kind::Choice(GESTURE_ACTIONS), default: Value::Choice(default), unit: Unit::Plain, about }
+}
+
+const fn text(key: &'static str, title: fn() -> String, default: &'static str, about: fn() -> String) -> Knob {
+    Knob { key, title, kind: Kind::Text, default: Value::Text(default), unit: Unit::Plain, about }
+}
+
+/// The one copy of `text` for the life of the process: settings values are `Copy`, and a file
+/// holds few texts that change seldom.
+pub fn intern(text: &str) -> &'static str {
+    static TEXTS: std::sync::Mutex<BTreeSet<&'static str>> = std::sync::Mutex::new(BTreeSet::new());
+    let mut texts = TEXTS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(t) = texts.get(text) {
+        return t;
+    }
+    let t: &'static str = Box::leak(text.to_owned().into_boxed_str());
+    texts.insert(t);
+    t
 }
 
 const fn color(key: &'static str, title: fn() -> String, default: [u8; 3], about: fn() -> String) -> Knob {
@@ -382,6 +402,9 @@ pub static KNOBS: &[Knob] = &[
         unit: Unit::Plain,
         about: || tr!("setting-keyboard-input-method-about"),
     },
+    text("keyboard.xkb_layout", || tr!("setting-keyboard-xkb-layout"), "", || tr!("setting-keyboard-xkb-layout-about")),
+    text("keyboard.xkb_variant", || tr!("setting-keyboard-xkb-variant"), "", || tr!("setting-keyboard-xkb-variant-about")),
+    text("keyboard.xkb_options", || tr!("setting-keyboard-xkb-options"), "korean:ralt_hangul", || tr!("setting-keyboard-xkb-options-about")),
     number("keyboard.repeat_delay_ms", || tr!("setting-keyboard-repeat-delay-ms"), 500.0, 150.0, 2000.0, Unit::Ms, || tr!("setting-keyboard-repeat-delay-ms-about")),
     number("keyboard.repeat_rate", || tr!("setting-keyboard-repeat-rate"), 30.0, 5.0, 60.0, Unit::RepeatsPerSecond, || tr!("setting-keyboard-repeat-rate-about")),
     Knob {
@@ -728,6 +751,13 @@ impl Settings {
             _ => panic!("no color setting {key}"),
         }
     }
+
+    pub fn text(&self, key: &str) -> &'static str {
+        match self.values.get(key) {
+            Some(Value::Text(v)) => v,
+            _ => panic!("no text setting {key}"),
+        }
+    }
 }
 
 fn read(knob: &Knob, value: &toml::Value) -> Result<Value, String> {
@@ -745,6 +775,7 @@ fn read(knob: &Knob, value: &toml::Value) -> Result<Value, String> {
             let v = value.as_str().ok_or_else(|| tr!("value-not-color-string"))?;
             parse_color(v).map(Value::Color).ok_or_else(|| tr!("value-not-color", value = v))
         }
+        Kind::Text => value.as_str().map(|v| Value::Text(intern(v.trim()))).ok_or_else(|| tr!("value-not-string")),
     }
 }
 
@@ -760,12 +791,14 @@ pub fn schema_markdown() -> String {
             Kind::Bool => "true, false".to_owned(),
             Kind::Choice(c) => c.join(", "),
             Kind::Color => "\"#rrggbb\"".to_owned(),
+            Kind::Text => tr!("schema-text"),
         };
         let default = match knob.default {
             Value::Number(v) => v.to_string(),
             Value::Bool(v) => v.to_string(),
             Value::Choice(v) => format!("\"{v}\""),
             Value::Color(c) => format!("\"{}\"", color_text(c)),
+            Value::Text(t) => format!("\"{t}\""),
         };
         out.push_str(&format!("| `{}` | {} | {} | {range} | {default} |\n", knob.key, knob.about(), knob.unit.text()));
     }
@@ -790,6 +823,7 @@ pub fn schema_json() -> String {
                     v["choices"] = c.into();
                 }
                 Kind::Color => v["kind"] = "color".into(),
+                Kind::Text => v["kind"] = "text".into(),
             }
             v
         })
@@ -803,6 +837,7 @@ fn value_json(value: Value) -> serde_json::Value {
         Value::Bool(v) => v.into(),
         Value::Choice(v) => v.into(),
         Value::Color(c) => color_text(c).into(),
+        Value::Text(t) => t.into(),
     }
 }
 
@@ -857,6 +892,7 @@ pub fn edit(text: &str, key: &str, value: Option<Value>) -> Result<String, Strin
                 Value::Bool(b) => b.into(),
                 Value::Choice(c) => c.into(),
                 Value::Color(c) => color_text(c).into(),
+                Value::Text(t) => t.into(),
             };
             let mut table = section_mut(&mut doc, section)?;
             for part in within {

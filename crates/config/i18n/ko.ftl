@@ -191,6 +191,12 @@ setting-keyboard-long-press = 길게 눌러 다른 글자
 setting-keyboard-long-press-about = 화상 키보드의 글자 키를 길게 누르면 같은 자리의 Shift·기호 글자를 고른다. 켜면 키 귀퉁이에 무엇이 나오는지 작게 적힌다
 setting-keyboard-input-method = 입력기
 setting-keyboard-input-method-about = 앱 입력란에 글자를 조합하는 쪽: builtin(subline의 한글 조합, 화상 키보드와 한/영 키), external(fcitx5 같은 input-method-v2 입력기), auto(입력기가 붙어 있으면 그것, 없으면 builtin). 셸의 입력칸(홈 검색, 로그인)은 언제나 builtin이다
+setting-keyboard-xkb-layout = 배열
+setting-keyboard-xkb-layout-about = 키를 읽는 xkb 배열, `setxkbmap -layout`이 받는 대로: "us", 여럿을 오가려면 "us,de". 비우면 xkb의 기본(us)이다. 한글은 배열과 상관없이 키 자리로 조합한다
+setting-keyboard-xkb-variant = 변형
+setting-keyboard-xkb-variant-about = 배열의 변형, `setxkbmap -variant`가 받는 대로("dvorak", 배열마다면 "dvorak,"). 비우면 기본 모양이다
+setting-keyboard-xkb-options = 옵션
+setting-keyboard-xkb-options-about = xkb 옵션, `setxkbmap -option`처럼 쉼표로 나눈다. korean:ralt_hangul은 오른쪽 Alt를 한/영 전환 키로 만든다. caps:escape, ctrl:nocaps 같은 것은 쉼표 뒤에 더한다
 setting-keyboard-repeat-delay-ms = 반복 지연
 setting-keyboard-repeat-delay-ms-about = 키를 누르고 있으면 이 시간 뒤부터 반복된다
 setting-keyboard-repeat-rate = 반복 속도
@@ -267,6 +273,7 @@ config-no-grid = 격자 { $grid }은 없습니다
 
 schema-head = subline 설정 (version { $version }). `~/.config/subline/config.toml`, 저장하면 바로 적용된다.
 schema-columns = | 키 | 설명 | 단위 | 범위 | 기본값 |
+schema-text = 글
 
 ## Displays file
 

@@ -170,6 +170,7 @@ fn range_text(knob: &Knob) -> String {
         Kind::Bool => format!("{}, {}", tr!("value-on"), tr!("value-off")),
         Kind::Choice(choices) => choices.join(", "),
         Kind::Color => "#rrggbb".to_owned(),
+        Kind::Text => tr!("about-range-text"),
     }
 }
 
