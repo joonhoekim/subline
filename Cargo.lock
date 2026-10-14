@@ -3155,6 +3155,7 @@ dependencies = [
  "subline-layout",
  "subline-motion",
  "subline-osk-layout",
+ "subline-shell",
  "subline-sysinfo",
  "tracing",
  "tracing-subscriber",
@@ -3275,6 +3276,14 @@ dependencies = [
  "subline-ipc",
  "subline-sysinfo",
  "zbus",
+]
+
+[[package]]
+name = "subline-shell"
+version = "0.1.0"
+dependencies = [
+ "subline-geom",
+ "subline-gesture",
 ]
 
 [[package]]

@@ -4,6 +4,7 @@ use smithay::utils::{Logical, Point};
 use subline_gesture::{Axis, TouchEvent};
 
 use crate::{
+    geom::{ToGeom, ToSmithay},
     motion::Slide,
     panel::PageKit,
     state::Subline,
@@ -43,7 +44,7 @@ impl crate::panel::Panel {
                 let Some((index, _, _)) = banner_layout(cx, notes, paint) else { return };
                 let id = notes.list[index].id;
                 let from = notes.banner.as_ref().map_or(1.0, |b| b.reveal.value(now));
-                let track = TouchTrack::new(slot, pos, cx.config.velocity_window_us);
+                let track = TouchTrack::new(slot, pos.to_geom(), cx.config.velocity_window_us);
                 self.notes.touch = Some(NoteTouch { track, id: Some(id), stack: None, banner: true, from });
             }
             TouchEvent::Motion { x, y, .. } => {
@@ -51,7 +52,7 @@ impl crate::panel::Panel {
                 let threshold = cx.mm(cx.config.move_threshold_mm);
                 let height = banner_layout(cx, notes, paint).map_or(1.0, |(_, _, l)| (cx.insets.top + LIST_PAD / 2 + l.size.h) as f64);
                 let Some(touch) = &mut self.notes.touch else { return };
-                touch.track.last = pos;
+                touch.track.last = pos.to_geom();
                 touch.track.lock_axis(threshold, Axis::Vertical);
                 let d = touch.track.moved();
                 let (id, from) = (touch.id, touch.from);
@@ -79,7 +80,7 @@ impl crate::panel::Panel {
                 match touch.track.axis {
                     None => {
                         let key = banner_layout(cx, notes, paint).and_then(|(_, rect, layout)| {
-                            let local = touch.track.start - rect.loc.to_f64();
+                            let local = touch.track.start.to_smithay() - rect.loc.to_f64();
                             layout.actions.iter().find(|(r, _, _)| r.to_f64().contains(local)).map(|(_, k, _)| k.clone())
                         });
                         cx.fx.push(Fx::NoteActivate(id, key));
@@ -115,7 +116,7 @@ impl crate::panel::Panel {
         let under = layout.cards.iter().find(|c| c.hit.is_some_and(|r| r.to_f64().contains(pos))).filter(|_| !gliding && layout.list.to_f64().contains(pos));
         let id = under.map(|c| kit.notes.list[c.index].id);
         let stack = under.and_then(|c| c.stack.as_ref()).filter(|s| s.stacked).map(|s| s.key.clone());
-        let track = TouchTrack::new(slot, pos, cx.config.velocity_window_us);
+        let track = TouchTrack::new(slot, pos.to_geom(), cx.config.velocity_window_us);
         self.notes.touch = Some(NoteTouch { track, id, stack, banner: false, from });
     }
 
@@ -124,7 +125,7 @@ impl crate::panel::Panel {
         let threshold = cx.mm(cx.config.move_threshold_mm);
         let Some((_, layout)) = self.notes_now(cx, kit, paint, Instant::now()) else { return false };
         let Some(touch) = &mut self.notes.touch else { return false };
-        touch.track.last = pos;
+        touch.track.last = pos.to_geom();
         let d = touch.track.moved();
         if touch.track.axis.is_none() && !panel_moved {
             let at_end = touch.from >= layout.scroll_max - 0.5;
@@ -133,7 +134,7 @@ impl crate::panel::Panel {
             } else if d.y.abs() > threshold
                 && d.y.abs() >= d.x.abs()
                 && layout.scroll_max > 0.0
-                && layout.list.to_f64().contains(touch.track.start)
+                && layout.list.to_f64().contains(touch.track.start.to_smithay())
                 && !(d.y < 0.0 && at_end)
             {
                 touch.track.axis = Some(Axis::Vertical);
@@ -179,7 +180,7 @@ impl crate::panel::Panel {
         if panel_moved {
             return false;
         }
-        let start = touch.track.start;
+        let start = touch.track.start.to_smithay();
         if !kit.notes.list.is_empty() && clear_rect(panel).to_f64().contains(start) {
             cx.fx.push(Fx::NotesClear);
             return true;

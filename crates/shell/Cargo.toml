@@ -1,0 +1,10 @@
+[package]
+name = "subline-shell"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+subline-geom = { path = "../geom" }
+subline-gesture = { path = "../gesture" }

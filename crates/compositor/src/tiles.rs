@@ -192,7 +192,7 @@ impl Subline {
                 let Some(base) = self.layout_mut().seam_ratio(cell, seam.split) else { return false };
                 self.desk_mut().tiles.snap = None;
                 let velocity = VelocityTracker::new(self.recognizer.config.velocity_window_us);
-                let press = LongPress::arm(&self.loop_handle, LONG_PRESS, (), |state, press, ()| state.seam_held(press));
+                let press = crate::touch::long_press(&self.loop_handle, LONG_PRESS, (), |state, press, ()| state.seam_held(press));
                 let drag = SeamDrag { cell, seam, base, press, moved: false, clamped: false, velocity };
                 self.desk_mut().tiles.touch = Some(TileTouch { slot, start: pos, last: pos, kind: Held::Seam(drag) });
                 self.request_redraw();

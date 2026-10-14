@@ -36,6 +36,26 @@ impl<N> Point<N> {
     }
 }
 
+impl<N: Coord> Add for Point<N> {
+    type Output = Self;
+    fn add(self, o: Self) -> Self {
+        Self::new(self.x + o.x, self.y + o.y)
+    }
+}
+
+impl<N: Coord> Sub for Point<N> {
+    type Output = Self;
+    fn sub(self, o: Self) -> Self {
+        Self::new(self.x - o.x, self.y - o.y)
+    }
+}
+
+impl<N> From<(N, N)> for Point<N> {
+    fn from((x, y): (N, N)) -> Self {
+        Self::new(x, y)
+    }
+}
+
 impl<N> Size<N> {
     pub const fn new(w: N, h: N) -> Self {
         Self { w, h }

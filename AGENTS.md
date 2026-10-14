@@ -25,8 +25,8 @@
   4. 결과는 로그와 대조한 표로 보여주고, 사람에게는 로그로 알 수 없는 것(보이는 모습)만 묻는다.
   GNOME이 Super 조합을 가로채므로 winit에서는 단축키의 Super(와 Super+Alt) 자리를 Alt가 대신한다(`Alt+←`, `Alt+R`).
   GNOME 세션이 로그아웃돼 있으면 winit이 `NoCompositor`로 실패한다. 키보드 시험에는 사람이 BT 키보드를 붙인다.
-- Smithay에 의존하지 않는 크레이트(gesture, hangul, osk-layout, config, ipc, sysinfo, i18n, layout, geom, motion, desktop)는 백엔드 없이 `cargo test`로 검증한다.
-- 시험은 `cargo test -p subline -p subline-config -p subline-ipc -p subline-gesture -p subline-settings -p subline-osk-layout -p subline-hangul -p subline-sysinfo -p subline-i18n -p subline-layout -p subline-geom -p subline-motion -p subline-desktop -p subline-check`로 돌린다(voice 크레이트는 태블릿 전용이라 빼도 된다). 자리는 [코드 구조의 시험](docs/architecture.md#시험)에 있다:
+- Smithay에 의존하지 않는 크레이트(gesture, hangul, osk-layout, config, ipc, sysinfo, i18n, layout, geom, motion, desktop, shell)는 백엔드 없이 `cargo test`로 검증한다.
+- 시험은 `cargo test -p subline -p subline-config -p subline-ipc -p subline-gesture -p subline-settings -p subline-osk-layout -p subline-hangul -p subline-sysinfo -p subline-i18n -p subline-layout -p subline-geom -p subline-motion -p subline-desktop -p subline-shell -p subline-check`로 돌린다(voice 크레이트는 태블릿 전용이라 빼도 된다). 자리는 [코드 구조의 시험](docs/architecture.md#시험)에 있다:
   - `crates/compositor/tests/*.rs`는 진짜 `subline --headless`를 제 `XDG_RUNTIME_DIR`로 띄워 IPC와 Wayland 클라이언트로 모는 통합 시험이다(도우미는 `tests/common/`). headless도 그리므로 그리기 경로까지 시험된다.
   - 디버그 빌드에서는 `verify_invariants()`(`invariants.rs`)가 격자·디스플레이를 바꿀 때마다 규칙을 확인하고 깨지면 패닉한다. `tests/random.rs`가 창·격자·디스플레이를 씨앗 있는 무작위로 바꾸고, `crates/layout`(배치 모델)에도 무작위 연산 시험이 있다. 규칙을 바꾸면 `invariants.rs`와 문서의 규칙 표를 함께 고친다.
   - 시험은 부하가 커도 실패하지 않아야 한다. 실패하면 다시 돌리기 전에 원인(시간을 기다리는지, 기계의 것이 그려지는지)을 찾는다([시험과 검증](docs/testing.md#headless-시험이-같은-결과를-내는-법)).

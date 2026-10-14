@@ -9,7 +9,6 @@ use crate::{
     providers::{MediaCommand, SystemCommand},
     surfaces::{Cx, Fx},
     text::Paint,
-    touch::LongPress,
 };
 use super::*;
 
@@ -35,7 +34,7 @@ impl crate::panel::Panel {
                 }
             }
             Some(hit @ (Hit::Logout | Hit::Reboot | Hit::PowerOff)) => {
-                let press = LongPress::arm(cx.loop_handle, LONG_PRESS, cx.output.clone(), |state, press, output| state.cc_held(&output, press));
+                let press = crate::touch::long_press(cx.loop_handle, LONG_PRESS, cx.output.clone(), |state, press, output| state.cc_held(&output, press));
                 self.cc.hold = Some((hit, press));
             }
             _ => {}
