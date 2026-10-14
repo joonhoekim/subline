@@ -1,6 +1,7 @@
-//! The screen's colour headless: night light, its times and the filters as the state shows them
-//! (headless draws them on the GPU only), the control center's tile, automatic brightness from
-//! a light reading, and gamma control refused where there is no LUT.
+//! The screen's colour and ease of seeing, headless: night light, its times and the filters as
+//! the state shows them (headless draws them on the GPU only), the control center's tile,
+//! automatic brightness from a light reading, gamma control refused where there is no LUT, and
+//! the shell's text and cursor sizes.
 
 mod common;
 
@@ -145,4 +146,43 @@ fn gamma_control_fails_without_a_lut() {
     let name = c.outputs().outputs[0].name.clone();
     assert_eq!(gamma.take(&name), None, "headless displays have no gamma LUT");
     assert!(!color(&c).displays[0].ramp);
+}
+
+/// Pixels within `r` of `at` that differ between the two.
+fn changed(a: &common::Shot, b: &common::Shot, at: (usize, usize), r: usize) -> usize {
+    let (x0, y0) = (at.0.saturating_sub(r), at.1.saturating_sub(r));
+    (y0..(at.1 + r).min(a.height)).flat_map(|y| (x0..(at.0 + r).min(a.width)).map(move |x| (x, y))).filter(|p| a.pixel(*p) != b.pixel(*p)).count()
+}
+
+#[test]
+fn the_cursor_is_as_big_as_its_knob() {
+    let c = Compositor::start_rotated("800x600", 0);
+    let bare = c.screenshot();
+    c.pointer_by(-1000.0, -1000.0);
+    c.pointer_by(300.0, 300.0);
+    c.wait_still();
+    let small = changed(&bare, &c.screenshot(), (300, 300), 100);
+    assert!(small > 50, "a cursor: {small} pixels");
+    c.configure("version = 1\n[appearance]\ncursor_size = 48\n");
+    c.pointer_by(1.0, 0.0);
+    c.wait_still();
+    let big = changed(&bare, &c.screenshot(), (300, 300), 100);
+    assert!(big > small * 2, "{big} pixels against {small}");
+}
+
+#[test]
+fn the_shells_text_grows_with_its_knob() {
+    let c = Compositor::start_rotated("952x1520", 0);
+    c.action(subline_ipc::Action::ControlCenter);
+    c.wait_still();
+    let before = c.screenshot();
+    c.configure("version = 1\n[appearance]\ntext_scale = 1.5\n");
+    c.wait_still();
+    let after = c.screenshot();
+    // The tiles' names, the first row.
+    let grown = changed(&before, &after, (700, 130), 100);
+    assert!(grown > 500, "{grown} pixels changed");
+    c.configure("version = 1\n");
+    c.wait_still();
+    assert!(c.screenshot().same(&before), "back as it was");
 }
