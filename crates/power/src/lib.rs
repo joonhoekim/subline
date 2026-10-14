@@ -1,0 +1,612 @@
+//! Screen, lock and sleep as one state machine. The caller says what happened and when; the
+//! policy says what the state is now and what is to be done. Nothing here reads a clock, waits
+//! or talks to a service, so every rule is tested with a clock the test moves.
+
+use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Screen {
+    On,
+    /// Dimmed ahead of going off; the brightness before is the caller's to keep.
+    Dim,
+    Off,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lock {
+    Unlocked,
+    /// Asked for; locked once the lock screen has reached every display.
+    Locking,
+    Locked,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sleep {
+    Awake,
+    /// logind said it is about to sleep; held off until the lock shows.
+    Preparing,
+    Asleep,
+}
+
+/// A lid closed with no other display on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LidAction {
+    Suspend,
+    Off,
+    Nothing,
+}
+
+impl LidAction {
+    pub fn of(name: &str) -> Option<Self> {
+        Some(match name {
+            "suspend" => Self::Suspend,
+            "off" => Self::Off,
+            "nothing" => Self::Nothing,
+            _ => return None,
+        })
+    }
+}
+
+/// A short press of the power key while the screen is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyAction {
+    OffLock,
+    Off,
+    Suspend,
+}
+
+impl KeyAction {
+    pub fn of(name: &str) -> Option<Self> {
+        Some(match name {
+            "off-lock" => Self::OffLock,
+            "off" => Self::Off,
+            "suspend" => Self::Suspend,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Knobs {
+    /// How long before going off the screen dims; zero for never.
+    pub dim_before: Duration,
+    /// Idle this long, the screen goes off; None for never.
+    pub off_after: Option<Duration>,
+    /// Whether anything locks by itself (idle, the power key, sleep, the lid). Asked for by name
+    /// (an action, logind) it locks anyway.
+    pub lock: bool,
+    /// Off this long, it locks; on again sooner, it is as it was.
+    pub lock_after_off: Duration,
+    pub lock_on_sleep: bool,
+    /// Untouched this long on the lock screen, it goes off; None for never.
+    pub locked_off_after: Option<Duration>,
+    /// Idle this long, it sleeps: on battery, on the charger. None for never.
+    pub suspend_battery: Option<Duration>,
+    pub suspend_ac: Option<Duration>,
+    pub lid: LidAction,
+    pub key: KeyAction,
+}
+
+impl Default for Knobs {
+    fn default() -> Self {
+        Self {
+            dim_before: Duration::from_secs(30),
+            off_after: Some(Duration::from_secs(300)),
+            lock: true,
+            lock_after_off: Duration::from_secs(5),
+            lock_on_sleep: true,
+            locked_off_after: Some(Duration::from_secs(30)),
+            suspend_battery: Some(Duration::from_secs(15 * 60)),
+            suspend_ac: None,
+            lid: LidAction::Suspend,
+            key: KeyAction::OffLock,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Event {
+    /// A key pressed, a touch, the pointer: the person is there.
+    Input,
+    /// Only time passed.
+    Tick,
+    /// Whether an app keeps the screen from idling (a visible idle-inhibit surface, the portal's
+    /// idle inhibit).
+    IdleInhibit(bool),
+    /// Whether an app keeps the machine from sleeping by itself (the portal's suspend inhibit).
+    SuspendInhibit(bool),
+    Ac(bool),
+    PowerKey,
+    /// `others_on`: another display shows a picture of its own.
+    Lid { closed: bool, others_on: bool },
+    /// logind's PrepareForSleep.
+    PrepareForSleep(bool),
+    /// logind's Lock and Unlock of the session (`loginctl lock-session`).
+    SessionLock,
+    SessionUnlock,
+    /// The `lock` and `suspend` actions.
+    Lock,
+    Suspend,
+    /// The lock screen reached every display.
+    LockShown,
+    /// The lock let go: the password, or the lock client unlocked.
+    Unlocked,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Effect {
+    Dim,
+    /// The brightness from before dimming.
+    Undim,
+    ScreenOff,
+    ScreenOn,
+    Lock,
+    /// Unlock if the lock is the shell's own; a lock client unlocks itself.
+    Unlock,
+    /// Tell logind whether the session is locked.
+    LockedHint(bool),
+    /// logind's delay inhibitor for sleep, held so the lock can show first.
+    TakeDelay,
+    ReleaseDelay,
+    Suspend,
+    /// The built-in panel off under a closed lid while another display shows, and back.
+    PanelOff,
+    PanelOn,
+}
+
+#[derive(Debug, Clone)]
+pub struct Policy {
+    pub screen: Screen,
+    pub lock: Lock,
+    pub sleep: Sleep,
+    last_input: Instant,
+    /// When the lock was asked for: the lock screen's own idle counts from it too.
+    locked_at: Instant,
+    off_since: Option<Instant>,
+    idle_inhibited: bool,
+    suspend_inhibited: bool,
+    on_ac: bool,
+    panel_held: bool,
+    delay: bool,
+    /// Asked to sleep by itself and not answered yet: not asked again until the person is back.
+    suspend_asked: bool,
+}
+
+impl Policy {
+    pub fn new(now: Instant) -> Self {
+        Self {
+            screen: Screen::On,
+            lock: Lock::Unlocked,
+            sleep: Sleep::Awake,
+            last_input: now,
+            locked_at: now,
+            off_since: None,
+            idle_inhibited: false,
+            suspend_inhibited: false,
+            on_ac: false,
+            panel_held: false,
+            delay: false,
+            suspend_asked: false,
+        }
+    }
+
+    /// The delay inhibitor follows `lock_on_sleep`; call at the start and when the knobs change.
+    pub fn knobs_changed(&mut self, knobs: &Knobs) -> Vec<Effect> {
+        let mut fx = Vec::new();
+        let wanted = knobs.lock && knobs.lock_on_sleep;
+        if wanted && !self.delay && self.sleep == Sleep::Awake {
+            self.delay = true;
+            fx.push(Effect::TakeDelay);
+        } else if !wanted && self.delay && self.sleep == Sleep::Awake {
+            self.delay = false;
+            fx.push(Effect::ReleaseDelay);
+        }
+        fx
+    }
+
+    pub fn idle_for(&self, now: Instant) -> Duration {
+        now.saturating_duration_since(self.last_input)
+    }
+
+    pub fn holds_delay(&self) -> bool {
+        self.delay
+    }
+
+    pub fn handle(&mut self, now: Instant, event: Event, knobs: &Knobs) -> Vec<Effect> {
+        let mut fx = Vec::new();
+        match event {
+            Event::Input => self.wake(now, &mut fx),
+            Event::Tick => {}
+            Event::IdleInhibit(on) => self.idle_inhibited = on,
+            Event::SuspendInhibit(on) => self.suspend_inhibited = on,
+            Event::Ac(on) => self.on_ac = on,
+            Event::PowerKey => match (self.screen, knobs.key) {
+                (Screen::Off, _) => self.wake(now, &mut fx),
+                (_, KeyAction::OffLock) => {
+                    self.off(now, &mut fx);
+                    if knobs.lock {
+                        self.start_lock(now, &mut fx);
+                    }
+                }
+                (_, KeyAction::Off) => self.off(now, &mut fx),
+                (_, KeyAction::Suspend) => self.suspend(now, knobs, &mut fx),
+            },
+            Event::Lid { closed: true, others_on: true } => {
+                if !self.panel_held {
+                    self.panel_held = true;
+                    fx.push(Effect::PanelOff);
+                }
+            }
+            Event::Lid { closed: true, others_on: false } => match knobs.lid {
+                LidAction::Suspend => self.suspend(now, knobs, &mut fx),
+                LidAction::Off => self.off(now, &mut fx),
+                LidAction::Nothing => {}
+            },
+            Event::Lid { closed: false, .. } => {
+                if std::mem::take(&mut self.panel_held) {
+                    fx.push(Effect::PanelOn);
+                }
+                self.wake(now, &mut fx);
+            }
+            Event::PrepareForSleep(true) => {
+                self.sleep = Sleep::Preparing;
+                self.suspend_asked = false;
+                if knobs.lock && knobs.lock_on_sleep {
+                    self.start_lock(now, &mut fx);
+                }
+                if self.lock != Lock::Locking {
+                    self.asleep(&mut fx);
+                }
+            }
+            Event::PrepareForSleep(false) => {
+                self.sleep = Sleep::Awake;
+                self.wake(now, &mut fx);
+                fx.extend(self.knobs_changed(knobs));
+            }
+            Event::SessionLock | Event::Lock => self.start_lock(now, &mut fx),
+            Event::SessionUnlock => {
+                if self.lock != Lock::Unlocked {
+                    fx.push(Effect::Unlock);
+                }
+            }
+            Event::Suspend => self.suspend(now, knobs, &mut fx),
+            Event::LockShown => {
+                if self.lock == Lock::Locking {
+                    self.lock = Lock::Locked;
+                    fx.push(Effect::LockedHint(true));
+                }
+                if self.sleep == Sleep::Preparing {
+                    self.asleep(&mut fx);
+                }
+            }
+            Event::Unlocked => {
+                if std::mem::replace(&mut self.lock, Lock::Unlocked) == Lock::Locked {
+                    fx.push(Effect::LockedHint(false));
+                }
+                self.wake(now, &mut fx);
+            }
+        }
+        self.idle(now, knobs, &mut fx);
+        fx
+    }
+
+    /// When the next idle step is due, if any is to come.
+    pub fn next_due(&self, knobs: &Knobs) -> Option<Instant> {
+        if self.sleep != Sleep::Awake {
+            return None;
+        }
+        let mut due: Vec<Instant> = Vec::new();
+        if self.lock != Lock::Unlocked {
+            if self.screen != Screen::Off
+                && let Some(d) = knobs.locked_off_after
+            {
+                due.push(self.last_input.max(self.locked_at) + d);
+            }
+        } else if !self.idle_inhibited
+            && let Some(off) = knobs.off_after
+        {
+            if self.screen == Screen::On && !knobs.dim_before.is_zero() {
+                due.push(self.last_input + off.saturating_sub(knobs.dim_before));
+            }
+            if self.screen != Screen::Off {
+                due.push(self.last_input + off);
+            }
+        }
+        if self.screen == Screen::Off
+            && self.lock == Lock::Unlocked
+            && knobs.lock
+            && let Some(since) = self.off_since
+        {
+            due.push(since + knobs.lock_after_off);
+        }
+        if let Some(d) = self.suspend_after(knobs) {
+            due.push(self.last_input + d);
+        }
+        due.into_iter().min()
+    }
+
+    fn suspend_after(&self, knobs: &Knobs) -> Option<Duration> {
+        if self.suspend_asked || self.suspend_inhibited || (self.idle_inhibited && self.lock == Lock::Unlocked) {
+            return None;
+        }
+        if self.on_ac { knobs.suspend_ac } else { knobs.suspend_battery }
+    }
+
+    fn idle(&mut self, now: Instant, knobs: &Knobs, fx: &mut Vec<Effect>) {
+        if self.sleep != Sleep::Awake {
+            return;
+        }
+        let idle = self.idle_for(now);
+        if self.lock != Lock::Unlocked {
+            let untouched = now.saturating_duration_since(self.last_input.max(self.locked_at));
+            if self.screen != Screen::Off && knobs.locked_off_after.is_some_and(|d| untouched >= d) {
+                self.off(now, fx);
+            }
+        } else if !self.idle_inhibited
+            && let Some(off) = knobs.off_after
+        {
+            if self.screen == Screen::On && !knobs.dim_before.is_zero() && idle >= off.saturating_sub(knobs.dim_before) && idle < off {
+                self.screen = Screen::Dim;
+                fx.push(Effect::Dim);
+            }
+            if self.screen != Screen::Off && idle >= off {
+                self.off(now, fx);
+            }
+        }
+        if self.screen == Screen::Off
+            && self.lock == Lock::Unlocked
+            && knobs.lock
+            && self.off_since.is_some_and(|since| now.saturating_duration_since(since) >= knobs.lock_after_off)
+        {
+            self.start_lock(now, fx);
+        }
+        if self.suspend_after(knobs).is_some_and(|d| idle >= d) {
+            self.suspend(now, knobs, fx);
+        }
+    }
+
+    fn wake(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        self.last_input = now;
+        self.suspend_asked = false;
+        match self.screen {
+            Screen::On => {}
+            Screen::Dim => fx.push(Effect::Undim),
+            Screen::Off => fx.push(Effect::ScreenOn),
+        }
+        self.screen = Screen::On;
+        self.off_since = None;
+    }
+
+    /// Off first, then the brightness back: never a bright flash on the way out.
+    fn off(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        match self.screen {
+            Screen::Off => return,
+            Screen::Dim => fx.extend([Effect::ScreenOff, Effect::Undim]),
+            Screen::On => fx.push(Effect::ScreenOff),
+        }
+        self.screen = Screen::Off;
+        self.off_since = Some(now);
+    }
+
+    fn start_lock(&mut self, now: Instant, fx: &mut Vec<Effect>) {
+        if self.lock == Lock::Unlocked {
+            self.lock = Lock::Locking;
+            self.locked_at = now;
+            fx.push(Effect::Lock);
+        }
+    }
+
+    fn suspend(&mut self, now: Instant, knobs: &Knobs, fx: &mut Vec<Effect>) {
+        if knobs.lock && knobs.lock_on_sleep {
+            self.start_lock(now, fx);
+        }
+        self.suspend_asked = true;
+        fx.push(Effect::Suspend);
+    }
+
+    fn asleep(&mut self, fx: &mut Vec<Effect>) {
+        self.sleep = Sleep::Asleep;
+        if std::mem::take(&mut self.delay) {
+            fx.push(Effect::ReleaseDelay);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Clock {
+        start: Instant,
+        policy: Policy,
+        knobs: Knobs,
+    }
+
+    impl Clock {
+        fn new(knobs: Knobs) -> Self {
+            let start = Instant::now();
+            let mut policy = Policy::new(start);
+            policy.knobs_changed(&knobs);
+            Self { start, policy, knobs }
+        }
+
+        fn at(&self, s: f64) -> Instant {
+            self.start + Duration::from_secs_f64(s)
+        }
+
+        fn on(&mut self, s: f64, event: Event) -> Vec<Effect> {
+            let now = self.at(s);
+            self.policy.handle(now, event, &self.knobs)
+        }
+
+        fn tick(&mut self, s: f64) -> Vec<Effect> {
+            self.on(s, Event::Tick)
+        }
+
+        fn due(&self) -> Option<f64> {
+            self.policy.next_due(&self.knobs).map(|t| t.duration_since(self.start).as_secs_f64())
+        }
+    }
+
+    use Effect::*;
+
+    #[test]
+    fn idle_dims_then_goes_off_then_locks() {
+        let mut c = Clock::new(Knobs::default());
+        assert_eq!(c.due(), Some(270.0), "dimmed thirty seconds before going off");
+        assert!(c.tick(269.0).is_empty());
+        assert_eq!(c.tick(270.0), [Dim]);
+        assert_eq!(c.policy.screen, Screen::Dim);
+        assert_eq!(c.due(), Some(300.0));
+        assert_eq!(c.tick(300.0), [ScreenOff, Undim], "off, then the brightness back behind it");
+        assert_eq!(c.due(), Some(305.0));
+        assert!(c.tick(304.0).is_empty());
+        assert_eq!(c.tick(305.0), [Lock]);
+        assert_eq!(c.policy.lock, super::Lock::Locking);
+        assert_eq!(c.on(305.1, Event::LockShown), [LockedHint(true)]);
+        assert_eq!(c.policy.lock, super::Lock::Locked);
+    }
+
+    #[test]
+    fn input_while_dim_or_soon_after_off_needs_no_password() {
+        let mut c = Clock::new(Knobs::default());
+        c.tick(280.0);
+        assert_eq!(c.on(281.0, Event::Input), [Undim]);
+        assert_eq!(c.policy.screen, Screen::On);
+        assert_eq!(c.due(), Some(551.0), "idle counts again from the input");
+        c.tick(581.0);
+        assert_eq!(c.policy.screen, Screen::Off);
+        assert_eq!(c.on(584.0, Event::Input), [ScreenOn], "within lock.after_off");
+        assert_eq!(c.policy.lock, super::Lock::Unlocked);
+    }
+
+    #[test]
+    fn an_inhibitor_holds_the_idle_steps_off() {
+        let mut c = Clock::new(Knobs::default());
+        c.on(0.0, Event::IdleInhibit(true));
+        assert_eq!(c.due(), None);
+        assert!(c.tick(3600.0).is_empty(), "no dim, off, lock or sleep");
+        assert_eq!(c.on(3600.0, Event::IdleInhibit(false)), [ScreenOff, Lock, Suspend], "long idle once let go");
+    }
+
+    #[test]
+    fn no_dimming_when_it_is_zero_and_no_off_when_idle_off_is_never() {
+        let mut c = Clock::new(Knobs { dim_before: Duration::ZERO, ..Knobs::default() });
+        assert_eq!(c.tick(300.0), [ScreenOff]);
+        let mut c = Clock::new(Knobs { off_after: None, suspend_battery: None, ..Knobs::default() });
+        assert_eq!(c.due(), None);
+        assert!(c.tick(10_000.0).is_empty());
+    }
+
+    #[test]
+    fn the_lock_screen_goes_off_sooner() {
+        let mut c = Clock::new(Knobs::default());
+        c.on(10.0, Event::Lock);
+        c.on(10.0, Event::LockShown);
+        assert_eq!(c.due(), Some(40.0), "lock.idle_off from the lock, not from the input before it");
+        assert_eq!(c.tick(40.0), [ScreenOff]);
+        assert_eq!(c.on(50.0, Event::Input), [ScreenOn]);
+        assert_eq!(c.tick(80.0), [ScreenOff], "and again once woken");
+        c.on(85.0, Event::Input);
+        assert_eq!(c.on(90.0, Event::Unlocked), [LockedHint(false)]);
+        assert_eq!(c.due(), Some(360.0), "idle counts from the unlock");
+    }
+
+    #[test]
+    fn the_power_key_goes_off_and_locks_or_wakes() {
+        let mut c = Clock::new(Knobs::default());
+        assert_eq!(c.on(1.0, Event::PowerKey), [ScreenOff, Lock]);
+        assert_eq!(c.on(1.1, Event::LockShown), [LockedHint(true)]);
+        assert_eq!(c.on(2.0, Event::PowerKey), [ScreenOn], "the lock screen");
+        assert_eq!(c.policy.lock, super::Lock::Locked);
+        let mut c = Clock::new(Knobs { key: KeyAction::Off, ..Knobs::default() });
+        assert_eq!(c.on(1.0, Event::PowerKey), [ScreenOff]);
+        assert_eq!(c.tick(6.0), [Lock], "then locks after lock.after_off like idle");
+        let mut c = Clock::new(Knobs { key: KeyAction::Suspend, ..Knobs::default() });
+        assert_eq!(c.on(1.0, Event::PowerKey), [Lock, Suspend]);
+        let mut c = Clock::new(Knobs { lock: false, ..Knobs::default() });
+        assert_eq!(c.on(1.0, Event::PowerKey), [ScreenOff], "nothing locks by itself");
+        assert!(c.tick(100.0).is_empty());
+        assert_eq!(c.on(101.0, Event::Lock), [Lock], "but a lock asked for still does");
+    }
+
+    #[test]
+    fn the_lid_turns_the_panel_off_beside_another_display_or_does_its_knob() {
+        let mut c = Clock::new(Knobs::default());
+        assert_eq!(c.on(1.0, Event::Lid { closed: true, others_on: true }), [PanelOff]);
+        assert_eq!(c.on(2.0, Event::Lid { closed: false, others_on: true }), [PanelOn]);
+        assert_eq!(c.on(3.0, Event::Lid { closed: true, others_on: false }), [Lock, Suspend]);
+        let mut c = Clock::new(Knobs { lid: LidAction::Off, ..Knobs::default() });
+        assert_eq!(c.on(1.0, Event::Lid { closed: true, others_on: false }), [ScreenOff]);
+        assert_eq!(c.on(2.0, Event::Lid { closed: false, others_on: false }), [ScreenOn]);
+        let mut c = Clock::new(Knobs { lid: LidAction::Nothing, ..Knobs::default() });
+        assert!(c.on(1.0, Event::Lid { closed: true, others_on: false }).is_empty());
+    }
+
+    #[test]
+    fn sleep_waits_for_the_lock_to_show() {
+        let mut c = Clock::new(Knobs::default());
+        assert!(c.policy.holds_delay());
+        assert_eq!(c.on(1.0, Event::PrepareForSleep(true)), [Lock]);
+        assert_eq!(c.policy.sleep, Sleep::Preparing);
+        assert!(c.tick(400.0).is_empty(), "no idle steps on the way to sleep");
+        assert_eq!(c.on(400.0, Event::LockShown), [LockedHint(true), ReleaseDelay]);
+        assert_eq!(c.policy.sleep, Sleep::Asleep);
+        assert_eq!(c.on(500.0, Event::PrepareForSleep(false)), [TakeDelay], "awake: the screen stays as it was, locked");
+        assert_eq!(c.policy.lock, super::Lock::Locked);
+    }
+
+    #[test]
+    fn sleep_goes_at_once_when_already_locked_or_not_locking_for_it() {
+        let mut c = Clock::new(Knobs::default());
+        c.on(1.0, Event::Lock);
+        c.on(1.0, Event::LockShown);
+        assert_eq!(c.on(2.0, Event::PrepareForSleep(true)), [ReleaseDelay]);
+        let mut c = Clock::new(Knobs { lock_on_sleep: false, ..Knobs::default() });
+        assert!(!c.policy.holds_delay());
+        assert!(c.on(2.0, Event::PrepareForSleep(true)).is_empty());
+        assert_eq!(c.policy.sleep, Sleep::Asleep);
+    }
+
+    #[test]
+    fn the_screen_wakes_after_sleep() {
+        let mut c = Clock::new(Knobs::default());
+        c.on(1.0, Event::PowerKey);
+        c.on(1.0, Event::LockShown);
+        c.on(2.0, Event::PrepareForSleep(true));
+        assert_eq!(c.on(9.0, Event::PrepareForSleep(false)), [ScreenOn, TakeDelay]);
+    }
+
+    #[test]
+    fn idle_sleep_goes_by_the_charger() {
+        let mut c = Clock::new(Knobs { off_after: None, ..Knobs::default() });
+        assert_eq!(c.due(), Some(900.0));
+        assert_eq!(c.tick(900.0), [Lock, Suspend]);
+        assert!(c.tick(901.0).is_empty(), "asked once");
+        let mut c = Clock::new(Knobs { off_after: None, ..Knobs::default() });
+        c.on(0.0, Event::Ac(true));
+        assert_eq!(c.due(), None, "never on the charger by default");
+        c.on(0.0, Event::SuspendInhibit(true));
+        c.on(0.0, Event::Ac(false));
+        assert!(c.tick(2000.0).is_empty(), "an app holds sleep off");
+    }
+
+    #[test]
+    fn logind_locks_and_unlocks() {
+        let mut c = Clock::new(Knobs::default());
+        assert_eq!(c.on(1.0, Event::SessionLock), [Lock]);
+        assert!(c.on(1.5, Event::SessionLock).is_empty(), "once");
+        assert_eq!(c.on(2.0, Event::SessionUnlock), [Unlock]);
+        assert!(c.on(2.1, Event::Unlocked).is_empty(), "never shown, so never hinted");
+        assert!(c.on(3.0, Event::SessionUnlock).is_empty(), "nothing to unlock");
+    }
+
+    #[test]
+    fn the_delay_follows_the_knobs() {
+        let mut c = Clock::new(Knobs::default());
+        let off = Knobs { lock_on_sleep: false, ..Knobs::default() };
+        assert_eq!(c.policy.knobs_changed(&off), [ReleaseDelay]);
+        assert!(c.policy.knobs_changed(&off).is_empty());
+        assert_eq!(c.policy.knobs_changed(&Knobs::default()), [TakeDelay]);
+    }
+}
