@@ -33,7 +33,7 @@
 | 6 control center | 화면 녹화 타일을 누르고, 다시 열어 누르기 | 판이 들어간 뒤 녹화가 시작되고 스트립 맨 앞에 빨간 점, 타일은 "녹화 중 · 0:12". 다시 누르면 멈추고 "화면 녹화를 저장했어요" 알림, 비디오 폴더의 Screencasts에 mp4 |
 | 6 control center | 설정 앱 화면 페이지의 "control center 타일"에서 하나 숨기고 하나 앞으로 | 판에 바로 반영된다 |
 | 6 control center | 글자 크기 1.5에서, 다음에 가로로 돌려서 control center | 타일의 두 줄이 겹치지 않는다(`~/subline-checks/cc/tiles-text-1.5.png`). 판이 화면에 다 들어가지 않으면 내용이 판 안에서 손가락을 따라 스크롤된다 |
-| 7 포털 | 먼저 이 갈래의 subline을 `tools/session/install.sh`로 설치하고(새 `subline-portals.conf`·`subline.portal`) 다시 로그인 | xdpw 0.8.4는 `/usr/local`에 이미 있고 고르기 설정은 `/etc/xdg/xdg-desktop-portal-wlr/subline`에 있다. 새 바이너리 전에는 고르기(`subline msg choose-share`)가 없어 화면 공유가 거절된다 |
+| 7 포털 | (에이전트가 했다, 2026-10-15) 설치하고 제자리 다시 시작, xdg-desktop-portal 다시 시작. 살아 있는 portal이 GlobalShortcuts·Inhibit·ScreenCast·Screenshot을 내놓고, Inhibit 요청이 subline에 닿는 것까지 봤다 | 사람이 할 일은 없다 |
 | 7 화면 공유 | 브라우저(Firefox·Chromium)의 화상 회의 시험 페이지에서 "화면 공유" | 아래에서 판이 손가락을 따라오듯 올라오고 디스플레이 축소판과 창 카드(아이콘·제목)가 보인다. 하나를 누르면 판이 내려가고 공유가 시작된다(`~/subline-checks/portal/`의 스크린샷) |
 | 7 화면 공유 | 판을 아래로 천천히 끌다 놓기, 빨리 던지기, 판 밖 누르기 | 끌면 손가락을 따라 내려가고, 조금 끌고 놓으면 스프링으로 돌아온다. 3분의 1 넘게 끌거나 던지거나 밖을 누르면 취소되고 브라우저가 거절을 안다 |
 | 7 화면 공유 | 창 하나를 공유하고 그 창 크기를 바꾸기(격자의 경계 끌기) | 공유가 끊기지 않고 새 크기로 이어진다 |
