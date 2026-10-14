@@ -25,6 +25,7 @@
 - 시계: `SUBLINE_CLOCK`(유닉스 초)이 있으면 시계와 날짜가 그 시각에 서 있다. 시험은 2026-10-13 09:41에 `TZ=UTC`로 둔다. 전에는 스트립의 시계가 두 스크린샷 사이에 분을 넘겨 그림이 달라졌다.
 - 기계: `SUBLINE_SYSINFO_ROOT`가 있으면 `/sys`·`/proc`를 그 아래에서 읽는다. 시험은 바뀌지 않는 작은 나무를 준다: 배터리 80% 방전 중, 올라온 `wlan0`, CPU·메모리·디스크·온도·GPU 하나씩(모니터 탭의 줄이 다 있다). 전에는 태블릿의 배터리와 Wi-Fi가 스트립에 그려지고 그 너비와 숫자가 바뀌었다.
 - 앱: `XDG_DATA_HOME`·`XDG_DATA_DIRS`를 시험의 디렉터리로 두고 아이콘 없는 앱 34개(`App 00`…)를 둔다. 34개는 세로 952 폭에서 마지막 줄에 둘이 남아 화면 가운데가 비는 수다(시험들이 거기를 빈 곳으로 탭한다). 아이콘 테마(커서, 기호 아이콘)는 기계의 데이터 디렉터리의 `icons`만 이어 준다. 전에는 기계에 깔린 앱의 아이콘이 시작한 뒤 1초 넘게 하나씩 풀리며 홈을 모든 디스플레이에서 다시 그렸다.
+- 시스템 서비스: headless는 제어 스레드(D-Bus 서비스, `wpctl`)를 띄우지 않는다. 띄우는 시험(`tests/control.rs`)은 `--system-services`로 띄우고, 그것은 `DBUS_SYSTEM_BUS_ADDRESS`가 없으면 시작하지 않는다(이 기계의 시스템 버스에 닿지 않는다). 시험이 제 버스에 NetworkManager와 BlueZ를 두고 모든 부름을 적는다(`common/services.rs`). 모든 headless 시험은 `SUBLINE_WPCTL=false`, `SUBLINE_PW_DUMP=false`, `SUBLINE_RFKILL=<시험 디렉터리의 파일>`, `SUBLINE_RECORDER=`(녹화 프로그램 없음)로 띄운다: 무엇을 눌러도 이 기계의 소리·무선·녹화에 닿지 않고, control center의 타일 수가 기계에 wf-recorder가 있든 없든 같다. control center 시험의 그림은 `SUBLINE_CHECK_SHOTS=<dir> cargo test -p subline --test control`이 남긴다.
 - 달력: 달력 탭은 `$XDG_DATA_HOME/calendars`를 읽으므로 시험의 디렉터리 밖(주인의 일정)은 보지 않는다. 일정이 필요한 시험은 `common::calendar::sample`로 시험 시각 둘레의 vdir(London 시각의 매주 반복과 EXDATE, 종일 여행, New York 시각의 통화, 떠 있는 시각)을 쓴다. `SUBLINE_CALENDAR_SHOTS=<dir> cargo test -p subline --test calendar -- --ignored`가 그 달력을 ko·en으로 찍는다.
 
 시험은 시간이 아니라 일어난 일을 기다린다.
@@ -427,7 +428,8 @@ bench는 가짜 기계(온도 하나)와 짧은 시나리오라 둘 다 거의 �
 | 제스처 인식(엣지, 세 ·네 손가락, 모으기, 탭) | 기록 재생 | `replay` | uinput 엣지, live의 합성 제스처 | | uinput 합성·기록 trace, `edge-ended` | 주인 손의 느낌(아래) |
 | 터치 → 디스플레이 매핑, 터치 회전 | 회전 좌표 | | 검사 시트의 uinput: 내장, USB(`[touch] output`) | `inputs` | uinput + `sensor` | 두 터치스크린 동시 |
 | 키 경로, 단축키, 한글 조합 | 두벌식 벡터 | IPC `key`, 입력기 시험 | uinput 키보드(홈 검색), live | | uinput 키보드(F11, 홈 검색) | |
-| 홈, 독, 오버뷰, 패널과 탭, control center | | IPC 상태, 스크린샷, 작은 디스플레이 | live | 스크린샷 | 제스처 + 상태 + 스크린샷 | |
+| 홈, 독, 오버뷰, 패널과 탭, control center | | IPC 상태(control center는 누를 곳까지), 스크린샷, 작은 디스플레이 | live | 스크린샷 | 제스처 + 상태 + 스크린샷 | |
+| control center의 자세히와 명령(Wi-Fi, 블루투스, 소리, 비행기 모드, 마이크, 녹화) | services 크레이트 | 가짜 NetworkManager·BlueZ·wpctl·pw-dump·rfkill·녹화 프로그램(`tests/control.rs`) | | | | 진짜 서비스와 기기(주인이 손으로, [주인이 모아 볼 것](owner-review.md)) |
 | 길게 누르기 메뉴(독 아이콘, 타일 들기) | | 일부(tiles 시험) | | | 스크린샷만 | 메뉴 상태를 IPC로 |
 | 전체 화면 | | fullscreen 시험 | live(mpv) | | mpv `--fs`, F11 | |
 | 미디어 탭(MPRIS) | | 버스 시험 | live(mpv-mpris) | | mpv-mpris | |
