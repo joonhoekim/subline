@@ -122,7 +122,7 @@ pub struct Perf {
     frames: VecDeque<Frame>,
     total: u64,
     built: Option<(Duration, Vec<(&'static str, Duration)>, [bool; 4])>,
-    last_shown: Option<Instant>,
+    last_shown: Option<Duration>,
     graph: Graph,
     /// Displays other than the main one, which only count their frames and gaps.
     others: Vec<OtherFrames>,
@@ -134,7 +134,7 @@ struct OtherFrames {
     /// Render time, gap to the frame shown before, queued.
     frames: VecDeque<(Option<Duration>, Option<Duration>, bool)>,
     total: u64,
-    last_shown: Option<Instant>,
+    last_shown: Option<Duration>,
 }
 
 fn gap_buckets(gaps: impl Iterator<Item = Duration>) -> [u64; 4] {
@@ -159,13 +159,15 @@ impl Perf {
         self.built = Some((build, parts, baked));
     }
 
-    /// A frame reached the screen (a vblank, or where there is none the time it would be); the gap is
-    /// told to the frame that was shown.
-    pub fn shown(&mut self, now: Instant) {
+    /// A frame reached the screen at `at` on the monotonic clock (a vblank's own time, or where
+    /// there is none the time it would be); the gap is told to the frame that was shown. The
+    /// vblank's time, not when its event was handled: a loop busy past one vblank would make the
+    /// next look early.
+    pub fn shown(&mut self, at: Duration) {
         if !self.on {
             return;
         }
-        let gap = self.last_shown.replace(now).map(|t| now - t).filter(|g| *g < IDLE);
+        let gap = self.last_shown.replace(at).map(|t| at.saturating_sub(t)).filter(|g| *g < IDLE);
         if let Some(frame) = self.frames.iter_mut().rev().find(|f| f.queued) {
             frame.gap = frame.gap.or(gap);
         }
@@ -205,12 +207,12 @@ impl Perf {
     }
 
     /// As `shown`, for a display other than the main one.
-    pub fn other_shown(&mut self, name: &str, now: Instant) {
+    pub fn other_shown(&mut self, name: &str, at: Duration) {
         if !self.on {
             return;
         }
         let other = self.other(name);
-        let gap = other.last_shown.replace(now).map(|t| now - t).filter(|g| *g < IDLE);
+        let gap = other.last_shown.replace(at).map(|t| at.saturating_sub(t)).filter(|g| *g < IDLE);
         if let Some(frame) = other.frames.iter_mut().rev().find(|f| f.2) {
             frame.1 = frame.1.or(gap);
         }
@@ -339,11 +341,11 @@ impl Subline {
     }
 
     /// A frame of `output` reached the screen.
-    pub fn perf_shown(&mut self, output: &smithay::output::Output, now: Instant) {
+    pub fn perf_shown(&mut self, output: &smithay::output::Output, at: Duration) {
         if self.is_main(output) {
-            self.perf.shown(now);
+            self.perf.shown(at);
         } else {
-            self.perf.other_shown(&output.name(), now);
+            self.perf.other_shown(&output.name(), at);
         }
     }
 

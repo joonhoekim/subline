@@ -336,10 +336,10 @@ impl Subline {
     /// `output`'s frame reached the screen: the windows that were in it hear when, and it draws
     /// again to see whether anything moved meanwhile.
     pub fn frame_shown(&mut self, output: &Output, shown: Option<Shown>) {
-        self.perf_shown(output, Instant::now());
+        let shown = shown.unwrap_or_else(|| Shown { time: self.frames.clock.now().into(), seq: 0, flags: wp_presentation_feedback::Kind::empty() });
+        self.perf_shown(output, shown.time.into());
         self.lock_shown(output);
         let refresh = self.refresh_of(output);
-        let shown = shown.unwrap_or_else(|| Shown { time: self.frames.clock.now().into(), seq: 0, flags: wp_presentation_feedback::Kind::empty() });
         let Some(f) = self.frames.outputs.iter_mut().find(|f| &f.output == output) else { return };
         if let Some(mut feedback) = f.feedback.take() {
             feedback.presented::<_, Monotonic>(shown.time, Refresh::fixed(refresh), shown.seq, shown.flags);
