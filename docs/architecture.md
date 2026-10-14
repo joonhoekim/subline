@@ -19,22 +19,20 @@ graph LR
   voice["subline-voice<br/>TTS, 따로 진행 중"]
   check["subline-check<br/>uinput 주입·잠금 클라이언트<br/>실기기 검사"]
   i18n["subline-i18n<br/>언어 고르기·Fluent 카탈로그·tr!"]
-  layoutc["subline-layout<br/>배치 모델 Layout&lt;W&gt;·bsp 타일"]
+  layoutc["subline-layout<br/>배치 모델 Layout&lt;W&gt;·bsp 타일<br/>세션 저장 형식·복원 규칙"]
   geom["subline-geom<br/>점·크기·사각형·여백·Rotation"]
   motion["subline-motion<br/>Motion·Slide·Scroller·Reveal·Camera"]
   desktop["subline-desktop<br/>.desktop·XDG 디렉터리·PATH·터미널<br/>그림 읽기·시계 글·theme"]
-  shellc["subline-shell<br/>셸 모델: 손가락·알림·패널·control center<br/>격자 Grids&lt;W, O&gt;·세션 저장 모델"]
-  compositor --> config & ipc & gesture & osk & hangul & sysinfo & i18n & layoutc & geom & motion & desktop & shellc
+  compositor --> config & ipc & gesture & osk & hangul & sysinfo & i18n & layoutc & geom & motion & desktop
   settings --> config & ipc & sysinfo & i18n
   config --> i18n & geom
   layoutc --> geom
-  motion --> gesture & config
+  motion --> gesture
   desktop --> i18n
-  shellc --> geom & gesture & motion & layoutc & config & i18n
   check --> ipc & gesture
 ```
 
-Smithay에 기대지 않는 크레이트(config, ipc, gesture, osk-layout, hangul, sysinfo, i18n, layout, geom, motion, desktop, shell)는 백엔드 없이 시험한다. sysinfo는 읽을 뿌리(기본 "/")를 받아 시험에서는 가짜 파일 나무를 읽는다. 백엔드에 기대지 않는 로직은 크레이트로 뺀다: 설정 앱과 나누는 것, 그리고 Smithay가 없는 곳(macOS 같은 다른 플랫폼)에서도 다시 쓸 모델이다. 배치 모델(`subline-layout`), 기하(`subline-geom`: `Point`·`Size`·`Rect`, 수 타입을 인자로 받고 기본은 `i32`, `Insets`, `Rotation`), 움직임(`subline-motion`: `Motion`·`Slide`·`Scroller`·`Reveal`·`banded`·`Camera`), 데스크톱의 바깥 것(`subline-desktop`: `.desktop` 읽기와 XDG 디렉터리, `on_path`, 터미널 고르기, 그림 읽기, 시계와 날짜의 글, `theme`), 셸 모델(`subline-shell`: 손가락 `touch`, 알림의 목록·배너·묶기·패널 보기 상태 `notify`, 번호마다의 격자 `grids`, 세션 저장과 복원 규칙 `session`, 패널의 상태와 탭 계산 `panel`, control center의 보기 상태 `control_center`)이 나갔고, 컴포지터에 남은 순수 코드(EDID 읽기)와 모델도 차례로 뺀다(남은 것). 컴포지터는 옛 모듈 이름으로 부른다(`use subline_desktop as desktop`, `use subline_desktop::{picture, terminal, theme, time}`, `use subline_motion as motion`, `touch.rs`의 `pub use subline_shell::touch::*`). 컴포지터는 경계에서 `geom.rs`의 `to_smithay()`·`to_geom()`으로 Smithay의 타입과 바꾼다(둘 다 남의 타입이라 `From`을 둘 수 없다). 컴포지터 전체를 새 타입으로 바꾸지는 않는다. voice는 태블릿 전용이고 패키지(`-p subline -p subline-settings`)에 들지 않는다. check는 살아 있는 세션을 밖에서 몰고 확인하는 도구이고 역시 패키지에 들지 않는다([시험과 검증](testing.md)).
+Smithay에 기대지 않는 크레이트(config, ipc, gesture, osk-layout, hangul, sysinfo, i18n, layout, geom, motion, desktop)는 백엔드 없이 시험한다. sysinfo는 읽을 뿌리(기본 "/")를 받아 시험에서는 가짜 파일 나무를 읽는다. 백엔드에 기대지 않는 로직은 크레이트로 뺀다: 설정 앱과 나누는 것, 그리고 Smithay가 없는 곳(macOS 같은 다른 플랫폼)에서도 다시 쓸 모델이다. 배치 모델(`subline-layout`, 세션이 저장하는 그 형식도: `session`의 `Saved*`와 복원·저장 규칙 `Session<W>`, 격자에서 읽는 것은 트레이트 `session::Grids`), 기하(`subline-geom`: `Point`·`Size`·`Rect`, 수 타입을 인자로 받고 기본은 `i32`, `Insets`, `Rotation`), 움직임(`subline-motion`: `Motion`·`Slide`·`Scroller`·`Reveal`·`banded`·`Camera`, 설정에 기대지 않아 `Camera::new(줌)`), 데스크톱의 바깥 것(`subline-desktop`: `.desktop` 읽기와 XDG 디렉터리, `on_path`, 터미널 고르기, 그림 읽기, 시계와 날짜의 글, `theme`)이 나갔다. 셸 화면의 모델(손가락, 알림, 패널, control center, 격자)은 컴포지터에 남는다: macOS 쪽(rift-grid)은 제 것을 갖는다. 컴포지터는 `main.rs`의 한 묶음에서 옛 모듈 이름으로 부른다(`use subline_desktop::{self as desktop, picture, terminal, theme, time}`, `use subline_layout::{self as layout, bsp}`, `use subline_motion as motion`). 컴포지터는 경계에서 `geom.rs`의 `to_smithay()`·`to_geom()`으로 Smithay의 타입과 바꾸고(둘 다 남의 타입이라 `From`을 둘 수 없다), 여백을 뺀 Smithay 사각형은 `geom::inside`가 만든다. `Rotation`의 Smithay 변환은 `transform.rs`의 `rotation_transform`으로, 설정 `Transform`의 표 하나를 지난다. 컴포지터 전체를 새 타입으로 바꾸지는 않는다. voice는 태블릿 전용이고 패키지(`-p subline -p subline-settings`)에 들지 않는다. check는 살아 있는 세션을 밖에서 몰고 확인하는 도구이고 역시 패키지에 들지 않는다([시험과 검증](testing.md)).
 
 **글과 언어** \[잠정\]: 사람에게 보이는 글은 크레이트마다 `i18n/en.ftl`·`i18n/ko.ftl`(Fluent)에 두고 코드에서는 `tr!("키")`, `tr!("키", n = 3)`로 부른다. 크레이트의 `i18n.rs`는 `subline_i18n::catalog!()` 한 줄이고, 두 파일을 바이너리에 넣으며 시험 하나를 만든다: 두 언어의 키가 같은지, `tr!`이 부르는 키가 다 있는지, 아무도 안 부르는 키가 없는지. 그래서 키는 늘 글자 그대로 쓰고(`format!`으로 만들지 않는다) 고를 것이 있으면 `match`로 쓴다. 언어는 기본으로 시스템 로케일을 따른다: gettext처럼 `LANGUAGE`(목록의 첫 지원 언어) → `LC_ALL` → `LC_MESSAGES` → `LANG`에서 고르고, 없는 언어나 `C`면 영어다. 설정 `appearance.language`(auto·en·ko)가 auto가 아니면 그 언어가 앞선다(`subline_i18n::choose`). 컴포지터는 설정을 읽을 때마다 고르고, 언어가 바뀌면 홈의 앱 목록(`.desktop`의 `Name[..]`도 그 언어로)과 프레임마다의 레이아웃을 버려 다음 프레임부터 새 언어로 그린다. 설정 앱은 창을 그 언어로 다시 만든다. 한국어에 없는 키는 영어로 보인다. 글을 보는 단위 시험은 `with_lang`으로 언어를 정하고, headless 시험(`tests/common`)은 `LANGUAGE=ko`로 띄운다. 설정 파일의 키와 값, 로그, IPC는 번역하지 않는다.
 
@@ -68,10 +66,10 @@ graph TB
   end
   subgraph model["모델"]
     layout["subline-layout<br/>배치 모델, 순수"]
-    grids["subline-shell의 grids<br/>번호마다 격자: Layout·속한 곳·원래 곳"]
+    grids["grids.rs<br/>번호마다 격자: Layout·속한 곳·원래 곳"]
     displays["displays.rs<br/>Display·Desk·손에 든 디스플레이·격자 정리"]
     outputs["outputs.rs·transform.rs<br/>머리·목표·displays.toml"]
-    session["session.rs: 타이머·앱 띄우기<br/>subline-shell의 session: 저장 모델·복원 규칙"]
+    session["session.rs: 파일·타이머·앱 띄우기<br/>subline-layout의 session: 저장 형식·복원 규칙"]
     settingsrs["settings.rs<br/>config.toml 감시·적용"]
     invariants["invariants.rs<br/>규칙 확인, 디버그"]
   end
@@ -83,9 +81,9 @@ graph TB
     surfaces["surfaces.rs<br/>표면 표 SURFACES<br/>Here·Cx·Draw·Fx·Parts·Memo"]
     shell["shell.rs<br/>보기 상태: 홈·리본·오버뷰"]
     screens1["home.rs·overview.rs·tiles.rs·empty.rs<br/>dock.rs·strip.rs·focus.rs·wallpaper.rs"]
-    panel["panel.rs + panel/<br/>그릇·탭: monitor·media<br/>상태는 subline-shell의 panel"]
-    notify["notify/<br/>server·model·view·touch·image<br/>모델은 subline-shell의 notify"]
-    cc["control_center/<br/>model·view·touch<br/>보기 상태는 subline-shell의 control_center"]
+    panel["panel.rs + panel/<br/>그릇·탭: monitor·media"]
+    notify["notify/<br/>server·model·view·touch·image"]
+    cc["control_center/<br/>model·view·touch"]
     screens2["osk.rs·osd.rs·indicator.rs·launch.rs·cursor.rs"]
     modal["greeter.rs·greetd.rs·lock.rs<br/>모달"]
     layers["layers.rs<br/>layer 표면"]
@@ -99,7 +97,7 @@ graph TB
   end
   subgraph common["공통"]
     theme["subline-desktop의 theme·time<br/>색·글꼴·시간 상수·시계"]
-    kit["subline-motion·subline-shell의 touch<br/>touch.rs 길게 누르기 타이머<br/>셸 키트"]
+    kit["subline-motion·touch.rs<br/>셸 키트"]
   end
   subgraph proto["protocols/"]
     protocols["mod.rs: Protocols·GLOBALS<br/>프로토콜마다 파일 하나"]
@@ -292,7 +290,7 @@ sequenceDiagram
 - **디스플레이**: udev 변경 → `scan`(커넥터 차이, `udev/connectors.rs`) → `head_added`·`head_removed`·`modes_changed` → `outputs_plugged` → 목표 계산(`subline-config`의 displays) → `outputs_apply`(끄기 → 켜기 → 모드 → 배율·회전·자리) → `add_display`·`add_mirror` → `grids_settle` → `relayout`. IPC `output-set`과 wlr-output-management도 같은 길이다. 디스플레이를 다시 꽂으면 EDID(`display_key`)로 기억한 격자를 돌려준다.
 - **IPC**: 유닉스 소켓의 JSON 줄(`subline-ipc`). 소켓은 숨은 이름으로 묶어 듣기 시작한 뒤 제 이름으로 옮기므로, 이름이 보이면 붙을 수 있다. `State::handle_request`가 백엔드가 필요한 요청(출력 더하기·빼기·설정)을 하고 나머지는 `Subline::handle_request`가 `perform`·`screenshot`·상태·시험 훅으로 나눈다. 물음(version, state, bindings, outputs, inputs, home-apps, event-stream, perf status·dump)은 아무것도 다시 그리게 하지 않고, 나머지 요청은 모든 디스플레이를 다시 그리게 한다. 이벤트는 연결마다 큐에 쌓고, 64줄 넘게 밀린 구독자는 끊는다. `subline msg`(`msg.rs`)가 같은 소켓의 클라이언트다.
 - **시스템 값**: `providers/`가 영역마다(배터리, 밝기, 네트워크, 블루투스, 오디오, 전원, 미디어, 모니터) 스냅숏 하나를 `Subline.providers`에 둔다. 보는 쪽(`Consumer`: 스트립, control center, 시스템 탭, 미디어 탭, 배터리 경고)이 보이는 수를 `providers_watch`로 알리면 `Interest`가 영역마다 주기를 정하고, 제어 스레드(`control.rs`: D-Bus·`wpctl`)와 샘플러 스레드(`sampler.rs`: `subline-sysinfo`로 sysfs·/proc)가 그 주기로 깨어 calloop 채널로 `Update`를 보낸다. 미디어 스레드(`media.rs`)는 MPRIS 신호로 움직이고 headless `--notifications`에서도 돈다. 신호를 받는 연결과 플레이어에 묻는 연결은 따로다(거르지 않은 신호 큐에 답도 쌓여, 차면 묻는 답을 못 받는다). 제어 스레드는 한 번에 온 명령을 줄이고(`coalesce`: 같은 종류의 밝기·볼륨은 마지막 것만) 명령이 바꾼 영역만 바로 다시 읽는다. 바뀐 영역을 보는 쪽이 있을 때만 다시 그린다. 명령은 `providers.send(SystemCommand)`, 미디어는 `media_command`로 활성 플레이어(`active_player`: 미디어 탭에서 고른 것이 먼저)에 간다. 미디어 탭은 손가락이 닿을 때 보이던 플레이어에 보낸다(`media_command_to`).
-- **세션**: `session.rs`가 모든 격자의 배치를 바뀔 때마다 `~/.local/state/subline/session.json`에 적고(1초 뒤, 다시 시작할 때는 바로 `session_save_now`), 시작할 때(`session_start`) 앱을 띄워 제자리에 놓는다. 저장 형식(`Saved*`, 옛 형식 읽기)과 규칙(배치 담기 `capture`, 시작 `start`, 돌아온 창 놓기 `window_ready`, 저장할지 `changed`)은 `subline-shell`의 `session`(`Session<W>`)이고, 컴포지터에는 타이머, 앱 찾기·띄우기, 디스플레이로 격자 보내기가 남았다. `--drm` 세션의 systemd·D-Bus 환경은 `session_env.rs`(직접, uwsm, 끔), X11 앱은 `xwayland.rs`(xwayland-satellite), 터미널 고르기는 `subline-desktop`의 `terminal.rs`다.
+- **세션**: `session.rs`가 모든 격자의 배치를 바뀔 때마다 `~/.local/state/subline/session.json`에 적고(1초 뒤, 다시 시작할 때는 바로 `session_save_now`), 시작할 때(`session_start`) 앱을 띄워 제자리에 놓는다. 저장 형식(`Saved*`, 옛 형식 읽기)과 규칙(배치 담기 `capture`, 시작 `start`, 돌아온 창 놓기 `window_ready`, 저장할지 `changed`)은 `subline-layout`의 `session`(`Session<W>`)이고, 컴포지터에는 파일 읽고 쓰기, 타이머, 앱 찾기·띄우기, 디스플레이로 격자 보내기가 있다. `--drm` 세션의 systemd·D-Bus 환경은 `session_env.rs`(직접, uwsm, 끔), X11 앱은 `xwayland.rs`(xwayland-satellite), 터미널 고르기는 `subline-desktop`의 `terminal.rs`다.
 
 ## 셸 화면
 
@@ -337,13 +335,13 @@ sequenceDiagram
 
 ### 패널
 
-스트립 밑에서 나오는 패널의 그릇은 `panel.rs`다. 쉬는 자리, 나오는 정도(`reveal`), 패널을 움직이는 손가락, 배경을 맡는다. 패널이 보이는 것은 페이지(`PageId`: 알림, control center, 시스템, 미디어)이고, 화면이 enum이라 `page_size`·`page_input`·`page_elements`·`pages_tick`·`pages_animating`이 페이지마다 나눈다. `PageInput`은 손가락(누른 포인터도 손가락으로 온다), 휠, 키를 담고, 페이지는 그 입력을 가졌는지 돌려준다. 페이지가 갖지 않은 세로 끌기는 그릇이 패널을 움직인다. 페이지 없는 패널의 상태(`PanelState`: 어느 패널이 얼마나 나왔는지, 손가락 `PanelFinger`, 탭과 그 미끄러짐)와 머리 계산(`region_at`, `tab_cells`, `tab_at`, `snap_tab`, `stepped`, `tabs`), `PanelKind`·`PageId`(탭 이름의 글도)는 `subline-shell`의 `panel`이고, `Panel`은 그것을 `state`로 갖고 deref한다(`State`가 `Subline`으로 deref하듯). 키 해석(`tab_step`, xkb의 `Keysym`)과 크기·그리기·페이지 나누기는 `panel.rs`에 남았다. control center의 `Hit`·`CcFacts`·`CcView`(`tick`, 길게 누른 항목 `held`)도 `subline-shell`의 `control_center`이고, 배터리 글과 토글 상태는 `providers`를 읽어서 컴포지터의 `control_center/model.rs`에 남았다. 페이지의 보기 상태(`NotesView`, `CcView`, `MediaView`)는 디스플레이마다의 `Panel`에 있다. 알림의 모델(`Note`·`Notes`·`Banner`·`NotesView`·`NoteTouch`, 들어온 알림 넣기, 배너 올리고 내리기, 만료, 묶기, 밀어 보내기)은 `subline-shell`의 `notify`이고 그림·서버·패널 레이아웃의 타입을 인자로 받는다(`Note<I>`, `Notes<I, S>`, `NotesView<L>`). 컴포지터의 `notify/model.rs`가 그 타입을 `NoteImage`, D-Bus 쪽 `Bus`, 레이아웃의 `Memo`로 채운다. 손가락 처리(`notify/touch.rs`)는 레이아웃과 `Cx`에 엮여 남고 모델의 메서드를 부른다.
+스트립 밑에서 나오는 패널의 그릇은 `panel.rs`다. 쉬는 자리, 나오는 정도(`reveal`), 패널을 움직이는 손가락, 배경을 맡는다. 패널이 보이는 것은 페이지(`PageId`: 알림, control center, 시스템, 미디어)이고, 화면이 enum이라 `page_size`·`page_input`·`page_elements`·`pages_tick`·`pages_animating`이 페이지마다 나눈다. `PageInput`은 손가락(누른 포인터도 손가락으로 온다), 휠, 키를 담고, 페이지는 그 입력을 가졌는지 돌려준다. 페이지가 갖지 않은 세로 끌기는 그릇이 패널을 움직인다. 페이지의 보기 상태(`NotesView`, `CcView`, `MediaView`)는 디스플레이마다의 `Panel`에 있다. 알림의 규칙(들어온 알림 넣기, 배너 올리고 내리기, 만료, 밀어 보낸 것, 묶음 열기)은 `Notes`·`NotesView`의 메서드, control center의 것(안 보일 때 메뉴 잊기 `tick`, 길게 누른 항목 `held`)은 `CcView`의 메서드다. D-Bus 쪽(연결, 이름을 청하는 중, 이 세션이 알림을 맡는지)은 모델 밖 `Subline.note_bus`다.
 
 알림 패널은 탭 그릇이다: `panel_tabs`가 설정을 따라 알림·시스템(`panel/monitor.rs`)·미디어(`panel/media.rs`)를 늘어놓는다. 디스플레이마다 고른 탭(`Panel.tab`)과 탭이 선 자리(`Panel.slide`)를 갖는다. 머리를 누르면 그 탭으로, 옆으로 밀면 `slide`가 손가락을 따르고 놓으면 `snap_tab`으로 스프링으로 간다. 미는 동안 두 페이지를 내용 사각형으로 자른다(`Panel.clip`). 시스템 탭은 순수 함수 둘(`readings`, `layout`)과 그리기로, 미디어 탭은 순수한 `layout`·`seek_fraction`과 입력·그리기로 나뉜다. 스파크라인은 `draw::spark_bars`다.
 
 ### 셸 키트
 
-화면들이 같이 쓰는 손가락과 움직임이다. `subline-motion`(`crates/motion`, 컴포지터에서는 `motion`): `Slide`(목표 + 움직임, `aim`은 속도를 이어 목표를 바꾼다), `Scroller { slide, min, max, give }`(`grab`, `drag`는 끝 너머 고무줄, `release`는 투사한 자리로 던지기, `fling`, `settle`), `Reveal`(0 숨음 ~ 1 다 나옴, `pull`, `pull_within`, `opens`), `banded`. `subline-shell`의 `touch`(컴포지터에서는 `touch`): `TouchTrack { slot, start, last, axis, velocity }`(`subline-geom`의 `Point<f64>`, `lock_axis`), `LongPress`(`fraction`). 길게 누르기의 타이머는 부르는 쪽 것이라 컴포지터의 `touch.rs`에 남았다: `touch::long_press(루프, 시간, 토큰, 함수)`. 손맛 값(고무줄 한계, 정착 문턱, 스프링 ω, 길게 누르기 시간, 열림 문턱)은 부르는 쪽이 그대로 넘긴다: 키트는 코드만 하나로 했고 값은 하나로 하지 않았다. 색·글꼴·반지름·시간 상수는 `subline-desktop`의 `theme.rs`, 0..1 정착 문턱은 `motion::SETTLED`, 그리기 도우미(`shell`, `centered`, `pill`, `close_disc`, `app_mark`, `spark_bars`, 크기가 바뀌는 큰 둥근 판 `rounded_slab`)는 `draw.rs`, 한 번 굽고 텍스처로 보이는 것은 `bake.rs`다(`Baked::element_part`는 텍스처의 일부를 보인다).
+화면들이 같이 쓰는 손가락과 움직임이다. `subline-motion`(`crates/motion`, 컴포지터에서는 `motion`): `Slide`(목표 + 움직임, `aim`은 속도를 이어 목표를 바꾼다), `Scroller { slide, min, max, give }`(`grab`, `drag`는 끝 너머 고무줄, `release`는 투사한 자리로 던지기, `fling`, `settle`), `Reveal`(0 숨음 ~ 1 다 나옴, `pull`, `pull_within`, `opens`), `banded`, 오버뷰의 줌과 홈의 있음을 `Slide` 둘로 미는 `Camera`. `touch.rs`: `TouchTrack { slot, start, last, axis, velocity }`(`lock_axis`, 문턱을 넘었는지 `past`), `LongPress::arm(루프, 시간, 토큰, 함수)`와 `fraction`. 손맛 값(고무줄 한계, 정착 문턱, 스프링 ω, 길게 누르기 시간, 열림 문턱)은 부르는 쪽이 그대로 넘긴다: 키트는 코드만 하나로 했고 값은 하나로 하지 않았다. 색·글꼴·반지름·시간 상수는 `subline-desktop`의 `theme.rs`, 0..1 정착 문턱은 `motion::SETTLED`, 그리기 도우미(`shell`, `centered`, `pill`, `close_disc`, `app_mark`, `spark_bars`, 크기가 바뀌는 큰 둥근 판 `rounded_slab`)는 `draw.rs`, 한 번 굽고 텍스처로 보이는 것은 `bake.rs`다(`Baked::element_part`는 텍스처의 일부를 보인다).
 
 홈(`home.rs`)은 디스플레이마다 텍스처 둘을 갖는다(`Desk.home_baked`, `HomeBaked`). 띠 텍스처(`Bands`)에는 홈의 층이 가리는 차례대로 위에서 아래로 한 번씩 구워진다: 격자의 아이콘, 격자 위의 글자(시계, 날짜, 검색 글자), 격자의 나머지(이름, 머리글자, 판), 검색 칸. 격자의 띠는 모든 앱의 모든 줄이라 검색해도 텍스처가 그대로이고, 다 보이는 자리(불투명)는 띠를 그 차례로 그리되 격자는 지금 스크롤에서 보일 줄만 잘라 옮긴다. 흐려지는 자리는 띠로 맞춘 화면 크기의 텍스처 하나를 흐리게 그린다(층을 따로 흐리면 겹친 곳이 달라진다). 띠가 8192 px보다 길면 예전처럼 홈 전체를 스크롤마다 굽는다.
 
@@ -380,7 +378,7 @@ graph TB
 
 ## 시험
 
-- **순수 크레이트와 모듈 단위 시험**: `cargo test -p subline-config -p subline-ipc -p subline-gesture -p subline-osk-layout -p subline-hangul -p subline-sysinfo -p subline-i18n -p subline-layout -p subline-geom -p subline-motion -p subline-desktop -p subline-shell -p subline-settings`. 배치 모델은 연산을 무작위로 섞어 모델이 온전한지 본다(`crates/layout`의 `lib.rs`의 `operations_at_random_keep_the_model_whole`, `bsp.rs`의 `operations_at_random_keep_the_tree_whole`). 인식기는 실제 터치 기록을 재생한다(`crates/gesture/tests/recorded.rs`).
+- **순수 크레이트와 모듈 단위 시험**: `cargo test -p subline-config -p subline-ipc -p subline-gesture -p subline-osk-layout -p subline-hangul -p subline-sysinfo -p subline-i18n -p subline-layout -p subline-geom -p subline-motion -p subline-desktop -p subline-settings`. 배치 모델은 연산을 무작위로 섞어 모델이 온전한지 본다(`crates/layout`의 `lib.rs`의 `operations_at_random_keep_the_model_whole`, `bsp.rs`의 `operations_at_random_keep_the_tree_whole`). 인식기는 실제 터치 기록을 재생한다(`crates/gesture/tests/recorded.rs`).
 - **headless 통합 시험**(`crates/compositor/tests/*.rs`, `cargo test -p subline`): 진짜 `subline --headless` 프로세스를 제 `XDG_RUNTIME_DIR`로 띄우고 IPC와 Wayland 클라이언트로 몬다. 도우미는 `tests/common/`(`Compositor`, 최소 클라이언트 `client.rs`·`shell.rs`, 키, 입력기, 캡처, 세션 버스 `bus.rs`). headless는 다시 그리기를 부르거나 움직이는 동안 늘 pixman으로 그려서 그리기 경로도 시험된다. 디버그 빌드라 매번 `verify_invariants`가 돈다.
 - **GPU headless**(`subline --headless --gpu`, `tests/gpu.rs`): 렌더 노드의 GLES로 그려 기기의 그리기 경로(`gpu.rs`), dmabuf 가져오기, 화면 셰이더까지 시험한다. 렌더 노드가 없으면 건너뛴다. `SUBLINE_TEST_GPU=1`이면 모든 headless 시험이 GPU로 돈다. 자세한 것은 [시험](testing.md#gpu-headless와-성능-기준선).
 - **성능 기준선**(`tools/bench.sh`, `benches/shell.rs`): release 빌드의 GPU headless에서 시나리오마다 `perf`와 CPU 시간·메모리를 재어 `perf/baseline/<호스트>.json`과 비교한다.
@@ -404,7 +402,7 @@ graph TB
 | 화면이 읽는 문맥과 바라는 일 | **Cx**·**Fx** (`surfaces.rs`) | |
 | 디스플레이의 격자를 카메라로 본 모습 | **Scene** (`overview.rs`) | |
 | 디스플레이를 말하지 않는 코드가 읽는 디스플레이 | **손에 든 디스플레이** (`Displays.at`) | 잠깐 옮기기는 `with_display(출력, f)`, 번호로 세는 코드의 `with_display_at(i, f)` |
-| 번호 붙은 격자(1~9) | **Grid** (`subline-shell`의 `grids.rs`의 `Grids<W, O>`, 컴포지터에서는 `grids::Grids`) | 격자의 크기는 `Layout::grid()`(행과 열) |
+| 번호 붙은 격자(1~9) | **Grid** (`grids.rs`의 `Grids`) | 격자의 크기는 `Layout::grid()`(행과 열) |
 | 격자 안의 배치 모델 | **Layout** (`subline-layout`의 `Layout<W>`, 창으로는 `Layout<Window>`) | 옛 `Ribbon<W>`(`ribbon.rs`). 셸 화면의 자리 계산은 `DockLayout`·`StripLayout`·`CardLayout`·`PanelLayout`·`GreeterLayout`·`CcLayout`·`MediaLayout`, 창을 다시 놓기는 `relayout`·`layout_here` |
 | 격자 방식의 칸 / 리본 방식의 워크스페이스 | **Cell** / **Workspace** | 모델은 칸도 `Workspace`로 둔다. 격자 방식에서만 뜻이 있는 것은 `cell`(`cell_of`, `cell_beside`, `restore_cell`, `tile_rects(cell)`). IPC의 `workspaces`·`active_workspace`·`workspace`는 클라이언트를 위해 그대로 두고 격자 방식에서는 칸이라고 주석에 적었다 |
 | 셸의 보기 상태(홈·리본·오버뷰) | **View** (`View::Ribbon`·`Home`·`Overview`) | `View::Ribbon`은 설계의 "리본"(작업 보기)이라 격자 방식에서도 이 이름이다. 제스처의 `Level::Ribbon`도 같은 뜻 |
@@ -412,7 +410,7 @@ graph TB
 | 창이 놓이는 사각형 | **work area** (`work_area()`, 네 변의 `insets()`) | 옛 `STRIP_H` 직접 사용 |
 | 주 디스플레이 | **main** (`main_output`, `is_main`, `on_main`) | 옛 `primary_output`·`is_primary`. IPC `OutputInfo.primary`는 클라이언트를 위해 그대로 |
 | 보기가 쉬는 자리 | **rest** (`Layout::rest`, `Desk.last_rest`) | 옛 `Desk.settled`. `settled`는 움직임이 멎었는지(`Slide::settled`, `motion::SETTLED`)만 뜻한다 |
-| 목표 위에 얹힌 움직임 | **motion** (`Slide.motion`, `Camera.motion`, `Desk.motion`) | `tick_motion`이 프레임마다 한 번 민다 |
+| 목표 위에 얹힌 움직임 | **motion** (`Slide.motion`, `Desk.motion`) | `tick_motion`이 프레임마다 한 번 민다 |
 | 키·제스처에 묶인 것 | **Bound** (`action.rs`) | 제스처가 시작한 곳에서 할 일은 `GestureBound`, 클라이언트가 묶은 전역은 `BoundMethod`(input-method)·`BoundManager`(output-management) |
 | 셸 단축키가 가져가지 않은 키의 주인 | **TextOwner** (`Field`·`External`·`Builtin`·`App`) | |
 | 키보드 포커스의 주인 | **KeyboardOwner** (`keyboard_focus.rs`) | |
@@ -440,11 +438,12 @@ graph TB
 
 ## 남은 것
 
-- **다른 플랫폼에서 다시 쓰기**: 목표는 Smithay가 없는 곳(macOS 등)에서도 셸 로직을 되도록 많이 쓰는 것이다. 순서: (1) 했다: `subline-geom`(점·크기·사각형·여백·`Rotation`, 겹치던 `bsp::Rect`와 `arrange::Rect`는 그 `Rect`의 다른 이름이 됐다. 디스플레이 변환은 이미 `subline-config`의 `Transform`이다). 컴포지터는 경계에서만 `geom.rs`의 `to_smithay()`·`to_geom()`으로 바꾸고 `smithay::utils` 기하 타입을 계속 쓴다(46개 파일). 옮길 코드가 생길 때마다 그 경계를 이 타입으로 바꾼다. 감지기 감시(`monitor-sensor` 읽기)와 터치 이벤트 돌리기(`rotation::to_screen`)는 `rotation.rs`에 남았다. (2) 손대지 않고 옮길 것: ~~`motion.rs`·`Camera`(움직임)~~(했다: `subline-motion`. `Camera`의 기본 줌이 설정의 기본값이라 `subline-config`에 기댄다. 포커스 강조의 스프링은 창과 그리기 조각에 엮여 남았다), ~~`desktop.rs`·`picture.rs`·`time.rs`·`theme.rs`·`terminal.rs`~~(했다: `subline-desktop`, 시계와 날짜의 글은 그 크레이트의 카탈로그로 옮겼다). (3) 했다: `subline-shell`(셸 모델). `touch.rs`의 `TouchTrack`(점은 `subline-geom`)과 `LongPress`(타이머는 부르는 쪽: 컴포지터의 `touch::long_press`), 알림의 모델(`Note<I>`·`Notes<I, S>`·`NotesView<L>`, 그림·D-Bus·레이아웃 캐시가 타입 인자), `grids.rs`(`Grids<W, O>`), `session.rs`의 저장 형식과 복원·저장 규칙(`Session<W>`, 타이머와 앱 띄우기는 남음), 패널의 상태(`PanelState`)와 탭 계산, control center의 보기 상태. 남은 것: 알림·control center·패널의 손가락 처리는 페이지 레이아웃(Smithay 사각형, `Memo`)과 `Cx`·`Fx`에 엮여 있어 레이아웃 계산을 `subline-geom`으로 옮긴 뒤에 뺀다. 홈·OSK·스트립·빈 화면의 모델 반도 같은 순서다. (4) 다음. `impl Subline`에 엮인 것: `gesture.rs`·`shell.rs`의 제스처 → 보기 상태 기계, 오버뷰 `Scene`, 독, 타일. 프로토콜·udev·그리기는 플랫폼의 것이라 남는다.
+- **다른 플랫폼에서 다시 쓰기**: Smithay가 없는 곳(macOS의 rift 갈래)에서 다시 쓰는 것은 설정·배치 쪽과 나누는 순수 크레이트다: `subline-geom`(점·크기·사각형·여백·`Rotation`, 겹치던 `bsp::Rect`와 `arrange::Rect`는 그 `Rect`의 다른 이름이 됐다. 디스플레이 변환은 `subline-config`의 `Transform`), `subline-motion`(움직임과 `Camera`, 설정에 기대지 않는다. 포커스 강조의 스프링은 창과 그리기 조각에 엮여 남았다), `subline-desktop`(`.desktop`·그림·시계 글·`theme`·터미널, 시계와 날짜의 글은 그 크레이트의 카탈로그), `subline-layout`(배치 모델과 세션의 저장 형식). 나누기는 여기서 멈춘다: 셸 화면의 모델(손가락 `TouchTrack`·`LongPress`, 알림, 패널, control center, 격자 `Grids`)을 `subline-shell`로 뺐다가 되돌렸다. macOS 쪽(rift-grid)은 제 셸 화면을 갖고, Smithay 타입과 오가는 변환만 늘었기 때문이다. 컴포지터는 경계에서만 `geom.rs`의 `to_smithay()`·`to_geom()`으로 바꾸고 `smithay::utils` 기하 타입을 계속 쓴다. 감지기 감시(`monitor-sensor` 읽기)와 터치 이벤트 돌리기(`rotation::to_screen`)는 `rotation.rs`에 남았다. 다음에 생각할 것: 격자의 번호와 디스플레이의 짝(어느 격자가 어느 디스플레이에 속하고 지금 어디 있는지, 빠진 디스플레이가 보던 격자)만 작은 크레이트로 빼면 macOS 쪽도 같은 규칙을 쓸 수 있다. 프로토콜·udev·그리기는 플랫폼의 것이라 남는다.
+- **셸 화면 다음 할 일**(주인의 목록): (1) 위 가운데에서 나오는 알림 패널에 달력 탭을 더한다. (2) 시스템 탭(리소스 모니터)의 디자인을 고친다. (3) 왼쪽 위 영역의 제스처를 아래 가운데처럼 깊이로 나눈다: 탭은 홈, 짧은 스와이프는 오버뷰, 긴 스와이프는 오버뷰에서 더 줌아웃해 격자 전체. (4) CPU·RAM 효율을 재고 고친다: 유휴와 일상 사용에서 컴포지터와 설정 앱의 CPU 시간과 RSS를 재어 줄인다.
 - **손에 든 디스플레이**: 오버뷰·타일·홈 끌기·OSK·layer·잠금의 손가락과 보기 바꾸기·제스처·배치는 아직 손에 든 디스플레이(`Displays.at`)를 숨은 인자로 쓰는 `impl Subline`이다. 옮기려면 모델 자체를 옮겨야 한다(격자의 포커스와 분할, 보기, 칸의 움직임, 전체 격자 밀기). `with_display`는 배치·격자 정리·설정 적용·효과 하기에 남았다.
 - **큰 파일과 함수**: `displays.rs`(약 1050줄)가 디스플레이 목록, 손에 든 디스플레이, 격자 정리와 수명, 창 옮기기, 좌표 변환, IPC 스냅숏을 한다. `layout_here`(약 120줄)가 인식기 설정, 스크롤, OSK 밀기, 칸 계산, configure, 대화상자, 강조를 한꺼번에 한다. `layout.rs`(약 1700줄)는 순수하고 시험이 많아 급하지 않다.
 - **파일이 섞음**: `control_center`가 효과음을, `gesture.rs`가 틱 묶기와 진동을 한다.
-- **겹치는 타입 이름**: 다른 모듈에 같은 이름의 타입이 있다. `Power`(`power.rs` 화면 전원, `providers` 전원 프로필), `Surface`(`surfaces.rs` 표의 줄, `udev/connectors.rs`), `Message`(`providers/control.rs`, `notify/server.rs`), `Held`(`overview.rs`, `tiles.rs`), `Stage`(`greeter.rs`, `shader.rs`), `Hit`(`panel/media.rs`, `subline-shell`의 `control_center.rs`, 설정 앱 `search.rs`), `Target`(`surfaces.rs`, `tiles.rs`, `overview.rs`, `outputs.rs`, `dock.rs`, `state.rs`), `Slot`(`icons.rs`, `subline-shell`의 `session.rs`). 모듈 경로로는 구별되지만 읽을 때 헷갈린다.
+- **겹치는 타입 이름**: 다른 모듈에 같은 이름의 타입이 있다. `Power`(`power.rs` 화면 전원, `providers` 전원 프로필), `Surface`(`surfaces.rs` 표의 줄, `udev/connectors.rs`), `Message`(`providers/control.rs`, `notify/server.rs`), `Held`(`overview.rs`, `tiles.rs`), `Stage`(`greeter.rs`, `shader.rs`), `Hit`(`panel/media.rs`, `control_center/model.rs`, 설정 앱 `search.rs`), `Target`(`surfaces.rs`, `tiles.rs`, `overview.rs`, `outputs.rs`, `dock.rs`, `state.rs`), `Slot`(`icons.rs`, `subline-layout`의 `session.rs`), `Grids`(`grids.rs`의 구조체, `subline-layout`의 `session::Grids` 트레이트). 모듈 경로로는 구별되지만 읽을 때 헷갈린다.
 - **규칙 확인**: `relayout`은 디스플레이가 없을 때만 `verify_invariants`를 부른다. 디스플레이가 있는 `relayout`은 그것을 부르는 `grids_settle`·`add_display`나 다음 `reposition`이 확인한다. 규칙을 타입으로 옮기는 것이 목표다.
 - **그리기**: vblank마다 바뀐 것이 없어도 한 번 더 그린다(niri처럼 "바뀌었거나 움직일 때만"으로 줄이는 것은 기기에서 perf로 본 뒤). `Painter` 같은 그리기 도구는 만들지 않았다.
 - **셸의 남은 중복과 모양**: 시계·날짜 머리(3곳). 리본 자체의 고무줄(`gesture.rs`, 이웃이 없을 때와 줌)과 칸 선의 던지기(1/6로 붙기)는 키트와 모양이 달라 그대로다. 셸의 강조 파랑은 아직 `appearance.accent`를 따르지 않는다(포커스 선만 따른다).
