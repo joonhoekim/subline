@@ -61,7 +61,7 @@ subline이 내놓는 Wayland 전역과, 데스크톱 도구가 그것으로 무�
 
 **화면 캡처**: 복사는 디스플레이의 프레임 단계 하나다(`capture.rs`, [구조](../architecture.md#프레임)의 프레임). 복사를 청하면 그 디스플레이가 다음에 그릴 때(창이면 어느 디스플레이든 먼저 그릴 때) 백엔드의 렌더러(기기는 GLES, headless는 pixman)로 한 번 더 그려 클라이언트의 shm 버퍼에 읽어 넣는다. 그래서 어느 백엔드와 디스플레이에서나 같게 된다. 버퍼는 shm(`xrgb8888`, `argb8888`)뿐이고 dmabuf 복사는 아직 없다 \[잠정\]: GPU 읽기가 프레임마다 들어서 화면 녹화는 기기에서 무거울 수 있다. 포인터는 화면에 그려진 대로 복사에 들어가고, 커서만 따로 주지는 않는다. 회전한 디스플레이의 복사는 스캔아웃 방향(모드 크기)이고 클라이언트가 `wl_output`의 회전을 적용한다. 화면이 꺼졌거나 세션이 다른 VT에 있는 동안은 복사가 기다린다.
 
-**포털**: wlr-screencopy가 있으므로 xdg-desktop-portal-wlr로 스크린샷과 화면 공유 포털을 쓸 수 있다. `tools/session/subline-portals.conf`가 두 인터페이스를 `wlr`로 고른다. xdg-desktop-portal-wlr은 따로 설치해야 하고(Debian `xdg-desktop-portal-wlr`), 없으면 두 포털만 없다.
+**포털**: 스크린샷과 화면 공유는 xdg-desktop-portal-wlr(0.8 이상, ext-image-copy-capture와 ext-foreign-toplevel-list로 창 하나도)가 하고, 무엇을 공유할지는 subline이 그리는 고르기 판이 정한다. Inhibit과 GlobalShortcuts는 subline의 포털 백엔드가 한다. `tools/session/subline-portals.conf`가 고른다([포털](portal.md)).
 
 ## 없는 것
 

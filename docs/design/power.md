@@ -34,7 +34,7 @@
 | logind `PrepareForSleep(false)` | 화면을 켠다. 잠금은 그대로 |
 | logind `Lock` / `Unlock` (`loginctl lock-session`) | 잠근다 / 자체 잠금이면 푼다 |
 | 동작 `lock`, `suspend`(control center의 잠금 타일, 전원 메뉴와 그 글자 L·S, IPC) | 잠근다 / 잔다. 잠그는 단축키는 따로 두지 않는다: Mod+Esc의 전원 메뉴에서 L이다(2026-10-15 사람 결정, 아래 [전원 메뉴](#키보드의-전원-메뉴-잠정)) |
-| 앱의 막기 | idle-inhibit(보이는 표면만, 지금처럼), portal Inhibit의 `idle`·`suspend`가 위 유휴 단계들을 막는다. 잠긴 동안은 보이는 창이 없으니 idle-inhibit이 막지 않는다. logind의 막기는 logind가 지킨다. portal Inhibit은 아직 없다(로드맵 7) |
+| 앱의 막기 | idle-inhibit(보이는 표면만, 지금처럼)과 portal Inhibit의 `idle`은 어둡게·끄기·끈 뒤 잠그기·유휴 잠을 막는다. 잠긴 동안은 보이는 창이 없으니 idle-inhibit이 막지 않고, portal의 `idle`도 같다. portal의 `suspend`는 유휴 잠만 막고 잠긴 동안에도 막는다(전원 메뉴·덮개·logind의 잠은 막지 않는다). `logout`·`user-switch`는 적어 두기만 한다([포털](portal.md#inhibit), 2026-10-15 \[잠정\]). logind의 막기는 logind가 지킨다 |
 | 바깥에서 화면 끄기(IPC `screen-power`) | 전원 키의 `off`처럼: 끄고, `lock.after_off` 뒤 잠근다 |
 
 `lock.enabled`를 끄면 스스로 잠그는 것(유휴, 전원 키, 자기 전, 덮개)만 멈춘다. 잠그라는 요청(동작 `lock`, logind `Lock`)은 그래도 잠근다 \[잠정\]. 전원 키의 `off`와 덮개의 `off`는 끄기만 하고, 잠금은 유휴처럼 `lock.after_off` 뒤다 \[잠정\]. logind의 전원 키 처리는 `power.key_logind`대로 막는다(2026-10-15 사람 결정): `take`는 늘 logind의 `handle-power-key` 막기(block inhibitor)를 쥐어 logind가 전원 키에 아무것도 하지 않게 하고, `leave`는 쥐지 않으며, `auto`(기본)는 logind의 `HandlePowerKey`(`org.freedesktop.login1.Manager`의 속성)가 `ignore`가 아닐 때만 쥔다. 막기는 짧게 누르기뿐 아니라 logind의 길게 누르기(`HandlePowerKeyLongPress`)도 막는다. 이 기기는 `HandlePowerKey=ignore`, `HandlePowerKeyLongPress=poweroff`라 `auto`는 쥐지 않고, 길게 눌러 끄는 길은 logind에 남는다(지금 그대로). logind 기본값(`poweroff`)인 기기에서는 `auto`가 쥐어, 짧게 누르기는 `power.key`대로만 하고 길게 눌러 끄는 것도 logind가 하지 않는다. 설정을 바꾸면 바로 다시 정한다. 판단은 `subline_power::KeyLogind::takes`, 쥐고 놓는 것은 logind 스레드다.
