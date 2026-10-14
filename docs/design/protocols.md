@@ -8,7 +8,7 @@ subline이 내놓는 Wayland 전역과, 데스크톱 도구가 그것으로 무�
 
 | 전역 | 쓰는 것 | 메모 |
 | --- | --- | --- |
-| `wl_compositor`, `wl_subcompositor`, `wl_shm`, `wl_seat`, `wl_output`, `zxdg_output_manager_v1`, `wl_data_device_manager` | 모든 앱 | 끌어 놓기는 받지 않는다(시작하면 바로 취소) |
+| `wl_compositor`, `wl_subcompositor`, `wl_shm`, `wl_seat`, `wl_output`, `zxdg_output_manager_v1`, `wl_data_device_manager` | 모든 앱 | 끌어 놓기는 포인터와 손가락으로 앱 사이·한 앱 안에서 받는다. 셸 화면 위에는 놓을 곳이 없다. X11 앱과는 되지 않는다([끌어 놓기](dnd.md)) |
 | `xdg_wm_base` | 모든 앱 | 창은 격자에, 부모가 있는 창은 부모 위의 대화상자로. 전체 화면 요청을 받는다(청한 디스플레이는 그 창이 손에 든 디스플레이의 격자에 있을 때만 따른다, [전체 화면](fullscreen.md)). 최대화·최소화 요청은 받지 않는다 |
 | `xdg_activation_v1` | 링크 열기, 알림 동작 | 10초 안의 토큰만 창을 앞으로 부른다. 앱이 청한 토큰은 키보드를 가진 앱이 그 뒤의 입력 이벤트 serial을 붙여 청했을 때만 쓸 수 있다(뒤에 있는 앱이 스스로 앞으로 나오지 못한다). subline이 만든 토큰(알림 동작)은 늘 쓴다. 샌드박스 앱도 같은 규칙이고, 쓸 수 없는 토큰의 창을 표시(urgent)하는 것은 없다 \[잠정\] |
 | `zwp_text_input_manager_v3` | GTK·Qt 입력란 | 화상 키보드와 한글 조합, 외부 입력기가 쓴다([OSK](osk.md)) |
