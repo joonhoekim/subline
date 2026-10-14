@@ -44,6 +44,8 @@ pub(super) enum Hit {
 pub struct ControlCenter {
     /// A screenshot waits for the panels of the display it was asked on to be out of the picture.
     pub screenshot: Option<Output>,
+    /// While a Wi-Fi password is asked the keys are Latin; whether they were Hangul before.
+    pub(super) hangul: Option<bool>,
 }
 
 /// What the control center shows of the rest of the shell, made for drawing it.
@@ -226,17 +228,17 @@ impl Subline {
         let screen = !self.power.display_off && !self.lock.locked;
         let shown = self.panels().filter(|p| p.shown(PanelKind::ControlCenter)).count();
         self.providers_watch(Consumer::ControlCenter, shown);
-        let seeing = |s: &Self, detail| if screen { s.panels().filter(|p| p.shown(PanelKind::ControlCenter) && p.cc.detail == Some(detail)).count() } else { 0 };
-        let (wifi, bluetooth, sound) = (seeing(self, Detail::Wifi), seeing(self, Detail::Bluetooth), seeing(self, Detail::Sound));
-        self.providers_watch(Consumer::WifiDetail, wifi);
-        self.providers_watch(Consumer::BluetoothDetail, bluetooth);
-        self.providers_watch(Consumer::SoundDetail, sound);
         let tiles = self.cc_tiles();
         let frame = self.frame;
         for panel in self.panels_mut() {
             let shown = panel.shown(PanelKind::ControlCenter);
             panel.cc.tick(shown, tiles.clone(), frame);
         }
+        let seeing = |s: &Self, detail| if screen { s.panels().filter(|p| p.shown(PanelKind::ControlCenter) && p.cc.detail == Some(detail)).count() } else { 0 };
+        let (wifi, bluetooth, sound) = (seeing(self, Detail::Wifi), seeing(self, Detail::Bluetooth), seeing(self, Detail::Sound));
+        self.providers_watch(Consumer::WifiDetail, wifi);
+        self.providers_watch(Consumer::BluetoothDetail, bluetooth);
+        self.providers_watch(Consumer::SoundDetail, sound);
         let asking = self.panels().any(|p| p.shown(PanelKind::ControlCenter) && p.cc.password.as_ref().is_some_and(|(_, r)| r.target() > 0.5));
         self.cc_password_follow(asking);
         self.screenshot_tick();

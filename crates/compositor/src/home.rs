@@ -491,7 +491,7 @@ pub struct HomeBaked {
 impl Subline {
     /// What home shows that is not its own, now.
     pub fn home_facts(&self) -> HomeFacts {
-        HomeFacts { query: self.home_query(), field: self.field.as_ref().map(|f| f.selected), keys: self.osk_rect().map(|(_, r)| r.loc.y) }
+        HomeFacts { query: self.home_query(), field: self.home_search().map(|f| f.selected), keys: self.osk_rect().map(|(_, r)| r.loc.y) }
     }
 
     /// Home's cells on the display at hand.
@@ -525,8 +525,13 @@ impl Subline {
             .collect()
     }
 
+    /// The shell's field while it is home's search, not another's (a Wi-Fi password).
+    fn home_search(&self) -> Option<&crate::field::Field> {
+        self.field.as_ref().filter(|f| f.purpose == crate::field::Purpose::Search)
+    }
+
     fn home_query(&self) -> String {
-        match (&self.field, self.modal().is_none()) {
+        match (self.home_search(), self.modal().is_none()) {
             (Some(field), true) => format!("{}{}", field.text, field.preedit),
             _ => String::new(),
         }
@@ -538,7 +543,7 @@ impl Subline {
             self.osk_wake();
             return true;
         }
-        if self.field.is_some() {
+        if self.home_search().is_some() {
             self.home_search_end();
             return true;
         }
@@ -546,7 +551,7 @@ impl Subline {
     }
 
     fn home_search_start(&mut self) {
-        if self.field.is_none() {
+        if self.home_search().is_none() {
             self.field = Some(crate::field::Field::new(crate::field::Purpose::Search));
             self.home.scroll.slide.target = 0.0;
         }
@@ -570,7 +575,7 @@ impl Subline {
     }
 
     pub fn home_search_end(&mut self) {
-        if self.modal().is_some() || self.field.is_none() {
+        if self.modal().is_some() || self.home_search().is_none() {
             return;
         }
         self.compose_flush();

@@ -20,10 +20,16 @@ impl Subline {
     pub(super) fn cc_password_follow(&mut self, asking: bool) {
         let ours = self.field.as_ref().is_some_and(|f| f.purpose == Purpose::WifiPassword);
         if asking && !ours {
+            self.compose_flush();
+            self.cc.hangul = Some(self.osk_hangul());
+            self.osk_latin(true);
             self.field = Some(Field::new(Purpose::WifiPassword));
             self.osk_wake();
         } else if !asking && ours {
             self.field = None;
+            if let Some(hangul) = self.cc.hangul.take() {
+                self.osk_latin(!hangul);
+            }
             self.osk_wake();
         }
     }

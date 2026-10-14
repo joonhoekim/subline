@@ -376,7 +376,7 @@ impl Subline {
     /// A physical key on its way to the app: the OSK's Hangul state and automaton serve the
     /// physical keyboard too, by key position. Returns whether the key was taken.
     pub fn compose_key(&mut self, evdev: u32, mods: &ModifiersState, sym: Keysym) -> bool {
-        if sym == Keysym::Hangul && self.lock.locked {
+        if sym == Keysym::Hangul && (self.lock.locked || self.field.as_ref().is_some_and(|f| f.secret())) {
             return true;
         }
         if sym == Keysym::Hangul {
@@ -650,8 +650,8 @@ impl Subline {
     }
 
     fn osk_press(&mut self, action: Action) {
-        // A password is typed in Latin letters: no Hangul behind the lock.
-        if action == Action::Language && self.lock.locked {
+        // A password is typed in Latin letters: no Hangul behind the lock, nor for a secret field.
+        if action == Action::Language && (self.lock.locked || self.field.as_ref().is_some_and(|f| f.secret())) {
             return;
         }
         // The outside input method composes from keys: characters go to it as their keys.
