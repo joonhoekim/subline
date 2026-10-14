@@ -22,7 +22,7 @@ v1에서는 구현하지 않는다. 각 항목이 요구하는 확장 지점만 
 
 (2026-10-14 사람과 정함. 빈 곳 조사: 사람들이 기대하는데 없는 것 39가지. 차례는 다른 기기(터치패드 노트북, 키보드·마우스 PC)로 옮겨 갈 바탕부터다. 코드는 [늘릴 때의 규칙](../architecture.md#늘릴-때의-규칙-잠정)을 따른다.)
 
-0. **바탕 고르기**: control center 타일과 패널 탭을 표로, `input.rs`를 장치 종류마다, `portal.rs`를 인터페이스마다 나눈다. 동작은 그대로다.
+0. **바탕 고르기**: control center 타일과 패널 탭을 표로, `input.rs`를 장치 종류마다, `portal.rs`를 인터페이스마다 나눈다. 동작은 그대로다. **했다**(2026-10-14): `control_center/tiles.rs`의 `TILES`, `panel/tabs.rs`의 `TABS`, `input/`, `portal/`([코드 구조](../architecture.md#진행)).
 1. **입력 장치**: 터치패드 제스처(셸 동작)와 `pointer-gestures`(앱의 핀치), 기능 키(밝기, 재생·다음·이전, 마이크 끄기), 덮개 스위치(다른 디스플레이가 있으면 내장 패널 끄기), 마우스·터치패드 설정(가속 방식, 왼손, 클릭 방식, 타이핑 중 끄기, 스크롤 속도, 장치 종류마다), xkb 배열·변형·옵션, Alt+Tab 창 바꾸기, primary selection, keyboard-shortcuts-inhibit.
 2. **끌어 놓기**: 마우스로 앱 사이에서 먼저, 그다음 터치(길게 눌러 끌기)와 다른 칸·격자로 넘기기.
 3. **전원 상태**: 유휴(어둡게→끄기→잠금→절전), 덮개, 전원 키, logind(PrepareForSleep에서 먼저 잠그기, Lock·Unlock), 앱의 막기(idle-inhibit, portal Inhibit)를 상태 기계 하나로. 설계 문서를 먼저 쓴다.
