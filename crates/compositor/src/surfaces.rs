@@ -19,7 +19,7 @@ use subline_ipc::View;
 
 use crate::{
     displays::Desk,
-    geom::{ToGeom, ToSmithay},
+    geom::inside,
     layout::Layout,
     perf::Laps,
     render::ShellElement,
@@ -60,7 +60,7 @@ impl Here {
 
     /// The viewport less the insets: where windows go.
     pub fn work_area(&self) -> Rectangle<i32, Logical> {
-        self.insets.shrink(self.viewport.to_geom()).to_smithay()
+        inside(self.insets, self.viewport)
     }
 }
 

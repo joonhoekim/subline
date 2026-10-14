@@ -11,8 +11,8 @@ use smithay::reexports::calloop::{Interest, LoopHandle, Mode, PostAction, generi
 use subline_gesture::TouchEvent;
 
 use crate::{
-    geom::ToSmithay,
     state::{State, Subline},
+    transform::rotation_transform,
 };
 
 pub use subline_geom::Rotation;
@@ -112,13 +112,13 @@ impl Subline {
     /// The built-in panel turned; a monitor never turns with the tablet.
     pub fn apply_rotation(&mut self, rotation: Rotation) {
         let Some(output) = self.displays.list.iter().find(|s| s.builtin).map(|s| s.output.clone()) else { return };
-        if self.rotation.current == rotation && output.current_transform() == rotation.to_smithay() {
+        if self.rotation.current == rotation && output.current_transform() == rotation_transform(rotation) {
             return;
         }
-        output.change_current_state(None, Some(rotation.to_smithay()), None, None);
+        output.change_current_state(None, Some(rotation_transform(rotation)), None, None);
         self.rotation.current = rotation;
         if let Some(head) = self.outputs.heads.iter_mut().find(|h| h.name == output.name()) {
-            head.transform = rotation.to_smithay();
+            head.transform = rotation_transform(rotation);
         }
         self.relayout();
     }

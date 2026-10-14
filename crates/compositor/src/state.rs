@@ -27,7 +27,7 @@ use subline_gesture::Recognizer;
 
 use crate::{
     bsp::Rect,
-    geom::{ToGeom, ToSmithay},
+    geom::{ToSmithay, inside},
     gesture::{ActionSwipe, Drag, ZoomSwipe},
     indicator::Indicator,
     ipc::IpcServer,
@@ -298,7 +298,7 @@ impl Subline {
 
     /// The display at hand's view less its insets: where windows go.
     pub fn work_area(&self) -> Option<Rectangle<i32, Logical>> {
-        Some(self.insets().shrink(self.viewport()?.to_geom()).to_smithay())
+        Some(inside(self.insets(), self.viewport()?))
     }
 
     /// Logical pixels for `mm` on the display at hand.
@@ -600,7 +600,7 @@ impl Subline {
         let screen = Rect::new(0, 0, view.size.w, view.size.h);
         let visible = match covered {
             true => 1,
-            false => placements.iter().filter(|(_, p)| Rect::new(p.x, p.y, p.width, p.height).overlaps(&screen)).count(),
+            false => placements.iter().filter(|(_, p)| p.rect().overlaps(&screen)).count(),
         };
         self.highlight_update(visible);
 

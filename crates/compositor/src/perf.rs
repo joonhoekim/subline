@@ -20,7 +20,7 @@ use subline_ipc::{PartStat, PerfCommand, PerfStatus, Spread};
 
 use crate::{
     bake::Bake,
-    geom::{ToGeom, ToSmithay},
+    geom::inside,
     render::ShellElement,
     state::Subline,
 };
@@ -417,7 +417,7 @@ impl Subline {
         }
 
         let w = BARS as i32 * BAR_W;
-        let area = self.insets().shrink(view.to_geom()).to_smithay();
+        let area = inside(self.insets(), view);
         let origin: Point<i32, Logical> = area.loc + Point::from((area.size.w - w - 12, 12));
         let at = |p: Point<i32, Logical>| p.to_physical_precise_round(s);
         let graph = &self.perf.graph;

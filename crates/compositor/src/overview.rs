@@ -16,7 +16,7 @@ use subline_ipc::View;
 use crate::theme::{FONT_BODY, FONT_LABEL, HOLE, LONG_PRESS, RADIUS_SMALL, WHITE};
 use crate::{
     displays::Desk,
-    geom::{ToGeom, ToSmithay},
+    geom::inside,
     gesture::Drag,
     layout::Layout,
     home::HomePan,
@@ -517,7 +517,7 @@ impl Scene<'_> {
             return Vec::new();
         }
         let view = self.viewport;
-        let area = self.insets.shrink(view.to_geom()).to_smithay();
+        let area = inside(self.insets, view);
         let layout = self.layout;
         let workspaces = layout.workspaces();
         let titles: Vec<String> = (0..workspaces.len()).map(|i| crate::empty::cell_name(self.settings, self.grid, i)).collect();
@@ -652,7 +652,7 @@ impl Scene<'_> {
     /// The area the whole grid is fitted into: right of the workspace list, between the strip
     /// (and the top tiles' labels) and the dock; what is turned off leaves its room.
     fn whole_area(&self) -> Rectangle<f64, Logical> {
-        let area = self.insets.shrink(self.viewport.to_geom()).to_f64().to_smithay();
+        let area = inside(self.insets, self.viewport).to_f64();
         let list = self.workspace_rows().iter().map(|r| r.row.loc.x + r.row.size.w).max().map_or(area.loc.x, f64::from);
         let labels = if self.settings.flag("overview.labels") { LABEL_H } else { 0 };
         let margin = WS_MARGIN as f64;

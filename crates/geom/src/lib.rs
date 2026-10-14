@@ -77,14 +77,17 @@ impl<N: Coord> Rect<N> {
         Size::new(self.w, self.h)
     }
 
+    #[inline]
     pub fn right(&self) -> N {
         self.x + self.w
     }
 
+    #[inline]
     pub fn bottom(&self) -> N {
         self.y + self.h
     }
 
+    #[inline]
     pub fn overlaps(&self, other: &Self) -> bool {
         self.x < other.right() && other.x < self.right() && self.y < other.bottom() && other.y < self.bottom()
     }
@@ -117,6 +120,7 @@ pub struct Insets {
 }
 
 impl Insets {
+    #[inline]
     pub fn shrink(self, r: Rect) -> Rect {
         Rect::new(r.x + self.left, r.y + self.top, r.w - self.horizontal(), r.h - self.vertical())
     }
@@ -126,10 +130,12 @@ impl Insets {
         self.shrink(Rect::new(0, 0, w, h))
     }
 
+    #[inline]
     pub fn vertical(self) -> i32 {
         self.top + self.bottom
     }
 
+    #[inline]
     pub fn horizontal(self) -> i32 {
         self.left + self.right
     }
@@ -181,6 +187,7 @@ impl Rotation {
     }
 
     /// A point on the unturned panel, 0 to 1 across each side, where the turned screen has it.
+    #[inline]
     pub fn to_screen(self, x: f64, y: f64) -> (f64, f64) {
         match self {
             Self::Normal => (x, y),

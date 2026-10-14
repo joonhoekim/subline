@@ -22,9 +22,8 @@ use subline_ipc::{ModeInfo, OutputChange, OutputInfo};
 
 use crate::{
     displays::{is_builtin, display_key},
-    geom::ToSmithay,
     state::{State, Subline},
-    transform::{of_transform, rotation_of, to_transform},
+    transform::{of_transform, rotation_of, rotation_transform, to_transform},
 };
 
 const POLL: Duration = Duration::from_secs(1);
@@ -278,7 +277,7 @@ impl Subline {
     /// else its preferred mode at its own scale, right of the others.
     fn outputs_fresh(&self, h: &Head) -> Target {
         let last = self.outputs.file.latest(&h.id());
-        let sensor = self.rotation.sensor.filter(|_| !self.rotation.lock).map(|r| r.to_smithay());
+        let sensor = self.rotation.sensor.filter(|_| !self.rotation.lock).map(rotation_transform);
         let (scale, transform) = match h.builtin {
             true => (h.scale, sensor.unwrap_or(h.transform)),
             false => (last.and_then(|d| d.scale).unwrap_or(h.scale), last.and_then(|d| d.transform).map_or(Transform::Normal, to_transform)),

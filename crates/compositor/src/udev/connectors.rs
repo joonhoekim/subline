@@ -27,7 +27,6 @@ use super::Udev;
 use crate::{
     backend::make_output,
     displays,
-    geom::ToSmithay,
     outputs::{Head, Target},
     state::{State, Subline},
     turn::Turn,
@@ -164,7 +163,7 @@ fn head_of(backend: &Udev, state: &Subline, handle: connector::Handle, info: &co
     let (scale, transform) = match builtin {
         true => {
             let px = Mode::from(drm_modes[preferred]).size;
-            (state.builtin_scale((px.w, px.h), (w_mm, h_mm)).unwrap_or(backend.scale), state.rotation.current.to_smithay())
+            (state.builtin_scale((px.w, px.h), (w_mm, h_mm)).unwrap_or(backend.scale), crate::transform::rotation_transform(state.rotation.current))
         }
         false => (displays::guess_scale(drm_modes[preferred].size().0 as i32, w_mm), Transform::Normal),
     };

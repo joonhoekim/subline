@@ -184,6 +184,13 @@ pub struct Placement {
     pub cell: Rect,
 }
 
+impl Placement {
+    #[inline]
+    pub fn rect(&self) -> Rect {
+        Rect::new(self.x, self.y, self.width, self.height)
+    }
+}
+
 /// Where a window is put by hand: in grid mode trading places with a tile, beside one on a
 /// side, sharing one as a new window would, or into a cell; on a ribbon at a column's place.
 #[derive(Debug, Clone, PartialEq)]
@@ -1119,8 +1126,8 @@ mod tests {
         r.focus_workspace(1);
         r.add_window(2, ColumnWidth::Full);
         let area = Rect { x: 10, y: 32, w: 1180, h: 760 };
-        let placed: Vec<_> = r.arrange(1200, 800, area).iter().map(|(w, p)| (**w, (p.x, p.y, p.width, p.height))).collect();
-        assert_eq!(placed, [(1, (10, -768, 1180, 760)), (2, (10, 32, 1180, 760))]);
+        let placed: Vec<_> = r.arrange(1200, 800, area).iter().map(|(w, p)| (**w, p.rect())).collect();
+        assert_eq!(placed, [(1, Rect::new(10, -768, 1180, 760)), (2, Rect::new(10, 32, 1180, 760))]);
     }
 
     #[test]
@@ -1146,8 +1153,8 @@ mod tests {
         r.set_mode(Mode::Grid { rows: 2, columns: 2 });
         r.add_window(1, ColumnWidth::Full);
         let area = Rect { x: 10, y: 32, w: 1180, h: 760 };
-        let placed: Vec<_> = r.arrange(1200, 800, area).iter().map(|(_, p)| (p.x, p.y, p.width, p.height, p.cell)).collect();
-        assert_eq!(placed, [(10, 32, 1180, 760, area)]);
+        let placed: Vec<_> = r.arrange(1200, 800, area).iter().map(|(_, p)| (p.rect(), p.cell)).collect();
+        assert_eq!(placed, [(area, area)]);
     }
 
     #[test]
@@ -1308,8 +1315,8 @@ mod tests {
         r
     }
 
-    fn rects(r: &mut Layout<u32>) -> Vec<(u32, (i32, i32, i32, i32))> {
-        r.arrange(1200, 800, WHOLE).into_iter().map(|(w, p)| (*w, (p.x, p.y, p.width, p.height))).collect()
+    fn rects(r: &mut Layout<u32>) -> Vec<(u32, Rect)> {
+        r.arrange(1200, 800, WHOLE).into_iter().map(|(w, p)| (*w, p.rect())).collect()
     }
 
     #[test]
@@ -1319,24 +1326,24 @@ mod tests {
         assert!(r.focus_workspace_at(4));
         assert_eq!(r.cell_of(4), (1, 1));
         r.add_window(1, ColumnWidth::Full);
-        assert_eq!(rects(&mut r), [(1, (0, 0, 1200, 800))], "the first fills the cell");
+        assert_eq!(rects(&mut r), [(1, Rect::new(0, 0, 1200, 800))], "the first fills the cell");
         r.add_window(2, ColumnWidth::Full);
         r.add_window(3, ColumnWidth::Full);
-        assert_eq!(rects(&mut r), [(1, (0, 0, 600, 800)), (2, (600, 0, 600, 400)), (3, (600, 400, 600, 400))]);
+        assert_eq!(rects(&mut r), [(1, Rect::new(0, 0, 600, 800)), (2, Rect::new(600, 0, 600, 400)), (3, Rect::new(600, 400, 600, 400))]);
         assert_eq!(r.active_window(), Some(&3));
         assert_eq!(r.workspaces().len(), 9, "nothing is added or moved elsewhere");
 
         r.focus_workspace_at(5);
         r.add_window(4, ColumnWidth::Full);
         let placed = rects(&mut r);
-        assert!(placed.contains(&(1, (-1200, 0, 600, 800))), "the cell to the left, a screen away: {placed:?}");
-        assert!(placed.contains(&(4, (0, 0, 1200, 800))));
+        assert!(placed.contains(&(1, Rect::new(-1200, 0, 600, 800))), "the cell to the left, a screen away: {placed:?}");
+        assert!(placed.contains(&(4, Rect::new(0, 0, 1200, 800))));
 
         r.focus_workspace_at(4);
         r.focus_window(&2);
         r.remove_window(&2);
         assert_eq!(r.active_window(), Some(&3), "the sibling takes the space and the focus");
-        assert!(rects(&mut r).contains(&(3, (600, 0, 600, 800))));
+        assert!(rects(&mut r).contains(&(3, Rect::new(600, 0, 600, 800))));
         r.remove_window(&1);
         r.remove_window(&3);
         assert!(r.active_is_empty());
@@ -1418,7 +1425,7 @@ mod tests {
         assert_eq!(r.active_workspace(), 5);
         assert_eq!(order(&r, 5), [3, 1]);
         assert_eq!(r.active_window(), Some(&1));
-        assert!(rects(&mut r).contains(&(1, (600, 0, 600, 800))), "it shares the tile focused there");
+        assert!(rects(&mut r).contains(&(1, Rect::new(600, 0, 600, 800))), "it shares the tile focused there");
         assert_eq!(order(&r, 4), [2]);
         assert!(r.move_column_to_workspace(1));
         assert_eq!((r.active_workspace(), order(&r, 8)), (8, vec![1]), "down into the empty cell, filling it");
@@ -1434,7 +1441,7 @@ mod tests {
         r.add_window(1, ColumnWidth::Full);
         assert!(!r.cycle_active_width(), "a lone tile has no split");
         r.add_window(2, ColumnWidth::Full);
-        let width = |r: &mut Layout<u32>| rects(r).iter().find(|(w, _)| *w == 2).unwrap().1.2;
+        let width = |r: &mut Layout<u32>| rects(r).iter().find(|(w, _)| *w == 2).unwrap().1.w;
         assert!(r.cycle_active_width());
         assert_eq!(width(&mut r), 800, "a half becomes two thirds");
         r.cycle_active_width();
@@ -1492,7 +1499,7 @@ mod tests {
         r.focus_workspace_at(0);
         r.add_window(4, ColumnWidth::Half);
         assert_eq!(order(&r, 0), [1, 2, 4], "a ribbon again");
-        assert_eq!(rects(&mut r).iter().filter(|(_, p)| p.1 == 0).count(), 3);
+        assert_eq!(rects(&mut r).iter().filter(|(_, p)| p.y == 0).count(), 3);
     }
 
     #[test]
@@ -1503,11 +1510,11 @@ mod tests {
         r.add_window(2, ColumnWidth::Full);
         assert!(r.toggle_maximize());
         assert!(r.workspaces()[0].maximized());
-        assert!(rects(&mut r).contains(&(2, (0, 0, 1200, 800))));
-        assert!(rects(&mut r).contains(&(1, (0, 0, 600, 800))), "the other stays behind in its place");
+        assert!(rects(&mut r).contains(&(2, Rect::new(0, 0, 1200, 800))));
+        assert!(rects(&mut r).contains(&(1, Rect::new(0, 0, 600, 800))), "the other stays behind in its place");
         assert!(r.seams(0).is_empty(), "no lines to drag while it is maximized");
         assert!(r.toggle_maximize());
-        assert!(rects(&mut r).contains(&(2, (600, 0, 600, 800))), "back in the split");
+        assert!(rects(&mut r).contains(&(2, Rect::new(600, 0, 600, 800))), "back in the split");
         r.toggle_maximize();
         r.focus_column(-1);
         assert!(!r.workspaces()[0].maximized(), "focus going to another tile lets it go");
@@ -1534,9 +1541,9 @@ mod tests {
         assert_eq!(r.drop_rect(Some(&1), &Landing::Beside(2, Dir::Down)), Some((0, Rect { x: 0, y: 400, w: 1200, h: 400 })), "2 alone fills the cell, 1 goes under it");
         assert!(r.drop_window(&1, &Landing::Beside(2, Dir::Down)));
         assert_eq!(order(&r, 0), [2, 1]);
-        assert_eq!(rects(&mut r), [(2, (0, 0, 1200, 400)), (1, (0, 400, 1200, 400))]);
+        assert_eq!(rects(&mut r), [(2, Rect::new(0, 0, 1200, 400)), (1, Rect::new(0, 400, 1200, 400))]);
         assert!(r.drop_window(&2, &Landing::Beside(1, Dir::Left)));
-        assert_eq!(rects(&mut r), [(2, (0, 0, 600, 800)), (1, (600, 0, 600, 800))]);
+        assert_eq!(rects(&mut r), [(2, Rect::new(0, 0, 600, 800)), (1, Rect::new(600, 0, 600, 800))]);
 
         assert_eq!(r.drop_rect(Some(&1), &Landing::Into(2)), Some((2, Rect { x: 0, y: 0, w: 1200, h: 800 })));
         assert!(r.drop_window(&1, &Landing::Into(2)));
