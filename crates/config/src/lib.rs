@@ -361,6 +361,7 @@ pub static KNOBS: &[Knob] = &[
         about: || tr!("setting-appearance-accent-about"),
     },
     color("appearance.accent_color", || tr!("setting-appearance-accent-color"), [0x35, 0x84, 0xe4], || tr!("setting-appearance-accent-color-about")),
+    flag("appearance.dark", || tr!("setting-appearance-dark"), true, || tr!("setting-appearance-dark-about")),
     flag("appearance.sync_apps", || tr!("setting-appearance-sync-apps"), true, || tr!("setting-appearance-sync-apps-about")),
     Knob {
         key: "dock.backdrop",

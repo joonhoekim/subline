@@ -113,6 +113,7 @@ impl crate::panel::Panel {
                     }
                     2 => cx.fx.push(Fx::RotationLock),
                     4 => kit.notes.quiet = !kit.notes.quiet,
+                    6 => cx.fx.push(Fx::DarkStyle),
                     _ => {
                         if let Some(on) = s.power.saver {
                             s.power.saver = Some(!on);

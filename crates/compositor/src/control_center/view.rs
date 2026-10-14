@@ -80,7 +80,7 @@ impl crate::panel::Panel {
                     hits.push((Rectangle::new((rect.loc.x + rect.size.w, y).into(), (CHEVRON, PILL_H).into()), Hit::Expand));
                 }
                 hits.push((rect, Hit::Toggle(i)));
-                if i % 2 == 1 {
+                if i % 2 == 1 || i == TOGGLES - 1 {
                     y += PILL_H + GAP;
                 }
                 if i == KEYBOARD | 1 {

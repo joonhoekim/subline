@@ -150,14 +150,17 @@ fn a_custom_colour_and_the_accent() {
 fn fake_gsettings(dir: &Path, current: &str) -> PathBuf {
     let script = dir.join("gsettings");
     let log = dir.join("gsettings.log");
-    let body = format!("#!/bin/sh\necho \"$@\" >> '{}'\n[ \"$1\" = get ] && echo \"'{current}'\"\nexit 0\n", log.display());
+    let body = format!(
+        "#!/bin/sh\necho \"$@\" >> '{}'\n[ \"$1\" = get ] && case \"$3\" in accent-color) echo \"'{current}'\";; color-scheme) echo \"'prefer-dark'\";; gtk-theme) echo \"'Adwaita-dark'\";; esac\nexit 0\n",
+        log.display()
+    );
     fs::write(&script, body).unwrap();
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
     script
 }
 
 #[test]
-fn the_accent_is_told_to_apps_when_it_differs() {
+fn the_accent_and_style_are_told_to_apps_when_they_differ() {
     let dir = std::env::temp_dir().join(format!("subline-accent-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("subline")).unwrap();
@@ -170,6 +173,8 @@ fn the_accent_is_told_to_apps_when_it_differs() {
 
     let compositor = Compositor::start_with("800x600", 0, &[], &envs);
     wait_for("the accent set", || read().contains("set org.gnome.desktop.interface accent-color red").then_some(()));
+    fs::write(&config, "version = 1\n[appearance]\naccent = \"custom\"\naccent_color = \"#e01b24\"\ndark = false\n").unwrap();
+    wait_for("the light style set", || (read().contains("set org.gnome.desktop.interface color-scheme default") && read().contains("set org.gnome.desktop.interface gtk-theme Adwaita")).then_some(()));
     fs::write(&config, "version = 1\n[appearance]\naccent = \"green\"\nsync_apps = false\n").unwrap();
     std::thread::sleep(Duration::from_millis(2500));
     assert!(!read().contains("green"), "left alone when off: {}", read());

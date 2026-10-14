@@ -120,6 +120,7 @@ pub enum Fx {
     /// The keyboard tile tapped: whether the keyboard comes up by itself is the person's now.
     KeyboardTile,
     RotationLock,
+    DarkStyle,
     /// The volume's sound, at the volume just set.
     VolumeFeedback,
 }
@@ -241,6 +242,10 @@ impl Subline {
                 Fx::Settings(changes) => self.settings_set(&changes),
                 Fx::KeyboardTile => self.cc_keyboard_tap(),
                 Fx::RotationLock => self.toggle_rotation_lock(),
+                Fx::DarkStyle => {
+                    let dark = !self.settings.flag("appearance.dark");
+                    self.settings_set(&[("appearance.dark", subline_config::Value::Bool(dark))]);
+                }
                 Fx::VolumeFeedback => self.volume_feedback(),
             }
         }

@@ -14,7 +14,7 @@ use crate::{
     touch::LongPress,
 };
 
-pub(super) const TOGGLES: usize = 6;
+pub(super) const TOGGLES: usize = 7;
 pub(super) const KEYBOARD: usize = 3;
 pub(super) const SLIDERS: usize = 2;
 pub(super) const VOLUME: usize = 1;
@@ -26,7 +26,8 @@ pub(super) fn toggle_name(i: usize) -> String {
         2 => tr!("control-rotation-lock"),
         3 => tr!("control-keyboard"),
         4 => tr!("control-do-not-disturb"),
-        _ => tr!("control-power-saver"),
+        5 => tr!("control-power-saver"),
+        _ => tr!("control-dark-style"),
     }
 }
 
@@ -155,7 +156,7 @@ impl Subline {
         }
     }
 
-    pub(super) fn cc_toggles(&self) -> [(Option<bool>, String); 6] {
+    pub(super) fn cc_toggles(&self) -> [(Option<bool>, String); TOGGLES] {
         let s = &self.providers;
         let word = |on: Option<bool>| match on {
             Some(true) => tr!("control-on"),
@@ -173,6 +174,7 @@ impl Subline {
             self.cc_keyboard_toggle(),
             (Some(self.notes.quiet), word(Some(self.notes.quiet))),
             (s.power.saver, word(s.power.saver)),
+            (Some(self.settings.flag("appearance.dark")), word(Some(self.settings.flag("appearance.dark")))),
         ]
     }
 

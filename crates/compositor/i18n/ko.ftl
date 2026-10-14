@@ -11,6 +11,7 @@ control-rotation-lock = 회전 잠금
 control-keyboard = 화상 키보드
 control-do-not-disturb = 방해 금지
 control-power-saver = 절전
+control-dark-style = 다크 모드
 control-on = 켜짐
 control-off = 꺼짐
 control-unavailable = 없음

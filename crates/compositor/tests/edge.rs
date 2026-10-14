@@ -253,22 +253,22 @@ fn letting_go_of_the_volume_or_pressing_its_keys_sounds_once() {
     let played = || fs::read_to_string(&log).unwrap_or_default().lines().map(str::to_owned).collect::<Vec<_>>();
     let quiet = || std::thread::sleep(Duration::from_millis(400));
 
-    // The control center hangs at (564, 36); under its three rows of tiles the brightness slider
-    // is at y 322 and the volume one at y 366, their tracks from x 636 to 917.
+    // The control center hangs at (564, 36); under its four rows of tiles the brightness slider
+    // is at y 388 and the volume one at y 432, their tracks from x 636 to 917.
     compositor.action(Action::ControlCenter);
     compositor.wait_still();
     let at = |x: f64, y: f64| (x / 952.0, y / 1520.0);
-    compositor.replay_finger(&common::drag(at(700.0, 366.0), at(860.0, 366.0), 300));
+    compositor.replay_finger(&common::drag(at(700.0, 432.0), at(860.0, 432.0), 300));
     common::wait_for("a sound on letting go", || (played().len() == 1).then_some(()));
     assert!(played()[0].ends_with("sounds/freedesktop/stereo/audio-volume-change.oga"), "{:?}", played());
-    compositor.tap(at(760.0, 366.0));
+    compositor.tap(at(760.0, 432.0));
     common::wait_for("a tap sets it too", || (played().len() == 2).then_some(()));
-    compositor.replay_finger(&common::drag(at(700.0, 322.0), at(860.0, 322.0), 300));
+    compositor.replay_finger(&common::drag(at(700.0, 388.0), at(860.0, 388.0), 300));
     quiet();
     assert_eq!(played().len(), 2, "not for the brightness");
 
     compositor.pointer_by(-10_000.0, -10_000.0);
-    compositor.pointer_by(800.0, 366.0);
+    compositor.pointer_by(800.0, 432.0);
     compositor.click();
     common::wait_for("a click on it sounds", || (played().len() == 3).then_some(()));
     assert!(compositor.state().control_center);
@@ -287,7 +287,7 @@ fn letting_go_of_the_volume_or_pressing_its_keys_sounds_once() {
 
     fs::create_dir_all(compositor.dir().join("subline")).unwrap();
     compositor.configure("version = 1\n[sound]\nvolume_feedback = false\n");
-    compositor.tap(at(760.0, 366.0));
+    compositor.tap(at(760.0, 432.0));
     compositor.send(subline_ipc::Request::DeviceKey { code: 115 });
     quiet();
     assert_eq!(played().len(), 5, "nothing when it is off");

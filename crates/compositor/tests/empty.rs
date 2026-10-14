@@ -115,6 +115,38 @@ fn the_portal_sets_the_picture() {
     let _ = std::fs::remove_file(green);
 }
 
+/// Apps ask the portal for the dark style and accent, and hear when the settings change them.
+#[test]
+fn the_portal_tells_the_appearance() {
+    let bus = Bus::start();
+    let compositor = Compositor::start_with(SIZE, 0, &["--notifications"], &[("DBUS_SESSION_BUS_ADDRESS", std::path::Path::new(&bus.address))]);
+    let read = |key: &str| {
+        let out = std::process::Command::new("gdbus")
+            .args(["call", "--session", "--dest", "org.freedesktop.impl.portal.desktop.subline", "--object-path", "/org/freedesktop/portal/desktop"])
+            .args(["--method", "org.freedesktop.impl.portal.Settings.ReadOne", "org.freedesktop.appearance", key])
+            .env("DBUS_SESSION_BUS_ADDRESS", &bus.address)
+            .output()
+            .unwrap();
+        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    };
+    assert_eq!(wait_for("the portal backend", || read("color-scheme")), "(<uint32 1>,)", "dark unless asked otherwise");
+    assert!(read("accent-color").unwrap().starts_with("(<(0.20"), "{:?}", read("accent-color"));
+    assert_eq!(read("nothing"), None);
+    let mut monitor = std::process::Command::new("gdbus")
+        .args(["monitor", "--session", "--dest", "org.freedesktop.impl.portal.desktop.subline"])
+        .env("DBUS_SESSION_BUS_ADDRESS", &bus.address)
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    compositor.configure("version = 1\n[appearance]\ndark = false\n");
+    let mut lines = std::io::BufRead::lines(std::io::BufReader::new(monitor.stdout.take().unwrap()));
+    let heard = lines.find(|l| l.as_ref().is_ok_and(|l| l.contains("SettingChanged"))).unwrap().unwrap();
+    assert!(heard.contains("'color-scheme', <uint32 2>"), "{heard}");
+    let _ = monitor.kill();
+    assert_eq!(read("color-scheme").as_deref(), Some("(<uint32 2>,)"));
+}
+
 /// With nothing on empty cells, home comes only when called, and goes when called again.
 #[test]
 fn nothing_shows_until_home_is_called() {
