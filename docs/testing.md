@@ -118,6 +118,7 @@ dbus-run-session -- sh -c 'subline --headless=1904x3040@2 --touch-rotation=0 --n
 기기에만 있는 경로를 하드웨어 없이 지나게 하는 IPC다([셸 인터페이스](design/ipc.md)).
 
 - `sensor <normal|left-up|bottom-up|right-up>`: monitor-sensor가 한 말처럼 가속도계 값을 넣는다. 회전 잠금이 아니면 내장 패널이 돈다. DRM에서는 회전 애니메이션(캡처와 셰이더), 출력 회전, 터치 회전이 실제로 돈다.
+- `light <lux>`: iio-sensor-proxy의 `LightLevel`처럼 조도를 넣는다. `display.auto_brightness`가 켜져 있으면 밝기가 따라간다. 상태의 `auto_brightness`(조도, 목표, 사람의 조정)와 `brightness`로 확인한다. 상태의 `color`는 야간 조명이 켜졌는지, 지금 행렬과 목표(1000분의 1), 반전, 바뀌는 중인지, 디스플레이마다 어디서 하는지(`ctm`·`lut`·`shader`·`none`)를 보인다.
 - `touchpad {gesture, time_us}`: libinput의 터치패드 제스처 하나(`swipe-begin {fingers}`, `swipe-update {dx, dy}`, `swipe-end {cancelled}`, `pinch-*`, `hold-*`). `time_us`로 손가락의 빠르기를 정한다.
 - `switch {switch: lid|tablet-mode, on}`: libinput 스위치처럼 덮개를 닫거나(on) 열고, 태블릿 모드를 켜고 끈다. 덮개는 다음 루프에 디스플레이를 다시 정한다(`outputs`로 확인).
 - `screen-power on|off`: 전원 키의 `off`와 같은 화면 끄기(`lock.after_off` 뒤 잠근다)와 켜기. 전원 키(`device-key 116`)는 `power.key`대로 한다(기본: 끄고 잠근다).
@@ -161,7 +162,8 @@ tools/drm-check.sh setup            # 카드와 규칙만 (손으로 띄워 볼 
 | 시험 | 하는 것 | 확인 |
 | --- | --- | --- |
 | card and seat | 띄우기 | Virtual-1이 내장·주 디스플레이로 1024x768@60, KMS에서 켜짐. 다른 누구도 카드를 열지 않았고 subline은 다른 카드와 seat0의 입력 노드를 열지 않았다 |
-| vblank | 패널과 모니터에 창 하나씩, 그다음 `es2gears_wayland` 하나씩 | 새것 없는 창도 2초에 90~130번 프레임 콜백, GL 창이 있으면 출력마다 2초에 110번 넘게 flip하고 간격이 8.4 ms 아래이거나 33.4 ms 넘는 일이 거의 없다 |
+| vblank | 패널과 모니터에 창 하나씩, 그다음 `es2gears_wayland` 하나씩 | 새것 없는 창도 2초에 90~130번 프레임 콜백, GL 창이 있으면 출력마다 2초에 110번 넘게 flip하고 간격이 8.4 ms 아래이거나 33.4 ms 넘는 일이 거의 없다. 간격은 vblank 이벤트가 가진 커널의 시각 사이다(2026-10-15 전에는 이벤트를 처리한 때라, 한 디스플레이를 그리느라 늦게 처리한 이벤트 다음 것이 8.4 ms 아래로 보여 두 번에 한 번 실패했다) |
+| gamma | 창 하나, 야간 조명 3000 K, 흑백, wlr-gamma-control 클라이언트 둘 | vkms는 CTM 없이 GAMMA_LUT(256)만 있다: 야간 조명이 CRTC의 GAMMA_LUT 블롭(카드에서 읽는다)에 이득으로 들어가고(`path` = `lut`), 흑백이면 셰이더로 가고 LUT가 비며, 둘째 클라이언트는 `failed`, 클라이언트의 램프가 LUT가 되고 야간 조명을 켜면 곱해지며, 놓으면 빈다. 속성 커밋에 걸린 시간을 적는다 |
 | hotplug | Virtual-2 꽂기, 거기 창, 빼기, 다시 꽂기, Virtual-3 | 모니터가 패널 오른쪽, 빼면 그 격자가 패널로 와서 기다리고 KMS에서 꺼짐, 다시 꽂으면 돌려받음, 셋이면 CRTC 셋 |
 | mirror | Virtual-2를 Virtual-1의 거울로, 다시 따로, Virtual-1 끄기 | 거울은 자리가 없고 KMS에서 켜져 있으며 그림이 같다(평균 차 4 아래), 모니터만 남으면 셸을 그린다 |
 | modes | Virtual-2를 1920x1080, Virtual-1을 800x600, 빼고 꽂기, 컴포지터 다시 띄우기 | KMS의 모드, 스크린샷 크기, `displays.toml`로 다시 꽂아도 새 세션에서도 같은 모드 |

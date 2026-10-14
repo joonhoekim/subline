@@ -34,6 +34,7 @@ subline이 내놓는 Wayland 전역과, 데스크톱 도구가 그것으로 무�
 | `zwp_keyboard_shortcuts_inhibit_manager_v1` | 원격 데스크톱, 가상 머신 창(virt-manager, GNOME Boxes), 게임 | 청하면 늘 들어준다 \[잠정\]. 그 표면이 키보드를 갖고 리본이 보이는 동안 셸 단축키(바인딩, 창 바꾸기)가 그 앱에 간다. 시스템 키(VT 바꾸기, Ctrl+Alt+Backspace, 기기의 버튼과 기능 키)는 막지 못한다([단축키](keys.md)). 2026-10-14 |
 | `ext_foreign_toplevel_list_v1` | 작업 표시줄, 창 캡처의 창 고르기 | 모든 창(대화상자 포함)의 제목과 app id |
 | `zwlr_foreign_toplevel_manager_v1` (v3) | DankMaterialShell, Waybar | 활성은 키보드 포커스를 가진 창 하나다. 활성화는 그 창의 격자를 보이고 포커스한다(대화상자면 부모). 닫기는 창에 닫기를 청한다. 전체 화면 켜기·끄기는 앱의 요청과 같은 길이고 상태(`fullscreen`)도 알린다([전체 화면](fullscreen.md), 2026-10-13). 최소화·최대화 요청은 타일링 셸에서 받지 않고 버린다 \[잠정\] |
+| `zwlr_gamma_control_manager_v1` | wlsunset, gammastep, redshift | 감마 LUT가 있는 디스플레이만 받는다(이 기기의 패널, headless, winit은 곧바로 `failed`). 디스플레이마다 한 클라이언트. 램프는 LUT가 되고, 야간 조명이 LUT로 하는 디스플레이에서는 그 이득과 곱한다([화면 색](color.md)). 2026-10-15 \[잠정\] |
 | `zwlr_screencopy_manager_v1` (v3) | grim, wf-recorder, xdg-desktop-portal-wlr, 셸의 배경 흐림 | 디스플레이 전체나 그 일부(논리 좌표 영역). 손상과 함께(`copy_with_damage`) 청하면 그 클라이언트가 마지막으로 받은 뒤 바뀐 것이 있을 때 보내고 바뀐 곳을 알린다 |
 | `zwp_input_method_manager_v2` | fcitx5 (ibus는 Wayland 프론트엔드가 v2를 말할 때) | 좌석마다 하나. 나중에 붙는 것과 `keyboard.input_method = "builtin"`일 때 붙는 것은 `unavailable`을 받는다. 포커스된 앱의 text-input이 enable이면 활성, 키보드 잡기는 셸 단축키 다음의 키를 받는다(키맵·반복·modifier를 보낸다). 팝업은 커서 사각형 밑에 놓고 창 바로 앞에 그린다([OSK](osk.md)의 외부 입력기) |
 | `zwp_virtual_keyboard_manager_v1` | fcitx5(조합하지 않는 키 돌려주기), wtype | 키는 단축키와 입력기를 지나지 않고 포커스된 앱에 바로 간다. 좌석의 키맵으로 읽는다: 자기 키맵을 올리는 클라이언트(wtype)의 글자는 틀릴 수 있다 |
@@ -46,7 +47,7 @@ subline이 내놓는 Wayland 전역과, 데스크톱 도구가 그것으로 무�
 
 **잠금**: 잠금 클라이언트가 세션을 잠그면 디스플레이마다 그 디스플레이의 잠금 표면만(아직 없으면 검정) 커서와 함께 보이고, 손가락·포인터·키는 모두 잠금 표면에 간다. 잠글 때 누르고 있던 손가락과 포인터는 취소된다: 셸 제스처와 셸 표면의 끌기는 취소로 끝나고, 앱은 터치 취소를 듣고 포인터를 놓친다. 화면 캡처는 화면에 보이는 대로 잠금을 담고, 창 하나의 캡처(ext-image-copy-capture의 창 소스)는 잠긴 동안 빈(거의 검은) 프레임을 받는다. 단축키와 셸 제스처는 듣지 않고, IPC의 셸 동작(`action`, `workspace`, `grid`, `send-to-grid`)은 거절한다. 전원 키, 유휴 화면 꺼짐, VT 바꾸기는 그대로다. Ctrl+Alt+Backspace(세션 끝내기)는 살아 있는 클라이언트가 잠근 동안 듣지 않고(지나가던 사람이 세션을 끝내 일을 잃게 하지 않는다) 잠금 표면에 가며, 잠근 클라이언트가 죽어 화면이 검게 남았을 때만 세션을 끝낸다 \[잠정\]. 클라이언트는 모든 디스플레이(미러 포함)가 잠긴 프레임을 화면에 한 번 보인 뒤 `locked`를 듣는다. 실패했거나 보내지 못한 프레임(다른 VT가 화면을 가진 동안)은 세지 않고, 화면이 꺼져 있거나 꺼지면 바로 듣는다. 잠그는 동안 돌던 회전 애니메이션은 잠금 전의 그림을 들고 있으므로 버린다. 잠근 클라이언트가 풀지 않고 죽으면 화면은 잠긴 채 검게 남고(프로토콜대로), 다른 잠금 클라이언트가 잠금을 이어받을 수 있다. 살아 있는 클라이언트가 잠근 동안의 다른 잠금 요청은 거절한다(`finished`). 잠금은 그리터와 같은 [모달](../architecture.md) 자리다. subline 자체의 잠금 화면은 \[미결\]이다([열린 질문](open-questions.md)).
 
-**샌드박스**: 샌드박스(Flatpak)는 앱마다 제 소켓을 열어 security-context에 맡긴다. 그 소켓으로 들어온 클라이언트는 제한된 클라이언트이고, 특권 전역을 레지스트리에서 보지 못한다: 화면 캡처(wlr-screencopy, ext-image-copy-capture와 두 소스), 창 목록과 관리(ext-foreign-toplevel-list, wlr-foreign-toplevel-management), 클립보드 관리(ext·wlr data-control), 디스플레이 설정(wlr-output-management), 입력 넣기(input-method-v2, virtual-keyboard), 다른 셸의 표면(layer-shell, session-lock), security-context 자신. 나머지(창, 입력란, 클립보드 붙여넣기, 동영상 쪽 전역)는 보통 앱과 같다. 고른 목록은 niri와 같다 \[잠정\]. 유휴 알림(ext-idle-notify)은 막지 않는다 \[잠정\]: 샌드박스 앱이 사용자가 자리에 있는지 알 수 있지만, 채팅 앱(Flatpak으로 깐 Electron·Chromium 앱)이 "자리 비움" 표시에 쓰고 niri도 막지 않는다. 막으면 그 앱들은 유휴를 모른다. 샌드박스 밖의 클라이언트(포털, 셸)는 그대로 모두 본다.
+**샌드박스**: 샌드박스(Flatpak)는 앱마다 제 소켓을 열어 security-context에 맡긴다. 그 소켓으로 들어온 클라이언트는 제한된 클라이언트이고, 특권 전역을 레지스트리에서 보지 못한다: 화면 캡처(wlr-screencopy, ext-image-copy-capture와 두 소스), 감마(wlr-gamma-control), 창 목록과 관리(ext-foreign-toplevel-list, wlr-foreign-toplevel-management), 클립보드 관리(ext·wlr data-control), 디스플레이 설정(wlr-output-management), 입력 넣기(input-method-v2, virtual-keyboard), 다른 셸의 표면(layer-shell, session-lock), security-context 자신. 나머지(창, 입력란, 클립보드 붙여넣기, 동영상 쪽 전역)는 보통 앱과 같다. 고른 목록은 niri와 같다 \[잠정\]. 유휴 알림(ext-idle-notify)은 막지 않는다 \[잠정\]: 샌드박스 앱이 사용자가 자리에 있는지 알 수 있지만, 채팅 앱(Flatpak으로 깐 Electron·Chromium 앱)이 "자리 비움" 표시에 쓰고 niri도 막지 않는다. 막으면 그 앱들은 유휴를 모른다. 샌드박스 밖의 클라이언트(포털, 셸)는 그대로 모두 본다.
 
 **셸 구성**: 다른 셸(DankMaterialShell)과 함께 쓸 때 subline의 셸 조각을 따로 끈다. 모두 기본 켜짐이고 설정 앱 화면 페이지의 "셸 구성"에 있다.
 
@@ -65,4 +66,4 @@ subline이 내놓는 Wayland 전역과, 데스크톱 도구가 그것으로 무�
 ## 없는 것
 
 - xdg-system-bell, xdg-toplevel-icon, keyboard-shortcuts-inhibit, tablet: 받을 곳이 아직 없다.
-- dmabuf 캡처, wlr-gamma-control, ext-workspace.
+- dmabuf 캡처, ext-workspace.

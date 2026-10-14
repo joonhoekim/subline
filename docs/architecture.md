@@ -25,8 +25,9 @@ graph LR
   motion["subline-motion<br/>Motion·Slide·Scroller·Reveal·Camera"]
   desktop["subline-desktop<br/>.desktop·XDG 디렉터리·PATH·터미널<br/>그림 읽기·시계 글·theme·xkb 배열 목록"]
   calendar["subline-calendar<br/>vdir·iCalendar 읽기·반복 펼치기<br/>달의 6주"]
-  power["subline-power<br/>화면·잠금·잠의 상태 기계 Policy<br/>사건 → 다음 상태와 효과"]
-  compositor --> config & ipc & gesture & osk & hangul & sysinfo & i18n & layoutc & geom & motion & desktop & calendar & power
+  power["subline-power<br/>화면·잠금·잠의 상태 기계 Policy<br/>사건 → 다음 상태와 효과<br/>light: 자동 밝기의 곡선과 사람의 조정"]
+  color["subline-color<br/>색온도 → 이득·행렬 곱·CTM S31.32·LUT<br/>야간 조명의 시간·바뀌는 동안 Fade"]
+  compositor --> config & ipc & gesture & osk & hangul & sysinfo & i18n & layoutc & geom & motion & desktop & calendar & power & color
   settings --> config & ipc & sysinfo & i18n & desktop
   config --> i18n & geom
   layoutc --> grid & geom
@@ -36,7 +37,7 @@ graph LR
   check --> ipc & gesture
 ```
 
-Smithay에 기대지 않는 크레이트(config, ipc, gesture, osk-layout, hangul, sysinfo, i18n, layout, geom, grid, motion, desktop, calendar, power)는 백엔드 없이 시험한다. sysinfo는 읽을 뿌리(기본 "/")를 받아 시험에서는 가짜 파일 나무를 읽는다. 백엔드에 기대지 않는 로직은 크레이트로 뺀다: 설정 앱과 나누는 것, 그리고 Smithay가 없는 곳(macOS 같은 다른 플랫폼)에서도 다시 쓸 모델이다. 배치 모델(`subline-layout`, 세션이 저장하는 그 형식도: `session`의 `Saved*`와 복원·저장 규칙 `Session<W>`, 격자에서 읽는 것은 트레이트 `session::Grids`), 기하(`subline-geom`: `Point`·`Size`·`Rect`, 수 타입을 인자로 받고 기본은 `i32`, `Insets`, `Rotation`), 격자의 위상(`subline-grid`: 칸 번호와 `Grid`의 `cell_of`·`beside`·`towards`, 격자 모양이 바뀔 때 칸을 옮기는 `centred`·`cell_from`, 타일 사각형 위의 `neighbor`·`entered`, `Dir`. 수 타입은 `i32`나 `f64`라 macOS의 `CGRect`로도 부른다. `Layout`과 세션 복원이 이것을 부른다), 움직임(`subline-motion`: `Motion`·`Slide`·`Scroller`·`Reveal`·`banded`·`Camera`, 설정에 기대지 않아 `Camera::new(줌)`), 데스크톱의 바깥 것(`subline-desktop`: `.desktop` 읽기와 XDG 디렉터리, `on_path`, 터미널 고르기, 그림 읽기, 시계와 날짜의 글, `theme`), 달력(`subline-calendar`: vdir의 달력과 그 일정을 기기의 시각으로 펼친 `Occurrence`, 달의 6주 `grid_start`. 시간대는 인자라 시험이 기계의 것에 기대지 않는다), 전원 정책(`subline-power`: `Policy`가 지금 상태와 시각과 사건(`Event`)을 받아 다음 상태와 효과(`Effect`) 목록을 돌려준다. 시계를 읽지 않아 시험이 시각을 넣는다)이 나갔다. 셸 화면의 모델(손가락, 알림, 패널, control center, 격자)은 컴포지터에 남는다: macOS 쪽(rift-grid)은 제 것을 갖는다. 컴포지터는 `main.rs`의 한 묶음에서 옛 모듈 이름으로 부른다(`use subline_desktop::{self as desktop, picture, terminal, theme, time}`, `use subline_layout::{self as layout, bsp}`, `use subline_motion as motion`). 컴포지터는 경계에서 `geom.rs`의 `to_smithay()`·`to_geom()`으로 Smithay의 타입과 바꾸고(둘 다 남의 타입이라 `From`을 둘 수 없다), 여백을 뺀 Smithay 사각형은 `geom::inside`가 만든다. `Rotation`의 Smithay 변환은 `transform.rs`의 `rotation_transform`으로, 설정 `Transform`의 표 하나를 지난다. 컴포지터 전체를 새 타입으로 바꾸지는 않는다. voice는 태블릿 전용이고 패키지(`-p subline -p subline-settings`)에 들지 않는다. check는 살아 있는 세션을 밖에서 몰고 확인하는 도구이고 역시 패키지에 들지 않는다([시험과 검증](testing.md)).
+Smithay에 기대지 않는 크레이트(config, ipc, gesture, osk-layout, hangul, sysinfo, i18n, layout, geom, grid, motion, desktop, calendar, power, color)는 백엔드 없이 시험한다. sysinfo는 읽을 뿌리(기본 "/")를 받아 시험에서는 가짜 파일 나무를 읽는다. 백엔드에 기대지 않는 로직은 크레이트로 뺀다: 설정 앱과 나누는 것, 그리고 Smithay가 없는 곳(macOS 같은 다른 플랫폼)에서도 다시 쓸 모델이다. 배치 모델(`subline-layout`, 세션이 저장하는 그 형식도: `session`의 `Saved*`와 복원·저장 규칙 `Session<W>`, 격자에서 읽는 것은 트레이트 `session::Grids`), 기하(`subline-geom`: `Point`·`Size`·`Rect`, 수 타입을 인자로 받고 기본은 `i32`, `Insets`, `Rotation`), 격자의 위상(`subline-grid`: 칸 번호와 `Grid`의 `cell_of`·`beside`·`towards`, 격자 모양이 바뀔 때 칸을 옮기는 `centred`·`cell_from`, 타일 사각형 위의 `neighbor`·`entered`, `Dir`. 수 타입은 `i32`나 `f64`라 macOS의 `CGRect`로도 부른다. `Layout`과 세션 복원이 이것을 부른다), 움직임(`subline-motion`: `Motion`·`Slide`·`Scroller`·`Reveal`·`banded`·`Camera`, 설정에 기대지 않아 `Camera::new(줌)`), 데스크톱의 바깥 것(`subline-desktop`: `.desktop` 읽기와 XDG 디렉터리, `on_path`, 터미널 고르기, 그림 읽기, 시계와 날짜의 글, `theme`), 달력(`subline-calendar`: vdir의 달력과 그 일정을 기기의 시각으로 펼친 `Occurrence`, 달의 6주 `grid_start`. 시간대는 인자라 시험이 기계의 것에 기대지 않는다), 전원 정책(`subline-power`: `Policy`가 지금 상태와 시각과 사건(`Event`)을 받아 다음 상태와 효과(`Effect`) 목록을 돌려준다. 시계를 읽지 않아 시험이 시각을 넣는다. 자동 밝기의 곡선과 사람의 조정 `light::Auto`도 여기다), 화면의 색(`subline-color`: 색온도의 이득, `Matrix`, 반전까지 하나로 `Look`, 야간 조명의 `Schedule`과 `Clock`, 바뀌는 동안의 `Fade`, 커널이 받는 CTM과 LUT)이 나갔다. 셸 화면의 모델(손가락, 알림, 패널, control center, 격자)은 컴포지터에 남는다: macOS 쪽(rift-grid)은 제 것을 갖는다. 컴포지터는 `main.rs`의 한 묶음에서 옛 모듈 이름으로 부른다(`use subline_desktop::{self as desktop, picture, terminal, theme, time}`, `use subline_layout::{self as layout, bsp}`, `use subline_motion as motion`). 컴포지터는 경계에서 `geom.rs`의 `to_smithay()`·`to_geom()`으로 Smithay의 타입과 바꾸고(둘 다 남의 타입이라 `From`을 둘 수 없다), 여백을 뺀 Smithay 사각형은 `geom::inside`가 만든다. `Rotation`의 Smithay 변환은 `transform.rs`의 `rotation_transform`으로, 설정 `Transform`의 표 하나를 지난다. 컴포지터 전체를 새 타입으로 바꾸지는 않는다. voice는 태블릿 전용이고 패키지(`-p subline -p subline-settings`)에 들지 않는다. check는 살아 있는 세션을 밖에서 몰고 확인하는 도구이고 역시 패키지에 들지 않는다([시험과 검증](testing.md)).
 
 **글과 언어** \[잠정\]: 사람에게 보이는 글은 크레이트마다 `i18n/en.ftl`·`i18n/ko.ftl`(Fluent)에 두고 코드에서는 `tr!("키")`, `tr!("키", n = 3)`로 부른다. 크레이트의 `i18n.rs`는 `subline_i18n::catalog!()` 한 줄이고, 두 파일을 바이너리에 넣으며 시험 하나를 만든다: 두 언어의 키가 같은지, `tr!`이 부르는 키가 다 있는지, 아무도 안 부르는 키가 없는지. 그래서 키는 늘 글자 그대로 쓰고(`format!`으로 만들지 않는다) 고를 것이 있으면 `match`로 쓴다. 언어는 기본으로 시스템 로케일을 따른다: gettext처럼 `LANGUAGE`(목록의 첫 지원 언어) → `LC_ALL` → `LC_MESSAGES` → `LANG`에서 고르고, 없는 언어나 `C`면 영어다. 설정 `appearance.language`(auto·en·ko)가 auto가 아니면 그 언어가 앞선다(`subline_i18n::choose`). 컴포지터는 설정을 읽을 때마다 고르고, 언어가 바뀌면 홈의 앱 목록(`.desktop`의 `Name[..]`도 그 언어로)과 프레임마다의 레이아웃을 버려 다음 프레임부터 새 언어로 그린다. 설정 앱은 창을 그 언어로 다시 만든다. 한국어에 없는 키는 영어로 보인다. 글을 보는 단위 시험은 `with_lang`으로 언어를 정하고, headless 시험(`tests/common`)은 `LANGUAGE=ko`로 띄운다. 설정 파일의 키와 값, 로그, IPC는 번역하지 않는다.
 
@@ -59,7 +60,7 @@ graph TB
     udev["udev/<br/>mod: 자리(카드·시트)·세션·libinput·이벤트<br/>connectors: 훑기·핫플러그·EDID<br/>render: 출력마다 그리기·pageflip"]
     winit["winit.rs<br/>다른 데스크톱 안의 창"]
     headless["headless.rs<br/>pixman 또는 --gpu: 렌더 노드의 GLES<br/>흉내 vblank"]
-    device["rotation.rs 자동 회전<br/>power.rs 전원 정책의 사건 모으기·효과 하기<br/>haptics.rs·sound.rs"]
+    device["rotation.rs 자동 회전<br/>power.rs 전원 정책의 사건 모으기·효과 하기<br/>brightness.rs 자동 밝기<br/>haptics.rs·sound.rs"]
   end
   subgraph inp["입력"]
     input["input/<br/>mod: 장치 종류마다 나눠 보내기<br/>keyboard 키 경로·keymap·pointer·touch 정규화<br/>devices 장치와 종류마다 설정·device_keys 시스템 키<br/>touchpad 제스처·switch 덮개·태블릿 모드<br/>tablet: 아직 버림"]
@@ -97,7 +98,8 @@ graph TB
     render["render.rs<br/>장면 조립·창"]
     frame["frame.rs<br/>출력마다 다시 그리기·단계·콜백·presentation"]
     paint["text.rs·icons.rs·bake.rs·draw.rs"]
-    stages["gpu.rs GPU 프레임 만들기: 셸·회전·셰이더<br/>turn.rs 회전 캡처<br/>shader.rs 화면 셰이더<br/>capture.rs 클라이언트 캡처<br/>screenshot.rs"]
+    stages["gpu.rs GPU 프레임 만들기: 셸·회전·셰이더<br/>turn.rs 회전 캡처<br/>shader.rs 화면 셰이더와 색 단계<br/>capture.rs 클라이언트 캡처<br/>screenshot.rs"]
+    color["color/<br/>mod: 모양 Look·바뀌는 동안·디스플레이마다 길 Path<br/>drm: CRTC의 CTM·GAMMA_LUT"]
     perf["perf.rs<br/>프레임 계측"]
   end
   subgraph common["공통"]
@@ -109,8 +111,8 @@ graph TB
   end
   subgraph outside["바깥"]
     ipcrs["ipc.rs<br/>소켓·요청·이벤트"]
-    providers["providers/<br/>mod·control·sampler·trends·media·calendar·logind"]
-    misc["accent.rs·session_env.rs·xwayland.rs<br/>subline-desktop: .desktop·picture·terminal"]
+    providers["providers/<br/>mod·control·sampler·trends·media·calendar·logind·light"]
+    misc["accent.rs·access.rs·session_env.rs·xwayland.rs<br/>subline-desktop: .desktop·picture·terminal"]
     portal["portal/<br/>mod: 연결·serve·wallpaper·settings"]
   end
   main --> backend
@@ -131,6 +133,8 @@ graph TB
   udev & headless & winit --> outputs
   frame --> backend
   frame --> stages
+  udev --> color
+  stages --> color
   udev & headless & winit --> render --> surfaces
   surfaces --> screens1 & panel & screens2 & modal & layers
   panel --> notify & cc
@@ -145,7 +149,7 @@ graph TB
   device --> input
 ```
 
-`protocols/`의 파일: `compositor`, `xdg_shell`, `seat`(끌어 놓기의 Smithay 쪽, 나머지는 `dnd.rs`), `primary_selection`, `shortcuts_inhibit`, `dmabuf`, `activation`, `fractional_scale`, `idle_inhibit`, `idle_notify`, `text_input`, `input_method`, `virtual_keyboard`, `xdg_decoration`, `xdg_foreign`, `cursor_shape`, `data_control`, `foreign_toplevel`, `screencopy`, `image_copy_capture`, `layer_shell`, `session_lock`, `security_context`, `output_management`. 전역 목록과 메모는 [프로토콜](design/protocols.md)에 있다.
+`protocols/`의 파일: `compositor`, `xdg_shell`, `seat`(끌어 놓기의 Smithay 쪽, 나머지는 `dnd.rs`), `primary_selection`, `shortcuts_inhibit`, `dmabuf`, `activation`, `fractional_scale`, `idle_inhibit`, `idle_notify`, `text_input`, `input_method`, `virtual_keyboard`, `xdg_decoration`, `xdg_foreign`, `cursor_shape`, `data_control`, `foreign_toplevel`, `screencopy`, `gamma_control`, `image_copy_capture`, `layer_shell`, `session_lock`, `security_context`, `output_management`. 전역 목록과 메모는 [프로토콜](design/protocols.md)에 있다.
 
 ## 상태 모델
 
@@ -168,6 +172,7 @@ classDiagram
     window_focus, layer_focus : 키보드 주인의 재료
     dialogs, fullscreen : 대화상자, 전체 화면 창
     settings, session, outputs, frames, captures, shader
+    color, brightness, access : 화면 색, 자동 밝기, 글자·커서·움직임
   }
   class Displays {
     list : Vec~Display~
@@ -222,6 +227,8 @@ classDiagram
 - **layer 표면**: 디스플레이마다의 저장은 Smithay의 `layer_map_for_output`(출력의 user data)이고 subline은 따로 들고 있지 않다. 공간에서의 자리는 그 디스플레이 보기의 구석 + 지도의 자리이고, 스트립이 보이는 동안 위 변에 매달린 표면은 스트립 높이만큼 내린다(`layers_on`). `insets()`는 스트립 높이에 지도의 남은 영역(`non_exclusive_zone`)을 네 변으로 더한다(`layer_insets`). `relayout`이 처음에 모든 디스플레이의 지도를 다시 놓고, 커밋은 그 디스플레이의 지도만 다시 놓고 남은 영역이 바뀌면 `relayout`을 부른다. 히트 테스트는 `surface_under` 하나다: 잠긴 동안은 잠금 표면만, 아니면 overlay·top → 창(팝업 먼저) → bottom·background. 전체 화면 창 위에서는 top이 빠진다(`layers_over`). 포인터는 `pointer_under`가 그 위에 보기를 얹는다(리본이면 `surface_under`, 홈·오버뷰는 overlay·top만, 그리터 위는 없음).
 - **모달**: 그리터와 잠금은 한 모달 상태다(`Subline::modal() -> Option<ModalKind>`, 잠금이 먼저). 입력·홈·제스처·표면 표가 모두 이것을 본다. 상태는 각자 갖는다: 그리터는 `Subline.greeter`(greetd와는 `greetd.rs`), 잠금은 `Subline.lock`(`lock::Lock`: 잠갔는지, 자리를 채운 것 `Holder`(자체·클라이언트·기다림·대신 섬·깨짐), 보이기를 기다리는지와 이미 그린 디스플레이, 클라이언트의 것 `lock::Client`(잠근 클라이언트, 확인을 기다리는 `SessionLocker`, 디스플레이마다 잠금 표면), 자체 잠금의 풀기 `lock::Unlock`(단계, 지우는 비밀번호 버퍼 `Secret`, 칸의 당김, 틀린 횟수), 검사기 `Authenticator`). 잠금은 모든 디스플레이가 잠긴 프레임을 보인 뒤(`frame_shown` → `lock_shown` → `lock_confirm`) "잠김"이고, 그때 클라이언트가 `locked`를, 정책이 `LockShown`을 듣는다. 잠근 클라이언트가 죽으면 자체 잠금이 대신 서고, 자체 잠금이 패닉하면 검게 잠긴 채다. 잠긴 동안 IPC의 셸 동작은 거절한다(`lock`·`suspend` 동작만 받는다).
 - **전원**: `Subline.power`(`power::Power`)가 정책 `subline_power::Policy`와 그 knob, 다음 유휴 단계의 타이머 하나, 시험이 앞당긴 시각, 막는 표면, logind 스레드로 가는 명령 줄을 갖는다. 입력(`power_input`), 전원 키, 덮개(`switches_displays` 뒤), logind 신호, 동작, 잠금의 보이기·풀림이 `power_event`로 정책에 들어가고 효과는 `power_do` 한 곳에서 한다(밝기, `set_display`, `lock_start`, logind 명령). logind 스레드는 덮개의 막기를 늘, 전원 키의 막기를 `power.key_logind`대로(`KeyLogind::takes`에 logind의 `HandlePowerKey`를 넣어) 쥐고, 듣는 세션의 id를 알린다(상태의 `power.session`, 기기 검사가 그것으로 `loginctl unlock-session`을 한다).
+- **화면 색**: `Subline.color`(`color::Color`)가 knob(`subline_color::Knobs`), 지금 모양에서 목표 모양으로 가는 `Fade`, 디스플레이마다 백엔드가 찾은 것(`Hardware`: CTM이 있는지, LUT의 크기)과 클라이언트의 감마 램프를 갖는다. 설정이 바뀔 때와 30초마다 `color_aim`이 기기의 시계로 목표를 다시 정한다. 디스플레이가 무엇으로 보일지(`Path`: CTM, LUT, 셰이더, 없음)는 `Hardware::path` 하나가 정하고, udev의 그리기(`udev/render.rs`)가 프레임마다 `color::drm::Crtc::apply`로 CRTC 속성을 맞추며(바뀐 것만, 바뀌는 동안 50 ms 간격), 셰이더 쪽은 `shader_pass`가 색 단계(`shader::Tint`)를 붙인다. 바뀌는 동안은 `is_animating`이 참이라 프레임이 이어진다. wlr-gamma-control의 제어는 `protocols.gamma_control`(디스플레이마다 하나)이 들고 램프는 `Color`에 둔다.
+- **자동 밝기·보기 쉽게**: `Subline.brightness`(`brightness::AutoBrightness`)가 `subline_power::light::Auto`와 제공 층의 조도 스레드(`providers/light.rs`, 켜져 있고 화면이 켜진 동안 `ClaimLight`)를 갖고, 빛이 오면 0.1초마다 한 걸음씩 `providers.set_brightness`로 간다. 전원 정책이 어둡게 하거나 끈 동안(`Power::screen_on`이 거짓)은 서 있다. `Subline.access`(`access::Access`)는 글자 크기(`Paint::set_text_scale`, 바뀌면 글 캐시를 비우고 화상 키보드를 다시 굽는다), 커서 크기, 움직임 줄이기(`subline_motion::set_pace`: 모든 스프링의 각진동수에 곱한다)를 셸에 적용하고 gsettings로 앱에 알린다(`accent.rs`의 `gsettings_set`).
 - **끌어 놓기**: 앱이 시작한 끌기는 Smithay의 `DnDGrab`이 포인터나 손가락을 잡고 하고, subline이 더하는 것은 `Subline.dnd`(`dnd::Drag`: 무엇을 따르는지 `By`, 손가락의 점, 아이콘과 그 어긋남, 소스가 살아 있는지, 마지막으로 놓을 곳, `dnd.edge_dwell`일 때의 가장자리 머물기 `Dwell`) 하나에 있다. 놓을 곳은 `dnd_under`가 고른다(overlay 층 → 셸이 덮으면 없음(`shell_covers`: 스트립, 열린 패널, 화상 키보드, 배너, `dock_covers`) → `pointer_under`). 포인터와 손가락의 움직임은 `dnd_moved`를 지나고, 창이 움직이면 `frame_begin`의 `dnd_follow`가 멈춘 끌기에 새 표면을 알린다. 끝은 Smithay의 `DndGrabHandler`(`dropped`·`cancelled`)가 알리는데 이것은 포인터·터치의 잠금 안에서 불리므로 `dnd_ended`는 상태만 지우고 포인터 다시 계산은 idle로 미룬다. 취소는 `dnd_cancel` 하나다(Esc, `dnd_check`가 본 소스의 사라짐, 잠금, 화면 끄기, 세션 멈춤, 디스플레이 빠짐). 가장자리 머물기의 순수한 부분(`Side::of`, `Dwell`)은 단위 시험이 있다.
 - **키보드 포커스**: 누가 키보드를 갖는지는 `keyboard_focus.rs`의 `keyboard_owner()` 하나가 정한다(`KeyboardOwner`: 잠금 > 배타 layer > 셸 입력칸 > 눌러 고른 요청형 layer > 창). `relayout`은 포커스된 창을 `Subline.window_focus`에 적기만 하고, wl_keyboard 포커스는 `keyboard_focus_update()`가 준다(layer 커밋·사라짐, 잠금·풀기, 누르기도 부른다). 포커스가 바뀌면 `pointer_refocus()`가 커서 자리의 히트 테스트로 포인터 포커스를 다시 보낸다(커서는 옮기지 않는다). 클릭도 버튼 전에 같은 것을 부른다.
 - **전체 화면**: 배치 모델은 모른다. `Subline.fullscreen`(창 목록)에 든 창은 `layout_here`가 보기가 리본일 때 제 칸(컬럼)의 보기 전체로 자리를 덮어쓰고 `fullscreen` 상태로 configure한다. `relayout`이 처음에 `fullscreen_settle`로 제 워크스페이스의 포커스가 아닌 창(과 격자를 떠난 창)을 목록에서 뺀다. 그리기는 표면 표의 `Fullscreen` 자리가 디스플레이가 리본에 쉬는 동안만 하고(`fullscreen_in_front`), 그동안 `Windows`는 그 창을 건너뛰며 스트립은 패널이 없으면 숨는다(`strip_covered`). 보기가 리본과 오버뷰·홈 사이로 바뀌면 `shell_changed`가 다음 루프에 `relayout`을 건다(`fullscreen_view_changed`, `Desk.fullscreen_laid`).
@@ -296,6 +303,7 @@ sequenceDiagram
 - 언제 그릴지는 `frame.rs`가 출력마다 정하고 백엔드(`Backend::render`)는 그리기만 한다. 출력마다 상태(`Redraw`)는 `Idle`, `Queued`, `WaitingForVblank`(그 사이 요청은 표시만), `WaitingForEstimatedVblank`(내보낼 것이 없던 프레임. 콜백은 주사 한 번 뒤 타이머로)다. 지금 출력을 아는 곳은 창의 커밋뿐이다(그 창이 놓인 디스플레이, `display_showing`). vblank가 오면 바뀐 것이 없어도 한 번 더 그려 본다.
 - 한 프레임은 `frame_begin`(시계 `self.frame`·`tick_motion`은 루프 한 바퀴에 한 번) → 단계(회전 캡처 `turn.rs`는 내장 패널, 스크린샷은 요청한 출력, 클라이언트의 화면 복사 `capture.rs`는 그 출력과 어느 창이든. 백엔드가 제 렌더러로 한다) → `Backend::render`(GLES로 그리는 udev와 headless `--gpu`는 `gpu.rs`의 `GpuStages::frame` 하나로 셸 요소에 회전 애니메이션과 화면 셰이더를 입힌다. winit은 셰이더만) → `frame_rendered`(디버그 로그와 `perf`, 글자 캐시의 프레임 끝, 프레임 콜백, presentation 피드백 모으기) 차례다.
 - 프레임 콜백은 그 디스플레이의 보기 자리에 놓인 창과 팝업, 그 디스플레이의 layer 표면과 잠금 표면에만 가고, 어느 디스플레이에도 없는 창은 995 ms마다다. presentation 피드백은 udev가 vblank의 커널 시각과 순번, headless는 주사 한 번 뒤 타이머, winit은 내보낸 바로 뒤의 시각이다. 세션이 다른 VT에 있거나 화면이 꺼진 동안(`Backend::live`)은 셸 시계도 서고 그리지 않는다.
+- udev의 `render`는 그리기 전에 그 디스플레이의 CRTC 색 속성을 맞춘다(`color::drm`, 막는 속성 커밋이라 바뀔 때만). 그다음 셸 요소, 회전, 화면 셰이더(사용자 셰이더 뒤에 색 단계, 또는 색 단계만) 차례다.
 - udev 백엔드의 자리(`udev::Place`)는 세션의 시트와 그 시트의 첫 GPU(렌더 노드가 있는 카드가 먼저라 vkms는 뽑히지 않는다)이고, `--drm-device`·`--seat`가 바꾼다. Smithay의 udev 감시는 시작한 뒤 생긴 카드를 시트로 거르지 않으므로 핫플러그는 제 카드의 것만 따른다. 진동 모터도 제 시트의 것만 연다.
 - 백엔드가 무엇인지와 할 수 있는 것은 시작할 때 한 번 `Subline.caps`(`BackendCaps`: `simulated`·`nested`·`drm`·`libinput`·`cursor`·`turn`·`shader`·`dmabuf`·`haptics`)에 둔다. 켜기·끄기·모드(`enable`·`disable`·`set_mode`)가 안 되는 백엔드는 같은 길에서 오류로 답한다. 출력 만들기는 `make_output(head, target)` 하나다.
 
@@ -444,6 +452,7 @@ graph TB
 | 패널이 보이는 것 | **page** (`PageId`, `PageInput`) | |
 | 알림 패널의 탭 | **tab** (`panel/tabs.rs`의 `Tab`·`TABS`, 디스플레이마다 고른 것은 `Panel.tab`) | 탭이 보이는 것은 page다 |
 | control center의 타일 | **Tile** (`control_center/tiles.rs`의 `Tile`·`TILES`, `TileRow`) | 옛 toggle(`TOGGLES`, `Hit::Toggle(i)`). 셸 화면의 타일(`tiles.rs`, bsp)과는 다른 것이다 |
+| 화면에 보이는 색 | **look** (`subline_color::Look`: 행렬과 반전), 그것이 가는 것은 **fade**(`Fade`), 디스플레이마다 어디서 하는지는 **path**(`color::Path`: ctm·lut·shader·none), 셰이더가 받는 것은 **tint**(`shader::Tint`) | 셸의 강조색은 accent, 포커스 선의 색은 border |
 | 창 하나가 제 디스플레이 전체를 덮음 | **fullscreen** (`Subline.fullscreen`, `fullscreen_in_front`, `strip_covered`) | 칸을 채우는 타일은 **maximize**(`maximize-tile`, `Workspace.maximized`) |
 
 ## 진행
@@ -464,6 +473,7 @@ graph TB
 | 입력 장치([다음 할 일](design/roadmap.md#다음-할-일) 1) | 했다(2026-10-14): 기능 키, 덮개·태블릿 모드, 마우스·터치패드 설정, xkb 배열, 터치패드 제스처와 pointer-gestures, Alt+Tab, primary selection, keyboard-shortcuts-inhibit | 화상 키보드가 QWERTY 아닌 배열의 글자를 그릴지 \[미결\] |
 | 전원 상태와 자체 잠금([다음 할 일](design/roadmap.md#다음-할-일) 3·4) | 했다(2026-10-14): `subline-power`, `power.rs`, `providers/logind.rs`, `lock/`(자리·클라이언트·자체 잠금·풀기·모델·모양 E·PAM) | 모양 A–D와 TOML 스타일, portal Inhibit |
 | 끌어 놓기([다음 할 일](design/roadmap.md#다음-할-일) 2) | 했다(2026-10-15): `dnd.rs`, 표면 표의 `DragIcon`, `tests/dnd.rs`와 시험 클라이언트 `common/dnd.rs` | 다른 칸으로 넘기는 방법(가장자리 머물기 `dnd.edge_dwell` 기본 꺼짐 \[잠정\], 오버뷰 길은 제안)과 다른 번호 격자 \[미결\], X11 앱과의 끌기, 셸 화면을 놓을 곳으로 |
+| 화면 색([다음 할 일](design/roadmap.md#다음-할-일) 5) | 했다(2026-10-15): `subline-color`, `color/`(CTM·LUT·셰이더 색 단계), `protocols/gamma_control.rs`, `brightness.rs`와 `providers/light.rs`, `access.rs`, `subline_motion::set_pace`, control center의 야간 조명 타일, `tests/color.rs`·`gpu.rs`·`drm.rs`의 시험 | CRTC 속성을 따로 막는 커밋으로 보낸다(아래 남은 것), 해 질 녘 일정 \[미결\] |
 | 바탕 고르기([다음 할 일](design/roadmap.md#다음-할-일) 0) | 했다(2026-10-14): control center 타일 표 `TILES`, 알림 패널 탭 표 `TABS`(`panel/tabs.rs`), `input/` 장치 종류마다, `portal/` 인터페이스마다 | 페이지의 나눠 보내기(`page_size`·`page_input`·`page_elements`)는 아직 `PageId`의 `match`다(그리기가 렌더러 제네릭이라 표에 함수로 두지 못한다) |
 
 ## 늘릴 때의 규칙 \[잠정\]
@@ -493,6 +503,7 @@ graph TB
 - **CPU·RAM**(2026-10-14 잼, [시험과 검증](testing.md#cpu와-ram)): 쉴 때는 0에 가깝고, 시스템 탭의 온도 읽기와 닫은 화면이 남긴 힙은 고쳤다. 남은 것, 기대 효과 순: (1) Mesa 26.1.6 freedreno가 GPU 제출마다 약 100바이트를 잃던 것(autotune 펜스가 a7xx 이후에 쓰이지 않음)은 y705의 프로젝트 Mesa(`mr/0039`)가 고쳤고, 포크는 펜스를 프레임에 하나로 줄였다([Smithay 포크](smithay-fork.md) `08d7bdc0`). 이 태블릿은 그 Mesa로 돈다([시험과 검증](testing.md#cpu와-ram)). Debian의 Mesa를 쓰는 기기에서는 누수가 제출 수만큼 남는다. (2) 시스템 탭이 열린 동안 샘플러가 초마다 9.7 ms를 쓴다: 온도 79개를 펌웨어로 읽는다. 온도는 몇 초에 한 번이면 된다. (3) 위의 빈 vblank 프레임. (4) 글자·그림(`Label`, `MemoryRenderBuffer`)과 아이콘이 GPU 텍스처 옆에 CPU 픽셀을 계속 갖는다: 올린 뒤 버리려면 Smithay가 필요하다. (5) 설정 앱의 GL 렌더러가 cairo보다 57 MB 더 쓴다(대신 GPU로 그린다). (6) GPU 메모리: 창 없이 74~88 MB(렌더버퍼, 배경, 미리 구운 키보드), shm 창마다 약 35 MB. 무엇이 얼마인지는 아직 나누어 보지 않았다.
 - **셸의 남은 중복과 모양**: 시계·날짜 머리(3곳). 리본 자체의 고무줄(`gesture.rs`, 이웃이 없을 때와 줌)과 칸 선의 던지기(1/6로 붙기)는 키트와 모양이 달라 그대로다. 셸의 강조 파랑은 아직 `appearance.accent`를 따르지 않는다(포커스 선만 따른다).
 - **끌어 놓기**: 셸 화면은 놓을 곳이 아니다(독의 앱 아이콘에 파일을 놓아 열기 같은 것은 없다). 놓을 곳을 찾을 때마다(움직임, 끌기 중의 프레임) 독과 배너의 배치를 문맥(`parts`)으로 다시 묻는다. 다른 칸으로 넘기기는 설정으로 켜는 가장자리 머물기 \[잠정\]뿐이고(오버뷰 길은 제안), 다른 번호 격자로는 못 간다. 손가락 끌기 중 다른 손가락은 Smithay의 잡기가 버려서 앱이 보지 못한다.
+- **화면 색**: CTM·GAMMA_LUT는 niri처럼 속성 하나만의 막는 커밋(`set_property`)으로 보낸다. 커밋이 끝날 때까지(약 한 주사, vkms에서 0.02–16 ms) 컴포지터 스레드가 기다리므로 바뀌는 동안은 50 ms 간격으로만 보낸다. 페이지 플립과 같은 원자 커밋에 넣으려면 Smithay의 `DrmSurface`가 CRTC 속성을 함께 실을 길(VRR_ENABLED처럼)이 필요하다: 포크를 고치는 일이다. 거울 디스플레이는 셰이더를 걸지 않으므로 하드웨어가 없으면 색이 보이지 않는다. 스크린샷과 화면 캡처는 색 전의 프레임이다.
 - **입력**: 인식기가 하나라 터치스크린 둘을 동시에 못 쓴다. 셸 위의 포인터는 손가락으로 흉내 내고(`shell_pointer`), 휠과 키를 받는 셸 화면은 패널뿐이다.
 - **프로토콜**: dmabuf 캡처(지금은 shm 버퍼만), 거울 디스플레이의 layer 표면.
 - **확인할 것**: `window.toplevel().unwrap()`(17곳): X11 창(xwayland-satellite)도 Wayland 창이라 괜찮을 가능성이 크지만 확인이 필요하다.
