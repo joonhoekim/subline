@@ -1,19 +1,35 @@
-//! Session restore's model: every grid's arrangement as saved, read back from older forms, and
+//! The layouts' saved form: every grid's arrangement as saved, read back from older forms, and
 //! the rules that put the windows coming back where they were. Each app also reopens at the
 //! width it was last given. A grid's cells are saved row by row with the shape of their tiles,
-//! and the display it belongs to by EDID; which grid each display showed is saved too. `W` is a
-//! window as the platform knows it; the platform starts the apps and keeps the timers.
+//! and the display it belongs to by EDID; which grid each display showed is saved too. The
+//! platform reads and writes the file, starts the apps and keeps the timers.
 
 use std::{
     collections::HashMap,
-    path::PathBuf,
     time::{Duration, Instant},
 };
 
 use serde::{Deserialize, Serialize};
-use subline_layout::{ColumnWidth, Mode, bsp::Shape};
 
-use crate::grids::Grids;
+use crate::{ColumnWidth, Layout, Mode, bsp::Shape};
+
+/// The grids by number as the platform keeps them: each with its layout and the EDID of the
+/// display it belongs to, and the grids remembered for displays not plugged in.
+pub trait Grids<W: PartialEq + Clone> {
+    /// Numbers there are, with a grid or not.
+    fn len(&self) -> usize;
+    fn get(&self, grid: usize) -> &Layout<W>;
+    fn get_mut(&mut self, grid: usize) -> &mut Layout<W>;
+    fn home(&self, grid: usize) -> Option<&str>;
+    /// Grid `grid` belongs to `home` from now on, on no display until the grids settle.
+    fn send_home(&mut self, grid: usize, home: String);
+    /// The grid each display not plugged in showed when it went, by its EDID.
+    fn all_remembered(&self) -> &[(String, usize)];
+
+    fn grid_of_window(&self, window: &W) -> Option<usize> {
+        (0..self.len()).find(|&g| self.get(g).windows().any(|w| w == window))
+    }
+}
 
 /// Windows from the last session that have not come back by then are given up on.
 pub const RESTORE_WAIT: Duration = Duration::from_secs(30);
@@ -141,28 +157,19 @@ pub enum Ready {
     None,
 }
 
-pub fn path() -> PathBuf {
-    subline_config::file::state_dir().join("session.json")
-}
-
 impl<W: PartialEq + Clone> Session<W> {
-    /// The last session as saved, or nothing.
-    pub fn load() -> Saved {
-        std::fs::read_to_string(path()).ok().and_then(|t| Saved::read(&t)).unwrap_or_default()
-    }
-
     /// Grids go back to the displays they belong to, each to the workspace it was on if the
     /// login starts where the last session was (`last`) and workspaces are `kept`; with
     /// `restore`, every saved window is awaited back. `main` is the main display's EDID. The
     /// commands that start the apps, for those `command_for` knows; `grids` has as many numbers
     /// as `saved` already.
-    pub fn start<O>(&mut self, saved: &Saved, grids: &mut Grids<W, O>, main: Option<String>, last: bool, kept: bool, restore: bool, command_for: impl Fn(&str) -> Option<String>) -> Vec<String> {
+    pub fn start(&mut self, saved: &Saved, grids: &mut impl Grids<W>, main: Option<String>, last: bool, kept: bool, restore: bool, command_for: impl Fn(&str) -> Option<String>) -> Vec<String> {
         self.enabled = true;
         self.saved.widths = saved.widths.clone();
         let modes: Vec<Mode> = (0..saved.grids.len()).map(|g| grids.get(g).mode()).collect();
         let target = |g: usize, w: usize| match modes[g] {
             Mode::Grid { rows, columns } => match saved.was(g) {
-                Some([was_rows, was]) => subline_layout::centred_cell(w, (was_rows, was), (rows, columns)),
+                Some([was_rows, was]) => crate::centred_cell(w, (was_rows, was), (rows, columns)),
                 None => w.min(rows * columns - 1),
             },
             Mode::Fixed(count) => w.min(count - 1),
@@ -171,7 +178,7 @@ impl<W: PartialEq + Clone> Session<W> {
         for (g, grid) in saved.grids.iter().enumerate() {
             let home = grid.display.clone().filter(|d| !d.is_empty()).or_else(|| grid.display.as_ref().and(main.clone()));
             if let Some(home) = home {
-                grids.rehome(g, home, None);
+                grids.send_home(g, home);
             }
         }
         if kept && last {
@@ -184,10 +191,7 @@ impl<W: PartialEq + Clone> Session<W> {
         for (g, grid) in saved.grids.iter().enumerate().filter(|_| restore) {
             for (w, ws) in grid.workspaces.iter().enumerate() {
                 for (c, col) in ws.columns.iter().enumerate() {
-                    let Some(command) = command_for(&col.app_id) else {
-                        tracing::info!(app_id = col.app_id, "restore: no desktop entry");
-                        continue;
-                    };
+                    let Some(command) = command_for(&col.app_id) else { continue };
                     let (active, focused) = (c == ws.active, c == ws.active && w == grid.active);
                     let slot = Slot { grid: g, workspace: w, column: c, at: target(g, w), app_id: col.app_id.clone(), width: col.width, active, focused, taken: None };
                     self.slots.push(slot);
@@ -200,7 +204,7 @@ impl<W: PartialEq + Clone> Session<W> {
 
     /// The saved cells' shapes, for the grids as large as when they were saved; after the
     /// grids have gone to their displays.
-    pub fn keep_shapes<O>(&mut self, saved: &Saved, grids: &Grids<W, O>) {
+    pub fn keep_shapes(&mut self, saved: &Saved, grids: &impl Grids<W>) {
         let same_grid: Vec<bool> = (0..saved.grids.len()).map(|g| saved.was(g).is_some() && saved.was(g) == grids.get(g).grid().map(|(r, c)| [r, c])).collect();
         self.shapes = saved
             .grids
@@ -229,7 +233,7 @@ impl<W: PartialEq + Clone> Session<W> {
     /// A window of app `app_id` at its first commit, before it is first sized: one awaited goes
     /// back to its place in `grids`. Once all are back each grid's focus goes where it was,
     /// unless `stay` (a fixed login starting on the default workspace).
-    pub fn window_ready<O>(&mut self, grids: &mut Grids<W, O>, window: &W, app_id: &str, kept: bool, stay: bool) -> Ready {
+    pub fn window_ready(&mut self, grids: &mut impl Grids<W>, window: &W, app_id: &str, kept: bool, stay: bool) -> Ready {
         let slots = &mut self.slots;
         let Some(i) = slots.iter().position(|s| s.taken.is_none() && s.app_id == app_id) else {
             return self.saved.widths.get(app_id).map_or(Ready::None, |&width| Ready::Width(width));
@@ -280,7 +284,7 @@ impl<W: PartialEq + Clone> Session<W> {
     /// The arrangement of `grids` as it would be saved, with the grid each display plugged in
     /// shows (`shown`, by EDID, the main display's first). Workspaces are `kept` in fixed and
     /// grid modes; `size` is the rows and columns of the grid at hand.
-    pub fn capture<O>(&self, grids: &Grids<W, O>, app_id: impl Fn(&W) -> Option<String>, kept: bool, size: Option<[usize; 2]>, shown: impl Iterator<Item = (String, usize)>) -> Saved {
+    pub fn capture(&self, grids: &impl Grids<W>, app_id: impl Fn(&W) -> Option<String>, kept: bool, size: Option<[usize; 2]>, shown: impl Iterator<Item = (String, usize)>) -> Saved {
         let mut saved = Saved { grid: size, widths: self.saved.widths.clone(), ..Saved::default() };
         for g in 0..grids.len() {
             let Some(home) = grids.home(g).map(str::to_owned) else {
@@ -333,17 +337,9 @@ impl<W: PartialEq + Clone> Session<W> {
         true
     }
 
-    pub fn write(&mut self) {
-        self.save_pending = false;
-        let path = path();
-        match serde_json::to_string_pretty(&self.saved) {
-            Ok(text) => {
-                if let Err(err) = subline_config::file::write_atomic(&path, &text) {
-                    tracing::warn!(%err, path = %path.display(), "session");
-                }
-            }
-            Err(err) => tracing::warn!(%err, "session"),
-        }
+    /// The arrangement as last captured, to be written.
+    pub fn saved(&self) -> &Saved {
+        &self.saved
     }
 }
 
@@ -351,10 +347,40 @@ impl<W: PartialEq + Clone> Session<W> {
 mod tests {
     use super::*;
 
+    /// Nine numbers, each with a layout and maybe a home.
+    struct Numbered(Vec<(Layout<u32>, Option<String>)>);
+
+    impl Default for Numbered {
+        fn default() -> Self {
+            Self((0..9).map(|_| (Layout::default(), None)).collect())
+        }
+    }
+
+    impl Grids<u32> for Numbered {
+        fn len(&self) -> usize {
+            self.0.len()
+        }
+        fn get(&self, grid: usize) -> &Layout<u32> {
+            &self.0[grid].0
+        }
+        fn get_mut(&mut self, grid: usize) -> &mut Layout<u32> {
+            &mut self.0[grid].0
+        }
+        fn home(&self, grid: usize) -> Option<&str> {
+            self.0.get(grid)?.1.as_deref()
+        }
+        fn send_home(&mut self, grid: usize, home: String) {
+            self.0[grid].1 = Some(home);
+        }
+        fn all_remembered(&self) -> &[(String, usize)] {
+            &[]
+        }
+    }
+
     #[test]
     fn windows_come_back_where_they_were_whatever_order_they_come_in() {
-        let mut grids = Grids::<u32, ()>::default();
-        grids.make(0, subline_layout::Layout::default(), String::new(), None);
+        let mut grids = Numbered::default();
+        grids.send_home(0, String::new());
         for (window, width) in [(1, ColumnWidth::Third), (2, ColumnWidth::Half), (3, ColumnWidth::Full)] {
             grids.get_mut(0).place(&window, window as usize - 1, 0, width, true);
         }
@@ -365,7 +391,7 @@ mod tests {
         assert!(!session.changed(saved.clone()), "a save is waiting already");
         let saved = Saved::read(&serde_json::to_string(&saved).unwrap()).unwrap();
 
-        let mut again = Grids::<u32, ()>::default();
+        let mut again = Numbered::default();
         let mut restore = Session::<u32>::default();
         let commands = restore.start(&saved, &mut again, Some("main".into()), true, false, true, |id| Some(format!("run {id}")));
         assert_eq!(commands, ["run app1", "run app2", "run app3"]);

@@ -1,30 +1,57 @@
-//! Session restore on the event loop: the saved arrangement (subline-shell's session) is read
-//! at the start and its apps started again, the windows awaited back are given up on after a
-//! while, and a change is written a moment after it settles.
+//! Session restore on the event loop: the saved arrangement (the layout's saved form) is read
+//! from the state directory at the start and its apps started again, the windows awaited back
+//! are given up on after a while, and a change is written a moment after it settles.
 
-use std::time::Instant;
+use std::{path::PathBuf, time::Instant};
 
 use smithay::{desktop::Window, reexports::calloop::timer::{TimeoutAction, Timer}};
-use subline_shell::session::{RESTORE_WAIT, Ready, SAVE_DELAY, SavedDisplay};
+use subline_layout::session::{RESTORE_WAIT, Ready, SAVE_DELAY, Saved, SavedDisplay};
 
 use crate::{desktop, ipc::ipc_window, state::Subline};
 
-pub type Session = subline_shell::session::Session<Window>;
+pub type Session = subline_layout::session::Session<Window>;
+
+fn path() -> PathBuf {
+    subline_config::file::state_dir().join("session.json")
+}
+
+/// The last session as saved, or nothing.
+fn load() -> Saved {
+    std::fs::read_to_string(path()).ok().and_then(|t| Saved::read(&t)).unwrap_or_default()
+}
+
+fn write(session: &mut Session) {
+    session.save_pending = false;
+    let path = path();
+    match serde_json::to_string_pretty(session.saved()) {
+        Ok(text) => {
+            if let Err(err) = subline_config::file::write_atomic(&path, &text) {
+                tracing::warn!(%err, path = %path.display(), "session");
+            }
+        }
+        Err(err) => tracing::warn!(%err, "session"),
+    }
+}
 
 fn command_for(app_id: &str) -> Option<String> {
     let lower = app_id.to_lowercase();
     let apps = desktop::applications();
     let exec = |e: &desktop::Entry| e.get("Exec").map(crate::home::strip_field_codes);
-    apps.iter()
+    let command = apps
+        .iter()
         .find(|(id, _)| id.to_lowercase() == lower)
         .or_else(|| apps.iter().find(|(_, e)| e.get("StartupWMClass").is_some_and(|c| c.to_lowercase() == lower)))
         .or_else(|| apps.iter().find(|(id, _)| id.to_lowercase().rsplit('.').next() == Some(lower.as_str())))
-        .and_then(|(_, e)| exec(e))
+        .and_then(|(_, e)| exec(e));
+    if command.is_none() {
+        tracing::info!(app_id, "restore: no desktop entry");
+    }
+    command
 }
 
 impl Subline {
     pub fn session_start(&mut self, restore: bool) {
-        let saved = Session::load();
+        let saved = load();
         while self.grids.len() < saved.grids.len() {
             self.grids.push(self.blank_layout(self.grids.len()));
         }
@@ -103,7 +130,7 @@ impl Subline {
         }
         let _ = self.loop_handle.insert_source(Timer::from_duration(SAVE_DELAY), |_, _, state| {
             if state.session.save_pending {
-                state.session.write();
+                write(&mut state.session);
             }
             TimeoutAction::Drop
         });
@@ -113,7 +140,7 @@ impl Subline {
     pub fn session_save_now(&mut self) {
         self.session_changed();
         if self.session.save_pending {
-            self.session.write();
+            write(&mut self.session);
         }
     }
 }

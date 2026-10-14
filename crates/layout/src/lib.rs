@@ -1,7 +1,9 @@
 //! The window model: workspaces of columns along a ribbon, or a grid of cells tiled as binary
-//! splits. Generic over the window, it knows no compositor and no backend.
+//! splits, and the form a session saves it in. Generic over the window, it knows no compositor
+//! and no backend.
 
 pub mod bsp;
+pub mod session;
 
 use serde::{Deserialize, Serialize};
 
