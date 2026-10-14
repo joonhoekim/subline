@@ -33,6 +33,10 @@ impl<T: Texture + Clone + Send + 'static, K: PartialEq> Baked<T, K> {
         Self { key, context, texture, ids: Vec::new() }
     }
 
+    pub fn key(&self) -> &K {
+        &self.key
+    }
+
     /// The `n`th place it is drawn this frame: at `loc`, `size` big, faded to `alpha`.
     pub fn element<R>(&mut self, n: usize, loc: Point<i32, Logical>, size: Size<i32, Logical>, scale: f64, alpha: f64) -> ShellElement<R>
     where
@@ -53,7 +57,8 @@ impl<T: Texture + Clone + Send + 'static, K: PartialEq> Baked<T, K> {
         self.element_src(n, src, loc, part.size, scale, alpha)
     }
 
-    fn element_src<R>(&mut self, n: usize, src: Rectangle<f64, Logical>, loc: Point<i32, Logical>, size: Size<i32, Logical>, scale: f64, alpha: f64) -> ShellElement<R>
+    /// The texture's pixels `src` drawn as the `n`th place, at `loc`, `size` big.
+    pub fn element_src<R>(&mut self, n: usize, src: Rectangle<f64, Logical>, loc: Point<i32, Logical>, size: Size<i32, Logical>, scale: f64, alpha: f64) -> ShellElement<R>
     where
         R: Renderer<TextureId = T> + ImportAll + ImportMem,
     {

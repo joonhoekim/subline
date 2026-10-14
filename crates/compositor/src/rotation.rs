@@ -101,12 +101,21 @@ impl Subline {
         if self.rotation.current == rotation && self.rotation.request.is_none() || !self.displays.list.iter().any(|s| s.builtin) {
             return;
         }
+        self.wallpaper_ahead(rotation);
         if self.rotation.animate {
             self.rotation.request = Some(rotation);
             self.request_redraw();
         } else {
             self.apply_rotation(rotation);
         }
+    }
+
+    /// The background fitted for the turned panel while the turn plays, so it shows at once.
+    fn wallpaper_ahead(&mut self, rotation: Rotation) {
+        let Some(display) = self.displays.list.iter_mut().find(|s| s.builtin) else { return };
+        let Some(mode) = display.output.current_mode() else { return };
+        let size = rotation_transform(rotation).transform_size(mode.size);
+        display.desk.wallpaper.prepare(&self.settings, &self.loop_handle, (size.w, size.h));
     }
 
     /// The built-in panel turned; a monitor never turns with the tablet.
