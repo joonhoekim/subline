@@ -369,6 +369,45 @@ osk-window의 build p99는 1.9 → 3.9 ms로 늘었다: 층이 바뀌는 프레�
 - 다른 일과 함께 돌 때: 기준선은 기기가 한가할 때 잰다. 다른 빌드가 돌면 CPU 시간과 GPU 기다림이 흔들린다.
 - 실제 앱의 그리기 비용: 시나리오의 창은 단색이고 영상은 CPU가 채운 dmabuf다. 실제 앱은 손으로 한 번 확인했다(2026-10-13): `mpv --vo=gpu --gpu-context=wayland`가 GPU headless에 붙어 그렸고(스크린샷에 영상), 3초에 프레임 164개, build p90 0.18 ms, render p90 0.42 ms였다. 기준선에는 넣지 않았다(앱의 버전과 설정에 따라 바뀐다).
 
+## CPU와 RAM
+
+성능 기준선은 시나리오의 프레임과 CPU 시간을 보지만, 오래 켜 둔 세션의 메모리와 쉬는 동안의 CPU는 따로 잰다.
+
+재는 법:
+
+- **살아 있는 세션은 읽기만 한다**: `/proc/<pid>/status`(`VmRSS`, `RssAnon`, `RssFile`, `VmHWM`), `/proc/<pid>/smaps_rollup`과 `smaps`(매핑마다 Rss), 스레드마다 `/proc/<pid>/task/*/sched`의 `se.sum_exec_runtime`(1분 동안의 차이), `subline msg perf on|status|off`. GPU가 쓰는 메모리는 RSS에 잡히지 않는다: 렌더 노드나 카드 fd의 `/proc/<pid>/fdinfo/<fd>`의 `drm-total-memory`. 이 SoC에서는 GPU 메모리도 같은 RAM이다.
+- **headless**: release `subline --headless=1904x3040@2 --gpu`를 기기의 것으로 띄운다(실제 `/sys`·`/proc`는 `SUBLINE_SYSINFO_ROOT=/`, 흐르는 시계는 빈 `SUBLINE_CLOCK`, 기기의 앱과 아이콘은 `XDG_DATA_DIRS`). 단계(홈, 오버뷰, 패널의 시스템 탭 네 모양)마다 위의 값을 적고, 같은 단계를 수십 번 되풀이해 늘어나는지 본다. pixman(`--gpu` 없이)으로도 돌려, GPU에서만 늘면 그리기 드라이버 쪽이다.
+- **어디서 늘었나**: 제 headless에만 `sudo gdb -p <pid> -batch -ex 'call (void)malloc_stats()' -ex 'call (int)malloc_trim(0)'`(쓰는 바이트와 붙들고만 있는 바이트), bpftrace로 libc의 `malloc`·`free`에 uprobe를 걸어 끝까지 풀리지 않은 할당을 스택마다 모은다. heaptrack은 이 기기에서 Mesa의 스택(PAC로 서명된 반환 주소)을 풀다가 죽는다. GPU 제출 횟수는 `sudo strace -f -p <pid> -e trace=ioctl`의 `DRM_IOCTL_MSM_GEM_SUBMIT`이다. 설정 앱은 headless 위에서 `dbus-run-session`과 따로 둔 XDG 디렉터리로 띄운다.
+
+2026-10-14 이 태블릿(release, GPU headless, 창 둘, 6·7번 코어에 묶음)의 숫자. CPU는 그 단계 동안 프로세스 전체:
+
+| 상태 | CPU | RSS | GPU 메모리 |
+| --- | --- | --- | --- |
+| 시작, 창 없음 | | 101 MB (anon 30, file 71) | 74~88 MB |
+| 창 둘 | | 120 MB | 153 MB |
+| 60초 쉼 | 12.8 ms (0.02%) | 그대로 | |
+| 홈 열기 / 끌기 두 번 / 닫기 | 80 / 177 / 63 ms | +0.2 MB | |
+| 오버뷰 들어가고 나오기 두 번 | 290 ms | +2 MB | |
+| 시스템 탭을 열어 둔 10초(네 모양 모두 비슷) | 250 ms, 샘플러 스레드 185 ms | 모양마다 +1~6 MB | +1~4 MB |
+| 위 한 바퀴(약 70초)를 20번 | | 138 → 201 MB, 바퀴마다 +3.1 MB | 그대로 |
+| 살아 있는 세션, 47분, 거의 쉼 | 163 ms/분 (0.27%) | 159 MB (heap 65, libLLVM 33, 바이너리 15, libgallium 12, Noto CJK 10) | 157 MB |
+| 설정 앱 시작 | 쉬면 0 | 186 MB (heap 62, libLLVM 40, libgallium 15) | |
+
+- 쉴 때는 거의 쓰지 않는다: 움직이는 것이 없으면 그리지 않고, 분마다 시계만 다시 그린다.
+- **바퀴마다 늘던 3 MB의 대부분은 Mesa다.** pixman에서는 같은 되풀이가 늘지 않는다. 풀리지 않은 할당은 freedreno가 GPU에 제출할 때마다 남기는 약 100바이트였다(Mesa 26.1.6). 30줄짜리 EGL 프로그램(렌더버퍼에 `glClear`와 `glFinish`를 2만 번)으로 subline 없이 재현된다: +2.2 MB, 펜스 종류와 스레드 컨텍스트(`GALLIUM_THREAD=0`)에 상관없다. subline은 프레임마다 약 19번 제출한다. Smithay의 `GlesFrame`이 그리는 텍스처마다 `glFenceSync`를 두고(`TextureSync::update_read`, 다른 컨텍스트가 그 텍스처에 쓰기 전에 기다리라고), freedreno는 펜스마다 일괄을 내보내기 때문이다. 그 펜스를 끈 포크 사본으로 재 보면(재기만 했다) 패널을 열고 닫는 되풀이에서 15초의 제출이 1475 → 223번, 늘어나는 것이 5번에 0.8 → 0.1 MB이고, bench는 overview CPU 704 → 429 ms와 render p90 3.39 → 1.44 ms, dock 456 → 363 ms와 1.78 → 0.89 ms, home render p90 2.07 → 0.80 ms였다. 고치는 곳은 포크다([남은 것](architecture.md#남은-것)).
+- 시스템 탭의 비용은 그리기가 아니라 온도 읽기였다. 이 기기에는 hwmon 칩 83개와 열 영역 78개가 있고, 영역 하나를 읽으면 펌웨어에 묻는다(약 0.3 ms). 영역은 thermal_hwmon이 만든 hwmon 장치로도 보여 모두 두 번 읽혔고, 표본마다 칩의 이름과 라벨도 새로 읽었다.
+- 닫은 화면의 글자와 그림은 프레임 끝에 버려지지만, glibc는 힙 꼭대기 아래에서 풀린 페이지를 돌려주지 않는다. 시스템 탭의 네 모양을 지난 뒤 주 아레나의 7.4 MB가 비어 있으면서 RSS에 남아 있었다.
+- 설정 앱의 RSS 가운데 57 MB는 GTK의 GL 렌더러(Mesa, libLLVM)다. `GSK_RENDERER=cairo`면 129 MB(anon 90 → 36 MB)이지만 1904x3040을 CPU로 그리고, 컴포지터가 그 shm 버퍼를 올려야 한다.
+
+고친 것:
+
+| 무엇 | 전 | 후 |
+| --- | --- | --- |
+| 온도 파일을 한 번 찾아 두고, hwmon이 보여 주는 열 영역은 건너뛴다(`Sensors::inputs`·`read`) | 시스템 탭 10초에 샘플러 185 ms, 프로세스 255 ms | 97 ms, 164 ms |
+| `Paint`가 픽셀을 4 MB 버리면 `malloc_trim`(한 번 0.3~2 ms) | 한 바퀴 뒤 146.7 MB, 홈을 닫은 뒤 128.7 MB | 139.1 MB, 125.6 MB |
+
+bench는 가짜 기계(온도 하나)와 짧은 시나리오라 둘 다 거의 보이지 않는다(`malloc_trim`은 two-displays 한 번에 4번). 같은 날 `tools/bench.sh`는 home·osk·ribbon·screen-shader·two-displays의 CPU 시간이 기준선보다 16~48% 높았는데, 고치기 전 커밋(c1809bd)으로 two-displays와 ribbon-swipe를 다시 재도 같았다(635 대 646 ms, 273 대 284 ms). 기기의 상태라 기준선은 다시 쓰지 않았다.
+
 ## 동작마다 확인하는 층
 
 | 영역 | 단위 | headless | DRM(vkms) | 실기기 조용한 | 실기기 운전 | 남은 것 |
