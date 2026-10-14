@@ -6,6 +6,7 @@ pub mod bsp;
 pub mod session;
 
 use serde::{Deserialize, Serialize};
+use subline_grid::Grid;
 
 use crate::bsp::{Dir, Node, Rect, Shape};
 
@@ -261,7 +262,7 @@ impl<W: PartialEq + Clone> Layout<W> {
     /// Row and column of workspace `index`; outside grid mode each workspace is a row.
     pub fn cell_of(&self, index: usize) -> (usize, usize) {
         match self.grid() {
-            Some((_, columns)) => (index / columns, index % columns),
+            Some(grid) => Grid::from(grid).cell_of(index),
             None => (index, 0),
         }
     }
@@ -272,19 +273,12 @@ impl<W: PartialEq + Clone> Layout<W> {
 
     /// In grid mode, the cell `dx` columns and `dy` rows from the current one, if there is one.
     pub fn cell_beside(&self, dx: isize, dy: isize) -> Option<usize> {
-        let (rows, columns) = self.grid()?;
-        let (r, c) = self.cell_of(self.active);
-        let (r, c) = (r.checked_add_signed(dy)?, c.checked_add_signed(dx)?);
-        (r < rows && c < columns).then_some(r * columns + c)
+        Grid::from(self.grid()?).beside(self.active, dx, dy)
     }
 
     fn cell_towards(&self, dir: Dir) -> Option<usize> {
-        match dir {
-            Dir::Left => self.cell_beside(-1, 0),
-            Dir::Right => self.cell_beside(1, 0),
-            Dir::Up => self.cell_beside(0, -1),
-            Dir::Down => self.cell_beside(0, 1),
-        }
+        let (dx, dy) = dir.delta();
+        self.cell_beside(dx, dy)
     }
 
     /// Fixed counts keep that many workspaces: those past it give their windows to the last one
@@ -339,12 +333,9 @@ impl<W: PartialEq + Clone> Layout<W> {
     /// the nearest one kept,
     /// after what is there. From a ribbon the workspaces fill the cells row by row.
     fn to_grid(&mut self, rows: usize, columns: usize) {
-        let before = self.grid();
+        let before = self.grid().map(Grid::from);
         let focused = self.active_window().cloned();
-        let target = |i: usize| match before {
-            Some(was) => centred_cell(i, was, (rows, columns)),
-            None => i.min(rows * columns - 1),
-        };
+        let target = |i: usize| Grid::new(rows, columns).cell_from(i, before);
         let mut cells: Vec<Workspace<W>> = (0..rows * columns).map(|_| Workspace::default()).collect();
         for (i, ws) in std::mem::take(&mut self.workspaces).into_iter().enumerate() {
             let cell = &mut cells[target(i)];
@@ -554,7 +545,7 @@ impl<W: PartialEq + Clone> Layout<W> {
         let mut along = if sideways { area.h as f64 / 2.0 } else { area.w as f64 / 2.0 };
         if let Some(tiles) = &ws.tiles {
             let rects = tiles.rects(area);
-            if let Some(next) = bsp::neighbor(&rects, ws.active, dir) {
+            if let Some(next) = subline_grid::neighbor(&rects, ws.active, dir) {
                 ws.set_active(next);
                 return true;
             }
@@ -565,7 +556,7 @@ impl<W: PartialEq + Clone> Layout<W> {
         self.active = target;
         let to = &mut self.workspaces[target];
         // A maximized tile covers its whole cell: that is the one come into.
-        if let Some(entered) = to.tiles.as_ref().filter(|_| !to.maximized).and_then(|t| bsp::entered(&t.rects(area), area, dir, along)) {
+        if let Some(entered) = to.tiles.as_ref().filter(|_| !to.maximized).and_then(|t| subline_grid::entered(&t.rects(area), area, dir, along)) {
             to.active = entered;
         }
         true
@@ -578,7 +569,7 @@ impl<W: PartialEq + Clone> Layout<W> {
         let target = self.cell_towards(dir);
         let ws = &mut self.workspaces[self.active];
         let Some(tiles) = &mut ws.tiles else { return false };
-        if let Some(next) = bsp::neighbor(&tiles.rects(area), ws.active, dir) {
+        if let Some(next) = subline_grid::neighbor(&tiles.rects(area), ws.active, dir) {
             tiles.swap(ws.active, next);
             ws.active = next;
             ws.maximized = false;
@@ -980,14 +971,6 @@ impl<W: PartialEq + Clone> Layout<W> {
             self.workspaces.push(Workspace::default());
         }
     }
-}
-
-/// Cell `index` of a `was` (rows, columns) grid in a `now` grid, the middles lined up and
-/// cells past the edge moved to the nearest one there.
-pub fn centred_cell(index: usize, was: (usize, usize), now: (usize, usize)) -> usize {
-    let along = |at: usize, was: usize, now: usize| (at as isize - (was as isize - 1) / 2 + (now as isize - 1) / 2).clamp(0, now as isize - 1) as usize;
-    let (cols_was, cols_now) = (was.1.max(1), now.1.max(1));
-    along(index / cols_was, was.0.max(1), now.0.max(1)) * cols_now + along(index % cols_was, cols_was, cols_now)
 }
 
 #[cfg(test)]
@@ -1471,16 +1454,6 @@ mod tests {
         r.set_mode(Mode::Grid { rows: 3, columns: 3 });
         assert_eq!(order(&r, 4), [3, 6], "back in the middle");
         assert!(order(&r, 1).is_empty());
-    }
-
-    #[test]
-    fn centred_cells() {
-        assert_eq!(centred_cell(12, (5, 5), (3, 3)), 4, "the middle stays the middle");
-        assert_eq!(centred_cell(6, (5, 5), (3, 3)), 0);
-        assert_eq!(centred_cell(0, (5, 5), (3, 3)), 0, "a corner past the edge goes to the nearest");
-        assert_eq!(centred_cell(4, (3, 3), (5, 5)), 12);
-        assert_eq!(centred_cell(0, (3, 3), (5, 5)), 6, "a bigger grid adds cells around");
-        assert_eq!(centred_cell(1, (1, 3), (3, 3)), 4);
     }
 
     #[test]

@@ -10,6 +10,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
+use subline_grid::Grid;
 
 use crate::{ColumnWidth, Layout, Mode, bsp::Shape};
 
@@ -168,10 +169,7 @@ impl<W: PartialEq + Clone> Session<W> {
         self.saved.widths = saved.widths.clone();
         let modes: Vec<Mode> = (0..saved.grids.len()).map(|g| grids.get(g).mode()).collect();
         let target = |g: usize, w: usize| match modes[g] {
-            Mode::Grid { rows, columns } => match saved.was(g) {
-                Some([was_rows, was]) => crate::centred_cell(w, (was_rows, was), (rows, columns)),
-                None => w.min(rows * columns - 1),
-            },
+            Mode::Grid { rows, columns } => Grid::new(rows, columns).cell_from(w, saved.was(g).map(|[rows, columns]| Grid::new(rows, columns))),
             Mode::Fixed(count) => w.min(count - 1),
             Mode::Dynamic => w,
         };

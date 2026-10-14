@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 pub use subline_geom::Rect;
+pub use subline_grid::Dir;
 
 /// A split of `area` puts its parts side by side along its longer side, or across it when `flip`.
 pub fn side_by_side(area: &Rect, flip: bool) -> bool {
@@ -18,35 +19,6 @@ fn split(area: &Rect, ratio: f64, flip: bool) -> (Rect, Rect) {
     } else {
         let h = (area.h as f64 * ratio).round() as i32;
         (Rect { h, ..*area }, Rect { y: area.y + h, h: area.h - h, ..*area })
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Dir {
-    Left,
-    Right,
-    Up,
-    Down,
-}
-
-impl Dir {
-    pub fn from_delta(dx: isize, dy: isize) -> Option<Self> {
-        match (dx.signum(), dy.signum()) {
-            (-1, 0) => Some(Self::Left),
-            (1, 0) => Some(Self::Right),
-            (0, -1) => Some(Self::Up),
-            (0, 1) => Some(Self::Down),
-            _ => None,
-        }
-    }
-
-    pub fn horizontal(self) -> bool {
-        matches!(self, Self::Left | Self::Right)
-    }
-
-    /// Left or above what it is beside.
-    pub fn first(self) -> bool {
-        matches!(self, Self::Left | Self::Up)
     }
 }
 
@@ -407,54 +379,6 @@ impl<W> Node<W> {
     }
 }
 
-/// The tile beside `rects[from]` towards `dir`: the one sharing the most of that side, then the
-/// nearest, then the first.
-pub fn neighbor(rects: &[Rect], from: usize, dir: Dir) -> Option<usize> {
-    let r = rects.get(from)?;
-    let touching = |c: &Rect| match dir {
-        Dir::Left => (c.x + c.w - r.x).abs() <= 1,
-        Dir::Right => (r.x + r.w - c.x).abs() <= 1,
-        Dir::Up => (c.y + c.h - r.y).abs() <= 1,
-        Dir::Down => (r.y + r.h - c.y).abs() <= 1,
-    };
-    let overlap = |c: &Rect| match dir.horizontal() {
-        true => (r.y + r.h).min(c.y + c.h) - r.y.max(c.y),
-        false => (r.x + r.w).min(c.x + c.w) - r.x.max(c.x),
-    };
-    let distance = |c: &Rect| {
-        let (a, b) = (r.center(), c.center());
-        (a.x - b.x).hypot(a.y - b.y)
-    };
-    rects
-        .iter()
-        .enumerate()
-        .filter(|&(i, c)| i != from && touching(c) && overlap(c) > 0)
-        .min_by(|(_, a), (_, b)| overlap(b).cmp(&overlap(a)).then(distance(a).total_cmp(&distance(b))))
-        .map(|(i, _)| i)
-}
-
-/// Coming in moving `dir`, the tile on the side entered that spans `along` (the other axis'
-/// position), or the nearest to it on that side.
-pub fn entered(rects: &[Rect], area: Rect, dir: Dir, along: f64) -> Option<usize> {
-    let on_side = |c: &Rect| match dir {
-        Dir::Right => c.x == area.x,
-        Dir::Left => c.x + c.w == area.x + area.w,
-        Dir::Down => c.y == area.y,
-        Dir::Up => c.y + c.h == area.y + area.h,
-    };
-    let gap = |c: &Rect| {
-        let (from, to) = if dir.horizontal() { (c.y, c.y + c.h) } else { (c.x, c.x + c.w) };
-        if along < from as f64 {
-            from as f64 - along
-        } else if along > to as f64 {
-            along - to as f64
-        } else {
-            0.0
-        }
-    };
-    rects.iter().enumerate().filter(|(_, c)| on_side(c)).min_by(|(_, a), (_, b)| gap(a).total_cmp(&gap(b))).map(|(i, _)| i)
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -528,22 +452,6 @@ pub(crate) mod tests {
         let (rest, w, _) = Node::Leaf(7).remove(0);
         assert!(rest.is_none());
         assert_eq!(w, 7);
-    }
-
-    #[test]
-    fn neighbors_are_found_by_their_shared_side() {
-        let rects = tree(3).rects(AREA);
-        assert_eq!(neighbor(&rects, 0, Dir::Right), Some(1), "the upper of the two shares as much, nearer first");
-        assert_eq!(neighbor(&rects, 2, Dir::Left), Some(0));
-        assert_eq!(neighbor(&rects, 1, Dir::Down), Some(2));
-        assert_eq!(neighbor(&rects, 2, Dir::Up), Some(1));
-        assert_eq!(neighbor(&rects, 0, Dir::Left), None, "past the cell's edge");
-        assert_eq!(neighbor(&rects, 1, Dir::Up), None);
-        assert_eq!(entered(&rects, AREA, Dir::Left, 200.0), Some(1), "coming in from the right, at the height of the upper one");
-        assert_eq!(entered(&rects, AREA, Dir::Left, 600.0), Some(2));
-        assert_eq!(entered(&rects, AREA, Dir::Right, 700.0), Some(0));
-        assert_eq!(entered(&rects, AREA, Dir::Up, 100.0), Some(0));
-        assert_eq!(entered(&rects, AREA, Dir::Up, 1000.0), Some(2));
     }
 
     #[test]

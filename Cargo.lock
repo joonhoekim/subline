@@ -3215,6 +3215,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "subline-grid"
+version = "0.1.0"
+dependencies = [
+ "subline-geom",
+]
+
+[[package]]
 name = "subline-hangul"
 version = "0.1.0"
 dependencies = [
@@ -3245,6 +3252,7 @@ dependencies = [
  "serde",
  "serde_json",
  "subline-geom",
+ "subline-grid",
 ]
 
 [[package]]
