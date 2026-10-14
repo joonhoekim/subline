@@ -3287,6 +3287,7 @@ dependencies = [
  "subline-config",
  "subline-geom",
  "subline-gesture",
+ "subline-i18n",
  "subline-layout",
  "subline-motion",
  "tracing",

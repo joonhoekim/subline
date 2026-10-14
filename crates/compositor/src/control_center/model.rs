@@ -4,7 +4,6 @@ use subline_i18n::tr;
 use subline_sysinfo::Charge;
 
 use crate::{
-    motion::Reveal,
     panel::PanelKind,
     state::Subline,
     providers::{Consumer, SystemCommand},
@@ -12,10 +11,7 @@ use crate::{
     touch::LongPress,
 };
 
-pub(super) const TOGGLES: usize = 6;
-pub(super) const KEYBOARD: usize = 3;
-pub(super) const SLIDERS: usize = 2;
-pub(super) const VOLUME: usize = 1;
+pub use subline_shell::control_center::{CcFacts, CcView, Hit, KEYBOARD, SLIDERS, TOGGLES, VOLUME};
 
 pub(super) fn toggle_name(i: usize) -> String {
     match i {
@@ -35,48 +31,10 @@ pub(super) fn slider_name(i: usize) -> String {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) enum Hit {
-    Screenshot,
-    Settings,
-    Power,
-    Toggle(usize),
-    /// The keyboard tile's menu, opened and closed.
-    Expand,
-    Follow,
-    Slider(usize),
-    Media(&'static str),
-    Logout,
-    Reboot,
-    PowerOff,
-    Cancel,
-}
-
 #[derive(Default)]
 pub struct ControlCenter {
     /// A screenshot waits for the panels of the display it was asked on to be out of the picture.
     pub screenshot: Option<Output>,
-}
-
-/// What the control center shows of the rest of the shell, made for drawing it.
-#[derive(Debug, Clone, Default)]
-pub struct CcFacts {
-    pub battery: String,
-    pub toggles: [(Option<bool>, String); 6],
-    /// The keyboard follows the physical one.
-    pub follow: bool,
-}
-
-/// A display's control center as it is shown and touched there.
-#[derive(Default)]
-pub struct CcView {
-    pub(super) power_menu: bool,
-    pub(super) slider: Option<(usize, f64)>,
-    pub(super) hold: Option<(Hit, LongPress)>,
-    /// The keyboard tile's menu.
-    pub(super) expand: Reveal,
-    /// The sliders' names' column, as wide as the language's names want, and that language.
-    pub(super) label_w: Option<(subline_i18n::Lang, i32)>,
 }
 
 impl Subline {
@@ -105,12 +63,8 @@ impl Subline {
         self.providers_watch(Consumer::ControlCenter, shown);
         let frame = self.frame;
         for panel in self.panels_mut() {
-            if !panel.shown(PanelKind::ControlCenter) {
-                panel.cc.power_menu = false;
-                panel.cc.slider = None;
-                panel.cc.expand = Reveal::at(0.0);
-            }
-            panel.cc.expand.settled(frame, crate::motion::SETTLED);
+            let shown = panel.shown(PanelKind::ControlCenter);
+            panel.cc.tick(shown, frame);
         }
         self.screenshot_tick();
     }
@@ -177,12 +131,7 @@ impl Subline {
     /// A power item on display `output`'s control center held long enough.
     pub(super) fn cc_held(&mut self, output: &Output, press: LongPress) {
         let Some(i) = self.displays.index(output) else { return };
-        let cc = &mut self.displays.list[i].desk.shell.panel.cc;
-        let Some((hit, since)) = cc.hold else { return };
-        if since != press {
-            return;
-        }
-        cc.hold = None;
+        let Some(hit) = self.displays.list[i].desk.shell.panel.cc.held(press) else { return };
         self.haptic("tick");
         match hit {
             Hit::Logout => self.loop_signal.stop(),
@@ -193,7 +142,7 @@ impl Subline {
     }
 
     pub fn cc_animating(&self) -> bool {
-        self.panels().any(|p| p.cc.hold.is_some() || p.cc.expand.is_moving())
+        self.panels().any(|p| p.cc.animating())
     }
 
 }
