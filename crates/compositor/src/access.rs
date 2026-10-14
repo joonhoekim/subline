@@ -27,6 +27,7 @@ impl Subline {
         subline_motion::set_pace(if reduce { REDUCED_PACE } else { 1.0 });
         if self.paint.set_text_scale(text_scale) {
             self.osk.baked.forget();
+            self.home.forget_apps();
             self.layouts_changed();
             self.request_redraw();
         }
