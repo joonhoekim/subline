@@ -399,6 +399,27 @@ pub fn drag(from: (f64, f64), to: (f64, f64), ms: u64) -> Vec<(u64, f64, f64)> {
 
 pub type Events = Vec<(u64, u32, &'static str, (f64, f64))>;
 
+/// One finger from the strip's left corner of a 1520x952 display (118.4 mm tall) down through
+/// each of `mm` from the top in turn, 2 mm a frame, then held there; not lifted.
+pub fn left_pull(mm: &[f64]) -> Events {
+    let at = |mm: f64| (0.01, mm / 118.4);
+    let (mut t, mut from) = (0, 0.5);
+    let mut events: Events = vec![(t, 0, "down", at(from))];
+    for &to in mm {
+        let steps = ((to - from).abs() / 2.0).ceil().max(1.0) as u64;
+        for i in 1..=steps {
+            t += 16_000;
+            events.push((t, 0, "motion", at(from + (to - from) * i as f64 / steps as f64)));
+        }
+        from = to;
+    }
+    for _ in 0..10 {
+        t += 16_000;
+        events.push((t, 0, "motion", at(from)));
+    }
+    events
+}
+
 /// Four fingers landing together at `from`, moving to `to` over `ms`, then held there for `hold_ms`.
 pub fn four_fingers(t0: u64, from: (f64, f64), to: (f64, f64), ms: u64, hold_ms: u64) -> Events {
     let offsets = [-0.15, -0.05, 0.05, 0.15];

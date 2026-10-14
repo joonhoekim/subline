@@ -2,8 +2,8 @@ mod common;
 
 use std::{fs, sync::atomic::Ordering};
 
-use common::{Compositor, Events, client::TestWindow, four_fingers, four_pinch, lift, swipe, wait_for};
-use subline_ipc::{Action, Request, View};
+use common::{Compositor, Events, client::TestWindow, drag, four_fingers, four_pinch, left_pull, lift, swipe, wait_for};
+use subline_ipc::{Action, EdgeKind, EdgeOutcome, Event, FeedbackKind, Request, Response, Socket, View};
 
 const RED: (u32, [u8; 3]) = (0xffc02020, [0xc0, 0x20, 0x20]);
 const BLUE: (u32, [u8; 3]) = (0xff2040c0, [0x20, 0x40, 0xc0]);
@@ -460,6 +460,82 @@ fn the_overview_gesture_again_goes_to_the_whole_grid_and_its_mirror_comes_back_a
     compositor.wait_still();
     compositor.replay_events(&edge_up());
     assert_eq!(level(&compositor), (View::Overview, false), "the bottom edge lands in the overview");
+}
+
+/// Haptic ticks until the next top-edge drag ends, and how it ended.
+fn ticks_to_release(events: &mut Socket) -> (usize, EdgeOutcome) {
+    let mut ticks = 0;
+    loop {
+        match events.read_event().unwrap() {
+            Event::Feedback { kind: FeedbackKind::Haptic, name, .. } if name == "tick" => ticks += 1,
+            Event::EdgeEnded { edge: EdgeKind::Top, outcome } => return (ticks, outcome),
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn the_strips_left_pulled_further_zooms_out_further() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let _windows = three_cells(&compositor);
+    let mut events = Socket::connect_to(&compositor.ipc).unwrap();
+    assert_eq!(events.send(&Request::EventStream).unwrap(), Ok(Response::Handled));
+    let red_width = || bounds(&compositor.screenshot(), RED.1).map(|b| b.2 - b.0);
+    let pull = |mm: &[f64]| {
+        let held = left_pull(mm);
+        compositor.replay_events(&held);
+        let width = red_width();
+        compositor.replay_events(&lift(&held));
+        width
+    };
+    let back = || {
+        while level(&compositor) != (View::Ribbon, false) {
+            compositor.action(Action::Overview);
+        }
+        compositor.wait_still();
+    };
+    assert!(red_width().unwrap() > 1500, "the window fills the screen");
+
+    let width = pull(&[30.0]).unwrap();
+    assert!(width.abs_diff(760) <= 2, "30 mm down the camera is at the overview's zoom: {width}");
+    assert_eq!(ticks_to_release(&mut events), (1, EdgeOutcome::Overview));
+    assert_eq!(level(&compositor), (View::Overview, false), "a short pull opens the overview");
+    back();
+
+    let held = left_pull(&[65.0]);
+    compositor.replay_events(&held);
+    let shot = compositor.screenshot();
+    compositor.replay_events(&lift(&held));
+    let width = bounds(&shot, RED.1).map(|b| b.2 - b.0).unwrap();
+    assert!(width < 500, "further down it backs off on towards the whole grid: {width}");
+    assert!(bounds(&shot, BLUE.1).is_some() && bounds(&shot, GREEN.1).is_some(), "the far cells come into sight");
+    assert_eq!(ticks_to_release(&mut events), (2, EdgeOutcome::Whole));
+    assert_eq!(level(&compositor), (View::Overview, true), "a long pull opens the whole grid");
+    compositor.wait_still();
+    let whole = red_width().unwrap();
+    assert!(whole < width, "and springs on into it: {whole}");
+    back();
+
+    let width = pull(&[65.0, 4.0]).unwrap();
+    assert!(width > 1300, "back up, the camera comes back with the finger: {width}");
+    assert_eq!(ticks_to_release(&mut events), (4, EdgeOutcome::Cancel));
+    assert_eq!(level(&compositor), (View::Ribbon, false), "and letting go there cancels");
+    compositor.wait_still();
+    assert!(red_width().unwrap() > 1500);
+
+    compositor.replay_finger(&drag((0.01, 0.004), (0.01, 20.0 / 118.4), 48));
+    assert_eq!(ticks_to_release(&mut events), (1, EdgeOutcome::Whole));
+    assert_eq!(level(&compositor), (View::Overview, true), "a flick down goes deepest");
+    compositor.wait_still();
+
+    pull(&[30.0]);
+    assert_eq!(ticks_to_release(&mut events), (1, EdgeOutcome::Overview));
+    assert_eq!(level(&compositor), (View::Overview, false), "from the whole grid a short pull is the overview");
+    compositor.wait_still();
+    let width = pull(&[55.0]).unwrap();
+    assert!(width < 740, "from the overview the camera backs off only past it: {width}");
+    assert_eq!(ticks_to_release(&mut events), (2, EdgeOutcome::Whole));
+    assert_eq!(level(&compositor), (View::Overview, true), "and a long one the whole grid");
 }
 
 #[test]

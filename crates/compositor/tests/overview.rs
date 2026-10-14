@@ -2,8 +2,8 @@ mod common;
 
 use std::sync::atomic::Ordering;
 
-use common::{Compositor, client::TestWindow, drag, four_fingers, four_pinch, lift, swipe, three_fingers, wait_for};
-use subline_ipc::{Action, View};
+use common::{Compositor, client::TestWindow, drag, four_fingers, four_pinch, left_pull, lift, swipe, three_fingers, wait_for};
+use subline_ipc::{Action, EdgeKind, EdgeOutcome, Event, FeedbackKind, Request, Response, Socket, View};
 
 fn three_columns(compositor: &Compositor) -> Vec<TestWindow> {
     let windows: Vec<_> = ["test.a", "test.b", "test.c"]
@@ -455,4 +455,30 @@ fn a_close_button_held_fills_only_on_its_own_display() {
     compositor.replay_events(&[(400_000, 0, "up", (0.5, 0.05))]);
     let differ = (0..952).step_by(2).flat_map(|y| (0..400).step_by(2).map(move |x| (x, y))).filter(|&p| before.pixel(p) != held.pixel(p)).count();
     assert_eq!(differ, 0, "the other display's list stays as it was");
+}
+
+#[test]
+fn where_there_is_no_whole_grid_the_strips_left_pull_ends_at_the_overview() {
+    for config in [common::FIXED, "version = 1\n[workspaces]\ncount = 1\ncolumns = 1\n"] {
+        let compositor = Compositor::start_configured("1520x952", 0, config);
+        let w = TestWindow::open(&compositor.wayland, "test.a", 0xff808080);
+        wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+        compositor.wait_still();
+        let mut events = Socket::connect_to(&compositor.ipc).unwrap();
+        assert_eq!(events.send(&Request::EventStream).unwrap(), Ok(Response::Handled));
+        let held = left_pull(&[65.0]);
+        compositor.replay_events(&held);
+        compositor.replay_events(&lift(&held));
+        let mut ticks = 0;
+        let outcome = loop {
+            match events.read_event().unwrap() {
+                Event::Feedback { kind: FeedbackKind::Haptic, .. } => ticks += 1,
+                Event::EdgeEnded { edge: EdgeKind::Top, outcome } => break outcome,
+                _ => {}
+            }
+        };
+        assert_eq!((ticks, outcome), (1, EdgeOutcome::Overview), "{config}: one stage, one tick");
+        let state = compositor.state();
+        assert_eq!((state.view, state.whole), (View::Overview, false), "{config}");
+    }
 }

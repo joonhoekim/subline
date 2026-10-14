@@ -520,6 +520,7 @@ pub enum EdgeOutcome {
     Dock,
     Home,
     Overview,
+    Whole,
     Strip,
     ControlCenter,
     Keyboard,

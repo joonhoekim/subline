@@ -8,9 +8,9 @@ use crate::{
     state::Subline,
 };
 
-/// A pull from the top left this long reaches the overview.
-const LEFT_PULL_MM: f64 = 30.0;
-
+/// A pull from the top left this long reaches the overview, and this long the whole grid.
+const LEFT_OVERVIEW_MM: f64 = 30.0;
+const LEFT_WHOLE_MM: f64 = 70.0;
 
 #[derive(Debug)]
 pub struct Shell {
@@ -158,27 +158,24 @@ impl Subline {
         if outcome != EdgeOutcome::Home && pulled && self.empty_shown() {
             self.empty_raise(false, 0.0);
         }
-        match outcome {
-            EdgeOutcome::Cancel if self.top_zone.is_none() => {}
-            EdgeOutcome::Dock => self.desk_mut().shell.dock = true,
-            EdgeOutcome::Home if self.empty_shown() => self.empty_raise(true, 0.0),
-            EdgeOutcome::Home => {
-                self.desk_mut().shell.view = View::Home;
-                self.desk_mut().shell.dock = false;
+        if let Some(zone) = self.top_zone.take() {
+            self.top_edge_outcome(zone, outcome);
+        } else {
+            match outcome {
+                EdgeOutcome::Dock => self.desk_mut().shell.dock = true,
+                EdgeOutcome::Home if self.empty_shown() => self.empty_raise(true, 0.0),
+                EdgeOutcome::Home => {
+                    self.desk_mut().shell.view = View::Home;
+                    self.desk_mut().shell.dock = false;
+                }
+                EdgeOutcome::Overview => {
+                    self.desk_mut().shell.view = View::Overview;
+                    self.desk_mut().shell.whole = false;
+                    self.desk_mut().shell.dock = true;
+                }
+                EdgeOutcome::Keyboard => self.osk_toggle_manual(true),
+                EdgeOutcome::Cancel | EdgeOutcome::Tap | EdgeOutcome::Whole | EdgeOutcome::Strip | EdgeOutcome::ControlCenter => {}
             }
-            EdgeOutcome::Overview => {
-                self.desk_mut().shell.view = View::Overview;
-                self.desk_mut().shell.whole = false;
-                self.desk_mut().shell.dock = true;
-            }
-            EdgeOutcome::Tap | EdgeOutcome::Strip | EdgeOutcome::ControlCenter | EdgeOutcome::Cancel
-                if self.top_zone.is_some() =>
-            {
-                let zone = self.top_zone.take().unwrap();
-                self.top_edge_outcome(zone, outcome);
-            }
-            EdgeOutcome::Tap | EdgeOutcome::Strip | EdgeOutcome::ControlCenter | EdgeOutcome::Cancel => {}
-            EdgeOutcome::Keyboard => self.osk_toggle_manual(true),
         }
         tracing::debug!(?outcome, shell = ?self.desk().shell, "edge");
         self.shell_changed();
@@ -188,11 +185,10 @@ impl Subline {
         let kind = match self.top_zone {
             Some(TopZone::Center { .. }) => PanelKind::Notifications,
             Some(TopZone::Right) => PanelKind::ControlCenter,
-            Some(TopZone::Left) if self.desk().shell.view == View::Ribbon && self.has_windows() => {
-                let mm = progress * self.recognizer.config.screen_mm.1;
-                let pulled = (mm / LEFT_PULL_MM).clamp(0.0, 1.0);
-                let zoom = 1.0 - pulled * (1.0 - self.overview_zoom());
-                self.desk_mut().camera.drag(zoom, 1.0);
+            Some(TopZone::Left) => {
+                if let Some(zoom) = self.left_pull_zoom(progress) {
+                    self.desk_mut().camera.drag(zoom, 1.0);
+                }
                 return;
             }
             _ => return,
@@ -201,6 +197,27 @@ impl Subline {
         if let Some(reveal) = self.panel_reveal_at(kind, finger) {
             self.desk_mut().shell.panel.drag(kind, reveal);
         }
+    }
+
+    /// The camera backs off with the finger from where it rested, never nearer: from the ribbon
+    /// to the overview, then on to the whole grid. None where it stays put.
+    fn left_pull_zoom(&self, progress: f64) -> Option<f64> {
+        let shell = &self.desk().shell;
+        let rest = match shell.view {
+            View::Ribbon if self.has_windows() => 1.0,
+            View::Overview if !shell.whole => self.overview_zoom(),
+            _ => return None,
+        };
+        let mm = progress * self.recognizer.config.screen_mm.1;
+        let overview = self.overview_zoom();
+        let zoom = match self.whole_zoom() {
+            Some(whole) if mm > LEFT_OVERVIEW_MM => {
+                let further = ((mm - LEFT_OVERVIEW_MM) / (LEFT_WHOLE_MM - LEFT_OVERVIEW_MM)).min(1.0);
+                overview - further * (overview - whole)
+            }
+            _ => 1.0 - (mm / LEFT_OVERVIEW_MM).clamp(0.0, 1.0) * (1.0 - overview),
+        };
+        Some(zoom.min(rest))
     }
 
     fn top_edge_outcome(&mut self, zone: TopZone, outcome: EdgeOutcome) {
@@ -217,12 +234,9 @@ impl Subline {
                 self.set_view(View::Home);
                 self.empty_raise_at_once();
             }
-            (TopZone::Left, EdgeOutcome::Cancel) => self.shell_changed(),
-            (TopZone::Left, _) => {
-                let zoomed = (1.0 - self.desk().camera.zoom(now)) / (1.0 - self.overview_zoom());
-                let view = if self.desk().shell.view != View::Ribbon || zoomed > 0.33 { View::Overview } else { View::Ribbon };
-                self.set_view(view);
-            }
+            (TopZone::Left, EdgeOutcome::Overview) => self.set_view(View::Overview),
+            (TopZone::Left, EdgeOutcome::Whole) => self.set_whole(),
+            (TopZone::Left, _) => self.shell_changed(),
             (TopZone::Center { x }, EdgeOutcome::Tap) => {
                 // The tap itself may have drawn the panel out a little.
                 if !self.desk().shell.panel.is_open(kind) && self.strip_count_at(x) {

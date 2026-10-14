@@ -1,9 +1,9 @@
 use std::time::Instant;
 
-use subline_gesture::{Axis, Edge, EdgeOutcome, Output, TouchEvent, projected, rubber_band};
+use subline_gesture::{Axis, Edge, EdgeOutcome, Output, TopStages, TouchEvent, projected, rubber_band};
 use subline_ipc::{Action, View};
 
-use crate::{motion::Motion, state::Subline};
+use crate::{motion::Motion, shell::TopZone, state::Subline};
 
 /// A three- or four-finger gesture, as `[gestures]` names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -193,7 +193,14 @@ impl Subline {
                 Output::EdgeBegin { edge, along } => {
                     self.edge = Some((edge, 0.0));
                     if edge == Edge::Top {
-                        self.top_zone = Some(self.top_zone_at(along));
+                        let zone = self.top_zone_at(along);
+                        self.top_zone = Some(zone);
+                        if zone == TopZone::Left {
+                            self.recognizer.set_top_stages(TopStages::Zoom { whole: self.whole_zoom().is_some() });
+                            if !self.desk().shell.whole {
+                                self.whole_pan_reset();
+                            }
+                        }
                     }
                 }
                 Output::EdgeUpdate { progress } => {
@@ -229,6 +236,7 @@ impl Subline {
                             EdgeOutcome::Dock => subline_ipc::EdgeOutcome::Dock,
                             EdgeOutcome::Home => subline_ipc::EdgeOutcome::Home,
                             EdgeOutcome::Overview => subline_ipc::EdgeOutcome::Overview,
+                            EdgeOutcome::Whole => subline_ipc::EdgeOutcome::Whole,
                             EdgeOutcome::Strip => subline_ipc::EdgeOutcome::Strip,
                             EdgeOutcome::ControlCenter => subline_ipc::EdgeOutcome::ControlCenter,
                             EdgeOutcome::Keyboard => subline_ipc::EdgeOutcome::Keyboard,
