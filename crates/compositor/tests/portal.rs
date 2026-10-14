@@ -315,3 +315,76 @@ fn the_picker_put_away_answers_nothing() {
     child.wait().unwrap();
     wait_for("the picker down", || c.state().chooser.is_none().then_some(()));
 }
+
+/// xdg-desktop-portal-wlr (`SUBLINE_TEST_XDPW` names its binary) shares a window picked on the
+/// sheet, as the portal asks it: a PipeWire stream of the window comes back. It makes a video
+/// stream on the session's PipeWire, so it runs only when asked for.
+#[test]
+fn xdpw_shares_the_window_picked_on_the_sheet() {
+    let Some(xdpw) = std::env::var_os("SUBLINE_TEST_XDPW") else { return };
+    let pipewire = std::env::var_os("XDG_RUNTIME_DIR").expect("the session's runtime dir, for its PipeWire");
+    let bus = Bus::start();
+    let c = Compositor::start_with("952x1520", 0, &[], &[]);
+    let w = TestWindow::open(&c.wayland, "test.share", 0xff33aa66);
+    wait_for("the window", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    let config = c.dir().join("xdpw.ini");
+    std::fs::write(&config, format!("[screencast]\nchooser_type=dmenu\nchooser_cmd={} msg choose-share --dmenu\n", env!("CARGO_BIN_EXE_subline"))).unwrap();
+    let mut portal_wlr = Command::new(xdpw)
+        .args(["-l", "INFO", "-c"])
+        .arg(&config)
+        .env("DBUS_SESSION_BUS_ADDRESS", &bus.address)
+        .env("WAYLAND_DISPLAY", &c.wayland)
+        .env("PIPEWIRE_RUNTIME_DIR", &pipewire)
+        .env(subline_ipc::SOCKET_ENV, &c.ipc)
+        .spawn()
+        .unwrap();
+    let conn = zbus::blocking::connection::Builder::address(bus.address.as_str()).unwrap().build().unwrap();
+    let dbus = zbus::blocking::fdo::DBusProxy::new(&conn).unwrap();
+    let wlr = "org.freedesktop.impl.portal.desktop.wlr";
+    wait_for("xdpw on the bus", || dbus.name_has_owner(wlr.try_into().unwrap()).ok().filter(|&on| on));
+    let cast = "org.freedesktop.impl.portal.ScreenCast";
+    let session = "/org/freedesktop/portal/desktop/session/1_9/cast";
+    let call = |method: &str, body: &dyn erased::Body| body.call(&conn, wlr, cast, method);
+    let (response, _) = call("CreateSession", &(path("/org/freedesktop/portal/desktop/request/1_9/a"), path(session), "org.test.Meet", options(&[])));
+    assert_eq!(response, 0);
+    let mut types = options(&[]);
+    types.insert("types".into(), OwnedValue::from(3u32));
+    // xdpw runs the chooser while the sources are selected.
+    let selected = {
+        let conn = conn.clone();
+        std::thread::spawn(move || erased::Body::call(&(path("/org/freedesktop/portal/desktop/request/1_9/b"), path(session), "org.test.Meet", types), &conn, wlr, cast, "SelectSources"))
+    };
+    let state = up(&c);
+    let window = state.cards.iter().find(|card| matches!(card.target, ShareTarget::Window(_))).expect("the window offered").clone();
+    shot(&c, "xdpw.png");
+    tap_at(&c, window.rect);
+    assert_eq!(selected.join().unwrap().0, 0);
+    let reply = conn.call_method(Some(wlr), PATH, Some(cast), "Start", &(path("/org/freedesktop/portal/desktop/request/1_9/c"), path(session), "org.test.Meet", "", options(&[]))).unwrap();
+    let (response, results): (u32, HashMap<String, OwnedValue>) = reply.body().deserialize().unwrap();
+    assert_eq!(response, 0, "{results:?}");
+    let streams = <Vec<(u32, HashMap<String, OwnedValue>)>>::try_from(results["streams"].try_clone().unwrap()).unwrap();
+    assert_eq!(streams.len(), 1);
+    assert!(streams[0].0 > 0, "a PipeWire node");
+    assert_eq!(u32::try_from(&streams[0].1["source_type"]).unwrap(), 2, "a window");
+    conn.call_method(Some(wlr), session, Some("org.freedesktop.impl.portal.Session"), "Close", &()).unwrap();
+    let _ = portal_wlr.kill();
+    let _ = portal_wlr.wait();
+}
+
+mod erased {
+    use std::collections::HashMap;
+
+    use zbus::{blocking::Connection, zvariant::OwnedValue};
+
+    /// A call's body of any shape, answered with (response, results).
+    pub trait Body {
+        fn call(&self, conn: &Connection, dest: &str, iface: &str, method: &str) -> (u32, HashMap<String, OwnedValue>);
+    }
+
+    impl<T: serde::Serialize + zbus::zvariant::DynamicType> Body for T {
+        fn call(&self, conn: &Connection, dest: &str, iface: &str, method: &str) -> (u32, HashMap<String, OwnedValue>) {
+            let reply = conn.call_method(Some(dest), super::PATH, Some(iface), method, self).unwrap();
+            reply.body().deserialize().unwrap()
+        }
+    }
+}
