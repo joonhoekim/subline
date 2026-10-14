@@ -2,6 +2,8 @@
 //! policy says what the state is now and what is to be done. Nothing here reads a clock, waits
 //! or talks to a service, so every rule is tested with a clock the test moves.
 
+pub mod light;
+
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
