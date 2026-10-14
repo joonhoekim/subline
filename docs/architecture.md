@@ -92,7 +92,7 @@ graph TB
     notify["notify/<br/>server·model·view·touch·image"]
     cc["control_center/<br/>tiles 타일 표 TILES·items 머리 단추·슬라이더·전원 항목·메뉴의 표<br/>detail 자세히 표 DETAILS·join Wi-Fi 비밀번호<br/>model·view·touch·ipc"]
     screens2["osk.rs·osd.rs·switcher.rs·indicator.rs·launch.rs·cursor.rs<br/>chooser.rs 화면 공유 고르기"]
-    modal["greeter.rs·greetd.rs<br/>lock/: mod 자리·client·own·unlock·model·dots·pam<br/>모달"]
+    modal["greeter.rs·greetd.rs<br/>lock/: mod 자리·client·own·unlock·model·style·draw·clock·notes·thumb·glance·dots·user·pam<br/>모달"]
     layers["layers.rs<br/>layer 표면"]
   end
   subgraph drawsg["그리기"]
@@ -446,7 +446,7 @@ graph TB
 | 그리터와 잠금 | **modal** (`modal()`, `ModalKind`) | 옛 `greeter.is_some()` 검사 |
 | 화면·잠금·잠을 정하는 것 | **policy** (`subline_power::Policy`, 사건 `Event`, 할 일 `Effect`), 컴포지터 쪽은 **Power**(`power.rs`) | 제공 층의 전원 프로필은 `providers::Power` |
 | 잠금 자리를 채운 것 | **Holder** (`lock/mod.rs`: `Own`·`Client`·`Waiting`·`StandingIn`·`Broken`) | 클라이언트의 것은 `lock::Client`(옛 `lock.rs`의 `Lock`) |
-| 자체 잠금의 풀기 칸과 비밀번호 | **Unlock**(`lock/unlock.rs`, 단계 `Stage`, 버퍼 `Secret`), 잠금 화면이 보이는 것은 **model**(`lock/model.rs`), 모양은 **style**(`lock.style`, 지금 `dots.rs`의 E) | |
+| 자체 잠금의 풀기 칸과 비밀번호 | **Unlock**(`lock/unlock.rs`, 단계 `Stage`, 버퍼 `Secret`), 잠금 화면이 보이는 것은 **model**(`lock/model.rs`), 모양은 **style**(`lock.style`, `lock/style.rs`의 `Styles`가 고른다: 내장 A `clock.rs`·B `notes.rs`·C `thumb.rs`·D `glance.rs`·E `dots.rs`, 사용자 스타일 `user.rs`), 그리는 조각은 **Item**(`lock/draw.rs`) | 사용자 스타일 파일은 `subline_config::lock_style` |
 | 덮개·태블릿 모드 스위치의 상태 | **Switches** (`input/switch.rs`), 덮개가 내장 패널을 끈 것은 `panel_held` | |
 | 터치패드 제스처를 누가 갖는지와 그 인식 | **PadGestures** (`input/touchpad.rs`), 인식은 `subline-gesture`의 **Touchpad** | |
 | Alt+Tab의 최근 창과 줄 | **Switcher** (`switcher.rs`) | 셸 단축키를 막는 앱의 것은 inhibitor(Smithay) |
@@ -476,7 +476,7 @@ graph TB
 | 7 설정 앱 | 했다 | |
 | 이름 맞추기 | 했다 | 겹치는 타입 이름(아래) |
 | 입력 장치([다음 할 일](design/roadmap.md#다음-할-일) 1) | 했다(2026-10-14): 기능 키, 덮개·태블릿 모드, 마우스·터치패드 설정, xkb 배열, 터치패드 제스처와 pointer-gestures, Alt+Tab, primary selection, keyboard-shortcuts-inhibit | 화상 키보드가 QWERTY 아닌 배열의 글자를 그릴지 \[미결\] |
-| 전원 상태와 자체 잠금([다음 할 일](design/roadmap.md#다음-할-일) 3·4) | 했다(2026-10-14): `subline-power`, `power.rs`, `providers/logind.rs`, `lock/`(자리·클라이언트·자체 잠금·풀기·모델·모양 E·PAM). portal Inhibit은 7에서 | 모양 A–D와 TOML 스타일 |
+| 전원 상태와 자체 잠금([다음 할 일](design/roadmap.md#다음-할-일) 3·4) | 했다(2026-10-14): `subline-power`, `power.rs`, `providers/logind.rs`, `lock/`(자리·클라이언트·자체 잠금·풀기·모델·모양 A–E와 사용자 스타일(2026-10-15)·PAM). portal Inhibit은 7에서 | 잠금 화면의 흐림(지금은 어둡게), B의 "알림을 누르면 그 앱으로" |
 | 끌어 놓기([다음 할 일](design/roadmap.md#다음-할-일) 2) | 했다(2026-10-15): `dnd.rs`, 표면 표의 `DragIcon`, `tests/dnd.rs`와 시험 클라이언트 `common/dnd.rs` | 다른 칸으로 넘기는 방법(가장자리 머물기 `dnd.edge_dwell` 기본 꺼짐 \[잠정\], 오버뷰 길은 제안)과 다른 번호 격자 \[미결\], X11 앱과의 끌기, 셸 화면을 놓을 곳으로 |
 | 화면 색([다음 할 일](design/roadmap.md#다음-할-일) 5) | 했다(2026-10-15): `subline-color`, `color/`(CTM·LUT·셰이더 색 단계), `protocols/gamma_control.rs`, `brightness.rs`와 `providers/light.rs`, `access.rs`, `subline_motion::set_pace`, control center의 야간 조명 타일, `tests/color.rs`·`gpu.rs`·`drm.rs`의 시험 | CRTC 속성을 따로 막는 커밋으로 보낸다(아래 남은 것), 해 질 녘 일정 \[미결\] |
 | control center 2.0([다음 할 일](design/roadmap.md#다음-할-일) 6) | 했다(2026-10-15): `subline-services`, `control_center/`의 `items`·`detail`·`join`·`ipc`, `providers/bluez.rs`, `screencast.rs`, `subline_sysinfo::rfkill`, 설정 앱 `tiles.rs`, `tests/control.rs`와 가짜 시스템 `common/services.rs` | 비밀 에이전트 없이 한 번 넘기는 비밀번호, PIN을 묻는 블루투스 기기, 화면 녹화의 소리 \[잠정\] |
