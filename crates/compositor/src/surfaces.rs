@@ -263,6 +263,8 @@ pub enum ModalKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SurfaceId {
     Cursor,
+    /// A client's drag and drop icon, under the cursor and over all else.
+    DragIcon,
     Osd,
     /// Alt+Tab's strip of windows.
     Switcher,
@@ -319,6 +321,7 @@ use SurfaceId::*;
 /// Front to back. A finger goes first to the banner, which is drawn under the panel.
 pub const SURFACES: &[Surface] = &[
     row(Cursor, None, None, None, None),
+    row(DragIcon, None, None, None, None),
     row(Osd, Some("cursor+osd"), None, None, None),
     row(Switcher, Some("switcher"), None, None, None),
     row(Overlay, Some("overlay"), Some(2), None, None),
@@ -517,6 +520,7 @@ impl Subline {
         for surface in SURFACES.iter().filter(|s| s.id.takes_part(modal)) {
             match surface.id {
                 Cursor => elements.extend(self.cursor_elements(renderer, scale, view)),
+                DragIcon => elements.extend(self.dnd_elements(renderer, scale, view)),
                 Osd if keyboard => elements.extend(self.parts(here, |p| p.osd.render(&p.cx, &mut draw!(p, renderer, scale), p.providers))),
                 Switcher if keyboard => elements.extend(self.parts(here, |p| p.switcher.render(&p.cx, &mut draw!(p, renderer, scale), p.home))),
                 Strip => elements.extend(self.strip_elements(here, renderer, scale)),
@@ -606,7 +610,7 @@ mod tests {
         assert_eq!(
             stack,
             [
-                Cursor, Osd, Switcher, Overlay, Strip, Panel, Banner, Launch, Indicator, Osk, Modal, Dock, Fullscreen, Hints, Top, Home, Cover, Tiles, Overview,
+                Cursor, DragIcon, Osd, Switcher, Overlay, Strip, Panel, Banner, Launch, Indicator, Osk, Modal, Dock, Fullscreen, Hints, Top, Home, Cover, Tiles, Overview,
                 Windows, Bottom, Background, Wallpaper
             ]
         );

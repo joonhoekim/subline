@@ -211,6 +211,7 @@ impl Subline {
     pub fn frame_begin(&mut self) {
         if !std::mem::replace(&mut self.frames.ticked, true) {
             self.tick_motion();
+            self.dnd_follow();
         }
     }
 
@@ -390,6 +391,7 @@ impl Subline {
         self.input_popup_frames(output, time, THROTTLE);
         self.layers_send_frames(output, time, THROTTLE);
         self.lock_send_frames(output, time);
+        self.dnd_send_frames(output, time);
     }
 
     /// One refresh of `output`.

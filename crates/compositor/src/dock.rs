@@ -1091,6 +1091,11 @@ impl Subline {
         self.with_dock(here, |dock, cx, scene, kit, _, _| dock.claims(cx, scene, kit, event))
     }
 
+    /// The dock at hand shows at `pos`.
+    pub fn dock_covers(&mut self, here: &Here, pos: Point<f64, Logical>) -> bool {
+        self.with_dock(here, |dock, cx, scene, kit, _, _| dock.item_at(cx, scene, kit, pos).is_some())
+    }
+
     pub fn dock_touch(&mut self, here: &Here, t_us: u64, event: TouchEvent) {
         self.with_dock(here, |dock, cx, scene, kit, _, _| dock.touch(cx, scene, kit, t_us, event));
     }

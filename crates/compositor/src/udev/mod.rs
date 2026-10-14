@@ -177,6 +177,7 @@ pub fn init(event_loop: &mut EventLoop<'static, State>, sub: &mut Subline, place
                 udev.libinput.suspend();
                 udev.drm.pause();
             }
+            state.dnd_cancel();
             state.frames_paused();
             state.keys.lost();
         }

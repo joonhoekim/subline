@@ -620,9 +620,10 @@ impl Subline {
     /// main one) and come back when it does. Turned off (or made a mirror) with the keyboard on
     /// it, the grid it showed stays in sight on the display taking it, and the keyboard goes
     /// along. A pointer that was on it comes back to the nearest
-    /// place that is still shown, and the keyboard to the panel.
+    /// place that is still shown, and the keyboard to the panel. A drag under way is cancelled.
     pub fn remove_display(&mut self, output: &Output, turned_off: bool) {
         let Some(i) = self.displays.index(output) else { return };
+        self.dnd_cancel();
         let focused = turned_off && self.keyboard_index() == Some(i);
         if self.current_index() == Some(i) && self.displays.list.len() > 1 {
             let to = if i == 0 { 1 } else { 0 };

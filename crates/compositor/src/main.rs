@@ -6,6 +6,7 @@ mod capture;
 mod control_center;
 mod cursor;
 mod displays;
+mod dnd;
 mod dock;
 mod draw;
 mod empty;

@@ -142,6 +142,8 @@ pub struct Subline {
     pub switches: crate::input::Switches,
     pub touchpad: crate::input::PadGestures,
     pub switcher: crate::switcher::Switcher,
+    /// A client's drag and drop under way.
+    pub dnd: Option<crate::dnd::Drag>,
     /// The touchscreen of the touch going down now.
     pub touch_device: Option<smithay::reexports::input::Device>,
     /// Touches on a display not shown, let go by.
@@ -238,6 +240,7 @@ impl Subline {
             switches: Default::default(),
             touchpad: Default::default(),
             switcher: Default::default(),
+            dnd: None,
             touch_device: None,
             touch_dropped: Vec::new(),
             cc: Default::default(),
@@ -280,6 +283,7 @@ impl Subline {
                 unsafe {
                     display.get_mut().dispatch_clients(&mut state.sub).unwrap();
                 }
+                state.dnd_check();
                 // Replies (a roundtrip's callback) must go out even when no frame is drawn.
                 let _ = state.display_handle.flush_clients();
                 Ok(PostAction::Continue)

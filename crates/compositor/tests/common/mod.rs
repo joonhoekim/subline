@@ -5,6 +5,7 @@ pub mod calendar;
 pub mod capture;
 pub mod client;
 pub mod dmabuf;
+pub mod dnd;
 pub mod input_method;
 pub mod keys;
 pub mod shell;

@@ -123,9 +123,9 @@ impl Subline {
     }
 
     /// The one key path. A release goes where its press went. A press: the system's keys (VT
-    /// switch, Ctrl+Alt+Backspace unless locked), shortcuts, the open panel, Esc in the overview, then who
-    /// owns text input (`text_owner`): a shell field, a search typed on home, the input method's
-    /// grab, the built-in composition; the rest to the app. `compose` is false for the keys the
+    /// switch, Ctrl+Alt+Backspace unless locked), Esc during a drag, shortcuts, the open panel,
+    /// Esc in the overview, then who owns text input (`text_owner`): a shell field, a search
+    /// typed on home, the input method's grab, the built-in composition; the rest to the app. `compose` is false for the keys the
     /// OSK sends, which composes on its own and never starts a search.
     pub fn key_input(&mut self, keycode: Keycode, key_state: KeyState, time: InputTime, compose: bool) {
         let code = keycode.raw();
@@ -168,6 +168,11 @@ impl Subline {
                 // out of one whose client died and left the screen black.
                 if mods.ctrl && mods.alt && sym == smithay::input::keyboard::Keysym::BackSpace && !state.lock_held() {
                     state.loop_signal.stop();
+                    return FilterResult::Intercept(None);
+                }
+                if sym == Keysym::Escape && state.dnd.is_some() {
+                    state.dnd_cancel();
+                    state.keys.suppressed.push(code);
                     return FilterResult::Intercept(None);
                 }
                 let owner = state.keyboard_owner();

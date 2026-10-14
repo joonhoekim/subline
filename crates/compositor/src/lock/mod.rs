@@ -158,8 +158,10 @@ impl Subline {
         self.request_redraw();
     }
 
-    /// Everything let go of before the lock covers it: fingers, the pointer's grab, the keyboard.
+    /// Everything let go of before the lock covers it: a drag, fingers, the pointer's grab, the
+    /// keyboard.
     fn lock_take(&mut self) {
+        self.dnd_cancel();
         self.touch_cancel_all();
         self.lock.hangul = self.osk_hangul();
         self.osk_latin(true);

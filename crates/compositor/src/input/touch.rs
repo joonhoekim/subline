@@ -58,7 +58,10 @@ impl Subline {
                     return;
                 };
                 self.compose_flush();
-                self.focus_at(pos);
+                // Another finger during a drag is the drag's, which takes no more.
+                if self.dnd.is_none() {
+                    self.focus_at(pos);
+                }
                 let under = self.surface_under(pos);
                 tracing::debug!(slot, x, y, app = under.is_some(), "touch to app");
                 touch.down(
@@ -71,7 +74,10 @@ impl Subline {
                 let Some(pos) = self.denormalized(x, y) else {
                     return;
                 };
-                let under = self.surface_under(pos);
+                let under = match self.dnd_moved(crate::dnd::By::Touch(slot), pos) {
+                    Some(target) => target,
+                    None => self.surface_under(pos),
+                };
                 touch.motion(self, under, &TouchMotionEvent { slot: Some(slot).into(), location: pos, time });
             }
             TouchEvent::Up { slot } => {

@@ -59,6 +59,9 @@ impl CompositorHandler for Subline {
         while let Some(parent) = get_parent(&root) {
             root = parent;
         }
+        if self.dnd_commit(&root) {
+            return;
+        }
         let found = self.window_for_surface(&root);
         match found.as_ref().and_then(|w| self.display_showing(w)) {
             Some(output) => self.queue_redraw(&output),

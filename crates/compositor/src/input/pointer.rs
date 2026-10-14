@@ -104,7 +104,10 @@ impl Subline {
         {
             self.focus_output(&now);
         }
-        let under = self.pointer_under(pos);
+        let under = match self.dnd_moved(crate::dnd::By::Pointer, pos) {
+            Some(target) => target,
+            None => self.pointer_under(pos),
+        };
         pointer.motion(self, under, &MotionEvent { location: pos, serial: SERIAL_COUNTER.next_serial(), time });
         pointer.frame(self);
     }
@@ -140,7 +143,8 @@ impl Subline {
         if pressed && !self.shell_pointer && !self.touching() && let Some(output) = self.output_at(at) {
             self.focus_output(&output);
         }
-        let free = self.modal().is_none();
+        // A drag holds the pointer: its buttons are the drag's, never the shell's.
+        let free = self.modal().is_none() && self.dnd.is_none();
         if pressed && button == BTN_LEFT && !self.shell_pointer && free && self.strip_click(at) {
             return;
         }
