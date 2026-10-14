@@ -174,3 +174,24 @@ fn a_restart_keeps_the_process_and_brings_the_windows_back() {
     assert_eq!(sl.sockets(), (wayland, ipc));
     assert!(sl.fds() <= fds + 3, "descriptors leaked across two execs: {} before, {} after", fds, sl.fds());
 }
+
+#[test]
+fn a_locked_session_comes_back_locked() {
+    let dir = PathBuf::from(format!("/tmp/sl-restart-lock-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("subline")).unwrap();
+    let mut sl = Instance::start(&dir);
+    assert_eq!(sl.try_send(&Request::Action(subline_ipc::Action::Lock)), Some(Response::Handled));
+    wait_for("locked", || sl.state().locked.then_some(()));
+    sl.restart();
+    sl.sockets();
+    let s = wait_for("locked again", || Some(sl.state()).filter(|s| s.locked && s.power.lock == "locked"));
+    assert_eq!(s.power.holder.as_deref(), Some("own"));
+
+    // Unlocked, the next restart comes back unlocked (the lock is taken before the first answer).
+    assert_eq!(sl.try_send(&Request::Power(subline_ipc::PowerHook::Unlock)), Some(Response::Handled));
+    wait_for("unlocked", || (!sl.state().locked).then_some(()));
+    sl.restart();
+    sl.sockets();
+    assert!(!sl.state().locked);
+}

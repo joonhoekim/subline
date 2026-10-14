@@ -213,6 +213,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if !greeter {
         state.power_start(drm || headless.is_some(), drm && own_seat);
+        if restart::restarted_locked() {
+            state.power_event(subline_power::Event::Lock);
+        }
     }
     if greeter {
         state.greeter_start();
@@ -246,7 +249,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if state.restart_requested {
         let socket = state.socket_name.clone();
         let seat = state.backend.seat_source();
-        restart::run(socket, move || {
+        let locked = state.lock.locked;
+        restart::run(socket, locked, move || {
             drop(state);
             // Sources that hold the loop's handle keep it alive: the seat is let go by hand.
             if let Some(token) = seat {

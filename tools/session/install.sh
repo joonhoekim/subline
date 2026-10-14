@@ -20,13 +20,8 @@ restart() {
     fi
     idle_ms=$(printf '%s\n' "$state" | sed -n 's/^ *"idle_ms": *\([0-9]*\).*/\1/p')
     screen_off=$(printf '%s\n' "$state" | sed -n 's/^ *"screen_off": *\(true\|false\).*/\1/p')
-    locked=$(printf '%s\n' "$state" | sed -n 's/^ *"locked": *\(true\|false\).*/\1/p')
     if [ -z "$idle_ms" ]; then
         echo "the running subline is too old to say whether its owner is there: log in again (Ctrl+Alt+Backspace)"
-        return 0
-    fi
-    if [ "$locked" = true ]; then
-        echo "the session is locked, and a restart would come back unlocked: log in again, or restart once unlocked"
         return 0
     fi
     if [ "$screen_off" != true ] && [ "$idle_ms" -lt $((idle_min * 60000)) ]; then

@@ -274,8 +274,7 @@ impl Subline {
             self.request_redraw();
         }
         // The shell is not to be worked from outside past a lock; input goes to the lock surfaces.
-        // A restart would come back unlocked: the locker goes with the old connection.
-        if self.lock.locked && !matches!(request, Request::Action(Action::Lock | Action::Suspend)) && matches!(request, Request::Action(_) | Request::Workspace(_) | Request::Grid(_) | Request::SendToGrid(_) | Request::Restart) {
+        if self.lock.locked && !matches!(request, Request::Action(Action::Lock | Action::Suspend)) && matches!(request, Request::Action(_) | Request::Workspace(_) | Request::Grid(_) | Request::SendToGrid(_)) {
             return Err("the session is locked".into());
         }
         match request {

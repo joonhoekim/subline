@@ -14,6 +14,8 @@ use std::{
 
 /// Set for the new image only: the Wayland display it takes again.
 const RESTARTED: &str = "SUBLINE_RESTARTED";
+/// Set for the new image only: the one before was locked, so this one starts locked.
+const RESTARTED_LOCKED: &str = "SUBLINE_RESTARTED_LOCKED";
 /// A drop that hangs must not keep the screen black: exec anyway past this.
 const TEARDOWN_WAIT: Duration = Duration::from_secs(5);
 const HELPERS_WAIT: Duration = Duration::from_secs(1);
@@ -22,6 +24,7 @@ struct Start {
     args: Vec<OsString>,
     env: Vec<(OsString, OsString)>,
     restarted: Option<OsString>,
+    locked: bool,
     /// Descriptors the starter passed on, by number, device and inode: passed on again.
     inherited: Vec<(i32, u64, u64)>,
 }
@@ -34,17 +37,24 @@ static HELPERS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 /// Before anything changes the environment. Safety: while single-threaded.
 pub unsafe fn remember() {
     let restarted = std::env::var_os(RESTARTED);
-    if restarted.is_some() {
-        unsafe { std::env::remove_var(RESTARTED) };
+    let locked = std::env::var_os(RESTARTED_LOCKED).is_some();
+    unsafe {
+        std::env::remove_var(RESTARTED);
+        std::env::remove_var(RESTARTED_LOCKED);
     }
     let inherited = open_fds().into_iter().filter_map(|fd| Some((fd, identity(fd)?))).map(|(fd, (dev, ino))| (fd, dev, ino)).collect();
-    let start = Start { args: std::env::args_os().collect(), env: std::env::vars_os().collect(), restarted, inherited };
+    let start = Start { args: std::env::args_os().collect(), env: std::env::vars_os().collect(), restarted, locked, inherited };
     let _ = START.set(start);
 }
 
 /// The Wayland display the image before had, when this one is a restart.
 pub fn restarted() -> Option<String> {
     START.get()?.restarted.as_ref().map(|s| s.to_string_lossy().into_owned())
+}
+
+/// The image before was locked when it restarted.
+pub fn restarted_locked() -> bool {
+    START.get().is_some_and(|s| s.restarted.is_some() && s.locked)
 }
 
 /// Spawns a helper that goes when the compositor does, restarts included.
@@ -111,7 +121,7 @@ fn close_on_exec(inherited: &[(i32, u64, u64)]) {
     }
 }
 
-fn exec(socket: &OsString) -> ! {
+fn exec(socket: &OsString, locked: bool) -> ! {
     let Some(start) = START.get() else {
         tracing::error!("restart: the start was not remembered");
         std::process::exit(1);
@@ -123,14 +133,18 @@ fn exec(socket: &OsString) -> ! {
     if let Some(arg0) = start.args.first() {
         command.arg0(arg0);
     }
-    let err = command.args(start.args.iter().skip(1)).env_clear().envs(start.env.iter().cloned()).env(RESTARTED, socket).exec();
+    command.args(start.args.iter().skip(1)).env_clear().envs(start.env.iter().cloned()).env(RESTARTED, socket);
+    if locked {
+        command.env(RESTARTED_LOCKED, "1");
+    }
+    let err = command.exec();
     tracing::error!(%err, binary = %binary.display(), "restart: exec failed");
     std::process::exit(1);
 }
 
 /// After the loop stopped for a restart: helpers stop, everything else is dropped as at logout
 /// (the seat is released, DRM master dropped, sockets removed), then the binary execs again.
-pub fn run<T>(socket: OsString, teardown: T) -> !
+pub fn run<T>(socket: OsString, locked: bool, teardown: T) -> !
 where
     T: FnOnce(),
 {
@@ -139,10 +153,10 @@ where
     std::thread::spawn(move || {
         std::thread::sleep(TEARDOWN_WAIT);
         tracing::error!("restart: teardown hangs; exec anyway");
-        exec(&late);
+        exec(&late, locked);
     });
     teardown();
-    exec(&socket);
+    exec(&socket, locked);
 }
 
 /// Children of the image before (apps it launched) are this one's now, with nobody waiting on
