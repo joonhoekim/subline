@@ -87,7 +87,7 @@ impl crate::panel::Panel {
                 _ => MediaCommand::PlayPause,
             }),
             Hit::Slider(_) => {}
-            Hit::Expand => {
+            Hit::Expand(_) => {
                 let open = self.cc.expand.target() <= 0.5;
                 self.cc.expand.go(open, 0.0, now, omega);
             }
@@ -95,33 +95,10 @@ impl crate::panel::Panel {
                 let follow = !cx.settings.flag("keyboard.follow_physical");
                 cx.fx.push(Fx::Settings(vec![("keyboard.follow_physical", Value::Bool(follow))]));
             }
-            Hit::Toggle(KEYBOARD) => cx.fx.push(Fx::KeyboardTile),
-            Hit::Toggle(i) => {
-                let s = &mut *kit.providers;
-                match i {
-                    0 => {
-                        if let Some(on) = s.network.wifi {
-                            s.network.wifi = Some(!on);
-                            s.send(SystemCommand::Wifi(!on));
-                        }
-                    }
-                    1 => {
-                        if let Some(on) = s.bluetooth.on {
-                            s.bluetooth.on = Some(!on);
-                            s.send(SystemCommand::Bluetooth(!on));
-                        }
-                    }
-                    2 => cx.fx.push(Fx::RotationLock),
-                    4 => kit.notes.quiet = !kit.notes.quiet,
-                    6 => cx.fx.push(Fx::DarkStyle),
-                    _ => {
-                        if let Some(on) = s.power.saver {
-                            s.power.saver = Some(!on);
-                            s.send(SystemCommand::PowerSaver(!on));
-                        }
-                    }
-                }
-            }
+            Hit::Tile(tile) => match tile.row().tap {
+                Tap::Page(tap) => tap(kit),
+                Tap::Shell(_) => cx.fx.push(Fx::Tile(tile)),
+            },
         }
         cx.redraw();
         true

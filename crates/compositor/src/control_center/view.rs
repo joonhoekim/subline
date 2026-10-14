@@ -48,8 +48,8 @@ pub(super) struct CcLayout {
     pub(super) hits: Vec<(Rectangle<i32, Logical>, Hit)>,
     pub(super) sliders: Vec<(Point<i32, Logical>, Rectangle<i32, Logical>)>,
     pub(super) media: Option<Rectangle<i32, Logical>>,
-    /// The keyboard tile's menu as far as it is open, and how open.
-    pub(super) sub: Option<(Rectangle<i32, Logical>, f64)>,
+    /// A tile's menu as far as it is open, and how open.
+    pub(super) sub: Option<(Menu, Rectangle<i32, Logical>, f64)>,
 }
 
 impl crate::panel::Panel {
@@ -73,22 +73,25 @@ impl crate::panel::Panel {
             }
         } else {
             let pill_w = (inner - GAP) / 2;
-            for i in 0..TOGGLES {
+            let mut menu = None;
+            for (i, row) in TILES.iter().enumerate() {
                 let mut rect = Rectangle::new((x + (i as i32 % 2) * (pill_w + GAP), y).into(), (pill_w, PILL_H).into());
-                if i == KEYBOARD {
+                if row.menu.is_some() {
                     rect.size.w -= CHEVRON;
-                    hits.push((Rectangle::new((rect.loc.x + rect.size.w, y).into(), (CHEVRON, PILL_H).into()), Hit::Expand));
+                    hits.push((Rectangle::new((rect.loc.x + rect.size.w, y).into(), (CHEVRON, PILL_H).into()), Hit::Expand(row.tile)));
+                    menu = row.menu;
                 }
-                hits.push((rect, Hit::Toggle(i)));
-                if i % 2 == 1 || i == TOGGLES - 1 {
-                    y += PILL_H + GAP;
+                hits.push((rect, Hit::Tile(row.tile)));
+                if i % 2 == 0 && i != TILES.len() - 1 {
+                    continue;
                 }
-                if i == KEYBOARD | 1 {
+                y += PILL_H + GAP;
+                if let Some(menu) = menu.take() {
                     let open = self.cc.expand.value(frame).max(0.0);
                     let card = Rectangle::new((x, y).into(), (inner, (open * SUB_H as f64).round() as i32).into());
                     if card.size.h > 0 {
                         hits.push((card, Hit::Follow));
-                        sub = Some((card, open));
+                        sub = Some((menu, card, open));
                     }
                     y += (open * (SUB_H + GAP) as f64).round() as i32;
                 }
@@ -144,7 +147,7 @@ impl crate::panel::Panel {
         let mut fills: Vec<(Rectangle<i32, Logical>, [u8; 4], f64)> = Vec::new();
         let hold = self.cc.hold.map(|(hit, press)| (hit, press.fraction(frame)));
         texts.push((facts.battery.clone(), FONT, layout.header, WHITE, true));
-        let toggles = facts.toggles.clone();
+        let tiles = facts.tiles.clone();
         let media = providers.active_player().cloned();
         let center = |r: &Rectangle<i32, Logical>, side: i32| Rectangle::new((r.loc.x + (r.size.w - side) / 2, r.loc.y + (r.size.h - side) / 2).into(), (side, side).into());
         for (rect, hit) in &layout.hits {
@@ -159,18 +162,19 @@ impl crate::panel::Panel {
                     let on = *hit == Hit::Power && self.cc.power_menu;
                     shapes.push((*rect, BUTTON / 2, if on { ACCENT } else { RAISED }));
                 }
-                Hit::Expand => {
+                Hit::Expand(tile) => {
                     let open = self.cc.expand.value(frame) > 0.5;
-                    let on = toggles[KEYBOARD].0 == Some(true);
+                    let on = tiles[tile as usize].0 == Some(true);
                     marks.push((if open { "pan-down-symbolic" } else { "pan-end-symbolic" }, center(rect, BUTTON_ICON)));
                     let line = Rectangle::new((rect.loc.x, rect.loc.y + 14).into(), (1, rect.size.h - 28).into());
                     shapes.push((line, 0, if on { DETAIL_ON } else { MUTED }));
                 }
                 Hit::Follow => {}
-                Hit::Toggle(i) => {
-                    let (on, detail) = &toggles[i];
+                Hit::Tile(tile) => {
+                    let row = tile.row();
+                    let (on, detail) = &tiles[tile as usize];
                     let name_at = rect.loc + Point::from((PAD, rect.size.h / 2 - 9));
-                    texts.push((toggle_name(i), FONT, name_at, if on.is_some() { WHITE } else { MUTED }, true));
+                    texts.push(((row.name)(), FONT, name_at, if on.is_some() { WHITE } else { MUTED }, true));
                     let detail_color = if *on == Some(true) { DETAIL_ON } else { MUTED };
                     texts.push((detail.clone(), FONT_SMALL, rect.loc + Point::from((PAD, rect.size.h / 2 + 10)), detail_color, true));
                     let color = match on {
@@ -178,7 +182,7 @@ impl crate::panel::Panel {
                         Some(false) => RAISED,
                         None => FIELD_BG,
                     };
-                    let pill = if i == KEYBOARD { Rectangle::new(rect.loc, (rect.size.w + CHEVRON, rect.size.h).into()) } else { *rect };
+                    let pill = if row.menu.is_some() { Rectangle::new(rect.loc, (rect.size.w + CHEVRON, rect.size.h).into()) } else { *rect };
                     shapes.push((pill, PILL_H / 2, color));
                 }
                 Hit::Media(method) => {
@@ -236,8 +240,10 @@ impl crate::panel::Panel {
         }
 
         let mut elements = Vec::new();
-        if let Some((card, open)) = layout.sub {
-            elements.extend(sub_elements(paint, renderer, scale, facts.follow, card, open));
+        if let Some((menu, card, open)) = layout.sub {
+            match menu {
+                Menu::Follow => elements.extend(follow_elements(paint, renderer, scale, facts.follow, card, open)),
+            }
         }
         if let (Some(card), Some(m)) = (layout.media, &media) {
             let text_w = card.size.w - 2 * PAD - 3 * (MEDIA_BUTTON + 4);
@@ -273,7 +279,7 @@ impl crate::panel::Panel {
 
 /// The keyboard tile's menu: one row, following the physical keyboard. Its words fade in as it
 /// opens.
-fn sub_elements<R>(paint: &mut crate::text::Paint, renderer: &mut R, scale: f64, follow: bool, card: Rectangle<i32, Logical>, open: f64) -> Vec<ShellElement<R>>
+fn follow_elements<R>(paint: &mut crate::text::Paint, renderer: &mut R, scale: f64, follow: bool, card: Rectangle<i32, Logical>, open: f64) -> Vec<ShellElement<R>>
 where
     R: Renderer + ImportAll + ImportMem,
     R::TextureId: Clone + Send + 'static,

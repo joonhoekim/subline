@@ -5,6 +5,7 @@ use subline_config::Value;
 use subline_i18n::tr;
 use subline_sysinfo::Charge;
 
+use super::tiles::{COUNT, TILES, Tile};
 use crate::{
     motion::Reveal,
     panel::PanelKind,
@@ -14,22 +15,8 @@ use crate::{
     touch::LongPress,
 };
 
-pub(super) const TOGGLES: usize = 7;
-pub(super) const KEYBOARD: usize = 3;
 pub(super) const SLIDERS: usize = 2;
 pub(super) const VOLUME: usize = 1;
-
-pub(super) fn toggle_name(i: usize) -> String {
-    match i {
-        0 => tr!("control-wifi"),
-        1 => tr!("control-bluetooth"),
-        2 => tr!("control-rotation-lock"),
-        3 => tr!("control-keyboard"),
-        4 => tr!("control-do-not-disturb"),
-        5 => tr!("control-power-saver"),
-        _ => tr!("control-dark-style"),
-    }
-}
 
 pub(super) fn slider_name(i: usize) -> String {
     match i {
@@ -43,9 +30,9 @@ pub(super) enum Hit {
     Screenshot,
     Settings,
     Power,
-    Toggle(usize),
-    /// The keyboard tile's menu, opened and closed.
-    Expand,
+    Tile(Tile),
+    /// A tile's menu, opened and closed.
+    Expand(Tile),
     Follow,
     Slider(usize),
     Media(&'static str),
@@ -65,7 +52,8 @@ pub struct ControlCenter {
 #[derive(Debug, Clone, Default)]
 pub struct CcFacts {
     pub battery: String,
-    pub toggles: [(Option<bool>, String); TOGGLES],
+    /// Each tile's state, by its place in `TILES`.
+    pub tiles: [(Option<bool>, String); COUNT],
     /// The keyboard follows the physical one.
     pub follow: bool,
 }
@@ -156,30 +144,8 @@ impl Subline {
         }
     }
 
-    pub(super) fn cc_toggles(&self) -> [(Option<bool>, String); TOGGLES] {
-        let s = &self.providers;
-        let word = |on: Option<bool>| match on {
-            Some(true) => tr!("control-on"),
-            Some(false) => tr!("control-off"),
-            None => tr!("control-unavailable"),
-        };
-        let wifi = match (s.network.wifi, &s.network.connection) {
-            (Some(true), Some(name)) => name.clone(),
-            (on, _) => word(on),
-        };
-        [
-            (s.network.wifi, wifi),
-            (s.bluetooth.on, word(s.bluetooth.on)),
-            (Some(self.rotation.lock), word(Some(self.rotation.lock))),
-            self.cc_keyboard_toggle(),
-            (Some(self.notes.quiet), word(Some(self.notes.quiet))),
-            (s.power.saver, word(s.power.saver)),
-            (Some(self.settings.flag("appearance.dark")), word(Some(self.settings.flag("appearance.dark")))),
-        ]
-    }
-
     /// What the keyboard tile shows: whether the keyboard comes up by itself, and who decides.
-    pub(super) fn cc_keyboard_toggle(&self) -> (Option<bool>, String) {
+    pub(super) fn cc_keyboard_state(&self) -> (Option<bool>, String) {
         let auto = self.osk_auto();
         let detail = match (self.settings.flag("keyboard.follow_physical"), self.keyboard_attached, auto) {
             (true, true, _) => tr!("control-keyboard-auto-attached"),
@@ -192,13 +158,13 @@ impl Subline {
 
     /// The tile flips what it shows, and with that the choice is the person's: following the
     /// physical keyboard stops.
-    pub fn cc_keyboard_tap(&mut self) {
+    pub(super) fn cc_keyboard_tap(&mut self) {
         let auto = !self.osk_auto();
         self.settings_set(&[("keyboard.follow_physical", Value::Bool(false)), ("keyboard.auto_show", Value::Bool(auto))]);
     }
 
     pub fn cc_facts(&self) -> CcFacts {
-        CcFacts { battery: self.cc_battery_text(), toggles: self.cc_toggles(), follow: self.settings.flag("keyboard.follow_physical") }
+        CcFacts { battery: self.cc_battery_text(), tiles: TILES.each_ref().map(|row| (row.state)(self)), follow: self.settings.flag("keyboard.follow_physical") }
     }
 
     /// A power item on display `output`'s control center held long enough.

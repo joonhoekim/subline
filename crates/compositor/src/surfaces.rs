@@ -117,10 +117,8 @@ pub enum Fx {
     Screenshot,
     OpenSettings,
     Settings(Vec<(&'static str, subline_config::Value)>),
-    /// The keyboard tile tapped: whether the keyboard comes up by itself is the person's now.
-    KeyboardTile,
-    RotationLock,
-    DarkStyle,
+    /// A control center tile tapped, for what its tap does to the shell.
+    Tile(crate::control_center::Tile),
     /// The volume's sound, at the volume just set.
     VolumeFeedback,
 }
@@ -240,12 +238,7 @@ impl Subline {
                 Fx::Screenshot => self.screenshot_soon(),
                 Fx::OpenSettings => self.open_settings(),
                 Fx::Settings(changes) => self.settings_set(&changes),
-                Fx::KeyboardTile => self.cc_keyboard_tap(),
-                Fx::RotationLock => self.toggle_rotation_lock(),
-                Fx::DarkStyle => {
-                    let dark = !self.settings.flag("appearance.dark");
-                    self.settings_set(&[("appearance.dark", subline_config::Value::Bool(dark))]);
-                }
+                Fx::Tile(tile) => self.cc_tile_tapped(tile),
                 Fx::VolumeFeedback => self.volume_feedback(),
             }
         }
