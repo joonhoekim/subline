@@ -690,9 +690,9 @@ impl Scene<'_> {
         Rectangle::new((left, top).into(), ((right - left).max(0.0), (bottom - top).max(0.0)).into())
     }
 
-    /// The zoom at which the whole grid fits beside the list, when that is further out than the
-    /// overview; fitted by the overview itself, no nearer than the overview. Never below
-    /// `WHOLE_MIN_ZOOM`: past that the grid is panned.
+    /// The zoom of the stage past the overview, for a grid that does not fit at the overview's:
+    /// `overview.whole_zoom`. Fitted by the overview itself, it is where the whole grid fits,
+    /// no nearer than the overview. Never below `WHOLE_MIN_ZOOM`: past that the grid is panned.
     pub fn whole_zoom(&self) -> Option<f64> {
         let (rows, columns) = self.layout.grid()?;
         let area = self.whole_area();
@@ -705,9 +705,13 @@ impl Scene<'_> {
         let fit_x = (area.size.w - (c - 1.0) * gx) / (c * w - insets.horizontal() as f64 + (c - 1.0) * gx_zoom);
         let fit_y = (area.size.h - (r - 1.0) * gy) / (r * h - insets.vertical() as f64 + (r - 1.0) * gy_zoom);
         let zoom = fit_x.min(fit_y).max(WHOLE_MIN_ZOOM);
+        let overview = self.overview_zoom();
         match self.settings.flag("overview.fit") {
-            true => Some(zoom.min(self.overview_zoom())),
-            false => (zoom < self.overview_zoom() - 0.02).then_some(zoom),
+            true => Some(zoom.min(overview)),
+            false => {
+                let whole = self.settings.number("overview.whole_zoom").max(WHOLE_MIN_ZOOM);
+                (zoom < overview - 0.02 && whole < overview - 0.02).then_some(whole)
+            }
         }
     }
 

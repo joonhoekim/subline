@@ -397,7 +397,7 @@ fn esc_steps_out_of_the_overview_when_set() {
 
 #[test]
 fn esc_leaves_the_fitted_overview_at_once() {
-    let compositor = Compositor::start_configured("952x1520", 0, "version = 1\n[overview]\nesc = true\n");
+    let compositor = Compositor::start_configured("952x1520", 0, "version = 1\n[overview]\nesc = true\nfit = true\n");
     let _w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     compositor.action(Action::Overview);

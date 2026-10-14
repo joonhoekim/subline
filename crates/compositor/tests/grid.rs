@@ -375,7 +375,7 @@ fn the_overview_called_again_shows_the_whole_grid_and_a_tap_goes_there() {
 }
 
 #[test]
-fn the_cells_stand_the_gap_apart_and_the_whole_view_grows_without_the_list() {
+fn the_cells_stand_the_gap_apart_and_the_whole_view_moves_into_the_lists_room() {
     let config = |more: &str| format!("version = 1\n[focus]\nborder = false\n[overview]\nfit = false\n{more}");
     let compositor = Compositor::start_configured("1520x952", 0, &config(""));
     let _windows = three_cells(&compositor);
@@ -419,16 +419,16 @@ fn the_cells_stand_the_gap_apart_and_the_whole_view_grows_without_the_list() {
     assert!(even(gaps(), 39), "the whole view keeps the gap: {:?}", gaps());
 
     compositor.configure(&config("labels = false\nlist = false\n"));
-    wait_for("the grid to grow", || (whole().0.2 - whole().0.0 > a.2 - a.0).then_some(()));
+    wait_for("the grid to move", || (whole().1.0 < b.0).then_some(()));
     compositor.wait_still();
     let (a2, b2) = whole();
-    assert!(b2.0 < b.0 && a2.2 - a2.0 > a.2 - a.0, "into the list's room: {a:?} {a2:?} {b2:?}");
+    assert!(b2.0 < b.0 && (a2.2 - a2.0).abs_diff(a.2 - a.0) <= 2, "centred in the list's room, at its own size: {a:?} {a2:?} {b2:?}");
     assert_eq!(level(&compositor), (View::Overview, true));
 }
 
 #[test]
 fn fitted_the_overview_is_the_whole_grid_and_nothing_lies_beyond() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[overview]\nfit = true\n");
     let _windows = three_cells(&compositor);
     compositor.action(Action::Overview);
     compositor.wait_still();
@@ -454,7 +454,7 @@ fn fitted_the_overview_is_the_whole_grid_and_nothing_lies_beyond() {
     compositor.wait_still();
 
     // A grid that fits at the overview's zoom stays at it, the whole grid in sight.
-    compositor.configure("version = 1\n[workspaces]\ncount = 1\ncolumns = 3\n[overview]\nzoom = 0.2\n");
+    compositor.configure("version = 1\n[workspaces]\ncount = 1\ncolumns = 3\n[overview]\nzoom = 0.2\nfit = true\n");
     wait_for("one row", || (compositor.state().workspaces.len() == 3).then_some(()));
     compositor.action(Action::Overview);
     compositor.wait_still();
@@ -587,7 +587,7 @@ fn the_strips_left_pulled_further_zooms_out_further() {
 
 #[test]
 fn a_grid_too_big_for_the_screen_pans_in_the_whole_view() {
-    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[workspaces]\ncount = 9\ncolumns = 9\n");
+    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[overview]\nfit = true\n[workspaces]\ncount = 9\ncolumns = 9\n");
     compositor.send(Request::Workspace(41));
     let _a = open(&compositor, "test.a", RED.0);
     compositor.action(Action::Overview);
@@ -748,7 +748,7 @@ fn a_grids_size_changes_around_its_middle() {
 
 #[test]
 fn the_whole_view_lays_out_a_grid_by_its_own_size() {
-    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[overview]\nzoom = 0.22\n[workspaces]\nsize_1 = \"5x1\"\n");
+    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[overview]\nzoom = 0.22\nfit = true\n[workspaces]\nsize_1 = \"5x1\"\n");
     assert_eq!(compositor.state().workspaces.len(), 5);
     compositor.send(Request::Workspace(1));
     let _a = open(&compositor, "test.a", RED.0);
@@ -806,4 +806,25 @@ fn a_restored_grid_comes_back_to_its_own_size() {
     wait_for("each grid's size saved", || saved()?.contains("\"size\": [\n        1,\n        5\n      ]").then_some(()));
     drop(compositor);
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_whole_view_is_at_its_own_size() {
+    let config = |zoom: &str| format!("version = 1\n[focus]\nborder = false\n[overview]\nwhole_zoom = {zoom}\n");
+    let compositor = Compositor::start_configured("1520x952", 0, &config("0.25"));
+    let _windows = three_cells(&compositor);
+    compositor.action(Action::Overview);
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    assert_eq!(level(&compositor), (View::Overview, true));
+    let width = || {
+        let a = bounds(&compositor.screenshot(), RED.1).unwrap();
+        (a.2 - a.0) as f64
+    };
+    let at_quarter = width();
+    compositor.configure(&config("0.15"));
+    wait_for("the grid to shrink", || (width() < at_quarter - 10.0).then_some(()));
+    compositor.wait_still();
+    let ratio = width() / at_quarter;
+    assert!((ratio - 0.6).abs() < 0.02, "in proportion: {ratio}");
 }

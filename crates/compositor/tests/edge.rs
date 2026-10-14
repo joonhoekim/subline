@@ -238,7 +238,7 @@ fn a_click_on_the_grids_number_opens_the_whole_grid() {
 
 #[test]
 fn fitted_the_overview_is_the_whole_grid_and_one_stage() {
-    let compositor = portrait();
+    let compositor = Compositor::start_configured("952x1520", 0, "version = 1\n[overview]\nfit = true\n");
     compositor.replay("edge-bottom-45mm.jsonl");
     compositor.wait_still();
     assert_eq!(where_now(&compositor), (View::Overview, true), "the bottom edge opens the overview, fitted to the grid");
@@ -249,7 +249,7 @@ fn fitted_the_overview_is_the_whole_grid_and_one_stage() {
     assert_eq!(where_now(&compositor), (View::Overview, true), "and opens it again from home");
 
     // Two grids on a wide display: grid 1's number at 46..66, the cells at 72..94.
-    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    let compositor = Compositor::start_configured("1520x952,1280x720", 0, "version = 1\n[overview]\nfit = true\n");
     compositor.wait_still();
     click_at(&compositor, 56.0, 16.0);
     assert_eq!(where_now(&compositor), (View::Overview, true), "the number opens the overview");

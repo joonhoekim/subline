@@ -268,8 +268,9 @@ pub static KNOBS: &[Knob] = &[
         unit: Unit::Plain,
         about: || tr!("setting-workspaces-start-about"),
     },
-    flag("overview.fit", || tr!("setting-overview-fit"), true, || tr!("setting-overview-fit-about")),
+    flag("overview.fit", || tr!("setting-overview-fit"), false, || tr!("setting-overview-fit-about")),
     number("overview.zoom", || tr!("setting-overview-zoom"), 0.5, 0.2, 0.99, Unit::Times, || tr!("setting-overview-zoom-about")),
+    number("overview.whole_zoom", || tr!("setting-overview-whole-zoom"), 0.25, 0.1, 0.9, Unit::Times, || tr!("setting-overview-whole-zoom-about")),
     number("overview.gap", || tr!("setting-overview-gap"), 0.04, 0.0, 0.1, Unit::ShorterSide, || tr!("setting-overview-gap-about")),
     flag("overview.esc", || tr!("setting-overview-esc"), false, || tr!("setting-overview-esc-about")),
     flag("overview.list", || tr!("setting-overview-list"), true, || tr!("setting-overview-list-about")),
@@ -1408,7 +1409,8 @@ mod tests {
         assert_eq!(Settings::default().number("overview.zoom"), 0.5);
         assert!(!Settings::default().flag("overview.esc"), "Esc goes to the app unless asked");
         assert!(Settings::default().flag("overview.list") && Settings::default().flag("overview.labels"), "the list and labels show unless turned off");
-        assert!(Settings::default().flag("overview.fit"), "the overview fits the whole grid unless asked not to");
+        assert!(!Settings::default().flag("overview.fit"), "two stages unless asked for one");
+        assert_eq!(Settings::default().number("overview.whole_zoom"), 0.25);
         assert_eq!(Settings::default().number("overview.gap"), 0.04);
         let (s, warnings) = Settings::parse("[overview]\ngap = 0\nfit = false\n");
         assert!(warnings.is_empty(), "{warnings:?}");
