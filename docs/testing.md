@@ -266,7 +266,8 @@ pixman으로 그리는 headless는 기기의 그리기 경로(GLES, dmabuf, 화�
 ### 성능 기준선
 
 ```sh
-tools/bench.sh                      # 모든 시나리오 5번, 표, 기준선보다 나빠지면 끝 상태 1
+tools/bench.sh                      # 모든 시나리오 1번, 표, 기준선보다 나빠지면 끝 상태 1(실패한 시나리오는 다시 잰다)
+tools/bench.sh --runs 5             # 5번의 중앙값: 안정된 뒤 기준선을 다시 쓸 때
 tools/bench.sh --runs 3 --only overview,dock
 tools/bench.sh --update             # 이번 결과를 기준선으로 (커밋한다)
 tools/bench.sh --cpu                # pixman으로 (기준선 <호스트>-cpu.json)

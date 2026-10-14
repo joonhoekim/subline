@@ -33,7 +33,7 @@
   - udev 백엔드, 출력 적용, 프레임 박자, 회전, 스크린샷·화면 복사, 입력 장치 매핑을 고쳤으면(그리고 기기에 설치하기 전에) `tools/drm-check.sh`를 돌린다([DRM 검사](docs/testing.md#drm-검사)). vkms 가상 카드와 따로 둔 시트(`seat-subline-check`)에 두 번째 `subline --drm`을 띄워 진짜 KMS·핫플러그·pageflip·libinput을 지난다. 주인의 세션(seat0, 패널의 카드)에 닿지 않아 언제든 돌려도 되고 사람을 부르지 않는다. 2분쯤 걸리고 결과는 `~/subline-checks/<시각>-drm/report.md`다. `tests/drm.rs`는 변수(`SUBLINE_DRM_CHECK_CARD`)가 없으면 그냥 지나간다.
   - 기기에서 띄우는 시험이 아니면 headless로 한다. 짧은 `XDG_RUNTIME_DIR`(`mktemp -d /tmp/sl.XXXX`)을 쓰고, 앱을 띄울 때는 `dbus-run-session`으로 버스를 따로 둔다(아니면 살아 있는 세션을 건드린다).
   - GPU 그리기(GLES, dmabuf, 화면 셰이더, 회전 애니메이션)는 `subline --headless --gpu`가 렌더 노드에서 세션 옆에 띄워 본다. `cargo test -p subline --test gpu`, 그리기를 고쳤으면 `SUBLINE_TEST_GPU=1 cargo test -p subline`으로 모든 headless 시험을 GPU로도 돌린다.
-- 성능에 닿는 것(그리기, 프레임, 셸 화면, 데이터 제공, IPC)을 바꾸면 `tools/bench.sh`(release, GPU headless, 시나리오마다 5번, 약 12분, `--only a,b`로 좁힌다)를 돌려 `perf/baseline/<호스트>.json`과 비교한다. 끝 상태 1이면 나빠진 것이니 `perf/runs/`의 JSON에서 부분을 보고 고친다.
+- 성능에 닿는 것(그리기, 프레임, 셸 화면, 데이터 제공, IPC)을 바꾸면 `tools/bench.sh`(release, GPU headless, 시나리오마다 1번, 약 3분, `--only a,b`로 좁힌다. 활발히 고치는 동안은 1번으로 충분하고, 안정된 뒤 기준선을 다시 쓸 때만 `--runs 5`)를 돌려 `perf/baseline/<호스트>.json`과 비교한다. 끝 상태 1이면 나빠진 것이니 `perf/runs/`의 JSON에서 부분을 보고 고친다.
   일부러 비용이 바뀌었으면 `tools/bench.sh --update`로 기준선을 다시 쓰고 커밋 메시지에 무엇이 왜 움직였는지 적는다. 다른 빌드가 도는 동안에는 재지 않는다. 자세한 것은 [시험과 검증](docs/testing.md#gpu-headless와-성능-기준선).
 - 기기에서는 greetd 로그인 화면(tuigreet, VT 7)에서 subline 세션으로 들어간다(`tools/session/install.sh`로 설치, `disable`로 GDM 복귀).
   release 빌드를 고친 뒤 `tools/session/install.sh --restart`로 바이너리를 바꾼다. 주인이 10분 넘게 손대지 않았거나 화면이 꺼져 있으면 살아 있는 세션을 제자리에서 다시 시작한다(`subline msg restart`: 같은 PID로 exec, 로그인 세션은 남고 앱은 배치 복원이 다시 띄운다, [제자리 다시 시작](docs/testing.md#제자리-다시-시작)).

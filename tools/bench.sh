@@ -1,6 +1,7 @@
 #!/bin/sh
 # The shell's frame cost against this machine's baseline (perf/baseline/<host>.json).
-#   tools/bench.sh                 every scenario 5 times, a table, exit 1 on a regression
+#   tools/bench.sh                 every scenario once, a table, exit 1 on a regression
+#   tools/bench.sh --runs 5        five times each, the median: for a baseline once things settle
 #   tools/bench.sh --runs 3 --only overview,dock
 #   tools/bench.sh --update        writes the baseline from this run (commit it)
 #   tools/bench.sh --cpu           draws with pixman instead (baseline <host>-cpu.json)

@@ -715,7 +715,7 @@ fn revision() -> String {
 }
 
 fn parse() -> Result<Options, String> {
-    let mut o = Options { runs: 5, only: Vec::new(), update: false, cpu: false, pin: true, dumps: None };
+    let mut o = Options { runs: 1, only: Vec::new(), update: false, cpu: false, pin: true, dumps: None };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
