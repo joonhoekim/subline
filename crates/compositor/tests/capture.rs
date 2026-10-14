@@ -114,3 +114,16 @@ fn screencopy_with_damage_sees_a_display_plugged_in_again() {
     let copy = capturer.screencopy("headless-2", None, true, Duration::from_secs(5)).expect("the display back under the same name is copied");
     assert!(copy.damage.contains(&(0, 0, 1024, 768)), "all of it is new: {:?}", copy.damage);
 }
+
+#[test]
+fn a_copy_fails_while_the_screen_is_off() {
+    let compositor = Compositor::start_rotated("1280x800", 0);
+    let _w = open(&compositor, "test.copied", 0xff3366cc);
+    let mut capturer = Capturer::connect(&compositor.wayland);
+    compositor.send(Request::ScreenPower(false));
+    assert!(capturer.screencopy("headless", None, false, Duration::from_secs(30)).is_none());
+    assert!(capturer.failed(), "refused, not left waiting for a frame that never comes");
+
+    compositor.send(Request::ScreenPower(true));
+    assert!(capturer.screencopy("headless", None, false, Duration::from_secs(5)).is_some(), "on again, copies come");
+}

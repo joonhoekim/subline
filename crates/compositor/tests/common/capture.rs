@@ -100,6 +100,11 @@ impl Capturer {
         self.queue.roundtrip(&mut self.state).unwrap();
     }
 
+    /// The last copy was refused, rather than not coming in time.
+    pub fn failed(&self) -> bool {
+        self.state.failed
+    }
+
     pub fn has_wlr(&self) -> bool {
         self.wlr.is_some()
     }

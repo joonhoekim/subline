@@ -221,6 +221,10 @@ fn finish(capture: Capture, rgba: &Result<Vec<u8>, String>, width: i32, transfor
 
 impl Subline {
     pub fn capture(&mut self, capture: Capture) {
+        if self.power.display_off {
+            capture.reply.fail();
+            return;
+        }
         let output = match &capture.source {
             Source::Output(output) => Some(output.clone()),
             Source::Window(window) => self.display_showing(window).or_else(|| self.main_output().cloned()),
@@ -243,6 +247,13 @@ impl Subline {
         let (due, rest) = std::mem::take(&mut self.captures.pending).into_iter().partition(ours);
         self.captures.pending = rest;
         due
+    }
+
+    /// The screen went off: no frame comes to make the copies waiting for one.
+    pub fn captures_fail_all(&mut self) {
+        for capture in std::mem::take(&mut self.captures.pending) {
+            capture.reply.fail();
+        }
     }
 
     /// Copies of displays and windows that are gone fail, and what was seen of them is forgotten.

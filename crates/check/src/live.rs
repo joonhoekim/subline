@@ -529,6 +529,9 @@ impl Live {
         if !have("grim") {
             return Ok(Done::Skip("grim not installed".into()));
         }
+        if self.state()?.screen_off {
+            return Ok(Done::Skip("the screen is off: no frame to copy (copies fail at once)".into()));
+        }
         let mut done = Vec::new();
         for o in self.outputs()?.iter().filter(|o| o.enabled) {
             let path = self.out.join(format!("grim-{}.png", o.name));

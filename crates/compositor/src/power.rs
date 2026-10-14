@@ -373,6 +373,7 @@ impl Subline {
         self.power.last_input = Instant::now();
         if !on {
             self.dnd_cancel();
+            self.captures_fail_all();
             self.lock_dark();
         }
         // A screen off draws no frame to stop the panel's readings from.
