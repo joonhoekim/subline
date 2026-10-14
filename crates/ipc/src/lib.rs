@@ -65,6 +65,8 @@ pub enum Request {
     /// An accelerometer reading in iio-sensor-proxy's names (`normal`, `left-up`, `bottom-up`,
     /// `right-up`), taken as monitor-sensor's: the built-in panel turns unless rotation is locked.
     Sensor(String),
+    /// A switch turned, as libinput tells it: the lid closed (on) or opened, tablet mode on or off.
+    Switch { switch: SwitchKind, on: bool },
     /// The screen blanked (false) or lit (true), as the power key and idle do.
     ScreenPower(bool),
     /// The input devices libinput has, each touchscreen with the display its touches land on.
@@ -77,6 +79,13 @@ pub enum Request {
     /// replaced: the login session stays, windows' apps are opened again by session restore.
     /// Answered before it goes; refused while locked.
     Restart,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SwitchKind {
+    Lid,
+    TabletMode,
 }
 
 /// Frame timing: recording costs nothing until `on`.

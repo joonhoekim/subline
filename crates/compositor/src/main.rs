@@ -147,6 +147,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(rotation) = touch_rotation {
         sub.rotation.current = rotation;
     }
+    sub.keyboard_plugged = physical_keyboard;
     sub.keyboard_attached = physical_keyboard;
     let seat = place.seat.clone().unwrap_or_else(|| "seat0".into());
     if gpu.is_some() && headless.is_none() {

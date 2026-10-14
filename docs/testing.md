@@ -118,6 +118,7 @@ dbus-run-session -- sh -c 'subline --headless=1904x3040@2 --touch-rotation=0 --n
 기기에만 있는 경로를 하드웨어 없이 지나게 하는 IPC다([셸 인터페이스](design/ipc.md)).
 
 - `sensor <normal|left-up|bottom-up|right-up>`: monitor-sensor가 한 말처럼 가속도계 값을 넣는다. 회전 잠금이 아니면 내장 패널이 돈다. DRM에서는 회전 애니메이션(캡처와 셰이더), 출력 회전, 터치 회전이 실제로 돈다.
+- `switch {switch: lid|tablet-mode, on}`: libinput 스위치처럼 덮개를 닫거나(on) 열고, 태블릿 모드를 켜고 끈다. 덮개는 다음 루프에 디스플레이를 다시 정한다(`outputs`로 확인).
 - `screen-power on|off`: 전원 키·idle과 같은 화면 끄기와 켜기. 전원 키(`device-key 116`)는 뒤집기만 한다.
 - `device-key <evdev>`: 시스템 키를 누르고 뗀다. 음량(115·114·113), 밝기(225·224·243), 마이크(248), 미디어(164·163·165·166·200·201). `state`의 `osd`(보이는 OSD), `brightness`(셸이 아는 백라이트, 1000분의 1)로 확인한다.
 - 이벤트 `feedback {kind: sound|haptic, name, on}`: 울릴 차례인 효과음과 진동 패턴마다, 설정이 켜져 있는지와 함께. 소리를 내지 않고 효과를 확인한다.

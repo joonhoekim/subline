@@ -19,6 +19,7 @@ use subline_gesture::TouchEvent;
 
 pub use device_keys::DeviceKey;
 pub use keyboard::{Keys, TextOwner};
+pub use switch::Switches;
 
 use crate::state::Subline;
 

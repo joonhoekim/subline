@@ -26,11 +26,17 @@ impl Subline {
     /// keyboard to type on has letters. A remapper's (kanata, keyd) uinput keyboard is always
     /// there, whether a keyboard is or not: the one it grabs still counts.
     fn keyboards_changed(&mut self) {
-        let attached = self.input_devices.iter().any(|d| {
+        self.keyboard_plugged = self.input_devices.iter().any(|d| {
             d.has_capability(DeviceCapability::Keyboard) && d.keyboard_has_key(KEY_A) == Ok(true) && !is_remapper(&d.name())
         });
+        self.keyboard_attached_update();
+    }
+
+    /// A convertible in tablet mode has its keyboard folded away: as good as none.
+    pub fn keyboard_attached_update(&mut self) {
+        let attached = self.keyboard_plugged && !self.switches.tablet_mode;
         if attached != self.keyboard_attached {
-            tracing::info!(attached, "physical keyboard");
+            tracing::info!(attached, tablet_mode = self.switches.tablet_mode, "physical keyboard");
             self.keyboard_attached = attached;
             self.osk_keyboard_changed();
         }

@@ -35,6 +35,7 @@
 - 키 리매핑은 subline 밖, evdev 층의 도구(kanata, keyd)가 한다. 도구가 진짜 키보드를 잡고(EVIOCGRAB) 바꾼 키를 uinput 가상 키보드로 낸다. subline은 그 가상 키보드를 여느 키보드처럼 libinput으로 받으므로 따로 할 일이 없고, 단축키와 내장 한글도 바뀐 키 위에서 그대로 돈다.
 - 한/영 전환은 Hangul keysym이다. 리매퍼가 evdev `KEY_HANGEUL`(122)을 내보내면 된다(예: 오른쪽 Alt → 한/영). 외부 입력기를 아예 쓰지 않으려면 `keyboard.input_method = "builtin"`.
 - 리매퍼의 가상 키보드는 키보드가 붙어 있든 없든 늘 있으므로 "물리 키보드가 붙었다"(OSK 자동 숨김, `keyboard.follow_physical`)를 세지 않는다. 이름으로 알아본다(`kanata`, `keyd virtual …`로 시작) \[잠정\]. 잡힌 진짜 키보드는 여전히 libinput에 보이므로 그것으로 센다. sysfs의 `/devices/virtual`로는 가를 수 없다: 패널의 터치스크린과 블루투스 키보드(uhid)도 그 아래에 있다.
+- 접는 노트북이 태블릿 모드(libinput의 tablet-mode 스위치)인 동안은 키보드가 붙어 있어도 붙지 않은 것으로 센다: 키보드가 뒤로 접혀 칠 수 없기 때문이다(`keyboard.follow_physical`, 빈 칸의 홈) \[잠정\] (2026-10-14).
 
 - **엣지 끄기** (2026-10-13): `shell.edges`(설정 앱 화면 페이지의 "셸 구성", 기본 켜짐)를 끄면 위·아래·오른쪽 끝에서 시작한 터치도 화면 내부처럼 앱(과 layer 표면)의 것이다. 세 손가락 이상은 그대로 셸의 것이다.
 - **layer 표면** (2026-10-13, [프로토콜](protocols.md)): 다른 셸의 overlay·top 표면에 닿은 손가락은 그 표면의 것이다(overlay는 패널 다음, top은 독 다음에 차지한다). 홈과 오버뷰에서도 같다. bottom·background 표면은 창이 없는 곳에서 앱처럼 받는다. 세션이 잠긴 동안은 모든 입력이 잠금 표면의 것이다.

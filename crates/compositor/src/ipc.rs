@@ -350,6 +350,10 @@ impl Subline {
                 self.sensor_rotation(rotation);
                 Ok(Response::Handled)
             }
+            Request::Switch { switch, on } => {
+                self.switch_set(switch, on);
+                Ok(Response::Handled)
+            }
             Request::ScreenPower(on) => {
                 self.set_display(on);
                 Ok(Response::Handled)

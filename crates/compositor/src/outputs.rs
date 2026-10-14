@@ -297,9 +297,12 @@ impl Subline {
         let current = self.outputs_current();
         let ids: Vec<String> = current.iter().map(|(h, _)| h.id()).collect();
         let arrangement = self.outputs.file.find(&ids);
+        // The lid opened over the panel it held off.
+        let restore = self.switches.panel_held && !self.switches.lid_closed;
         let mut targets: Vec<(Head, Target)> = current
             .into_iter()
-            .map(|(h, now)| {
+            .map(|(h, mut now)| {
+                now.enabled |= restore && h.builtin;
                 let Some(d) = arrangement.and_then(|a| a.get(&h.id())) else { return (h, now) };
                 let mut t = now.clone();
                 t.enabled = d.enabled;
@@ -316,6 +319,13 @@ impl Subline {
         for err in mirrors_check(&mut targets) {
             tracing::warn!(%err, "displays: not mirrored");
         }
+        let panel = targets.iter().find(|(h, _)| h.builtin).map(|(h, _)| h.name.clone());
+        let others_on = targets.iter().any(|(h, t)| !h.builtin && t.enabled && (t.mirror.is_none() || t.mirror != panel));
+        if self.switches.holds_panel(others_on) {
+            for (_, t) in targets.iter_mut().filter(|(h, _)| h.builtin) {
+                t.enabled = false;
+            }
+        }
         if !targets.iter().any(|(_, t)| t.enabled)
             && let Some((_, t)) = targets.first_mut()
         {
@@ -331,7 +341,10 @@ impl State {
     /// has one, else the displays shown stay as they are and new ones come on.
     pub fn outputs_plugged(&mut self) -> Result<(), String> {
         let targets = self.outputs_targets();
-        self.outputs_apply(targets)
+        let held = self.switches.lid_closed && targets.iter().any(|(h, t)| h.builtin && !t.enabled);
+        let result = self.outputs_apply(targets);
+        self.switches.panel_held = held;
+        result
     }
 
     /// Brings every display to its target. A mode that cannot be set falls back to the one it
@@ -560,7 +573,9 @@ impl Subline {
                     }
                     None => {
                         let was = before.as_ref().and_then(|a| a.get(&id)).cloned().unwrap_or_else(|| conf::Display::new(&id));
-                        conf::Display { enabled: false, mirror: None, ..was }
+                        // Off under a closed lid is for now, not to be remembered.
+                        let enabled = h.builtin && self.switches.panel_held && was.enabled;
+                        conf::Display { enabled, mirror: None, ..was }
                     }
                 }
             })

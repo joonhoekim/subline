@@ -136,7 +136,10 @@ pub struct Subline {
     /// The touchscreens among them, each with whether it is on USB (an external monitor's).
     pub touchscreens: Vec<(smithay::reexports::input::Device, bool)>,
     /// A keyboard with letter keys is connected (not the tablet's own buttons).
+    pub keyboard_plugged: bool,
+    /// One is plugged in and can be typed on: not folded away in tablet mode.
     pub keyboard_attached: bool,
+    pub switches: crate::input::Switches,
     /// The touchscreen of the touch going down now.
     pub touch_device: Option<smithay::reexports::input::Device>,
     /// Touches on a display not shown, let go by.
@@ -227,7 +230,9 @@ impl Subline {
             cursor: Default::default(),
             input_devices: Vec::new(),
             touchscreens: Vec::new(),
+            keyboard_plugged: false,
             keyboard_attached: false,
+            switches: Default::default(),
             touch_device: None,
             touch_dropped: Vec::new(),
             cc: Default::default(),

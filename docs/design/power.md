@@ -28,8 +28,8 @@
 | 끈 뒤 `lock.after_off` 지남 | 잠근다 |
 | 유휴 `power.suspend_idle_min` 지남 | 잔다(전원에 꽂혔는지에 따라 따로) |
 | 전원 키 짧게 | `power.key`대로: 켜져 있으면 끄고 잠근다(기본, 휴대 기기처럼), 꺼져 있으면 켠다 |
-| 덮개 닫힘 | 다른 디스플레이가 켜져 있으면 내장 패널만 끈다. 없으면 `power.lid`대로(기본: 잔다) |
-| 덮개 열림 | 내장 패널을 켠다(잠겨 있으면 잠금 화면) |
+| 덮개 닫힘 | 다른 디스플레이가 켜져 있으면 내장 패널만 끈다(했다, [여러 디스플레이](multi-display.md)의 덮개). 없으면 `power.lid`대로(기본: 잔다, 아직 구현 전이라 지금은 아무것도 하지 않는다) |
+| 덮개 열림 | 내장 패널을 켠다(했다. 잠겨 있으면 잠금 화면) |
 | logind `PrepareForSleep(true)` | `lock.on_sleep`이면 잠그고, 잠금이 그려질 때까지 미룸 막기(delay inhibitor)를 쥐었다가 놓는다 |
 | logind `PrepareForSleep(false)` | 화면을 켠다. 잠금은 그대로 |
 | logind `Lock` / `Unlock` (`loginctl lock-session`) | 잠근다 / 자체 잠금이면 푼다 |
