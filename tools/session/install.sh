@@ -31,6 +31,8 @@ case "${1:-}" in
     sudo install -m 644 "$here/subline.desktop" /usr/share/wayland-sessions/subline.desktop
     sudo install -D -m 644 "$here/subline-portals.conf" /etc/xdg/xdg-desktop-portal/subline-portals.conf
     sudo install -D -m 644 "$here/subline.portal" /usr/share/xdg-desktop-portal/portals/subline.portal
+    # Screen sharing's picker (tools/session/xdpw.sh builds xdg-desktop-portal-wlr 0.8).
+    sudo install -D -m 644 "$here/xdpw-subline.ini" /etc/xdg/xdg-desktop-portal-wlr/subline
     sudo install -D -m 644 "$here/subline-session.target" /usr/local/lib/systemd/user/subline-session.target
     # The lock screen checks the password through PAM service "subline" (else "login"); a file
     # already there is the system's.

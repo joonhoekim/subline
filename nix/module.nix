@@ -46,6 +46,18 @@ in
             "org.freedesktop.impl.portal.ScreenCast" = [ "wlr" ];
             "org.freedesktop.impl.portal.Wallpaper" = [ "subline" ];
             "org.freedesktop.impl.portal.Settings" = [ "subline" "gtk" ];
+            "org.freedesktop.impl.portal.Inhibit" = [ "subline" ];
+            "org.freedesktop.impl.portal.GlobalShortcuts" = [ "subline" ];
+          };
+          # tools/session/xdpw-subline.ini: nixpkgs' xdpw is 0.8 or later. The module passes this
+          # file with -c, so it holds in other sessions too.
+          wlr = {
+            enable = true;
+            settings.screencast = {
+              max_fps = 30;
+              chooser_type = "dmenu";
+              chooser_cmd = "${cfg.package}/bin/subline msg choose-share --dmenu";
+            };
           };
         };
 

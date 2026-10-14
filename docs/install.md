@@ -20,7 +20,8 @@ tools/session/install.sh enable     # 다음 부팅부터 GDM 대신 greetd (dis
 `/etc/xdg/xdg-desktop-portal/subline-portals.conf`, `/etc/greetd/config.toml`(subline이 로그인
 화면)을 둔다. 따로 설치할 것: greetd, mate-polkit(XDG 자동 시작으로 뜬다. subline이 시작하는 `subline-session.target`이 그것을 끌어온다),
 xdg-desktop-portal-gtk, 있으면 xwayland-satellite(X11 앱), iio-sensor-proxy(자동 회전),
-xdg-desktop-portal-wlr(스크린샷·화면 공유 포털, [프로토콜](design/protocols.md)).
+xdg-desktop-portal-wlr 0.8 이상(스크린샷·화면 공유 포털, [포털](design/portal.md)): Debian 13의 것은 0.7.1이라
+`tools/session/xdpw.sh`가 소스에서 지어 `/usr/local`에 둔다. 고르기 설정(`/etc/xdg/xdg-desktop-portal-wlr/subline`)은 `install.sh`가 둔다.
 
 ## NixOS — flake
 
@@ -34,7 +35,7 @@ subline.url = "github:joonhoekim/subline";   # 비공개 레포: git+ssh://git@g
 # 시스템 설정
 imports = [ inputs.subline.nixosModules.default ];
 programs.subline = {
-  enable = true;     # 세션 엔트리, 포털(gtk + gnome-keyring), polkit 에이전트 유닛, xwayland-satellite
+  enable = true;     # 세션 엔트리, 포털(gtk + gnome-keyring + wlr과 subline의 고르기), polkit 에이전트 유닛, xwayland-satellite
   greeter = true;    # greetd의 로그인 화면을 subline으로 (tuigreet 등을 쓰면 끈다)
   uwsm = false;      # uwsm으로 띄우는 둘째 세션 엔트리(subline-uwsm)
 };
