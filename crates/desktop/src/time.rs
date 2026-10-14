@@ -22,9 +22,72 @@ pub fn clock() -> String {
     format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
 }
 
+/// Today on the device's clock: year, month 1..12, day.
+pub fn today() -> (i32, u32, u32) {
+    let tm = local_now();
+    (tm.tm_year + 1900, tm.tm_mon as u32 + 1, tm.tm_mday as u32)
+}
+
+/// Seconds until the next midnight on the device's clock.
+pub fn to_midnight() -> u64 {
+    let tm = local_now();
+    (86_400 - (tm.tm_hour * 3600 + tm.tm_min * 60 + tm.tm_sec).clamp(0, 86_399)) as u64
+}
+
+/// 0 Sunday .. 6 Saturday, of a day in the Gregorian calendar.
+pub fn weekday_of(year: i32, month: u32, day: u32) -> u32 {
+    const T: [i32; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
+    let y = if month < 3 { year - 1 } else { year };
+    (y + y.div_euclid(4) - y.div_euclid(100) + y.div_euclid(400) + T[(month as usize - 1) % 12] + day as i32).rem_euclid(7) as u32
+}
+
 pub fn date() -> String {
     let tm = local_now();
-    let weekday = match tm.tm_wday {
+    date_words(tm.tm_wday as u32, tm.tm_mon as u32 + 1, tm.tm_mday as u32)
+}
+
+/// As the home's date: "10월 15일 목요일", "Thursday, October 15".
+pub fn date_of(year: i32, month: u32, day: u32) -> String {
+    date_words(weekday_of(year, month, day), month, day)
+}
+
+/// "2026년 10월", "October 2026".
+pub fn month_title(year: i32, month: u32) -> String {
+    tr!("month-year", year = year.to_string(), month = month_name(month))
+}
+
+/// "일" .. "토", "Sun" .. "Sat"; 0 is Sunday.
+pub fn weekday_short(weekday: u32) -> String {
+    match weekday % 7 {
+        0 => tr!("weekday-short-0"),
+        1 => tr!("weekday-short-1"),
+        2 => tr!("weekday-short-2"),
+        3 => tr!("weekday-short-3"),
+        4 => tr!("weekday-short-4"),
+        5 => tr!("weekday-short-5"),
+        _ => tr!("weekday-short-6"),
+    }
+}
+
+fn month_name(month: u32) -> String {
+    match month {
+        1 => tr!("month-1"),
+        2 => tr!("month-2"),
+        3 => tr!("month-3"),
+        4 => tr!("month-4"),
+        5 => tr!("month-5"),
+        6 => tr!("month-6"),
+        7 => tr!("month-7"),
+        8 => tr!("month-8"),
+        9 => tr!("month-9"),
+        10 => tr!("month-10"),
+        11 => tr!("month-11"),
+        _ => tr!("month-12"),
+    }
+}
+
+fn date_words(weekday: u32, month: u32, day: u32) -> String {
+    let weekday = match weekday {
         0 => tr!("weekday-0"),
         1 => tr!("weekday-1"),
         2 => tr!("weekday-2"),
@@ -33,21 +96,7 @@ pub fn date() -> String {
         5 => tr!("weekday-5"),
         _ => tr!("weekday-6"),
     };
-    let month = match tm.tm_mon {
-        0 => tr!("month-1"),
-        1 => tr!("month-2"),
-        2 => tr!("month-3"),
-        3 => tr!("month-4"),
-        4 => tr!("month-5"),
-        5 => tr!("month-6"),
-        6 => tr!("month-7"),
-        7 => tr!("month-8"),
-        8 => tr!("month-9"),
-        9 => tr!("month-10"),
-        10 => tr!("month-11"),
-        _ => tr!("month-12"),
-    };
-    tr!("date", weekday = weekday, month = month, day = tm.tm_mday)
+    tr!("date", weekday = weekday, month = month_name(month), day = day)
 }
 
 /// `2026-10-13 09-05-00`, for file names.
@@ -68,6 +117,23 @@ pub fn duration_words(seconds: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn days_in_words() {
+        assert_eq!(weekday_of(2026, 10, 14), 3, "a Wednesday");
+        assert_eq!(weekday_of(2000, 2, 29), 2);
+        assert_eq!(weekday_of(2027, 1, 3), 0);
+        subline_i18n::with_lang(subline_i18n::Lang::Ko, || {
+            assert_eq!(month_title(2026, 10), "2026년 10월");
+            assert_eq!(date_of(2026, 10, 15), "10월 15일 목요일");
+            assert_eq!(weekday_short(0), "일");
+        });
+        subline_i18n::with_lang(subline_i18n::Lang::En, || {
+            assert_eq!(month_title(2026, 10), "October 2026");
+            assert_eq!(date_of(2026, 10, 15), "Thursday, October 15");
+            assert_eq!(weekday_short(6), "Sat");
+        });
+    }
 
     #[test]
     fn durations_in_words() {

@@ -1,0 +1,13 @@
+[package]
+name = "subline-calendar"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+chrono-tz = "0.10"
+icalendar = { version = "0.17", default-features = false, features = ["parser"] }
+rrule = "0.14"
+tracing = "0.1"
