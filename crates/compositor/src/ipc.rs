@@ -427,6 +427,9 @@ impl Subline {
             panel_tab: self.desk().shell.panel.tab.name().to_owned(),
             monitor_watchers: self.providers.watching(crate::providers::Consumer::Monitor),
             media_player: self.providers.active_player().map(|p| p.player.clone()),
+            calendar_month: self.desk().shell.panel.calendar_month(),
+            calendar_day: self.desk().shell.panel.calendar_day(),
+            calendar_events: self.providers.calendar.occurrences.len(),
             work_area: self.viewport().map_or([0; 4], |v| {
                 let a = self.insets().area(v.size.w, v.size.h);
                 [a.x, a.y, a.w, a.h]

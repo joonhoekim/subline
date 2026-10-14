@@ -1,5 +1,6 @@
 //! The panels that come out from under the strip, and the pages they show.
 
+mod calendar;
 mod media;
 mod monitor;
 
@@ -13,6 +14,7 @@ use smithay::{
 use subline_gesture::{TouchEvent, VelocityTracker, projected};
 use subline_i18n::tr;
 
+pub use calendar::CalendarView;
 pub use media::MediaView;
 
 use crate::providers::Consumer;
@@ -37,6 +39,7 @@ pub enum PanelKind {
 pub enum PageId {
     #[default]
     Notifications,
+    Calendar,
     Monitor,
     Media,
     ControlCenter,
@@ -46,6 +49,7 @@ impl PageId {
     fn title(self) -> String {
         match self {
             Self::Notifications => tr!("panel-notifications"),
+            Self::Calendar => tr!("panel-calendar"),
             Self::Monitor => tr!("panel-system"),
             Self::Media => tr!("panel-media"),
             Self::ControlCenter => String::new(),
@@ -55,6 +59,7 @@ impl PageId {
     pub fn name(self) -> &'static str {
         match self {
             Self::Notifications => "notifications",
+            Self::Calendar => "calendar",
             Self::Monitor => "monitor",
             Self::Media => "media",
             Self::ControlCenter => "control-center",
@@ -126,6 +131,7 @@ pub struct Panel {
     pub notes: crate::notify::NotesView,
     pub cc: crate::control_center::CcView,
     pub media: MediaView,
+    pub calendar: CalendarView,
     /// The middle of its background.
     bg: smithay::backend::renderer::element::solid::SolidColorBuffer,
 }
@@ -262,6 +268,9 @@ pub fn tabs(settings: &subline_config::Settings, kind: PanelKind) -> Vec<PageId>
         PanelKind::ControlCenter => vec![PageId::ControlCenter],
         PanelKind::Notifications => {
             let mut tabs = vec![PageId::Notifications];
+            if settings.flag("panel.calendar_tab") {
+                tabs.push(PageId::Calendar);
+            }
             if settings.flag("panel.system_tab") {
                 tabs.push(PageId::Monitor);
             }
@@ -286,6 +295,7 @@ impl Panel {
     fn page_size(&mut self, page: PageId, cx: &Cx, kit: &mut PageKit, paint: &mut Paint, max_h: i32) -> Size<i32, Logical> {
         match page {
             PageId::Notifications => self.notes_size(cx, kit, paint, max_h),
+            PageId::Calendar => calendar::size(cx),
             PageId::Monitor => monitor::size(cx, kit),
             PageId::Media => media::size(cx, kit),
             PageId::ControlCenter => self.cc_size(cx, kit),
@@ -307,6 +317,7 @@ impl Panel {
             }
             (PageId::Notifications, PageInput::Scroll { pos, delta }) => self.notes_scroll(cx, kit, paint, pos, delta.y),
             (PageId::Media, input) => self.media_input(cx, kit, paint, input),
+            (PageId::Calendar, input) => self.calendar_input(cx, kit, paint, input),
             (PageId::Monitor, _) => false,
             (PageId::ControlCenter, PageInput::Down { pos, .. }) => {
                 self.cc_down(cx, kit, paint, pos);
@@ -326,6 +337,7 @@ impl Panel {
     {
         match page {
             PageId::Notifications => self.notes_elements(cx, kit, draw, rect),
+            PageId::Calendar => self.calendar_elements(cx, kit, draw, rect),
             PageId::Monitor => monitor::elements(cx, kit, draw, rect),
             PageId::Media => self.media_elements(cx, kit, draw, rect),
             PageId::ControlCenter => self.cc_elements(cx, kit, draw, rect),
@@ -651,13 +663,15 @@ impl Subline {
         let tabs = self.panel_tabs(PanelKind::Notifications);
         for panel in self.panels_mut() {
             panel.tabs_tick(&tabs, now);
+            let in_sight = panel.sees_page(&tabs, PageId::Calendar, now);
+            panel.calendar_tick(in_sight, now);
         }
         self.pages_watch(now);
         self.media_tick(now);
     }
 
-    /// The monitor and the players are watched while their tab is in sight anywhere, on a
-    /// screen that is on and not locked.
+    /// The monitor, the players and the calendars are watched while their tab is in sight
+    /// anywhere, on a screen that is on and not locked; the calendars for the days in sight.
     pub fn pages_watch(&mut self, now: Instant) {
         let tabs = self.panel_tabs(PanelKind::Notifications);
         let shown = !self.power.display_off && !self.lock.locked;
@@ -665,10 +679,14 @@ impl Subline {
         let (monitor, media) = (seeing(PageId::Monitor), seeing(PageId::Media));
         self.providers_watch(Consumer::Monitor, monitor);
         self.providers_watch(Consumer::Media, media);
+        let calendars: Vec<_> = if shown { self.panels().filter(|p| p.sees_page(&tabs, PageId::Calendar, now)).map(|p| p.calendar_days(now)).collect() } else { Vec::new() };
+        self.providers_watch(Consumer::Calendar, calendars.len());
+        let days = calendars.into_iter().reduce(|(a, b), (c, d)| (a.min(c), b.max(d)));
+        self.providers.calendar_want(days);
     }
 
     pub fn pages_animating(&self) -> bool {
-        self.notes_animating() || self.cc_animating() || self.panels().any(|p| p.slide.motion.is_moving())
+        self.notes_animating() || self.cc_animating() || self.panels().any(|p| p.slide.motion.is_moving() || p.calendar.animating())
     }
 
     /// `y` is logical.

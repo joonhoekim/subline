@@ -1,23 +1,26 @@
 //! What the shell shows of the system: one typed snapshot per domain, one source per fact, read
 //! only as often as whoever shows it needs while it is shown.
 //!
-//! Three threads feed the snapshots: `control` (D-Bus services and `wpctl`, and every command),
-//! `sampler` (sysfs and /proc through subline-sysinfo) and `media` (MPRIS signals). The first two
-//! wake on a [`Schedule`] made from the [`Interest`] of the consumers being shown.
+//! Four threads feed the snapshots: `control` (D-Bus services and `wpctl`, and every command),
+//! `sampler` (sysfs and /proc through subline-sysinfo), `media` (MPRIS signals) and `calendar`
+//! (a vdir of iCalendar files, the days in sight). The first two wake on a [`Schedule`] made
+//! from the [`Interest`] of the consumers being shown.
 
+pub mod calendar;
 pub mod control;
 pub mod media;
 mod sampler;
 mod trends;
 
 use std::{
-    sync::mpsc,
+    sync::{Arc, mpsc},
     time::{Duration, Instant},
 };
 
 use smithay::reexports::calloop::{LoopHandle, channel};
 use subline_sysinfo as sysinfo;
 
+pub use calendar::Agenda;
 pub use control::SystemCommand;
 pub use media::{Media, MediaCommand, Player};
 pub use sampler::MonitorSample;
@@ -33,11 +36,13 @@ pub enum Consumer {
     Monitor,
     /// The panel's media tab.
     Media,
+    /// The panel's calendar tab.
+    Calendar,
     BatteryWarning,
 }
 
 impl Consumer {
-    const ALL: [Consumer; 5] = [Consumer::Strip, Consumer::ControlCenter, Consumer::Monitor, Consumer::Media, Consumer::BatteryWarning];
+    const ALL: [Consumer; 6] = [Consumer::Strip, Consumer::ControlCenter, Consumer::Monitor, Consumer::Media, Consumer::Calendar, Consumer::BatteryWarning];
 
     /// What it shows, and how fresh it needs that while shown.
     fn wants(self) -> (&'static [Domain], Duration) {
@@ -47,6 +52,7 @@ impl Consumer {
             Consumer::ControlCenter => (&[Battery, Backlight, Network, Bluetooth, Audio, Power, Media], Duration::from_secs(2)),
             Consumer::Monitor => (&[Monitor, Battery], Duration::from_secs(1)),
             Consumer::Media => (&[Media], Duration::from_secs(1)),
+            Consumer::Calendar => (&[Calendar], Duration::from_secs(60)),
             Consumer::BatteryWarning => (&[Battery], Duration::from_secs(10)),
         }
     }
@@ -68,11 +74,22 @@ pub enum Domain {
     /// MPRIS; it comes by signals, so its period only says someone shows it.
     Media,
     Monitor,
+    /// A vdir's events; read for the days in sight, and when its files change.
+    Calendar,
 }
 
-const DOMAINS: usize = 8;
-const ALL_DOMAINS: [Domain; DOMAINS] =
-    [Domain::Battery, Domain::Backlight, Domain::Network, Domain::Bluetooth, Domain::Audio, Domain::Power, Domain::Media, Domain::Monitor];
+const DOMAINS: usize = 9;
+const ALL_DOMAINS: [Domain; DOMAINS] = [
+    Domain::Battery,
+    Domain::Backlight,
+    Domain::Network,
+    Domain::Bluetooth,
+    Domain::Audio,
+    Domain::Power,
+    Domain::Media,
+    Domain::Monitor,
+    Domain::Calendar,
+];
 
 /// How often each domain is to be read; None while nobody shows it.
 pub type Periods = [Option<Duration>; DOMAINS];
@@ -218,6 +235,7 @@ pub enum Update {
     Power(Power),
     Media(Media),
     Monitor(Box<MonitorSample>),
+    Calendar(Arc<Agenda>),
 }
 
 impl Update {
@@ -231,6 +249,7 @@ impl Update {
             Update::Power(_) => Domain::Power,
             Update::Media(_) => Domain::Media,
             Update::Monitor(_) => Domain::Monitor,
+            Update::Calendar(_) => Domain::Calendar,
         }
     }
 }
@@ -255,6 +274,10 @@ pub struct Providers {
     /// The monitor's latest sample and its graphs, while the system tab is in sight.
     pub monitor: Option<MonitorSample>,
     pub trends: Trends,
+    /// What the calendar tab shows, and the days last asked for.
+    pub calendar: Arc<Agenda>,
+    calendar_days: Option<(subline_calendar::NaiveDate, subline_calendar::NaiveDate)>,
+    calendar_wants: Option<mpsc::Sender<calendar::Message>>,
     interest: Interest,
     control: Option<mpsc::Sender<control::Message>>,
     media_calls: Option<mpsc::Sender<media::Call>>,
@@ -275,6 +298,9 @@ impl Default for Providers {
             chosen: None,
             monitor: None,
             trends: Trends::default(),
+            calendar: Arc::default(),
+            calendar_days: None,
+            calendar_wants: None,
             interest: Interest::default(),
             control: None,
             media_calls: None,
@@ -309,6 +335,17 @@ impl Providers {
     pub fn media_command_to(&self, player: &Player, command: MediaCommand) {
         if let Some(tx) = &self.media_calls {
             let _ = tx.send(media::Call { player: player.player.clone(), track: player.track.clone(), command });
+        }
+    }
+
+    /// The days the calendar tab shows anywhere, `from..to`; None while it is not in sight.
+    pub fn calendar_want(&mut self, days: Option<(subline_calendar::NaiveDate, subline_calendar::NaiveDate)>) {
+        if self.calendar_days == days {
+            return;
+        }
+        self.calendar_days = days;
+        if let Some(tx) = &self.calendar_wants {
+            let _ = tx.send(calendar::Message::Want(days));
         }
     }
 
@@ -359,6 +396,11 @@ impl Providers {
             Update::Audio(a) => put(&mut self.audio, a),
             Update::Power(p) => put(&mut self.power, p),
             Update::Media(m) => put(&mut self.media, m),
+            Update::Calendar(a) => {
+                let changed = *self.calendar != *a;
+                self.calendar = a;
+                changed
+            }
             Update::Monitor(sample) => {
                 if self.interest.watched(Domain::Monitor) {
                     self.trends.push(&sample);
@@ -412,6 +454,11 @@ impl Subline {
     /// MPRIS players on the session bus, and commands to them.
     pub fn providers_media_start(&mut self) {
         self.providers.media_calls = Some(media::start(updates(&self.loop_handle)));
+    }
+
+    /// The calendars of the vdir, read while the calendar tab is in sight.
+    pub fn providers_calendar_start(&mut self) {
+        self.providers.calendar_wants = Some(calendar::start(updates(&self.loop_handle)));
     }
 
     /// How many of `consumer` are shown now; called whenever that may have changed.

@@ -1,4 +1,4 @@
-//! The notifications panel's tabs: 알림, 시스템, 미디어. A 952x1520 portrait display at scale 1:
+//! The notifications panel's tabs: 알림, 달력, 시스템, 미디어. A 952x1520 portrait display at scale 1:
 //! the panel is 504 wide from x 224, its top at 38, and its tab header 44 tall.
 
 mod common;
@@ -16,8 +16,8 @@ use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
 const W: f64 = 952.0;
 const H: f64 = 1520.0;
 const TAB_Y: f64 = 64.0;
-/// The tabs' middles: 알림, 시스템, 미디어.
-const TABS: [f64; 3] = [313.0, 475.0, 637.0];
+/// The tabs' middles: 알림, 달력, 시스템, 미디어.
+const TABS: [f64; 4] = [293.0, 415.0, 537.0, 659.0];
 /// The page under the header starts here.
 const PAGE_Y: f64 = 82.0;
 
@@ -60,7 +60,7 @@ fn tabs_switch_by_tap_swipe_keys_and_click() {
     assert_eq!(state.panel_tab, "notifications");
     assert_eq!(state.monitor_watchers, 0, "the monitor is not read unless its tab is in sight");
 
-    c.tap(at(TABS[1], TAB_Y));
+    c.tap(at(TABS[2], TAB_Y));
     wait_tab(&c, "monitor");
     watchers(&c, 1);
 
@@ -97,7 +97,7 @@ fn tabs_switch_by_tap_swipe_keys_and_click() {
     c.pointer_by(TABS[0] - x, TAB_Y - y);
     c.click();
     wait_tab(&c, "notifications");
-    c.pointer_by(TABS[1] - TABS[0], 0.0);
+    c.pointer_by(TABS[2] - TABS[0], 0.0);
     c.click();
     wait_tab(&c, "monitor");
 
@@ -123,9 +123,9 @@ fn the_panel_grows_with_its_page_without_rasterizing_it() {
     let before = shapes();
     c.action(Action::Notifications);
     c.wait_still();
-    for tab in [1, 2, 0, 1] {
+    for tab in [1, 2, 3, 0, 2] {
         c.tap(at(TABS[tab], TAB_Y));
-        wait_tab(&c, ["notifications", "monitor", "media"][tab]);
+        wait_tab(&c, ["notifications", "calendar", "monitor", "media"][tab]);
     }
     assert_eq!(shapes(), before, "no big shape for the panel");
 }
@@ -135,7 +135,7 @@ fn the_monitor_is_let_go_while_the_session_is_locked() {
     let c = Compositor::start_with("952x1520", 0, &[], &[]);
     c.action(Action::Notifications);
     c.wait_still();
-    c.tap(at(TABS[1], TAB_Y));
+    c.tap(at(TABS[2], TAB_Y));
     wait_tab(&c, "monitor");
     watchers(&c, 1);
 
@@ -149,7 +149,7 @@ fn the_monitor_is_let_go_while_the_session_is_locked() {
 
 #[test]
 fn tabs_can_be_turned_off() {
-    let c = Compositor::start_configured("952x1520", 0, "version = 1\n[panel]\nsystem_tab = false\nmedia_tab = false\n");
+    let c = Compositor::start_configured("952x1520", 0, "version = 1\n[panel]\ncalendar_tab = false\nsystem_tab = false\nmedia_tab = false\n");
     c.action(Action::Notifications);
     c.wait_still();
     // No header: a tap where it would be is on the page, and a swipe there goes nowhere.
@@ -162,7 +162,7 @@ fn tabs_can_be_turned_off() {
     assert_eq!(c.state().monitor_watchers, 0);
 
     // Two tabs, each half the header; the settings file is read within a second.
-    c.configure("version = 1\n[panel]\nmedia_tab = false\n");
+    c.configure("version = 1\n[panel]\ncalendar_tab = false\nmedia_tab = false\n");
     wait_for("the system tab", || {
         c.tap(at(600.0, TAB_Y));
         std::thread::sleep(std::time::Duration::from_millis(100));
@@ -170,7 +170,7 @@ fn tabs_can_be_turned_off() {
     });
     c.wait_still();
     watchers(&c, 1);
-    c.configure("version = 1\n[panel]\nsystem_tab = false\n");
+    c.configure("version = 1\n[panel]\ncalendar_tab = false\nsystem_tab = false\n");
     wait_tab(&c, "notifications");
     watchers(&c, 0);
 }
@@ -180,7 +180,7 @@ fn system_tab(style: &str) -> Compositor {
     let c = Compositor::start_configured("952x1520", 0, &format!("version = 1\n[panel]\nsystem_style = \"{style}\"\n"));
     c.action(Action::Notifications);
     c.wait_still();
-    c.tap(at(TABS[1], TAB_Y));
+    c.tap(at(TABS[2], TAB_Y));
     wait_tab(&c, "monitor");
     watchers(&c, 1);
     c
@@ -345,7 +345,7 @@ fn the_media_tab_commands_the_active_player_and_switches() {
     wait_for("the players", || (c.state().media_player.as_deref() == Some("org.mpris.MediaPlayer2.one")).then_some(()));
     c.action(Action::Notifications);
     c.wait_still();
-    c.tap(at(TABS[2], TAB_Y));
+    c.tap(at(TABS[3], TAB_Y));
     wait_tab(&c, "media");
 
     // The page: the art 16 below its top, the position bar under the art, the buttons under the times.

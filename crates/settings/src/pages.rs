@@ -102,7 +102,7 @@ pub static PAGES: &[Page] = &[
             Group { title: || tr!("display-hints"), keys: &["hints.handle", "hints.keyboard"] },
             Group { title: || tr!("display-strip"), keys: &["strip.ribbon_icons"] },
             Group { title: || tr!("display-shell"), keys: &["shell.strip", "shell.dock", "shell.osk", "shell.edges", "notifications.server"] },
-            Group { title: || tr!("display-panel"), keys: &["panel.system_tab", "panel.system_style", "panel.media_tab", "monitor.sensors"] },
+            Group { title: || tr!("display-panel"), keys: &["panel.calendar_tab", "panel.system_tab", "panel.system_style", "panel.media_tab", "monitor.sensors"] },
             Group { title: || tr!("display-look"), keys: &["appearance.accent", "appearance.accent_color", "appearance.sync_apps", "dock.backdrop"] },
             Group { title: || tr!("display-focus"), keys: &["focus.highlight", "focus.border", "focus.border_color", "focus.border_custom", "focus.dim", "focus.dim_strength"] },
         ],

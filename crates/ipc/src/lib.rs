@@ -367,7 +367,7 @@ pub struct ShellState {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub displays: Vec<DisplayGrid>,
     /// The notifications panel's tab on the focused display, kept while it is closed:
-    /// "notifications", "monitor" or "media".
+    /// "notifications", "calendar", "monitor" or "media".
     #[serde(default)]
     pub panel_tab: String,
     /// On how many displays the system tab is in sight (and so the monitor is read).
@@ -376,6 +376,15 @@ pub struct ShellState {
     /// The media player shown and commanded, by its bus name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub media_player: Option<String>,
+    /// The month the calendar tab on the focused display shows or comes to rest on, "2026-10".
+    #[serde(default)]
+    pub calendar_month: String,
+    /// The day picked there, "2026-10-13".
+    #[serde(default)]
+    pub calendar_day: String,
+    /// How many occurrences the calendar provider read for the days in sight.
+    #[serde(default)]
+    pub calendar_events: usize,
     /// Where windows go on the focused display, x, y, width, height from its corner: the
     /// display less the strip and layer surfaces' exclusive zones.
     #[serde(default)]

@@ -421,7 +421,7 @@ fn monitor_readings(cx: &Cx, kit: &PageKit) -> Readings {
     readings(kit.providers.monitor.as_ref(), kit.providers.battery, cx.settings.choice("monitor.sensors") != "none")
 }
 
-fn accent(cx: &Cx) -> [u8; 4] {
+pub(super) fn accent(cx: &Cx) -> [u8; 4] {
     let [r, g, b] = cx.settings.accent();
     [r, g, b, 255]
 }

@@ -32,6 +32,7 @@ control-hold = 길게 누르기
 ## 패널
 
 panel-notifications = 알림
+panel-calendar = 달력
 panel-system = 시스템
 panel-media = 미디어
 
@@ -73,6 +74,15 @@ monitor-storage-of = 저장 공간 { $space }
 monitor-gpu-disk = GPU · 디스크
 monitor-battery-state = 배터리 { $state }
 monitor-temp-short = 온도
+
+## 달력 탭
+
+calendar-today = 오늘
+calendar-upcoming = 다가오는 일정
+calendar-nothing = 일정이 없어요
+calendar-all-day = 종일
+calendar-more = +{ $n }개 더
+calendar-untitled = (제목 없음)
 
 ## 미디어 탭
 

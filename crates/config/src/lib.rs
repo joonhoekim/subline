@@ -295,6 +295,7 @@ pub static KNOBS: &[Knob] = &[
     flag("shell.edges", || tr!("setting-shell-edges"), true, || tr!("setting-shell-edges-about")),
     flag("notifications.server", || tr!("setting-notifications-server"), true, || tr!("setting-notifications-server-about")),
     flag("strip.ribbon_icons", || tr!("setting-strip-ribbon-icons"), true, || tr!("setting-strip-ribbon-icons-about")),
+    flag("panel.calendar_tab", || tr!("setting-panel-calendar-tab"), true, || tr!("setting-panel-calendar-tab-about")),
     flag("panel.system_tab", || tr!("setting-panel-system-tab"), true, || tr!("setting-panel-system-tab-about")),
     flag("panel.media_tab", || tr!("setting-panel-media-tab"), true, || tr!("setting-panel-media-tab-about")),
     Knob {

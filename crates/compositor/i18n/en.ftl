@@ -32,6 +32,7 @@ control-hold = Hold
 ## The panel's tabs
 
 panel-notifications = Notifications
+panel-calendar = Calendar
 panel-system = System
 panel-media = Media
 
@@ -73,6 +74,15 @@ monitor-storage-of = Storage { $space }
 monitor-gpu-disk = GPU · Disk
 monitor-battery-state = Battery { $state }
 monitor-temp-short = Temp
+
+## The calendar tab
+
+calendar-today = Today
+calendar-upcoming = Coming up
+calendar-nothing = No events
+calendar-all-day = All day
+calendar-more = { $n } more
+calendar-untitled = (No title)
 
 ## The media tab
 

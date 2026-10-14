@@ -204,6 +204,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if (headless.is_none() || notifications) && !greeter {
         state.providers_media_start();
     }
+    if !greeter {
+        state.providers_calendar_start();
+    }
     if drm && !greeter {
         state.power_start();
     }
