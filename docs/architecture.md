@@ -10,9 +10,9 @@
 graph LR
   compositor["subline<br/>컴포지터, 30k줄"]
   settings["subline-settings<br/>GTK4 설정 앱, 9.1k줄"]
-  config["subline-config<br/>설정 표·동작 표 ACTIONS<br/>displays.toml·배치 계산<br/>file: 경로·원자적 쓰기·감시"]
+  config["subline-config<br/>설정 표·동작 표 ACTIONS·옛 키 RENAMED<br/>displays.toml·배치 계산<br/>file: 경로·원자적 쓰기·감시"]
   ipc["subline-ipc<br/>요청·응답·이벤트, 클라이언트"]
-  gesture["subline-gesture<br/>터치 인식기·엣지·속도·스프링"]
+  gesture["subline-gesture<br/>터치 인식기·엣지·속도·스프링<br/>터치패드 Touchpad"]
   osk["subline-osk-layout<br/>OSK 배열·히트"]
   hangul["subline-hangul<br/>두벌식 오토마타"]
   sysinfo["subline-sysinfo<br/>/proc·sysfs 읽기: CPU·메모리·디스크·네트워크<br/>블루투스·온도·배터리·밝기·GPU"]
@@ -23,10 +23,10 @@ graph LR
   geom["subline-geom<br/>점·크기·사각형·여백·Rotation"]
   grid["subline-grid<br/>격자 칸의 이웃·가운데 맞추기<br/>방향으로 타일 고르기"]
   motion["subline-motion<br/>Motion·Slide·Scroller·Reveal·Camera"]
-  desktop["subline-desktop<br/>.desktop·XDG 디렉터리·PATH·터미널<br/>그림 읽기·시계 글·theme"]
+  desktop["subline-desktop<br/>.desktop·XDG 디렉터리·PATH·터미널<br/>그림 읽기·시계 글·theme·xkb 배열 목록"]
   calendar["subline-calendar<br/>vdir·iCalendar 읽기·반복 펼치기<br/>달의 6주"]
   compositor --> config & ipc & gesture & osk & hangul & sysinfo & i18n & layoutc & geom & motion & desktop & calendar
-  settings --> config & ipc & sysinfo & i18n
+  settings --> config & ipc & sysinfo & i18n & desktop
   config --> i18n & geom
   layoutc --> grid & geom
   grid --> geom
@@ -61,7 +61,7 @@ graph TB
     device["rotation.rs 자동 회전<br/>power.rs 화면 전원·idle<br/>haptics.rs·sound.rs"]
   end
   subgraph inp["입력"]
-    input["input/<br/>mod: 장치 종류마다 나눠 보내기<br/>keyboard 키 경로·pointer·touch 정규화<br/>devices libinput 장치·device_keys 전원·음량<br/>touchpad·switch·tablet: 아직 버림"]
+    input["input/<br/>mod: 장치 종류마다 나눠 보내기<br/>keyboard 키 경로·keymap·pointer·touch 정규화<br/>devices 장치와 종류마다 설정·device_keys 시스템 키<br/>touchpad 제스처·switch 덮개·태블릿 모드<br/>tablet: 아직 버림"]
     kfocus["keyboard_focus.rs<br/>키보드 주인·포인터 다시 계산"]
     gesture["gesture.rs<br/>인식기 출력 → 셸 동작"]
     action["action.rs<br/>바인딩·동작"]
@@ -87,7 +87,7 @@ graph TB
     panel["panel.rs + panel/<br/>그릇·tabs 탭 표 TABS·머리<br/>탭: calendar·monitor(네 모양)·media"]
     notify["notify/<br/>server·model·view·touch·image"]
     cc["control_center/<br/>model·tiles 타일 표 TILES·view·touch"]
-    screens2["osk.rs·osd.rs·indicator.rs·launch.rs·cursor.rs"]
+    screens2["osk.rs·osd.rs·switcher.rs·indicator.rs·launch.rs·cursor.rs"]
     modal["greeter.rs·greetd.rs·lock.rs<br/>모달"]
     layers["layers.rs<br/>layer 표면"]
   end
@@ -141,7 +141,7 @@ graph TB
   device --> input
 ```
 
-`protocols/`의 파일: `compositor`, `xdg_shell`, `seat`, `dmabuf`, `activation`, `fractional_scale`, `idle_inhibit`, `idle_notify`, `text_input`, `input_method`, `virtual_keyboard`, `xdg_decoration`, `xdg_foreign`, `cursor_shape`, `data_control`, `foreign_toplevel`, `screencopy`, `image_copy_capture`, `layer_shell`, `session_lock`, `security_context`, `output_management`. 전역 목록과 메모는 [프로토콜](design/protocols.md)에 있다.
+`protocols/`의 파일: `compositor`, `xdg_shell`, `seat`, `primary_selection`, `shortcuts_inhibit`, `dmabuf`, `activation`, `fractional_scale`, `idle_inhibit`, `idle_notify`, `text_input`, `input_method`, `virtual_keyboard`, `xdg_decoration`, `xdg_foreign`, `cursor_shape`, `data_control`, `foreign_toplevel`, `screencopy`, `image_copy_capture`, `layer_shell`, `session_lock`, `security_context`, `output_management`. 전역 목록과 메모는 [프로토콜](design/protocols.md)에 있다.
 
 ## 상태 모델
 
@@ -158,6 +158,7 @@ classDiagram
     providers : Providers
     home, osk, notes, cc, osd, cursor, paint, icons : 전역 셸
     recognizer, drag, edge, shell_touch, top_zone : 전역 입력
+    touchpad, switches, switcher : 터치패드 제스처, 스위치, Alt+Tab
     greeter, lock : 모달
     window_focus, layer_focus : 키보드 주인의 재료
     dialogs, fullscreen : 대화상자, 전체 화면 창
@@ -261,9 +262,9 @@ sequenceDiagram
   S->>L: 모델이 바뀌면 relayout
 ```
 
-- **키 경로**: `key_input`의 순서는 시스템 키(VT 바꾸기, 세션 나가기) → 바인딩(`action.rs`, 프리셋 위에 `[keys.bind]`) → 열린 패널의 키(Ctrl+Tab, ←·→) → Esc → `text_owner()` 한 번이다. `TextOwner`는 셸 입력칸(`Field`, 늘 내장 한글) · 외부 입력기(`External`, input-method-v2가 잡기를 가진 동안) · 내장 한글(`Builtin`, 앱의 text-input으로) · 앱(`App`) 가운데 하나다. 떼는 키는 누른 곳으로 간다(`Keys.suppressed`·`grabbed`). 키보드 주인이 잠금이면 바인딩 없이 그대로 앱으로, layer면 바인딩 다음 바로 앱으로 간다. input-method의 활성은 `input_method_sync`가 text-input의 활성·포커스와 `keyboard.input_method`(auto·builtin·external)로 정한다. OSK는 외부 입력기가 키를 받는 동안 글자를 키로 보낸다.
+- **키 경로**: `key_input`의 순서는 시스템 키(VT 바꾸기, 세션 나가기) → 잠금 → 단축키를 막은 표면(keyboard-shortcuts-inhibit, 리본에서)이면 그대로 앱으로 → 창 바꾸기 줄이 떠 있으면 그 키(`switcher.rs`, 떼는 modifier가 고른다) → 바인딩(`action.rs`, 프리셋 위에 `[keys.bind]`) → 열린 패널의 키(Ctrl+Tab, ←·→) → Esc → `text_owner()` 한 번이다. `TextOwner`는 셸 입력칸(`Field`, 늘 내장 한글) · 외부 입력기(`External`, input-method-v2가 잡기를 가진 동안) · 내장 한글(`Builtin`, 앱의 text-input으로) · 앱(`App`) 가운데 하나다. 떼는 키는 누른 곳으로 간다(`Keys.suppressed`·`grabbed`). 키보드 주인이 잠금이면 바인딩 없이 그대로 앱으로, layer면 바인딩 다음 바로 앱으로 간다. input-method의 활성은 `input_method_sync`가 text-input의 활성·포커스와 `keyboard.input_method`(auto·builtin·external)로 정한다. OSK는 외부 입력기가 키를 받는 동안 글자를 키로 보낸다.
 - **터치**: 인식기(`subline-gesture`)는 하나이고 디스플레이의 실제 크기(mm)를 쓴다. 엣지·스와이프는 `gesture.rs`가 셸 동작으로, `Forward`는 표면 표의 차지 순서(배너 → 패널 → overlay 층 → OSK → 모달 → 독 → top 층 → 타일 → 오버뷰 → 창)로 간다. 처음 차지한 것이 손가락을 갖고 창이 나머지를 받는다.
-- **장치 종류**: `input/mod.rs`의 `process_input_event`는 화면이 꺼졌을 때 키만 받는 것 말고는 나눠 보내기만 한다: 키보드(`keyboard.rs`), 기기의 버튼(`device_keys.rs`), 포인터(`pointer.rs`), 터치스크린(`touch.rs`), 장치 목록과 설정(`devices.rs`). 터치패드 제스처(`touchpad.rs`), 스위치(`switch.rs`), 펜(`tablet.rs`)은 제 파일의 처리기로 가지만 아직 아무것도 하지 않는다.
+- **장치 종류**: `input/mod.rs`의 `process_input_event`는 화면이 꺼졌을 때 키만 받는 것 말고는 나눠 보내기만 한다: 키보드(`keyboard.rs`: 키 경로와 `keyboard.xkb_*`의 keymap), 시스템 키(`device_keys.rs`: 기기의 버튼과 기능 키, `DeviceKey::of`가 evdev 코드를 가르고 음량·밝기·마이크는 `osd.rs`, 미디어는 제공 층의 활성 플레이어로), 포인터(`pointer.rs`, 스크롤 속도를 곱한다), 터치스크린(`touch.rs`), 장치 목록과 종류마다 설정(`devices.rs`: `PointerConfig::of`가 설정에서 마우스·터치패드의 설정을 고르고 장치에 건다), 터치패드 제스처(`touchpad.rs`: `PadGestures`, 세 손가락 이상은 `subline-gesture`의 `Touchpad`가 인식기 출력으로 바꿔 `handle_outputs`로, 나머지는 pointer-gestures로 앱에), 스위치(`switch.rs`: `Switches`가 덮개·태블릿 모드를 적고 할 일(`SwitchEffect`)을 돌려준다. 덮개는 다음 루프에 `outputs_plugged`가 내장 패널을 끄고 켠다). 펜(`tablet.rs`)은 아직 아무것도 하지 않는다.
 - **포인터**: 셸 위의 누르기는 손가락으로 흉내 낸다(`shell_pointer`). 휠은 포인터 밑의 열린 패널이 먼저 갖고, 아니면 `pointer_under`의 표면으로 간다. pointer-constraints는 `pointer_by`가 지킨다.
 
 ### 프레임
@@ -292,7 +293,7 @@ sequenceDiagram
 
 ### 설정, 디스플레이, IPC, 시스템 값
 
-- **설정**: `config.toml`을 1초마다 봐서(`subline_config::file::Watch`: 링크를 따라간 경로·inode·mtime·길이) `Settings::parse` → `settings_apply`가 인식기·키·장치·배율·격자 크기·셸·셰이더를 한꺼번에 고친다. 쓰기는 `settings_set` → `file::write_atomic`(링크를 따라간 대상 옆의 임시 파일에 옛 파일의 권한으로 쓰고 sync → 이름 바꾸기, 아직 없는 링크 대상도 만든다). 인라인 표로 적은 묶음도 `edit*`가 그대로 고친다. 경로는 XDG 변수로 찾는다.
+- **설정**: knob의 종류는 수·켜고 끄기·고르기·색·글(`Kind::Text`, 값은 `intern`한 `&'static str`이라 `Value`가 `Copy`로 남는다)이다. 이름을 바꾸거나 나눈 키는 `RENAMED`(옛 키 → 새 키들)에 적는다: 읽을 때는 옛 값이 파일이 정하지 않은 새 키에 가고, 다음 `edit`이 옮겨 적는다. `config.toml`을 1초마다 봐서(`subline_config::file::Watch`: 링크를 따라간 경로·inode·mtime·길이) `Settings::parse` → `settings_apply`가 인식기·키·장치·배율·격자 크기·셸·셰이더를 한꺼번에 고친다. 쓰기는 `settings_set` → `file::write_atomic`(링크를 따라간 대상 옆의 임시 파일에 옛 파일의 권한으로 쓰고 sync → 이름 바꾸기, 아직 없는 링크 대상도 만든다). 인라인 표로 적은 묶음도 `edit*`가 그대로 고친다. 경로는 XDG 변수로 찾는다.
 - **디스플레이**: udev 변경 → `scan`(커넥터 차이, `udev/connectors.rs`) → `head_added`·`head_removed`·`modes_changed` → `outputs_plugged` → 목표 계산(`subline-config`의 displays) → `outputs_apply`(끄기 → 켜기 → 모드 → 배율·회전·자리) → `add_display`·`add_mirror` → `grids_settle` → `relayout`. IPC `output-set`과 wlr-output-management도 같은 길이다. 디스플레이를 다시 꽂으면 EDID(`display_key`)로 기억한 격자를 돌려준다.
 - **IPC**: 유닉스 소켓의 JSON 줄(`subline-ipc`). 소켓은 숨은 이름으로 묶어 듣기 시작한 뒤 제 이름으로 옮기므로, 이름이 보이면 붙을 수 있다. `State::handle_request`가 백엔드가 필요한 요청(출력 더하기·빼기·설정)을 하고 나머지는 `Subline::handle_request`가 `perform`·`screenshot`·상태·시험 훅으로 나눈다. 물음(version, state, bindings, outputs, inputs, home-apps, event-stream, perf status·dump)은 아무것도 다시 그리게 하지 않고, 나머지 요청은 모든 디스플레이를 다시 그리게 한다. 이벤트는 연결마다 큐에 쌓고, 64줄 넘게 밀린 구독자는 끊는다. `subline msg`(`msg.rs`)가 같은 소켓의 클라이언트다.
 - **시스템 값**: `providers/`가 영역마다(배터리, 밝기, 네트워크, 블루투스, 오디오, 전원, 미디어, 모니터, 달력) 스냅숏 하나를 `Subline.providers`에 둔다. 보는 쪽(`Consumer`: 스트립, control center, 시스템 탭, 미디어 탭, 달력 탭, 배터리 경고)이 보이는 수를 `providers_watch`로 알리면 `Interest`가 영역마다 주기를 정하고, 제어 스레드(`control.rs`: D-Bus·`wpctl`)와 샘플러 스레드(`sampler.rs`: `subline-sysinfo`로 sysfs·/proc)가 그 주기로 깨어 calloop 채널로 `Update`를 보낸다. 미디어 스레드(`media.rs`)는 MPRIS 신호로 움직이고 headless `--notifications`에서도 돈다. 신호를 받는 연결과 플레이어에 묻는 연결은 따로다(거르지 않은 신호 큐에 답도 쌓여, 차면 묻는 답을 못 받는다). 제어 스레드는 한 번에 온 명령을 줄이고(`coalesce`: 같은 종류의 밝기·볼륨은 마지막 것만) 명령이 바꾼 영역만 바로 다시 읽는다. 바뀐 영역을 보는 쪽이 있을 때만 다시 그린다. 명령은 `providers.send(SystemCommand)`, 미디어는 `media_command`로 활성 플레이어(`active_player`: 미디어 탭에서 고른 것이 먼저)에 간다. 미디어 탭은 손가락이 닿을 때 보이던 플레이어에 보낸다(`media_command_to`). 달력 스레드(`calendar.rs`)는 달력 탭이 보이는 동안 보이는 날들(`providers.calendar_want`, 디스플레이마다의 6주와 앞으로 14일을 합친 것)을 받아 `subline-calendar`의 `Vdir`로 펼치고 `Agenda`를 보낸다. 보이는 동안만 notify(inotify)로 뿌리를 지키고, 다시 보일 때 파일의 도장(크기·시각·inode)만 견준다.
@@ -308,6 +309,7 @@ sequenceDiagram
 | --- | --- | --- | --- |
 | `Cursor` | `cursor.rs` | 전역 `cursor` | |
 | `Osd` | `osd.rs` | 전역 `osd` | |
+| `Switcher` | `switcher.rs` | 전역 `switcher` | |
 | `Overlay` | `layers.rs` | 출력의 layer 지도 | 3 |
 | `Strip` | `strip.rs` | `Desk.strip` | (클릭은 `StripClick`) |
 | `Panel` | `panel.rs`, `panel/`, `notify/`, `control_center/` | `Desk.shell.panel`, 전역 `notes`·`cc` | 2 |
@@ -362,7 +364,7 @@ graph TB
   window --> pages["pages.rs<br/>페이지 표 PAGES: build 함수와 PageCtx"]
   pages -->|knobs::page| knobs["knobs.rs<br/>설정 하나 → 줄, Control"]
   knobs --> rules["rules.rs<br/>다른 설정을 따르는 줄"]
-  pages -->|build| custom["페이지 모듈<br/>display_page·displays·workspaces·keys·gestures<br/>sound·apps·pinned·autostart·about·about_device"]
+  pages -->|build| custom["페이지 모듈<br/>display_page·displays·workspaces·keys·keyboard·gestures<br/>sound·apps·pinned·autostart·about·about_device"]
   pages -->|build| system["system.rs SystemPage<br/>wifi·bluetooth·power·datetime·locale·users"]
   custom & system --> widgets["widgets.rs·ui.rs<br/>버튼·줄·콤보·앱 아이콘·토스트"]
   custom --> installed["installed.rs<br/>설치된 앱 고르기"]
@@ -374,7 +376,7 @@ graph TB
 ```
 
 - **페이지**: `PAGES`의 항목마다 `build: fn(&mut PageCtx) -> PreferencesPage`가 있다. `PageCtx { ui, file, page, rows }`의 `page`가 그 항목이라 페이지가 자기를 다시 찾지 않고, `ctx.group()`·`add_groups()`가 설정 줄 묶음을 만든다. 설정 줄만 있는 페이지는 `knobs::page`다.
-- **설정 줄**: `knobs::row`가 종류(수·켜고 끄기·고르기·색)마다 `Control` 하나를 만들고 쓰기·기본값으로·파일 따르기는 한 번만 한다. 다른 설정에 따라 줄이 흐려지거나 숨거나 제목이 바뀌는 규칙은 모두 `rules.rs`의 `look()`·`steps()`에 있다.
+- **설정 줄**: `knobs::row`가 종류(수·켜고 끄기·고르기·색·글)마다 `Control` 하나를 만들고 쓰기·기본값으로·파일 따르기는 한 번만 한다. 다른 설정에 따라 줄이 흐려지거나 숨거나 제목이 바뀌는 규칙은 모두 `rules.rs`의 `look()`·`steps()`에 있다.
 - **시스템 페이지**: 시스템 버스를 읽는 여섯 페이지는 `system::page(ui, build)`로 만든다. `System`(ui, bus, page, kick, `fill()` 보호)과 `SystemPage`(보낼 서비스들, 늦춤, 보이는 동안의 주기, `refresh()`)가 "버스 없음" 자리, 한 번에 하나만 도는 watch, Weak로 멈추는 주기 타이머를 맡는다. 사람이 바꾸는 위젯을 채울 때는 읽기를 다 한 뒤 `fill()` 안에서 한 번에 `render`한다.
 - **모델과 뷰**: GTK 없이 계산하는 부분은 페이지 옆 하위 모듈에 시험과 함께 있다: `displays/model.rs`, `sound/graph.rs`, `wifi/nm.rs`, `power/battery.rs`, `autostart/entries.rs`.
 - **이름**: 핸들러에 넘기는 페이지는 `this`, 위젯을 채우는 동안의 표시는 `filling`, 읽고 보이기는 `refresh`, 보이기만은 `render`다. 실패는 `Ui::report(what, err)`가 stderr와 토스트로 알린다.
@@ -421,6 +423,9 @@ graph TB
 | 셸 단축키가 가져가지 않은 키의 주인 | **TextOwner** (`Field`·`External`·`Builtin`·`App`) | |
 | 키보드 포커스의 주인 | **KeyboardOwner** (`keyboard_focus.rs`) | |
 | 그리터와 잠금 | **modal** (`modal()`, `ModalKind`) | 옛 `greeter.is_some()` 검사 |
+| 덮개·태블릿 모드 스위치의 상태 | **Switches** (`input/switch.rs`), 덮개가 내장 패널을 끈 것은 `panel_held` | |
+| 터치패드 제스처를 누가 갖는지와 그 인식 | **PadGestures** (`input/touchpad.rs`), 인식은 `subline-gesture`의 **Touchpad** | |
+| Alt+Tab의 최근 창과 줄 | **Switcher** (`switcher.rs`) | 셸 단축키를 막는 앱의 것은 inhibitor(Smithay) |
 | 같은 프로세스에서 바이너리를 다시 exec함 | **restart** (`restart.rs`, `Subline::restart`, 새 이미지는 `restarted()`) | 컴포지터에 딸린 프로세스는 **helper**(`restart::helper`) |
 | 시스템 값의 한 영역과 그것을 보는 쪽 | **provider**, **Consumer** (`providers/`) | |
 | 패널이 보이는 것 | **page** (`PageId`, `PageInput`) | |
@@ -443,6 +448,7 @@ graph TB
 | 6 데스크톱 관문 | 했다: 키보드 포커스 중재, 셸 프로필, layer-shell, session-lock, 캡처, 작은 프로토콜, input-method-v2, security-context, 패키징 | dmabuf 캡처, 미러의 layer 표면, 자체 잠금 화면 \[미결\] |
 | 7 설정 앱 | 했다 | |
 | 이름 맞추기 | 했다 | 겹치는 타입 이름(아래) |
+| 입력 장치([다음 할 일](design/roadmap.md#다음-할-일) 1) | 했다(2026-10-14): 기능 키, 덮개·태블릿 모드, 마우스·터치패드 설정, xkb 배열, 터치패드 제스처와 pointer-gestures, Alt+Tab, primary selection, keyboard-shortcuts-inhibit | 화상 키보드가 QWERTY 아닌 배열의 글자를 그릴지, 단축키 막기를 거두는 키 \[미결\] |
 | 바탕 고르기([다음 할 일](design/roadmap.md#다음-할-일) 0) | 했다(2026-10-14): control center 타일 표 `TILES`, 알림 패널 탭 표 `TABS`(`panel/tabs.rs`), `input/` 장치 종류마다, `portal/` 인터페이스마다 | 페이지의 나눠 보내기(`page_size`·`page_input`·`page_elements`)는 아직 `PageId`의 `match`다(그리기가 렌더러 제네릭이라 표에 함수로 두지 못한다) |
 
 ## 늘릴 때의 규칙 \[잠정\]
@@ -464,7 +470,7 @@ graph TB
 - **셸 화면 다음 할 일**(주인의 목록): (1) 위 가운데에서 나오는 알림 패널에 달력 탭을 더한다(했다: vdir에서 읽기만, [상단 엣지](design/top-edge.md)). (2) 시스템 탭(리소스 모니터)의 디자인을 고친다. (3) 왼쪽 위 영역의 제스처를 아래 가운데처럼 깊이로 나눈다: 탭은 홈, 짧은 스와이프는 오버뷰, 긴 스와이프는 오버뷰에서 더 줌아웃해 격자 전체. (4) CPU·RAM 효율: 재고 두 가지를 고쳤다(아래 **CPU·RAM**).
 - **손에 든 디스플레이**: 오버뷰·타일·홈 끌기·OSK·layer·잠금의 손가락과 보기 바꾸기·제스처·배치는 아직 손에 든 디스플레이(`Displays.at`)를 숨은 인자로 쓰는 `impl Subline`이다. 옮기려면 모델 자체를 옮겨야 한다(격자의 포커스와 분할, 보기, 칸의 움직임, 전체 격자 밀기). `with_display`는 배치·격자 정리·설정 적용·효과 하기에 남았다.
 - **큰 파일과 함수**: `displays.rs`(약 1050줄)가 디스플레이 목록, 손에 든 디스플레이, 격자 정리와 수명, 창 옮기기, 좌표 변환, IPC 스냅숏을 한다. `layout_here`(약 120줄)가 인식기 설정, 스크롤, OSK 밀기, 칸 계산, configure, 대화상자, 강조를 한꺼번에 한다. `layout.rs`(약 1700줄)는 순수하고 시험이 많아 급하지 않다.
-- **바탕 고르기 뒤에 남은 것**: control center의 슬라이더(`SLIDERS`, `VOLUME`, `slider_name(i)`, `Hit::Slider(i)`, `cc_slide`의 `match`), 머리의 단추와 전원 메뉴의 항목은 아직 번호와 목록이다. 메뉴의 펼침(`CcView.expand`)은 하나라 메뉴를 가진 타일이 둘이 되면 나눠야 한다. 탭이 보일 때 지켜보는 제공 층(`pages_watch`의 `Consumer::Monitor`·`Media`·`Calendar`)과 달력의 틱(`pages_tick`)은 탭 표 밖에서 이름으로 부른다. 키 경로의 필터(`key_input`의 닫힘, 약 110줄)가 함수 길이의 기준을 넘는다. 장치 설정(`input_device_configure`)은 모든 장치에 같은 설정 셋을 건다(장치 종류마다 설정은 [다음 할 일](design/roadmap.md#다음-할-일) 1). portal의 인터페이스는 portal 스레드의 전역(`NOW`, `BUS`)을 읽고 컴포지터로 돌아가는 채널이 없다: Inhibit·GlobalShortcuts가 처음 필요로 한다.
+- **바탕 고르기 뒤에 남은 것**: control center의 슬라이더(`SLIDERS`, `VOLUME`, `slider_name(i)`, `Hit::Slider(i)`, `cc_slide`의 `match`), 머리의 단추와 전원 메뉴의 항목은 아직 번호와 목록이다. 메뉴의 펼침(`CcView.expand`)은 하나라 메뉴를 가진 타일이 둘이 되면 나눠야 한다. 탭이 보일 때 지켜보는 제공 층(`pages_watch`의 `Consumer::Monitor`·`Media`·`Calendar`)과 달력의 틱(`pages_tick`)은 탭 표 밖에서 이름으로 부른다. 키 경로의 필터(`key_input`의 닫힘, 약 110줄)가 함수 길이의 기준을 넘는다. portal의 인터페이스는 portal 스레드의 전역(`NOW`, `BUS`)을 읽고 컴포지터로 돌아가는 채널이 없다: Inhibit·GlobalShortcuts가 처음 필요로 한다.
 - **파일이 섞음**: `control_center`가 효과음을, `gesture.rs`가 틱 묶기와 진동을 한다.
 - **겹치는 타입 이름**: 다른 모듈에 같은 이름의 타입이 있다. `Power`(`power.rs` 화면 전원, `providers` 전원 프로필), `Surface`(`surfaces.rs` 표의 줄, `udev/connectors.rs`), `Message`(`providers/control.rs`, `notify/server.rs`), `Held`(`overview.rs`, `tiles.rs`), `Stage`(`greeter.rs`, `shader.rs`), `Hit`(`panel/media.rs`, `control_center/model.rs`, 설정 앱 `search.rs`), `Target`(`surfaces.rs`, `tiles.rs`, `overview.rs`, `outputs.rs`, `dock.rs`, `state.rs`), `Slot`(`icons.rs`, `subline-layout`의 `session.rs`), `Grids`(`grids.rs`의 구조체, `subline-layout`의 `session::Grids` 트레이트). 모듈 경로로는 구별되지만 읽을 때 헷갈린다.
 - **규칙 확인**: `relayout`은 디스플레이가 없을 때만 `verify_invariants`를 부른다. 디스플레이가 있는 `relayout`은 그것을 부르는 `grids_settle`·`add_display`나 다음 `reposition`이 확인한다. 규칙을 타입으로 옮기는 것이 목표다.
