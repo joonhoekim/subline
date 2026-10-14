@@ -33,11 +33,11 @@
 | logind `PrepareForSleep(true)` | `lock.on_sleep`이면 잠그고, 잠금이 그려질 때까지 미룸 막기(delay inhibitor)를 쥐었다가 놓는다 |
 | logind `PrepareForSleep(false)` | 화면을 켠다. 잠금은 그대로 |
 | logind `Lock` / `Unlock` (`loginctl lock-session`) | 잠근다 / 자체 잠금이면 푼다 |
-| 동작 `lock`, `suspend`(단축키, control center, 전원 메뉴, IPC) | 잠근다 / 잔다 |
+| 동작 `lock`, `suspend`(control center의 잠금 타일, 전원 메뉴와 그 글자 L·S, IPC) | 잠근다 / 잔다. 잠그는 단축키는 따로 두지 않는다: Mod+Esc의 전원 메뉴에서 L이다(2026-10-15 사람 결정, 아래 [전원 메뉴](#키보드의-전원-메뉴-잠정)) |
 | 앱의 막기 | idle-inhibit(보이는 표면만, 지금처럼), portal Inhibit의 `idle`·`suspend`가 위 유휴 단계들을 막는다. 잠긴 동안은 보이는 창이 없으니 idle-inhibit이 막지 않는다. logind의 막기는 logind가 지킨다. portal Inhibit은 아직 없다(로드맵 7) |
 | 바깥에서 화면 끄기(IPC `screen-power`) | 전원 키의 `off`처럼: 끄고, `lock.after_off` 뒤 잠근다 |
 
-`lock.enabled`를 끄면 스스로 잠그는 것(유휴, 전원 키, 자기 전, 덮개)만 멈춘다. 잠그라는 요청(동작 `lock`, logind `Lock`)은 그래도 잠근다 \[잠정\]. 전원 키의 `off`와 덮개의 `off`는 끄기만 하고, 잠금은 유휴처럼 `lock.after_off` 뒤다 \[잠정\]. logind의 전원 키 처리(`HandlePowerKey`)는 막지 않는다: 이 기기는 `ignore`이고 길게 누르면 끄는 길(`HandlePowerKeyLongPress`)을 남기기 위해서다. 다른 기기에서 logind 기본값(`poweroff`)이면 전원 키가 기기도 끈다 \[미결\].
+`lock.enabled`를 끄면 스스로 잠그는 것(유휴, 전원 키, 자기 전, 덮개)만 멈춘다. 잠그라는 요청(동작 `lock`, logind `Lock`)은 그래도 잠근다 \[잠정\]. 전원 키의 `off`와 덮개의 `off`는 끄기만 하고, 잠금은 유휴처럼 `lock.after_off` 뒤다 \[잠정\]. logind의 전원 키 처리는 `power.key_logind`대로 막는다(2026-10-15 사람 결정): `take`는 늘 logind의 `handle-power-key` 막기(block inhibitor)를 쥐어 logind가 전원 키에 아무것도 하지 않게 하고, `leave`는 쥐지 않으며, `auto`(기본)는 logind의 `HandlePowerKey`(`org.freedesktop.login1.Manager`의 속성)가 `ignore`가 아닐 때만 쥔다. 막기는 짧게 누르기뿐 아니라 logind의 길게 누르기(`HandlePowerKeyLongPress`)도 막는다. 이 기기는 `HandlePowerKey=ignore`, `HandlePowerKeyLongPress=poweroff`라 `auto`는 쥐지 않고, 길게 눌러 끄는 길은 logind에 남는다(지금 그대로). logind 기본값(`poweroff`)인 기기에서는 `auto`가 쥐어, 짧게 누르기는 `power.key`대로만 하고 길게 눌러 끄는 것도 logind가 하지 않는다. 설정을 바꾸면 바로 다시 정한다. 판단은 `subline_power::KeyLogind::takes`, 쥐고 놓는 것은 logind 스레드다.
 
 ## 잠금의 주인
 
@@ -68,11 +68,13 @@
 | `lock.style` | 자체 잠금 화면의 모양: `a` 시계 · `b` 알림 · `c` 엄지 · `d` 한눈판 · `e` 점 · 사용자 스타일 이름 | `e` |
 | `lock.command` | 바깥 잠금 클라이언트(비우면 자체 잠금) | 비움 |
 | `lock.idle_off` | 잠금 화면에서 손대지 않으면 몇 초 뒤 화면 끄기 | 30초 |
+| `lock.panel_idle` | 풀기 칸을 올려 두고 손대지 않으면 몇 초 뒤 내릴지(친 것도 지운다). 0이면 화면이 꺼질 때만 | 0 (2026-10-15 사람 결정) |
 | `lock.retry` · `lock.retry_wait` | 비밀번호를 몇 번 잇달아 틀리면 기다리게 할지(0은 안 함) / 몇 초 | 5번 / 30초 |
 | `power.suspend_idle_min_battery` | 배터리일 때 유휴 몇 분 뒤 잘지(0은 안 함) | 15분 |
 | `power.suspend_idle_min_ac` | 전원에 꽂혔을 때 | 0(안 함) |
 | `power.lid` | 다른 디스플레이 없이 덮개를 닫으면: `suspend` · `off` · `nothing` | `suspend` |
 | `power.key` | 전원 키를 짧게 누르면: `off-lock` · `off` · `suspend` | `off-lock` |
+| `power.key_logind` | logind가 전원 키를 다루지 못하게 막을지: `auto`(logind가 다룰 때만) · `take` · `leave` | `auto` |
 
 잠금 화면의 모양 다섯 가지와 사용자 정의(배치를 정하는 스타일, 바깥 잠금 클라이언트)는 [잠금 화면 시안](https://claude.ai/artifact/AjKuf3oemyutrV6W27AHhU)에 있다(2026-10-14 사람 결정: 기본은 E 점, 시스템 탭의 점 모양과 같은 글꼴과 그리기). 풀기 흐름: 화면을 켜면 잠금 화면, 아래에서 밀거나 누르거나 아무 키나 누르면 비밀번호 칸과 화상 키보드가 손가락을 따라 올라온다(물리 키보드가 있으면 칸만). 틀리면 칸이 흔들리고(진동 한 번) 비운다.
 
@@ -87,9 +89,21 @@
 - **뚫리지 않게**: 자체 잠금을 그리거나 입력을 다루다 패닉하면 `broken`이 되어 검게 잠긴 채이고 입력을 받지 않는다. 거기서 나가는 길은 logind의 Unlock(`loginctl unlock-session`)과 세션 끝내기(Ctrl+Alt+Backspace)뿐이다. Ctrl+Alt+Backspace는 잠금이 제대로 서 있는 동안(`own`, `waiting`, 살아 있는 클라이언트)은 듣지 않는다. 잠금이 모든 디스플레이에 한 번 그려진 뒤에야 "잠김"이다(클라이언트의 `locked`, logind의 미룸 놓기도 그때).
 - **제자리 다시 시작**: 잠긴 채 `restart`하면 새 이미지가 첫 IPC 답보다 먼저 다시 잠근다(`lock.command`가 있으면 그 클라이언트, 아니면 자체 잠금). 잠근 클라이언트는 연결과 함께 사라지므로 옛 이미지가 환경 변수로 알린다.
 - **보이는 것**(모양 E, `lock/dots.rs`): 검정 위에 점 글자 시계와 날짜(점 글꼴은 라틴 대문자만이라 날짜는 언어와 상관없이 `TUE 13 OCT`), 배터리는 24점 줄의 켜진 점(15 % 이하로 방전 중이면 빨강), 오늘은 하루 24점에 일정 있는 시간만 켜고 지금 시각은 빨강, 오른쪽에 다음 일정 시각, 알림은 앱마다 점(잠근 뒤 온 것은 빨강)과 앱 이름. 알림 내용은 보이지 않는다. 글(라벨)은 번역된다. 모델(`lock/model.rs`: 시계, 날짜, 배터리, 시간, 앱, 풀기 칸)은 모양과 나뉘어 있어 다른 모양은 같은 모델의 다른 그리기로, 사용자 스타일은 데이터로 더한다([늘릴 때의 규칙](../architecture.md#늘릴-때의-규칙-잠정) 7). 지금은 `e`만 그리고, 다른 이름이면 경고를 한 번 남기고 E로 보인다.
-- **풀기**: 어디서든 위로 밀거나 아래 엣지를 끌면 칸(작은 시계, 비밀번호, 친 글자마다 점)이 손가락을 1:1로 따라 올라오고, 놓으면 반을 넘었거나 위로 던졌으면 열리며 스프링으로 간다. 누르기나 아무 키도 연다. 화상 키보드(검은 판, 흰 Enter)는 물리 키보드가 쓰는 동안이 아니면 같은 손가락을 따른다. 잠긴 동안 화상 키보드는 영문이다(잠금이 풀리면 한글이었으면 한글로). Esc나 아래로 밀기는 칸을 내리고 친 것을 지운다. 화면이 꺼지면 칸도 내려가고 지운다.
+- **풀기**: 어디서든 위로 밀거나 아래 엣지를 끌면 칸(작은 시계, 비밀번호, 친 글자마다 점)이 손가락을 1:1로 따라 올라오고, 놓으면 반을 넘었거나 위로 던졌으면 열리며 스프링으로 간다. 누르기나 아무 키도 연다. 화상 키보드(검은 판, 흰 Enter)는 물리 키보드가 쓰는 동안이 아니면 같은 손가락을 따른다. 잠긴 동안 화상 키보드는 영문이다(잠금이 풀리면 한글이었으면 한글로). Esc나 아래로 밀기는 칸을 내리고 친 것을 지운다. 화면이 꺼지면 칸도 내려가고 지운다. `lock.panel_idle`이 0이 아니면 그만큼 손대지 않은 칸도 내려가고 지운다(비밀번호를 검사하거나 흔드는 동안은 기다리고, 답이 온 때부터 다시 센다).
+- **한/영**: 잠긴 동안 화상 키보드의 한/영 키와 물리 키보드의 한글 키(오른쪽 Alt의 `korean:ralt_hangul`도)는 아무것도 하지 않는다. 비밀번호는 라틴 글자, 숫자, 기호뿐이다(2026-10-15 사람 결정).
 - **비밀번호**: 친 글자는 미리 잡은 256바이트 버퍼에만 있고 지우거나 놓을 때 덮어쓴다. 로그에 남기지 않는다. Enter면 버퍼를 통째로 검사 스레드로 넘기고 PAM(`pam_authenticate`, libpam은 실행 중에 연다)이 계정 비밀번호를 본다. 서비스는 `/etc/pam.d/subline`이 있으면 `subline`(`tools/session/pam.d/subline`: `auth include login`, install.sh가 없을 때만 깔고, NixOS 모듈은 `security.pam.services.subline`), 없으면 `login`이다. 틀리면 점이 흔들리고(진동 한 번) 지워지며, `lock.retry`번 잇달아 틀리면 `lock.retry_wait`초 기다리게 한다. headless는 PAM을 부르지 않는다: 시험이 `SUBLINE_TEST_PASSWORD`로 비밀번호를 정하고, 없으면 모두 틀린다.
 - **바깥 클라이언트와 화상 키보드**: `lock.command`가 잠근 동안에도 아래 엣지를 끌면 화상 키보드가 같은 방식으로 올라오고, 키는 잠금 표면으로 간다. 다른 엣지와 단축키는 그대로 듣지 않는다.
 - **시험 훅**: IPC `power`(headless에서만 받는다): 정책 시계 앞당기기(`advance`), logind 흉내(`prepare-for-sleep`, `session-lock`, `session-unlock`), 전원(`ac`), 자체 잠금 풀기(`unlock`, 살아 있는 클라이언트의 잠금은 못 푼다)와 깨뜨리기(`break`). 상태의 `power`가 정책(화면·잠금·잠), 잠금을 채운 것, 풀기 단계, 친 글자 수, 틀린 횟수, 미룸, 잠자기 요청 수를 보인다.
 
-남은 것 \[미결\]: 모양 A–D와 TOML 사용자 스타일. 가만히 두면 칸이 내려가는 시간(지금은 화면이 꺼질 때만). 기기 검사(`tools/device-check.sh`)의 운전 단계는 주인이 10분 넘게 손대지 않았을 때 도는데, 그때는 유휴 잠금으로 이미 잠겨 있다.
+남은 것 \[미결\]: 모양 A–D와 TOML 사용자 스타일.
+
+기기 검사(`tools/device-check.sh --intrusive`)는 바로 돈다. 세션이 잠겨 있으면 logind로 풀고(`loginctl unlock-session`, 자체 잠금을 푼다) 끝에 다시 잠근다. 그 `lock` 단계는 자체 잠금을 지난다: 동작 `lock`으로 잠그고, 상태(`locked`, `own`)와 스크린샷을 보고, logind로 푼다([시험과 검증](../testing.md#운전-단계)).
+
+## 키보드의 전원 메뉴 \[잠정\]
+
+(2026-10-15 사람 결정, DankMaterialShell의 전원 메뉴를 따른다.)
+
+- Mod+Esc(동작 `power-menu`, 바인딩 표의 한 줄이라 바꿀 수 있고 설정 앱의 단축키에도 보인다. winit 중첩에서는 Alt+Esc지만 GNOME이 먼저 가져갈 수 있다)가 control center를 전원 메뉴로 연다. 다시 누르면 닫는다.
+- 전원 메뉴의 항목: 잠금, 잠자기, 로그아웃, 다시 시작, 전원 끄기, 취소. 잠금이 메뉴에 들어왔다(터치로도).
+- 메뉴가 보이는 동안 글자가 바로 한다: L 잠금, S 잠자기(누르는 순간), X 로그아웃, R 다시 시작, P 전원 끄기(길게, 터치의 단추처럼 0.5초 동안 같은 채움이 차오르고, 일찍 떼면 아무것도 하지 않는다). Esc는 닫는다. 글자는 DMS와 같다. Mod·Ctrl·Alt를 함께 누르면 메뉴의 것이 아니다.
+- 키보드로 열었으면(또는 글자를 한 번 눌렀으면) 단추 오른쪽 끝에 그 글자의 키 모양이 보인다(취소는 Esc). 터치로 열면 보이지 않는다.
