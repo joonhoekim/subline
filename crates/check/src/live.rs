@@ -651,7 +651,10 @@ impl Live {
         let (mut errors, mut warnings) = (Vec::new(), 0);
         match fs::read_to_string(&log) {
             Ok(text) => {
-                for line in text.lines().map(strip_ansi) {
+                // The log runs on across in-place restarts; only the running image's part counts.
+                let lines: Vec<String> = text.lines().map(strip_ansi).collect();
+                let from = lines.iter().rposition(|l| l.contains(" subline: restarted")).unwrap_or(0);
+                for line in lines.into_iter().skip(from) {
                     if line.contains(" ERROR ") || line.contains("panicked") {
                         errors.push(line);
                     } else if line.contains(" WARN ") {

@@ -71,7 +71,7 @@ tools/device-check.sh --intrusive --skip vt,lock
 | swayidle | `swayidle -w timeout 3600 true`가 2초 동안 살아 있다(ext-idle-notify) |
 | clipboard | wl-copy로 넣은 것을 wl-paste가 그대로 읽는다(data-control) |
 | session | `subline-session.target`과 `graphical-session.target`이 활성이고 실패한 자동 시작 유닛(`app-*@autostart.service`)이 없다. 도는 것은 정보로 남긴다 |
-| journal | 세션 로그(`~/.local/state/subline/session.log`)에 ERROR와 패닉이 없다. 세션 시작 뒤의 사용자 저널(warning 이상)과 시스템 저널(err 이상)은 `journal.txt`에 모은다 |
+| journal | 세션 로그(`~/.local/state/subline/session.log`)에 ERROR와 패닉이 없다(제자리 다시 시작이 있었으면 마지막 `restarted` 뒤만 센다). 세션 시작 뒤의 사용자 저널(warning 이상)과 시스템 저널(err 이상)은 `journal.txt`에 모은다 |
 | idle-perf | 10초 동안 CPU 5% 이하, 그릴 창이 없으면 프레임 30개 이하. 그동안 주인이 만졌으면 정보로만 남긴다 |
 
 ### 운전 단계
