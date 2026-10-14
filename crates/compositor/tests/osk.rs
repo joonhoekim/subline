@@ -381,7 +381,7 @@ fn level(compositor: &Compositor) -> (View, bool) {
 
 #[test]
 fn esc_steps_out_of_the_overview_when_set() {
-    let (compositor, w) = in_the_whole_grid("version = 1\n[overview]\nesc = true\n");
+    let (compositor, w) = in_the_whole_grid("version = 1\n[overview]\nfit = false\nesc = true\n");
     compositor.tap(at(0, 0.5));
     wait_for("the overview", || (level(&compositor) == (View::Overview, false)).then_some(()));
     compositor.wait_still();
@@ -396,8 +396,22 @@ fn esc_steps_out_of_the_overview_when_set() {
 }
 
 #[test]
+fn esc_leaves_the_fitted_overview_at_once() {
+    let compositor = Compositor::start_configured("952x1520", 0, "version = 1\n[overview]\nesc = true\n");
+    let _w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
+    wait_for("keyboard up", || compositor.state().osk.then_some(()));
+    compositor.action(Action::Overview);
+    compositor.action(Action::ToggleKeyboard);
+    wait_for("keyboard up", || compositor.state().osk.then_some(()));
+    compositor.wait_still();
+    assert_eq!(level(&compositor), (View::Overview, true), "the overview is the whole grid");
+    compositor.tap(at(0, 0.5));
+    wait_for("the ribbon", || (level(&compositor) == (View::Ribbon, false)).then_some(()));
+}
+
+#[test]
 fn esc_goes_to_the_app_in_the_overview_by_default() {
-    let (compositor, w) = in_the_whole_grid("version = 1\n");
+    let (compositor, w) = in_the_whole_grid(common::TWO_STAGES);
     compositor.tap(at(0, 0.5));
     wait_for("Esc to the app", || (*w.text.keys.lock().unwrap() == [(ESC, true), (ESC, false)]).then_some(()));
     assert_eq!(level(&compositor), (View::Overview, true), "still the whole grid");

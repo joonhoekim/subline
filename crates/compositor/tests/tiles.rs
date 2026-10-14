@@ -31,8 +31,9 @@ fn tile(compositor: &Compositor, cell: usize, app: &str) -> [i32; 4] {
 }
 
 /// Two windows side by side in the middle cell, at rest: a left, b right.
+/// The overview of the middle cell at its zoom, the whole grid a stage beyond.
 fn two() -> (Compositor, TestWindow, TestWindow) {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start_configured("1520x952", 0, common::TWO_STAGES);
     let a = open(&compositor, "test.a");
     let b = open(&compositor, "test.b");
     compositor.wait_still();

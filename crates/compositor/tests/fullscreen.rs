@@ -110,7 +110,7 @@ fn closing_a_fullscreen_window_gives_its_tile_back() {
 
 #[test]
 fn the_overview_shows_the_tile_and_the_ribbon_covers_again() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start_configured("1520x952", 0, common::TWO_STAGES);
     let _a = open(&compositor, "test.a", RED.0);
     let b = open(&compositor, "test.b", GREEN.0);
     b.ask(Ask::Fullscreen(None));

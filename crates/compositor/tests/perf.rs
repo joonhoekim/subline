@@ -76,7 +76,7 @@ fn overlay_draws_a_graph_in_the_corner() {
 
 #[test]
 fn overview_empty_cells_are_rasterized_once() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start_configured("1520x952", 0, common::TWO_STAGES);
     compositor.wait_still();
     perf(&compositor, PerfCommand::On);
     let step = |overview: bool, whole: bool| {
