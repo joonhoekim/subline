@@ -137,7 +137,7 @@ impl Drm {
             .env_remove("WAYLAND_DISPLAY")
             .env_remove("DISPLAY")
             .env_remove(subline_ipc::SOCKET_ENV)
-            .env("RUST_LOG", std::env::var("SUBLINE_TEST_LOG").unwrap_or_else(|_| "info".into()))
+            .env("RUST_LOG", std::env::var("SUBLINE_TEST_LOG").unwrap_or_else(|_| "info,subline::color::drm=debug".into()))
             .stdout(log.try_clone().unwrap())
             .stderr(log)
             .spawn()
@@ -556,6 +556,93 @@ fn the_instance_keeps_to_its_card_and_seat() {
         let log = drm.log();
         let renderer = log.lines().find(|l| l.contains("GL Renderer")).map(|l| l.rsplit("GL Renderer: ").next().unwrap_or_default().to_owned());
         note(setup, &format!("the vkms instance draws with {}", renderer.as_deref().unwrap_or("an unknown renderer")));
+        assert!(drm.alive());
+    });
+}
+
+/// The card opened for reading what its CRTCs hold.
+struct Card(fs::File);
+
+impl std::os::fd::AsFd for Card {
+    fn as_fd(&self) -> std::os::fd::BorrowedFd<'_> {
+        self.0.as_fd()
+    }
+}
+
+impl smithay::reexports::drm::Device for Card {}
+impl smithay::reexports::drm::control::Device for Card {}
+
+/// The gamma LUTs of the CRTCs that light something, red, green, blue each; empty where none is set.
+fn gamma_luts(setup: &Setup) -> Vec<Vec<[u16; 3]>> {
+    use smithay::reexports::drm::control::Device;
+    let card = Card(fs::File::open(&setup.card).unwrap());
+    let mut out = Vec::new();
+    for crtc in card.resource_handles().unwrap().crtcs() {
+        if card.get_crtc(*crtc).ok().and_then(|c| c.mode()).is_none() {
+            continue;
+        }
+        let props = card.get_properties(*crtc).unwrap();
+        let (handles, values) = props.as_props_and_values();
+        let blob = handles.iter().zip(values).find_map(|(h, v)| (card.get_property(*h).ok()?.name().to_bytes() == b"GAMMA_LUT").then_some(*v)).unwrap_or(0);
+        let data = if blob == 0 { Vec::new() } else { card.get_property_blob(blob).unwrap() };
+        out.push(data.chunks(8).map(|e| [0, 2, 4].map(|i| u16::from_ne_bytes([e[i], e[i + 1]]))).collect());
+    }
+    out
+}
+
+#[test]
+fn colour_goes_to_the_gamma_lut_and_a_client_shares_it() {
+    with_card("gamma", |setup| {
+        let mut drm = Drm::start_in(setup, None, Some("version = 1\n[color]\nfade = 0\n"));
+        let _window = drm.open("test.colour", 0xff3060c0, false);
+        drm.wait_still();
+        let shown = |s: &ShellState| s.color.displays.iter().find(|d| d.name == "Virtual-1").cloned().unwrap();
+        let d = shown(&drm.state());
+        assert!(!d.ctm && d.lut == 256, "vkms: a gamma LUT, no CTM: {d:?}");
+        assert_eq!(gamma_luts(setup), vec![Vec::<[u16; 3]>::new()], "nothing set at start");
+
+        let path = drm.dir.join("subline/config.toml");
+        fs::write(&path, "version = 1\n[night]\nenabled = true\ntemperature = 3000\n[color]\nfade = 0\n").unwrap();
+        let gains = subline_color::temperature(3000.0);
+        let want = |i: usize, g: f64| (i as f64 / 255.0 * 65535.0 * g).round() as u16;
+        wait_for("night light in the LUT", || {
+            let luts = gamma_luts(setup);
+            (luts[0].len() == 256 && luts[0][255] == [0, 1, 2].map(|c| want(255, gains[c])) && luts[0][128][2] == want(128, gains[2])).then_some(())
+        });
+        assert_eq!(shown(&drm.state()).path, "lut");
+        note(setup, &format!("night light 3000 K in vkms's GAMMA_LUT: white is {:?}", gamma_luts(setup)[0][255]));
+
+        // Grayscale is no LUT: the shader takes the matrix, and the LUT is let go.
+        fs::write(&path, "version = 1\n[night]\nenabled = true\ntemperature = 3000\n[color]\ngrayscale = true\nfade = 0\n").unwrap();
+        wait_for("the shader", || (shown(&drm.state()).path == "shader" && gamma_luts(setup)[0].is_empty()).then_some(()));
+
+        // A client's ramp goes to the LUT, under night light's gains when that is on the LUT.
+        fs::write(&path, "version = 1\n[color]\nfade = 0\n").unwrap();
+        wait_for("plain", || (shown(&drm.state()).path == "none").then_some(()));
+        let mut gamma = common::gamma::Gamma::connect(&drm.wayland);
+        assert_eq!(gamma.take("Virtual-1"), Some(256));
+        let mut second = common::gamma::Gamma::connect(&drm.wayland);
+        assert_eq!(second.take("Virtual-1"), None, "one client a display");
+        let ramp: Vec<u16> = (0..3).flat_map(|c| (0..256u32).map(move |i| ((255 - i) * 257 / (c + 1)) as u16)).collect();
+        gamma.set(&ramp);
+        wait_for("the client's ramp", || {
+            let luts = gamma_luts(setup);
+            (luts[0].len() == 256 && luts[0][0] == [65535, 32767, 21845] && luts[0][255] == [0, 0, 0]).then_some(())
+        });
+        assert!(shown(&drm.state()).ramp);
+        fs::write(&path, "version = 1\n[night]\nenabled = true\ntemperature = 3000\n[color]\nfade = 0\n").unwrap();
+        let first: [u16; 3] = std::array::from_fn(|c| ([65535.0, 32767.0, 21845.0][c] * gains[c]).round() as u16);
+        wait_for("both", || (gamma_luts(setup)[0].first() == Some(&first)).then_some(()));
+        gamma.release();
+        fs::write(&path, "version = 1\n[color]\nfade = 0\n").unwrap();
+        wait_for("let go", || gamma_luts(setup)[0].is_empty().then_some(()));
+        assert!(!shown(&drm.state()).ramp);
+        let log = fs::read_to_string(drm.dir.join("log.txt")).unwrap_or_default();
+        let digits = |l: &str| l.rsplit("took_us").next().map(|t| t.chars().rev().take_while(char::is_ascii_digit).collect::<Vec<_>>().into_iter().rev().collect::<String>());
+        let took: Vec<String> = log.lines().filter(|l| l.contains("colour set")).filter_map(digits).collect();
+        if !took.is_empty() {
+            note(setup, &format!("colour property commits took {} µs", took.join(", ")));
+        }
         assert!(drm.alive());
     });
 }
