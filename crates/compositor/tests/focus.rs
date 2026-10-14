@@ -160,8 +160,9 @@ fn text_size_cursor_size_and_reduced_motion_are_told_to_apps() {
     let compositor = Compositor::start_with("800x600", 0, &[], &envs);
     let i = "set org.gnome.desktop.interface";
     wait_for("told", || (read().contains(&format!("{i} text-scaling-factor 1.25")) && read().contains(&format!("{i} cursor-size 48")) && read().contains(&format!("{i} enable-animations false"))).then_some(()));
-    fs::write(&config, "version = 1\n[appearance]\ntext_scale = 1.25\ncursor_size = 48\n").unwrap();
-    wait_for("animations back on", || read().contains(&format!("{i} enable-animations true")).then_some(()));
+    fs::write(&config, "version = 1\n[appearance]\ntext_scale = 1.25\ncursor_size = 32\n").unwrap();
+    wait_for("a new size", || read().contains(&format!("{i} cursor-size 32")).then_some(()));
+    assert!(!read().contains(&format!("{i} enable-animations true")), "animations are on already: read, not written");
     assert!(!read().contains(&format!("{i} accent-color")), "the accent is blue already: {}", read());
     drop(compositor);
     let _ = fs::remove_dir_all(&dir);
