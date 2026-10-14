@@ -82,6 +82,10 @@ pub(super) static TILES: [TileRow; COUNT] = [
             if let Some(on) = s.bluetooth.on {
                 s.bluetooth.on = Some(!on);
                 s.send(SystemCommand::Bluetooth(!on));
+                // Turned on from its detail, it looks for devices as the detail does.
+                if !on && s.watching(crate::providers::Consumer::BluetoothDetail) > 0 {
+                    s.send(SystemCommand::BluetoothScan(true));
+                }
             }
         }),
         closes: false,

@@ -366,8 +366,10 @@ impl crate::panel::Panel {
                 match act {
                     Act::Wifi(network) => {
                         let Some(device) = kit.providers.wifi_list.device.clone() else { return };
-                        kit.providers.busy.push(network.key());
-                        kit.providers.send(SystemCommand::WifiConnect { network, device, password: None });
+                        let key = network.key();
+                        if kit.providers.send(SystemCommand::WifiConnect { network, device, password: None }) {
+                            kit.providers.busy.push(key);
+                        }
                         self.cc_password_close(now, omega);
                     }
                     Act::Password(key) => {
@@ -381,8 +383,9 @@ impl crate::panel::Panel {
                         }
                     }
                     Act::Bluetooth { path, name, op } => {
-                        kit.providers.busy.push(path.clone());
-                        kit.providers.send(SystemCommand::BluetoothDevice { path, name, op });
+                        if kit.providers.send(SystemCommand::BluetoothDevice { path: path.clone(), name, op }) {
+                            kit.providers.busy.push(path);
+                        }
                     }
                     Act::Node(id) => {
                         let s = &mut kit.providers.sound;

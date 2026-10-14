@@ -394,6 +394,7 @@ impl Services {
         let (active, added) = match started {
             Ok(started) => started,
             Err(err) => {
+                let _ = out.send(Update::Busy(key, false));
                 let _ = out.send(Update::Failed(Failure::Wifi(network.name)));
                 return Err(err);
             }

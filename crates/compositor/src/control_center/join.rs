@@ -43,8 +43,10 @@ impl Subline {
             return;
         }
         let Some(device) = self.providers.wifi_list.device.clone() else { return };
-        self.providers.busy.push(network.key());
-        self.providers.send(SystemCommand::WifiConnect { network, device, password: Some(password) });
+        let key = network.key();
+        if self.providers.send(SystemCommand::WifiConnect { network, device, password: Some(password) }) {
+            self.providers.busy.push(key);
+        }
         let (now, omega) = (std::time::Instant::now(), self.recognizer.config.spring_omega);
         for panel in self.panels_mut() {
             panel.cc_password_close(now, omega);
