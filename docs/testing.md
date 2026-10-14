@@ -399,6 +399,8 @@ osk-window의 build p99는 1.9 → 3.9 ms로 늘었다: 층이 바뀌는 프레�
 - 닫은 화면의 글자와 그림은 프레임 끝에 버려지지만, glibc는 힙 꼭대기 아래에서 풀린 페이지를 돌려주지 않는다. 시스템 탭의 네 모양을 지난 뒤 주 아레나의 7.4 MB가 비어 있으면서 RSS에 남아 있었다.
 - 설정 앱의 RSS 가운데 57 MB는 GTK의 GL 렌더러(Mesa, libLLVM)다. `GSK_RENDERER=cairo`면 129 MB(anon 90 → 36 MB)이지만 1904x3040을 CPU로 그리고, 컴포지터가 그 shm 버퍼를 올려야 한다.
 
+이 태블릿은 2026-10-14부터 y705 레포의 프로젝트 Mesa(26.1.6에 freedreno autotune 펜스 수정, LLVM 없음, `/opt/mesa-y705`)를 기본으로 쓴다. 수정으로 제출마다 새던 것이 멎고, libLLVM이 빠져 GL 프로세스가 약 40 MB 작다(bench RSS 126~140 → 83~94 MB). Debian의 Mesa로 한 명령만 돌리려면 `mesa-debian <명령>`, 모두 되돌리려면 `sudo mesa-select debian`이다. 숫자를 비교할 때는 어느 Mesa였는지 함께 적는다.
+
 고친 것:
 
 | 무엇 | 전 | 후 |
