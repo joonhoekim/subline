@@ -28,7 +28,14 @@ pub(super) struct ButtonRow {
 
 /// Right to left.
 pub(super) static BUTTONS: [ButtonRow; 3] = [
-    ButtonRow { button: Button::Power, icon: "system-shutdown-symbolic", tap: |panel, _| panel.cc.power_menu = !panel.cc.power_menu },
+    ButtonRow {
+        button: Button::Power,
+        icon: "system-shutdown-symbolic",
+        tap: |panel, cx| {
+            panel.cc.power_menu = !panel.cc.power_menu;
+            panel.cc.back(0.0, std::time::Instant::now(), cx.config.spring_omega);
+        },
+    },
     ButtonRow {
         button: Button::Settings,
         icon: "preferences-system-symbolic",

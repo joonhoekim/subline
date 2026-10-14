@@ -22,6 +22,8 @@ pub struct Screencast {
 struct Running {
     pid: u32,
     since: Instant,
+    /// The next whole second the tile's time is redrawn at, while control center shows it.
+    wake: Option<Instant>,
 }
 
 fn program() -> Option<OsString> {
@@ -64,6 +66,14 @@ impl Subline {
     }
 
     pub fn screencast_tick(&mut self) {
+        let shown = self.panels().any(|p| p.shown(crate::panel::PanelKind::ControlCenter));
+        if let Some(running) = self.screencast.running.as_mut().filter(|_| shown)
+            && running.wake.is_none_or(|w| w <= Instant::now())
+        {
+            let next = running.since + std::time::Duration::from_secs(running.since.elapsed().as_secs() + 1);
+            running.wake = Some(next);
+            self.wake_at(next);
+        }
         let Some(output) = self.screencast.soon.clone() else { return };
         if self.displays.index(&output).is_some_and(|i| self.panel_of_display(i).kind.is_some()) {
             return;
@@ -84,7 +94,7 @@ impl Subline {
             }
         };
         tracing::info!(path = %path.display(), "screencast");
-        self.screencast.running = Some(Running { pid: child.id(), since: Instant::now() });
+        self.screencast.running = Some(Running { pid: child.id(), since: Instant::now(), wake: None });
         let (tx, rx) = channel::channel::<(PathBuf, bool)>();
         let _ = self.loop_handle.insert_source(rx, |event, _, state| {
             if let channel::Event::Msg((path, ok)) = event {
