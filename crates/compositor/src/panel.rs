@@ -2,7 +2,7 @@
 
 mod calendar;
 mod media;
-mod monitor;
+pub(crate) mod monitor;
 mod tabs;
 
 use std::time::Instant;
@@ -569,7 +569,13 @@ impl Subline {
         let (monitor, media) = (seeing(PageId::Monitor), seeing(PageId::Media));
         self.providers_watch(Consumer::Monitor, monitor);
         self.providers_watch(Consumer::Media, media);
-        let calendars: Vec<_> = if shown { self.panels().filter(|p| p.sees_page(&tabs, PageId::Calendar, now)).map(|p| p.calendar_days(now)).collect() } else { Vec::new() };
+        let mut calendars: Vec<_> = if shown { self.panels().filter(|p| p.sees_page(&tabs, PageId::Calendar, now)).map(|p| p.calendar_days(now)).collect() } else { Vec::new() };
+        // The own lock screen shows today, and the battery.
+        let lock = self.lock.locked && self.lock.holder.own() && !self.power.display_off;
+        if lock && let Some(day) = crate::lock::today() {
+            calendars.push((day, day + subline_calendar::Duration::days(1)));
+        }
+        self.providers_watch(Consumer::Lock, lock as usize);
         self.providers_watch(Consumer::Calendar, calendars.len());
         let days = calendars.into_iter().reduce(|(a, b), (c, d)| (a.min(c), b.max(d)));
         self.providers.calendar_want(days);

@@ -22,6 +22,31 @@ pub fn clock() -> String {
     format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
 }
 
+/// The device's clock read once: month 1..12, weekday 0 Sunday .. 6 Saturday.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Now {
+    pub year: i32,
+    pub month: u32,
+    pub day: u32,
+    pub weekday: u32,
+    pub hour: u32,
+    pub minute: u32,
+    pub second: u32,
+}
+
+pub fn now() -> Now {
+    let tm = local_now();
+    Now {
+        year: tm.tm_year + 1900,
+        month: tm.tm_mon as u32 + 1,
+        day: tm.tm_mday as u32,
+        weekday: tm.tm_wday as u32,
+        hour: tm.tm_hour as u32,
+        minute: tm.tm_min as u32,
+        second: tm.tm_sec.clamp(0, 59) as u32,
+    }
+}
+
 /// Today on the device's clock: year, month 1..12, day.
 pub fn today() -> (i32, u32, u32) {
     let tm = local_now();

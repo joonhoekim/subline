@@ -144,3 +144,13 @@ greeter-error = greetd 오류: { $error }
 ## 설정 파일
 
 launch-config-hint = subline config schema 으로 모든 설정을 볼 수 있다.
+control-lock = 잠금
+control-lock-now = 지금 잠그기
+control-suspend = 잠자기
+lock-battery = 배터리
+lock-today = 오늘
+lock-notifications = 알림
+lock-swipe-up = 위로 밀기
+lock-password = 비밀번호
+lock-wait = { $seconds }초 기다리기
+lock-checking = 확인 중

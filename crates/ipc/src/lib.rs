@@ -77,6 +77,8 @@ pub enum Request {
     Switch { switch: SwitchKind, on: bool },
     /// The screen blanked (false) or lit (true), as the power key and idle do.
     ScreenPower(bool),
+    /// Headless only: what the power policy hears from outside, without the outside.
+    Power(PowerHook),
     /// The input devices libinput has, each touchscreen with the display its touches land on.
     Inputs,
     /// Home's app icons where they lie on the focused display, while it shows home.
@@ -101,6 +103,55 @@ pub enum PadGesture {
     PinchEnd { cancelled: bool },
     HoldBegin { fingers: u32 },
     HoldEnd { cancelled: bool },
+}
+
+/// Headless only: the clock the power policy reads, logind's signals, and the shell's own lock
+/// let go or broken, for tests that must not wait, sleep or know a password.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PowerHook {
+    /// The policy's clock moves on this many milliseconds, as if nobody touched anything.
+    Advance { ms: u64 },
+    PrepareForSleep(bool),
+    /// logind's Lock and Unlock of the session.
+    SessionLock,
+    SessionUnlock,
+    /// On the charger or not.
+    Ac(bool),
+    /// The shell's own lock lets go, as the right password would.
+    Unlock,
+    /// The shell's own lock fails, as a panic in it would.
+    Break,
+}
+
+/// The power policy as it stands.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PowerState {
+    /// `on`, `dim` or `off`.
+    pub screen: String,
+    /// `unlocked`, `locking` or `locked`.
+    pub lock: String,
+    /// `awake`, `preparing` or `asleep`.
+    pub sleep: String,
+    /// What fills the lock: `own`, `client`, `waiting` (black until `lock.command`'s client
+    /// locks), `standing-in` (its client died), `broken` (black, the own lock failed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holder: Option<String>,
+    /// The own lock's unlock flow: `locked`, `typing`, `checking`, `wrong`, `waiting`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unlock: Option<String>,
+    /// Characters typed into the password.
+    #[serde(default)]
+    pub typed: usize,
+    /// Wrong passwords in a row.
+    #[serde(default)]
+    pub tries: u32,
+    /// logind's delay inhibitor for sleep is held (asked for, headless).
+    #[serde(default)]
+    pub sleep_delay: bool,
+    /// Times the shell asked logind to sleep.
+    #[serde(default)]
+    pub suspends: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -340,6 +391,10 @@ pub enum Action {
     CycleWindows,
     /// The other way round (Alt+Shift+Tab).
     CycleWindowsBack,
+    /// Locks the session: the shell's own lock screen, or `lock.command`.
+    Lock,
+    /// Sleeps through logind, locking first as `lock.on_sleep` says.
+    Suspend,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -427,9 +482,11 @@ pub struct ShellState {
     /// display less the strip and layer surfaces' exclusive zones.
     #[serde(default)]
     pub work_area: [i32; 4],
-    /// A lock client holds the session.
+    /// The session is locked, by the shell's own lock screen or a lock client.
     #[serde(default)]
     pub locked: bool,
+    #[serde(default)]
+    pub power: PowerState,
     /// Since the last touch, key, pointer move or button: how long the owner has left the
     /// device alone.
     #[serde(default)]

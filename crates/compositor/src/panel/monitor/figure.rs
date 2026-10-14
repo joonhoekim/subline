@@ -1,5 +1,5 @@
 //! The system tab's pictures, drawn as SVG and rasterized once for what they show: ring gauges,
-//! area charts, rows of dots and dot-matrix numerals.
+//! area charts, rows of dots and dot-matrix numerals; the lock screen's dots draw with them too.
 
 use std::{
     fmt::Write,
@@ -65,7 +65,7 @@ fn points<'a>(trends: &'a Trends, line: &'a Line, size: Size<i32, Logical>, pad:
 }
 
 /// What tells one chart from another, to the quarter pixel.
-pub fn chart_key(trends: &Trends, lines: &[Line], size: Size<i32, Logical>, grid: Option<[u8; 4]>, dot: bool) -> u64 {
+pub(super) fn chart_key(trends: &Trends, lines: &[Line], size: Size<i32, Logical>, grid: Option<[u8; 4]>, dot: bool) -> u64 {
     let mut h = DefaultHasher::new();
     ("chart", size.w, size.h, grid, dot).hash(&mut h);
     for line in lines {
@@ -81,7 +81,7 @@ const PAD: f64 = 2.5;
 
 /// Area charts: faint lines across at the top, middle and bottom, then each line over its
 /// fill, ending in a dot.
-pub fn chart(trends: &Trends, lines: &[Line], size: Size<i32, Logical>, grid: Option<[u8; 4]>, dot: bool, scale: f64) -> Label {
+pub(super) fn chart(trends: &Trends, lines: &[Line], size: Size<i32, Logical>, grid: Option<[u8; 4]>, dot: bool, scale: f64) -> Label {
     let (w, h) = (size.w as f64, size.h as f64);
     let mut body = String::new();
     if let Some(grid) = grid {
@@ -155,6 +155,24 @@ fn glyph(c: char) -> Option<[&'static str; 7]> {
         'K' => ["#...#", "#..#.", "#.#..", "##...", "#.#..", "#..#.", "#...#"],
         'M' => ["#...#", "##.##", "#.#.#", "#.#.#", "#...#", "#...#", "#...#"],
         'T' => ["#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."],
+        ':' => [".", ".", "#", ".", "#", ".", "."],
+        'A' => [".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
+        'D' => ["####.", "#...#", "#...#", "#...#", "#...#", "#...#", "####."],
+        'E' => ["#####", "#....", "#....", "####.", "#....", "#....", "#####"],
+        'F' => ["#####", "#....", "#....", "####.", "#....", "#....", "#...."],
+        'H' => ["#...#", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
+        'I' => ["###", ".#.", ".#.", ".#.", ".#.", ".#.", "###"],
+        'J' => ["..###", "...#.", "...#.", "...#.", "...#.", "#..#.", ".##.."],
+        'L' => ["#....", "#....", "#....", "#....", "#....", "#....", "#####"],
+        'N' => ["#...#", "#...#", "##..#", "#.#.#", "#..##", "#...#", "#...#"],
+        'O' => [".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
+        'P' => ["####.", "#...#", "#...#", "####.", "#....", "#....", "#...."],
+        'R' => ["####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#"],
+        'S' => [".####", "#....", "#....", ".###.", "....#", "....#", "####."],
+        'U' => ["#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
+        'V' => ["#...#", "#...#", "#...#", "#...#", "#...#", ".#.#.", "..#.."],
+        'W' => ["#...#", "#...#", "#...#", "#.#.#", "#.#.#", "#.#.#", ".#.#."],
+        'Y' => ["#...#", "#...#", ".#.#.", "..#..", "..#..", "..#..", "..#.."],
         _ => return None,
     })
 }
@@ -196,7 +214,7 @@ mod tests {
 
     #[test]
     fn the_dot_font_has_what_the_tab_writes() {
-        for c in "0123456789%.-° BCGKMT".chars() {
+        for c in "0123456789%.-° :ABCDEFGHIJKLMNOPRSTUVWY".chars() {
             let g = glyph(c).unwrap_or_else(|| panic!("{c:?}"));
             assert!(g.iter().all(|row| row.len() == g[0].len()), "{c:?} rows alike");
         }

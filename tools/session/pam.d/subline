@@ -1,0 +1,2 @@
+# The lock screen's password check: the account password, as at the console.
+auth include login

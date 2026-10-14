@@ -151,6 +151,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     sub.keyboard_plugged = physical_keyboard;
     sub.keyboard_attached = physical_keyboard;
     let seat = place.seat.clone().unwrap_or_else(|| "seat0".into());
+    // A second instance on a seat of its own (a check on vkms) leaves logind to the session's.
+    let own_seat = place.seat.is_none();
     if gpu.is_some() && headless.is_none() {
         return Err(USAGE.into());
     }
@@ -209,8 +211,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if !greeter {
         state.providers_calendar_start();
     }
-    if drm && !greeter {
-        state.power_start();
+    if !greeter {
+        state.power_start(drm || headless.is_some(), drm && own_seat);
     }
     if greeter {
         state.greeter_start();

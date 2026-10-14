@@ -1,0 +1,160 @@
+//! The power policy driven from outside, without waiting or sleeping: the hooks move its clock
+//! on and stand in for logind; nothing here asks logind anything.
+
+mod common;
+
+use std::fs;
+
+use common::{Compositor, wait_for};
+use subline_ipc::{PowerHook, Request, ShellState, SwitchKind};
+
+fn advance(c: &Compositor, seconds: f64) {
+    c.send(Request::Power(PowerHook::Advance { ms: (seconds * 1000.0) as u64 }));
+}
+
+fn power(c: &Compositor) -> subline_ipc::PowerState {
+    c.state().power
+}
+
+fn locked_own(s: &ShellState) -> bool {
+    s.locked && s.power.holder.as_deref() == Some("own")
+}
+
+#[test]
+fn idle_dims_then_blanks_then_locks() {
+    let c = Compositor::start("1520x952");
+    for (path, text) in [("sys/class/backlight/panel/max_brightness", "1000\n"), ("sys/class/backlight/panel/brightness", "500\n")] {
+        let file = c.machine(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    }
+    let bright = wait_for("the backlight read", || c.state().brightness);
+    assert_eq!(power(&c).screen, "on");
+    // Real time passes too, while the backlight is read: well before, then past the dimming.
+    advance(&c, 240.0);
+    assert_eq!(power(&c).screen, "on");
+    advance(&c, 30.0);
+    let s = c.state();
+    assert_eq!(s.power.screen, "dim", "thirty seconds before going off");
+    assert!(s.brightness.unwrap() < bright, "dimmed: {:?} from {bright}", s.brightness);
+    advance(&c, 30.0);
+    let s = c.state();
+    assert!(s.screen_off && s.power.screen == "off");
+    assert_eq!(s.brightness, Some(bright), "the brightness back behind the dark screen");
+    assert!(!s.locked, "not yet: lock.after_off");
+    advance(&c, 5.0);
+    let s = c.state();
+    assert!(locked_own(&s), "{:?}", s.power);
+    assert_eq!(s.power.lock, "locked", "with the screen off nothing from before shows");
+}
+
+#[test]
+fn input_before_the_lock_needs_no_password() {
+    let c = Compositor::start("1520x952");
+    advance(&c, 300.0);
+    assert!(c.state().screen_off);
+    c.pointer_by(4.0, 4.0);
+    let s = c.state();
+    assert!(!s.screen_off && !s.locked, "woken within lock.after_off");
+    advance(&c, 10.0);
+    assert!(!c.state().locked, "idle counts again from the input");
+}
+
+#[test]
+fn the_power_key_blanks_and_locks_then_wakes_to_the_lock() {
+    let c = Compositor::start("1520x952");
+    c.send(Request::DeviceKey { code: 116 });
+    let s = c.state();
+    assert!(s.screen_off && locked_own(&s), "{:?}", s.power);
+    c.send(Request::DeviceKey { code: 116 });
+    let s = c.state();
+    assert!(!s.screen_off && s.locked, "on again, to the lock screen");
+    advance(&c, 30.0);
+    assert!(c.state().screen_off, "the lock screen goes off after lock.idle_off");
+}
+
+#[test]
+fn the_power_key_can_only_blank() {
+    let c = Compositor::start_configured("1520x952", 90, "version = 1\n[power]\nkey = \"off\"\n");
+    c.send(Request::DeviceKey { code: 116 });
+    let s = c.state();
+    assert!(s.screen_off && !s.locked);
+    advance(&c, 6.0);
+    assert!(c.state().locked, "then locks as idle does");
+}
+
+#[test]
+fn a_lid_over_the_only_display_sleeps_and_beside_another_only_the_panel_goes() {
+    let c = Compositor::start("1520x952");
+    c.send(Request::OutputAdd { size: [1920, 1080], scale: None });
+    wait_for("two displays", || (c.outputs().outputs.len() == 2).then_some(()));
+    c.send(Request::Switch { switch: SwitchKind::Lid, on: true });
+    wait_for("the panel off", || c.outputs().outputs.iter().any(|o| !o.enabled).then_some(()));
+    let s = c.state();
+    assert_eq!((s.power.suspends, s.locked), (0, false), "another display shows: no sleep");
+    c.send(Request::Switch { switch: SwitchKind::Lid, on: false });
+    wait_for("the panel back", || c.outputs().outputs.iter().all(|o| o.enabled).then_some(()));
+    let name = c.outputs().outputs.iter().find(|o| !o.primary).unwrap().name.clone();
+    c.send(Request::OutputRemove { name });
+    wait_for("one display", || (c.outputs().outputs.len() == 1).then_some(()));
+    c.send(Request::Switch { switch: SwitchKind::Lid, on: true });
+    let s = wait_for("asked to sleep", || Some(c.state()).filter(|s| s.power.suspends == 1));
+    assert!(s.locked, "locked first, as lock.on_sleep says");
+}
+
+#[test]
+fn sleep_waits_for_the_lock_to_show() {
+    let c = Compositor::start("1520x952");
+    assert!(power(&c).sleep_delay, "the delay is held while awake");
+    c.send(Request::Power(PowerHook::PrepareForSleep(true)));
+    let s = wait_for("asleep", || Some(c.state()).filter(|s| s.power.sleep == "asleep"));
+    assert!(locked_own(&s) && s.power.lock == "locked", "the lock showed first: {:?}", s.power);
+    assert!(!s.power.sleep_delay, "let go once it showed");
+    c.send(Request::Power(PowerHook::PrepareForSleep(false)));
+    let s = c.state();
+    assert_eq!(s.power.sleep, "awake");
+    assert!(s.power.sleep_delay && s.locked && !s.screen_off);
+}
+
+#[test]
+fn logind_locks_and_unlocks_the_own_lock() {
+    let c = Compositor::start("1520x952");
+    c.send(Request::Power(PowerHook::SessionLock));
+    assert!(locked_own(&c.state()));
+    c.send(Request::Power(PowerHook::SessionUnlock));
+    let s = c.state();
+    assert!(!s.locked && s.power.lock == "unlocked");
+}
+
+#[test]
+fn the_actions_lock_and_sleep() {
+    let c = Compositor::start("1520x952");
+    c.action(subline_ipc::Action::Lock);
+    assert!(locked_own(&c.state()));
+    c.action(subline_ipc::Action::Suspend);
+    assert_eq!(power(&c).suspends, 1, "allowed while locked");
+    c.send(Request::Power(PowerHook::Unlock));
+    assert!(!c.state().locked);
+}
+
+#[test]
+fn nothing_locks_by_itself_when_the_lock_is_off_but_it_still_locks_when_asked() {
+    let c = Compositor::start_configured("1520x952", 90, "version = 1\n[lock]\nenabled = false\n");
+    c.send(Request::DeviceKey { code: 116 });
+    advance(&c, 60.0);
+    let s = c.state();
+    assert!(s.screen_off && !s.locked);
+    c.action(subline_ipc::Action::Lock);
+    assert!(c.state().locked);
+}
+
+#[test]
+fn on_the_charger_it_never_sleeps_by_itself() {
+    let c = Compositor::start("1520x952");
+    c.send(Request::Power(PowerHook::Ac(true)));
+    advance(&c, 3600.0);
+    assert_eq!(power(&c).suspends, 0);
+    c.send(Request::Power(PowerHook::Ac(false)));
+    advance(&c, 15.0 * 60.0);
+    assert_eq!(power(&c).suspends, 1, "on battery after power.suspend_idle_min_battery");
+}

@@ -66,15 +66,14 @@ impl Subline {
 }
 
 impl State {
+    /// The displays planned again for the lid, then the power policy told: a lid closed with
+    /// another display on held the panel off; over the only display it does `power.lid`.
     fn switches_displays(&mut self) {
         if let Err(err) = self.outputs_plugged() {
             tracing::warn!(%err, "displays after the lid");
         }
-        if self.switches.lid_closed && !self.switches.panel_held {
-            // TODO(미결): what a lid closed over the only display does (sleep, blank, nothing) is the
-            // power policy's.
-            tracing::info!("lid closed over the only display");
-        }
+        let (closed, held) = (self.switches.lid_closed, self.switches.panel_held);
+        self.power_event(subline_power::Event::Lid { closed, others_on: held });
     }
 }
 

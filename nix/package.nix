@@ -14,6 +14,7 @@
   wayland,
   gtk4,
   libadwaita,
+  linux-pam,
 }:
 
 let
@@ -94,9 +95,10 @@ rustPlatform.buildRustPackage {
     install -Dm644 tools/session/subline-session.target -t $out/lib/systemd/user
   '';
 
-  # EGL, the Wayland client library (nested in winit) and xkbcommon are opened at run time.
+  # EGL, the Wayland client library (nested in winit), xkbcommon and libpam (the lock screen)
+  # are opened at run time.
   postFixup = ''
-    patchelf --add-rpath ${lib.makeLibraryPath [ libGL wayland libxkbcommon ]} $out/bin/subline
+    patchelf --add-rpath ${lib.makeLibraryPath [ libGL wayland libxkbcommon linux-pam ]} $out/bin/subline
     wrapGApp $out/bin/subline-settings
   '';
 

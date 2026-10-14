@@ -37,6 +37,7 @@ pub(super) enum Hit {
     Slider(usize),
     Media(&'static str),
     Logout,
+    Suspend,
     Reboot,
     PowerOff,
     Cancel,

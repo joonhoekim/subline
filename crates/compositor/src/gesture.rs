@@ -140,10 +140,16 @@ impl Subline {
     }
 
     pub fn handle_outputs(&mut self, t_us: u64, outputs: Vec<Output>) {
-        if self.modal().is_some() {
+        if let Some(modal) = self.modal() {
+            let lock = modal == crate::surfaces::ModalKind::Lock;
             for output in outputs {
-                if let Output::Forward(event) = output {
-                    self.surfaces_touch(t_us, event);
+                match output {
+                    Output::Forward(event) => self.surfaces_touch(t_us, event),
+                    // Only the bottom edge, and only to unlock: it brings up the keyboard.
+                    Output::EdgeBegin { edge: Edge::Bottom, .. } if lock => self.edge = Some((Edge::Bottom, 0.0)),
+                    Output::EdgeUpdate { progress } if lock && self.edge.is_some() => self.lock_edge(t_us, Some(progress), false),
+                    Output::EdgeEnd { .. } if lock && self.edge.take().is_some() => self.lock_edge(t_us, None, true),
+                    _ => {}
                 }
             }
             return;

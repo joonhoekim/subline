@@ -13,7 +13,7 @@ use smithay::{
     reexports::calloop::{Interest, LoopHandle, Mode, PostAction, RegistrationToken, generic::Generic},
     wayland::{compositor::with_states, shell::xdg::XdgToplevelSurfaceData},
 };
-use subline_ipc::{Event, PerfCommand, Reply, Request, Response, SCHEMA_VERSION};
+use subline_ipc::{Action, Event, PerfCommand, Reply, Request, Response, SCHEMA_VERSION};
 
 use crate::{
     layout::ColumnWidth,
@@ -275,7 +275,7 @@ impl Subline {
         }
         // The shell is not to be worked from outside past a lock; input goes to the lock surfaces.
         // A restart would come back unlocked: the locker goes with the old connection.
-        if self.lock.locked && matches!(request, Request::Action(_) | Request::Workspace(_) | Request::Grid(_) | Request::SendToGrid(_) | Request::Restart) {
+        if self.lock.locked && !matches!(request, Request::Action(Action::Lock | Action::Suspend)) && matches!(request, Request::Action(_) | Request::Workspace(_) | Request::Grid(_) | Request::SendToGrid(_) | Request::Restart) {
             return Err("the session is locked".into());
         }
         match request {
@@ -363,7 +363,12 @@ impl Subline {
                 Ok(Response::Handled)
             }
             Request::ScreenPower(on) => {
-                self.set_display(on);
+                self.power_event(subline_power::Event::Screen(on));
+                Ok(Response::Handled)
+            }
+            Request::Power(_) if !self.caps.simulated => Err("power hooks are headless only".into()),
+            Request::Power(hook) => {
+                self.power_hook(hook);
                 Ok(Response::Handled)
             }
             Request::Inputs => Ok(Response::Inputs(self.inputs_state())),
@@ -447,6 +452,7 @@ impl Subline {
                 [a.x, a.y, a.w, a.h]
             }),
             locked: self.lock.locked,
+            power: self.power_state(),
             idle_ms: self.untouched_for().as_millis() as u64,
             screen_off: self.power.display_off,
             rotation_lock: self.rotation.lock,

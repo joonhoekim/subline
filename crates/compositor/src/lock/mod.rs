@@ -1,0 +1,332 @@
+//! The lock: one place, the modal, filled by the shell's own lock screen or by a lock client
+//! (ext-session-lock). Locked, each display shows only the lock and every input goes to it; the
+//! lock counts as shown once every display has shown a locked frame. Nothing gets past it: a
+//! client that dies leaves the own lock standing in, and an own lock that fails leaves black.
+
+mod client;
+mod dots;
+mod model;
+mod own;
+mod pam;
+mod unlock;
+
+use std::time::{Duration, Instant};
+
+use smithay::{
+    backend::{
+        input::InputTime,
+        renderer::element::{
+            Kind,
+            solid::{SolidColorBuffer, SolidColorRenderElement},
+        },
+    },
+    output::Output,
+    utils::SERIAL_COUNTER,
+};
+
+pub use client::Client;
+pub use pam::Authenticator;
+pub use unlock::Unlock;
+
+use crate::{render::ShellElement, state::Subline};
+
+/// Today on the device's clock, as the calendars count days.
+pub fn today() -> Option<subline_calendar::NaiveDate> {
+    let now = crate::time::now();
+    subline_calendar::NaiveDate::from_ymd_opt(now.year, now.month, now.day)
+}
+
+/// How long the shell waits for `lock.command`'s client to lock before its own lock stands in.
+const CLIENT_WAIT: Duration = Duration::from_secs(5);
+
+/// What fills the lock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Holder {
+    /// The shell's own lock screen.
+    #[default]
+    Own,
+    Client,
+    /// Black, while `lock.command` starts its client.
+    Waiting,
+    /// The own lock screen, where a client was meant to be or has died; a client may take over.
+    StandingIn,
+    /// Black: the own lock screen failed. Only logind's unlock, or ending the session, gets out.
+    Broken,
+}
+
+impl Holder {
+    fn name(self) -> &'static str {
+        match self {
+            Holder::Own => "own",
+            Holder::Client => "client",
+            Holder::Waiting => "waiting",
+            Holder::StandingIn => "standing-in",
+            Holder::Broken => "broken",
+        }
+    }
+
+    /// The own lock screen shows and takes the password.
+    pub fn own(self) -> bool {
+        matches!(self, Holder::Own | Holder::StandingIn)
+    }
+}
+
+pub struct Lock {
+    pub locked: bool,
+    pub holder: Holder,
+    /// Since when; notifications that came after it are new.
+    pub since: Instant,
+    /// The lock is not shown on every display yet.
+    pending: bool,
+    /// Displays with a locked frame on its way to the screen, and those that showed one.
+    queued: Vec<Output>,
+    drawn: Vec<Output>,
+    pub client: Client,
+    pub unlock: Unlock,
+    pub auth: Authenticator,
+    /// The style asked for that is not drawn, warned about once.
+    style_warned: Option<String>,
+    /// The on-screen keyboard typed Hangul before the lock, which types a password in Latin.
+    hangul: bool,
+    /// When the lock screen is next drawn anew by itself (its clock, a count down).
+    wake: Option<Instant>,
+    /// Where the password checks answer, tagged with the lock they were for.
+    answers: Option<smithay::reexports::calloop::channel::Sender<(Instant, bool)>>,
+    black: SolidColorBuffer,
+}
+
+impl Default for Lock {
+    fn default() -> Self {
+        Self {
+            locked: false,
+            holder: Holder::Own,
+            since: Instant::now(),
+            pending: false,
+            queued: Vec::new(),
+            drawn: Vec::new(),
+            client: Client::default(),
+            unlock: Unlock::default(),
+            auth: Authenticator::Refuse,
+            style_warned: None,
+            answers: None,
+            wake: None,
+            hangul: false,
+            black: SolidColorBuffer::default(),
+        }
+    }
+}
+
+impl Subline {
+    /// The policy asked to lock: the own lock screen, or `lock.command`'s client with black until
+    /// it locks.
+    pub fn lock_start(&mut self) {
+        if self.lock.locked {
+            return;
+        }
+        let command = self.settings.text("lock.command").to_owned();
+        self.lock_take();
+        self.lock.unlock.reset();
+        if command.is_empty() {
+            tracing::info!("session locked");
+            self.lock.holder = Holder::Own;
+        } else {
+            tracing::info!(command, "session locked: waiting for the lock client");
+            self.lock.holder = Holder::Waiting;
+            match std::process::Command::new("sh").arg("-c").arg(&command).spawn() {
+                Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
+                Err(err) => tracing::warn!(%err, command, "lock.command"),
+            }
+            let since = self.lock.since;
+            let _ = self.loop_handle.insert_source(smithay::reexports::calloop::timer::Timer::from_duration(CLIENT_WAIT), move |_, _, state| {
+                if state.lock.locked && state.lock.holder == Holder::Waiting && state.lock.since == since {
+                    tracing::warn!("the lock client did not lock: the own lock stands in");
+                    state.lock.holder = Holder::StandingIn;
+                    state.request_redraw();
+                }
+                smithay::reexports::calloop::timer::TimeoutAction::Drop
+            });
+        }
+        self.lock_await();
+        self.osk.manual = false;
+        self.osk_aim();
+        self.request_redraw();
+    }
+
+    /// Everything let go of before the lock covers it: fingers, the pointer's grab, the keyboard.
+    fn lock_take(&mut self) {
+        self.touch_cancel_all();
+        self.lock.hangul = self.osk_hangul();
+        self.osk_latin(true);
+        self.lock.locked = true;
+        self.lock.since = Instant::now();
+        self.seat.get_touch().unwrap().cancel(self);
+        self.relayout();
+        // relayout gives the keyboard out only while there are displays.
+        self.keyboard_focus_update();
+        self.pointer_reset();
+    }
+
+    /// The lock waits to be shown on every display; with nothing on screen it is at once.
+    fn lock_await(&mut self) {
+        self.lock.pending = true;
+        self.lock.queued.clear();
+        self.lock.drawn.clear();
+        if self.displays.list.is_empty() || self.power.display_off {
+            self.lock_confirm();
+        }
+    }
+
+    /// The pointer lets go of what it held and goes by what is under it now, whether the cursor
+    /// shows or not: no app keeps it past a lock.
+    fn pointer_reset(&mut self) {
+        let pointer = self.seat.get_pointer().unwrap();
+        let time = InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
+        pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), time);
+        self.pointer_retarget();
+    }
+
+    /// Locked, and the lock can be let go of the way it is meant to: Ctrl+Alt+Backspace does not
+    /// end the session meanwhile. A lock left black (its client died, the own lock failed) can.
+    pub fn lock_held(&self) -> bool {
+        self.lock.locked
+            && match self.lock.holder {
+                Holder::Own | Holder::Waiting => true,
+                Holder::Client => self.lock.client.alive(),
+                Holder::StandingIn | Holder::Broken => false,
+            }
+    }
+
+    fn lock_confirm(&mut self) {
+        if !self.lock.pending {
+            return;
+        }
+        self.lock.pending = false;
+        if let Some(locker) = self.lock.client.locker.take() {
+            locker.lock();
+        }
+        self.power_event(subline_power::Event::LockShown);
+    }
+
+    /// Unlocked: by the password, the client that holds it, or logind.
+    pub fn lock_release(&mut self) {
+        tracing::info!(holder = ?self.lock.holder, "session unlocked");
+        let hangul = self.lock.hangul;
+        let auth = std::mem::replace(&mut self.lock.auth, Authenticator::Refuse);
+        let (style_warned, answers) = (self.lock.style_warned.take(), self.lock.answers.take());
+        self.lock = Lock { auth, style_warned, answers, ..Lock::default() };
+        self.osk.manual = false;
+        self.osk_latin(!hangul);
+        self.request_redraw();
+        self.relayout();
+        self.keyboard_focus_update();
+        self.pointer_reset();
+        self.osk_aim();
+        self.power_event(subline_power::Event::Unlocked);
+    }
+
+    /// logind's Unlock, or the headless hook: any lock but a live client's.
+    pub fn lock_let_go(&mut self) {
+        if self.lock.locked && !(self.lock.holder == Holder::Client && self.lock.client.alive()) {
+            self.lock_release();
+        }
+    }
+
+    /// The lock is not yet shown: what is still on some screen may be from before it.
+    pub fn lock_pending(&self) -> bool {
+        self.lock.locked && self.lock.pending
+    }
+
+    /// `output` sent a frame to the screen, drawn locked if the lock is pending.
+    pub fn lock_queued(&mut self, output: &Output) {
+        if self.lock_pending() && !self.lock.queued.contains(output) {
+            self.lock.queued.push(output.clone());
+        }
+    }
+
+    /// `output`'s frame reached the screen. Once every display, mirrors too, has shown a locked
+    /// frame, the lock is shown; a frame that failed or was never sent (another VT has the
+    /// screen) does not count.
+    pub fn lock_shown(&mut self, output: &Output) {
+        if !self.lock_pending() || !self.lock.queued.contains(output) {
+            return;
+        }
+        if !self.lock.drawn.contains(output) {
+            self.lock.drawn.push(output.clone());
+        }
+        if self.displays.list.iter().map(|d| &d.output).chain(self.displays.mirrors.iter().map(|m| &m.output)).all(|o| self.lock.drawn.contains(o)) {
+            self.lock_confirm();
+        }
+    }
+
+    /// The screens went dark: nothing from before the lock shows any more.
+    pub fn lock_dark(&mut self) {
+        if self.lock.locked {
+            self.lock_confirm();
+        }
+        self.lock_screen_off();
+    }
+
+    /// A client that holds the lock and is gone leaves the own lock standing in.
+    fn lock_check_client(&mut self) {
+        if self.lock.locked && self.lock.holder == Holder::Client && !self.lock.client.alive() {
+            tracing::warn!("the lock client went without unlocking: the own lock stands in");
+            self.lock.holder = Holder::StandingIn;
+            self.lock.unlock.reset();
+            self.keyboard_focus_update();
+            self.request_redraw();
+        }
+    }
+
+    /// The own lock failed: it stays locked, black, and takes no more input.
+    fn lock_broke(&mut self, what: &str) {
+        tracing::error!(what, "the lock screen failed: the session stays locked, black");
+        self.lock.holder = Holder::Broken;
+        self.lock.unlock.reset();
+        self.osk.manual = false;
+        self.osk_aim();
+        self.request_redraw();
+    }
+
+    /// The headless hook: the own lock fails as a panic would.
+    pub fn lock_break(&mut self) {
+        if self.lock.locked {
+            self.lock_broke("asked to");
+        }
+    }
+
+    /// Display `output` while locked: the lock client's surface, the own lock screen, or black.
+    pub fn lock_elements<R>(&mut self, output: &Output, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    where
+        R: crate::bake::Bake,
+        R::TextureId: Clone + Send + 'static,
+    {
+        self.lock_check_client();
+        let Some(view) = self.space.output_geometry(output) else { return Vec::new() };
+        let mut elements = match self.lock.holder {
+            Holder::Client => self.lock_client_elements(output, renderer, scale).unwrap_or_default(),
+            Holder::Own | Holder::StandingIn => {
+                let drawn = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.lock_own_elements(output, view, renderer, scale)));
+                match drawn {
+                    Ok(elements) => elements,
+                    Err(_) => {
+                        self.lock_broke("drawing");
+                        Vec::new()
+                    }
+                }
+            }
+            Holder::Waiting | Holder::Broken => Vec::new(),
+        };
+        self.lock.black.update(view.size, [0.0, 0.0, 0.0, 1.0]);
+        elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(&self.lock.black, view.loc.to_physical_precise_round(scale), scale, 1.0, Kind::Unspecified)));
+        elements
+    }
+
+    /// The policy and the own lock as IPC tells them.
+    pub fn lock_state(&self) -> (Option<String>, Option<String>, usize, u32) {
+        if !self.lock.locked {
+            return (None, None, 0, self.lock.unlock.tries);
+        }
+        let own = self.lock.holder.own();
+        (Some(self.lock.holder.name().to_owned()), own.then(|| self.lock.unlock.stage_name().to_owned()), self.lock.unlock.typed(), self.lock.unlock.tries)
+    }
+}

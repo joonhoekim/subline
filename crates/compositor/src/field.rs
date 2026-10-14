@@ -50,6 +50,13 @@ impl Field {
 
 impl Subline {
     pub fn type_text(&mut self, commit: &str, preedit: &str) {
+        // Locked, typing is the lock's or nobody's: never an app's behind it.
+        if self.lock.locked {
+            if self.lock_typing() {
+                self.lock_type(commit);
+            }
+            return;
+        }
         match &mut self.field {
             Some(field) => {
                 if field.selected && !(commit.is_empty() && preedit.is_empty()) {
@@ -65,11 +72,14 @@ impl Subline {
     }
 
     pub fn typing(&self) -> bool {
+        if self.lock.locked {
+            return self.lock_typing();
+        }
         self.field.is_some() || self.text_inputs.active().is_some()
     }
 
     pub fn composing(&self) -> bool {
-        self.osk_hangul() && !self.field.as_ref().is_some_and(|f| f.secret())
+        self.osk_hangul() && !self.lock.locked && !self.field.as_ref().is_some_and(|f| f.secret())
     }
 
     /// The field takes every key: there is no app behind it.

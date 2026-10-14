@@ -3,7 +3,7 @@
 
 mod cards;
 mod dots;
-mod figure;
+pub(crate) mod figure;
 mod graphs;
 
 use smithay::{

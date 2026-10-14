@@ -1,0 +1,352 @@
+//! The shell's own lock screen: what it shows gathered from the shell and drawn in the style
+//! asked for; fingers, keys and the on-screen keyboard work its unlock panel. A pull from the
+//! bottom edge brings up the on-screen keyboard over a lock client's surface too.
+
+use std::time::{Duration, Instant};
+
+use smithay::{
+    input::keyboard::{Keysym, ModifiersState},
+    output::Output,
+    reexports::calloop::channel,
+    utils::{Logical, Rectangle},
+};
+use subline_calendar::{NaiveDate, NaiveTime};
+use subline_gesture::TouchEvent;
+use subline_osk_layout::code;
+use subline_sysinfo::Charge;
+
+use super::{
+    Holder, dots,
+    model::{Facts, Panel, model, panel_note},
+    unlock::{Pulled, Stage},
+};
+use crate::{render::ShellElement, state::Subline, surfaces::Here};
+
+/// The bottom edge's pull, apart from the touchscreen's slots.
+const EDGE_SLOT: u32 = u32::MAX - 1;
+/// How far a pull goes without the keyboard to follow, as a share of the display's height.
+const TRAVEL: f64 = 0.3;
+
+/// The styles that are drawn; any other name shows the first.
+const STYLES: [&str; 1] = ["e"];
+
+impl Subline {
+    fn lock_facts(&self) -> Facts {
+        let now = crate::time::now();
+        let battery = self.providers.battery.map(|b| (b.percent, b.charge != Charge::Discharging));
+        let mut events = Vec::new();
+        if let Some(day) = NaiveDate::from_ymd_opt(now.year, now.month, now.day) {
+            let minutes = |t: NaiveTime| t.signed_duration_since(NaiveTime::MIN).num_minutes().clamp(0, 1440) as u32;
+            for o in self.providers.calendar.on(day) {
+                let start = if o.start.date() < day { 0 } else { minutes(o.start.time()) };
+                let end = if o.end.date() > day { 1440 } else { minutes(o.end.time()) };
+                events.push((start, end, o.all_day));
+            }
+        }
+        Facts {
+            hour: now.hour,
+            minute: now.minute,
+            weekday: now.weekday,
+            day: now.day,
+            month: now.month,
+            battery,
+            events,
+            notes: self.notes.per_app(self.lock.since),
+        }
+    }
+
+    /// `lock.style` names a style that is drawn, or the first is shown with a warning, once.
+    fn lock_style_check(&mut self) {
+        let style = self.settings.text("lock.style");
+        if STYLES.contains(&style) {
+            self.lock.style_warned = None;
+        } else if self.lock.style_warned.as_deref() != Some(style) {
+            tracing::warn!(style, "lock.style: not drawn yet; the lock screen shows e");
+            self.lock.style_warned = Some(style.to_owned());
+        }
+    }
+
+    pub(super) fn lock_own_elements<R>(&mut self, _output: &Output, view: Rectangle<i32, Logical>, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    where
+        R: crate::bake::Bake,
+        R::TextureId: Clone + Send + 'static,
+    {
+        self.lock_style_check();
+        let frame = self.frame;
+        let unlock = &self.lock.unlock;
+        let panel = Panel {
+            reveal: unlock.reveal(frame),
+            typed: unlock.typed(),
+            shake: unlock.shake(frame),
+            note: panel_note(unlock.stage == Stage::Checking, unlock.waiting(frame)),
+        };
+        // The next minute's clock, or the count down's next step: one timer at a time.
+        let now = Instant::now();
+        let next = match unlock.waiting(frame) {
+            Some(_) => now + Duration::from_millis(250),
+            None => now + Duration::from_secs(60 - crate::time::now().second as u64),
+        };
+        if self.lock.wake.is_none_or(|at| at <= now || next < at) {
+            self.lock.wake = Some(next);
+            self.wake_at(next);
+        }
+        let m = model(&self.lock_facts(), panel);
+        let items = dots::layout(&m, view);
+        dots::elements(items, &mut self.paint, renderer, scale)
+    }
+
+    /// The display at hand's lock: from the bottom of its view to the keyboard's top, or a share
+    /// of its height.
+    fn lock_travel(&self, view: Rectangle<i32, Logical>) -> f64 {
+        let bottom = (view.loc.y + view.size.h) as f64;
+        match self.osk_top().filter(|_| self.lock_keys_follow()) {
+            Some(top) if (top as f64) < bottom => bottom - top as f64,
+            _ => view.size.h as f64 * TRAVEL,
+        }
+    }
+
+    /// Whether the on-screen keyboard comes up with the unlock panel: over a lock client always,
+    /// over the own lock unless a physical keyboard types instead.
+    pub fn lock_keys_follow(&self) -> bool {
+        self.settings.flag("shell.osk") && (self.lock.holder == Holder::Client || self.osk_auto() || !self.keyboard_attached)
+    }
+
+    /// The own lock takes what is typed now.
+    pub fn lock_typing(&self) -> bool {
+        self.lock.locked && self.lock.holder.own() && self.lock.unlock.is_open()
+    }
+
+    /// Whether the keyboard is wanted up for the lock: its panel is up.
+    pub fn lock_wants_keys(&self) -> bool {
+        self.lock.locked && self.lock.unlock.is_open() && self.lock_keys_follow() && matches!(self.lock.holder, Holder::Own | Holder::StandingIn | Holder::Client)
+    }
+
+    /// A finger on the lock, not on the keyboard.
+    pub fn lock_touch(&mut self, here: Option<&Here>, t_us: u64, event: TouchEvent) {
+        match self.lock.holder {
+            Holder::Client => self.forward_touch(t_us, event),
+            Holder::Own | Holder::StandingIn => {
+                if let Some(here) = here {
+                    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.lock_own_touch(here, t_us, event)));
+                    if done.is_err() {
+                        self.lock_broke("a touch");
+                    }
+                }
+            }
+            Holder::Waiting | Holder::Broken => {}
+        }
+    }
+
+    fn lock_own_touch(&mut self, here: &Here, t_us: u64, event: TouchEvent) {
+        let now = Instant::now();
+        let (window, omega, threshold) = (self.recognizer.config.velocity_window_us, self.recognizer.config.spring_omega, here.mm(self.recognizer.config.move_threshold_mm));
+        match event {
+            TouchEvent::Down { slot, x, y } => {
+                if self.lock.unlock.dragging() {
+                    return;
+                }
+                let travel = self.lock_travel(here.viewport);
+                self.lock.unlock.grab(slot, here.at(x, y).y, travel, now, window, t_us);
+            }
+            TouchEvent::Motion { slot, x, y } => {
+                let pulled = self.lock.unlock.drag_to(slot, here.at(x, y).y, threshold, t_us);
+                self.lock_pulled(pulled);
+            }
+            TouchEvent::Up { slot } => {
+                let pulled = self.lock.unlock.release(slot, now, omega);
+                if pulled == Pulled::Tapped && !self.lock.unlock.is_open() {
+                    self.lock_open();
+                } else {
+                    self.lock_pulled(pulled);
+                }
+            }
+            TouchEvent::Cancel => {
+                self.lock.unlock.cancel(now, omega);
+                self.osk_let_go(0.0);
+            }
+            TouchEvent::Frame => {}
+        }
+        self.request_redraw();
+    }
+
+    /// The panel, and the keyboard with it, where the finger left it.
+    fn lock_pulled(&mut self, pulled: Pulled) {
+        match pulled {
+            Pulled::To(value) => {
+                if self.lock_keys_follow() {
+                    self.osk.dismissed = false;
+                    self.osk_follow(value);
+                }
+            }
+            Pulled::Released { open, velocity } => {
+                if !open {
+                    self.lock.unlock.clear();
+                }
+                self.lock_client_keys(open);
+                self.osk_let_go(velocity);
+            }
+            Pulled::Tapped | Pulled::Nothing => {}
+        }
+    }
+
+    /// Over a lock client the keyboard stays up once pulled, as if called up by hand.
+    fn lock_client_keys(&mut self, open: bool) {
+        if self.lock.holder == Holder::Client {
+            self.osk.manual = open;
+            if !open {
+                self.osk.dismissed = true;
+            }
+        }
+    }
+
+    /// The bottom edge pulled while locked: the panel follows, over a client only the keyboard.
+    pub fn lock_edge(&mut self, t_us: u64, progress: Option<f64>, end: bool) {
+        if !matches!(self.lock.holder, Holder::Own | Holder::StandingIn | Holder::Client) {
+            return;
+        }
+        let Some(view) = self.viewport() else { return };
+        let bottom = (view.loc.y + view.size.h) as f64;
+        let now = Instant::now();
+        let config = &self.recognizer.config;
+        let (window, omega) = (config.velocity_window_us, config.spring_omega);
+        if end {
+            let pulled = self.lock.unlock.release(EDGE_SLOT, now, omega);
+            if pulled == Pulled::Tapped {
+                self.lock_open();
+            } else {
+                self.lock_pulled(pulled);
+            }
+        } else if let Some(progress) = progress {
+            let y = bottom - progress * view.size.h as f64;
+            if !self.lock.unlock.dragging() {
+                let travel = self.lock_travel(view);
+                self.lock.unlock.grab(EDGE_SLOT, bottom, travel, now, window, t_us);
+            }
+            let pulled = self.lock.unlock.drag_to(EDGE_SLOT, y, 0.5, t_us);
+            self.lock_pulled(pulled);
+        }
+        self.request_redraw();
+    }
+
+    /// Up: the panel, the keyboard if it follows.
+    fn lock_open(&mut self) {
+        let omega = self.recognizer.config.spring_omega;
+        self.lock.unlock.open(Instant::now(), 0.0, omega);
+        self.osk.dismissed = false;
+        self.lock_client_keys(true);
+        self.osk_aim();
+        self.request_redraw();
+    }
+
+    fn lock_close(&mut self) {
+        let omega = self.recognizer.config.spring_omega;
+        self.lock.unlock.close(Instant::now(), 0.0, omega);
+        self.lock_client_keys(false);
+        self.osk_aim();
+        self.request_redraw();
+    }
+
+    /// A key pressed while the own lock holds: never the app's. Any key brings the panel up.
+    pub fn lock_key(&mut self, evdev: u32, mods: &ModifiersState, sym: Keysym) {
+        if !self.lock.holder.own() {
+            return;
+        }
+        let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.lock_own_key(evdev, mods, sym)));
+        if done.is_err() {
+            self.lock_broke("a key");
+        }
+    }
+
+    fn lock_own_key(&mut self, evdev: u32, mods: &ModifiersState, sym: Keysym) {
+        match evdev {
+            code::ESC => return self.lock_close(),
+            code::ENTER => return self.lock_submit(),
+            code::BACKSPACE => self.lock.unlock.backspace(),
+            _ if mods.ctrl || mods.alt || mods.logo => {}
+            _ => {
+                if let Some(c) = sym.key_char().filter(|c| !c.is_control()) {
+                    let mut buf = [0u8; 4];
+                    self.lock.unlock.type_text(c.encode_utf8(&mut buf));
+                    buf.fill(0);
+                }
+            }
+        }
+        if !self.lock.unlock.is_open() {
+            self.lock_open();
+        }
+        self.request_redraw();
+    }
+
+    /// Text the on-screen keyboard typed.
+    pub fn lock_type(&mut self, text: &str) {
+        if self.lock.unlock.type_text(text) {
+            self.request_redraw();
+        }
+    }
+
+    /// Enter: the password goes to be checked, never the compositor thread.
+    fn lock_submit(&mut self) {
+        let Some(secret) = self.lock.unlock.submit() else { return };
+        let since = self.lock.since;
+        let answers = self.lock_answers();
+        let (tx, rx) = channel::channel::<bool>();
+        // Each check answers once on its own channel, tagged with its lock.
+        let forward = answers.clone();
+        let _ = self.loop_handle.insert_source(rx, move |event, _, _| {
+            if let channel::Event::Msg(ok) = event {
+                let _ = forward.send((since, ok));
+            }
+        });
+        self.lock.auth.check(secret, tx);
+        self.request_redraw();
+    }
+
+    /// Where the checks' answers come back to.
+    fn lock_answers(&mut self) -> channel::Sender<(Instant, bool)> {
+        if let Some(tx) = &self.lock.answers {
+            return tx.clone();
+        }
+        let (tx, rx) = channel::channel::<(Instant, bool)>();
+        let _ = self.loop_handle.insert_source(rx, |event, _, state| {
+            if let channel::Event::Msg((since, ok)) = event {
+                state.lock_checked(since, ok);
+            }
+        });
+        self.lock.answers = Some(tx.clone());
+        tx
+    }
+
+    /// The answer for the lock begun at `since`: right unlocks, wrong shakes once.
+    fn lock_checked(&mut self, since: Instant, ok: bool) {
+        if !self.lock.locked || self.lock.since != since || self.lock.unlock.stage != Stage::Checking {
+            return;
+        }
+        if ok {
+            self.lock_release();
+            return;
+        }
+        let (retry, wait) = (self.settings.number("lock.retry") as u32, Duration::from_secs_f64(self.settings.number("lock.retry_wait")));
+        self.lock.unlock.wrong(Instant::now(), retry, wait);
+        self.haptic("tick");
+        self.request_redraw();
+    }
+
+    pub fn lock_tick(&mut self, now: Instant) {
+        if self.lock.locked && self.lock.unlock.tick(now) {
+            self.osk_aim();
+        }
+    }
+
+    pub fn lock_animating(&self) -> bool {
+        self.lock.locked && self.lock.unlock.animating()
+    }
+
+    /// The screen went off: the panel goes down and what was typed with it.
+    pub fn lock_screen_off(&mut self) {
+        if self.lock.locked {
+            self.lock.unlock.reset();
+            self.lock_client_keys(false);
+            self.osk_aim();
+        }
+    }
+}

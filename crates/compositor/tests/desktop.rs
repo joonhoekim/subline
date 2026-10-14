@@ -175,7 +175,8 @@ fn a_lock_outlives_its_client_until_another_takes_it() {
     lock.crash();
     std::thread::sleep(Duration::from_millis(200));
     assert!(compositor.state().locked, "still locked");
-    wait_for("black where the lock surface was", || (compositor.screenshot().pixel((760, 476)) == [0, 0, 0]).then_some(()));
+    wait_for("the own lock standing in", || (compositor.state().power.holder.as_deref() == Some("standing-in")).then_some(()));
+    assert_ne!(compositor.screenshot().pixel((760, 476)), GREEN.1, "the dead client's surface is gone");
 
     let again = TestLock::lock(&compositor.wayland, BLUE.0);
     wait_for("locked again", || again.locked.load(Ordering::Relaxed).then_some(()));
@@ -287,8 +288,8 @@ fn a_lock_mid_gesture_leaves_nothing_half_done() {
     }
 }
 
-/// Ctrl+Alt+Backspace does not end a locked session; once the lock's client is gone and the
-/// screen is left black, it does.
+/// Ctrl+Alt+Backspace does not end a locked session; once the lock's client is gone (the own
+/// lock standing in), it does.
 #[test]
 fn the_session_ends_past_a_lock_only_when_its_client_is_gone() {
     let mut compositor = Compositor::start_rotated("1520x952", 0);

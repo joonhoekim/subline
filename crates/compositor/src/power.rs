@@ -1,50 +1,320 @@
-//! Screen power: the power key, and idle blanking unless an app inhibits it. Off, touches are
-//! dropped; the power key or any keyboard key brings it back.
+//! Power: the policy (subline-power) hears input, idle time, the power key, the lid, logind and
+//! the lock and says what to do; this does it. The screen off drops touches; the power key or a
+//! key brings it back. Battery warnings are here too.
 
 use std::{
     collections::HashSet,
+    sync::mpsc,
     time::{Duration, Instant},
 };
 
-use smithay::{
-    reexports::{
-        calloop::timer::{TimeoutAction, Timer},
-        wayland_server::{Resource, protocol::wl_surface::WlSurface},
+use smithay::reexports::{
+    calloop::{
+        RegistrationToken, channel,
+        timer::{TimeoutAction, Timer},
     },
+    wayland_server::{Resource, protocol::wl_surface::WlSurface},
 };
-
 use subline_i18n::tr;
+use subline_ipc::PowerHook;
+use subline_power::{Effect, Event, KeyAction, Knobs, LidAction, Lock, Policy, Screen, Sleep};
 use subline_sysinfo::Charge;
 
-use crate::{providers::Consumer, state::Subline};
+use crate::{
+    providers::{Consumer, logind},
+    state::Subline,
+};
 
-const IDLE_CHECK: Duration = Duration::from_secs(10);
+const BATTERY_CHECK: Duration = Duration::from_secs(10);
 
 /// Battery levels warned about once each per discharge [%].
 const BATTERY_WARNINGS: [u8; 2] = [15, 5];
 
+/// Dimmed, the backlight goes to this share of where it was.
+const DIM: f64 = 0.4;
+
 pub struct Power {
+    policy: Policy,
+    knobs: Knobs,
     pub display_off: bool,
+    /// Started: the greeter never is, and never locks.
+    on: bool,
+    /// The idle steps run by themselves (a real session, headless); in a window of another
+    /// desktop only what is asked for happens.
+    idle: bool,
+    /// How far tests moved the policy's clock on.
+    ahead: Duration,
+    /// The timer for the next idle step, and when it fires.
+    armed: Option<(Instant, RegistrationToken)>,
     last_input: Instant,
-    /// The owner's last input; `last_input` also restarts when the screen goes on or off.
+    /// The owner's last input, of any kind; `last_input` also restarts when the screen goes on
+    /// or off.
     touched: Instant,
     pub inhibitors: HashSet<WlSurface>,
+    inhibited: bool,
+    on_ac: Option<bool>,
+    /// Said by a test.
+    ac_told: Option<bool>,
+    dimmed_from: Option<f64>,
+    logind: Option<mpsc::Sender<logind::Command>>,
+    /// Asked of logind, or of nobody headless.
+    delay: bool,
+    suspends: u32,
     warned: Option<u8>,
 }
 
 impl Default for Power {
     fn default() -> Self {
-        Self { display_off: false, last_input: Instant::now(), touched: Instant::now(), inhibitors: HashSet::new(), warned: None }
+        let now = Instant::now();
+        Self {
+            policy: Policy::new(now),
+            // Until the settings are read (never, for the greeter): nothing by itself, no lock.
+            knobs: Knobs {
+                off_after: None,
+                lock: false,
+                lock_on_sleep: false,
+                locked_off_after: None,
+                suspend_battery: None,
+                suspend_ac: None,
+                lid: LidAction::Nothing,
+                key: KeyAction::Off,
+                ..Knobs::default()
+            },
+            display_off: false,
+            on: false,
+            idle: false,
+            ahead: Duration::ZERO,
+            armed: None,
+            last_input: now,
+            touched: now,
+            inhibitors: HashSet::new(),
+            inhibited: false,
+            on_ac: None,
+            ac_told: None,
+            dimmed_from: None,
+            logind: None,
+            delay: false,
+            suspends: 0,
+            warned: None,
+        }
+    }
+}
+
+/// The knobs as the policy reads them; without `idle` nothing happens by itself but what is asked.
+fn knobs(s: &subline_config::Settings, idle: bool) -> Knobs {
+    let secs = |key| Duration::from_secs_f64(s.number(key).max(0.0));
+    let some = |d: Duration| (!d.is_zero()).then_some(d);
+    let minutes = |key| some(Duration::from_secs_f64(s.number(key).max(0.0) * 60.0));
+    Knobs {
+        dim_before: secs("display.dim_after"),
+        off_after: minutes("display.idle_off_min").filter(|_| idle),
+        lock: s.flag("lock.enabled"),
+        lock_after_off: secs("lock.after_off"),
+        lock_on_sleep: s.flag("lock.on_sleep"),
+        locked_off_after: some(secs("lock.idle_off")).filter(|_| idle),
+        suspend_battery: minutes("power.suspend_idle_min_battery").filter(|_| idle),
+        suspend_ac: minutes("power.suspend_idle_min_ac").filter(|_| idle),
+        lid: LidAction::of(s.choice("power.lid")).unwrap_or(LidAction::Suspend),
+        key: KeyAction::of(s.choice("power.key")).unwrap_or(KeyAction::OffLock),
     }
 }
 
 impl Subline {
-    pub fn power_start(&mut self) {
-        self.providers_watch(Consumer::BatteryWarning, 1);
-        let _ = self.loop_handle.insert_source(Timer::from_duration(IDLE_CHECK), |_, _, state| {
-            state.power_idle_check();
-            TimeoutAction::ToDuration(IDLE_CHECK)
+    /// `idle`: the idle steps run by themselves. `logind`: a real session's, whose signals and
+    /// sleep come from logind (and whose battery is warned about).
+    pub fn power_start(&mut self, idle: bool, logind: bool) {
+        self.power.on = true;
+        self.power.idle = idle;
+        self.lock.auth = crate::lock::Authenticator::for_session(self.caps.simulated);
+        if logind {
+            let (tx, rx) = channel::channel();
+            let _ = self.loop_handle.insert_source(rx, |event, _, state| {
+                if let channel::Event::Msg(signal) = event {
+                    state.power_logind(signal);
+                }
+            });
+            self.power.logind = Some(logind::start(tx));
+            self.providers_watch(Consumer::BatteryWarning, 1);
+            let _ = self.loop_handle.insert_source(Timer::from_duration(BATTERY_CHECK), |_, _, state| {
+                state.power_battery_check();
+                TimeoutAction::ToDuration(BATTERY_CHECK)
+            });
+        }
+        self.power_settings();
+    }
+
+    /// The knobs read again.
+    pub fn power_settings(&mut self) {
+        if !self.power.on {
+            return;
+        }
+        self.power.knobs = knobs(&self.settings, self.power.idle);
+        let fx = self.power.policy.knobs_changed(&self.power.knobs);
+        self.power_do(fx);
+        self.power_event(Event::Tick);
+    }
+
+    fn power_now(&self) -> Instant {
+        Instant::now() + self.power.ahead
+    }
+
+    /// What the policy hears from outside the input: inhibitors, the charger.
+    fn power_sync(&mut self) {
+        let now = self.power_now();
+        self.power.inhibitors.retain(|s| s.is_alive());
+        // Behind the lock no window is seen to keep the screen on.
+        let inhibited = !self.power.inhibitors.is_empty() && !self.lock.locked;
+        if inhibited != self.power.inhibited {
+            self.power.inhibited = inhibited;
+            let fx = self.power.policy.handle(now, Event::IdleInhibit(inhibited), &self.power.knobs);
+            self.power_do(fx);
+        }
+        let ac = self.power.ac_told.unwrap_or_else(|| self.providers.battery.is_none_or(|b| b.charge != Charge::Discharging));
+        if self.power.on_ac != Some(ac) {
+            self.power.on_ac = Some(ac);
+            let fx = self.power.policy.handle(now, Event::Ac(ac), &self.power.knobs);
+            self.power_do(fx);
+        }
+    }
+
+    pub fn power_event(&mut self, event: Event) {
+        self.power_sync();
+        let fx = self.power.policy.handle(self.power_now(), event, &self.power.knobs);
+        if !fx.is_empty() {
+            tracing::debug!(?event, ?fx, "power");
+        }
+        self.power_do(fx);
+        self.power_arm();
+    }
+
+    fn power_do(&mut self, fx: Vec<Effect>) {
+        for effect in fx {
+            match effect {
+                Effect::Dim => {
+                    if let Some(b) = self.providers.brightness() {
+                        self.power.dimmed_from = Some(b);
+                        self.providers.set_brightness((b * DIM).max(0.02));
+                        self.request_redraw();
+                    }
+                }
+                Effect::Undim => {
+                    if let Some(b) = self.power.dimmed_from.take() {
+                        self.providers.set_brightness(b);
+                        self.request_redraw();
+                    }
+                }
+                Effect::ScreenOff => self.set_display(false),
+                Effect::ScreenOn => self.set_display(true),
+                Effect::Lock => self.lock_start(),
+                Effect::Unlock => self.lock_let_go(),
+                Effect::LockedHint(locked) => self.power_logind_do(logind::Command::LockedHint(locked)),
+                Effect::TakeDelay => {
+                    self.power.delay = true;
+                    self.power_logind_do(logind::Command::TakeDelay);
+                }
+                Effect::ReleaseDelay => {
+                    self.power.delay = false;
+                    self.power_logind_do(logind::Command::ReleaseDelay);
+                }
+                Effect::Suspend => {
+                    self.power.suspends += 1;
+                    if self.power.logind.is_some() {
+                        self.power_logind_do(logind::Command::Suspend);
+                    } else {
+                        tracing::info!("suspend asked for; no logind here, so it does not sleep");
+                    }
+                }
+                // The displays' plan holds the panel off under the lid already (`outputs_plugged`).
+                Effect::PanelOff | Effect::PanelOn => {}
+            }
+        }
+    }
+
+    fn power_logind_do(&self, command: logind::Command) {
+        if let Some(tx) = &self.power.logind {
+            let _ = tx.send(command);
+        }
+    }
+
+    fn power_logind(&mut self, signal: logind::Signal) {
+        self.power_event(match signal {
+            logind::Signal::PrepareForSleep(going) => Event::PrepareForSleep(going),
+            logind::Signal::Lock => Event::SessionLock,
+            logind::Signal::Unlock => Event::SessionUnlock,
         });
+    }
+
+    /// A timer for the next idle step. One already set for sooner stays: when it fires it sees
+    /// what is due then.
+    fn power_arm(&mut self) {
+        let Some(due) = self.power.policy.next_due(&self.power.knobs) else { return };
+        let at = due.checked_sub(self.power.ahead).unwrap_or_else(Instant::now).max(Instant::now());
+        if self.power.armed.is_some_and(|(armed, _)| armed <= at) {
+            return;
+        }
+        if let Some((_, token)) = self.power.armed.take() {
+            self.loop_handle.remove(token);
+        }
+        let token = self.loop_handle.insert_source(Timer::from_deadline(at), |_, _, state| {
+            state.power.armed = None;
+            state.power_event(Event::Tick);
+            TimeoutAction::Drop
+        });
+        self.power.armed = token.ok().map(|t| (at, t));
+    }
+
+    /// The headless hooks: the clock, logind, the charger and the own lock.
+    pub fn power_hook(&mut self, hook: PowerHook) {
+        match hook {
+            PowerHook::Advance { ms } => {
+                self.power.ahead += Duration::from_millis(ms);
+                self.power_event(Event::Tick);
+            }
+            PowerHook::PrepareForSleep(going) => self.power_event(Event::PrepareForSleep(going)),
+            PowerHook::SessionLock => self.power_event(Event::SessionLock),
+            PowerHook::SessionUnlock => self.power_event(Event::SessionUnlock),
+            PowerHook::Ac(on) => {
+                self.power.ac_told = Some(on);
+                self.power_event(Event::Tick);
+            }
+            PowerHook::Unlock => {
+                if self.lock.holder != crate::lock::Holder::Client {
+                    self.lock_let_go();
+                }
+            }
+            PowerHook::Break => self.lock_break(),
+        }
+    }
+
+    pub fn power_state(&self) -> subline_ipc::PowerState {
+        let p = &self.power.policy;
+        let (holder, unlock, typed, tries) = self.lock_state();
+        subline_ipc::PowerState {
+            screen: match p.screen {
+                Screen::On => "on",
+                Screen::Dim => "dim",
+                Screen::Off => "off",
+            }
+            .into(),
+            lock: match p.lock {
+                Lock::Unlocked => "unlocked",
+                Lock::Locking => "locking",
+                Lock::Locked => "locked",
+            }
+            .into(),
+            sleep: match p.sleep {
+                Sleep::Awake => "awake",
+                Sleep::Preparing => "preparing",
+                Sleep::Asleep => "asleep",
+            }
+            .into(),
+            holder,
+            unlock,
+            typed,
+            tries,
+            sleep_delay: self.power.delay,
+            suspends: self.power.suspends,
+        }
     }
 
     fn power_battery_check(&mut self) {
@@ -63,18 +333,7 @@ impl Subline {
         }
     }
 
-    fn power_idle_check(&mut self) {
-        self.power_battery_check();
-        let minutes = self.settings.number("display.idle_off_min");
-        self.power.inhibitors.retain(|s| s.is_alive());
-        if minutes <= 0.0 || self.power.display_off || !self.power.inhibitors.is_empty() {
-            return;
-        }
-        if self.power.last_input.elapsed() >= Duration::from_secs_f64(minutes * 60.0) {
-            self.set_display(false);
-        }
-    }
-
+    /// The policy's screen, carried out.
     pub fn set_display(&mut self, on: bool) {
         if self.power.display_off == !on {
             return;
@@ -90,9 +349,16 @@ impl Subline {
         self.request_redraw();
     }
 
+    /// The person is there: a press, a touch, the pointer moving.
     pub fn power_input(&mut self) {
         self.power.last_input = Instant::now();
-        self.power.touched = self.power.last_input;
+        self.power_touched();
+        self.power_event(Event::Input);
+    }
+
+    /// Something came from the person that keeps nothing awake by itself (a lift, a release).
+    pub fn power_touched(&mut self) {
+        self.power.touched = Instant::now();
         self.idle_activity();
     }
 
@@ -110,4 +376,3 @@ impl Subline {
         !self.power.inhibitors.is_empty()
     }
 }
-

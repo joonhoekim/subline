@@ -21,7 +21,7 @@ page-bluetooth-words = bluetooth 기기 짝 페어링 키보드 이어폰
 page-sound = 사운드
 page-sound-words = 소리 음량 볼륨 스피커 마이크 출력 입력 음소거 이어폰 효과음 피드백
 page-power = 전원
-page-power-words = 배터리 충전 전원 모드 절전 성능 수명 화면 꺼짐
+page-power-words = 배터리 충전 전원 모드 절전 성능 수명 화면 꺼짐 어둡게 잠금 비밀번호 잠자기 덮개 전원 키
 page-datetime = 날짜와 시간
 page-datetime-words = 시계 시간대 타임존 NTP 자동 인터넷 시간
 page-users = 사용자
@@ -186,6 +186,12 @@ sound-no-pipewire-about = pw-dump와 wpctl(WirePlumber)이 있어야 한다
 
 ## 전원
 
+power-sleep = 잠자기
+power-lock = 잠금
+choice-power-suspend = 잠자기
+choice-power-off = 화면 끄기
+choice-power-nothing = 아무것도 안 함
+choice-power-off-lock = 화면 끄고 잠그기
 power-screen-off = 화면 꺼짐
 power-battery = 배터리
 power-time-left = 남은 시간

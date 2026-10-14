@@ -326,6 +326,14 @@ impl Subline {
                 self.cycle_windows(action == Action::CycleWindowsBack);
                 false
             }
+            Action::Lock => {
+                self.power_event(subline_power::Event::Lock);
+                false
+            }
+            Action::Suspend => {
+                self.power_event(subline_power::Event::Suspend);
+                false
+            }
         };
         if changed {
             self.relayout();

@@ -328,7 +328,7 @@ impl Subline {
     pub fn osk_display(&self) -> Option<usize> {
         let touch = self.touch_displays();
         let keyboard = self.keyboard_index();
-        let typed = match self.field.is_some() {
+        let typed = match self.field.is_some() || self.lock.locked {
             true => keyboard,
             false => self
                 .text_inputs
@@ -340,7 +340,7 @@ impl Subline {
         if let Some(i) = typed.filter(|i| touch.contains(i)) {
             return Some(i);
         }
-        if !self.osk.manual {
+        if !self.osk.manual && !self.lock.locked {
             return None;
         }
         match touch.first() {

@@ -80,6 +80,11 @@ impl crate::panel::Panel {
             }
             Hit::Power => self.cc.power_menu = !self.cc.power_menu,
             Hit::Cancel => self.cc.power_menu = false,
+            Hit::Suspend => {
+                self.cc.power_menu = false;
+                self.settle(PanelKind::ControlCenter, false, now, omega);
+                cx.fx.push(Fx::Power(subline_power::Event::Suspend));
+            }
             Hit::Logout | Hit::Reboot | Hit::PowerOff => {}
             Hit::Media(method) => kit.providers.media_command(match method {
                 "Next" => MediaCommand::Next,

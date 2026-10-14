@@ -25,19 +25,44 @@ pub use touchpad::PadGestures;
 
 use crate::state::Subline;
 
+/// Whether the event says the person is there: a press, a touch, the pointer moving. Lifts and
+/// releases do not, nor the system's keys (the power key is the policy's), nor a switch (the lid
+/// is its own).
+fn wakes<I: InputBackend>(event: &InputEvent<I>) -> bool {
+    use smithay::backend::input::{ButtonState, KeyState, KeyboardKeyEvent};
+    match event {
+        InputEvent::Keyboard { event } => event.state() == KeyState::Pressed && DeviceKey::of(event.key_code().raw().saturating_sub(8)).is_none(),
+        InputEvent::PointerButton { event } => event.state() == ButtonState::Pressed,
+        InputEvent::PointerMotion { .. } | InputEvent::PointerMotionAbsolute { .. } | InputEvent::PointerAxis { .. } | InputEvent::TouchDown { .. } | InputEvent::TouchMotion { .. } => true,
+        InputEvent::GestureSwipeBegin { .. }
+        | InputEvent::GestureSwipeUpdate { .. }
+        | InputEvent::GesturePinchBegin { .. }
+        | InputEvent::GesturePinchUpdate { .. }
+        | InputEvent::GestureHoldBegin { .. } => true,
+        InputEvent::TabletToolAxis { .. } | InputEvent::TabletToolTip { .. } | InputEvent::TabletToolButton { .. } => true,
+        _ => false,
+    }
+}
+
 /// The pointer acting as a finger, apart from the touchscreen's slots.
 const POINTER_SLOT: u32 = u32::MAX;
 
 impl Subline {
     pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
         self.request_redraw();
-        self.power_input();
-        // With the screen off only keys count: the power key, or any key to wake it.
-        if self.power.display_off && !matches!(event, InputEvent::Keyboard { .. }) {
+        let off = self.power.display_off;
+        if wakes(&event) {
+            self.power_input();
+        } else {
+            self.power_touched();
+        }
+        // What wakes the screen does nothing else: no touch reaches an app unseen. Keys still go
+        // on, for the system's (the power key).
+        if off && !matches!(event, InputEvent::Keyboard { .. }) {
             return;
         }
         match event {
-            InputEvent::Keyboard { event } => self.on_key::<I>(event),
+            InputEvent::Keyboard { event } => self.on_key::<I>(event, off),
             InputEvent::PointerMotionAbsolute { event } => self.pointer_motion_absolute::<I>(event),
             InputEvent::PointerMotion { event } => self.pointer_by(event.delta(), event.delta_unaccel(), event.time()),
             InputEvent::PointerButton { event } => self.pointer_button(event.button_code(), event.state(), event.time()),

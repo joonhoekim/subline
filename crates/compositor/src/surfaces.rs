@@ -121,6 +121,8 @@ pub enum Fx {
     Tile(crate::control_center::Tile),
     /// The volume's sound, at the volume just set.
     VolumeFeedback,
+    /// Told to the power policy: the lock, sleep.
+    Power(subline_power::Event),
 }
 
 /// `Draw` from `Parts`, beside the surface's own state.
@@ -242,6 +244,7 @@ impl Subline {
                 Fx::Settings(changes) => self.settings_set(&changes),
                 Fx::Tile(tile) => self.cc_tile_tapped(tile),
                 Fx::VolumeFeedback => self.volume_feedback(),
+                Fx::Power(event) => self.power_event(event),
             }
         }
     }
@@ -253,7 +256,7 @@ impl Subline {
 pub enum ModalKind {
     /// The login screen, on the main display.
     Greeter,
-    /// A lock client's surfaces, one on each display.
+    /// The lock: the own lock screen or a lock client's surfaces, on each display.
     Lock,
 }
 
@@ -418,7 +421,7 @@ impl Subline {
             (Banner, Some(here)) => self.banner_touch(here, t_us, event),
             (Panel, Some(here)) => self.panel_touch(here, t_us, event),
             (Osk, _) => self.osk_touch(event),
-            (Modal, _) if self.modal() == Some(ModalKind::Lock) => self.forward_touch(t_us, event),
+            (Modal, here) if self.modal() == Some(ModalKind::Lock) => self.lock_touch(here, t_us, event),
             (Modal, Some(here)) => self.greeter_touch(here, t_us, event),
             (Overlay | Top, _) => self.forward_touch(t_us, event),
             (Dock, Some(here)) => self.dock_touch(here, t_us, event),
@@ -461,6 +464,7 @@ impl Subline {
                     if let Some(greeter) = &mut self.greeter {
                         greeter.tick(now);
                     }
+                    self.lock_tick(now);
                 }
                 Launch => self.launch_tick(now),
                 Panel => self.pages_tick(now),
@@ -487,7 +491,7 @@ impl Subline {
         SURFACES.iter().any(|s| match s.id {
             Osk => self.osk.is_moving(),
             Home => self.home.is_moving(),
-            Modal => self.greeter.as_ref().is_some_and(|g| g.animating()),
+            Modal => self.greeter.as_ref().is_some_and(|g| g.animating()) || self.lock_animating(),
             Launch => self.launch_animating(),
             Panel => self.pages_animating(),
             Osd => self.osd.animating(self.frame),

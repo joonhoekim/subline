@@ -67,7 +67,7 @@ impl crate::panel::Panel {
         let mut media = None;
         let mut sub = None;
         if self.cc.power_menu {
-            for hit in [Hit::Logout, Hit::Reboot, Hit::PowerOff, Hit::Cancel] {
+            for hit in [Hit::Logout, Hit::Suspend, Hit::Reboot, Hit::PowerOff, Hit::Cancel] {
                 hits.push((Rectangle::new((x, y).into(), (inner, POWER_H).into()), hit));
                 y += POWER_H + GAP;
             }
@@ -194,9 +194,10 @@ impl crate::panel::Panel {
                     };
                     marks.push((icon, center(rect, BUTTON_ICON)));
                 }
-                Hit::Logout | Hit::Reboot | Hit::PowerOff | Hit::Cancel => {
+                Hit::Logout | Hit::Suspend | Hit::Reboot | Hit::PowerOff | Hit::Cancel => {
                     let (label, icon, color) = match hit {
                         Hit::Logout => (tr!("control-log-out"), Some("system-log-out-symbolic"), RAISED),
+                        Hit::Suspend => (tr!("control-suspend"), Some("weather-clear-night-symbolic"), RAISED),
                         Hit::Reboot => (tr!("control-restart"), Some("system-reboot-symbolic"), RAISED),
                         Hit::PowerOff => (tr!("control-power-off"), Some("system-shutdown-symbolic"), DANGER),
                         _ => (tr!("control-cancel"), None, CARD),
@@ -207,7 +208,7 @@ impl crate::panel::Panel {
                         at.x += BUTTON_ICON + 12;
                     }
                     texts.push((label, FONT, at, WHITE, true));
-                    if *hit != Hit::Cancel {
+                    if !matches!(hit, Hit::Cancel | Hit::Suspend) {
                         let hint_text = tr!("control-hold");
                         let hint = paint.label(&hint_text, FONT_SMALL, DETAIL_ON, scale).size.w;
                         texts.push((hint_text, FONT_SMALL, rect.loc + Point::from((rect.size.w - PAD - hint, rect.size.h / 2)), DETAIL_ON, true));

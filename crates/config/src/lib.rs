@@ -69,6 +69,7 @@ pub enum Unit {
     /// A fraction of the screen's shorter side.
     ShorterSide,
     Times,
+    Seconds,
     Minutes,
     Count,
     Ordinal,
@@ -88,6 +89,7 @@ impl Unit {
             Unit::ScreenHeight => tr!("unit-screen-height"),
             Unit::ShorterSide => tr!("unit-shorter-side"),
             Unit::Times => tr!("unit-times"),
+            Unit::Seconds => tr!("unit-seconds"),
             Unit::Minutes => tr!("unit-minutes"),
             Unit::Count => tr!("unit-count"),
             Unit::Ordinal => tr!("unit-ordinal"),
@@ -118,7 +120,7 @@ const fn action(name: &'static str, label: fn() -> String, gesture: bool) -> Act
     Action { name, label, gesture }
 }
 
-const ACTION_LIST: [Action; 30] = [
+const ACTION_LIST: [Action; 32] = [
     action("focus-column-left", || tr!("action-focus-column-left"), true),
     action("focus-column-right", || tr!("action-focus-column-right"), true),
     action("focus-workspace-up", || tr!("action-focus-workspace-up"), true),
@@ -149,6 +151,8 @@ const ACTION_LIST: [Action; 30] = [
     action("restart", || tr!("action-restart"), false),
     action("cycle-windows", || tr!("action-cycle-windows"), false),
     action("cycle-windows-back", || tr!("action-cycle-windows-back"), false),
+    action("lock", || tr!("action-lock"), false),
+    action("suspend", || tr!("action-suspend"), false),
 ];
 
 /// Every action, in the order a settings screen lists them.
@@ -312,6 +316,33 @@ pub static KNOBS: &[Knob] = &[
         about: || tr!("setting-touchpad-scroll-method-about"),
     },
     number("display.idle_off_min", || tr!("setting-display-idle-off-min"), 5.0, 0.0, 60.0, Unit::Minutes, || tr!("setting-display-idle-off-min-about")),
+    number("display.dim_after", || tr!("setting-display-dim-after"), 30.0, 0.0, 120.0, Unit::Seconds, || tr!("setting-display-dim-after-about")),
+    flag("lock.enabled", || tr!("setting-lock-enabled"), true, || tr!("setting-lock-enabled-about")),
+    number("lock.after_off", || tr!("setting-lock-after-off"), 5.0, 0.0, 120.0, Unit::Seconds, || tr!("setting-lock-after-off-about")),
+    flag("lock.on_sleep", || tr!("setting-lock-on-sleep"), true, || tr!("setting-lock-on-sleep-about")),
+    text("lock.style", || tr!("setting-lock-style"), "e", || tr!("setting-lock-style-about")),
+    text("lock.command", || tr!("setting-lock-command"), "", || tr!("setting-lock-command-about")),
+    number("lock.idle_off", || tr!("setting-lock-idle-off"), 30.0, 0.0, 120.0, Unit::Seconds, || tr!("setting-lock-idle-off-about")),
+    number("lock.retry", || tr!("setting-lock-retry"), 5.0, 0.0, 20.0, Unit::Count, || tr!("setting-lock-retry-about")),
+    number("lock.retry_wait", || tr!("setting-lock-retry-wait"), 30.0, 0.0, 300.0, Unit::Seconds, || tr!("setting-lock-retry-wait-about")),
+    number("power.suspend_idle_min_battery", || tr!("setting-power-suspend-idle-min-battery"), 15.0, 0.0, 240.0, Unit::Minutes, || tr!("setting-power-suspend-idle-min-battery-about")),
+    number("power.suspend_idle_min_ac", || tr!("setting-power-suspend-idle-min-ac"), 0.0, 0.0, 240.0, Unit::Minutes, || tr!("setting-power-suspend-idle-min-ac-about")),
+    Knob {
+        key: "power.lid",
+        title: || tr!("setting-power-lid"),
+        kind: Kind::Choice(&["suspend", "off", "nothing"]),
+        default: Value::Choice("suspend"),
+        unit: Unit::Plain,
+        about: || tr!("setting-power-lid-about"),
+    },
+    Knob {
+        key: "power.key",
+        title: || tr!("setting-power-key"),
+        kind: Kind::Choice(&["off-lock", "off", "suspend"]),
+        default: Value::Choice("off-lock"),
+        unit: Unit::Plain,
+        about: || tr!("setting-power-key-about"),
+    },
     Knob {
         key: "workspaces.mode",
         title: || tr!("setting-workspaces-mode"),

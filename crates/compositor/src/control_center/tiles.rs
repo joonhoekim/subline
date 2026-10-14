@@ -13,6 +13,7 @@ pub enum Tile {
     DoNotDisturb,
     PowerSaver,
     DarkStyle,
+    Lock,
 }
 
 /// What a tap on a tile does: at once to what the page holds, or to the shell after the page.
@@ -44,7 +45,7 @@ pub(super) struct TileRow {
     pub detail: Option<Detail>,
 }
 
-pub(super) const COUNT: usize = 7;
+pub(super) const COUNT: usize = 8;
 
 /// The tiles, two to a row in this order; an odd last one is alone.
 pub(super) static TILES: [TileRow; COUNT] = [
@@ -131,6 +132,14 @@ pub(super) static TILES: [TileRow; COUNT] = [
             let dark = !s.settings.flag("appearance.dark");
             s.settings_set(&[("appearance.dark", Value::Bool(dark))]);
         }),
+        menu: None,
+        detail: None,
+    },
+    TileRow {
+        tile: Tile::Lock,
+        name: || tr!("control-lock"),
+        state: |_| (Some(false), tr!("control-lock-now")),
+        tap: Tap::Shell(|s| s.power_event(subline_power::Event::Lock)),
         menu: None,
         detail: None,
     },

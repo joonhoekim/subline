@@ -117,6 +117,8 @@ pub enum Event {
     SuspendInhibit(bool),
     Ac(bool),
     PowerKey,
+    /// The screen turned off (as by the power key, then locking as idle does) or on, from outside.
+    Screen(bool),
     /// `others_on`: another display shows a picture of its own.
     Lid { closed: bool, others_on: bool },
     /// logind's PrepareForSleep.
@@ -231,6 +233,8 @@ impl Policy {
                 (_, KeyAction::Off) => self.off(now, &mut fx),
                 (_, KeyAction::Suspend) => self.suspend(now, knobs, &mut fx),
             },
+            Event::Screen(true) => self.wake(now, &mut fx),
+            Event::Screen(false) => self.off(now, &mut fx),
             Event::Lid { closed: true, others_on: true } => {
                 if !self.panel_held {
                     self.panel_held = true;
@@ -528,6 +532,15 @@ mod tests {
         assert_eq!(c.on(1.0, Event::PowerKey), [ScreenOff], "nothing locks by itself");
         assert!(c.tick(100.0).is_empty());
         assert_eq!(c.on(101.0, Event::Lock), [Lock], "but a lock asked for still does");
+    }
+
+    #[test]
+    fn the_screen_turned_off_from_outside_locks_as_idle_does() {
+        let mut c = Clock::new(Knobs::default());
+        assert_eq!(c.on(1.0, Event::Screen(false)), [ScreenOff]);
+        assert_eq!(c.on(3.0, Event::Screen(true)), [ScreenOn], "on again in time");
+        c.on(4.0, Event::Screen(false));
+        assert_eq!(c.tick(9.0), [Lock]);
     }
 
     #[test]

@@ -144,3 +144,13 @@ greeter-error = greetd error: { $error }
 ## The settings file
 
 launch-config-hint = Run subline config schema to see every setting.
+control-lock = Lock
+control-lock-now = Lock now
+control-suspend = Sleep
+lock-battery = Battery
+lock-today = Today
+lock-notifications = Notifications
+lock-swipe-up = Swipe up
+lock-password = Password
+lock-wait = Wait { $seconds } s
+lock-checking = Checking

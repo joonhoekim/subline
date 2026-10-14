@@ -49,6 +49,9 @@ case "${1:-}" in
     sudo install -D -m 644 "$here/subline-portals.conf" /etc/xdg/xdg-desktop-portal/subline-portals.conf
     sudo install -D -m 644 "$here/subline.portal" /usr/share/xdg-desktop-portal/portals/subline.portal
     sudo install -D -m 644 "$here/subline-session.target" /usr/local/lib/systemd/user/subline-session.target
+    # The lock screen checks the password through PAM service "subline" (else "login"); a file
+    # already there is the system's.
+    [ -e /etc/pam.d/subline ] || sudo install -m 644 "$here/pam.d/subline" /etc/pam.d/subline
     systemctl --user daemon-reload
     [ -f /etc/greetd/config.toml.dist ] || sudo cp /etc/greetd/config.toml /etc/greetd/config.toml.dist
     sudo install -m 644 "$here/greetd.toml" /etc/greetd/config.toml

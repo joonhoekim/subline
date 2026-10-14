@@ -21,7 +21,7 @@ page-bluetooth-words = bluetooth devices pair pairing keyboard earphones headpho
 page-sound = Sound
 page-sound-words = sound volume speakers microphone output input mute earphones headphones feedback
 page-power = Power
-page-power-words = battery charging power mode saver performance health screen blank off
+page-power-words = battery charging power mode saver performance health screen blank off dim lock password sleep suspend lid power key
 page-datetime = Date & Time
 page-datetime-words = clock time zone timezone NTP automatic internet time
 page-users = Users
@@ -186,6 +186,12 @@ sound-no-pipewire-about = pw-dump and wpctl (WirePlumber) are needed
 
 ## Power
 
+power-sleep = Sleep
+power-lock = Lock
+choice-power-suspend = Sleep
+choice-power-off = Screen off
+choice-power-nothing = Nothing
+choice-power-off-lock = Screen off and lock
 power-screen-off = Blank Screen
 power-battery = Battery
 power-time-left = Time Left

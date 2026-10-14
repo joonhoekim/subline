@@ -117,6 +117,7 @@ impl Subline {
             self.home.forget_apps();
             self.layouts_changed();
         }
+        self.power_settings();
         let s = &self.settings;
         let config = &mut self.recognizer.config;
         config.edge_mm = s.number("gesture.edge_mm");

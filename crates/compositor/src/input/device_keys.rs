@@ -47,8 +47,7 @@ impl Subline {
             return true;
         }
         if key == DeviceKey::Power {
-            let off = self.power.display_off;
-            self.set_display(off);
+            self.power_event(subline_power::Event::PowerKey);
             return true;
         }
         if self.power.display_off {

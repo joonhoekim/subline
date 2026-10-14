@@ -8,6 +8,7 @@
 
 pub mod calendar;
 pub mod control;
+pub mod logind;
 pub mod media;
 mod sampler;
 mod trends;
@@ -39,10 +40,12 @@ pub enum Consumer {
     /// The panel's calendar tab.
     Calendar,
     BatteryWarning,
+    /// The own lock screen.
+    Lock,
 }
 
 impl Consumer {
-    const ALL: [Consumer; 6] = [Consumer::Strip, Consumer::ControlCenter, Consumer::Monitor, Consumer::Media, Consumer::Calendar, Consumer::BatteryWarning];
+    const ALL: [Consumer; 7] = [Consumer::Strip, Consumer::ControlCenter, Consumer::Monitor, Consumer::Media, Consumer::Calendar, Consumer::BatteryWarning, Consumer::Lock];
 
     /// What it shows, and how fresh it needs that while shown.
     fn wants(self) -> (&'static [Domain], Duration) {
@@ -54,6 +57,7 @@ impl Consumer {
             Consumer::Media => (&[Media], Duration::from_secs(1)),
             Consumer::Calendar => (&[Calendar], Duration::from_secs(60)),
             Consumer::BatteryWarning => (&[Battery], Duration::from_secs(10)),
+            Consumer::Lock => (&[Battery], Duration::from_secs(30)),
         }
     }
 }

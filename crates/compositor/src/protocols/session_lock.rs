@@ -1,4 +1,4 @@
-//! ext-session-lock: a client (swaylock, a shell's lock screen) locks the session; see `lock.rs`.
+//! ext-session-lock: a client (swaylock, a shell's lock screen) locks the session; see `lock/`.
 
 use smithay::{
     output::Output,
@@ -18,7 +18,7 @@ impl SessionLockHandler for Subline {
     }
 
     fn unlock(&mut self) {
-        Subline::unlock(self);
+        self.lock_client_unlock();
     }
 
     fn new_surface(&mut self, surface: LockSurface, output: WlOutput) {

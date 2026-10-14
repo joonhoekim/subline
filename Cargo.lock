@@ -3350,6 +3350,7 @@ dependencies = [
  "subline-layout",
  "subline-motion",
  "subline-osk-layout",
+ "subline-power",
  "subline-sysinfo",
  "tracing",
  "tracing-subscriber",

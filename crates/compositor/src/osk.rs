@@ -56,6 +56,12 @@ const PREVIEW_FONT: f32 = 38.0;
 const HINT_FONT: f32 = 11.0;
 const PREVIEW_TEXT: [u8; 4] = [250, 250, 250, 255];
 const PANEL: [f32; 4] = [0.08, 0.09, 0.10, 1.0];
+/// The lock's keyboard: black, its Enter white.
+const DARK_PANEL: [f32; 4] = [0.043, 0.043, 0.043, 1.0];
+const DARK_KEY: [u8; 4] = [29, 29, 29, 255];
+const DARK_SPECIAL: [u8; 4] = [20, 20, 20, 255];
+const DARK_ENTER: [u8; 4] = [242, 242, 242, 255];
+const DARK_PANEL_INK: [u8; 4] = [11, 11, 11, 255];
 const KEY_SPECIAL: [u8; 4] = [38, 41, 46, 255];
 /// Under each key, a pixel lower: its edge against the panel.
 const KEY_EDGE: [u8; 4] = [8, 9, 10, 255];
@@ -107,7 +113,7 @@ pub struct Osk {
     /// Called up by hand (control center); stays until put away.
     pub manual: bool,
     /// Swiped away; stays down until a text input is enabled again.
-    dismissed: bool,
+    pub dismissed: bool,
     /// Slides in and out sideways, having been called from the right edge.
     from_side: bool,
     /// 0 hidden, 1 fully up.
@@ -216,13 +222,24 @@ impl Subline {
         (cursor_bottom - limit).max(0) as f64 * reveal
     }
 
-    pub fn osk_aim(&mut self) {
-        // An app's text input is behind the overview and home: the keyboard waits for the
-        // ribbon. A shell field there types with it.
+    /// Whether the keyboard is to be up. An app's text input is behind the overview and home: the
+    /// keyboard waits for the ribbon. A shell field there types with it; the lock's panel calls
+    /// it up when it follows.
+    fn osk_wanted(&self) -> bool {
         let display = self.osk_display();
         let on_ribbon = display.is_some_and(|i| self.view_of_display(i) == subline_ipc::View::Ribbon);
-        let typing = self.field.is_some() || (on_ribbon && self.text_inputs.active().is_some());
-        let wanted = display.is_some() && self.settings.flag("shell.osk") && ((typing && !self.osk.dismissed && self.osk_auto()) || self.osk.manual);
+        let typing = self.field.is_some() || (on_ribbon && self.text_inputs.active().is_some() && !self.lock.locked);
+        let lock = self.lock_wants_keys() && !self.osk.dismissed;
+        display.is_some() && self.settings.flag("shell.osk") && ((typing && !self.osk.dismissed && self.osk_auto()) || self.osk.manual || lock)
+    }
+
+    pub fn osk_aim(&mut self) {
+        // A finger holds it where a pull has it.
+        if self.osk.slide.is_held() {
+            return;
+        }
+        let display = self.osk_display();
+        let wanted = self.osk_wanted();
         if wanted && let Some(i) = display {
             let output = self.displays.list[i].output.clone();
             if self.displays.osk.as_ref() != Some(&output) && self.osk.is_up() {
@@ -237,6 +254,33 @@ impl Subline {
                 self.osk_release_held();
             }
         }
+    }
+
+    /// The keyboard held at `value` (0..1) on the display at hand, by a finger pulling it up.
+    pub fn osk_follow(&mut self, value: f64) {
+        if let Some(output) = self.current_output().cloned() {
+            if self.displays.osk.as_ref() != Some(&output) && !self.osk.slide.is_held() {
+                self.osk.slide = Slide::at(0.0);
+            }
+            self.displays.osk = Some(output);
+        }
+        self.osk.from_side = false;
+        self.osk.slide.hold(value);
+        self.relayout();
+    }
+
+    /// Let go of by the finger: on to where it is wanted, at the finger's speed.
+    pub fn osk_let_go(&mut self, velocity: f64) {
+        if !self.osk.slide.is_held() {
+            self.osk_aim();
+            return;
+        }
+        let target = if self.osk_wanted() { 1.0 } else { 0.0 };
+        self.osk.slide.go(target, velocity, Instant::now(), self.recognizer.config.spring_omega);
+        if target == 0.0 {
+            self.osk_release_held();
+        }
+        self.relayout();
     }
 
     /// Whether the keyboard comes up by itself for something to type into.
@@ -308,6 +352,12 @@ impl Subline {
         self.osk.manual = true;
         self.osk_aim();
         self.relayout();
+    }
+
+    /// Latin keys, or Hangul back.
+    pub fn osk_latin(&mut self, latin: bool) {
+        self.compose_flush();
+        self.osk.board.set_hangul(!latin);
     }
 
     pub fn osk_hangul(&self) -> bool {
@@ -802,7 +852,8 @@ impl Subline {
         R::TextureId: Clone + Send + 'static,
     {
         let hints = self.settings.flag("keyboard.long_press");
-        let picture = Self::osk_picture(&mut self.paint, &self.osk.board, form, size, panel, hints, scale);
+        let dark = self.lock.locked;
+        let picture = Self::osk_picture(&mut self.paint, &self.osk.board, form, size, panel, hints, dark, scale);
         let context = renderer.context_id();
         let Osk { baked, solids_baked, .. } = &mut self.osk;
         if baked.held != Some((panel, scale)) {
@@ -847,7 +898,8 @@ impl Subline {
 
     /// What the keyboard's textures show, in the panel's own coordinates: the panel and the
     /// keys, and over them the labels.
-    fn osk_picture(paint: &mut crate::text::Paint, board: &Board, form: Form, size: Size<i32, Logical>, panel: Size<i32, Logical>, hints_on: bool, scale: f64) -> Picture {
+    /// `dark`: the lock's keyboard, black keys and a white Enter.
+    fn osk_picture(paint: &mut crate::text::Paint, board: &Board, form: Form, size: Size<i32, Logical>, panel: Size<i32, Logical>, hints_on: bool, dark: bool, scale: f64) -> Picture {
         let area = (size.w as f64, size.h as f64);
         let keys = layout(form, board.shown_layer(), area);
         let hints = if hints_on { hints(form, board.shown_layer(), area) } else { Vec::new() };
@@ -862,9 +914,13 @@ impl Subline {
             let color = match (key.action, latch) {
                 (_, Latch::Latched) => KEY_LATCHED,
                 (_, Latch::Locked) => KEY_LOCKED,
+                (Action::Enter, _) if dark => DARK_ENTER,
+                (Action::Char(_) | Action::Space, _) if dark => DARK_KEY,
                 (Action::Char(_) | Action::Space, _) => RAISED,
+                _ if dark => DARK_SPECIAL,
                 _ => KEY_SPECIAL,
             };
+            let ink = if dark && key.action == Action::Enter { DARK_PANEL_INK } else { WHITE };
             bodies.push(Mark::Shape { rect: r, radius, color, alpha: 1.0 });
             bodies.push(Mark::Shape { rect: Rectangle::new(r.loc + Point::from((0, 1)), r.size), radius, color: KEY_EDGE, alpha: 1.0 });
             if latch == Latch::Locked {
@@ -906,7 +962,7 @@ impl Subline {
                     // Clear of the lock mark beneath.
                     let lift = if latch == Latch::Locked { row_h * 0.06 } else { 0.0 };
                     let c = Point::from((c.x, c.y - lift));
-                    labels.push(Mark::Text { text: text.into(), font: base.min(fit).floor(), color: WHITE, center: c, alpha: 1.0 });
+                    labels.push(Mark::Text { text: text.into(), font: base.min(fit).floor(), color: ink, center: c, alpha: 1.0 });
                     if let Some((_, shift, symbol)) = hints.iter().find(|(h, _, _)| *h == key.rect) {
                         let y = r.loc.y as f64 + row_h * 0.17;
                         if let Some(shift) = shift {
@@ -923,7 +979,7 @@ impl Subline {
             }
         }
         bodies.push(Mark::Solid { rect: Rectangle::from_size((panel.w, 1).into()), color: [1.0; 4], alpha: 0.07 });
-        bodies.push(Mark::Solid { rect: Rectangle::from_size(panel), color: PANEL, alpha: 1.0 });
+        bodies.push(Mark::Solid { rect: Rectangle::from_size(panel), color: if dark { DARK_PANEL } else { PANEL }, alpha: 1.0 });
         Picture { labels, keys: bodies }
     }
 
@@ -962,7 +1018,7 @@ impl Subline {
         }
         let mut waiting = Vec::new();
         for board in &boards {
-            let picture = Self::osk_picture(&mut self.paint, board, form, rect.size, panel, hints, scale);
+            let picture = Self::osk_picture(&mut self.paint, board, form, rect.size, panel, hints, false, scale);
             for mark in picture.labels.into_iter().chain(picture.keys) {
                 let raster = match mark {
                     Mark::Text { text, font, color, .. } => Mark::Text { text, font, color, center: Point::default(), alpha: 1.0 },

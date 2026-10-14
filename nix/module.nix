@@ -50,6 +50,8 @@ in
         };
 
         security.polkit.enable = true;
+        # The lock screen checks the account password through this service.
+        security.pam.services.subline = { };
         # Debian starts mate-polkit from XDG autostart; here a unit does, under either target
         # the session reaches (subline's own start, or uwsm's graphical-session).
         systemd.user.services.subline-polkit-agent = {

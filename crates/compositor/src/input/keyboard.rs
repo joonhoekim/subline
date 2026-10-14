@@ -79,15 +79,13 @@ fn repeats(sym: Keysym) -> bool {
 }
 
 impl Subline {
-    pub(super) fn on_key<I: InputBackend>(&mut self, event: I::KeyboardKeyEvent) {
+    /// `woke`: the screen was off; the key that turned it on goes nowhere.
+    pub(super) fn on_key<I: InputBackend>(&mut self, event: I::KeyboardKeyEvent, woke: bool) {
         let pressed = event.state() == KeyState::Pressed;
         if self.device_key(event.key_code().raw().saturating_sub(8), pressed) {
             return;
         }
-        if self.power.display_off {
-            if pressed {
-                self.set_display(true);
-            }
+        if woke || self.power.display_off {
             return;
         }
         self.key_input(event.key_code(), event.state(), event.time(), true);
@@ -174,7 +172,12 @@ impl Subline {
                 let owner = state.keyboard_owner();
                 if let crate::keyboard_focus::KeyboardOwner::Lock(_) = owner {
                     state.switcher_cancel();
-                    return FilterResult::Forward;
+                    if state.lock.holder == crate::lock::Holder::Client {
+                        return FilterResult::Forward;
+                    }
+                    state.lock_key(code.saturating_sub(8), mods, sym);
+                    state.keys.suppressed.push(code);
+                    return FilterResult::Intercept(None);
                 }
                 if state.desk().shell.view == View::Ribbon
                     && let crate::keyboard_focus::KeyboardOwner::Window(Some(s)) | crate::keyboard_focus::KeyboardOwner::Layer(s) | crate::keyboard_focus::KeyboardOwner::Clicked(s) = &owner
