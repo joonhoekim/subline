@@ -326,7 +326,7 @@ fn level(compositor: &Compositor) -> (View, bool) {
 
 #[test]
 fn the_overview_called_again_shows_the_whole_grid_and_a_tap_goes_there() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start_configured("1520x952", 0, common::TWO_STAGES);
     let _windows = three_cells(&compositor);
     compositor.action(Action::Overview);
     compositor.wait_still();
@@ -375,29 +375,38 @@ fn the_overview_called_again_shows_the_whole_grid_and_a_tap_goes_there() {
 }
 
 #[test]
-fn without_labels_and_the_list_the_grid_closes_up_and_the_whole_view_grows() {
-    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n");
+fn the_cells_stand_the_gap_apart_and_the_whole_view_grows_without_the_list() {
+    let config = |more: &str| format!("version = 1\n[focus]\nborder = false\n[overview]\nfit = false\n{more}");
+    let compositor = Compositor::start_configured("1520x952", 0, &config(""));
     let _windows = three_cells(&compositor);
     compositor.action(Action::Overview);
     compositor.wait_still();
     // a is the middle cell's, b the one down and left, c up and right: the gaps beside and
-    // under a, and beside and over it.
+    // under a, and beside and over it. 4 % of the shorter side is 38 px; sampled every 2 px.
     let gaps = || {
         let shot = compositor.screenshot();
         let (a, b, c) = (bounds(&shot, RED.1).unwrap(), bounds(&shot, BLUE.1).unwrap(), bounds(&shot, GREEN.1).unwrap());
         ((a.0 - b.2, b.1 - a.3), (c.0 - a.2, a.1 - c.3))
     };
-    let ((x, y), other) = gaps();
-    assert_eq!((x, y), other);
-    assert!(y > x + 10 && x > 40, "room for the labels: {x} {y}");
+    let even = |((x, y), other): ((usize, usize), (usize, usize)), gap: usize| x.abs_diff(gap) <= 3 && y.abs_diff(gap) <= 3 && x.abs_diff(other.0) <= 2 && y.abs_diff(other.1) <= 2;
+    let first = gaps();
+    assert!(even(first, 39), "the gap each way: {first:?}");
 
-    compositor.configure("version = 1\n[overview]\nlabels = false\n");
-    wait_for("the cells to close up", || (gaps().0.1 < y).then_some(()));
+    compositor.configure(&config("labels = false\n"));
     compositor.wait_still();
-    let ((x, y), other) = gaps();
-    assert!(x.abs_diff(other.0) <= 2 && y.abs_diff(other.1) <= 2, "even: {x} {y} {other:?}");
-    assert!(x.abs_diff(y) <= 2 && y < 24, "as far apart sideways as up and down: {x} {y}");
+    assert_eq!(gaps(), first, "the labels take no room of their own");
 
+    compositor.configure(&config("gap = 0\n"));
+    wait_for("the cells to close up", || (gaps().0.1 < first.0.1).then_some(()));
+    compositor.wait_still();
+    assert!(even(gaps(), 1), "touching: {:?}", gaps());
+
+    compositor.configure(&config("gap = 0.1\n"));
+    wait_for("the cells to part", || (gaps().0.1 > first.0.1).then_some(()));
+    compositor.wait_still();
+    assert!(even(gaps(), 96), "a tenth of the shorter side: {:?}", gaps());
+
+    compositor.configure(&config(""));
     compositor.action(Action::Overview);
     compositor.wait_still();
     assert_eq!(level(&compositor), (View::Overview, true));
@@ -407,8 +416,9 @@ fn without_labels_and_the_list_the_grid_closes_up_and_the_whole_view_grows() {
     };
     let (a, b) = whole();
     assert!(b.0 > 188, "right of the list: {b:?}");
+    assert!(even(gaps(), 39), "the whole view keeps the gap: {:?}", gaps());
 
-    compositor.configure("version = 1\n[overview]\nlabels = false\nlist = false\n");
+    compositor.configure(&config("labels = false\nlist = false\n"));
     wait_for("the grid to grow", || (whole().0.2 - whole().0.0 > a.2 - a.0).then_some(()));
     compositor.wait_still();
     let (a2, b2) = whole();
@@ -417,8 +427,45 @@ fn without_labels_and_the_list_the_grid_closes_up_and_the_whole_view_grows() {
 }
 
 #[test]
-fn the_overview_gesture_again_goes_to_the_whole_grid_and_its_mirror_comes_back_a_level() {
+fn fitted_the_overview_is_the_whole_grid_and_nothing_lies_beyond() {
     let compositor = Compositor::start_rotated("1520x952", 0);
+    let _windows = three_cells(&compositor);
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    assert_eq!(level(&compositor), (View::Overview, true), "the overview is the whole grid");
+    let shot = compositor.screenshot();
+    let (a, b, c) = (bounds(&shot, RED.1).unwrap(), bounds(&shot, BLUE.1).unwrap(), bounds(&shot, GREEN.1).unwrap());
+    for cell in [a, b, c] {
+        assert!(cell.0 > 228 && cell.2 < 1512 && cell.1 > 40 && cell.3 < 870, "in sight, clear of the list and the dock: {cell:?}");
+    }
+    assert!((a.0 - b.2).abs_diff(39) <= 3 && (b.1 - a.3).abs_diff(39) <= 3, "the gap each way: {a:?} {b:?}");
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    assert_eq!(level(&compositor), (View::Ribbon, false), "Mod+O again leaves");
+
+    swipe(&compositor, four_pinch(0, (0.5, 0.5), 1.0, 0.4, 160, 0));
+    assert_eq!(level(&compositor), (View::Overview, true), "gathering opens it");
+    compositor.wait_still();
+    swipe(&compositor, four_pinch(1_000_000, (0.5, 0.5), 1.0, 0.4, 160, 0));
+    assert_eq!(level(&compositor), (View::Overview, true), "and again goes no further");
+    compositor.wait_still();
+    swipe(&compositor, four_pinch(2_000_000, (0.5, 0.5), 0.5, 1.0, 160, 0));
+    assert_eq!(level(&compositor), (View::Ribbon, false), "spreading leaves it at once");
+    compositor.wait_still();
+
+    // A grid that fits at the overview's zoom stays at it, the whole grid in sight.
+    compositor.configure("version = 1\n[workspaces]\ncount = 1\ncolumns = 3\n[overview]\nzoom = 0.2\n");
+    wait_for("one row", || (compositor.state().workspaces.len() == 3).then_some(()));
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    assert_eq!(level(&compositor), (View::Overview, true));
+    let a = bounds(&compositor.screenshot(), RED.1).unwrap();
+    assert!((a.2 - a.0).abs_diff(304) <= 2, "at zoom 0.2: {a:?}");
+}
+
+#[test]
+fn the_overview_gesture_again_goes_to_the_whole_grid_and_its_mirror_comes_back_a_level() {
+    let compositor = Compositor::start_configured("1520x952", 0, common::TWO_STAGES);
     let _windows = three_cells(&compositor);
     let start = compositor.active_workspace();
 
@@ -476,7 +523,7 @@ fn ticks_to_release(events: &mut Socket) -> (usize, EdgeOutcome) {
 
 #[test]
 fn the_strips_left_pulled_further_zooms_out_further() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start_configured("1520x952", 0, common::TWO_STAGES);
     let _windows = three_cells(&compositor);
     let mut events = Socket::connect_to(&compositor.ipc).unwrap();
     assert_eq!(events.send(&Request::EventStream).unwrap(), Ok(Response::Handled));
@@ -543,7 +590,6 @@ fn a_grid_too_big_for_the_screen_pans_in_the_whole_view() {
     let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[workspaces]\ncount = 9\ncolumns = 9\n");
     compositor.send(Request::Workspace(41));
     let _a = open(&compositor, "test.a", RED.0);
-    compositor.action(Action::Overview);
     compositor.action(Action::Overview);
     compositor.wait_still();
     assert_eq!(level(&compositor), (View::Overview, true));
@@ -712,7 +758,6 @@ fn the_whole_view_lays_out_a_grid_by_its_own_size() {
     let _c = open(&compositor, "test.c", GREEN.0);
     compositor.send(Request::Workspace(3));
     compositor.wait_still();
-    compositor.action(Action::Overview);
     compositor.action(Action::Overview);
     compositor.wait_still();
     assert_eq!(level(&compositor), (View::Overview, true));

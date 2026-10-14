@@ -196,7 +196,7 @@ impl Subline {
                         let zone = self.top_zone_at(along);
                         self.top_zone = Some(zone);
                         if zone == TopZone::Left {
-                            self.recognizer.set_top_stages(TopStages::Zoom { whole: self.whole_zoom().is_some() });
+                            self.recognizer.set_top_stages(TopStages::Zoom { whole: self.whole_stage() });
                             if !self.desk().shell.whole {
                                 self.whole_pan_reset();
                             }
@@ -298,7 +298,7 @@ impl Subline {
                 let sign = if bound == GestureBound::Overview { -1.0 } else { 1.0 };
                 let gain = sign * along * zoom_per_px / 2.0;
                 let from = match self.desk().shell.view {
-                    View::Overview if self.desk().shell.whole => Level::Whole,
+                    View::Overview if self.desk().shell.whole && !self.overview_fits() => Level::Whole,
                     View::Overview => Level::Overview,
                     _ => Level::Ribbon,
                 };
@@ -308,7 +308,7 @@ impl Subline {
                     (Level::Overview, _) => Level::Ribbon,
                     (Level::Whole, _) => Level::Overview,
                 };
-                if to == Level::Whole {
+                if to == Level::Whole || from == Level::Ribbon {
                     self.whole_pan_reset();
                 }
                 self.zoom_swipe = Some(ZoomSwipe { from, to, base: self.desk().camera.zoom(Instant::now()), gain });
@@ -412,14 +412,14 @@ impl Subline {
     fn can_zoom_out(&self) -> bool {
         match self.desk().shell.view {
             View::Ribbon | View::Home => true,
-            View::Overview => !self.desk().shell.whole && self.whole_zoom().is_some(),
+            View::Overview => !self.desk().shell.whole && self.whole_stage(),
         }
     }
 
     fn level_zoom(&self, level: Level) -> f64 {
         match level {
             Level::Ribbon => 1.0,
-            Level::Overview => self.overview_zoom(),
+            Level::Overview => self.overview_rest(),
             Level::Whole => self.whole_zoom().unwrap_or(self.overview_zoom()),
         }
     }
@@ -475,7 +475,7 @@ impl Subline {
         let settled = config.home_mm - 10.0;
         let shrink = ((mm - config.dock_threshold_mm) / (settled - config.dock_threshold_mm)).clamp(0.0, 1.0);
         let fade = ((mm - settled) / 20.0).clamp(0.0, 1.0);
-        (1.0 - shrink * (1.0 - self.overview_zoom()), 1.0 - fade)
+        (1.0 - shrink * (1.0 - self.overview_rest()), 1.0 - fade)
     }
 
     pub fn extent(&self, axis: Axis) -> f64 {

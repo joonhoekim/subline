@@ -26,6 +26,8 @@ pub const DYNAMIC: &str = "version = 1\n[workspaces]\nmode = \"dynamic\"\n";
 /// The time every test compositor's clock stays at (2026-10-13 09:41 UTC): pictures taken a
 /// minute apart draw the same clock.
 pub const CLOCK: &str = "1791884460";
+/// The overview of a grid at `overview.zoom` and the whole grid a stage beyond it.
+pub const TWO_STAGES: &str = "version = 1\n[overview]\nfit = false\n";
 pub const FIXED: &str = "version = 1\n[workspaces]\nmode = \"fixed\"\n";
 
 /// A `subline --headless` process with its own XDG_RUNTIME_DIR. Nothing of the machine comes

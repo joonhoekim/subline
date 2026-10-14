@@ -42,7 +42,7 @@ pub enum TopZone {
 
 impl Subline {
     pub fn shell_action(&mut self, action: Action) {
-        if action == Action::Overview && self.desk().shell.view == View::Overview && !self.desk().shell.whole && self.whole_zoom().is_some() {
+        if action == Action::Overview && self.desk().shell.view == View::Overview && !self.desk().shell.whole && self.whole_stage() {
             self.set_whole();
             return;
         }
@@ -118,6 +118,9 @@ impl Subline {
         }
         if self.desk().shell.view != View::Overview || self.whole_zoom().is_none() {
             self.desk_mut().shell.whole = false;
+        } else if self.overview_fits() && !self.desk().shell.whole {
+            self.whole_pan_reset();
+            self.desk_mut().shell.whole = true;
         }
         self.empty_settle();
         if self.desk().shell.view != View::Home {
@@ -209,8 +212,8 @@ impl Subline {
             _ => return None,
         };
         let mm = progress * self.recognizer.config.screen_mm.1;
-        let overview = self.overview_zoom();
-        let zoom = match self.whole_zoom() {
+        let overview = self.overview_rest();
+        let zoom = match self.whole_zoom().filter(|_| self.whole_stage()) {
             Some(whole) if mm > LEFT_OVERVIEW_MM => {
                 let further = ((mm - LEFT_OVERVIEW_MM) / (LEFT_WHOLE_MM - LEFT_OVERVIEW_MM)).min(1.0);
                 overview - further * (overview - whole)

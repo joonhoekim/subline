@@ -122,7 +122,7 @@ fn top_edge_zones_follow_the_strip() {
 
 #[test]
 fn with_no_windows_the_overview_still_opens() {
-    let compositor = portrait();
+    let compositor = Compositor::start_configured("952x1520", 0, common::TWO_STAGES);
     assert_eq!(compositor.state().view, View::Home, "a session starts at home");
     compositor.replay("edge-bottom-45mm.jsonl");
     assert_eq!((compositor.state().view, compositor.state().dock), (View::Overview, true), "the bottom edge opens the empty grid's overview");
@@ -185,7 +185,7 @@ fn the_strips_circle_is_filled_while_home_is_shown() {
 fn a_click_on_each_of_the_strips_left_does_its_own() {
     use common::{client::TestWindow, wait_for};
     use std::sync::atomic::Ordering;
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start_configured("1520x952", 0, common::TWO_STAGES);
     let a = TestWindow::open(&compositor.wayland, "test.a", 0xff802020);
     wait_for("a drawn", || (a.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
     compositor.wait_still();
@@ -217,7 +217,7 @@ fn a_click_on_each_of_the_strips_left_does_its_own() {
 
 #[test]
 fn a_click_on_the_grids_number_opens_the_whole_grid() {
-    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    let compositor = Compositor::start_configured("1520x952,1280x720", 0, common::TWO_STAGES);
     compositor.wait_still();
     // Two grids: the circle at x 16..36, grid 1's number at 46..66, the cells at 72..94.
     click_at(&compositor, 56.0, 16.0);
@@ -234,6 +234,31 @@ fn a_click_on_the_grids_number_opens_the_whole_grid() {
     compositor.wait_still();
     click_at(&compositor, 70.0, 16.0);
     assert_eq!(where_now(&compositor), (View::Overview, false), "past it the cells'");
+}
+
+#[test]
+fn fitted_the_overview_is_the_whole_grid_and_one_stage() {
+    let compositor = portrait();
+    compositor.replay("edge-bottom-45mm.jsonl");
+    compositor.wait_still();
+    assert_eq!(where_now(&compositor), (View::Overview, true), "the bottom edge opens the overview, fitted to the grid");
+    compositor.action(Action::Overview);
+    assert_eq!(compositor.state().view, View::Home, "Mod+O again leaves: there is no stage beyond");
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    assert_eq!(where_now(&compositor), (View::Overview, true), "and opens it again from home");
+
+    // Two grids on a wide display: grid 1's number at 46..66, the cells at 72..94.
+    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    compositor.wait_still();
+    click_at(&compositor, 56.0, 16.0);
+    assert_eq!(where_now(&compositor), (View::Overview, true), "the number opens the overview");
+    click_at(&compositor, 56.0, 16.0);
+    assert!(where_now(&compositor).0 != View::Overview, "and again leaves it");
+    click_at(&compositor, 83.0, 16.0);
+    assert_eq!(where_now(&compositor), (View::Overview, true), "the cells open the same overview");
+    click_at(&compositor, 83.0, 16.0);
+    assert!(where_now(&compositor).0 != View::Overview, "and leave it");
 }
 
 #[test]

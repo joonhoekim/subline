@@ -327,7 +327,8 @@ pub struct ShellState {
     pub focused_window: Option<u64>,
     pub animating: bool,
     pub view: View,
-    /// In the overview, zoomed further out to the whole grid.
+    /// In the overview, zoomed out to the whole grid: a stage beyond the overview, or the
+    /// overview itself where it fits the grid.
     #[serde(default)]
     pub whole: bool,
     pub dock: bool,

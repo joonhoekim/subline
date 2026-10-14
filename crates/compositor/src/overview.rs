@@ -53,6 +53,7 @@ const BUTTON_BG: [u8; 4] = [24, 24, 26, 220];
 const RAISED_BG: [u8; 4] = [66, 67, 72, 240];
 const CLOSING: [u8; 4] = [192, 48, 48, 255];
 const CURRENT_BG: [u8; 4] = [52, 92, 150, 235];
+const LABEL_OVER_BG: [u8; 4] = [0, 0, 0, 150];
 /// A grid too big to fit at this is panned instead.
 const WHOLE_MIN_ZOOM: f64 = 0.1;
 
@@ -261,9 +262,7 @@ impl Subline {
             }
         }
         let tiles = self.overview_tiles();
-        if self.settings.flag("overview.labels")
-            && let Some((window, _)) = tiles.iter().find(|(_, r)| self.tile_close(*r).1.contains(pos))
-        {
+        if let Some((window, _)) = tiles.iter().find(|(_, r)| self.tile_close(*r).is_some_and(|(_, hit)| hit.contains(pos))) {
             return Target::TileClose(window.clone());
         }
         if let Some((window, _)) = tiles.into_iter().find(|(_, r)| r.contains(pos)) {
@@ -486,12 +485,41 @@ impl Scene<'_> {
         self.settings.number("overview.zoom")
     }
 
+    /// A grid's overview is its whole grid, no stage beyond it.
+    pub fn overview_fits(&self) -> bool {
+        self.settings.flag("overview.fit") && self.layout.grid().is_some()
+    }
+
+    /// The zoom the overview rests at: the whole grid's when the overview fits it.
+    pub fn overview_rest(&self) -> f64 {
+        match self.overview_fits() {
+            true => self.whole_zoom().unwrap_or(self.overview_zoom()),
+            false => self.overview_zoom(),
+        }
+    }
+
+    /// The whole grid is a stage of its own beyond the overview.
+    pub fn whole_stage(&self) -> bool {
+        !self.overview_fits() && self.whole_zoom().is_some()
+    }
+
+    /// The visible space between neighbouring cells or workspaces in the overview.
+    pub fn overview_gap(&self) -> f64 {
+        let view = self.viewport.size;
+        self.settings.number("overview.gap") * view.w.min(view.h) as f64
+    }
+
+    /// Tiles' label rows sit in the gap above them where it has room for them, else over their top.
+    pub fn labels_above(&self) -> bool {
+        self.overview_gap() >= LABEL_H as f64
+    }
+
     /// Where the camera rests for the view: zoom and presence.
     pub fn camera_target(&self) -> (f64, f64) {
         match self.view {
             View::Ribbon => (1.0, 1.0),
             View::Overview if self.whole => (self.whole_zoom().unwrap_or(self.overview_zoom()), 1.0),
-            View::Overview => (self.overview_zoom(), 1.0),
+            View::Overview => (self.overview_rest(), 1.0),
             View::Home => (self.overview_zoom(), 0.0),
         }
     }
@@ -654,7 +682,7 @@ impl Scene<'_> {
     fn whole_area(&self) -> Rectangle<f64, Logical> {
         let area = inside(self.insets, self.viewport).to_f64();
         let list = self.workspace_rows().iter().map(|r| r.row.loc.x + r.row.size.w).max().map_or(area.loc.x, f64::from);
-        let labels = if self.settings.flag("overview.labels") { LABEL_H } else { 0 };
+        let labels = if self.settings.flag("overview.labels") && self.labels_above() { LABEL_H } else { 0 };
         let margin = WS_MARGIN as f64;
         let (left, top) = (list + margin, area.loc.y + labels as f64 + margin);
         let (right, bottom) = (area.loc.x + area.size.w - margin, area.loc.y + area.size.h - crate::dock::DOCK_H as f64 - margin);
@@ -663,7 +691,8 @@ impl Scene<'_> {
     }
 
     /// The zoom at which the whole grid fits beside the list, when that is further out than the
-    /// overview. Never below `WHOLE_MIN_ZOOM`: past that the grid is panned.
+    /// overview; fitted by the overview itself, no nearer than the overview. Never below
+    /// `WHOLE_MIN_ZOOM`: past that the grid is panned.
     pub fn whole_zoom(&self) -> Option<f64> {
         let (rows, columns) = self.layout.grid()?;
         let area = self.whole_area();
@@ -676,7 +705,10 @@ impl Scene<'_> {
         let fit_x = (area.size.w - (c - 1.0) * gx) / (c * w - insets.horizontal() as f64 + (c - 1.0) * gx_zoom);
         let fit_y = (area.size.h - (r - 1.0) * gy) / (r * h - insets.vertical() as f64 + (r - 1.0) * gy_zoom);
         let zoom = fit_x.min(fit_y).max(WHOLE_MIN_ZOOM);
-        (zoom < self.overview_zoom() - 0.02).then_some(zoom)
+        match self.settings.flag("overview.fit") {
+            true => Some(zoom.min(self.overview_zoom())),
+            false => (zoom < self.overview_zoom() - 0.02).then_some(zoom),
+        }
     }
 
     /// How far the whole grid at its zoom overflows the area, each way from the middle.
@@ -692,13 +724,14 @@ impl Scene<'_> {
         (((w - area.size.w) / 2.0).max(0.0), ((h - area.size.h) / 2.0).max(0.0))
     }
 
-    /// Zooming out past the overview brings the grid's middle to the area's, plus the pan;
-    /// whichever cell is current, the whole view holds still.
+    /// Zooming out past the overview (from the ribbon on, when the overview fits the grid)
+    /// brings the grid's middle to the area's, plus the pan; whichever cell is current, the
+    /// whole view holds still.
     fn whole_shift(&self, now: Instant) -> Point<f64, Logical> {
         let Some(whole) = self.whole_zoom() else { return Point::default() };
         let area = self.whole_area();
-        let overview = self.overview_zoom();
-        let t = ((overview - self.camera.zoom(now)) / (overview - whole)).clamp(0.0, 1.0);
+        let from = if self.overview_fits() { 1.0 } else { self.overview_zoom() };
+        let t = ((from - self.camera.zoom(now)) / (from - whole).max(1e-6)).clamp(0.0, 1.0);
         let (Some(first), Some(last)) = (self.grid_cells.first(), self.grid_cells.last()) else { return Point::default() };
         if t == 0.0 {
             return Point::default();
@@ -712,25 +745,25 @@ impl Scene<'_> {
         (middle(area) + pan - drawn).upscale(t)
     }
 
-    /// Zoomed out, workspaces sit further apart than the ribbon's gap to make room for the label
-    /// rows, and a grid's cells sideways too; in step with the zoom so that entering the
-    /// overview stays one motion. The zoom (horizontal, vertical) at which they are spaced.
+    /// Zoomed out, workspaces (and a grid's cells sideways too) stand the overview's gap apart
+    /// instead of the ribbon's; in step with the zoom so that entering the overview stays one
+    /// motion. The zoom (horizontal, vertical) at which they are spaced.
     fn spread_zoom(&self, now: Instant) -> (f64, f64) {
         let zoom = self.camera.zoom(now);
-        let spread = ((1.0 - zoom) / (1.0 - self.overview_zoom())).clamp(0.0, 1.0);
+        let spread = ((1.0 - zoom) / (1.0 - self.overview_rest()).max(1e-6)).clamp(0.0, 1.0);
         let at = |axis| zoom + spread * self.spread_gap(axis, zoom) / self.extent(axis);
         (at(Axis::Horizontal), at(Axis::Vertical))
     }
 
-    /// The gap the overview at `zoom` opens beyond the laid-out one. Without label rows a grid's
-    /// cells stand as far apart sideways as the strip keeps them up and down.
+    /// What the overview at `zoom` adds to the laid-out gap (the insets, zoomed) to make it the
+    /// overview's; less than nothing where the laid-out one is wider. A ribbon's columns keep theirs.
     fn spread_gap(&self, axis: Axis, zoom: f64) -> f64 {
-        match (axis, self.layout.grid().is_some(), self.settings.flag("overview.labels")) {
-            (Axis::Horizontal, false, _) => 0.0,
-            (_, _, true) => self.mm(TARGET_MM),
-            (Axis::Horizontal, true, false) => self.insets.vertical() as f64 * zoom,
-            (Axis::Vertical, _, false) => 0.0,
-        }
+        let laid = match axis {
+            Axis::Horizontal if self.layout.grid().is_none() => return 0.0,
+            Axis::Horizontal => self.insets.horizontal(),
+            Axis::Vertical => self.insets.vertical(),
+        };
+        self.overview_gap() - laid as f64 * zoom
     }
 
     pub fn pan_zoom(&self, axis: Axis, now: Instant) -> f64 {
@@ -756,21 +789,38 @@ impl Scene<'_> {
             .collect()
     }
 
-    pub(crate) fn tile_close(&self, tile: Rectangle<f64, Logical>) -> (Rectangle<f64, Logical>, Rectangle<f64, Logical>) {
+    /// A tile's label row: above it in the gap, or over its top. None where there are no labels
+    /// or the tile is too small to bear one over it.
+    pub(crate) fn tile_label(&self, tile: Rectangle<f64, Logical>) -> Option<Rectangle<f64, Logical>> {
+        let h = LABEL_H as f64;
+        match (self.settings.flag("overview.labels"), self.labels_above()) {
+            (false, _) => None,
+            (true, true) => Some(Rectangle::new(tile.loc - Point::from((0.0, h)), (tile.size.w, h).into())),
+            (true, false) if tile.size.h < 3.0 * h || tile.size.w < 3.0 * h => None,
+            (true, false) => Some(Rectangle::new(tile.loc, (tile.size.w, h).into())),
+        }
+    }
+
+    /// A tile's close button and where a finger takes it, from its label row: never onto the
+    /// window below a row above it, never off the tile it is over.
+    pub(crate) fn tile_close(&self, tile: Rectangle<f64, Logical>) -> Option<(Rectangle<f64, Logical>, Rectangle<f64, Logical>)> {
+        let row = self.tile_label(tile)?;
         let d = CLOSE_D as f64;
-        let circle = Rectangle::new(
-            (tile.loc.x + tile.size.w - CLOSE_INSET as f64 - d, tile.loc.y - LABEL_H as f64 + CLOSE_INSET as f64).into(),
-            (d, d).into(),
-        );
+        let circle = Rectangle::new((row.loc.x + row.size.w - CLOSE_INSET as f64 - d, row.loc.y + CLOSE_INSET as f64).into(), (d, d).into());
         let mut hit = around(circle, self.mm(TARGET_MM));
-        hit.loc.y = hit.loc.y.min(tile.loc.y - hit.size.h);
-        (circle, hit)
+        if row.loc.y < tile.loc.y {
+            hit.loc.y = hit.loc.y.min(tile.loc.y - hit.size.h);
+        } else {
+            hit.loc.y = hit.loc.y.max(tile.loc.y);
+            hit.loc.x = hit.loc.x.min(tile.loc.x + tile.size.w - hit.size.w);
+        }
+        Some((circle, hit))
     }
 
     fn overview_alpha(&self) -> f32 {
         let now = self.frame;
         let zoom = self.camera.zoom(now);
-        (((1.0 - zoom) / (1.0 - self.overview_zoom())).clamp(0.0, 1.0) * self.camera.presence(now)) as f32
+        (((1.0 - zoom) / (1.0 - self.overview_rest()).max(1e-6)).clamp(0.0, 1.0) * self.camera.presence(now)) as f32
     }
 
     /// In over the first 10 mm of a workspace move, out over the last; a grid's cells move
@@ -916,13 +966,14 @@ impl Overview {
         if !scene.settings.flag("overview.labels") {
             return elements;
         }
+        let over = !scene.labels_above();
         for (window, tile) in scene.overview_tiles() {
             if !tile.overlaps(screen) {
                 continue;
             }
-            let row = Rectangle::new(tile.loc - Point::from((0.0, LABEL_H as f64)), (tile.size.w, LABEL_H as f64).into()).to_i32_round::<i32>();
-            let circle = scene.tile_close(tile).0.to_i32_round();
-            elements.extend(crate::draw::close_disc(paint, renderer, circle, CLOSE_FONT, RAISED_BG, scale, alpha));
+            let (Some(row), Some((circle, _))) = (scene.tile_label(tile), scene.tile_close(tile)) else { continue };
+            let row = row.to_i32_round::<i32>();
+            elements.extend(crate::draw::close_disc(paint, renderer, circle.to_i32_round(), CLOSE_FONT, RAISED_BG, scale, alpha));
 
             // Fitted to the tile as the overview shows it, so the cut holds still while the
             // camera moves.
@@ -945,6 +996,10 @@ impl Overview {
                     let tile = paint.rounded(icon.size, LABEL_ICON / 4, color, scale);
                     elements.extend(tile.shell(renderer, icon.loc, scale, alpha));
                 }
+            }
+            if over {
+                let bar = paint.rounded(row.size, RADIUS_SMALL, LABEL_OVER_BG, scale);
+                elements.extend(bar.shell(renderer, row.loc, scale, alpha));
             }
         }
         elements
@@ -1020,6 +1075,18 @@ impl Subline {
         self.scene()?.whole_zoom()
     }
 
+    pub fn overview_fits(&self) -> bool {
+        self.scene().is_some_and(|s| s.overview_fits())
+    }
+
+    pub fn whole_stage(&self) -> bool {
+        self.scene().is_some_and(|s| s.whole_stage())
+    }
+
+    pub fn overview_rest(&self) -> f64 {
+        self.scene().map_or(self.overview_zoom(), |s| s.overview_rest())
+    }
+
     pub fn whole_pan_reset(&mut self) {
         self.desk_mut().overview.pan = (Scroller::default(), Scroller::default());
     }
@@ -1064,8 +1131,8 @@ impl Subline {
         self.scene().map(|s| s.empty_cells()).unwrap_or_default()
     }
 
-    fn tile_close(&self, tile: Rectangle<f64, Logical>) -> (Rectangle<f64, Logical>, Rectangle<f64, Logical>) {
-        self.scene().map_or((tile, tile), |s| s.tile_close(tile))
+    fn tile_close(&self, tile: Rectangle<f64, Logical>) -> Option<(Rectangle<f64, Logical>, Rectangle<f64, Logical>)> {
+        self.scene()?.tile_close(tile)
     }
 
     fn workspace_close_progress(&self) -> Option<f64> {

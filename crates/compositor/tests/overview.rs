@@ -125,6 +125,26 @@ fn tapping_a_tiles_close_button_closes_it() {
 }
 
 #[test]
+fn with_no_gap_the_labels_lie_over_the_tiles_and_their_buttons_still_close() {
+    let compositor = Compositor::start_configured("1520x952", 0, &format!("{}[overview]\ngap = 0\n", common::FIXED));
+    let windows = three_columns(&compositor);
+    enter_overview(&compositor);
+    // c's tile is 760x460 at the center, from y 254: its label row now the tile's top 36 px,
+    // the button's middle 18 px in from the right end. Above the tile is b's workspace.
+    let shot = compositor.screenshot();
+    assert_ne!(shot.pixel((1122, 272)), [0x80; 3], "the button over the window");
+    assert_eq!(shot.pixel((760, 400)), [0x80; 3], "the window below the row");
+    compositor.replay_finger(&[(0, 1122.0 / 1520.0, 236.0 / 952.0)]);
+    assert_eq!(compositor.state().view, View::Ribbon, "above the tile is no button");
+    assert!(!windows[2].closed.load(Ordering::Relaxed));
+    compositor.wait_still();
+    enter_overview(&compositor);
+    compositor.replay_finger(&[(0, 1122.0 / 1520.0, 272.0 / 952.0)]);
+    wait_for("c to close", || (!apps(&compositor).contains(&"test.c".to_owned())).then_some(()));
+    assert_eq!(compositor.state().view, View::Overview, "closing stays in the overview");
+}
+
+#[test]
 fn the_list_and_the_tiles_labels_can_be_turned_off() {
     let compositor = Compositor::start_fixed("1520x952", 0);
     let windows = three_columns(&compositor);
@@ -222,8 +242,8 @@ fn vertical_drags_move_between_workspaces_from_tiles_too() {
     assert_eq!(compositor.active_workspace(), start + 1, "a drag up on a tile goes down a workspace");
     assert_eq!(compositor.state().view, View::Overview);
 
-    // Now c's tile shows above, its lower part from the top down to y 158.
-    compositor.replay_finger(&drag((0.5, 0.12), (0.5, 0.45), 300));
+    // Now c's tile shows above, its lower part from the top down to y 216.
+    compositor.replay_finger(&drag((0.5, 0.12), (0.5, 0.38), 300));
     compositor.wait_still();
     assert_eq!(compositor.active_workspace(), start, "and down on one goes back up");
 
@@ -393,7 +413,7 @@ fn the_overview_zoom_follows_the_setting_as_it_changes() {
 
 #[test]
 fn a_grid_changed_in_the_overview_shows_in_the_overview() {
-    let compositor = Compositor::start_rotated("1520x952", 0);
+    let compositor = Compositor::start_configured("1520x952", 0, common::TWO_STAGES);
     let _a = TestWindow::open(&compositor.wayland, "test.a", 0xff808080);
     wait_for("first buffer", || (_a.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
     compositor.wait_still();
@@ -458,8 +478,9 @@ fn a_close_button_held_fills_only_on_its_own_display() {
 }
 
 #[test]
-fn where_there_is_no_whole_grid_the_strips_left_pull_ends_at_the_overview() {
-    for config in [common::FIXED, "version = 1\n[workspaces]\ncount = 1\ncolumns = 1\n"] {
+fn where_there_is_no_stage_beyond_the_strips_left_pull_ends_at_the_overview() {
+    let one_cell = "version = 1\n[workspaces]\ncount = 1\ncolumns = 1\n[overview]\nfit = false\n";
+    for (config, whole) in [(common::FIXED, false), (one_cell, false), ("version = 1\n", true)] {
         let compositor = Compositor::start_configured("1520x952", 0, config);
         let w = TestWindow::open(&compositor.wayland, "test.a", 0xff808080);
         wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
@@ -479,6 +500,6 @@ fn where_there_is_no_whole_grid_the_strips_left_pull_ends_at_the_overview() {
         };
         assert_eq!((ticks, outcome), (1, EdgeOutcome::Overview), "{config}: one stage, one tick");
         let state = compositor.state();
-        assert_eq!((state.view, state.whole), (View::Overview, false), "{config}");
+        assert_eq!((state.view, state.whole), (View::Overview, whole), "{config}: fitted, the overview is the whole grid");
     }
 }
