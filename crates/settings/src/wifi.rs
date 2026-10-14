@@ -276,22 +276,7 @@ impl Page {
                 let active: OwnedObjectPath = nm.call("ActivateConnection", &(ObjectPath::try_from(saved.as_str())?, &device, &ap)).await?;
                 return Ok((active, None));
             }
-            let mut settings: HashMap<&str, HashMap<&str, Value>> = HashMap::new();
-            settings.insert("connection", HashMap::from([("type", Value::from("802-11-wireless")), ("id", Value::from(net.name.as_str()))]));
-            settings.insert("802-11-wireless", HashMap::from([("ssid", Value::from(net.ssid.clone())), ("mode", Value::from("infrastructure"))]));
-            let key_mgmt = match net.security {
-                Security::Psk => Some("wpa-psk"),
-                Security::Sae => Some("sae"),
-                Security::Owe => Some("owe"),
-                _ => None,
-            };
-            if let Some(key_mgmt) = key_mgmt {
-                let mut security = HashMap::from([("key-mgmt", Value::from(key_mgmt))]);
-                if let Some(p) = &password {
-                    security.insert("psk", Value::from(p.as_str()));
-                }
-                settings.insert("802-11-wireless-security", security);
-            }
+            let settings = connection(&net, password.as_deref());
             let (added, active): (OwnedObjectPath, OwnedObjectPath) = nm.call("AddAndActivateConnection", &(settings, &device, &ap)).await?;
             Ok((active, Some(added)))
         }

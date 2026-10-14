@@ -3353,6 +3353,7 @@ dependencies = [
  "subline-motion",
  "subline-osk-layout",
  "subline-power",
+ "subline-services",
  "subline-sysinfo",
  "tracing",
  "tracing-subscriber",
@@ -3485,6 +3486,14 @@ name = "subline-power"
 version = "0.1.0"
 
 [[package]]
+name = "subline-services"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "zbus",
+]
+
+[[package]]
 name = "subline-settings"
 version = "0.1.0"
 dependencies = [
@@ -3499,6 +3508,7 @@ dependencies = [
  "subline-desktop",
  "subline-i18n",
  "subline-ipc",
+ "subline-services",
  "subline-sysinfo",
  "zbus",
 ]

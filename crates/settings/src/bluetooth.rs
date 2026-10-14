@@ -14,8 +14,10 @@ use gtk::glib;
 use subline_i18n::tr;
 use zbus::{Connection, fdo::ManagedObjects, zvariant::OwnedObjectPath};
 
+use subline_services::bluetooth::{Adapter, Device, read, split};
+
 use crate::{
-    bus::{self, Props},
+    bus,
     pages::PageCtx,
     system::{self, System, SystemPage},
     ui::Rows,
@@ -31,86 +33,6 @@ thread_local! {
     /// The adapter we asked to discover on and whether the agent is registered, for `shutdown`.
     static DISCOVERED_ON: RefCell<Option<String>> = const { RefCell::new(None) };
     static AGENT: Cell<bool> = const { Cell::new(false) };
-}
-
-#[derive(Clone, Debug, PartialEq)]
-struct Adapter {
-    path: String,
-    powered: bool,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-struct Device {
-    path: String,
-    alias: String,
-    named: bool,
-    icon: String,
-    paired: bool,
-    connected: bool,
-    rssi: Option<i16>,
-}
-
-/// The adapter to show (hci0, else the first) and its devices.
-fn read(objects: &ManagedObjects) -> (Option<Adapter>, Vec<Device>) {
-    let iface = |path: &OwnedObjectPath, name: &str| -> Option<Props> {
-        objects.get(path)?.iter().find(|(n, _)| n.as_str() == name).map(|(_, p)| p.clone())
-    };
-    let mut adapters: Vec<Adapter> = objects
-        .keys()
-        .filter_map(|path| {
-            let p = iface(path, ADAPTER)?;
-            Some(Adapter { path: path.to_string(), powered: bus::get(&p, "Powered").unwrap_or(false) })
-        })
-        .collect();
-    adapters.sort_by_key(|a| (a.path != "/org/bluez/hci0", a.path.clone()));
-    let Some(adapter) = adapters.into_iter().next() else { return (None, Vec::new()) };
-    let devices = objects
-        .keys()
-        .filter_map(|path| {
-            let p = iface(path, DEVICE)?;
-            if bus::get::<OwnedObjectPath>(&p, "Adapter")?.as_str() != adapter.path {
-                return None;
-            }
-            Some(Device {
-                path: path.to_string(),
-                alias: bus::get(&p, "Alias").unwrap_or_default(),
-                named: p.contains_key("Name"),
-                icon: icon(&bus::get::<String>(&p, "Icon").unwrap_or_default()).to_owned(),
-                paired: bus::get(&p, "Paired").unwrap_or(false),
-                connected: bus::get(&p, "Connected").unwrap_or(false),
-                rssi: bus::get(&p, "RSSI"),
-            })
-        })
-        .collect();
-    (Some(adapter), devices)
-}
-
-/// A symbolic icon for BlueZ's device icon name (freedesktop names without "-symbolic").
-fn icon(name: &str) -> &'static str {
-    match name {
-        "input-keyboard" => "input-keyboard-symbolic",
-        "input-mouse" => "input-mouse-symbolic",
-        "input-gaming" => "input-gaming-symbolic",
-        "input-tablet" => "input-tablet-symbolic",
-        "audio-headset" => "audio-headset-symbolic",
-        "audio-headphones" => "audio-headphones-symbolic",
-        "audio-card" => "audio-speakers-symbolic",
-        "phone" => "phone-symbolic",
-        "computer" => "computer-symbolic",
-        "printer" => "printer-symbolic",
-        "video-display" => "video-display-symbolic",
-        n if n.starts_with("camera") => "camera-photo-symbolic",
-        _ => "bluetooth-symbolic",
-    }
-}
-
-/// Paired devices by name; others that have a name, strongest first, unseen ones last.
-fn split(devices: &[Device]) -> (Vec<&Device>, Vec<&Device>) {
-    let mut mine: Vec<&Device> = devices.iter().filter(|d| d.paired).collect();
-    mine.sort_by(|a, b| a.alias.cmp(&b.alias).then(a.path.cmp(&b.path)));
-    let mut others: Vec<&Device> = devices.iter().filter(|d| !d.paired && d.named).collect();
-    others.sort_by(|a, b| b.rssi.unwrap_or(i16::MIN).cmp(&a.rssi.unwrap_or(i16::MIN)).then(a.alias.cmp(&b.alias)));
-    (mine, others)
 }
 
 /// Words for BlueZ's errors from Pair and Connect.
@@ -585,36 +507,5 @@ impl Page {
         let d = dialog.clone();
         entry.connect_changed(move |e| d.set_response_enabled("ok", valid(&e.text())));
         (dialog, entry)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn device(path: &str, alias: &str, paired: bool, named: bool, rssi: Option<i16>) -> Device {
-        Device { path: path.to_owned(), alias: alias.to_owned(), named, icon: String::new(), paired, connected: false, rssi }
-    }
-
-    #[test]
-    fn paired_by_name_others_by_signal() {
-        let devices = vec![
-            device("/a", "키보드", true, true, None),
-            device("/b", "마우스", true, true, Some(-40)),
-            device("/c", "먼 스피커", false, true, Some(-90)),
-            device("/d", "가까운 폰", false, true, Some(-50)),
-            device("/e", "D6-5A-55", false, false, Some(-30)),
-            device("/f", "어제 본 것", false, true, None),
-        ];
-        let (mine, others) = split(&devices);
-        assert_eq!(mine.iter().map(|d| d.path.as_str()).collect::<Vec<_>>(), ["/b", "/a"]);
-        assert_eq!(others.iter().map(|d| d.path.as_str()).collect::<Vec<_>>(), ["/d", "/c", "/f"]);
-    }
-
-    #[test]
-    fn icons() {
-        assert_eq!(icon("input-keyboard"), "input-keyboard-symbolic");
-        assert_eq!(icon("camera-video"), "camera-photo-symbolic");
-        assert_eq!(icon(""), "bluetooth-symbolic");
     }
 }

@@ -23,7 +23,7 @@ use crate::{
     widgets,
 };
 
-mod graph;
+use subline_services::audio as graph;
 
 use graph::*;
 

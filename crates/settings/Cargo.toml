@@ -13,6 +13,7 @@ subline-config = { path = "../config" }
 subline-desktop = { path = "../desktop" }
 subline-i18n = { path = "../i18n" }
 subline-ipc = { path = "../ipc" }
+subline-services = { path = "../services" }
 subline-sysinfo = { path = "../sysinfo" }
 zbus = "5"
 async-channel = "2"

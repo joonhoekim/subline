@@ -31,7 +31,7 @@ pub struct Stream {
     pub mute: bool,
 }
 
-#[derive(Debug, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Audio {
     pub sinks: Vec<Device>,
     pub sources: Vec<Device>,
@@ -184,7 +184,7 @@ mod tests {
 
     fn graph() -> Graph {
         let mut graph = Graph::new();
-        apply(&mut graph, serde_json::from_str(include_str!("../fixtures/pw-dump.json")).unwrap());
+        apply(&mut graph, serde_json::from_str(include_str!("fixtures/pw-dump.json")).unwrap());
         graph
     }
 
