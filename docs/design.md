@@ -14,6 +14,7 @@ subline은 8.8인치 태블릿(Y705)용 Wayland 컴포지터로, 손가락에 �
 | [구현 계획](design/implementation.md) | v1 진행 순서와 검증 방법 | 따른다 |
 | [로드맵](design/roadmap.md) | v1 이후 | 구현하지 않는다. 확장을 막는 구조만 피한다 |
 | [미결 질문](design/open-questions.md) | 결정 전 | 임의로 정하지 않는다 |
+| [주인이 모아 볼 것](owner-review.md) | 사람이 해 볼 것과 정할 것 | 단계가 끝날 때마다 에이전트가 더한다 |
 | 부록, 변경 이력 | 배경과 히스토리 | 구현 지시 아님 |
 
 **결정 표기**
@@ -67,6 +68,7 @@ subline은 8.8인치 태블릿(Y705)용 Wayland 컴포지터로, 손가락에 �
 
 - [구현 계획](design/implementation.md)
 - [로드맵 (v1 이후)](design/roadmap.md)
+- [주인이 모아 볼 것](owner-review.md)
 - [미결 질문](design/open-questions.md)
 - [코드 구조](architecture.md): 모듈 지도, 규칙, 흐름, 시험, 남은 일 ([리뷰](architecture-review.md))
 
