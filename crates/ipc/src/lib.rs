@@ -335,6 +335,11 @@ pub enum Action {
     ToggleFullscreen,
     /// As the `restart` request.
     Restart,
+    /// The window that last had the keyboard before this one (Alt+Tab), then the one before
+    /// while the modifier is held.
+    CycleWindows,
+    /// The other way round (Alt+Shift+Tab).
+    CycleWindowsBack,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -452,12 +457,22 @@ pub struct ShellState {
     /// How many times a figure of the system tab (a gauge, a chart, dots) has been drawn anew.
     #[serde(default)]
     pub figure_bakes: u64,
+    /// Alt+Tab's strip while it is up: the windows' ids by when they last had the keyboard, and
+    /// which is picked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub switcher: Option<Switcher>,
     /// What the level shown at the top shows while it is: "volume", "brightness" or "mic".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub osd: Option<String>,
     /// The built-in panel's backlight as the shell has it, in thousandths; none without one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub brightness: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Switcher {
+    pub windows: Vec<u64>,
+    pub picked: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

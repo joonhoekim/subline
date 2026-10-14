@@ -28,6 +28,8 @@ action-toggle-keyboard = Show or hide on-screen keyboard
 action-screenshot = Take a screenshot
 action-terminal = Open terminal
 action-restart = Restart compositor
+action-cycle-windows = Switch windows
+action-cycle-windows-back = Switch windows backwards
 
 ## Settings
 

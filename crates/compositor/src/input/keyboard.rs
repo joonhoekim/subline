@@ -9,7 +9,7 @@ use std::time::Duration;
 use subline_ipc::View;
 
 use crate::{
-    action::{Bound, ModKey, lookup},
+    action::{Action, Bound, ModKey, lookup},
     state::Subline,
 };
 
@@ -142,6 +142,7 @@ impl Subline {
             |state, mods, keysym| {
                 tracing::trace!(code, pressed, sym = ?keysym.modified_sym(), ?mods, "key");
                 if !pressed {
+                    state.switcher_released(mods);
                     if state.keys.repeat.is_some_and(|r| r.code == code) {
                         state.keys.repeat = None;
                     }
@@ -172,10 +173,19 @@ impl Subline {
                 }
                 let owner = state.keyboard_owner();
                 if let crate::keyboard_focus::KeyboardOwner::Lock(_) = owner {
+                    state.switcher_cancel();
                     return FilterResult::Forward;
                 }
                 let unshifted = keysym.raw_latin_sym_or_raw_current_sym().unwrap_or(sym);
-                match lookup(&state.keys.bindings, state.keys.mod_key, mods, unshifted).map(|b| b.bound.clone()) {
+                let found = lookup(&state.keys.bindings, state.keys.mod_key, mods, unshifted).map(|b| b.bound.clone());
+                if state.switcher.is_open() && !matches!(found, Some(Bound::Action(Action::CycleWindows | Action::CycleWindowsBack))) {
+                    if !state.switcher_key(sym) {
+                        return FilterResult::Forward;
+                    }
+                    state.keys.suppressed.push(code);
+                    return FilterResult::Intercept(None);
+                }
+                match found {
                     Some(bound) => {
                         state.keys.suppressed.push(code);
                         FilterResult::Intercept(Some(bound))

@@ -141,6 +141,7 @@ pub struct Subline {
     pub keyboard_attached: bool,
     pub switches: crate::input::Switches,
     pub touchpad: crate::input::PadGestures,
+    pub switcher: crate::switcher::Switcher,
     /// The touchscreen of the touch going down now.
     pub touch_device: Option<smithay::reexports::input::Device>,
     /// Touches on a display not shown, let go by.
@@ -236,6 +237,7 @@ impl Subline {
             keyboard_attached: false,
             switches: Default::default(),
             touchpad: Default::default(),
+            switcher: Default::default(),
             touch_device: None,
             touch_dropped: Vec::new(),
             cc: Default::default(),
@@ -442,6 +444,7 @@ impl Subline {
             self.emit(subline_ipc::Event::FocusChanged { workspace: focus_key.0, window: focus_key.1 });
         }
 
+        self.switcher.focused(focus.as_ref());
         self.window_focus = focus.map(|w| w.toplevel().unwrap().wl_surface().clone());
         self.keyboard_focus_update();
         self.session_changed();

@@ -647,7 +647,7 @@ mod tests {
 
     /// Every action the compositor takes. A new one fails to compile in `listed` until it is
     /// added there and here.
-    const EVERY: [subline_ipc::Action; 28] = {
+    const EVERY: [subline_ipc::Action; 30] = {
         use subline_ipc::Action::*;
         [
             FocusColumnLeft,
@@ -678,6 +678,8 @@ mod tests {
             Terminal,
             ToggleFullscreen,
             Restart,
+            CycleWindows,
+            CycleWindowsBack,
         ]
     };
 
@@ -687,7 +689,7 @@ mod tests {
             FocusColumnLeft | FocusColumnRight | FocusWorkspaceUp | FocusWorkspaceDown | FocusDefaultWorkspace | CycleColumnWidth | WidenColumn | NarrowColumn
             | CloseWindow | ToggleDock | Home | Overview | ControlCenter | ToggleKeyboard | MoveColumnLeft | MoveColumnRight | MoveColumnToWorkspaceUp
             | MoveColumnToWorkspaceDown | Notifications | Screenshot | MaximizeTile | MoveWindowToDisplayLeft | MoveWindowToDisplayRight
-            | MoveWindowToDisplayUp | MoveWindowToDisplayDown | Terminal | ToggleFullscreen | Restart => EVERY.contains(&action),
+            | MoveWindowToDisplayUp | MoveWindowToDisplayDown | Terminal | ToggleFullscreen | Restart | CycleWindows | CycleWindowsBack => EVERY.contains(&action),
         }
     }
 

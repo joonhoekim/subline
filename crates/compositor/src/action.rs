@@ -93,6 +93,8 @@ const DEFAULT: &[(&str, &str)] = &[
     ("Mod+F", "maximize-tile"),
     ("F11", "toggle-fullscreen"),
     ("Mod+Shift+S", "screenshot"),
+    ("Alt+Tab", "cycle-windows"),
+    ("Alt+Shift+Tab", "cycle-windows-back"),
 ];
 
 /// The keymap the user's niri and Hyprland share: IJKL beside the arrows, Shift carries the window.
@@ -157,6 +159,8 @@ const IJKL: &[(&str, &str)] = &[
     ("Mod+F", "maximize-tile"),
     ("F11", "toggle-fullscreen"),
     ("Mod+Shift+S", "screenshot"),
+    ("Alt+Tab", "cycle-windows"),
+    ("Alt+Shift+Tab", "cycle-windows-back"),
 ];
 
 fn parse_bound(text: &str) -> Option<Bound> {
@@ -316,6 +320,10 @@ impl Subline {
             }
             Action::Restart => {
                 self.restart();
+                false
+            }
+            Action::CycleWindows | Action::CycleWindowsBack => {
+                self.cycle_windows(action == Action::CycleWindowsBack);
                 false
             }
         };

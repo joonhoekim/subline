@@ -57,6 +57,7 @@ mod shell;
 mod sound;
 mod strip;
 mod surfaces;
+mod switcher;
 mod text;
 mod tiles;
 mod touch;

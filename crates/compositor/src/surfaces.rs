@@ -149,6 +149,7 @@ pub struct Parts<'a> {
     pub providers: &'a mut crate::providers::Providers,
     pub drag: Option<crate::gesture::Drag>,
     pub osd: &'a mut crate::osd::Osd,
+    pub switcher: &'a mut crate::switcher::Switcher,
     pub indicator: &'a mut crate::indicator::Indicator,
     pub greeter: Option<&'a mut crate::greeter::Greeter>,
     pub home: &'a mut crate::home::Home,
@@ -186,7 +187,7 @@ impl Subline {
     /// `f` with Subline taken apart for `here`'s surfaces; what they asked for is done after.
     pub fn parts<T>(&mut self, here: &Here, f: impl FnOnce(&mut Parts) -> T) -> T {
         let stamp = self.layout_stamp();
-        let Subline { displays, grids, settings, recognizer, loop_handle, paint, icons, providers, drag, osd, indicator, greeter, home, notes, space, dialogs, .. } = self;
+        let Subline { displays, grids, settings, recognizer, loop_handle, paint, icons, providers, drag, osd, switcher, indicator, greeter, home, notes, space, dialogs, .. } = self;
         let mut parts = Parts {
             cx: Cx { here, layout: grids.get(here.grid), settings, config: &recognizer.config, loop_handle, stamp, fx: Vec::new() },
             desk: &mut displays.list[here.display].desk,
@@ -195,6 +196,7 @@ impl Subline {
             providers,
             drag: *drag,
             osd,
+            switcher,
             indicator,
             greeter: greeter.as_mut(),
             home,
@@ -259,6 +261,8 @@ pub enum ModalKind {
 pub enum SurfaceId {
     Cursor,
     Osd,
+    /// Alt+Tab's strip of windows.
+    Switcher,
     /// layer-shell's overlay layer: over the shell, under the cursor and the OSD.
     Overlay,
     Strip,
@@ -313,6 +317,7 @@ use SurfaceId::*;
 pub const SURFACES: &[Surface] = &[
     row(Cursor, None, None, None, None),
     row(Osd, Some("cursor+osd"), None, None, None),
+    row(Switcher, Some("switcher"), None, None, None),
     row(Overlay, Some("overlay"), Some(2), None, None),
     row(Strip, Some("strip"), None, None, None),
     row(Panel, Some("panel"), Some(1), Some(0), Some(4)),
@@ -509,6 +514,7 @@ impl Subline {
             match surface.id {
                 Cursor => elements.extend(self.cursor_elements(renderer, scale, view)),
                 Osd if keyboard => elements.extend(self.parts(here, |p| p.osd.render(&p.cx, &mut draw!(p, renderer, scale), p.providers))),
+                Switcher if keyboard => elements.extend(self.parts(here, |p| p.switcher.render(&p.cx, &mut draw!(p, renderer, scale), p.home))),
                 Strip => elements.extend(self.strip_elements(here, renderer, scale)),
                 Panel => elements.extend(self.panel_elements(here, renderer, scale)),
                 Banner if keyboard => elements.extend(self.banner_elements(here, renderer, scale)),
@@ -596,7 +602,7 @@ mod tests {
         assert_eq!(
             stack,
             [
-                Cursor, Osd, Overlay, Strip, Panel, Banner, Launch, Indicator, Osk, Modal, Dock, Fullscreen, Hints, Top, Home, Cover, Tiles, Overview,
+                Cursor, Osd, Switcher, Overlay, Strip, Panel, Banner, Launch, Indicator, Osk, Modal, Dock, Fullscreen, Hints, Top, Home, Cover, Tiles, Overview,
                 Windows, Bottom, Background, Wallpaper
             ]
         );

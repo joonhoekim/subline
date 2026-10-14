@@ -28,6 +28,8 @@ action-toggle-keyboard = 화상 키보드 열고 닫기
 action-screenshot = 스크린샷 찍기
 action-terminal = 터미널 열기
 action-restart = 컴포지터 다시 시작
+action-cycle-windows = 창 바꾸기
+action-cycle-windows-back = 창 바꾸기 (거꾸로)
 
 ## Settings
 
