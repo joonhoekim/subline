@@ -1,0 +1,200 @@
+use smithay::{
+    backend::input::{AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputTime, PointerAxisEvent},
+    input::pointer::{AxisFrame, ButtonEvent, MotionEvent, RelativeMotionEvent},
+    utils::{Logical, Point, SERIAL_COUNTER},
+    wayland::pointer_constraints::{PointerConstraint, with_pointer_constraint},
+};
+
+use subline_gesture::{Output, TouchEvent};
+use subline_ipc::View;
+
+use super::POINTER_SLOT;
+use crate::state::Subline;
+
+const BTN_LEFT: u32 = 0x110;
+
+impl Subline {
+    pub(super) fn pointer_motion_absolute<I: InputBackend>(&mut self, event: I::PointerMotionAbsoluteEvent) {
+        let Some(pos) = self.output_position(&event) else {
+            return;
+        };
+        self.pointer_moved(pos, event.time());
+    }
+
+    /// Moves the pointer across the displays as they are arranged, never off them. While it
+    /// stands in for a finger on the shell it stays on the main display. A window that locked
+    /// the pointer hears only how it moved; one that confined it keeps it inside.
+    pub fn pointer_by(&mut self, delta: Point<f64, Logical>, unaccel: Point<f64, Logical>, time: InputTime) {
+        let Some(view) = self.viewport() else { return };
+        let pointer = self.seat.get_pointer().unwrap();
+        let current = pointer.current_location();
+        let pos = if self.shell_pointer {
+            let pos = current + delta;
+            Point::from((
+                pos.x.clamp(view.loc.x as f64, (view.loc.x + view.size.w) as f64 - 1.0),
+                pos.y.clamp(view.loc.y as f64, (view.loc.y + view.size.h) as f64 - 1.0),
+            ))
+        } else {
+            let global = self.global_of(current).unwrap_or(current) + delta;
+            let Some(pos) = self.scene_of(global) else { return };
+            pos
+        };
+        let focus = if self.shell_pointer { None } else { self.pointer_under(current) };
+        pointer.relative_motion(self, focus.clone(), &RelativeMotionEvent { delta, delta_unaccel: unaccel, time });
+        if let Some((surface, origin)) = &focus {
+            let inside = self.surface_under(pos).is_some_and(|(s, _)| &s == surface);
+            let held = with_pointer_constraint(surface, &pointer, |constraint| {
+                let Some(constraint) = constraint.filter(|c| c.is_active()) else { return false };
+                match &*constraint {
+                    PointerConstraint::Locked(_) => true,
+                    PointerConstraint::Confined(confine) => !inside || confine.region().is_some_and(|r| !r.contains((pos - *origin).to_i32_round())),
+                }
+            });
+            if held {
+                pointer.frame(self);
+                return;
+            }
+        }
+        self.pointer_moved(pos, time);
+        self.pointer_constraint_activate();
+    }
+
+    /// A constraint the window under the pointer asked for takes hold once the pointer is in
+    /// its region.
+    pub fn pointer_constraint_activate(&mut self) {
+        let pointer = self.seat.get_pointer().unwrap();
+        let pos = pointer.current_location();
+        let Some((surface, origin)) = self.surface_under(pos) else { return };
+        if pointer.current_focus().as_ref() != Some(&surface) {
+            return;
+        }
+        with_pointer_constraint(&surface, &pointer, |constraint| {
+            let Some(constraint) = constraint.filter(|c| !c.is_active()) else { return };
+            if constraint.region().is_none_or(|r| r.contains((pos - origin).to_i32_round())) {
+                constraint.activate();
+            }
+        });
+    }
+
+    /// Puts the pointer at a point of the arrangement (or the nearest shown one) without the
+    /// cursor showing, as when its display goes away.
+    pub fn pointer_warp(&mut self, global: Point<f64, Logical>) {
+        let Some(pos) = self.scene_of(global) else { return };
+        let pointer = self.seat.get_pointer().unwrap();
+        if pointer.current_location() == pos {
+            return;
+        }
+        let under = self.pointer_under(pos);
+        let time = InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
+        pointer.motion(self, under, &MotionEvent { location: pos, serial: SERIAL_COUNTER.next_serial(), time });
+        pointer.frame(self);
+    }
+
+    fn pointer_moved(&mut self, pos: Point<f64, Logical>, time: InputTime) {
+        self.cursor.visible = true;
+        if self.shell_pointer {
+            self.pointer_as_touch(time.micros(), ButtonState::Pressed, pos);
+        }
+        let pointer = self.seat.get_pointer().unwrap();
+        let was = self.output_at(pointer.current_location());
+        if let Some(now) = self.output_at(pos)
+            && was.as_ref() != Some(&now)
+            && !self.shell_pointer
+            && !self.touching()
+        {
+            self.focus_output(&now);
+        }
+        let under = self.pointer_under(pos);
+        pointer.motion(self, under, &MotionEvent { location: pos, serial: SERIAL_COUNTER.next_serial(), time });
+        pointer.frame(self);
+    }
+
+    fn output_position<E: AbsolutePositionEvent<I>, I: InputBackend>(&self, event: &E) -> Option<Point<f64, Logical>> {
+        let output = self.main_output()?;
+        let geo = self.space.output_geometry(output)?;
+        Some(event.position_transformed(geo.size) + geo.loc.to_f64())
+    }
+
+    fn pointer_as_touch(&mut self, t_us: u64, state: ButtonState, pos: Point<f64, Logical>) {
+        let Some(view) = self.viewport() else { return };
+        let (x, y) = ((pos.x - view.loc.x as f64) / view.size.w as f64, (pos.y - view.loc.y as f64) / view.size.h as f64);
+        let event = match (state, self.shell_pointer) {
+            (ButtonState::Pressed, false) => TouchEvent::Down { slot: POINTER_SLOT, x, y },
+            (ButtonState::Pressed, true) => TouchEvent::Motion { slot: POINTER_SLOT, x, y },
+            (ButtonState::Released, _) => TouchEvent::Up { slot: POINTER_SLOT },
+        };
+        self.shell_pointer = state == ButtonState::Pressed;
+        self.handle_outputs(t_us, vec![Output::Forward(event)]);
+    }
+
+    /// A press goes to the display under the pointer first; on its strip it does what a tap at
+    /// the top edge there does.
+    pub fn pointer_button(&mut self, button: u32, state: ButtonState, time: InputTime) {
+        let pointer = self.seat.get_pointer().unwrap();
+        let at = pointer.current_location();
+        tracing::debug!(?state, ?at, "pointer button");
+        let pressed = state == ButtonState::Pressed;
+        if pressed {
+            self.shader_press(at);
+        }
+        if pressed && !self.shell_pointer && !self.touching() && let Some(output) = self.output_at(at) {
+            self.focus_output(&output);
+        }
+        let free = self.modal().is_none();
+        if pressed && button == BTN_LEFT && !self.shell_pointer && free && self.strip_click(at) {
+            return;
+        }
+        let here = self.viewport().is_some_and(|v| v.to_f64().contains(at));
+        let on_layer = self.layer_surface_under(at, self.layers_over(at)).is_some();
+        let on_shell = here && !on_layer && (self.desk().shell.view != View::Ribbon || self.desk().shell.panel.kind.is_some() || self.seam_at(at).is_some());
+        let shell = pressed && on_shell && free;
+        if button == BTN_LEFT && (shell || self.shell_pointer) {
+            self.pointer_as_touch(time.micros(), state, at);
+            return;
+        }
+        if pressed && !pointer.is_grabbed() {
+            self.compose_flush();
+            self.focus_at(at);
+            // The button goes where the click lands, whatever the pointer last entered.
+            self.pointer_retarget();
+        }
+        pointer.button(self, &ButtonEvent { button, state, serial: SERIAL_COUNTER.next_serial(), time });
+        pointer.frame(self);
+    }
+
+    pub(super) fn pointer_axis_event<I: InputBackend>(&mut self, event: I::PointerAxisEvent) {
+        let mut frame = AxisFrame::new(event.time()).source(event.source());
+        let mut delta = Point::<f64, Logical>::from((0.0, 0.0));
+        for axis in [Axis::Horizontal, Axis::Vertical] {
+            let v120 = event.amount_v120(axis);
+            let amount = event.amount(axis).unwrap_or_else(|| v120.unwrap_or(0.0) * 15.0 / 120.0);
+            if amount != 0.0 {
+                frame = frame.value(axis, amount);
+                match axis {
+                    Axis::Horizontal => delta.x = amount,
+                    Axis::Vertical => delta.y = amount,
+                }
+                if let Some(v120) = v120 {
+                    frame = frame.v120(axis, v120 as i32);
+                }
+            } else if event.source() == AxisSource::Finger && event.amount(axis) == Some(0.0) {
+                frame = frame.stop(axis);
+            }
+        }
+        self.pointer_axis(frame, delta);
+    }
+
+    /// The wheel over a panel scrolls it; anywhere else it goes to the app under the pointer.
+    pub fn pointer_axis(&mut self, frame: AxisFrame, delta: Point<f64, Logical>) {
+        let pointer = self.seat.get_pointer().unwrap();
+        let at = pointer.current_location();
+        if self.modal().is_none() && self.panel_scroll(at, delta) {
+            return;
+        }
+        if pointer.current_focus() != self.pointer_under(at).map(|(s, _)| s) {
+            self.pointer_retarget();
+        }
+        pointer.axis(self, frame);
+        pointer.frame(self);
+    }
+}
