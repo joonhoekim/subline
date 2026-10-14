@@ -1103,9 +1103,14 @@ mod tests {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let mut unknown = Vec::new();
         let mut seen = 0;
-        for dir in ["compositor/src", "settings/src"] {
-            for entry in std::fs::read_dir(root.join(dir)).unwrap() {
+        let mut dirs = vec![root.join("compositor/src"), root.join("settings/src")];
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(dir).unwrap() {
                 let path = entry.unwrap().path();
+                if path.is_dir() {
+                    dirs.push(path);
+                    continue;
+                }
                 if path.extension().is_none_or(|e| e != "rs") {
                     continue;
                 }
