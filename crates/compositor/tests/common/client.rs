@@ -60,6 +60,8 @@ pub struct PointerLog {
     pub buttons: AtomicU32,
     /// Wheel events.
     pub scrolls: AtomicU32,
+    /// How far they scrolled down, all told, in thousandths of a pixel.
+    pub scrolled: std::sync::atomic::AtomicI64,
 }
 
 /// What the window asks of the compositor next.
@@ -466,8 +468,11 @@ impl wayland_client::Dispatch<wl_pointer::WlPointer, PointerData> for State {
             wl_pointer::Event::Button { state: wayland_client::WEnum::Value(wl_pointer::ButtonState::Pressed), .. } => {
                 state.pointer.buttons.fetch_add(1, Ordering::Relaxed);
             }
-            wl_pointer::Event::Axis { .. } => {
+            wl_pointer::Event::Axis { axis, value, .. } => {
                 state.pointer.scrolls.fetch_add(1, Ordering::Relaxed);
+                if axis == wayland_client::WEnum::Value(wl_pointer::Axis::VerticalScroll) {
+                    state.pointer.scrolled.fetch_add((value * 1000.0).round() as i64, Ordering::Relaxed);
+                }
             }
             _ => {}
         }

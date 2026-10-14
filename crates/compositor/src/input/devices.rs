@@ -1,4 +1,8 @@
-use smithay::reexports::input::{Device, DeviceCapability};
+use smithay::{
+    backend::input::AxisSource,
+    reexports::input::{AccelProfile, ClickMethod, Device, DeviceCapability, ScrollMethod},
+};
+use subline_config::Settings;
 
 use crate::state::Subline;
 
@@ -58,17 +62,114 @@ impl Subline {
             .collect()
     }
 
+    /// A mouse and a touchpad each take their own knobs; a touchscreen takes none.
     pub fn input_device_configure(&self, mut device: Device) {
-        let s = &self.settings;
+        if !device.has_capability(DeviceCapability::Pointer) {
+            return;
+        }
+        let touchpad = device.config_tap_finger_count() > 0;
+        let config = PointerConfig::of(&self.settings, touchpad);
+        tracing::debug!(name = %device.name(), touchpad, ?config, "pointer device");
         if device.config_accel_is_available() {
-            let _ = device.config_accel_set_speed(s.number("pointer.speed"));
+            let _ = device.config_accel_set_profile(if config.flat { AccelProfile::Flat } else { AccelProfile::Adaptive });
+            let _ = device.config_accel_set_speed(config.speed);
         }
         if device.config_scroll_has_natural_scroll() {
-            let _ = device.config_scroll_set_natural_scroll_enabled(s.flag("pointer.natural_scroll"));
+            let _ = device.config_scroll_set_natural_scroll_enabled(config.natural_scroll);
         }
-        if device.config_tap_finger_count() > 0 {
-            let _ = device.config_tap_set_enabled(s.flag("touchpad.tap"));
+        if device.config_left_handed_is_available() {
+            let _ = device.config_left_handed_set(config.left_handed);
         }
+        let Some(pad) = config.touchpad else { return };
+        let _ = device.config_tap_set_enabled(pad.tap);
+        let _ = device.config_tap_set_drag_enabled(pad.tap_drag);
+        let click = match pad.click {
+            Click::Default => device.config_click_default_method(),
+            Click::Areas => Some(ClickMethod::ButtonAreas),
+            Click::Fingers => Some(ClickMethod::Clickfinger),
+        };
+        if let Some(click) = click.filter(|c| device.config_click_methods().contains(c)) {
+            let _ = device.config_click_set_method(click);
+        }
+        if device.config_dwt_is_available() {
+            let _ = device.config_dwt_set_enabled(pad.disable_while_typing);
+        }
+        let scroll = if pad.edge_scroll { ScrollMethod::Edge } else { ScrollMethod::TwoFinger };
+        if device.config_scroll_methods().contains(&scroll) {
+            let _ = device.config_scroll_set_method(scroll);
+        }
+    }
+}
+
+/// What a touchpad press clicks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Click {
+    /// The touchpad's own way.
+    Default,
+    /// By where it lands: the bottom right is the right button.
+    Areas,
+    /// By how many fingers are down.
+    Fingers,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TouchpadConfig {
+    pub tap: bool,
+    pub tap_drag: bool,
+    pub click: Click,
+    pub disable_while_typing: bool,
+    pub edge_scroll: bool,
+}
+
+/// A pointer device's set-up from the settings of its class.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PointerConfig {
+    pub flat: bool,
+    pub speed: f64,
+    pub natural_scroll: bool,
+    pub left_handed: bool,
+    /// A touchpad's own knobs; none for a mouse (or a trackball, a trackpoint).
+    pub touchpad: Option<TouchpadConfig>,
+}
+
+impl PointerConfig {
+    pub fn of(s: &Settings, touchpad: bool) -> Self {
+        if !touchpad {
+            return Self {
+                flat: s.choice("mouse.accel_profile") == "flat",
+                speed: s.number("mouse.speed"),
+                natural_scroll: s.flag("mouse.natural_scroll"),
+                left_handed: s.flag("mouse.left_handed"),
+                touchpad: None,
+            };
+        }
+        let click = match s.choice("touchpad.click_method") {
+            "button_areas" => Click::Areas,
+            "clickfinger" => Click::Fingers,
+            _ => Click::Default,
+        };
+        Self {
+            flat: s.choice("touchpad.accel_profile") == "flat",
+            speed: s.number("touchpad.speed"),
+            natural_scroll: s.flag("touchpad.natural_scroll"),
+            left_handed: s.flag("touchpad.left_handed"),
+            touchpad: Some(TouchpadConfig {
+                tap: s.flag("touchpad.tap"),
+                tap_drag: s.flag("touchpad.tap_drag"),
+                click,
+                disable_while_typing: s.flag("touchpad.disable_while_typing"),
+                edge_scroll: s.choice("touchpad.scroll_method") == "edge",
+            }),
+        }
+    }
+}
+
+/// How far a scroll goes, times what the device says: a finger's is the touchpad's, a wheel's
+/// (and a trackpoint's) the mouse's.
+pub fn scroll_factor(s: &Settings, source: AxisSource) -> f64 {
+    match source {
+        AxisSource::Finger => s.number("touchpad.scroll_factor"),
+        _ => s.number("mouse.scroll_factor"),
     }
 }
 
@@ -81,6 +182,20 @@ fn is_remapper(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn each_class_takes_its_own_knobs() {
+        let (s, _) = Settings::parse("version = 1\n[mouse]\nspeed = 0.5\naccel_profile = \"flat\"\n[touchpad]\nnatural_scroll = true\nclick_method = \"clickfinger\"\nscroll_method = \"edge\"\nscroll_factor = 2.0\n");
+        let mouse = PointerConfig::of(&s, false);
+        assert_eq!((mouse.flat, mouse.speed, mouse.natural_scroll, mouse.touchpad), (true, 0.5, false, None));
+        let pad = PointerConfig::of(&s, true);
+        assert_eq!((pad.flat, pad.speed, pad.natural_scroll), (false, 0.0, true));
+        let pad = pad.touchpad.unwrap();
+        assert_eq!((pad.tap, pad.tap_drag, pad.click, pad.disable_while_typing, pad.edge_scroll), (true, true, Click::Fingers, true, true));
+        assert_eq!((scroll_factor(&s, AxisSource::Finger), scroll_factor(&s, AxisSource::Wheel)), (2.0, 1.0));
+    }
+
     #[test]
     fn remappers_by_name() {
         assert!(super::is_remapper("kanata"));

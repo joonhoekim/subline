@@ -324,6 +324,8 @@ impl Subline {
                 use smithay::backend::input::{Axis, AxisSource};
                 let time = smithay::backend::input::InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
                 let mut frame = smithay::input::pointer::AxisFrame::new(time).source(AxisSource::Wheel);
+                let factor = crate::input::scroll_factor(&self.settings, AxisSource::Wheel);
+                let (dx, dy) = (dx * factor, dy * factor);
                 for (axis, amount) in [(Axis::Horizontal, dx), (Axis::Vertical, dy)] {
                     if amount != 0.0 {
                         frame = frame.value(axis, amount);

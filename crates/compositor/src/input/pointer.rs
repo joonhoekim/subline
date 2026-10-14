@@ -165,9 +165,10 @@ impl Subline {
     pub(super) fn pointer_axis_event<I: InputBackend>(&mut self, event: I::PointerAxisEvent) {
         let mut frame = AxisFrame::new(event.time()).source(event.source());
         let mut delta = Point::<f64, Logical>::from((0.0, 0.0));
+        let factor = super::devices::scroll_factor(&self.settings, event.source());
         for axis in [Axis::Horizontal, Axis::Vertical] {
-            let v120 = event.amount_v120(axis);
-            let amount = event.amount(axis).unwrap_or_else(|| v120.unwrap_or(0.0) * 15.0 / 120.0);
+            let v120 = event.amount_v120(axis).map(|v| v * factor);
+            let amount = event.amount(axis).map(|a| a * factor).unwrap_or_else(|| v120.unwrap_or(0.0) * 15.0 / 120.0);
             if amount != 0.0 {
                 frame = frame.value(axis, amount);
                 match axis {

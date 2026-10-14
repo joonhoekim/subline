@@ -245,9 +245,49 @@ pub static KNOBS: &[Knob] = &[
         about: || tr!("setting-display-rotation-animation-about"),
     },
     number("display.scale", || tr!("setting-display-scale"), 2.0, 1.0, 3.0, Unit::Times, || tr!("setting-display-scale-about")),
-    number("pointer.speed", || tr!("setting-pointer-speed"), 0.0, -1.0, 1.0, Unit::Plain, || tr!("setting-pointer-speed-about")),
-    flag("pointer.natural_scroll", || tr!("setting-pointer-natural-scroll"), false, || tr!("setting-pointer-natural-scroll-about")),
+    Knob {
+        key: "mouse.accel_profile",
+        title: || tr!("setting-mouse-accel-profile"),
+        kind: Kind::Choice(&["adaptive", "flat"]),
+        default: Value::Choice("adaptive"),
+        unit: Unit::Plain,
+        about: || tr!("setting-mouse-accel-profile-about"),
+    },
+    number("mouse.speed", || tr!("setting-mouse-speed"), 0.0, -1.0, 1.0, Unit::Plain, || tr!("setting-mouse-speed-about")),
+    flag("mouse.natural_scroll", || tr!("setting-mouse-natural-scroll"), false, || tr!("setting-mouse-natural-scroll-about")),
+    flag("mouse.left_handed", || tr!("setting-mouse-left-handed"), false, || tr!("setting-mouse-left-handed-about")),
+    number("mouse.scroll_factor", || tr!("setting-mouse-scroll-factor"), 1.0, 0.1, 5.0, Unit::Times, || tr!("setting-mouse-scroll-factor-about")),
+    Knob {
+        key: "touchpad.accel_profile",
+        title: || tr!("setting-touchpad-accel-profile"),
+        kind: Kind::Choice(&["adaptive", "flat"]),
+        default: Value::Choice("adaptive"),
+        unit: Unit::Plain,
+        about: || tr!("setting-touchpad-accel-profile-about"),
+    },
+    number("touchpad.speed", || tr!("setting-touchpad-speed"), 0.0, -1.0, 1.0, Unit::Plain, || tr!("setting-touchpad-speed-about")),
+    flag("touchpad.natural_scroll", || tr!("setting-touchpad-natural-scroll"), false, || tr!("setting-touchpad-natural-scroll-about")),
+    flag("touchpad.left_handed", || tr!("setting-touchpad-left-handed"), false, || tr!("setting-touchpad-left-handed-about")),
+    number("touchpad.scroll_factor", || tr!("setting-touchpad-scroll-factor"), 1.0, 0.1, 5.0, Unit::Times, || tr!("setting-touchpad-scroll-factor-about")),
     flag("touchpad.tap", || tr!("setting-touchpad-tap"), true, || tr!("setting-touchpad-tap-about")),
+    flag("touchpad.tap_drag", || tr!("setting-touchpad-tap-drag"), true, || tr!("setting-touchpad-tap-drag-about")),
+    Knob {
+        key: "touchpad.click_method",
+        title: || tr!("setting-touchpad-click-method"),
+        kind: Kind::Choice(&["default", "button_areas", "clickfinger"]),
+        default: Value::Choice("default"),
+        unit: Unit::Plain,
+        about: || tr!("setting-touchpad-click-method-about"),
+    },
+    flag("touchpad.disable_while_typing", || tr!("setting-touchpad-disable-while-typing"), true, || tr!("setting-touchpad-disable-while-typing-about")),
+    Knob {
+        key: "touchpad.scroll_method",
+        title: || tr!("setting-touchpad-scroll-method"),
+        kind: Kind::Choice(&["two_finger", "edge"]),
+        default: Value::Choice("two_finger"),
+        unit: Unit::Plain,
+        about: || tr!("setting-touchpad-scroll-method-about"),
+    },
     number("display.idle_off_min", || tr!("setting-display-idle-off-min"), 5.0, 0.0, 60.0, Unit::Minutes, || tr!("setting-display-idle-off-min-about")),
     Knob {
         key: "workspaces.mode",
@@ -402,6 +442,13 @@ pub static KNOBS: &[Knob] = &[
     number("focus.dim_strength", || tr!("setting-focus-dim-strength"), 0.15, 0.05, 0.6, Unit::Fraction, || tr!("setting-focus-dim-strength-about")),
 ];
 
+/// Knobs that were split or renamed: a file that still sets the old key gives its value to each
+/// new one the file does not set itself. The settings app's next write moves it there for good.
+pub static RENAMED: &[(&str, &[&str])] = &[
+    ("pointer.speed", &["mouse.speed", "touchpad.speed"]),
+    ("pointer.natural_scroll", &["mouse.natural_scroll", "touchpad.natural_scroll"]),
+];
+
 impl Settings {
     /// The accent colour: the named one picked, or the custom one.
     pub fn accent(&self) -> [u8; 3] {
@@ -477,6 +524,7 @@ impl Settings {
     pub fn parse(text: &str) -> (Self, Vec<String>) {
         let mut settings = Self::default();
         let mut warnings = Vec::new();
+        let mut renamed: Vec<(&[&str], toml::Value)> = Vec::new();
         let table: toml::Table = match text.parse() {
             Ok(table) => table,
             Err(err) => return (settings, vec![tr!("warning-unreadable", error = err.to_string())]),
@@ -575,7 +623,23 @@ impl Settings {
                     }
                     continue;
                 }
+                if let Some((_, new)) = RENAMED.iter().find(|(old, _)| *old == key) {
+                    warnings.push(tr!("warning-renamed", key = key.as_str(), new = new.join(", ")));
+                    renamed.push((*new, value.clone()));
+                    continue;
+                }
                 settings.read_knob(key, value, &mut warnings);
+            }
+        }
+        for (keys, value) in renamed {
+            for key in keys.iter().filter(|k| !settings.given.contains(*k)) {
+                let knob = Knob::get(key).expect("renamed to knobs");
+                match read(knob, &value) {
+                    Ok(v) => {
+                        settings.values.insert(knob.key, v);
+                    }
+                    Err(why) => warnings.push(tr!("warning-bad-value", key = *key, reason = why)),
+                }
             }
         }
         if settings.choice("workspaces.mode") == "grid" {
@@ -777,6 +841,7 @@ impl Settings {
 /// so the file holds only what was changed.
 pub fn edit(text: &str, key: &str, value: Option<Value>) -> Result<String, String> {
     let knob = Knob::get(key).ok_or_else(|| tr!("config-unknown", key = key))?;
+    let text = migrate(text)?;
     let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
     if !doc.contains_key("version") {
         doc["version"] = toml_edit::value(VERSION);
@@ -823,6 +888,35 @@ pub fn edit(text: &str, key: &str, value: Option<Value>) -> Result<String, Strin
         }
     }
     Ok(doc.to_string())
+}
+
+/// `text` with the renamed keys it sets (`RENAMED`) moved to the new ones it does not set, as
+/// they read; the rest of the file as it was.
+fn migrate(text: &str) -> Result<String, String> {
+    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
+    let present = |doc: &toml_edit::DocumentMut, key: &str| {
+        let (section, name) = key.split_once('.').expect("section.name");
+        doc.get(section).and_then(|t| t.as_table_like()).is_some_and(|t| t.contains_key(name))
+    };
+    let old: Vec<&(&str, &[&str])> = RENAMED.iter().filter(|(old, _)| present(&doc, old)).collect();
+    if old.is_empty() {
+        return Ok(text.to_owned());
+    }
+    let (settings, _) = Settings::parse(text);
+    for (key, _) in &old {
+        let (section, name) = key.split_once('.').expect("section.name");
+        if let Some(table) = doc.get_mut(section).and_then(|t| t.as_table_like_mut()) {
+            table.remove(name);
+            if table.is_empty() {
+                doc.remove(section);
+            }
+        }
+    }
+    let mut text = doc.to_string();
+    for key in old.iter().flat_map(|(_, new)| new.iter()).filter(|k| !settings.is_set(k)) {
+        text = edit(&text, key, settings.value(key))?;
+    }
+    Ok(text)
 }
 
 /// The top-level table `name`, made when it is not there; one written inline stays inline.
@@ -1136,6 +1230,26 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_renamed_key_gives_its_value_to_the_new_ones_until_written_there() {
+        let text = "version = 1\n[pointer]\nspeed = 0.5\nnatural_scroll = true\n[touchpad]\nspeed = -0.25\n";
+        let (s, warnings) = Settings::parse(text);
+        assert_eq!((s.number("mouse.speed"), s.number("touchpad.speed")), (0.5, -0.25), "what the file sets itself wins");
+        assert!(s.flag("mouse.natural_scroll") && s.flag("touchpad.natural_scroll"));
+        assert!(!s.is_set("mouse.speed"));
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+
+        let written = edit(text, "mouse.left_handed", Some(Value::Bool(true))).unwrap();
+        assert!(!written.contains("[pointer]"), "{written}");
+        let (again, warnings) = Settings::parse(&written);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        for key in ["mouse.speed", "touchpad.speed", "mouse.natural_scroll", "touchpad.natural_scroll"] {
+            assert_eq!(again.value(key), s.value(key), "{key} in {written}");
+        }
+        assert!(again.flag("mouse.left_handed"));
+        assert_eq!(edit(&written, "mouse.left_handed", None).unwrap().matches("speed").count(), 2);
+    }
 
     #[test]
     fn combos_compare_by_keys() {

@@ -62,6 +62,13 @@ choice-mode-fixed = 고정
 choice-mode-dynamic = 아래로 쌓기
 choice-start-default = 기본 워크스페이스
 choice-start-last = 마지막에 있던 곳
+choice-accel-adaptive = 적응형
+choice-accel-flat = 고정
+choice-click-default = 터치패드 기본
+choice-click-areas = 누른 자리로
+choice-click-fingers = 손가락 수로
+choice-scroll-two-finger = 두 손가락
+choice-scroll-edge = 가장자리
 choice-fit-fill = 채우기
 choice-fit-fit = 맞추기
 choice-fit-center = 가운데
@@ -93,6 +100,7 @@ rule-empty-follows = 물리 키보드를 따라 자동으로 정해진다: 키�
 rule-no-strip = 상단 스트립을 끄면 쓰이지 않는다. '셸 구성'의 상단 스트립을 켜면 고를 수 있다
 rule-no-border = 테두리를 켜면 고를 수 있다
 rule-no-dim = '다른 창 어둡게'를 켜면 고를 수 있다
+rule-no-tap = '탭하여 클릭'을 켜면 고를 수 있다
 rule-grid-rows = 줄 수
 rule-grid-rows-about = 격자의 줄 수, 홀수만. 로그인하면 가운데 칸에서 시작한다. 줄이면 없어지는 줄의 창은 가장 가까운 칸으로 간다
 
@@ -132,7 +140,8 @@ display-picture-dialog = 배경 그림 고르기
 keyboard-osk = 화상 키보드
 keyboard-input-method = 입력기
 keyboard-repeat = 키 반복
-keyboard-pointer = 마우스·터치패드
+keyboard-mouse = 마우스
+keyboard-touchpad = 터치패드
 
 ## 워크스페이스
 

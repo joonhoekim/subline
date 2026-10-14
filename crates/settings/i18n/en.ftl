@@ -62,6 +62,13 @@ choice-mode-fixed = Fixed
 choice-mode-dynamic = Stacked downward
 choice-start-default = Default workspace
 choice-start-last = Where you left off
+choice-accel-adaptive = Adaptive
+choice-accel-flat = Flat
+choice-click-default = The Touchpad's Own
+choice-click-areas = Where It Is Pressed
+choice-click-fingers = Number of Fingers
+choice-scroll-two-finger = Two Fingers
+choice-scroll-edge = Along the Edge
 choice-fit-fill = Fill
 choice-fit-fit = Fit
 choice-fit-center = Center
@@ -93,6 +100,7 @@ rule-empty-follows = Set automatically by the physical keyboard: none with a key
 rule-no-strip = Not used while the top strip is off. Turn it on under Shell Parts to choose
 rule-no-border = Turn on the border to choose
 rule-no-dim = Turn on Dim Other Windows to choose
+rule-no-tap = Turn on Tap to Click to choose
 rule-grid-rows = Rows
 rule-grid-rows-about = Rows in the grid, odd numbers only. Login starts in the middle cell. Windows on removed rows move to the nearest cell
 
@@ -132,7 +140,8 @@ display-picture-dialog = Choose a Background Picture
 keyboard-osk = On-Screen Keyboard
 keyboard-input-method = Input Method
 keyboard-repeat = Key Repeat
-keyboard-pointer = Mouse and Touchpad
+keyboard-mouse = Mouse
+keyboard-touchpad = Touchpad
 
 ## Workspaces
 
