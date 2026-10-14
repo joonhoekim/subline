@@ -9,7 +9,7 @@ use std::{
     sync::{Arc, Mutex, atomic::Ordering},
 };
 
-use common::{Bus, Compositor, drag, shell::TestLock, wait_for};
+use common::{Bus, Compositor, client::TestWindow, drag, shell::TestLock, wait_for};
 use subline_ipc::{Action, Request};
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
 
@@ -384,4 +384,45 @@ fn many_players_at_once_are_all_read() {
     let _last = Fake::start(&bus, "zz", "Playing", "Last");
     let c = Compositor::start_with("952x1520", 0, &["--notifications"], &[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))]);
     wait_for("the players", || (c.state().media_player.as_deref() == Some("org.mpris.MediaPlayer2.zz")).then_some(()));
+}
+
+const PANEL_BG: [u8; 3] = [33, 36, 41];
+
+/// Every pixel of the box from `from` to `to` that is not the panel's own color.
+fn not_panel(shot: &common::Shot, from: (usize, usize), to: (usize, usize)) -> Vec<((usize, usize), [u8; 3])> {
+    (from.1..to.1)
+        .flat_map(|y| (from.0..to.0).map(move |x| (x, y)))
+        .map(|p| (p, shot.pixel(p)))
+        .filter(|(_, c)| c.iter().zip(PANEL_BG).any(|(a, b)| a.abs_diff(b) > 2))
+        .collect()
+}
+
+#[test]
+fn nothing_under_the_panel_shows_through_it() {
+    let c = Compositor::start_with("952x1520", 0, &[], &[]);
+    c.wait_still();
+    let home = c.screenshot();
+    // Home's clock stands in the panel's middle, under the gap between the tabs and 알림 없음,
+    // and its date line beside that text.
+    let clock = ((300, 88), (650, 112));
+    let date = ((380, 120), (440, 140));
+    assert!(!not_panel(&home, clock.0, clock.1).is_empty(), "home's clock is there");
+    c.action(Action::Notifications);
+    c.wait_still();
+    let shot = c.screenshot();
+    for (what, (from, to)) in [("clock", clock), ("date", date)] {
+        let seen = not_panel(&shot, from, to);
+        assert!(seen.is_empty(), "home's {what} shows through the panel: {:?}", &seen[..seen.len().min(5)]);
+    }
+    c.action(Action::Notifications);
+    c.wait_still();
+
+    let w = TestWindow::open(&c.wayland, "test.white", 0xffffffff);
+    wait_for("the window drawn", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    c.wait_still();
+    assert_eq!(c.screenshot().pixel((475, 100)), [255, 255, 255]);
+    c.action(Action::Notifications);
+    c.wait_still();
+    let seen = not_panel(&c.screenshot(), (240, 88), (712, 112));
+    assert!(seen.is_empty(), "the window shows through the panel: {:?}", &seen[..seen.len().min(5)]);
 }

@@ -12,7 +12,7 @@ pub const ACCENT: [u8; 4] = [53, 132, 228, 255];
 pub const AMBER: [u8; 4] = [229, 165, 10, 255];
 pub const RED: [u8; 4] = [237, 51, 59, 255];
 
-pub const PANEL_BG: [u8; 4] = [33, 36, 41, 247];
+pub const PANEL_BG: [u8; 4] = [33, 36, 41, 255];
 pub const OSD_BG: [u8; 4] = [33, 36, 41, 245];
 pub const CARD_BG: [u8; 4] = [33, 36, 41, 255];
 pub const RAISED: [u8; 4] = [56, 59, 66, 255];
