@@ -232,6 +232,7 @@ impl Home {
                 field: facts.field,
                 apps: self.apps.as_ref().map_or(0, Vec::len),
                 icons: icons.generation,
+                text: cx.settings.number("appearance.text_scale").to_bits(),
             },
             offset: self.scroll.value(cx.frame).round() as i32,
             bottom: bottom(view, facts.keys),
@@ -763,6 +764,7 @@ pub struct LayerKey {
     field: Option<bool>,
     apps: usize,
     icons: u64,
+    text: u64,
 }
 
 fn load_apps() -> Vec<App> {

@@ -162,6 +162,9 @@ impl Subline {
             self.with_display_at(i, |s| s.shell_changed());
         }
         self.accent_tell();
+        self.access_apply();
+        self.color_configure();
+        self.brightness_configure();
         self.shader_configure();
         self.input_method_sync_builtin();
         self.notes_follow();

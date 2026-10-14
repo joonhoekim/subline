@@ -4,6 +4,9 @@
 //! (also `fullSize`, `screenSize`), `wl_output`, `pointer_position`, `pointer_pressed_positions`
 //! and `pointer_pressed_times`; GLSL ES 3.00 sources are brought down to the 1.00 the renderer's
 //! vertex stage speaks. GLES only.
+//!
+//! The screen's colour (`color/`) goes through here too where a display's hardware does not
+//! take it: after the user's shader in the same pass, or alone.
 
 use std::{collections::VecDeque, path::PathBuf, sync::Arc, time::Instant};
 
@@ -146,7 +149,48 @@ pub fn uniform_names() -> Vec<UniformName<'static>> {
         names.push(UniformName::new(format!("pointer_pressed_positions[{i}]"), UniformType::_2f));
         names.push(UniformName::new(format!("pointer_pressed_times[{i}]"), UniformType::_1f));
     }
+    for row in COLOR_ROWS {
+        names.push(UniformName::new(row, UniformType::_3f));
+    }
+    names.push(UniformName::new("subline_invert", UniformType::_1f));
     names
+}
+
+const COLOR_ROWS: [&str; 3] = ["subline_r", "subline_g", "subline_b"];
+
+/// The shader with the screen's colour after it: its `main` runs first, then the frame's colour
+/// is inverted by `subline_invert` and put through the matrix.
+fn with_color(glsl: &str) -> String {
+    let header = "varying vec2 v_coords;\n";
+    let glsl = glsl.replacen(header, &format!("{header}#define main subline_main\n"), 1);
+    format!(
+        "{glsl}\n#undef main\nuniform vec3 subline_r;\nuniform vec3 subline_g;\nuniform vec3 subline_b;\nuniform float subline_invert;\nvoid main() {{\n    subline_main();\n    vec3 c = mix(gl_FragColor.rgb, vec3(gl_FragColor.a) - gl_FragColor.rgb, subline_invert);\n    gl_FragColor = vec4(dot(subline_r, c), dot(subline_g, c), dot(subline_b, c), gl_FragColor.a);\n}}\n"
+    )
+}
+
+/// What the colour asks of a pass through the shader: none is the frame as it is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Tint {
+    pub rows: [[f32; 3]; 3],
+    pub invert: f32,
+}
+
+impl Default for Tint {
+    fn default() -> Self {
+        Self { rows: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], invert: 0.0 }
+    }
+}
+
+impl Tint {
+    pub fn is_plain(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// A shader of no one's: the frame as it is, for the colour alone.
+fn plain() -> Arc<Prepared> {
+    static PLAIN: std::sync::OnceLock<Arc<Prepared>> = std::sync::OnceLock::new();
+    PLAIN.get_or_init(|| Arc::new(prepare("varying vec2 v_texcoord;\nuniform sampler2D tex;\nvoid main() { gl_FragColor = texture2D(tex, v_texcoord); }\n").expect("the plain shader"))).clone()
 }
 
 /// What a frame tells the shader. Positions are 0..1 across the display, y up as `v_texcoord`.
@@ -162,6 +206,7 @@ pub struct Inputs {
     pub presses: Vec<((f32, f32), f32)>,
     /// Seconds since the start, for the presses there have not been.
     pub never: f32,
+    pub tint: Tint,
 }
 
 impl Inputs {
@@ -184,6 +229,10 @@ impl Inputs {
             u.push(Uniform::new(format!("pointer_pressed_positions[{i}]"), at));
             u.push(Uniform::new(format!("pointer_pressed_times[{i}]"), age));
         }
+        for (row, name) in self.tint.rows.iter().zip(COLOR_ROWS) {
+            u.push(Uniform::new(name, (row[0], row[1], row[2])));
+        }
+        u.push(Uniform::new("subline_invert", self.tint.invert));
         u
     }
 }
@@ -274,9 +323,23 @@ impl Subline {
         self.shader.presses.truncate(PRESSES);
     }
 
-    /// What `output`'s frame goes through, if a shader is on.
+    /// What the screen's colour asks of `output`'s pass: the matrix where its hardware does
+    /// not take it, and the invert.
+    fn shader_tint(&self, output: &Output) -> Tint {
+        let look = self.color.look(self.frame);
+        let path = self.color.path(output, &look, self.caps.shader);
+        let m = if path == crate::color::Path::Shader { look.matrix.0 } else { subline_color::Matrix::IDENTITY.0 };
+        Tint { rows: m.map(|row| row.map(|v| v as f32)), invert: look.invert as f32 }
+    }
+
+    /// What `output`'s frame goes through, if a shader is on or the colour needs one.
     pub fn shader_pass(&self, output: &Output, scale: f64) -> Option<Pass> {
-        let prepared = self.shader.current.clone()?;
+        let tint = if self.caps.shader { self.shader_tint(output) } else { Tint::default() };
+        let (prepared, generation) = match self.shader.current.clone() {
+            Some(prepared) => (prepared, self.shader.generation),
+            None if !tint.is_plain() => (plain(), 0),
+            None => return None,
+        };
         let view = self.space.output_geometry(output)?;
         let size = view.size.to_f64().to_physical(scale).to_i32_round();
         let now = Instant::now();
@@ -289,8 +352,9 @@ impl Subline {
             pointer: across(pointer, view),
             presses: self.shader.presses.iter().map(|(at, when)| (across(*at, view), now.duration_since(*when).as_secs_f32())).collect(),
             never: now.duration_since(self.start_time).as_secs_f32(),
+            tint,
         };
-        Some(Pass { prepared, generation: self.shader.generation, inputs, size })
+        Some(Pass { prepared, generation, inputs, size })
     }
 }
 
@@ -328,7 +392,7 @@ impl Stage {
             return None;
         };
         if self.program.as_ref().is_none_or(|(g, _)| *g != pass.generation) {
-            let program = renderer.compile_custom_texture_shader(&pass.prepared.glsl, &uniform_names());
+            let program = renderer.compile_custom_texture_shader(&with_color(&pass.prepared.glsl), &uniform_names());
             let program = program.inspect_err(|err| tracing::warn!(?err, "screen shader: does not compile, off")).ok();
             self.program = Some((pass.generation, program));
             for o in &mut self.offscreen {
@@ -503,7 +567,7 @@ void main() {
 
     #[test]
     fn uniforms_name_every_press_and_fill_the_missing_ones() {
-        let inputs = Inputs { time: 1.5, size: (1600.0, 2560.0), output: 1, pointer: (0.25, 0.75), presses: vec![((0.5, 0.5), 0.1)], never: 99.0 };
+        let inputs = Inputs { time: 1.5, size: (1600.0, 2560.0), output: 1, pointer: (0.25, 0.75), presses: vec![((0.5, 0.5), 0.1)], never: 99.0, tint: Tint::default() };
         let uniforms = inputs.uniforms();
         let names = uniform_names();
         assert_eq!(uniforms.len(), names.len());
@@ -558,7 +622,7 @@ void main() {
         }
 
         fn pass(source: &str, generation: u64) -> Pass {
-            let inputs = Inputs { time: 0.0, size: (W as f32, H as f32), output: 0, pointer: (0.25, 0.75), presses: Vec::new(), never: 10.0 };
+            let inputs = Inputs { time: 0.0, size: (W as f32, H as f32), output: 0, pointer: (0.25, 0.75), presses: Vec::new(), never: 10.0, tint: Tint::default() };
             Pass { prepared: Arc::new(prepare(source).unwrap()), generation, inputs, size: (W, H).into() }
         }
 

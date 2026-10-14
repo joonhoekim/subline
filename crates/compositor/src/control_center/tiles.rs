@@ -13,6 +13,7 @@ pub enum Tile {
     DoNotDisturb,
     PowerSaver,
     DarkStyle,
+    NightLight,
     Lock,
 }
 
@@ -45,7 +46,7 @@ pub(super) struct TileRow {
     pub detail: Option<Detail>,
 }
 
-pub(super) const COUNT: usize = 8;
+pub(super) const COUNT: usize = 9;
 
 /// The tiles, two to a row in this order; an odd last one is alone.
 pub(super) static TILES: [TileRow; COUNT] = [
@@ -131,6 +132,26 @@ pub(super) static TILES: [TileRow; COUNT] = [
         tap: Tap::Shell(|s| {
             let dark = !s.settings.flag("appearance.dark");
             s.settings_set(&[("appearance.dark", Value::Bool(dark))]);
+        }),
+        menu: None,
+        detail: None,
+    },
+    TileRow {
+        tile: Tile::NightLight,
+        name: || tr!("control-night-light"),
+        state: |s| {
+            let enabled = s.settings.flag("night.enabled");
+            match s.night_from() {
+                Some(from) => {
+                    let time = from.to_string();
+                    (Some(true), tr!("control-night-from", time = time.as_str()))
+                }
+                None => (Some(enabled), word(Some(enabled))),
+            }
+        },
+        tap: Tap::Shell(|s| {
+            let on = !s.settings.flag("night.enabled");
+            s.settings_set(&[("night.enabled", Value::Bool(on))]);
         }),
         menu: None,
         detail: None,

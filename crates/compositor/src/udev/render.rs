@@ -42,7 +42,7 @@ impl Udev {
         if !self.drm.is_active() {
             return Rendered::skipped();
         }
-        let Udev { surfaces, renderer, stages, .. } = self;
+        let Udev { surfaces, renderer, stages, drm, .. } = self;
         let Some(surface) = surfaces.iter_mut().find(|s| &s.output == output) else { return Rendered::skipped() };
         if sub.power.display_off {
             if !surface.blanked {
@@ -57,6 +57,8 @@ impl Udev {
             surface.blanked = false;
             surface.compositor.reset_buffers();
         }
+        let look = sub.color.look(sub.frame);
+        surface.color.apply(drm, &look, sub.color.ramp(output), sub.color.is_fading(sub.frame), Instant::now());
         let GpuFrame { elements, build, shading, offscreen } = stages.frame(renderer, sub, output, &mut surface.turn);
         let rendering = Instant::now();
         let mut submit = None;

@@ -351,6 +351,10 @@ impl Subline {
                 self.sensor_rotation(rotation);
                 Ok(Response::Handled)
             }
+            Request::Light(lux) => {
+                self.brightness_light(lux);
+                Ok(Response::Handled)
+            }
             Request::Touchpad { gesture, time_us } => {
                 let time = time_us.unwrap_or_else(|| self.start_time.elapsed().as_micros() as u64);
                 self.power_input();
@@ -464,6 +468,8 @@ impl Subline {
             switcher: self.switcher.state().map(|(windows, picked)| subline_ipc::Switcher { windows: windows.into_iter().map(window_id).collect(), picked }),
             osd: self.osd.showing(std::time::Instant::now()).map(|k| k.name().to_owned()),
             brightness: self.providers.brightness().map(|b| (b * 1000.0).round() as u32),
+            color: self.color_state(),
+            auto_brightness: self.brightness_state(),
         }
     }
 

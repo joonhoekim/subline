@@ -91,7 +91,8 @@ impl Subline {
                 None => area,
             });
         }
-        match Command::new("sh").arg("-c").arg(command).spawn() {
+        let cursor = self.settings.number("appearance.cursor_size").round().to_string();
+        match Command::new("sh").arg("-c").arg(command).env("XCURSOR_SIZE", cursor).spawn() {
             Ok(mut child) => {
                 // Reaped on its own thread so it does not linger as a zombie.
                 drop(std::thread::spawn(move || child.wait()));

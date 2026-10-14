@@ -14,6 +14,18 @@ pub enum Motion {
     Spring { spring: Spring, start: Instant },
 }
 
+/// How much faster than asked every spring goes: above 1 when motion is reduced. Fingers are
+/// followed as they are; only what moves by itself ends sooner.
+static PACE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0x3ff0_0000_0000_0000);
+
+pub fn set_pace(pace: f64) {
+    PACE.store(pace.max(0.1).to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn pace() -> f64 {
+    f64::from_bits(PACE.load(std::sync::atomic::Ordering::Relaxed))
+}
+
 pub const SETTLED_PX: f64 = 0.5;
 /// For a 0-to-1 slide.
 pub const SETTLED: f64 = 0.001;
@@ -47,7 +59,7 @@ impl Motion {
         *self = match *self {
             Self::Drag { offset } => Self::Drag { offset: offset + delta },
             other => Self::Spring {
-                spring: Spring::new(omega, other.value(now) + delta, other.velocity(now)),
+                spring: Spring::new(omega * pace(), other.value(now) + delta, other.velocity(now)),
                 start: now,
             },
         };
@@ -55,7 +67,7 @@ impl Motion {
 
     /// Rest is left to the next tick, which knows what counts as rest in this motion's units.
     pub fn release(&mut self, velocity: f64, now: Instant, omega: f64) {
-        *self = Self::Spring { spring: Spring::new(omega, self.value(now), velocity), start: now };
+        *self = Self::Spring { spring: Spring::new(omega * pace(), self.value(now), velocity), start: now };
     }
 
     /// Returns whether it is still moving; `within` is in this motion's units.

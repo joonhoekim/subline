@@ -104,6 +104,11 @@ pub struct Subline {
     pub top_zone: Option<crate::shell::TopZone>,
     pub shell_pointer: bool,
     pub accent: crate::accent::Accent,
+    /// Night light and the colour filters, and where each display shows them.
+    pub color: crate::color::Color,
+    pub brightness: crate::brightness::AutoBrightness,
+    /// Text size, cursor size and reduced motion.
+    pub access: crate::access::Access,
     /// What the shell shows of the system.
     pub providers: crate::providers::Providers,
     pub paint: crate::text::Paint,
@@ -212,6 +217,9 @@ impl Subline {
             top_zone: None,
             shell_pointer: false,
             accent: Default::default(),
+            color: Default::default(),
+            brightness: Default::default(),
+            access: Default::default(),
             providers: Default::default(),
             paint: Default::default(),
             home: Default::default(),
@@ -342,7 +350,7 @@ impl Subline {
     }
 
     pub fn is_animating(&self) -> bool {
-        self.displays_animating() || self.surfaces_animating()
+        self.displays_animating() || self.surfaces_animating() || self.color_fading()
     }
 
     pub fn keyboard(&self) -> KeyboardHandle<Self> {

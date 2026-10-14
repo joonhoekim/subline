@@ -75,6 +75,8 @@ pub enum Unit {
     Ordinal,
     Fraction,
     RepeatsPerSecond,
+    Kelvin,
+    Pixels,
 }
 
 impl Unit {
@@ -95,6 +97,8 @@ impl Unit {
             Unit::Ordinal => tr!("unit-ordinal"),
             Unit::Fraction => tr!("unit-fraction"),
             Unit::RepeatsPerSecond => tr!("unit-repeats-per-second"),
+            Unit::Kelvin => "K".to_owned(),
+            Unit::Pixels => "px".to_owned(),
         }
     }
 }
@@ -318,6 +322,22 @@ pub static KNOBS: &[Knob] = &[
     },
     number("display.idle_off_min", || tr!("setting-display-idle-off-min"), 5.0, 0.0, 60.0, Unit::Minutes, || tr!("setting-display-idle-off-min-about")),
     number("display.dim_after", || tr!("setting-display-dim-after"), 30.0, 0.0, 120.0, Unit::Seconds, || tr!("setting-display-dim-after-about")),
+    flag("display.auto_brightness", || tr!("setting-display-auto-brightness"), false, || tr!("setting-display-auto-brightness-about")),
+    flag("night.enabled", || tr!("setting-night-enabled"), false, || tr!("setting-night-enabled-about")),
+    Knob {
+        key: "night.schedule",
+        title: || tr!("setting-night-schedule"),
+        kind: Kind::Choice(&["always", "times"]),
+        default: Value::Choice("always"),
+        unit: Unit::Plain,
+        about: || tr!("setting-night-schedule-about"),
+    },
+    text("night.from", || tr!("setting-night-from"), "20:00", || tr!("setting-night-from-about")),
+    text("night.to", || tr!("setting-night-to"), "07:00", || tr!("setting-night-to-about")),
+    number("night.temperature", || tr!("setting-night-temperature"), 3500.0, 1500.0, 6500.0, Unit::Kelvin, || tr!("setting-night-temperature-about")),
+    number("color.fade", || tr!("setting-color-fade"), 3.0, 0.0, 60.0, Unit::Seconds, || tr!("setting-color-fade-about")),
+    flag("color.grayscale", || tr!("setting-color-grayscale"), false, || tr!("setting-color-grayscale-about")),
+    flag("color.invert", || tr!("setting-color-invert"), false, || tr!("setting-color-invert-about")),
     flag("lock.enabled", || tr!("setting-lock-enabled"), true, || tr!("setting-lock-enabled-about")),
     number("lock.after_off", || tr!("setting-lock-after-off"), 5.0, 0.0, 120.0, Unit::Seconds, || tr!("setting-lock-after-off-about")),
     flag("lock.on_sleep", || tr!("setting-lock-on-sleep"), true, || tr!("setting-lock-on-sleep-about")),
@@ -487,6 +507,9 @@ pub static KNOBS: &[Knob] = &[
     color("appearance.accent_color", || tr!("setting-appearance-accent-color"), [0x35, 0x84, 0xe4], || tr!("setting-appearance-accent-color-about")),
     flag("appearance.dark", || tr!("setting-appearance-dark"), true, || tr!("setting-appearance-dark-about")),
     flag("appearance.sync_apps", || tr!("setting-appearance-sync-apps"), true, || tr!("setting-appearance-sync-apps-about")),
+    number("appearance.text_scale", || tr!("setting-appearance-text-scale"), 1.0, 0.8, 1.6, Unit::Times, || tr!("setting-appearance-text-scale-about")),
+    number("appearance.cursor_size", || tr!("setting-appearance-cursor-size"), 24.0, 16.0, 96.0, Unit::Pixels, || tr!("setting-appearance-cursor-size-about")),
+    flag("appearance.reduce_motion", || tr!("setting-appearance-reduce-motion"), false, || tr!("setting-appearance-reduce-motion-about")),
     Knob {
         key: "dock.backdrop",
         title: || tr!("setting-dock-backdrop"),

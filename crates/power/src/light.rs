@@ -26,8 +26,8 @@ pub struct Auto {
     lux: Option<f64>,
     /// The owner's adjustment, added to the curve.
     pub offset: f64,
-    /// What was last set, to tell the owner's changes from its own.
-    set: Option<f64>,
+    /// What was last set and for what light, to tell the owner's changes from its own.
+    set: Option<(f64, f64)>,
     ramp: Option<(f64, f64, Instant)>,
 }
 
@@ -62,11 +62,12 @@ impl Auto {
             self.ramp = None;
             return None;
         }
-        if self.set.is_some_and(|set| (set - current).abs() > SAME) {
-            self.offset = current - level(lux);
-            self.set = Some(current);
+        if let Some((set, then)) = self.set
+            && (set - current).abs() > SAME
+        {
+            self.offset = current - level(then);
+            self.set = Some((current, then));
             self.ramp = None;
-            return None;
         }
         if self.ramp.is_none() {
             let target = self.target()?;
@@ -74,7 +75,7 @@ impl Auto {
                 return None;
             }
             if (target - current).abs() <= SAME {
-                self.set = Some(current);
+                self.set = Some((current, lux));
                 return None;
             }
             self.ramp = Some((current, target, now));
@@ -85,7 +86,7 @@ impl Auto {
             self.ramp = None;
         }
         let value = from + (to - from) * t;
-        self.set = Some(value);
+        self.set = Some((value, lux));
         ((value - current).abs() > 1e-4).then_some(value)
     }
 }
@@ -134,12 +135,12 @@ mod tests {
         let b = settle(&mut auto, half, &mut now);
         assert!((b - level(10.0)).abs() < 1e-9);
 
-        // The owner turns it up by 0.2: that stays on top of the light from now on.
+        // The owner turns it up by 0.2: that stays on top of the light from now on, though the
+        // light changed before it was next looked at.
         let mine = b + 0.2;
-        assert_eq!(auto.step(Some(mine), false, now), None);
-        assert!((auto.offset - 0.2).abs() < 1e-9);
         auto.light(400.0);
         auto.step(Some(mine), false, now);
+        assert!((auto.offset - 0.2).abs() < 1e-9, "{}", auto.offset);
         let b = settle(&mut auto, mine, &mut now);
         assert!((b - (level(400.0) + 0.2).min(1.0)).abs() < 1e-9, "{b}");
     }

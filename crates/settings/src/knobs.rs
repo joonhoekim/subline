@@ -54,6 +54,8 @@ pub fn choice_label(key: &str, value: &str) -> String {
         ("touchpad.click_method", "clickfinger") => tr!("choice-click-fingers"),
         ("touchpad.scroll_method", "two_finger") => tr!("choice-scroll-two-finger"),
         ("touchpad.scroll_method", "edge") => tr!("choice-scroll-edge"),
+        ("night.schedule", "always") => tr!("choice-night-always"),
+        ("night.schedule", "times") => tr!("choice-night-times"),
         ("appearance.language", "en") => "English".to_owned(),
         ("appearance.language", "ko") => "한국어".to_owned(),
         (_, value) => value_label(value),

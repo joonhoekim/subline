@@ -1,0 +1,148 @@
+//! The screen's colour headless: night light, its times and the filters as the state shows them
+//! (headless draws them on the GPU only), the control center's tile, automatic brightness from
+//! a light reading, and gamma control refused where there is no LUT.
+
+mod common;
+
+use std::{fs, path::Path};
+
+use common::{Compositor, gamma::Gamma, wait_for};
+use subline_ipc::{ColorState, Request};
+
+const IDENTITY: [i32; 9] = [1000, 0, 0, 0, 1000, 0, 0, 0, 1000];
+
+fn color(c: &Compositor) -> ColorState {
+    c.state().color
+}
+
+fn night_gains(kelvin: f64) -> [i32; 3] {
+    subline_color::temperature(kelvin).map(|g| (g * 1000.0).round() as i32)
+}
+
+fn diagonal(m: [i32; 9]) -> [i32; 3] {
+    [m[0], m[4], m[8]]
+}
+
+#[test]
+fn night_light_fades_in_and_out() {
+    let c = Compositor::start_configured("800x600", 0, "version = 1\n[night]\nenabled = true\ntemperature = 3000\n");
+    let s = color(&c);
+    assert!(s.night && !s.fading, "on from the start, at once: {s:?}");
+    assert_eq!(diagonal(s.matrix), night_gains(3000.0));
+    assert_eq!(s.displays.len(), 1);
+    assert_eq!(s.displays[0].path, "none", "headless on the CPU only says");
+
+    c.configure("version = 1\n[night]\nenabled = false\n[color]\nfade = 1\n");
+    let s = color(&c);
+    assert!(!s.night && s.fading && s.target == IDENTITY, "{s:?}");
+    assert!(c.state().animating, "a fade keeps the frames coming");
+    wait_for("faded out", || {
+        let s = color(&c);
+        (!s.fading && s.matrix == IDENTITY).then_some(())
+    });
+    c.wait_still();
+
+    c.configure("version = 1\n[night]\nenabled = true\n[color]\nfade = 0\n");
+    assert_eq!(diagonal(color(&c).matrix), night_gains(3500.0), "no fade: at once, at the default warmth");
+}
+
+#[test]
+fn night_light_keeps_its_times() {
+    // The tests' clock stands at 09:41 UTC.
+    let c = Compositor::start_configured("800x600", 0, "version = 1\n[night]\nenabled = true\nschedule = \"times\"\n[color]\nfade = 0\n");
+    assert!(!color(&c).night, "20:00 to 07:00 by default");
+    assert_eq!(color(&c).matrix, IDENTITY);
+    c.configure("version = 1\n[night]\nenabled = true\nschedule = \"times\"\nfrom = \"09:00\"\nto = \"10:00\"\n[color]\nfade = 0\n");
+    assert!(color(&c).night);
+    c.configure("version = 1\n[night]\nenabled = true\nschedule = \"times\"\nfrom = \"22:00\"\nto = \"09:45\"\n[color]\nfade = 0\n");
+    assert!(color(&c).night, "across midnight");
+    c.configure("version = 1\n[night]\nenabled = true\nschedule = \"times\"\nfrom = \"noon\"\nto = \"23:00\"\n[color]\nfade = 0\n");
+    assert!(!color(&c).night, "a time that is none falls back to 20:00");
+}
+
+#[test]
+fn grayscale_and_invert_go_with_night_light() {
+    let c = Compositor::start_configured("800x600", 0, "version = 1\n[night]\nenabled = true\ntemperature = 3500\n[color]\ngrayscale = true\ninvert = true\nfade = 0\n");
+    let s = color(&c);
+    let gains = subline_color::temperature(3500.0);
+    let luma = [0.2126, 0.7152, 0.0722];
+    let want: Vec<i32> = (0..9).map(|i| (gains[i / 3] * luma[i % 3] * 1000.0).round() as i32).collect();
+    assert_eq!(s.matrix.to_vec(), want, "a warm gray");
+    assert_eq!(s.invert, 1000);
+    c.configure("version = 1\n[color]\ninvert = true\nfade = 0\n");
+    let s = color(&c);
+    assert_eq!((s.matrix, s.invert, s.night), (IDENTITY, 1000, false));
+}
+
+/// The control center's night light tile: the fourth row's right one, on a 952×1520 display.
+const NIGHT_TILE: (f64, f64) = (800.0 / 952.0, 328.0 / 1520.0);
+
+#[test]
+fn the_night_light_tile_turns_it_on_and_off() {
+    let c = Compositor::start_configured("952x1520", 0, "version = 1\n[color]\nfade = 0\n");
+    c.action(subline_ipc::Action::ControlCenter);
+    c.wait_still();
+    c.tap(NIGHT_TILE);
+    wait_for("night light on", || color(&c).night.then_some(()));
+    assert!(c.config_text().contains("enabled = true"), "{}", c.config_text());
+    assert!(c.state().control_center, "a setting: the panel stays");
+    let shot = c.screenshot();
+    c.tap(NIGHT_TILE);
+    wait_for("night light off", || (!color(&c).night).then_some(()));
+    assert!(!c.config_text().contains("enabled = true"), "{}", c.config_text());
+    assert!(!c.screenshot().same(&shot), "the tile shows it");
+}
+
+/// A machine with a backlight, as the tests' own but for it.
+fn with_backlight(dir: &Path) -> std::path::PathBuf {
+    let machine = dir.join("machine");
+    for (path, text) in [("sys/class/backlight/panel/max_brightness", "1000\n"), ("sys/class/backlight/panel/brightness", "500\n"), ("sys/class/power_supply/BAT0/type", "Battery\n"), ("sys/class/power_supply/BAT0/capacity", "80\n")] {
+        fs::create_dir_all(machine.join(path).parent().unwrap()).unwrap();
+        fs::write(machine.join(path), text).unwrap();
+    }
+    machine
+}
+
+#[test]
+fn automatic_brightness_follows_the_light_and_keeps_the_owners_change() {
+    let dir = std::env::temp_dir().join(format!("subline-light-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let machine = with_backlight(&dir);
+    let c = Compositor::start_custom("800x600", 0, &[], &[("SUBLINE_SYSINFO_ROOT", &machine)], Some("version = 1\n[display]\nauto_brightness = true\n"));
+    assert_eq!(c.state().brightness, Some(500));
+    let auto = c.state().auto_brightness.expect("on");
+    assert_eq!((auto.lux, auto.target), (None, None), "nothing heard yet");
+
+    c.send(Request::Light(2000.0));
+    wait_for("full brightness", || (c.state().brightness == Some(1000)).then_some(()));
+    assert_eq!(c.state().auto_brightness.unwrap().lux, Some(2000));
+
+    // The owner turns it down with a key: a little under what the light asks, from now on.
+    c.send(Request::DeviceKey { code: 224 });
+    let down = c.state().brightness.unwrap();
+    assert_eq!(down, 950);
+    c.send(Request::Light(10.0));
+    let level = ((subline_power::light::level(10.0) - 0.05) * 1000.0).round() as u32;
+    wait_for("down with the light", || {
+        let s = c.state();
+        (s.brightness == Some(level) && !s.animating).then_some(())
+    });
+    assert_eq!(c.state().auto_brightness.unwrap().offset, -50);
+
+    c.configure("version = 1\n");
+    assert_eq!(c.state().auto_brightness, None);
+    c.send(Request::Light(2000.0));
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert_eq!(c.state().brightness, Some(level), "off: the light does nothing");
+    drop(c);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn gamma_control_fails_without_a_lut() {
+    let c = Compositor::start_rotated("800x600", 0);
+    let mut gamma = Gamma::connect(&c.wayland);
+    let name = c.outputs().outputs[0].name.clone();
+    assert_eq!(gamma.take(&name), None, "headless displays have no gamma LUT");
+    assert!(!color(&c).displays[0].ramp);
+}

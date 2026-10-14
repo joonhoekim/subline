@@ -1090,6 +1090,16 @@ pub struct OskBaked {
     ahead: bool,
 }
 
+impl OskBaked {
+    /// What it drew shows text of another size now: drawn anew.
+    pub fn forget(&mut self) {
+        self.labels = Textures::default();
+        self.keys = Textures::default();
+        self.held = None;
+        self.prepared = None;
+    }
+}
+
 struct Picture {
     labels: Vec<Mark>,
     keys: Vec<Mark>,

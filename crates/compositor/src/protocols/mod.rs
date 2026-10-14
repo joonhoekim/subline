@@ -6,6 +6,7 @@ mod compositor;
 mod cursor_shape;
 mod data_control;
 mod dmabuf;
+pub mod gamma_control;
 pub mod foreign_toplevel;
 mod fractional_scale;
 mod idle_inhibit;
@@ -90,6 +91,7 @@ pub struct Protocols {
     pub layer_shell: WlrLayerShellState,
     pub session_lock: SessionLockManagerState,
     _security_context: SecurityContextState,
+    pub gamma_control: gamma_control::GammaControls,
 }
 
 /// The globals served, by interface name, for `subline msg version`; linux-dmabuf besides on
@@ -126,6 +128,7 @@ pub const GLOBALS: &[&str] = &[
     "zwp_virtual_keyboard_manager_v1",
     "zwlr_output_manager_v1",
     "zwlr_screencopy_manager_v1",
+    "zwlr_gamma_control_manager_v1",
     "ext_image_copy_capture_manager_v1",
     "ext_output_image_capture_source_manager_v1",
     "ext_foreign_toplevel_image_capture_source_manager_v1",
@@ -163,6 +166,7 @@ impl Protocols {
         RelativePointerManagerState::new::<Subline>(dh);
         PointerGesturesState::new::<Subline>(dh);
         screencopy::init(dh);
+        gamma_control::init(dh);
         idle_notify::init(dh);
         let primary_selection = PrimarySelectionState::new::<Subline>(dh);
         Self {
@@ -187,6 +191,7 @@ impl Protocols {
             layer_shell: WlrLayerShellState::new_with_filter::<Subline, _>(dh, unrestricted),
             session_lock: SessionLockManagerState::new::<Subline, _>(dh, unrestricted),
             _security_context: SecurityContextState::new::<Subline, _>(dh, unrestricted),
+            gamma_control: Default::default(),
         }
     }
 }

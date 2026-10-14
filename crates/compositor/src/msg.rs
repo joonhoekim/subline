@@ -3,7 +3,7 @@ use subline_ipc::{PerfCommand, PerfStatus, Request, Response, Socket};
 const USAGE: &str = "usage: subline msg version|state|bindings|events|outputs|screenshot <file.png> [display]|replay <trace.jsonl>|action <name>|workspace <n>|grid <n>|send-to-grid <n>
        subline msg output-set <name> [on|off] [mode WxH[@Hz]] [scale S] [transform normal|90|180|270|flipped[-90|-180|-270]] [position X,Y] [mirror NAME|none]
        subline msg perf on|off|status|reset|dump [file.jsonl]|overlay on|off
-       subline msg inputs|home-apps|close-window <id>|screen on|off|sensor normal|left-up|bottom-up|right-up
+       subline msg inputs|home-apps|close-window <id>|screen on|off|sensor normal|left-up|bottom-up|right-up|light <lux>
        subline msg restart   (waits until the restarted compositor answers)
   actions: focus-column-left focus-column-right focus-workspace-up focus-workspace-down
            move-column-left move-column-right move-column-to-workspace-up move-column-to-workspace-down move-window-to-display-left|right|up|down
@@ -24,6 +24,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         [cmd, n] if cmd == "grid" => Request::Grid(n.parse()?),
         [cmd, n] if cmd == "send-to-grid" => Request::SendToGrid(n.parse()?),
         [cmd, orientation] if cmd == "sensor" => Request::Sensor(orientation.clone()),
+        [cmd, lux] if cmd == "light" => Request::Light(lux.parse()?),
         [cmd, on] if cmd == "screen" && (on == "on" || on == "off") => Request::ScreenPower(on == "on"),
         [cmd] if cmd == "inputs" => Request::Inputs,
         [cmd] if cmd == "home-apps" => Request::HomeApps,

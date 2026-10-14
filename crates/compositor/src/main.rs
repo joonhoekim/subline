@@ -1,8 +1,11 @@
+mod access;
 mod accent;
 mod action;
 mod backend;
 mod bake;
+mod brightness;
 mod capture;
+mod color;
 mod control_center;
 mod cursor;
 mod displays;
@@ -187,6 +190,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if !greeter {
         state.accent.tell = true;
         state.accent_tell();
+        state.access_apply();
     }
 
     let ipc = IpcServer::start(&event_loop.handle(), &state.socket_name.to_string_lossy())?;

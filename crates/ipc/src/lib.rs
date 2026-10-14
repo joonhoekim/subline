@@ -65,6 +65,9 @@ pub enum Request {
     /// An accelerometer reading in iio-sensor-proxy's names (`normal`, `left-up`, `bottom-up`,
     /// `right-up`), taken as monitor-sensor's: the built-in panel turns unless rotation is locked.
     Sensor(String),
+    /// An ambient light reading [lux], taken as iio-sensor-proxy's `LightLevel`: automatic
+    /// brightness follows it while it is on.
+    Light(f64),
     /// A touchpad gesture's event, as libinput tells it: three fingers or more are the shell's,
     /// the rest go to the app under the pointer (pointer-gestures). `time_us` stands for the
     /// event's time, so a test can say how fast the fingers went; the compositor's clock without it.
@@ -536,6 +539,54 @@ pub struct ShellState {
     /// The built-in panel's backlight as the shell has it, in thousandths; none without one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub brightness: Option<u32>,
+    /// The screen's colour: night light, the filters, and where each display shows them.
+    #[serde(default)]
+    pub color: ColorState,
+    /// Automatic brightness, while it is on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_brightness: Option<AutoBrightness>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ColorState {
+    /// Night light is on now (enabled, and within its times).
+    pub night: bool,
+    /// Its colour temperature [K].
+    pub kelvin: u32,
+    /// The matrix shown now, row by row in thousandths: `out[r] = Σ m[r][c]·in[c]`.
+    pub matrix: [i32; 9],
+    /// The matrix it is fading to.
+    pub target: [i32; 9],
+    /// How inverted the colours are, in thousandths.
+    pub invert: u32,
+    /// On its way from one look to another.
+    pub fading: bool,
+    pub displays: Vec<ColorDisplay>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ColorDisplay {
+    pub name: String,
+    /// Where it shows the matrix: `ctm`, `lut`, `shader` or `none` (headless, which only says).
+    pub path: String,
+    /// Its CRTC has a colour matrix.
+    pub ctm: bool,
+    /// Entries per channel of its gamma LUT; 0 without one.
+    pub lut: u32,
+    /// A client (wlr-gamma-control) holds its ramp.
+    pub ramp: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AutoBrightness {
+    /// The last light level heard [lux]; none before the sensor said.
+    pub lux: Option<u32>,
+    /// Where it takes the backlight, in thousandths.
+    pub target: Option<u32>,
+    /// The owner's own adjustment on top of the light, in thousandths.
+    pub offset: i32,
+    /// Times it set the backlight.
+    pub sets: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -688,6 +688,8 @@ impl Subline {
     /// A display gone or turned off, whether it had a place or mirrored.
     pub fn remove_output(&mut self, output: &Output, turned_off: bool) {
         self.layers_close(output);
+        self.color.forget(output);
+        self.protocols.gamma_control.output_removed(output);
         if self.remove_mirror(output).is_none() {
             self.remove_display(output, turned_off);
         }

@@ -320,3 +320,28 @@ schema-text = 글
 displays-file-head =
     # 디스플레이 배치: 함께 꽂힌 모니터 묶음마다 하나. subline이 설정 앱이나
     # wlr-output-management로 배치를 바꿀 때 쓴다. 모니터는 EDID(제조사|모델|일련번호)로 알아본다.
+
+setting-display-auto-brightness = 자동 밝기
+setting-display-auto-brightness-about = 조도 센서(iio-sensor-proxy)로 내장 화면의 밝기를 정한다. 직접 올리거나 내린 만큼은 끌 때까지 빛의 밝기 위에 더해 둔다
+setting-night-enabled = 야간 조명
+setting-night-enabled-about = 화면을 따뜻하게, 푸른빛을 줄인다
+setting-night-schedule = 야간 조명 일정
+setting-night-schedule-about = 켜 두면 늘, 또는 아래 시간 동안만
+setting-night-from = 야간 조명 시작
+setting-night-from-about = 시간 일정일 때 켜지는 때(HH:MM, 이 기기의 시계)
+setting-night-to = 야간 조명 끝
+setting-night-to-about = 시간 일정일 때 꺼지는 때(HH:MM). 시작보다 이르면 다음 날 아침이다
+setting-night-temperature = 색온도
+setting-night-temperature-about = 야간 조명이 화면을 얼마나 따뜻하게 할지. 6500 K는 그대로이고 낮을수록 따뜻하다
+setting-color-fade = 색이 바뀌는 시간
+setting-color-fade-about = 야간 조명이나 색 필터를 켜고 끌 때 화면의 색이 바뀌는 데 걸리는 시간
+setting-color-grayscale = 흑백
+setting-color-grayscale-about = 화면 전체를 회색조로 보인다
+setting-color-invert = 색 반전
+setting-color-invert-about = 화면 전체의 색을 뒤집어 보인다
+setting-appearance-text-scale = 글자 크기
+setting-appearance-text-scale-about = 셸의 글자 크기 배율. 앱이 셸을 따르면 앱에도 알린다(GTK의 text-scaling-factor)
+setting-appearance-cursor-size = 커서 크기
+setting-appearance-cursor-size-about = 포인터의 크기. 셸의 커서와 앱(GTK의 cursor-size, 셸이 띄우는 앱의 XCURSOR_SIZE)에
+setting-appearance-reduce-motion = 움직임 줄이기
+setting-appearance-reduce-motion-about = 셸의 애니메이션을 짧게 끝낸다(손가락을 따라가는 것은 그대로). 앱에도 애니메이션을 끄라고 알린다

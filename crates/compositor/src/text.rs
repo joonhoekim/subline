@@ -284,6 +284,8 @@ pub struct Paint {
     pub glyph_bakes: u64,
     /// How many figures (gauges, charts) have been rasterized.
     pub figure_bakes: u64,
+    /// `appearance.text_scale`; 0 until set, as 1.
+    text_scale: f32,
 }
 
 /// A shape is big from this many pixels on.
@@ -309,6 +311,23 @@ impl Hold {
 }
 
 impl Paint {
+    /// Every text drawn and measured from now on is `scale` times its size; what was is let go.
+    /// Whether it changed.
+    pub fn set_text_scale(&mut self, scale: f64) -> bool {
+        let scale = scale as f32;
+        if self.text_scale == scale || (self.text_scale == 0.0 && scale == 1.0) {
+            return false;
+        }
+        self.text_scale = scale;
+        self.labels.clear();
+        self.sizes.clear();
+        true
+    }
+
+    fn sized(&self, size: f32) -> f32 {
+        if self.text_scale == 0.0 { size } else { size * self.text_scale }
+    }
+
     pub fn label(&mut self, text: &str, size: f32, color: [u8; 4], scale: f64) -> &Label {
         self.block(text, size, color, scale, LINE)
     }
@@ -316,8 +335,9 @@ impl Paint {
     pub fn block(&mut self, text: &str, size: f32, color: [u8; 4], scale: f64, block: Block) -> &Label {
         let key = (text.to_owned(), (size * 100.0) as u32, color, (scale * 100.0) as u64, block);
         let frame = self.stamp();
+        let sized = self.sized(size);
         let Self { text: raster, labels, .. } = self;
-        let entry = labels.entry(key).or_insert_with(|| (raster.render(text, size, color, scale, block), frame));
+        let entry = labels.entry(key).or_insert_with(|| (raster.render(text, sized, color, scale, block), frame));
         entry.1 = entry.1.max(frame);
         &entry.0
     }
@@ -361,7 +381,8 @@ impl Paint {
     }
 
     pub fn width(&mut self, text: &str, size: f32) -> i32 {
-        self.text.measure(text, size, LINE).w
+        let sized = self.sized(size);
+        self.text.measure(text, sized, LINE).w
     }
 
     /// `text` cut with an ellipsis to fit `width` logical px at `size`.
@@ -386,8 +407,9 @@ impl Paint {
 
     pub fn measure(&mut self, text: &str, size: f32, block: Block) -> Size<i32, Logical> {
         let frame = self.stamp();
+        let sized = self.sized(size);
         let Self { text: raster, sizes, .. } = self;
-        let entry = sizes.entry((text.to_owned(), (size * 100.0) as u32, block)).or_insert_with(|| (raster.measure(text, size, block), frame));
+        let entry = sizes.entry((text.to_owned(), (size * 100.0) as u32, block)).or_insert_with(|| (raster.measure(text, sized, block), frame));
         entry.1 = entry.1.max(frame);
         entry.0
     }

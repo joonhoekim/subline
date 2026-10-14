@@ -320,3 +320,28 @@ schema-text = text
 displays-file-head =
     # Display arrangements: one for each set of monitors plugged in together. subline writes it
     # when the settings app or wlr-output-management changes one. Monitors are known by EDID (make|model|serial).
+
+setting-display-auto-brightness = Automatic Brightness
+setting-display-auto-brightness-about = Sets the built-in panel's brightness from the ambient light sensor (iio-sensor-proxy). Turning brightness up or down yourself is kept on top of the light until this is turned off
+setting-night-enabled = Night Light
+setting-night-enabled-about = Makes the screen warmer, with less blue light
+setting-night-schedule = Night Light Schedule
+setting-night-schedule-about = Always while it is on, or only between the times below
+setting-night-from = Night Light From
+setting-night-from-about = When night light comes on with the times schedule (HH:MM, this device's clock)
+setting-night-to = Night Light Until
+setting-night-to-about = When night light goes off with the times schedule (HH:MM); earlier than the start means the next morning
+setting-night-temperature = Color Temperature
+setting-night-temperature-about = How warm night light makes the screen: 6500 K changes nothing, lower is warmer
+setting-color-fade = Color Change Time
+setting-color-fade-about = How long the screen takes to change color when night light or a color filter turns on or off
+setting-color-grayscale = Grayscale
+setting-color-grayscale-about = Shows the whole screen in shades of gray
+setting-color-invert = Invert Colors
+setting-color-invert-about = Shows the whole screen with its colors inverted
+setting-appearance-text-scale = Text Size
+setting-appearance-text-scale-about = Scales the shell's text, and tells apps (GTK's text-scaling-factor) when apps follow the shell
+setting-appearance-cursor-size = Cursor Size
+setting-appearance-cursor-size-about = The pointer's size, for the shell's cursor and for apps (GTK's cursor-size, XCURSOR_SIZE for apps the shell starts)
+setting-appearance-reduce-motion = Reduce Motion
+setting-appearance-reduce-motion-about = Ends the shell's animations sooner (what follows a finger still does) and tells apps to turn theirs off

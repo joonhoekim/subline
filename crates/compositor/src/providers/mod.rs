@@ -8,6 +8,7 @@
 
 pub mod calendar;
 pub mod control;
+pub mod light;
 pub mod logind;
 pub mod media;
 mod sampler;

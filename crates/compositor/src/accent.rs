@@ -1,5 +1,5 @@
 //! subline's accent and dark style told to apps: through its own portal backend always, and
-//! through gsettings for GTK apps that read it there.
+//! through gsettings for GTK apps that read it there. `access.rs` tells its keys the same way.
 
 use crate::state::Subline;
 
@@ -23,30 +23,40 @@ impl Subline {
         }
         self.accent.told = Some((name, dark));
         std::thread::spawn(move || {
-            let program = std::env::var_os("SUBLINE_GSETTINGS").unwrap_or_else(|| "gsettings".into());
-            let run = |args: &[&str]| std::process::Command::new(&program).args(args).stderr(std::process::Stdio::null()).output();
-            let schema = "org.gnome.desktop.interface";
-            let get = |key: &str| match run(&["get", schema, key]) {
-                Ok(out) if out.status.success() => Some(String::from_utf8_lossy(&out.stdout).trim().trim_matches('\'').to_owned()),
-                other => {
-                    tracing::debug!(?other, key, "appearance: no gsettings key");
-                    None
-                }
-            };
-            let set = |key: &str, value: &str| {
-                if get(key).is_some_and(|current| current != value) {
-                    match run(&["set", schema, key, value]) {
-                        Ok(out) if out.status.success() => tracing::info!(key, value, "appearance told to apps"),
-                        other => tracing::debug!(?other, key, "appearance: not set"),
-                    }
-                }
-            };
-            set("accent-color", name);
-            set("color-scheme", if dark { "prefer-dark" } else { "default" });
+            gsettings_set("accent-color", name);
+            gsettings_set("color-scheme", if dark { "prefer-dark" } else { "default" });
             // GTK 3 has no color-scheme: only its own Adwaita follows, by name.
-            if get("gtk-theme").is_some_and(|t| t == "Adwaita" || t == "Adwaita-dark") {
-                set("gtk-theme", if dark { "Adwaita-dark" } else { "Adwaita" });
+            if gsettings_get("gtk-theme").is_some_and(|t| t == "Adwaita" || t == "Adwaita-dark") {
+                gsettings_set("gtk-theme", if dark { "Adwaita-dark" } else { "Adwaita" });
             }
         });
+    }
+}
+
+const SCHEMA: &str = "org.gnome.desktop.interface";
+
+fn gsettings(args: &[&str]) -> std::io::Result<std::process::Output> {
+    let program = std::env::var_os("SUBLINE_GSETTINGS").unwrap_or_else(|| "gsettings".into());
+    std::process::Command::new(&program).args(args).stderr(std::process::Stdio::null()).output()
+}
+
+/// A key of GTK's interface settings; none where the schema or the key is missing.
+pub fn gsettings_get(key: &str) -> Option<String> {
+    match gsettings(&["get", SCHEMA, key]) {
+        Ok(out) if out.status.success() => Some(String::from_utf8_lossy(&out.stdout).trim().trim_matches('\'').to_owned()),
+        other => {
+            tracing::debug!(?other, key, "appearance: no gsettings key");
+            None
+        }
+    }
+}
+
+/// Sets it if it is there and differs. Blocks: called off the compositor's thread.
+pub fn gsettings_set(key: &str, value: &str) {
+    if gsettings_get(key).is_some_and(|current| current != value) {
+        match gsettings(&["set", SCHEMA, key, value]) {
+            Ok(out) if out.status.success() => tracing::info!(key, value, "appearance told to apps"),
+            other => tracing::debug!(?other, key, "appearance: not set"),
+        }
     }
 }

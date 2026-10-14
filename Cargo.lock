@@ -3330,6 +3330,7 @@ name = "subline"
 version = "0.1.0"
 dependencies = [
  "cosmic-text",
+ "drm-ffi",
  "image",
  "libc",
  "notify",
@@ -3340,6 +3341,7 @@ dependencies = [
  "smithay",
  "smithay-client-toolkit",
  "subline-calendar",
+ "subline-color",
  "subline-config",
  "subline-desktop",
  "subline-geom",
@@ -3388,6 +3390,10 @@ dependencies = [
  "wayland-client",
  "wayland-protocols-wlr",
 ]
+
+[[package]]
+name = "subline-color"
+version = "0.1.0"
 
 [[package]]
 name = "subline-config"

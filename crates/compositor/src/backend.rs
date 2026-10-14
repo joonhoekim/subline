@@ -122,6 +122,14 @@ impl Backend {
         }
     }
 
+    /// What `output`'s CRTC can do with colour.
+    pub fn color_hardware(&self, output: &Output) -> crate::color::Hardware {
+        match self {
+            Self::Udev(udev) => udev.color_hardware(output),
+            _ => Default::default(),
+        }
+    }
+
     /// Stops driving it; its output is to be shown no more.
     pub fn disable(&mut self, name: &str) -> Result<(), String> {
         match self {

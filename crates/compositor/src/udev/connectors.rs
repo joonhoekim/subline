@@ -52,6 +52,7 @@ pub struct Surface {
     /// The screen is off (DPMS); the next frame after it comes back is drawn whole.
     pub blanked: bool,
     pub turn: Option<Turn>,
+    pub color: crate::color::drm::Crtc,
 }
 
 impl Surface {
@@ -60,6 +61,7 @@ impl Surface {
         if let Err(err) = self.compositor.reset_state() {
             tracing::warn!(?err, "drm reset");
         }
+        self.color.forget();
     }
 }
 
@@ -215,7 +217,8 @@ fn connect(backend: &mut Udev, connector: &Connector, mode: control::Mode, head:
         backend.drm.cursor_size(),
         Some(backend.gbm.clone()),
     )?;
-    Ok(Surface { connector: connector.handle, crtc, output, compositor, blanked: false, turn: None })
+    let color = crate::color::drm::Crtc::new(&backend.drm, crtc);
+    Ok(Surface { connector: connector.handle, crtc, output, compositor, blanked: false, turn: None, color })
 }
 
 /// Turning displays on and off and changing modes, one connector at a time: the others,
@@ -228,6 +231,10 @@ impl Udev {
         let output = surface.output.clone();
         self.surfaces.push(surface);
         Ok(output)
+    }
+
+    pub fn color_hardware(&self, output: &Output) -> crate::color::Hardware {
+        self.surfaces.iter().find(|s| &s.output == output).map_or_else(Default::default, |s| s.color.hardware())
     }
 
     pub fn disable(&mut self, name: &str) {

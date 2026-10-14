@@ -109,6 +109,13 @@ impl Default for Power {
     }
 }
 
+impl Power {
+    /// Neither dimmed nor off.
+    pub fn screen_on(&self) -> bool {
+        self.policy.screen == Screen::On && !self.display_off
+    }
+}
+
 /// The knobs as the policy reads them; without `idle` nothing happens by itself but what is asked.
 fn knobs(s: &subline_config::Settings, idle: bool) -> Knobs {
     let secs = |key| Duration::from_secs_f64(s.number(key).max(0.0));
@@ -200,6 +207,7 @@ impl Subline {
         }
         self.power_do(fx);
         self.power_arm();
+        self.brightness_claim_sync();
     }
 
     fn power_do(&mut self, fx: Vec<Effect>) {

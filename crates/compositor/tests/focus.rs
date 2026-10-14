@@ -146,12 +146,33 @@ fn a_custom_colour_and_the_accent() {
     assert_eq!(compositor.screenshot().pixel((761, MID_Y)), BLUE.1, "off");
 }
 
+#[test]
+fn text_size_cursor_size_and_reduced_motion_are_told_to_apps() {
+    let dir = std::env::temp_dir().join(format!("subline-access-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("subline")).unwrap();
+    let config = dir.join("subline/config.toml");
+    fs::write(&config, "version = 1\n[appearance]\ntext_scale = 1.25\ncursor_size = 48\nreduce_motion = true\n").unwrap();
+    let script = fake_gsettings(&dir, "blue");
+    let log = dir.join("gsettings.log");
+    let read = || fs::read_to_string(&log).unwrap_or_default();
+    let envs: [(&str, &Path); 2] = [("SUBLINE_GSETTINGS", &script), ("XDG_CONFIG_HOME", &dir)];
+    let compositor = Compositor::start_with("800x600", 0, &[], &envs);
+    let i = "set org.gnome.desktop.interface";
+    wait_for("told", || (read().contains(&format!("{i} text-scaling-factor 1.25")) && read().contains(&format!("{i} cursor-size 48")) && read().contains(&format!("{i} enable-animations false"))).then_some(()));
+    fs::write(&config, "version = 1\n[appearance]\ntext_scale = 1.25\ncursor_size = 48\n").unwrap();
+    wait_for("animations back on", || read().contains(&format!("{i} enable-animations true")).then_some(()));
+    assert!(!read().contains(&format!("{i} accent-color")), "the accent is blue already: {}", read());
+    drop(compositor);
+    let _ = fs::remove_dir_all(&dir);
+}
+
 /// A stand-in for gsettings that logs its arguments and reports `current` as the accent.
 fn fake_gsettings(dir: &Path, current: &str) -> PathBuf {
     let script = dir.join("gsettings");
     let log = dir.join("gsettings.log");
     let body = format!(
-        "#!/bin/sh\necho \"$@\" >> '{}'\n[ \"$1\" = get ] && case \"$3\" in accent-color) echo \"'{current}'\";; color-scheme) echo \"'prefer-dark'\";; gtk-theme) echo \"'Adwaita-dark'\";; esac\nexit 0\n",
+        "#!/bin/sh\necho \"$@\" >> '{}'\n[ \"$1\" = get ] && case \"$3\" in accent-color) echo \"'{current}'\";; color-scheme) echo \"'prefer-dark'\";; gtk-theme) echo \"'Adwaita-dark'\";; text-scaling-factor) echo 1.0;; cursor-size) echo 24;; enable-animations) echo true;; esac\nexit 0\n",
         log.display()
     );
     fs::write(&script, body).unwrap();

@@ -21,7 +21,7 @@ use smithay::{
 
 use crate::{render::ShellElement, state::Subline};
 
-/// Nominal size in logical px.
+/// Nominal size in logical px, until the settings say (`appearance.cursor_size`).
 const SIZE: u32 = 24;
 
 pub struct Cursor {
@@ -75,7 +75,8 @@ impl Subline {
                     .collect()
             }
             CursorImageStatus::Named(icon) => {
-                let px = (SIZE as f64 * scale).round() as u32;
+                let size = if self.access.cursor_size == 0 { SIZE } else { self.access.cursor_size };
+                let px = (size as f64 * scale).round() as u32;
                 if self.cursor.loaded.as_ref().is_none_or(|(i, p, _, _)| *i != icon || *p != px) {
                     self.cursor.loaded = load(icon, px, scale).map(|(b, h)| (icon, px, b, h));
                 }

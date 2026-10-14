@@ -395,7 +395,11 @@ impl State {
                     }
                 };
                 match output {
-                    Some(output) => self.show(output, head, target),
+                    Some(output) => {
+                        let hardware = self.backend.color_hardware(&output);
+                        self.color.set_hardware(&output, hardware);
+                        self.show(output, head, target)
+                    }
                     None => tracing::warn!(name = head.name, "display could not come on"),
                 }
             }

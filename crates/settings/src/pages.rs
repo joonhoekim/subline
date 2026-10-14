@@ -98,6 +98,8 @@ pub static PAGES: &[Page] = &[
         words: || tr!("page-display-words"),
         groups: &[
             Group { title: || tr!("display-size"), keys: &["display.scale"] },
+            Group { title: || tr!("display-night"), keys: &["night.enabled", "night.temperature", "night.schedule", "night.from", "night.to", "color.fade"] },
+            Group { title: || tr!("display-brightness"), keys: &["display.auto_brightness"] },
             Group { title: || tr!("display-rotation"), keys: &["display.rotation_animation"] },
             Group { title: || tr!("display-background"), keys: &["background.fit"] },
             Group { title: || tr!("display-empty"), keys: &["empty.follow_physical", "empty.content"] },
@@ -117,6 +119,18 @@ pub static PAGES: &[Page] = &[
         words: || tr!("page-displays-words"),
         groups: &[],
         build: displays::page,
+    },
+    Page {
+        id: "access",
+        title: || tr!("page-access"),
+        icon: "preferences-desktop-accessibility-symbolic",
+        words: || tr!("page-access-words"),
+        groups: &[
+            Group { title: || tr!("access-size"), keys: &["appearance.text_scale", "appearance.cursor_size"] },
+            Group { title: || tr!("access-motion"), keys: &["appearance.reduce_motion"] },
+            Group { title: || tr!("access-filters"), keys: &["color.grayscale", "color.invert"] },
+        ],
+        build: knobs::page,
     },
     Page {
         id: "haptics",
