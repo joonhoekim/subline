@@ -123,7 +123,8 @@ impl Subline {
     }
 
     /// The one key path. A release goes where its press went. A press: the system's keys (VT
-    /// switch, Ctrl+Alt+Backspace unless locked), Esc during a drag, shortcuts, the open panel,
+    /// switch, Ctrl+Alt+Backspace unless locked), Esc during a drag, shortcuts, apps' global
+    /// shortcuts, the open panel,
     /// Esc in the overview, then who owns text input (`text_owner`): a shell field, a search
     /// typed on home, the input method's grab, the built-in composition; the rest to the app. `compose` is false for the keys the
     /// OSK sends, which composes on its own and never starts a search.
@@ -141,6 +142,7 @@ impl Subline {
                 tracing::trace!(code, pressed, sym = ?keysym.modified_sym(), ?mods, "key");
                 if !pressed {
                     state.switcher_released(mods);
+                    state.app_shortcut_released(code, millis);
                     if state.keys.repeat.is_some_and(|r| r.code == code) {
                         state.keys.repeat = None;
                     }
@@ -197,6 +199,17 @@ impl Subline {
                     if !state.switcher_key(sym) {
                         return FilterResult::Forward;
                     }
+                    state.keys.suppressed.push(code);
+                    return FilterResult::Intercept(None);
+                }
+                if state.chooser.is_open() && found.is_none() {
+                    if !state.chooser_key(sym) {
+                        return FilterResult::Forward;
+                    }
+                    state.keys.suppressed.push(code);
+                    return FilterResult::Intercept(None);
+                }
+                if found.is_none() && state.app_shortcut_pressed(code, mods, unshifted, millis) {
                     state.keys.suppressed.push(code);
                     return FilterResult::Intercept(None);
                 }

@@ -184,3 +184,7 @@ lock-swipe-up = Swipe up
 lock-password = Password
 lock-wait = Wait { $seconds } s
 lock-checking = Checking
+
+share-title = Share your screen
+share-displays = Displays
+share-windows = Windows

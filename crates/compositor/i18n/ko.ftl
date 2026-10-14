@@ -184,3 +184,7 @@ lock-swipe-up = 위로 밀기
 lock-password = 비밀번호
 lock-wait = { $seconds }초 기다리기
 lock-checking = 확인 중
+
+share-title = 화면 공유
+share-displays = 디스플레이
+share-windows = 창

@@ -5,6 +5,8 @@ const USAGE: &str = "usage: subline msg version|state|bindings|events|outputs|sc
        subline msg perf on|off|status|reset|dump [file.jsonl]|overlay on|off
        subline msg inputs|home-apps|close-window <id>|screen on|off|sensor normal|left-up|bottom-up|right-up|light <lux>
        subline msg restart   (waits until the restarted compositor answers)
+       subline msg choose-share [--dmenu]   (the screen sharing picker; xdg-desktop-portal-wlr's chooser_cmd)
+       subline msg app-shortcuts|app-shortcut-remove <app-id> <id>
   actions: focus-column-left focus-column-right focus-workspace-up focus-workspace-down
            move-column-left move-column-right move-column-to-workspace-up move-column-to-workspace-down move-window-to-display-left|right|up|down
            cycle-column-width widen-column narrow-column close-window toggle-dock home overview control-center notifications toggle-keyboard";
@@ -29,6 +31,10 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         [cmd] if cmd == "inputs" => Request::Inputs,
         [cmd] if cmd == "home-apps" => Request::HomeApps,
         [cmd] if cmd == "restart" => return restart(),
+        [cmd] if cmd == "choose-share" => return choose_share(false),
+        [cmd, flag] if cmd == "choose-share" && flag == "--dmenu" => return choose_share(true),
+        [cmd] if cmd == "app-shortcuts" => Request::AppShortcuts,
+        [cmd, app_id, id] if cmd == "app-shortcut-remove" => Request::AppShortcutRemove { app_id: app_id.clone(), id: id.clone() },
         [cmd, id] if cmd == "close-window" => Request::CloseWindow(id.parse()?),
         [cmd, name] if cmd == "action" => Request::Action(serde_json::from_value(name.as_str().into())?),
         [cmd, rest @ ..] if cmd == "perf" => Request::Perf(match rest {
@@ -86,9 +92,50 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                 println!("{}\t{}", b.combo, b.action);
             }
         }
+        Response::AppShortcuts(shortcuts) => {
+            for s in shortcuts {
+                println!("{}\t{}\t{}\t{}{}", s.app_id, s.id, s.trigger.as_deref().unwrap_or("-"), s.description, if s.live { "" } else { "  (not running)" });
+            }
+        }
         other => println!("{}", serde_json::to_string(&other)?),
     }
     Ok(())
+}
+
+/// xdg-desktop-portal-wlr's chooser: the kinds it offers (with `dmenu`, the lines on stdin) go
+/// to the shell's picker, and what is picked is printed as xdpw reads it. Nothing printed and
+/// exit 1 is a refusal.
+fn choose_share(dmenu: bool) -> Result<(), Box<dyn std::error::Error>> {
+    let offered: Vec<String> = if dmenu { std::io::stdin().lines().map_while(Result::ok).collect() } else { Vec::new() };
+    let (displays, windows) = match dmenu {
+        true => (offered.iter().any(|l| l.starts_with("Monitor: ")), offered.iter().any(|l| l.starts_with("Window: "))),
+        false => (true, true),
+    };
+    if !displays && !windows {
+        std::process::exit(1);
+    }
+    let reply = Socket::connect()?.send_within(&Request::ChooseShare { displays, windows }, None)?.map_err(|e| format!("subline: {e}"))?;
+    let Response::Chosen(Some(target)) = reply else { std::process::exit(1) };
+    let line = match dmenu {
+        true => offered.into_iter().find(|l| share_line_is(l, &target)),
+        false => Some(match target {
+            subline_ipc::ShareTarget::Display(name) => format!("Monitor: {name}"),
+            subline_ipc::ShareTarget::Window(id) => format!("Window: {id}"),
+        }),
+    };
+    match line {
+        Some(line) => println!("{line}"),
+        None => std::process::exit(1),
+    }
+    Ok(())
+}
+
+/// Whether xdpw's dmenu line (`Monitor: NAME DESCRIPTION`, `Window: TITLE (IDENTIFIER)`) is `target`.
+pub fn share_line_is(line: &str, target: &subline_ipc::ShareTarget) -> bool {
+    match target {
+        subline_ipc::ShareTarget::Display(name) => line.strip_prefix("Monitor: ").and_then(|l| l.strip_prefix(name.as_str())).is_some_and(|rest| rest.is_empty() || rest.starts_with(' ')),
+        subline_ipc::ShareTarget::Window(id) => line.starts_with("Window: ") && line.ends_with(&format!("({id})")),
+    }
 }
 
 /// Asks for a restart and waits for the new image to answer on the same socket.
@@ -169,4 +216,20 @@ fn output_change(name: &str, words: &[String]) -> Option<subline_ipc::OutputChan
         }
     }
     Some(change)
+}
+
+#[cfg(test)]
+mod tests {
+    use subline_ipc::ShareTarget;
+
+    use super::share_line_is;
+
+    #[test]
+    fn the_line_picked_is_the_one_xdpw_offered() {
+        assert!(share_line_is("Monitor: HEADLESS-1 Smithay headless", &ShareTarget::Display("HEADLESS-1".into())));
+        assert!(share_line_is("Monitor: DSI-1", &ShareTarget::Display("DSI-1".into())));
+        assert!(!share_line_is("Monitor: HEADLESS-10 x", &ShareTarget::Display("HEADLESS-1".into())));
+        assert!(share_line_is("Window: a (b) title (1f2e)", &ShareTarget::Window("1f2e".into())));
+        assert!(!share_line_is("Window: a (1f2e) b (99)", &ShareTarget::Window("1f2e".into())));
+    }
 }

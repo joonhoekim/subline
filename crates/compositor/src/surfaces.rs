@@ -155,6 +155,7 @@ pub struct Parts<'a> {
     pub drag: Option<crate::gesture::Drag>,
     pub osd: &'a mut crate::osd::Osd,
     pub switcher: &'a mut crate::switcher::Switcher,
+    pub chooser: &'a mut crate::chooser::Chooser,
     pub indicator: &'a mut crate::indicator::Indicator,
     pub greeter: Option<&'a mut crate::greeter::Greeter>,
     pub home: &'a mut crate::home::Home,
@@ -192,7 +193,7 @@ impl Subline {
     /// `f` with Subline taken apart for `here`'s surfaces; what they asked for is done after.
     pub fn parts<T>(&mut self, here: &Here, f: impl FnOnce(&mut Parts) -> T) -> T {
         let stamp = self.layout_stamp();
-        let Subline { displays, grids, settings, recognizer, loop_handle, paint, icons, providers, drag, osd, switcher, indicator, greeter, home, notes, space, dialogs, .. } = self;
+        let Subline { displays, grids, settings, recognizer, loop_handle, paint, icons, providers, drag, osd, switcher, chooser, indicator, greeter, home, notes, space, dialogs, .. } = self;
         let mut parts = Parts {
             cx: Cx { here, layout: grids.get(here.grid), settings, config: &recognizer.config, loop_handle, stamp, fx: Vec::new() },
             desk: &mut displays.list[here.display].desk,
@@ -202,6 +203,7 @@ impl Subline {
             drag: *drag,
             osd,
             switcher,
+            chooser,
             indicator,
             greeter: greeter.as_mut(),
             home,
@@ -272,6 +274,8 @@ pub enum SurfaceId {
     Osd,
     /// Alt+Tab's strip of windows.
     Switcher,
+    /// The screen sharing picker, over all of the shell but the OSD while it is up.
+    Chooser,
     /// layer-shell's overlay layer: over the shell, under the cursor and the OSD.
     Overlay,
     Strip,
@@ -328,23 +332,24 @@ pub const SURFACES: &[Surface] = &[
     row(DragIcon, None, None, None, None),
     row(Osd, Some("cursor+osd"), None, None, None),
     row(Switcher, Some("switcher"), None, None, None),
-    row(Overlay, Some("overlay"), Some(2), None, None),
+    row(Chooser, None, Some(0), None, Some(5)),
+    row(Overlay, Some("overlay"), Some(3), None, None),
     row(Strip, Some("strip"), None, None, None),
-    row(Panel, Some("panel"), Some(1), Some(0), Some(4)),
-    row(Banner, None, Some(0), None, None),
+    row(Panel, Some("panel"), Some(2), Some(0), Some(4)),
+    row(Banner, None, Some(1), None, None),
     row(Launch, None, None, None, Some(3)),
     row(Indicator, Some("banner+launch+indicator"), None, None, None),
-    row(Osk, Some("osk"), Some(3), None, Some(0)),
-    row(Modal, Some("modal"), Some(4), None, Some(2)),
-    row(Dock, Some("dock"), Some(5), Some(3), None),
+    row(Osk, Some("osk"), Some(4), None, Some(0)),
+    row(Modal, Some("modal"), Some(5), None, Some(2)),
+    row(Dock, Some("dock"), Some(6), Some(3), None),
     row(Fullscreen, Some("fullscreen"), None, None, None),
     row(Hints, None, None, None, None),
-    row(Top, Some("top"), Some(6), None, None),
+    row(Top, Some("top"), Some(7), None, None),
     row(Home, Some("home"), None, None, Some(1)),
     row(Cover, Some("cover"), None, Some(1), None),
-    row(Tiles, None, Some(7), Some(5), None),
-    row(Overview, Some("overview"), Some(8), Some(2), None),
-    row(Windows, None, Some(9), Some(4), None),
+    row(Tiles, None, Some(8), Some(5), None),
+    row(Overview, Some("overview"), Some(9), Some(2), None),
+    row(Windows, None, Some(10), Some(4), None),
     row(Bottom, None, None, None, None),
     row(Background, Some("bottom+background"), None, None, None),
     row(Wallpaper, None, None, None, None),
@@ -410,6 +415,7 @@ impl Subline {
 
     fn surface_claims(&mut self, here: Option<&Here>, id: SurfaceId, event: TouchEvent) -> bool {
         match id {
+            Chooser => here.is_some_and(|here| self.chooser.claims(&here.output, event)),
             Banner => here.is_some_and(|here| self.banner_claims(here, event)),
             Panel => here.is_some_and(|here| self.displays.list[here.display].desk.shell.panel.claims(event)),
             Osk => self.osk_claims(event),
@@ -425,6 +431,7 @@ impl Subline {
 
     fn surface_touch(&mut self, here: Option<&Here>, id: SurfaceId, t_us: u64, event: TouchEvent) {
         match (id, here) {
+            (Chooser, Some(here)) => self.parts(here, |p| p.chooser.touch(&mut p.cx, t_us, event)),
             (Banner, Some(here)) => self.banner_touch(here, t_us, event),
             (Panel, Some(here)) => self.panel_touch(here, t_us, event),
             (Osk, _) => self.osk_touch(event),
@@ -475,6 +482,7 @@ impl Subline {
                 }
                 Launch => self.launch_tick(now),
                 Panel => self.pages_tick(now),
+                Chooser => self.chooser_tick(now),
                 _ => {}
             }
         }
@@ -502,6 +510,7 @@ impl Subline {
             Launch => self.launch_animating(),
             Panel => self.pages_animating(),
             Osd => self.osd.animating(self.frame),
+            Chooser => self.chooser.animating(),
             _ => false,
         })
     }
@@ -527,6 +536,7 @@ impl Subline {
                 DragIcon => elements.extend(self.dnd_elements(renderer, scale, view)),
                 Osd if keyboard => elements.extend(self.parts(here, |p| p.osd.render(&p.cx, &mut draw!(p, renderer, scale), p.providers))),
                 Switcher if keyboard => elements.extend(self.parts(here, |p| p.switcher.render(&p.cx, &mut draw!(p, renderer, scale), p.home))),
+                Chooser => elements.extend(self.parts(here, |p| p.chooser.render(&p.cx, &mut draw!(p, renderer, scale), p.home))),
                 Strip => elements.extend(self.strip_elements(here, renderer, scale)),
                 Panel => elements.extend(self.panel_elements(here, renderer, scale)),
                 Banner if keyboard => elements.extend(self.banner_elements(here, renderer, scale)),
@@ -614,15 +624,15 @@ mod tests {
         assert_eq!(
             stack,
             [
-                Cursor, DragIcon, Osd, Switcher, Overlay, Strip, Panel, Banner, Launch, Indicator, Osk, Modal, Dock, Fullscreen, Hints, Top, Home, Cover, Tiles, Overview,
+                Cursor, DragIcon, Osd, Switcher, Chooser, Overlay, Strip, Panel, Banner, Launch, Indicator, Osk, Modal, Dock, Fullscreen, Hints, Top, Home, Cover, Tiles, Overview,
                 Windows, Bottom, Background, Wallpaper
             ]
         );
-        assert_eq!(claim_order(), [Banner, Panel, Overlay, Osk, Modal, Dock, Top, Tiles, Overview, Windows]);
+        assert_eq!(claim_order(), [Chooser, Banner, Panel, Overlay, Osk, Modal, Dock, Top, Tiles, Overview, Windows]);
         let modal: Vec<SurfaceId> = claim_order().into_iter().filter(|id| id.takes_part(true)).collect();
         assert_eq!(modal, [Osk, Modal], "the keyboard, then the greeter or the lock");
         assert_eq!(display_ticks(), [Panel, Cover, Overview, Dock, Windows, Tiles]);
-        assert_eq!(ticks(), [Osk, Home, Modal, Launch, Panel]);
+        assert_eq!(ticks(), [Osk, Home, Modal, Launch, Panel, Chooser]);
         let drawn_in_modal: Vec<SurfaceId> = stack.into_iter().filter(|id| id.takes_part(true)).collect();
         assert_eq!(drawn_in_modal, [Cursor, Osk, Modal]);
     }

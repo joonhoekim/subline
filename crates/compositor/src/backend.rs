@@ -203,6 +203,21 @@ impl Backend {
         }
     }
 
+    /// The screen sharing picker's picture of `output`, made with the renderer that draws it.
+    pub fn chooser_thumb(&mut self, sub: &mut Subline, output: &Output) {
+        match self {
+            Self::Udev(udev) => sub.chooser_thumb_with(udev.renderer(), output),
+            Self::Winit(winit) => sub.chooser_thumb_with(winit.renderer(), output),
+            Self::Headless(headless) => match headless.renderer() {
+                Some(renderer) => sub.chooser_thumb_with(renderer, output),
+                None => match smithay::backend::renderer::pixman::PixmanRenderer::new() {
+                    Ok(mut renderer) => sub.chooser_thumb_with(&mut renderer, output),
+                    Err(err) => tracing::warn!(?err, "screen share picker"),
+                },
+            },
+        }
+    }
+
     /// Copies clients asked for, made with the renderer that draws `output`.
     pub fn capture(&mut self, sub: &mut Subline, output: &Output, captures: Vec<crate::capture::Capture>) {
         match self {

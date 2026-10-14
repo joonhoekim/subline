@@ -132,6 +132,8 @@ pub struct Subline {
     pub launch: Option<crate::launch::Launch>,
     pub notes: crate::notify::Notes,
     pub note_bus: crate::notify::Bus,
+    /// The xdg-desktop-portal backend: what apps asked of it, and the way to tell them.
+    pub portal: crate::portal::Portal,
     pub session: crate::session::Session,
     pub power: crate::power::Power,
     pub osd: crate::osd::Osd,
@@ -147,6 +149,8 @@ pub struct Subline {
     pub switches: crate::input::Switches,
     pub touchpad: crate::input::PadGestures,
     pub switcher: crate::switcher::Switcher,
+    /// The screen sharing picker, while it is up or going down.
+    pub chooser: crate::chooser::Chooser,
     /// A client's drag and drop under way.
     pub dnd: Option<crate::dnd::Drag>,
     /// The touchscreen of the touch going down now.
@@ -238,6 +242,7 @@ impl Subline {
             launch: None,
             notes: Default::default(),
             note_bus: Default::default(),
+            portal: Default::default(),
             session: Default::default(),
             power: Default::default(),
             osd: Default::default(),
@@ -249,6 +254,7 @@ impl Subline {
             switches: Default::default(),
             touchpad: Default::default(),
             switcher: Default::default(),
+            chooser: Default::default(),
             dnd: None,
             touch_device: None,
             touch_dropped: Vec::new(),

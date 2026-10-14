@@ -157,6 +157,14 @@ async fn in_effect() -> Result<Vec<(String, String)>, String> {
     }
 }
 
+/// The shortcuts apps bound through the portal, or why they could not be read.
+async fn app_shortcuts() -> Result<Vec<subline_ipc::AppShortcut>, String> {
+    match ipc::ask_async(Request::AppShortcuts).await? {
+        Response::AppShortcuts(list) => Ok(list),
+        other => Err(ipc::unexpected(other)),
+    }
+}
+
 /// Where a dialog's binding came from, which decides what saving does to the old keys.
 #[derive(Clone)]
 enum Origin {
@@ -176,6 +184,8 @@ struct Keys {
     effect: adw::PreferencesGroup,
     effect_rows: RefCell<Vec<gtk::Widget>>,
     effect_list: RefCell<Vec<(String, String)>>,
+    apps: adw::PreferencesGroup,
+    apps_rows: RefCell<Vec<gtk::Widget>>,
     refreshing: Cell<bool>,
     later: RefCell<Option<glib::SourceId>>,
 }
@@ -195,6 +205,9 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     let effect = adw::PreferencesGroup::new();
     effect.set_title(&tr!("keys-in-effect"));
     page.add(&effect);
+    let apps = adw::PreferencesGroup::new();
+    apps.set_title(&tr!("keys-apps"));
+    page.add(&apps);
     let this = Rc::new(Keys {
         ui: ui.clone(),
         file: file.clone(),
@@ -204,6 +217,8 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
         effect,
         effect_rows: RefCell::default(),
         effect_list: RefCell::default(),
+        apps,
+        apps_rows: RefCell::default(),
         refreshing: Cell::new(false),
         later: RefCell::default(),
     });
@@ -285,8 +300,10 @@ impl Keys {
         let this = self.clone();
         glib::spawn_future_local(async move {
             let result = in_effect().await;
+            let apps = app_shortcuts().await;
             this.refreshing.set(false);
             this.render_effect(result);
+            this.render_apps(apps);
         });
     }
 
@@ -330,6 +347,46 @@ impl Keys {
             rows.push(row.upcast());
         }
         self.effect_list.replace(list);
+    }
+
+    fn render_apps(self: &Rc<Self>, result: Result<Vec<subline_ipc::AppShortcut>, String>) {
+        let mut rows = self.apps_rows.borrow_mut();
+        for row in rows.drain(..) {
+            self.apps.remove(&row);
+        }
+        let list = result.unwrap_or_default();
+        self.apps.set_description(Some(&if list.is_empty() { tr!("keys-apps-none") } else { tr!("keys-apps-about") }));
+        for s in list {
+            let row = adw::ActionRow::new();
+            let description = if s.description.is_empty() { s.id.clone() } else { s.description.clone() };
+            row.set_title(&glib::markup_escape_text(&description));
+            let app = if s.app_id.is_empty() { tr!("keys-apps-unnamed") } else { s.app_id.clone() };
+            row.set_subtitle(&glib::markup_escape_text(&if s.live { app } else { tr!("keys-apps-not-running", app = app) }));
+            match &s.trigger {
+                Some(trigger) => row.add_suffix(&keycap(trigger)),
+                None => {
+                    let none = gtk::Label::new(Some(&tr!("keys-apps-no-keys")));
+                    none.add_css_class("dim-label");
+                    row.add_suffix(&none);
+                }
+            }
+            let remove = widgets::icon_button("user-trash-symbolic", &tr!("keys-remove"));
+            row.add_suffix(&remove);
+            {
+                let this = self.clone();
+                remove.connect_clicked(move |_| {
+                    let (this, request) = (this.clone(), Request::AppShortcutRemove { app_id: s.app_id.clone(), id: s.id.clone() });
+                    glib::spawn_future_local(async move {
+                        if let Err(err) = ipc::ask_async(request).await {
+                            this.ui.report(&tr!("keys-apps-remove-failed"), &err);
+                        }
+                        this.refresh();
+                    });
+                });
+            }
+            self.apps.add(&row);
+            rows.push(row.upcast());
+        }
     }
 
     fn remove(self: &Rc<Self>, origin: &Origin, action: &str) {

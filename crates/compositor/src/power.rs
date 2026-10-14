@@ -52,6 +52,8 @@ pub struct Power {
     touched: Instant,
     pub inhibitors: HashSet<WlSurface>,
     inhibited: bool,
+    /// The portal's suspend inhibit, as last told to the policy.
+    suspend_inhibited: bool,
     on_ac: Option<bool>,
     /// Said by a test.
     ac_told: Option<bool>,
@@ -95,6 +97,7 @@ impl Default for Power {
             touched: now,
             inhibitors: HashSet::new(),
             inhibited: false,
+            suspend_inhibited: false,
             on_ac: None,
             ac_told: None,
             dimmed_from: None,
@@ -184,11 +187,18 @@ impl Subline {
     fn power_sync(&mut self) {
         let now = self.power_now();
         self.power.inhibitors.retain(|s| s.is_alive());
-        // Behind the lock no window is seen to keep the screen on.
-        let inhibited = !self.power.inhibitors.is_empty() && !self.lock.locked;
+        // Behind the lock no window is seen to keep the screen on, and the portal's idle
+        // inhibit, which apps take for the same video, holds as little.
+        let inhibited = (!self.power.inhibitors.is_empty() || self.portal.inhibits.idle()) && !self.lock.locked;
         if inhibited != self.power.inhibited {
             self.power.inhibited = inhibited;
             let fx = self.power.policy.handle(now, Event::IdleInhibit(inhibited), &self.power.knobs);
+            self.power_do(fx);
+        }
+        let suspend = self.portal.inhibits.suspend();
+        if suspend != self.power.suspend_inhibited {
+            self.power.suspend_inhibited = suspend;
+            let fx = self.power.policy.handle(now, Event::SuspendInhibit(suspend), &self.power.knobs);
             self.power_do(fx);
         }
         let ac = self.power.ac_told.unwrap_or_else(|| self.providers.battery.is_none_or(|b| b.charge != Charge::Discharging));
@@ -230,7 +240,10 @@ impl Subline {
                 Effect::ScreenOn => self.set_display(true),
                 Effect::Lock => self.lock_start(),
                 Effect::Unlock => self.lock_let_go(),
-                Effect::LockedHint(locked) => self.power_logind_do(logind::Command::LockedHint(locked)),
+                Effect::LockedHint(locked) => {
+                    self.portal_locked(locked);
+                    self.power_logind_do(logind::Command::LockedHint(locked));
+                }
                 Effect::TakeDelay => {
                     self.power.delay = true;
                     self.power_logind_do(logind::Command::TakeDelay);
@@ -344,6 +357,7 @@ impl Subline {
             suspends: self.power.suspends,
             system: self.power.system.map(str::to_owned),
             session: self.power.session.clone(),
+            inhibitors: self.portal.inhibits.names(),
         }
     }
 
@@ -402,9 +416,9 @@ impl Subline {
         self.power.last_input.elapsed()
     }
 
-    /// A window keeps the screen from going idle.
+    /// A window or an app through the portal keeps the screen from going idle.
     pub fn power_inhibited(&mut self) -> bool {
         self.power.inhibitors.retain(|s| s.is_alive());
-        !self.power.inhibitors.is_empty()
+        !self.power.inhibitors.is_empty() || self.portal.inhibits.idle()
     }
 }

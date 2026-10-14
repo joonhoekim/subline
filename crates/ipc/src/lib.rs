@@ -92,6 +92,62 @@ pub enum Request {
     /// replaced: the login session stays, windows' apps are opened again by session restore.
     /// Answered before it goes; refused while locked.
     Restart,
+    /// Shows the screen sharing picker and answers with what was picked, once it is (no
+    /// time limit), or none when it was put away. Only the kinds asked for are offered;
+    /// refused while locked or while one is up.
+    ChooseShare {
+        #[serde(default)]
+        displays: bool,
+        #[serde(default)]
+        windows: bool,
+    },
+    /// The shortcuts apps bound through the portal, by app.
+    AppShortcuts,
+    /// Forgets an app's shortcut; its live sessions hear the change.
+    AppShortcutRemove { app_id: String, id: String },
+}
+
+/// What the screen sharing picker picked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ShareTarget {
+    /// A display, by connector.
+    Display(String),
+    /// A window, by its ext-foreign-toplevel-list identifier.
+    Window(String),
+}
+
+/// A shortcut an app bound, and the keys it has (none: asked for, but not given any).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppShortcut {
+    pub app_id: String,
+    pub id: String,
+    pub description: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trigger: Option<String>,
+    /// The app has a session that hears it now.
+    #[serde(default)]
+    pub live: bool,
+}
+
+/// The screen sharing picker while it is up.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChooserState {
+    /// The display it is on.
+    pub output: String,
+    pub cards: Vec<ChooserCard>,
+    /// The card the keys have picked.
+    pub at: usize,
+    /// How far up it is, in thousandths: 1000 all the way.
+    pub shown: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChooserCard {
+    pub target: ShareTarget,
+    pub label: String,
+    /// Where it lies, x, y, width, height in logical pixels from the display's corner.
+    pub rect: [i32; 4],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -161,6 +217,9 @@ pub struct PowerState {
     /// The logind session whose Lock and Unlock the shell hears (`loginctl unlock-session` it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
+    /// Apps holding the portal's inhibit, each as "app-id: idle, suspend" (the flags held).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inhibitors: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -202,6 +261,8 @@ pub enum Response {
     Outputs(Outputs),
     Inputs(Vec<InputDevice>),
     HomeApps(Vec<HomeApp>),
+    Chosen(Option<ShareTarget>),
+    AppShortcuts(Vec<AppShortcut>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -548,6 +609,9 @@ pub struct ShellState {
     /// Control center on the focused display, while it is out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub control: Option<ControlState>,
+    /// The screen sharing picker, while it is up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chooser: Option<ChooserState>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -787,11 +851,16 @@ impl Socket {
     }
 
     pub fn send(&mut self, request: &Request) -> io::Result<Reply> {
+        self.send_within(request, Some(REPLY_WITHIN))
+    }
+
+    /// `send`, waiting for the reply as long as it takes (none: for ever): a person's answer.
+    pub fn send_within(&mut self, request: &Request, within: Option<Duration>) -> io::Result<Reply> {
         let mut line = serde_json::to_string(request)?;
         line.push('\n');
         let stream = self.stream.get_mut();
         stream.set_write_timeout(Some(REPLY_WITHIN))?;
-        stream.set_read_timeout(Some(REPLY_WITHIN))?;
+        stream.set_read_timeout(within)?;
         stream.write_all(line.as_bytes())?;
         let reply = self.read_line();
         self.stream.get_mut().set_read_timeout(None)?;

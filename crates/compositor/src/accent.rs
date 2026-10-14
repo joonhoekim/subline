@@ -17,7 +17,7 @@ impl Subline {
             return;
         }
         let (name, dark) = (self.settings.accent_name(), self.settings.flag("appearance.dark"));
-        crate::portal::appearance(dark, self.settings.accent());
+        self.portal_appearance(dark, self.settings.accent());
         if !self.settings.flag("appearance.sync_apps") || self.accent.told == Some((name, dark)) {
             return;
         }

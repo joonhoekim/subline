@@ -231,17 +231,68 @@ pub fn bindings(preset: &str, user: &[(String, String)]) -> (Vec<Binding>, Vec<S
 
 /// `sym` is the key's unshifted symbol. A binding without Mod (F11) takes its key from apps.
 pub fn lookup<'a>(bindings: &'a [Binding], mod_key: ModKey, mods: &ModifiersState, sym: Keysym) -> Option<&'a Binding> {
+    bindings.iter().find(|b| pressed_is(b.mods, b.key, mod_key, mods, sym))
+}
+
+fn pressed_is(want: Mods, key: Keysym, mod_key: ModKey, mods: &ModifiersState, sym: Keysym) -> bool {
     let (main, alt) = match mod_key {
         ModKey::Super => (mods.logo, mods.alt),
         // Nested, Alt stands in for Super; Super+Alt becomes plain Alt.
         ModKey::Alt => (mods.alt, false),
     };
     let pressed = Mods { main, shift: mods.shift, ctrl: mods.ctrl, alt };
-    let sym = lower(sym);
-    bindings.iter().find(|b| {
-        let want = if mod_key == ModKey::Alt { Mods { alt: false, ..b.mods } } else { b.mods };
-        want == pressed && b.key == sym
-    })
+    let want = if mod_key == ModKey::Alt { Mods { alt: false, ..want } } else { want };
+    want == pressed && key == lower(sym)
+}
+
+/// Whether the key pressed is `combo` (a binding's form, `Mod+Ctrl+P`).
+pub fn combo_pressed(combo: &str, mod_key: ModKey, mods: &ModifiersState, sym: Keysym) -> bool {
+    parse_combo(combo).is_some_and(|(want, key)| pressed_is(want, key, mod_key, mods, sym))
+}
+
+/// Whether two combos are the same keys, however written.
+pub fn same_combo(a: &str, b: &str) -> bool {
+    matches!((parse_combo(a), parse_combo(b)), (Some(a), Some(b)) if a == b)
+}
+
+/// Whether one of the shell's bindings is on `combo`.
+pub fn combo_bound(bindings: &[Binding], combo: &str) -> bool {
+    parse_combo(combo).is_some_and(|keys| bindings.iter().any(|b| (b.mods, b.key) == keys))
+}
+
+/// An app's trigger in the XDG shortcuts form (`CTRL+SHIFT+a`, `LOGO+F1`) as a combo of the
+/// shell's (`Mod+Ctrl+Shift+A`), if an app may have it: with Ctrl, Alt or Mod, or a function
+/// key alone, and none of the system's (Ctrl+Alt+Backspace, Ctrl+Alt with a function key: a VT).
+pub fn app_trigger(trigger: &str) -> Option<String> {
+    let mut parts: Vec<&str> = trigger.split('+').map(str::trim).collect();
+    let key = parts.pop().filter(|k| !k.is_empty())?;
+    let mut mods = Mods { main: false, shift: false, ctrl: false, alt: false };
+    for part in parts {
+        match part.to_ascii_lowercase().as_str() {
+            "logo" | "super" | "meta" | "mod" => mods.main = true,
+            "ctrl" | "control" => mods.ctrl = true,
+            "alt" => mods.alt = true,
+            "shift" => mods.shift = true,
+            "num" => {}
+            _ => return None,
+        }
+    }
+    let sym = xkb::keysym_from_name(key, xkb::KEYSYM_CASE_INSENSITIVE);
+    if sym.raw() == 0 {
+        return None;
+    }
+    let sym = lower(Keysym::new(sym.raw()));
+    let function = (Keysym::F1.raw()..=Keysym::F24.raw()).contains(&sym.raw());
+    let system = mods.ctrl && mods.alt && (function || sym == Keysym::BackSpace);
+    if system || !(mods.main || mods.ctrl || mods.alt || function) {
+        return None;
+    }
+    let mut name = xkb::keysym_get_name(sym);
+    if name.chars().count() == 1 {
+        name = name.to_uppercase();
+    }
+    let prefix: String = [(mods.main, "Mod+"), (mods.ctrl, "Ctrl+"), (mods.alt, "Alt+"), (mods.shift, "Shift+")].iter().filter(|(on, _)| *on).map(|(_, p)| *p).collect();
+    Some(format!("{prefix}{name}"))
 }
 
 impl Subline {
@@ -346,6 +397,27 @@ impl Subline {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn apps_triggers_read_as_the_shells_combos() {
+        assert_eq!(app_trigger("CTRL+SHIFT+a").as_deref(), Some("Ctrl+Shift+A"));
+        assert_eq!(app_trigger("LOGO+F1").as_deref(), Some("Mod+F1"));
+        assert_eq!(app_trigger("F9").as_deref(), Some("F9"), "a function key alone");
+        assert_eq!(app_trigger("Alt+Return").as_deref(), Some("Alt+Return"));
+        assert_eq!(app_trigger("a"), None, "a letter alone is typing");
+        assert_eq!(app_trigger("SHIFT+a"), None);
+        assert_eq!(app_trigger("CTRL+ALT+BackSpace"), None, "the way out of the session");
+        assert_eq!(app_trigger("CTRL+ALT+F2"), None, "a VT");
+        assert_eq!(app_trigger("HYPER+a"), None);
+        assert_eq!(app_trigger("CTRL+nokey"), None);
+        assert!(same_combo("Ctrl+Shift+A", "shift+ctrl+a"));
+        let (bindings, _) = bindings("default", &[]);
+        assert!(combo_bound(&bindings, "Mod+Q"));
+        assert!(!combo_bound(&bindings, "Ctrl+Alt+P"));
+        let mods = ModifiersState { ctrl: true, shift: true, ..Default::default() };
+        assert!(combo_pressed("Ctrl+Shift+A", ModKey::Super, &mods, Keysym::A));
+        assert!(!combo_pressed("Ctrl+A", ModKey::Super, &mods, Keysym::a));
+    }
 
     fn mods(logo: bool, alt: bool, shift: bool) -> ModifiersState {
         ModifiersState { logo, alt, shift, ..Default::default() }

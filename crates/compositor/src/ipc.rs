@@ -195,11 +195,15 @@ fn accept(handle: &LoopHandle<'static, State>, stream: UnixStream) {
     };
     let writer = handle.clone();
     let mut buf = Vec::new();
+    let who = Rc::as_ptr(&conn) as usize;
     let result = handle.insert_source(Generic::new(stream, Interest::READ, Mode::Level), move |_, stream, state| {
         let mut chunk = [0; 4096];
         let n = match (&**stream).read(&mut chunk) {
             Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) => return Ok(PostAction::Continue),
-            Ok(0) | Err(_) => return Ok(PostAction::Remove),
+            Ok(0) | Err(_) => {
+                state.chooser_gone(who);
+                return Ok(PostAction::Remove);
+            }
             Ok(n) => n,
         };
         buf.extend_from_slice(&chunk[..n]);
@@ -211,6 +215,19 @@ fn accept(handle: &LoopHandle<'static, State>, stream: UnixStream) {
                         ipc.subscribers.push(conn.clone());
                     }
                     Ok(Response::Handled)
+                }
+                // Answered once the person picks.
+                Ok(Request::ChooseShare { displays, windows }) => {
+                    let (writer, conn) = (writer.clone(), conn.clone());
+                    let answer = Box::new(move |target| {
+                        let mut out = serde_json::to_vec(&Reply::Ok(Response::Chosen(target))).unwrap();
+                        out.push(b'\n');
+                        send(&writer, &conn, out);
+                    });
+                    match state.chooser_open(displays, windows, answer, who) {
+                        Ok(()) => continue,
+                        Err(e) => Err(e),
+                    }
                 }
                 Ok(request) => state.handle_request(request),
                 Err(e) => Err(format!("bad request: {e}")),
@@ -268,7 +285,7 @@ impl Subline {
         // A question changes nothing on screen: a bar polling the state keeps no display drawing.
         let question = matches!(
             request,
-            Request::Version | Request::State | Request::Bindings | Request::Outputs | Request::Inputs | Request::HomeApps | Request::EventStream | Request::Perf(PerfCommand::Status | PerfCommand::Dump { .. })
+            Request::Version | Request::State | Request::Bindings | Request::Outputs | Request::Inputs | Request::HomeApps | Request::AppShortcuts | Request::EventStream | Request::Perf(PerfCommand::Status | PerfCommand::Dump { .. })
         );
         if !question {
             self.request_redraw();
@@ -310,7 +327,10 @@ impl Subline {
                 Ok(Response::Handled)
             }
             Request::Outputs => Ok(Response::Outputs(self.outputs_state())),
+            Request::AppShortcuts => Ok(Response::AppShortcuts(self.app_shortcuts_state())),
+            Request::AppShortcutRemove { app_id, id } => self.app_shortcut_remove(&app_id, &id).map(|()| Response::Handled),
             Request::OutputAdd { .. } | Request::OutputRemove { .. } | Request::OutputSet(_) | Request::Screenshot { .. } => unreachable!("the backend's"),
+            Request::ChooseShare { .. } => unreachable!("answered later"),
             Request::PointerMotion { dx, dy } => {
                 let time = smithay::backend::input::InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
                 self.power_input();
@@ -475,6 +495,7 @@ impl Subline {
             color: self.color_state(),
             auto_brightness: self.brightness_state(),
             control: None,
+            chooser: self.chooser_state(),
         }
     }
 

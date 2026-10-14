@@ -128,6 +128,9 @@ impl State {
             let result = backend.screenshot(sub, output, &path);
             sub.screenshot_done(path, result);
         }
+        if sub.chooser_thumb_due(output) {
+            backend.chooser_thumb(sub, output);
+        }
         let captures = sub.captures_due(output);
         if !captures.is_empty() {
             backend.capture(sub, output, captures);

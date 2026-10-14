@@ -63,6 +63,7 @@ mod sound;
 mod strip;
 mod surfaces;
 mod switcher;
+mod chooser;
 mod text;
 mod tiles;
 mod touch;
@@ -209,7 +210,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if (drm || notifications) && !greeter {
         state.note_bus.serve = true;
         state.notes_follow();
-        portal::serve();
+        state.portal_start();
     }
     if headless.is_some() && system_services && std::env::var_os("DBUS_SYSTEM_BUS_ADDRESS").is_none() {
         return Err("--system-services headless needs DBUS_SYSTEM_BUS_ADDRESS: a bus of its own".into());

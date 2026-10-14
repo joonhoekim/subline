@@ -201,6 +201,11 @@ impl Subline {
         }
     }
 
+    /// Each window task bars know of, with its ext-foreign-toplevel-list identifier.
+    pub fn foreign_toplevel_ids(&self) -> Vec<(Window, String)> {
+        self.protocols.foreign_toplevels.toplevels.iter().map(|t| (t.window.clone(), t.ext.identifier())).collect()
+    }
+
     /// The window a foreign-toplevel-list handle stands for.
     pub fn foreign_toplevel_window(handle: &ForeignToplevelHandle) -> Option<Window> {
         handle.user_data().get::<Window>().cloned()
