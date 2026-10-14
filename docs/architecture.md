@@ -83,7 +83,7 @@ graph TB
     surfaces["surfaces.rs<br/>표면 표 SURFACES<br/>Here·Cx·Draw·Fx·Parts·Memo"]
     shell["shell.rs<br/>보기 상태: 홈·리본·오버뷰"]
     screens1["home.rs·overview.rs·tiles.rs·empty.rs<br/>dock.rs·strip.rs·focus.rs·wallpaper.rs"]
-    panel["panel.rs + panel/<br/>그릇·탭: monitor·media"]
+    panel["panel.rs + panel/<br/>그릇·탭: monitor(네 모양)·media"]
     notify["notify/<br/>server·model·view·touch·image"]
     cc["control_center/<br/>model·view·touch"]
     screens2["osk.rs·osd.rs·indicator.rs·launch.rs·cursor.rs"]
@@ -106,7 +106,7 @@ graph TB
   end
   subgraph outside["바깥"]
     ipcrs["ipc.rs<br/>소켓·요청·이벤트"]
-    providers["providers/<br/>mod·control·sampler·media"]
+    providers["providers/<br/>mod·control·sampler·trends·media"]
     misc["accent.rs·session_env.rs·xwayland.rs<br/>subline-desktop: .desktop·picture·terminal"]
   end
   main --> backend
@@ -339,7 +339,7 @@ sequenceDiagram
 
 스트립 밑에서 나오는 패널의 그릇은 `panel.rs`다. 쉬는 자리, 나오는 정도(`reveal`), 패널을 움직이는 손가락, 배경을 맡는다. 패널이 보이는 것은 페이지(`PageId`: 알림, control center, 시스템, 미디어)이고, 화면이 enum이라 `page_size`·`page_input`·`page_elements`·`pages_tick`·`pages_animating`이 페이지마다 나눈다. `PageInput`은 손가락(누른 포인터도 손가락으로 온다), 휠, 키를 담고, 페이지는 그 입력을 가졌는지 돌려준다. 페이지가 갖지 않은 세로 끌기는 그릇이 패널을 움직인다. 페이지의 보기 상태(`NotesView`, `CcView`, `MediaView`)는 디스플레이마다의 `Panel`에 있다. 알림의 규칙(들어온 알림 넣기, 배너 올리고 내리기, 만료, 밀어 보낸 것, 묶음 열기)은 `Notes`·`NotesView`의 메서드, control center의 것(안 보일 때 메뉴 잊기 `tick`, 길게 누른 항목 `held`)은 `CcView`의 메서드다. D-Bus 쪽(연결, 이름을 청하는 중, 이 세션이 알림을 맡는지)은 모델 밖 `Subline.note_bus`다.
 
-알림 패널은 탭 그릇이다: `panel_tabs`가 설정을 따라 알림·시스템(`panel/monitor.rs`)·미디어(`panel/media.rs`)를 늘어놓는다. 디스플레이마다 고른 탭(`Panel.tab`)과 탭이 선 자리(`Panel.slide`)를 갖는다. 머리를 누르면 그 탭으로, 옆으로 밀면 `slide`가 손가락을 따르고 놓으면 `snap_tab`으로 스프링으로 간다. 미는 동안 두 페이지를 내용 사각형으로 자른다(`Panel.clip`). 시스템 탭은 순수 함수 둘(`readings`, `layout`)과 그리기로, 미디어 탭은 순수한 `layout`·`seek_fraction`과 입력·그리기로 나뉜다. 스파크라인은 `draw::spark_bars`다.
+알림 패널은 탭 그릇이다: `panel_tabs`가 설정을 따라 알림·시스템(`panel/monitor.rs`)·미디어(`panel/media.rs`)를 늘어놓는다. 디스플레이마다 고른 탭(`Panel.tab`)과 탭이 선 자리(`Panel.slide`)를 갖는다. 머리를 누르면 그 탭으로, 옆으로 밀면 `slide`가 손가락을 따르고 놓으면 `snap_tab`으로 스프링으로 간다. 미는 동안 두 페이지를 내용 사각형으로 자른다(`Panel.clip`). 시스템 탭은 순수 함수 둘(`readings`, `layout`)과 그리기로 나뉘고, `layout`은 모양(`Style`: 목록, `monitor/cards.rs`, `monitor/graphs.rs`, `monitor/dots.rs`)마다 그릴 것(`Item`) 목록을 만든다. 그래프는 제공 층의 `Trends`(계열마다 크기가 정해진 고리 `Trend`)를 `Series`로 읽고, 고리·그래프·점 줄·점 글자는 `monitor/figure.rs`가 SVG로 그려 `Paint::figure`가 보이는 값의 해시로 붙든다(다른 그림처럼 쓰이지 않은 프레임 끝에 버린다). 미디어 탭은 순수한 `layout`·`seek_fraction`과 입력·그리기로 나뉜다. 스파크라인은 `draw::spark_bars`다.
 
 ### 셸 키트
 
