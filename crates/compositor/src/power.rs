@@ -17,7 +17,7 @@ use smithay::reexports::{
 };
 use subline_i18n::tr;
 use subline_ipc::PowerHook;
-use subline_power::{Effect, Event, KeyAction, Knobs, LidAction, Lock, Policy, Screen, Sleep};
+use subline_power::{Effect, Event, KeyAction, KeyLogind, Knobs, LidAction, Lock, Policy, Screen, Sleep};
 use subline_sysinfo::Charge;
 
 use crate::{
@@ -57,9 +57,15 @@ pub struct Power {
     ac_told: Option<bool>,
     dimmed_from: Option<f64>,
     logind: Option<mpsc::Sender<logind::Command>>,
+    /// What logind was told of the power key.
+    key_logind: Option<KeyLogind>,
     /// Asked of logind, or of nobody headless.
     delay: bool,
     suspends: u32,
+    /// The last of restart and power off asked for.
+    pub system: Option<&'static str>,
+    /// The logind session heard from.
+    session: Option<String>,
     warned: Option<u8>,
 }
 
@@ -93,8 +99,11 @@ impl Default for Power {
             ac_told: None,
             dimmed_from: None,
             logind: None,
+            key_logind: None,
             delay: false,
             suspends: 0,
+            system: None,
+            session: None,
             warned: None,
         }
     }
@@ -149,12 +158,18 @@ impl Subline {
             return;
         }
         self.power.knobs = knobs(&self.settings, self.power.idle);
+        let key = KeyLogind::of(self.settings.choice("power.key_logind")).unwrap_or(KeyLogind::Auto);
+        if self.power.logind.is_some() && self.power.key_logind != Some(key) {
+            self.power.key_logind = Some(key);
+            self.power_logind_do(logind::Command::PowerKey(key));
+        }
         let fx = self.power.policy.knobs_changed(&self.power.knobs);
         self.power_do(fx);
         self.power_event(Event::Tick);
     }
 
-    fn power_now(&self) -> Instant {
+    /// The policy's clock: now, and as far on as tests moved it.
+    pub fn power_now(&self) -> Instant {
         Instant::now() + self.power.ahead
     }
 
@@ -241,6 +256,10 @@ impl Subline {
             logind::Signal::PrepareForSleep(going) => Event::PrepareForSleep(going),
             logind::Signal::Lock => Event::SessionLock,
             logind::Signal::Unlock => Event::SessionUnlock,
+            logind::Signal::Session(id) => {
+                self.power.session = id;
+                return;
+            }
         });
     }
 
@@ -269,6 +288,7 @@ impl Subline {
             PowerHook::Advance { ms } => {
                 self.power.ahead += Duration::from_millis(ms);
                 self.power_event(Event::Tick);
+                self.lock_panel_idle();
             }
             PowerHook::PrepareForSleep(going) => self.power_event(Event::PrepareForSleep(going)),
             PowerHook::SessionLock => self.power_event(Event::SessionLock),
@@ -314,6 +334,8 @@ impl Subline {
             tries,
             sleep_delay: self.power.delay,
             suspends: self.power.suspends,
+            system: self.power.system.map(str::to_owned),
+            session: self.power.session.clone(),
         }
     }
 

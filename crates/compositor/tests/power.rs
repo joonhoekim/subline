@@ -158,3 +158,59 @@ fn on_the_charger_it_never_sleeps_by_itself() {
     advance(&c, 15.0 * 60.0);
     assert_eq!(power(&c).suspends, 1, "on battery after power.suspend_idle_min_battery");
 }
+
+fn press(c: &Compositor, code: u32, pressed: bool) {
+    c.send(Request::Key { code, pressed });
+}
+
+fn tap_key(c: &Compositor, code: u32) {
+    press(c, code, true);
+    press(c, code, false);
+}
+
+/// Mod+Esc, Super being Mod headless.
+fn power_menu(c: &Compositor) {
+    press(c, 125, true);
+    tap_key(c, 1);
+    press(c, 125, false);
+}
+
+#[test]
+fn mod_esc_opens_the_power_menu_whose_letters_act() {
+    let c = Compositor::start_with("952x1520", 0, &["--physical-keyboard"], &[]);
+    power_menu(&c);
+    assert!(c.state().control_center, "Mod+Esc: the control center, at its power menu");
+    tap_key(&c, 1);
+    wait_for("Esc closed it", || (!c.state().control_center).then_some(()));
+
+    power_menu(&c);
+    tap_key(&c, 19);
+    assert_eq!(power(&c).system, None, "a tap of R restarts nothing");
+    press(&c, 19, true);
+    wait_for("R held: restart asked for", || power(&c).system.filter(|s| s == "reboot"));
+    press(&c, 19, false);
+    press(&c, 25, true);
+    wait_for("P held: power off asked for", || power(&c).system.filter(|s| s == "power-off"));
+    press(&c, 25, false);
+    power_menu(&c);
+    wait_for("Mod+Esc again closed it", || (!c.state().control_center).then_some(()));
+
+    power_menu(&c);
+    tap_key(&c, 38);
+    let s = wait_for("L locked at once", || Some(c.state()).filter(locked_own));
+    assert!(!s.control_center, "the panel goes with it");
+    c.send(Request::Power(PowerHook::Unlock));
+    power_menu(&c);
+    tap_key(&c, 31);
+    wait_for("S slept at once", || (power(&c).suspends == 1).then_some(()));
+}
+
+#[test]
+fn x_held_in_the_power_menu_logs_out() {
+    let mut c = Compositor::start_with("952x1520", 0, &["--physical-keyboard"], &[]);
+    power_menu(&c);
+    tap_key(&c, 45);
+    assert!(c.alive(), "a tap of X does not log out");
+    press(&c, 45, true);
+    assert!(c.wait_exit(), "held, it does");
+}

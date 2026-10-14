@@ -195,3 +195,67 @@ fn the_unlock_hook_is_for_the_own_lock_only() {
     lock.unlock();
     wait_for("unlocked", || (!c.state().locked).then_some(()));
 }
+
+#[test]
+fn no_hangul_behind_the_lock() {
+    let c = start(&["--physical-keyboard"], None);
+    let before = c.state().osk_hangul;
+    key(&c, 100);
+    assert_ne!(c.state().osk_hangul, before, "right Alt as Hangul (korean:ralt_hangul) switches before the lock");
+    if before {
+        key(&c, 100);
+    }
+    assert!(c.state().osk_hangul);
+    let s = locked(&c);
+    assert!(!s.osk_hangul, "a password is Latin");
+    key(&c, 100);
+    assert!(!c.state().osk_hangul);
+    for code in [16, 17, 18, 28] {
+        key(&c, code);
+    }
+    let s = wait_for("unlocked by the Latin password", || Some(c.state()).filter(|s| !s.locked));
+    assert!(s.osk_hangul, "Hangul again, as before the lock");
+
+    let c = start(&[], None);
+    locked(&c);
+    c.tap((0.5, 0.45));
+    wait_for("the keyboard up", || c.state().osk.then_some(()));
+    c.wait_still();
+    assert!(!c.state().osk_hangul);
+    c.tap(keys::at(4, 3.875));
+    assert!(!c.state().osk_hangul, "한/영 does nothing behind the lock");
+    type_on_keys(&c, PASSWORD);
+    wait_for("unlocked", || (!c.state().locked).then_some(()));
+    c.wait_still();
+    // The keyboard went with the lock; called up again, 한/영 switches.
+    c.action(Action::ToggleKeyboard);
+    wait_for("the keyboard up", || c.state().osk.then_some(()));
+    c.wait_still();
+    let before = c.state().osk_hangul;
+    c.tap(keys::at(4, 3.875));
+    assert_ne!(c.state().osk_hangul, before, "and once unlocked it switches");
+}
+
+#[test]
+fn the_panel_goes_down_left_alone_as_lock_panel_idle_says() {
+    let advance = |c: &Compositor, ms| c.send(Request::Power(PowerHook::Advance { ms }));
+    let c = start(&["--physical-keyboard"], None);
+    locked(&c);
+    key(&c, 16);
+    advance(&c, 25_000);
+    let s = c.state();
+    assert_eq!((unlock(&s), s.power.typed), ("typing", 1), "0: only the screen going off puts it down");
+
+    let c = start(&["--physical-keyboard"], Some("version = 1\n[lock]\npanel_idle = 10\n"));
+    locked(&c);
+    key(&c, 16);
+    advance(&c, 6_000);
+    key(&c, 17);
+    advance(&c, 6_000);
+    let s = c.state();
+    assert_eq!((unlock(&s), s.power.typed), ("typing", 2), "a key counts again");
+    advance(&c, 5_000);
+    let s = c.state();
+    assert_eq!((unlock(&s), s.power.typed), ("locked", 0), "down, and what was typed gone");
+    assert!(s.locked);
+}

@@ -153,6 +153,7 @@ impl Subline {
                         return FilterResult::Forward;
                     };
                     state.keys.suppressed.swap_remove(i);
+                    state.panel_key_up(keysym.modified_sym());
                     return FilterResult::Intercept(None);
                 }
                 // As with xkb's own repeat, a new key stops the one repeating.

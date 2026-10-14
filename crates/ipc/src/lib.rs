@@ -152,6 +152,12 @@ pub struct PowerState {
     /// Times the shell asked logind to sleep.
     #[serde(default)]
     pub suspends: u32,
+    /// The last of `reboot` and `power-off` the shell asked logind for (the power menu).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system: Option<String>,
+    /// The logind session whose Lock and Unlock the shell hears (`loginctl unlock-session` it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -395,6 +401,9 @@ pub enum Action {
     Lock,
     /// Sleeps through logind, locking first as `lock.on_sleep` says.
     Suspend,
+    /// The control center's power menu, for the keyboard: its letters act (lock, sleep at once;
+    /// log out, restart, power off held), Esc closes. Again, it closes.
+    PowerMenu,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -430,6 +439,9 @@ pub struct ShellState {
     pub control_center: bool,
     pub notifications: bool,
     pub osk: bool,
+    /// The on-screen keyboard, and the physical one's built-in composition, type Hangul.
+    #[serde(default)]
+    pub osk_hangul: bool,
     pub notification_list: Vec<Notification>,
     /// The notification on the banner, while it is out.
     pub banner: Option<u32>,

@@ -351,7 +351,7 @@ impl super::Panel {
                 view.swipe = None;
                 true
             }
-            PageInput::Scroll { .. } | PageInput::Key { .. } => false,
+            PageInput::Scroll { .. } | PageInput::Key { .. } | PageInput::KeyUp { .. } => false,
         }
     }
 

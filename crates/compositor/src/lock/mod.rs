@@ -88,6 +88,10 @@ pub struct Lock {
     style_warned: Option<String>,
     /// The on-screen keyboard typed Hangul before the lock, which types a password in Latin.
     hangul: bool,
+    /// The unlock panel's last touch, on the power policy's clock, and whether a timer waits to
+    /// see it left alone (`lock.panel_idle`).
+    panel_touched: Instant,
+    panel_timer: bool,
     /// When the lock screen is next drawn anew by itself (its clock, a count down).
     wake: Option<Instant>,
     /// Where the password checks answer, tagged with the lock they were for.
@@ -110,6 +114,8 @@ impl Default for Lock {
             style_warned: None,
             answers: None,
             wake: None,
+            panel_touched: Instant::now(),
+            panel_timer: false,
             hangul: false,
             black: SolidColorBuffer::default(),
         }
@@ -212,8 +218,8 @@ impl Subline {
         tracing::info!(holder = ?self.lock.holder, "session unlocked");
         let hangul = self.lock.hangul;
         let auth = std::mem::replace(&mut self.lock.auth, Authenticator::Refuse);
-        let (style_warned, answers) = (self.lock.style_warned.take(), self.lock.answers.take());
-        self.lock = Lock { auth, style_warned, answers, ..Lock::default() };
+        let (style_warned, answers, panel_timer) = (self.lock.style_warned.take(), self.lock.answers.take(), self.lock.panel_timer);
+        self.lock = Lock { auth, style_warned, answers, panel_timer, ..Lock::default() };
         self.osk.manual = false;
         self.osk_latin(!hangul);
         self.request_redraw();

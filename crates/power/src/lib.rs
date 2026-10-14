@@ -66,6 +66,37 @@ impl KeyAction {
     }
 }
 
+/// Whether the shell keeps logind from acting on the power key (its `handle-power-key` block
+/// inhibitor, which also stops logind's long press).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyLogind {
+    /// Only where logind would act on a short press: `HandlePowerKey` is not `ignore`.
+    Auto,
+    Take,
+    Leave,
+}
+
+impl KeyLogind {
+    pub fn of(name: &str) -> Option<Self> {
+        Some(match name {
+            "auto" => Self::Auto,
+            "take" => Self::Take,
+            "leave" => Self::Leave,
+            _ => return None,
+        })
+    }
+
+    /// Whether to hold the inhibitor, given logind's `HandlePowerKey` (None: it could not be
+    /// read, as logind's default `poweroff`).
+    pub fn takes(self, handle_power_key: Option<&str>) -> bool {
+        match self {
+            Self::Take => true,
+            Self::Leave => false,
+            Self::Auto => handle_power_key != Some("ignore"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Knobs {
     /// How long before going off the screen dims; zero for never.
@@ -453,6 +484,18 @@ mod tests {
     }
 
     use Effect::*;
+
+    #[test]
+    fn the_power_key_is_taken_from_logind_only_where_logind_would_act_on_it() {
+        assert_eq!(KeyLogind::of("auto"), Some(KeyLogind::Auto));
+        assert_eq!(KeyLogind::of("grab"), None);
+        assert!(!KeyLogind::Auto.takes(Some("ignore")), "this tablet: logind leaves the short press, its long press stays");
+        assert!(KeyLogind::Auto.takes(Some("poweroff")));
+        assert!(KeyLogind::Auto.takes(Some("suspend")));
+        assert!(KeyLogind::Auto.takes(None), "unread, as logind's default");
+        assert!(KeyLogind::Take.takes(Some("ignore")));
+        assert!(!KeyLogind::Leave.takes(Some("poweroff")));
+    }
 
     #[test]
     fn idle_dims_then_goes_off_then_locks() {

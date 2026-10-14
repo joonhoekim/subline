@@ -7,7 +7,10 @@ use std::time::{Duration, Instant};
 use smithay::{
     input::keyboard::{Keysym, ModifiersState},
     output::Output,
-    reexports::calloop::channel,
+    reexports::calloop::{
+        channel,
+        timer::{TimeoutAction, Timer},
+    },
     utils::{Logical, Rectangle},
 };
 use subline_calendar::{NaiveDate, NaiveTime};
@@ -138,6 +141,7 @@ impl Subline {
     }
 
     fn lock_own_touch(&mut self, here: &Here, t_us: u64, event: TouchEvent) {
+        self.lock_panel_touched();
         let now = Instant::now();
         let (window, omega, threshold) = (self.recognizer.config.velocity_window_us, self.recognizer.config.spring_omega, here.mm(self.recognizer.config.move_threshold_mm));
         match event {
@@ -205,6 +209,7 @@ impl Subline {
             return;
         }
         let Some(view) = self.viewport() else { return };
+        self.lock_panel_touched();
         let bottom = (view.loc.y + view.size.h) as f64;
         let now = Instant::now();
         let config = &self.recognizer.config;
@@ -258,6 +263,7 @@ impl Subline {
     }
 
     fn lock_own_key(&mut self, evdev: u32, mods: &ModifiersState, sym: Keysym) {
+        self.lock_panel_touched();
         match evdev {
             code::ESC => return self.lock_close(),
             code::ENTER => return self.lock_submit(),
@@ -279,6 +285,7 @@ impl Subline {
 
     /// Text the on-screen keyboard typed.
     pub fn lock_type(&mut self, text: &str) {
+        self.lock_panel_touched();
         if self.lock.unlock.type_text(text) {
             self.request_redraw();
         }
@@ -339,6 +346,49 @@ impl Subline {
 
     pub fn lock_animating(&self) -> bool {
         self.lock.locked && self.lock.unlock.animating()
+    }
+
+    /// The person is at the panel: `lock.panel_idle` counts again, a timer waits to see it out.
+    fn lock_panel_touched(&mut self) {
+        self.lock.panel_touched = self.power_now();
+        self.lock_panel_arm();
+    }
+
+    fn lock_panel_idle_for(&self) -> Option<Duration> {
+        let idle = self.settings.number("lock.panel_idle");
+        (idle > 0.0).then(|| Duration::from_secs_f64(idle))
+    }
+
+    fn lock_panel_arm(&mut self) {
+        let Some(idle) = self.lock_panel_idle_for() else { return };
+        if self.lock.panel_timer {
+            return;
+        }
+        let left = (self.lock.panel_touched + idle).saturating_duration_since(self.power_now());
+        self.lock.panel_timer = true;
+        let _ = self.loop_handle.insert_source(Timer::from_duration(left), |_, _, state| {
+            state.lock.panel_timer = false;
+            state.lock_panel_idle();
+            TimeoutAction::Drop
+        });
+    }
+
+    /// The panel left up and untouched for `lock.panel_idle` goes down, and what was typed with
+    /// it; not while a password is being checked or shaken off.
+    pub fn lock_panel_idle(&mut self) {
+        let Some(idle) = self.lock_panel_idle_for() else { return };
+        let unlock = &self.lock.unlock;
+        if !self.lock.locked || !self.lock.holder.own() || !unlock.is_open() || unlock.dragging() {
+            return;
+        }
+        if matches!(unlock.stage, Stage::Checking | Stage::Wrong { .. }) {
+            // Counted again from the answer.
+            self.lock_panel_touched();
+        } else if self.power_now() >= self.lock.panel_touched + idle {
+            self.lock_close();
+        } else {
+            self.lock_panel_arm();
+        }
     }
 
     /// The screen went off: the panel goes down and what was typed with it.

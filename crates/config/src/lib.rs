@@ -120,7 +120,7 @@ const fn action(name: &'static str, label: fn() -> String, gesture: bool) -> Act
     Action { name, label, gesture }
 }
 
-const ACTION_LIST: [Action; 32] = [
+const ACTION_LIST: [Action; 33] = [
     action("focus-column-left", || tr!("action-focus-column-left"), true),
     action("focus-column-right", || tr!("action-focus-column-right"), true),
     action("focus-workspace-up", || tr!("action-focus-workspace-up"), true),
@@ -153,6 +153,7 @@ const ACTION_LIST: [Action; 32] = [
     action("cycle-windows-back", || tr!("action-cycle-windows-back"), false),
     action("lock", || tr!("action-lock"), false),
     action("suspend", || tr!("action-suspend"), false),
+    action("power-menu", || tr!("action-power-menu"), false),
 ];
 
 /// Every action, in the order a settings screen lists them.
@@ -323,6 +324,7 @@ pub static KNOBS: &[Knob] = &[
     text("lock.style", || tr!("setting-lock-style"), "e", || tr!("setting-lock-style-about")),
     text("lock.command", || tr!("setting-lock-command"), "", || tr!("setting-lock-command-about")),
     number("lock.idle_off", || tr!("setting-lock-idle-off"), 30.0, 0.0, 120.0, Unit::Seconds, || tr!("setting-lock-idle-off-about")),
+    number("lock.panel_idle", || tr!("setting-lock-panel-idle"), 0.0, 0.0, 300.0, Unit::Seconds, || tr!("setting-lock-panel-idle-about")),
     number("lock.retry", || tr!("setting-lock-retry"), 5.0, 0.0, 20.0, Unit::Count, || tr!("setting-lock-retry-about")),
     number("lock.retry_wait", || tr!("setting-lock-retry-wait"), 30.0, 0.0, 300.0, Unit::Seconds, || tr!("setting-lock-retry-wait-about")),
     number("power.suspend_idle_min_battery", || tr!("setting-power-suspend-idle-min-battery"), 15.0, 0.0, 240.0, Unit::Minutes, || tr!("setting-power-suspend-idle-min-battery-about")),
@@ -342,6 +344,14 @@ pub static KNOBS: &[Knob] = &[
         default: Value::Choice("off-lock"),
         unit: Unit::Plain,
         about: || tr!("setting-power-key-about"),
+    },
+    Knob {
+        key: "power.key_logind",
+        title: || tr!("setting-power-key-logind"),
+        kind: Kind::Choice(&["auto", "take", "leave"]),
+        default: Value::Choice("auto"),
+        unit: Unit::Plain,
+        about: || tr!("setting-power-key-logind-about"),
     },
     Knob {
         key: "workspaces.mode",

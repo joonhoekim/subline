@@ -1,7 +1,8 @@
 //! logind for the power policy: PrepareForSleep and the session's Lock and Unlock heard on
 //! threads of their own, and what the policy asks done (the sleep delay inhibitor, Suspend, the
 //! locked hint) on another; the compositor thread never waits on the bus. The lid is the
-//! policy's (a handle-lid-switch inhibitor); the power key stays as logind is set up for it.
+//! policy's (a handle-lid-switch inhibitor); the power key is too where `power.key_logind` says
+//! (a handle-power-key inhibitor), else it stays as logind is set up for it.
 
 use std::sync::mpsc;
 
@@ -16,11 +17,13 @@ const MANAGER_PATH: &str = "/org/freedesktop/login1";
 const MANAGER: &str = "org.freedesktop.login1.Manager";
 const SESSION: &str = "org.freedesktop.login1.Session";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Signal {
     PrepareForSleep(bool),
     Lock,
     Unlock,
+    /// The logind session whose Lock and Unlock are heard, by its id.
+    Session(Option<String>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +32,7 @@ pub enum Command {
     ReleaseDelay,
     Suspend,
     LockedHint(bool),
+    PowerKey(subline_power::KeyLogind),
 }
 
 pub fn start(out: channel::Sender<Signal>) -> mpsc::Sender<Command> {
@@ -39,6 +43,8 @@ pub fn start(out: channel::Sender<Signal>) -> mpsc::Sender<Command> {
             .and_then(|m| m.call::<_, _, OwnedObjectPath>("GetSessionByPID", &(std::process::id(),)))
             .inspect_err(|err| tracing::warn!(%err, "logind: not in a session; no Lock or Unlock from it"))
             .ok();
+        let id = session.as_ref().and_then(|path| Proxy::new(&conn, LOGIN, path.as_str(), SESSION).and_then(|s| s.get_property::<String>("Id")).ok());
+        let _ = out.send(Signal::Session(id));
         listen(&conn, MANAGER_PATH.to_owned(), MANAGER, "PrepareForSleep", out.clone());
         if let Some(path) = &session {
             listen(&conn, path.as_str().to_owned(), SESSION, "Lock", out.clone());
@@ -46,8 +52,19 @@ pub fn start(out: channel::Sender<Signal>) -> mpsc::Sender<Command> {
         }
         let lid = inhibit(&conn, "handle-lid-switch", "block");
         let mut delay: Option<OwnedFd> = None;
+        let mut key: Option<OwnedFd> = None;
         while let Ok(command) = rx.recv() {
             match command {
+                Command::PowerKey(mode) => {
+                    let handled = Proxy::new(&conn, LOGIN, MANAGER_PATH, MANAGER).and_then(|m| m.get_property::<String>("HandlePowerKey")).ok();
+                    let take = mode.takes(handled.as_deref());
+                    tracing::info!(?mode, handled, take, "logind: the power key");
+                    if !take {
+                        key = None;
+                    } else if key.is_none() {
+                        key = inhibit(&conn, "handle-power-key", "block");
+                    }
+                }
                 Command::TakeDelay if delay.is_none() => delay = inhibit(&conn, "sleep", "delay"),
                 Command::TakeDelay => {}
                 Command::ReleaseDelay => delay = None,
@@ -68,7 +85,7 @@ pub fn start(out: channel::Sender<Signal>) -> mpsc::Sender<Command> {
                 }
             }
         }
-        drop(lid);
+        drop((lid, key));
     });
     if spawned.is_err() {
         tracing::warn!("logind: no thread");
@@ -79,6 +96,7 @@ pub fn start(out: channel::Sender<Signal>) -> mpsc::Sender<Command> {
 fn inhibit(conn: &Connection, what: &str, mode: &str) -> Option<OwnedFd> {
     let why = match what {
         "sleep" => "The lock screen shows before sleeping",
+        "handle-power-key" => "subline does what the power key's knob says",
         _ => "subline does what the lid's knob says",
     };
     Proxy::new(conn, LOGIN, MANAGER_PATH, MANAGER)

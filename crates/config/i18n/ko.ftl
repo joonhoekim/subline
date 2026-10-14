@@ -32,6 +32,7 @@ action-cycle-windows = 창 바꾸기
 action-cycle-windows-back = 창 바꾸기 (거꾸로)
 action-lock = 잠그기
 action-suspend = 잠자기
+action-power-menu = 전원 메뉴
 
 ## Settings
 
@@ -137,6 +138,8 @@ setting-lock-command = 잠금 프로그램
 setting-lock-command-about = ext-session-lock으로 스스로 잠그는 프로그램(swaylock, 다른 셸의 잠금). 비우면 subline의 잠금 화면. 그것이 잠근 동안에도 아래 엣지를 끌면 화상 키보드가 나온다
 setting-lock-idle-off = 잠금 화면 꺼짐
 setting-lock-idle-off-about = 잠금 화면에서 손대지 않으면 이만큼(초) 뒤에 화면을 다시 끈다. 0이면 켜 둔다
+setting-lock-panel-idle = 잠금 칸 내리기
+setting-lock-panel-idle-about = 비밀번호 칸을 올려 두고 이만큼(초) 손대지 않으면 칸이 내려가고 친 것을 지운다. 0이면 화면이 꺼질 때만 내려간다
 setting-lock-retry = 기다리기 전 시도
 setting-lock-retry-about = 비밀번호를 이만큼 잇달아 틀리면 기다리게 한다. 0이면 기다리지 않는다
 setting-lock-retry-wait = 기다림
@@ -149,6 +152,8 @@ setting-power-lid = 덮개를 닫으면
 setting-power-lid-about = 다른 디스플레이 없이 덮개를 닫을 때: suspend(잔다), off(화면을 끄고 유휴처럼 잠근다), nothing(아무것도). 다른 디스플레이가 켜져 있으면 내장 패널만 끈다
 setting-power-key = 전원 키
 setting-power-key-about = 화면이 켜져 있을 때 전원 키를 짧게 누르면: off-lock(끄고 바로 잠금), off(끄기, 유휴처럼 잠금), suspend(잔다). 꺼져 있으면 켠다
+setting-power-key-logind = 전원 키와 logind
+setting-power-key-logind-about = logind가 전원 키를 다루지 못하게 막을지: auto(logind의 HandlePowerKey가 ignore가 아닐 때만 막는다), take(늘 막는다), leave(막지 않는다). 막으면 logind의 길게 누르기(HandlePowerKeyLongPress)도 듣지 않는다
 setting-workspaces-mode = 워크스페이스 방식
 setting-workspaces-mode-about = grid(격자): 화면 크기의 칸이 줄과 칸으로 놓이고, 한 칸의 창들은 칸을 반씩 나눠 쓴다. 빈 칸은 홈을 보인다. fixed(고정): 정한 수의 리본이 위아래로 늘 있고 비어도 남는다. 빈 워크스페이스는 홈을 보인다. dynamic(아래로 쌓기): 창을 놓으면 아래에 새 워크스페이스가 생기고 비면 사라진다
 setting-workspaces-count = 워크스페이스 수

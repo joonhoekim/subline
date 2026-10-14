@@ -1,6 +1,9 @@
 use std::time::Instant;
 
-use smithay::utils::{Logical, Point};
+use smithay::{
+    input::keyboard::{Keysym, ModifiersState},
+    utils::{Logical, Point},
+};
 use subline_config::Value;
 
 use crate::theme::LONG_PRESS;
@@ -80,11 +83,7 @@ impl crate::panel::Panel {
             }
             Hit::Power => self.cc.power_menu = !self.cc.power_menu,
             Hit::Cancel => self.cc.power_menu = false,
-            Hit::Suspend => {
-                self.cc.power_menu = false;
-                self.settle(PanelKind::ControlCenter, false, now, omega);
-                cx.fx.push(Fx::Power(subline_power::Event::Suspend));
-            }
+            Hit::Lock | Hit::Suspend => self.cc_power_now(cx, hit),
             Hit::Logout | Hit::Reboot | Hit::PowerOff => {}
             Hit::Media(method) => kit.providers.media_command(match method {
                 "Next" => MediaCommand::Next,
@@ -105,6 +104,50 @@ impl crate::panel::Panel {
                 Tap::Shell(_) => cx.fx.push(Fx::Tile(tile)),
             },
         }
+        cx.redraw();
+        true
+    }
+
+    /// Lock and sleep act at once; the menu goes with the panel.
+    fn cc_power_now(&mut self, cx: &mut Cx, hit: Hit) {
+        self.cc.power_menu = false;
+        self.settle(PanelKind::ControlCenter, false, Instant::now(), cx.config.spring_omega);
+        cx.fx.push(Fx::Power(if hit == Hit::Lock { subline_power::Event::Lock } else { subline_power::Event::Suspend }));
+    }
+
+    /// A key while the power menu shows: its letter acts, held for what cannot be taken back as
+    /// a button is; Esc closes.
+    pub(crate) fn cc_key(&mut self, cx: &mut Cx, sym: Keysym, mods: ModifiersState) -> bool {
+        if !self.cc.power_menu || mods.ctrl || mods.alt || mods.logo {
+            return false;
+        }
+        if sym == Keysym::Escape {
+            self.settle(PanelKind::ControlCenter, false, Instant::now(), cx.config.spring_omega);
+            cx.redraw();
+            return true;
+        }
+        let Some(hit) = power_key(sym) else { return false };
+        self.cc.keys = true;
+        match hit {
+            Hit::Lock | Hit::Suspend => self.cc_power_now(cx, hit),
+            // A key held repeats where the host repeats it: the first press holds.
+            _ if self.cc.hold.is_some_and(|(held, _)| held == hit) => {}
+            _ => {
+                let press = LongPress::arm(cx.loop_handle, LONG_PRESS, cx.output.clone(), |state, press, output| state.cc_held(&output, press));
+                self.cc.hold = Some((hit, press));
+            }
+        }
+        cx.redraw();
+        true
+    }
+
+    /// A letter let go before its hold filled: nothing happens, the fill goes.
+    pub(crate) fn cc_key_up(&mut self, cx: &mut Cx, sym: Keysym) -> bool {
+        let Some(hit) = power_key(sym) else { return false };
+        if !self.cc.hold.is_some_and(|(held, _)| held == hit) {
+            return false;
+        }
+        self.cc.hold = None;
         cx.redraw();
         true
     }

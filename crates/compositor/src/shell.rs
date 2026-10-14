@@ -73,6 +73,13 @@ impl Subline {
                 let open = !shell.panel.is_open(PanelKind::ControlCenter);
                 shell.panel.settle(PanelKind::ControlCenter, open, Instant::now(), self.recognizer.config.spring_omega);
             }
+            Action::PowerMenu => {
+                let open = !(shell.panel.is_open(PanelKind::ControlCenter) && shell.panel.cc.power_menu_shown());
+                if open {
+                    shell.panel.cc.power_menu_by_keys();
+                }
+                shell.panel.settle(PanelKind::ControlCenter, open, Instant::now(), self.recognizer.config.spring_omega);
+            }
             Action::Notifications => {
                 let open = !shell.panel.is_open(PanelKind::Notifications);
                 shell.panel.settle(PanelKind::Notifications, open, Instant::now(), self.recognizer.config.spring_omega);

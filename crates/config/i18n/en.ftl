@@ -32,6 +32,7 @@ action-cycle-windows = Switch windows
 action-cycle-windows-back = Switch windows backwards
 action-lock = Lock
 action-suspend = Sleep
+action-power-menu = Power menu
 
 ## Settings
 
@@ -137,6 +138,8 @@ setting-lock-command = Lock Client
 setting-lock-command-about = A program that locks the session itself through ext-session-lock (swaylock, a shell's lock). Empty uses subline's own lock screen. While it locks, a pull from the bottom edge still brings up the on-screen keyboard
 setting-lock-idle-off = Lock Screen Blank
 setting-lock-idle-off-about = Seconds untouched on the lock screen before the screen goes off again. 0 leaves it on
+setting-lock-panel-idle = Lock Panel Down
+setting-lock-panel-idle-about = Seconds the password panel stays up untouched before it goes down and what was typed is wiped. 0 puts it down only when the screen goes off
 setting-lock-retry = Tries Before Waiting
 setting-lock-retry-about = Wrong passwords in a row before the lock screen makes you wait. 0 never waits
 setting-lock-retry-wait = Wait
@@ -149,6 +152,8 @@ setting-power-lid = Lid Closed
 setting-power-lid-about = What closing the lid does when no other display is on: suspend (sleep), off (screen off, then locks as idle does), nothing. With another display on, only the built-in panel goes off
 setting-power-key = Power Key
 setting-power-key-about = A short press of the power key while the screen is on: off-lock (screen off and locked at once), off (screen off, locks as idle does), suspend (sleep). With the screen off it turns it on
+setting-power-key-logind = Power Key and logind
+setting-power-key-logind-about = Whether to keep logind from acting on the power key: auto (only when logind's HandlePowerKey is not ignore), take (always), leave (never). Taken, logind's long press (HandlePowerKeyLongPress) is not heard either
 setting-workspaces-mode = Workspace Mode
 setting-workspaces-mode-about = grid: screen-sized cells lie in rows and columns, and the windows in a cell share it in halves. An empty cell shows home. fixed: a set number of ribbons, one above another, that stay even when empty. An empty workspace shows home. dynamic (stack downward): placing a window makes a new workspace below, and an emptied one goes away
 setting-workspaces-count = Number of Workspaces

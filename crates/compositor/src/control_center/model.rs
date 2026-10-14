@@ -36,6 +36,7 @@ pub(super) enum Hit {
     Follow,
     Slider(usize),
     Media(&'static str),
+    Lock,
     Logout,
     Suspend,
     Reboot,
@@ -63,6 +64,8 @@ pub struct CcFacts {
 #[derive(Default)]
 pub struct CcView {
     pub(super) power_menu: bool,
+    /// The power menu came from the keyboard: its buttons show their keys.
+    pub(super) keys: bool,
     pub(super) slider: Option<(usize, f64)>,
     pub(super) hold: Option<(Hit, LongPress)>,
     /// The keyboard tile's menu.
@@ -76,6 +79,7 @@ impl CcView {
     fn tick(&mut self, shown: bool, now: Instant) {
         if !shown {
             self.power_menu = false;
+            self.keys = false;
             self.slider = None;
             self.expand = Reveal::at(0.0);
         }
@@ -96,6 +100,40 @@ impl CcView {
     fn animating(&self) -> bool {
         self.hold.is_some() || self.expand.is_moving()
     }
+
+    pub fn power_menu_shown(&self) -> bool {
+        self.power_menu
+    }
+
+    pub fn power_menu_by_keys(&mut self) {
+        self.power_menu = true;
+        self.keys = true;
+    }
+}
+
+/// The power menu's letters, as DankMaterialShell's: L lock, S sleep, X log out, R restart,
+/// P power off.
+pub(super) fn power_key(sym: smithay::input::keyboard::Keysym) -> Option<Hit> {
+    Some(match sym.key_char()?.to_ascii_lowercase() {
+        'l' => Hit::Lock,
+        's' => Hit::Suspend,
+        'x' => Hit::Logout,
+        'r' => Hit::Reboot,
+        'p' => Hit::PowerOff,
+        _ => return None,
+    })
+}
+
+pub(super) fn power_letter(hit: Hit) -> Option<&'static str> {
+    Some(match hit {
+        Hit::Lock => "L",
+        Hit::Suspend => "S",
+        Hit::Logout => "X",
+        Hit::Reboot => "R",
+        Hit::PowerOff => "P",
+        Hit::Cancel => "Esc",
+        _ => return None,
+    })
 }
 
 impl Subline {
@@ -175,10 +213,20 @@ impl Subline {
         self.haptic("tick");
         match hit {
             Hit::Logout => self.loop_signal.stop(),
-            Hit::Reboot => self.system(SystemCommand::Reboot),
-            Hit::PowerOff => self.system(SystemCommand::PowerOff),
+            Hit::Reboot => self.cc_system(SystemCommand::Reboot),
+            Hit::PowerOff => self.cc_system(SystemCommand::PowerOff),
             _ => {}
         }
+    }
+
+    /// Restart and power off, asked of logind; headless, only told.
+    fn cc_system(&mut self, command: SystemCommand) {
+        tracing::info!(?command, "asked of the system");
+        self.power.system = Some(match command {
+            SystemCommand::Reboot => "reboot",
+            _ => "power-off",
+        });
+        self.system(command);
     }
 
     pub fn cc_animating(&self) -> bool {
@@ -206,10 +254,21 @@ mod tests {
 
     #[test]
     fn away_it_forgets_the_menus() {
-        let mut cc = CcView { power_menu: true, slider: Some((VOLUME, 0.5)), ..CcView::default() };
+        let mut cc = CcView { power_menu: true, keys: true, slider: Some((VOLUME, 0.5)), ..CcView::default() };
         cc.tick(true, Instant::now());
         assert!(cc.power_menu);
         cc.tick(false, Instant::now());
-        assert!(!cc.power_menu && cc.slider.is_none());
+        assert!(!cc.power_menu && !cc.keys && cc.slider.is_none());
+    }
+
+    #[test]
+    fn the_power_menu_letters_are_dms_and_shown_on_their_buttons() {
+        use smithay::input::keyboard::Keysym;
+        for (sym, hit) in [(Keysym::l, Hit::Lock), (Keysym::S, Hit::Suspend), (Keysym::x, Hit::Logout), (Keysym::r, Hit::Reboot), (Keysym::p, Hit::PowerOff)] {
+            assert_eq!(power_key(sym), Some(hit));
+            assert_eq!(power_letter(hit).map(|l| l.to_ascii_lowercase()), sym.key_char().map(|c| c.to_ascii_lowercase().to_string()));
+        }
+        assert_eq!(power_key(Keysym::e), None);
+        assert_eq!(power_key(Keysym::Escape), None, "Esc closes, it is no item");
     }
 }

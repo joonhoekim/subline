@@ -68,9 +68,8 @@ pub enum PageInput {
     Cancel,
     /// Logical px, down and right positive.
     Scroll { pos: Point<f64, Logical>, delta: Point<f64, Logical> },
-    // No page takes keys yet; the tabs do.
-    #[allow(dead_code)]
     Key { sym: Keysym, mods: ModifiersState },
+    KeyUp { sym: Keysym },
 }
 
 /// Where a finger landed on a panel.
@@ -237,7 +236,9 @@ impl Panel {
             (PageId::ControlCenter, PageInput::Motion { pos, .. }) => self.cc_motion(cx, kit, paint, pos),
             (PageId::ControlCenter, PageInput::Up { start, panel_moved }) => self.cc_up(cx, kit, paint, start, !panel_moved),
             (PageId::ControlCenter, PageInput::Cancel | PageInput::Scroll { .. }) => false,
-            (_, PageInput::Key { .. }) => false,
+            (PageId::ControlCenter, PageInput::Key { sym, mods }) => self.cc_key(cx, sym, mods),
+            (PageId::ControlCenter, PageInput::KeyUp { sym }) => self.cc_key_up(cx, sym),
+            (_, PageInput::Key { .. } | PageInput::KeyUp { .. }) => false,
         }
     }
 
@@ -609,6 +610,16 @@ impl Subline {
     /// A key goes to the panel shown on this display before the app.
     pub fn panel_key(&mut self, sym: Keysym, mods: ModifiersState) -> bool {
         self.with_panel_here(|panel, cx, kit, paint| panel.key(cx, kit, paint, sym, mods)).unwrap_or(false)
+    }
+
+    /// A key let go, for the page that took its press.
+    pub fn panel_key_up(&mut self, sym: Keysym) -> bool {
+        self.with_panel_here(|panel, cx, kit, paint| {
+            let Some(kind) = panel.kind else { return false };
+            let page = panel.page_of(kind);
+            panel.page_input(page, cx, kit, paint, PageInput::KeyUp { sym })
+        })
+        .unwrap_or(false)
     }
 
     pub fn panel_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>

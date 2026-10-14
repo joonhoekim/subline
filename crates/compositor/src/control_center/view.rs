@@ -31,6 +31,8 @@ pub(super) const TRACK_H: i32 = 6;
 pub(super) const MEDIA_H: i32 = 64;
 pub(super) const MEDIA_BUTTON: i32 = 40;
 pub(super) const POWER_H: i32 = 52;
+/// The key a power item answers to, as a key cap at its right end.
+pub(super) const KEY_CAP: i32 = 26;
 /// The keyboard tile's right end, which opens its menu.
 pub(super) const CHEVRON: i32 = 44;
 pub(super) const SUB_H: i32 = 60;
@@ -41,6 +43,7 @@ pub(super) const DETAIL_ON: [u8; 4] = [222, 234, 250, 255];
 pub(super) const CARD: [u8; 4] = [46, 49, 56, 255];
 pub(super) const DANGER: [u8; 4] = [120, 40, 34, 255];
 pub(super) const HOLD_DANGER: [u8; 4] = [214, 64, 50, 255];
+pub(super) const KEY_CAP_BG: [u8; 4] = [40, 40, 40, 40];
 
 pub(super) struct CcLayout {
     pub(super) size: Size<i32, Logical>,
@@ -67,7 +70,7 @@ impl crate::panel::Panel {
         let mut media = None;
         let mut sub = None;
         if self.cc.power_menu {
-            for hit in [Hit::Logout, Hit::Suspend, Hit::Reboot, Hit::PowerOff, Hit::Cancel] {
+            for hit in [Hit::Lock, Hit::Suspend, Hit::Logout, Hit::Reboot, Hit::PowerOff, Hit::Cancel] {
                 hits.push((Rectangle::new((x, y).into(), (inner, POWER_H).into()), hit));
                 y += POWER_H + GAP;
             }
@@ -145,6 +148,8 @@ impl crate::panel::Panel {
         let mut marks: Vec<(&'static str, Rectangle<i32, Logical>)> = Vec::new();
         let mut shapes: Vec<(Rectangle<i32, Logical>, i32, [u8; 4])> = Vec::new();
         let mut fills: Vec<(Rectangle<i32, Logical>, [u8; 4], f64)> = Vec::new();
+        // In front of the fills: a key cap is seen through a hold.
+        let mut caps: Vec<Rectangle<i32, Logical>> = Vec::new();
         let hold = self.cc.hold.map(|(hit, press)| (hit, press.fraction(frame)));
         texts.push((facts.battery.clone(), FONT, layout.header, WHITE, true));
         let tiles = facts.tiles.clone();
@@ -194,8 +199,9 @@ impl crate::panel::Panel {
                     };
                     marks.push((icon, center(rect, BUTTON_ICON)));
                 }
-                Hit::Logout | Hit::Suspend | Hit::Reboot | Hit::PowerOff | Hit::Cancel => {
+                Hit::Lock | Hit::Logout | Hit::Suspend | Hit::Reboot | Hit::PowerOff | Hit::Cancel => {
                     let (label, icon, color) = match hit {
+                        Hit::Lock => (tr!("control-lock"), Some("system-lock-screen-symbolic"), RAISED),
                         Hit::Logout => (tr!("control-log-out"), Some("system-log-out-symbolic"), RAISED),
                         Hit::Suspend => (tr!("control-suspend"), Some("weather-clear-night-symbolic"), RAISED),
                         Hit::Reboot => (tr!("control-restart"), Some("system-reboot-symbolic"), RAISED),
@@ -208,10 +214,18 @@ impl crate::panel::Panel {
                         at.x += BUTTON_ICON + 12;
                     }
                     texts.push((label, FONT, at, WHITE, true));
-                    if !matches!(hit, Hit::Cancel | Hit::Suspend) {
+                    let mut right = rect.loc.x + rect.size.w - PAD;
+                    if let Some(letter) = power_letter(*hit).filter(|_| self.cc.keys) {
+                        let w = paint.label(letter, FONT_SMALL, WHITE, scale).size.w;
+                        let cap = Rectangle::new((right - (w + 14).max(KEY_CAP), rect.loc.y + (rect.size.h - KEY_CAP) / 2).into(), ((w + 14).max(KEY_CAP), KEY_CAP).into());
+                        texts.push((letter.to_owned(), FONT_SMALL, Point::from((cap.loc.x + (cap.size.w - w) / 2, cap.loc.y + KEY_CAP / 2)), WHITE, true));
+                        caps.push(cap);
+                        right = cap.loc.x - GAP;
+                    }
+                    if !matches!(hit, Hit::Cancel | Hit::Suspend | Hit::Lock) {
                         let hint_text = tr!("control-hold");
                         let hint = paint.label(&hint_text, FONT_SMALL, DETAIL_ON, scale).size.w;
-                        texts.push((hint_text, FONT_SMALL, rect.loc + Point::from((rect.size.w - PAD - hint, rect.size.h / 2)), DETAIL_ON, true));
+                        texts.push((hint_text, FONT_SMALL, Point::from((right - hint, rect.loc.y + rect.size.h / 2)), DETAIL_ON, true));
                     }
                     if let Some((_, p)) = hold.filter(|(h, _)| h == hit) {
                         fills.push((*rect, if *hit == Hit::PowerOff { HOLD_DANGER } else { ACCENT }, p));
@@ -267,6 +281,9 @@ impl crate::panel::Panel {
             if let Some(icon) = icons.named(name, px).ready() {
                 elements.extend(icon.shell(renderer, rect, scale, 1.0));
             }
+        }
+        for cap in caps {
+            elements.extend(paint.rounded(cap.size, 6, KEY_CAP_BG, scale).shell(renderer, cap.loc, scale, 1.0));
         }
         for (rect, color, p) in fills {
             elements.extend(crate::draw::progress_fill(paint, renderer, rect, rect.size.h / 2, color, p, scale, 1.0));

@@ -430,6 +430,7 @@ impl Subline {
             control_center: self.desk().shell.panel.is_open(crate::panel::PanelKind::ControlCenter),
             notifications: self.desk().shell.panel.is_open(crate::panel::PanelKind::Notifications),
             osk: self.osk.is_up(),
+            osk_hangul: self.osk_hangul(),
             notification_list,
             banner,
             home_bakes: self.home.bakes,

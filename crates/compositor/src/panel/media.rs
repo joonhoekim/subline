@@ -237,7 +237,7 @@ impl super::Panel {
                 self.media.seek = None;
                 true
             }
-            PageInput::Scroll { .. } | PageInput::Key { .. } => false,
+            PageInput::Scroll { .. } | PageInput::Key { .. } | PageInput::KeyUp { .. } => false,
         }
     }
 
