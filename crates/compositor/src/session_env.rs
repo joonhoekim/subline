@@ -58,9 +58,11 @@ pub fn start(manager: Manager, socket: &OsStr) {
                 tracing::warn!(?status, "could not update the D-Bus activation environment");
             }
             // Portals already running serve another display; stopped, they start again on demand.
-            let _ = Command::new("systemctl")
-                .args(["--user", "stop", "xdg-desktop-portal.service", "xdg-desktop-portal-gtk.service", "xdg-desktop-portal-gnome.service"])
-                .status();
+            // One that lost the display in an in-place restart may have failed its way past its
+            // start limit, which would refuse the demand.
+            let portals = ["xdg-desktop-portal.service", "xdg-desktop-portal-gtk.service", "xdg-desktop-portal-gnome.service"];
+            let _ = Command::new("systemctl").args(["--user", "stop"]).args(portals).status();
+            let _ = Command::new("systemctl").args(["--user", "reset-failed"]).args(portals).stderr(std::process::Stdio::null()).status();
             // The desktop entries in autostart (systemd's generator honors OnlyShowIn/NotShowIn
             // against XDG_CURRENT_DESKTOP, set just above): the polkit agent among them. Their
             // target refuses a start of its own; the session's target wants it. After an in-place
