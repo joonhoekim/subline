@@ -32,6 +32,7 @@ mod search;
 mod sound;
 mod state;
 mod system;
+mod tiles;
 mod ui;
 mod users;
 mod widgets;

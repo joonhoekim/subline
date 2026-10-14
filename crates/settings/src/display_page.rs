@@ -18,6 +18,9 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
             g.add(fit);
         }
         page.add(&g);
+        if group.keys.contains(&"panel.calendar_tab") {
+            page.add(&crate::tiles::group(ctx.file));
+        }
     }
     page
 }
