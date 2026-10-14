@@ -140,11 +140,14 @@ pub struct Session<W> {
     /// Each saved grid cell's shape, its focused tile and its number of windows, by grid and
     /// cell, when the grid is as it was saved.
     shapes: HashMap<(usize, usize), (Shape, usize, usize)>,
+    /// Second and later windows of an app, started once its window before has come: two
+    /// starts at once race for one profile (a browser's), and the loser only shows an error.
+    later: Vec<(String, String)>,
 }
 
 impl<W> Default for Session<W> {
     fn default() -> Self {
-        Self { enabled: false, saved: Saved::default(), save_pending: false, slots: Vec::new(), until: None, shapes: HashMap::new() }
+        Self { enabled: false, saved: Saved::default(), save_pending: false, slots: Vec::new(), until: None, shapes: HashMap::new(), later: Vec::new() }
     }
 }
 
@@ -193,7 +196,11 @@ impl<W: PartialEq + Clone> Session<W> {
                     let (active, focused) = (c == ws.active, c == ws.active && w == grid.active);
                     let slot = Slot { grid: g, workspace: w, column: c, at: target(g, w), app_id: col.app_id.clone(), width: col.width, active, focused, taken: None };
                     self.slots.push(slot);
-                    commands.push(command);
+                    if self.slots.iter().filter(|s| s.app_id == col.app_id).count() > 1 {
+                        self.later.push((col.app_id.clone(), command));
+                    } else {
+                        commands.push(command);
+                    }
                 }
             }
         }
@@ -225,7 +232,14 @@ impl<W: PartialEq + Clone> Session<W> {
     /// The windows not back by now are not awaited any more.
     pub fn give_up(&mut self) {
         self.slots.clear();
+        self.later.clear();
         self.until = None;
+    }
+
+    /// The command to start app `app_id`'s next awaited window, once one of its windows came.
+    pub fn next_start(&mut self, app_id: &str) -> Option<String> {
+        let i = self.later.iter().position(|(id, _)| id == app_id)?;
+        Some(self.later.remove(i).1)
     }
 
     /// A window of app `app_id` at its first commit, before it is first sized: one awaited goes
@@ -404,6 +418,24 @@ mod tests {
         let order: Vec<u32> = again.get(0).workspaces().iter().flat_map(|w| w.columns().iter().map(|c| c.window)).collect();
         assert_eq!(order, [11, 12, 13]);
         assert_eq!(restore.window_ready(&mut again, &14, "app3", false, false), Ready::Width(ColumnWidth::Full));
+    }
+
+    #[test]
+    fn an_app_with_two_windows_is_started_again_once_its_first_came() {
+        let mut grids = Numbered::default();
+        grids.send_home(0, String::new());
+        for window in [1, 2, 3] {
+            grids.get_mut(0).place(&window, window as usize - 1, 0, ColumnWidth::Half, true);
+        }
+        let app = |w: &u32| Some(if *w == 3 { "other".to_owned() } else { "browser".to_owned() });
+        let saved = Session::<u32>::default().capture(&grids, app, false, None, [("M".to_owned(), 0)].into_iter());
+        let mut again = Numbered::default();
+        let mut restore = Session::<u32>::default();
+        let commands = restore.start(&saved, &mut again, Some("main".into()), true, false, true, |id| Some(format!("run {id}")));
+        assert_eq!(commands, ["run browser", "run other"], "one start each at first");
+        assert_eq!(restore.next_start("other"), None);
+        assert_eq!(restore.next_start("browser").as_deref(), Some("run browser"), "the second once the first came");
+        assert_eq!(restore.next_start("browser"), None);
     }
 
     #[test]

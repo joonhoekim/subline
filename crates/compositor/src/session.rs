@@ -110,6 +110,9 @@ impl Subline {
         let Some(app_id) = ipc_window(window).app_id else { return };
         let kept = self.layout().kept();
         let stay = kept && self.settings.choice("workspaces.start") == "default";
+        if let Some(command) = self.session.next_start(&app_id) {
+            self.launch(&command, None);
+        }
         match self.session.window_ready(&mut self.grids, window, &app_id, kept, stay) {
             Ready::Placed(grid) => self.grid_shown_changed(grid),
             Ready::Width(width) => self.layout_mut().set_width(window, width),
