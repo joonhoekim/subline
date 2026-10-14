@@ -13,9 +13,9 @@ const CARD_PAD: i32 = 12;
 const RING: i32 = 58;
 const BIG: f32 = 20.0;
 const ROW_H: i32 = 36;
-const LABEL_W: i32 = 84;
+const LABEL_W: i32 = 100;
 /// Room kept at a row's right for its value.
-const VALUE_W: i32 = 150;
+const VALUE_W: i32 = 168;
 const TREND_H: i32 = 18;
 const CORES_H: i32 = 10;
 
