@@ -437,6 +437,8 @@ impl Subline {
             rotation_lock: self.rotation.lock,
             long_presses_waiting: crate::touch::LONG_PRESSES_WAITING.load(std::sync::atomic::Ordering::Relaxed),
             settings_reads: self.settings_reads,
+            status: crate::status::Status::new(&self.providers, String::new()).names(),
+            glyph_bakes: self.paint.glyph_bakes,
         }
     }
 

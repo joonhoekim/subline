@@ -106,6 +106,13 @@ impl Compositor {
         }
     }
 
+    /// Where `path` of the machine it reads is, its parent made.
+    pub fn machine(&self, path: &str) -> PathBuf {
+        let path = self.dir.join("machine").join(path.trim_start_matches('/'));
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        path
+    }
+
     /// Waits, a finger down, until every long press armed has come due: held for as long as the
     /// compositor takes a hold to be, however slowly it runs.
     pub fn wait_held(&self) {

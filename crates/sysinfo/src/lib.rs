@@ -1,5 +1,5 @@
 //! What the kernel tells about the machine through /proc and /sys: processor, memory, disks,
-//! network, temperatures, battery, backlight and GPU. Read-only, and never debugfs.
+//! network, Bluetooth, temperatures, battery, backlight and GPU. Read-only, and never debugfs.
 //!
 //! Every sampler reads below a [`Root`], "/" on a machine and a fixture tree in tests. Rates come
 //! from the difference to the previous sample.
@@ -10,6 +10,7 @@ use std::{
     time::Instant,
 };
 
+pub mod bluetooth;
 pub mod cpu;
 pub mod disk;
 pub mod gpu;
@@ -18,6 +19,7 @@ pub mod net;
 pub mod power;
 pub mod sensors;
 
+pub use bluetooth::Bluetooth;
 pub use cpu::Cpu;
 pub use disk::Disks;
 pub use gpu::Gpu;

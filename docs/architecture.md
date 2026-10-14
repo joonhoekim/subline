@@ -15,7 +15,7 @@ graph LR
   gesture["subline-gesture<br/>터치 인식기·엣지·속도·스프링"]
   osk["subline-osk-layout<br/>OSK 배열·히트"]
   hangul["subline-hangul<br/>두벌식 오토마타"]
-  sysinfo["subline-sysinfo<br/>/proc·sysfs 읽기: CPU·메모리·디스크·네트워크<br/>온도·배터리·밝기·GPU"]
+  sysinfo["subline-sysinfo<br/>/proc·sysfs 읽기: CPU·메모리·디스크·네트워크<br/>블루투스·온도·배터리·밝기·GPU"]
   voice["subline-voice<br/>TTS, 따로 진행 중"]
   check["subline-check<br/>uinput 주입·잠금 클라이언트<br/>실기기 검사"]
   i18n["subline-i18n<br/>언어 고르기·Fluent 카탈로그·tr!"]
@@ -234,7 +234,7 @@ classDiagram
 | 13 | 프레임마다 레이아웃(`surfaces::Memo`: 독, 오버뷰의 워크스페이스 줄과 격자 단추, 알림 목록)은 그 프레임(`self.frame`)과 다시 그리기 요청 수(`layout_stamp`, 화면 안에서는 `Cx.stamp`)가 같은 동안만 쓴다. 다시 그리기를 부르지 않고 배치되는 것을 바꾸는 코드는 `layouts_changed()`를 부른다(알림 카드가 오고 갈 때, 틈이 닫힐 때). | 약속 |
 | 14 | 표면 표의 그리기·차지·틱 순서는 오늘 차례 그대로다(앞 틱이 옮긴 것을 뒤 틱이 읽는다). | 시험(`the_orders_are_todays`) |
 | 15 | 컴포지터가 읽는 설정 키는 모두 설정 표에 있다. 동작 표(`ACTIONS`)와 `ipc::Action`이 양쪽으로 맞는다. | 시험(`every_key_the_code_reads_is_a_knob`, 설정 앱 시험) |
-| 16 | 셸이 프레임마다 하는 그리기는 바뀐 것만 래스터하거나 굽는다 \[잠정\]: 글자와 모양은 `Paint`가 내용으로 들고 있고, 크기가 계속 바뀌는 큰 둥근 판(패널 배경)은 `draw::rounded_slab`(작은 모양에서 자른 두 끝과 단색 가운데)이라 크기마다 새로 래스터하지 않는다. 홈은 층을 한 번 굽고(`home::Bands`) 스크롤과 키보드는 그 띠를 옮기고 자르기만 한다. 화상 키보드는 판과 키, 글자를 두 텍스처로 굽고 눌린 키·미리보기·팝업만 요소로 그 위에 둔다(`osk::OskBaked`). 굽기(`bake.rs`)는 damage 추적 없이 요소를 그대로 그리고, 구운 쪽이 쓴 글자는 `Paint`에서 그 주인(`text::Hold`)이 붙든다. | 시험(`the_panel_grows_with_its_page_without_rasterizing_it`, `home_is_drawn_once_and_moved_until_it_changes`, `the_keyboard_is_drawn_once_and_pressed_keys_go_over_it`), `tools/bench.sh` |
+| 16 | 셸이 프레임마다 하는 그리기는 바뀐 것만 래스터하거나 굽는다 \[잠정\]: 글자와 모양은 `Paint`가 내용으로 들고 있고, 크기가 계속 바뀌는 큰 둥근 판(패널 배경)은 `draw::rounded_slab`(작은 모양에서 자른 두 끝과 단색 가운데)이라 크기마다 새로 래스터하지 않는다. 홈은 층을 한 번 굽고(`home::Bands`) 스크롤과 키보드는 그 띠를 옮기고 자르기만 한다. 화상 키보드는 판과 키, 글자를 두 텍스처로 굽고 눌린 키·미리보기·팝업만 요소로 그 위에 둔다(`osk::OskBaked`). 스트립의 상태 그림(`status::Glyph`)은 SVG로 만들어 resvg로 래스터하고 `Paint`가 상태와 배율로 들고 있다. 굽기(`bake.rs`)는 damage 추적 없이 요소를 그대로 그리고, 구운 쪽이 쓴 글자는 `Paint`에서 그 주인(`text::Hold`)이 붙든다. | 시험(`the_panel_grows_with_its_page_without_rasterizing_it`, `home_is_drawn_once_and_moved_until_it_changes`, `the_keyboard_is_drawn_once_and_pressed_keys_go_over_it`, `glyphs_follow_the_machine_and_are_drawn_once`), `tools/bench.sh` |
 
 ## 흐름
 
@@ -330,6 +330,7 @@ sequenceDiagram
 - `Cx`는 Here에 화면이 읽기만 하는 것(그 격자의 `Layout`, 설정, 인식기 설정, 이벤트 루프)과 레이아웃 도장(`stamp`), 효과 목록(`fx`)을 더한다. `Draw`는 렌더러, 글자 캐시(`Paint`), 아이콘, 배율이다.
 - `Subline::parts(here, f)`가 `Subline`을 디스플레이의 `Desk`, `Cx`, 화면들이 같이 쓰는 상태(글자 캐시, 아이콘, 시스템 값, 홈, 알림, OSD, 표시기, 그리터)로 갈라 `f`에 준다. 화면은 제 상태만 바꾸고 나머지는 `Fx`로 적는다(다시 그리기, 진동, 독 보이기, 앱 실행, 자리에 앱 열기, 창으로 가기, 독 고정, 깨우기, 알림 동작·지우기, 스크린샷, 설정 앱, 설정 쓰기, 키보드 타일, 회전 잠금, 음량 소리, 화상 키보드 올리기). `parts`가 끝나면 Subline이 적힌 차례로 한다. 다른 디스플레이에서 온 것(틱, 길게 누르기)만 그 디스플레이를 잠깐 손에 들고 한다.
 - 디스플레이의 격자를 카메라로 본 모습(창이 그려지는 자리, 오버뷰의 벌림, 전체 격자의 줌과 밀기, 워크스페이스 목록과 격자 단추, 타일과 빈 칸의 자리, 끌어 놓을 곳)은 `Scene`(`overview.rs`)이고 Here와 그 `Desk`로 만든다.
+- 스트립 오른쪽의 상태 묶음은 `status.rs`다: `Status::new`가 제공 층의 스냅숏에서 그림(`Glyph`: 배터리의 양과 전원, Wi-Fi의 칸·연결 없음·연결 중, 블루투스와 연결)을 고르고, `place`가 그림·퍼센트·시계의 자리를 정해 스트립의 그리기와 히트 계산이 같은 폭을 쓴다. IPC 상태의 `status`가 그 그림의 이름이다.
 - 화면마다의 모양: OSD·표시기·스트립·빈 칸·그리터·독·패널과 페이지·홈·타일·오버뷰·포커스 선·배경은 제 구조체의 `render`(`Cx`나 `Scene`과 `Draw`), `tick`, `animating`을 갖고, 스트립·그리터·독·패널과 페이지·배너는 손가락도 제 메서드로 받는다. layer·잠금·실행 카드는 받은 디스플레이에 그린다. 커서와 OSK는 디스플레이를 하나만 갖는 전역 화면이다. 오버뷰·타일·홈 끌기·OSK·layer·잠금의 손가락은 아직 손에 든 디스플레이의 `impl Subline`이다([남은 것](#남은-것)).
 
 ### 패널

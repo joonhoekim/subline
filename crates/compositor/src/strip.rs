@@ -13,7 +13,7 @@ use smithay::{
 };
 use subline_ipc::{Action, View};
 
-use crate::theme::{ACCENT, FONT, FONT_SMALL, WHITE};
+use crate::theme::{ACCENT, FONT_SMALL, WHITE};
 use crate::{
     ipc::ipc_window,
     render::ShellElement,
@@ -21,6 +21,7 @@ use crate::{
     panel::PanelKind,
     shell::TopZone,
     state::Subline,
+    status::{Piece, Status},
     surfaces::{Cx, Draw, Here},
 };
 
@@ -94,7 +95,7 @@ pub struct Strip {
 /// What the strip shows besides the display's own layout.
 #[derive(Debug, Clone)]
 pub struct StripFacts {
-    pub status: String,
+    pub status: Status,
     /// Notifications kept.
     pub notes: usize,
     /// Grids there are.
@@ -192,7 +193,7 @@ impl Strip {
 
     /// As measured for a hit rather than drawn.
     pub fn layout_measured(cx: &Cx, facts: &StripFacts, paint: &mut crate::text::Paint) -> StripLayout {
-        Self::layout(cx, facts, paint.width(&facts.status, FONT))
+        Self::layout(cx, facts, facts.status.width(paint))
     }
 
     /// `along` is 0..1 across the screen.
@@ -275,9 +276,7 @@ impl Strip {
         let Draw { renderer, paint, icons, scale } = draw;
         let (renderer, scale) = (&mut **renderer, *scale);
         let view = cx.viewport;
-        let status = &facts.status;
-        let status_w = paint.label(status, FONT, WHITE, scale).size.w;
-        let layout = Self::layout(cx, facts, status_w);
+        let layout = Self::layout(cx, facts, facts.status.width(paint));
 
         let mut elements = Vec::new();
         let mut solids: Vec<(Rectangle<i32, Logical>, [f32; 4])> = Vec::new();
@@ -332,9 +331,13 @@ impl Strip {
         }
         let shape = paint.rounded(circle.size, HOME_D / 2, HOME_RING_COLOR, scale);
         elements.extend(shape.shell(renderer, circle.loc, scale, 1.0));
-        let label = paint.label(status, FONT, WHITE, scale);
-        let loc = Point::from((layout.status.loc.x, view.loc.y + (STRIP_H - label.size.h) / 2));
-        elements.extend(label.shell(renderer, loc, scale, 1.0));
+        for (piece, rect) in facts.status.place(paint, layout.status.loc.x, view.loc.y, STRIP_H) {
+            let label = match piece {
+                Piece::Glyph(glyph) => paint.glyph(glyph, scale),
+                Piece::Text(text, font, color) => paint.label(text, font, color, scale),
+            };
+            elements.extend(label.shell(renderer, rect.loc, scale, 1.0));
+        }
         solids.push((Rectangle::new(view.loc, (view.size.w, STRIP_H).into()), STRIP_BG));
         self.solids.resize_with(solids.len(), || SolidColorBuffer::new((1, 1), [0.0; 4]));
         for ((rect, color), buffer) in solids.into_iter().zip(self.solids.iter_mut()) {
@@ -359,16 +362,6 @@ pub enum StripClick {
     Edge(TopZone),
 }
 
-/// The strip's status: the network, the battery and the clock.
-pub fn status_text(system: &crate::providers::Providers) -> String {
-    format!(
-        "{}{}   {}",
-        if system.network.wifi_up { "Wi-Fi   " } else { "" },
-        system.battery.map(|b| format!("{:.0}%", b.percent)).unwrap_or_default(),
-        crate::time::clock()
-    )
-}
-
 impl Subline {
     // TODO: the hidden setting, where nothing is reserved and a top-edge pull peeks the strip.
     pub fn strip_reserve(&self) -> i32 {
@@ -376,7 +369,7 @@ impl Subline {
     }
 
     pub fn strip_facts(&self) -> StripFacts {
-        StripFacts { status: status_text(&self.providers), notes: self.notes.list.len(), grids: self.grid_count() }
+        StripFacts { status: Status::new(&self.providers, crate::time::clock()), notes: self.notes.list.len(), grids: self.grid_count() }
     }
 
     /// The strip of the display at hand, as measured for a hit.

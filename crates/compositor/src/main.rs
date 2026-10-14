@@ -69,6 +69,7 @@ mod touch;
 mod transform;
 mod turn;
 mod state;
+mod status;
 mod udev;
 mod wallpaper;
 mod winit;

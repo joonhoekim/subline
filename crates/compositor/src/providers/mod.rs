@@ -42,7 +42,7 @@ impl Consumer {
     fn wants(self) -> (&'static [Domain], Duration) {
         use Domain::*;
         match self {
-            Consumer::Strip => (&[Battery, Backlight, Network], Duration::from_secs(5)),
+            Consumer::Strip => (&[Battery, Backlight, Network, Bluetooth], Duration::from_secs(5)),
             Consumer::ControlCenter => (&[Battery, Backlight, Network, Bluetooth, Audio, Power, Media], Duration::from_secs(2)),
             Consumer::Monitor => (&[Monitor, Battery], Duration::from_secs(1)),
             Consumer::Media => (&[Media], Duration::from_secs(1)),
@@ -56,8 +56,10 @@ pub enum Domain {
     /// Percent and charging, from sysfs.
     Battery,
     Backlight,
-    /// Wi-Fi radio, connection and whether Wi-Fi is up, from NetworkManager (sysfs without it).
+    /// Wi-Fi radio, connection, whether Wi-Fi is up and its signal, from NetworkManager (sysfs
+    /// without it).
     Network,
+    /// The adapter's power and whether a device is connected, from BlueZ (sysfs without it).
     Bluetooth,
     Audio,
     /// Power profile, and UPower's time to empty or full.
@@ -204,6 +206,20 @@ pub struct Network {
     pub connection: Option<String>,
     /// A Wi-Fi connection is up.
     pub wifi_up: bool,
+    /// There is a Wi-Fi device.
+    pub wireless: bool,
+    /// Its signal, 0..100, while up; None where nothing tells it.
+    pub signal: Option<u8>,
+    /// Wi-Fi is on its way up.
+    pub connecting: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Bluetooth {
+    /// The adapter's power; None without an adapter (or BlueZ).
+    pub on: Option<bool>,
+    /// A device is connected.
+    pub connected: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -231,7 +247,7 @@ pub enum Update {
     Battery(Option<sysinfo::Battery>),
     Backlight(Option<f64>),
     Network(Network),
-    Bluetooth(Option<bool>),
+    Bluetooth(Bluetooth),
     Audio(Audio),
     Power(Power),
     Media(Media),
@@ -254,17 +270,17 @@ impl Update {
 }
 
 /// The domains each thread reads. Without the control thread (headless, the greeter) the sampler
-/// reads the network from sysfs.
+/// reads the network and Bluetooth from sysfs.
 const CONTROL: [Domain; 4] = [Domain::Network, Domain::Bluetooth, Domain::Audio, Domain::Power];
 const SAMPLER: [Domain; 3] = [Domain::Battery, Domain::Backlight, Domain::Monitor];
-const SAMPLER_ALONE: [Domain; 4] = [Domain::Battery, Domain::Backlight, Domain::Monitor, Domain::Network];
+const SAMPLER_ALONE: [Domain; 5] = [Domain::Battery, Domain::Backlight, Domain::Monitor, Domain::Network, Domain::Bluetooth];
 
 pub struct Providers {
     pub battery: Option<sysinfo::Battery>,
     backlight: Option<f64>,
     backlight_set: Option<Instant>,
     pub network: Network,
-    pub bluetooth: Option<bool>,
+    pub bluetooth: Bluetooth,
     pub audio: Audio,
     pub power: Power,
     pub media: Media,
@@ -284,7 +300,7 @@ impl Default for Providers {
             backlight: None,
             backlight_set: None,
             network: Network::default(),
-            bluetooth: None,
+            bluetooth: Bluetooth::default(),
             audio: Audio::default(),
             power: Power::default(),
             media: Media::default(),
@@ -463,7 +479,7 @@ mod tests {
         assert!(interest.set(Consumer::Strip, 1));
         assert!(!interest.set(Consumer::Strip, 1), "the same again changes nothing");
         assert_eq!(interest.period(Domain::Battery), S(5));
-        assert_eq!(interest.period(Domain::Bluetooth), None, "the strip does not show it");
+        assert_eq!(interest.period(Domain::Audio), None, "the strip does not show it");
         interest.set(Consumer::ControlCenter, 2);
         assert_eq!(interest.period(Domain::Battery), S(2));
         assert_eq!(interest.period(Domain::Bluetooth), S(2));

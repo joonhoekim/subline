@@ -1,12 +1,12 @@
 //! The sysfs and /proc side, on a thread of its own: battery, backlight, the system monitor, and
-//! the network where there is no control thread.
+//! the network and Bluetooth where there is no control thread.
 
 use std::{sync::mpsc, time::Instant};
 
 use smithay::reexports::calloop::channel;
 use subline_sysinfo::{self as sysinfo, Availability, Root, Sampler};
 
-use super::{Domain, Network, Periods, Schedule, Update};
+use super::{Bluetooth, Domain, Network, Periods, Schedule, Update};
 
 /// One look at the whole machine for the monitor.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -47,9 +47,10 @@ impl Monitor {
     }
 }
 
-/// Wi-Fi from sysfs: a wireless interface that is up.
-pub fn wifi_up(root: &Root) -> bool {
-    sysinfo::Network::sample(root, None, Instant::now()).is_some_and(|n| n.wifi_up())
+/// Wi-Fi from sysfs: whether a wireless interface is there and up, and its signal.
+pub fn network(root: &Root) -> Network {
+    let Some(n) = sysinfo::Network::sample(root, None, Instant::now()) else { return Network::default() };
+    Network { wifi_up: n.wifi_up(), wireless: n.wireless(), signal: n.wifi_signal(), ..Network::default() }
 }
 
 /// The plain reads; the monitor keeps state and is read on the thread.
@@ -58,7 +59,8 @@ pub fn read(root: &Root, domain: Domain) -> Option<Update> {
     Some(match domain {
         Domain::Battery => Update::Battery(sysinfo::Battery::sample(root, None, now)),
         Domain::Backlight => Update::Backlight(sysinfo::Backlight::sample(root, None, now).map(|b| b.fraction())),
-        Domain::Network => Update::Network(Network { wifi_up: wifi_up(root), ..Network::default() }),
+        Domain::Network => Update::Network(network(root)),
+        Domain::Bluetooth => Update::Bluetooth(sysinfo::Bluetooth::sample(root, None, now).map_or(Bluetooth::default(), |b| Bluetooth { on: Some(b.on), connected: b.connected })),
         _ => return None,
     })
 }

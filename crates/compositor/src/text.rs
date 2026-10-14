@@ -15,6 +15,8 @@ use smithay::{
     utils::{Logical, Point, Rectangle, Size, Transform},
 };
 
+use crate::status::Glyph;
+
 struct Text {
     fonts: FontSystem,
     cache: SwashCache,
@@ -207,6 +209,14 @@ fn keep_words(text: &str) -> String {
     out
 }
 
+impl Label {
+    /// Argb8888 pixels (premultiplied) shown `size` big (logical).
+    pub fn from_pixels(bgra: &[u8], pixels: (i32, i32), size: Size<i32, Logical>) -> Self {
+        let buffer = MemoryRenderBuffer::from_slice(bgra, Fourcc::Argb8888, pixels, 1, Transform::Normal, None);
+        Label { buffer, pixels, size }
+    }
+}
+
 /// A filled rounded rectangle (`radius` and `size` logical, `color` premultiplied RGBA).
 fn rounded(size: Size<i32, Logical>, radius: i32, color: [u8; 4], scale: f64) -> Label {
     let (w, h) = (((size.w as f64 * scale).round() as i32).max(1), ((size.h as f64 * scale).round() as i32).max(1));
@@ -248,12 +258,15 @@ pub struct Paint {
     labels: HashMap<(String, u32, [u8; 4], u64, Block), (Label, u64)>,
     shapes: HashMap<(i32, i32, i32, [u8; 4], u64), (Label, u64)>,
     sizes: HashMap<(String, u32, Block), (Size<i32, Logical>, u64)>,
+    glyphs: HashMap<(Glyph, u64), (Label, u64)>,
     frame: u64,
     /// Each display's last frame, by name: what it used then is kept until it draws again.
     drawn: Vec<(String, u64)>,
     holding: Option<Hold>,
     /// How many big shapes have been rasterized.
     pub big_shape_bakes: u64,
+    /// How many status glyphs have been rasterized.
+    pub glyph_bakes: u64,
 }
 
 /// A shape is big from this many pixels on.
@@ -300,6 +313,17 @@ impl Paint {
                 *big_shape_bakes += 1;
             }
             (label, frame)
+        });
+        entry.1 = entry.1.max(frame);
+        &entry.0
+    }
+
+    pub fn glyph(&mut self, glyph: Glyph, scale: f64) -> &Label {
+        let frame = self.stamp();
+        let Self { glyphs, glyph_bakes, .. } = self;
+        let entry = glyphs.entry((glyph, (scale * 100.0) as u64)).or_insert_with(|| {
+            *glyph_bakes += 1;
+            (glyph.raster(scale), frame)
         });
         entry.1 = entry.1.max(frame);
         &entry.0
@@ -355,6 +379,7 @@ impl Paint {
         spare.truncate(SPARE_SHAPES);
         self.shapes.retain(|k, e| kept(e.1) || spare.iter().any(|s| s.0 == *k));
         self.sizes.retain(|_, e| kept(e.1));
+        self.glyphs.retain(|_, e| kept(e.1));
         self.frame += 1;
     }
 
@@ -373,7 +398,7 @@ impl Paint {
     /// What `hold` holds goes at the frame's end unless used.
     pub fn release(&mut self, hold: Hold) {
         let (held, frame) = (hold.stamp(), self.frame);
-        for e in self.labels.values_mut().map(|e| &mut e.1).chain(self.shapes.values_mut().map(|e| &mut e.1)).chain(self.sizes.values_mut().map(|e| &mut e.1)) {
+        for e in self.labels.values_mut().map(|e| &mut e.1).chain(self.shapes.values_mut().map(|e| &mut e.1)).chain(self.sizes.values_mut().map(|e| &mut e.1)).chain(self.glyphs.values_mut().map(|e| &mut e.1)) {
             if *e == held {
                 *e = frame;
             }

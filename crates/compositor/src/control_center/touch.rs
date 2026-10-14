@@ -106,8 +106,8 @@ impl crate::panel::Panel {
                         }
                     }
                     1 => {
-                        if let Some(on) = s.bluetooth {
-                            s.bluetooth = Some(!on);
+                        if let Some(on) = s.bluetooth.on {
+                            s.bluetooth.on = Some(!on);
                             s.send(SystemCommand::Bluetooth(!on));
                         }
                     }

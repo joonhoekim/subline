@@ -143,7 +143,7 @@ impl Subline {
         };
         [
             (s.network.wifi, wifi),
-            (s.bluetooth, word(s.bluetooth)),
+            (s.bluetooth.on, word(s.bluetooth.on)),
             (Some(self.rotation.lock), word(Some(self.rotation.lock))),
             self.cc_keyboard_toggle(),
             (Some(self.notes.quiet), word(Some(self.notes.quiet))),

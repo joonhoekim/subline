@@ -14,7 +14,7 @@ use zbus::{
     zvariant::{OwnedObjectPath, OwnedValue},
 };
 
-use super::{Audio, Domain, Network, Periods, Power, Schedule, Times, Update};
+use super::{Audio, Bluetooth, Domain, Network, Periods, Power, Schedule, Times, Update};
 
 #[derive(Debug, Clone)]
 pub enum SystemCommand {
@@ -126,6 +126,10 @@ const LOGIN: &str = "org.freedesktop.login1";
 
 /// NM_ACTIVE_CONNECTION_STATE_ACTIVATED.
 const ACTIVATED: u32 = 2;
+/// NM_DEVICE_TYPE_WIFI.
+const DEVICE_WIFI: u32 = 2;
+/// NM_DEVICE_STATE_PREPARE up to NM_DEVICE_STATE_ACTIVATED.
+const CONNECTING: std::ops::Range<u32> = 40..100;
 
 impl Services {
     fn connect() -> Self {
@@ -220,7 +224,10 @@ impl Services {
     fn read(&self, domain: Domain) -> Option<Update> {
         Some(match domain {
             Domain::Network => Update::Network(self.network()),
-            Domain::Bluetooth => Update::Bluetooth(self.sys(BLUEZ, "/org/bluez/hci0", "org.bluez.Adapter1").and_then(|p| p.get_property::<bool>("Powered").ok())),
+            Domain::Bluetooth => {
+                let on = self.sys(BLUEZ, "/org/bluez/hci0", "org.bluez.Adapter1").and_then(|p| p.get_property::<bool>("Powered").ok());
+                Update::Bluetooth(Bluetooth { on, connected: on == Some(true) && !self.bluetooth_connected().is_empty() })
+            }
             Domain::Audio => Update::Audio(volume().map_or(Audio::default(), |(v, muted)| Audio { volume: Some(v), muted })),
             Domain::Power => Update::Power(self.power()),
             _ => return None,
@@ -231,7 +238,7 @@ impl Services {
     fn network(&self) -> Network {
         let nm = self.sys(NM, "/org/freedesktop/NetworkManager", NM);
         let Some(wifi) = nm.as_ref().and_then(|p| p.get_property::<bool>("WirelessEnabled").ok()) else {
-            return Network { wifi_up: super::sampler::wifi_up(&super::root()), ..Network::default() };
+            return super::sampler::network(&super::root());
         };
         let conn = self.system.as_ref();
         let active = |path: &OwnedObjectPath| -> Option<Proxy<'_>> { Proxy::new(conn?, NM, path.clone(), "org.freedesktop.NetworkManager.Connection.Active").ok() };
@@ -241,7 +248,31 @@ impl Services {
                 a.get_property::<String>("Type").is_ok_and(|t| t == "802-11-wireless") && a.get_property::<u32>("State").is_ok_and(|s| s == ACTIVATED)
             })
         });
-        Network { wifi: Some(wifi), connection, wifi_up }
+        let (wireless, signal, connecting) = self.wifi_device();
+        Network { wifi: Some(wifi), connection, wifi_up, wireless, signal: signal.filter(|_| wifi_up), connecting: connecting && !wifi_up }
+    }
+
+    /// Whether there is a Wi-Fi device, the signal of its access point, and whether it is on its
+    /// way up; the one that is up, else one that is coming up, else the first.
+    fn wifi_device(&self) -> (bool, Option<u8>, bool) {
+        let Some(conn) = self.system.as_ref() else { return (false, None, false) };
+        let nm = self.sys(NM, "/org/freedesktop/NetworkManager", NM);
+        let paths: Vec<OwnedObjectPath> = nm.and_then(|p| p.call("GetDevices", &()).ok()).unwrap_or_default();
+        let mut devices: Vec<(u32, OwnedObjectPath)> = paths
+            .into_iter()
+            .filter_map(|path| {
+                let device = Proxy::new(conn, NM, path.clone(), "org.freedesktop.NetworkManager.Device").ok()?;
+                (device.get_property::<u32>("DeviceType").ok()? == DEVICE_WIFI).then(|| (device.get_property::<u32>("State").unwrap_or(0), path))
+            })
+            .collect();
+        devices.sort_by_key(|(state, _)| std::cmp::Reverse(*state));
+        let Some((state, path)) = devices.into_iter().next() else { return (false, None, false) };
+        let signal = Proxy::new(conn, NM, path, "org.freedesktop.NetworkManager.Device.Wireless")
+            .ok()
+            .and_then(|w| w.get_property::<OwnedObjectPath>("ActiveAccessPoint").ok())
+            .filter(|ap| ap.as_str() != "/")
+            .and_then(|ap| Proxy::new(conn, NM, ap, "org.freedesktop.NetworkManager.AccessPoint").ok()?.get_property::<u8>("Strength").ok());
+        (true, signal, CONNECTING.contains(&state))
     }
 
     fn power(&self) -> Power {

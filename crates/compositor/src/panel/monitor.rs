@@ -316,8 +316,8 @@ mod tests {
             network: Some(Network {
                 at,
                 interfaces: vec![
-                    Interface { name: "eth0".into(), received: 0, sent: 0, receive_rate: Some(0.0), send_rate: Some(0.0), up: true, wireless: false },
-                    Interface { name: "wlan0".into(), received: 0, sent: 0, receive_rate: Some(1_500_000.0), send_rate: Some(30_000.0), up: true, wireless: true },
+                    Interface { name: "eth0".into(), received: 0, sent: 0, receive_rate: Some(0.0), send_rate: Some(0.0), up: true, wireless: false, signal: None },
+                    Interface { name: "wlan0".into(), received: 0, sent: 0, receive_rate: Some(1_500_000.0), send_rate: Some(30_000.0), up: true, wireless: true, signal: None },
                 ],
             }),
             sensors: Some(Sensors {

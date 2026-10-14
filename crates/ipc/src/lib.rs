@@ -399,6 +399,14 @@ pub struct ShellState {
     /// Times the settings file was read with something changed.
     #[serde(default)]
     pub settings_reads: u64,
+    /// What the strip's status glyphs show, left to right: "bluetooth" or "bluetooth-connected",
+    /// "wifi-0".."wifi-4", "wifi-connecting" or "wifi-disconnected", "battery-<percent>" with
+    /// "-low", "-charging" or "-plugged".
+    #[serde(default)]
+    pub status: Vec<String>,
+    /// How many times a status glyph has been drawn anew.
+    #[serde(default)]
+    pub glyph_bakes: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
