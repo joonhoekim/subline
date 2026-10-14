@@ -23,18 +23,18 @@ graph LR
   geom["subline-geom<br/>점·크기·사각형·여백·Rotation"]
   motion["subline-motion<br/>Motion·Slide·Scroller·Reveal·Camera"]
   desktop["subline-desktop<br/>.desktop·XDG 디렉터리·PATH·터미널<br/>그림 읽기·시계 글·theme"]
-  shellc["subline-shell<br/>셸 모델: 손가락"]
+  shellc["subline-shell<br/>셸 모델: 손가락·알림"]
   compositor --> config & ipc & gesture & osk & hangul & sysinfo & i18n & layoutc & geom & motion & desktop & shellc
   settings --> config & ipc & sysinfo & i18n
   config --> i18n & geom
   layoutc --> geom
   motion --> gesture & config
   desktop --> i18n
-  shellc --> geom & gesture
+  shellc --> geom & gesture & motion
   check --> ipc & gesture
 ```
 
-Smithay에 기대지 않는 크레이트(config, ipc, gesture, osk-layout, hangul, sysinfo, i18n, layout, geom, motion, desktop, shell)는 백엔드 없이 시험한다. sysinfo는 읽을 뿌리(기본 "/")를 받아 시험에서는 가짜 파일 나무를 읽는다. 백엔드에 기대지 않는 로직은 크레이트로 뺀다: 설정 앱과 나누는 것, 그리고 Smithay가 없는 곳(macOS 같은 다른 플랫폼)에서도 다시 쓸 모델이다. 배치 모델(`subline-layout`), 기하(`subline-geom`: `Point`·`Size`·`Rect`, 수 타입을 인자로 받고 기본은 `i32`, `Insets`, `Rotation`), 움직임(`subline-motion`: `Motion`·`Slide`·`Scroller`·`Reveal`·`banded`·`Camera`), 데스크톱의 바깥 것(`subline-desktop`: `.desktop` 읽기와 XDG 디렉터리, `on_path`, 터미널 고르기, 그림 읽기, 시계와 날짜의 글, `theme`), 셸 모델(`subline-shell`: 손가락 `touch`)이 나갔고, 컴포지터에 남은 순수 코드(EDID 읽기)와 모델도 차례로 뺀다(남은 것). 컴포지터는 옛 모듈 이름으로 부른다(`use subline_desktop as desktop`, `use subline_desktop::{picture, terminal, theme, time}`, `use subline_motion as motion`, `touch.rs`의 `pub use subline_shell::touch::*`). 컴포지터는 경계에서 `geom.rs`의 `to_smithay()`·`to_geom()`으로 Smithay의 타입과 바꾼다(둘 다 남의 타입이라 `From`을 둘 수 없다). 컴포지터 전체를 새 타입으로 바꾸지는 않는다. voice는 태블릿 전용이고 패키지(`-p subline -p subline-settings`)에 들지 않는다. check는 살아 있는 세션을 밖에서 몰고 확인하는 도구이고 역시 패키지에 들지 않는다([시험과 검증](testing.md)).
+Smithay에 기대지 않는 크레이트(config, ipc, gesture, osk-layout, hangul, sysinfo, i18n, layout, geom, motion, desktop, shell)는 백엔드 없이 시험한다. sysinfo는 읽을 뿌리(기본 "/")를 받아 시험에서는 가짜 파일 나무를 읽는다. 백엔드에 기대지 않는 로직은 크레이트로 뺀다: 설정 앱과 나누는 것, 그리고 Smithay가 없는 곳(macOS 같은 다른 플랫폼)에서도 다시 쓸 모델이다. 배치 모델(`subline-layout`), 기하(`subline-geom`: `Point`·`Size`·`Rect`, 수 타입을 인자로 받고 기본은 `i32`, `Insets`, `Rotation`), 움직임(`subline-motion`: `Motion`·`Slide`·`Scroller`·`Reveal`·`banded`·`Camera`), 데스크톱의 바깥 것(`subline-desktop`: `.desktop` 읽기와 XDG 디렉터리, `on_path`, 터미널 고르기, 그림 읽기, 시계와 날짜의 글, `theme`), 셸 모델(`subline-shell`: 손가락 `touch`, 알림의 목록·배너·묶기·패널 보기 상태 `notify`)이 나갔고, 컴포지터에 남은 순수 코드(EDID 읽기)와 모델도 차례로 뺀다(남은 것). 컴포지터는 옛 모듈 이름으로 부른다(`use subline_desktop as desktop`, `use subline_desktop::{picture, terminal, theme, time}`, `use subline_motion as motion`, `touch.rs`의 `pub use subline_shell::touch::*`). 컴포지터는 경계에서 `geom.rs`의 `to_smithay()`·`to_geom()`으로 Smithay의 타입과 바꾼다(둘 다 남의 타입이라 `From`을 둘 수 없다). 컴포지터 전체를 새 타입으로 바꾸지는 않는다. voice는 태블릿 전용이고 패키지(`-p subline -p subline-settings`)에 들지 않는다. check는 살아 있는 세션을 밖에서 몰고 확인하는 도구이고 역시 패키지에 들지 않는다([시험과 검증](testing.md)).
 
 **글과 언어** \[잠정\]: 사람에게 보이는 글은 크레이트마다 `i18n/en.ftl`·`i18n/ko.ftl`(Fluent)에 두고 코드에서는 `tr!("키")`, `tr!("키", n = 3)`로 부른다. 크레이트의 `i18n.rs`는 `subline_i18n::catalog!()` 한 줄이고, 두 파일을 바이너리에 넣으며 시험 하나를 만든다: 두 언어의 키가 같은지, `tr!`이 부르는 키가 다 있는지, 아무도 안 부르는 키가 없는지. 그래서 키는 늘 글자 그대로 쓰고(`format!`으로 만들지 않는다) 고를 것이 있으면 `match`로 쓴다. 언어는 기본으로 시스템 로케일을 따른다: gettext처럼 `LANGUAGE`(목록의 첫 지원 언어) → `LC_ALL` → `LC_MESSAGES` → `LANG`에서 고르고, 없는 언어나 `C`면 영어다. 설정 `appearance.language`(auto·en·ko)가 auto가 아니면 그 언어가 앞선다(`subline_i18n::choose`). 컴포지터는 설정을 읽을 때마다 고르고, 언어가 바뀌면 홈의 앱 목록(`.desktop`의 `Name[..]`도 그 언어로)과 프레임마다의 레이아웃을 버려 다음 프레임부터 새 언어로 그린다. 설정 앱은 창을 그 언어로 다시 만든다. 한국어에 없는 키는 영어로 보인다. 글을 보는 단위 시험은 `with_lang`으로 언어를 정하고, headless 시험(`tests/common`)은 `LANGUAGE=ko`로 띄운다. 설정 파일의 키와 값, 로그, IPC는 번역하지 않는다.
 
@@ -84,7 +84,7 @@ graph TB
     shell["shell.rs<br/>보기 상태: 홈·리본·오버뷰"]
     screens1["home.rs·overview.rs·tiles.rs·empty.rs<br/>dock.rs·strip.rs·focus.rs·wallpaper.rs"]
     panel["panel.rs + panel/<br/>그릇·탭: monitor·media"]
-    notify["notify/<br/>server·model·view·touch·image"]
+    notify["notify/<br/>server·model·view·touch·image<br/>모델은 subline-shell의 notify"]
     cc["control_center/<br/>model·view·touch"]
     screens2["osk.rs·osd.rs·indicator.rs·launch.rs·cursor.rs"]
     modal["greeter.rs·greetd.rs·lock.rs<br/>모달"]
@@ -337,7 +337,7 @@ sequenceDiagram
 
 ### 패널
 
-스트립 밑에서 나오는 패널의 그릇은 `panel.rs`다. 쉬는 자리, 나오는 정도(`reveal`), 패널을 움직이는 손가락, 배경을 맡는다. 패널이 보이는 것은 페이지(`PageId`: 알림, control center, 시스템, 미디어)이고, 화면이 enum이라 `page_size`·`page_input`·`page_elements`·`pages_tick`·`pages_animating`이 페이지마다 나눈다. `PageInput`은 손가락(누른 포인터도 손가락으로 온다), 휠, 키를 담고, 페이지는 그 입력을 가졌는지 돌려준다. 페이지가 갖지 않은 세로 끌기는 그릇이 패널을 움직인다. 페이지의 보기 상태(`NotesView`, `CcView`, `MediaView`)는 디스플레이마다의 `Panel`에 있다.
+스트립 밑에서 나오는 패널의 그릇은 `panel.rs`다. 쉬는 자리, 나오는 정도(`reveal`), 패널을 움직이는 손가락, 배경을 맡는다. 패널이 보이는 것은 페이지(`PageId`: 알림, control center, 시스템, 미디어)이고, 화면이 enum이라 `page_size`·`page_input`·`page_elements`·`pages_tick`·`pages_animating`이 페이지마다 나눈다. `PageInput`은 손가락(누른 포인터도 손가락으로 온다), 휠, 키를 담고, 페이지는 그 입력을 가졌는지 돌려준다. 페이지가 갖지 않은 세로 끌기는 그릇이 패널을 움직인다. 페이지의 보기 상태(`NotesView`, `CcView`, `MediaView`)는 디스플레이마다의 `Panel`에 있다. 알림의 모델(`Note`·`Notes`·`Banner`·`NotesView`·`NoteTouch`, 들어온 알림 넣기, 배너 올리고 내리기, 만료, 묶기, 밀어 보내기)은 `subline-shell`의 `notify`이고 그림·서버·패널 레이아웃의 타입을 인자로 받는다(`Note<I>`, `Notes<I, S>`, `NotesView<L>`). 컴포지터의 `notify/model.rs`가 그 타입을 `NoteImage`, D-Bus 쪽 `Bus`, 레이아웃의 `Memo`로 채운다. 손가락 처리(`notify/touch.rs`)는 레이아웃과 `Cx`에 엮여 남고 모델의 메서드를 부른다.
 
 알림 패널은 탭 그릇이다: `panel_tabs`가 설정을 따라 알림·시스템(`panel/monitor.rs`)·미디어(`panel/media.rs`)를 늘어놓는다. 디스플레이마다 고른 탭(`Panel.tab`)과 탭이 선 자리(`Panel.slide`)를 갖는다. 머리를 누르면 그 탭으로, 옆으로 밀면 `slide`가 손가락을 따르고 놓으면 `snap_tab`으로 스프링으로 간다. 미는 동안 두 페이지를 내용 사각형으로 자른다(`Panel.clip`). 시스템 탭은 순수 함수 둘(`readings`, `layout`)과 그리기로, 미디어 탭은 순수한 `layout`·`seek_fraction`과 입력·그리기로 나뉜다. 스파크라인은 `draw::spark_bars`다.
 

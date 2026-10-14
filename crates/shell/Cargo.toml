@@ -8,3 +8,4 @@ license.workspace = true
 [dependencies]
 subline-geom = { path = "../geom" }
 subline-gesture = { path = "../gesture" }
+subline-motion = { path = "../motion" }

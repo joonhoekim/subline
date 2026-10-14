@@ -5,7 +5,6 @@ use subline_gesture::{Axis, TouchEvent};
 
 use crate::{
     geom::{ToGeom, ToSmithay},
-    motion::Slide,
     panel::PageKit,
     state::Subline,
     surfaces::{Cx, Fx, Here},
@@ -13,15 +12,6 @@ use crate::{
     touch::TouchTrack,
 };
 use super::*;
-
-pub(super) struct NoteTouch {
-    pub(super) track: TouchTrack,
-    /// The card under the finger, if any; None on the banner means the banner.
-    pub(super) id: Option<u32>,
-    pub(super) stack: Option<String>,
-    pub(super) banner: bool,
-    pub(super) from: f64,
-}
 
 impl crate::panel::Panel {
     pub fn banner_claims(&mut self, cx: &Cx, notes: &Notes, paint: &mut Paint, event: TouchEvent) -> bool {
@@ -143,7 +133,7 @@ impl crate::panel::Panel {
         match touch.track.axis {
             Some(Axis::Horizontal) => {
                 touch.track.velocity.push(t_us, d.x);
-                for id in self.notes_swiped(kit.notes) {
+                for id in self.notes.swiped(kit.notes) {
                     if let Some(note) = kit.notes.list.iter_mut().find(|n| n.id == id) {
                         note.x.hold(d.x);
                     }
@@ -171,7 +161,7 @@ impl crate::panel::Panel {
         if touch.track.axis == Some(Axis::Horizontal) {
             let velocity = touch.track.velocity.velocity();
             self.notes.touch = Some(touch);
-            for id in self.notes_swiped(kit.notes) {
+            for id in self.notes.swiped(kit.notes) {
                 swipe_end(cx, kit.notes, id, velocity, now);
             }
             self.notes.touch = None;
@@ -186,7 +176,7 @@ impl crate::panel::Panel {
             return true;
         }
         if let Some((key, ..)) = layout.folds.iter().find(|(_, _, rect, _)| rect.to_f64().contains(start)) {
-            self.notes_open_group(cx, key.clone(), false);
+            self.notes.open_group(key.clone(), false, Instant::now(), cx.config.spring_omega);
             return true;
         }
         let Some(id) = touch.id else { return false };
@@ -198,19 +188,11 @@ impl crate::panel::Panel {
         if key.is_none()
             && let Some(group) = touch.stack
         {
-            self.notes_open_group(cx, group, true);
+            self.notes.open_group(group, true, Instant::now(), cx.config.spring_omega);
             return true;
         }
         cx.fx.push(Fx::NoteActivate(id, key));
         true
-    }
-
-    fn notes_swiped(&self, notes: &Notes) -> Vec<u32> {
-        let Some(touch) = &self.notes.touch else { return Vec::new() };
-        match &touch.stack {
-            Some(group) => notes.list.iter().filter(|n| n.group() == *group).map(|n| n.id).collect(),
-            None => touch.id.into_iter().collect(),
-        }
     }
 
     /// True if the list was scrolling and glides on; otherwise it springs back within its ends.
@@ -250,18 +232,12 @@ impl crate::panel::Panel {
         if let Some((_, layout)) = self.notes_now(cx, kit, paint, now) {
             self.notes_scroll_release(cx, &layout, None, now);
         }
-        for id in self.notes_swiped(kit.notes) {
+        for id in self.notes.swiped(kit.notes) {
             if let Some(note) = kit.notes.list.iter_mut().find(|n| n.id == id) {
                 note.x.go(0.0, 0.0, now, cx.config.spring_omega);
             }
         }
         self.notes.touch = None;
-    }
-
-    /// A group opened (laid out) or folded back into its stack.
-    fn notes_open_group(&mut self, cx: &Cx, key: String, open: bool) {
-        let (now, omega) = (Instant::now(), cx.config.spring_omega);
-        self.notes.groups.entry(key).or_insert_with(|| Slide::at(0.0)).go(if open { 1.0 } else { 0.0 }, 0.0, now, omega);
     }
 
     /// A list scrolled past its end since it shrank comes back within it.
@@ -278,13 +254,8 @@ impl crate::panel::Panel {
 
 /// A card let go sideways goes off if far enough or flicked, else back.
 fn swipe_end(cx: &Cx, notes: &mut Notes, id: u32, velocity: f64, now: Instant) {
-    let (omega, w) = (cx.config.spring_omega, note_w(cx.viewport) as f64);
     let fast = velocity.abs() / cx.mm(1.0) > cx.config.edge_flick_mm_s;
-    let Some(note) = notes.list.iter_mut().find(|n| n.id == id) else { return };
-    let x = note.x.value(now);
-    let flick = fast && velocity.signum() == x.signum();
-    let target = if x.abs() > w / 3.0 || flick { x.signum() * (w + 2.0 * LIST_PAD as f64) } else { 0.0 };
-    note.x.go(target, velocity, now, omega);
+    notes.swipe_end(id, velocity, fast, note_w(cx.viewport) as f64, 2.0 * LIST_PAD as f64, now, cx.config.spring_omega);
 }
 
 /// The banner's fingers on display `here`, the one they landed on.

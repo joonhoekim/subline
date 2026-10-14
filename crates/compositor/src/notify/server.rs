@@ -10,7 +10,7 @@ use std::{
 use smithay::reexports::calloop::{LoopHandle, channel};
 use zbus::zvariant::OwnedValue;
 
-use crate::{motion::{Reveal, Slide}, panel::PageId, state::Subline};
+use crate::{motion::Slide, panel::PageId, state::Subline};
 use super::*;
 
 pub(super) const PATH: &str = "/org/freedesktop/Notifications";
@@ -82,21 +82,6 @@ impl Server {
     }
 }
 
-/// Bodies may carry the spec's small markup even when it is not asked for; it is shown as text.
-pub(super) fn plain(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut in_tag = false;
-    for c in text.chars() {
-        match c {
-            '<' => in_tag = true,
-            '>' if in_tag => in_tag = false,
-            _ if !in_tag => out.push(c),
-            _ => {}
-        }
-    }
-    out.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&").trim().to_owned()
-}
-
 impl Subline {
     /// Takes the session bus's notification name on a thread of its own, so a slow bus does not
     /// hold up the frames; another server holding it is left alone.
@@ -113,26 +98,26 @@ impl Subline {
         {
             return;
         }
-        self.notes.starting = true;
+        self.notes.server.starting = true;
         let spawned = std::thread::Builder::new().name("notifications".into()).spawn(move || {
             let conn = zbus::blocking::connection::Builder::session().and_then(|b| b.serve_at(PATH, server)).and_then(|b| b.name(IFACE)).and_then(|b| b.build());
             let _ = tx.send(Message::Served(conn));
         });
         if spawned.is_err() {
-            self.notes.starting = false;
+            self.notes.server.starting = false;
         }
     }
 
     fn notes_wanted(&self) -> bool {
-        self.notes.serve && self.settings.flag("notifications.server")
+        self.notes.server.serve && self.settings.flag("notifications.server")
     }
 
     fn notes_served(&mut self, conn: zbus::Result<zbus::blocking::Connection>) {
-        self.notes.starting = false;
+        self.notes.server.starting = false;
         match conn {
             Ok(conn) if self.notes_wanted() => {
                 tracing::info!("notification server");
-                self.notes.conn = Some(conn);
+                self.notes.server.conn = Some(conn);
             }
             Ok(_) => {}
             Err(err) => tracing::warn!(%err, "no notification server"),
@@ -143,10 +128,10 @@ impl Subline {
     /// say so; let go, another daemon may take it.
     pub fn notes_follow(&mut self) {
         let want = self.notes_wanted();
-        if want && self.notes.conn.is_none() && !self.notes.starting {
+        if want && self.notes.server.conn.is_none() && !self.notes.server.starting {
             let handle = self.loop_handle.clone();
             self.notes_start(&handle);
-        } else if !want && self.notes.conn.take().is_some() {
+        } else if !want && self.notes.server.conn.take().is_some() {
             tracing::info!("notification server let go");
         }
     }
@@ -159,24 +144,15 @@ impl Subline {
                 let id = note.id;
                 tracing::debug!(id, app = note.app, summary = note.summary, "notification");
                 let wake = note.expires;
-                self.notes.list.retain(|n| n.id != id);
-                let show = (!self.notes.quiet || note.critical) && !self.desk().shell.panel.showing(PageId::Notifications);
+                let show = self.notes.shows(note.critical, self.desk().shell.panel.showing(PageId::Notifications));
                 let critical = note.critical;
-                self.notes.list.insert(0, note);
-                for gone in self.notes.list.split_off(KEPT.min(self.notes.list.len())) {
+                for gone in self.notes.add(note) {
                     self.notes_closed(gone.id, 1);
                 }
                 if show {
-                    let reveal = match self.notes.banner.take() {
-                        Some(b) => b.reveal,
-                        None => Reveal::at(0.0),
-                    };
-                    let mut banner = Banner { id, reveal, until: (!critical).then(|| now + BANNER_TIME) };
-                    banner.reveal.go(true, 0.0, now, self.recognizer.config.spring_omega);
-                    if let Some(until) = banner.until {
+                    if let Some(until) = self.notes.banner_up(id, critical, now, self.recognizer.config.spring_omega) {
                         self.wake_at(until);
                     }
-                    self.notes.banner = Some(banner);
                 } else if self.notes.list[0].transient {
                     self.notes_remove(id, 1);
                 }
@@ -191,20 +167,10 @@ impl Subline {
     }
 
     pub(super) fn notes_closed(&self, id: u32, reason: u32) {
-        if let Some(conn) = &self.notes.conn
+        if let Some(conn) = &self.notes.server.conn
             && let Err(err) = conn.emit_signal(None::<&str>, PATH, IFACE, "NotificationClosed", &(id, reason))
         {
             tracing::warn!(%err, "NotificationClosed");
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn markup_is_shown_as_text() {
-        assert_eq!(plain("<b>Done</b> &amp; saved to <i>~/a&lt;b&gt;</i> "), "Done & saved to ~/a<b>");
     }
 }

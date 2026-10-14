@@ -2,81 +2,30 @@ use std::{
     collections::HashMap,
     rc::Rc,
     sync::atomic::{AtomicU32, Ordering},
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 use smithay::utils::{Logical, Point};
 
-use crate::{ipc::ipc_window, motion::{Reveal, Scroller, Slide}, panel::{PageId, PanelKind}, state::Subline, surfaces::Memo};
+use crate::{ipc::ipc_window, motion::Slide, panel::{PageId, PanelKind}, state::Subline, surfaces::Memo};
 use super::*;
 
-pub(super) const REVEAL_SETTLED: f64 = 0.002;
-pub(super) const BANNER_TIME: Duration = Duration::from_secs(5);
-pub(super) const KEPT: usize = 50;
+pub use subline_shell::notify::{BANNER_TIME, NoteTouch, groups, plain};
 
-pub struct Note {
-    pub id: u32,
-    pub(super) app: String,
-    /// Sent as pixels (image-data); before the icon named or at a path.
-    pub(super) image: Option<NoteImage>,
-    pub(super) icon: Option<String>,
-    pub(super) desktop: Option<String>,
-    pub(super) summary: String,
-    pub(super) body: String,
-    /// (key, label); "default" is what a tap on the card does.
-    pub(super) actions: Vec<(String, String)>,
-    pub(super) critical: bool,
-    pub(super) transient: bool,
-    pub(super) resident: bool,
-    pub(super) expires: Option<Instant>,
-    pub(super) arrived: Instant,
-    pub(super) x: Slide,
-    /// Down from its place in the panel, after a card above it went (logical px).
-    pub(super) y: Slide,
-}
+pub type Note = subline_shell::notify::Note<NoteImage>;
+pub type Notes = subline_shell::notify::Notes<NoteImage, Bus>;
+/// A display's notification panel as it is shown and touched there.
+pub type NotesView = subline_shell::notify::NotesView<Memo<(Point<i32, Logical>, i32, u64), Rc<PanelLayout>>>;
 
-impl Note {
-    pub(super) fn buttons(&self) -> impl Iterator<Item = &(String, String)> {
-        self.actions.iter().filter(|(key, _)| key != "default").take(3)
-    }
-
-    pub(super) fn group(&self) -> String {
-        self.desktop.as_deref().unwrap_or(&self.app).to_lowercase()
-    }
-}
-
+/// The notification name on the session bus.
 #[derive(Default)]
-pub struct Notes {
-    /// Newest first.
-    pub list: Vec<Note>,
+pub struct Bus {
     pub(super) conn: Option<zbus::blocking::Connection>,
     /// The name is being asked for.
     pub(super) starting: bool,
     /// This session serves notifications (the device, or --notifications), as far as
     /// `notifications.server` lets it.
     pub serve: bool,
-    pub(super) banner: Option<Banner>,
-    pub quiet: bool,
-}
-
-/// A display's notification panel as it is shown and touched there.
-#[derive(Default)]
-pub struct NotesView {
-    /// On the panel, or on the banner where the banner is.
-    pub(super) touch: Option<NoteTouch>,
-    /// Logical px.
-    pub(super) scroll: Scroller,
-    /// Groups opened in the panel, by key: 1 laid out, 0 stacked. One not here is stacked.
-    pub(super) groups: HashMap<String, Slide>,
-    /// Taller than its cards need, after one went: the panel's bottom follows the cards up.
-    pub(super) height: Slide,
-    pub(super) layout: Memo<(Point<i32, Logical>, i32, u64), Rc<PanelLayout>>,
-}
-
-pub(super) struct Banner {
-    pub(super) id: u32,
-    pub(super) reveal: Reveal,
-    pub(super) until: Option<Instant>,
 }
 
 impl Subline {
@@ -157,12 +106,12 @@ impl Subline {
             Some(key) => {
                 // Sent first so the app can bring its window forward when it acts.
                 let token = self.protocols.activation.create_external_token(None).0.to_string();
-                if let Some(conn) = &self.notes.conn
+                if let Some(conn) = &self.notes.server.conn
                     && let Err(err) = conn.emit_signal(None::<&str>, PATH, IFACE, "ActivationToken", &(id, token.as_str()))
                 {
                     tracing::warn!(%err, "ActivationToken");
                 }
-                if let Some(conn) = &self.notes.conn
+                if let Some(conn) = &self.notes.server.conn
                     && let Err(err) = conn.emit_signal(None::<&str>, PATH, IFACE, "ActionInvoked", &(id, key.as_str()))
                 {
                     tracing::warn!(%err, "ActionInvoked");
@@ -194,41 +143,24 @@ impl Subline {
         for panel in self.panels_mut() {
             panel.notes.height.settled(now, crate::motion::SETTLED_PX);
         }
-        let expired: Vec<u32> = self.notes.list.iter().filter(|n| n.expires.is_some_and(|e| e <= now)).map(|n| n.id).collect();
-        for id in expired {
+        for id in self.notes.expired(now) {
             self.notes_remove(id, 1);
         }
-        let swiped: Vec<u32> = self.notes.list.iter_mut().filter_map(|n| (n.x.settled(now, crate::motion::SETTLED_PX) && n.x.target != 0.0).then_some(n.id)).collect();
-        for id in swiped {
+        for id in self.notes.swiped_off(now, crate::motion::SETTLED_PX) {
             self.notes_remove(id, 2);
         }
         let held = self.panels().any(|p| p.notes.touch.as_ref().is_some_and(|t| t.banner));
         // Banners come up on the display with the keyboard.
         let panel = self.keyboard_index().map_or(&self.desk().shell.panel, |k| self.panel_of_display(k)).showing(PageId::Notifications);
-        if let Some(banner) = &mut self.notes.banner {
-            if !held && (panel || banner.until.is_some_and(|u| u <= now)) && banner.reveal.is_open() {
-                banner.reveal.go(false, 0.0, now, omega);
-            }
-            if banner.reveal.settled(now, REVEAL_SETTLED) && banner.reveal.target() == 0.0 {
-                let id = banner.id;
-                self.notes.banner = None;
-                if self.notes.list.iter().any(|n| n.id == id && n.transient) {
-                    self.notes_remove(id, 1);
-                }
-            }
+        if let Some(id) = self.notes.banner_tick(held, panel, now, omega) {
+            self.notes_remove(id, 1);
         }
         let groups = groups(&self.notes);
         let mut open = false;
         for panel in self.panels_mut() {
             let shown = panel.shown(PanelKind::Notifications);
             open |= shown;
-            panel.notes.groups.retain(|key, open| {
-                let settled = open.settled(now, REVEAL_SETTLED);
-                shown && !(settled && open.target == 0.0) && groups.iter().any(|(k, members)| k == key && members.len() > 1)
-            });
-            if !shown {
-                panel.notes.scroll = Scroller::default();
-            }
+            panel.notes.tick_groups(shown, &groups, now);
         }
         if open {
             for here in (0..self.displays.list.len()).filter_map(|i| self.here(i)).collect::<Vec<_>>() {
@@ -241,12 +173,7 @@ impl Subline {
     }
 
     pub fn notes_animating(&self) -> bool {
-        self.notes.banner.as_ref().is_some_and(|b| b.reveal.is_moving())
-            || self.notes.list.iter().any(|n| n.x.motion.is_moving() || n.y.motion.is_moving())
-            || self.panels().any(|p| {
-                let v = &p.notes;
-                v.scroll.slide.motion.is_moving() || v.groups.values().any(|g| g.motion.is_moving()) || v.height.motion.is_moving()
-            })
+        self.notes.animating() || self.panels().any(|p| p.notes.animating())
     }
 
     pub fn notes_state(&self) -> (Vec<subline_ipc::Notification>, Option<u32>) {

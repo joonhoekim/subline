@@ -6,7 +6,7 @@ mod server;
 mod touch;
 mod view;
 
-use self::{image::*, model::*, server::*, touch::*, view::*};
+use self::{image::*, model::*, server::*, view::*};
 
 pub use model::{Notes, NotesView};
 pub use view::{LIST_PAD, notes_width};

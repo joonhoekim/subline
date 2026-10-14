@@ -7,7 +7,7 @@ use smithay::{
 use subline_i18n::tr;
 
 use crate::theme::{ACCENT, DIM_COOL, FONT, FONT_BODY, FONT_LABEL, RADIUS, WHITE};
-use super::Notes;
+use super::{Notes, groups};
 use crate::{
     panel::PageKit,
     render::ShellElement,
@@ -50,7 +50,7 @@ pub(super) struct CardLayout {
     pub(super) actions: Vec<(Rectangle<i32, Logical>, String, String)>,
 }
 
-pub(super) struct PanelLayout {
+pub struct PanelLayout {
     pub(super) size: Size<i32, Logical>,
     pub(super) scroll_max: f64,
     pub(super) list: Rectangle<i32, Logical>,
@@ -208,19 +208,6 @@ pub(super) fn banner_layout(cx: &Cx, notes: &Notes, paint: &mut Paint) -> Option
 
 pub(super) fn clear_rect(panel: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
     Rectangle::new((panel.loc.x + panel.size.w - LIST_PAD - 120, panel.loc.y + LIST_PAD).into(), (120, LIST_HEADER).into())
-}
-
-/// The notes in groups by app, newest first, as the panel lists them.
-pub(super) fn groups(notes: &Notes) -> Vec<(String, Vec<usize>)> {
-    let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
-    for (index, note) in notes.list.iter().enumerate() {
-        let key = note.group();
-        match groups.iter_mut().find(|(k, _)| *k == key) {
-            Some((_, members)) => members.push(index),
-            None => groups.push((key, vec![index])),
-        }
-    }
-    groups
 }
 
 impl crate::panel::Panel {
