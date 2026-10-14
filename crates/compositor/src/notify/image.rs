@@ -8,7 +8,7 @@ use crate::{
 /// px; enough for the icon at 3×.
 pub(super) const IMAGE_KEPT: u32 = 128;
 
-pub struct NoteImage {
+pub(super) struct NoteImage {
     pub(super) pixels: Pixels,
     /// Shrunk for the icon at the last size drawn (device px).
     pub(super) shown: Option<(u32, Icon)>,

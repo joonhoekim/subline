@@ -98,26 +98,26 @@ impl Subline {
         {
             return;
         }
-        self.notes.server.starting = true;
+        self.note_bus.starting = true;
         let spawned = std::thread::Builder::new().name("notifications".into()).spawn(move || {
             let conn = zbus::blocking::connection::Builder::session().and_then(|b| b.serve_at(PATH, server)).and_then(|b| b.name(IFACE)).and_then(|b| b.build());
             let _ = tx.send(Message::Served(conn));
         });
         if spawned.is_err() {
-            self.notes.server.starting = false;
+            self.note_bus.starting = false;
         }
     }
 
     fn notes_wanted(&self) -> bool {
-        self.notes.server.serve && self.settings.flag("notifications.server")
+        self.note_bus.serve && self.settings.flag("notifications.server")
     }
 
     fn notes_served(&mut self, conn: zbus::Result<zbus::blocking::Connection>) {
-        self.notes.server.starting = false;
+        self.note_bus.starting = false;
         match conn {
             Ok(conn) if self.notes_wanted() => {
                 tracing::info!("notification server");
-                self.notes.server.conn = Some(conn);
+                self.note_bus.conn = Some(conn);
             }
             Ok(_) => {}
             Err(err) => tracing::warn!(%err, "no notification server"),
@@ -128,10 +128,10 @@ impl Subline {
     /// say so; let go, another daemon may take it.
     pub fn notes_follow(&mut self) {
         let want = self.notes_wanted();
-        if want && self.notes.server.conn.is_none() && !self.notes.server.starting {
+        if want && self.note_bus.conn.is_none() && !self.note_bus.starting {
             let handle = self.loop_handle.clone();
             self.notes_start(&handle);
-        } else if !want && self.notes.server.conn.take().is_some() {
+        } else if !want && self.note_bus.conn.take().is_some() {
             tracing::info!("notification server let go");
         }
     }
@@ -167,7 +167,7 @@ impl Subline {
     }
 
     pub(super) fn notes_closed(&self, id: u32, reason: u32) {
-        if let Some(conn) = &self.notes.server.conn
+        if let Some(conn) = &self.note_bus.conn
             && let Err(err) = conn.emit_signal(None::<&str>, PATH, IFACE, "NotificationClosed", &(id, reason))
         {
             tracing::warn!(%err, "NotificationClosed");

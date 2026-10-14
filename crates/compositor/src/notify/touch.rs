@@ -13,6 +13,15 @@ use crate::{
 };
 use super::*;
 
+pub(super) struct NoteTouch {
+    pub(super) track: TouchTrack,
+    /// The card under the finger, if any; None on the banner means the banner.
+    pub(super) id: Option<u32>,
+    pub(super) stack: Option<String>,
+    pub(super) banner: bool,
+    pub(super) from: f64,
+}
+
 impl crate::panel::Panel {
     pub fn banner_claims(&mut self, cx: &Cx, notes: &Notes, paint: &mut Paint, event: TouchEvent) -> bool {
         match event {
@@ -254,8 +263,13 @@ impl crate::panel::Panel {
 
 /// A card let go sideways goes off if far enough or flicked, else back.
 fn swipe_end(cx: &Cx, notes: &mut Notes, id: u32, velocity: f64, now: Instant) {
+    let (omega, w) = (cx.config.spring_omega, note_w(cx.viewport) as f64);
     let fast = velocity.abs() / cx.mm(1.0) > cx.config.edge_flick_mm_s;
-    notes.swipe_end(id, velocity, fast, note_w(cx.viewport) as f64, 2.0 * LIST_PAD as f64, now, cx.config.spring_omega);
+    let Some(note) = notes.list.iter_mut().find(|n| n.id == id) else { return };
+    let x = note.x.value(now);
+    let flick = fast && velocity.signum() == x.signum();
+    let target = if x.abs() > w / 3.0 || flick { x.signum() * (w + 2.0 * LIST_PAD as f64) } else { 0.0 };
+    note.x.go(target, velocity, now, omega);
 }
 
 /// The banner's fingers on display `here`, the one they landed on.

@@ -3284,7 +3284,6 @@ version = "0.1.0"
 dependencies = [
  "subline-geom",
  "subline-gesture",
- "subline-motion",
 ]
 
 [[package]]

@@ -50,7 +50,7 @@ pub(super) struct CardLayout {
     pub(super) actions: Vec<(Rectangle<i32, Logical>, String, String)>,
 }
 
-pub struct PanelLayout {
+pub(super) struct PanelLayout {
     pub(super) size: Size<i32, Logical>,
     pub(super) scroll_max: f64,
     pub(super) list: Rectangle<i32, Logical>,
