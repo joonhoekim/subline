@@ -434,7 +434,7 @@ impl Subline {
         if let Some(Action::Char(_)) = action
             && self.settings.flag("keyboard.long_press")
         {
-            crate::touch::long_press(&self.loop_handle, OSK_LONG_PRESS, (slot, since), |state, _, (slot, since)| state.osk_long_press(slot, since));
+            crate::touch::LongPress::arm(&self.loop_handle, OSK_LONG_PRESS, (slot, since), |state, _, (slot, since)| state.osk_long_press(slot, since));
         }
         self.osk.board.hold_used = true;
         let code = match action {

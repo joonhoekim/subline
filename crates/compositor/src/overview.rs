@@ -126,18 +126,18 @@ impl Subline {
                 let Some(pos) = self.denormalized(x, y) else { return };
                 let target = self.overview_target(pos);
                 let press = match target {
-                    Target::WorkspaceClose { .. } => Some(crate::touch::long_press(&self.loop_handle, LONG_PRESS, (), |state, press, ()| state.workspace_close_held(press))),
-                    Target::Tile(_) => Some(crate::touch::long_press(&self.loop_handle, LONG_PRESS, (), |state, press, ()| state.overview_tile_held(press))),
+                    Target::WorkspaceClose { .. } => Some(LongPress::arm(&self.loop_handle, LONG_PRESS, (), |state, press, ()| state.workspace_close_held(press))),
+                    Target::Tile(_) => Some(LongPress::arm(&self.loop_handle, LONG_PRESS, (), |state, press, ()| state.overview_tile_held(press))),
                     _ => None,
                 };
-                let track = TouchTrack::new(slot, pos.to_geom(), self.recognizer.config.velocity_window_us);
+                let track = TouchTrack::new(slot, pos, self.recognizer.config.velocity_window_us);
                 let display = self.current_output().cloned();
                 self.shell_touch = Some(ShellTouch { track, base: 0.0, cross: None, target, home: None, press, display });
             }
             TouchEvent::Motion { slot, x, y } => {
                 let Some(pos) = self.denormalized(x, y) else { return };
                 let Some(mut touch) = self.shell_touch.take().filter(|t| t.track.slot == slot) else { return };
-                touch.track.last = pos.to_geom();
+                touch.track.last = pos;
                 let d = touch.track.moved();
                 let home = self.desk().shell.view == View::Home;
                 let threshold = self.mm(self.recognizer.config.move_threshold_mm);
@@ -209,12 +209,12 @@ impl Subline {
                 let velocity = touch.track.velocity.velocity();
                 match (touch.track.axis, &touch.target) {
                     (_, Target::GridDrag(grid)) => {
-                        if let Some(&(display, _, _)) = self.grid_rows().iter().find(|(_, band, _)| band.to_f64().contains(touch.track.last.to_smithay())) {
+                        if let Some(&(display, _, _)) = self.grid_rows().iter().find(|(_, band, _)| band.to_f64().contains(touch.track.last)) {
                             self.give_grid(*grid, display);
                         }
                         self.request_redraw();
                     }
-                    (None, _) => self.shell_tap(touch.track.last.to_smithay(), touch.target, touch.press),
+                    (None, _) => self.shell_tap(touch.track.last, touch.target, touch.press),
                     _ if touch.home.is_some() => self.home_pan_end(touch.home.unwrap(), velocity),
                     (Some(_), _) if self.desk().shell.view == View::Home => {}
                     (Some(axis), _) if self.desk().shell.whole => {
@@ -361,7 +361,7 @@ impl Subline {
         }
         let (window, slot, last) = (window.clone(), *slot, *last);
         self.shell_touch = None;
-        self.tiles_lift(slot, window, last.to_smithay());
+        self.tiles_lift(slot, window, last);
     }
 
     fn workspace_close_held(&mut self, press: LongPress) {
@@ -1086,7 +1086,7 @@ impl Subline {
             _ => None,
         };
         let grid = match &self.shell_touch {
-            Some(ShellTouch { target: Target::GridDrag(grid), track, .. }) => Some((*grid, track.last.to_smithay())),
+            Some(ShellTouch { target: Target::GridDrag(grid), track, .. }) => Some((*grid, track.last)),
             _ => None,
         };
         Held { progress: self.workspace_close_progress(), row, grid }

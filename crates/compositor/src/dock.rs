@@ -25,7 +25,6 @@ use crate::theme::{FONT, LONG_PRESS, MUTED, PANEL_BG, RADIUS, RADIUS_LARGE, RADI
 use crate::{
     displays::Desk,
     draw::{self, Initial, app_tile_color},
-    geom::{ToGeom, ToSmithay},
     home::Home,
     ipc::ipc_window,
     motion::{Motion, Reveal, Scroller, Slide},
@@ -450,7 +449,7 @@ impl Dock {
             elements.extend(icon(home, draw, &item, center, size.value(now), 1.0));
         }
         let lifted = self.touch.as_ref().and_then(|t| match &t.target {
-            Target::Drag(drag) => Some((drag.item.clone(), t.track.last.to_smithay() + drag.grab, drag.unpinning.value(now))),
+            Target::Drag(drag) => Some((drag.item.clone(), t.track.last + drag.grab, drag.unpinning.value(now))),
             _ => None,
         });
         let Some((item, corner, unpinning)) = lifted else { return elements };
@@ -606,7 +605,7 @@ impl Dock {
     /// faster the closer it is.
     fn autoscroll(&mut self, cx: &mut Cx, scene: &Scene, kit: &mut DockKit, now: Instant) {
         let Some(DockTouch { track: TouchTrack { last, .. }, target: Target::Drag(drag), .. }) = &self.touch else { return };
-        let (pos, scrolled_at) = (last.to_smithay(), drag.scrolled_at);
+        let (pos, scrolled_at) = (*last, drag.scrolled_at);
         let Some(layout) = self.layout(cx, scene, kit) else { return };
         let edge = TILE as f64;
         let clip = layout.clip.to_f64();
@@ -667,7 +666,7 @@ impl Dock {
                 if self.touch.is_some() {
                     return false;
                 }
-                let track = TouchTrack::new(slot, pos.to_geom(), cx.config.velocity_window_us);
+                let track = TouchTrack::new(slot, pos, cx.config.velocity_window_us);
                 let now = Instant::now();
                 let from = self.scroll.value(now);
                 if self.menu.is_some()
@@ -698,7 +697,7 @@ impl Dock {
                 let target = match hit {
                     Some((_, item)) if !gliding => {
                         self.press(cx, Some(item.key.clone()), PRESSED);
-                        let press = crate::touch::long_press(cx.loop_handle, LONG_PRESS, cx.output.clone(), |state, press, output| state.dock_held(&output, press));
+                        let press = LongPress::arm(cx.loop_handle, LONG_PRESS, cx.output.clone(), |state, press, output| state.dock_held(&output, press));
                         Target::App { key: item.key, press, held: false }
                     }
                     _ => Target::Backdrop,
@@ -718,12 +717,12 @@ impl Dock {
                 let threshold = cx.mm(cx.config.move_threshold_mm);
                 match &mut self.touch {
                     Some(touch @ DockTouch { target: Target::Drag(_), .. }) => {
-                        touch.track.last = pos.to_geom();
+                        touch.track.last = pos;
                         self.drag_to(cx, scene, kit, pos);
                         return;
                     }
-                    Some(DockTouch { target: Target::App { key, held: true, .. }, track, .. }) if (pos - track.start.to_smithay()).x.hypot((pos - track.start.to_smithay()).y) > threshold => {
-                        let (key, start) = (key.clone(), track.start.to_smithay());
+                    Some(DockTouch { target: Target::App { key, held: true, .. }, track, .. }) if (pos - track.start).x.hypot((pos - track.start).y) > threshold => {
+                        let (key, start) = (key.clone(), track.start);
                         self.lift(cx, scene, kit, &key, start, pos);
                         return;
                     }
@@ -732,7 +731,7 @@ impl Dock {
                 let Some(max) = self.layout(cx, scene, kit).map(|l| l.max_scroll) else { return };
                 let give = cx.viewport.size.w as f64 * crate::theme::DOCK_GIVE;
                 let Some(touch) = &mut self.touch else { return };
-                touch.track.last = pos.to_geom();
+                touch.track.last = pos;
                 let d = touch.track.moved();
                 let mut released = false;
                 let held = matches!(touch.target, Target::App { held: true, .. });
@@ -772,7 +771,7 @@ impl Dock {
                     }
                     Target::App { .. } => self.press(cx, None, 1.0),
                     Target::Menu(Some(choice)) if touch.track.axis.is_none() => self.choose(cx, scene, kit, choice),
-                    Target::Drag(drag) => self.drop(cx, scene, kit, *drag, touch.track.last.to_smithay(), true),
+                    Target::Drag(drag) => self.drop(cx, scene, kit, *drag, touch.track.last, true),
                     _ => {}
                 }
                 cx.redraw();
@@ -780,7 +779,7 @@ impl Dock {
             TouchEvent::Cancel => {
                 if let Some(touch) = self.touch.take() {
                     if let Target::Drag(drag) = touch.target {
-                        self.drop(cx, scene, kit, *drag, touch.track.last.to_smithay(), false);
+                        self.drop(cx, scene, kit, *drag, touch.track.last, false);
                         return;
                     }
                     if self.scroll.slide.is_held() {
@@ -827,7 +826,7 @@ impl Dock {
         };
         let Some(touch) = &mut self.touch else { return };
         touch.target = Target::Drag(Box::new(drag));
-        touch.track.last = pos.to_geom();
+        touch.track.last = pos;
         self.placed.remove(key);
         self.press(cx, Some(key.to_owned()), LIFT);
         self.drag_to(cx, scene, kit, pos);

@@ -13,7 +13,6 @@ subline-hangul = { path = "../hangul" }
 subline-i18n = { path = "../i18n" }
 subline-layout = { path = "../layout" }
 subline-motion = { path = "../motion" }
-subline-shell = { path = "../shell" }
 subline-osk-layout = { path = "../osk-layout" }
 subline-config = { path = "../config" }
 subline-ipc = { path = "../ipc" }
