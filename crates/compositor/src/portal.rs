@@ -104,8 +104,7 @@ impl Settings {
     }
 
     fn read(&self, namespace: String, key: String) -> fdo::Result<OwnedValue> {
-        let value = self.read_one(namespace, key)?;
-        OwnedValue::try_from(Value::Value(Box::new(Value::from(value)))).map_err(|e| fdo::Error::Failed(e.to_string()))
+        self.read_one(namespace, key)
     }
 
     fn read_one(&self, namespace: String, key: String) -> fdo::Result<OwnedValue> {
@@ -115,7 +114,7 @@ impl Settings {
         NOW.lock().unwrap().get(&key).ok_or_else(not_found)
     }
 
-    #[zbus(property)]
+    #[zbus(property, name = "version")]
     fn version(&self) -> u32 {
         2
     }
