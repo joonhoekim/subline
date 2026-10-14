@@ -18,6 +18,20 @@ v1에서는 구현하지 않는다. 각 항목이 요구하는 확장 지점만 
 | 음성 출력 | NPU(Hexagon HTP)에서 도는 오프라인 TTS(`crates/voice`, `subline-tts`, Supertonic 3). 지금은 nautice가 쓰는 독립 도구다 \[잠정\]. 알림 읽기·화면 낭독은 v1 이후 | 컴포지터와 떨어진 크레이트로 둘 것(Smithay 비의존). QNN 헤더·라이브러리는 레포 밖(`QNN_SDK_ROOT`) |
 | 크래시 내성 | 컴포지터가 재시작해도 앱이 재접속(세션 복구). 자작 셸에 대한 불안의 근원을 없앤다 | [창 관리](ribbon.md)의 상태 복원 |
 
+## 다음 할 일
+
+(2026-10-14 사람과 정함. 빈 곳 조사: 사람들이 기대하는데 없는 것 39가지. 차례는 다른 기기(터치패드 노트북, 키보드·마우스 PC)로 옮겨 갈 바탕부터다. 코드는 [늘릴 때의 규칙](../architecture.md#늘릴-때의-규칙-잠정)을 따른다.)
+
+0. **바탕 고르기**: control center 타일과 패널 탭을 표로, `input.rs`를 장치 종류마다, `portal.rs`를 인터페이스마다 나눈다. 동작은 그대로다.
+1. **입력 장치**: 터치패드 제스처(셸 동작)와 `pointer-gestures`(앱의 핀치), 기능 키(밝기, 재생·다음·이전, 마이크 끄기), 덮개 스위치(다른 디스플레이가 있으면 내장 패널 끄기), 마우스·터치패드 설정(가속 방식, 왼손, 클릭 방식, 타이핑 중 끄기, 스크롤 속도, 장치 종류마다), xkb 배열·변형·옵션, Alt+Tab 창 바꾸기, primary selection, keyboard-shortcuts-inhibit.
+2. **끌어 놓기**: 마우스로 앱 사이에서 먼저, 그다음 터치(길게 눌러 끌기)와 다른 칸·격자로 넘기기.
+3. **전원 상태**: 유휴(어둡게→끄기→잠금→절전), 덮개, 전원 키, logind(PrepareForSleep에서 먼저 잠그기, Lock·Unlock), 앱의 막기(idle-inhibit, portal Inhibit)를 상태 기계 하나로. 설계 문서를 먼저 쓴다.
+4. **자체 잠금 화면**: 모양 여럿을 시안으로 보이고 고른다(시스템 탭처럼). 사용자 정의는 둘: 배치를 TOML로 정하는 스타일, 그리고 바깥 ext-session-lock 클라이언트를 쓰되 잠긴 동안 subline이 화상 키보드를 불러 주는 것(터치만 있는 기기에서 암호를 넣을 길). [미결 질문](open-questions.md)의 잠금 항목을 이것으로 닫는다.
+5. **화면 색**: 야간 조명(이 패널은 감마 LUT 없이 CTM만 있다: CTM으로 하고, LUT이 있는 기기에서 wlr-gamma-control도 준다), 색 필터(흑백은 CTM, 반전은 화면 셰이더), 자동 밝기(iio-sensor-proxy 조도), 글자·커서 크기, 움직임 줄이기.
+6. **control center 2.0**: 길게 눌러 고르기(Wi-Fi 망, 블루투스 기기, 소리 출력), 타일(야간 조명, 비행기 모드, 잠금, 마이크, 녹화), 타일이 늘어도 되는 배치.
+7. **portal**: 화면 공유와 스크린샷은 xdg-desktop-portal-wlr(0.8 이상, 창 공유) + subline의 터치용 고르기(`chooser_cmd`). Inhibit, GlobalShortcuts는 subline의 portal에.
+8. **나중에**: 트레이(StatusNotifierItem, 위 가운데 패널의 탭으로), 펜(기기에 펜이 없다), 화면 속 화면(설계 결정 먼저), 화면 낭독기, HDR·색 관리, 그 밖의 작은 프로토콜(ext-workspace, virtual-pointer, VRR 등)은 찾는 쪽이 생기면.
+
 **범위 밖 아이디어 (로드맵 아님)**
 
 - Nix 설정 구성 GUI: 즉시 설치 없이 GUI로 Nix 설정을 구성하고 한 번에 빌드·적용한다. 리눅스 패키지 관리라는 별개 문제이므로 subline에서 다루지 않는다. 참고: nix-software-center, nixmac.

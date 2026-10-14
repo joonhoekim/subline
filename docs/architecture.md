@@ -439,6 +439,19 @@ graph TB
 | 7 설정 앱 | 했다 | |
 | 이름 맞추기 | 했다 | 겹치는 타입 이름(아래) |
 
+## 늘릴 때의 규칙 \[잠정\]
+
+(2026-10-14, 다음 할 일([로드맵](design/roadmap.md#다음-할-일))을 앞두고.) `Subline`은 이미 필드가 70개에 가깝고 `impl Subline`이 파일마다 붙어, 새 기능이 그 위에 필드와 메서드를 얹기만 하면 신 구조체가 된다. 새 기능은 다음을 지킨다.
+
+1. **제 모듈, 제 상태**: 기능 하나는 제 디렉터리나 파일에 제 구조체(예: `power::Policy`, `lock::Lock`, `dnd::Drag`, `color::Night`)를 두고, `Subline`에는 그 필드 하나만 더한다. 다른 기능의 필드를 직접 고치지 않는다.
+2. **결정과 효과를 나눈다**: 상태 기계(유휴→어둡게→끄기→잠금→절전, 덮개, 끌어 놓기의 단계)는 시각과 사건을 받아 다음 상태와 할 일(효과 목록)을 돌려주는 순수 코드로 두고, 효과는 셸 화면의 `Fx`처럼 한 곳에서 실행한다. Smithay에 기대지 않는 것은 크레이트로 빼서 백엔드 없이 시험한다(rift-grid가 쓸 수 있는지도 그때 본다).
+3. **입력은 장치 종류마다**: `process_input_event`는 나누어 보내기만 하고, 키보드·포인터·터치·터치패드 제스처·스위치·펜은 `input/` 아래 제 파일에서 다룬다.
+4. **바깥 서비스는 제공 층으로**: logind, iio-sensor-proxy(조도), NetworkManager, BlueZ, PipeWire, StatusNotifier는 `providers/`의 스레드와 스냅숏·명령으로만 만난다. 컴포지터 스레드에서 D-Bus를 기다리지 않는다.
+5. **portal은 인터페이스마다**: `portal/` 아래 Wallpaper, Settings, Inhibit, GlobalShortcuts, 화면 고르기를 따로 두고, 컴포지터와는 채널로 주고받는다.
+6. **목록은 표로**: control center의 타일과 패널의 탭은 번호 `match`가 아니라 표(이름, 상태, 탭, 길게 눌러 여는 자세히)로 둔다. 타일이나 탭을 더하는 것이 표에 한 줄 더하는 일이 되게 한다.
+7. **스타일은 데이터로**: 모양을 고르는 것(시스템 탭, 잠금 화면)은 같은 모델을 여러 그리기가 읽게 하고, 사용자 정의는 그리기 코드가 아니라 데이터(TOML)나 바깥 클라이언트로 받는다.
+8. **크기를 본다**: 파일이 800줄, 함수가 100줄을 넘으면 나눌 자리를 먼저 찾는다. `Subline`의 필드가 늘면 이 문서의 상태 모델에 적는다.
+
 ## 남은 것
 
 - **다른 플랫폼에서 다시 쓰기**: Smithay가 없는 곳(macOS의 rift 갈래)에서 다시 쓰는 것은 설정·배치 쪽과 나누는 순수 크레이트다: `subline-geom`(점·크기·사각형·여백·`Rotation`, 겹치던 `bsp::Rect`와 `arrange::Rect`는 그 `Rect`의 다른 이름이 됐다. 디스플레이 변환은 `subline-config`의 `Transform`), `subline-motion`(움직임과 `Camera`, 설정에 기대지 않는다. 포커스 강조의 스프링은 창과 그리기 조각에 엮여 남았다), `subline-desktop`(`.desktop`·그림·시계 글·`theme`·터미널, 시계와 날짜의 글은 그 크레이트의 카탈로그), `subline-layout`(배치 모델과 세션의 저장 형식). 나누기는 여기서 멈춘다: 셸 화면의 모델(손가락 `TouchTrack`·`LongPress`, 알림, 패널, control center, 격자 `Grids`)을 `subline-shell`로 뺐다가 되돌렸다. macOS 쪽(rift-grid)은 제 셸 화면을 갖고, Smithay 타입과 오가는 변환만 늘었기 때문이다. 컴포지터는 경계에서만 `geom.rs`의 `to_smithay()`·`to_geom()`으로 바꾸고 `smithay::utils` 기하 타입을 계속 쓴다. 감지기 감시(`monitor-sensor` 읽기)와 터치 이벤트 돌리기(`rotation::to_screen`)는 `rotation.rs`에 남았다. 격자의 위상(칸의 이웃, 모양이 바뀔 때 가운데 맞추기, 방향으로 타일 고르기와 옆 칸에 같은 높이로 들어가기)은 `subline-grid`로 뺐다(했다): rift-grid의 `grid_neighbor_index`와 칸 사이 `window_in_direction`이 같은 규칙을 쓸 수 있다. 격자의 번호와 디스플레이의 짝(`Grids`)은 컴포지터에 남는다. 프로토콜·udev·그리기는 플랫폼의 것이라 남는다.
