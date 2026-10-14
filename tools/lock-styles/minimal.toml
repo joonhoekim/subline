@@ -1,0 +1,27 @@
+# Only the time and the day, in the middle of the wallpaper darkened.
+# Copy to ~/.config/subline/lock/minimal.toml and set lock.style = "minimal".
+version = 1
+background = "dim"
+font = "shell"
+panel = "field"
+accent = "#ebebeb"
+
+[[item]]
+kind = "clock"
+anchor = "center"
+y = -0.12
+size = 0.2
+
+[[item]]
+kind = "date"
+anchor = "center"
+y = 0.04
+size = 0.035
+color = "#ebebebcc"
+
+[[item]]
+kind = "notifications"
+anchor = "bottom"
+y = 0.08
+size = 0.025
+color = "#a0a3aa"

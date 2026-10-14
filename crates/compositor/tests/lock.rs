@@ -259,3 +259,201 @@ fn the_panel_goes_down_left_alone_as_lock_panel_idle_says() {
     assert_eq!((unlock(&s), s.power.typed), ("locked", 0), "down, and what was typed gone");
     assert!(s.locked);
 }
+
+/// The styles there are, the built-in five and the example of one's own.
+const STYLES: [&str; 6] = ["a", "b", "c", "d", "e", "thumb-dots"];
+
+fn styled(style: &str, envs: &[(&str, &Path)], args: &[&str]) -> Compositor {
+    let config = format!("version = 1\n[lock]\nstyle = \"{style}\"\n");
+    let envs: Vec<(&str, &Path)> = std::iter::once(("SUBLINE_TEST_PASSWORD", Path::new(PASSWORD))).chain(envs.iter().copied()).collect();
+    let c = Compositor::start_custom("952x1520", 0, args, &envs, Some(&config));
+    let dir = c.dir().join("subline/lock");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/lock-styles/thumb-dots.toml"), dir.join("thumb-dots.toml")).unwrap();
+    std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/lock-styles/minimal.toml"), dir.join("minimal.toml")).unwrap();
+    c
+}
+
+/// With SUBLINE_CHECK_SHOTS set, what the test shows is kept there.
+fn keep(c: &Compositor, name: &str) {
+    if let Some(dir) = std::env::var_os("SUBLINE_CHECK_SHOTS") {
+        let dir = std::path::PathBuf::from(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        c.send(Request::Screenshot { path: dir.join(format!("{name}.png")), output: None, shown: false });
+    }
+}
+
+/// How many pixels are not the colour of the top left corner.
+fn drawn(shot: &common::Shot) -> usize {
+    let ground = shot.pixel((0, 0));
+    (0..shot.height).step_by(4).flat_map(|y| (0..shot.width).step_by(4).map(move |x| (x, y))).filter(|p| shot.pixel(*p) != ground).count()
+}
+
+#[test]
+fn every_style_draws_its_own_and_unlocks_the_same_way() {
+    let mut shots: Vec<(&str, common::Shot)> = Vec::new();
+    for style in STYLES {
+        let c = styled(style, &[], &[]);
+        wait_for("the style read", || (c.state().power.style == style).then_some(()));
+        locked(&c);
+        wait_for("drawn", || (!c.state().power.texts.is_empty()).then_some(()));
+        let shot = c.screenshot();
+        assert!(drawn(&shot) > 200, "{style} draws something");
+        keep(&c, &format!("{style}-locked"));
+        shots.push((style, shot));
+
+        // Held halfway, then up: the same panel and keyboard in every style.
+        c.replay_events(&[(0, 0, "down", (0.5, 0.999)), (16_000, 0, "motion", (0.5, 0.95)), (32_000, 0, "motion", (0.5, 0.9))]);
+        keep(&c, &format!("{style}-pulling"));
+        c.replay_events(&[(48_000, 0, "motion", (0.5, 0.8)), (300_000, 0, "up", (0.5, 0.8))]);
+        wait_for("the keyboard up", || c.state().osk.then_some(()));
+        c.wait_still();
+        c.tap(keys::letter('q'));
+        c.tap(keys::letter('w'));
+        assert_eq!((unlock(&c.state()), c.state().power.typed), ("typing", 2), "{style}");
+        keep(&c, &format!("{style}-unlocking"));
+        c.tap(keys::letter('e'));
+        c.tap(keys::at(2, 13.875));
+        wait_for("unlocked", || (!c.state().locked).then_some(()));
+    }
+    let (_, e) = shots.iter().find(|(s, _)| *s == "e").unwrap();
+    for (style, shot) in &shots {
+        assert!(*style == "e" || !shot.same(e), "{style} is not e");
+    }
+}
+
+#[test]
+fn a_broken_style_shows_e_and_is_read_again_when_it_changes() {
+    let c = styled("mine", &[], &["--physical-keyboard"]);
+    let file = c.dir().join("subline/lock/mine.toml");
+    locked(&c);
+    assert_eq!(c.state().power.style, "e", "no file yet");
+    std::fs::write(&file, "version = 1\n[[item]]\nkind = \"clock\"\nscript = \"rm -rf ~\"\n").unwrap();
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(c.state().power.style, "e", "broken: an unknown key");
+    std::fs::write(&file, "version = 1\n[[item]]\nkind = \"text\"\ntext = \"first words\"\nanchor = \"center\"\n").unwrap();
+    wait_for("read again", || (c.state().power.style == "mine").then_some(()));
+    wait_for("drawn", || c.state().power.texts.contains(&"first words".to_owned()).then_some(()));
+    std::fs::write(&file, "version = 1\n[[item]]\nkind = \"text\"\ntext = \"other words\"\nanchor = \"center\"\n").unwrap();
+    wait_for("drawn anew", || c.state().power.texts.contains(&"other words".to_owned()).then_some(()));
+    keep(&c, "mine-locked");
+    c.configure("version = 1\n[lock]\nstyle = \"minimal\"\n");
+    wait_for("another chosen", || (c.state().power.style == "minimal").then_some(()));
+    keep(&c, "minimal-locked");
+    key(&c, 16);
+    keep(&c, "minimal-unlocking");
+    c.configure("version = 1\n[lock]\nstyle = \"../../config\"\n");
+    wait_for("never a path", || (c.state().power.style == "e").then_some(()));
+    for code in [14, 16, 17, 18, 28] {
+        key(&c, code);
+    }
+    wait_for("unlocked", || (!c.state().locked).then_some(()));
+}
+
+#[test]
+fn only_b_shows_a_notification_title_and_only_when_asked_and_none_its_body() {
+    let bus = common::Bus::start();
+    let c = styled("e", &[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))], &["--notifications"]);
+    let notify = |summary: &str, body: &str| {
+        wait_for("sent", || {
+            let out = std::process::Command::new("gdbus")
+                .args(["call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications", "--method", "org.freedesktop.Notifications.Notify"])
+                .args(["Chat", "0", "''", summary, body, "[]", "{}", "--", "-1"])
+                .env("DBUS_SESSION_BUS_ADDRESS", &bus.address)
+                .output()
+                .ok()?;
+            out.status.success().then_some(())
+        })
+    };
+    notify("Title 51c9", "Body 7f3a");
+    wait_for("the note", || (!c.state().notification_list.is_empty()).then_some(()));
+    locked(&c);
+    let shows = |style: &str, summary: bool| {
+        c.configure(&format!("version = 1\n[lock]\nstyle = \"{style}\"\nnotification_summary = {summary}\n"));
+        wait_for(style, || (c.state().power.style == style).then_some(()));
+        let texts = wait_for("drawn", || Some(c.state().power.texts).filter(|t| !t.is_empty())).join("\n");
+        keep(&c, &format!("{style}-summary-{summary}"));
+        assert!(!texts.contains("7f3a") && !texts.contains("7F3A"), "{style}: never the body\n{texts}");
+        texts.contains("Title 51c9") || texts.contains("TITLE 51C9")
+    };
+    for style in ["a", "c", "d", "e", "thumb-dots", "minimal"] {
+        assert!(!shows(style, true), "{style} shows no title");
+    }
+    assert!(!shows("b", false), "b without lock.notification_summary");
+    assert!(shows("b", true), "b with it");
+}
+
+#[test]
+fn b_works_the_player_without_unlocking() {
+    let bus = common::Bus::start();
+    let (player, _conn) = common::media::Fake::start(&bus, "one", "Playing", "Song One");
+    let c = styled("b", &[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))], &["--notifications"]);
+    wait_for("the player", || c.state().media_player.is_some().then_some(()));
+    locked(&c);
+    wait_for("the song shown", || c.state().power.texts.contains(&"Song One".to_owned()).then_some(()));
+    keep(&c, "b-media");
+    // The card at 58 % of 1520, its controls under two lines; play and pause the second.
+    c.tap((324.0 / 952.0, 1002.0 / 1520.0));
+    player.wait("PlayPause");
+    let s = c.state();
+    assert!(s.locked && unlock(&s) == "locked", "still locked, the panel down");
+    c.tap((0.5, 0.2));
+    wait_for("elsewhere opens the panel", || (unlock(&c.state()) == "typing").then_some(()));
+}
+
+/// Pictures of every style at the tablet's size in Korean, locked, pulled halfway and up with
+/// three characters typed, with the study's morning around it (today's calendars, Discord's two
+/// notifications that came while locked and Files' one from before, a song playing):
+/// `SUBLINE_LOCK_SHOTS=<dir> cargo test -p subline --test lock -- --ignored pictures`.
+#[test]
+#[ignore]
+fn pictures() {
+    let Some(out) = std::env::var_os("SUBLINE_LOCK_SHOTS") else { return };
+    let out = Path::new(&out);
+    std::fs::create_dir_all(out).unwrap();
+    for style in STYLES.iter().chain(&["minimal"]) {
+        let bus = common::Bus::start();
+        let (_player, _conn) = common::media::Fake::start(&bus, "one", "Playing", "Song Title");
+        let config = format!("version = 1\n[lock]\nstyle = \"{style}\"\nnotification_summary = true\n");
+        let envs = [("SUBLINE_TEST_PASSWORD", Path::new(PASSWORD)), ("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address)), ("LANGUAGE", Path::new("ko"))];
+        let c = Compositor::start_custom("1904x3040@2", 0, &["--notifications"], &envs, Some(&config));
+        common::calendar::sample(&c.data_home());
+        let dir = c.dir().join("subline/lock");
+        std::fs::create_dir_all(&dir).unwrap();
+        for file in ["thumb-dots", "minimal"] {
+            std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../tools/lock-styles/{file}.toml")), dir.join(format!("{file}.toml"))).unwrap();
+        }
+        wait_for("the style read", || (c.state().power.style == *style).then_some(()));
+        let notify = |app: &str, summary: &str| {
+            wait_for("sent", || {
+                let out = std::process::Command::new("gdbus")
+                    .args(["call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications", "--method", "org.freedesktop.Notifications.Notify"])
+                    .args([app, "0", "''", summary, "body", "[]", "{}", "--", "-1"])
+                    .env("DBUS_SESSION_BUS_ADDRESS", &bus.address)
+                    .output()
+                    .ok()?;
+                out.status.success().then_some(())
+            })
+        };
+        notify("Files", "내려받기 끝남");
+        wait_for("the player", || c.state().media_player.is_some().then_some(()));
+        locked(&c);
+        notify("Discord", "새 메시지");
+        notify("Discord", "새 메시지 2개");
+        wait_for("drawn", || c.state().power.texts.iter().any(|t| t.to_lowercase().contains("discord") || t.contains("Discord 2") || t == "3" || t.contains("알림 3")).then_some(()));
+        if ["c", "d", "e", "thumb-dots"].contains(style) {
+            wait_for("today's calendars", || c.state().power.texts.iter().any(|t| t.contains("12:00")).then_some(()));
+        }
+        let shot = |name: &str| c.send(Request::Screenshot { path: out.join(format!("{style}-{name}.png")), output: None, shown: false });
+        shot("locked");
+        c.replay_events(&[(0, 0, "down", (0.5, 0.999)), (16_000, 0, "motion", (0.5, 0.95)), (32_000, 0, "motion", (0.5, 0.88))]);
+        shot("pulling");
+        c.replay_events(&[(48_000, 0, "motion", (0.5, 0.75)), (300_000, 0, "up", (0.5, 0.75))]);
+        wait_for("the keyboard up", || c.state().osk.then_some(()));
+        c.wait_still();
+        for ch in "qwe".chars() {
+            c.tap(keys::letter(ch));
+        }
+        shot("unlocking");
+    }
+}

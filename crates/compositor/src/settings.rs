@@ -56,6 +56,7 @@ impl Subline {
                 state.settings_load(false);
             }
             state.shader_poll();
+            state.lock_style_poll();
             TimeoutAction::ToDuration(POLL)
         });
     }
@@ -118,6 +119,7 @@ impl Subline {
             self.layouts_changed();
         }
         self.power_settings();
+        self.lock_style_choose();
         let s = &self.settings;
         let config = &mut self.recognizer.config;
         config.edge_mm = s.number("gesture.edge_mm");

@@ -205,6 +205,12 @@ pub struct PowerState {
     /// Wrong passwords in a row.
     #[serde(default)]
     pub tries: u32,
+    /// The style the own lock is drawn in: `a`–`e`, or a style file's name.
+    #[serde(default)]
+    pub style: String,
+    /// What the own lock screen wrote in its last frame, while it is up.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub texts: Vec<String>,
     /// logind's delay inhibitor for sleep is held (asked for, headless).
     #[serde(default)]
     pub sleep_delay: bool,

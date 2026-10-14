@@ -1,0 +1,170 @@
+//! Which style draws the own lock: one of the five built in, or a file of one's own read again
+//! whenever it changes. An unknown name or a broken file shows E, with one warning for it.
+
+use smithay::utils::{Logical, Rectangle};
+use subline_config::{
+    file::Watch,
+    lock_style::{self, Style},
+};
+
+use super::{clock, dots, draw::Items, glance, model::Model, notes, thumb, user};
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Drawn {
+    Clock,
+    Notes,
+    Thumb,
+    Glance,
+    Dots,
+    User(String, Box<Style>),
+}
+
+impl Default for Drawn {
+    fn default() -> Self {
+        Drawn::Dots
+    }
+}
+
+#[derive(Default)]
+pub struct Styles {
+    /// `lock.style` as last chosen.
+    name: Option<String>,
+    pub drawn: Drawn,
+    /// The file of the style of one's own asked for, there or not.
+    watch: Option<Watch>,
+    /// The last warning given, not given again.
+    warned: Option<String>,
+}
+
+impl Styles {
+    /// `lock.style` says `name`: whether what is drawn changed.
+    pub fn choose(&mut self, name: &str) -> bool {
+        if self.name.as_deref() == Some(name) {
+            return false;
+        }
+        self.name = Some(name.to_owned());
+        self.watch = lock_style::path(name).map(Watch::new);
+        self.load()
+    }
+
+    /// The style file changed on disk: read again. Whether what is drawn changed.
+    pub fn poll(&mut self) -> bool {
+        if !self.watch.as_mut().is_some_and(Watch::changed) {
+            return false;
+        }
+        self.load()
+    }
+
+    fn load(&mut self) -> bool {
+        let name = self.name.clone().unwrap_or_default();
+        let drawn = match name.as_str() {
+            "a" => Ok(Drawn::Clock),
+            "b" => Ok(Drawn::Notes),
+            "c" => Ok(Drawn::Thumb),
+            "d" => Ok(Drawn::Glance),
+            "e" => Ok(Drawn::Dots),
+            _ => match &self.watch {
+                None => Err("not a style: a, b, c, d, e or a file's name of letters, digits, - and _".to_owned()),
+                Some(watch) => lock_style::load(&watch.path).map(|s| Drawn::User(name.clone(), Box::new(s))).map_err(|e| format!("{}: {e}", watch.path.display())),
+            },
+        };
+        let drawn = match drawn {
+            Ok(drawn) => {
+                self.warned = None;
+                drawn
+            }
+            Err(why) => {
+                let warning = format!("{name}: {why}");
+                if self.warned.as_ref() != Some(&warning) {
+                    tracing::warn!(style = name, why, "lock.style: the lock screen shows e");
+                    self.warned = Some(warning);
+                }
+                Drawn::Dots
+            }
+        };
+        if let Drawn::User(name, _) = &drawn {
+            tracing::info!(style = name, "lock style read");
+        }
+        let changed = drawn != self.drawn;
+        self.drawn = drawn;
+        changed
+    }
+
+    /// What IPC calls the style drawn: the built-in letter or the file's name.
+    pub fn name(&self) -> String {
+        match &self.drawn {
+            Drawn::Clock => "a".into(),
+            Drawn::Notes => "b".into(),
+            Drawn::Thumb => "c".into(),
+            Drawn::Glance => "d".into(),
+            Drawn::Dots => "e".into(),
+            Drawn::User(name, _) => name.clone(),
+        }
+    }
+
+    /// The only style that may show notification titles, and what plays.
+    pub fn notes(&self) -> bool {
+        self.drawn == Drawn::Notes
+    }
+
+    pub fn layout(&self, m: &Model, view: Rectangle<i32, Logical>) -> Items {
+        match &self.drawn {
+            Drawn::Clock => clock::layout(m, view),
+            Drawn::Notes => notes::layout(m, view),
+            Drawn::Thumb => thumb::layout(m, view),
+            Drawn::Glance => glance::layout(m, view),
+            Drawn::Dots => dots::layout(m, view),
+            Drawn::User(_, style) => user::layout(style, m, view),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lock::{
+        draw,
+        model::{Panel, model, tests::facts},
+    };
+
+    /// Every style, built in or not, from the same model.
+    fn all() -> Vec<Drawn> {
+        let user = lock_style::parse(include_str!("../../../../tools/lock-styles/thumb-dots.toml")).unwrap();
+        let minimal = lock_style::parse(include_str!("../../../../tools/lock-styles/minimal.toml")).unwrap();
+        vec![Drawn::Clock, Drawn::Notes, Drawn::Thumb, Drawn::Glance, Drawn::Dots, Drawn::User("thumb-dots".into(), Box::new(user)), Drawn::User("minimal".into(), Box::new(minimal))]
+    }
+
+    #[test]
+    fn no_style_shows_what_a_notification_says_and_only_b_its_title() {
+        const BODY: &str = "the body 7f3a";
+        const TITLE: &str = "the title 51c9";
+        for lang in subline_i18n::Lang::ALL {
+            subline_i18n::with_lang(lang, || {
+                let view = Rectangle::new((0, 0).into(), (952, 1520).into());
+                for drawn in all() {
+                    let styles = Styles { drawn: drawn.clone(), ..Styles::default() };
+                    let mut f = facts();
+                    // What lock_facts gathers: the title only for the style that shows it.
+                    f.notes[0].summary = styles.notes().then(|| TITLE.to_owned());
+                    for reveal in [0.0, 0.5, 1.0] {
+                        let texts = draw::texts(&styles.layout(&model(&f, Panel { reveal, typed: 2, ..Panel::default() }), view)).join("\n");
+                        assert!(!texts.contains(BODY) && !texts.contains("7F3A"), "{drawn:?}");
+                        assert_eq!(texts.contains(TITLE), styles.notes() && reveal < 1.0, "{drawn:?} at {reveal}");
+                    }
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn a_wrong_name_or_a_missing_file_shows_e() {
+        let mut s = Styles::default();
+        assert!(s.choose("a"));
+        assert_eq!(s.name(), "a");
+        s.choose("../../etc/passwd");
+        assert_eq!((s.name().as_str(), s.watch.is_none()), ("e", true), "never a path");
+        s.choose("no-such-style-here");
+        assert_eq!(s.name(), "e");
+        assert!(s.warned.as_deref().is_some_and(|w| w.contains("no-such-style-here")));
+    }
+}

@@ -165,7 +165,7 @@ size = 0.025
 
 [[item]]
 kind = "notifications"
-form = "apps"            # count("3") · apps(앱마다 점과 이름, E처럼)
+form = "apps"            # count(셸 글꼴 "알림 3", 점 글꼴 "3") · apps(앱마다 점과 이름, E처럼)
 anchor = "top-left"
 x = 0.07
 y = 0.25
@@ -180,7 +180,7 @@ size = 0.022
 color = "#6c6c6c"
 ```
 
-빠진 키는 기본값이다: `anchor = "top-left"`, `x = y = 0`, `size = 0.03`, `color = "#f2f2f2"`, `font`는 위의 것, `form`은 battery가 `text`, notifications가 `count`. 기준점이 왼쪽이면 왼쪽 맞춤, 가운데면 가운데, 오른쪽이면 오른쪽 맞춤이다. 알림의 내용은 어떤 키로도 보일 수 없다. 보기 파일 둘이 `tools/lock-styles/`에 있다(`thumb-dots.toml`: 왼쪽 아래 점 글자, `minimal.toml`: 가운데 시계와 날짜만).
+빠진 키는 기본값이다: `anchor = "top-left"`, `x = y = 0`, `size = 0.03`, `color = "#f2f2f2"`, `font`는 위의 것, `form`은 battery가 `text`, notifications가 `count`. 기준점이 왼쪽이면 왼쪽 맞춤, 가운데면 가운데, 오른쪽이면 오른쪽 맞춤이다. 알림의 내용은 어떤 키로도 보일 수 없다. 보기 파일 둘이 `tools/lock-styles/`에 있다(`thumb-dots.toml`: 왼쪽 아래 점 글자, `minimal.toml`: 어둡게 한 배경 그림 가운데 시계와 날짜, 아래 알림 수).
 
 기기 검사(`tools/device-check.sh --intrusive`)는 바로 돈다. 세션이 잠겨 있으면 logind로 풀고(`loginctl unlock-session`, 자체 잠금을 푼다) 끝에 다시 잠근다. 그 `lock` 단계는 자체 잠금을 지난다: 동작 `lock`으로 잠그고, 상태(`locked`, `own`)와 스크린샷을 보고, logind로 푼다([시험과 검증](../testing.md#운전-단계)).
 

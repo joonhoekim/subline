@@ -8,6 +8,7 @@ weekday-3 = 수요일
 weekday-4 = 목요일
 weekday-5 = 금요일
 weekday-6 = 토요일
+month-day = { $month }월 { $day }일
 month-year = { $year }년 { $month }월
 weekday-short-0 = 일
 weekday-short-1 = 월

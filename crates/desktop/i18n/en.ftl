@@ -8,6 +8,7 @@ weekday-3 = Wednesday
 weekday-4 = Thursday
 weekday-5 = Friday
 weekday-6 = Saturday
+month-day = { $month } { $day }
 month-year = { $month } { $year }
 weekday-short-0 = Sun
 weekday-short-1 = Mon

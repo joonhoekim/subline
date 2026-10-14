@@ -19,8 +19,8 @@ use subline_osk_layout::code;
 use subline_sysinfo::Charge;
 
 use super::{
-    Holder, dots,
-    model::{Facts, Panel, model, panel_note},
+    Holder, draw, notes,
+    model::{Event, Facts, Panel, Playing, model, panel_note},
     unlock::{Pulled, Stage},
 };
 use crate::{render::ShellElement, state::Subline, surfaces::Here};
@@ -30,22 +30,53 @@ const EDGE_SLOT: u32 = u32::MAX - 1;
 /// How far a pull goes without the keyboard to follow, as a share of the display's height.
 const TRAVEL: f64 = 0.3;
 
-/// The styles that are drawn; any other name shows the first.
-const STYLES: [&str; 1] = ["e"];
+/// The person's name as the account gives it (its GECOS name, else the login).
+fn person() -> String {
+    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| {
+        // Safety: getpwuid_r writes only into the buffers given; the strings are read before
+        // they go.
+        unsafe {
+            let mut pw = std::mem::zeroed::<libc::passwd>();
+            let mut buf = vec![0 as libc::c_char; 4096];
+            let mut out = std::ptr::null_mut();
+            if libc::getpwuid_r(libc::getuid(), &mut pw, buf.as_mut_ptr(), buf.len(), &mut out) != 0 || out.is_null() {
+                return String::new();
+            }
+            let text = |p: *const libc::c_char| if p.is_null() { String::new() } else { std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned() };
+            let gecos = text(pw.pw_gecos);
+            let name = gecos.split(',').next().unwrap_or("").trim().to_owned();
+            if name.is_empty() { text(pw.pw_name) } else { name }
+        }
+    })
+    .clone()
+}
 
 impl Subline {
+    /// What the lock screen shows, gathered now. Notification titles only for the style that
+    /// shows them, and only when `lock.notification_summary` asks for them; what plays only for it.
     fn lock_facts(&self) -> Facts {
         let now = crate::time::now();
+        let notes_style = self.lock.style.notes();
         let battery = self.providers.battery.map(|b| (b.percent, b.charge != Charge::Discharging));
         let mut events = Vec::new();
         if let Some(day) = NaiveDate::from_ymd_opt(now.year, now.month, now.day) {
             let minutes = |t: NaiveTime| t.signed_duration_since(NaiveTime::MIN).num_minutes().clamp(0, 1440) as u32;
-            for o in self.providers.calendar.on(day) {
+            let agenda = &self.providers.calendar;
+            for o in agenda.on(day) {
                 let start = if o.start.date() < day { 0 } else { minutes(o.start.time()) };
                 let end = if o.end.date() > day { 1440 } else { minutes(o.end.time()) };
-                events.push((start, end, o.all_day));
+                events.push(Event { start, end, all_day: o.all_day, title: o.title.clone(), color: agenda.color(o) });
             }
         }
+        let titles = notes_style && self.settings.flag("lock.notification_summary");
+        let media = self.providers.active_player().filter(|_| notes_style).filter(|p| !p.title.is_empty()).map(|p| Playing {
+            title: p.title.clone(),
+            artist: p.artist.clone(),
+            position: (p.position(Instant::now()).max(0) / 1_000_000) as u64,
+            length: p.length.filter(|l| *l > 0).map(|l| (l / 1_000_000) as u64),
+            playing: p.playing(),
+        });
         Facts {
             hour: now.hour,
             minute: now.minute,
@@ -53,49 +84,56 @@ impl Subline {
             day: now.day,
             month: now.month,
             battery,
+            wifi: crate::status::wifi(&self.providers.network),
             events,
-            notes: self.notes.per_app(self.lock.since),
+            notes: self.notes.per_app(self.lock.since, Instant::now(), titles),
+            media,
+            user: person(),
         }
     }
 
-    /// `lock.style` names a style that is drawn, or the first is shown with a warning, once.
-    fn lock_style_check(&mut self) {
-        let style = self.settings.text("lock.style");
-        if STYLES.contains(&style) {
-            self.lock.style_warned = None;
-        } else if self.lock.style_warned.as_deref() != Some(style) {
-            tracing::warn!(style, "lock.style: not drawn yet; the lock screen shows e");
-            self.lock.style_warned = Some(style.to_owned());
-        }
-    }
-
-    pub(super) fn lock_own_elements<R>(&mut self, _output: &Output, view: Rectangle<i32, Logical>, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
-    where
-        R: crate::bake::Bake,
-        R::TextureId: Clone + Send + 'static,
-    {
-        self.lock_style_check();
-        let frame = self.frame;
-        let unlock = &self.lock.unlock;
-        let panel = Panel {
+    /// The panel's state as the style draws it.
+    fn lock_panel(&self) -> Panel {
+        let (frame, unlock) = (self.frame, &self.lock.unlock);
+        Panel {
             reveal: unlock.reveal(frame),
             typed: unlock.typed(),
             shake: unlock.shake(frame),
             note: panel_note(unlock.stage == Stage::Checking, unlock.waiting(frame)),
-        };
-        // The next minute's clock, or the count down's next step: one timer at a time.
+            keys_top: self.osk_top().filter(|_| self.lock_keys_follow()),
+        }
+    }
+
+    pub(super) fn lock_own_elements<R>(&mut self, output: &Output, view: Rectangle<i32, Logical>, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    where
+        R: crate::bake::Bake,
+        R::TextureId: Clone + Send + 'static,
+    {
+        let m = model(&self.lock_facts(), self.lock_panel());
+        // The next minute's clock, a count down's next step or a player's next second: one timer
+        // at a time.
         let now = Instant::now();
-        let next = match unlock.waiting(frame) {
-            Some(_) => now + Duration::from_millis(250),
-            None => now + Duration::from_secs(60 - crate::time::now().second as u64),
+        let next = match (self.lock.unlock.waiting(self.frame), m.media.as_ref().is_some_and(|p| p.playing)) {
+            (Some(_), _) => now + Duration::from_millis(250),
+            (None, true) => now + Duration::from_secs(1),
+            (None, false) => now + Duration::from_secs(60 - crate::time::now().second as u64),
         };
         if self.lock.wake.is_none_or(|at| at <= now || next < at) {
             self.lock.wake = Some(next);
             self.wake_at(next);
         }
-        let m = model(&self.lock_facts(), panel);
-        let items = dots::layout(&m, view);
-        dots::elements(items, &mut self.paint, renderer, scale)
+        let items = self.lock.style.layout(&m, view);
+        self.lock.texts = draw::texts(&items);
+        let Subline { paint, icons, lock, displays, settings, loop_handle, .. } = self;
+        let desk = displays.list.iter_mut().find(|d| d.output == *output).map(|d| &mut d.desk.wallpaper);
+        let mut wallpaper = desk.map(|w| move |renderer: &mut R, rect: Rectangle<i32, Logical>| w.element(renderer, settings, loop_handle, rect, scale));
+        let mut none = |_: &mut R, _: Rectangle<i32, Logical>| None;
+        let wallpaper: &mut dyn FnMut(&mut R, Rectangle<i32, Logical>) -> Option<ShellElement<R>> = match wallpaper.as_mut() {
+            Some(w) => w,
+            None => &mut none,
+        };
+        let mut tools = draw::Tools { paint, icons, solids: &mut lock.solids, wallpaper };
+        draw::elements(items, &mut tools, renderer, scale)
     }
 
     /// The display at hand's lock: from the bottom of its view to the keyboard's top, or a share
@@ -149,8 +187,10 @@ impl Subline {
                 if self.lock.unlock.dragging() {
                     return;
                 }
+                let at = here.at(x, y);
+                self.lock.down_at = Some(at);
                 let travel = self.lock_travel(here.viewport);
-                self.lock.unlock.grab(slot, here.at(x, y).y, travel, now, window, t_us);
+                self.lock.unlock.grab(slot, at.y, travel, now, window, t_us);
             }
             TouchEvent::Motion { slot, x, y } => {
                 let pulled = self.lock.unlock.drag_to(slot, here.at(x, y).y, threshold, t_us);
@@ -159,7 +199,9 @@ impl Subline {
             TouchEvent::Up { slot } => {
                 let pulled = self.lock.unlock.release(slot, now, omega);
                 if pulled == Pulled::Tapped && !self.lock.unlock.is_open() {
-                    self.lock_open();
+                    if !self.lock_media_tap(here.viewport) {
+                        self.lock_open();
+                    }
                 } else {
                     self.lock_pulled(pulled);
                 }
@@ -171,6 +213,20 @@ impl Subline {
             TouchEvent::Frame => {}
         }
         self.request_redraw();
+    }
+
+    /// A tap on a player's control in a style that shows it: the player told, the lock left as
+    /// it is.
+    fn lock_media_tap(&mut self, view: Rectangle<i32, Logical>) -> bool {
+        let Some(at) = self.lock.down_at.take() else { return false };
+        if !self.lock.style.notes() {
+            return false;
+        }
+        let m = model(&self.lock_facts(), self.lock_panel());
+        let hit = notes::media_hits(&m, view).into_iter().find(|(r, _)| r.to_f64().contains(at)).map(|(_, c)| c);
+        let Some(command) = hit else { return false };
+        self.providers.media_command(command);
+        true
     }
 
     /// The panel, and the keyboard with it, where the finger left it.

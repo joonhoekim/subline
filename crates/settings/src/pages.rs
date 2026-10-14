@@ -209,7 +209,7 @@ pub static PAGES: &[Page] = &[
             Group { title: || tr!("power-sleep"), keys: &["power.suspend_idle_min_battery", "power.suspend_idle_min_ac", "power.lid", "power.key", "power.key_logind"] },
             Group {
                 title: || tr!("power-lock"),
-                keys: &["lock.enabled", "lock.after_off", "lock.on_sleep", "lock.idle_off", "lock.panel_idle", "lock.retry", "lock.retry_wait", "lock.style", "lock.command"],
+                keys: &["lock.enabled", "lock.after_off", "lock.on_sleep", "lock.idle_off", "lock.panel_idle", "lock.retry", "lock.retry_wait", "lock.style", "lock.notification_summary", "lock.command"],
             },
         ],
         build: power::page,

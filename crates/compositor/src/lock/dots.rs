@@ -3,11 +3,14 @@
 //! each app's notifications as dots (red for those that came while locked). Pulled up, a small
 //! clock, PASSWORD and a dot for each character typed.
 
-use smithay::utils::{Logical, Point, Rectangle, Size};
+use smithay::utils::{Logical, Rectangle, Size};
 use subline_i18n::tr;
 
-use super::model::{Hour, Model};
-use crate::panel::monitor::figure::{self, numeral_size};
+use super::{
+    draw::{Align, Item, Items},
+    model::{Hour, Model},
+};
+use crate::panel::monitor::figure::numeral_size;
 
 const LIT: [u8; 4] = [242, 242, 242, 255];
 const UNLIT: [u8; 4] = [38, 38, 38, 255];
@@ -20,26 +23,8 @@ const HOURS: usize = 24;
 /// The most dots an app shows.
 const APP_DOTS: usize = 9;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Align {
-    Left,
-    Right,
-    Centre,
-}
-
-/// What the style draws, in logical px of the display.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Item {
-    /// Dot-matrix text, its top at `top`, starting (or ending, `Right`) at `x`.
-    Numeral { text: String, pitch: f64, color: [u8; 4], x: i32, top: i32, align: Align },
-    Text { text: String, size: f32, color: [u8; 4], x: i32, mid: i32, align: Align },
-    /// A row of round dots across `rect`, one colour each.
-    Dots { rect: Rectangle<i32, Logical>, colors: Vec<[u8; 4]> },
-    Bar { rect: Rectangle<i32, Logical>, color: [u8; 4] },
-}
-
 /// What it draws on `view`, each with its opacity.
-pub fn layout(m: &Model, view: Rectangle<i32, Logical>) -> Vec<(Item, f32)> {
+pub fn layout(m: &Model, view: Rectangle<i32, Logical>) -> Items {
     // The study's units: a hundredth of the shorter side.
     let u = view.size.w.min(view.size.h) as f64 / 100.0;
     let px = |v: f64| v.round() as i32;
@@ -118,6 +103,15 @@ pub fn layout(m: &Model, view: Rectangle<i32, Logical>) -> Vec<(Item, f32)> {
         items.push((Item::Text { text: tr!("lock-swipe-up").to_uppercase(), size: (2.1 * u) as f32, color: LABEL, x: view.loc.x + view.size.w / 2, mid, align: Align::Centre }, away));
     }
 
+    panel(&mut items, m, view, x0, inner);
+    items
+}
+
+/// Pulled up: a small clock, PASSWORD and a dot for each character, from `x0` across `inner`.
+pub fn panel(items: &mut Items, m: &Model, view: Rectangle<i32, Logical>, x0: i32, inner: i32) {
+    let u = view.size.w.min(view.size.h) as f64 / 100.0;
+    let px = |v: f64| v.round() as i32;
+    let reveal = m.panel.reveal.clamp(0.0, 1.0);
     let near = reveal as f32;
     if near > 0.0 {
         let drop = px(6.0 * u * (1.0 - reveal));
@@ -141,66 +135,14 @@ pub fn layout(m: &Model, view: Rectangle<i32, Logical>) -> Vec<(Item, f32)> {
             items.push((Item::Text { text: note.to_uppercase(), size: (2.2 * u) as f32, color: SOFT, x: x0, mid: y + label_h / 2, align: Align::Left }, near));
         }
     }
-    items
-}
-
-fn aligned(x: i32, w: i32, align: Align) -> i32 {
-    match align {
-        Align::Left => x,
-        Align::Right => x - w,
-        Align::Centre => x - w / 2,
-    }
-}
-
-pub fn elements<R>(items: Vec<(Item, f32)>, paint: &mut crate::text::Paint, renderer: &mut R, scale: f64) -> Vec<crate::render::ShellElement<R>>
-where
-    R: smithay::backend::renderer::Renderer + smithay::backend::renderer::ImportAll + smithay::backend::renderer::ImportMem,
-    R::TextureId: Clone + Send + 'static,
-{
-    let mut out = Vec::new();
-    for (item, alpha) in items {
-        match item {
-            Item::Numeral { text, pitch, color, x, top, align } => {
-                let label = paint.figure(figure::numeral_key(&text, pitch, color), scale, || figure::numeral(&text, pitch, color, scale));
-                let x = aligned(x, label.size.w, align);
-                out.extend(label.shell(renderer, Point::from((x, top)), scale, alpha));
-            }
-            Item::Text { text, size, color, x, mid, align } => {
-                let label = paint.label(&text, size, color, scale);
-                let x = aligned(x, label.size.w, align);
-                out.extend(label.shell(renderer, Point::from((x, mid - label.size.h / 2)), scale, alpha));
-            }
-            Item::Dots { rect, colors } => {
-                let label = paint.figure(figure::dots_key(rect.size, &colors), scale, || figure::dots(rect.size, &colors, scale));
-                out.extend(label.shell(renderer, rect.loc, scale, alpha));
-            }
-            Item::Bar { rect, color } => {
-                out.extend(paint.rounded(rect.size, rect.size.h / 2, color, scale).shell(renderer, rect.loc, scale, alpha));
-            }
-        }
-    }
-    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lock::model::{Facts, Panel, model};
+    use crate::lock::model::{Facts, Panel, model, tests::facts};
 
-    fn facts() -> Facts {
-        Facts {
-            hour: 9,
-            minute: 41,
-            weekday: 3,
-            day: 14,
-            month: 10,
-            battery: Some((80.0, false)),
-            events: vec![(630, 660, false), (720, 780, false), (1110, 1140, false)],
-            notes: vec![("Discord".into(), 2, 2), ("Files".into(), 1, 0)],
-        }
-    }
-
-    fn rows(items: &[(Item, f32)]) -> Vec<Vec<[u8; 4]>> {
+    fn rows(items: &Items) -> Vec<Vec<[u8; 4]>> {
         items.iter().filter_map(|(i, _)| if let Item::Dots { colors, .. } = i { Some(colors.clone()) } else { None }).collect()
     }
 
@@ -223,7 +165,8 @@ mod tests {
                 let inside = |r: Rectangle<i32, Logical>| view.contains_rect(r);
                 match item {
                     Item::Dots { rect, .. } | Item::Bar { rect, .. } => assert!(inside(*rect), "{item:?}"),
-                    Item::Numeral { x, top, .. } | Item::Text { x, mid: top, .. } => assert!(view.contains(Point::from((*x, *top))), "{item:?}"),
+                    Item::Numeral { x, top, .. } | Item::Text { x, mid: top, .. } => assert!(view.contains(smithay::utils::Point::from((*x, *top))), "{item:?}"),
+                    _ => {}
                 }
             }
         });
@@ -234,7 +177,7 @@ mod tests {
         subline_i18n::with_lang(subline_i18n::Lang::En, || {
             let view = Rectangle::new((0, 0).into(), (952, 1520).into());
             let low = Facts { battery: Some((10.0, false)), notes: vec![], ..facts() };
-            let m = model(&low, Panel { reveal: 1.0, typed: 4, shake: 0.0, note: None });
+            let m = model(&low, Panel { reveal: 1.0, typed: 4, ..Panel::default() });
             let items = layout(&m, view);
             assert_eq!(rows(&items), [vec![LIT, LIT, LIT, LIT, UNLIT, UNLIT]], "only the panel when fully up");
             let half = layout(&model(&low, Panel { reveal: 0.5, typed: 9, ..Panel::default() }), view);

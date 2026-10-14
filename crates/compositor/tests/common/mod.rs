@@ -9,6 +9,7 @@ pub mod dnd;
 pub mod gamma;
 pub mod input_method;
 pub mod keys;
+pub mod media;
 pub mod shell;
 
 #[allow(unused_imports)]

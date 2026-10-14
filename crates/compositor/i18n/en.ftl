@@ -177,6 +177,8 @@ greeter-error = greetd error: { $error }
 launch-config-hint = Run subline config schema to see every setting.
 control-lock = Lock
 control-lock-now = Lock now
+lock-minutes = { $m } min
+lock-hours = { $h } h
 control-suspend = Sleep
 lock-battery = Battery
 lock-today = Today
@@ -185,6 +187,14 @@ lock-swipe-up = Swipe up
 lock-password = Password
 lock-wait = Wait { $seconds } s
 lock-checking = Checking
+lock-swipe-to-unlock = Swipe up to unlock
+lock-note-count = { $count ->
+    [one] 1 notification
+   *[other] { $count } notifications
+}
+lock-notes-short = { $count } new
+lock-now = now
+lock-no-events = Nothing more today
 
 share-title = Share your screen
 share-displays = Displays

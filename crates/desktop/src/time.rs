@@ -111,8 +111,9 @@ fn month_name(month: u32) -> String {
     }
 }
 
-fn date_words(weekday: u32, month: u32, day: u32) -> String {
-    let weekday = match weekday {
+/// "수요일", "Wednesday"; 0 is Sunday.
+pub fn weekday_name(weekday: u32) -> String {
+    match weekday % 7 {
         0 => tr!("weekday-0"),
         1 => tr!("weekday-1"),
         2 => tr!("weekday-2"),
@@ -120,8 +121,17 @@ fn date_words(weekday: u32, month: u32, day: u32) -> String {
         4 => tr!("weekday-4"),
         5 => tr!("weekday-5"),
         _ => tr!("weekday-6"),
-    };
-    tr!("date", weekday = weekday, month = month_name(month), day = day)
+    }
+}
+
+/// "10월 14일", "October 14".
+pub fn month_day(month: u32, day: u32) -> String {
+    tr!("month-day", month = month_name(month), day = day)
+}
+
+/// "10월 14일 수요일", "Wednesday, October 14".
+pub fn date_words(weekday: u32, month: u32, day: u32) -> String {
+    tr!("date", weekday = weekday_name(weekday), month = month_name(month), day = day)
 }
 
 /// `2026-10-13 09-05-00`, for file names.

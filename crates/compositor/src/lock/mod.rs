@@ -4,11 +4,18 @@
 //! client that dies leaves the own lock standing in, and an own lock that fails leaves black.
 
 mod client;
+mod clock;
 mod dots;
+mod draw;
+mod glance;
 mod model;
+mod notes;
 mod own;
 mod pam;
+mod style;
+mod thumb;
 mod unlock;
+mod user;
 
 use std::time::{Duration, Instant};
 
@@ -25,6 +32,7 @@ use smithay::{
 };
 
 pub use client::Client;
+pub use model::AppNotes;
 pub use pam::Authenticator;
 pub use unlock::Unlock;
 
@@ -84,8 +92,14 @@ pub struct Lock {
     pub client: Client,
     pub unlock: Unlock,
     pub auth: Authenticator,
-    /// The style asked for that is not drawn, warned about once.
-    style_warned: Option<String>,
+    /// The style that draws the own lock, kept from lock to lock.
+    pub style: style::Styles,
+    /// The plain colours the style drew last, kept for the next frame.
+    solids: Vec<SolidColorBuffer>,
+    /// What the own lock screen wrote in its last frame, for IPC.
+    texts: Vec<String>,
+    /// Where the finger on the lock came down (logical).
+    down_at: Option<smithay::utils::Point<f64, smithay::utils::Logical>>,
     /// The on-screen keyboard typed Hangul before the lock, which types a password in Latin.
     hangul: bool,
     /// The unlock panel's last touch, on the power policy's clock, and whether a timer waits to
@@ -111,7 +125,10 @@ impl Default for Lock {
             client: Client::default(),
             unlock: Unlock::default(),
             auth: Authenticator::Refuse,
-            style_warned: None,
+            style: style::Styles::default(),
+            solids: Vec::new(),
+            texts: Vec::new(),
+            down_at: None,
             answers: None,
             wake: None,
             panel_touched: Instant::now(),
@@ -120,6 +137,16 @@ impl Default for Lock {
             black: SolidColorBuffer::default(),
         }
     }
+}
+
+#[derive(Debug, Default)]
+pub struct LockState {
+    pub holder: Option<String>,
+    pub unlock: Option<String>,
+    pub typed: usize,
+    pub tries: u32,
+    pub style: String,
+    pub texts: Vec<String>,
 }
 
 impl Subline {
@@ -220,8 +247,8 @@ impl Subline {
         tracing::info!(holder = ?self.lock.holder, "session unlocked");
         let hangul = self.lock.hangul;
         let auth = std::mem::replace(&mut self.lock.auth, Authenticator::Refuse);
-        let (style_warned, answers, panel_timer) = (self.lock.style_warned.take(), self.lock.answers.take(), self.lock.panel_timer);
-        self.lock = Lock { auth, style_warned, answers, panel_timer, ..Lock::default() };
+        let (style, solids, answers, panel_timer) = (std::mem::take(&mut self.lock.style), std::mem::take(&mut self.lock.solids), self.lock.answers.take(), self.lock.panel_timer);
+        self.lock = Lock { auth, style, solids, answers, panel_timer, ..Lock::default() };
         self.osk.manual = false;
         self.osk_latin(!hangul);
         self.request_redraw();
@@ -329,12 +356,35 @@ impl Subline {
         elements
     }
 
-    /// The policy and the own lock as IPC tells them.
-    pub fn lock_state(&self) -> (Option<String>, Option<String>, usize, u32) {
+    /// The own lock as IPC tells it.
+    pub fn lock_state(&self) -> LockState {
+        let style = self.lock.style.name();
         if !self.lock.locked {
-            return (None, None, 0, self.lock.unlock.tries);
+            return LockState { tries: self.lock.unlock.tries, style, ..LockState::default() };
         }
         let own = self.lock.holder.own();
-        (Some(self.lock.holder.name().to_owned()), own.then(|| self.lock.unlock.stage_name().to_owned()), self.lock.unlock.typed(), self.lock.unlock.tries)
+        LockState {
+            holder: Some(self.lock.holder.name().to_owned()),
+            unlock: own.then(|| self.lock.unlock.stage_name().to_owned()),
+            typed: self.lock.unlock.typed(),
+            tries: self.lock.unlock.tries,
+            style,
+            texts: if own { self.lock.texts.clone() } else { Vec::new() },
+        }
+    }
+
+    /// `lock.style` as the settings say now.
+    pub fn lock_style_choose(&mut self) {
+        let name = self.settings.text("lock.style");
+        if self.lock.style.choose(name) && self.lock.locked {
+            self.request_redraw();
+        }
+    }
+
+    /// A style file of one's own changed: drawn anew.
+    pub fn lock_style_poll(&mut self) {
+        if self.lock.style.poll() && self.lock.locked {
+            self.request_redraw();
+        }
     }
 }

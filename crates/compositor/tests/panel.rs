@@ -3,15 +3,10 @@
 
 mod common;
 
-use std::{
-    collections::HashMap,
-    path::Path,
-    sync::{Arc, Mutex, atomic::Ordering},
-};
+use std::{path::Path, sync::atomic::Ordering};
 
-use common::{Bus, Compositor, client::TestWindow, drag, shell::TestLock, wait_for};
+use common::{Bus, Compositor, client::TestWindow, drag, media::Fake, shell::TestLock, wait_for};
 use subline_ipc::{Action, Request};
-use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
 
 const W: f64 = 952.0;
 const H: f64 = 1520.0;
@@ -240,112 +235,6 @@ fn the_dots_style_is_a_black_card() {
     assert_eq!(dots, [true, true, true, true, true, true, true, true, false, false]);
     assert!(near(shot.pixel((682, 277)), [42, 43, 46]), "the rest dark");
     assert!(c.state().figure_bakes > 0);
-}
-
-/// An MPRIS player of the test's own, which notes what it is asked.
-struct Fake {
-    calls: Arc<Mutex<Vec<String>>>,
-}
-
-struct FakeRoot {
-    name: &'static str,
-    calls: Arc<Mutex<Vec<String>>>,
-}
-
-#[zbus::interface(name = "org.mpris.MediaPlayer2")]
-impl FakeRoot {
-    fn raise(&self) {
-        self.calls.lock().unwrap().push("Raise".into());
-    }
-
-    #[zbus(property)]
-    fn identity(&self) -> String {
-        self.name.to_owned()
-    }
-}
-
-struct FakePlayer {
-    status: &'static str,
-    title: &'static str,
-    calls: Arc<Mutex<Vec<String>>>,
-}
-
-#[zbus::interface(name = "org.mpris.MediaPlayer2.Player")]
-impl FakePlayer {
-    fn play_pause(&self) {
-        self.calls.lock().unwrap().push("PlayPause".into());
-    }
-
-    fn next(&self) {
-        self.calls.lock().unwrap().push("Next".into());
-    }
-
-    fn play(&self) {
-        self.calls.lock().unwrap().push("Play".into());
-    }
-
-    fn pause(&self) {
-        self.calls.lock().unwrap().push("Pause".into());
-    }
-
-    fn stop(&self) {
-        self.calls.lock().unwrap().push("Stop".into());
-    }
-
-    fn previous(&self) {
-        self.calls.lock().unwrap().push("Previous".into());
-    }
-
-    fn set_position(&self, track: OwnedObjectPath, position: i64) {
-        self.calls.lock().unwrap().push(format!("SetPosition {} {position}", track.as_str()));
-    }
-
-    #[zbus(property)]
-    fn playback_status(&self) -> String {
-        self.status.to_owned()
-    }
-
-    #[zbus(property)]
-    fn metadata(&self) -> HashMap<String, OwnedValue> {
-        let value = |v: Value| OwnedValue::try_from(v).unwrap();
-        HashMap::from([
-            ("mpris:trackid".to_owned(), value(Value::from(ObjectPath::try_from("/track/1").unwrap()))),
-            ("mpris:length".to_owned(), OwnedValue::from(200_000_000i64)),
-            ("xesam:title".to_owned(), value(Value::from(self.title))),
-            ("xesam:artist".to_owned(), value(Value::from(vec!["Band"]))),
-        ])
-    }
-
-    #[zbus(property)]
-    fn position(&self) -> i64 {
-        10_000_000
-    }
-
-    #[zbus(property)]
-    fn rate(&self) -> f64 {
-        1.0
-    }
-}
-
-impl Fake {
-    fn start(bus: &Bus, name: &'static str, status: &'static str, title: &'static str) -> (Self, zbus::blocking::Connection) {
-        let calls = Arc::new(Mutex::new(Vec::new()));
-        let conn = zbus::blocking::connection::Builder::address(bus.address.as_str())
-            .unwrap()
-            .serve_at("/org/mpris/MediaPlayer2", FakeRoot { name, calls: calls.clone() })
-            .unwrap()
-            .serve_at("/org/mpris/MediaPlayer2", FakePlayer { status, title, calls: calls.clone() })
-            .unwrap()
-            .name(format!("org.mpris.MediaPlayer2.{name}"))
-            .unwrap()
-            .build()
-            .unwrap();
-        (Self { calls }, conn)
-    }
-
-    fn wait(&self, what: &str) -> String {
-        wait_for(what, || self.calls.lock().unwrap().iter().find(|c| c.starts_with(what)).cloned())
-    }
 }
 
 #[test]

@@ -329,7 +329,7 @@ impl Subline {
 
     pub fn power_state(&self) -> subline_ipc::PowerState {
         let p = &self.power.policy;
-        let (holder, unlock, typed, tries) = self.lock_state();
+        let crate::lock::LockState { holder, unlock, typed, tries, style, texts } = self.lock_state();
         subline_ipc::PowerState {
             screen: match p.screen {
                 Screen::On => "on",
@@ -353,6 +353,8 @@ impl Subline {
             unlock,
             typed,
             tries,
+            style,
+            texts,
             sleep_delay: self.power.delay,
             suspends: self.power.suspends,
             system: self.power.system.map(str::to_owned),

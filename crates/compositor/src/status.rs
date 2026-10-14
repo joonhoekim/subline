@@ -137,7 +137,7 @@ impl Glyph {
     }
 
     /// In the glyph's own box, logical units.
-    fn svg(self) -> String {
+    pub fn svg(self) -> String {
         let white = rgb([WHITE[0], WHITE[1], WHITE[2]]);
         let body = match self {
             Glyph::Battery { level, power } => {

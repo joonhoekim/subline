@@ -112,15 +112,22 @@ impl Notes {
         self.list.iter_mut().filter_map(|n| (n.x.settled(now, settled) && n.x.target != 0.0).then_some(n.id)).collect()
     }
 
-    /// Each app's notes, as the lock screen tells them without what they say: its name, how many,
-    /// and how many came after `since`. In the panel's order.
-    pub fn per_app(&self, since: Instant) -> Vec<(String, usize, usize)> {
+    /// Each app's notes, as the lock screen tells them without what they say: its name, its
+    /// entry, how many, how many came after `since`, how long since the last; the last one's
+    /// title only when `titles`. In the panel's order.
+    pub fn per_app(&self, since: Instant, now: Instant, titles: bool) -> Vec<crate::lock::AppNotes> {
         groups(self)
             .into_iter()
             .map(|(_, members)| {
                 let first = &self.list[members[0]];
-                let new = members.iter().filter(|&&i| self.list[i].arrived > since).count();
-                (first.app.clone(), members.len(), new)
+                crate::lock::AppNotes {
+                    app: first.app.clone(),
+                    desktop: first.desktop.clone(),
+                    count: members.len(),
+                    new: members.iter().filter(|&&i| self.list[i].arrived > since).count(),
+                    ago: now.saturating_duration_since(first.arrived).as_secs(),
+                    summary: titles.then(|| plain(&first.summary).replace(['\n', '\r'], " ")).filter(|s| !s.is_empty()),
+                }
             })
             .collect()
     }

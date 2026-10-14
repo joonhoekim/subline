@@ -1,0 +1,60 @@
+# The thumb style in the dot font: black, everything low on the left where a thumb reaches.
+# Copy to ~/.config/subline/lock/thumb-dots.toml and set lock.style = "thumb-dots".
+version = 1
+background = "black"
+font = "dots"
+panel = "dots"
+
+[[item]]
+kind = "clock"
+anchor = "bottom-left"
+x = 0.07
+y = 0.34
+size = 0.16
+
+[[item]]
+kind = "date"
+anchor = "bottom-left"
+x = 0.07
+y = 0.29
+size = 0.03
+color = "#8c8c8c"
+
+[[item]]
+kind = "battery"
+form = "row"
+anchor = "bottom-left"
+x = 0.07
+y = 0.23
+size = 0.025
+
+[[item]]
+kind = "today"
+anchor = "bottom-left"
+x = 0.07
+y = 0.18
+size = 0.025
+
+[[item]]
+kind = "next"
+anchor = "bottom-right"
+x = 0.07
+y = 0.135
+size = 0.025
+
+[[item]]
+kind = "notifications"
+form = "apps"
+anchor = "bottom-left"
+x = 0.07
+y = 0.09
+size = 0.022
+font = "shell"
+
+[[item]]
+kind = "text"
+text = "SWIPE UP"
+anchor = "bottom"
+y = 0.04
+size = 0.018
+color = "#6c6c6c"

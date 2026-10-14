@@ -62,6 +62,24 @@ pub fn choice_label(key: &str, value: &str) -> String {
     }
 }
 
+/// A lock style's name for people: the built-in five by what they show, one's own by its file.
+pub fn lock_style_label(name: &str) -> String {
+    match name {
+        "a" => tr!("choice-lock-a"),
+        "b" => tr!("choice-lock-b"),
+        "c" => tr!("choice-lock-c"),
+        "d" => tr!("choice-lock-d"),
+        "e" => tr!("choice-lock-e"),
+        other => tr!("choice-lock-user", name = other),
+    }
+}
+
+/// The lock styles there are: the built-in five, then the files in the lock folder.
+fn lock_styles() -> Vec<String> {
+    use subline_config::lock_style;
+    lock_style::BUILT_IN.iter().map(|s| s.to_string()).chain(lock_style::found(&lock_style::dir())).collect()
+}
+
 fn value_label(value: &str) -> String {
     match value {
         "none" => tr!("choice-none"),
@@ -144,6 +162,7 @@ pub fn value_text(knob: &Knob, value: Value) -> String {
         Value::Choice(c) => choice_label(knob.key, c),
         Value::Color(c) => subline_config::color_text(c),
         Value::Text("") => tr!("value-empty"),
+        Value::Text(t) if knob.key == "lock.style" => lock_style_label(t),
         Value::Text(t) => t.to_owned(),
     }
 }
@@ -217,6 +236,8 @@ enum Control {
     Color(gtk::ColorDialogButton),
     /// Written to the file when Enter is pressed or the focus leaves it.
     Text(gtk::Entry),
+    /// Text picked from names that may grow: `lock.style`'s styles, built in and found.
+    Named { drop: gtk::DropDown, names: std::cell::RefCell<Vec<String>>, list: gtk::StringList },
 }
 
 fn rgba([r, g, b]: [u8; 3]) -> gtk::gdk::RGBA {
@@ -259,6 +280,13 @@ impl Control {
                 Control::Choice { drop: gtk::DropDown::from_strings(&labels), choices }
             }
             Kind::Color => Control::Color(gtk::ColorDialogButton::new(Some(gtk::ColorDialog::builder().with_alpha(false).title(knob.title()).build()))),
+            Kind::Text if knob.key == "lock.style" => {
+                let names = lock_styles();
+                let labels: Vec<String> = names.iter().map(|n| lock_style_label(n)).collect();
+                let list = gtk::StringList::new(&labels.iter().map(String::as_str).collect::<Vec<_>>());
+                let drop = gtk::DropDown::new(Some(list.clone()), None::<gtk::Expression>);
+                Control::Named { drop, names: names.into(), list }
+            }
             Kind::Text => {
                 let entry = gtk::Entry::new();
                 entry.set_width_chars(18);
@@ -274,6 +302,7 @@ impl Control {
             Control::Choice { drop, .. } => drop.clone().upcast(),
             Control::Color(button) => button.clone().upcast(),
             Control::Text(entry) => entry.clone().upcast(),
+            Control::Named { drop, .. } => drop.clone().upcast(),
         }
     }
 
@@ -285,6 +314,7 @@ impl Control {
             Control::Choice { drop, choices } => choices.get(drop.selected() as usize).map(|c| Value::Choice(c)),
             Control::Color(button) => Some(Value::Color(bytes(&button.rgba()))),
             Control::Text(entry) => Some(Value::Text(subline_config::intern(entry.text().trim()))),
+            Control::Named { drop, names, .. } => names.borrow().get(drop.selected() as usize).map(|n| Value::Text(subline_config::intern(n))),
         }
     }
 
@@ -318,6 +348,20 @@ impl Control {
                     entry.set_text(t);
                 }
             }
+            (Control::Named { drop, names, list }, Value::Text(t)) => {
+                // Files put in the folder since, and a name the file gives that is not there.
+                for name in lock_styles().into_iter().chain(std::iter::once(t.to_owned())) {
+                    if !names.borrow().contains(&name) {
+                        list.append(&lock_style_label(&name));
+                        names.borrow_mut().push(name);
+                    }
+                }
+                if let Some(i) = names.borrow().iter().position(|n| n == t)
+                    && drop.selected() != i as u32
+                {
+                    drop.set_selected(i as u32);
+                }
+            }
             _ => {}
         }
     }
@@ -330,7 +374,7 @@ impl Control {
             Control::Bool(switch) => {
                 switch.connect_active_notify(move |_| f());
             }
-            Control::Choice { drop: d, .. } => {
+            Control::Choice { drop: d, .. } | Control::Named { drop: d, .. } => {
                 d.connect_selected_notify(move |_| f());
             }
             Control::Color(button) => {
@@ -388,7 +432,7 @@ pub fn row(knob: &'static Knob, file: &Shared) -> adw::ActionRow {
                 return;
             }
             let Some(v) = control.value() else { return };
-            if matches!(*control, Control::Color(_) | Control::Text(_)) && Some(v) == file.settings().value(knob.key) {
+            if matches!(*control, Control::Color(_) | Control::Text(_) | Control::Named { .. }) && Some(v) == file.settings().value(knob.key) {
                 return;
             }
             set_reset(v);
@@ -486,6 +530,8 @@ mod tests {
         assert_eq!(value_text(k("focus.dim_strength"), Value::Number(0.15)), "15%");
         assert_eq!(value_text(k("focus.border_custom"), Value::Color([0x35, 0x84, 0xe4])), "#3584e4");
         assert_eq!(value_text(k("panel.system_style"), Value::Choice("graphs")), "그래프");
+        assert_eq!(lock_style_label("e"), "E · 점");
+        assert_eq!(lock_style_label("mine"), "mine (사용자 스타일)");
         for key in ["workspaces.mode", "workspaces.start", "background.fit", "empty.content", "appearance.accent", "appearance.language", "focus.border_color", "panel.system_style"] {
             let Kind::Choice(choices) = k(key).kind else { panic!() };
             for c in choices {

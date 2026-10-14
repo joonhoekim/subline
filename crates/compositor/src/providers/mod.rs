@@ -78,7 +78,7 @@ impl Consumer {
             Consumer::Media => (&[Media], Duration::from_secs(1)),
             Consumer::Calendar => (&[Calendar], Duration::from_secs(60)),
             Consumer::BatteryWarning => (&[Battery], Duration::from_secs(10)),
-            Consumer::Lock => (&[Battery], Duration::from_secs(30)),
+            Consumer::Lock => (&[Battery, Network], Duration::from_secs(30)),
             Consumer::WifiDetail => (&[Network, WifiList], Duration::from_secs(3)),
             Consumer::BluetoothDetail => (&[Bluetooth], Duration::from_secs(2)),
             Consumer::SoundDetail => (&[Audio, Sound], Duration::from_secs(2)),
