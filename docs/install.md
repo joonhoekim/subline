@@ -62,5 +62,6 @@ programs.subline = {
 - 데이터는 XDG 규칙으로 찾는다: 앱·아이콘·소리·세션 목록은 `$XDG_DATA_DIRS`, 사용자 목록은
   NSS, 시간대는 `$TZDIR`.
 - 터미널은 `$TERMINAL` → `xdg-terminal-exec` → 설치된 알려진 터미널([키](design/keys.md)).
+- 달력 탭의 일정은 `$XDG_DATA_HOME/calendars`(없으면 `~/.local/share/calendars`)의 vdir에서 읽기만 한다: 디렉터리 하나가 달력 하나, `*.ics`가 일정이다. Google·CalDAV 달력은 [vdirsyncer](https://github.com/pimutils/vdirsyncer)로 그리로 동기화한다(`[storage]`의 `type = "filesystem"`, `path = "~/.local/share/calendars/"`, `fileext = ".ics"`, 이름과 색은 `metasync = ["color", "displayname"]`). khal도 같은 배치를 쓴다. subline은 vdirsyncer에 기대지 않고, 디렉터리가 없으면 일정 없는 달력이다.
 - 바깥 도구는 PATH에서 찾고 없으면 그 기능만 빠진다: xwayland-satellite(X11 앱),
   monitor-sensor(자동 회전), pw-play(소리), wpctl(음량), gsettings(앱 강조색).

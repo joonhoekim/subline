@@ -1074,7 +1074,11 @@ impl Live {
             tabs.push(self.state()?.panel_tab);
             self.shot(&format!("panel-{}", tabs.last().unwrap()));
         }
-        self.gesture("panel-tab-tap", g::tap(screen, (0.5, header)))?;
+        // Four tabs share the panel's width (the notification cards' 480 and their 12 px pads):
+        // the second, the calendar, is an eighth of it left of the middle.
+        let panel_w = (screen.w - 24.0).min(480.0) + 24.0;
+        let calendar = (screen.w / 2.0 - panel_w / 8.0) / screen.w;
+        self.gesture("panel-tab-tap", g::tap(screen, (calendar, header)))?;
         self.settle();
         tabs.push(self.state()?.panel_tab);
         self.gesture("tap-outside", g::tap(screen, (0.5, 0.93)))?;
@@ -1083,11 +1087,11 @@ impl Live {
             self.send(&Request::Action(Action::Notifications))?;
         }
         self.settle();
-        // From notifications: a swipe to the system tab, one to media, a tap on the middle tab.
-        let moved = tabs[tabs.len() - 3..] == ["monitor", "media", "monitor"];
+        // From notifications: a swipe to the calendar, one to the system tab, a tap on the calendar.
+        let moved = tabs[tabs.len() - 3..] == ["calendar", "monitor", "calendar"];
         match (moved, closed) {
             (true, Ok(_)) => Ok(Done::Pass(format!("pulled from the top middle; tabs {tabs:?} by swipes and a tap; a tap below closed it"))),
-            (false, _) => Err(format!("tabs went {tabs:?}, want swipes to monitor and media and a tap back to monitor")),
+            (false, _) => Err(format!("tabs went {tabs:?}, want swipes to calendar and monitor and a tap back to calendar")),
             (_, Err(e)) => Err(e),
         }
     }

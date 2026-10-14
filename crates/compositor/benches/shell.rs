@@ -307,13 +307,41 @@ fn scenarios() -> Vec<Scenario> {
             body: |b, _| {
                 b.action(Action::Notifications);
                 b.still();
-                b.tap(at(475.0, 64.0));
+                b.tap(at(537.0, 64.0));
                 b.still();
                 // The monitor tab reads the system and draws its graphs as they come.
                 std::thread::sleep(Duration::from_secs(3));
-                b.tap(at(637.0, 64.0));
+                b.tap(at(659.0, 64.0));
                 b.still();
-                b.tap(at(313.0, 64.0));
+                b.tap(at(293.0, 64.0));
+                b.still();
+                b.action(Action::Notifications);
+                b.still();
+            },
+        },
+        Scenario {
+            name: "calendar",
+            setup: |s| {
+                let b = s.start(PANEL, None, &[], None);
+                let w = windows(&b.c, 2);
+                (b, w)
+            },
+            body: |b, _| {
+                b.action(Action::Notifications);
+                b.still();
+                b.tap(at(415.0, 64.0));
+                wait_for("the calendar read", || (b.c.state().calendar_events > 0).then_some(()));
+                b.still();
+                // The months slide under the finger, both ways, then a day, the arrows, today.
+                for (from, to) in [(650.0, 300.0), (650.0, 300.0), (300.0, 650.0), (300.0, 650.0)] {
+                    b.finger(at(from, 300.0), &[at(to, 300.0)], 250);
+                    b.still();
+                }
+                b.tap(at(612.0, 268.0));
+                b.still();
+                b.tap(at(692.0, 112.0));
+                b.still();
+                b.tap(at(476.0, 112.0));
                 b.still();
                 b.action(Action::Notifications);
                 b.still();
@@ -738,7 +766,7 @@ fn parse() -> Result<Options, String> {
     Ok(o)
 }
 
-/// Fake apps for home, the same everywhere: names only, no icons.
+/// Fake apps for home, the same everywhere: names only, no icons; and the tests' calendars.
 fn data_dir() -> PathBuf {
     let dir = std::env::temp_dir().join(format!("subline-bench-data-{}", std::process::id()));
     let apps = dir.join("applications");
@@ -746,6 +774,7 @@ fn data_dir() -> PathBuf {
     for i in 0..60 {
         std::fs::write(apps.join(format!("bench-app-{i:02}.desktop")), format!("[Desktop Entry]\nType=Application\nName=App {i:02}\nExec=true\n")).unwrap();
     }
+    common::calendar::sample(&dir);
     dir
 }
 
