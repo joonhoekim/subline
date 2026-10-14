@@ -3282,9 +3282,14 @@ dependencies = [
 name = "subline-shell"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
+ "subline-config",
  "subline-geom",
  "subline-gesture",
+ "subline-layout",
  "subline-motion",
+ "tracing",
 ]
 
 [[package]]
