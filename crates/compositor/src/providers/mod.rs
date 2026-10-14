@@ -1,11 +1,12 @@
 //! What the shell shows of the system: one typed snapshot per domain, one source per fact, read
 //! only as often as whoever shows it needs while it is shown.
 //!
-//! Four threads feed the snapshots: `control` (D-Bus services and `wpctl`, and every command),
-//! `sampler` (sysfs and /proc through subline-sysinfo), `media` (MPRIS signals) and `calendar`
-//! (a vdir of iCalendar files, the days in sight). The first two wake on a [`Schedule`] made
-//! from the [`Interest`] of the consumers being shown.
+//! Five threads feed the snapshots: `control` (D-Bus services, `wpctl` and `pw-dump`, and every
+//! command), `sampler` (sysfs and /proc through subline-sysinfo), `bluez` (BlueZ's signals),
+//! `media` (MPRIS signals) and `calendar` (a vdir of iCalendar files, the days in sight). The
+//! first two wake on a [`Schedule`] made from the [`Interest`] of the consumers being shown.
 
+mod bluez;
 pub mod calendar;
 pub mod control;
 pub mod light;
@@ -23,7 +24,7 @@ use smithay::reexports::calloop::{LoopHandle, channel};
 use subline_sysinfo as sysinfo;
 
 pub use calendar::Agenda;
-pub use control::SystemCommand;
+pub use control::{BluetoothOp, SystemCommand};
 pub use media::{Media, MediaCommand, Player};
 pub use sampler::MonitorSample;
 pub use trends::{HISTORY, Trends};
@@ -43,10 +44,27 @@ pub enum Consumer {
     BatteryWarning,
     /// The own lock screen.
     Lock,
+    /// Control center's Wi-Fi networks.
+    WifiDetail,
+    /// Control center's Bluetooth devices; the adapter looks for more while it is shown.
+    BluetoothDetail,
+    /// Control center's sound devices.
+    SoundDetail,
 }
 
 impl Consumer {
-    const ALL: [Consumer; 7] = [Consumer::Strip, Consumer::ControlCenter, Consumer::Monitor, Consumer::Media, Consumer::Calendar, Consumer::BatteryWarning, Consumer::Lock];
+    const ALL: [Consumer; 10] = [
+        Consumer::Strip,
+        Consumer::ControlCenter,
+        Consumer::Monitor,
+        Consumer::Media,
+        Consumer::Calendar,
+        Consumer::BatteryWarning,
+        Consumer::Lock,
+        Consumer::WifiDetail,
+        Consumer::BluetoothDetail,
+        Consumer::SoundDetail,
+    ];
 
     /// What it shows, and how fresh it needs that while shown.
     fn wants(self) -> (&'static [Domain], Duration) {
@@ -59,6 +77,9 @@ impl Consumer {
             Consumer::Calendar => (&[Calendar], Duration::from_secs(60)),
             Consumer::BatteryWarning => (&[Battery], Duration::from_secs(10)),
             Consumer::Lock => (&[Battery], Duration::from_secs(30)),
+            Consumer::WifiDetail => (&[Network, WifiList], Duration::from_secs(3)),
+            Consumer::BluetoothDetail => (&[Bluetooth], Duration::from_secs(2)),
+            Consumer::SoundDetail => (&[Audio, Sound], Duration::from_secs(2)),
         }
     }
 }
@@ -69,9 +90,10 @@ pub enum Domain {
     Battery,
     Backlight,
     /// Wi-Fi radio, connection, whether Wi-Fi is up and its signal, from NetworkManager (sysfs
-    /// without it).
+    /// without it); airplane mode from rfkill.
     Network,
-    /// The adapter's power and whether a device is connected, from BlueZ (sysfs without it).
+    /// The adapter's power and its devices, from BlueZ's signals (sysfs without the control
+    /// thread).
     Bluetooth,
     Audio,
     /// Power profile, and UPower's time to empty or full.
@@ -81,9 +103,13 @@ pub enum Domain {
     Monitor,
     /// A vdir's events; read for the days in sight, and when its files change.
     Calendar,
+    /// The Wi-Fi networks around and the saved ones.
+    WifiList,
+    /// PipeWire's sinks and sources.
+    Sound,
 }
 
-const DOMAINS: usize = 9;
+const DOMAINS: usize = 11;
 const ALL_DOMAINS: [Domain; DOMAINS] = [
     Domain::Battery,
     Domain::Backlight,
@@ -94,6 +120,8 @@ const ALL_DOMAINS: [Domain; DOMAINS] = [
     Domain::Media,
     Domain::Monitor,
     Domain::Calendar,
+    Domain::WifiList,
+    Domain::Sound,
 ];
 
 /// How often each domain is to be read; None while nobody shows it.
@@ -200,14 +228,38 @@ pub struct Network {
     pub signal: Option<u8>,
     /// Wi-Fi is on its way up.
     pub connecting: bool,
+    /// Every radio blocked; None without radios.
+    pub airplane: Option<bool>,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Bluetooth {
     /// The adapter's power; None without an adapter (or BlueZ).
     pub on: Option<bool>,
     /// A device is connected.
     pub connected: bool,
+    /// The adapter's devices, from BlueZ.
+    pub devices: Vec<subline_services::bluetooth::Device>,
+    /// The adapter it is.
+    pub adapter: Option<String>,
+}
+
+/// NetworkManager's Wi-Fi device and the networks it sees, while someone shows them.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct WifiList {
+    pub device: Option<String>,
+    pub networks: Vec<subline_services::wifi::Network>,
+    /// The SSID of the access point the device is on, or getting onto.
+    pub active: Option<Vec<u8>>,
+    /// NMDeviceState: 100 activated, 40–90 on the way.
+    pub state: u32,
+}
+
+/// What a command that takes its time could not do, to be told.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Failure {
+    Wifi(String),
+    Bluetooth(String),
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -243,6 +295,11 @@ pub enum Update {
     Media(Media),
     Monitor(Box<MonitorSample>),
     Calendar(Arc<Agenda>),
+    WifiList(WifiList),
+    Sound(subline_services::audio::Audio),
+    /// A command on a network or a device (by its key) is under way, or done.
+    Busy(String, bool),
+    Failed(Failure),
 }
 
 impl Update {
@@ -257,13 +314,15 @@ impl Update {
             Update::Media(_) => Domain::Media,
             Update::Monitor(_) => Domain::Monitor,
             Update::Calendar(_) => Domain::Calendar,
+            Update::WifiList(_) => Domain::WifiList,
+            Update::Sound(_) | Update::Busy(..) | Update::Failed(_) => Domain::Sound,
         }
     }
 }
 
 /// The domains each thread reads. Without the control thread (headless, the greeter) the sampler
-/// reads the network and Bluetooth from sysfs.
-const CONTROL: [Domain; 4] = [Domain::Network, Domain::Bluetooth, Domain::Audio, Domain::Power];
+/// reads the network and Bluetooth from sysfs; with it, Bluetooth comes by BlueZ's signals.
+const CONTROL: [Domain; 5] = [Domain::Network, Domain::Audio, Domain::Power, Domain::WifiList, Domain::Sound];
 const SAMPLER: [Domain; 3] = [Domain::Battery, Domain::Backlight, Domain::Monitor];
 const SAMPLER_ALONE: [Domain; 5] = [Domain::Battery, Domain::Backlight, Domain::Monitor, Domain::Network, Domain::Bluetooth];
 
@@ -275,6 +334,12 @@ pub struct Providers {
     pub bluetooth: Bluetooth,
     pub audio: Audio,
     pub power: Power,
+    pub wifi_list: WifiList,
+    pub sound: subline_services::audio::Audio,
+    /// The networks and devices a command is under way on, by key.
+    pub busy: Vec<String>,
+    /// To be told, oldest first.
+    pub failures: Vec<Failure>,
     pub media: Media,
     /// The player picked in the media tab, and when.
     chosen: Option<(String, Instant)>,
@@ -301,6 +366,10 @@ impl Default for Providers {
             bluetooth: Bluetooth::default(),
             audio: Audio::default(),
             power: Power::default(),
+            wifi_list: WifiList::default(),
+            sound: Default::default(),
+            busy: Vec::new(),
+            failures: Vec::new(),
             media: Media::default(),
             chosen: None,
             monitor: None,
@@ -408,6 +477,19 @@ impl Providers {
                 self.calendar = a;
                 changed
             }
+            Update::WifiList(w) => put(&mut self.wifi_list, w),
+            Update::Sound(s) => put(&mut self.sound, s),
+            Update::Busy(key, on) => {
+                self.busy.retain(|k| *k != key);
+                if on {
+                    self.busy.push(key);
+                }
+                true
+            }
+            Update::Failed(failure) => {
+                self.failures.push(failure);
+                true
+            }
             Update::Monitor(sample) => {
                 if self.interest.watched(Domain::Monitor) {
                     self.trends.push(&sample);
@@ -419,8 +501,19 @@ impl Providers {
     }
 
     fn watch(&mut self, consumer: Consumer, count: usize) {
+        let before = self.interest.count(consumer) > 0;
         if !self.interest.set(consumer, count) {
             return;
+        }
+        // Looking for networks and devices only while someone shows them.
+        match (consumer, before, count > 0) {
+            (Consumer::WifiDetail, false, true) => {
+                self.send(SystemCommand::WifiScan);
+            }
+            (Consumer::BluetoothDetail, false, true) | (Consumer::BluetoothDetail, true, false) => {
+                self.send(SystemCommand::BluetoothScan(count > 0));
+            }
+            _ => {}
         }
         // TODO(미결): whether the monitor keeps sampling slowly while hidden, so its graphs are not
         // empty when it opens. For now it stops and forgets.
@@ -451,9 +544,10 @@ impl Subline {
         self.providers.retime();
     }
 
-    /// The D-Bus side: services and their commands.
+    /// The D-Bus side: services and their commands, and BlueZ's signals.
     pub fn providers_control_start(&mut self) {
         let tx = updates(&self.loop_handle);
+        bluez::start(tx.clone());
         self.providers.control = Some(control::start(tx));
         self.providers.retime();
     }
@@ -475,8 +569,16 @@ impl Subline {
 
     fn providers_update(&mut self, update: Update) {
         let domain = update.domain();
-        if self.providers.apply(update) && self.providers.interest.watched(domain) {
+        let told = matches!(update, Update::Busy(..));
+        if self.providers.apply(update) && (told || self.providers.interest.watched(domain)) {
             self.request_redraw();
+        }
+        for failure in std::mem::take(&mut self.providers.failures) {
+            let (app, name) = match failure {
+                Failure::Wifi(name) => (subline_i18n::tr!("control-wifi"), name),
+                Failure::Bluetooth(name) => (subline_i18n::tr!("control-bluetooth"), name),
+            };
+            self.notes_post(&app, &subline_i18n::tr!("control-connect-failed", name = name.as_str()), "", None);
         }
     }
 }

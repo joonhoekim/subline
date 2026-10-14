@@ -154,6 +154,7 @@ pub struct Subline {
     /// Touches on a display not shown, let go by.
     pub touch_dropped: Vec<(smithay::reexports::input::Device, smithay::backend::input::TouchSlot)>,
     pub cc: crate::control_center::ControlCenter,
+    pub screencast: crate::screencast::Screencast,
     /// A screenshot for the frame of a display to take.
     pub screenshot_request: Option<(smithay::output::Output, std::path::PathBuf)>,
     /// Copies of displays and windows clients asked for, made at a display's frame.
@@ -252,6 +253,7 @@ impl Subline {
             touch_device: None,
             touch_dropped: Vec::new(),
             cc: Default::default(),
+            screencast: Default::default(),
             screenshot_request: None,
             captures: Default::default(),
             shader: Default::default(),

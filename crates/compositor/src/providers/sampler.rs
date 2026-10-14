@@ -83,8 +83,9 @@ impl Monitor {
 
 /// Wi-Fi from sysfs: whether a wireless interface is there and up, and its signal.
 pub fn network(root: &Root) -> Network {
-    let Some(n) = sysinfo::Network::sample(root, None, Instant::now()) else { return Network::default() };
-    Network { wifi_up: n.wifi_up(), wireless: n.wireless(), signal: n.wifi_signal(), ..Network::default() }
+    let airplane = sysinfo::rfkill::airplane(root);
+    let Some(n) = sysinfo::Network::sample(root, None, Instant::now()) else { return Network { airplane, ..Network::default() } };
+    Network { wifi_up: n.wifi_up(), wireless: n.wireless(), signal: n.wifi_signal(), airplane, ..Network::default() }
 }
 
 /// The plain reads; the monitor keeps state and is read on the thread.
@@ -94,7 +95,7 @@ pub fn read(root: &Root, domain: Domain) -> Option<Update> {
         Domain::Battery => Update::Battery(sysinfo::Battery::sample(root, None, now)),
         Domain::Backlight => Update::Backlight(sysinfo::Backlight::sample(root, None, now).map(|b| b.fraction())),
         Domain::Network => Update::Network(network(root)),
-        Domain::Bluetooth => Update::Bluetooth(sysinfo::Bluetooth::sample(root, None, now).map_or(Bluetooth::default(), |b| Bluetooth { on: Some(b.on), connected: b.connected })),
+        Domain::Bluetooth => Update::Bluetooth(sysinfo::Bluetooth::sample(root, None, now).map_or(Bluetooth::default(), |b| Bluetooth { on: Some(b.on), connected: b.connected, ..Bluetooth::default() })),
         _ => return None,
     })
 }

@@ -19,6 +19,7 @@ subline-motion = { path = "../motion" }
 subline-osk-layout = { path = "../osk-layout" }
 subline-config = { path = "../config" }
 subline-ipc = { path = "../ipc" }
+subline-services = { path = "../services" }
 subline-sysinfo = { path = "../sysinfo" }
 serde_json = "1"
 png = "0.18"

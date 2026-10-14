@@ -294,9 +294,6 @@ fn with_auto_show_off_the_keyboard_comes_only_when_called() {
 
 /// The control center of a 952x1520 output hangs at (564, 36), 380 wide; the keyboard tile is
 /// the second row's right one, its last 44 px the chevron, and its menu opens below that row.
-const KEYBOARD_TILE: (f64, f64) = (800.0 / 952.0, 196.0 / 1520.0);
-const CHEVRON: (f64, f64) = (906.0 / 952.0, 196.0 / 1520.0);
-const FOLLOW_ROW: (f64, f64) = (700.0 / 952.0, 264.0 / 1520.0);
 
 fn control_center(compositor: &Compositor) {
     compositor.action(subline_ipc::Action::ControlCenter);
@@ -314,46 +311,47 @@ fn following_a_physical_keyboard_and_taking_over_from_the_tile() {
 
     // The tile showed off (automatically); a tap turns it on and the choice becomes the person's.
     control_center(&compositor);
-    compositor.tap(KEYBOARD_TILE);
+    compositor.cc_tap("tile:keyboard");
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     assert!(compositor.state().control_center, "the tile is a setting: the panel stays");
     let text = config(&compositor);
     assert!(text.contains("follow_physical = false") && !text.contains("auto_show"), "{text}");
 
-    compositor.tap(KEYBOARD_TILE);
+    compositor.cc_tap("tile:keyboard");
     wait_for("keyboard down", || (!compositor.state().osk).then_some(()));
     assert!(config(&compositor).contains("auto_show = false"));
 }
 
 #[test]
 fn the_keyboard_tile_opens_a_menu_to_follow_the_physical_keyboard() {
-    const PILL_OFF: [u8; 3] = [56, 59, 66];
     const CARD: [u8; 3] = [46, 49, 56];
     const TRACK: [u8; 3] = [70, 72, 78];
-    // Above the menu's words, and on the rotation lock tile when the menu is shut.
-    let probe = (710, 240);
-    // The switch's knob when it is on; its track when off.
-    let switch = (901, 264);
     let compositor = Compositor::start_rotated("952x1520", 0);
     control_center(&compositor);
-    assert!(near(compositor.screenshot().pixel(probe), PILL_OFF));
+    let menu = |c: &Compositor| c.cc().hits.into_iter().find(|h| h.name == "menu:follow").map(|h| h.rect);
+    assert_eq!(menu(&compositor), None, "shut");
 
-    compositor.tap(CHEVRON);
+    compositor.cc_tap("expand:keyboard");
     compositor.wait_still();
+    let card = menu(&compositor).expect("open");
+    // Above the menu's words; and the switch's knob when it is on, its track when off.
+    let probe = ((card[0] + card[2] / 3) as usize, (card[1] + 4) as usize);
+    let switch = ((card[0] + card[2] - 27) as usize, (card[1] + card[3] / 2) as usize);
     let shot = compositor.screenshot();
     assert!(near(shot.pixel(probe), CARD), "{:?}", shot.pixel(probe));
     assert!(near(shot.pixel(switch), [235, 235, 235]), "following is on by default");
 
-    compositor.tap(FOLLOW_ROW);
+    compositor.cc_tap("menu:follow");
     wait_for("written", || config(&compositor).contains("follow_physical = false").then_some(()));
     let shot = compositor.screenshot();
     assert!(near(shot.pixel(switch), TRACK), "{:?}", shot.pixel(switch));
-    compositor.tap(FOLLOW_ROW);
+    compositor.cc_tap("menu:follow");
     wait_for("written", || (!config(&compositor).contains("follow_physical")).then_some(()));
 
-    compositor.tap(CHEVRON);
+    compositor.cc_tap("expand:keyboard");
     compositor.wait_still();
-    assert!(near(compositor.screenshot().pixel(probe), PILL_OFF));
+    assert_eq!(menu(&compositor), None, "shut again");
+    assert!(!near(compositor.screenshot().pixel(probe), CARD));
 }
 
 const ESC: u32 = 1;

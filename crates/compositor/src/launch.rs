@@ -69,9 +69,9 @@ pub fn dies_with_us(command: &mut Command) -> &mut Command {
 }
 
 impl Subline {
-    pub fn open_settings(&mut self) {
+    pub fn open_settings(&mut self, page: Option<&str>) {
         if on_path("subline-settings") {
-            self.launch("subline-settings", None);
+            self.launch(&page.map_or_else(|| "subline-settings".to_owned(), |page| format!("subline-settings --page {page}")), None);
             return;
         }
         let path = crate::settings::path();

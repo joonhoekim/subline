@@ -17,6 +17,7 @@ pub mod gpu;
 pub mod memory;
 pub mod net;
 pub mod power;
+pub mod rfkill;
 pub mod sensors;
 
 pub use bluetooth::Bluetooth;

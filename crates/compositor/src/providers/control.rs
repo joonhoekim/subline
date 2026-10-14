@@ -1,4 +1,8 @@
-//! The D-Bus side: NetworkManager, BlueZ, power-profiles-daemon, UPower, logind and `wpctl`, read and set on a thread of its own so a slow service never holds up a frame.
+//! The D-Bus side: NetworkManager, BlueZ, power-profiles-daemon, UPower, logind, `wpctl` and
+//! `pw-dump`, and rfkill, read and set on a thread of its own so a slow service never holds up a
+//! frame. What waits on a device (a Bluetooth connection, a Wi-Fi activation) waits on a thread
+//! of its own again. `SUBLINE_WPCTL`, `SUBLINE_PW_DUMP` and `SUBLINE_RFKILL` stand in for the
+//! programs and the device in tests.
 
 use std::{
     collections::HashMap,
@@ -14,12 +18,31 @@ use zbus::{
     zvariant::{OwnedObjectPath, OwnedValue},
 };
 
-use super::{Audio, Bluetooth, Domain, Network, Periods, Power, Schedule, Times, Update};
+use super::{Audio, Domain, Failure, Network, Periods, Power, Schedule, Times, Update, WifiList};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BluetoothOp {
+    Connect,
+    Disconnect,
+    /// Pair, trust, then connect.
+    Pair,
+}
 
 #[derive(Debug, Clone)]
 pub enum SystemCommand {
     Wifi(bool),
+    /// NetworkManager is asked to look for networks.
+    WifiScan,
+    /// Onto a network: its saved connection, or a new one with the password given.
+    WifiConnect { network: subline_services::wifi::Network, device: String, password: Option<String> },
     Bluetooth(bool),
+    /// The adapter looks for devices, or stops.
+    BluetoothScan(bool),
+    BluetoothDevice { path: String, name: String, op: BluetoothOp },
+    /// Every radio blocked by software, or let go.
+    Airplane(bool),
+    /// A PipeWire node made the default of its kind.
+    DefaultNode(u32),
     PowerSaver(bool),
     /// 0..1 of the backlight's range.
     Brightness(f64),
@@ -37,8 +60,10 @@ impl SystemCommand {
     /// The control domain whose reading it changes.
     fn domain(&self) -> Option<Domain> {
         match self {
-            SystemCommand::Wifi(_) => Some(Domain::Network),
-            SystemCommand::Bluetooth(_) => Some(Domain::Bluetooth),
+            SystemCommand::Wifi(_) | SystemCommand::Airplane(_) => Some(Domain::Network),
+            SystemCommand::WifiScan | SystemCommand::WifiConnect { .. } => Some(Domain::WifiList),
+            SystemCommand::DefaultNode(_) => Some(Domain::Sound),
+            SystemCommand::Bluetooth(_) | SystemCommand::BluetoothScan(_) | SystemCommand::BluetoothDevice { .. } => None,
             SystemCommand::PowerSaver(_) => Some(Domain::Power),
             SystemCommand::Volume(_) | SystemCommand::VolumeStep(_) | SystemCommand::ToggleMute | SystemCommand::ToggleMicMute => Some(Domain::Audio),
             SystemCommand::Brightness(_) | SystemCommand::Sound(_) | SystemCommand::Reboot | SystemCommand::PowerOff => None,
@@ -77,7 +102,7 @@ pub fn start(out: channel::Sender<Update>) -> mpsc::Sender<Message> {
     std::thread::Builder::new()
         .name("system".into())
         .spawn(move || {
-            let mut services = Services::connect();
+            let mut services = Services::connect(out.clone());
             let mut schedule = Schedule::default();
             loop {
                 let mut messages = match rx.recv_timeout(schedule.wait(Instant::now())) {
@@ -115,6 +140,7 @@ pub fn start(out: channel::Sender<Update>) -> mpsc::Sender<Message> {
 
 struct Services {
     system: Option<Connection>,
+    out: channel::Sender<Update>,
     /// Devices connected when Bluetooth went off, to connect again when it comes back.
     reconnect: Vec<OwnedObjectPath>,
 }
@@ -131,11 +157,25 @@ const ACTIVATED: u32 = 2;
 const DEVICE_WIFI: u32 = 2;
 /// NM_DEVICE_STATE_PREPARE up to NM_DEVICE_STATE_ACTIVATED.
 const CONNECTING: std::ops::Range<u32> = 40..100;
+const WIRELESS: &str = "org.freedesktop.NetworkManager.Device.Wireless";
+
+/// Whether an active connection comes up (true) or goes (false), two minutes at most.
+fn follow(conn: &Connection, active: &OwnedObjectPath) -> bool {
+    for _ in 0..240 {
+        let state = Proxy::new(conn, NM, active.clone(), "org.freedesktop.NetworkManager.Connection.Active").ok().and_then(|p| p.get_property::<u32>("State").ok());
+        match state {
+            Some(ACTIVATED) => return true,
+            Some(3 | 4) | None => return false,
+            _ => std::thread::sleep(Duration::from_millis(500)),
+        }
+    }
+    false
+}
 
 impl Services {
-    fn connect() -> Self {
+    fn connect(out: channel::Sender<Update>) -> Self {
         let system = Connection::system().inspect_err(|err| tracing::warn!(%err, "system bus")).ok();
-        Self { system, reconnect: Vec::new() }
+        Self { system, out, reconnect: Vec::new() }
     }
 
     fn proxy<'a>(conn: &'a Option<Connection>, dest: &'static str, path: &'static str, iface: &'static str) -> Option<Proxy<'a>> {
@@ -149,6 +189,15 @@ impl Services {
     fn apply(&mut self, command: SystemCommand) {
         let result: Result<(), String> = match command {
             SystemCommand::Wifi(on) => self.set(NM, "/org/freedesktop/NetworkManager", NM, "WirelessEnabled", on),
+            SystemCommand::WifiScan => self.wifi_scan(),
+            SystemCommand::WifiConnect { network, device, password } => self.wifi_connect(network, device, password),
+            SystemCommand::BluetoothScan(on) => self.bluetooth_scan(on),
+            SystemCommand::BluetoothDevice { path, name, op } => {
+                self.bluetooth_device(path, name, op);
+                Ok(())
+            }
+            SystemCommand::Airplane(on) => airplane(on),
+            SystemCommand::DefaultNode(id) => run(&tool("SUBLINE_WPCTL", "wpctl"), &["set-default", &id.to_string()]),
             SystemCommand::Bluetooth(on) => {
                 if !on {
                     self.reconnect = self.bluetooth_connected();
@@ -163,11 +212,11 @@ impl Services {
             SystemCommand::Brightness(fraction) => brightness(self, fraction),
             SystemCommand::VolumeStep(step) => {
                 let arg = format!("{:.0}%{}", step.abs() * 100.0, if step > 0.0 { "+" } else { "-" });
-                run("wpctl", &["set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", &arg])
+                run(&wpctl(), &["set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", &arg])
             }
-            SystemCommand::ToggleMute => run("wpctl", &["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]),
-            SystemCommand::ToggleMicMute => run("wpctl", &["set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"]),
-            SystemCommand::Volume(v) => run("wpctl", &["set-volume", "@DEFAULT_AUDIO_SINK@", &format!("{:.2}", v.clamp(0.0, 1.0))]),
+            SystemCommand::ToggleMute => run(&wpctl(), &["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]),
+            SystemCommand::ToggleMicMute => run(&wpctl(), &["set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"]),
+            SystemCommand::Volume(v) => run(&wpctl(), &["set-volume", "@DEFAULT_AUDIO_SINK@", &format!("{:.2}", v.clamp(0.0, 1.0))]),
             SystemCommand::Sound(name) => {
                 crate::sound::play(name);
                 Ok(())
@@ -226,10 +275,8 @@ impl Services {
     fn read(&self, domain: Domain) -> Option<Update> {
         Some(match domain {
             Domain::Network => Update::Network(self.network()),
-            Domain::Bluetooth => {
-                let on = self.sys(BLUEZ, "/org/bluez/hci0", "org.bluez.Adapter1").and_then(|p| p.get_property::<bool>("Powered").ok());
-                Update::Bluetooth(Bluetooth { on, connected: on == Some(true) && !self.bluetooth_connected().is_empty() })
-            }
+            Domain::WifiList => Update::WifiList(self.wifi_list()),
+            Domain::Sound => Update::Sound(sound()?),
             Domain::Audio => {
                 let mic_muted = level("@DEFAULT_AUDIO_SOURCE@").map(|(_, muted)| muted);
                 Update::Audio(level("@DEFAULT_AUDIO_SINK@").map_or(Audio { mic_muted, ..Audio::default() }, |(v, muted)| Audio { volume: Some(v), muted, mic_muted }))
@@ -254,7 +301,8 @@ impl Services {
             })
         });
         let (wireless, signal, connecting) = self.wifi_device();
-        Network { wifi: Some(wifi), connection, wifi_up, wireless, signal: signal.filter(|_| wifi_up), connecting: connecting && !wifi_up }
+        let airplane = subline_sysinfo::rfkill::airplane(&super::root());
+        Network { wifi: Some(wifi), connection, wifi_up, wireless, signal: signal.filter(|_| wifi_up), connecting: connecting && !wifi_up, airplane }
     }
 
     /// Whether there is a Wi-Fi device, the signal of its access point, and whether it is on its
@@ -272,12 +320,128 @@ impl Services {
             .collect();
         devices.sort_by_key(|(state, _)| std::cmp::Reverse(*state));
         let Some((state, path)) = devices.into_iter().next() else { return (false, None, false) };
-        let signal = Proxy::new(conn, NM, path, "org.freedesktop.NetworkManager.Device.Wireless")
+        let signal = Proxy::new(conn, NM, path, WIRELESS)
             .ok()
             .and_then(|w| w.get_property::<OwnedObjectPath>("ActiveAccessPoint").ok())
             .filter(|ap| ap.as_str() != "/")
             .and_then(|ap| Proxy::new(conn, NM, ap, "org.freedesktop.NetworkManager.AccessPoint").ok()?.get_property::<u8>("Strength").ok());
         (true, signal, CONNECTING.contains(&state))
+    }
+
+    fn wifi_path(&self) -> Option<OwnedObjectPath> {
+        let conn = self.system.as_ref()?;
+        let paths: Vec<OwnedObjectPath> = self.sys(NM, "/org/freedesktop/NetworkManager", NM)?.call("GetDevices", &()).ok()?;
+        paths.into_iter().find(|path| Proxy::new(conn, NM, path.clone(), "org.freedesktop.NetworkManager.Device").ok().and_then(|d| d.get_property::<u32>("DeviceType").ok()) == Some(DEVICE_WIFI))
+    }
+
+    fn wifi_scan(&self) -> Result<(), String> {
+        let (Some(conn), Some(path)) = (self.system.as_ref(), self.wifi_path()) else { return Ok(()) };
+        let wireless = Proxy::new(conn, NM, path, WIRELESS).map_err(|e| e.to_string())?;
+        // NetworkManager refuses a scan soon after the last one; the list it has will do.
+        let _ = wireless.call_method("RequestScan", &(HashMap::<&str, zbus::zvariant::Value>::new(),));
+        Ok(())
+    }
+
+    /// The access points as networks, the saved connections, and the device's state.
+    fn wifi_list(&self) -> WifiList {
+        use subline_services::wifi::{Ap, networks, security};
+        let (Some(conn), Some(path)) = (self.system.as_ref(), self.wifi_path()) else { return WifiList::default() };
+        let device = Proxy::new(conn, NM, path.clone(), "org.freedesktop.NetworkManager.Device").ok();
+        let state = device.and_then(|d| d.get_property::<u32>("State").ok()).unwrap_or(0);
+        let wireless = Proxy::new(conn, NM, path.clone(), WIRELESS).ok();
+        let ap = |path: &OwnedObjectPath| Proxy::new(conn, NM, path.clone(), "org.freedesktop.NetworkManager.AccessPoint").ok();
+        let aps: Vec<Ap> = wireless
+            .as_ref()
+            .and_then(|w| w.get_property::<Vec<OwnedObjectPath>>("AccessPoints").ok())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|path| {
+                let p = ap(path)?;
+                let flag = |name| p.get_property::<u32>(name).unwrap_or(0);
+                Some(Ap { path: path.to_string(), ssid: p.get_property("Ssid").ok()?, strength: p.get_property("Strength").unwrap_or(0), security: security(flag("Flags"), flag("WpaFlags"), flag("RsnFlags")) })
+            })
+            .collect();
+        let active = wireless.and_then(|w| w.get_property::<OwnedObjectPath>("ActiveAccessPoint").ok()).filter(|p| p.as_str() != "/").and_then(|p| ap(&p)?.get_property::<Vec<u8>>("Ssid").ok());
+        let mut saved = HashMap::new();
+        let connections: Vec<OwnedObjectPath> = self.sys(NM, "/org/freedesktop/NetworkManager/Settings", "org.freedesktop.NetworkManager.Settings").and_then(|p| p.call("ListConnections", &()).ok()).unwrap_or_default();
+        for path in connections {
+            let Ok(p) = Proxy::new(conn, NM, path.clone(), "org.freedesktop.NetworkManager.Settings.Connection") else { continue };
+            let Ok(settings) = p.call::<_, _, HashMap<String, HashMap<String, OwnedValue>>>("GetSettings", &()) else { continue };
+            if let Some(ssid) = settings.get("802-11-wireless").and_then(|w| w.get("ssid")).and_then(|v| v.try_clone().ok()).and_then(|v| Vec::<u8>::try_from(v).ok()) {
+                saved.entry(ssid).or_insert_with(|| path.to_string());
+            }
+        }
+        let networks = subline_services::wifi::ordered(networks(&aps, &saved), active.as_deref());
+        WifiList { device: Some(path.to_string()), networks, active, state }
+    }
+
+    /// Activated, or added with its password and activated; then followed to its end on a
+    /// thread of its own. A connection made here that does not come up is taken away again.
+    fn wifi_connect(&self, network: subline_services::wifi::Network, device: String, password: Option<String>) -> Result<(), String> {
+        let conn = self.system.clone().ok_or("no system bus")?;
+        let nm = self.sys(NM, "/org/freedesktop/NetworkManager", NM).ok_or("no NetworkManager")?;
+        let path = |p: &str| OwnedObjectPath::try_from(p).map_err(|e| e.to_string());
+        let (device, ap) = (path(&device)?, path(&network.ap)?);
+        let started: Result<(OwnedObjectPath, Option<OwnedObjectPath>), String> = match &network.saved {
+            Some(saved) => nm.call("ActivateConnection", &(path(saved)?, &device, &ap)).map(|active| (active, None)).map_err(|e| e.to_string()),
+            None => {
+                let settings = subline_services::wifi::connection(&network, password.as_deref());
+                nm.call::<_, _, (OwnedObjectPath, OwnedObjectPath)>("AddAndActivateConnection", &(settings, &device, &ap)).map(|(added, active)| (active, Some(added))).map_err(|e| e.to_string())
+            }
+        };
+        let key = network.key();
+        let out = self.out.clone();
+        let (active, added) = match started {
+            Ok(started) => started,
+            Err(err) => {
+                let _ = out.send(Update::Failed(Failure::Wifi(network.name)));
+                return Err(err);
+            }
+        };
+        let _ = out.send(Update::Busy(key.clone(), true));
+        std::thread::spawn(move || {
+            let up = follow(&conn, &active);
+            if !up && let Some(added) = added {
+                let _ = Proxy::new(&conn, NM, added, "org.freedesktop.NetworkManager.Settings.Connection").and_then(|p| p.call_method("Delete", &()));
+            }
+            let _ = out.send(Update::Busy(key, false));
+            if !up {
+                let _ = out.send(Update::Failed(Failure::Wifi(network.name)));
+            }
+        });
+        Ok(())
+    }
+
+    fn bluetooth_scan(&self, on: bool) -> Result<(), String> {
+        let adapter = self.sys(BLUEZ, "/org/bluez/hci0", "org.bluez.Adapter1").ok_or("no system bus")?;
+        // Only while powered; a StopDiscovery for nothing started only fails.
+        if !adapter.get_property::<bool>("Powered").unwrap_or(false) {
+            return Ok(());
+        }
+        adapter.call_method(if on { "StartDiscovery" } else { "StopDiscovery" }, &()).map(|_| ()).map_err(|e| e.to_string())
+    }
+
+    /// Each call waits until the device answers, so on a thread of its own.
+    fn bluetooth_device(&self, path: String, name: String, op: BluetoothOp) {
+        let Some(conn) = self.system.clone() else { return };
+        let out = self.out.clone();
+        std::thread::spawn(move || {
+            let _ = out.send(Update::Busy(path.clone(), true));
+            let result = Proxy::new(&conn, BLUEZ, path.as_str(), "org.bluez.Device1").and_then(|device| match op {
+                BluetoothOp::Connect => device.call_method("Connect", &()).map(|_| ()),
+                BluetoothOp::Disconnect => device.call_method("Disconnect", &()).map(|_| ()),
+                BluetoothOp::Pair => {
+                    device.call_method("Pair", &())?;
+                    device.set_property("Trusted", true).map_err(zbus::Error::from)?;
+                    device.call_method("Connect", &()).map(|_| ())
+                }
+            });
+            let _ = out.send(Update::Busy(path.clone(), false));
+            if let Err(err) = result {
+                tracing::warn!(%err, device = path, ?op, "bluetooth");
+                let _ = out.send(Update::Failed(Failure::Bluetooth(name)));
+            }
+        });
     }
 
     fn power(&self) -> Power {
@@ -305,16 +469,41 @@ fn brightness(services: &Services, fraction: f64) -> Result<(), String> {
     }
 }
 
+fn tool(var: &str, default: &str) -> std::ffi::OsString {
+    std::env::var_os(var).unwrap_or_else(|| default.into())
+}
+
+fn wpctl() -> std::ffi::OsString {
+    tool("SUBLINE_WPCTL", "wpctl")
+}
+
+/// PipeWire's sinks and sources, from one pw-dump.
+fn sound() -> Option<subline_services::audio::Audio> {
+    use subline_services::audio;
+    let out = Command::new(tool("SUBLINE_PW_DUMP", "pw-dump")).output().ok().filter(|o| o.status.success())?;
+    let mut graph = audio::Graph::new();
+    audio::apply(&mut graph, serde_json::from_slice(&out.stdout).ok()?);
+    Some(audio::audio(&graph))
+}
+
+/// RFKILL_OP_CHANGE_ALL for RFKILL_TYPE_ALL, as struct rfkill_event: idx, type, op, soft, hard.
+fn airplane(on: bool) -> Result<(), String> {
+    use std::io::Write;
+    let path = tool("SUBLINE_RFKILL", "/dev/rfkill");
+    let event = [0, 0, 0, 0, 0, 3, on as u8, 0];
+    std::fs::OpenOptions::new().write(true).open(&path).and_then(|mut f| f.write_all(&event)).map_err(|e| format!("{}: {e}", path.to_string_lossy()))
+}
+
 fn level(node: &str) -> Option<(f64, bool)> {
-    let out = Command::new("wpctl").args(["get-volume", node]).output().ok()?;
+    let out = Command::new(wpctl()).args(["get-volume", node]).output().ok()?;
     let text = String::from_utf8_lossy(&out.stdout);
     let v = text.split_whitespace().nth(1)?.parse().ok()?;
     Some((v, text.contains("MUTED")))
 }
 
-fn run(program: &str, args: &[&str]) -> Result<(), String> {
+fn run(program: &std::ffi::OsStr, args: &[&str]) -> Result<(), String> {
     let status = Command::new(program).args(args).status().map_err(|e| e.to_string())?;
-    if status.success() { Ok(()) } else { Err(format!("{program}: {status}")) }
+    if status.success() { Ok(()) } else { Err(format!("{}: {status}", program.to_string_lossy())) }
 }
 
 #[cfg(test)]

@@ -370,7 +370,7 @@ impl Subline {
     }
 
     pub fn strip_facts(&self) -> StripFacts {
-        StripFacts { status: Status::new(&self.providers, crate::time::clock()), notes: self.notes.list.len(), grids: self.grid_count() }
+        StripFacts { status: Status::new(&self.providers, crate::time::clock(), self.screencast.since().is_some()), notes: self.notes.list.len(), grids: self.grid_count() }
     }
 
     /// The strip of the display at hand, as measured for a hit.

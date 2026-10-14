@@ -545,6 +545,57 @@ pub struct ShellState {
     /// Automatic brightness, while it is on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_brightness: Option<AutoBrightness>,
+    /// Control center on the focused display, while it is out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub control: Option<ControlState>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ControlState {
+    /// The tiles shown, in order.
+    pub tiles: Vec<ControlTile>,
+    /// The detail open: "wifi", "bluetooth" or "sound".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    /// What can be pressed in sight, and where (x, y, width, height from the display's corner):
+    /// "button:power", "tile:wifi", "expand:keyboard", "menu:follow", "slider:volume",
+    /// "more:sound", "media:Next", "item:lock", "back", "switch", "row:<name>", "field", "join".
+    pub hits: Vec<ControlHit>,
+    /// The detail's rows, top to bottom.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rows: Vec<ControlRow>,
+    /// The panel, x, y, width, height from the display's corner.
+    pub rect: [i32; 4],
+    /// How far the body shown scrolls at most, and where it is.
+    pub scroll: [i32; 2],
+    /// The Wi-Fi password typed, as dots, while its row is out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ControlTile {
+    pub name: String,
+    /// None while it cannot be used.
+    pub on: Option<bool>,
+    /// The line under its name.
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ControlHit {
+    pub name: String,
+    pub rect: [i32; 4],
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ControlRow {
+    pub name: String,
+    pub text: String,
+    /// "section", "item", "note" or "more".
+    pub kind: String,
+    /// Connected, or the default.
+    pub on: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

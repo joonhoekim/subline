@@ -30,6 +30,31 @@ control-log-out = Log Out
 control-restart = Restart
 control-power-off = Power Off
 control-cancel = Cancel
+control-airplane = Airplane mode
+control-microphone = Microphone
+control-recording = Screen recording
+control-recording-for = Recording · { $time }
+control-recording-soon = Starting
+control-recording-start = Tap to start
+control-sound = Sound
+control-more-settings = More in Settings
+control-wifi-off = Wi-Fi is off
+control-bluetooth-off = Bluetooth is off
+control-looking = Looking…
+control-connected = Connected
+control-connecting = Connecting
+control-not-connected = Not connected
+control-saved = Saved
+control-open = Open
+control-secured = Secured
+control-my-devices = My devices
+control-nearby = Nearby
+control-pair = Tap to connect
+control-output = Output
+control-input = Input
+control-password = Password
+control-join = Join
+control-connect-failed = Could not connect to { $name }
 control-hold = Hold
 
 ## The panel's tabs
@@ -129,6 +154,9 @@ osd-mic-off = Microphone off
 
 ## Screenshots
 
+screencast-app = Screen recording
+screencast-saved = Screen recording saved
+screencast-failed = Could not record the screen
 screenshot-app = Screenshot
 screenshot-saved = Screenshot saved
 screenshot-failed = Couldn't save the screenshot

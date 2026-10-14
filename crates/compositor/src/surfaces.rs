@@ -115,12 +115,15 @@ pub enum Fx {
     NotesClear,
     /// A screenshot once the panels are out of the picture.
     Screenshot,
-    OpenSettings,
+    /// The settings app, on the page named.
+    OpenSettings(Option<&'static str>),
     Settings(Vec<(&'static str, subline_config::Value)>),
     /// A control center tile tapped, for what its tap does to the shell.
     Tile(crate::control_center::Tile),
     /// The volume's sound, at the volume just set.
     VolumeFeedback,
+    /// The Wi-Fi password typed joins its network.
+    WifiJoin,
     /// Told to the power policy: the lock, sleep.
     Power(subline_power::Event),
 }
@@ -240,10 +243,11 @@ impl Subline {
                 Fx::NoteActivate(id, key) => self.notes_activate(id, key),
                 Fx::NotesClear => self.notes_clear(),
                 Fx::Screenshot => self.screenshot_soon(),
-                Fx::OpenSettings => self.open_settings(),
+                Fx::OpenSettings(page) => self.open_settings(page),
                 Fx::Settings(changes) => self.settings_set(&changes),
                 Fx::Tile(tile) => self.cc_tile_tapped(tile),
                 Fx::VolumeFeedback => self.volume_feedback(),
+                Fx::WifiJoin => self.cc_wifi_join(),
                 Fx::Power(event) => self.power_event(event),
             }
         }

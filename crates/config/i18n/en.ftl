@@ -290,6 +290,7 @@ warning-binding-not-string = keys.bind.{ $combo }: the action must be a string
 warning-not-string-list = { $key } must be a list of strings
 warning-grid-size-odd = { $key }: grid rows and columns are odd, so it reads as { $size }
 warning-grid-size-form = { $key } must look like "COLUMNSxROWS" (1–9, e.g. "5x3"). Using workspaces.count and columns
+warning-unknown-tile = control_center.tiles: no tile called { $name }
 warning-pinned-app-not-string = dock.pinned: apps must be strings
 warning-not-string = { $key } must be a string
 warning-not-path = { $key } must be a file path (a string)

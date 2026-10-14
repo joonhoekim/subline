@@ -17,6 +17,8 @@ pub enum Purpose {
     /// The greeter's: shown as dots, never composed or copied; Enter logs in.
     Password,
     Search,
+    /// A Wi-Fi network's, in control center: secret as the greeter's; Enter joins.
+    WifiPassword,
 }
 
 #[derive(Debug)]
@@ -36,7 +38,7 @@ impl Field {
     }
 
     pub fn secret(&self) -> bool {
-        self.purpose == Purpose::Password
+        matches!(self.purpose, Purpose::Password | Purpose::WifiPassword)
     }
 
     pub fn shown(&self) -> String {
@@ -135,6 +137,7 @@ impl Subline {
         match field.purpose {
             Purpose::Password => self.greeter_login(),
             Purpose::Search => self.home_submit(),
+            Purpose::WifiPassword => self.cc_wifi_join(),
         }
     }
 

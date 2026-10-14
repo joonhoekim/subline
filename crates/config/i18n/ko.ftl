@@ -290,6 +290,7 @@ warning-binding-not-string = keys.bind.{ $combo }: 동작은 문자열이어야 
 warning-not-string-list = { $key }는 문자열 목록이어야 합니다
 warning-grid-size-odd = { $key }: 격자의 줄과 칸은 홀수라 { $size }로 읽습니다
 warning-grid-size-form = { $key }는 "칸x줄" 꼴(1~9, 예: "5x3")이어야 합니다. workspaces.count와 columns를 씁니다
+warning-unknown-tile = control_center.tiles: 모르는 타일 { $name }
 warning-pinned-app-not-string = dock.pinned: 앱은 문자열이어야 합니다
 warning-not-string = { $key }는 문자열이어야 합니다
 warning-not-path = { $key }는 파일 경로(문자열)여야 합니다

@@ -602,11 +602,18 @@ pub struct Settings {
     /// `[display] shader`: a fragment shader file every frame goes through (Hyprland's
     /// screen_shader); empty for none.
     pub display_shader: String,
+    /// `[control_center] tiles`: the tiles shown, in order (names from `CONTROL_CENTER_TILES`);
+    /// None for all of them.
+    pub control_center_tiles: Option<Vec<String>>,
 }
+
+/// Control center's tiles by their names in `[control_center] tiles`, in their order when it is
+/// not given.
+pub const CONTROL_CENTER_TILES: [&str; 12] = ["wifi", "bluetooth", "airplane", "rotation_lock", "keyboard", "do_not_disturb", "power_saver", "dark_style", "night_light", "microphone", "recording", "lock"];
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), given: BTreeSet::new(), bindings: Vec::new(), workspace_names: Vec::new(), grid_names: BTreeMap::new(), grid_sizes: BTreeMap::new(), dock_pinned: Vec::new(), background_image: String::new(), touch_output: String::new(), display_shader: String::new() }
+        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), given: BTreeSet::new(), bindings: Vec::new(), workspace_names: Vec::new(), grid_names: BTreeMap::new(), grid_sizes: BTreeMap::new(), dock_pinned: Vec::new(), background_image: String::new(), touch_output: String::new(), display_shader: String::new(), control_center_tiles: None }
     }
 }
 
@@ -690,6 +697,27 @@ impl Settings {
                             }
                         }
                         None => warnings.push(tr!("warning-not-string-list", key = "dock.pinned")),
+                    }
+                    continue;
+                }
+                if key == "control_center.tiles" {
+                    match value.as_array() {
+                        Some(names) => {
+                            let mut tiles: Vec<String> = Vec::new();
+                            for name in names {
+                                match name.as_str().map(str::trim) {
+                                    Some(n) if CONTROL_CENTER_TILES.contains(&n) => {
+                                        if !tiles.iter().any(|t| t == n) {
+                                            tiles.push(n.to_owned());
+                                        }
+                                    }
+                                    Some(n) => warnings.push(tr!("warning-unknown-tile", name = n)),
+                                    None => warnings.push(tr!("warning-not-string-list", key = "control_center.tiles")),
+                                }
+                            }
+                            settings.control_center_tiles = Some(tiles);
+                        }
+                        None => warnings.push(tr!("warning-not-string-list", key = "control_center.tiles")),
                     }
                     continue;
                 }
@@ -1124,29 +1152,40 @@ pub fn edit_grid_size(text: &str, grid: usize, size: Option<(usize, usize)>) -> 
 
 /// `text` with the dock's pinned apps set, the rest of the file as it was; with none the key goes.
 pub fn edit_dock_pinned(text: &str, apps: &[String]) -> Result<String, String> {
+    edit_list(text, "dock", "pinned", (!apps.is_empty()).then_some(apps))
+}
+
+/// `text` with `[control_center] tiles` set to `tiles`, or taken out for every tile in its
+/// order.
+pub fn edit_control_center_tiles(text: &str, tiles: Option<&[String]>) -> Result<String, String> {
+    edit_list(text, "control_center", "tiles", tiles)
+}
+
+/// `text` with a list of strings set, or taken out (and its section with it once empty).
+fn edit_list(text: &str, section: &str, key: &str, items: Option<&[String]>) -> Result<String, String> {
     let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
     if !doc.contains_key("version") {
         doc["version"] = toml_edit::value(VERSION);
     }
-    if apps.is_empty() {
-        if let Some(table) = doc.get_mut("dock").and_then(|t| t.as_table_like_mut()) {
-            table.remove("pinned");
+    let Some(items) = items else {
+        if let Some(table) = doc.get_mut(section).and_then(|t| t.as_table_like_mut()) {
+            table.remove(key);
             if table.is_empty() {
-                doc.remove("dock");
+                doc.remove(section);
             }
         }
         return Ok(doc.to_string());
-    }
-    let array: toml_edit::Array = apps.iter().map(String::as_str).collect();
-    let dock = section_mut(&mut doc, "dock")?;
-    match dock.get_mut("pinned").and_then(|item| item.as_value_mut()) {
+    };
+    let array: toml_edit::Array = items.iter().map(String::as_str).collect();
+    let table = section_mut(&mut doc, section)?;
+    match table.get_mut(key).and_then(|item| item.as_value_mut()) {
         Some(value) => {
             let decor = value.decor().clone();
             *value = array.into();
             *value.decor_mut() = decor;
         }
         None => {
-            dock.insert("pinned", toml_edit::value(array));
+            table.insert(key, toml_edit::value(array));
         }
     }
     Ok(doc.to_string())
@@ -1506,6 +1545,19 @@ mod tests {
         assert!(s.cell_names(1).is_empty());
         assert_eq!(edit_cell_names(&out, 2, &[]).unwrap(), text);
         assert!(edit_cell_names(text, 9, &["x".into()]).is_err());
+    }
+
+    #[test]
+    fn control_center_tiles() {
+        assert_eq!(Settings::default().control_center_tiles, None);
+        let (s, warnings) = Settings::parse("version = 1\n[control_center]\ntiles = [\"lock\", \"wifi\", \"lock\", \"toaster\"]\n");
+        assert_eq!(s.control_center_tiles.as_deref(), Some(&["lock".to_owned(), "wifi".to_owned()][..]), "repeats are dropped");
+        assert_eq!(warnings.len(), 1, "an unknown tile: {warnings:?}");
+        let out = edit_control_center_tiles("version = 1\n", Some(&["airplane".into()])).unwrap();
+        assert_eq!(Settings::parse(&out).0.control_center_tiles.as_deref(), Some(&["airplane".to_owned()][..]));
+        let out = edit_control_center_tiles(&out, None).unwrap();
+        assert!(!out.contains("control_center"), "{out}");
+        assert_eq!(Settings::parse(&edit_control_center_tiles("", Some(&[])).unwrap()).0.control_center_tiles.as_deref(), Some(&[][..]), "none shown is a list too");
     }
 
     #[test]

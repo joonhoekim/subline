@@ -229,13 +229,17 @@ impl Panel {
             (PageId::Media, input) => self.media_input(cx, kit, paint, input),
             (PageId::Calendar, input) => self.calendar_input(cx, kit, paint, input),
             (PageId::Monitor, _) => false,
-            (PageId::ControlCenter, PageInput::Down { pos, .. }) => {
-                self.cc_down(cx, kit, paint, pos);
+            (PageId::ControlCenter, PageInput::Down { slot, pos }) => {
+                self.cc_down(cx, kit, paint, slot, pos);
                 true
             }
-            (PageId::ControlCenter, PageInput::Motion { pos, .. }) => self.cc_motion(cx, kit, paint, pos),
+            (PageId::ControlCenter, PageInput::Motion { t_us, pos, panel_moved }) => self.cc_motion(cx, kit, paint, t_us, pos, panel_moved),
             (PageId::ControlCenter, PageInput::Up { start, panel_moved }) => self.cc_up(cx, kit, paint, start, !panel_moved),
-            (PageId::ControlCenter, PageInput::Cancel | PageInput::Scroll { .. }) => false,
+            (PageId::ControlCenter, PageInput::Cancel) => {
+                self.cc_cancel(cx);
+                true
+            }
+            (PageId::ControlCenter, PageInput::Scroll { delta, .. }) => self.cc_scroll(cx, kit, paint, delta.y),
             (PageId::ControlCenter, PageInput::Key { sym, mods }) => self.cc_key(cx, sym, mods),
             (PageId::ControlCenter, PageInput::KeyUp { sym }) => self.cc_key_up(cx, sym),
             (_, PageInput::Key { .. } | PageInput::KeyUp { .. }) => false,

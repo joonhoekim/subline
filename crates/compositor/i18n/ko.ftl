@@ -30,6 +30,31 @@ control-log-out = 로그아웃
 control-restart = 다시 시작
 control-power-off = 전원 끄기
 control-cancel = 취소
+control-airplane = 비행기 모드
+control-microphone = 마이크
+control-recording = 화면 녹화
+control-recording-for = 녹화 중 · { $time }
+control-recording-soon = 곧 시작
+control-recording-start = 누르면 시작
+control-sound = 소리
+control-more-settings = 설정 앱에서 더 보기
+control-wifi-off = Wi-Fi가 꺼져 있어요
+control-bluetooth-off = 블루투스가 꺼져 있어요
+control-looking = 찾는 중…
+control-connected = 연결됨
+control-connecting = 연결하는 중
+control-not-connected = 연결 안 됨
+control-saved = 저장됨
+control-open = 열림
+control-secured = 보안
+control-my-devices = 내 기기
+control-nearby = 주변 기기
+control-pair = 눌러서 연결
+control-output = 출력
+control-input = 입력
+control-password = 비밀번호
+control-join = 연결
+control-connect-failed = { $name }에 연결하지 못했어요
 control-hold = 길게 누르기
 
 ## 패널
@@ -129,6 +154,9 @@ osd-mic-off = 마이크 꺼짐
 
 ## 스크린샷
 
+screencast-app = 화면 녹화
+screencast-saved = 화면 녹화를 저장했어요
+screencast-failed = 화면을 녹화하지 못했어요
 screenshot-app = 스크린샷
 screenshot-saved = 스크린샷을 저장했어요
 screenshot-failed = 스크린샷을 저장하지 못했어요

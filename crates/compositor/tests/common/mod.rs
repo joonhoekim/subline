@@ -201,6 +201,11 @@ impl Compositor {
             .env("SUBLINE_SYSINFO_ROOT", dir.join("machine"))
             .env("XDG_DATA_HOME", &data)
             .env("XDG_DATA_DIRS", &data_dirs)
+            // Nothing a test does reaches this machine's sound, radios or recorder.
+            .env("SUBLINE_RECORDER", "")
+            .env("SUBLINE_WPCTL", "false")
+            .env("SUBLINE_PW_DUMP", "false")
+            .env("SUBLINE_RFKILL", dir.join("rfkill"))
             .envs(envs.iter().copied())
             .env_remove("WAYLAND_DISPLAY")
             .env_remove(subline_ipc::SOCKET_ENV)
@@ -237,6 +242,36 @@ impl Compositor {
 
     pub fn tap(&self, at: (f64, f64)) {
         self.replay_finger(&[(0, at.0, at.1)]);
+    }
+
+    /// A point in the main display's logical pixels as a touch takes it.
+    pub fn at_px(&self, (x, y): (f64, f64)) -> (f64, f64) {
+        let o = &self.outputs().outputs[0];
+        let (w, h) = (o.mode[0] as f64 / o.scale, o.mode[1] as f64 / o.scale);
+        (x / w, y / h)
+    }
+
+    /// Control center as it is out on the focused display.
+    pub fn cc(&self) -> subline_ipc::ControlState {
+        wait_for("control center", || self.state().control)
+    }
+
+    /// The middle of what is called `name` in control center, waited for.
+    pub fn cc_at(&self, name: &str) -> (f64, f64) {
+        let r = wait_for(name, || self.state().control?.hits.into_iter().find(|h| h.name == name).map(|h| h.rect));
+        self.at_px((r[0] as f64 + r[2] as f64 / 2.0, r[1] as f64 + r[3] as f64 / 2.0))
+    }
+
+    pub fn cc_tap(&self, name: &str) {
+        self.tap(self.cc_at(name));
+    }
+
+    /// Held until its long press comes, then let go.
+    pub fn cc_hold(&self, name: &str) {
+        let at = self.cc_at(name);
+        self.replay_events(&[(0, 0, "down", at)]);
+        self.wait_held();
+        self.replay_events(&[(700_000, 0, "up", at)]);
     }
 
     pub fn action(&self, action: Action) {

@@ -43,6 +43,12 @@ pub enum Glyph {
     Battery { level: u8, power: Power },
     Wifi(Wifi),
     Bluetooth { connected: bool },
+    /// Every radio off.
+    Airplane,
+    /// The screen being recorded.
+    Recording,
+    /// A secured network's, beside its wedge.
+    Lock,
 }
 
 /// Bars from a 0..100 signal, by GNOME's steps; full where nothing tells the signal.
@@ -71,6 +77,10 @@ pub fn wifi(network: &Network) -> Option<Glyph> {
     }))
 }
 
+pub fn airplane(network: &Network) -> Option<Glyph> {
+    (network.airplane == Some(true)).then_some(Glyph::Airplane)
+}
+
 /// Hidden while off, as on Android.
 pub fn bluetooth(bluetooth: &Bluetooth) -> Option<Glyph> {
     (bluetooth.on == Some(true)).then_some(Glyph::Bluetooth { connected: bluetooth.connected })
@@ -92,6 +102,9 @@ impl Glyph {
             Glyph::Battery { .. } => (26, 14),
             Glyph::Wifi(_) => (18, 14),
             Glyph::Bluetooth { .. } => (14, 16),
+            Glyph::Airplane => (16, 16),
+            Glyph::Recording => (12, 12),
+            Glyph::Lock => (9, 11),
         }
         .into()
     }
@@ -117,6 +130,9 @@ impl Glyph {
             Glyph::Wifi(Wifi::Bars(n)) => format!("wifi-{n}"),
             Glyph::Bluetooth { connected: true } => "bluetooth-connected".into(),
             Glyph::Bluetooth { connected: false } => "bluetooth".into(),
+            Glyph::Airplane => "airplane".into(),
+            Glyph::Recording => "recording".into(),
+            Glyph::Lock => "lock".into(),
         }
     }
 
@@ -166,6 +182,9 @@ impl Glyph {
                 let dots = if connected { format!(r#"<circle cx="1.3" cy="8" r="1.2" fill="{white}"/><circle cx="12.7" cy="8" r="1.2" fill="{white}"/>"#) } else { String::new() };
                 format!(r#"<path d="M3.5 4.75 10.5 11.25 7 14.5V1.5l3.5 3.25-7 6.5" fill="none" stroke="{white}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>{dots}"#)
             }
+            Glyph::Airplane => format!(r#"<path d="M8 1c.8 0 1.2.9 1.2 1.8V6l5.8 3.4v1.6L9.2 9.2v3.2l1.8 1.4V15L8 14.1 5 15v-1.2l1.8-1.4V9.2L1 11V9.4L6.8 6V2.8C6.8 1.9 7.2 1 8 1z" fill="{white}"/>"#),
+            Glyph::Recording => format!(r#"<circle cx="6" cy="6" r="5" fill="{}"/>"#, rgb(RED)),
+            Glyph::Lock => format!(r#"<path d="M2.5 5V3.5a2 2 0 0 1 4 0V5" fill="none" stroke="{white}" stroke-width="1.4"/><rect x="0.5" y="5" width="8" height="6" rx="1.2" fill="{white}"/>"#),
         };
         let size = self.size();
         format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{}" height="{}">{body}</svg>"#, size.w, size.h)
@@ -184,6 +203,8 @@ fn rgb([r, g, b]: [u8; 3]) -> String {
 /// The strip's right side: Bluetooth, Wi-Fi, the battery and its percent, the clock.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Status {
+    /// Before the rest: recording, airplane mode.
+    pub marks: Vec<Glyph>,
     pub bluetooth: Option<Glyph>,
     pub wifi: Option<Glyph>,
     pub battery: Option<(Glyph, String)>,
@@ -196,8 +217,10 @@ pub enum Piece<'a> {
 }
 
 impl Status {
-    pub fn new(providers: &Providers, clock: String) -> Self {
+    pub fn new(providers: &Providers, clock: String, recording: bool) -> Self {
+        let marks = recording.then_some(Glyph::Recording).into_iter().chain(airplane(&providers.network)).collect();
         Self {
+            marks,
             bluetooth: bluetooth(&providers.bluetooth),
             wifi: wifi(&providers.network),
             battery: providers.battery.map(|b| (battery(&b), format!("{:.0}%", b.percent))),
@@ -207,14 +230,14 @@ impl Status {
 
     /// What each glyph shows, for IPC.
     pub fn names(&self) -> Vec<String> {
-        self.bluetooth.iter().chain(&self.wifi).chain(self.battery.as_ref().map(|(g, _)| g)).map(|g| g.name()).collect()
+        self.marks.iter().chain(&self.bluetooth).chain(&self.wifi).chain(self.battery.as_ref().map(|(g, _)| g)).map(|g| g.name()).collect()
     }
 
     /// Each piece and its box, left to right from 0, centered in a row `h` high from `y`, and how
     /// wide they are together.
     pub fn place(&self, paint: &mut Paint, y: i32, h: i32) -> (Vec<(Piece<'_>, Rectangle<i32, Logical>)>, i32) {
         let mut pieces: Vec<(Piece, i32)> = Vec::new();
-        for glyph in [self.bluetooth, self.wifi].into_iter().flatten() {
+        for glyph in self.marks.iter().copied().chain([self.bluetooth, self.wifi].into_iter().flatten()) {
             pieces.push((Piece::Glyph(glyph), GLYPH_GAP));
         }
         if let Some((glyph, percent)) = &self.battery {
@@ -251,7 +274,7 @@ mod tests {
     use super::*;
 
     fn net(wifi: Option<bool>, wireless: bool, up: bool, signal: Option<u8>, connecting: bool) -> Network {
-        Network { wifi, connection: None, wifi_up: up, wireless, signal, connecting }
+        Network { wifi, connection: None, wifi_up: up, wireless, signal, connecting, airplane: None }
     }
 
     #[test]
@@ -268,10 +291,10 @@ mod tests {
 
     #[test]
     fn bluetooth_is_hidden_while_off() {
-        assert_eq!(bluetooth(&Bluetooth { on: None, connected: false }), None);
-        assert_eq!(bluetooth(&Bluetooth { on: Some(false), connected: true }), None);
-        assert_eq!(bluetooth(&Bluetooth { on: Some(true), connected: false }), Some(Glyph::Bluetooth { connected: false }));
-        assert_eq!(bluetooth(&Bluetooth { on: Some(true), connected: true }).map(Glyph::name).as_deref(), Some("bluetooth-connected"));
+        assert_eq!(bluetooth(&Bluetooth { on: None, connected: false, ..Bluetooth::default() }), None);
+        assert_eq!(bluetooth(&Bluetooth { on: Some(false), connected: true, ..Bluetooth::default() }), None);
+        assert_eq!(bluetooth(&Bluetooth { on: Some(true), connected: false, ..Bluetooth::default() }), Some(Glyph::Bluetooth { connected: false }));
+        assert_eq!(bluetooth(&Bluetooth { on: Some(true), connected: true, ..Bluetooth::default() }).map(Glyph::name).as_deref(), Some("bluetooth-connected"));
     }
 
     #[test]

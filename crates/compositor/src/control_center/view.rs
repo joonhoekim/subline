@@ -4,17 +4,19 @@ use smithay::{
 };
 
 use crate::theme::{ACCENT, FIELD_BG, FONT, FONT_SMALL, MUTED, RAISED, TRACK, WHITE};
-use std::time::Instant;
 use subline_i18n::tr;
 
+use super::items::{BUTTONS, ITEMS, Menu, SLIDERS, Slider};
+use super::model::Hit;
+use super::*;
 use crate::{
     panel::PageKit,
     providers::Providers,
     render::ShellElement,
+    status::Glyph,
     surfaces::{Cx, Draw},
     text::Block,
 };
-use super::*;
 
 pub(super) const W: i32 = 380;
 pub const MARGIN: i32 = 8;
@@ -33,7 +35,7 @@ pub(super) const MEDIA_BUTTON: i32 = 40;
 pub(super) const POWER_H: i32 = 52;
 /// The key a power item answers to, as a key cap at its right end.
 pub(super) const KEY_CAP: i32 = 26;
-/// The keyboard tile's right end, which opens its menu.
+/// A tile's right end, which opens its menu; a slider's, which opens its detail.
 pub(super) const CHEVRON: i32 = 44;
 pub(super) const SUB_H: i32 = 60;
 pub(super) const SWITCH: (i32, i32) = (40, 22);
@@ -45,86 +47,245 @@ pub(super) const DANGER: [u8; 4] = [120, 40, 34, 255];
 pub(super) const HOLD_DANGER: [u8; 4] = [214, 64, 50, 255];
 pub(super) const KEY_CAP_BG: [u8; 4] = [40, 40, 40, 40];
 
+/// A line of text this size takes at the text scale `ts`.
+pub(super) fn line_h(size: f32, ts: f64) -> i32 {
+    (size as f64 * ts * 1.34).ceil() as i32
+}
+
+/// A tile, a menu row, a detail's row: its name over a smaller line, the two never touching
+/// whatever the text size.
+pub(super) fn two_lines_h(ts: f64, least: i32) -> i32 {
+    least.max(line_h(FONT, ts) + line_h(FONT_SMALL, ts) + 18)
+}
+
+/// Where the two lines' middles go in a box `h` high from `top`.
+pub(super) fn two_lines_at(top: i32, h: i32, ts: f64) -> (i32, i32) {
+    let (a, b) = (line_h(FONT, ts), line_h(FONT_SMALL, ts));
+    let y = top + (h - a - b - 2) / 2;
+    (y + a / 2, y + a + 2 + b / 2)
+}
+
+/// What a body draws, front to back by kind, before it is made elements.
+#[derive(Default)]
+pub(super) struct Canvas {
+    /// Text, its size, where its left middle is, its colour and its alpha.
+    pub texts: Vec<(String, f32, Point<i32, Logical>, [u8; 4], f32)>,
+    /// Text whose right middle is given.
+    pub rtexts: Vec<(String, f32, Point<i32, Logical>, [u8; 4])>,
+    /// Text cut to a block, from its top left.
+    pub blocks: Vec<(String, f32, Point<i32, Logical>, [u8; 4], Block)>,
+    pub marks: Vec<(&'static str, Rectangle<i32, Logical>, f32)>,
+    pub glyphs: Vec<(Glyph, Point<i32, Logical>)>,
+    /// In front of the fills: a key cap is seen through a hold.
+    pub caps: Vec<Rectangle<i32, Logical>>,
+    pub fills: Vec<(Rectangle<i32, Logical>, [u8; 4], f64)>,
+    pub shapes: Vec<(Rectangle<i32, Logical>, i32, [u8; 4], f32)>,
+}
+
+impl Canvas {
+    pub fn text(&mut self, text: String, size: f32, at: Point<i32, Logical>, color: [u8; 4]) {
+        self.texts.push((text, size, at, color, 1.0));
+    }
+
+    pub fn shape(&mut self, rect: Rectangle<i32, Logical>, radius: i32, color: [u8; 4]) {
+        self.shapes.push((rect, radius, color, 1.0));
+    }
+
+    pub fn elements<R>(self, draw: &mut Draw<R>) -> Vec<ShellElement<R>>
+    where
+        R: Renderer + ImportAll + ImportMem,
+        R::TextureId: Clone + Send + 'static,
+    {
+        let Draw { renderer, paint, icons, scale } = draw;
+        let (renderer, paint, icons, scale) = (&mut **renderer, &mut **paint, &mut **icons, *scale);
+        let mut elements = Vec::new();
+        for (text, size, at, color, block) in self.blocks {
+            let label = paint.block(&text, size, color, scale, block);
+            elements.extend(label.shell(renderer, at, scale, 1.0));
+        }
+        for (text, size, at, color) in self.rtexts {
+            let label = paint.label(&text, size, color, scale);
+            let at = at - Point::from((label.size.w, label.size.h / 2));
+            elements.extend(label.shell(renderer, at, scale, 1.0));
+        }
+        for (text, size, at, color, alpha) in self.texts {
+            let label = paint.label(&text, size, color, scale);
+            let at = at - Point::from((0, label.size.h / 2));
+            elements.extend(label.shell(renderer, at, scale, alpha));
+        }
+        let px = (BUTTON_ICON as f64 * scale).round() as u32;
+        for (name, rect, alpha) in self.marks {
+            if let Some(icon) = icons.named(name, px).ready() {
+                elements.extend(icon.shell(renderer, rect, scale, alpha));
+            }
+        }
+        for (glyph, at) in self.glyphs {
+            elements.extend(paint.glyph(glyph, scale).shell(renderer, at, scale, 1.0));
+        }
+        for cap in self.caps {
+            elements.extend(paint.rounded(cap.size, 6, KEY_CAP_BG, scale).shell(renderer, cap.loc, scale, 1.0));
+        }
+        for (rect, color, p) in self.fills {
+            elements.extend(crate::draw::progress_fill(paint, renderer, rect, rect.size.h / 2, color, p, scale, 1.0));
+        }
+        for (rect, radius, color, alpha) in self.shapes {
+            elements.extend(paint.rounded(rect.size, radius.min(rect.size.h / 2), color, scale).shell(renderer, rect.loc, scale, alpha));
+        }
+        elements
+    }
+}
+
+/// One of the panel's bodies (the tiles, the power menu, a detail), laid out where it shows now.
+#[derive(Default)]
+pub(super) struct Body {
+    /// How tall it is, unscrolled.
+    pub h: i32,
+    pub hits: Vec<(Rectangle<i32, Logical>, Hit)>,
+    pub sliders: Vec<(Slider, Point<i32, Logical>, Rectangle<i32, Logical>)>,
+    pub media: Option<Rectangle<i32, Logical>>,
+    /// Each tile menu as far as it is open, and how open.
+    pub subs: Vec<(Menu, Rectangle<i32, Logical>, f64)>,
+    /// A detail's rows where they are.
+    pub rows: Vec<(Rectangle<i32, Logical>, super::detail::Row)>,
+    /// The password row, and how far it is out.
+    pub password: Option<(Rectangle<i32, Logical>, f64)>,
+}
+
 pub(super) struct CcLayout {
     pub(super) size: Size<i32, Logical>,
     pub(super) header: Point<i32, Logical>,
-    pub(super) hits: Vec<(Rectangle<i32, Logical>, Hit)>,
-    pub(super) sliders: Vec<(Point<i32, Logical>, Rectangle<i32, Logical>)>,
-    pub(super) media: Option<Rectangle<i32, Logical>>,
-    /// A tile's menu as far as it is open, and how open.
-    pub(super) sub: Option<(Menu, Rectangle<i32, Logical>, f64)>,
+    pub(super) header_hits: Vec<(Rectangle<i32, Logical>, Hit)>,
+    /// What the bodies are cut to.
+    pub(super) clip: Rectangle<i32, Logical>,
+    /// The tiles (or the power menu), then the detail while there is one.
+    pub(super) bodies: Vec<Body>,
+    /// How far each body scrolls.
+    pub(super) scroll_max: [f64; 2],
+}
+
+impl CcLayout {
+    /// Hits in sight, front first.
+    pub(super) fn hit(&self, pos: Point<f64, Logical>) -> Option<Hit> {
+        if let Some((_, hit)) = self.header_hits.iter().find(|(r, _)| r.to_f64().contains(pos)) {
+            return Some(*hit);
+        }
+        if !self.clip.to_f64().contains(pos) {
+            return None;
+        }
+        self.bodies.iter().flat_map(|b| &b.hits).find(|(r, _)| r.to_f64().contains(pos)).map(|(_, h)| *h)
+    }
+
+    /// Every hit in sight, for IPC.
+    pub(super) fn hits(&self) -> Vec<(Rectangle<i32, Logical>, Hit)> {
+        let inside = |r: &Rectangle<i32, Logical>| self.clip.intersection(*r).is_some_and(|i| i.size.w * 2 >= r.size.w && i.size.h * 2 >= r.size.h);
+        self.header_hits.iter().copied().chain(self.bodies.iter().flat_map(|b| b.hits.iter().copied()).filter(|(r, _)| inside(r))).collect()
+    }
 }
 
 impl crate::panel::Panel {
-    pub(super) fn cc_layout(&self, providers: &Providers, frame: Instant, loc: Point<i32, Logical>, width: i32) -> CcLayout {
+    pub(super) fn cc_layout(&self, cx: &Cx, providers: &Providers, loc: Point<i32, Logical>, width: i32) -> CcLayout {
+        let frame = cx.frame;
         let (x, inner) = (loc.x + PAD, width - 2 * PAD);
-        let mut hits = Vec::new();
-        let mut y = loc.y + PAD;
+        let mut header_hits = Vec::new();
+        let y = loc.y + PAD;
         let header = Point::from((x, y + HEADER_H / 2));
-        for (i, hit) in [Hit::Power, Hit::Settings, Hit::Screenshot].into_iter().enumerate() {
+        for (i, row) in BUTTONS.iter().enumerate() {
             let bx = loc.x + width - PAD - BUTTON - i as i32 * (BUTTON + GAP);
-            hits.push((Rectangle::new((bx, y).into(), (BUTTON, BUTTON).into()), hit));
+            header_hits.push((Rectangle::new((bx, y).into(), (BUTTON, BUTTON).into()), Hit::Button(row.button)));
         }
-        y += HEADER_H + GAP;
-        let mut sliders = Vec::new();
-        let mut media = None;
-        let mut sub = None;
-        if self.cc.power_menu {
-            for hit in [Hit::Lock, Hit::Suspend, Hit::Logout, Hit::Reboot, Hit::PowerOff, Hit::Cancel] {
-                hits.push((Rectangle::new((x, y).into(), (inner, POWER_H).into()), hit));
-                y += POWER_H + GAP;
+        let top = y + HEADER_H + GAP;
+        let ts = cx.settings.number("appearance.text_scale");
+        let depth = if self.cc.detail.is_some() { self.cc.depth.value(frame).clamp(0.0, 1.0) } else { 0.0 };
+        let scrolled = |i: usize| self.cc.scroll[i].value(frame).round() as i32;
+        let dx = |d: f64| (d * width as f64).round() as i32;
+        let mut bodies = vec![if self.cc.power_menu { self.cc_power_body(x - dx(depth), top - scrolled(0), inner) } else { self.cc_tiles_body(cx, providers, x - dx(depth), top - scrolled(0), inner, ts) }];
+        if let Some(detail) = self.cc.detail {
+            bodies.push(self.cc_detail_body(cx, providers, detail, x + dx(1.0 - depth), top - scrolled(1), inner, ts));
+        }
+        let room = cx.viewport.size.h - cx.insets.top - MARGIN / 2 - MARGIN - (top - loc.y) - PAD + GAP;
+        let room = room.max(PILL_H);
+        let h = |i: usize| bodies.get(i).map_or(0, |b: &Body| b.h);
+        let content = (h(0) as f64 + (h(1) - h(0)) as f64 * if bodies.len() > 1 { depth } else { 0.0 }).round() as i32;
+        let body_h = content.min(room);
+        let scroll_max = [0, 1].map(|i| (h(i) - room).max(0) as f64);
+        let clip = Rectangle::new((loc.x, top).into(), (width, (body_h - GAP).max(0) + GAP / 2).into());
+        CcLayout { size: (width, top - loc.y + body_h + PAD - GAP).into(), header, header_hits, clip, bodies, scroll_max }
+    }
+
+    fn cc_power_body(&self, x: i32, top: i32, inner: i32) -> Body {
+        let mut body = Body::default();
+        let mut y = top;
+        for row in &ITEMS {
+            body.hits.push((Rectangle::new((x, y).into(), (inner, POWER_H).into()), Hit::Item(row.item)));
+            y += POWER_H + GAP;
+        }
+        body.h = y - top;
+        body
+    }
+
+    fn cc_tiles_body(&self, cx: &Cx, providers: &Providers, x: i32, top: i32, inner: i32, ts: f64) -> Body {
+        let frame = cx.frame;
+        let mut body = Body::default();
+        let mut y = top;
+        let pill_w = (inner - GAP) / 2;
+        let pill_h = two_lines_h(ts, PILL_H);
+        let tiles = &self.cc.tiles;
+        for (i, tile) in tiles.iter().enumerate() {
+            let row = tile.row();
+            let mut rect = Rectangle::new((x + (i as i32 % 2) * (pill_w + GAP), y).into(), (pill_w, pill_h).into());
+            if row.menu.is_some() {
+                rect.size.w -= CHEVRON;
+                body.hits.push((Rectangle::new((rect.loc.x + rect.size.w, y).into(), (CHEVRON, pill_h).into()), Hit::Expand(*tile)));
             }
-        } else {
-            let pill_w = (inner - GAP) / 2;
-            let mut menu = None;
-            for (i, row) in TILES.iter().enumerate() {
-                let mut rect = Rectangle::new((x + (i as i32 % 2) * (pill_w + GAP), y).into(), (pill_w, PILL_H).into());
-                if row.menu.is_some() {
-                    rect.size.w -= CHEVRON;
-                    hits.push((Rectangle::new((rect.loc.x + rect.size.w, y).into(), (CHEVRON, PILL_H).into()), Hit::Expand(row.tile)));
-                    menu = row.menu;
-                }
-                hits.push((rect, Hit::Tile(row.tile)));
-                if i % 2 == 0 && i != TILES.len() - 1 {
-                    continue;
-                }
-                y += PILL_H + GAP;
-                if let Some(menu) = menu.take() {
-                    let open = self.cc.expand.value(frame).max(0.0);
-                    let card = Rectangle::new((x, y).into(), (inner, (open * SUB_H as f64).round() as i32).into());
-                    if card.size.h > 0 {
-                        hits.push((card, Hit::Follow));
-                        sub = Some((menu, card, open));
-                    }
-                    y += (open * (SUB_H + GAP) as f64).round() as i32;
-                }
+            body.hits.push((rect, Hit::Tile(*tile)));
+            if i % 2 == 0 && i != tiles.len() - 1 {
+                continue;
             }
-            for i in 0..SLIDERS {
-                let row = Rectangle::new((x, y).into(), (inner, SLIDER_H).into());
-                let label = self.cc.label_w.map_or(SLIDER_LABEL, |(_, w)| w);
-                let track = Rectangle::new((x + label, y + (SLIDER_H - TRACK_H) / 2).into(), (inner - label - KNOB_D / 2, TRACK_H).into());
-                sliders.push((Point::from((x, y + SLIDER_H / 2)), track));
-                hits.push((row, Hit::Slider(i)));
-                y += SLIDER_H;
-            }
-            if providers.active_player().is_some() {
-                y += GAP;
-                let card = Rectangle::new((x, y).into(), (inner, MEDIA_H).into());
-                let mut bx = x + inner - GAP - MEDIA_BUTTON;
-                for method in ["Next", "PlayPause", "Previous"] {
-                    hits.push((Rectangle::new((bx, y + (MEDIA_H - MEDIA_BUTTON) / 2).into(), (MEDIA_BUTTON, MEDIA_BUTTON).into()), Hit::Media(method)));
-                    bx -= MEDIA_BUTTON + 4;
+            y += pill_h + GAP;
+            let row_tiles = &tiles[i - i % 2..=i];
+            for menu in row_tiles.iter().filter_map(|t| t.row().menu) {
+                let open = self.cc.expand[menu as usize].value(frame).max(0.0);
+                let sub_h = two_lines_h(ts, SUB_H);
+                let card = Rectangle::new((x, y).into(), (inner, (open * sub_h as f64).round() as i32).into());
+                if card.size.h > 0 {
+                    body.hits.push((card, Hit::Menu(menu)));
+                    body.subs.push((menu, card, open));
                 }
-                media = Some(card);
-                y += MEDIA_H + GAP;
+                y += (open * (sub_h + GAP) as f64).round() as i32;
             }
         }
-        CcLayout { size: (width, y - loc.y + PAD - GAP).into(), header, hits, sliders, media, sub }
+        let slider_h = SLIDER_H.max(line_h(FONT, ts) + 18);
+        for row in &SLIDERS {
+            let full = Rectangle::new((x, y).into(), (inner, slider_h).into());
+            let label = self.cc.label_w.map_or(SLIDER_LABEL, |(_, w)| w);
+            let end = if row.detail.is_some() { CHEVRON } else { 0 };
+            let track = Rectangle::new((x + label, y + (slider_h - TRACK_H) / 2).into(), (inner - label - KNOB_D / 2 - end, TRACK_H).into());
+            body.sliders.push((row.slider, Point::from((x, y + slider_h / 2)), track));
+            if let Some(detail) = row.detail {
+                let more = Rectangle::new((x + inner - CHEVRON + KNOB_D / 2, y).into(), (CHEVRON - KNOB_D / 2, slider_h).into());
+                body.hits.push((more, Hit::More(detail)));
+            }
+            body.hits.push((Rectangle::new(full.loc, (full.size.w - end, full.size.h).into()), Hit::Slider(row.slider)));
+            y += slider_h;
+        }
+        if providers.active_player().is_some() {
+            y += GAP;
+            let card = Rectangle::new((x, y).into(), (inner, MEDIA_H).into());
+            let mut bx = x + inner - GAP - MEDIA_BUTTON;
+            for method in ["Next", "PlayPause", "Previous"] {
+                body.hits.push((Rectangle::new((bx, y + (MEDIA_H - MEDIA_BUTTON) / 2).into(), (MEDIA_BUTTON, MEDIA_BUTTON).into()), Hit::Media(method)));
+                bx -= MEDIA_BUTTON + 4;
+            }
+            body.media = Some(card);
+            y += MEDIA_H + GAP;
+        }
+        body.h = y - top;
+        body
     }
 
     pub(crate) fn cc_size(&self, cx: &Cx, kit: &PageKit) -> Size<i32, Logical> {
         let width = W.min(cx.viewport.size.w - 2 * MARGIN);
-        self.cc_layout(kit.providers, cx.frame, Point::from((0, 0)), width).size
+        self.cc_layout(cx, kit.providers, Point::from((0, 0)), width).size
     }
 
     pub(crate) fn cc_elements<R>(&mut self, cx: &Cx, kit: &mut PageKit, draw: &mut Draw<R>, panel: Rectangle<i32, Logical>) -> Vec<ShellElement<R>>
@@ -132,197 +293,187 @@ impl crate::panel::Panel {
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
-        let frame = cx.frame;
-        let providers = &*kit.providers;
-        let facts = kit.cc.clone().unwrap_or_default();
         let lang = subline_i18n::lang();
         if self.cc.label_w.is_none_or(|(l, _)| l != lang) {
-            let widest = [slider_name(0), slider_name(1), tr!("control-muted")].iter().map(|n| draw.paint.width(n, FONT)).max().unwrap_or(0);
+            let widest = SLIDERS.iter().flat_map(|r| (r.names)()).map(|n| draw.paint.width(&n, FONT)).max().unwrap_or(0);
             self.cc.label_w = Some((lang, SLIDER_LABEL.max(widest + 12)));
         }
-        let layout = self.cc_layout(providers, frame, panel.loc, panel.size.w);
-        let Draw { renderer, paint, icons, scale } = draw;
-        let (renderer, paint, icons, scale) = (&mut **renderer, &mut **paint, &mut **icons, *scale);
-        // Front to back: text and icons, then knobs and fills, then pills and tracks.
-        let mut texts: Vec<(String, f32, Point<i32, Logical>, [u8; 4], bool)> = Vec::new();
-        let mut marks: Vec<(&'static str, Rectangle<i32, Logical>)> = Vec::new();
-        let mut shapes: Vec<(Rectangle<i32, Logical>, i32, [u8; 4])> = Vec::new();
-        let mut fills: Vec<(Rectangle<i32, Logical>, [u8; 4], f64)> = Vec::new();
-        // In front of the fills: a key cap is seen through a hold.
-        let mut caps: Vec<Rectangle<i32, Logical>> = Vec::new();
-        let hold = self.cc.hold.map(|(hit, press)| (hit, press.fraction(frame)));
-        texts.push((facts.battery.clone(), FONT, layout.header, WHITE, true));
-        let tiles = facts.tiles.clone();
-        let media = providers.active_player().cloned();
+        let facts = kit.cc.clone().unwrap_or_default();
+        let providers = &*kit.providers;
+        let layout = self.cc_layout(cx, providers, panel.loc, panel.size.w);
+        let mut header = Canvas::default();
+        header.text(facts.battery.clone(), FONT, layout.header, WHITE);
         let center = |r: &Rectangle<i32, Logical>, side: i32| Rectangle::new((r.loc.x + (r.size.w - side) / 2, r.loc.y + (r.size.h - side) / 2).into(), (side, side).into());
-        for (rect, hit) in &layout.hits {
+        for (rect, hit) in &layout.header_hits {
+            if let Hit::Button(button) = hit {
+                header.marks.push((button.row().icon, center(rect, BUTTON_ICON), 1.0));
+                let on = *button == super::items::Button::Power && self.cc.power_menu;
+                header.shape(*rect, BUTTON / 2, if on { ACCENT } else { RAISED });
+            }
+        }
+        let mut elements = Vec::new();
+        let clip = layout.clip.to_physical_precise_round(draw.scale);
+        let ts = cx.settings.number("appearance.text_scale");
+        for (i, body) in layout.bodies.iter().enumerate() {
+            let mut canvas = Canvas::default();
+            let mut front = Vec::new();
+            if i == 1 {
+                if let Some(detail) = self.cc.detail {
+                    self.cc_detail_draw(cx, providers, &facts, detail, body, &mut canvas, draw.paint, ts);
+                }
+            } else {
+                self.cc_tiles_draw(cx, providers, &facts, body, &mut canvas, draw.paint, ts);
+                for (menu, card, open) in &body.subs {
+                    front.extend(menu_elements(draw, facts.menus[*menu as usize], *menu, *card, *open, ts));
+                }
+            }
+            front.extend(canvas.elements(draw));
+            elements.extend(crate::draw::cropped(front, clip, draw.scale));
+        }
+        elements.splice(0..0, header.elements(draw));
+        elements
+    }
+
+    fn cc_tiles_draw(&self, cx: &Cx, providers: &Providers, facts: &CcFacts, body: &Body, canvas: &mut Canvas, paint: &mut crate::text::Paint, ts: f64) {
+        let frame = cx.frame;
+        let hold = self.cc.hold.filter(|h| !h.fired).map(|h| (h.hit, h.press.fraction(frame)));
+        let media = providers.active_player();
+        let center = |r: &Rectangle<i32, Logical>, side: i32| Rectangle::new((r.loc.x + (r.size.w - side) / 2, r.loc.y + (r.size.h - side) / 2).into(), (side, side).into());
+        let state = |tile: Tile| facts.tiles.get(tile as usize).cloned().unwrap_or((None, String::new()));
+        for (rect, hit) in &body.hits {
             match *hit {
-                Hit::Screenshot | Hit::Settings | Hit::Power => {
-                    let icon = match hit {
-                        Hit::Screenshot => "camera-photo-symbolic",
-                        Hit::Settings => "preferences-system-symbolic",
-                        _ => "system-shutdown-symbolic",
-                    };
-                    marks.push((icon, center(rect, BUTTON_ICON)));
-                    let on = *hit == Hit::Power && self.cc.power_menu;
-                    shapes.push((*rect, BUTTON / 2, if on { ACCENT } else { RAISED }));
-                }
                 Hit::Expand(tile) => {
-                    let open = self.cc.expand.value(frame) > 0.5;
-                    let on = tiles[tile as usize].0 == Some(true);
-                    marks.push((if open { "pan-down-symbolic" } else { "pan-end-symbolic" }, center(rect, BUTTON_ICON)));
+                    let open = tile.row().menu.is_some_and(|m| self.cc.expand[m as usize].value(frame) > 0.5);
+                    let on = state(tile).0 == Some(true);
+                    canvas.marks.push((if open { "pan-down-symbolic" } else { "pan-end-symbolic" }, center(rect, BUTTON_ICON), 1.0));
                     let line = Rectangle::new((rect.loc.x, rect.loc.y + 14).into(), (1, rect.size.h - 28).into());
-                    shapes.push((line, 0, if on { DETAIL_ON } else { MUTED }));
+                    canvas.shape(line, 0, if on { DETAIL_ON } else { MUTED });
                 }
-                Hit::Follow => {}
+                Hit::More(_) => canvas.marks.push(("pan-end-symbolic", center(rect, BUTTON_ICON), 1.0)),
                 Hit::Tile(tile) => {
                     let row = tile.row();
-                    let (on, detail) = &tiles[tile as usize];
-                    let name_at = rect.loc + Point::from((PAD, rect.size.h / 2 - 9));
-                    texts.push(((row.name)(), FONT, name_at, if on.is_some() { WHITE } else { MUTED }, true));
-                    let detail_color = if *on == Some(true) { DETAIL_ON } else { MUTED };
-                    texts.push((detail.clone(), FONT_SMALL, rect.loc + Point::from((PAD, rect.size.h / 2 + 10)), detail_color, true));
+                    let (on, detail) = state(tile);
+                    let (name_y, detail_y) = two_lines_at(rect.loc.y, rect.size.h, ts);
+                    canvas.text((row.name)(), FONT, Point::from((rect.loc.x + PAD, name_y)), if on.is_some() { WHITE } else { MUTED });
+                    canvas.text(detail, FONT_SMALL, Point::from((rect.loc.x + PAD, detail_y)), if on == Some(true) { DETAIL_ON } else { MUTED });
+                    let pill = if row.menu.is_some() { Rectangle::new(rect.loc, (rect.size.w + CHEVRON, rect.size.h).into()) } else { *rect };
+                    if let Some((_, p)) = hold.filter(|(h, _)| h == hit) {
+                        canvas.fills.push((pill, if on == Some(true) { DETAIL_ON } else { ACCENT }, p));
+                    }
                     let color = match on {
                         Some(true) => ACCENT,
                         Some(false) => RAISED,
                         None => FIELD_BG,
                     };
-                    let pill = if row.menu.is_some() { Rectangle::new(rect.loc, (rect.size.w + CHEVRON, rect.size.h).into()) } else { *rect };
-                    shapes.push((pill, PILL_H / 2, color));
+                    canvas.shape(pill, rect.size.h / 2, color);
                 }
                 Hit::Media(method) => {
                     let icon = match method {
                         "Previous" => "media-skip-backward-symbolic",
                         "Next" => "media-skip-forward-symbolic",
-                        _ if media.as_ref().is_some_and(|m| m.playing()) => "media-playback-pause-symbolic",
+                        _ if media.is_some_and(|m| m.playing()) => "media-playback-pause-symbolic",
                         _ => "media-playback-start-symbolic",
                     };
-                    marks.push((icon, center(rect, BUTTON_ICON)));
+                    canvas.marks.push((icon, center(rect, BUTTON_ICON), 1.0));
                 }
-                Hit::Lock | Hit::Logout | Hit::Suspend | Hit::Reboot | Hit::PowerOff | Hit::Cancel => {
-                    let (label, icon, color) = match hit {
-                        Hit::Lock => (tr!("control-lock"), Some("system-lock-screen-symbolic"), RAISED),
-                        Hit::Logout => (tr!("control-log-out"), Some("system-log-out-symbolic"), RAISED),
-                        Hit::Suspend => (tr!("control-suspend"), Some("weather-clear-night-symbolic"), RAISED),
-                        Hit::Reboot => (tr!("control-restart"), Some("system-reboot-symbolic"), RAISED),
-                        Hit::PowerOff => (tr!("control-power-off"), Some("system-shutdown-symbolic"), DANGER),
-                        _ => (tr!("control-cancel"), None, CARD),
-                    };
+                Hit::Item(item) => {
+                    let row = item.row();
                     let mut at = rect.loc + Point::from((PAD, rect.size.h / 2));
-                    if let Some(icon) = icon {
-                        marks.push((icon, Rectangle::new((at.x, at.y - BUTTON_ICON / 2).into(), (BUTTON_ICON, BUTTON_ICON).into())));
+                    if let Some(icon) = row.icon {
+                        canvas.marks.push((icon, Rectangle::new((at.x, at.y - BUTTON_ICON / 2).into(), (BUTTON_ICON, BUTTON_ICON).into()), 1.0));
                         at.x += BUTTON_ICON + 12;
                     }
-                    texts.push((label, FONT, at, WHITE, true));
+                    canvas.text((row.name)(), FONT, at, WHITE);
                     let mut right = rect.loc.x + rect.size.w - PAD;
-                    if let Some(letter) = power_letter(*hit).filter(|_| self.cc.keys) {
-                        let w = paint.label(letter, FONT_SMALL, WHITE, scale).size.w;
-                        let cap = Rectangle::new((right - (w + 14).max(KEY_CAP), rect.loc.y + (rect.size.h - KEY_CAP) / 2).into(), ((w + 14).max(KEY_CAP), KEY_CAP).into());
-                        texts.push((letter.to_owned(), FONT_SMALL, Point::from((cap.loc.x + (cap.size.w - w) / 2, cap.loc.y + KEY_CAP / 2)), WHITE, true));
-                        caps.push(cap);
+                    if self.cc.keys {
+                        let w = paint.width(row.cap, FONT_SMALL);
+                        let cap_w = (w + 14).max(KEY_CAP);
+                        let cap = Rectangle::new((right - cap_w, rect.loc.y + (rect.size.h - KEY_CAP) / 2).into(), (cap_w, KEY_CAP).into());
+                        canvas.text(row.cap.to_owned(), FONT_SMALL, Point::from((cap.loc.x + (cap_w - w) / 2, cap.loc.y + KEY_CAP / 2)), WHITE);
+                        canvas.caps.push(cap);
                         right = cap.loc.x - GAP;
                     }
-                    if !matches!(hit, Hit::Cancel | Hit::Suspend | Hit::Lock) {
-                        let hint_text = tr!("control-hold");
-                        let hint = paint.label(&hint_text, FONT_SMALL, DETAIL_ON, scale).size.w;
-                        texts.push((hint_text, FONT_SMALL, Point::from((right - hint, rect.loc.y + rect.size.h / 2)), DETAIL_ON, true));
+                    if item.held() {
+                        canvas.rtexts.push((tr!("control-hold"), FONT_SMALL, Point::from((right, rect.loc.y + rect.size.h / 2)), DETAIL_ON));
                     }
                     if let Some((_, p)) = hold.filter(|(h, _)| h == hit) {
-                        fills.push((*rect, if *hit == Hit::PowerOff { HOLD_DANGER } else { ACCENT }, p));
+                        canvas.fills.push((*rect, if item == super::items::Item::PowerOff { HOLD_DANGER } else { ACCENT }, p));
                     }
-                    shapes.push((*rect, POWER_H / 2, color));
+                    canvas.shape(*rect, POWER_H / 2, row.color);
                 }
-                Hit::Slider(_) => {}
+                _ => {}
             }
         }
         let held = self.cc.slider;
-        let values = [providers.brightness().unwrap_or(0.5), providers.audio.volume.unwrap_or(0.0)];
-        for (i, (at, track)) in layout.sliders.iter().enumerate() {
-            let value = held.filter(|h| h.0 == i).map_or(values[i], |h| h.1);
-            let available = i == 0 || providers.audio.volume.is_some();
-            let name = if i == VOLUME && providers.audio.muted { tr!("control-muted") } else { slider_name(i) };
-            texts.push((name, FONT, *at, MUTED, true));
-            let fill_w = ((track.size.w as f64 * value).round() as i32).max(track.size.h);
-            if available {
+        for (slider, at, track) in &body.sliders {
+            let row = slider.row();
+            let value = (row.value)(providers);
+            let shown = held.filter(|h| h.0 == *slider).map(|h| h.1).or(value).unwrap_or(0.0);
+            canvas.text((row.name)(providers), FONT, *at, MUTED);
+            let fill_w = ((track.size.w as f64 * shown).round() as i32).max(track.size.h);
+            if value.is_some() {
                 let knob = Rectangle::new((track.loc.x + fill_w - KNOB_D / 2, track.loc.y + TRACK_H / 2 - KNOB_D / 2).into(), (KNOB_D, KNOB_D).into());
-                shapes.push((knob, KNOB_D / 2, WHITE));
-                shapes.push((Rectangle::new(track.loc, (fill_w, track.size.h).into()), TRACK_H / 2, ACCENT));
+                canvas.shape(knob, KNOB_D / 2, WHITE);
+                canvas.shape(Rectangle::new(track.loc, (fill_w, track.size.h).into()), TRACK_H / 2, ACCENT);
             }
-            shapes.push((*track, TRACK_H / 2, TRACK));
+            canvas.shape(*track, TRACK_H / 2, TRACK);
         }
-        if let Some(card) = layout.media {
-            shapes.push((card, 16, CARD));
-        }
-
-        let mut elements = Vec::new();
-        if let Some((menu, card, open)) = layout.sub {
-            match menu {
-                Menu::Follow => elements.extend(follow_elements(paint, renderer, scale, facts.follow, card, open)),
-            }
-        }
-        if let (Some(card), Some(m)) = (layout.media, &media) {
+        if let (Some(card), Some(m)) = (body.media, media) {
             let text_w = card.size.w - 2 * PAD - 3 * (MEDIA_BUTTON + 4);
             let one = Block { width: text_w, lines: 1, bold: false };
             let title = if m.title.is_empty() { m.name() } else { m.title.clone() };
-            let label = paint.block(&title, FONT, WHITE, scale, one);
-            elements.extend(label.shell(renderer, card.loc + Point::from((PAD, card.size.h / 2 - 20)), scale, 1.0));
+            canvas.blocks.push((title, FONT, card.loc + Point::from((PAD, card.size.h / 2 - 20)), WHITE, one));
             if !m.artist.is_empty() {
-                let label = paint.block(&m.artist, FONT_SMALL, MUTED, scale, one);
-                elements.extend(label.shell(renderer, card.loc + Point::from((PAD, card.size.h / 2 + 2)), scale, 1.0));
+                canvas.blocks.push((m.artist.clone(), FONT_SMALL, card.loc + Point::from((PAD, card.size.h / 2 + 2)), MUTED, one));
             }
+            canvas.shape(card, 16, CARD);
         }
-        for (text, size, at, color, center_y) in &texts {
-            let label = paint.label(text, *size, *color, scale);
-            let at = *at - Point::from((0, if *center_y { label.size.h / 2 } else { 0 }));
-            elements.extend(label.shell(renderer, at, scale, 1.0));
-        }
-        let px = (BUTTON_ICON as f64 * scale).round() as u32;
-        for (name, rect) in marks {
-            if let Some(icon) = icons.named(name, px).ready() {
-                elements.extend(icon.shell(renderer, rect, scale, 1.0));
-            }
-        }
-        for cap in caps {
-            elements.extend(paint.rounded(cap.size, 6, KEY_CAP_BG, scale).shell(renderer, cap.loc, scale, 1.0));
-        }
-        for (rect, color, p) in fills {
-            elements.extend(crate::draw::progress_fill(paint, renderer, rect, rect.size.h / 2, color, p, scale, 1.0));
-        }
-        for (rect, radius, color) in shapes {
-            elements.extend(paint.rounded(rect.size, radius, color, scale).shell(renderer, rect.loc, scale, 1.0));
-        }
-        elements
     }
 }
 
-/// The keyboard tile's menu: one row, following the physical keyboard. Its words fade in as it
-/// opens.
-fn follow_elements<R>(paint: &mut crate::text::Paint, renderer: &mut R, scale: f64, follow: bool, card: Rectangle<i32, Logical>, open: f64) -> Vec<ShellElement<R>>
+/// A tile's menu: one row with a switch. Its words fade in as it opens.
+fn menu_elements<R>(draw: &mut Draw<R>, on: bool, menu: Menu, card: Rectangle<i32, Logical>, open: f64, ts: f64) -> Vec<ShellElement<R>>
 where
     R: Renderer + ImportAll + ImportMem,
     R::TextureId: Clone + Send + 'static,
 {
+    let row = menu.row();
     let alpha = ((open - 0.4) / 0.6).clamp(0.0, 1.0) as f32;
-    let mid = card.loc.y + card.size.h / 2;
-    let mut elements = Vec::new();
+    let mut canvas = Canvas::default();
     if alpha > 0.0 {
+        let full = two_lines_h(ts, SUB_H);
+        let (a, b) = two_lines_at(card.loc.y, full, ts);
         let x = card.loc.x + PAD;
-        let lines = [(tr!("control-follow-keyboard"), FONT, WHITE, mid - 10), (tr!("control-follow-keyboard-detail"), FONT_SMALL, MUTED, mid + 10)];
-        for (text, size, color, y) in lines {
-            let label = paint.label(&text, size, color, scale);
-            let at = Point::from((x, y - label.size.h / 2));
-            elements.extend(label.shell(renderer, at, scale, alpha));
-        }
-        let track = Rectangle::new((card.loc.x + card.size.w - PAD - SWITCH.0, mid - SWITCH.1 / 2).into(), SWITCH.into());
-        let inset = (SWITCH.1 - SWITCH_KNOB) / 2;
-        let kx = if follow { track.loc.x + track.size.w - inset - SWITCH_KNOB } else { track.loc.x + inset };
-        let knob = Rectangle::new((kx, mid - SWITCH_KNOB / 2).into(), (SWITCH_KNOB, SWITCH_KNOB).into());
-        for (rect, color) in [(knob, WHITE), (track, if follow { ACCENT } else { TRACK })] {
-            let shape = paint.rounded(rect.size, rect.size.h / 2, color, scale);
-            elements.extend(shape.shell(renderer, rect.loc, scale, alpha));
-        }
+        canvas.texts.push(((row.title)(), FONT, Point::from((x, a)), WHITE, alpha));
+        canvas.texts.push(((row.about)(), FONT_SMALL, Point::from((x, b)), MUTED, alpha));
+        switch(&mut canvas, Point::from((card.loc.x + card.size.w - PAD - SWITCH.0, card.loc.y + full / 2)), on, alpha);
     }
-    let shape = paint.rounded(card.size, 16.min(card.size.h / 2), CARD, scale);
-    elements.extend(shape.shell(renderer, card.loc, scale, 1.0));
-    elements
+    canvas.shapes.push((card, 16, CARD, 1.0));
+    canvas.elements(draw)
+}
+
+/// A switch whose track's left middle is at `at`.
+pub(super) fn switch(canvas: &mut Canvas, at: Point<i32, Logical>, on: bool, alpha: f32) {
+    let track = Rectangle::new((at.x, at.y - SWITCH.1 / 2).into(), SWITCH.into());
+    let inset = (SWITCH.1 - SWITCH_KNOB) / 2;
+    let kx = if on { track.loc.x + track.size.w - inset - SWITCH_KNOB } else { track.loc.x + inset };
+    let knob = Rectangle::new((kx, at.y - SWITCH_KNOB / 2).into(), (SWITCH_KNOB, SWITCH_KNOB).into());
+    canvas.shapes.push((knob, SWITCH_KNOB / 2, WHITE, alpha));
+    canvas.shapes.push((track, SWITCH.1 / 2, if on { ACCENT } else { TRACK }, alpha));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_lines_never_touch() {
+        for ts in [0.8, 1.0, 1.25, 1.5, 1.6] {
+            let h = two_lines_h(ts, PILL_H);
+            let (a, b) = two_lines_at(0, h, ts);
+            assert!(a + line_h(FONT, ts) / 2 < b - line_h(FONT_SMALL, ts) / 2, "{ts}");
+            assert!(a - line_h(FONT, ts) / 2 >= 0 && b + line_h(FONT_SMALL, ts) / 2 <= h, "{ts}: inside");
+        }
+        assert_eq!(two_lines_h(1.0, PILL_H), PILL_H, "as it was at the plain size");
+    }
 }

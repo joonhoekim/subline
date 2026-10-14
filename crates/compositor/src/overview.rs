@@ -302,7 +302,7 @@ impl Subline {
             Target::Settings => {
                 self.set_view(View::Ribbon);
                 self.relayout();
-                self.open_settings();
+                self.open_settings(None);
                 return;
             }
             Target::Workspace(index) => {

@@ -23,15 +23,20 @@ use subline_i18n::tr;
 
 use crate::{render::CLEAR, state::Subline};
 
-fn screenshot_path() -> PathBuf {
+/// An XDG user directory (`PICTURES`, `VIDEOS`), or `fallback` under home.
+pub fn user_dir(name: &str, fallback: &str) -> PathBuf {
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-    let pictures = std::process::Command::new("xdg-user-dir")
-        .arg("PICTURES")
+    std::process::Command::new("xdg-user-dir")
+        .arg(name)
         .output()
         .ok()
         .map(|o| PathBuf::from(String::from_utf8_lossy(&o.stdout).trim()))
         .filter(|p| p.is_absolute() && *p != home)
-        .unwrap_or_else(|| home.join("Pictures"));
+        .unwrap_or_else(|| home.join(fallback))
+}
+
+fn screenshot_path() -> PathBuf {
+    let pictures = user_dir("PICTURES", "Pictures");
     let stamp = crate::time::stamp();
     pictures.join("Screenshots").join(format!("Screenshot from {stamp}.png"))
 }

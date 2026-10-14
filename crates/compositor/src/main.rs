@@ -52,6 +52,7 @@ mod power;
 mod protocols;
 mod providers;
 mod rotation;
+mod screencast;
 mod screenshot;
 mod session;
 mod session_env;
@@ -85,7 +86,7 @@ use crate::{
     state::{State, Subline},
 };
 
-const USAGE: &str = "usage: subline [--headless[=WxH[,WxH[@scale]...]] [--gpu[=/dev/dri/renderDN]] | --drm [--rotation=0|90|180|270] [--drm-device=PATH] [--seat=NAME]] [--greeter] [--notifications] [--session] [--no-session-env] [--scale=F] [--touch-rotation=0|90|180|270] [--fullscreen] [--physical-keyboard] [command ...]
+const USAGE: &str = "usage: subline [--headless[=WxH[,WxH[@scale]...]] [--gpu[=/dev/dri/renderDN]] | --drm [--rotation=0|90|180|270] [--drm-device=PATH] [--seat=NAME]] [--greeter] [--notifications] [--system-services] [--session] [--no-session-env] [--scale=F] [--touch-rotation=0|90|180|270] [--fullscreen] [--physical-keyboard] [command ...]
        subline msg ...
        subline record ...
        subline config schema [--json] | check [file]";
@@ -105,6 +106,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut place = udev::Place::default();
     let (mut greeter, mut notifications, mut session) = (false, false, false);
     let (mut physical_keyboard, mut no_session_env) = (false, false);
+    let mut system_services = false;
     let mut gpu: Option<Option<String>> = None;
     while args.first().is_some_and(|a| a.starts_with("--")) {
         let flag = args.remove(0);
@@ -123,6 +125,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ("--greeter", "") => greeter = true,
             // The notification server, which a --drm session runs anyway.
             ("--notifications", "") => notifications = true,
+            // The system's services and their commands, which a session runs anyway; headless
+            // only on a test's own system bus.
+            ("--system-services", "") => system_services = true,
             // Saving and restoring the arrangement, which a --drm session does anyway.
             ("--session", "") => session = true,
             // A --drm session leaves systemd's and D-Bus's environment to whatever started it.
@@ -206,7 +211,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.notes_follow();
         portal::serve();
     }
-    if headless.is_none() && !greeter {
+    if headless.is_some() && system_services && std::env::var_os("DBUS_SYSTEM_BUS_ADDRESS").is_none() {
+        return Err("--system-services headless needs DBUS_SYSTEM_BUS_ADDRESS: a bus of its own".into());
+    }
+    if (headless.is_none() || system_services) && !greeter {
         state.providers_control_start();
     }
     // Headless with --notifications runs on a test's own session bus.

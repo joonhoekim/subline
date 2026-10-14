@@ -283,7 +283,11 @@ impl Subline {
                 compositor: env!("CARGO_PKG_VERSION").into(),
                 protocols: crate::protocols::GLOBALS.iter().copied().chain(self.caps.dmabuf.then_some("zwp_linux_dmabuf_v1")).map(str::to_owned).collect(),
             }),
-            Request::State => Ok(Response::State(self.shell_state())),
+            Request::State => {
+                let mut state = self.shell_state();
+                state.control = self.cc_state();
+                Ok(Response::State(state))
+            }
             Request::Bindings => Ok(Response::Bindings(
                 self.keys.bindings.iter().map(|b| subline_ipc::KeyBinding { combo: b.combo.clone(), action: b.action.clone() }).collect(),
             )),
@@ -462,7 +466,7 @@ impl Subline {
             rotation_lock: self.rotation.lock,
             long_presses_waiting: crate::touch::LONG_PRESSES_WAITING.load(std::sync::atomic::Ordering::Relaxed),
             settings_reads: self.settings_reads,
-            status: crate::status::Status::new(&self.providers, String::new()).names(),
+            status: crate::status::Status::new(&self.providers, String::new(), self.screencast.since().is_some()).names(),
             glyph_bakes: self.paint.glyph_bakes,
             figure_bakes: self.paint.figure_bakes,
             switcher: self.switcher.state().map(|(windows, picked)| subline_ipc::Switcher { windows: windows.into_iter().map(window_id).collect(), picked }),
@@ -470,6 +474,7 @@ impl Subline {
             brightness: self.providers.brightness().map(|b| (b * 1000.0).round() as u32),
             color: self.color_state(),
             auto_brightness: self.brightness_state(),
+            control: None,
         }
     }
 

@@ -76,19 +76,18 @@ fn grayscale_and_invert_go_with_night_light() {
 }
 
 /// The control center's night light tile: the fourth row's right one, on a 952×1520 display.
-const NIGHT_TILE: (f64, f64) = (800.0 / 952.0, 328.0 / 1520.0);
 
 #[test]
 fn the_night_light_tile_turns_it_on_and_off() {
     let c = Compositor::start_configured("952x1520", 0, "version = 1\n[color]\nfade = 0\n");
     c.action(subline_ipc::Action::ControlCenter);
     c.wait_still();
-    c.tap(NIGHT_TILE);
+    c.cc_tap("tile:night_light");
     wait_for("night light on", || color(&c).night.then_some(()));
     assert!(c.config_text().contains("enabled = true"), "{}", c.config_text());
     assert!(c.state().control_center, "a setting: the panel stays");
     let shot = c.screenshot();
-    c.tap(NIGHT_TILE);
+    c.cc_tap("tile:night_light");
     wait_for("night light off", || (!color(&c).night).then_some(()));
     assert!(!c.config_text().contains("enabled = true"), "{}", c.config_text());
     assert!(!c.screenshot().same(&shot), "the tile shows it");
