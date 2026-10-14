@@ -122,6 +122,7 @@ impl Subline {
             self.whole_pan_reset();
             self.desk_mut().shell.whole = true;
         }
+        self.follow_release();
         self.empty_settle();
         if self.desk().shell.view != View::Home {
             self.home_search_end();

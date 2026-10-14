@@ -111,6 +111,12 @@ pub(crate) struct Chip {
 pub struct Overview {
     /// How far the whole view is panned off the grid's middle, in screen pixels.
     pan: (Scroller, Scroller),
+    /// How far the overview's view stays off the current cell, in screen pixels.
+    follow: (Slide, Slide),
+    /// The view's size when `follow` was kept.
+    follow_size: Size<i32, Logical>,
+    /// A hand brought the view to the current cell: it lands there, nothing to keep.
+    pub(crate) landing: bool,
     /// A close button let go too soon: its row's fill going back.
     hint: Option<(usize, Instant, Slide)>,
     rows: Memo<(), Rc<Vec<WorkspaceRow>>>,
@@ -163,12 +169,14 @@ impl Subline {
                         let base = self.whole_pan(other(axis)).value(now);
                         touch.cross = Some((base, VelocityTracker::new(self.recognizer.config.velocity_window_us)));
                     } else {
+                        let kept = self.follow_fold(axis);
                         let motion = self.motion_mut(axis);
-                        touch.base = motion.value(Instant::now());
+                        touch.base = motion.value(Instant::now()) + kept;
                         *motion = Motion::Drag { offset: touch.base };
                         if self.layout().grid().is_some() {
+                            let kept = self.follow_fold(other(axis));
                             let motion = self.motion_mut(other(axis));
-                            let base = motion.value(Instant::now());
+                            let base = motion.value(Instant::now()) + kept;
                             *motion = Motion::Drag { offset: base };
                             touch.cross = Some((base, VelocityTracker::new(self.recognizer.config.velocity_window_us)));
                         }
@@ -225,12 +233,10 @@ impl Subline {
                         self.whole_pan_release(axis, velocity);
                     }
                     (Some(axis), _) => {
-                        let now = Instant::now();
-                        let d = touch.track.moved();
                         if let Some((_, velocity)) = &touch.cross {
-                            self.shell_pan_end(other(axis), along(other(axis), d) / self.pan_zoom(other(axis), now), velocity.velocity());
+                            self.shell_pan_end(other(axis), velocity.velocity());
                         }
-                        self.shell_pan_end(axis, along(axis, d) / self.pan_zoom(axis, now), velocity);
+                        self.shell_pan_end(axis, velocity);
                     }
                 }
             }
@@ -327,8 +333,10 @@ impl Subline {
     }
 
     /// A pan can carry over several columns, workspaces or cells: the overview is for going far.
-    /// `along_now` and `velocity` are in the ribbon's own pixels.
-    fn shell_pan_end(&mut self, axis: Axis, along_now: f64, velocity: f64) {
+    /// It lands by what is shown, not only by how far the finger went. `velocity` is in the
+    /// ribbon's own pixels.
+    fn shell_pan_end(&mut self, axis: Axis, velocity: f64) {
+        let along_now = self.motion_mut(axis).value(Instant::now());
         let config = &self.recognizer.config;
         let (decel, omega, fraction) = (config.projection_decel_s, config.spring_omega, config.commit_fraction);
         let mut remaining = projected(along_now, velocity, decel);
@@ -349,6 +357,7 @@ impl Subline {
             remaining -= step * -(towards as f64);
         }
         self.motion_mut(axis).release(velocity, Instant::now(), omega);
+        self.desk_mut().overview.landing = true;
         self.relayout();
     }
 
@@ -674,7 +683,30 @@ impl Scene<'_> {
         let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
         let zoom = self.camera.zoom(now);
         let (x, y) = self.spread_zoom(now);
-        Point::from(((anchor.x - center.x) * (x - zoom), (anchor.y - center.y) * (y - zoom))) + self.whole_shift(now)
+        Point::from(((anchor.x - center.x) * (x - zoom), (anchor.y - center.y) * (y - zoom))) + self.view_shift(now)
+    }
+
+    /// What moves the whole view: the follow in the overview, and past it the grid brought into
+    /// the area.
+    fn view_shift(&self, now: Instant) -> Point<f64, Logical> {
+        let t = self.whole_t(now);
+        let follow = self.follow_shown(t, now);
+        if t > 0.0 { follow + self.whole_shift(t, now) } else { follow }
+    }
+
+    /// The follow as far as it shows: all of it in the overview, none on the ribbon or at a glance.
+    fn follow_shown(&self, t: f64, now: Instant) -> Point<f64, Logical> {
+        let zoom = self.camera.zoom(now);
+        let away = ((1.0 - zoom) / (1.0 - self.overview_rest()).max(1e-6)).clamp(0.0, 1.0) * (1.0 - t);
+        let (x, y) = &self.overview.follow;
+        Point::from((x.value(now), y.value(now))).upscale(away)
+    }
+
+    /// How far the camera has come from the overview to the stage past it, 0 to 1.
+    fn whole_t(&self, now: Instant) -> f64 {
+        let Some(whole) = self.whole_zoom() else { return 0.0 };
+        let from = if self.overview_fits() { 1.0 } else { self.overview_zoom() };
+        ((from - self.camera.zoom(now)) / (from - whole).max(1e-6)).clamp(0.0, 1.0)
     }
 
     /// The area the whole grid is fitted into: right of the workspace list, between the strip
@@ -691,8 +723,9 @@ impl Scene<'_> {
     }
 
     /// The zoom of the stage past the overview, for a grid that does not fit at the overview's:
-    /// `overview.whole_zoom`. Fitted by the overview itself, it is where the whole grid fits,
-    /// no nearer than the overview. Never below `WHOLE_MIN_ZOOM`: past that the grid is panned.
+    /// `overview.whole_zoom`, or where the whole grid fits. Fitted by the overview itself, it is
+    /// where the whole grid fits, no nearer than the overview. Never below `WHOLE_MIN_ZOOM`:
+    /// past that the grid is panned.
     pub fn whole_zoom(&self) -> Option<f64> {
         let (rows, columns) = self.layout.grid()?;
         let area = self.whole_area();
@@ -709,7 +742,10 @@ impl Scene<'_> {
         match self.settings.flag("overview.fit") {
             true => Some(zoom.min(overview)),
             false => {
-                let whole = self.settings.number("overview.whole_zoom").max(WHOLE_MIN_ZOOM);
+                let whole = match self.settings.flag("overview.whole_fit") {
+                    true => zoom,
+                    false => self.settings.number("overview.whole_zoom").max(WHOLE_MIN_ZOOM),
+                };
                 (zoom < overview - 0.02 && whole < overview - 0.02).then_some(whole)
             }
         }
@@ -729,18 +765,10 @@ impl Scene<'_> {
     }
 
     /// Zooming out past the overview (from the ribbon on, when the overview fits the grid)
-    /// brings the grid's middle to the area's, plus the pan; whichever cell is current, the
-    /// whole view holds still.
-    fn whole_shift(&self, now: Instant) -> Point<f64, Logical> {
-        let Some(whole) = self.whole_zoom() else { return Point::default() };
+    /// brings the grid's middle to the area's, plus the pan; only the pan follows the current cell.
+    fn whole_shift(&self, t: f64, now: Instant) -> Point<f64, Logical> {
         let area = self.whole_area();
-        let from = if self.overview_fits() { 1.0 } else { self.overview_zoom() };
-        let t = ((from - self.camera.zoom(now)) / (from - whole).max(1e-6)).clamp(0.0, 1.0);
         let (Some(first), Some(last)) = (self.grid_cells.first(), self.grid_cells.last()) else { return Point::default() };
-        if t == 0.0 {
-            return Point::default();
-        }
-        let middle = |r: Rectangle<f64, Logical>| r.loc + r.size.downscale(2.0).to_point();
         let grid = (middle(first.to_f64()) + middle(last.to_f64())).downscale(2.0);
         let center = middle(self.viewport.to_f64());
         let (x, y) = self.spread_zoom(now);
@@ -753,10 +781,69 @@ impl Scene<'_> {
     /// instead of the ribbon's; in step with the zoom so that entering the overview stays one
     /// motion. The zoom (horizontal, vertical) at which they are spaced.
     fn spread_zoom(&self, now: Instant) -> (f64, f64) {
-        let zoom = self.camera.zoom(now);
+        self.spread_at(self.camera.zoom(now))
+    }
+
+    fn spread_at(&self, zoom: f64) -> (f64, f64) {
         let spread = ((1.0 - zoom) / (1.0 - self.overview_rest()).max(1e-6)).clamp(0.0, 1.0);
         let at = |axis| zoom + spread * self.spread_gap(axis, zoom) / self.extent(axis);
         (at(Axis::Horizontal), at(Axis::Vertical))
+    }
+
+    /// The current place is brought into sight only as far as it takes, not to the middle.
+    fn reveals(&self) -> bool {
+        self.settings.choice("overview.follow") == "reveal"
+    }
+
+    fn follow_margin(&self) -> f64 {
+        self.overview_gap().max(WS_MARGIN as f64)
+    }
+
+    /// What keeps the overview at rest where it was once its layout jumped by `jump` (laid-out
+    /// pixels the motion took up).
+    pub fn follow_kept(&self, (x, y): (f64, f64)) -> Point<f64, Logical> {
+        let (sx, sy) = self.spread_at(self.overview_rest());
+        Point::from((x * sx, y * sy))
+    }
+
+    /// `rect` of the space at rest where the overview at rest shows it, `follow` off the middle.
+    fn overview_rest_rect(&self, rect: Rectangle<f64, Logical>, follow: Point<f64, Logical>) -> Rectangle<f64, Logical> {
+        let zoom = self.overview_rest();
+        let (center, anchor) = (middle(self.viewport.to_f64()), middle(rect));
+        let (sx, sy) = self.spread_at(zoom);
+        let at = center + Point::from(((anchor.x - center.x) * sx, (anchor.y - center.y) * sy)) + follow;
+        let size = rect.size.upscale(zoom);
+        Rectangle::new(at - size.downscale(2.0).to_point(), size)
+    }
+
+    /// Where the overview's view rests, from `from`, for the current place laid out at `rest`:
+    /// off the middle only while revealing, and then only as far as brings it into sight.
+    pub fn follow_target(&self, rest: Rectangle<f64, Logical>, from: Point<f64, Logical>) -> Point<f64, Logical> {
+        if !self.reveals() {
+            return Point::default();
+        }
+        let centred = self.overview_rest_rect(rest, Point::default());
+        from + into_sight(self.overview_rest_rect(rest, from), centred, self.whole_area(), self.follow_margin())
+    }
+
+    /// The pan at a glance, from `from`, that shows the current cell as the overview's follow
+    /// does: in the area's middle, or just in sight; never past the grid's edges.
+    pub fn whole_follow_pan(&self, from: Point<f64, Logical>) -> Point<f64, Logical> {
+        let (Some(zoom), Some(first), Some(last)) = (self.whole_zoom(), self.grid_cells.first(), self.grid_cells.last()) else { return Point::default() };
+        let Some(cell) = self.grid_cells.get(self.layout.active_workspace()) else { return Point::default() };
+        let area = self.whole_area();
+        let (grid, cell) = ((middle(first.to_f64()) + middle(last.to_f64())).downscale(2.0), cell.to_f64());
+        let (sx, sy) = self.spread_at(zoom);
+        let off = Point::from(((middle(cell).x - grid.x) * sx, (middle(cell).y - grid.y) * sy));
+        let size = cell.size.upscale(zoom);
+        let at = |pan: Point<f64, Logical>| Rectangle::new(middle(area) + pan + off - size.downscale(2.0).to_point(), size);
+        let centred = Point::default() - off;
+        let pan = match self.reveals() {
+            true => from + into_sight(at(from), at(centred), area, self.follow_margin()),
+            false => centred,
+        };
+        let (x, y) = self.whole_overflow();
+        Point::from((pan.x.clamp(-x, x), pan.y.clamp(-y, y)))
     }
 
     /// What the overview at `zoom` adds to the laid-out gap (the insets, zoomed) to make it the
@@ -847,8 +934,9 @@ pub struct Held {
 
 impl Overview {
     pub fn tick(&mut self, now: Instant) {
-        self.pan.0.slide.settled(now, crate::motion::SETTLED_PX);
-        self.pan.1.slide.settled(now, crate::motion::SETTLED_PX);
+        for slide in [&mut self.pan.0.slide, &mut self.pan.1.slide, &mut self.follow.0, &mut self.follow.1] {
+            slide.settled(now, crate::motion::SETTLED_PX);
+        }
         if self.hint.as_ref().is_some_and(|(_, until, _)| *until <= now) {
             self.hint = None;
         }
@@ -856,8 +944,7 @@ impl Overview {
 
     /// `closing`: a close button held, as far as it is.
     pub fn animating(&self, closing: Option<f64>) -> bool {
-        self.pan.0.slide.motion.is_moving()
-            || self.pan.1.slide.motion.is_moving()
+        [&self.pan.0.slide, &self.pan.1.slide, &self.follow.0, &self.follow.1].iter().any(|s| s.motion.is_moving())
             || closing.is_some_and(|p| p < 1.0)
             || self.hint.as_ref().is_some_and(|(_, _, fill)| fill.motion.is_moving())
     }
@@ -1091,8 +1178,83 @@ impl Subline {
         self.scene().map_or(self.overview_zoom(), |s| s.overview_rest())
     }
 
+    /// The whole view comes in on the grid's middle, or where it shows the current cell when it
+    /// follows it.
     pub fn whole_pan_reset(&mut self) {
-        self.desk_mut().overview.pan = (Scroller::default(), Scroller::default());
+        let follows = self.settings.flag("overview.whole_follow");
+        let pan = self.scene().filter(|_| follows).map_or_else(Point::default, |s| s.whole_follow_pan(Point::default()));
+        self.desk_mut().overview.pan = (Scroller { slide: Slide::at(pan.x), ..Default::default() }, Scroller { slide: Slide::at(pan.y), ..Default::default() });
+    }
+
+    /// Another grid comes in on its middle, its current cell in the middle of the overview.
+    pub fn overview_reset(&mut self) {
+        let overview = &mut self.desk_mut().overview;
+        (overview.pan, overview.follow) = Default::default();
+    }
+
+    /// A hand takes the view along `axis`: what the follow kept off the current cell goes into
+    /// the motion it holds, in laid-out pixels.
+    pub fn follow_fold(&mut self, axis: Axis) -> f64 {
+        let now = Instant::now();
+        let Some(scene) = self.scene() else { return 0.0 };
+        let shown = scene.follow_shown(scene.whole_t(now), now);
+        let (moved, zoom) = (along(axis, shown), scene.pan_zoom(axis, now));
+        let follow = &mut self.desk_mut().overview.follow;
+        *match axis {
+            Axis::Horizontal => &mut follow.0,
+            Axis::Vertical => &mut follow.1,
+        } = Slide::default();
+        moved / zoom.max(1e-6)
+    }
+
+    /// The display at hand was laid out with its current place at `rest` (at rest, in the
+    /// space) after its layout jumped by `jump` (laid-out pixels the motion took up), or afresh
+    /// (None). In the overview the view keeps where it was and brings the place into sight, or
+    /// comes to it, as `overview.follow` says; at a glance it moves as well when it follows.
+    pub(crate) fn overview_follow(&mut self, jump: Option<(f64, f64)>, rest: Rectangle<f64, Logical>) {
+        let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
+        let size = self.viewport().map_or_else(Size::default, |v| v.size);
+        let overview = &mut self.desk_mut().overview;
+        let landing = std::mem::take(&mut overview.landing);
+        let fresh = jump.is_none() || std::mem::replace(&mut overview.follow_size, size) != size;
+        if fresh {
+            overview.follow = Default::default();
+        }
+        let desk = self.desk();
+        if desk.shell.view != View::Overview || matches!(desk.motion, (Motion::Drag { .. }, _) | (_, Motion::Drag { .. })) {
+            return;
+        }
+        let Some(scene) = self.scene() else { return };
+        let follow = (!fresh).then(|| {
+            let (x, y) = &desk.overview.follow;
+            let kept = if landing { Point::default() } else { scene.follow_kept(jump.unwrap_or_default()) };
+            scene.follow_target(rest, Point::from((x.target, y.target)) + kept)
+        });
+        let (x, y) = &desk.overview.pan;
+        let held = x.slide.is_held() || y.slide.is_held();
+        let pan = (desk.shell.whole && !held && self.settings.flag("overview.whole_follow")).then(|| scene.whole_follow_pan(Point::from((x.slide.target, y.slide.target))));
+        let overview = &mut self.desk_mut().overview;
+        if let Some(to) = follow {
+            overview.follow.0.aim(to.x, now, omega);
+            overview.follow.1.aim(to.y, now, omega);
+        }
+        if let Some(to) = pan {
+            overview.pan.0.slide.aim(to.x, now, omega);
+            overview.pan.1.slide.aim(to.y, now, omega);
+        }
+        self.request_redraw();
+    }
+
+    /// Off the overview, or coming to the middle, the view lets go of what the follow kept.
+    pub fn follow_release(&mut self) {
+        let reveals = self.scene().is_some_and(|s| s.reveals());
+        if self.desk().shell.view == View::Overview && reveals {
+            return;
+        }
+        let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
+        let follow = &mut self.desk_mut().overview.follow;
+        follow.0.aim(0.0, now, omega);
+        follow.1.aim(0.0, now, omega);
     }
 
     fn whole_pan(&mut self, axis: Axis) -> &mut Scroller {
@@ -1178,6 +1340,29 @@ impl Subline {
             Overview::render(&scene, &mut crate::surfaces::draw!(p, renderer, scale), &desk.motion, held, facts)
         })
     }
+}
+
+fn middle(r: Rectangle<f64, Logical>) -> Point<f64, Logical> {
+    r.loc + r.size.downscale(2.0).to_point()
+}
+
+/// How far to move `rect` to bring it within `area` less `margin` each way; where `centred` (the
+/// same at the middle) lies always counts as in sight.
+fn into_sight(rect: Rectangle<f64, Logical>, centred: Rectangle<f64, Logical>, area: Rectangle<f64, Logical>, margin: f64) -> Point<f64, Logical> {
+    let axis = |at: f64, size: f64, centred: f64, lo: f64, room: f64| {
+        let (lo, hi) = ((lo + margin).min(centred), (lo + room - margin).max(centred + size));
+        if at < lo {
+            lo - at
+        } else if at + size > hi {
+            hi - at - size
+        } else {
+            0.0
+        }
+    };
+    Point::from((
+        axis(rect.loc.x, rect.size.w, centred.loc.x, area.loc.x, area.size.w),
+        axis(rect.loc.y, rect.size.h, centred.loc.y, area.loc.y, area.size.h),
+    ))
 }
 
 fn around(rect: Rectangle<f64, Logical>, side: f64) -> Rectangle<f64, Logical> {

@@ -835,7 +835,7 @@ impl Subline {
         }
         self.desk_mut().last_rest = None;
         self.desk_mut().motion = (Motion::Still, Motion::Still);
-        self.whole_pan_reset();
+        self.overview_reset();
         self.home_gives_way();
     }
 

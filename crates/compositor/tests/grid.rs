@@ -828,3 +828,187 @@ fn the_whole_view_is_at_its_own_size() {
     let ratio = width() / at_quarter;
     assert!((ratio - 0.6).abs() < 0.02, "in proportion: {ratio}");
 }
+
+#[test]
+fn fitted_at_a_glance_the_whole_grid_fits_whatever_its_size_says() {
+    let config = |more: &str| format!("version = 1\n[focus]\nborder = false\n[overview]\n{more}");
+    let compositor = Compositor::start_configured("1520x952", 0, &config("fit = true\n"));
+    let _windows = three_cells(&compositor);
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    let fitted = bounds(&compositor.screenshot(), RED.1).unwrap();
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+
+    compositor.configure(&config("whole_fit = true\nwhole_zoom = 0.15\n"));
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    assert_eq!(level(&compositor), (View::Overview, false), "the overview first");
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    assert_eq!(level(&compositor), (View::Overview, true));
+    let shot = compositor.screenshot();
+    let (a, b, c) = (bounds(&shot, RED.1).unwrap(), bounds(&shot, BLUE.1).unwrap(), bounds(&shot, GREEN.1).unwrap());
+    assert!((a.2 - a.0).abs_diff(fitted.2 - fitted.0) <= 2, "at the zoom the whole grid fits at, not 0.15: {a:?} {fitted:?}");
+    for cell in [a, b, c] {
+        assert!(cell.0 > 228 && cell.2 < 1512 && cell.1 > 40 && cell.3 < 870, "in sight: {cell:?}");
+    }
+}
+
+/// One row of nine cells: red in the middle (current), green right of it, blue at the end.
+fn nine_in_a_row(compositor: &Compositor) -> Vec<TestWindow> {
+    let a = open(compositor, "test.a", RED.0);
+    compositor.send(Request::Workspace(6));
+    let c = open(compositor, "test.c", GREEN.0);
+    compositor.send(Request::Workspace(9));
+    let b = open(compositor, "test.b", BLUE.0);
+    compositor.send(Request::Workspace(5));
+    compositor.wait_still();
+    vec![a, b, c]
+}
+
+/// Saved where `SUBLINE_FOLLOW_SHOTS` says, to look at.
+fn keep_shot(compositor: &Compositor, name: &str) {
+    if let Some(dir) = std::env::var_os("SUBLINE_FOLLOW_SHOTS") {
+        let path = std::path::Path::new(&dir).join(format!("{name}.png"));
+        compositor.send(Request::Screenshot { path, output: None, shown: false });
+    }
+}
+
+fn nine_at_a_glance(more: &str) -> (Compositor, Vec<TestWindow>) {
+    let config = format!("version = 1\n[focus]\nborder = false\n[workspaces]\ncount = 1\ncolumns = 9\n[overview]\nfit = false\nwhole_zoom = 0.2\n{more}");
+    let compositor = Compositor::start_configured("1520x952", 0, &config);
+    let windows = nine_in_a_row(&compositor);
+    compositor.action(Action::Overview);
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    assert_eq!(level(&compositor), (View::Overview, true));
+    (compositor, windows)
+}
+
+#[test]
+fn at_a_glance_the_view_holds_still_unless_it_follows() {
+    let (compositor, _windows) = nine_at_a_glance("");
+    let a = bounds(&compositor.screenshot(), RED.1).unwrap();
+    compositor.action(Action::FocusColumnRight);
+    compositor.action(Action::FocusColumnRight);
+    compositor.wait_still();
+    assert!(close(bounds(&compositor.screenshot(), RED.1).unwrap(), a), "still, the current cell off the screen or not");
+    assert_eq!(compositor.active_workspace(), 6);
+}
+
+#[test]
+fn following_at_a_glance_reveals_only_what_is_out_of_sight() {
+    let (compositor, _windows) = nine_at_a_glance("follow = \"reveal\"\nwhole_follow = true\n");
+    let a = bounds(&compositor.screenshot(), RED.1).unwrap();
+    let c = bounds(&compositor.screenshot(), GREEN.1).unwrap();
+    let pitch = c.0 - a.0;
+    compositor.action(Action::FocusColumnRight);
+    compositor.wait_still();
+    assert!(close(bounds(&compositor.screenshot(), RED.1).unwrap(), a), "green is in sight: nothing moves");
+
+    keep_shot(&compositor, "glance-reveal-before");
+    compositor.action(Action::FocusColumnRight);
+    compositor.wait_still();
+    keep_shot(&compositor, "glance-reveal-after-right");
+    let moved = bounds(&compositor.screenshot(), RED.1).unwrap();
+    let by = a.0 - moved.0;
+    assert!(by > 20 && by < pitch, "the next cell comes just into sight, less than a cell: {by} of {pitch}");
+    assert_eq!(moved.2 - moved.0, a.2 - a.0);
+
+    compositor.send(Request::Workspace(9));
+    compositor.wait_still();
+    let b = bounds(&compositor.screenshot(), BLUE.1).unwrap();
+    assert!(b.0 > 228 && b.2 < 1512 && b.2 > 1300, "the far end in sight at the right: {b:?}");
+}
+
+#[test]
+fn following_at_a_glance_to_the_middle_stops_at_the_grids_edge() {
+    let (compositor, _windows) = nine_at_a_glance("whole_follow = true\n");
+    let a = bounds(&compositor.screenshot(), RED.1).unwrap();
+    keep_shot(&compositor, "glance-center-before");
+    compositor.action(Action::FocusColumnRight);
+    compositor.wait_still();
+    keep_shot(&compositor, "glance-center-after-right");
+    let c = bounds(&compositor.screenshot(), GREEN.1).unwrap();
+    assert!(close(c, a), "green comes where red was, the middle: {c:?} {a:?}");
+
+    compositor.send(Request::Workspace(9));
+    compositor.wait_still();
+    let shot = compositor.screenshot();
+    let b = bounds(&shot, BLUE.1).unwrap();
+    assert!(b.0 > a.2 && b.2 < 1512, "the end cell no further than the grid's edge, right of the middle: {b:?} {a:?}");
+}
+
+#[test]
+fn the_overview_revealing_keeps_its_view_while_the_current_cell_is_in_sight() {
+    let config = |follow: &str| format!("version = 1\n[focus]\nborder = false\n[overview]\nfit = false\nzoom = 0.28\nfollow = \"{follow}\"\n");
+    let compositor = Compositor::start_configured("1520x952", 0, &config("reveal"));
+    let a = open(&compositor, "test.a", RED.0);
+    compositor.send(Request::Workspace(6));
+    let b = open(&compositor, "test.b", BLUE.0);
+    compositor.send(Request::Workspace(4));
+    let c = open(&compositor, "test.c", GREEN.0);
+    compositor.send(Request::Workspace(5));
+    compositor.wait_still();
+    let _windows = (a, b, c);
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    let red = || bounds(&compositor.screenshot(), RED.1).unwrap();
+    let (a, b) = (red(), bounds(&compositor.screenshot(), BLUE.1).unwrap());
+    let middle = a.0;
+    keep_shot(&compositor, "reveal-before");
+
+    compositor.action(Action::FocusColumnRight);
+    assert!(close(red(), a), "while it would move");
+    compositor.wait_still();
+    keep_shot(&compositor, "reveal-after-right");
+    assert!(close(red(), a) && close(bounds(&compositor.screenshot(), BLUE.1).unwrap(), b), "blue is in sight: the tiles stay");
+    assert_eq!(compositor.active_workspace(), 5);
+
+    compositor.action(Action::FocusColumnLeft);
+    compositor.action(Action::FocusColumnLeft);
+    compositor.wait_still();
+    keep_shot(&compositor, "reveal-after-left-twice");
+    let g = bounds(&compositor.screenshot(), GREEN.1).unwrap();
+    let moved = red();
+    assert!(g.0 > 228 && g.0 < middle, "green comes just past the list, short of the middle: {g:?} {middle}");
+    assert_eq!(moved.0 - a.0, g.0 - (2 * a.0 - b.0), "the sheet moves as one, by just that much");
+
+    compositor.configure(&config("center"));
+    compositor.wait_still();
+    let g = bounds(&compositor.screenshot(), GREEN.1).unwrap();
+    assert_eq!(g.0.abs_diff(middle) <= 2, true, "to the middle once it centres: {g:?} {middle}");
+    keep_shot(&compositor, "center-before");
+    compositor.action(Action::FocusColumnRight);
+    compositor.wait_still();
+    keep_shot(&compositor, "center-after-right");
+    assert!(red().0.abs_diff(middle) <= 2, "centring moves red to the middle");
+}
+
+#[test]
+fn a_hand_pan_in_the_revealing_overview_lands_on_a_cell() {
+    let config = "version = 1\n[focus]\nborder = false\n[overview]\nfit = false\nzoom = 0.28\nfollow = \"reveal\"\n";
+    let compositor = Compositor::start_configured("1520x952", 0, config);
+    let _a = open(&compositor, "test.a", RED.0);
+    compositor.send(Request::Workspace(6));
+    let _b = open(&compositor, "test.b", BLUE.0);
+    compositor.send(Request::Workspace(5));
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    let a = bounds(&compositor.screenshot(), RED.1).unwrap();
+    compositor.action(Action::FocusColumnRight);
+    compositor.wait_still();
+    assert!(close(bounds(&compositor.screenshot(), RED.1).unwrap(), a));
+
+    // The finger takes the sheet from where it is shown and lets it land on red, in the middle.
+    compositor.replay_finger(&common::drag((0.5, 0.5), (0.55, 0.5), 600));
+    compositor.wait_still();
+    assert_eq!(compositor.active_workspace(), 4);
+    assert!(close(bounds(&compositor.screenshot(), RED.1).unwrap(), a), "red where it was, the middle");
+    compositor.action(Action::Overview);
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    assert_eq!(level(&compositor), (View::Ribbon, false));
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
+}

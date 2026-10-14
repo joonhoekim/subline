@@ -497,17 +497,26 @@ impl Subline {
         if !commit && self.desk().last_rest != Some((along, row, ws, mode)) {
             return None;
         }
-        if let Some((old_along, old_row, old_ws, old_mode)) = self.desk_mut().last_rest.replace((along, row, ws, mode))
+        let last = self.desk_mut().last_rest.replace((along, row, ws, mode));
+        let mut jump = None;
+        if let Some((old_along, old_row, old_ws, old_mode)) = last
             && old_mode == mode
         {
             moved = old_ws != ws;
             let omega = self.recognizer.config.spring_omega;
             // Another ribbon's scroll is not a horizontal move; a grid's rows share theirs.
-            if old_row == row || self.layout().grid().is_some() {
-                self.desk_mut().motion.0.shift((along - old_along) as f64, now, omega);
-            }
-            self.desk_mut().motion.1.shift((row as f64 - old_row as f64) * view.size.h as f64, now, omega);
+            let x = if old_row == row || self.layout().grid().is_some() { (along - old_along) as f64 } else { 0.0 };
+            let y = (row as f64 - old_row as f64) * view.size.h as f64;
+            self.desk_mut().motion.0.shift(x, now, omega);
+            self.desk_mut().motion.1.shift(y, now, omega);
+            jump = Some((x, y));
         }
+        let follow = match jump {
+            _ if !commit => None,
+            Some(jump) if last != Some((along, row, ws, mode)) => Some(Some(jump)),
+            Some(_) => None,
+            None => Some(None),
+        };
         self.dock_fade_tick(now);
         let mut offset = Point::from((self.desk().motion.0.value(now).round() as i32, self.desk().motion.1.value(now).round() as i32));
         if self.on_osk_display()
@@ -544,6 +553,15 @@ impl Subline {
             }
             None => Vec::new(),
         };
+        match follow {
+            Some(jump) => {
+                let placed = placements.iter().find(|(w, _)| Some(w) == active.as_ref()).filter(|_| self.layout().grid().is_none());
+                let rest = placed.map_or(Rectangle::new(view.loc + Point::from((area.x, area.y)), (area.w, area.h).into()), |(_, p)| place(p.cell, view.loc));
+                self.overview_follow(jump, rest.to_f64());
+            }
+            None if commit => self.desk_mut().overview.landing = false,
+            None => {}
+        }
 
         for (window, p) in placements.iter().filter(|_| commit) {
             let toplevel = window.toplevel().unwrap();

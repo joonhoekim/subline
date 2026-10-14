@@ -329,8 +329,9 @@ impl Subline {
     }
 
     fn drag_begin(&mut self, axis: Axis, gain: f64) {
+        let kept = self.follow_fold(axis);
         let motion = self.motion_mut(axis);
-        let base = motion.value(Instant::now());
+        let base = motion.value(Instant::now()) + kept;
         *motion = Motion::Drag { offset: base };
         self.drag = Some(Drag { axis, base, gain, past_commit: false, landing: 0 });
     }
@@ -398,6 +399,7 @@ impl Subline {
         if !committed && self.layout().kept() {
             self.shell_changed();
         }
+        self.desk_mut().overview.landing = true;
         tracing::debug!(?drag.axis, delta, velocity, projection, step, committed, "swipe end");
         self.emit(subline_ipc::Event::SwipeEnded {
             axis: match drag.axis {
