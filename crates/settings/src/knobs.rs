@@ -84,6 +84,9 @@ pub fn shown(knob: &Knob) -> Shown {
     if matches!(knob.unit, Unit::ScreenHeight | Unit::Fraction) {
         return Shown { scale: 100.0, unit: "%".to_owned(), step: 5.0, digits: 0 };
     }
+    if knob.unit == Unit::ShorterSide {
+        return Shown { scale: 100.0, unit: "%".to_owned(), step: 0.5, digits: 1 };
+    }
     if matches!(knob.unit, Unit::Count | Unit::Ordinal) {
         return Shown { scale: 1.0, unit: knob.unit.text(), step: 1.0, digits: 0 };
     }

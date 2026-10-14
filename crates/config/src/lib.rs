@@ -63,6 +63,8 @@ pub enum Unit {
     MmPerSecond,
     /// A fraction of the screen's height.
     ScreenHeight,
+    /// A fraction of the screen's shorter side.
+    ShorterSide,
     Times,
     Minutes,
     Count,
@@ -81,6 +83,7 @@ impl Unit {
             Unit::PerSecond => "1/s".to_owned(),
             Unit::MmPerSecond => "mm/s".to_owned(),
             Unit::ScreenHeight => tr!("unit-screen-height"),
+            Unit::ShorterSide => tr!("unit-shorter-side"),
             Unit::Times => tr!("unit-times"),
             Unit::Minutes => tr!("unit-minutes"),
             Unit::Count => tr!("unit-count"),
@@ -265,7 +268,9 @@ pub static KNOBS: &[Knob] = &[
         unit: Unit::Plain,
         about: || tr!("setting-workspaces-start-about"),
     },
+    flag("overview.fit", || tr!("setting-overview-fit"), true, || tr!("setting-overview-fit-about")),
     number("overview.zoom", || tr!("setting-overview-zoom"), 0.5, 0.2, 0.99, Unit::Times, || tr!("setting-overview-zoom-about")),
+    number("overview.gap", || tr!("setting-overview-gap"), 0.04, 0.0, 0.1, Unit::ShorterSide, || tr!("setting-overview-gap-about")),
     flag("overview.esc", || tr!("setting-overview-esc"), false, || tr!("setting-overview-esc-about")),
     flag("overview.list", || tr!("setting-overview-list"), true, || tr!("setting-overview-list-about")),
     flag("overview.labels", || tr!("setting-overview-labels"), true, || tr!("setting-overview-labels-about")),
@@ -1403,6 +1408,13 @@ mod tests {
         assert_eq!(Settings::default().number("overview.zoom"), 0.5);
         assert!(!Settings::default().flag("overview.esc"), "Esc goes to the app unless asked");
         assert!(Settings::default().flag("overview.list") && Settings::default().flag("overview.labels"), "the list and labels show unless turned off");
+        assert!(Settings::default().flag("overview.fit"), "the overview fits the whole grid unless asked not to");
+        assert_eq!(Settings::default().number("overview.gap"), 0.04);
+        let (s, warnings) = Settings::parse("[overview]\ngap = 0\nfit = false\n");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!((s.number("overview.gap"), s.flag("overview.fit")), (0.0, false));
+        let (s, warnings) = Settings::parse("[overview]\ngap = 0.2\n");
+        assert_eq!((s.number("overview.gap"), warnings.len()), (0.04, 1));
         let (s, warnings) = Settings::parse("[overview]\nzoom = 0.3\n");
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(s.number("overview.zoom"), 0.3);
