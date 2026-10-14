@@ -10,21 +10,67 @@ use smithay::{
     input::keyboard::{Keysym, ModifiersState},
     utils::{Logical, Point, Rectangle, Size},
 };
-use subline_gesture::{TouchEvent, VelocityTracker};
-pub use subline_shell::panel::{PageId, PanelFinger, PanelKind, PanelState, Region, TAB_H, banded, header_h, region_at, snap_tab, stepped, tab_at, tab_cells, tabs};
+use subline_gesture::{TouchEvent, VelocityTracker, projected};
+use subline_i18n::tr;
 
 pub use media::MediaView;
 
 use crate::providers::Consumer;
 use crate::theme::{ACCENT, DIM_COOL, FONT, PANEL_BG, RADIUS_LARGE, WHITE};
 use crate::{
-    geom::{ToGeom, ToSmithay},
-    motion::Reveal,
+    motion::{Reveal, Slide},
     render::ShellElement,
     state::Subline,
     surfaces::{Cx, Draw, Here},
     text::Paint,
 };
+
+/// Where a panel comes out: the notifications from the strip's centre, control center from its right.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PanelKind {
+    ControlCenter,
+    Notifications,
+}
+
+/// What a panel shows. The notifications panel holds its pages as tabs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PageId {
+    #[default]
+    Notifications,
+    Monitor,
+    Media,
+    ControlCenter,
+}
+
+impl PageId {
+    fn title(self) -> String {
+        match self {
+            Self::Notifications => tr!("panel-notifications"),
+            Self::Monitor => tr!("panel-system"),
+            Self::Media => tr!("panel-media"),
+            Self::ControlCenter => String::new(),
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Notifications => "notifications",
+            Self::Monitor => "monitor",
+            Self::Media => "media",
+            Self::ControlCenter => "control-center",
+        }
+    }
+}
+
+/// The tab header's height, drawn only while there is more than one tab.
+const TAB_H: i32 = 44;
+const TAB_PAD: i32 = 8;
+/// How far past the first or last tab the pages give, in tabs.
+const TAB_GIVE: f64 = 0.15;
+
+fn header_h(tabs: usize) -> i32 {
+    if tabs > 1 { TAB_H } else { 0 }
+}
 
 /// What a page is handed: a finger, or the pointer with its button held, which comes as a
 /// finger; the wheel; keys.
@@ -42,9 +88,39 @@ pub enum PageInput {
     Key { sym: Keysym, mods: ModifiersState },
 }
 
-/// A display's own, with what its pages show.
+/// Where a finger landed on a panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Region {
+    Header,
+    Content,
+}
+
+/// A finger on the open panel.
+#[derive(Debug, Clone, Copy)]
+pub struct PanelFinger {
+    pub slot: u32,
+    pub start: Point<f64, Logical>,
+    /// The reveal when it landed.
+    pub from: f64,
+    /// The panel follows it up or down.
+    pub moved: bool,
+    pub region: Region,
+    /// Sideways over the header: the tabs follow it, from where they stood when it landed.
+    pub switching: Option<f64>,
+}
+
+/// `reveal` 0 is tucked under the strip, 1 fully out. A display's own, with what its pages show.
+#[derive(Default)]
 pub struct Panel {
-    state: PanelState,
+    pub kind: Option<PanelKind>,
+    pub finger: Option<PanelFinger>,
+    reveal: Reveal,
+    /// The notifications panel's tab, kept while it is away.
+    pub tab: PageId,
+    /// Where the tabs stand, counted in tabs from the first: whole at rest, between while they
+    /// follow a finger or spring into place.
+    pub slide: Slide,
+    swipe: Option<VelocityTracker>,
     /// While pages slide across, what they are cut to.
     pub clip: Option<Rectangle<i32, Logical>>,
     pub notes: crate::notify::NotesView,
@@ -56,34 +132,110 @@ pub struct Panel {
 
 impl std::fmt::Debug for Panel {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Panel").field("state", &self.state).finish_non_exhaustive()
+        f.debug_struct("Panel")
+            .field("kind", &self.kind)
+            .field("finger", &self.finger)
+            .field("reveal", &self.reveal)
+            .field("tab", &self.tab)
+            .finish_non_exhaustive()
     }
 }
 
-impl Default for Panel {
-    fn default() -> Self {
-        Self {
-            state: PanelState::default(),
-            clip: None,
-            notes: Default::default(),
-            cc: Default::default(),
-            media: Default::default(),
-            bg: Default::default(),
+impl Panel {
+    pub fn reveal(&self, now: Instant) -> f64 {
+        self.reveal.value(now).max(0.0)
+    }
+
+    pub fn is_open(&self, kind: PanelKind) -> bool {
+        self.kind == Some(kind) && self.reveal.is_open()
+    }
+
+    /// Shown at all, open or on its way.
+    pub fn shown(&self, kind: PanelKind) -> bool {
+        self.kind == Some(kind)
+    }
+
+    /// `page` is the page shown, open or on its way.
+    pub fn showing(&self, page: PageId) -> bool {
+        self.page() == Some(page)
+    }
+
+    pub fn is_moving(&self) -> bool {
+        self.reveal.is_moving()
+    }
+
+    pub fn drag(&mut self, kind: PanelKind, reveal: f64) {
+        if self.kind != Some(kind) {
+            self.reveal = Reveal::at(0.0);
+        }
+        self.kind = Some(kind);
+        self.reveal.hold(reveal);
+    }
+
+    pub fn settle(&mut self, kind: PanelKind, open: bool, now: Instant, omega: f64) {
+        if self.kind != Some(kind) {
+            self.reveal = Reveal::at(0.0);
+        }
+        self.kind = Some(kind);
+        self.reveal.go(open, 0.0, now, omega);
+    }
+
+    pub fn tick(&mut self, now: Instant) -> bool {
+        let moving = !self.reveal.settled(now, crate::motion::SETTLED);
+        if !moving && self.reveal.target() == 0.0 {
+            self.kind = None;
+        }
+        moving
+    }
+
+    /// The page `kind` shows here.
+    pub fn page_of(&self, kind: PanelKind) -> PageId {
+        match kind {
+            PanelKind::Notifications => self.tab,
+            PanelKind::ControlCenter => PageId::ControlCenter,
         }
     }
-}
 
-impl std::ops::Deref for Panel {
-    type Target = PanelState;
-    fn deref(&self) -> &PanelState {
-        &self.state
+    /// The page shown, if any.
+    pub fn page(&self) -> Option<PageId> {
+        self.kind.map(|kind| self.page_of(kind))
+    }
+
+    /// The notifications panel is out with `index` of its tabs in sight, still or sliding.
+    fn sees(&self, index: Option<usize>, now: Instant) -> bool {
+        self.shown(PanelKind::Notifications) && index.is_some_and(|i| (self.slide.value(now) - i as f64).abs() < 1.0)
     }
 }
 
-impl std::ops::DerefMut for Panel {
-    fn deref_mut(&mut self) -> &mut PanelState {
-        &mut self.state
-    }
+/// The header lies along the panel's top; with one tab it has no height and all is content.
+pub fn region_at(panel: Rectangle<i32, Logical>, header_h: i32, pos: Point<f64, Logical>) -> Region {
+    if pos.y < (panel.loc.y + header_h) as f64 { Region::Header } else { Region::Content }
+}
+
+/// The tabs' places in the header, side by side and equally wide.
+pub fn tab_cells(header: Rectangle<i32, Logical>, count: usize) -> Vec<Rectangle<i32, Logical>> {
+    let n = count.max(1) as i32;
+    let w = (header.size.w - 2 * TAB_PAD) / n;
+    (0..n).map(|i| Rectangle::new((header.loc.x + TAB_PAD + i * w, header.loc.y + TAB_PAD).into(), (w, header.size.h - TAB_PAD).into())).collect()
+}
+
+/// The tab under `x` in the header.
+pub fn tab_at(header: Rectangle<i32, Logical>, count: usize, x: f64) -> usize {
+    let w = (header.size.w - 2 * TAB_PAD) as f64 / count.max(1) as f64;
+    (((x - (header.loc.x + TAB_PAD) as f64) / w).floor().max(0.0) as usize).min(count.saturating_sub(1))
+}
+
+/// Pulled past the first or the last tab, the pages give a little.
+pub fn banded(pos: f64, last: usize) -> f64 {
+    crate::motion::banded(pos, 0.0, last as f64, TAB_GIVE)
+}
+
+/// The tab a swipe across the header comes to rest on: where it was let go, carried on by its
+/// speed [tabs/s], and no further than the next tab from where it began.
+pub fn snap_tab(from: usize, pos: f64, velocity: f64, decel_s: f64, count: usize) -> usize {
+    let aim = projected(pos, velocity, decel_s).round();
+    let (lo, hi) = (from.saturating_sub(1) as f64, (from + 1).min(count.saturating_sub(1)) as f64);
+    aim.clamp(lo, hi) as usize
 }
 
 /// Ctrl+Tab and Ctrl+Shift+Tab go round the tabs; Left and Right stop at the ends. The step, and
@@ -94,6 +246,30 @@ pub fn tab_step(sym: Keysym, mods: ModifiersState) -> Option<(isize, bool)> {
         Keysym::Tab | Keysym::ISO_Left_Tab if mods.ctrl && !other => Some((if mods.shift || sym == Keysym::ISO_Left_Tab { -1 } else { 1 }, true)),
         Keysym::Left | Keysym::Right if !(mods.ctrl || mods.shift || other) => Some((if sym == Keysym::Left { -1 } else { 1 }, false)),
         _ => None,
+    }
+}
+
+/// `step` along from `index` of `count`.
+pub fn stepped(index: usize, step: isize, wraps: bool, count: usize) -> usize {
+    let n = count.max(1) as isize;
+    let to = index as isize + step;
+    if wraps { to.rem_euclid(n) as usize } else { to.clamp(0, n - 1) as usize }
+}
+
+/// The pages a panel holds, in order. The notifications panel's other tabs can be turned off.
+pub fn tabs(settings: &subline_config::Settings, kind: PanelKind) -> Vec<PageId> {
+    match kind {
+        PanelKind::ControlCenter => vec![PageId::ControlCenter],
+        PanelKind::Notifications => {
+            let mut tabs = vec![PageId::Notifications];
+            if settings.flag("panel.system_tab") {
+                tabs.push(PageId::Monitor);
+            }
+            if settings.flag("panel.media_tab") {
+                tabs.push(PageId::Media);
+            }
+            tabs
+        }
     }
 }
 
@@ -154,6 +330,26 @@ impl Panel {
             PageId::Media => self.media_elements(cx, kit, draw, rect),
             PageId::ControlCenter => self.cc_elements(cx, kit, draw, rect),
         }
+    }
+
+    /// The tabs: one turned off is left, and they stand where the tab chosen is unless a finger
+    /// has them.
+    pub fn tabs_tick(&mut self, tabs: &[PageId], now: Instant) {
+        let index = |page| tabs.iter().position(|t| *t == page);
+        if !tabs.contains(&self.tab) {
+            self.tab = PageId::Notifications;
+        }
+        let at = index(self.tab).unwrap_or(0) as f64;
+        self.slide.settled(now, crate::motion::SETTLED);
+        let held = self.finger.is_some_and(|f| f.switching.is_some());
+        if !held && self.slide.target != at {
+            self.slide = Slide::at(at);
+        }
+    }
+
+    /// The notifications panel's tab `page` is in sight, of `tabs`.
+    pub fn sees_page(&self, tabs: &[PageId], page: PageId, now: Instant) -> bool {
+        self.sees(tabs.iter().position(|t| *t == page), now)
     }
 
     /// Where the panel rests when fully out. While the tabs slide its height goes from one
@@ -219,10 +415,28 @@ impl Panel {
         y / bottom
     }
 
+    pub fn claims(&self, event: TouchEvent) -> bool {
+        match event {
+            TouchEvent::Down { .. } => self.kind.is_some(),
+            TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => self.finger.is_some_and(|f| f.slot == slot),
+            TouchEvent::Frame | TouchEvent::Cancel => self.finger.is_some(),
+        }
+    }
+
+    /// The notifications panel opened on its notifications, as from their count in the strip.
+    pub fn open_notifications(&mut self, now: Instant, omega: f64) {
+        self.tab = PageId::Notifications;
+        self.slide = Slide::at(0.0);
+        self.settle(PanelKind::Notifications, true, now, omega);
+    }
+
     /// To tab `index`, springing there from wherever the tabs stand.
     fn go_tab(&mut self, cx: &mut Cx, index: usize, velocity: f64) {
         let tabs = tabs(cx.settings, PanelKind::Notifications);
-        self.state.go_tab(&tabs, index, velocity, Instant::now(), cx.config.spring_omega);
+        let index = index.min(tabs.len() - 1);
+        let (now, omega) = (Instant::now(), cx.config.spring_omega);
+        self.tab = tabs[index];
+        self.slide.go(index as f64, velocity, now, omega);
         cx.redraw();
     }
 
@@ -238,9 +452,9 @@ impl Panel {
                 let pos = cx.at(x, y);
                 match self.rect(kind, cx, kit, paint).filter(|r| r.to_f64().contains(pos)) {
                     Some(rect) => {
-                        let region = region_at(rect.to_geom(), header_h(count), pos.to_geom());
+                        let region = region_at(rect, header_h(count), pos);
                         let from = self.reveal(now);
-                        self.finger = Some(PanelFinger { slot, start: pos.to_geom(), from, moved: false, region, switching: None });
+                        self.finger = Some(PanelFinger { slot, start: pos, from, moved: false, region, switching: None });
                         if region == Region::Content {
                             self.page_input(page, cx, kit, paint, PageInput::Down { slot, pos });
                         }
@@ -255,7 +469,7 @@ impl Panel {
                     return;
                 }
                 let threshold = cx.mm(cx.config.move_threshold_mm);
-                let d = pos - finger.start.to_smithay();
+                let d = pos - finger.start;
                 let across = finger.region == Region::Header && !finger.moved && count > 1 && d.x.abs() > threshold && d.x.abs() > d.y.abs();
                 if finger.switching.is_some() || across {
                     let from = match finger.switching {
@@ -296,11 +510,11 @@ impl Panel {
                         && let Some(rect) = self.rect(kind, cx, kit, paint)
                     {
                         let header = Rectangle::new(rect.loc, (rect.size.w, TAB_H).into());
-                        self.go_tab(cx, tab_at(header.to_geom(), count, finger.start.x), 0.0);
+                        self.go_tab(cx, tab_at(header, count, finger.start.x), 0.0);
                     }
                     return;
                 }
-                if finger.region == Region::Content && self.page_input(page, cx, kit, paint, PageInput::Up { start: finger.start.to_smithay(), panel_moved: finger.moved }) {
+                if finger.region == Region::Content && self.page_input(page, cx, kit, paint, PageInput::Up { start: finger.start, panel_moved: finger.moved }) {
                     return;
                 }
                 if finger.moved {
@@ -395,7 +609,7 @@ where
 {
     let mut elements = Vec::new();
     let header = Rectangle::new(panel.loc, (panel.size.w, TAB_H).into());
-    let cells: Vec<Rectangle<i32, Logical>> = tab_cells(header.to_geom(), tabs.len()).into_iter().map(ToSmithay::to_smithay).collect();
+    let cells = tab_cells(header, tabs.len());
     let near = (pos.round().max(0.0) as usize).min(tabs.len() - 1);
     for (cell, page) in cells.iter().zip(tabs) {
         let color = if *page == tabs[near] { WHITE } else { DIM_COOL };
@@ -498,6 +712,54 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_panel_keeps_its_tab_while_away() {
+        let mut panel = Panel::default();
+        assert_eq!(panel.page(), None);
+        panel.tab = PageId::Monitor;
+        panel.settle(PanelKind::Notifications, true, Instant::now(), 20.0);
+        assert_eq!(panel.page(), Some(PageId::Monitor));
+        assert!(panel.showing(PageId::Monitor));
+        panel.settle(PanelKind::ControlCenter, true, Instant::now(), 20.0);
+        assert_eq!(panel.page(), Some(PageId::ControlCenter), "control center has no tabs");
+        assert_eq!(panel.tab, PageId::Monitor);
+    }
+
+    #[test]
+    fn with_one_tab_all_of_the_panel_is_content() {
+        let rect = Rectangle::new((100, 40).into(), (500, 300).into());
+        assert_eq!(header_h(1), 0);
+        assert_eq!(region_at(rect, header_h(1), (300.0, 41.0).into()), Region::Content);
+        assert_eq!(region_at(rect, header_h(3), (300.0, 41.0).into()), Region::Header);
+        assert_eq!(region_at(rect, header_h(3), (300.0, 40.0 + TAB_H as f64).into()), Region::Content);
+    }
+
+    #[test]
+    fn tabs_share_the_header() {
+        let header = Rectangle::new((100, 40).into(), (508, TAB_H).into());
+        let cells = tab_cells(header, 3);
+        assert_eq!(cells.iter().map(|c| c.loc.x).collect::<Vec<_>>(), [108, 272, 436]);
+        assert!(cells.iter().all(|c| c.size.w == 164));
+        assert_eq!(tab_at(header, 3, 100.0), 0, "the pad is the first's");
+        assert_eq!(tab_at(header, 3, 300.0), 1);
+        assert_eq!(tab_at(header, 3, 607.0), 2);
+    }
+
+    #[test]
+    fn a_swipe_springs_to_the_nearest_tab_and_one_at_most() {
+        let decel = 0.15;
+        assert_eq!(snap_tab(0, 0.4, 0.0, decel, 3), 0, "not halfway: back");
+        assert_eq!(snap_tab(0, 0.6, 0.0, decel, 3), 1);
+        assert_eq!(snap_tab(0, 0.2, 4.0, decel, 3), 1, "a flick carries it");
+        assert_eq!(snap_tab(1, 1.1, -5.0, decel, 3), 0);
+        assert_eq!(snap_tab(0, 1.9, 0.0, decel, 3), 1, "one tab per swipe");
+        assert_eq!(snap_tab(2, 2.1, 9.0, decel, 3), 2, "nothing past the last");
+        assert_eq!(snap_tab(0, -0.1, -9.0, decel, 3), 0);
+        assert_eq!(banded(1.0, 2), 1.0);
+        assert!(banded(-1.0, 2) > -TAB_GIVE && banded(-1.0, 2) < 0.0, "past the first it gives a little");
+        assert!(banded(3.0, 2) < 2.0 + TAB_GIVE);
+    }
+
+    #[test]
     fn keys_step_through_the_tabs() {
         let none = ModifiersState::default();
         let ctrl = ModifiersState { ctrl: true, ..none };
@@ -507,5 +769,9 @@ mod tests {
         assert_eq!(tab_step(Keysym::Tab, none), None, "plain Tab is the app's");
         assert_eq!(tab_step(Keysym::Right, none), Some((1, false)));
         assert_eq!(tab_step(Keysym::Left, ctrl), None);
+        assert_eq!(stepped(2, 1, true, 3), 0, "Ctrl+Tab goes round");
+        assert_eq!(stepped(0, -1, true, 3), 2);
+        assert_eq!(stepped(2, 1, false, 3), 2, "Right stops at the end");
+        assert_eq!(stepped(0, -1, false, 3), 0);
     }
 }

@@ -7,7 +7,6 @@ license.workspace = true
 
 [dependencies]
 subline-config = { path = "../config" }
-subline-i18n = { path = "../i18n" }
 subline-geom = { path = "../geom" }
 subline-gesture = { path = "../gesture" }
 subline-layout = { path = "../layout" }

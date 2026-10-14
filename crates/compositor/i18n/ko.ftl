@@ -29,6 +29,12 @@ control-power-off = 전원 끄기
 control-cancel = 취소
 control-hold = 길게 누르기
 
+## 패널
+
+panel-notifications = 알림
+panel-system = 시스템
+panel-media = 미디어
+
 ## 알림
 
 notify-title = 알림

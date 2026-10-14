@@ -1,9 +1,12 @@
+use std::time::Instant;
+
 use smithay::output::Output;
 use subline_config::Value;
 use subline_i18n::tr;
 use subline_sysinfo::Charge;
 
 use crate::{
+    motion::Reveal,
     panel::PanelKind,
     state::Subline,
     providers::{Consumer, SystemCommand},
@@ -11,7 +14,10 @@ use crate::{
     touch::LongPress,
 };
 
-pub use subline_shell::control_center::{CcFacts, CcView, Hit, KEYBOARD, SLIDERS, TOGGLES, VOLUME};
+pub(super) const TOGGLES: usize = 6;
+pub(super) const KEYBOARD: usize = 3;
+pub(super) const SLIDERS: usize = 2;
+pub(super) const VOLUME: usize = 1;
 
 pub(super) fn toggle_name(i: usize) -> String {
     match i {
@@ -31,10 +37,75 @@ pub(super) fn slider_name(i: usize) -> String {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Hit {
+    Screenshot,
+    Settings,
+    Power,
+    Toggle(usize),
+    /// The keyboard tile's menu, opened and closed.
+    Expand,
+    Follow,
+    Slider(usize),
+    Media(&'static str),
+    Logout,
+    Reboot,
+    PowerOff,
+    Cancel,
+}
+
 #[derive(Default)]
 pub struct ControlCenter {
     /// A screenshot waits for the panels of the display it was asked on to be out of the picture.
     pub screenshot: Option<Output>,
+}
+
+/// What the control center shows of the rest of the shell, made for drawing it.
+#[derive(Debug, Clone, Default)]
+pub struct CcFacts {
+    pub battery: String,
+    pub toggles: [(Option<bool>, String); TOGGLES],
+    /// The keyboard follows the physical one.
+    pub follow: bool,
+}
+
+/// A display's control center as it is shown and touched there.
+#[derive(Default)]
+pub struct CcView {
+    pub(super) power_menu: bool,
+    pub(super) slider: Option<(usize, f64)>,
+    pub(super) hold: Option<(Hit, LongPress)>,
+    /// The keyboard tile's menu.
+    pub(super) expand: Reveal,
+    /// The sliders' names' column, as wide as the language's names want, and that language.
+    pub(super) label_w: Option<(subline_i18n::Lang, i32)>,
+}
+
+impl CcView {
+    /// Away, it forgets the power menu, the slider held and the keyboard menu.
+    fn tick(&mut self, shown: bool, now: Instant) {
+        if !shown {
+            self.power_menu = false;
+            self.slider = None;
+            self.expand = Reveal::at(0.0);
+        }
+        self.expand.settled(now, crate::motion::SETTLED);
+    }
+
+    /// Long press `press` held long enough: the item it holds, if the press is still the one
+    /// holding it.
+    fn held(&mut self, press: LongPress) -> Option<Hit> {
+        let (hit, since) = self.hold?;
+        if since != press {
+            return None;
+        }
+        self.hold = None;
+        Some(hit)
+    }
+
+    fn animating(&self) -> bool {
+        self.hold.is_some() || self.expand.is_moving()
+    }
 }
 
 impl Subline {
@@ -145,4 +216,31 @@ impl Subline {
         self.panels().any(|p| p.cc.animating())
     }
 
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn only_the_press_holding_an_item_lets_it_go() {
+        let mut cc = CcView::default();
+        let press = LongPress { at: Instant::now(), after: Duration::from_millis(500) };
+        let other = LongPress { at: press.at + Duration::from_millis(1), ..press };
+        cc.hold = Some((Hit::Reboot, press));
+        assert_eq!(cc.held(other), None, "an older press");
+        assert_eq!(cc.held(press), Some(Hit::Reboot));
+        assert_eq!(cc.held(press), None, "once");
+    }
+
+    #[test]
+    fn away_it_forgets_the_menus() {
+        let mut cc = CcView { power_menu: true, slider: Some((VOLUME, 0.5)), ..CcView::default() };
+        cc.tick(true, Instant::now());
+        assert!(cc.power_menu);
+        cc.tick(false, Instant::now());
+        assert!(!cc.power_menu && cc.slider.is_none());
+    }
 }

@@ -29,6 +29,12 @@ control-power-off = Power Off
 control-cancel = Cancel
 control-hold = Hold
 
+## The panel's tabs
+
+panel-notifications = Notifications
+panel-system = System
+panel-media = Media
+
 ## Notifications
 
 notify-title = Notifications
