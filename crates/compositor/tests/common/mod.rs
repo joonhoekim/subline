@@ -93,6 +93,16 @@ impl Compositor {
         Self::launch(size, rotation, args, envs, config)
     }
 
+    /// Its `XDG_DATA_HOME`.
+    pub fn data_home(&self) -> PathBuf {
+        self.dir.join("data")
+    }
+
+    /// The settings file as it is now.
+    pub fn config_text(&self) -> String {
+        fs::read_to_string(self.dir.join("subline/config.toml")).unwrap_or_default()
+    }
+
     /// Writes the settings file anew, as the settings app would, and waits for the compositor to
     /// read it.
     pub fn configure(&self, config: &str) {

@@ -19,6 +19,11 @@ pub fn config_dir() -> PathBuf {
     base("XDG_CONFIG_HOME", ".config").join("subline")
 }
 
+/// `$XDG_DATA_HOME/subline`.
+pub fn data_dir() -> PathBuf {
+    base("XDG_DATA_HOME", ".local/share").join("subline")
+}
+
 /// `$XDG_STATE_HOME/subline`.
 pub fn state_dir() -> PathBuf {
     base("XDG_STATE_HOME", ".local/state").join("subline")

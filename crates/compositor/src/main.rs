@@ -40,6 +40,7 @@ mod outputs;
 mod overview;
 mod panel;
 mod perf;
+mod portal;
 mod record;
 mod render;
 mod restart;
@@ -194,6 +195,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if (drm || notifications) && !greeter {
         state.note_bus.serve = true;
         state.notes_follow();
+        portal::serve();
     }
     if headless.is_none() && !greeter {
         state.providers_control_start();

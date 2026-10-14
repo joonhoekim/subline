@@ -2,7 +2,7 @@ mod common;
 
 use std::{path::PathBuf, sync::atomic::Ordering};
 
-use common::{Compositor, Events, client::TestWindow, four_fingers, lift, wait_for};
+use common::{Bus, Compositor, Events, client::TestWindow, four_fingers, lift, wait_for};
 use subline_ipc::{Action, Request, View};
 
 const SIZE: &str = "1520x952";
@@ -83,6 +83,36 @@ fn the_picture_is_behind_empty_cells_and_the_overview() {
     wait_for("the new picture", || (share(&compositor.screenshot(), OTHER) > 0.2).then_some(()));
     compositor.configure(&config(None, "follow_physical = false\ncontent = \"none\""));
     wait_for("the plain colour", || (share(&compositor.screenshot(), OTHER) == 0.0).then_some(()));
+}
+
+/// Files' "Set as Background" goes through the portal to subline, which keeps a copy of the
+/// picture and shows it.
+#[test]
+fn the_portal_sets_the_picture() {
+    let bus = Bus::start();
+    let compositor = Compositor::start_with(SIZE, 0, &["--notifications"], &[("DBUS_SESSION_BUS_ADDRESS", std::path::Path::new(&bus.address))]);
+    compositor.configure(&config(None, "follow_physical = false\ncontent = \"none\""));
+    let green = picture("portal green", PICTURE);
+    let uri = format!("file://{}", green.display().to_string().replace(' ', "%20"));
+    let call = |uri: &str, on: &str| {
+        let out = std::process::Command::new("gdbus")
+            .args(["call", "--session", "--dest", "org.freedesktop.impl.portal.desktop.subline", "--object-path", "/org/freedesktop/portal/desktop"])
+            .args(["--method", "org.freedesktop.impl.portal.Wallpaper.SetWallpaperURI", "/org/freedesktop/portal/desktop/request/1_1/t", "org.gnome.Nautilus", "", uri])
+            .arg(format!("{{'set-on': <'{on}'>}}"))
+            .env("DBUS_SESSION_BUS_ADDRESS", &bus.address)
+            .output()
+            .unwrap();
+        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    };
+    assert_eq!(wait_for("the portal backend", || call(&uri, "both")).as_str(), "(uint32 0,)");
+    let copy = compositor.data_home().join("subline/backgrounds").join(green.file_name().unwrap());
+    assert!(copy.is_file(), "kept a copy");
+    assert!(compositor.config_text().contains(&*copy.to_string_lossy()), "{}", compositor.config_text());
+    compositor.send(Request::Workspace(6));
+    wait_for("the picture", || (share(&compositor.screenshot(), PICTURE) > 0.5).then_some(()));
+    assert_eq!(call(&uri, "lockscreen").as_deref(), Some("(uint32 2,)"), "the lock screen has no picture of its own");
+    assert_eq!(call("https://example.com/a.png", "background").as_deref(), Some("(uint32 2,)"));
+    let _ = std::fs::remove_file(green);
 }
 
 /// With nothing on empty cells, home comes only when called, and goes when called again.
