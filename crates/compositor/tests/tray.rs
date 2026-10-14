@@ -458,3 +458,16 @@ fn the_tab_can_be_turned_off() {
     c.wait_still();
     assert_ne!(c.state().panel_tab, "tray");
 }
+
+#[test]
+fn another_watcher_is_left_alone() {
+    let bus = Bus::start();
+    let other = zbus::blocking::connection::Builder::address(bus.address.as_str()).unwrap().name("org.kde.StatusNotifierWatcher").unwrap().build().unwrap();
+    let mut c = start(&bus);
+    let item = zbus::blocking::connection::Builder::address(bus.address.as_str()).unwrap().build().unwrap();
+    let dbus = zbus::blocking::fdo::DBusProxy::new(&item).unwrap();
+    let owner = dbus.get_name_owner("org.kde.StatusNotifierWatcher".try_into().unwrap()).unwrap();
+    assert_eq!(owner.as_str(), other.unique_name().unwrap().as_str(), "the name stays the other's");
+    assert!(tray(&c).is_none());
+    assert!(c.alive());
+}
