@@ -29,7 +29,9 @@ subline이 내놓는 Wayland 전역과, 데스크톱 도구가 그것으로 무�
 | `ext_idle_notifier_v1` (v2) | swayidle, 셸의 유휴 감지 | 모든 입력(터치, 키, 포인터)이 활동이다. 유휴를 막는 창(idle-inhibit)이 있으면 일반 알림은 미뤄지고, 입력 유휴 알림(`get_input_idle_notification`)은 막지 않는다 |
 | `zwp_pointer_constraints_v1`, `zwp_relative_pointer_manager_v1` | 게임, 원격 데스크톱, 3D 도구 | 잠긴 포인터는 움직이지 않고 창은 상대 움직임만 듣는다. 가둔 포인터는 창(과 지정한 영역) 밖으로 나가지 않는다. 포인터가 영역 안에 있을 때 걸리고, 창을 떠나면 풀린다. 마우스가 셸을 손가락처럼 쓰는 동안(셸 포인터)은 걸지 않는다 |
 | `zwp_pointer_gestures_v1` (v3) | 브라우저·이미지 보기의 핀치 줌, 문서의 두 손가락 끌기 | 터치패드의 두 손가락 핀치와 누르고 있기(hold)는 포인터 밑의 앱이 듣는다. 세 손가락 이상의 쓸기와 핀치는 셸의 것이라 앱에 가지 않는다([제스처](gestures.md)의 터치패드). 2026-10-14 \[잠정\] |
-| `ext_data_control_manager_v1`, `zwlr_data_control_manager_v1` | cliphist, `wl-paste --watch`, 셸의 클립보드 기록 | 창 없이 클립보드를 읽고 쓴다. 기본 선택(primary selection)은 없다 |
+| `ext_data_control_manager_v1`, `zwlr_data_control_manager_v1` | cliphist, `wl-paste --watch`, 셸의 클립보드 기록 | 창 없이 클립보드와 기본 선택(primary selection, 2026-10-14부터)을 읽고 쓴다 |
+| `zwp_primary_selection_device_manager_v1` | 터미널, 편집기, 브라우저 | 고른 글을 가운데 버튼으로 붙인다(X11의 PRIMARY). 클립보드처럼 키보드를 가진 앱만 지금 것을 듣는다. 2026-10-14 \[잠정\] |
+| `zwp_keyboard_shortcuts_inhibit_manager_v1` | 원격 데스크톱, 가상 머신 창(virt-manager, GNOME Boxes), 게임 | 청하면 늘 들어준다 \[잠정\]. 그 표면이 키보드를 갖고 리본이 보이는 동안 셸 단축키(바인딩, 창 바꾸기)가 그 앱에 간다. 시스템 키(VT 바꾸기, Ctrl+Alt+Backspace, 기기의 버튼과 기능 키)는 막지 못한다([단축키](keys.md)). 2026-10-14 |
 | `ext_foreign_toplevel_list_v1` | 작업 표시줄, 창 캡처의 창 고르기 | 모든 창(대화상자 포함)의 제목과 app id |
 | `zwlr_foreign_toplevel_manager_v1` (v3) | DankMaterialShell, Waybar | 활성은 키보드 포커스를 가진 창 하나다. 활성화는 그 창의 격자를 보이고 포커스한다(대화상자면 부모). 닫기는 창에 닫기를 청한다. 전체 화면 켜기·끄기는 앱의 요청과 같은 길이고 상태(`fullscreen`)도 알린다([전체 화면](fullscreen.md), 2026-10-13). 최소화·최대화 요청은 타일링 셸에서 받지 않고 버린다 \[잠정\] |
 | `zwlr_screencopy_manager_v1` (v3) | grim, wf-recorder, xdg-desktop-portal-wlr, 셸의 배경 흐림 | 디스플레이 전체나 그 일부(논리 좌표 영역). 손상과 함께(`copy_with_damage`) 청하면 그 클라이언트가 마지막으로 받은 뒤 바뀐 것이 있을 때 보내고 바뀐 곳을 알린다 |

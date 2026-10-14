@@ -35,6 +35,15 @@ use wayland_protocols::{
         },
     },
     wp::{
+        keyboard_shortcuts_inhibit::zv1::client::{
+            zwp_keyboard_shortcuts_inhibit_manager_v1::ZwpKeyboardShortcutsInhibitManagerV1,
+            zwp_keyboard_shortcuts_inhibitor_v1::{self, ZwpKeyboardShortcutsInhibitorV1},
+        },
+        primary_selection::zv1::client::{
+            zwp_primary_selection_device_manager_v1::ZwpPrimarySelectionDeviceManagerV1,
+            zwp_primary_selection_device_v1::{self, ZwpPrimarySelectionDeviceV1},
+            zwp_primary_selection_offer_v1::ZwpPrimarySelectionOfferV1,
+        },
         pointer_constraints::zv1::client::{
             zwp_locked_pointer_v1::{self, ZwpLockedPointerV1},
             zwp_pointer_constraints_v1::{Lifetime, ZwpPointerConstraintsV1},
@@ -85,6 +94,13 @@ struct State {
     sent: Vec<String>,
     /// The serial of the last wl_keyboard.enter.
     keyboard_enter: Option<u32>,
+    /// Keys heard by evdev code, pressed.
+    keys: Vec<u32>,
+    primary: Option<ZwpPrimarySelectionOfferV1>,
+    /// The primary selection as data-control offers it.
+    control_primary: Option<ExtDataControlOfferV1>,
+    primary_offers: Vec<ZwpPrimarySelectionOfferV1>,
+    inhibited: Option<bool>,
     token: Option<String>,
 }
 
@@ -314,6 +330,77 @@ fn clipboard_managers_set_and_read_the_clipboard() {
     assert_eq!(text, "copied by a clipboard manager");
 }
 
+/// What a clipboard manager makes the primary selection, the focused window can paste with the
+/// middle button; a manager reads it back too.
+#[test]
+fn the_primary_selection_goes_between_apps_and_managers() {
+    let compositor = Compositor::start_rotated("1280x800", 0);
+    let (mut app, _surface, seat) = keyed_window(&compositor, "test.app");
+    let qh = app.queue.handle();
+    let primary: ZwpPrimarySelectionDeviceManagerV1 = app.bind(1);
+    let _device = primary.get_device(&seat, &qh, ());
+    app.until("the keyboard", |s| s.keyboard_enter.is_some());
+    app.roundtrip();
+
+    let mut setter = Client::connect(&compositor);
+    let qh = setter.queue.handle();
+    let manager: ExtDataControlManagerV1 = setter.bind(1);
+    let seat: wl_seat::WlSeat = setter.bind(1);
+    let source = manager.create_data_source(&qh, ());
+    source.offer("text/plain;charset=utf-8".into());
+    let device = manager.get_data_device(&seat, &qh, ());
+    device.set_primary_selection(Some(&source));
+    setter.roundtrip();
+
+    app.until("the primary selection", |s| s.primary.is_some());
+    let offer = app.state.primary.clone().unwrap();
+    let (mut rx, tx) = std::io::pipe().unwrap();
+    offer.receive("text/plain;charset=utf-8".into(), tx.as_fd());
+    drop(tx);
+    app.roundtrip();
+    setter.until("asked to send", |s| !s.sent.is_empty());
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut rx, &mut text).unwrap();
+    assert_eq!(text, "copied by a clipboard manager");
+
+    let mut reader = Client::connect(&compositor);
+    let qh = reader.queue.handle();
+    let manager: ExtDataControlManagerV1 = reader.bind(1);
+    let seat: wl_seat::WlSeat = reader.bind(1);
+    let _device = manager.get_data_device(&seat, &qh, ());
+    reader.until("a manager sees it", |s| s.control_primary.is_some());
+}
+
+/// A window that inhibits the shortcuts gets Super+C itself; the system's keys stay the shell's.
+#[test]
+fn an_inhibitor_takes_the_shortcuts_while_it_lives() {
+    const SUPER: u32 = 125;
+    const C: u32 = 46;
+    let compositor = Compositor::start_rotated("1280x800", 0);
+    let (mut app, surface, seat) = keyed_window(&compositor, "test.vm");
+    app.until("the keyboard", |s| s.keyboard_enter.is_some());
+    let press = |compositor: &Compositor| {
+        for (code, pressed) in [(SUPER, true), (C, true), (C, false), (SUPER, false)] {
+            compositor.send(Request::Key { code, pressed });
+        }
+    };
+    let qh = app.queue.handle();
+    let manager: ZwpKeyboardShortcutsInhibitManagerV1 = app.bind(1);
+    let inhibitor = manager.inhibit_shortcuts(&surface, &seat, &qh, ());
+    app.until("granted", |s| s.inhibited == Some(true));
+    press(&compositor);
+    app.until("the keys", |s| s.keys.contains(&C));
+    assert!(!compositor.state().control_center, "the shortcut is the window's");
+
+    inhibitor.destroy();
+    app.roundtrip();
+    app.state.keys.clear();
+    press(&compositor);
+    wait_for("the shortcut again", || compositor.state().control_center.then_some(()));
+    app.roundtrip();
+    assert!(!app.state.keys.contains(&C));
+}
+
 /// A raw client with one window, mapped, and its keyboard.
 fn keyed_window(compositor: &Compositor, app_id: &str) -> (Client, wl_surface::WlSurface, wl_seat::WlSeat) {
     let mut client = Client::connect(compositor);
@@ -515,8 +602,10 @@ impl Dispatch<wl_pointer::WlPointer, ()> for State {
 
 impl Dispatch<wl_keyboard::WlKeyboard, ()> for State {
     fn event(state: &mut Self, _: &wl_keyboard::WlKeyboard, event: wl_keyboard::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
-        if let wl_keyboard::Event::Enter { serial, .. } = event {
-            state.keyboard_enter = Some(serial);
+        match event {
+            wl_keyboard::Event::Enter { serial, .. } => state.keyboard_enter = Some(serial),
+            wl_keyboard::Event::Key { key, state: WEnum::Value(wl_keyboard::KeyState::Pressed), .. } => state.keys.push(key),
+            _ => {}
         }
     }
 }
@@ -553,6 +642,7 @@ impl Dispatch<ExtDataControlDeviceV1, ()> for State {
         match event {
             ext_data_control_device_v1::Event::DataOffer { id } => state.offers.push((id, Vec::new())),
             ext_data_control_device_v1::Event::Selection { id } => state.selection = id,
+            ext_data_control_device_v1::Event::PrimarySelection { id } => state.control_primary = id,
             _ => {}
         }
     }
@@ -579,6 +669,28 @@ impl Dispatch<ExtDataControlSourceV1, ()> for State {
     }
 }
 
+impl Dispatch<ZwpPrimarySelectionDeviceV1, ()> for State {
+    fn event(state: &mut Self, _: &ZwpPrimarySelectionDeviceV1, event: zwp_primary_selection_device_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        match event {
+            zwp_primary_selection_device_v1::Event::DataOffer { offer } => state.primary_offers.push(offer),
+            zwp_primary_selection_device_v1::Event::Selection { id } => state.primary = id,
+            _ => {}
+        }
+    }
+
+    event_created_child!(State, ZwpPrimarySelectionDeviceV1, [zwp_primary_selection_device_v1::EVT_DATA_OFFER_OPCODE => (ZwpPrimarySelectionOfferV1, ())]);
+}
+
+impl Dispatch<ZwpKeyboardShortcutsInhibitorV1, ()> for State {
+    fn event(state: &mut Self, _: &ZwpKeyboardShortcutsInhibitorV1, event: zwp_keyboard_shortcuts_inhibitor_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        match event {
+            zwp_keyboard_shortcuts_inhibitor_v1::Event::Active => state.inhibited = Some(true),
+            zwp_keyboard_shortcuts_inhibitor_v1::Event::Inactive => state.inhibited = Some(false),
+            _ => {}
+        }
+    }
+}
+
 macro_rules! ignore {
     ($($t:ty),*) => {$(
         impl Dispatch<$t, ()> for State {
@@ -597,6 +709,9 @@ ignore!(
     ZxdgDecorationManagerV1,
     ExtIdleNotifierV1,
     ExtDataControlManagerV1,
+    ZwpPrimarySelectionDeviceManagerV1,
+    ZwpPrimarySelectionOfferV1,
+    ZwpKeyboardShortcutsInhibitManagerV1,
     ZwpPointerConstraintsV1,
     ZwpRelativePointerManagerV1,
     XdgActivationV1

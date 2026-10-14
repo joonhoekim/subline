@@ -176,6 +176,12 @@ impl Subline {
                     state.switcher_cancel();
                     return FilterResult::Forward;
                 }
+                if state.desk().shell.view == View::Ribbon
+                    && let crate::keyboard_focus::KeyboardOwner::Window(Some(s)) | crate::keyboard_focus::KeyboardOwner::Layer(s) | crate::keyboard_focus::KeyboardOwner::Clicked(s) = &owner
+                    && state.shortcuts_inhibited(s)
+                {
+                    return FilterResult::Forward;
+                }
                 let unshifted = keysym.raw_latin_sym_or_raw_current_sym().unwrap_or(sym);
                 let found = lookup(&state.keys.bindings, state.keys.mod_key, mods, unshifted).map(|b| b.bound.clone());
                 if state.switcher.is_open() && !matches!(found, Some(Bound::Action(Action::CycleWindows | Action::CycleWindowsBack))) {

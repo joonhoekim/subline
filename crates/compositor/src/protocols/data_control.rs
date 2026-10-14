@@ -1,6 +1,6 @@
 //! ext-data-control-v1 and wlr-data-control-unstable-v1: clipboard managers (cliphist,
 //! wl-paste --watch, shells' clipboard history) read and set the clipboard without a window.
-//! There is no primary selection.
+//! The primary selection too.
 
 use smithay::wayland::selection::{ext_data_control, wlr_data_control};
 

@@ -1,5 +1,5 @@
-//! The seat, selections and drag and drop (refused): keyboard focus carries the data device and
-//! text input along.
+//! The seat, selections and drag and drop (refused): keyboard focus carries the data device, the
+//! primary selection and text input along.
 
 use smithay::{
     input::{
@@ -14,6 +14,7 @@ use smithay::{
         selection::{
             SelectionHandler,
             data_device::{DataDeviceHandler, DataDeviceState, WaylandDndGrabHandler, set_data_device_focus},
+            primary_selection::set_primary_focus,
         },
     },
 };
@@ -37,7 +38,8 @@ impl SeatHandler for Subline {
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
         let dh = &self.display_handle;
         let client = focused.and_then(|s| dh.get_client(s.id()).ok());
-        set_data_device_focus(dh, seat, client);
+        set_data_device_focus(dh, seat, client.clone());
+        set_primary_focus(dh, seat, client);
         self.text_input_focus(focused.cloned());
     }
 }

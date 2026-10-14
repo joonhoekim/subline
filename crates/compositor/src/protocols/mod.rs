@@ -14,10 +14,12 @@ pub mod input_method;
 pub mod image_copy_capture;
 mod layer_shell;
 pub mod output_management;
+mod primary_selection;
 pub mod screencopy;
 mod seat;
 mod security_context;
 mod session_lock;
+mod shortcuts_inhibit;
 pub mod text_input;
 mod virtual_keyboard;
 mod xdg_decoration;
@@ -37,12 +39,13 @@ use smithay::{
         dmabuf::DmabufState,
         fractional_scale::FractionalScaleManagerState,
         idle_inhibit::IdleInhibitManagerState,
+        keyboard_shortcuts_inhibit::KeyboardShortcutsInhibitState,
         output::OutputManagerState,
         pointer_constraints::PointerConstraintsState,
         pointer_gestures::PointerGesturesState,
         presentation::PresentationState,
         relative_pointer::RelativePointerManagerState,
-        selection::{data_device::DataDeviceState, ext_data_control, wlr_data_control},
+        selection::{data_device::DataDeviceState, ext_data_control, primary_selection::PrimarySelectionState, wlr_data_control},
         security_context::SecurityContextState,
         session_lock::SessionLockManagerState,
         shell::{
@@ -77,6 +80,8 @@ pub struct Protocols {
     /// What wlr-output-management clients were last told.
     pub output_management: output_management::OutputManagement,
     pub idle_notify: idle_notify::IdleNotify,
+    pub primary_selection: PrimarySelectionState,
+    pub shortcuts_inhibit: KeyboardShortcutsInhibitState,
     pub ext_data_control: ext_data_control::DataControlState,
     pub wlr_data_control: wlr_data_control::DataControlState,
     pub xdg_foreign: XdgForeignState,
@@ -97,6 +102,7 @@ pub const GLOBALS: &[&str] = &[
     "wl_output",
     "zxdg_output_manager_v1",
     "wl_data_device_manager",
+    "zwp_primary_selection_device_manager_v1",
     "xdg_wm_base",
     "xdg_activation_v1",
     "zxdg_decoration_manager_v1",
@@ -114,6 +120,7 @@ pub const GLOBALS: &[&str] = &[
     "zwp_pointer_constraints_v1",
     "zwp_relative_pointer_manager_v1",
     "zwp_pointer_gestures_v1",
+    "zwp_keyboard_shortcuts_inhibit_manager_v1",
     "zwp_text_input_manager_v3",
     "zwp_input_method_manager_v2",
     "zwp_virtual_keyboard_manager_v1",
@@ -157,6 +164,7 @@ impl Protocols {
         PointerGesturesState::new::<Subline>(dh);
         screencopy::init(dh);
         idle_notify::init(dh);
+        let primary_selection = PrimarySelectionState::new::<Subline>(dh);
         Self {
             compositor,
             xdg_shell,
@@ -169,8 +177,10 @@ impl Protocols {
             _presentation: presentation,
             output_management: Default::default(),
             idle_notify: Default::default(),
-            ext_data_control: ext_data_control::DataControlState::new::<Subline, _>(dh, None, unrestricted),
-            wlr_data_control: wlr_data_control::DataControlState::new::<Subline, _>(dh, None, unrestricted),
+            ext_data_control: ext_data_control::DataControlState::new::<Subline, _>(dh, Some(&primary_selection), unrestricted),
+            wlr_data_control: wlr_data_control::DataControlState::new::<Subline, _>(dh, Some(&primary_selection), unrestricted),
+            primary_selection,
+            shortcuts_inhibit: KeyboardShortcutsInhibitState::new::<Subline>(dh),
             xdg_foreign: XdgForeignState::new::<Subline>(dh),
             foreign_toplevels: foreign_toplevel::ForeignToplevels::new(dh),
             image_copy_capture: image_copy_capture::ImageCopyCapture::new(dh),
