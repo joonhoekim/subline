@@ -276,6 +276,8 @@ pub struct Paint {
     /// Each display's last frame, by name: what it used then is kept until it draws again.
     drawn: Vec<(String, u64)>,
     holding: Option<Hold>,
+    /// Bytes of pixels dropped since the allocator was last asked to give memory back.
+    dropped: i64,
     /// How many big shapes have been rasterized.
     pub big_shape_bakes: u64,
     /// How many status glyphs have been rasterized.
@@ -289,6 +291,8 @@ const BIG: i64 = 256 * 256;
 /// The most big shapes and their bytes kept unused.
 const SPARE_SHAPES: usize = 6;
 const SPARE_BYTES: i64 = 48 << 20;
+/// Pixels dropped before the allocator gives back the free pages it keeps.
+const TRIM_BYTES: i64 = 4 << 20;
 
 /// Who holds what it drew once into a texture of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -395,7 +399,14 @@ impl Paint {
         self.drawn.push((name.to_owned(), now));
         let frame = self.drawn.iter().map(|(_, f)| *f).min().unwrap_or(now);
         let kept = |stamp: u64| stamp >= frame;
-        self.labels.retain(|_, e| kept(e.1));
+        let mut dropped = 0;
+        let mut keep = |e: &(Label, u64)| {
+            if !kept(e.1) {
+                dropped += e.0.area() * 4;
+            }
+            kept(e.1)
+        };
+        self.labels.retain(|_, e| keep(e));
         let mut spare: Vec<_> = self.shapes.iter().filter(|(_, e)| !kept(e.1) && e.0.area() >= BIG).map(|(k, e)| (*k, e.1, e.0.area() * 4)).collect();
         spare.sort_by_key(|s| std::cmp::Reverse(s.1));
         let mut bytes = 0;
@@ -404,10 +415,15 @@ impl Paint {
             bytes <= SPARE_BYTES
         });
         spare.truncate(SPARE_SHAPES);
-        self.shapes.retain(|k, e| kept(e.1) || spare.iter().any(|s| s.0 == *k));
+        self.shapes.retain(|k, e| spare.iter().any(|s| s.0 == *k) || keep(e));
+        self.glyphs.retain(|_, e| keep(e));
+        self.figures.retain(|_, e| keep(e));
         self.sizes.retain(|_, e| kept(e.1));
-        self.glyphs.retain(|_, e| kept(e.1));
-        self.figures.retain(|_, e| kept(e.1));
+        self.dropped += dropped;
+        if self.dropped >= TRIM_BYTES {
+            self.dropped = 0;
+            give_back();
+        }
         self.frame += 1;
     }
 
@@ -439,6 +455,15 @@ impl Paint {
 
     fn stamp(&self) -> u64 {
         self.holding.map_or(self.frame, Hold::stamp)
+    }
+}
+
+/// The heap's free pages back to the system: glibc keeps what is freed below its top.
+fn give_back() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // Safety: no arguments to get wrong; it only walks the allocator's own lists.
+    unsafe {
+        libc::malloc_trim(0);
     }
 }
 
