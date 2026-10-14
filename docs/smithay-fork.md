@@ -28,3 +28,4 @@ subline은 [joonhoekim/smithay](https://github.com/joonhoekim/smithay)의 `subli
 | --- | --- | --- | --- |
 | `7784779a` | `DmabufState::create_global_with_filter_and_default_feedback_and_version`: feedback이 있는 linux-dmabuf global을 v6 아래(v4·v5)로 광고 | smithay는 feedback이 있으면 v6을 무조건 광고한다. GTK 4.18은 v6을 bind하고 v6에서 빠진 `main_device`를 기다리다 `tranche_done`에서 죽는다. feedback 없는 v3은 Mesa가 GPU를 못 찾아 소프트웨어 GL로 떨어진다 | 미제출 |
 | `92267d33` | `LibinputInputBackend`: `udev_assign_seat`·`resume`이 큐에 쌓은 이벤트를 `before_sleep`에서 꺼내 넘김 | libinput의 fd는 다음 입력에야 읽을 수 있게 된다. 시작할 때 붙어 있던 장치가 첫 터치나 키에야 컴포지터에 왔다(`tests/drm.rs`의 `devices_there_at_start_are_taken`) | 미제출 |
+| `08d7bdc0` | `GlesFrame`: 그린 텍스처마다 두던 읽기 펜스(`glFenceSync`)를 프레임 끝에 하나만 두고 그 프레임이 읽은 텍스처가 함께 쥔다 | freedreno는 펜스마다 일괄을 GPU에 내보내 프레임마다 약 19번 제출했고, Mesa 26.1.6은 제출마다 약 100바이트를 잃는다. 제출이 프레임마다 2번쯤으로 줄고 bench의 overview CPU 641 → 418 ms, render p90 3.20 → 1.53 ms. 프레임 가운데에 다른 컨텍스트가 그 텍스처에 쓰면 앞 프레임의 펜스를 기다린다 | 미제출 |

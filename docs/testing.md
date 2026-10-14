@@ -394,7 +394,7 @@ osk-window의 build p99는 1.9 → 3.9 ms로 늘었다: 층이 바뀌는 프레�
 | 설정 앱 시작 | 쉬면 0 | 186 MB (heap 62, libLLVM 40, libgallium 15) | |
 
 - 쉴 때는 거의 쓰지 않는다: 움직이는 것이 없으면 그리지 않고, 분마다 시계만 다시 그린다.
-- **바퀴마다 늘던 3 MB의 대부분은 Mesa다.** pixman에서는 같은 되풀이가 늘지 않는다. 풀리지 않은 할당은 freedreno가 GPU에 제출할 때마다 남기는 약 100바이트였다(Mesa 26.1.6). 30줄짜리 EGL 프로그램(렌더버퍼에 `glClear`와 `glFinish`를 2만 번)으로 subline 없이 재현된다: +2.2 MB, 펜스 종류와 스레드 컨텍스트(`GALLIUM_THREAD=0`)에 상관없다. subline은 프레임마다 약 19번 제출한다. Smithay의 `GlesFrame`이 그리는 텍스처마다 `glFenceSync`를 두고(`TextureSync::update_read`, 다른 컨텍스트가 그 텍스처에 쓰기 전에 기다리라고), freedreno는 펜스마다 일괄을 내보내기 때문이다. 그 펜스를 끈 포크 사본으로 재 보면(재기만 했다) 패널을 열고 닫는 되풀이에서 15초의 제출이 1475 → 223번, 늘어나는 것이 5번에 0.8 → 0.1 MB이고, bench는 overview CPU 704 → 429 ms와 render p90 3.39 → 1.44 ms, dock 456 → 363 ms와 1.78 → 0.89 ms, home render p90 2.07 → 0.80 ms였다. 고치는 곳은 포크다([남은 것](architecture.md#남은-것)).
+- **바퀴마다 늘던 3 MB의 대부분은 Mesa다.** pixman에서는 같은 되풀이가 늘지 않는다. 풀리지 않은 할당은 freedreno가 GPU에 제출할 때마다 남기는 약 100바이트였다(Mesa 26.1.6). 30줄짜리 EGL 프로그램(렌더버퍼에 `glClear`와 `glFinish`를 2만 번)으로 subline 없이 재현된다: +2.2 MB, 펜스 종류와 스레드 컨텍스트(`GALLIUM_THREAD=0`)에 상관없다. subline은 프레임마다 약 19번 제출한다. Smithay의 `GlesFrame`이 그리는 텍스처마다 `glFenceSync`를 두고(`TextureSync::update_read`, 다른 컨텍스트가 그 텍스처에 쓰기 전에 기다리라고), freedreno는 펜스마다 일괄을 내보내기 때문이다. 그 펜스를 끈 포크 사본으로 재 보면(재기만 했다) 패널을 열고 닫는 되풀이에서 15초의 제출이 1475 → 223번, 늘어나는 것이 5번에 0.8 → 0.1 MB이고, bench는 overview CPU 704 → 429 ms와 render p90 3.39 → 1.44 ms, dock 456 → 363 ms와 1.78 → 0.89 ms, home render p90 2.07 → 0.80 ms였다. 포크에서 고쳤다(아래 표). Mesa의 누수 자체는 [남은 것](architecture.md#남은-것)에 있다.
 - 시스템 탭의 비용은 그리기가 아니라 온도 읽기였다. 이 기기에는 hwmon 칩 83개와 열 영역 78개가 있고, 영역 하나를 읽으면 펌웨어에 묻는다(약 0.3 ms). 영역은 thermal_hwmon이 만든 hwmon 장치로도 보여 모두 두 번 읽혔고, 표본마다 칩의 이름과 라벨도 새로 읽었다.
 - 닫은 화면의 글자와 그림은 프레임 끝에 버려지지만, glibc는 힙 꼭대기 아래에서 풀린 페이지를 돌려주지 않는다. 시스템 탭의 네 모양을 지난 뒤 주 아레나의 7.4 MB가 비어 있으면서 RSS에 남아 있었다.
 - 설정 앱의 RSS 가운데 57 MB는 GTK의 GL 렌더러(Mesa, libLLVM)다. `GSK_RENDERER=cairo`면 129 MB(anon 90 → 36 MB)이지만 1904x3040을 CPU로 그리고, 컴포지터가 그 shm 버퍼를 올려야 한다.
@@ -405,6 +405,7 @@ osk-window의 build p99는 1.9 → 3.9 ms로 늘었다: 층이 바뀌는 프레�
 | --- | --- | --- |
 | 온도 파일을 한 번 찾아 두고, hwmon이 보여 주는 열 영역은 건너뛴다(`Sensors::inputs`·`read`) | 시스템 탭 10초에 샘플러 185 ms, 프로세스 255 ms | 97 ms, 164 ms |
 | `Paint`가 픽셀을 4 MB 버리면 `malloc_trim`(한 번 0.3~2 ms) | 한 바퀴 뒤 146.7 MB, 홈을 닫은 뒤 128.7 MB | 139.1 MB, 125.6 MB |
+| Smithay 포크: 읽기 펜스를 프레임에 하나만(`08d7bdc0`) | bench overview CPU 641 ms, render p90 3.20 ms, dock 430 ms·1.74 ms, home render p90 1.56 ms | 418 ms·1.53 ms, 343 ms·0.89 ms, 0.80 ms |
 
 bench는 가짜 기계(온도 하나)와 짧은 시나리오라 둘 다 거의 보이지 않는다(`malloc_trim`은 two-displays 한 번에 4번). 같은 날 `tools/bench.sh`는 home·osk·ribbon·screen-shader·two-displays의 CPU 시간이 기준선보다 16~48% 높았는데, 고치기 전 커밋(c1809bd)으로 two-displays와 ribbon-swipe를 다시 재도 같았다(635 대 646 ms, 273 대 284 ms). 기기의 상태라 기준선은 다시 쓰지 않았다.
 

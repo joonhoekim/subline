@@ -39,7 +39,7 @@ rustPlatform.buildRustPackage {
     lockFile = ../Cargo.lock;
     # The Smithay fork's revision in Cargo.lock. When it moves, put lib.fakeHash here, build,
     # and copy the hash nix reports (or: nix flake prefetch "git+https://github.com/joonhoekim/smithay.git?rev=<rev>").
-    outputHashes."smithay-0.7.0" = "sha256-54AyUHq7OmbJUw88UnT2OV/qekAlR4XmUYRjzU4rVWI=";
+    outputHashes."smithay-0.7.0" = "sha256-yMajk6XMx7NKDVXrIOe8hQ5PdZ+36vo7i3Sw8lG0Ybc=";
   };
 
   # Not the voice crate: it wants libclang and a Qualcomm SDK, and only the tablet has the NPU.
