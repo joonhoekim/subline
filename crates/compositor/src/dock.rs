@@ -721,10 +721,13 @@ impl Dock {
                         self.drag_to(cx, scene, kit, pos);
                         return;
                     }
-                    Some(DockTouch { target: Target::App { key, held: true, .. }, track, .. }) if (pos - track.start).x.hypot((pos - track.start).y) > threshold => {
-                        let (key, start) = (key.clone(), track.start);
-                        self.lift(cx, scene, kit, &key, start, pos);
-                        return;
+                    Some(DockTouch { target: Target::App { key, held: true, .. }, track, .. }) => {
+                        track.last = pos;
+                        if track.past(threshold) {
+                            let (key, start) = (key.clone(), track.start);
+                            self.lift(cx, scene, kit, &key, start, pos);
+                            return;
+                        }
                     }
                     _ => {}
                 }
