@@ -439,6 +439,7 @@ impl Subline {
             settings_reads: self.settings_reads,
             status: crate::status::Status::new(&self.providers, String::new()).names(),
             glyph_bakes: self.paint.glyph_bakes,
+            figure_bakes: self.paint.figure_bakes,
         }
     }
 

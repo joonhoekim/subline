@@ -8,9 +8,9 @@
 pub mod control;
 pub mod media;
 mod sampler;
+mod trends;
 
 use std::{
-    collections::VecDeque,
     sync::mpsc,
     time::{Duration, Instant},
 };
@@ -21,6 +21,7 @@ use subline_sysinfo as sysinfo;
 pub use control::SystemCommand;
 pub use media::{Media, MediaCommand, Player};
 pub use sampler::MonitorSample;
+pub use trends::{HISTORY, Trends};
 
 use crate::state::Subline;
 
@@ -159,41 +160,6 @@ impl Schedule {
     }
 }
 
-/// The last samples, for graphs.
-#[derive(Debug, Clone)]
-pub struct History<T> {
-    cap: usize,
-    items: VecDeque<T>,
-}
-
-impl<T> History<T> {
-    pub fn new(cap: usize) -> Self {
-        Self { cap, items: VecDeque::with_capacity(cap) }
-    }
-
-    pub fn push(&mut self, item: T) {
-        if self.items.len() == self.cap {
-            self.items.pop_front();
-        }
-        self.items.push_back(item);
-    }
-
-    pub fn clear(&mut self) {
-        self.items.clear();
-    }
-
-    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &T> {
-        self.items.iter()
-    }
-
-    pub fn latest(&self) -> Option<&T> {
-        self.items.back()
-    }
-}
-
-/// Samples kept for the monitor's graphs: two minutes at 1 Hz.
-const HISTORY: usize = 120;
-
 /// After the shell sets the brightness, readings are not believed for a while: the backlight is
 /// still getting there.
 const BRIGHTNESS_HOLD: Duration = Duration::from_secs(5);
@@ -286,7 +252,9 @@ pub struct Providers {
     pub media: Media,
     /// The player picked in the media tab, and when.
     chosen: Option<(String, Instant)>,
-    pub monitor: History<MonitorSample>,
+    /// The monitor's latest sample and its graphs, while the system tab is in sight.
+    pub monitor: Option<MonitorSample>,
+    pub trends: Trends,
     interest: Interest,
     control: Option<mpsc::Sender<control::Message>>,
     media_calls: Option<mpsc::Sender<media::Call>>,
@@ -305,7 +273,8 @@ impl Default for Providers {
             power: Power::default(),
             media: Media::default(),
             chosen: None,
-            monitor: History::new(HISTORY),
+            monitor: None,
+            trends: Trends::default(),
             interest: Interest::default(),
             control: None,
             media_calls: None,
@@ -392,7 +361,8 @@ impl Providers {
             Update::Media(m) => put(&mut self.media, m),
             Update::Monitor(sample) => {
                 if self.interest.watched(Domain::Monitor) {
-                    self.monitor.push(*sample);
+                    self.trends.push(&sample);
+                    self.monitor = Some(*sample);
                 }
                 true
             }
@@ -406,7 +376,8 @@ impl Providers {
         // TODO(미결): whether the monitor keeps sampling slowly while hidden, so its graphs are not
         // empty when it opens. For now it stops and forgets.
         if !self.interest.watched(Domain::Monitor) {
-            self.monitor.clear();
+            self.monitor = None;
+            self.trends.clear();
         }
         self.retime();
     }
@@ -522,28 +493,16 @@ mod tests {
     }
 
     #[test]
-    fn history_keeps_the_last() {
-        let mut h = History::new(3);
-        for i in 0..5 {
-            h.push(i);
-        }
-        assert_eq!(h.iter().copied().collect::<Vec<_>>(), [2, 3, 4]);
-        assert_eq!(h.latest(), Some(&4));
-        h.clear();
-        assert_eq!(h.latest(), None);
-    }
-
-    #[test]
     fn monitor_samples_only_while_watched() {
         let mut p = Providers::default();
         p.apply(Update::Monitor(Box::default()));
-        assert_eq!(p.monitor.iter().count(), 0);
+        assert_eq!((p.monitor.is_some(), p.trends.cpu.len()), (false, 0));
         p.watch(Consumer::Monitor, 1);
         p.apply(Update::Monitor(Box::default()));
         p.apply(Update::Monitor(Box::default()));
-        assert_eq!(p.monitor.iter().count(), 2);
+        assert_eq!((p.monitor.is_some(), p.trends.cpu.len(), p.trends.down.len()), (true, 2, 2));
         p.watch(Consumer::Monitor, 0);
-        assert_eq!(p.monitor.iter().count(), 0, "forgotten when nobody watches");
+        assert_eq!((p.monitor.is_some(), p.trends.cpu.len()), (false, 0), "forgotten when nobody watches");
     }
 
     #[test]

@@ -21,6 +21,28 @@ pub struct MonitorSample {
     pub gpu: Option<sysinfo::Gpu>,
 }
 
+impl MonitorSample {
+    /// The GPU that tells how busy it is, else the one that tells its clock.
+    pub fn gpu_device(&self) -> Option<&sysinfo::gpu::GpuDevice> {
+        let g = self.gpu.as_ref()?;
+        g.devices.iter().find(|d| d.busy.is_some()).or_else(|| g.devices.iter().find(|d| d.hz.is_some()))
+    }
+
+    /// Read and written [B/s], all disks.
+    pub fn disk_rates(&self) -> Option<(f64, f64)> {
+        let disks = self.disks.as_ref()?;
+        let sum = |f: fn(&sysinfo::disk::Device) -> Option<f64>| disks.devices.iter().filter_map(f).fold(0.0, |a, b| a + b.max(0.0));
+        disks.devices.iter().any(|d| d.read_rate.is_some()).then(|| (sum(|d| d.read_rate), sum(|d| d.write_rate)))
+    }
+
+    /// Down and up [B/s] over all interfaces, while one is up.
+    pub fn network_rates(&self) -> Option<(f64, f64)> {
+        let net = self.network.as_ref()?;
+        let sum = |f: fn(&sysinfo::net::Interface) -> Option<f64>| net.interfaces.iter().filter_map(f).fold(0.0, |a, b| a + b.max(0.0));
+        net.interfaces.iter().any(|i| i.up).then(|| (sum(|i| i.receive_rate), sum(|i| i.send_rate)))
+    }
+}
+
 /// The monitor's previous sample, for rates, and whether there is a GPU to ask.
 #[derive(Default)]
 struct Monitor {

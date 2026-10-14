@@ -173,15 +173,7 @@ impl Glyph {
 
     /// Drawn at `scale`, for a buffer of its own.
     pub fn raster(self, scale: f64) -> Label {
-        let size = self.size();
-        let (w, h) = (((size.w as f64 * scale).round() as u32).max(1), ((size.h as f64 * scale).round() as u32).max(1));
-        let mut pixmap = resvg::tiny_skia::Pixmap::new(w, h).expect("glyph size");
-        if let Ok(tree) = resvg::usvg::Tree::from_str(&self.svg(), &Default::default()) {
-            let (kx, ky) = (w as f32 / size.w as f32, h as f32 / size.h as f32);
-            resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(kx, ky), &mut pixmap.as_mut());
-        }
-        let bgra: Vec<u8> = pixmap.data().chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
-        Label::from_pixels(&bgra, (w as i32, h as i32), size)
+        Label::from_svg(&self.svg(), self.size(), scale)
     }
 }
 

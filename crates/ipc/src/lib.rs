@@ -407,6 +407,9 @@ pub struct ShellState {
     /// How many times a status glyph has been drawn anew.
     #[serde(default)]
     pub glyph_bakes: u64,
+    /// How many times a figure of the system tab (a gauge, a chart, dots) has been drawn anew.
+    #[serde(default)]
+    pub figure_bakes: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

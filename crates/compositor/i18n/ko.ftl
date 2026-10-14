@@ -60,6 +60,19 @@ monitor-battery-charging = { $percent }% · 충전 중
 monitor-battery-discharging = { $percent }% · 사용 중
 monitor-battery-full = { $percent }% · 충전 완료
 monitor-battery-not-charging = { $percent }% · 충전 안 함
+monitor-cores = 코어 { $count }개
+monitor-of = 전체 { $total }
+monitor-charging = 충전 중
+monitor-discharging = 사용 중
+monitor-full = 충전 완료
+monitor-not-charging = 충전 안 함
+monitor-disk-io = 디스크 입출력
+monitor-disk-short = 읽기 { $read } · 쓰기 { $write }
+monitor-storage = 저장 공간
+monitor-storage-of = 저장 공간 { $space }
+monitor-gpu-disk = GPU · 디스크
+monitor-battery-state = 배터리 { $state }
+monitor-temp-short = 온도
 
 ## 미디어 탭
 

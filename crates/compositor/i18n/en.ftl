@@ -60,6 +60,19 @@ monitor-battery-charging = { $percent }% · Charging
 monitor-battery-discharging = { $percent }% · On battery
 monitor-battery-full = { $percent }% · Charged
 monitor-battery-not-charging = { $percent }% · Not charging
+monitor-cores = { $count } cores
+monitor-of = of { $total }
+monitor-charging = Charging
+monitor-discharging = On battery
+monitor-full = Charged
+monitor-not-charging = Not charging
+monitor-disk-io = Disk I/O
+monitor-disk-short = R { $read } · W { $write }
+monitor-storage = Storage
+monitor-storage-of = Storage { $space }
+monitor-gpu-disk = GPU · Disk
+monitor-battery-state = Battery { $state }
+monitor-temp-short = Temp
 
 ## The media tab
 

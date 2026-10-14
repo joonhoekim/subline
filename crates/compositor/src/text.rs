@@ -215,6 +215,18 @@ impl Label {
         let buffer = MemoryRenderBuffer::from_slice(bgra, Fourcc::Argb8888, pixels, 1, Transform::Normal, None);
         Label { buffer, pixels, size }
     }
+
+    /// An SVG drawn `size` big (logical, its view box) at `scale`.
+    pub fn from_svg(svg: &str, size: Size<i32, Logical>, scale: f64) -> Self {
+        let (w, h) = (((size.w as f64 * scale).round() as u32).max(1), ((size.h as f64 * scale).round() as u32).max(1));
+        let mut pixmap = resvg::tiny_skia::Pixmap::new(w, h).expect("svg size");
+        if let Ok(tree) = resvg::usvg::Tree::from_str(svg, &Default::default()) {
+            let (kx, ky) = (w as f32 / size.w as f32, h as f32 / size.h as f32);
+            resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(kx, ky), &mut pixmap.as_mut());
+        }
+        let bgra: Vec<u8> = pixmap.data().chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
+        Label::from_pixels(&bgra, (w as i32, h as i32), size)
+    }
 }
 
 /// A filled rounded rectangle (`radius` and `size` logical, `color` premultiplied RGBA).
@@ -259,6 +271,7 @@ pub struct Paint {
     shapes: HashMap<(i32, i32, i32, [u8; 4], u64), (Label, u64)>,
     sizes: HashMap<(String, u32, Block), (Size<i32, Logical>, u64)>,
     glyphs: HashMap<(Glyph, u64), (Label, u64)>,
+    figures: HashMap<(u64, u64), (Label, u64)>,
     frame: u64,
     /// Each display's last frame, by name: what it used then is kept until it draws again.
     drawn: Vec<(String, u64)>,
@@ -267,6 +280,8 @@ pub struct Paint {
     pub big_shape_bakes: u64,
     /// How many status glyphs have been rasterized.
     pub glyph_bakes: u64,
+    /// How many figures (gauges, charts) have been rasterized.
+    pub figure_bakes: u64,
 }
 
 /// A shape is big from this many pixels on.
@@ -329,6 +344,18 @@ impl Paint {
         &entry.0
     }
 
+    /// A picture drawn by `make` at `scale`, kept by `key`: whatever tells it from every other.
+    pub fn figure(&mut self, key: u64, scale: f64, make: impl FnOnce() -> Label) -> &Label {
+        let frame = self.stamp();
+        let Self { figures, figure_bakes, .. } = self;
+        let entry = figures.entry((key, (scale * 100.0) as u64)).or_insert_with(|| {
+            *figure_bakes += 1;
+            (make(), frame)
+        });
+        entry.1 = entry.1.max(frame);
+        &entry.0
+    }
+
     pub fn width(&mut self, text: &str, size: f32) -> i32 {
         self.text.measure(text, size, LINE).w
     }
@@ -380,6 +407,7 @@ impl Paint {
         self.shapes.retain(|k, e| kept(e.1) || spare.iter().any(|s| s.0 == *k));
         self.sizes.retain(|_, e| kept(e.1));
         self.glyphs.retain(|_, e| kept(e.1));
+        self.figures.retain(|_, e| kept(e.1));
         self.frame += 1;
     }
 
@@ -398,7 +426,7 @@ impl Paint {
     /// What `hold` holds goes at the frame's end unless used.
     pub fn release(&mut self, hold: Hold) {
         let (held, frame) = (hold.stamp(), self.frame);
-        for e in self.labels.values_mut().map(|e| &mut e.1).chain(self.shapes.values_mut().map(|e| &mut e.1)).chain(self.sizes.values_mut().map(|e| &mut e.1)).chain(self.glyphs.values_mut().map(|e| &mut e.1)) {
+        for e in self.labels.values_mut().map(|e| &mut e.1).chain(self.shapes.values_mut().map(|e| &mut e.1)).chain(self.sizes.values_mut().map(|e| &mut e.1)).chain(self.glyphs.values_mut().map(|e| &mut e.1)).chain(self.figures.values_mut().map(|e| &mut e.1)) {
             if *e == held {
                 *e = frame;
             }

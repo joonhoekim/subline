@@ -191,13 +191,12 @@ where
 /// A sparkline as bars `step` apart, the newest at the right: each of `values` (0..=`max`) a bar
 /// `bar` wide up from `rect`'s bottom, at least 1 px tall so a quiet stretch still shows; only as
 /// many of the latest as fit.
-pub fn spark_bars(values: &[f64], max: f64, rect: Rectangle<i32, Logical>, step: i32, bar: i32) -> Vec<Rectangle<i32, Logical>> {
+pub fn spark_bars(values: impl DoubleEndedIterator<Item = f64>, max: f64, rect: Rectangle<i32, Logical>, step: i32, bar: i32) -> Vec<Rectangle<i32, Logical>> {
     let fit = (rect.size.w / step.max(1)).max(0) as usize;
-    let shown = &values[values.len().saturating_sub(fit)..];
     let right = rect.loc.x + rect.size.w;
-    shown
-        .iter()
+    values
         .rev()
+        .take(fit)
         .enumerate()
         .map(|(k, v)| {
             let h = ((v / max).clamp(0.0, 1.0) * rect.size.h as f64).round().max(1.0) as i32;
@@ -221,7 +220,7 @@ mod tests {
     #[test]
     fn spark_bars_stand_on_the_bottom_newest_at_the_right() {
         let rect = Rectangle::new((10, 100).into(), (20, 40).into());
-        let bars = spark_bars(&[100.0, 0.0, 50.0, 25.0, 200.0, 50.0], 100.0, rect, 4, 3);
+        let bars = spark_bars([100.0, 0.0, 50.0, 25.0, 200.0, 50.0].into_iter(), 100.0, rect, 4, 3);
         assert_eq!(bars.len(), 5, "as many as fit");
         assert_eq!(bars[0], Rectangle::new((27, 120).into(), (3, 20).into()), "the newest, half tall, at the right");
         assert_eq!(bars[1], Rectangle::new((23, 100).into(), (3, 40).into()), "over the top is the top");
@@ -229,6 +228,6 @@ mod tests {
         assert_eq!(bars[4].size.h, 1, "zero still shows");
         assert_eq!(bars[4].loc.x, 11);
         assert!(bars.iter().all(|b| b.loc.y + b.size.h == 140));
-        assert!(spark_bars(&[], 100.0, rect, 4, 3).is_empty());
+        assert!(spark_bars(std::iter::empty(), 100.0, rect, 4, 3).is_empty());
     }
 }

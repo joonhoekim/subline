@@ -8,6 +8,9 @@ pub const DIM_COOL: [u8; 4] = [160, 163, 170, 255];
 pub const FAINT_COOL: [u8; 4] = [128, 131, 138, 255];
 /// The default of `appearance.accent`; the focus line follows the setting, these shell parts do not yet.
 pub const ACCENT: [u8; 4] = [53, 132, 228, 255];
+/// Something near its limit, and at it.
+pub const AMBER: [u8; 4] = [229, 165, 10, 255];
+pub const RED: [u8; 4] = [237, 51, 59, 255];
 
 pub const PANEL_BG: [u8; 4] = [33, 36, 41, 247];
 pub const OSD_BG: [u8; 4] = [33, 36, 41, 245];

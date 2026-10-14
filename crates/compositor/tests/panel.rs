@@ -175,6 +175,73 @@ fn tabs_can_be_turned_off() {
     watchers(&c, 0);
 }
 
+/// The system tab drawn in `style` with the fake machine: memory at 48 %, a battery at 80 %.
+fn system_tab(style: &str) -> Compositor {
+    let c = Compositor::start_configured("952x1520", 0, &format!("version = 1\n[panel]\nsystem_style = \"{style}\"\n"));
+    c.action(Action::Notifications);
+    c.wait_still();
+    c.tap(at(TABS[1], TAB_Y));
+    wait_tab(&c, "monitor");
+    watchers(&c, 1);
+    c
+}
+
+const ACCENT: [u8; 3] = [53, 132, 228];
+
+fn near(a: [u8; 3], b: [u8; 3]) -> bool {
+    a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 8)
+}
+
+/// Waits until some pixel of the box from `from` to `to` is near `color`.
+fn wait_color(c: &Compositor, what: &str, from: (usize, usize), to: (usize, usize), color: [u8; 3]) {
+    wait_for(what, || {
+        let shot = c.screenshot();
+        (from.1..to.1).any(|y| (from.0..to.0).any(|x| near(shot.pixel((x, y)), color))).then_some(())
+    });
+}
+
+#[test]
+fn the_list_style_draws_no_figures() {
+    let c = system_tab("list");
+    wait_color(&c, "the memory bar", (240, 216), (300, 222), ACCENT);
+    assert_eq!(c.state().figure_bakes, 0);
+    // Another style is taken up as the settings file changes.
+    c.configure("version = 1\n[panel]\nsystem_style = \"dots\"\n");
+    wait_color(&c, "the black card", (640, 92), (660, 98), [17, 18, 20]);
+}
+
+#[test]
+fn the_cards_style_rings_the_battery() {
+    let c = system_tab("cards");
+    // The battery's card is the fourth, right of the temperature's; its ring is filled past
+    // its right side at 80 %, and not at all where the memory's ring, at 48 %, ends left of its top.
+    wait_color(&c, "the battery's ring", (545, 220), (552, 226), ACCENT);
+    let shot = c.screenshot();
+    assert!(near(shot.pixel((531, 107)), ACCENT), "the memory's ring starts from its top");
+    assert!(!near(shot.pixel((509, 109)), ACCENT), "and stops short of it");
+    assert!(c.state().figure_bakes > 0);
+}
+
+#[test]
+fn the_graphs_style_charts_memory() {
+    let c = system_tab("graphs");
+    // The memory chart's line ends in a dot at the right edge, halfway up.
+    wait_color(&c, "the memory chart's end", (700, 226), (712, 244), ACCENT);
+    assert!(c.state().figure_bakes > 0);
+}
+
+#[test]
+fn the_dots_style_is_a_black_card() {
+    let c = system_tab("dots");
+    wait_color(&c, "the black card", (640, 92), (660, 98), [17, 18, 20]);
+    // The battery's tile, the third, lights eight of its ten dots.
+    let shot = c.screenshot();
+    let dots: Vec<bool> = (0..10).map(|k| near(shot.pixel((574 + 12 * k, 277)), [242, 242, 242])).collect();
+    assert_eq!(dots, [true, true, true, true, true, true, true, true, false, false]);
+    assert!(near(shot.pixel((682, 277)), [42, 43, 46]), "the rest dark");
+    assert!(c.state().figure_bakes > 0);
+}
+
 /// An MPRIS player of the test's own, which notes what it is asked.
 struct Fake {
     calls: Arc<Mutex<Vec<String>>>,
