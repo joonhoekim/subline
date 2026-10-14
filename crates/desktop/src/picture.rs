@@ -22,6 +22,22 @@ pub fn image_pixels(w: i32, h: i32, stride: i32, alpha: bool, bits: i32, channel
     Some((out, w as u32, h as u32))
 }
 
+/// StatusNotifierItem's pixmap: ARGB32 in network byte order (A, R, G, B), straight alpha.
+pub fn argb32_pixels(w: i32, h: i32, data: &[u8]) -> Option<Pixels> {
+    let (w, h) = (usize::try_from(w).ok()?, usize::try_from(h).ok()?);
+    if w == 0 || h == 0 || data.len() < w * h * 4 {
+        return None;
+    }
+    let out = data[..w * h * 4]
+        .chunks_exact(4)
+        .flat_map(|p| {
+            let a = p[0] as u32;
+            [(p[3] as u32 * a / 255) as u8, (p[2] as u32 * a / 255) as u8, (p[1] as u32 * a / 255) as u8, p[0]]
+        })
+        .collect();
+    Some((out, w as u32, h as u32))
+}
+
 /// Down to `px` on the longer side by averaging; smaller pictures stay as they are.
 pub fn shrink(pixels: &[u8], w: u32, h: u32, px: u32) -> Pixels {
     if w.max(h) <= px {
@@ -103,6 +119,16 @@ mod tests {
         assert!(image_pixels(2, 2, 8, false, 8, 4, &rgb).is_none(), "channels must match alpha");
         assert!(image_pixels(2, 2, 8, true, 8, 4, &rgba[..12]).is_none(), "short data");
         assert!(image_pixels(2, 2, 8, true, 16, 4, &rgba).is_none(), "8 bits a sample only");
+    }
+
+    #[test]
+    fn network_order_argb_becomes_premultiplied_bgra() {
+        let argb = [255, 255, 0, 0, 128, 0, 0, 255, 0, 9, 9, 9, 255, 10, 20, 30];
+        let (px, w, h) = argb32_pixels(2, 2, &argb).unwrap();
+        assert_eq!((w, h), (2, 2));
+        assert_eq!(px, [0, 0, 255, 255, 128, 0, 0, 128, 0, 0, 0, 0, 30, 20, 10, 255]);
+        assert!(argb32_pixels(2, 2, &argb[..12]).is_none(), "short data");
+        assert!(argb32_pixels(0, 2, &argb).is_none());
     }
 
     #[test]

@@ -51,6 +51,9 @@ const CELL_USED: [u8; 4] = [120, 122, 128, 255];
 const CELL_MAX: i32 = 7;
 const CELL_GAP: i32 = 2;
 const BOX_TEXT_CURRENT: [u8; 4] = [20, 20, 20, 255];
+/// The tray's dot, while an item asks for attention; a finger takes it this much wider.
+const TRAY_DOT: i32 = 8;
+const TRAY_HIT: i32 = 10;
 /// The badge with the number of the grid the display shows.
 const GRID_BG: [u8; 4] = [78, 82, 94, 255];
 
@@ -66,6 +69,8 @@ pub struct StripLayout {
     pub more: (bool, bool),
     /// Keeps its place while the panel comes out over it, so nothing moves under the finger.
     pub count: Option<(Rectangle<i32, Logical>, usize)>,
+    /// After the count, while a tray item asks for attention.
+    pub tray: Option<Rectangle<i32, Logical>>,
     /// Which grid the display shows, beside its cells, while there is more than one.
     pub grid: Option<(Rectangle<i32, Logical>, usize)>,
     pub status: Rectangle<i32, Logical>,
@@ -100,6 +105,8 @@ pub struct StripFacts {
     pub notes: usize,
     /// Grids there are.
     pub grids: usize,
+    /// A tray item asks for attention.
+    pub attention: bool,
 }
 
 impl Strip {
@@ -142,10 +149,11 @@ impl Strip {
         let notes = facts.notes;
         let count_w = if notes > 0 { BOX.max(8 + 7 * notes.to_string().len() as i32) } else { 0 };
         let count_gap = if count_w > 0 { 2 * ICON_GAP } else { 0 };
+        let dot_w = if facts.attention { TRAY_DOT + 2 * ICON_GAP } else { 0 };
 
         let ws = &layout.workspaces()[layout.active_workspace()];
         let columns = if cx.settings.flag("strip.ribbon_icons") { ws.columns() } else { &[] };
-        let room = (status.loc.x - left_end - 4 * PAD - count_w - count_gap).max(0);
+        let room = (status.loc.x - left_end - 4 * PAD - count_w - count_gap - dot_w).max(0);
         let fit = ((room + ICON_GAP) / (ICON + ICON_GAP)).max(1) as usize;
         let active = ws.active_column();
         let first = active.saturating_sub(fit / 2).min(columns.len().saturating_sub(fit));
@@ -160,8 +168,10 @@ impl Strip {
         let n = shown_cols.len() as i32;
         let width = n * ICON + (n - 1).max(0) * ICON_GAP;
         let gap = if n > 0 { count_gap } else { 0 };
-        let left = view.loc.x + (view.size.w - width - gap - count_w) / 2;
+        let left = view.loc.x + (view.size.w - width - gap - count_w - dot_w) / 2;
         let count = (count_w > 0).then(|| (Rectangle::new((left + width + gap, boxes_y).into(), (count_w, BOX).into()), notes));
+        let after = left + width + gap + count_w;
+        let tray = facts.attention.then(|| Rectangle::new((after + if n > 0 || count_w > 0 { 2 * ICON_GAP } else { 0 }, view.loc.y + (STRIP_H - TRAY_DOT) / 2).into(), (TRAY_DOT, TRAY_DOT).into()));
         let icons: Vec<StripIcon> = shown_cols
             .iter()
             .zip(0..)
@@ -186,9 +196,13 @@ impl Strip {
             Some((r, _)) => (from.min(r.loc.x as f64), (r.loc.x + r.size.w) as f64),
             None => (from, to),
         };
+        let (from, to) = match tray {
+            Some(r) => (from.min(r.loc.x as f64), (r.loc.x + r.size.w) as f64),
+            None => (from, to),
+        };
         let bounds = ((left_end as f64 + from) / 2.0, (to + status.loc.x as f64) / 2.0);
         let more = (first > 0, first + shown_cols.len() < columns.len());
-        StripLayout { home, workspaces, cells, icons, more, count, grid: badge, status, bounds }
+        StripLayout { home, workspaces, cells, icons, more, count, tray, grid: badge, status, bounds }
     }
 
     /// As measured for a hit rather than drawn.
@@ -245,6 +259,10 @@ impl Strip {
         layout.count.is_some_and(|(r, _)| (r.loc.x as f64..=(r.loc.x + r.size.w) as f64).contains(&x))
     }
 
+    pub fn tray_at(layout: &StripLayout, x: f64) -> bool {
+        layout.tray.is_some_and(|r| ((r.loc.x - TRAY_HIT) as f64..=(r.loc.x + r.size.w + TRAY_HIT) as f64).contains(&x))
+    }
+
     /// A click on the strip: on the left home's circle, the grid's number or its cells, each only
     /// where it is; beside the windows the notifications; elsewhere what a tap at the top edge
     /// there does. None off the strip.
@@ -259,6 +277,11 @@ impl Strip {
             return Some(StripClick::Left(Self::target_at(cx, &layout, pos.x)));
         }
         // A mouse cannot pull the notifications down: a click beside the windows opens them.
+        if let TopZone::Center { x } = zone
+            && Self::tray_at(&layout, x)
+        {
+            return Some(StripClick::Tray);
+        }
         if let TopZone::Center { x } = zone
             && Self::window_at(&layout, x).is_none()
         {
@@ -314,6 +337,9 @@ impl Strip {
             let alpha = (1.0 - out) as f32;
             elements.extend(crate::draw::pill(paint, renderer, &n.to_string(), FONT_SMALL, WHITE, ACCENT, rect, scale, alpha));
         }
+        if let Some(rect) = layout.tray.filter(|_| out < 1.0) {
+            elements.extend(paint.rounded(rect.size, TRAY_DOT / 2, crate::theme::AMBER, scale).shell(renderer, rect.loc, scale, (1.0 - out) as f32));
+        }
         let shown: Vec<_> = layout.icons.iter().filter(|i| i.shown).map(|i| i.rect).collect();
         if let (Some(a), Some(b)) = (shown.first(), shown.last()) {
             let pad = ICON_GAP / 2;
@@ -360,6 +386,8 @@ impl Strip {
 pub enum StripClick {
     Left(Option<StripTarget>),
     Notifications,
+    /// The tray's dot.
+    Tray,
     Edge(TopZone),
 }
 
@@ -370,7 +398,7 @@ impl Subline {
     }
 
     pub fn strip_facts(&self) -> StripFacts {
-        StripFacts { status: Status::new(&self.providers, crate::time::clock(), self.screencast.since().is_some()), notes: self.notes.list.len(), grids: self.grid_count() }
+        StripFacts { status: Status::new(&self.providers, crate::time::clock(), self.screencast.since().is_some()), notes: self.notes.list.len(), grids: self.grid_count(), attention: self.providers.tray.attention() }
     }
 
     /// The strip of the display at hand, as measured for a hit.
@@ -409,6 +437,10 @@ impl Subline {
                 self.displays.desk_mut().shell.panel.settle(PanelKind::Notifications, open, Instant::now(), self.recognizer.config.spring_omega);
                 self.request_redraw();
             }
+            StripClick::Tray => {
+                self.panel_open_tab(crate::panel::PageId::Tray);
+                self.request_redraw();
+            }
             StripClick::Edge(zone) => {
                 self.top_zone = Some(zone);
                 self.edge_outcome(subline_gesture::EdgeOutcome::Tap);
@@ -439,6 +471,10 @@ impl Subline {
 
     pub fn strip_count_at(&mut self, x: f64) -> bool {
         self.strip_layout_now().is_some_and(|l| Strip::count_at(&l, x))
+    }
+
+    pub fn strip_tray_at(&mut self, x: f64) -> bool {
+        self.strip_layout_now().is_some_and(|l| Strip::tray_at(&l, x))
     }
 
     /// The strip of display `here`, as drawn.

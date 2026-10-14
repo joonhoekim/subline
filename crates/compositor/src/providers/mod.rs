@@ -1,10 +1,10 @@
 //! What the shell shows of the system: one typed snapshot per domain, one source per fact, read
 //! only as often as whoever shows it needs while it is shown.
 //!
-//! Five threads feed the snapshots: `control` (D-Bus services, `wpctl` and `pw-dump`, and every
+//! Six threads feed the snapshots: `control` (D-Bus services, `wpctl` and `pw-dump`, and every
 //! command), `sampler` (sysfs and /proc through subline-sysinfo), `bluez` (BlueZ's signals),
-//! `media` (MPRIS signals) and `calendar` (a vdir of iCalendar files, the days in sight). The
-//! first two wake on a [`Schedule`] made from the [`Interest`] of the consumers being shown.
+//! `media` (MPRIS signals), `calendar` (a vdir of iCalendar files, the days in sight) and `tray`
+//! (the StatusNotifierItems registered with subline's watcher). The first two wake on a [`Schedule`] made from the [`Interest`] of the consumers being shown.
 
 mod bluez;
 pub mod calendar;
@@ -14,6 +14,7 @@ pub mod logind;
 pub mod media;
 mod sampler;
 mod trends;
+pub mod tray;
 
 use std::{
     sync::{Arc, mpsc},
@@ -28,6 +29,7 @@ pub use control::{BluetoothOp, SystemCommand};
 pub use media::{Media, MediaCommand, Player};
 pub use sampler::MonitorSample;
 pub use trends::{HISTORY, Trends};
+pub use tray::{Tray, TrayCommand};
 
 use crate::state::Subline;
 
@@ -70,7 +72,7 @@ impl Consumer {
     fn wants(self) -> (&'static [Domain], Duration) {
         use Domain::*;
         match self {
-            Consumer::Strip => (&[Battery, Backlight, Network, Bluetooth], Duration::from_secs(5)),
+            Consumer::Strip => (&[Battery, Backlight, Network, Bluetooth, Tray], Duration::from_secs(5)),
             Consumer::ControlCenter => (&[Battery, Backlight, Network, Bluetooth, Audio, Power, Media], Duration::from_secs(2)),
             Consumer::Monitor => (&[Monitor, Battery], Duration::from_secs(1)),
             Consumer::Media => (&[Media], Duration::from_secs(1)),
@@ -107,9 +109,11 @@ pub enum Domain {
     WifiList,
     /// PipeWire's sinks and sources.
     Sound,
+    /// The tray's items; they come by signals, and the strip shows whether one asks for attention.
+    Tray,
 }
 
-const DOMAINS: usize = 11;
+const DOMAINS: usize = 12;
 const ALL_DOMAINS: [Domain; DOMAINS] = [
     Domain::Battery,
     Domain::Backlight,
@@ -122,6 +126,7 @@ const ALL_DOMAINS: [Domain; DOMAINS] = [
     Domain::Calendar,
     Domain::WifiList,
     Domain::Sound,
+    Domain::Tray,
 ];
 
 /// How often each domain is to be read; None while nobody shows it.
@@ -297,6 +302,7 @@ pub enum Update {
     Calendar(Arc<Agenda>),
     WifiList(WifiList),
     Sound(subline_services::audio::Audio),
+    Tray(Arc<Tray>),
     /// A command on a network or a device (by its key) is under way, or done.
     Busy(String, bool),
     Failed(Failure),
@@ -315,6 +321,7 @@ impl Update {
             Update::Monitor(_) => Domain::Monitor,
             Update::Calendar(_) => Domain::Calendar,
             Update::WifiList(_) => Domain::WifiList,
+            Update::Tray(_) => Domain::Tray,
             Update::Sound(_) | Update::Busy(..) | Update::Failed(_) => Domain::Sound,
         }
     }
@@ -350,6 +357,9 @@ pub struct Providers {
     pub calendar: Arc<Agenda>,
     calendar_days: Option<(subline_calendar::NaiveDate, subline_calendar::NaiveDate)>,
     calendar_wants: Option<mpsc::Sender<calendar::Message>>,
+    /// The tray's items, and the menu open.
+    pub tray: Arc<Tray>,
+    tray_commands: Option<tray::Commands>,
     interest: Interest,
     control: Option<mpsc::Sender<control::Message>>,
     media_calls: Option<mpsc::Sender<media::Call>>,
@@ -377,6 +387,8 @@ impl Default for Providers {
             calendar: Arc::default(),
             calendar_days: None,
             calendar_wants: None,
+            tray: Arc::default(),
+            tray_commands: None,
             interest: Interest::default(),
             control: None,
             media_calls: None,
@@ -411,6 +423,13 @@ impl Providers {
     pub fn media_command_to(&self, player: &Player, command: MediaCommand) {
         if let Some(tx) = &self.media_calls {
             let _ = tx.send(media::Call { player: player.player.clone(), track: player.track.clone(), command });
+        }
+    }
+
+    /// To the tray thread, which tells the app.
+    pub fn tray_command(&self, command: TrayCommand) {
+        if let Some(commands) = &self.tray_commands {
+            commands.send(command);
         }
     }
 
@@ -478,6 +497,11 @@ impl Providers {
                 changed
             }
             Update::WifiList(w) => put(&mut self.wifi_list, w),
+            Update::Tray(t) => {
+                let changed = *self.tray != *t;
+                self.tray = t;
+                changed
+            }
             Update::Sound(s) => put(&mut self.sound, s),
             Update::Busy(key, on) => {
                 self.busy.retain(|k| *k != key);
@@ -555,6 +579,11 @@ impl Subline {
     /// MPRIS players on the session bus, and commands to them.
     pub fn providers_media_start(&mut self) {
         self.providers.media_calls = Some(media::start(updates(&self.loop_handle)));
+    }
+
+    /// The tray's watcher on the session bus, and the items that register with it.
+    pub fn providers_tray_start(&mut self) {
+        self.providers.tray_commands = Some(tray::start(updates(&self.loop_handle)));
     }
 
     /// The calendars of the vdir, read while the calendar tab is in sight.

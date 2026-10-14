@@ -228,6 +228,47 @@ fn icon_path(name: &str) -> Option<PathBuf> {
     desktop::system_data_dirs().iter().flat_map(|d| ["svg", "png"].map(|ext| d.join(format!("pixmaps/{name}.{ext}")))).find(|p| p.is_file())
 }
 
+/// A tray item's icon by name: under the item's own theme path (flat, or laid out as hicolor),
+/// then the shell's themes in the folders status icons are kept in.
+pub fn status_icon_path(name: &str, theme_path: &str) -> Option<PathBuf> {
+    if name.is_empty() {
+        return None;
+    }
+    if Path::new(name).is_absolute() {
+        return Some(PathBuf::from(name)).filter(|p| p.is_file());
+    }
+    let mut themes: Vec<PathBuf> = Vec::new();
+    if !theme_path.is_empty() {
+        let own = PathBuf::from(theme_path);
+        if let Some(p) = ["svg", "png"].iter().map(|ext| own.join(format!("{name}.{ext}"))).find(|p| p.is_file()) {
+            return Some(p);
+        }
+        themes.push(own.join("hicolor"));
+        themes.push(own);
+    }
+    if let Some(p) = icon_path(name) {
+        return Some(p);
+    }
+    let bases: Vec<PathBuf> = desktop::data_dirs().into_iter().map(|d| d.join("icons")).collect();
+    themes.extend(THEMES.iter().flat_map(|t| bases.iter().map(move |b| b.join(t))));
+    const KINDS: [&str; 5] = ["status", "apps", "devices", "panel", "notifications"];
+    for dir in &themes {
+        for kind in KINDS {
+            let svg = dir.join(format!("scalable/{kind}/{name}.svg"));
+            if svg.is_file() {
+                return Some(svg);
+            }
+            for size in SIZES.iter().chain(&[24, 22, 16]) {
+                let png = dir.join(format!("{size}x{size}/{kind}/{name}.png"));
+                if png.is_file() {
+                    return Some(png);
+                }
+            }
+        }
+    }
+    None
+}
+
 /// Pixels for an Argb8888 buffer: B, G, R, A in memory, premultiplied (resvg already is).
 fn decode(path: &Path, px: u32) -> Option<(Vec<u8>, u32, u32)> {
     let (rgba, w, h) = if path.extension().is_some_and(|e| e == "svg") { svg(path, px)? } else { png(path)? };
@@ -311,5 +352,19 @@ mod tests {
         assert_eq!((alpha(10, 0), alpha(0, 10), alpha(10, 10), alpha(3, 3)), (255, 255, 255, 255));
         assert!(alpha(1, 1) < 255, "the curve is antialiased");
         assert_eq!(out[0..3], [0, 0, 0], "color goes with alpha, premultiplied");
+    }
+
+    #[test]
+    fn a_status_icon_is_found_under_its_own_theme_path() {
+        let dir = std::env::temp_dir().join(format!("subline-status-icon-{}", std::process::id()));
+        fs::create_dir_all(dir.join("hicolor/22x22/status")).unwrap();
+        fs::write(dir.join("flat.png"), b"").unwrap();
+        fs::write(dir.join("hicolor/22x22/status/laid-out.png"), b"").unwrap();
+        let theme = dir.to_str().unwrap();
+        assert_eq!(status_icon_path("flat", theme), Some(dir.join("flat.png")));
+        assert_eq!(status_icon_path("laid-out", theme), Some(dir.join("hicolor/22x22/status/laid-out.png")));
+        assert_eq!(status_icon_path("subline-no-such-icon", theme), None);
+        assert_eq!(status_icon_path("", theme), None);
+        let _ = fs::remove_dir_all(dir);
     }
 }

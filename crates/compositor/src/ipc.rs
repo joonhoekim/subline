@@ -303,6 +303,7 @@ impl Subline {
             Request::State => {
                 let mut state = self.shell_state();
                 state.control = self.cc_state();
+                state.tray = self.tray_state();
                 Ok(Response::State(state))
             }
             Request::Bindings => Ok(Response::Bindings(
@@ -496,6 +497,7 @@ impl Subline {
             auto_brightness: self.brightness_state(),
             control: None,
             chooser: self.chooser_state(),
+            tray: None,
         }
     }
 

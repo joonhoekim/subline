@@ -254,6 +254,10 @@ impl Subline {
                     self.panel_open_notifications();
                     return;
                 }
+                if !self.desk().shell.panel.is_open(kind) && self.strip_tray_at(x) {
+                    self.panel_open_tab(crate::panel::PageId::Tray);
+                    return;
+                }
                 if self.desk().shell.panel.shown(kind) {
                     self.desk_mut().shell.panel.settle(kind, false, now, omega);
                 }

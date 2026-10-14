@@ -4,6 +4,7 @@ mod calendar;
 mod media;
 pub(crate) mod monitor;
 mod tabs;
+mod tray;
 
 use std::time::Instant;
 
@@ -18,6 +19,7 @@ use tabs::{TAB_H, banded, header_h, region_at, snap_tab, stepped, tab_at, tab_he
 
 pub use calendar::CalendarView;
 pub use media::MediaView;
+pub use tray::TrayView;
 
 use crate::providers::Consumer;
 use crate::theme::{PANEL_BG, RADIUS_LARGE};
@@ -44,6 +46,7 @@ pub enum PageId {
     Calendar,
     Monitor,
     Media,
+    Tray,
     ControlCenter,
 }
 
@@ -111,6 +114,7 @@ pub struct Panel {
     pub cc: crate::control_center::CcView,
     pub media: MediaView,
     pub calendar: CalendarView,
+    pub tray: TrayView,
     /// The middle of its background.
     bg: smithay::backend::renderer::element::solid::SolidColorBuffer,
 }
@@ -208,6 +212,7 @@ impl Panel {
             PageId::Calendar => calendar::size(cx),
             PageId::Monitor => monitor::size(cx, kit),
             PageId::Media => media::size(cx, kit),
+            PageId::Tray => self.tray_size(cx, kit, paint, max_h),
             PageId::ControlCenter => self.cc_size(cx, kit),
         }
     }
@@ -228,6 +233,7 @@ impl Panel {
             (PageId::Notifications, PageInput::Scroll { pos, delta }) => self.notes_scroll(cx, kit, paint, pos, delta.y),
             (PageId::Media, input) => self.media_input(cx, kit, paint, input),
             (PageId::Calendar, input) => self.calendar_input(cx, kit, paint, input),
+            (PageId::Tray, input) => self.tray_input(cx, kit, paint, input),
             (PageId::Monitor, _) => false,
             (PageId::ControlCenter, PageInput::Down { slot, pos }) => {
                 self.cc_down(cx, kit, paint, slot, pos);
@@ -256,6 +262,7 @@ impl Panel {
             PageId::Calendar => self.calendar_elements(cx, kit, draw, rect),
             PageId::Monitor => monitor::elements(cx, kit, draw, rect),
             PageId::Media => self.media_elements(cx, kit, draw, rect),
+            PageId::Tray => self.tray_elements(cx, kit, draw, rect),
             PageId::ControlCenter => self.cc_elements(cx, kit, draw, rect),
         }
     }
@@ -284,7 +291,7 @@ impl Panel {
     /// page's to the other's.
     fn home(&mut self, kind: PanelKind, cx: &Cx, kit: &mut PageKit, paint: &mut Paint) -> Rectangle<i32, Logical> {
         let view = cx.viewport;
-        let tabs = tabs(cx.settings, kind);
+        let tabs = tabs(cx.settings, kit.providers, kind);
         let header = header_h(tabs.len());
         match kind {
             PanelKind::Notifications => {
@@ -324,7 +331,7 @@ impl Panel {
     /// The panel below its tab header.
     fn content_rect(&mut self, kind: PanelKind, cx: &Cx, kit: &mut PageKit, paint: &mut Paint) -> Option<Rectangle<i32, Logical>> {
         let mut rect = self.rect(kind, cx, kit, paint)?;
-        let header = header_h(tabs(cx.settings, kind).len());
+        let header = header_h(tabs(cx.settings, kit.providers, kind).len());
         rect.loc.y += header;
         rect.size.h -= header;
         Some(rect)
@@ -358,9 +365,16 @@ impl Panel {
         self.settle(PanelKind::Notifications, true, now, omega);
     }
 
+    /// The notifications panel opened on `page`, the tab at `index`.
+    pub fn open_tab(&mut self, page: PageId, index: usize, now: Instant, omega: f64) {
+        self.tab = page;
+        self.slide = Slide::at(index as f64);
+        self.settle(PanelKind::Notifications, true, now, omega);
+    }
+
     /// To tab `index`, springing there from wherever the tabs stand.
-    fn go_tab(&mut self, cx: &mut Cx, index: usize, velocity: f64) {
-        let tabs = tabs(cx.settings, PanelKind::Notifications);
+    fn go_tab(&mut self, cx: &mut Cx, kit: &PageKit, index: usize, velocity: f64) {
+        let tabs = tabs(cx.settings, kit.providers, PanelKind::Notifications);
         let index = index.min(tabs.len() - 1);
         let (now, omega) = (Instant::now(), cx.config.spring_omega);
         self.tab = tabs[index];
@@ -374,7 +388,7 @@ impl Panel {
         let (now, omega) = (Instant::now(), cx.config.spring_omega);
         let Some(kind) = self.kind else { return };
         let page = self.page_of(kind);
-        let count = tabs(cx.settings, kind).len();
+        let count = tabs(cx.settings, kit.providers, kind).len();
         match event {
             TouchEvent::Down { slot, x, y } => {
                 let pos = cx.at(x, y);
@@ -430,7 +444,7 @@ impl Panel {
                     let pos = self.slide.value(now);
                     let start = (from.round().max(0.0) as usize).min(count - 1);
                     let to = snap_tab(start, pos, velocity, cx.config.projection_decel_s, count);
-                    self.go_tab(cx, to, velocity);
+                    self.go_tab(cx, kit, to, velocity);
                     return;
                 }
                 if finger.region == Region::Header && !finger.moved {
@@ -438,7 +452,7 @@ impl Panel {
                         && let Some(rect) = self.rect(kind, cx, kit, paint)
                     {
                         let header = Rectangle::new(rect.loc, (rect.size.w, TAB_H).into());
-                        self.go_tab(cx, tab_at(header, count, finger.start.x), 0.0);
+                        self.go_tab(cx, kit, tab_at(header, count, finger.start.x), 0.0);
                     }
                     return;
                 }
@@ -454,8 +468,8 @@ impl Panel {
                 if let Some(finger) = self.finger.take()
                     && finger.switching.is_some()
                 {
-                    let index = tabs(cx.settings, kind).iter().position(|t| *t == self.tab).unwrap_or(0);
-                    self.go_tab(cx, index, 0.0);
+                    let index = tabs(cx.settings, kit.providers, kind).iter().position(|t| *t == self.tab).unwrap_or(0);
+                    self.go_tab(cx, kit, index, 0.0);
                 }
                 self.page_input(page, cx, kit, paint, PageInput::Cancel);
             }
@@ -480,12 +494,12 @@ impl Panel {
     /// page. True if either took it.
     pub fn key(&mut self, cx: &mut Cx, kit: &mut PageKit, paint: &mut Paint, sym: Keysym, mods: ModifiersState) -> bool {
         let Some(kind) = self.kind.filter(|k| self.is_open(*k)) else { return false };
-        let tabs = tabs(cx.settings, kind);
+        let tabs = tabs(cx.settings, kit.providers, kind);
         if tabs.len() > 1
             && let Some((step, wraps)) = tab_step(sym, mods)
         {
             let index = tabs.iter().position(|t| *t == self.tab).unwrap_or(0);
-            self.go_tab(cx, stepped(index, step, wraps, tabs.len()), 0.0);
+            self.go_tab(cx, kit, stepped(index, step, wraps, tabs.len()), 0.0);
             return true;
         }
         let page = self.page_of(kind);
@@ -500,7 +514,7 @@ impl Panel {
         let mut elements = Vec::new();
         let Some(kind) = self.kind else { return elements };
         let (Some(panel), Some(content)) = (self.rect(kind, cx, kit, draw.paint), self.content_rect(kind, cx, kit, draw.paint)) else { return elements };
-        let tabs = tabs(cx.settings, kind);
+        let tabs = tabs(cx.settings, kit.providers, kind);
         let pos = if tabs.len() > 1 { self.slide.value(cx.frame) } else { 0.0 };
         let at = tabs.iter().position(|t| *t == self.page_of(kind)).unwrap_or(0);
         if (pos - at as f64).abs() < crate::motion::SETTLED {
@@ -533,7 +547,7 @@ impl Panel {
 impl Subline {
     /// The pages a panel holds here.
     pub fn panel_tabs(&self, kind: PanelKind) -> Vec<PageId> {
-        tabs(&self.settings, kind)
+        tabs(&self.settings, &self.providers, kind)
     }
 
     /// `f` with display `here`'s panel, what its pages read, and the drawing tools.
@@ -563,6 +577,7 @@ impl Subline {
         }
         self.pages_watch(now);
         self.media_tick(now);
+        self.tray_tick(now);
     }
 
     /// The monitor, the players and the calendars are watched while their tab is in sight
@@ -587,7 +602,7 @@ impl Subline {
     }
 
     pub fn pages_animating(&self) -> bool {
-        self.notes_animating() || self.cc_animating() || self.panels().any(|p| p.slide.motion.is_moving() || p.calendar.animating())
+        self.notes_animating() || self.cc_animating() || self.panels().any(|p| p.slide.motion.is_moving() || p.calendar.animating()) || self.tray_animating()
     }
 
     /// `y` is logical.
@@ -599,6 +614,13 @@ impl Subline {
     pub fn panel_open_notifications(&mut self) {
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
         self.desk_mut().shell.panel.open_notifications(now, omega);
+    }
+
+    /// The notifications panel opened on `page`, if it has that tab.
+    pub fn panel_open_tab(&mut self, page: PageId) {
+        let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
+        let Some(index) = self.panel_tabs(PanelKind::Notifications).iter().position(|t| *t == page) else { return };
+        self.desk_mut().shell.panel.open_tab(page, index, now, omega);
     }
 
     /// A finger on display `here`'s panel.

@@ -439,6 +439,7 @@ pub static KNOBS: &[Knob] = &[
     flag("panel.calendar_tab", || tr!("setting-panel-calendar-tab"), true, || tr!("setting-panel-calendar-tab-about")),
     flag("panel.system_tab", || tr!("setting-panel-system-tab"), true, || tr!("setting-panel-system-tab-about")),
     flag("panel.media_tab", || tr!("setting-panel-media-tab"), true, || tr!("setting-panel-media-tab-about")),
+    flag("panel.tray_tab", || tr!("setting-panel-tray-tab"), true, || tr!("setting-panel-tray-tab-about")),
     Knob {
         key: "panel.system_style",
         title: || tr!("setting-panel-system-style"),

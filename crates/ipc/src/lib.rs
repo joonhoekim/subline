@@ -536,7 +536,7 @@ pub struct ShellState {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub displays: Vec<DisplayGrid>,
     /// The notifications panel's tab on the focused display, kept while it is closed:
-    /// "notifications", "calendar", "monitor" or "media".
+    /// "notifications", "calendar", "monitor", "media" or "tray".
     #[serde(default)]
     pub panel_tab: String,
     /// On how many displays the system tab is in sight (and so the monitor is read).
@@ -612,6 +612,60 @@ pub struct ShellState {
     /// The screen sharing picker, while it is up.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chooser: Option<ChooserState>,
+    /// The tray's items and, on the focused display, its tab, while there are items.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tray: Option<TrayState>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrayState {
+    /// In the order they registered, the passive ones too.
+    pub items: Vec<TrayItem>,
+    /// 0 the grid, 1 an item's menu, 2 a submenu of it: where the tab rests or is going.
+    pub depth: usize,
+    /// The menu's head while one is in front.
+    #[serde(default)]
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub back: Option<[i32; 4]>,
+    /// The menu in front, while the tab shows one at rest.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub menu: Vec<TrayRow>,
+    /// An item asks for attention: the strip shows a dot.
+    #[serde(default)]
+    pub attention: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrayItem {
+    /// Its bus name and path, as the watcher lists it.
+    pub key: String,
+    pub id: String,
+    pub title: String,
+    /// "Active", "Passive" or "NeedsAttention".
+    pub status: String,
+    /// "name:…" (a path where it was found), "pixels:WxH" or "none".
+    pub icon: String,
+    /// It has a dbusmenu.
+    #[serde(default)]
+    pub menu: bool,
+    /// Its cell on the focused display, x, y, width, height from its corner, while the grid
+    /// shows at rest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rect: Option<[i32; 4]>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrayRow {
+    pub id: i32,
+    /// "-" for a separator.
+    pub label: String,
+    pub enabled: bool,
+    pub submenu: bool,
+    /// "", "check:on", "check:off", "radio:on" or "radio:off".
+    #[serde(default)]
+    pub toggle: String,
+    pub rect: [i32; 4],
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -10,7 +10,7 @@ use subline_i18n::tr;
 
 use super::{PageId, PanelKind, Region};
 use crate::theme::{ACCENT, DIM_COOL, FONT, WHITE};
-use crate::{render::ShellElement, text::Paint};
+use crate::{providers::Providers, render::ShellElement, text::Paint};
 
 /// A tab of the notifications panel.
 pub(super) struct Tab {
@@ -20,14 +20,17 @@ pub(super) struct Tab {
     pub title: fn() -> String,
     /// The setting that turns it off; without one it is always there.
     pub flag: Option<&'static str>,
+    /// Whether it has anything to show; without this it is there while its setting is on.
+    pub present: Option<fn(&Providers) -> bool>,
 }
 
 /// The tabs in their order.
-pub(super) static TABS: [Tab; 4] = [
-    Tab { page: PageId::Notifications, name: "notifications", title: || tr!("panel-notifications"), flag: None },
-    Tab { page: PageId::Calendar, name: "calendar", title: || tr!("panel-calendar"), flag: Some("panel.calendar_tab") },
-    Tab { page: PageId::Monitor, name: "monitor", title: || tr!("panel-system"), flag: Some("panel.system_tab") },
-    Tab { page: PageId::Media, name: "media", title: || tr!("panel-media"), flag: Some("panel.media_tab") },
+pub(super) static TABS: [Tab; 5] = [
+    Tab { page: PageId::Notifications, name: "notifications", title: || tr!("panel-notifications"), flag: None, present: None },
+    Tab { page: PageId::Calendar, name: "calendar", title: || tr!("panel-calendar"), flag: Some("panel.calendar_tab"), present: None },
+    Tab { page: PageId::Monitor, name: "monitor", title: || tr!("panel-system"), flag: Some("panel.system_tab"), present: None },
+    Tab { page: PageId::Media, name: "media", title: || tr!("panel-media"), flag: Some("panel.media_tab"), present: None },
+    Tab { page: PageId::Tray, name: "tray", title: || tr!("panel-tray"), flag: Some("panel.tray_tab"), present: Some(|p| p.tray.any_shown()) },
 ];
 
 impl PageId {
@@ -36,11 +39,12 @@ impl PageId {
     }
 }
 
-/// The pages a panel holds, in order. The notifications panel's other tabs can be turned off.
-pub(super) fn tabs(settings: &subline_config::Settings, kind: PanelKind) -> Vec<PageId> {
+/// The pages a panel holds, in order. The notifications panel's other tabs can be turned off,
+/// and some are there only while they have something to show.
+pub(super) fn tabs(settings: &subline_config::Settings, providers: &Providers, kind: PanelKind) -> Vec<PageId> {
     match kind {
         PanelKind::ControlCenter => vec![PageId::ControlCenter],
-        PanelKind::Notifications => TABS.iter().filter(|t| t.flag.is_none_or(|f| settings.flag(f))).map(|t| t.page).collect(),
+        PanelKind::Notifications => TABS.iter().filter(|t| t.flag.is_none_or(|f| settings.flag(f)) && t.present.is_none_or(|p| p(providers))).map(|t| t.page).collect(),
     }
 }
 

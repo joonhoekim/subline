@@ -63,6 +63,7 @@ panel-notifications = 알림
 panel-calendar = 달력
 panel-system = 시스템
 panel-media = 미디어
+panel-tray = 트레이
 
 ## 알림
 

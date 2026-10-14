@@ -63,6 +63,7 @@ panel-notifications = Notifications
 panel-calendar = Calendar
 panel-system = System
 panel-media = Media
+panel-tray = Tray
 
 ## Notifications
 
