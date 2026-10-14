@@ -91,7 +91,7 @@ graph TB
     panel["panel.rs + panel/<br/>그릇·tabs 탭 표 TABS·머리<br/>탭: calendar·monitor(네 모양)·media"]
     notify["notify/<br/>server·model·view·touch·image"]
     cc["control_center/<br/>tiles 타일 표 TILES·items 머리 단추·슬라이더·전원 항목·메뉴의 표<br/>detail 자세히 표 DETAILS·join Wi-Fi 비밀번호<br/>model·view·touch·ipc"]
-    screens2["osk.rs·osd.rs·switcher.rs·indicator.rs·launch.rs·cursor.rs"]
+    screens2["osk.rs·osd.rs·switcher.rs·indicator.rs·launch.rs·cursor.rs<br/>chooser.rs 화면 공유 고르기"]
     modal["greeter.rs·greetd.rs<br/>lock/: mod 자리·client·own·unlock·model·dots·pam<br/>모달"]
     layers["layers.rs<br/>layer 표면"]
   end
@@ -114,7 +114,7 @@ graph TB
     ipcrs["ipc.rs<br/>소켓·요청·이벤트"]
     providers["providers/<br/>mod·control·sampler·bluez·trends·media·calendar·logind·light"]
     misc["accent.rs·access.rs·session_env.rs·xwayland.rs<br/>subline-desktop: .desktop·picture·terminal"]
-    portal["portal/<br/>mod: 연결·serve·wallpaper·settings"]
+    portal["portal/<br/>mod: 스레드·채널·Request·Session<br/>wallpaper·settings·inhibit·shortcuts"]
   end
   main --> backend
   backend --> udev & winit & headless
@@ -169,6 +169,8 @@ classDiagram
     recognizer, drag, edge, shell_touch, top_zone : 전역 입력
     dnd : 앱의 끌어 놓기
     touchpad, switches, switcher : 터치패드 제스처, 스위치, Alt+Tab
+    chooser : 화면 공유 고르기
+    portal : 포털 백엔드의 채널, 막기, 앱 단축키
     greeter, lock : 모달
     window_focus, layer_focus : 키보드 주인의 재료
     dialogs, fullscreen : 대화상자, 전체 화면 창
@@ -277,7 +279,7 @@ sequenceDiagram
   S->>L: 모델이 바뀌면 relayout
 ```
 
-- **키 경로**: `key_input`의 순서는 시스템 키(VT 바꾸기, 세션 나가기) → 잠금 → 단축키를 막은 표면(keyboard-shortcuts-inhibit, 리본에서)이면 그대로 앱으로 → 창 바꾸기 줄이 떠 있으면 그 키(`switcher.rs`, 떼는 modifier가 고른다) → 바인딩(`action.rs`, 프리셋 위에 `[keys.bind]`) → 열린 패널의 키(Ctrl+Tab, ←·→) → Esc → `text_owner()` 한 번이다. `TextOwner`는 셸 입력칸(`Field`, 늘 내장 한글) · 외부 입력기(`External`, input-method-v2가 잡기를 가진 동안) · 내장 한글(`Builtin`, 앱의 text-input으로) · 앱(`App`) 가운데 하나다. 떼는 키는 누른 곳으로 간다(`Keys.suppressed`·`grabbed`). 키보드 주인이 잠금이면 바인딩 없이 그대로 앱으로, layer면 바인딩 다음 바로 앱으로 간다. input-method의 활성은 `input_method_sync`가 text-input의 활성·포커스와 `keyboard.input_method`(auto·builtin·external)로 정한다. OSK는 외부 입력기가 키를 받는 동안 글자를 키로 보낸다.
+- **키 경로**: `key_input`의 순서는 시스템 키(VT 바꾸기, 세션 나가기) → 잠금 → 단축키를 막은 표면(keyboard-shortcuts-inhibit, 리본에서)이면 그대로 앱으로 → 창 바꾸기 줄이 떠 있으면 그 키(`switcher.rs`, 떼는 modifier가 고른다) → 바인딩(`action.rs`, 프리셋 위에 `[keys.bind]`) → 화면 공유 고르기가 떠 있으면 그 키(`chooser.rs`) → 앱 단축키(`portal/shortcuts.rs`, 그 앱의 세션이 살아 있을 때. 떼면 `Deactivated`) → 열린 패널의 키(Ctrl+Tab, ←·→) → Esc → `text_owner()` 한 번이다. `TextOwner`는 셸 입력칸(`Field`, 늘 내장 한글) · 외부 입력기(`External`, input-method-v2가 잡기를 가진 동안) · 내장 한글(`Builtin`, 앱의 text-input으로) · 앱(`App`) 가운데 하나다. 떼는 키는 누른 곳으로 간다(`Keys.suppressed`·`grabbed`). 키보드 주인이 잠금이면 바인딩 없이 그대로 앱으로, layer면 바인딩 다음 바로 앱으로 간다. input-method의 활성은 `input_method_sync`가 text-input의 활성·포커스와 `keyboard.input_method`(auto·builtin·external)로 정한다. OSK는 외부 입력기가 키를 받는 동안 글자를 키로 보낸다.
 - **터치**: 인식기(`subline-gesture`)는 하나이고 디스플레이의 실제 크기(mm)를 쓴다. 엣지·스와이프는 `gesture.rs`가 셸 동작으로, `Forward`는 표면 표의 차지 순서(배너 → 패널 → overlay 층 → OSK → 모달 → 독 → top 층 → 타일 → 오버뷰 → 창)로 간다. 처음 차지한 것이 손가락을 갖고 창이 나머지를 받는다.
 - **장치 종류**: `input/mod.rs`의 `process_input_event`는 화면이 꺼졌을 때 키만 받는 것 말고는 나눠 보내기만 한다: 키보드(`keyboard.rs`: 키 경로와 `keyboard.xkb_*`의 keymap), 시스템 키(`device_keys.rs`: 기기의 버튼과 기능 키, `DeviceKey::of`가 evdev 코드를 가르고 음량·밝기·마이크는 `osd.rs`, 미디어는 제공 층의 활성 플레이어로), 포인터(`pointer.rs`, 스크롤 속도를 곱한다), 터치스크린(`touch.rs`), 장치 목록과 종류마다 설정(`devices.rs`: `PointerConfig::of`가 설정에서 마우스·터치패드의 설정을 고르고 장치에 건다), 터치패드 제스처(`touchpad.rs`: `PadGestures`, 세 손가락 이상은 `subline-gesture`의 `Touchpad`가 인식기 출력으로 바꿔 `handle_outputs`로, 나머지는 pointer-gestures로 앱에), 스위치(`switch.rs`: `Switches`가 덮개·태블릿 모드를 적고 할 일(`SwitchEffect`)을 돌려준다. 덮개는 다음 루프에 `outputs_plugged`가 내장 패널을 끄고 켠다). 펜(`tablet.rs`)은 아직 아무것도 하지 않는다.
 - **끌어 놓기**: 앱의 끌기 동안 포인터와 그 손가락의 움직임은 `dnd_moved`가 놓을 곳을 정하고, 마우스 버튼은 스트립과 셸 화면에 가지 않으며, 다른 손가락은 키보드를 옮기지 않는다. Esc는 키 경로의 시스템 키 다음에 끌기를 취소한다.
@@ -328,23 +330,24 @@ sequenceDiagram
 | `DragIcon` | `dnd.rs` | 전역 `dnd` | |
 | `Osd` | `osd.rs` | 전역 `osd` | |
 | `Switcher` | `switcher.rs` | 전역 `switcher` | |
-| `Overlay` | `layers.rs` | 출력의 layer 지도 | 3 |
+| `Chooser` | `chooser.rs` | 전역 `chooser`(제 디스플레이를 든다) | 1 (떠 있는 디스플레이의 모든 손가락) |
+| `Overlay` | `layers.rs` | 출력의 layer 지도 | 4 |
 | `Strip` | `strip.rs` | `Desk.strip` | (클릭은 `StripClick`) |
-| `Panel` | `panel.rs`, `panel/`, `notify/`, `control_center/` | `Desk.shell.panel`, 전역 `notes`·`cc` | 2 |
-| `Banner` | `notify/view.rs` | 전역 `notes` | 1 |
+| `Panel` | `panel.rs`, `panel/`, `notify/`, `control_center/` | `Desk.shell.panel`, 전역 `notes`·`cc` | 3 |
+| `Banner` | `notify/view.rs` | 전역 `notes` | 2 |
 | `Launch` | `launch.rs` | 전역 `launch` | |
 | `Indicator` | `indicator.rs` | 전역 `indicator` | |
-| `Osk` | `osk.rs` | 전역 `osk`, 제 디스플레이 `Displays.osk` | 4 |
-| `Modal` | `greeter.rs`, `lock/` | 전역 `greeter`·`lock` | 5 |
-| `Dock` | `dock.rs` | `Desk.dock` | 6 |
+| `Osk` | `osk.rs` | 전역 `osk`, 제 디스플레이 `Displays.osk` | 5 |
+| `Modal` | `greeter.rs`, `lock/` | 전역 `greeter`·`lock` | 6 |
+| `Dock` | `dock.rs` | `Desk.dock` | 7 |
 | `Fullscreen` | `fullscreen.rs` | 전역 `fullscreen`(창 목록) | (창의 차지로) |
 | `Hints` | `dock.rs` | (터치 디스플레이의 핸들·힌트) | |
-| `Top` | `layers.rs` | 출력의 layer 지도 | 7 |
+| `Top` | `layers.rs` | 출력의 layer 지도 | 8 |
 | `Home` | `home.rs` | 전역 `home`, `Desk.home_baked` | (오버뷰의 손가락) |
 | `Cover` | `empty.rs` | `Desk.empty` | |
-| `Tiles` | `tiles.rs`, `subline-layout`의 `bsp.rs` | `Desk.tiles` | 8 |
-| `Overview` | `overview.rs` | `Desk.overview` | 9 |
-| `Windows` | `render.rs`, `focus.rs` | 공간, `Desk.highlight` | 10 |
+| `Tiles` | `tiles.rs`, `subline-layout`의 `bsp.rs` | `Desk.tiles` | 9 |
+| `Overview` | `overview.rs` | `Desk.overview` | 10 |
+| `Windows` | `render.rs`, `focus.rs` | 공간, `Desk.highlight` | 11 |
 | `Bottom`, `Background` | `layers.rs` | 출력의 layer 지도 | |
 | `Wallpaper` | `wallpaper.rs` | `Desk.wallpaper` | |
 
@@ -473,10 +476,11 @@ graph TB
 | 7 설정 앱 | 했다 | |
 | 이름 맞추기 | 했다 | 겹치는 타입 이름(아래) |
 | 입력 장치([다음 할 일](design/roadmap.md#다음-할-일) 1) | 했다(2026-10-14): 기능 키, 덮개·태블릿 모드, 마우스·터치패드 설정, xkb 배열, 터치패드 제스처와 pointer-gestures, Alt+Tab, primary selection, keyboard-shortcuts-inhibit | 화상 키보드가 QWERTY 아닌 배열의 글자를 그릴지 \[미결\] |
-| 전원 상태와 자체 잠금([다음 할 일](design/roadmap.md#다음-할-일) 3·4) | 했다(2026-10-14): `subline-power`, `power.rs`, `providers/logind.rs`, `lock/`(자리·클라이언트·자체 잠금·풀기·모델·모양 E·PAM) | 모양 A–D와 TOML 스타일, portal Inhibit |
+| 전원 상태와 자체 잠금([다음 할 일](design/roadmap.md#다음-할-일) 3·4) | 했다(2026-10-14): `subline-power`, `power.rs`, `providers/logind.rs`, `lock/`(자리·클라이언트·자체 잠금·풀기·모델·모양 E·PAM). portal Inhibit은 7에서 | 모양 A–D와 TOML 스타일 |
 | 끌어 놓기([다음 할 일](design/roadmap.md#다음-할-일) 2) | 했다(2026-10-15): `dnd.rs`, 표면 표의 `DragIcon`, `tests/dnd.rs`와 시험 클라이언트 `common/dnd.rs` | 다른 칸으로 넘기는 방법(가장자리 머물기 `dnd.edge_dwell` 기본 꺼짐 \[잠정\], 오버뷰 길은 제안)과 다른 번호 격자 \[미결\], X11 앱과의 끌기, 셸 화면을 놓을 곳으로 |
 | 화면 색([다음 할 일](design/roadmap.md#다음-할-일) 5) | 했다(2026-10-15): `subline-color`, `color/`(CTM·LUT·셰이더 색 단계), `protocols/gamma_control.rs`, `brightness.rs`와 `providers/light.rs`, `access.rs`, `subline_motion::set_pace`, control center의 야간 조명 타일, `tests/color.rs`·`gpu.rs`·`drm.rs`의 시험 | CRTC 속성을 따로 막는 커밋으로 보낸다(아래 남은 것), 해 질 녘 일정 \[미결\] |
 | control center 2.0([다음 할 일](design/roadmap.md#다음-할-일) 6) | 했다(2026-10-15): `subline-services`, `control_center/`의 `items`·`detail`·`join`·`ipc`, `providers/bluez.rs`, `screencast.rs`, `subline_sysinfo::rfkill`, 설정 앱 `tiles.rs`, `tests/control.rs`와 가짜 시스템 `common/services.rs` | 비밀 에이전트 없이 한 번 넘기는 비밀번호, PIN을 묻는 블루투스 기기, 화면 녹화의 소리 \[잠정\] |
+| 포털([다음 할 일](design/roadmap.md#다음-할-일) 7) | 했다(2026-10-15): `portal/`의 채널·`inhibit`·`shortcuts`, `chooser.rs`, IPC `choose-share`·`app-shortcuts`, `tools/session/xdpw.sh`, 설정 앱의 앱 단축키, `tests/portal.rs`(xdpw 끝까지는 `SUBLINE_TEST_XDPW`) | 묻는 판 없이 주는 앱 단축키, 공유 중 표시 없음 \[잠정\] |
 | 바탕 고르기([다음 할 일](design/roadmap.md#다음-할-일) 0) | 했다(2026-10-14): control center 타일 표 `TILES`, 알림 패널 탭 표 `TABS`(`panel/tabs.rs`), `input/` 장치 종류마다, `portal/` 인터페이스마다 | 페이지의 나눠 보내기(`page_size`·`page_input`·`page_elements`)는 아직 `PageId`의 `match`다(그리기가 렌더러 제네릭이라 표에 함수로 두지 못한다) |
 
 ## 늘릴 때의 규칙 \[잠정\]
@@ -498,7 +502,8 @@ graph TB
 - **셸 화면 다음 할 일**(주인의 목록): (1) 위 가운데에서 나오는 알림 패널에 달력 탭을 더한다(했다: vdir에서 읽기만, [상단 엣지](design/top-edge.md)). (2) 시스템 탭(리소스 모니터)의 디자인을 고친다. (3) 왼쪽 위 영역의 제스처를 아래 가운데처럼 깊이로 나눈다: 탭은 홈, 짧은 스와이프는 오버뷰, 긴 스와이프는 오버뷰에서 더 줌아웃해 격자 전체. (4) CPU·RAM 효율: 재고 두 가지를 고쳤다(아래 **CPU·RAM**).
 - **손에 든 디스플레이**: 오버뷰·타일·홈 끌기·OSK·layer·잠금의 손가락과 보기 바꾸기·제스처·배치는 아직 손에 든 디스플레이(`Displays.at`)를 숨은 인자로 쓰는 `impl Subline`이다. 옮기려면 모델 자체를 옮겨야 한다(격자의 포커스와 분할, 보기, 칸의 움직임, 전체 격자 밀기). `with_display`는 배치·격자 정리·설정 적용·효과 하기에 남았다.
 - **큰 파일과 함수**: `displays.rs`(약 1050줄)가 디스플레이 목록, 손에 든 디스플레이, 격자 정리와 수명, 창 옮기기, 좌표 변환, IPC 스냅숏을 한다. `layout_here`(약 120줄)가 인식기 설정, 스크롤, OSK 밀기, 칸 계산, configure, 대화상자, 강조를 한꺼번에 한다. `layout.rs`(약 1700줄)는 순수하고 시험이 많아 급하지 않다.
-- **바탕 고르기 뒤에 남은 것**: control center의 머리 단추, 슬라이더, 전원 메뉴의 항목, 타일의 메뉴, 자세히는 표가 됐고(`control_center/items.rs`, `detail.rs`), 메뉴마다 제 펼침(`CcView.expand`)을 갖는다(2026-10-15). 탭이 보일 때 지켜보는 제공 층(`pages_watch`의 `Consumer::Monitor`·`Media`·`Calendar`)과 달력의 틱(`pages_tick`)은 탭 표 밖에서 이름으로 부른다. 키 경로의 필터(`key_input`의 닫힘, 약 110줄)가 함수 길이의 기준을 넘는다. portal의 인터페이스는 portal 스레드의 전역(`NOW`, `BUS`)을 읽고 컴포지터로 돌아가는 채널이 없다: Inhibit·GlobalShortcuts가 처음 필요로 한다.
+- **바탕 고르기 뒤에 남은 것**: control center의 머리 단추, 슬라이더, 전원 메뉴의 항목, 타일의 메뉴, 자세히는 표가 됐고(`control_center/items.rs`, `detail.rs`), 메뉴마다 제 펼침(`CcView.expand`)을 갖는다(2026-10-15). 탭이 보일 때 지켜보는 제공 층(`pages_watch`의 `Consumer::Monitor`·`Media`·`Calendar`)과 달력의 틱(`pages_tick`)은 탭 표 밖에서 이름으로 부른다. 키 경로의 필터(`key_input`의 닫힘, 약 110줄)가 함수 길이의 기준을 넘는다. portal은 채널로 컴포지터와 주고받는다(2026-10-15, 아래 **포털**).
+- **포털**: `portal/`의 스레드 하나가 세션 버스에 백엔드를 내놓는다. 받은 것은 calloop 채널(`portal::Message`)로 컴포지터에, 답이 필요한 것(`BindShortcuts`·`ListShortcuts`)은 요청에 실린 oneshot으로 돌아간다. 컴포지터가 알리는 것(설정의 바뀜, 앱 단축키, 잠금, 객체 놓기)은 포털 스레드에 연결로 할 일(`portal_do`)을 보내고, 그 스레드가 차례로 한다. Inhibit의 요청 객체와 세션 객체는 포털이 닫거나 포털의 연결이 버스를 떠나면(`portal-gone` 스레드가 `NameOwnerChanged`를 듣는다) 끝난다. 막기는 `power_sync`가 idle-inhibit 표면과 함께 읽는다. 화면 공유 고르기는 포털이 아니라 IPC(`choose-share`)로 오고, 답은 사람이 고를 때 그 연결에 나간다(`ipc.rs`가 답하는 함수를 `chooser_open`에 넘긴다). 축소판은 그 디스플레이의 프레임 단계 하나(`chooser_thumb_due`, 판을 숨기고 `output_elements`를 줄여 `ReadBack`)다. 앱 단축키는 컴포지터가 처음 쓸 때 `shortcuts.json`을 읽는다.
 - **control center**: 레이아웃(`cc_layout`)은 손가락이 움직일 때마다, 그릴 때마다 처음부터 다시 만든다(자세히의 줄도 스냅숏에서 다시). 줄이 수십 개를 넘으면 기억해 둘 자리를 본다. 자세히의 줄은 누를 때의 열쇠(`CcTouch.row`)로 맞춰 보므로, 목록이 손가락 밑에서 바뀌면 그 탭은 아무것도 하지 않는다.
 - **파일이 섞음**: `control_center`가 효과음을, `gesture.rs`가 틱 묶기와 진동을 한다.
 - **겹치는 타입 이름**: 다른 모듈에 같은 이름의 타입이 있다. `Power`(`power.rs` 화면 전원, `providers` 전원 프로필), `Surface`(`surfaces.rs` 표의 줄, `udev/connectors.rs`), `Message`(`providers/control.rs`, `notify/server.rs`), `Held`(`overview.rs`, `tiles.rs`), `Stage`(`greeter.rs`, `shader.rs`), `Hit`(`panel/media.rs`, `control_center/model.rs`, 설정 앱 `search.rs`), `Target`(`surfaces.rs`, `tiles.rs`, `overview.rs`, `outputs.rs`, `dock.rs`, `state.rs`), `Slot`(`icons.rs`, `subline-layout`의 `session.rs`), `Grids`(`grids.rs`의 구조체, `subline-layout`의 `session::Grids` 트레이트), `Drag`(`gesture.rs` 셸 제스처의 끌기, 필드 `drag`; `dnd.rs` 앱의 끌어 놓기, 필드 `dnd`). 모듈 경로로는 구별되지만 읽을 때 헷갈린다.
