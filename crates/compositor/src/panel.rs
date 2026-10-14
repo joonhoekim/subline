@@ -3,6 +3,7 @@
 mod calendar;
 mod media;
 mod monitor;
+mod tabs;
 
 use std::time::Instant;
 
@@ -11,14 +12,15 @@ use smithay::{
     input::keyboard::{Keysym, ModifiersState},
     utils::{Logical, Point, Rectangle, Size},
 };
-use subline_gesture::{TouchEvent, VelocityTracker, projected};
-use subline_i18n::tr;
+use subline_gesture::{TouchEvent, VelocityTracker};
+
+use tabs::{TAB_H, banded, header_h, region_at, snap_tab, stepped, tab_at, tab_header_elements, tab_step, tabs};
 
 pub use calendar::CalendarView;
 pub use media::MediaView;
 
 use crate::providers::Consumer;
-use crate::theme::{ACCENT, DIM_COOL, FONT, PANEL_BG, RADIUS_LARGE, WHITE};
+use crate::theme::{PANEL_BG, RADIUS_LARGE};
 use crate::{
     motion::{Reveal, Slide},
     render::ShellElement,
@@ -47,34 +49,12 @@ pub enum PageId {
 
 impl PageId {
     fn title(self) -> String {
-        match self {
-            Self::Notifications => tr!("panel-notifications"),
-            Self::Calendar => tr!("panel-calendar"),
-            Self::Monitor => tr!("panel-system"),
-            Self::Media => tr!("panel-media"),
-            Self::ControlCenter => String::new(),
-        }
+        self.tab().map_or_else(String::new, |t| (t.title)())
     }
 
     pub fn name(self) -> &'static str {
-        match self {
-            Self::Notifications => "notifications",
-            Self::Calendar => "calendar",
-            Self::Monitor => "monitor",
-            Self::Media => "media",
-            Self::ControlCenter => "control-center",
-        }
+        self.tab().map_or("control-center", |t| t.name)
     }
-}
-
-/// The tab header's height, drawn only while there is more than one tab.
-const TAB_H: i32 = 44;
-const TAB_PAD: i32 = 8;
-/// How far past the first or last tab the pages give, in tabs.
-const TAB_GIVE: f64 = 0.15;
-
-fn header_h(tabs: usize) -> i32 {
-    if tabs > 1 { TAB_H } else { 0 }
 }
 
 /// What a page is handed: a finger, or the pointer with its button held, which comes as a
@@ -210,75 +190,6 @@ impl Panel {
     /// The notifications panel is out with `index` of its tabs in sight, still or sliding.
     fn sees(&self, index: Option<usize>, now: Instant) -> bool {
         self.shown(PanelKind::Notifications) && index.is_some_and(|i| (self.slide.value(now) - i as f64).abs() < 1.0)
-    }
-}
-
-/// The header lies along the panel's top; with one tab it has no height and all is content.
-pub fn region_at(panel: Rectangle<i32, Logical>, header_h: i32, pos: Point<f64, Logical>) -> Region {
-    if pos.y < (panel.loc.y + header_h) as f64 { Region::Header } else { Region::Content }
-}
-
-/// The tabs' places in the header, side by side and equally wide.
-pub fn tab_cells(header: Rectangle<i32, Logical>, count: usize) -> Vec<Rectangle<i32, Logical>> {
-    let n = count.max(1) as i32;
-    let w = (header.size.w - 2 * TAB_PAD) / n;
-    (0..n).map(|i| Rectangle::new((header.loc.x + TAB_PAD + i * w, header.loc.y + TAB_PAD).into(), (w, header.size.h - TAB_PAD).into())).collect()
-}
-
-/// The tab under `x` in the header.
-pub fn tab_at(header: Rectangle<i32, Logical>, count: usize, x: f64) -> usize {
-    let w = (header.size.w - 2 * TAB_PAD) as f64 / count.max(1) as f64;
-    (((x - (header.loc.x + TAB_PAD) as f64) / w).floor().max(0.0) as usize).min(count.saturating_sub(1))
-}
-
-/// Pulled past the first or the last tab, the pages give a little.
-pub fn banded(pos: f64, last: usize) -> f64 {
-    crate::motion::banded(pos, 0.0, last as f64, TAB_GIVE)
-}
-
-/// The tab a swipe across the header comes to rest on: where it was let go, carried on by its
-/// speed [tabs/s], and no further than the next tab from where it began.
-pub fn snap_tab(from: usize, pos: f64, velocity: f64, decel_s: f64, count: usize) -> usize {
-    let aim = projected(pos, velocity, decel_s).round();
-    let (lo, hi) = (from.saturating_sub(1) as f64, (from + 1).min(count.saturating_sub(1)) as f64);
-    aim.clamp(lo, hi) as usize
-}
-
-/// Ctrl+Tab and Ctrl+Shift+Tab go round the tabs; Left and Right stop at the ends. The step, and
-/// whether it goes round.
-pub fn tab_step(sym: Keysym, mods: ModifiersState) -> Option<(isize, bool)> {
-    let other = mods.alt || mods.logo;
-    match sym {
-        Keysym::Tab | Keysym::ISO_Left_Tab if mods.ctrl && !other => Some((if mods.shift || sym == Keysym::ISO_Left_Tab { -1 } else { 1 }, true)),
-        Keysym::Left | Keysym::Right if !(mods.ctrl || mods.shift || other) => Some((if sym == Keysym::Left { -1 } else { 1 }, false)),
-        _ => None,
-    }
-}
-
-/// `step` along from `index` of `count`.
-pub fn stepped(index: usize, step: isize, wraps: bool, count: usize) -> usize {
-    let n = count.max(1) as isize;
-    let to = index as isize + step;
-    if wraps { to.rem_euclid(n) as usize } else { to.clamp(0, n - 1) as usize }
-}
-
-/// The pages a panel holds, in order. The notifications panel's other tabs can be turned off.
-pub fn tabs(settings: &subline_config::Settings, kind: PanelKind) -> Vec<PageId> {
-    match kind {
-        PanelKind::ControlCenter => vec![PageId::ControlCenter],
-        PanelKind::Notifications => {
-            let mut tabs = vec![PageId::Notifications];
-            if settings.flag("panel.calendar_tab") {
-                tabs.push(PageId::Calendar);
-            }
-            if settings.flag("panel.system_tab") {
-                tabs.push(PageId::Monitor);
-            }
-            if settings.flag("panel.media_tab") {
-                tabs.push(PageId::Media);
-            }
-            tabs
-        }
     }
 }
 
@@ -613,27 +524,6 @@ impl Panel {
     }
 }
 
-/// The tabs' names, and behind them a mark that goes where the tabs stand.
-fn tab_header_elements<R>(paint: &mut Paint, renderer: &mut R, scale: f64, panel: Rectangle<i32, Logical>, tabs: &[PageId], pos: f64) -> Vec<ShellElement<R>>
-where
-    R: Renderer + ImportAll + ImportMem,
-    R::TextureId: Clone + Send + 'static,
-{
-    let mut elements = Vec::new();
-    let header = Rectangle::new(panel.loc, (panel.size.w, TAB_H).into());
-    let cells = tab_cells(header, tabs.len());
-    let near = (pos.round().max(0.0) as usize).min(tabs.len() - 1);
-    for (cell, page) in cells.iter().zip(tabs) {
-        let color = if *page == tabs[near] { WHITE } else { DIM_COOL };
-        elements.extend(crate::draw::centered(paint, renderer, &page.title(), FONT, color, *cell, scale, 1.0));
-    }
-    let first = cells[0];
-    let x = first.loc.x + (pos * first.size.w as f64).round() as i32;
-    let mark = Rectangle::<i32, Logical>::new((x + 2, first.loc.y).into(), (first.size.w - 4, first.size.h).into());
-    elements.extend(paint.rounded(mark.size, mark.size.h / 2, ACCENT, scale).shell(renderer, mark.loc, scale, 1.0));
-    elements
-}
-
 /// The panels of the displays, for the shell.
 impl Subline {
     /// The pages a panel holds here.
@@ -740,56 +630,5 @@ mod tests {
         panel.settle(PanelKind::ControlCenter, true, Instant::now(), 20.0);
         assert_eq!(panel.page(), Some(PageId::ControlCenter), "control center has no tabs");
         assert_eq!(panel.tab, PageId::Monitor);
-    }
-
-    #[test]
-    fn with_one_tab_all_of_the_panel_is_content() {
-        let rect = Rectangle::new((100, 40).into(), (500, 300).into());
-        assert_eq!(header_h(1), 0);
-        assert_eq!(region_at(rect, header_h(1), (300.0, 41.0).into()), Region::Content);
-        assert_eq!(region_at(rect, header_h(3), (300.0, 41.0).into()), Region::Header);
-        assert_eq!(region_at(rect, header_h(3), (300.0, 40.0 + TAB_H as f64).into()), Region::Content);
-    }
-
-    #[test]
-    fn tabs_share_the_header() {
-        let header = Rectangle::new((100, 40).into(), (508, TAB_H).into());
-        let cells = tab_cells(header, 3);
-        assert_eq!(cells.iter().map(|c| c.loc.x).collect::<Vec<_>>(), [108, 272, 436]);
-        assert!(cells.iter().all(|c| c.size.w == 164));
-        assert_eq!(tab_at(header, 3, 100.0), 0, "the pad is the first's");
-        assert_eq!(tab_at(header, 3, 300.0), 1);
-        assert_eq!(tab_at(header, 3, 607.0), 2);
-    }
-
-    #[test]
-    fn a_swipe_springs_to_the_nearest_tab_and_one_at_most() {
-        let decel = 0.15;
-        assert_eq!(snap_tab(0, 0.4, 0.0, decel, 3), 0, "not halfway: back");
-        assert_eq!(snap_tab(0, 0.6, 0.0, decel, 3), 1);
-        assert_eq!(snap_tab(0, 0.2, 4.0, decel, 3), 1, "a flick carries it");
-        assert_eq!(snap_tab(1, 1.1, -5.0, decel, 3), 0);
-        assert_eq!(snap_tab(0, 1.9, 0.0, decel, 3), 1, "one tab per swipe");
-        assert_eq!(snap_tab(2, 2.1, 9.0, decel, 3), 2, "nothing past the last");
-        assert_eq!(snap_tab(0, -0.1, -9.0, decel, 3), 0);
-        assert_eq!(banded(1.0, 2), 1.0);
-        assert!(banded(-1.0, 2) > -TAB_GIVE && banded(-1.0, 2) < 0.0, "past the first it gives a little");
-        assert!(banded(3.0, 2) < 2.0 + TAB_GIVE);
-    }
-
-    #[test]
-    fn keys_step_through_the_tabs() {
-        let none = ModifiersState::default();
-        let ctrl = ModifiersState { ctrl: true, ..none };
-        let ctrl_shift = ModifiersState { shift: true, ..ctrl };
-        assert_eq!(tab_step(Keysym::Tab, ctrl), Some((1, true)));
-        assert_eq!(tab_step(Keysym::ISO_Left_Tab, ctrl_shift), Some((-1, true)));
-        assert_eq!(tab_step(Keysym::Tab, none), None, "plain Tab is the app's");
-        assert_eq!(tab_step(Keysym::Right, none), Some((1, false)));
-        assert_eq!(tab_step(Keysym::Left, ctrl), None);
-        assert_eq!(stepped(2, 1, true, 3), 0, "Ctrl+Tab goes round");
-        assert_eq!(stepped(0, -1, true, 3), 2);
-        assert_eq!(stepped(2, 1, false, 3), 2, "Right stops at the end");
-        assert_eq!(stepped(0, -1, false, 3), 0);
     }
 }
