@@ -231,14 +231,14 @@ impl Strip {
     }
 
     /// Within half a gap.
-    pub fn window_at(layout: StripLayout, x: f64) -> Option<Window> {
+    pub fn window_at(layout: &StripLayout, x: f64) -> Option<Window> {
         layout
             .icons
-            .into_iter()
-            .map(|i| (((i.rect.loc.x + ICON / 2) as f64 - x).abs(), i.window))
+            .iter()
+            .map(|i| (((i.rect.loc.x + ICON / 2) as f64 - x).abs(), &i.window))
             .filter(|(d, _)| *d <= (ICON + ICON_GAP) as f64 / 2.0)
             .min_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(_, w)| w)
+            .map(|(_, w)| w.clone())
     }
 
     pub fn count_at(layout: &StripLayout, x: f64) -> bool {
@@ -260,7 +260,7 @@ impl Strip {
         }
         // A mouse cannot pull the notifications down: a click beside the windows opens them.
         if let TopZone::Center { x } = zone
-            && Self::window_at(Self::layout_measured(cx, facts, paint), x).is_none()
+            && Self::window_at(&layout, x).is_none()
         {
             return Some(StripClick::Notifications);
         }
@@ -276,7 +276,8 @@ impl Strip {
         let Draw { renderer, paint, icons, scale } = draw;
         let (renderer, scale) = (&mut **renderer, *scale);
         let view = cx.viewport;
-        let layout = Self::layout(cx, facts, facts.status.width(paint));
+        let (status, status_w) = facts.status.place(paint, view.loc.y, STRIP_H);
+        let layout = Self::layout(cx, facts, status_w);
 
         let mut elements = Vec::new();
         let mut solids: Vec<(Rectangle<i32, Logical>, [f32; 4])> = Vec::new();
@@ -331,12 +332,12 @@ impl Strip {
         }
         let shape = paint.rounded(circle.size, HOME_D / 2, HOME_RING_COLOR, scale);
         elements.extend(shape.shell(renderer, circle.loc, scale, 1.0));
-        for (piece, rect) in facts.status.place(paint, layout.status.loc.x, view.loc.y, STRIP_H) {
+        for (piece, rect) in status {
             let label = match piece {
                 Piece::Glyph(glyph) => paint.glyph(glyph, scale),
                 Piece::Text(text, font, color) => paint.label(text, font, color, scale),
             };
-            elements.extend(label.shell(renderer, rect.loc, scale, 1.0));
+            elements.extend(label.shell(renderer, rect.loc + Point::from((layout.status.loc.x, 0)), scale, 1.0));
         }
         solids.push((Rectangle::new(view.loc, (view.size.w, STRIP_H).into()), STRIP_BG));
         self.solids.resize_with(solids.len(), || SolidColorBuffer::new((1, 1), [0.0; 4]));
@@ -433,7 +434,7 @@ impl Subline {
 
     /// Within half a gap.
     pub fn strip_window_at(&mut self, x: f64) -> Option<Window> {
-        Strip::window_at(self.strip_layout_now()?, x)
+        Strip::window_at(&self.strip_layout_now()?, x)
     }
 
     pub fn strip_count_at(&mut self, x: f64) -> bool {

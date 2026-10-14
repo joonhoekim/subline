@@ -218,8 +218,9 @@ impl Status {
         self.bluetooth.iter().chain(&self.wifi).chain(self.battery.as_ref().map(|(g, _)| g)).map(|g| g.name()).collect()
     }
 
-    /// Each piece and its box, left to right from `x`, centered in a row `h` high from `y`.
-    pub fn place(&self, paint: &mut Paint, x: i32, y: i32, h: i32) -> Vec<(Piece<'_>, Rectangle<i32, Logical>)> {
+    /// Each piece and its box, left to right from 0, centered in a row `h` high from `y`, and how
+    /// wide they are together.
+    pub fn place(&self, paint: &mut Paint, y: i32, h: i32) -> (Vec<(Piece<'_>, Rectangle<i32, Logical>)>, i32) {
         let mut pieces: Vec<(Piece, i32)> = Vec::new();
         for glyph in [self.bluetooth, self.wifi].into_iter().flatten() {
             pieces.push((Piece::Glyph(glyph), GLYPH_GAP));
@@ -231,8 +232,8 @@ impl Status {
             last.1 = CLOCK_GAP;
         }
         pieces.push((Piece::Text(&self.clock, FONT, WHITE), 0));
-        let mut at = x;
-        pieces
+        let mut at = 0;
+        let placed: Vec<_> = pieces
             .into_iter()
             .map(|(piece, gap)| {
                 let size = match piece {
@@ -243,11 +244,13 @@ impl Status {
                 at += size.w + gap;
                 (piece, rect)
             })
-            .collect()
+            .collect();
+        let width = placed.last().map_or(0, |(_, r)| r.loc.x + r.size.w);
+        (placed, width)
     }
 
     pub fn width(&self, paint: &mut Paint) -> i32 {
-        self.place(paint, 0, 0, 0).last().map_or(0, |(_, r)| r.loc.x + r.size.w)
+        self.place(paint, 0, 0).1
     }
 }
 
