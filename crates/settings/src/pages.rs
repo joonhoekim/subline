@@ -152,7 +152,7 @@ pub static PAGES: &[Page] = &[
         words: || tr!("page-workspaces-words"),
         groups: &[
             Group { title: String::new, keys: &["workspaces.mode", "workspaces.count", "workspaces.columns", "workspaces.default"] },
-            Group { title: || tr!("workspaces-overview"), keys: &["overview.fit", "overview.zoom", "overview.whole_zoom", "overview.gap", "overview.esc", "overview.list", "overview.labels"] },
+            Group { title: || tr!("workspaces-overview"), keys: &["overview.fit", "overview.zoom", "overview.whole_fit", "overview.whole_zoom", "overview.follow", "overview.whole_follow", "overview.gap", "overview.esc", "overview.list", "overview.labels"] },
             Group { title: || tr!("workspaces-login"), keys: &["workspaces.start", "session.restore"] },
         ],
         build: workspaces::page,

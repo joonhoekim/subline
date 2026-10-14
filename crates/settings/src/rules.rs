@@ -35,7 +35,8 @@ const RULED: &[(&str, fn(&Settings) -> bool, fn() -> String)] = &[
 /// Knobs that mean something only while other knobs are set so: (knob, when it is shown).
 const SHOWN: &[(&str, fn(&Settings) -> bool)] = &[
     ("appearance.accent_color", |s| s.choice("appearance.accent") == "custom"),
-    ("overview.whole_zoom", |s| !s.flag("overview.fit")),
+    ("overview.whole_fit", |s| !s.flag("overview.fit")),
+    ("overview.whole_zoom", |s| !s.flag("overview.fit") && !s.flag("overview.whole_fit")),
     ("focus.border_custom", |s| s.choice("focus.border_color") == "custom"),
     ("workspaces.columns", grid),
     ("workspaces.default", |s| s.choice("workspaces.mode") == "fixed"),

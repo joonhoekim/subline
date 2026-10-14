@@ -26,6 +26,8 @@ pub fn choice_label(key: &str, value: &str) -> String {
         ("background.fit", "fill") => tr!("choice-fit-fill"),
         ("background.fit", "fit") => tr!("choice-fit-fit"),
         ("background.fit", "center") => tr!("choice-fit-center"),
+        ("overview.follow", "center") => tr!("choice-follow-center"),
+        ("overview.follow", "reveal") => tr!("choice-follow-reveal"),
         ("empty.content", "home") => tr!("choice-empty-home"),
         ("empty.content", "none") => tr!("choice-none"),
         ("empty.content", "cover") => tr!("choice-empty-cover"),
