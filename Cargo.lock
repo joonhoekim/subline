@@ -3251,7 +3251,6 @@ dependencies = [
 name = "subline-motion"
 version = "0.1.0"
 dependencies = [
- "subline-config",
  "subline-gesture",
 ]
 

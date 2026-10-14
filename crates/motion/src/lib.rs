@@ -34,6 +34,7 @@ impl Motion {
         }
     }
 
+    #[inline]
     pub fn is_moving(&self) -> bool {
         !matches!(self, Self::Still)
     }
@@ -104,10 +105,12 @@ impl Slide {
         !self.motion.tick(now, within)
     }
 
+    #[inline]
     pub fn is_held(&self) -> bool {
         matches!(self.motion, Motion::Drag { .. })
     }
 
+    #[inline]
     pub fn is_springing(&self) -> bool {
         matches!(self.motion, Motion::Spring { .. })
     }
@@ -200,18 +203,22 @@ impl Reveal {
         self.slide.value(now)
     }
 
+    #[inline]
     pub fn target(&self) -> f64 {
         self.slide.target
     }
 
+    #[inline]
     pub fn is_open(&self) -> bool {
         self.slide.target == 1.0
     }
 
+    #[inline]
     pub fn is_moving(&self) -> bool {
         self.slide.motion.is_moving()
     }
 
+    #[inline]
     pub fn is_held(&self) -> bool {
         self.slide.is_held()
     }
@@ -253,56 +260,57 @@ impl Reveal {
 /// center; presence fades the ribbon out for home. Both spring between targets and can be held by
 /// a finger, so every transition continues from what is on screen.
 pub struct Camera {
-    target: (f64, f64),
-    motion: (Motion, Motion),
-}
-
-impl Default for Camera {
-    fn default() -> Self {
-        Self { target: (subline_config::Settings::default().number("overview.zoom"), 0.0), motion: (Motion::Still, Motion::Still) }
-    }
+    zoom: Slide,
+    presence: Slide,
 }
 
 impl Camera {
-    pub fn zoom(&self, now: Instant) -> f64 {
-        self.target.0 + self.motion.0.value(now)
+    /// Still at `zoom`, the ribbon away.
+    pub fn new(zoom: f64) -> Self {
+        Self { zoom: Slide::at(zoom), presence: Slide::at(0.0) }
     }
 
+    #[inline]
+    pub fn zoom(&self, now: Instant) -> f64 {
+        self.zoom.value(now)
+    }
+
+    #[inline]
     pub fn presence(&self, now: Instant) -> f64 {
-        (self.target.1 + self.motion.1.value(now)).clamp(0.0, 1.0)
+        self.presence.value(now).clamp(0.0, 1.0)
     }
 
     pub fn aim(&mut self, (zoom, presence): (f64, f64), now: Instant, omega: f64) {
-        self.motion.0.shift(self.target.0 - zoom, now, omega);
-        self.motion.1.shift(self.target.1 - presence, now, omega);
-        self.target = (zoom, presence);
+        self.zoom.aim(zoom, now, omega);
+        self.presence.aim(presence, now, omega);
     }
 
-    pub fn snap(&mut self, target: (f64, f64)) {
-        self.target = target;
-        self.motion = (Motion::Still, Motion::Still);
+    pub fn snap(&mut self, (zoom, presence): (f64, f64)) {
+        (self.zoom, self.presence) = (Slide::at(zoom), Slide::at(presence));
     }
 
     pub fn drag(&mut self, zoom: f64, presence: f64) {
-        self.motion = (Motion::Drag { offset: zoom - self.target.0 }, Motion::Drag { offset: presence - self.target.1 });
+        self.zoom.hold(zoom);
+        self.presence.hold(presence);
     }
 
     /// `zoom_velocity` carries the fingers' speed into the zoom's spring.
     pub fn release(&mut self, zoom_velocity: f64, now: Instant, omega: f64) {
-        for (m, velocity) in [(&mut self.motion.0, zoom_velocity), (&mut self.motion.1, 0.0)] {
-            if matches!(m, Motion::Drag { .. }) {
-                m.release(velocity, now, omega);
+        for (slide, velocity) in [(&mut self.zoom, zoom_velocity), (&mut self.presence, 0.0)] {
+            if slide.is_held() {
+                slide.motion.release(velocity, now, omega);
             }
         }
     }
 
     pub fn tick(&mut self, now: Instant) -> bool {
         // A thousandth is well under a pixel or a shade at this panel's size.
-        self.motion.0.tick(now, SETTLED) | self.motion.1.tick(now, SETTLED)
+        !self.zoom.settled(now, SETTLED) | !self.presence.settled(now, SETTLED)
     }
 
+    #[inline]
     pub fn is_moving(&self) -> bool {
-        matches!(self.motion.0, Motion::Spring { .. }) || matches!(self.motion.1, Motion::Spring { .. })
+        self.zoom.is_springing() || self.presence.is_springing()
     }
 }
 

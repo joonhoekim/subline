@@ -59,7 +59,6 @@ pub struct Mirror {
 
 /// A display's own shell: its view, zoom, strip, dock, overview, panel and their touches.
 /// Everything else of the shell and of input is one for all displays.
-#[derive(Default)]
 pub struct Desk {
     pub shell: crate::shell::Shell,
     /// Home drawn into a texture at this display's size.
@@ -82,6 +81,28 @@ pub struct Desk {
     pub wallpaper: crate::wallpaper::Wallpaper,
     /// The view was the ribbon when its grid was last laid out: fullscreen windows covered it.
     pub fullscreen_laid: bool,
+}
+
+impl Default for Desk {
+    fn default() -> Self {
+        Self {
+            shell: Default::default(),
+            home_baked: Default::default(),
+            camera: Camera::new(subline_config::Settings::default().number("overview.zoom")),
+            overview: Default::default(),
+            motion: Default::default(),
+            last_rest: None,
+            cells: Vec::new(),
+            grid_cells: Vec::new(),
+            highlight: Default::default(),
+            tiles: Default::default(),
+            dock: Default::default(),
+            strip: Default::default(),
+            empty: Default::default(),
+            wallpaper: Default::default(),
+            fullscreen_laid: false,
+        }
+    }
 }
 
 /// What a monitor is known by when it comes back: its EDID.
