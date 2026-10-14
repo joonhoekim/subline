@@ -1,4 +1,5 @@
-//! Temperatures from hwmon (temp*_input with their labels) and thermal zones.
+//! Temperatures from hwmon (temp*_input with their labels) and the thermal zones hwmon does not
+//! already show. Where they are is found once ([`Sensors::inputs`]) and read at each sample.
 
 use std::time::Instant;
 
@@ -18,31 +19,59 @@ pub struct Temperature {
     pub celsius: f64,
 }
 
-fn hwmon(root: &Root) -> Vec<Temperature> {
+/// A temperature file and what it is called: found once, read at every sample.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Input {
+    path: String,
+    source: String,
+    label: String,
+}
+
+fn hwmon(root: &Root) -> Vec<Input> {
     let mut out = Vec::new();
     for chip in root.entries("/sys/class/hwmon") {
         let dir = format!("/sys/class/hwmon/{chip}");
         let source = root.value(format!("{dir}/name")).unwrap_or_else(|| chip.clone());
         for input in root.entries(&dir).into_iter().filter(|f| f.starts_with("temp") && f.ends_with("_input")) {
-            let Some(milli) = root.number::<i64>(format!("{dir}/{input}")) else { continue };
             let name = input.trim_end_matches("_input");
             let label = root.value(format!("{dir}/{name}_label")).filter(|l| !l.is_empty()).unwrap_or_else(|| name.to_owned());
-            out.push(Temperature { source: source.clone(), label, celsius: milli as f64 / 1000.0 });
+            out.push(Input { path: format!("{dir}/{input}"), source: source.clone(), label });
         }
     }
     out
 }
 
-fn zones(root: &Root) -> Vec<Temperature> {
+/// The zones hwmon does not show already: reading one can ask the firmware.
+fn zones(root: &Root) -> Vec<Input> {
     root.entries("/sys/class/thermal")
         .into_iter()
         .filter(|z| z.starts_with("thermal_zone"))
         .filter_map(|zone| {
             let dir = format!("/sys/class/thermal/{zone}");
-            let milli = root.number::<i64>(format!("{dir}/temp"))?;
-            Some(Temperature { source: root.value(format!("{dir}/type")).unwrap_or_else(|| zone.clone()), label: zone, celsius: milli as f64 / 1000.0 })
+            if root.entries(&dir).iter().any(|e| e.starts_with("hwmon")) {
+                return None;
+            }
+            Some(Input { path: format!("{dir}/temp"), source: root.value(format!("{dir}/type")).unwrap_or_else(|| zone.clone()), label: zone })
         })
         .collect()
+}
+
+impl Sensors {
+    /// Every temperature file there is.
+    pub fn inputs(root: &Root) -> Vec<Input> {
+        let mut inputs = hwmon(root);
+        inputs.extend(zones(root));
+        inputs
+    }
+
+    /// `inputs` read now; one that cannot be read is left out.
+    pub fn read(root: &Root, inputs: &[Input]) -> Option<Self> {
+        let temperatures: Vec<Temperature> = inputs
+            .iter()
+            .filter_map(|i| Some(Temperature { source: i.source.clone(), label: i.label.clone(), celsius: root.number::<i64>(&i.path)? as f64 / 1000.0 }))
+            .collect();
+        (!temperatures.is_empty()).then_some(Sensors { temperatures })
+    }
 }
 
 impl Sampler for Sensors {
@@ -51,9 +80,7 @@ impl Sampler for Sensors {
     }
 
     fn sample(root: &Root, _prev: Option<&Self>, _at: Instant) -> Option<Self> {
-        let mut temperatures = hwmon(root);
-        temperatures.extend(zones(root));
-        (!temperatures.is_empty()).then_some(Sensors { temperatures })
+        Self::read(root, &Self::inputs(root))
     }
 }
 
@@ -73,10 +100,26 @@ mod tests {
             .file("/sys/class/hwmon/hwmon1/name", "nvme\n")
             .file("/sys/class/thermal/thermal_zone0/type", "cpu_0_1_0_thermal\n")
             .file("/sys/class/thermal/thermal_zone0/temp", "-1500\n")
+            .file("/sys/class/hwmon/hwmon2/name", "skin_thermal\n")
+            .file("/sys/class/hwmon/hwmon2/temp1_input", "31000\n")
+            .file("/sys/class/thermal/thermal_zone1/type", "skin-thermal\n")
+            .file("/sys/class/thermal/thermal_zone1/temp", "31000\n")
+            .file("/sys/class/thermal/thermal_zone1/hwmon2/name", "skin_thermal\n")
             .file("/sys/class/thermal/cooling_device0/type", "fan\n");
         let s = Sensors::sample(&tree.root(), None, Instant::now()).unwrap();
         let got: Vec<(&str, &str, f64)> = s.temperatures.iter().map(|t| (t.source.as_str(), t.label.as_str(), t.celsius)).collect();
-        assert_eq!(got, [("k10temp", "Tctl", 45.5), ("k10temp", "temp3", 40.0), ("cpu_0_1_0_thermal", "thermal_zone0", -1.5)]);
+        assert_eq!(got, [("k10temp", "Tctl", 45.5), ("k10temp", "temp3", 40.0), ("skin_thermal", "temp1", 31.0), ("cpu_0_1_0_thermal", "thermal_zone0", -1.5)], "a zone hwmon shows is read once");
+    }
+
+    #[test]
+    fn inputs_found_once_read_anew() {
+        let tree = Tree::new();
+        tree.file("/sys/class/hwmon/hwmon0/name", "cpu\n").file("/sys/class/hwmon/hwmon0/temp1_input", "40000\n");
+        let inputs = Sensors::inputs(&tree.root());
+        tree.file("/sys/class/hwmon/hwmon0/temp1_input", "41000\n");
+        assert_eq!(Sensors::read(&tree.root(), &inputs).unwrap().temperatures[0].celsius, 41.0);
+        std::fs::remove_file(tree.root().path("/sys/class/hwmon/hwmon0/temp1_input")).unwrap();
+        assert_eq!(Sensors::read(&tree.root(), &inputs), None, "a file gone is left out");
     }
 
     #[test]

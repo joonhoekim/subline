@@ -43,11 +43,13 @@ impl MonitorSample {
     }
 }
 
-/// The monitor's previous sample, for rates, and whether there is a GPU to ask.
+/// The monitor's previous sample, for rates, whether there is a GPU to ask, and the temperature
+/// files.
 #[derive(Default)]
 struct Monitor {
     prev: Option<MonitorSample>,
     gpu: Option<Availability>,
+    sensors: Option<Vec<sysinfo::sensors::Input>>,
 }
 
 impl Monitor {
@@ -61,11 +63,21 @@ impl Monitor {
             memory: sysinfo::Memory::sample(root, None, at),
             disks: sysinfo::Disks::sample(root, prev.disks.as_ref(), at),
             network: sysinfo::Network::sample(root, prev.network.as_ref(), at),
-            sensors: sysinfo::Sensors::sample(root, None, at),
+            sensors: self.sensors(root),
             gpu: (gpu == Availability::Available).then(|| sysinfo::Gpu::sample(root, None, at)).flatten(),
         };
         self.prev = Some(sample.clone());
         sample
+    }
+
+    /// The temperatures, looked for again when one could not be read.
+    fn sensors(&mut self, root: &Root) -> Option<sysinfo::Sensors> {
+        let inputs = self.sensors.get_or_insert_with(|| sysinfo::Sensors::inputs(root));
+        let read = sysinfo::Sensors::read(root, inputs);
+        if read.as_ref().map_or(0, |s| s.temperatures.len()) < inputs.len() {
+            self.sensors = None;
+        }
+        read
     }
 }
 
