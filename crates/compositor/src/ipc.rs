@@ -443,6 +443,8 @@ impl Subline {
             status: crate::status::Status::new(&self.providers, String::new()).names(),
             glyph_bakes: self.paint.glyph_bakes,
             figure_bakes: self.paint.figure_bakes,
+            osd: self.osd.showing(std::time::Instant::now()).map(|k| k.name().to_owned()),
+            brightness: self.providers.brightness().map(|b| (b * 1000.0).round() as u32),
         }
     }
 

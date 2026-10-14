@@ -120,6 +120,11 @@ power-battery-left = { $level }% battery left
 power-charge = Connect a charger
 power-charge-now = Shutting down soon. Connect a charger now
 
+## The level shown when a key changes it
+
+osd-mic-on = Microphone on
+osd-mic-off = Microphone off
+
 ## Screenshots
 
 screenshot-app = Screenshot

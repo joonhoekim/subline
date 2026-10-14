@@ -280,6 +280,18 @@ impl FakePlayer {
         self.calls.lock().unwrap().push("Next".into());
     }
 
+    fn play(&self) {
+        self.calls.lock().unwrap().push("Play".into());
+    }
+
+    fn pause(&self) {
+        self.calls.lock().unwrap().push("Pause".into());
+    }
+
+    fn stop(&self) {
+        self.calls.lock().unwrap().push("Stop".into());
+    }
+
     fn previous(&self) {
         self.calls.lock().unwrap().push("Previous".into());
     }
@@ -375,6 +387,20 @@ fn the_media_tab_commands_the_active_player_and_switches() {
     c.tap(at(300.0, PAGE_Y + 60.0));
     two.wait("Raise");
     assert!(!one.calls.lock().unwrap().iter().any(|c| c == "Raise"));
+}
+
+#[test]
+fn media_keys_command_the_active_player() {
+    let bus = Bus::start();
+    let (one, _one) = Fake::start(&bus, "one", "Playing", "Song One");
+    let (two, _two) = Fake::start(&bus, "two", "Paused", "Song Two");
+    let c = Compositor::start_with("952x1520", 0, &["--notifications"], &[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))]);
+    wait_for("the players", || (c.state().media_player.as_deref() == Some("org.mpris.MediaPlayer2.one")).then_some(()));
+    for (code, call) in [(164, "PlayPause"), (163, "Next"), (165, "Previous"), (166, "Stop"), (200, "Play"), (201, "Pause")] {
+        c.send(Request::DeviceKey { code });
+        one.wait(call);
+    }
+    assert!(two.calls.lock().unwrap().is_empty(), "only the active player hears them");
 }
 
 #[test]

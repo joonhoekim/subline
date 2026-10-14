@@ -25,6 +25,9 @@ const ART_PX: u32 = 256;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MediaCommand {
     PlayPause,
+    Play,
+    Pause,
+    Stop,
     Next,
     Previous,
     /// By this much [µs].
@@ -299,6 +302,9 @@ fn command(conn: &Connection, call: Call) -> Result<(), String> {
     let proxy = |iface| Proxy::new(conn, call.player.as_str(), PATH, iface).map_err(|e| e.to_string());
     let result = match call.command {
         MediaCommand::PlayPause => proxy(PLAYER)?.call_method("PlayPause", &()),
+        MediaCommand::Play => proxy(PLAYER)?.call_method("Play", &()),
+        MediaCommand::Pause => proxy(PLAYER)?.call_method("Pause", &()),
+        MediaCommand::Stop => proxy(PLAYER)?.call_method("Stop", &()),
         MediaCommand::Next => proxy(PLAYER)?.call_method("Next", &()),
         MediaCommand::Previous => proxy(PLAYER)?.call_method("Previous", &()),
         MediaCommand::Seek(offset) => proxy(PLAYER)?.call_method("Seek", &(offset,)),

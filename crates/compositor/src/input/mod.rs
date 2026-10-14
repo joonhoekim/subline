@@ -17,6 +17,7 @@ use smithay::{
 
 use subline_gesture::TouchEvent;
 
+pub use device_keys::DeviceKey;
 pub use keyboard::{Keys, TextOwner};
 
 use crate::state::Subline;

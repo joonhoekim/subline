@@ -56,8 +56,9 @@ pub enum Request {
     PointerButton { pressed: bool },
     /// The wheel turned by this much where the pointer is, logical pixels (down and right positive).
     PointerAxis { dx: f64, dy: f64 },
-    /// One of the device's own buttons (evdev `code`: volume up 115, down 114, mute 113) pressed
-    /// and let go, as the hardware does.
+    /// One of the system's keys (evdev `code`: the device's power 116 and volume 115, 114, 113,
+    /// a keyboard's brightness 225, 224, 243, mic mute 248, media 164, 163, 165, 166, 200, 201)
+    /// pressed and let go, as the hardware does.
     DeviceKey { code: u32 },
     /// A keyboard key (evdev `code`) pressed or let go, as a physical keyboard sends it.
     Key { code: u32, pressed: bool },
@@ -420,6 +421,12 @@ pub struct ShellState {
     /// How many times a figure of the system tab (a gauge, a chart, dots) has been drawn anew.
     #[serde(default)]
     pub figure_bakes: u64,
+    /// What the level shown at the top shows while it is: "volume", "brightness" or "mic".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub osd: Option<String>,
+    /// The built-in panel's backlight as the shell has it, in thousandths; none without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brightness: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

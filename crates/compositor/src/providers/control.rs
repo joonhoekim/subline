@@ -26,6 +26,7 @@ pub enum SystemCommand {
     Volume(f64),
     VolumeStep(f64),
     ToggleMute,
+    ToggleMicMute,
     /// A theme sound, after what came before (a volume set) is done.
     Sound(&'static str),
     Reboot,
@@ -39,7 +40,7 @@ impl SystemCommand {
             SystemCommand::Wifi(_) => Some(Domain::Network),
             SystemCommand::Bluetooth(_) => Some(Domain::Bluetooth),
             SystemCommand::PowerSaver(_) => Some(Domain::Power),
-            SystemCommand::Volume(_) | SystemCommand::VolumeStep(_) | SystemCommand::ToggleMute => Some(Domain::Audio),
+            SystemCommand::Volume(_) | SystemCommand::VolumeStep(_) | SystemCommand::ToggleMute | SystemCommand::ToggleMicMute => Some(Domain::Audio),
             SystemCommand::Brightness(_) | SystemCommand::Sound(_) | SystemCommand::Reboot | SystemCommand::PowerOff => None,
         }
     }
@@ -165,6 +166,7 @@ impl Services {
                 run("wpctl", &["set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", &arg])
             }
             SystemCommand::ToggleMute => run("wpctl", &["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]),
+            SystemCommand::ToggleMicMute => run("wpctl", &["set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"]),
             SystemCommand::Volume(v) => run("wpctl", &["set-volume", "@DEFAULT_AUDIO_SINK@", &format!("{:.2}", v.clamp(0.0, 1.0))]),
             SystemCommand::Sound(name) => {
                 crate::sound::play(name);
@@ -228,7 +230,10 @@ impl Services {
                 let on = self.sys(BLUEZ, "/org/bluez/hci0", "org.bluez.Adapter1").and_then(|p| p.get_property::<bool>("Powered").ok());
                 Update::Bluetooth(Bluetooth { on, connected: on == Some(true) && !self.bluetooth_connected().is_empty() })
             }
-            Domain::Audio => Update::Audio(volume().map_or(Audio::default(), |(v, muted)| Audio { volume: Some(v), muted })),
+            Domain::Audio => {
+                let mic_muted = level("@DEFAULT_AUDIO_SOURCE@").map(|(_, muted)| muted);
+                Update::Audio(level("@DEFAULT_AUDIO_SINK@").map_or(Audio { mic_muted, ..Audio::default() }, |(v, muted)| Audio { volume: Some(v), muted, mic_muted }))
+            }
             Domain::Power => Update::Power(self.power()),
             _ => return None,
         })
@@ -300,8 +305,8 @@ fn brightness(services: &Services, fraction: f64) -> Result<(), String> {
     }
 }
 
-fn volume() -> Option<(f64, bool)> {
-    let out = Command::new("wpctl").args(["get-volume", "@DEFAULT_AUDIO_SINK@"]).output().ok()?;
+fn level(node: &str) -> Option<(f64, bool)> {
+    let out = Command::new("wpctl").args(["get-volume", node]).output().ok()?;
     let text = String::from_utf8_lossy(&out.stdout);
     let v = text.split_whitespace().nth(1)?.parse().ok()?;
     Some((v, text.contains("MUTED")))

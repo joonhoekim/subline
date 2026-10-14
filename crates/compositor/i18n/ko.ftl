@@ -120,6 +120,11 @@ power-battery-left = 배터리 { $level }% 남음
 power-charge = 충전기를 연결해 주세요
 power-charge-now = 곧 꺼집니다. 지금 충전기를 연결해 주세요
 
+## 키가 바꾼 값
+
+osd-mic-on = 마이크 켜짐
+osd-mic-off = 마이크 꺼짐
+
 ## 스크린샷
 
 screenshot-app = 스크린샷

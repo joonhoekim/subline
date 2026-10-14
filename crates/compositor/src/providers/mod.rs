@@ -209,6 +209,8 @@ pub struct Bluetooth {
 pub struct Audio {
     pub volume: Option<f64>,
     pub muted: bool,
+    /// The default source's mute; None where it cannot be read.
+    pub mic_muted: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]

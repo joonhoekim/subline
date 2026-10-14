@@ -319,3 +319,32 @@ fn letting_go_of_the_volume_or_pressing_its_keys_sounds_once() {
     drop(compositor);
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn brightness_and_mic_keys_show_their_level() {
+    use std::fs;
+    let compositor = Compositor::start("952x1520");
+    compositor.send(subline_ipc::Request::DeviceKey { code: 225 });
+    assert_eq!(compositor.state().osd, None, "no backlight, nothing to show");
+    fs::write(compositor.machine("sys/class/backlight/panel/max_brightness"), "1000\n").unwrap();
+    fs::write(compositor.machine("sys/class/backlight/panel/brightness"), "500\n").unwrap();
+    compositor.action(Action::ControlCenter);
+    common::wait_for("the backlight read", || (compositor.state().brightness == Some(500)).then_some(()));
+    compositor.action(Action::ControlCenter);
+
+    compositor.send(subline_ipc::Request::DeviceKey { code: 225 });
+    let state = compositor.state();
+    assert_eq!((state.brightness, state.osd.as_deref()), (Some(550), Some("brightness")));
+    for _ in 0..3 {
+        compositor.send(subline_ipc::Request::DeviceKey { code: 224 });
+    }
+    assert_eq!(compositor.state().brightness, Some(400));
+    compositor.send(subline_ipc::Request::DeviceKey { code: 243 });
+    assert_eq!(compositor.state().brightness, Some(500), "the cycle goes to the next quarter");
+
+    compositor.send(subline_ipc::Request::DeviceKey { code: 248 });
+    assert_eq!(compositor.state().osd.as_deref(), Some("mic"));
+    compositor.send(subline_ipc::Request::ScreenPower(false));
+    compositor.send(subline_ipc::Request::DeviceKey { code: 225 });
+    assert_eq!(compositor.state().brightness, Some(500), "nothing while the screen is off");
+}

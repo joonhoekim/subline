@@ -508,7 +508,7 @@ impl Subline {
         for surface in SURFACES.iter().filter(|s| s.id.takes_part(modal)) {
             match surface.id {
                 Cursor => elements.extend(self.cursor_elements(renderer, scale, view)),
-                Osd if keyboard => elements.extend(self.parts(here, |p| p.osd.render(&p.cx, &mut draw!(p, renderer, scale), &p.providers.audio))),
+                Osd if keyboard => elements.extend(self.parts(here, |p| p.osd.render(&p.cx, &mut draw!(p, renderer, scale), p.providers))),
                 Strip => elements.extend(self.strip_elements(here, renderer, scale)),
                 Panel => elements.extend(self.panel_elements(here, renderer, scale)),
                 Banner if keyboard => elements.extend(self.banner_elements(here, renderer, scale)),
