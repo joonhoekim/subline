@@ -25,6 +25,12 @@ use smithay_client_toolkit::{
     shm::{Shm, ShmHandler, slot::SlotPool},
 };
 use wayland_protocols::wp::presentation_time::client::{wp_presentation::WpPresentation, wp_presentation_feedback::{self, WpPresentationFeedback}};
+use wayland_protocols::wp::pointer_gestures::zv1::client::{
+    zwp_pointer_gesture_hold_v1::{self, ZwpPointerGestureHoldV1},
+    zwp_pointer_gesture_pinch_v1::{self, ZwpPointerGesturePinchV1},
+    zwp_pointer_gesture_swipe_v1::{self, ZwpPointerGestureSwipeV1},
+    zwp_pointer_gestures_v1::{self, ZwpPointerGesturesV1},
+};
 use wayland_protocols::wp::text_input::zv3::client::{
     zwp_text_input_manager_v3::{self, ZwpTextInputManagerV3},
     zwp_text_input_v3::{self, ZwpTextInputV3},
@@ -62,6 +68,12 @@ pub struct PointerLog {
     pub scrolls: AtomicU32,
     /// How far they scrolled down, all told, in thousandths of a pixel.
     pub scrolled: std::sync::atomic::AtomicI64,
+    /// Touchpad gestures begun (pointer-gestures): swipes, pinches, holds.
+    pub swipes: AtomicU32,
+    pub pinches: AtomicU32,
+    pub holds: AtomicU32,
+    /// The last pinch scale heard, in thousandths.
+    pub pinch_scale: AtomicU32,
 }
 
 /// What the window asks of the compositor next.
@@ -191,6 +203,7 @@ struct State {
     wl_touch: Option<wl_touch::WlTouch>,
     wl_keyboard: Option<wl_keyboard::WlKeyboard>,
     wl_pointer: Option<wl_pointer::WlPointer>,
+    gestures: Option<ZwpPointerGesturesV1>,
     pointer: Arc<PointerLog>,
     touch: Arc<TouchLog>,
     text: Arc<TextLog>,
@@ -253,6 +266,7 @@ fn run(
         wl_touch: None,
         wl_keyboard: None,
         wl_pointer: None,
+        gestures: globals.bind(&qh, 1..=3, ()).ok(),
         pointer,
         touch,
         text,
@@ -415,7 +429,15 @@ impl SeatHandler for State {
             self.wl_keyboard = Some(seat.get_keyboard(qh, KeyboardData));
         }
         if capability == Capability::Pointer && self.wl_pointer.is_none() {
-            self.wl_pointer = Some(seat.get_pointer(qh, PointerData));
+            let pointer = seat.get_pointer(qh, PointerData);
+            if let Some(gestures) = &self.gestures {
+                gestures.get_swipe_gesture(&pointer, qh, ());
+                gestures.get_pinch_gesture(&pointer, qh, ());
+                if wayland_client::Proxy::version(gestures) >= 3 {
+                    gestures.get_hold_gesture(&pointer, qh, ());
+                }
+            }
+            self.wl_pointer = Some(pointer);
         }
     }
     fn remove_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat, _: Capability) {}
@@ -475,6 +497,38 @@ impl wayland_client::Dispatch<wl_pointer::WlPointer, PointerData> for State {
                 }
             }
             _ => {}
+        }
+    }
+}
+
+impl wayland_client::Dispatch<ZwpPointerGesturesV1, ()> for State {
+    fn event(_: &mut Self, _: &ZwpPointerGesturesV1, _: zwp_pointer_gestures_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {}
+}
+
+impl wayland_client::Dispatch<ZwpPointerGestureSwipeV1, ()> for State {
+    fn event(state: &mut Self, _: &ZwpPointerGestureSwipeV1, event: zwp_pointer_gesture_swipe_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let zwp_pointer_gesture_swipe_v1::Event::Begin { .. } = event {
+            state.pointer.swipes.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+
+impl wayland_client::Dispatch<ZwpPointerGesturePinchV1, ()> for State {
+    fn event(state: &mut Self, _: &ZwpPointerGesturePinchV1, event: zwp_pointer_gesture_pinch_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        match event {
+            zwp_pointer_gesture_pinch_v1::Event::Begin { .. } => {
+                state.pointer.pinches.fetch_add(1, Ordering::Relaxed);
+            }
+            zwp_pointer_gesture_pinch_v1::Event::Update { scale, .. } => state.pointer.pinch_scale.store((scale * 1000.0).round() as u32, Ordering::Relaxed),
+            _ => {}
+        }
+    }
+}
+
+impl wayland_client::Dispatch<ZwpPointerGestureHoldV1, ()> for State {
+    fn event(state: &mut Self, _: &ZwpPointerGestureHoldV1, event: zwp_pointer_gesture_hold_v1::Event, _: &(), _: &Connection, _: &QueueHandle<Self>) {
+        if let zwp_pointer_gesture_hold_v1::Event::Begin { .. } = event {
+            state.pointer.holds.fetch_add(1, Ordering::Relaxed);
         }
     }
 }

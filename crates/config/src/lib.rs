@@ -290,6 +290,7 @@ pub static KNOBS: &[Knob] = &[
     flag("touchpad.left_handed", || tr!("setting-touchpad-left-handed"), false, || tr!("setting-touchpad-left-handed-about")),
     number("touchpad.scroll_factor", || tr!("setting-touchpad-scroll-factor"), 1.0, 0.1, 5.0, Unit::Times, || tr!("setting-touchpad-scroll-factor-about")),
     flag("touchpad.tap", || tr!("setting-touchpad-tap"), true, || tr!("setting-touchpad-tap-about")),
+    number("touchpad.gesture_distance", || tr!("setting-touchpad-gesture-distance"), 400.0, 100.0, 2000.0, Unit::Plain, || tr!("setting-touchpad-gesture-distance-about")),
     flag("touchpad.tap_drag", || tr!("setting-touchpad-tap-drag"), true, || tr!("setting-touchpad-tap-drag-about")),
     Knob {
         key: "touchpad.click_method",

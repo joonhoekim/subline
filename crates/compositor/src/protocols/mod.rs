@@ -39,6 +39,7 @@ use smithay::{
         idle_inhibit::IdleInhibitManagerState,
         output::OutputManagerState,
         pointer_constraints::PointerConstraintsState,
+        pointer_gestures::PointerGesturesState,
         presentation::PresentationState,
         relative_pointer::RelativePointerManagerState,
         selection::{data_device::DataDeviceState, ext_data_control, wlr_data_control},
@@ -112,6 +113,7 @@ pub const GLOBALS: &[&str] = &[
     "ext_idle_notifier_v1",
     "zwp_pointer_constraints_v1",
     "zwp_relative_pointer_manager_v1",
+    "zwp_pointer_gestures_v1",
     "zwp_text_input_manager_v3",
     "zwp_input_method_manager_v2",
     "zwp_virtual_keyboard_manager_v1",
@@ -152,6 +154,7 @@ impl Protocols {
         CursorShapeManagerState::new::<Subline>(dh);
         PointerConstraintsState::new::<Subline>(dh);
         RelativePointerManagerState::new::<Subline>(dh);
+        PointerGesturesState::new::<Subline>(dh);
         screencopy::init(dh);
         idle_notify::init(dh);
         Self {

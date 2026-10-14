@@ -140,6 +140,7 @@ pub struct Subline {
     /// One is plugged in and can be typed on: not folded away in tablet mode.
     pub keyboard_attached: bool,
     pub switches: crate::input::Switches,
+    pub touchpad: crate::input::PadGestures,
     /// The touchscreen of the touch going down now.
     pub touch_device: Option<smithay::reexports::input::Device>,
     /// Touches on a display not shown, let go by.
@@ -234,6 +235,7 @@ impl Subline {
             keyboard_plugged: false,
             keyboard_attached: false,
             switches: Default::default(),
+            touchpad: Default::default(),
             touch_device: None,
             touch_dropped: Vec::new(),
             cc: Default::default(),

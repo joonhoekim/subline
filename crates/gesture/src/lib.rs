@@ -1,12 +1,14 @@
 mod edge;
 mod recognizer;
 mod spring;
+mod touchpad;
 mod trace;
 mod velocity;
 
 pub use edge::{Edge, EdgeChange, EdgeDrag, EdgeOutcome, TopStages};
 pub use recognizer::{Axis, Config, Output, Recognizer};
 pub use spring::Spring;
+pub use touchpad::{PadConfig, PadEvent, Touchpad};
 pub use trace::{Timed, TouchEvent, Trace, TraceHeader};
 pub use velocity::VelocityTracker;
 

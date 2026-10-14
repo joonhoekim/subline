@@ -352,6 +352,12 @@ impl Subline {
                 self.sensor_rotation(rotation);
                 Ok(Response::Handled)
             }
+            Request::Touchpad { gesture, time_us } => {
+                let time = time_us.unwrap_or_else(|| self.start_time.elapsed().as_micros() as u64);
+                self.power_input();
+                self.pad_gesture(smithay::backend::input::InputTime::from_micros(time), gesture);
+                Ok(Response::Handled)
+            }
             Request::Switch { switch, on } => {
                 self.switch_set(switch, on);
                 Ok(Response::Handled)

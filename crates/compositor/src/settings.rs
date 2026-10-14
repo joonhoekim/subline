@@ -130,6 +130,7 @@ impl Subline {
         config.keyboard_edge_from = s.number("gesture.keyboard_edge_from");
         config.keyboard_mm = s.number("gesture.keyboard_mm");
         config.edges = s.flag("shell.edges");
+        self.touchpad.pad.config.distance = s.number("touchpad.gesture_distance");
         self.rotation.animate = self.caps.turn && s.choice("display.rotation_animation") == "turn";
         if !self.caps.nested {
             self.keys.mod_key = if s.choice("keys.mod") == "alt" { crate::action::ModKey::Alt } else { crate::action::ModKey::Super };

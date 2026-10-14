@@ -65,6 +65,14 @@ pub enum Request {
     /// An accelerometer reading in iio-sensor-proxy's names (`normal`, `left-up`, `bottom-up`,
     /// `right-up`), taken as monitor-sensor's: the built-in panel turns unless rotation is locked.
     Sensor(String),
+    /// A touchpad gesture's event, as libinput tells it: three fingers or more are the shell's,
+    /// the rest go to the app under the pointer (pointer-gestures). `time_us` stands for the
+    /// event's time, so a test can say how fast the fingers went; the compositor's clock without it.
+    Touchpad {
+        gesture: PadGesture,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        time_us: Option<u64>,
+    },
     /// A switch turned, as libinput tells it: the lid closed (on) or opened, tablet mode on or off.
     Switch { switch: SwitchKind, on: bool },
     /// The screen blanked (false) or lit (true), as the power key and idle do.
@@ -79,6 +87,20 @@ pub enum Request {
     /// replaced: the login session stays, windows' apps are opened again by session restore.
     /// Answered before it goes; refused while locked.
     Restart,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PadGesture {
+    SwipeBegin { fingers: u32 },
+    SwipeUpdate { dx: f64, dy: f64 },
+    SwipeEnd { cancelled: bool },
+    PinchBegin { fingers: u32 },
+    /// `scale` against the begin's spread, `rotation` in degrees clockwise since the last update.
+    PinchUpdate { dx: f64, dy: f64, scale: f64, rotation: f64 },
+    PinchEnd { cancelled: bool },
+    HoldBegin { fingers: u32 },
+    HoldEnd { cancelled: bool },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

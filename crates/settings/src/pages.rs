@@ -86,6 +86,7 @@ pub static PAGES: &[Page] = &[
             Group { title: || tr!("gesture-bottom-edge"), keys: &["gesture.dock_mm", "gesture.home_mm", "gesture.flick_mm_s"] },
             Group { title: || tr!("gesture-keyboard-edge"), keys: &["gesture.keyboard_edge_from", "gesture.keyboard_mm"] },
             Group { title: || tr!("gesture-motion"), keys: &["gesture.spring_omega"] },
+            Group { title: || tr!("gesture-touchpad"), keys: &["touchpad.gesture_distance"] },
         ],
         build: gestures::page,
     },
