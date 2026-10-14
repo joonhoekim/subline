@@ -298,6 +298,14 @@ pub static KNOBS: &[Knob] = &[
     flag("panel.system_tab", || tr!("setting-panel-system-tab"), true, || tr!("setting-panel-system-tab-about")),
     flag("panel.media_tab", || tr!("setting-panel-media-tab"), true, || tr!("setting-panel-media-tab-about")),
     Knob {
+        key: "panel.system_style",
+        title: || tr!("setting-panel-system-style"),
+        kind: Kind::Choice(&["list", "cards", "graphs", "dots"]),
+        default: Value::Choice("list"),
+        unit: Unit::Plain,
+        about: || tr!("setting-panel-system-style-about"),
+    },
+    Knob {
         key: "monitor.sensors",
         title: || tr!("setting-monitor-sensors"),
         kind: Kind::Choice(&["auto", "none"]),
@@ -1306,6 +1314,18 @@ mod tests {
         assert!(!out.contains("background"), "{out}");
         assert_eq!(edit_background_image("", "/c.png").unwrap(), "version = 1\n\n[background]\nimage = \"/c.png\"\n");
         assert_eq!(Settings::parse("[background]\nimage = 3\n").1.len(), 1);
+    }
+
+    #[test]
+    fn the_system_tab_has_four_styles() {
+        assert_eq!(Settings::default().choice("panel.system_style"), "list");
+        for style in ["list", "cards", "graphs", "dots"] {
+            let (s, warnings) = Settings::parse(&format!("[panel]\nsystem_style = \"{style}\"\n"));
+            assert!(warnings.is_empty(), "{warnings:?}");
+            assert_eq!(s.choice("panel.system_style"), style);
+        }
+        let (s, warnings) = Settings::parse("[panel]\nsystem_style = \"pie\"\n");
+        assert_eq!((s.choice("panel.system_style"), warnings.len()), ("list", 1), "anything else is the list, with a warning");
     }
 
     #[test]

@@ -34,6 +34,10 @@ pub fn choice_label(key: &str, value: &str) -> String {
         ("appearance.accent", "custom") => tr!("choice-custom"),
         ("appearance.accent", name) => accent_label(name),
         ("appearance.language", "auto") => tr!("choice-language-auto"),
+        ("panel.system_style", "list") => tr!("choice-system-list"),
+        ("panel.system_style", "cards") => tr!("choice-system-cards"),
+        ("panel.system_style", "graphs") => tr!("choice-system-graphs"),
+        ("panel.system_style", "dots") => tr!("choice-system-dots"),
         ("appearance.language", "en") => "English".to_owned(),
         ("appearance.language", "ko") => "한국어".to_owned(),
         (_, value) => value_label(value),
@@ -418,6 +422,7 @@ mod tests {
         subline_i18n::with_lang(subline_i18n::Lang::En, || {
             assert_eq!(value_text(k("haptics.keys"), Value::Bool(true)), "On");
             assert_eq!(value_text(k("workspaces.mode"), Value::Choice("grid")), "Grid");
+            assert_eq!(value_text(k("panel.system_style"), Value::Choice("dots")), "Dot matrix");
         });
     }
 
@@ -435,7 +440,8 @@ mod tests {
         assert_eq!(value_text(k("workspaces.mode"), Value::Choice("grid")), "격자");
         assert_eq!(value_text(k("focus.dim_strength"), Value::Number(0.15)), "15%");
         assert_eq!(value_text(k("focus.border_custom"), Value::Color([0x35, 0x84, 0xe4])), "#3584e4");
-        for key in ["workspaces.mode", "workspaces.start", "background.fit", "empty.content", "appearance.accent", "appearance.language", "focus.border_color"] {
+        assert_eq!(value_text(k("panel.system_style"), Value::Choice("graphs")), "그래프");
+        for key in ["workspaces.mode", "workspaces.start", "background.fit", "empty.content", "appearance.accent", "appearance.language", "focus.border_color", "panel.system_style"] {
             let Kind::Choice(choices) = k(key).kind else { panic!() };
             for c in choices {
                 assert_ne!(choice_label(key, c), *c, "{key} {c} has words");
