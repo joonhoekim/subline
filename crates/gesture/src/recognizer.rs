@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::{Edge, EdgeChange, EdgeDrag, EdgeOutcome, TouchEvent, VelocityTracker};
+use crate::{Edge, EdgeChange, EdgeDrag, EdgeOutcome, TopStages, TouchEvent, VelocityTracker};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
@@ -27,8 +27,12 @@ pub struct Config {
     pub edge_cancel_mm: f64,
     /// Past this the bottom edge asks for home rather than the overview.
     pub home_mm: f64,
-    /// A bottom-edge release this fast upward is a flick home; this fast downward cancels.
+    /// A bottom-edge release this fast upward is a flick home; this fast downward cancels. The
+    /// top edge's zoom takes it the other way round.
     pub edge_flick_mm_s: f64,
+    /// A zooming top-edge drag released past these opens the overview, then the whole grid.
+    pub top_overview_mm: f64,
+    pub top_whole_mm: f64,
     /// The right edge calls the keyboard below this fraction of the height.
     pub keyboard_edge_from: f64,
     pub keyboard_mm: f64,
@@ -57,6 +61,8 @@ impl Default for Config {
             edge_cancel_mm: 2.0,
             home_mm: 50.0,
             edge_flick_mm_s: 300.0,
+            top_overview_mm: 10.0,
+            top_whole_mm: 50.0,
             keyboard_edge_from: 0.6,
             keyboard_mm: 10.0,
             action_mm: 15.0,
@@ -144,6 +150,15 @@ impl Recognizer {
 
     pub fn fingers(&self) -> Vec<u32> {
         self.fingers.keys().copied().collect()
+    }
+
+    /// What the top-edge drag under way goes through; the compositor's to say on `EdgeBegin`.
+    pub fn set_top_stages(&mut self, stages: TopStages) {
+        if let State::Edge { drag, .. } = &mut self.state
+            && drag.edge == Edge::Top
+        {
+            drag.top = stages;
+        }
     }
 
     pub fn is_swiping(&self) -> bool {
