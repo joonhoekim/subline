@@ -12,7 +12,7 @@ subline은 Y705 태블릿에서 만들지만 사람의 다른 리눅스 기기�
 ```sh
 cargo build --release -p subline -p subline-settings
 tools/session/install.sh            # 바이너리, 세션 파일, 포털 설정, greetd 설정
-tools/session/install.sh --restart  # 위에 더해, 손대지 않은 지 10분 된 세션을 새 바이너리로 제자리에서 다시 시작
+tools/session/install.sh --restart  # 위에 더해, 살아 있는 세션을 새 바이너리로 제자리에서 다시 시작(잠긴 세션은 잠긴 채)
 tools/session/install.sh enable     # 다음 부팅부터 GDM 대신 greetd (disable로 되돌림)
 ```
 

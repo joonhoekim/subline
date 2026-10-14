@@ -3382,6 +3382,7 @@ dependencies = [
  "serde",
  "serde_json",
  "smithay-client-toolkit",
+ "subline-config",
  "subline-gesture",
  "subline-ipc",
  "wayland-client",

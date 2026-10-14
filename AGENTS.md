@@ -36,9 +36,9 @@
 - 성능에 닿는 것(그리기, 프레임, 셸 화면, 데이터 제공, IPC)을 바꾸면 `tools/bench.sh`(release, GPU headless, 시나리오마다 1번, 약 3분, `--only a,b`로 좁힌다. 활발히 고치는 동안은 1번으로 충분하고, 안정된 뒤 기준선을 다시 쓸 때만 `--runs 5`)를 돌려 `perf/baseline/<호스트>.json`과 비교한다. 끝 상태 1이면 나빠진 것이니 `perf/runs/`의 JSON에서 부분을 보고 고친다.
   일부러 비용이 바뀌었으면 `tools/bench.sh --update`로 기준선을 다시 쓰고 커밋 메시지에 무엇이 왜 움직였는지 적는다. 다른 빌드가 도는 동안에는 재지 않는다. 자세한 것은 [시험과 검증](docs/testing.md#gpu-headless와-성능-기준선).
 - 기기에서는 greetd 로그인 화면(tuigreet, VT 7)에서 subline 세션으로 들어간다(`tools/session/install.sh`로 설치, `disable`로 GDM 복귀).
-  release 빌드를 고친 뒤 `tools/session/install.sh --restart`로 바이너리를 바꾼다. 주인이 10분 넘게 손대지 않았거나 화면이 꺼져 있으면 살아 있는 세션을 제자리에서 다시 시작한다(`subline msg restart`: 같은 PID로 exec, 로그인 세션은 남고 앱은 배치 복원이 다시 띄운다, [제자리 다시 시작](docs/testing.md#제자리-다시-시작)).
-  아니면 나중에 `subline msg restart`를 하거나, 그것이 안 될 때(이 기능 전의 세션, 다시 시작이 실패해 로그인 화면) 사람에게 다시 로그인(Ctrl+Alt+Backspace 후)을 부탁한다(`nautice say -c visual`).
-  새 이미지가 뜨면 확인은 사람에게 묻지 않고 `tools/device-check.sh`로 한다([시험과 검증](docs/testing.md#설치한-뒤)): 조용한 단계는 늘, 운전 단계(`--intrusive`: uinput 터치·키, 회전 훅, 화면 끄기, VT 바꾸기, 잠금)는 주인이 10분 넘게 손대지 않았을 때 돈다.
+  release 빌드를 고친 뒤 `tools/session/install.sh --restart`로 바이너리를 바꾸고 살아 있는 세션을 바로 제자리에서 다시 시작한다(`subline msg restart`: 같은 PID로 exec, 로그인 세션은 남고 앱은 배치 복원이 다시 띄운다, 잠긴 세션은 잠긴 채 뜬다, [제자리 다시 시작](docs/testing.md#제자리-다시-시작)).
+  그것이 안 될 때(이 기능 전의 세션, 다시 시작이 실패해 로그인 화면) 사람에게 다시 로그인(Ctrl+Alt+Backspace 후)을 부탁한다(`nautice say -c visual`).
+  새 이미지가 뜨면 확인은 사람에게 묻지 않고 `tools/device-check.sh`로 한다([시험과 검증](docs/testing.md#설치한-뒤)): 조용한 단계와 운전 단계(`--intrusive`: uinput 터치·키, 회전 훅, 화면 끄기, VT 바꾸기, 잠금) 모두 바로 돌린다. 잠긴 세션은 logind로 풀고 끝에 다시 잠근다.
   결과는 `~/subline-checks/<시각>/report.md`와 스크린샷이다. 사람에게는 스크린샷으로도 알 수 없는 것(손맛)만 묻는다.
   제자리 다시 시작 다음에는 그 문서의 표(같은 PID와 로그인 세션, 로그의 `restarted`, 프레임, 입력, 도우미 하나씩)를 맞춰 본다.
   greetd `[initial_session]` 자동 로그인을 주인이 켜 두면 다시 로그인도 에이전트가 한다(세션을 끝내고 greetd를 다시 시작, [로그인 없이](docs/testing.md#로그인-없이)). 그 설정은 주인이 정하고 에이전트는 바꾸지 않는다.

@@ -14,7 +14,7 @@
 | 성능 기준선 | `tools/bench.sh` | 기준선을 만든 기기 | release GPU headless의 시나리오마다 프레임 비용, CPU 시간, 메모리를 기준선과 비교 |
 | DRM(vkms) | `tools/drm-check.sh` (`crates/compositor/tests/drm.rs`) | 기기(vkms가 있는 커널), 주인의 세션 옆에서 | 진짜 udev 백엔드: KMS 모드 설정, 커넥터 핫플러그, 출력마다의 pageflip과 vblank, DPMS, GBM·EGL(Mesa kmsro로 기기 GPU에서 그린다), libinput의 uinput 터치·키, monitor-sensor → 회전, screencopy, 잠금. 커널의 원자 상태(debugfs)로 맞춰 본다. 끝에 운전 단계 전체를 이 인스턴스에 돌린다 |
 | 실기기 조용한 단계 | `tools/device-check.sh` | 기기의 살아 있는 세션 | 읽기만: IPC, 디스플레이, 입력 장치의 자리, 스크린샷과 grim, 실제 클라이언트(foreign-toplevel, swayidle, wl-clipboard), 로그와 저널, 쉴 때의 CPU와 프레임 |
-| 실기기 운전 단계 | `tools/device-check.sh --intrusive` | 기기의 살아 있는 세션, 주인이 손을 뗐을 때 | 진짜 커널·udev·libinput 경로의 터치와 키(uinput), DRM 백엔드 위의 회전, 화면 끄기, VT 바꾸기, 잠금, 실제 앱(mpv, GNOME 앱)과 MPRIS |
+| 실기기 운전 단계 | `tools/device-check.sh --intrusive` | 기기의 살아 있는 세션(잠겨 있으면 풀고 다시 잠근다) | 진짜 커널·udev·libinput 경로의 터치와 키(uinput), DRM 백엔드 위의 회전, 화면 끄기, VT 바꾸기, 잠금, 실제 앱(mpv, GNOME 앱)과 MPRIS |
 
 ### headless 시험이 같은 결과를 내는 법
 
@@ -46,8 +46,7 @@
 
 ```sh
 tools/device-check.sh                         # 조용한 단계만
-tools/device-check.sh --intrusive             # 주인이 10분 넘게 손대지 않았으면 운전 단계까지
-tools/device-check.sh --intrusive --force     # 손댄 지 얼마 안 됐어도
+tools/device-check.sh --intrusive             # 운전 단계까지, 바로
 tools/device-check.sh --intrusive --only home,rotation   # 고른 단계만 (prepare·inject는 함께 적는다)
 tools/device-check.sh --intrusive --skip vt,lock
 ```
@@ -75,7 +74,7 @@ tools/device-check.sh --intrusive --skip vt,lock
 
 ### 운전 단계
 
-세션을 실제로 몬다. 그래서 문을 둔다: 컴포지터에 검사 훅이 있고(아래), 잠겨 있지 않고, 주인의 마지막 입력(`state.idle_ms`, 화면이 꺼지고 켜지는 것은 세지 않는다)이 `--idle-min`(기본 10분)보다 오래됐거나 화면이 꺼져 있을 때만 돈다. `--force`는 이 문을 넘는다. 문이 닫히면 `gate` 줄이 건너뜀이 된다.
+세션을 실제로 몬다. 부르면 바로 돈다(주인이 손을 뗐는지 기다리지 않는다, 2026-10-15 사람 결정). 문(`gate`)은 컴포지터에 검사 훅이 있는지만 본다. 세션이 잠겨 있으면 logind로 풀고(`loginctl unlock-session <id>`, 자체 잠금이 풀린다. id는 상태의 `power.session`) 끝에 다시 잠근다(`relock`, `loginctl lock-session`): 찾은 잠금 상태로 되돌린다. 바깥 잠금 클라이언트(`lock.command`)는 logind가 풀지 못하므로 그때는 문이 닫힌다. `--force`는 예전 이름으로만 남았다(하는 일이 없다).
 
 터치와 키는 `subline-check inject serve`가 만든 uinput 장치(아래 [주입기](#주입기))로 넣는다. 단계마다 IPC 상태(보기, 독, 패널, 탭, 포커스, 전체 화면, 회전, 잠김)와 이벤트(`edge-ended`, `window-opened`)로 결과를 확인하고 스크린샷을 남긴다. 시작할 때 perf 계측을 켜고 끝에 분포를 본다.
 
@@ -97,11 +96,12 @@ tools/device-check.sh --intrusive --skip vt,lock
 | long-press | 가운데 0.8초 | 스크린샷만(아래 표) |
 | traces | 기록한 `edge-bottom-home-1`, `edge-bottom-dock-1`(패널이 바로 서 있을 때만) | 홈, 독 |
 | rotation | 센서 훅으로 `left-up`(이미 90이면 `normal`), 돌아간 화면의 위 엣지 끌기, 원래 방향으로 | 출력 회전이 바뀌고 회전 애니메이션이 끝나며, 돌아간 좌표의 터치가 패널을 연다 |
-| screen-power | `screen-power` 끄기 2초, 켜기 | 꺼진 동안 프레임 0~1개, 켜면 다시 그린다 |
+| screen-power | `screen-power` 끄기 2초, 켜기(그새 `lock.after_off`로 잠겼으면 logind로 푼다) | 꺼진 동안 프레임 0~1개, 켜면 다시 그린다 |
 | vt | `sudo chvt`로 다른 VT(`--vt`, 기본 1, 지금이 1이면 2) 2초, 돌아오기 | 떠난 동안 프레임 0~1개, 돌아와서 다시 그리고 디스플레이가 켜져 있다 |
-| lock | `subline-check lock --seconds 4` | 잠기고, 그동안 IPC 셸 동작이 거절되고, 4초 뒤 풀린다 |
+| lock | 자체 잠금: `subline msg action lock`, 스크린샷(`own-lock`), `loginctl unlock-session`. 다음에 `subline-check lock --seconds 4` | 상태가 `power.lock = locked`, `holder = own`이고 logind로 풀린다(logind 세션이 없거나 `lock.command`가 있으면 자체 잠금은 정보로 건너뛴다). 클라이언트로 잠기고, 그동안 IPC 셸 동작이 거절되고, 4초 뒤 풀린다 |
 | perf | | 느린 프레임(주사 간격을 넘긴 일)이 5% 이하 |
 | restore | 연 창을 `close-window`로 닫고 mpv를 끝낸다. 패널·독·오버뷰를 닫고 처음 격자·칸·보기로, 화면이 꺼져 있었으면 다시 끈다. perf를 원래대로 | 창 목록과 보기가 처음과 같고 패널 회전도 같다. `session.json`이 다르면 적는다 |
+| relock | 처음에 잠겨 있었으면 `loginctl lock-session` | 다시 잠긴다 |
 
 VT·화면 끄기의 프레임 확인과 perf 기준은 기기의 세션(dmabuf를 내놓고 headless 디스플레이가 없는 것)에서만 판정한다. 시험용 컴포지터는 스크린샷을 위해 언제나 그리기 때문이다. VT 바꾸기는 기기의 세션이 아니면 하지 않는다(시험용 컴포지터 밑에서 VT를 바꾸면 주인의 화면을 가져간다). mpv에는 출력 방식을 정해 준다: dmabuf가 있으면 Wayland GPU 문맥, 없으면 공유 메모리. 맡겨 두면 GPU가 안 될 때 mpv가 drm 문맥으로 내려가 패널을 직접 잡으려 한다.
 
@@ -110,7 +110,7 @@ VT·화면 끄기의 프레임 확인과 perf 기준은 기기의 세션(dmabuf�
 ```sh
 rt=$(mktemp -d /tmp/sl.XXXX); export XDG_RUNTIME_DIR=$rt XDG_CONFIG_HOME=$rt XDG_STATE_HOME=$rt
 dbus-run-session -- sh -c 'subline --headless=1904x3040@2 --touch-rotation=0 --notifications --physical-keyboard & sleep 2;
-  subline-check live --intrusive --force --via replay --skip vt --out /tmp/drive'
+  subline-check live --intrusive --via replay --skip vt --out /tmp/drive'
 ```
 
 ### 검사 훅
@@ -173,7 +173,7 @@ tools/drm-check.sh setup            # 카드와 규칙만 (손으로 띄워 볼 
 | lock | `subline-check lock --seconds 3` | 잠기고 패널에 잠금 표면이 그려지며 풀린다 |
 | restart | `restart` | PID가 같고, 패널이 KMS에서 다시 켜지며, 카드를 쥔 디스크립터 수가 전과 같다(옛 이미지의 것이 닫혔다). monitor-sensor가 하나, 새 창에 프레임 콜백이 다시 온다(60개가 10초 안에, 박자는 vblank 시험이 본다), 새 monitor-sensor의 말로 패널이 돈다, 알림 이름을 다시 잡는다. noop 백엔드라 logind의 `TakeControl`·`ReleaseControl`은 지나지 않는다 |
 | pause | | 건너뜀: 아래 표 |
-| live | 운전 단계 전체(`live --intrusive --force --isolated --skip vt,journal,traces`), 패널을 2560x1600으로 | 운전 단계의 표가 모두 통과. vt는 seat0의 화면을 가져가고, journal은 주인의 로그이며, traces는 기기의 세로 패널에서 기록한 것이라 뺀다 |
+| live | 운전 단계 전체(`live --intrusive --isolated --skip vt,journal,traces`), 패널을 2560x1600으로 | 운전 단계의 표가 모두 통과. vt는 seat0의 화면을 가져가고, journal은 주인의 로그이며, traces는 기기의 세로 패널에서 기록한 것이라 뺀다 |
 
 DRM 검사로 찾은 것(2026-10-13): 작은 디스플레이(1024x768이나 800x600을 배율 2로)에서 오버뷰의 맞춤 영역과 홈의 앱 영역이 음수 크기가 되어 컴포지터가 패닉했다(headless 회귀 시험 `displays::a_small_display_draws_every_view`). 돌아간 출력의 IPC 스크린샷이 모드 크기로 잘렸다(`hooks::a_sensor_reading_turns_the_panel`).
 
@@ -186,9 +186,9 @@ DRM 검사로 찾은 것(2026-10-13): 작은 디스플레이(1024x768이나 800x
 
 에이전트가 기기에서 바이너리를 바꾼 뒤의 차례다. 사람이 할 일은 없다(제자리 다시 시작이 안 될 때만 로그인).
 
-1. release 빌드를 고치고 `tools/session/install.sh --restart`로 바이너리를 바꾼다. 살아 있는 세션이 있고 주인이 10분 넘게 손대지 않았거나 화면이 꺼져 있으면 그 세션을 [제자리에서 다시 시작](#제자리-다시-시작)하고(`subline msg restart`가 새 이미지가 답할 때까지 기다린다), 아니면 왜 하지 않았는지 말하고 끝낸다. 잠긴 세션은 잠긴 채로 다시 뜬다.
-2. 다시 시작하지 않았으면 나중에 주인이 손을 뗐을 때 `subline msg restart`를 하거나, 사람에게 Ctrl+Alt+Backspace 뒤 다시 로그인해 달라고 한다(`nautice say -c visual`, 배너만).
-3. 새 이미지가 뜨면(`subline msg version`이 답하면) `tools/device-check.sh`를 돌린다. 운전 단계는 사람이 기기를 떠난 뒤 `--intrusive`로, 아니면 다음 기회에.
+1. release 빌드를 고치고 `tools/session/install.sh --restart`로 바이너리를 바꾼다. 살아 있는 세션이 있으면 바로 그 세션을 [제자리에서 다시 시작](#제자리-다시-시작)한다(`subline msg restart`가 새 이미지가 답할 때까지 기다린다). 잠긴 세션은 잠긴 채로 다시 뜬다.
+2. 다시 시작이 안 되면(이 기능 전의 세션, 다시 시작이 실패해 로그인 화면) 사람에게 Ctrl+Alt+Backspace 뒤 다시 로그인해 달라고 한다(`nautice say -c visual`, 배너만).
+3. 새 이미지가 뜨면(`subline msg version`이 답하면) `tools/device-check.sh`를 돌린다. 운전 단계(`--intrusive`)도 바로 돌려도 된다. 잠겨 있으면 풀고 돌린 뒤 다시 잠근다.
 4. `report.md`의 실패를 고친다. 보이는 모습은 스크린샷으로 본다.
 
 ### 제자리 다시 시작
@@ -464,11 +464,11 @@ bench는 가짜 기계(온도 하나)와 짧은 시나리오라 둘 다 거의 �
 
 ## 정한 것 \[잠정\]
 
-- 운전 단계의 문: 주인의 마지막 입력에서 10분, 또는 화면이 꺼져 있을 때. 쉰 시간은 화면이 꺼지고 켜지는 것으로 다시 세지 않는다.
+- 운전 단계는 부르면 바로 돈다. 잠긴 세션은 logind로 풀고 끝에 다시 잠근다(2026-10-15 사람 결정, 전에는 주인이 10분 손대지 않았을 때만 돌았다).
 - 쉴 때의 기준: CPU 5%, 10초에 프레임 30개. grim과 IPC 스크린샷의 차이는 채널마다 평균 8.
 - 느린 프레임 5% 넘으면 실패.
 - 홈에서 여는 앱: GNOME 계산기, 시계, 문자표, 글꼴 가운데 처음 깔린 것.
 - 주입한 장치의 이름은 `subline-check touchscreen`·`keyboard`, 격리하면 `subline-check isolated …`, USB로 보이게 하면 `subline-check isolated usb …`.
-- 제자리 다시 시작: 주인이 손댄 지 10분이 지났거나 화면이 꺼졌을 때만(`install.sh --restart`). 도우미를 1초, 버리기를 5초 기다리고, 새 이미지는 시트를 10초 다시 해 보며 첫 pageflip을 15초 기다린다.
+- 제자리 다시 시작: `install.sh --restart`는 바로 한다(2026-10-15, 잠긴 세션은 잠긴 채 다시 뜬다). 도우미를 1초, 버리기를 5초 기다리고, 새 이미지는 시트를 10초 다시 해 보며 첫 pageflip을 15초 기다린다.
 - headless 시험의 세계: 시계 2026-10-13 09:41 UTC, 가짜 기계(배터리 80% 방전 중, Wi-Fi), 아이콘 없는 앱 34개. 변수 이름 `SUBLINE_CLOCK`, `SUBLINE_SYSINFO_ROOT`. 상태의 시험용 수 `long_presses_waiting`, `settings_reads`.
 - DRM 검사: 검사 시트의 이름 `seat-subline-check`, vkms 장치 `subline-check`(커넥터 셋, Virtual-1이 내장). 60 Hz에서 2초에 flip 110개 이상, 새것 없는 창의 프레임 콜백 90~130개. 거울과 원본의 차 평균 4, GLES 읽기·pixman·grim 사이 8.

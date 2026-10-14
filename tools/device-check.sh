@@ -2,8 +2,9 @@
 # Checks the running subline session on this device (docs/testing.md): builds subline-check and
 # runs `subline-check live` against the newest live socket in $XDG_RUNTIME_DIR.
 #   tools/device-check.sh                  the quiet phase: reads only, safe while the owner works
-#   tools/device-check.sh --intrusive      also drive it, once the owner has left it 10 min alone
-#   tools/device-check.sh --intrusive --force
+#   tools/device-check.sh --intrusive      also drive it, at once (touches, keys, turns, blanks,
+#                                          VTs, locks); a locked session is unlocked through
+#                                          logind and locked again after
 # The report and screenshots go to ~/subline-checks/<time>/ (report.md, report.json, *.png).
 set -eu
 repo=$(cd "$(dirname "$0")/.." && pwd)

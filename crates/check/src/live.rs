@@ -1,6 +1,7 @@
 //! `subline-check live`: checks a running subline from outside, as an agent would after
 //! installing it. The quiet phase only reads; the driving phase touches, types, turns, blanks,
-//! switches VTs and locks, and only when the owner has left the device alone (or `--force`).
+//! switches VTs and locks. A session found locked is unlocked through logind for the driving and
+//! locked again after.
 
 use std::{
     collections::BTreeMap,
@@ -22,11 +23,11 @@ use crate::{
     inject::{Command as Inject, Ready},
 };
 
-pub const USAGE: &str = "usage: subline-check live [--intrusive] [--force] [--idle-min M] [--out DIR] [--via uinput|replay] [--only a,b] [--skip a,b] [--vt N]
+pub const USAGE: &str = "usage: subline-check live [--intrusive] [--out DIR] [--via uinput|replay] [--only a,b] [--skip a,b] [--vt N]
   checks the subline session whose socket is $SUBLINE_SOCKET (else the newest in $XDG_RUNTIME_DIR)
   and writes report.md, report.json and screenshots to DIR (default ~/subline-checks/<time>)
-  --intrusive  also drive it: only when the owner has not touched it for M minutes (default 10)
-               or the screen is off, unless --force
+  --intrusive  also drive it, at once; locked, it is unlocked through logind (loginctl
+               unlock-session) and locked again at the end. --force is the same
   --via replay feeds touches through IPC replay instead of uinput (a headless subline has no libinput)
   --isolated   makes the uinput devices on the check seat: for a subline on that seat (tools/drm-check.sh)
   intrusive steps: inject home search launch mpv media swipe overview dock panel control-center
@@ -170,18 +171,20 @@ pub struct Live {
     initial: Option<ShellState>,
     initial_transform: String,
     perf_was_on: bool,
+    /// The logind session found locked and unlocked for the driving, to lock again after.
+    relock: Option<String>,
 }
 
 pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
-    let (mut intrusive, mut force, mut idle_min, mut out, mut via, mut only, mut skip, mut vt) = (false, false, 10.0, None, Via::Uinput, Vec::new(), Vec::new(), None);
+    let (mut intrusive, mut out, mut via, mut only, mut skip, mut vt) = (false, None, Via::Uinput, Vec::new(), Vec::new(), None);
     let mut isolated = false;
     let mut args = args.iter();
     let list = |s: Option<&String>| -> Result<Vec<String>, &str> { Ok(s.ok_or(USAGE)?.split(',').map(str::to_owned).collect()) };
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--intrusive" => intrusive = true,
-            "--force" => force = true,
-            "--idle-min" => idle_min = args.next().and_then(|s| s.parse().ok()).ok_or(USAGE)?,
+            // Once it waited for the owner to leave the device alone; now it never does.
+            "--force" => {}
             "--out" => out = Some(PathBuf::from(args.next().ok_or(USAGE)?)),
             "--via" => {
                 via = match args.next().map(String::as_str) {
@@ -242,12 +245,13 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         initial_transform: "normal".into(),
         perf_was_on: false,
         isolated,
+        relock: None,
     };
     live.listen();
     live.hooks = live.raw(&Request::State).is_ok_and(|r| r.pointer("/Ok/state/idle_ms").is_some());
     live.quiet();
     if intrusive {
-        live.driving(force, idle_min);
+        live.driving();
     }
     live.write();
     let failed = live.report.checks.iter().filter(|c| c.status == Status::Fail).count();
@@ -712,15 +716,15 @@ impl Live {
 
     // The driving phase.
 
-    fn driving(&mut self, force: bool, idle_min: f64) {
+    fn driving(&mut self) {
         let started = Instant::now();
-        let gate = self.gate(force, idle_min);
+        let gate = self.gate();
         let allowed = gate.is_ok();
         self.report.intrusive = match &gate {
             Ok(why) => format!("ran: {why}"),
             Err(why) => format!("not run: {why}"),
         };
-        self.record("drive", "gate", started, gate.map(Done::Pass).or_else(|e| if force { Err(e) } else { Ok(Done::Skip(e)) }));
+        self.record("drive", "gate", started, gate.map(Done::Pass));
         if !allowed {
             return;
         }
@@ -746,26 +750,39 @@ impl Live {
         }
         let only = std::mem::take(&mut self.only);
         self.step("drive", "restore", Self::d_restore);
+        self.step("drive", "relock", Self::d_relock);
         self.only = only;
     }
 
-    fn gate(&self, force: bool, idle_min: f64) -> Result<String, String> {
+    /// Drives at once; a locked session is unlocked through logind first.
+    fn gate(&mut self) -> Result<String, String> {
         if !self.hooks {
             return Err("this subline has no check hooks (idle time, sensor, inputs); install a newer build".into());
         }
         let state = self.state()?;
-        if state.locked {
-            return Err("the session is locked".into());
+        if !state.locked {
+            return Ok("unlocked".into());
         }
-        if force {
-            return Ok("--force".into());
-        }
-        let idle = state.idle_ms as f64 / 60_000.0;
-        if state.screen_off || idle >= idle_min {
-            Ok(format!("untouched for {idle:.1} min{}", if state.screen_off { ", screen off" } else { "" }))
-        } else {
-            Err(format!("the owner touched it {idle:.1} min ago (< {idle_min} min); --force to drive anyway"))
-        }
+        let session = self.logind_unlock()?;
+        self.relock = Some(session.clone());
+        Ok(format!("was locked: unlocked session {session} through logind, locked again at the end"))
+    }
+
+    /// The lock let go through logind, as `loginctl unlock-session`; the session's id.
+    fn logind_unlock(&self) -> Result<String, String> {
+        let session = self.state()?.power.session.ok_or("the session is locked and this subline hears no logind session to unlock it through")?;
+        loginctl("unlock-session", &session)?;
+        self.until("logind's unlock", Duration::from_secs(5), |s| s.state().ok().filter(|st| !st.locked))
+            .map_err(|e| format!("{e}: a lock client (lock.command) is not let go by logind"))?;
+        Ok(session)
+    }
+
+    /// Locked again if it was found locked.
+    fn d_relock(&mut self) -> Step {
+        let Some(session) = self.relock.take() else { return Ok(Done::Skip("it was not locked".into())) };
+        loginctl("lock-session", &session)?;
+        self.until("the session locked again", Duration::from_secs(5), |s| s.state().ok().filter(|st| st.locked))?;
+        Ok(Done::Pass(format!("session {session} locked again, as it was found")))
     }
 
     fn d_prepare(&mut self) -> Step {
@@ -1229,6 +1246,10 @@ impl Live {
         let off = self.frames()? - a;
         self.send(&Request::ScreenPower(true))?;
         self.until("the screen on", Duration::from_secs(2), |s| s.state().ok().filter(|st| !st.screen_off))?;
+        // Off, it locks after lock.after_off; the steps after want it open.
+        if self.state()?.locked {
+            self.logind_unlock()?;
+        }
         let b = self.frames()?;
         let on = self.until("frames after the screen came on", Duration::from_secs(3), |s| s.frames().ok().filter(|f| *f > b)).map(|f| f - b);
         self.settle();
@@ -1274,7 +1295,9 @@ impl Live {
         Ok(Done::Pass(format!("tty{active} → tty{other} (0 frames there) → tty{active}: frames flow, {enabled} displays on")))
     }
 
+    /// The own lock (locked by the action, let go by logind), then a lock client.
     fn d_lock(&mut self) -> Step {
+        let own = self.lock_own()?;
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let mut child = Command::new(exe).args(["lock", "--seconds", "4"]).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
         let locked = self.until("the session to lock", Duration::from_secs(3), |s| s.state().ok().filter(|st| st.locked));
@@ -1297,7 +1320,29 @@ impl Live {
         if !refused {
             return Err("an IPC shell action went through while locked".into());
         }
-        Ok(Done::Pass("ext-session-lock: locked, IPC actions refused, unlocked after 4 s".into()))
+        Ok(Done::Pass(format!("{own}; ext-session-lock: locked, IPC actions refused, unlocked after 4 s")))
+    }
+
+    /// The `lock` action locks with the own lock screen; logind's unlock lets it go.
+    fn lock_own(&mut self) -> Result<String, String> {
+        let state = self.state()?;
+        let Some(session) = state.power.session.clone() else { return Ok("own lock not driven: no logind session would let it go".into()) };
+        let config = subline_config::file::read_or_empty(&subline_config::file::config_path()).unwrap_or_default();
+        if !subline_config::Settings::parse(&config).0.text("lock.command").is_empty() {
+            return Ok("own lock not driven: lock.command is set, and logind does not let its client go".into());
+        }
+        self.send(&Request::Action(Action::Lock))?;
+        let locked = self.until("the own lock shown", Duration::from_secs(5), |s| s.state().ok().filter(|st| st.locked && st.power.lock == "locked"));
+        let holder = locked.as_ref().ok().and_then(|st| st.power.holder.clone());
+        std::thread::sleep(Duration::from_millis(300));
+        self.shot("own-lock");
+        self.logind_unlock()?;
+        self.settle();
+        locked?;
+        match holder.as_deref() {
+            Some("own") => Ok(format!("own lock: locked, shown, let go by logind (session {session})")),
+            other => Err(format!("the lock action was held by {other:?}, not the own lock (lock.command set?)")),
+        }
     }
 
     fn d_perf(&mut self) -> Step {
@@ -1516,5 +1561,15 @@ mod tests {
     #[test]
     fn ansi_colours_are_dropped() {
         assert_eq!(strip_ansi("\u{1b}[2m2026\u{1b}[0m \u{1b}[33m WARN\u{1b}[0m x"), "2026  WARN x");
+    }
+}
+
+/// `loginctl <verb> <session>`, through sudo when logind asks for more than the user.
+fn loginctl(verb: &str, session: &str) -> Result<(), String> {
+    let ok = |c: &mut Command| c.stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
+    if ok(Command::new("loginctl").args([verb, session])) || ok(Command::new("sudo").args(["-n", "loginctl", verb, session])) {
+        Ok(())
+    } else {
+        Err(format!("loginctl {verb} {session} failed"))
     }
 }

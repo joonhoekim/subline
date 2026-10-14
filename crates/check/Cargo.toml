@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 subline-gesture = { path = "../gesture" }
 subline-ipc = { path = "../ipc" }
+subline-config = { path = "../config" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 libc = "0.2"

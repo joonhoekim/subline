@@ -941,7 +941,7 @@ fn the_live_runner_drives_it() {
         let status = drm
             .client(subline_check())
             .env("DBUS_SESSION_BUS_ADDRESS", &drm._bus.address)
-            .args(["live", "--intrusive", "--force", "--isolated", "--skip", "vt,journal,session,traces", "--out"])
+            .args(["live", "--intrusive", "--isolated", "--skip", "vt,journal,session,traces", "--out"])
             .arg(&out)
             .stdout(Stdio::null())
             .status()
