@@ -280,11 +280,11 @@ fn a_lock_cancels_a_finger_drag() {
     wait_for("a tap on b", || (n(&b.log.touch) != before).then_some(()));
 }
 
-/// In the ribbon, a drag held at the left edge brings the column on the left in, as a swipe
-/// would, and drops there.
+/// With `dnd.edge_dwell`, a drag held at the left edge of the ribbon brings the column on the
+/// left in, as a swipe would, and drops there.
 #[test]
 fn held_at_an_edge_the_drag_moves_the_ribbon() {
-    let (compositor, a, b) = two(Some(common::FIXED));
+    let (compositor, a, b) = two(Some("version = 1\n[workspaces]\nmode = \"fixed\"\n[dnd]\nedge_dwell = true\n"));
     compositor.pointer_by(760.0, 476.0);
     pointer_drag(&compositor, &b, None, "across");
     let column = compositor.state().workspaces[compositor.active_workspace()].active_column;
@@ -296,4 +296,17 @@ fn held_at_an_edge_the_drag_moves_the_ribbon() {
     press(&compositor, false);
     wait_for("the data", || a.received());
     assert_eq!(a.received().as_deref(), Some("across"));
+}
+
+/// Without it (the default) a drag can rest at an edge.
+#[test]
+fn by_default_an_edge_moves_nothing() {
+    let (compositor, _a, b) = two(Some(common::FIXED));
+    compositor.pointer_by(760.0, 476.0);
+    pointer_drag(&compositor, &b, None, "stay");
+    let column = compositor.state().workspaces[compositor.active_workspace()].active_column;
+    compositor.pointer_by(-2000.0, 0.0);
+    std::thread::sleep(Duration::from_millis(1200));
+    assert_eq!(compositor.state().workspaces[compositor.active_workspace()].active_column, column);
+    press(&compositor, false);
 }

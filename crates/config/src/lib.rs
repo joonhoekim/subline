@@ -413,6 +413,7 @@ pub static KNOBS: &[Knob] = &[
     flag("shell.dock", || tr!("setting-shell-dock"), true, || tr!("setting-shell-dock-about")),
     flag("shell.osk", || tr!("setting-shell-osk"), true, || tr!("setting-shell-osk-about")),
     flag("shell.edges", || tr!("setting-shell-edges"), true, || tr!("setting-shell-edges-about")),
+    flag("dnd.edge_dwell", || tr!("setting-dnd-edge-dwell"), false, || tr!("setting-dnd-edge-dwell-about")),
     flag("notifications.server", || tr!("setting-notifications-server"), true, || tr!("setting-notifications-server-about")),
     flag("strip.ribbon_icons", || tr!("setting-strip-ribbon-icons"), true, || tr!("setting-strip-ribbon-icons-about")),
     flag("panel.calendar_tab", || tr!("setting-panel-calendar-tab"), true, || tr!("setting-panel-calendar-tab-about")),

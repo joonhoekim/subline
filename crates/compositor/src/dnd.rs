@@ -2,8 +2,8 @@
 //! that started it with Smithay's grab. The icon goes over everything at that point; over the
 //! shell (strip, panel, dock, keyboard, banner, home, the overview) there is nothing to drop on,
 //! so a drop there cancels. Escape, the source going away, a lock, the screen going off, another
-//! VT and a display going away cancel. Held at a display's edge the drag moves the ribbon or the
-//! grid a cell that way, the way the cells always move.
+//! VT and a display going away cancel. With `dnd.edge_dwell`, held at a display's edge the drag
+//! moves the ribbon or the grid a cell that way, the way the cells always move.
 
 use std::{
     any::Any,
@@ -253,7 +253,8 @@ impl Subline {
     pub fn dnd_moved(&mut self, by: By, pos: Point<f64, Logical>) -> Option<Option<(WlSurface, Point<f64, Logical>)>> {
         let drag = self.dnd.as_mut().filter(|d| d.by == by)?;
         drag.at = pos;
-        let side = self.viewport().and_then(|view| Side::of(view.to_f64(), pos, self.mm(EDGE_MM)));
+        let dwells = self.settings.flag("dnd.edge_dwell");
+        let side = self.viewport().filter(|_| dwells).and_then(|view| Side::of(view.to_f64(), pos, self.mm(EDGE_MM)));
         if let Some(token) = self.dnd.as_mut().unwrap().dwell.at(side) {
             self.dnd_dwell(token);
         }
@@ -261,6 +262,7 @@ impl Subline {
     }
 
     /// A drag drops on clients only: over the shell there is nothing to drop on.
+    // TODO(미결): a way to another cell or grid through the overview; none drops there yet.
     fn dnd_under(&mut self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
         let under = if self.modal().is_some() {
             None
