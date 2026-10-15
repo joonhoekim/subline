@@ -38,6 +38,7 @@
 | 타일을 칸 가득 키우기, 다시 하면 되돌리기 (`maximize-tile`, 격자만) | 경계 두 번 탭 (`[gestures]`에서도 고를 수 있다) | Super+F (2026-10-12) |
 | 전체 화면 켜고 끄기 (`toggle-fullscreen`, [전체 화면](fullscreen.md)) | — (`[gestures]`에서 고를 수 있다) | F11, Mod 없이 (두 프리셋, 2026-10-13) |
 | 타일 옮기기 (격자) | 경계를 길게 눌러 끌기, 오버뷰에서 타일을 길게 눌러 끌기 | Super+Alt+Shift+방향 |
+| 화면 속 화면 켜고 끄기 (`toggle-pip`, 포커스된 창을 띄우기, 키보드를 가진 화면 속 화면을 격자로 되돌리기, [화면 속 화면](pip.md)) | — | Super+P (두 프리셋, 2026-10-15) |
 | 키보드(OSK) 토글 | 우측 엣지 아래쪽에서 안쪽으로 쓸기 | Super+K |
 | 최근 창으로 바꾸기 (`cycle-windows`·`cycle-windows-back`, 아래 창 바꾸기) | — (오버뷰) | Alt+Tab, Alt+Shift+Tab, Mod 없이 (두 프리셋, 2026-10-14) |
 | 전원 메뉴 (`power-menu`, 글자 L 잠금·S 잠자기·X 로그아웃·R 다시 시작·P 전원 끄기, 뒤의 셋은 길게, Esc 닫기, [전원 상태](power.md#키보드의-전원-메뉴-잠정)) | control center의 전원 단추 | Super+Esc (두 프리셋, 2026-10-15). 잠그는 단축키는 따로 없다 |
