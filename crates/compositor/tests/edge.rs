@@ -349,3 +349,65 @@ fn brightness_and_mic_keys_show_their_level() {
     compositor.send(subline_ipc::Request::DeviceKey { code: 225 });
     assert_eq!(compositor.state().brightness, Some(500), "nothing while the screen is off");
 }
+
+/// Grids 1 to `n` on the main display, a window in each, grid `n` shown.
+fn grids_with_windows(compositor: &Compositor, n: usize) -> Vec<common::client::TestWindow> {
+    grids_with_windows_from(compositor, 1, n)
+}
+
+fn strip_grids(compositor: &Compositor) -> (Vec<(usize, bool, bool)>, usize) {
+    compositor.wait_still();
+    let display = compositor.state().displays.into_iter().next().unwrap();
+    (display.strip_grids.iter().map(|g| (g.number, g.cells, g.current)).collect(), display.strip_more)
+}
+
+#[test]
+fn the_strip_shows_every_grid_of_its_display() {
+    let compositor = Compositor::start_configured("1520x952", 0, common::TWO_STAGES);
+    let _windows = grids_with_windows(&compositor, 3);
+    assert_eq!(strip_grids(&compositor), (vec![(1, true, false), (2, true, false), (3, true, true)], 0), "each with its number and cells, by number");
+
+    let shown = compositor.state().displays[0].strip_grids.clone();
+    let shot = compositor.screenshot();
+    assert_eq!(shot.pixel(((shown[2].x + 3) as usize, 16)), [210, 210, 210], "the current grid's number lit");
+    assert_eq!(shot.pixel(((shown[0].x + 3) as usize, 16)), [78, 82, 94], "another's not");
+    let middle = |g: &subline_ipc::StripGrid| (g.x + g.width - 8) as f64;
+    click_at(&compositor, middle(&shown[0]), 16.0);
+    assert_eq!(compositor.state().grid_index, 0, "a click on another grid's cells goes there");
+    assert_eq!(where_now(&compositor).0, View::Ribbon);
+    click_at(&compositor, (shown[1].x + 10) as f64, 16.0);
+    assert_eq!(compositor.state().grid_index, 1, "and on its number");
+    assert_eq!(strip_grids(&compositor).0, vec![(1, true, false), (2, true, true), (3, true, false)]);
+
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    let shown = compositor.state().displays[0].strip_grids.clone();
+    click_at(&compositor, middle(&shown[2]), 16.0);
+    assert_eq!((compositor.state().grid_index, where_now(&compositor)), (2, (View::Overview, false)), "from the overview it stays in the overview");
+
+    compositor.configure(&format!("{}[strip]\ngrid_map = \"current\"\n", common::TWO_STAGES));
+    assert_eq!(strip_grids(&compositor), (vec![(3, true, true)], 0), "current: the one shown only");
+}
+
+#[test]
+fn short_of_room_the_strip_shows_numbers_then_how_many_more() {
+    let compositor = Compositor::start_configured("600x1000", 0, common::TWO_STAGES);
+    let _windows = grids_with_windows(&compositor, 2);
+    assert_eq!(strip_grids(&compositor), (vec![(1, true, false), (2, true, true)], 0), "two fit with their cells in a third of 600 px");
+    let _more = grids_with_windows_from(&compositor, 3, 5);
+    compositor.send(subline_ipc::Request::Grid(3));
+    assert_eq!(strip_grids(&compositor), (vec![(1, false, false), (2, false, false), (3, true, true)], 2), "the rest as numbers, as many as fit, then +2");
+}
+
+/// Grids `from` to `to` on the display with the keyboard, a window in each, grid `to` shown.
+fn grids_with_windows_from(compositor: &Compositor, from: usize, to: usize) -> Vec<common::client::TestWindow> {
+    use std::sync::atomic::Ordering;
+    (from..=to)
+        .map(|g| {
+            compositor.send(subline_ipc::Request::Grid(g));
+            let w = common::client::TestWindow::open(&compositor.wayland, &format!("test.{g}"), 0xff802020);
+            common::wait_for("drawn", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+            w
+        })
+        .collect()
+}

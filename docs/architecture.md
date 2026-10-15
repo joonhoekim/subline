@@ -337,7 +337,7 @@ sequenceDiagram
 | `Switcher` | `switcher.rs` | 전역 `switcher` | |
 | `Chooser` | `chooser.rs` | 전역 `chooser`(제 디스플레이를 든다) | 1 (떠 있는 디스플레이의 모든 손가락) |
 | `Overlay` | `layers.rs` | 출력의 layer 지도 | 4 |
-| `Strip` | `strip.rs` | `Desk.strip` | (클릭은 `StripClick`) |
+| `Strip` | `strip.rs` | `Desk.strip` | (클릭은 `StripClick`. 왼쪽 묶음(홈 동그라미, 디스플레이의 격자들, 번호 상자)은 `left()`가 `StripFacts.maps`에서 계산하고, 그리기·누르기·IPC의 `strip_grids`가 같은 것을 쓴다) |
 | `Panel` | `panel.rs`, `panel/`, `notify/`, `control_center/` | `Desk.shell.panel`, 전역 `notes`·`cc` | 3 |
 | `Banner` | `notify/view.rs` | 전역 `notes` | 2 |
 | `Launch` | `launch.rs` | 전역 `launch` | |

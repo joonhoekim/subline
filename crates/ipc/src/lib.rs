@@ -829,6 +829,26 @@ pub struct DisplayGrid {
     pub cell: usize,
     /// The keyboard is on it.
     pub focused: bool,
+    /// The grids its strip drew on the left, left to right.
+    #[serde(default)]
+    pub strip_grids: Vec<StripGrid>,
+    /// The grids of its own the strip had no room for ("+k").
+    #[serde(default)]
+    pub strip_more: usize,
+}
+
+/// A grid drawn on the left of a display's strip.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StripGrid {
+    /// Counted from 1; 0 for the one shown while it has no number drawn.
+    pub number: usize,
+    /// From the display's left edge, logical px: its number and cells.
+    pub x: i32,
+    pub width: i32,
+    /// Its cells are drawn, not only its number.
+    pub cells: bool,
+    /// The grid the display shows.
+    pub current: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

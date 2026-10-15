@@ -997,11 +997,14 @@ impl Subline {
         (0..self.displays.list.len())
             .map(|i| {
                 let grid = self.grid_of_display(i);
+                let (strip_grids, strip_more) = self.strip_grids(i);
                 subline_ipc::DisplayGrid {
                     output: self.displays.list[i].output.name(),
                     grid,
                     cell: self.grids.get(grid).active_workspace(),
                     focused: Some(i) == current,
+                    strip_grids,
+                    strip_more,
                 }
             })
             .collect()

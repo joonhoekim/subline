@@ -17,7 +17,7 @@ use crate::theme::{ACCENT, FONT_SMALL, WHITE};
 use crate::{
     ipc::ipc_window,
     render::ShellElement,
-    layout::Mode,
+    layout::{Layout, Mode},
     panel::PanelKind,
     shell::TopZone,
     state::Subline,
@@ -56,6 +56,11 @@ const TRAY_DOT: i32 = 8;
 const TRAY_HIT: i32 = 10;
 /// The badge with the number of the grid the display shows.
 const GRID_BG: [u8; 4] = [78, 82, 94, 255];
+/// Between a grid's number and its cells, and between one grid and the next.
+const BADGE_GAP: i32 = 6;
+const GRID_GAP: i32 = 10;
+/// "+k" for the display's grids left out.
+const MORE_W: i32 = 24;
 
 pub struct StripLayout {
     /// Home's circle, filled while home is shown.
@@ -73,6 +78,10 @@ pub struct StripLayout {
     pub tray: Option<Rectangle<i32, Logical>>,
     /// Which grid the display shows, beside its cells, while there is more than one.
     pub grid: Option<(Rectangle<i32, Logical>, usize)>,
+    /// The display's other grids beside it, by number, with `strip.grid_map` all.
+    pub others: Vec<OtherGrid>,
+    /// The display's grids no room was left for.
+    pub grids_more: Option<(Rectangle<i32, Logical>, usize)>,
     pub status: Rectangle<i32, Logical>,
     /// Zone boundaries: left of the first is home, right of the second control center.
     pub bounds: (f64, f64),
@@ -83,6 +92,68 @@ pub enum StripTarget {
     Home,
     Grid,
     Cells,
+    /// Another grid of the display's, counted from 0.
+    Other(usize),
+}
+
+/// Another grid of the display's in the strip: its number, and its cells unless short of room.
+pub struct OtherGrid {
+    pub grid: usize,
+    pub badge: Rectangle<i32, Logical>,
+    /// Each cell's square and whether it has windows.
+    pub cells: Vec<(Rectangle<i32, Logical>, bool)>,
+}
+
+/// A grid as the strip may show it.
+#[derive(Debug, Clone)]
+pub struct GridFacts {
+    pub grid: usize,
+    /// The display it is on.
+    pub display: Option<usize>,
+    /// Rows and columns, in grid mode.
+    pub size: Option<(usize, usize)>,
+    /// Whether each cell has windows.
+    pub used: Vec<bool>,
+}
+
+/// A grid's squares' side in the strip.
+fn cell_side(rows: i32, columns: i32) -> i32 {
+    let room = STRIP_H - 8;
+    ((room - (rows - 1) * CELL_GAP) / rows).min((room - (columns - 1) * CELL_GAP) / columns).clamp(2, CELL_MAX)
+}
+
+fn map_width((rows, columns): (usize, usize)) -> i32 {
+    let columns = columns as i32;
+    columns * cell_side(rows as i32, columns) + (columns - 1) * CELL_GAP
+}
+
+/// The squares of a grid's cells from `x`, centred in the strip from `top`.
+fn cells_at(x: i32, top: i32, (rows, columns): (usize, usize)) -> Vec<Rectangle<i32, Logical>> {
+    let (rows, columns) = (rows as i32, columns as i32);
+    let side = cell_side(rows, columns);
+    let y = top + (STRIP_H - rows * side - (rows - 1) * CELL_GAP) / 2;
+    (0..rows * columns).map(|i| Rectangle::new((x + (i % columns) * (side + CELL_GAP), y + (i / columns) * (side + CELL_GAP)).into(), (side, side).into())).collect()
+}
+
+/// Which of the display's other grids show and whether with their cells: all with cells when
+/// they fit in `room` beside the current one's `current` width, else numbers only, as many as fit
+/// by number with room left for "+k".
+fn fit_others(others: &[&GridFacts], current: i32, room: i32) -> (usize, bool) {
+    let full: i32 = current + others.iter().map(|o| GRID_GAP + BOX + BADGE_GAP + o.size.map_or(0, map_width)).sum::<i32>();
+    if full <= room {
+        return (others.len(), true);
+    }
+    let mut used = current;
+    let mut kept = 0;
+    for i in 0..others.len() {
+        let more = if i + 1 < others.len() { GRID_GAP + MORE_W } else { 0 };
+        if used + GRID_GAP + BOX + more > room {
+            break;
+        }
+        used += GRID_GAP + BOX;
+        kept += 1;
+    }
+    (kept, false)
 }
 
 pub struct StripIcon {
@@ -97,6 +168,103 @@ pub struct Strip {
     solids: Vec<SolidColorBuffer>,
 }
 
+/// The strip's left: home's circle, then the display's grids or the workspaces' boxes.
+struct Left {
+    home: Rectangle<i32, Logical>,
+    workspaces: Vec<(Rectangle<i32, Logical>, bool)>,
+    cells: Option<Vec<bool>>,
+    grid: Option<(Rectangle<i32, Logical>, usize)>,
+    others: Vec<OtherGrid>,
+    grids_more: Option<(Rectangle<i32, Logical>, usize)>,
+    /// Where the last of it ends.
+    end: i32,
+}
+
+fn left(here: &Here, layout: &Layout<Window>, settings: &subline_config::Settings, facts: &StripFacts) -> Left {
+    let view = here.viewport;
+    let y = view.loc.y + (STRIP_H - ICON) / 2;
+    let home = Rectangle::new((view.loc.x + PAD, y).into(), (ICON, ICON).into());
+    // The empty workspace kept at the bottom is not shown, unless it is the current one.
+    let active = layout.active_workspace();
+    let count = match layout.mode() {
+        Mode::Fixed(count) => count,
+        Mode::Grid { .. } => 0,
+        Mode::Dynamic => (layout.workspaces().len().saturating_sub(1)).max(active + 1).max(1),
+    }
+    .min(BOXES);
+    let after_home = home.loc.x + home.size.w + 10;
+    let boxes_y = view.loc.y + (STRIP_H - BOX) / 2;
+    let others: Vec<&GridFacts> = match layout.grid() {
+        Some(_) if settings.choice("strip.grid_map") == "all" => facts.maps.iter().filter(|m| m.grid != here.grid && m.display == Some(here.display) && m.size.is_some()).collect(),
+        _ => Vec::new(),
+    };
+    let badge_w = if facts.grids > 1 { BOX + BADGE_GAP } else { 0 };
+    let current_w = badge_w + layout.grid().map_or(0, map_width);
+    let (kept, with_cells) = fit_others(&others, current_w, view.loc.x + view.size.w / 3 - after_home);
+    let mut x = after_home;
+    let mut here_x = after_home;
+    let mut placed: Vec<(usize, Option<&GridFacts>)> = others.iter().take(kept).map(|o| (o.grid, Some(*o))).chain([(here.grid, None)]).collect();
+    placed.sort_by_key(|(grid, _)| *grid);
+    let mut others_shown = Vec::new();
+    for (grid, other) in placed {
+        match other {
+            None => {
+                here_x = x;
+                x += current_w + GRID_GAP;
+            }
+            Some(o) => {
+                let badge = Rectangle::new((x, boxes_y).into(), (BOX, BOX).into());
+                let cells = match (with_cells, o.size) {
+                    (true, Some(size)) => cells_at(x + BOX + BADGE_GAP, view.loc.y, size).into_iter().zip(0..).map(|(r, i)| (r, o.used.get(i).copied().unwrap_or(false))).collect(),
+                    _ => Vec::new(),
+                };
+                x = cells.last().map_or(x + BOX, |(r, _)| r.loc.x + r.size.w) + GRID_GAP;
+                others_shown.push(OtherGrid { grid, badge, cells });
+            }
+        }
+    }
+    let grids_more = (kept < others.len()).then(|| (Rectangle::new((x, boxes_y).into(), (MORE_W, BOX).into()), others.len() - kept));
+    let badge = (facts.grids > 1).then(|| (Rectangle::new((here_x, boxes_y).into(), (BOX, BOX).into()), here.grid + 1));
+    let boxes_x = here_x + badge_w;
+    let mut workspaces: Vec<_> = (0..count as i32)
+        .map(|i| (Rectangle::new((boxes_x + i * (BOX + BOX_GAP), boxes_y).into(), (BOX, BOX).into()), i as usize == active))
+        .collect();
+    let cells = layout.grid().map(|size| {
+        workspaces = cells_at(boxes_x, view.loc.y, size).into_iter().zip(0..).map(|(r, i)| (r, i == active)).collect();
+        layout.workspaces().iter().map(|ws| !ws.columns().is_empty()).collect()
+    });
+    let end = |r: Rectangle<i32, Logical>| r.loc.x + r.size.w;
+    let left_end = [
+        workspaces.last().map_or(boxes_x, |(r, _)| end(*r)),
+        others_shown.last().map_or(0, |o| end(o.cells.last().map_or(o.badge, |(r, _)| *r))),
+        grids_more.map_or(0, |(r, _)| end(r)),
+    ]
+    .into_iter()
+    .max()
+    .unwrap_or(boxes_x);
+    Left { home, workspaces, cells, grid: badge, others: others_shown, grids_more, end: left_end }
+}
+
+/// The grids a layout shows, as the IPC state tells them, from the display's left edge `left`.
+fn shown(layout: &Left, left: i32) -> (Vec<subline_ipc::StripGrid>, usize) {
+    let mut grids: Vec<subline_ipc::StripGrid> = layout
+        .others
+        .iter()
+        .map(|o| {
+            let last = o.cells.last().map_or(o.badge, |(r, _)| *r);
+            subline_ipc::StripGrid { number: o.grid + 1, x: o.badge.loc.x - left, width: last.loc.x + last.size.w - o.badge.loc.x, cells: !o.cells.is_empty(), current: false }
+        })
+        .collect();
+    let first = layout.grid.map(|(r, _)| r).or(layout.workspaces.first().map(|(r, _)| *r));
+    let last = layout.workspaces.last().map(|(r, _)| *r).or(first);
+    if let (Some(first), Some(last), Some(cells)) = (first, last, &layout.cells) {
+        let number = layout.grid.map_or(0, |(_, n)| n);
+        grids.push(subline_ipc::StripGrid { number, x: first.loc.x - left, width: last.loc.x + last.size.w - first.loc.x, cells: !cells.is_empty(), current: true });
+    }
+    grids.sort_by_key(|g| g.x);
+    (grids, layout.grids_more.map_or(0, |(_, k)| k))
+}
+
 /// What the strip shows besides the display's own layout.
 #[derive(Debug, Clone)]
 pub struct StripFacts {
@@ -105,6 +273,8 @@ pub struct StripFacts {
     pub notes: usize,
     /// Grids there are.
     pub grids: usize,
+    /// Every grid there is.
+    pub maps: Vec<GridFacts>,
     /// A tray item asks for attention.
     pub attention: bool,
 }
@@ -114,37 +284,9 @@ impl Strip {
         let view = cx.viewport;
         let layout = cx.layout;
         let y = view.loc.y + (STRIP_H - ICON) / 2;
-        let home = Rectangle::new((view.loc.x + PAD, y).into(), (ICON, ICON).into());
-        let status = Rectangle::new((view.loc.x + view.size.w - PAD - status_w, view.loc.y).into(), (status_w, STRIP_H).into());
-        // The empty workspace kept at the bottom is not shown, unless it is the current one.
-        let active = layout.active_workspace();
-        let count = match layout.mode() {
-            Mode::Fixed(count) => count,
-            Mode::Grid { .. } => 0,
-            Mode::Dynamic => (layout.workspaces().len().saturating_sub(1)).max(active + 1).max(1),
-        }
-        .min(BOXES);
-        let after_home = home.loc.x + home.size.w + 10;
-        let badge = (facts.grids > 1).then(|| (Rectangle::new((after_home, view.loc.y + (STRIP_H - BOX) / 2).into(), (BOX, BOX).into()), cx.grid + 1));
-        let boxes_x = after_home + badge.map_or(0, |_| BOX + 6);
         let boxes_y = view.loc.y + (STRIP_H - BOX) / 2;
-        let mut workspaces: Vec<_> = (0..count as i32)
-            .map(|i| (Rectangle::new((boxes_x + i * (BOX + BOX_GAP), boxes_y).into(), (BOX, BOX).into()), i as usize == active))
-            .collect();
-        let cells = layout.grid().map(|(rows, columns)| {
-            let (rows, columns) = (rows as i32, columns as i32);
-            let room = STRIP_H - 8;
-            let side = ((room - (rows - 1) * CELL_GAP) / rows).min((room - (columns - 1) * CELL_GAP) / columns).clamp(2, CELL_MAX);
-            let top = view.loc.y + (STRIP_H - rows * side - (rows - 1) * CELL_GAP) / 2;
-            workspaces = (0..rows * columns)
-                .map(|i| {
-                    let at = (boxes_x + (i % columns) * (side + CELL_GAP), top + (i / columns) * (side + CELL_GAP));
-                    (Rectangle::new(at.into(), (side, side).into()), i as usize == active)
-                })
-                .collect();
-            layout.workspaces().iter().map(|ws| !ws.columns().is_empty()).collect()
-        });
-        let left_end = workspaces.last().map_or(boxes_x, |(r, _)| r.loc.x + r.size.w);
+        let status = Rectangle::new((view.loc.x + view.size.w - PAD - status_w, view.loc.y).into(), (status_w, STRIP_H).into());
+        let Left { home, workspaces, cells, grid: badge, others, grids_more, end: left_end } = left(cx, layout, cx.settings, facts);
 
         let notes = facts.notes;
         let count_w = if notes > 0 { BOX.max(8 + 7 * notes.to_string().len() as i32) } else { 0 };
@@ -202,7 +344,7 @@ impl Strip {
         };
         let bounds = ((left_end as f64 + from) / 2.0, (to + status.loc.x as f64) / 2.0);
         let more = (first > 0, first + shown_cols.len() < columns.len());
-        StripLayout { home, workspaces, cells, icons, more, count, tray, grid: badge, status, bounds }
+        StripLayout { home, workspaces, cells, icons, more, count, tray, grid: badge, others, grids_more, status, bounds }
     }
 
     /// As measured for a hit rather than drawn.
@@ -233,6 +375,14 @@ impl Strip {
         if let (Some((first, _)), Some((last, _))) = (layout.workspaces.first(), layout.workspaces.last()) {
             targets.push((StripTarget::Cells, (first.loc.x as f64, (last.loc.x + last.size.w) as f64)));
         }
+        for other in &layout.others {
+            let last = other.cells.last().map_or(other.badge, |(r, _)| *r);
+            targets.push((StripTarget::Other(other.grid), (other.badge.loc.x as f64, (last.loc.x + last.size.w) as f64)));
+        }
+        if let Some((rect, _)) = layout.grids_more {
+            targets.push((StripTarget::Grid, span(rect)));
+        }
+        targets.sort_by(|a, b| a.1.0.total_cmp(&b.1.0));
         let mut from = cx.viewport.loc.x as f64;
         for (i, &(target, (_, right))) in targets.iter().enumerate() {
             let to = targets.get(i + 1).map_or(right + CLICK_PAD, |(_, (left, _))| (right + left) / 2.0);
@@ -316,10 +466,19 @@ impl Strip {
                 solids.push((bar, FOCUS_BAR));
             }
         }
-        if let Some((rect, n)) = layout.grid {
-            let label = paint.block(&n.to_string(), FONT_SMALL + 1.0, WHITE, scale, crate::text::Block { width: 0, lines: 1, bold: true });
+        let lit = !layout.others.is_empty() || layout.grids_more.is_some();
+        let badges = layout.grid.map(|(rect, n)| (rect, n.to_string(), lit)).into_iter();
+        let badges = badges.chain(layout.others.iter().map(|o| (o.badge, (o.grid + 1).to_string(), false)));
+        let badges = badges.chain(layout.grids_more.map(|(rect, k)| (rect, format!("+{k}"), false)));
+        for (rect, text, lit) in badges {
+            let (fg, bg) = if lit { (BOX_TEXT_CURRENT, BOX_CURRENT) } else { (WHITE, GRID_BG) };
+            let label = paint.block(&text, FONT_SMALL + 1.0, fg, scale, crate::text::Block { width: 0, lines: 1, bold: true });
             elements.extend(label.shell(renderer, label.centered_in(rect), scale, 1.0));
-            let shape = paint.rounded(rect.size, 5, GRID_BG, scale);
+            let shape = paint.rounded(rect.size, 5, bg, scale);
+            elements.extend(shape.shell(renderer, rect.loc, scale, 1.0));
+        }
+        for (rect, used) in layout.others.iter().flat_map(|o| &o.cells) {
+            let shape = paint.rounded(rect.size, 2, if *used { CELL_USED } else { BOX_IDLE }, scale);
             elements.extend(shape.shell(renderer, rect.loc, scale, 1.0));
         }
         for (i, (rect, current)) in layout.workspaces.iter().enumerate().filter(|_| layout.cells.is_none()) {
@@ -397,7 +556,21 @@ impl Subline {
     }
 
     pub fn strip_facts(&self) -> StripFacts {
-        StripFacts { status: Status::new(&self.providers, crate::time::clock(), self.screencast.since().is_some()), notes: self.notes.list.len(), grids: self.grid_count(), attention: self.providers.tray.attention() }
+        let maps = self
+            .grids
+            .numbers()
+            .map(|grid| {
+                let layout = self.grids.get(grid);
+                GridFacts { grid, display: self.owner_of_grid(grid), size: layout.grid(), used: layout.workspaces().iter().map(|ws| !ws.columns().is_empty()).collect() }
+            })
+            .collect();
+        StripFacts {
+            status: Status::new(&self.providers, crate::time::clock(), self.screencast.since().is_some()),
+            notes: self.notes.list.len(),
+            grids: self.grid_count(),
+            maps,
+            attention: self.providers.tray.attention(),
+        }
     }
 
     /// The strip of the display at hand, as measured for a hit.
@@ -449,18 +622,26 @@ impl Subline {
     }
 
     /// The circle goes home, the cells to the overview and the grid's number a step further out
-    /// to the whole grid; clicking the one whose view is up leaves it.
+    /// to the whole grid; clicking the one whose view is up leaves it. Another grid's number or
+    /// cells show that grid here.
     fn strip_open(&mut self, target: StripTarget) {
         let overview = self.desk().shell.view == View::Overview;
         let whole = overview && self.desk().shell.whole;
         match target {
             StripTarget::Home => self.shell_action(Action::Home),
+            StripTarget::Other(grid) => self.show_grid(grid),
             StripTarget::Grid if whole => self.set_view(View::Ribbon),
             StripTarget::Grid if self.whole_stage() => self.set_whole(),
             StripTarget::Grid | StripTarget::Cells if overview && (!whole || self.overview_fits()) => self.set_view(View::Ribbon),
             StripTarget::Grid | StripTarget::Cells => self.set_view(View::Overview),
         }
         tracing::debug!(?target, shell = ?self.desk().shell, "strip click");
+    }
+
+    /// The grids on the left of display `i`'s strip, and how many it had no room for.
+    pub fn strip_grids(&self, i: usize) -> (Vec<subline_ipc::StripGrid>, usize) {
+        let Some(here) = self.here(i).filter(|_| self.strip_reserve() > 0) else { return Default::default() };
+        shown(&left(&here, self.grids.get(here.grid), &self.settings, &self.strip_facts()), here.viewport.loc.x)
     }
 
     /// Within half a gap.

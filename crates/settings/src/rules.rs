@@ -23,6 +23,8 @@ const RULED: &[(&str, fn(&Settings) -> bool, fn() -> String)] = &[
     ("workspaces.count", stacked, not_stacked),
     ("workspaces.start", stacked, not_stacked),
     ("strip.ribbon_icons", |s| !s.flag("shell.strip"), || tr!("rule-no-strip")),
+    ("strip.grid_map", |s| !s.flag("shell.strip"), || tr!("rule-no-strip")),
+    ("strip.grid_map", |s| !grid(s), || tr!("rule-not-grid")),
     ("keyboard.auto_show", |s| !s.flag("shell.osk"), no_osk),
     ("keyboard.preview", |s| !s.flag("shell.osk"), no_osk),
     ("keyboard.long_press", |s| !s.flag("shell.osk"), no_osk),

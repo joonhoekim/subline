@@ -269,7 +269,7 @@ pub static PAGES: &[Page] = &[
         icon: "focus-top-bar-symbolic",
         words: || tr!("page-strip-words"),
         groups: &[
-            Group { title: || tr!("display-strip"), keys: &["strip.ribbon_icons"] },
+            Group { title: || tr!("display-strip"), keys: &["strip.ribbon_icons", "strip.grid_map"] },
             Group { title: || tr!("display-panel"), keys: &["panel.calendar_tab", "panel.system_tab", "panel.system_style", "panel.media_tab", "panel.tray_tab", "monitor.sensors"] },
         ],
         build: display_page::page,

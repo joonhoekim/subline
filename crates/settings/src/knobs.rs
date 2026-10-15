@@ -23,6 +23,8 @@ pub fn choice_label(key: &str, value: &str) -> String {
         ("workspaces.mode", "dynamic") => tr!("choice-mode-dynamic"),
         ("workspaces.start", "default") => tr!("choice-start-default"),
         ("workspaces.start", "last") => tr!("choice-start-last"),
+        ("strip.grid_map", "all") => tr!("choice-grid-map-all"),
+        ("strip.grid_map", "current") => tr!("choice-grid-map-current"),
         ("background.fit", "fill") => tr!("choice-fit-fill"),
         ("background.fit", "fit") => tr!("choice-fit-fit"),
         ("background.fit", "center") => tr!("choice-fit-center"),
