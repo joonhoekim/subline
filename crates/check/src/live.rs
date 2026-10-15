@@ -1085,23 +1085,23 @@ impl Live {
         // middle of the display. Sideways swipes over it go one tab each way, a tap picks one.
         let state = self.state()?;
         let header = (state.work_area[1] as f64 + 32.0) / screen.h;
+        // Four tabs share the panel's width (the notification cards' 480 and their 12 px pads),
+        // centred on the display: in landscape it is much narrower than the display.
+        let panel_w = (screen.w - 24.0).min(480.0) + 24.0;
+        let tab_x = |i: f64| (screen.w / 2.0 + panel_w * (i - 1.5) / 4.0) / screen.w;
         let mut tabs = vec![state.panel_tab];
         if tabs[0] != "notifications" {
-            self.gesture("panel-tab-first", g::tap(screen, (0.33, header)))?;
+            self.gesture("panel-tab-first", g::tap(screen, (tab_x(0.0), header)))?;
             self.settle();
             tabs.push(self.state()?.panel_tab);
         }
         for i in 0..2 {
-            self.gesture(&format!("panel-swipe-{i}"), g::swipe(screen, 1, (0.6, header), (0.4, header), 200, 0))?;
+            self.gesture(&format!("panel-swipe-{i}"), g::swipe(screen, 1, (tab_x(2.7), header), (tab_x(0.3), header), 200, 0))?;
             self.settle();
             tabs.push(self.state()?.panel_tab);
             self.shot(&format!("panel-{}", tabs.last().unwrap()));
         }
-        // Four tabs share the panel's width (the notification cards' 480 and their 12 px pads):
-        // the second, the calendar, is an eighth of it left of the middle.
-        let panel_w = (screen.w - 24.0).min(480.0) + 24.0;
-        let calendar = (screen.w / 2.0 - panel_w / 8.0) / screen.w;
-        self.gesture("panel-tab-tap", g::tap(screen, (calendar, header)))?;
+        self.gesture("panel-tab-tap", g::tap(screen, (tab_x(1.0), header)))?;
         self.settle();
         tabs.push(self.state()?.panel_tab);
         self.gesture("tap-outside", g::tap(screen, (0.5, 0.93)))?;
