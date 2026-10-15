@@ -61,7 +61,7 @@ fn the_input_method_takes_the_keys_and_composes_for_the_app() {
 
 #[test]
 fn shortcuts_come_before_the_grab() {
-    let (compositor, _w) = typing("version = 1\n");
+    let (compositor, _w) = typing("version = 1\n[keys]\npreset = \"default\"\n");
     let im = active(&compositor);
     for code in [SUPER, D] {
         key(&compositor, code, true);

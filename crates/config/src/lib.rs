@@ -404,13 +404,13 @@ pub static KNOBS: &[Knob] = &[
         key: "overview.follow",
         title: || tr!("setting-overview-follow"),
         kind: Kind::Choice(&["center", "reveal"]),
-        default: Value::Choice("center"),
+        default: Value::Choice("reveal"),
         unit: Unit::Plain,
         about: || tr!("setting-overview-follow-about"),
     },
-    flag("overview.whole_follow", || tr!("setting-overview-whole-follow"), false, || tr!("setting-overview-whole-follow-about")),
+    flag("overview.whole_follow", || tr!("setting-overview-whole-follow"), true, || tr!("setting-overview-whole-follow-about")),
     number("overview.gap", || tr!("setting-overview-gap"), 0.04, 0.0, 0.1, Unit::ShorterSide, || tr!("setting-overview-gap-about")),
-    flag("overview.esc", || tr!("setting-overview-esc"), false, || tr!("setting-overview-esc-about")),
+    flag("overview.esc", || tr!("setting-overview-esc"), true, || tr!("setting-overview-esc-about")),
     flag("overview.list", || tr!("setting-overview-list"), true, || tr!("setting-overview-list-about")),
     flag("overview.labels", || tr!("setting-overview-labels"), true, || tr!("setting-overview-labels-about")),
     Knob {
@@ -490,7 +490,7 @@ pub static KNOBS: &[Knob] = &[
         key: "keys.preset",
         title: || tr!("setting-keys-preset"),
         kind: Kind::Choice(&["default", "ijkl"]),
-        default: Value::Choice("default"),
+        default: Value::Choice("ijkl"),
         unit: Unit::Plain,
         about: || tr!("setting-keys-preset-about"),
     },
@@ -1752,7 +1752,7 @@ mod tests {
     #[test]
     fn the_overview_zoom_stays_in_its_range() {
         assert_eq!(Settings::default().number("overview.zoom"), 0.5);
-        assert!(!Settings::default().flag("overview.esc"), "Esc goes to the app unless asked");
+        assert!(Settings::default().flag("overview.esc"), "Esc leaves the overview unless told not to");
         assert!(Settings::default().flag("overview.list") && Settings::default().flag("overview.labels"), "the list and labels show unless turned off");
         assert!(!Settings::default().flag("overview.fit"), "two stages unless asked for one");
         assert_eq!(Settings::default().number("overview.whole_zoom"), 0.25);

@@ -888,7 +888,7 @@ fn nine_at_a_glance(more: &str) -> (Compositor, Vec<TestWindow>) {
 
 #[test]
 fn at_a_glance_the_view_holds_still_unless_it_follows() {
-    let (compositor, _windows) = nine_at_a_glance("");
+    let (compositor, _windows) = nine_at_a_glance("whole_follow = false\n");
     let a = bounds(&compositor.screenshot(), RED.1).unwrap();
     compositor.action(Action::FocusColumnRight);
     compositor.action(Action::FocusColumnRight);
@@ -924,7 +924,7 @@ fn following_at_a_glance_reveals_only_what_is_out_of_sight() {
 
 #[test]
 fn following_at_a_glance_to_the_middle_stops_at_the_grids_edge() {
-    let (compositor, _windows) = nine_at_a_glance("whole_follow = true\n");
+    let (compositor, _windows) = nine_at_a_glance("follow = \"center\"\n");
     let a = bounds(&compositor.screenshot(), RED.1).unwrap();
     keep_shot(&compositor, "glance-center-before");
     compositor.action(Action::FocusColumnRight);

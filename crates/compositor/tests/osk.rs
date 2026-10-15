@@ -408,8 +408,8 @@ fn esc_leaves_the_fitted_overview_at_once() {
 }
 
 #[test]
-fn esc_goes_to_the_app_in_the_overview_by_default() {
-    let (compositor, w) = in_the_whole_grid(common::TWO_STAGES);
+fn esc_goes_to_the_app_in_the_overview_when_told() {
+    let (compositor, w) = in_the_whole_grid(&format!("{}esc = false\n", common::TWO_STAGES));
     compositor.tap(at(0, 0.5));
     wait_for("Esc to the app", || (*w.text.keys.lock().unwrap() == [(ESC, true), (ESC, false)]).then_some(()));
     assert_eq!(level(&compositor), (View::Overview, true), "still the whole grid");
