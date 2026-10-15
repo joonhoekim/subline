@@ -156,6 +156,9 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     for group in rest {
         page.add(&ctx.group(group));
     }
+    for group in crate::pip::groups(file) {
+        page.add(&group);
+    }
     page
 }
 

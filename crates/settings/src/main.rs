@@ -26,6 +26,7 @@ mod locale;
 mod pages;
 mod passwd;
 mod pinned;
+mod pip;
 mod power;
 mod rules;
 mod search;
