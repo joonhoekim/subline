@@ -1,5 +1,5 @@
-//! The app's pages in sidebar order: which knobs each shows, under which group titles, and
-//! what else it holds.
+//! The app's pages in sidebar order, section by section: which knobs each shows, under which
+//! group titles, and what else it holds.
 
 use std::collections::HashMap;
 
@@ -8,7 +8,7 @@ use subline_i18n::tr;
 
 use crate::{
     about, apps, bluetooth, datetime, display_page, displays, file::Shared, gestures, keyboard, keys,
-    knobs, locale, power, sound, ui::Ui, users, wifi, workspaces,
+    knobs, locale, pip, power, sound, ui::Ui, users, wifi, workspaces,
 };
 
 pub struct Group {
@@ -42,9 +42,30 @@ impl PageCtx<'_> {
 /// Builds a page's content: its knob groups and whatever else it holds.
 pub type Build = fn(&mut PageCtx) -> adw::PreferencesPage;
 
+/// The sidebar's sections, each under its heading.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Section {
+    Connect,
+    Device,
+    Shell,
+    System,
+}
+
+impl Section {
+    pub fn title(self) -> String {
+        match self {
+            Section::Connect => tr!("section-connect"),
+            Section::Device => tr!("section-device"),
+            Section::Shell => tr!("section-shell"),
+            Section::System => tr!("section-system"),
+        }
+    }
+}
+
 pub struct Page {
     /// For `--page` and the remembered page.
     pub id: &'static str,
+    pub section: Section,
     pub title: fn() -> String,
     pub icon: &'static str,
     /// More words a search finds the page by.
@@ -54,8 +75,104 @@ pub struct Page {
 }
 
 pub static PAGES: &[Page] = &[
+    Page { id: "wifi", section: Section::Connect, title: || tr!("page-wifi"), icon: "network-wireless-symbolic", words: || tr!("page-wifi-words"), groups: &[], build: wifi::page },
+    Page { id: "bluetooth", section: Section::Connect, title: || tr!("page-bluetooth"), icon: "bluetooth-symbolic", words: || tr!("page-bluetooth-words"), groups: &[], build: bluetooth::page },
+    Page {
+        id: "display",
+        section: Section::Device,
+        title: || tr!("page-display"),
+        icon: "video-display-symbolic",
+        words: || tr!("page-display-words"),
+        groups: &[
+            Group { title: || tr!("display-size"), keys: &["display.scale"] },
+            Group { title: || tr!("display-brightness"), keys: &["display.auto_brightness"] },
+            Group { title: || tr!("display-night"), keys: &["night.enabled", "night.temperature", "night.schedule", "night.from", "night.to", "color.fade"] },
+            Group { title: || tr!("display-rotation"), keys: &["display.rotation_animation"] },
+        ],
+        build: knobs::page,
+    },
+    Page {
+        id: "displays",
+        section: Section::Device,
+        title: || tr!("page-displays"),
+        icon: "preferences-desktop-display-symbolic",
+        words: || tr!("page-displays-words"),
+        groups: &[],
+        build: displays::page,
+    },
+    Page {
+        id: "sound",
+        section: Section::Device,
+        title: || tr!("page-sound"),
+        icon: "audio-speakers-symbolic",
+        words: || tr!("page-sound-words"),
+        groups: &[Group { title: || tr!("sound-feedback"), keys: &["sound.volume_feedback"] }],
+        build: sound::page,
+    },
+    Page {
+        id: "power",
+        section: Section::Device,
+        title: || tr!("page-power"),
+        icon: "battery-symbolic",
+        words: || tr!("page-power-words"),
+        groups: &[
+            Group { title: || tr!("power-screen-off"), keys: &["display.idle_off_min", "display.dim_after"] },
+            Group { title: || tr!("power-sleep"), keys: &["power.suspend_idle_min_battery", "power.suspend_idle_min_ac", "power.lid", "power.key", "power.key_logind"] },
+        ],
+        build: power::page,
+    },
+    Page {
+        id: "keyboard",
+        section: Section::Device,
+        title: || tr!("page-keyboard"),
+        icon: "input-keyboard-symbolic",
+        words: || tr!("page-keyboard-words"),
+        groups: &[
+            Group { title: || tr!("keyboard-osk"), keys: &["keyboard.follow_physical", "keyboard.auto_show", "keyboard.preview", "keyboard.long_press", "keyboard.osk_layout"] },
+            Group { title: || tr!("keyboard-input-method"), keys: &["keyboard.input_method"] },
+            Group { title: || tr!("keyboard-layout"), keys: &["keyboard.xkb_layout", "keyboard.xkb_variant", "keyboard.xkb_options"] },
+            Group { title: || tr!("keyboard-repeat"), keys: &["keyboard.repeat_delay_ms", "keyboard.repeat_rate"] },
+        ],
+        build: keyboard::page,
+    },
+    Page {
+        id: "mouse",
+        section: Section::Device,
+        title: || tr!("page-mouse"),
+        icon: "input-mouse-symbolic",
+        words: || tr!("page-mouse-words"),
+        groups: &[
+            Group { title: || tr!("keyboard-mouse"), keys: &["mouse.speed", "mouse.accel_profile", "mouse.natural_scroll", "mouse.scroll_factor", "mouse.left_handed"] },
+            Group {
+                title: || tr!("keyboard-touchpad"),
+                keys: &[
+                    "touchpad.speed",
+                    "touchpad.accel_profile",
+                    "touchpad.natural_scroll",
+                    "touchpad.scroll_method",
+                    "touchpad.scroll_factor",
+                    "touchpad.tap",
+                    "touchpad.tap_drag",
+                    "touchpad.click_method",
+                    "touchpad.disable_while_typing",
+                    "touchpad.left_handed",
+                ],
+            },
+        ],
+        build: knobs::page,
+    },
+    Page {
+        id: "haptics",
+        section: Section::Device,
+        title: || tr!("page-haptics"),
+        icon: "phone-symbolic",
+        words: || tr!("page-haptics-words"),
+        groups: &[Group { title: String::new, keys: &["haptics.enabled", "haptics.keys"] }],
+        build: knobs::page,
+    },
     Page {
         id: "gesture",
+        section: Section::Shell,
         title: || tr!("page-gesture"),
         icon: "input-tablet-symbolic",
         words: || tr!("page-gesture-words"),
@@ -82,46 +199,127 @@ pub static PAGES: &[Page] = &[
                     "gestures.four.pinch_out",
                 ],
             },
-            Group { title: || tr!("gesture-recognition"), keys: &["gesture.edge_mm", "gesture.move_threshold_mm", "gesture.pinch_mm", "gesture.decision_window_ms"] },
-            Group { title: || tr!("gesture-bottom-edge"), keys: &["gesture.dock_mm", "gesture.home_mm", "gesture.flick_mm_s"] },
-            Group { title: || tr!("gesture-keyboard-edge"), keys: &["gesture.keyboard_edge_from", "gesture.keyboard_mm"] },
-            Group { title: || tr!("gesture-motion"), keys: &["gesture.spring_omega"] },
-            Group { title: || tr!("gesture-drag"), keys: &["dnd.edge_dwell"] },
             Group { title: || tr!("gesture-touchpad"), keys: &["touchpad.gesture_distance"] },
         ],
         build: gestures::page,
     },
     Page {
-        id: "display",
-        title: || tr!("page-display"),
-        icon: "video-display-symbolic",
-        words: || tr!("page-display-words"),
+        id: "edges",
+        section: Section::Shell,
+        title: || tr!("page-edges"),
+        icon: "list-drag-handle-symbolic",
+        words: || tr!("page-edges-words"),
         groups: &[
-            Group { title: || tr!("display-size"), keys: &["display.scale"] },
-            Group { title: || tr!("display-night"), keys: &["night.enabled", "night.temperature", "night.schedule", "night.from", "night.to", "color.fade"] },
-            Group { title: || tr!("display-brightness"), keys: &["display.auto_brightness"] },
-            Group { title: || tr!("display-rotation"), keys: &["display.rotation_animation"] },
-            Group { title: || tr!("display-background"), keys: &["background.fit"] },
-            Group { title: || tr!("display-empty"), keys: &["empty.follow_physical", "empty.content"] },
+            Group { title: || tr!("gesture-recognition"), keys: &["gesture.edge_mm", "gesture.move_threshold_mm", "gesture.pinch_mm", "gesture.decision_window_ms"] },
+            Group { title: || tr!("gesture-bottom-edge"), keys: &["gesture.dock_mm", "gesture.home_mm", "gesture.flick_mm_s"] },
+            Group { title: || tr!("gesture-keyboard-edge"), keys: &["gesture.keyboard_edge_from", "gesture.keyboard_mm"] },
+            Group { title: || tr!("gesture-motion"), keys: &["gesture.spring_omega"] },
             Group { title: || tr!("display-hints"), keys: &["hints.handle", "hints.keyboard"] },
+            Group { title: || tr!("gesture-drag"), keys: &["dnd.edge_dwell"] },
+        ],
+        build: knobs::page,
+    },
+    Page {
+        id: "keys",
+        section: Section::Shell,
+        title: || tr!("page-keys"),
+        icon: "preferences-desktop-keyboard-shortcuts-symbolic",
+        words: || tr!("page-keys-words"),
+        groups: &[Group { title: String::new, keys: &["keys.preset", "keys.mod"] }],
+        build: keys::page,
+    },
+    Page {
+        id: "workspaces",
+        section: Section::Shell,
+        title: || tr!("page-workspaces"),
+        icon: "view-grid-symbolic",
+        words: || tr!("page-workspaces-words"),
+        groups: &[
+            Group { title: String::new, keys: &["workspaces.mode", "workspaces.count", "workspaces.columns", "workspaces.default"] },
+            Group { title: || tr!("display-empty"), keys: &["empty.follow_physical", "empty.content"] },
+            Group { title: || tr!("workspaces-login"), keys: &["workspaces.start", "session.restore"] },
+        ],
+        build: workspaces::page,
+    },
+    Page {
+        id: "overview",
+        section: Section::Shell,
+        title: || tr!("page-overview"),
+        icon: "view-dual-symbolic",
+        words: || tr!("page-overview-words"),
+        groups: &[Group {
+            title: String::new,
+            keys: &["overview.fit", "overview.zoom", "overview.whole_fit", "overview.whole_zoom", "overview.follow", "overview.whole_follow", "overview.gap", "overview.esc", "overview.list", "overview.labels"],
+        }],
+        build: knobs::page,
+    },
+    Page {
+        id: "pip",
+        section: Section::Shell,
+        title: || tr!("pip-title"),
+        icon: "focus-windows-symbolic",
+        words: || tr!("page-pip-words"),
+        groups: &[Group { title: String::new, keys: &["pip.snap", "pip.margin", "pip.tab_mm", "pip.stash_pause"] }],
+        build: pip::page,
+    },
+    Page {
+        id: "strip",
+        section: Section::Shell,
+        title: || tr!("page-strip"),
+        icon: "focus-top-bar-symbolic",
+        words: || tr!("page-strip-words"),
+        groups: &[
             Group { title: || tr!("display-strip"), keys: &["strip.ribbon_icons"] },
-            Group { title: || tr!("display-shell"), keys: &["shell.strip", "shell.dock", "shell.osk", "shell.edges", "notifications.server"] },
             Group { title: || tr!("display-panel"), keys: &["panel.calendar_tab", "panel.system_tab", "panel.system_style", "panel.media_tab", "panel.tray_tab", "monitor.sensors"] },
+        ],
+        build: display_page::page,
+    },
+    Page {
+        id: "look",
+        section: Section::Shell,
+        title: || tr!("page-look"),
+        icon: "preferences-desktop-appearance-symbolic",
+        words: || tr!("page-look-words"),
+        groups: &[
             Group { title: || tr!("display-look"), keys: &["appearance.dark", "appearance.accent", "appearance.accent_color", "appearance.sync_apps", "dock.backdrop"] },
+            Group { title: || tr!("display-background"), keys: &["background.fit"] },
             Group { title: || tr!("display-focus"), keys: &["focus.highlight", "focus.border", "focus.border_color", "focus.border_custom", "focus.dim", "focus.dim_strength"] },
         ],
         build: display_page::page,
     },
     Page {
-        id: "displays",
-        title: || tr!("page-displays"),
-        icon: "preferences-desktop-display-symbolic",
-        words: || tr!("page-displays-words"),
+        id: "lock",
+        section: Section::Shell,
+        title: || tr!("power-lock"),
+        icon: "system-lock-screen-symbolic",
+        words: || tr!("page-lock-words"),
+        groups: &[Group {
+            title: String::new,
+            keys: &["lock.enabled", "lock.after_off", "lock.on_sleep", "lock.idle_off", "lock.panel_idle", "lock.retry", "lock.retry_wait", "lock.style", "lock.notification_summary", "lock.command"],
+        }],
+        build: knobs::page,
+    },
+    Page {
+        id: "shell",
+        section: Section::Shell,
+        title: || tr!("display-shell"),
+        icon: "applications-system-symbolic",
+        words: || tr!("page-shell-words"),
+        groups: &[Group { title: String::new, keys: &["shell.strip", "shell.dock", "shell.osk", "shell.edges", "notifications.server"] }],
+        build: knobs::page,
+    },
+    Page {
+        id: "apps",
+        section: Section::System,
+        title: || tr!("page-apps"),
+        icon: "view-app-grid-symbolic",
+        words: || tr!("page-apps-words"),
         groups: &[],
-        build: displays::page,
+        build: apps::page,
     },
     Page {
         id: "access",
+        section: Section::System,
         title: || tr!("page-access"),
         icon: "preferences-desktop-accessibility-symbolic",
         words: || tr!("page-access-words"),
@@ -132,108 +330,26 @@ pub static PAGES: &[Page] = &[
         ],
         build: knobs::page,
     },
-    Page {
-        id: "haptics",
-        title: || tr!("page-haptics"),
-        icon: "phone-symbolic",
-        words: || tr!("page-haptics-words"),
-        groups: &[Group { title: String::new, keys: &["haptics.enabled", "haptics.keys"] }],
-        build: knobs::page,
-    },
-    Page {
-        id: "keyboard",
-        title: || tr!("page-keyboard"),
-        icon: "input-keyboard-symbolic",
-        words: || tr!("page-keyboard-words"),
-        groups: &[
-            Group { title: || tr!("keyboard-osk"), keys: &["keyboard.follow_physical", "keyboard.auto_show", "keyboard.preview", "keyboard.long_press", "keyboard.osk_layout"] },
-            Group { title: || tr!("keyboard-input-method"), keys: &["keyboard.input_method"] },
-            Group { title: || tr!("keyboard-layout"), keys: &["keyboard.xkb_layout", "keyboard.xkb_variant", "keyboard.xkb_options"] },
-            Group { title: || tr!("keyboard-repeat"), keys: &["keyboard.repeat_delay_ms", "keyboard.repeat_rate"] },
-            Group { title: || tr!("keyboard-mouse"), keys: &["mouse.speed", "mouse.accel_profile", "mouse.natural_scroll", "mouse.scroll_factor", "mouse.left_handed"] },
-            Group {
-                title: || tr!("keyboard-touchpad"),
-                keys: &[
-                    "touchpad.speed",
-                    "touchpad.accel_profile",
-                    "touchpad.natural_scroll",
-                    "touchpad.scroll_method",
-                    "touchpad.scroll_factor",
-                    "touchpad.tap",
-                    "touchpad.tap_drag",
-                    "touchpad.click_method",
-                    "touchpad.disable_while_typing",
-                    "touchpad.left_handed",
-                ],
-            },
-        ],
-        build: keyboard::page,
-    },
-    Page {
-        id: "keys",
-        title: || tr!("page-keys"),
-        icon: "preferences-desktop-keyboard-shortcuts-symbolic",
-        words: || tr!("page-keys-words"),
-        groups: &[Group { title: String::new, keys: &["keys.preset", "keys.mod"] }],
-        build: keys::page,
-    },
-    Page {
-        id: "workspaces",
-        title: || tr!("page-workspaces"),
-        icon: "view-grid-symbolic",
-        words: || tr!("page-workspaces-words"),
-        groups: &[
-            Group { title: String::new, keys: &["workspaces.mode", "workspaces.count", "workspaces.columns", "workspaces.default"] },
-            Group { title: || tr!("workspaces-overview"), keys: &["overview.fit", "overview.zoom", "overview.whole_fit", "overview.whole_zoom", "overview.follow", "overview.whole_follow", "overview.gap", "overview.esc", "overview.list", "overview.labels"] },
-            Group { title: || tr!("workspaces-login"), keys: &["workspaces.start", "session.restore"] },
-            Group { title: String::new, keys: &["pip.snap", "pip.margin", "pip.tab_mm", "pip.stash_pause"] },
-        ],
-        build: workspaces::page,
-    },
-    Page { id: "wifi", title: || tr!("page-wifi"), icon: "network-wireless-symbolic", words: || tr!("page-wifi-words"), groups: &[], build: wifi::page },
-    Page { id: "bluetooth", title: || tr!("page-bluetooth"), icon: "bluetooth-symbolic", words: || tr!("page-bluetooth-words"), groups: &[], build: bluetooth::page },
-    Page {
-        id: "sound",
-        title: || tr!("page-sound"),
-        icon: "audio-speakers-symbolic",
-        words: || tr!("page-sound-words"),
-        groups: &[Group { title: || tr!("sound-feedback"), keys: &["sound.volume_feedback"] }],
-        build: sound::page,
-    },
-    Page {
-        id: "power",
-        title: || tr!("page-power"),
-        icon: "battery-symbolic",
-        words: || tr!("page-power-words"),
-        groups: &[
-            Group { title: || tr!("power-screen-off"), keys: &["display.idle_off_min", "display.dim_after"] },
-            Group { title: || tr!("power-sleep"), keys: &["power.suspend_idle_min_battery", "power.suspend_idle_min_ac", "power.lid", "power.key", "power.key_logind"] },
-            Group {
-                title: || tr!("power-lock"),
-                keys: &["lock.enabled", "lock.after_off", "lock.on_sleep", "lock.idle_off", "lock.panel_idle", "lock.retry", "lock.retry_wait", "lock.style", "lock.notification_summary", "lock.command"],
-            },
-        ],
-        build: power::page,
-    },
+    Page { id: "users", section: Section::System, title: || tr!("page-users"), icon: "system-users-symbolic", words: || tr!("page-users-words"), groups: &[], build: users::page },
     Page {
         id: "datetime",
+        section: Section::System,
         title: || tr!("page-datetime"),
         icon: "preferences-system-time-symbolic",
         words: || tr!("page-datetime-words"),
         groups: &[],
         build: datetime::page,
     },
-    Page { id: "users", title: || tr!("page-users"), icon: "system-users-symbolic", words: || tr!("page-users-words"), groups: &[], build: users::page },
-    Page { id: "language", title: || tr!("page-language"), icon: "preferences-desktop-locale-symbolic", words: || tr!("page-language-words"), groups: &[Group { title: || tr!("language-subline"), keys: &["appearance.language"] }], build: locale::page },
     Page {
-        id: "apps",
-        title: || tr!("page-apps"),
-        icon: "view-app-grid-symbolic",
-        words: || tr!("page-apps-words"),
-        groups: &[],
-        build: apps::page,
+        id: "language",
+        section: Section::System,
+        title: || tr!("page-language"),
+        icon: "preferences-desktop-locale-symbolic",
+        words: || tr!("page-language-words"),
+        groups: &[Group { title: || tr!("language-subline"), keys: &["appearance.language"] }],
+        build: locale::page,
     },
-    Page { id: "about", title: || tr!("page-about"), icon: "help-about-symbolic", words: || tr!("page-about-words"), groups: &[], build: about::page },
+    Page { id: "about", section: Section::System, title: || tr!("page-about"), icon: "help-about-symbolic", words: || tr!("page-about-words"), groups: &[], build: about::page },
 ];
 
 pub fn find(id: &str) -> Option<usize> {
@@ -253,6 +369,24 @@ mod tests {
         }
         for key in PAGES.iter().flat_map(|p| p.groups).flat_map(|g| g.keys) {
             assert!(subline_config::Knob::get(key).is_some(), "{key} is no knob");
+        }
+    }
+
+    #[test]
+    fn each_section_is_one_run() {
+        let mut seen = Vec::new();
+        for page in PAGES {
+            if seen.last() != Some(&page.section) {
+                assert!(!seen.contains(&page.section), "{:?} comes twice", page.section);
+                seen.push(page.section);
+            }
+        }
+    }
+
+    #[test]
+    fn the_old_ids_still_open_a_page() {
+        for id in ["gesture", "display", "displays", "access", "haptics", "keyboard", "keys", "workspaces", "wifi", "bluetooth", "sound", "power", "datetime", "users", "language", "apps", "about"] {
+            assert!(find(id).is_some(), "{id}");
         }
     }
 

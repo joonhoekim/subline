@@ -1,5 +1,6 @@
-//! The display page: its knob groups, with the background picture chosen from a file at the head
-//! of the background group.
+//! Pages of knob groups with two more things where their groups are: the background picture
+//! chosen from a file at the head of the background group, and control center's tiles after the
+//! panel's group.
 
 use adw::prelude::*;
 use gtk::{gio, glib};

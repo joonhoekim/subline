@@ -1,6 +1,7 @@
-//! The window: a sidebar of pages (or search results) beside the page shown. The selected
-//! sidebar row decides the page, so the highlight always matches what is shown; activating a
-//! row also brings the page forward when the view is collapsed. The page shown is remembered.
+//! The window: a sidebar of pages under their sections' headings (or search results) beside the
+//! page shown. The selected sidebar row decides the page, so the highlight always matches what
+//! is shown; activating a row also brings the page forward when the view is collapsed. The page
+//! shown is remembered.
 
 use std::{collections::HashMap, rc::Rc, time::Duration};
 
@@ -49,6 +50,27 @@ fn hit_row(hit: &Hit) -> gtk::ListBoxRow {
     bx.append(&title);
     bx.append(&place);
     gtk::ListBoxRow::builder().child(&bx).build()
+}
+
+/// The section's heading over the first page of each.
+fn section_header(row: &gtk::ListBoxRow, before: Option<&gtk::ListBoxRow>) {
+    let section = |row: &gtk::ListBoxRow| usize::try_from(row.index()).ok().and_then(|i| PAGES.get(i)).map(|p| p.section);
+    let Some(this) = section(row) else { return };
+    if before.and_then(section) == Some(this) {
+        row.set_header(None::<&gtk::Widget>);
+        return;
+    }
+    if row.header().is_some() {
+        return;
+    }
+    let label = gtk::Label::new(Some(&this.title()));
+    label.set_xalign(0.0);
+    label.add_css_class("heading");
+    label.add_css_class("dim-label");
+    label.set_margin_start(12);
+    label.set_margin_top(if before.is_some() { 18 } else { 6 });
+    label.set_margin_bottom(6);
+    row.set_header(Some(&label));
 }
 
 /// Every page, built: the sidebar's rows and the pages they show, each with the banner about
@@ -134,6 +156,7 @@ impl Window {
         let sidebar = gtk::ListBox::new();
         sidebar.add_css_class("navigation-sidebar");
         sidebar.set_selection_mode(gtk::SelectionMode::Single);
+        sidebar.set_header_func(section_header);
         let Stack { rows, navs, banners, knob_rows } = stack(&ui, &file);
         for row in &rows {
             sidebar.append(row);

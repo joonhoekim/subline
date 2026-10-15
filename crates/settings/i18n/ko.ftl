@@ -1,19 +1,36 @@
 ## 페이지
 
 page-gesture = 제스처
-page-gesture-words = 터치 손가락 엣지 쓸기 스와이프 핀치 모으기 벌리기
+page-gesture-words = 터치 손가락 쓸기 스와이프 핀치 모으기 벌리기 세 손가락 네 손가락 터치패드
 page-display = 화면
-page-display-words = 야간 조명 블루라이트 색온도 따뜻하게 자동 밝기 조도 센서 회전 힌트 핸들 스트립 아이콘 셸 구성 독 화상 키보드 엣지 알림 서버 다른 셸 DankMaterialShell 패널 탭 시스템 모니터 미디어 온도 센서 모양 게이지 카드 그래프 점 글자 배경 배경화면 그림 사진 빈 칸 표지 홈 키보드 강조색 색 테두리 포커스 어둡게 독 판
+page-display-words = 야간 조명 블루라이트 색온도 따뜻하게 자동 밝기 조도 센서 회전 크기 배율
 page-displays = 디스플레이
 page-displays-words = 모니터 외부 화면 해상도 주사율 배율 회전 배치 켜기 끄기 HDMI DP USB-C 확장
+section-connect = 연결
+section-device = 기기
+section-shell = 셸
+section-system = 시스템
+page-mouse = 마우스와 터치패드
+page-mouse-words = 마우스 터치패드 포인터 속도 가속 스크롤 자연 스크롤 탭 클릭 왼손잡이
+page-edges = 엣지와 판정
+page-edges-words = 엣지 가장자리 판정 임계 핀치 하단 엣지 독 던지기 키보드 엣지 스프링 움직임 힌트 핸들 끌어 놓기 머물기
+page-overview = 오버뷰
+page-overview-words = 오버뷰 크기 줌 한눈에 보기 격자 전체 맞추기 따라가기 사이 Esc 나가기 목록 이름 제목
+page-pip-words = 화면 속 화면 PIP 동영상 떠 있는 창 구석 규칙 치워 두기
+page-strip = 스트립과 패널
+page-strip-words = 스트립 상단 창 아이콘 격자 지도 작은 격자 패널 탭 달력 시스템 모니터 미디어 트레이 온도 센서 모양 게이지 카드 그래프 점 control center 타일
+page-look = 모양
+page-look-words = 모양 어두운 밝은 강조색 색 앱 독 판 배경 배경화면 그림 사진 맞추기 포커스 강조 테두리 어둡게
+page-lock-words = 잠금 비밀번호 잠금 화면 모양 스타일 알림 제목 다시 시도 swaylock
+page-shell-words = 셸 구성 스트립 독 화상 키보드 엣지 제스처 알림 서버 다른 셸 DankMaterialShell
 page-haptics = 진동
 page-haptics-words = 햅틱 진동
 page-keyboard = 키보드
-page-keyboard-words = 키 반복 입력기 fcitx5 한글
+page-keyboard-words = 키 반복 입력기 fcitx5 한글 화상 키보드 배열 xkb
 page-keys = 단축키
 page-keys-words = 바인딩 키 조합 묶음 프리셋 Super Alt
 page-workspaces = 워크스페이스
-page-workspaces-words = 워크스페이스 이름 세션 로그인 복원 격자 칸 줄 고정 쌓기 개수 기본 시작 오버뷰 크기 줌 한눈에 보기 Esc 나가기 목록 이름 제목 맞추기 따라가기 포커스 화면 속 화면 PIP 동영상 떠 있는 창
+page-workspaces-words = 워크스페이스 이름 세션 로그인 복원 격자 칸 줄 고정 쌓기 개수 기본 시작 빈 칸 표지 홈 물리 키보드
 page-wifi = Wi-Fi
 page-wifi-words = 와이파이 무선 네트워크 인터넷
 page-bluetooth = 블루투스
@@ -21,7 +38,7 @@ page-bluetooth-words = bluetooth 기기 짝 페어링 키보드 이어폰
 page-sound = 사운드
 page-sound-words = 소리 음량 볼륨 스피커 마이크 출력 입력 음소거 이어폰 효과음 피드백
 page-power = 전원
-page-power-words = 배터리 충전 전원 모드 절전 성능 수명 화면 꺼짐 어둡게 잠금 비밀번호 잠자기 덮개 전원 키
+page-power-words = 배터리 충전 전원 모드 절전 성능 수명 화면 꺼짐 어둡게 잠자기 덮개 전원 키
 page-datetime = 날짜와 시간
 page-datetime-words = 시계 시간대 타임존 NTP 자동 인터넷 시간
 page-users = 사용자
@@ -160,7 +177,6 @@ keyboard-touchpad = 터치패드
 
 ## 워크스페이스
 
-workspaces-overview = 오버뷰
 workspaces-login = 로그인할 때
 workspaces-names = 워크스페이스 이름
 workspaces-names-about-grid = 오버뷰의 워크스페이스 목록에 보인다. 왼쪽 위 칸부터 줄마다 차례로 붙고(Mod+숫자와 같은 차례), 비워 두면 "워크스페이스 N"이다.
@@ -592,6 +608,7 @@ choice-night-always = 늘
 choice-night-times = 정한 시간에만
 pip-title = 화면 속 화면
 pip-about = 이 창은 어디로 가든 제 디스플레이의 한 구석에서 다른 창 위에 떠 있다. 끌면 옮겨지고(놓으면 가까운 구석으로 간다. 아래의 "구석에 붙이기"를 끄면 놓은 자리에 머문다), 두 손가락으로 벌리거나 오므리면 크기가 바뀌며, 왼쪽이나 오른쪽 가장자리 밖으로 튕기면 치워 둔다. 브라우저의 것은 셸이 알아보고, 다른 창은 "화면 속 화면 켜고 끄기" 동작(Super+P, 단축키 페이지)으로 띄운다.
+pip-builtins = 내장 규칙
 pip-builtin = 내장
 pip-rule = app_id { $app_id } · 제목 { $title }
 pip-empty = (없음)

@@ -1,19 +1,36 @@
 ## Pages
 
 page-gesture = Gestures
-page-gesture-words = touch finger edge swipe pinch
+page-gesture-words = touch finger swipe pinch three fingers four fingers touchpad
 page-display = Screen
-page-display-words = night light blue light color temperature warm automatic brightness light sensor rotation hints handle strip icons shell parts dock on-screen keyboard edges notifications server other shell DankMaterialShell panel tab system monitor media temperature sensors style gauge cards graphs dot matrix background wallpaper picture photo empty workspace cover home keyboard accent color border focus dim dock backdrop appearance
+page-display-words = night light blue light color temperature warm automatic brightness light sensor rotation size scale
 page-displays = Displays
 page-displays-words = monitor external screen resolution refresh rate scale rotation arrangement on off HDMI DP USB-C extend
+section-connect = Connections
+section-device = Device
+section-shell = Shell
+section-system = System
+page-mouse = Mouse & Touchpad
+page-mouse-words = mouse touchpad pointer speed acceleration scroll natural scrolling tap click left-handed
+page-edges = Edges & Recognition
+page-edges-words = edge recognition threshold pinch bottom edge dock flick keyboard edge spring motion hints handle drag and drop dwell
+page-overview = Overview
+page-overview-words = overview size zoom glance whole grid fit follow gap Esc leave list names titles
+page-pip-words = picture-in-picture pip video floating window corner rules stash
+page-strip = Strip & Panel
+page-strip-words = strip top window icons grid map small grid panel tabs calendar system monitor media tray temperature sensors style gauge cards graphs dot control center tiles
+page-look = Appearance
+page-look-words = appearance dark light accent color apps dock backdrop background wallpaper picture photo fit focus highlight border dim
+page-lock-words = lock password lock screen style notification titles retry swaylock
+page-shell-words = shell parts strip dock on-screen keyboard edges gestures notifications server other shell DankMaterialShell
 page-haptics = Vibration
 page-haptics-words = haptics vibration feedback
 page-keyboard = Keyboard
-page-keyboard-words = keys repeat input method fcitx5 hangul korean mouse touchpad
+page-keyboard-words = keys repeat input method fcitx5 hangul korean on-screen keyboard layout xkb
 page-keys = Shortcuts
 page-keys-words = bindings keys keyboard shortcuts combinations preset Super Alt
 page-workspaces = Workspaces
-page-workspaces-words = workspaces names session login restore grid cells rows fixed stacked count default start overview size zoom Esc leave list names titles glance fit follow focus picture-in-picture pip video floating
+page-workspaces-words = workspaces names session login restore grid cells rows fixed stacked count default start empty workspace cover home physical keyboard
 page-wifi = Wi-Fi
 page-wifi-words = wifi wireless network internet
 page-bluetooth = Bluetooth
@@ -21,7 +38,7 @@ page-bluetooth-words = bluetooth devices pair pairing keyboard earphones headpho
 page-sound = Sound
 page-sound-words = sound volume speakers microphone output input mute earphones headphones feedback
 page-power = Power
-page-power-words = battery charging power mode saver performance health screen blank off dim lock password sleep suspend lid power key
+page-power-words = battery charging power mode saver performance health screen blank off dim sleep suspend lid power key
 page-datetime = Date & Time
 page-datetime-words = clock time zone timezone NTP automatic internet time
 page-users = Users
@@ -160,7 +177,6 @@ keyboard-touchpad = Touchpad
 
 ## Workspaces
 
-workspaces-overview = Overview
 workspaces-login = At Login
 workspaces-names = Workspace Names
 workspaces-names-about-grid = Shown in the overview's list of workspaces. They go row by row from the top-left cell (the order of Mod+number); empty ones read “Workspace N”.
@@ -612,6 +628,7 @@ choice-night-always = Always
 choice-night-times = Between Times
 pip-title = Picture in Picture
 pip-about = These windows float in a corner of their display, over the other windows, wherever you go. Drag one to move it (it springs to the nearest corner, unless that is turned off below), spread or pinch two fingers on it to size it, flick it past the left or right edge to put it away. The shell knows the browsers' own; any window can be made one with the “Toggle picture in picture” action (Super+P, Keys page).
+pip-builtins = Built-in Rules
 pip-builtin = Built in
 pip-rule = app_id { $app_id } · title { $title }
 pip-empty = (none)

@@ -3,11 +3,11 @@
 
 use std::{cell::RefCell, rc::Rc};
 
-use adw::prelude::*;
+use adw::{PreferencesPage, prelude::*};
 use subline_config::pip::{Rule, builtin};
 use subline_i18n::tr;
 
-use crate::{file::Shared, ui::Rows, widgets::icon_button};
+use crate::{file::Shared, pages::PageCtx, ui::Rows, widgets::icon_button};
 
 /// A rule as a line: what each field matches, `*` for a field left out.
 pub fn describe(rule: &Rule) -> (String, String) {
@@ -48,9 +48,20 @@ fn line(rule: &Rule) -> String {
     tr!("pip-rule", app_id = app_id, title = title)
 }
 
-pub fn groups(file: &Shared) -> [adw::PreferencesGroup; 3] {
+/// The rules of the shell's own, the page's knobs, the rules of one's own, a new rule.
+pub fn page(ctx: &mut PageCtx) -> PreferencesPage {
+    let page = PreferencesPage::new();
+    let [shell, mine, new] = groups(ctx.file);
+    page.add(&shell);
+    ctx.add_groups(&page);
+    page.add(&mine);
+    page.add(&new);
+    page
+}
+
+fn groups(file: &Shared) -> [adw::PreferencesGroup; 3] {
     let shell = adw::PreferencesGroup::new();
-    shell.set_title(&tr!("pip-title"));
+    shell.set_title(&tr!("pip-builtins"));
     shell.set_description(Some(&tr!("pip-about")));
     for rule in builtin() {
         let row = adw::ActionRow::new();
