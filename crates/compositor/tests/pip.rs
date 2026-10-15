@@ -88,7 +88,6 @@ fn the_browsers_windows_float_by_the_built_in_rules() {
     let a = open(&c, "test.a", RED.0);
     let p = TestWindow::open_pip(&c.wayland, "", BLUE.0, chromium(false));
     let s = floating(&c, &p, "");
-    assert!(s.by_rule);
     assert_eq!((s.corner.as_str(), s.size, s.min, s.max), ("bottom-right", [380, 214], [284, 160], [1216, 761]), "a quarter of the long side, the app's own shape");
     assert_eq!(s.rect, s.rest);
     assert_eq!(p.drawn(), (380, 214, false), "asked of the app");
@@ -115,19 +114,14 @@ fn a_title_coming_late_floats_a_tile_once() {
     assert_eq!(tiled(&c), ["test.a", "firefox-esr"]);
     w.ask(Ask::Title("Picture-in-Picture".into()));
     let s = floating(&c, &w, "firefox-esr");
-    assert!(s.by_rule);
     assert_eq!(tiled(&c), ["test.a"]);
     assert_eq!(s.size, [380, 214], "16:9 for a tile");
 
-    c.tap(c.at_px(middle(s.rect)));
-    wait_for("keys to it", || c.state().pip.first().is_some_and(|p| p.keys).then_some(()));
-    c.action(Action::TogglePip);
-    wait_for("back in the grid", || (tiled(&c).len() == 2 && c.state().pip.is_empty()).then_some(()));
-    wait_for("with the keyboard", || (c.focused_app()? == "firefox-esr").then_some(()));
     w.ask(Ask::Title("Mozilla Firefox".into()));
     w.ask(Ask::Title("Picture-in-Picture".into()));
     w.caught_up();
-    assert!(c.state().pip.is_empty(), "rules had their say once");
+    assert_eq!(c.state().pip.len(), 1, "rules had their say once");
+    assert_eq!(tiled(&c), ["test.a"]);
 }
 
 #[test]
@@ -138,37 +132,8 @@ fn a_rule_of_ones_own_floats_a_window() {
     wait_for("mpv tiled", || tiled(&c).contains(&"mpv".to_owned()).then_some(()));
     let w = TestWindow::open_pip(&c.wayland, "mpv", BLUE.0, Pip { title: Some("film.mkv - mini".into()), ..Default::default() });
     let s = floating(&c, &w, "mpv");
-    assert!(s.by_rule);
     assert_eq!(s.size, [380, 380], "the app's square buffer");
     drop(other);
-}
-
-/// Mod+P, the default key of `toggle-pip`.
-fn mod_p(c: &Compositor) {
-    for (code, pressed) in [(125, true), (25, true), (25, false), (125, false)] {
-        c.send(Request::Key { code, pressed });
-    }
-}
-
-#[test]
-fn toggle_pip_floats_the_focused_window_and_brings_it_back() {
-    let c = Compositor::start_rotated("1520x952", 0);
-    let _a = open(&c, "test.a", RED.0);
-    let b = open(&c, "test.b", BLUE.0);
-    mod_p(&c);
-    let s = floating(&c, &b, "test.b");
-    assert!(!s.by_rule);
-    assert_eq!(tiled(&c), ["test.a"]);
-    assert_eq!(c.focused_app().as_deref(), Some("test.a"));
-    shot(&c, "toggled.png");
-
-    c.tap(c.at_px(middle(s.rect)));
-    wait_for("keys to it", || c.state().pip.first().is_some_and(|p| p.keys).then_some(()));
-    c.tap(c.at_px((300.0, 400.0)));
-    wait_for("keys back to the tile", || c.state().pip.first().is_some_and(|p| !p.keys).then_some(()));
-    c.action(Action::TogglePip);
-    let s = wait_for("the tile floats too", || Some(c.state().pip).filter(|p| p.len() == 2));
-    assert_eq!(s[1].corner, "bottom-left");
 }
 
 #[test]

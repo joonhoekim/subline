@@ -17,7 +17,6 @@ action-cycle-column-width = Cycle window width
 action-widen-column = Widen window
 action-narrow-column = Narrow window
 action-maximize-tile = Maximize tile to fill the cell
-action-toggle-pip = Toggle picture in picture
 action-toggle-fullscreen = Toggle fullscreen
 action-close-window = Close window
 action-toggle-dock = Show or hide dock

@@ -460,9 +460,6 @@ pub enum Action {
     Terminal,
     /// The focused window covers its whole display, or goes back to its tile.
     ToggleFullscreen,
-    /// The focused window floats in a corner of its display, picture in picture; one that has
-    /// the keyboard goes back into the grid.
-    TogglePip,
     /// As the `restart` request.
     Restart,
     /// The window that last had the keyboard before this one (Alt+Tab), then the one before
@@ -654,9 +651,6 @@ pub struct PipState {
     /// Keys go to it.
     #[serde(default)]
     pub keys: bool,
-    /// A rule made it so, not a hand.
-    #[serde(default)]
-    pub by_rule: bool,
     /// Held by a finger or the pointer, or springing.
     #[serde(default)]
     pub moving: bool,

@@ -51,7 +51,6 @@ pub struct Entry {
     h: Slide,
     x: Motion,
     y: Motion,
-    pub by_rule: bool,
     /// A finger or the pointer has it.
     held: bool,
 }
@@ -177,7 +176,7 @@ impl Subline {
         }
         window.user_data().insert_if_missing_threadsafe(|| Picked);
         tracing::info!(app_id, title, "picture in picture by a rule");
-        self.pip_make(window, true);
+        self.pip_make(window);
         true
     }
 
@@ -190,7 +189,7 @@ impl Subline {
     }
 
     /// `window` floats from where it is (a tile, or nowhere yet) to a free corner of its display.
-    fn pip_make(&mut self, window: &Window, by_rule: bool) {
+    fn pip_make(&mut self, window: &Window) {
         let now = Instant::now();
         let omega = self.recognizer.config.spring_omega;
         let Some(output) = self.output_of(window).or_else(|| self.current_output().cloned()) else { return };
@@ -203,7 +202,7 @@ impl Subline {
         self.remove_window_anywhere(window);
         let taken: Vec<Corner> = self.pip.entries.iter().filter(|e| e.output == output && e.stashed.is_none()).map(|e| e.corner).collect();
         let corner = Corner::ORDER.into_iter().find(|c| !taken.contains(c)).unwrap_or(Corner::BottomRight);
-        let mut e = Entry { window: window.clone(), output: output.clone(), corner, free: None, stashed: None, paused: false, size: None, w: Slide::at(0.0), h: Slide::at(0.0), x: Motion::Still, y: Motion::Still, by_rule, held: false };
+        let mut e = Entry { window: window.clone(), output: output.clone(), corner, free: None, stashed: None, paused: false, size: None, w: Slide::at(0.0), h: Slide::at(0.0), x: Motion::Still, y: Motion::Still, held: false };
         if let (Some(was), Some(bounds)) = (was.filter(|_| !window.geometry().is_empty()), self.pip_bounds(&output)) {
             let (min, max) = limits(window);
             let aspect = if min.0 > 0 && min.1 > 0 { min.0 as f64 / min.1 as f64 } else { 16.0 / 9.0 };
@@ -281,25 +280,6 @@ impl Subline {
         if !e.held && (e.h.target - tall).abs() > 0.5 {
             e.h.aim(tall, now, omega);
         }
-    }
-
-    /// The focused window floats; one with the keyboard goes back into the grid at hand.
-    pub fn toggle_pip(&mut self) {
-        if let Some(window) = self.pip.keys.clone() {
-            self.pip_unmake(&window);
-        } else if let Some(window) = self.layout().active_window().cloned() {
-            self.pip_make(&window, false);
-        }
-    }
-
-    /// Back into the current cell of the grid at hand, as a new window, with the keyboard.
-    fn pip_unmake(&mut self, window: &Window) {
-        self.pip_suspend(window, false);
-        self.pip.entries.retain(|e| &e.window != window);
-        self.pip_forget(window);
-        self.layout_mut().add_window(window.clone(), crate::layout::ColumnWidth::Full);
-        self.shell_changed();
-        self.go_to_window(window);
     }
 
     /// Tells the app its window is suspended (it may stop drawing), or not any more.
@@ -555,7 +535,6 @@ impl Subline {
                     min: [min.0, min.1],
                     max: [max.0, max.1],
                     keys: self.pip.keys.as_ref() == Some(&e.window),
-                    by_rule: e.by_rule,
                     moving: e.held || e.x.is_moving() || e.y.is_moving() || e.w.motion.is_moving() || e.h.motion.is_moving(),
                 }
             })

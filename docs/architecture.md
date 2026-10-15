@@ -487,7 +487,7 @@ graph TB
 | 화면 색([다음 할 일](design/roadmap.md#다음-할-일) 5) | 했다(2026-10-15): `subline-color`, `color/`(CTM·LUT·셰이더 색 단계), `protocols/gamma_control.rs`, `brightness.rs`와 `providers/light.rs`, `access.rs`, `subline_motion::set_pace`, control center의 야간 조명 타일, `tests/color.rs`·`gpu.rs`·`drm.rs`의 시험 | CRTC 속성을 따로 막는 커밋으로 보낸다(아래 남은 것), 해 질 녘 일정 \[미결\] |
 | control center 2.0([다음 할 일](design/roadmap.md#다음-할-일) 6) | 했다(2026-10-15): `subline-services`, `control_center/`의 `items`·`detail`·`join`·`ipc`, `providers/bluez.rs`, `screencast.rs`, `subline_sysinfo::rfkill`, 설정 앱 `tiles.rs`, `tests/control.rs`와 가짜 시스템 `common/services.rs` | 비밀 에이전트 없이 한 번 넘기는 비밀번호, PIN을 묻는 블루투스 기기, 화면 녹화의 소리 \[잠정\] |
 | 포털([다음 할 일](design/roadmap.md#다음-할-일) 7) | 했다(2026-10-15): `portal/`의 채널·`inhibit`·`shortcuts`, `chooser.rs`, IPC `choose-share`·`app-shortcuts`, `tools/session/xdpw.sh`, 설정 앱의 앱 단축키, `tests/portal.rs`(xdpw 끝까지는 `SUBLINE_TEST_XDPW`) | 묻는 판 없이 주는 앱 단축키, 공유 중 표시 없음 \[잠정\] |
-| 화면 속 화면([다음 할 일](design/roadmap.md#다음-할-일) 8) | 했다(2026-10-15): `subline_config::pip`, `pip/`(규칙·구석·손가락·포인터 잡기·그리기), 표면 표의 `Pip`, IPC 상태의 `pip`, 설정 앱 `pip.rs`, `tests/pip.rs`와 시험 클라이언트의 `client::Pip` | 오버뷰에서 작게 보이기, 창 메뉴에서 켜기(메뉴가 없다), 한 손가락으로 옮기는 셸의 길(move를 청하지 않는 앱은 두 손가락으로만 옮긴다) |
+| 화면 속 화면([다음 할 일](design/roadmap.md#다음-할-일) 8) | 했다(2026-10-15): `subline_config::pip`, `pip/`(규칙·구석·손가락·포인터 잡기·그리기), 표면 표의 `Pip`, IPC 상태의 `pip`, 설정 앱 `pip.rs`, `tests/pip.rs`와 시험 클라이언트의 `client::Pip` | 오버뷰에서 작게 보이기 |
 | 바탕 고르기([다음 할 일](design/roadmap.md#다음-할-일) 0) | 했다(2026-10-14): control center 타일 표 `TILES`, 알림 패널 탭 표 `TABS`(`panel/tabs.rs`), `input/` 장치 종류마다, `portal/` 인터페이스마다 | 페이지의 나눠 보내기(`page_size`·`page_input`·`page_elements`)는 아직 `PageId`의 `match`다(그리기가 렌더러 제네릭이라 표에 함수로 두지 못한다) |
 
 ## 늘릴 때의 규칙 \[잠정\]

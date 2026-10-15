@@ -17,7 +17,6 @@ action-cycle-column-width = 창 폭 차례로 바꾸기
 action-widen-column = 창 넓히기
 action-narrow-column = 창 좁히기
 action-maximize-tile = 타일을 칸 가득 키우기
-action-toggle-pip = 화면 속 화면 켜고 끄기
 action-toggle-fullscreen = 전체 화면 켜고 끄기
 action-close-window = 창 닫기
 action-toggle-dock = 독 열고 닫기

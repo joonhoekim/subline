@@ -10,7 +10,7 @@ const USAGE: &str = "usage: subline msg version|state|bindings|events|outputs|sc
   actions: focus-column-left focus-column-right focus-workspace-up focus-workspace-down
            move-column-left move-column-right move-column-to-workspace-up move-column-to-workspace-down move-window-to-display-left|right|up|down
            cycle-column-width widen-column narrow-column close-window toggle-dock home overview control-center notifications toggle-keyboard
-           toggle-fullscreen toggle-pip";
+           toggle-fullscreen";
 
 pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let request = match args {

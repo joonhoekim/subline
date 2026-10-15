@@ -94,7 +94,6 @@ const DEFAULT: &[(&str, &str)] = &[
     ("F11", "toggle-fullscreen"),
     ("Mod+Shift+S", "screenshot"),
     ("Mod+Escape", "power-menu"),
-    ("Mod+P", "toggle-pip"),
     ("Alt+Tab", "cycle-windows"),
     ("Alt+Shift+Tab", "cycle-windows-back"),
 ];
@@ -162,7 +161,6 @@ const IJKL: &[(&str, &str)] = &[
     ("F11", "toggle-fullscreen"),
     ("Mod+Shift+S", "screenshot"),
     ("Mod+Escape", "power-menu"),
-    ("Mod+P", "toggle-pip"),
     ("Alt+Tab", "cycle-windows"),
     ("Alt+Shift+Tab", "cycle-windows-back"),
 ];
@@ -349,10 +347,6 @@ impl Subline {
                 self.toggle_fullscreen();
                 false
             }
-            Action::TogglePip => {
-                self.toggle_pip();
-                false
-            }
             Action::ToggleKeyboard => {
                 self.osk_toggle_manual(false);
                 false
@@ -457,7 +451,6 @@ mod tests {
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::Escape), Some(Bound::Action(Action::PowerMenu)));
         assert_eq!(find(&b, a, mods(false, true, false), Keysym::Escape), Some(Bound::Action(Action::PowerMenu)), "nested: Alt+Esc");
         assert_eq!(find(&b, s, mods(false, false, false), Keysym::Escape), None, "Esc alone is the app's");
-        assert_eq!(find(&b, s, mods(true, false, false), Keysym::p), Some(Bound::Action(Action::TogglePip)));
     }
 
     #[test]
@@ -484,7 +477,6 @@ mod tests {
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::f), Some(Bound::Action(Action::MaximizeTile)));
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::h), Some(Bound::Action(Action::FocusDefaultWorkspace)));
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::Escape), Some(Bound::Action(Action::PowerMenu)));
-        assert_eq!(find(&b, s, mods(true, false, false), Keysym::p), Some(Bound::Action(Action::TogglePip)));
         let (b, _) = bindings("default", &[]);
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::h), Some(Bound::Action(Action::Home)));
     }
