@@ -73,7 +73,7 @@
 | `lock.retry` · `lock.retry_wait` | 비밀번호를 몇 번 잇달아 틀리면 기다리게 할지(0은 안 함) / 몇 초 | 5번 / 30초 |
 | `power.suspend_idle_min_battery` | 배터리일 때 유휴 몇 분 뒤 잘지(0은 안 함) | 15분 |
 | `power.suspend_idle_min_ac` | 전원에 꽂혔을 때 | 0(안 함) |
-| `power.lid` | 다른 디스플레이 없이 덮개를 닫으면: `suspend` · `off` · `nothing` | `suspend` |
+| `power.lid` | 다른 디스플레이 없이 덮개를 닫으면: `suspend` · `off` · `nothing`. 기본은 절전이고 설정으로 바꾼다(2026-10-15 사람 "절전. 단 설정으로 변경 가능.") | `suspend` |
 | `power.key` | 전원 키를 짧게 누르면: `off-lock` · `off` · `suspend` | `off-lock` |
 | `power.key_logind` | logind가 전원 키를 다루지 못하게 막을지: `auto`(logind가 다룰 때만) · `take` · `leave` | `auto` |
 
