@@ -26,6 +26,8 @@ let
       ../Cargo.lock
       ../crates
       ../tools/session
+      # The lock-style examples subline-config's tests read.
+      ../tools/lock-styles
       # Recorded touches the gesture tests replay.
       ../traces
     ];
