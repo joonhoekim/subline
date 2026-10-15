@@ -302,7 +302,7 @@ impl Subline {
     }
 
     /// A client that holds the lock and is gone leaves the own lock standing in.
-    fn lock_check_client(&mut self) {
+    pub fn lock_check_client(&mut self) {
         if self.lock.locked && self.lock.holder == Holder::Client && !self.lock.client.alive() {
             tracing::warn!("the lock client went without unlocking: the own lock stands in");
             self.lock.holder = Holder::StandingIn;

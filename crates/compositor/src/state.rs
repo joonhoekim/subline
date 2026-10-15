@@ -303,6 +303,7 @@ impl Subline {
                     display.get_mut().dispatch_clients(&mut state.sub).unwrap();
                 }
                 state.dnd_check();
+                state.lock_check_client();
                 // Replies (a roundtrip's callback) must go out even when no frame is drawn.
                 let _ = state.display_handle.flush_clients();
                 Ok(PostAction::Continue)
