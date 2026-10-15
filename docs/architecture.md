@@ -8,8 +8,8 @@
 
 ```mermaid
 graph LR
-  compositor["subline<br/>컴포지터, 30k줄"]
-  settings["subline-settings<br/>GTK4 설정 앱, 9.1k줄"]
+  compositor["subline<br/>컴포지터, 44k줄"]
+  settings["subline-settings<br/>GTK4 설정 앱, 9.4k줄"]
   config["subline-config<br/>설정 표·동작 표 ACTIONS·옛 키 RENAMED<br/>displays.toml·배치 계산<br/>file: 경로·원자적 쓰기·감시<br/>pip: 화면 속 화면 규칙"]
   ipc["subline-ipc<br/>요청·응답·이벤트, 클라이언트"]
   gesture["subline-gesture<br/>터치 인식기·엣지·속도·스프링<br/>터치패드 Touchpad"]
@@ -88,7 +88,7 @@ graph TB
   subgraph shellsg["셸 화면"]
     surfaces["surfaces.rs<br/>표면 표 SURFACES<br/>Here·Cx·Draw·Fx·Parts·Memo"]
     shell["shell.rs<br/>보기 상태: 홈·리본·오버뷰"]
-    screens1["home.rs·overview.rs·tiles.rs·empty.rs<br/>dock.rs·strip.rs·focus.rs·wallpaper.rs"]
+    screens1["home.rs·overview.rs·tiles.rs·empty.rs<br/>dock.rs·strip.rs·status.rs 스트립의 상태 그림<br/>focus.rs·wallpaper.rs"]
     panel["panel.rs + panel/<br/>그릇·tabs 탭 표 TABS·머리<br/>탭: calendar·monitor(네 모양)·media<br/>tray/: 격자·메뉴·touch·view·ipc"]
     notify["notify/<br/>server·model·view·touch·image"]
     cc["control_center/<br/>tiles 타일 표 TILES·items 머리 단추·슬라이더·전원 항목·메뉴의 표<br/>detail 자세히 표 DETAILS·join Wi-Fi 비밀번호<br/>model·view·touch·ipc"]
@@ -107,6 +107,7 @@ graph TB
   subgraph common["공통"]
     theme["subline-desktop의 theme·time<br/>색·글꼴·시간 상수·시계"]
     kit["subline-motion·touch.rs<br/>셸 키트"]
+    glue["geom.rs Smithay 타입과 바꾸기<br/>i18n.rs 글 카탈로그"]
   end
   subgraph proto["protocols/"]
     protocols["mod.rs: Protocols·GLOBALS<br/>프로토콜마다 파일 하나"]
@@ -114,7 +115,7 @@ graph TB
   subgraph outside["바깥"]
     ipcrs["ipc.rs<br/>소켓·요청·이벤트"]
     providers["providers/<br/>mod·control·sampler·bluez·trends·media·calendar·logind·light<br/>tray/: watcher·menu(dbusmenu)"]
-    misc["accent.rs·access.rs·session_env.rs·xwayland.rs<br/>subline-desktop: .desktop·picture·terminal"]
+    misc["accent.rs·access.rs·session_env.rs·xwayland.rs<br/>screencast.rs 화면 녹화(wf-recorder)<br/>subline-desktop: .desktop·picture·terminal"]
     portal["portal/<br/>mod: 스레드·채널·Request·Session<br/>wallpaper·settings·inhibit·shortcuts"]
   end
   main --> backend
@@ -412,7 +413,7 @@ graph TB
 
 ## 시험
 
-- **순수 크레이트와 모듈 단위 시험**: `cargo test -p subline-config -p subline-ipc -p subline-gesture -p subline-osk-layout -p subline-hangul -p subline-sysinfo -p subline-i18n -p subline-layout -p subline-geom -p subline-grid -p subline-motion -p subline-desktop -p subline-settings`. 배치 모델은 연산을 무작위로 섞어 모델이 온전한지 본다(`crates/layout`의 `lib.rs`의 `operations_at_random_keep_the_model_whole`, `bsp.rs`의 `operations_at_random_keep_the_tree_whole`). 인식기는 실제 터치 기록을 재생한다(`crates/gesture/tests/recorded.rs`).
+- **순수 크레이트와 모듈 단위 시험**: `cargo test -p subline-config -p subline-ipc -p subline-gesture -p subline-osk-layout -p subline-hangul -p subline-sysinfo -p subline-i18n -p subline-layout -p subline-geom -p subline-grid -p subline-motion -p subline-desktop -p subline-calendar -p subline-power -p subline-color -p subline-services -p subline-settings -p subline-check`(모두 함께 도는 명령은 [AGENTS.md](../AGENTS.md)). 배치 모델은 연산을 무작위로 섞어 모델이 온전한지 본다(`crates/layout`의 `lib.rs`의 `operations_at_random_keep_the_model_whole`, `bsp.rs`의 `operations_at_random_keep_the_tree_whole`). 인식기는 실제 터치 기록을 재생한다(`crates/gesture/tests/recorded.rs`).
 - **headless 통합 시험**(`crates/compositor/tests/*.rs`, `cargo test -p subline`): 진짜 `subline --headless` 프로세스를 제 `XDG_RUNTIME_DIR`로 띄우고 IPC와 Wayland 클라이언트로 몬다. 도우미는 `tests/common/`(`Compositor`, 최소 클라이언트 `client.rs`·`shell.rs`, 키, 입력기, 캡처, 세션 버스 `bus.rs`, 그리고 `control.rs`만 끌어 쓰는 가짜 시스템 `services.rs`: 제 버스의 NetworkManager·BlueZ와 `wpctl`·`pw-dump` 대본, rfkill 파일. 그것을 `--system-services`로 띄운 headless가 제어 스레드로 부른다). control center의 부분은 화소 자리가 아니라 IPC 상태의 `control`(타일, 누를 곳의 사각형, 자세히의 줄)로 찾는다(`Compositor::cc_tap`·`cc_hold`). headless는 다시 그리기를 부르거나 움직이는 동안 늘 pixman으로 그려서 그리기 경로도 시험된다. 디버그 빌드라 매번 `verify_invariants`가 돈다.
 - **GPU headless**(`subline --headless --gpu`, `tests/gpu.rs`): 렌더 노드의 GLES로 그려 기기의 그리기 경로(`gpu.rs`), dmabuf 가져오기, 화면 셰이더까지 시험한다. 렌더 노드가 없으면 건너뛴다. `SUBLINE_TEST_GPU=1`이면 모든 headless 시험이 GPU로 돈다. 자세한 것은 [시험](testing.md#gpu-headless와-성능-기준선).
 - **성능 기준선**(`tools/bench.sh`, `benches/shell.rs`): release 빌드의 GPU headless에서 시나리오마다 `perf`와 CPU 시간·메모리를 재어 `perf/baseline/<호스트>.json`과 비교한다.
@@ -464,6 +465,8 @@ graph TB
 | 타일을 길게 눌러 판 안에 여는 것 | **Detail** (`control_center/detail.rs`의 `Detail`·`DETAILS`, 그 줄 `Row`), 깊이 `CcView.depth` | 설정 앱의 페이지와 다르다 |
 | 화면에 보이는 색 | **look** (`subline_color::Look`: 행렬과 반전), 그것이 가는 것은 **fade**(`Fade`), 디스플레이마다 어디서 하는지는 **path**(`color::Path`: ctm·lut·shader·none), 셰이더가 받는 것은 **tint**(`shader::Tint`) | 셸의 강조색은 accent, 포커스 선의 색은 border |
 | 격자 밖에서 디스플레이의 구석에 떠 있는 창 | **pip** (`pip/`, `Subline.pip`, `pip_*`, 규칙 `subline_config::pip`) | 사람에게 보이는 이름은 "화면 속 화면" |
+| 앱의 상태 아이콘(StatusNotifierItem)과 그 메뉴 | **tray** (제공 층의 `providers::tray`: `Tray`·`Item`·`Menu`·`TrayCommand`, 패널 탭의 `panel/tray/`: `TrayView`) | 항목의 상태는 `providers::tray::Status`(스트립의 `status.rs`와 다르다) |
+| 화면 공유로 무엇을 보낼지 고르는 판 | **chooser** (`chooser.rs`의 `Chooser`, `Subline.chooser`, IPC `choose-share`) | 포털의 것이 아니라 xdpw가 `subline msg`로 부른다 |
 | 창 하나가 제 디스플레이 전체를 덮음 | **fullscreen** (`Subline.fullscreen`, `fullscreen_in_front`, `strip_covered`) | 칸을 채우는 타일은 **maximize**(`maximize-tile`, `Workspace.maximized`) |
 
 ## 진행
@@ -474,20 +477,21 @@ graph TB
 | --- | --- | --- |
 | 0 결함 | 했다: 프레임 콜백·시계를 출력마다, 움직이는 프레임엔 `reposition`만, 설정 감시 도우미, IPC 큐, 실제 mm·배율, 패널 보기 상태를 디스플레이마다 | 기기에서 mm·배율·프레임 박자의 느낌 보기 |
 | 1 안전망과 정리 | 했다: `verify_invariants`, 무작위 시험, headless 그리기, `theme.rs`, `work_area` | 규칙 8과 약속(11~13)은 확인하지 않는다 |
-| 2 패널과 데이터 | 했다: `panel.rs`와 페이지, `notify/`·`control_center/` 나누기, `providers/`, `subline-sysinfo`, 탭 패널 | 숨은 모니터를 느리게 읽을지 \[미결\] |
+| 2 패널과 데이터 | 했다: `panel.rs`와 페이지, `notify/`·`control_center/` 나누기, `providers/`, `subline-sysinfo`, 탭 패널 | 숨은 모니터는 읽지 않는다(2026-10-15 사람 결정) |
 | 3 핵심 | 했다: `Grids`, `State { backend, sub }`, `Desk`, 출력으로 찾기, `protocols/` | 창 색인은 만들지 않았다(재 보니 필요 없음) |
 | 4 프레임 파이프라인 | 했다: `Backend` enum, `frame.rs`, 단계, presentation, 화면 셰이더 | "바뀌었거나 움직일 때만" 그리기(기기 perf 뒤) |
 | 5 셸 키트와 화면 | 했다: 키트, 표면 표, 화면을 구조체로, `Here`·`Cx`·`Fx`·`Scene`, 바꿔 끼우기 없애기 | 손에 든 디스플레이에 남은 손가락과 모델, 시계·날짜 머리 |
 | 6 데스크톱 관문 | 했다: 키보드 포커스 중재, 셸 프로필, layer-shell, session-lock, 캡처, 작은 프로토콜, input-method-v2, security-context, 패키징 | dmabuf 캡처, 미러의 layer 표면 |
 | 7 설정 앱 | 했다 | |
 | 이름 맞추기 | 했다 | 겹치는 타입 이름(아래) |
-| 입력 장치([다음 할 일](design/roadmap.md#다음-할-일) 1) | 했다(2026-10-14): 기능 키, 덮개·태블릿 모드, 마우스·터치패드 설정, xkb 배열, 터치패드 제스처와 pointer-gestures, Alt+Tab, primary selection, keyboard-shortcuts-inhibit | 화상 키보드가 QWERTY 아닌 배열의 글자를 그릴지 \[미결\] |
+| 입력 장치([다음 할 일](design/roadmap.md#다음-할-일) 1) | 했다(2026-10-14): 기능 키, 덮개·태블릿 모드, 마우스·터치패드 설정, xkb 배열, 터치패드 제스처와 pointer-gestures, Alt+Tab, primary selection, keyboard-shortcuts-inhibit | 화상 키보드가 QWERTY 아닌 배열의 글자를 그리기와 사용자 배열 파일(2026-10-15 사람 결정, [입력](design/input.md)) |
 | 전원 상태와 자체 잠금([다음 할 일](design/roadmap.md#다음-할-일) 3·4) | 했다(2026-10-14): `subline-power`, `power.rs`, `providers/logind.rs`, `lock/`(자리·클라이언트·자체 잠금·풀기·모델·모양 A–E와 사용자 스타일(2026-10-15)·PAM). portal Inhibit은 7에서 | 잠금 화면의 흐림(지금은 어둡게), B의 "알림을 누르면 그 앱으로" |
-| 끌어 놓기([다음 할 일](design/roadmap.md#다음-할-일) 2) | 했다(2026-10-15): `dnd.rs`, 표면 표의 `DragIcon`, `tests/dnd.rs`와 시험 클라이언트 `common/dnd.rs` | 다른 칸으로 넘기는 방법(가장자리 머물기 `dnd.edge_dwell` 기본 꺼짐 \[잠정\], 오버뷰 길은 제안)과 다른 번호 격자 \[미결\], X11 앱과의 끌기, 셸 화면을 놓을 곳으로 |
-| 화면 색([다음 할 일](design/roadmap.md#다음-할-일) 5) | 했다(2026-10-15): `subline-color`, `color/`(CTM·LUT·셰이더 색 단계), `protocols/gamma_control.rs`, `brightness.rs`와 `providers/light.rs`, `access.rs`, `subline_motion::set_pace`, control center의 야간 조명 타일, `tests/color.rs`·`gpu.rs`·`drm.rs`의 시험 | CRTC 속성을 따로 막는 커밋으로 보낸다(아래 남은 것), 해 질 녘 일정 \[미결\] |
-| control center 2.0([다음 할 일](design/roadmap.md#다음-할-일) 6) | 했다(2026-10-15): `subline-services`, `control_center/`의 `items`·`detail`·`join`·`ipc`, `providers/bluez.rs`, `screencast.rs`, `subline_sysinfo::rfkill`, 설정 앱 `tiles.rs`, `tests/control.rs`와 가짜 시스템 `common/services.rs` | 비밀 에이전트 없이 한 번 넘기는 비밀번호, PIN을 묻는 블루투스 기기, 화면 녹화의 소리 \[잠정\] |
-| 포털([다음 할 일](design/roadmap.md#다음-할-일) 7) | 했다(2026-10-15): `portal/`의 채널·`inhibit`·`shortcuts`, `chooser.rs`, IPC `choose-share`·`app-shortcuts`, `tools/session/xdpw.sh`, 설정 앱의 앱 단축키, `tests/portal.rs`(xdpw 끝까지는 `SUBLINE_TEST_XDPW`) | 묻는 판 없이 주는 앱 단축키, 공유 중 표시 없음 \[잠정\] |
-| 화면 속 화면([다음 할 일](design/roadmap.md#다음-할-일) 8) | 했다(2026-10-15): `subline_config::pip`, `pip/`(규칙·구석·손가락·포인터 잡기·그리기), 표면 표의 `Pip`, IPC 상태의 `pip`, 설정 앱 `pip.rs`, `tests/pip.rs`와 시험 클라이언트의 `client::Pip` | 오버뷰에서 작게 보이기 |
+| 끌어 놓기([다음 할 일](design/roadmap.md#다음-할-일) 2) | 했다(2026-10-15): `dnd.rs`, 표면 표의 `DragIcon`, `tests/dnd.rs`와 시험 클라이언트 `common/dnd.rs` | X11 앱과의 끌기, 셸 화면을 놓을 곳으로. 다른 칸·격자로는 넘기지 않는다(2026-10-15 사람 결정, `dnd.edge_dwell`은 꺼진 채) |
+| 화면 색([다음 할 일](design/roadmap.md#다음-할-일) 5) | 했다(2026-10-15): `subline-color`, `color/`(CTM·LUT·셰이더 색 단계), `protocols/gamma_control.rs`, `brightness.rs`와 `providers/light.rs`, `access.rs`, `subline_motion::set_pace`, control center의 야간 조명 타일, `tests/color.rs`·`gpu.rs`·`drm.rs`의 시험 | CRTC 속성을 따로 막는 커밋으로 보낸다(아래 남은 것). 해 질 녘 일정은 하지 않는다(2026-10-15 사람 결정) |
+| control center 2.0([다음 할 일](design/roadmap.md#다음-할-일) 6) | 했다(2026-10-15): `subline-services`, `control_center/`의 `items`·`detail`·`join`·`ipc`, `providers/bluez.rs`, `screencast.rs`, `subline_sysinfo::rfkill`, 설정 앱 `tiles.rs`, `tests/control.rs`와 가짜 시스템 `common/services.rs` | NetworkManager 비밀 에이전트 \[미결\](비밀번호는 연결을 만들 때 한 번), PIN을 묻는 블루투스 기기, 화면 녹화의 소리 \[잠정\] |
+| 포털([다음 할 일](design/roadmap.md#다음-할-일) 7) | 했다(2026-10-15): `portal/`의 채널·`inhibit`·`shortcuts`, `chooser.rs`, IPC `choose-share`·`app-shortcuts`, `tools/session/xdpw.sh`, 설정 앱의 앱 단축키, `tests/portal.rs`(xdpw 끝까지는 `SUBLINE_TEST_XDPW`) | 묶을 때 묻는 판과 키 바꾸기, 공유 중 표시, 로그아웃 막기의 쓰임 \[미결\](2026-10-15 미뤘다) |
+| 화면 속 화면([다음 할 일](design/roadmap.md#다음-할-일) 8) | 했다(2026-10-15): `subline_config::pip`, `pip/`(규칙·구석·손가락·포인터 잡기·그리기), 표면 표의 `Pip`, IPC 상태의 `pip`, 설정 앱 `pip.rs`, `tests/pip.rs`와 시험 클라이언트의 `client::Pip` | 이번 작업에서 닫았다(2026-10-15 사람 결정). 오버뷰에서 작게 보이기는 제안으로만 |
+| 트레이([다음 할 일](design/roadmap.md#다음-할-일) 8) | 했다(2026-10-15): 제공 층의 `providers/tray/`(watcher·dbusmenu `menu`), 패널의 `panel/tray/`(격자·메뉴·touch·view·ipc), 스트립의 주의 점, `tests/tray.rs` | XEmbed, 툴팁 본문, 겹친 아이콘, 메뉴의 그림, 메뉴 여럿을 한 번에 \[미결\](2026-10-15 미뤘다) |
 | 바탕 고르기([다음 할 일](design/roadmap.md#다음-할-일) 0) | 했다(2026-10-14): control center 타일 표 `TILES`, 알림 패널 탭 표 `TABS`(`panel/tabs.rs`), `input/` 장치 종류마다, `portal/` 인터페이스마다 | 페이지의 나눠 보내기(`page_size`·`page_input`·`page_elements`)는 아직 `PageId`의 `match`다(그리기가 렌더러 제네릭이라 표에 함수로 두지 못한다) |
 
 ## 늘릴 때의 규칙 \[잠정\]
@@ -511,7 +515,7 @@ graph TB
 - **큰 파일과 함수**: `displays.rs`(약 1050줄)가 디스플레이 목록, 손에 든 디스플레이, 격자 정리와 수명, 창 옮기기, 좌표 변환, IPC 스냅숏을 한다. `layout_here`(약 120줄)가 인식기 설정, 스크롤, OSK 밀기, 칸 계산, configure, 대화상자, 강조를 한꺼번에 한다. `layout.rs`(약 1700줄)는 순수하고 시험이 많아 급하지 않다.
 - **바탕 고르기 뒤에 남은 것**: control center의 머리 단추, 슬라이더, 전원 메뉴의 항목, 타일의 메뉴, 자세히는 표가 됐고(`control_center/items.rs`, `detail.rs`), 메뉴마다 제 펼침(`CcView.expand`)을 갖는다(2026-10-15). 탭이 보일 때 지켜보는 제공 층(`pages_watch`의 `Consumer::Monitor`·`Media`·`Calendar`)과 달력의 틱(`pages_tick`)은 탭 표 밖에서 이름으로 부른다. 키 경로의 필터(`key_input`의 닫힘, 약 110줄)가 함수 길이의 기준을 넘는다. portal은 채널로 컴포지터와 주고받는다(2026-10-15, 아래 **포털**).
 - **포털**: `portal/`의 스레드 하나가 세션 버스에 백엔드를 내놓는다. 받은 것은 calloop 채널(`portal::Message`)로 컴포지터에, 답이 필요한 것(`BindShortcuts`·`ListShortcuts`)은 요청에 실린 oneshot으로 돌아간다. 컴포지터가 알리는 것(설정의 바뀜, 앱 단축키, 잠금, 객체 놓기)은 포털 스레드에 연결로 할 일(`portal_do`)을 보내고, 그 스레드가 차례로 한다. Inhibit의 요청 객체와 세션 객체는 포털이 닫거나 포털의 연결이 버스를 떠나면(`portal-gone` 스레드가 `NameOwnerChanged`를 듣는다) 끝난다. 막기는 `power_sync`가 idle-inhibit 표면과 함께 읽는다. 화면 공유 고르기는 포털이 아니라 IPC(`choose-share`)로 오고, 답은 사람이 고를 때 그 연결에 나간다(`ipc.rs`가 답하는 함수를 `chooser_open`에 넘긴다). 축소판은 그 디스플레이의 프레임 단계 하나(`chooser_thumb_due`, 판을 숨기고 `output_elements`를 줄여 `ReadBack`)다. 앱 단축키는 컴포지터가 처음 쓸 때 `shortcuts.json`을 읽는다.
-- **트레이**: 제공 층의 트레이 스레드는 메뉴를 하나만 읽는다(`TrayCommand::OpenMenu`가 앞의 것을 바꾼다): 두 디스플레이에서 다른 항목의 메뉴를 열면 앞의 것은 머리줄만 남는다. 항목을 읽는 것(GetAll, GetLayout)은 그 스레드에서 차례로 하므로, 답하지 않는 앱 하나가 다른 항목의 읽기를 2초까지 붙잡는다. 이름 아이콘은 hicolor·Adwaita와 항목의 `IconThemePath`에서만 찾는다(사람의 아이콘 테마는 보지 않는다). XEmbed 트레이는 없다.
+- **트레이**: 제공 층의 트레이 스레드는 메뉴를 하나만 읽는다(`TrayCommand::OpenMenu`가 앞의 것을 바꾼다): 두 디스플레이에서 다른 항목의 메뉴를 열면 앞의 것은 머리줄만 남는다. 항목을 읽는 것(GetAll, GetLayout)은 그 스레드에서 차례로 하므로, 답하지 않는 앱 하나가 다른 항목의 읽기를 2초까지 붙잡는다. 이름 아이콘은 hicolor·Adwaita와 항목의 `IconThemePath`에서만 찾는다(사람의 아이콘 테마는 보지 않는다). XEmbed 트레이는 없다 \[미결\].
 - **control center**: 레이아웃(`cc_layout`)은 손가락이 움직일 때마다, 그릴 때마다 처음부터 다시 만든다(자세히의 줄도 스냅숏에서 다시). 줄이 수십 개를 넘으면 기억해 둘 자리를 본다. 자세히의 줄은 누를 때의 열쇠(`CcTouch.row`)로 맞춰 보므로, 목록이 손가락 밑에서 바뀌면 그 탭은 아무것도 하지 않는다.
 - **파일이 섞음**: `control_center`가 효과음을, `gesture.rs`가 틱 묶기와 진동을 한다.
 - **겹치는 타입 이름**: 다른 모듈에 같은 이름의 타입이 있다. `Power`(`power.rs` 화면 전원, `providers` 전원 프로필), `Surface`(`surfaces.rs` 표의 줄, `udev/connectors.rs`), `Message`(`providers/control.rs`, `notify/server.rs`), `Held`(`overview.rs`, `tiles.rs`), `Stage`(`greeter.rs`, `shader.rs`), `Hit`(`panel/media.rs`, `panel/tray/`, `control_center/model.rs`, 설정 앱 `search.rs`), `Menu`(`control_center/items.rs` 타일의 메뉴, `providers/tray` 앱의 dbusmenu), `Status`(`status.rs` 스트립의 상태 그림, `providers/tray` 항목의 상태), `Target`(`surfaces.rs`, `tiles.rs`, `overview.rs`, `outputs.rs`, `dock.rs`, `state.rs`), `Slot`(`icons.rs`, `subline-layout`의 `session.rs`), `Grids`(`grids.rs`의 구조체, `subline-layout`의 `session::Grids` 트레이트), `Drag`(`gesture.rs` 셸 제스처의 끌기, 필드 `drag`; `dnd.rs` 앱의 끌어 놓기, 필드 `dnd`). 모듈 경로로는 구별되지만 읽을 때 헷갈린다.
@@ -519,9 +523,9 @@ graph TB
 - **그리기**: vblank마다 바뀐 것이 없어도 한 번 더 그린다(niri처럼 "바뀌었거나 움직일 때만"으로 줄이는 것은 기기에서 perf로 본 뒤). bench에서 그 빈 프레임은 dock·home·panel-tabs 프레임의 30~45%이고 하나에 build 0.2~0.3 ms라, 셸 CPU의 5~8%쯤이다. `Painter` 같은 그리기 도구는 만들지 않았다.
 - **CPU·RAM**(2026-10-14 잼, [시험과 검증](testing.md#cpu와-ram)): 쉴 때는 0에 가깝고, 시스템 탭의 온도 읽기와 닫은 화면이 남긴 힙은 고쳤다. 남은 것, 기대 효과 순: (1) Mesa 26.1.6 freedreno가 GPU 제출마다 약 100바이트를 잃던 것(autotune 펜스가 a7xx 이후에 쓰이지 않음)은 y705의 프로젝트 Mesa(`mr/0039`)가 고쳤고, 포크는 펜스를 프레임에 하나로 줄였다([Smithay 포크](smithay-fork.md) `08d7bdc0`). 이 태블릿은 그 Mesa로 돈다([시험과 검증](testing.md#cpu와-ram)). Debian의 Mesa를 쓰는 기기에서는 누수가 제출 수만큼 남는다. (2) 시스템 탭이 열린 동안 샘플러가 초마다 9.7 ms를 쓴다: 온도 79개를 펌웨어로 읽는다. 온도는 몇 초에 한 번이면 된다. (3) 위의 빈 vblank 프레임. (4) 글자·그림(`Label`, `MemoryRenderBuffer`)과 아이콘이 GPU 텍스처 옆에 CPU 픽셀을 계속 갖는다: 올린 뒤 버리려면 Smithay가 필요하다. (5) 설정 앱의 GL 렌더러가 cairo보다 57 MB 더 쓴다(대신 GPU로 그린다). (6) GPU 메모리: 창 없이 74~88 MB(렌더버퍼, 배경, 미리 구운 키보드), shm 창마다 약 35 MB. 무엇이 얼마인지는 아직 나누어 보지 않았다.
 - **셸의 남은 중복과 모양**: 시계·날짜 머리(3곳). 리본 자체의 고무줄(`gesture.rs`, 이웃이 없을 때와 줌)과 칸 선의 던지기(1/6로 붙기)는 키트와 모양이 달라 그대로다. 셸의 강조 파랑은 아직 `appearance.accent`를 따르지 않는다(포커스 선만 따른다).
-- **끌어 놓기**: 셸 화면은 놓을 곳이 아니다(독의 앱 아이콘에 파일을 놓아 열기 같은 것은 없다). 놓을 곳을 찾을 때마다(움직임, 끌기 중의 프레임) 독과 배너의 배치를 문맥(`parts`)으로 다시 묻는다. 다른 칸으로 넘기기는 설정으로 켜는 가장자리 머물기 \[잠정\]뿐이고(오버뷰 길은 제안), 다른 번호 격자로는 못 간다. 손가락 끌기 중 다른 손가락은 Smithay의 잡기가 버려서 앱이 보지 못한다.
+- **끌어 놓기**: 셸 화면은 놓을 곳이 아니다(독의 앱 아이콘에 파일을 놓아 열기 같은 것은 없다). 놓을 곳을 찾을 때마다(움직임, 끌기 중의 프레임) 독과 배너의 배치를 문맥(`parts`)으로 다시 묻는다. 다른 칸·격자로는 넘기지 않는다(2026-10-15 사람 결정, [끌어 놓기](design/dnd.md#다른-칸으로-넘기기)). 설정으로 켜는 가장자리 머물기만 있고 기본 꺼짐이다. 손가락 끌기 중 다른 손가락은 Smithay의 잡기가 버려서 앱이 보지 못한다.
 - **화면 색**: CTM·GAMMA_LUT는 niri처럼 속성 하나만의 막는 커밋(`set_property`)으로 보낸다. 커밋이 끝날 때까지(약 한 주사, vkms에서 0.02–16 ms) 컴포지터 스레드가 기다리므로 바뀌는 동안은 50 ms 간격으로만 보낸다. 페이지 플립과 같은 원자 커밋에 넣으려면 Smithay의 `DrmSurface`가 CRTC 속성을 함께 실을 길(VRR_ENABLED처럼)이 필요하다: 포크를 고치는 일이다. 거울 디스플레이는 셰이더를 걸지 않으므로 하드웨어가 없으면 색이 보이지 않는다. 스크린샷과 화면 캡처는 색 전의 프레임이다.
 - **입력**: 인식기가 하나라 터치스크린 둘을 동시에 못 쓴다. 셸 위의 포인터는 손가락으로 흉내 내고(`shell_pointer`), 휠과 키를 받는 셸 화면은 패널뿐이다.
 - **프로토콜**: dmabuf 캡처(지금은 shm 버퍼만), 거울 디스플레이의 layer 표면.
 - **확인할 것**: `window.toplevel().unwrap()`(17곳): X11 창(xwayland-satellite)도 Wayland 창이라 괜찮을 가능성이 크지만 확인이 필요하다.
-- **\[미결\]과 TODO(미결)**: 숨은 모니터 탭을 느리게 읽을지(`providers/mod.rs`), GNOME 전용 항목을 홈에서 숨길지(`home.rs`), 분리형 키보드의 두벌식 배열(`osk-layout`). 나머지는 [미결 질문](design/open-questions.md).
+- **\[미결\]과 TODO(미결)**: 코드에 남았던 셋과 끌어 놓기의 오버뷰 길은 2026-10-15 사람이 정했다: 숨은 모니터 탭은 읽지 않는다(`providers/mod.rs`), GNOME 전용 항목도 홈에 보이고 숨기기는 설정으로(`home.rs`), 분리형 키보드의 두벌식 배열은 지금 것으로 두고 나중에 다시 본다(`osk-layout`), 끌어 놓기는 다른 칸으로 넘기지 않는다(`dnd.rs`). 나머지는 [미결 질문](design/open-questions.md).

@@ -8,7 +8,7 @@
 
 | 층 | 무엇으로 | 어디서 | 확인하는 것 |
 | --- | --- | --- | --- |
-| 단위 | `cargo test -p subline-config -p subline-ipc -p subline-gesture -p subline-osk-layout -p subline-hangul -p subline-sysinfo -p subline-settings -p subline-check`, 컴포지터 모듈의 `#[cfg(test)]` | 어디서나 | 순수 계산: 배치 모델, 인식기(기록한 터치 재생), 두벌식, OSK 히트, 설정 표, sysinfo(가짜 파일 나무), 회전 좌표, 합성 제스처, uinput ioctl 번호 |
+| 단위 | `cargo test -p subline-config -p subline-ipc -p subline-gesture -p subline-osk-layout -p subline-hangul -p subline-sysinfo -p subline-i18n -p subline-layout -p subline-geom -p subline-grid -p subline-motion -p subline-desktop -p subline-calendar -p subline-power -p subline-color -p subline-services -p subline-settings -p subline-check`, 컴포지터 모듈의 `#[cfg(test)]` | 어디서나 | 순수 계산: 배치 모델, 인식기(기록한 터치 재생), 두벌식, OSK 히트, 설정 표, sysinfo(가짜 파일 나무), 회전 좌표, 합성 제스처, uinput ioctl 번호 |
 | headless | `cargo test -p subline` (`crates/compositor/tests/*.rs`) | 어디서나 | 진짜 `subline --headless`를 IPC와 Wayland 클라이언트로 몬다. pixman으로 그려 그리기 경로도 지나고, 디버그 빌드라 `verify_invariants`가 돈다. 제스처는 IPC `replay`로 넣는다 |
 | GPU headless | `cargo test -p subline --test gpu`, `SUBLINE_TEST_GPU=1 cargo test -p subline` | 렌더 노드가 있는 곳(세션 옆에서) | 기기의 GLES 그리기 경로, dmabuf 가져오기, 화면 셰이더, 회전 애니메이션, damage 추적([아래](#gpu-headless와-성능-기준선)) |
 | 포털 끝까지 | `SUBLINE_TEST_XDPW=/usr/local/libexec/xdg-desktop-portal-wlr cargo test -p subline --test portal xdpw` | 세션의 PipeWire가 있는 곳 | xdg-desktop-portal-wlr이 제 버스에서 headless에 붙어, 화면 공유 고르기로 고른 창의 PipeWire 영상을 만든다(세션의 PipeWire에 영상 노드 하나를 잠깐 만든다. 변수가 없으면 지나간다). subline의 포털 백엔드(Inhibit, GlobalShortcuts)와 고르기는 보통 `tests/portal.rs`가 제 버스에서 본다 |
@@ -437,7 +437,13 @@ bench는 가짜 기계(온도 하나)와 짧은 시나리오라 둘 다 거의 �
 | 회전과 회전 애니메이션 | | `sensor` 훅(애니메이션 없이), 스크린샷 크기 | monitor-sensor의 말 → 출력 회전, DRM 위 애니메이션, 두 스크린샷 | 출력 회전 | `sensor` 훅, DRM 위 애니메이션 | iio-sensor-proxy 자체(아래) |
 | 화면 끄기(DPMS) | | `screen-power` 상태 | 커널의 CRTC `active`, 프레임 | 상태 | 끄기·켜기, 프레임 | 기기 패널의 CRTC(아래) |
 | VT 바꾸기, 세션 멈춤·되살리기 | | | 건너뜀(아래) | | `chvt` 왕복, 프레임 | |
-| 잠금(ext-session-lock) | | lock 시험 | 잠그는 클라이언트, 잠금 표면의 색 | | 잠그는 클라이언트 | |
+| 잠금(자체 잠금, ext-session-lock) | 사용자 스타일 읽기 | lock 시험(모양 A–E, 풀기) | 잠그는 클라이언트, 잠금 표면의 색 | | 자체 잠금과 logind로 풀기, 잠그는 클라이언트 | 실제 PAM 비밀번호 |
+| 전원 정책(어둡게·끄기·잠금·잠, 덮개, 전원 키, 앱의 막기) | power 크레이트의 `Policy` | power 시험 | | | `screen-power` | 실제 잠과 덮개 |
+| 끌어 놓기 | | dnd 시험(시험 클라이언트 `common/dnd.rs`) | | | | 실제 앱 사이, 손가락 끌기 |
+| 화면 색(야간 조명, 흑백·반전, 감마) | color 크레이트 | color 시험, gpu 시험의 셰이더 | CTM·GAMMA_LUT 속성 | | | 눈으로 본 색 |
+| 포털(화면 공유 고르기, Inhibit, GlobalShortcuts) | | portal 시험, `SUBLINE_TEST_XDPW`로 xdpw 끝까지 | | | | 실제 브라우저의 화면 공유 |
+| 트레이 | | tray 시험(제 버스의 항목) | | | | 실제 트레이 앱 |
+| 화면 속 화면 | config의 규칙 맞추기 | pip 시험(시험 클라이언트 `client::Pip`) | | | | Firefox |
 | 진동, 효과음 | | `feedback` 이벤트 | 다른 시트의 모터를 열지 않음 | | `feedback` 이벤트 | 모터와 스피커의 실제 출력 |
 | 화면 캡처(screencopy), 스크린샷 | | capture 시험, 회전한 출력 | pixman 대 GLES 읽기 대 grim, 돌린 패널 | grim 대 IPC | 단계마다 | |
 | foreign-toplevel, data-control, idle-notify | | protocols 시험 | live | 실제 클라이언트 | | |

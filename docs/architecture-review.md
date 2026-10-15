@@ -2,7 +2,7 @@
 
 [← 코드 구조](architecture.md)
 
-[코드 구조](architecture.md)를 쓴 뒤 두 에이전트에게 따로 리뷰를 받았다. 하나는 참고 레포(`external/`의 niri, cosmic-comp, pinnacle, smithay anvil)와 비교했고, 하나는 앞으로 넣을 기능(탭 패널, 시스템 모니터, 미디어, [데스크톱](proposals/desktop-nixos.md), 터치 없는 기기와 여러 모니터)을 기준으로 확장성을 봤다. 둘 다 코드를 직접 읽고 file:line으로 근거를 댔다. 여기에는 결론만 옮기고, 그 결과로 바꾼 순서와 단계마다 한 일은 [기록](architecture-log.md#단계마다-한-일)에 있다. 아래 본문의 file:line과 파일 이름(`udev.rs`, `handlers.rs`, `notify.rs` …)은 리뷰 때의 것이다.
+[코드 구조](architecture.md)를 쓴 뒤 두 에이전트에게 따로 리뷰를 받았다. 하나는 참고 레포(`external/`의 niri, cosmic-comp, pinnacle, smithay anvil)와 비교했고, 하나는 앞으로 넣을 기능(탭 패널, 시스템 모니터, 미디어, [데스크톱](proposals/desktop-nixos.md), 터치 없는 기기와 여러 모니터)을 기준으로 확장성을 봤다. 둘 다 코드를 직접 읽고 file:line으로 근거를 댔다. 여기에는 결론만 옮기고, 그 결과로 바꾼 순서와 단계마다 한 일은 [기록](architecture-log.md#단계마다-한-일)에 있다. 아래 본문의 file:line과 파일 이름(`udev.rs`, `handlers.rs`, `notify.rs` …)은 리뷰 때의 것이다. "평가"와 "확장성" 표도 리뷰 때(2026-10-13)의 판단이고, 지금 상태는 바로 아래 표와 [코드 구조](architecture.md)가 기준이다(2026-10-15 덧붙임).
 
 ## 지금 상태 (리팩터링 뒤)
 
@@ -27,7 +27,8 @@
 | 탭 패널, 시스템 모니터, 미디어 탭 | 했다(2단계 뒤) |
 | layer-shell, session-lock, screencopy, input-method-v2, 작은 프로토콜, 화면 셰이더, 패키징 | 했다(4·6단계) |
 | 설정 앱 정리, 이름 맞추기 | 했다(7단계, 이름 맞추기) |
-| 남은 것 | 인식기가 하나라 터치스크린 둘을 동시에 못 쓴다. 셸 화면 가운데 휠·키를 받는 것은 패널뿐이다. 빈 칸·홈의 굽지 않는 위젯 칸이 없다. GPU 읽기에 NVIDIA가 없다. 자체 잠금 화면 \[미결\], dmabuf 캡처, 큰 단계의 기기 perf 전후 비교, `Painter`(만들지 않음). 자세한 목록은 [코드 구조의 남은 것](architecture.md#남은-것) |
+| 자체 잠금 화면(PAM) | 했다(2026-10-14, `lock/`, 모양 A–E와 사용자 스타일은 2026-10-15). 리뷰 뒤의 기능(입력 장치, 끌어 놓기, 전원, 화면 색, control center 2.0, 포털, 트레이, 화면 속 화면)은 [늘릴 때의 규칙](architecture.md#늘릴-때의-규칙-잠정)을 따라 붙였고 [코드 구조의 진행](architecture.md#진행)에 있다 |
+| 남은 것 | 인식기가 하나라 터치스크린 둘을 동시에 못 쓴다. 셸 화면 가운데 휠·키를 받는 것은 패널뿐이다. 빈 칸·홈의 굽지 않는 위젯 칸이 없다. GPU 읽기에 NVIDIA가 없다. dmabuf 캡처, 큰 단계의 기기 perf 전후 비교, `Painter`(만들지 않음). 자세한 목록은 [코드 구조의 남은 것](architecture.md#남은-것) |
 
 ## 평가
 
