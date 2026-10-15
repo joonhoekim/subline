@@ -334,6 +334,9 @@ impl Window {
         if self.sidebar.selected_row().as_ref() != Some(row) {
             self.sidebar.select_row(Some(row));
         }
+        if let Some(viewport) = self.sidebar.parent().and_downcast::<gtk::Viewport>() {
+            viewport.scroll_to(row, None);
+        }
         if forward {
             self.split.set_show_content(true);
         }
