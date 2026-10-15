@@ -262,7 +262,6 @@ impl Subline {
     }
 
     /// A drag drops on clients only: over the shell there is nothing to drop on.
-    // TODO(미결): a way to another cell or grid through the overview; none drops there yet.
     fn dnd_under(&mut self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
         let under = if self.modal().is_some() {
             None

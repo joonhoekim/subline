@@ -392,7 +392,6 @@ pub enum StripClick {
 }
 
 impl Subline {
-    // TODO: the hidden setting, where nothing is reserved and a top-edge pull peeks the strip.
     pub fn strip_reserve(&self) -> i32 {
         if self.settings.flag("shell.strip") { STRIP_H } else { 0 }
     }

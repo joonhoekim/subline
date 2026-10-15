@@ -376,8 +376,7 @@ pub fn layout(form: Form, layer: Layer, size: (f64, f64)) -> Vec<Key> {
                 place(&mut keys, row, (0.0, i as f64 * row_h), size.0 / ROW_UNITS, row_h);
             }
         }
-        // TODO(미결): the 2-bul jamo arrangement on the split keyboard is undecided; this is
-        // the standard rows cut in half.
+        // The standard rows cut in half, 2-bul included.
         Form::Split => {
             let half = size.0 * SPLIT_FRACTION;
             let unit = half / (ROW_UNITS / 2.0 + 0.75);
