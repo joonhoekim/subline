@@ -58,6 +58,10 @@ pub struct Home {
     /// Names cut to fit under their icons; shaping text is not cheap.
     fitted: HashMap<usize, String>,
     found: HashMap<String, Option<usize>>,
+    /// `home.hidden`, lowercased: apps the grid and the search leave out, the dock still finds.
+    hidden: Vec<String>,
+    /// Counts the changes to `hidden`, for the pictures to follow.
+    hidden_changes: u64,
     /// How many times home has been drawn into its texture.
     pub bakes: u64,
 }
@@ -81,6 +85,17 @@ impl Home {
         self.apps = None;
         self.fitted.clear();
         self.found.clear();
+    }
+
+    /// Whether the apps left out changed.
+    pub fn set_hidden(&mut self, ids: &[String]) -> bool {
+        let hidden: Vec<String> = ids.iter().map(|id| id.to_lowercase()).collect();
+        if hidden == self.hidden {
+            return false;
+        }
+        self.hidden = hidden;
+        self.hidden_changes += 1;
+        true
     }
 
     fn apps(&mut self) -> &[App] {
@@ -115,10 +130,15 @@ impl Home {
     /// then names with it inside, then generic names and keywords, each by name.
     fn shown(&mut self, query: &str) -> Vec<usize> {
         let query = query.trim().to_lowercase();
+        self.apps();
+        let hidden = &self.hidden;
         let mut found: Vec<(u8, usize)> = self
-            .apps()
+            .apps
+            .as_deref()
+            .unwrap_or_default()
             .iter()
             .enumerate()
+            .filter(|(_, a)| !hidden.contains(&a.id_lower))
             .filter_map(|(i, a)| {
                 let name = &a.lower;
                 let rank = if query.is_empty() || name.split_whitespace().any(|w| w.starts_with(&query)) {
@@ -231,6 +251,7 @@ impl Home {
                 query: facts.query.clone(),
                 field: facts.field,
                 apps: self.apps.as_ref().map_or(0, Vec::len),
+                hidden: self.hidden_changes,
                 icons: icons.generation,
                 text: cx.settings.number("appearance.text_scale").to_bits(),
             },
@@ -259,10 +280,11 @@ impl Home {
         let context = draw.renderer.context_id();
         let (cells, area, _) = self.cells(view, cx.insets, facts, 0.0);
         let rows = cells.last().map_or(0, |c| (c.icon.loc.y - 8 - area.loc.y) / CELL.1 + 1);
-        // Laid out for every app, so that a search does not make a new texture at each key.
+        // Laid out for every app shown, so that a search does not make a new texture at each key.
+        let all = if facts.query.is_empty() { cells.iter().map(|c| c.app).collect() } else { self.shown("") };
         let apps = self.apps.as_deref().unwrap_or_default();
         let columns = columns(view);
-        let bands = Bands::new(area.loc.y - view.loc.y, (apps.len() as i32 + columns - 1) / columns, apps.iter().any(|a| a.icon.is_some()));
+        let bands = Bands::new(area.loc.y - view.loc.y, (all.len() as i32 + columns - 1) / columns, all.iter().any(|&i| apps[i].icon.is_some()));
         let layered = bands.height as f64 * scale <= MAX_BANDS;
         let opaque = |slot: &HomeSlot| layered && slot.alpha >= 1.0;
         let mut baked_now = false;
@@ -768,6 +790,7 @@ pub struct LayerKey {
     query: String,
     field: Option<bool>,
     apps: usize,
+    hidden: u64,
     icons: u64,
     text: u64,
 }
@@ -784,9 +807,8 @@ fn app(id: &str, entry: &Entry, lang: &str) -> Option<App> {
     if entry.get("Type") != Some("Application") || entry.flag("NoDisplay") || entry.flag("Hidden") {
         return None;
     }
-    // TODO(미결): GNOME-only entries (OnlyShowIn=GNOME, e.g. Settings) are hidden for now.
-    let shown_in = |k: &str| entry.get(k).map(|v| v.split(';').any(|d| d.eq_ignore_ascii_case("subline")));
-    if shown_in("OnlyShowIn") == Some(false) || shown_in("NotShowIn") == Some(true) {
+    // OnlyShowIn is not followed: another desktop's apps are shown, and hidden by hand.
+    if entry.get("NotShowIn").is_some_and(|v| v.split(';').any(|d| d.eq_ignore_ascii_case("subline"))) {
         return None;
     }
     let name = entry.localized("Name", lang)?.to_owned();
@@ -843,7 +865,8 @@ mod tests {
         assert_eq!((parsed.name.as_str(), parsed.exec.as_str(), parsed.icon.as_deref()), ("텍스트 편집기", "edit", Some("edit")));
         assert_eq!(app("edit", &entry, "en_US").unwrap().name, "Text Editor");
         assert!(app("x", &Entry::parse("[Desktop Entry]\nType=Application\nName=B\nExec=b\nNoDisplay=true\n"), "en_US").is_none());
-        assert!(app("x", &Entry::parse("[Desktop Entry]\nType=Application\nName=C\nExec=c\nOnlyShowIn=GNOME;\n"), "en_US").is_none());
+        assert!(app("x", &Entry::parse("[Desktop Entry]\nType=Application\nName=C\nExec=c\nOnlyShowIn=GNOME;\n"), "en_US").is_some(), "another desktop's app is shown");
+        assert!(app("x", &Entry::parse("[Desktop Entry]\nType=Application\nName=D\nExec=d\nNotShowIn=GNOME;subline;\n"), "en_US").is_none());
     }
 
     #[test]
@@ -858,5 +881,8 @@ mod tests {
         assert_eq!(home.find("chromium-browser"), Some(2), "StartupWMClass");
         assert_eq!(home.find("weston-terminal"), None);
         assert_eq!(home.app(0).unwrap().id, "org.gnome.Nautilus", "the id keeps its case");
+        assert!(home.set_hidden(&["org.gnome.nautilus".into()]) && !home.set_hidden(&["org.gnome.Nautilus".into()]));
+        assert_eq!(home.shown(""), [1, 2], "left out of the grid");
+        assert_eq!(home.find("org.gnome.Nautilus"), Some(0), "still found for its windows");
     }
 }

@@ -36,15 +36,23 @@ pub fn entry_keys(text: &str) -> BTreeMap<String, String> {
     keys
 }
 
+/// Whether the app grid shows an entry: as GIO would, but another desktop's apps (OnlyShowIn)
+/// too.
+pub fn shown(keys: &BTreeMap<String, String>) -> bool {
+    let yes = |k: &str| keys.get(k).is_some_and(|v| v == "true");
+    let not_here = keys.get("NotShowIn").is_some_and(|v| v.split(';').any(|d| d.eq_ignore_ascii_case("subline")));
+    keys.get("Type").is_some_and(|t| t == "Application") && !yes("NoDisplay") && !yes("Hidden") && !not_here
+}
+
 /// The apps shown in the app grid, by name.
 pub fn list() -> Vec<App> {
     let mut apps: Vec<App> = gio::AppInfo::all()
         .into_iter()
-        .filter(|a| a.should_show())
         .filter_map(|info| {
             let id = info.id()?.to_string();
             let path = desktop_file(&id);
-            Some(App { info, id, path })
+            let keys = path.as_deref().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| entry_keys(&t));
+            keys.map_or(info.should_show(), |k| shown(&k)).then_some(App { info, id, path })
         })
         .collect();
     apps.sort_by_key(|a| a.info.display_name().to_lowercase());
@@ -64,4 +72,19 @@ pub fn choice<'a>(title: String, apps: impl IntoIterator<Item = &'a gio::AppInfo
         })
         .unzip();
     Choice { title, placeholder: tr!("apps-find"), rows, filter: widgets::words_filter(names), current: None }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn another_desktops_apps_are_shown() {
+        let shown = |text: &str| shown(&entry_keys(&format!("[Desktop Entry]\nType=Application\nName=A\n{text}")));
+        assert!(shown(""));
+        assert!(shown("OnlyShowIn=GNOME;\n"));
+        assert!(!shown("NoDisplay=true\n"));
+        assert!(!shown("NotShowIn=KDE;subline;\n"));
+        assert!(!super::shown(&entry_keys("[Desktop Entry]\nType=Link\nName=L\n")));
+    }
 }

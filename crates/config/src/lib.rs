@@ -602,6 +602,8 @@ pub struct Settings {
     pub grid_sizes: BTreeMap<usize, (usize, usize)>,
     /// `[dock] pinned`: desktop file ids or app_ids, in dock order.
     pub dock_pinned: Vec<String>,
+    /// `[home] hidden`: desktop file ids home's grid and search leave out.
+    pub home_hidden: Vec<String>,
     /// `[background] image`: a picture file's path; empty for the plain colour.
     pub background_image: String,
     /// `[touch] output`: the display an external (USB) touchscreen lies on, by connector
@@ -623,7 +625,7 @@ pub const CONTROL_CENTER_TILES: [&str; 12] = ["wifi", "bluetooth", "airplane", "
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), given: BTreeSet::new(), bindings: Vec::new(), workspace_names: Vec::new(), grid_names: BTreeMap::new(), grid_sizes: BTreeMap::new(), dock_pinned: Vec::new(), background_image: String::new(), touch_output: String::new(), display_shader: String::new(), control_center_tiles: None, pip_rules: Vec::new() }
+        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), given: BTreeSet::new(), bindings: Vec::new(), workspace_names: Vec::new(), grid_names: BTreeMap::new(), grid_sizes: BTreeMap::new(), dock_pinned: Vec::new(), home_hidden: Vec::new(), background_image: String::new(), touch_output: String::new(), display_shader: String::new(), control_center_tiles: None, pip_rules: Vec::new() }
     }
 }
 
@@ -707,6 +709,21 @@ impl Settings {
                             }
                         }
                         None => warnings.push(tr!("warning-not-string-list", key = "dock.pinned")),
+                    }
+                    continue;
+                }
+                if key == "home.hidden" {
+                    match value.as_array() {
+                        Some(apps) => {
+                            for app in apps {
+                                match app.as_str().map(str::trim) {
+                                    Some(id) if !id.is_empty() && !settings.home_hidden.iter().any(|h| h == id) => settings.home_hidden.push(id.to_owned()),
+                                    Some(_) => {}
+                                    None => warnings.push(tr!("warning-not-string-list", key = "home.hidden")),
+                                }
+                            }
+                        }
+                        None => warnings.push(tr!("warning-not-string-list", key = "home.hidden")),
                     }
                     continue;
                 }
@@ -1169,6 +1186,11 @@ pub fn edit_dock_pinned(text: &str, apps: &[String]) -> Result<String, String> {
     edit_list(text, "dock", "pinned", (!apps.is_empty()).then_some(apps))
 }
 
+/// `text` with the apps home leaves out set; with none the key goes.
+pub fn edit_home_hidden(text: &str, apps: &[String]) -> Result<String, String> {
+    edit_list(text, "home", "hidden", (!apps.is_empty()).then_some(apps))
+}
+
 /// `text` with `[control_center] tiles` set to `tiles`, or taken out for every tile in its
 /// order.
 pub fn edit_control_center_tiles(text: &str, tiles: Option<&[String]>) -> Result<String, String> {
@@ -1342,7 +1364,7 @@ pub fn edit_binding(text: &str, combo: &str, action: Option<&str>) -> Result<Str
 }
 
 /// `text` with every knob at its default (taken out of the file); key bindings, workspace
-/// names, pinned apps and the background picture stay.
+/// names, pinned and hidden apps and the background picture stay.
 pub fn reset_knobs(text: &str) -> Result<String, String> {
     KNOBS.iter().try_fold(text.to_owned(), |text, knob| edit(&text, knob.key, None))
 }
@@ -1572,6 +1594,20 @@ mod tests {
         let out = edit_control_center_tiles(&out, None).unwrap();
         assert!(!out.contains("control_center"), "{out}");
         assert_eq!(Settings::parse(&edit_control_center_tiles("", Some(&[])).unwrap()).0.control_center_tiles.as_deref(), Some(&[][..]), "none shown is a list too");
+    }
+
+    #[test]
+    fn hidden_apps() {
+        let (s, warnings) = Settings::parse("[home]\nhidden = [\"org.gnome.Settings\", \"\", \"org.gnome.Settings\", 3]\n");
+        assert_eq!(s.home_hidden, ["org.gnome.Settings"]);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert_eq!(Settings::parse("[home]\nhidden = \"x\"\n").1.len(), 1);
+        let out = edit_home_hidden("# mine\nversion = 1\n", &["a".into(), "b".into()]).unwrap();
+        assert_eq!(Settings::parse(&out).0.home_hidden, ["a", "b"]);
+        assert!(out.starts_with("# mine\n"), "{out}");
+        assert_eq!(Settings::parse(&reset_knobs(&out).unwrap()).0.home_hidden, ["a", "b"]);
+        let out = edit_home_hidden(&out, &[]).unwrap();
+        assert!(!out.contains("home"), "{out}");
     }
 
     #[test]

@@ -16,6 +16,7 @@ mod display_page;
 mod displays;
 mod file;
 mod gestures;
+mod hidden;
 mod i18n;
 mod installed;
 mod ipc;

@@ -165,6 +165,9 @@ impl Subline {
         }
         self.accent_tell();
         self.access_apply();
+        if self.home.set_hidden(&self.settings.home_hidden) {
+            self.request_redraw();
+        }
         self.color_configure();
         self.brightness_configure();
         self.shader_configure();
