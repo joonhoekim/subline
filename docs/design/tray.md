@@ -7,7 +7,7 @@
 ## 버스
 
 - subline이 세션 버스의 `org.kde.StatusNotifierWatcher`이고, 스스로 호스트로 등록한다(`org.kde.StatusNotifierHost-<pid>`). 알림 서버처럼 기기 세션에서만 하고, headless는 `--notifications`일 때(시험의 버스)만 한다. 로그인 화면에서는 하지 않는다.
-- 다른 프로그램이 watcher 이름을 이미 가졌으면 비켜 서고 트레이는 비어 있다. 로그에 한 번 남긴다. 그 watcher의 호스트가 되어 읽는 것은 하지 않는다 \[잠정\].
+- 다른 프로그램이 watcher 이름을 이미 가졌으면 비켜 서고 트레이는 비어 있다. 그 watcher가 바꿔치기를 허락했어도(zbus의 기본) 빼앗지 않는다: 이름은 아무도 갖지 않았을 때만 잡는다. 로그에 한 번 남긴다. 그 watcher의 호스트가 되어 읽는 것은 하지 않는다 \[잠정\].
 - `panel.tray_tab`을 꺼도 watcher는 그대로다. 다른 바(waybar, DankMaterialShell)의 호스트도 subline의 watcher에 붙어 같은 항목을 본다.
 - **등록**: `RegisterStatusNotifierItem(service)`의 `service`가
   - 버스 이름(잘 알려진 이름이나 고유 이름)이면 그 이름의 `/StatusNotifierItem`이다.
