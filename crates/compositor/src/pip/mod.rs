@@ -90,10 +90,6 @@ fn names(window: &Window) -> (String, String) {
 }
 
 impl Subline {
-    pub fn pip_has(&self, window: &Window) -> bool {
-        self.pip.has(window)
-    }
-
     /// Where windows of display `output` may rest.
     pub fn pip_bounds(&self, output: &Output) -> Option<Bounds> {
         let view = self.space.output_geometry(output)?;
@@ -500,6 +496,7 @@ impl Subline {
     }
 
     /// What `verify_invariants` finds wrong.
+    #[cfg(debug_assertions)]
     pub fn pip_broken(&self) -> Vec<String> {
         let mut broken = Vec::new();
         for (i, e) in self.pip.entries.iter().enumerate() {

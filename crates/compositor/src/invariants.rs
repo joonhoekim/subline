@@ -89,7 +89,7 @@ impl Subline {
                 broken.push(format!("window {} both a dialog and in a grid", window_id(w)));
             }
         }
-        if let Some(w) = self.space.elements().find(|w| !windows.contains(w) && !self.dialogs.contains(w) && !self.pip_has(w)) {
+        if let Some(w) = self.space.elements().find(|w| !windows.contains(w) && !self.dialogs.contains(w) && !self.pip.has(w)) {
             broken.push(format!("window {} mapped but in no grid", window_id(w)));
         }
         broken.extend(self.pip_broken());
