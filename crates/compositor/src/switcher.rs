@@ -111,6 +111,11 @@ impl Switcher {
         self.open.is_some()
     }
 
+    /// The windows that had the keyboard, the latest first.
+    pub fn recent(&self) -> &[Window] {
+        &self.recent
+    }
+
     /// The window that has the keyboard now.
     pub fn focused(&mut self, window: Option<&Window>) {
         let Some(window) = window else { return };

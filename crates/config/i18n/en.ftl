@@ -273,6 +273,14 @@ setting-focus-dim = Dim Other Windows
 setting-focus-dim-about = Shades unfocused windows a little
 setting-focus-dim-strength = Dim Amount
 setting-focus-dim-strength-about = The opacity of the black over other windows
+setting-pip-snap = Snap to Corners
+setting-pip-snap-about = A picture in picture let go goes to the corner it is thrown towards. Off, it stays where it is dropped. Either way a flick past the left or right edge puts it away
+setting-pip-margin = Distance from the Edge
+setting-pip-margin-about = The gap between a picture in picture and the screen's edge (the work area); 0 for none. A finger starting in an edge gesture's band is the edge gesture's first
+setting-pip-tab-mm = Stashed Tab Width
+setting-pip-tab-mm-about = How much of a picture in picture put away past the edge shows. Tap it to bring it back, or drag it out
+setting-pip-stash-pause = Pause Drawing While Stashed
+setting-pip-stash-pause-about = The app of a picture in picture put away stops drawing. Sound and playback go on
 
 ## Units
 

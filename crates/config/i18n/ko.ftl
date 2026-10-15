@@ -273,6 +273,14 @@ setting-focus-dim = 다른 창 어둡게
 setting-focus-dim-about = 포커스되지 않은 창을 조금 어둡게 덮는다
 setting-focus-dim-strength = 어둡게 하는 정도
 setting-focus-dim-strength-about = 다른 창을 덮는 검정의 불투명도
+setting-pip-snap = 구석에 붙이기
+setting-pip-snap-about = 화면 속 화면을 놓으면 던진 쪽 구석으로 간다. 끄면 놓은 자리에 머문다. 어느 쪽이든 가장자리 밖으로 튕기면 치워 둔다
+setting-pip-margin = 가장자리와의 거리
+setting-pip-margin-about = 화면 속 화면과 화면 가장자리(작업 영역) 사이의 여백. 0이면 딱 붙는다. 엣지 제스처의 띠 안에서 시작한 손가락은 엣지 제스처가 먼저 가진다
+setting-pip-tab-mm = 치워 둔 탭의 폭
+setting-pip-tab-mm-about = 가장자리 밖으로 치워 둔 화면 속 화면이 보이는 폭. 누르면 돌아오고 끌면 따라 나온다
+setting-pip-stash-pause = 치워 둔 동안 그리지 않기
+setting-pip-stash-pause-about = 치워 둔 화면 속 화면의 앱이 그리기를 멈춘다. 소리와 재생은 그대로다
 
 ## Units
 

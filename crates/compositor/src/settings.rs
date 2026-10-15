@@ -171,6 +171,7 @@ impl Subline {
         self.input_method_sync_builtin();
         self.notes_follow();
         self.osk_aim();
+        self.pip_pause_follow();
         self.shell_changed();
         self.relayout();
     }

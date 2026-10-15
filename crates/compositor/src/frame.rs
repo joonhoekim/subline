@@ -387,7 +387,7 @@ impl Subline {
     fn send_frames(&self, output: &Output) {
         let time = self.start_time.elapsed();
         let view = self.space.output_geometry(output);
-        for window in self.space.elements() {
+        for window in self.space.elements().filter(|w| !self.pip_paused(w)) {
             let here = view.zip(self.space.element_location(window)).is_some_and(|(v, at)| (at.x - v.loc.x).abs() < VIEW_STRIDE / 2);
             window.send_frame(output, time, Some(THROTTLE), |_, _| here.then(|| output.clone()));
         }

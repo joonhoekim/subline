@@ -18,7 +18,7 @@ const GREEN: (u32, [u8; 3]) = (0xff20a040, [0x20, 0xa0, 0x40]);
 
 /// Chromium's video window as it shows on this tablet.
 fn chromium(moves: bool) -> Pip {
-    Pip { title: Some("Picture in picture".into()), min: Some((284, 160)), max: Some((1216, 761)), moves }
+    Pip { title: Some("Picture in picture".into()), min: Some((284, 160)), max: Some((1216, 761)), moves, framed: false }
 }
 
 fn open(c: &Compositor, app: &str, color: u32) -> TestWindow {
@@ -38,6 +38,12 @@ fn floating(c: &Compositor, w: &TestWindow, app: &str) -> PipState {
 
 fn middle([x, y, w, h]: [i32; 4]) -> (f64, f64) {
     (x as f64 + w as f64 / 2.0, y as f64 + h as f64 / 2.0)
+}
+
+/// How far `s` rests from the work area's right and bottom edges.
+fn gaps(c: &Compositor, s: &PipState) -> (i32, i32) {
+    let area = c.state().work_area;
+    (area[0] + area[2] - s.rest[0] - s.rest[2], area[1] + area[3] - s.rest[1] - s.rest[3])
 }
 
 fn tiled(c: &Compositor) -> Vec<String> {
@@ -88,9 +94,7 @@ fn the_browsers_windows_float_by_the_built_in_rules() {
     assert_eq!(p.drawn(), (380, 214, false), "asked of the app");
     assert_eq!(tiled(&c), ["test.a"], "out of the grid");
     assert_eq!(c.focused_app().as_deref(), Some("test.a"), "the tiled window keeps the keyboard");
-    let area = c.state().work_area;
-    let (right, bottom) = (area[0] + area[2] - s.rest[0] - s.rest[2], area[1] + area[3] - s.rest[1] - s.rest[3]);
-    assert!(right > 30 && right == bottom, "as far from the right as from the bottom, off the edge band: {right}, {bottom}");
+    assert_eq!(gaps(&c, &s), (5, 5), "5 px from the right and the bottom");
 
     let f = TestWindow::open_pip(&c.wayland, "firefox-esr", GREEN.0, Pip { title: Some("화면 속 화면".into()), min: Some((107, 80)), ..Default::default() });
     let s2 = floating(&c, &f, "firefox-esr");
@@ -119,6 +123,7 @@ fn a_title_coming_late_floats_a_tile_once() {
     wait_for("keys to it", || c.state().pip.first().is_some_and(|p| p.keys).then_some(()));
     c.action(Action::TogglePip);
     wait_for("back in the grid", || (tiled(&c).len() == 2 && c.state().pip.is_empty()).then_some(()));
+    wait_for("with the keyboard", || (c.focused_app()? == "firefox-esr").then_some(()));
     w.ask(Ask::Title("Mozilla Firefox".into()));
     w.ask(Ask::Title("Picture-in-Picture".into()));
     w.caught_up();
@@ -407,7 +412,7 @@ fn the_pointer_takes_it_to_another_display_and_it_comes_back_when_that_goes() {
     c.send(Request::PointerButton { pressed: true });
     wait_for("held by the pointer", || c.state().pip[0].moving.then_some(()));
     for _ in 0..10 {
-        c.pointer_by(60.0, -40.0);
+        c.pointer_by(60.0, -45.0);
         std::thread::sleep(Duration::from_millis(16));
     }
     for _ in 0..8 {
@@ -425,4 +430,173 @@ fn the_pointer_takes_it_to_another_display_and_it_comes_back_when_that_goes() {
     let s = c.state().pip[0].clone();
     assert_eq!((s.display.as_str(), s.corner.as_str()), (main.as_str(), "top-left"), "back on the main display, in the same corner");
     assert_eq!(s.rect, s.rest);
+}
+
+/// A finger thrown from the middle of `s` across by `dx` per frame, let go.
+fn throw(c: &Compositor, clock: &Clock, s: &PipState, dx: f64) {
+    let from = middle(s.rect);
+    c.replay_events(&[(clock.next(200_000), 0, "down", c.at_px(from))]);
+    wait_for("held", || c.state().pip[0].moving.then_some(()));
+    let throw: Vec<_> = (1..=6).map(|i| (clock.next(16_000), 0, "motion", c.at_px((from.0 + dx * i as f64, from.1)))).collect();
+    c.replay_events(&throw);
+    c.replay_events(&[(clock.next(8_000), 0, "up", (0.0, 0.0))]);
+    c.wait_still();
+}
+
+#[test]
+fn the_margin_is_a_setting_and_the_edges_come_first() {
+    let c = Compositor::start_rotated("1520x952", 0);
+    let _a = open(&c, "test.a", RED.0);
+    let p = TestWindow::open_pip(&c.wayland, "", BLUE.0, chromium(false));
+    let s = floating(&c, &p, "");
+    assert_eq!(gaps(&c, &s), (5, 5));
+    c.configure("[pip]\nmargin = 0\n");
+    c.wait_still();
+    let s = c.state().pip[0].clone();
+    assert_eq!((gaps(&c, &s), s.rect), ((0, 0), s.rest), "right against the edges");
+    assert_eq!(c.screenshot().pixel((1519, 951)), BLUE.1, "to the last pixel");
+
+    let downs = p.touch.downs.load(Ordering::Relaxed);
+    c.tap(c.at_px(middle(s.rect)));
+    p.caught_up();
+    assert_eq!(p.touch.downs.load(Ordering::Relaxed), downs + 1, "a finger on it is its");
+    // From the screen's last row, over it: the bottom edge's, all the way home.
+    let x = middle(s.rect).0;
+    let up: Vec<_> = (0..=20).map(|i| (i * 16_000, c.at_px((x, 951.0 - 30.0 * i as f64)).0, c.at_px((x, 951.0 - 30.0 * i as f64)).1)).collect();
+    c.replay_finger(&up);
+    c.wait_still();
+    assert_eq!(c.state().view, subline_ipc::View::Home, "the edge gesture had it");
+    p.caught_up();
+    assert_eq!(p.touch.downs.load(Ordering::Relaxed), downs + 1, "it never saw that finger");
+    assert!(!c.state().pip[0].moving);
+    c.send(Request::Workspace(c.active_workspace() + 1));
+    c.wait_still();
+
+    // The keyboard's edge over it: the finger is its until it goes inward, then the edge's.
+    let y = middle(s.rect).1;
+    let inward: Vec<_> = (0..=20).map(|i| (i * 16_000, c.at_px((1519.0 - 15.0 * i as f64, y)).0, c.at_px((1519.0 - 15.0 * i as f64, y)).1)).collect();
+    c.replay_finger(&inward);
+    wait_for("the keyboard", || c.state().osk.then_some(()));
+    c.wait_still();
+    p.caught_up();
+    assert_eq!(p.touch.cancels.load(Ordering::Relaxed), 1, "it heard that finger cancelled");
+    assert_eq!(c.state().pip[0].rect, s.rect, "and stayed");
+}
+
+#[test]
+fn without_snapping_it_stays_where_it_is_dropped() {
+    let c = Compositor::start_configured("1520x952", 0, "[pip]\nsnap = false\n");
+    let _a = open(&c, "test.a", RED.0);
+    let p = TestWindow::open_pip(&c.wayland, "", BLUE.0, chromium(true));
+    let s = floating(&c, &p, "");
+    assert_eq!(s.corner, "bottom-right", "a new one starts in a corner");
+    let clock = Clock::new();
+    let from = middle(s.rect);
+    c.replay_events(&[(clock.next(16_000), 0, "down", c.at_px(from))]);
+    wait_for("held", || c.state().pip[0].moving.then_some(()));
+    let to = (700.0, 450.0);
+    slide(&c, &clock, 0, from, to, 30);
+    let held = c.state().pip[0].rect;
+    c.replay_events(&[(clock.next(16_000), 0, "up", (0.0, 0.0))]);
+    c.wait_still();
+    let s = c.state().pip[0].clone();
+    assert_eq!(s.rect, s.rest);
+    assert!((s.rect[0] - held[0]).abs() <= 1 && (s.rect[1] - held[1]).abs() <= 1, "where it was let go: {:?} for {held:?}", s.rect);
+    assert_eq!(s.stashed, None);
+
+    // Down past the bottom: held within the work area.
+    let from = middle(s.rect);
+    c.replay_events(&[(clock.next(200_000), 0, "down", c.at_px(from))]);
+    wait_for("held", || c.state().pip[0].moving.then_some(()));
+    slide(&c, &clock, 0, from, (from.0, 940.0), 30);
+    c.replay_events(&[(clock.next(16_000), 0, "up", (0.0, 0.0))]);
+    c.wait_still();
+    let s = c.state().pip[0].clone();
+    assert_eq!(gaps(&c, &s).1, 5, "the margin kept: {:?}", s.rest);
+    assert!((s.rect[0] - held[0]).abs() <= 1, "across where it was");
+
+    // Thrown past the right edge: put away at its height, back out at that edge.
+    let y = s.rect[1];
+    throw(&c, &clock, &s, 120.0);
+    let s = c.state().pip[0].clone();
+    assert_eq!(s.stashed.as_deref(), Some("right"));
+    assert_eq!(s.rect[1], y, "put away at its height");
+    c.tap(c.at_px((1519.0 - (1520 - s.rect[0]) as f64 / 2.0, middle(s.rect).1)));
+    c.wait_still();
+    let s = c.state().pip[0].clone();
+    assert_eq!((s.stashed.as_deref(), s.rect[1], gaps(&c, &s)), (None, y, (5, 5)), "out at the right edge, at its height");
+}
+
+#[test]
+fn put_away_it_stops_drawing_until_it_comes_out() {
+    let c = Compositor::start_rotated("1520x952", 0);
+    let _a = open(&c, "test.a", RED.0);
+    let p = TestWindow::open_pip(&c.wayland, "", BLUE.0, Pip { framed: true, ..chromium(true) });
+    let s = floating(&c, &p, "");
+    let drawing = |what: &str| {
+        let n = p.frames.load(Ordering::Relaxed);
+        wait_for(what, || (p.frames.load(Ordering::Relaxed) > n + 3).then_some(()));
+    };
+    drawing("frames while it is out");
+    let clock = Clock::new();
+    throw(&c, &clock, &s, 120.0);
+    let s = c.state().pip[0].clone();
+    assert_eq!((s.stashed.as_deref(), s.paused), (Some("right"), true));
+    wait_for("told it is suspended", || p.suspended.load(Ordering::Relaxed).then_some(()));
+    let tab = 1520 - s.rect[0];
+    let n = p.frames.load(Ordering::Relaxed);
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(p.frames.load(Ordering::Relaxed) <= n + 1, "no frames while put away");
+    shot(&c, "paused.png");
+
+    c.tap(c.at_px((1519.0 - tab as f64 / 2.0, middle(s.rect).1)));
+    wait_for("not suspended", || (!p.suspended.load(Ordering::Relaxed)).then_some(()));
+    drawing("frames again");
+    c.wait_still();
+    assert!(!c.state().pip[0].paused);
+
+    // A wider tab, and drawing on while put away: both as soon as the file says.
+    c.configure("[pip]\ntab_mm = 8\n");
+    let s = c.state().pip[0].clone();
+    throw(&c, &clock, &s, 120.0);
+    let s = c.state().pip[0].clone();
+    assert!(((1520 - s.rect[0]) - 2 * tab).abs() <= 1, "twice as wide: {} for {tab}", 1520 - s.rect[0]);
+    assert!(s.paused);
+    c.configure("[pip]\ntab_mm = 8\nstash_pause = false\n");
+    wait_for("not suspended", || (!p.suspended.load(Ordering::Relaxed)).then_some(()));
+    drawing("frames while put away");
+    assert!(!c.state().pip[0].paused);
+}
+
+#[test]
+fn closed_it_gives_the_keyboard_to_its_apps_window() {
+    let c = Compositor::start_rotated("1520x952", 0);
+    let browser = open(&c, "test.browser", GREEN.0);
+    let home = c.active_workspace();
+    c.send(Request::Workspace(home + 2));
+    let _a = open(&c, "test.a", RED.0);
+    let elsewhere = c.active_workspace();
+    assert_ne!(elsewhere, home);
+    browser.ask(Ask::Second("Picture in picture".into()));
+    wait_for("its video window floating", || c.state().pip.first().filter(|p| p.size != [0, 0]).cloned());
+    c.wait_still();
+    assert_eq!(c.focused_app().as_deref(), Some("test.a"));
+    browser.ask(Ask::CloseSecond);
+    wait_for("gone", || c.state().pip.is_empty().then_some(()));
+    wait_for("the browser has the keyboard", || (c.focused_app()? == "test.browser").then_some(()));
+    assert_eq!(c.active_workspace(), home, "and is in view");
+
+    // Another client of the same app_id when no window of its own is there.
+    c.send(Request::Workspace(elsewhere + 1));
+    wait_for("test.a again", || (c.focused_app()? == "test.a").then_some(()));
+    let f = open(&c, "firefox-esr", BLUE.0);
+    c.send(Request::Workspace(home + 1));
+    wait_for("the browser again", || (c.focused_app()? == "test.browser").then_some(()));
+    let p = TestWindow::open_pip(&c.wayland, "firefox-esr", BLUE.0, Pip { title: Some("Picture-in-Picture".into()), ..Default::default() });
+    floating(&c, &p, "firefox-esr");
+    drop(p);
+    wait_for("gone", || c.state().pip.is_empty().then_some(()));
+    wait_for("firefox has the keyboard", || (c.focused_app()? == "firefox-esr").then_some(()));
+    assert_eq!(c.active_workspace(), elsewhere);
+    drop(f);
 }

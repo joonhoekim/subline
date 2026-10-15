@@ -85,6 +85,10 @@ pub enum Ask {
     Sync(Arc<AtomicBool>),
     /// A new title, as a page's changes.
     Title(String),
+    /// A second window of no app_id and no parent, with this title: a browser's video window.
+    Second(String),
+    /// That second window (or the dialog) goes.
+    CloseSecond,
 }
 
 /// A window like a browser's picture in picture: a title from the start, the app's size limits,
@@ -95,6 +99,8 @@ pub struct Pip {
     pub min: Option<(i32, i32)>,
     pub max: Option<(i32, i32)>,
     pub moves: bool,
+    /// Asks for the next frame each time it hears of one, as a video does.
+    pub framed: bool,
 }
 
 /// A solid-color xdg toplevel on its own thread; it redraws at every configured size.
@@ -113,6 +119,8 @@ pub struct TestWindow {
     pub text: Arc<TextLog>,
     /// Frame callbacks heard, for a window that asks for one after each.
     pub frames: Arc<AtomicU32>,
+    /// The last configure said it is suspended.
+    pub suspended: Arc<AtomicBool>,
     /// Buffers the compositor said were shown (wp_presentation), for a window that asks.
     pub presented: Arc<AtomicU32>,
     pub pointer: Arc<PointerLog>,
@@ -194,6 +202,7 @@ impl TestWindow {
         let stop = Arc::new(AtomicBool::new(false));
         let closed = Arc::new(AtomicBool::new(false));
         let frames = Arc::new(AtomicU32::new(0));
+        let suspended = Arc::new(AtomicBool::new(false));
         let presented = Arc::new(AtomicU32::new(0));
         let pointer = Arc::new(PointerLog::default());
         let configured = Arc::new(std::sync::Mutex::new((0, 0, false)));
@@ -202,10 +211,11 @@ impl TestWindow {
         let (app_id, width, log, text2, stop2, closed2, pointer2) =
             (app_id.to_owned(), drawn_width.clone(), touch.clone(), text.clone(), stop.clone(), closed.clone(), pointer.clone());
         let (configured2, ask2, drawn2) = (configured.clone(), ask.clone(), drawn.clone());
-        let heard = framed.then(|| frames.clone());
+        let heard = (framed || pip.framed).then(|| frames.clone());
+        let suspended2 = suspended.clone();
         let shown = feedback.then(|| presented.clone());
-        let thread = std::thread::spawn(move || run(stream, &app_id, color, shadow, typing, dialog, heard, shown, width, log, text2, stop2, closed2, pointer2, configured2, ask2, drawn2, pip));
-        Self { configured, ask, drawn_width, drawn, closed, touch, text, frames, presented, pointer, stop, thread: Some(thread) }
+        let thread = std::thread::spawn(move || run(stream, &app_id, color, shadow, typing, dialog, heard, shown, width, log, text2, stop2, closed2, pointer2, configured2, ask2, drawn2, pip, suspended2));
+        Self { configured, ask, drawn_width, drawn, closed, touch, text, frames, suspended, presented, pointer, stop, thread: Some(thread) }
     }
 }
 
@@ -242,6 +252,7 @@ struct State {
     closed: Arc<AtomicBool>,
     frames: Option<Arc<AtomicU32>>,
     framing: bool,
+    suspended: Arc<AtomicBool>,
     presentation: Option<(WpPresentation, Arc<AtomicU32>)>,
     configured: Arc<std::sync::Mutex<(u32, u32, bool)>>,
     /// A press asks to move the window.
@@ -270,6 +281,7 @@ fn run(
     ask: Arc<std::sync::Mutex<Option<Ask>>>,
     drawn: Arc<std::sync::Mutex<(u32, u32, bool)>>,
     pip: Pip,
+    suspended: Arc<AtomicBool>,
 ) {
     let conn = Connection::from_socket(stream).unwrap();
     let (globals, mut queue) = registry_queue_init::<State>(&conn).unwrap();
@@ -320,6 +332,7 @@ fn run(
         closed,
         frames,
         framing: false,
+        suspended,
         presentation: None,
         configured,
         moves: pip.moves,
@@ -341,6 +354,14 @@ fn run(
             Some(Ask::Unfullscreen) => state.window.unset_fullscreen(),
             Some(Ask::Sync(done)) => Synced::then(&conn, &qh, move || done.store(true, Ordering::Relaxed)),
             Some(Ask::Title(title)) => state.window.set_title(title),
+            Some(Ask::Second(title)) => {
+                let second = xdg.create_window(compositor.create_surface(&qh), WindowDecorations::None, &qh);
+                second.set_app_id("");
+                second.set_title(title);
+                second.commit();
+                state.dialog = Some(second);
+            }
+            Some(Ask::CloseSecond) => state.dialog = None,
             None => {}
         }
         queue.flush().unwrap();
@@ -409,6 +430,7 @@ impl WindowHandler for State {
         let width = configure.new_size.0.map_or(self.natural.0, |v| v.get());
         let height = configure.new_size.1.map_or(self.natural.1, |v| v.get());
         *self.configured.lock().unwrap() = (width, height, configure.is_fullscreen());
+        self.suspended.store(configure.state.contains(smithay_client_toolkit::reexports::csd_frame::WindowState::SUSPENDED), Ordering::Relaxed);
         if self.frames.is_some() && !std::mem::replace(&mut self.framing, true) {
             let surface = self.window.wl_surface();
             surface.frame(qh, smithay_client_toolkit::compositor::FrameCallbackData(surface.clone()));

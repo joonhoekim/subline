@@ -643,6 +643,9 @@ pub struct PipState {
     /// Put away past the display's edge with a tab showing: "left" or "right".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stashed: Option<String>,
+    /// Put away and told to stop drawing: suspended, sent no frame callbacks.
+    #[serde(default)]
+    pub paused: bool,
     /// The size the app was last asked for.
     pub size: [i32; 2],
     /// The app's limits, 0 for none.
