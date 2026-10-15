@@ -539,8 +539,6 @@ impl Providers {
             }
             _ => {}
         }
-        // TODO(미결): whether the monitor keeps sampling slowly while hidden, so its graphs are not
-        // empty when it opens. For now it stops and forgets.
         if !self.interest.watched(Domain::Monitor) {
             self.monitor = None;
             self.trends.clear();
@@ -688,6 +686,12 @@ mod tests {
         assert_eq!((p.monitor.is_some(), p.trends.cpu.len(), p.trends.down.len()), (true, 2, 2));
         p.watch(Consumer::Monitor, 0);
         assert_eq!((p.monitor.is_some(), p.trends.cpu.len()), (false, 0), "forgotten when nobody watches");
+        p.apply(Update::Monitor(Box::default()));
+        assert_eq!(p.trends.cpu.len(), 0, "nothing is kept while hidden");
+        p.watch(Consumer::Monitor, 1);
+        assert_eq!((p.monitor.is_some(), p.trends.cpu.len()), (false, 0), "opened again, it starts empty");
+        p.apply(Update::Monitor(Box::default()));
+        assert_eq!(p.trends.cpu.len(), 1);
     }
 
     #[test]
