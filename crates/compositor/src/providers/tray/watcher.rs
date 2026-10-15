@@ -266,7 +266,9 @@ enum ActBody {
 
 fn run(work: mpsc::Sender<Work>, rx: mpsc::Receiver<Work>, out: &channel::Sender<Update>) -> zbus::Result<()> {
     let keys = Arc::new(Mutex::new(Vec::new()));
-    let server = match connection::Builder::session()?.serve_at(WATCHER_PATH, Watcher { work: work.clone(), items: keys.clone() })?.name(WATCHER)?.build() {
+    // zbus asks for names with ReplaceExisting by default: another watcher that allows
+    // replacement would lose its name.
+    let server = match connection::Builder::session()?.serve_at(WATCHER_PATH, Watcher { work: work.clone(), items: keys.clone() })?.replace_existing_names(false).name(WATCHER)?.build() {
         Ok(server) => server,
         Err(err) => {
             tracing::warn!(%err, "no tray: another watcher has the name");
