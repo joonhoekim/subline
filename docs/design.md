@@ -56,6 +56,7 @@ subline은 8.8인치 태블릿(Y705)용 Wayland 컴포지터로, 손가락에 �
 - [트레이](design/tray.md): 앱의 상태 아이콘(StatusNotifierItem)과 그 메뉴, 패널의 탭으로
 - [창 관리: 비가시 리본](design/ribbon.md)
 - [전체 화면](design/fullscreen.md)
+- [화면 속 화면](design/pip.md): 브라우저의 동영상 창을 구석에 띄우기, 규칙과 손으로
 - [오버뷰](design/overview.md)
 - [화상 키보드(OSK)](design/osk.md)
 - [물리 키보드와 단축키 대칭](design/keys.md)
