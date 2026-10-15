@@ -10,7 +10,7 @@
 graph LR
   compositor["subline<br/>컴포지터, 30k줄"]
   settings["subline-settings<br/>GTK4 설정 앱, 9.1k줄"]
-  config["subline-config<br/>설정 표·동작 표 ACTIONS·옛 키 RENAMED<br/>displays.toml·배치 계산<br/>file: 경로·원자적 쓰기·감시"]
+  config["subline-config<br/>설정 표·동작 표 ACTIONS·옛 키 RENAMED<br/>displays.toml·배치 계산<br/>file: 경로·원자적 쓰기·감시<br/>pip: 화면 속 화면 규칙"]
   ipc["subline-ipc<br/>요청·응답·이벤트, 클라이언트"]
   gesture["subline-gesture<br/>터치 인식기·엣지·속도·스프링<br/>터치패드 Touchpad"]
   osk["subline-osk-layout<br/>OSK 배열·히트"]
@@ -83,6 +83,7 @@ graph TB
   subgraph place["배치"]
     state["state.rs<br/>State·Subline<br/>relayout·reposition·layout_here<br/>insets·work_area"]
     fullscreen["fullscreen.rs<br/>전체 화면 창: 자리 덮어쓰기<br/>앞에 그리기·히트"]
+    pip["pip/<br/>화면 속 화면: mod 규칙·구석·놓기<br/>place 쉬는 자리·크기, 순수<br/>touch 손가락·두 손가락·탭<br/>grab 앱의 move·resize, 포인터 잡기<br/>draw 그리기·손잡이"]
   end
   subgraph shellsg["셸 화면"]
     surfaces["surfaces.rs<br/>표면 표 SURFACES<br/>Here·Cx·Draw·Fx·Parts·Memo"]
@@ -130,6 +131,8 @@ graph TB
   state --> grids --> layout
   state --> displays
   state --> fullscreen
+  state --> pip
+  protocols --> pip
   outputs --> displays
   udev & headless & winit --> outputs
   frame --> backend
@@ -173,7 +176,7 @@ classDiagram
     portal : 포털 백엔드의 채널, 막기, 앱 단축키
     greeter, lock : 모달
     window_focus, layer_focus : 키보드 주인의 재료
-    dialogs, fullscreen : 대화상자, 전체 화면 창
+    dialogs, fullscreen, pip : 대화상자, 전체 화면 창, 화면 속 화면
     settings, session, outputs, frames, captures, shader
     color, brightness, access : 화면 색, 자동 밝기, 글자·커서·움직임
   }
@@ -227,7 +230,7 @@ classDiagram
 - **격자**: 모든 격자는 `Grids`에 번호마다 있고 꺼내지 않는다. 디스플레이는 보이는 격자의 번호(`Display.grid`)만 적는다. 셸 코드는 `self.layout()`·`layout_mut()`로 손에 든 디스플레이가 보이는 격자의 `Layout<Window>`(`subline-layout`)를 쓰고, 번호를 아는 코드는 `self.grids.get(g)`·`get_mut(g)`. 격자가 없는 번호(`home`이 없는 자리)도 빈 `Layout`을 갖고 있어 격자를 정리하는 동안 디스플레이가 잠깐 그 번호에 설 수 있다(`grids_settle`이 먼저 모두 비켜 세운다). 창 찾기(`window_for_surface`, `grid_of_window`)는 색인 없이 저장소를 훑는다: 디버그 빌드에서 창 1~40개에 한 번 0.5~1.7 µs라 커밋마다 한 번이면 색인과 그것을 맞출 규칙이 값을 못 한다.
 - **손에 든 디스플레이**: 디스플레이를 말하지 않는 코드는 `Displays.at`의 것을 `desk()`·`desk_mut()`·`layout()`·`viewport()`·`insets()`·`mm()`로 읽는다: 보기 상태 바꾸기(`shell.rs`), 제스처(`gesture.rs`), 배치(`relayout`·`layout_here`), 격자 정리, 동작과 IPC, 오버뷰·타일·홈 끌기·OSK·layer·잠금의 손가락. 손가락이 하나라도 닿아 있는 동안(`touching()`)은 포인터도 다른 손가락도 손에 든 디스플레이를 옮기지 않는다: 손가락의 좌표가 손에 든 디스플레이의 점이기 때문이다. 입력은 먼저 `focus_display`로 손가락이 닿은 디스플레이를 키보드 디스플레이로 만들고, 그 밖에서 손에 든 디스플레이는 늘 키보드 디스플레이다. `with_display(출력, f)`·`with_display_at(i, f)`는 이 이름만 잠깐 옮기고, 쓰는 곳은 배치(`relayout`·`reposition`이 디스플레이마다 `layout_here`, 새 격자에 `home_gives_way`), 격자 정리(`take_grid`), 설정 적용과 디스플레이 추가 때의 `shell_changed`, 효과 하기뿐이다.
 - **프로토콜**: Smithay의 핸들러는 `protocols/`에 프로토콜마다 파일 하나다. `Protocols::new`가 시작할 때 전역을 모두 만들고(dmabuf 전역만 가져올 수 있는 백엔드, 곧 udev가 렌더 노드가 있을 때 만든다. vkms처럼 없으면 클라이언트는 공유 메모리로 그린다) Smithay가 두는 상태를 `Subline.protocols`에 둔다. 핸들러의 `*_state()`는 그 필드를 돌려준다. 시트(`Subline.seat`)와 text-input·input-method의 모델(`Subline.text_inputs`·`input_method`)은 셸과 입력이 늘 쓰므로 바깥에 있다. Smithay에 없는 wlr-screencopy·wlr-foreign-toplevel-management, Smithay의 것이 Smithay의 text-input에 묶인 input-method-v2, Smithay의 것이 루프 상태를 디스패치 상태로 요구하는 ext-idle-notify는 여기서 쓴 디스패치(`Dispatch2`)다. 내놓는 전역의 이름은 `GLOBALS`에 적고 IPC `version`이 돌려주며, 시험이 레지스트리와 맞춰 본다. security-context로 들어온 제한된 클라이언트에는 특권 전역을 숨긴다(`unrestricted`).
-- **layer 표면**: 디스플레이마다의 저장은 Smithay의 `layer_map_for_output`(출력의 user data)이고 subline은 따로 들고 있지 않다. 공간에서의 자리는 그 디스플레이 보기의 구석 + 지도의 자리이고, 스트립이 보이는 동안 위 변에 매달린 표면은 스트립 높이만큼 내린다(`layers_on`). `insets()`는 스트립 높이에 지도의 남은 영역(`non_exclusive_zone`)을 네 변으로 더한다(`layer_insets`). `relayout`이 처음에 모든 디스플레이의 지도를 다시 놓고, 커밋은 그 디스플레이의 지도만 다시 놓고 남은 영역이 바뀌면 `relayout`을 부른다. 히트 테스트는 `surface_under` 하나다: 잠긴 동안은 잠금 표면만, 아니면 overlay·top → 창(팝업 먼저) → bottom·background. 전체 화면 창 위에서는 top이 빠진다(`layers_over`). 포인터는 `pointer_under`가 그 위에 보기를 얹는다(리본이면 `surface_under`, 홈·오버뷰는 overlay·top만, 그리터 위는 없음).
+- **layer 표면**: 디스플레이마다의 저장은 Smithay의 `layer_map_for_output`(출력의 user data)이고 subline은 따로 들고 있지 않다. 공간에서의 자리는 그 디스플레이 보기의 구석 + 지도의 자리이고, 스트립이 보이는 동안 위 변에 매달린 표면은 스트립 높이만큼 내린다(`layers_on`). `insets()`는 스트립 높이에 지도의 남은 영역(`non_exclusive_zone`)을 네 변으로 더한다(`layer_insets`). `relayout`이 처음에 모든 디스플레이의 지도를 다시 놓고, 커밋은 그 디스플레이의 지도만 다시 놓고 남은 영역이 바뀌면 `relayout`을 부른다. 히트 테스트는 `surface_under` 하나다: 잠긴 동안은 잠금 표면만, 아니면 overlay → 화면 속 화면 → top → 창(팝업 먼저) → bottom·background. 전체 화면 창 위에서는 top이 빠진다(`layers_over`). 포인터는 `pointer_under`가 그 위에 보기를 얹는다(리본이면 `surface_under`, 홈·오버뷰는 overlay·화면 속 화면·top만, 그리터 위는 없음).
 - **모달**: 그리터와 잠금은 한 모달 상태다(`Subline::modal() -> Option<ModalKind>`, 잠금이 먼저). 입력·홈·제스처·표면 표가 모두 이것을 본다. 상태는 각자 갖는다: 그리터는 `Subline.greeter`(greetd와는 `greetd.rs`), 잠금은 `Subline.lock`(`lock::Lock`: 잠갔는지, 자리를 채운 것 `Holder`(자체·클라이언트·기다림·대신 섬·깨짐), 보이기를 기다리는지와 이미 그린 디스플레이, 클라이언트의 것 `lock::Client`(잠근 클라이언트, 확인을 기다리는 `SessionLocker`, 디스플레이마다 잠금 표면), 자체 잠금의 풀기 `lock::Unlock`(단계, 지우는 비밀번호 버퍼 `Secret`, 칸의 당김, 틀린 횟수), 검사기 `Authenticator`). 잠금은 모든 디스플레이가 잠긴 프레임을 보인 뒤(`frame_shown` → `lock_shown` → `lock_confirm`) "잠김"이고, 그때 클라이언트가 `locked`를, 정책이 `LockShown`을 듣는다. 잠근 클라이언트가 죽으면 자체 잠금이 대신 서고, 자체 잠금이 패닉하면 검게 잠긴 채다. 잠긴 동안 IPC의 셸 동작은 거절한다(`lock`·`suspend` 동작만 받는다).
 - **전원**: `Subline.power`(`power::Power`)가 정책 `subline_power::Policy`와 그 knob, 다음 유휴 단계의 타이머 하나, 시험이 앞당긴 시각, 막는 표면, logind 스레드로 가는 명령 줄을 갖는다. 입력(`power_input`), 전원 키, 덮개(`switches_displays` 뒤), logind 신호, 동작, 잠금의 보이기·풀림이 `power_event`로 정책에 들어가고 효과는 `power_do` 한 곳에서 한다(밝기, `set_display`, `lock_start`, logind 명령). logind 스레드는 덮개의 막기를 늘, 전원 키의 막기를 `power.key_logind`대로(`KeyLogind::takes`에 logind의 `HandlePowerKey`를 넣어) 쥐고, 듣는 세션의 id를 알린다(상태의 `power.session`, 기기 검사가 그것으로 `loginctl unlock-session`을 한다).
 - **화면 색**: `Subline.color`(`color::Color`)가 knob(`subline_color::Knobs`), 지금 모양에서 목표 모양으로 가는 `Fade`, 디스플레이마다 백엔드가 찾은 것(`Hardware`: CTM이 있는지, LUT의 크기)과 클라이언트의 감마 램프를 갖는다. 설정이 바뀔 때와 30초마다 `color_aim`이 기기의 시계로 목표를 다시 정한다. 디스플레이가 무엇으로 보일지(`Path`: CTM, LUT, 셰이더, 없음)는 `Hardware::path` 하나가 정하고, udev의 그리기(`udev/render.rs`)가 프레임마다 `color::drm::Crtc::apply`로 CRTC 속성을 맞추며(바뀐 것만, 바뀌는 동안 50 ms 간격), 셰이더 쪽은 `shader_pass`가 색 단계(`shader::Tint`)를 붙인다. 바뀌는 동안은 `is_animating`이 참이라 프레임이 이어진다. wlr-gamma-control의 제어는 `protocols.gamma_control`(디스플레이마다 하나)이 들고 램프는 `Color`에 둔다.
@@ -235,6 +238,7 @@ classDiagram
 - **끌어 놓기**: 앱이 시작한 끌기는 Smithay의 `DnDGrab`이 포인터나 손가락을 잡고 하고, subline이 더하는 것은 `Subline.dnd`(`dnd::Drag`: 무엇을 따르는지 `By`, 손가락의 점, 아이콘과 그 어긋남, 소스가 살아 있는지, 마지막으로 놓을 곳, `dnd.edge_dwell`일 때의 가장자리 머물기 `Dwell`) 하나에 있다. 놓을 곳은 `dnd_under`가 고른다(overlay 층 → 셸이 덮으면 없음(`shell_covers`: 스트립, 열린 패널, 화상 키보드, 배너, `dock_covers`) → `pointer_under`). 포인터와 손가락의 움직임은 `dnd_moved`를 지나고, 창이 움직이면 `frame_begin`의 `dnd_follow`가 멈춘 끌기에 새 표면을 알린다. 끝은 Smithay의 `DndGrabHandler`(`dropped`·`cancelled`)가 알리는데 이것은 포인터·터치의 잠금 안에서 불리므로 `dnd_ended`는 상태만 지우고 포인터 다시 계산은 idle로 미룬다. 취소는 `dnd_cancel` 하나다(Esc, `dnd_check`가 본 소스의 사라짐, 잠금, 화면 끄기, 세션 멈춤, 디스플레이 빠짐). 가장자리 머물기의 순수한 부분(`Side::of`, `Dwell`)은 단위 시험이 있다.
 - **키보드 포커스**: 누가 키보드를 갖는지는 `keyboard_focus.rs`의 `keyboard_owner()` 하나가 정한다(`KeyboardOwner`: 잠금 > 배타 layer > 셸 입력칸 > 눌러 고른 요청형 layer > 창). `relayout`은 포커스된 창을 `Subline.window_focus`에 적기만 하고, wl_keyboard 포커스는 `keyboard_focus_update()`가 준다(layer 커밋·사라짐, 잠금·풀기, 누르기도 부른다). 포커스가 바뀌면 `pointer_refocus()`가 커서 자리의 히트 테스트로 포인터 포커스를 다시 보낸다(커서는 옮기지 않는다). 클릭도 버튼 전에 같은 것을 부른다.
 - **전체 화면**: 배치 모델은 모른다. `Subline.fullscreen`(창 목록)에 든 창은 `layout_here`가 보기가 리본일 때 제 칸(컬럼)의 보기 전체로 자리를 덮어쓰고 `fullscreen` 상태로 configure한다. `relayout`이 처음에 `fullscreen_settle`로 제 워크스페이스의 포커스가 아닌 창(과 격자를 떠난 창)을 목록에서 뺀다. 그리기는 표면 표의 `Fullscreen` 자리가 디스플레이가 리본에 쉬는 동안만 하고(`fullscreen_in_front`), 그동안 `Windows`는 그 창을 건너뛰며 스트립은 패널이 없으면 숨는다(`strip_covered`). 보기가 리본과 오버뷰·홈 사이로 바뀌면 `shell_changed`가 다음 루프에 `relayout`을 건다(`fullscreen_view_changed`, `Desk.fullscreen_laid`).
+- **화면 속 화면**: 배치 모델도 격자도 모른다. `Subline.pip`(`pip::Pip`: 창마다 `Entry`(디스플레이, 구석, 치워 둔 쪽, 앱에 청한 크기, 그려지는 크기의 `Slide` 둘과 쉬는 자리에서 떨어진 `Motion` 둘, 규칙으로 됐는지, 잡혔는지), 키를 가진 창, 손가락, 두 손가락)가 창을 갖는다. 규칙은 `subline_config::pip`(내장 규칙과 `[pip] rules`의 glob)이고 첫 커밋(`pip_rules_check`)과 그 뒤의 제목·app_id 바뀜(`pip_named`)에 한 번 본다(창의 user data `Picked`). 쉬는 자리와 크기의 계산은 순수한 `pip/place.rs`의 `Bounds`(구석, 치워 두기, 던진 곳 `landing`, 앱의 최소·최대와 작업 영역 안의 너비)다. 그려지는 사각형은 늘 쉬는 자리(지금 크기의 구석) + 움직임이라 크기가 바뀌어도 구석이 붙어 있고, 잡는 동안은 움직임이 손가락까지의 `Drag`, 놓으면 속도를 이은 스프링이다. 공간에는 `pip_place`가 그려지는 자리에 맨 앞으로 놓아 프레임 콜백·출력 enter가 다른 창처럼 가고, `window_at`과 `Windows`는 그 창을 건너뛴다. 히트는 그려지는 크기로 나눠 표면 좌표를 낸다(`pip_surface_under`). 앱의 `move`는 손가락이면 그 손가락(앱은 `cancel`을 듣는다. Smithay의 cancel은 터치 프레임 중에만 나가므로 그 손가락의 제자리 motion을 먼저 보낸다), 포인터면 `PipGrab`(Smithay `PointerGrab`, 놓을 때 `unset`)이 잡는다. 키는 `KeyboardOwner::Window`의 앞에서 `pip_keys_surface`가 가로채고, 다른 곳의 누르기(`focus_at`)나 리본 포커스의 바뀜(`relayout`)이 돌려준다.
 
 ## 규칙
 
@@ -247,7 +251,7 @@ classDiagram
 | 3 | 두 디스플레이가 한 격자를 보이지 않고, 디스플레이마다 제 것인 격자를 보인다. | 확인 |
 | 4 | 모든 격자가 같은 방식(`workspaces.mode`)이라 세션 코드는 지금 격자의 `self.layout().kept()`·`grid()`를 모든 격자의 것으로 쓴다(크기는 달라도 된다). | 확인 |
 | 5 | 각 격자의 모델이 온전하다(`Layout::check`: 방식마다 워크스페이스 수, 동적 방식의 맨 아래 빈 워크스페이스, 칸과 `tiles`의 짝, 분할 비율과 타일이 칸을 겹침 없이 채우는지). 격자 방식에서 `Workspace.columns`는 `tiles`에서 나오므로 `tiles`를 바꾸면 `sync()`를 부른다. | 확인 |
-| 6 | 창은 한 격자에만 있고 대화상자와 겹치지 않는다. 공간에 놓인 창은 모두 어느 격자에 있다. 격자가 없는 번호에는 창이 없고, 창이 있는 격자마다 꽂힌 디스플레이가 있다. | 확인 |
+| 6 | 창은 한 격자에만 있고 대화상자와 겹치지 않는다. 공간에 놓인 창은 모두 어느 격자에 있거나 대화상자나 화면 속 화면이다. 화면 속 화면 창은 한 번만 있고 격자·대화상자·전체 화면에 없으며, 키를 받는 화면 속 화면 창은 화면 속 화면이다. 격자가 없는 번호에는 창이 없고, 창이 있는 격자마다 꽂힌 디스플레이가 있다. | 확인 |
 | 7 | 디스플레이는 목록에 한 번, 자리를 가진 디스플레이와 미러가 겹치지 않고, 미러의 원본은 자리를 가진 디스플레이다. 디스플레이마다 기억한 격자는 하나다. | 확인 |
 | 8 | `Layout.cell`, `Desk.cells`·`grid_cells`·`last_rest`는 같은 디스플레이를 다시 배치한 뒤에만 맞다. 오버뷰와 타일 코드가 이것을 읽는다. | 확인 못 함(맞는 값을 따로 알 길이 없다) |
 | 9 | 디스플레이마다인 상태는 `Desk`의 필드뿐이다. 입력 상태 가운데 디스플레이마다인 것은 `Desk` 안의 손가락(`tiles`·`dock`의 터치, `shell.panel`의 손가락과 밀기)이고, 인식기, `drag`·`edge`·`zoom_swipe`·`action_swipe`·`shell_touch`·`shell_pointer`·`top_zone`, 홈의 스크롤은 전역이다. 전역 입력이 맞는 것은 입력이 먼저 `focus_display`를 부르기 때문이다. | 타입 |
@@ -280,7 +284,7 @@ sequenceDiagram
 ```
 
 - **키 경로**: `key_input`의 순서는 시스템 키(VT 바꾸기, 세션 나가기) → 잠금 → 단축키를 막은 표면(keyboard-shortcuts-inhibit, 리본에서)이면 그대로 앱으로 → 창 바꾸기 줄이 떠 있으면 그 키(`switcher.rs`, 떼는 modifier가 고른다) → 바인딩(`action.rs`, 프리셋 위에 `[keys.bind]`) → 화면 공유 고르기가 떠 있으면 그 키(`chooser.rs`) → 앱 단축키(`portal/shortcuts.rs`, 그 앱의 세션이 살아 있을 때. 떼면 `Deactivated`) → 열린 패널의 키(Ctrl+Tab, ←·→) → Esc → `text_owner()` 한 번이다. `TextOwner`는 셸 입력칸(`Field`, 늘 내장 한글) · 외부 입력기(`External`, input-method-v2가 잡기를 가진 동안) · 내장 한글(`Builtin`, 앱의 text-input으로) · 앱(`App`) 가운데 하나다. 떼는 키는 누른 곳으로 간다(`Keys.suppressed`·`grabbed`). 키보드 주인이 잠금이면 바인딩 없이 그대로 앱으로, layer면 바인딩 다음 바로 앱으로 간다. input-method의 활성은 `input_method_sync`가 text-input의 활성·포커스와 `keyboard.input_method`(auto·builtin·external)로 정한다. OSK는 외부 입력기가 키를 받는 동안 글자를 키로 보낸다.
-- **터치**: 인식기(`subline-gesture`)는 하나이고 디스플레이의 실제 크기(mm)를 쓴다. 엣지·스와이프는 `gesture.rs`가 셸 동작으로, `Forward`는 표면 표의 차지 순서(배너 → 패널 → overlay 층 → OSK → 모달 → 독 → top 층 → 타일 → 오버뷰 → 창)로 간다. 처음 차지한 것이 손가락을 갖고 창이 나머지를 받는다.
+- **터치**: 인식기(`subline-gesture`)는 하나이고 디스플레이의 실제 크기(mm)를 쓴다. 엣지·스와이프는 `gesture.rs`가 셸 동작으로, `Forward`는 표면 표의 차지 순서(배너 → 패널 → overlay 층 → OSK → 모달 → 독 → 화면 속 화면 → top 층 → 타일 → 오버뷰 → 창)로 간다. 처음 차지한 것이 손가락을 갖고 창이 나머지를 받는다.
 - **장치 종류**: `input/mod.rs`의 `process_input_event`는 화면이 꺼졌을 때 키만 받는 것 말고는 나눠 보내기만 한다: 키보드(`keyboard.rs`: 키 경로와 `keyboard.xkb_*`의 keymap), 시스템 키(`device_keys.rs`: 기기의 버튼과 기능 키, `DeviceKey::of`가 evdev 코드를 가르고 음량·밝기·마이크는 `osd.rs`, 미디어는 제공 층의 활성 플레이어로), 포인터(`pointer.rs`, 스크롤 속도를 곱한다), 터치스크린(`touch.rs`), 장치 목록과 종류마다 설정(`devices.rs`: `PointerConfig::of`가 설정에서 마우스·터치패드의 설정을 고르고 장치에 건다), 터치패드 제스처(`touchpad.rs`: `PadGestures`, 세 손가락 이상은 `subline-gesture`의 `Touchpad`가 인식기 출력으로 바꿔 `handle_outputs`로, 나머지는 pointer-gestures로 앱에), 스위치(`switch.rs`: `Switches`가 덮개·태블릿 모드를 적고 할 일(`SwitchEffect`)을 돌려준다. 덮개는 다음 루프에 `outputs_plugged`가 내장 패널을 끄고 켠다). 펜(`tablet.rs`)은 아직 아무것도 하지 않는다.
 - **끌어 놓기**: 앱의 끌기 동안 포인터와 그 손가락의 움직임은 `dnd_moved`가 놓을 곳을 정하고, 마우스 버튼은 스트립과 셸 화면에 가지 않으며, 다른 손가락은 키보드를 옮기지 않는다. Esc는 키 경로의 시스템 키 다음에 끌기를 취소한다.
 - **포인터**: 셸 위의 누르기는 손가락으로 흉내 낸다(`shell_pointer`). 휠은 포인터 밑의 열린 패널이 먼저 갖고, 아니면 `pointer_under`의 표면으로 간다. pointer-constraints는 `pointer_by`가 지킨다.
@@ -340,14 +344,15 @@ sequenceDiagram
 | `Osk` | `osk.rs` | 전역 `osk`, 제 디스플레이 `Displays.osk` | 5 |
 | `Modal` | `greeter.rs`, `lock/` | 전역 `greeter`·`lock` | 6 |
 | `Dock` | `dock.rs` | `Desk.dock` | 7 |
+| `Pip` | `pip/` | 전역 `pip` | 8 |
 | `Fullscreen` | `fullscreen.rs` | 전역 `fullscreen`(창 목록) | (창의 차지로) |
 | `Hints` | `dock.rs` | (터치 디스플레이의 핸들·힌트) | |
-| `Top` | `layers.rs` | 출력의 layer 지도 | 8 |
+| `Top` | `layers.rs` | 출력의 layer 지도 | 9 |
 | `Home` | `home.rs` | 전역 `home`, `Desk.home_baked` | (오버뷰의 손가락) |
 | `Cover` | `empty.rs` | `Desk.empty` | |
-| `Tiles` | `tiles.rs`, `subline-layout`의 `bsp.rs` | `Desk.tiles` | 9 |
-| `Overview` | `overview.rs` | `Desk.overview` | 10 |
-| `Windows` | `render.rs`, `focus.rs` | 공간, `Desk.highlight` | 11 |
+| `Tiles` | `tiles.rs`, `subline-layout`의 `bsp.rs` | `Desk.tiles` | 10 |
+| `Overview` | `overview.rs` | `Desk.overview` | 11 |
+| `Windows` | `render.rs`, `focus.rs` | 공간, `Desk.highlight` | 12 |
 | `Bottom`, `Background` | `layers.rs` | 출력의 layer 지도 | |
 | `Wallpaper` | `wallpaper.rs` | `Desk.wallpaper` | |
 
@@ -458,6 +463,7 @@ graph TB
 | control center의 타일 | **Tile** (`control_center/tiles.rs`의 `Tile`·`TILES`, `TileRow`) | 옛 toggle(`TOGGLES`, `Hit::Toggle(i)`). 셸 화면의 타일(`tiles.rs`, bsp)과는 다른 것이다 |
 | 타일을 길게 눌러 판 안에 여는 것 | **Detail** (`control_center/detail.rs`의 `Detail`·`DETAILS`, 그 줄 `Row`), 깊이 `CcView.depth` | 설정 앱의 페이지와 다르다 |
 | 화면에 보이는 색 | **look** (`subline_color::Look`: 행렬과 반전), 그것이 가는 것은 **fade**(`Fade`), 디스플레이마다 어디서 하는지는 **path**(`color::Path`: ctm·lut·shader·none), 셰이더가 받는 것은 **tint**(`shader::Tint`) | 셸의 강조색은 accent, 포커스 선의 색은 border |
+| 격자 밖에서 디스플레이의 구석에 떠 있는 창 | **pip** (`pip/`, `Subline.pip`, `pip_*`, 규칙 `subline_config::pip`) | 사람에게 보이는 이름은 "화면 속 화면" |
 | 창 하나가 제 디스플레이 전체를 덮음 | **fullscreen** (`Subline.fullscreen`, `fullscreen_in_front`, `strip_covered`) | 칸을 채우는 타일은 **maximize**(`maximize-tile`, `Workspace.maximized`) |
 
 ## 진행
@@ -481,6 +487,7 @@ graph TB
 | 화면 색([다음 할 일](design/roadmap.md#다음-할-일) 5) | 했다(2026-10-15): `subline-color`, `color/`(CTM·LUT·셰이더 색 단계), `protocols/gamma_control.rs`, `brightness.rs`와 `providers/light.rs`, `access.rs`, `subline_motion::set_pace`, control center의 야간 조명 타일, `tests/color.rs`·`gpu.rs`·`drm.rs`의 시험 | CRTC 속성을 따로 막는 커밋으로 보낸다(아래 남은 것), 해 질 녘 일정 \[미결\] |
 | control center 2.0([다음 할 일](design/roadmap.md#다음-할-일) 6) | 했다(2026-10-15): `subline-services`, `control_center/`의 `items`·`detail`·`join`·`ipc`, `providers/bluez.rs`, `screencast.rs`, `subline_sysinfo::rfkill`, 설정 앱 `tiles.rs`, `tests/control.rs`와 가짜 시스템 `common/services.rs` | 비밀 에이전트 없이 한 번 넘기는 비밀번호, PIN을 묻는 블루투스 기기, 화면 녹화의 소리 \[잠정\] |
 | 포털([다음 할 일](design/roadmap.md#다음-할-일) 7) | 했다(2026-10-15): `portal/`의 채널·`inhibit`·`shortcuts`, `chooser.rs`, IPC `choose-share`·`app-shortcuts`, `tools/session/xdpw.sh`, 설정 앱의 앱 단축키, `tests/portal.rs`(xdpw 끝까지는 `SUBLINE_TEST_XDPW`) | 묻는 판 없이 주는 앱 단축키, 공유 중 표시 없음 \[잠정\] |
+| 화면 속 화면([다음 할 일](design/roadmap.md#다음-할-일) 8) | 했다(2026-10-15): `subline_config::pip`, `pip/`(규칙·구석·손가락·포인터 잡기·그리기), 표면 표의 `Pip`, IPC 상태의 `pip`, 설정 앱 `pip.rs`, `tests/pip.rs`와 시험 클라이언트의 `client::Pip` | 오버뷰에서 작게 보이기, 창 메뉴에서 켜기(메뉴가 없다), 한 손가락으로 옮기는 셸의 길(move를 청하지 않는 앱은 두 손가락으로만 옮긴다) |
 | 바탕 고르기([다음 할 일](design/roadmap.md#다음-할-일) 0) | 했다(2026-10-14): control center 타일 표 `TILES`, 알림 패널 탭 표 `TABS`(`panel/tabs.rs`), `input/` 장치 종류마다, `portal/` 인터페이스마다 | 페이지의 나눠 보내기(`page_size`·`page_input`·`page_elements`)는 아직 `PageId`의 `match`다(그리기가 렌더러 제네릭이라 표에 함수로 두지 못한다) |
 
 ## 늘릴 때의 규칙 \[잠정\]

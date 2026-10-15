@@ -35,6 +35,7 @@ impl Subline {
     /// `xdg_toplevel.move` from a picture in picture window, by the press of `serial`.
     pub fn pip_move_request(&mut self, surface: &WlSurface, serial: Serial) {
         let Some(window) = self.pip.windows().find(|w| w.toplevel().unwrap().wl_surface() == surface).cloned() else { return };
+        tracing::debug!(?serial, "picture in picture asks to move");
         if self.pip.get(&window).is_none_or(|e| e.stashed.is_some()) || self.pip_touch_move(&window, serial) {
             return;
         }
