@@ -153,12 +153,15 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
         pick.connect_selected_notify(move |_| fill(&file.settings(), true));
     }
     page.add(&group);
+    let (pip, rest) = rest.split_last().expect("the picture in picture knobs last");
     for group in rest {
         page.add(&ctx.group(group));
     }
-    for group in crate::pip::groups(file) {
-        page.add(&group);
-    }
+    let [shell, mine, new] = crate::pip::groups(file);
+    page.add(&shell);
+    page.add(&ctx.group(pip));
+    page.add(&mine);
+    page.add(&new);
     page
 }
 
