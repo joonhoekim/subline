@@ -138,12 +138,19 @@ fn a_rule_of_ones_own_floats_a_window() {
     drop(other);
 }
 
+/// Mod+P, the default key of `toggle-pip`.
+fn mod_p(c: &Compositor) {
+    for (code, pressed) in [(125, true), (25, true), (25, false), (125, false)] {
+        c.send(Request::Key { code, pressed });
+    }
+}
+
 #[test]
 fn toggle_pip_floats_the_focused_window_and_brings_it_back() {
     let c = Compositor::start_rotated("1520x952", 0);
     let _a = open(&c, "test.a", RED.0);
     let b = open(&c, "test.b", BLUE.0);
-    c.action(Action::TogglePip);
+    mod_p(&c);
     let s = floating(&c, &b, "test.b");
     assert!(!s.by_rule);
     assert_eq!(tiled(&c), ["test.a"]);
