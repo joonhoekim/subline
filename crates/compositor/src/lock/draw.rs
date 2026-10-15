@@ -202,6 +202,12 @@ pub struct Tools<'a, R: smithay::backend::renderer::Renderer> {
     pub wallpaper: &'a mut dyn FnMut(&mut R, Rectangle<i32, Logical>) -> Option<ShellElement<R>>,
 }
 
+/// What a lock text of `size` is set at, before the text scale `ts`: a style sizes its text by
+/// the display and lays it out at that size, so the text scale does not reach it.
+fn lock_size(size: f32, ts: f32) -> f32 {
+    size / ts
+}
+
 pub fn elements<R>(items: Items, tools: &mut Tools<'_, R>, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
 where
     R: smithay::backend::renderer::Renderer + smithay::backend::renderer::ImportAll + smithay::backend::renderer::ImportMem,
@@ -221,7 +227,7 @@ where
                 out.extend(label.shell(renderer, Point::from((x, top)), scale, alpha));
             }
             Item::Text { text, size, color, x, mid, align } => {
-                let label = paint.label(&text, size, color, scale);
+                let label = paint.label(&text, lock_size(size, paint.text_scale()), color, scale);
                 let x = aligned(x, label.size.w, align);
                 out.extend(label.shell(renderer, Point::from((x, mid - label.size.h / 2)), scale, alpha));
             }
@@ -285,4 +291,16 @@ pub fn texts(items: &Items) -> Vec<String> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::lock_size;
+
+    #[test]
+    fn lock_text_keeps_the_size_its_style_gives() {
+        for ts in [0.8, 1.0, 1.6] {
+            assert!((lock_size(21.0, ts) * ts - 21.0).abs() < 1e-3, "{ts}");
+        }
+    }
 }

@@ -30,6 +30,8 @@ const TILE_FONT: f32 = 28.0;
 const WIDGET_H: i32 = 168;
 const SEARCH: (i32, i32) = (480, 44);
 const SEARCH_TOP: i32 = 106;
+/// The date's top under the clock's.
+pub const DATE_TOP: i32 = 70;
 const SELECTION: [u8; 4] = [53, 100, 170, 255];
 const PAD: i32 = 16;
 /// Room under the grid for the dock.
@@ -194,6 +196,23 @@ pub struct HomeFacts {
     /// The search field is focused, and whether its text is selected.
     pub field: Option<bool>,
     pub keys: Option<i32>,
+    /// `appearance.text_scale`.
+    pub text: f64,
+}
+
+/// Where home's parts sit under its top at a text size: the date, the search field and the
+/// grid, moved down as the text above them grows; never closer than at size 1.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Widget {
+    pub date: i32,
+    pub search_top: i32,
+    pub search_h: i32,
+    pub grid: i32,
+}
+
+pub fn widget(text: f64) -> Widget {
+    let px = |v: i32| (v as f64 * text.max(1.0)).round() as i32;
+    Widget { date: px(DATE_TOP), search_top: px(SEARCH_TOP), search_h: px(SEARCH.1), grid: px(WIDGET_H) }
 }
 
 /// Where home's grid ends on a display showing `view`: above the dock, or the keyboard.
@@ -205,9 +224,10 @@ fn columns(view: Rectangle<i32, Logical>) -> i32 {
     ((view.size.w - 2 * PAD) / CELL.0).max(3)
 }
 
-fn search_box(view: Rectangle<i32, Logical>, insets: crate::state::Insets) -> Rectangle<i32, Logical> {
+fn search_box(view: Rectangle<i32, Logical>, insets: crate::state::Insets, text: f64) -> Rectangle<i32, Logical> {
     let w = SEARCH.0.min(view.size.w - 2 * PAD);
-    Rectangle::new((view.loc.x + (view.size.w - w) / 2, view.loc.y + insets.top + PAD + SEARCH_TOP).into(), (w, SEARCH.1).into())
+    let widget = widget(text);
+    Rectangle::new((view.loc.x + (view.size.w - w) / 2, view.loc.y + insets.top + PAD + widget.search_top).into(), (w, widget.search_h).into())
 }
 
 impl Home {
@@ -218,7 +238,7 @@ impl Home {
         let count = shown.len() as i32;
         let columns = columns(view);
         let left = view.loc.x + (view.size.w - columns * CELL.0) / 2;
-        let top = view.loc.y + insets.top + PAD + WIDGET_H;
+        let top = view.loc.y + insets.top + PAD + widget(facts.text).grid;
         let bottom = bottom(view, facts.keys);
         // A short display (800x600 at scale 2) leaves the apps no room under the clock.
         let area = Rectangle::new((view.loc.x, top).into(), (view.size.w, (bottom - top).max(0)).into());
@@ -391,11 +411,12 @@ impl Home {
         let center_x = view.loc.x + view.size.w / 2 + at.x;
         let widget_top = view.loc.y + cx.insets.top + PAD + at.y;
         texts.push((crate::time::clock(), FONT_CLOCK, WHITE, (center_x, widget_top).into()));
-        texts.push((crate::time::date(), FONT_DATE, DIM, (center_x, widget_top + 70).into()));
+        texts.push((crate::time::date(), FONT_DATE, DIM, (center_x, widget_top + widget(facts.text).date).into()));
         let query = facts.query.clone();
         let mut search = Vec::new();
         {
-            let mut field = search_box(view, cx.insets);
+            let mut field = search_box(view, cx.insets, facts.text);
+            let line = (FONT_BODY as f64 * facts.text * 1.25).round() as i32;
             field.loc += at;
             let selected = facts.field == Some(true);
             let (text, color) = match (facts.field, query.is_empty()) {
@@ -404,10 +425,10 @@ impl Home {
                 (Some(_), true) => ("|".to_owned(), WHITE),
                 (None, _) => (tr!("home-search"), DIM),
             };
-            let top = field.loc.y + (field.size.h - FONT_BODY as i32 * 5 / 4) / 2;
+            let top = field.loc.y + (field.size.h - line) / 2;
             if selected {
                 let w = paint.width(&text, FONT_BODY) + 8;
-                let mark = Rectangle::new((center_x - w / 2, top - 2).into(), (w, FONT_BODY as i32 * 5 / 4 + 4).into());
+                let mark = Rectangle::new((center_x - w / 2, top - 2).into(), (w, line + 4).into());
                 search.extend(paint.rounded(mark.size, 4, SELECTION, scale).shell(renderer, mark.loc, scale, alpha));
             }
             texts.push((text, FONT_BODY, color, Point::from((center_x, top))));
@@ -513,7 +534,7 @@ pub struct HomeBaked {
 impl Subline {
     /// What home shows that is not its own, now.
     pub fn home_facts(&self) -> HomeFacts {
-        HomeFacts { query: self.home_query(), field: self.home_search().map(|f| f.selected), keys: self.osk_rect().map(|(_, r)| r.loc.y) }
+        HomeFacts { query: self.home_query(), field: self.home_search().map(|f| f.selected), keys: self.osk_rect().map(|(_, r)| r.loc.y), text: self.settings.number("appearance.text_scale") }
     }
 
     /// Home's cells on the display at hand.
@@ -560,7 +581,8 @@ impl Subline {
     }
 
     pub fn home_search_tap(&mut self, pos: Point<f64, Logical>) -> bool {
-        if self.viewport().is_some_and(|v| search_box(v, self.insets()).to_f64().contains(pos)) {
+        let text = self.settings.number("appearance.text_scale");
+        if self.viewport().is_some_and(|v| search_box(v, self.insets(), text).to_f64().contains(pos)) {
             self.home_search_start();
             self.osk_wake();
             return true;
@@ -851,6 +873,24 @@ pub fn strip_field_codes(exec: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_clock_date_and_search_do_not_overlap_at_any_text_size() {
+        let mut paint = crate::text::Paint::default();
+        for text in [0.8, 1.0, 1.25, 1.5, 1.6] {
+            paint.set_text_scale(text);
+            let h = |paint: &mut crate::text::Paint, s: &str, font| paint.label(s, font, WHITE, 1.0).size.h;
+            let (clock, date, search) = (h(&mut paint, "09:41", FONT_CLOCK), h(&mut paint, "10월 13일 화요일", FONT_DATE), h(&mut paint, "앱 검색", FONT_BODY));
+            let w = widget(text);
+            assert!(clock <= w.date, "{text}: the clock ({clock}) reaches the date ({})", w.date);
+            assert!(w.date + date <= w.search_top, "{text}: the date reaches the search field");
+            assert!(search <= w.search_h, "{text}: the search text is taller than its field");
+            assert!(w.search_top + w.search_h < w.grid, "{text}: the field reaches the grid");
+            let label = h(&mut paint, "App", FONT_LABEL);
+            assert!(8 + ICON + 6 + label <= CELL.1, "{text}: an app's name reaches the next row");
+        }
+        assert_eq!(widget(1.0), widget(0.8), "never closer than at size 1");
+    }
 
     #[test]
     fn exec_field_codes() {

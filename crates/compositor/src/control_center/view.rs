@@ -354,8 +354,10 @@ impl crate::panel::Panel {
                     let row = tile.row();
                     let (on, detail) = state(tile);
                     let (name_y, detail_y) = two_lines_at(rect.loc.y, rect.size.h, ts);
-                    canvas.text((row.name)(), FONT, Point::from((rect.loc.x + PAD, name_y)), if on.is_some() { WHITE } else { MUTED });
-                    canvas.text(detail, FONT_SMALL, Point::from((rect.loc.x + PAD, detail_y)), if on == Some(true) { DETAIL_ON } else { MUTED });
+                    // Cut short of the chevron's divider, or the pill's round end.
+                    let room = rect.size.w - PAD - if row.menu.is_some() { 6 } else { PAD / 2 };
+                    canvas.text(paint.fit(&(row.name)(), FONT, room), FONT, Point::from((rect.loc.x + PAD, name_y)), if on.is_some() { WHITE } else { MUTED });
+                    canvas.text(paint.fit(&detail, FONT_SMALL, room), FONT_SMALL, Point::from((rect.loc.x + PAD, detail_y)), if on == Some(true) { DETAIL_ON } else { MUTED });
                     let pill = if row.menu.is_some() { Rectangle::new(rect.loc, (rect.size.w + CHEVRON, rect.size.h).into()) } else { *rect };
                     if let Some((_, p)) = hold.filter(|(h, _)| h == hit) {
                         canvas.fills.push((pill, if on == Some(true) { DETAIL_ON } else { ACCENT }, p));

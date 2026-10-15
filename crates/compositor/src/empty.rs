@@ -65,6 +65,8 @@ struct CoverKey {
     view: Size<i32, Logical>,
     top: i32,
     scale: u64,
+    /// `appearance.text_scale`.
+    text: u64,
     clock: String,
     date: String,
     name: String,
@@ -195,6 +197,7 @@ impl Empty {
             view: cx.viewport.size,
             top: cx.insets.top,
             scale: scale.to_bits(),
+            text: cx.settings.number("appearance.text_scale").to_bits(),
             clock: crate::time::clock(),
             date: crate::time::date(),
             name: cell_name(cx.settings, cx.grid, index),
@@ -262,7 +265,7 @@ where
     let center_x = w / 2;
     let mut texts: Vec<(String, f32, [u8; 4], i32)> = vec![
         (key.clock.clone(), FONT_CLOCK, WHITE, key.top + PAD),
-        (key.date.clone(), FONT_DATE, DIM, key.top + PAD + 70),
+        (key.date.clone(), FONT_DATE, DIM, key.top + PAD + crate::home::widget(f64::from_bits(key.text)).date),
     ];
     let name_top = h * 2 / 5 - NAME_FONT as i32;
     let name = paint.fit(&key.name, NAME_FONT, w - 2 * PAD);
@@ -284,7 +287,7 @@ where
     if let Some((rows, columns, row, column)) = key.place {
         let step = MAP_CELL + MAP_GAP;
         let left = center_x - (columns as i32 * step - MAP_GAP) / 2;
-        let top = name_top + NAME_FONT as i32 * 5 / 4 + 28;
+        let top = name_top + (NAME_FONT as f64 * f64::from_bits(key.text).max(1.0) * 1.25).round() as i32 + 28;
         for r in 0..rows {
             for c in 0..columns {
                 let color = if (r, c) == (row, column) { WHITE } else { MAP_OTHER };

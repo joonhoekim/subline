@@ -52,6 +52,8 @@ const WORD_FONT: f32 = 14.0;
 /// Arrows and symbols like ⌫ ⏎ ⇧ are drawn small by the font; they get more room.
 const GLYPH_FONT: f32 = 24.0;
 const PREVIEW_FONT: f32 = 38.0;
+/// The least a key's label shrinks to on a narrow keyboard.
+const MIN_FONT: f32 = 6.0;
 /// What a long press gives, in a key's top right corner.
 const HINT_FONT: f32 = 11.0;
 const PREVIEW_TEXT: [u8; 4] = [250, 250, 250, 255];
@@ -958,27 +960,21 @@ impl Subline {
                         (Action::Shift, Latch::Locked) => "⇪",
                         _ => key.label.as_str(),
                     };
-                    let n = text.chars().count();
-                    let base = match text.chars().next() {
-                        _ if n > 1 => WORD_FONT,
-                        Some(c) if GLYPHS.contains(c) => GLYPH_FONT,
-                        _ => FONT,
-                    };
-                    // Words like PgUp shrink to fit their key; a glyph is about 0.6 em wide.
-                    let fit = 0.85 * r.size.w as f32 / (0.6 * n as f32);
+                    let hint = hints.iter().find(|(h, _, _)| *h == key.rect);
+                    let fonts = label_fonts(text, r.size.w as f32, row_h as f32, hint.is_some(), paint.text_scale());
                     // Clear of the lock mark beneath.
                     let lift = if latch == Latch::Locked { row_h * 0.06 } else { 0.0 };
                     let c = Point::from((c.x, c.y - lift));
-                    labels.push(Mark::Text { text: text.into(), font: base.min(fit).floor(), color: ink, center: c, alpha: 1.0 });
-                    if let Some((_, shift, symbol)) = hints.iter().find(|(h, _, _)| *h == key.rect) {
+                    labels.push(Mark::Text { text: text.into(), font: fonts.label, color: ink, center: c, alpha: 1.0 });
+                    if let Some((_, shift, symbol)) = hint {
                         let y = r.loc.y as f64 + row_h * 0.17;
                         if let Some(shift) = shift {
                             let at = Point::from((r.loc.x as f64 + row_h * 0.16, y));
-                            labels.push(Mark::Text { text: shift.clone(), font: HINT_FONT, color: FAINT_COOL, center: at, alpha: 1.0 });
+                            labels.push(Mark::Text { text: shift.clone(), font: fonts.hint, color: FAINT_COOL, center: at, alpha: 1.0 });
                         }
                         if let Some(symbol) = symbol {
                             let at = Point::from((r.loc.x as f64 + r.size.w as f64 - row_h * 0.16, y));
-                            labels.push(Mark::Text { text: symbol.clone(), font: HINT_FONT, color: FAINT_COOL, center: at, alpha: 1.0 });
+                            labels.push(Mark::Text { text: symbol.clone(), font: fonts.hint, color: FAINT_COOL, center: at, alpha: 1.0 });
                         }
                     }
                 }
@@ -1142,6 +1138,35 @@ fn latch(board: &Board, action: Action) -> Latch {
     }
 }
 
+/// A key's label and corner hints, as sizes before the text scale.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct LabelFonts {
+    label: f32,
+    hint: f32,
+}
+
+/// How wide a character is, in em: a Hangul syllable or jamo is square, most else about 0.6.
+fn em(c: char) -> f32 {
+    if c.is_ascii() { 0.6 } else { 1.0 }
+}
+
+/// The sizes `text` is set at on a key `w` wide in a row `row_h` tall, at text scale `scale`:
+/// the text grows with the scale only as far as it stays inside the key, clear of the corner
+/// hints (one character each, a row's 0.16 in from the sides).
+fn label_fonts(text: &str, w: f32, row_h: f32, hinted: bool, scale: f32) -> LabelFonts {
+    let n = text.chars().count();
+    let base = match text.chars().next() {
+        _ if n > 1 => WORD_FONT,
+        Some(c) if GLYPHS.contains(c) => GLYPH_FONT,
+        _ => FONT,
+    };
+    let hint = (HINT_FONT * scale).min(row_h * 0.26);
+    let room = if hinted { w - 2.0 * (row_h * 0.16 + hint / 2.0 + 2.0) } else { 0.85 * w };
+    let wide: f32 = text.chars().map(em).sum();
+    let label = (base * scale).min(room / wide.max(0.6)).min(row_h * 0.6).max(MIN_FONT);
+    LabelFonts { label: (label / scale).floor().max(1.0), hint: hint / scale }
+}
+
 /// `marks` (front first) as elements; the solid ones take `buffers` from the `solids`th on.
 fn draw_marks<R>(paint: &mut crate::text::Paint, buffers: &mut Vec<SolidColorBuffer>, renderer: &mut R, scale: f64, marks: &[Mark], elements: &mut Vec<ShellElement<R>>, solids: &mut usize)
 where
@@ -1230,4 +1255,28 @@ fn popup_pick(popup: &Popup, x: f64) -> Option<usize> {
     let cw = popup.rect.size.w / n as f64;
     let i = ((x - popup.rect.loc.x) / cw).floor();
     (i >= -1.0 && i <= n as f64).then(|| (i.max(0.0) as usize).min(n - 1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn labels_stay_inside_their_keys_and_clear_of_the_hints() {
+        // A letter key of the 952 px portrait keyboard, 50 px rows.
+        let (w, row_h) = (57.0, 50.0);
+        assert_eq!(label_fonts("ㅂ", w, row_h, true, 1.0), LabelFonts { label: FONT, hint: HINT_FONT }, "size 1 as it was");
+        assert_eq!(label_fonts("Super", w, row_h, false, 1.0).label, WORD_FONT);
+        for scale in [0.8, 1.0, 1.25, 1.5, 1.6] {
+            for (text, hinted) in [("ㅂ", true), ("q", true), ("Super", false), ("PgUp", false), ("⌫", false)] {
+                let f = label_fonts(text, w, row_h, hinted, scale);
+                let (label, hint) = (f.label * scale, f.hint * scale);
+                let half = text.chars().map(em).sum::<f32>() * label / 2.0;
+                let inside = if hinted { w / 2.0 - (row_h * 0.16 + hint / 2.0) } else { w / 2.0 };
+                assert!(half <= inside, "{text} at {scale}: {half} past {inside}");
+                assert!(label <= row_h * 0.6 + 0.01, "{text} at {scale}: taller than its row allows");
+            }
+        }
+        assert!(label_fonts("ㅂ", 12.0, 20.0, true, 1.6).label >= 1.0, "a key too narrow for its hints still has a size");
+    }
 }

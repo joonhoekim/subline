@@ -133,6 +133,8 @@ impl Label {
 impl Text {
     /// `size` and `block.width` are in the pixels the text is shaped for.
     fn shape(&mut self, text: &str, size: f32, block: Block) -> (Buffer, f32, usize) {
+        // cosmic-text never returns from a size of zero or less.
+        let size = size.max(1.0);
         let line_h = (size * 1.25).ceil();
         let mut buffer = Buffer::new(&mut self.fonts, Metrics::new(size, line_h));
         let wrap = block.width > 0;
@@ -322,6 +324,11 @@ impl Paint {
         self.labels.clear();
         self.sizes.clear();
         true
+    }
+
+    /// What text sizes are multiplied by.
+    pub fn text_scale(&self) -> f32 {
+        if self.text_scale == 0.0 { 1.0 } else { self.text_scale }
     }
 
     fn sized(&self, size: f32) -> f32 {

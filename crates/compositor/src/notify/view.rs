@@ -90,13 +90,18 @@ pub(super) fn ago(since: Instant, now: Instant) -> String {
     }
 }
 
+/// The height of a card's first line, the app and when, at the text size.
+pub(super) fn header_h(paint: &mut Paint) -> i32 {
+    paint.measure("Ag", FONT_LABEL, Block { width: 0, lines: 1, bold: false }).h
+}
+
 pub(super) fn card_layout(notes: &Notes, paint: &mut Paint, index: usize, width: i32, lines: usize) -> CardLayout {
     let note = &notes.list[index];
     let text_x = PAD + ICON + ICON_GAP;
     let text_w = width - text_x - PAD;
     let mut y = PAD;
     let header = Point::from((text_x, y));
-    y += (FONT_LABEL * 1.25).ceil() as i32;
+    y += header_h(paint);
     let (summary, body) = (note.summary.clone(), note.body.clone());
     let buttons: Vec<(String, String)> = note.buttons().cloned().collect();
     let mut place = |text: &str, size: f32, block: Block, y: &mut i32| {
@@ -349,7 +354,7 @@ impl crate::panel::Panel {
             if let Some(stack) = stack {
                 let text = format!("+{}", stack.under);
                 let w = draw.paint.label(&text, FONT_LABEL, WHITE, scale).size.w;
-                let count = Rectangle::new((at.x + size.w - PAD - w - 14, at.y + PAD + ((FONT_LABEL * 1.25).ceil() as i32 - COUNT_H) / 2).into(), (w + 14, COUNT_H).into());
+                let count = Rectangle::new((at.x + size.w - PAD - w - 14, at.y + PAD + (header_h(draw.paint) - COUNT_H) / 2).into(), (w + 14, COUNT_H).into());
                 parts.extend(crate::draw::pill(draw.paint, &mut *draw.renderer, &text, FONT_LABEL, WHITE, ACCENT, count, scale, stack_alpha));
             }
             parts.extend(card_elements(kit.notes, draw, cx.frame, index, at, &card.layout, CARD_BG, alpha * card.alpha));
