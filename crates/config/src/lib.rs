@@ -11,6 +11,7 @@ pub mod displays;
 pub mod file;
 mod i18n;
 pub mod lock_style;
+pub mod osk_shape;
 pub mod pip;
 
 /// The settings format's version; files from later versions are read for the keys known here.
@@ -471,6 +472,7 @@ pub static KNOBS: &[Knob] = &[
         unit: Unit::Plain,
         about: || tr!("setting-keyboard-input-method-about"),
     },
+    text("keyboard.osk_layout", || tr!("setting-keyboard-osk-layout"), "", || tr!("setting-keyboard-osk-layout-about")),
     text("keyboard.xkb_layout", || tr!("setting-keyboard-xkb-layout"), "", || tr!("setting-keyboard-xkb-layout-about")),
     text("keyboard.xkb_variant", || tr!("setting-keyboard-xkb-variant"), "", || tr!("setting-keyboard-xkb-variant-about")),
     text("keyboard.xkb_options", || tr!("setting-keyboard-xkb-options"), "korean:ralt_hangul", || tr!("setting-keyboard-xkb-options-about")),

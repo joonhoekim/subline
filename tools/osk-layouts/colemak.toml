@@ -1,0 +1,24 @@
+# Colemak's letters on the on-screen keyboard, the rest as the built-in 60% board.
+# Copy to ~/.config/subline/osk/colemak.toml and set keyboard.osk_layout = "colemak".
+# A quoted character is typed as it is (a capital with Shift); { code = N } is a key position
+# (evdev code) showing what the keymap types there; { action = … } is one of shift, backspace,
+# space, enter, language, symbols, function, ctrl, alt, super, esc, tab, up, down, left, right,
+# home, end, pageup, pagedown, insert, delete, f11, f12, menu. width is in key units (a letter
+# key is 1); label replaces what the key shows. The 한/영, 123 and Fn layers stay built in.
+version = 1
+name = "Colemak"
+
+[[row]]
+keys = [{ action = "esc" }, { code = 2 }, { code = 3 }, { code = 4 }, { code = 5 }, { code = 6 }, { code = 7 }, { code = 8 }, { code = 9 }, { code = 10 }, { code = 11 }, { code = 12 }, { code = 13 }, { action = "backspace", width = 2 }]
+
+[[row]]
+keys = [{ action = "tab", width = 1.5 }, "q", "w", "f", "p", "g", "j", "l", "u", "y", { char = ";", shift = ":" }, { char = "[", shift = "{" }, { char = "]", shift = "}" }, { char = "\\", shift = "|", width = 1.5 }]
+
+[[row]]
+keys = [{ action = "symbols", width = 1.75 }, "a", "r", "s", "t", "d", "h", "n", "e", "i", "o", { char = "'", shift = "\"" }, { action = "enter", width = 2.25 }]
+
+[[row]]
+keys = [{ action = "shift", width = 2 }, "z", "x", "c", "v", "b", "k", "m", { char = ",", shift = "<" }, { char = ".", shift = ">" }, { char = "/", shift = "?" }, { action = "shift" }, { action = "up" }, { char = "`", shift = "~" }]
+
+[[row]]
+keys = [{ action = "ctrl", width = 1.25 }, { action = "super" }, { action = "alt" }, { action = "language", width = 1.25 }, { action = "space", width = 6.5 }, { action = "function" }, { action = "left" }, { action = "down" }, { action = "right" }]

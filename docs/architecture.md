@@ -10,10 +10,10 @@
 graph LR
   compositor["subline<br/>컴포지터, 44k줄"]
   settings["subline-settings<br/>GTK4 설정 앱, 9.4k줄"]
-  config["subline-config<br/>설정 표·동작 표 ACTIONS·옛 키 RENAMED<br/>displays.toml·배치 계산<br/>file: 경로·원자적 쓰기·감시<br/>pip: 화면 속 화면 규칙"]
+  config["subline-config<br/>설정 표·동작 표 ACTIONS·옛 키 RENAMED<br/>displays.toml·배치 계산<br/>file: 경로·원자적 쓰기·감시<br/>pip: 화면 속 화면 규칙<br/>lock_style·osk_shape: 잠금 모양·키보드 모양 파일"]
   ipc["subline-ipc<br/>요청·응답·이벤트, 클라이언트"]
   gesture["subline-gesture<br/>터치 인식기·엣지·속도·스프링<br/>터치패드 Touchpad"]
-  osk["subline-osk-layout<br/>OSK 배열·히트"]
+  osk["subline-osk-layout<br/>OSK 배열·히트<br/>Arrangement: xkb keymap 따르기·모양 Shape"]
   hangul["subline-hangul<br/>두벌식 오토마타"]
   sysinfo["subline-sysinfo<br/>/proc·sysfs 읽기: CPU·메모리·디스크·네트워크<br/>블루투스·rfkill·온도·배터리·밝기·GPU"]
   voice["subline-voice<br/>TTS, 따로 진행 중"]
@@ -30,7 +30,7 @@ graph LR
   services["subline-services<br/>NetworkManager·BlueZ·pw-dump가 말하는 것<br/>Wi-Fi 망·블루투스 기기·소리 장치의 목록"]
   compositor --> config & ipc & gesture & osk & hangul & sysinfo & i18n & layoutc & geom & motion & desktop & calendar & power & color & services
   settings --> config & ipc & sysinfo & i18n & desktop & services
-  config --> i18n & geom
+  config --> i18n & geom & osk
   layoutc --> grid & geom
   grid --> geom
   motion --> gesture

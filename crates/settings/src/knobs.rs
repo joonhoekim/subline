@@ -80,6 +80,27 @@ fn lock_styles() -> Vec<String> {
     lock_style::BUILT_IN.iter().map(|s| s.to_string()).chain(lock_style::found(&lock_style::dir())).collect()
 }
 
+/// The keyboard shapes there are: the built-in one (empty), then the files in the osk folder.
+fn osk_layouts() -> Vec<String> {
+    use subline_config::osk_shape;
+    std::iter::once(String::new()).chain(osk_shape::found(&osk_shape::dir())).collect()
+}
+
+pub fn osk_layout_label(name: &str) -> String {
+    if name.is_empty() { tr!("choice-osk-built-in") } else { tr!("choice-osk-user", name = name) }
+}
+
+/// Text knobs picked from names that may grow, as files are put in their folder.
+const NAMED: [&str; 2] = ["lock.style", "keyboard.osk_layout"];
+
+fn names_of(key: &str) -> Vec<String> {
+    if key == "lock.style" { lock_styles() } else { osk_layouts() }
+}
+
+fn name_label(key: &str, name: &str) -> String {
+    if key == "lock.style" { lock_style_label(name) } else { osk_layout_label(name) }
+}
+
 fn value_label(value: &str) -> String {
     match value {
         "none" => tr!("choice-none"),
@@ -161,8 +182,8 @@ pub fn value_text(knob: &Knob, value: Value) -> String {
         Value::Bool(false) => tr!("value-off"),
         Value::Choice(c) => choice_label(knob.key, c),
         Value::Color(c) => subline_config::color_text(c),
+        Value::Text(t) if NAMED.contains(&knob.key) => name_label(knob.key, t),
         Value::Text("") => tr!("value-empty"),
-        Value::Text(t) if knob.key == "lock.style" => lock_style_label(t),
         Value::Text(t) => t.to_owned(),
     }
 }
@@ -236,8 +257,8 @@ enum Control {
     Color(gtk::ColorDialogButton),
     /// Written to the file when Enter is pressed or the focus leaves it.
     Text(gtk::Entry),
-    /// Text picked from names that may grow: `lock.style`'s styles, built in and found.
-    Named { drop: gtk::DropDown, names: std::cell::RefCell<Vec<String>>, list: gtk::StringList },
+    /// Text picked from names that may grow: lock styles and keyboard shapes, built in and found.
+    Named { key: &'static str, drop: gtk::DropDown, names: std::cell::RefCell<Vec<String>>, list: gtk::StringList },
 }
 
 fn rgba([r, g, b]: [u8; 3]) -> gtk::gdk::RGBA {
@@ -280,12 +301,12 @@ impl Control {
                 Control::Choice { drop: gtk::DropDown::from_strings(&labels), choices }
             }
             Kind::Color => Control::Color(gtk::ColorDialogButton::new(Some(gtk::ColorDialog::builder().with_alpha(false).title(knob.title()).build()))),
-            Kind::Text if knob.key == "lock.style" => {
-                let names = lock_styles();
-                let labels: Vec<String> = names.iter().map(|n| lock_style_label(n)).collect();
+            Kind::Text if NAMED.contains(&knob.key) => {
+                let names = names_of(knob.key);
+                let labels: Vec<String> = names.iter().map(|n| name_label(knob.key, n)).collect();
                 let list = gtk::StringList::new(&labels.iter().map(String::as_str).collect::<Vec<_>>());
                 let drop = gtk::DropDown::new(Some(list.clone()), None::<gtk::Expression>);
-                Control::Named { drop, names: names.into(), list }
+                Control::Named { key: knob.key, drop, names: names.into(), list }
             }
             Kind::Text => {
                 let entry = gtk::Entry::new();
@@ -348,11 +369,11 @@ impl Control {
                     entry.set_text(t);
                 }
             }
-            (Control::Named { drop, names, list }, Value::Text(t)) => {
+            (Control::Named { key, drop, names, list }, Value::Text(t)) => {
                 // Files put in the folder since, and a name the file gives that is not there.
-                for name in lock_styles().into_iter().chain(std::iter::once(t.to_owned())) {
+                for name in names_of(key).into_iter().chain(std::iter::once(t.to_owned())) {
                     if !names.borrow().contains(&name) {
-                        list.append(&lock_style_label(&name));
+                        list.append(&name_label(key, &name));
                         names.borrow_mut().push(name);
                     }
                 }

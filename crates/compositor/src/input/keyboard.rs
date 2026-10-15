@@ -104,6 +104,7 @@ impl Subline {
         match keyboard.set_xkb_config(self, config) {
             Ok(()) => {
                 tracing::info!(layout, variant, options, "keymap");
+                self.osk_follow_keymap(layout, variant, options);
                 self.keys.xkb = xkb;
             }
             Err(err) => tracing::warn!(layout, variant, options, ?err, "keymap: xkb could not make it; the one before stays"),

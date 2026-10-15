@@ -431,3 +431,87 @@ fn the_keyboard_is_drawn_once_and_pressed_keys_go_over_it() {
     compositor.wait_still();
     assert!(compositor.state().osk_bakes > bakes, "the shifted layer is drawn anew");
 }
+
+const LANGUAGE: (usize, f64) = (4, 3.875);
+
+/// With SUBLINE_CHECK_SHOTS set, what the test shows is kept there.
+fn keep(compositor: &Compositor, name: &str) {
+    if let Some(dir) = std::env::var_os("SUBLINE_CHECK_SHOTS") {
+        let dir = std::path::PathBuf::from(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        compositor.send(subline_ipc::Request::Screenshot { path: dir.join(format!("{name}.png")), output: None, shown: false });
+    }
+}
+
+/// A typing window under a keyboard set to its Latin letters, with `config` read.
+fn latin(config: &str) -> (Compositor, TestWindow) {
+    let compositor = Compositor::start_configured("952x1520", 0, config);
+    let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
+    wait_for("keyboard up", || compositor.state().osk.then_some(()));
+    compositor.wait_still();
+    compositor.tap(at(LANGUAGE.0, LANGUAGE.1));
+    wait_for("Latin", || (!compositor.state().osk_hangul).then_some(()));
+    compositor.wait_still();
+    (compositor, w)
+}
+
+fn typed(w: &TestWindow, want: &str) {
+    wait_for(want, || (*w.text.committed.lock().unwrap() == want).then_some(()));
+}
+
+#[test]
+fn latin_keys_follow_a_qwertz_keymap() {
+    let (compositor, w) = latin("version = 1\n[keyboard]\nxkb_layout = \"de\"\n");
+    keep(&compositor, "osk-de");
+    // By position: US y is QWERTZ z, US z is y, US [ is ü.
+    compositor.tap(letter('y'));
+    compositor.tap(letter('z'));
+    compositor.tap(at(1, 12.0));
+    typed(&w, "zyü");
+    compositor.tap(at(SHIFT.0, SHIFT.1));
+    compositor.tap(letter('y'));
+    typed(&w, "zyüZ");
+}
+
+#[test]
+fn latin_keys_follow_an_azerty_keymap() {
+    let (compositor, w) = latin("version = 1\n[keyboard]\nxkb_layout = \"fr\"\n");
+    keep(&compositor, "osk-fr");
+    compositor.tap(letter('q'));
+    compositor.tap(letter('a'));
+    compositor.tap(at(0, 2.5));
+    typed(&w, "aqé");
+    compositor.tap(at(LANGUAGE.0, LANGUAGE.1));
+    wait_for("Hangul", || compositor.state().osk_hangul.then_some(()));
+    compositor.wait_still();
+    keep(&compositor, "osk-fr-hangul");
+    compositor.tap(letter('q'));
+    wait_for("2-bul where it was", || (*w.text.preedit.lock().unwrap() == "ㅂ").then_some(()));
+}
+
+#[test]
+fn a_shape_of_ones_own_takes_the_latin_keys_and_a_broken_one_leaves_the_built_in() {
+    let (compositor, w) = latin("version = 1\n[keyboard]\nosk_layout = \"colemak\"\n");
+    let built_in = compositor.screenshot();
+    let dir = compositor.dir().join("subline/osk");
+    std::fs::create_dir_all(&dir).unwrap();
+    let example = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/osk-layouts/colemak.toml");
+    std::fs::copy(&example, dir.join("colemak.toml")).unwrap();
+    let changed = |from: &common::Shot| {
+        compositor.wait_still();
+        let shot = compositor.screenshot();
+        (!shot.same(from)).then_some(shot)
+    };
+    let colemak = wait_for("the shape read", || changed(&built_in));
+    keep(&compositor, "osk-colemak");
+    // Colemak's f, s and k stand where QWERTY has e, d and n.
+    compositor.tap(letter('e'));
+    compositor.tap(letter('d'));
+    compositor.tap(letter('n'));
+    typed(&w, "fsk");
+
+    std::fs::write(dir.join("colemak.toml"), "version = 1\nfoo = 1\n").unwrap();
+    wait_for("the built-in keyboard back", || changed(&colemak));
+    compositor.tap(letter('e'));
+    typed(&w, "fske");
+}

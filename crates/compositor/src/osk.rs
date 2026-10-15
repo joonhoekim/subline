@@ -13,13 +13,14 @@ use smithay::{
             },
         },
     },
-    input::keyboard::{Keycode, Keysym, ModifiersState},
+    input::keyboard::{Keycode, Keysym, ModifiersState, xkb},
     reexports::calloop::timer::{TimeoutAction, Timer},
     utils::{Logical, Point, Rectangle, Size},
 };
 use subline_gesture::TouchEvent;
 use subline_hangul::Automaton;
-use subline_osk_layout::{Action, Board, Form, Key, Latch, Layer, alternates, code, hints, hit, layout, us_char, us_key};
+use subline_config::{file::Watch, osk_shape};
+use subline_osk_layout::{Action, Arrangement, Board, Form, Key, Keymap, Latch, Layer, Shape, alternates, code, hints, hit, layout, us_char};
 
 use crate::theme::{FAINT_COOL, FONT_SMALL, OSK_LONG_PRESS, RAISED, WHITE};
 use crate::{
@@ -125,6 +126,17 @@ pub struct Osk {
     solids: Vec<SolidColorBuffer>,
     solids_baked: Vec<SolidColorBuffer>,
     pub baked: OskBaked,
+    /// The keymap the Latin keys follow and the shape of one's own.
+    arrangement: Arrangement,
+    shape: ShapeFile,
+}
+
+/// `keyboard.osk_layout` as last chosen, its file there or not, and the last warning given.
+#[derive(Default)]
+struct ShapeFile {
+    name: Option<String>,
+    watch: Option<Watch>,
+    warned: Option<String>,
 }
 
 impl Default for Osk {
@@ -141,6 +153,8 @@ impl Default for Osk {
             solids: Vec::new(),
             solids_baked: Vec::new(),
             baked: OskBaked::default(),
+            arrangement: Arrangement::default(),
+            shape: ShapeFile::default(),
         }
     }
 }
@@ -213,7 +227,7 @@ impl Subline {
     }
 
     fn osk_keys(&self, form: Form, rect: Rectangle<i32, Logical>) -> Vec<Key> {
-        layout(form, self.osk.board.shown_layer(), (rect.size.w as f64, rect.size.h as f64))
+        layout(&self.osk.arrangement, form, self.osk.board.shown_layer(), (rect.size.w as f64, rect.size.h as f64))
     }
 
     /// How far the ribbon rises so a cursor of `cursor_bottom` (logical y) clears the keyboard.
@@ -554,7 +568,7 @@ impl Subline {
             return;
         }
         let size = (rect.size.w as f64, rect.size.h as f64);
-        let cells = alternates(form, self.osk.board.shown_layer(), size, &landed);
+        let cells = alternates(&self.osk.arrangement, form, self.osk.board.shown_layer(), size, &landed);
         if cells.is_empty() {
             return;
         }
@@ -668,10 +682,10 @@ impl Subline {
         }
         match action {
             // With a modifier on, or nothing to type into, a character goes out as its key.
-            Action::Char(c) if (osk.board.mods.any() || !typing) && us_key(c).is_some() => {
+            Action::Char(c) if (osk.board.mods.any() || !typing) && osk.arrangement.keymap.key(c).is_some() => {
                 commit = osk.automaton.flush();
                 preedit = Some(String::new());
-                key = us_key(c);
+                key = osk.arrangement.keymap.key(c);
             }
             Action::Char(c) if composing && osk.board.hold.is_none() && !osk.board.symbols_locked && matches!(osk.board.layer, Layer::Hangul | Layer::HangulShift) => {
                 let step = osk.automaton.key(c);
@@ -761,7 +775,7 @@ impl Subline {
         let keys = self.osk_keys(form, rect);
         let show_preview = self.settings.flag("keyboard.preview");
         let origin = rect.loc.to_f64();
-        let geometry = Geometry::of(rect.size);
+        let geometry = Geometry::of(rect.size, rows(&keys));
         let (radius, width) = (geometry.radius, rect.size.w as f64);
         let on_screen = |r: Rectangle<f64, Logical>| geometry.on_screen(origin, r);
 
@@ -862,7 +876,7 @@ impl Subline {
     {
         let hints = self.settings.flag("keyboard.long_press");
         let dark = self.lock.locked;
-        let picture = Self::osk_picture(&mut self.paint, &self.osk.board, form, size, panel, hints, dark, scale);
+        let picture = Self::osk_picture(&mut self.paint, &self.osk.arrangement, &self.osk.board, form, size, panel, hints, dark, scale);
         let context = renderer.context_id();
         let Osk { baked, solids_baked, .. } = &mut self.osk;
         if baked.held != Some((panel, scale)) {
@@ -908,11 +922,12 @@ impl Subline {
     /// What the keyboard's textures show, in the panel's own coordinates: the panel and the
     /// keys, and over them the labels.
     /// `dark`: the lock's keyboard, black keys and a white Enter.
-    fn osk_picture(paint: &mut crate::text::Paint, board: &Board, form: Form, size: Size<i32, Logical>, panel: Size<i32, Logical>, hints_on: bool, dark: bool, scale: f64) -> Picture {
+    #[allow(clippy::too_many_arguments)]
+    fn osk_picture(paint: &mut crate::text::Paint, arrangement: &Arrangement, board: &Board, form: Form, size: Size<i32, Logical>, panel: Size<i32, Logical>, hints_on: bool, dark: bool, scale: f64) -> Picture {
         let area = (size.w as f64, size.h as f64);
-        let keys = layout(form, board.shown_layer(), area);
-        let hints = if hints_on { hints(form, board.shown_layer(), area) } else { Vec::new() };
-        let geometry = Geometry::of(size);
+        let keys = layout(arrangement, form, board.shown_layer(), area);
+        let hints = if hints_on { hints(arrangement, form, board.shown_layer(), area) } else { Vec::new() };
+        let geometry = Geometry::of(size, rows(&keys));
         let (row_h, radius) = (geometry.row_h, geometry.radius);
         let origin = Point::default();
         let mut labels = Vec::new();
@@ -1021,7 +1036,7 @@ impl Subline {
         }
         let mut waiting = Vec::new();
         for board in &boards {
-            let picture = Self::osk_picture(&mut self.paint, board, form, rect.size, panel, hints, false, scale);
+            let picture = Self::osk_picture(&mut self.paint, &self.osk.arrangement, board, form, rect.size, panel, hints, false, scale);
             for mark in picture.labels.into_iter().chain(picture.keys) {
                 let raster = match mark {
                     Mark::Text { text, font, color, .. } => Mark::Text { text, font, color, center: Point::default(), alpha: 1.0 },
@@ -1110,8 +1125,8 @@ struct Geometry {
 }
 
 impl Geometry {
-    fn of(size: Size<i32, Logical>) -> Self {
-        let row_h = size.h as f64 / ROWS;
+    fn of(size: Size<i32, Logical>, rows: f64) -> Self {
+        let row_h = size.h as f64 / rows;
         let gap = (row_h * GAP).max(1.0);
         Self { row_h, gap, radius: ((row_h - 2.0 * gap) * RADIUS).round() as i32 }
     }
@@ -1125,6 +1140,114 @@ impl Geometry {
     fn key_rect(&self, origin: Point<f64, Logical>, (x, y, w, h): (f64, f64, f64, f64)) -> Rectangle<i32, Logical> {
         let gap = self.gap;
         self.on_screen(origin, Rectangle::new((x + gap, y + gap).into(), (w - 2.0 * gap, h - 2.0 * gap).into()))
+    }
+}
+
+/// How many rows `keys` are in.
+fn rows(keys: &[Key]) -> f64 {
+    let mut tops: Vec<i64> = keys.iter().map(|k| k.rect.1.round() as i64).collect();
+    tops.sort_unstable();
+    tops.dedup();
+    tops.len().max(1) as f64
+}
+
+/// What each key position types in the keymap xkb makes of these names; the US layout when xkb
+/// cannot make it. The first layout of several. A dead key shows its accent.
+pub fn keymap_of(layout: &str, variant: &str, options: &str) -> Keymap {
+    let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+    let Some(map) = xkb::Keymap::new_from_names(&context, "", "", layout, variant, (!options.is_empty()).then(|| options.to_owned()), xkb::KEYMAP_COMPILE_NO_FLAGS) else {
+        return Keymap::US;
+    };
+    Keymap::new((1..=255u32).filter_map(|code| {
+        let at = |level| map.key_get_syms_by_level(Keycode::new(code + 8), 0, level).first().copied().and_then(printable);
+        let plain = at(0)?;
+        Some((code, [Some(plain), at(1).or(Some(plain))]))
+    }))
+}
+
+fn printable(sym: Keysym) -> Option<char> {
+    match char::from_u32(xkb::keysym_to_utf32(sym)) {
+        Some(c) if c != '\0' && !c.is_control() => Some(c),
+        _ => Some(match xkb::keysym_get_name(sym).as_str() {
+            "dead_grave" => '`',
+            "dead_acute" => '´',
+            "dead_circumflex" => '^',
+            "dead_tilde" => '~',
+            "dead_diaeresis" => '¨',
+            "dead_cedilla" => '¸',
+            "dead_abovering" => '°',
+            "dead_caron" => 'ˇ',
+            "dead_macron" => '¯',
+            "dead_breve" => '˘',
+            "dead_doubleacute" => '˝',
+            "dead_ogonek" => '˛',
+            "dead_abovedot" => '˙',
+            _ => return None,
+        }),
+    }
+}
+
+impl Subline {
+    /// The keymap changed: the Latin keys show and type what it does.
+    pub fn osk_follow_keymap(&mut self, layout: &str, variant: &str, options: &str) {
+        let keymap = keymap_of(layout, variant, options);
+        if keymap != self.osk.arrangement.keymap {
+            self.osk.arrangement.keymap = keymap;
+            self.osk_rearranged();
+        }
+    }
+
+    /// `keyboard.osk_layout` names the shape: the built-in one when empty.
+    pub fn osk_shape_choose(&mut self) {
+        let name = self.settings.text("keyboard.osk_layout").to_owned();
+        if self.osk.shape.name.as_deref() == Some(name.as_str()) {
+            return;
+        }
+        self.osk.shape.watch = if name.is_empty() { None } else { osk_shape::path(&name).map(Watch::new) };
+        self.osk.shape.name = Some(name);
+        self.osk_shape_load();
+    }
+
+    /// The shape's file changed on disk: read again.
+    pub fn osk_shape_poll(&mut self) {
+        if self.osk.shape.watch.as_mut().is_some_and(Watch::changed) {
+            self.osk_shape_load();
+        }
+    }
+
+    /// A broken or missing file leaves the built-in shape, with one warning for it.
+    fn osk_shape_load(&mut self) {
+        let name = self.osk.shape.name.clone().unwrap_or_default();
+        let read: Result<Option<Shape>, String> = match (&self.osk.shape.watch, name.is_empty()) {
+            (_, true) => Ok(None),
+            (None, false) => Err("not a shape's name: letters, digits, - and _".into()),
+            (Some(watch), false) => osk_shape::load(&watch.path).map(Some).map_err(|e| format!("{}: {e}", watch.path.display())),
+        };
+        let shape = match read {
+            Ok(shape) => {
+                self.osk.shape.warned = None;
+                if shape.is_some() {
+                    tracing::info!(shape = name, "keyboard shape read");
+                }
+                shape
+            }
+            Err(why) => {
+                if self.osk.shape.warned.as_ref() != Some(&why) {
+                    tracing::warn!(shape = name, why, "keyboard.osk_layout: the built-in keyboard stays");
+                    self.osk.shape.warned = Some(why);
+                }
+                None
+            }
+        };
+        if shape != self.osk.arrangement.shape {
+            self.osk.arrangement.shape = shape;
+            self.osk_rearranged();
+        }
+    }
+
+    fn osk_rearranged(&mut self) {
+        self.osk.baked.forget();
+        self.request_redraw();
     }
 }
 
@@ -1260,6 +1383,20 @@ fn popup_pick(popup: &Popup, x: f64) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_keymap_says_what_each_position_types() {
+        let de = keymap_of("de", "", "");
+        if de == Keymap::US {
+            return; // No xkb data here.
+        }
+        assert_eq!((de.char(21, false), de.char(44, false), de.char(26, true)), (Some('z'), Some('y'), Some('Ü')));
+        assert_eq!(de.char(41, false), Some('^'), "a dead key shows its accent");
+        assert_eq!(de.char(86, false), Some('<'), "the ISO key");
+        assert_eq!(keymap_of("fr", "", "").char(16, false), Some('a'));
+        assert_eq!(keymap_of("us", "dvorak", "").char(16, false), Some('\''));
+        assert_eq!(keymap_of("nowhere", "", ""), Keymap::US, "what xkb cannot make is the US layout");
+    }
 
     #[test]
     fn labels_stay_inside_their_keys_and_clear_of_the_hints() {

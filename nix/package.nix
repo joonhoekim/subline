@@ -28,6 +28,8 @@ let
       ../tools/session
       # The lock-style examples subline-config's tests read.
       ../tools/lock-styles
+      # And the keyboard-shape examples.
+      ../tools/osk-layouts
       # Recorded touches the gesture tests replay.
       ../traces
     ];
