@@ -88,7 +88,8 @@ impl Subline {
         R::TextureId: Clone + Send + 'static,
     {
         let (popup_window, stamp) = (self.input_popup_window(), self.layout_stamp());
-        let front = self.fullscreen_in_front(here.display);
+        let mut front = self.fullscreen_in_front(here.display);
+        front.extend(self.pip.windows().cloned());
         let Subline { displays, grids, settings, drag, space, dialogs, input_method, .. } = self;
         let Desk { shell, camera, motion, cells, grid_cells, overview, highlight, tiles, .. } = &mut *displays.list[here.display].desk;
         let scene = Scene::new(here, stamp, grids.get(here.grid), settings, *drag, shell, camera, motion, cells, grid_cells, overview, space, dialogs);

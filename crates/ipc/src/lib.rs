@@ -460,6 +460,9 @@ pub enum Action {
     Terminal,
     /// The focused window covers its whole display, or goes back to its tile.
     ToggleFullscreen,
+    /// The focused window floats in a corner of its display, picture in picture; one that has
+    /// the keyboard goes back into the grid.
+    TogglePip,
     /// As the `restart` request.
     Restart,
     /// The window that last had the keyboard before this one (Alt+Tab), then the one before
@@ -621,6 +624,39 @@ pub struct ShellState {
     /// The tray's items and, on the focused display, its tab, while there are items.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tray: Option<TrayState>,
+    /// Picture in picture windows, the one in front last.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pip: Vec<PipState>,
+}
+
+/// A picture in picture window: where it is drawn and where it comes to rest, x, y, width,
+/// height from its display's corner.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PipState {
+    pub window: Window,
+    /// The display's connector.
+    pub display: String,
+    pub rect: [i32; 4],
+    pub rest: [i32; 4],
+    /// "top-left", "top-right", "bottom-left" or "bottom-right".
+    pub corner: String,
+    /// Put away past the display's edge with a tab showing: "left" or "right".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stashed: Option<String>,
+    /// The size the app was last asked for.
+    pub size: [i32; 2],
+    /// The app's limits, 0 for none.
+    pub min: [i32; 2],
+    pub max: [i32; 2],
+    /// Keys go to it.
+    #[serde(default)]
+    pub keys: bool,
+    /// A rule made it so, not a hand.
+    #[serde(default)]
+    pub by_rule: bool,
+    /// Held by a finger or the pointer, or springing.
+    #[serde(default)]
+    pub moving: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

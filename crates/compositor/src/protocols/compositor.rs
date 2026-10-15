@@ -72,6 +72,7 @@ impl CompositorHandler for Subline {
             && let Some(w) = found
         {
             w.on_commit();
+            self.pip_commit(&w);
             // Focus came with the window when it was added; a later window may have taken it
             // since, which this does not undo.
             if !w.geometry().is_empty() {
@@ -86,7 +87,9 @@ impl CompositorHandler for Subline {
                 if toplevel.parent().is_some() && !self.dialogs.contains(&window) {
                     self.dialog_parent_changed(&window);
                 }
-                self.session_window_ready(&window);
+                if !self.pip_rules_check(&window) {
+                    self.session_window_ready(&window);
+                }
                 toplevel.send_configure();
                 self.emit(Event::WindowOpened { window: ipc_window(&window) });
             }

@@ -1,10 +1,14 @@
 //! xdg-shell: a new toplevel goes into the grid at hand, a dialog over its parent; popups are
-//! kept on their window's display. Fullscreen is asked for here and kept in `fullscreen.rs`.
+//! kept on their window's display. Fullscreen is asked for here and kept in `fullscreen.rs`;
+//! a title or app_id that changes, a move or a resize, may be picture in picture's (`pip/`).
 
 use smithay::{
     desktop::{PopupKind, Window, find_popup_root_surface, get_popup_toplevel_coords},
     output::Output,
-    reexports::wayland_server::protocol::{wl_output, wl_seat},
+    reexports::{
+        wayland_protocols::xdg::shell::server::xdg_toplevel,
+        wayland_server::protocol::{wl_output, wl_seat},
+    },
     utils::Serial,
     wayland::shell::xdg::{PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState},
 };
@@ -40,6 +44,9 @@ impl XdgShellHandler for Subline {
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        if self.pip_gone(surface.wl_surface()) {
+            return;
+        }
         if let Some(i) = self.dialogs.iter().position(|d| d.toplevel().unwrap().wl_surface() == surface.wl_surface()) {
             self.dialogs.remove(i);
             self.relayout();
@@ -84,6 +91,22 @@ impl XdgShellHandler for Subline {
     }
 
     fn grab(&mut self, _surface: PopupSurface, _seat: wl_seat::WlSeat, _serial: Serial) {}
+
+    fn title_changed(&mut self, surface: ToplevelSurface) {
+        self.pip_named(surface.wl_surface());
+    }
+
+    fn app_id_changed(&mut self, surface: ToplevelSurface) {
+        self.pip_named(surface.wl_surface());
+    }
+
+    fn move_request(&mut self, surface: ToplevelSurface, _seat: wl_seat::WlSeat, serial: Serial) {
+        self.pip_move_request(surface.wl_surface(), serial);
+    }
+
+    fn resize_request(&mut self, surface: ToplevelSurface, _seat: wl_seat::WlSeat, serial: Serial, edges: xdg_toplevel::ResizeEdge) {
+        self.pip_resize_request(surface.wl_surface(), serial, edges);
+    }
 }
 
 /// Dialogs are already laid out over their parent; a modal one is no different.

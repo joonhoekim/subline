@@ -83,6 +83,18 @@ pub enum Ask {
     Unfullscreen,
     /// A round trip: the flag is set once the compositor answered it.
     Sync(Arc<AtomicBool>),
+    /// A new title, as a page's changes.
+    Title(String),
+}
+
+/// A window like a browser's picture in picture: a title from the start, the app's size limits,
+/// and a press on it (a finger or the left button) asking to move the window.
+#[derive(Clone, Default)]
+pub struct Pip {
+    pub title: Option<String>,
+    pub min: Option<(i32, i32)>,
+    pub max: Option<(i32, i32)>,
+    pub moves: bool,
 }
 
 /// A solid-color xdg toplevel on its own thread; it redraws at every configured size.
@@ -160,11 +172,21 @@ impl TestWindow {
         Self::spawn_full(wayland_socket, app_id, color, 0, false, false, false, true)
     }
 
+    /// A window set up as `pip` says, drawn at the size it chooses until told one.
+    pub fn open_pip(wayland_socket: &Path, app_id: &str, color: u32, pip: Pip) -> Self {
+        Self::spawn_with(wayland_socket, app_id, color, 0, false, false, false, false, pip)
+    }
+
     fn spawn(wayland_socket: &Path, app_id: &str, color: u32, shadow: i32, typing: bool) -> Self {
         Self::spawn_full(wayland_socket, app_id, color, shadow, typing, false, false, false)
     }
 
     fn spawn_full(wayland_socket: &Path, app_id: &str, color: u32, shadow: i32, typing: bool, dialog: bool, framed: bool, feedback: bool) -> Self {
+        Self::spawn_with(wayland_socket, app_id, color, shadow, typing, dialog, framed, feedback, Pip::default())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn spawn_with(wayland_socket: &Path, app_id: &str, color: u32, shadow: i32, typing: bool, dialog: bool, framed: bool, feedback: bool, pip: Pip) -> Self {
         let stream = UnixStream::connect(wayland_socket).expect("connect to subline");
         let drawn_width = Arc::new(AtomicU32::new(0));
         let touch = Arc::new(TouchLog::default());
@@ -182,7 +204,7 @@ impl TestWindow {
         let (configured2, ask2, drawn2) = (configured.clone(), ask.clone(), drawn.clone());
         let heard = framed.then(|| frames.clone());
         let shown = feedback.then(|| presented.clone());
-        let thread = std::thread::spawn(move || run(stream, &app_id, color, shadow, typing, dialog, heard, shown, width, log, text2, stop2, closed2, pointer2, configured2, ask2, drawn2));
+        let thread = std::thread::spawn(move || run(stream, &app_id, color, shadow, typing, dialog, heard, shown, width, log, text2, stop2, closed2, pointer2, configured2, ask2, drawn2, pip));
         Self { configured, ask, drawn_width, drawn, closed, touch, text, frames, presented, pointer, stop, thread: Some(thread) }
     }
 }
@@ -222,8 +244,13 @@ struct State {
     framing: bool,
     presentation: Option<(WpPresentation, Arc<AtomicU32>)>,
     configured: Arc<std::sync::Mutex<(u32, u32, bool)>>,
+    /// A press asks to move the window.
+    moves: bool,
+    /// The size to draw at while the compositor gives none.
+    natural: (u32, u32),
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run(
     stream: UnixStream,
     app_id: &str,
@@ -242,6 +269,7 @@ fn run(
     configured: Arc<std::sync::Mutex<(u32, u32, bool)>>,
     ask: Arc<std::sync::Mutex<Option<Ask>>>,
     drawn: Arc<std::sync::Mutex<(u32, u32, bool)>>,
+    pip: Pip,
 ) {
     let conn = Connection::from_socket(stream).unwrap();
     let (globals, mut queue) = registry_queue_init::<State>(&conn).unwrap();
@@ -251,6 +279,15 @@ fn run(
     let shm = Shm::bind(&globals, &qh).unwrap();
     let window = xdg.create_window(compositor.create_surface(&qh), WindowDecorations::None, &qh);
     window.set_app_id(app_id);
+    if let Some(title) = &pip.title {
+        window.set_title(title.clone());
+    }
+    if let Some(min) = pip.min {
+        window.set_min_size(Some((min.0 as u32, min.1 as u32)));
+    }
+    if let Some(max) = pip.max {
+        window.set_max_size(Some((max.0 as u32, max.1 as u32)));
+    }
     window.commit();
     let dialog = dialog.then(|| {
         let d = xdg.create_window(compositor.create_surface(&qh), WindowDecorations::None, &qh);
@@ -285,6 +322,8 @@ fn run(
         framing: false,
         presentation: None,
         configured,
+        moves: pip.moves,
+        natural: if pip.min.is_some() { (480, 270) } else { (256, 256) },
     };
     if let Some(presented) = presented {
         state.presentation = Some((globals.bind(&qh, 1..=2, ()).expect("wp_presentation"), presented));
@@ -301,6 +340,7 @@ fn run(
             }
             Some(Ask::Unfullscreen) => state.window.unset_fullscreen(),
             Some(Ask::Sync(done)) => Synced::then(&conn, &qh, move || done.store(true, Ordering::Relaxed)),
+            Some(Ask::Title(title)) => state.window.set_title(title),
             None => {}
         }
         queue.flush().unwrap();
@@ -322,6 +362,13 @@ fn run(
 }
 
 impl State {
+    /// Like a browser's picture in picture: whatever pressed it moves the window.
+    fn move_from(&self, serial: u32) {
+        if let (true, Some(seat)) = (self.moves, self.seat.seats().next()) {
+            self.window.move_(&seat, serial);
+        }
+    }
+
     fn draw(&mut self, conn: &Connection, qh: &QueueHandle<Self>, width: u32, height: u32) {
         let m = self.shadow;
         let (bw, bh) = (width as i32 + 2 * m, height as i32 + 2 * m);
@@ -359,8 +406,8 @@ impl WindowHandler for State {
             window.commit();
             return;
         }
-        let width = configure.new_size.0.map_or(256, |v| v.get());
-        let height = configure.new_size.1.map_or(256, |v| v.get());
+        let width = configure.new_size.0.map_or(self.natural.0, |v| v.get());
+        let height = configure.new_size.1.map_or(self.natural.1, |v| v.get());
         *self.configured.lock().unwrap() = (width, height, configure.is_fullscreen());
         if self.frames.is_some() && !std::mem::replace(&mut self.framing, true) {
             let surface = self.window.wl_surface();
@@ -450,13 +497,14 @@ impl TouchHandler for State {
         _: &Connection,
         _: &QueueHandle<Self>,
         _: &wl_touch::WlTouch,
-        _: u32,
+        serial: u32,
         _: u32,
         _: wl_surface::WlSurface,
         _: i32,
         _: (f64, f64),
     ) {
         self.touch.downs.fetch_add(1, Ordering::Relaxed);
+        self.move_from(serial);
     }
     fn up(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: u32, _: u32, _: i32) {
         self.touch.ups.fetch_add(1, Ordering::Relaxed);
@@ -487,8 +535,9 @@ struct PointerData;
 impl wayland_client::Dispatch<wl_pointer::WlPointer, PointerData> for State {
     fn event(state: &mut Self, _: &wl_pointer::WlPointer, event: wl_pointer::Event, _: &PointerData, _: &Connection, _: &QueueHandle<Self>) {
         match event {
-            wl_pointer::Event::Button { state: wayland_client::WEnum::Value(wl_pointer::ButtonState::Pressed), .. } => {
+            wl_pointer::Event::Button { state: wayland_client::WEnum::Value(wl_pointer::ButtonState::Pressed), serial, .. } => {
                 state.pointer.buttons.fetch_add(1, Ordering::Relaxed);
+                state.move_from(serial);
             }
             wl_pointer::Event::Axis { axis, value, .. } => {
                 state.pointer.scrolls.fetch_add(1, Ordering::Relaxed);

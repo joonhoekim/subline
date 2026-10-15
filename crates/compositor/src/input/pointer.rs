@@ -148,8 +148,11 @@ impl Subline {
         if pressed && button == BTN_LEFT && !self.shell_pointer && free && self.strip_click(at) {
             return;
         }
+        if pressed && free && !self.shell_pointer && self.pip_tab_click(at) {
+            return;
+        }
         let here = self.viewport().is_some_and(|v| v.to_f64().contains(at));
-        let on_layer = self.layer_surface_under(at, self.layers_over(at)).is_some();
+        let on_layer = self.layer_surface_under(at, self.layers_over(at)).is_some() || self.pip_at(at).is_some();
         let on_shell = here && !on_layer && (self.desk().shell.view != View::Ribbon || self.desk().shell.panel.kind.is_some() || self.seam_at(at).is_some());
         let shell = pressed && on_shell && free;
         if button == BTN_LEFT && (shell || self.shell_pointer) {

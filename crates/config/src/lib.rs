@@ -11,6 +11,7 @@ pub mod displays;
 pub mod file;
 mod i18n;
 pub mod lock_style;
+pub mod pip;
 
 /// The settings format's version; files from later versions are read for the keys known here.
 pub const VERSION: i64 = 1;
@@ -125,7 +126,7 @@ const fn action(name: &'static str, label: fn() -> String, gesture: bool) -> Act
     Action { name, label, gesture }
 }
 
-const ACTION_LIST: [Action; 33] = [
+const ACTION_LIST: [Action; 34] = [
     action("focus-column-left", || tr!("action-focus-column-left"), true),
     action("focus-column-right", || tr!("action-focus-column-right"), true),
     action("focus-workspace-up", || tr!("action-focus-workspace-up"), true),
@@ -144,6 +145,7 @@ const ACTION_LIST: [Action; 33] = [
     action("narrow-column", || tr!("action-narrow-column"), false),
     action("maximize-tile", || tr!("action-maximize-tile"), true),
     action("toggle-fullscreen", || tr!("action-toggle-fullscreen"), true),
+    action("toggle-pip", || tr!("action-toggle-pip"), false),
     action("close-window", || tr!("action-close-window"), false),
     action("toggle-dock", || tr!("action-toggle-dock"), false),
     action("home", || tr!("action-home"), true),
@@ -608,6 +610,8 @@ pub struct Settings {
     /// `[control_center] tiles`: the tiles shown, in order (names from `CONTROL_CENTER_TILES`);
     /// None for all of them.
     pub control_center_tiles: Option<Vec<String>>,
+    /// `[pip] rules`: windows that are picture in picture besides the browsers' own.
+    pub pip_rules: Vec<pip::Rule>,
 }
 
 /// Control center's tiles by their names in `[control_center] tiles`, in their order when it is
@@ -616,7 +620,7 @@ pub const CONTROL_CENTER_TILES: [&str; 12] = ["wifi", "bluetooth", "airplane", "
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), given: BTreeSet::new(), bindings: Vec::new(), workspace_names: Vec::new(), grid_names: BTreeMap::new(), grid_sizes: BTreeMap::new(), dock_pinned: Vec::new(), background_image: String::new(), touch_output: String::new(), display_shader: String::new(), control_center_tiles: None }
+        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), given: BTreeSet::new(), bindings: Vec::new(), workspace_names: Vec::new(), grid_names: BTreeMap::new(), grid_sizes: BTreeMap::new(), dock_pinned: Vec::new(), background_image: String::new(), touch_output: String::new(), display_shader: String::new(), control_center_tiles: None, pip_rules: Vec::new() }
     }
 }
 
@@ -722,6 +726,10 @@ impl Settings {
                         }
                         None => warnings.push(tr!("warning-not-string-list", key = "control_center.tiles")),
                     }
+                    continue;
+                }
+                if key == "pip.rules" {
+                    settings.pip_rules = pip::read(value, &mut warnings);
                     continue;
                 }
                 if key == "touch.output" {
@@ -1055,7 +1063,7 @@ fn migrate(text: &str) -> Result<String, String> {
 }
 
 /// The top-level table `name`, made when it is not there; one written inline stays inline.
-fn section_mut<'a>(doc: &'a mut toml_edit::DocumentMut, name: &str) -> Result<&'a mut dyn toml_edit::TableLike, String> {
+pub(crate) fn section_mut<'a>(doc: &'a mut toml_edit::DocumentMut, name: &str) -> Result<&'a mut dyn toml_edit::TableLike, String> {
     if !doc.contains_key(name) {
         doc[name] = toml_edit::table();
     }

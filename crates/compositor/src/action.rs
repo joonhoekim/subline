@@ -347,6 +347,10 @@ impl Subline {
                 self.toggle_fullscreen();
                 false
             }
+            Action::TogglePip => {
+                self.toggle_pip();
+                false
+            }
             Action::ToggleKeyboard => {
                 self.osk_toggle_manual(false);
                 false
@@ -366,7 +370,7 @@ impl Subline {
                 false
             }
             Action::CloseWindow => {
-                if let Some(window) = self.layout().active_window() {
+                if let Some(window) = self.pip.keys.as_ref().or(self.layout().active_window()) {
                     window.toplevel().unwrap().send_close();
                 }
                 false

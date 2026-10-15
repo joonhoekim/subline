@@ -289,6 +289,8 @@ pub enum SurfaceId {
     /// or the lock.
     Modal,
     Dock,
+    /// Picture in picture: over every window, fullscreen ones too, under the shell.
+    Pip,
     /// Fullscreen windows, while their display rests in the ribbon: over the strip (which
     /// gives way), the handle and top layer surfaces.
     Fullscreen,
@@ -342,14 +344,15 @@ pub const SURFACES: &[Surface] = &[
     row(Osk, Some("osk"), Some(4), None, Some(0)),
     row(Modal, Some("modal"), Some(5), None, Some(2)),
     row(Dock, Some("dock"), Some(6), Some(3), None),
+    row(Pip, Some("pip"), Some(7), None, Some(6)),
     row(Fullscreen, Some("fullscreen"), None, None, None),
     row(Hints, None, None, None, None),
-    row(Top, Some("top"), Some(7), None, None),
+    row(Top, Some("top"), Some(8), None, None),
     row(Home, Some("home"), None, None, Some(1)),
     row(Cover, Some("cover"), None, Some(1), None),
-    row(Tiles, None, Some(8), Some(5), None),
-    row(Overview, Some("overview"), Some(9), Some(2), None),
-    row(Windows, None, Some(10), Some(4), None),
+    row(Tiles, None, Some(9), Some(5), None),
+    row(Overview, Some("overview"), Some(10), Some(2), None),
+    row(Windows, None, Some(11), Some(4), None),
     row(Bottom, None, None, None, None),
     row(Background, Some("bottom+background"), None, None, None),
     row(Wallpaper, None, None, None, None),
@@ -420,6 +423,7 @@ impl Subline {
             Panel => here.is_some_and(|here| self.displays.list[here.display].desk.shell.panel.claims(event)),
             Osk => self.osk_claims(event),
             Dock => here.is_some_and(|here| self.dock_claims(here, event)),
+            Pip => self.pip_claims(event),
             Tiles => self.tiles_claims(event),
             Overview => self.desk().shell.view != View::Ribbon,
             Overlay => self.layer_claims(event, &[Layer::Overlay]),
@@ -439,6 +443,7 @@ impl Subline {
             (Modal, Some(here)) => self.greeter_touch(here, t_us, event),
             (Overlay | Top, _) => self.forward_touch(t_us, event),
             (Dock, Some(here)) => self.dock_touch(here, t_us, event),
+            (Pip, _) => self.pip_touch(t_us, event),
             (Tiles, _) => self.tiles_touch(t_us, event),
             (Overview, _) => self.shell_touch(t_us, event),
             (Windows, _) => self.forward_touch(t_us, event),
@@ -483,6 +488,7 @@ impl Subline {
                 Launch => self.launch_tick(now),
                 Panel => self.pages_tick(now),
                 Chooser => self.chooser_tick(now),
+                Pip => self.pip_tick(now),
                 _ => {}
             }
         }
@@ -511,6 +517,7 @@ impl Subline {
             Panel => self.pages_animating(),
             Osd => self.osd.animating(self.frame),
             Chooser => self.chooser.animating(),
+            Pip => self.pip.animating(),
             _ => false,
         })
     }
@@ -560,6 +567,7 @@ impl Subline {
                 Bottom => self.layer_elements(&here.output, renderer, scale, Layer::Bottom, &mut elements),
                 Background => self.layer_elements(&here.output, renderer, scale, Layer::Background, &mut elements),
                 Dock => elements.extend(self.dock_elements(here, renderer, scale)),
+                Pip => elements.extend(self.pip_elements(here, renderer, scale)),
                 Fullscreen => elements.extend(self.fullscreen_elements(here, renderer, scale)),
                 Hints if touch => elements.extend(self.hint_elements(here, scale).into_iter().map(ShellElement::Solid)),
                 Home => elements.extend(self.home_elements(here, renderer, scale)),
@@ -624,15 +632,15 @@ mod tests {
         assert_eq!(
             stack,
             [
-                Cursor, DragIcon, Osd, Switcher, Chooser, Overlay, Strip, Panel, Banner, Launch, Indicator, Osk, Modal, Dock, Fullscreen, Hints, Top, Home, Cover, Tiles, Overview,
-                Windows, Bottom, Background, Wallpaper
+                Cursor, DragIcon, Osd, Switcher, Chooser, Overlay, Strip, Panel, Banner, Launch, Indicator, Osk, Modal, Dock, Pip, Fullscreen, Hints, Top, Home, Cover, Tiles,
+                Overview, Windows, Bottom, Background, Wallpaper
             ]
         );
-        assert_eq!(claim_order(), [Chooser, Banner, Panel, Overlay, Osk, Modal, Dock, Top, Tiles, Overview, Windows]);
+        assert_eq!(claim_order(), [Chooser, Banner, Panel, Overlay, Osk, Modal, Dock, Pip, Top, Tiles, Overview, Windows]);
         let modal: Vec<SurfaceId> = claim_order().into_iter().filter(|id| id.takes_part(true)).collect();
         assert_eq!(modal, [Osk, Modal], "the keyboard, then the greeter or the lock");
         assert_eq!(display_ticks(), [Panel, Cover, Overview, Dock, Windows, Tiles]);
-        assert_eq!(ticks(), [Osk, Home, Modal, Launch, Panel, Chooser]);
+        assert_eq!(ticks(), [Osk, Home, Modal, Launch, Panel, Chooser, Pip]);
         let drawn_in_modal: Vec<SurfaceId> = stack.into_iter().filter(|id| id.takes_part(true)).collect();
         assert_eq!(drawn_in_modal, [Cursor, Osk, Modal]);
     }

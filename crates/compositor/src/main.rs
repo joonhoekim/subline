@@ -44,6 +44,7 @@ mod outputs;
 mod overview;
 mod panel;
 mod perf;
+mod pip;
 mod portal;
 mod record;
 mod render;

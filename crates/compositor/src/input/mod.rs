@@ -94,6 +94,13 @@ impl Subline {
         if self.modal().is_some() {
             return;
         }
+        let pip = self.pip_at(pos);
+        if self.pip_take_keys(pip.clone()) {
+            self.keyboard_focus_update();
+        }
+        if pip.is_some() {
+            return;
+        }
         let layer = |s: &Self, layers| s.layer_surface_under(pos, layers).and_then(|(surface, _)| s.layer_of(&surface)).map(|(_, l)| l);
         let on_layer = layer(self, crate::layers::ABOVE_WINDOWS).or_else(|| self.window_at(pos).is_none().then(|| layer(self, crate::layers::UNDER_WINDOWS)).flatten());
         let was = self.layer_focus.take();

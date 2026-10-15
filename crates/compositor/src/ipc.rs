@@ -402,7 +402,7 @@ impl Subline {
             Request::Inputs => Ok(Response::Inputs(self.inputs_state())),
             Request::HomeApps => Ok(Response::HomeApps(self.home_targets())),
             Request::CloseWindow(id) => {
-                let window = self.grids.windows().find(|w| window_id(w) == id).cloned().ok_or_else(|| format!("no window {id}"))?;
+                let window = self.grids.windows().chain(self.pip.windows()).find(|w| window_id(w) == id).cloned().ok_or_else(|| format!("no window {id}"))?;
                 window.toplevel().unwrap().send_close();
                 Ok(Response::Handled)
             }
@@ -498,6 +498,7 @@ impl Subline {
             control: None,
             chooser: self.chooser_state(),
             tray: None,
+            pip: self.pip_state(),
         }
     }
 

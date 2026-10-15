@@ -20,7 +20,7 @@ use smithay::{
         wayland_server::{Display, DisplayHandle, protocol::wl_surface::WlSurface},
     },
     utils::{Logical, Point, Rectangle},
-    wayland::socket::ListeningSocketSource,
+    wayland::{shell::wlr_layer::Layer, socket::ListeningSocketSource},
 };
 
 use subline_gesture::Recognizer;
@@ -79,6 +79,8 @@ pub struct Subline {
     /// Windows covering their whole display wherever their cell shows in the ribbon; their
     /// tiles stay as they were underneath.
     pub fullscreen: Vec<Window>,
+    /// Windows floating in a corner of their display, out of the grids.
+    pub pip: crate::pip::Pip,
     /// Every grid by number, each display's shown one among them.
     pub grids: crate::grids::Grids,
     pub popups: PopupManager,
@@ -203,6 +205,7 @@ impl Subline {
             outputs: crate::outputs::Outputs::load(),
             dialogs: Vec::new(),
             fullscreen: Vec::new(),
+            pip: Default::default(),
             grids: Default::default(),
             popups: PopupManager::default(),
             keys: Default::default(),
@@ -371,36 +374,42 @@ impl Subline {
         self.space
             .elements()
             .rev()
+            .filter(|w| !self.pip.has(w))
             .find(|w| self.space.element_geometry(w).is_some_and(|g| g.to_f64().contains(pos)))
             .cloned()
     }
 
-    /// The client surface at `pos` as drawn in the ribbon: layer surfaces above the windows,
-    /// the windows (popups first), layer surfaces under them; while locked only lock surfaces.
+    /// The client surface at `pos` as drawn in the ribbon: the overlay layer, picture in
+    /// picture, the top layer, the windows (popups first), layer surfaces under them; while
+    /// locked only lock surfaces.
     pub fn surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
         if self.lock.locked {
             return self.lock_surface_under(pos);
         }
-        self.layer_surface_under(pos, self.layers_over(pos))
+        let top: &[Layer] = if self.layers_over(pos).contains(&Layer::Top) { &[Layer::Top] } else { &[] };
+        self.layer_surface_under(pos, &[Layer::Overlay])
+            .or_else(|| self.pip_surface_under(pos))
+            .or_else(|| self.layer_surface_under(pos, top))
             .or_else(|| self.window_surface_under(pos))
             .or_else(|| self.layer_surface_under(pos, crate::layers::UNDER_WINDOWS))
     }
 
     /// Where the pointer is over a client: in the ribbon whatever is drawn there, in home and
-    /// the overview only layer surfaces above the shell; nothing over the greeter.
+    /// the overview only layer surfaces above the shell and picture in picture; nothing over
+    /// the greeter.
     pub fn pointer_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
         match self.modal() {
             Some(crate::surfaces::ModalKind::Greeter) => None,
             Some(crate::surfaces::ModalKind::Lock) => self.lock_surface_under(pos),
             None if self.desk().shell.view == subline_ipc::View::Ribbon => self.surface_under(pos),
-            None => self.layer_surface_under(pos, self.layers_over(pos)),
+            None => self.layer_surface_under(pos, &[Layer::Overlay]).or_else(|| self.pip_surface_under(pos)).or_else(|| self.layer_surface_under(pos, self.layers_over(pos))),
         }
     }
 
     fn window_surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
         let origin = |w: &Window| self.space.element_location(w).map(|l| l - w.geometry().loc);
         // Popups may lie outside their window's column.
-        let popup = self.space.elements().rev().find_map(|w| {
+        let popup = self.space.elements().rev().filter(|w| !self.pip.has(w)).find_map(|w| {
             let o = origin(w)?;
             w.surface_under(pos - o.to_f64(), WindowSurfaceType::POPUP).map(|(s, p)| (s, (p + o).to_f64()))
         });
@@ -416,6 +425,7 @@ impl Subline {
     pub fn window_for_surface(&self, surface: &WlSurface) -> Option<Window> {
         self.all_windows()
             .chain(&self.dialogs)
+            .chain(self.pip.windows())
             .find(|w| w.toplevel().unwrap().wl_surface() == surface)
             .cloned()
     }
@@ -452,15 +462,18 @@ impl Subline {
                 moved.push(output);
             }
         }
+        mapped.extend(self.pip.windows().cloned());
         let stale: Vec<_> = self.space.elements().filter(|e| !mapped.contains(e)).cloned().collect();
         for window in stale {
             self.space.unmap_elem(&window);
         }
+        self.pip_place();
         self.layouts_changed();
 
         let focus_key = (self.layout().active_workspace(), focus.as_ref().map(window_id));
         if self.last_focus != Some(focus_key) {
             self.last_focus = Some(focus_key);
+            self.pip_take_keys(None);
             self.emit(subline_ipc::Event::FocusChanged { workspace: focus_key.0, window: focus_key.1 });
         }
 
