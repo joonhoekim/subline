@@ -668,7 +668,7 @@ fn frames_come_at_each_displays_vblank() {
         drop((panel, monitor));
 
         // A GL client drawing every frame (dmabufs from the GPU) makes a page flip at each vblank.
-        if Command::new("es2gears_wayland").arg("--help").stdout(Stdio::null()).stderr(Stdio::null()).status().is_err() {
+        if Command::new("es2gears_wayland").env("WAYLAND_DISPLAY", "none").stdout(Stdio::null()).stderr(Stdio::null()).status().is_err() {
             note(setup, "es2gears_wayland not installed (mesa-utils): page flips per vblank not checked");
             return;
         }
