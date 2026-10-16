@@ -33,9 +33,10 @@ const NUMBER_FONT: f32 = 22.0;
 const DOWN: f64 = 0.82;
 /// How far a map of another grid comes in from.
 const SIDE: f64 = 14.0;
-const BG: [u8; 4] = [18, 18, 23, 158];
-const USED: [u8; 4] = [255, 255, 255, 87];
-const IDLE: [u8; 4] = [255, 255, 255, 31];
+/// Premultiplied.
+const BG: [u8; 4] = [11, 11, 14, 158];
+const USED: [u8; 4] = [87, 87, 87, 87];
+const IDLE: [u8; 4] = [31, 31, 31, 31];
 /// The grid come to grows from this when its number is later, shrinks from its inverse.
 const LEAN: f64 = 0.94;
 
