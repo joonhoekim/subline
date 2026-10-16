@@ -430,11 +430,13 @@ impl Dock {
             (false, true) => BACKDROP,
             (false, false) => BACKDROP_LIGHT,
         };
-        let panel = paint.rounded(backdrop.size, RADIUS_LARGE, fill, scale);
+        let radius = crate::parts::radius(RADIUS_LARGE);
+        let panel = paint.rounded(backdrop.size, radius, fill, scale);
         elements.extend(panel.shell(renderer, backdrop.loc, scale, layout.alpha));
         if outline {
-            let ring = Rectangle::<i32, Logical>::new((backdrop.loc.x - 1, backdrop.loc.y - 1).into(), (backdrop.size.w + 2, backdrop.size.h + 2).into());
-            let edge = paint.rounded(ring.size, RADIUS_LARGE + 1, if looked { pal().edge } else { OUTLINE }, scale);
+            let e = if looked { crate::parts::edge() } else { 1 };
+            let ring = Rectangle::<i32, Logical>::new((backdrop.loc.x - e, backdrop.loc.y - e).into(), (backdrop.size.w + 2 * e, backdrop.size.h + 2 * e).into());
+            let edge = paint.rounded(ring.size, radius + e, if looked { pal().edge } else { OUTLINE }, scale);
             elements.extend(edge.shell(renderer, ring.loc, scale, layout.alpha));
         }
         elements
@@ -528,11 +530,11 @@ impl Dock {
             let loc = Point::from((row.loc.x + 2 * MENU_PAD, row.loc.y + (row.size.h - label.size.h) / 2));
             elements.extend(label.shell(renderer, loc, scale, 1.0));
             if pressed == Some(choice) {
-                shades.extend(paint.rounded(row.size, RADIUS - MENU_PAD, pal().raised, scale).shell(renderer, row.loc, scale, 1.0));
+                shades.extend(paint.rounded(row.size, crate::parts::radius(RADIUS - MENU_PAD), pal().raised, scale).shell(renderer, row.loc, scale, 1.0));
             }
         }
         elements.extend(shades);
-        elements.extend(paint.rounded(panel.size, RADIUS, pal().panel_bg, scale).shell(renderer, panel.loc, scale, 1.0));
+        elements.extend(paint.rounded(panel.size, crate::parts::radius(RADIUS), pal().panel_bg, scale).shell(renderer, panel.loc, scale, 1.0));
         elements
     }
 

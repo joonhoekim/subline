@@ -366,7 +366,7 @@ impl crate::panel::Panel {
                     let inset = PEEK_INSET * k;
                     let peek = Rectangle::<i32, Logical>::new((at.x + inset, at.y + size.h + PEEK * k - 2 * RADIUS).into(), (size.w - 2 * inset, 2 * RADIUS).into());
                     let color = if crate::parts::outlined() { [pal().edge, pal().raised][k as usize - 1] } else { PEEK_BG[k as usize - 1] };
-                    parts.extend(draw.paint.rounded(peek.size, RADIUS, color, scale).shell(&mut *draw.renderer, peek.loc, scale, alpha));
+                    parts.extend(draw.paint.rounded(peek.size, crate::parts::radius(RADIUS), color, scale).shell(&mut *draw.renderer, peek.loc, scale, alpha));
                 }
             }
             shown(&mut elements, extent, parts);

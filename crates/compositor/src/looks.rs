@@ -21,7 +21,7 @@ impl Looks {
             return base.look();
         }
         let result = match &self.watch {
-            None => Err("not a look: default, dots or a file's name of letters, digits, - and _".to_owned()),
+            None => Err(format!("not a look: {} or a file's name of letters, digits, - and _", Base::NAMES.join(", "))),
             Some(watch) => look_file::load(&watch.path).map_err(|e| format!("{}: {e}", watch.path.display())),
         };
         match result {
@@ -66,6 +66,10 @@ impl Subline {
     fn look_set(&mut self, look: Look) {
         if look::set(look) {
             tracing::info!(base = ?look.base, "look");
+            if self.paint.set_mono(look.parts.font == look::Font::Mono) {
+                self.osk.baked.forget();
+                self.home.forget_apps();
+            }
             self.layouts_changed();
             self.request_redraw();
         }

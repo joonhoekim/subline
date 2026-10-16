@@ -127,7 +127,7 @@ where
     if crate::parts::outlined() {
         elements.extend(crate::parts::edged(paint, renderer, mark, mark.size.h / 2, pal().panel_bg, pal().lit, scale, 1.0));
     } else {
-        elements.extend(paint.rounded(mark.size, mark.size.h / 2, pal().accent, scale).shell(renderer, mark.loc, scale, 1.0));
+        elements.extend(paint.rounded(mark.size, crate::parts::radius(mark.size.h / 2), pal().accent, scale).shell(renderer, mark.loc, scale, 1.0));
     }
     elements
 }

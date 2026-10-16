@@ -444,10 +444,11 @@ impl Home {
             }
             texts.push((text, FONT_BODY, color, Point::from((center_x, top))));
             if crate::parts::outlined() {
-                let line = Rectangle::new((field.loc.x, field.loc.y + field.size.h - 1).into(), (field.size.w, 1).into());
+                let e = crate::parts::edge();
+                let line = Rectangle::new((field.loc.x, field.loc.y + field.size.h - e).into(), (field.size.w, e).into());
                 search.extend(paint.rounded(line.size, 0, pal().edge, scale).shell(renderer, line.loc, scale, alpha));
             } else {
-                search.extend(paint.rounded(field.size, field.size.h / 2, pal().field_bg, scale).shell(renderer, field.loc, scale, alpha));
+                search.extend(paint.rounded(field.size, crate::parts::radius(field.size.h / 2), pal().field_bg, scale).shell(renderer, field.loc, scale, alpha));
             }
         }
         if cells.is_empty() && !query.is_empty() {
@@ -472,7 +473,7 @@ impl Home {
                 elements.extend(i.shell(renderer, icon, scale, alpha));
             } else if let crate::icons::Lookup::Missing = lookup {
                 // Set with home's other text, by its top centre.
-                grid_texts.push((crate::draw::initial_of(name), TILE_FONT, pal().white, icon.loc + Point::from((ICON / 2, (ICON - TILE_FONT as i32 * 5 / 4) / 2))));
+                grid_texts.push((crate::draw::initial_of(name), TILE_FONT, crate::theme::WHITE, icon.loc + Point::from((ICON / 2, (ICON - TILE_FONT as i32 * 5 / 4) / 2))));
                 tiles.push((icon, crate::draw::app_tile_color(Some(name))));
             }
             let label = self.fitted.entry(cell.app).or_insert_with(|| paint.fit(name, FONT_LABEL, CELL.0 - 8)).clone();

@@ -14,7 +14,10 @@
    - 수치(`meter`): 막대 / 점 줄
    - 켜고 끄기(`toggle`): 칠 / 점 하나
    - 카드(`card`): 칠 / 테두리
-   앱 아이콘은 어느 묶음에서나 그대로다(사람 결정).
+   - 테두리 굵기(`edge`): 1 / 2 px. 테두리 카드, 패널 판, 독, 제어 센터의 카드가 쓴다.
+   - 모서리(`corners`): 둥근 / 네모(반지름 3 px). 카드, 패널 판, 독, OSD, 타일, 아이콘 단추, 알림, 워크스페이스 목록의 모서리다. 점(켜짐 점, 수치의 점, 손잡이)은 늘 둥글다.
+   - 글꼴(`font`): 셸 글꼴 / 고정폭. 고정폭은 글꼴 목록(fontdb)의 monospace 이름(cosmic-text의 기본은 Noto Sans Mono)이고, 없으면 처음 찾은 고정폭 글꼴이다. 한글은 글꼴 대체로 그려진다.
+   앱 아이콘은 어느 묶음에서나 그대로다(사람 결정). symbolic 아이콘(제어 센터 등의 흰 아이콘)은 묶음의 `icon` 색으로 칠한다. 아이콘 없는 앱의 색 판 위 머리글자도 아이콘 대신이라 늘 흰색이다.
 3. **화면 배치**: 무엇이 어디에 놓이는지는 화면 코드가 정한다. 배치는 제스처와 묶여 있어 묶음이나 사용자 파일이 바꾸지 않는다(사람 결정). 잠금 화면의 사용자 스타일은 지금처럼 그 화면에만 있다.
 
 ## 묶음
@@ -23,10 +26,16 @@
 | --- | --- | --- |
 | `default` | 지금의 셸 | 셸 글꼴, 막대, 칠, 칠 |
 | `dots` | 검정 판, 흰 점, 빨강 경고(잠금 화면 E·시스템 탭 점과 같은 색) | 점 글꼴, 점 줄, 점 하나, 테두리 |
+| `contrast`(고대비) | 검정 판과 바탕, 흰 글자·켜진 점·테두리, 꺼진 점은 가운데 회색(검정에 4.5:1), 강조는 파랑 하나 | 셸 글꼴, 점 줄, 점 하나, 테두리 2 px |
+| `terminal`(단말기) | 검정 바탕, 초록(#33ff66) 글자·켜진 점·아이콘, 흐린 초록 흐림·꺼진 점·테두리 | 셸 글꼴(고정폭), 점 줄, 점 하나, 테두리, 네모 모서리 |
+| `braun`(브라운) | 어두운 따뜻한 회색 판(#2b2a28)과 바탕(#1f1e1c), 미색 글자, 켜짐은 주황(#ff6a13) 하나 | 셸 글꼴, 막대, 칠, 칠 |
 
-- `appearance.look`("모양 묶음", 기본 `default` \[잠정\]): `default`, `dots`, 또는 사용자 묶음 파일의 이름. 바꾸면 바로 걸린다.
-- 묶음은 어두운 판만 있어도 된다(사람 결정: "dark only theme"). `dots`는 `appearance.dark`와 상관없이 어둡다. `appearance.dark`는 앱에 알리는 값으로 남는다.
-- 화면마다 고르는 것은 묶음보다 앞선다: `panel.system_style`에 `follow`(기본 \[잠정\])를 더했다. `follow`면 `default` 묶음에서는 목록, `dots` 묶음에서는 점이다. `lock.style`은 그대로다(기본 E가 이미 점 모양이다).
+`contrast`는 보기 쉬움을 위한 것이다 \[잠정\]: 글자는 모두 검정에 7:1을 넘고(흐린 글자도 #aaaaaa), 강조색은 검정 바탕과 그 위의 흰 글자(알림 개수, 고른 줄) 둘 다에 4.5:1을 넘는 파랑(#006cff)이다. 노랑은 검정에는 더 잘 보이지만 셸이 강조색 위에 흰 글자를 쓰는 자리에서 읽히지 않아 고르지 않았다(`look.rs`의 시험이 비를 확인한다). 설정 앱의 접근성 페이지에는 줄을 따로 두지 않았다: 같은 설정이 두 곳에 있게 되므로, 설정 찾기의 낱말(고대비, contrast)이 모양 페이지로 이끈다.
+`braun`의 주황 칠 위 미색 글자는 비가 2.4:1이라 고대비가 아니다 \[잠정\].
+
+- `appearance.look`("모양 묶음", 기본 `default` \[잠정\]): `default`, `dots`, `contrast`, `terminal`, `braun`, 또는 사용자 묶음 파일의 이름. 바꾸면 바로 걸린다.
+- 묶음은 어두운 판만 있어도 된다(사람 결정: "dark only theme"). 내장 묶음은 모두 `appearance.dark`와 상관없이 어둡다. `appearance.dark`는 앱에 알리는 값으로 남는다.
+- 화면마다 고르는 것은 묶음보다 앞선다: `panel.system_style`에 `follow`(기본 \[잠정\])를 더했다. `follow`면 묶음이 정한다(`Base::system_style`): `dots`·`contrast`·`terminal`은 점, `default`·`braun`은 목록이다. `lock.style`은 그대로다(기본 E가 이미 점 모양이다).
 - 눌리는 자리의 크기와 위치는 묶음과 상관없이 같다. 시험의 좌표가 묶음마다 같은 이유다.
 
 ## 따르는 화면
@@ -56,7 +65,7 @@
 `~/.config/subline/look/<이름>.toml`(`$XDG_CONFIG_HOME`). 데이터만 있고 실행되는 것, 다른 파일을 가리키는 것은 없다. 고치면 바로 다시 읽는다. 모르는 키나 잘못된 값이 있으면 통째로 망가진 것으로 보고 경고를 한 번 남긴 뒤 `default`로 그린다.
 
 ```toml
-base = "dots"            # default | dots, 여기서 시작해 다른 것만 적는다
+base = "dots"            # default | dots | contrast | terminal | braun, 여기서 시작해 다른 것만 적는다
 
 [colors]                 # "#rrggbb" 또는 "#rrggbbaa"
 lit = "#ffb000"
@@ -67,13 +76,17 @@ numbers = "dots"         # shell | dots
 meter = "dots"           # bar | dots
 toggle = "dot"           # fill | dot
 card = "outline"         # fill | outline
+edge = 2                 # 1 | 2 (px)
+corners = "square"       # round | square
+font = "mono"            # shell | mono
 ```
 
-색의 이름: `text`, `dim`, `muted`, `faint`, `dim_cool`, `faint_cool`, `accent`, `amber`, `red`, `panel`, `osd`, `card`, `raised`, `field`, `track`, `hole`, `edge`, `lit`, `unlit`, `ground`. 예시는 `tools/looks/`에 있다.
+색의 이름: `text`, `dim`, `muted`, `faint`, `dim_cool`, `faint_cool`, `accent`, `amber`, `red`, `panel`, `osd`, `card`, `raised`, `field`, `track`, `hole`, `edge`, `lit`, `unlit`, `ground`, `icon`(symbolic 아이콘). 예시는 `tools/looks/`에 있다.
 
 ## 코드
 
-- `subline-desktop`의 `look`: 팔레트와 부품, 내장 묶음 `DEFAULT`·`DOTS`, 프로세스에 하나인 지금 묶음(`pal()`, `parts()`, `generation()`).
+- `subline-desktop`의 `look`: 팔레트와 부품, 내장 묶음 `DEFAULT`·`DOTS`·`CONTRAST`·`TERMINAL`·`BRAUN`, 프로세스에 하나인 지금 묶음(`pal()`, `parts()`, `generation()`).
 - `subline-config`의 `look_file`: 사용자 묶음 파일을 읽는다(`lock_style`과 같은 규칙).
 - 컴포지터의 `looks.rs`: 설정에서 묶음을 고르고 파일을 지켜본다. 바뀌면 배치를 다시 하고 다시 그린다(홈의 굽기 키에 `generation`).
-- 컴포지터의 `parts.rs`: 점 숫자, 점 줄, 테두리 카드. 제어 센터의 `Canvas`도 같은 것(`card`, `meter`, `numerals`, `dots`)을 쓴다.
+- 컴포지터의 `parts.rs`: 점 숫자, 점 줄, 테두리 카드, 모서리(`radius(r)`: 그리는 자리가 둥근 반지름을 넘기면 묶음의 모서리로 바꾼다), 테두리 굵기(`edge`, `inside`). 제어 센터의 `Canvas`도 같은 것(`card`, `meter`, `numerals`, `dots`)을 쓴다.
+- 글꼴: `Paint::set_mono`가 묶음이 바뀔 때 글자와 잰 크기를 버리고(글자 크기와 같은 방식), 홈의 앱 이름과 화상 키보드의 텍스처도 다시 굽는다. 상태 글리프와 잠금 화면의 글리프는 묶음의 세대로 다시 그린다. symbolic 아이콘은 모양(알파)을 갖고 있다가 `icon` 색이 바뀌면 다시 칠한다.

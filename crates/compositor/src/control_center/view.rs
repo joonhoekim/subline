@@ -135,10 +135,11 @@ impl Canvas {
 
     /// A card in `fill`, outlined where the look outlines cards.
     pub fn card(&mut self, rect: Rectangle<i32, Logical>, radius: i32, fill: [u8; 4], alpha: f32) {
-        let radius = radius.min(rect.size.h / 2);
-        if crate::parts::outlined() && rect.size.w > 2 && rect.size.h > 2 {
-            let inner = Rectangle::new(rect.loc + Point::from((1, 1)), rect.size - Size::from((2, 2)));
-            self.shapes.push((inner, (radius - 1).max(0), fill, alpha));
+        let radius = crate::parts::radius(radius).min(rect.size.h / 2);
+        let e = crate::parts::edge();
+        if crate::parts::outlined() && rect.size.w > 2 * e && rect.size.h > 2 * e {
+            let (inner, r) = crate::parts::inside(rect, radius);
+            self.shapes.push((inner, r, fill, alpha));
             self.shapes.push((rect, radius, pal().edge, alpha));
         } else {
             self.shapes.push((rect, radius, fill, alpha));
@@ -221,7 +222,7 @@ impl Canvas {
             elements.extend(paint.rounded(cap.size, 6, KEY_CAP_BG, scale).shell(renderer, cap.loc, scale, 1.0));
         }
         for (rect, color, p) in self.fills {
-            elements.extend(crate::draw::progress_fill(paint, renderer, rect, rect.size.h / 2, color, p, scale, 1.0));
+            elements.extend(crate::draw::progress_fill(paint, renderer, rect, crate::parts::radius(rect.size.h / 2), color, p, scale, 1.0));
         }
         for (rect, radius, color, alpha) in self.shapes {
             elements.extend(paint.rounded(rect.size, radius.min(rect.size.h / 2), color, scale).shell(renderer, rect.loc, scale, alpha));
@@ -415,7 +416,7 @@ impl crate::panel::Panel {
                 if crate::parts::outlined() {
                     header.card(*rect, BUTTON / 2, if on { pal().edge } else { pal().panel_bg }, 1.0);
                 } else {
-                    header.shape(*rect, BUTTON / 2, if on { pal().accent } else { pal().raised });
+                    header.shape(*rect, crate::parts::radius(BUTTON / 2), if on { pal().accent } else { pal().raised });
                 }
             }
         }

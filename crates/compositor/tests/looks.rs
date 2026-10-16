@@ -1,5 +1,6 @@
 //! Looks: the shell drawn in another look at once, a look file of one's own read again as it
-//! changes, and control center's round icons four to a row.
+//! changes, control center's round icons four to a row, and the other built-in looks' colours and
+//! parts.
 
 mod common;
 
@@ -78,4 +79,49 @@ fn control_center_icons_go_four_to_a_row_and_a_menu_opens_on_a_long_press() {
     c.cc_hold("tile:keyboard");
     c.wait_still();
     assert!(!hit(&c, "menu:follow"), "and shut again");
+}
+
+/// The control center in `look` with tiles, after the backdrop turned `want`.
+fn tiles_in(look: &str, want: [u8; 3]) -> Compositor {
+    let c = Compositor::start_configured(SIZE, 0, "version = 1\n");
+    c.wait_still();
+    c.configure(&format!("version = 1\n[appearance]\nlook = \"{look}\"\n[control_center]\nlayout = \"tiles\"\n"));
+    ground(&c, want);
+    c.action(Action::ControlCenter);
+    c.wait_still();
+    c
+}
+
+/// Each tile's dot at its right end.
+fn pip(r: [i32; 4]) -> (usize, usize) {
+    ((r[0] + r[2] - 13) as usize, (r[1] + r[3] / 2) as usize)
+}
+
+#[test]
+fn the_high_contrast_look_is_white_on_black_with_a_thick_edge() {
+    let c = tiles_in("contrast", [0, 0, 0]);
+    let panel = wait_for("the panel", || c.state().control.map(|s| s.rect));
+    let shot = c.screenshot();
+    let (x, y) = (panel[0] as usize, (panel[1] + panel[3] / 2) as usize);
+    assert_eq!([shot.pixel((x, y)), shot.pixel((x + 1, y)), shot.pixel((x + 2, y))], [[255; 3], [255; 3], [0; 3]], "two white columns, then the black panel");
+    assert_eq!(shot.pixel(pip(rect(&c, "tile:dark_style"))), [255, 255, 255]);
+    assert_eq!(shot.pixel(pip(rect(&c, "tile:rotation_lock"))), [118, 118, 118]);
+}
+
+#[test]
+fn the_terminal_look_is_green_and_square() {
+    let c = tiles_in("terminal", [0, 0, 0]);
+    let shot = c.screenshot();
+    let tile = rect(&c, "tile:dark_style");
+    assert_eq!(shot.pixel(pip(tile)), [51, 255, 102], "the dot on");
+    assert_eq!(shot.pixel(((tile[0] + 3) as usize, tile[1] as usize)), [34, 176, 72], "the edge reaches near the corner: a round one would be 12 px off");
+}
+
+#[test]
+fn the_braun_look_is_warm_grey_with_orange_for_on() {
+    let c = tiles_in("braun", [31, 30, 28]);
+    let shot = c.screenshot();
+    let left = |r: [i32; 4]| ((r[0] + 6) as usize, (r[1] + r[3] / 2) as usize);
+    assert_eq!(shot.pixel(left(rect(&c, "tile:dark_style"))), [255, 106, 19]);
+    assert_eq!(shot.pixel(left(rect(&c, "tile:rotation_lock"))), [62, 60, 57]);
 }

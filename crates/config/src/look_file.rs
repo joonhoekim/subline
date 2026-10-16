@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use subline_desktop::look::{Base, Card, Look, Meter, Numbers, Toggle};
+use subline_desktop::look::{Base, Card, Corners, Font, Look, Meter, Numbers, Toggle};
 
 use crate::lock_style::{MAX_BYTES, valid_name};
 
@@ -54,6 +54,10 @@ pub fn parse(text: &str) -> Result<Look, String> {
             "parts" => {
                 let parts = value.as_table().ok_or("parts: a table")?;
                 for (name, value) in parts {
+                    if name == "edge" {
+                        look.parts.edge = value.as_integer().filter(|w| matches!(w, 1 | 2)).ok_or("parts.edge: 1 or 2")? as i32;
+                        continue;
+                    }
                     let word = value.as_str().ok_or_else(|| format!("parts.{name}: a word"))?;
                     let bad = |choices: &str| format!("parts.{name}: {word:?} is not one of {choices}");
                     match name.as_str() {
@@ -61,7 +65,9 @@ pub fn parse(text: &str) -> Result<Look, String> {
                         "meter" => look.parts.meter = [("bar", Meter::Bar), ("dots", Meter::Dots)].into_iter().find(|(w, _)| *w == word).ok_or_else(|| bad("bar, dots"))?.1,
                         "toggle" => look.parts.toggle = [("fill", Toggle::Fill), ("dot", Toggle::Dot)].into_iter().find(|(w, _)| *w == word).ok_or_else(|| bad("fill, dot"))?.1,
                         "card" => look.parts.card = [("fill", Card::Fill), ("outline", Card::Outline)].into_iter().find(|(w, _)| *w == word).ok_or_else(|| bad("fill, outline"))?.1,
-                        _ => return Err(format!("parts.{name}: not a part (numbers, meter, toggle, card)")),
+                        "corners" => look.parts.corners = [("round", Corners::Round), ("square", Corners::Square)].into_iter().find(|(w, _)| *w == word).ok_or_else(|| bad("round, square"))?.1,
+                        "font" => look.parts.font = [("shell", Font::Shell), ("mono", Font::Mono)].into_iter().find(|(w, _)| *w == word).ok_or_else(|| bad("shell, mono"))?.1,
+                        _ => return Err(format!("parts.{name}: not a part (numbers, meter, toggle, card, edge, corners, font)")),
                     }
                 }
             }
@@ -87,6 +93,20 @@ mod tests {
     }
 
     #[test]
+    fn edge_corners_and_font_are_parts_too() {
+        let look = parse("base = \"terminal\"\n[parts]\nedge = 2\ncorners = \"round\"\nfont = \"shell\"\n").unwrap();
+        assert_eq!((look.base, look.parts.edge, look.parts.corners, look.parts.font), (Base::Terminal, 2, Corners::Round, Font::Shell));
+        let look = parse("[parts]\ncorners = \"square\"\nfont = \"mono\"\n[colors]\nicon = \"#33ff66\"\n").unwrap();
+        assert_eq!((look.parts.edge, look.parts.corners, look.parts.font, look.palette.icon), (1, Corners::Square, Font::Mono, [0x33, 0xff, 0x66, 255]));
+        for broken in ["[parts]\nedge = 3", "[parts]\nedge = 0", "[parts]\nedge = \"2\"", "[parts]\nedge = 1.5", "[parts]\ncorners = \"bevel\"", "[parts]\nfont = \"serif\"", "[parts]\nfont = 1"] {
+            assert!(parse(broken).is_err(), "{broken}");
+        }
+        for name in ["contrast", "braun"] {
+            assert_eq!(parse(&format!("base = \"{name}\"")).map(|l| l.base), Ok(Base::parse(name).unwrap()));
+        }
+    }
+
+    #[test]
     fn the_examples_are_good_looks() {
         for text in [include_str!("../../../tools/looks/amber.toml"), include_str!("../../../tools/looks/soft.toml")] {
             assert!(parse(text).is_ok(), "{text}");
@@ -95,7 +115,7 @@ mod tests {
 
     #[test]
     fn built_in_names_are_no_files() {
-        assert!(path("dots").is_none() && path("default").is_none() && path("../x").is_none());
+        assert!(Base::NAMES.iter().all(|n| path(n).is_none()) && path("../x").is_none());
         assert!(path("night").is_some_and(|p| p.ends_with("look/night.toml")));
     }
 }
