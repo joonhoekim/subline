@@ -30,7 +30,7 @@ fn the_dots_look_takes_the_shell_at_once() {
     let c = Compositor::start_configured(SIZE, 0, "version = 1\n");
     c.wait_still();
     ground(&c, DEFAULT_GROUND);
-    c.configure("version = 1\n[appearance]\nlook = \"dots\"\n");
+    c.configure("version = 1\n[appearance]\nlook = \"dots\"\n[control_center]\nlayout = \"tiles\"\n");
     ground(&c, [0, 0, 0]);
 
     c.action(Action::ControlCenter);
@@ -63,7 +63,7 @@ fn a_look_file_of_ones_own_is_read_again_when_it_changes() {
 
 #[test]
 fn control_center_icons_go_four_to_a_row_and_a_menu_opens_on_a_long_press() {
-    let c = Compositor::start_configured(SIZE, 0, "version = 1\n[control_center]\nlayout = \"icons\"\n");
+    let c = Compositor::start_configured(SIZE, 0, "version = 1\n");
     c.action(Action::ControlCenter);
     c.wait_still();
     let first: Vec<[i32; 4]> = ["wifi", "bluetooth", "airplane", "rotation_lock"].iter().map(|t| rect(&c, &format!("tile:{t}"))).collect();

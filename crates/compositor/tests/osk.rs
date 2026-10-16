@@ -326,7 +326,7 @@ fn following_a_physical_keyboard_and_taking_over_from_the_tile() {
 fn the_keyboard_tile_opens_a_menu_to_follow_the_physical_keyboard() {
     const CARD: [u8; 3] = [46, 49, 56];
     const TRACK: [u8; 3] = [70, 72, 78];
-    let compositor = Compositor::start_rotated("952x1520", 0);
+    let compositor = Compositor::start_configured("952x1520", 0, "version = 1\n[control_center]\nlayout = \"tiles\"\n");
     control_center(&compositor);
     let menu = |c: &Compositor| c.cc().hits.into_iter().find(|h| h.name == "menu:follow").map(|h| h.rect);
     assert_eq!(menu(&compositor), None, "shut");

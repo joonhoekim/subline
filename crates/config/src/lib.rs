@@ -461,7 +461,7 @@ pub static KNOBS: &[Knob] = &[
         key: "control_center.layout",
         title: || tr!("setting-control-center-layout"),
         kind: Kind::Choice(&["tiles", "icons"]),
-        default: Value::Choice("tiles"),
+        default: Value::Choice("icons"),
         unit: Unit::Plain,
         about: || tr!("setting-control-center-layout-about"),
     },

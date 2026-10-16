@@ -60,7 +60,7 @@ fn the_tiles_follow_the_settings_list_and_grow_with_the_text() {
     assert_eq!(all, expected, "every tile but recording, which needs a recorder");
     shot(&c, "tiles");
 
-    c.configure("version = 1\n[control_center]\ntiles = [\"lock\", \"wifi\", \"airplane\"]\n[appearance]\ntext_scale = 1.5\n");
+    c.configure("version = 1\n[control_center]\nlayout = \"tiles\"\ntiles = [\"lock\", \"wifi\", \"airplane\"]\n[appearance]\ntext_scale = 1.5\n");
     wait_for("the list", || (c.cc().tiles.len() == 3).then_some(()));
     let state = c.cc();
     assert_eq!(state.tiles.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["lock", "wifi", "airplane"]);
