@@ -271,7 +271,7 @@ pub static PAGES: &[Page] = &[
         words: || tr!("page-strip-words"),
         groups: &[
             Group { title: || tr!("display-strip"), keys: &["strip.ribbon_icons", "strip.grid_map"] },
-            Group { title: || tr!("display-panel"), keys: &["panel.calendar_tab", "panel.system_tab", "panel.system_style", "panel.media_tab", "panel.tray_tab", "monitor.sensors"] },
+            Group { title: || tr!("display-panel"), keys: &["panel.calendar_tab", "panel.system_tab", "panel.system_style", "panel.media_tab", "panel.tray_tab", "monitor.sensors", "control_center.layout"] },
         ],
         build: display_page::page,
     },

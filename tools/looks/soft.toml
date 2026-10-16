@@ -1,0 +1,7 @@
+# The default look with outlined cards and meters as dots, its numbers left as they are.
+base = "default"
+
+[parts]
+card = "outline"
+meter = "dots"
+toggle = "dot"

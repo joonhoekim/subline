@@ -45,6 +45,7 @@ mod osk;
 mod outputs;
 mod overview;
 mod panel;
+mod parts;
 mod perf;
 mod pip;
 mod portal;

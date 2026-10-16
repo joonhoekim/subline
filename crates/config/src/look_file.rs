@@ -87,6 +87,13 @@ mod tests {
     }
 
     #[test]
+    fn the_examples_are_good_looks() {
+        for text in [include_str!("../../../tools/looks/amber.toml"), include_str!("../../../tools/looks/soft.toml")] {
+            assert!(parse(text).is_ok(), "{text}");
+        }
+    }
+
+    #[test]
     fn built_in_names_are_no_files() {
         assert!(path("dots").is_none() && path("default").is_none() && path("../x").is_none());
         assert!(path("night").is_some_and(|p| p.ends_with("look/night.toml")));

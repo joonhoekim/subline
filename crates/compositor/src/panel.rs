@@ -115,8 +115,9 @@ pub struct Panel {
     pub media: MediaView,
     pub calendar: CalendarView,
     pub tray: TrayView,
-    /// The middle of its background.
+    /// The middle of its background, and of its outline where the look outlines cards.
     bg: smithay::backend::renderer::element::solid::SolidColorBuffer,
+    edge: smithay::backend::renderer::element::solid::SolidColorBuffer,
 }
 
 impl std::fmt::Debug for Panel {
@@ -538,7 +539,13 @@ impl Panel {
         if tabs.len() > 1 {
             elements.extend(tab_header_elements(paint, renderer, scale, panel, &tabs, pos));
         }
-        elements.extend(crate::draw::rounded_slab(paint, renderer, &mut self.bg, panel, RADIUS_LARGE, pal().panel_bg, scale, 1.0));
+        if crate::parts::outlined() {
+            let inner = Rectangle::new(panel.loc + Point::from((1, 1)), panel.size - Size::from((2, 2)));
+            elements.extend(crate::draw::rounded_slab(paint, renderer, &mut self.bg, inner, RADIUS_LARGE - 1, pal().panel_bg, scale, 1.0));
+            elements.extend(crate::draw::rounded_slab(paint, renderer, &mut self.edge, panel, RADIUS_LARGE, pal().edge, scale, 1.0));
+        } else {
+            elements.extend(crate::draw::rounded_slab(paint, renderer, &mut self.bg, panel, RADIUS_LARGE, pal().panel_bg, scale, 1.0));
+        }
         elements
     }
 }

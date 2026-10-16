@@ -56,6 +56,12 @@ where
     label.shell(renderer, label.centered_in(rect), scale, alpha)
 }
 
+/// A straight colour premultiplied by its alpha, as the shell's shapes take it.
+pub fn premultiplied(c: [u8; 4]) -> [u8; 4] {
+    let a = c[3] as u32;
+    [(c[0] as u32 * a / 255) as u8, (c[1] as u32 * a / 255) as u8, (c[2] as u32 * a / 255) as u8, c[3]]
+}
+
 /// A pill (or a badge): `text` centered on a shape rounded to half its height.
 #[allow(clippy::too_many_arguments)]
 pub fn pill<R>(paint: &mut Paint, renderer: &mut R, text: &str, font: f32, color: [u8; 4], bg: [u8; 4], rect: Rectangle<i32, Logical>, scale: f64, alpha: f32) -> Vec<ShellElement<R>>

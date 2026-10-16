@@ -124,7 +124,11 @@ where
     let first = cells[0];
     let x = first.loc.x + (pos * first.size.w as f64).round() as i32;
     let mark = Rectangle::<i32, Logical>::new((x + 2, first.loc.y).into(), (first.size.w - 4, first.size.h).into());
-    elements.extend(paint.rounded(mark.size, mark.size.h / 2, pal().accent, scale).shell(renderer, mark.loc, scale, 1.0));
+    if crate::parts::outlined() {
+        elements.extend(crate::parts::edged(paint, renderer, mark, mark.size.h / 2, pal().panel_bg, pal().lit, scale, 1.0));
+    } else {
+        elements.extend(paint.rounded(mark.size, mark.size.h / 2, pal().accent, scale).shell(renderer, mark.loc, scale, 1.0));
+    }
     elements
 }
 

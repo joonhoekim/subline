@@ -32,6 +32,9 @@ const W: i32 = 280;
 const H: i32 = 52;
 const ICON: i32 = 24;
 const TRACK_H: i32 = 6;
+const DOT: i32 = 7;
+const DOT_PITCH: i32 = 11;
+const NUMERAL_PITCH: f64 = 3.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum OsdKind {
@@ -170,16 +173,29 @@ impl Osd {
             let label = paint.label(&text, 14.0, pal().white, scale);
             let text_at = Point::from((icon.loc.x + ICON + 14, rect.loc.y + (H - label.size.h) / 2));
             elements.extend(label.shell(renderer, text_at, scale, alpha));
-            elements.extend(paint.rounded(rect.size, H / 2, pal().osd_bg, scale).shell(renderer, rect.loc, scale, alpha));
+            elements.extend(crate::parts::card(paint, renderer, rect, H / 2, pal().osd_bg, scale, alpha));
             return elements;
         };
-        let percent = paint.label(&format!("{:.0}%", level * 100.0), 14.0, pal().white, scale);
-        let text_at = Point::from((rect.loc.x + W - 16 - percent.size.w, rect.loc.y + (H - percent.size.h) / 2));
-        elements.extend(percent.shell(renderer, text_at, scale, alpha));
+        let value = format!("{:.0}", level * 100.0);
+        if crate::parts::dotted() {
+            let size = crate::parts::numeral_size(&value, NUMERAL_PITCH);
+            let at = Point::from((rect.loc.x + W - 16 - size.w, rect.loc.y + (H - size.h) / 2));
+            elements.extend(crate::parts::numeral(paint, renderer, &value, NUMERAL_PITCH, pal().lit, at, scale, alpha));
+        } else {
+            let percent = paint.label(&format!("{value}%"), 14.0, pal().white, scale);
+            let text_at = Point::from((rect.loc.x + W - 16 - percent.size.w, rect.loc.y + (H - percent.size.h) / 2));
+            elements.extend(percent.shell(renderer, text_at, scale, alpha));
+        }
         let track = Rectangle::new((icon.loc.x + ICON + 14, rect.loc.y + (H - TRACK_H) / 2).into(), (W - 16 - ICON - 14 - 14 - 44, TRACK_H).into());
-        elements.extend(crate::draw::progress_fill(paint, renderer, track, TRACK_H / 2, pal().accent, level, scale, alpha));
-        elements.extend(paint.rounded(track.size, TRACK_H / 2, pal().track, scale).shell(renderer, track.loc, scale, alpha));
-        elements.extend(paint.rounded(rect.size, H / 2, pal().osd_bg, scale).shell(renderer, rect.loc, scale, alpha));
+        if crate::parts::meter_dots() {
+            let n = crate::parts::count(track.size.w, DOT_PITCH);
+            let row = Rectangle::new((track.loc.x, rect.loc.y + (H - DOT) / 2).into(), (n as i32 * DOT_PITCH, DOT).into());
+            elements.extend(crate::parts::dots(paint, renderer, row, &crate::parts::lit(n, level), scale, alpha));
+        } else {
+            elements.extend(crate::draw::progress_fill(paint, renderer, track, TRACK_H / 2, pal().accent, level, scale, alpha));
+            elements.extend(paint.rounded(track.size, TRACK_H / 2, pal().track, scale).shell(renderer, track.loc, scale, alpha));
+        }
+        elements.extend(crate::parts::card(paint, renderer, rect, H / 2, pal().osd_bg, scale, alpha));
         elements
     }
 }

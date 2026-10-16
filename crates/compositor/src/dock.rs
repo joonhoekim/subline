@@ -402,9 +402,13 @@ impl Dock {
             let (dx, dy) = self.shifts.get(&item.key).map_or((0.0, 0.0), |(x, y)| (x.value(now), y.value(now)));
             let tile = Rectangle::new(tile.loc + Point::from((dx.round() as i32, dy.round() as i32)), tile.size);
             if !item.windows.is_empty() {
-                let w = if item.focused { BAR } else { DOT };
+                let w = if item.focused && !crate::parts::toggle_dot() { BAR } else { DOT };
                 let mark = Rectangle::<i32, Logical>::new((tile.loc.x + (TILE - w) / 2, tile.loc.y + TILE + DOT_GAP).into(), (w, DOT).into());
-                let color = if item.focused { pal().white } else { DOT_COLOR };
+                let color = match (item.focused, crate::parts::toggle_dot()) {
+                    (true, _) => pal().white,
+                    (false, true) => pal().muted,
+                    (false, false) => DOT_COLOR,
+                };
                 parts.extend(paint.rounded(mark.size, DOT / 2, color, scale).shell(renderer, mark.loc, scale, layout.alpha));
             }
             let center = tile.to_f64().loc + Point::from((TILE as f64 / 2.0, TILE as f64 / 2.0));
@@ -419,12 +423,18 @@ impl Dock {
         let widen = |r: Rectangle<i32, Logical>| Rectangle::<i32, Logical>::new((r.loc.x - wider / 2, r.loc.y).into(), (r.size.w + wider, r.size.h).into());
         let (clip, backdrop) = (widen(layout.clip), widen(layout.backdrop));
         elements.extend(crate::draw::cropped(parts, clip.to_physical_precise_round(scale), scale));
-        let outline = cx.settings.choice("dock.backdrop") == "outline";
-        let panel = paint.rounded(backdrop.size, RADIUS_LARGE, if outline { BACKDROP } else { BACKDROP_LIGHT }, scale);
+        let looked = crate::parts::outlined();
+        let outline = looked || cx.settings.choice("dock.backdrop") == "outline";
+        let fill = match (looked, outline) {
+            (true, _) => crate::draw::premultiplied(pal().osd_bg),
+            (false, true) => BACKDROP,
+            (false, false) => BACKDROP_LIGHT,
+        };
+        let panel = paint.rounded(backdrop.size, RADIUS_LARGE, fill, scale);
         elements.extend(panel.shell(renderer, backdrop.loc, scale, layout.alpha));
         if outline {
             let ring = Rectangle::<i32, Logical>::new((backdrop.loc.x - 1, backdrop.loc.y - 1).into(), (backdrop.size.w + 2, backdrop.size.h + 2).into());
-            let edge = paint.rounded(ring.size, RADIUS_LARGE + 1, OUTLINE, scale);
+            let edge = paint.rounded(ring.size, RADIUS_LARGE + 1, if looked { pal().edge } else { OUTLINE }, scale);
             elements.extend(edge.shell(renderer, ring.loc, scale, layout.alpha));
         }
         elements
@@ -1120,3 +1130,4 @@ impl Subline {
         self.parts(&here, |p| p.desk.dock.held(&mut p.cx, press));
     }
 }
+

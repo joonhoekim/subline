@@ -214,7 +214,13 @@ pub struct Status {
 pub enum Piece<'a> {
     Glyph(Glyph),
     Text(&'a str, f32, [u8; 4]),
+    /// In dot numerals, this pitch apart.
+    Numeral(&'a str, f64, [u8; 4]),
 }
+
+/// The strip's numbers in dots: the clock, and the battery's percent.
+const CLOCK_PITCH: f64 = 2.2;
+const PERCENT_PITCH: f64 = 1.8;
 
 impl Status {
     pub fn new(providers: &Providers, clock: String, recording: bool) -> Self {
@@ -242,11 +248,13 @@ impl Status {
         }
         if let Some((glyph, percent)) = &self.battery {
             pieces.push((Piece::Glyph(*glyph), PERCENT_GAP));
-            pieces.push((Piece::Text(percent, FONT_LABEL, pal().white), CLOCK_GAP));
+            let piece = if crate::parts::dotted() { Piece::Numeral(percent, PERCENT_PITCH, pal().white) } else { Piece::Text(percent, FONT_LABEL, pal().white) };
+            pieces.push((piece, CLOCK_GAP));
         } else if let Some(last) = pieces.last_mut() {
             last.1 = CLOCK_GAP;
         }
-        pieces.push((Piece::Text(&self.clock, FONT, pal().white), 0));
+        let clock = if crate::parts::dotted() { Piece::Numeral(&self.clock, CLOCK_PITCH, pal().white) } else { Piece::Text(&self.clock, FONT, pal().white) };
+        pieces.push((clock, 0));
         let mut at = 0;
         let placed: Vec<_> = pieces
             .into_iter()
@@ -254,6 +262,7 @@ impl Status {
                 let size = match piece {
                     Piece::Glyph(g) => g.size(),
                     Piece::Text(text, font, _) => paint.measure(text, font, crate::text::Block { width: 0, lines: 1, bold: false }),
+                    Piece::Numeral(text, pitch, _) => crate::parts::numeral_size(text, pitch),
                 };
                 let rect = Rectangle::new((at, y + (h - size.h) / 2).into(), size);
                 at += size.w + gap;

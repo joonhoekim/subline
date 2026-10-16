@@ -982,8 +982,13 @@ impl Overview {
             if let Some(p) = held_here.or(hinted) {
                 elements.extend(crate::draw::progress_fill(paint, renderer, row.row, WS_ROW_H / 2, CLOSING, p, scale, shown));
             }
-            let bg = paint.rounded(row.row.size, WS_ROW_H / 2, if row.current { CURRENT_BG } else { BUTTON_BG }, scale);
-            elements.extend(bg.shell(renderer, row.row.loc, scale, shown));
+            if crate::parts::outlined() {
+                let edge = if row.current { pal().lit } else { pal().edge };
+                elements.extend(crate::parts::edged(paint, renderer, row.row, WS_ROW_H / 2, crate::draw::premultiplied(pal().osd_bg), edge, scale, shown));
+            } else {
+                let bg = paint.rounded(row.row.size, WS_ROW_H / 2, if row.current { CURRENT_BG } else { BUTTON_BG }, scale);
+                elements.extend(bg.shell(renderer, row.row.loc, scale, shown));
+            }
         }
         if alpha < 0.01 {
             return elements;
@@ -1039,8 +1044,8 @@ impl Overview {
             if let Some(i) = icons.named("preferences-system-symbolic", (20.0 * scale).round() as u32).ready() {
                 elements.extend(i.shell(renderer, icon, scale, alpha));
             }
-            let bg = paint.rounded(row.size, WS_ROW_H / 2, BUTTON_BG, scale);
-            elements.extend(bg.shell(renderer, row.loc, scale, alpha));
+            let fill = if crate::parts::outlined() { crate::draw::premultiplied(pal().osd_bg) } else { BUTTON_BG };
+            elements.extend(crate::parts::card(paint, renderer, row, WS_ROW_H / 2, fill, scale, alpha));
         }
         let zoom = scene.camera.zoom(scene.frame);
         let fit_zoom = if scene.view == View::Overview { scene.camera_target().0 } else { scene.overview_zoom() };

@@ -518,11 +518,16 @@ impl Strip {
         let shape = paint.rounded(circle.size, HOME_D / 2, HOME_RING_COLOR, scale);
         elements.extend(shape.shell(renderer, circle.loc, scale, 1.0));
         for (piece, rect) in status {
+            let at = rect.loc + Point::from((layout.status.loc.x, 0));
             let label = match piece {
                 Piece::Glyph(glyph) => paint.glyph(glyph, scale),
                 Piece::Text(text, font, color) => paint.label(text, font, color, scale),
+                Piece::Numeral(text, pitch, color) => {
+                    elements.extend(crate::parts::numeral(paint, renderer, text, pitch, color, at, scale, 1.0));
+                    continue;
+                }
             };
-            elements.extend(label.shell(renderer, rect.loc + Point::from((layout.status.loc.x, 0)), scale, 1.0));
+            elements.extend(label.shell(renderer, at, scale, 1.0));
         }
         solids.push((Rectangle::new(view.loc, (view.size.w, STRIP_H).into()), STRIP_BG));
         self.solids.resize_with(solids.len(), || SolidColorBuffer::new((1, 1), [0.0; 4]));

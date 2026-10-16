@@ -458,6 +458,14 @@ pub static KNOBS: &[Knob] = &[
     flag("panel.media_tab", || tr!("setting-panel-media-tab"), true, || tr!("setting-panel-media-tab-about")),
     flag("panel.tray_tab", || tr!("setting-panel-tray-tab"), true, || tr!("setting-panel-tray-tab-about")),
     Knob {
+        key: "control_center.layout",
+        title: || tr!("setting-control-center-layout"),
+        kind: Kind::Choice(&["tiles", "icons"]),
+        default: Value::Choice("tiles"),
+        unit: Unit::Plain,
+        about: || tr!("setting-control-center-layout-about"),
+    },
+    Knob {
         key: "panel.system_style",
         title: || tr!("setting-panel-system-style"),
         kind: Kind::Choice(&["follow", "list", "cards", "graphs", "dots"]),

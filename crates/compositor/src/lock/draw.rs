@@ -181,11 +181,6 @@ fn aligned(x: i32, w: i32, align: Align) -> i32 {
     }
 }
 
-fn premultiplied(c: [u8; 4]) -> [u8; 4] {
-    let a = c[3] as u32;
-    [(c[0] as u32 * a / 255) as u8, (c[1] as u32 * a / 255) as u8, (c[2] as u32 * a / 255) as u8, c[3]]
-}
-
 fn key(what: impl Hash) -> u64 {
     let mut h = DefaultHasher::new();
     what.hash(&mut h);
@@ -236,10 +231,10 @@ where
                 out.extend(label.shell(renderer, rect.loc, scale, alpha));
             }
             Item::Bar { rect, color } => {
-                out.extend(paint.rounded(rect.size, rect.size.h / 2, premultiplied(color), scale).shell(renderer, rect.loc, scale, alpha));
+                out.extend(paint.rounded(rect.size, rect.size.h / 2, crate::draw::premultiplied(color), scale).shell(renderer, rect.loc, scale, alpha));
             }
             Item::Round { rect, radius, color } => {
-                out.extend(paint.rounded(rect.size, radius, premultiplied(color), scale).shell(renderer, rect.loc, scale, alpha));
+                out.extend(paint.rounded(rect.size, radius, crate::draw::premultiplied(color), scale).shell(renderer, rect.loc, scale, alpha));
             }
             Item::Picture { rect, svg, detail } => {
                 let label = paint.figure(key(("lock-picture", &svg)), scale * detail, || Label::from_svg(&svg, rect.size, scale * detail));

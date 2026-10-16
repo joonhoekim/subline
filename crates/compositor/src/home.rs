@@ -30,6 +30,8 @@ const TILE_FONT: f32 = 28.0;
 const WIDGET_H: i32 = 168;
 const SEARCH: (i32, i32) = (480, 44);
 const SEARCH_TOP: i32 = 106;
+/// Between a clock in dots and the date under it.
+const CLOCK_GAP: i32 = 12;
 /// The date's top under the clock's.
 pub const DATE_TOP: i32 = 70;
 const SELECTION: [u8; 4] = [53, 100, 170, 255];
@@ -411,7 +413,15 @@ impl Home {
         let mut grid_texts: Vec<(String, f32, [u8; 4], Point<i32, Logical>)> = Vec::new();
         let center_x = view.loc.x + view.size.w / 2 + at.x;
         let widget_top = view.loc.y + cx.insets.top + PAD + at.y;
-        texts.push((crate::time::clock(), FONT_CLOCK, pal().white, (center_x, widget_top).into()));
+        let mut numerals = Vec::new();
+        if crate::parts::dotted() {
+            let clock = crate::time::clock();
+            let pitch = (widget(facts.text).date - CLOCK_GAP) as f64 / 7.0;
+            let size = crate::parts::numeral_size(&clock, pitch);
+            numerals.extend(crate::parts::numeral(paint, renderer, &clock, pitch, pal().lit, Point::from((center_x - size.w / 2, widget_top)), scale, alpha));
+        } else {
+            texts.push((crate::time::clock(), FONT_CLOCK, pal().white, (center_x, widget_top).into()));
+        }
         texts.push((crate::time::date(), FONT_DATE, pal().dim, (center_x, widget_top + widget(facts.text).date).into()));
         let query = facts.query.clone();
         let mut search = Vec::new();
@@ -433,7 +443,12 @@ impl Home {
                 search.extend(paint.rounded(mark.size, 4, SELECTION, scale).shell(renderer, mark.loc, scale, alpha));
             }
             texts.push((text, FONT_BODY, color, Point::from((center_x, top))));
-            search.extend(paint.rounded(field.size, field.size.h / 2, pal().field_bg, scale).shell(renderer, field.loc, scale, alpha));
+            if crate::parts::outlined() {
+                let line = Rectangle::new((field.loc.x, field.loc.y + field.size.h - 1).into(), (field.size.w, 1).into());
+                search.extend(paint.rounded(line.size, 0, pal().edge, scale).shell(renderer, line.loc, scale, alpha));
+            } else {
+                search.extend(paint.rounded(field.size, field.size.h / 2, pal().field_bg, scale).shell(renderer, field.loc, scale, alpha));
+            }
         }
         if cells.is_empty() && !query.is_empty() {
             texts.push((tr!("home-no-apps"), FONT_LABEL + 2.0, pal().dim, (center_x, area.loc.y + 24).into()));
@@ -478,7 +493,8 @@ impl Home {
             }
             out
         };
-        let above = set(texts);
+        let mut above = set(texts);
+        above.extend(numerals);
         let mut grid = set(grid_texts);
         grid.extend(tile_elements);
         [elements, above, grid, search]

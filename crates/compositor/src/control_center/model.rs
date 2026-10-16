@@ -52,6 +52,8 @@ pub struct ControlCenter {
 #[derive(Debug, Clone, Default)]
 pub struct CcFacts {
     pub battery: String,
+    /// The same apart, for big numbers: the percent, and the rest in words.
+    pub battery_parts: Option<(String, String)>,
     /// Each tile's state, by its place in `TILES`.
     pub tiles: Vec<(Option<bool>, String)>,
     /// Each menu's switch.
@@ -245,6 +247,22 @@ impl Subline {
         self.screencast_tick();
     }
 
+    pub(super) fn cc_battery_parts(&self) -> Option<(String, String)> {
+        let b = self.providers.battery?;
+        let percent = format!("{:.0}%", b.percent);
+        let Some(times) = self.providers.power.upower else { return Some((percent, tr!("control-battery-word"))) };
+        let charging = b.charge == Charge::Charging;
+        let seconds = if charging { times.to_full } else { times.to_empty };
+        let rest = match b.charge {
+            Charge::Full => tr!("control-battery-full-word"),
+            _ if charging && seconds > 0 => tr!("control-battery-charging-until-word", time = duration_words(seconds)),
+            _ if charging => tr!("control-battery-charging-word"),
+            _ if seconds > 0 => tr!("control-battery-left-word", time = duration_words(seconds)),
+            _ => tr!("control-battery-word"),
+        };
+        Some((percent, rest))
+    }
+
     pub(super) fn cc_battery_text(&self) -> String {
         let Some(b) = self.providers.battery else { return String::new() };
         let percent = format!("{:.0}", b.percent);
@@ -283,7 +301,7 @@ impl Subline {
         let menus = super::items::MENU_ROWS.each_ref().map(|row| (row.on)(&self.settings));
         let field = self.field.as_ref().filter(|f| f.purpose == crate::field::Purpose::WifiPassword);
         let password_fits = field.is_some_and(|f| self.cc_asked().is_some_and(|n| subline_services::wifi::password_fits(n.security, &f.text)));
-        CcFacts { battery: self.cc_battery_text(), tiles: TILES.iter().map(|row| (row.state)(self)).collect::<Vec<_>>(), menus, password: field.map(crate::field::Field::shown), password_fits }
+        CcFacts { battery: self.cc_battery_text(), battery_parts: self.cc_battery_parts(), tiles: TILES.iter().map(|row| (row.state)(self)).collect::<Vec<_>>(), menus, password: field.map(crate::field::Field::shown), password_fits }
     }
 
     /// A long press on display `output`'s control center held long enough: a power item does
@@ -299,9 +317,16 @@ impl Subline {
                 }
             }
             Hit::Tile(tile) => {
-                if let Some(detail) = tile.row().detail {
-                    let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
-                    self.displays.list[i].desk.shell.panel.cc.open_detail(detail, now, omega);
+                let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
+                let cc = &mut self.displays.list[i].desk.shell.panel.cc;
+                match (tile.row().detail, tile.row().menu) {
+                    (Some(detail), _) => cc.open_detail(detail, now, omega),
+                    (None, Some(menu)) => {
+                        let reveal = &mut cc.expand[menu as usize];
+                        let open = reveal.target() <= 0.5;
+                        reveal.go(open, 0.0, now, omega);
+                    }
+                    (None, None) => {}
                 }
             }
             _ => {}

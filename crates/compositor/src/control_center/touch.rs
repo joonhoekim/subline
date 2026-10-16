@@ -69,7 +69,7 @@ impl crate::panel::Panel {
                 }
             }
             Some(hit @ Hit::Item(item)) if item.held() => self.cc_hold(cx, hit),
-            Some(hit @ Hit::Tile(tile)) if tile.row().detail.is_some() => self.cc_hold(cx, hit),
+            Some(hit @ Hit::Tile(tile)) if tile.row().detail.is_some() || tile.row().menu.is_some() && super::view::icons_layout(cx.settings) => self.cc_hold(cx, hit),
             _ => {}
         }
     }

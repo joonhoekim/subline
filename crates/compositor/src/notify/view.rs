@@ -139,7 +139,7 @@ where
     let (renderer, scale) = (&mut **renderer, *scale);
     let note = &notes.list[index];
     let app = if note.app.is_empty() { tr!("notify-unknown-app") } else { note.app.clone() };
-    let header = format!("{app} · {}", ago(note.arrived, now));
+    let header = if crate::parts::outlined() { format!("{} · {}", app.to_uppercase(), ago(note.arrived, now)) } else { format!("{app} · {}", ago(note.arrived, now)) };
     let (summary, body, icon_name, desktop) = (note.summary.clone(), note.body.clone(), note.icon.clone(), note.desktop.clone());
     let mut elements = Vec::new();
     let text = |paint: &mut crate::text::Paint, renderer: &mut R, s: &str, size: f32, color, at: Point<i32, Logical>, block: Option<Block>| {
@@ -160,7 +160,8 @@ where
         elements.extend(crate::draw::centered(paint, renderer, label, FONT_BODY, pal().white, Rectangle::new(loc + rect.loc, rect.size), scale, alpha));
     }
     for (rect, _, _) in &layout.actions {
-        elements.extend(paint.rounded(rect.size, ACTION_H / 2, ACTION_BG, scale).shell(renderer, loc + rect.loc, scale, alpha));
+        let fill = if crate::parts::outlined() { pal().panel_bg } else { ACTION_BG };
+        elements.extend(crate::parts::card(paint, renderer, Rectangle::new(loc + rect.loc, rect.size), ACTION_H / 2, fill, scale, alpha));
     }
     let icon_rect = Rectangle::<i32, Logical>::new(loc + Point::from((PAD, PAD)), (ICON, ICON).into());
     let px = (ICON as f64 * scale).round() as u32;
@@ -183,7 +184,8 @@ where
             elements.extend(crate::draw::app_mark(paint, renderer, None, Some(initial), icon_rect, scale, alpha));
         }
     }
-    elements.extend(paint.rounded(layout.size, RADIUS, bg, scale).shell(renderer, loc, scale, alpha));
+    let bg = if crate::parts::outlined() { pal().card_bg } else { bg };
+    elements.extend(crate::parts::card(paint, renderer, Rectangle::new(loc, layout.size), RADIUS, bg, scale, alpha));
     elements
 }
 
@@ -363,7 +365,7 @@ impl crate::panel::Panel {
                 for k in 1..=stack.peeks() {
                     let inset = PEEK_INSET * k;
                     let peek = Rectangle::<i32, Logical>::new((at.x + inset, at.y + size.h + PEEK * k - 2 * RADIUS).into(), (size.w - 2 * inset, 2 * RADIUS).into());
-                    let color = PEEK_BG[k as usize - 1];
+                    let color = if crate::parts::outlined() { [pal().edge, pal().raised][k as usize - 1] } else { PEEK_BG[k as usize - 1] };
                     parts.extend(draw.paint.rounded(peek.size, RADIUS, color, scale).shell(&mut *draw.renderer, peek.loc, scale, alpha));
                 }
             }

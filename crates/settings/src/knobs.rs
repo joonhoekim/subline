@@ -38,6 +38,8 @@ pub fn choice_label(key: &str, value: &str) -> String {
         ("appearance.accent", "custom") => tr!("choice-custom"),
         ("appearance.accent", name) => accent_label(name),
         ("appearance.language", "auto") => tr!("choice-language-auto"),
+        ("control_center.layout", "tiles") => tr!("choice-cc-tiles"),
+        ("control_center.layout", "icons") => tr!("choice-cc-icons"),
         ("panel.system_style", "follow") => tr!("choice-system-follow"),
         ("panel.system_style", "list") => tr!("choice-system-list"),
         ("panel.system_style", "cards") => tr!("choice-system-cards"),
