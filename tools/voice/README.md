@@ -1,7 +1,14 @@
 # 음성 데이터 만들기 (`subline-tts`)
 
-`subline-tts`(`crates/voice`)는 Supertonic 3를 돌린다. 길이 예측과 텍스트 인코더는 CPU(tract)에서,
-flow-matching 단계(`vector_estimator`)와 vocoder는 Hexagon NPU(QNN HTP)에서 돈다.
+`subline-tts`(`crates/voice`)는 Supertonic 3를 돌린다. 백엔드는 둘이다(`--backend auto|htp|cpu`).
+
+- **htp**: 길이 예측과 텍스트 인코더는 CPU(tract)에서, flow-matching 단계(`vector_estimator`)와 vocoder는
+  Hexagon NPU(QNN HTP)에서 돈다. 아래 준비물과 순서가 이것을 위한 것이다.
+- **cpu**: 네 모델 모두 ONNX Runtime에서 정확한 길이로 돈다. `libonnxruntime.so`는 실행할 때 연다
+  (`ORT_DYLIB_PATH`, 없으면 동적 로더가 찾는다). 필요한 데이터는 `supertonic-3/onnx`와 `voice_styles`뿐이다.
+  NixOS에서는 `nix build .#subline-tts`(`nix/voice.nix`)가 모델과 런타임 경로까지 묶는다.
+
+`auto`는 QNN을 넣고 빌드했고 `supertonic-3/htp`가 있으면 htp, 아니면 cpu다.
 데이터는 `~/.local/share/subline/voice`(`SUBLINE_VOICE_DIR`)에 있다.
 
 ```
