@@ -413,6 +413,10 @@ pub static KNOBS: &[Knob] = &[
     flag("overview.esc", || tr!("setting-overview-esc"), true, || tr!("setting-overview-esc-about")),
     flag("overview.list", || tr!("setting-overview-list"), true, || tr!("setting-overview-list-about")),
     flag("overview.labels", || tr!("setting-overview-labels"), true, || tr!("setting-overview-labels-about")),
+    flag("moves.map", || tr!("setting-moves-map"), true, || tr!("setting-moves-map-about")),
+    number("moves.map_ms", || tr!("setting-moves-map-ms"), 700.0, 200.0, 3000.0, Unit::Ms, || tr!("setting-moves-map-ms-about")),
+    flag("moves.grid_fade", || tr!("setting-moves-grid-fade"), true, || tr!("setting-moves-grid-fade-about")),
+    flag("moves.carry", || tr!("setting-moves-carry"), true, || tr!("setting-moves-carry-about")),
     Knob {
         key: "background.fit",
         title: || tr!("setting-background-fit"),

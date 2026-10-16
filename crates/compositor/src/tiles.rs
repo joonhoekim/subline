@@ -30,7 +30,7 @@ use crate::{
     render::ShellElement,
     displays::Desk,
     overview::Scene,
-    layout::Landing,
+    layout::{Landing, Layout},
     state::Subline,
     surfaces::{Draw, Here},
     touch::LongPress,
@@ -64,6 +64,8 @@ pub struct Tiles {
     last_tap: Option<(Instant, Point<f64, Logical>)>,
     /// Windows put by hand, drawn this far (screen px) from their place while they spring there.
     shifts: Vec<(Window, Motion, Motion)>,
+    /// A window carried into the next cell, drawn over the cells sliding under it.
+    carried: Option<Window>,
     /// Where a dock icon held over the overview would open its app.
     pub dock_target: Option<Target>,
     /// A window opened from the dock onto a place goes there when it comes.
@@ -125,6 +127,10 @@ impl Tiles {
     /// How far from its place `window` is drawn while it springs there.
     pub fn shift(&self, window: &Window, now: Instant) -> Point<f64, Logical> {
         self.shifts.iter().find(|(w, ..)| w == window).map_or_else(Point::default, |(_, x, y)| (x.value(now), y.value(now)).into())
+    }
+
+    pub fn carried(&self) -> Option<&Window> {
+        self.carried.as_ref()
     }
 }
 
@@ -398,6 +404,24 @@ impl Subline {
         }
     }
 
+    /// The focused window moved by `step`; one carried into another cell stays where it was
+    /// drawn while the cells slide, and springs to its tile with them. Whether the layout
+    /// changed and is still to be laid out.
+    pub fn tiles_carry(&mut self, step: impl FnOnce(&mut Layout<Window>) -> bool) -> bool {
+        let carry = self.settings.flag("moves.carry") && self.layout().grid().is_some() && self.desk().shell.view == View::Ribbon;
+        let cell = self.layout().active_workspace();
+        let was = self.layout().active_window().filter(|_| carry).and_then(|w| Some((w.clone(), self.tile_rect(w)?.loc + self.tile_shift(w))));
+        if !step(self.layout_mut()) {
+            return false;
+        }
+        let Some((window, at)) = was.filter(|(w, _)| self.layout().active_workspace() != cell && self.layout().active_window() == Some(w)) else { return true };
+        self.relayout();
+        self.tiles_spring_from(vec![(window.clone(), at)]);
+        let tiles = &mut self.desk_mut().tiles;
+        tiles.carried = tiles.shifts.iter().any(|(w, ..)| *w == window).then_some(window);
+        false
+    }
+
     /// Every window's corner as drawn now.
     fn drawn_tiles(&self) -> Vec<(Window, Point<f64, Logical>)> {
         self.layout().windows().filter_map(|w| Some((w.clone(), self.tile_rect(w)?.loc + self.tile_shift(w)))).collect()
@@ -447,6 +471,9 @@ impl Tiles {
             let moving = x.tick(now, SETTLED_PX);
             y.tick(now, SETTLED_PX) || moving
         });
+        if self.carried.as_ref().is_some_and(|c| !self.shifts.iter().any(|(w, ..)| w == c)) {
+            self.carried = None;
+        }
         if let Some(TileTouch { kind: Held::Lift(lift), .. }) = &mut self.touch {
             lift.scale.settled(now, crate::motion::SETTLED);
         }

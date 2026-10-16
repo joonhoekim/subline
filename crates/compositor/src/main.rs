@@ -36,6 +36,7 @@ mod launch;
 mod layers;
 mod lock;
 mod ipc;
+mod moves;
 mod msg;
 mod notify;
 mod osd;

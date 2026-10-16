@@ -284,6 +284,9 @@ pub enum SurfaceId {
     Banner,
     Launch,
     Indicator,
+    /// The grid's map for a moment after a move, and a window carried into the next cell: over
+    /// the windows, fullscreen ones too, and what the cells show.
+    MoveMap,
     Osk,
     /// Over everything but the keyboard and the cursor while it is up, and alone: the greeter
     /// or the lock.
@@ -341,6 +344,7 @@ pub const SURFACES: &[Surface] = &[
     row(Banner, None, Some(1), None, None),
     row(Launch, None, None, None, Some(3)),
     row(Indicator, Some("banner+launch+indicator"), None, None, None),
+    row(MoveMap, Some("moves"), None, Some(6), None),
     row(Osk, Some("osk"), Some(4), None, Some(0)),
     row(Modal, Some("modal"), Some(5), None, Some(2)),
     row(Dock, Some("dock"), Some(6), Some(3), None),
@@ -464,6 +468,7 @@ impl Subline {
                 Dock => self.dock_tick(here, now),
                 Windows => desk.highlight.tick(now),
                 Tiles => self.tiles_tick(here, now),
+                MoveMap => self.moves_tick(here, now),
                 _ => {}
             }
         }
@@ -504,6 +509,7 @@ impl Subline {
             Dock => desk.dock.animating(),
             Windows => desk.highlight.animating(),
             Tiles => desk.tiles.animating(),
+            MoveMap => desk.moves.animating(),
             _ => false,
         })
     }
@@ -548,6 +554,13 @@ impl Subline {
                 Panel => elements.extend(self.panel_elements(here, renderer, scale)),
                 Banner if keyboard => elements.extend(self.banner_elements(here, renderer, scale)),
                 Launch if keyboard => elements.extend(self.launch_elements(here, renderer, scale)),
+                MoveMap => {
+                    elements.extend(self.parts(here, |p| {
+                        let Desk { moves, motion, .. } = &*p.desk;
+                        moves.map.render(&p.cx, &mut draw!(p, renderer, scale), motion)
+                    }));
+                    elements.extend(self.carried_elements(here, renderer, scale));
+                }
                 Indicator if keyboard => elements.extend(self.parts(here, |p| p.indicator.render(&p.cx, p.drag, scale)).into_iter().map(ShellElement::Solid)),
                 Osk => {
                     // Down, it will most likely come up first on the first touch display.
@@ -632,14 +645,14 @@ mod tests {
         assert_eq!(
             stack,
             [
-                Cursor, DragIcon, Osd, Switcher, Chooser, Overlay, Strip, Panel, Banner, Launch, Indicator, Osk, Modal, Dock, Pip, Fullscreen, Hints, Top, Home, Cover, Tiles,
+                Cursor, DragIcon, Osd, Switcher, Chooser, Overlay, Strip, Panel, Banner, Launch, Indicator, MoveMap, Osk, Modal, Dock, Pip, Fullscreen, Hints, Top, Home, Cover, Tiles,
                 Overview, Windows, Bottom, Background, Wallpaper
             ]
         );
         assert_eq!(claim_order(), [Chooser, Banner, Panel, Overlay, Osk, Modal, Dock, Pip, Top, Tiles, Overview, Windows]);
         let modal: Vec<SurfaceId> = claim_order().into_iter().filter(|id| id.takes_part(true)).collect();
         assert_eq!(modal, [Osk, Modal], "the keyboard, then the greeter or the lock");
-        assert_eq!(display_ticks(), [Panel, Cover, Overview, Dock, Windows, Tiles]);
+        assert_eq!(display_ticks(), [Panel, Cover, Overview, Dock, Windows, Tiles, MoveMap]);
         assert_eq!(ticks(), [Osk, Home, Modal, Launch, Panel, Chooser, Pip]);
         let drawn_in_modal: Vec<SurfaceId> = stack.into_iter().filter(|id| id.takes_part(true)).collect();
         assert_eq!(drawn_in_modal, [Cursor, Osk, Modal]);

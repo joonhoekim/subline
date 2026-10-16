@@ -81,6 +81,7 @@ pub struct Desk {
     pub wallpaper: crate::wallpaper::Wallpaper,
     /// The view was the ribbon when its grid was last laid out: fullscreen windows covered it.
     pub fullscreen_laid: bool,
+    pub moves: crate::moves::Moves,
 }
 
 impl Default for Desk {
@@ -101,6 +102,7 @@ impl Default for Desk {
             empty: Default::default(),
             wallpaper: Default::default(),
             fullscreen_laid: false,
+            moves: Default::default(),
         }
     }
 }
@@ -743,9 +745,14 @@ impl Subline {
         let Some(owner) = self.owner_of_grid(grid) else { return };
         let overview = (self.desk().shell.view == View::Overview).then_some(self.desk().shell.whole);
         self.focus_display(owner);
-        if grid != self.grid_at_hand() {
+        let from = self.grid_at_hand();
+        if grid != from {
             tracing::debug!(grid, "show grid");
+            let left = self.moves_leaving();
             self.take_grid(grid);
+            if let Some(left) = left {
+                self.moves_fade(left, from);
+            }
         }
         match overview {
             Some(true) if self.whole_zoom().is_some() => self.set_whole(),
@@ -1005,6 +1012,10 @@ impl Subline {
                     focused: Some(i) == current,
                     strip_grids,
                     strip_more,
+                    move_map: self.move_map_state(i),
+                    move_maps: self.displays.list[i].desk.moves.map.shows,
+                    grid_fades: self.displays.list[i].desk.moves.fades,
+                    grid_fade: self.displays.list[i].desk.moves.fade.is_some(),
                 }
             })
             .collect()

@@ -322,10 +322,10 @@ impl Subline {
                 let start = self.default_workspace();
                 self.layout_mut().focus_workspace_at(start)
             }
-            Action::MoveColumnLeft => self.layout_mut().move_column(-1),
-            Action::MoveColumnRight => self.layout_mut().move_column(1),
-            Action::MoveColumnToWorkspaceUp => self.layout_mut().move_column_to_workspace(-1),
-            Action::MoveColumnToWorkspaceDown => self.layout_mut().move_column_to_workspace(1),
+            Action::MoveColumnLeft => self.tiles_carry(|l| l.move_column(-1)),
+            Action::MoveColumnRight => self.tiles_carry(|l| l.move_column(1)),
+            Action::MoveColumnToWorkspaceUp => self.tiles_carry(|l| l.move_column_to_workspace(-1)),
+            Action::MoveColumnToWorkspaceDown => self.tiles_carry(|l| l.move_column_to_workspace(1)),
             Action::CycleColumnWidth => self.layout_mut().cycle_active_width(),
             Action::WidenColumn => self.layout_mut().resize_active(1),
             Action::NarrowColumn => self.layout_mut().resize_active(-1),

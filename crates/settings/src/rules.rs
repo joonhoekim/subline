@@ -12,6 +12,10 @@ fn no_osk() -> String {
     tr!("rule-no-osk")
 }
 
+fn grid_only() -> String {
+    tr!("rule-grid-only")
+}
+
 fn no_highlight() -> String {
     tr!("rule-no-highlight")
 }
@@ -33,6 +37,11 @@ const RULED: &[(&str, fn(&Settings) -> bool, fn() -> String)] = &[
     ("focus.dim", |s| !s.flag("focus.highlight"), no_highlight),
     ("focus.dim_strength", |s| !s.flag("focus.highlight") || !s.flag("focus.dim"), || tr!("rule-no-dim")),
     ("touchpad.tap_drag", |s| !s.flag("touchpad.tap"), || tr!("rule-no-tap")),
+    ("moves.map", |s| !grid(s), grid_only),
+    ("moves.map_ms", |s| !grid(s), grid_only),
+    ("moves.map_ms", |s| !s.flag("moves.map"), || tr!("rule-no-map")),
+    ("moves.grid_fade", |s| !grid(s), grid_only),
+    ("moves.carry", |s| !grid(s), grid_only),
 ];
 
 /// Knobs that mean something only while other knobs are set so: (knob, when it is shown).

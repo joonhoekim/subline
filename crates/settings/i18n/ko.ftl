@@ -90,6 +90,8 @@ choice-scroll-edge = 가장자리
 choice-grid-map-all = 모두
 choice-grid-map-current = 지금 격자만
 rule-not-grid = 격자 방식에서만 쓰인다. 리본 방식(고정, 아래로 쌓기)은 번호 상자를 보인다
+rule-no-map = '이동 지도'를 켜면 고를 수 있다
+rule-grid-only = 격자 방식에서만 쓰인다
 choice-fit-fill = 채우기
 choice-fit-fit = 맞추기
 choice-fit-center = 가운데
@@ -181,6 +183,7 @@ keyboard-touchpad = 터치패드
 ## 워크스페이스
 
 workspaces-login = 로그인할 때
+workspaces-moves = 이동 보이기
 workspaces-names = 워크스페이스 이름
 workspaces-names-about-grid = 오버뷰의 워크스페이스 목록에 보인다. 왼쪽 위 칸부터 줄마다 차례로 붙고(Mod+숫자와 같은 차례), 비워 두면 "워크스페이스 N"이다.
 workspaces-names-about = 오버뷰의 워크스페이스 목록에 보인다. 위에서부터 자리마다 붙고, 비워 두면 "워크스페이스 N"이다.

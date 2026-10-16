@@ -91,11 +91,13 @@ impl Subline {
         let mut front = self.fullscreen_in_front(here.display);
         front.extend(self.pip.windows().cloned());
         let Subline { displays, grids, settings, drag, space, dialogs, input_method, .. } = self;
-        let Desk { shell, camera, motion, cells, grid_cells, overview, highlight, tiles, .. } = &mut *displays.list[here.display].desk;
+        let Desk { shell, camera, motion, cells, grid_cells, overview, highlight, tiles, moves, .. } = &mut *displays.list[here.display].desk;
         let scene = Scene::new(here, stamp, grids.get(here.grid), settings, *drag, shell, camera, motion, cells, grid_cells, overview, space, dialogs);
         let now = here.frame;
         let view = here.viewport;
         let (zoom, alpha) = (camera.zoom(now), camera.presence(now) as f32);
+        let fade = moves.fade.as_ref().map(|f| (f.progress(now), f.lean(now)));
+        let (zoom, alpha) = fade.map_or((zoom, alpha), |(p, lean)| (zoom * lean, alpha * p as f32));
         let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
         let scale = Scale::from(scale);
         let windows: Vec<_> = space.elements().rev().filter(|w| scene.laid_out_here(w)).cloned().collect();
@@ -103,7 +105,7 @@ impl Subline {
         let mut line = Vec::new();
         let mut lit_time = std::time::Duration::ZERO;
         for window in windows {
-            if tiles.lifted() == Some(&window) || front.contains(&window) {
+            if tiles.lifted() == Some(&window) || tiles.carried() == Some(&window) || front.contains(&window) {
                 continue;
             }
             // The space places a window's content; its surfaces start before that by any shadow.
@@ -126,7 +128,37 @@ impl Subline {
             }
         }
         elements.splice(over_windows..over_windows, line);
+        if let (Some(fade), Some((p, _))) = (&moves.fade, fade) {
+            let (zoom, alpha) = (camera.zoom(now), camera.presence(now) as f32 * (1.0 - p) as f32);
+            for (window, loc) in fade.left.iter().filter(|(w, _)| space.element_geometry(w).is_none()) {
+                let origin = (center + (*loc - center).upscale(zoom)).to_physical_precise_round(scale);
+                for element in window.render_elements::<WaylandSurfaceRenderElement<R>>(renderer, origin, scale, alpha) {
+                    elements.push(ShellElement::Window(RescaleRenderElement::from_element(element, origin, zoom)));
+                }
+            }
+        }
         laps.lap_without("windows", "highlight", lit_time);
+    }
+
+    /// The window carried into the next cell on display `here`, over the cells sliding under it.
+    pub fn carried_elements<R>(&self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    where
+        R: crate::bake::Bake,
+        R::TextureId: Clone + Send + 'static,
+    {
+        let Desk { camera, tiles, .. } = &*self.displays.list[here.display].desk;
+        let Some(window) = tiles.carried() else { return Vec::new() };
+        let Some(geometry) = self.space.element_geometry(window).map(|g| g.to_f64()) else { return Vec::new() };
+        let (now, view) = (here.frame, here.viewport);
+        let (zoom, alpha) = (camera.zoom(now), camera.presence(now) as f32);
+        let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
+        let loc = geometry.loc - window.geometry().loc.to_f64();
+        let origin = (center + (loc - center).upscale(zoom) + tiles.shift(window, now)).to_physical_precise_round(Scale::from(scale));
+        window
+            .render_elements::<WaylandSurfaceRenderElement<R>>(renderer, origin, Scale::from(scale), alpha)
+            .into_iter()
+            .map(|e| ShellElement::Window(RescaleRenderElement::from_element(e, origin, zoom)))
+            .collect()
     }
 
     /// Behind all on display `here`, wherever the ribbon does not cover it.
@@ -140,10 +172,10 @@ impl Subline {
         let background = self.layer_background(&here.output);
         let overview = self.overview_zoom();
         let Subline { displays, grids, settings, loop_handle, .. } = self;
-        let Desk { shell, camera, motion, wallpaper, .. } = &mut *displays.list[here.display].desk;
+        let Desk { shell, camera, motion, wallpaper, moves, .. } = &mut *displays.list[here.display].desk;
         let (zoom, alpha) = (camera.zoom(now), camera.presence(now) as f32);
         let home = !crate::home::slots_in(grids.get(here.grid), view, overview, camera, motion, now).is_empty();
-        if !(shell.view != View::Ribbon || zoom < 0.999 || alpha < 1.0 || home) {
+        if !(shell.view != View::Ribbon || zoom < 0.999 || alpha < 1.0 || home || moves.fade.is_some()) {
             return;
         }
         if background {

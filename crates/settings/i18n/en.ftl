@@ -90,6 +90,8 @@ choice-scroll-edge = Along the Edge
 choice-grid-map-all = All
 choice-grid-map-current = Current grid only
 rule-not-grid = Used only in grid mode. The ribbon modes (fixed, stacked) show numbered boxes
+rule-no-map = Turn on Move Map to choose
+rule-grid-only = Used only in grid mode
 choice-fit-fill = Fill
 choice-fit-fit = Fit
 choice-fit-center = Center
@@ -181,6 +183,7 @@ keyboard-touchpad = Touchpad
 ## Workspaces
 
 workspaces-login = At Login
+workspaces-moves = Showing Moves
 workspaces-names = Workspace Names
 workspaces-names-about-grid = Shown in the overview's list of workspaces. They go row by row from the top-left cell (the order of Mod+number); empty ones read “Workspace N”.
 workspaces-names-about = Shown in the overview's list of workspaces, from the top down; empty ones read “Workspace N”.

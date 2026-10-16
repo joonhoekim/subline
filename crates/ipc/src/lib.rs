@@ -835,6 +835,33 @@ pub struct DisplayGrid {
     /// The grids of its own the strip had no room for ("+k").
     #[serde(default)]
     pub strip_more: usize,
+    /// The map of its grid shown for a moment after a move, while it shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub move_map: Option<MoveMap>,
+    /// Times the move map came up on it.
+    #[serde(default)]
+    pub move_maps: u64,
+    /// Times it faded from one grid into another.
+    #[serde(default)]
+    pub grid_fades: u64,
+    /// The grid it left still fades under the one it shows.
+    #[serde(default)]
+    pub grid_fade: bool,
+}
+
+/// A display's move map as drawn.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MoveMap {
+    /// Counted from 1.
+    pub number: usize,
+    pub rows: usize,
+    pub columns: usize,
+    /// Where the lit cell is drawn, column and row from the top left, in thousandths of a cell.
+    pub lit: [i32; 2],
+    /// x, y, width, height from the display's corner, logical px.
+    pub rect: [i32; 4],
+    /// How much of it shows, in thousandths.
+    pub alpha: u32,
 }
 
 /// A grid drawn on the left of a display's strip.
