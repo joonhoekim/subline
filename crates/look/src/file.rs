@@ -103,7 +103,7 @@ fn apply(table: &toml::Table, mut look: Look) -> Result<(Look, Vec<String>), Str
                         for (role, value) in section {
                             let key = format!("colors.{name}.{role}");
                             let r = Role::by_name(name, role).ok_or_else(|| format!("{key}: not a colour of a surface"))?;
-                            look.roles[r as usize] = color(value, &key)?;
+                            look.roles[r as usize] = crate::premultiply(color(value, &key)?);
                             look.given |= 1 << r as usize;
                         }
                         continue;

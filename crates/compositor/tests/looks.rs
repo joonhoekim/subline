@@ -145,3 +145,20 @@ fn the_paper_look_is_ink_on_off_white_and_reaches_the_strip() {
     assert_eq!(shot.pixel(pip(rect(&c, "tile:dark_style"))), [29, 28, 26], "the dot on, in ink");
     assert_eq!(shot.pixel((476, 4)), [233, 229, 220], "the strip's own colour");
 }
+
+#[test]
+fn the_veil_look_lets_what_is_under_a_panel_show() {
+    let c = Compositor::start_configured(SIZE, 0, "version = 1\n");
+    c.wait_still();
+    c.configure("version = 1\n[appearance]\nlook = \"veil\"\n");
+    ground(&c, [28, 31, 36]);
+    c.action(Action::ControlCenter);
+    c.wait_still();
+    let state = c.cc();
+    // Inside the panel, away from tiles and text: the panel's colour over the ground.
+    let at = ((state.rect[0] + 6) as usize, (state.rect[1] + state.rect[3] / 2) as usize);
+    let (panel, a) = ([0x16, 0x18, 0x1c], 0xe6 as f64 / 255.0);
+    let want: Vec<i32> = (0..3).map(|i| (panel[i] as f64 * a + [28, 31, 36][i] as f64 * (1.0 - a)).round() as i32).collect();
+    let got = c.screenshot().pixel(at);
+    assert!((0..3).all(|i| (got[i] as i32 - want[i]).abs() <= 1), "{got:?} is the panel over the ground, {want:?}");
+}

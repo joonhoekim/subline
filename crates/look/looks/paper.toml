@@ -39,10 +39,10 @@ cell_used = "#8d8a83"
 grid_bg = "#c9c5bb"
 
 [colors.dock]
-backdrop = "#e4e2ddeb"
-backdrop_light = "#d6d3caeb"
-outline = "#09080850"
-separator = "#07070640"
+backdrop = "#f8f6f0eb"
+backdrop_light = "#e9e5dceb"
+outline = "#1d1c1a50"
+separator = "#1d1c1a40"
 dot = "#6b6862"
 handle = "#8d8a8399"
 
@@ -59,7 +59,7 @@ detail_on = "#1d1c1a"
 card = "#fbfaf6"
 danger = "#e8b4ae"
 hold_danger = "#b3261e"
-key_cap = "#04040428"
+key_cap = "#1d1c1a28"
 
 [colors.overview]
 button = "#f8f6f0dc"
@@ -87,8 +87,8 @@ map_other = "#c9c5bb"
 
 [colors.moves]
 bg = "#f4f1ea9e"
-used = "#09090857"
-idle = "#0303031f"
+used = "#1d1c1a57"
+idle = "#1d1c1a1f"
 
 [colors.windows]
 shadow = "#00000040"
@@ -98,7 +98,7 @@ clear = "#d6d2c8"
 
 [colors.indicator]
 active = "#1d1c1af2"
-idle = "#0a090959"
+idle = "#1d1c1a59"
 backdrop = "#f4f1ea73"
 
 [colors.status]

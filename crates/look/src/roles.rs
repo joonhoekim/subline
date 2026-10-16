@@ -1,19 +1,14 @@
 //! Colours that belong to one surface (the strip's boxes, the keyboard's keys): each a role in a
 //! section of a look file's `[colors]`, as `[colors.strip] bg = "#000000"`. A look that does not
 //! give one derives it from its shared colours, so a look of a few colours still reaches every
-//! surface; the default look gives them all, as they were.
+//! surface; the default look gives them all, as they were. Colours here are straight; the look
+//! keeps them premultiplied.
 
 use crate::Palette;
 
-/// `c` with alpha `a`, its colour as it is.
+/// `c` seen through by `a`: its alpha times `a`.
 fn alpha(c: [u8; 4], a: u8) -> [u8; 4] {
-    [c[0], c[1], c[2], a]
-}
-
-/// `c` at alpha `a`, its colour premultiplied, as the shapes that take premultiplied colour do.
-fn premul(c: [u8; 4], a: u8) -> [u8; 4] {
-    let m = |v: u8| (v as u32 * a as u32 / 255) as u8;
-    [m(c[0]), m(c[1]), m(c[2]), a]
+    [c[0], c[1], c[2], (c[3] as u32 * a as u32 / 255) as u8]
 }
 
 /// `a` towards `b` by `t`.
@@ -64,10 +59,10 @@ roles! {
     "strip" "box_text_current" StripBoxTextCurrent: |p| p.ground;
     "strip" "cell_used" StripCellUsed: |p| p.faint;
     "strip" "grid_bg" StripGridBg: |p| p.track;
-    "dock" "backdrop" DockBackdrop: |p| premul(p.panel_bg, 235);
-    "dock" "backdrop_light" DockBackdropLight: |p| premul(p.raised, 235);
-    "dock" "outline" DockOutline: |p| premul(p.faint, 80);
-    "dock" "separator" DockSeparator: |p| premul(p.faint, 64);
+    "dock" "backdrop" DockBackdrop: |p| alpha(p.panel_bg, 235);
+    "dock" "backdrop_light" DockBackdropLight: |p| alpha(p.raised, 235);
+    "dock" "outline" DockOutline: |p| alpha(p.faint, 80);
+    "dock" "separator" DockSeparator: |p| alpha(p.faint, 64);
     "dock" "dot" DockDot: |p| p.muted;
     "dock" "handle" DockHandle: |p| alpha(p.faint, 153);
     "notes" "card" NotesCard: |p| p.raised;
@@ -80,7 +75,7 @@ roles! {
     "control_center" "card" CcCard: |p| p.raised;
     "control_center" "danger" CcDanger: |p| darken(p.red, 0.5);
     "control_center" "hold_danger" CcHoldDanger: |p| p.red;
-    "control_center" "key_cap" CcKeyCap: |p| premul(p.white, 40);
+    "control_center" "key_cap" CcKeyCap: |p| alpha(p.white, 40);
     "overview" "button" OverviewButton: |p| alpha(p.panel_bg, 220);
     "overview" "raised" OverviewRaised: |p| alpha(p.raised, 240);
     "overview" "closing" OverviewClosing: |p| p.red;
@@ -100,14 +95,14 @@ roles! {
     "home" "selection" HomeSelection: |p| darken(p.accent, 0.2);
     "home" "map_other" HomeMapOther: |p| p.faint;
     "moves" "bg" MovesBg: |p| alpha(darken(p.ground, 0.6), 158);
-    "moves" "used" MovesUsed: |p| premul(p.lit, 87);
-    "moves" "idle" MovesIdle: |p| premul(p.lit, 31);
+    "moves" "used" MovesUsed: |p| alpha(p.lit, 87);
+    "moves" "idle" MovesIdle: |p| alpha(p.lit, 31);
     "windows" "shadow" WindowsShadow: |p| alpha(p.scrim, 90);
     "windows" "pip_handle" WindowsPipHandle: |p| alpha(p.dim, 230);
     "windows" "launch" WindowsLaunch: |p| p.raised;
     "windows" "clear" WindowsClear: |p| darken(p.ground, 0.55);
     "indicator" "active" IndicatorActive: |p| alpha(p.white, 242);
-    "indicator" "idle" IndicatorIdle: |p| premul(p.white, 89);
+    "indicator" "idle" IndicatorIdle: |p| alpha(p.white, 89);
     "indicator" "backdrop" IndicatorBackdrop: |p| alpha(p.scrim, 115);
     "status" "charging" StatusCharging: |_| [51, 209, 122, 255];
 }

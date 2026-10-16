@@ -256,6 +256,40 @@ fn rounded(size: Size<i32, Logical>, radius: i32, color: [u8; 4], scale: f64) ->
     Label { buffer, pixels: (w, h), size }
 }
 
+/// The outline of a rounded rectangle, `width` px wide, nothing inside it.
+fn ring(size: Size<i32, Logical>, radius: i32, width: i32, color: [u8; 4], scale: f64) -> Label {
+    let (w, h) = (((size.w as f64 * scale).round() as i32).max(1), ((size.h as f64 * scale).round() as i32).max(1));
+    let (r, e) = (radius as f64 * scale, (width as f64 * scale).max(1.0));
+    let outer = rounded_pixels(w, h, r, [255; 4]);
+    let mut pixels = vec![0u8; (w * h * 4) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let i = ((y * w + x) * 4) as usize;
+            let inner = coverage(x as f64 - e, y as f64 - e, w as f64 - 2.0 * e, h as f64 - 2.0 * e, (r - e).max(0.0));
+            let c = (outer[i + 3] as f64 / 255.0 - inner).max(0.0);
+            let [cr, cg, cb, ca] = color.map(|v| (v as f64 * c).round() as u8);
+            pixels[i..i + 4].copy_from_slice(&[cb, cg, cr, ca]);
+        }
+    }
+    let buffer = MemoryRenderBuffer::from_slice(&pixels, Fourcc::Argb8888, (w, h), 1, Transform::Normal, None);
+    Label { buffer, pixels: (w, h), size }
+}
+
+/// How much of the pixel at (`x`, `y`) a rounded rectangle `w` by `h` from the origin covers.
+fn coverage(x: f64, y: f64, w: f64, h: f64, r: f64) -> f64 {
+    if w <= 0.0 || h <= 0.0 {
+        return 0.0;
+    }
+    let (px, py) = (x + 0.5, y + 0.5);
+    if px < 0.0 || py < 0.0 || px > w || py > h {
+        return 0.0;
+    }
+    let r = r.min(w.min(h) / 2.0);
+    let dx = (r - px).max(px - (w - r)).max(0.0);
+    let dy = (r - py).max(py - (h - r)).max(0.0);
+    (r + 0.5 - dx.hypot(dy)).clamp(0.0, 1.0)
+}
+
 /// `w` by `h` Argb8888 pixels of a rounded rectangle with corners `radius` px.
 fn rounded_pixels(w: i32, h: i32, radius: f64, color: [u8; 4]) -> Vec<u8> {
     let r = radius.min(w.min(h) as f64 / 2.0);
@@ -288,6 +322,7 @@ pub struct Paint {
     text: Text,
     labels: HashMap<(String, u32, [u8; 4], u64, Block), (Label, u64)>,
     shapes: HashMap<(i32, i32, i32, [u8; 4], u64), (Label, u64)>,
+    rings: HashMap<((i32, i32, i32, [u8; 4], u64), i32), (Label, u64)>,
     sizes: HashMap<(String, u32, Block), (Size<i32, Logical>, u64)>,
     /// By glyph, scale and the look's generation: glyphs are drawn in its colours.
     glyphs: HashMap<(Glyph, u64, u64), (Label, u64)>,
@@ -394,6 +429,15 @@ impl Paint {
         &entry.0
     }
 
+    /// A rounded rectangle's outline alone, for a card whose fill lets what is under it show.
+    pub fn ring(&mut self, size: Size<i32, Logical>, radius: i32, width: i32, color: [u8; 4], scale: f64) -> &Label {
+        let key = (size.w, size.h, radius, color, (scale * 100.0) as u64);
+        let frame = self.stamp();
+        let entry = self.rings.entry((key, width)).or_insert_with(|| (ring(size, radius, width, color, scale), frame));
+        entry.1 = entry.1.max(frame);
+        &entry.0
+    }
+
     pub fn glyph(&mut self, glyph: Glyph, scale: f64) -> &Label {
         let frame = self.stamp();
         let Self { glyphs, glyph_bakes, .. } = self;
@@ -475,6 +519,7 @@ impl Paint {
         });
         spare.truncate(SPARE_SHAPES);
         self.shapes.retain(|k, e| spare.iter().any(|s| s.0 == *k) || keep(e));
+        self.rings.retain(|_, e| keep(e));
         self.glyphs.retain(|_, e| keep(e));
         self.figures.retain(|_, e| keep(e));
         self.sizes.retain(|_, e| kept(e.1));

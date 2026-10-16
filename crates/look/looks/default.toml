@@ -12,7 +12,7 @@ accent = "#3584e4"
 amber = "#e5a50a"
 red = "#ed333b"
 panel = "#212429"
-osd = "#212429f5"
+osd = "#22252bf5"
 card = "#212429"
 raised = "#383b42"
 field = "#2c2f35"
@@ -39,12 +39,12 @@ cell_used = "#787a80"
 grid_bg = "#4e525e"
 
 [colors.dock]
-backdrop = "#1e2126eb"
-backdrop_light = "#383c43eb"
-outline = "#50505050"
-separator = "#40404040"
+backdrop = "#212429eb"
+backdrop_light = "#3d4149eb"
+outline = "#ffffff50"
+separator = "#ffffff40"
 dot = "#bebebe"
-handle = "#54545499"
+handle = "#8c8c8c99"
 
 [colors.notes]
 card = "#30333a"
@@ -59,13 +59,13 @@ detail_on = "#deeafa"
 card = "#2e3138"
 danger = "#782822"
 hold_danger = "#d64032"
-key_cap = "#28282828"
+key_cap = "#ffffff28"
 
 [colors.overview]
-button = "#18181adc"
-raised = "#424348f0"
+button = "#1c1c1edc"
+raised = "#46474cf0"
 closing = "#c03030"
-current = "#345c96eb"
+current = "#3864a3eb"
 label_over = "#00000096"
 
 [colors.keyboard]
@@ -86,19 +86,19 @@ selection = "#3564aa"
 map_other = "#5a5e68"
 
 [colors.moves]
-bg = "#0b0b0e9e"
-used = "#57575757"
-idle = "#1f1f1f1f"
+bg = "#1212179e"
+used = "#ffffff57"
+idle = "#ffffff1f"
 
 [colors.windows]
 shadow = "#0000005a"
-pip_handle = "#d2d2d2e6"
+pip_handle = "#e9e9e9e6"
 launch = "#26292e"
 clear = "#0d0d0d"
 
 [colors.indicator]
-active = "#f2f2f2f2"
-idle = "#59595959"
+active = "#fffffff2"
+idle = "#ffffff59"
 backdrop = "#00000073"
 
 [colors.status]

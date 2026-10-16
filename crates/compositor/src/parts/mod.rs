@@ -7,7 +7,7 @@ mod meter;
 mod numeral;
 mod toggle;
 
-pub use card::{card, edge, edged, inside, outlined, radius};
+pub use card::{card, edge, edged, inside, outlined, radius, see_through};
 pub use meter::{count, dots, lit, meter_dots};
 pub use numeral::{figured, numeral, numeral_size};
 pub use toggle::toggle_dot;

@@ -1,0 +1,39 @@
+# Veil: panels and cards that let what is under them show, a thin light edge, no blur. The glass
+# a blur would make was set aside (the renderer would grow a pass for it); this is the part that
+# is only colour.
+
+[colors]
+text = "#f2f3f5"
+dim = "#c9ccd2"
+muted = "#a3a7ae"
+faint = "#8a8e95"
+dim_cool = "#c9ccd2"
+faint_cool = "#8a8e95"
+accent = "#3584e4"
+amber = "#e5a50a"
+red = "#ed333b"
+panel = "#16181ce6"
+osd = "#16181ceb"
+card = "#1c1f24e0"
+raised = "#ffffff1a"
+field = "#ffffff12"
+track = "#ffffff33"
+hole = "#0000004d"
+edge = "#ffffff2e"
+lit = "#f2f3f5"
+unlit = "#ffffff33"
+ground = "#1c1f24"
+icon = "#f2f3f5"
+scrim = "#000000"
+
+[parts]
+numbers = "shell"
+meter = "bar"
+toggle = "fill"
+card = "outline"
+edge = 1
+corners = "round"
+font = "shell"
+
+[follow]
+system = "list"

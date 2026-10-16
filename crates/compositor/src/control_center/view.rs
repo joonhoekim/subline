@@ -117,6 +117,8 @@ pub(super) struct Canvas {
     pub numerals: Vec<(String, f64, Point<i32, Logical>, [u8; 4])>,
     pub dots: Vec<(Rectangle<i32, Logical>, Vec<[u8; 4]>)>,
     pub shapes: Vec<(Rectangle<i32, Logical>, i32, [u8; 4], f32)>,
+    /// Outlines alone, around fills that let what is under them show.
+    pub rings: Vec<(Rectangle<i32, Logical>, i32, [u8; 4], f32)>,
 }
 
 impl Canvas {
@@ -135,7 +137,11 @@ impl Canvas {
         if crate::parts::outlined() && rect.size.w > 2 * e && rect.size.h > 2 * e {
             let (inner, r) = crate::parts::inside(rect, radius);
             self.shapes.push((inner, r, fill, alpha));
-            self.shapes.push((rect, radius, pal().edge, alpha));
+            if crate::parts::see_through(fill) {
+                self.rings.push((rect, radius, pal().edge, alpha));
+            } else {
+                self.shapes.push((rect, radius, pal().edge, alpha));
+            }
         } else {
             self.shapes.push((rect, radius, fill, alpha));
         }
@@ -218,6 +224,9 @@ impl Canvas {
         }
         for (rect, color, p) in self.fills {
             elements.extend(crate::draw::progress_fill(paint, renderer, rect, crate::parts::radius(rect.size.h / 2), color, p, scale, 1.0));
+        }
+        for (rect, radius, color, alpha) in self.rings {
+            elements.extend(paint.ring(rect.size, radius, crate::parts::edge(), color, scale).shell(renderer, rect.loc, scale, alpha));
         }
         for (rect, radius, color, alpha) in self.shapes {
             elements.extend(paint.rounded(rect.size, radius.min(rect.size.h / 2), color, scale).shell(renderer, rect.loc, scale, alpha));

@@ -132,7 +132,7 @@ pub struct Look {
     pub system: System,
     /// What apps are told: a light look tells them light whatever `appearance.dark` says.
     pub apps: Tone,
-    /// Each surface's colours, by `Role`.
+    /// Each surface's colours, by `Role`, premultiplied.
     pub roles: [[u8; 4]; roles::COUNT],
     /// The roles its file gave; the others follow its shared colours.
     pub given: u128,
@@ -149,10 +149,16 @@ impl Look {
     pub(crate) fn derive(&mut self) {
         for (i, role) in roles::ALL.iter().enumerate() {
             if self.given & (1 << i) == 0 {
-                self.roles[i] = roles::derive(*role, &self.palette);
+                self.roles[i] = premultiply(roles::derive(*role, &self.palette));
             }
         }
     }
+}
+
+/// `c` premultiplied by its alpha, rounded.
+pub fn premultiply(c: [u8; 4]) -> [u8; 4] {
+    let a = c[3] as f64 / 255.0;
+    [(c[0] as f64 * a).round() as u8, (c[1] as f64 * a).round() as u8, (c[2] as f64 * a).round() as u8, c[3]]
 }
 
 /// The shell as it was drawn before looks.
@@ -168,8 +174,10 @@ pub fn current() -> Look {
     CURRENT.read().unwrap_or_else(|e| e.into_inner()).unwrap_or_else(default)
 }
 
+/// The look's shared colours, premultiplied by their alpha as the shell's shapes take them (the
+/// same as they are where a colour is opaque).
 pub fn pal() -> Palette {
-    current().palette
+    current().palette.premultiplied()
 }
 
 pub fn parts() -> Parts {
@@ -203,6 +211,18 @@ pub fn generation() -> u64 {
 }
 
 impl Palette {
+    pub fn premultiplied(mut self) -> Palette {
+        for c in self.colors_mut() {
+            *c = premultiply(*c);
+        }
+        self
+    }
+
+    fn colors_mut(&mut self) -> [&mut [u8; 4]; 22] {
+        let Palette { white, dim, muted, faint, dim_cool, faint_cool, accent, amber, red, panel_bg, osd_bg, card_bg, raised, field_bg, track, hole, edge, lit, unlit, ground, icon, scrim } = self;
+        [white, dim, muted, faint, dim_cool, faint_cool, accent, amber, red, panel_bg, osd_bg, card_bg, raised, field_bg, track, hole, edge, lit, unlit, ground, icon, scrim]
+    }
+
     /// The colour of `name` in a look file, to be set.
     pub fn slot(&mut self, name: &str) -> Option<&mut [u8; 4]> {
         Some(match name {
@@ -245,12 +265,13 @@ mod tests {
 
     #[test]
     fn the_default_look_is_the_theme_the_shell_had() {
-        let p = default().palette;
+        let p = default().palette.premultiplied();
         assert_eq!([p.white, p.dim, p.muted, p.faint, p.dim_cool, p.faint_cool], [theme::WHITE, theme::DIM, theme::MUTED, theme::FAINT, theme::DIM_COOL, theme::FAINT_COOL]);
         assert_eq!([p.accent, p.amber, p.red, p.panel_bg, p.osd_bg, p.card_bg, p.raised, p.field_bg, p.track, p.hole], [theme::ACCENT, theme::AMBER, theme::RED, theme::PANEL_BG, theme::OSD_BG, theme::CARD_BG, theme::RAISED, theme::FIELD_BG, theme::TRACK, theme::HOLE]);
         assert_eq!((p.edge, p.lit, p.unlit, p.ground, p.icon), (theme::RAISED, theme::WHITE, theme::TRACK, [28, 31, 36, 255], [255; 4]));
         assert_eq!(default().parts, Parts { numbers: Numbers::Shell, meter: Meter::Bar, toggle: Toggle::Fill, card: Card::Fill, edge: 1, corners: Corners::Round, font: Font::Shell });
         assert_eq!(current(), default(), "the default until one is set");
+        assert_eq!(pal().osd_bg, theme::OSD_BG, "premultiplied, the same as the shell drew it");
     }
 
     #[test]
@@ -258,8 +279,8 @@ mod tests {
         for name in BUILT_IN {
             assert_eq!(look(name).base, name);
         }
-        assert_eq!(BUILT_IN.map(|n| look(n).system), [System::List, System::Dots, System::Dots, System::Dots, System::Dots, System::List, System::List]);
-        assert_eq!(BUILT_IN.map(|n| look(n).apps == Tone::Light), [false, false, false, false, false, false, true]);
+        assert_eq!(BUILT_IN.map(|n| look(n).system), [System::List, System::Dots, System::Dots, System::Dots, System::Dots, System::List, System::List, System::List]);
+        assert_eq!(BUILT_IN.map(|n| look(n).apps == Tone::Light), [false, false, false, false, false, false, true, false]);
         assert_eq!((look("segment").parts.numbers, look("terminal").parts.font, look("contrast").parts.edge), (Numbers::Segment, Font::Mono, 2));
         let mut p = default().palette;
         *p.slot("lit").unwrap() = [1, 2, 3, 255];
@@ -317,6 +338,8 @@ mod tests {
         let all = (1u128 << roles::COUNT) - 1;
         assert_eq!(default().given, all, "the default gives every surface's colours");
         assert_eq!((default().role(Role::StripBg), default().role(Role::OskPanel)), ([0, 0, 0, 255], [20, 23, 26, 255]));
+        let seen_through = [Role::DockBackdrop, Role::DockOutline, Role::OverviewButton, Role::OverviewRaised, Role::OverviewCurrent, Role::MovesBg, Role::CcKeyCap, Role::WindowsPipHandle, Role::DockHandle];
+        assert_eq!(seen_through.map(|r| default().role(r)), [[30, 33, 38, 235], [80, 80, 80, 80], [24, 24, 26, 220], [66, 67, 72, 240], [52, 92, 150, 235], [11, 11, 14, 158], [40, 40, 40, 40], [210, 210, 210, 230], [84, 84, 84, 153]], "written straight, kept premultiplied as the shell drew them");
         let dots = look("dots");
         assert_eq!(dots.given, 0);
         assert_eq!((dots.role(Role::StripBoxCurrent), dots.role(Role::OskLocked)), (dots.palette.lit, dots.palette.accent));

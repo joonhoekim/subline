@@ -11,6 +11,11 @@ use crate::{
     text::Paint,
 };
 
+/// Whether `fill` lets what is under it show: its outline is drawn alone, not under it.
+pub fn see_through(fill: [u8; 4]) -> bool {
+    fill[3] < 255
+}
+
 pub fn outlined() -> bool {
     parts().card == Card::Outline
 }
@@ -53,7 +58,11 @@ where
     if outlined() && rect.size.w > 2 * self::edge() && rect.size.h > 2 * self::edge() {
         let (inner, r) = inside(rect, radius);
         elements.extend(paint.rounded(inner.size, r, fill, scale).shell(renderer, inner.loc, scale, alpha));
-        elements.extend(paint.rounded(rect.size, radius, edge, scale).shell(renderer, rect.loc, scale, alpha));
+        if see_through(fill) {
+            elements.extend(paint.ring(rect.size, radius, self::edge(), edge, scale).shell(renderer, rect.loc, scale, alpha));
+        } else {
+            elements.extend(paint.rounded(rect.size, radius, edge, scale).shell(renderer, rect.loc, scale, alpha));
+        }
     } else {
         elements.extend(paint.rounded(rect.size, radius, fill, scale).shell(renderer, rect.loc, scale, alpha));
     }

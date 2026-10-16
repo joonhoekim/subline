@@ -980,7 +980,7 @@ impl Overview {
             }
             if crate::parts::outlined() {
                 let edge = if row.current { pal().lit } else { pal().edge };
-                elements.extend(crate::parts::edged(paint, renderer, row.row, WS_ROW_H / 2, crate::draw::premultiplied(pal().osd_bg), edge, scale, shown));
+                elements.extend(crate::parts::edged(paint, renderer, row.row, WS_ROW_H / 2, pal().osd_bg, edge, scale, shown));
             } else {
                 let bg = paint.rounded(row.row.size, WS_ROW_H / 2, if row.current { role(Role::OverviewCurrent) } else { role(Role::OverviewButton) }, scale);
                 elements.extend(bg.shell(renderer, row.row.loc, scale, shown));
@@ -1040,7 +1040,7 @@ impl Overview {
             if let Some(i) = icons.named("preferences-system-symbolic", (20.0 * scale).round() as u32).ready() {
                 elements.extend(i.shell(renderer, icon, scale, alpha));
             }
-            let fill = if crate::parts::outlined() { crate::draw::premultiplied(pal().osd_bg) } else { role(Role::OverviewButton) };
+            let fill = if crate::parts::outlined() { pal().osd_bg } else { role(Role::OverviewButton) };
             elements.extend(crate::parts::card(paint, renderer, row, WS_ROW_H / 2, fill, scale, alpha));
         }
         let zoom = scene.camera.zoom(scene.frame);

@@ -420,7 +420,7 @@ impl Dock {
         let looked = crate::parts::outlined();
         let outline = looked || cx.settings.choice("dock.backdrop") == "outline";
         let fill = match (looked, outline) {
-            (true, _) => crate::draw::premultiplied(pal().osd_bg),
+            (true, _) => pal().osd_bg,
             (false, true) => role(Role::DockBackdrop),
             (false, false) => role(Role::DockBackdropLight),
         };
