@@ -248,12 +248,12 @@ impl Status {
         }
         if let Some((glyph, percent)) = &self.battery {
             pieces.push((Piece::Glyph(*glyph), PERCENT_GAP));
-            let piece = if crate::parts::dotted() { Piece::Numeral(percent, PERCENT_PITCH, pal().white) } else { Piece::Text(percent, FONT_LABEL, pal().white) };
+            let piece = if crate::parts::figured() { Piece::Numeral(percent, PERCENT_PITCH, pal().lit) } else { Piece::Text(percent, FONT_LABEL, pal().white) };
             pieces.push((piece, CLOCK_GAP));
         } else if let Some(last) = pieces.last_mut() {
             last.1 = CLOCK_GAP;
         }
-        let clock = if crate::parts::dotted() { Piece::Numeral(&self.clock, CLOCK_PITCH, pal().white) } else { Piece::Text(&self.clock, FONT, pal().white) };
+        let clock = if crate::parts::figured() { Piece::Numeral(&self.clock, CLOCK_PITCH, pal().lit) } else { Piece::Text(&self.clock, FONT, pal().white) };
         pieces.push((clock, 0));
         let mut at = 0;
         let placed: Vec<_> = pieces

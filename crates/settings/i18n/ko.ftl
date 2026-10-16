@@ -105,6 +105,7 @@ choice-cc-icons = 아이콘
 choice-system-follow = 모양 묶음을 따름
 choice-look-default = 기본
 choice-look-dots = 점
+choice-look-segment = 세그먼트
 choice-look-user = { $name } (파일)
 choice-system-list = 목록
 choice-system-cards = 게이지 카드

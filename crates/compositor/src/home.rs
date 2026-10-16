@@ -414,7 +414,7 @@ impl Home {
         let center_x = view.loc.x + view.size.w / 2 + at.x;
         let widget_top = view.loc.y + cx.insets.top + PAD + at.y;
         let mut numerals = Vec::new();
-        if crate::parts::dotted() {
+        if crate::parts::figured() {
             let clock = crate::time::clock();
             let pitch = (widget(facts.text).date - CLOCK_GAP) as f64 / 7.0;
             let size = crate::parts::numeral_size(&clock, pitch);

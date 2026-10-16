@@ -10,7 +10,7 @@
 1. **색**(팔레트): 글자(흰, 흐림, 옅음 …), 판(패널, OSD, 카드, 돋움, 칸, 트랙, 구멍), 강조, 경고(호박, 빨강), 그리고 점 묶음이 쓰는 테두리·켜진 점·꺼진 점·바탕.
    기본 묶음의 색은 지금의 `theme.rs` 값 그대로다.
 2. **부품**: 화면들이 같이 쓰는 그리기의 모양.
-   - 큰 숫자(`numbers`): 셸 글꼴 / 점 글꼴(시스템 탭과 잠금 화면 E의 글꼴)
+   - 큰 숫자(`numbers`): 셸 글꼴 / 점 글꼴(시스템 탭과 잠금 화면 E의 글꼴) / 7세그먼트(둥근 막대, 꺼진 막대는 묶음의 꺼진 색으로 비친다)
    - 수치(`meter`): 막대 / 점 줄
    - 켜고 끄기(`toggle`): 칠 / 점 하나
    - 카드(`card`): 칠 / 테두리
@@ -23,16 +23,20 @@
 | --- | --- | --- |
 | `default` | 지금의 셸 | 셸 글꼴, 막대, 칠, 칠 |
 | `dots` | 검정 판, 흰 점, 빨강 경고(잠금 화면 E·시스템 탭 점과 같은 색) | 점 글꼴, 점 줄, 점 하나, 테두리 |
+| `segment` | 검정 판, 호박색 켜짐(`#ffb000`), 아주 어두운 호박색 꺼짐, 호박빛 흰 글자, 어두운 호박색 테두리 | 7세그먼트, 점 줄, 점 하나, 테두리 |
 
-- `appearance.look`("모양 묶음", 기본 `default` \[잠정\]): `default`, `dots`, 또는 사용자 묶음 파일의 이름. 바꾸면 바로 걸린다.
-- 묶음은 어두운 판만 있어도 된다(사람 결정: "dark only theme"). `dots`는 `appearance.dark`와 상관없이 어둡다. `appearance.dark`는 앱에 알리는 값으로 남는다.
-- 화면마다 고르는 것은 묶음보다 앞선다: `panel.system_style`에 `follow`(기본 \[잠정\])를 더했다. `follow`면 `default` 묶음에서는 목록, `dots` 묶음에서는 점이다. `lock.style`은 그대로다(기본 E가 이미 점 모양이다).
+- `appearance.look`("모양 묶음", 기본 `default` \[잠정\]): `default`, `dots`, `segment`, 또는 사용자 묶음 파일의 이름. 바꾸면 바로 걸린다.
+- 묶음은 어두운 판만 있어도 된다(사람 결정: "dark only theme"). `dots`와 `segment`는 `appearance.dark`와 상관없이 어둡다. `appearance.dark`는 앱에 알리는 값으로 남는다.
+- 화면마다 고르는 것은 묶음보다 앞선다: `panel.system_style`에 `follow`(기본 \[잠정\])를 더했다. `follow`면 `default` 묶음에서는 목록, 다른 내장 묶음(`dots`, `segment`)에서는 점이다(사용자 묶음은 `base`를 따른다). `lock.style`은 그대로다(기본 E가 이미 점 모양이다).
 - 눌리는 자리의 크기와 위치는 묶음과 상관없이 같다. 시험의 좌표가 묶음마다 같은 이유다.
 
 ## 따르는 화면
 
 제어 센터, 홈, 독, 알림(배너와 패널), OSD, 스트립, 오버뷰의 워크스페이스 목록(사람 결정)이 묶음을 따른다. 오버뷰의 나머지(타일, 격자 단추)와 설정 앱(GTK)은 따르지 않는다. 화상 키보드, 창 바꾸기, 고르개(chooser), 달력·미디어·트레이 탭, 제어 센터의 자세히(Wi-Fi 목록 등)는 색만 따른다 \[잠정\].
 배치는 묶음마다 같다: 점 숫자는 그 글이 있던 자리에 들어가고, 눌리는 자리는 움직이지 않는다.
+세그먼트 숫자는 같은 간격의 점 숫자와 크기가 같다(높이 7칸, 숫자 하나 5칸, 사이 1칸). 그래서 점 숫자의 자리에 그대로 들어간다. 숫자, `:`, `%`, `.`, `-`, `°`, 빈칸을 쓰고 글자는 그리지 않고 자리도 차지하지 않는다.
+
+`segment`는 `dots`와 같은 자리에 같은 부품을 쓰고 숫자만 세그먼트다. 꺼진 막대가 비쳐 "88:88"이 어둡게 보인다. 스트립의 시계와 배터리 %는 묶음의 켜진 색(점 묶음에서는 흰색 그대로)이다 \[잠정\]. 시스템 탭(점 모양)과 잠금 화면 E는 묶음과 상관없이 점 숫자다.
 
 `dots`에서 \[잠정\]:
 
@@ -56,14 +60,14 @@
 `~/.config/subline/look/<이름>.toml`(`$XDG_CONFIG_HOME`). 데이터만 있고 실행되는 것, 다른 파일을 가리키는 것은 없다. 고치면 바로 다시 읽는다. 모르는 키나 잘못된 값이 있으면 통째로 망가진 것으로 보고 경고를 한 번 남긴 뒤 `default`로 그린다.
 
 ```toml
-base = "dots"            # default | dots, 여기서 시작해 다른 것만 적는다
+base = "dots"            # default | dots | segment, 여기서 시작해 다른 것만 적는다
 
 [colors]                 # "#rrggbb" 또는 "#rrggbbaa"
 lit = "#ffb000"
 unlit = "#2a2010"
 
 [parts]
-numbers = "dots"         # shell | dots
+numbers = "dots"         # shell | dots | segment
 meter = "dots"           # bar | dots
 toggle = "dot"           # fill | dot
 card = "outline"         # fill | outline
@@ -73,7 +77,7 @@ card = "outline"         # fill | outline
 
 ## 코드
 
-- `subline-desktop`의 `look`: 팔레트와 부품, 내장 묶음 `DEFAULT`·`DOTS`, 프로세스에 하나인 지금 묶음(`pal()`, `parts()`, `generation()`).
+- `subline-desktop`의 `look`: 팔레트와 부품, 내장 묶음 `DEFAULT`·`DOTS`·`SEGMENT`, 프로세스에 하나인 지금 묶음(`pal()`, `parts()`, `generation()`).
 - `subline-config`의 `look_file`: 사용자 묶음 파일을 읽는다(`lock_style`과 같은 규칙).
 - 컴포지터의 `looks.rs`: 설정에서 묶음을 고르고 파일을 지켜본다. 바뀌면 배치를 다시 하고 다시 그린다(홈의 굽기 키에 `generation`).
-- 컴포지터의 `parts.rs`: 점 숫자, 점 줄, 테두리 카드. 제어 센터의 `Canvas`도 같은 것(`card`, `meter`, `numerals`, `dots`)을 쓴다.
+- 컴포지터의 `parts.rs`: 큰 숫자(`figured()`면 점이나 세그먼트, `numeral`·`numeral_size`가 묶음을 따라 고른다. 그림은 `panel/monitor/figure.rs`), 점 줄, 테두리 카드. 제어 센터의 `Canvas`도 같은 것(`card`, `meter`, `numerals`, `dots`)을 쓴다.

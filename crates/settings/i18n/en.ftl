@@ -105,6 +105,7 @@ choice-cc-icons = Icons
 choice-system-follow = As the look says
 choice-look-default = Default
 choice-look-dots = Dots
+choice-look-segment = Segment
 choice-look-user = { $name } (file)
 choice-system-list = List
 choice-system-cards = Gauge cards

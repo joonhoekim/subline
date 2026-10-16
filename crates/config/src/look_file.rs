@@ -57,7 +57,7 @@ pub fn parse(text: &str) -> Result<Look, String> {
                     let word = value.as_str().ok_or_else(|| format!("parts.{name}: a word"))?;
                     let bad = |choices: &str| format!("parts.{name}: {word:?} is not one of {choices}");
                     match name.as_str() {
-                        "numbers" => look.parts.numbers = [("shell", Numbers::Shell), ("dots", Numbers::Dots)].into_iter().find(|(w, _)| *w == word).ok_or_else(|| bad("shell, dots"))?.1,
+                        "numbers" => look.parts.numbers = [("shell", Numbers::Shell), ("dots", Numbers::Dots), ("segment", Numbers::Segment)].into_iter().find(|(w, _)| *w == word).ok_or_else(|| bad("shell, dots, segment"))?.1,
                         "meter" => look.parts.meter = [("bar", Meter::Bar), ("dots", Meter::Dots)].into_iter().find(|(w, _)| *w == word).ok_or_else(|| bad("bar, dots"))?.1,
                         "toggle" => look.parts.toggle = [("fill", Toggle::Fill), ("dot", Toggle::Dot)].into_iter().find(|(w, _)| *w == word).ok_or_else(|| bad("fill, dot"))?.1,
                         "card" => look.parts.card = [("fill", Card::Fill), ("outline", Card::Outline)].into_iter().find(|(w, _)| *w == word).ok_or_else(|| bad("fill, outline"))?.1,
@@ -81,6 +81,10 @@ mod tests {
         assert_eq!(parse(""), Ok(DEFAULT));
         let look = parse("base = \"dots\"\n[colors]\nlit = \"#ffb000\"\n[parts]\nmeter = \"bar\"\n").unwrap();
         assert_eq!((look.base, look.palette.lit, look.palette.unlit, look.parts.meter, look.parts.toggle), (Base::Dots, [255, 176, 0, 255], DOTS.palette.unlit, Meter::Bar, Toggle::Dot));
+        let look = parse("[parts]\nnumbers = \"segment\"\n").unwrap();
+        assert_eq!((look.base, look.parts.numbers, look.parts.meter), (Base::Default, Numbers::Segment, Meter::Bar));
+        assert_eq!(parse("base = \"segment\"\n"), Ok(subline_desktop::look::SEGMENT));
+        assert!(parse("[parts]\nnumbers = \"segments\"\n").is_err_and(|e| e.contains("shell, dots, segment")));
         for broken in ["base = \"glass\"", "[colors]\nlitt = \"#fff000\"", "[colors]\nlit = \"red\"", "[parts]\nmeter = \"ring\"", "[parts]\nicons = \"mono\"", "layout = 1", "[[colors]]"] {
             assert!(parse(broken).is_err(), "{broken}");
         }
@@ -95,7 +99,7 @@ mod tests {
 
     #[test]
     fn built_in_names_are_no_files() {
-        assert!(path("dots").is_none() && path("default").is_none() && path("../x").is_none());
+        assert!(path("dots").is_none() && path("segment").is_none() && path("default").is_none() && path("../x").is_none());
         assert!(path("night").is_some_and(|p| p.ends_with("look/night.toml")));
     }
 }
