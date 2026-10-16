@@ -75,6 +75,7 @@ subline은 8.8인치 태블릿(Y705)용 Wayland 컴포지터로, 손가락에 �
 - [로드맵 (v1 이후)](design/roadmap.md)
 - [주인이 모아 볼 것](owner-review.md)
 - [미결 질문](design/open-questions.md)
+- [rift-grid와 함께 자라기](design/rift-grid.md): macOS의 rift 포크와 맞대 본 것, 가져온 것(이동 지도, 격자 바꾸기, 데려가는 창)과 그쪽이 가져갈 만한 것
 - [코드 구조](architecture.md): 모듈 지도, 규칙, 흐름, 시험, 남은 일 ([리뷰](architecture-review.md))
 
 **부록과 히스토리**
