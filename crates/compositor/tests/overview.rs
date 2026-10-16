@@ -146,7 +146,7 @@ fn with_no_gap_the_labels_lie_over_the_tiles_and_their_buttons_still_close() {
 
 #[test]
 fn the_list_and_the_tiles_labels_can_be_turned_off() {
-    let compositor = Compositor::start_fixed("1520x952", 0);
+    let compositor = Compositor::start_configured("1520x952", 0, &format!("{}[overview]\nlist = true\n", common::FIXED));
     let windows = three_columns(&compositor);
     let start = compositor.active_workspace();
     enter_overview(&compositor);
@@ -174,7 +174,7 @@ fn the_list_and_the_tiles_labels_can_be_turned_off() {
 
 #[test]
 fn holding_a_workspaces_close_button_closes_its_windows() {
-    let compositor = Compositor::start_dynamic("1520x952", 0);
+    let compositor = Compositor::start_configured("1520x952", 0, &format!("{}[overview]\nlist = true\n", common::DYNAMIC));
     let windows = three_columns(&compositor);
     compositor.action(Action::FocusWorkspaceDown);
     let other = TestWindow::open(&compositor.wayland, "test.d", 0xff808080);

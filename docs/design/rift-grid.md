@@ -50,7 +50,7 @@ subline에 있고 rift-grid에 없는 것이다. 주인이 Mac에 가져갈지 �
 | --- | --- | --- |
 | 칸 사이 이동이 손가락을 따르고 스프링으로 간다 | `layout_here`, `gesture.rs`, `subline-motion` | rift-grid의 이동은 240 ms 이징이다. 트랙패드 세 손가락 넘기기를 1:1로 따르게 하면 캡처 위에서도 같은 손맛이 된다 |
 | 움직임 줄이기 | `appearance.reduce_motion`(스프링 ×3, `subline_motion::set_pace`) | macOS의 "동작 줄이기"를 따를 수 있다. 이동 지도·미끄러짐에 걸면 된다 |
-| 움직이는 동안 나타나는 워크스페이스 목록 | `overview.rs`의 `workspace_move_alpha` | 이동 지도와 겹치는 일이다(아래 정할 것) |
+| 움직이는 동안 나타나는 워크스페이스 목록 | `overview.rs`의 `workspace_move_alpha` | 이동 지도와 겹치는 일이라 목록(`overview.list`)을 기본으로 껐다 |
 | 칸 가득 키우기 | `maximize-tile`(Mod+F), `tiles_maximize` | |
 | 칸 안 경계 끌기, 1/6로 스프링 | `tiles.rs`의 `seam_at`, 경계 띠 | 마우스로 경계를 끌기 |
 | 타일 들어 옮기기, 화면 가장자리에서 옆 칸으로 | `tiles.rs`(`tiles_lift`, 가장자리 8 mm) | rift-grid는 오버뷰에서 단추에 놓기만 있다 |
@@ -93,5 +93,5 @@ subline에 있고 rift-grid에 없는 것이다. 주인이 Mac에 가져갈지 �
 
 ## 남은 것
 
-- 이동 지도와 움직이는 동안의 워크스페이스 목록은 같은 것을 두 곳에 알린다. 둘 다 켜 두었다(목록은 `overview.list`가 끈다). [주인이 모아 볼 것](../owner-review.md)에서 정한다.
+- 이동 지도와 움직이는 동안의 워크스페이스 목록은 같은 것을 두 곳에 알린다. 목록(`overview.list`)은 기본으로 끄고 지도는 켜 둔다. 둘 다 설정으로 남는다(2026-10-16 사람: "화면 중앙의 약간 하단에 뜨는 작은 지도 … 는 기본값 켜짐으로 두고, 뭔가 아예 없앨 필요는 없어보여.").
 - 빛, 포커스 없는 창의 테두리, 칸만 넘기는 키, 앱 규칙의 격자, 시험 기준선은 위 표대로 제안이다.

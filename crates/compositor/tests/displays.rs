@@ -354,7 +354,7 @@ fn grid_button(row: usize, n: usize) -> (f64, f64) {
 
 #[test]
 fn in_the_overview_a_grid_is_given_to_another_display() {
-    let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
+    let compositor = Compositor::start_configured("1520x952,1280x720", 0, "version = 1\n[overview]\nlist = true\n");
     let _a = open(&compositor, "test.a");
     let _b = open(&compositor, "test.b");
     compositor.send(Request::SendToGrid(3));

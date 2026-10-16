@@ -411,7 +411,7 @@ pub static KNOBS: &[Knob] = &[
     flag("overview.whole_follow", || tr!("setting-overview-whole-follow"), true, || tr!("setting-overview-whole-follow-about")),
     number("overview.gap", || tr!("setting-overview-gap"), 0.04, 0.0, 0.1, Unit::ShorterSide, || tr!("setting-overview-gap-about")),
     flag("overview.esc", || tr!("setting-overview-esc"), true, || tr!("setting-overview-esc-about")),
-    flag("overview.list", || tr!("setting-overview-list"), true, || tr!("setting-overview-list-about")),
+    flag("overview.list", || tr!("setting-overview-list"), false, || tr!("setting-overview-list-about")),
     flag("overview.labels", || tr!("setting-overview-labels"), true, || tr!("setting-overview-labels-about")),
     flag("moves.map", || tr!("setting-moves-map"), true, || tr!("setting-moves-map-about")),
     number("moves.map_ms", || tr!("setting-moves-map-ms"), 700.0, 200.0, 3000.0, Unit::Ms, || tr!("setting-moves-map-ms-about")),
@@ -1759,7 +1759,8 @@ mod tests {
     fn the_overview_zoom_stays_in_its_range() {
         assert_eq!(Settings::default().number("overview.zoom"), 0.5);
         assert!(Settings::default().flag("overview.esc"), "Esc leaves the overview unless told not to");
-        assert!(Settings::default().flag("overview.list") && Settings::default().flag("overview.labels"), "the list and labels show unless turned off");
+        assert!(!Settings::default().flag("overview.list"), "the list is off unless asked for");
+        assert!(Settings::default().flag("overview.labels"), "the labels show unless turned off");
         assert!(!Settings::default().flag("overview.fit"), "two stages unless asked for one");
         assert_eq!(Settings::default().number("overview.whole_zoom"), 0.25);
         assert_eq!(Settings::default().number("overview.gap"), 0.04);

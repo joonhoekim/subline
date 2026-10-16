@@ -618,6 +618,26 @@ impl Subline {
         true
     }
 
+    /// Esc on home: the search first, then home itself.
+    pub fn home_escape(&mut self) -> bool {
+        if self.modal().is_some() || self.desk().shell.view != View::Home {
+            return false;
+        }
+        if self.home_search().is_some() {
+            self.home_search_end();
+            return true;
+        }
+        if self.empty_applies() {
+            if self.empty_shown() {
+                return false;
+            }
+            self.empty_raise(false, 0.0);
+            return true;
+        }
+        self.shell_action(subline_ipc::Action::Home);
+        true
+    }
+
     pub fn home_search_end(&mut self) {
         if self.modal().is_some() || self.home_search().is_none() {
             return;

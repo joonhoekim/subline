@@ -224,6 +224,10 @@ impl Subline {
                         state.keys.suppressed.push(code);
                         FilterResult::Intercept(None)
                     }
+                    None if sym == Keysym::Escape && !(mods.ctrl || mods.alt || mods.logo || mods.shift) && state.home_escape() => {
+                        state.keys.suppressed.push(code);
+                        FilterResult::Intercept(None)
+                    }
                     None if sym == Keysym::Escape
                         && !(mods.ctrl || mods.alt || mods.logo || mods.shift)
                         && state.desk().shell.view == View::Overview
