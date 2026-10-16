@@ -1,15 +1,18 @@
-//! Supertonic 3: duration predictor and text encoder on the CPU (tract, exact text length),
-//! vector estimator steps and vocoder on the HTP at a fixed text length and the smallest
-//! latent-length bucket that fits.
+//! Supertonic 3 on the HTP or on the CPU.
+//! HTP: duration predictor and text encoder on the CPU (tract, exact text length), vector
+//! estimator steps and vocoder on the HTP at a fixed text length and the smallest latent-length
+//! bucket that fits. CPU: all four in ONNX Runtime at exact lengths.
 
 use crate::{htp, text};
 use serde_json::Value;
+use ort::{session::Session, value::TensorRef};
 use std::{collections::HashMap, error::Error, fs, path::{Path, PathBuf}, time::Instant};
 use tract_onnx::prelude::*;
 
 pub const TEXT_LEN: usize = 256;
 pub const BUCKETS: [usize; 3] = [64, 128, 256];
 const LATENT_CH: usize = 144;
+const CPU_THREADS: usize = 4;
 
 type Res<T> = Result<T, Box<dyn Error>>;
 
@@ -22,7 +25,7 @@ pub struct Voice {
 #[derive(Default, Debug, Clone)]
 pub struct Timing {
     pub cpu_s: f64,
-    pub npu_s: f64,
+    pub flow_s: f64,
     pub load_s: f64,
 }
 
@@ -31,11 +34,20 @@ pub struct Supertonic {
     rate: u32,
     chunk: usize,
     indexer: Vec<i64>,
-    dp: InferenceModel,
-    te: InferenceModel,
-    htp: htp::Htp,
-    graphs: HashMap<(&'static str, usize), htp::Graph>,
+    engine: Engine,
     pub timing: Timing,
+}
+
+enum Engine {
+    Htp { dp: InferenceModel, te: InferenceModel, htp: htp::Htp, graphs: HashMap<(&'static str, usize), htp::Graph> },
+    Cpu { dp: Session, te: Session, ve: Session, voc: Session },
+}
+
+pub enum Backend<'a> {
+    /// The QNN libraries' directory.
+    Htp(&'a Path),
+    /// `libonnxruntime.so`, a path or a name for the dynamic loader.
+    Cpu(&'a Path),
 }
 
 fn flatten(v: &Value, out: &mut Vec<f32>) {
@@ -73,8 +85,9 @@ enum Chunk {
 
 impl Supertonic {
     /// `dir` holds `onnx/` (duration_predictor, text_encoder, tts.json, unicode_indexer.json),
-    /// `voice_styles/` and `htp/` (`ve_L{n}.bin`, `voc_L{n}.bin` for each bucket).
-    pub fn open(dir: &Path, qnn_lib: &Path) -> Res<Supertonic> {
+    /// `voice_styles/`, and for the HTP `htp/` (`ve_L{n}.bin`, `voc_L{n}.bin` for each bucket) or
+    /// for the CPU `onnx/vector_estimator.onnx` and `onnx/vocoder.onnx`.
+    pub fn open(dir: &Path, backend: Backend) -> Res<Supertonic> {
         let t = Instant::now();
         let cfg = json(&dir.join("onnx/tts.json"))?;
         let rate = cfg["ae"]["sample_rate"].as_u64().ok_or("tts.json: ae.sample_rate")? as u32;
@@ -90,11 +103,30 @@ impl Supertonic {
             .iter()
             .map(|v| v.as_i64().unwrap_or(-1))
             .collect();
-        let dp = tract_onnx::onnx().model_for_path(dir.join("onnx/duration_predictor.onnx"))?;
-        let te = tract_onnx::onnx().model_for_path(dir.join("onnx/text_encoder.onnx"))?;
-        let htp = htp::Htp::open(qnn_lib)?;
+        let engine = match backend {
+            Backend::Htp(qnn_lib) => Engine::Htp {
+                dp: tract_onnx::onnx().model_for_path(dir.join("onnx/duration_predictor.onnx"))?,
+                te: tract_onnx::onnx().model_for_path(dir.join("onnx/text_encoder.onnx"))?,
+                htp: htp::Htp::open(qnn_lib)?,
+                graphs: HashMap::new(),
+            },
+            Backend::Cpu(ort_lib) => {
+                ort::init_from(ort_lib).map_err(|e| format!("{}: {e}", ort_lib.display()))?.commit();
+                let session = |name: &str| -> Res<Session> {
+                    let path = dir.join("onnx").join(name);
+                    let mut b = Session::builder()?.with_intra_threads(CPU_THREADS).map_err(|e| e.to_string())?;
+                    Ok(b.commit_from_file(&path).map_err(|e| format!("{}: {e}", path.display()))?)
+                };
+                Engine::Cpu {
+                    dp: session("duration_predictor.onnx")?,
+                    te: session("text_encoder.onnx")?,
+                    ve: session("vector_estimator.onnx")?,
+                    voc: session("vocoder.onnx")?,
+                }
+            }
+        };
         let timing = Timing { load_s: t.elapsed().as_secs_f64(), ..Default::default() };
-        Ok(Supertonic { dir: dir.to_owned(), rate, chunk: base * ccf, indexer, dp, te, htp, graphs: HashMap::new(), timing })
+        Ok(Supertonic { dir: dir.to_owned(), rate, chunk: base * ccf, indexer, engine, timing })
     }
 
     pub fn rate(&self) -> u32 {
@@ -116,17 +148,44 @@ impl Supertonic {
         Ok(Voice { ttl, dp, dp_dims })
     }
 
-    fn graph(&mut self, kind: &'static str, bucket: usize) -> Res<&mut htp::Graph> {
-        if !self.graphs.contains_key(&(kind, bucket)) {
+    fn graph<'a>(
+        htp: &htp::Htp,
+        graphs: &'a mut HashMap<(&'static str, usize), htp::Graph>,
+        dir: &Path,
+        timing: &mut Timing,
+        kind: &'static str,
+        bucket: usize,
+    ) -> Res<&'a mut htp::Graph> {
+        if !graphs.contains_key(&(kind, bucket)) {
             let t = Instant::now();
-            let g = self.htp.load(&self.dir.join("htp").join(format!("{kind}_L{bucket}.bin")))?;
-            self.timing.load_s += t.elapsed().as_secs_f64();
-            self.graphs.insert((kind, bucket), g);
+            let g = htp.load(&dir.join("htp").join(format!("{kind}_L{bucket}.bin")))?;
+            timing.load_s += t.elapsed().as_secs_f64();
+            graphs.insert((kind, bucket), g);
         }
-        Ok(self.graphs.get_mut(&(kind, bucket)).unwrap())
+        Ok(graphs.get_mut(&(kind, bucket)).unwrap())
     }
 
-    fn cpu(model: &InferenceModel, ids: &[i64], style: (&[f32], &[usize]), mask: &[f32]) -> Res<Tensor> {
+    /// Inputs in the model's order, as (shape, data).
+    fn run_ort(session: &mut Session, inputs: &[(&[usize], &[f32])]) -> Res<Vec<f32>> {
+        let values = inputs
+            .iter()
+            .map(|&(shape, data)| Ok(TensorRef::from_array_view((shape.to_vec(), data))?.into()))
+            .collect::<Res<Vec<ort::session::SessionInputValue>>>()?;
+        let out = session.run(values.as_slice())?;
+        Ok(out[0].try_extract_tensor::<f32>()?.1.to_vec())
+    }
+
+    fn text_ort(session: &mut Session, ids: &[i64], style: (&[f32], &[usize]), mask: &[f32]) -> Res<Vec<f32>> {
+        let t = ids.len();
+        let out = session.run(ort::inputs![
+            TensorRef::from_array_view((vec![1, t], ids))?,
+            TensorRef::from_array_view((style.1.to_vec(), style.0))?,
+            TensorRef::from_array_view((vec![1, 1, t], mask))?
+        ])?;
+        Ok(out[0].try_extract_tensor::<f32>()?.1.to_vec())
+    }
+
+    fn text_tract(model: &InferenceModel, ids: &[i64], style: (&[f32], &[usize]), mask: &[f32]) -> Res<Vec<f32>> {
         let t = ids.len();
         let plan = model
             .clone()
@@ -140,7 +199,7 @@ impl Supertonic {
             Tensor::from_shape(style.1, style.0)?.into(),
             Tensor::from_shape(&[1, 1, t], mask)?.into()
         ))?;
-        Ok(out[0].clone().into_tensor())
+        Ok(out[0].to_plain_array_view::<f32>()?.iter().copied().collect())
     }
 
     fn infer(&mut self, chunk: &str, lang: &str, voice: &Voice, steps: usize, speed: f32, rng: &mut Rng) -> Res<Chunk> {
@@ -155,22 +214,33 @@ impl Supertonic {
         }
         let cpu = Instant::now();
         let mask = vec![1.0f32; t];
-        let dur = Self::cpu(&self.dp, &ids, (&voice.dp, &voice.dp_dims), &mask)?;
-        let dur = dur.to_plain_array_view::<f32>()?.iter().next().copied().ok_or("no duration")? / speed;
+        let dp_style = (&voice.dp[..], &voice.dp_dims[..]);
+        let dur = match &mut self.engine {
+            Engine::Htp { dp, .. } => Self::text_tract(dp, &ids, dp_style, &mask)?,
+            Engine::Cpu { dp, .. } => Self::text_ort(dp, &ids, dp_style, &mask)?,
+        };
+        let dur = dur.first().copied().ok_or("no duration")? / speed;
         let wav_len = (dur * self.rate as f32) as usize;
         let l = wav_len.div_ceil(self.chunk);
-        let Some(&bucket) = BUCKETS.iter().find(|&&b| b >= l) else {
-            return Ok(Chunk::TooLong);
+        let (tw, bucket) = match self.engine {
+            Engine::Htp { .. } => match BUCKETS.iter().find(|&&b| b >= l) {
+                Some(&b) => (TEXT_LEN, b),
+                None => return Ok(Chunk::TooLong),
+            },
+            Engine::Cpu { .. } => (t, l),
         };
-        let emb = Self::cpu(&self.te, &ids, (&voice.ttl, &[1, 50, 256]), &mask)?;
-        let emb: Vec<f32> = emb.to_plain_array_view::<f32>()?.iter().copied().collect();
+        let ttl_style = (&voice.ttl[..], &[1usize, 50, 256][..]);
+        let emb = match &mut self.engine {
+            Engine::Htp { te, .. } => Self::text_tract(te, &ids, ttl_style, &mask)?,
+            Engine::Cpu { te, .. } => Self::text_ort(te, &ids, ttl_style, &mask)?,
+        };
         self.timing.cpu_s += cpu.elapsed().as_secs_f64();
 
-        let mut text_emb = vec![0.0f32; 256 * TEXT_LEN];
+        let mut text_emb = vec![0.0f32; 256 * tw];
         for c in 0..256 {
-            text_emb[c * TEXT_LEN..c * TEXT_LEN + t].copy_from_slice(&emb[c * t..(c + 1) * t]);
+            text_emb[c * tw..c * tw + t].copy_from_slice(&emb[c * t..(c + 1) * t]);
         }
-        let mut text_mask = vec![0.0f32; TEXT_LEN];
+        let mut text_mask = vec![0.0f32; tw];
         text_mask[..t].fill(1.0);
         let mut latent_mask = vec![0.0f32; bucket];
         latent_mask[..l].fill(1.0);
@@ -181,25 +251,47 @@ impl Supertonic {
             }
         }
         let total = [steps as f32];
-        let npu = Instant::now();
-        let ttl = voice.ttl.clone();
-        let ve = self.graph("ve", bucket)?;
-        for step in 0..steps {
-            let cur = [step as f32];
-            let out = ve.run(&[
-                ("noisy_latent", &x),
-                ("text_emb", &text_emb),
-                ("style_ttl", &ttl),
-                ("latent_mask", &latent_mask),
-                ("text_mask", &text_mask),
-                ("current_step", &cur),
-                ("total_step", &total),
-            ])?;
-            x = out.into_iter().next().ok_or("vector estimator gave no output")?.1;
-        }
-        let voc = self.graph("voc", bucket)?;
-        let mut wav = voc.run(&[("latent", &x)])?.into_iter().next().ok_or("vocoder gave no output")?.1;
-        self.timing.npu_s += npu.elapsed().as_secs_f64();
+        let flow = Instant::now();
+        let ttl = &voice.ttl;
+        let mut wav = match &mut self.engine {
+            Engine::Htp { htp, graphs, .. } => {
+                let ve = Self::graph(htp, graphs, &self.dir, &mut self.timing, "ve", bucket)?;
+                for step in 0..steps {
+                    let cur = [step as f32];
+                    let out = ve.run(&[
+                        ("noisy_latent", &x),
+                        ("text_emb", &text_emb),
+                        ("style_ttl", ttl),
+                        ("latent_mask", &latent_mask),
+                        ("text_mask", &text_mask),
+                        ("current_step", &cur),
+                        ("total_step", &total),
+                    ])?;
+                    x = out.into_iter().next().ok_or("vector estimator gave no output")?.1;
+                }
+                let voc = Self::graph(htp, graphs, &self.dir, &mut self.timing, "voc", bucket)?;
+                voc.run(&[("latent", &x)])?.into_iter().next().ok_or("vocoder gave no output")?.1
+            }
+            Engine::Cpu { ve, voc, .. } => {
+                for step in 0..steps {
+                    let cur = [step as f32];
+                    x = Self::run_ort(
+                        ve,
+                        &[
+                            (&[1, LATENT_CH, bucket], &x),
+                            (&[1, 256, tw], &text_emb),
+                            (&[1, 50, 256], ttl),
+                            (&[1, 1, bucket], &latent_mask),
+                            (&[1, 1, tw], &text_mask),
+                            (&[1], &cur),
+                            (&[1], &total),
+                        ],
+                    )?;
+                }
+                Self::run_ort(voc, &[(&[1, LATENT_CH, bucket], &x)])?
+            }
+        };
+        self.timing.flow_s += flow.elapsed().as_secs_f64();
         wav.truncate(wav_len);
         Ok(Chunk::Wav(wav))
     }
