@@ -547,6 +547,8 @@ pub static KNOBS: &[Knob] = &[
         about: || tr!("setting-focus-border-color-about"),
     },
     color("focus.border_custom", || tr!("setting-focus-border-custom"), [0x35, 0x84, 0xe4], || tr!("setting-focus-border-custom-about")),
+    number("focus.border_width", || tr!("setting-focus-border-width"), 3.0, 1.0, 8.0, Unit::Pixels, || tr!("setting-focus-border-width-about")),
+    number("focus.border_radius", || tr!("setting-focus-border-radius"), 10.0, 0.0, 24.0, Unit::Pixels, || tr!("setting-focus-border-radius-about")),
     flag("focus.dim", || tr!("setting-focus-dim"), false, || tr!("setting-focus-dim-about")),
     number("focus.dim_strength", || tr!("setting-focus-dim-strength"), 0.15, 0.05, 0.6, Unit::Fraction, || tr!("setting-focus-dim-strength-about")),
     flag("pip.snap", || tr!("setting-pip-snap"), true, || tr!("setting-pip-snap-about")),

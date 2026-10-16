@@ -34,6 +34,8 @@ const RULED: &[(&str, fn(&Settings) -> bool, fn() -> String)] = &[
     ("keyboard.long_press", |s| !s.flag("shell.osk"), no_osk),
     ("focus.border", |s| !s.flag("focus.highlight"), no_highlight),
     ("focus.border_color", |s| !s.flag("focus.highlight") || !s.flag("focus.border"), || tr!("rule-no-border")),
+    ("focus.border_width", |s| !s.flag("focus.highlight") || !s.flag("focus.border"), || tr!("rule-no-border")),
+    ("focus.border_radius", |s| !s.flag("focus.highlight") || !s.flag("focus.border"), || tr!("rule-no-border")),
     ("focus.dim", |s| !s.flag("focus.highlight"), no_highlight),
     ("focus.dim_strength", |s| !s.flag("focus.highlight") || !s.flag("focus.dim"), || tr!("rule-no-dim")),
     ("touchpad.tap_drag", |s| !s.flag("touchpad.tap"), || tr!("rule-no-tap")),

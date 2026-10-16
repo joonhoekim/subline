@@ -24,10 +24,6 @@ use crate::{
     state::Subline,
 };
 
-/// The line's width and the curve of its inner corners, logical px.
-pub const BORDER: f64 = 3.0;
-const INNER_RADIUS: f64 = 10.0;
-
 /// A solid piece whose colour (alpha included) counts as a change for damage tracking.
 struct Piece {
     id: Id,
@@ -139,7 +135,8 @@ impl Highlight {
         if border && self.focus.as_ref() == Some(window) {
             let [x, y, w, h] = self.rect.map(|m| m.value(now) * zoom);
             let at = Rectangle::new(rect.loc + smithay::utils::Point::from((x, y)), ((rect.size.w + w).max(0.0), (rect.size.h + h).max(0.0)).into());
-            line = self.border_elements(renderer, settings.focus_border_color(), at, shown, scale);
+            let (width, radius) = (settings.number("focus.border_width"), settings.number("focus.border_radius"));
+            line = self.border_elements(renderer, settings.focus_border_color(), at, (width, radius), shown, scale);
         }
         if settings.flag("focus.dim") {
             // Dimming is for working beside other windows; the overview shows every window alike.
@@ -157,15 +154,16 @@ impl Highlight {
         (line, dim)
     }
 
-    fn border_elements<R>(&mut self, renderer: &mut R, color: [u8; 3], rect: Rectangle<f64, Logical>, alpha: f32, scale: f64) -> Vec<ShellElement<R>>
+    /// `line`: its width and the curve of its inner corners, logical px.
+    fn border_elements<R>(&mut self, renderer: &mut R, color: [u8; 3], rect: Rectangle<f64, Logical>, (border, inner): (f64, f64), alpha: f32, scale: f64) -> Vec<ShellElement<R>>
     where
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
         let r = rect.to_physical_precise_round::<_, i32>(scale);
         let (x0, y0, x1, y1) = (r.loc.x, r.loc.y, r.loc.x + r.size.w, r.loc.y + r.size.h);
-        let width = ((BORDER * scale).round() as i32).max(1);
-        let side = (((BORDER + INNER_RADIUS) * scale).round() as i32).min(r.size.w / 2).min(r.size.h / 2);
+        let width = ((border * scale).round() as i32).max(1);
+        let side = (((border + inner) * scale).round() as i32).min(r.size.w / 2).min(r.size.h / 2);
         if side < width {
             return Vec::new();
         }

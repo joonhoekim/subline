@@ -211,3 +211,17 @@ fn the_accent_and_style_are_told_to_apps_when_they_differ() {
     drop(compositor);
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_lines_width_and_corners_are_settings() {
+    let (compositor, _a, _b) = split("version = 1\n[focus]\nborder_width = 6\nborder_radius = 0\n");
+    let shot = compositor.screenshot();
+    assert_eq!(shot.pixel((765, MID_Y)), ACCENT, "six pixels wide");
+    assert_eq!(shot.pixel((766, MID_Y)), BLUE.1);
+    assert_eq!(shot.pixel((766, 38)), BLUE.1, "a square inner corner");
+    compositor.configure("version = 1\n");
+    compositor.wait_still();
+    let shot = compositor.screenshot();
+    assert_eq!(shot.pixel((763, MID_Y)), BLUE.1, "three again");
+    assert_eq!(shot.pixel((764, 36)), ACCENT, "the corner round again");
+}
