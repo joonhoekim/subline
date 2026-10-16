@@ -137,3 +137,11 @@ fn the_braun_look_is_warm_grey_with_orange_for_on() {
     assert_eq!(shot.pixel(left(rect(&c, "tile:dark_style"))), [255, 106, 19]);
     assert_eq!(shot.pixel(left(rect(&c, "tile:rotation_lock"))), [62, 60, 57]);
 }
+
+#[test]
+fn the_paper_look_is_ink_on_off_white_and_reaches_the_strip() {
+    let c = tiles_in("paper", [244, 241, 234]);
+    let shot = c.screenshot();
+    assert_eq!(shot.pixel(pip(rect(&c, "tile:dark_style"))), [29, 28, 26], "the dot on, in ink");
+    assert_eq!(shot.pixel((476, 4)), [233, 229, 220], "the strip's own colour");
+}

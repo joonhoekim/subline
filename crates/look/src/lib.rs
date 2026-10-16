@@ -109,6 +109,13 @@ impl Parts {
 /// A square corner's radius.
 pub const SQUARE: i32 = 3;
 
+/// Whether a look is dark or light, as apps are told.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tone {
+    Dark,
+    Light,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum System {
     List,
@@ -123,6 +130,8 @@ pub struct Look {
     pub base: &'static str,
     /// What `panel.system_style = "follow"` shows.
     pub system: System,
+    /// What apps are told: a light look tells them light whatever `appearance.dark` says.
+    pub apps: Tone,
     /// Each surface's colours, by `Role`.
     pub roles: [[u8; 4]; roles::COUNT],
     /// The roles its file gave; the others follow its shared colours.
@@ -249,7 +258,8 @@ mod tests {
         for name in BUILT_IN {
             assert_eq!(look(name).base, name);
         }
-        assert_eq!(BUILT_IN.map(|n| look(n).system), [System::List, System::Dots, System::Dots, System::Dots, System::Dots, System::List]);
+        assert_eq!(BUILT_IN.map(|n| look(n).system), [System::List, System::Dots, System::Dots, System::Dots, System::Dots, System::List, System::List]);
+        assert_eq!(BUILT_IN.map(|n| look(n).apps == Tone::Light), [false, false, false, false, false, false, true]);
         assert_eq!((look("segment").parts.numbers, look("terminal").parts.font, look("contrast").parts.edge), (Numbers::Segment, Font::Mono, 2));
         let mut p = default().palette;
         *p.slot("lit").unwrap() = [1, 2, 3, 255];
@@ -314,6 +324,8 @@ mod tests {
         assert_eq!((mine.role(Role::StripBg), mine.role(Role::StripBoxCurrent)), ([16, 32, 48, 255], [255, 176, 0, 255]), "what it gives, and what follows its lit");
         assert!(file::parse("[colors.strip]\nbgg = \"#000000\"\n").is_err_and(|e| e.contains("colors.strip.bgg")));
         assert!(file::parse("[colors.dock]\nbg = \"#000000\"\n").is_err());
+        assert_eq!((default().apps, file::parse("[follow]\napps = \"light\"\n").map(|l| l.apps)), (Tone::Dark, Ok(Tone::Light)));
+        assert!(file::parse("[follow]\napps = \"grey\"\n").is_err());
         assert_eq!(ROLES.len(), roles::COUNT);
     }
 

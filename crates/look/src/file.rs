@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::{BUILT_IN, Card, Corners, Font, Look, Meter, Numbers, Palette, Parts, Role, System, Toggle, built_in, roles};
+use crate::{BUILT_IN, Card, Corners, Font, Look, Meter, Numbers, Palette, Parts, Role, System, Toggle, Tone, built_in, roles};
 
 /// Bigger than this, a look file is not read.
 pub const MAX_BYTES: u64 = 64 * 1024;
@@ -79,6 +79,7 @@ pub(crate) fn parse_built_in(name: &'static str, text: &str) -> Result<Look, Str
         parts: Parts { numbers: Numbers::Shell, meter: Meter::Bar, toggle: Toggle::Fill, card: Card::Fill, edge: 1, corners: Corners::Round, font: Font::Shell },
         base: name,
         system: System::List,
+        apps: Tone::Dark,
         roles: [[0; 4]; roles::COUNT],
         given: 0,
     };
@@ -123,7 +124,8 @@ fn apply(table: &toml::Table, mut look: Look) -> Result<(Look, Vec<String>), Str
                 for (name, value) in value.as_table().ok_or("follow: a table")? {
                     match name.as_str() {
                         "system" => look.system = word(value, "follow.system", &[("list", System::List), ("dots", System::Dots)])?,
-                        _ => return Err(format!("follow.{name}: not known (system)")),
+                        "apps" => look.apps = word(value, "follow.apps", &[("dark", Tone::Dark), ("light", Tone::Light)])?,
+                        _ => return Err(format!("follow.{name}: not known (system, apps)")),
                     }
                     given.push(format!("follow.{name}"));
                 }

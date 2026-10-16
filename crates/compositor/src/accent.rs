@@ -16,7 +16,8 @@ impl Subline {
         if !self.accent.tell {
             return;
         }
-        let (name, dark) = (self.settings.accent_name(), self.settings.flag("appearance.dark"));
+        let light = crate::look::current().apps == crate::look::Tone::Light;
+        let (name, dark) = (self.settings.accent_name(), self.settings.flag("appearance.dark") && !light);
         self.portal_appearance(dark, self.settings.accent());
         if !self.settings.flag("appearance.sync_apps") || self.accent.told == Some((name, dark)) {
             return;

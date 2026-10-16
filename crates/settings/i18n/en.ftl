@@ -109,6 +109,7 @@ choice-look-segment = Segment
 choice-look-contrast = High contrast
 choice-look-terminal = Terminal
 choice-look-braun = Braun
+choice-look-paper = Paper
 choice-look-user = { $name } (file)
 choice-system-list = List
 choice-system-cards = Gauge cards

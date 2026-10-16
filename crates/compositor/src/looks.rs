@@ -72,6 +72,7 @@ impl Subline {
             }
             self.layouts_changed();
             self.request_redraw();
+            self.accent_tell();
         }
     }
 }

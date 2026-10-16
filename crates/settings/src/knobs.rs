@@ -98,6 +98,7 @@ pub fn look_label(name: &str) -> String {
         "segment" => tr!("choice-look-segment"),
         "contrast" => tr!("choice-look-contrast"),
         "terminal" => tr!("choice-look-terminal"),
+        "paper" => tr!("choice-look-paper"),
         "braun" => tr!("choice-look-braun"),
         other => tr!("choice-look-user", name = other),
     }
