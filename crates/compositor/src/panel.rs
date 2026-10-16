@@ -22,7 +22,7 @@ pub use media::MediaView;
 pub use tray::TrayView;
 
 use crate::providers::Consumer;
-use crate::theme::{PANEL_BG, RADIUS_LARGE};
+use crate::{theme::RADIUS_LARGE, look::pal};
 use crate::{
     motion::{Reveal, Slide},
     render::ShellElement,
@@ -538,7 +538,7 @@ impl Panel {
         if tabs.len() > 1 {
             elements.extend(tab_header_elements(paint, renderer, scale, panel, &tabs, pos));
         }
-        elements.extend(crate::draw::rounded_slab(paint, renderer, &mut self.bg, panel, RADIUS_LARGE, PANEL_BG, scale, 1.0));
+        elements.extend(crate::draw::rounded_slab(paint, renderer, &mut self.bg, panel, RADIUS_LARGE, pal().panel_bg, scale, 1.0));
         elements
     }
 }

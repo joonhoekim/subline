@@ -10,7 +10,7 @@ use smithay::{
 
 use subline_i18n::tr;
 
-use crate::theme::{ACCENT, OSD_BG, TRACK, WHITE};
+use crate::look::pal;
 use crate::{
     input::DeviceKey,
     providers::{Providers, SystemCommand},
@@ -167,19 +167,19 @@ impl Osd {
         }
         let Some(level) = level else {
             let text = if audio.mic_muted == Some(true) { tr!("osd-mic-off") } else { tr!("osd-mic-on") };
-            let label = paint.label(&text, 14.0, WHITE, scale);
+            let label = paint.label(&text, 14.0, pal().white, scale);
             let text_at = Point::from((icon.loc.x + ICON + 14, rect.loc.y + (H - label.size.h) / 2));
             elements.extend(label.shell(renderer, text_at, scale, alpha));
-            elements.extend(paint.rounded(rect.size, H / 2, OSD_BG, scale).shell(renderer, rect.loc, scale, alpha));
+            elements.extend(paint.rounded(rect.size, H / 2, pal().osd_bg, scale).shell(renderer, rect.loc, scale, alpha));
             return elements;
         };
-        let percent = paint.label(&format!("{:.0}%", level * 100.0), 14.0, WHITE, scale);
+        let percent = paint.label(&format!("{:.0}%", level * 100.0), 14.0, pal().white, scale);
         let text_at = Point::from((rect.loc.x + W - 16 - percent.size.w, rect.loc.y + (H - percent.size.h) / 2));
         elements.extend(percent.shell(renderer, text_at, scale, alpha));
         let track = Rectangle::new((icon.loc.x + ICON + 14, rect.loc.y + (H - TRACK_H) / 2).into(), (W - 16 - ICON - 14 - 14 - 44, TRACK_H).into());
-        elements.extend(crate::draw::progress_fill(paint, renderer, track, TRACK_H / 2, ACCENT, level, scale, alpha));
-        elements.extend(paint.rounded(track.size, TRACK_H / 2, TRACK, scale).shell(renderer, track.loc, scale, alpha));
-        elements.extend(paint.rounded(rect.size, H / 2, OSD_BG, scale).shell(renderer, rect.loc, scale, alpha));
+        elements.extend(crate::draw::progress_fill(paint, renderer, track, TRACK_H / 2, pal().accent, level, scale, alpha));
+        elements.extend(paint.rounded(track.size, TRACK_H / 2, pal().track, scale).shell(renderer, track.loc, scale, alpha));
+        elements.extend(paint.rounded(rect.size, H / 2, pal().osd_bg, scale).shell(renderer, rect.loc, scale, alpha));
         elements
     }
 }

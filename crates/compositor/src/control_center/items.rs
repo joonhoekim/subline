@@ -9,7 +9,7 @@ use crate::{
     providers::{Providers, SystemCommand},
     state::Subline,
     surfaces::{Cx, Fx},
-    theme::RAISED,
+    look::pal,
 };
 
 /// A button at the header's right end.
@@ -138,18 +138,18 @@ pub(super) struct ItemRow {
     pub key: Option<char>,
     /// As its key cap shows it.
     pub cap: &'static str,
-    pub color: [u8; 4],
+    pub color: fn() -> [u8; 4],
     pub act: Act,
 }
 
 /// Top to bottom.
 pub(super) static ITEMS: [ItemRow; 6] = [
-    ItemRow { item: Item::Lock, name: || tr!("control-lock"), icon: Some("system-lock-screen-symbolic"), key: Some('l'), cap: "L", color: RAISED, act: Act::Now(subline_power::Event::Lock) },
-    ItemRow { item: Item::Suspend, name: || tr!("control-suspend"), icon: Some("weather-clear-night-symbolic"), key: Some('s'), cap: "S", color: RAISED, act: Act::Now(subline_power::Event::Suspend) },
-    ItemRow { item: Item::Logout, name: || tr!("control-log-out"), icon: Some("system-log-out-symbolic"), key: Some('x'), cap: "X", color: RAISED, act: Act::Held(|s| s.loop_signal.stop()) },
-    ItemRow { item: Item::Reboot, name: || tr!("control-restart"), icon: Some("system-reboot-symbolic"), key: Some('r'), cap: "R", color: RAISED, act: Act::Held(|s| s.cc_system(SystemCommand::Reboot)) },
-    ItemRow { item: Item::PowerOff, name: || tr!("control-power-off"), icon: Some("system-shutdown-symbolic"), key: Some('p'), cap: "P", color: DANGER, act: Act::Held(|s| s.cc_system(SystemCommand::PowerOff)) },
-    ItemRow { item: Item::Cancel, name: || tr!("control-cancel"), icon: None, key: None, cap: "Esc", color: CARD, act: Act::Close },
+    ItemRow { item: Item::Lock, name: || tr!("control-lock"), icon: Some("system-lock-screen-symbolic"), key: Some('l'), cap: "L", color: || pal().raised, act: Act::Now(subline_power::Event::Lock) },
+    ItemRow { item: Item::Suspend, name: || tr!("control-suspend"), icon: Some("weather-clear-night-symbolic"), key: Some('s'), cap: "S", color: || pal().raised, act: Act::Now(subline_power::Event::Suspend) },
+    ItemRow { item: Item::Logout, name: || tr!("control-log-out"), icon: Some("system-log-out-symbolic"), key: Some('x'), cap: "X", color: || pal().raised, act: Act::Held(|s| s.loop_signal.stop()) },
+    ItemRow { item: Item::Reboot, name: || tr!("control-restart"), icon: Some("system-reboot-symbolic"), key: Some('r'), cap: "R", color: || pal().raised, act: Act::Held(|s| s.cc_system(SystemCommand::Reboot)) },
+    ItemRow { item: Item::PowerOff, name: || tr!("control-power-off"), icon: Some("system-shutdown-symbolic"), key: Some('p'), cap: "P", color: || DANGER, act: Act::Held(|s| s.cc_system(SystemCommand::PowerOff)) },
+    ItemRow { item: Item::Cancel, name: || tr!("control-cancel"), icon: None, key: None, cap: "Esc", color: || CARD, act: Act::Close },
 ];
 
 impl Item {

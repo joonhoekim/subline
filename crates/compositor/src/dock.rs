@@ -21,7 +21,7 @@ use subline_gesture::{Axis, TouchEvent};
 use subline_i18n::tr;
 use subline_ipc::View;
 
-use crate::theme::{FONT, LONG_PRESS, MUTED, PANEL_BG, RADIUS, RADIUS_LARGE, RADIUS_SMALL, RAISED, WHITE};
+use crate::{theme::{FONT, LONG_PRESS, RADIUS, RADIUS_LARGE, RADIUS_SMALL}, look::pal};
 use crate::{
     displays::Desk,
     draw::{self, Initial, app_tile_color},
@@ -404,7 +404,7 @@ impl Dock {
             if !item.windows.is_empty() {
                 let w = if item.focused { BAR } else { DOT };
                 let mark = Rectangle::<i32, Logical>::new((tile.loc.x + (TILE - w) / 2, tile.loc.y + TILE + DOT_GAP).into(), (w, DOT).into());
-                let color = if item.focused { WHITE } else { DOT_COLOR };
+                let color = if item.focused { pal().white } else { DOT_COLOR };
                 parts.extend(paint.rounded(mark.size, DOT / 2, color, scale).shell(renderer, mark.loc, scale, layout.alpha));
             }
             let center = tile.to_f64().loc + Point::from((TILE as f64 / 2.0, TILE as f64 / 2.0));
@@ -460,9 +460,9 @@ impl Dock {
             let Draw { renderer, paint, scale, .. } = draw;
             let (renderer, scale) = (&mut **renderer, *scale);
             let text = &tr!("dock-unpin");
-            let size = paint.label(text, HINT_FONT, WHITE, scale).size + (2 * MENU_PAD + 8, 2 * MENU_PAD).into();
+            let size = paint.label(text, HINT_FONT, pal().white, scale).size + (2 * MENU_PAD + 8, 2 * MENU_PAD).into();
             let pill = Point::from(((center.x - size.w as f64 / 2.0).round() as i32, (center.y - TILE as f64 * k / 2.0).round() as i32 - MENU_GAP - size.h));
-            elements.extend(draw::pill(paint, renderer, text, HINT_FONT, WHITE, PANEL_BG, Rectangle::new(pill, size), scale, alpha));
+            elements.extend(draw::pill(paint, renderer, text, HINT_FONT, pal().white, pal().panel_bg, Rectangle::new(pill, size), scale, alpha));
         }
         elements.extend(icon(home, draw, &item, center, k, 1.0));
         elements
@@ -504,7 +504,7 @@ impl Dock {
         let mut elements = Vec::new();
         let name = name(home, &item);
         let title = paint.fit(&name, FONT, MENU_W - 4 * MENU_PAD);
-        let label = paint.block(&title, FONT, MUTED, scale, Block { width: 0, lines: 1, bold: true });
+        let label = paint.block(&title, FONT, pal().muted, scale, Block { width: 0, lines: 1, bold: true });
         let loc = Point::from((panel.loc.x + 3 * MENU_PAD, panel.loc.y + MENU_PAD + (MENU_TITLE - label.size.h) / 2));
         elements.extend(label.shell(renderer, loc, scale, 1.0));
         let mut shades = Vec::new();
@@ -514,15 +514,15 @@ impl Dock {
                 Choice::Pin => tr!("dock-pin"),
                 Choice::Unpin => tr!("dock-unpin"),
             };
-            let label = paint.label(&text, FONT, WHITE, scale);
+            let label = paint.label(&text, FONT, pal().white, scale);
             let loc = Point::from((row.loc.x + 2 * MENU_PAD, row.loc.y + (row.size.h - label.size.h) / 2));
             elements.extend(label.shell(renderer, loc, scale, 1.0));
             if pressed == Some(choice) {
-                shades.extend(paint.rounded(row.size, RADIUS - MENU_PAD, RAISED, scale).shell(renderer, row.loc, scale, 1.0));
+                shades.extend(paint.rounded(row.size, RADIUS - MENU_PAD, pal().raised, scale).shell(renderer, row.loc, scale, 1.0));
             }
         }
         elements.extend(shades);
-        elements.extend(paint.rounded(panel.size, RADIUS, PANEL_BG, scale).shell(renderer, panel.loc, scale, 1.0));
+        elements.extend(paint.rounded(panel.size, RADIUS, pal().panel_bg, scale).shell(renderer, panel.loc, scale, 1.0));
         elements
     }
 

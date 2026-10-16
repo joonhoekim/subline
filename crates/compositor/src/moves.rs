@@ -18,7 +18,7 @@ use crate::{
     motion::{Motion, SETTLED, SETTLED_PX, Slide},
     render::ShellElement,
     surfaces::{Cx, Draw},
-    theme::WHITE,
+    look::pal,
 };
 
 const CELL_W: f64 = 34.0;
@@ -167,7 +167,7 @@ impl MoveMap {
         let (renderer, scale) = (&mut **renderer, *scale);
         let alpha = view.alpha as f32;
         let mut elements = Vec::new();
-        let label = paint.block(&(view.grid + 1).to_string(), NUMBER_FONT, WHITE, scale, crate::text::Block { width: 0, lines: 1, bold: true });
+        let label = paint.block(&(view.grid + 1).to_string(), NUMBER_FONT, pal().white, scale, crate::text::Block { width: 0, lines: 1, bold: true });
         elements.extend(label.shell(renderer, label.centered_in(view.number), scale, alpha));
         let [r, g, b] = cx.settings.accent();
         let first = view.cells[0].loc;

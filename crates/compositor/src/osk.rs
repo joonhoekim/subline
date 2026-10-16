@@ -22,7 +22,7 @@ use subline_hangul::Automaton;
 use subline_config::{file::Watch, osk_shape};
 use subline_osk_layout::{Action, Arrangement, Board, Form, Key, Keymap, Latch, Layer, Shape, alternates, code, hints, hit, layout, us_char};
 
-use crate::theme::{FAINT_COOL, FONT_SMALL, OSK_LONG_PRESS, RAISED, WHITE};
+use crate::{theme::{FONT_SMALL, OSK_LONG_PRESS}, look::pal};
 use crate::{
     bake::{Bake, Textures, bake_into},
     motion::Slide,
@@ -823,7 +823,7 @@ impl Subline {
                 if picked == Some(i) {
                     shapes.push(Mark::Shape { rect: inner, radius, color: PREVIEW_PICKED, alpha: 1.0 });
                 }
-                let color = if picked == Some(i) { PREVIEW_TEXT } else { WHITE };
+                let color = if picked == Some(i) { PREVIEW_TEXT } else { pal().white };
                 texts.push(Mark::Text { text: label, font: PREVIEW_FONT * 0.85, color, center: center(cell), alpha: 1.0 });
             }
             front.extend(texts);
@@ -940,11 +940,11 @@ impl Subline {
                 (_, Latch::Locked) => KEY_LOCKED,
                 (Action::Enter, _) if dark => DARK_ENTER,
                 (Action::Char(_) | Action::Space, _) if dark => DARK_KEY,
-                (Action::Char(_) | Action::Space, _) => RAISED,
+                (Action::Char(_) | Action::Space, _) => pal().raised,
                 _ if dark => DARK_SPECIAL,
                 _ => KEY_SPECIAL,
             };
-            let ink = if dark && key.action == Action::Enter { DARK_PANEL_INK } else { WHITE };
+            let ink = if dark && key.action == Action::Enter { DARK_PANEL_INK } else { pal().white };
             bodies.push(Mark::Shape { rect: r, radius, color, alpha: 1.0 });
             bodies.push(Mark::Shape { rect: Rectangle::new(r.loc + Point::from((0, 1)), r.size), radius, color: KEY_EDGE, alpha: 1.0 });
             if latch == Latch::Locked {
@@ -957,17 +957,17 @@ impl Subline {
             match key.action {
                 Action::Language => {
                     // The language being typed stands out of 한/영.
-                    let (left, right) = if board.hangul { (WHITE, FAINT_COOL) } else { (FAINT_COOL, WHITE) };
-                    let w = |paint: &mut crate::text::Paint, text: &str| paint.label(text, WORD_FONT, WHITE, scale).size.w as f64;
+                    let (left, right) = if board.hangul { (pal().white, pal().faint_cool) } else { (pal().faint_cool, pal().white) };
+                    let w = |paint: &mut crate::text::Paint, text: &str| paint.label(text, WORD_FONT, pal().white, scale).size.w as f64;
                     let (a, s, b) = (w(paint, "한"), w(paint, "/"), w(paint, "영"));
                     let x = c.x - (a + s + b) / 2.0;
                     labels.push(Mark::Text { text: "한".into(), font: WORD_FONT, color: left, center: (x + a / 2.0, c.y).into(), alpha: 1.0 });
-                    labels.push(Mark::Text { text: "/".into(), font: WORD_FONT, color: FAINT_COOL, center: (x + a + s / 2.0, c.y).into(), alpha: 1.0 });
+                    labels.push(Mark::Text { text: "/".into(), font: WORD_FONT, color: pal().faint_cool, center: (x + a + s / 2.0, c.y).into(), alpha: 1.0 });
                     labels.push(Mark::Text { text: "영".into(), font: WORD_FONT, color: right, center: (x + a + s + b / 2.0, c.y).into(), alpha: 1.0 });
                 }
                 Action::Space => {
                     let name = if board.hangul { "한국어" } else { "English" };
-                    labels.push(Mark::Text { text: name.into(), font: FONT_SMALL, color: FAINT_COOL, center: c, alpha: 1.0 });
+                    labels.push(Mark::Text { text: name.into(), font: FONT_SMALL, color: pal().faint_cool, center: c, alpha: 1.0 });
                 }
                 _ if !key.label.is_empty() => {
                     let text = match (key.action, latch) {
@@ -985,11 +985,11 @@ impl Subline {
                         let y = r.loc.y as f64 + row_h * 0.17;
                         if let Some(shift) = shift {
                             let at = Point::from((r.loc.x as f64 + row_h * 0.16, y));
-                            labels.push(Mark::Text { text: shift.clone(), font: fonts.hint, color: FAINT_COOL, center: at, alpha: 1.0 });
+                            labels.push(Mark::Text { text: shift.clone(), font: fonts.hint, color: pal().faint_cool, center: at, alpha: 1.0 });
                         }
                         if let Some(symbol) = symbol {
                             let at = Point::from((r.loc.x as f64 + r.size.w as f64 - row_h * 0.16, y));
-                            labels.push(Mark::Text { text: symbol.clone(), font: fonts.hint, color: FAINT_COOL, center: at, alpha: 1.0 });
+                            labels.push(Mark::Text { text: symbol.clone(), font: fonts.hint, color: pal().faint_cool, center: at, alpha: 1.0 });
                         }
                     }
                 }

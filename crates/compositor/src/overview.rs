@@ -13,7 +13,7 @@ use subline_gesture::{Axis, TouchEvent, VelocityTracker, projected};
 use subline_i18n::tr;
 use subline_ipc::View;
 
-use crate::theme::{FONT_BODY, FONT_LABEL, HOLE, LONG_PRESS, RADIUS_SMALL, WHITE};
+use crate::{theme::{FONT_BODY, FONT_LABEL, LONG_PRESS, RADIUS_SMALL}, look::pal};
 use crate::{
     displays::Desk,
     geom::inside,
@@ -973,7 +973,7 @@ impl Overview {
             let room = row.row.size.w - (WS_PAD + WS_CLOSE_D + WS_TEXT_GAP) - WS_PAD;
             let title = paint.fit(&row.title, FONT_BODY, room);
             let block = Block { width: 0, lines: 1, bold: row.current };
-            let label = paint.block(&title, FONT_BODY, WHITE, scale, block);
+            let label = paint.block(&title, FONT_BODY, pal().white, scale, block);
             let text_at = Point::from((row.row.loc.x + WS_PAD + WS_CLOSE_D + WS_TEXT_GAP, row.row.loc.y + (WS_ROW_H - label.size.h) / 2));
             elements.extend(label.shell(renderer, text_at, scale, shown));
             if !row.windows.is_empty() {
@@ -1000,11 +1000,11 @@ impl Overview {
         for (grid, new, chip) in chips {
             let current = scene.grid;
             let text = if new { "+".to_owned() } else { (grid + 1).to_string() };
-            let label = paint.block(&text, FONT_BODY + 2.0, WHITE, scale, Block { width: 0, lines: 1, bold: !new && grid == current });
+            let label = paint.block(&text, FONT_BODY + 2.0, pal().white, scale, Block { width: 0, lines: 1, bold: !new && grid == current });
             let at = chip.loc + Point::from(((chip.size.w - label.size.w) / 2, (chip.size.h - label.size.h) / 2 - if new { 0 } else { 3 }));
             elements.extend(label.shell(renderer, at, scale, alpha));
             if !new && used.contains(&grid) {
-                let dot = paint.rounded((6, 6).into(), 3, WHITE, scale);
+                let dot = paint.rounded((6, 6).into(), 3, pal().white, scale);
                 let at = chip.loc + Point::from(((chip.size.w - 6) / 2, chip.size.h - 11));
                 elements.extend(dot.shell(renderer, at, scale, alpha));
             }
@@ -1019,7 +1019,7 @@ impl Overview {
         if names.len() > 1 {
             for (display, band, _) in rows.iter() {
                 let name = paint.fit(&names[*display], FONT_LABEL, DISPLAY_W - 2 * WS_PAD);
-                let label = paint.label(&name, FONT_LABEL, WHITE, scale);
+                let label = paint.label(&name, FONT_LABEL, pal().white, scale);
                 let at = band.loc + Point::from(((DISPLAY_W - label.size.w) / 2, (WS_ROW_H - label.size.h) / 2));
                 elements.extend(label.shell(renderer, at, scale, alpha));
                 let over = dragged.is_some_and(|(_, at)| band.to_f64().contains(at));
@@ -1032,7 +1032,7 @@ impl Overview {
             }
         }
         if let Some(row) = scene.settings_row() {
-            let label = paint.label(&tr!("overview-settings"), FONT_BODY, WHITE, scale);
+            let label = paint.label(&tr!("overview-settings"), FONT_BODY, pal().white, scale);
             let text_at = Point::from((row.loc.x + WS_PAD + WS_CLOSE_D + WS_TEXT_GAP, row.loc.y + (WS_ROW_H - label.size.h) / 2));
             elements.extend(label.shell(renderer, text_at, scale, alpha));
             let icon = Rectangle::new((row.loc.x + WS_PAD + (WS_CLOSE_D - 20) / 2, row.loc.y + (WS_ROW_H - 20) / 2).into(), (20, 20).into());
@@ -1051,7 +1051,7 @@ impl Overview {
                 continue;
             }
             let cell = cell.to_i32_round::<i32>();
-            let slot = paint.rounded(settled, RADIUS_SMALL, HOLE, scale);
+            let slot = paint.rounded(settled, RADIUS_SMALL, pal().hole, scale);
             elements.extend(slot.shell_sized(renderer, cell.loc, cell.size, scale, alpha));
         }
         if !scene.settings.flag("overview.labels") {
@@ -1074,7 +1074,7 @@ impl Overview {
             let text = info.title.or(info.app_id.clone()).unwrap_or_default();
             if room > FONT_LABEL as i32 && !text.is_empty() {
                 let title = paint.fit(&text, FONT_LABEL, room);
-                let label = paint.label(&title, FONT_LABEL, WHITE, scale);
+                let label = paint.label(&title, FONT_LABEL, pal().white, scale);
                 let loc = row.loc + Point::from((title_x, (LABEL_H - label.size.h) / 2));
                 elements.extend(label.shell(renderer, loc, scale, alpha));
             }

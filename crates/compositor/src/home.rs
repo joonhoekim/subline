@@ -12,7 +12,7 @@ use subline_gesture::Axis;
 use subline_i18n::tr;
 use subline_ipc::View;
 
-use crate::theme::{DIM, FIELD_BG, FONT_BODY, FONT_CLOCK, FONT_DATE, FONT_LABEL, WHITE};
+use crate::{theme::{FONT_BODY, FONT_CLOCK, FONT_DATE, FONT_LABEL}, look::pal};
 use crate::{
     bake::{Bake, Baked, Textures, bake_into},
     desktop::{self, Entry},
@@ -274,6 +274,7 @@ impl Home {
                 hidden: self.hidden_changes,
                 icons: icons.generation,
                 text: cx.settings.number("appearance.text_scale").to_bits(),
+                look: crate::look::generation(),
             },
             offset: self.scroll.value(cx.frame).round() as i32,
             bottom: bottom(view, facts.keys),
@@ -410,8 +411,8 @@ impl Home {
         let mut grid_texts: Vec<(String, f32, [u8; 4], Point<i32, Logical>)> = Vec::new();
         let center_x = view.loc.x + view.size.w / 2 + at.x;
         let widget_top = view.loc.y + cx.insets.top + PAD + at.y;
-        texts.push((crate::time::clock(), FONT_CLOCK, WHITE, (center_x, widget_top).into()));
-        texts.push((crate::time::date(), FONT_DATE, DIM, (center_x, widget_top + widget(facts.text).date).into()));
+        texts.push((crate::time::clock(), FONT_CLOCK, pal().white, (center_x, widget_top).into()));
+        texts.push((crate::time::date(), FONT_DATE, pal().dim, (center_x, widget_top + widget(facts.text).date).into()));
         let query = facts.query.clone();
         let mut search = Vec::new();
         {
@@ -420,10 +421,10 @@ impl Home {
             field.loc += at;
             let selected = facts.field == Some(true);
             let (text, color) = match (facts.field, query.is_empty()) {
-                (Some(_), false) if selected => (query.clone(), WHITE),
-                (Some(_), false) => (format!("{query}|"), WHITE),
-                (Some(_), true) => ("|".to_owned(), WHITE),
-                (None, _) => (tr!("home-search"), DIM),
+                (Some(_), false) if selected => (query.clone(), pal().white),
+                (Some(_), false) => (format!("{query}|"), pal().white),
+                (Some(_), true) => ("|".to_owned(), pal().white),
+                (None, _) => (tr!("home-search"), pal().dim),
             };
             let top = field.loc.y + (field.size.h - line) / 2;
             if selected {
@@ -432,10 +433,10 @@ impl Home {
                 search.extend(paint.rounded(mark.size, 4, SELECTION, scale).shell(renderer, mark.loc, scale, alpha));
             }
             texts.push((text, FONT_BODY, color, Point::from((center_x, top))));
-            search.extend(paint.rounded(field.size, field.size.h / 2, FIELD_BG, scale).shell(renderer, field.loc, scale, alpha));
+            search.extend(paint.rounded(field.size, field.size.h / 2, pal().field_bg, scale).shell(renderer, field.loc, scale, alpha));
         }
         if cells.is_empty() && !query.is_empty() {
-            texts.push((tr!("home-no-apps"), FONT_LABEL + 2.0, DIM, (center_x, area.loc.y + 24).into()));
+            texts.push((tr!("home-no-apps"), FONT_LABEL + 2.0, pal().dim, (center_x, area.loc.y + 24).into()));
         }
 
         let px = (ICON as f64 * scale).round() as u32;
@@ -456,11 +457,11 @@ impl Home {
                 elements.extend(i.shell(renderer, icon, scale, alpha));
             } else if let crate::icons::Lookup::Missing = lookup {
                 // Set with home's other text, by its top centre.
-                grid_texts.push((crate::draw::initial_of(name), TILE_FONT, WHITE, icon.loc + Point::from((ICON / 2, (ICON - TILE_FONT as i32 * 5 / 4) / 2))));
+                grid_texts.push((crate::draw::initial_of(name), TILE_FONT, pal().white, icon.loc + Point::from((ICON / 2, (ICON - TILE_FONT as i32 * 5 / 4) / 2))));
                 tiles.push((icon, crate::draw::app_tile_color(Some(name))));
             }
             let label = self.fitted.entry(cell.app).or_insert_with(|| paint.fit(name, FONT_LABEL, CELL.0 - 8)).clone();
-            grid_texts.push((label, FONT_LABEL, WHITE, cell.label + at));
+            grid_texts.push((label, FONT_LABEL, pal().white, cell.label + at));
         }
 
         let tile_elements: Vec<_> = tiles
@@ -835,6 +836,7 @@ pub struct LayerKey {
     hidden: u64,
     icons: u64,
     text: u64,
+    look: u64,
 }
 
 fn load_apps() -> Vec<App> {
@@ -899,7 +901,7 @@ mod tests {
         let mut paint = crate::text::Paint::default();
         for text in [0.8, 1.0, 1.25, 1.5, 1.6] {
             paint.set_text_scale(text);
-            let h = |paint: &mut crate::text::Paint, s: &str, font| paint.label(s, font, WHITE, 1.0).size.h;
+            let h = |paint: &mut crate::text::Paint, s: &str, font| paint.label(s, font, pal().white, 1.0).size.h;
             let (clock, date, search) = (h(&mut paint, "09:41", FONT_CLOCK), h(&mut paint, "10월 13일 화요일", FONT_DATE), h(&mut paint, "앱 검색", FONT_BODY));
             let w = widget(text);
             assert!(clock <= w.date, "{text}: the clock ({clock}) reaches the date ({})", w.date);

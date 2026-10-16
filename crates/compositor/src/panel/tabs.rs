@@ -9,7 +9,7 @@ use subline_gesture::projected;
 use subline_i18n::tr;
 
 use super::{PageId, PanelKind, Region};
-use crate::theme::{ACCENT, DIM_COOL, FONT, WHITE};
+use crate::{theme::FONT, look::pal};
 use crate::{providers::Providers, render::ShellElement, text::Paint};
 
 /// A tab of the notifications panel.
@@ -118,13 +118,13 @@ where
     let cells = tab_cells(header, tabs.len());
     let near = (pos.round().max(0.0) as usize).min(tabs.len() - 1);
     for (cell, page) in cells.iter().zip(tabs) {
-        let color = if *page == tabs[near] { WHITE } else { DIM_COOL };
+        let color = if *page == tabs[near] { pal().white } else { pal().dim_cool };
         elements.extend(crate::draw::centered(paint, renderer, &page.title(), FONT, color, *cell, scale, 1.0));
     }
     let first = cells[0];
     let x = first.loc.x + (pos * first.size.w as f64).round() as i32;
     let mark = Rectangle::<i32, Logical>::new((x + 2, first.loc.y).into(), (first.size.w - 4, first.size.h).into());
-    elements.extend(paint.rounded(mark.size, mark.size.h / 2, ACCENT, scale).shell(renderer, mark.loc, scale, 1.0));
+    elements.extend(paint.rounded(mark.size, mark.size.h / 2, pal().accent, scale).shell(renderer, mark.loc, scale, 1.0));
     elements
 }
 

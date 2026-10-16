@@ -17,7 +17,7 @@ use super::{PageInput, PageKit};
 use crate::icons::Icon;
 use crate::picture::{Pixels, shrink};
 use crate::providers::{MediaCommand, Player};
-use crate::theme::{ACCENT, DIM_COOL, FONT, FONT_SMALL, MUTED, RADIUS, RAISED, TRACK, WHITE};
+use crate::{theme::{FONT, FONT_SMALL, RADIUS}, look::pal};
 use crate::{
     render::ShellElement,
     state::Subline,
@@ -266,7 +266,7 @@ impl super::Panel {
         let mut elements = Vec::new();
         let Some(player) = kit.providers.active_player().cloned() else {
             let (paint, renderer, scale) = (&mut *draw.paint, &mut *draw.renderer, draw.scale);
-            let l = paint.label(&tr!("media-nothing-playing"), FONT, DIM_COOL, scale);
+            let l = paint.label(&tr!("media-nothing-playing"), FONT, pal().dim_cool, scale);
             let at = rect.loc + Point::from(((rect.size.w - l.size.w) / 2, (EMPTY_H - l.size.h) / 2));
             elements.extend(l.shell(renderer, at, scale, 1.0));
             return elements;
@@ -282,7 +282,7 @@ impl super::Panel {
         let block = |lines, bold| Block { width: words.size.w, lines, bold };
         {
             let (paint, renderer, scale) = (&mut *draw.paint, &mut *draw.renderer, draw.scale);
-            for (text, size, color, b) in [(title.as_str(), TITLE_FONT, WHITE, block(2, true)), (player.artist.as_str(), FONT, WHITE, block(1, false)), (player.album.as_str(), FONT_SMALL, MUTED, block(1, false))] {
+            for (text, size, color, b) in [(title.as_str(), TITLE_FONT, pal().white, block(2, true)), (player.artist.as_str(), FONT, pal().white, block(1, false)), (player.album.as_str(), FONT_SMALL, pal().muted, block(1, false))] {
                 if text.is_empty() {
                     continue;
                 }
@@ -291,7 +291,7 @@ impl super::Panel {
                 elements.extend(label.shell(renderer, Point::from((words.loc.x, y)), scale, 1.0));
                 y += h + 4;
             }
-            let name = paint.label(&player.name(), FONT_SMALL, DIM_COOL, scale);
+            let name = paint.label(&player.name(), FONT_SMALL, pal().dim_cool, scale);
             let at = Point::from((words.loc.x, words.loc.y + words.size.h - name.size.h));
             if at.y >= y {
                 elements.extend(name.shell(renderer, at, scale, 1.0));
@@ -307,13 +307,13 @@ impl super::Panel {
         if length.is_some() {
             let fill = ((track.size.w as f64 * fraction).round() as i32).max(TRACK_H);
             let knob = Rectangle::new((track.loc.x + fill - KNOB / 2, track.loc.y + TRACK_H / 2 - KNOB / 2).into(), (KNOB, KNOB).into());
-            shapes.push((knob, KNOB / 2, WHITE));
-            shapes.push((Rectangle::new(track.loc, (fill, TRACK_H).into()), TRACK_H / 2, ACCENT));
+            shapes.push((knob, KNOB / 2, pal().white));
+            shapes.push((Rectangle::new(track.loc, (fill, TRACK_H).into()), TRACK_H / 2, pal().accent));
         }
-        shapes.push((track, TRACK_H / 2, TRACK));
+        shapes.push((track, TRACK_H / 2, pal().track));
         let times = [(clock(position), false), (length.map_or_else(|| "--:--".to_owned(), clock), true)];
         for (text, right) in times {
-            let l = paint.label(&text, FONT_SMALL, MUTED, scale);
+            let l = paint.label(&text, FONT_SMALL, pal().muted, scale);
             let x = if right { track.loc.x + track.size.w - l.size.w } else { track.loc.x };
             elements.extend(l.shell(renderer, Point::from((x, layout.times - l.size.h / 2)), scale, 1.0));
         }
@@ -322,10 +322,10 @@ impl super::Panel {
         let center = |r: &Rectangle<i32, Logical>, side: i32| Rectangle::new((r.loc.x + (r.size.w - side) / 2, r.loc.y + (r.size.h - side) / 2).into(), (side, side).into());
         for (r, hit) in &layout.hits {
             let (icon, color) = match hit {
-                Hit::Previous => ("media-skip-backward-symbolic", RAISED),
-                Hit::Next => ("media-skip-forward-symbolic", RAISED),
-                Hit::PlayPause if player.playing() => ("media-playback-pause-symbolic", ACCENT),
-                Hit::PlayPause => ("media-playback-start-symbolic", ACCENT),
+                Hit::Previous => ("media-skip-backward-symbolic", pal().raised),
+                Hit::Next => ("media-skip-forward-symbolic", pal().raised),
+                Hit::PlayPause if player.playing() => ("media-playback-pause-symbolic", pal().accent),
+                Hit::PlayPause => ("media-playback-start-symbolic", pal().accent),
                 _ => continue,
             };
             marks.push((icon, center(r, ICON)));
@@ -339,7 +339,7 @@ impl super::Panel {
         }
 
         if let Some(mid) = layout.others {
-            let l = paint.label(&tr!("media-other-players"), FONT_SMALL, MUTED, scale);
+            let l = paint.label(&tr!("media-other-players"), FONT_SMALL, pal().muted, scale);
             elements.extend(l.shell(renderer, Point::from((track.loc.x, mid - l.size.h / 2)), scale, 1.0));
             for (r, hit) in &layout.hits {
                 let Hit::Player(i) = *hit else { continue };
@@ -351,13 +351,13 @@ impl super::Panel {
                 let one = Block { width: text_w, lines: 1, bold: false };
                 let state = if p.playing() { tr!("media-playing") } else { tr!("media-paused") };
                 let detail = if p.title.is_empty() { state } else { format!("{} · {state}", p.title) };
-                let lines = [(p.name(), FONT, WHITE, r.loc.y + r.size.h / 2 - 10), (detail, FONT_SMALL, MUTED, r.loc.y + r.size.h / 2 + 10)];
+                let lines = [(p.name(), FONT, pal().white, r.loc.y + r.size.h / 2 - 10), (detail, FONT_SMALL, pal().muted, r.loc.y + r.size.h / 2 + 10)];
                 for (text, size, color, mid) in lines {
                     let l = paint.block(&text, size, color, scale, one);
                     let at = Point::from((text_x, mid - l.size.h / 2));
                     elements.extend(l.shell(renderer, at, scale, 1.0));
                 }
-                shapes.push((*r, RADIUS, RAISED));
+                shapes.push((*r, RADIUS, pal().raised));
             }
         }
 

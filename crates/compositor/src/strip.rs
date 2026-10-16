@@ -13,7 +13,7 @@ use smithay::{
 };
 use subline_ipc::{Action, View};
 
-use crate::theme::{ACCENT, FONT_SMALL, WHITE};
+use crate::{theme::FONT_SMALL, look::pal};
 use crate::{
     ipc::ipc_window,
     render::ShellElement,
@@ -471,7 +471,7 @@ impl Strip {
         let badges = badges.chain(layout.others.iter().map(|o| (o.badge, (o.grid + 1).to_string(), false)));
         let badges = badges.chain(layout.grids_more.map(|(rect, k)| (rect, format!("+{k}"), false)));
         for (rect, text, lit) in badges {
-            let (fg, bg) = if lit { (BOX_TEXT_CURRENT, BOX_CURRENT) } else { (WHITE, GRID_BG) };
+            let (fg, bg) = if lit { (BOX_TEXT_CURRENT, BOX_CURRENT) } else { (pal().white, GRID_BG) };
             let label = paint.block(&text, FONT_SMALL + 1.0, fg, scale, crate::text::Block { width: 0, lines: 1, bold: true });
             elements.extend(label.shell(renderer, label.centered_in(rect), scale, 1.0));
             let shape = paint.rounded(rect.size, 5, bg, scale);
@@ -482,7 +482,7 @@ impl Strip {
             elements.extend(shape.shell(renderer, rect.loc, scale, 1.0));
         }
         for (i, (rect, current)) in layout.workspaces.iter().enumerate().filter(|_| layout.cells.is_none()) {
-            let color = if *current { BOX_TEXT_CURRENT } else { WHITE };
+            let color = if *current { BOX_TEXT_CURRENT } else { pal().white };
             elements.extend(crate::draw::centered(paint, renderer, &(i + 1).to_string(), FONT_SMALL, color, *rect, scale, 1.0));
         }
         for (i, (rect, current)) in layout.workspaces.iter().enumerate() {
@@ -494,10 +494,10 @@ impl Strip {
         }
         if let Some((rect, n)) = layout.count.filter(|_| out < 1.0) {
             let alpha = (1.0 - out) as f32;
-            elements.extend(crate::draw::pill(paint, renderer, &n.to_string(), FONT_SMALL, WHITE, ACCENT, rect, scale, alpha));
+            elements.extend(crate::draw::pill(paint, renderer, &n.to_string(), FONT_SMALL, pal().white, pal().accent, rect, scale, alpha));
         }
         if let Some(rect) = layout.tray.filter(|_| out < 1.0) {
-            elements.extend(paint.rounded(rect.size, TRAY_DOT / 2, crate::theme::AMBER, scale).shell(renderer, rect.loc, scale, (1.0 - out) as f32));
+            elements.extend(paint.rounded(rect.size, TRAY_DOT / 2, crate::look::pal().amber, scale).shell(renderer, rect.loc, scale, (1.0 - out) as f32));
         }
         let shown: Vec<_> = layout.icons.iter().filter(|i| i.shown).map(|i| i.rect).collect();
         if let (Some(a), Some(b)) = (shown.first(), shown.last()) {

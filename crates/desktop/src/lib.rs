@@ -2,6 +2,7 @@
 //! data lives, programs on the PATH, the terminal, pictures apps hand over, the clock in words,
 //! and the shell's colours and sizes.
 
+pub mod look;
 pub mod picture;
 pub mod terminal;
 pub mod theme;

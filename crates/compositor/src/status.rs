@@ -7,7 +7,7 @@ use subline_sysinfo::Charge;
 use crate::{
     providers::{Bluetooth, Network, Providers},
     text::{Label, Paint},
-    theme::{FONT, FONT_LABEL, WHITE},
+    theme::{FONT, FONT_LABEL}, look::pal,
 };
 
 /// Under this much charge, off the charger, the battery is shown red.
@@ -138,7 +138,7 @@ impl Glyph {
 
     /// In the glyph's own box, logical units.
     pub fn svg(self) -> String {
-        let white = rgb([WHITE[0], WHITE[1], WHITE[2]]);
+        let white = rgb([pal().white[0], pal().white[1], pal().white[2]]);
         let body = match self {
             Glyph::Battery { level, power } => {
                 let fill = match power {
@@ -242,11 +242,11 @@ impl Status {
         }
         if let Some((glyph, percent)) = &self.battery {
             pieces.push((Piece::Glyph(*glyph), PERCENT_GAP));
-            pieces.push((Piece::Text(percent, FONT_LABEL, WHITE), CLOCK_GAP));
+            pieces.push((Piece::Text(percent, FONT_LABEL, pal().white), CLOCK_GAP));
         } else if let Some(last) = pieces.last_mut() {
             last.1 = CLOCK_GAP;
         }
-        pieces.push((Piece::Text(&self.clock, FONT, WHITE), 0));
+        pieces.push((Piece::Text(&self.clock, FONT, pal().white), 0));
         let mut at = 0;
         let placed: Vec<_> = pieces
             .into_iter()

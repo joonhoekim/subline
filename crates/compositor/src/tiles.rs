@@ -22,7 +22,7 @@ use smithay::backend::renderer::element::AsRenderElements;
 use subline_gesture::{TouchEvent, VelocityTracker, projected};
 use subline_ipc::View;
 
-use crate::theme::{HOLE, LONG_PRESS, RADIUS_SMALL};
+use crate::{theme::{LONG_PRESS, RADIUS_SMALL}, look::pal};
 use crate::{
     bsp::{Dir, Seam},
     geom::ToSmithay,
@@ -535,7 +535,7 @@ impl Tiles {
         }
         if let Some(hole) = hole.map(|r| r.to_i32_round::<i32>()) {
             let radius = RADIUS_SMALL.min(hole.size.w / 2).min(hole.size.h / 2);
-            elements.extend(paint.rounded(hole.size, radius, HOLE, scale).shell(renderer, hole.loc, scale, 1.0));
+            elements.extend(paint.rounded(hole.size, radius, pal().hole, scale).shell(renderer, hole.loc, scale, 1.0));
         }
         elements
     }

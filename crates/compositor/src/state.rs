@@ -124,6 +124,7 @@ pub struct Subline {
     pub greeter: Option<crate::greeter::Greeter>,
     /// The session as a lock client holds it.
     pub lock: crate::lock::Lock,
+    pub looks: crate::looks::Looks,
     /// The window of the display at hand's grid the keyboard goes to when nothing above it
     /// (a lock, a layer surface, a shell field) takes it.
     pub window_focus: Option<WlSurface>,
@@ -239,6 +240,7 @@ impl Subline {
             field: None,
             greeter: None,
             lock: Default::default(),
+            looks: Default::default(),
             window_focus: None,
             layer_focus: None,
             layer_touches: Vec::new(),

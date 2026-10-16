@@ -6,7 +6,7 @@ use smithay::{
 use super::*;
 use crate::picture::shrink;
 use crate::providers::tray::{Toggle, TrayIcon};
-use crate::theme::{ACCENT, AMBER, FAINT_COOL, FONT, FONT_SMALL, RADIUS, RAISED, TRACK, WHITE};
+use crate::{theme::{FONT, FONT_SMALL, RADIUS}, look::pal};
 use crate::{
     render::ShellElement,
     surfaces::Draw,
@@ -57,18 +57,18 @@ impl Panel {
             let icon = Rectangle::new((cell.loc.x + (cell.size.w - ICON) / 2, cell.loc.y + 10).into(), (ICON, ICON).into());
             let name = item.name().to_owned();
             let block = Block { width: cell.size.w - 8, lines: 1, bold: false };
-            let label = draw.paint.block(&name, FONT_SMALL, WHITE, scale, block);
+            let label = draw.paint.block(&name, FONT_SMALL, pal().white, scale, block);
             let at = Point::from((cell.loc.x + (cell.size.w - label.size.w) / 2, icon.loc.y + ICON + 8));
             elements.extend(label.shell(&mut *draw.renderer, at, scale, 1.0));
             if item.status == crate::providers::tray::Status::NeedsAttention {
-                shapes.push((Rectangle::new((icon.loc.x + ICON - DOT / 2, icon.loc.y - DOT / 2).into(), (DOT, DOT).into()), DOT / 2, AMBER));
+                shapes.push((Rectangle::new((icon.loc.x + ICON - DOT / 2, icon.loc.y - DOT / 2).into(), (DOT, DOT).into()), DOT / 2, pal().amber));
             }
             elements.extend(self.tray_icon_elements(draw, item, icon, px));
             let back = Rectangle::new((cell.loc.x + 3, cell.loc.y + 3).into(), (cell.size.w - 6, cell.size.h - 6).into());
             if let Some((_, p)) = hold.as_ref().filter(|(k, _)| *k == item.key) {
-                elements.extend(crate::draw::progress_fill(draw.paint, &mut *draw.renderer, back, RADIUS, ACCENT, *p, scale, 1.0));
+                elements.extend(crate::draw::progress_fill(draw.paint, &mut *draw.renderer, back, RADIUS, pal().accent, *p, scale, 1.0));
             }
-            shapes.push((back, RADIUS, RAISED));
+            shapes.push((back, RADIUS, pal().raised));
         }
         for (r, radius, color) in shapes {
             elements.extend(draw.paint.rounded(r.size, radius, color, scale).shell(&mut *draw.renderer, r.loc, scale, 1.0));
@@ -122,19 +122,19 @@ impl Panel {
         marks.push(("pan-start-symbolic", mid(&head, MARK, head.loc.x + PAD), 1.0));
         let title = self.tray.title(tray, level);
         let block = Block { width: width - 3 * PAD - MARK, lines: 1, bold: true };
-        let l = paint.block(&title, FONT, WHITE, scale, block);
+        let l = paint.block(&title, FONT, pal().white, scale, block);
         elements.extend(l.shell(renderer, Point::from((head.loc.x + 2 * PAD + MARK - 4, head.loc.y + (HEAD_H - l.size.h) / 2)), scale, 1.0));
-        shapes.push((Rectangle::new((head.loc.x + PAD, head.loc.y + HEAD_H - 1).into(), (width - 2 * PAD, 1).into()), 0, TRACK));
+        shapes.push((Rectangle::new((head.loc.x + PAD, head.loc.y + HEAD_H - 1).into(), (width - 2 * PAD, 1).into()), 0, pal().track));
         let Some(node) = node else { return elements };
         let marked = node.children.iter().any(|c| c.toggle != Toggle::None || c.icon.is_some());
         let text_x = loc.x + PAD + if marked { MARK + 12 } else { 0 };
         for (r, i) in &rows {
             let child = &node.children[*i];
             if child.separator {
-                shapes.push((Rectangle::new((r.loc.x + PAD, r.loc.y + r.size.h / 2).into(), (width - 2 * PAD, 1).into()), 0, TRACK));
+                shapes.push((Rectangle::new((r.loc.x + PAD, r.loc.y + r.size.h / 2).into(), (width - 2 * PAD, 1).into()), 0, pal().track));
                 continue;
             }
-            let color = if child.enabled { WHITE } else { FAINT_COOL };
+            let color = if child.enabled { pal().white } else { pal().faint_cool };
             let right = if child.submenu { MARK + 2 * PAD } else { PAD };
             let block = Block { width: (r.loc.x + width - right - text_x).max(1), lines: 1, bold: false };
             let l = paint.block(&child.label, FONT, color, scale, block);
@@ -145,7 +145,7 @@ impl Panel {
                 Toggle::Check(true) => marks.push(("object-select-symbolic", at, alpha)),
                 Toggle::Radio(on) => {
                     let dot = Rectangle::new((at.loc.x + 4, at.loc.y + 4).into(), (MARK - 8, MARK - 8).into());
-                    shapes.push((dot, dot.size.w / 2, if on { ACCENT } else { TRACK }));
+                    shapes.push((dot, dot.size.w / 2, if on { pal().accent } else { pal().track }));
                 }
                 _ => {
                     if let Some(icon) = &child.icon {

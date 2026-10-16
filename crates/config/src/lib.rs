@@ -11,6 +11,7 @@ pub mod displays;
 pub mod file;
 mod i18n;
 pub mod lock_style;
+pub mod look_file;
 pub mod osk_shape;
 pub mod pip;
 
@@ -459,8 +460,8 @@ pub static KNOBS: &[Knob] = &[
     Knob {
         key: "panel.system_style",
         title: || tr!("setting-panel-system-style"),
-        kind: Kind::Choice(&["list", "cards", "graphs", "dots"]),
-        default: Value::Choice("list"),
+        kind: Kind::Choice(&["follow", "list", "cards", "graphs", "dots"]),
+        default: Value::Choice("follow"),
         unit: Unit::Plain,
         about: || tr!("setting-panel-system-style-about"),
     },
@@ -523,6 +524,7 @@ pub static KNOBS: &[Knob] = &[
         about: || tr!("setting-appearance-accent-about"),
     },
     color("appearance.accent_color", || tr!("setting-appearance-accent-color"), [0x35, 0x84, 0xe4], || tr!("setting-appearance-accent-color-about")),
+    text("appearance.look", || tr!("setting-appearance-look"), "default", || tr!("setting-appearance-look-about")),
     flag("appearance.dark", || tr!("setting-appearance-dark"), true, || tr!("setting-appearance-dark-about")),
     flag("appearance.sync_apps", || tr!("setting-appearance-sync-apps"), true, || tr!("setting-appearance-sync-apps-about")),
     number("appearance.text_scale", || tr!("setting-appearance-text-scale"), 1.0, 0.8, 1.6, Unit::Times, || tr!("setting-appearance-text-scale-about")),
@@ -1677,14 +1679,14 @@ mod tests {
 
     #[test]
     fn the_system_tab_has_four_styles() {
-        assert_eq!(Settings::default().choice("panel.system_style"), "list");
-        for style in ["list", "cards", "graphs", "dots"] {
+        assert_eq!(Settings::default().choice("panel.system_style"), "follow", "the look says");
+        for style in ["follow", "list", "cards", "graphs", "dots"] {
             let (s, warnings) = Settings::parse(&format!("[panel]\nsystem_style = \"{style}\"\n"));
             assert!(warnings.is_empty(), "{warnings:?}");
             assert_eq!(s.choice("panel.system_style"), style);
         }
         let (s, warnings) = Settings::parse("[panel]\nsystem_style = \"pie\"\n");
-        assert_eq!((s.choice("panel.system_style"), warnings.len()), ("list", 1), "anything else is the list, with a warning");
+        assert_eq!((s.choice("panel.system_style"), warnings.len()), ("follow", 1), "anything else follows the look, with a warning");
     }
 
     #[test]

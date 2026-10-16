@@ -14,7 +14,7 @@ use subline_i18n::tr;
 use subline_sysinfo::{Battery, Charge};
 
 use crate::providers::{MonitorSample, Trends};
-use crate::theme::{ACCENT, AMBER, FIELD_BG, FONT, FONT_LABEL, FONT_SMALL, MUTED, RED, TRACK, WHITE};
+use crate::{theme::{FONT, FONT_LABEL, FONT_SMALL}, look::pal};
 use super::PageKit;
 use crate::{
     render::ShellElement,
@@ -140,8 +140,8 @@ impl Level {
     fn color(self, accent: [u8; 4]) -> [u8; 4] {
         match self {
             Self::Fine => accent,
-            Self::Near => AMBER,
-            Self::At => RED,
+            Self::Near => pal().amber,
+            Self::At => pal().red,
         }
     }
 }
@@ -242,6 +242,8 @@ impl Style {
             "cards" => Self::Cards,
             "graphs" => Self::Graphs,
             "dots" => Self::Dots,
+            "list" => Self::List,
+            _ if crate::look::current().base == crate::look::Base::Dots => Self::Dots,
             _ => Self::List,
         }
     }
@@ -336,8 +338,8 @@ fn sensor_lines(items: &mut Vec<Item>, r: &Readings, x: i32, inner: i32, mut y: 
         let mid = y + LINE_H / 2;
         for (k, (name, c)) in pair.iter().enumerate() {
             let left = x + k as i32 * (half + GAP);
-            items.push(Item::Text { text: name.clone(), size: FONT_SMALL, color: MUTED, x: left, mid, right: false });
-            items.push(Item::Text { text: format!("{c:.0}°"), size: FONT_SMALL, color: MUTED, x: left + half, mid, right: true });
+            items.push(Item::Text { text: name.clone(), size: FONT_SMALL, color: pal().muted, x: left, mid, right: false });
+            items.push(Item::Text { text: format!("{c:.0}°"), size: FONT_SMALL, color: pal().muted, x: left + half, mid, right: true });
         }
         y += LINE_H;
     }
@@ -352,18 +354,18 @@ fn list(r: &Readings, loc: Point<i32, Logical>, width: i32) -> (i32, Vec<Item>) 
     let none = || "—".to_owned();
     let row = |items: &mut Vec<Item>, y: &mut i32, title: String, value: String| {
         let mid = *y + ROW_H / 2;
-        items.push(Item::Text { text: title, size: FONT_LABEL, color: MUTED, x, mid, right: false });
-        items.push(Item::Text { text: value, size: FONT, color: WHITE, x: right, mid, right: true });
+        items.push(Item::Text { text: title, size: FONT_LABEL, color: pal().muted, x, mid, right: false });
+        items.push(Item::Text { text: value, size: FONT, color: pal().white, x: right, mid, right: true });
         *y += ROW_H + 4;
     };
     let line = |items: &mut Vec<Item>, y: &mut i32, left: String, value: String| {
         let mid = *y + LINE_H / 2;
-        items.push(Item::Text { text: left, size: FONT_SMALL, color: MUTED, x, mid, right: false });
-        items.push(Item::Text { text: value, size: FONT_SMALL, color: MUTED, x: right, mid, right: true });
+        items.push(Item::Text { text: left, size: FONT_SMALL, color: pal().muted, x, mid, right: false });
+        items.push(Item::Text { text: value, size: FONT_SMALL, color: pal().muted, x: right, mid, right: true });
         *y += LINE_H;
     };
     let bar = |items: &mut Vec<Item>, y: &mut i32, fraction: f64| {
-        items.push(Item::Bar { rect: Rectangle::new((x, *y).into(), (inner, BAR_H).into()), fraction, color: ACCENT });
+        items.push(Item::Bar { rect: Rectangle::new((x, *y).into(), (inner, BAR_H).into()), fraction, color: pal().accent });
         *y += BAR_H;
     };
 
@@ -476,19 +478,19 @@ where
                     let fill = Size::from((w.max(rect.size.h), rect.size.h));
                     front.extend(paint.rounded(fill, rect.size.h / 2, color, scale).shell(renderer, rect.loc, scale, 1.0));
                 }
-                middle.extend(paint.rounded(rect.size, rect.size.h / 2, TRACK, scale).shell(renderer, rect.loc, scale, 1.0));
+                middle.extend(paint.rounded(rect.size, rect.size.h / 2, pal().track, scale).shell(renderer, rect.loc, scale, 1.0));
             }
             Item::Spark { rect, series } => {
                 let values = (0..series.len(trends)).map(|i| series.at(trends, i) as f64).filter(|v| !v.is_nan());
                 let bars = crate::draw::spark_bars(values, 100.0, rect, SPARK_STEP, SPARK_BAR);
-                front.extend(crate::draw::spark(paint, renderer, &bars, ACCENT, scale));
-                middle.extend(paint.rounded(rect.size, 6, FIELD_BG, scale).shell(renderer, rect.loc, scale, 1.0));
+                front.extend(crate::draw::spark(paint, renderer, &bars, pal().accent, scale));
+                middle.extend(paint.rounded(rect.size, 6, pal().field_bg, scale).shell(renderer, rect.loc, scale, 1.0));
             }
             Item::Cores { rect, values } => {
                 for (cell, v) in core_cells(rect, values.len()).zip(&values) {
                     let bars = crate::draw::spark_bars([*v].into_iter(), 100.0, cell, cell.size.w, cell.size.w);
-                    front.extend(crate::draw::spark(paint, renderer, &bars, ACCENT, scale));
-                    middle.extend(paint.rounded(cell.size, 2.min(cell.size.w / 2), TRACK, scale).shell(renderer, cell.loc, scale, 1.0));
+                    front.extend(crate::draw::spark(paint, renderer, &bars, pal().accent, scale));
+                    middle.extend(paint.rounded(cell.size, 2.min(cell.size.w / 2), pal().track, scale).shell(renderer, cell.loc, scale, 1.0));
                 }
             }
             Item::Heat { rect, values, color } => {
@@ -499,8 +501,8 @@ where
                 }
             }
             Item::Ring { rect, fraction, color } => {
-                let key = figure::ring_key(rect.size, fraction, color, TRACK);
-                let label = paint.figure(key, scale, || figure::ring(rect.size, fraction, color, TRACK, scale));
+                let key = figure::ring_key(rect.size, fraction, color, pal().track);
+                let label = paint.figure(key, scale, || figure::ring(rect.size, fraction, color, pal().track, scale));
                 front.extend(label.shell(renderer, rect.loc, scale, 1.0));
             }
             Item::Chart { rect, lines, grid } => {
@@ -612,7 +614,7 @@ mod tests {
         let battery = |percent, charge| battery_level(&Battery { percent, charge });
         assert_eq!([battery(80.0, Charge::Discharging), battery(20.0, Charge::Discharging), battery(10.0, Charge::Discharging)], [Level::Fine, Level::Near, Level::At]);
         assert_eq!(battery(10.0, Charge::Charging), Level::Fine, "charging is not near anything");
-        assert_eq!(Level::Near.color(ACCENT), AMBER);
+        assert_eq!(Level::Near.color(pal().accent), pal().amber);
     }
 
     #[test]
@@ -631,12 +633,12 @@ mod tests {
         let empty = Readings::default();
         let t = Trends::default();
         let texts = |lang| {
-            let (_, items) = subline_i18n::with_lang(lang, || layout(&empty, &t, Style::List, ACCENT, loc, 400));
+            let (_, items) = subline_i18n::with_lang(lang, || layout(&empty, &t, Style::List, pal().accent, loc, 400));
             items.into_iter().filter_map(|i| if let Item::Text { text, .. } = i { Some(text) } else { None }).collect::<Vec<_>>()
         };
         assert_eq!(texts(subline_i18n::Lang::Ko), ["CPU", "—", "메모리", "—", "디스크", "—", "네트워크", "연결 없음"], "no GPU, temperature or battery");
         assert_eq!(texts(subline_i18n::Lang::En), ["CPU", "—", "Memory", "—", "Disk", "—", "Network", "No connection"]);
-        let (h, _) = layout(&empty, &t, Style::List, ACCENT, loc, 400);
+        let (h, _) = layout(&empty, &t, Style::List, pal().accent, loc, 400);
         let full = Readings {
             gpu: Some(Gpu::Busy(37.0)),
             hottest: Some(52.0),
@@ -644,9 +646,9 @@ mod tests {
             battery: Some(Battery { percent: 78.0, charge: Charge::Charging }),
             ..Readings::default()
         };
-        let (taller, items) = subline_i18n::with_lang(subline_i18n::Lang::Ko, || layout(&full, &t, Style::List, ACCENT, loc, 400));
+        let (taller, items) = subline_i18n::with_lang(subline_i18n::Lang::Ko, || layout(&full, &t, Style::List, pal().accent, loc, 400));
         assert!(taller > h);
-        assert!(items.contains(&Item::Text { text: "78% · 충전 중".into(), size: FONT, color: WHITE, x: 384, mid: items.iter().find_map(|i| match i {
+        assert!(items.contains(&Item::Text { text: "78% · 충전 중".into(), size: FONT, color: pal().white, x: 384, mid: items.iter().find_map(|i| match i {
             Item::Text { text, mid, .. } if text == "배터리" => Some(*mid),
             _ => None,
         }).unwrap(), right: true }));
@@ -676,7 +678,7 @@ mod tests {
             }).collect::<Vec<_>>().join("|")
         };
         for style in [Style::List, Style::Cards, Style::Graphs, Style::Dots] {
-            let (h, items) = subline_i18n::with_lang(subline_i18n::Lang::En, || layout(&r, &t, style, ACCENT, loc, 504));
+            let (h, items) = subline_i18n::with_lang(subline_i18n::Lang::En, || layout(&r, &t, style, pal().accent, loc, 504));
             let all = texts(&items).to_lowercase();
             for want in ["cpu", "gpu", "37%", "wlan0", "20 kb/s", "95 / 100 gb", "skin", "cpu1"] {
                 assert!(all.contains(want), "{style:?} shows {want}: {all}");
@@ -694,7 +696,7 @@ mod tests {
                 assert!(rect.loc.x >= 0 && rect.loc.x + rect.size.w <= 504 && rect.loc.y >= 50 && rect.loc.y + rect.size.h <= 50 + h, "{style:?}: {i:?} within the tab");
             }
         }
-        let red = |style| layout(&r, &t, style, ACCENT, loc, 504).1.iter().any(|i| matches!(i, Item::Ring { color, .. } | Item::Bar { color, .. } | Item::Numeral { color, .. } if *color == RED));
+        let red = |style| layout(&r, &t, style, pal().accent, loc, 504).1.iter().any(|i| matches!(i, Item::Ring { color, .. } | Item::Bar { color, .. } | Item::Numeral { color, .. } if *color == pal().red));
         assert!(red(Style::Cards) && red(Style::Dots), "a battery at 12 % is at its limit");
         assert!(!red(Style::List), "the list stays as it was");
     }

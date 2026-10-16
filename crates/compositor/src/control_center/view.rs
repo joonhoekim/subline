@@ -3,7 +3,7 @@ use smithay::{
     utils::{Logical, Point, Rectangle, Size},
 };
 
-use crate::theme::{ACCENT, FIELD_BG, FONT, FONT_SMALL, MUTED, RAISED, TRACK, WHITE};
+use crate::{theme::{FONT, FONT_SMALL}, look::pal};
 use subline_i18n::tr;
 
 use super::items::{BUTTONS, ITEMS, Menu, SLIDERS, Slider};
@@ -302,13 +302,13 @@ impl crate::panel::Panel {
         let providers = &*kit.providers;
         let layout = self.cc_layout(cx, providers, panel.loc, panel.size.w);
         let mut header = Canvas::default();
-        header.text(facts.battery.clone(), FONT, layout.header, WHITE);
+        header.text(facts.battery.clone(), FONT, layout.header, pal().white);
         let center = |r: &Rectangle<i32, Logical>, side: i32| Rectangle::new((r.loc.x + (r.size.w - side) / 2, r.loc.y + (r.size.h - side) / 2).into(), (side, side).into());
         for (rect, hit) in &layout.header_hits {
             if let Hit::Button(button) = hit {
                 header.marks.push((button.row().icon, center(rect, BUTTON_ICON), 1.0));
                 let on = *button == super::items::Button::Power && self.cc.power_menu;
-                header.shape(*rect, BUTTON / 2, if on { ACCENT } else { RAISED });
+                header.shape(*rect, BUTTON / 2, if on { pal().accent } else { pal().raised });
             }
         }
         let mut elements = Vec::new();
@@ -347,7 +347,7 @@ impl crate::panel::Panel {
                     let on = state(tile).0 == Some(true);
                     canvas.marks.push((if open { "pan-down-symbolic" } else { "pan-end-symbolic" }, center(rect, BUTTON_ICON), 1.0));
                     let line = Rectangle::new((rect.loc.x, rect.loc.y + 14).into(), (1, rect.size.h - 28).into());
-                    canvas.shape(line, 0, if on { DETAIL_ON } else { MUTED });
+                    canvas.shape(line, 0, if on { DETAIL_ON } else { pal().muted });
                 }
                 Hit::More(_) => canvas.marks.push(("pan-end-symbolic", center(rect, BUTTON_ICON), 1.0)),
                 Hit::Tile(tile) => {
@@ -356,16 +356,16 @@ impl crate::panel::Panel {
                     let (name_y, detail_y) = two_lines_at(rect.loc.y, rect.size.h, ts);
                     // Cut short of the chevron's divider, or the pill's round end.
                     let room = rect.size.w - PAD - if row.menu.is_some() { 6 } else { PAD / 2 };
-                    canvas.text(paint.fit(&(row.name)(), FONT, room), FONT, Point::from((rect.loc.x + PAD, name_y)), if on.is_some() { WHITE } else { MUTED });
-                    canvas.text(paint.fit(&detail, FONT_SMALL, room), FONT_SMALL, Point::from((rect.loc.x + PAD, detail_y)), if on == Some(true) { DETAIL_ON } else { MUTED });
+                    canvas.text(paint.fit(&(row.name)(), FONT, room), FONT, Point::from((rect.loc.x + PAD, name_y)), if on.is_some() { pal().white } else { pal().muted });
+                    canvas.text(paint.fit(&detail, FONT_SMALL, room), FONT_SMALL, Point::from((rect.loc.x + PAD, detail_y)), if on == Some(true) { DETAIL_ON } else { pal().muted });
                     let pill = if row.menu.is_some() { Rectangle::new(rect.loc, (rect.size.w + CHEVRON, rect.size.h).into()) } else { *rect };
                     if let Some((_, p)) = hold.filter(|(h, _)| h == hit) {
-                        canvas.fills.push((pill, if on == Some(true) { DETAIL_ON } else { ACCENT }, p));
+                        canvas.fills.push((pill, if on == Some(true) { DETAIL_ON } else { pal().accent }, p));
                     }
                     let color = match on {
-                        Some(true) => ACCENT,
-                        Some(false) => RAISED,
-                        None => FIELD_BG,
+                        Some(true) => pal().accent,
+                        Some(false) => pal().raised,
+                        None => pal().field_bg,
                     };
                     canvas.shape(pill, rect.size.h / 2, color);
                 }
@@ -385,13 +385,13 @@ impl crate::panel::Panel {
                         canvas.marks.push((icon, Rectangle::new((at.x, at.y - BUTTON_ICON / 2).into(), (BUTTON_ICON, BUTTON_ICON).into()), 1.0));
                         at.x += BUTTON_ICON + 12;
                     }
-                    canvas.text((row.name)(), FONT, at, WHITE);
+                    canvas.text((row.name)(), FONT, at, pal().white);
                     let mut right = rect.loc.x + rect.size.w - PAD;
                     if self.cc.keys {
                         let w = paint.width(row.cap, FONT_SMALL);
                         let cap_w = (w + 14).max(KEY_CAP);
                         let cap = Rectangle::new((right - cap_w, rect.loc.y + (rect.size.h - KEY_CAP) / 2).into(), (cap_w, KEY_CAP).into());
-                        canvas.text(row.cap.to_owned(), FONT_SMALL, Point::from((cap.loc.x + (cap_w - w) / 2, cap.loc.y + KEY_CAP / 2)), WHITE);
+                        canvas.text(row.cap.to_owned(), FONT_SMALL, Point::from((cap.loc.x + (cap_w - w) / 2, cap.loc.y + KEY_CAP / 2)), pal().white);
                         canvas.caps.push(cap);
                         right = cap.loc.x - GAP;
                     }
@@ -399,9 +399,9 @@ impl crate::panel::Panel {
                         canvas.rtexts.push((tr!("control-hold"), FONT_SMALL, Point::from((right, rect.loc.y + rect.size.h / 2)), DETAIL_ON));
                     }
                     if let Some((_, p)) = hold.filter(|(h, _)| h == hit) {
-                        canvas.fills.push((*rect, if item == super::items::Item::PowerOff { HOLD_DANGER } else { ACCENT }, p));
+                        canvas.fills.push((*rect, if item == super::items::Item::PowerOff { HOLD_DANGER } else { pal().accent }, p));
                     }
-                    canvas.shape(*rect, POWER_H / 2, row.color);
+                    canvas.shape(*rect, POWER_H / 2, (row.color)());
                 }
                 _ => {}
             }
@@ -411,22 +411,22 @@ impl crate::panel::Panel {
             let row = slider.row();
             let value = (row.value)(providers);
             let shown = held.filter(|h| h.0 == *slider).map(|h| h.1).or(value).unwrap_or(0.0);
-            canvas.text((row.name)(providers), FONT, *at, MUTED);
+            canvas.text((row.name)(providers), FONT, *at, pal().muted);
             let fill_w = ((track.size.w as f64 * shown).round() as i32).max(track.size.h);
             if value.is_some() {
                 let knob = Rectangle::new((track.loc.x + fill_w - KNOB_D / 2, track.loc.y + TRACK_H / 2 - KNOB_D / 2).into(), (KNOB_D, KNOB_D).into());
-                canvas.shape(knob, KNOB_D / 2, WHITE);
-                canvas.shape(Rectangle::new(track.loc, (fill_w, track.size.h).into()), TRACK_H / 2, ACCENT);
+                canvas.shape(knob, KNOB_D / 2, pal().white);
+                canvas.shape(Rectangle::new(track.loc, (fill_w, track.size.h).into()), TRACK_H / 2, pal().accent);
             }
-            canvas.shape(*track, TRACK_H / 2, TRACK);
+            canvas.shape(*track, TRACK_H / 2, pal().track);
         }
         if let (Some(card), Some(m)) = (body.media, media) {
             let text_w = card.size.w - 2 * PAD - 3 * (MEDIA_BUTTON + 4);
             let one = Block { width: text_w, lines: 1, bold: false };
             let title = if m.title.is_empty() { m.name() } else { m.title.clone() };
-            canvas.blocks.push((title, FONT, card.loc + Point::from((PAD, card.size.h / 2 - 20)), WHITE, one));
+            canvas.blocks.push((title, FONT, card.loc + Point::from((PAD, card.size.h / 2 - 20)), pal().white, one));
             if !m.artist.is_empty() {
-                canvas.blocks.push((m.artist.clone(), FONT_SMALL, card.loc + Point::from((PAD, card.size.h / 2 + 2)), MUTED, one));
+                canvas.blocks.push((m.artist.clone(), FONT_SMALL, card.loc + Point::from((PAD, card.size.h / 2 + 2)), pal().muted, one));
             }
             canvas.shape(card, 16, CARD);
         }
@@ -446,8 +446,8 @@ where
         let full = two_lines_h(ts, SUB_H);
         let (a, b) = two_lines_at(card.loc.y, full, ts);
         let x = card.loc.x + PAD;
-        canvas.texts.push(((row.title)(), FONT, Point::from((x, a)), WHITE, alpha));
-        canvas.texts.push(((row.about)(), FONT_SMALL, Point::from((x, b)), MUTED, alpha));
+        canvas.texts.push(((row.title)(), FONT, Point::from((x, a)), pal().white, alpha));
+        canvas.texts.push(((row.about)(), FONT_SMALL, Point::from((x, b)), pal().muted, alpha));
         switch(&mut canvas, Point::from((card.loc.x + card.size.w - PAD - SWITCH.0, card.loc.y + full / 2)), on, alpha);
     }
     canvas.shapes.push((card, 16, CARD, 1.0));
@@ -460,8 +460,8 @@ pub(super) fn switch(canvas: &mut Canvas, at: Point<i32, Logical>, on: bool, alp
     let inset = (SWITCH.1 - SWITCH_KNOB) / 2;
     let kx = if on { track.loc.x + track.size.w - inset - SWITCH_KNOB } else { track.loc.x + inset };
     let knob = Rectangle::new((kx, at.y - SWITCH_KNOB / 2).into(), (SWITCH_KNOB, SWITCH_KNOB).into());
-    canvas.shapes.push((knob, SWITCH_KNOB / 2, WHITE, alpha));
-    canvas.shapes.push((track, SWITCH.1 / 2, if on { ACCENT } else { TRACK }, alpha));
+    canvas.shapes.push((knob, SWITCH_KNOB / 2, pal().white, alpha));
+    canvas.shapes.push((track, SWITCH.1 / 2, if on { pal().accent } else { pal().track }, alpha));
 }
 
 #[cfg(test)]

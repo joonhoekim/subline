@@ -35,6 +35,7 @@ mod invariants;
 mod launch;
 mod layers;
 mod lock;
+mod looks;
 mod ipc;
 mod moves;
 mod msg;
@@ -79,7 +80,7 @@ mod winit;
 mod xwayland;
 
 use smithay::reexports::{calloop::EventLoop, wayland_server::Display};
-use subline_desktop::{self as desktop, picture, terminal, theme, time};
+use subline_desktop::{self as desktop, look, picture, terminal, theme, time};
 use subline_layout::{self as layout, bsp};
 use subline_motion as motion;
 

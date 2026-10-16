@@ -11,7 +11,7 @@ use smithay::{
 use subline_i18n::tr;
 use subline_ipc::View;
 
-use crate::theme::{DIM, FONT, FONT_CLOCK, FONT_DATE, WHITE};
+use crate::{theme::{FONT, FONT_CLOCK, FONT_DATE}, look::pal};
 use crate::{
     bake::{Bake, Textures, bake_into},
     displays::Desk,
@@ -264,15 +264,15 @@ where
     let (w, h) = (key.view.w, key.view.h);
     let center_x = w / 2;
     let mut texts: Vec<(String, f32, [u8; 4], i32)> = vec![
-        (key.clock.clone(), FONT_CLOCK, WHITE, key.top + PAD),
-        (key.date.clone(), FONT_DATE, DIM, key.top + PAD + crate::home::widget(f64::from_bits(key.text)).date),
+        (key.clock.clone(), FONT_CLOCK, pal().white, key.top + PAD),
+        (key.date.clone(), FONT_DATE, pal().dim, key.top + PAD + crate::home::widget(f64::from_bits(key.text)).date),
     ];
     let name_top = h * 2 / 5 - NAME_FONT as i32;
     let name = paint.fit(&key.name, NAME_FONT, w - 2 * PAD);
-    texts.push((name, NAME_FONT, WHITE, name_top));
+    texts.push((name, NAME_FONT, pal().white, name_top));
     let hint_bottom = h - crate::dock::DOCK_H - 8;
     let hint = if key.touch { tr!("empty-swipe-for-home") } else { tr!("empty-click-for-home") };
-    texts.push((hint, FONT, DIM, hint_bottom - HINT_H / 2 - FONT as i32 / 2));
+    texts.push((hint, FONT, pal().dim, hint_bottom - HINT_H / 2 - FONT as i32 / 2));
     let mut elements = Vec::new();
     for (text, font, color, top) in texts {
         let label = paint.label(&text, font, color, scale);
@@ -282,7 +282,7 @@ where
     if key.touch {
         let bar = Size::from((36, 5));
         let bar_loc = Point::from((center_x - bar.w / 2, hint_bottom - HINT_H / 2 - FONT as i32 / 2 - 14));
-        elements.extend(paint.rounded(bar, 2, DIM, scale).shell(renderer, bar_loc, scale, 1.0));
+        elements.extend(paint.rounded(bar, 2, pal().dim, scale).shell(renderer, bar_loc, scale, 1.0));
     }
     if let Some((rows, columns, row, column)) = key.place {
         let step = MAP_CELL + MAP_GAP;
@@ -290,7 +290,7 @@ where
         let top = name_top + (NAME_FONT as f64 * f64::from_bits(key.text).max(1.0) * 1.25).round() as i32 + 28;
         for r in 0..rows {
             for c in 0..columns {
-                let color = if (r, c) == (row, column) { WHITE } else { MAP_OTHER };
+                let color = if (r, c) == (row, column) { pal().white } else { MAP_OTHER };
                 let loc = Point::from((left + c as i32 * step, top + r as i32 * step));
                 let cell = paint.rounded((MAP_CELL, MAP_CELL).into(), 4, color, scale);
                 elements.extend(cell.shell(renderer, loc, scale, 1.0));

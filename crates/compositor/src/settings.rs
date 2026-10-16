@@ -57,6 +57,7 @@ impl Subline {
             }
             state.shader_poll();
             state.lock_style_poll();
+            state.look_poll();
             state.osk_shape_poll();
             TimeoutAction::ToDuration(POLL)
         });
@@ -121,6 +122,7 @@ impl Subline {
         }
         self.power_settings();
         self.lock_style_choose();
+        self.look_choose();
         self.osk_shape_choose();
         let s = &self.settings;
         let config = &mut self.recognizer.config;

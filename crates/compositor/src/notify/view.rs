@@ -6,7 +6,7 @@ use smithay::{
 };
 use subline_i18n::tr;
 
-use crate::theme::{ACCENT, DIM_COOL, FONT, FONT_BODY, FONT_LABEL, RADIUS, WHITE};
+use crate::{theme::{FONT, FONT_BODY, FONT_LABEL, RADIUS}, look::pal};
 use super::{Notes, groups};
 use crate::{
     panel::PageKit,
@@ -149,15 +149,15 @@ where
         };
         label.shell(renderer, loc + at, scale, alpha)
     };
-    elements.extend(text(paint, renderer, &header, FONT_LABEL, DIM_COOL, layout.header, None));
+    elements.extend(text(paint, renderer, &header, FONT_LABEL, pal().dim_cool, layout.header, None));
     if let Some((at, block)) = layout.summary {
-        elements.extend(text(paint, renderer, &summary, SUMMARY_FONT, WHITE, at, Some(block)));
+        elements.extend(text(paint, renderer, &summary, SUMMARY_FONT, pal().white, at, Some(block)));
     }
     if let Some((at, block)) = layout.body {
-        elements.extend(text(paint, renderer, &body, FONT_BODY, WHITE, at, Some(block)));
+        elements.extend(text(paint, renderer, &body, FONT_BODY, pal().white, at, Some(block)));
     }
     for (rect, _, label) in &layout.actions {
-        elements.extend(crate::draw::centered(paint, renderer, label, FONT_BODY, WHITE, Rectangle::new(loc + rect.loc, rect.size), scale, alpha));
+        elements.extend(crate::draw::centered(paint, renderer, label, FONT_BODY, pal().white, Rectangle::new(loc + rect.loc, rect.size), scale, alpha));
     }
     for (rect, _, _) in &layout.actions {
         elements.extend(paint.rounded(rect.size, ACTION_H / 2, ACTION_BG, scale).shell(renderer, loc + rect.loc, scale, alpha));
@@ -296,18 +296,18 @@ impl crate::panel::Panel {
         let mut elements = Vec::new();
         let scale = draw.scale;
         if kit.notes.list.is_empty() {
-            elements.extend(crate::draw::centered(draw.paint, &mut *draw.renderer, &tr!("notify-none"), FONT, DIM_COOL, panel, scale, 1.0));
+            elements.extend(crate::draw::centered(draw.paint, &mut *draw.renderer, &tr!("notify-none"), FONT, pal().dim_cool, panel, scale, 1.0));
             return elements;
         }
         let view = cx.viewport;
         let scroll = self.notes.scroll.value(cx.frame);
         let layout = self.notes_layout(cx, kit, draw.paint, panel.loc, panel.size.h, scroll);
-        let title = draw.paint.label(&tr!("notify-title"), FONT, WHITE, scale);
+        let title = draw.paint.label(&tr!("notify-title"), FONT, pal().white, scale);
         let mid = |h: i32| (LIST_HEADER - h) / 2;
         let at = panel.loc + Point::from((LIST_PAD + 4, LIST_PAD + mid(title.size.h)));
         elements.extend(title.shell(&mut *draw.renderer, at, scale, 1.0));
         let clear = clear_rect(panel);
-        let l = draw.paint.label(&tr!("notify-clear-all"), FONT, DIM_COOL, scale);
+        let l = draw.paint.label(&tr!("notify-clear-all"), FONT, pal().dim_cool, scale);
         let at = Point::from((clear.loc.x + clear.size.w - l.size.w - 4, clear.loc.y + mid(l.size.h)));
         elements.extend(l.shell(&mut *draw.renderer, at, scale, 1.0));
         let list = layout.list;
@@ -332,7 +332,7 @@ impl crate::panel::Panel {
             let name = if app.is_empty() { tr!("notify-unknown-app") } else { app.clone() };
             let mut parts = Vec::new();
             for (text, right) in [(name, false), (tr!("notify-fold"), true)] {
-                let l = draw.paint.label(&text, FONT_LABEL, DIM_COOL, scale);
+                let l = draw.paint.label(&text, FONT_LABEL, pal().dim_cool, scale);
                 let x = if right { rect.loc.x + rect.size.w - 4 - l.size.w } else { rect.loc.x + 4 };
                 let at = Point::from((x, rect.loc.y + (GROUP_HEADER - l.size.h) / 2 - (GROUP_HEADER - rect.size.h)));
                 parts.extend(l.shell(&mut *draw.renderer, at, scale, alpha));
@@ -353,9 +353,9 @@ impl crate::panel::Panel {
             let stack_alpha = alpha * (1.0 - stack.map_or(1.0, |s| s.open)) as f32;
             if let Some(stack) = stack {
                 let text = format!("+{}", stack.under);
-                let w = draw.paint.label(&text, FONT_LABEL, WHITE, scale).size.w;
+                let w = draw.paint.label(&text, FONT_LABEL, pal().white, scale).size.w;
                 let count = Rectangle::new((at.x + size.w - PAD - w - 14, at.y + PAD + (header_h(draw.paint) - COUNT_H) / 2).into(), (w + 14, COUNT_H).into());
-                parts.extend(crate::draw::pill(draw.paint, &mut *draw.renderer, &text, FONT_LABEL, WHITE, ACCENT, count, scale, stack_alpha));
+                parts.extend(crate::draw::pill(draw.paint, &mut *draw.renderer, &text, FONT_LABEL, pal().white, pal().accent, count, scale, stack_alpha));
             }
             parts.extend(card_elements(kit.notes, draw, cx.frame, index, at, &card.layout, CARD_BG, alpha * card.alpha));
             if let Some(stack) = stack {

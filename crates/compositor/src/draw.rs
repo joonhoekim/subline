@@ -74,7 +74,7 @@ where
     R: Renderer + ImportAll + ImportMem,
     R::TextureId: Clone + Send + 'static,
 {
-    let mut elements: Vec<_> = centered(paint, renderer, "×", font, crate::theme::WHITE, circle, scale, alpha).into_iter().collect();
+    let mut elements: Vec<_> = centered(paint, renderer, "×", font, crate::look::pal().white, circle, scale, alpha).into_iter().collect();
     elements.extend(paint.rounded(circle.size, circle.size.w / 2, bg, scale).shell(renderer, circle.loc, scale, alpha));
     elements
 }
@@ -107,7 +107,7 @@ where
         return icon.shell(renderer, rect, scale, alpha).into_iter().collect();
     }
     let Some(initial) = initial else { return Vec::new() };
-    let mut elements: Vec<_> = centered(paint, renderer, &initial_of(initial.name), initial.font, crate::theme::WHITE, rect, scale, alpha).into_iter().collect();
+    let mut elements: Vec<_> = centered(paint, renderer, &initial_of(initial.name), initial.font, crate::look::pal().white, rect, scale, alpha).into_iter().collect();
     if let Some((color, radius)) = initial.tile {
         elements.extend(paint.rounded(rect.size, radius, color, scale).shell(renderer, rect.loc, scale, alpha));
     }

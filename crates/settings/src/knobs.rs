@@ -38,6 +38,7 @@ pub fn choice_label(key: &str, value: &str) -> String {
         ("appearance.accent", "custom") => tr!("choice-custom"),
         ("appearance.accent", name) => accent_label(name),
         ("appearance.language", "auto") => tr!("choice-language-auto"),
+        ("panel.system_style", "follow") => tr!("choice-system-follow"),
         ("panel.system_style", "list") => tr!("choice-system-list"),
         ("panel.system_style", "cards") => tr!("choice-system-cards"),
         ("panel.system_style", "graphs") => tr!("choice-system-graphs"),
@@ -82,6 +83,20 @@ fn lock_styles() -> Vec<String> {
     lock_style::BUILT_IN.iter().map(|s| s.to_string()).chain(lock_style::found(&lock_style::dir())).collect()
 }
 
+/// The looks there are: the built-in ones, then the files in the look folder.
+fn looks() -> Vec<String> {
+    use subline_config::look_file;
+    subline_desktop::look::Base::NAMES.iter().map(|s| s.to_string()).chain(look_file::found(&look_file::dir())).collect()
+}
+
+pub fn look_label(name: &str) -> String {
+    match name {
+        "default" => tr!("choice-look-default"),
+        "dots" => tr!("choice-look-dots"),
+        other => tr!("choice-look-user", name = other),
+    }
+}
+
 /// The keyboard shapes there are: the built-in one (empty), then the files in the osk folder.
 fn osk_layouts() -> Vec<String> {
     use subline_config::osk_shape;
@@ -93,14 +108,22 @@ pub fn osk_layout_label(name: &str) -> String {
 }
 
 /// Text knobs picked from names that may grow, as files are put in their folder.
-const NAMED: [&str; 2] = ["lock.style", "keyboard.osk_layout"];
+const NAMED: [&str; 3] = ["lock.style", "keyboard.osk_layout", "appearance.look"];
 
 fn names_of(key: &str) -> Vec<String> {
-    if key == "lock.style" { lock_styles() } else { osk_layouts() }
+    match key {
+        "lock.style" => lock_styles(),
+        "appearance.look" => looks(),
+        _ => osk_layouts(),
+    }
 }
 
 fn name_label(key: &str, name: &str) -> String {
-    if key == "lock.style" { lock_style_label(name) } else { osk_layout_label(name) }
+    match key {
+        "lock.style" => lock_style_label(name),
+        "appearance.look" => look_label(name),
+        _ => osk_layout_label(name),
+    }
 }
 
 fn value_label(value: &str) -> String {

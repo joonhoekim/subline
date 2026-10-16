@@ -15,7 +15,7 @@ use smithay::{
 use subline_gesture::{TouchEvent, VelocityTracker};
 use subline_i18n::tr;
 
-use crate::theme::{ACCENT, CARD_BG, FAINT, WHITE};
+use crate::look::pal;
 use crate::{
     field::{Field, Purpose},
     greetd::{Greetd, Request, Response},
@@ -415,16 +415,16 @@ impl Greeter {
 
         // (text, size, color, anchor, centered)
         let mut texts: Vec<(String, f32, [u8; 4], Point<i32, Logical>, bool)> = vec![
-            (crate::time::clock(), CLOCK_FONT, WHITE, layout.clock, true),
-            (crate::time::date(), DATE_FONT, FAINT, layout.clock + Point::from((0, 76)), true),
+            (crate::time::clock(), CLOCK_FONT, pal().white, layout.clock, true),
+            (crate::time::date(), DATE_FONT, pal().faint, layout.clock + Point::from((0, 76)), true),
         ];
         let mid = |r: Rectangle<i32, Logical>| Point::from((r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2));
         let left = |r: Rectangle<i32, Logical>| Point::from((r.loc.x + 16, r.loc.y + r.size.h / 2));
-        texts.push((self.users[self.user].clone(), FONT + 2.0, WHITE, mid(layout.user), true));
-        let (password, color) = if password.is_empty() { (tr!("greeter-password"), FAINT) } else { (password, WHITE) };
+        texts.push((self.users[self.user].clone(), FONT + 2.0, pal().white, mid(layout.user), true));
+        let (password, color) = if password.is_empty() { (tr!("greeter-password"), pal().faint) } else { (password, pal().white) };
         texts.push((password, FONT, color, left(layout.password), false));
-        texts.push((tr!("greeter-session", session = self.sessions[self.session].0.as_str()), FONT, FAINT, mid(layout.session), true));
-        texts.push((if busy { tr!("greeter-checking") } else { tr!("greeter-log-in") }, FONT, WHITE, mid(layout.button), true));
+        texts.push((tr!("greeter-session", session = self.sessions[self.session].0.as_str()), FONT, pal().faint, mid(layout.session), true));
+        texts.push((if busy { tr!("greeter-checking") } else { tr!("greeter-log-in") }, FONT, pal().white, mid(layout.button), true));
         if let Some(message) = &self.message {
             texts.push((message.clone(), FONT - 2.0, WARN, Point::from((mid(layout.card).x, layout.card.loc.y + layout.card.size.h + 22)), true));
         }
@@ -443,12 +443,12 @@ impl Greeter {
                     continue;
                 }
                 let row = Rectangle::<i32, Logical>::new((panel.loc.x, y).into(), (panel.size.w, ROW_H).into());
-                let label = paint.label(name, FONT, if i == chosen { WHITE } else { FAINT }, scale);
+                let label = paint.label(name, FONT, if i == chosen { pal().white } else { pal().faint }, scale);
                 let loc = Point::from((row.loc.x + (row.size.w - label.size.w) / 2, row.loc.y + (row.size.h - label.size.h) / 2));
                 elements.extend(label.shell(renderer, loc, scale, 1.0));
                 if i == chosen {
                     let mark = Rectangle::<i32, Logical>::new((row.loc.x + 6, row.loc.y + 4).into(), (row.size.w - 12, row.size.h - 8).into());
-                    elements.extend(paint.rounded(mark.size, RADIUS - 4, ACCENT, scale).shell(renderer, mark.loc, scale, 1.0));
+                    elements.extend(paint.rounded(mark.size, RADIUS - 4, pal().accent, scale).shell(renderer, mark.loc, scale, 1.0));
                 }
             }
             elements.extend(paint.rounded(panel.size, RADIUS, PICKER, scale).shell(renderer, panel.loc, scale, 1.0));
@@ -460,11 +460,11 @@ impl Greeter {
             elements.extend(label.shell(renderer, (x, y).into(), scale, 1.0));
         }
         let shapes = [
-            (layout.button, if busy { BUTTON_BUSY } else { ACCENT }),
+            (layout.button, if busy { BUTTON_BUSY } else { pal().accent }),
             (layout.session, FIELD),
             (layout.password, FIELD),
-            (layout.user, CARD_BG),
-            (layout.card, CARD_BG),
+            (layout.user, pal().card_bg),
+            (layout.card, pal().card_bg),
         ];
         for (rect, color) in shapes {
             let shape = paint.rounded(rect.size, if rect == card { RADIUS + 6 } else { RADIUS }, color, scale);
