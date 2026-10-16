@@ -243,7 +243,7 @@ impl Style {
             "graphs" => Self::Graphs,
             "dots" => Self::Dots,
             "list" => Self::List,
-            _ if crate::look::current().base.system_style() == "dots" => Self::Dots,
+            _ if crate::look::current().system == crate::look::System::Dots => Self::Dots,
             _ => Self::List,
         }
     }
@@ -515,12 +515,12 @@ where
                 back.extend(paint.rounded(rect.size, radius, color, scale).shell(renderer, rect.loc, scale, 1.0));
             }
             Item::Numeral { text, pitch, color, x, bottom } => {
-                let label = paint.figure(figure::numeral_key(&text, pitch, color), scale, || figure::numeral(&text, pitch, color, scale));
+                let label = paint.figure(crate::parts::figures::numeral_key(&text, pitch, color), scale, || crate::parts::figures::numeral(&text, pitch, color, scale));
                 let at = Point::from((x, bottom - label.size.h));
                 front.extend(label.shell(renderer, at, scale, 1.0));
             }
             Item::Dots { rect, colors } => {
-                let label = paint.figure(figure::dots_key(rect.size, &colors), scale, || figure::dots(rect.size, &colors, scale));
+                let label = paint.figure(crate::parts::figures::dots_key(rect.size, &colors), scale, || crate::parts::figures::dots(rect.size, &colors, scale));
                 front.extend(label.shell(renderer, rect.loc, scale, 1.0));
             }
         }

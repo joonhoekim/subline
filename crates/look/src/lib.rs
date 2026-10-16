@@ -1,0 +1,287 @@
+//! A look: the shell's colours and which shape its shared parts take, chosen as one. The built-in
+//! looks are TOML files of the same form as one's own (`looks/`), read into the binary; a look file
+//! of one's own starts from one of them and sets what differs. The look in use is one for the
+//! whole process. Nothing here knows how the shell draws.
+
+use std::sync::{
+    RwLock,
+    atomic::{AtomicU64, Ordering},
+};
+
+mod builtin;
+pub mod file;
+
+pub use builtin::{BUILT_IN, built_in};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Palette {
+    pub white: [u8; 4],
+    pub dim: [u8; 4],
+    pub muted: [u8; 4],
+    pub faint: [u8; 4],
+    pub dim_cool: [u8; 4],
+    pub faint_cool: [u8; 4],
+    pub accent: [u8; 4],
+    pub amber: [u8; 4],
+    pub red: [u8; 4],
+    pub panel_bg: [u8; 4],
+    pub osd_bg: [u8; 4],
+    pub card_bg: [u8; 4],
+    pub raised: [u8; 4],
+    pub field_bg: [u8; 4],
+    pub track: [u8; 4],
+    pub hole: [u8; 4],
+    /// A card's outline where cards are outlined.
+    pub edge: [u8; 4],
+    /// A dot lit, and one not.
+    pub lit: [u8; 4],
+    pub unlit: [u8; 4],
+    /// Behind home and the empty places.
+    pub ground: [u8; 4],
+    /// What symbolic icons are drawn in.
+    pub icon: [u8; 4],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Numbers {
+    Shell,
+    Dots,
+    Segment,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Meter {
+    Bar,
+    Dots,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Toggle {
+    Fill,
+    Dot,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Card {
+    Fill,
+    Outline,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Corners {
+    Round,
+    /// Cards, panels and buttons nearly square; dots stay round.
+    Square,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Font {
+    Shell,
+    Mono,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Parts {
+    pub numbers: Numbers,
+    pub meter: Meter,
+    pub toggle: Toggle,
+    pub card: Card,
+    /// How wide outlines are, in logical pixels: 1 or 2.
+    pub edge: i32,
+    pub corners: Corners,
+    pub font: Font,
+}
+
+impl Parts {
+    /// The corner radius of a card, panel or button whose radius is `radius` where corners are round.
+    pub fn radius(self, radius: i32) -> i32 {
+        match self.corners {
+            Corners::Round => radius,
+            Corners::Square => radius.min(SQUARE),
+        }
+    }
+}
+
+/// A square corner's radius.
+pub const SQUARE: i32 = 3;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum System {
+    List,
+    Dots,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Look {
+    pub palette: Palette,
+    pub parts: Parts,
+    /// The built-in look it is, or starts from.
+    pub base: &'static str,
+    /// What `panel.system_style = "follow"` shows.
+    pub system: System,
+}
+
+/// The shell as it was drawn before looks.
+pub fn default() -> Look {
+    built_in("default").expect("the default look is built in")
+}
+
+static CURRENT: RwLock<Option<Look>> = RwLock::new(None);
+static GENERATION: AtomicU64 = AtomicU64::new(0);
+
+/// The look in use.
+pub fn current() -> Look {
+    CURRENT.read().unwrap_or_else(|e| e.into_inner()).unwrap_or_else(default)
+}
+
+pub fn pal() -> Palette {
+    current().palette
+}
+
+pub fn parts() -> Parts {
+    current().parts
+}
+
+/// Whether it changed.
+pub fn set(look: Look) -> bool {
+    let mut now = CURRENT.write().unwrap_or_else(|e| e.into_inner());
+    let changed = now.unwrap_or_else(default) != look;
+    *now = Some(look);
+    if changed {
+        GENERATION.fetch_add(1, Ordering::Relaxed);
+    }
+    changed
+}
+
+/// Moves on whenever the look changes: for what is kept drawn.
+pub fn generation() -> u64 {
+    GENERATION.load(Ordering::Relaxed)
+}
+
+impl Palette {
+    /// The colour of `name` in a look file, to be set.
+    pub fn slot(&mut self, name: &str) -> Option<&mut [u8; 4]> {
+        Some(match name {
+            "text" => &mut self.white,
+            "dim" => &mut self.dim,
+            "muted" => &mut self.muted,
+            "faint" => &mut self.faint,
+            "dim_cool" => &mut self.dim_cool,
+            "faint_cool" => &mut self.faint_cool,
+            "accent" => &mut self.accent,
+            "amber" => &mut self.amber,
+            "red" => &mut self.red,
+            "panel" => &mut self.panel_bg,
+            "osd" => &mut self.osd_bg,
+            "card" => &mut self.card_bg,
+            "raised" => &mut self.raised,
+            "field" => &mut self.field_bg,
+            "track" => &mut self.track,
+            "hole" => &mut self.hole,
+            "edge" => &mut self.edge,
+            "lit" => &mut self.lit,
+            "unlit" => &mut self.unlit,
+            "ground" => &mut self.ground,
+            "icon" => &mut self.icon,
+            _ => return None,
+        })
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use subline_desktop::theme;
+
+    fn look(name: &str) -> Look {
+        built_in(name).unwrap()
+    }
+
+    #[test]
+    fn the_default_look_is_the_theme_the_shell_had() {
+        let p = default().palette;
+        assert_eq!([p.white, p.dim, p.muted, p.faint, p.dim_cool, p.faint_cool], [theme::WHITE, theme::DIM, theme::MUTED, theme::FAINT, theme::DIM_COOL, theme::FAINT_COOL]);
+        assert_eq!([p.accent, p.amber, p.red, p.panel_bg, p.osd_bg, p.card_bg, p.raised, p.field_bg, p.track, p.hole], [theme::ACCENT, theme::AMBER, theme::RED, theme::PANEL_BG, theme::OSD_BG, theme::CARD_BG, theme::RAISED, theme::FIELD_BG, theme::TRACK, theme::HOLE]);
+        assert_eq!((p.edge, p.lit, p.unlit, p.ground, p.icon), (theme::RAISED, theme::WHITE, theme::TRACK, [28, 31, 36, 255], [255; 4]));
+        assert_eq!(default().parts, Parts { numbers: Numbers::Shell, meter: Meter::Bar, toggle: Toggle::Fill, card: Card::Fill, edge: 1, corners: Corners::Round, font: Font::Shell });
+        assert_eq!(current(), default(), "the default until one is set");
+    }
+
+    #[test]
+    fn every_built_in_look_reads_and_is_itself() {
+        for name in BUILT_IN {
+            assert_eq!(look(name).base, name);
+        }
+        assert_eq!(BUILT_IN.map(|n| look(n).system), [System::List, System::Dots, System::Dots, System::Dots, System::Dots, System::List]);
+        assert_eq!((look("segment").parts.numbers, look("terminal").parts.font, look("contrast").parts.edge), (Numbers::Segment, Font::Mono, 2));
+        let mut p = default().palette;
+        *p.slot("lit").unwrap() = [1, 2, 3, 255];
+        assert_eq!(p.lit, [1, 2, 3, 255]);
+        assert!(p.slot("nope").is_none());
+    }
+
+    #[test]
+    fn square_corners_are_small_and_round_ones_as_asked() {
+        assert_eq!(default().parts.radius(20), 20);
+        assert_eq!((look("terminal").parts.radius(20), look("terminal").parts.radius(2)), (SQUARE, 2));
+    }
+
+    /// WCAG's contrast ratio of two colours.
+    fn contrast(a: [u8; 4], b: [u8; 4]) -> f64 {
+        let lum = |c: [u8; 4]| {
+            let lin = |v: u8| {
+                let v = v as f64 / 255.0;
+                if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+            };
+            0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
+        };
+        let (x, y) = (lum(a) + 0.05, lum(b) + 0.05);
+        x.max(y) / x.min(y)
+    }
+
+    #[test]
+    fn the_high_contrast_look_reads() {
+        let p = look("contrast").palette;
+        for (what, text) in [("text", p.white), ("dim", p.dim), ("muted", p.muted), ("faint", p.faint), ("amber", p.amber), ("red", p.red)] {
+            assert!(contrast(text, p.panel_bg) >= 7.0, "{what} on the panel: {:.1}", contrast(text, p.panel_bg));
+        }
+        assert!(contrast(p.unlit, p.panel_bg) >= 3.0 && contrast(p.lit, p.unlit) >= 3.0, "a dot off still shows, and differs from one on");
+        assert!(contrast(p.accent, p.ground) >= 4.5 && contrast(p.white, p.accent) >= 4.5, "the accent on black, and text on the accent");
+        assert_eq!(p.edge, [255, 255, 255, 255]);
+    }
+
+    #[test]
+    fn a_look_file_starts_from_its_base_and_sets_what_it_says() {
+        assert_eq!(file::parse(""), Ok(default()));
+        let mine = file::parse("base = \"dots\"\n[colors]\nlit = \"#ffb000\"\n[parts]\nmeter = \"bar\"\n").unwrap();
+        assert_eq!((mine.base, mine.palette.lit, mine.palette.unlit, mine.parts.meter, mine.parts.toggle, mine.system), ("dots", [255, 176, 0, 255], look("dots").palette.unlit, Meter::Bar, Toggle::Dot, System::Dots));
+        assert_eq!(file::parse("[parts]\nnumbers = \"segment\"\n[follow]\nsystem = \"dots\"\n").map(|l| (l.base, l.parts.numbers, l.system)), Ok(("default", Numbers::Segment, System::Dots)));
+        assert_eq!(file::parse("base = \"segment\"\n"), Ok(look("segment")));
+        assert!(file::parse("[parts]\nnumbers = \"segments\"\n").is_err_and(|e| e.contains("shell, dots, segment")));
+        let mono = file::parse("[parts]\ncorners = \"square\"\nfont = \"mono\"\nedge = 2\n[colors]\nicon = \"#33ff66\"\n").unwrap();
+        assert_eq!((mono.parts.edge, mono.parts.corners, mono.parts.font, mono.palette.icon), (2, Corners::Square, Font::Mono, [0x33, 0xff, 0x66, 255]));
+        for broken in ["base = \"glass\"", "[colors]\nlitt = \"#fff000\"", "[colors]\nlit = \"red\"", "[parts]\nmeter = \"ring\"", "[parts]\nicons = \"mono\"", "layout = 1", "[[colors]]", "[parts]\nedge = 3", "[parts]\nedge = \"2\"", "[parts]\ncorners = \"bevel\"", "[parts]\nfont = 1", "[follow]\nsystem = \"graphs\"", "[follow]\nlock = \"e\""] {
+            assert!(file::parse(broken).is_err(), "{broken}");
+        }
+    }
+
+    #[test]
+    fn a_built_in_look_gives_everything() {
+        assert!(file::parse_built_in("x", "[colors]\ntext = \"#ffffff\"\n").is_err_and(|e| e.contains("colors.dim")));
+        assert!(file::parse_built_in("x", "base = \"dots\"\n").is_err());
+    }
+
+    #[test]
+    fn the_examples_are_good_looks() {
+        for text in [include_str!("../../../tools/looks/amber.toml"), include_str!("../../../tools/looks/soft.toml")] {
+            assert!(file::parse(text).is_ok(), "{text}");
+        }
+    }
+
+    #[test]
+    fn built_in_names_are_no_files() {
+        assert!(BUILT_IN.iter().all(|n| file::path(n).is_none()) && file::path("../x").is_none());
+        assert!(file::path("night").is_some_and(|p| p.ends_with("look/night.toml")));
+    }
+}

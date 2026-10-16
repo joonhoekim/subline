@@ -10,7 +10,7 @@
 graph LR
   compositor["subline<br/>컴포지터, 44k줄"]
   settings["subline-settings<br/>GTK4 설정 앱, 9.4k줄"]
-  config["subline-config<br/>설정 표·동작 표 ACTIONS·옛 키 RENAMED<br/>displays.toml·배치 계산<br/>file: 경로·원자적 쓰기·감시<br/>pip: 화면 속 화면 규칙<br/>lock_style·osk_shape·look_file: 잠금 모양·키보드 모양·모양 묶음 파일"]
+  config["subline-config<br/>설정 표·동작 표 ACTIONS·옛 키 RENAMED<br/>displays.toml·배치 계산<br/>file: 경로·원자적 쓰기·감시<br/>pip: 화면 속 화면 규칙<br/>lock_style·osk_shape: 잠금 모양·키보드 모양 파일"]
   ipc["subline-ipc<br/>요청·응답·이벤트, 클라이언트"]
   gesture["subline-gesture<br/>터치 인식기·엣지·속도·스프링<br/>터치패드 Touchpad"]
   osk["subline-osk-layout<br/>OSK 배열·히트<br/>Arrangement: xkb keymap 따르기·모양 Shape"]
@@ -23,14 +23,15 @@ graph LR
   geom["subline-geom<br/>점·크기·사각형·여백·Rotation"]
   grid["subline-grid<br/>격자 칸의 이웃·가운데 맞추기<br/>방향으로 타일 고르기"]
   motion["subline-motion<br/>Motion·Slide·Scroller·Reveal·Camera"]
-  desktop["subline-desktop<br/>.desktop·XDG 디렉터리·PATH·터미널<br/>그림 읽기·시계 글·theme·look(모양 묶음)·xkb 배열 목록"]
+  desktop["subline-desktop<br/>.desktop·XDG 디렉터리·PATH·터미널<br/>그림 읽기·시계 글·theme·xkb 배열 목록"]
+  look["subline-look<br/>모양 묶음: 팔레트·부품·지금 묶음<br/>내장 묶음과 사용자 묶음 파일"]
   calendar["subline-calendar<br/>vdir·iCalendar 읽기·반복 펼치기<br/>달의 6주"]
   power["subline-power<br/>화면·잠금·잠의 상태 기계 Policy<br/>사건 → 다음 상태와 효과<br/>light: 자동 밝기의 곡선과 사람의 조정"]
   color["subline-color<br/>색온도 → 이득·행렬 곱·CTM S31.32·LUT<br/>야간 조명의 시간·바뀌는 동안 Fade"]
   services["subline-services<br/>NetworkManager·BlueZ·pw-dump가 말하는 것<br/>Wi-Fi 망·블루투스 기기·소리 장치의 목록"]
-  compositor --> config & ipc & gesture & osk & hangul & sysinfo & i18n & layoutc & geom & motion & desktop & calendar & power & color & services
-  settings --> config & ipc & sysinfo & i18n & desktop & services
-  config --> i18n & geom & osk & desktop
+  compositor --> config & ipc & gesture & osk & hangul & sysinfo & i18n & layoutc & geom & motion & desktop & calendar & power & color & services & look
+  settings --> config & ipc & sysinfo & i18n & desktop & services & look
+  config --> i18n & geom & osk
   layoutc --> grid & geom
   grid --> geom
   motion --> gesture
@@ -38,7 +39,7 @@ graph LR
   check --> ipc & gesture
 ```
 
-Smithay에 기대지 않는 크레이트(config, ipc, gesture, osk-layout, hangul, sysinfo, i18n, layout, geom, grid, motion, desktop, calendar, power, color, services)는 백엔드 없이 시험한다. sysinfo는 읽을 뿌리(기본 "/")를 받아 시험에서는 가짜 파일 나무를 읽는다. 백엔드에 기대지 않는 로직은 크레이트로 뺀다: 설정 앱과 나누는 것, 그리고 Smithay가 없는 곳(macOS 같은 다른 플랫폼)에서도 다시 쓸 모델이다. 배치 모델(`subline-layout`, 세션이 저장하는 그 형식도: `session`의 `Saved*`와 복원·저장 규칙 `Session<W>`, 격자에서 읽는 것은 트레이트 `session::Grids`), 기하(`subline-geom`: `Point`·`Size`·`Rect`, 수 타입을 인자로 받고 기본은 `i32`, `Insets`, `Rotation`), 격자의 위상(`subline-grid`: 칸 번호와 `Grid`의 `cell_of`·`beside`·`towards`, 격자 모양이 바뀔 때 칸을 옮기는 `centred`·`cell_from`, 타일 사각형 위의 `neighbor`·`entered`, `Dir`. 수 타입은 `i32`나 `f64`라 macOS의 `CGRect`로도 부른다. `Layout`과 세션 복원이 이것을 부른다), 움직임(`subline-motion`: `Motion`·`Slide`·`Scroller`·`Reveal`·`banded`·`Camera`, 설정에 기대지 않아 `Camera::new(줌)`), 데스크톱의 바깥 것(`subline-desktop`: `.desktop` 읽기와 XDG 디렉터리, `on_path`, 터미널 고르기, 그림 읽기, 시계와 날짜의 글, `theme`), 달력(`subline-calendar`: vdir의 달력과 그 일정을 기기의 시각으로 펼친 `Occurrence`, 달의 6주 `grid_start`. 시간대는 인자라 시험이 기계의 것에 기대지 않는다), 전원 정책(`subline-power`: `Policy`가 지금 상태와 시각과 사건(`Event`)을 받아 다음 상태와 효과(`Effect`) 목록을 돌려준다. 시계를 읽지 않아 시험이 시각을 넣는다. 자동 밝기의 곡선과 사람의 조정 `light::Auto`도 여기다), 화면의 색(`subline-color`: 색온도의 이득, `Matrix`, 반전까지 하나로 `Look`, 야간 조명의 `Schedule`과 `Clock`, 바뀌는 동안의 `Fade`, 커널이 받는 CTM과 LUT), 시스템 서비스가 말하는 목록(`subline-services`: 접속점을 이름마다 하나로 묶은 Wi-Fi 망과 보안·비밀번호 규칙·새 연결의 설정 `wifi`, `GetManagedObjects`에서 읽은 어댑터와 기기와 그 차례 `bluetooth`, pw-dump의 싱크·소스·기본값 `audio`. 설정 앱과 control center가 같은 것을 쓴다. 서비스를 읽는 일은 각자의 것이다: 설정 앱은 비동기 zbus, 컴포지터는 제공 층의 스레드)이 나갔다. 셸 화면의 모델(손가락, 알림, 패널, control center, 격자)은 컴포지터에 남는다: macOS 쪽(rift-grid)은 제 것을 갖는다. 컴포지터는 `main.rs`의 한 묶음에서 옛 모듈 이름으로 부른다(`use subline_desktop::{self as desktop, picture, terminal, theme, time}`, `use subline_layout::{self as layout, bsp}`, `use subline_motion as motion`). 컴포지터는 경계에서 `geom.rs`의 `to_smithay()`·`to_geom()`으로 Smithay의 타입과 바꾸고(둘 다 남의 타입이라 `From`을 둘 수 없다), 여백을 뺀 Smithay 사각형은 `geom::inside`가 만든다. `Rotation`의 Smithay 변환은 `transform.rs`의 `rotation_transform`으로, 설정 `Transform`의 표 하나를 지난다. 컴포지터 전체를 새 타입으로 바꾸지는 않는다. voice는 태블릿 전용이고 패키지(`-p subline -p subline-settings`)에 들지 않는다. check는 살아 있는 세션을 밖에서 몰고 확인하는 도구이고 역시 패키지에 들지 않는다([시험과 검증](testing.md)).
+Smithay에 기대지 않는 크레이트(config, ipc, gesture, osk-layout, hangul, sysinfo, i18n, layout, geom, grid, motion, desktop, calendar, power, color, services, look)는 백엔드 없이 시험한다. sysinfo는 읽을 뿌리(기본 "/")를 받아 시험에서는 가짜 파일 나무를 읽는다. 백엔드에 기대지 않는 로직은 크레이트로 뺀다: 설정 앱과 나누는 것, 그리고 Smithay가 없는 곳(macOS 같은 다른 플랫폼)에서도 다시 쓸 모델이다. 배치 모델(`subline-layout`, 세션이 저장하는 그 형식도: `session`의 `Saved*`와 복원·저장 규칙 `Session<W>`, 격자에서 읽는 것은 트레이트 `session::Grids`), 기하(`subline-geom`: `Point`·`Size`·`Rect`, 수 타입을 인자로 받고 기본은 `i32`, `Insets`, `Rotation`), 격자의 위상(`subline-grid`: 칸 번호와 `Grid`의 `cell_of`·`beside`·`towards`, 격자 모양이 바뀔 때 칸을 옮기는 `centred`·`cell_from`, 타일 사각형 위의 `neighbor`·`entered`, `Dir`. 수 타입은 `i32`나 `f64`라 macOS의 `CGRect`로도 부른다. `Layout`과 세션 복원이 이것을 부른다), 움직임(`subline-motion`: `Motion`·`Slide`·`Scroller`·`Reveal`·`banded`·`Camera`, 설정에 기대지 않아 `Camera::new(줌)`), 데스크톱의 바깥 것(`subline-desktop`: `.desktop` 읽기와 XDG 디렉터리, `on_path`, 터미널 고르기, 그림 읽기, 시계와 날짜의 글, `theme`), 달력(`subline-calendar`: vdir의 달력과 그 일정을 기기의 시각으로 펼친 `Occurrence`, 달의 6주 `grid_start`. 시간대는 인자라 시험이 기계의 것에 기대지 않는다), 전원 정책(`subline-power`: `Policy`가 지금 상태와 시각과 사건(`Event`)을 받아 다음 상태와 효과(`Effect`) 목록을 돌려준다. 시계를 읽지 않아 시험이 시각을 넣는다. 자동 밝기의 곡선과 사람의 조정 `light::Auto`도 여기다), 화면의 색(`subline-color`: 색온도의 이득, `Matrix`, 반전까지 하나로 `Look`, 야간 조명의 `Schedule`과 `Clock`, 바뀌는 동안의 `Fade`, 커널이 받는 CTM과 LUT), 시스템 서비스가 말하는 목록(`subline-services`: 접속점을 이름마다 하나로 묶은 Wi-Fi 망과 보안·비밀번호 규칙·새 연결의 설정 `wifi`, `GetManagedObjects`에서 읽은 어댑터와 기기와 그 차례 `bluetooth`, pw-dump의 싱크·소스·기본값 `audio`. 설정 앱과 control center가 같은 것을 쓴다. 서비스를 읽는 일은 각자의 것이다: 설정 앱은 비동기 zbus, 컴포지터는 제공 층의 스레드)이 나갔다. 셸 화면의 모델(손가락, 알림, 패널, control center, 격자)은 컴포지터에 남는다: macOS 쪽(rift-grid)은 제 것을 갖는다. 컴포지터는 `main.rs`의 한 묶음에서 옛 모듈 이름으로 부른다(`use subline_desktop::{self as desktop, picture, terminal, theme, time}`, `use subline_layout::{self as layout, bsp}`, `use subline_motion as motion`). 컴포지터는 경계에서 `geom.rs`의 `to_smithay()`·`to_geom()`으로 Smithay의 타입과 바꾸고(둘 다 남의 타입이라 `From`을 둘 수 없다), 여백을 뺀 Smithay 사각형은 `geom::inside`가 만든다. `Rotation`의 Smithay 변환은 `transform.rs`의 `rotation_transform`으로, 설정 `Transform`의 표 하나를 지난다. 컴포지터 전체를 새 타입으로 바꾸지는 않는다. voice는 태블릿 전용이고 패키지(`-p subline -p subline-settings`)에 들지 않는다. check는 살아 있는 세션을 밖에서 몰고 확인하는 도구이고 역시 패키지에 들지 않는다([시험과 검증](testing.md)).
 
 **글과 언어** \[잠정\]: 사람에게 보이는 글은 크레이트마다 `i18n/en.ftl`·`i18n/ko.ftl`(Fluent)에 두고 코드에서는 `tr!("키")`, `tr!("키", n = 3)`로 부른다. 크레이트의 `i18n.rs`는 `subline_i18n::catalog!()` 한 줄이고, 두 파일을 바이너리에 넣으며 시험 하나를 만든다: 두 언어의 키가 같은지, `tr!`이 부르는 키가 다 있는지, 아무도 안 부르는 키가 없는지. 그래서 키는 늘 글자 그대로 쓰고(`format!`으로 만들지 않는다) 고를 것이 있으면 `match`로 쓴다. 언어는 기본으로 시스템 로케일을 따른다: gettext처럼 `LANGUAGE`(목록의 첫 지원 언어) → `LC_ALL` → `LC_MESSAGES` → `LANG`에서 고르고, 없는 언어나 `C`면 영어다. 설정 `appearance.language`(auto·en·ko)가 auto가 아니면 그 언어가 앞선다(`subline_i18n::choose`). 컴포지터는 설정을 읽을 때마다 고르고, 언어가 바뀌면 홈의 앱 목록(`.desktop`의 `Name[..]`도 그 언어로)과 프레임마다의 레이아웃을 버려 다음 프레임부터 새 언어로 그린다. 설정 앱은 창을 그 언어로 다시 만든다. 한국어에 없는 키는 영어로 보인다. 글을 보는 단위 시험은 `with_lang`으로 언어를 정하고, headless 시험(`tests/common`)은 `LANGUAGE=ko`로 띄운다. 설정 파일의 키와 값, 로그, IPC는 번역하지 않는다.
 
@@ -378,7 +379,7 @@ sequenceDiagram
 
 ### 셸 키트
 
-화면들이 같이 쓰는 손가락과 움직임이다. `subline-motion`(`crates/motion`, 컴포지터에서는 `motion`): `Slide`(목표 + 움직임, `aim`은 속도를 이어 목표를 바꾼다), `Scroller { slide, min, max, give }`(`grab`, `drag`는 끝 너머 고무줄, `release`는 투사한 자리로 던지기, `fling`, `settle`), `Reveal`(0 숨음 ~ 1 다 나옴, `pull`, `pull_within`, `opens`), `banded`, 오버뷰의 줌과 홈의 있음을 `Slide` 둘로 미는 `Camera`. `touch.rs`: `TouchTrack { slot, start, last, axis, velocity }`(`lock_axis`, 문턱을 넘었는지 `past`), `LongPress::arm(루프, 시간, 토큰, 함수)`와 `fraction`. 손맛 값(고무줄 한계, 정착 문턱, 스프링 ω, 길게 누르기 시간, 열림 문턱)은 부르는 쪽이 그대로 넘긴다: 키트는 코드만 하나로 했고 값은 하나로 하지 않았다. 글꼴·반지름·시간 상수는 `subline-desktop`의 `theme.rs`, 색은 지금 모양 묶음의 팔레트(`look::pal()`, [모양 묶음](design/looks.md))이고 묶음이 정하는 부품(점이나 세그먼트의 큰 숫자, 점 줄, 테두리 카드, 테두리 굵기, 모서리 `parts::radius`)은 `parts.rs`, 0..1 정착 문턱은 `motion::SETTLED`, 그리기 도우미(`shell`, `centered`, `pill`, `close_disc`, `app_mark`, `spark_bars`, 크기가 바뀌는 큰 둥근 판 `rounded_slab`)는 `draw.rs`, 한 번 굽고 텍스처로 보이는 것은 `bake.rs`다(`Baked::element_part`는 텍스처의 일부를 보인다).
+화면들이 같이 쓰는 손가락과 움직임이다. `subline-motion`(`crates/motion`, 컴포지터에서는 `motion`): `Slide`(목표 + 움직임, `aim`은 속도를 이어 목표를 바꾼다), `Scroller { slide, min, max, give }`(`grab`, `drag`는 끝 너머 고무줄, `release`는 투사한 자리로 던지기, `fling`, `settle`), `Reveal`(0 숨음 ~ 1 다 나옴, `pull`, `pull_within`, `opens`), `banded`, 오버뷰의 줌과 홈의 있음을 `Slide` 둘로 미는 `Camera`. `touch.rs`: `TouchTrack { slot, start, last, axis, velocity }`(`lock_axis`, 문턱을 넘었는지 `past`), `LongPress::arm(루프, 시간, 토큰, 함수)`와 `fraction`. 손맛 값(고무줄 한계, 정착 문턱, 스프링 ω, 길게 누르기 시간, 열림 문턱)은 부르는 쪽이 그대로 넘긴다: 키트는 코드만 하나로 했고 값은 하나로 하지 않았다. 글꼴·반지름·시간 상수는 `subline-desktop`의 `theme.rs`, 색은 지금 모양 묶음의 팔레트(`look::pal()`, [모양 묶음](design/looks.md))이고 묶음이 정하는 부품(점이나 세그먼트의 큰 숫자, 점 줄, 테두리 카드, 테두리 굵기, 모서리 `parts::radius`)은 `parts/`(부품마다 파일 하나), 0..1 정착 문턱은 `motion::SETTLED`, 그리기 도우미(`shell`, `centered`, `pill`, `close_disc`, `app_mark`, `spark_bars`, 크기가 바뀌는 큰 둥근 판 `rounded_slab`)는 `draw.rs`, 한 번 굽고 텍스처로 보이는 것은 `bake.rs`다(`Baked::element_part`는 텍스처의 일부를 보인다).
 
 홈(`home.rs`)은 디스플레이마다 텍스처 둘을 갖는다(`Desk.home_baked`, `HomeBaked`). 띠 텍스처(`Bands`)에는 홈의 층이 가리는 차례대로 위에서 아래로 한 번씩 구워진다: 격자의 아이콘, 격자 위의 글자(시계, 날짜, 검색 글자), 격자의 나머지(이름, 머리글자, 판), 검색 칸. 격자의 띠는 모든 앱의 모든 줄이라 검색해도 텍스처가 그대로이고, 다 보이는 자리(불투명)는 띠를 그 차례로 그리되 격자는 지금 스크롤에서 보일 줄만 잘라 옮긴다. 흐려지는 자리는 띠로 맞춘 화면 크기의 텍스처 하나를 흐리게 그린다(층을 따로 흐리면 겹친 곳이 달라진다). 띠가 8192 px보다 길면 예전처럼 홈 전체를 스크롤마다 굽는다.
 
@@ -442,7 +443,7 @@ graph TB
 | 번호 붙은 격자(1~9) | **Grid** (`grids.rs`의 `Grids`) | 격자의 크기는 `Layout::grid()`(행과 열) |
 | 격자 안의 배치 모델 | **Layout** (`subline-layout`의 `Layout<W>`, 창으로는 `Layout<Window>`) | 옛 `Ribbon<W>`(`ribbon.rs`). 셸 화면의 자리 계산은 `DockLayout`·`StripLayout`·`CardLayout`·`PanelLayout`·`GreeterLayout`·`CcLayout`·`MediaLayout`, 창을 다시 놓기는 `relayout`·`layout_here` |
 | 격자 방식의 칸 / 리본 방식의 워크스페이스 | **Cell** / **Workspace** | 모델은 칸도 `Workspace`로 둔다. 격자 방식에서만 뜻이 있는 것은 `cell`(`cell_of`, `cell_beside`, `restore_cell`, `tile_rects(cell)`). IPC의 `workspaces`·`active_workspace`·`workspace`는 클라이언트를 위해 그대로 두고 격자 방식에서는 칸이라고 주석에 적었다 |
-| 셸 전체의 색과 부품 모양 | **Look**, 한국어로 모양 묶음 (`subline-desktop`의 `look::Look`, 고르기는 `looks.rs`) | 화면 색의 변환(`subline-color`의 `Look`: 색온도·반전)과는 다른 것이다 |
+| 셸 전체의 색과 부품 모양 | **Look**, 한국어로 모양 묶음 (`subline-look`의 `Look`, 고르기는 `looks.rs`) | 화면 색의 변환(`subline-color`의 `Look`: 색온도·반전)과는 다른 것이다 |
 | 셸의 보기 상태(홈·리본·오버뷰) | **View** (`View::Ribbon`·`Home`·`Overview`) | `View::Ribbon`은 설계의 "리본"(작업 보기)이라 격자 방식에서도 이 이름이다. 제스처의 `Level::Ribbon`도 같은 뜻 |
 | 디스플레이의 보이는 사각형 | **Viewport** (`viewport()`, `main_viewport()`) | 옛 `view()`·`main_view`. 지역 변수 `view`는 남았다 |
 | 창이 놓이는 사각형 | **work area** (`work_area()`, 네 변의 `insets()`) | 옛 `STRIP_H` 직접 사용 |

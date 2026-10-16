@@ -1,8 +1,8 @@
 //! Which look the shell is drawn in: `appearance.look`, a built-in one or a file of one's own read
 //! again whenever it changes. An unknown name or a broken file draws the default, with one warning.
 
-use subline_config::{file::Watch, look_file};
-use subline_desktop::look::{self, Base, Look};
+use subline_config::file::Watch;
+use subline_look::{self as look, Look, file as look_file};
 
 use crate::state::Subline;
 
@@ -16,12 +16,12 @@ pub struct Looks {
 impl Looks {
     /// The look `name` says, read now.
     fn load(&mut self, name: &str) -> Look {
-        if let Some(base) = Base::parse(name) {
+        if let Some(look) = look::built_in(name) {
             self.warned = None;
-            return base.look();
+            return look;
         }
         let result = match &self.watch {
-            None => Err(format!("not a look: {} or a file's name of letters, digits, - and _", Base::NAMES.join(", "))),
+            None => Err(format!("not a look: {} or a file's name of letters, digits, - and _", look::BUILT_IN.join(", "))),
             Some(watch) => look_file::load(&watch.path).map_err(|e| format!("{}: {e}", watch.path.display())),
         };
         match result {
@@ -35,7 +35,7 @@ impl Looks {
                     tracing::warn!(look = name, why, "appearance.look: drawn in the default look");
                     self.warned = Some(warning);
                 }
-                look::DEFAULT
+                look::default()
             }
         }
     }
@@ -65,7 +65,7 @@ impl Subline {
 
     fn look_set(&mut self, look: Look) {
         if look::set(look) {
-            tracing::info!(base = ?look.base, "look");
+            tracing::info!(base = look.base, "look");
             if self.paint.set_mono(look.parts.font == look::Font::Mono) {
                 self.osk.baked.forget();
                 self.home.forget_apps();

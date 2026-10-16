@@ -4,7 +4,8 @@
 use smithay::utils::{Logical, Point, Rectangle};
 use subline_i18n::tr;
 
-use super::{CPU_LIMIT, Item, Level, MEMORY_LIMIT, Readings, STORAGE_LIMIT, Series, TEMPERATURE_LIMIT, battery_level, charge_word, figure::numeral_size, of, of_parts};
+use crate::parts::figures::numeral_size;
+use super::{CPU_LIMIT, Item, Level, MEMORY_LIMIT, Readings, STORAGE_LIMIT, Series, TEMPERATURE_LIMIT, battery_level, charge_word, of, of_parts};
 use crate::providers::{HISTORY, Trends};
 use crate::{theme::{FONT_SMALL, RADIUS, RADIUS_LARGE}, look::pal};
 

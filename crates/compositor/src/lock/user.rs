@@ -9,7 +9,7 @@ use super::{
     dots,
     model::{Hour, Model},
 };
-use crate::panel::monitor::figure::numeral_size;
+use crate::parts::figures::numeral_size;
 
 const UNLIT: [u8; 4] = [38, 38, 38, 255];
 const RED: [u8; 4] = [215, 25, 33, 255];

@@ -3351,6 +3351,7 @@ dependencies = [
  "subline-i18n",
  "subline-ipc",
  "subline-layout",
+ "subline-look",
  "subline-motion",
  "subline-osk-layout",
  "subline-power",
@@ -3402,7 +3403,6 @@ name = "subline-config"
 version = "0.1.0"
 dependencies = [
  "serde_json",
- "subline-desktop",
  "subline-geom",
  "subline-i18n",
  "subline-osk-layout",
@@ -3474,6 +3474,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "subline-look"
+version = "0.1.0"
+dependencies = [
+ "subline-desktop",
+ "toml",
+]
+
+[[package]]
 name = "subline-motion"
 version = "0.1.0"
 dependencies = [
@@ -3511,6 +3519,7 @@ dependencies = [
  "subline-desktop",
  "subline-i18n",
  "subline-ipc",
+ "subline-look",
  "subline-services",
  "subline-sysinfo",
  "zbus",

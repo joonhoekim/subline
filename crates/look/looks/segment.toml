@@ -1,0 +1,36 @@
+# An amber seven-segment display's.
+
+[colors]
+text = "#ffe2b8"
+dim = "#d6b480"
+muted = "#a68658"
+faint = "#78603c"
+dim_cool = "#c4aa84"
+faint_cool = "#847052"
+accent = "#ffb000"
+amber = "#ff8c00"
+red = "#eb3420"
+panel = "#0a0804"
+osd = "#0a0804f5"
+card = "#0a0804"
+raised = "#221a0c"
+field = "#161108"
+track = "#2e220c"
+hole = "#060502"
+edge = "#48320c"
+lit = "#ffb000"
+unlit = "#281c06"
+ground = "#000000"
+icon = "#ffe2b8"
+
+[parts]
+numbers = "segment"
+meter = "dots"
+toggle = "dot"
+card = "outline"
+edge = 1
+corners = "round"
+font = "shell"
+
+[follow]
+system = "dots"

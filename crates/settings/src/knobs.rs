@@ -87,8 +87,8 @@ fn lock_styles() -> Vec<String> {
 
 /// The looks there are: the built-in ones, then the files in the look folder.
 fn looks() -> Vec<String> {
-    use subline_config::look_file;
-    subline_desktop::look::Base::NAMES.iter().map(|s| s.to_string()).chain(look_file::found(&look_file::dir())).collect()
+    use subline_look::file;
+    subline_look::BUILT_IN.iter().map(|s| s.to_string()).chain(file::found(&file::dir())).collect()
 }
 
 pub fn look_label(name: &str) -> String {

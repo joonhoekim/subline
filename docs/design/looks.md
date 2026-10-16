@@ -89,8 +89,10 @@ font = "mono"            # shell | mono
 
 ## 코드
 
-- `subline-desktop`의 `look`: 팔레트와 부품, 내장 묶음 `DEFAULT`·`DOTS`·`SEGMENT`·`CONTRAST`·`TERMINAL`·`BRAUN`, 프로세스에 하나인 지금 묶음(`pal()`, `parts()`, `generation()`).
-- `subline-config`의 `look_file`: 사용자 묶음 파일을 읽는다(`lock_style`과 같은 규칙).
-- 컴포지터의 `looks.rs`: 설정에서 묶음을 고르고 파일을 지켜본다. 바뀌면 배치를 다시 하고 다시 그린다(홈의 굽기 키에 `generation`).
-- 컴포지터의 `parts.rs`: 큰 숫자(`figured()`면 점이나 세그먼트, `numeral`·`numeral_size`가 묶음을 따라 고른다. 그림은 `panel/monitor/figure.rs`), 점 줄, 테두리 카드, 모서리(`radius(r)`: 그리는 자리가 둥근 반지름을 넘기면 묶음의 모서리로 바꾼다), 테두리 굵기(`edge`, `inside`). 제어 센터의 `Canvas`도 같은 것(`card`, `meter`, `numerals`, `dots`)을 쓴다.
-- 글꼴: `Paint::set_mono`가 묶음이 바뀔 때 글자와 잰 크기를 버리고(글자 크기와 같은 방식), 홈의 앱 이름과 화상 키보드의 텍스처도 다시 굽는다. 상태 글리프와 잠금 화면의 글리프는 묶음의 세대로 다시 그린다. symbolic 아이콘은 모양(알파)을 갖고 있다가 `icon` 색이 바뀌면 다시 칠한다.
+묶음에 관한 것은 한 크레이트와 컴포지터의 두 자리에 모여 있다(2026-10-16 사람: "모듈형으로 잘 분리/응집되어 있으면 좋겠어.").
+
+- **크레이트 `subline-look`**(`crates/look`, Smithay에 기대지 않음): 팔레트와 부품의 타입, 지금 묶음(`pal()`, `parts()`, `current()`, `set()`, `generation()`), 묶음 파일(`file`: 경로, 찾기, 읽기, 형식). 내장 묶음은 사용자 파일과 같은 TOML이고 `crates/look/looks/<이름>.toml`을 바이너리에 넣는다. 내장 파일은 모든 색·부품·`[follow]`를 적어야 하고(빠지면 시험이 깨진다) `base`를 쓰지 않는다. 내장 묶음을 하나 더하는 일은 파일 하나와 `builtin.rs`의 목록 한 줄, 설정 앱의 이름 한 줄이다. 사용자는 내장 파일을 그대로 베껴 고칠 수 있다.
+- `[follow]`: 화면마다 고르는 설정이 `follow`일 때 이 묶음이 무엇을 뜻하는지. 지금은 `system`(시스템 탭: `list` | `dots`)뿐이다.
+- **컴포지터의 `looks.rs`**: 설정에서 묶음을 고르고 사용자 파일을 지켜본다. 바뀌면 배치를 다시 하고 다시 그린다(홈의 굽기 키, 상태 글리프와 잠금 글리프의 캐시에 `generation`).
+- **컴포지터의 `parts/`**: 부품마다 파일 하나. `card.rs`(칠·테두리, 테두리 굵기 `edge`, 안쪽 `inside`, 모서리 `radius`), `meter.rs`(점 줄 `dots`, 켜진 만큼 `lit`, 개수 `count`), `toggle.rs`, `numeral.rs`(큰 숫자: 셸 글꼴이 아니면 `figured()`, `numeral`·`numeral_size`가 점이나 세그먼트를 고른다), `figures.rs`(점 줄과 점·세그먼트 숫자의 SVG. 시스템 탭과 잠금 화면도 이것을 쓴다). 화면 코드는 부품을 부르기만 하고 묶음의 부품 값을 직접 보지 않는다. 색은 `look::pal()`로 읽는다. 제어 센터의 `Canvas`(`card`, `meter`, `numerals`, `dots`)도 이 부품을 쓴다.
+- 글꼴: `Paint::set_mono`가 묶음이 바뀔 때 글자와 잰 크기를 버리고, 홈의 앱 이름과 화상 키보드의 텍스처도 다시 굽는다. symbolic 아이콘은 `icon` 색으로 칠한다(아이콘 캐시가 색이 바뀌면 다시 칠한다).

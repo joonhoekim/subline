@@ -1,0 +1,36 @@
+# The shell as it was drawn before looks.
+
+[colors]
+text = "#ebebeb"
+dim = "#b4b4b4"
+muted = "#aaaaaa"
+faint = "#969696"
+dim_cool = "#a0a3aa"
+faint_cool = "#80838a"
+accent = "#3584e4"
+amber = "#e5a50a"
+red = "#ed333b"
+panel = "#212429"
+osd = "#212429f5"
+card = "#212429"
+raised = "#383b42"
+field = "#2c2f35"
+track = "#46484e"
+hole = "#282a30"
+edge = "#383b42"
+lit = "#ebebeb"
+unlit = "#46484e"
+ground = "#1c1f24"
+icon = "#ffffff"
+
+[parts]
+numbers = "shell"
+meter = "bar"
+toggle = "fill"
+card = "fill"
+edge = 1
+corners = "round"
+font = "shell"
+
+[follow]
+system = "list"

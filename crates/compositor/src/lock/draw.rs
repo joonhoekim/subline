@@ -14,7 +14,7 @@ use smithay::{
 
 use super::model::{Model, Panel};
 use crate::{
-    panel::monitor::figure::{self},
+    parts::figures as figure,
     render::ShellElement,
     status::Glyph,
     text::Label,

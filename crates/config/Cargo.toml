@@ -7,7 +7,6 @@ license.workspace = true
 
 [dependencies]
 subline-geom = { path = "../geom" }
-subline-desktop = { path = "../desktop" }
 subline-i18n = { path = "../i18n" }
 subline-osk-layout = { path = "../osk-layout" }
 serde_json = "1"

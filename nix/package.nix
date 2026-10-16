@@ -65,6 +65,7 @@ rustPlatform.buildRustPackage {
     "-p" "subline-desktop"
     "-p" "subline-calendar"
     "-p" "subline-services"
+    "-p" "subline-look"
   ];
 
   nativeBuildInputs = [
