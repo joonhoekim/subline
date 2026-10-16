@@ -3,7 +3,6 @@
 
 use subline_i18n::tr;
 
-use super::view::{DANGER, CARD};
 use crate::{
     panel::{PageKit, PanelKind},
     providers::{Providers, SystemCommand},
@@ -11,6 +10,7 @@ use crate::{
     surfaces::{Cx, Fx},
     look::pal,
 };
+use crate::look::{Role, role};
 
 /// A button at the header's right end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,8 +148,8 @@ pub(super) static ITEMS: [ItemRow; 6] = [
     ItemRow { item: Item::Suspend, name: || tr!("control-suspend"), icon: Some("weather-clear-night-symbolic"), key: Some('s'), cap: "S", color: || pal().raised, act: Act::Now(subline_power::Event::Suspend) },
     ItemRow { item: Item::Logout, name: || tr!("control-log-out"), icon: Some("system-log-out-symbolic"), key: Some('x'), cap: "X", color: || pal().raised, act: Act::Held(|s| s.loop_signal.stop()) },
     ItemRow { item: Item::Reboot, name: || tr!("control-restart"), icon: Some("system-reboot-symbolic"), key: Some('r'), cap: "R", color: || pal().raised, act: Act::Held(|s| s.cc_system(SystemCommand::Reboot)) },
-    ItemRow { item: Item::PowerOff, name: || tr!("control-power-off"), icon: Some("system-shutdown-symbolic"), key: Some('p'), cap: "P", color: || DANGER, act: Act::Held(|s| s.cc_system(SystemCommand::PowerOff)) },
-    ItemRow { item: Item::Cancel, name: || tr!("control-cancel"), icon: None, key: None, cap: "Esc", color: || CARD, act: Act::Close },
+    ItemRow { item: Item::PowerOff, name: || tr!("control-power-off"), icon: Some("system-shutdown-symbolic"), key: Some('p'), cap: "P", color: || role(Role::CcDanger), act: Act::Held(|s| s.cc_system(SystemCommand::PowerOff)) },
+    ItemRow { item: Item::Cancel, name: || tr!("control-cancel"), icon: None, key: None, cap: "Esc", color: || role(Role::CcCard), act: Act::Close },
 ];
 
 impl Item {

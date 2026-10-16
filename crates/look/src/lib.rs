@@ -10,8 +10,10 @@ use std::sync::{
 
 mod builtin;
 pub mod file;
+mod roles;
 
 pub use builtin::{BUILT_IN, built_in};
+pub use roles::{ROLES, Role};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Palette {
@@ -40,6 +42,8 @@ pub struct Palette {
     pub ground: [u8; 4],
     /// What symbolic icons are drawn in.
     pub icon: [u8; 4],
+    /// What the shell lays over things to set them back: black on a dark look.
+    pub scrim: [u8; 4],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,6 +123,27 @@ pub struct Look {
     pub base: &'static str,
     /// What `panel.system_style = "follow"` shows.
     pub system: System,
+    /// Each surface's colours, by `Role`.
+    pub roles: [[u8; 4]; roles::COUNT],
+    /// The roles its file gave; the others follow its shared colours.
+    pub given: u128,
+}
+
+const _: () = assert!(roles::COUNT <= 128);
+
+impl Look {
+    pub fn role(&self, role: Role) -> [u8; 4] {
+        self.roles[role as usize]
+    }
+
+    /// Every role its file did not give, derived from its shared colours again.
+    pub(crate) fn derive(&mut self) {
+        for (i, role) in roles::ALL.iter().enumerate() {
+            if self.given & (1 << i) == 0 {
+                self.roles[i] = roles::derive(*role, &self.palette);
+            }
+        }
+    }
 }
 
 /// The shell as it was drawn before looks.
@@ -140,6 +165,16 @@ pub fn pal() -> Palette {
 
 pub fn parts() -> Parts {
     current().parts
+}
+
+/// A surface's colour in the look in use.
+pub fn role(role: Role) -> [u8; 4] {
+    current().role(role)
+}
+
+/// The same as a renderer's solid colour takes it, 0..1.
+pub fn role_f32(role: Role) -> [f32; 4] {
+    self::role(role).map(|c| c as f32 / 255.0)
 }
 
 /// Whether it changed.
@@ -183,6 +218,7 @@ impl Palette {
             "unlit" => &mut self.unlit,
             "ground" => &mut self.ground,
             "icon" => &mut self.icon,
+            "scrim" => &mut self.scrim,
             _ => return None,
         })
     }
@@ -264,6 +300,21 @@ mod tests {
         for broken in ["base = \"glass\"", "[colors]\nlitt = \"#fff000\"", "[colors]\nlit = \"red\"", "[parts]\nmeter = \"ring\"", "[parts]\nicons = \"mono\"", "layout = 1", "[[colors]]", "[parts]\nedge = 3", "[parts]\nedge = \"2\"", "[parts]\ncorners = \"bevel\"", "[parts]\nfont = 1", "[follow]\nsystem = \"graphs\"", "[follow]\nlock = \"e\""] {
             assert!(file::parse(broken).is_err(), "{broken}");
         }
+    }
+
+    #[test]
+    fn surfaces_take_their_own_colours_or_follow_the_shared_ones() {
+        let all = (1u128 << roles::COUNT) - 1;
+        assert_eq!(default().given, all, "the default gives every surface's colours");
+        assert_eq!((default().role(Role::StripBg), default().role(Role::OskPanel)), ([0, 0, 0, 255], [20, 23, 26, 255]));
+        let dots = look("dots");
+        assert_eq!(dots.given, 0);
+        assert_eq!((dots.role(Role::StripBoxCurrent), dots.role(Role::OskLocked)), (dots.palette.lit, dots.palette.accent));
+        let mine = file::parse("base = \"dots\"\n[colors]\nlit = \"#ffb000\"\n[colors.strip]\nbg = \"#102030\"\n").unwrap();
+        assert_eq!((mine.role(Role::StripBg), mine.role(Role::StripBoxCurrent)), ([16, 32, 48, 255], [255, 176, 0, 255]), "what it gives, and what follows its lit");
+        assert!(file::parse("[colors.strip]\nbgg = \"#000000\"\n").is_err_and(|e| e.contains("colors.strip.bgg")));
+        assert!(file::parse("[colors.dock]\nbg = \"#000000\"\n").is_err());
+        assert_eq!(ROLES.len(), roles::COUNT);
     }
 
     #[test]

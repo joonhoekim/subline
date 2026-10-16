@@ -5,15 +5,13 @@ use smithay::backend::renderer::element::{
 use subline_gesture::Axis;
 
 use crate::{gesture::Drag, surfaces::Cx};
+use crate::look::{Role, role_f32};
 
 const DOT: i32 = 8;
 const GAP: i32 = 10;
 const PAD: i32 = 8;
 const MARGIN: i32 = 20;
 // Premultiplied alpha.
-const ACTIVE: [f32; 4] = [0.95, 0.95, 0.95, 0.95];
-const IDLE: [f32; 4] = [0.35, 0.35, 0.35, 0.35];
-const BACKDROP: [f32; 4] = [0.0, 0.0, 0.0, 0.45];
 
 #[derive(Default)]
 pub struct Indicator {
@@ -41,9 +39,9 @@ impl Indicator {
         let origin = ((view.size.w - length) / 2, view.size.h - MARGIN - thickness);
         let (backdrop, step, first) = ((origin, (length, thickness)), (DOT + GAP, 0), (origin.0 + PAD, origin.1 + PAD));
 
-        let mut rects = vec![(backdrop.0, backdrop.1, BACKDROP)];
+        let mut rects = vec![(backdrop.0, backdrop.1, role_f32(Role::IndicatorBackdrop))];
         for i in 0..count as i32 {
-            let color = if i as usize == target { ACTIVE } else { IDLE };
+            let color = if i as usize == target { role_f32(Role::IndicatorActive) } else { role_f32(Role::IndicatorIdle) };
             rects.push(((first.0 + step.0 * i, first.1 + step.1 * i), (DOT, DOT), color));
         }
         let buffers = &mut self.buffers;

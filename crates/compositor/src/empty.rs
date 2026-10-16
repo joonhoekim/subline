@@ -22,6 +22,7 @@ use crate::{
     state::Subline,
     surfaces::{Cx, Draw, Here},
 };
+use crate::look::{Role, role};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Content {
@@ -47,7 +48,6 @@ const PAD: i32 = 16;
 const MAP_CELL: i32 = 16;
 const MAP_GAP: i32 = 5;
 const HINT_H: i32 = 72;
-const MAP_OTHER: [u8; 4] = [90, 94, 104, 255];
 
 #[derive(Default)]
 pub struct Empty {
@@ -290,7 +290,7 @@ where
         let top = name_top + (NAME_FONT as f64 * f64::from_bits(key.text).max(1.0) * 1.25).round() as i32 + 28;
         for r in 0..rows {
             for c in 0..columns {
-                let color = if (r, c) == (row, column) { pal().white } else { MAP_OTHER };
+                let color = if (r, c) == (row, column) { pal().white } else { role(Role::HomeMapOther) };
                 let loc = Point::from((left + c as i32 * step, top + r as i32 * step));
                 let cell = paint.rounded((MAP_CELL, MAP_CELL).into(), 4, color, scale);
                 elements.extend(cell.shell(renderer, loc, scale, 1.0));

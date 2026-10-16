@@ -22,6 +22,8 @@ pub struct Want {
     path: String,
     fit: &'static str,
     size: (i32, i32),
+    /// The look's ground, shown around a picture that does not fill the screen.
+    ground: [u8; 3],
 }
 
 type Fitted = (Want, Option<Vec<u8>>);
@@ -56,7 +58,7 @@ impl Wallpaper {
             return None;
         }
         let size = view.size.to_f64().to_physical(scale).to_i32_round();
-        let want = Want { path, fit: settings.choice("background.fit"), size: (size.w, size.h) };
+        let want = Want { path, fit: settings.choice("background.fit"), size: (size.w, size.h), ground: ground() };
         if self.asked.as_ref() != Some(&want) {
             if self.next.as_ref() == Some(&want) {
                 self.asked = self.next.take();
@@ -91,7 +93,7 @@ impl Wallpaper {
     /// Fits the picture ahead for a screen of `size` pixels, which it is about to become.
     pub fn prepare(&mut self, settings: &subline_config::Settings, loop_handle: &LoopHandle<'static, State>, size: (i32, i32)) {
         let path = settings.background_image.clone();
-        let want = Want { path, fit: settings.choice("background.fit"), size };
+        let want = Want { path, fit: settings.choice("background.fit"), size, ground: ground() };
         if want.path.is_empty() || self.asked.as_ref() == Some(&want) || self.next.as_ref() == Some(&want) {
             return;
         }
@@ -161,17 +163,19 @@ fn fit_one(decoded: &mut Option<(String, Option<RgbaImage>)>, want: Want, done: 
         }
         *decoded = Some((want.path.clone(), image.ok()));
     }
-    let pixels = decoded.as_ref().and_then(|(_, image)| image.as_ref()).map(|image| fitted(image, want.fit, want.size));
+    let pixels = decoded.as_ref().and_then(|(_, image)| image.as_ref()).map(|image| fitted(image, want.fit, want.size, want.ground));
     tracing::info!(ms = start.elapsed().as_millis() as u64, ?want.size, "background picture fitted");
     done.send((want, pixels)).map_err(|_| ())
 }
 
-/// The plain colour shown without a picture, and around one that does not fill the screen.
-const BACKDROP: [u8; 3] = [28, 31, 36];
+fn ground() -> [u8; 3] {
+    let [r, g, b, _] = crate::look::pal().ground;
+    [r, g, b]
+}
 
 /// `image` fitted to a screen of `size` pixels, as BGRA: `fill` covers it and crops the
-/// overflow, `fit` shows all of it, `center` keeps its size; the plain colour shows around.
-fn fitted(image: &RgbaImage, fit: &str, (w, h): (i32, i32)) -> Vec<u8> {
+/// overflow, `fit` shows all of it, `center` keeps its size; `ground` shows around.
+fn fitted(image: &RgbaImage, fit: &str, (w, h): (i32, i32), ground: [u8; 3]) -> Vec<u8> {
     let (iw, ih) = (image.width() as f64, image.height() as f64);
     let (sx, sy) = (w as f64 / iw, h as f64 / ih);
     let k = match fit {
@@ -188,7 +192,7 @@ fn fitted(image: &RgbaImage, fit: &str, (w, h): (i32, i32)) -> Vec<u8> {
         &scaled
     };
     let (ox, oy) = ((w - sw as i32) / 2, (h - sh as i32) / 2);
-    let backdrop = [BACKDROP[2], BACKDROP[1], BACKDROP[0], 255];
+    let backdrop = [ground[2], ground[1], ground[0], 255];
     let mut out = backdrop.repeat((w * h) as usize);
     let (x0, x1) = (ox.max(0), (ox + sw as i32).min(w));
     let row = (sw * 4) as usize;
@@ -202,7 +206,7 @@ fn fitted(image: &RgbaImage, fit: &str, (w, h): (i32, i32)) -> Vec<u8> {
             if a == 255 {
                 to.copy_from_slice(&[rgba[2], rgba[1], rgba[0], 255]);
             } else {
-                to.copy_from_slice(&[over(rgba[2], BACKDROP[2]), over(rgba[1], BACKDROP[1]), over(rgba[0], BACKDROP[0]), 255]);
+                to.copy_from_slice(&[over(rgba[2], ground[2]), over(rgba[1], ground[1]), over(rgba[0], ground[0]), 255]);
             }
         }
     }
@@ -213,6 +217,8 @@ fn fitted(image: &RgbaImage, fit: &str, (w, h): (i32, i32)) -> Vec<u8> {
 mod tests {
     use super::*;
 
+    const BACKDROP: [u8; 3] = [28, 31, 36];
+
     fn at(pixels: &[u8], w: i32, (x, y): (i32, i32)) -> [u8; 3] {
         let i = ((y * w + x) * 4) as usize;
         [pixels[i + 2], pixels[i + 1], pixels[i]]
@@ -222,14 +228,14 @@ mod tests {
     fn fits() {
         // A wide picture, red on the left half and blue on the right, on a square screen.
         let image = RgbaImage::from_fn(40, 20, |x, _| if x < 20 { image::Rgba([255, 0, 0, 255]) } else { image::Rgba([0, 0, 255, 255]) });
-        let fill = fitted(&image, "fill", (20, 20));
+        let fill = fitted(&image, "fill", (20, 20), BACKDROP);
         assert_eq!((at(&fill, 20, (0, 0)), at(&fill, 20, (19, 19))), ([255, 0, 0], [0, 0, 255]), "cropped at the sides");
-        let fit = fitted(&image, "fit", (20, 20));
+        let fit = fitted(&image, "fit", (20, 20), BACKDROP);
         assert_eq!(at(&fit, 20, (0, 0)), BACKDROP, "the plain colour above");
         assert_eq!((at(&fit, 20, (0, 10)), at(&fit, 20, (19, 10))), ([255, 0, 0], [0, 0, 255]));
-        let center = fitted(&image, "center", (60, 60));
+        let center = fitted(&image, "center", (60, 60), BACKDROP);
         assert_eq!((at(&center, 60, (5, 30)), at(&center, 60, (15, 30)), at(&center, 60, (45, 30))), (BACKDROP, [255, 0, 0], [0, 0, 255]));
         let clear = RgbaImage::from_pixel(2, 2, image::Rgba([255, 255, 255, 0]));
-        assert_eq!(at(&fitted(&clear, "fill", (2, 2)), 2, (0, 0)), BACKDROP, "see-through shows the colour");
+        assert_eq!(at(&fitted(&clear, "fill", (2, 2), BACKDROP), 2, (0, 0)), BACKDROP, "see-through shows the colour");
     }
 }

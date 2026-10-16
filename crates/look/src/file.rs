@@ -5,12 +5,12 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::{BUILT_IN, Card, Corners, Font, Look, Meter, Numbers, Palette, Parts, System, Toggle, built_in};
+use crate::{BUILT_IN, Card, Corners, Font, Look, Meter, Numbers, Palette, Parts, Role, System, Toggle, built_in, roles};
 
 /// Bigger than this, a look file is not read.
 pub const MAX_BYTES: u64 = 64 * 1024;
 const MAX_NAME: usize = 64;
-const COLORS: [&str; 21] = ["text", "dim", "muted", "faint", "dim_cool", "faint_cool", "accent", "amber", "red", "panel", "osd", "card", "raised", "field", "track", "hole", "edge", "lit", "unlit", "ground", "icon"];
+const COLORS: [&str; 22] = ["text", "dim", "muted", "faint", "dim_cool", "faint_cool", "accent", "amber", "red", "panel", "osd", "card", "raised", "field", "track", "hole", "edge", "lit", "unlit", "ground", "icon", "scrim"];
 const PARTS: [&str; 7] = ["numbers", "meter", "toggle", "card", "edge", "corners", "font"];
 
 /// `$XDG_CONFIG_HOME/subline/look`.
@@ -63,7 +63,9 @@ pub fn parse(text: &str) -> Result<Look, String> {
         None => crate::default(),
         Some(v) => v.as_str().and_then(built_in).ok_or_else(|| format!("base: one of {}", BUILT_IN.join(", ")))?,
     };
-    apply(&table, look).map(|(look, _)| look)
+    let (mut look, _) = apply(&table, look)?;
+    look.derive();
+    Ok(look)
 }
 
 /// A built-in look's file: every colour, part and `follow` given, no `base`.
@@ -73,12 +75,15 @@ pub(crate) fn parse_built_in(name: &'static str, text: &str) -> Result<Look, Str
         return Err("base: a built-in look starts from nothing".into());
     }
     let blank = Look {
-        palette: Palette { white: [0; 4], dim: [0; 4], muted: [0; 4], faint: [0; 4], dim_cool: [0; 4], faint_cool: [0; 4], accent: [0; 4], amber: [0; 4], red: [0; 4], panel_bg: [0; 4], osd_bg: [0; 4], card_bg: [0; 4], raised: [0; 4], field_bg: [0; 4], track: [0; 4], hole: [0; 4], edge: [0; 4], lit: [0; 4], unlit: [0; 4], ground: [0; 4], icon: [0; 4] },
+        palette: Palette { white: [0; 4], dim: [0; 4], muted: [0; 4], faint: [0; 4], dim_cool: [0; 4], faint_cool: [0; 4], accent: [0; 4], amber: [0; 4], red: [0; 4], panel_bg: [0; 4], osd_bg: [0; 4], card_bg: [0; 4], raised: [0; 4], field_bg: [0; 4], track: [0; 4], hole: [0; 4], edge: [0; 4], lit: [0; 4], unlit: [0; 4], ground: [0; 4], icon: [0; 4], scrim: [0; 4] },
         parts: Parts { numbers: Numbers::Shell, meter: Meter::Bar, toggle: Toggle::Fill, card: Card::Fill, edge: 1, corners: Corners::Round, font: Font::Shell },
         base: name,
         system: System::List,
+        roles: [[0; 4]; roles::COUNT],
+        given: 0,
     };
-    let (look, given) = apply(&table, blank)?;
+    let (mut look, given) = apply(&table, blank)?;
+    look.derive();
     if let Some(missing) = COLORS.iter().map(|c| format!("colors.{c}")).chain(PARTS.iter().map(|p| format!("parts.{p}"))).chain(["follow.system".to_owned()]).find(|k| !given.contains(k)) {
         return Err(format!("{missing}: a built-in look gives everything"));
     }
@@ -93,6 +98,15 @@ fn apply(table: &toml::Table, mut look: Look) -> Result<(Look, Vec<String>), Str
             "base" => {}
             "colors" => {
                 for (name, value) in value.as_table().ok_or("colors: a table")? {
+                    if let Some(section) = value.as_table() {
+                        for (role, value) in section {
+                            let key = format!("colors.{name}.{role}");
+                            let r = Role::by_name(name, role).ok_or_else(|| format!("{key}: not a colour of a surface"))?;
+                            look.roles[r as usize] = color(value, &key)?;
+                            look.given |= 1 << r as usize;
+                        }
+                        continue;
+                    }
                     let key = format!("colors.{name}");
                     let color = color(value, &key)?;
                     *look.palette.slot(name).ok_or_else(|| format!("{key}: not a colour's name ({})", COLORS.join(", ")))? = color;

@@ -17,6 +17,7 @@ use crate::{
     surfaces::{Cx, Draw},
     text::Block,
 };
+use crate::look::{Role, role};
 
 pub(super) const W: i32 = 380;
 pub const MARGIN: i32 = 8;
@@ -77,12 +78,6 @@ pub(super) fn tile_icon(tile: Tile, on: Option<bool>) -> &'static str {
         Tile::Lock => "system-lock-screen-symbolic",
     }
 }
-
-pub(super) const DETAIL_ON: [u8; 4] = [222, 234, 250, 255];
-pub(super) const CARD: [u8; 4] = [46, 49, 56, 255];
-pub(super) const DANGER: [u8; 4] = [120, 40, 34, 255];
-pub(super) const HOLD_DANGER: [u8; 4] = [214, 64, 50, 255];
-pub(super) const KEY_CAP_BG: [u8; 4] = [40, 40, 40, 40];
 
 /// A line of text this size takes at the text scale `ts`.
 pub(super) fn line_h(size: f32, ts: f64) -> i32 {
@@ -219,7 +214,7 @@ impl Canvas {
             elements.extend(crate::parts::dots(paint, renderer, rect, &colors, scale, 1.0));
         }
         for cap in self.caps {
-            elements.extend(paint.rounded(cap.size, 6, KEY_CAP_BG, scale).shell(renderer, cap.loc, scale, 1.0));
+            elements.extend(paint.rounded(cap.size, 6, role(Role::CcKeyCap), scale).shell(renderer, cap.loc, scale, 1.0));
         }
         for (rect, color, p) in self.fills {
             elements.extend(crate::draw::progress_fill(paint, renderer, rect, crate::parts::radius(rect.size.h / 2), color, p, scale, 1.0));
@@ -456,7 +451,7 @@ impl crate::panel::Panel {
                     let on = state(tile).0 == Some(true);
                     canvas.marks.push((if open { "pan-down-symbolic" } else { "pan-end-symbolic" }, center(rect, BUTTON_ICON), 1.0));
                     let line = Rectangle::new((rect.loc.x, rect.loc.y + 14).into(), (1, rect.size.h - 28).into());
-                    canvas.shape(line, 0, if crate::parts::outlined() { pal().edge } else if on { DETAIL_ON } else { pal().muted });
+                    canvas.shape(line, 0, if crate::parts::outlined() { pal().edge } else if on { role(Role::CcDetailOn) } else { pal().muted });
                 }
                 Hit::More(_) => canvas.marks.push(("pan-end-symbolic", center(rect, BUTTON_ICON), 1.0)),
                 Hit::Tile(tile) if icons_layout(cx.settings) => {
@@ -473,7 +468,7 @@ impl crate::panel::Panel {
                     let name_y = circle.loc.y + ICON_D + 6 + line_h(FONT_SMALL, ts) / 2;
                     canvas.texts.push((name, FONT_SMALL, Point::from((rect.loc.x + (rect.size.w - w) / 2, name_y)), if on.is_some() { pal().white } else { pal().muted }, 1.0));
                     if let Some((_, p)) = hold.filter(|(h, _)| h == hit) {
-                        canvas.fills.push((circle, if crate::parts::toggle_dot() { pal().raised } else if on == Some(true) { DETAIL_ON } else { pal().accent }, p));
+                        canvas.fills.push((circle, if crate::parts::toggle_dot() { pal().raised } else if on == Some(true) { role(Role::CcDetailOn) } else { pal().accent }, p));
                     }
                     if crate::parts::toggle_dot() {
                         if on == Some(true) {
@@ -498,7 +493,7 @@ impl crate::panel::Panel {
                     let room = rect.size.w - PAD - if row.menu.is_some() { 6 } else { PAD / 2 };
                     canvas.text(paint.fit(&(row.name)(), FONT, room), FONT, Point::from((rect.loc.x + PAD, name_y)), if on.is_some() { pal().white } else { pal().muted });
                     let room = if crate::parts::toggle_dot() { room - PIP - PAD / 2 } else { room };
-                    let lit = if crate::parts::toggle_dot() { pal().dim } else { DETAIL_ON };
+                    let lit = if crate::parts::toggle_dot() { pal().dim } else { role(Role::CcDetailOn) };
                     canvas.text(paint.fit(&detail, FONT_SMALL, room), FONT_SMALL, Point::from((rect.loc.x + PAD, detail_y)), if on == Some(true) { lit } else { pal().muted });
                     let pill = if row.menu.is_some() { Rectangle::new(rect.loc, (rect.size.w + CHEVRON, rect.size.h).into()) } else { *rect };
                     if crate::parts::toggle_dot() {
@@ -513,7 +508,7 @@ impl crate::panel::Panel {
                         continue;
                     }
                     if let Some((_, p)) = hold.filter(|(h, _)| h == hit) {
-                        canvas.fills.push((pill, if on == Some(true) { DETAIL_ON } else { pal().accent }, p));
+                        canvas.fills.push((pill, if on == Some(true) { role(Role::CcDetailOn) } else { pal().accent }, p));
                     }
                     let color = match on {
                         Some(true) => pal().accent,
@@ -549,10 +544,10 @@ impl crate::panel::Panel {
                         right = cap.loc.x - GAP;
                     }
                     if item.held() {
-                        canvas.rtexts.push((tr!("control-hold"), FONT_SMALL, Point::from((right, rect.loc.y + rect.size.h / 2)), DETAIL_ON));
+                        canvas.rtexts.push((tr!("control-hold"), FONT_SMALL, Point::from((right, rect.loc.y + rect.size.h / 2)), role(Role::CcDetailOn)));
                     }
                     if let Some((_, p)) = hold.filter(|(h, _)| h == hit) {
-                        canvas.fills.push((*rect, if item == super::items::Item::PowerOff { HOLD_DANGER } else { pal().accent }, p));
+                        canvas.fills.push((*rect, if item == super::items::Item::PowerOff { role(Role::CcHoldDanger) } else { pal().accent }, p));
                     }
                     canvas.card(*rect, POWER_H / 2, (row.color)(), 1.0);
                 }
@@ -575,7 +570,7 @@ impl crate::panel::Panel {
             if !m.artist.is_empty() {
                 canvas.blocks.push((m.artist.clone(), FONT_SMALL, card.loc + Point::from((PAD, card.size.h / 2 + 2)), pal().muted, one));
             }
-            canvas.card(card, 16, if crate::parts::outlined() { pal().panel_bg } else { CARD }, 1.0);
+            canvas.card(card, 16, if crate::parts::outlined() { pal().panel_bg } else { role(Role::CcCard) }, 1.0);
         }
     }
 }
@@ -597,7 +592,7 @@ where
         canvas.texts.push(((row.about)(), FONT_SMALL, Point::from((x, b)), pal().muted, alpha));
         switch(&mut canvas, Point::from((card.loc.x + card.size.w - PAD - SWITCH.0, card.loc.y + full / 2)), on, alpha);
     }
-    canvas.card(card, 16, if crate::parts::outlined() { pal().panel_bg } else { CARD }, 1.0);
+    canvas.card(card, 16, if crate::parts::outlined() { pal().panel_bg } else { role(Role::CcCard) }, 1.0);
     canvas.elements(draw)
 }
 

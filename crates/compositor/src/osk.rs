@@ -30,6 +30,7 @@ use crate::{
     state::Subline,
     text::Hold,
 };
+use crate::look::{Role, role, role_f32};
 
 fn layer_of(action: Action) -> Layer {
     if action == Action::Function { Layer::Function } else { Layer::Symbols }
@@ -57,25 +58,12 @@ const PREVIEW_FONT: f32 = 38.0;
 const MIN_FONT: f32 = 6.0;
 /// What a long press gives, in a key's top right corner.
 const HINT_FONT: f32 = 11.0;
-const PREVIEW_TEXT: [u8; 4] = [250, 250, 250, 255];
-const PANEL: [f32; 4] = [0.08, 0.09, 0.10, 1.0];
 /// The lock's keyboard: black, its Enter white.
 const DARK_PANEL: [f32; 4] = [0.043, 0.043, 0.043, 1.0];
 const DARK_KEY: [u8; 4] = [29, 29, 29, 255];
 const DARK_SPECIAL: [u8; 4] = [20, 20, 20, 255];
 const DARK_ENTER: [u8; 4] = [242, 242, 242, 255];
 const DARK_PANEL_INK: [u8; 4] = [11, 11, 11, 255];
-const KEY_SPECIAL: [u8; 4] = [38, 41, 46, 255];
-/// Under each key, a pixel lower: its edge against the panel.
-const KEY_EDGE: [u8; 4] = [8, 9, 10, 255];
-const KEY_PRESSED: [u8; 4] = [88, 92, 103, 255];
-const KEY_LATCHED: [u8; 4] = [62, 80, 112, 255];
-const KEY_LOCKED: [u8; 4] = [52, 104, 184, 255];
-/// The mark at the foot of a locked key.
-const LOCK_MARK: [u8; 4] = [210, 228, 255, 255];
-const PREVIEW: [u8; 4] = [100, 105, 117, 255];
-const PREVIEW_PICKED: [u8; 4] = [52, 104, 184, 255];
-const SHADOW: [u8; 4] = [0, 0, 0, 255];
 /// A pressed key fades back over this long once let go; its preview a little faster.
 const PRESS_FADE: Duration = Duration::from_millis(140);
 const PREVIEW_FADE: Duration = Duration::from_millis(110);
@@ -625,14 +613,14 @@ impl Subline {
                 let mut preview = None;
                 if let Some(popup) = &t.popup {
                     if let Some(i) = popup.picked {
-                        preview = Some((popup.cells[i].label.clone(), popup_cell(popup, i), PREVIEW_PICKED));
+                        preview = Some((popup.cells[i].label.clone(), popup_cell(popup, i), role(Role::OskPreviewPicked)));
                         self.osk_press(popup.cells[i].action);
                     }
                 } else if !t.done
                     && let Some(key) = &key
                 {
                     if matches!(key.action, Action::Char(_)) && self.settings.flag("keyboard.preview") {
-                        preview = Some((key.label.clone(), preview_rect(key.rect, self.osk_width()), PREVIEW));
+                        preview = Some((key.label.clone(), preview_rect(key.rect, self.osk_width()), role(Role::OskPreview)));
                     }
                     self.osk_press(key.action);
                 }
@@ -793,7 +781,7 @@ impl Subline {
             if let Some(popup) = &t.popup {
                 popups.push((popup.cells.iter().map(|c| c.label.clone()).collect(), popup.rect, popup.picked));
             } else if show_preview && !t.done && matches!(key.action, Action::Char(_)) {
-                previews.push((key.label.clone(), preview_rect(key.rect, width), PREVIEW, 1.0));
+                previews.push((key.label.clone(), preview_rect(key.rect, width), role(Role::OskPreview), 1.0));
             }
         }
         for fade in &self.osk.fades {
@@ -811,7 +799,7 @@ impl Subline {
         let callout = |marks: &mut Vec<Mark>, r: Rectangle<i32, Logical>, color: [u8; 4], alpha: f32| {
             marks.push(Mark::Shape { rect: r, radius, color, alpha });
             let shadow = Rectangle::new(r.loc + Point::from((-1, 2)), r.size + Size::from((2, 2)));
-            marks.push(Mark::Shape { rect: shadow, radius: radius + 1, color: SHADOW, alpha: 0.4 * alpha });
+            marks.push(Mark::Shape { rect: shadow, radius: radius + 1, color: role(Role::OskShadow), alpha: 0.4 * alpha });
         };
         for (cells, r, picked) in popups {
             let n = cells.len();
@@ -821,18 +809,18 @@ impl Subline {
                 let cell = on_screen(popup_cell_rect(r, n, i));
                 let inner = Rectangle::new(cell.loc + Point::from((3, 3)), cell.size - Size::from((6, 6)));
                 if picked == Some(i) {
-                    shapes.push(Mark::Shape { rect: inner, radius, color: PREVIEW_PICKED, alpha: 1.0 });
+                    shapes.push(Mark::Shape { rect: inner, radius, color: role(Role::OskPreviewPicked), alpha: 1.0 });
                 }
-                let color = if picked == Some(i) { PREVIEW_TEXT } else { pal().white };
+                let color = if picked == Some(i) { role(Role::OskPreviewText) } else { pal().white };
                 texts.push(Mark::Text { text: label, font: PREVIEW_FONT * 0.85, color, center: center(cell), alpha: 1.0 });
             }
             front.extend(texts);
             front.extend(shapes);
-            callout(&mut front, on_screen(r), PREVIEW, 1.0);
+            callout(&mut front, on_screen(r), role(Role::OskPreview), 1.0);
         }
         for (label, r, color, alpha) in previews {
             let r = on_screen(r);
-            front.push(Mark::Text { text: label, font: PREVIEW_FONT, color: PREVIEW_TEXT, center: center(r), alpha });
+            front.push(Mark::Text { text: label, font: PREVIEW_FONT, color: role(Role::OskPreviewText), center: center(r), alpha });
             callout(&mut front, r, color, alpha);
         }
 
@@ -843,7 +831,7 @@ impl Subline {
             if press > 0.0 {
                 // A latched key keeps showing its state while pressed.
                 let press = if latch(board, key.action) == Latch::Off { press } else { 0.5 * press };
-                presses.push(Mark::Shape { rect: geometry.key_rect(origin, key.rect), radius, color: KEY_PRESSED, alpha: press });
+                presses.push(Mark::Shape { rect: geometry.key_rect(origin, key.rect), radius, color: role(Role::OskPressed), alpha: press });
             }
         }
 
@@ -936,22 +924,22 @@ impl Subline {
             let r = geometry.key_rect(origin, key.rect);
             let latch = latch(board, key.action);
             let color = match (key.action, latch) {
-                (_, Latch::Latched) => KEY_LATCHED,
-                (_, Latch::Locked) => KEY_LOCKED,
+                (_, Latch::Latched) => role(Role::OskLatched),
+                (_, Latch::Locked) => role(Role::OskLocked),
                 (Action::Enter, _) if dark => DARK_ENTER,
                 (Action::Char(_) | Action::Space, _) if dark => DARK_KEY,
                 (Action::Char(_) | Action::Space, _) => pal().raised,
                 _ if dark => DARK_SPECIAL,
-                _ => KEY_SPECIAL,
+                _ => role(Role::OskSpecial),
             };
             let ink = if dark && key.action == Action::Enter { DARK_PANEL_INK } else { pal().white };
             bodies.push(Mark::Shape { rect: r, radius, color, alpha: 1.0 });
-            bodies.push(Mark::Shape { rect: Rectangle::new(r.loc + Point::from((0, 1)), r.size), radius, color: KEY_EDGE, alpha: 1.0 });
+            bodies.push(Mark::Shape { rect: Rectangle::new(r.loc + Point::from((0, 1)), r.size), radius, color: role(Role::OskEdge), alpha: 1.0 });
             if latch == Latch::Locked {
                 let w = ((r.size.w as f64 * 0.3).min(row_h * 0.4)).round() as i32;
                 let h = (row_h * 0.06).round().max(2.0) as i32;
                 let mark = Rectangle::new((r.loc.x + (r.size.w - w) / 2, r.loc.y + r.size.h - h - (row_h * 0.1).round() as i32).into(), (w, h).into());
-                labels.push(Mark::Shape { rect: mark, radius: h / 2, color: LOCK_MARK, alpha: 1.0 });
+                labels.push(Mark::Shape { rect: mark, radius: h / 2, color: role(Role::OskLockMark), alpha: 1.0 });
             }
             let c = center(r);
             match key.action {
@@ -997,7 +985,7 @@ impl Subline {
             }
         }
         bodies.push(Mark::Solid { rect: Rectangle::from_size((panel.w, 1).into()), color: [1.0; 4], alpha: 0.07 });
-        bodies.push(Mark::Solid { rect: Rectangle::from_size(panel), color: if dark { DARK_PANEL } else { PANEL }, alpha: 1.0 });
+        bodies.push(Mark::Solid { rect: Rectangle::from_size(panel), color: if dark { DARK_PANEL } else { role_f32(Role::OskPanel) }, alpha: 1.0 });
         Picture { labels, keys: bodies }
     }
 

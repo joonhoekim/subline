@@ -24,38 +24,27 @@ use crate::{
     status::{Piece, Status},
     surfaces::{Cx, Draw, Here},
 };
+use crate::look::{Role, role, role_f32};
 
 pub const STRIP_H: i32 = 32;
 const PAD: i32 = 16;
-const STRIP_BG: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 // Premultiplied alpha.
 const ICON: i32 = 20;
 const ICON_GAP: i32 = 8;
-const SHOWN_BG: [f32; 4] = [0.20, 0.21, 0.24, 1.0];
-const FOCUS_BAR: [f32; 4] = [0.80, 0.80, 0.80, 1.0];
-const DOT: [f32; 4] = [0.75, 0.75, 0.75, 1.0];
 const HOME_D: i32 = 16;
 const HOME_RING: i32 = 2;
-const HOME_RING_COLOR: [u8; 4] = [191, 191, 191, 255];
-const HOME_HOLE: [u8; 4] = [0, 0, 0, 255];
 /// Past the last of the left's targets, what still counts as a click on it.
 const CLICK_PAD: f64 = 5.0;
 /// A workspace's box in the strip, and between boxes.
 const BOX: i32 = 20;
 const BOX_GAP: i32 = 4;
 const BOXES: usize = 9;
-const BOX_CURRENT: [u8; 4] = [210, 210, 210, 255];
-const BOX_IDLE: [u8; 4] = [60, 62, 68, 255];
-const CELL_USED: [u8; 4] = [120, 122, 128, 255];
 /// A grid cell's square in the strip at most, and between squares.
 const CELL_MAX: i32 = 7;
 const CELL_GAP: i32 = 2;
-const BOX_TEXT_CURRENT: [u8; 4] = [20, 20, 20, 255];
 /// The tray's dot, while an item asks for attention; a finger takes it this much wider.
 const TRAY_DOT: i32 = 8;
 const TRAY_HIT: i32 = 10;
-/// The badge with the number of the grid the display shows.
-const GRID_BG: [u8; 4] = [78, 82, 94, 255];
 /// Between a grid's number and its cells, and between one grid and the next.
 const BADGE_GAP: i32 = 6;
 const GRID_GAP: i32 = 10;
@@ -463,7 +452,7 @@ impl Strip {
             }
             if icon.focused {
                 let bar = Rectangle::new((icon.rect.loc.x, view.loc.y + STRIP_H - 4).into(), (ICON, 2).into());
-                solids.push((bar, FOCUS_BAR));
+                solids.push((bar, role_f32(Role::StripFocusBar)));
             }
         }
         let lit = !layout.others.is_empty() || layout.grids_more.is_some();
@@ -471,23 +460,23 @@ impl Strip {
         let badges = badges.chain(layout.others.iter().map(|o| (o.badge, (o.grid + 1).to_string(), false)));
         let badges = badges.chain(layout.grids_more.map(|(rect, k)| (rect, format!("+{k}"), false)));
         for (rect, text, lit) in badges {
-            let (fg, bg) = if lit { (BOX_TEXT_CURRENT, BOX_CURRENT) } else { (pal().white, GRID_BG) };
+            let (fg, bg) = if lit { (role(Role::StripBoxTextCurrent), role(Role::StripBoxCurrent)) } else { (pal().white, role(Role::StripGridBg)) };
             let label = paint.block(&text, FONT_SMALL + 1.0, fg, scale, crate::text::Block { width: 0, lines: 1, bold: true });
             elements.extend(label.shell(renderer, label.centered_in(rect), scale, 1.0));
             let shape = paint.rounded(rect.size, 5, bg, scale);
             elements.extend(shape.shell(renderer, rect.loc, scale, 1.0));
         }
         for (rect, used) in layout.others.iter().flat_map(|o| &o.cells) {
-            let shape = paint.rounded(rect.size, 2, if *used { CELL_USED } else { BOX_IDLE }, scale);
+            let shape = paint.rounded(rect.size, 2, if *used { role(Role::StripCellUsed) } else { role(Role::StripBoxIdle) }, scale);
             elements.extend(shape.shell(renderer, rect.loc, scale, 1.0));
         }
         for (i, (rect, current)) in layout.workspaces.iter().enumerate().filter(|_| layout.cells.is_none()) {
-            let color = if *current { BOX_TEXT_CURRENT } else { pal().white };
+            let color = if *current { role(Role::StripBoxTextCurrent) } else { pal().white };
             elements.extend(crate::draw::centered(paint, renderer, &(i + 1).to_string(), FONT_SMALL, color, *rect, scale, 1.0));
         }
         for (i, (rect, current)) in layout.workspaces.iter().enumerate() {
             let used = layout.cells.as_ref().is_some_and(|cells| cells[i]);
-            let color = if *current { BOX_CURRENT } else if used { CELL_USED } else { BOX_IDLE };
+            let color = if *current { role(Role::StripBoxCurrent) } else if used { role(Role::StripCellUsed) } else { role(Role::StripBoxIdle) };
             let radius = if layout.cells.is_some() { 2 } else { 5 };
             let shape = paint.rounded(rect.size, radius, color, scale);
             elements.extend(shape.shell(renderer, rect.loc, scale, 1.0));
@@ -502,20 +491,20 @@ impl Strip {
         let shown: Vec<_> = layout.icons.iter().filter(|i| i.shown).map(|i| i.rect).collect();
         if let (Some(a), Some(b)) = (shown.first(), shown.last()) {
             let pad = ICON_GAP / 2;
-            solids.push((Rectangle::new((a.loc.x - pad, a.loc.y - pad).into(), (b.loc.x + ICON - a.loc.x + 2 * pad, ICON + 2 * pad).into()), SHOWN_BG));
+            solids.push((Rectangle::new((a.loc.x - pad, a.loc.y - pad).into(), (b.loc.x + ICON - a.loc.x + 2 * pad, ICON + 2 * pad).into()), role_f32(Role::StripShown)));
         }
         for (more, x) in [(layout.more.0, layout.icons.first().map(|i| i.rect.loc.x - ICON_GAP)), (layout.more.1, layout.icons.last().map(|i| i.rect.loc.x + ICON + ICON_GAP - 3))] {
             if let (true, Some(x)) = (more, x) {
-                solids.push((Rectangle::new((x, view.loc.y + STRIP_H / 2 - 1).into(), (3, 3).into()), DOT));
+                solids.push((Rectangle::new((x, view.loc.y + STRIP_H / 2 - 1).into(), (3, 3).into()), role_f32(Role::StripDot)));
             }
         }
         let circle = Rectangle::new(layout.home.loc + Point::from(((ICON - HOME_D) / 2, (ICON - HOME_D) / 2)), (HOME_D, HOME_D).into());
         if !home_up {
             let hole = Rectangle::new(circle.loc + Point::from((HOME_RING, HOME_RING)), (HOME_D - 2 * HOME_RING, HOME_D - 2 * HOME_RING).into());
-            let shape = paint.rounded(hole.size, hole.size.w / 2, HOME_HOLE, scale);
+            let shape = paint.rounded(hole.size, hole.size.w / 2, role(Role::StripHomeHole), scale);
             elements.extend(shape.shell(renderer, hole.loc, scale, 1.0));
         }
-        let shape = paint.rounded(circle.size, HOME_D / 2, HOME_RING_COLOR, scale);
+        let shape = paint.rounded(circle.size, HOME_D / 2, role(Role::StripHomeRing), scale);
         elements.extend(shape.shell(renderer, circle.loc, scale, 1.0));
         for (piece, rect) in status {
             let at = rect.loc + Point::from((layout.status.loc.x, 0));
@@ -529,7 +518,7 @@ impl Strip {
             };
             elements.extend(label.shell(renderer, at, scale, 1.0));
         }
-        solids.push((Rectangle::new(view.loc, (view.size.w, STRIP_H).into()), STRIP_BG));
+        solids.push((Rectangle::new(view.loc, (view.size.w, STRIP_H).into()), role_f32(Role::StripBg)));
         self.solids.resize_with(solids.len(), || SolidColorBuffer::new((1, 1), [0.0; 4]));
         for ((rect, color), buffer) in solids.into_iter().zip(self.solids.iter_mut()) {
             buffer.update(rect.size, color);

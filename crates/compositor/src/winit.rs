@@ -11,7 +11,7 @@ use smithay::{
 use crate::{
     backend::{Backend, Outcome, Rendered, make_output},
     outputs::{Head, Target},
-    render::CLEAR,
+    render::clear,
     state::{State, Subline},
 };
 
@@ -113,7 +113,7 @@ impl Winit {
             let build = started.elapsed();
             let Ok((renderer, mut framebuffer)) = self.backend.bind() else { return Rendered::skipped() };
             let rendering = std::time::Instant::now();
-            match damage.render_output(renderer, &mut framebuffer, age, &elements, CLEAR) {
+            match damage.render_output(renderer, &mut framebuffer, age, &elements, clear()) {
                 Ok(result) => (build, rendering.elapsed(), elements.len(), Some(offscreen.unwrap_or(result.states)), result.damage.is_some()),
                 Err(err) => {
                     tracing::warn!(?err, "render");

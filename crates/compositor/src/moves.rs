@@ -20,6 +20,7 @@ use crate::{
     surfaces::{Cx, Draw},
     look::pal,
 };
+use crate::look::{Role, role};
 
 const CELL_W: f64 = 34.0;
 const CELL_GAP: i32 = 5;
@@ -33,10 +34,6 @@ const NUMBER_FONT: f32 = 22.0;
 const DOWN: f64 = 0.82;
 /// How far a map of another grid comes in from.
 const SIDE: f64 = 14.0;
-/// Premultiplied.
-const BG: [u8; 4] = [11, 11, 14, 158];
-const USED: [u8; 4] = [87, 87, 87, 87];
-const IDLE: [u8; 4] = [31, 31, 31, 31];
 /// The grid come to grows from this when its number is later, shrinks from its inverse.
 const LEAN: f64 = 0.94;
 
@@ -176,9 +173,9 @@ impl MoveMap {
         elements.extend(paint.rounded(view.cell, CELL_RADIUS, [r, g, b, 255], scale).shell(renderer, lit, scale, alpha));
         let used = |i: usize| cx.layout.workspaces().get(i).is_some_and(|w| !w.columns().is_empty());
         for (i, rect) in view.cells.iter().enumerate() {
-            elements.extend(paint.rounded(rect.size, CELL_RADIUS, if used(i) { USED } else { IDLE }, scale).shell(renderer, rect.loc, scale, alpha));
+            elements.extend(paint.rounded(rect.size, CELL_RADIUS, if used(i) { role(Role::MovesUsed) } else { role(Role::MovesIdle) }, scale).shell(renderer, rect.loc, scale, alpha));
         }
-        elements.extend(paint.rounded(view.rect.size, RADIUS, BG, scale).shell(renderer, view.rect.loc, scale, alpha));
+        elements.extend(paint.rounded(view.rect.size, RADIUS, role(Role::MovesBg), scale).shell(renderer, view.rect.loc, scale, alpha));
         elements
     }
 }

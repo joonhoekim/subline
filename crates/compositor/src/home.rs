@@ -23,6 +23,7 @@ use crate::{
     surfaces::{Cx, Draw, Here},
     touch::TouchTrack,
 };
+use crate::look::{Role, role};
 
 const CELL: (i32, i32) = (108, 116);
 const ICON: i32 = 60;
@@ -34,7 +35,6 @@ const SEARCH_TOP: i32 = 106;
 const CLOCK_GAP: i32 = 12;
 /// The date's top under the clock's.
 pub const DATE_TOP: i32 = 70;
-const SELECTION: [u8; 4] = [53, 100, 170, 255];
 const PAD: i32 = 16;
 /// Room under the grid for the dock.
 const BOTTOM: i32 = crate::dock::DOCK_H + 8;
@@ -440,7 +440,7 @@ impl Home {
             if selected {
                 let w = paint.width(&text, FONT_BODY) + 8;
                 let mark = Rectangle::new((center_x - w / 2, top - 2).into(), (w, line + 4).into());
-                search.extend(paint.rounded(mark.size, 4, SELECTION, scale).shell(renderer, mark.loc, scale, alpha));
+                search.extend(paint.rounded(mark.size, 4, role(Role::HomeSelection), scale).shell(renderer, mark.loc, scale, alpha));
             }
             texts.push((text, FONT_BODY, color, Point::from((center_x, top))));
             if crate::parts::outlined() {
@@ -768,8 +768,6 @@ impl Subline {
         let card = from.map(|from| crate::launch::Card::new(app.icon.clone(), app.name.clone(), from));
         self.launch(&command, card);
     }
-
-
 
     /// Home on display `here`.
     pub fn home_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>

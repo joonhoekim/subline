@@ -85,6 +85,8 @@ corners = "square"       # round | square
 font = "mono"            # shell | mono
 ```
 
+**화면마다의 색** (2026-10-16, [종이와 유리](../proposals/looks-paper-glass.md)의 1단계): 공유하는 색 말고 한 화면에만 있는 색(스트립의 상자, 독의 판, 화상 키보드의 키, 알림 카드, 오버뷰의 단추, 홈의 고른 글, 이동 지도, 창 그림자, 표시등 …)은 `[colors.<화면>]`의 역할이다(`crates/look/src/roles.rs`의 표: 화면, 이름, 주지 않았을 때 공유하는 색에서 얻는 법). 묶음이 역할을 주지 않으면 공유하는 색에서 얻는다(예: 스트립의 지금 상자는 `lit`, 키보드의 잠긴 키는 `accent`). 그래서 색 몇 개만 적은 묶음도 모든 화면에 닿는다. 기본 묶음은 모든 역할을 예전 값 그대로 준다. 화면: `strip`, `dock`, `notes`, `control_center`, `overview`, `keyboard`, `home`, `moves`, `windows`, `indicator`, `status`. 공유하는 색에 `scrim`(덮는 막, 어두운 묶음은 검정)이 더해졌다. 잠금 화면의 검은 키보드와 인사 화면은 따르지 않는다.
+
 색의 이름: `text`, `dim`, `muted`, `faint`, `dim_cool`, `faint_cool`, `accent`, `amber`, `red`, `panel`, `osd`, `card`, `raised`, `field`, `track`, `hole`, `edge`, `lit`, `unlit`, `ground`, `icon`(symbolic 아이콘). 예시는 `tools/looks/`에 있다.
 
 ## 코드

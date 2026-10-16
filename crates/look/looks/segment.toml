@@ -22,6 +22,7 @@ lit = "#ffb000"
 unlit = "#281c06"
 ground = "#000000"
 icon = "#ffe2b8"
+scrim = "#000000"
 
 [parts]
 numbers = "segment"

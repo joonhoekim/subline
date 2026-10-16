@@ -8,8 +8,7 @@ use smithay::{
 
 use super::Side;
 use crate::{render::ShellElement, state::Subline, surfaces::Here};
-
-const HANDLE: [u8; 4] = [210, 210, 210, 230];
+use crate::look::{Role, role};
 
 impl Subline {
     pub fn pip_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
@@ -47,7 +46,7 @@ impl Subline {
                 };
                 let at = Point::<i32, Logical>::from(((middle - w as f64 / 2.0).round() as i32, (rect.loc.y + (rect.size.h - h as f64) / 2.0).round() as i32));
                 let handle = Rectangle::new(at, (w, h).into());
-                elements.extend(self.paint.rounded(handle.size, w / 2, HANDLE, scale).shell(renderer, handle.loc, scale, alpha));
+                elements.extend(self.paint.rounded(handle.size, w / 2, role(Role::WindowsPipHandle), scale).shell(renderer, handle.loc, scale, alpha));
             }
             let s = Scale::from((rect.size.w / geo.size.w as f64, rect.size.h / geo.size.h as f64));
             let origin: Point<f64, Logical> = rect.loc - Point::from((geo.loc.x as f64 * s.x, geo.loc.y as f64 * s.y));

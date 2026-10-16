@@ -21,11 +21,11 @@ use subline_i18n::tr;
 use subline_ipc::View;
 
 use crate::{desktop::on_path, render::ShellElement, state::Subline};
+use crate::look::{Role, role_f32};
 
 /// Past this the card gives up.
 const LAUNCH_WAIT: Duration = Duration::from_secs(10);
 const CARD_OMEGA: f64 = 18.0;
-const CARD: [f32; 4] = [0.15, 0.16, 0.18, 1.0];
 const CARD_ICON: i32 = 96;
 const INITIAL_FONT: f32 = 28.0;
 
@@ -169,8 +169,8 @@ impl Subline {
         let icon = Rectangle::<i32, Logical>::new((rect.loc.x + (rect.size.w - side) / 2, rect.loc.y + (rect.size.h - side) / 2).into(), (side, side).into());
 
         let mut elements = Vec::new();
-        let buffer = card.buffer.get_or_insert_with(|| SolidColorBuffer::new((1, 1), CARD));
-        buffer.update(rect.size, CARD);
+        let buffer = card.buffer.get_or_insert_with(|| SolidColorBuffer::new((1, 1), role_f32(Role::WindowsLaunch)));
+        buffer.update(rect.size, role_f32(Role::WindowsLaunch));
         let backdrop = SolidColorRenderElement::from_buffer(buffer, rect.loc.to_physical_precise_round(scale), scale, alpha, Kind::Unspecified);
         let (icon_name, name) = (card.icon.clone(), card.name.clone());
         let px = (CARD_ICON as f64 * scale).round() as u32;

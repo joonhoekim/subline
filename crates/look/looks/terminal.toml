@@ -22,6 +22,7 @@ lit = "#33ff66"
 unlit = "#104822"
 ground = "#000000"
 icon = "#33ff66"
+scrim = "#000000"
 
 [parts]
 numbers = "shell"

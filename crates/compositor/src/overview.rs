@@ -28,6 +28,7 @@ use crate::{
     text::Block,
     touch::{LongPress, TouchTrack, along, other},
 };
+use crate::look::{Role, role};
 
 const LABEL_H: i32 = 36;
 const LABEL_ICON: i32 = 20;
@@ -49,11 +50,6 @@ const WS_ROW_MAX_W: i32 = 220;
 const DISPLAY_W: i32 = 84;
 const HINT_TIME: Duration = Duration::from_millis(1500);
 // Premultiplied.
-const BUTTON_BG: [u8; 4] = [24, 24, 26, 220];
-const RAISED_BG: [u8; 4] = [66, 67, 72, 240];
-const CLOSING: [u8; 4] = [192, 48, 48, 255];
-const CURRENT_BG: [u8; 4] = [52, 92, 150, 235];
-const LABEL_OVER_BG: [u8; 4] = [0, 0, 0, 150];
 /// A grid too big to fit at this is panned instead.
 const WHOLE_MIN_ZOOM: f64 = 0.1;
 
@@ -977,16 +973,16 @@ impl Overview {
             let text_at = Point::from((row.row.loc.x + WS_PAD + WS_CLOSE_D + WS_TEXT_GAP, row.row.loc.y + (WS_ROW_H - label.size.h) / 2));
             elements.extend(label.shell(renderer, text_at, scale, shown));
             if !row.windows.is_empty() {
-                elements.extend(crate::draw::close_disc(paint, renderer, row.close.to_i32_round(), CLOSE_FONT + 4.0, RAISED_BG, scale, shown));
+                elements.extend(crate::draw::close_disc(paint, renderer, row.close.to_i32_round(), CLOSE_FONT + 4.0, role(Role::OverviewRaised), scale, shown));
             }
             if let Some(p) = held_here.or(hinted) {
-                elements.extend(crate::draw::progress_fill(paint, renderer, row.row, WS_ROW_H / 2, CLOSING, p, scale, shown));
+                elements.extend(crate::draw::progress_fill(paint, renderer, row.row, WS_ROW_H / 2, role(Role::OverviewClosing), p, scale, shown));
             }
             if crate::parts::outlined() {
                 let edge = if row.current { pal().lit } else { pal().edge };
                 elements.extend(crate::parts::edged(paint, renderer, row.row, WS_ROW_H / 2, crate::draw::premultiplied(pal().osd_bg), edge, scale, shown));
             } else {
-                let bg = paint.rounded(row.row.size, WS_ROW_H / 2, if row.current { CURRENT_BG } else { BUTTON_BG }, scale);
+                let bg = paint.rounded(row.row.size, WS_ROW_H / 2, if row.current { role(Role::OverviewCurrent) } else { role(Role::OverviewButton) }, scale);
                 elements.extend(bg.shell(renderer, row.row.loc, scale, shown));
             }
         }
@@ -1014,9 +1010,9 @@ impl Overview {
                 elements.extend(dot.shell(renderer, at, scale, alpha));
             }
             let bg = match (new, grid == current, shown.contains(&grid)) {
-                (false, true, _) => CURRENT_BG,
-                (false, false, true) => RAISED_BG,
-                _ => BUTTON_BG,
+                (false, true, _) => role(Role::OverviewCurrent),
+                (false, false, true) => role(Role::OverviewRaised),
+                _ => role(Role::OverviewButton),
             };
             let shape = paint.rounded(chip.size, RADIUS_SMALL, bg, scale);
             elements.extend(shape.shell(renderer, chip.loc, scale, alpha));
@@ -1028,10 +1024,10 @@ impl Overview {
                 let at = band.loc + Point::from(((DISPLAY_W - label.size.w) / 2, (WS_ROW_H - label.size.h) / 2));
                 elements.extend(label.shell(renderer, at, scale, alpha));
                 let over = dragged.is_some_and(|(_, at)| band.to_f64().contains(at));
-                let tag = paint.rounded((DISPLAY_W, WS_ROW_H).into(), WS_ROW_H / 2, BUTTON_BG, scale);
+                let tag = paint.rounded((DISPLAY_W, WS_ROW_H).into(), WS_ROW_H / 2, role(Role::OverviewButton), scale);
                 elements.extend(tag.shell(renderer, band.loc, scale, alpha));
                 if dragged.is_some() {
-                    let fill = paint.rounded(band.size + Size::from((2 * WS_PAD, 2 * WS_PAD)), WS_ROW_H / 2 + WS_PAD, if over { RAISED_BG } else { BUTTON_BG }, scale);
+                    let fill = paint.rounded(band.size + Size::from((2 * WS_PAD, 2 * WS_PAD)), WS_ROW_H / 2 + WS_PAD, if over { role(Role::OverviewRaised) } else { role(Role::OverviewButton) }, scale);
                     elements.extend(fill.shell(renderer, band.loc - Point::from((WS_PAD, WS_PAD)), scale, alpha));
                 }
             }
@@ -1044,7 +1040,7 @@ impl Overview {
             if let Some(i) = icons.named("preferences-system-symbolic", (20.0 * scale).round() as u32).ready() {
                 elements.extend(i.shell(renderer, icon, scale, alpha));
             }
-            let fill = if crate::parts::outlined() { crate::draw::premultiplied(pal().osd_bg) } else { BUTTON_BG };
+            let fill = if crate::parts::outlined() { crate::draw::premultiplied(pal().osd_bg) } else { role(Role::OverviewButton) };
             elements.extend(crate::parts::card(paint, renderer, row, WS_ROW_H / 2, fill, scale, alpha));
         }
         let zoom = scene.camera.zoom(scene.frame);
@@ -1069,7 +1065,7 @@ impl Overview {
             }
             let (Some(row), Some((circle, _))) = (scene.tile_label(tile), scene.tile_close(tile)) else { continue };
             let row = row.to_i32_round::<i32>();
-            elements.extend(crate::draw::close_disc(paint, renderer, circle.to_i32_round(), CLOSE_FONT, RAISED_BG, scale, alpha));
+            elements.extend(crate::draw::close_disc(paint, renderer, circle.to_i32_round(), CLOSE_FONT, role(Role::OverviewRaised), scale, alpha));
 
             // Fitted to the tile as the overview shows it, so the cut holds still while the
             // camera moves.
@@ -1094,7 +1090,7 @@ impl Overview {
                 }
             }
             if over {
-                let bar = paint.rounded(row.size, RADIUS_SMALL, LABEL_OVER_BG, scale);
+                let bar = paint.rounded(row.size, RADIUS_SMALL, role(Role::OverviewLabelOver), scale);
                 elements.extend(bar.shell(renderer, row.loc, scale, alpha));
             }
         }

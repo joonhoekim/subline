@@ -8,7 +8,7 @@ use subline_services::wifi::Security;
 
 use super::model::Hit;
 use super::tiles::Tile;
-use super::view::{Body, CARD, Canvas, DETAIL_ON, GAP, PAD, line_h, switch, two_lines_at, two_lines_h};
+use super::view::{Body, Canvas, GAP, PAD, line_h, switch, two_lines_at, two_lines_h};
 use super::CcFacts;
 use crate::{
     motion::Reveal,
@@ -17,6 +17,7 @@ use crate::{
     surfaces::{Cx, Fx},
     theme::{FONT, FONT_SMALL}, look::pal,
 };
+use crate::look::{Role, role};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Detail {
@@ -291,7 +292,7 @@ impl crate::panel::Panel {
                 Kind::Section => canvas.text(r.name.clone(), FONT_SMALL, Point::from((rect.loc.x + 4, mid + 2)), pal().muted),
                 Kind::Note => canvas.text(r.name.clone(), FONT, Point::from((rect.loc.x + PAD, mid)), pal().muted),
                 Kind::More => {
-                    canvas.text(r.name.clone(), FONT, Point::from((rect.loc.x + PAD, mid)), DETAIL_ON);
+                    canvas.text(r.name.clone(), FONT, Point::from((rect.loc.x + PAD, mid)), role(Role::CcDetailOn));
                     canvas.marks.push(("pan-end-symbolic", Rectangle::new((rect.loc.x + rect.size.w - PAD - MARK, mid - MARK / 2).into(), (MARK, MARK).into()), 1.0));
                 }
                 Kind::Item => {
@@ -323,7 +324,7 @@ impl crate::panel::Panel {
                     } else {
                         let (a, b) = two_lines_at(rect.loc.y, rect.size.h, ts);
                         canvas.text(name, FONT, Point::from((x, a)), pal().white);
-                        canvas.text(r.sub.clone(), FONT_SMALL, Point::from((x, b)), if r.on { DETAIL_ON } else { pal().muted });
+                        canvas.text(r.sub.clone(), FONT_SMALL, Point::from((x, b)), if r.on { role(Role::CcDetailOn) } else { pal().muted });
                     }
                     canvas.shape(*rect, ROW_RADIUS, if r.on { pal().accent } else { pal().raised });
                 }
@@ -345,7 +346,7 @@ impl crate::panel::Panel {
                     canvas.shapes.push((*rect, rect.size.h / 2, if ready { pal().accent } else { pal().raised }, alpha));
                 }
             }
-            canvas.shapes.push((card, ROW_RADIUS, CARD, 1.0));
+            canvas.shapes.push((card, ROW_RADIUS, role(Role::CcCard), 1.0));
         }
     }
 

@@ -22,6 +22,7 @@ lit = "#f2f2f2"
 unlit = "#2a2b2e"
 ground = "#000000"
 icon = "#ffffff"
+scrim = "#000000"
 
 [parts]
 numbers = "dots"

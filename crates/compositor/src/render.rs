@@ -17,6 +17,7 @@ use smithay::{
 use subline_ipc::View;
 
 use crate::{displays::Desk, overview::Scene, perf::Laps, state::Subline, surfaces::Here};
+use crate::look::{Role, role_f32};
 
 smithay::backend::renderer::element::render_elements! {
     pub ShellElement<R> where R: ImportAll + ImportMem;
@@ -31,7 +32,10 @@ smithay::backend::renderer::element::render_elements! {
 /// scaled to fit.
 pub type OutputElement<R> = smithay::backend::renderer::element::utils::RelocateRenderElement<RescaleRenderElement<ShellElement<R>>>;
 
-pub const CLEAR: [f32; 4] = [0.05, 0.05, 0.05, 1.0];
+/// Where nothing is drawn: the look's.
+pub fn clear() -> [f32; 4] {
+    role_f32(Role::WindowsClear)
+}
 
 impl Subline {
     /// The overview is the ribbon (or the grid) seen from further away.

@@ -35,6 +35,7 @@ use crate::{
     text::Block,
     touch::{LongPress, TouchTrack},
 };
+use crate::look::{Role, role, role_f32};
 
 const TILE: i32 = 52;
 const GAP: i32 = 12;
@@ -42,18 +43,12 @@ const PAD: i32 = 12;
 const MARGIN: i32 = 16;
 /// From the screen's bottom to the dock's top.
 pub const DOCK_H: i32 = MARGIN + TILE + 2 * PAD;
-/// The panels' color at 92%, premultiplied.
-const BACKDROP: [u8; 4] = [30, 33, 38, 235];
-const BACKDROP_LIGHT: [u8; 4] = [56, 60, 67, 235];
-const OUTLINE: [u8; 4] = [80, 80, 80, 80];
 const SEPARATOR: (i32, i32) = (2, 32);
-const SEPARATOR_COLOR: [u8; 4] = [64, 64, 64, 64];
 /// The separator's place among the icons' places; no app_id has a NUL in it.
 const SEPARATOR_KEY: &str = "\0separator";
 const DOT: i32 = 5;
 const BAR: i32 = 16;
 const DOT_GAP: i32 = 2;
-const DOT_COLOR: [u8; 4] = [190, 190, 190, 255];
 const INITIAL_FONT: f32 = 24.0;
 const PRESSED: f64 = 0.9;
 const LIFT: f64 = 1.1;
@@ -192,7 +187,6 @@ const HANDLE: (i32, i32) = (120, 5);
 const HANDLE_GAP: i32 = 8;
 const KEYBOARD_HINT: (i32, i32) = (5, 72);
 // Premultiplied alpha; grey, white is too bright.
-const HANDLE_COLOR: [f32; 4] = [0.33, 0.33, 0.33, 0.6];
 
 /// What the dock reads besides its display's scene, and the overview's place a held icon would
 /// open its app at, which the tiles draw.
@@ -366,7 +360,7 @@ impl Dock {
         }
         let view = cx.viewport;
         let loc = (view.loc.x + (view.size.w - HANDLE.0) / 2, view.loc.y + view.size.h - HANDLE_GAP - HANDLE.1);
-        let buffer = self.handle.get_or_insert_with(|| SolidColorBuffer::new(HANDLE, HANDLE_COLOR));
+        let buffer = self.handle.get_or_insert_with(|| SolidColorBuffer::new(HANDLE, role_f32(Role::DockHandle)));
         let loc: Point<i32, Logical> = loc.into();
         Some(SolidColorRenderElement::from_buffer(buffer, loc.to_physical_precise_round(scale), scale, 1.0, Kind::Unspecified))
     }
@@ -381,7 +375,7 @@ impl Dock {
         let zone_h = view.loc.y + view.size.h - zone_top;
         let loc: Point<i32, Logical> =
             (view.loc.x + view.size.w - HANDLE_GAP - KEYBOARD_HINT.0, zone_top + (zone_h - KEYBOARD_HINT.1) / 2).into();
-        let buffer = self.keyboard_hint.get_or_insert_with(|| SolidColorBuffer::new(KEYBOARD_HINT, HANDLE_COLOR));
+        let buffer = self.keyboard_hint.get_or_insert_with(|| SolidColorBuffer::new(KEYBOARD_HINT, role_f32(Role::DockHandle)));
         Some(SolidColorRenderElement::from_buffer(buffer, loc.to_physical_precise_round(scale), scale, 1.0, Kind::Unspecified))
     }
 
@@ -407,7 +401,7 @@ impl Dock {
                 let color = match (item.focused, crate::parts::toggle_dot()) {
                     (true, _) => pal().white,
                     (false, true) => pal().muted,
-                    (false, false) => DOT_COLOR,
+                    (false, false) => role(Role::DockDot),
                 };
                 parts.extend(paint.rounded(mark.size, DOT / 2, color, scale).shell(renderer, mark.loc, scale, layout.alpha));
             }
@@ -417,7 +411,7 @@ impl Dock {
         if let Some(line) = layout.separator {
             let dx = self.shifts.get(SEPARATOR_KEY).map_or(0, |(x, _)| x.value(now).round() as i32);
             let line = Rectangle::new(line.loc + Point::from((dx, 0)), line.size);
-            parts.extend(paint.rounded(line.size, 1, SEPARATOR_COLOR, scale).shell(renderer, line.loc, scale, layout.alpha));
+            parts.extend(paint.rounded(line.size, 1, role(Role::DockSeparator), scale).shell(renderer, line.loc, scale, layout.alpha));
         }
         let wider = self.width.as_ref().map_or(0, |(_, m)| m.value(now).round() as i32);
         let widen = |r: Rectangle<i32, Logical>| Rectangle::<i32, Logical>::new((r.loc.x - wider / 2, r.loc.y).into(), (r.size.w + wider, r.size.h).into());
@@ -427,8 +421,8 @@ impl Dock {
         let outline = looked || cx.settings.choice("dock.backdrop") == "outline";
         let fill = match (looked, outline) {
             (true, _) => crate::draw::premultiplied(pal().osd_bg),
-            (false, true) => BACKDROP,
-            (false, false) => BACKDROP_LIGHT,
+            (false, true) => role(Role::DockBackdrop),
+            (false, false) => role(Role::DockBackdropLight),
         };
         let radius = crate::parts::radius(RADIUS_LARGE);
         let panel = paint.rounded(backdrop.size, radius, fill, scale);
@@ -436,7 +430,7 @@ impl Dock {
         if outline {
             let e = if looked { crate::parts::edge() } else { 1 };
             let ring = Rectangle::<i32, Logical>::new((backdrop.loc.x - e, backdrop.loc.y - e).into(), (backdrop.size.w + 2 * e, backdrop.size.h + 2 * e).into());
-            let edge = paint.rounded(ring.size, radius + e, if looked { pal().edge } else { OUTLINE }, scale);
+            let edge = paint.rounded(ring.size, radius + e, if looked { pal().edge } else { role(Role::DockOutline) }, scale);
             elements.extend(edge.shell(renderer, ring.loc, scale, layout.alpha));
         }
         elements

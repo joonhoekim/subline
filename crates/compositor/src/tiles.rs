@@ -35,6 +35,7 @@ use crate::{
     surfaces::{Draw, Here},
     touch::LongPress,
 };
+use crate::look::{Role, role};
 
 /// A line's place for the finger, whatever is drawn.
 const SEAM_MM: f64 = 9.0;
@@ -48,7 +49,6 @@ const LIFT: f64 = 1.03;
 const MIDDLE: f64 = 0.25;
 const COLUMN_MARK: f64 = 8.0;
 const PREVIEW_ALPHA: f64 = 0.35;
-const SHADOW: [u8; 4] = [0, 0, 0, 90];
 const SHADOW_SPREAD: f64 = 10.0;
 /// Held up, a tile lets the place it would land show through.
 const LIFTED_ALPHA: f32 = 0.85;
@@ -518,7 +518,7 @@ impl Tiles {
             let spread = SHADOW_SPREAD * ((s - 1.0) / (LIFT - 1.0)).clamp(0.0, 1.0);
             let shadow = Rectangle::new(rect.loc + Point::from((-spread / 2.0, spread / 2.0)), (rect.size.w + spread, rect.size.h + spread).into()).to_i32_round::<i32>();
             let baked = size.to_i32_round::<i32>();
-            elements.extend(paint.rounded(baked, RADIUS_SMALL, SHADOW, scale).shell_sized(renderer, shadow.loc, shadow.size, scale, 1.0));
+            elements.extend(paint.rounded(baked, RADIUS_SMALL, role(Role::WindowsShadow), scale).shell_sized(renderer, shadow.loc, shadow.size, scale, 1.0));
         }
         let target = lifted.and_then(|l| l.5).or_else(|| self.dock_target.clone());
         if let Some(target) = target {

@@ -12,8 +12,6 @@ use crate::{
 
 /// Under this much charge, off the charger, the battery is shown red.
 pub const LOW: u8 = 15;
-const RED: [u8; 3] = [237, 51, 59];
-const GREEN: [u8; 3] = [51, 209, 122];
 /// The share of the wedge left dim under the bars.
 const DIM: f64 = 0.3;
 const GLYPH_GAP: i32 = 7;
@@ -142,8 +140,8 @@ impl Glyph {
         let body = match self {
             Glyph::Battery { level, power } => {
                 let fill = match power {
-                    Power::Charging => rgb(GREEN),
-                    _ if self.low() => rgb(RED),
+                    Power::Charging => rgb3(crate::look::role(crate::look::Role::StatusCharging)),
+                    _ if self.low() => rgb3(pal().red),
                     _ => white.clone(),
                 };
                 let w = if level == 0 { 0.0 } else { (16.0 * level as f64 / 100.0).max(1.5) };
@@ -183,7 +181,7 @@ impl Glyph {
                 format!(r#"<path d="M3.5 4.75 10.5 11.25 7 14.5V1.5l3.5 3.25-7 6.5" fill="none" stroke="{white}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>{dots}"#)
             }
             Glyph::Airplane => format!(r#"<path d="M8 1c.8 0 1.2.9 1.2 1.8V6l5.8 3.4v1.6L9.2 9.2v3.2l1.8 1.4V15L8 14.1 5 15v-1.2l1.8-1.4V9.2L1 11V9.4L6.8 6V2.8C6.8 1.9 7.2 1 8 1z" fill="{white}"/>"#),
-            Glyph::Recording => format!(r#"<circle cx="6" cy="6" r="5" fill="{}"/>"#, rgb(RED)),
+            Glyph::Recording => format!(r#"<circle cx="6" cy="6" r="5" fill="{}"/>"#, rgb3(pal().red)),
             Glyph::Lock => format!(r#"<path d="M2.5 5V3.5a2 2 0 0 1 4 0V5" fill="none" stroke="{white}" stroke-width="1.4"/><rect x="0.5" y="5" width="8" height="6" rx="1.2" fill="{white}"/>"#),
         };
         let size = self.size();
@@ -194,6 +192,10 @@ impl Glyph {
     pub fn raster(self, scale: f64) -> Label {
         Label::from_svg(&self.svg(), self.size(), scale)
     }
+}
+
+fn rgb3([r, g, b, _]: [u8; 4]) -> String {
+    rgb([r, g, b])
 }
 
 fn rgb([r, g, b]: [u8; 3]) -> String {

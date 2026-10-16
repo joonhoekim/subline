@@ -23,7 +23,7 @@ use smithay::{
 };
 use subline_config::file::Watch;
 
-use crate::{render::CLEAR, state::Subline};
+use crate::{render::clear, state::Subline};
 
 /// As many presses as Hyprland keeps.
 pub const PRESSES: usize = 32;
@@ -425,7 +425,7 @@ impl Stage {
         let age = if o.fresh { 0 } else { 1 };
         let (changed, states) = {
             let mut target = renderer.bind(&mut o.texture)?;
-            let result = o.damage.render_output(renderer, &mut target, age, elements, CLEAR).map_err(|_| GlesError::FramebufferBindingError)?;
+            let result = o.damage.render_output(renderer, &mut target, age, elements, clear()).map_err(|_| GlesError::FramebufferBindingError)?;
             (result.damage.is_some(), result.states)
         };
         o.fresh = false;

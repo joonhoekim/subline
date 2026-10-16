@@ -15,6 +15,7 @@ use crate::{
     surfaces::{Cx, Draw, Here},
     text::{Block, Paint},
 };
+use crate::look::{Role, role};
 
 pub const NOTE_W: i32 = 480;
 pub(super) const PAD: i32 = 16;
@@ -36,11 +37,6 @@ pub(super) const PEEK_INSET: i32 = 12;
 pub(super) const GROUP_HEADER: i32 = 30;
 pub(super) const COUNT_H: i32 = 20;
 
-pub(super) const CARD_BG: [u8; 4] = [48, 51, 58, 255];
-pub(super) const BANNER_BG: [u8; 4] = [40, 43, 49, 255];
-pub(super) const ACTION_BG: [u8; 4] = [64, 68, 77, 255];
-pub(super) const ICON_BG: [u8; 4] = [70, 74, 84, 255];
-pub(super) const PEEK_BG: [[u8; 4]; 2] = [[74, 78, 88, 255], [58, 62, 71, 255]];
 
 pub(super) struct CardLayout {
     pub(super) size: Size<i32, Logical>,
@@ -160,7 +156,7 @@ where
         elements.extend(crate::draw::centered(paint, renderer, label, FONT_BODY, pal().white, Rectangle::new(loc + rect.loc, rect.size), scale, alpha));
     }
     for (rect, _, _) in &layout.actions {
-        let fill = if crate::parts::outlined() { pal().panel_bg } else { ACTION_BG };
+        let fill = if crate::parts::outlined() { pal().panel_bg } else { role(Role::NotesAction) };
         elements.extend(crate::parts::card(paint, renderer, Rectangle::new(loc + rect.loc, rect.size), ACTION_H / 2, fill, scale, alpha));
     }
     let icon_rect = Rectangle::<i32, Logical>::new(loc + Point::from((PAD, PAD)), (ICON, ICON).into());
@@ -180,7 +176,7 @@ where
     match icon {
         Some(icon) => elements.extend(icon.map(ShellElement::Memory)),
         None => {
-            let initial = crate::draw::Initial { name: &app, font: SUMMARY_FONT, tile: Some((ICON_BG, ICON / 2)) };
+            let initial = crate::draw::Initial { name: &app, font: SUMMARY_FONT, tile: Some((role(Role::NotesIcon), ICON / 2)) };
             elements.extend(crate::draw::app_mark(paint, renderer, None, Some(initial), icon_rect, scale, alpha));
         }
     }
@@ -359,13 +355,13 @@ impl crate::panel::Panel {
                 let count = Rectangle::new((at.x + size.w - PAD - w - 14, at.y + PAD + (header_h(draw.paint) - COUNT_H) / 2).into(), (w + 14, COUNT_H).into());
                 parts.extend(crate::draw::pill(draw.paint, &mut *draw.renderer, &text, FONT_LABEL, pal().white, pal().accent, count, scale, stack_alpha));
             }
-            parts.extend(card_elements(kit.notes, draw, cx.frame, index, at, &card.layout, CARD_BG, alpha * card.alpha));
+            parts.extend(card_elements(kit.notes, draw, cx.frame, index, at, &card.layout, role(Role::NotesCard), alpha * card.alpha));
             if let Some(stack) = stack {
                 let alpha = stack_alpha;
                 for k in 1..=stack.peeks() {
                     let inset = PEEK_INSET * k;
                     let peek = Rectangle::<i32, Logical>::new((at.x + inset, at.y + size.h + PEEK * k - 2 * RADIUS).into(), (size.w - 2 * inset, 2 * RADIUS).into());
-                    let color = if crate::parts::outlined() { [pal().edge, pal().raised][k as usize - 1] } else { PEEK_BG[k as usize - 1] };
+                    let color = [role(Role::NotesPeek), role(Role::NotesPeekUnder)][k as usize - 1];
                     parts.extend(draw.paint.rounded(peek.size, crate::parts::radius(RADIUS), color, scale).shell(&mut *draw.renderer, peek.loc, scale, alpha));
                 }
             }
@@ -386,7 +382,7 @@ impl Subline {
         self.parts(here, |p| {
             let Some((index, rect, layout)) = banner_layout(&p.cx, p.notes, p.paint) else { return Vec::new() };
             let alpha = fade(p.notes.list[index].x.value(p.cx.frame), rect.size.w);
-            card_elements(p.notes, &mut crate::surfaces::draw!(p, renderer, scale), p.cx.frame, index, rect.loc, &layout, BANNER_BG, alpha)
+            card_elements(p.notes, &mut crate::surfaces::draw!(p, renderer, scale), p.cx.frame, index, rect.loc, &layout, role(Role::NotesBanner), alpha)
         })
     }
 
