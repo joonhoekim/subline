@@ -113,7 +113,9 @@ where
         return icon.shell(renderer, rect, scale, alpha).into_iter().collect();
     }
     let Some(initial) = initial else { return Vec::new() };
-    let mut elements: Vec<_> = centered(paint, renderer, &initial_of(initial.name), initial.font, crate::look::pal().white, rect, scale, alpha).into_iter().collect();
+    // On a tile the initial stands for the app's icon, which no look recolours.
+    let ink = if initial.tile.is_some() { crate::theme::WHITE } else { crate::look::pal().white };
+    let mut elements: Vec<_> = centered(paint, renderer, &initial_of(initial.name), initial.font, ink, rect, scale, alpha).into_iter().collect();
     if let Some((color, radius)) = initial.tile {
         elements.extend(paint.rounded(rect.size, radius, color, scale).shell(renderer, rect.loc, scale, alpha));
     }

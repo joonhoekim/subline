@@ -20,11 +20,27 @@ use crate::status::Glyph;
 struct Text {
     fonts: FontSystem,
     cache: SwashCache,
+    mono: bool,
 }
 
 impl Default for Text {
     fn default() -> Self {
-        Self { fonts: FontSystem::new(), cache: SwashCache::new() }
+        let mut fonts = FontSystem::new();
+        monospace(fonts.db_mut());
+        Self { fonts, cache: SwashCache::new(), mono: false }
+    }
+}
+
+/// cosmic-text asks for one monospaced family by name; where that one is missing, the first
+/// monospaced family there is, or text falls back to a proportional one.
+fn monospace(db: &mut cosmic_text::fontdb::Database) {
+    let wanted = db.family_name(&cosmic_text::fontdb::Family::Monospace).to_owned();
+    if db.faces().any(|f| f.families.iter().any(|(n, _)| *n == wanted)) {
+        return;
+    }
+    let found = db.faces().filter(|f| f.monospaced && !f.post_script_name.contains("Emoji")).filter_map(|f| f.families.first().map(|(n, _)| n.clone())).min();
+    if let Some(name) = found {
+        db.set_monospace_family(name);
     }
 }
 
@@ -148,7 +164,8 @@ impl Text {
         } else {
             text
         };
-        buffer.set_text(text, &Attrs::new().family(Family::SansSerif).weight(weight), Shaping::Advanced, None);
+        let family = if self.mono { Family::Monospace } else { Family::SansSerif };
+        buffer.set_text(text, &Attrs::new().family(family).weight(weight), Shaping::Advanced, None);
         buffer.shape_until_scroll(&mut self.fonts, false);
         let (w, lines) = buffer.layout_runs().take(block.lines.max(1)).fold((0.0f32, 0), |(w, n), run| (w.max(run.line_w), n + 1));
         (buffer, w, lines)
@@ -272,7 +289,8 @@ pub struct Paint {
     labels: HashMap<(String, u32, [u8; 4], u64, Block), (Label, u64)>,
     shapes: HashMap<(i32, i32, i32, [u8; 4], u64), (Label, u64)>,
     sizes: HashMap<(String, u32, Block), (Size<i32, Logical>, u64)>,
-    glyphs: HashMap<(Glyph, u64), (Label, u64)>,
+    /// By glyph, scale and the look's generation: glyphs are drawn in its colours.
+    glyphs: HashMap<(Glyph, u64, u64), (Label, u64)>,
     figures: HashMap<(u64, u64), (Label, u64)>,
     frame: u64,
     /// Each display's last frame, by name: what it used then is kept until it draws again.
@@ -326,6 +344,18 @@ impl Paint {
         true
     }
 
+    /// Every text drawn and measured from now on is monospaced, or not; what was is let go.
+    /// Whether it changed.
+    pub fn set_mono(&mut self, mono: bool) -> bool {
+        if self.text.mono == mono {
+            return false;
+        }
+        self.text.mono = mono;
+        self.labels.clear();
+        self.sizes.clear();
+        true
+    }
+
     /// What text sizes are multiplied by.
     pub fn text_scale(&self) -> f32 {
         if self.text_scale == 0.0 { 1.0 } else { self.text_scale }
@@ -367,7 +397,7 @@ impl Paint {
     pub fn glyph(&mut self, glyph: Glyph, scale: f64) -> &Label {
         let frame = self.stamp();
         let Self { glyphs, glyph_bakes, .. } = self;
-        let entry = glyphs.entry((glyph, (scale * 100.0) as u64)).or_insert_with(|| {
+        let entry = glyphs.entry((glyph, (scale * 100.0) as u64, crate::look::generation())).or_insert_with(|| {
             *glyph_bakes += 1;
             (glyph.raster(scale), frame)
         });
@@ -517,6 +547,18 @@ mod tests {
                 assert!(row(&whole, y).chunks(4).all(|p| p == [41, 36, 33, 247]), "middle row {y} at {h} is solid");
             }
         }
+    }
+
+    #[test]
+    fn monospaced_text_is_its_own() {
+        let mut paint = Paint::default();
+        let sans = paint.measure("iiii", 20.0, LINE).w;
+        assert!(paint.set_mono(true) && !paint.set_mono(true));
+        let mono = paint.measure("iiii", 20.0, LINE).w;
+        assert_eq!(mono, paint.measure("WWWW", 20.0, LINE).w, "every letter as wide");
+        assert!(mono > sans, "narrow letters are wider monospaced: {mono} > {sans}");
+        assert!(paint.set_mono(false));
+        assert_eq!(paint.measure("iiii", 20.0, LINE).w, sans);
     }
 
     #[test]

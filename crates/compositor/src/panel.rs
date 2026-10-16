@@ -539,12 +539,13 @@ impl Panel {
         if tabs.len() > 1 {
             elements.extend(tab_header_elements(paint, renderer, scale, panel, &tabs, pos));
         }
+        let radius = crate::parts::radius(RADIUS_LARGE);
         if crate::parts::outlined() {
-            let inner = Rectangle::new(panel.loc + Point::from((1, 1)), panel.size - Size::from((2, 2)));
-            elements.extend(crate::draw::rounded_slab(paint, renderer, &mut self.bg, inner, RADIUS_LARGE - 1, pal().panel_bg, scale, 1.0));
-            elements.extend(crate::draw::rounded_slab(paint, renderer, &mut self.edge, panel, RADIUS_LARGE, pal().edge, scale, 1.0));
+            let (inner, r) = crate::parts::inside(panel, radius);
+            elements.extend(crate::draw::rounded_slab(paint, renderer, &mut self.bg, inner, r, pal().panel_bg, scale, 1.0));
+            elements.extend(crate::draw::rounded_slab(paint, renderer, &mut self.edge, panel, radius, pal().edge, scale, 1.0));
         } else {
-            elements.extend(crate::draw::rounded_slab(paint, renderer, &mut self.bg, panel, RADIUS_LARGE, pal().panel_bg, scale, 1.0));
+            elements.extend(crate::draw::rounded_slab(paint, renderer, &mut self.bg, panel, radius, pal().panel_bg, scale, 1.0));
         }
         elements
     }

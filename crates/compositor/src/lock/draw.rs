@@ -242,7 +242,7 @@ where
             }
             Item::Glyph { glyph, rect } => {
                 let k = rect.size.h as f64 / glyph.size().h.max(1) as f64;
-                let label = paint.figure(key(("lock-glyph", glyph)), scale * k, || Label::from_svg(&glyph.svg(), glyph.size(), scale * k));
+                let label = paint.figure(key(("lock-glyph", glyph, crate::look::generation())), scale * k, || Label::from_svg(&glyph.svg(), glyph.size(), scale * k));
                 out.extend(label.shell_sized(renderer, rect.loc, rect.size, scale, alpha));
             }
             Item::Icon { name, initial, rect } => {

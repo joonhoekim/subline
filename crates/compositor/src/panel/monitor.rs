@@ -243,7 +243,7 @@ impl Style {
             "graphs" => Self::Graphs,
             "dots" => Self::Dots,
             "list" => Self::List,
-            _ if crate::look::current().base == crate::look::Base::Dots => Self::Dots,
+            _ if crate::look::current().base.system_style() == "dots" => Self::Dots,
             _ => Self::List,
         }
     }

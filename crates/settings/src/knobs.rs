@@ -95,6 +95,9 @@ pub fn look_label(name: &str) -> String {
     match name {
         "default" => tr!("choice-look-default"),
         "dots" => tr!("choice-look-dots"),
+        "contrast" => tr!("choice-look-contrast"),
+        "terminal" => tr!("choice-look-terminal"),
+        "braun" => tr!("choice-look-braun"),
         other => tr!("choice-look-user", name = other),
     }
 }
