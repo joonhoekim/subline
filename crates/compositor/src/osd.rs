@@ -177,7 +177,7 @@ impl Osd {
             return elements;
         };
         let value = format!("{:.0}", level * 100.0);
-        if crate::parts::dotted() {
+        if crate::parts::figured() {
             let size = crate::parts::numeral_size(&value, NUMERAL_PITCH);
             let at = Point::from((rect.loc.x + W - 16 - size.w, rect.loc.y + (H - size.h) / 2));
             elements.extend(crate::parts::numeral(paint, renderer, &value, NUMERAL_PITCH, pal().lit, at, scale, alpha));

@@ -399,7 +399,7 @@ impl crate::panel::Panel {
         let providers = &*kit.providers;
         let layout = self.cc_layout(cx, providers, panel.loc, panel.size.w);
         let mut header = Canvas::default();
-        match facts.battery_parts.as_ref().filter(|_| crate::parts::dotted()) {
+        match facts.battery_parts.as_ref().filter(|_| crate::parts::figured()) {
             Some((percent, rest)) => {
                 let size = crate::parts::numeral_size(percent, NUMERAL_PITCH);
                 header.numerals.push((percent.clone(), NUMERAL_PITCH, layout.header - Point::from((0, size.h / 2)), pal().lit));

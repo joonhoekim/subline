@@ -1,5 +1,5 @@
-//! The parts surfaces share, drawn the way the look in use says: dot-matrix numerals, rows of
-//! dots, cards filled or outlined, meters and toggles.
+//! The parts surfaces share, drawn the way the look in use says: dot-matrix or seven-segment
+//! numerals, rows of dots, cards filled or outlined, meters and toggles.
 
 use smithay::{
     backend::renderer::{ImportAll, ImportMem, Renderer},
@@ -13,14 +13,22 @@ use crate::{
     text::Paint,
 };
 
-pub use figure::numeral_size;
-
-/// Whether big numbers are drawn in dots.
-pub fn dotted() -> bool {
-    parts().numbers == Numbers::Dots
+/// Whether big numbers are drawn as figures (dots or segments) rather than in the shell's font.
+pub fn figured() -> bool {
+    parts().numbers != Numbers::Shell
 }
 
-/// `text` in dot numerals, its top left at `at`.
+/// The size of `text` in the look's numerals `pitch` apart: as tall as seven pitches.
+pub fn numeral_size(text: &str, pitch: f64) -> Size<i32, Logical> {
+    let text = text.to_uppercase();
+    match parts().numbers {
+        Numbers::Segment => figure::segment_size(&text, pitch),
+        _ => figure::numeral_size(&text, pitch),
+    }
+}
+
+/// `text` in the look's numerals, its top left at `at`; segments show their dark bars in the
+/// look's unlit colour.
 #[allow(clippy::too_many_arguments)]
 pub fn numeral<R>(paint: &mut Paint, renderer: &mut R, text: &str, pitch: f64, color: [u8; 4], at: Point<i32, Logical>, scale: f64, alpha: f32) -> Option<ShellElement<R>>
 where
@@ -28,7 +36,13 @@ where
     R::TextureId: Clone + Send + 'static,
 {
     let text = text.to_uppercase();
-    let label = paint.figure(figure::numeral_key(&text, pitch, color), scale, || figure::numeral(&text, pitch, color, scale));
+    let label = match parts().numbers {
+        Numbers::Segment => {
+            let ghost = Some(pal().unlit);
+            paint.figure(figure::segment_key(&text, pitch, color, ghost), scale, || figure::segment(&text, pitch, color, ghost, scale))
+        }
+        _ => paint.figure(figure::numeral_key(&text, pitch, color), scale, || figure::numeral(&text, pitch, color, scale)),
+    };
     label.shell(renderer, at, scale, alpha)
 }
 

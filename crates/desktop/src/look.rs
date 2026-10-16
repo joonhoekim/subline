@@ -1,7 +1,7 @@
 //! A look: the shell's colours and which shape its shared parts take, chosen as one. `DEFAULT`
 //! is the shell as it was drawn before looks; `DOTS` is the lock screen's and system tab's dots
-//! carried across the shell; `CONTRAST`, `TERMINAL` and `BRAUN` are more to choose from. All are
-//! dark. The look in use is one for the whole process.
+//! carried across the shell; `SEGMENT`, `CONTRAST`, `TERMINAL` and `BRAUN` are more to choose from.
+//! All are dark. The look in use is one for the whole process.
 
 use std::sync::{
     RwLock,
@@ -43,6 +43,7 @@ pub struct Palette {
 pub enum Numbers {
     Shell,
     Dots,
+    Segment,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -115,18 +116,20 @@ pub struct Look {
 pub enum Base {
     Default,
     Dots,
+    Segment,
     Contrast,
     Terminal,
     Braun,
 }
 
 impl Base {
-    pub const NAMES: [&'static str; 5] = ["default", "dots", "contrast", "terminal", "braun"];
+    pub const NAMES: [&'static str; 6] = ["default", "dots", "segment", "contrast", "terminal", "braun"];
 
     pub fn parse(name: &str) -> Option<Base> {
         match name {
             "default" => Some(Base::Default),
             "dots" => Some(Base::Dots),
+            "segment" => Some(Base::Segment),
             "contrast" => Some(Base::Contrast),
             "terminal" => Some(Base::Terminal),
             "braun" => Some(Base::Braun),
@@ -138,6 +141,7 @@ impl Base {
         match self {
             Base::Default => DEFAULT,
             Base::Dots => DOTS,
+            Base::Segment => SEGMENT,
             Base::Contrast => CONTRAST,
             Base::Terminal => TERMINAL,
             Base::Braun => BRAUN,
@@ -147,7 +151,7 @@ impl Base {
     /// What `panel.system_style = "follow"` shows: `list` or `dots`.
     pub fn system_style(self) -> &'static str {
         match self {
-            Base::Dots | Base::Contrast | Base::Terminal => "dots",
+            Base::Dots | Base::Segment | Base::Contrast | Base::Terminal => "dots",
             Base::Default | Base::Braun => "list",
         }
     }
@@ -298,6 +302,35 @@ pub const BRAUN: Look = Look {
     base: Base::Braun,
 };
 
+/// An amber seven-segment display's.
+pub const SEGMENT: Look = Look {
+    palette: Palette {
+        white: [255, 226, 184, 255],
+        dim: [214, 180, 128, 255],
+        muted: [166, 134, 88, 255],
+        faint: [120, 96, 60, 255],
+        dim_cool: [196, 170, 132, 255],
+        faint_cool: [132, 112, 82, 255],
+        accent: [255, 176, 0, 255],
+        amber: [255, 140, 0, 255],
+        red: [235, 52, 32, 255],
+        panel_bg: [10, 8, 4, 255],
+        osd_bg: [10, 8, 4, 245],
+        card_bg: [10, 8, 4, 255],
+        raised: [34, 26, 12, 255],
+        field_bg: [22, 17, 8, 255],
+        track: [46, 34, 12, 255],
+        hole: [6, 5, 2, 255],
+        edge: [72, 50, 12, 255],
+        lit: [255, 176, 0, 255],
+        unlit: [40, 28, 6, 255],
+        ground: [0, 0, 0, 255],
+        icon: [255, 226, 184, 255],
+    },
+    parts: Parts { numbers: Numbers::Segment, meter: Meter::Dots, toggle: Toggle::Dot, card: Card::Outline, ..Parts::DEFAULT },
+    base: Base::Segment,
+};
+
 static CURRENT: RwLock<Look> = RwLock::new(DEFAULT);
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
@@ -368,6 +401,9 @@ mod tests {
     fn the_default_look_is_the_theme() {
         assert_eq!((DEFAULT.palette.white, DEFAULT.palette.raised, DEFAULT.palette.accent), (theme::WHITE, theme::RAISED, theme::ACCENT));
         assert_eq!(Base::parse("dots").map(Base::look), Some(DOTS));
+        assert_eq!(Base::parse("segment").map(Base::look), Some(SEGMENT));
+        assert!(Base::NAMES.iter().all(|n| Base::parse(n).is_some_and(|b| b.look().base == b)));
+        assert_eq!(Base::NAMES.map(|n| Base::parse(n).unwrap().system_style()), ["list", "dots", "dots", "dots", "dots", "list"]);
         let mut p = DEFAULT.palette;
         *p.slot("lit").unwrap() = [1, 2, 3, 255];
         assert_eq!(p.lit, [1, 2, 3, 255]);

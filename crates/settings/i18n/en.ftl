@@ -105,6 +105,7 @@ choice-cc-icons = Icons
 choice-system-follow = As the look says
 choice-look-default = Default
 choice-look-dots = Dots
+choice-look-segment = Segment
 choice-look-contrast = High contrast
 choice-look-terminal = Terminal
 choice-look-braun = Braun

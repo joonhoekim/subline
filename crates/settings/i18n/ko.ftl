@@ -105,6 +105,7 @@ choice-cc-icons = 아이콘
 choice-system-follow = 모양 묶음을 따름
 choice-look-default = 기본
 choice-look-dots = 점
+choice-look-segment = 세그먼트
 choice-look-contrast = 고대비
 choice-look-terminal = 단말기
 choice-look-braun = 브라운

@@ -48,6 +48,18 @@ fn the_dots_look_takes_the_shell_at_once() {
 }
 
 #[test]
+fn the_segment_look_writes_the_strip_clock_in_amber_bars() {
+    let c = Compositor::start_configured(SIZE, 0, "version = 1\n[appearance]\nlook = \"segment\"\n");
+    ground(&c, [0, 0, 0]);
+    c.wait_still();
+    // The strip's clock and battery stand at the right of its top rows; only the lit bars are this amber.
+    let amber = |p: [u8; 3]| p[0] > 230 && (150..200).contains(&p[1]) && p[2] < 40;
+    let shot = c.screenshot();
+    let lit = (0..40).flat_map(|y| (shot.width / 2..shot.width).map(move |x| (x, y))).filter(|&p| amber(shot.pixel(p))).count();
+    assert!(lit > 20, "{lit} amber pixels in the strip");
+}
+
+#[test]
 fn a_look_file_of_ones_own_is_read_again_when_it_changes() {
     let c = Compositor::start_configured(SIZE, 0, "version = 1\n");
     let dir = c.dir().join("subline/look");
