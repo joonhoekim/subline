@@ -23,28 +23,45 @@ fn matches(query: &[String], fields: &[&str]) -> bool {
     !query.is_empty() && has_words(query, fields)
 }
 
-pub fn search(query: &str) -> Vec<Hit> {
-    let words = words(query);
-    let mut hits = Vec::new();
+/// Everything a search can find, pages first, each with the fields it is found by.
+pub fn index() -> Vec<(Hit, Vec<String>)> {
+    let mut all = Vec::new();
     for (i, page) in PAGES.iter().enumerate() {
         let title = (page.title)();
-        if matches(&words, &[&title, &(page.words)(), page.id]) {
-            hits.push(Hit { page: i, key: None, title, place: tr!("search-page") });
-        }
+        let fields = vec![title.clone(), (page.words)(), page.id.to_owned()];
+        all.push((Hit { page: i, key: None, title, place: tr!("search-page") }, fields));
     }
     for (i, page) in PAGES.iter().enumerate() {
         for group in page.groups {
             let group_title = (group.title)();
             for key in group.keys {
                 let Some(knob) = Knob::get(key) else { continue };
-                if matches(&words, &[&knob.title(), &knob.about(), knob.key, &group_title]) {
-                    let place = if group_title.is_empty() { (page.title)() } else { format!("{} › {}", (page.title)(), group_title) };
-                    hits.push(Hit { page: i, key: Some(knob.key), title: knob.title(), place });
-                }
+                let fields = vec![knob.title(), knob.about(), knob.key.to_owned(), group_title.clone()];
+                let place = if group_title.is_empty() { (page.title)() } else { format!("{} › {}", (page.title)(), group_title) };
+                all.push((Hit { page: i, key: Some(knob.key), title: knob.title(), place }, fields));
             }
         }
     }
-    hits
+    all
+}
+
+pub fn search(query: &str) -> Vec<Hit> {
+    let words = words(query);
+    index().into_iter().filter(|(_, fields)| matches(&words, &fields.iter().map(String::as_str).collect::<Vec<_>>())).map(|(hit, _)| hit).collect()
+}
+
+/// The index as home's search reads it: `subline-settings --search-index`.
+pub fn entries() -> Vec<subline_ipc::SettingsEntry> {
+    index()
+        .into_iter()
+        .map(|(hit, fields)| subline_ipc::SettingsEntry {
+            page: PAGES[hit.page].id.to_owned(),
+            key: hit.key.map(str::to_owned),
+            title: hit.title,
+            place: hit.place,
+            words: fields.join("\n").to_lowercase(),
+        })
+        .collect()
 }
 
 #[cfg(test)]

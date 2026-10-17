@@ -43,6 +43,14 @@ impl Lang {
         ["LC_ALL", "LC_MESSAGES", "LANG"].into_iter().find_map(var).and_then(|l| Lang::parse(&l)).unwrap_or(Lang::En)
     }
 
+    /// What `parse` reads back: "en", "ko".
+    pub fn code(self) -> &'static str {
+        match self {
+            Lang::En => "en",
+            Lang::Ko => "ko",
+        }
+    }
+
     fn index(self) -> usize {
         self as usize
     }

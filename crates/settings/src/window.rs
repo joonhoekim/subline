@@ -141,7 +141,8 @@ fn side(sidebar: &gtk::ListBox) -> Side {
 }
 
 impl Window {
-    pub fn build(app: &adw::Application, bus: Option<zbus::Connection>, start: Option<usize>) -> Rc<Self> {
+    /// `start`: the page to open on, and on it `key`'s row to pick out.
+    pub fn build(app: &adw::Application, bus: Option<zbus::Connection>, start: Option<usize>, key: Option<&'static str>) -> Rc<Self> {
         let window = adw::ApplicationWindow::new(app);
         let ui = Ui { window: window.clone(), toasts: adw::ToastOverlay::new(), bus };
         let file = File::open(default_path());
@@ -203,6 +204,9 @@ impl Window {
             glib::timeout_add_local_once(Duration::from_millis(300), move || {
                 this.rows[first].grab_focus();
                 this.select(first, forward);
+                if key.is_some() {
+                    this.open(first, key);
+                }
             });
         }
         this
@@ -262,7 +266,7 @@ impl Window {
             glib::idle_add_local_once(move || {
                 file.flush();
                 let page = State::load().page.and_then(|id| crate::pages::find(&id));
-                Window::build(&app, bus, page);
+                Window::build(&app, bus, page, None);
                 window.destroy();
             });
         });

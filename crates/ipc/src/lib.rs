@@ -299,6 +299,20 @@ pub struct HomeApp {
     pub chosen: bool,
 }
 
+/// One thing the settings app's search finds, as `subline-settings --search-index` lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SettingsEntry {
+    /// The page's id, for `--page`.
+    pub page: String,
+    /// The knob found, for `--key`; none for the page itself.
+    pub key: Option<String>,
+    pub title: String,
+    /// Where it is: "Gestures › Bottom Edge".
+    pub place: String,
+    /// What it is found by, lowercased, one field a line.
+    pub words: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Outputs {
     /// The main display first.
