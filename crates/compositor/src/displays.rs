@@ -436,9 +436,20 @@ impl Subline {
     /// Moves every display's shell along to `now`; whether any display's ribbon was moving.
     pub fn displays_tick(&mut self, now: std::time::Instant) -> bool {
         let mut moving = false;
+        let mut rested = Vec::new();
         for i in 0..self.displays.list.len() {
             if let Some(here) = self.here(i) {
-                moving |= self.display_tick(&here, now);
+                let was = self.display_tick(&here, now);
+                let (x, y) = &self.displays.list[i].desk.motion;
+                if was && !x.is_moving() && !y.is_moving() {
+                    rested.push(i);
+                }
+                moving |= was;
+            }
+        }
+        for i in rested {
+            if self.displays.list[i].desk.shell.view == View::Ribbon {
+                self.with_display_at(i, |s| s.shell_changed());
             }
         }
         moving
@@ -446,6 +457,7 @@ impl Subline {
 
     /// Display `here`'s own motion; whether its ribbon was moving.
     fn display_tick(&mut self, here: &crate::surfaces::Here, now: std::time::Instant) -> bool {
+        self.move_dip(here, now);
         self.displays.list[here.display].desk.camera.tick(now);
         self.surfaces_display_tick(here, now);
         let motion = &mut self.displays.list[here.display].desk.motion;
@@ -453,6 +465,26 @@ impl Subline {
         motion.0.tick(now, crate::motion::SETTLED_PX);
         motion.1.tick(now, crate::motion::SETTLED_PX);
         moving
+    }
+
+    /// The camera draws back by `moves.zoom` while display `here`'s cells move on the ribbon,
+    /// as far as they are from rest; with a finger on them it follows at once.
+    fn move_dip(&mut self, here: &crate::surfaces::Here, now: std::time::Instant) {
+        let omega = self.recognizer.config.spring_omega;
+        let depth = self.settings.number("moves.zoom");
+        let on = depth > 0.0 && !self.settings.flag("appearance.reduce_motion") && self.grids.get(here.grid).grid().is_some();
+        let desk = &mut *self.displays.list[here.display].desk;
+        let (x, y) = &desk.motion;
+        let size = here.viewport.size.to_f64();
+        let remaining = (x.value(now).abs() / size.w.max(1.0)).max(y.value(now).abs() / size.h.max(1.0));
+        let to = if on && desk.shell.view == View::Ribbon { crate::motion::dip(depth, remaining) } else { 1.0 };
+        let held = matches!(x, Motion::Drag { .. }) || matches!(y, Motion::Drag { .. });
+        desk.camera.dip_to(to, held && to < 1.0, now, omega);
+        let dipping = to < 1.0;
+        if dipping && !desk.moves.dipping {
+            desk.moves.dips += 1;
+        }
+        desk.moves.dipping = dipping;
     }
 
     /// Display `i`'s panel.
@@ -1016,6 +1048,8 @@ impl Subline {
                     move_maps: self.displays.list[i].desk.moves.map.shows,
                     grid_fades: self.displays.list[i].desk.moves.fades,
                     grid_fade: self.displays.list[i].desk.moves.fade.is_some(),
+                    zoom: (self.displays.list[i].desk.camera.zoom(self.frame) * 1000.0).round() as u32,
+                    dips: self.displays.list[i].desk.moves.dips,
                 }
             })
             .collect()

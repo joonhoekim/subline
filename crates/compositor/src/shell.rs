@@ -115,11 +115,14 @@ impl Subline {
     }
 
     pub fn shell_changed(&mut self) {
-        // A ribbon with no windows is home; so is a kept workspace or cell with none on it. The
-        // overview stays, empty or not.
+        // A ribbon with no windows is home; so is a kept workspace or cell with none on it, once
+        // the cells have come to rest so that what leaves slides away. The overview stays, empty
+        // or not.
         let empty_kept = self.layout().kept() && self.layout().active_is_empty();
         let ribbon = self.desk().shell.view == View::Ribbon;
-        if ribbon && (!self.has_windows() || (empty_kept && self.drag.is_none() && !self.lifting())) {
+        let (x, y) = &self.desk().motion;
+        let still = !x.is_moving() && !y.is_moving();
+        if ribbon && (!self.has_windows() || (empty_kept && still && self.drag.is_none() && !self.lifting())) {
             self.desk_mut().shell.view = View::Home;
             self.desk_mut().shell.dock = false;
         }
@@ -139,7 +142,7 @@ impl Subline {
         self.request_redraw();
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
         // An empty kept workspace on the ribbon shows its home: between the two nothing moves.
-        let (zoom, presence) = (self.desk().camera.zoom(now), self.desk().camera.presence(now));
+        let (zoom, presence) = (self.desk().camera.view_zoom(now), self.desk().camera.presence(now));
         let alike = empty_kept
             && match self.desk().shell.view {
                 View::Home => zoom > 0.99 && presence > 0.99,

@@ -514,9 +514,14 @@ impl Scene<'_> {
         self.settings.number("overview.gap") * view.w.min(view.h) as f64
     }
 
-    /// Tiles' label rows sit in the gap above them where it has room for them, else over their top.
+    /// Tiles' label rows sit in the gap above them where it has room for them, else over their
+    /// top; `overview.labels_at = "bottom"` puts them over their bottom always.
     pub fn labels_above(&self) -> bool {
-        self.overview_gap() >= LABEL_H as f64
+        !self.labels_below() && self.overview_gap() >= LABEL_H as f64
+    }
+
+    fn labels_below(&self) -> bool {
+        self.settings.choice("overview.labels_at") == "bottom"
     }
 
     /// Where the camera rests for the view: zoom and presence.
@@ -692,7 +697,7 @@ impl Scene<'_> {
 
     /// The follow as far as it shows: all of it in the overview, none on the ribbon or at a glance.
     fn follow_shown(&self, t: f64, now: Instant) -> Point<f64, Logical> {
-        let zoom = self.camera.zoom(now);
+        let zoom = self.camera.view_zoom(now);
         let away = ((1.0 - zoom) / (1.0 - self.overview_rest()).max(1e-6)).clamp(0.0, 1.0) * (1.0 - t);
         let (x, y) = &self.overview.follow;
         Point::from((x.value(now), y.value(now))).upscale(away)
@@ -702,7 +707,7 @@ impl Scene<'_> {
     fn whole_t(&self, now: Instant) -> f64 {
         let Some(whole) = self.whole_zoom() else { return 0.0 };
         let from = if self.overview_fits() { 1.0 } else { self.overview_zoom() };
-        ((from - self.camera.zoom(now)) / (from - whole).max(1e-6)).clamp(0.0, 1.0)
+        ((from - self.camera.view_zoom(now)) / (from - whole).max(1e-6)).clamp(0.0, 1.0)
     }
 
     /// The area the whole grid is fitted into: right of the workspace list, between the strip
@@ -884,6 +889,7 @@ impl Scene<'_> {
             (false, _) => None,
             (true, true) => Some(Rectangle::new(tile.loc - Point::from((0.0, h)), (tile.size.w, h).into())),
             (true, false) if tile.size.h < 3.0 * h || tile.size.w < 3.0 * h => None,
+            (true, false) if self.labels_below() => Some(Rectangle::new(tile.loc + Point::from((0.0, tile.size.h - h)), (tile.size.w, h).into())),
             (true, false) => Some(Rectangle::new(tile.loc, (tile.size.w, h).into())),
         }
     }
@@ -898,7 +904,7 @@ impl Scene<'_> {
         if row.loc.y < tile.loc.y {
             hit.loc.y = hit.loc.y.min(tile.loc.y - hit.size.h);
         } else {
-            hit.loc.y = hit.loc.y.max(tile.loc.y);
+            hit.loc.y = hit.loc.y.max(tile.loc.y).min(tile.loc.y + tile.size.h - hit.size.h);
             hit.loc.x = hit.loc.x.min(tile.loc.x + tile.size.w - hit.size.w);
         }
         Some((circle, hit))
@@ -906,7 +912,7 @@ impl Scene<'_> {
 
     fn overview_alpha(&self) -> f32 {
         let now = self.frame;
-        let zoom = self.camera.zoom(now);
+        let zoom = self.camera.view_zoom(now);
         (((1.0 - zoom) / (1.0 - self.overview_rest()).max(1e-6)).clamp(0.0, 1.0) * self.camera.presence(now)) as f32
     }
 

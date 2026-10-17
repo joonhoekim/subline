@@ -188,7 +188,7 @@ impl Subline {
                     };
                     // Zooming by the spread's ratio keeps the content under the fingers.
                     let height = self.extent(Axis::Vertical);
-                    let zoom = self.desk().camera.zoom(Instant::now());
+                    let zoom = self.desk().camera.view_zoom(Instant::now());
                     self.gesture_begin(fingers, gesture, height, zoom / (spread * height));
                 }
                 Output::SwipeUpdate { delta } if self.zoom_swipe.is_some() => self.zoom_swipe_update(delta),
@@ -318,7 +318,7 @@ impl Subline {
                 if to == Level::Whole || from == Level::Ribbon {
                     self.whole_pan_reset();
                 }
-                self.zoom_swipe = Some(ZoomSwipe { from, to, base: self.desk().camera.zoom(Instant::now()), gain });
+                self.zoom_swipe = Some(ZoomSwipe { from, to, base: self.desk().camera.view_zoom(Instant::now()), gain });
             }
             GestureBound::Action(action) => {
                 let mm = along * self.recognizer.config.screen_mm.1 / self.extent(Axis::Vertical);

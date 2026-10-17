@@ -20,7 +20,9 @@ fn apps(compositor: &Compositor) -> Vec<Vec<String>> {
     compositor.state().workspaces.iter().map(|w| w.columns.iter().filter_map(|c| c.window.app_id.clone()).collect()).collect()
 }
 
+/// Where it is once the workspaces rest: an empty one turns home only then.
 fn at(compositor: &Compositor) -> (usize, View) {
+    compositor.wait_still();
     let state = compositor.state();
     (state.active_workspace, state.view)
 }

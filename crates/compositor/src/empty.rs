@@ -207,8 +207,9 @@ impl Empty {
     }
 
     /// Each empty cell's cover drawn once into a texture and moved with its cell; pushed up as
-    /// home comes up. `slots`: where home is drawn this frame.
-    pub fn render<R>(&mut self, cx: &Cx, draw: &mut Draw<R>, content: Content, slots: Vec<HomeSlot>) -> Vec<ShellElement<R>>
+    /// home comes up. `slots`: where home is drawn this frame; `seen` places a cell's rectangle
+    /// where the camera shows it.
+    pub fn render<R>(&mut self, cx: &Cx, draw: &mut Draw<R>, content: Content, slots: Vec<HomeSlot>, seen: impl Fn(Rectangle<f64, Logical>) -> Rectangle<f64, Logical>) -> Vec<ShellElement<R>>
     where
         R: Bake,
         R::TextureId: Clone + Send + 'static,
@@ -245,7 +246,8 @@ impl Empty {
             }
             if let Some(baked) = R::kept(&mut entry.1).as_mut() {
                 let lift = (raise * view.size.h as f64).round() as i32;
-                elements.push(baked.element(n, view.loc + Point::from((slot.dx, slot.dy - lift)), view.size, scale, slot.alpha));
+                let place = seen(Rectangle::new(view.loc + Point::from((slot.dx, slot.dy - lift)), view.size).to_f64()).to_i32_round();
+                elements.push(baked.element(n, place.loc, place.size, scale, slot.alpha));
             }
             self.covers.insert(0, entry);
             self.covers.truncate(KEPT);
@@ -376,9 +378,16 @@ impl Subline {
     {
         let content = self.empty_content();
         self.parts(here, |p| {
-            let Desk { empty, camera, motion, .. } = &mut *p.desk;
+            let Desk { empty, shell, camera, motion, cells, grid_cells, overview, .. } = &mut *p.desk;
             let slots = crate::home::slots(&p.cx, camera, motion, p.cx.frame);
-            empty.render(&p.cx, &mut crate::surfaces::draw!(p, renderer, scale), content, slots)
+            let scene = crate::overview::Scene::new(&p.cx, p.cx.stamp, p.cx.layout, p.cx.settings, p.drag, shell, camera, motion, cells, grid_cells, overview, p.space, p.dialogs);
+            // Home's own camera is not the ribbon's: only on the ribbon do the covers ride it.
+            let ribbon = scene.view == View::Ribbon;
+            let seen = |cell: Rectangle<f64, Logical>| match ribbon {
+                true => scene.zoomed(cell, cell.loc + cell.size.downscale(2.0).to_point(), scene.frame),
+                false => cell,
+            };
+            empty.render(&p.cx, &mut crate::surfaces::draw!(p, renderer, scale), content, slots, seen)
         })
     }
 }

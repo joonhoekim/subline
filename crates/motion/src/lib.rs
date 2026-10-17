@@ -11,7 +11,86 @@ pub enum Motion {
     #[default]
     Still,
     Drag { offset: f64 },
-    Spring { spring: Spring, start: Instant },
+    /// `thrown`: let go by a finger, whose throw it carries on whatever comes after.
+    Spring { spring: Spring, start: Instant, thrown: bool },
+    /// From `from` with `velocity` home along a timed curve.
+    Ease { from: f64, velocity: f64, start: Instant, ease: Ease },
+}
+
+/// How a motion that is not a finger's goes home.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Settle {
+    /// A spring of this angular frequency.
+    Spring(f64),
+    Ease(Ease),
+}
+
+/// A timed curve: a cubic Bézier from (0, 0) to (1, 1) through `curve`'s two points, as CSS's
+/// `cubic-bezier()`, over `seconds`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Ease {
+    pub curve: [f64; 4],
+    pub seconds: f64,
+}
+
+impl Ease {
+    /// How far along at time fraction `x` (0..1), and how fast, per time fraction.
+    fn at(&self, x: f64) -> (f64, f64) {
+        let [x1, y1, x2, y2] = self.curve;
+        let bezier = |a: f64, b: f64, s: f64| 3.0 * a * s * (1.0 - s).powi(2) + 3.0 * b * s * s * (1.0 - s) + s.powi(3);
+        let slope = |a: f64, b: f64, s: f64| 3.0 * a * (1.0 - s).powi(2) + 6.0 * (b - a) * s * (1.0 - s) + 3.0 * (1.0 - b) * s * s;
+        let x = x.clamp(0.0, 1.0);
+        let mut s = x;
+        for _ in 0..8 {
+            let d = slope(x1, x2, s);
+            if d.abs() < 1e-6 {
+                break;
+            }
+            s = (s - (bezier(x1, x2, s) - x) / d).clamp(0.0, 1.0);
+        }
+        // Newton can stall on a flat stretch; halving always lands.
+        if (bezier(x1, x2, s) - x).abs() > 1e-6 {
+            let (mut lo, mut hi) = (0.0, 1.0);
+            for _ in 0..40 {
+                s = (lo + hi) / 2.0;
+                if bezier(x1, x2, s) < x { lo = s } else { hi = s }
+            }
+        }
+        let dx = slope(x1, x2, s);
+        (bezier(y1, y2, s), if dx.abs() < 1e-9 { 0.0 } else { slope(y1, y2, s) / dx })
+    }
+}
+
+/// The curves a move can take, by the name settings give them: None for the spring.
+pub fn named_curve(name: &str, custom: &str) -> Option<[f64; 4]> {
+    Some(match name {
+        "glide" => GLIDE,
+        "smooth" => [0.65, 0.0, 0.35, 1.0],
+        "snappy" => [0.05, 0.7, 0.1, 1.0],
+        "overshoot" => [0.34, 1.4, 0.64, 1.0],
+        "custom" => parse_curve(custom).unwrap_or(GLIDE),
+        _ => return None,
+    })
+}
+
+const GLIDE: [f64; 4] = [0.3, 0.0, 0.2, 1.0];
+
+/// `x1, y1, x2, y2`, apart by commas or spaces, with x1 and x2 within 0..1.
+pub fn parse_curve(text: &str) -> Option<[f64; 4]> {
+    let numbers: Vec<f64> = text
+        .split(|c: char| c == ',' || c.is_whitespace())
+        .filter(|part| !part.is_empty())
+        .map(|part| part.parse().ok().filter(|n: &f64| n.is_finite()))
+        .collect::<Option<_>>()?;
+    let curve: [f64; 4] = numbers.try_into().ok()?;
+    ((0.0..=1.0).contains(&curve[0]) && (0.0..=1.0).contains(&curve[2])).then_some(curve)
+}
+
+/// How far the camera draws back while the cells are `remaining` cells from rest, out of `depth`:
+/// all of it until half a cell is left, then in as they land.
+pub fn dip(depth: f64, remaining: f64) -> f64 {
+    let t = (remaining / 0.5).clamp(0.0, 1.0);
+    1.0 - depth * t * t * (3.0 - 2.0 * t)
 }
 
 /// How much faster than asked every spring goes: above 1 when motion is reduced. Fingers are
@@ -35,13 +114,28 @@ impl Motion {
         match *self {
             Self::Still => 0.0,
             Self::Drag { offset } => offset,
-            Self::Spring { spring, start } => spring.value(now.duration_since(start).as_secs_f64()),
+            Self::Spring { spring, start, .. } => spring.value(now.duration_since(start).as_secs_f64()),
+            Self::Ease { from, velocity, start, ease } => {
+                let x = now.duration_since(start).as_secs_f64() / ease.seconds;
+                if x >= 1.0 {
+                    return 0.0;
+                }
+                // The speed it had fades out over the curve, so a move on a move does not jolt.
+                from * (1.0 - ease.at(x).0) + velocity * ease.seconds * x * (1.0 - x).powi(2)
+            }
         }
     }
 
     pub fn velocity(&self, now: Instant) -> f64 {
         match *self {
-            Self::Spring { spring, start } => spring.velocity_at(now.duration_since(start).as_secs_f64()),
+            Self::Spring { spring, start, .. } => spring.velocity_at(now.duration_since(start).as_secs_f64()),
+            Self::Ease { from, velocity, start, ease } => {
+                let x = now.duration_since(start).as_secs_f64() / ease.seconds;
+                if x >= 1.0 {
+                    return 0.0;
+                }
+                -from * ease.at(x).1 / ease.seconds + velocity * (1.0 - x) * (1.0 - 3.0 * x)
+            }
             _ => 0.0,
         }
     }
@@ -53,28 +147,38 @@ impl Motion {
 
     /// The settled layout jumped by `-delta`; keep what is on screen where it is and let it spring home.
     pub fn shift(&mut self, delta: f64, now: Instant, omega: f64) {
+        self.shift_by(delta, now, Settle::Spring(omega));
+    }
+
+    /// As `shift`, going home as `settle` says; a finger's throw stays a spring.
+    pub fn shift_by(&mut self, delta: f64, now: Instant, settle: Settle) {
         if delta == 0.0 {
             return;
         }
-        *self = match *self {
-            Self::Drag { offset } => Self::Drag { offset: offset + delta },
-            other => Self::Spring {
-                spring: Spring::new(omega * pace(), other.value(now) + delta, other.velocity(now)),
-                start: now,
-            },
+        let (value, velocity) = (self.value(now) + delta, self.velocity(now));
+        *self = match (*self, settle) {
+            (Self::Drag { offset }, _) => Self::Drag { offset: offset + delta },
+            (Self::Spring { spring, thrown: true, .. }, _) => {
+                Self::Spring { spring: Spring::new(spring.omega, value, velocity), start: now, thrown: true }
+            }
+            (_, Settle::Ease(ease)) => Self::Ease { from: value, velocity, start: now, ease: Ease { seconds: ease.seconds / pace(), ..ease } },
+            (_, Settle::Spring(omega)) => Self::Spring { spring: Spring::new(omega * pace(), value, velocity), start: now, thrown: false },
         };
     }
 
     /// Rest is left to the next tick, which knows what counts as rest in this motion's units.
     pub fn release(&mut self, velocity: f64, now: Instant, omega: f64) {
-        *self = Self::Spring { spring: Spring::new(omega * pace(), self.value(now), velocity), start: now };
+        *self = Self::Spring { spring: Spring::new(omega * pace(), self.value(now), velocity), start: now, thrown: true };
     }
 
     /// Returns whether it is still moving; `within` is in this motion's units.
     pub fn tick(&mut self, now: Instant, within: f64) -> bool {
-        if let Self::Spring { spring, start } = *self
-            && spring.is_done(now.duration_since(start).as_secs_f64(), within)
-        {
+        let done = match *self {
+            Self::Spring { spring, start, .. } => spring.is_done(now.duration_since(start).as_secs_f64(), within),
+            Self::Ease { start, ease, .. } => now.duration_since(start).as_secs_f64() >= ease.seconds,
+            _ => false,
+        };
+        if done {
             *self = Self::Still;
         }
         self.is_moving()
@@ -124,7 +228,7 @@ impl Slide {
 
     #[inline]
     pub fn is_springing(&self) -> bool {
-        matches!(self.motion, Motion::Spring { .. })
+        matches!(self.motion, Motion::Spring { .. } | Motion::Ease { .. })
     }
 }
 
@@ -274,17 +378,38 @@ impl Reveal {
 pub struct Camera {
     zoom: Slide,
     presence: Slide,
+    /// The drawing back during a move between cells, multiplied into the zoom: 1 at rest.
+    dip: Slide,
 }
 
 impl Camera {
     /// Still at `zoom`, the ribbon away.
     pub fn new(zoom: f64) -> Self {
-        Self { zoom: Slide::at(zoom), presence: Slide::at(0.0) }
+        Self { zoom: Slide::at(zoom), presence: Slide::at(0.0), dip: Slide::at(1.0) }
     }
 
+    /// As drawn, with any dip.
     #[inline]
     pub fn zoom(&self, now: Instant) -> f64 {
+        self.zoom.value(now) * self.dip.value(now)
+    }
+
+    /// As the view sets it, without the dip.
+    #[inline]
+    pub fn view_zoom(&self, now: Instant) -> f64 {
         self.zoom.value(now)
+    }
+
+    /// Toward a dip of `to`: held there while a finger moves the cells, else springing.
+    pub fn dip_to(&mut self, to: f64, held: bool, now: Instant, omega: f64) {
+        if held {
+            self.dip.hold(to);
+            return;
+        }
+        if self.dip.is_held() {
+            self.dip.motion.release(0.0, now, omega);
+        }
+        self.dip.aim(to, now, omega);
     }
 
     #[inline]
@@ -317,12 +442,12 @@ impl Camera {
 
     pub fn tick(&mut self, now: Instant) -> bool {
         // A thousandth is well under a pixel or a shade at this panel's size.
-        !self.zoom.settled(now, SETTLED) | !self.presence.settled(now, SETTLED)
+        !self.zoom.settled(now, SETTLED) | !self.presence.settled(now, SETTLED) | !self.dip.settled(now, SETTLED)
     }
 
     #[inline]
     pub fn is_moving(&self) -> bool {
-        self.zoom.is_springing() || self.presence.is_springing()
+        self.zoom.is_springing() || self.presence.is_springing() || self.dip.is_springing()
     }
 }
 
@@ -385,6 +510,70 @@ mod tests {
         assert!(r.is_open() && r.is_moving());
         let h = Reveal::held(0.4);
         assert_eq!((h.value(now), h.target()), (0.4, 0.0));
+    }
+
+    #[test]
+    fn curves_parse_as_in_css() {
+        assert_eq!(parse_curve("0.25, 0.1, 0.25, 1"), Some([0.25, 0.1, 0.25, 1.0]));
+        assert_eq!(parse_curve(" .3 0 .2 1 "), Some([0.3, 0.0, 0.2, 1.0]));
+        assert_eq!(parse_curve("0.3, 0, 0.2"), None, "four numbers");
+        assert_eq!(parse_curve("1.2, 0, 0.2, 1"), None, "x within 0..1");
+        assert_eq!(named_curve("custom", "nope"), named_curve("glide", ""));
+        assert_eq!(named_curve("spring", ""), None);
+    }
+
+    #[test]
+    fn an_eased_move_ends_on_time_where_it_rests() {
+        let now = Instant::now();
+        let ease = Ease { curve: named_curve("glide", "").unwrap(), seconds: 0.2 };
+        let mut m = Motion::Still;
+        m.shift_by(-100.0, now, Settle::Ease(ease));
+        assert!((m.value(now) + 100.0).abs() < 1e-9);
+        let later = |ms| now + std::time::Duration::from_millis(ms);
+        let (a, b) = (m.value(later(50)), m.value(later(150)));
+        assert!(-100.0 < a && a < b && b < 0.0, "{a} {b}");
+        assert!(m.velocity(later(50)) > 0.0);
+        assert!(m.tick(later(150), SETTLED_PX));
+        assert!(!m.tick(later(200), SETTLED_PX));
+        assert_eq!(m.value(later(200)), 0.0);
+    }
+
+    #[test]
+    fn a_move_on_a_move_carries_on_from_what_is_on_screen() {
+        let now = Instant::now();
+        let ease = Ease { curve: named_curve("smooth", "").unwrap(), seconds: 0.3 };
+        let mut m = Motion::Still;
+        m.shift_by(-100.0, now, Settle::Ease(ease));
+        let mid = now + std::time::Duration::from_millis(150);
+        let (value, velocity) = (m.value(mid), m.velocity(mid));
+        m.shift_by(-100.0, mid, Settle::Ease(ease));
+        assert!((m.value(mid) - (value - 100.0)).abs() < 1e-9, "no jump");
+        assert!((m.velocity(mid) - velocity).abs() < 1.0, "no jolt: {} {velocity}", m.velocity(mid));
+    }
+
+    #[test]
+    fn a_throw_stays_a_spring() {
+        let now = Instant::now();
+        let ease = Ease { curve: named_curve("glide", "").unwrap(), seconds: 0.2 };
+        let mut m = Motion::Drag { offset: -30.0 };
+        m.release(-500.0, now, 20.0);
+        m.shift_by(100.0, now, Settle::Ease(ease));
+        assert!(matches!(m, Motion::Spring { thrown: true, .. }));
+        assert!((m.value(now) - 70.0).abs() < 1e-9 && (m.velocity(now) + 500.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_dip_draws_back_until_half_a_cell_is_left() {
+        assert_eq!(dip(0.1, 2.0), 0.9);
+        assert_eq!(dip(0.1, 0.5), 0.9);
+        assert_eq!(dip(0.1, 0.0), 1.0);
+        assert!((0.9..1.0).contains(&dip(0.1, 0.25)));
+        let now = Instant::now();
+        let mut c = Camera::new(1.0);
+        c.dip_to(0.9, false, now, 20.0);
+        assert!((c.zoom(now) - 1.0).abs() < 1e-9 && c.is_moving(), "springs there");
+        c.dip_to(0.8, true, now, 20.0);
+        assert!((c.zoom(now) - 0.8).abs() < 1e-9 && (c.view_zoom(now) - 1.0).abs() < 1e-9, "held at once");
     }
 
     #[test]

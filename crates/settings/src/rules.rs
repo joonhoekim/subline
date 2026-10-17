@@ -44,6 +44,11 @@ const RULED: &[(&str, fn(&Settings) -> bool, fn() -> String)] = &[
     ("moves.map_ms", |s| !s.flag("moves.map"), || tr!("rule-no-map")),
     ("moves.grid_fade", |s| !grid(s), grid_only),
     ("moves.carry", |s| !grid(s), grid_only),
+    ("moves.easing", |s| !grid(s), grid_only),
+    ("moves.duration_ms", |s| !grid(s), grid_only),
+    ("moves.duration_ms", |s| s.choice("moves.easing") == "spring", || tr!("rule-spring")),
+    ("moves.zoom", |s| !grid(s), grid_only),
+    ("overview.labels_at", |s| !s.flag("overview.labels"), || tr!("rule-no-labels")),
 ];
 
 /// Knobs that mean something only while other knobs are set so: (knob, when it is shown).
@@ -52,6 +57,7 @@ const SHOWN: &[(&str, fn(&Settings) -> bool)] = &[
     ("overview.whole_fit", |s| !s.flag("overview.fit")),
     ("overview.whole_zoom", |s| !s.flag("overview.fit") && !s.flag("overview.whole_fit")),
     ("focus.border_custom", |s| s.choice("focus.border_color") == "custom"),
+    ("moves.curve", |s| s.choice("moves.easing") == "custom"),
     ("workspaces.columns", grid),
     ("workspaces.default", |s| s.choice("workspaces.mode") == "fixed"),
 ];

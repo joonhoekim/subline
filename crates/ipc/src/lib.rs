@@ -847,6 +847,12 @@ pub struct DisplayGrid {
     /// The grid it left still fades under the one it shows.
     #[serde(default)]
     pub grid_fade: bool,
+    /// Its camera's zoom as drawn, a move's drawing back included, in thousandths.
+    #[serde(default)]
+    pub zoom: u32,
+    /// Times its camera began to draw back for a move between cells.
+    #[serde(default)]
+    pub dips: u64,
 }
 
 /// A display's move map as drawn.

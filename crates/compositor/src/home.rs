@@ -803,7 +803,7 @@ pub fn slots_in(layout: &Layout<Window>, view: Rectangle<i32, Logical>, overview
         let (index, rest) = (layout.active_workspace(), layout.windows().next().is_none());
         return [HomeSlot { dx: 0, dy: 0, alpha: 1.0 - presence, active: true, index, rest }].into_iter().filter(|s| s.alpha > 0.01).collect();
     }
-    let zoomed_in = ((camera.zoom(now) - overview) / (1.0 - overview)).clamp(0.0, 1.0);
+    let zoomed_in = ((camera.view_zoom(now) - overview) / (1.0 - overview)).clamp(0.0, 1.0);
     let (w, h) = (view.size.w, view.size.h);
     let grid = layout.grid().is_some();
     let moved = ((if grid { motion.0.value(now).round() as i32 } else { 0 }), motion.1.value(now).round() as i32);

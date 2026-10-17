@@ -238,7 +238,7 @@ pub static PAGES: &[Page] = &[
             Group { title: String::new, keys: &["workspaces.mode", "workspaces.count", "workspaces.columns", "workspaces.default"] },
             Group { title: || tr!("display-empty"), keys: &["empty.follow_physical", "empty.content"] },
             Group { title: || tr!("workspaces-login"), keys: &["workspaces.start", "session.restore"] },
-            Group { title: || tr!("workspaces-moves"), keys: &["moves.map", "moves.map_ms", "moves.grid_fade", "moves.carry"] },
+            Group { title: || tr!("workspaces-moves"), keys: &["moves.map", "moves.map_ms", "moves.grid_fade", "moves.carry", "moves.easing", "moves.duration_ms", "moves.curve", "moves.zoom"] },
         ],
         build: workspaces::page,
     },
@@ -250,7 +250,7 @@ pub static PAGES: &[Page] = &[
         words: || tr!("page-overview-words"),
         groups: &[Group {
             title: String::new,
-            keys: &["overview.fit", "overview.zoom", "overview.whole_fit", "overview.whole_zoom", "overview.follow", "overview.whole_follow", "overview.gap", "overview.esc", "overview.list", "overview.labels"],
+            keys: &["overview.fit", "overview.zoom", "overview.whole_fit", "overview.whole_zoom", "overview.follow", "overview.whole_follow", "overview.gap", "overview.esc", "overview.list", "overview.labels", "overview.labels_at"],
         }],
         build: knobs::page,
     },

@@ -130,7 +130,7 @@ impl Subline {
         let Some(desk) = self.displays.get(output).map(|d| &d.desk) else { return 0.0 };
         let now = self.frame;
         let far = self.overview_zoom();
-        let near = if far < 1.0 { ((desk.camera.zoom(now) - far) / (1.0 - far)).clamp(0.0, 1.0) } else { 1.0 };
+        let near = if far < 1.0 { ((desk.camera.view_zoom(now) - far) / (1.0 - far)).clamp(0.0, 1.0) } else { 1.0 };
         (1.0 - desk.camera.presence(now).clamp(0.0, 1.0) * (1.0 - near)) as f32
     }
 

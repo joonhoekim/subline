@@ -59,7 +59,8 @@ fn the_default_workspace_action_goes_to_the_middle_cell() {
     let compositor = Compositor::start_rotated("1520x952", 0);
     let _a = open(&compositor, "test.a", RED.0);
     compositor.send(Request::Workspace(9));
-    assert_eq!(at(&compositor), (8, View::Home));
+    compositor.wait_still();
+    assert_eq!(at(&compositor), (8, View::Home), "once the cells rest");
     compositor.action(Action::FocusDefaultWorkspace);
     assert_eq!(at(&compositor), (4, View::Ribbon), "the middle of three by three");
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
@@ -107,6 +108,7 @@ fn a_login_starts_on_the_middle_cell_and_windows_split_it() {
     compositor.action(Action::FocusColumnLeft);
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
     compositor.action(Action::FocusColumnLeft);
+    compositor.wait_still();
     assert_eq!(at(&compositor), (3, View::Home), "past the cell's edge: the empty cell beside");
 
     drop(b);
@@ -137,6 +139,7 @@ fn moving_a_window_trades_tiles_then_crosses_into_the_next_cell() {
     assert_eq!(cells(&compositor)[5][1].1, [760, 0, 760, 920]);
     assert_eq!(at(&compositor), (5, View::Ribbon));
     compositor.send(Request::Workspace(5));
+    compositor.wait_still();
     assert_eq!(at(&compositor), (4, View::Home), "the emptied cell shows home");
 }
 
