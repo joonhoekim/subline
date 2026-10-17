@@ -96,6 +96,7 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
         defaults.add(&default_row(ui, kind));
     }
     page.add(&defaults);
+    ctx.add_groups(&page);
     page.add(&pinned::group(ui, file, &page));
     page.add(&launchers::group(ui, &page));
     page.add(&hidden::group(ui, file, &page));

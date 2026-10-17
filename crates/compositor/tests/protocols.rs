@@ -463,6 +463,55 @@ fn only_the_app_with_the_keyboard_hands_out_tokens_that_activate() {
     assert_eq!(compositor.focused_app().as_deref(), Some("test.browser"), "the chat in the background stays there");
 }
 
+/// Home's icon for `id`, tapped.
+fn tap_home_app(compositor: &Compositor, id: &str) {
+    if compositor.state().view != subline_ipc::View::Home {
+        compositor.action(subline_ipc::Action::Home);
+    }
+    wait_for("home", || (compositor.state().view == subline_ipc::View::Home).then_some(()));
+    compositor.wait_still();
+    let apps = match compositor.send(Request::HomeApps) {
+        Response::HomeApps(apps) => apps,
+        other => panic!("unexpected {other:?}"),
+    };
+    let [x, y, w, h] = apps.iter().find(|a| a.id == id).expect("the app among home's icons").rect;
+    compositor.tap(compositor.at_px(((x + w / 2) as f64, (y + h / 2) as f64)));
+}
+
+/// An app that keeps one window, opened again from home, hands the token it was started with
+/// to its running self, whose window comes forward; one marked SingleMainWindow is not started
+/// at all. With `launch.raise` off no token is handed over.
+#[test]
+fn opening_a_running_app_brings_its_window_forward() {
+    let compositor = Compositor::start_rotated("952x1520", 0);
+    let apps = compositor.data_home().join("applications");
+    std::fs::create_dir_all(&apps).unwrap();
+    let env = compositor.dir().join("env");
+    let started = compositor.dir().join("started");
+    std::fs::write(apps.join("test.single.desktop"), format!("[Desktop Entry]\nType=Application\nName=AAA Single\nExec=sh -c \"env > {}\"\n", env.display())).unwrap();
+    std::fs::write(apps.join("test.one.desktop"), format!("[Desktop Entry]\nType=Application\nName=AAB One\nExec=touch {}\nSingleMainWindow=true\n", started.display())).unwrap();
+    let (mut single, window, _) = keyed_window(&compositor, "test.single");
+    let (_one, _, _) = keyed_window(&compositor, "test.one");
+    let _b = TestWindow::open(&compositor.wayland, "test.b", 0xff808080);
+    wait_for("b focused", || (compositor.focused_app()? == "test.b").then_some(()));
+    let token_of = |env: &std::path::Path| std::fs::read_to_string(env).ok().map(|t| t.lines().find_map(|l| l.strip_prefix("XDG_ACTIVATION_TOKEN=")).map(str::to_owned));
+
+    tap_home_app(&compositor, "test.single");
+    let token = wait_for("the launch", || token_of(&env)).expect("a token handed over");
+    activate(&mut single, token, &window);
+    wait_for("its window forward", || (compositor.focused_app()? == "test.single" && compositor.state().view == subline_ipc::View::Ribbon).then_some(()));
+
+    tap_home_app(&compositor, "test.one");
+    wait_for("the one window forward", || (compositor.focused_app()? == "test.one" && compositor.state().view == subline_ipc::View::Ribbon).then_some(()));
+    compositor.wait_still();
+    assert!(!started.exists(), "SingleMainWindow is not started again");
+
+    compositor.configure("[launch]\nraise = false\n");
+    std::fs::remove_file(&env).unwrap();
+    tap_home_app(&compositor, "test.single");
+    assert_eq!(wait_for("the launch", || token_of(&env)), None, "no token when off");
+}
+
 #[test]
 fn a_locked_pointer_stays_and_its_window_hears_the_motion() {
     let compositor = Compositor::start_rotated("1280x800", 0);

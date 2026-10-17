@@ -337,6 +337,7 @@ pinned-unpin = Unpin
 pinned-not-installed = Not found among installed apps
 pinned-unpinned = Unpinned { $name }
 pinned-choose = Pin to the Dock
+apps-launch = Opening Apps
 launchers-title = Your Own Apps
 launchers-empty = No apps made here yet
 launchers-about = Apps made from a command. They show on home and can be pinned to the dock.

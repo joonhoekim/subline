@@ -92,7 +92,16 @@ impl Subline {
             });
         }
         let cursor = self.settings.number("appearance.cursor_size").round().to_string();
-        match Command::new("sh").arg("-c").arg(command).env("XCURSOR_SIZE", cursor).spawn() {
+        let mut child = Command::new("sh");
+        child.arg("-c").arg(command).env("XCURSOR_SIZE", cursor);
+        // An app that keeps one window hands the token to its running self, which then comes forward.
+        if self.settings.flag("launch.raise") {
+            let token = self.protocols.activation.create_external_token(None).0.to_string();
+            child.env("XDG_ACTIVATION_TOKEN", &token).env("DESKTOP_STARTUP_ID", &token);
+        } else {
+            child.env_remove("XDG_ACTIVATION_TOKEN").env_remove("DESKTOP_STARTUP_ID");
+        }
+        match child.spawn() {
             Ok(mut child) => {
                 // Reaped on its own thread so it does not linger as a zombie.
                 drop(std::thread::spawn(move || child.wait()));
@@ -112,6 +121,15 @@ impl Subline {
             _ if !home => {}
             _ if first => self.launch = Some(Launch { started: Instant::now(), window: Some(id), end: None, card: None }),
             _ => {}
+        }
+    }
+
+    /// A window already there came forward instead: the launch waits no more.
+    pub fn launch_raised(&mut self) {
+        if let Some(launch) = &mut self.launch
+            && launch.window.is_none()
+        {
+            launch.end.get_or_insert(Instant::now());
         }
     }
 

@@ -52,6 +52,8 @@ pub struct App {
     pub icon: Option<String>,
     exec: String,
     terminal: bool,
+    /// SingleMainWindow: opening it again goes to the window it has.
+    single: bool,
 }
 
 #[derive(Default)]
@@ -777,6 +779,13 @@ impl Subline {
 
     /// The launch card grows from `from`, the app's icon where it was tapped.
     pub fn app_launch(&mut self, index: usize, from: Option<Rectangle<i32, Logical>>) {
+        if self.settings.flag("launch.raise")
+            && self.home.apps().get(index).is_some_and(|a| a.single)
+            && let Some(window) = self.app_window(index)
+        {
+            self.go_to_window(&window);
+            return;
+        }
         let Some(app) = self.home.apps().get(index) else { return };
         let command = if app.terminal {
             let Some(terminal) = crate::terminal::find() else { return };
@@ -786,6 +795,14 @@ impl Subline {
         };
         let card = from.map(|from| crate::launch::Card::new(app.icon.clone(), app.name.clone(), from));
         self.launch(&command, card);
+    }
+
+    /// The app's most recently used window.
+    fn app_window(&mut self, index: usize) -> Option<Window> {
+        let all: Vec<Window> = self.grids.windows().filter(|w| crate::state::parent_of(w).is_none()).cloned().collect();
+        crate::switcher::by_recent(self.switcher.recent(), &all)
+            .into_iter()
+            .find(|w| crate::ipc::ipc_window(w).app_id.is_some_and(|id| self.home.find(&id) == Some(index)))
     }
 
     /// Home on display `here`.
@@ -907,6 +924,7 @@ fn app(id: &str, entry: &Entry, lang: &str) -> Option<App> {
         icon: entry.get("Icon").map(str::to_owned),
         exec: strip_field_codes(entry.get("Exec")?),
         terminal: entry.flag("Terminal"),
+        single: entry.flag("SingleMainWindow"),
     })
 }
 

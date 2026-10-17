@@ -337,6 +337,7 @@ pinned-unpin = 고정 해제
 pinned-not-installed = 설치된 앱에서 찾지 못했다
 pinned-unpinned = { $name }을(를) 고정 해제했다
 pinned-choose = 독에 고정할 앱
+apps-launch = 앱 열기
 launchers-title = 직접 만든 앱
 launchers-empty = 만든 앱이 없다
 launchers-about = 명령으로 만든 앱. 홈에 보이고 독에 고정할 수 있다.
