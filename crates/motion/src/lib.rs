@@ -309,8 +309,9 @@ impl Scroller {
         self.slide.value(now)
     }
 
+    /// Its ends; a content shorter than its view (`max` below `min`, as while it grows) has one.
     pub fn fit(&mut self, min: f64, max: f64, give: f64) -> &mut Self {
-        (self.min, self.max, self.give) = (min, max, give);
+        (self.min, self.max, self.give) = (min, max.max(min), give);
         self
     }
 
@@ -540,6 +541,15 @@ mod tests {
         assert!(s.slide.target < 50.0 && s.slide.motion.velocity(now) < 0.0, "inside, it keeps its speed");
         let (from, gliding) = s.grab(now, 10.0);
         assert!((from - 50.0).abs() < 1e-9 && gliding && s.slide.is_held());
+    }
+
+    #[test]
+    fn a_scroller_shorter_than_its_view_lets_go_at_its_start() {
+        let now = Instant::now();
+        let mut s = Scroller::default();
+        s.fit(0.0, -2.0, 10.0).drag(5.0);
+        s.release(30.0, now, &Config::default());
+        assert_eq!(s.slide.target, 0.0);
     }
 
     #[test]
