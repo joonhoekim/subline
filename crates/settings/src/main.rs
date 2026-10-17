@@ -23,6 +23,7 @@ mod ipc;
 mod keyboard;
 mod keys;
 mod knobs;
+mod launchers;
 mod locale;
 mod pages;
 mod passwd;
