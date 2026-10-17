@@ -428,7 +428,7 @@ pub static KNOBS: &[Knob] = &[
     Knob {
         key: "moves.easing",
         title: || tr!("setting-moves-easing"),
-        kind: Kind::Choice(&["spring", "glide", "smooth", "snappy", "overshoot", "custom"]),
+        kind: Kind::Choice(&["spring", "glide", "smooth", "snappy", "overshoot", "expo_out", "quint_out", "back_out", "elastic_out", "bounce_out", "custom"]),
         default: Value::Choice("spring"),
         unit: Unit::Plain,
         about: || tr!("setting-moves-easing-about"),

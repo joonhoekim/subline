@@ -25,50 +25,97 @@ pub enum Settle {
     Ease(Ease),
 }
 
-/// A timed curve: a cubic Bézier from (0, 0) to (1, 1) through `curve`'s two points, as CSS's
-/// `cubic-bezier()`, over `seconds`.
+/// A timed curve over `seconds`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Ease {
-    pub curve: [f64; 4],
+    pub curve: Curve,
     pub seconds: f64,
 }
 
-impl Ease {
+/// How far along a timed move is at each moment, 0 at the start and 1 at the end.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Curve {
+    /// A cubic Bézier from (0, 0) to (1, 1) through two points, as CSS's `cubic-bezier()`.
+    Bezier([f64; 4]),
+    ExpoOut,
+    QuintOut,
+    BackOut,
+    ElasticOut,
+    BounceOut,
+}
+
+impl Curve {
     /// How far along at time fraction `x` (0..1), and how fast, per time fraction.
     fn at(&self, x: f64) -> (f64, f64) {
-        let [x1, y1, x2, y2] = self.curve;
-        let bezier = |a: f64, b: f64, s: f64| 3.0 * a * s * (1.0 - s).powi(2) + 3.0 * b * s * s * (1.0 - s) + s.powi(3);
-        let slope = |a: f64, b: f64, s: f64| 3.0 * a * (1.0 - s).powi(2) + 6.0 * (b - a) * s * (1.0 - s) + 3.0 * (1.0 - b) * s * s;
         let x = x.clamp(0.0, 1.0);
-        let mut s = x;
-        for _ in 0..8 {
-            let d = slope(x1, x2, s);
-            if d.abs() < 1e-6 {
-                break;
+        match *self {
+            Self::Bezier(points) => bezier(points, x),
+            Self::ExpoOut => {
+                // Scaled to end on 1, not 2⁻¹⁰ short of it.
+                let (e, k) = ((-10.0 * x).exp2(), 1.0 / (1.0 - (-10.0f64).exp2()));
+                (k * (1.0 - e), k * 10.0 * std::f64::consts::LN_2 * e)
             }
-            s = (s - (bezier(x1, x2, s) - x) / d).clamp(0.0, 1.0);
-        }
-        // Newton can stall on a flat stretch; halving always lands.
-        if (bezier(x1, x2, s) - x).abs() > 1e-6 {
-            let (mut lo, mut hi) = (0.0, 1.0);
-            for _ in 0..40 {
-                s = (lo + hi) / 2.0;
-                if bezier(x1, x2, s) < x { lo = s } else { hi = s }
+            Self::QuintOut => (1.0 - (1.0 - x).powi(5), 5.0 * (1.0 - x).powi(4)),
+            Self::BackOut => {
+                let (c1, c3, u) = (1.70158, 2.70158, x - 1.0);
+                (1.0 + c3 * u.powi(3) + c1 * u * u, 3.0 * c3 * u * u + 2.0 * c1 * u)
+            }
+            Self::ElasticOut => {
+                let (c4, e) = (std::f64::consts::TAU / 3.0, (-10.0 * x).exp2());
+                let a = (10.0 * x - 0.75) * c4;
+                (1.0 + e * a.sin(), e * (10.0 * c4 * a.cos() - 10.0 * std::f64::consts::LN_2 * a.sin()))
+            }
+            Self::BounceOut => {
+                let (n, d) = (7.5625, 2.75);
+                let (offset, rest) = match x {
+                    x if x < 1.0 / d => (0.0, 0.0),
+                    x if x < 2.0 / d => (1.5 / d, 0.75),
+                    x if x < 2.5 / d => (2.25 / d, 0.9375),
+                    _ => (2.625 / d, 0.984375),
+                };
+                let u = x - offset;
+                (n * u * u + rest, 2.0 * n * u)
             }
         }
-        let dx = slope(x1, x2, s);
-        (bezier(y1, y2, s), if dx.abs() < 1e-9 { 0.0 } else { slope(y1, y2, s) / dx })
     }
 }
 
+fn bezier([x1, y1, x2, y2]: [f64; 4], x: f64) -> (f64, f64) {
+    let point = |a: f64, b: f64, s: f64| 3.0 * a * s * (1.0 - s).powi(2) + 3.0 * b * s * s * (1.0 - s) + s.powi(3);
+    let slope = |a: f64, b: f64, s: f64| 3.0 * a * (1.0 - s).powi(2) + 6.0 * (b - a) * s * (1.0 - s) + 3.0 * (1.0 - b) * s * s;
+    let mut s = x;
+    for _ in 0..8 {
+        let d = slope(x1, x2, s);
+        if d.abs() < 1e-6 {
+            break;
+        }
+        s = (s - (point(x1, x2, s) - x) / d).clamp(0.0, 1.0);
+    }
+    // Newton can stall on a flat stretch; halving always lands.
+    if (point(x1, x2, s) - x).abs() > 1e-6 {
+        let (mut lo, mut hi) = (0.0, 1.0);
+        for _ in 0..40 {
+            s = (lo + hi) / 2.0;
+            if point(x1, x2, s) < x { lo = s } else { hi = s }
+        }
+    }
+    let dx = slope(x1, x2, s);
+    (point(y1, y2, s), if dx.abs() < 1e-9 { 0.0 } else { slope(y1, y2, s) / dx })
+}
+
 /// The curves a move can take, by the name settings give them: None for the spring.
-pub fn named_curve(name: &str, custom: &str) -> Option<[f64; 4]> {
+pub fn named_curve(name: &str, custom: &str) -> Option<Curve> {
     Some(match name {
-        "glide" => GLIDE,
-        "smooth" => [0.65, 0.0, 0.35, 1.0],
-        "snappy" => [0.05, 0.7, 0.1, 1.0],
-        "overshoot" => [0.34, 1.4, 0.64, 1.0],
-        "custom" => parse_curve(custom).unwrap_or(GLIDE),
+        "glide" => Curve::Bezier(GLIDE),
+        "smooth" => Curve::Bezier([0.65, 0.0, 0.35, 1.0]),
+        "snappy" => Curve::Bezier([0.05, 0.7, 0.1, 1.0]),
+        "overshoot" => Curve::Bezier([0.34, 1.4, 0.64, 1.0]),
+        "expo_out" => Curve::ExpoOut,
+        "quint_out" => Curve::QuintOut,
+        "back_out" => Curve::BackOut,
+        "elastic_out" => Curve::ElasticOut,
+        "bounce_out" => Curve::BounceOut,
+        "custom" => Curve::Bezier(parse_curve(custom).unwrap_or(GLIDE)),
         _ => return None,
     })
 }
@@ -121,7 +168,7 @@ impl Motion {
                     return 0.0;
                 }
                 // The speed it had fades out over the curve, so a move on a move does not jolt.
-                from * (1.0 - ease.at(x).0) + velocity * ease.seconds * x * (1.0 - x).powi(2)
+                from * (1.0 - ease.curve.at(x).0) + velocity * ease.seconds * x * (1.0 - x).powi(2)
             }
         }
     }
@@ -134,7 +181,7 @@ impl Motion {
                 if x >= 1.0 {
                     return 0.0;
                 }
-                -from * ease.at(x).1 / ease.seconds + velocity * (1.0 - x) * (1.0 - 3.0 * x)
+                -from * ease.curve.at(x).1 / ease.seconds + velocity * (1.0 - x) * (1.0 - 3.0 * x)
             }
             _ => 0.0,
         }
@@ -520,6 +567,24 @@ mod tests {
         assert_eq!(parse_curve("1.2, 0, 0.2, 1"), None, "x within 0..1");
         assert_eq!(named_curve("custom", "nope"), named_curve("glide", ""));
         assert_eq!(named_curve("spring", ""), None);
+    }
+
+    #[test]
+    fn every_curve_runs_from_start_to_end_with_its_slope() {
+        for name in ["glide", "smooth", "snappy", "overshoot", "expo_out", "quint_out", "back_out", "elastic_out", "bounce_out"] {
+            let curve = named_curve(name, "").unwrap();
+            assert!(curve.at(0.0).0.abs() < 1e-9, "{name} starts at 0");
+            assert!((curve.at(1.0).0 - 1.0).abs() < 2e-3, "{name} ends at 1");
+            for i in 1..20 {
+                let x = i as f64 / 20.0;
+                let h = 1e-6;
+                let numeric = (curve.at(x + h).0 - curve.at(x - h).0) / (2.0 * h);
+                let (_, slope) = curve.at(x);
+                assert!((numeric - slope).abs() < 1e-3 * slope.abs().max(1.0), "{name} at {x}: {slope} vs {numeric}");
+            }
+        }
+        let past = |name| (1..100).any(|i| named_curve(name, "").unwrap().at(i as f64 / 100.0).0 > 1.0);
+        assert!(past("back_out") && past("elastic_out") && !past("expo_out") && !past("bounce_out"));
     }
 
     #[test]

@@ -106,7 +106,7 @@ subline에 있고 rift-grid에 없는 것이다. 주인이 Mac에 가져갈지 �
 
 ### 이동 곡선
 
-- `moves.easing`("이동 곡선", 기본 `spring`): 키, 스트립, 오버뷰 밖의 동작처럼 손가락 없이 칸이 바뀔 때 화면이 가는 모양이다. `spring`은 전과 같다. `glide`(0.3, 0, 0.2, 1), `smooth`(0.65, 0, 0.35, 1), `snappy`(0.05, 0.7, 0.1, 1), `overshoot`(0.34, 1.4, 0.64, 1)는 rift-grid와 같은 3차 베지어이고 `custom`은 `moves.curve`(CSS `cubic-bezier()`처럼 `x1, y1, x2, y2`, 읽을 수 없으면 glide)다. 곡선은 `moves.duration_ms`(기본 240 ms, 80~10000) 동안 간다 \[잠정\].
+- `moves.easing`("이동 곡선", 기본 `spring`): 키, 스트립, 오버뷰 밖의 동작처럼 손가락 없이 칸이 바뀔 때 화면이 가는 모양이다. `spring`은 전과 같다. `glide`(0.3, 0, 0.2, 1), `smooth`(0.65, 0, 0.35, 1), `snappy`(0.05, 0.7, 0.1, 1), `overshoot`(0.34, 1.4, 0.64, 1)는 rift-grid와 같은 3차 베지어이고, `expo_out`·`quint_out`·`back_out`·`elastic_out`·`bounce_out`은 easings.net의 함수 그대로다(베지어로는 출렁임과 튐을 그릴 수 없어 곡선은 베지어나 이름 붙은 함수다, `subline_motion::Curve`. 2026-10-17 사람 "easing curves는 몇개 더 추가해둬도 재밌을 거 같아. expo out, back out, elastic out 등등...")이며 `custom`은 `moves.curve`(CSS `cubic-bezier()`처럼 `x1, y1, x2, y2`, 읽을 수 없으면 glide)다. 곡선은 `moves.duration_ms`(기본 240 ms, 80~10000) 동안 간다 \[잠정\].
 - 손가락으로 던진 이동은 늘 스프링이다(손맛 원칙: 놓으면 손가락의 속도를 이은 스프링). 던진 스프링이 가는 동안 키로 또 옮겨도 스프링으로 잇는다.
 - 곡선이 가는 도중 또 옮기면 그때 보이는 자리와 속도에서 새 곡선이 시작한다: 남은 속도는 곡선을 따라 줄어든다(`t(1−x)²` 항). 뛰지도 덜컥이지도 않는다.
 - 격자 방식에서만 쓴다(리본 방식은 스프링). 움직임 줄이기가 켜지면 시간이 스프링처럼 세 배 짧아진다.
