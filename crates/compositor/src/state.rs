@@ -585,7 +585,11 @@ impl Subline {
             && let Some((window, p)) = placements.iter().find(|(w, _)| w.toplevel().unwrap().wl_surface() == &focus)
         {
             let origin_y = view.loc.y + offset.y + p.y - window.geometry().loc.y;
-            offset.y -= self.osk_shift(origin_y + cursor.loc.y + cursor.size.h).round() as i32;
+            // A cursor outside the window (a terminal looking back in its history) is lifted no
+            // further than the window's own bottom: more would not bring it into sight.
+            let geometry = window.geometry();
+            let bottom = (cursor.loc.y + cursor.size.h).clamp(geometry.loc.y, geometry.loc.y + geometry.size.h);
+            offset.y -= self.osk_shift(origin_y + bottom).round() as i32;
         }
         if commit {
             tracing::debug!(

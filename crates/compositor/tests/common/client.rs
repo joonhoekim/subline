@@ -74,6 +74,8 @@ pub struct PointerLog {
     pub holds: AtomicU32,
     /// The last pinch scale heard, in thousandths.
     pub pinch_scale: AtomicU32,
+    /// Where the pointer was last heard on the window, surface-local.
+    pub at: std::sync::Mutex<(f64, f64)>,
 }
 
 /// What the window asks of the compositor next.
@@ -89,6 +91,8 @@ pub enum Ask {
     Second(String),
     /// That second window (or the dialog) goes.
     CloseSecond,
+    /// The text input's cursor rectangle: x, y, width, height, surface-local.
+    Cursor(i32, i32, i32, i32),
 }
 
 /// A window like a browser's picture in picture: a title from the start, the app's size limits,
@@ -141,6 +145,12 @@ impl TestWindow {
 
     pub fn ask(&self, ask: Ask) {
         *self.ask.lock().unwrap() = Some(ask);
+    }
+
+    /// Asks, and waits until the window has taken the ask up (one waits at a time).
+    pub fn ask_now(&self, ask: Ask) {
+        self.ask(ask);
+        super::wait_for("the ask taken", || self.ask.lock().unwrap().is_none().then_some(()));
     }
 
     pub fn configured(&self) -> (u32, u32, bool) {
@@ -354,6 +364,12 @@ fn run(
             Some(Ask::Unfullscreen) => state.window.unset_fullscreen(),
             Some(Ask::Sync(done)) => Synced::then(&conn, &qh, move || done.store(true, Ordering::Relaxed)),
             Some(Ask::Title(title)) => state.window.set_title(title),
+            Some(Ask::Cursor(x, y, w, h)) => {
+                if let Some(input) = &state.text_input {
+                    input.set_cursor_rectangle(x, y, w, h);
+                    input.commit();
+                }
+            }
             Some(Ask::Second(title)) => {
                 let second = xdg.create_window(compositor.create_surface(&qh), WindowDecorations::None, &qh);
                 second.set_app_id("");
@@ -560,6 +576,9 @@ impl wayland_client::Dispatch<wl_pointer::WlPointer, PointerData> for State {
             wl_pointer::Event::Button { state: wayland_client::WEnum::Value(wl_pointer::ButtonState::Pressed), serial, .. } => {
                 state.pointer.buttons.fetch_add(1, Ordering::Relaxed);
                 state.move_from(serial);
+            }
+            wl_pointer::Event::Enter { surface_x, surface_y, .. } | wl_pointer::Event::Motion { surface_x, surface_y, .. } => {
+                *state.pointer.at.lock().unwrap() = (surface_x, surface_y);
             }
             wl_pointer::Event::Axis { axis, value, .. } => {
                 state.pointer.scrolls.fetch_add(1, Ordering::Relaxed);
