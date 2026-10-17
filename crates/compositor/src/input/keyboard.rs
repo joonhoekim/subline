@@ -126,7 +126,7 @@ impl Subline {
     /// The one key path. A release goes where its press went. A press: the system's keys (VT
     /// switch, Ctrl+Alt+Backspace unless locked), Esc during a drag, shortcuts, apps' global
     /// shortcuts, the open panel,
-    /// Esc in the overview, then who owns text input (`text_owner`): a shell field, a search
+    /// Esc in the overview, the arrows and Enter on home, then who owns text input (`text_owner`): a shell field, a search
     /// typed on home, the input method's grab, the built-in composition; the rest to the app. `compose` is false for the keys the
     /// OSK sends, which composes on its own and never starts a search.
     pub fn key_input(&mut self, keycode: Keycode, key_state: KeyState, time: InputTime, compose: bool) {
@@ -228,6 +228,11 @@ impl Subline {
                         state.keys.suppressed.push(code);
                         FilterResult::Intercept(None)
                     }
+                    None if state.home_key(sym, mods) => {
+                        state.keys.suppressed.push(code);
+                        state.key_repeat_start(code, mods, sym);
+                        FilterResult::Intercept(None)
+                    }
                     None if sym == Keysym::Escape
                         && !(mods.ctrl || mods.alt || mods.logo || mods.shift)
                         && state.desk().shell.view == View::Overview
@@ -274,9 +279,15 @@ impl Subline {
         let _ = self.loop_handle.insert_source(Timer::from_duration(delay), move |_, _, state| {
             let Some(repeat) = state.keys.repeat.filter(|r| r.started == started) else { return TimeoutAction::Drop };
             let evdev = repeat.code.saturating_sub(8);
-            if state.field.is_some() {
-                state.field_key(evdev, &repeat.mods, repeat.sym);
-            } else if !state.compose_key(evdev, &repeat.mods, repeat.sym) {
+            let taken = state.home_key(repeat.sym, &repeat.mods)
+                || match state.field.is_some() {
+                    true => {
+                        state.field_key(evdev, &repeat.mods, repeat.sym);
+                        true
+                    }
+                    false => state.compose_key(evdev, &repeat.mods, repeat.sym),
+                };
+            if !taken {
                 state.keys.repeat = None;
                 return TimeoutAction::Drop;
             }

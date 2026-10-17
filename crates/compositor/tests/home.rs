@@ -89,3 +89,55 @@ fn apps_installed_and_removed_show_without_a_restart() {
     fs::remove_file(&entry).unwrap();
     wait_for("it to go", || (!home_ids(&compositor).iter().any(|id| id == "test.new")).then_some(()));
 }
+
+#[test]
+fn arrow_keys_pick_what_enter_opens() {
+    const RIGHT_ALT: u32 = 100;
+    let (z, q, x, left, right, down, enter) = (44, 16, 45, 105, 106, 108, 28);
+    let press = |compositor: &Compositor, code: u32| {
+        compositor.send(Request::Key { code, pressed: true });
+        compositor.send(Request::Key { code, pressed: false });
+    };
+    let compositor = Compositor::start("952x1520");
+    let (apps, marks) = (compositor.data_home().join("applications"), compositor.dir().join("launched"));
+    fs::create_dir_all(&apps).unwrap();
+    fs::create_dir_all(&marks).unwrap();
+    for n in 1..=3 {
+        fs::write(apps.join(format!("test.zqx{n}.desktop")), format!("[Desktop Entry]\nType=Application\nName=Zqx {n}\nExec=touch {}/{n}\n", marks.display())).unwrap();
+    }
+    wait_for("home", || (compositor.state().view == View::Home).then_some(()));
+    let chosen = || match compositor.send(Request::HomeApps) {
+        Response::HomeApps(apps) => apps.into_iter().find(|a| a.chosen).map(|a| a.id),
+        other => panic!("unexpected {other:?}"),
+    };
+    wait_for("the apps", || home_ids(&compositor).iter().any(|id| id == "test.zqx3").then_some(()));
+    assert_eq!(chosen(), None, "nothing is picked before a key");
+    if compositor.state().osk_hangul {
+        press(&compositor, RIGHT_ALT);
+        wait_for("Latin", || (!compositor.state().osk_hangul).then_some(()));
+    }
+
+    for code in [z, q, x] {
+        press(&compositor, code);
+    }
+    wait_for("the search", || (home_ids(&compositor).len() == 3).then_some(()));
+    assert_eq!(chosen().as_deref(), Some("test.zqx1"), "a search picks its first");
+    for (code, id) in [(right, "test.zqx2"), (right, "test.zqx3"), (right, "test.zqx3"), (left, "test.zqx2"), (down, "test.zqx2")] {
+        press(&compositor, code);
+        assert_eq!(chosen().as_deref(), Some(id));
+    }
+    keep(&compositor, "home-chosen");
+    press(&compositor, enter);
+    wait_for("the second to open", || marks.join("2").exists().then_some(()));
+    assert!(!marks.join("1").exists());
+}
+
+/// A picture for a person to look at, when `SUBLINE_CHECK_SHOTS` names a folder.
+fn keep(c: &Compositor, name: &str) {
+    if let Some(dir) = std::env::var_os("SUBLINE_CHECK_SHOTS") {
+        let dir = std::path::PathBuf::from(dir);
+        fs::create_dir_all(&dir).unwrap();
+        c.wait_still();
+        c.send(Request::Screenshot { path: dir.join(format!("{name}.png")), output: None, shown: false });
+    }
+}

@@ -291,6 +291,9 @@ pub struct HomeApp {
     /// The icon, x, y, width, height in logical pixels from the display's corner; only icons
     /// wholly in sight are listed.
     pub rect: [i32; 4],
+    /// Picked with the arrow keys, or first in a search: what Enter opens.
+    #[serde(default)]
+    pub chosen: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

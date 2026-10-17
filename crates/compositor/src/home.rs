@@ -68,6 +68,9 @@ pub struct Home {
     hidden: Vec<String>,
     /// Counts the changes to `hidden`, for the pictures to follow.
     hidden_changes: u64,
+    /// The cell picked with the arrow keys, by its place among those shown, and the search it was
+    /// picked in: typing more picks again. While a search has none picked, its first is.
+    chosen: Option<(String, usize)>,
     /// How many times home has been drawn into its texture.
     pub bakes: u64,
     /// Counts the times the apps are read again, for the pictures to follow.
@@ -150,6 +153,17 @@ impl Home {
         found
     }
 
+    fn chosen(&self, query: &str) -> Option<usize> {
+        match &self.chosen {
+            Some((q, at)) if q == query => Some(*at),
+            _ => (!query.trim().is_empty()).then_some(0),
+        }
+    }
+
+    pub fn forget_chosen(&mut self) {
+        self.chosen = None;
+    }
+
     /// The apps matching `query` (every one when it is empty): names that start with it first,
     /// then names with it inside, then generic names and keywords, each by name.
     fn shown(&mut self, query: &str) -> Vec<usize> {
@@ -220,6 +234,8 @@ pub struct HomeFacts {
     pub keys: Option<i32>,
     /// `appearance.text_scale`.
     pub text: f64,
+    /// The cell the keys picked, by its place among those shown.
+    pub chosen: Option<usize>,
 }
 
 /// Where home's parts sit under its top at a text size: the date, the search field and the
@@ -398,6 +414,11 @@ impl Home {
             self.bakes += 1;
         }
 
+        // The picked cell's plate goes behind the picture, never drawn into it.
+        let plate = facts.chosen.and_then(|at| cells.get(at)).map(|c| {
+            let loc = c.icon.loc - Point::from(((CELL.0 - ICON) / 2 - 6, 6)) + Point::from((0, key.offset));
+            Rectangle::<i32, Logical>::new(loc, (CELL.0 - 12, CELL.1 - 18).into())
+        }).filter(|p| area.contains_rect(*p));
         let mut elements = Vec::new();
         for (i, (slot, share)) in slots.iter().enumerate() {
             let lift = ((1.0 - slot.alpha) * RISE + (1.0 - share) * view.size.h as f64).round() as i32;
@@ -408,6 +429,10 @@ impl Home {
                 }
             } else if let Some(whole) = R::kept(&mut baked.whole).as_mut() {
                 elements.push(whole.element(i, origin, view.size, scale, slot.alpha));
+            }
+            if let Some(plate) = plate.filter(|_| slot.active) {
+                let at = plate.loc - view.loc + origin;
+                elements.extend(draw.paint.rounded(plate.size, crate::parts::radius(14), role(Role::HomeSelection), scale).shell(&mut *draw.renderer, at, scale, 0.6 * slot.alpha as f32));
             }
         }
         tracing::debug!(slots = slots.len(), baked = baked_now, us = start.elapsed().as_micros() as u64, "home frame");
@@ -573,7 +598,9 @@ pub struct HomeBaked {
 impl Subline {
     /// What home shows that is not its own, now.
     pub fn home_facts(&self) -> HomeFacts {
-        HomeFacts { query: self.home_query(), field: self.home_search().map(|f| f.selected), keys: self.osk_rect().map(|(_, r)| r.loc.y), text: self.settings.number("appearance.text_scale") }
+        let query = self.home_query();
+        let chosen = self.home.chosen(&query);
+        HomeFacts { query, field: self.home_search().map(|f| f.selected), keys: self.osk_rect().map(|(_, r)| r.loc.y), text: self.settings.number("appearance.text_scale"), chosen }
     }
 
     /// Home's cells on the display at hand.
@@ -595,14 +622,16 @@ impl Subline {
         }
         let Some(view) = self.viewport() else { return Vec::new() };
         let Some((cells, area, _)) = self.home_cells(self.home_offset(Instant::now())) else { return Vec::new() };
+        let chosen = self.home_facts().chosen;
         let apps = self.home.apps.as_deref().unwrap_or_default();
         cells
             .iter()
-            .filter(|c| area.contains_rect(c.icon))
-            .filter_map(|c| {
+            .enumerate()
+            .filter(|(_, c)| area.contains_rect(c.icon))
+            .filter_map(|(i, c)| {
                 let app = apps.get(c.app)?;
                 let at = c.icon.loc - view.loc;
-                Some(subline_ipc::HomeApp { id: app.id.clone(), name: app.name.clone(), rect: [at.x, at.y, c.icon.size.w, c.icon.size.h] })
+                Some(subline_ipc::HomeApp { id: app.id.clone(), name: app.name.clone(), rect: [at.x, at.y, c.icon.size.w, c.icon.size.h], chosen: chosen == Some(i) })
             })
             .collect()
     }
@@ -687,11 +716,64 @@ impl Subline {
         self.osk_wake();
     }
 
+    /// Enter in the search: the cell picked, or else the first.
     pub fn home_submit(&mut self) {
         let query = self.home_query();
-        if let Some(&first) = self.home.shown(&query).first() {
-            self.home_launch(first);
+        let shown = self.home.shown(&query);
+        if let Some(&app) = shown.get(self.home.chosen(&query).unwrap_or(0)).or(shown.first()) {
+            self.home_launch(app);
             self.home_search_end();
+        }
+    }
+
+    /// The arrow keys pick a cell, row by row and one by one, and the grid scrolls to it; Enter
+    /// opens it. In the search, or on home with no field.
+    pub fn home_key(&mut self, sym: Keysym, mods: &ModifiersState) -> bool {
+        if self.modal().is_some() || self.desk().shell.view != View::Home || self.empty_shown() || mods.ctrl || mods.alt || mods.logo {
+            return false;
+        }
+        if self.field.is_some() && self.home_search().is_none() {
+            return false;
+        }
+        let query = self.home_query();
+        let chosen = self.home.chosen(&query);
+        let Some(view) = self.viewport() else { return false };
+        let columns = columns(view) as usize;
+        let count = self.home.shown(&query).len();
+        let to = match sym {
+            Keysym::Return | Keysym::KP_Enter if self.field.is_none() => {
+                let Some(at) = chosen else { return false };
+                if let Some(&app) = self.home.shown(&query).get(at) {
+                    self.home_launch(app);
+                }
+                self.home.chosen = None;
+                return true;
+            }
+            _ if count == 0 => return matches!(sym, Keysym::Up | Keysym::Down | Keysym::Left | Keysym::Right),
+            Keysym::Left | Keysym::Right | Keysym::Up | Keysym::Down if chosen.is_none() => 0,
+            Keysym::Left => chosen.unwrap().saturating_sub(1),
+            Keysym::Right => (chosen.unwrap() + 1).min(count - 1),
+            Keysym::Up => chosen.unwrap().checked_sub(columns).unwrap_or(chosen.unwrap()),
+            // Down from a row over a shorter last one lands on its last cell.
+            Keysym::Down if chosen.unwrap() / columns < (count - 1) / columns => (chosen.unwrap() + columns).min(count - 1),
+            Keysym::Down => chosen.unwrap(),
+            _ => return false,
+        };
+        self.home.chosen = Some((query, to));
+        self.home_show_cell(to / columns);
+        self.request_redraw();
+        true
+    }
+
+    /// Scrolls the grid as little as brings row `row` wholly into its area.
+    fn home_show_cell(&mut self, row: usize) {
+        let Some((_, area, min)) = self.home_cells(0.0) else { return };
+        let now = Instant::now();
+        let (top, h) = (row as f64 * CELL.1 as f64, area.size.h as f64);
+        let (lo, hi) = (-top, h - top - CELL.1 as f64);
+        let target = self.home.scroll.slide.target.clamp(lo, hi.max(lo)).clamp(min, 0.0);
+        if target != self.home.scroll.slide.target {
+            self.home.scroll.slide.aim(target, now, self.recognizer.config.spring_omega);
         }
     }
 
