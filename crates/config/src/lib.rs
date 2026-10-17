@@ -398,18 +398,18 @@ pub static KNOBS: &[Knob] = &[
     },
     flag("overview.fit", || tr!("setting-overview-fit"), false, || tr!("setting-overview-fit-about")),
     number("overview.zoom", || tr!("setting-overview-zoom"), 0.5, 0.2, 0.99, Unit::Times, || tr!("setting-overview-zoom-about")),
-    flag("overview.whole_fit", || tr!("setting-overview-whole-fit"), false, || tr!("setting-overview-whole-fit-about")),
+    flag("overview.whole_fit", || tr!("setting-overview-whole-fit"), true, || tr!("setting-overview-whole-fit-about")),
     number("overview.whole_zoom", || tr!("setting-overview-whole-zoom"), 0.25, 0.1, 0.9, Unit::Times, || tr!("setting-overview-whole-zoom-about")),
     Knob {
         key: "overview.follow",
         title: || tr!("setting-overview-follow"),
         kind: Kind::Choice(&["center", "reveal"]),
-        default: Value::Choice("reveal"),
+        default: Value::Choice("center"),
         unit: Unit::Plain,
         about: || tr!("setting-overview-follow-about"),
     },
     flag("overview.whole_follow", || tr!("setting-overview-whole-follow"), true, || tr!("setting-overview-whole-follow-about")),
-    number("overview.gap", || tr!("setting-overview-gap"), 0.04, 0.0, 0.1, Unit::ShorterSide, || tr!("setting-overview-gap-about")),
+    number("overview.gap", || tr!("setting-overview-gap"), 0.02, 0.0, 0.1, Unit::ShorterSide, || tr!("setting-overview-gap-about")),
     flag("overview.esc", || tr!("setting-overview-esc"), true, || tr!("setting-overview-esc-about")),
     flag("overview.list", || tr!("setting-overview-list"), false, || tr!("setting-overview-list-about")),
     flag("overview.labels", || tr!("setting-overview-labels"), true, || tr!("setting-overview-labels-about")),
@@ -422,7 +422,7 @@ pub static KNOBS: &[Knob] = &[
         about: || tr!("setting-overview-labels-at-about"),
     },
     flag("moves.map", || tr!("setting-moves-map"), true, || tr!("setting-moves-map-about")),
-    number("moves.map_ms", || tr!("setting-moves-map-ms"), 700.0, 200.0, 3000.0, Unit::Ms, || tr!("setting-moves-map-ms-about")),
+    number("moves.map_ms", || tr!("setting-moves-map-ms"), 300.0, 200.0, 3000.0, Unit::Ms, || tr!("setting-moves-map-ms-about")),
     flag("moves.grid_fade", || tr!("setting-moves-grid-fade"), true, || tr!("setting-moves-grid-fade-about")),
     flag("moves.carry", || tr!("setting-moves-carry"), true, || tr!("setting-moves-carry-about")),
     Knob {
@@ -550,7 +550,7 @@ pub static KNOBS: &[Knob] = &[
         about: || tr!("setting-appearance-accent-about"),
     },
     color("appearance.accent_color", || tr!("setting-appearance-accent-color"), [0x35, 0x84, 0xe4], || tr!("setting-appearance-accent-color-about")),
-    text("appearance.look", || tr!("setting-appearance-look"), "default", || tr!("setting-appearance-look-about")),
+    text("appearance.look", || tr!("setting-appearance-look"), "dots", || tr!("setting-appearance-look-about")),
     flag("appearance.dark", || tr!("setting-appearance-dark"), true, || tr!("setting-appearance-dark-about")),
     flag("appearance.sync_apps", || tr!("setting-appearance-sync-apps"), true, || tr!("setting-appearance-sync-apps-about")),
     number("appearance.text_scale", || tr!("setting-appearance-text-scale"), 1.0, 0.8, 1.6, Unit::Times, || tr!("setting-appearance-text-scale-about")),
@@ -1791,12 +1791,12 @@ mod tests {
         assert!(Settings::default().flag("overview.labels"), "the labels show unless turned off");
         assert!(!Settings::default().flag("overview.fit"), "two stages unless asked for one");
         assert_eq!(Settings::default().number("overview.whole_zoom"), 0.25);
-        assert_eq!(Settings::default().number("overview.gap"), 0.04);
+        assert_eq!(Settings::default().number("overview.gap"), 0.02);
         let (s, warnings) = Settings::parse("[overview]\ngap = 0\nfit = false\n");
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!((s.number("overview.gap"), s.flag("overview.fit")), (0.0, false));
         let (s, warnings) = Settings::parse("[overview]\ngap = 0.2\n");
-        assert_eq!((s.number("overview.gap"), warnings.len()), (0.04, 1));
+        assert_eq!((s.number("overview.gap"), warnings.len()), (0.02, 1));
         let (s, warnings) = Settings::parse("[overview]\nzoom = 0.3\n");
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(s.number("overview.zoom"), 0.3);

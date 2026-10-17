@@ -36,7 +36,7 @@
 `contrast`는 보기 쉬움을 위한 것이다 \[잠정\]: 글자는 모두 검정에 7:1을 넘고(흐린 글자도 #aaaaaa), 강조색은 검정 바탕과 그 위의 흰 글자(알림 개수, 고른 줄) 둘 다에 4.5:1을 넘는 파랑(#006cff)이다. 노랑은 검정에는 더 잘 보이지만 셸이 강조색 위에 흰 글자를 쓰는 자리에서 읽히지 않아 고르지 않았다(`look.rs`의 시험이 비를 확인한다). 설정 앱의 접근성 페이지에는 줄을 따로 두지 않았다: 같은 설정이 두 곳에 있게 되므로, 설정 찾기의 낱말(고대비, contrast)이 모양 페이지로 이끈다.
 `braun`의 주황 칠 위 미색 글자는 비가 2.4:1이라 고대비가 아니다 \[잠정\].
 
-- `appearance.look`("모양 묶음", 기본 `default` \[잠정\]): `default`, `dots`, `segment`, `contrast`, `terminal`, `braun`, 또는 사용자 묶음 파일의 이름. 바꾸면 바로 걸린다.
+- `appearance.look`("모양 묶음", 기본 `dots` \[잠정\], 2026-10-17 사람 "응, 다섯 개 다 기본값으로 올려줘. dots 만 좀 고민이긴 한데, 일단 올려두자.". 전에는 `default`): `default`, `dots`, `segment`, `contrast`, `terminal`, `braun`, 또는 사용자 묶음 파일의 이름. 바꾸면 바로 걸린다.
 - 묶음은 어두운 판만 있어도 된다(사람 결정: "dark only theme"). 종이를 뺀 내장 묶음은 `appearance.dark`와 상관없이 어둡다. `appearance.dark`는 앱에 알리는 값으로 남는다. 밝은 묶음(`[follow] apps = "light"`, 내장은 종이)은 `appearance.dark`를 덮어 앱에 밝게 알린다(2026-10-16 사람 결정, [종이와 유리](../proposals/looks-paper-glass.md)). 제어 센터의 다크 모드 타일은 설정값을 그대로 보인다.
 - 화면마다 고르는 것은 묶음보다 앞선다: `panel.system_style`에 `follow`(기본 \[잠정\])를 더했다. `follow`면 묶음이 정한다(`Base::system_style`): `dots`·`segment`·`contrast`·`terminal`은 점, `default`·`braun`은 목록이다. `lock.style`은 그대로다(기본 E가 이미 점 모양이다).
 - 눌리는 자리의 크기와 위치는 묶음과 상관없이 같다. 시험의 좌표가 묶음마다 같은 이유다.
