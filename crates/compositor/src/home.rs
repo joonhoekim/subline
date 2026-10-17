@@ -172,7 +172,8 @@ impl Home {
     fn chosen(&self, query: &str) -> Option<usize> {
         match &self.chosen {
             Some((q, at)) if q == query => Some(*at),
-            _ => (!query.trim().is_empty()).then_some(0),
+            // The palette alone picks nothing, for Enter not to do what happens to be first.
+            _ => (!query.trim().is_empty() && query.trim() != ">").then_some(0),
         }
     }
 

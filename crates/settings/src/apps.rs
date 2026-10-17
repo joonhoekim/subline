@@ -1,6 +1,7 @@
 //! 앱: which app opens what (the default for a kind of file or link, kept by GIO in
 //! mimeapps.list), the apps pinned to the dock (pinned.rs), the apps made here (launchers.rs),
-//! the apps home leaves out (hidden.rs), and the apps started at login (autostart.rs).
+//! the apps home leaves out (hidden.rs), one's own commands for home's palette (commands.rs),
+//! and the apps started at login (autostart.rs).
 
 use std::{cell::Cell, rc::Rc};
 
@@ -8,7 +9,7 @@ use adw::prelude::*;
 use gtk::gio;
 use subline_i18n::tr;
 
-use crate::{autostart, hidden, launchers, pages::PageCtx, pinned, ui::Ui, widgets};
+use crate::{autostart, commands, hidden, launchers, pages::PageCtx, pinned, ui::Ui, widgets};
 
 pub struct FileKind {
     pub title: fn() -> String,
@@ -100,6 +101,9 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     page.add(&pinned::group(ui, file, &page));
     page.add(&launchers::group(ui, &page));
     page.add(&hidden::group(ui, file, &page));
+    for group in commands::groups(file) {
+        page.add(&group);
+    }
     page.add(&autostart::group(ui, &page));
     page
 }

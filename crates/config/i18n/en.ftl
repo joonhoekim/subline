@@ -337,6 +337,7 @@ warning-not-string-list = { $key } must be a list of strings
 warning-grid-size-odd = { $key }: grid rows and columns are odd, so it reads as { $size }
 warning-grid-size-form = { $key } must look like "COLUMNSxROWS" (1–9, e.g. "5x3"). Using workspaces.count and columns
 warning-pip-rules = pip.rules must be a list of tables with app_id and title strings
+warning-commands = home.commands must be a list of tables with name and run strings (and a true or false terminal)
 warning-pip-rule-empty = pip.rules: a rule with neither app_id nor title picks nothing and is left out
 warning-unknown-tile = control_center.tiles: no tile called { $name }
 warning-pinned-app-not-string = dock.pinned: apps must be strings

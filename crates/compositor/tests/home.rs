@@ -341,3 +341,28 @@ fn apps_opened_come_first_in_a_row_of_their_own() {
     wait_for("no row", || frequent().is_empty().then_some(()));
     assert!(fs::read_to_string(compositor.dir().join("subline/launches.json")).unwrap().contains("test.zz2"));
 }
+
+#[test]
+fn a_command_palette_after_the_prompt() {
+    let (shift, dot, enter) = (42, 52, 28);
+    let compositor = Compositor::start_configured("952x1520", 0, "[home]\ncommands = [{ name = \"Zap Notes\", run = \"true\" }]\n");
+    wait_for("home", || (compositor.state().view == View::Home).then_some(()));
+    compositor.wait_still();
+    type_keys(&compositor, &[]);
+    compositor.send(Request::Key { code: shift, pressed: true });
+    type_keys(&compositor, &[dot]);
+    compositor.send(Request::Key { code: shift, pressed: false });
+    let rows = wait_for("the palette", || Some(found(&compositor)).filter(|r| !r.is_empty()));
+    assert_eq!((rows[0].title.as_str(), rows[0].note.as_str()), ("Zap Notes", "true"), "one's own first");
+    assert_eq!(rows[1].title, "독 열고 닫기", "then the shell's actions, those of a window last: {rows:?}");
+    assert!(!rows.iter().any(|r| r.title == "홈"), "but not home");
+    assert!(!rows.iter().any(|r| r.chosen), "the prompt alone picks nothing");
+    assert!(home_ids(&compositor).is_empty(), "nor shows apps");
+
+    type_keys(&compositor, &[24, 47, 18, 19]);
+    let rows = wait_for("the filter", || Some(found(&compositor)).filter(|r| r.first().is_some_and(|r| r.title == "오버뷰")));
+    assert!(rows[0].chosen);
+    assert_eq!(rows.last().unwrap().title, "over", "and what was typed, to run");
+    type_keys(&compositor, &[enter]);
+    wait_for("the overview", || (compositor.state().view == View::Overview).then_some(()));
+}

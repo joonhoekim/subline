@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use subline_i18n::tr;
 
+pub mod commands;
 pub mod displays;
 pub mod file;
 mod i18n;
@@ -663,6 +664,8 @@ pub struct Settings {
     pub control_center_tiles: Option<Vec<String>>,
     /// `[pip] rules`: windows that are picture in picture besides the browsers' own.
     pub pip_rules: Vec<pip::Rule>,
+    /// `[home] commands`, as written.
+    pub commands: Vec<commands::Command>,
 }
 
 /// Control center's tiles by their names in `[control_center] tiles`, in their order when it is
@@ -671,7 +674,7 @@ pub const CONTROL_CENTER_TILES: [&str; 12] = ["wifi", "bluetooth", "airplane", "
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), given: BTreeSet::new(), bindings: Vec::new(), workspace_names: Vec::new(), grid_names: BTreeMap::new(), grid_sizes: BTreeMap::new(), dock_pinned: Vec::new(), home_hidden: Vec::new(), background_image: String::new(), touch_output: String::new(), display_shader: String::new(), control_center_tiles: None, pip_rules: Vec::new() }
+        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), given: BTreeSet::new(), bindings: Vec::new(), workspace_names: Vec::new(), grid_names: BTreeMap::new(), grid_sizes: BTreeMap::new(), dock_pinned: Vec::new(), home_hidden: Vec::new(), background_image: String::new(), touch_output: String::new(), display_shader: String::new(), control_center_tiles: None, pip_rules: Vec::new(), commands: Vec::new() }
     }
 }
 
@@ -796,6 +799,10 @@ impl Settings {
                 }
                 if key == "pip.rules" {
                     settings.pip_rules = pip::read(value, &mut warnings);
+                    continue;
+                }
+                if key == "home.commands" {
+                    settings.commands = commands::read(value, &mut warnings);
                     continue;
                 }
                 if key == "touch.output" {

@@ -337,6 +337,7 @@ warning-not-string-list = { $key }는 문자열 목록이어야 합니다
 warning-grid-size-odd = { $key }: 격자의 줄과 칸은 홀수라 { $size }로 읽습니다
 warning-grid-size-form = { $key }는 "칸x줄" 꼴(1~9, 예: "5x3")이어야 합니다. workspaces.count와 columns를 씁니다
 warning-pip-rules = pip.rules는 app_id와 title 문자열을 가진 표의 목록이어야 합니다
+warning-commands = home.commands는 name과 run 문자열(그리고 참거짓 terminal)을 가진 표의 목록이어야 합니다
 warning-pip-rule-empty = pip.rules: app_id도 title도 없는 규칙은 아무것도 고르지 않아 뺍니다
 warning-unknown-tile = control_center.tiles: 모르는 타일 { $name }
 warning-pinned-app-not-string = dock.pinned: 앱은 문자열이어야 합니다

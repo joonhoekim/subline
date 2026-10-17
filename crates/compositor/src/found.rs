@@ -1,5 +1,5 @@
-//! What home's search finds besides apps, each shown as a row: the answer to arithmetic, a
-//! command to run, open windows, settings.
+//! What home's search finds besides apps, each shown as a row: the answer to arithmetic, open
+//! windows, settings; after `>`, the palette of one's own commands and the shell's actions.
 
 use smithay::{desktop::Window, reexports::calloop::channel};
 use subline_i18n::tr;
@@ -9,6 +9,8 @@ use crate::state::Subline;
 
 const WINDOWS: usize = 5;
 const SETTINGS: usize = 4;
+/// Actions with no sense on home: home itself, and Alt+Tab's, which go by the held modifier.
+const NOT_IN_PALETTE: [&str; 3] = ["home", "cycle-windows", "cycle-windows-back"];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Found {
@@ -23,7 +25,10 @@ pub struct Found {
 pub enum FoundKind {
     /// Copied when chosen.
     Answer(String),
-    Run { command: String, terminal: bool },
+    /// `mine`: one of `[home] commands`, else the text typed after `>`.
+    Run { command: String, terminal: bool, mine: bool },
+    /// A shell action by its name, done as its key would.
+    Action(String),
     Window(u64),
     Setting { page: String, key: Option<String> },
 }
@@ -31,7 +36,7 @@ pub enum FoundKind {
 impl FoundKind {
     /// Shown over the apps, before anything else; the rest follow them under titles.
     pub fn first(&self) -> bool {
-        matches!(self, FoundKind::Answer(_) | FoundKind::Run { .. })
+        matches!(self, FoundKind::Answer(_))
     }
 
     /// The title over its kind's rows.
@@ -39,7 +44,10 @@ impl FoundKind {
         match self {
             FoundKind::Window(_) => Some(tr!("home-found-windows")),
             FoundKind::Setting { .. } => Some(tr!("home-found-settings")),
-            _ => None,
+            FoundKind::Run { mine: true, .. } => Some(tr!("home-found-mine")),
+            FoundKind::Action(_) => Some(tr!("home-found-actions")),
+            FoundKind::Run { mine: false, .. } => Some(tr!("home-found-run")),
+            FoundKind::Answer(_) => None,
         }
     }
 }
@@ -72,22 +80,8 @@ impl Subline {
         if query.is_empty() {
             return Vec::new();
         }
-        if let Some(command) = query.strip_prefix('>') {
-            let command = command.trim();
-            if command.is_empty() {
-                return Vec::new();
-            }
-            let run = |terminal: bool, note: String, icon: &str| Found {
-                kind: FoundKind::Run { command: command.to_owned(), terminal },
-                title: command.to_owned(),
-                note,
-                icon: Some(icon.to_owned()),
-            };
-            let mut found = vec![run(false, tr!("home-run"), "system-run-symbolic")];
-            if *self.found_sources.terminal.get_or_insert_with(|| crate::terminal::find().is_some()) {
-                found.push(run(true, tr!("home-run-terminal"), "utilities-terminal-symbolic"));
-            }
-            return found;
+        if let Some(rest) = query.strip_prefix('>') {
+            return self.palette(rest.trim());
         }
         let mut found = Vec::new();
         if let Some(answer) = subline_desktop::calc::answer(query) {
@@ -111,6 +105,55 @@ impl Subline {
                     icon: Some(e.icon.clone()).filter(|i| !i.is_empty()).or(settings_icon.clone()),
                 }),
         );
+        found
+    }
+
+    /// One's own commands and the shell's actions with every word of `rest`, all of them for
+    /// none; then `rest` itself to run.
+    fn palette(&mut self, rest: &str) -> Vec<Found> {
+        let words = words(rest);
+        let keeps = |text: String| words.is_empty() || has_words(&words, &text.to_lowercase());
+        let mut found: Vec<Found> = self
+            .settings
+            .commands
+            .iter()
+            .filter(|c| keeps(format!("{}\n{}", c.name, c.run)))
+            .map(|c| Found {
+                kind: FoundKind::Run { command: c.run.clone(), terminal: c.terminal, mine: true },
+                title: c.name.clone(),
+                note: c.run.clone(),
+                icon: Some(if c.terminal { "utilities-terminal-symbolic" } else { "system-run-symbolic" }.to_owned()),
+            })
+            .collect();
+        let main = match self.keys.mod_key {
+            crate::action::ModKey::Super => "Super",
+            crate::action::ModKey::Alt => "Alt",
+        };
+        // The shell's own first; those that move the focused window after.
+        let of_window = |n: &str| n.starts_with("focus-") || n.starts_with("move-") || ["cycle-column-width", "widen-column", "narrow-column", "maximize-tile", "toggle-fullscreen", "close-window"].contains(&n);
+        let mut actions: Vec<_> = subline_config::ACTIONS.iter().filter(|a| !NOT_IN_PALETTE.contains(&a.name)).collect();
+        actions.sort_by_key(|a| of_window(a.name));
+        for action in actions {
+            let label = action.label();
+            if !keeps(format!("{label}\n{}", action.name)) {
+                continue;
+            }
+            let key = self.keys.bindings.iter().find(|b| b.action == action.name).map(|b| b.combo.replace("Mod", main)).unwrap_or_default();
+            found.push(Found { kind: FoundKind::Action(action.name.to_owned()), title: label, note: key, icon: Some("applications-system-symbolic".to_owned()) });
+        }
+        if rest.is_empty() {
+            return found;
+        }
+        let run = |terminal: bool, note: String, icon: &str| Found {
+            kind: FoundKind::Run { command: rest.to_owned(), terminal, mine: false },
+            title: rest.to_owned(),
+            note,
+            icon: Some(icon.to_owned()),
+        };
+        found.push(run(false, tr!("home-run"), "system-run-symbolic"));
+        if *self.found_sources.terminal.get_or_insert_with(|| crate::terminal::find().is_some()) {
+            found.push(run(true, tr!("home-run-terminal"), "utilities-terminal-symbolic"));
+        }
         found
     }
 
@@ -188,7 +231,7 @@ impl Subline {
                 self.haptic("tick");
                 self.request_redraw();
             }
-            FoundKind::Run { command, terminal } => {
+            FoundKind::Run { command, terminal, .. } => {
                 let command = match terminal {
                     true => match crate::terminal::find() {
                         Some(t) => t.command(Some(command)),
@@ -198,6 +241,11 @@ impl Subline {
                 };
                 self.home_search_end();
                 self.launch(&command, None);
+            }
+            FoundKind::Action(name) => {
+                let Ok(action) = serde_json::from_value::<subline_ipc::Action>(name.as_str().into()) else { return };
+                self.home_search_end();
+                self.perform_bound(crate::action::Bound::Action(action));
             }
             FoundKind::Window(id) => {
                 let window = self.grids.windows().find(|w| crate::ipc::ipc_window(w).id == *id).cloned();
