@@ -16,25 +16,40 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// The keys of an entry's [Desktop Entry] group; the first of a repeated key wins.
+/// The keys of an entry's [Desktop Entry] group, and of its [Desktop Action ..] groups; the
+/// first of a repeated key wins.
 #[derive(Debug, Default)]
 pub struct Entry {
     keys: HashMap<String, String>,
+    actions: HashMap<String, Entry>,
 }
 
 impl Entry {
     pub fn parse(text: &str) -> Self {
-        let mut keys = HashMap::new();
-        let mut in_entry = false;
+        let mut entry = Self::default();
+        let mut group: Option<Option<String>> = None;
         for line in text.lines() {
             let line = line.trim();
             if line.starts_with('[') {
-                in_entry = line == "[Desktop Entry]";
-            } else if in_entry && let Some((k, v)) = line.split_once('=') {
+                group = match line.strip_prefix("[Desktop Action ").and_then(|l| l.strip_suffix(']')) {
+                    Some(id) => Some(Some(id.to_owned())),
+                    None => (line == "[Desktop Entry]").then_some(None),
+                };
+            } else if let (Some(group), Some((k, v))) = (&group, line.split_once('=')) {
+                let keys = match group {
+                    Some(id) => &mut entry.actions.entry(id.clone()).or_default().keys,
+                    None => &mut entry.keys,
+                };
                 keys.entry(k.trim().to_owned()).or_insert_with(|| unescape(v.trim()));
             }
         }
-        Self { keys }
+        entry
+    }
+
+    /// The actions `Actions` lists, in its order, each with its group's keys; listed ones
+    /// without a group are left out.
+    pub fn actions(&self) -> Vec<(&str, &Entry)> {
+        self.get("Actions").unwrap_or("").split(';').filter(|id| !id.is_empty()).filter_map(|id| Some((id, self.actions.get(id)?))).collect()
     }
 
     pub fn read(path: &Path) -> Option<Self> {
@@ -181,6 +196,14 @@ mod tests {
         assert_eq!(entry.localized("Name", "en_US"), Some("Editor"));
         assert!(entry.flag("NoDisplay"));
         assert_eq!(entry.get("StartupWMClass"), None);
+    }
+
+    #[test]
+    fn actions_in_their_listed_order() {
+        let entry = Entry::parse("[Desktop Entry]\nName=Web\nActions=private;new;gone;\n[Desktop Action new]\nName=New Window\nName[ko]=새 창\nExec=web --new\n[Desktop Action private]\nName=Private\nExec=web --private\n[Other]\nExec=no\n");
+        let actions: Vec<_> = entry.actions().into_iter().map(|(id, a)| (id, a.localized("Name", "ko_KR"), a.get("Exec"))).collect();
+        assert_eq!(actions, [("private", Some("Private"), Some("web --private")), ("new", Some("새 창"), Some("web --new"))]);
+        assert_eq!(entry.get("Exec"), None, "an action's keys are not the entry's");
     }
 
     #[test]

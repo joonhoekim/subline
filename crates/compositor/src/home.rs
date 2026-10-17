@@ -54,6 +54,8 @@ pub struct App {
     terminal: bool,
     /// SingleMainWindow: opening it again goes to the window it has.
     single: bool,
+    /// Its desktop actions ("New Window"), by name, with their commands.
+    actions: Vec<(String, String)>,
 }
 
 #[derive(Default)]
@@ -71,6 +73,7 @@ pub struct Home {
     /// The cell picked with the arrow keys, by its place among those shown, and the search it was
     /// picked in: typing more picks again. While a search has none picked, its first is.
     chosen: Option<(String, usize)>,
+    menu: Option<HomeMenu>,
     /// How many times home has been drawn into its texture.
     pub bakes: u64,
     /// Counts the times the apps are read again, for the pictures to follow.
@@ -194,6 +197,25 @@ impl Home {
         found.sort();
         found.into_iter().map(|(_, i)| i).collect()
     }
+}
+
+/// An app's menu, opened by a long press or a right click on its icon, on the display it was
+/// opened on; it closes if the search changes under it.
+struct HomeMenu {
+    app: usize,
+    output: smithay::output::Output,
+    query: String,
+    /// The app's icon as it was then.
+    icon: Rectangle<i32, Logical>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum HomeChoice {
+    /// One of the app's desktop actions.
+    Action(usize),
+    Pin,
+    Unpin,
+    Hide,
 }
 
 /// A finger panning home: up or down over an empty cell it raises or lowers home over the
@@ -691,6 +713,9 @@ impl Subline {
         if self.modal().is_some() || self.desk().shell.view != View::Home {
             return false;
         }
+        if self.home_menu_close() {
+            return true;
+        }
         if self.home_search().is_some() {
             self.home_search_end();
             return true;
@@ -868,15 +893,142 @@ impl Subline {
             self.go_to_window(&window);
             return;
         }
+        let Some(exec) = self.home.apps().get(index).map(|a| a.exec.clone()) else { return };
+        self.app_run(index, &exec, from);
+    }
+
+    /// `exec`: the app's own command or one of its actions'.
+    fn app_run(&mut self, index: usize, exec: &str, from: Option<Rectangle<i32, Logical>>) {
         let Some(app) = self.home.apps().get(index) else { return };
         let command = if app.terminal {
             let Some(terminal) = crate::terminal::find() else { return };
-            terminal.command(Some(&app.exec))
+            terminal.command(Some(exec))
         } else {
-            app.exec.clone()
+            exec.to_owned()
         };
         let card = from.map(|from| crate::launch::Card::new(app.icon.clone(), app.name.clone(), from));
         self.launch(&command, card);
+    }
+
+    /// App `app`'s icon where home shows it on the display at hand.
+    fn home_icon_of(&mut self, app: usize) -> Option<Rectangle<i32, Logical>> {
+        let offset = self.home_offset(Instant::now());
+        self.home_cells(offset)?.0.into_iter().find(|c| c.app == app).map(|c| c.icon)
+    }
+
+    /// Opens app `app`'s menu by its icon.
+    pub fn home_menu_open(&mut self, app: usize) {
+        let (Some(icon), Some(output)) = (self.home_icon_of(app), self.current_output().cloned()) else { return };
+        let query = self.home_query();
+        self.home.menu = Some(HomeMenu { app, output, query, icon });
+        self.haptic("tick");
+        self.request_redraw();
+    }
+
+    /// Whether there was a menu to close.
+    pub fn home_menu_close(&mut self) -> bool {
+        let open = self.home.menu.take().is_some();
+        if open {
+            self.request_redraw();
+        }
+        open
+    }
+
+    pub fn home_menu_is_open(&self) -> bool {
+        self.home.menu.is_some()
+    }
+
+    /// The open menu's title and choices: the app's actions, pinning, hiding.
+    fn home_menu_choices(&mut self) -> Option<(String, Vec<(HomeChoice, String)>)> {
+        let query = self.home_query();
+        let index = self.home.menu.as_ref().filter(|m| m.query == query)?.app;
+        let pinned = self.settings.dock_pinned.clone();
+        let is_pinned = pinned.iter().any(|p| self.home.find(p) == Some(index));
+        let app = self.home.app(index)?;
+        let mut choices: Vec<_> = app.actions.iter().enumerate().map(|(i, (name, _))| (HomeChoice::Action(i), name.clone())).collect();
+        choices.push(if is_pinned { (HomeChoice::Unpin, tr!("home-unpin")) } else { (HomeChoice::Pin, tr!("dock-pin")) });
+        choices.push((HomeChoice::Hide, tr!("home-hide")));
+        Some((app.name.clone(), choices))
+    }
+
+    /// The open menu on a display showing `view`: under the app's cell, or over it when the
+    /// grid ends too soon under it. Its panel, title and rows.
+    #[allow(clippy::type_complexity)]
+    fn home_menu_on(&mut self, view: Rectangle<i32, Logical>) -> Option<(Rectangle<i32, Logical>, String, Vec<(Rectangle<i32, Logical>, HomeChoice, String)>)> {
+        let (title, choices) = self.home_menu_choices()?;
+        let icon = self.home.menu.as_ref()?.icon;
+        let cell = Rectangle::<i32, Logical>::new(icon.loc - Point::from(((CELL.0 - ICON) / 2, 8)), CELL.into());
+        let x = (cell.loc.x + (cell.size.w - crate::draw::MENU_W) / 2).clamp(view.loc.x + PAD, view.loc.x + view.size.w - PAD - crate::draw::MENU_W);
+        let end = bottom(view, self.home_facts().keys);
+        let (mut panel, mut rows) = crate::draw::menu_place(x, cell.loc.y + cell.size.h - 8, choices.len(), false);
+        if panel.loc.y + panel.size.h > end {
+            (panel, rows) = crate::draw::menu_place(x, cell.loc.y, choices.len(), true);
+        }
+        Some((panel, title, rows.into_iter().zip(choices).map(|(r, (c, t))| (r, c, t)).collect()))
+    }
+
+    /// `Some` on the open menu: the choice under `pos`, if any.
+    pub fn home_menu_hit(&mut self, pos: Point<f64, Logical>) -> Option<Option<HomeChoice>> {
+        let view = self.viewport()?;
+        let (panel, _, rows) = self.home_menu_on(view)?;
+        panel.to_f64().contains(pos).then(|| rows.into_iter().find(|(r, ..)| r.to_f64().contains(pos)).map(|(_, c, _)| c))
+    }
+
+    pub fn home_menu_targets(&mut self) -> Vec<subline_ipc::ControlHit> {
+        let Some(view) = self.viewport() else { return Vec::new() };
+        let Some((_, _, rows)) = self.home_menu_on(view) else { return Vec::new() };
+        rows.into_iter().map(|(r, _, name)| subline_ipc::ControlHit { name, rect: [r.loc.x - view.loc.x, r.loc.y - view.loc.y, r.size.w, r.size.h] }).collect()
+    }
+
+    pub fn home_menu_choose(&mut self, choice: HomeChoice) {
+        let Some(menu) = self.home.menu.take() else { return };
+        self.request_redraw();
+        let Some(app) = self.home.app(menu.app) else { return };
+        let (id, action) = (app.id.clone(), match choice {
+            HomeChoice::Action(i) => app.actions.get(i).map(|(_, exec)| exec.clone()),
+            _ => None,
+        });
+        tracing::info!(app = id, ?choice, "home menu");
+        match choice {
+            HomeChoice::Action(_) => {
+                let Some(exec) = action else { return };
+                let from = self.home_icon_of(menu.app);
+                self.app_run(menu.app, &exec, from);
+            }
+            HomeChoice::Pin => {
+                let mut pinned = self.settings.dock_pinned.clone();
+                pinned.push(id);
+                self.dock_pin(pinned);
+            }
+            HomeChoice::Unpin => {
+                let mut pinned = self.settings.dock_pinned.clone();
+                pinned.retain(|p| self.home.find(p) != Some(menu.app));
+                self.dock_pin(pinned);
+            }
+            HomeChoice::Hide => {
+                let mut hidden = self.settings.home_hidden.clone();
+                hidden.push(id);
+                if let Err(err) = crate::settings::change(|text| subline_config::edit_home_hidden(text, &hidden)) {
+                    tracing::warn!(%err, "home: the hidden apps are not saved");
+                }
+                self.settings.home_hidden = hidden;
+                self.home.set_hidden(&self.settings.home_hidden);
+            }
+        }
+    }
+
+    /// A right click on home: an app's menu, or away from it the menu closes.
+    pub fn home_secondary(&mut self, pos: Point<f64, Logical>) -> bool {
+        if self.modal().is_some() || self.desk().shell.view != View::Home || self.empty_shown() {
+            return false;
+        }
+        match self.home_app_at(pos) {
+            Some(app) => {
+                self.home_menu_open(app);
+                true
+            }
+            None => self.home_menu_close(),
+        }
     }
 
     /// The app's most recently used window.
@@ -895,7 +1047,18 @@ impl Subline {
     {
         let (facts, content) = (self.home_facts(), self.empty_content());
         let overview = self.overview_zoom();
+        let menu = match self.home.menu.as_ref().is_some_and(|m| m.output == here.output) {
+            true => self.home_menu_on(here.viewport),
+            false => None,
+        };
+        let pressed = self.home_menu_pressed();
         self.parts(here, |p| {
+            let mut elements = Vec::new();
+            if let Some((panel, title, rows)) = menu {
+                let at = pressed.and_then(|c| rows.iter().position(|(_, r, _)| *r == c));
+                let rows: Vec<_> = rows.into_iter().map(|(r, _, t)| (r, t)).collect();
+                elements = crate::draw::menu(p.paint, renderer, panel, &title, &rows, at, scale);
+            }
             let now = p.cx.frame;
             let crate::displays::Desk { camera, motion, empty, home_baked, .. } = &mut *p.desk;
             let slots: Vec<(HomeSlot, f64)> = slots_in(p.cx.layout, p.cx.viewport, overview, camera, motion, now)
@@ -903,7 +1066,8 @@ impl Subline {
                 .map(|s| (s, empty.share(&s, content, now)))
                 .filter(|(_, h)| *h > 0.001)
                 .collect();
-            p.home.render(&p.cx, &mut crate::surfaces::draw!(p, renderer, scale), home_baked, &facts, slots)
+            elements.extend(p.home.render(&p.cx, &mut crate::surfaces::draw!(p, renderer, scale), home_baked, &facts, slots));
+            elements
         })
     }
 }
@@ -1007,6 +1171,7 @@ fn app(id: &str, entry: &Entry, lang: &str) -> Option<App> {
         exec: strip_field_codes(entry.get("Exec")?),
         terminal: entry.flag("Terminal"),
         single: entry.flag("SingleMainWindow"),
+        actions: entry.actions().into_iter().filter_map(|(_, a)| Some((a.localized("Name", lang)?.to_owned(), strip_field_codes(a.get("Exec")?)))).collect(),
     })
 }
 

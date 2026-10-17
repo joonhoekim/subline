@@ -12,6 +12,7 @@ use super::POINTER_SLOT;
 use crate::state::Subline;
 
 const BTN_LEFT: u32 = 0x110;
+const BTN_RIGHT: u32 = 0x111;
 
 impl Subline {
     pub(super) fn pointer_motion_absolute<I: InputBackend>(&mut self, event: I::PointerMotionAbsoluteEvent) {
@@ -155,6 +156,9 @@ impl Subline {
         let on_layer = self.layer_surface_under(at, self.layers_over(at)).is_some() || self.pip_at(at).is_some();
         let on_shell = here && !on_layer && (self.desk().shell.view != View::Ribbon || self.desk().shell.panel.kind.is_some() || self.seam_at(at).is_some());
         let shell = pressed && on_shell && free;
+        if shell && button == BTN_RIGHT && !self.shell_pointer && self.home_secondary(at) {
+            return;
+        }
         if button == BTN_LEFT && (shell || self.shell_pointer) {
             self.pointer_as_touch(time.micros(), state, at);
             return;

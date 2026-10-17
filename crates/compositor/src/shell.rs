@@ -137,6 +137,7 @@ impl Subline {
         if self.desk().shell.view != View::Home {
             self.home_search_end();
             self.home.forget_chosen();
+            self.home_menu_close();
         }
         self.osk_aim();
         self.fullscreen_view_changed();

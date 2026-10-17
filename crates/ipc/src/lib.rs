@@ -86,6 +86,8 @@ pub enum Request {
     Inputs,
     /// Home's app icons where they lie on the focused display, while it shows home.
     HomeApps,
+    /// The rows of the app menu open on home, by their words, from the display's corner.
+    HomeMenu,
     /// Asks window `id` to close, as close-window asks the focused one.
     CloseWindow(u64),
     /// The compositor runs its binary again in the same process, the installed file if it was
@@ -267,6 +269,7 @@ pub enum Response {
     Outputs(Outputs),
     Inputs(Vec<InputDevice>),
     HomeApps(Vec<HomeApp>),
+    HomeMenu(Vec<ControlHit>),
     Chosen(Option<ShareTarget>),
     AppShortcuts(Vec<AppShortcut>),
 }

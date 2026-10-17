@@ -19,7 +19,7 @@ use crate::{
     geom::inside,
     gesture::Drag,
     layout::Layout,
-    home::HomePan,
+    home::{HomeChoice, HomePan},
     ipc::ipc_window,
     motion::{Camera, Motion, Scroller, Slide},
     render::ShellElement,
@@ -83,6 +83,11 @@ enum Target {
     GridDrag(usize),
     Settings,
     WorkspaceClose { index: usize, windows: Vec<Window>, done: bool },
+    /// An app on home; `held` once its menu opened.
+    HomeApp { app: usize, held: bool },
+    /// On home's open menu, the choice under the finger if any; `None` outside it, which only
+    /// closes it.
+    HomeMenu(Option<Option<HomeChoice>>),
 }
 
 pub(crate) struct WorkspaceRow {
@@ -127,10 +132,14 @@ impl Subline {
         match event {
             TouchEvent::Down { slot, x, y } if self.shell_touch.is_none() => {
                 let Some(pos) = self.denormalized(x, y) else { return };
-                let target = self.overview_target(pos);
+                let target = match self.desk().shell.view {
+                    View::Home => self.home_target(pos),
+                    _ => self.overview_target(pos),
+                };
                 let press = match target {
                     Target::WorkspaceClose { .. } => Some(LongPress::arm(&self.loop_handle, LONG_PRESS, (), |state, press, ()| state.workspace_close_held(press))),
                     Target::Tile(_) => Some(LongPress::arm(&self.loop_handle, LONG_PRESS, (), |state, press, ()| state.overview_tile_held(press))),
+                    Target::HomeApp { .. } => Some(LongPress::arm(&self.loop_handle, LONG_PRESS, (), |state, press, ()| state.home_app_held(press))),
                     _ => None,
                 };
                 let track = TouchTrack::new(slot, pos, self.recognizer.config.velocity_window_us);
@@ -151,6 +160,13 @@ impl Subline {
                     touch.target = Target::GridDrag(grid);
                 }
                 if let Target::GridDrag(_) = touch.target {
+                    self.request_redraw();
+                    self.shell_touch = Some(touch);
+                    return;
+                }
+                // A menu holds the finger that opened it, and one on it, still.
+                if let Target::HomeApp { held: true, .. } | Target::HomeMenu(_) = touch.target {
+                    touch.track.lock_axis(threshold, Axis::Horizontal);
                     self.request_redraw();
                     self.shell_touch = Some(touch);
                     return;
@@ -318,8 +334,12 @@ impl Subline {
                 self.show_new_grid();
                 return;
             }
-            Target::GridDrag(_) => return,
-            Target::Empty => {}
+            Target::GridDrag(_) | Target::HomeApp { held: true, .. } | Target::HomeMenu(None | Some(None)) => return,
+            Target::HomeMenu(Some(Some(choice))) => {
+                self.home_menu_choose(choice);
+                return;
+            }
+            Target::HomeApp { .. } | Target::Empty => {}
         }
         if self.desk().shell.view == View::Home && self.home_tap(pos) {
             return;
@@ -366,6 +386,42 @@ impl Subline {
         let (window, slot, last) = (window.clone(), *slot, *last);
         self.shell_touch = None;
         self.tiles_lift(slot, window, last);
+    }
+
+    /// What a finger lands on on home: the open menu (or away from it), else an app.
+    fn home_target(&mut self, pos: Point<f64, Logical>) -> Target {
+        if self.home_menu_is_open() {
+            let hit = self.home_menu_hit(pos);
+            if hit.is_none() {
+                self.home_menu_close();
+            }
+            return Target::HomeMenu(hit);
+        }
+        match self.home_app_at(pos).filter(|_| !self.empty_shown()) {
+            Some(app) => Target::HomeApp { app, held: false },
+            None => Target::Empty,
+        }
+    }
+
+    fn home_app_held(&mut self, press: LongPress) {
+        if self.desk().shell.view != View::Home {
+            return;
+        }
+        let Some(ShellTouch { target: Target::HomeApp { app, held }, track: TouchTrack { axis: None, .. }, press: since, .. }) = &mut self.shell_touch else { return };
+        if *since != Some(press) || *held {
+            return;
+        }
+        *held = true;
+        let app = *app;
+        self.home_menu_open(app);
+    }
+
+    /// The choice a finger is on on home's menu, not moved.
+    pub fn home_menu_pressed(&self) -> Option<HomeChoice> {
+        match &self.shell_touch {
+            Some(ShellTouch { target: Target::HomeMenu(Some(choice)), track: TouchTrack { axis: None, .. }, .. }) => *choice,
+            _ => None,
+        }
     }
 
     fn workspace_close_held(&mut self, press: LongPress) {

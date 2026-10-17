@@ -85,6 +85,51 @@ where
     elements
 }
 
+pub const MENU_W: i32 = 220;
+pub const MENU_PAD: i32 = 6;
+const MENU_TITLE: i32 = 40;
+const MENU_ROW: i32 = 56;
+/// Between a menu and what it is for.
+pub const MENU_GAP: i32 = 8;
+
+/// A menu of `rows` finger-sized rows under its title, its panel `MENU_W` wide from `x`: above
+/// the line `y` when `up`, else below it. The panel and each row.
+pub fn menu_place(x: i32, y: i32, rows: usize, up: bool) -> (Rectangle<i32, Logical>, Vec<Rectangle<i32, Logical>>) {
+    let h = 2 * MENU_PAD + MENU_TITLE + rows as i32 * MENU_ROW;
+    let top = if up { y - MENU_GAP - h } else { y + MENU_GAP };
+    let panel = Rectangle::new((x, top).into(), (MENU_W, h).into());
+    let rows = (0..rows as i32).map(|i| Rectangle::new((x + MENU_PAD, top + MENU_PAD + MENU_TITLE + i * MENU_ROW).into(), (MENU_W - 2 * MENU_PAD, MENU_ROW).into())).collect();
+    (panel, rows)
+}
+
+/// A menu placed by `menu_place`: its title, its rows' words, the row a finger is on shaded.
+pub fn menu<R>(paint: &mut Paint, renderer: &mut R, panel: Rectangle<i32, Logical>, title: &str, rows: &[(Rectangle<i32, Logical>, String)], pressed: Option<usize>, scale: f64) -> Vec<ShellElement<R>>
+where
+    R: Renderer + ImportAll + ImportMem,
+    R::TextureId: Clone + Send + 'static,
+{
+    use crate::theme::{FONT, RADIUS};
+    let pal = crate::look::pal();
+    let mut elements = Vec::new();
+    let title = paint.fit(title, FONT, MENU_W - 4 * MENU_PAD);
+    let label = paint.block(&title, FONT, pal.muted, scale, crate::text::Block { width: 0, lines: 1, bold: true });
+    let loc = Point::from((panel.loc.x + 3 * MENU_PAD, panel.loc.y + MENU_PAD + (MENU_TITLE - label.size.h) / 2));
+    elements.extend(label.shell(renderer, loc, scale, 1.0));
+    let mut shades = Vec::new();
+    for (i, (row, text)) in rows.iter().enumerate() {
+        let text = paint.fit(text, FONT, row.size.w - 4 * MENU_PAD);
+        let label = paint.label(&text, FONT, pal.white, scale);
+        let loc = Point::from((row.loc.x + 2 * MENU_PAD, row.loc.y + (row.size.h - label.size.h) / 2));
+        elements.extend(label.shell(renderer, loc, scale, 1.0));
+        if pressed == Some(i) {
+            shades.extend(paint.rounded(row.size, crate::parts::radius(RADIUS - MENU_PAD), pal.raised, scale).shell(renderer, row.loc, scale, 1.0));
+        }
+    }
+    elements.extend(shades);
+    elements.extend(paint.rounded(panel.size, crate::parts::radius(RADIUS), pal.panel_bg, scale).shell(renderer, panel.loc, scale, 1.0));
+    elements
+}
+
 /// What stands for an app without an icon: the first letter of its name, on a shape if it has one.
 pub struct Initial<'a> {
     pub name: &'a str,

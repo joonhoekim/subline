@@ -285,7 +285,7 @@ impl Subline {
         // A question changes nothing on screen: a bar polling the state keeps no display drawing.
         let question = matches!(
             request,
-            Request::Version | Request::State | Request::Bindings | Request::Outputs | Request::Inputs | Request::HomeApps | Request::AppShortcuts | Request::EventStream | Request::Perf(PerfCommand::Status | PerfCommand::Dump { .. })
+            Request::Version | Request::State | Request::Bindings | Request::Outputs | Request::Inputs | Request::HomeApps | Request::HomeMenu | Request::AppShortcuts | Request::EventStream | Request::Perf(PerfCommand::Status | PerfCommand::Dump { .. })
         );
         if !question {
             self.request_redraw();
@@ -401,6 +401,7 @@ impl Subline {
             }
             Request::Inputs => Ok(Response::Inputs(self.inputs_state())),
             Request::HomeApps => Ok(Response::HomeApps(self.home_targets())),
+            Request::HomeMenu => Ok(Response::HomeMenu(self.home_menu_targets())),
             Request::CloseWindow(id) => {
                 let window = self.grids.windows().chain(self.pip.windows()).find(|w| window_id(w) == id).cloned().ok_or_else(|| format!("no window {id}"))?;
                 window.toplevel().unwrap().send_close();

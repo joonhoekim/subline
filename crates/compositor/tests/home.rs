@@ -141,3 +141,56 @@ fn keep(c: &Compositor, name: &str) {
         c.send(Request::Screenshot { path: dir.join(format!("{name}.png")), output: None, shown: false });
     }
 }
+
+#[test]
+fn a_held_app_opens_its_menu() {
+    let compositor = Compositor::start_rotated("952x1520", 0);
+    let (apps, marks) = (compositor.data_home().join("applications"), compositor.dir().join("launched"));
+    fs::create_dir_all(&apps).unwrap();
+    fs::create_dir_all(&marks).unwrap();
+    let entry = format!("[Desktop Entry]\nType=Application\nName=AAA Menu\nExec=true\nActions=new;\n[Desktop Action new]\nName=New Thing\nExec=touch {}/new\n", marks.display());
+    fs::write(apps.join("test.menu.desktop"), entry).unwrap();
+    fs::write(apps.join("test.hide.desktop"), "[Desktop Entry]\nType=Application\nName=AAB Hide\nExec=true\n").unwrap();
+    wait_for("home", || (compositor.state().view == View::Home).then_some(()));
+    let icon = |id: &str| {
+        let r = wait_for(id, || match compositor.send(Request::HomeApps) {
+            Response::HomeApps(apps) => apps.into_iter().find(|a| a.id == id).map(|a| a.rect),
+            _ => None,
+        });
+        compositor.at_px((r[0] as f64 + r[2] as f64 / 2.0, r[1] as f64 + r[3] as f64 / 2.0))
+    };
+    let menu = || match compositor.send(Request::HomeMenu) {
+        Response::HomeMenu(rows) => rows,
+        other => panic!("unexpected {other:?}"),
+    };
+    let hold = |id: &str| {
+        let at = icon(id);
+        compositor.replay_events(&[(0, 0, "down", at)]);
+        compositor.wait_held();
+        compositor.replay_events(&[(700_000, 0, "up", at)]);
+        wait_for("the menu", || (!menu().is_empty()).then(menu))
+    };
+    let choose = |rows: &[subline_ipc::ControlHit], name: &str| {
+        let r = rows.iter().find(|h| h.name == name).unwrap_or_else(|| panic!("no {name} in {rows:?}")).rect;
+        compositor.tap(compositor.at_px((r[0] as f64 + r[2] as f64 / 2.0, r[1] as f64 + r[3] as f64 / 2.0)));
+    };
+    compositor.wait_still();
+
+    let rows = hold("test.menu");
+    assert_eq!(rows.iter().map(|h| h.name.as_str()).collect::<Vec<_>>(), ["New Thing", "독에 고정", "홈에서 숨기기"]);
+    assert_eq!(compositor.state().view, View::Home, "letting go keeps the menu, opening nothing");
+    keep(&compositor, "home-menu");
+    compositor.tap(compositor.at_px((900.0, 1300.0)));
+    wait_for("the menu to close", || menu().is_empty().then_some(()));
+    assert_eq!(compositor.state().view, View::Home, "a tap away only closes it");
+
+    choose(&hold("test.menu"), "독에 고정");
+    wait_for("pinned", || compositor.config_text().contains("test.menu").then_some(()));
+    choose(&hold("test.hide"), "홈에서 숨기기");
+    wait_for("hidden", || (!home_ids(&compositor).iter().any(|id| id == "test.hide")).then_some(()));
+    assert!(compositor.config_text().contains("hidden"));
+    let rows = hold("test.menu");
+    assert!(rows.iter().any(|h| h.name == "독에서 고정 해제"), "pinned, it unpins");
+    choose(&rows, "New Thing");
+    wait_for("the action", || marks.join("new").exists().then_some(()));
+}

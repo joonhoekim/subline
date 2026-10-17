@@ -135,6 +135,8 @@ dock-close-all = 모든 창 닫기
 
 home-search = 앱 검색
 home-no-apps = 찾는 앱이 없습니다
+home-unpin = 독에서 고정 해제
+home-hide = 홈에서 숨기기
 
 ## 빈 칸
 

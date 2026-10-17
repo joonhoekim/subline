@@ -21,10 +21,10 @@ use subline_gesture::{Axis, TouchEvent};
 use subline_i18n::tr;
 use subline_ipc::View;
 
-use crate::{theme::{FONT, LONG_PRESS, RADIUS, RADIUS_LARGE, RADIUS_SMALL}, look::pal};
+use crate::{theme::{LONG_PRESS, RADIUS_LARGE, RADIUS_SMALL}, look::pal};
 use crate::{
     displays::Desk,
-    draw::{self, Initial, app_tile_color},
+    draw::{self, Initial, MENU_GAP, MENU_PAD, MENU_W, app_tile_color},
     home::Home,
     ipc::ipc_window,
     motion::{Motion, Reveal, Scroller, Slide},
@@ -32,7 +32,6 @@ use crate::{
     render::ShellElement,
     state::Subline,
     surfaces::{Cx, Draw, Fx, Here, Memo},
-    text::Block,
     touch::{LongPress, TouchTrack},
 };
 use crate::look::{Role, role, role_f32};
@@ -56,11 +55,6 @@ const UNPINNING: f64 = 0.75;
 /// Logical px/s at the very ends of an overflowing row while an icon is held there.
 const AUTOSCROLL: f64 = 360.0;
 const HINT_FONT: f32 = 14.0;
-const MENU_W: i32 = 220;
-const MENU_PAD: i32 = 6;
-const MENU_TITLE: i32 = 40;
-const MENU_ROW: i32 = 56;
-const MENU_GAP: i32 = 8;
 /// How far into a cell move, as a share of the screen, the dock is gone.
 const FADE_SPAN: f64 = 0.15;
 /// Against the spring's own: out quickly, back in gently.
@@ -484,15 +478,9 @@ impl Dock {
             choices.push(Choice::CloseAll);
         }
         choices.push(if item.pinned { Choice::Unpin } else { Choice::Pin });
-        let h = 2 * MENU_PAD + MENU_TITLE + choices.len() as i32 * MENU_ROW;
         let x = (tile.loc.x + TILE / 2 - MENU_W / 2).clamp(view.loc.x + MARGIN, view.loc.x + view.size.w - MARGIN - MENU_W);
-        let panel = Rectangle::new((x, layout.backdrop.loc.y - MENU_GAP - h).into(), (MENU_W, h).into());
-        let rows = choices
-            .into_iter()
-            .zip(0..)
-            .map(|(c, i)| (Rectangle::new((x + MENU_PAD, panel.loc.y + MENU_PAD + MENU_TITLE + i * MENU_ROW).into(), (MENU_W - 2 * MENU_PAD, MENU_ROW).into()), c))
-            .collect();
-        Some((panel, item.clone(), rows))
+        let (panel, rows) = draw::menu_place(x, layout.backdrop.loc.y, choices.len(), true);
+        Some((panel, item.clone(), rows.into_iter().zip(choices).collect()))
     }
 
     fn menu_elements<R>(&self, cx: &Cx, home: &mut Home, draw: &mut Draw<R>, layout: &DockLayout) -> Vec<ShellElement<R>>
@@ -505,31 +493,21 @@ impl Dock {
             Some(DockTouch { target: Target::Menu(Some(c)), track: TouchTrack { axis: None, .. }, .. }) => Some(*c),
             _ => None,
         };
-        let Draw { renderer, paint, scale, .. } = draw;
-        let (renderer, scale) = (&mut **renderer, *scale);
-        let mut elements = Vec::new();
         let name = name(home, &item);
-        let title = paint.fit(&name, FONT, MENU_W - 4 * MENU_PAD);
-        let label = paint.block(&title, FONT, pal().muted, scale, Block { width: 0, lines: 1, bold: true });
-        let loc = Point::from((panel.loc.x + 3 * MENU_PAD, panel.loc.y + MENU_PAD + (MENU_TITLE - label.size.h) / 2));
-        elements.extend(label.shell(renderer, loc, scale, 1.0));
-        let mut shades = Vec::new();
-        for (row, choice) in rows {
-            let text = match choice {
-                Choice::CloseAll => tr!("dock-close-all"),
-                Choice::Pin => tr!("dock-pin"),
-                Choice::Unpin => tr!("dock-unpin"),
-            };
-            let label = paint.label(&text, FONT, pal().white, scale);
-            let loc = Point::from((row.loc.x + 2 * MENU_PAD, row.loc.y + (row.size.h - label.size.h) / 2));
-            elements.extend(label.shell(renderer, loc, scale, 1.0));
-            if pressed == Some(choice) {
-                shades.extend(paint.rounded(row.size, crate::parts::radius(RADIUS - MENU_PAD), pal().raised, scale).shell(renderer, row.loc, scale, 1.0));
-            }
-        }
-        elements.extend(shades);
-        elements.extend(paint.rounded(panel.size, crate::parts::radius(RADIUS), pal().panel_bg, scale).shell(renderer, panel.loc, scale, 1.0));
-        elements
+        let Draw { renderer, paint, scale, .. } = draw;
+        let pressed = pressed.and_then(|p| rows.iter().position(|(_, c)| *c == p));
+        let rows: Vec<_> = rows
+            .into_iter()
+            .map(|(row, choice)| {
+                let text = match choice {
+                    Choice::CloseAll => tr!("dock-close-all"),
+                    Choice::Pin => tr!("dock-pin"),
+                    Choice::Unpin => tr!("dock-unpin"),
+                };
+                (row, text)
+            })
+            .collect();
+        draw::menu(paint, &mut **renderer, panel, &name, &rows, pressed, *scale)
     }
 
     pub fn tick(&mut self, cx: &mut Cx, scene: &Scene, kit: &mut DockKit, now: Instant) {

@@ -135,6 +135,8 @@ dock-close-all = Close all windows
 
 home-search = Search apps
 home-no-apps = No apps found
+home-unpin = Unpin from dock
+home-hide = Hide from home
 
 ## An empty cell
 
