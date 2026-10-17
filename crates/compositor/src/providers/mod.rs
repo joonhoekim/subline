@@ -22,6 +22,7 @@ use std::{
 };
 
 use smithay::reexports::calloop::{LoopHandle, channel};
+use subline_services::radio::{Phase, Step};
 use subline_sysinfo as sysinfo;
 
 pub use calendar::Agenda;
@@ -265,6 +266,23 @@ pub struct WifiList {
 pub enum Failure {
     Wifi(String),
     Bluetooth(String),
+    /// A radio did not turn on (true) or off.
+    Turn(Radio, bool),
+}
+
+/// A radio a tile switches, by its place in `Providers::turning`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Radio {
+    Wifi,
+    Bluetooth,
+}
+
+/// A radio switched from the shell and not there yet.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Turn {
+    pub on: bool,
+    pub phase: Phase,
+    pub since: Instant,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -306,6 +324,8 @@ pub enum Update {
     /// A command on a network or a device (by its key) is under way, or done.
     Busy(String, bool),
     Failed(Failure),
+    /// How a radio's switch is going.
+    Turn(Radio, Step),
 }
 
 impl Update {
@@ -322,7 +342,7 @@ impl Update {
             Update::Calendar(_) => Domain::Calendar,
             Update::WifiList(_) => Domain::WifiList,
             Update::Tray(_) => Domain::Tray,
-            Update::Sound(_) | Update::Busy(..) | Update::Failed(_) => Domain::Sound,
+            Update::Sound(_) | Update::Busy(..) | Update::Failed(_) | Update::Turn(..) => Domain::Sound,
         }
     }
 }
@@ -347,6 +367,8 @@ pub struct Providers {
     pub busy: Vec<String>,
     /// To be told, oldest first.
     pub failures: Vec<Failure>,
+    /// The radios switched and on their way, by `Radio`.
+    pub turning: [Option<Turn>; 2],
     pub media: Media,
     /// The player picked in the media tab, and when.
     chosen: Option<(String, Instant)>,
@@ -380,6 +402,7 @@ impl Default for Providers {
             sound: Default::default(),
             busy: Vec::new(),
             failures: Vec::new(),
+            turning: [None; 2],
             media: Media::default(),
             chosen: None,
             monitor: None,
@@ -401,6 +424,35 @@ impl Providers {
     /// Whether there is a control thread to take it.
     pub fn send(&self, command: SystemCommand) -> bool {
         self.control.as_ref().is_some_and(|tx| tx.send(control::Message::Command(command)).is_ok())
+    }
+
+    pub fn turning(&self, radio: Radio) -> Option<Turn> {
+        self.turning[radio as usize]
+    }
+
+    /// Switches a radio and shows it on its way, unless it is still turning from the last switch
+    /// or nothing takes the command.
+    pub fn turn(&mut self, radio: Radio, on: bool) -> bool {
+        if self.turning(radio).is_some_and(|t| t.phase == Phase::Turning) {
+            return false;
+        }
+        let command = match radio {
+            Radio::Wifi => SystemCommand::Wifi(on),
+            // Turned on from its detail, it looks for devices as the detail does.
+            Radio::Bluetooth => SystemCommand::Bluetooth { on, scan: on && self.watching(Consumer::BluetoothDetail) > 0 },
+        };
+        if !self.send(command) {
+            return false;
+        }
+        self.turning[radio as usize] = Some(Turn { on, phase: Phase::Turning, since: Instant::now() });
+        match radio {
+            Radio::Wifi => self.network.wifi = Some(on),
+            Radio::Bluetooth => {
+                self.bluetooth.on = Some(on);
+                self.bluetooth.connected &= on;
+            }
+        }
+        true
     }
 
     /// The player shown and commanded.
@@ -486,8 +538,19 @@ impl Providers {
                 self.backlight_set = None;
                 put(&mut self.backlight, b)
             }
-            Update::Network(n) => put(&mut self.network, n),
-            Update::Bluetooth(b) => put(&mut self.bluetooth, b),
+            Update::Network(mut n) => {
+                // Until the radio is there, the switch shows where it is going.
+                if let Some(t) = self.turning(Radio::Wifi).filter(|t| t.phase == Phase::Turning) {
+                    n.wifi = Some(t.on);
+                }
+                put(&mut self.network, n)
+            }
+            Update::Bluetooth(mut b) => {
+                if let Some(t) = self.turning(Radio::Bluetooth) {
+                    b.on = Some(t.on);
+                }
+                put(&mut self.bluetooth, b)
+            }
             Update::Audio(a) => put(&mut self.audio, a),
             Update::Power(p) => put(&mut self.power, p),
             Update::Media(m) => put(&mut self.media, m),
@@ -513,6 +576,19 @@ impl Providers {
             Update::Failed(failure) => {
                 self.failures.push(failure);
                 true
+            }
+            Update::Turn(radio, step) => {
+                let slot = &mut self.turning[radio as usize];
+                match step {
+                    Step::Wait(phase) => slot.as_mut().is_some_and(|t| std::mem::replace(&mut t.phase, phase) != phase),
+                    Step::Done => slot.take().is_some(),
+                    Step::Failed => {
+                        if let Some(t) = slot.take() {
+                            self.failures.push(Failure::Turn(radio, t.on));
+                        }
+                        true
+                    }
+                }
             }
             Update::Monitor(sample) => {
                 if self.interest.watched(Domain::Monitor) {
@@ -596,7 +672,7 @@ impl Subline {
 
     fn providers_update(&mut self, update: Update) {
         let domain = update.domain();
-        let told = matches!(update, Update::Busy(..));
+        let told = matches!(update, Update::Busy(..) | Update::Turn(..));
         if self.providers.apply(update) && (told || self.providers.interest.watched(domain)) {
             self.request_redraw();
         }
@@ -604,6 +680,15 @@ impl Subline {
             let (app, name) = match failure {
                 Failure::Wifi(name) => (subline_i18n::tr!("control-wifi"), name),
                 Failure::Bluetooth(name) => (subline_i18n::tr!("control-bluetooth"), name),
+                Failure::Turn(radio, on) => {
+                    let app = match radio {
+                        Radio::Wifi => subline_i18n::tr!("control-wifi"),
+                        Radio::Bluetooth => subline_i18n::tr!("control-bluetooth"),
+                    };
+                    let summary = if on { subline_i18n::tr!("control-turn-on-failed") } else { subline_i18n::tr!("control-turn-off-failed") };
+                    self.notes_post(&app, &summary, "", None);
+                    continue;
+                }
             };
             self.notes_post(&app, &subline_i18n::tr!("control-connect-failed", name = name.as_str()), "", None);
         }

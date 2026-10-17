@@ -3,6 +3,39 @@
 
 use std::collections::HashMap;
 
+use crate::radio::Phase;
+
+/// NMDeviceState: not usable yet (the radio off, or still coming up).
+pub const DEVICE_UNAVAILABLE: u32 = 20;
+pub const DEVICE_ACTIVATED: u32 = 100;
+/// NMActiveConnectionState.
+pub const ACTIVE_ACTIVATED: u32 = 2;
+
+/// NMDeviceState from PREPARE up to ACTIVATED.
+pub fn device_connecting(state: u32) -> bool {
+    (40..DEVICE_ACTIVATED).contains(&state)
+}
+
+/// NMActiveConnectionState DEACTIVATING or DEACTIVATED.
+pub fn active_gone(state: u32) -> bool {
+    matches!(state, 3 | 4)
+}
+
+/// Where Wi-Fi switched to `on` is, from NetworkManager's WirelessEnabled and the state of the
+/// Wi-Fi device if there is one. An unmanaged device (below UNAVAILABLE) is left alone.
+pub fn phase(on: bool, enabled: bool, device: Option<u32>) -> Phase {
+    match device {
+        _ if enabled != on => Phase::Turning,
+        None => Phase::Done,
+        Some(s) if s < DEVICE_UNAVAILABLE => Phase::Done,
+        Some(DEVICE_UNAVAILABLE) => if on { Phase::Turning } else { Phase::Done },
+        Some(_) if !on => Phase::Turning,
+        Some(DEVICE_ACTIVATED) => Phase::Done,
+        Some(s) if device_connecting(s) => Phase::Joining,
+        Some(_) => Phase::Looking,
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Security {
     Open,
@@ -177,6 +210,19 @@ mod tests {
         let list = ordered(networks(&aps, &saved), Some(b"b"));
         assert_eq!(list.iter().map(|n| n.name.as_str()).collect::<Vec<_>>(), ["b", "c", "a"]);
         assert!(Security::Psk.asks() && !Security::Open.asks() && !Security::Enterprise.asks());
+    }
+
+    #[test]
+    fn the_phase_of_a_switch() {
+        assert_eq!(phase(true, false, Some(20)), Phase::Turning, "not enabled yet");
+        assert_eq!(phase(true, true, Some(20)), Phase::Turning, "enabled, the device not up yet");
+        assert_eq!(phase(true, true, Some(30)), Phase::Looking);
+        assert_eq!(phase(true, true, Some(50)), Phase::Joining);
+        assert_eq!(phase(true, true, Some(100)), Phase::Done);
+        assert_eq!(phase(true, true, None), Phase::Done, "no device to wait on");
+        assert_eq!(phase(true, true, Some(10)), Phase::Done, "unmanaged");
+        assert_eq!(phase(false, false, Some(110)), Phase::Turning, "deactivating");
+        assert_eq!(phase(false, false, Some(20)), Phase::Done);
     }
 
     #[test]

@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use smithay::{
     backend::renderer::{ImportAll, ImportMem, Renderer},
     utils::{Logical, Point, Rectangle, Size},
@@ -144,6 +146,21 @@ impl Canvas {
             }
         } else {
             self.shapes.push((rect, radius, fill, alpha));
+        }
+    }
+
+    /// A short arc of dots going round inside `rect` at `radius` from its middle: something is
+    /// on its way. It turns once a second from `since`.
+    pub fn ring(&mut self, rect: Rectangle<i32, Logical>, radius: i32, since: Instant, frame: Instant) {
+        const DOTS: usize = 8;
+        let dot = (radius / 5).clamp(3, 5);
+        let (cx, cy) = (rect.loc.x as f64 + rect.size.w as f64 / 2.0, rect.loc.y as f64 + rect.size.h as f64 / 2.0);
+        let head = frame.saturating_duration_since(since).as_secs_f64() * std::f64::consts::TAU;
+        for i in 0..DOTS {
+            let a = head - i as f64 * 0.24;
+            let (x, y) = (cx + radius as f64 * a.sin(), cy - radius as f64 * a.cos());
+            let at = Rectangle::new(((x - dot as f64 / 2.0).round() as i32, (y - dot as f64 / 2.0).round() as i32).into(), (dot, dot).into());
+            self.shapes.push((at, dot / 2, pal().white, 1.0 - i as f32 / DOTS as f32));
         }
     }
 
@@ -468,6 +485,9 @@ impl crate::panel::Panel {
                     let (on, _) = state(tile);
                     let circle = Rectangle::new((rect.loc.x + (rect.size.w - ICON_D) / 2, rect.loc.y).into(), (ICON_D, ICON_D).into());
                     let glyph = Rectangle::new((circle.loc.x + (ICON_D - BUTTON_ICON) / 2, circle.loc.y + (ICON_D - BUTTON_ICON) / 2).into(), (BUTTON_ICON, BUTTON_ICON).into());
+                    if let Some(turn) = row.radio.and_then(|r| providers.turning(r)) {
+                        canvas.ring(circle, ICON_D / 2 - 5, turn.since, frame);
+                    }
                     let faded = if on == Some(true) || !crate::parts::toggle_dot() { 1.0 } else { 0.55 };
                     let name = (row.name)();
                     let initial = crate::draw::initial_of(&name);
@@ -505,8 +525,14 @@ impl crate::panel::Panel {
                     let lit = if crate::parts::toggle_dot() { pal().dim } else { role(Role::CcDetailOn) };
                     canvas.text(paint.fit(&detail, FONT_SMALL, room), FONT_SMALL, Point::from((rect.loc.x + PAD, detail_y)), if on == Some(true) { lit } else { pal().muted });
                     let pill = if row.menu.is_some() { Rectangle::new(rect.loc, (rect.size.w + CHEVRON, rect.size.h).into()) } else { *rect };
+                    let turning = row.radio.and_then(|r| providers.turning(r));
+                    if let Some(turn) = turning {
+                        let side = PIP + 12;
+                        let at = Rectangle::new((rect.loc.x + rect.size.w - PAD / 2 - (PIP + side) / 2, rect.loc.y + (rect.size.h - side) / 2).into(), (side, side).into());
+                        canvas.ring(at, side / 2, turn.since, frame);
+                    }
                     if crate::parts::toggle_dot() {
-                        if let Some(on) = on {
+                        if let Some(on) = on.filter(|_| turning.is_none()) {
                             let at = Point::from((rect.loc.x + rect.size.w - PAD / 2 - PIP, rect.loc.y + (rect.size.h - PIP) / 2));
                             canvas.shape(Rectangle::new(at, (PIP, PIP).into()), PIP / 2, if on { pal().lit } else { pal().unlit });
                         }

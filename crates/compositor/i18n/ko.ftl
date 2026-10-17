@@ -60,6 +60,10 @@ control-input = 입력
 control-password = 비밀번호
 control-join = 연결
 control-connect-failed = { $name }에 연결하지 못했어요
+control-turning-on = 켜는 중…
+control-turning-off = 끄는 중…
+control-turn-on-failed = 켜지 못했어요
+control-turn-off-failed = 끄지 못했어요
 control-hold = 길게 누르기
 
 ## 패널

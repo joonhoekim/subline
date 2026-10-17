@@ -60,6 +60,10 @@ control-input = Input
 control-password = Password
 control-join = Join
 control-connect-failed = Could not connect to { $name }
+control-turning-on = Turning on…
+control-turning-off = Turning off…
+control-turn-on-failed = Could not turn it on
+control-turn-off-failed = Could not turn it off
 control-hold = Hold
 
 ## The panel's tabs

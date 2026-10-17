@@ -192,6 +192,48 @@ fn bluetooth_details_connect_pair_and_look_only_while_shown() {
 }
 
 #[test]
+fn a_radio_shows_its_way_and_takes_no_second_switch_meanwhile() {
+    let (c, system) = with_system("turning", "952x1520", &[]);
+    open(&c);
+    wait_for("NetworkManager read", || (tile(&c, "wifi")? == (Some(true), "Home".into())).then_some(()));
+    c.wait_still();
+
+    // Wi-Fi: off is there as soon as the device is down.
+    c.cc_tap("tile:wifi");
+    wait_for("off", || (tile(&c, "wifi")? == (Some(false), "꺼짐".into())).then_some(()));
+    c.wait_still();
+
+    // On: turning until the device is up, looking, then joined; a tap meanwhile does nothing.
+    c.cc_tap("tile:wifi");
+    wait_for("turning on", || (tile(&c, "wifi")? == (Some(true), "켜는 중…".into())).then_some(()));
+    assert!(c.state().animating, "the ring goes round");
+    c.cc_tap("tile:wifi");
+    *system.wifi_device.lock().unwrap() = 30;
+    wait_for("looking", || (tile(&c, "wifi")?.1 == "찾는 중…").then_some(()));
+    assert_eq!(system.calls().iter().filter(|c| c.starts_with("WirelessEnabled")).count(), 2, "one off, one on: {:?}", system.calls());
+    *system.wifi_device.lock().unwrap() = 100;
+    wait_for("joined", || (tile(&c, "wifi")? == (Some(true), "Home".into())).then_some(()));
+    c.wait_still();
+
+    // Bluetooth: the switch shows where it goes until BlueZ answers, however long that is.
+    *system.power.held.lock().unwrap() = true;
+    c.cc_tap("tile:bluetooth");
+    wait_for("turning off", || (tile(&c, "bluetooth")? == (Some(false), "끄는 중…".into())).then_some(()));
+    c.cc_tap("tile:bluetooth");
+    assert!(c.state().animating);
+    *system.power.held.lock().unwrap() = false;
+    wait_for("off", || (tile(&c, "bluetooth")? == (Some(false), "꺼짐".into())).then_some(()));
+    assert_eq!(system.calls().iter().filter(|c| c.starts_with("Powered")).count(), 1, "{:?}", system.calls());
+    c.wait_still();
+
+    // Refused: back as it was, and told.
+    *system.power.refused.lock().unwrap() = true;
+    c.cc_tap("tile:bluetooth");
+    wait_for("told", || c.state().notification_list.iter().any(|n| n.summary == "켜지 못했어요").then_some(()));
+    wait_for("back off", || (tile(&c, "bluetooth")? == (Some(false), "꺼짐".into())).then_some(()));
+}
+
+#[test]
 fn sound_details_set_the_default_device() {
     let (c, system) = with_system("sound", "952x1520", &[]);
     open(&c);
@@ -232,14 +274,15 @@ fn airplane_mode_and_the_microphone() {
     wait_for("the microphone read", || (tile(&c, "microphone")? == (Some(true), "켜짐".into())).then_some(()));
     c.cc_tap("tile:airplane");
     wait_for("every radio blocked", || (system.rfkill() == [0, 0, 0, 0, 0, 3, 1, 0]).then_some(()));
-    assert_eq!(tile(&c, "airplane").unwrap().0, Some(true), "shown at once");
-    c.cc_tap("tile:microphone");
-    wait_for("muted", || system.wpctl_log().contains("set-mute @DEFAULT_AUDIO_SOURCE@ toggle").then_some(()));
-    wait_for("shown muted", || (tile(&c, "microphone")? == (Some(false), "음소거".into())).then_some(()));
+    // As the kernel would on that write.
     for radio in ["rfkill0", "rfkill1"] {
         fs::write(c.machine(&format!("sys/class/rfkill/{radio}/soft")), "1\n").unwrap();
     }
+    wait_for("shown", || (tile(&c, "airplane")?.0 == Some(true)).then_some(()));
     wait_for("the strip's plane", || c.state().status.iter().any(|s| s == "airplane").then_some(()));
+    c.cc_tap("tile:microphone");
+    wait_for("muted", || system.wpctl_log().contains("set-mute @DEFAULT_AUDIO_SOURCE@ toggle").then_some(()));
+    wait_for("shown muted", || (tile(&c, "microphone")? == (Some(false), "음소거".into())).then_some(()));
 }
 
 #[test]

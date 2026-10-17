@@ -30,9 +30,13 @@ const DEVICE: &str = "/org/freedesktop/NetworkManager/Devices/1";
 const SAVED: &str = "/org/freedesktop/NetworkManager/Settings/1";
 const ACTIVE: &str = "/org/freedesktop/NetworkManager/ActiveConnection/1";
 
+/// The Wi-Fi device's NMDeviceState, which the test moves along.
+pub type DeviceState = Arc<Mutex<u32>>;
+
 struct Nm {
     calls: Calls,
     wireless: bool,
+    device: DeviceState,
 }
 
 #[interface(name = "org.freedesktop.NetworkManager")]
@@ -46,6 +50,8 @@ impl Nm {
     fn set_wireless_enabled(&mut self, on: bool) {
         self.calls.lock().unwrap().push(format!("WirelessEnabled {on}"));
         self.wireless = on;
+        // Off at once; on, unavailable until the test brings the device up.
+        *self.device.lock().unwrap() = 20;
     }
 
     #[zbus(property)]
@@ -75,7 +81,7 @@ impl Nm {
     }
 }
 
-struct Device;
+struct Device(DeviceState);
 
 #[interface(name = "org.freedesktop.NetworkManager.Device")]
 impl Device {
@@ -86,7 +92,7 @@ impl Device {
 
     #[zbus(property)]
     fn state(&self) -> u32 {
-        100
+        *self.0.lock().unwrap()
     }
 }
 
@@ -185,9 +191,17 @@ impl Active {
     }
 }
 
+/// Held, a power switch does not answer until let go; refused, it fails.
+#[derive(Clone, Default)]
+pub struct PowerGate {
+    pub held: Arc<Mutex<bool>>,
+    pub refused: Arc<Mutex<bool>>,
+}
+
 struct Adapter {
     calls: Calls,
     powered: bool,
+    gate: PowerGate,
 }
 
 #[interface(name = "org.bluez.Adapter1")]
@@ -198,9 +212,16 @@ impl Adapter {
     }
 
     #[zbus(property)]
-    fn set_powered(&mut self, on: bool) {
+    fn set_powered(&mut self, on: bool) -> zbus::fdo::Result<()> {
         self.calls.lock().unwrap().push(format!("Powered {on}"));
+        while *self.gate.held.lock().unwrap() {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        if *self.gate.refused.lock().unwrap() {
+            return Err(zbus::fdo::Error::Failed("refused".into()));
+        }
         self.powered = on;
+        Ok(())
     }
 
     #[zbus(property)]
@@ -294,6 +315,8 @@ impl BtDevice {
 /// The fake system, its bus kept up as long as it lives.
 pub struct System {
     pub calls: Calls,
+    pub wifi_device: DeviceState,
+    pub power: PowerGate,
     pub bluez: Connection,
     _nm: Connection,
     pub bus: Bus,
@@ -304,13 +327,15 @@ impl System {
     pub fn start(dir: &Path) -> Self {
         let bus = Bus::start();
         let calls = Calls::default();
+        let wifi_device = DeviceState::new(Mutex::new(100));
+        let power = PowerGate::default();
         let mut nm = connection::Builder::address(bus.address.as_str())
             .unwrap()
             .name("org.freedesktop.NetworkManager")
             .unwrap()
-            .serve_at(NM, Nm { calls: calls.clone(), wireless: true })
+            .serve_at(NM, Nm { calls: calls.clone(), wireless: true, device: wifi_device.clone() })
             .unwrap()
-            .serve_at(DEVICE, Device)
+            .serve_at(DEVICE, Device(wifi_device.clone()))
             .unwrap()
             .serve_at(DEVICE, Wireless { calls: calls.clone() })
             .unwrap()
@@ -331,7 +356,7 @@ impl System {
             .unwrap()
             .serve_at("/", zbus::fdo::ObjectManager)
             .unwrap()
-            .serve_at("/org/bluez/hci0", Adapter { calls: calls.clone(), powered: true })
+            .serve_at("/org/bluez/hci0", Adapter { calls: calls.clone(), powered: true, gate: power.clone() })
             .unwrap()
             .serve_at("/org/bluez/hci0/dev_01", BtDevice { calls: calls.clone(), alias: "Buds", paired: true, connected: false, rssi: -50 })
             .unwrap()
@@ -339,7 +364,7 @@ impl System {
             .unwrap();
         let dir = dir.to_owned();
         fs::create_dir_all(&dir).unwrap();
-        Self { calls, bluez, _nm: nm, bus, dir }
+        Self { calls, wifi_device, power, bluez, _nm: nm, bus, dir }
     }
 
     pub fn calls(&self) -> Vec<String> {

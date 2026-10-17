@@ -345,7 +345,8 @@ impl Subline {
     }
 
     pub fn cc_animating(&self) -> bool {
-        self.panels().any(|p| p.cc.animating())
+        let turning = self.providers.turning.iter().any(Option::is_some) && self.providers.watching(crate::providers::Consumer::ControlCenter) > 0;
+        turning || self.panels().any(|p| p.cc.animating())
     }
 }
 

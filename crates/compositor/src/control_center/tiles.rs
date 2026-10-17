@@ -19,7 +19,12 @@ use subline_config::Value;
 use subline_i18n::tr;
 
 use super::{Detail, Menu};
-use crate::{panel::PageKit, providers::SystemCommand, state::Subline};
+use crate::{
+    panel::PageKit,
+    providers::{Radio, SystemCommand, Turn},
+    state::Subline,
+};
+use subline_services::radio::Phase;
 
 /// What a tap on a tile does: at once to what the page holds, or to the shell after the page.
 #[derive(Clone, Copy)]
@@ -39,6 +44,8 @@ pub(super) struct TileRow {
     /// The panel goes in after a tap.
     pub closes: bool,
     pub menu: Option<Menu>,
+    /// The radio it switches: while that is on its way, a ring goes round the tile.
+    pub radio: Option<Radio>,
     /// What a long press opens.
     pub detail: Option<Detail>,
     /// Whether it is there at all: it may need a program this machine lacks.
@@ -54,21 +61,24 @@ pub(super) static TILES: [TileRow; COUNT] = [
         id: "wifi",
         name: || tr!("control-wifi"),
         state: |s| {
-            let wifi = s.providers.network.wifi;
-            match (wifi, &s.providers.network.connection) {
-                (Some(true), Some(name)) => (wifi, name.clone()),
-                _ => (wifi, word(wifi)),
-            }
+            let network = &s.providers.network;
+            let wifi = network.wifi;
+            let line = match (s.providers.turning(Radio::Wifi), &network.connection) {
+                (Some(turn), _) => turning_line(turn),
+                (None, Some(name)) if wifi == Some(true) => name.clone(),
+                (None, _) if wifi == Some(true) && network.connecting => tr!("control-connecting"),
+                _ => word(wifi),
+            };
+            (wifi, line)
         },
         tap: Tap::Page(|kit| {
-            let s = &mut *kit.providers;
-            if let Some(on) = s.network.wifi {
-                s.network.wifi = Some(!on);
-                s.send(SystemCommand::Wifi(!on));
+            if let Some(on) = kit.providers.network.wifi {
+                kit.providers.turn(Radio::Wifi, !on);
             }
         }),
         closes: false,
         menu: None,
+        radio: Some(Radio::Wifi),
         detail: Some(Detail::Wifi),
         there: |_| true,
     },
@@ -76,20 +86,18 @@ pub(super) static TILES: [TileRow; COUNT] = [
         tile: Tile::Bluetooth,
         id: "bluetooth",
         name: || tr!("control-bluetooth"),
-        state: |s| (s.providers.bluetooth.on, word(s.providers.bluetooth.on)),
+        state: |s| {
+            let on = s.providers.bluetooth.on;
+            (on, s.providers.turning(Radio::Bluetooth).map_or_else(|| word(on), turning_line))
+        },
         tap: Tap::Page(|kit| {
-            let s = &mut *kit.providers;
-            if let Some(on) = s.bluetooth.on {
-                s.bluetooth.on = Some(!on);
-                s.send(SystemCommand::Bluetooth(!on));
-                // Turned on from its detail, it looks for devices as the detail does.
-                if !on && s.watching(crate::providers::Consumer::BluetoothDetail) > 0 {
-                    s.send(SystemCommand::BluetoothScan(true));
-                }
+            if let Some(on) = kit.providers.bluetooth.on {
+                kit.providers.turn(Radio::Bluetooth, !on);
             }
         }),
         closes: false,
         menu: None,
+        radio: Some(Radio::Bluetooth),
         detail: Some(Detail::Bluetooth),
         there: |_| true,
     },
@@ -107,6 +115,7 @@ pub(super) static TILES: [TileRow; COUNT] = [
         }),
         closes: false,
         menu: None,
+        radio: None,
         detail: None,
         there: |_| true,
     },
@@ -118,6 +127,7 @@ pub(super) static TILES: [TileRow; COUNT] = [
         tap: Tap::Shell(|s| s.toggle_rotation_lock()),
         closes: false,
         menu: None,
+        radio: None,
         detail: None,
         there: |_| true,
     },
@@ -129,6 +139,7 @@ pub(super) static TILES: [TileRow; COUNT] = [
         tap: Tap::Shell(|s| s.cc_keyboard_tap()),
         closes: false,
         menu: Some(Menu::Follow),
+        radio: None,
         detail: None,
         there: |_| true,
     },
@@ -140,6 +151,7 @@ pub(super) static TILES: [TileRow; COUNT] = [
         tap: Tap::Page(|kit| kit.notes.quiet = !kit.notes.quiet),
         closes: false,
         menu: None,
+        radio: None,
         detail: None,
         there: |_| true,
     },
@@ -157,6 +169,7 @@ pub(super) static TILES: [TileRow; COUNT] = [
         }),
         closes: false,
         menu: None,
+        radio: None,
         detail: None,
         there: |_| true,
     },
@@ -174,6 +187,7 @@ pub(super) static TILES: [TileRow; COUNT] = [
         }),
         closes: false,
         menu: None,
+        radio: None,
         detail: None,
         there: |_| true,
     },
@@ -197,6 +211,7 @@ pub(super) static TILES: [TileRow; COUNT] = [
         }),
         closes: false,
         menu: None,
+        radio: None,
         detail: None,
         there: |_| true,
     },
@@ -217,6 +232,7 @@ pub(super) static TILES: [TileRow; COUNT] = [
         }),
         closes: false,
         menu: None,
+        radio: None,
         detail: Some(Detail::Sound),
         there: |_| true,
     },
@@ -236,6 +252,7 @@ pub(super) static TILES: [TileRow; COUNT] = [
         tap: Tap::Shell(|s| s.screencast_toggle()),
         closes: true,
         menu: None,
+        radio: None,
         detail: None,
         there: |s| s.screencast.available(),
     },
@@ -247,10 +264,21 @@ pub(super) static TILES: [TileRow; COUNT] = [
         tap: Tap::Shell(|s| s.power_event(subline_power::Event::Lock)),
         closes: false,
         menu: None,
+        radio: None,
         detail: None,
         there: |_| true,
     },
 ];
+
+/// The line under a radio's name while it is on its way.
+fn turning_line(turn: Turn) -> String {
+    match turn.phase {
+        Phase::Looking => tr!("control-looking"),
+        Phase::Joining => tr!("control-connecting"),
+        Phase::Turning | Phase::Done if turn.on => tr!("control-turning-on"),
+        Phase::Turning | Phase::Done => tr!("control-turning-off"),
+    }
+}
 
 fn word(on: Option<bool>) -> String {
     match on {
