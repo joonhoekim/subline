@@ -881,7 +881,7 @@ impl Scene<'_> {
             .collect()
     }
 
-    /// A tile's label row: above it in the gap, or over its top. None where there are no labels
+    /// A tile's label row: above it in the gap, over its top, or over its bottom. None where there are no labels
     /// or the tile is too small to bear one over it.
     pub(crate) fn tile_label(&self, tile: Rectangle<f64, Logical>) -> Option<Rectangle<f64, Logical>> {
         let h = LABEL_H as f64;
@@ -1349,7 +1349,7 @@ impl Subline {
     }
 }
 
-fn middle(r: Rectangle<f64, Logical>) -> Point<f64, Logical> {
+pub(crate) fn middle(r: Rectangle<f64, Logical>) -> Point<f64, Logical> {
     r.loc + r.size.downscale(2.0).to_point()
 }
 

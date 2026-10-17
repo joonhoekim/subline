@@ -291,8 +291,9 @@ pub struct Moves {
     pub fade: Option<GridFade>,
     /// Times a grid faded in.
     pub fades: u64,
-    /// The camera draws back for a move, and the times it began to.
+    /// The camera draws back for a move.
     pub dipping: bool,
+    /// Times the camera began to draw back.
     pub dips: u64,
     /// In the overview, or on the way out of it.
     overview: bool,

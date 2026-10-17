@@ -381,11 +381,16 @@ impl Subline {
             let Desk { empty, shell, camera, motion, cells, grid_cells, overview, .. } = &mut *p.desk;
             let slots = crate::home::slots(&p.cx, camera, motion, p.cx.frame);
             let scene = crate::overview::Scene::new(&p.cx, p.cx.stamp, p.cx.layout, p.cx.settings, p.drag, shell, camera, motion, cells, grid_cells, overview, p.space, p.dialogs);
-            // Home's own camera is not the ribbon's: only on the ribbon do the covers ride it.
-            let ribbon = scene.view == View::Ribbon;
-            let seen = |cell: Rectangle<f64, Logical>| match ribbon {
-                true => scene.zoomed(cell, cell.loc + cell.size.downscale(2.0).to_point(), scene.frame),
-                false => cell,
+            // Home's own camera is not the ribbon's: there the covers take only the move's dip,
+            // which goes on a little after the cells rest and home takes over.
+            let (ribbon, dip) = (scene.view == View::Ribbon, camera.dip(scene.frame));
+            let center = crate::overview::middle(scene.viewport.to_f64());
+            let seen = |cell: Rectangle<f64, Logical>| {
+                if ribbon {
+                    scene.zoomed(cell, crate::overview::middle(cell), scene.frame)
+                } else {
+                    Rectangle::new(center + (cell.loc - center).upscale(dip), cell.size.upscale(dip))
+                }
             };
             empty.render(&p.cx, &mut crate::surfaces::draw!(p, renderer, scale), content, slots, seen)
         })

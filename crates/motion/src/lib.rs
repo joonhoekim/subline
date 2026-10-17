@@ -11,7 +11,8 @@ pub enum Motion {
     #[default]
     Still,
     Drag { offset: f64 },
-    /// `thrown`: let go by a finger, whose throw it carries on whatever comes after.
+    /// `thrown`: set going by `release`, as a finger lets go; `shift_by` keeps it a spring of its
+    /// own frequency whatever comes after.
     Spring { spring: Spring, start: Instant, thrown: bool },
     /// From `from` with `velocity` home along a timed curve.
     Ease { from: f64, velocity: f64, start: Instant, ease: Ease },
@@ -167,7 +168,8 @@ impl Motion {
                 if x >= 1.0 {
                     return 0.0;
                 }
-                // The speed it had fades out over the curve, so a move on a move does not jolt.
+                // The speed it had fades out over the curve, so a move on a move keeps its place
+                // and speed; a curve that starts steep adds its own speed at once.
                 from * (1.0 - ease.curve.at(x).0) + velocity * ease.seconds * x * (1.0 - x).powi(2)
             }
         }
@@ -433,6 +435,12 @@ impl Camera {
     /// Still at `zoom`, the ribbon away.
     pub fn new(zoom: f64) -> Self {
         Self { zoom: Slide::at(zoom), presence: Slide::at(0.0), dip: Slide::at(1.0) }
+    }
+
+    /// How far a move draws it back, 1 at rest.
+    #[inline]
+    pub fn dip(&self, now: Instant) -> f64 {
+        self.dip.value(now)
     }
 
     /// As drawn, with any dip.

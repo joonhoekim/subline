@@ -448,7 +448,8 @@ impl Subline {
             }
         }
         for i in rested {
-            if self.displays.list[i].desk.shell.view == View::Ribbon {
+            let layout = self.grids.get(self.grid_of_display(i));
+            if self.displays.list[i].desk.shell.view == View::Ribbon && layout.kept() && layout.active_is_empty() {
                 self.with_display_at(i, |s| s.shell_changed());
             }
         }

@@ -508,10 +508,13 @@ impl Subline {
 
     /// How the cells go home after a move that no finger threw: `moves.easing`, in a grid.
     fn cell_settle(&self) -> crate::motion::Settle {
-        let curve = crate::motion::named_curve(self.settings.choice("moves.easing"), self.settings.text("moves.curve"));
-        match curve.filter(|_| self.layout().grid().is_some()) {
+        let spring = crate::motion::Settle::Spring(self.recognizer.config.spring_omega);
+        if self.layout().grid().is_none() {
+            return spring;
+        }
+        match crate::motion::named_curve(self.settings.choice("moves.easing"), self.settings.text("moves.curve")) {
             Some(curve) => crate::motion::Settle::Ease(crate::motion::Ease { curve, seconds: self.settings.number("moves.duration_ms") / 1000.0 }),
-            None => crate::motion::Settle::Spring(self.recognizer.config.spring_omega),
+            None => spring,
         }
     }
 
@@ -559,12 +562,14 @@ impl Subline {
             && old_mode == mode
         {
             moved = old_ws != ws;
-            let settle = self.cell_settle();
             // Another ribbon's scroll is not a horizontal move; a grid's rows share theirs.
             let x = if old_row == row || self.layout().grid().is_some() { (along - old_along) as f64 } else { 0.0 };
             let y = (row as f64 - old_row as f64) * view.size.h as f64;
-            self.desk_mut().motion.0.shift_by(x, now, settle);
-            self.desk_mut().motion.1.shift_by(y, now, settle);
+            if x != 0.0 || y != 0.0 {
+                let settle = self.cell_settle();
+                self.desk_mut().motion.0.shift_by(x, now, settle);
+                self.desk_mut().motion.1.shift_by(y, now, settle);
+            }
             jump = Some((x, y));
         }
         let follow = match jump {
