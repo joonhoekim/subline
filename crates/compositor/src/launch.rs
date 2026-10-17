@@ -70,8 +70,18 @@ pub fn dies_with_us(command: &mut Command) -> &mut Command {
 
 impl Subline {
     pub fn open_settings(&mut self, page: Option<&str>) {
+        self.open_settings_at(page, None);
+    }
+
+    /// The settings app on `page`, `key`'s row picked out there.
+    pub fn open_settings_at(&mut self, page: Option<&str>, key: Option<&str>) {
         if on_path("subline-settings") {
-            self.launch(&page.map_or_else(|| "subline-settings".to_owned(), |page| format!("subline-settings --page {page}")), None);
+            let command = match (page, key) {
+                (Some(page), Some(key)) => format!("subline-settings --page {page} --key {key}"),
+                (Some(page), None) => format!("subline-settings --page {page}"),
+                _ => "subline-settings".to_owned(),
+            };
+            self.launch(&command, None);
             return;
         }
         let path = crate::settings::path();

@@ -48,10 +48,10 @@ fn esc_ends_the_search_and_then_leaves_home() {
     let compositor = Compositor::start_rotated("1520x952", 0);
     let _a = TestWindow::open(&compositor.wayland, "test.a", 0xff808080);
     wait_for("a", || (compositor.focused_app()? == "test.a").then_some(()));
+    // The first window takes the ribbon once it has drawn.
+    wait_for("the ribbon", || (compositor.state().view == View::Ribbon).then_some(()));
     compositor.wait_still();
-    if compositor.state().view != View::Home {
-        compositor.action(Action::Home);
-    }
+    compositor.action(Action::Home);
     wait_for("home", || (compositor.state().view == View::Home).then_some(()));
     compositor.wait_still();
     let all = home_ids(&compositor);
@@ -237,4 +237,107 @@ fn an_app_dragged_from_home_onto_the_dock_is_pinned() {
     wait_for("pinned first", || compositor.config_text().contains(r#"pinned = ["test.two", "test.one"]"#).then_some(()));
     drag("test.one", (476.0, 900.0));
     assert!(compositor.config_text().contains(r#"pinned = ["test.two", "test.one"]"#), "a pinned app dragged off home and let go away stays");
+}
+
+fn found(compositor: &Compositor) -> Vec<subline_ipc::HomeRow> {
+    match compositor.send(Request::HomeFound) {
+        Response::HomeFound(rows) => rows,
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+/// Types `codes` on home's search, Latin.
+fn type_keys(compositor: &Compositor, codes: &[u32]) {
+    const RIGHT_ALT: u32 = 100;
+    let press = |code: u32| {
+        compositor.send(Request::Key { code, pressed: true });
+        compositor.send(Request::Key { code, pressed: false });
+    };
+    if compositor.state().osk_hangul {
+        press(RIGHT_ALT);
+        wait_for("Latin", || (!compositor.state().osk_hangul).then_some(()));
+    }
+    for &code in codes {
+        press(code);
+    }
+}
+
+#[test]
+fn the_search_answers_arithmetic_and_runs_commands() {
+    let (seven, minus, two, enter, esc, shift, dot, t, r, u, e) = (8, 12, 3, 28, 1, 42, 52, 20, 19, 22, 18);
+    let compositor = Compositor::start("952x1520");
+    wait_for("home", || (compositor.state().view == View::Home).then_some(()));
+    compositor.wait_still();
+
+    type_keys(&compositor, &[seven, minus, two]);
+    let rows = wait_for("the answer", || found(&compositor).first().filter(|r| r.title == "= 5").cloned());
+    assert!(rows.chosen, "the answer is first, so Enter takes it");
+    assert_eq!(rows.note, "계산기");
+    type_keys(&compositor, &[enter]);
+    wait_for("copied", || (found(&compositor).first()?.note == "복사함").then_some(()));
+    assert_eq!(compositor.state().view, View::Home, "copying stays on home");
+
+    type_keys(&compositor, &[esc]);
+    wait_for("the search to end", || found(&compositor).is_empty().then_some(()));
+    compositor.send(Request::Key { code: shift, pressed: true });
+    type_keys(&compositor, &[dot]);
+    compositor.send(Request::Key { code: shift, pressed: false });
+    type_keys(&compositor, &[t, r, u, e]);
+    let rows = wait_for("the command", || Some(found(&compositor)).filter(|r| r.first().is_some_and(|r| r.title == "true")));
+    assert_eq!(rows[0].note, "명령 실행");
+    assert!(home_ids(&compositor).is_empty(), "a command finds no apps");
+    type_keys(&compositor, &[enter]);
+    wait_for("the search to end", || found(&compositor).is_empty().then_some(()));
+}
+
+#[test]
+fn the_search_finds_open_windows() {
+    let compositor = Compositor::start_rotated("952x1520", 0);
+    let _a = TestWindow::open(&compositor.wayland, "test.findme", 0xff808080);
+    wait_for("a", || (compositor.focused_app()? == "test.findme").then_some(()));
+    let _b = TestWindow::open(&compositor.wayland, "test.other", 0xff606060);
+    wait_for("b", || (compositor.focused_app()? == "test.other").then_some(()));
+    wait_for("the ribbon", || (compositor.state().view == View::Ribbon).then_some(()));
+    compositor.wait_still();
+    compositor.action(Action::Home);
+    wait_for("home", || (compositor.state().view == View::Home).then_some(()));
+    compositor.wait_still();
+    type_keys(&compositor, &[33, 23, 49, 32, 50, 18]);
+    let row = wait_for("the window", || found(&compositor).into_iter().find(|r| r.title == "findme"));
+    assert_eq!(found(&compositor).len(), 1, "only the window with every word");
+    compositor.tap(compositor.at_px((row.rect[0] as f64 + 40.0, row.rect[1] as f64 + row.rect[3] as f64 / 2.0)));
+    wait_for("its window", || (compositor.focused_app()? == "test.findme").then_some(()));
+    wait_for("the ribbon", || (compositor.state().view == View::Ribbon).then_some(()));
+}
+
+#[test]
+fn apps_opened_come_first_in_a_row_of_their_own() {
+    let compositor = Compositor::start_rotated("952x1520", 0);
+    let apps = compositor.data_home().join("applications");
+    fs::create_dir_all(&apps).unwrap();
+    for (id, name) in [("test.zz1", "ZZZ One"), ("test.zz2", "ZZZ Two")] {
+        fs::write(apps.join(format!("{id}.desktop")), format!("[Desktop Entry]\nType=Application\nName={name}\nExec=true\n")).unwrap();
+    }
+    wait_for("home", || (compositor.state().view == View::Home).then_some(()));
+    let targets = || match compositor.send(Request::HomeApps) {
+        Response::HomeApps(apps) => apps,
+        other => panic!("unexpected {other:?}"),
+    };
+    wait_for("the apps", || targets().iter().any(|a| a.id == "test.zz2").then_some(()));
+    compositor.wait_still();
+    assert!(!targets().iter().any(|a| a.frequent), "nothing opened yet");
+    let open = |id: &str| {
+        let r = targets().into_iter().find(|a| a.id == id && !a.frequent).unwrap_or_else(|| panic!("no {id}")).rect;
+        compositor.tap(compositor.at_px((r[0] as f64 + 30.0, r[1] as f64 + 30.0)));
+    };
+    // Scrolled out of sight at the bottom: the search brings them up.
+    type_keys(&compositor, &[44, 44]);
+    wait_for("the search", || (targets().len() == 2).then_some(()));
+    open("test.zz2");
+    let frequent = || targets().into_iter().filter(|a| a.frequent).map(|a| a.id).collect::<Vec<_>>();
+    wait_for("a frequent row", || (frequent() == ["test.zz2"]).then_some(()));
+
+    compositor.configure("[home]\nfrequent = false\n");
+    wait_for("no row", || frequent().is_empty().then_some(()));
+    assert!(fs::read_to_string(compositor.dir().join("subline/launches.json")).unwrap().contains("test.zz2"));
 }

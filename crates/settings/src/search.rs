@@ -59,6 +59,7 @@ pub fn entries() -> Vec<subline_ipc::SettingsEntry> {
             key: hit.key.map(str::to_owned),
             title: hit.title,
             place: hit.place,
+            icon: PAGES[hit.page].icon.to_owned(),
             words: fields.join("\n").to_lowercase(),
         })
         .collect()

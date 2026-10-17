@@ -88,6 +88,8 @@ pub enum Request {
     HomeApps,
     /// The rows of the app menu open on home, by their words, from the display's corner.
     HomeMenu,
+    /// The rows home's search found besides apps, while it shows them.
+    HomeFound,
     /// Asks window `id` to close, as close-window asks the focused one.
     CloseWindow(u64),
     /// The compositor runs its binary again in the same process, the installed file if it was
@@ -270,6 +272,7 @@ pub enum Response {
     Inputs(Vec<InputDevice>),
     HomeApps(Vec<HomeApp>),
     HomeMenu(Vec<ControlHit>),
+    HomeFound(Vec<HomeRow>),
     Chosen(Option<ShareTarget>),
     AppShortcuts(Vec<AppShortcut>),
 }
@@ -297,6 +300,19 @@ pub struct HomeApp {
     /// Picked with the arrow keys, or first in a search: what Enter opens.
     #[serde(default)]
     pub chosen: bool,
+    /// In the row of frequent apps over every app.
+    #[serde(default)]
+    pub frequent: bool,
+}
+
+/// A row home's search found besides apps.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HomeRow {
+    pub title: String,
+    pub note: String,
+    /// x, y, width, height in logical pixels from the display's corner.
+    pub rect: [i32; 4],
+    pub chosen: bool,
 }
 
 /// One thing the settings app's search finds, as `subline-settings --search-index` lists it.
@@ -309,6 +325,8 @@ pub struct SettingsEntry {
     pub title: String,
     /// Where it is: "Gestures › Bottom Edge".
     pub place: String,
+    /// Its page's icon name.
+    pub icon: String,
     /// What it is found by, lowercased, one field a line.
     pub words: String,
 }

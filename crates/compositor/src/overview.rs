@@ -83,8 +83,8 @@ enum Target {
     GridDrag(usize),
     Settings,
     WorkspaceClose { index: usize, windows: Vec<Window>, done: bool },
-    /// An app on home; `held` once its menu opened.
-    HomeApp { app: usize, held: bool },
+    /// An app on home by its icon; `held` once its menu opened.
+    HomeApp { app: usize, icon: Rectangle<i32, Logical>, held: bool },
     /// On home's open menu, the choice under the finger if any; `None` outside it, which only
     /// closes it.
     HomeMenu(Option<Option<HomeChoice>>),
@@ -165,7 +165,7 @@ impl Subline {
                     return;
                 }
                 // Moved on, the finger that opened an app's menu takes the app to the dock.
-                if let Target::HomeApp { app, held: true } = touch.target
+                if let Target::HomeApp { app, held: true, .. } = touch.target
                     && touch.track.past(threshold)
                     && let Some(icon) = self.home_lifted(app)
                     && self.dock_adopt(touch.track.clone(), app, icon)
@@ -406,7 +406,7 @@ impl Subline {
             return Target::HomeMenu(hit);
         }
         match self.home_app_at(pos).filter(|_| !self.empty_shown()) {
-            Some(app) => Target::HomeApp { app, held: false },
+            Some((app, icon)) => Target::HomeApp { app, icon, held: false },
             None => Target::Empty,
         }
     }
@@ -415,13 +415,13 @@ impl Subline {
         if self.desk().shell.view != View::Home {
             return;
         }
-        let Some(ShellTouch { target: Target::HomeApp { app, held }, track: TouchTrack { axis: None, .. }, press: since, .. }) = &mut self.shell_touch else { return };
+        let Some(ShellTouch { target: Target::HomeApp { app, icon, held }, track: TouchTrack { axis: None, .. }, press: since, .. }) = &mut self.shell_touch else { return };
         if *since != Some(press) || *held {
             return;
         }
         *held = true;
-        let app = *app;
-        self.home_menu_open(app);
+        let (app, icon) = (*app, *icon);
+        self.home_menu_open(app, icon);
     }
 
     /// The choice a finger is on on home's menu, not moved.

@@ -137,6 +137,12 @@ home-search = 앱 검색
 home-no-apps = 찾는 앱이 없습니다
 home-unpin = 독에서 고정 해제
 home-hide = 홈에서 숨기기
+home-found-windows = 열린 창
+home-found-settings = 설정
+home-run = 명령 실행
+home-run-terminal = 터미널에서 실행
+home-answer = 계산기
+home-copied = 복사함
 
 ## 빈 칸
 

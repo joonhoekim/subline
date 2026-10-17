@@ -137,6 +137,12 @@ home-search = Search apps
 home-no-apps = No apps found
 home-unpin = Unpin from dock
 home-hide = Hide from home
+home-found-windows = Open Windows
+home-found-settings = Settings
+home-run = Run
+home-run-terminal = Run in Terminal
+home-answer = Calculator
+home-copied = Copied
 
 ## An empty cell
 
