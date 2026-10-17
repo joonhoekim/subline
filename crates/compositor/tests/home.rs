@@ -194,3 +194,47 @@ fn a_held_app_opens_its_menu() {
     choose(&rows, "New Thing");
     wait_for("the action", || marks.join("new").exists().then_some(()));
 }
+
+#[test]
+fn an_app_dragged_from_home_onto_the_dock_is_pinned() {
+    let compositor = Compositor::start_rotated("952x1520", 0);
+    let apps = compositor.data_home().join("applications");
+    fs::create_dir_all(&apps).unwrap();
+    for (id, name) in [("test.one", "AAA One"), ("test.two", "AAB Two")] {
+        fs::write(apps.join(format!("{id}.desktop")), format!("[Desktop Entry]\nType=Application\nName={name}\nExec=true\n")).unwrap();
+    }
+    wait_for("home", || (compositor.state().view == View::Home).then_some(()));
+    let icon = |id: &str| {
+        let r = wait_for(id, || match compositor.send(Request::HomeApps) {
+            Response::HomeApps(apps) => apps.into_iter().find(|a| a.id == id).map(|a| a.rect),
+            _ => None,
+        });
+        (r[0] as f64 + r[2] as f64 / 2.0, r[1] as f64 + r[3] as f64 / 2.0)
+    };
+    let drag = |id: &str, to: (f64, f64)| {
+        let from = icon(id);
+        compositor.replay_events(&[(0, 0, "down", compositor.at_px(from))]);
+        compositor.wait_held();
+        let steps: Vec<_> = (1..=12)
+            .map(|i| {
+                let f = i as f64 / 12.0;
+                (700_000 + i * 16_000, 0, "motion", compositor.at_px((from.0 + (to.0 - from.0) * f, from.1 + (to.1 - from.1) * f)))
+            })
+            .collect();
+        compositor.replay_events(&steps);
+        compositor.replay_events(&[(900_000, 0, "up", compositor.at_px(to))]);
+        compositor.wait_still();
+    };
+    compositor.wait_still();
+
+    drag("test.one", (476.0, 900.0));
+    assert!(!compositor.config_text().contains("test.one"), "let go over home, nothing is pinned");
+    assert_eq!(compositor.state().view, View::Home);
+    drag("test.one", (476.0, 1466.0));
+    wait_for("pinned", || compositor.config_text().contains("\"test.one\"").then_some(()));
+    // The dock now holds one, centered: its left half takes the new one before it.
+    drag("test.two", (430.0, 1466.0));
+    wait_for("pinned first", || compositor.config_text().contains(r#"pinned = ["test.two", "test.one"]"#).then_some(()));
+    drag("test.one", (476.0, 900.0));
+    assert!(compositor.config_text().contains(r#"pinned = ["test.two", "test.one"]"#), "a pinned app dragged off home and let go away stays");
+}

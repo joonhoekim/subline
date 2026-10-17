@@ -124,6 +124,8 @@ struct DockDrag {
     /// 1 while letting go would unpin it.
     unpinning: Slide,
     scrolled_at: Option<Instant>,
+    /// Brought from home: away from the pinned apps it stays where it was, never unpinned.
+    keep: bool,
 }
 
 impl DockDrag {
@@ -206,6 +208,25 @@ fn dock_key(home: &mut Home, id: &str) -> (Option<usize>, String) {
     (app, key)
 }
 
+/// The pinned entries but `item`'s, one per app; `item`'s own entry and its place among them.
+fn others_pinned(kit: &mut DockKit, item: &Item) -> (Vec<String>, Option<String>, Option<usize>) {
+    let (mut pinned, mut entry, mut from) = (Vec::new(), None, None);
+    let mut seen: Vec<(Option<usize>, String)> = Vec::new();
+    for raw in kit.pinned.clone() {
+        let (app, key) = dock_key(kit.home, &raw);
+        if item.same(app, &key) {
+            if entry.is_none() {
+                from = Some(pinned.len());
+                entry = Some(raw);
+            }
+        } else if !seen.iter().any(|(a, k)| same_app((*a, k), (app, &key))) {
+            pinned.push(raw);
+        }
+        seen.push((app, key));
+    }
+    (pinned, entry, from)
+}
+
 /// A cell move under way, outside the overview: whether a finger has it, and how far it is
 /// from rest as a share of the screen.
 pub fn cell_move(scene: &Scene, now: Instant) -> Option<(bool, f64)> {
@@ -284,7 +305,8 @@ impl Dock {
         let fade = self.fade(scene, cx.frame);
         let view = cx.viewport;
         let items = self.items(scene, kit);
-        if items.is_empty() {
+        // An app brought from home finds an empty dock to land on.
+        if items.is_empty() && self.drag().is_none() {
             return None;
         }
         let n = items.len() as i32;
@@ -783,20 +805,7 @@ impl Dock {
     fn lift(&mut self, cx: &mut Cx, scene: &Scene, kit: &mut DockKit, key: &str, start: Point<f64, Logical>, pos: Point<f64, Logical>) {
         let Some(layout) = self.layout(cx, scene, kit) else { return };
         let Some((tile, item)) = layout.tiles.iter().find(|(_, i)| i.key == key).cloned() else { return };
-        let (mut pinned, mut entry, mut from) = (Vec::new(), None, None);
-        let mut seen: Vec<(Option<usize>, String)> = Vec::new();
-        for raw in kit.pinned.clone() {
-            let (app, key) = dock_key(kit.home, &raw);
-            if item.same(app, &key) {
-                if entry.is_none() {
-                    from = Some(pinned.len());
-                    entry = Some(raw);
-                }
-            } else if !seen.iter().any(|(a, k)| same_app((*a, k), (app, &key))) {
-                pinned.push(raw);
-            }
-            seen.push((app, key));
-        }
+        let (pinned, entry, from) = others_pinned(kit, &item);
         let now = Instant::now();
         self.scroll.slide = Slide::at(self.scroll.value(now).clamp(0.0, layout.max_scroll));
         self.menu = None;
@@ -810,6 +819,7 @@ impl Dock {
             origin: (layout.backdrop.loc.x + PAD) as f64,
             unpinning: Slide::at(0.0),
             scrolled_at: None,
+            keep: false,
         };
         let Some(touch) = &mut self.touch else { return };
         touch.target = Target::Drag(Box::new(drag));
@@ -817,6 +827,43 @@ impl Dock {
         self.placed.remove(key);
         self.press(cx, Some(key.to_owned()), LIFT);
         self.drag_to(cx, scene, kit, pos);
+    }
+
+    /// Home's app `app` held and moved comes here as if lifted from the row, the finger's
+    /// `track` with it, `grab` from the finger to its corner: let go among the pinned apps it is
+    /// pinned there. False when there is no dock to take it.
+    fn adopt(&mut self, cx: &mut Cx, scene: &Scene, kit: &mut DockKit, track: TouchTrack, app: usize, grab: Point<f64, Logical>) -> bool {
+        let Some(key) = kit.home.app(app).map(|a| a.id.clone()) else { return false };
+        let item = Item { key: key.clone(), app: Some(app), windows: Vec::new(), pinned: false, focused: false };
+        let (pinned, entry, from) = others_pinned(kit, &item);
+        let drag = DockDrag {
+            entry: entry.unwrap_or_else(|| key.clone()),
+            item,
+            slot: Some(from.unwrap_or(pinned.len())),
+            pinned,
+            from,
+            grab,
+            origin: 0.0,
+            unpinning: Slide::at(0.0),
+            scrolled_at: None,
+            keep: true,
+        };
+        let now = Instant::now();
+        let pos = track.last;
+        self.menu = None;
+        self.touch = Some(DockTouch { track, from: self.scroll.value(now), target: Target::Drag(Box::new(drag)) });
+        // The row's start with the app in it, as it is wherever it lands.
+        let Some(layout) = self.layout_now(cx, scene, kit) else {
+            self.touch = None;
+            return false;
+        };
+        if let Some(Target::Drag(drag)) = self.touch.as_mut().map(|t| &mut t.target) {
+            drag.origin = (layout.backdrop.loc.x + PAD) as f64;
+            drag.slot = drag.from;
+        }
+        self.press(cx, Some(key), LIFT);
+        self.drag_to(cx, scene, kit, pos);
+        true
     }
 
     /// Where the lifted icon would land: among the pinned apps by its center, or unpinned once it
@@ -839,7 +886,7 @@ impl Dock {
         *kit.target = open;
         let Some(Target::Drag(drag)) = self.touch.as_mut().map(|t| &mut t.target) else { return };
         let k = ((corner.x - drag.origin + scroll) / (TILE + GAP) as f64).round().max(0.0) as usize;
-        let slot = (!out && k <= drag.pinned.len()).then_some(k);
+        let slot = (!out && k <= drag.pinned.len()).then_some(k).or(if drag.keep { drag.from } else { None });
         let (was, unpinning) = (drag.from.is_some() && drag.slot.is_none(), drag.from.is_some() && slot.is_none() && !opening);
         drag.slot = slot;
         if was != unpinning {
@@ -1097,6 +1144,19 @@ impl Subline {
             tracing::warn!(%err, "dock: the pinned apps are not saved");
         }
         self.request_redraw();
+    }
+
+    /// The finger holding home's app `app` takes it to the dock at hand; false if there is none.
+    pub fn dock_adopt(&mut self, track: TouchTrack, app: usize, icon: Rectangle<i32, Logical>) -> bool {
+        let Some(here) = self.here_at_hand() else { return false };
+        // Held where the finger holds it on home, at the dock's size.
+        let k = TILE as f64 / icon.size.w.max(1) as f64;
+        let grab = (icon.loc.to_f64() - track.start).upscale(k);
+        let taken = self.with_dock(&here, |dock, cx, scene, kit, _, _| dock.adopt(cx, scene, kit, track, app, grab));
+        if taken {
+            self.haptic("tick");
+        }
+        taken
     }
 
     fn dock_held(&mut self, output: &smithay::output::Output, press: LongPress) {

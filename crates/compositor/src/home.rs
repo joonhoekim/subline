@@ -925,6 +925,13 @@ impl Subline {
         self.request_redraw();
     }
 
+    /// App `app` is lifted off home: its menu closes. Where its icon was.
+    pub fn home_lifted(&mut self, app: usize) -> Option<Rectangle<i32, Logical>> {
+        let icon = self.home.menu.as_ref().filter(|m| m.app == app).map(|m| m.icon);
+        self.home_menu_close();
+        icon
+    }
+
     /// Whether there was a menu to close.
     pub fn home_menu_close(&mut self) -> bool {
         let open = self.home.menu.take().is_some();

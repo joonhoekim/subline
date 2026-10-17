@@ -164,6 +164,14 @@ impl Subline {
                     self.shell_touch = Some(touch);
                     return;
                 }
+                // Moved on, the finger that opened an app's menu takes the app to the dock.
+                if let Target::HomeApp { app, held: true } = touch.target
+                    && touch.track.past(threshold)
+                    && let Some(icon) = self.home_lifted(app)
+                    && self.dock_adopt(touch.track.clone(), app, icon)
+                {
+                    return;
+                }
                 // A menu holds the finger that opened it, and one on it, still.
                 if let Target::HomeApp { held: true, .. } | Target::HomeMenu(_) = touch.target {
                     touch.track.lock_axis(threshold, Axis::Horizontal);
