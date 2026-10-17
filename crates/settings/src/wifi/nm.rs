@@ -8,7 +8,7 @@ use zbus::{
     zvariant::{OwnedObjectPath, OwnedValue},
 };
 
-pub use subline_services::wifi::*;
+pub use subline_services::{radio::Phase, wifi::*};
 
 use super::{AP, CONNECTION, DEVICE, NM, NM_PATH, SETTINGS, SETTINGS_PATH, WIRELESS};
 use crate::bus;
@@ -23,12 +23,31 @@ pub fn signal_icon(strength: u8) -> &'static str {
     }
 }
 
+/// NM_DEVICE_TYPE_WIFI.
+const DEVICE_WIFI: u32 = 2;
+
+/// Where Wi-Fi switched to `on` is, and its device's last scan: the little a switch is followed by.
+pub async fn radio(bus: &Connection, on: bool) -> zbus::Result<(Phase, Option<i64>)> {
+    let nm = bus::props(bus, NM, NM_PATH, NM).await?;
+    let enabled = bus::get(&nm, "WirelessEnabled").unwrap_or(!on);
+    let mut device = None;
+    for path in bus::get::<Vec<OwnedObjectPath>>(&nm, "Devices").unwrap_or_default() {
+        let Ok(props) = bus::props(bus, NM, &path, DEVICE).await else { continue };
+        if bus::get::<u32>(&props, "DeviceType") == Some(DEVICE_WIFI) {
+            let last_scan = bus::props(bus, NM, &path, WIRELESS).await.ok().and_then(|w| bus::get::<i64>(&w, "LastScan"));
+            device = Some((bus::get::<u32>(&props, "State").unwrap_or(0), last_scan));
+            break;
+        }
+    }
+    Ok((phase(on, enabled, device.map(|(state, _)| state)), device.and_then(|(_, scan)| scan)))
+}
+
 #[derive(Default)]
 pub struct Snapshot {
     pub enabled: bool,
     pub hardware: bool,
     pub device: Option<String>,
-    /// NMDeviceState: 100 activated, 40–90 on the way.
+    /// NMDeviceState (`DEVICE_ACTIVATED`, `device_connecting`).
     pub state: u32,
     pub active_ap: Option<String>,
     pub aps: Vec<Ap>,
@@ -40,8 +59,8 @@ pub async fn read(bus: &Connection) -> zbus::Result<Snapshot> {
     let mut snap = Snapshot { enabled: bus::get(&nm, "WirelessEnabled").unwrap_or(false), hardware: bus::get(&nm, "WirelessHardwareEnabled").unwrap_or(true), ..Snapshot::default() };
     let devices: Vec<OwnedObjectPath> = bus::get(&nm, "Devices").unwrap_or_default();
     for path in devices {
-        let props = bus::props(bus, NM, &path, DEVICE).await?;
-        if bus::get::<u32>(&props, "DeviceType") == Some(2) {
+        let Ok(props) = bus::props(bus, NM, &path, DEVICE).await else { continue };
+        if bus::get::<u32>(&props, "DeviceType") == Some(DEVICE_WIFI) {
             snap.state = bus::get(&props, "State").unwrap_or(0);
             snap.device = Some(path.to_string());
             break;

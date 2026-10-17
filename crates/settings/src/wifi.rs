@@ -11,6 +11,7 @@ use std::{
 use adw::prelude::*;
 use gtk::glib;
 use subline_i18n::tr;
+use subline_services::radio::{self, Follow, Step};
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, Value};
 
 use crate::{
@@ -18,7 +19,7 @@ use crate::{
     pages::PageCtx,
     system::{self, System, SystemPage},
     ui::{Row, Rows},
-    widgets,
+    widgets::{self, RadioRow},
 };
 
 mod nm;
@@ -51,11 +52,16 @@ impl Row for NetRow {
 
 struct Page {
     sys: System,
-    power: adw::SwitchRow,
+    power: RadioRow,
     current: Rows<NetRow>,
     others: Rows<NetRow>,
     device: RefCell<Option<String>>,
     enabled: Cell<bool>,
+    hardware: Cell<bool>,
+    /// A switch on its way: where to, and how far.
+    turning: Cell<Option<(bool, Phase)>>,
+    /// Counts the switches: a switch's follower stops once another is made.
+    switches: Cell<u64>,
     state: Cell<u32>,
     current_key: RefCell<Option<String>>,
     networks: RefCell<HashMap<String, Network>>,
@@ -70,9 +76,8 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
 fn build(sys: System) -> Rc<Page> {
     let page = &sys.page;
     let top = adw::PreferencesGroup::new();
-    let power = adw::SwitchRow::new();
-    power.set_title("Wi-Fi");
-    top.add(&power);
+    let power = RadioRow::new("Wi-Fi");
+    top.add(&power.row);
     page.add(&top);
     let current = Rows::new(&tr!("wifi-current"), &tr!("wifi-current-empty"));
     let others = Rows::new(&tr!("wifi-others"), &tr!("wifi-searching"));
@@ -87,6 +92,9 @@ fn build(sys: System) -> Rc<Page> {
         others,
         device: RefCell::default(),
         enabled: Cell::new(false),
+        hardware: Cell::new(true),
+        turning: Cell::new(None),
+        switches: Cell::new(0),
         state: Cell::new(0),
         current_key: RefCell::default(),
         networks: RefCell::default(),
@@ -95,9 +103,9 @@ fn build(sys: System) -> Rc<Page> {
     });
     {
         let weak = Rc::downgrade(&this);
-        this.power.connect_active_notify(move |row| {
+        this.power.connect_switched(move |on| {
             if let Some(this) = weak.upgrade() {
-                this.set_enabled(row.is_active());
+                this.set_enabled(on);
             }
         });
     }
@@ -121,6 +129,7 @@ impl SystemPage for Page {
                 Snapshot::default()
             }
         };
+        self.scan(&snap);
         self.render(snap);
     }
 }
@@ -128,18 +137,12 @@ impl SystemPage for Page {
 impl Page {
     fn render(self: &Rc<Self>, snap: Snapshot) {
         self.enabled.set(snap.enabled);
+        self.hardware.set(snap.hardware);
         self.state.set(snap.state);
         self.device.replace(snap.device.clone());
-        if self.power.is_active() != snap.enabled {
-            self.power.set_active(snap.enabled);
-        }
-        self.power.set_sensitive(snap.device.is_some() && snap.hardware);
-        self.power.set_subtitle(&match (snap.device.is_some(), snap.hardware) {
-            (false, _) => tr!("wifi-no-device"),
-            (true, false) => tr!("wifi-hardware-off"),
-            _ => String::new(),
-        });
-        let on = snap.enabled && snap.device.is_some();
+        self.power.row.set_sensitive(snap.device.is_some() && snap.hardware);
+        self.show_power();
+        let on = self.turning.get().map_or(snap.enabled, |(on, _)| on) && snap.device.is_some();
         self.current.group.set_visible(on);
         self.others.group.set_visible(on);
 
@@ -150,16 +153,37 @@ impl Page {
         self.current_key.replace(current.first().cloned());
         self.networks.replace(list.into_iter().map(|n| (n.key(), n)).collect());
         self.render_rows(&current, &others);
+    }
 
-        if on && self.scanned.get().is_none_or(|t| t.elapsed() >= SCAN_EVERY) {
-            self.scanned.set(Some(Instant::now()));
-            let (bus, device) = (self.sys.bus.clone(), snap.device.clone().unwrap_or_default());
-            glib::spawn_future_local(async move {
-                if let Ok(p) = bus::proxy(&bus, NM, &device, WIRELESS).await {
-                    let _ = p.call_method("RequestScan", &(HashMap::<&str, Value>::new(),)).await;
-                }
-            });
+    /// The switch as the radio is, or on its way; the line under it says how far.
+    fn show_power(&self) {
+        let turning = self.turning.get();
+        let line = match turning {
+            Some((_, Phase::Looking)) => tr!("wifi-searching"),
+            Some((_, Phase::Joining)) => tr!("wifi-connecting"),
+            Some((true, _)) => tr!("wifi-turning-on"),
+            Some((false, _)) => tr!("wifi-turning-off"),
+            None if self.device.borrow().is_none() => tr!("wifi-no-device"),
+            None if !self.hardware.get() => tr!("wifi-hardware-off"),
+            None => String::new(),
+        };
+        let to = turning.filter(|(_, phase)| *phase == Phase::Turning).map(|(on, _)| on);
+        self.power.show(self.enabled.get(), to, turning.is_some(), &line);
+    }
+
+    /// Looks for networks every so often while they are shown.
+    fn scan(&self, snap: &Snapshot) {
+        let Some(device) = snap.device.clone().filter(|_| snap.enabled) else { return };
+        if self.scanned.get().is_some_and(|t| t.elapsed() < SCAN_EVERY) {
+            return;
         }
+        self.scanned.set(Some(Instant::now()));
+        let bus = self.sys.bus.clone();
+        glib::spawn_future_local(async move {
+            if let Ok(p) = bus::proxy(&bus, NM, &device, WIRELESS).await {
+                let _ = p.call_method("RequestScan", &(HashMap::<&str, Value>::new(),)).await;
+            }
+        });
     }
 
     fn render_rows(self: &Rc<Self>, current: &[String], others: &[String]) {
@@ -188,9 +212,9 @@ impl Page {
             let is_current = self.current_key.borrow().as_deref() == Some(key);
             row.set_title(&n.name);
             let state = self.state.get();
-            row.set_subtitle(&if self.busy.borrow().contains(key) || (is_current && (40..100).contains(&state)) {
+            row.set_subtitle(&if self.busy.borrow().contains(key) || (is_current && device_connecting(state)) {
                 tr!("wifi-connecting")
-            } else if is_current && state == 100 {
+            } else if is_current && state == DEVICE_ACTIVATED {
                 tr!("wifi-connected")
             } else if n.saved.is_some() {
                 tr!("wifi-saved")
@@ -206,17 +230,51 @@ impl Page {
         self.others.show(others, make, update);
     }
 
+    /// Switches the radio and follows it until it is there; while it is still turning, a
+    /// second switch is not taken (the switch is insensitive).
     fn set_enabled(self: &Rc<Self>, on: bool) {
-        if self.enabled.get() == on {
+        if self.turning.get().is_some_and(|(_, phase)| phase == Phase::Turning) {
             return;
         }
+        let switch = self.switches.get() + 1;
+        self.switches.set(switch);
+        self.turning.set(Some((on, Phase::Turning)));
+        self.show_power();
         let this = self.clone();
         glib::spawn_future_local(async move {
+            let failed = if on { tr!("wifi-on-failed") } else { tr!("wifi-off-failed") };
             if let Err(err) = bus::set(&this.sys.bus, NM, NM_PATH, NM, "WirelessEnabled", on).await {
-                this.sys.ui.report(&if on { tr!("wifi-on-failed") } else { tr!("wifi-off-failed") }, bus::error_name(&err));
+                this.sys.ui.report(&failed, bus::error_name(&err));
+            } else if !this.follow_switch(on, switch).await {
+                this.sys.ui.toast(&failed);
+            }
+            if this.switches.get() == switch {
+                this.turning.set(None);
             }
             this.sys.kick();
         });
+    }
+
+    /// Follows a switch until Wi-Fi is there (true) or never turned (false); each step it takes
+    /// is read again at once. Stops once another switch is made.
+    async fn follow_switch(&self, on: bool, switch: u64) -> bool {
+        let mut follow = Follow::new(Instant::now());
+        loop {
+            let (phase, last_scan) = radio(&self.sys.bus, on).await.unwrap_or((Phase::Turning, None));
+            if self.switches.get() != switch {
+                return true;
+            }
+            match follow.step(phase, last_scan, Instant::now()) {
+                Step::Done => return true,
+                Step::Failed => return false,
+                Step::Wait(phase) => {
+                    if self.turning.replace(Some((on, phase))) != Some((on, phase)) {
+                        self.sys.kick();
+                    }
+                }
+            }
+            glib::timeout_future(radio::POLL).await;
+        }
     }
 
     fn tap(self: &Rc<Self>, key: &str) {
@@ -268,8 +326,8 @@ impl Page {
     /// Activates the saved connection, or adds one; then follows the activation to its end. A
     /// connection added here that fails is removed again, so the next try asks anew.
     async fn activate(&self, net: &Network, device: &str, password: Option<String>) {
-        let waiting = self.sys.ui.toast(&tr!("wifi-connecting-to", name = net.name.as_str()));
         let (Ok(device), Ok(ap)) = (ObjectPath::try_from(device), ObjectPath::try_from(net.ap.as_str())) else { return };
+        let waiting = self.sys.ui.toast(&tr!("wifi-connecting-to", name = net.name.as_str()));
         let started: zbus::Result<(OwnedObjectPath, Option<OwnedObjectPath>)> = async {
             let nm = bus::proxy(&self.sys.bus, NM, NM_PATH, NM).await?;
             if let Some(saved) = &net.saved {
@@ -305,8 +363,9 @@ impl Page {
     async fn follow(&self, active: &str) -> bool {
         for _ in 0..240 {
             match bus::props(&self.sys.bus, NM, active, ACTIVE).await.ok().and_then(|p| bus::get::<u32>(&p, "State")) {
-                Some(2) => return true,
-                Some(3 | 4) | None => return false,
+                Some(ACTIVE_ACTIVATED) => return true,
+                Some(s) if active_gone(s) => return false,
+                None => return false,
                 _ => glib::timeout_future(Duration::from_millis(500)).await,
             }
         }
