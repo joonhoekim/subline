@@ -68,6 +68,18 @@ pub struct Home {
     hidden_changes: u64,
     /// How many times home has been drawn into its texture.
     pub bakes: u64,
+    /// Counts the times the apps are read again, for the pictures to follow.
+    listed: u64,
+    dirs: AppDirs,
+}
+
+/// The folders desktop entries are read from: an app installed or removed changes one.
+struct AppDirs(Vec<subline_config::file::Watch>);
+
+impl Default for AppDirs {
+    fn default() -> Self {
+        Self(desktop::data_dirs().into_iter().map(|d| subline_config::file::Watch::new(d.join("applications"))).collect())
+    }
 }
 
 impl Home {
@@ -84,11 +96,17 @@ impl Home {
         !self.scroll.slide.settled(now, SETTLED_PX)
     }
 
-    /// Read the apps again, as names in another language.
+    /// Read the apps again: names in another language, or apps installed or removed.
     pub fn forget_apps(&mut self) {
         self.apps = None;
         self.fitted.clear();
         self.found.clear();
+        self.listed += 1;
+    }
+
+    /// Whether an app was installed, removed or changed since last asked.
+    pub fn apps_changed(&mut self) -> bool {
+        self.dirs.0.iter_mut().fold(false, |any, w| w.changed() | any)
     }
 
     /// Whether the apps left out changed.
@@ -273,6 +291,7 @@ impl Home {
                 query: facts.query.clone(),
                 field: facts.field,
                 apps: self.apps.as_ref().map_or(0, Vec::len),
+                listed: self.listed,
                 hidden: self.hidden_changes,
                 icons: icons.generation,
                 text: cx.settings.number("appearance.text_scale").to_bits(),
@@ -848,6 +867,7 @@ pub struct LayerKey {
     query: String,
     field: Option<bool>,
     apps: usize,
+    listed: u64,
     hidden: u64,
     icons: u64,
     text: u64,

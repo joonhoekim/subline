@@ -59,8 +59,19 @@ impl Subline {
             state.lock_style_poll();
             state.look_poll();
             state.osk_shape_poll();
+            state.apps_poll();
             TimeoutAction::ToDuration(POLL)
         });
+    }
+
+    fn apps_poll(&mut self) {
+        if self.home.apps_changed() {
+            tracing::info!("apps changed");
+            self.home.forget_apps();
+            self.icons.forget_apps();
+            self.layouts_changed();
+            self.request_redraw();
+        }
     }
 
     /// A change that leaves the settings as they are (the shell's own write) is not applied again.

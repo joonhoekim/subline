@@ -31,7 +31,7 @@ impl Entry {
             if line.starts_with('[') {
                 in_entry = line == "[Desktop Entry]";
             } else if in_entry && let Some((k, v)) = line.split_once('=') {
-                keys.entry(k.trim().to_owned()).or_insert_with(|| v.trim().to_owned());
+                keys.entry(k.trim().to_owned()).or_insert_with(|| unescape(v.trim()));
             }
         }
         Self { keys }
@@ -54,6 +54,28 @@ impl Entry {
         let short = lang.split('_').next().unwrap_or("");
         self.get(&format!("{key}[{lang}]")).or_else(|| self.get(&format!("{key}[{short}]"))).or_else(|| self.get(key))
     }
+}
+
+/// A desktop entry's string value as meant: `\s`, `\n`, `\t`, `\r` and `\\` unescaped.
+pub fn unescape(value: &str) -> String {
+    let mut out = String::new();
+    let mut chars = value.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('s') => out.push(' '),
+            Some('n') => out.push('\n'),
+            Some('t') => out.push('\t'),
+            Some('r') => out.push('\r'),
+            Some('\\') => out.push('\\'),
+            // Not one of the spec's: kept as written (`\;` in lists, a loose `\"` in Exec).
+            other => out.extend(std::iter::once('\\').chain(other)),
+        }
+    }
+    out
 }
 
 /// Where data lives, the user's own first (XDG base directories, then Flatpak's exports).
@@ -143,6 +165,13 @@ pub fn lang() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn values_are_unescaped_as_the_spec_says() {
+        assert_eq!(unescape(r"a\sb\nc\\d"), "a b\nc\\d");
+        assert_eq!(unescape(r#"sh -c "x \"y\"" a\;b \"#), r#"sh -c "x \"y\"" a\;b \"#);
+        assert_eq!(Entry::parse("[Desktop Entry]\nExec=sh -c \"printf 'a\\\\\\\\nb'\"\n").get("Exec"), Some(r#"sh -c "printf 'a\\nb'""#));
+    }
 
     #[test]
     fn keys_of_the_desktop_entry_group_only() {

@@ -72,3 +72,20 @@ fn esc_ends_the_search_and_then_leaves_home() {
     compositor.wait_still();
     assert_eq!(compositor.state().view, View::Ribbon, "Esc on the ribbon is the app's");
 }
+
+#[test]
+fn apps_installed_and_removed_show_without_a_restart() {
+    let compositor = Compositor::start("952x1520");
+    let apps = compositor.data_home().join("applications");
+    fs::create_dir_all(&apps).unwrap();
+    wait_for("home", || (compositor.state().view == View::Home).then_some(()));
+    compositor.wait_still();
+    assert!(!home_ids(&compositor).iter().any(|id| id == "test.new"));
+
+    let entry = apps.join("test.new.desktop");
+    fs::write(apps.join("test.new.tmp"), "[Desktop Entry]\nType=Application\nName=AAA New\nExec=true\n").unwrap();
+    fs::rename(apps.join("test.new.tmp"), &entry).unwrap();
+    wait_for("the new app", || (home_ids(&compositor).first()? == "test.new").then_some(()));
+    fs::remove_file(&entry).unwrap();
+    wait_for("it to go", || (!home_ids(&compositor).iter().any(|id| id == "test.new")).then_some(()));
+}

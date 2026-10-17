@@ -173,6 +173,14 @@ impl Icons {
         self.worker = Some(requests);
     }
 
+    /// After apps are installed or removed: their entries are read again, and the icons not
+    /// found are looked for again, as they may have come with them.
+    pub fn forget_apps(&mut self) {
+        self.index = None;
+        self.loaded.retain(|_, slot| !matches!(slot, Slot::Missing));
+        self.generation += 1;
+    }
+
     pub fn get(&mut self, app_id: &str, px: u32) -> Lookup<'_> {
         let name = self.name_of(app_id);
         self.named(&name, px)
