@@ -222,7 +222,13 @@ impl Subline {
 
     /// Does what `here`'s surfaces asked for, with that display at hand. A finger's display is
     /// at hand already, and what it asks may move the keyboard to another display for good.
-    fn fx(&mut self, here: &Here, fx: Vec<Fx>) {
+    fn fx(&mut self, here: &Here, mut fx: Vec<Fx>) {
+        // A surface's redraw is its display's.
+        let before = fx.len();
+        fx.retain(|f| !matches!(f, Fx::Redraw));
+        if fx.len() != before {
+            self.queue_redraw(&here.output);
+        }
         if fx.is_empty() {
             return;
         }

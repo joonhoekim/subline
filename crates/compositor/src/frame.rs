@@ -195,6 +195,22 @@ impl Subline {
     }
 
     /// Every display draws again soon.
+    /// The displays input acts on draw again: the one at hand, the pointer's, the on-screen
+    /// keyboard's and the input pad's. With one display, every display.
+    pub fn redraw_where_input_is(&mut self) {
+        if self.displays.list.len() < 2 {
+            self.request_redraw();
+            return;
+        }
+        let pointer = self.seat.get_pointer().and_then(|p| self.output_at(p.current_location()));
+        let shown = |i: Option<usize>| i.and_then(|i| self.displays.list.get(i)).map(|d| d.output.clone());
+        let mut outputs: Vec<Output> = [self.current_output().cloned(), pointer, shown(self.osk_shown()), shown(self.input_pad_display())].into_iter().flatten().collect();
+        outputs.dedup();
+        for output in &outputs {
+            self.queue_redraw(output);
+        }
+    }
+
     pub fn request_redraw(&mut self) {
         let outputs: Vec<Output> = self.displays.list.iter().map(|d| d.output.clone()).chain(self.displays.mirrors.iter().map(|m| m.output.clone())).collect();
         let loop_handle = &self.loop_handle;

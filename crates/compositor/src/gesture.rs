@@ -103,8 +103,15 @@ pub struct ActionSwipe {
 
 impl Subline {
     /// Every touch, live or replayed from a trace, enters here in device coordinates.
+    /// The displays a finger acts on draw again, before and after: a finger landing brings its
+    /// display to hand.
     pub fn on_touch(&mut self, t_us: u64, event: TouchEvent) {
-        self.request_redraw();
+        self.redraw_where_input_is();
+        self.on_touch_routed(t_us, event);
+        self.redraw_where_input_is();
+    }
+
+    fn on_touch_routed(&mut self, t_us: u64, event: TouchEvent) {
         if self.input_pad_takes(event) {
             self.input_pad_touch(t_us, event);
             return;
