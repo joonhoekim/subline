@@ -6,6 +6,7 @@
 //! `media` (MPRIS signals), `calendar` (a vdir of iCalendar files, the days in sight) and `tray`
 //! (the StatusNotifierItems registered with subline's watcher). The first two wake on a [`Schedule`] made from the [`Interest`] of the consumers being shown.
 
+pub mod accel;
 mod bluez;
 pub mod calendar;
 pub mod control;

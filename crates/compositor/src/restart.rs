@@ -30,7 +30,7 @@ struct Start {
 }
 
 static START: OnceLock<Start> = OnceLock::new();
-/// Processes that belong to this compositor (xwayland-satellite, monitor-sensor). They die with
+/// Processes that belong to this compositor (xwayland-satellite). They die with
 /// it, but an exec is no death.
 static HELPERS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 

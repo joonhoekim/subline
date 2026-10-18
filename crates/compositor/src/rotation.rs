@@ -1,12 +1,6 @@
-//! Auto-rotate from iio-sensor-proxy's `monitor-sensor`, turning output and touch together.
+//! Auto-rotate from iio-sensor-proxy's accelerometer, turning output and touch together.
 
-use std::{
-    io::Read,
-    os::fd::AsFd,
-    process::{Command, Stdio},
-};
-
-use smithay::reexports::calloop::{Interest, LoopHandle, Mode, PostAction, generic::Generic};
+use smithay::reexports::calloop::{LoopHandle, channel};
 
 use subline_gesture::TouchEvent;
 
@@ -43,48 +37,19 @@ pub struct Turning {
     pub request: Option<Rotation>,
     /// A rotation animation is on screen; shell gestures wait.
     pub turning: bool,
+    /// Claims and releases the accelerometer, where there is one.
+    pub accel: Option<std::sync::mpsc::Sender<crate::providers::accel::Command>>,
 }
 
-fn parse(line: &str) -> Option<Rotation> {
-    let rest = line
-        .split_once("orientation changed: ")
-        .map(|(_, r)| r)
-        .or_else(|| line.split_once("(orientation: ").map(|(_, r)| r))?;
-    Rotation::from_sensor(rest.split([',', ')']).next()?.trim())
-}
-
-pub fn watch(handle: &LoopHandle<'static, State>) -> std::io::Result<()> {
-    // monitor-sensor prints through stdio, which a pipe would block-buffer.
-    let mut command = Command::new("stdbuf");
-    command.args(["-oL", "monitor-sensor", "--accel"]).stdout(Stdio::piped()).stderr(Stdio::null());
-    let mut child = crate::restart::helper(&mut command)?;
-    let stdout = child.stdout.take().unwrap();
-    smithay::reexports::rustix::io::ioctl_fionbio(stdout.as_fd(), true)?;
-    let mut pending = String::new();
-    handle
-        .insert_source(Generic::new(stdout, Interest::READ, Mode::Level), move |_, stdout, state| {
-            let _ = &child;
-            let mut buf = [0u8; 1024];
-            // Safety: the pipe is not dropped while the source is alive.
-            match unsafe { stdout.get_mut() }.read(&mut buf) {
-                Ok(0) => {
-                    tracing::warn!("monitor-sensor exited; auto-rotate is off");
-                    return Ok(PostAction::Remove);
-                }
-                Ok(n) => pending.push_str(&String::from_utf8_lossy(&buf[..n])),
-                Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {}
-                Err(err) => return Err(err),
-            }
-            while let Some(end) = pending.find('\n') {
-                let line: String = pending.drain(..=end).collect();
-                if let Some(rotation) = parse(&line) {
-                    state.sensor_rotation(rotation);
-                }
-            }
-            Ok(PostAction::Continue)
-        })
-        .map_err(|e| std::io::Error::other(e.to_string()))?;
-    Ok(())
+/// The accelerometer's orientations into `sensor_rotation`; claimed by `rotation_sensor_follow`.
+pub fn watch(handle: &LoopHandle<'static, State>) -> std::sync::mpsc::Sender<crate::providers::accel::Command> {
+    let (tx, rx) = channel::channel();
+    let _ = handle.insert_source(rx, |event, _, state| {
+        if let channel::Event::Msg(rotation) = event {
+            state.sensor_rotation(rotation);
+        }
+    });
+    crate::providers::accel::start(tx)
 }
 
 impl Subline {
@@ -139,26 +104,17 @@ impl Subline {
         })
     }
 
+    /// Unlocked, the sensor is claimed again and its first reading turns the screen.
     pub fn toggle_rotation_lock(&mut self) {
         self.rotation.lock = !self.rotation.lock;
-        if !self.rotation.lock
-            && let Some(rotation) = self.rotation.sensor
-        {
-            self.set_rotation(rotation);
-        }
+        self.rotation_sensor_follow();
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reads_monitor_sensor_lines() {
-        assert_eq!(parse("=== Has accelerometer (orientation: left-up, tilt: tilted-up)"), Some(Rotation::Rot90));
-        assert_eq!(parse("    Accelerometer orientation changed: normal"), Some(Rotation::Normal));
-        assert_eq!(parse("    Accelerometer orientation changed: right-up"), Some(Rotation::Rot270));
-        assert_eq!(parse("    Tilt changed: vertical"), None);
-        assert_eq!(parse("+++ iio-sensor-proxy appeared"), None);
+    /// The accelerometer is held only while it can turn the screen: on and unlocked.
+    pub fn rotation_sensor_follow(&mut self) {
+        let want = !self.power.display_off && !self.rotation.lock;
+        if let Some(accel) = &self.rotation.accel {
+            let _ = accel.send(if want { crate::providers::accel::Command::Claim } else { crate::providers::accel::Command::Release });
+        }
     }
 }

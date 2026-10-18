@@ -394,6 +394,7 @@ impl Subline {
         }
         // A screen off draws no frame to stop the panel's readings from.
         self.pages_watch(Instant::now());
+        self.rotation_sensor_follow();
         self.request_redraw();
     }
 

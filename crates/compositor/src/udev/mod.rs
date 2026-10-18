@@ -204,13 +204,16 @@ pub fn init(event_loop: &mut EventLoop<'static, State>, sub: &mut Subline, place
         tracing::info!(%err, "no dmabuf: clients draw in shared memory");
     }
 
-    // The strip's clock turns over each minute.
-    handle.insert_source(Timer::from_duration(Duration::from_secs(20)), |_, _, state| {
+    // The strip's clock turns over each minute: woken just past it, not every 20 s.
+    let to_minute = || Duration::from_millis((60 - crate::time::now().second.min(59) as u64) * 1000 + 50);
+    handle.insert_source(Timer::from_duration(to_minute()), move |_, _, state| {
         state.request_redraw();
-        TimeoutAction::ToDuration(Duration::from_secs(20))
+        TimeoutAction::ToDuration(to_minute())
     })?;
-    if let Err(err) = crate::rotation::watch(&handle) {
-        tracing::warn!(%err, "no accelerometer; auto-rotate is off");
+    // A check's instance beside the owner's session leaves the real sensor alone.
+    if std::env::var_os("SUBLINE_ACCELEROMETER").is_none_or(|v| v != "off") {
+        sub.rotation.accel = Some(crate::rotation::watch(&handle));
+        sub.rotation_sensor_follow();
     }
 
     Ok(Backend::Udev(Box::new(Udev {

@@ -66,7 +66,7 @@ pub enum Request {
     /// A keyboard key (evdev `code`) pressed or let go, as a physical keyboard sends it.
     Key { code: u32, pressed: bool },
     /// An accelerometer reading in iio-sensor-proxy's names (`normal`, `left-up`, `bottom-up`,
-    /// `right-up`), taken as monitor-sensor's: the built-in panel turns unless rotation is locked.
+    /// `right-up`), taken as the accelerometer's: the built-in panel turns unless rotation is locked.
     Sensor(String),
     /// An ambient light reading [lux], taken as iio-sensor-proxy's `LightLevel`: automatic
     /// brightness follows it while it is on.
