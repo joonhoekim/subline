@@ -42,6 +42,7 @@ const BASE: &[(&str, &str, &str)] = &[
     ("overview", "follow", "\"reveal\""),
     ("moves", "map_ms", "700"),
     ("strip", "monitor", "false"),
+    ("overview", "empty_style", "\"hole\""),
 ];
 
 /// `config` with whatever of `BASE` it does not set itself.
