@@ -1117,12 +1117,21 @@ impl Overview {
         let fit_zoom = if scene.view == View::Overview { scene.camera_target().0 } else { scene.overview_zoom() };
         // Drawn once at the size the zoom settles on and stretched on the way there.
         let settled = view.size.to_f64().upscale(fit_zoom).to_i32_round::<i32>();
-        for (_, cell) in scene.empty_cells() {
+        let style = crate::empty_art::Style::of(scene.settings.choice("overview.empty_style"));
+        for (index, cell) in scene.empty_cells() {
             if !cell.overlaps(screen) {
                 continue;
             }
             let cell = cell.to_i32_round::<i32>();
-            let slot = paint.rounded(settled, RADIUS_SMALL, pal().hole, scale);
+            if style == crate::empty_art::Style::Cover {
+                let font = (cell.size.h as f32 * 0.11).clamp(11.0, 30.0);
+                let name = crate::empty::cell_name(scene.settings, scene.grid, index);
+                elements.extend(crate::draw::centered(paint, renderer, &name, font, pal().white, cell, scale, alpha));
+            }
+            let slot = match style {
+                crate::empty_art::Style::Hole => paint.rounded(settled, RADIUS_SMALL, pal().hole, scale),
+                _ => crate::empty_art::label(paint, style, index, settled, RADIUS_SMALL, scale),
+            };
             elements.extend(slot.shell_sized(renderer, cell.loc, cell.size, scale, alpha));
         }
         if !scene.settings.flag("overview.labels") {

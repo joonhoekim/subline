@@ -415,6 +415,14 @@ pub static KNOBS: &[Knob] = &[
     flag("overview.list", || tr!("setting-overview-list"), false, || tr!("setting-overview-list-about")),
     flag("overview.labels", || tr!("setting-overview-labels"), true, || tr!("setting-overview-labels-about")),
     Knob {
+        key: "overview.empty_style",
+        title: || tr!("setting-overview-empty-style"),
+        kind: Kind::Choice(&["hole", "glass", "cover", "pattern"]),
+        default: Value::Choice("hole"),
+        unit: Unit::Plain,
+        about: || tr!("setting-overview-empty-style-about"),
+    },
+    Knob {
         key: "overview.labels_at",
         title: || tr!("setting-overview-labels-at"),
         kind: Kind::Choice(&["auto", "bottom"]),

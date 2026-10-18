@@ -13,6 +13,7 @@ mod dnd;
 mod dock;
 mod draw;
 mod empty;
+mod empty_art;
 mod gesture;
 mod geom;
 mod field;
