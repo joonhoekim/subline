@@ -488,7 +488,7 @@ fn opening_a_running_app_brings_its_window_forward() {
     std::fs::create_dir_all(&apps).unwrap();
     let env = compositor.dir().join("env");
     let started = compositor.dir().join("started");
-    std::fs::write(apps.join("test.single.desktop"), format!("[Desktop Entry]\nType=Application\nName=AAA Single\nExec=sh -c \"env > {}\"\n", env.display())).unwrap();
+    std::fs::write(apps.join("test.single.desktop"), format!("[Desktop Entry]\nType=Application\nName=AAA Single\nExec=sh -c \"env > {0}.part && mv {0}.part {0}\"\n", env.display())).unwrap();
     std::fs::write(apps.join("test.one.desktop"), format!("[Desktop Entry]\nType=Application\nName=AAB One\nExec=touch {}\nSingleMainWindow=true\n", started.display())).unwrap();
     let (mut single, window, _) = keyed_window(&compositor, "test.single");
     let (_one, _, _) = keyed_window(&compositor, "test.one");
