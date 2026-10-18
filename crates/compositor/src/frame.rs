@@ -372,14 +372,21 @@ impl Subline {
         self.perf_shown(output, shown.time.into());
         self.lock_shown(output);
         let refresh = self.refresh_of(output);
+        let moving = self.is_animating() || self.rotation.turning;
         let Some(f) = self.frames.outputs.iter_mut().find(|f| &f.output == output) else { return };
         if let Some(mut feedback) = f.feedback.take() {
             feedback.presented::<_, Monotonic>(shown.time, Refresh::fixed(refresh), shown.seq, shown.flags);
         }
-        if let Redraw::WaitingForVblank { .. } = f.redraw {
-            f.redraw = Redraw::Queued;
-            if let Some(ping) = &self.frames.wake {
-                ping.ping();
+        // The next frame only if one was asked for meanwhile or something moves on its own: a
+        // client drawing at 60 Hz on a faster panel would otherwise be built for twice.
+        if let Redraw::WaitingForVblank { queued } = f.redraw {
+            if queued || moving {
+                f.redraw = Redraw::Queued;
+                if let Some(ping) = &self.frames.wake {
+                    ping.ping();
+                }
+            } else {
+                f.redraw = Redraw::Idle;
             }
         }
         let _ = self.display_handle.flush_clients();
