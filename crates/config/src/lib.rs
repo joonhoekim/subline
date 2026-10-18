@@ -422,6 +422,9 @@ pub static KNOBS: &[Knob] = &[
         unit: Unit::Plain,
         about: || tr!("setting-overview-empty-style-about"),
     },
+    number("overview.frost_blur", || tr!("setting-overview-frost-blur"), 3.0, 1.0, 10.0, Unit::Plain, || tr!("setting-overview-frost-blur-about")),
+    number("overview.frost_dark", || tr!("setting-overview-frost-dark"), 0.12, 0.0, 0.8, Unit::Fraction, || tr!("setting-overview-frost-dark-about")),
+    number("overview.frost_light", || tr!("setting-overview-frost-light"), 0.16, 0.0, 0.5, Unit::Fraction, || tr!("setting-overview-frost-light-about")),
     Knob {
         key: "overview.labels_at",
         title: || tr!("setting-overview-labels-at"),

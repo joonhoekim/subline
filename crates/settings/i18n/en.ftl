@@ -179,6 +179,7 @@ rule-empty-follows = Set automatically by the physical keyboard: none with a key
 rule-no-notifications = Not used while the notification server is off; the other notification daemon tells the time
 rule-no-monitor = Not used while the resource monitor is off
 rule-input-pad-auto = Not asked while the input pad turns on by itself
+rule-not-frosted = Used only while empty cells are frosted glass
 rule-no-strip = Not used while the top strip is off. Turn it on on the Shell Parts page to choose
 rule-no-border = Turn on the border to choose
 rule-no-dim = Turn on Dim Other Windows to choose

@@ -24,13 +24,14 @@ pub struct Want {
     size: (i32, i32),
     /// The look's ground, shown around a picture that does not fill the screen.
     ground: [u8; 3],
+    /// `overview.frost_blur`: how far the blurred copy is blurred, in its own pixels.
+    blur: usize,
 }
 
 type Fitted = (Want, Option<Vec<u8>>, Option<Arc<Blurred>>);
 
-/// Screen pixels to one of the blurred picture's, and how far it is blurred in those.
+/// Screen pixels to one of the blurred picture's.
 const BLUR_STEP: usize = 8;
-const BLUR_RADIUS: usize = 3;
 
 /// The fitted picture made small and blurred, for glass to show what lies under it.
 pub struct Blurred {
@@ -74,7 +75,7 @@ impl Wallpaper {
             return None;
         }
         let size = view.size.to_f64().to_physical(scale).to_i32_round();
-        let want = Want { path, fit: settings.choice("background.fit"), size: (size.w, size.h), ground: ground() };
+        let want = Want { path, fit: settings.choice("background.fit"), size: (size.w, size.h), ground: ground(), blur: settings.number("overview.frost_blur").round() as usize };
         if self.asked.as_ref() != Some(&want) {
             if self.next.as_ref() == Some(&want) {
                 self.asked = self.next.take();
@@ -110,7 +111,7 @@ impl Wallpaper {
     /// Fits the picture ahead for a screen of `size` pixels, which it is about to become.
     pub fn prepare(&mut self, settings: &subline_config::Settings, loop_handle: &LoopHandle<'static, State>, size: (i32, i32)) {
         let path = settings.background_image.clone();
-        let want = Want { path, fit: settings.choice("background.fit"), size, ground: ground() };
+        let want = Want { path, fit: settings.choice("background.fit"), size, ground: ground(), blur: settings.number("overview.frost_blur").round() as usize };
         if want.path.is_empty() || self.asked.as_ref() == Some(&want) || self.next.as_ref() == Some(&want) {
             return;
         }
@@ -188,13 +189,13 @@ fn fit_one(decoded: &mut Option<(String, Option<RgbaImage>)>, want: Want, done: 
 
 /// The fitted picture `BLUR_STEP` times smaller, blurred by three box passes each way.
 fn blur(bgra: &[u8], (w, h): (i32, i32), want: &Want) -> Option<Blurred> {
-    let (rgba, sw, sh) = blurred_small(bgra, w as usize, h as usize, BLUR_STEP, BLUR_RADIUS);
+    let (rgba, sw, sh) = blurred_small(bgra, w as usize, h as usize, BLUR_STEP, want.blur);
     let mut pixmap = resvg::tiny_skia::Pixmap::new(sw as u32, sh as u32)?;
     pixmap.data_mut().copy_from_slice(&rgba);
     let id = {
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        (&want.path, want.fit, want.size, want.ground).hash(&mut h);
+        (&want.path, want.fit, want.size, want.ground, want.blur).hash(&mut h);
         h.finish()
     };
     Some(Blurred { id, pixmap, step: BLUR_STEP as f64 })

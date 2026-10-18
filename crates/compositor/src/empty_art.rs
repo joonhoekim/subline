@@ -43,7 +43,7 @@ pub fn svg(style: Style, index: usize, size: Size<i32, Logical>, radius: i32, ac
     let body = match style {
         Style::Hole => String::new(),
         Style::Translucent | Style::Cover => translucent(w, h, radius, 0.38),
-        Style::Frosted => translucent(w, h, radius, 0.12),
+        Style::Frosted => frost_rim(w, h, radius, 0.12, 0.16),
         Style::Pattern => pattern(index, w, h, radius, accent),
     };
     format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}">{body}</svg>"#)
@@ -51,24 +51,41 @@ pub fn svg(style: Style, index: usize, size: Size<i32, Logical>, radius: i32, ac
 
 /// A pane lit from the top with a bright rim, over `dark` of black.
 fn translucent(w: f64, h: f64, r: i32, dark: f64) -> String {
+    frost_rim(w, h, r, dark, 0.16)
+}
+
+/// The rim and sheen over frosted glass at `size`, darkened by `dark` and lit by `light`
+/// (`overview.frost_dark`, `overview.frost_light`).
+pub fn rim<'a>(paint: &'a mut Paint, size: Size<i32, Logical>, radius: i32, scale: f64, dark: f64, light: f64) -> &'a Label {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    ("frost-rim", size.w, size.h, radius, (dark * 1000.0) as i64, (light * 1000.0) as i64).hash(&mut h);
+    let svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{}" height="{}">{}</svg>"#, size.w, size.h, frost_rim(size.w as f64, size.h as f64, radius, dark, light));
+    paint.figure(h.finish(), scale, || Label::from_svg(&svg, size, scale))
+}
+
+fn frost_rim(w: f64, h: f64, r: i32, dark: f64, light: f64) -> String {
     format!(
-        r##"<defs><linearGradient id="g" x1="0" y1="0" x2="0.35" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.16"/><stop offset="0.55" stop-color="#ffffff" stop-opacity="0.06"/><stop offset="1" stop-color="#ffffff" stop-opacity="0.03"/></linearGradient>
+        r##"<defs><linearGradient id="g" x1="0" y1="0" x2="0.35" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="{l0}"/><stop offset="0.55" stop-color="#ffffff" stop-opacity="{l1}"/><stop offset="1" stop-color="#ffffff" stop-opacity="{l2}"/></linearGradient>
 <linearGradient id="e" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.45"/><stop offset="0.5" stop-color="#ffffff" stop-opacity="0.10"/><stop offset="1" stop-color="#ffffff" stop-opacity="0.25"/></linearGradient></defs>
 <rect width="{w}" height="{h}" rx="{r}" fill="#0b0c10" fill-opacity="{dark}"/>
 <rect width="{w}" height="{h}" rx="{r}" fill="url(#g)"/>
 <rect x="0.75" y="0.75" width="{w2}" height="{h2}" rx="{r}" fill="none" stroke="url(#e)" stroke-width="1.5"/>"##,
         w2 = w - 1.5,
         h2 = h - 1.5,
+        l0 = light,
+        l1 = light * 0.4,
+        l2 = light * 0.2,
     )
 }
 
 /// The blurred picture under a cell at `cell` (logical, from the screen's top left) on a screen
-/// drawn at `scale`, rounded, at half the logical size of `size`: blurred, it needs no more. Kept
-/// by `key`, which is to tell the place.
-pub fn frosted<'a>(paint: &'a mut Paint, key: u64, blurred: &crate::wallpaper::Blurred, cell: smithay::utils::Rectangle<f64, Logical>, size: Size<i32, Logical>, radius: i32, scale: f64) -> &'a Label {
+/// drawn at `scale`, rounded, at half the logical size of `size` (`fine`) or a quarter while it
+/// moves: blurred, it needs no more. Kept by `key`, which is to tell the place.
+pub fn frosted<'a>(paint: &'a mut Paint, key: u64, blurred: &crate::wallpaper::Blurred, cell: smithay::utils::Rectangle<f64, Logical>, size: Size<i32, Logical>, fine: bool, radius: i32, scale: f64) -> &'a Label {
     use resvg::tiny_skia::{FillRule, FilterQuality, Paint as Brush, Pattern, Pixmap, Rect, SpreadMode, Transform, PathBuilder};
     paint.figure(key, 1.0, || {
-        let (bw, bh) = ((size.w / 2).max(1) as u32, (size.h / 2).max(1) as u32);
+        let div = if fine { 2 } else { 4 };
+        let (bw, bh) = ((size.w / div).max(1) as u32, (size.h / div).max(1) as u32);
         let Some(mut pixmap) = Pixmap::new(bw, bh) else { return Label::from_svg("<svg/>", size, 1.0) };
         let (kx, ky) = (bw as f64 / cell.size.w.max(1.0), bh as f64 / cell.size.h.max(1.0));
         let k = blurred.step / scale;
@@ -76,7 +93,7 @@ pub fn frosted<'a>(paint: &'a mut Paint, key: u64, blurred: &crate::wallpaper::B
         let mut brush = Brush::default();
         brush.shader = Pattern::new(blurred.pixmap.as_ref(), SpreadMode::Pad, FilterQuality::Bilinear, 1.0, transform);
         brush.anti_alias = true;
-        let r = (radius as f32 / 2.0).min(bw as f32 / 2.0).min(bh as f32 / 2.0);
+        let r = (radius as f32 / div as f32).min(bw as f32 / 2.0).min(bh as f32 / 2.0);
         let (w, h) = (bw as f32, bh as f32);
         let mut path = PathBuilder::new();
         path.move_to(r, 0.0);
@@ -181,3 +198,4 @@ mod tests {
         assert!((hue_of([0, 0, 255, 255]) - 2.0 / 3.0).abs() < 1e-9);
     }
 }
+
