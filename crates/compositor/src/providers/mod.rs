@@ -37,6 +37,8 @@ use crate::state::Subline;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Consumer {
     Strip,
+    /// The strip's readings.
+    StripMonitor,
     ControlCenter,
     /// The panel's system monitor tab.
     Monitor,
@@ -56,8 +58,9 @@ pub enum Consumer {
 }
 
 impl Consumer {
-    const ALL: [Consumer; 10] = [
+    const ALL: [Consumer; 11] = [
         Consumer::Strip,
+        Consumer::StripMonitor,
         Consumer::ControlCenter,
         Consumer::Monitor,
         Consumer::Media,
@@ -74,6 +77,7 @@ impl Consumer {
         use Domain::*;
         match self {
             Consumer::Strip => (&[Battery, Backlight, Network, Bluetooth, Tray], Duration::from_secs(5)),
+            Consumer::StripMonitor => (&[Monitor], Duration::from_secs(2)),
             Consumer::ControlCenter => (&[Battery, Backlight, Network, Bluetooth, Audio, Power, Media], Duration::from_secs(2)),
             Consumer::Monitor => (&[Monitor, Battery], Duration::from_secs(1)),
             Consumer::Media => (&[Media], Duration::from_secs(1)),

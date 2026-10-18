@@ -593,13 +593,16 @@ impl Subline {
     }
 
     /// The monitor, the players and the calendars are watched while their tab is in sight
-    /// anywhere, on a screen that is on and not locked; the calendars for the days in sight.
+    /// anywhere, on a screen that is on and not locked; the calendars for the days in sight. The
+    /// monitor also while a strip shows its readings.
     pub fn pages_watch(&mut self, now: Instant) {
         let tabs = self.panel_tabs(PanelKind::Notifications);
         let shown = !self.power.display_off && !self.lock.locked;
         let seeing = |page| if shown { self.panels().filter(|p| p.sees_page(&tabs, page, now)).count() } else { 0 };
         let (monitor, media) = (seeing(PageId::Monitor), seeing(PageId::Media));
         self.providers_watch(Consumer::Monitor, monitor);
+        let strips = if shown && self.strip_reserve() > 0 && self.settings.flag("strip.monitor") { (0..self.displays.list.len()).filter(|&d| !self.strip_covered(d)).count() } else { 0 };
+        self.providers_watch(Consumer::StripMonitor, strips);
         self.providers_watch(Consumer::Media, media);
         let mut calendars: Vec<_> = if shown { self.panels().filter(|p| p.sees_page(&tabs, PageId::Calendar, now)).map(|p| p.calendar_days(now)).collect() } else { Vec::new() };
         // The own lock screen shows today, and the battery.

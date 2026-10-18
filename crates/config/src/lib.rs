@@ -475,6 +475,8 @@ pub static KNOBS: &[Knob] = &[
         about: || tr!("setting-notifications-time-format-about"),
     },
     flag("strip.ribbon_icons", || tr!("setting-strip-ribbon-icons"), true, || tr!("setting-strip-ribbon-icons-about")),
+    flag("strip.monitor", || tr!("setting-strip-monitor"), true, || tr!("setting-strip-monitor-about")),
+    text("strip.monitor_items", || tr!("setting-strip-monitor-items"), "cpu ram disk net gpu", || tr!("setting-strip-monitor-items-about")),
     Knob {
         key: "strip.grid_map",
         title: || tr!("setting-strip-grid-map"),

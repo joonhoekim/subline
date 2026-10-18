@@ -628,6 +628,10 @@ pub struct ShellState {
     /// "-low", "-charging" or "-plugged".
     #[serde(default)]
     pub status: Vec<String>,
+    /// The strip's resource readings, as written ("CPU 23%/48°C", "RAM 61%"), before any is left
+    /// out for room.
+    #[serde(default)]
+    pub strip_monitor: Vec<String>,
     /// How many times a status glyph has been drawn anew.
     #[serde(default)]
     pub glyph_bakes: u64,
@@ -873,6 +877,10 @@ pub struct DisplayGrid {
     /// The grids of its own the strip had no room for ("+k").
     #[serde(default)]
     pub strip_more: usize,
+    /// Where its strip last drew the resource readings, from the display's left, logical px: x
+    /// and width.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strip_monitor: Option<(i32, i32)>,
     /// The map of its grid shown for a moment after a move, while it shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub move_map: Option<MoveMap>,

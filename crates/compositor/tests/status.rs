@@ -66,3 +66,26 @@ fn glyphs_follow_the_machine_and_are_drawn_once() {
     fs::remove_dir(c.machine("/sys/class/bluetooth/hci0:256")).unwrap();
     status(&c, &["bluetooth", "wifi-disconnected", "battery-13-plugged"]);
 }
+
+fn readings(c: &Compositor, want: &[&str]) {
+    wait_for(&format!("the strip to read {want:?}"), || (c.state().strip_monitor == want).then_some(()));
+}
+
+#[test]
+fn the_monitor_reads_the_machine_and_a_click_opens_the_system_tab() {
+    let c = Compositor::start("1280x800");
+    readings(&c, &["RAM 48%", "↑0B ↓0B"]);
+    fs::write(c.machine("/proc/stat"), "cpu  300 0 300 1100 100 0 0 0 0 0\ncpu0 150 0 150 550 50 0 0 0 0 0\ncpu1 150 0 150 550 50 0 0 0 0 0\n").unwrap();
+    readings(&c, &["CPU 50%/45°C", "RAM 48%", "↑0B ↓0B"]);
+    c.wait_still();
+    let (x, w) = wait_for("the readings drawn", || c.state().displays[0].strip_monitor);
+    assert!(x > 640 && x + w < 1280, "on the right: {x} {w}");
+    let [px, py] = c.outputs().pointer;
+    c.pointer_by(x as f64 + 10.0 - px, 16.0 - py);
+    c.click();
+    wait_for("the system tab", || (c.state().notifications && c.state().panel_tab == "monitor").then_some(()));
+
+    c.configure("version = 1\n\n[strip]\nmonitor = false\n");
+    readings(&c, &[]);
+    wait_for("no readings drawn", || c.state().displays[0].strip_monitor.is_none().then_some(()));
+}

@@ -72,6 +72,8 @@ pub struct StripLayout {
     /// The display's grids no room was left for.
     pub grids_more: Option<(Rectangle<i32, Logical>, usize)>,
     pub status: Rectangle<i32, Logical>,
+    /// The monitor's readings, first on the right.
+    pub monitor: Option<Rectangle<i32, Logical>>,
     /// Zone boundaries: left of the first is home, right of the second control center.
     pub bounds: (f64, f64),
 }
@@ -155,6 +157,8 @@ pub struct StripIcon {
 #[derive(Default)]
 pub struct Strip {
     solids: Vec<SolidColorBuffer>,
+    /// Where the monitor's readings were last drawn, from the display's left: x and width.
+    pub monitor: Option<(i32, i32)>,
 }
 
 /// The strip's left: home's circle, then the display's grids or the workspaces' boxes.
@@ -269,12 +273,14 @@ pub struct StripFacts {
 }
 
 impl Strip {
-    pub fn layout(cx: &Cx, facts: &StripFacts, status_w: i32) -> StripLayout {
+    /// `status_w`: how wide the right side is, and its readings first.
+    pub fn layout(cx: &Cx, facts: &StripFacts, (status_w, monitor_w): (i32, i32)) -> StripLayout {
         let view = cx.viewport;
         let layout = cx.layout;
         let y = view.loc.y + (STRIP_H - ICON) / 2;
         let boxes_y = view.loc.y + (STRIP_H - BOX) / 2;
         let status = Rectangle::new((view.loc.x + view.size.w - PAD - status_w, view.loc.y).into(), (status_w, STRIP_H).into());
+        let monitor = (monitor_w > 0).then(|| Rectangle::new(status.loc, (monitor_w, STRIP_H).into()));
         let Left { home, workspaces, cells, grid: badge, others, grids_more, end: left_end } = left(cx, layout, cx.settings, facts);
 
         let notes = facts.notes;
@@ -333,12 +339,12 @@ impl Strip {
         };
         let bounds = ((left_end as f64 + from) / 2.0, (to + status.loc.x as f64) / 2.0);
         let more = (first > 0, first + shown_cols.len() < columns.len());
-        StripLayout { home, workspaces, cells, icons, more, count, tray, grid: badge, others, grids_more, status, bounds }
+        StripLayout { home, workspaces, cells, icons, more, count, tray, grid: badge, others, grids_more, status, monitor, bounds }
     }
 
     /// As measured for a hit rather than drawn.
     pub fn layout_measured(cx: &Cx, facts: &StripFacts, paint: &mut crate::text::Paint) -> StripLayout {
-        Self::layout(cx, facts, facts.status.width(paint))
+        Self::layout(cx, facts, facts.status.width(paint, crate::status::room(cx.viewport.size.w)))
     }
 
     /// `along` is 0..1 across the screen.
@@ -416,6 +422,9 @@ impl Strip {
             return Some(StripClick::Left(Self::target_at(cx, &layout, pos.x)));
         }
         // A mouse cannot pull the notifications down: a click beside the windows opens them.
+        if zone == TopZone::Right && layout.monitor.is_some_and(|r| (r.loc.x as f64..=(r.loc.x + r.size.w) as f64).contains(&pos.x)) {
+            return Some(StripClick::Monitor);
+        }
         if let TopZone::Center { x } = zone
             && Self::tray_at(&layout, x)
         {
@@ -438,8 +447,9 @@ impl Strip {
         let Draw { renderer, paint, icons, scale } = draw;
         let (renderer, scale) = (&mut **renderer, *scale);
         let view = cx.viewport;
-        let (status, status_w) = facts.status.place(paint, view.loc.y, STRIP_H);
-        let layout = Self::layout(cx, facts, status_w);
+        let (status, status_w, monitor_w) = facts.status.place(paint, view.loc.y, STRIP_H, crate::status::room(view.size.w));
+        let layout = Self::layout(cx, facts, (status_w, monitor_w));
+        self.monitor = layout.monitor.map(|r| (r.loc.x - view.loc.x, r.size.w));
 
         let mut elements = Vec::new();
         let mut solids: Vec<(Rectangle<i32, Logical>, [f32; 4])> = Vec::new();
@@ -511,6 +521,7 @@ impl Strip {
             let label = match piece {
                 Piece::Glyph(glyph) => paint.glyph(glyph, scale),
                 Piece::Text(text, font, color) => paint.label(text, font, color, scale),
+                Piece::Reading(reading) => paint.label(&reading.text, FONT_SMALL, pal().dim_cool, scale),
                 Piece::Numeral(text, pitch, color) => {
                     elements.extend(crate::parts::numeral(paint, renderer, text, pitch, color, at, scale, 1.0));
                     continue;
@@ -541,6 +552,8 @@ pub enum StripClick {
     Notifications,
     /// The tray's dot.
     Tray,
+    /// The monitor's readings: a mouse opens the system tab, as a finger cannot.
+    Monitor,
     Edge(TopZone),
 }
 
@@ -559,11 +572,20 @@ impl Subline {
             })
             .collect();
         StripFacts {
-            status: Status::new(&self.providers, crate::time::clock(), self.screencast.since().is_some()),
+            status: Status::new(&self.providers, crate::time::clock(), self.screencast.since().is_some(), self.strip_readings()),
             notes: self.notes.list.len(),
             grids: self.grid_count(),
             maps,
             attention: self.providers.tray.attention(),
+        }
+    }
+
+    /// The monitor's readings while `strip.monitor` is on and a sample has come.
+    pub fn strip_readings(&self) -> Vec<crate::status::Reading> {
+        let s = &self.settings;
+        match &self.providers.monitor {
+            Some(sample) if s.flag("strip.monitor") => crate::status::readings(sample, s.text("strip.monitor_items"), s.choice("monitor.sensors") != "none"),
+            _ => Vec::new(),
         }
     }
 
@@ -606,6 +628,14 @@ impl Subline {
             StripClick::Tray => {
                 self.panel_open_tab(crate::panel::PageId::Tray);
                 self.request_redraw();
+            }
+            StripClick::Monitor if self.panel_tabs(PanelKind::Notifications).contains(&crate::panel::PageId::Monitor) => {
+                self.panel_open_tab(crate::panel::PageId::Monitor);
+                self.request_redraw();
+            }
+            StripClick::Monitor => {
+                self.top_zone = Some(TopZone::Right);
+                self.edge_outcome(subline_gesture::EdgeOutcome::Tap);
             }
             StripClick::Edge(zone) => {
                 self.top_zone = Some(zone);

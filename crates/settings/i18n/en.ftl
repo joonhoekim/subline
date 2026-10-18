@@ -159,6 +159,7 @@ rule-no-highlight = Turn on Focus Highlight to choose
 rule-osk-follows = Set automatically by the physical keyboard. Turn off Follow Physical Keyboard above to choose
 rule-empty-follows = Set automatically by the physical keyboard: none with a keyboard, home without. Turn off Follow Physical Keyboard above to choose
 rule-no-notifications = Not used while the notification server is off; the other notification daemon tells the time
+rule-no-monitor = Not used while the resource monitor is off
 rule-no-strip = Not used while the top strip is off. Turn it on on the Shell Parts page to choose
 rule-no-border = Turn on the border to choose
 rule-no-dim = Turn on Dim Other Windows to choose

@@ -1,13 +1,13 @@
-//! The strip's status indicators: Bluetooth, Wi-Fi and the battery as vector glyphs, chosen from
-//! the providers' snapshot and rasterized once per state and scale.
+//! The strip's status indicators: the monitor's readings, and Bluetooth, Wi-Fi and the battery as
+//! vector glyphs, chosen from the providers' snapshot and rasterized once per state and scale.
 
 use smithay::utils::{Logical, Rectangle, Size};
 use subline_sysinfo::Charge;
 
 use crate::{
-    providers::{Bluetooth, Network, Providers},
+    providers::{Bluetooth, MonitorSample, Network, Providers},
     text::{Label, Paint},
-    theme::{FONT, FONT_LABEL}, look::pal,
+    theme::{FONT, FONT_LABEL, FONT_SMALL}, look::pal,
 };
 
 /// Under this much charge, off the charger, the battery is shown red.
@@ -17,6 +17,74 @@ const DIM: f64 = 0.3;
 const GLYPH_GAP: i32 = 7;
 const PERCENT_GAP: i32 = 3;
 const CLOCK_GAP: i32 = 14;
+const READING_GAP: i32 = 10;
+/// The share of the strip's width the right side may take before the monitor leaves out readings.
+const ROOM: f64 = 0.4;
+
+/// What `strip.monitor_items` can name, in the order the strip shows them.
+pub const MONITOR_ITEMS: [&str; 5] = ["cpu", "ram", "disk", "net", "gpu"];
+
+/// One of the monitor's readings, in a box as wide as its widest value so the strip does not
+/// move as it changes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reading {
+    pub text: String,
+    pub widest: &'static str,
+}
+
+/// The readings `items` names that the sample has; the temperature only with `temperature`.
+pub fn readings(sample: &MonitorSample, items: &str, temperature: bool) -> Vec<Reading> {
+    let wanted: Vec<&str> = items.split([',', ' ']).filter(|w| !w.is_empty()).collect();
+    let percent = |used: u64, total: u64| (total > 0).then(|| format!("{:.0}%", used as f64 / total as f64 * 100.0));
+    MONITOR_ITEMS
+        .iter()
+        .filter(|item| wanted.contains(item))
+        .filter_map(|&item| {
+            let (text, widest) = match item {
+                "cpu" => {
+                    let cpu = sample.cpu.as_ref()?.total.percent?;
+                    let hot = temperature.then(|| cpu_temperature(sample)).flatten();
+                    (hot.map_or_else(|| format!("CPU {cpu:.0}%"), |t| format!("CPU {cpu:.0}%/{t:.0}°C")), if hot.is_some() { "CPU 100%/100°C" } else { "CPU 100%" })
+                }
+                "ram" => (format!("RAM {}", sample.memory.as_ref().and_then(|m| percent(m.used(), m.total))?), "RAM 100%"),
+                "disk" => {
+                    let root = sample.disks.as_ref()?.mounts.iter().find(|m| m.path == "/")?;
+                    (format!("DISK {}", percent(root.space.used, root.space.total)?), "DISK 100%")
+                }
+                "net" => {
+                    let (down, up) = sample.network_rates()?;
+                    (format!("↑{} ↓{}", short_rate(up), short_rate(down)), "↑999K ↓999K")
+                }
+                _ => (format!("GPU {:.0}%", sample.gpu.as_ref()?.devices.iter().find_map(|d| d.busy)?), "GPU 100%"),
+            };
+            Some(Reading { text, widest })
+        })
+        .collect()
+}
+
+/// The hottest of the processor's sensors, else of all.
+fn cpu_temperature(sample: &MonitorSample) -> Option<f64> {
+    let all = &sample.sensors.as_ref()?.temperatures;
+    let cpu = |t: &&subline_sysinfo::sensors::Temperature| ["cpu", "coretemp", "k10temp", "zenpower", "x86_pkg_temp"].iter().any(|n| t.source.to_lowercase().starts_with(n));
+    let hottest = |it: &mut dyn Iterator<Item = &subline_sysinfo::sensors::Temperature>| it.map(|t| t.celsius).max_by(f64::total_cmp);
+    hottest(&mut all.iter().filter(cpu)).or_else(|| hottest(&mut all.iter()))
+}
+
+/// Bytes a second in at most four characters: "512B", "9.5K", "118M".
+fn short_rate(b: f64) -> String {
+    let (mut v, mut unit) = (b.max(0.0), 0);
+    while v >= 999.5 && unit < 3 {
+        v /= 1024.0;
+        unit += 1;
+    }
+    let unit = ["B", "K", "M", "G"][unit];
+    if v < 9.95 && unit != "B" { format!("{v:.1}{unit}") } else { format!("{v:.0}{unit}") }
+}
+
+/// How wide the strip's right side may be on a display `width` wide.
+pub fn room(width: i32) -> i32 {
+    (width as f64 * ROOM) as i32
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Power {
@@ -202,9 +270,11 @@ fn rgb([r, g, b]: [u8; 3]) -> String {
     format!("rgb({r},{g},{b})")
 }
 
-/// The strip's right side: Bluetooth, Wi-Fi, the battery and its percent, the clock.
+/// The strip's right side: the monitor's readings, Bluetooth, Wi-Fi, the battery and its percent,
+/// the clock.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Status {
+    pub monitor: Vec<Reading>,
     /// Before the rest: recording, airplane mode.
     pub marks: Vec<Glyph>,
     pub bluetooth: Option<Glyph>,
@@ -218,6 +288,7 @@ pub enum Piece<'a> {
     Text(&'a str, f32, [u8; 4]),
     /// In dot numerals, this pitch apart.
     Numeral(&'a str, f64, [u8; 4]),
+    Reading(&'a Reading),
 }
 
 /// The strip's numbers in dots: the clock, and the battery's percent.
@@ -225,9 +296,10 @@ const CLOCK_PITCH: f64 = 2.2;
 const PERCENT_PITCH: f64 = 1.8;
 
 impl Status {
-    pub fn new(providers: &Providers, clock: String, recording: bool) -> Self {
+    pub fn new(providers: &Providers, clock: String, recording: bool, monitor: Vec<Reading>) -> Self {
         let marks = recording.then_some(Glyph::Recording).into_iter().chain(airplane(&providers.network)).collect();
         Self {
+            monitor,
             marks,
             bluetooth: bluetooth(&providers.bluetooth),
             wifi: wifi(&providers.network),
@@ -241,9 +313,10 @@ impl Status {
         self.marks.iter().chain(&self.bluetooth).chain(&self.wifi).chain(self.battery.as_ref().map(|(g, _)| g)).map(|g| g.name()).collect()
     }
 
-    /// Each piece and its box, left to right from 0, centered in a row `h` high from `y`, and how
-    /// wide they are together.
-    pub fn place(&self, paint: &mut Paint, y: i32, h: i32) -> (Vec<(Piece<'_>, Rectangle<i32, Logical>)>, i32) {
+    /// Each piece and its box, left to right from 0, centered in a row `h` high from `y`, how wide
+    /// they are together and how wide the monitor's readings first. The readings that would make
+    /// them wider than `room` are left out, the last first.
+    pub fn place(&self, paint: &mut Paint, y: i32, h: i32, room: i32) -> (Vec<(Piece<'_>, Rectangle<i32, Logical>)>, i32, i32) {
         let mut pieces: Vec<(Piece, i32)> = Vec::new();
         for glyph in self.marks.iter().copied().chain([self.bluetooth, self.wifi].into_iter().flatten()) {
             pieces.push((Piece::Glyph(glyph), GLYPH_GAP));
@@ -257,26 +330,51 @@ impl Status {
         }
         let clock = if crate::parts::figured() { Piece::Numeral(&self.clock, CLOCK_PITCH, pal().lit) } else { Piece::Text(&self.clock, FONT, pal().white) };
         pieces.push((clock, 0));
+        let mut size_of = |piece: &Piece| {
+            let line = crate::text::Block { width: 0, lines: 1, bold: false };
+            match *piece {
+                Piece::Glyph(g) => g.size(),
+                Piece::Text(text, font, _) => paint.measure(text, font, line),
+                Piece::Numeral(text, pitch, _) => crate::parts::numeral_size(text, pitch),
+                Piece::Reading(r) => {
+                    let (now, widest) = (paint.measure(&r.text, FONT_SMALL, line), paint.measure(r.widest, FONT_SMALL, line));
+                    (now.w.max(widest.w), now.h).into()
+                }
+            }
+        };
+        let mut sized: Vec<_> = pieces.into_iter().map(|(piece, gap)| (size_of(&piece), piece, gap)).collect();
+        let width: i32 = sized.iter().map(|(s, _, gap)| s.w + gap).sum();
+        let (mut readings, mut monitor_w) = (Vec::new(), 0);
+        for reading in &self.monitor {
+            let size = size_of(&Piece::Reading(reading));
+            let w = monitor_w + if readings.is_empty() { 0 } else { READING_GAP } + size.w;
+            if width + w + CLOCK_GAP > room {
+                break;
+            }
+            monitor_w = w;
+            readings.push((size, Piece::Reading(reading), READING_GAP));
+        }
+        if let Some(last) = readings.last_mut() {
+            last.2 = CLOCK_GAP;
+        }
+        readings.append(&mut sized);
         let mut at = 0;
-        let placed: Vec<_> = pieces
+        let placed: Vec<_> = readings
             .into_iter()
-            .map(|(piece, gap)| {
-                let size = match piece {
-                    Piece::Glyph(g) => g.size(),
-                    Piece::Text(text, font, _) => paint.measure(text, font, crate::text::Block { width: 0, lines: 1, bold: false }),
-                    Piece::Numeral(text, pitch, _) => crate::parts::numeral_size(text, pitch),
-                };
+            .map(|(size, piece, gap)| {
                 let rect = Rectangle::new((at, y + (h - size.h) / 2).into(), size);
                 at += size.w + gap;
                 (piece, rect)
             })
             .collect();
         let width = placed.last().map_or(0, |(_, r)| r.loc.x + r.size.w);
-        (placed, width)
+        (placed, width, monitor_w)
     }
 
-    pub fn width(&self, paint: &mut Paint) -> i32 {
-        self.place(paint, 0, 0).1
+    /// How wide the side is, and its readings first.
+    pub fn width(&self, paint: &mut Paint, room: i32) -> (i32, i32) {
+        let (_, width, monitor) = self.place(paint, 0, 0, room);
+        (width, monitor)
     }
 }
 
@@ -298,6 +396,32 @@ mod tests {
         assert_eq!(wifi(&net(None, true, true, None, false)), Some(Glyph::Wifi(Wifi::Bars(4))), "sysfs without a signal");
         assert_eq!(wifi(&net(None, true, false, None, false)), Some(Glyph::Wifi(Wifi::Disconnected)), "sysfs, the interface down");
         assert_eq!([0, 5, 6, 31, 56, 81, 100].map(|s| bars(Some(s))), [0, 0, 1, 2, 3, 4, 4]);
+    }
+
+    fn sample() -> MonitorSample {
+        use subline_sysinfo::{cpu::Core, disk::{Mount, Space}, gpu::GpuDevice, net::Interface, sensors::Temperature};
+        let at = std::time::Instant::now();
+        let core = Core { id: None, busy: 0, all: 0, percent: Some(23.4), khz: None };
+        let temp = |source: &str, celsius| Temperature { source: source.into(), label: "temp1".into(), celsius };
+        let iface = Interface { name: "wlan0".into(), received: 0, sent: 0, receive_rate: Some(1.3 * 1024.0 * 1024.0), send_rate: Some(12.0 * 1024.0), up: true, wireless: true, signal: None };
+        MonitorSample {
+            at: Some(at),
+            cpu: Some(subline_sysinfo::Cpu { total: core, cores: Vec::new() }),
+            memory: Some(subline_sysinfo::Memory { total: 1000, available: 390, swap_total: 0, swap_free: 0 }),
+            disks: Some(subline_sysinfo::Disks { at, devices: Vec::new(), mounts: vec![Mount { device: "/dev/sda2".into(), path: "/".into(), fstype: "ext4".into(), space: Space { total: 100, used: 72, available: 28 } }] }),
+            network: Some(subline_sysinfo::Network { at, interfaces: vec![iface] }),
+            sensors: Some(subline_sysinfo::Sensors { temperatures: vec![temp("batt_thermal", 51.0), temp("cpu_0_0_0_thermal", 48.2), temp("cpu_1_0_0_thermal", 44.0)] }),
+            gpu: Some(subline_sysinfo::Gpu { devices: vec![GpuDevice { name: "gpu".into(), busy: None, hz: Some(300_000_000), max_hz: None }] }),
+        }
+    }
+
+    #[test]
+    fn readings_are_short_and_only_what_is_known() {
+        let texts = |items, temperature| readings(&sample(), items, temperature).into_iter().map(|r| r.text).collect::<Vec<_>>();
+        assert_eq!(texts("cpu ram disk net gpu", true), ["CPU 23%/48°C", "RAM 61%", "DISK 72%", "↑12K ↓1.3M"], "the processor's hottest, and no GPU from a clock alone");
+        assert_eq!(texts("gpu,net cpu", false), ["CPU 23%", "↑12K ↓1.3M"], "the strip's order whatever the setting's");
+        assert_eq!(texts("", true), Vec::<String>::new());
+        assert_eq!([0.0, 512.0, 999.0, 1000.0, 9.4 * 1024.0, 118.0 * 1024.0 * 1024.0].map(short_rate), ["0B", "512B", "999B", "1.0K", "9.4K", "118M"]);
     }
 
     #[test]

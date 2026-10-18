@@ -1041,6 +1041,7 @@ impl Subline {
                     focused: Some(i) == current,
                     strip_grids,
                     strip_more,
+                    strip_monitor: self.displays.list[i].desk.strip.monitor.filter(|_| self.strip_reserve() > 0),
                     move_map: self.move_map_state(i),
                     move_maps: self.displays.list[i].desk.moves.map.shows,
                     grid_fades: self.displays.list[i].desk.moves.fades,
