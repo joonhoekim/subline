@@ -536,7 +536,11 @@ impl Tiles {
         // The place left looks like an empty cell, coming in as the tile lifts; a cell's own
         // name or pattern is not for it.
         if let Some((hole, shown)) = hole {
-            let style = match crate::empty_art::Style::of(scene.settings.choice("overview.empty_style")) {
+            let chosen = match scene.settings.choice("overview.lifted_style") {
+                "follow" => scene.settings.choice("overview.empty_style"),
+                own => own,
+            };
+            let style = match crate::empty_art::Style::of(chosen) {
                 crate::empty_art::Style::Cover | crate::empty_art::Style::Pattern => crate::empty_art::Style::Translucent,
                 style => style,
             };
