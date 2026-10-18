@@ -25,6 +25,16 @@ use zbus::{
     zvariant::{OwnedObjectPath, OwnedValue},
 };
 
+/// A proxy that reads properties when asked: these are made, read once and dropped, and a
+/// caching one would subscribe to changes and fetch every property first.
+fn proxy<'a, P>(conn: &Connection, dest: &'a str, path: P, iface: &'a str) -> zbus::Result<Proxy<'a>>
+where
+    P: TryInto<zbus::zvariant::ObjectPath<'a>>,
+    P::Error: Into<zbus::Error>,
+{
+    zbus::blocking::proxy::Builder::new(conn).destination(dest)?.path(path)?.interface(iface)?.cache_properties(zbus::proxy::CacheProperties::No).build()
+}
+
 use super::{Audio, Domain, Failure, Network, Periods, Power, Radio, Schedule, Times, Update, WifiList};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -170,7 +180,7 @@ const ADAPTER: &str = "org.bluez.Adapter1";
 /// Whether an active connection comes up (true) or goes (false), two minutes at most.
 fn follow(conn: &Connection, active: &OwnedObjectPath) -> bool {
     for _ in 0..240 {
-        let state = Proxy::new(conn, NM, active.clone(), "org.freedesktop.NetworkManager.Connection.Active").ok().and_then(|p| p.get_property::<u32>("State").ok());
+        let state = proxy(conn, NM, active.clone(), "org.freedesktop.NetworkManager.Connection.Active").ok().and_then(|p| p.get_property::<u32>("State").ok());
         match state {
             Some(ACTIVE_ACTIVATED) => return true,
             Some(s) if active_gone(s) => return false,
@@ -183,11 +193,11 @@ fn follow(conn: &Connection, active: &OwnedObjectPath) -> bool {
 
 /// The Wi-Fi devices and their states.
 fn wifi_devices(conn: &Connection) -> Vec<(u32, OwnedObjectPath)> {
-    let paths: Vec<OwnedObjectPath> = Proxy::new(conn, NM, "/org/freedesktop/NetworkManager", NM).and_then(|p| p.call("GetDevices", &())).unwrap_or_default();
+    let paths: Vec<OwnedObjectPath> = proxy(conn, NM, "/org/freedesktop/NetworkManager", NM).and_then(|p| p.call("GetDevices", &())).unwrap_or_default();
     paths
         .into_iter()
         .filter_map(|path| {
-            let device = Proxy::new(conn, NM, path.clone(), "org.freedesktop.NetworkManager.Device").ok()?;
+            let device = proxy(conn, NM, path.clone(), "org.freedesktop.NetworkManager.Device").ok()?;
             (device.get_property::<u32>("DeviceType").ok()? == DEVICE_WIFI).then(|| (device.get_property::<u32>("State").unwrap_or(0), path))
         })
         .collect()
@@ -195,15 +205,15 @@ fn wifi_devices(conn: &Connection) -> Vec<(u32, OwnedObjectPath)> {
 
 /// Where Wi-Fi switched to `on` is, and its device's last scan.
 fn wifi_phase(conn: &Connection, on: bool) -> (radio::Phase, Option<i64>) {
-    let enabled = Proxy::new(conn, NM, "/org/freedesktop/NetworkManager", NM).and_then(|p| p.get_property::<bool>("WirelessEnabled")).unwrap_or(!on);
+    let enabled = proxy(conn, NM, "/org/freedesktop/NetworkManager", NM).and_then(|p| p.get_property::<bool>("WirelessEnabled")).unwrap_or(!on);
     let device = wifi_devices(conn).into_iter().max_by_key(|(state, _)| *state);
-    let last_scan = device.as_ref().and_then(|(_, path)| Proxy::new(conn, NM, path.clone(), WIRELESS).ok()?.get_property::<i64>("LastScan").ok());
+    let last_scan = device.as_ref().and_then(|(_, path)| proxy(conn, NM, path.clone(), WIRELESS).ok()?.get_property::<i64>("LastScan").ok());
     (subline_services::wifi::phase(on, enabled, device.map(|(state, _)| state)), last_scan)
 }
 
 /// BlueZ's adapter (hci0, else the first) and the devices connected on it.
 fn bluetooth_adapter(conn: &Connection) -> Option<(String, Vec<OwnedObjectPath>)> {
-    let objects: zbus::fdo::ManagedObjects = Proxy::new(conn, BLUEZ, "/", "org.freedesktop.DBus.ObjectManager").and_then(|p| p.call("GetManagedObjects", &())).ok()?;
+    let objects: zbus::fdo::ManagedObjects = proxy(conn, BLUEZ, "/", "org.freedesktop.DBus.ObjectManager").and_then(|p| p.call("GetManagedObjects", &())).ok()?;
     let (adapter, devices) = subline_services::bluetooth::read(&objects);
     let connected = devices.into_iter().filter(|d| d.connected).filter_map(|d| OwnedObjectPath::try_from(d.path).ok()).collect();
     Some((adapter?.path, connected))
@@ -217,7 +227,7 @@ fn bluetooth_reconnect(conn: &Connection, devices: Vec<OwnedObjectPath>) {
         std::thread::spawn(move || {
             for _ in 0..5 {
                 std::thread::sleep(Duration::from_secs(2));
-                let Ok(device) = Proxy::new(&conn, BLUEZ, path.as_str(), "org.bluez.Device1") else { return };
+                let Ok(device) = proxy(&conn, BLUEZ, path.as_str(), "org.bluez.Device1") else { return };
                 if device.get_property::<bool>("Connected").unwrap_or(false) || device.call_method("Connect", &()).is_ok() {
                     return;
                 }
@@ -234,7 +244,7 @@ impl Services {
     }
 
     fn proxy<'a>(conn: &'a Option<Connection>, dest: &'static str, path: &'static str, iface: &'static str) -> Option<Proxy<'a>> {
-        Proxy::new(conn.as_ref()?, dest, path, iface).ok()
+        proxy(conn.as_ref()?, dest, path, iface).ok()
     }
 
     fn sys(&self, dest: &'static str, path: &'static str, iface: &'static str) -> Option<Proxy<'_>> {
@@ -331,7 +341,7 @@ impl Services {
         let reconnect = if on { std::mem::take(&mut self.reconnect) } else { Vec::new() };
         let out = self.out.clone();
         std::thread::spawn(move || {
-            let adapter = Proxy::new(&conn, BLUEZ, adapter, ADAPTER);
+            let adapter = proxy(&conn, BLUEZ, adapter, ADAPTER);
             let result = adapter.as_ref().map_err(Clone::clone).and_then(|p| p.set_property("Powered", on).map_err(zbus::Error::from));
             if let Err(err) = &result {
                 tracing::warn!(%err, on, "bluetooth power");
@@ -373,7 +383,7 @@ impl Services {
             return super::sampler::network(&super::root());
         };
         let conn = self.system.as_ref();
-        let active = |path: &OwnedObjectPath| -> Option<Proxy<'_>> { Proxy::new(conn?, NM, path.clone(), "org.freedesktop.NetworkManager.Connection.Active").ok() };
+        let active = |path: &OwnedObjectPath| -> Option<Proxy<'_>> { proxy(conn?, NM, path.clone(), "org.freedesktop.NetworkManager.Connection.Active").ok() };
         let connection = nm.as_ref().and_then(|p| p.get_property::<OwnedObjectPath>("PrimaryConnection").ok()).filter(|p| p.as_str() != "/").and_then(|path| active(&path)?.get_property::<String>("Id").ok());
         let wifi_up = nm.as_ref().and_then(|p| p.get_property::<Vec<OwnedObjectPath>>("ActiveConnections").ok()).unwrap_or_default().iter().any(|path| {
             active(path).is_some_and(|a| {
@@ -390,11 +400,11 @@ impl Services {
     fn wifi_device(&self) -> (bool, Option<u8>, bool) {
         let Some(conn) = self.system.as_ref() else { return (false, None, false) };
         let Some((state, path)) = wifi_devices(conn).into_iter().max_by_key(|(state, _)| *state) else { return (false, None, false) };
-        let signal = Proxy::new(conn, NM, path, WIRELESS)
+        let signal = proxy(conn, NM, path, WIRELESS)
             .ok()
             .and_then(|w| w.get_property::<OwnedObjectPath>("ActiveAccessPoint").ok())
             .filter(|ap| ap.as_str() != "/")
-            .and_then(|ap| Proxy::new(conn, NM, ap, "org.freedesktop.NetworkManager.AccessPoint").ok()?.get_property::<u8>("Strength").ok());
+            .and_then(|ap| proxy(conn, NM, ap, "org.freedesktop.NetworkManager.AccessPoint").ok()?.get_property::<u8>("Strength").ok());
         (true, signal, device_connecting(state))
     }
 
@@ -404,7 +414,7 @@ impl Services {
 
     fn wifi_scan(&self) -> Result<(), String> {
         let (Some(conn), Some(path)) = (self.system.as_ref(), self.wifi_path()) else { return Ok(()) };
-        let wireless = Proxy::new(conn, NM, path, WIRELESS).map_err(|e| e.to_string())?;
+        let wireless = proxy(conn, NM, path, WIRELESS).map_err(|e| e.to_string())?;
         // NetworkManager refuses a scan soon after the last one; the list it has will do.
         let _ = wireless.call_method("RequestScan", &(HashMap::<&str, zbus::zvariant::Value>::new(),));
         Ok(())
@@ -414,10 +424,10 @@ impl Services {
     fn wifi_list(&self) -> WifiList {
         use subline_services::wifi::{Ap, networks, security};
         let (Some(conn), Some(path)) = (self.system.as_ref(), self.wifi_path()) else { return WifiList::default() };
-        let device = Proxy::new(conn, NM, path.clone(), "org.freedesktop.NetworkManager.Device").ok();
+        let device = proxy(conn, NM, path.clone(), "org.freedesktop.NetworkManager.Device").ok();
         let state = device.and_then(|d| d.get_property::<u32>("State").ok()).unwrap_or(0);
-        let wireless = Proxy::new(conn, NM, path.clone(), WIRELESS).ok();
-        let ap = |path: &OwnedObjectPath| Proxy::new(conn, NM, path.clone(), "org.freedesktop.NetworkManager.AccessPoint").ok();
+        let wireless = proxy(conn, NM, path.clone(), WIRELESS).ok();
+        let ap = |path: &OwnedObjectPath| proxy(conn, NM, path.clone(), "org.freedesktop.NetworkManager.AccessPoint").ok();
         let aps: Vec<Ap> = wireless
             .as_ref()
             .and_then(|w| w.get_property::<Vec<OwnedObjectPath>>("AccessPoints").ok())
@@ -433,7 +443,7 @@ impl Services {
         let mut saved = HashMap::new();
         let connections: Vec<OwnedObjectPath> = self.sys(NM, "/org/freedesktop/NetworkManager/Settings", "org.freedesktop.NetworkManager.Settings").and_then(|p| p.call("ListConnections", &()).ok()).unwrap_or_default();
         for path in connections {
-            let Ok(p) = Proxy::new(conn, NM, path.clone(), "org.freedesktop.NetworkManager.Settings.Connection") else { continue };
+            let Ok(p) = proxy(conn, NM, path.clone(), "org.freedesktop.NetworkManager.Settings.Connection") else { continue };
             let Ok(settings) = p.call::<_, _, HashMap<String, HashMap<String, OwnedValue>>>("GetSettings", &()) else { continue };
             if let Some(ssid) = settings.get("802-11-wireless").and_then(|w| w.get("ssid")).and_then(|v| v.try_clone().ok()).and_then(|v| Vec::<u8>::try_from(v).ok()) {
                 saved.entry(ssid).or_insert_with(|| path.to_string());
@@ -471,7 +481,7 @@ impl Services {
         std::thread::spawn(move || {
             let up = follow(&conn, &active);
             if !up && let Some(added) = added {
-                let _ = Proxy::new(&conn, NM, added, "org.freedesktop.NetworkManager.Settings.Connection").and_then(|p| p.call_method("Delete", &()));
+                let _ = proxy(&conn, NM, added, "org.freedesktop.NetworkManager.Settings.Connection").and_then(|p| p.call_method("Delete", &()));
             }
             let _ = out.send(Update::Busy(key, false));
             if !up {
@@ -484,7 +494,7 @@ impl Services {
     fn bluetooth_scan(&self, on: bool) -> Result<(), String> {
         let conn = self.system.as_ref().ok_or("no system bus")?;
         let (path, _) = bluetooth_adapter(conn).ok_or("no Bluetooth adapter")?;
-        let adapter = Proxy::new(conn, BLUEZ, path, ADAPTER).map_err(|e| e.to_string())?;
+        let adapter = proxy(conn, BLUEZ, path, ADAPTER).map_err(|e| e.to_string())?;
         // Only while powered; a StopDiscovery for nothing started only fails.
         if !adapter.get_property::<bool>("Powered").unwrap_or(false) {
             return Ok(());
@@ -498,7 +508,7 @@ impl Services {
         let out = self.out.clone();
         std::thread::spawn(move || {
             let _ = out.send(Update::Busy(path.clone(), true));
-            let result = Proxy::new(&conn, BLUEZ, path.as_str(), "org.bluez.Device1").and_then(|device| match op {
+            let result = proxy(&conn, BLUEZ, path.as_str(), "org.bluez.Device1").and_then(|device| match op {
                 BluetoothOp::Connect => device.call_method("Connect", &()).map(|_| ()),
                 BluetoothOp::Disconnect => device.call_method("Disconnect", &()).map(|_| ()),
                 BluetoothOp::Pair => {

@@ -229,7 +229,8 @@ impl Subline {
                             *offset = *base + across;
                         }
                     }
-                    self.relayout();
+                    // A drag moves: the frame's tick lays it out, the lift commits it.
+                    self.request_redraw();
                 }
                 self.shell_touch = Some(touch);
             }

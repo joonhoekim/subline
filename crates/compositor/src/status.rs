@@ -65,7 +65,7 @@ pub fn readings(sample: &MonitorSample, items: &str, temperature: bool) -> Vec<R
 /// The hottest of the processor's sensors, else of all.
 fn cpu_temperature(sample: &MonitorSample) -> Option<f64> {
     let all = &sample.sensors.as_ref()?.temperatures;
-    let cpu = |t: &&subline_sysinfo::sensors::Temperature| ["cpu", "coretemp", "k10temp", "zenpower", "x86_pkg_temp"].iter().any(|n| t.source.to_lowercase().starts_with(n));
+    let cpu = |t: &&subline_sysinfo::sensors::Temperature| subline_sysinfo::sensors::is_cpu(&t.source);
     let hottest = |it: &mut dyn Iterator<Item = &subline_sysinfo::sensors::Temperature>| it.map(|t| t.celsius).max_by(f64::total_cmp);
     hottest(&mut all.iter().filter(cpu)).or_else(|| hottest(&mut all.iter()))
 }

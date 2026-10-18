@@ -241,7 +241,7 @@ impl Subline {
                             self.haptic("tick");
                         }
                         if self.layout_mut().set_seam_ratio(cell, split, ratio) {
-                            self.relayout();
+                            self.relayout_soon();
                         }
                     }
                 }
@@ -544,7 +544,7 @@ impl Tiles {
                 crate::empty_art::Style::Cover | crate::empty_art::Style::Pattern => crate::empty_art::Style::Translucent,
                 style => style,
             };
-            let pane = crate::empty_art::Pane { style, index: 0, settled: hole.size.to_i32_round(), resting: true, blurred };
+            let pane = crate::empty_art::Pane { style, index: 0, settled: hole.size.to_i32_round(), resting: !self.animating(), blurred };
             elements.extend(pane.elements(paint, renderer, scene.settings, scene.viewport, hole, scale, shown));
         }
         elements

@@ -287,26 +287,43 @@ fn coverage(x: f64, y: f64, w: f64, h: f64, r: f64) -> f64 {
     let r = r.min(w.min(h) / 2.0);
     let dx = (r - px).max(px - (w - r)).max(0.0);
     let dy = (r - py).max(py - (h - r)).max(0.0);
-    (r + 0.5 - dx.hypot(dy)).clamp(0.0, 1.0)
+    (r + 0.5 - corner(dx, dy)).clamp(0.0, 1.0)
+}
+
+/// How far from the corner circle's middle: only the corners need the root, the edges and
+/// the middle (most of a big shape) are a straight distance.
+fn corner(dx: f64, dy: f64) -> f64 {
+    if dx == 0.0 {
+        dy
+    } else if dy == 0.0 {
+        dx
+    } else {
+        dx.hypot(dy)
+    }
 }
 
 /// `w` by `h` Argb8888 pixels of a rounded rectangle with corners `radius` px.
 fn rounded_pixels(w: i32, h: i32, radius: f64, color: [u8; 4]) -> Vec<u8> {
     let r = radius.min(w.min(h) as f64 / 2.0);
     let mut pixels = vec![0u8; (w * h * 4) as usize];
+    // Most pixels share their coverage with the one before.
+    let mut last = (f64::NAN, [0u8; 4]);
     for y in 0..h {
         for x in 0..w {
             // Distance outside the corner circle, antialiased over one pixel.
             let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);
             let dx = (r - px).max(px - (w as f64 - r)).max(0.0);
             let dy = (r - py).max(py - (h as f64 - r)).max(0.0);
-            let coverage = (r + 0.5 - dx.hypot(dy)).clamp(0.0, 1.0);
+            let coverage = (r + 0.5 - corner(dx, dy)).clamp(0.0, 1.0);
             if coverage == 0.0 {
                 continue;
             }
+            if coverage != last.0 {
+                let [cr, cg, cb, ca] = color.map(|c| (c as f64 * coverage).round() as u8);
+                last = (coverage, [cb, cg, cr, ca]);
+            }
             let i = ((y * w + x) * 4) as usize;
-            let [cr, cg, cb, ca] = color.map(|c| (c as f64 * coverage).round() as u8);
-            pixels[i..i + 4].copy_from_slice(&[cb, cg, cr, ca]);
+            pixels[i..i + 4].copy_from_slice(&last.1);
         }
     }
     pixels
@@ -333,6 +350,8 @@ pub struct Paint {
     holding: Option<Hold>,
     /// Bytes of pixels dropped since the allocator was last asked to give memory back.
     dropped: i64,
+    /// A trim is waiting for the screen to rest.
+    trim_asked: bool,
     /// How many big shapes have been rasterized.
     pub big_shape_bakes: u64,
     /// How many status glyphs have been rasterized.
@@ -462,8 +481,7 @@ impl Paint {
     }
 
     pub fn width(&mut self, text: &str, size: f32) -> i32 {
-        let sized = self.sized(size);
-        self.text.measure(text, sized, LINE).w
+        self.measure(text, size, LINE).w
     }
 
     /// `text` cut with an ellipsis to fit `width` logical px at `size`.
@@ -524,11 +542,21 @@ impl Paint {
         self.figures.retain(|_, e| keep(e));
         self.sizes.retain(|_, e| kept(e.1));
         self.dropped += dropped;
-        if self.dropped >= TRIM_BYTES {
-            self.dropped = 0;
-            give_back();
-        }
         self.frame += 1;
+    }
+
+    /// Enough was dropped to give memory back, and nobody was told yet: once, until `trim`.
+    pub fn trim_wanted(&mut self) -> bool {
+        let wanted = self.dropped >= TRIM_BYTES && !self.trim_asked;
+        self.trim_asked |= wanted;
+        wanted
+    }
+
+    /// Gives the heap's free pages back; between frames, as it walks every arena.
+    pub fn trim(&mut self) {
+        self.dropped = 0;
+        self.trim_asked = false;
+        give_back();
     }
 
     /// From here until `hold_end` what is used is held by `hold`; what it held before and does

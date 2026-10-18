@@ -71,11 +71,13 @@ pub struct Frames {
     pub clock: Clock<Monotonic>,
     /// Counts redraw requests and layout changes: a layout kept for this frame holds until it moves.
     layouts: u64,
+    /// A relayout asked for by input that comes faster than frames, done once at the next.
+    relayout: bool,
 }
 
 impl Default for Frames {
     fn default() -> Self {
-        Self { ticked: false, wake: None, outputs: Vec::new(), clock: Clock::new(), layouts: 0 }
+        Self { ticked: false, wake: None, outputs: Vec::new(), clock: Clock::new(), layouts: 0, relayout: false }
     }
 }
 
@@ -213,9 +215,19 @@ impl Subline {
 
     pub fn frame_begin(&mut self) {
         if !std::mem::replace(&mut self.frames.ticked, true) {
+            if std::mem::take(&mut self.frames.relayout) {
+                self.relayout();
+            }
             self.tick_motion();
             self.dnd_follow();
         }
+    }
+
+    /// Laid out anew once before the next frame: for a finger that moves faster than frames,
+    /// whose every step would otherwise configure the windows it resizes.
+    pub fn relayout_soon(&mut self) {
+        self.frames.relayout = true;
+        self.request_redraw();
     }
 
     /// The event loop went round once.
@@ -265,6 +277,16 @@ impl Subline {
         self.perf_frame(output, Presented { render: rendered.render, submit: rendered.submit, elements: rendered.elements, queued: shown });
         let displays: Vec<String> = self.displays.list.iter().map(|d| d.output.name()).chain(self.displays.mirrors.iter().map(|m| m.output.name())).collect();
         self.paint.end_frame(&output.name(), &displays);
+        // Giving memory back walks every arena: not inside a frame, only once things rest.
+        if self.paint.trim_wanted() {
+            let _ = self.loop_handle.insert_source(Timer::from_duration(Duration::from_secs(1)), |_, _, state| {
+                if state.sub.is_animating() {
+                    return TimeoutAction::ToDuration(Duration::from_secs(1));
+                }
+                state.sub.paint.trim();
+                TimeoutAction::Drop
+            });
+        }
         self.turning_shown(output, rendered.turning);
 
         if shown {

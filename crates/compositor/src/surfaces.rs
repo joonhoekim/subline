@@ -375,8 +375,10 @@ fn ranked(rank: impl Fn(&Surface) -> Option<u8>) -> Vec<SurfaceId> {
     ids.into_iter().map(|(_, id)| id).collect()
 }
 
-pub fn claim_order() -> Vec<SurfaceId> {
-    ranked(|s| s.claim)
+/// Asked for on every finger event; the table does not change.
+pub fn claim_order() -> &'static [SurfaceId] {
+    static ORDER: std::sync::OnceLock<Vec<SurfaceId>> = std::sync::OnceLock::new();
+    ORDER.get_or_init(|| ranked(|s| s.claim))
 }
 
 pub fn display_ticks() -> Vec<SurfaceId> {
@@ -417,7 +419,7 @@ impl Subline {
     pub fn surfaces_touch(&mut self, t_us: u64, event: TouchEvent) {
         let modal = self.modal().is_some();
         let here = self.here_at_hand();
-        for id in claim_order().into_iter().filter(|id| id.takes_part(modal)) {
+        for id in claim_order().iter().copied().filter(|id| id.takes_part(modal)) {
             if self.surface_claims(here.as_ref(), id, event) {
                 self.surface_touch(here.as_ref(), id, t_us, event);
                 if event != TouchEvent::Cancel {
@@ -654,7 +656,7 @@ mod tests {
             ]
         );
         assert_eq!(claim_order(), [Chooser, Banner, Panel, Overlay, Osk, Modal, Dock, Pip, Top, Tiles, Overview, Windows]);
-        let modal: Vec<SurfaceId> = claim_order().into_iter().filter(|id| id.takes_part(true)).collect();
+        let modal: Vec<SurfaceId> = claim_order().iter().copied().filter(|id| id.takes_part(true)).collect();
         assert_eq!(modal, [Osk, Modal], "the keyboard, then the greeter or the lock");
         assert_eq!(display_ticks(), [Panel, Cover, Overview, Dock, Windows, Tiles, MoveMap]);
         assert_eq!(ticks(), [Osk, Home, Modal, Launch, Panel, Chooser, Pip]);

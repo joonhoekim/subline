@@ -79,7 +79,7 @@ impl Consumer {
             Consumer::Strip => (&[Battery, Backlight, Network, Bluetooth, Tray], Duration::from_secs(5)),
             Consumer::StripMonitor => (&[Monitor], Duration::from_secs(2)),
             Consumer::ControlCenter => (&[Battery, Backlight, Network, Bluetooth, Audio, Power, Media], Duration::from_secs(2)),
-            Consumer::Monitor => (&[Monitor, Battery], Duration::from_secs(1)),
+            Consumer::Monitor => (&[Monitor, Sensors, Battery], Duration::from_secs(1)),
             Consumer::Media => (&[Media], Duration::from_secs(1)),
             Consumer::Calendar => (&[Calendar], Duration::from_secs(60)),
             Consumer::BatteryWarning => (&[Battery], Duration::from_secs(10)),
@@ -116,9 +116,12 @@ pub enum Domain {
     Sound,
     /// The tray's items; they come by signals, and the strip shows whether one asks for attention.
     Tray,
+    /// Every temperature with the monitor's sample; without it only the processor's (the strip
+    /// shows one, and a phone's other sensors are slow to read).
+    Sensors,
 }
 
-const DOMAINS: usize = 12;
+const DOMAINS: usize = 13;
 const ALL_DOMAINS: [Domain; DOMAINS] = [
     Domain::Battery,
     Domain::Backlight,
@@ -132,6 +135,7 @@ const ALL_DOMAINS: [Domain; DOMAINS] = [
     Domain::WifiList,
     Domain::Sound,
     Domain::Tray,
+    Domain::Sensors,
 ];
 
 /// How often each domain is to be read; None while nobody shows it.
@@ -677,7 +681,10 @@ impl Subline {
     fn providers_update(&mut self, update: Update) {
         let domain = update.domain();
         let told = matches!(update, Update::Busy(..) | Update::Turn(..));
-        if self.providers.apply(update) && (told || self.providers.interest.watched(domain)) {
+        // Read for the strip alone, a sample shows only as its readings: the same ones draw nothing.
+        let strip_only = domain == Domain::Monitor && self.providers.watching(Consumer::Monitor) == 0;
+        let before = strip_only.then(|| self.strip_readings());
+        if self.providers.apply(update) && (told || self.providers.interest.watched(domain)) && before.is_none_or(|b| b != self.strip_readings()) {
             self.request_redraw();
         }
         for failure in std::mem::take(&mut self.providers.failures) {

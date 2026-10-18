@@ -50,6 +50,8 @@ struct Monitor {
     prev: Option<MonitorSample>,
     gpu: Option<Availability>,
     sensors: Option<Vec<sysinfo::sensors::Input>>,
+    /// Read every temperature, not only the processor's.
+    pub all: bool,
 }
 
 impl Monitor {
@@ -70,11 +72,14 @@ impl Monitor {
         sample
     }
 
-    /// The temperatures, looked for again when one could not be read.
+    /// The temperatures, looked for again when one could not be read: every one with `all`,
+    /// else the processor's (all of them where none is named for it).
     fn sensors(&mut self, root: &Root) -> Option<sysinfo::Sensors> {
         let inputs = self.sensors.get_or_insert_with(|| sysinfo::Sensors::inputs(root));
-        let read = sysinfo::Sensors::read(root, inputs);
-        if read.as_ref().map_or(0, |s| s.temperatures.len()) < inputs.len() {
+        let cpu: Vec<sysinfo::sensors::Input> = if self.all { Vec::new() } else { inputs.iter().filter(|i| i.is_cpu()).cloned().collect() };
+        let wanted = if cpu.is_empty() { &inputs[..] } else { &cpu[..] };
+        let read = sysinfo::Sensors::read(root, wanted);
+        if read.as_ref().map_or(0, |s| s.temperatures.len()) < wanted.len() {
             self.sensors = None;
         }
         read
@@ -114,6 +119,7 @@ pub fn start(root: Root, out: channel::Sender<Update>) -> mpsc::Sender<Periods> 
                         if schedule.period(Domain::Monitor).is_none() {
                             monitor = Monitor::default();
                         }
+                        monitor.all = schedule.period(Domain::Sensors).is_some();
                     }
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
                     Err(mpsc::RecvTimeoutError::Disconnected) => return,

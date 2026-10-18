@@ -601,6 +601,8 @@ impl Subline {
         let seeing = |page| if shown { self.panels().filter(|p| p.sees_page(&tabs, page, now)).count() } else { 0 };
         let (monitor, media) = (seeing(PageId::Monitor), seeing(PageId::Media));
         self.providers_watch(Consumer::Monitor, monitor);
+        // A screen off shows no strip: its battery, network and Bluetooth wait for it to come on.
+        self.providers_watch(Consumer::Strip, (!self.power.display_off) as usize);
         let strips = if shown && self.strip_reserve() > 0 && self.settings.flag("strip.monitor") { (0..self.displays.list.len()).filter(|&d| !self.strip_covered(d)).count() } else { 0 };
         self.providers_watch(Consumer::StripMonitor, strips);
         self.providers_watch(Consumer::Media, media);

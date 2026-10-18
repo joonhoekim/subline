@@ -116,6 +116,8 @@ pub struct Osk {
     pub baked: OskBaked,
     /// The keymap the Latin keys follow and the shape of one's own.
     arrangement: Arrangement,
+    /// Counts changes of `arrangement`.
+    rearranged: u64,
     shape: ShapeFile,
 }
 
@@ -142,6 +144,7 @@ impl Default for Osk {
             solids_baked: Vec::new(),
             baked: OskBaked::default(),
             arrangement: Arrangement::default(),
+            rearranged: 0,
             shape: ShapeFile::default(),
         }
     }
@@ -880,8 +883,22 @@ impl Subline {
     {
         let hints = self.settings.flag("keyboard.long_press");
         let dark = self.lock.locked;
-        let picture = Self::osk_picture(&mut self.paint, &self.osk.arrangement, &self.osk.board, form, size, panel, hints, dark, scale);
         let context = renderer.context_id();
+        // Laying out every key to find the textures still right is most of a frame's work for the
+        // keyboard: what the picture is made from is told first.
+        let quick = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            (format!("{:?} {form:?}", self.osk.board), self.osk.rearranged, size.w, size.h, panel.w, panel.h, hints, dark).hash(&mut h);
+            ((scale * 1000.0) as u64, crate::look::generation(), self.paint.text_scale().to_bits()).hash(&mut h);
+            h.finish()
+        };
+        let made = |t: &mut Textures<PictureKey>| R::kept(t).as_ref().is_some_and(|b| b.made_in(&context));
+        if self.osk.baked.quick == Some(quick) && made(&mut self.osk.baked.labels) && made(&mut self.osk.baked.keys) {
+            return;
+        }
+        self.osk.baked.quick = Some(quick);
+        let picture = Self::osk_picture(&mut self.paint, &self.osk.arrangement, &self.osk.board, form, size, panel, hints, dark, scale);
         let Osk { baked, solids_baked, .. } = &mut self.osk;
         if baked.held != Some((panel, scale)) {
             self.paint.release(Hold::Osk);
@@ -1103,6 +1120,8 @@ pub struct OskBaked {
     waiting: Vec<Mark>,
     /// To be drawn while still down once `waiting` is done.
     ahead: bool,
+    /// What the textures were last drawn from, cheaply told: the same again needs no picture.
+    quick: Option<u64>,
 }
 
 impl OskBaked {
@@ -1197,6 +1216,7 @@ impl Subline {
         let keymap = keymap_of(layout, variant, options);
         if keymap != self.osk.arrangement.keymap {
             self.osk.arrangement.keymap = keymap;
+            self.osk.rearranged += 1;
             self.osk_rearranged();
         }
     }
@@ -1245,6 +1265,7 @@ impl Subline {
         };
         if shape != self.osk.arrangement.shape {
             self.osk.arrangement.shape = shape;
+            self.osk.rearranged += 1;
             self.osk_rearranged();
         }
     }

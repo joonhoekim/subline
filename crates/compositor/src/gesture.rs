@@ -398,8 +398,10 @@ impl Subline {
             drag.past_commit = past;
             self.haptic("tick");
         }
+        // The drag is a motion that moves: the frame's tick lays the windows out at it. The dock
+        // fades with it from the first step, however fast the steps come.
         self.drag = Some(drag);
-        self.reposition();
+        self.dock_fade_tick(Instant::now());
         self.request_redraw();
     }
 

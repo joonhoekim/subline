@@ -114,8 +114,10 @@ fn translucent(w: f64, h: f64, r: i32, dark: f64) -> String {
 pub fn rim<'a>(paint: &'a mut Paint, size: Size<i32, Logical>, radius: i32, scale: f64, dark: f64, light: f64) -> &'a Label {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     ("frost-rim", size.w, size.h, radius, (dark * 1000.0) as i64, (light * 1000.0) as i64).hash(&mut h);
-    let svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{}" height="{}">{}</svg>"#, size.w, size.h, frost_rim(size.w as f64, size.h as f64, radius, dark, light));
-    paint.figure(h.finish(), scale, || Label::from_svg(&svg, size, scale))
+    paint.figure(h.finish(), scale, || {
+        let svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{}" height="{}">{}</svg>"#, size.w, size.h, frost_rim(size.w as f64, size.h as f64, radius, dark, light));
+        Label::from_svg(&svg, size, scale)
+    })
 }
 
 fn frost_rim(w: f64, h: f64, r: i32, dark: f64, light: f64) -> String {

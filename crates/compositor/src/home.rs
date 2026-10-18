@@ -1322,12 +1322,17 @@ impl Subline {
         R: Bake,
         R::TextureId: Clone + Send + 'static,
     {
-        let (facts, content) = (self.home_facts(), self.empty_content());
         let overview = self.overview_zoom();
         let menu = match self.home.menu.as_ref().is_some_and(|m| m.output == here.output) {
             true => self.home_menu_on(here.viewport),
             false => None,
         };
+        // The search runs again for home's facts: not for a display home is not on.
+        let desk = &self.displays.list[here.display].desk;
+        if menu.is_none() && slots_in(self.grids.get(here.grid), here.viewport, overview, &desk.camera, &desk.motion, here.frame).is_empty() {
+            return Vec::new();
+        }
+        let (facts, content) = (self.home_facts(), self.empty_content());
         let pressed = self.home_menu_pressed();
         self.parts(here, |p| {
             let mut elements = Vec::new();
