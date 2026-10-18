@@ -22,7 +22,7 @@ use smithay::backend::renderer::element::AsRenderElements;
 use subline_gesture::{TouchEvent, VelocityTracker, projected};
 use subline_ipc::View;
 
-use crate::{theme::{LONG_PRESS, RADIUS_SMALL}, look::pal};
+use crate::theme::{LONG_PRESS, RADIUS_SMALL};
 use crate::{
     bsp::{Dir, Seam},
     geom::ToSmithay,
@@ -497,7 +497,7 @@ impl Tiles {
     }
 
     /// The touched line, the lifted tile with its shadow, and where it (or a dock icon) would land.
-    pub fn render<R>(&mut self, scene: &Scene, draw: &mut Draw<R>) -> Vec<ShellElement<R>>
+    pub fn render<R>(&mut self, scene: &Scene, draw: &mut Draw<R>, blurred: Option<&crate::wallpaper::Blurred>) -> Vec<ShellElement<R>>
     where
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
@@ -511,7 +511,7 @@ impl Tiles {
             Some(TileTouch { last, kind: Held::Lift(lift), .. }) => Some((lift.window.clone(), *last, lift.grab, lift.size, lift.scale.value(now), lift.target.clone())),
             _ => None,
         };
-        let hole = lifted.as_ref().and_then(|(window, ..)| scene.tile_rect(window));
+        let hole = lifted.as_ref().and_then(|(window, .., s, _)| Some((scene.tile_rect(window)?, ((s - 1.0) / (LIFT - 1.0)).clamp(0.0, 1.0) as f32)));
         if let Some((window, last, grab, size, s, _)) = &lifted {
             let rect = Rectangle::new(*last + grab.upscale(*s), size.upscale(*s));
             elements.extend(lifted_elements(scene.space, renderer, window, rect, scale));
@@ -533,9 +533,15 @@ impl Tiles {
             buffer.update(line.size, [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0]);
             elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(buffer, line.loc.to_physical_precise_round(scale), scale, 1.0, Kind::Unspecified)));
         }
-        if let Some(hole) = hole.map(|r| r.to_i32_round::<i32>()) {
-            let radius = RADIUS_SMALL.min(hole.size.w / 2).min(hole.size.h / 2);
-            elements.extend(paint.rounded(hole.size, radius, pal().hole, scale).shell(renderer, hole.loc, scale, 1.0));
+        // The place left looks like an empty cell, coming in as the tile lifts; a cell's own
+        // name or pattern is not for it.
+        if let Some((hole, shown)) = hole {
+            let style = match crate::empty_art::Style::of(scene.settings.choice("overview.empty_style")) {
+                crate::empty_art::Style::Cover | crate::empty_art::Style::Pattern => crate::empty_art::Style::Translucent,
+                style => style,
+            };
+            let pane = crate::empty_art::Pane { style, index: 0, settled: hole.size.to_i32_round(), resting: true, blurred };
+            elements.extend(pane.elements(paint, renderer, scene.settings, scene.viewport, hole, scale, shown));
         }
         elements
     }
@@ -591,9 +597,9 @@ impl Subline {
         R::TextureId: Clone + Send + 'static,
     {
         self.parts(here, |p| {
-            let Desk { tiles, shell, camera, motion, cells, grid_cells, overview, .. } = &mut *p.desk;
+            let Desk { tiles, shell, camera, motion, cells, grid_cells, overview, wallpaper, .. } = &mut *p.desk;
             let scene = Scene::new(&p.cx, p.cx.stamp, p.cx.layout, p.cx.settings, p.drag, shell, camera, motion, cells, grid_cells, overview, p.space, p.dialogs);
-            tiles.render(&scene, &mut crate::surfaces::draw!(p, renderer, scale))
+            tiles.render(&scene, &mut crate::surfaces::draw!(p, renderer, scale), wallpaper.blurred.as_deref())
         })
     }
 }

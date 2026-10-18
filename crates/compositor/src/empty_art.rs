@@ -5,9 +5,16 @@
 
 use std::hash::{Hash, Hasher};
 
-use smithay::utils::{Logical, Size};
+use smithay::{
+    backend::renderer::{ImportAll, ImportMem, Renderer},
+    utils::{Logical, Rectangle, Size},
+};
 
-use crate::text::{Label, Paint};
+use crate::{
+    render::ShellElement,
+    text::{Label, Paint},
+    theme::RADIUS_SMALL,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Style {
@@ -27,6 +34,54 @@ impl Style {
             "pattern" => Self::Pattern,
             _ => Self::Hole,
         }
+    }
+}
+
+/// An empty place as `style` draws it: an empty cell, or the place a lifted tile left.
+pub struct Pane<'a> {
+    pub style: Style,
+    /// The cell's, for the pattern.
+    pub index: usize,
+    /// The size it is baked at and stretched from.
+    pub settled: Size<i32, Logical>,
+    /// Nothing moves: frosted glass is cut finer.
+    pub resting: bool,
+    pub blurred: Option<&'a crate::wallpaper::Blurred>,
+}
+
+impl Pane<'_> {
+    /// At `rect` on the screen `view`, front first.
+    #[allow(clippy::too_many_arguments)]
+    pub fn elements<R>(&self, paint: &mut Paint, renderer: &mut R, settings: &subline_config::Settings, view: Rectangle<i32, Logical>, rect: Rectangle<f64, Logical>, scale: f64, alpha: f32) -> Vec<ShellElement<R>>
+    where
+        R: Renderer + ImportAll + ImportMem,
+        R::TextureId: Clone + Send + 'static,
+    {
+        let (settled, at) = (self.settled, rect.to_i32_round::<i32>());
+        let radius = RADIUS_SMALL.min(settled.w / 2).min(settled.h / 2);
+        let mut elements = Vec::new();
+        if self.style == Style::Frosted
+            && let Some(blurred) = self.blurred
+        {
+            let (dark, light) = (settings.number("overview.frost_dark"), settings.number("overview.frost_light"));
+            elements.extend(rim(paint, settled, radius, scale, dark, light).shell_sized(renderer, at.loc, at.size, scale, alpha));
+            // Cut anew wherever it is, finer once it rests: the glass stays over what lies under it.
+            let place = Rectangle::new(rect.loc - view.loc.to_f64(), rect.size);
+            let key = {
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                let p = place.to_i32_round::<i32>();
+                ("frosted", blurred.id, (p.loc.x, p.loc.y, p.size.w, p.size.h), (settled.w, settled.h), self.resting).hash(&mut h);
+                h.finish()
+            };
+            elements.extend(frosted(paint, key, blurred, place, settled, self.resting, radius, scale).shell_sized(renderer, at.loc, at.size, scale, alpha));
+            return elements;
+        }
+        let slot = match self.style {
+            Style::Hole => paint.rounded(settled, radius, crate::look::pal().hole, scale),
+            _ => label(paint, self.style, self.index, settled, radius, scale),
+        };
+        elements.extend(slot.shell_sized(renderer, at.loc, at.size, scale, alpha));
+        elements
     }
 }
 
@@ -81,7 +136,7 @@ fn frost_rim(w: f64, h: f64, r: i32, dark: f64, light: f64) -> String {
 /// The blurred picture under a cell at `cell` (logical, from the screen's top left) on a screen
 /// drawn at `scale`, rounded, at half the logical size of `size` (`fine`) or a quarter while it
 /// moves: blurred, it needs no more. Kept by `key`, which is to tell the place.
-pub fn frosted<'a>(paint: &'a mut Paint, key: u64, blurred: &crate::wallpaper::Blurred, cell: smithay::utils::Rectangle<f64, Logical>, size: Size<i32, Logical>, fine: bool, radius: i32, scale: f64) -> &'a Label {
+pub fn frosted<'a>(paint: &'a mut Paint, key: u64, blurred: &crate::wallpaper::Blurred, cell: Rectangle<f64, Logical>, size: Size<i32, Logical>, fine: bool, radius: i32, scale: f64) -> &'a Label {
     use resvg::tiny_skia::{FillRule, FilterQuality, Paint as Brush, Pattern, Pixmap, Rect, SpreadMode, Transform, PathBuilder};
     paint.figure(key, 1.0, || {
         let div = if fine { 2 } else { 4 };

@@ -1123,36 +1123,14 @@ impl Overview {
             if !cell.overlaps(screen) {
                 continue;
             }
-            if style == crate::empty_art::Style::Frosted
-                && let Some(blurred) = blurred
-            {
-                let (dark, light) = (scene.settings.number("overview.frost_dark"), scene.settings.number("overview.frost_light"));
-                let rim = crate::empty_art::rim(paint, settled, RADIUS_SMALL, scale, dark, light);
-                elements.extend(rim.shell_sized(renderer, cell.to_i32_round().loc, cell.to_i32_round().size, scale, alpha));
-                // Cut anew wherever the cell is, finer once it rests: the glass stays over what lies under it.
-                let place = Rectangle::new(cell.loc - view.loc.to_f64(), cell.size);
-                let key = {
-                    use std::hash::{Hash, Hasher};
-                    let mut h = std::collections::hash_map::DefaultHasher::new();
-                    let p = place.to_i32_round::<i32>();
-                    ("frosted", blurred.id, (p.loc.x, p.loc.y, p.size.w, p.size.h), (settled.w, settled.h), resting).hash(&mut h);
-                    h.finish()
-                };
-                let glass = crate::empty_art::frosted(paint, key, blurred, place, settled, resting, RADIUS_SMALL, scale);
-                elements.extend(glass.shell_sized(renderer, cell.to_i32_round().loc, cell.to_i32_round().size, scale, alpha));
-                continue;
-            }
-            let cell = cell.to_i32_round::<i32>();
             if style == crate::empty_art::Style::Cover {
+                let cell = cell.to_i32_round::<i32>();
                 let font = (cell.size.h as f32 * 0.11).clamp(11.0, 30.0);
                 let name = crate::empty::cell_name(scene.settings, scene.grid, index);
                 elements.extend(crate::draw::centered(paint, renderer, &name, font, pal().white, cell, scale, alpha));
             }
-            let slot = match style {
-                crate::empty_art::Style::Hole => paint.rounded(settled, RADIUS_SMALL, pal().hole, scale),
-                _ => crate::empty_art::label(paint, style, index, settled, RADIUS_SMALL, scale),
-            };
-            elements.extend(slot.shell_sized(renderer, cell.loc, cell.size, scale, alpha));
+            let pane = crate::empty_art::Pane { style, index, settled, resting, blurred };
+            elements.extend(pane.elements(paint, renderer, scene.settings, view, cell, scale, alpha));
         }
         if !scene.settings.flag("overview.labels") {
             return elements;
