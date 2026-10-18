@@ -43,6 +43,8 @@ case "${1:-}" in
     systemctl --user daemon-reload
     [ -f /etc/greetd/config.toml.dist ] || sudo cp /etc/greetd/config.toml /etc/greetd/config.toml.dist
     sudo install -m 644 "$here/greetd.toml" /etc/greetd/config.toml
+    # Each session leaves its look here for the login screen (sticky: no one takes another's).
+    sudo install -d -m 1777 /var/lib/subline/looks
     # The greeter needs no sound, and a second PipeWire holding the audio DSP next to the user's
     # risks stalling it (Y705 ADSP): mask the audio units for the greeter user only.
     home=$(getent passwd _greetd | cut -d: -f6)

@@ -528,8 +528,7 @@ impl Subline {
         })
     }
 
-    /// The display's elements, front first. A modal is on the main display; the others show
-    /// only the cursor meanwhile.
+    /// The display's elements, front first.
     pub fn surfaces_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64, laps: &mut Laps) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
@@ -538,9 +537,6 @@ impl Subline {
         let view = here.viewport;
         let held = self.modal();
         let modal = held.is_some();
-        if held == Some(ModalKind::Greeter) && !here.main {
-            return self.cursor_elements(renderer, scale, view);
-        }
         let (keyboard, touch) = (here.keyboard, here.touch);
         let mut elements = Vec::new();
         for surface in SURFACES.iter().filter(|s| s.id.takes_part(modal)) {

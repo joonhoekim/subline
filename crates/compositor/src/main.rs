@@ -205,6 +205,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.accent_tell();
         state.access_apply();
     }
+    if !greeter && (drm || std::env::var_os("SUBLINE_SHARED_LOOKS").is_some()) {
+        state.looks.share = Some(looks::shared_dir());
+        state.look_share();
+    }
 
     let ipc = IpcServer::start(&event_loop.handle(), &state.socket_name.to_string_lossy())?;
     tracing::info!(wayland = ?state.socket_name, ipc = %ipc.path.display(), "listening");

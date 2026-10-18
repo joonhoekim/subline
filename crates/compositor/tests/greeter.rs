@@ -77,3 +77,44 @@ fn logs_in_through_greetd_with_the_osk() {
     assert_eq!(log[5]["cmd"][0], "/bin/sh");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Every display shows the card, drawn in the look the user picked last left; a click on any
+/// display's card logs in.
+#[test]
+fn every_display_shows_the_card_in_the_users_look() {
+    let dir = std::env::temp_dir().join(format!("subline-greeter-look-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (state, looks) = (dir.join(".local/state/subline"), dir.join("looks"));
+    std::fs::create_dir_all(&state).unwrap();
+    std::fs::create_dir_all(&looks).unwrap();
+    let me = String::from_utf8(std::process::Command::new("id").arg("-un").output().unwrap().stdout).unwrap().trim().to_owned();
+    std::fs::write(state.join("greeter"), format!("{me}\n")).unwrap();
+    std::fs::write(looks.join(format!("{me}.toml")), "base = \"paper\"\n").unwrap();
+    let sock = dir.join("greetd.sock");
+    let log = mock_greetd(&sock);
+    let compositor = Compositor::start_with("952x1520,1280x720", 0, &["--greeter"], &[("GREETD_SOCK", &sock), ("HOME", &dir), ("SUBLINE_SHARED_LOOKS", &looks)]);
+    wait_for("keyboard up", || compositor.state().osk.then_some(()));
+    compositor.wait_still();
+
+    const GROUND: [u8; 3] = [0xf4, 0xf1, 0xea];
+    let outputs = compositor.outputs();
+    assert_eq!(outputs.outputs.len(), 2);
+    for output in &outputs.outputs {
+        let shot = compositor.screenshot_of(Some(&output.name));
+        assert_eq!(shot.pixel((2, 2)), GROUND, "{}: paper's ground", output.name);
+        // Inside the card, left of its middle: the ink outlines of the card and its four rows.
+        let x = shot.width / 2 - 150;
+        let ink = (1..shot.height).filter(|&y| shot.pixel((x, y))[0] < 120 && shot.pixel((x, y - 1))[0] >= 120).count();
+        assert!(ink >= 10, "{}: {ink} outlines crossed", output.name);
+    }
+
+    // The second display's log-in button: 1280x720 puts the card at 268, its fourth row 192 below.
+    let [x, y, w, _] = outputs.outputs[1].logical;
+    let target = (x as f64 + w as f64 / 2.0, y as f64 + 268.0 + 20.0 + 192.0 + 26.0);
+    let at = compositor.outputs().pointer;
+    compositor.pointer_by(target.0 - at[0], target.1 - at[1]);
+    compositor.click();
+    wait_for("asked for a session", || log.lock().unwrap().first().map(|r| assert_eq!(r["type"], "create_session")));
+    drop(compositor);
+    let _ = std::fs::remove_dir_all(&dir);
+}

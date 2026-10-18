@@ -104,6 +104,13 @@ backdrop = "#00000073"
 [colors.status]
 charging = "#33d17a"
 
+[colors.greeter]
+bg = "#121417"
+field = "#34373e"
+picker = "#2c2f36"
+busy = "#465a78"
+warn = "#f08c78"
+
 [parts]
 numbers = "shell"
 meter = "bar"

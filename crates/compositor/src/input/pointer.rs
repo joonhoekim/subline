@@ -155,7 +155,8 @@ impl Subline {
         let here = self.viewport().is_some_and(|v| v.to_f64().contains(at));
         let on_layer = self.layer_surface_under(at, self.layers_over(at)).is_some() || self.pip_at(at).is_some();
         let on_shell = here && !on_layer && (self.desk().shell.view != View::Ribbon || self.desk().shell.panel.kind.is_some() || self.seam_at(at).is_some());
-        let shell = pressed && on_shell && free;
+        let greeter = self.modal() == Some(crate::surfaces::ModalKind::Greeter);
+        let shell = pressed && ((on_shell && free) || greeter);
         if shell && button == BTN_RIGHT && !self.shell_pointer && self.home_secondary(at) {
             return;
         }

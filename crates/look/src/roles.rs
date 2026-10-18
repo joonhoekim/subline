@@ -105,6 +105,11 @@ roles! {
     "indicator" "idle" IndicatorIdle: |p| alpha(p.white, 89);
     "indicator" "backdrop" IndicatorBackdrop: |p| alpha(p.scrim, 115);
     "status" "charging" StatusCharging: |_| [51, 209, 122, 255];
+    "greeter" "bg" GreeterBg: |p| p.ground;
+    "greeter" "field" GreeterField: |p| p.field_bg;
+    "greeter" "picker" GreeterPicker: |p| p.raised;
+    "greeter" "busy" GreeterBusy: |p| mix(p.raised, p.accent, 0.5);
+    "greeter" "warn" GreeterWarn: |p| p.red;
 }
 
 pub const COUNT: usize = ROLES.len();

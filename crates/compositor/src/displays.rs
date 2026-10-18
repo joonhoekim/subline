@@ -266,10 +266,6 @@ impl Subline {
     }
 
     /// The main display's view: the login screen's, and what sizes are measured in.
-    pub fn main_viewport(&self) -> Option<Rectangle<i32, Logical>> {
-        self.space.output_geometry(self.main_output()?)
-    }
-
     /// The display the keyboard is on, which banners and the volume come up on.
     pub fn keyboard_index(&self) -> Option<usize> {
         self.displays.keyboard.as_ref().and_then(|k| self.displays.index(k)).or(self.current_index())
