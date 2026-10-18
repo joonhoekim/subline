@@ -177,12 +177,12 @@ impl Subline {
         Some(self.osk_form_in(self.osk_view()?))
     }
 
-    /// On the input pad it is whole and down to the bottom, as high as half the pad held
-    /// sideways.
+    /// On the input pad it is whole and down to the bottom, held sideways as high as
+    /// `input_pad.keys_share` of the pad.
     pub fn osk_form_in(&self, view: Rectangle<i32, Logical>) -> (Form, Rectangle<i32, Logical>) {
         let pad = self.input_pad_display().and_then(|i| self.space.output_geometry(&self.displays.list[i].output));
         if pad == Some(view) {
-            let h = if view.size.w > view.size.h { view.size.h / 2 } else { (ROW_H * ROWS).min(view.size.h as f64 * 0.45) as i32 };
+            let h = if view.size.w > view.size.h { (view.size.h as f64 * self.settings.number("input_pad.keys_share")) as i32 } else { (ROW_H * ROWS).min(view.size.h as f64 * 0.45) as i32 };
             return (Form::Full, Rectangle::new((view.loc.x, view.loc.y + view.size.h - h).into(), (view.size.w, h).into()));
         }
         let form = if view.size.w > view.size.h { Form::Split } else { Form::Full };

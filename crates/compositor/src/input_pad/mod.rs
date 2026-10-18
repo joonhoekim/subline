@@ -40,9 +40,6 @@ const BADGE_GAP: i32 = 6;
 const GRID_GAP: i32 = 20;
 const TOGGLE_W: i32 = 140;
 const TOGGLE_H: i32 = 32;
-/// Pointer px for a mm of a slow finger at `touchpad.speed` 0, and scroll units for a mm.
-const GAIN: f64 = 9.0;
-const SCROLL: f64 = 6.0;
 
 #[derive(Default)]
 pub struct InputPad {
@@ -226,11 +223,17 @@ impl Subline {
     fn input_pad_config(&self) -> Config {
         let s = &self.settings;
         Config {
-            gain: GAIN * 2f64.powf(s.number("touchpad.speed")),
-            scroll: SCROLL * crate::input::scroll_factor(s, AxisSource::Finger),
+            gain: s.number("input_pad.speed"),
+            scroll: s.number("input_pad.scroll"),
             natural: s.flag("touchpad.natural_scroll"),
             tap: s.flag("touchpad.tap"),
             tap_drag: s.flag("touchpad.tap_drag"),
+            tap_us: (s.number("input_pad.tap_ms") * 1000.0) as u64,
+            tap_mm: s.number("input_pad.tap_mm"),
+            drag_us: (s.number("input_pad.drag_ms") * 1000.0) as u64,
+            scroll_mm: s.number("input_pad.scroll_mm"),
+            gesture_mm: s.number("input_pad.gesture_mm"),
+            swipe_share: s.number("input_pad.swipe_share"),
         }
     }
 
@@ -339,7 +342,7 @@ impl Subline {
             }
         }
         if let Some(until) = self.input_pad.trackpad.deadline() {
-            let _ = self.loop_handle.insert_source(Timer::from_duration(Duration::from_micros(trackpad::DRAG_US)), move |_, _, state| {
+            let _ = self.loop_handle.insert_source(Timer::from_duration(Duration::from_micros(self.input_pad_config().drag_us)), move |_, _, state| {
                 let actions = state.input_pad.trackpad.tick(until);
                 state.input_pad_act(actions);
                 TimeoutAction::Drop
