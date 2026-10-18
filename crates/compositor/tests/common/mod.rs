@@ -33,13 +33,15 @@ pub const CLOCK: &str = "1791884460";
 pub const TWO_STAGES: &str = "version = 1\n[overview]\nfit = false\n";
 /// What the shell's pictures and places were drawn against before 2026-10-17, when the owner's
 /// own values became the defaults: each holds unless a test's settings name it. The defaults
-/// themselves are subline-config's to check, the dots look `looks.rs`'s.
+/// themselves are subline-config's to check, the dots look `looks.rs`'s. The strip's readings
+/// come a sample or two after the start and widen its right zone: off unless a test reads them.
 const BASE: &[(&str, &str, &str)] = &[
     ("appearance", "look", "\"default\""),
     ("overview", "gap", "0.04"),
     ("overview", "whole_fit", "false"),
     ("overview", "follow", "\"reveal\""),
     ("moves", "map_ms", "700"),
+    ("strip", "monitor", "false"),
 ];
 
 /// `config` with whatever of `BASE` it does not set itself.
