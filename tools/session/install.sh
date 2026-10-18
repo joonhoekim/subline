@@ -27,6 +27,9 @@ case "${1:-}" in
     sudo install -m 755 "$here/../../target/release/subline" /usr/local/bin/subline
     sudo install -m 755 "$here/../../target/release/subline-settings" /usr/local/bin/subline-settings
     sudo install -m 644 "$here/io.github.joonhoekim.SublineSettings.desktop" /usr/local/share/applications/io.github.joonhoekim.SublineSettings.desktop
+    sudo install -D -m 644 "$here/../icons/io.github.joonhoekim.SublineSettings.svg" /usr/local/share/icons/hicolor/scalable/apps/io.github.joonhoekim.SublineSettings.svg
+    # A stale icon-theme.cache there hides a new icon from GTK.
+    [ -e /usr/local/share/icons/hicolor/icon-theme.cache ] && sudo gtk-update-icon-cache -q -f -t /usr/local/share/icons/hicolor
     sudo install -m 755 "$here/subline-session" /usr/local/bin/subline-session
     sudo install -m 644 "$here/subline.desktop" /usr/share/wayland-sessions/subline.desktop
     sudo install -D -m 644 "$here/subline-portals.conf" /etc/xdg/xdg-desktop-portal/subline-portals.conf
