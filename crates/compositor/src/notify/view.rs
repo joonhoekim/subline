@@ -135,7 +135,8 @@ where
     let (renderer, scale) = (&mut **renderer, *scale);
     let note = &notes.list[index];
     let app = if note.app.is_empty() { tr!("notify-unknown-app") } else { note.app.clone() };
-    let header = if crate::parts::outlined() { format!("{} · {}", app.to_uppercase(), ago(note.arrived, now)) } else { format!("{app} · {}", ago(note.arrived, now)) };
+    let when = if notes.stamps { subline_desktop::time::stamp_at(note.came) } else { ago(note.arrived, now) };
+    let header = if crate::parts::outlined() { format!("{} · {when}", app.to_uppercase()) } else { format!("{app} · {when}") };
     let (summary, body, icon_name, desktop) = (note.summary.clone(), note.body.clone(), note.icon.clone(), note.desktop.clone());
     let mut elements = Vec::new();
     let text = |paint: &mut crate::text::Paint, renderer: &mut R, s: &str, size: f32, color, at: Point<i32, Logical>, block: Option<Block>| {

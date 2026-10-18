@@ -306,7 +306,7 @@ pub static PAGES: &[Page] = &[
         title: || tr!("display-shell"),
         icon: "applications-system-symbolic",
         words: || tr!("page-shell-words"),
-        groups: &[Group { title: String::new, keys: &["shell.strip", "shell.dock", "shell.osk", "shell.edges", "notifications.server"] }],
+        groups: &[Group { title: String::new, keys: &["shell.strip", "shell.dock", "shell.osk", "shell.edges", "notifications.server", "notifications.time_format"] }],
         build: knobs::page,
     },
     Page {

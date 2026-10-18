@@ -30,6 +30,8 @@ pub struct Note {
     pub(super) resident: bool,
     pub(super) expires: Option<Instant>,
     pub(super) arrived: Instant,
+    /// When it came on the device's clock, seconds since the epoch.
+    pub(super) came: i64,
     pub(super) x: Slide,
     /// Down from its place in the panel, after a card above it went (logical px).
     pub(super) y: Slide,
@@ -51,6 +53,8 @@ pub struct Notes {
     pub list: Vec<Note>,
     pub(super) banner: Option<Banner>,
     pub quiet: bool,
+    /// Cards tell the date and time a note came rather than how long ago.
+    pub stamps: bool,
 }
 
 pub(super) struct Banner {
@@ -126,6 +130,7 @@ impl Notes {
                     count: members.len(),
                     new: members.iter().filter(|&&i| self.list[i].arrived > since).count(),
                     ago: now.saturating_duration_since(first.arrived).as_secs(),
+                    came: self.stamps.then_some(first.came),
                     summary: titles.then(|| plain(&first.summary).replace(['\n', '\r'], " ")).filter(|s| !s.is_empty()),
                 }
             })
@@ -280,6 +285,7 @@ impl Subline {
             resident: false,
             expires: None,
             arrived: now,
+            came: subline_desktop::time::epoch(),
             x: Slide::default(),
             y: Slide::default(),
         };
@@ -396,6 +402,7 @@ mod tests {
             resident: false,
             expires: None,
             arrived: now,
+            came: subline_desktop::time::epoch(),
             x: Slide::default(),
             y: Slide::default(),
         }
@@ -441,5 +448,17 @@ mod tests {
         notes.quiet = true;
         assert!(!notes.shows(false, false));
         assert!(notes.shows(true, false));
+    }
+
+    #[test]
+    fn the_lock_screen_tells_when_as_the_cards_do() {
+        let mut notes = Notes::default();
+        let mut mail = note(1, "Mail");
+        mail.came = 1_791_884_460;
+        notes.add(mail);
+        let now = Instant::now();
+        assert_eq!(notes.per_app(now, now, false)[0].came, None, "how long ago");
+        notes.stamps = true;
+        assert_eq!(notes.per_app(now, now, false)[0].came, Some(1_791_884_460));
     }
 }

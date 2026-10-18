@@ -29,6 +29,8 @@ pub struct AppNotes {
     pub new: usize,
     /// Seconds since the last came.
     pub ago: u64,
+    /// When the last came, seconds since the epoch, where the date and time are told instead.
+    pub came: Option<i64>,
     /// The last one's title; only gathered for a style that shows it, when asked to.
     pub summary: Option<String>,
 }
@@ -188,7 +190,7 @@ pub fn model(facts: &Facts, panel: Panel) -> Model {
             desktop: n.desktop.clone(),
             read: n.count - n.new.min(n.count),
             new: n.new.min(n.count),
-            ago: ago(n.ago),
+            ago: n.came.map_or_else(|| ago(n.ago), subline_desktop::time::stamp_at),
             summary: n.summary.clone(),
         })
         .collect();

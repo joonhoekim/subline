@@ -466,6 +466,14 @@ pub static KNOBS: &[Knob] = &[
     flag("shell.edges", || tr!("setting-shell-edges"), true, || tr!("setting-shell-edges-about")),
     flag("dnd.edge_dwell", || tr!("setting-dnd-edge-dwell"), false, || tr!("setting-dnd-edge-dwell-about")),
     flag("notifications.server", || tr!("setting-notifications-server"), true, || tr!("setting-notifications-server-about")),
+    Knob {
+        key: "notifications.time_format",
+        title: || tr!("setting-notifications-time-format"),
+        kind: Kind::Choice(&["absolute", "relative"]),
+        default: Value::Choice("absolute"),
+        unit: Unit::Plain,
+        about: || tr!("setting-notifications-time-format-about"),
+    },
     flag("strip.ribbon_icons", || tr!("setting-strip-ribbon-icons"), true, || tr!("setting-strip-ribbon-icons-about")),
     Knob {
         key: "strip.grid_map",
