@@ -264,7 +264,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     event_loop.run(None, &mut state, |state| {
-        state.foreign_toplevels_refresh();
+        state.foreign_toplevels_tick();
         state.redraw_queued();
         state.loop_turned();
     })?;

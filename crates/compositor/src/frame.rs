@@ -75,6 +75,13 @@ pub struct Frames {
     relayout: bool,
 }
 
+impl Frames {
+    /// A frame was begun since the loop last went round.
+    pub fn ticked(&self) -> bool {
+        self.ticked
+    }
+}
+
 impl Default for Frames {
     fn default() -> Self {
         Self { ticked: false, wake: None, outputs: Vec::new(), clock: Clock::new(), layouts: 0, relayout: false }
