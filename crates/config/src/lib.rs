@@ -529,7 +529,7 @@ pub static KNOBS: &[Knob] = &[
     number("input_pad.keys_share", || tr!("setting-input-pad-keys-share"), 0.5, 0.3, 0.7, Unit::Fraction, || tr!("setting-input-pad-keys-share-about")),
     number("input_pad.speed", || tr!("setting-input-pad-speed"), 9.0, 2.0, 30.0, Unit::Plain, || tr!("setting-input-pad-speed-about")),
     number("input_pad.scroll", || tr!("setting-input-pad-scroll"), 6.0, 1.0, 30.0, Unit::Plain, || tr!("setting-input-pad-scroll-about")),
-    number("input_pad.swipe_share", || tr!("setting-input-pad-swipe-share"), 0.5, 0.1, 2.0, Unit::Times, || tr!("setting-input-pad-swipe-share-about")),
+    number("input_pad.swipe_share", || tr!("setting-input-pad-swipe-share"), 0.75, 0.1, 2.0, Unit::Times, || tr!("setting-input-pad-swipe-share-about")),
     number("input_pad.gesture_mm", || tr!("setting-input-pad-gesture-mm"), 3.0, 1.0, 10.0, Unit::Mm, || tr!("setting-input-pad-gesture-mm-about")),
     number("input_pad.scroll_mm", || tr!("setting-input-pad-scroll-mm"), 1.5, 0.5, 6.0, Unit::Mm, || tr!("setting-input-pad-scroll-mm-about")),
     number("input_pad.tap_ms", || tr!("setting-input-pad-tap-ms"), 220.0, 80.0, 500.0, Unit::Ms, || tr!("setting-input-pad-tap-ms-about")),
