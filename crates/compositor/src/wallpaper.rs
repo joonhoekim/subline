@@ -1,7 +1,7 @@
 //! The background picture behind empty cells, home and the overview: decoded once and fitted to
 //! the screen on a thread of its own, drawn as one texture. Without one the plain colour stays.
 
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 
 use image::{RgbaImage, imageops::FilterType};
 use smithay::{
@@ -26,7 +26,20 @@ pub struct Want {
     ground: [u8; 3],
 }
 
-type Fitted = (Want, Option<Vec<u8>>);
+type Fitted = (Want, Option<Vec<u8>>, Option<Arc<Blurred>>);
+
+/// Screen pixels to one of the blurred picture's, and how far it is blurred in those.
+const BLUR_STEP: usize = 8;
+const BLUR_RADIUS: usize = 3;
+
+/// The fitted picture made small and blurred, for glass to show what lies under it.
+pub struct Blurred {
+    /// Tells one from the next.
+    pub id: u64,
+    pub pixmap: resvg::tiny_skia::Pixmap,
+    /// Screen pixels to one of `pixmap`'s.
+    pub step: f64,
+}
 
 #[derive(Default)]
 pub struct Wallpaper {
@@ -41,6 +54,8 @@ pub struct Wallpaper {
     next: Option<Want>,
     next_ready: Option<Fitted>,
     pub bakes: u64,
+    /// The picture shown, blurred.
+    pub blurred: Option<Arc<Blurred>>,
 }
 
 impl Wallpaper {
@@ -54,6 +69,7 @@ impl Wallpaper {
         if path.is_empty() {
             self.asked = None;
             self.ready = None;
+            self.blurred = None;
             *R::kept(&mut self.textures) = None;
             return None;
         }
@@ -71,7 +87,8 @@ impl Wallpaper {
             }
         }
         let context = renderer.context_id();
-        if let Some((want, pixels)) = &self.ready {
+        if let Some((want, pixels, blurred)) = &self.ready {
+            self.blurred = blurred.clone();
             let kept = R::kept(&mut self.textures);
             if !kept.as_ref().is_some_and(|b| b.shows(want, &context)) {
                 self.bakes += 1;
@@ -164,8 +181,66 @@ fn fit_one(decoded: &mut Option<(String, Option<RgbaImage>)>, want: Want, done: 
         *decoded = Some((want.path.clone(), image.ok()));
     }
     let pixels = decoded.as_ref().and_then(|(_, image)| image.as_ref()).map(|image| fitted(image, want.fit, want.size, want.ground));
+    let blurred = pixels.as_ref().and_then(|bgra| blur(bgra, want.size, &want)).map(Arc::new);
     tracing::info!(ms = start.elapsed().as_millis() as u64, ?want.size, "background picture fitted");
-    done.send((want, pixels)).map_err(|_| ())
+    done.send((want, pixels, blurred)).map_err(|_| ())
+}
+
+/// The fitted picture `BLUR_STEP` times smaller, blurred by three box passes each way.
+fn blur(bgra: &[u8], (w, h): (i32, i32), want: &Want) -> Option<Blurred> {
+    let (rgba, sw, sh) = blurred_small(bgra, w as usize, h as usize, BLUR_STEP, BLUR_RADIUS);
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(sw as u32, sh as u32)?;
+    pixmap.data_mut().copy_from_slice(&rgba);
+    let id = {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (&want.path, want.fit, want.size, want.ground).hash(&mut h);
+        h.finish()
+    };
+    Some(Blurred { id, pixmap, step: BLUR_STEP as f64 })
+}
+
+/// Opaque BGRA `w`×`h` averaged in `step`×`step` squares, then blurred `radius` each way three
+/// times: RGBA, and its size.
+fn blurred_small(bgra: &[u8], w: usize, h: usize, step: usize, radius: usize) -> (Vec<u8>, usize, usize) {
+    let (sw, sh) = (w.div_ceil(step).max(1), h.div_ceil(step).max(1));
+    let mut small = vec![[0f32; 3]; sw * sh];
+    for sy in 0..sh {
+        for sx in 0..sw {
+            let (mut sum, mut n) = ([0f32; 3], 0f32);
+            for y in sy * step..((sy + 1) * step).min(h) {
+                for x in sx * step..((sx + 1) * step).min(w) {
+                    let i = (y * w + x) * 4;
+                    sum = [sum[0] + bgra[i + 2] as f32, sum[1] + bgra[i + 1] as f32, sum[2] + bgra[i] as f32];
+                    n += 1.0;
+                }
+            }
+            small[sy * sw + sx] = sum.map(|c| c / n.max(1.0));
+        }
+    }
+    let pass = |src: &[[f32; 3]], horizontal: bool| -> Vec<[f32; 3]> {
+        let mut out = vec![[0f32; 3]; src.len()];
+        for y in 0..sh {
+            for x in 0..sw {
+                let (mut sum, mut n) = ([0f32; 3], 0f32);
+                for d in -(radius as isize)..=radius as isize {
+                    let (xx, yy) = if horizontal { (x as isize + d, y as isize) } else { (x as isize, y as isize + d) };
+                    let (xx, yy) = (xx.clamp(0, sw as isize - 1) as usize, yy.clamp(0, sh as isize - 1) as usize);
+                    let p = src[yy * sw + xx];
+                    sum = [sum[0] + p[0], sum[1] + p[1], sum[2] + p[2]];
+                    n += 1.0;
+                }
+                out[y * sw + x] = sum.map(|c| c / n);
+            }
+        }
+        out
+    };
+    for _ in 0..3 {
+        small = pass(&small, true);
+        small = pass(&small, false);
+    }
+    let rgba = small.iter().flat_map(|p| [p[0].round() as u8, p[1].round() as u8, p[2].round() as u8, 255]).collect();
+    (rgba, sw, sh)
 }
 
 fn ground() -> [u8; 3] {
@@ -222,6 +297,17 @@ mod tests {
     fn at(pixels: &[u8], w: i32, (x, y): (i32, i32)) -> [u8; 3] {
         let i = ((y * w + x) * 4) as usize;
         [pixels[i + 2], pixels[i + 1], pixels[i]]
+    }
+
+    #[test]
+    fn blurring_keeps_the_mean_and_smooths_an_edge() {
+        let (w, h) = (64usize, 32usize);
+        let bgra: Vec<u8> = (0..w * h).flat_map(|i| if i % w < w / 2 { [0, 0, 255, 255] } else { [255, 0, 0, 255] }).collect();
+        let (rgba, sw, sh) = blurred_small(&bgra, w, h, 8, 1);
+        assert_eq!((sw, sh), (8, 4));
+        let red = |x: usize| rgba[(sh / 2 * sw + x) * 4];
+        assert!(red(0) > 200 && red(sw - 1) < 55, "the far ends keep their colours");
+        assert!(red(sw / 2 - 1) < 230 && red(sw / 2) > 25, "the edge is soft");
     }
 
     #[test]

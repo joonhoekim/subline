@@ -1,6 +1,7 @@
-//! What an empty cell shows in the overview besides a plain slot (`overview.empty_style`): glass,
-//! glass with the cell's name, or a pattern of the accent's hues turned by the cell. Each is an
-//! SVG drawn once at the size the zoom settles on and kept by `Paint`.
+//! What an empty cell shows in the overview besides a plain slot (`overview.empty_style`): a
+//! translucent pane, the same with the cell's name, frosted glass over the background picture
+//! blurred, or a pattern of the accent's hues turned by the cell. Each is drawn once at the size
+//! the zoom settles on and kept by `Paint`.
 
 use std::hash::{Hash, Hasher};
 
@@ -11,7 +12,8 @@ use crate::text::{Label, Paint};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Style {
     Hole,
-    Glass,
+    Translucent,
+    Frosted,
     Cover,
     Pattern,
 }
@@ -19,7 +21,8 @@ pub enum Style {
 impl Style {
     pub fn of(name: &str) -> Self {
         match name {
-            "glass" => Self::Glass,
+            "translucent" => Self::Translucent,
+            "frosted" => Self::Frosted,
             "cover" => Self::Cover,
             "pattern" => Self::Pattern,
             _ => Self::Hole,
@@ -39,22 +42,59 @@ pub fn svg(style: Style, index: usize, size: Size<i32, Logical>, radius: i32, ac
     let (w, h) = (size.w as f64, size.h as f64);
     let body = match style {
         Style::Hole => String::new(),
-        Style::Glass | Style::Cover => glass(w, h, radius),
+        Style::Translucent | Style::Cover => translucent(w, h, radius, 0.38),
+        Style::Frosted => translucent(w, h, radius, 0.12),
         Style::Pattern => pattern(index, w, h, radius, accent),
     };
     format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}">{body}</svg>"#)
 }
 
-fn glass(w: f64, h: f64, r: i32) -> String {
+/// A pane lit from the top with a bright rim, over `dark` of black.
+fn translucent(w: f64, h: f64, r: i32, dark: f64) -> String {
     format!(
         r##"<defs><linearGradient id="g" x1="0" y1="0" x2="0.35" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.16"/><stop offset="0.55" stop-color="#ffffff" stop-opacity="0.06"/><stop offset="1" stop-color="#ffffff" stop-opacity="0.03"/></linearGradient>
 <linearGradient id="e" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.45"/><stop offset="0.5" stop-color="#ffffff" stop-opacity="0.10"/><stop offset="1" stop-color="#ffffff" stop-opacity="0.25"/></linearGradient></defs>
-<rect width="{w}" height="{h}" rx="{r}" fill="#0b0c10" fill-opacity="0.38"/>
+<rect width="{w}" height="{h}" rx="{r}" fill="#0b0c10" fill-opacity="{dark}"/>
 <rect width="{w}" height="{h}" rx="{r}" fill="url(#g)"/>
 <rect x="0.75" y="0.75" width="{w2}" height="{h2}" rx="{r}" fill="none" stroke="url(#e)" stroke-width="1.5"/>"##,
         w2 = w - 1.5,
         h2 = h - 1.5,
     )
+}
+
+/// The blurred picture under a cell at `cell` (logical, from the screen's top left) on a screen
+/// drawn at `scale`, rounded, at half the logical size of `size`: blurred, it needs no more. Kept
+/// by `key`, which is to tell the place.
+pub fn frosted<'a>(paint: &'a mut Paint, key: u64, blurred: &crate::wallpaper::Blurred, cell: smithay::utils::Rectangle<f64, Logical>, size: Size<i32, Logical>, radius: i32, scale: f64) -> &'a Label {
+    use resvg::tiny_skia::{FillRule, FilterQuality, Paint as Brush, Pattern, Pixmap, Rect, SpreadMode, Transform, PathBuilder};
+    paint.figure(key, 1.0, || {
+        let (bw, bh) = ((size.w / 2).max(1) as u32, (size.h / 2).max(1) as u32);
+        let Some(mut pixmap) = Pixmap::new(bw, bh) else { return Label::from_svg("<svg/>", size, 1.0) };
+        let (kx, ky) = (bw as f64 / cell.size.w.max(1.0), bh as f64 / cell.size.h.max(1.0));
+        let k = blurred.step / scale;
+        let transform = Transform::from_row((k * kx) as f32, 0.0, 0.0, (k * ky) as f32, (-cell.loc.x * kx) as f32, (-cell.loc.y * ky) as f32);
+        let mut brush = Brush::default();
+        brush.shader = Pattern::new(blurred.pixmap.as_ref(), SpreadMode::Pad, FilterQuality::Bilinear, 1.0, transform);
+        brush.anti_alias = true;
+        let r = (radius as f32 / 2.0).min(bw as f32 / 2.0).min(bh as f32 / 2.0);
+        let (w, h) = (bw as f32, bh as f32);
+        let mut path = PathBuilder::new();
+        path.move_to(r, 0.0);
+        path.line_to(w - r, 0.0);
+        path.quad_to(w, 0.0, w, r);
+        path.line_to(w, h - r);
+        path.quad_to(w, h, w - r, h);
+        path.line_to(r, h);
+        path.quad_to(0.0, h, 0.0, h - r);
+        path.line_to(0.0, r);
+        path.quad_to(0.0, 0.0, r, 0.0);
+        path.close();
+        if let (Some(path), Some(_)) = (path.finish(), Rect::from_xywh(0.0, 0.0, w, h)) {
+            pixmap.fill_path(&path, &brush, FillRule::Winding, Transform::identity(), None);
+        }
+        let bgra: Vec<u8> = pixmap.data().chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
+        Label::from_pixels(&bgra, (bw as i32, bh as i32), size)
+    })
 }
 
 /// Hue, saturation, lightness (0..1 each) as `#rrggbb`.
@@ -132,7 +172,7 @@ mod tests {
     #[test]
     fn every_style_is_a_picture_and_patterns_differ_by_cell() {
         let size = Size::from((320, 200));
-        for style in [Style::Glass, Style::Cover, Style::Pattern] {
+        for style in [Style::Translucent, Style::Frosted, Style::Cover, Style::Pattern] {
             let svg = svg(style, 0, size, 12, [230, 60, 60, 255]);
             assert!(resvg::usvg::Tree::from_str(&svg, &Default::default()).is_ok(), "{style:?}: {svg}");
         }

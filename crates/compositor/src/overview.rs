@@ -122,6 +122,8 @@ pub struct Overview {
     hint: Option<(usize, Instant, Slide)>,
     rows: Memo<(), Rc<Vec<WorkspaceRow>>>,
     grids: Memo<(), Rc<Vec<GridRow>>>,
+    /// Each empty cell's frosted glass as last baked, by its key: moving, a cell keeps it.
+    frosted: std::cell::RefCell<Vec<(usize, u64)>>,
 }
 
 /// A display's row of grid buttons: the display, the row, its buttons.
@@ -1017,7 +1019,7 @@ impl Overview {
 
     /// The list of workspaces, the grids' buttons, the settings row, the empty cells' places and
     /// the tiles' labels.
-    pub fn render<R>(scene: &Scene, draw: &mut Draw<R>, motion: &(Motion, Motion), held: Held, facts: Option<GridFacts>) -> Vec<ShellElement<R>>
+    pub fn render<R>(scene: &Scene, draw: &mut Draw<R>, motion: &(Motion, Motion), held: Held, facts: Option<GridFacts>, blurred: Option<&crate::wallpaper::Blurred>) -> Vec<ShellElement<R>>
     where
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
@@ -1118,8 +1120,36 @@ impl Overview {
         // Drawn once at the size the zoom settles on and stretched on the way there.
         let settled = view.size.to_f64().upscale(fit_zoom).to_i32_round::<i32>();
         let style = crate::empty_art::Style::of(scene.settings.choice("overview.empty_style"));
+        let resting = !motion.0.is_moving() && !motion.1.is_moving() && (zoom - scene.camera_target().0).abs() < 1e-3;
         for (index, cell) in scene.empty_cells() {
             if !cell.overlaps(screen) {
+                continue;
+            }
+            if style == crate::empty_art::Style::Frosted
+                && let Some(blurred) = blurred
+            {
+                let rim = crate::empty_art::label(paint, style, index, settled, RADIUS_SMALL, scale);
+                elements.extend(rim.shell_sized(renderer, cell.to_i32_round().loc, cell.to_i32_round().size, scale, alpha));
+                let place = Rectangle::new(cell.loc - view.loc.to_f64(), cell.size);
+                let mut kept = scene.overview.frosted.borrow_mut();
+                let last = kept.iter().position(|(i, _)| *i == index);
+                let key = match last {
+                    Some(at) if !resting => kept[at].1,
+                    _ => {
+                        use std::hash::{Hash, Hasher};
+                        let mut h = std::collections::hash_map::DefaultHasher::new();
+                        let p = place.to_i32_round::<i32>();
+                        ("frosted", blurred.id, index, (p.loc.x, p.loc.y, p.size.w, p.size.h), (settled.w, settled.h), (scale * 100.0) as u64).hash(&mut h);
+                        let key = h.finish();
+                        match last {
+                            Some(at) => kept[at].1 = key,
+                            None => kept.push((index, key)),
+                        }
+                        key
+                    }
+                };
+                let glass = crate::empty_art::frosted(paint, key, blurred, place, settled, RADIUS_SMALL, scale);
+                elements.extend(glass.shell_sized(renderer, cell.to_i32_round().loc, cell.to_i32_round().size, scale, alpha));
                 continue;
             }
             let cell = cell.to_i32_round::<i32>();
@@ -1417,7 +1447,7 @@ impl Subline {
         self.parts(here, |p| {
             let desk = &*p.desk;
             let scene = Scene::of(&p.cx, desk, p.drag, p.space, p.dialogs);
-            Overview::render(&scene, &mut crate::surfaces::draw!(p, renderer, scale), &desk.motion, held, facts)
+            Overview::render(&scene, &mut crate::surfaces::draw!(p, renderer, scale), &desk.motion, held, facts, desk.wallpaper.blurred.as_deref())
         })
     }
 }
