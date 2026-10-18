@@ -175,6 +175,7 @@ impl Subline {
     pub fn greeter_start(&mut self) {
         self.greeter = Some(Greeter::new(&self.loop_handle));
         self.field = Some(Field::new(Purpose::Password));
+        self.osk_latin(true);
         self.osk_toggle_manual(false);
         self.look_follow();
     }

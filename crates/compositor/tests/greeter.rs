@@ -56,6 +56,7 @@ fn logs_in_through_greetd_with_the_osk() {
     let mut compositor = Compositor::start_with("952x1520", 0, &["--greeter"], &[("GREETD_SOCK", &sock), ("HOME", &dir)]);
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     compositor.wait_still();
+    assert!(!compositor.state().osk_hangul, "a password is Latin, and the keys show it");
     let types = || log.lock().unwrap().iter().map(|r| r["type"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
     let enter = at(2, 13.875);
 
