@@ -14,8 +14,14 @@ const TAP_MM: f64 = 2.0;
 pub(super) const DRAG_US: u64 = 180_000;
 /// Fingers together move this far before they scroll or swipe.
 const START_MM: f64 = 1.5;
+/// Three fingers or more move together this far to swipe, or close or open this much to pinch,
+/// whichever comes first.
+const GESTURE_MM: f64 = 3.0;
 /// libinput's gesture units are 1/1000 inch.
 const UNITS_PER_MM: f64 = 1000.0 / 25.4;
+/// A swipe goes half as far as the fingers: the whole pad is a larger touchpad than a laptop's
+/// (2026-10-18 owner: "지금의 절반 정도여도 괜찮을 거 같아").
+const SWIPE_SHARE: f64 = 0.5;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Config {
@@ -52,6 +58,7 @@ enum Mode {
     Point,
     Scroll,
     Swipe,
+    Pinch,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -75,8 +82,19 @@ pub struct Trackpad {
 }
 
 fn mean(fingers: &[Finger]) -> (f64, f64) {
-    let n = fingers.len().max(1) as f64;
-    (fingers.iter().map(|f| f.at.0).sum::<f64>() / n, fingers.iter().map(|f| f.at.1).sum::<f64>() / n)
+    centroid(fingers.iter().map(|f| f.at))
+}
+
+fn centroid(points: impl Iterator<Item = (f64, f64)> + Clone) -> (f64, f64) {
+    let n = points.clone().count().max(1) as f64;
+    (points.clone().map(|p| p.0).sum::<f64>() / n, points.map(|p| p.1).sum::<f64>() / n)
+}
+
+/// How far the points lie from their middle, on average.
+fn spread(points: impl Iterator<Item = (f64, f64)> + Clone) -> f64 {
+    let (cx, cy) = centroid(points.clone());
+    let n = points.clone().count().max(1) as f64;
+    points.map(|(x, y)| (x - cx).hypot(y - cy)).sum::<f64>() / n
 }
 
 impl Trackpad {
@@ -102,10 +120,22 @@ impl Trackpad {
         }
         self.fingers.push(Finger { slot, start: at, at, t_us });
         self.most = self.most.max(self.fingers.len());
+        let mut out = Vec::new();
+        // Fingers land one after another: a third ends the scroll the first two began.
+        if self.mode == Mode::Scroll && self.fingers.len() >= 3 {
+            out.push(PadAction::ScrollStop);
+            self.mode = Mode::Undecided;
+        }
         if self.mode == Mode::Point {
             self.mode = Mode::Undecided;
         }
-        Vec::new()
+        // What the fingers do is judged from when the last of them landed.
+        if self.mode == Mode::Undecided {
+            for f in &mut self.fingers {
+                f.start = f.at;
+            }
+        }
+        out
     }
 
     pub fn motion(&mut self, slot: u32, at: (f64, f64), t_us: u64, config: &Config) -> Vec<PadAction> {
@@ -131,9 +161,18 @@ impl Trackpad {
                 out.push(PadAction::Move(dx * gain, dy * gain));
             }
             (2, Mode::Undecided) if travelled > START_MM => self.mode = Mode::Scroll,
-            (3.., Mode::Undecided) if travelled > START_MM => {
-                self.mode = Mode::Swipe;
-                out.push(PadAction::Gesture(PadGesture::SwipeBegin { fingers: n as u32 }));
+            (3.., Mode::Undecided) => {
+                let starts = self.fingers.iter().map(|f| f.start);
+                let (c0, c) = (centroid(starts.clone()), mean(&self.fingers));
+                let moved = (c.0 - c0.0).hypot(c.1 - c0.1);
+                let opened = spread(self.fingers.iter().map(|f| f.at)) - spread(starts);
+                if opened.abs() > GESTURE_MM && opened.abs() > moved {
+                    self.mode = Mode::Pinch;
+                    out.push(PadAction::Gesture(PadGesture::PinchBegin { fingers: n as u32 }));
+                } else if moved > GESTURE_MM {
+                    self.mode = Mode::Swipe;
+                    out.push(PadAction::Gesture(PadGesture::SwipeBegin { fingers: n as u32 }));
+                }
             }
             _ => {}
         }
@@ -143,7 +182,12 @@ impl Trackpad {
                 let sign = if config.natural { -1.0 } else { 1.0 };
                 out.push(PadAction::Scroll(sign * mx * config.scroll, sign * my * config.scroll));
             }
-            Mode::Swipe => out.push(PadAction::Gesture(PadGesture::SwipeUpdate { dx: mx * UNITS_PER_MM, dy: my * UNITS_PER_MM })),
+            Mode::Swipe => out.push(PadAction::Gesture(PadGesture::SwipeUpdate { dx: mx * UNITS_PER_MM * SWIPE_SHARE, dy: my * UNITS_PER_MM * SWIPE_SHARE })),
+            Mode::Pinch => {
+                let starts = self.fingers.iter().map(|f| f.start);
+                let scale = spread(self.fingers.iter().map(|f| f.at)) / spread(starts).max(1.0);
+                out.push(PadAction::Gesture(PadGesture::PinchUpdate { dx: mx * UNITS_PER_MM, dy: my * UNITS_PER_MM, scale, rotation: 0.0 }));
+            }
             _ => {}
         }
         out
@@ -159,12 +203,13 @@ impl Trackpad {
                 self.mode = Mode::Undecided;
             }
             Mode::Swipe if self.fingers.is_empty() => out.push(PadAction::Gesture(PadGesture::SwipeEnd { cancelled: false })),
+            Mode::Pinch if self.fingers.is_empty() => out.push(PadAction::Gesture(PadGesture::PinchEnd { cancelled: false })),
             _ => {}
         }
         if !self.fingers.is_empty() {
             return out;
         }
-        let tapped = config.tap && !self.moved && t_us.saturating_sub(self.since) < TAP_US && self.mode != Mode::Swipe;
+        let tapped = config.tap && !self.moved && t_us.saturating_sub(self.since) < TAP_US && !matches!(self.mode, Mode::Swipe | Mode::Pinch);
         match self.drag {
             Drag::Dragging => {
                 out.push(PadAction::Button(BTN_LEFT, false));
@@ -211,6 +256,7 @@ impl Trackpad {
         match self.mode {
             Mode::Scroll => out.push(PadAction::ScrollStop),
             Mode::Swipe => out.push(PadAction::Gesture(PadGesture::SwipeEnd { cancelled: true })),
+            Mode::Pinch => out.push(PadAction::Gesture(PadGesture::PinchEnd { cancelled: true })),
             _ => {}
         }
         if self.drag != Drag::Idle {
@@ -288,10 +334,32 @@ mod tests {
         for slot in 0..3 {
             t.down(slot, (10.0 * slot as f64, 10.0), 0);
         }
-        let begin = (0..3).flat_map(|slot| t.motion(slot, (10.0 * slot as f64 + 3.0, 10.0), 10_000, &C)).collect::<Vec<_>>();
+        let begin = (0..3).flat_map(|slot| t.motion(slot, (10.0 * slot as f64 + 5.0, 10.0), 10_000, &C)).collect::<Vec<_>>();
         assert_eq!(begin.first(), Some(&PadAction::Gesture(PadGesture::SwipeBegin { fingers: 3 })));
+        let step = t.motion(0, (6.0, 10.0), 20_000, &C);
+        let PadAction::Gesture(PadGesture::SwipeUpdate { dx, .. }) = step[0] else { panic!("{step:?}") };
+        assert!((dx - UNITS_PER_MM / 3.0 * SWIPE_SHARE).abs() < 1e-9, "half the fingers' way: {dx}");
         let end: Vec<_> = (0..3).flat_map(|slot| t.up(slot, 100_000, &C)).collect();
         assert_eq!(end, [PadAction::Gesture(PadGesture::SwipeEnd { cancelled: false })], "a swipe is no tap");
+    }
+
+    #[test]
+    fn four_fingers_closing_pinch_even_landing_one_by_one() {
+        let corners = [(0.0, 0.0), (30.0, 0.0), (0.0, 30.0), (30.0, 30.0)];
+        let mut t = Trackpad::default();
+        t.down(0, corners[0], 0);
+        t.down(1, corners[1], 5_000);
+        t.motion(0, (0.0, 2.0), 6_000, &C);
+        assert!(t.motion(1, (30.0, 2.0), 7_000, &C).iter().any(|a| matches!(a, PadAction::Scroll(..))), "two fingers scroll at first");
+        assert_eq!(t.down(2, corners[2], 8_000), [PadAction::ScrollStop]);
+        t.down(3, corners[3], 9_000);
+        let at = |i: usize, k: f64| (15.0 + (corners[i].0 - 15.0) * k, 15.0 + (corners[i].1 - 15.0) * k);
+        let out: Vec<_> = (0..4).flat_map(|i| t.motion(i as u32, at(i, 0.6), 20_000, &C)).collect();
+        assert_eq!(out.first(), Some(&PadAction::Gesture(PadGesture::PinchBegin { fingers: 4 })), "{out:?}");
+        let Some(PadAction::Gesture(PadGesture::PinchUpdate { scale, .. })) = out.last() else { panic!("{out:?}") };
+        assert!(*scale < 0.8, "closing: {scale}");
+        let end: Vec<_> = (0..4).flat_map(|i| t.up(i, 100_000, &C)).collect();
+        assert_eq!(end, [PadAction::Gesture(PadGesture::PinchEnd { cancelled: false })]);
     }
 
     #[test]

@@ -277,9 +277,11 @@ pub(super) static TILES: [TileRow; COUNT] = [
             true => (Some(s.input_pad.on), word(Some(s.input_pad.on))),
             false => (None, tr!("control-input-pad-alone")),
         },
+        // Tapped on the pad, its display is at hand for the finger: the pad goes after.
         tap: Tap::Shell(|s| {
+            let on = !s.input_pad.on;
             if s.displays.list.len() > 1 {
-                s.input_pad_set(!s.input_pad.on);
+                s.loop_handle.insert_idle(move |state| state.input_pad_set(on));
             }
         }),
         closes: true,
@@ -336,11 +338,16 @@ impl Subline {
         }
     }
 
-    /// Which tiles show, in order.
+    /// Which tiles show, in order. The input pad's while it is on, wherever the list leaves it:
+    /// it is the way back.
     pub(super) fn cc_tiles(&mut self) -> Vec<Tile> {
         let list = self.settings.control_center_tiles.clone();
         let there: Vec<bool> = TILES.iter().map(|r| (r.there)(self)).collect();
-        shown(list.as_deref(), |t| there[t as usize])
+        let mut tiles = shown(list.as_deref(), |t| there[t as usize]);
+        if self.input_pad.on && !tiles.contains(&Tile::InputPad) {
+            tiles.push(Tile::InputPad);
+        }
+        tiles
     }
 }
 
@@ -364,8 +371,9 @@ mod tests {
 
     #[test]
     fn the_list_orders_and_hides() {
-        assert_eq!(shown(None, |_| true).len(), COUNT - 1);
+        assert_eq!(shown(None, |_| true).len(), COUNT - 2);
         assert!(!shown(None, |_| true).contains(&Tile::InputPad), "the input pad only where the list names it");
+        assert!(!shown(None, |_| true).contains(&Tile::Lock), "the lock is in the power menu");
         assert_eq!(shown(Some(&["input_pad".to_owned()]), |_| true), [Tile::InputPad]);
         assert!(!shown(None, |t| t != Tile::Recording).contains(&Tile::Recording), "a tile not there is hidden");
         let list = ["lock".to_owned(), "nothing".to_owned(), "wifi".to_owned()];

@@ -42,7 +42,7 @@ pub struct Here {
     pub keyboard: bool,
     pub touch: bool,
     pub osk: bool,
-    /// The input pad is up on it: the pad and its keyboard are all it shows.
+    /// The input pad is up on it: the strip, its panels, the pad and its keyboard are all it shows.
     pub pad: bool,
     /// The grid it shows.
     pub grid: usize,
@@ -291,7 +291,8 @@ pub enum SurfaceId {
     /// the windows, fullscreen ones too, and what the cells show.
     MoveMap,
     Osk,
-    /// Under the keyboard on the display it is up on, and alone there: the input pad.
+    /// Under the keyboard on the display it is up on, with only the strip and its panels over it:
+    /// the input pad.
     InputPad,
     /// Over everything but the keyboard and the cursor while it is up, and alone: the greeter
     /// or the lock.
@@ -545,7 +546,7 @@ impl Subline {
         let modal = held.is_some();
         let (keyboard, touch) = (here.keyboard, here.touch);
         let mut elements = Vec::new();
-        for surface in SURFACES.iter().filter(|s| s.id.takes_part(modal) && (!here.pad || matches!(s.id, Osk | InputPad))) {
+        for surface in SURFACES.iter().filter(|s| s.id.takes_part(modal) && (!here.pad || matches!(s.id, Strip | Panel | Osk | InputPad))) {
             match surface.id {
                 Cursor => elements.extend(self.cursor_elements(renderer, scale, view)),
                 DragIcon => elements.extend(self.dnd_elements(renderer, scale, view)),

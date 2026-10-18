@@ -52,6 +52,8 @@ pub struct InputPad {
     pub keys: bool,
     trackpad: Trackpad,
     fingers: Vec<(u32, Part)>,
+    /// Fingers on the pad's display that its strip or a panel has.
+    shell: Vec<u32>,
     solids: Vec<SolidColorBuffer>,
 }
 
@@ -161,17 +163,63 @@ impl Subline {
         }
     }
 
-    /// Whether a finger is the pad's: one landing on its display, and every one it has.
-    pub fn input_pad_takes(&self, event: TouchEvent) -> bool {
+    /// Whether a finger is the pad's: one landing on its display, and every one it has. The
+    /// strip's middle and right keep their pulls (2026-10-18 owner: "상단바는 기존의 엣지 제스처를
+    /// 지원하는 상단바를 그대로 유지해줘"), and a panel out on the pad takes the fingers as anywhere.
+    pub fn input_pad_takes(&mut self, event: TouchEvent) -> bool {
         let Some(pad) = self.input_pad_display() else { return false };
         match event {
             TouchEvent::Down { .. } => {
-                let touched = self.touch_device.as_ref().and_then(|d| self.touch_display_of(d)).or_else(|| self.touch_displays().first().copied());
-                touched == Some(pad)
+                if self.touched_display() != Some(pad) {
+                    return false;
+                }
+                if self.displays.list[pad].desk.shell.panel.kind.is_some() {
+                    return false;
+                }
+                let TouchEvent::Down { x, y, .. } = (if pad == 0 { crate::rotation::to_screen(self.rotation.current, event) } else { event }) else { return true };
+                let Some(here) = self.here(pad) else { return true };
+                let band = (self.strip_reserve() as f64).max(here.mm(self.recognizer.config.edge_mm)) / here.viewport.size.h as f64;
+                if self.strip_reserve() == 0 || y > band {
+                    return true;
+                }
+                let zone = self.with_display_at(pad, |s| s.top_zone_at(x));
+                zone == crate::shell::TopZone::Left
             }
             TouchEvent::Motion { slot, .. } | TouchEvent::Up { slot } => self.input_pad.fingers.iter().any(|(s, _)| *s == slot),
             TouchEvent::Frame => !self.input_pad.fingers.is_empty(),
             TouchEvent::Cancel => false,
+        }
+    }
+
+    /// The display the touchscreen of the finger now landing lies on.
+    fn touched_display(&self) -> Option<usize> {
+        self.touch_device.as_ref().and_then(|d| self.touch_display_of(d)).or_else(|| self.touch_displays().first().copied())
+    }
+
+    /// The pad's display when a finger on it is its strip's or a panel's, not the pad's.
+    pub fn input_pad_shell(&mut self, event: TouchEvent) -> Option<usize> {
+        let (pad, touched) = (self.input_pad_display(), self.touched_display());
+        let shell = &mut self.input_pad.shell;
+        match event {
+            TouchEvent::Down { slot, .. } => {
+                let ours = pad.is_some() && touched == pad;
+                if ours {
+                    shell.push(slot);
+                }
+                ours.then_some(pad?)
+            }
+            TouchEvent::Motion { slot, .. } => shell.contains(&slot).then_some(pad?),
+            TouchEvent::Up { slot } => {
+                let had = shell.contains(&slot);
+                shell.retain(|s| *s != slot);
+                had.then_some(pad?)
+            }
+            TouchEvent::Frame => (!shell.is_empty()).then_some(pad?),
+            TouchEvent::Cancel => {
+                let had = !shell.is_empty();
+                shell.clear();
+                had.then_some(pad?)
+            }
         }
     }
 
@@ -284,7 +332,10 @@ impl Subline {
                     self.pointer_axis(frame, (dx, dy).into());
                 }
                 PadAction::ScrollStop => self.pointer_axis(AxisFrame::new(time).source(AxisSource::Finger).stop(Axis::Horizontal).stop(Axis::Vertical), Point::default()),
-                PadAction::Gesture(gesture) => self.pad_gesture(time, gesture),
+                PadAction::Gesture(gesture) => match self.input_pad_target() {
+                    Some(to) => self.with_display_at(to, |s| s.pad_gesture(time, gesture)),
+                    None => self.pad_gesture(time, gesture),
+                },
             }
         }
         if let Some(until) = self.input_pad.trackpad.deadline() {
@@ -298,7 +349,7 @@ impl Subline {
 
     fn input_pad_layout(&self, here: &Here) -> PadLayout {
         let view = here.viewport;
-        let row_y = view.loc.y;
+        let row_y = view.loc.y + self.strip_reserve();
         let toggle = Rectangle::new((view.loc.x + view.size.w - MARGIN - TOGGLE_W, row_y + (ROW_H - TOGGLE_H) / 2).into(), (TOGGLE_W, TOGGLE_H).into());
         let keys = self.input_pad.keys.then(|| self.osk_form_in(view).1);
         let bottom = keys.map_or(view.loc.y + view.size.h, |k| k.loc.y);

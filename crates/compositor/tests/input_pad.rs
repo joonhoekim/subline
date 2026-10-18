@@ -82,3 +82,19 @@ fn the_pad_goes_with_the_monitor_and_comes_as_the_settings_say() {
     wait_for("the question", || c.state().notification_list.iter().any(|n| n.summary == "이 화면을 입력판으로 쓸까요?").then_some(()));
     assert!(c.state().input_pad.is_none());
 }
+
+#[test]
+fn the_strip_stays_over_the_pad_and_its_control_center_turns_the_pad_off() {
+    let c = with_monitor("version = 1\n");
+    c.send(Request::InputPad(true));
+    let p = pad(&c);
+    assert!(p.grids[0].1[1] >= 32, "the grids under the strip: {:?}", p.grids);
+    let pull: Vec<_> = (0..=12).map(|i| (i * 16_000, 0, if i == 0 { "down" } else { "motion" }, (0.95, 0.002 + i as f64 * 0.03))).chain([(208_000, 0, "up", (0.0, 0.0))]).collect();
+    c.replay_events(&pull);
+    c.wait_still();
+    let cc = c.cc();
+    assert!(cc.tiles.iter().any(|t| t.name == "input_pad"), "the way back is there while the pad is on: {:?}", cc.tiles.iter().map(|t| &t.name).collect::<Vec<_>>());
+    assert!(!cc.tiles.iter().any(|t| t.name == "lock"), "the lock is in the power menu");
+    c.cc_tap("tile:input_pad");
+    wait_for("the pad off", || c.state().input_pad.is_none().then_some(()));
+}

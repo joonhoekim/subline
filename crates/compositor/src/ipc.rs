@@ -302,7 +302,11 @@ impl Subline {
             }),
             Request::State => {
                 let mut state = self.shell_state();
-                state.control = self.cc_state();
+                // Out on the input pad, control center is told from there: the keyboard is elsewhere.
+                state.control = match self.input_pad_display() {
+                    Some(pad) if self.displays.list[pad].desk.shell.panel.is_open(crate::panel::PanelKind::ControlCenter) => self.with_display_at(pad, |s| s.cc_state()),
+                    _ => self.cc_state(),
+                };
                 state.tray = self.tray_state();
                 Ok(Response::State(state))
             }

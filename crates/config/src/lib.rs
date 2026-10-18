@@ -686,7 +686,7 @@ pub struct Settings {
 pub const CONTROL_CENTER_TILES: [&str; 13] = ["wifi", "bluetooth", "airplane", "rotation_lock", "keyboard", "do_not_disturb", "power_saver", "dark_style", "night_light", "microphone", "recording", "lock", "input_pad"];
 
 /// The tiles shown only where `[control_center] tiles` names them.
-pub const CONTROL_CENTER_TILES_OFF: [&str; 1] = ["input_pad"];
+pub const CONTROL_CENTER_TILES_OFF: [&str; 2] = ["lock", "input_pad"];
 
 /// The tiles shown when `[control_center] tiles` is not given, in their order.
 pub fn control_center_tiles_default() -> impl Iterator<Item = &'static str> {

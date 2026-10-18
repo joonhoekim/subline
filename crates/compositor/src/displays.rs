@@ -751,12 +751,12 @@ impl Subline {
     }
 
     /// The keyboard goes to display `i`, to the focused window of its grid.
-    /// The input pad's display passes the keyboard on to the display it serves.
+    /// The input pad's display never takes the keyboard: its strip and panels have it at hand
+    /// only for a finger (`input_pad_shell`).
     pub fn focus_display(&mut self, i: usize) {
-        let i = match self.input_pad_target() {
-            Some(to) if self.input_pad_display() == Some(i) => to,
-            _ => i,
-        };
+        if self.input_pad_display() == Some(i) {
+            return;
+        }
         if i >= self.displays.list.len() || self.current_index() == Some(i) {
             return;
         }

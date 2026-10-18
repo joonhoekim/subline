@@ -112,6 +112,15 @@ impl Subline {
         if event == TouchEvent::Cancel {
             self.input_pad_cancel();
         }
+        // The pad's strip and panels: its display at hand for the finger, the keyboard elsewhere.
+        if let Some(pad) = self.input_pad_shell(event) {
+            self.with_display_at(pad, |s| s.on_touch_here(t_us, event));
+            return;
+        }
+        self.on_touch_here(t_us, event);
+    }
+
+    fn on_touch_here(&mut self, t_us: u64, event: TouchEvent) {
         // A touch acts on the display it lands on: its grid, its shell. Further fingers join it.
         if matches!(event, TouchEvent::Down { .. }) {
             self.cursor.visible = false;
