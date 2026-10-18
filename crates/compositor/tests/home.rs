@@ -366,3 +366,16 @@ fn a_command_palette_after_the_prompt() {
     type_keys(&compositor, &[enter]);
     wait_for("the overview", || (compositor.state().view == View::Overview).then_some(()));
 }
+
+#[test]
+fn the_terminal_chosen_in_the_settings_opens() {
+    let compositor = Compositor::start("952x1520");
+    let (term, mark) = (compositor.dir().join("my-term"), compositor.dir().join("opened"));
+    fs::write(&term, format!("#!/bin/sh\necho \"opened $*\" > {}\n", mark.display())).unwrap();
+    fs::set_permissions(&term, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    compositor.configure(&format!("[launch]\nterminal = \"{}\"\n", term.display()));
+
+    compositor.action(Action::Terminal);
+    let opened = wait_for("the terminal", || fs::read_to_string(&mark).ok().filter(|t| t.ends_with('\n')));
+    assert_eq!(opened.trim(), "opened");
+}

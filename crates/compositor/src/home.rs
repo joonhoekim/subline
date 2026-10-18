@@ -1177,7 +1177,7 @@ impl Subline {
     fn app_run(&mut self, index: usize, exec: &str, from: Option<Rectangle<i32, Logical>>) {
         let Some(app) = self.home.apps().get(index) else { return };
         let command = if app.terminal {
-            let Some(terminal) = crate::terminal::find() else { return };
+            let Some(terminal) = crate::terminal::find(self.settings.text("launch.terminal")) else { return };
             terminal.command(Some(exec))
         } else {
             exec.to_owned()

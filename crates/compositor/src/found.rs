@@ -151,7 +151,8 @@ impl Subline {
             icon: Some(icon.to_owned()),
         };
         found.push(run(false, tr!("home-run"), "system-run-symbolic"));
-        if *self.found_sources.terminal.get_or_insert_with(|| crate::terminal::find().is_some()) {
+        let chosen = !self.settings.text("launch.terminal").trim().is_empty();
+        if chosen || *self.found_sources.terminal.get_or_insert_with(|| crate::terminal::find("").is_some()) {
             found.push(run(true, tr!("home-run-terminal"), "utilities-terminal-symbolic"));
         }
         found
@@ -233,7 +234,7 @@ impl Subline {
             }
             FoundKind::Run { command, terminal, .. } => {
                 let command = match terminal {
-                    true => match crate::terminal::find() {
+                    true => match crate::terminal::find(self.settings.text("launch.terminal")) {
                         Some(t) => t.command(Some(command)),
                         None => return,
                     },

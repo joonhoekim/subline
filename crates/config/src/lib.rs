@@ -456,6 +456,7 @@ pub static KNOBS: &[Knob] = &[
     flag("empty.follow_physical", || tr!("setting-empty-follow-physical"), true, || tr!("setting-empty-follow-physical-about")),
     flag("session.restore", || tr!("setting-session-restore"), true, || tr!("setting-session-restore-about")),
     flag("launch.raise", || tr!("setting-launch-raise"), true, || tr!("setting-launch-raise-about")),
+    text("launch.terminal", || tr!("setting-launch-terminal"), "", || tr!("setting-launch-terminal-about")),
     flag("home.frequent", || tr!("setting-home-frequent"), true, || tr!("setting-home-frequent-about")),
     flag("hints.handle", || tr!("setting-hints-handle"), true, || tr!("setting-hints-handle-about")),
     flag("hints.keyboard", || tr!("setting-hints-keyboard"), true, || tr!("setting-hints-keyboard-about")),

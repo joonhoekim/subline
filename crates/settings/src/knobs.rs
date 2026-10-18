@@ -128,13 +128,35 @@ pub fn osk_layout_label(name: &str) -> String {
     if name.is_empty() { tr!("choice-osk-built-in") } else { tr!("choice-osk-user", name = name) }
 }
 
-/// Text knobs picked from names that may grow, as files are put in their folder.
-const NAMED: [&str; 3] = ["lock.style", "keyboard.osk_layout", "appearance.look"];
+/// Found on its own (empty), then the known terminals installed.
+fn terminals() -> Vec<String> {
+    std::iter::once(String::new()).chain(subline_desktop::terminal::installed().into_iter().map(str::to_owned)).collect()
+}
+
+/// A terminal by its app's name, the program's own when no app runs it.
+fn terminal_label(program: &str) -> String {
+    let named = |program: &str| {
+        let file = std::path::Path::new(program).file_name().unwrap_or_default();
+        gtk::gio::AppInfo::all().into_iter().find(|a| a.executable().file_name() == Some(file)).map_or_else(|| program.to_owned(), |a| a.display_name().to_string())
+    };
+    match program {
+        "" => match subline_desktop::terminal::find("") {
+            Some(t) => tr!("choice-terminal-auto-now", name = named(t.program())),
+            None => tr!("choice-terminal-auto"),
+        },
+        program => named(program),
+    }
+}
+
+/// Text knobs picked from names that may grow, as files are put in their folder or programs
+/// are installed.
+const NAMED: [&str; 4] = ["lock.style", "keyboard.osk_layout", "appearance.look", "launch.terminal"];
 
 fn names_of(key: &str) -> Vec<String> {
     match key {
         "lock.style" => lock_styles(),
         "appearance.look" => looks(),
+        "launch.terminal" => terminals(),
         _ => osk_layouts(),
     }
 }
@@ -143,6 +165,7 @@ fn name_label(key: &str, name: &str) -> String {
     match key {
         "lock.style" => lock_style_label(name),
         "appearance.look" => look_label(name),
+        "launch.terminal" => terminal_label(name),
         _ => osk_layout_label(name),
     }
 }
