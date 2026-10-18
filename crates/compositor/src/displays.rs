@@ -324,6 +324,9 @@ impl Subline {
     /// keyboard's display if that is a touch display, else the first one; with no touch display
     /// at all, the keyboard's display.
     pub fn osk_display(&self) -> Option<usize> {
+        if let Some(pad) = self.input_pad_display() {
+            return Some(pad);
+        }
         let touch = self.touch_displays();
         let keyboard = self.keyboard_index();
         let typed = match self.field.is_some() || self.lock.locked {
@@ -645,6 +648,7 @@ impl Subline {
         self.with_display_at(i, |s| s.shell_changed());
         self.relayout();
         self.verify_invariants();
+        self.input_pad_display_came(builtin);
     }
 
     /// A display that went. Its grids go, as they are, to the display with the keyboard (or the
@@ -686,6 +690,7 @@ impl Subline {
         if let Some(pointer) = pointer {
             self.pointer_warp(pointer);
         }
+        self.input_pad_display_went();
         // Clients binding it just now must not find it gone: hidden first, removed later.
         if let Some(global) = display.global {
             self.display_handle.disable_global::<Subline>(global.clone());
@@ -746,7 +751,12 @@ impl Subline {
     }
 
     /// The keyboard goes to display `i`, to the focused window of its grid.
+    /// The input pad's display passes the keyboard on to the display it serves.
     pub fn focus_display(&mut self, i: usize) {
+        let i = match self.input_pad_target() {
+            Some(to) if self.input_pad_display() == Some(i) => to,
+            _ => i,
+        };
         if i >= self.displays.list.len() || self.current_index() == Some(i) {
             return;
         }
@@ -770,6 +780,12 @@ impl Subline {
         let Some(current) = self.current_index() else { return };
         if !self.grid_or_make(grid, current) {
             return;
+        }
+        // Out of sight under the input pad, it comes to the display the pad serves.
+        if let (Some(pad), Some(to)) = (self.input_pad_display(), self.input_pad_target())
+            && self.owner_of_grid(grid) == Some(pad)
+        {
+            self.give_grid(grid, to);
         }
         let Some(owner) = self.owner_of_grid(grid) else { return };
         let overview = (self.desk().shell.view == View::Overview).then_some(self.desk().shell.whole);
@@ -963,8 +979,10 @@ impl Subline {
     }
 
     /// The point of the space shown at a point of the arrangement, or at the nearest shown one.
+    /// The input pad's display is left out: the pointer never goes there.
     pub fn scene_of(&self, global: Point<f64, Logical>) -> Option<Point<f64, Logical>> {
-        let rects = self.display_rects();
+        let pad = self.input_pad_display().and_then(|i| self.space.output_geometry(&self.displays.list[i].output));
+        let rects: Vec<_> = self.display_rects().into_iter().filter(|(_, view)| Some(*view) != pad).collect();
         let global = clamp_to(&rects.iter().map(|(at, _)| *at).collect::<Vec<_>>(), global)?;
         let (at, view) = rects.iter().find(|(at, _)| at.to_f64().contains(global))?;
         Some(global - at.loc.to_f64() + view.loc.to_f64())

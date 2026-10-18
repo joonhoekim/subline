@@ -152,6 +152,7 @@ pub struct Subline {
     pub keyboard_attached: bool,
     pub switches: crate::input::Switches,
     pub touchpad: crate::input::PadGestures,
+    pub input_pad: crate::input_pad::InputPad,
     pub switcher: crate::switcher::Switcher,
     /// The screen sharing picker, while it is up or going down.
     pub chooser: crate::chooser::Chooser,
@@ -260,6 +261,7 @@ impl Subline {
             keyboard_attached: false,
             switches: Default::default(),
             touchpad: Default::default(),
+            input_pad: Default::default(),
             switcher: Default::default(),
             chooser: Default::default(),
             dnd: None,

@@ -129,6 +129,7 @@ pub static PAGES: &[Page] = &[
         words: || tr!("page-keyboard-words"),
         groups: &[
             Group { title: || tr!("keyboard-osk"), keys: &["keyboard.follow_physical", "keyboard.auto_show", "keyboard.preview", "keyboard.long_press", "keyboard.osk_layout"] },
+            Group { title: || tr!("keyboard-input-pad"), keys: &["input_pad.auto", "input_pad.ask"] },
             Group { title: || tr!("keyboard-input-method"), keys: &["keyboard.input_method"] },
             Group { title: || tr!("keyboard-layout"), keys: &["keyboard.xkb_layout", "keyboard.xkb_variant", "keyboard.xkb_options"] },
             Group { title: || tr!("keyboard-repeat"), keys: &["keyboard.repeat_delay_ms", "keyboard.repeat_rate"] },

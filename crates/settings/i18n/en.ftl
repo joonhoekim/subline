@@ -160,6 +160,7 @@ rule-osk-follows = Set automatically by the physical keyboard. Turn off Follow P
 rule-empty-follows = Set automatically by the physical keyboard: none with a keyboard, home without. Turn off Follow Physical Keyboard above to choose
 rule-no-notifications = Not used while the notification server is off; the other notification daemon tells the time
 rule-no-monitor = Not used while the resource monitor is off
+rule-input-pad-auto = Not asked while the input pad turns on by itself
 rule-no-strip = Not used while the top strip is off. Turn it on on the Shell Parts page to choose
 rule-no-border = Turn on the border to choose
 rule-no-dim = Turn on Dim Other Windows to choose
@@ -203,6 +204,7 @@ display-picture-dialog = Choose a Background Picture
 ## Keyboard
 
 keyboard-osk = On-Screen Keyboard
+keyboard-input-pad = Input Pad for Another Display
 keyboard-input-method = Input Method
 keyboard-repeat = Key Repeat
 keyboard-layout = Layout
@@ -333,6 +335,7 @@ tile-night-light = Night light
 tile-microphone = Microphone
 tile-recording = Screen recording
 tile-lock = Lock
+tile-input-pad = Input Pad
 pinned-title = Pinned to the Dock
 pinned-empty = No pinned apps
 pinned-about = Placed in this order before the dock's divider. Long-press and drag an icon in the dock to change it there too.

@@ -160,6 +160,7 @@ rule-osk-follows = 물리 키보드를 따라 자동으로 정해진다. 위의 
 rule-empty-follows = 물리 키보드를 따라 자동으로 정해진다: 키보드가 있으면 없음, 없으면 홈. 위의 '물리 키보드 따라가기'를 끄면 직접 고를 수 있다
 rule-no-notifications = 알림 서버를 끄면 쓰이지 않는다. 다른 알림 데몬이 시각을 정한다
 rule-no-monitor = 자원 모니터를 끄면 쓰이지 않는다
+rule-input-pad-auto = 자동으로 켜기가 켜져 있으면 묻지 않는다
 rule-no-strip = 상단 스트립을 끄면 쓰이지 않는다. '셸 구성' 페이지의 상단 스트립을 켜면 고를 수 있다
 rule-no-border = 테두리를 켜면 고를 수 있다
 rule-no-dim = '다른 창 어둡게'를 켜면 고를 수 있다
@@ -203,6 +204,7 @@ display-picture-dialog = 배경 그림 고르기
 ## 키보드
 
 keyboard-osk = 화상 키보드
+keyboard-input-pad = 외부 디스플레이용 입력판
 keyboard-input-method = 입력기
 keyboard-repeat = 키 반복
 keyboard-layout = 배열
@@ -333,6 +335,7 @@ tile-night-light = 야간 조명
 tile-microphone = 마이크
 tile-recording = 화면 녹화
 tile-lock = 잠금
+tile-input-pad = 입력판
 pinned-title = 독에 고정한 앱
 pinned-empty = 고정한 앱이 없다
 pinned-about = 독의 구분선 앞에 이 차례로 놓인다. 독에서 아이콘을 길게 눌러 끌어도 바뀐다.

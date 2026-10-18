@@ -67,6 +67,7 @@ impl Server {
             expires: (expire_timeout > 0).then(|| now + Duration::from_millis(expire_timeout as u64)),
             arrived: now,
             came: subline_desktop::time::epoch(),
+            answer: None,
             x: Slide::default(),
             y: Slide::default(),
         };

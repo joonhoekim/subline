@@ -332,6 +332,10 @@ impl Subline {
             Request::AppShortcutRemove { app_id, id } => self.app_shortcut_remove(&app_id, &id).map(|()| Response::Handled),
             Request::OutputAdd { .. } | Request::OutputRemove { .. } | Request::OutputSet(_) | Request::Screenshot { .. } => unreachable!("the backend's"),
             Request::ChooseShare { .. } => unreachable!("answered later"),
+            Request::InputPad(on) => {
+                self.input_pad_set(on);
+                Ok(Response::Handled)
+            }
             Request::PointerMotion { dx, dy } => {
                 let time = smithay::backend::input::InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
                 self.power_input();
@@ -490,6 +494,7 @@ impl Subline {
             long_presses_waiting: crate::touch::LONG_PRESSES_WAITING.load(std::sync::atomic::Ordering::Relaxed),
             settings_reads: self.settings_reads,
             status: crate::status::Status::new(&self.providers, String::new(), self.screencast.since().is_some(), Vec::new()).names(),
+            input_pad: self.input_pad_state(),
             strip_monitor: self.strip_readings().into_iter().map(|r| r.text).collect(),
             glyph_bakes: self.paint.glyph_bakes,
             figure_bakes: self.paint.figure_bakes,

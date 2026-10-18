@@ -78,6 +78,7 @@ pub(super) fn tile_icon(tile: Tile, on: Option<bool>) -> &'static str {
         Tile::Microphone => "microphone-sensitivity-muted-symbolic",
         Tile::Recording => "media-record-symbolic",
         Tile::Lock => "system-lock-screen-symbolic",
+        Tile::InputPad => "input-touchpad-symbolic",
     }
 }
 

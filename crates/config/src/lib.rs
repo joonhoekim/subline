@@ -513,6 +513,8 @@ pub static KNOBS: &[Knob] = &[
         unit: Unit::Plain,
         about: || tr!("setting-monitor-sensors-about"),
     },
+    flag("input_pad.auto", || tr!("setting-input-pad-auto"), false, || tr!("setting-input-pad-auto-about")),
+    flag("input_pad.ask", || tr!("setting-input-pad-ask"), false, || tr!("setting-input-pad-ask-about")),
     flag("keyboard.follow_physical", || tr!("setting-keyboard-follow-physical"), true, || tr!("setting-keyboard-follow-physical-about")),
     flag("keyboard.auto_show", || tr!("setting-keyboard-auto-show"), true, || tr!("setting-keyboard-auto-show-about")),
     flag("keyboard.preview", || tr!("setting-keyboard-preview"), false, || tr!("setting-keyboard-preview-about")),
@@ -671,7 +673,7 @@ pub struct Settings {
     /// screen_shader); empty for none.
     pub display_shader: String,
     /// `[control_center] tiles`: the tiles shown, in order (names from `CONTROL_CENTER_TILES`);
-    /// None for all of them.
+    /// None for all of them but `CONTROL_CENTER_TILES_OFF`.
     pub control_center_tiles: Option<Vec<String>>,
     /// `[pip] rules`: windows that are picture in picture besides the browsers' own.
     pub pip_rules: Vec<pip::Rule>,
@@ -681,7 +683,15 @@ pub struct Settings {
 
 /// Control center's tiles by their names in `[control_center] tiles`, in their order when it is
 /// not given.
-pub const CONTROL_CENTER_TILES: [&str; 12] = ["wifi", "bluetooth", "airplane", "rotation_lock", "keyboard", "do_not_disturb", "power_saver", "dark_style", "night_light", "microphone", "recording", "lock"];
+pub const CONTROL_CENTER_TILES: [&str; 13] = ["wifi", "bluetooth", "airplane", "rotation_lock", "keyboard", "do_not_disturb", "power_saver", "dark_style", "night_light", "microphone", "recording", "lock", "input_pad"];
+
+/// The tiles shown only where `[control_center] tiles` names them.
+pub const CONTROL_CENTER_TILES_OFF: [&str; 1] = ["input_pad"];
+
+/// The tiles shown when `[control_center] tiles` is not given, in their order.
+pub fn control_center_tiles_default() -> impl Iterator<Item = &'static str> {
+    CONTROL_CENTER_TILES.into_iter().filter(|t| !CONTROL_CENTER_TILES_OFF.contains(t))
+}
 
 impl Default for Settings {
     fn default() -> Self {

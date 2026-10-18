@@ -59,6 +59,7 @@ subline은 8.8인치 태블릿(Y705)용 Wayland 컴포지터로, 손가락에 �
 - [화면 속 화면](design/pip.md): 브라우저의 동영상 창을 구석에 띄우기, 규칙으로
 - [오버뷰](design/overview.md)
 - [화상 키보드(OSK)](design/osk.md)
+- [외부 디스플레이용 입력판](design/input-pad.md): 다른 디스플레이가 붙었을 때 터치 디스플레이를 그 키보드와 터치패드로
 - [물리 키보드와 단축키 대칭](design/keys.md)
 - [끌어 놓기](design/dnd.md)
 - [홈 화면](design/home.md)

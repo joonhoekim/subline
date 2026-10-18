@@ -42,6 +42,8 @@ pub struct Here {
     pub keyboard: bool,
     pub touch: bool,
     pub osk: bool,
+    /// The input pad is up on it: the pad and its keyboard are all it shows.
+    pub pad: bool,
     /// The grid it shows.
     pub grid: usize,
 }
@@ -180,6 +182,7 @@ impl Subline {
             keyboard: keyboard.is_none_or(|k| k == display),
             touch: self.touch_displays().contains(&display),
             osk: self.osk_shown() == Some(display),
+            pad: self.input_pad_display() == Some(display),
             grid: self.grid_of_display(display),
             output,
         })
@@ -288,6 +291,8 @@ pub enum SurfaceId {
     /// the windows, fullscreen ones too, and what the cells show.
     MoveMap,
     Osk,
+    /// Under the keyboard on the display it is up on, and alone there: the input pad.
+    InputPad,
     /// Over everything but the keyboard and the cursor while it is up, and alone: the greeter
     /// or the lock.
     Modal,
@@ -346,6 +351,7 @@ pub const SURFACES: &[Surface] = &[
     row(Indicator, Some("banner+launch+indicator"), None, None, None),
     row(MoveMap, Some("moves"), None, Some(6), None),
     row(Osk, Some("osk"), Some(4), None, Some(0)),
+    row(InputPad, Some("input pad"), None, None, None),
     row(Modal, Some("modal"), Some(5), None, Some(2)),
     row(Dock, Some("dock"), Some(6), Some(3), None),
     row(Pip, Some("pip"), Some(7), None, Some(6)),
@@ -539,7 +545,7 @@ impl Subline {
         let modal = held.is_some();
         let (keyboard, touch) = (here.keyboard, here.touch);
         let mut elements = Vec::new();
-        for surface in SURFACES.iter().filter(|s| s.id.takes_part(modal)) {
+        for surface in SURFACES.iter().filter(|s| s.id.takes_part(modal) && (!here.pad || matches!(s.id, Osk | InputPad))) {
             match surface.id {
                 Cursor => elements.extend(self.cursor_elements(renderer, scale, view)),
                 DragIcon => elements.extend(self.dnd_elements(renderer, scale, view)),
@@ -569,6 +575,7 @@ impl Subline {
                         self.osk_bake_ahead(&here.output, renderer, scale);
                     }
                 }
+                InputPad if here.pad => elements.extend(self.input_pad_elements(here, renderer, scale)),
                 Modal if held == Some(ModalKind::Lock) => elements.extend(self.lock_elements(&here.output, renderer, scale)),
                 Modal => elements.extend(self.greeter_elements(here, renderer, scale)),
                 Overlay => self.layer_elements(&here.output, renderer, scale, Layer::Overlay, &mut elements),
@@ -641,7 +648,7 @@ mod tests {
         assert_eq!(
             stack,
             [
-                Cursor, DragIcon, Osd, Switcher, Chooser, Overlay, Strip, Panel, Banner, Launch, Indicator, MoveMap, Osk, Modal, Dock, Pip, Fullscreen, Hints, Top, Home, Cover, Tiles,
+                Cursor, DragIcon, Osd, Switcher, Chooser, Overlay, Strip, Panel, Banner, Launch, Indicator, MoveMap, Osk, InputPad, Modal, Dock, Pip, Fullscreen, Hints, Top, Home, Cover, Tiles,
                 Overview, Windows, Bottom, Background, Wallpaper
             ]
         );

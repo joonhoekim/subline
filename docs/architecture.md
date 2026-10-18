@@ -291,6 +291,7 @@ sequenceDiagram
 - **터치**: 인식기(`subline-gesture`)는 하나이고 디스플레이의 실제 크기(mm)를 쓴다. 엣지·스와이프는 `gesture.rs`가 셸 동작으로, `Forward`는 표면 표의 차지 순서(배너 → 패널 → overlay 층 → OSK → 모달 → 독 → 화면 속 화면 → top 층 → 타일 → 오버뷰 → 창)로 간다. 처음 차지한 것이 손가락을 갖고 창이 나머지를 받는다.
 - **장치 종류**: `input/mod.rs`의 `process_input_event`는 화면이 꺼졌을 때 키만 받는 것 말고는 나눠 보내기만 한다: 키보드(`keyboard.rs`: 키 경로와 `keyboard.xkb_*`의 keymap), 시스템 키(`device_keys.rs`: 기기의 버튼과 기능 키, `DeviceKey::of`가 evdev 코드를 가르고 음량·밝기·마이크는 `osd.rs`, 미디어는 제공 층의 활성 플레이어로), 포인터(`pointer.rs`, 스크롤 속도를 곱한다), 터치스크린(`touch.rs`), 장치 목록과 종류마다 설정(`devices.rs`: `PointerConfig::of`가 설정에서 마우스·터치패드의 설정을 고르고 장치에 건다), 터치패드 제스처(`touchpad.rs`: `PadGestures`, 세 손가락 이상은 `subline-gesture`의 `Touchpad`가 인식기 출력으로 바꿔 `handle_outputs`로, 나머지는 pointer-gestures로 앱에), 스위치(`switch.rs`: `Switches`가 덮개·태블릿 모드를 적고 할 일(`SwitchEffect`)을 돌려준다. 덮개는 다음 루프에 `outputs_plugged`가 내장 패널을 끄고 켠다). 펜(`tablet.rs`)은 아직 아무것도 하지 않는다.
 - **끌어 놓기**: 앱의 끌기 동안 포인터와 그 손가락의 움직임은 `dnd_moved`가 놓을 곳을 정하고, 마우스 버튼은 스트립과 셸 화면에 가지 않으며, 다른 손가락은 키보드를 옮기지 않는다. Esc는 키 경로의 시스템 키 다음에 끌기를 취소한다.
+- **입력판**: 입력판이 떠 있으면(`input_pad_display`) 그 디스플레이에 닿은 손가락은 인식기와 디스플레이 포커스를 거치지 않고 `input_pad_touch`로 간다. 키보드 칸은 그 디스플레이를 손에 든 채(`with_display_at`) OSK에, 터치패드 칸은 `input_pad/trackpad.rs`(손가락 → 포인터 이동·버튼·스크롤·세 손가락 이상의 터치패드 몸짓, 순수 상태 기계)를 거쳐 `pointer_by`·`pointer_button`·`pointer_axis`·`pad_gesture`로 간다. 포인터는 그 디스플레이에 들어가지 않고(`scene_of`), 키보드도 가지 않는다(`focus_display`가 입력판이 섬기는 디스플레이로 돌린다).
 - **포인터**: 셸 위의 누르기는 손가락으로 흉내 낸다(`shell_pointer`). 휠은 포인터 밑의 열린 패널이 먼저 갖고, 아니면 `pointer_under`의 표면으로 간다. pointer-constraints는 `pointer_by`가 지킨다.
 
 ### 프레임
@@ -330,7 +331,7 @@ sequenceDiagram
 
 ### 표면 표
 
-셸이 디스플레이에 쌓는 것은 `surfaces.rs`의 표 하나(`SURFACES`)다. 줄마다 자리(`SurfaceId`), perf 부분 이름, 차지 순위, 디스플레이마다의 틱 순위, 함께 쓰는 틱 순위가 있다. 그리기(`surfaces_elements(here)`), 손가락(`surfaces_touch`), 틱(`surfaces_display_tick(here)`·`surfaces_tick`), 움직이는 중인지(`surfaces_display_animating(i)`·`surfaces_animating`)가 이 표를 돌고, 자리마다 `match`로 각 화면의 메서드를 부른다(trait 객체가 아니다: 화면은 스물 남짓으로 정해져 있다). 모달이 떠 있으면 모달, OSK, 커서만 참여하고 아니면 모달을 뺀 모두다. 카메라와 리본의 움직임은 표 밖에서 디스플레이마다 처음과 끝에 틱한다.
+셸이 디스플레이에 쌓는 것은 `surfaces.rs`의 표 하나(`SURFACES`)다. 줄마다 자리(`SurfaceId`), perf 부분 이름, 차지 순위, 디스플레이마다의 틱 순위, 함께 쓰는 틱 순위가 있다. 그리기(`surfaces_elements(here)`), 손가락(`surfaces_touch`), 틱(`surfaces_display_tick(here)`·`surfaces_tick`), 움직이는 중인지(`surfaces_display_animating(i)`·`surfaces_animating`)가 이 표를 돌고, 자리마다 `match`로 각 화면의 메서드를 부른다(trait 객체가 아니다: 화면은 스물 남짓으로 정해져 있다). 모달이 떠 있으면 모달, OSK, 커서만 참여하고 아니면 모달을 뺀 모두다. 입력판이 떠 있는 디스플레이(`Here.pad`)에는 OSK와 입력판만 그린다. 카메라와 리본의 움직임은 표 밖에서 디스플레이마다 처음과 끝에 틱한다.
 
 | 자리 (앞에서 뒤) | 파일 | 상태 | 차지 |
 | --- | --- | --- | --- |
@@ -347,6 +348,7 @@ sequenceDiagram
 | `Indicator` | `indicator.rs` | 전역 `indicator` | |
 | `MoveMap` | `moves.rs`, `render.rs`의 `carried_elements` | `Desk.moves`(이동 지도 `MoveMap`, 격자 바꾸기 `GridFade`), `Desk.tiles`의 데려가는 창 | |
 | `Osk` | `osk.rs` | 전역 `osk`, 제 디스플레이 `Displays.osk` | 5 |
+| `InputPad` | `input_pad/` | 전역 `input_pad` | (표 밖: `on_touch`가 인식기 앞에서 입력판 디스플레이의 손가락을 모두 받는다) |
 | `Modal` | `greeter.rs`, `lock/` | 전역 `greeter`·`lock` | 6 |
 | `Dock` | `dock.rs` | `Desk.dock` | 7 |
 | `Pip` | `pip/` | 전역 `pip` | 8 |
@@ -461,6 +463,7 @@ graph TB
 | 자체 잠금의 풀기 칸과 비밀번호 | **Unlock**(`lock/unlock.rs`, 단계 `Stage`, 버퍼 `Secret`), 잠금 화면이 보이는 것은 **model**(`lock/model.rs`), 모양은 **style**(`lock.style`, `lock/style.rs`의 `Styles`가 고른다: 내장 A `clock.rs`·B `notes.rs`·C `thumb.rs`·D `glance.rs`·E `dots.rs`, 사용자 스타일 `user.rs`), 그리는 조각은 **Item**(`lock/draw.rs`) | 사용자 스타일 파일은 `subline_config::lock_style` |
 | 덮개·태블릿 모드 스위치의 상태 | **Switches** (`input/switch.rs`), 덮개가 내장 패널을 끈 것은 `panel_held` | |
 | 터치패드 제스처를 누가 갖는지와 그 인식 | **PadGestures** (`input/touchpad.rs`), 인식은 `subline-gesture`의 **Touchpad** | |
+| 터치 디스플레이를 다른 디스플레이의 키보드와 터치패드로 쓰는 것 | **input pad**, 한국어로 입력판 (`input_pad/`, `Subline.input_pad`, `input_pad_*`), 그 터치패드의 손가락 해석은 **Trackpad**(`input_pad/trackpad.rs`) | 기존의 `pad`(`PadGestures`, `pad_gesture`)는 물리 터치패드의 것이다 |
 | Alt+Tab의 최근 창과 줄 | **Switcher** (`switcher.rs`) | 셸 단축키를 막는 앱의 것은 inhibitor(Smithay) |
 | 앱이 시작한 끌어 놓기(wl_data_device) | **dnd** (`dnd.rs`의 `Drag`, `Subline.dnd`, `dnd_*`) | 셸 제스처가 손가락을 끄는 것은 `gesture::Drag`(`Subline.drag`) |
 | 같은 프로세스에서 바이너리를 다시 exec함 | **restart** (`restart.rs`, `Subline::restart`, 새 이미지는 `restarted()`) | 컴포지터에 딸린 프로세스는 **helper**(`restart::helper`) |

@@ -177,7 +177,14 @@ impl Subline {
         Some(self.osk_form_in(self.osk_view()?))
     }
 
-    fn osk_form_in(&self, view: Rectangle<i32, Logical>) -> (Form, Rectangle<i32, Logical>) {
+    /// On the input pad it is whole and down to the bottom, as high as half the pad held
+    /// sideways.
+    pub fn osk_form_in(&self, view: Rectangle<i32, Logical>) -> (Form, Rectangle<i32, Logical>) {
+        let pad = self.input_pad_display().and_then(|i| self.space.output_geometry(&self.displays.list[i].output));
+        if pad == Some(view) {
+            let h = if view.size.w > view.size.h { view.size.h / 2 } else { (ROW_H * ROWS).min(view.size.h as f64 * 0.45) as i32 };
+            return (Form::Full, Rectangle::new((view.loc.x, view.loc.y + view.size.h - h).into(), (view.size.w, h).into()));
+        }
         let form = if view.size.w > view.size.h { Form::Split } else { Form::Full };
         let config = &self.recognizer.config;
         let edge = (config.edge_mm * view.size.h as f64 / config.screen_mm.1).ceil() as i32 + EDGE_GAP;
@@ -230,6 +237,9 @@ impl Subline {
     /// keyboard waits for the ribbon. A shell field there types with it; the lock's panel calls
     /// it up when it follows.
     fn osk_wanted(&self) -> bool {
+        if self.input_pad_display().is_some() {
+            return self.input_pad.keys;
+        }
         let display = self.osk_display();
         let on_ribbon = display.is_some_and(|i| self.view_of_display(i) == subline_ipc::View::Ribbon);
         let typing = self.field.is_some() || (on_ribbon && self.text_inputs.active().is_some() && !self.lock.locked);
@@ -645,6 +655,12 @@ impl Subline {
     /// Swiping the keyboard down puts it away downward; swiping it right pushes it back into
     /// the right edge it is called from.
     fn osk_dismiss(&mut self, right: bool) {
+        if self.input_pad_display().is_some() {
+            self.input_pad.keys = false;
+            self.osk_aim();
+            self.request_redraw();
+            return;
+        }
         let osk = &mut self.osk;
         osk.manual = false;
         osk.dismissed = true;

@@ -119,7 +119,7 @@ fn map_width((rows, columns): (usize, usize)) -> i32 {
 }
 
 /// The squares of a grid's cells from `x`, centred in the strip from `top`.
-fn cells_at(x: i32, top: i32, (rows, columns): (usize, usize)) -> Vec<Rectangle<i32, Logical>> {
+pub(crate) fn cells_at(x: i32, top: i32, (rows, columns): (usize, usize)) -> Vec<Rectangle<i32, Logical>> {
     let (rows, columns) = (rows as i32, columns as i32);
     let side = cell_side(rows, columns);
     let y = top + (STRIP_H - rows * side - (rows - 1) * CELL_GAP) / 2;

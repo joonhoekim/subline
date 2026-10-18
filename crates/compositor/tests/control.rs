@@ -55,7 +55,7 @@ fn with_system(name: &str, size: &str, extra: &[(&str, &Path)]) -> (Compositor, 
 fn the_tiles_follow_the_settings_list_and_grow_with_the_text() {
     let c = Compositor::start("952x1520");
     let all: Vec<String> = open(&c).tiles.into_iter().map(|t| t.name).collect();
-    let mut expected: Vec<&str> = subline_config::CONTROL_CENTER_TILES.to_vec();
+    let mut expected: Vec<&str> = subline_config::control_center_tiles_default().collect();
     expected.retain(|t| *t != "recording");
     assert_eq!(all, expected, "every tile but recording, which needs a recorder");
     shot(&c, "tiles");

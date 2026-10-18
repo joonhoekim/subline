@@ -13,6 +13,7 @@ pub enum Tile {
     Microphone,
     Recording,
     Lock,
+    InputPad,
 }
 
 use subline_config::Value;
@@ -52,7 +53,7 @@ pub(super) struct TileRow {
     pub there: fn(&mut Subline) -> bool,
 }
 
-pub(super) const COUNT: usize = 12;
+pub(super) const COUNT: usize = 13;
 
 /// The tiles, two to a row in this order unless `control_center.tiles` says otherwise.
 pub(super) static TILES: [TileRow; COUNT] = [
@@ -268,6 +269,25 @@ pub(super) static TILES: [TileRow; COUNT] = [
         detail: None,
         there: |_| true,
     },
+    TileRow {
+        tile: Tile::InputPad,
+        id: "input_pad",
+        name: || tr!("control-input-pad"),
+        state: |s| match s.displays.list.len() > 1 {
+            true => (Some(s.input_pad.on), word(Some(s.input_pad.on))),
+            false => (None, tr!("control-input-pad-alone")),
+        },
+        tap: Tap::Shell(|s| {
+            if s.displays.list.len() > 1 {
+                s.input_pad_set(!s.input_pad.on);
+            }
+        }),
+        closes: true,
+        menu: None,
+        radio: None,
+        detail: None,
+        there: |s| !s.touch_displays().is_empty(),
+    },
 ];
 
 /// The line under a radio's name while it is on its way.
@@ -300,7 +320,7 @@ impl Tile {
 
 /// The tiles shown, in order: the settings' list, or every tile; each only if it is there.
 pub(super) fn shown(list: Option<&[String]>, there: impl Fn(Tile) -> bool) -> Vec<Tile> {
-    let all: Vec<Tile> = TILES.iter().map(|r| r.tile).collect();
+    let all: Vec<Tile> = TILES.iter().filter(|r| !subline_config::CONTROL_CENTER_TILES_OFF.contains(&r.id)).map(|r| r.tile).collect();
     let chosen = match list {
         Some(names) => names.iter().filter_map(|n| TILES.iter().find(|r| r.id == n).map(|r| r.tile)).collect(),
         None => all,
@@ -344,7 +364,9 @@ mod tests {
 
     #[test]
     fn the_list_orders_and_hides() {
-        assert_eq!(shown(None, |_| true).len(), COUNT);
+        assert_eq!(shown(None, |_| true).len(), COUNT - 1);
+        assert!(!shown(None, |_| true).contains(&Tile::InputPad), "the input pad only where the list names it");
+        assert_eq!(shown(Some(&["input_pad".to_owned()]), |_| true), [Tile::InputPad]);
         assert!(!shown(None, |t| t != Tile::Recording).contains(&Tile::Recording), "a tile not there is hidden");
         let list = ["lock".to_owned(), "nothing".to_owned(), "wifi".to_owned()];
         assert_eq!(shown(Some(&list), |_| true), [Tile::Lock, Tile::Wifi]);

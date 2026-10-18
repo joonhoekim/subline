@@ -105,6 +105,13 @@ impl Subline {
     /// Every touch, live or replayed from a trace, enters here in device coordinates.
     pub fn on_touch(&mut self, t_us: u64, event: TouchEvent) {
         self.request_redraw();
+        if self.input_pad_takes(event) {
+            self.input_pad_touch(t_us, event);
+            return;
+        }
+        if event == TouchEvent::Cancel {
+            self.input_pad_cancel();
+        }
         // A touch acts on the display it lands on: its grid, its shell. Further fingers join it.
         if matches!(event, TouchEvent::Down { .. }) {
             self.cursor.visible = false;

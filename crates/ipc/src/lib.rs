@@ -50,6 +50,9 @@ pub enum Request {
     /// Sets displays up, all at once; what a change leaves out stays as it is. The arrangement
     /// is remembered for the monitors plugged in.
     OutputSet(Vec<OutputChange>),
+    /// The touch display as the other display's keyboard and touchpad, or back, as the control
+    /// center's tile does.
+    InputPad(bool),
     /// The pointer moved by this much, as a mouse moves it.
     PointerMotion { dx: f64, dy: f64 },
     /// The left button pressed or let go, as a mouse does.
@@ -628,6 +631,9 @@ pub struct ShellState {
     /// "-low", "-charging" or "-plugged".
     #[serde(default)]
     pub status: Vec<String>,
+    /// The input pad while it is up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_pad: Option<InputPad>,
     /// The strip's resource readings, as written ("CPU 23%/48°C", "RAM 61%"), before any is left
     /// out for room.
     #[serde(default)]
@@ -914,6 +920,20 @@ pub struct MoveMap {
     pub rect: [i32; 4],
     /// How much of it shows, in thousandths.
     pub alpha: u32,
+}
+
+/// The touch display standing in for another display's keyboard and touchpad. Rectangles are
+/// x, y, width, height from its display's top left, logical px.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InputPad {
+    pub output: String,
+    /// The keyboard is up; else the touchpad has the whole pad.
+    pub keys: bool,
+    pub touchpad: [i32; 4],
+    /// The button that shows or hides the keyboard.
+    pub toggle: [i32; 4],
+    /// The grids along its top, by number from 1, and where each is.
+    pub grids: Vec<(usize, [i32; 4])>,
 }
 
 /// A grid drawn on the left of a display's strip.

@@ -28,6 +28,7 @@ const RULED: &[(&str, fn(&Settings) -> bool, fn() -> String)] = &[
     ("workspaces.start", stacked, not_stacked),
     ("strip.ribbon_icons", |s| !s.flag("shell.strip"), || tr!("rule-no-strip")),
     ("notifications.time_format", |s| !s.flag("notifications.server"), || tr!("rule-no-notifications")),
+    ("input_pad.ask", |s| s.flag("input_pad.auto"), || tr!("rule-input-pad-auto")),
     ("strip.grid_map", |s| !s.flag("shell.strip"), || tr!("rule-no-strip")),
     ("strip.monitor", |s| !s.flag("shell.strip"), || tr!("rule-no-strip")),
     ("strip.monitor_items", |s| !s.flag("shell.strip"), || tr!("rule-no-strip")),

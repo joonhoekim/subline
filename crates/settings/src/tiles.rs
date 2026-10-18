@@ -4,7 +4,7 @@
 use std::{cell::RefCell, rc::Rc};
 
 use adw::prelude::*;
-use subline_config::CONTROL_CENTER_TILES;
+use subline_config::{CONTROL_CENTER_TILES, control_center_tiles_default};
 use subline_i18n::tr;
 
 use crate::{
@@ -15,15 +15,17 @@ use crate::{
 
 /// Every tile, the shown ones first in their order, then the hidden ones in theirs.
 pub fn every(list: Option<&[String]>) -> Vec<(String, bool)> {
-    let Some(list) = list else { return CONTROL_CENTER_TILES.iter().map(|t| (t.to_string(), true)).collect() };
+    let default: Vec<String> = control_center_tiles_default().map(String::from).collect();
+    let list = list.unwrap_or(&default);
     let mut all: Vec<(String, bool)> = list.iter().map(|t| (t.clone(), true)).collect();
     all.extend(CONTROL_CENTER_TILES.iter().filter(|t| !list.iter().any(|l| l == *t)).map(|t| (t.to_string(), false)));
     all
 }
 
-/// What to write for the tiles shown: nothing when it is every tile in its own order.
+/// What to write for the tiles shown: nothing when it is the tiles shown by default in their
+/// order.
 pub fn written(shown: Vec<String>) -> Option<Vec<String>> {
-    (shown != CONTROL_CENTER_TILES.map(String::from)).then_some(shown)
+    (!shown.iter().map(String::as_str).eq(control_center_tiles_default())).then_some(shown)
 }
 
 /// The list with `tile` shown or hidden; shown, it goes after the shown ones.
@@ -64,6 +66,7 @@ fn name(tile: &str) -> String {
         "microphone" => tr!("tile-microphone"),
         "recording" => tr!("tile-recording"),
         "lock" => tr!("tile-lock"),
+        "input_pad" => tr!("tile-input-pad"),
         other => other.to_owned(),
     }
 }
@@ -161,7 +164,8 @@ mod tests {
 
     #[test]
     fn every_tile_shown_or_hidden() {
-        assert!(every(None).iter().all(|(_, s)| *s));
+        assert!(every(None).iter().all(|(t, s)| *s != subline_config::CONTROL_CENTER_TILES_OFF.contains(&t.as_str())), "all but the input pad");
+        assert_eq!(toggled(None, "input_pad").unwrap().last().map(String::as_str), Some("input_pad"));
         let all = every(Some(&names(&["lock", "wifi"])));
         assert_eq!(all[..3], [("lock".into(), true), ("wifi".into(), true), ("bluetooth".into(), false)]);
         assert_eq!(all.len(), CONTROL_CENTER_TILES.len());
