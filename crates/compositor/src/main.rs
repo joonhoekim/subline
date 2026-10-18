@@ -200,7 +200,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let handle = event_loop.handle();
     state.settings_watch(&handle);
-    state.outputs_watch(&handle);
     state.providers_start(&handle);
     if !greeter {
         state.accent.tell = true;

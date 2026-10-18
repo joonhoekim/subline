@@ -14,6 +14,8 @@ use crate::{
 };
 
 const POLL: Duration = Duration::from_secs(1);
+/// With the screen off nothing shows a change sooner than it comes on.
+const POLL_DARK: Duration = Duration::from_secs(10);
 
 pub fn path() -> PathBuf {
     subline_config::file::config_path()
@@ -51,6 +53,7 @@ impl Subline {
     pub fn settings_watch(&mut self, handle: &LoopHandle<'static, State>) {
         self.settings_load(true);
         let mut watch = Watch::new(path());
+        // Every file the shell follows, looked at in one wakeup.
         let _ = handle.insert_source(Timer::from_duration(POLL), move |_, _, state| {
             if watch.changed() {
                 state.settings_load(false);
@@ -60,7 +63,8 @@ impl Subline {
             state.look_poll();
             state.osk_shape_poll();
             state.apps_poll();
-            TimeoutAction::ToDuration(POLL)
+            state.outputs_poll();
+            TimeoutAction::ToDuration(if state.power.display_off { POLL_DARK } else { POLL })
         });
     }
 

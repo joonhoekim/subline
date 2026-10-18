@@ -4,14 +4,10 @@
 //! The built-in panel's scale is `display.scale`, or from its density when that is not set, and
 //! its rotation the sensor's.
 
-use std::{path::PathBuf, time::Duration};
+use std::path::PathBuf;
 
 use smithay::{
     output::{Mode, Output, Scale},
-    reexports::calloop::{
-        LoopHandle,
-        timer::{TimeoutAction, Timer},
-    },
     utils::{Logical, Point, Transform},
 };
 use subline_config::{
@@ -25,8 +21,6 @@ use crate::{
     state::{State, Subline},
     transform::{of_transform, rotation_of, rotation_transform, to_transform},
 };
-
-const POLL: Duration = Duration::from_secs(1);
 
 /// A connected monitor, shown or not.
 #[derive(Debug, Clone)]
@@ -170,22 +164,6 @@ impl Subline {
             });
         }
         self.relayout();
-    }
-
-    pub fn outputs_watch(&mut self, handle: &LoopHandle<'static, State>) {
-        let _ = handle.insert_source(Timer::from_duration(POLL), |_, _, state| {
-            if state.outputs.watch.as_mut().is_some_and(Watch::changed) {
-                let file = read();
-                if file != state.outputs.file {
-                    tracing::info!(path = %path().display(), "displays");
-                    state.outputs.file = file;
-                    if let Err(err) = state.outputs_plugged() {
-                        tracing::warn!(%err, "displays: not all applied");
-                    }
-                }
-            }
-            TimeoutAction::ToDuration(POLL)
-        });
     }
 
     /// A monitor connected; it is not shown until `outputs_plugged`.
@@ -337,6 +315,20 @@ impl Subline {
 }
 
 impl State {
+    /// `displays.toml` read again if it changed; the settings' timer looks.
+    pub fn outputs_poll(&mut self) {
+        if self.outputs.watch.as_mut().is_some_and(Watch::changed) {
+            let file = read();
+            if file != self.outputs.file {
+                tracing::info!(path = %path().display(), "displays");
+                self.outputs.file = file;
+                if let Err(err) = self.outputs_plugged() {
+                    tracing::warn!(%err, "displays: not all applied");
+                }
+            }
+        }
+    }
+
     /// The set plugged in changed, or what is remembered for it: its arrangement applied if it
     /// has one, else the displays shown stay as they are and new ones come on.
     pub fn outputs_plugged(&mut self) -> Result<(), String> {
