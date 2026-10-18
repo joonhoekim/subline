@@ -146,6 +146,13 @@ impl Look {
     }
 
     /// Every role its file did not give, derived from its shared colours again.
+    /// The look with `accent` for its accent, and what follows the accent with it.
+    pub fn with_accent(mut self, [r, g, b]: [u8; 3]) -> Look {
+        self.palette.accent = [r, g, b, 255];
+        self.derive();
+        self
+    }
+
     pub(crate) fn derive(&mut self) {
         for (i, role) in roles::ALL.iter().enumerate() {
             if self.given & (1 << i) == 0 {

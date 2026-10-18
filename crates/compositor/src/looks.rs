@@ -24,23 +24,35 @@ pub struct Looks {
     pub share: Option<PathBuf>,
 }
 
-/// Where sessions leave their looks, one file for each user: written by its user only, in a
-/// directory everyone may write in and no one may take another's file from (sticky).
+/// Where sessions leave their looks and accents, files for each user: written by its user only,
+/// in a directory everyone may write in and no one may take another's file from (sticky).
 pub fn shared_dir() -> PathBuf {
     std::env::var_os("SUBLINE_SHARED_LOOKS").filter(|v| !v.is_empty()).map_or_else(|| PathBuf::from("/var/lib/subline/looks"), PathBuf::from)
 }
 
-fn shared_file(dir: &Path, user: &str) -> Option<PathBuf> {
-    (!user.is_empty() && user.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) && !user.starts_with('.')).then(|| dir.join(format!("{user}.toml")))
+fn shared_file(dir: &Path, user: &str, kind: &str) -> Option<PathBuf> {
+    (!user.is_empty() && user.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) && !user.starts_with('.')).then(|| dir.join(format!("{user}.{kind}")))
 }
 
-/// The look user `user`'s session left, if it is theirs and whole.
+/// The look user `user`'s session left, in their accent, if it is theirs and whole.
 pub fn shared(user: &str) -> Option<Look> {
-    shared_in(&shared_dir(), user, uid_of(user)?)
+    let (dir, uid) = (shared_dir(), uid_of(user)?);
+    let look = look_file::parse(&shared_in(&dir, user, uid, "toml")?).map_err(|why| tracing::warn!(user, why, "a shared look")).ok()?;
+    Some(match shared_in(&dir, user, uid, "accent").as_deref().and_then(hex) {
+        Some(accent) => look.with_accent(accent),
+        None => look,
+    })
 }
 
-fn shared_in(dir: &Path, user: &str, uid: u32) -> Option<Look> {
-    let path = shared_file(dir, user)?;
+fn hex(text: &str) -> Option<[u8; 3]> {
+    let hex = text.trim().strip_prefix('#').filter(|h| h.len() == 6 && h.is_ascii())?;
+    let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
+    Some([byte(0)?, byte(2)?, byte(4)?])
+}
+
+/// The text of user `user`'s shared file `kind`, if it is theirs.
+fn shared_in(dir: &Path, user: &str, uid: u32, kind: &str) -> Option<String> {
+    let path = shared_file(dir, user, kind)?;
     let mut file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(&path).ok()?;
     let meta = file.metadata().ok()?;
     if !meta.is_file() || meta.uid() != uid || meta.len() > look_file::MAX_BYTES {
@@ -49,17 +61,17 @@ fn shared_in(dir: &Path, user: &str, uid: u32) -> Option<Look> {
     }
     let mut text = String::new();
     std::io::Read::read_to_string(&mut file, &mut text).ok()?;
-    look_file::parse(&text).map_err(|why| tracing::warn!(path = %path.display(), why, "a shared look")).ok()
+    Some(text)
 }
 
-/// Writes `text` as `user`'s shared look unless it is that already: a file of one's own renamed
-/// into place, so nothing planted there is followed or written through.
-fn share_in(dir: &Path, user: &str, text: &str) -> std::io::Result<()> {
-    let path = shared_file(dir, user).ok_or_else(|| std::io::Error::other("not a user's name"))?;
+/// Writes `text` as `user`'s shared file `kind` unless it is that already: a file of one's own
+/// renamed into place, so nothing planted there is followed or written through.
+fn share_in(dir: &Path, user: &str, kind: &str, text: &str) -> std::io::Result<()> {
+    let path = shared_file(dir, user, kind).ok_or_else(|| std::io::Error::other("not a user's name"))?;
     if std::fs::read_to_string(&path).is_ok_and(|now| now == text) {
         return Ok(());
     }
-    let temporary = dir.join(format!(".{user}.{}", std::process::id()));
+    let temporary = dir.join(format!(".{user}.{kind}.{}", std::process::id()));
     let _ = std::fs::remove_file(&temporary);
     let written = (|| {
         let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o644).open(&temporary)?;
@@ -143,21 +155,22 @@ impl Subline {
         self.look_set(look);
     }
 
-    /// Leaves the look `appearance.look` names for the login screen: a built-in one by its name,
-    /// one's own file as it is. A broken one leaves the last whole one there.
+    /// Leaves the look `appearance.look` names for the login screen, a built-in one by its name
+    /// and one's own file as it is (a broken one leaves the last whole one there), and the accent.
     pub fn look_share(&mut self) {
         let (Some(dir), Some(name)) = (&self.looks.share, &self.looks.name) else { return };
-        let text = match look::built_in(name) {
-            Some(_) => format!("base = \"{name}\"\n"),
-            None => match self.looks.watch.as_ref().and_then(|w| std::fs::read_to_string(&w.path).ok()) {
-                Some(text) if look_file::parse(&text).is_ok() => text,
-                _ => return,
-            },
+        let look = match look::built_in(name) {
+            Some(_) => Some(format!("base = \"{name}\"\n")),
+            None => self.looks.watch.as_ref().and_then(|w| std::fs::read_to_string(&w.path).ok()).filter(|text| look_file::parse(text).is_ok()),
         };
+        let [r, g, b] = self.settings.accent();
+        let accent = Some(format!("#{r:02x}{g:02x}{b:02x}\n"));
         let Some(user) = own_name() else { return };
-        match share_in(dir, &user, &text) {
-            Ok(()) => tracing::debug!(dir = %dir.display(), "look shared with the login screen"),
-            Err(err) => tracing::debug!(dir = %dir.display(), %err, "look not shared with the login screen"),
+        for (kind, text) in [("toml", look), ("accent", accent)] {
+            let Some(text) = text else { continue };
+            if let Err(err) = share_in(dir, &user, kind, &text) {
+                tracing::debug!(dir = %dir.display(), kind, %err, "not shared with the login screen");
+            }
         }
     }
 
@@ -185,17 +198,16 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let me = unsafe { libc::getuid() };
-        assert_eq!(shared_in(&dir, "someone", me), None, "nothing left yet");
-        share_in(&dir, "someone", "base = \"segment\"\n").unwrap();
-        assert_eq!(shared_in(&dir, "someone", me), look::built_in("segment"));
-        assert_eq!(shared_in(&dir, "someone", me + 1), None, "a file another left for them");
-        share_in(&dir, "someone", "[parts]\nnumbers = \"dots\"\n").unwrap();
-        assert_eq!(shared_in(&dir, "someone", me).map(|l| l.parts.numbers), Some(look::Numbers::Dots), "written over");
-        std::fs::write(dir.join("other.toml"), "[colors]\nlitt = 1\n").unwrap();
-        assert_eq!(shared_in(&dir, "other", me), None, "broken");
+        assert_eq!(shared_in(&dir, "someone", me, "toml"), None, "nothing left yet");
+        share_in(&dir, "someone", "toml", "base = \"segment\"\n").unwrap();
+        assert_eq!(shared_in(&dir, "someone", me, "toml").as_deref(), Some("base = \"segment\"\n"));
+        assert_eq!(shared_in(&dir, "someone", me + 1, "toml"), None, "a file another left for them");
+        share_in(&dir, "someone", "toml", "[parts]\nnumbers = \"dots\"\n").unwrap();
+        assert_eq!(shared_in(&dir, "someone", me, "toml").as_deref(), Some("[parts]\nnumbers = \"dots\"\n"), "written over");
         std::os::unix::fs::symlink(dir.join("someone.toml"), dir.join("linked.toml")).unwrap();
-        assert_eq!(shared_in(&dir, "linked", me), None, "a link is not followed");
-        assert!(shared_file(&dir, "../etc").is_none() && shared_file(&dir, ".hidden").is_none());
+        assert_eq!(shared_in(&dir, "linked", me, "toml"), None, "a link is not followed");
+        assert!(shared_file(&dir, "../etc", "toml").is_none() && shared_file(&dir, ".hidden", "toml").is_none());
+        assert_eq!((hex("#e01b24\n"), hex("e01b24"), hex("#e01b2")), (Some([0xe0, 0x1b, 0x24]), None, None));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

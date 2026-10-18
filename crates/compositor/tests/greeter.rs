@@ -78,8 +78,8 @@ fn logs_in_through_greetd_with_the_osk() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Every display shows the card, drawn in the look the user picked last left; a click on any
-/// display's card logs in.
+/// Every display shows the card, drawn in the look and accent the user picked last left; a click
+/// on any display's card logs in.
 #[test]
 fn every_display_shows_the_card_in_the_users_look() {
     let dir = std::env::temp_dir().join(format!("subline-greeter-look-{}", std::process::id()));
@@ -90,6 +90,7 @@ fn every_display_shows_the_card_in_the_users_look() {
     let me = String::from_utf8(std::process::Command::new("id").arg("-un").output().unwrap().stdout).unwrap().trim().to_owned();
     std::fs::write(state.join("greeter"), format!("{me}\n")).unwrap();
     std::fs::write(looks.join(format!("{me}.toml")), "base = \"paper\"\n").unwrap();
+    std::fs::write(looks.join(format!("{me}.accent")), "#e01b24\n").unwrap();
     let sock = dir.join("greetd.sock");
     let log = mock_greetd(&sock);
     let compositor = Compositor::start_with("952x1520,1280x720", 0, &["--greeter"], &[("GREETD_SOCK", &sock), ("HOME", &dir), ("SUBLINE_SHARED_LOOKS", &looks)]);
@@ -111,6 +112,8 @@ fn every_display_shows_the_card_in_the_users_look() {
     // The second display's log-in button: 1280x720 puts the card at 268, its fourth row 192 below.
     let [x, y, w, _] = outputs.outputs[1].logical;
     let target = (x as f64 + w as f64 / 2.0, y as f64 + 268.0 + 20.0 + 192.0 + 26.0);
+    let shot = compositor.screenshot_of(Some(&outputs.outputs[1].name));
+    assert_eq!(shot.pixel((w as usize / 2 - 150, 500)), [0xe0, 0x1b, 0x24], "the button in the user's accent");
     let at = compositor.outputs().pointer;
     compositor.pointer_by(target.0 - at[0], target.1 - at[1]);
     compositor.click();

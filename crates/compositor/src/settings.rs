@@ -179,6 +179,7 @@ impl Subline {
             self.with_display_at(i, |s| s.shell_changed());
         }
         self.accent_tell();
+        self.look_share();
         self.access_apply();
         if self.home.set_hidden(&self.settings.home_hidden) {
             self.request_redraw();
