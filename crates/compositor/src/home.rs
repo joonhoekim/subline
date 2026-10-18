@@ -552,17 +552,21 @@ impl Home {
 
         if layered && !(R::kept(&mut baked.bands).as_ref().is_some_and(|b| b.shows(&key.layers, &context)) && baked.layout == Some(bands)) {
             draw.paint.hold_begin(crate::text::Hold::Home);
-            let mut content = Vec::new();
+            // Each layer at its band, laid out once.
+            let mut at = [Point::from((-view.loc.x, 0)); 4];
             for (layer, y) in bands.layers() {
-                let grid = layer == 0 || layer == 2;
-                let from = if grid { area.loc.y } else { view.loc.y };
-                let mut layers = self.content(cx, draw, facts, Point::from((-view.loc.x, y - from)), 0.0, !grid);
+                let from = if layer == 0 || layer == 2 { area.loc.y } else { view.loc.y };
+                at[layer] = Point::from((-view.loc.x, y - from));
+            }
+            let mut layers = self.content(cx, draw, facts, at, 0.0, false);
+            let mut content = Vec::new();
+            for (layer, _) in bands.layers() {
                 content.append(&mut layers[layer]);
             }
             if !facts.query.is_empty() {
                 // Every app's name and mark stay ready for when the search is cleared.
                 let all = HomeFacts { query: String::new(), ..facts.clone() };
-                self.content(cx, draw, &all, Point::from((0, 0)), 0.0, false);
+                self.content(cx, draw, &all, [Point::from((0, 0)); 4], 0.0, false);
             }
             draw.paint.hold_end();
             let size = Size::<i32, Logical>::from((view.size.w, bands.height)).to_f64().to_physical(scale).to_i32_round();
@@ -598,7 +602,7 @@ impl Home {
                     Some(layers) => layers_at(layers, 0, Point::from((0, 0)), 1.0),
                     None => {
                         draw.paint.hold_begin(crate::text::Hold::Home);
-                        let content = self.content(cx, draw, facts, Point::from((-view.loc.x, -view.loc.y)), key.offset as f64, true);
+                        let content = self.content(cx, draw, facts, [Point::from((-view.loc.x, -view.loc.y)); 4], key.offset as f64, true);
                         draw.paint.hold_end();
                         content.into_iter().flatten().collect()
                     }
@@ -633,10 +637,10 @@ impl Home {
         elements
     }
 
-    /// Everything home shows, moved by `at`, fully opaque, as layers front to back: the grid's
-    /// icons, the text above the grid, the rest of the grid, the search field. `cull`: without
-    /// the rows wholly outside the grid's area.
-    fn content<R>(&mut self, cx: &Cx, draw: &mut Draw<R>, facts: &HomeFacts, at: Point<i32, Logical>, offset: f64, cull: bool) -> [Vec<ShellElement<R>>; 4]
+    /// Everything home shows, fully opaque, as layers front to back: the grid's icons, the text
+    /// above the grid, the rest of the grid, the search field; each layer moved by its `at`.
+    /// `cull`: without the rows wholly outside the grid's area.
+    fn content<R>(&mut self, cx: &Cx, draw: &mut Draw<R>, facts: &HomeFacts, at: [Point<i32, Logical>; 4], offset: f64, cull: bool) -> [Vec<ShellElement<R>>; 4]
     where
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
@@ -644,16 +648,16 @@ impl Home {
         let alpha = 1.0;
         let view = cx.viewport;
         let sheet = self.sheet(view, cx.insets, facts, offset);
-        let (cells, mut area) = (&sheet.cells, sheet.area);
+        let (cells, area) = (&sheet.cells, sheet.area);
         let Draw { renderer, paint, icons, scale } = draw;
         let (renderer, paint, icons, scale) = (&mut **renderer, &mut **paint, &mut **icons, *scale);
-        area.loc += at;
+        let [at_icons, at_above, at_grid, at_search] = at;
         let mut elements = Vec::new();
 
         let mut texts: Vec<(String, f32, [u8; 4], Point<i32, Logical>)> = Vec::new();
         let mut grid_texts: Vec<(String, f32, [u8; 4], Point<i32, Logical>)> = Vec::new();
-        let center_x = view.loc.x + view.size.w / 2 + at.x;
-        let widget_top = view.loc.y + cx.insets.top + PAD + at.y;
+        let center_x = view.loc.x + view.size.w / 2 + at_above.x;
+        let widget_top = view.loc.y + cx.insets.top + PAD + at_above.y;
         let mut numerals = Vec::new();
         if crate::parts::figured() {
             let clock = crate::time::clock();
@@ -667,9 +671,10 @@ impl Home {
         let query = facts.query.clone();
         let mut search = Vec::new();
         {
-            let mut field = search_box(view, cx.insets, facts.text);
+            let field = search_box(view, cx.insets, facts.text);
             let line = (FONT_BODY as f64 * facts.text * 1.25).round() as i32;
-            field.loc += at;
+            // The field's text is with the text above the grid, its plate and mark with the field.
+            let (text_y, field) = (field.loc.y + at_above.y, Rectangle::new(field.loc + at_search, field.size));
             let selected = facts.field == Some(true);
             let (text, color) = match (facts.field, query.is_empty()) {
                 (Some(_), false) if selected => (query.clone(), pal().white),
@@ -677,10 +682,11 @@ impl Home {
                 (Some(_), true) => ("|".to_owned(), pal().white),
                 (None, _) => (tr!("home-search"), pal().dim),
             };
-            let top = field.loc.y + (field.size.h - line) / 2;
+            let top = text_y + (field.size.h - line) / 2;
             if selected {
                 let w = paint.width(&text, FONT_BODY) + 8;
-                let mark = Rectangle::new((center_x - w / 2, top - 2).into(), (w, line + 4).into());
+                let mark_top = field.loc.y + (field.size.h - line) / 2;
+                let mark = Rectangle::new((view.loc.x + view.size.w / 2 + at_search.x - w / 2, mark_top - 2).into(), (w, line + 4).into());
                 search.extend(paint.rounded(mark.size, 4, role(Role::HomeSelection), scale).shell(renderer, mark.loc, scale, alpha));
             }
             texts.push((text, FONT_BODY, color, Point::from((center_x, top))));
@@ -693,17 +699,18 @@ impl Home {
             }
         }
         if sheet.picks.is_empty() && !query.is_empty() {
-            texts.push((tr!("home-no-apps"), FONT_LABEL + 2.0, pal().dim, (center_x, area.loc.y + 24).into()));
+            texts.push((tr!("home-no-apps"), FONT_LABEL + 2.0, pal().dim, (center_x, area.loc.y + at_above.y + 24).into()));
         }
 
         let px = (ICON as f64 * scale).round() as u32;
         let mut tiles = Vec::new();
         for cell in cells {
-            let mut icon = cell.icon;
-            icon.loc += at;
-            if cull && (icon.loc.y + ICON < area.loc.y || icon.loc.y > area.loc.y + area.size.h) {
+            let place = cell.icon;
+            if cull && (place.loc.y + ICON < area.loc.y || place.loc.y > area.loc.y + area.size.h) {
                 continue;
             }
+            let icon = Rectangle::new(place.loc + at_icons, place.size);
+            let tile = Rectangle::new(place.loc + at_grid, place.size);
             let Some(app) = self.apps.as_ref().and_then(|a| a.get(cell.app)) else { continue };
             let name = &app.name;
             let lookup = match app.icon.as_deref() {
@@ -714,28 +721,27 @@ impl Home {
                 elements.extend(i.shell(renderer, icon, scale, alpha));
             } else if let crate::icons::Lookup::Missing = lookup {
                 // Set with home's other text, by its top centre.
-                grid_texts.push((crate::draw::initial_of(name), TILE_FONT, crate::theme::WHITE, icon.loc + Point::from((ICON / 2, (ICON - TILE_FONT as i32 * 5 / 4) / 2))));
-                tiles.push((icon, crate::draw::app_tile_color(Some(name))));
+                grid_texts.push((crate::draw::initial_of(name), TILE_FONT, crate::theme::WHITE, tile.loc + Point::from((ICON / 2, (ICON - TILE_FONT as i32 * 5 / 4) / 2))));
+                tiles.push((tile, crate::draw::app_tile_color(Some(name))));
             }
             let label = self.fitted.entry(cell.app).or_insert_with(|| paint.fit(name, FONT_LABEL, CELL.0 - 8)).clone();
-            grid_texts.push((label, FONT_LABEL, pal().white, cell.label + at));
+            grid_texts.push((label, FONT_LABEL, pal().white, cell.label + at_grid));
         }
 
         // Rows and titles, by their left or right end and their middle.
         let mut aligned: Vec<(String, f32, [u8; 4], Point<i32, Logical>, bool)> = Vec::new();
         let row_px = (ROW_ICON as f64 * scale).round() as u32;
         for line in &sheet.lines {
-            let mut rect = line.rect;
-            rect.loc += at;
-            if cull && !rect.overlaps(area) {
+            if cull && !line.rect.overlaps(area) {
                 continue;
             }
+            let rect = Rectangle::new(line.rect.loc + at_grid, line.rect.size);
             let Some(found) = facts.found.get(line.found) else { continue };
             let middle = rect.loc.y + rect.size.h / 2;
             let icon = Rectangle::<i32, Logical>::new((rect.loc.x + 8, middle - ROW_ICON / 2).into(), (ROW_ICON, ROW_ICON).into());
             let lookup = found.icon.as_deref().map_or(crate::icons::Lookup::Missing, |n| icons.named(n, row_px));
             if let crate::icons::Lookup::Ready(i) = lookup {
-                elements.extend(i.shell(renderer, icon, scale, alpha));
+                elements.extend(i.shell(renderer, Rectangle::new(icon.loc - at_grid + at_icons, icon.size), scale, alpha));
             } else if let crate::icons::Lookup::Missing = lookup {
                 grid_texts.push((crate::draw::initial_of(&found.title), FONT_BODY, crate::theme::WHITE, icon.loc + Point::from((ROW_ICON / 2, (ROW_ICON - FONT_BODY as i32 * 5 / 4) / 2))));
                 tiles.push((icon, crate::draw::app_tile_color(Some(&found.title))));
@@ -748,12 +754,12 @@ impl Home {
             aligned.push((note, FONT_LABEL, pal().dim, Point::from((rect.loc.x + rect.size.w - 12, middle)), true));
         }
         for (head, loc) in &sheet.heads {
-            let loc = *loc + at;
+            let loc = *loc + at_grid;
             aligned.push((head.clone(), FONT_LABEL, pal().dim, Point::from((loc.x, loc.y + HEAD_H / 2 - 4)), false));
         }
         let mut rule = Vec::new();
         if let Some(mut line) = sheet.rule {
-            line.loc += at;
+            line.loc += at_grid;
             rule.extend(paint.rounded(line.size, 0, pal().edge, scale).shell(renderer, line.loc, scale, alpha));
         }
 
