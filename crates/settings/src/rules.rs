@@ -27,7 +27,15 @@ const RULED: &[(&str, fn(&Settings) -> bool, fn() -> String)] = &[
     ("workspaces.count", stacked, not_stacked),
     ("workspaces.start", stacked, not_stacked),
     ("strip.ribbon_icons", |s| !s.flag("shell.strip"), || tr!("rule-no-strip")),
+    ("notifications.time_format", |s| !s.flag("notifications.server"), || tr!("rule-no-notifications")),
+    ("input_pad.ask", |s| s.flag("input_pad.auto"), || tr!("rule-input-pad-auto")),
+    ("overview.frost_blur", |s| s.choice("overview.empty_style") != "frosted" && s.choice("overview.lifted_style") != "frosted", || tr!("rule-not-frosted")),
+    ("overview.frost_dark", |s| s.choice("overview.empty_style") != "frosted" && s.choice("overview.lifted_style") != "frosted", || tr!("rule-not-frosted")),
+    ("overview.frost_light", |s| s.choice("overview.empty_style") != "frosted" && s.choice("overview.lifted_style") != "frosted", || tr!("rule-not-frosted")),
     ("strip.grid_map", |s| !s.flag("shell.strip"), || tr!("rule-no-strip")),
+    ("strip.monitor", |s| !s.flag("shell.strip"), || tr!("rule-no-strip")),
+    ("strip.monitor_items", |s| !s.flag("shell.strip"), || tr!("rule-no-strip")),
+    ("strip.monitor_items", |s| !s.flag("strip.monitor"), || tr!("rule-no-monitor")),
     ("strip.grid_map", |s| !grid(s), || tr!("rule-not-grid")),
     ("keyboard.auto_show", |s| !s.flag("shell.osk"), no_osk),
     ("keyboard.preview", |s| !s.flag("shell.osk"), no_osk),
@@ -44,6 +52,11 @@ const RULED: &[(&str, fn(&Settings) -> bool, fn() -> String)] = &[
     ("moves.map_ms", |s| !s.flag("moves.map"), || tr!("rule-no-map")),
     ("moves.grid_fade", |s| !grid(s), grid_only),
     ("moves.carry", |s| !grid(s), grid_only),
+    ("moves.easing", |s| !grid(s), grid_only),
+    ("moves.duration_ms", |s| !grid(s), grid_only),
+    ("moves.duration_ms", |s| s.choice("moves.easing") == "spring", || tr!("rule-spring")),
+    ("moves.zoom", |s| !grid(s), grid_only),
+    ("overview.labels_at", |s| !s.flag("overview.labels"), || tr!("rule-no-labels")),
 ];
 
 /// Knobs that mean something only while other knobs are set so: (knob, when it is shown).
@@ -52,6 +65,7 @@ const SHOWN: &[(&str, fn(&Settings) -> bool)] = &[
     ("overview.whole_fit", |s| !s.flag("overview.fit")),
     ("overview.whole_zoom", |s| !s.flag("overview.fit") && !s.flag("overview.whole_fit")),
     ("focus.border_custom", |s| s.choice("focus.border_color") == "custom"),
+    ("moves.curve", |s| s.choice("moves.easing") == "custom"),
     ("workspaces.columns", grid),
     ("workspaces.default", |s| s.choice("workspaces.mode") == "fixed"),
 ];

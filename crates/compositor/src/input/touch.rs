@@ -74,9 +74,12 @@ impl Subline {
                 let Some(pos) = self.denormalized(x, y) else {
                     return;
                 };
+                // The default grab keeps each finger on the surface it landed on and never reads
+                // what is under it; only another grab may.
                 let under = match self.dnd_moved(crate::dnd::By::Touch(slot), pos) {
                     Some(target) => target,
-                    None => self.surface_under(pos),
+                    None if touch.is_grabbed() => self.surface_under(pos),
+                    None => None,
                 };
                 touch.motion(self, under, &TouchMotionEvent { slot: Some(slot).into(), location: pos, time });
             }

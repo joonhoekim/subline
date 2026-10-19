@@ -30,6 +30,10 @@ pub struct Note {
     pub(super) resident: bool,
     pub(super) expires: Option<Instant>,
     pub(super) arrived: Instant,
+    /// When it came on the device's clock, seconds since the epoch.
+    pub(super) came: i64,
+    /// The shell's own question: what its buttons do, by key, in place of telling an app.
+    pub(super) answer: Option<fn(&mut Subline, &str)>,
     pub(super) x: Slide,
     /// Down from its place in the panel, after a card above it went (logical px).
     pub(super) y: Slide,
@@ -51,6 +55,8 @@ pub struct Notes {
     pub list: Vec<Note>,
     pub(super) banner: Option<Banner>,
     pub quiet: bool,
+    /// Cards tell the date and time a note came rather than how long ago.
+    pub stamps: bool,
 }
 
 pub(super) struct Banner {
@@ -126,6 +132,7 @@ impl Notes {
                     count: members.len(),
                     new: members.iter().filter(|&&i| self.list[i].arrived > since).count(),
                     ago: now.saturating_duration_since(first.arrived).as_secs(),
+                    came: self.stamps.then_some(first.came),
                     summary: titles.then(|| plain(&first.summary).replace(['\n', '\r'], " ")).filter(|s| !s.is_empty()),
                 }
             })
@@ -262,8 +269,18 @@ impl Subline {
         self.layouts_changed();
     }
 
+    /// The shell asks: a button for each of `actions` (key, label), and `answer` does what the
+    /// one pressed says. It stays until answered or put away.
+    pub fn notes_post_asking(&mut self, app: &str, summary: &str, body: &str, actions: Vec<(String, String)>, answer: fn(&mut Subline, &str)) {
+        self.notes_post_with(app, summary, body, None, actions, Some(answer));
+    }
+
     /// Numbered apart from the bus's notifications.
     pub fn notes_post(&mut self, app: &str, summary: &str, body: &str, icon: Option<String>) {
+        self.notes_post_with(app, summary, body, icon, Vec::new(), None);
+    }
+
+    fn notes_post_with(&mut self, app: &str, summary: &str, body: &str, icon: Option<String>, actions: Vec<(String, String)>, answer: Option<fn(&mut Subline, &str)>) {
         static NEXT: AtomicU32 = AtomicU32::new(1 << 31);
         let now = Instant::now();
         let note = Note {
@@ -274,12 +291,14 @@ impl Subline {
             desktop: None,
             summary: summary.to_owned(),
             body: body.to_owned(),
-            actions: Vec::new(),
+            actions,
             critical: false,
             transient: false,
             resident: false,
             expires: None,
             arrived: now,
+            came: subline_desktop::time::epoch(),
+            answer,
             x: Slide::default(),
             y: Slide::default(),
         };
@@ -296,8 +315,10 @@ impl Subline {
         let Some(note) = self.notes.list.iter().find(|n| n.id == id) else { return };
         let key = key.or_else(|| note.actions.iter().any(|(k, _)| k == "default").then(|| "default".to_owned()));
         let resident = note.resident;
-        match key {
-            Some(key) => {
+        match (key, note.answer) {
+            (Some(key), Some(answer)) => answer(self, &key),
+            (None, Some(_)) => {}
+            (Some(key), None) => {
                 // Sent first so the app can bring its window forward when it acts.
                 let token = self.protocols.activation.create_external_token(None).0.to_string();
                 if let Some(conn) = &self.note_bus.conn
@@ -311,7 +332,7 @@ impl Subline {
                     tracing::warn!(%err, "ActionInvoked");
                 }
             }
-            None => {
+            (None, None) => {
                 let names: Vec<String> = [note.desktop.as_deref(), Some(note.app.as_str())].into_iter().flatten().map(str::to_lowercase).collect();
                 let window = self.all_windows().find(|w| {
                     ipc_window(w).app_id.map(|a| a.to_lowercase()).is_some_and(|a| names.iter().any(|n| *n == a || a.rsplit('.').next() == Some(n)))
@@ -396,6 +417,8 @@ mod tests {
             resident: false,
             expires: None,
             arrived: now,
+            came: subline_desktop::time::epoch(),
+            answer: None,
             x: Slide::default(),
             y: Slide::default(),
         }
@@ -441,5 +464,17 @@ mod tests {
         notes.quiet = true;
         assert!(!notes.shows(false, false));
         assert!(notes.shows(true, false));
+    }
+
+    #[test]
+    fn the_lock_screen_tells_when_as_the_cards_do() {
+        let mut notes = Notes::default();
+        let mut mail = note(1, "Mail");
+        mail.came = 1_791_884_460;
+        notes.add(mail);
+        let now = Instant::now();
+        assert_eq!(notes.per_app(now, now, false)[0].came, None, "how long ago");
+        notes.stamps = true;
+        assert_eq!(notes.per_app(now, now, false)[0].came, Some(1_791_884_460));
     }
 }

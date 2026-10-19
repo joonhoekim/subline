@@ -50,6 +50,9 @@ pub enum Request {
     /// Sets displays up, all at once; what a change leaves out stays as it is. The arrangement
     /// is remembered for the monitors plugged in.
     OutputSet(Vec<OutputChange>),
+    /// The touch display as the other display's keyboard and touchpad, or back, as the control
+    /// center's tile does.
+    InputPad(bool),
     /// The pointer moved by this much, as a mouse moves it.
     PointerMotion { dx: f64, dy: f64 },
     /// The left button pressed or let go, as a mouse does.
@@ -63,7 +66,7 @@ pub enum Request {
     /// A keyboard key (evdev `code`) pressed or let go, as a physical keyboard sends it.
     Key { code: u32, pressed: bool },
     /// An accelerometer reading in iio-sensor-proxy's names (`normal`, `left-up`, `bottom-up`,
-    /// `right-up`), taken as monitor-sensor's: the built-in panel turns unless rotation is locked.
+    /// `right-up`), taken as the accelerometer's: the built-in panel turns unless rotation is locked.
     Sensor(String),
     /// An ambient light reading [lux], taken as iio-sensor-proxy's `LightLevel`: automatic
     /// brightness follows it while it is on.
@@ -86,6 +89,10 @@ pub enum Request {
     Inputs,
     /// Home's app icons where they lie on the focused display, while it shows home.
     HomeApps,
+    /// The rows of the app menu open on home, by their words, from the display's corner.
+    HomeMenu,
+    /// The rows home's search found besides apps, while it shows them.
+    HomeFound,
     /// Asks window `id` to close, as close-window asks the focused one.
     CloseWindow(u64),
     /// The compositor runs its binary again in the same process, the installed file if it was
@@ -267,6 +274,8 @@ pub enum Response {
     Outputs(Outputs),
     Inputs(Vec<InputDevice>),
     HomeApps(Vec<HomeApp>),
+    HomeMenu(Vec<ControlHit>),
+    HomeFound(Vec<HomeRow>),
     Chosen(Option<ShareTarget>),
     AppShortcuts(Vec<AppShortcut>),
 }
@@ -291,6 +300,38 @@ pub struct HomeApp {
     /// The icon, x, y, width, height in logical pixels from the display's corner; only icons
     /// wholly in sight are listed.
     pub rect: [i32; 4],
+    /// Picked with the arrow keys, or first in a search: what Enter opens.
+    #[serde(default)]
+    pub chosen: bool,
+    /// In the row of frequent apps over every app.
+    #[serde(default)]
+    pub frequent: bool,
+}
+
+/// A row home's search found besides apps.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HomeRow {
+    pub title: String,
+    pub note: String,
+    /// x, y, width, height in logical pixels from the display's corner.
+    pub rect: [i32; 4],
+    pub chosen: bool,
+}
+
+/// One thing the settings app's search finds, as `subline-settings --search-index` lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SettingsEntry {
+    /// The page's id, for `--page`.
+    pub page: String,
+    /// The knob found, for `--key`; none for the page itself.
+    pub key: Option<String>,
+    pub title: String,
+    /// Where it is: "Gestures › Bottom Edge".
+    pub place: String,
+    /// Its page's icon name.
+    pub icon: String,
+    /// What it is found by, lowercased, one field a line.
+    pub words: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -590,6 +631,13 @@ pub struct ShellState {
     /// "-low", "-charging" or "-plugged".
     #[serde(default)]
     pub status: Vec<String>,
+    /// The input pad while it is up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_pad: Option<InputPad>,
+    /// The strip's resource readings, as written ("CPU 23%/48°C", "RAM 61%"), before any is left
+    /// out for room.
+    #[serde(default)]
+    pub strip_monitor: Vec<String>,
     /// How many times a status glyph has been drawn anew.
     #[serde(default)]
     pub glyph_bakes: u64,
@@ -835,6 +883,10 @@ pub struct DisplayGrid {
     /// The grids of its own the strip had no room for ("+k").
     #[serde(default)]
     pub strip_more: usize,
+    /// Where its strip last drew the resource readings, from the display's left, logical px: x
+    /// and width.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strip_monitor: Option<(i32, i32)>,
     /// The map of its grid shown for a moment after a move, while it shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub move_map: Option<MoveMap>,
@@ -847,6 +899,12 @@ pub struct DisplayGrid {
     /// The grid it left still fades under the one it shows.
     #[serde(default)]
     pub grid_fade: bool,
+    /// Its camera's zoom as drawn, a move's drawing back included, in thousandths.
+    #[serde(default)]
+    pub zoom: u32,
+    /// Times its camera began to draw back for a move between cells.
+    #[serde(default)]
+    pub dips: u64,
 }
 
 /// A display's move map as drawn.
@@ -862,6 +920,20 @@ pub struct MoveMap {
     pub rect: [i32; 4],
     /// How much of it shows, in thousandths.
     pub alpha: u32,
+}
+
+/// The touch display standing in for another display's keyboard and touchpad. Rectangles are
+/// x, y, width, height from its display's top left, logical px.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InputPad {
+    pub output: String,
+    /// The keyboard is up; else the touchpad has the whole pad.
+    pub keys: bool,
+    pub touchpad: [i32; 4],
+    /// The button that shows or hides the keyboard.
+    pub toggle: [i32; 4],
+    /// The grids along its top, by number from 1, and where each is.
+    pub grids: Vec<(usize, [i32; 4])>,
 }
 
 /// A grid drawn on the left of a display's strip.

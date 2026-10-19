@@ -20,11 +20,27 @@ use crate::status::Glyph;
 struct Text {
     fonts: FontSystem,
     cache: SwashCache,
+    mono: bool,
 }
 
 impl Default for Text {
     fn default() -> Self {
-        Self { fonts: FontSystem::new(), cache: SwashCache::new() }
+        let mut fonts = FontSystem::new();
+        monospace(fonts.db_mut());
+        Self { fonts, cache: SwashCache::new(), mono: false }
+    }
+}
+
+/// cosmic-text asks for one monospaced family by name; where that one is missing, the first
+/// monospaced family there is, or text falls back to a proportional one.
+fn monospace(db: &mut cosmic_text::fontdb::Database) {
+    let wanted = db.family_name(&cosmic_text::fontdb::Family::Monospace).to_owned();
+    if db.faces().any(|f| f.families.iter().any(|(n, _)| *n == wanted)) {
+        return;
+    }
+    let found = db.faces().filter(|f| f.monospaced && !f.post_script_name.contains("Emoji")).filter_map(|f| f.families.first().map(|(n, _)| n.clone())).min();
+    if let Some(name) = found {
+        db.set_monospace_family(name);
     }
 }
 
@@ -148,7 +164,8 @@ impl Text {
         } else {
             text
         };
-        buffer.set_text(text, &Attrs::new().family(Family::SansSerif).weight(weight), Shaping::Advanced, None);
+        let family = if self.mono { Family::Monospace } else { Family::SansSerif };
+        buffer.set_text(text, &Attrs::new().family(family).weight(weight), Shaping::Advanced, None);
         buffer.shape_until_scroll(&mut self.fonts, false);
         let (w, lines) = buffer.layout_runs().take(block.lines.max(1)).fold((0.0f32, 0), |(w, n), run| (w.max(run.line_w), n + 1));
         (buffer, w, lines)
@@ -239,23 +256,74 @@ fn rounded(size: Size<i32, Logical>, radius: i32, color: [u8; 4], scale: f64) ->
     Label { buffer, pixels: (w, h), size }
 }
 
+/// The outline of a rounded rectangle, `width` px wide, nothing inside it.
+fn ring(size: Size<i32, Logical>, radius: i32, width: i32, color: [u8; 4], scale: f64) -> Label {
+    let (w, h) = (((size.w as f64 * scale).round() as i32).max(1), ((size.h as f64 * scale).round() as i32).max(1));
+    let (r, e) = (radius as f64 * scale, (width as f64 * scale).max(1.0));
+    let outer = rounded_pixels(w, h, r, [255; 4]);
+    let mut pixels = vec![0u8; (w * h * 4) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let i = ((y * w + x) * 4) as usize;
+            let inner = coverage(x as f64 - e, y as f64 - e, w as f64 - 2.0 * e, h as f64 - 2.0 * e, (r - e).max(0.0));
+            let c = (outer[i + 3] as f64 / 255.0 - inner).max(0.0);
+            let [cr, cg, cb, ca] = color.map(|v| (v as f64 * c).round() as u8);
+            pixels[i..i + 4].copy_from_slice(&[cb, cg, cr, ca]);
+        }
+    }
+    let buffer = MemoryRenderBuffer::from_slice(&pixels, Fourcc::Argb8888, (w, h), 1, Transform::Normal, None);
+    Label { buffer, pixels: (w, h), size }
+}
+
+/// How much of the pixel at (`x`, `y`) a rounded rectangle `w` by `h` from the origin covers.
+fn coverage(x: f64, y: f64, w: f64, h: f64, r: f64) -> f64 {
+    if w <= 0.0 || h <= 0.0 {
+        return 0.0;
+    }
+    let (px, py) = (x + 0.5, y + 0.5);
+    if px < 0.0 || py < 0.0 || px > w || py > h {
+        return 0.0;
+    }
+    let r = r.min(w.min(h) / 2.0);
+    let dx = (r - px).max(px - (w - r)).max(0.0);
+    let dy = (r - py).max(py - (h - r)).max(0.0);
+    (r + 0.5 - corner(dx, dy)).clamp(0.0, 1.0)
+}
+
+/// How far from the corner circle's middle: only the corners need the root, the edges and
+/// the middle (most of a big shape) are a straight distance.
+fn corner(dx: f64, dy: f64) -> f64 {
+    if dx == 0.0 {
+        dy
+    } else if dy == 0.0 {
+        dx
+    } else {
+        dx.hypot(dy)
+    }
+}
+
 /// `w` by `h` Argb8888 pixels of a rounded rectangle with corners `radius` px.
 fn rounded_pixels(w: i32, h: i32, radius: f64, color: [u8; 4]) -> Vec<u8> {
     let r = radius.min(w.min(h) as f64 / 2.0);
     let mut pixels = vec![0u8; (w * h * 4) as usize];
+    // Most pixels share their coverage with the one before.
+    let mut last = (f64::NAN, [0u8; 4]);
     for y in 0..h {
         for x in 0..w {
             // Distance outside the corner circle, antialiased over one pixel.
             let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);
             let dx = (r - px).max(px - (w as f64 - r)).max(0.0);
             let dy = (r - py).max(py - (h as f64 - r)).max(0.0);
-            let coverage = (r + 0.5 - dx.hypot(dy)).clamp(0.0, 1.0);
+            let coverage = (r + 0.5 - corner(dx, dy)).clamp(0.0, 1.0);
             if coverage == 0.0 {
                 continue;
             }
+            if coverage != last.0 {
+                let [cr, cg, cb, ca] = color.map(|c| (c as f64 * coverage).round() as u8);
+                last = (coverage, [cb, cg, cr, ca]);
+            }
             let i = ((y * w + x) * 4) as usize;
-            let [cr, cg, cb, ca] = color.map(|c| (c as f64 * coverage).round() as u8);
-            pixels[i..i + 4].copy_from_slice(&[cb, cg, cr, ca]);
+            pixels[i..i + 4].copy_from_slice(&last.1);
         }
     }
     pixels
@@ -271,8 +339,10 @@ pub struct Paint {
     text: Text,
     labels: HashMap<(String, u32, [u8; 4], u64, Block), (Label, u64)>,
     shapes: HashMap<(i32, i32, i32, [u8; 4], u64), (Label, u64)>,
+    rings: HashMap<((i32, i32, i32, [u8; 4], u64), i32), (Label, u64)>,
     sizes: HashMap<(String, u32, Block), (Size<i32, Logical>, u64)>,
-    glyphs: HashMap<(Glyph, u64), (Label, u64)>,
+    /// By glyph, scale and the look's generation: glyphs are drawn in its colours.
+    glyphs: HashMap<(Glyph, u64, u64), (Label, u64)>,
     figures: HashMap<(u64, u64), (Label, u64)>,
     frame: u64,
     /// Each display's last frame, by name: what it used then is kept until it draws again.
@@ -280,6 +350,8 @@ pub struct Paint {
     holding: Option<Hold>,
     /// Bytes of pixels dropped since the allocator was last asked to give memory back.
     dropped: i64,
+    /// A trim is waiting for the screen to rest.
+    trim_asked: bool,
     /// How many big shapes have been rasterized.
     pub big_shape_bakes: u64,
     /// How many status glyphs have been rasterized.
@@ -326,6 +398,18 @@ impl Paint {
         true
     }
 
+    /// Every text drawn and measured from now on is monospaced, or not; what was is let go.
+    /// Whether it changed.
+    pub fn set_mono(&mut self, mono: bool) -> bool {
+        if self.text.mono == mono {
+            return false;
+        }
+        self.text.mono = mono;
+        self.labels.clear();
+        self.sizes.clear();
+        true
+    }
+
     /// What text sizes are multiplied by.
     pub fn text_scale(&self) -> f32 {
         if self.text_scale == 0.0 { 1.0 } else { self.text_scale }
@@ -364,10 +448,19 @@ impl Paint {
         &entry.0
     }
 
+    /// A rounded rectangle's outline alone, for a card whose fill lets what is under it show.
+    pub fn ring(&mut self, size: Size<i32, Logical>, radius: i32, width: i32, color: [u8; 4], scale: f64) -> &Label {
+        let key = (size.w, size.h, radius, color, (scale * 100.0) as u64);
+        let frame = self.stamp();
+        let entry = self.rings.entry((key, width)).or_insert_with(|| (ring(size, radius, width, color, scale), frame));
+        entry.1 = entry.1.max(frame);
+        &entry.0
+    }
+
     pub fn glyph(&mut self, glyph: Glyph, scale: f64) -> &Label {
         let frame = self.stamp();
         let Self { glyphs, glyph_bakes, .. } = self;
-        let entry = glyphs.entry((glyph, (scale * 100.0) as u64)).or_insert_with(|| {
+        let entry = glyphs.entry((glyph, (scale * 100.0) as u64, crate::look::generation())).or_insert_with(|| {
             *glyph_bakes += 1;
             (glyph.raster(scale), frame)
         });
@@ -388,8 +481,7 @@ impl Paint {
     }
 
     pub fn width(&mut self, text: &str, size: f32) -> i32 {
-        let sized = self.sized(size);
-        self.text.measure(text, sized, LINE).w
+        self.measure(text, size, LINE).w
     }
 
     /// `text` cut with an ellipsis to fit `width` logical px at `size`.
@@ -445,15 +537,26 @@ impl Paint {
         });
         spare.truncate(SPARE_SHAPES);
         self.shapes.retain(|k, e| spare.iter().any(|s| s.0 == *k) || keep(e));
+        self.rings.retain(|_, e| keep(e));
         self.glyphs.retain(|_, e| keep(e));
         self.figures.retain(|_, e| keep(e));
         self.sizes.retain(|_, e| kept(e.1));
         self.dropped += dropped;
-        if self.dropped >= TRIM_BYTES {
-            self.dropped = 0;
-            give_back();
-        }
         self.frame += 1;
+    }
+
+    /// Enough was dropped to give memory back, and nobody was told yet: once, until `trim`.
+    pub fn trim_wanted(&mut self) -> bool {
+        let wanted = self.dropped >= TRIM_BYTES && !self.trim_asked;
+        self.trim_asked |= wanted;
+        wanted
+    }
+
+    /// Gives the heap's free pages back; between frames, as it walks every arena.
+    pub fn trim(&mut self) {
+        self.dropped = 0;
+        self.trim_asked = false;
+        give_back();
     }
 
     /// From here until `hold_end` what is used is held by `hold`; what it held before and does
@@ -517,6 +620,18 @@ mod tests {
                 assert!(row(&whole, y).chunks(4).all(|p| p == [41, 36, 33, 247]), "middle row {y} at {h} is solid");
             }
         }
+    }
+
+    #[test]
+    fn monospaced_text_is_its_own() {
+        let mut paint = Paint::default();
+        let sans = paint.measure("iiii", 20.0, LINE).w;
+        assert!(paint.set_mono(true) && !paint.set_mono(true));
+        let mono = paint.measure("iiii", 20.0, LINE).w;
+        assert_eq!(mono, paint.measure("WWWW", 20.0, LINE).w, "every letter as wide");
+        assert!(mono > sans, "narrow letters are wider monospaced: {mono} > {sans}");
+        assert!(paint.set_mono(false));
+        assert_eq!(paint.measure("iiii", 20.0, LINE).w, sans);
     }
 
     #[test]

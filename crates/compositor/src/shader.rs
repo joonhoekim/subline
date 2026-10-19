@@ -16,14 +16,14 @@ use smithay::{
         damage::OutputDamageTracker,
         element::{Element, Id, Kind, RenderElement, RenderElementStates},
         gles::{GlesError, GlesFrame, GlesRenderer, GlesTexProgram, GlesTexture, Uniform, UniformName, UniformType},
-        utils::{CommitCounter, OpaqueRegions},
+        utils::{CommitCounter, DamageSet, OpaqueRegions},
     },
     output::Output,
     utils::{Buffer, Logical, Physical, Point, Rectangle, Scale, Size, Transform, user_data::UserDataMap},
 };
 use subline_config::file::Watch;
 
-use crate::{render::CLEAR, state::Subline};
+use crate::{render::clear, state::Subline};
 
 /// As many presses as Hyprland keeps.
 pub const PRESSES: usize = 32;
@@ -34,6 +34,9 @@ pub struct Prepared {
     pub glsl: String,
     /// It reads the time, so every frame differs and the display draws continuously.
     pub animated: bool,
+    /// Each pixel comes from that pixel alone (every sample at `v_texcoord`, no derivatives): a
+    /// change in the frame changes only its own pixels through the shader.
+    pub local: bool,
 }
 
 /// The user's source as a GLSL ES 1.00 texture shader, or why it cannot be one.
@@ -73,11 +76,13 @@ pub fn prepare(source: &str) -> Result<Prepared, String> {
             body.push('\n');
         }
     }
+    let squeezed: String = body.chars().filter(|c| !c.is_whitespace()).collect();
+    let local = !identifiers(&code).any(|w| matches!(w, "dFdx" | "dFdy" | "fwidth")) && squeezed.matches("texture2D(").count() == squeezed.matches("texture2D(tex,v_texcoord)").count();
     let out = out_name.map_or(String::new(), |name| format!("#define {name} gl_FragColor\n"));
     let glsl = format!(
         "#version 100\n//_DEFINES_\n{extensions}#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\nvarying vec2 v_coords;\n#define v_texcoord vec2(v_coords.x, 1.0 - v_coords.y)\n{out}{body}"
     );
-    Ok(Prepared { glsl, animated })
+    Ok(Prepared { glsl, animated, local })
 }
 
 /// Comments blanked out, lines kept where they were.
@@ -368,7 +373,12 @@ struct Frame {
     id: Id,
     commit: CommitCounter,
     last: Option<Inputs>,
+    /// What each recent commit changed; None for the whole frame.
+    history: VecDeque<(CommitCounter, Option<Vec<Rectangle<i32, Physical>>>)>,
 }
+
+/// Commits whose damage is kept, as many as buffers a display goes round.
+const HISTORY: usize = 4;
 
 /// The backend's side: the compiled program and each display's offscreen frame.
 #[derive(Default)]
@@ -401,7 +411,7 @@ impl Stage {
         }
         let program = self.program.as_ref()?.1.clone()?;
         match self.draw(renderer, output, pass.size, scale, elements, &pass) {
-            Ok((o, states)) => Some((ShaderElement { id: o.id.clone(), commit: o.commit, texture: o.texture.clone(), size: pass.size, program, uniforms: pass.inputs.uniforms() }, states)),
+            Ok((o, states)) => Some((ShaderElement { id: o.id.clone(), commit: o.commit, texture: o.texture.clone(), size: pass.size, program, uniforms: pass.inputs.uniforms(), history: o.history.iter().cloned().collect() }, states)),
             Err(err) => {
                 tracing::warn!(?err, "screen shader: offscreen frame");
                 self.forget(output);
@@ -417,21 +427,29 @@ impl Stage {
                 self.offscreen.retain(|o| &o.output != output);
                 let texture: GlesTexture = renderer.create_buffer(smithay::backend::allocator::Fourcc::Abgr8888, (size.w, size.h).into())?;
                 let damage = OutputDamageTracker::new(size, scale, Transform::Flipped180);
-                self.offscreen.push(Frame { output: output.clone(), texture, size, damage, fresh: true, id: Id::new(), commit: CommitCounter::default(), last: None });
+                self.offscreen.push(Frame { output: output.clone(), texture, size, damage, fresh: true, id: Id::new(), commit: CommitCounter::default(), last: None, history: VecDeque::new() });
                 self.offscreen.len() - 1
             }
         };
         let o = &mut self.offscreen[i];
         let age = if o.fresh { 0 } else { 1 };
-        let (changed, states) = {
+        let fresh = o.fresh;
+        let (damage, states) = {
             let mut target = renderer.bind(&mut o.texture)?;
-            let result = o.damage.render_output(renderer, &mut target, age, elements, CLEAR).map_err(|_| GlesError::FramebufferBindingError)?;
-            (result.damage.is_some(), result.states)
+            let result = o.damage.render_output(renderer, &mut target, age, elements, clear()).map_err(|_| GlesError::FramebufferBindingError)?;
+            (result.damage.cloned(), result.states)
         };
         o.fresh = false;
         let steady = pass.inputs.steady();
-        if changed || pass.prepared.animated || o.last.as_ref() != Some(&steady) {
+        let uniforms = o.last.as_ref() != Some(&steady);
+        if damage.is_some() || pass.prepared.animated || uniforms {
             o.commit.increment();
+            // Through a shader that reads only each pixel's own, the frame's damage is the screen's.
+            let whole = fresh || uniforms || pass.prepared.animated || !pass.prepared.local;
+            o.history.push_back((o.commit, if whole { None } else { damage }));
+            if o.history.len() > HISTORY {
+                o.history.pop_front();
+            }
         }
         o.last = Some(steady);
         Ok((o, states))
@@ -448,6 +466,7 @@ pub struct ShaderElement {
     size: Size<i32, Physical>,
     program: GlesTexProgram,
     uniforms: Vec<Uniform<'static>>,
+    history: Vec<(CommitCounter, Option<Vec<Rectangle<i32, Physical>>>)>,
 }
 
 impl Element for ShaderElement {
@@ -457,6 +476,25 @@ impl Element for ShaderElement {
 
     fn current_commit(&self) -> CommitCounter {
         self.commit
+    }
+
+    /// The commits since `commit`, each its own damage where the shader keeps to each pixel;
+    /// the whole screen where one does not or it is older than the history.
+    fn damage_since(&self, _: Scale<f64>, commit: Option<CommitCounter>) -> DamageSet<i32, Physical> {
+        let whole = || DamageSet::from_slice(&[Rectangle::from_size(self.size)]);
+        let Some(since) = commit else { return whole() };
+        if since == self.commit {
+            return DamageSet::default();
+        }
+        let Some(at) = self.history.iter().position(|(c, _)| *c == since) else { return whole() };
+        let mut rects = Vec::new();
+        for (_, damage) in &self.history[at + 1..] {
+            match damage {
+                Some(d) => rects.extend_from_slice(d),
+                None => return whole(),
+            }
+        }
+        DamageSet::from_slice(&rects)
     }
 
     fn src(&self) -> Rectangle<f64, Buffer> {
@@ -509,6 +547,16 @@ void main() {
     gl_FragColor = texture2D(tex, v_texcoord) * (0.5 + 0.5 * sin(time));
 }
 ";
+
+    #[test]
+    fn a_shader_keeping_to_each_pixel_is_local() {
+        let invert = "varying vec2 v_texcoord;\nuniform sampler2D tex;\nvoid main() { vec4 c = texture2D( tex , v_texcoord ); gl_FragColor = vec4(1.0 - c.rgb, 1.0); }\n";
+        assert!(prepare(invert).unwrap().local);
+        let blur = "varying vec2 v_texcoord;\nuniform sampler2D tex;\nvoid main() { gl_FragColor = texture2D(tex, v_texcoord + vec2(0.01, 0.0)); }\n";
+        assert!(!prepare(blur).unwrap().local, "a neighbour read");
+        assert!(prepare(HYPRLAND_300).unwrap().local);
+        assert!(plain().local);
+    }
 
     #[test]
     fn a_glsl_300_shader_is_brought_down_to_100() {

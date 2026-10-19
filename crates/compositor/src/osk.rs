@@ -22,7 +22,7 @@ use subline_hangul::Automaton;
 use subline_config::{file::Watch, osk_shape};
 use subline_osk_layout::{Action, Arrangement, Board, Form, Key, Keymap, Latch, Layer, Shape, alternates, code, hints, hit, layout, us_char};
 
-use crate::theme::{FAINT_COOL, FONT_SMALL, OSK_LONG_PRESS, RAISED, WHITE};
+use crate::{theme::{FONT_SMALL, OSK_LONG_PRESS}, look::pal};
 use crate::{
     bake::{Bake, Textures, bake_into},
     motion::Slide,
@@ -30,6 +30,7 @@ use crate::{
     state::Subline,
     text::Hold,
 };
+use crate::look::{Role, role, role_f32};
 
 fn layer_of(action: Action) -> Layer {
     if action == Action::Function { Layer::Function } else { Layer::Symbols }
@@ -57,25 +58,12 @@ const PREVIEW_FONT: f32 = 38.0;
 const MIN_FONT: f32 = 6.0;
 /// What a long press gives, in a key's top right corner.
 const HINT_FONT: f32 = 11.0;
-const PREVIEW_TEXT: [u8; 4] = [250, 250, 250, 255];
-const PANEL: [f32; 4] = [0.08, 0.09, 0.10, 1.0];
 /// The lock's keyboard: black, its Enter white.
 const DARK_PANEL: [f32; 4] = [0.043, 0.043, 0.043, 1.0];
 const DARK_KEY: [u8; 4] = [29, 29, 29, 255];
 const DARK_SPECIAL: [u8; 4] = [20, 20, 20, 255];
 const DARK_ENTER: [u8; 4] = [242, 242, 242, 255];
 const DARK_PANEL_INK: [u8; 4] = [11, 11, 11, 255];
-const KEY_SPECIAL: [u8; 4] = [38, 41, 46, 255];
-/// Under each key, a pixel lower: its edge against the panel.
-const KEY_EDGE: [u8; 4] = [8, 9, 10, 255];
-const KEY_PRESSED: [u8; 4] = [88, 92, 103, 255];
-const KEY_LATCHED: [u8; 4] = [62, 80, 112, 255];
-const KEY_LOCKED: [u8; 4] = [52, 104, 184, 255];
-/// The mark at the foot of a locked key.
-const LOCK_MARK: [u8; 4] = [210, 228, 255, 255];
-const PREVIEW: [u8; 4] = [100, 105, 117, 255];
-const PREVIEW_PICKED: [u8; 4] = [52, 104, 184, 255];
-const SHADOW: [u8; 4] = [0, 0, 0, 255];
 /// A pressed key fades back over this long once let go; its preview a little faster.
 const PRESS_FADE: Duration = Duration::from_millis(140);
 const PREVIEW_FADE: Duration = Duration::from_millis(110);
@@ -128,6 +116,8 @@ pub struct Osk {
     pub baked: OskBaked,
     /// The keymap the Latin keys follow and the shape of one's own.
     arrangement: Arrangement,
+    /// Counts changes of `arrangement`.
+    rearranged: u64,
     shape: ShapeFile,
 }
 
@@ -154,6 +144,7 @@ impl Default for Osk {
             solids_baked: Vec::new(),
             baked: OskBaked::default(),
             arrangement: Arrangement::default(),
+            rearranged: 0,
             shape: ShapeFile::default(),
         }
     }
@@ -189,7 +180,14 @@ impl Subline {
         Some(self.osk_form_in(self.osk_view()?))
     }
 
-    fn osk_form_in(&self, view: Rectangle<i32, Logical>) -> (Form, Rectangle<i32, Logical>) {
+    /// On the input pad it is whole and down to the bottom, held sideways as high as
+    /// `input_pad.keys_share` of the pad.
+    pub fn osk_form_in(&self, view: Rectangle<i32, Logical>) -> (Form, Rectangle<i32, Logical>) {
+        let pad = self.input_pad_display().and_then(|i| self.space.output_geometry(&self.displays.list[i].output));
+        if pad == Some(view) {
+            let h = if view.size.w > view.size.h { (view.size.h as f64 * self.settings.number("input_pad.keys_share")) as i32 } else { (ROW_H * ROWS).min(view.size.h as f64 * 0.45) as i32 };
+            return (Form::Full, Rectangle::new((view.loc.x, view.loc.y + view.size.h - h).into(), (view.size.w, h).into()));
+        }
         let form = if view.size.w > view.size.h { Form::Split } else { Form::Full };
         let config = &self.recognizer.config;
         let edge = (config.edge_mm * view.size.h as f64 / config.screen_mm.1).ceil() as i32 + EDGE_GAP;
@@ -242,6 +240,9 @@ impl Subline {
     /// keyboard waits for the ribbon. A shell field there types with it; the lock's panel calls
     /// it up when it follows.
     fn osk_wanted(&self) -> bool {
+        if self.input_pad_display().is_some() {
+            return self.input_pad.keys;
+        }
         let display = self.osk_display();
         let on_ribbon = display.is_some_and(|i| self.view_of_display(i) == subline_ipc::View::Ribbon);
         let typing = self.field.is_some() || (on_ribbon && self.text_inputs.active().is_some() && !self.lock.locked);
@@ -625,14 +626,14 @@ impl Subline {
                 let mut preview = None;
                 if let Some(popup) = &t.popup {
                     if let Some(i) = popup.picked {
-                        preview = Some((popup.cells[i].label.clone(), popup_cell(popup, i), PREVIEW_PICKED));
+                        preview = Some((popup.cells[i].label.clone(), popup_cell(popup, i), role(Role::OskPreviewPicked)));
                         self.osk_press(popup.cells[i].action);
                     }
                 } else if !t.done
                     && let Some(key) = &key
                 {
                     if matches!(key.action, Action::Char(_)) && self.settings.flag("keyboard.preview") {
-                        preview = Some((key.label.clone(), preview_rect(key.rect, self.osk_width()), PREVIEW));
+                        preview = Some((key.label.clone(), preview_rect(key.rect, self.osk_width()), role(Role::OskPreview)));
                     }
                     self.osk_press(key.action);
                 }
@@ -657,6 +658,12 @@ impl Subline {
     /// Swiping the keyboard down puts it away downward; swiping it right pushes it back into
     /// the right edge it is called from.
     fn osk_dismiss(&mut self, right: bool) {
+        if self.input_pad_display().is_some() {
+            self.input_pad.keys = false;
+            self.osk_aim();
+            self.request_redraw();
+            return;
+        }
         let osk = &mut self.osk;
         osk.manual = false;
         osk.dismissed = true;
@@ -793,7 +800,7 @@ impl Subline {
             if let Some(popup) = &t.popup {
                 popups.push((popup.cells.iter().map(|c| c.label.clone()).collect(), popup.rect, popup.picked));
             } else if show_preview && !t.done && matches!(key.action, Action::Char(_)) {
-                previews.push((key.label.clone(), preview_rect(key.rect, width), PREVIEW, 1.0));
+                previews.push((key.label.clone(), preview_rect(key.rect, width), role(Role::OskPreview), 1.0));
             }
         }
         for fade in &self.osk.fades {
@@ -811,7 +818,7 @@ impl Subline {
         let callout = |marks: &mut Vec<Mark>, r: Rectangle<i32, Logical>, color: [u8; 4], alpha: f32| {
             marks.push(Mark::Shape { rect: r, radius, color, alpha });
             let shadow = Rectangle::new(r.loc + Point::from((-1, 2)), r.size + Size::from((2, 2)));
-            marks.push(Mark::Shape { rect: shadow, radius: radius + 1, color: SHADOW, alpha: 0.4 * alpha });
+            marks.push(Mark::Shape { rect: shadow, radius: radius + 1, color: role(Role::OskShadow), alpha: 0.4 * alpha });
         };
         for (cells, r, picked) in popups {
             let n = cells.len();
@@ -821,18 +828,18 @@ impl Subline {
                 let cell = on_screen(popup_cell_rect(r, n, i));
                 let inner = Rectangle::new(cell.loc + Point::from((3, 3)), cell.size - Size::from((6, 6)));
                 if picked == Some(i) {
-                    shapes.push(Mark::Shape { rect: inner, radius, color: PREVIEW_PICKED, alpha: 1.0 });
+                    shapes.push(Mark::Shape { rect: inner, radius, color: role(Role::OskPreviewPicked), alpha: 1.0 });
                 }
-                let color = if picked == Some(i) { PREVIEW_TEXT } else { WHITE };
+                let color = if picked == Some(i) { role(Role::OskPreviewText) } else { pal().white };
                 texts.push(Mark::Text { text: label, font: PREVIEW_FONT * 0.85, color, center: center(cell), alpha: 1.0 });
             }
             front.extend(texts);
             front.extend(shapes);
-            callout(&mut front, on_screen(r), PREVIEW, 1.0);
+            callout(&mut front, on_screen(r), role(Role::OskPreview), 1.0);
         }
         for (label, r, color, alpha) in previews {
             let r = on_screen(r);
-            front.push(Mark::Text { text: label, font: PREVIEW_FONT, color: PREVIEW_TEXT, center: center(r), alpha });
+            front.push(Mark::Text { text: label, font: PREVIEW_FONT, color: role(Role::OskPreviewText), center: center(r), alpha });
             callout(&mut front, r, color, alpha);
         }
 
@@ -843,7 +850,7 @@ impl Subline {
             if press > 0.0 {
                 // A latched key keeps showing its state while pressed.
                 let press = if latch(board, key.action) == Latch::Off { press } else { 0.5 * press };
-                presses.push(Mark::Shape { rect: geometry.key_rect(origin, key.rect), radius, color: KEY_PRESSED, alpha: press });
+                presses.push(Mark::Shape { rect: geometry.key_rect(origin, key.rect), radius, color: role(Role::OskPressed), alpha: press });
             }
         }
 
@@ -876,8 +883,22 @@ impl Subline {
     {
         let hints = self.settings.flag("keyboard.long_press");
         let dark = self.lock.locked;
-        let picture = Self::osk_picture(&mut self.paint, &self.osk.arrangement, &self.osk.board, form, size, panel, hints, dark, scale);
         let context = renderer.context_id();
+        // Laying out every key to find the textures still right is most of a frame's work for the
+        // keyboard: what the picture is made from is told first.
+        let quick = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            (format!("{:?} {form:?}", self.osk.board), self.osk.rearranged, size.w, size.h, panel.w, panel.h, hints, dark).hash(&mut h);
+            ((scale * 1000.0) as u64, crate::look::generation(), self.paint.text_scale().to_bits()).hash(&mut h);
+            h.finish()
+        };
+        let made = |t: &mut Textures<PictureKey>| R::kept(t).as_ref().is_some_and(|b| b.made_in(&context));
+        if self.osk.baked.quick == Some(quick) && made(&mut self.osk.baked.labels) && made(&mut self.osk.baked.keys) {
+            return;
+        }
+        self.osk.baked.quick = Some(quick);
+        let picture = Self::osk_picture(&mut self.paint, &self.osk.arrangement, &self.osk.board, form, size, panel, hints, dark, scale);
         let Osk { baked, solids_baked, .. } = &mut self.osk;
         if baked.held != Some((panel, scale)) {
             self.paint.release(Hold::Osk);
@@ -936,38 +957,38 @@ impl Subline {
             let r = geometry.key_rect(origin, key.rect);
             let latch = latch(board, key.action);
             let color = match (key.action, latch) {
-                (_, Latch::Latched) => KEY_LATCHED,
-                (_, Latch::Locked) => KEY_LOCKED,
+                (_, Latch::Latched) => role(Role::OskLatched),
+                (_, Latch::Locked) => role(Role::OskLocked),
                 (Action::Enter, _) if dark => DARK_ENTER,
                 (Action::Char(_) | Action::Space, _) if dark => DARK_KEY,
-                (Action::Char(_) | Action::Space, _) => RAISED,
+                (Action::Char(_) | Action::Space, _) => pal().raised,
                 _ if dark => DARK_SPECIAL,
-                _ => KEY_SPECIAL,
+                _ => role(Role::OskSpecial),
             };
-            let ink = if dark && key.action == Action::Enter { DARK_PANEL_INK } else { WHITE };
+            let ink = if dark && key.action == Action::Enter { DARK_PANEL_INK } else { pal().white };
             bodies.push(Mark::Shape { rect: r, radius, color, alpha: 1.0 });
-            bodies.push(Mark::Shape { rect: Rectangle::new(r.loc + Point::from((0, 1)), r.size), radius, color: KEY_EDGE, alpha: 1.0 });
+            bodies.push(Mark::Shape { rect: Rectangle::new(r.loc + Point::from((0, 1)), r.size), radius, color: role(Role::OskEdge), alpha: 1.0 });
             if latch == Latch::Locked {
                 let w = ((r.size.w as f64 * 0.3).min(row_h * 0.4)).round() as i32;
                 let h = (row_h * 0.06).round().max(2.0) as i32;
                 let mark = Rectangle::new((r.loc.x + (r.size.w - w) / 2, r.loc.y + r.size.h - h - (row_h * 0.1).round() as i32).into(), (w, h).into());
-                labels.push(Mark::Shape { rect: mark, radius: h / 2, color: LOCK_MARK, alpha: 1.0 });
+                labels.push(Mark::Shape { rect: mark, radius: h / 2, color: role(Role::OskLockMark), alpha: 1.0 });
             }
             let c = center(r);
             match key.action {
                 Action::Language => {
                     // The language being typed stands out of 한/영.
-                    let (left, right) = if board.hangul { (WHITE, FAINT_COOL) } else { (FAINT_COOL, WHITE) };
-                    let w = |paint: &mut crate::text::Paint, text: &str| paint.label(text, WORD_FONT, WHITE, scale).size.w as f64;
+                    let (left, right) = if board.hangul { (pal().white, pal().faint_cool) } else { (pal().faint_cool, pal().white) };
+                    let w = |paint: &mut crate::text::Paint, text: &str| paint.label(text, WORD_FONT, pal().white, scale).size.w as f64;
                     let (a, s, b) = (w(paint, "한"), w(paint, "/"), w(paint, "영"));
                     let x = c.x - (a + s + b) / 2.0;
                     labels.push(Mark::Text { text: "한".into(), font: WORD_FONT, color: left, center: (x + a / 2.0, c.y).into(), alpha: 1.0 });
-                    labels.push(Mark::Text { text: "/".into(), font: WORD_FONT, color: FAINT_COOL, center: (x + a + s / 2.0, c.y).into(), alpha: 1.0 });
+                    labels.push(Mark::Text { text: "/".into(), font: WORD_FONT, color: pal().faint_cool, center: (x + a + s / 2.0, c.y).into(), alpha: 1.0 });
                     labels.push(Mark::Text { text: "영".into(), font: WORD_FONT, color: right, center: (x + a + s + b / 2.0, c.y).into(), alpha: 1.0 });
                 }
                 Action::Space => {
                     let name = if board.hangul { "한국어" } else { "English" };
-                    labels.push(Mark::Text { text: name.into(), font: FONT_SMALL, color: FAINT_COOL, center: c, alpha: 1.0 });
+                    labels.push(Mark::Text { text: name.into(), font: FONT_SMALL, color: pal().faint_cool, center: c, alpha: 1.0 });
                 }
                 _ if !key.label.is_empty() => {
                     let text = match (key.action, latch) {
@@ -985,11 +1006,11 @@ impl Subline {
                         let y = r.loc.y as f64 + row_h * 0.17;
                         if let Some(shift) = shift {
                             let at = Point::from((r.loc.x as f64 + row_h * 0.16, y));
-                            labels.push(Mark::Text { text: shift.clone(), font: fonts.hint, color: FAINT_COOL, center: at, alpha: 1.0 });
+                            labels.push(Mark::Text { text: shift.clone(), font: fonts.hint, color: pal().faint_cool, center: at, alpha: 1.0 });
                         }
                         if let Some(symbol) = symbol {
                             let at = Point::from((r.loc.x as f64 + r.size.w as f64 - row_h * 0.16, y));
-                            labels.push(Mark::Text { text: symbol.clone(), font: fonts.hint, color: FAINT_COOL, center: at, alpha: 1.0 });
+                            labels.push(Mark::Text { text: symbol.clone(), font: fonts.hint, color: pal().faint_cool, center: at, alpha: 1.0 });
                         }
                     }
                 }
@@ -997,7 +1018,7 @@ impl Subline {
             }
         }
         bodies.push(Mark::Solid { rect: Rectangle::from_size((panel.w, 1).into()), color: [1.0; 4], alpha: 0.07 });
-        bodies.push(Mark::Solid { rect: Rectangle::from_size(panel), color: if dark { DARK_PANEL } else { PANEL }, alpha: 1.0 });
+        bodies.push(Mark::Solid { rect: Rectangle::from_size(panel), color: if dark { DARK_PANEL } else { role_f32(Role::OskPanel) }, alpha: 1.0 });
         Picture { labels, keys: bodies }
     }
 
@@ -1099,6 +1120,8 @@ pub struct OskBaked {
     waiting: Vec<Mark>,
     /// To be drawn while still down once `waiting` is done.
     ahead: bool,
+    /// What the textures were last drawn from, cheaply told: the same again needs no picture.
+    quick: Option<u64>,
 }
 
 impl OskBaked {
@@ -1193,6 +1216,7 @@ impl Subline {
         let keymap = keymap_of(layout, variant, options);
         if keymap != self.osk.arrangement.keymap {
             self.osk.arrangement.keymap = keymap;
+            self.osk.rearranged += 1;
             self.osk_rearranged();
         }
     }
@@ -1241,6 +1265,7 @@ impl Subline {
         };
         if shape != self.osk.arrangement.shape {
             self.osk.arrangement.shape = shape;
+            self.osk.rearranged += 1;
             self.osk_rearranged();
         }
     }

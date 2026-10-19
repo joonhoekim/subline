@@ -31,7 +31,7 @@ use crate::{
     state::Subline,
     surfaces::{Cx, Draw, Fx, Here},
     text::Label,
-    theme::{FAINT, FONT, FONT_LABEL, FONT_SMALL, HOLE, OSD_BG, RADIUS, RADIUS_LARGE, RADIUS_SMALL, RAISED, WHITE},
+    theme::{FONT, FONT_LABEL, FONT_SMALL, RADIUS, RADIUS_LARGE, RADIUS_SMALL}, look::pal,
     touch::TouchTrack,
 };
 
@@ -290,10 +290,10 @@ impl Chooser {
         let shown = open.reveal.value(now).clamp(0.0, 1.0) as f32;
         let sheet = open.sheet(cx, now);
         let mut elements = Vec::new();
-        let title = paint.label(&tr!("share-title"), FONT, WHITE, scale);
+        let title = paint.label(&tr!("share-title"), FONT, pal().white, scale);
         elements.extend(title.shell(renderer, sheet.title, scale, 1.0));
         for (at, display) in &sheet.heads {
-            let head = paint.label(&if *display { tr!("share-displays") } else { tr!("share-windows") }, FONT_LABEL, FAINT, scale);
+            let head = paint.label(&if *display { tr!("share-displays") } else { tr!("share-windows") }, FONT_LABEL, pal().faint, scale);
             elements.extend(head.shell(renderer, *at, scale, 1.0));
         }
         let bottom = sheet.rect.loc.y + sheet.rect.size.h;
@@ -305,7 +305,7 @@ impl Chooser {
             let pressed = open.touch.as_ref().is_some_and(|t| t.card == Some(i));
             let label_w = rect.size.w - 12;
             let text = paint.fit(&card.label, FONT_SMALL, label_w);
-            let label = paint.label(&text, FONT_SMALL, WHITE, scale);
+            let label = paint.label(&text, FONT_SMALL, pal().white, scale);
             let below = |h: i32| Point::from((rect.loc.x + (rect.size.w - label.size.w) / 2, rect.loc.y + h));
             match &card.of {
                 Of::Display(_) => {
@@ -318,7 +318,7 @@ impl Chooser {
                         let at = frame.loc + Point::from(((thumb_box.w - size.w) / 2, (thumb_box.h - size.h) / 2));
                         elements.extend(thumb.shell_sized(renderer, at, size, scale, 1.0));
                     }
-                    elements.extend(paint.rounded(thumb_box, RADIUS_SMALL / 2, HOLE, scale).shell(renderer, frame.loc, scale, 1.0));
+                    elements.extend(paint.rounded(thumb_box, RADIUS_SMALL / 2, pal().hole, scale).shell(renderer, frame.loc, scale, 1.0));
                 }
                 Of::Window(window) => {
                     let info = crate::ipc::ipc_window(window);
@@ -334,13 +334,13 @@ impl Chooser {
                     elements.extend(app_mark(paint, renderer, ready, Some(initial), icon_rect, scale, 1.0));
                 }
             }
-            let color = if pressed || (i == open.at && open.touch.is_none()) { RAISED } else { HOLE };
+            let color = if pressed || (i == open.at && open.touch.is_none()) { pal().raised } else { pal().hole };
             backs.push((*rect, color));
         }
         for (rect, color) in backs {
             elements.extend(paint.rounded(rect.size, RADIUS, color, scale).shell(renderer, rect.loc, scale, 1.0));
         }
-        elements.extend(paint.rounded(sheet.rect.size, RADIUS_LARGE, OSD_BG, scale).shell(renderer, sheet.rect.loc, scale, 1.0));
+        elements.extend(paint.rounded(sheet.rect.size, RADIUS_LARGE, pal().osd_bg, scale).shell(renderer, sheet.rect.loc, scale, 1.0));
         let backdrop = self.backdrop.get_or_insert_with(|| SolidColorBuffer::new((1, 1), [0.0; 4]));
         backdrop.update(cx.viewport.size, [0.0, 0.0, 0.0, BACKDROP * shown]);
         elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(backdrop, cx.viewport.loc.to_physical_precise_round(scale), scale, 1.0, Kind::Unspecified)));

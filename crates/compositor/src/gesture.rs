@@ -103,8 +103,31 @@ pub struct ActionSwipe {
 
 impl Subline {
     /// Every touch, live or replayed from a trace, enters here in device coordinates.
+    /// The displays a finger acts on draw again, before and after: a finger landing brings its
+    /// display to hand.
     pub fn on_touch(&mut self, t_us: u64, event: TouchEvent) {
-        self.request_redraw();
+        self.redraw_where_input_is();
+        self.on_touch_routed(t_us, event);
+        self.redraw_where_input_is();
+    }
+
+    fn on_touch_routed(&mut self, t_us: u64, event: TouchEvent) {
+        if self.input_pad_takes(event) {
+            self.input_pad_touch(t_us, event);
+            return;
+        }
+        if event == TouchEvent::Cancel {
+            self.input_pad_cancel();
+        }
+        // The pad's strip and panels: its display at hand for the finger, the keyboard elsewhere.
+        if let Some(pad) = self.input_pad_shell(event) {
+            self.with_display_at(pad, |s| s.on_touch_here(t_us, event));
+            return;
+        }
+        self.on_touch_here(t_us, event);
+    }
+
+    fn on_touch_here(&mut self, t_us: u64, event: TouchEvent) {
         // A touch acts on the display it lands on: its grid, its shell. Further fingers join it.
         if matches!(event, TouchEvent::Down { .. }) {
             self.cursor.visible = false;
@@ -188,7 +211,7 @@ impl Subline {
                     };
                     // Zooming by the spread's ratio keeps the content under the fingers.
                     let height = self.extent(Axis::Vertical);
-                    let zoom = self.desk().camera.zoom(Instant::now());
+                    let zoom = self.desk().camera.view_zoom(Instant::now());
                     self.gesture_begin(fingers, gesture, height, zoom / (spread * height));
                 }
                 Output::SwipeUpdate { delta } if self.zoom_swipe.is_some() => self.zoom_swipe_update(delta),
@@ -318,7 +341,7 @@ impl Subline {
                 if to == Level::Whole || from == Level::Ribbon {
                     self.whole_pan_reset();
                 }
-                self.zoom_swipe = Some(ZoomSwipe { from, to, base: self.desk().camera.zoom(Instant::now()), gain });
+                self.zoom_swipe = Some(ZoomSwipe { from, to, base: self.desk().camera.view_zoom(Instant::now()), gain });
             }
             GestureBound::Action(action) => {
                 let mm = along * self.recognizer.config.screen_mm.1 / self.extent(Axis::Vertical);
@@ -382,8 +405,10 @@ impl Subline {
             drag.past_commit = past;
             self.haptic("tick");
         }
+        // The drag is a motion that moves: the frame's tick lays the windows out at it. The dock
+        // fades with it from the first step, however fast the steps come.
         self.drag = Some(drag);
-        self.reposition();
+        self.dock_fade_tick(Instant::now());
         self.request_redraw();
     }
 

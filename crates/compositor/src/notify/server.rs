@@ -66,6 +66,8 @@ impl Server {
             resident: flag("resident"),
             expires: (expire_timeout > 0).then(|| now + Duration::from_millis(expire_timeout as u64)),
             arrived: now,
+            came: subline_desktop::time::epoch(),
+            answer: None,
             x: Slide::default(),
             y: Slide::default(),
         };
@@ -127,6 +129,7 @@ impl Subline {
     /// Holds the notification name while this session serves notifications and the settings
     /// say so; let go, another daemon may take it.
     pub fn notes_follow(&mut self) {
+        self.notes.stamps = self.settings.choice("notifications.time_format") == "absolute";
         let want = self.notes_wanted();
         if want && self.note_bus.conn.is_none() && !self.note_bus.starting {
             let handle = self.loop_handle.clone();

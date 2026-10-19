@@ -145,8 +145,24 @@ fn with_no_gap_the_labels_lie_over_the_tiles_and_their_buttons_still_close() {
 }
 
 #[test]
+fn labels_at_the_bottom_lie_over_the_tiles_bottom_and_close_from_there() {
+    let compositor = Compositor::start_configured("1520x952", 0, &format!("{}[overview]\nlabels_at = \"bottom\"\n", common::FIXED));
+    let windows = three_columns(&compositor);
+    enter_overview(&compositor);
+    // c's tile is 760x460 at the center, from y 254 to 714: its label row the bottom 36 px.
+    let shot = compositor.screenshot();
+    assert_ne!(shot.pixel((1122, 696)), [0x80; 3], "the button over the window's bottom");
+    assert_eq!(shot.pixel((1122, 272)), [0x80; 3], "nothing over its top");
+    assert_eq!(shot.pixel((760, 400)), [0x80; 3]);
+    compositor.replay_finger(&[(0, 1122.0 / 1520.0, 696.0 / 952.0)]);
+    wait_for("c to close", || (!apps(&compositor).contains(&"test.c".to_owned())).then_some(()));
+    assert!(windows[2].closed.load(Ordering::Relaxed));
+    assert_eq!(compositor.state().view, View::Overview);
+}
+
+#[test]
 fn the_list_and_the_tiles_labels_can_be_turned_off() {
-    let compositor = Compositor::start_fixed("1520x952", 0);
+    let compositor = Compositor::start_configured("1520x952", 0, &format!("{}[overview]\nlist = true\n", common::FIXED));
     let windows = three_columns(&compositor);
     let start = compositor.active_workspace();
     enter_overview(&compositor);
@@ -174,7 +190,7 @@ fn the_list_and_the_tiles_labels_can_be_turned_off() {
 
 #[test]
 fn holding_a_workspaces_close_button_closes_its_windows() {
-    let compositor = Compositor::start_dynamic("1520x952", 0);
+    let compositor = Compositor::start_configured("1520x952", 0, &format!("{}[overview]\nlist = true\n", common::DYNAMIC));
     let windows = three_columns(&compositor);
     compositor.action(Action::FocusWorkspaceDown);
     let other = TestWindow::open(&compositor.wayland, "test.d", 0xff808080);

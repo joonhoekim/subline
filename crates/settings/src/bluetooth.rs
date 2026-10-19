@@ -21,7 +21,7 @@ use crate::{
     pages::PageCtx,
     system::{self, System, SystemPage},
     ui::Rows,
-    widgets,
+    widgets::{self, RadioRow},
 };
 
 const BLUEZ: &str = "org.bluez";
@@ -118,7 +118,9 @@ impl Agent {
 
 struct Page {
     sys: System,
-    power: adw::SwitchRow,
+    power: RadioRow,
+    /// The power switched, until BlueZ answers.
+    turning: Cell<Option<bool>>,
     mine: Rows,
     others: Rows,
     searching: gtk::Spinner,
@@ -137,9 +139,8 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
 fn build(sys: System) -> Rc<Page> {
     let page = sys.page.clone();
     let top = adw::PreferencesGroup::new();
-    let power = adw::SwitchRow::new();
-    power.set_title(&tr!("page-bluetooth"));
-    top.add(&power);
+    let power = RadioRow::new(&tr!("page-bluetooth"));
+    top.add(&power.row);
     page.add(&top);
     let mine = Rows::new(&tr!("bluetooth-mine"), &tr!("bluetooth-mine-empty"));
     let others = Rows::new(&tr!("bluetooth-others"), &tr!("bluetooth-searching"));
@@ -152,6 +153,7 @@ fn build(sys: System) -> Rc<Page> {
     let this = Rc::new(Page {
         sys,
         power,
+        turning: Cell::new(None),
         mine,
         others,
         searching,
@@ -163,9 +165,9 @@ fn build(sys: System) -> Rc<Page> {
     });
     {
         let weak = Rc::downgrade(&this);
-        this.power.connect_active_notify(move |row| {
+        this.power.connect_switched(move |on| {
             if let Some(this) = weak.upgrade() {
-                this.set_powered(row.is_active());
+                this.set_powered(on);
             }
         });
     }
@@ -216,15 +218,12 @@ pub async fn shutdown(bus: &Connection) {
 
 impl Page {
     fn render(self: &Rc<Self>, adapter: Option<Adapter>, devices: Vec<Device>) {
-        let powered = adapter.as_ref().is_some_and(|a| a.powered);
+        let shown = self.turning.get().unwrap_or(adapter.as_ref().is_some_and(|a| a.powered));
         self.adapter.replace(adapter.clone());
-        self.power.set_sensitive(adapter.is_some());
-        self.power.set_subtitle(&if adapter.is_none() { tr!("bluetooth-no-adapter") } else { String::new() });
-        if self.power.is_active() != powered {
-            self.power.set_active(powered);
-        }
-        self.mine.group.set_visible(powered);
-        self.others.group.set_visible(powered);
+        self.power.row.set_sensitive(adapter.is_some());
+        self.show_power();
+        self.mine.group.set_visible(shown);
+        self.others.group.set_visible(shown);
         let (mine, others) = split(&devices);
         let mine: Vec<String> = mine.iter().map(|d| d.path.clone()).collect();
         let others: Vec<String> = others.iter().map(|d| d.path.clone()).collect();
@@ -299,16 +298,39 @@ impl Page {
         });
     }
 
+    fn show_power(&self) {
+        let adapter = self.adapter.borrow();
+        let turning = self.turning.get();
+        let line = match (turning, adapter.is_some()) {
+            (Some(true), _) => tr!("bluetooth-turning-on"),
+            (Some(false), _) => tr!("bluetooth-turning-off"),
+            (None, false) => tr!("bluetooth-no-adapter"),
+            (None, true) => String::new(),
+        };
+        self.power.show(adapter.as_ref().is_some_and(|a| a.powered), turning, false, &line);
+    }
+
+    /// BlueZ answers once the adapter is there, which takes a moment; until then the switch shows
+    /// the wait and takes no second switch.
     fn set_powered(self: &Rc<Self>, on: bool) {
         let Some(adapter) = self.adapter.borrow().clone() else { return };
-        if adapter.powered == on {
+        if self.turning.get().is_some() {
             return;
         }
+        self.turning.set(Some(on));
+        self.show_power();
         let this = self.clone();
         glib::spawn_future_local(async move {
-            if let Err(err) = bus::set(&this.sys.bus, BLUEZ, &adapter.path, ADAPTER, "Powered", on).await {
-                this.sys.ui.report(&if on { tr!("bluetooth-on-failed") } else { tr!("bluetooth-off-failed") }, bus::error_name(&err));
+            match bus::set(&this.sys.bus, BLUEZ, &adapter.path, ADAPTER, "Powered", on).await {
+                Ok(()) => {
+                    if let Some(a) = this.adapter.borrow_mut().as_mut() {
+                        a.powered = on;
+                    }
+                }
+                Err(err) => this.sys.ui.report(&if on { tr!("bluetooth-on-failed") } else { tr!("bluetooth-off-failed") }, bus::error_name(&err)),
             }
+            this.turning.set(None);
+            this.show_power();
             this.sys.kick();
         });
     }

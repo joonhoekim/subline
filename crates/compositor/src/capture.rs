@@ -31,7 +31,7 @@ use smithay::{
     },
 };
 
-use crate::{render::CLEAR, state::Subline};
+use crate::{render::clear, state::Subline};
 
 /// What a copy is made of: a display, or one window alone (made at any display's frame).
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -137,7 +137,7 @@ impl ReadBack for GlesRenderer {
         let mapping = {
             let mut target = self.bind(&mut texture).map_err(|e| e.to_string())?;
             let mut damage = OutputDamageTracker::new(size, scale, transform);
-            damage.render_output(self, &mut target, 0, elements, CLEAR).map_err(|e| format!("{e:?}"))?;
+            damage.render_output(self, &mut target, 0, elements, clear()).map_err(|e| format!("{e:?}"))?;
             self.copy_framebuffer(&target, Rectangle::from_size((size.w, size.h).into()), Fourcc::Abgr8888).map_err(|e| e.to_string())?
         };
         Ok(self.map_texture(&mapping).map_err(|e| e.to_string())?.to_vec())
@@ -150,7 +150,7 @@ impl ReadBack for PixmanRenderer {
         let mapping = {
             let mut target = self.bind(&mut image).map_err(|e| e.to_string())?;
             let mut damage = OutputDamageTracker::new(size, scale, transform);
-            damage.render_output(self, &mut target, 0, elements, CLEAR).map_err(|e| format!("{e:?}"))?;
+            damage.render_output(self, &mut target, 0, elements, clear()).map_err(|e| format!("{e:?}"))?;
             self.copy_framebuffer(&target, Rectangle::from_size((size.w, size.h).into()), Fourcc::Abgr8888).map_err(|e| e.to_string())?
         };
         Ok(self.map_texture(&mapping).map_err(|e| e.to_string())?.to_vec())

@@ -22,7 +22,7 @@ pub use media::MediaView;
 pub use tray::TrayView;
 
 use crate::providers::Consumer;
-use crate::theme::{PANEL_BG, RADIUS_LARGE};
+use crate::{theme::RADIUS_LARGE, look::pal};
 use crate::{
     motion::{Reveal, Slide},
     render::ShellElement,
@@ -115,8 +115,9 @@ pub struct Panel {
     pub media: MediaView,
     pub calendar: CalendarView,
     pub tray: TrayView,
-    /// The middle of its background.
+    /// The middle of its background, and of its outline where the look outlines cards.
     bg: smithay::backend::renderer::element::solid::SolidColorBuffer,
+    edge: smithay::backend::renderer::element::solid::SolidColorBuffer,
 }
 
 impl std::fmt::Debug for Panel {
@@ -538,7 +539,18 @@ impl Panel {
         if tabs.len() > 1 {
             elements.extend(tab_header_elements(paint, renderer, scale, panel, &tabs, pos));
         }
-        elements.extend(crate::draw::rounded_slab(paint, renderer, &mut self.bg, panel, RADIUS_LARGE, PANEL_BG, scale, 1.0));
+        let radius = crate::parts::radius(RADIUS_LARGE);
+        if crate::parts::outlined() {
+            let (inner, r) = crate::parts::inside(panel, radius);
+            elements.extend(crate::draw::rounded_slab(paint, renderer, &mut self.bg, inner, r, pal().panel_bg, scale, 1.0));
+            if crate::parts::see_through(pal().panel_bg) {
+                elements.extend(paint.ring(panel.size, radius, crate::parts::edge(), pal().edge, scale).shell(renderer, panel.loc, scale, 1.0));
+            } else {
+                elements.extend(crate::draw::rounded_slab(paint, renderer, &mut self.edge, panel, radius, pal().edge, scale, 1.0));
+            }
+        } else {
+            elements.extend(crate::draw::rounded_slab(paint, renderer, &mut self.bg, panel, radius, pal().panel_bg, scale, 1.0));
+        }
         elements
     }
 }
@@ -581,13 +593,18 @@ impl Subline {
     }
 
     /// The monitor, the players and the calendars are watched while their tab is in sight
-    /// anywhere, on a screen that is on and not locked; the calendars for the days in sight.
+    /// anywhere, on a screen that is on and not locked; the calendars for the days in sight. The
+    /// monitor also while a strip shows its readings.
     pub fn pages_watch(&mut self, now: Instant) {
         let tabs = self.panel_tabs(PanelKind::Notifications);
         let shown = !self.power.display_off && !self.lock.locked;
         let seeing = |page| if shown { self.panels().filter(|p| p.sees_page(&tabs, page, now)).count() } else { 0 };
         let (monitor, media) = (seeing(PageId::Monitor), seeing(PageId::Media));
         self.providers_watch(Consumer::Monitor, monitor);
+        // A screen off shows no strip: its battery, network and Bluetooth wait for it to come on.
+        self.providers_watch(Consumer::Strip, (!self.power.display_off) as usize);
+        let strips = if shown && self.strip_reserve() > 0 && self.settings.flag("strip.monitor") { (0..self.displays.list.len()).filter(|&d| !self.strip_covered(d)).count() } else { 0 };
+        self.providers_watch(Consumer::StripMonitor, strips);
         self.providers_watch(Consumer::Media, media);
         let mut calendars: Vec<_> = if shown { self.panels().filter(|p| p.sees_page(&tabs, PageId::Calendar, now)).map(|p| p.calendar_days(now)).collect() } else { Vec::new() };
         // The own lock screen shows today, and the battery.

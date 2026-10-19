@@ -21,10 +21,10 @@ use subline_gesture::{Axis, TouchEvent};
 use subline_i18n::tr;
 use subline_ipc::View;
 
-use crate::theme::{FONT, LONG_PRESS, MUTED, PANEL_BG, RADIUS, RADIUS_LARGE, RADIUS_SMALL, RAISED, WHITE};
+use crate::{theme::{LONG_PRESS, RADIUS_LARGE, RADIUS_SMALL}, look::pal};
 use crate::{
     displays::Desk,
-    draw::{self, Initial, app_tile_color},
+    draw::{self, Initial, MENU_GAP, MENU_PAD, MENU_W, app_tile_color},
     home::Home,
     ipc::ipc_window,
     motion::{Motion, Reveal, Scroller, Slide},
@@ -32,9 +32,9 @@ use crate::{
     render::ShellElement,
     state::Subline,
     surfaces::{Cx, Draw, Fx, Here, Memo},
-    text::Block,
     touch::{LongPress, TouchTrack},
 };
+use crate::look::{Role, role, role_f32};
 
 const TILE: i32 = 52;
 const GAP: i32 = 12;
@@ -42,18 +42,12 @@ const PAD: i32 = 12;
 const MARGIN: i32 = 16;
 /// From the screen's bottom to the dock's top.
 pub const DOCK_H: i32 = MARGIN + TILE + 2 * PAD;
-/// The panels' color at 92%, premultiplied.
-const BACKDROP: [u8; 4] = [30, 33, 38, 235];
-const BACKDROP_LIGHT: [u8; 4] = [56, 60, 67, 235];
-const OUTLINE: [u8; 4] = [80, 80, 80, 80];
 const SEPARATOR: (i32, i32) = (2, 32);
-const SEPARATOR_COLOR: [u8; 4] = [64, 64, 64, 64];
 /// The separator's place among the icons' places; no app_id has a NUL in it.
 const SEPARATOR_KEY: &str = "\0separator";
 const DOT: i32 = 5;
 const BAR: i32 = 16;
 const DOT_GAP: i32 = 2;
-const DOT_COLOR: [u8; 4] = [190, 190, 190, 255];
 const INITIAL_FONT: f32 = 24.0;
 const PRESSED: f64 = 0.9;
 const LIFT: f64 = 1.1;
@@ -61,11 +55,6 @@ const UNPINNING: f64 = 0.75;
 /// Logical px/s at the very ends of an overflowing row while an icon is held there.
 const AUTOSCROLL: f64 = 360.0;
 const HINT_FONT: f32 = 14.0;
-const MENU_W: i32 = 220;
-const MENU_PAD: i32 = 6;
-const MENU_TITLE: i32 = 40;
-const MENU_ROW: i32 = 56;
-const MENU_GAP: i32 = 8;
 /// How far into a cell move, as a share of the screen, the dock is gone.
 const FADE_SPAN: f64 = 0.15;
 /// Against the spring's own: out quickly, back in gently.
@@ -135,6 +124,8 @@ struct DockDrag {
     /// 1 while letting go would unpin it.
     unpinning: Slide,
     scrolled_at: Option<Instant>,
+    /// Brought from home: away from the pinned apps it stays where it was, never unpinned.
+    keep: bool,
 }
 
 impl DockDrag {
@@ -192,7 +183,6 @@ const HANDLE: (i32, i32) = (120, 5);
 const HANDLE_GAP: i32 = 8;
 const KEYBOARD_HINT: (i32, i32) = (5, 72);
 // Premultiplied alpha; grey, white is too bright.
-const HANDLE_COLOR: [f32; 4] = [0.33, 0.33, 0.33, 0.6];
 
 /// What the dock reads besides its display's scene, and the overview's place a held icon would
 /// open its app at, which the tiles draw.
@@ -216,6 +206,25 @@ fn dock_key(home: &mut Home, id: &str) -> (Option<usize>, String) {
     let app = if id.is_empty() { None } else { home.find(id) };
     let key = app.and_then(|i| home.app(i)).map_or_else(|| id.to_owned(), |a| a.id.clone());
     (app, key)
+}
+
+/// The pinned entries but `item`'s, one per app; `item`'s own entry and its place among them.
+fn others_pinned(kit: &mut DockKit, item: &Item) -> (Vec<String>, Option<String>, Option<usize>) {
+    let (mut pinned, mut entry, mut from) = (Vec::new(), None, None);
+    let mut seen: Vec<(Option<usize>, String)> = Vec::new();
+    for raw in kit.pinned.clone() {
+        let (app, key) = dock_key(kit.home, &raw);
+        if item.same(app, &key) {
+            if entry.is_none() {
+                from = Some(pinned.len());
+                entry = Some(raw);
+            }
+        } else if !seen.iter().any(|(a, k)| same_app((*a, k), (app, &key))) {
+            pinned.push(raw);
+        }
+        seen.push((app, key));
+    }
+    (pinned, entry, from)
 }
 
 /// A cell move under way, outside the overview: whether a finger has it, and how far it is
@@ -296,7 +305,8 @@ impl Dock {
         let fade = self.fade(scene, cx.frame);
         let view = cx.viewport;
         let items = self.items(scene, kit);
-        if items.is_empty() {
+        // An app brought from home finds an empty dock to land on.
+        if items.is_empty() && self.drag().is_none() {
             return None;
         }
         let n = items.len() as i32;
@@ -366,7 +376,7 @@ impl Dock {
         }
         let view = cx.viewport;
         let loc = (view.loc.x + (view.size.w - HANDLE.0) / 2, view.loc.y + view.size.h - HANDLE_GAP - HANDLE.1);
-        let buffer = self.handle.get_or_insert_with(|| SolidColorBuffer::new(HANDLE, HANDLE_COLOR));
+        let buffer = self.handle.get_or_insert_with(|| SolidColorBuffer::new(HANDLE, role_f32(Role::DockHandle)));
         let loc: Point<i32, Logical> = loc.into();
         Some(SolidColorRenderElement::from_buffer(buffer, loc.to_physical_precise_round(scale), scale, 1.0, Kind::Unspecified))
     }
@@ -381,7 +391,7 @@ impl Dock {
         let zone_h = view.loc.y + view.size.h - zone_top;
         let loc: Point<i32, Logical> =
             (view.loc.x + view.size.w - HANDLE_GAP - KEYBOARD_HINT.0, zone_top + (zone_h - KEYBOARD_HINT.1) / 2).into();
-        let buffer = self.keyboard_hint.get_or_insert_with(|| SolidColorBuffer::new(KEYBOARD_HINT, HANDLE_COLOR));
+        let buffer = self.keyboard_hint.get_or_insert_with(|| SolidColorBuffer::new(KEYBOARD_HINT, role_f32(Role::DockHandle)));
         Some(SolidColorRenderElement::from_buffer(buffer, loc.to_physical_precise_round(scale), scale, 1.0, Kind::Unspecified))
     }
 
@@ -402,9 +412,13 @@ impl Dock {
             let (dx, dy) = self.shifts.get(&item.key).map_or((0.0, 0.0), |(x, y)| (x.value(now), y.value(now)));
             let tile = Rectangle::new(tile.loc + Point::from((dx.round() as i32, dy.round() as i32)), tile.size);
             if !item.windows.is_empty() {
-                let w = if item.focused { BAR } else { DOT };
+                let w = if item.focused && !crate::parts::toggle_dot() { BAR } else { DOT };
                 let mark = Rectangle::<i32, Logical>::new((tile.loc.x + (TILE - w) / 2, tile.loc.y + TILE + DOT_GAP).into(), (w, DOT).into());
-                let color = if item.focused { WHITE } else { DOT_COLOR };
+                let color = match (item.focused, crate::parts::toggle_dot()) {
+                    (true, _) => pal().white,
+                    (false, true) => pal().muted,
+                    (false, false) => role(Role::DockDot),
+                };
                 parts.extend(paint.rounded(mark.size, DOT / 2, color, scale).shell(renderer, mark.loc, scale, layout.alpha));
             }
             let center = tile.to_f64().loc + Point::from((TILE as f64 / 2.0, TILE as f64 / 2.0));
@@ -413,18 +427,26 @@ impl Dock {
         if let Some(line) = layout.separator {
             let dx = self.shifts.get(SEPARATOR_KEY).map_or(0, |(x, _)| x.value(now).round() as i32);
             let line = Rectangle::new(line.loc + Point::from((dx, 0)), line.size);
-            parts.extend(paint.rounded(line.size, 1, SEPARATOR_COLOR, scale).shell(renderer, line.loc, scale, layout.alpha));
+            parts.extend(paint.rounded(line.size, 1, role(Role::DockSeparator), scale).shell(renderer, line.loc, scale, layout.alpha));
         }
         let wider = self.width.as_ref().map_or(0, |(_, m)| m.value(now).round() as i32);
         let widen = |r: Rectangle<i32, Logical>| Rectangle::<i32, Logical>::new((r.loc.x - wider / 2, r.loc.y).into(), (r.size.w + wider, r.size.h).into());
         let (clip, backdrop) = (widen(layout.clip), widen(layout.backdrop));
         elements.extend(crate::draw::cropped(parts, clip.to_physical_precise_round(scale), scale));
-        let outline = cx.settings.choice("dock.backdrop") == "outline";
-        let panel = paint.rounded(backdrop.size, RADIUS_LARGE, if outline { BACKDROP } else { BACKDROP_LIGHT }, scale);
+        let looked = crate::parts::outlined();
+        let outline = looked || cx.settings.choice("dock.backdrop") == "outline";
+        let fill = match (looked, outline) {
+            (true, _) => pal().osd_bg,
+            (false, true) => role(Role::DockBackdrop),
+            (false, false) => role(Role::DockBackdropLight),
+        };
+        let radius = crate::parts::radius(RADIUS_LARGE);
+        let panel = paint.rounded(backdrop.size, radius, fill, scale);
         elements.extend(panel.shell(renderer, backdrop.loc, scale, layout.alpha));
         if outline {
-            let ring = Rectangle::<i32, Logical>::new((backdrop.loc.x - 1, backdrop.loc.y - 1).into(), (backdrop.size.w + 2, backdrop.size.h + 2).into());
-            let edge = paint.rounded(ring.size, RADIUS_LARGE + 1, OUTLINE, scale);
+            let e = if looked { crate::parts::edge() } else { 1 };
+            let ring = Rectangle::<i32, Logical>::new((backdrop.loc.x - e, backdrop.loc.y - e).into(), (backdrop.size.w + 2 * e, backdrop.size.h + 2 * e).into());
+            let edge = paint.rounded(ring.size, radius + e, if looked { pal().edge } else { role(Role::DockOutline) }, scale);
             elements.extend(edge.shell(renderer, ring.loc, scale, layout.alpha));
         }
         elements
@@ -460,9 +482,9 @@ impl Dock {
             let Draw { renderer, paint, scale, .. } = draw;
             let (renderer, scale) = (&mut **renderer, *scale);
             let text = &tr!("dock-unpin");
-            let size = paint.label(text, HINT_FONT, WHITE, scale).size + (2 * MENU_PAD + 8, 2 * MENU_PAD).into();
+            let size = paint.label(text, HINT_FONT, pal().white, scale).size + (2 * MENU_PAD + 8, 2 * MENU_PAD).into();
             let pill = Point::from(((center.x - size.w as f64 / 2.0).round() as i32, (center.y - TILE as f64 * k / 2.0).round() as i32 - MENU_GAP - size.h));
-            elements.extend(draw::pill(paint, renderer, text, HINT_FONT, WHITE, PANEL_BG, Rectangle::new(pill, size), scale, alpha));
+            elements.extend(draw::pill(paint, renderer, text, HINT_FONT, pal().white, pal().panel_bg, Rectangle::new(pill, size), scale, alpha));
         }
         elements.extend(icon(home, draw, &item, center, k, 1.0));
         elements
@@ -478,15 +500,9 @@ impl Dock {
             choices.push(Choice::CloseAll);
         }
         choices.push(if item.pinned { Choice::Unpin } else { Choice::Pin });
-        let h = 2 * MENU_PAD + MENU_TITLE + choices.len() as i32 * MENU_ROW;
         let x = (tile.loc.x + TILE / 2 - MENU_W / 2).clamp(view.loc.x + MARGIN, view.loc.x + view.size.w - MARGIN - MENU_W);
-        let panel = Rectangle::new((x, layout.backdrop.loc.y - MENU_GAP - h).into(), (MENU_W, h).into());
-        let rows = choices
-            .into_iter()
-            .zip(0..)
-            .map(|(c, i)| (Rectangle::new((x + MENU_PAD, panel.loc.y + MENU_PAD + MENU_TITLE + i * MENU_ROW).into(), (MENU_W - 2 * MENU_PAD, MENU_ROW).into()), c))
-            .collect();
-        Some((panel, item.clone(), rows))
+        let (panel, rows) = draw::menu_place(x, layout.backdrop.loc.y, choices.len(), true);
+        Some((panel, item.clone(), rows.into_iter().zip(choices).collect()))
     }
 
     fn menu_elements<R>(&self, cx: &Cx, home: &mut Home, draw: &mut Draw<R>, layout: &DockLayout) -> Vec<ShellElement<R>>
@@ -499,31 +515,21 @@ impl Dock {
             Some(DockTouch { target: Target::Menu(Some(c)), track: TouchTrack { axis: None, .. }, .. }) => Some(*c),
             _ => None,
         };
-        let Draw { renderer, paint, scale, .. } = draw;
-        let (renderer, scale) = (&mut **renderer, *scale);
-        let mut elements = Vec::new();
         let name = name(home, &item);
-        let title = paint.fit(&name, FONT, MENU_W - 4 * MENU_PAD);
-        let label = paint.block(&title, FONT, MUTED, scale, Block { width: 0, lines: 1, bold: true });
-        let loc = Point::from((panel.loc.x + 3 * MENU_PAD, panel.loc.y + MENU_PAD + (MENU_TITLE - label.size.h) / 2));
-        elements.extend(label.shell(renderer, loc, scale, 1.0));
-        let mut shades = Vec::new();
-        for (row, choice) in rows {
-            let text = match choice {
-                Choice::CloseAll => tr!("dock-close-all"),
-                Choice::Pin => tr!("dock-pin"),
-                Choice::Unpin => tr!("dock-unpin"),
-            };
-            let label = paint.label(&text, FONT, WHITE, scale);
-            let loc = Point::from((row.loc.x + 2 * MENU_PAD, row.loc.y + (row.size.h - label.size.h) / 2));
-            elements.extend(label.shell(renderer, loc, scale, 1.0));
-            if pressed == Some(choice) {
-                shades.extend(paint.rounded(row.size, RADIUS - MENU_PAD, RAISED, scale).shell(renderer, row.loc, scale, 1.0));
-            }
-        }
-        elements.extend(shades);
-        elements.extend(paint.rounded(panel.size, RADIUS, PANEL_BG, scale).shell(renderer, panel.loc, scale, 1.0));
-        elements
+        let Draw { renderer, paint, scale, .. } = draw;
+        let pressed = pressed.and_then(|p| rows.iter().position(|(_, c)| *c == p));
+        let rows: Vec<_> = rows
+            .into_iter()
+            .map(|(row, choice)| {
+                let text = match choice {
+                    Choice::CloseAll => tr!("dock-close-all"),
+                    Choice::Pin => tr!("dock-pin"),
+                    Choice::Unpin => tr!("dock-unpin"),
+                };
+                (row, text)
+            })
+            .collect();
+        draw::menu(paint, &mut **renderer, panel, &name, &rows, pressed, *scale)
     }
 
     pub fn tick(&mut self, cx: &mut Cx, scene: &Scene, kit: &mut DockKit, now: Instant) {
@@ -799,20 +805,7 @@ impl Dock {
     fn lift(&mut self, cx: &mut Cx, scene: &Scene, kit: &mut DockKit, key: &str, start: Point<f64, Logical>, pos: Point<f64, Logical>) {
         let Some(layout) = self.layout(cx, scene, kit) else { return };
         let Some((tile, item)) = layout.tiles.iter().find(|(_, i)| i.key == key).cloned() else { return };
-        let (mut pinned, mut entry, mut from) = (Vec::new(), None, None);
-        let mut seen: Vec<(Option<usize>, String)> = Vec::new();
-        for raw in kit.pinned.clone() {
-            let (app, key) = dock_key(kit.home, &raw);
-            if item.same(app, &key) {
-                if entry.is_none() {
-                    from = Some(pinned.len());
-                    entry = Some(raw);
-                }
-            } else if !seen.iter().any(|(a, k)| same_app((*a, k), (app, &key))) {
-                pinned.push(raw);
-            }
-            seen.push((app, key));
-        }
+        let (pinned, entry, from) = others_pinned(kit, &item);
         let now = Instant::now();
         self.scroll.slide = Slide::at(self.scroll.value(now).clamp(0.0, layout.max_scroll));
         self.menu = None;
@@ -826,6 +819,7 @@ impl Dock {
             origin: (layout.backdrop.loc.x + PAD) as f64,
             unpinning: Slide::at(0.0),
             scrolled_at: None,
+            keep: false,
         };
         let Some(touch) = &mut self.touch else { return };
         touch.target = Target::Drag(Box::new(drag));
@@ -833,6 +827,43 @@ impl Dock {
         self.placed.remove(key);
         self.press(cx, Some(key.to_owned()), LIFT);
         self.drag_to(cx, scene, kit, pos);
+    }
+
+    /// Home's app `app` held and moved comes here as if lifted from the row, the finger's
+    /// `track` with it, `grab` from the finger to its corner: let go among the pinned apps it is
+    /// pinned there. False when there is no dock to take it.
+    fn adopt(&mut self, cx: &mut Cx, scene: &Scene, kit: &mut DockKit, track: TouchTrack, app: usize, grab: Point<f64, Logical>) -> bool {
+        let Some(key) = kit.home.app(app).map(|a| a.id.clone()) else { return false };
+        let item = Item { key: key.clone(), app: Some(app), windows: Vec::new(), pinned: false, focused: false };
+        let (pinned, entry, from) = others_pinned(kit, &item);
+        let drag = DockDrag {
+            entry: entry.unwrap_or_else(|| key.clone()),
+            item,
+            slot: Some(from.unwrap_or(pinned.len())),
+            pinned,
+            from,
+            grab,
+            origin: 0.0,
+            unpinning: Slide::at(0.0),
+            scrolled_at: None,
+            keep: true,
+        };
+        let now = Instant::now();
+        let pos = track.last;
+        self.menu = None;
+        self.touch = Some(DockTouch { track, from: self.scroll.value(now), target: Target::Drag(Box::new(drag)) });
+        // The row's start with the app in it, as it is wherever it lands.
+        let Some(layout) = self.layout_now(cx, scene, kit) else {
+            self.touch = None;
+            return false;
+        };
+        if let Some(Target::Drag(drag)) = self.touch.as_mut().map(|t| &mut t.target) {
+            drag.origin = (layout.backdrop.loc.x + PAD) as f64;
+            drag.slot = drag.from;
+        }
+        self.press(cx, Some(key), LIFT);
+        self.drag_to(cx, scene, kit, pos);
+        true
     }
 
     /// Where the lifted icon would land: among the pinned apps by its center, or unpinned once it
@@ -855,7 +886,7 @@ impl Dock {
         *kit.target = open;
         let Some(Target::Drag(drag)) = self.touch.as_mut().map(|t| &mut t.target) else { return };
         let k = ((corner.x - drag.origin + scroll) / (TILE + GAP) as f64).round().max(0.0) as usize;
-        let slot = (!out && k <= drag.pinned.len()).then_some(k);
+        let slot = (!out && k <= drag.pinned.len()).then_some(k).or(if drag.keep { drag.from } else { None });
         let (was, unpinning) = (drag.from.is_some() && drag.slot.is_none(), drag.from.is_some() && slot.is_none() && !opening);
         drag.slot = slot;
         if was != unpinning {
@@ -1115,8 +1146,22 @@ impl Subline {
         self.request_redraw();
     }
 
+    /// The finger holding home's app `app` takes it to the dock at hand; false if there is none.
+    pub fn dock_adopt(&mut self, track: TouchTrack, app: usize, icon: Rectangle<i32, Logical>) -> bool {
+        let Some(here) = self.here_at_hand() else { return false };
+        // Held where the finger holds it on home, at the dock's size.
+        let k = TILE as f64 / icon.size.w.max(1) as f64;
+        let grab = (icon.loc.to_f64() - track.start).upscale(k);
+        let taken = self.with_dock(&here, |dock, cx, scene, kit, _, _| dock.adopt(cx, scene, kit, track, app, grab));
+        if taken {
+            self.haptic("tick");
+        }
+        taken
+    }
+
     fn dock_held(&mut self, output: &smithay::output::Output, press: LongPress) {
         let Some(here) = self.displays.index(output).and_then(|i| self.here(i)) else { return };
         self.parts(&here, |p| p.desk.dock.held(&mut p.cx, press));
     }
 }
+

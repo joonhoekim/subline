@@ -102,6 +102,8 @@ in
           # sessions from there.
           settings.default_session.command = "env XDG_DATA_DIRS=${config.services.displayManager.sessionData.desktops}/share ${lib.getExe cfg.package} --greeter";
         };
+        # Each session leaves its look here for the login screen (sticky: no one takes another's).
+        systemd.tmpfiles.rules = [ "d /var/lib/subline/looks 1777 root root -" ];
       })
     ]
   );

@@ -21,11 +21,11 @@ use subline_i18n::tr;
 use subline_ipc::View;
 
 use crate::{desktop::on_path, render::ShellElement, state::Subline};
+use crate::look::{Role, role_f32};
 
 /// Past this the card gives up.
 const LAUNCH_WAIT: Duration = Duration::from_secs(10);
 const CARD_OMEGA: f64 = 18.0;
-const CARD: [f32; 4] = [0.15, 0.16, 0.18, 1.0];
 const CARD_ICON: i32 = 96;
 const INITIAL_FONT: f32 = 28.0;
 
@@ -70,8 +70,18 @@ pub fn dies_with_us(command: &mut Command) -> &mut Command {
 
 impl Subline {
     pub fn open_settings(&mut self, page: Option<&str>) {
+        self.open_settings_at(page, None);
+    }
+
+    /// The settings app on `page`, `key`'s row picked out there.
+    pub fn open_settings_at(&mut self, page: Option<&str>, key: Option<&str>) {
         if on_path("subline-settings") {
-            self.launch(&page.map_or_else(|| "subline-settings".to_owned(), |page| format!("subline-settings --page {page}")), None);
+            let command = match (page, key) {
+                (Some(page), Some(key)) => format!("subline-settings --page {page} --key {key}"),
+                (Some(page), None) => format!("subline-settings --page {page}"),
+                _ => "subline-settings".to_owned(),
+            };
+            self.launch(&command, None);
             return;
         }
         let path = crate::settings::path();
@@ -92,7 +102,16 @@ impl Subline {
             });
         }
         let cursor = self.settings.number("appearance.cursor_size").round().to_string();
-        match Command::new("sh").arg("-c").arg(command).env("XCURSOR_SIZE", cursor).spawn() {
+        let mut child = Command::new("sh");
+        child.arg("-c").arg(command).env("XCURSOR_SIZE", cursor);
+        // An app that keeps one window hands the token to its running self, which then comes forward.
+        if self.settings.flag("launch.raise") {
+            let token = self.protocols.activation.create_external_token(None).0.to_string();
+            child.env("XDG_ACTIVATION_TOKEN", &token).env("DESKTOP_STARTUP_ID", &token);
+        } else {
+            child.env_remove("XDG_ACTIVATION_TOKEN").env_remove("DESKTOP_STARTUP_ID");
+        }
+        match child.spawn() {
             Ok(mut child) => {
                 // Reaped on its own thread so it does not linger as a zombie.
                 drop(std::thread::spawn(move || child.wait()));
@@ -112,6 +131,15 @@ impl Subline {
             _ if !home => {}
             _ if first => self.launch = Some(Launch { started: Instant::now(), window: Some(id), end: None, card: None }),
             _ => {}
+        }
+    }
+
+    /// A window already there came forward instead: the launch waits no more.
+    pub fn launch_raised(&mut self) {
+        if let Some(launch) = &mut self.launch
+            && launch.window.is_none()
+        {
+            launch.end.get_or_insert(Instant::now());
         }
     }
 
@@ -169,8 +197,8 @@ impl Subline {
         let icon = Rectangle::<i32, Logical>::new((rect.loc.x + (rect.size.w - side) / 2, rect.loc.y + (rect.size.h - side) / 2).into(), (side, side).into());
 
         let mut elements = Vec::new();
-        let buffer = card.buffer.get_or_insert_with(|| SolidColorBuffer::new((1, 1), CARD));
-        buffer.update(rect.size, CARD);
+        let buffer = card.buffer.get_or_insert_with(|| SolidColorBuffer::new((1, 1), role_f32(Role::WindowsLaunch)));
+        buffer.update(rect.size, role_f32(Role::WindowsLaunch));
         let backdrop = SolidColorRenderElement::from_buffer(buffer, rect.loc.to_physical_precise_round(scale), scale, alpha, Kind::Unspecified);
         let (icon_name, name) = (card.icon.clone(), card.name.clone());
         let px = (CARD_ICON as f64 * scale).round() as u32;

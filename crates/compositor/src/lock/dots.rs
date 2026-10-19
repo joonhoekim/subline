@@ -10,7 +10,7 @@ use super::{
     draw::{Align, Item, Items},
     model::{Hour, Model},
 };
-use crate::panel::monitor::figure::numeral_size;
+use crate::parts::figures::numeral_size;
 
 const LIT: [u8; 4] = [242, 242, 242, 255];
 const UNLIT: [u8; 4] = [38, 38, 38, 255];

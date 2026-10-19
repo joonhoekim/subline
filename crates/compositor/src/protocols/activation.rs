@@ -37,6 +37,7 @@ impl XdgActivationHandler for Subline {
             Some(parent) => parent,
             None => window,
         };
+        self.launch_raised();
         self.go_to_window(&target);
     }
 }

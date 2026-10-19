@@ -5,6 +5,11 @@ control-battery-full = { $percent }% · 충전 완료
 control-battery-charging = { $percent }% · 충전 중
 control-battery-charging-until = { $percent }% · 충전 중 · { $time } 후 완료
 control-battery-left = { $percent }% · { $time } 남음
+control-battery-word = 배터리
+control-battery-full-word = 충전 완료
+control-battery-charging-word = 충전 중
+control-battery-charging-until-word = 충전 중 · { $time } 후 완료
+control-battery-left-word = { $time } 남음
 control-wifi = Wi-Fi
 control-bluetooth = 블루투스
 control-rotation-lock = 회전 잠금
@@ -55,6 +60,10 @@ control-input = 입력
 control-password = 비밀번호
 control-join = 연결
 control-connect-failed = { $name }에 연결하지 못했어요
+control-turning-on = 켜는 중…
+control-turning-off = 끄는 중…
+control-turn-on-failed = 켜지 못했어요
+control-turn-off-failed = 끄지 못했어요
 control-hold = 길게 누르기
 
 ## 패널
@@ -130,6 +139,17 @@ dock-close-all = 모든 창 닫기
 
 home-search = 앱 검색
 home-no-apps = 찾는 앱이 없습니다
+home-unpin = 독에서 고정 해제
+home-hide = 홈에서 숨기기
+home-found-windows = 열린 창
+home-found-settings = 설정
+home-found-mine = 내 명령
+home-found-actions = 셸 동작
+home-found-run = 직접 실행
+home-run = 명령 실행
+home-run-terminal = 터미널에서 실행
+home-answer = 계산기
+home-copied = 복사함
 
 ## 빈 칸
 
@@ -196,3 +216,12 @@ lock-no-events = 남은 일정 없음
 share-title = 화면 공유
 share-displays = 디스플레이
 share-windows = 창
+control-input-pad = 입력판
+control-input-pad-alone = 다른 디스플레이 없음
+input-pad-title = 입력판
+input-pad-ask = 이 화면을 입력판으로 쓸까요?
+input-pad-ask-body = 다른 디스플레이가 붙었어요. 이 화면이 그 디스플레이의 키보드와 터치패드가 됩니다
+input-pad-ask-yes = 입력판으로 쓰기
+input-pad-hide-keys = 키보드 숨기기
+input-pad-show-keys = 키보드 보이기
+input-pad-touchpad = 터치패드

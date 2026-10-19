@@ -1,0 +1,9 @@
+# The dots look with amber dots: copy to ~/.config/subline/look/amber.toml and set
+# appearance.look = "amber".
+base = "dots"
+
+[colors]
+lit = "#ffb000"
+unlit = "#2a2010"
+text = "#ffd27a"
+edge = "#3a2c10"

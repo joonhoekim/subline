@@ -1,0 +1,12 @@
+[package]
+name = "subline-look"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+toml = { version = "1.1.7", features = ["preserve_order"] }
+
+[dev-dependencies]
+subline-desktop = { path = "../desktop" }

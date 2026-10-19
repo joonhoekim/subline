@@ -1,0 +1,171 @@
+//! Look files: the built-in ones, complete, and one's own, which start from a built-in look
+//! (`base`) and set colours, parts and what `follow` means. Data only: nothing in one runs or
+//! names another file, and anything it does not know makes it broken as a whole, so a typo is
+//! told, not guessed at.
+
+use std::path::{Path, PathBuf};
+
+use crate::{BUILT_IN, Card, Corners, Font, Look, Meter, Numbers, Palette, Parts, Role, System, Toggle, Tone, built_in, roles};
+
+/// Bigger than this, a look file is not read.
+pub const MAX_BYTES: u64 = 64 * 1024;
+const MAX_NAME: usize = 64;
+const COLORS: [&str; 22] = ["text", "dim", "muted", "faint", "dim_cool", "faint_cool", "accent", "amber", "red", "panel", "osd", "card", "raised", "field", "track", "hole", "edge", "lit", "unlit", "ground", "icon", "scrim"];
+const PARTS: [&str; 7] = ["numbers", "meter", "toggle", "card", "edge", "corners", "font"];
+
+/// `$XDG_CONFIG_HOME/subline/look`.
+pub fn dir() -> PathBuf {
+    let config = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()).map(PathBuf::from);
+    config.or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config"))).unwrap_or_else(|| PathBuf::from(".config")).join("subline/look")
+}
+
+/// Whether `name` can be a look file's name: no way out of the directory.
+fn valid_name(name: &str) -> bool {
+    !name.is_empty() && name.len() <= MAX_NAME && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// The file `name` reads, if it can be one.
+pub fn path(name: &str) -> Option<PathBuf> {
+    (valid_name(name) && built_in(name).is_none()).then(|| dir().join(format!("{name}.toml")))
+}
+
+/// The look files in `dir`, by name.
+pub fn found(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .filter_map(|e| {
+            let path = e.ok()?.path();
+            (path.extension()? == "toml").then_some(())?;
+            let name = path.file_stem()?.to_str()?.to_owned();
+            (valid_name(&name) && built_in(&name).is_none()).then_some(name)
+        })
+        .collect();
+    names.sort();
+    names
+}
+
+pub fn load(path: &Path) -> Result<Look, String> {
+    let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
+    if !meta.is_file() {
+        return Err("not a file".into());
+    }
+    if meta.len() > MAX_BYTES {
+        return Err(format!("bigger than {MAX_BYTES} bytes"));
+    }
+    parse(&std::fs::read_to_string(path).map_err(|e| e.to_string())?)
+}
+
+/// One's own look file.
+pub fn parse(text: &str) -> Result<Look, String> {
+    let table: toml::Table = text.parse().map_err(|e: toml::de::Error| e.message().to_owned())?;
+    let look = match table.get("base") {
+        None => crate::default(),
+        Some(v) => v.as_str().and_then(built_in).ok_or_else(|| format!("base: one of {}", BUILT_IN.join(", ")))?,
+    };
+    let (mut look, _) = apply(&table, look)?;
+    look.derive();
+    Ok(look)
+}
+
+/// A built-in look's file: every colour, part and `follow` given, no `base`.
+pub(crate) fn parse_built_in(name: &'static str, text: &str) -> Result<Look, String> {
+    let table: toml::Table = text.parse().map_err(|e: toml::de::Error| e.message().to_owned())?;
+    if table.contains_key("base") {
+        return Err("base: a built-in look starts from nothing".into());
+    }
+    let blank = Look {
+        palette: Palette { white: [0; 4], dim: [0; 4], muted: [0; 4], faint: [0; 4], dim_cool: [0; 4], faint_cool: [0; 4], accent: [0; 4], amber: [0; 4], red: [0; 4], panel_bg: [0; 4], osd_bg: [0; 4], card_bg: [0; 4], raised: [0; 4], field_bg: [0; 4], track: [0; 4], hole: [0; 4], edge: [0; 4], lit: [0; 4], unlit: [0; 4], ground: [0; 4], icon: [0; 4], scrim: [0; 4] },
+        parts: Parts { numbers: Numbers::Shell, meter: Meter::Bar, toggle: Toggle::Fill, card: Card::Fill, edge: 1, corners: Corners::Round, font: Font::Shell },
+        base: name,
+        system: System::List,
+        apps: Tone::Dark,
+        roles: [[0; 4]; roles::COUNT],
+        given: 0,
+    };
+    let (mut look, given) = apply(&table, blank)?;
+    look.derive();
+    if let Some(missing) = COLORS.iter().map(|c| format!("colors.{c}")).chain(PARTS.iter().map(|p| format!("parts.{p}"))).chain(["follow.system".to_owned()]).find(|k| !given.contains(k)) {
+        return Err(format!("{missing}: a built-in look gives everything"));
+    }
+    Ok(look)
+}
+
+/// `table` set onto `look`, and every key it gave.
+fn apply(table: &toml::Table, mut look: Look) -> Result<(Look, Vec<String>), String> {
+    let mut given = Vec::new();
+    for (key, value) in table {
+        match key.as_str() {
+            "base" => {}
+            "colors" => {
+                for (name, value) in value.as_table().ok_or("colors: a table")? {
+                    if let Some(section) = value.as_table() {
+                        for (role, value) in section {
+                            let key = format!("colors.{name}.{role}");
+                            let r = Role::by_name(name, role).ok_or_else(|| format!("{key}: not a colour of a surface"))?;
+                            look.roles[r as usize] = crate::premultiply(color(value, &key)?);
+                            look.given |= 1 << r as usize;
+                        }
+                        continue;
+                    }
+                    let key = format!("colors.{name}");
+                    let color = color(value, &key)?;
+                    *look.palette.slot(name).ok_or_else(|| format!("{key}: not a colour's name ({})", COLORS.join(", ")))? = color;
+                    given.push(key);
+                }
+            }
+            "parts" => {
+                for (name, value) in value.as_table().ok_or("parts: a table")? {
+                    part(&mut look.parts, name, value)?;
+                    given.push(format!("parts.{name}"));
+                }
+            }
+            "follow" => {
+                for (name, value) in value.as_table().ok_or("follow: a table")? {
+                    match name.as_str() {
+                        "system" => look.system = word(value, "follow.system", &[("list", System::List), ("dots", System::Dots)])?,
+                        "apps" => look.apps = word(value, "follow.apps", &[("dark", Tone::Dark), ("light", Tone::Light)])?,
+                        _ => return Err(format!("follow.{name}: not known (system, apps)")),
+                    }
+                    given.push(format!("follow.{name}"));
+                }
+            }
+            other => return Err(format!("{other}: not known (base, colors, parts, follow)")),
+        }
+    }
+    Ok((look, given))
+}
+
+fn part(parts: &mut Parts, name: &str, value: &toml::Value) -> Result<(), String> {
+    let key = format!("parts.{name}");
+    match name {
+        "numbers" => parts.numbers = word(value, &key, &[("shell", Numbers::Shell), ("dots", Numbers::Dots), ("segment", Numbers::Segment)])?,
+        "meter" => parts.meter = word(value, &key, &[("bar", Meter::Bar), ("dots", Meter::Dots)])?,
+        "toggle" => parts.toggle = word(value, &key, &[("fill", Toggle::Fill), ("dot", Toggle::Dot)])?,
+        "card" => parts.card = word(value, &key, &[("fill", Card::Fill), ("outline", Card::Outline)])?,
+        "corners" => parts.corners = word(value, &key, &[("round", Corners::Round), ("square", Corners::Square)])?,
+        "font" => parts.font = word(value, &key, &[("shell", Font::Shell), ("mono", Font::Mono)])?,
+        "edge" => parts.edge = value.as_integer().filter(|w| matches!(w, 1 | 2)).ok_or("parts.edge: 1 or 2")? as i32,
+        _ => return Err(format!("{key}: not a part ({})", PARTS.join(", "))),
+    }
+    Ok(())
+}
+
+fn word<T: Copy>(value: &toml::Value, key: &str, choices: &[(&str, T)]) -> Result<T, String> {
+    let names = || choices.iter().map(|(w, _)| *w).collect::<Vec<_>>().join(", ");
+    let text = value.as_str().ok_or_else(|| format!("{key}: one of {}", names()))?;
+    choices.iter().find(|(w, _)| *w == text).map(|(_, v)| *v).ok_or_else(|| format!("{key}: {text:?} is not one of {}", names()))
+}
+
+fn color(value: &toml::Value, key: &str) -> Result<[u8; 4], String> {
+    let text = value.as_str().ok_or_else(|| format!("{key}: a colour is \"#rrggbb\" or \"#rrggbbaa\""))?;
+    let hex = text.trim().strip_prefix('#').unwrap_or(text.trim());
+    let byte = |i: usize| hex.get(i..i + 2).and_then(|h| u8::from_str_radix(h, 16).ok());
+    match (hex.len(), hex.is_ascii()) {
+        (6, true) => Some([byte(0), byte(2), byte(4), Some(255)]),
+        (8, true) => Some([byte(0), byte(2), byte(4), byte(6)]),
+        _ => None,
+    }
+    .and_then(|c| Some([c[0]?, c[1]?, c[2]?, c[3]?]))
+    .ok_or_else(|| format!("{key}: {text:?} is not \"#rrggbb\" or \"#rrggbbaa\""))
+}

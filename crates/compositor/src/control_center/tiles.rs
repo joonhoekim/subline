@@ -13,13 +13,19 @@ pub enum Tile {
     Microphone,
     Recording,
     Lock,
+    InputPad,
 }
 
 use subline_config::Value;
 use subline_i18n::tr;
 
 use super::{Detail, Menu};
-use crate::{panel::PageKit, providers::SystemCommand, state::Subline};
+use crate::{
+    panel::PageKit,
+    providers::{Radio, SystemCommand, Turn},
+    state::Subline,
+};
+use subline_services::radio::Phase;
 
 /// What a tap on a tile does: at once to what the page holds, or to the shell after the page.
 #[derive(Clone, Copy)]
@@ -39,13 +45,15 @@ pub(super) struct TileRow {
     /// The panel goes in after a tap.
     pub closes: bool,
     pub menu: Option<Menu>,
+    /// The radio it switches: while that is on its way, a ring goes round the tile.
+    pub radio: Option<Radio>,
     /// What a long press opens.
     pub detail: Option<Detail>,
     /// Whether it is there at all: it may need a program this machine lacks.
     pub there: fn(&mut Subline) -> bool,
 }
 
-pub(super) const COUNT: usize = 12;
+pub(super) const COUNT: usize = 13;
 
 /// The tiles, two to a row in this order unless `control_center.tiles` says otherwise.
 pub(super) static TILES: [TileRow; COUNT] = [
@@ -54,21 +62,24 @@ pub(super) static TILES: [TileRow; COUNT] = [
         id: "wifi",
         name: || tr!("control-wifi"),
         state: |s| {
-            let wifi = s.providers.network.wifi;
-            match (wifi, &s.providers.network.connection) {
-                (Some(true), Some(name)) => (wifi, name.clone()),
-                _ => (wifi, word(wifi)),
-            }
+            let network = &s.providers.network;
+            let wifi = network.wifi;
+            let line = match (s.providers.turning(Radio::Wifi), &network.connection) {
+                (Some(turn), _) => turning_line(turn),
+                (None, Some(name)) if wifi == Some(true) => name.clone(),
+                (None, _) if wifi == Some(true) && network.connecting => tr!("control-connecting"),
+                _ => word(wifi),
+            };
+            (wifi, line)
         },
         tap: Tap::Page(|kit| {
-            let s = &mut *kit.providers;
-            if let Some(on) = s.network.wifi {
-                s.network.wifi = Some(!on);
-                s.send(SystemCommand::Wifi(!on));
+            if let Some(on) = kit.providers.network.wifi {
+                kit.providers.turn(Radio::Wifi, !on);
             }
         }),
         closes: false,
         menu: None,
+        radio: Some(Radio::Wifi),
         detail: Some(Detail::Wifi),
         there: |_| true,
     },
@@ -76,20 +87,18 @@ pub(super) static TILES: [TileRow; COUNT] = [
         tile: Tile::Bluetooth,
         id: "bluetooth",
         name: || tr!("control-bluetooth"),
-        state: |s| (s.providers.bluetooth.on, word(s.providers.bluetooth.on)),
+        state: |s| {
+            let on = s.providers.bluetooth.on;
+            (on, s.providers.turning(Radio::Bluetooth).map_or_else(|| word(on), turning_line))
+        },
         tap: Tap::Page(|kit| {
-            let s = &mut *kit.providers;
-            if let Some(on) = s.bluetooth.on {
-                s.bluetooth.on = Some(!on);
-                s.send(SystemCommand::Bluetooth(!on));
-                // Turned on from its detail, it looks for devices as the detail does.
-                if !on && s.watching(crate::providers::Consumer::BluetoothDetail) > 0 {
-                    s.send(SystemCommand::BluetoothScan(true));
-                }
+            if let Some(on) = kit.providers.bluetooth.on {
+                kit.providers.turn(Radio::Bluetooth, !on);
             }
         }),
         closes: false,
         menu: None,
+        radio: Some(Radio::Bluetooth),
         detail: Some(Detail::Bluetooth),
         there: |_| true,
     },
@@ -107,6 +116,7 @@ pub(super) static TILES: [TileRow; COUNT] = [
         }),
         closes: false,
         menu: None,
+        radio: None,
         detail: None,
         there: |_| true,
     },
@@ -118,6 +128,7 @@ pub(super) static TILES: [TileRow; COUNT] = [
         tap: Tap::Shell(|s| s.toggle_rotation_lock()),
         closes: false,
         menu: None,
+        radio: None,
         detail: None,
         there: |_| true,
     },
@@ -129,6 +140,7 @@ pub(super) static TILES: [TileRow; COUNT] = [
         tap: Tap::Shell(|s| s.cc_keyboard_tap()),
         closes: false,
         menu: Some(Menu::Follow),
+        radio: None,
         detail: None,
         there: |_| true,
     },
@@ -140,6 +152,7 @@ pub(super) static TILES: [TileRow; COUNT] = [
         tap: Tap::Page(|kit| kit.notes.quiet = !kit.notes.quiet),
         closes: false,
         menu: None,
+        radio: None,
         detail: None,
         there: |_| true,
     },
@@ -157,6 +170,7 @@ pub(super) static TILES: [TileRow; COUNT] = [
         }),
         closes: false,
         menu: None,
+        radio: None,
         detail: None,
         there: |_| true,
     },
@@ -174,6 +188,7 @@ pub(super) static TILES: [TileRow; COUNT] = [
         }),
         closes: false,
         menu: None,
+        radio: None,
         detail: None,
         there: |_| true,
     },
@@ -197,6 +212,7 @@ pub(super) static TILES: [TileRow; COUNT] = [
         }),
         closes: false,
         menu: None,
+        radio: None,
         detail: None,
         there: |_| true,
     },
@@ -217,6 +233,7 @@ pub(super) static TILES: [TileRow; COUNT] = [
         }),
         closes: false,
         menu: None,
+        radio: None,
         detail: Some(Detail::Sound),
         there: |_| true,
     },
@@ -236,6 +253,7 @@ pub(super) static TILES: [TileRow; COUNT] = [
         tap: Tap::Shell(|s| s.screencast_toggle()),
         closes: true,
         menu: None,
+        radio: None,
         detail: None,
         there: |s| s.screencast.available(),
     },
@@ -247,10 +265,42 @@ pub(super) static TILES: [TileRow; COUNT] = [
         tap: Tap::Shell(|s| s.power_event(subline_power::Event::Lock)),
         closes: false,
         menu: None,
+        radio: None,
         detail: None,
         there: |_| true,
     },
+    TileRow {
+        tile: Tile::InputPad,
+        id: "input_pad",
+        name: || tr!("control-input-pad"),
+        state: |s| match s.displays.list.len() > 1 {
+            true => (Some(s.input_pad.on), word(Some(s.input_pad.on))),
+            false => (None, tr!("control-input-pad-alone")),
+        },
+        // Tapped on the pad, its display is at hand for the finger: the pad goes after.
+        tap: Tap::Shell(|s| {
+            let on = !s.input_pad.on;
+            if s.displays.list.len() > 1 {
+                s.loop_handle.insert_idle(move |state| state.input_pad_set(on));
+            }
+        }),
+        closes: true,
+        menu: None,
+        radio: None,
+        detail: None,
+        there: |s| !s.touch_displays().is_empty(),
+    },
 ];
+
+/// The line under a radio's name while it is on its way.
+fn turning_line(turn: Turn) -> String {
+    match turn.phase {
+        Phase::Looking => tr!("control-looking"),
+        Phase::Joining => tr!("control-connecting"),
+        Phase::Turning | Phase::Done if turn.on => tr!("control-turning-on"),
+        Phase::Turning | Phase::Done => tr!("control-turning-off"),
+    }
+}
 
 fn word(on: Option<bool>) -> String {
     match on {
@@ -272,7 +322,7 @@ impl Tile {
 
 /// The tiles shown, in order: the settings' list, or every tile; each only if it is there.
 pub(super) fn shown(list: Option<&[String]>, there: impl Fn(Tile) -> bool) -> Vec<Tile> {
-    let all: Vec<Tile> = TILES.iter().map(|r| r.tile).collect();
+    let all: Vec<Tile> = TILES.iter().filter(|r| !subline_config::CONTROL_CENTER_TILES_OFF.contains(&r.id)).map(|r| r.tile).collect();
     let chosen = match list {
         Some(names) => names.iter().filter_map(|n| TILES.iter().find(|r| r.id == n).map(|r| r.tile)).collect(),
         None => all,
@@ -288,11 +338,16 @@ impl Subline {
         }
     }
 
-    /// Which tiles show, in order.
+    /// Which tiles show, in order. The input pad's while it is on, wherever the list leaves it:
+    /// it is the way back.
     pub(super) fn cc_tiles(&mut self) -> Vec<Tile> {
         let list = self.settings.control_center_tiles.clone();
         let there: Vec<bool> = TILES.iter().map(|r| (r.there)(self)).collect();
-        shown(list.as_deref(), |t| there[t as usize])
+        let mut tiles = shown(list.as_deref(), |t| there[t as usize]);
+        if self.input_pad.on && !tiles.contains(&Tile::InputPad) {
+            tiles.push(Tile::InputPad);
+        }
+        tiles
     }
 }
 
@@ -316,7 +371,10 @@ mod tests {
 
     #[test]
     fn the_list_orders_and_hides() {
-        assert_eq!(shown(None, |_| true).len(), COUNT);
+        assert_eq!(shown(None, |_| true).len(), COUNT - 2);
+        assert!(!shown(None, |_| true).contains(&Tile::InputPad), "the input pad only where the list names it");
+        assert!(!shown(None, |_| true).contains(&Tile::Lock), "the lock is in the power menu");
+        assert_eq!(shown(Some(&["input_pad".to_owned()]), |_| true), [Tile::InputPad]);
         assert!(!shown(None, |t| t != Tile::Recording).contains(&Tile::Recording), "a tile not there is hidden");
         let list = ["lock".to_owned(), "nothing".to_owned(), "wifi".to_owned()];
         assert_eq!(shown(Some(&list), |_| true), [Tile::Lock, Tile::Wifi]);

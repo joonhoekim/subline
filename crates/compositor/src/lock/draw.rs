@@ -14,7 +14,7 @@ use smithay::{
 
 use super::model::{Model, Panel};
 use crate::{
-    panel::monitor::figure::{self},
+    parts::figures as figure,
     render::ShellElement,
     status::Glyph,
     text::Label,
@@ -181,11 +181,6 @@ fn aligned(x: i32, w: i32, align: Align) -> i32 {
     }
 }
 
-fn premultiplied(c: [u8; 4]) -> [u8; 4] {
-    let a = c[3] as u32;
-    [(c[0] as u32 * a / 255) as u8, (c[1] as u32 * a / 255) as u8, (c[2] as u32 * a / 255) as u8, c[3]]
-}
-
 fn key(what: impl Hash) -> u64 {
     let mut h = DefaultHasher::new();
     what.hash(&mut h);
@@ -236,10 +231,10 @@ where
                 out.extend(label.shell(renderer, rect.loc, scale, alpha));
             }
             Item::Bar { rect, color } => {
-                out.extend(paint.rounded(rect.size, rect.size.h / 2, premultiplied(color), scale).shell(renderer, rect.loc, scale, alpha));
+                out.extend(paint.rounded(rect.size, rect.size.h / 2, crate::draw::premultiplied(color), scale).shell(renderer, rect.loc, scale, alpha));
             }
             Item::Round { rect, radius, color } => {
-                out.extend(paint.rounded(rect.size, radius, premultiplied(color), scale).shell(renderer, rect.loc, scale, alpha));
+                out.extend(paint.rounded(rect.size, radius, crate::draw::premultiplied(color), scale).shell(renderer, rect.loc, scale, alpha));
             }
             Item::Picture { rect, svg, detail } => {
                 let label = paint.figure(key(("lock-picture", &svg)), scale * detail, || Label::from_svg(&svg, rect.size, scale * detail));
@@ -247,7 +242,7 @@ where
             }
             Item::Glyph { glyph, rect } => {
                 let k = rect.size.h as f64 / glyph.size().h.max(1) as f64;
-                let label = paint.figure(key(("lock-glyph", glyph)), scale * k, || Label::from_svg(&glyph.svg(), glyph.size(), scale * k));
+                let label = paint.figure(key(("lock-glyph", glyph, crate::look::generation())), scale * k, || Label::from_svg(&glyph.svg(), glyph.size(), scale * k));
                 out.extend(label.shell_sized(renderer, rect.loc, rect.size, scale, alpha));
             }
             Item::Icon { name, initial, rect } => {

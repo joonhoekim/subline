@@ -12,7 +12,7 @@ use subline_gesture::Axis;
 use subline_i18n::tr;
 use subline_ipc::View;
 
-use crate::theme::{DIM, FIELD_BG, FONT_BODY, FONT_CLOCK, FONT_DATE, FONT_LABEL, WHITE};
+use crate::{theme::{FONT_BODY, FONT_CLOCK, FONT_DATE, FONT_LABEL}, look::pal};
 use crate::{
     bake::{Bake, Baked, Textures, bake_into},
     desktop::{self, Entry},
@@ -23,6 +23,7 @@ use crate::{
     surfaces::{Cx, Draw, Here},
     touch::TouchTrack,
 };
+use crate::look::{Role, role};
 
 const CELL: (i32, i32) = (108, 116);
 const ICON: i32 = 60;
@@ -30,14 +31,21 @@ const TILE_FONT: f32 = 28.0;
 const WIDGET_H: i32 = 168;
 const SEARCH: (i32, i32) = (480, 44);
 const SEARCH_TOP: i32 = 106;
+/// Between a clock in dots and the date under it.
+const CLOCK_GAP: i32 = 12;
 /// The date's top under the clock's.
 pub const DATE_TOP: i32 = 70;
-const SELECTION: [u8; 4] = [53, 100, 170, 255];
 const PAD: i32 = 16;
 /// Room under the grid for the dock.
 const BOTTOM: i32 = crate::dock::DOCK_H + 8;
 /// How far home sits below its place while it fades in, rising as it comes.
 const RISE: f64 = 40.0;
+/// A found row, its icon, a title over rows.
+const ROW_H: i32 = 52;
+const ROW_ICON: i32 = 32;
+const HEAD_H: i32 = 32;
+/// Between the frequent apps and every app, a rule in the middle.
+const RULE_GAP: i32 = 12;
 
 pub struct App {
     /// The desktop file id.
@@ -50,6 +58,10 @@ pub struct App {
     pub icon: Option<String>,
     exec: String,
     terminal: bool,
+    /// SingleMainWindow: opening it again goes to the window it has.
+    single: bool,
+    /// Its desktop actions ("New Window"), by name, with their commands.
+    actions: Vec<(String, String)>,
 }
 
 #[derive(Default)]
@@ -64,8 +76,31 @@ pub struct Home {
     hidden: Vec<String>,
     /// Counts the changes to `hidden`, for the pictures to follow.
     hidden_changes: u64,
+    /// The cell picked with the arrow keys, by its place among those shown, and the search it was
+    /// picked in: typing more picks again. While a search has none picked, its first is.
+    chosen: Option<(String, usize)>,
+    menu: Option<HomeMenu>,
+    /// When each app was opened, read once, and how many times since.
+    launches: Option<crate::launches::Launches>,
+    opened: u64,
+    /// The frequent row as worked out last, for how many, what it was worked out from.
+    frequent: Option<((usize, u64, u64, u64), Vec<usize>)>,
+    /// The search whose answer was copied.
+    copied: Option<String>,
     /// How many times home has been drawn into its texture.
     pub bakes: u64,
+    /// Counts the times the apps are read again, for the pictures to follow.
+    listed: u64,
+    dirs: AppDirs,
+}
+
+/// The folders desktop entries are read from: an app installed or removed changes one.
+struct AppDirs(Vec<subline_config::file::Watch>);
+
+impl Default for AppDirs {
+    fn default() -> Self {
+        Self(desktop::data_dirs().into_iter().map(|d| subline_config::file::Watch::new(d.join("applications"))).collect())
+    }
 }
 
 impl Home {
@@ -82,11 +117,17 @@ impl Home {
         !self.scroll.slide.settled(now, SETTLED_PX)
     }
 
-    /// Read the apps again, as names in another language.
+    /// Read the apps again: names in another language, or apps installed or removed.
     pub fn forget_apps(&mut self) {
         self.apps = None;
         self.fitted.clear();
         self.found.clear();
+        self.listed += 1;
+    }
+
+    /// Whether an app was installed, removed or changed since last asked.
+    pub fn apps_changed(&mut self) -> bool {
+        self.dirs.0.iter_mut().fold(false, |any, w| w.changed() | any)
     }
 
     /// Whether the apps left out changed.
@@ -128,11 +169,63 @@ impl Home {
         found
     }
 
+    fn chosen(&self, query: &str) -> Option<usize> {
+        match &self.chosen {
+            Some((q, at)) if q == query => Some(*at),
+            // The palette alone picks nothing, for Enter not to do what happens to be first.
+            _ => (!query.trim().is_empty() && query.trim() != ">").then_some(0),
+        }
+    }
+
+    pub fn forget_chosen(&mut self) {
+        self.chosen = None;
+    }
+
+    pub fn copy(&mut self, query: &str) {
+        self.copied = Some(query.to_owned());
+    }
+
+    pub fn copied(&self, query: &str) -> bool {
+        self.copied.as_deref() == Some(query)
+    }
+
+    fn launches(&mut self) -> &mut crate::launches::Launches {
+        self.launches.get_or_insert_with(crate::launches::Launches::load)
+    }
+
+    /// App `index` was opened, for the frequent row.
+    fn record(&mut self, index: usize) {
+        let Some(id) = self.app(index).map(|a| a.id.clone()) else { return };
+        self.launches().record(&id, crate::launches::now());
+        self.opened += 1;
+    }
+
+    /// Up to `n` of the apps shown, opened most lately and often.
+    fn frequent(&mut self, n: usize) -> Vec<usize> {
+        let from = (n, self.opened, self.listed, self.hidden_changes);
+        if let Some((f, row)) = &self.frequent
+            && *f == from
+        {
+            return row.clone();
+        }
+        let shown = self.shown("");
+        self.launches();
+        let apps = self.apps.as_deref().unwrap_or_default();
+        let ids = shown.iter().map(|&i| apps[i].id.as_str());
+        let top = self.launches.as_ref().map_or_else(Vec::new, |l| l.top(ids, n, crate::launches::now()));
+        let row: Vec<usize> = top.into_iter().filter_map(|id| shown.iter().copied().find(|&i| apps[i].id == id)).collect();
+        self.frequent = Some((from, row.clone()));
+        row
+    }
+
     /// The apps matching `query` (every one when it is empty): names that start with it first,
     /// then names with it inside, then generic names and keywords, each by name.
     fn shown(&mut self, query: &str) -> Vec<usize> {
         let query = query.trim().to_lowercase();
         self.apps();
+        if query.starts_with('>') {
+            return Vec::new();
+        }
         let hidden = &self.hidden;
         let mut found: Vec<(u8, usize)> = self
             .apps
@@ -158,6 +251,25 @@ impl Home {
         found.sort();
         found.into_iter().map(|(_, i)| i).collect()
     }
+}
+
+/// An app's menu, opened by a long press or a right click on its icon, on the display it was
+/// opened on; it closes if the search changes under it.
+struct HomeMenu {
+    app: usize,
+    output: smithay::output::Output,
+    query: String,
+    /// The app's icon as it was then.
+    icon: Rectangle<i32, Logical>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum HomeChoice {
+    /// One of the app's desktop actions.
+    Action(usize),
+    Pin,
+    Unpin,
+    Hide,
 }
 
 /// A finger panning home: up or down over an empty cell it raises or lowers home over the
@@ -188,6 +300,99 @@ struct Cell {
     app: usize,
 }
 
+/// A found row: where, and which of `HomeFacts::found`.
+struct Line {
+    rect: Rectangle<i32, Logical>,
+    found: usize,
+}
+
+/// What the keys pick: a cell or a row, by its place in the sheet.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Pick {
+    Cell(usize),
+    Line(usize),
+}
+
+/// Home's scrolling part laid out at an offset: the apps' cells (the frequent ones first), the
+/// rows found, the titles over them, the rule under the frequent apps, and in the keys' order
+/// what can be picked with the line of the sheet it is on.
+struct Sheet {
+    cells: Vec<Cell>,
+    lines: Vec<Line>,
+    heads: Vec<(String, Point<i32, Logical>)>,
+    rule: Option<Rectangle<i32, Logical>>,
+    picks: Vec<(Pick, usize)>,
+    /// What it scrolls in.
+    area: Rectangle<i32, Logical>,
+    /// How far up it scrolls at most.
+    min: f64,
+    height: i32,
+}
+
+impl Sheet {
+    fn cell_hit(cell: &Cell) -> Rectangle<i32, Logical> {
+        Rectangle::new(cell.icon.loc - Point::from(((CELL.0 - ICON) / 2, 8)), CELL.into())
+    }
+
+    /// Where pick `at` is, on the screen.
+    fn rect(&self, at: usize) -> Option<Rectangle<i32, Logical>> {
+        match self.picks.get(at)?.0 {
+            Pick::Cell(i) => Some(Self::cell_hit(self.cells.get(i)?)),
+            Pick::Line(i) => Some(self.lines.get(i)?.rect),
+        }
+    }
+
+    /// The plate behind pick `at`.
+    fn plate(&self, at: usize) -> Option<Rectangle<i32, Logical>> {
+        match self.picks.get(at)?.0 {
+            Pick::Cell(i) => {
+                let icon = self.cells.get(i)?.icon;
+                Some(Rectangle::new(icon.loc - Point::from(((CELL.0 - ICON) / 2 - 6, 6)), (CELL.0 - 12, CELL.1 - 18).into()))
+            }
+            Pick::Line(i) => Some(self.lines.get(i)?.rect),
+        }
+    }
+
+    fn pick_at(&self, pos: Point<f64, Logical>) -> Option<usize> {
+        if !self.area.to_f64().contains(pos) {
+            return None;
+        }
+        (0..self.picks.len()).find(|&at| self.rect(at).is_some_and(|r| r.to_f64().contains(pos)))
+    }
+
+    /// From the content's top, the span of everything that shows in the area at `offset` (the
+    /// sheet laid out at none): what of the grid's bands is drawn.
+    fn showing(&self, offset: i32) -> Option<(i32, i32)> {
+        let top = self.area.loc.y;
+        let spans = self.cells.iter().map(|c| { let r = Self::cell_hit(c); (r.loc.y, r.loc.y + r.size.h) })
+            .chain(self.lines.iter().map(|l| (l.rect.loc.y, l.rect.loc.y + l.rect.size.h)))
+            .chain(self.heads.iter().map(|(_, p)| (p.y, p.y + HEAD_H)))
+            .chain(self.rule.iter().map(|r| (r.loc.y - RULE_GAP, r.loc.y + RULE_GAP)))
+            .map(|(a, b)| (a - top, b - top))
+            .filter(|(a, b)| a + offset < self.area.size.h && b + offset > 0);
+        spans.fold(None, |span, (a, b)| Some(span.map_or((a, b), |(x, y): (i32, i32)| (x.min(a), y.max(b)))))
+    }
+
+    /// The pick on the next line up (`down` false) or down, as near across as that line goes.
+    fn step(&self, at: usize, down: bool) -> usize {
+        let Some(&(_, line)) = self.picks.get(at) else { return at };
+        let col = self.picks[..at].iter().rev().take_while(|(_, l)| *l == line).count();
+        let to = if down { line + 1 } else { match line.checked_sub(1) { Some(l) => l, None => return at } };
+        let on: Vec<usize> = (0..self.picks.len()).filter(|&i| self.picks[i].1 == to).collect();
+        on.get(col).or(on.last()).copied().unwrap_or(at)
+    }
+
+    fn put_cells(&mut self, apps: &[usize], left: i32, top: i32, columns: i32, line: usize) {
+        for (i, &app) in apps.iter().enumerate() {
+            let (col, row) = (i as i32 % columns, i as i32 / columns);
+            let x = left + col * CELL.0 + (CELL.0 - ICON) / 2;
+            let y = top + row * CELL.1 + 8;
+            self.picks.push((Pick::Cell(self.cells.len()), line + row as usize));
+            self.cells.push(Cell { icon: Rectangle::new((x, y).into(), (ICON, ICON).into()), label: (x + ICON / 2, y + ICON + 6).into(), app });
+        }
+    }
+}
+
 /// What home shows that is not its own: the search typed, the field's state, and where the
 /// on-screen keyboard's top is while it is up.
 #[derive(Debug, Clone, PartialEq)]
@@ -198,6 +403,12 @@ pub struct HomeFacts {
     pub keys: Option<i32>,
     /// `appearance.text_scale`.
     pub text: f64,
+    /// What the keys picked, by its place in the keys' order.
+    pub chosen: Option<usize>,
+    /// What the search found besides apps.
+    pub found: Vec<crate::found::Found>,
+    /// The frequent apps' row, without a search.
+    pub frequent: Vec<usize>,
 }
 
 /// Where home's parts sit under its top at a text size: the date, the search field and the
@@ -231,32 +442,56 @@ fn search_box(view: Rectangle<i32, Logical>, insets: crate::state::Insets, text:
 }
 
 impl Home {
-    /// The apps' cells on a display showing `view`, the area they scroll in, and how far up
-    /// they scroll at most.
-    fn cells(&mut self, view: Rectangle<i32, Logical>, insets: crate::state::Insets, facts: &HomeFacts, offset: f64) -> (Vec<Cell>, Rectangle<i32, Logical>, f64) {
+    /// Home's scrolling part on a display showing `view`, scrolled by `offset`: what was found
+    /// first (an answer, a command), the frequent apps over a rule, the apps, then the windows and
+    /// settings found under their titles.
+    fn sheet(&mut self, view: Rectangle<i32, Logical>, insets: crate::state::Insets, facts: &HomeFacts, offset: f64) -> Sheet {
         let shown = self.shown(&facts.query);
-        let count = shown.len() as i32;
         let columns = columns(view);
-        let left = view.loc.x + (view.size.w - columns * CELL.0) / 2;
+        let width = columns * CELL.0;
+        let left = view.loc.x + (view.size.w - width) / 2;
         let top = view.loc.y + insets.top + PAD + widget(facts.text).grid;
         let bottom = bottom(view, facts.keys);
         // A short display (800x600 at scale 2) leaves the apps no room under the clock.
         let area = Rectangle::new((view.loc.x, top).into(), (view.size.w, (bottom - top).max(0)).into());
-        let rows = (count + columns - 1) / columns;
-        let min = (area.size.h - rows * CELL.1).min(0) as f64;
-        let cells = (0..count)
-            .map(|i| {
-                let (col, row) = (i % columns, i / columns);
-                let x = left + col * CELL.0 + (CELL.0 - ICON) / 2;
-                let y = top + row * CELL.1 + offset.round() as i32 + 8;
-                Cell {
-                    icon: Rectangle::new((x, y).into(), (ICON, ICON).into()),
-                    label: (x + ICON / 2, y + ICON + 6).into(),
-                    app: shown[i as usize],
-                }
-            })
-            .collect();
-        (cells, area, min)
+        let mut sheet = Sheet { cells: Vec::new(), lines: Vec::new(), heads: Vec::new(), rule: None, picks: Vec::new(), area, min: 0.0, height: 0 };
+        let top = top + offset.round() as i32;
+        let (mut y, mut line) = (0, 0);
+        let row = |y: i32| Rectangle::<i32, Logical>::new((left + 8, top + y).into(), (width - 16, ROW_H).into());
+        let found = |first: bool| facts.found.iter().enumerate().filter(move |(_, f)| f.kind.first() == first);
+        for (i, _) in found(true) {
+            sheet.picks.push((Pick::Line(sheet.lines.len()), line));
+            sheet.lines.push(Line { rect: row(y), found: i });
+            (y, line) = (y + ROW_H, line + 1);
+        }
+        if y > 0 {
+            y += PAD / 2;
+        }
+        if facts.query.is_empty() && !facts.frequent.is_empty() {
+            let frequent = &facts.frequent[..facts.frequent.len().min(columns as usize)];
+            sheet.put_cells(frequent, left, top + y, columns, line);
+            (y, line) = (y + CELL.1, line + 1);
+            sheet.rule = Some(Rectangle::new((left + 8, top + y + RULE_GAP / 2).into(), (width - 16, 1).into()));
+            y += RULE_GAP;
+        }
+        sheet.put_cells(&shown, left, top + y, columns, line);
+        let rows = (shown.len() as i32 + columns - 1) / columns;
+        (y, line) = (y + rows * CELL.1, line + rows as usize);
+        let mut heading = None;
+        for (i, f) in found(false) {
+            let head = f.kind.heading();
+            if head.is_some() && head != heading {
+                sheet.heads.push((head.clone().unwrap_or_default(), Point::from((left + 16, top + y + 10))));
+                y += HEAD_H;
+                heading = head;
+            }
+            sheet.picks.push((Pick::Line(sheet.lines.len()), line));
+            sheet.lines.push(Line { rect: row(y), found: i });
+            (y, line) = (y + ROW_H, line + 1);
+        }
+        sheet.height = y;
+        sheet.min = (area.size.h - y).min(0) as f64;
+        sheet
     }
 
     fn key(&self, cx: &Cx, facts: &HomeFacts, icons: &crate::icons::Icons, scale: f64) -> BakeKey {
@@ -271,9 +506,13 @@ impl Home {
                 query: facts.query.clone(),
                 field: facts.field,
                 apps: self.apps.as_ref().map_or(0, Vec::len),
+                listed: self.listed,
                 hidden: self.hidden_changes,
+                found: facts.found.clone(),
+                frequent: facts.frequent.clone(),
                 icons: icons.generation,
                 text: cx.settings.number("appearance.text_scale").to_bits(),
+                look: crate::look::generation(),
             },
             offset: self.scroll.value(cx.frame).round() as i32,
             bottom: bottom(view, facts.keys),
@@ -298,30 +537,36 @@ impl Home {
         let key = self.key(cx, facts, draw.icons, scale);
         let start = Instant::now();
         let context = draw.renderer.context_id();
-        let (cells, area, _) = self.cells(view, cx.insets, facts, 0.0);
-        let rows = cells.last().map_or(0, |c| (c.icon.loc.y - 8 - area.loc.y) / CELL.1 + 1);
-        // Laid out for every app shown, so that a search does not make a new texture at each key.
-        let all = if facts.query.is_empty() { cells.iter().map(|c| c.app).collect() } else { self.shown("") };
-        let apps = self.apps.as_deref().unwrap_or_default();
-        let columns = columns(view);
-        let bands = Bands::new(area.loc.y - view.loc.y, (all.len() as i32 + columns - 1) / columns, all.iter().any(|&i| apps[i].icon.is_some()));
+        let sheet = self.sheet(view, cx.insets, facts, 0.0);
+        let area = sheet.area;
+        // As tall as every app shown, so that a search does not make a new texture at each key.
+        let all = match facts.query.is_empty() {
+            true => sheet.height,
+            false => self.sheet(view, cx.insets, &HomeFacts { query: String::new(), found: Vec::new(), ..facts.clone() }, 0.0).height,
+        };
+        let icons = !facts.found.is_empty() || self.apps.as_deref().unwrap_or_default().iter().any(|a| a.icon.is_some());
+        let bands = Bands::new(area.loc.y - view.loc.y, all.max(sheet.height), icons);
         let layered = bands.height as f64 * scale <= MAX_BANDS;
         let opaque = |slot: &HomeSlot| layered && slot.alpha >= 1.0;
         let mut baked_now = false;
 
         if layered && !(R::kept(&mut baked.bands).as_ref().is_some_and(|b| b.shows(&key.layers, &context)) && baked.layout == Some(bands)) {
             draw.paint.hold_begin(crate::text::Hold::Home);
-            let mut content = Vec::new();
+            // Each layer at its band, laid out once.
+            let mut at = [Point::from((-view.loc.x, 0)); 4];
             for (layer, y) in bands.layers() {
-                let grid = layer == 0 || layer == 2;
-                let from = if grid { area.loc.y } else { view.loc.y };
-                let mut layers = self.content(cx, draw, facts, Point::from((-view.loc.x, y - from)), 0.0, !grid);
+                let from = if layer == 0 || layer == 2 { area.loc.y } else { view.loc.y };
+                at[layer] = Point::from((-view.loc.x, y - from));
+            }
+            let mut layers = self.content(cx, draw, facts, at, 0.0, false);
+            let mut content = Vec::new();
+            for (layer, _) in bands.layers() {
                 content.append(&mut layers[layer]);
             }
             if !facts.query.is_empty() {
                 // Every app's name and mark stay ready for when the search is cleared.
                 let all = HomeFacts { query: String::new(), ..facts.clone() };
-                self.content(cx, draw, &all, Point::from((0, 0)), 0.0, false);
+                self.content(cx, draw, &all, [Point::from((0, 0)); 4], 0.0, false);
             }
             draw.paint.hold_end();
             let size = Size::<i32, Logical>::from((view.size.w, bands.height)).to_f64().to_physical(scale).to_i32_round();
@@ -329,23 +574,19 @@ impl Home {
             baked.layout = Some(bands);
         }
 
-        // The grid's rows at this offset, as the whole picture leaves out those wholly outside
-        // the grid's area.
-        let shown: Vec<i32> = (0..rows)
-            .filter(|r| {
-                let y = area.loc.y + r * CELL.1 + key.offset + 8;
-                y + ICON >= area.loc.y && y <= area.loc.y + area.size.h
-            })
-            .collect();
+        // The grid's part in sight at this offset, as the whole picture leaves out what is
+        // wholly outside the grid's area.
+        let showing = sheet.showing(key.offset);
         // The layers with the display's corner at `origin`, as the `n`th place they are drawn.
         let layers_at = |layers: &mut Baked<R::TextureId, LayerKey>, n: usize, origin: Point<i32, Logical>, alpha: f64| -> Vec<ShellElement<R>> {
             let mut elements = Vec::new();
             for (layer, y) in bands.layers() {
                 let n = 4 * n + layer;
                 if layer == 0 || layer == 2 {
-                    let (Some(first), Some(last)) = (shown.first(), shown.last()) else { continue };
-                    let part = Rectangle::new((0, y + first * CELL.1).into(), (view.size.w, (last - first + 1) * CELL.1).into());
-                    let at = origin + Point::from((0, area.loc.y - view.loc.y + key.offset + first * CELL.1));
+                    let Some((first, last)) = showing else { continue };
+                    let first = first.max(0);
+                    let part = Rectangle::new((0, y + first).into(), (view.size.w, last.min(bands.grid) - first).into());
+                    let at = origin + Point::from((0, area.loc.y - view.loc.y + key.offset + first));
                     elements.push(layers.element_part(n, part, at, scale, alpha));
                 } else {
                     let part = Rectangle::new((0, y).into(), (view.size.w, bands.top).into());
@@ -361,7 +602,7 @@ impl Home {
                     Some(layers) => layers_at(layers, 0, Point::from((0, 0)), 1.0),
                     None => {
                         draw.paint.hold_begin(crate::text::Hold::Home);
-                        let content = self.content(cx, draw, facts, Point::from((-view.loc.x, -view.loc.y)), key.offset as f64, true);
+                        let content = self.content(cx, draw, facts, [Point::from((-view.loc.x, -view.loc.y)); 4], key.offset as f64, true);
                         draw.paint.hold_end();
                         content.into_iter().flatten().collect()
                     }
@@ -374,6 +615,8 @@ impl Home {
             self.bakes += 1;
         }
 
+        // The picked cell's plate goes behind the picture, never drawn into it.
+        let plate = facts.chosen.and_then(|at| sheet.plate(at)).map(|p| Rectangle::new(p.loc + Point::from((0, key.offset)), p.size)).filter(|p| area.contains_rect(*p));
         let mut elements = Vec::new();
         for (i, (slot, share)) in slots.iter().enumerate() {
             let lift = ((1.0 - slot.alpha) * RISE + (1.0 - share) * view.size.h as f64).round() as i32;
@@ -385,67 +628,89 @@ impl Home {
             } else if let Some(whole) = R::kept(&mut baked.whole).as_mut() {
                 elements.push(whole.element(i, origin, view.size, scale, slot.alpha));
             }
+            if let Some(plate) = plate.filter(|_| slot.active) {
+                let at = plate.loc - view.loc + origin;
+                elements.extend(draw.paint.rounded(plate.size, crate::parts::radius(14), role(Role::HomeSelection), scale).shell(&mut *draw.renderer, at, scale, 0.6 * slot.alpha as f32));
+            }
         }
         tracing::debug!(slots = slots.len(), baked = baked_now, us = start.elapsed().as_micros() as u64, "home frame");
         elements
     }
 
-    /// Everything home shows, moved by `at`, fully opaque, as layers front to back: the grid's
-    /// icons, the text above the grid, the rest of the grid, the search field. `cull`: without
-    /// the rows wholly outside the grid's area.
-    fn content<R>(&mut self, cx: &Cx, draw: &mut Draw<R>, facts: &HomeFacts, at: Point<i32, Logical>, offset: f64, cull: bool) -> [Vec<ShellElement<R>>; 4]
+    /// Everything home shows, fully opaque, as layers front to back: the grid's icons, the text
+    /// above the grid, the rest of the grid, the search field; each layer moved by its `at`.
+    /// `cull`: without the rows wholly outside the grid's area.
+    fn content<R>(&mut self, cx: &Cx, draw: &mut Draw<R>, facts: &HomeFacts, at: [Point<i32, Logical>; 4], offset: f64, cull: bool) -> [Vec<ShellElement<R>>; 4]
     where
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
         let alpha = 1.0;
         let view = cx.viewport;
-        let (cells, mut area, _) = self.cells(view, cx.insets, facts, offset);
+        let sheet = self.sheet(view, cx.insets, facts, offset);
+        let (cells, area) = (&sheet.cells, sheet.area);
         let Draw { renderer, paint, icons, scale } = draw;
         let (renderer, paint, icons, scale) = (&mut **renderer, &mut **paint, &mut **icons, *scale);
-        area.loc += at;
+        let [at_icons, at_above, at_grid, at_search] = at;
         let mut elements = Vec::new();
 
         let mut texts: Vec<(String, f32, [u8; 4], Point<i32, Logical>)> = Vec::new();
         let mut grid_texts: Vec<(String, f32, [u8; 4], Point<i32, Logical>)> = Vec::new();
-        let center_x = view.loc.x + view.size.w / 2 + at.x;
-        let widget_top = view.loc.y + cx.insets.top + PAD + at.y;
-        texts.push((crate::time::clock(), FONT_CLOCK, WHITE, (center_x, widget_top).into()));
-        texts.push((crate::time::date(), FONT_DATE, DIM, (center_x, widget_top + widget(facts.text).date).into()));
+        let center_x = view.loc.x + view.size.w / 2 + at_above.x;
+        let widget_top = view.loc.y + cx.insets.top + PAD + at_above.y;
+        let mut numerals = Vec::new();
+        if crate::parts::figured() {
+            let clock = crate::time::clock();
+            let pitch = (widget(facts.text).date - CLOCK_GAP) as f64 / 7.0;
+            let size = crate::parts::numeral_size(&clock, pitch);
+            numerals.extend(crate::parts::numeral(paint, renderer, &clock, pitch, pal().lit, Point::from((center_x - size.w / 2, widget_top)), scale, alpha));
+        } else {
+            texts.push((crate::time::clock(), FONT_CLOCK, pal().white, (center_x, widget_top).into()));
+        }
+        texts.push((crate::time::date(), FONT_DATE, pal().dim, (center_x, widget_top + widget(facts.text).date).into()));
         let query = facts.query.clone();
         let mut search = Vec::new();
         {
-            let mut field = search_box(view, cx.insets, facts.text);
+            let field = search_box(view, cx.insets, facts.text);
             let line = (FONT_BODY as f64 * facts.text * 1.25).round() as i32;
-            field.loc += at;
+            // The field's text is with the text above the grid, its plate and mark with the field.
+            let (text_y, field) = (field.loc.y + at_above.y, Rectangle::new(field.loc + at_search, field.size));
             let selected = facts.field == Some(true);
             let (text, color) = match (facts.field, query.is_empty()) {
-                (Some(_), false) if selected => (query.clone(), WHITE),
-                (Some(_), false) => (format!("{query}|"), WHITE),
-                (Some(_), true) => ("|".to_owned(), WHITE),
-                (None, _) => (tr!("home-search"), DIM),
+                (Some(_), false) if selected => (query.clone(), pal().white),
+                (Some(_), false) => (format!("{query}|"), pal().white),
+                (Some(_), true) => ("|".to_owned(), pal().white),
+                (None, _) => (tr!("home-search"), pal().dim),
             };
-            let top = field.loc.y + (field.size.h - line) / 2;
+            let top = text_y + (field.size.h - line) / 2;
             if selected {
                 let w = paint.width(&text, FONT_BODY) + 8;
-                let mark = Rectangle::new((center_x - w / 2, top - 2).into(), (w, line + 4).into());
-                search.extend(paint.rounded(mark.size, 4, SELECTION, scale).shell(renderer, mark.loc, scale, alpha));
+                let mark_top = field.loc.y + (field.size.h - line) / 2;
+                let mark = Rectangle::new((view.loc.x + view.size.w / 2 + at_search.x - w / 2, mark_top - 2).into(), (w, line + 4).into());
+                search.extend(paint.rounded(mark.size, 4, role(Role::HomeSelection), scale).shell(renderer, mark.loc, scale, alpha));
             }
             texts.push((text, FONT_BODY, color, Point::from((center_x, top))));
-            search.extend(paint.rounded(field.size, field.size.h / 2, FIELD_BG, scale).shell(renderer, field.loc, scale, alpha));
+            if crate::parts::outlined() {
+                let e = crate::parts::edge();
+                let line = Rectangle::new((field.loc.x, field.loc.y + field.size.h - e).into(), (field.size.w, e).into());
+                search.extend(paint.rounded(line.size, 0, pal().edge, scale).shell(renderer, line.loc, scale, alpha));
+            } else {
+                search.extend(paint.rounded(field.size, crate::parts::radius(field.size.h / 2), pal().field_bg, scale).shell(renderer, field.loc, scale, alpha));
+            }
         }
-        if cells.is_empty() && !query.is_empty() {
-            texts.push((tr!("home-no-apps"), FONT_LABEL + 2.0, DIM, (center_x, area.loc.y + 24).into()));
+        if sheet.picks.is_empty() && !query.is_empty() {
+            texts.push((tr!("home-no-apps"), FONT_LABEL + 2.0, pal().dim, (center_x, area.loc.y + at_above.y + 24).into()));
         }
 
         let px = (ICON as f64 * scale).round() as u32;
         let mut tiles = Vec::new();
-        for cell in &cells {
-            let mut icon = cell.icon;
-            icon.loc += at;
-            if cull && (icon.loc.y + ICON < area.loc.y || icon.loc.y > area.loc.y + area.size.h) {
+        for cell in cells {
+            let place = cell.icon;
+            if cull && (place.loc.y + ICON < area.loc.y || place.loc.y > area.loc.y + area.size.h) {
                 continue;
             }
+            let icon = Rectangle::new(place.loc + at_icons, place.size);
+            let tile = Rectangle::new(place.loc + at_grid, place.size);
             let Some(app) = self.apps.as_ref().and_then(|a| a.get(cell.app)) else { continue };
             let name = &app.name;
             let lookup = match app.icon.as_deref() {
@@ -456,16 +721,51 @@ impl Home {
                 elements.extend(i.shell(renderer, icon, scale, alpha));
             } else if let crate::icons::Lookup::Missing = lookup {
                 // Set with home's other text, by its top centre.
-                grid_texts.push((crate::draw::initial_of(name), TILE_FONT, WHITE, icon.loc + Point::from((ICON / 2, (ICON - TILE_FONT as i32 * 5 / 4) / 2))));
-                tiles.push((icon, crate::draw::app_tile_color(Some(name))));
+                grid_texts.push((crate::draw::initial_of(name), TILE_FONT, crate::theme::WHITE, tile.loc + Point::from((ICON / 2, (ICON - TILE_FONT as i32 * 5 / 4) / 2))));
+                tiles.push((tile, crate::draw::app_tile_color(Some(name))));
             }
             let label = self.fitted.entry(cell.app).or_insert_with(|| paint.fit(name, FONT_LABEL, CELL.0 - 8)).clone();
-            grid_texts.push((label, FONT_LABEL, WHITE, cell.label + at));
+            grid_texts.push((label, FONT_LABEL, pal().white, cell.label + at_grid));
+        }
+
+        // Rows and titles, by their left or right end and their middle.
+        let mut aligned: Vec<(String, f32, [u8; 4], Point<i32, Logical>, bool)> = Vec::new();
+        let row_px = (ROW_ICON as f64 * scale).round() as u32;
+        for line in &sheet.lines {
+            if cull && !line.rect.overlaps(area) {
+                continue;
+            }
+            let rect = Rectangle::new(line.rect.loc + at_grid, line.rect.size);
+            let Some(found) = facts.found.get(line.found) else { continue };
+            let middle = rect.loc.y + rect.size.h / 2;
+            let icon = Rectangle::<i32, Logical>::new((rect.loc.x + 8, middle - ROW_ICON / 2).into(), (ROW_ICON, ROW_ICON).into());
+            let lookup = found.icon.as_deref().map_or(crate::icons::Lookup::Missing, |n| icons.named(n, row_px));
+            if let crate::icons::Lookup::Ready(i) = lookup {
+                elements.extend(i.shell(renderer, Rectangle::new(icon.loc - at_grid + at_icons, icon.size), scale, alpha));
+            } else if let crate::icons::Lookup::Missing = lookup {
+                grid_texts.push((crate::draw::initial_of(&found.title), FONT_BODY, crate::theme::WHITE, icon.loc + Point::from((ROW_ICON / 2, (ROW_ICON - FONT_BODY as i32 * 5 / 4) / 2))));
+                tiles.push((icon, crate::draw::app_tile_color(Some(&found.title))));
+            }
+            let note_w = paint.width(&found.note, FONT_LABEL).min(rect.size.w / 3);
+            let note = paint.fit(&found.note, FONT_LABEL, note_w + 1);
+            let title_x = icon.loc.x + ROW_ICON + 12;
+            let title = paint.fit(&found.title, FONT_BODY, rect.loc.x + rect.size.w - 12 - note_w - 16 - title_x);
+            aligned.push((title, FONT_BODY, pal().white, Point::from((title_x, middle)), false));
+            aligned.push((note, FONT_LABEL, pal().dim, Point::from((rect.loc.x + rect.size.w - 12, middle)), true));
+        }
+        for (head, loc) in &sheet.heads {
+            let loc = *loc + at_grid;
+            aligned.push((head.clone(), FONT_LABEL, pal().dim, Point::from((loc.x, loc.y + HEAD_H / 2 - 4)), false));
+        }
+        let mut rule = Vec::new();
+        if let Some(mut line) = sheet.rule {
+            line.loc += at_grid;
+            rule.extend(paint.rounded(line.size, 0, pal().edge, scale).shell(renderer, line.loc, scale, alpha));
         }
 
         let tile_elements: Vec<_> = tiles
             .into_iter()
-            .filter_map(|(rect, color)| paint.rounded(rect.size, ICON / 4, color, scale).element(renderer, rect.loc, scale, alpha))
+            .filter_map(|(rect, color)| paint.rounded(rect.size, rect.size.w / 4, color, scale).element(renderer, rect.loc, scale, alpha))
             .map(ShellElement::Memory)
             .collect();
         let mut set = |texts: Vec<(String, f32, [u8; 4], Point<i32, Logical>)>| -> Vec<ShellElement<R>> {
@@ -477,9 +777,16 @@ impl Home {
             }
             out
         };
-        let above = set(texts);
+        let mut above = set(texts);
+        above.extend(numerals);
         let mut grid = set(grid_texts);
+        for (text, font, color, at, right) in aligned {
+            let label = paint.label(&text, font, color, scale);
+            let x = if right { at.x - label.size.w } else { at.x };
+            grid.extend(label.shell(renderer, Point::from((x, at.y - label.size.h / 2)), scale, alpha));
+        }
         grid.extend(tile_elements);
+        grid.extend(rule);
         [elements, above, grid, search]
     }
 }
@@ -502,8 +809,9 @@ const GAP: i32 = 2;
 const MAX_BANDS: f64 = 8192.0;
 
 impl Bands {
-    fn new(grid_top: i32, rows: i32, icons: bool) -> Self {
-        let (top, grid) = (grid_top + 64, rows * CELL.1);
+    /// `grid`: how tall the grid's content is.
+    fn new(grid_top: i32, grid: i32, icons: bool) -> Self {
+        let top = grid_top + 64;
         let height = if icons { grid + GAP } else { 0 } + 2 * (top + GAP) + grid;
         Self { top, grid, icons, height }
     }
@@ -533,15 +841,26 @@ pub struct HomeBaked {
 
 impl Subline {
     /// What home shows that is not its own, now.
-    pub fn home_facts(&self) -> HomeFacts {
-        HomeFacts { query: self.home_query(), field: self.home_search().map(|f| f.selected), keys: self.osk_rect().map(|(_, r)| r.loc.y), text: self.settings.number("appearance.text_scale") }
+    pub fn home_facts(&mut self) -> HomeFacts {
+        let query = self.home_query();
+        let chosen = self.home.chosen(&query);
+        let found = self.home_found(&query);
+        let frequent = match query.is_empty() && self.settings.flag("home.frequent") {
+            true => {
+                let n = self.viewport().map_or(0, |v| columns(v) as usize);
+                self.home.frequent(n)
+            }
+            false => Vec::new(),
+        };
+        let (field, keys, text) = (self.home_search().map(|f| f.selected), self.osk_rect().map(|(_, r)| r.loc.y), self.settings.number("appearance.text_scale"));
+        HomeFacts { query, field, keys, text, chosen, found, frequent }
     }
 
-    /// Home's cells on the display at hand.
-    fn home_cells(&mut self, offset: f64) -> Option<(Vec<Cell>, Rectangle<i32, Logical>, f64)> {
+    /// Home's scrolling part on the display at hand, with what it was laid out from.
+    fn home_sheet(&mut self, offset: f64) -> Option<(Sheet, HomeFacts)> {
         let view = self.viewport()?;
         let (insets, facts) = (self.insets(), self.home_facts());
-        Some(self.home.cells(view, insets, &facts, offset))
+        Some((self.home.sheet(view, insets, &facts, offset), facts))
     }
 
     pub fn home_at_top(&self) -> bool {
@@ -555,15 +874,46 @@ impl Subline {
             return Vec::new();
         }
         let Some(view) = self.viewport() else { return Vec::new() };
-        let Some((cells, area, _)) = self.home_cells(self.home_offset(Instant::now())) else { return Vec::new() };
+        let Some((sheet, facts)) = self.home_sheet(self.home_offset(Instant::now())) else { return Vec::new() };
         let apps = self.home.apps.as_deref().unwrap_or_default();
-        cells
+        let frequent = if facts.query.is_empty() { facts.frequent.len().min(columns(view) as usize) } else { 0 };
+        sheet
+            .picks
             .iter()
-            .filter(|c| area.contains_rect(c.icon))
-            .filter_map(|c| {
+            .enumerate()
+            .filter_map(|(at, (pick, _))| match pick {
+                Pick::Cell(i) => Some((at, *i, &sheet.cells[*i])),
+                Pick::Line(_) => None,
+            })
+            .filter(|(.., c)| sheet.area.contains_rect(c.icon))
+            .filter_map(|(at, i, c)| {
                 let app = apps.get(c.app)?;
-                let at = c.icon.loc - view.loc;
-                Some(subline_ipc::HomeApp { id: app.id.clone(), name: app.name.clone(), rect: [at.x, at.y, c.icon.size.w, c.icon.size.h] })
+                let r = c.icon.loc - view.loc;
+                Some(subline_ipc::HomeApp { id: app.id.clone(), name: app.name.clone(), rect: [r.x, r.y, c.icon.size.w, c.icon.size.h], chosen: facts.chosen == Some(at), frequent: i < frequent })
+            })
+            .collect()
+    }
+
+    /// The rows found that show wholly on the display at hand, from its corner.
+    pub fn home_found_targets(&mut self) -> Vec<subline_ipc::HomeRow> {
+        if self.desk().shell.view != View::Home {
+            return Vec::new();
+        }
+        let Some(view) = self.viewport() else { return Vec::new() };
+        let Some((sheet, facts)) = self.home_sheet(self.home_offset(Instant::now())) else { return Vec::new() };
+        sheet
+            .picks
+            .iter()
+            .enumerate()
+            .filter_map(|(at, (pick, _))| match pick {
+                Pick::Line(i) => Some((at, &sheet.lines[*i])),
+                Pick::Cell(_) => None,
+            })
+            .filter(|(_, l)| sheet.area.contains_rect(l.rect))
+            .filter_map(|(at, l)| {
+                let found = facts.found.get(l.found)?;
+                let r = l.rect.loc - view.loc;
+                Some(subline_ipc::HomeRow { title: found.title.clone(), note: found.note.clone(), rect: [r.x, r.y, l.rect.size.w, l.rect.size.h], chosen: facts.chosen == Some(at) })
             })
             .collect()
     }
@@ -606,8 +956,9 @@ impl Subline {
         if self.modal().is_some() || self.field.is_some() || self.desk().shell.view != View::Home || mods.ctrl || mods.alt || mods.logo {
             return false;
         }
+        // Any key that types: a sum starts with a digit or a bracket, a command with ">".
         let letter = subline_osk_layout::us_char(evdev, false).is_some_and(|c| c.is_ascii_alphabetic());
-        if !(letter || sym.key_char().is_some_and(|c| c.is_alphanumeric())) {
+        if !(letter || sym.key_char().is_some_and(|c| !c.is_control() && !c.is_whitespace())) {
             return false;
         }
         if self.empty_shown() {
@@ -615,6 +966,29 @@ impl Subline {
         }
         self.home_search_start();
         self.osk_put_away();
+        true
+    }
+
+    /// Esc on home: the search first, then home itself.
+    pub fn home_escape(&mut self) -> bool {
+        if self.modal().is_some() || self.desk().shell.view != View::Home {
+            return false;
+        }
+        if self.home_menu_close() {
+            return true;
+        }
+        if self.home_search().is_some() {
+            self.home_search_end();
+            return true;
+        }
+        if self.empty_applies() {
+            if self.empty_shown() {
+                return false;
+            }
+            self.empty_raise(false, 0.0);
+            return true;
+        }
+        self.shell_action(subline_ipc::Action::Home);
         true
     }
 
@@ -628,11 +1002,86 @@ impl Subline {
         self.osk_wake();
     }
 
+    /// Enter in the search: what is picked, or else the first.
     pub fn home_submit(&mut self) {
         let query = self.home_query();
-        if let Some(&first) = self.home.shown(&query).first() {
-            self.home_launch(first);
-            self.home_search_end();
+        self.home_open_pick(self.home.chosen(&query).unwrap_or(0));
+    }
+
+    /// Does what pick `at` stands for: opens its app (and the search ends), or its row's thing.
+    fn home_open_pick(&mut self, at: usize) {
+        let offset = self.home_offset(Instant::now());
+        let Some((sheet, facts)) = self.home_sheet(offset) else { return };
+        match sheet.picks.get(at).map(|p| p.0) {
+            Some(Pick::Cell(i)) => {
+                let cell = &sheet.cells[i];
+                self.app_launch(cell.app, Some(cell.icon));
+                self.home_search_end();
+            }
+            Some(Pick::Line(i)) => {
+                if let Some(found) = facts.found.get(sheet.lines[i].found) {
+                    self.home_found_open(found, &facts.query);
+                }
+            }
+            None => {}
+        }
+    }
+
+    /// The arrow keys pick a cell or a row, line by line and one by one, and the grid scrolls to
+    /// it; Enter opens it. In the search, or on home with no field.
+    pub fn home_key(&mut self, sym: Keysym, mods: &ModifiersState) -> bool {
+        if self.modal().is_some() || self.desk().shell.view != View::Home || self.empty_shown() || mods.ctrl || mods.alt || mods.logo {
+            return false;
+        }
+        if self.field.is_some() && self.home_search().is_none() {
+            return false;
+        }
+        let query = self.home_query();
+        let chosen = self.home.chosen(&query);
+        if matches!(sym, Keysym::Return | Keysym::KP_Enter) {
+            if self.field.is_some() {
+                return false;
+            }
+            let Some(at) = chosen else { return false };
+            self.home_open_pick(at);
+            self.home.chosen = None;
+            return true;
+        }
+        if !matches!(sym, Keysym::Up | Keysym::Down | Keysym::Left | Keysym::Right) {
+            return false;
+        }
+        let Some((sheet, _)) = self.home_sheet(0.0) else { return false };
+        let count = sheet.picks.len();
+        let Some(at) = chosen.filter(|_| count > 0) else {
+            if count > 0 {
+                self.home.chosen = Some((query, 0));
+                self.home_show_pick(0);
+                self.request_redraw();
+            }
+            return true;
+        };
+        let to = match sym {
+            Keysym::Left => at.saturating_sub(1),
+            Keysym::Right => (at + 1).min(count - 1),
+            Keysym::Up => sheet.step(at, false),
+            _ => sheet.step(at, true),
+        };
+        self.home.chosen = Some((query, to));
+        self.home_show_pick(to);
+        self.request_redraw();
+        true
+    }
+
+    /// Scrolls the grid as little as brings pick `at` wholly into its area.
+    fn home_show_pick(&mut self, at: usize) {
+        let Some((sheet, _)) = self.home_sheet(0.0) else { return };
+        let Some(rect) = sheet.rect(at) else { return };
+        let now = Instant::now();
+        let (top, h) = ((rect.loc.y - sheet.area.loc.y) as f64, sheet.area.size.h as f64);
+        let (lo, hi) = (-top, h - top - rect.size.h as f64);
+        let target = self.home.scroll.slide.target.clamp(lo, hi.max(lo)).clamp(sheet.min, 0.0);
+        if target != self.home.scroll.slide.target {
+            self.home.scroll.slide.aim(target, now, self.recognizer.config.spring_omega);
         }
     }
 
@@ -640,16 +1089,20 @@ impl Subline {
         self.home.scroll.value(now)
     }
 
-    pub fn home_app_at(&mut self, pos: Point<f64, Logical>) -> Option<usize> {
+    /// The pick under `pos` on home.
+    fn home_pick_at(&mut self, pos: Point<f64, Logical>) -> Option<usize> {
         let offset = self.home_offset(Instant::now());
-        let (cells, area, _) = self.home_cells(offset)?;
-        if !area.to_f64().contains(pos) {
-            return None;
+        self.home_sheet(offset)?.0.pick_at(pos)
+    }
+
+    /// The app under `pos` on home, and its icon.
+    pub fn home_app_at(&mut self, pos: Point<f64, Logical>) -> Option<(usize, Rectangle<i32, Logical>)> {
+        let offset = self.home_offset(Instant::now());
+        let (sheet, _) = self.home_sheet(offset)?;
+        match sheet.picks.get(sheet.pick_at(pos)?)?.0 {
+            Pick::Cell(i) => Some((sheet.cells[i].app, sheet.cells[i].icon)),
+            Pick::Line(_) => None,
         }
-        cells.into_iter().find(|c| {
-            let hit = Rectangle::new(c.icon.loc - Point::from(((CELL.0 - ICON) / 2, 8)), CELL.into());
-            hit.to_f64().contains(pos)
-        }).map(|c| c.app)
     }
 
     /// A tap on home that was not on the shell's own buttons; false if it was on nothing.
@@ -657,8 +1110,8 @@ impl Subline {
         if self.empty_tap(pos) {
             return true;
         }
-        if let Some(app) = self.home_app_at(pos) {
-            self.home_launch(app);
+        if let Some(at) = self.home_pick_at(pos) {
+            self.home_open_pick(at);
             return true;
         }
         if self.home_search_tap(pos) {
@@ -690,8 +1143,8 @@ impl Subline {
             }
             HomePan::Scroll { from, vertical: true } => {
                 track.velocity.push(t_us, dy);
-                let Some((_, area, min)) = self.home_cells(0.0) else { return };
-                self.home.scroll.fit(min, 0.0, area.size.h as f64 * crate::theme::GIVE).drag(from + dy);
+                let Some((sheet, _)) = self.home_sheet(0.0) else { return };
+                self.home.scroll.fit(sheet.min, 0.0, sheet.area.size.h as f64 * crate::theme::GIVE).drag(from + dy);
                 self.request_redraw();
             }
             HomePan::Scroll { vertical: false, .. } => {}
@@ -703,8 +1156,8 @@ impl Subline {
         match pan {
             HomePan::Raise(_) => self.empty_drag_end(velocity),
             HomePan::Scroll { vertical, .. } => {
-                let Some((_, _, min)) = self.home_cells(0.0) else { return };
-                let give = self.home.scroll.give;
+                let Some((sheet, _)) = self.home_sheet(0.0) else { return };
+                let (min, give) = (sheet.min, self.home.scroll.give);
                 let velocity = if vertical { velocity } else { 0.0 };
                 self.home.scroll.fit(min, 0.0, give).release(velocity, Instant::now(), &self.recognizer.config);
                 self.request_redraw();
@@ -712,26 +1165,162 @@ impl Subline {
         }
     }
 
-    pub fn home_launch(&mut self, index: usize) {
-        let offset = self.home_offset(Instant::now());
-        let from = self.home_cells(offset).and_then(|(cells, _, _)| cells.into_iter().find(|c| c.app == index)).map(|c| c.icon);
-        self.app_launch(index, from);
-    }
-
     /// The launch card grows from `from`, the app's icon where it was tapped.
     pub fn app_launch(&mut self, index: usize, from: Option<Rectangle<i32, Logical>>) {
+        self.home.record(index);
+        if self.settings.flag("launch.raise")
+            && self.home.apps().get(index).is_some_and(|a| a.single)
+            && let Some(window) = self.app_window(index)
+        {
+            self.go_to_window(&window);
+            return;
+        }
+        let Some(exec) = self.home.apps().get(index).map(|a| a.exec.clone()) else { return };
+        self.app_run(index, &exec, from);
+    }
+
+    /// `exec`: the app's own command or one of its actions'.
+    fn app_run(&mut self, index: usize, exec: &str, from: Option<Rectangle<i32, Logical>>) {
         let Some(app) = self.home.apps().get(index) else { return };
         let command = if app.terminal {
-            let Some(terminal) = crate::terminal::find() else { return };
-            terminal.command(Some(&app.exec))
+            let Some(terminal) = crate::terminal::find(self.settings.text("launch.terminal")) else { return };
+            terminal.command(Some(exec))
         } else {
-            app.exec.clone()
+            exec.to_owned()
         };
         let card = from.map(|from| crate::launch::Card::new(app.icon.clone(), app.name.clone(), from));
         self.launch(&command, card);
     }
 
+    /// Opens app `app`'s menu by its icon.
+    pub fn home_menu_open(&mut self, app: usize, icon: Rectangle<i32, Logical>) {
+        let Some(output) = self.current_output().cloned() else { return };
+        let query = self.home_query();
+        self.home.menu = Some(HomeMenu { app, output, query, icon });
+        self.haptic("tick");
+        self.request_redraw();
+    }
 
+    /// App `app` is lifted off home: its menu closes. Where its icon was.
+    pub fn home_lifted(&mut self, app: usize) -> Option<Rectangle<i32, Logical>> {
+        let icon = self.home.menu.as_ref().filter(|m| m.app == app).map(|m| m.icon);
+        self.home_menu_close();
+        icon
+    }
+
+    /// Whether there was a menu to close.
+    pub fn home_menu_close(&mut self) -> bool {
+        let open = self.home.menu.take().is_some();
+        if open {
+            self.request_redraw();
+        }
+        open
+    }
+
+    pub fn home_menu_is_open(&self) -> bool {
+        self.home.menu.is_some()
+    }
+
+    /// The open menu's title and choices: the app's actions, pinning, hiding.
+    fn home_menu_choices(&mut self) -> Option<(String, Vec<(HomeChoice, String)>)> {
+        let query = self.home_query();
+        let index = self.home.menu.as_ref().filter(|m| m.query == query)?.app;
+        let pinned = self.settings.dock_pinned.clone();
+        let is_pinned = pinned.iter().any(|p| self.home.find(p) == Some(index));
+        let app = self.home.app(index)?;
+        let mut choices: Vec<_> = app.actions.iter().enumerate().map(|(i, (name, _))| (HomeChoice::Action(i), name.clone())).collect();
+        choices.push(if is_pinned { (HomeChoice::Unpin, tr!("home-unpin")) } else { (HomeChoice::Pin, tr!("dock-pin")) });
+        choices.push((HomeChoice::Hide, tr!("home-hide")));
+        Some((app.name.clone(), choices))
+    }
+
+    /// The open menu on a display showing `view`: under the app's cell, or over it when the
+    /// grid ends too soon under it. Its panel, title and rows.
+    #[allow(clippy::type_complexity)]
+    fn home_menu_on(&mut self, view: Rectangle<i32, Logical>) -> Option<(Rectangle<i32, Logical>, String, Vec<(Rectangle<i32, Logical>, HomeChoice, String)>)> {
+        let (title, choices) = self.home_menu_choices()?;
+        let icon = self.home.menu.as_ref()?.icon;
+        let cell = Rectangle::<i32, Logical>::new(icon.loc - Point::from(((CELL.0 - ICON) / 2, 8)), CELL.into());
+        let x = (cell.loc.x + (cell.size.w - crate::draw::MENU_W) / 2).clamp(view.loc.x + PAD, view.loc.x + view.size.w - PAD - crate::draw::MENU_W);
+        let end = bottom(view, self.home_facts().keys);
+        let (mut panel, mut rows) = crate::draw::menu_place(x, cell.loc.y + cell.size.h - 8, choices.len(), false);
+        if panel.loc.y + panel.size.h > end {
+            (panel, rows) = crate::draw::menu_place(x, cell.loc.y, choices.len(), true);
+        }
+        Some((panel, title, rows.into_iter().zip(choices).map(|(r, (c, t))| (r, c, t)).collect()))
+    }
+
+    /// `Some` on the open menu: the choice under `pos`, if any.
+    pub fn home_menu_hit(&mut self, pos: Point<f64, Logical>) -> Option<Option<HomeChoice>> {
+        let view = self.viewport()?;
+        let (panel, _, rows) = self.home_menu_on(view)?;
+        panel.to_f64().contains(pos).then(|| rows.into_iter().find(|(r, ..)| r.to_f64().contains(pos)).map(|(_, c, _)| c))
+    }
+
+    pub fn home_menu_targets(&mut self) -> Vec<subline_ipc::ControlHit> {
+        let Some(view) = self.viewport() else { return Vec::new() };
+        let Some((_, _, rows)) = self.home_menu_on(view) else { return Vec::new() };
+        rows.into_iter().map(|(r, _, name)| subline_ipc::ControlHit { name, rect: [r.loc.x - view.loc.x, r.loc.y - view.loc.y, r.size.w, r.size.h] }).collect()
+    }
+
+    pub fn home_menu_choose(&mut self, choice: HomeChoice) {
+        let Some(menu) = self.home.menu.take() else { return };
+        self.request_redraw();
+        let Some(app) = self.home.app(menu.app) else { return };
+        let (id, action) = (app.id.clone(), match choice {
+            HomeChoice::Action(i) => app.actions.get(i).map(|(_, exec)| exec.clone()),
+            _ => None,
+        });
+        tracing::info!(app = id, ?choice, "home menu");
+        match choice {
+            HomeChoice::Action(_) => {
+                let Some(exec) = action else { return };
+                self.home.record(menu.app);
+                self.app_run(menu.app, &exec, Some(menu.icon));
+            }
+            HomeChoice::Pin => {
+                let mut pinned = self.settings.dock_pinned.clone();
+                pinned.push(id);
+                self.dock_pin(pinned);
+            }
+            HomeChoice::Unpin => {
+                let mut pinned = self.settings.dock_pinned.clone();
+                pinned.retain(|p| self.home.find(p) != Some(menu.app));
+                self.dock_pin(pinned);
+            }
+            HomeChoice::Hide => {
+                let mut hidden = self.settings.home_hidden.clone();
+                hidden.push(id);
+                if let Err(err) = crate::settings::change(|text| subline_config::edit_home_hidden(text, &hidden)) {
+                    tracing::warn!(%err, "home: the hidden apps are not saved");
+                }
+                self.settings.home_hidden = hidden;
+                self.home.set_hidden(&self.settings.home_hidden);
+            }
+        }
+    }
+
+    /// A right click on home: an app's menu, or away from it the menu closes.
+    pub fn home_secondary(&mut self, pos: Point<f64, Logical>) -> bool {
+        if self.modal().is_some() || self.desk().shell.view != View::Home || self.empty_shown() {
+            return false;
+        }
+        match self.home_app_at(pos) {
+            Some((app, icon)) => {
+                self.home_menu_open(app, icon);
+                true
+            }
+            None => self.home_menu_close(),
+        }
+    }
+
+    /// The app's most recently used window.
+    fn app_window(&mut self, index: usize) -> Option<Window> {
+        let all: Vec<Window> = self.grids.windows().filter(|w| crate::state::parent_of(w).is_none()).cloned().collect();
+        crate::switcher::by_recent(self.switcher.recent(), &all)
+            .into_iter()
+            .find(|w| crate::ipc::ipc_window(w).app_id.is_some_and(|id| self.home.find(&id) == Some(index)))
+    }
 
     /// Home on display `here`.
     pub fn home_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
@@ -739,9 +1328,25 @@ impl Subline {
         R: Bake,
         R::TextureId: Clone + Send + 'static,
     {
-        let (facts, content) = (self.home_facts(), self.empty_content());
         let overview = self.overview_zoom();
+        let menu = match self.home.menu.as_ref().is_some_and(|m| m.output == here.output) {
+            true => self.home_menu_on(here.viewport),
+            false => None,
+        };
+        // The search runs again for home's facts: not for a display home is not on.
+        let desk = &self.displays.list[here.display].desk;
+        if menu.is_none() && slots_in(self.grids.get(here.grid), here.viewport, overview, &desk.camera, &desk.motion, here.frame).is_empty() {
+            return Vec::new();
+        }
+        let (facts, content) = (self.home_facts(), self.empty_content());
+        let pressed = self.home_menu_pressed();
         self.parts(here, |p| {
+            let mut elements = Vec::new();
+            if let Some((panel, title, rows)) = menu {
+                let at = pressed.and_then(|c| rows.iter().position(|(_, r, _)| *r == c));
+                let rows: Vec<_> = rows.into_iter().map(|(r, _, t)| (r, t)).collect();
+                elements = crate::draw::menu(p.paint, renderer, panel, &title, &rows, at, scale);
+            }
             let now = p.cx.frame;
             let crate::displays::Desk { camera, motion, empty, home_baked, .. } = &mut *p.desk;
             let slots: Vec<(HomeSlot, f64)> = slots_in(p.cx.layout, p.cx.viewport, overview, camera, motion, now)
@@ -749,7 +1354,8 @@ impl Subline {
                 .map(|s| (s, empty.share(&s, content, now)))
                 .filter(|(_, h)| *h > 0.001)
                 .collect();
-            p.home.render(&p.cx, &mut crate::surfaces::draw!(p, renderer, scale), home_baked, &facts, slots)
+            elements.extend(p.home.render(&p.cx, &mut crate::surfaces::draw!(p, renderer, scale), home_baked, &facts, slots));
+            elements
         })
     }
 }
@@ -767,7 +1373,7 @@ pub fn slots_in(layout: &Layout<Window>, view: Rectangle<i32, Logical>, overview
         let (index, rest) = (layout.active_workspace(), layout.windows().next().is_none());
         return [HomeSlot { dx: 0, dy: 0, alpha: 1.0 - presence, active: true, index, rest }].into_iter().filter(|s| s.alpha > 0.01).collect();
     }
-    let zoomed_in = ((camera.zoom(now) - overview) / (1.0 - overview)).clamp(0.0, 1.0);
+    let zoomed_in = ((camera.view_zoom(now) - overview) / (1.0 - overview)).clamp(0.0, 1.0);
     let (w, h) = (view.size.w, view.size.h);
     let grid = layout.grid().is_some();
     let moved = ((if grid { motion.0.value(now).round() as i32 } else { 0 }), motion.1.value(now).round() as i32);
@@ -812,9 +1418,13 @@ pub struct LayerKey {
     query: String,
     field: Option<bool>,
     apps: usize,
+    listed: u64,
     hidden: u64,
+    found: Vec<crate::found::Found>,
+    frequent: Vec<usize>,
     icons: u64,
     text: u64,
+    look: u64,
 }
 
 fn load_apps() -> Vec<App> {
@@ -850,6 +1460,8 @@ fn app(id: &str, entry: &Entry, lang: &str) -> Option<App> {
         icon: entry.get("Icon").map(str::to_owned),
         exec: strip_field_codes(entry.get("Exec")?),
         terminal: entry.flag("Terminal"),
+        single: entry.flag("SingleMainWindow"),
+        actions: entry.actions().into_iter().filter_map(|(_, a)| Some((a.localized("Name", lang)?.to_owned(), strip_field_codes(a.get("Exec")?)))).collect(),
     })
 }
 
@@ -879,7 +1491,7 @@ mod tests {
         let mut paint = crate::text::Paint::default();
         for text in [0.8, 1.0, 1.25, 1.5, 1.6] {
             paint.set_text_scale(text);
-            let h = |paint: &mut crate::text::Paint, s: &str, font| paint.label(s, font, WHITE, 1.0).size.h;
+            let h = |paint: &mut crate::text::Paint, s: &str, font| paint.label(s, font, pal().white, 1.0).size.h;
             let (clock, date, search) = (h(&mut paint, "09:41", FONT_CLOCK), h(&mut paint, "10월 13일 화요일", FONT_DATE), h(&mut paint, "앱 검색", FONT_BODY));
             let w = widget(text);
             assert!(clock <= w.date, "{text}: the clock ({clock}) reaches the date ({})", w.date);

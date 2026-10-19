@@ -73,6 +73,9 @@ impl CompositorHandler for Subline {
         {
             w.on_commit();
             self.pip_commit(&w);
+            if self.dialogs.contains(&w) && crate::state::dialog_resized(&w) {
+                self.relayout();
+            }
             // Focus came with the window when it was added; a later window may have taken it
             // since, which this does not undo.
             if !w.geometry().is_empty() {

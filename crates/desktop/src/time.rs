@@ -7,14 +7,24 @@ fn frozen() -> Option<libc::time_t> {
     *AT.get_or_init(|| std::env::var("SUBLINE_CLOCK").ok()?.parse().ok())
 }
 
-fn local_now() -> libc::tm {
+/// Seconds since the epoch on the device's clock.
+pub fn epoch() -> i64 {
+    // Safety: time with a null pointer only returns the time.
+    frozen().unwrap_or_else(|| unsafe { libc::time(std::ptr::null_mut()) }) as i64
+}
+
+fn local_at(t: i64) -> libc::tm {
     // Safety: localtime_r only writes the tm we pass it.
     unsafe {
-        let now = frozen().unwrap_or_else(|| libc::time(std::ptr::null_mut()));
+        let t = t as libc::time_t;
         let mut tm = std::mem::zeroed::<libc::tm>();
-        libc::localtime_r(&now, &mut tm);
+        libc::localtime_r(&t, &mut tm);
         tm
     }
+}
+
+fn local_now() -> libc::tm {
+    local_at(epoch())
 }
 
 pub fn clock() -> String {
@@ -140,6 +150,12 @@ pub fn stamp() -> String {
     format!("{}-{:02}-{:02} {:02}-{:02}-{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec)
 }
 
+/// `261018-140327`: when `epoch` was on the device's clock, as a notification tells when it came.
+pub fn stamp_at(epoch: i64) -> String {
+    let tm = local_at(epoch);
+    format!("{:02}{:02}{:02}-{:02}{:02}{:02}", tm.tm_year % 100, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec)
+}
+
 pub fn duration_words(seconds: i64) -> String {
     let minutes = seconds / 60;
     match (minutes / 60, minutes % 60) {
@@ -168,6 +184,13 @@ mod tests {
             assert_eq!(date_of(2026, 10, 15), "Thursday, October 15");
             assert_eq!(weekday_short(6), "Sat");
         });
+    }
+
+    #[test]
+    fn a_stamp_is_six_digits_a_dash_and_six() {
+        let stamp = stamp_at(epoch());
+        assert_eq!(stamp.len(), 13, "{stamp}");
+        assert!(stamp.chars().enumerate().all(|(i, c)| if i == 6 { c == '-' } else { c.is_ascii_digit() }), "{stamp}");
     }
 
     #[test]

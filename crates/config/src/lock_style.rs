@@ -122,7 +122,7 @@ pub fn load(path: &Path) -> Result<Style, String> {
     parse(&std::fs::read_to_string(path).map_err(|e| e.to_string())?)
 }
 
-fn color(value: &toml::Value, key: &str) -> Result<[u8; 4], String> {
+pub(crate) fn color(value: &toml::Value, key: &str) -> Result<[u8; 4], String> {
     let text = value.as_str().ok_or_else(|| format!("{key}: a colour is \"#rrggbb\" or \"#rrggbbaa\""))?;
     let hex = text.trim().strip_prefix('#').unwrap_or(text.trim());
     let byte = |i: usize| hex.get(i..i + 2).and_then(|h| u8::from_str_radix(h, 16).ok());

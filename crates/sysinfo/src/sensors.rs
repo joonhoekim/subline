@@ -27,6 +27,21 @@ pub struct Input {
     label: String,
 }
 
+/// Chip and zone names of a processor's temperatures.
+const CPU: [&str; 5] = ["cpu", "coretemp", "k10temp", "zenpower", "x86_pkg_temp"];
+
+/// Whether a temperature's chip or zone is the processor's.
+pub fn is_cpu(source: &str) -> bool {
+    let source = source.to_lowercase();
+    CPU.iter().any(|n| source.starts_with(n))
+}
+
+impl Input {
+    pub fn is_cpu(&self) -> bool {
+        is_cpu(&self.source)
+    }
+}
+
 fn hwmon(root: &Root) -> Vec<Input> {
     let mut out = Vec::new();
     for chip in root.entries("/sys/class/hwmon") {
@@ -109,6 +124,12 @@ mod tests {
         let s = Sensors::sample(&tree.root(), None, Instant::now()).unwrap();
         let got: Vec<(&str, &str, f64)> = s.temperatures.iter().map(|t| (t.source.as_str(), t.label.as_str(), t.celsius)).collect();
         assert_eq!(got, [("k10temp", "Tctl", 45.5), ("k10temp", "temp3", 40.0), ("skin_thermal", "temp1", 31.0), ("cpu_0_1_0_thermal", "thermal_zone0", -1.5)], "a zone hwmon shows is read once");
+    }
+
+    #[test]
+    fn the_processors_by_name() {
+        assert!(is_cpu("cpu_0_1_0_thermal") && is_cpu("coretemp") && is_cpu("k10temp"));
+        assert!(!is_cpu("batt_thermal") && !is_cpu("gpuss_0_thermal") && !is_cpu("acpitz"));
     }
 
     #[test]

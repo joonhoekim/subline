@@ -5,6 +5,11 @@ control-battery-full = { $percent }% · Charged
 control-battery-charging = { $percent }% · Charging
 control-battery-charging-until = { $percent }% · full in { $time }
 control-battery-left = { $percent }% · { $time } left
+control-battery-word = Battery
+control-battery-full-word = Fully charged
+control-battery-charging-word = Charging
+control-battery-charging-until-word = Charging · full in { $time }
+control-battery-left-word = { $time } left
 control-wifi = Wi-Fi
 control-bluetooth = Bluetooth
 control-rotation-lock = Rotation Lock
@@ -55,6 +60,10 @@ control-input = Input
 control-password = Password
 control-join = Join
 control-connect-failed = Could not connect to { $name }
+control-turning-on = Turning on…
+control-turning-off = Turning off…
+control-turn-on-failed = Could not turn it on
+control-turn-off-failed = Could not turn it off
 control-hold = Hold
 
 ## The panel's tabs
@@ -130,6 +139,17 @@ dock-close-all = Close all windows
 
 home-search = Search apps
 home-no-apps = No apps found
+home-unpin = Unpin from dock
+home-hide = Hide from home
+home-found-windows = Open Windows
+home-found-settings = Settings
+home-found-mine = My Commands
+home-found-actions = Shell Actions
+home-found-run = Run Directly
+home-run = Run
+home-run-terminal = Run in Terminal
+home-answer = Calculator
+home-copied = Copied
 
 ## An empty cell
 
@@ -199,3 +219,12 @@ lock-no-events = Nothing more today
 share-title = Share your screen
 share-displays = Displays
 share-windows = Windows
+control-input-pad = Input Pad
+control-input-pad-alone = No other display
+input-pad-title = Input pad
+input-pad-ask = Use this screen as an input pad?
+input-pad-ask-body = Another display came. This screen becomes its keyboard and touchpad
+input-pad-ask-yes = Use as input pad
+input-pad-hide-keys = Hide keyboard
+input-pad-show-keys = Show keyboard
+input-pad-touchpad = Touchpad

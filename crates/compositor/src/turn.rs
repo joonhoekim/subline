@@ -17,7 +17,7 @@ use smithay::{
     utils::{Logical, Physical, Size, Transform},
 };
 
-use crate::{render::CLEAR, rotation::Rotation, state::Subline};
+use crate::{render::clear, rotation::Rotation, state::Subline};
 
 /// Android's 90° rotation length; a half turn takes 100 ms more.
 const QUARTER_TURN: f64 = 0.283;
@@ -102,7 +102,7 @@ impl Turn {
         {
             let mut target = renderer.bind(&mut texture)?;
             let mut damage = OutputDamageTracker::new(old_size, scale, Transform::Normal);
-            damage.render_output(renderer, &mut target, 0, &elements, CLEAR).map_err(|_| GlesError::FramebufferBindingError)?;
+            damage.render_output(renderer, &mut target, 0, &elements, clear()).map_err(|_| GlesError::FramebufferBindingError)?;
         }
         let mut degrees = (state.rotation.current.degrees() - to.degrees()) as f64;
         if degrees > 180.0 {
@@ -152,7 +152,7 @@ impl Turn {
         {
             let mut target = renderer.bind(live)?;
             let mut damage = OutputDamageTracker::new(physical, scale, Transform::Normal);
-            damage.render_output(renderer, &mut target, 0, elements, CLEAR).map_err(|_| GlesError::FramebufferBindingError)?;
+            damage.render_output(renderer, &mut target, 0, elements, clear()).map_err(|_| GlesError::FramebufferBindingError)?;
         }
         let live = live.clone();
 

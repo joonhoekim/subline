@@ -5,7 +5,7 @@ use smithay::utils::{Logical, Point, Rectangle};
 use subline_i18n::tr;
 
 use super::{BAR_H, CPU_LIMIT, Item, Level, Line, MEMORY_LIMIT, PAD, Readings, STORAGE_LIMIT, Series, TEMPERATURE_LIMIT, battery_level, charge_word, of, of_parts, sensor_lines};
-use crate::theme::{DIM, FAINT, FIELD_BG, FONT_LABEL, FONT_SMALL, MUTED, RADIUS, RAISED, WHITE};
+use crate::{theme::{FONT_LABEL, FONT_SMALL, RADIUS}, look::pal};
 
 const CARD_GAP: i32 = 10;
 const CARD_H: i32 = 82;
@@ -63,15 +63,15 @@ pub(super) fn layout(r: &Readings, accent: [u8; 4], loc: Point<i32, Logical>, wi
     for (i, card) in cards.into_iter().enumerate() {
         let (col, row) = ((i % 2) as i32, (i / 2) as i32);
         let rect = Rectangle::new((x + col * (card_w + CARD_GAP), y + row * (CARD_H + CARD_GAP)).into(), (card_w, CARD_H).into());
-        items.push(Item::Fill { rect, radius: RADIUS, color: FIELD_BG });
+        items.push(Item::Fill { rect, radius: RADIUS, color: pal().field_bg });
         let ring = Rectangle::new((rect.loc.x + CARD_PAD, rect.loc.y + (CARD_H - RING) / 2).into(), (RING, RING).into());
         items.push(Item::Ring { rect: ring, fraction: card.fraction, color: card.level.color(accent) });
         let tx = ring.loc.x + RING + CARD_PAD;
         let mid = rect.loc.y + CARD_H / 2;
-        items.push(Item::Text { text: card.name, size: FONT_SMALL, color: MUTED, x: tx, mid: mid - 20, right: false });
-        items.push(Item::Text { text: card.value, size: BIG, color: WHITE, x: tx, mid, right: false });
+        items.push(Item::Text { text: card.name, size: FONT_SMALL, color: pal().muted, x: tx, mid: mid - 20, right: false });
+        items.push(Item::Text { text: card.value, size: BIG, color: pal().white, x: tx, mid, right: false });
         if !card.sub.is_empty() {
-            items.push(Item::Text { text: card.sub, size: FONT_SMALL, color: MUTED, x: tx, mid: mid + 20, right: false });
+            items.push(Item::Text { text: card.sub, size: FONT_SMALL, color: pal().muted, x: tx, mid: mid + 20, right: false });
         }
     }
     y += rows * (CARD_H + CARD_GAP) - 4;
@@ -80,22 +80,22 @@ pub(super) fn layout(r: &Readings, accent: [u8; 4], loc: Point<i32, Logical>, wi
     let mut first = true;
     let mut row = |items: &mut Vec<Item>, y: &mut i32, label: String, under: Option<String>| -> i32 {
         if !first {
-            items.push(Item::Fill { rect: Rectangle::new((x, *y).into(), (inner, 1).into()), radius: 0, color: RAISED });
+            items.push(Item::Fill { rect: Rectangle::new((x, *y).into(), (inner, 1).into()), radius: 0, color: pal().raised });
         }
         first = false;
         let mid = *y + ROW_H / 2;
         match under {
             Some(under) => {
-                items.push(Item::Text { text: label, size: FONT_LABEL, color: MUTED, x, mid: mid - 8, right: false });
-                items.push(Item::Text { text: under, size: FONT_SMALL, color: FAINT, x, mid: mid + 8, right: false });
+                items.push(Item::Text { text: label, size: FONT_LABEL, color: pal().muted, x, mid: mid - 8, right: false });
+                items.push(Item::Text { text: under, size: FONT_SMALL, color: pal().faint, x, mid: mid + 8, right: false });
             }
-            None => items.push(Item::Text { text: label, size: FONT_LABEL, color: MUTED, x, mid, right: false }),
+            None => items.push(Item::Text { text: label, size: FONT_LABEL, color: pal().muted, x, mid, right: false }),
         }
         *y += ROW_H;
         mid
     };
     let at = |mid: i32, h: i32| Rectangle::new((trend.loc.x, mid - h / 2).into(), (trend.size.w, h).into());
-    let value = |items: &mut Vec<Item>, text: String, mid: i32| items.push(Item::Text { text, size: FONT_LABEL, color: WHITE, x: right, mid, right: true });
+    let value = |items: &mut Vec<Item>, text: String, mid: i32| items.push(Item::Text { text, size: FONT_LABEL, color: pal().white, x: right, mid, right: true });
     let line = |series, fill| Line { series, color: accent, fill };
 
     let mid = row(&mut items, &mut y, "CPU".into(), None);
@@ -109,7 +109,7 @@ pub(super) fn layout(r: &Readings, accent: [u8; 4], loc: Point<i32, Logical>, wi
         value(&mut items, text, mid);
     }
     let mid = row(&mut items, &mut y, tr!("monitor-network"), r.network.as_ref().map(|(name, ..)| name.clone()));
-    items.push(Item::Chart { rect: at(mid, TREND_H), lines: vec![line(Series::Down, true), Line { series: Series::Up, color: DIM, fill: false }], grid: false });
+    items.push(Item::Chart { rect: at(mid, TREND_H), lines: vec![line(Series::Down, true), Line { series: Series::Up, color: pal().dim, fill: false }], grid: false });
     value(&mut items, r.network_value(), mid);
     let mid = row(&mut items, &mut y, tr!("monitor-disk-io"), None);
     items.push(Item::Chart { rect: at(mid, TREND_H), lines: vec![line(Series::Disk, true)], grid: false });

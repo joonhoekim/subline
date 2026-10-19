@@ -360,7 +360,7 @@ impl Subline {
                 false
             }
             Action::Terminal => {
-                if let Some(terminal) = crate::terminal::find() {
+                if let Some(terminal) = crate::terminal::find(self.settings.text("launch.terminal")) {
                     self.launch(&terminal.command(None), None);
                 }
                 false

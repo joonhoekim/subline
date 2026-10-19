@@ -153,8 +153,13 @@ impl Subline {
             field.text.clone_from(&text);
             field.selected = true;
         }
-        set_data_device_selection(&self.display_handle, &self.seat, TEXT_TYPES.iter().map(|t| t.to_string()).collect(), text);
+        self.clipboard_set(text);
         self.request_redraw();
+    }
+
+    /// The shell owns the clipboard, holding `text`.
+    pub fn clipboard_set(&mut self, text: String) {
+        set_data_device_selection(&self.display_handle, &self.seat, TEXT_TYPES.iter().map(|t| t.to_string()).collect(), text);
     }
 
     /// On one line: ours at once, an app's once it has written it through a pipe.

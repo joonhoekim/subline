@@ -4,9 +4,10 @@
 use smithay::utils::{Logical, Point, Rectangle};
 use subline_i18n::tr;
 
-use super::{CPU_LIMIT, Item, Level, MEMORY_LIMIT, Readings, STORAGE_LIMIT, Series, TEMPERATURE_LIMIT, battery_level, charge_word, figure::numeral_size, of, of_parts};
+use crate::parts::figures::numeral_size;
+use super::{CPU_LIMIT, Item, Level, MEMORY_LIMIT, Readings, STORAGE_LIMIT, Series, TEMPERATURE_LIMIT, battery_level, charge_word, of, of_parts};
 use crate::providers::{HISTORY, Trends};
-use crate::theme::{FONT_SMALL, MUTED, RADIUS, RADIUS_LARGE, RED};
+use crate::{theme::{FONT_SMALL, RADIUS, RADIUS_LARGE}, look::pal};
 
 const CARD: [u8; 4] = [17, 18, 20, 255];
 const UNLIT: [u8; 4] = [42, 43, 46, 255];
@@ -25,7 +26,7 @@ const LINE_H: i32 = 18;
 const COL_GAP: i32 = 14;
 
 fn lit(level: Level) -> [u8; 4] {
-    if level > Level::Fine { RED } else { LIT }
+    if level > Level::Fine { pal().red } else { LIT }
 }
 
 /// Lit from `UNLIT` towards `LIT` by `share` (0..1).
@@ -45,7 +46,7 @@ fn cpu_dots(t: &Trends) -> Vec<[u8; 4]> {
             let busiest = (back..back + per).filter(|k| *k < n).map(|k| Series::Cpu.at(t, n - 1 - k)).filter(|v| !v.is_nan()).fold(None, |a: Option<f32>, v| Some(a.map_or(v, |a| a.max(v))));
             match busiest {
                 None => UNLIT,
-                Some(v) if Level::of(v as f64, CPU_LIMIT) > Level::Fine => RED,
+                Some(v) if Level::of(v as f64, CPU_LIMIT) > Level::Fine => pal().red,
                 // Full at half load, so that most of the row is dark when the machine is idle.
                 Some(v) => mix(v as f64 / 50.0),
             }
@@ -87,7 +88,7 @@ pub(super) fn layout(r: &Readings, t: &Trends, loc: Point<i32, Logical>, width: 
     let bottom = y + hero_h;
     numeral(&mut items, &cpu.map_or_else(|| "--".to_owned(), |p| format!("{p:02.0}")), "%", (HERO_PITCH, UNIT_PITCH), lit(level), x, bottom);
     let label = std::iter::once("CPU".to_owned()).chain(r.cores_text()).collect::<Vec<_>>().join(" · ").to_uppercase();
-    items.push(Item::Text { text: label, size: LABEL, color: MUTED, x: right, mid: bottom - 6, right: true });
+    items.push(Item::Text { text: label, size: LABEL, color: pal().muted, x: right, mid: bottom - 6, right: true });
     y = bottom + 14;
 
     let pitch = inner / HISTORY_DOTS as i32;
@@ -120,7 +121,7 @@ pub(super) fn layout(r: &Readings, t: &Trends, loc: Point<i32, Logical>, width: 
         items.push(Item::Fill { rect, radius: RADIUS - 2, color: UNLIT });
         items.push(Item::Fill { rect: Rectangle::new((tx + 1, y + 1).into(), (tile_w - 2, tile_h - 2).into()), radius: RADIUS - 3, color: CARD });
         let (ix, mut ty) = (tx + TILE_PAD, y + TILE_PAD);
-        items.push(Item::Text { text: tile.label.to_uppercase(), size: LABEL, color: MUTED, x: ix, mid: ty + 7, right: false });
+        items.push(Item::Text { text: tile.label.to_uppercase(), size: LABEL, color: pal().muted, x: ix, mid: ty + 7, right: false });
         ty += 14 + 8 + value_h;
         numeral(&mut items, &tile.value, &tile.unit, (TILE_PITCH, TILE_UNIT_PITCH), lit(tile.level), ix, ty);
         ty += 10;
@@ -151,8 +152,8 @@ pub(super) fn layout(r: &Readings, t: &Trends, loc: Point<i32, Logical>, width: 
         let mid = y + LINE_H / 2;
         for (k, (label, value, red)) in pair.iter().enumerate() {
             let left = x + k as i32 * (half + COL_GAP);
-            items.push(Item::Text { text: label.to_uppercase(), size: LABEL, color: MUTED, x: left, mid, right: false });
-            items.push(Item::Text { text: value.clone(), size: FONT_SMALL, color: if *red { RED } else { LIT }, x: left + half, mid, right: true });
+            items.push(Item::Text { text: label.to_uppercase(), size: LABEL, color: pal().muted, x: left, mid, right: false });
+            items.push(Item::Text { text: value.clone(), size: FONT_SMALL, color: if *red { pal().red } else { LIT }, x: left + half, mid, right: true });
         }
         y += LINE_H;
     }

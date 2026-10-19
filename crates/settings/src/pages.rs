@@ -136,6 +136,20 @@ pub static PAGES: &[Page] = &[
         build: keyboard::page,
     },
     Page {
+        id: "input_pad",
+        section: Section::Device,
+        title: || tr!("page-input-pad"),
+        icon: "input-touchpad-symbolic",
+        words: || tr!("page-input-pad-words"),
+        groups: &[
+            Group { title: || tr!("input-pad-when"), keys: &["input_pad.auto", "input_pad.ask"] },
+            Group { title: || tr!("input-pad-layout"), keys: &["input_pad.keys_share"] },
+            Group { title: || tr!("input-pad-touchpad"), keys: &["input_pad.speed", "input_pad.scroll", "input_pad.scroll_mm", "input_pad.tap_ms", "input_pad.tap_mm", "input_pad.drag_ms"] },
+            Group { title: || tr!("input-pad-gestures"), keys: &["input_pad.swipe_share", "input_pad.gesture_mm"] },
+        ],
+        build: knobs::page,
+    },
+    Page {
         id: "mouse",
         section: Section::Device,
         title: || tr!("page-mouse"),
@@ -238,7 +252,7 @@ pub static PAGES: &[Page] = &[
             Group { title: String::new, keys: &["workspaces.mode", "workspaces.count", "workspaces.columns", "workspaces.default"] },
             Group { title: || tr!("display-empty"), keys: &["empty.follow_physical", "empty.content"] },
             Group { title: || tr!("workspaces-login"), keys: &["workspaces.start", "session.restore"] },
-            Group { title: || tr!("workspaces-moves"), keys: &["moves.map", "moves.map_ms", "moves.grid_fade", "moves.carry"] },
+            Group { title: || tr!("workspaces-moves"), keys: &["moves.map", "moves.map_ms", "moves.grid_fade", "moves.carry", "moves.easing", "moves.duration_ms", "moves.curve", "moves.zoom"] },
         ],
         build: workspaces::page,
     },
@@ -250,7 +264,7 @@ pub static PAGES: &[Page] = &[
         words: || tr!("page-overview-words"),
         groups: &[Group {
             title: String::new,
-            keys: &["overview.fit", "overview.zoom", "overview.whole_fit", "overview.whole_zoom", "overview.follow", "overview.whole_follow", "overview.gap", "overview.esc", "overview.list", "overview.labels"],
+            keys: &["overview.fit", "overview.zoom", "overview.whole_fit", "overview.whole_zoom", "overview.follow", "overview.whole_follow", "overview.gap", "overview.esc", "overview.list", "overview.labels", "overview.labels_at", "overview.empty_style", "overview.lifted_style", "overview.frost_blur", "overview.frost_dark", "overview.frost_light"],
         }],
         build: knobs::page,
     },
@@ -270,9 +284,30 @@ pub static PAGES: &[Page] = &[
         icon: "focus-top-bar-symbolic",
         words: || tr!("page-strip-words"),
         groups: &[
-            Group { title: || tr!("display-strip"), keys: &["strip.ribbon_icons", "strip.grid_map"] },
-            Group { title: || tr!("display-panel"), keys: &["panel.calendar_tab", "panel.system_tab", "panel.system_style", "panel.media_tab", "panel.tray_tab", "monitor.sensors"] },
+            Group { title: String::new, keys: &["strip.ribbon_icons", "strip.grid_map"] },
+            Group { title: || tr!("strip-monitor"), keys: &["strip.monitor", "strip.monitor_items"] },
         ],
+        build: knobs::page,
+    },
+    Page {
+        id: "panel",
+        section: Section::Shell,
+        title: || tr!("page-panel"),
+        icon: "view-paged-symbolic",
+        words: || tr!("page-panel-words"),
+        groups: &[
+            Group { title: || tr!("panel-tabs"), keys: &["panel.calendar_tab", "panel.system_tab", "panel.media_tab", "panel.tray_tab"] },
+            Group { title: || tr!("panel-system"), keys: &["panel.system_style", "monitor.sensors"] },
+        ],
+        build: knobs::page,
+    },
+    Page {
+        id: "control_center",
+        section: Section::Shell,
+        title: || tr!("page-control-center"),
+        icon: "emblem-system-symbolic",
+        words: || tr!("page-control-center-words"),
+        groups: &[Group { title: String::new, keys: &["control_center.layout"] }],
         build: display_page::page,
     },
     Page {
@@ -282,7 +317,7 @@ pub static PAGES: &[Page] = &[
         icon: "preferences-desktop-appearance-symbolic",
         words: || tr!("page-look-words"),
         groups: &[
-            Group { title: || tr!("display-look"), keys: &["appearance.dark", "appearance.accent", "appearance.accent_color", "appearance.sync_apps", "dock.backdrop"] },
+            Group { title: || tr!("display-look"), keys: &["appearance.look", "appearance.dark", "appearance.accent", "appearance.accent_color", "appearance.sync_apps", "dock.backdrop"] },
             Group { title: || tr!("display-background"), keys: &["background.fit"] },
             Group { title: || tr!("display-focus"), keys: &["focus.highlight", "focus.border", "focus.border_color", "focus.border_custom", "focus.border_width", "focus.border_radius", "focus.dim", "focus.dim_strength"] },
         ],
@@ -306,7 +341,7 @@ pub static PAGES: &[Page] = &[
         title: || tr!("display-shell"),
         icon: "applications-system-symbolic",
         words: || tr!("page-shell-words"),
-        groups: &[Group { title: String::new, keys: &["shell.strip", "shell.dock", "shell.osk", "shell.edges", "notifications.server"] }],
+        groups: &[Group { title: String::new, keys: &["shell.strip", "shell.dock", "shell.osk", "shell.edges", "notifications.server", "notifications.time_format"] }],
         build: knobs::page,
     },
     Page {
@@ -315,7 +350,7 @@ pub static PAGES: &[Page] = &[
         title: || tr!("page-apps"),
         icon: "view-app-grid-symbolic",
         words: || tr!("page-apps-words"),
-        groups: &[],
+        groups: &[Group { title: || tr!("apps-launch"), keys: &["launch.terminal", "launch.raise", "home.frequent"] }],
         build: apps::page,
     },
     Page {

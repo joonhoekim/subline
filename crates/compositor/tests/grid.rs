@@ -59,7 +59,8 @@ fn the_default_workspace_action_goes_to_the_middle_cell() {
     let compositor = Compositor::start_rotated("1520x952", 0);
     let _a = open(&compositor, "test.a", RED.0);
     compositor.send(Request::Workspace(9));
-    assert_eq!(at(&compositor), (8, View::Home));
+    compositor.wait_still();
+    assert_eq!(at(&compositor), (8, View::Home), "once the cells rest");
     compositor.action(Action::FocusDefaultWorkspace);
     assert_eq!(at(&compositor), (4, View::Ribbon), "the middle of three by three");
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
@@ -107,6 +108,7 @@ fn a_login_starts_on_the_middle_cell_and_windows_split_it() {
     compositor.action(Action::FocusColumnLeft);
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
     compositor.action(Action::FocusColumnLeft);
+    compositor.wait_still();
     assert_eq!(at(&compositor), (3, View::Home), "past the cell's edge: the empty cell beside");
 
     drop(b);
@@ -137,6 +139,7 @@ fn moving_a_window_trades_tiles_then_crosses_into_the_next_cell() {
     assert_eq!(cells(&compositor)[5][1].1, [760, 0, 760, 920]);
     assert_eq!(at(&compositor), (5, View::Ribbon));
     compositor.send(Request::Workspace(5));
+    compositor.wait_still();
     assert_eq!(at(&compositor), (4, View::Home), "the emptied cell shows home");
 }
 
@@ -326,7 +329,7 @@ fn level(compositor: &Compositor) -> (View, bool) {
 
 #[test]
 fn the_overview_called_again_shows_the_whole_grid_and_a_tap_goes_there() {
-    let compositor = Compositor::start_configured("1520x952", 0, common::TWO_STAGES);
+    let compositor = Compositor::start_configured("1520x952", 0, &format!("{}list = true\n", common::TWO_STAGES));
     let _windows = three_cells(&compositor);
     compositor.action(Action::Overview);
     compositor.wait_still();
@@ -376,7 +379,7 @@ fn the_overview_called_again_shows_the_whole_grid_and_a_tap_goes_there() {
 
 #[test]
 fn the_cells_stand_the_gap_apart_and_the_whole_view_moves_into_the_lists_room() {
-    let config = |more: &str| format!("version = 1\n[focus]\nborder = false\n[overview]\nfit = false\n{more}");
+    let config = |more: &str| format!("version = 1\n[focus]\nborder = false\n[overview]\nlist = true\nfit = false\n{more}");
     let compositor = Compositor::start_configured("1520x952", 0, &config(""));
     let _windows = three_cells(&compositor);
     compositor.action(Action::Overview);
@@ -418,7 +421,7 @@ fn the_cells_stand_the_gap_apart_and_the_whole_view_moves_into_the_lists_room() 
     assert!(b.0 > 188, "right of the list: {b:?}");
     assert!(even(gaps(), 39), "the whole view keeps the gap: {:?}", gaps());
 
-    compositor.configure(&config("labels = false\nlist = false\n"));
+    compositor.configure(&config("labels = false\n").replace("list = true", "list = false"));
     wait_for("the grid to move", || (whole().1.0 < b.0).then_some(()));
     compositor.wait_still();
     let (a2, b2) = whole();
@@ -428,7 +431,7 @@ fn the_cells_stand_the_gap_apart_and_the_whole_view_moves_into_the_lists_room() 
 
 #[test]
 fn fitted_the_overview_is_the_whole_grid_and_nothing_lies_beyond() {
-    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[overview]\nfit = true\n");
+    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[overview]\nfit = true\nlist = true\n");
     let _windows = three_cells(&compositor);
     compositor.action(Action::Overview);
     compositor.wait_still();
@@ -748,7 +751,7 @@ fn a_grids_size_changes_around_its_middle() {
 
 #[test]
 fn the_whole_view_lays_out_a_grid_by_its_own_size() {
-    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[overview]\nzoom = 0.22\nfit = true\n[workspaces]\nsize_1 = \"5x1\"\n");
+    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[overview]\nzoom = 0.22\nfit = true\nlist = true\n[workspaces]\nsize_1 = \"5x1\"\n");
     assert_eq!(compositor.state().workspaces.len(), 5);
     compositor.send(Request::Workspace(1));
     let _a = open(&compositor, "test.a", RED.0);
@@ -831,7 +834,7 @@ fn the_whole_view_is_at_its_own_size() {
 
 #[test]
 fn fitted_at_a_glance_the_whole_grid_fits_whatever_its_size_says() {
-    let config = |more: &str| format!("version = 1\n[focus]\nborder = false\n[overview]\n{more}");
+    let config = |more: &str| format!("version = 1\n[focus]\nborder = false\n[overview]\nlist = true\n{more}");
     let compositor = Compositor::start_configured("1520x952", 0, &config("fit = true\n"));
     let _windows = three_cells(&compositor);
     compositor.action(Action::Overview);
@@ -942,7 +945,7 @@ fn following_at_a_glance_to_the_middle_stops_at_the_grids_edge() {
 
 #[test]
 fn the_overview_revealing_keeps_its_view_while_the_current_cell_is_in_sight() {
-    let config = |follow: &str| format!("version = 1\n[focus]\nborder = false\n[overview]\nfit = false\nzoom = 0.28\nfollow = \"{follow}\"\n");
+    let config = |follow: &str| format!("version = 1\n[focus]\nborder = false\n[overview]\nlist = true\nfit = false\nzoom = 0.28\nfollow = \"{follow}\"\n");
     let compositor = Compositor::start_configured("1520x952", 0, &config("reveal"));
     let a = open(&compositor, "test.a", RED.0);
     compositor.send(Request::Workspace(6));

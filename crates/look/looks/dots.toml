@@ -1,0 +1,37 @@
+# The lock screen's and system tab's dots carried across the shell.
+
+[colors]
+text = "#f2f2f2"
+dim = "#b4b6ba"
+muted = "#8c8e92"
+faint = "#6c6c6c"
+dim_cool = "#a0a3aa"
+faint_cool = "#767980"
+accent = "#3584e4"
+amber = "#e5a50a"
+red = "#d71921"
+panel = "#111214"
+osd = "#111214f5"
+card = "#111214"
+raised = "#1e1f22"
+field = "#18191c"
+track = "#2a2b2e"
+hole = "#0c0c0e"
+edge = "#2a2b2e"
+lit = "#f2f2f2"
+unlit = "#2a2b2e"
+ground = "#000000"
+icon = "#ffffff"
+scrim = "#000000"
+
+[parts]
+numbers = "dots"
+meter = "dots"
+toggle = "dot"
+card = "outline"
+edge = 1
+corners = "round"
+font = "shell"
+
+[follow]
+system = "dots"

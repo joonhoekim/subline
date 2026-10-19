@@ -34,6 +34,10 @@ pub struct ForeignToplevels {
     pub list: ForeignToplevelListState,
     managers: Vec<ZwlrForeignToplevelManagerV1>,
     toplevels: Vec<Toplevel>,
+    /// When task bars were last brought up to date.
+    refreshed: Option<std::time::Instant>,
+    /// A round skipped: a timer brings them up to date after all.
+    behind: bool,
 }
 
 /// A window as task bars were last told of it.
@@ -57,7 +61,7 @@ pub struct WlrHandleData(WlSurface);
 impl ForeignToplevels {
     pub fn new(dh: &DisplayHandle) -> Self {
         dh.create_global::<Subline, ZwlrForeignToplevelManagerV1, _>(WLR_VERSION, WlrGlobal);
-        Self { list: ForeignToplevelListState::new_with_filter::<Subline>(dh, super::unrestricted), managers: Vec::new(), toplevels: Vec::new() }
+        Self { list: ForeignToplevelListState::new_with_filter::<Subline>(dh, super::unrestricted), managers: Vec::new(), toplevels: Vec::new(), refreshed: None, behind: false }
     }
 }
 
@@ -115,8 +119,33 @@ impl Toplevel {
     }
 }
 
+/// Between frames, task bars are brought up to date no more often than this.
+const REFRESH: std::time::Duration = std::time::Duration::from_millis(250);
+
 impl Subline {
-    /// Brings task bars up to date with the windows; the event loop calls it each time round.
+    /// The event loop calls it each time round: up to date with a frame drawn this round (what a
+    /// task bar shows changing asks for one), else now and then. Each round would walk every
+    /// window at input rate.
+    pub fn foreign_toplevels_tick(&mut self) {
+        let now = std::time::Instant::now();
+        let ft = &mut self.protocols.foreign_toplevels;
+        if self.frames.ticked() || ft.refreshed.is_none_or(|at| now.duration_since(at) >= REFRESH) {
+            ft.refreshed = Some(now);
+            self.foreign_toplevels_refresh();
+        } else if !std::mem::replace(&mut ft.behind, true) {
+            // What changed this round may be the last thing to happen for a while.
+            let timer = smithay::reexports::calloop::timer::Timer::from_duration(REFRESH);
+            let _ = self.loop_handle.insert_source(timer, |_, _, state| {
+                let ft = &mut state.protocols.foreign_toplevels;
+                ft.behind = false;
+                ft.refreshed = Some(std::time::Instant::now());
+                state.foreign_toplevels_refresh();
+                smithay::reexports::calloop::timer::TimeoutAction::Drop
+            });
+        }
+    }
+
+    /// Brings task bars up to date with the windows.
     pub fn foreign_toplevels_refresh(&mut self) {
         let focus = self.seat.get_keyboard().and_then(|k| k.current_focus());
         let windows: Vec<Window> = self.all_windows().chain(self.dialogs.iter()).chain(self.pip.windows()).filter(|w| w.toplevel().is_some()).cloned().collect();

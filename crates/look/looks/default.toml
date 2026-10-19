@@ -1,0 +1,124 @@
+# The shell as it was drawn before looks. It gives every surface's colours as they were; a look
+# that leaves them out derives them from its shared colours.
+
+[colors]
+text = "#ebebeb"
+dim = "#b4b4b4"
+muted = "#aaaaaa"
+faint = "#969696"
+dim_cool = "#a0a3aa"
+faint_cool = "#80838a"
+accent = "#3584e4"
+amber = "#e5a50a"
+red = "#ed333b"
+panel = "#212429"
+osd = "#22252bf5"
+card = "#212429"
+raised = "#383b42"
+field = "#2c2f35"
+track = "#46484e"
+hole = "#282a30"
+edge = "#383b42"
+lit = "#ebebeb"
+unlit = "#46484e"
+ground = "#1c1f24"
+icon = "#ffffff"
+scrim = "#000000"
+
+[colors.strip]
+bg = "#000000"
+shown = "#33363d"
+focus_bar = "#cccccc"
+dot = "#bfbfbf"
+home_ring = "#bfbfbf"
+home_hole = "#000000"
+box_current = "#d2d2d2"
+box_idle = "#3c3e44"
+box_text_current = "#141414"
+cell_used = "#787a80"
+grid_bg = "#4e525e"
+
+[colors.dock]
+backdrop = "#212429eb"
+backdrop_light = "#3d4149eb"
+outline = "#ffffff50"
+separator = "#ffffff40"
+dot = "#bebebe"
+handle = "#8c8c8c99"
+
+[colors.notes]
+card = "#30333a"
+banner = "#282b31"
+action = "#40444d"
+icon = "#464a54"
+peek = "#4a4e58"
+peek_under = "#3a3e47"
+
+[colors.control_center]
+detail_on = "#deeafa"
+card = "#2e3138"
+danger = "#782822"
+hold_danger = "#d64032"
+key_cap = "#ffffff28"
+
+[colors.overview]
+button = "#1c1c1edc"
+raised = "#46474cf0"
+closing = "#c03030"
+current = "#3864a3eb"
+label_over = "#00000096"
+
+[colors.keyboard]
+panel = "#14171a"
+special = "#26292e"
+edge = "#08090a"
+pressed = "#585c67"
+latched = "#3e5070"
+locked = "#3468b8"
+lock_mark = "#d2e4ff"
+preview = "#646975"
+preview_picked = "#3468b8"
+preview_text = "#fafafa"
+shadow = "#000000"
+
+[colors.home]
+selection = "#3564aa"
+map_other = "#5a5e68"
+
+[colors.moves]
+bg = "#1212179e"
+used = "#ffffff57"
+idle = "#ffffff1f"
+
+[colors.windows]
+shadow = "#0000005a"
+pip_handle = "#e9e9e9e6"
+launch = "#26292e"
+clear = "#0d0d0d"
+
+[colors.indicator]
+active = "#fffffff2"
+idle = "#ffffff59"
+backdrop = "#00000073"
+
+[colors.status]
+charging = "#33d17a"
+
+[colors.greeter]
+bg = "#121417"
+field = "#34373e"
+picker = "#2c2f36"
+busy = "#465a78"
+warn = "#f08c78"
+
+[parts]
+numbers = "shell"
+meter = "bar"
+toggle = "fill"
+card = "fill"
+edge = 1
+corners = "round"
+font = "shell"
+
+[follow]
+system = "list"

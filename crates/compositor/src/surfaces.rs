@@ -42,6 +42,8 @@ pub struct Here {
     pub keyboard: bool,
     pub touch: bool,
     pub osk: bool,
+    /// The input pad is up on it: the strip, its panels, the pad and its keyboard are all it shows.
+    pub pad: bool,
     /// The grid it shows.
     pub grid: usize,
 }
@@ -180,6 +182,7 @@ impl Subline {
             keyboard: keyboard.is_none_or(|k| k == display),
             touch: self.touch_displays().contains(&display),
             osk: self.osk_shown() == Some(display),
+            pad: self.input_pad_display() == Some(display),
             grid: self.grid_of_display(display),
             output,
         })
@@ -219,7 +222,13 @@ impl Subline {
 
     /// Does what `here`'s surfaces asked for, with that display at hand. A finger's display is
     /// at hand already, and what it asks may move the keyboard to another display for good.
-    fn fx(&mut self, here: &Here, fx: Vec<Fx>) {
+    fn fx(&mut self, here: &Here, mut fx: Vec<Fx>) {
+        // A surface's redraw is its display's.
+        let before = fx.len();
+        fx.retain(|f| !matches!(f, Fx::Redraw));
+        if fx.len() != before {
+            self.queue_redraw(&here.output);
+        }
         if fx.is_empty() {
             return;
         }
@@ -288,6 +297,9 @@ pub enum SurfaceId {
     /// the windows, fullscreen ones too, and what the cells show.
     MoveMap,
     Osk,
+    /// Under the keyboard on the display it is up on, with only the strip and its panels over it:
+    /// the input pad.
+    InputPad,
     /// Over everything but the keyboard and the cursor while it is up, and alone: the greeter
     /// or the lock.
     Modal,
@@ -346,6 +358,7 @@ pub const SURFACES: &[Surface] = &[
     row(Indicator, Some("banner+launch+indicator"), None, None, None),
     row(MoveMap, Some("moves"), None, Some(6), None),
     row(Osk, Some("osk"), Some(4), None, Some(0)),
+    row(InputPad, Some("input pad"), None, None, None),
     row(Modal, Some("modal"), Some(5), None, Some(2)),
     row(Dock, Some("dock"), Some(6), Some(3), None),
     row(Pip, Some("pip"), Some(7), None, Some(6)),
@@ -368,8 +381,10 @@ fn ranked(rank: impl Fn(&Surface) -> Option<u8>) -> Vec<SurfaceId> {
     ids.into_iter().map(|(_, id)| id).collect()
 }
 
-pub fn claim_order() -> Vec<SurfaceId> {
-    ranked(|s| s.claim)
+/// Asked for on every finger event; the table does not change.
+pub fn claim_order() -> &'static [SurfaceId] {
+    static ORDER: std::sync::OnceLock<Vec<SurfaceId>> = std::sync::OnceLock::new();
+    ORDER.get_or_init(|| ranked(|s| s.claim))
 }
 
 pub fn display_ticks() -> Vec<SurfaceId> {
@@ -410,7 +425,7 @@ impl Subline {
     pub fn surfaces_touch(&mut self, t_us: u64, event: TouchEvent) {
         let modal = self.modal().is_some();
         let here = self.here_at_hand();
-        for id in claim_order().into_iter().filter(|id| id.takes_part(modal)) {
+        for id in claim_order().iter().copied().filter(|id| id.takes_part(modal)) {
             if self.surface_claims(here.as_ref(), id, event) {
                 self.surface_touch(here.as_ref(), id, t_us, event);
                 if event != TouchEvent::Cancel {
@@ -528,8 +543,7 @@ impl Subline {
         })
     }
 
-    /// The display's elements, front first. A modal is on the main display; the others show
-    /// only the cursor meanwhile.
+    /// The display's elements, front first.
     pub fn surfaces_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64, laps: &mut Laps) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
@@ -538,12 +552,9 @@ impl Subline {
         let view = here.viewport;
         let held = self.modal();
         let modal = held.is_some();
-        if held == Some(ModalKind::Greeter) && !here.main {
-            return self.cursor_elements(renderer, scale, view);
-        }
         let (keyboard, touch) = (here.keyboard, here.touch);
         let mut elements = Vec::new();
-        for surface in SURFACES.iter().filter(|s| s.id.takes_part(modal)) {
+        for surface in SURFACES.iter().filter(|s| s.id.takes_part(modal) && (!here.pad || matches!(s.id, Strip | Panel | Osk | InputPad))) {
             match surface.id {
                 Cursor => elements.extend(self.cursor_elements(renderer, scale, view)),
                 DragIcon => elements.extend(self.dnd_elements(renderer, scale, view)),
@@ -573,6 +584,7 @@ impl Subline {
                         self.osk_bake_ahead(&here.output, renderer, scale);
                     }
                 }
+                InputPad if here.pad => elements.extend(self.input_pad_elements(here, renderer, scale)),
                 Modal if held == Some(ModalKind::Lock) => elements.extend(self.lock_elements(&here.output, renderer, scale)),
                 Modal => elements.extend(self.greeter_elements(here, renderer, scale)),
                 Overlay => self.layer_elements(&here.output, renderer, scale, Layer::Overlay, &mut elements),
@@ -645,12 +657,12 @@ mod tests {
         assert_eq!(
             stack,
             [
-                Cursor, DragIcon, Osd, Switcher, Chooser, Overlay, Strip, Panel, Banner, Launch, Indicator, MoveMap, Osk, Modal, Dock, Pip, Fullscreen, Hints, Top, Home, Cover, Tiles,
+                Cursor, DragIcon, Osd, Switcher, Chooser, Overlay, Strip, Panel, Banner, Launch, Indicator, MoveMap, Osk, InputPad, Modal, Dock, Pip, Fullscreen, Hints, Top, Home, Cover, Tiles,
                 Overview, Windows, Bottom, Background, Wallpaper
             ]
         );
         assert_eq!(claim_order(), [Chooser, Banner, Panel, Overlay, Osk, Modal, Dock, Pip, Top, Tiles, Overview, Windows]);
-        let modal: Vec<SurfaceId> = claim_order().into_iter().filter(|id| id.takes_part(true)).collect();
+        let modal: Vec<SurfaceId> = claim_order().iter().copied().filter(|id| id.takes_part(true)).collect();
         assert_eq!(modal, [Osk, Modal], "the keyboard, then the greeter or the lock");
         assert_eq!(display_ticks(), [Panel, Cover, Overview, Dock, Windows, Tiles, MoveMap]);
         assert_eq!(ticks(), [Osk, Home, Modal, Launch, Panel, Chooser, Pip]);

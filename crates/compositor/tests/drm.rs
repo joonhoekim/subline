@@ -78,7 +78,6 @@ struct Drm {
     keep: bool,
     pub wayland: PathBuf,
     pub ipc: PathBuf,
-    sensor: Option<fs::File>,
 }
 
 impl Drm {
@@ -106,16 +105,6 @@ impl Drm {
                 let _ = fs::remove_file(entry.path());
             }
         }
-        // monitor-sensor as iio-sensor-proxy's client prints it, from a pipe the test writes.
-        let bin = dir.join("bin");
-        fs::create_dir_all(&bin).unwrap();
-        let fifo = dir.join("sensor");
-        let _ = fs::remove_file(&fifo);
-        assert!(Command::new("mkfifo").arg(&fifo).status().unwrap().success());
-        let stub = bin.join("monitor-sensor");
-        fs::write(&stub, format!("#!/bin/sh\necho '    Waiting for iio-sensor-proxy to appear'\necho '+++ iio-sensor-proxy appeared'\necho '=== Has accelerometer (orientation: normal, tilt: vertical)'\nexec cat '{}'\n", fifo.display())).unwrap();
-        assert!(Command::new("chmod").arg("+x").arg(&stub).status().unwrap().success());
-        let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
         let bus = Bus::start();
         let log = fs::File::create(dir.join("log.txt")).unwrap();
         let child = Command::new(env!("CARGO_BIN_EXE_subline"))
@@ -125,7 +114,7 @@ impl Drm {
             .env("LIBSEAT_BACKEND", "noop")
             .env("SUBLINE_BUILTIN_CONNECTOR", "Virtual-1")
             .env("SUBLINE_SOUND_CMD", "true")
-            .env("PATH", path)
+            .env("SUBLINE_ACCELEROMETER", "off")
             // Screenshots taken from the shell go to $HOME/Pictures: the test's, not the owner's.
             .env("HOME", &dir)
             .env("XDG_STATE_HOME", &dir)
@@ -142,7 +131,7 @@ impl Drm {
             .stderr(log)
             .spawn()
             .unwrap();
-        let mut drm = Self { child, _bus: bus, dir, keep, wayland: PathBuf::new(), ipc: PathBuf::new(), sensor: None };
+        let mut drm = Self { child, _bus: bus, dir, keep, wayland: PathBuf::new(), ipc: PathBuf::new() };
         let (wayland, ipc) = wait_long("sockets", Duration::from_secs(20), || {
             assert!(drm.alive(), "subline --drm exited:\n{}", drm.log());
             let names: Vec<_> = fs::read_dir(&drm.dir).ok()?.filter_map(|e| Some(e.ok()?.path())).collect();
@@ -256,12 +245,10 @@ impl Drm {
         command
     }
 
-    /// What monitor-sensor says next, as iio-sensor-proxy would have it.
+    /// What the accelerometer says next, as iio-sensor-proxy would have it (the real one is
+    /// the owner's and left alone).
     fn sensor(&mut self, orientation: &str) {
-        let fifo = self.dir.join("sensor");
-        let file = self.sensor.get_or_insert_with(|| fs::OpenOptions::new().write(true).open(fifo).unwrap());
-        writeln!(file, "    Accelerometer orientation changed: {orientation}").unwrap();
-        file.flush().unwrap();
+        assert_eq!(self.send(Request::Sensor(orientation.into())), Response::Handled);
     }
 
     /// Opens a window on the display the keyboard is on and waits for its first buffer.
@@ -312,7 +299,6 @@ impl Drm {
 
 impl Drop for Drm {
     fn drop(&mut self) {
-        drop(self.sensor.take());
         let _ = self.child.kill();
         let _ = self.child.wait();
         if std::thread::panicking()
@@ -668,7 +654,7 @@ fn frames_come_at_each_displays_vblank() {
         drop((panel, monitor));
 
         // A GL client drawing every frame (dmabufs from the GPU) makes a page flip at each vblank.
-        if Command::new("es2gears_wayland").arg("--help").stdout(Stdio::null()).stderr(Stdio::null()).status().is_err() {
+        if Command::new("es2gears_wayland").env("WAYLAND_DISPLAY", "none").stdout(Stdio::null()).stderr(Stdio::null()).status().is_err() {
             note(setup, "es2gears_wayland not installed (mesa-utils): page flips per vblank not checked");
             return;
         }
@@ -1038,19 +1024,6 @@ fn the_live_runner_drives_it() {
     });
 }
 
-/// Children of `pid` whose command line mentions `what`.
-fn children_with(pid: u32, what: &str) -> usize {
-    fs::read_dir("/proc")
-        .unwrap()
-        .flatten()
-        .filter(|e| {
-            let stat = fs::read_to_string(e.path().join("stat")).unwrap_or_default();
-            let ppid = stat.rsplit_once(')').and_then(|(_, rest)| rest.split_whitespace().nth(1)?.parse::<u32>().ok());
-            ppid == Some(pid) && fs::read(e.path().join("cmdline")).is_ok_and(|c| String::from_utf8_lossy(&c).contains(what))
-        })
-        .count()
-}
-
 /// Descriptors `pid` holds on `card`.
 fn card_fds(pid: u32, card: &Path) -> usize {
     let card = fs::canonicalize(card).unwrap();
@@ -1065,9 +1038,7 @@ fn a_restart_takes_the_card_again() {
         // ReleaseControl are not exercised here (docs/testing.md).
         let mut drm = Drm::start(setup);
         let pid = drm.pid();
-        let fifo = drm.dir.join("sensor").to_string_lossy().into_owned();
         let _window = drm.open("test.before", 0xff406080, true);
-        wait_for("monitor-sensor", || (children_with(pid, &fifo) == 1).then_some(()));
         let card = card_fds(pid, &setup.card);
         assert_eq!(drm.send(Request::Restart), Response::Handled);
         wait_long("the new image", Duration::from_secs(20), || {
@@ -1080,9 +1051,8 @@ fn a_restart_takes_the_card_again() {
         kms_shows(setup, "Virtual-1", Some("1024x768"));
         assert_eq!(drm.trespasses(setup), Vec::<String>::new());
         assert_eq!(card_fds(pid, &setup.card), card, "the old image's card descriptors closed");
-        wait_for("one monitor-sensor", || (children_with(pid, &fifo) == 1).then_some(()));
 
-        // Frames come at the vblank again, and the new monitor-sensor is heard.
+        // Frames come at the vblank again, and the new image turns the panel as the sensor says.
         let window = drm.open("test.after", 0xff806040, true);
         let before = window.frames.load(Ordering::Relaxed);
         let start = Instant::now();

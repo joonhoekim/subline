@@ -17,6 +17,7 @@ use smithay::{
 use subline_ipc::View;
 
 use crate::{displays::Desk, overview::Scene, perf::Laps, state::Subline, surfaces::Here};
+use crate::look::{Role, role_f32};
 
 smithay::backend::renderer::element::render_elements! {
     pub ShellElement<R> where R: ImportAll + ImportMem;
@@ -31,8 +32,10 @@ smithay::backend::renderer::element::render_elements! {
 /// scaled to fit.
 pub type OutputElement<R> = smithay::backend::renderer::element::utils::RelocateRenderElement<RescaleRenderElement<ShellElement<R>>>;
 
-pub const CLEAR: [f32; 4] = [0.05, 0.05, 0.05, 1.0];
-const SHELL_BACKDROP: [f32; 4] = [0.11, 0.12, 0.14, 1.0];
+/// Where nothing is drawn: the look's.
+pub fn clear() -> [f32; 4] {
+    role_f32(Role::WindowsClear)
+}
 
 impl Subline {
     /// The overview is the ribbon (or the grid) seen from further away.
@@ -186,8 +189,9 @@ impl Subline {
             laps.lap("wallpaper");
             return;
         }
-        let backdrop = wallpaper.backdrop.get_or_insert_with(|| SolidColorBuffer::new((1, 1), SHELL_BACKDROP));
-        backdrop.update(view.size, SHELL_BACKDROP);
+        let ground = crate::look::pal().ground.map(|c| c as f32 / 255.0);
+        let backdrop = wallpaper.backdrop.get_or_insert_with(|| SolidColorBuffer::new((1, 1), ground));
+        backdrop.update(view.size, ground);
         elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
             backdrop,
             view.loc.to_physical_precise_round(Scale::from(scale)),

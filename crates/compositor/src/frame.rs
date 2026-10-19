@@ -71,11 +71,20 @@ pub struct Frames {
     pub clock: Clock<Monotonic>,
     /// Counts redraw requests and layout changes: a layout kept for this frame holds until it moves.
     layouts: u64,
+    /// A relayout asked for by input that comes faster than frames, done once at the next.
+    relayout: bool,
+}
+
+impl Frames {
+    /// A frame was begun since the loop last went round.
+    pub fn ticked(&self) -> bool {
+        self.ticked
+    }
 }
 
 impl Default for Frames {
     fn default() -> Self {
-        Self { ticked: false, wake: None, outputs: Vec::new(), clock: Clock::new(), layouts: 0 }
+        Self { ticked: false, wake: None, outputs: Vec::new(), clock: Clock::new(), layouts: 0, relayout: false }
     }
 }
 
@@ -186,6 +195,22 @@ impl Subline {
     }
 
     /// Every display draws again soon.
+    /// The displays input acts on draw again: the one at hand, the pointer's, the on-screen
+    /// keyboard's and the input pad's. With one display, every display.
+    pub fn redraw_where_input_is(&mut self) {
+        if self.displays.list.len() < 2 {
+            self.request_redraw();
+            return;
+        }
+        let pointer = self.seat.get_pointer().and_then(|p| self.output_at(p.current_location()));
+        let shown = |i: Option<usize>| i.and_then(|i| self.displays.list.get(i)).map(|d| d.output.clone());
+        let mut outputs: Vec<Output> = [self.current_output().cloned(), pointer, shown(self.osk_shown()), shown(self.input_pad_display())].into_iter().flatten().collect();
+        outputs.dedup();
+        for output in &outputs {
+            self.queue_redraw(output);
+        }
+    }
+
     pub fn request_redraw(&mut self) {
         let outputs: Vec<Output> = self.displays.list.iter().map(|d| d.output.clone()).chain(self.displays.mirrors.iter().map(|m| m.output.clone())).collect();
         let loop_handle = &self.loop_handle;
@@ -213,9 +238,19 @@ impl Subline {
 
     pub fn frame_begin(&mut self) {
         if !std::mem::replace(&mut self.frames.ticked, true) {
+            if std::mem::take(&mut self.frames.relayout) {
+                self.relayout();
+            }
             self.tick_motion();
             self.dnd_follow();
         }
+    }
+
+    /// Laid out anew once before the next frame: for a finger that moves faster than frames,
+    /// whose every step would otherwise configure the windows it resizes.
+    pub fn relayout_soon(&mut self) {
+        self.frames.relayout = true;
+        self.request_redraw();
     }
 
     /// The event loop went round once.
@@ -265,6 +300,16 @@ impl Subline {
         self.perf_frame(output, Presented { render: rendered.render, submit: rendered.submit, elements: rendered.elements, queued: shown });
         let displays: Vec<String> = self.displays.list.iter().map(|d| d.output.name()).chain(self.displays.mirrors.iter().map(|m| m.output.name())).collect();
         self.paint.end_frame(&output.name(), &displays);
+        // Giving memory back walks every arena: not inside a frame, only once things rest.
+        if self.paint.trim_wanted() {
+            let _ = self.loop_handle.insert_source(Timer::from_duration(Duration::from_secs(1)), |_, _, state| {
+                if state.sub.is_animating() {
+                    return TimeoutAction::ToDuration(Duration::from_secs(1));
+                }
+                state.sub.paint.trim();
+                TimeoutAction::Drop
+            });
+        }
         self.turning_shown(output, rendered.turning);
 
         if shown {
@@ -343,14 +388,21 @@ impl Subline {
         self.perf_shown(output, shown.time.into());
         self.lock_shown(output);
         let refresh = self.refresh_of(output);
+        let moving = self.is_animating() || self.rotation.turning;
         let Some(f) = self.frames.outputs.iter_mut().find(|f| &f.output == output) else { return };
         if let Some(mut feedback) = f.feedback.take() {
             feedback.presented::<_, Monotonic>(shown.time, Refresh::fixed(refresh), shown.seq, shown.flags);
         }
-        if let Redraw::WaitingForVblank { .. } = f.redraw {
-            f.redraw = Redraw::Queued;
-            if let Some(ping) = &self.frames.wake {
-                ping.ping();
+        // The next frame only if one was asked for meanwhile or something moves on its own: a
+        // client drawing at 60 Hz on a faster panel would otherwise be built for twice.
+        if let Redraw::WaitingForVblank { queued } = f.redraw {
+            if queued || moving {
+                f.redraw = Redraw::Queued;
+                if let Some(ping) = &self.frames.wake {
+                    ping.ping();
+                }
+            } else {
+                f.redraw = Redraw::Idle;
             }
         }
         let _ = self.display_handle.flush_clients();

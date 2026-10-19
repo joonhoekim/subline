@@ -266,10 +266,6 @@ impl Subline {
     }
 
     /// The main display's view: the login screen's, and what sizes are measured in.
-    pub fn main_viewport(&self) -> Option<Rectangle<i32, Logical>> {
-        self.space.output_geometry(self.main_output()?)
-    }
-
     /// The display the keyboard is on, which banners and the volume come up on.
     pub fn keyboard_index(&self) -> Option<usize> {
         self.displays.keyboard.as_ref().and_then(|k| self.displays.index(k)).or(self.current_index())
@@ -328,6 +324,9 @@ impl Subline {
     /// keyboard's display if that is a touch display, else the first one; with no touch display
     /// at all, the keyboard's display.
     pub fn osk_display(&self) -> Option<usize> {
+        if let Some(pad) = self.input_pad_display() {
+            return Some(pad);
+        }
         let touch = self.touch_displays();
         let keyboard = self.keyboard_index();
         let typed = match self.field.is_some() || self.lock.locked {
@@ -436,9 +435,21 @@ impl Subline {
     /// Moves every display's shell along to `now`; whether any display's ribbon was moving.
     pub fn displays_tick(&mut self, now: std::time::Instant) -> bool {
         let mut moving = false;
+        let mut rested = Vec::new();
         for i in 0..self.displays.list.len() {
             if let Some(here) = self.here(i) {
-                moving |= self.display_tick(&here, now);
+                let was = self.display_tick(&here, now);
+                let (x, y) = &self.displays.list[i].desk.motion;
+                if was && !x.is_moving() && !y.is_moving() {
+                    rested.push(i);
+                }
+                moving |= was;
+            }
+        }
+        for i in rested {
+            let layout = self.grids.get(self.grid_of_display(i));
+            if self.displays.list[i].desk.shell.view == View::Ribbon && layout.kept() && layout.active_is_empty() {
+                self.with_display_at(i, |s| s.shell_changed());
             }
         }
         moving
@@ -446,6 +457,7 @@ impl Subline {
 
     /// Display `here`'s own motion; whether its ribbon was moving.
     fn display_tick(&mut self, here: &crate::surfaces::Here, now: std::time::Instant) -> bool {
+        self.move_dip(here, now);
         self.displays.list[here.display].desk.camera.tick(now);
         self.surfaces_display_tick(here, now);
         let motion = &mut self.displays.list[here.display].desk.motion;
@@ -453,6 +465,26 @@ impl Subline {
         motion.0.tick(now, crate::motion::SETTLED_PX);
         motion.1.tick(now, crate::motion::SETTLED_PX);
         moving
+    }
+
+    /// The camera draws back by `moves.zoom` while display `here`'s cells move on the ribbon,
+    /// as far as they are from rest; with a finger on them it follows at once.
+    fn move_dip(&mut self, here: &crate::surfaces::Here, now: std::time::Instant) {
+        let omega = self.recognizer.config.spring_omega;
+        let depth = self.settings.number("moves.zoom");
+        let on = depth > 0.0 && !self.settings.flag("appearance.reduce_motion") && self.grids.get(here.grid).grid().is_some();
+        let desk = &mut *self.displays.list[here.display].desk;
+        let (x, y) = &desk.motion;
+        let size = here.viewport.size.to_f64();
+        let remaining = (x.value(now).abs() / size.w.max(1.0)).max(y.value(now).abs() / size.h.max(1.0));
+        let to = if on && desk.shell.view == View::Ribbon { crate::motion::dip(depth, remaining) } else { 1.0 };
+        let held = matches!(x, Motion::Drag { .. }) || matches!(y, Motion::Drag { .. });
+        desk.camera.dip_to(to, held && to < 1.0, now, omega);
+        let dipping = to < 1.0;
+        if dipping && !desk.moves.dipping {
+            desk.moves.dips += 1;
+        }
+        desk.moves.dipping = dipping;
     }
 
     /// Display `i`'s panel.
@@ -616,6 +648,7 @@ impl Subline {
         self.with_display_at(i, |s| s.shell_changed());
         self.relayout();
         self.verify_invariants();
+        self.input_pad_display_came(builtin);
     }
 
     /// A display that went. Its grids go, as they are, to the display with the keyboard (or the
@@ -657,6 +690,7 @@ impl Subline {
         if let Some(pointer) = pointer {
             self.pointer_warp(pointer);
         }
+        self.input_pad_display_went();
         // Clients binding it just now must not find it gone: hidden first, removed later.
         if let Some(global) = display.global {
             self.display_handle.disable_global::<Subline>(global.clone());
@@ -717,7 +751,12 @@ impl Subline {
     }
 
     /// The keyboard goes to display `i`, to the focused window of its grid.
+    /// The input pad's display never takes the keyboard: its strip and panels have it at hand
+    /// only for a finger (`input_pad_shell`).
     pub fn focus_display(&mut self, i: usize) {
+        if self.input_pad_display() == Some(i) {
+            return;
+        }
         if i >= self.displays.list.len() || self.current_index() == Some(i) {
             return;
         }
@@ -741,6 +780,12 @@ impl Subline {
         let Some(current) = self.current_index() else { return };
         if !self.grid_or_make(grid, current) {
             return;
+        }
+        // Out of sight under the input pad, it comes to the display the pad serves.
+        if let (Some(pad), Some(to)) = (self.input_pad_display(), self.input_pad_target())
+            && self.owner_of_grid(grid) == Some(pad)
+        {
+            self.give_grid(grid, to);
         }
         let Some(owner) = self.owner_of_grid(grid) else { return };
         let overview = (self.desk().shell.view == View::Overview).then_some(self.desk().shell.whole);
@@ -934,8 +979,10 @@ impl Subline {
     }
 
     /// The point of the space shown at a point of the arrangement, or at the nearest shown one.
+    /// The input pad's display is left out: the pointer never goes there.
     pub fn scene_of(&self, global: Point<f64, Logical>) -> Option<Point<f64, Logical>> {
-        let rects = self.display_rects();
+        let pad = self.input_pad_display().and_then(|i| self.space.output_geometry(&self.displays.list[i].output));
+        let rects: Vec<_> = self.display_rects().into_iter().filter(|(_, view)| Some(*view) != pad).collect();
         let global = clamp_to(&rects.iter().map(|(at, _)| *at).collect::<Vec<_>>(), global)?;
         let (at, view) = rects.iter().find(|(at, _)| at.to_f64().contains(global))?;
         Some(global - at.loc.to_f64() + view.loc.to_f64())
@@ -1012,10 +1059,13 @@ impl Subline {
                     focused: Some(i) == current,
                     strip_grids,
                     strip_more,
+                    strip_monitor: self.displays.list[i].desk.strip.monitor.filter(|_| self.strip_reserve() > 0),
                     move_map: self.move_map_state(i),
                     move_maps: self.displays.list[i].desk.moves.map.shows,
                     grid_fades: self.displays.list[i].desk.moves.fades,
                     grid_fade: self.displays.list[i].desk.moves.fade.is_some(),
+                    zoom: (self.displays.list[i].desk.camera.zoom(self.frame) * 1000.0).round() as u32,
+                    dips: self.displays.list[i].desk.moves.dips,
                 }
             })
             .collect()

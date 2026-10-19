@@ -32,6 +32,8 @@ const SIZES: [u32; 8] = [512, 256, 192, 128, 96, 64, 48, 32];
 pub struct Icon {
     buffer: MemoryRenderBuffer,
     pixels: (i32, i32),
+    /// A symbolic icon's coverage, and the colour it is drawn in now.
+    ink: Option<(Vec<u8>, [u8; 4])>,
 }
 
 pub fn app_color(app_id: Option<&str>) -> [f32; 4] {
@@ -53,7 +55,22 @@ pub fn app_color(app_id: Option<&str>) -> [f32; 4] {
 
 impl Icon {
     pub fn from_pixels(bgra: &[u8], w: u32, h: u32) -> Self {
-        Self { buffer: MemoryRenderBuffer::from_slice(bgra, Fourcc::Argb8888, (w as i32, h as i32), 1, Transform::Normal, None), pixels: (w as i32, h as i32) }
+        Self { buffer: MemoryRenderBuffer::from_slice(bgra, Fourcc::Argb8888, (w as i32, h as i32), 1, Transform::Normal, None), pixels: (w as i32, h as i32), ink: None }
+    }
+
+    /// A symbolic icon from its coverage, drawn in `tint` until told another.
+    fn symbolic(coverage: Vec<u8>, w: u32, h: u32, tint: [u8; 4]) -> Self {
+        let mut icon = Self::from_pixels(&inked(&coverage, tint), w, h);
+        icon.ink = Some((coverage, tint));
+        icon
+    }
+
+    fn tint(&mut self, tint: [u8; 4]) {
+        let Some((coverage, now)) = &mut self.ink else { return };
+        if *now != tint {
+            *now = tint;
+            self.buffer = MemoryRenderBuffer::from_slice(&inked(coverage, tint), Fourcc::Argb8888, self.pixels, 1, Transform::Normal, None);
+        }
     }
 
     pub fn pixels(&self) -> (i32, i32) {
@@ -129,6 +146,7 @@ impl Icons {
         let inserted = handle.insert_source(source, |event, _, state| {
             if let channel::Event::Msg((key, pixels)) = event {
                 let slot = match pixels {
+                    Some((bgra, w, h)) if key.0.ends_with("-symbolic") => Slot::Ready(Icon::symbolic(bgra.chunks_exact(4).map(|p| p[3]).collect(), w, h, crate::look::pal().icon)),
                     Some((bgra, w, h)) => Slot::Ready(Icon::from_pixels(&bgra, w, h)),
                     None => Slot::Missing,
                 };
@@ -155,6 +173,14 @@ impl Icons {
         self.worker = Some(requests);
     }
 
+    /// After apps are installed or removed: their entries are read again, and the icons not
+    /// found are looked for again, as they may have come with them.
+    pub fn forget_apps(&mut self) {
+        self.index = None;
+        self.loaded.retain(|_, slot| !matches!(slot, Slot::Missing));
+        self.generation += 1;
+    }
+
     pub fn get(&mut self, app_id: &str, px: u32) -> Lookup<'_> {
         let name = self.name_of(app_id);
         self.named(&name, px)
@@ -178,8 +204,11 @@ impl Icons {
             let requested = self.worker.as_ref().is_some_and(|w| w.send(key.clone()).is_ok());
             self.loaded.insert(key.clone(), if requested { Slot::Pending } else { Slot::Missing });
         }
-        match &self.loaded[&key] {
-            Slot::Ready(icon) => Lookup::Ready(icon),
+        match self.loaded.get_mut(&key).expect("inserted") {
+            Slot::Ready(icon) => {
+                icon.tint(crate::look::pal().icon);
+                Lookup::Ready(icon)
+            }
             Slot::Pending => Lookup::Pending,
             Slot::Missing => Lookup::Missing,
         }
@@ -277,6 +306,18 @@ fn decode(path: &Path, px: u32) -> Option<(Vec<u8>, u32, u32)> {
     Some((rgba.chunks_exact(4).flat_map(|p| if white { [p[3]; 4] } else { [p[2], p[1], p[0], p[3]] }).collect(), w, h))
 }
 
+/// Argb8888 pixels of `coverage` in `tint`, premultiplied.
+fn inked(coverage: &[u8], tint: [u8; 4]) -> Vec<u8> {
+    let [r, g, b, a] = tint.map(u32::from);
+    coverage
+        .iter()
+        .flat_map(|&c| {
+            let alpha = c as u32 * a / 255;
+            [b * alpha / 255, g * alpha / 255, r * alpha / 255, alpha].map(|v| v as u8)
+        })
+        .collect()
+}
+
 /// Premultiplied pixels outside a rounded square cut away, antialiased over one pixel.
 fn round_corners(mut bgra: Vec<u8>, w: u32, h: u32, radius: f64) -> Vec<u8> {
     if radius <= 0.0 {
@@ -343,6 +384,13 @@ fn png(path: &Path) -> Option<(Vec<u8>, u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn symbolic_icons_take_the_looks_ink() {
+        let coverage = [0, 128, 255];
+        assert_eq!(inked(&coverage, [255, 255, 255, 255]), [0, 0, 0, 0, 128, 128, 128, 128, 255, 255, 255, 255], "white is as before looks");
+        assert_eq!(inked(&coverage, [51, 255, 102, 255])[8..], [102, 255, 51, 255]);
+    }
 
     #[test]
     fn corners_are_cut_round() {

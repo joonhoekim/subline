@@ -23,6 +23,17 @@ pub fn choice_label(key: &str, value: &str) -> String {
         ("workspaces.mode", "dynamic") => tr!("choice-mode-dynamic"),
         ("workspaces.start", "default") => tr!("choice-start-default"),
         ("workspaces.start", "last") => tr!("choice-start-last"),
+        ("notifications.time_format", "absolute") => tr!("choice-time-absolute"),
+        ("notifications.time_format", "relative") => tr!("choice-time-relative"),
+        ("overview.lifted_style", "follow") => tr!("choice-lifted-follow"),
+        ("overview.lifted_style", "hole") => tr!("choice-empty-hole"),
+        ("overview.lifted_style", "translucent") => tr!("choice-empty-translucent"),
+        ("overview.lifted_style", "frosted") => tr!("choice-empty-frosted"),
+        ("overview.empty_style", "hole") => tr!("choice-empty-hole"),
+        ("overview.empty_style", "translucent") => tr!("choice-empty-translucent"),
+        ("overview.empty_style", "frosted") => tr!("choice-empty-frosted"),
+        ("overview.empty_style", "cover") => tr!("choice-empty-cover-name"),
+        ("overview.empty_style", "pattern") => tr!("choice-empty-pattern"),
         ("strip.grid_map", "all") => tr!("choice-grid-map-all"),
         ("strip.grid_map", "current") => tr!("choice-grid-map-current"),
         ("background.fit", "fill") => tr!("choice-fit-fill"),
@@ -30,6 +41,19 @@ pub fn choice_label(key: &str, value: &str) -> String {
         ("background.fit", "center") => tr!("choice-fit-center"),
         ("overview.follow", "center") => tr!("choice-follow-center"),
         ("overview.follow", "reveal") => tr!("choice-follow-reveal"),
+        ("moves.easing", "spring") => tr!("choice-easing-spring"),
+        ("moves.easing", "glide") => tr!("choice-easing-glide"),
+        ("moves.easing", "smooth") => tr!("choice-easing-smooth"),
+        ("moves.easing", "snappy") => tr!("choice-easing-snappy"),
+        ("moves.easing", "overshoot") => tr!("choice-easing-overshoot"),
+        ("moves.easing", "expo_out") => tr!("choice-easing-expo-out"),
+        ("moves.easing", "quint_out") => tr!("choice-easing-quint-out"),
+        ("moves.easing", "back_out") => tr!("choice-easing-back-out"),
+        ("moves.easing", "elastic_out") => tr!("choice-easing-elastic-out"),
+        ("moves.easing", "bounce_out") => tr!("choice-easing-bounce-out"),
+        ("moves.easing", "custom") => tr!("choice-custom"),
+        ("overview.labels_at", "auto") => tr!("choice-labels-auto"),
+        ("overview.labels_at", "bottom") => tr!("choice-labels-bottom"),
         ("empty.content", "home") => tr!("choice-empty-home"),
         ("empty.content", "none") => tr!("choice-none"),
         ("empty.content", "cover") => tr!("choice-empty-cover"),
@@ -38,6 +62,9 @@ pub fn choice_label(key: &str, value: &str) -> String {
         ("appearance.accent", "custom") => tr!("choice-custom"),
         ("appearance.accent", name) => accent_label(name),
         ("appearance.language", "auto") => tr!("choice-language-auto"),
+        ("control_center.layout", "tiles") => tr!("choice-cc-tiles"),
+        ("control_center.layout", "icons") => tr!("choice-cc-icons"),
+        ("panel.system_style", "follow") => tr!("choice-system-follow"),
         ("panel.system_style", "list") => tr!("choice-system-list"),
         ("panel.system_style", "cards") => tr!("choice-system-cards"),
         ("panel.system_style", "graphs") => tr!("choice-system-graphs"),
@@ -82,6 +109,26 @@ fn lock_styles() -> Vec<String> {
     lock_style::BUILT_IN.iter().map(|s| s.to_string()).chain(lock_style::found(&lock_style::dir())).collect()
 }
 
+/// The looks there are: the built-in ones, then the files in the look folder.
+fn looks() -> Vec<String> {
+    use subline_look::file;
+    subline_look::BUILT_IN.iter().map(|s| s.to_string()).chain(file::found(&file::dir())).collect()
+}
+
+pub fn look_label(name: &str) -> String {
+    match name {
+        "default" => tr!("choice-look-default"),
+        "dots" => tr!("choice-look-dots"),
+        "segment" => tr!("choice-look-segment"),
+        "contrast" => tr!("choice-look-contrast"),
+        "terminal" => tr!("choice-look-terminal"),
+        "veil" => tr!("choice-look-veil"),
+        "paper" => tr!("choice-look-paper"),
+        "braun" => tr!("choice-look-braun"),
+        other => tr!("choice-look-user", name = other),
+    }
+}
+
 /// The keyboard shapes there are: the built-in one (empty), then the files in the osk folder.
 fn osk_layouts() -> Vec<String> {
     use subline_config::osk_shape;
@@ -92,15 +139,46 @@ pub fn osk_layout_label(name: &str) -> String {
     if name.is_empty() { tr!("choice-osk-built-in") } else { tr!("choice-osk-user", name = name) }
 }
 
-/// Text knobs picked from names that may grow, as files are put in their folder.
-const NAMED: [&str; 2] = ["lock.style", "keyboard.osk_layout"];
+/// Found on its own (empty), then the known terminals installed.
+fn terminals() -> Vec<String> {
+    std::iter::once(String::new()).chain(subline_desktop::terminal::installed().into_iter().map(str::to_owned)).collect()
+}
+
+/// A terminal by its app's name, the program's own when no app runs it.
+fn terminal_label(program: &str) -> String {
+    let named = |program: &str| {
+        let file = std::path::Path::new(program).file_name().unwrap_or_default();
+        gtk::gio::AppInfo::all().into_iter().find(|a| a.executable().file_name() == Some(file)).map_or_else(|| program.to_owned(), |a| a.display_name().to_string())
+    };
+    match program {
+        "" => match subline_desktop::terminal::find("") {
+            Some(t) => tr!("choice-terminal-auto-now", name = named(t.program())),
+            None => tr!("choice-terminal-auto"),
+        },
+        program => named(program),
+    }
+}
+
+/// Text knobs picked from names that may grow, as files are put in their folder or programs
+/// are installed.
+const NAMED: [&str; 4] = ["lock.style", "keyboard.osk_layout", "appearance.look", "launch.terminal"];
 
 fn names_of(key: &str) -> Vec<String> {
-    if key == "lock.style" { lock_styles() } else { osk_layouts() }
+    match key {
+        "lock.style" => lock_styles(),
+        "appearance.look" => looks(),
+        "launch.terminal" => terminals(),
+        _ => osk_layouts(),
+    }
 }
 
 fn name_label(key: &str, name: &str) -> String {
-    if key == "lock.style" { lock_style_label(name) } else { osk_layout_label(name) }
+    match key {
+        "lock.style" => lock_style_label(name),
+        "appearance.look" => look_label(name),
+        "launch.terminal" => terminal_label(name),
+        _ => osk_layout_label(name),
+    }
 }
 
 fn value_label(value: &str) -> String {

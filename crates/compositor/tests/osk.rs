@@ -326,7 +326,7 @@ fn following_a_physical_keyboard_and_taking_over_from_the_tile() {
 fn the_keyboard_tile_opens_a_menu_to_follow_the_physical_keyboard() {
     const CARD: [u8; 3] = [46, 49, 56];
     const TRACK: [u8; 3] = [70, 72, 78];
-    let compositor = Compositor::start_rotated("952x1520", 0);
+    let compositor = Compositor::start_configured("952x1520", 0, "version = 1\n[control_center]\nlayout = \"tiles\"\n");
     control_center(&compositor);
     let menu = |c: &Compositor| c.cc().hits.into_iter().find(|h| h.name == "menu:follow").map(|h| h.rect);
     assert_eq!(menu(&compositor), None, "shut");
@@ -514,4 +514,32 @@ fn a_shape_of_ones_own_takes_the_latin_keys_and_a_broken_one_leaves_the_built_in
     wait_for("the built-in keyboard back", || changed(&colemak));
     compositor.tap(letter('e'));
     typed(&w, "fske");
+}
+
+#[test]
+fn a_cursor_out_of_its_window_lifts_it_no_more_than_one_at_its_bottom() {
+    let (compositor, w) = typing_compositor();
+    let (_, height, _) = w.configured();
+    // How far the window is lifted, by where a pointer at the same place lands on it.
+    let place = |rect: (i32, i32, i32, i32)| {
+        w.ask_now(common::client::Ask::Cursor(rect.0, rect.1, rect.2, rect.3));
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        w.ask(common::client::Ask::Sync(done.clone()));
+        wait_for("the cursor told", || done.load(Ordering::Relaxed).then_some(()));
+        compositor.wait_still();
+        // To the middle of the display's upper half, wiggled so the window hears it there.
+        let now = compositor.outputs().pointer;
+        compositor.pointer_by(476.0 - now[0], 400.0 - now[1]);
+        *w.pointer.at.lock().unwrap() = (-1.0, -1.0);
+        compositor.pointer_by(1.0, 0.0);
+        compositor.pointer_by(-1.0, 0.0);
+        wait_for("the pointer heard", || (w.pointer.at.lock().unwrap().0 == 476.0).then_some(()));
+        w.pointer.at.lock().unwrap().1
+    };
+    let at_top = place((0, 0, 10, 20));
+    let at_bottom = place((0, height as i32 - 20, 10, 20));
+    assert!(at_bottom > at_top, "a cursor behind the keyboard lifts the window: {at_top} {at_bottom}");
+    // A terminal looking back in its history has its cursor far below the rows it shows.
+    let far = place((0, height as i32 * 3, 10, 20));
+    assert_eq!(far, at_bottom);
 }

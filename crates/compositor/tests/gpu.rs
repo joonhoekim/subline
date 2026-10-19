@@ -161,6 +161,42 @@ fn the_buffer_holds_a_whole_frame(compositor: &Compositor) {
     assert!(off < 0.001, "{:.2}% of the pixels differ from a whole frame", off * 100.0);
 }
 
+/// Through a shader that keeps to each pixel only the frame's damage is drawn again: the
+/// buffer still ends up as the whole frame through it.
+#[test]
+fn a_local_shader_draws_only_the_damage_and_holds_a_whole_frame() {
+    let dir = std::env::temp_dir().join(format!("subline-test-local-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let shader = dir.join("invert.frag");
+    std::fs::write(&shader, "precision mediump float;\nvarying vec2 v_texcoord;\nuniform sampler2D tex;\nvoid main() {\n    vec4 c = texture2D(tex, v_texcoord);\n    gl_FragColor = vec4(1.0 - c.rgb, 1.0);\n}\n").unwrap();
+    let config = format!("version = 1\n[display]\nshader = \"{}\"\n", shader.display());
+    let Some(compositor) = Compositor::start_gpu("1280x800", &[], Some(&config)) else { return };
+    let _windows: Vec<TestWindow> = ["test.a", "test.b", "test.c"]
+        .iter()
+        .zip([0xff3060c0, 0xffc06030, 0xff30a060])
+        .map(|(app, color)| {
+            let w = TestWindow::open(&compositor.wayland, app, color);
+            wait_for(app, || (compositor.focused_app()? == *app).then_some(()));
+            w
+        })
+        .collect();
+    for action in [Action::Overview, Action::Overview, Action::Home, Action::Home, Action::ToggleDock, Action::ToggleDock, Action::FocusColumnLeft] {
+        compositor.action(action);
+        compositor.wait_still();
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    let (shown, whole) = (compositor.shown(), compositor.screenshot());
+    let mut off = 0;
+    for y in 0..whole.height {
+        for x in 0..whole.width {
+            off += usize::from(!near(shown.pixel((x, y)), whole.pixel((x, y)).map(|c| 255 - c), 2));
+        }
+    }
+    let off = off as f64 / (whole.width * whole.height) as f64;
+    assert!(off < 0.001, "{:.2}% of the pixels differ from the whole frame inverted", off * 100.0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn the_cpu_buffer_holds_a_whole_frame() {
     the_buffer_holds_a_whole_frame(&Compositor::start_rotated("1280x800", 0));

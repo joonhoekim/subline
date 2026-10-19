@@ -13,7 +13,7 @@ use smithay::{
 };
 use subline_ipc::{Action, View};
 
-use crate::theme::{ACCENT, FONT_SMALL, WHITE};
+use crate::{theme::FONT_SMALL, look::pal};
 use crate::{
     ipc::ipc_window,
     render::ShellElement,
@@ -24,38 +24,27 @@ use crate::{
     status::{Piece, Status},
     surfaces::{Cx, Draw, Here},
 };
+use crate::look::{Role, role, role_f32};
 
 pub const STRIP_H: i32 = 32;
 const PAD: i32 = 16;
-const STRIP_BG: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 // Premultiplied alpha.
 const ICON: i32 = 20;
 const ICON_GAP: i32 = 8;
-const SHOWN_BG: [f32; 4] = [0.20, 0.21, 0.24, 1.0];
-const FOCUS_BAR: [f32; 4] = [0.80, 0.80, 0.80, 1.0];
-const DOT: [f32; 4] = [0.75, 0.75, 0.75, 1.0];
 const HOME_D: i32 = 16;
 const HOME_RING: i32 = 2;
-const HOME_RING_COLOR: [u8; 4] = [191, 191, 191, 255];
-const HOME_HOLE: [u8; 4] = [0, 0, 0, 255];
 /// Past the last of the left's targets, what still counts as a click on it.
 const CLICK_PAD: f64 = 5.0;
 /// A workspace's box in the strip, and between boxes.
 const BOX: i32 = 20;
 const BOX_GAP: i32 = 4;
 const BOXES: usize = 9;
-const BOX_CURRENT: [u8; 4] = [210, 210, 210, 255];
-const BOX_IDLE: [u8; 4] = [60, 62, 68, 255];
-const CELL_USED: [u8; 4] = [120, 122, 128, 255];
 /// A grid cell's square in the strip at most, and between squares.
 const CELL_MAX: i32 = 7;
 const CELL_GAP: i32 = 2;
-const BOX_TEXT_CURRENT: [u8; 4] = [20, 20, 20, 255];
 /// The tray's dot, while an item asks for attention; a finger takes it this much wider.
 const TRAY_DOT: i32 = 8;
 const TRAY_HIT: i32 = 10;
-/// The badge with the number of the grid the display shows.
-const GRID_BG: [u8; 4] = [78, 82, 94, 255];
 /// Between a grid's number and its cells, and between one grid and the next.
 const BADGE_GAP: i32 = 6;
 const GRID_GAP: i32 = 10;
@@ -83,6 +72,8 @@ pub struct StripLayout {
     /// The display's grids no room was left for.
     pub grids_more: Option<(Rectangle<i32, Logical>, usize)>,
     pub status: Rectangle<i32, Logical>,
+    /// The monitor's readings, first on the right.
+    pub monitor: Option<Rectangle<i32, Logical>>,
     /// Zone boundaries: left of the first is home, right of the second control center.
     pub bounds: (f64, f64),
 }
@@ -128,7 +119,7 @@ fn map_width((rows, columns): (usize, usize)) -> i32 {
 }
 
 /// The squares of a grid's cells from `x`, centred in the strip from `top`.
-fn cells_at(x: i32, top: i32, (rows, columns): (usize, usize)) -> Vec<Rectangle<i32, Logical>> {
+pub(crate) fn cells_at(x: i32, top: i32, (rows, columns): (usize, usize)) -> Vec<Rectangle<i32, Logical>> {
     let (rows, columns) = (rows as i32, columns as i32);
     let side = cell_side(rows, columns);
     let y = top + (STRIP_H - rows * side - (rows - 1) * CELL_GAP) / 2;
@@ -166,6 +157,8 @@ pub struct StripIcon {
 #[derive(Default)]
 pub struct Strip {
     solids: Vec<SolidColorBuffer>,
+    /// Where the monitor's readings were last drawn, from the display's left: x and width.
+    pub monitor: Option<(i32, i32)>,
 }
 
 /// The strip's left: home's circle, then the display's grids or the workspaces' boxes.
@@ -280,12 +273,14 @@ pub struct StripFacts {
 }
 
 impl Strip {
-    pub fn layout(cx: &Cx, facts: &StripFacts, status_w: i32) -> StripLayout {
+    /// `status_w`: how wide the right side is, and its readings first.
+    pub fn layout(cx: &Cx, facts: &StripFacts, (status_w, monitor_w): (i32, i32)) -> StripLayout {
         let view = cx.viewport;
         let layout = cx.layout;
         let y = view.loc.y + (STRIP_H - ICON) / 2;
         let boxes_y = view.loc.y + (STRIP_H - BOX) / 2;
         let status = Rectangle::new((view.loc.x + view.size.w - PAD - status_w, view.loc.y).into(), (status_w, STRIP_H).into());
+        let monitor = (monitor_w > 0).then(|| Rectangle::new(status.loc, (monitor_w, STRIP_H).into()));
         let Left { home, workspaces, cells, grid: badge, others, grids_more, end: left_end } = left(cx, layout, cx.settings, facts);
 
         let notes = facts.notes;
@@ -344,12 +339,12 @@ impl Strip {
         };
         let bounds = ((left_end as f64 + from) / 2.0, (to + status.loc.x as f64) / 2.0);
         let more = (first > 0, first + shown_cols.len() < columns.len());
-        StripLayout { home, workspaces, cells, icons, more, count, tray, grid: badge, others, grids_more, status, bounds }
+        StripLayout { home, workspaces, cells, icons, more, count, tray, grid: badge, others, grids_more, status, monitor, bounds }
     }
 
     /// As measured for a hit rather than drawn.
     pub fn layout_measured(cx: &Cx, facts: &StripFacts, paint: &mut crate::text::Paint) -> StripLayout {
-        Self::layout(cx, facts, facts.status.width(paint))
+        Self::layout(cx, facts, facts.status.width(paint, crate::status::room(cx.viewport.size.w)))
     }
 
     /// `along` is 0..1 across the screen.
@@ -427,6 +422,9 @@ impl Strip {
             return Some(StripClick::Left(Self::target_at(cx, &layout, pos.x)));
         }
         // A mouse cannot pull the notifications down: a click beside the windows opens them.
+        if zone == TopZone::Right && layout.monitor.is_some_and(|r| (r.loc.x as f64..=(r.loc.x + r.size.w) as f64).contains(&pos.x)) {
+            return Some(StripClick::Monitor);
+        }
         if let TopZone::Center { x } = zone
             && Self::tray_at(&layout, x)
         {
@@ -449,8 +447,9 @@ impl Strip {
         let Draw { renderer, paint, icons, scale } = draw;
         let (renderer, scale) = (&mut **renderer, *scale);
         let view = cx.viewport;
-        let (status, status_w) = facts.status.place(paint, view.loc.y, STRIP_H);
-        let layout = Self::layout(cx, facts, status_w);
+        let (status, status_w, monitor_w) = facts.status.place(paint, view.loc.y, STRIP_H, crate::status::room(view.size.w));
+        let layout = Self::layout(cx, facts, (status_w, monitor_w));
+        self.monitor = layout.monitor.map(|r| (r.loc.x - view.loc.x, r.size.w));
 
         let mut elements = Vec::new();
         let mut solids: Vec<(Rectangle<i32, Logical>, [f32; 4])> = Vec::new();
@@ -463,7 +462,7 @@ impl Strip {
             }
             if icon.focused {
                 let bar = Rectangle::new((icon.rect.loc.x, view.loc.y + STRIP_H - 4).into(), (ICON, 2).into());
-                solids.push((bar, FOCUS_BAR));
+                solids.push((bar, role_f32(Role::StripFocusBar)));
             }
         }
         let lit = !layout.others.is_empty() || layout.grids_more.is_some();
@@ -471,60 +470,66 @@ impl Strip {
         let badges = badges.chain(layout.others.iter().map(|o| (o.badge, (o.grid + 1).to_string(), false)));
         let badges = badges.chain(layout.grids_more.map(|(rect, k)| (rect, format!("+{k}"), false)));
         for (rect, text, lit) in badges {
-            let (fg, bg) = if lit { (BOX_TEXT_CURRENT, BOX_CURRENT) } else { (WHITE, GRID_BG) };
+            let (fg, bg) = if lit { (role(Role::StripBoxTextCurrent), role(Role::StripBoxCurrent)) } else { (pal().white, role(Role::StripGridBg)) };
             let label = paint.block(&text, FONT_SMALL + 1.0, fg, scale, crate::text::Block { width: 0, lines: 1, bold: true });
             elements.extend(label.shell(renderer, label.centered_in(rect), scale, 1.0));
             let shape = paint.rounded(rect.size, 5, bg, scale);
             elements.extend(shape.shell(renderer, rect.loc, scale, 1.0));
         }
         for (rect, used) in layout.others.iter().flat_map(|o| &o.cells) {
-            let shape = paint.rounded(rect.size, 2, if *used { CELL_USED } else { BOX_IDLE }, scale);
+            let shape = paint.rounded(rect.size, 2, if *used { role(Role::StripCellUsed) } else { role(Role::StripBoxIdle) }, scale);
             elements.extend(shape.shell(renderer, rect.loc, scale, 1.0));
         }
         for (i, (rect, current)) in layout.workspaces.iter().enumerate().filter(|_| layout.cells.is_none()) {
-            let color = if *current { BOX_TEXT_CURRENT } else { WHITE };
+            let color = if *current { role(Role::StripBoxTextCurrent) } else { pal().white };
             elements.extend(crate::draw::centered(paint, renderer, &(i + 1).to_string(), FONT_SMALL, color, *rect, scale, 1.0));
         }
         for (i, (rect, current)) in layout.workspaces.iter().enumerate() {
             let used = layout.cells.as_ref().is_some_and(|cells| cells[i]);
-            let color = if *current { BOX_CURRENT } else if used { CELL_USED } else { BOX_IDLE };
+            let color = if *current { role(Role::StripBoxCurrent) } else if used { role(Role::StripCellUsed) } else { role(Role::StripBoxIdle) };
             let radius = if layout.cells.is_some() { 2 } else { 5 };
             let shape = paint.rounded(rect.size, radius, color, scale);
             elements.extend(shape.shell(renderer, rect.loc, scale, 1.0));
         }
         if let Some((rect, n)) = layout.count.filter(|_| out < 1.0) {
             let alpha = (1.0 - out) as f32;
-            elements.extend(crate::draw::pill(paint, renderer, &n.to_string(), FONT_SMALL, WHITE, ACCENT, rect, scale, alpha));
+            elements.extend(crate::draw::pill(paint, renderer, &n.to_string(), FONT_SMALL, pal().white, pal().accent, rect, scale, alpha));
         }
         if let Some(rect) = layout.tray.filter(|_| out < 1.0) {
-            elements.extend(paint.rounded(rect.size, TRAY_DOT / 2, crate::theme::AMBER, scale).shell(renderer, rect.loc, scale, (1.0 - out) as f32));
+            elements.extend(paint.rounded(rect.size, TRAY_DOT / 2, crate::look::pal().amber, scale).shell(renderer, rect.loc, scale, (1.0 - out) as f32));
         }
         let shown: Vec<_> = layout.icons.iter().filter(|i| i.shown).map(|i| i.rect).collect();
         if let (Some(a), Some(b)) = (shown.first(), shown.last()) {
             let pad = ICON_GAP / 2;
-            solids.push((Rectangle::new((a.loc.x - pad, a.loc.y - pad).into(), (b.loc.x + ICON - a.loc.x + 2 * pad, ICON + 2 * pad).into()), SHOWN_BG));
+            solids.push((Rectangle::new((a.loc.x - pad, a.loc.y - pad).into(), (b.loc.x + ICON - a.loc.x + 2 * pad, ICON + 2 * pad).into()), role_f32(Role::StripShown)));
         }
         for (more, x) in [(layout.more.0, layout.icons.first().map(|i| i.rect.loc.x - ICON_GAP)), (layout.more.1, layout.icons.last().map(|i| i.rect.loc.x + ICON + ICON_GAP - 3))] {
             if let (true, Some(x)) = (more, x) {
-                solids.push((Rectangle::new((x, view.loc.y + STRIP_H / 2 - 1).into(), (3, 3).into()), DOT));
+                solids.push((Rectangle::new((x, view.loc.y + STRIP_H / 2 - 1).into(), (3, 3).into()), role_f32(Role::StripDot)));
             }
         }
         let circle = Rectangle::new(layout.home.loc + Point::from(((ICON - HOME_D) / 2, (ICON - HOME_D) / 2)), (HOME_D, HOME_D).into());
         if !home_up {
             let hole = Rectangle::new(circle.loc + Point::from((HOME_RING, HOME_RING)), (HOME_D - 2 * HOME_RING, HOME_D - 2 * HOME_RING).into());
-            let shape = paint.rounded(hole.size, hole.size.w / 2, HOME_HOLE, scale);
+            let shape = paint.rounded(hole.size, hole.size.w / 2, role(Role::StripHomeHole), scale);
             elements.extend(shape.shell(renderer, hole.loc, scale, 1.0));
         }
-        let shape = paint.rounded(circle.size, HOME_D / 2, HOME_RING_COLOR, scale);
+        let shape = paint.rounded(circle.size, HOME_D / 2, role(Role::StripHomeRing), scale);
         elements.extend(shape.shell(renderer, circle.loc, scale, 1.0));
         for (piece, rect) in status {
+            let at = rect.loc + Point::from((layout.status.loc.x, 0));
             let label = match piece {
                 Piece::Glyph(glyph) => paint.glyph(glyph, scale),
                 Piece::Text(text, font, color) => paint.label(text, font, color, scale),
+                Piece::Reading(reading) => paint.label(&reading.text, FONT_SMALL, pal().dim_cool, scale),
+                Piece::Numeral(text, pitch, color) => {
+                    elements.extend(crate::parts::numeral(paint, renderer, text, pitch, color, at, scale, 1.0));
+                    continue;
+                }
             };
-            elements.extend(label.shell(renderer, rect.loc + Point::from((layout.status.loc.x, 0)), scale, 1.0));
+            elements.extend(label.shell(renderer, at, scale, 1.0));
         }
-        solids.push((Rectangle::new(view.loc, (view.size.w, STRIP_H).into()), STRIP_BG));
+        solids.push((Rectangle::new(view.loc, (view.size.w, STRIP_H).into()), role_f32(Role::StripBg)));
         self.solids.resize_with(solids.len(), || SolidColorBuffer::new((1, 1), [0.0; 4]));
         for ((rect, color), buffer) in solids.into_iter().zip(self.solids.iter_mut()) {
             buffer.update(rect.size, color);
@@ -547,6 +552,8 @@ pub enum StripClick {
     Notifications,
     /// The tray's dot.
     Tray,
+    /// The monitor's readings: a mouse opens the system tab, as a finger cannot.
+    Monitor,
     Edge(TopZone),
 }
 
@@ -565,11 +572,20 @@ impl Subline {
             })
             .collect();
         StripFacts {
-            status: Status::new(&self.providers, crate::time::clock(), self.screencast.since().is_some()),
+            status: Status::new(&self.providers, crate::time::clock(), self.screencast.since().is_some(), self.strip_readings()),
             notes: self.notes.list.len(),
             grids: self.grid_count(),
             maps,
             attention: self.providers.tray.attention(),
+        }
+    }
+
+    /// The monitor's readings while `strip.monitor` is on and a sample has come.
+    pub fn strip_readings(&self) -> Vec<crate::status::Reading> {
+        let s = &self.settings;
+        match &self.providers.monitor {
+            Some(sample) if s.flag("strip.monitor") => crate::status::readings(sample, s.text("strip.monitor_items"), s.choice("monitor.sensors") != "none"),
+            _ => Vec::new(),
         }
     }
 
@@ -612,6 +628,14 @@ impl Subline {
             StripClick::Tray => {
                 self.panel_open_tab(crate::panel::PageId::Tray);
                 self.request_redraw();
+            }
+            StripClick::Monitor if self.panel_tabs(PanelKind::Notifications).contains(&crate::panel::PageId::Monitor) => {
+                self.panel_open_tab(crate::panel::PageId::Monitor);
+                self.request_redraw();
+            }
+            StripClick::Monitor => {
+                self.top_zone = Some(TopZone::Right);
+                self.edge_outcome(subline_gesture::EdgeOutcome::Tap);
             }
             StripClick::Edge(zone) => {
                 self.top_zone = Some(zone);

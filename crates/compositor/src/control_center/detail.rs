@@ -8,15 +8,16 @@ use subline_services::wifi::Security;
 
 use super::model::Hit;
 use super::tiles::Tile;
-use super::view::{Body, CARD, Canvas, DETAIL_ON, GAP, PAD, line_h, switch, two_lines_at, two_lines_h};
+use super::view::{Body, Canvas, GAP, PAD, line_h, switch, two_lines_at, two_lines_h};
 use super::CcFacts;
 use crate::{
     motion::Reveal,
     providers::{BluetoothOp, Providers, SystemCommand},
     status::Glyph,
     surfaces::{Cx, Fx},
-    theme::{ACCENT, FIELD_BG, FONT, FONT_SMALL, MUTED, RAISED, WHITE},
+    theme::{FONT, FONT_SMALL}, look::pal,
 };
+use crate::look::{Role, role};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Detail {
@@ -274,7 +275,7 @@ impl crate::panel::Panel {
             match hit {
                 Hit::Back => {
                     canvas.marks.push(("go-previous-symbolic", center(rect, MARK), 1.0));
-                    canvas.text((row.title)(), FONT, Point::from((rect.loc.x + rect.size.w + 4, rect.loc.y + rect.size.h / 2)), WHITE);
+                    canvas.text((row.title)(), FONT, Point::from((rect.loc.x + rect.size.w + 4, rect.loc.y + rect.size.h / 2)), pal().white);
                 }
                 Hit::Switch(_) => {
                     let on = row.switch.and_then(|t| facts.tiles.get(t as usize)).and_then(|t| t.0);
@@ -288,10 +289,10 @@ impl crate::panel::Panel {
         for (rect, r) in &body.rows {
             let mid = rect.loc.y + rect.size.h / 2;
             match r.kind {
-                Kind::Section => canvas.text(r.name.clone(), FONT_SMALL, Point::from((rect.loc.x + 4, mid + 2)), MUTED),
-                Kind::Note => canvas.text(r.name.clone(), FONT, Point::from((rect.loc.x + PAD, mid)), MUTED),
+                Kind::Section => canvas.text(r.name.clone(), FONT_SMALL, Point::from((rect.loc.x + 4, mid + 2)), pal().muted),
+                Kind::Note => canvas.text(r.name.clone(), FONT, Point::from((rect.loc.x + PAD, mid)), pal().muted),
                 Kind::More => {
-                    canvas.text(r.name.clone(), FONT, Point::from((rect.loc.x + PAD, mid)), DETAIL_ON);
+                    canvas.text(r.name.clone(), FONT, Point::from((rect.loc.x + PAD, mid)), role(Role::CcDetailOn));
                     canvas.marks.push(("pan-end-symbolic", Rectangle::new((rect.loc.x + rect.size.w - PAD - MARK, mid - MARK / 2).into(), (MARK, MARK).into()), 1.0));
                 }
                 Kind::Item => {
@@ -319,13 +320,13 @@ impl crate::panel::Panel {
                     }
                     let name = paint.fit(&r.name, FONT, right - x);
                     if r.sub.is_empty() {
-                        canvas.text(name, FONT, Point::from((x, mid)), WHITE);
+                        canvas.text(name, FONT, Point::from((x, mid)), pal().white);
                     } else {
                         let (a, b) = two_lines_at(rect.loc.y, rect.size.h, ts);
-                        canvas.text(name, FONT, Point::from((x, a)), WHITE);
-                        canvas.text(r.sub.clone(), FONT_SMALL, Point::from((x, b)), if r.on { DETAIL_ON } else { MUTED });
+                        canvas.text(name, FONT, Point::from((x, a)), pal().white);
+                        canvas.text(r.sub.clone(), FONT_SMALL, Point::from((x, b)), if r.on { role(Role::CcDetailOn) } else { pal().muted });
                     }
-                    canvas.shape(*rect, ROW_RADIUS, if r.on { ACCENT } else { RAISED });
+                    canvas.shape(*rect, ROW_RADIUS, if r.on { pal().accent } else { pal().raised });
                 }
             }
         }
@@ -335,17 +336,17 @@ impl crate::panel::Panel {
             for (rect, hit) in body.hits.iter().filter(|(_, h)| matches!(h, Hit::Field | Hit::Join)) {
                 let mid = rect.loc.y + rect.size.h / 2;
                 if *hit == Hit::Field {
-                    let (text, color) = if typed.is_empty() { (tr!("control-password"), MUTED) } else { (typed.clone(), WHITE) };
+                    let (text, color) = if typed.is_empty() { (tr!("control-password"), pal().muted) } else { (typed.clone(), pal().white) };
                     canvas.texts.push((text, FONT, Point::from((rect.loc.x + 12, mid)), color, alpha));
-                    canvas.shapes.push((*rect, 10, FIELD_BG, alpha));
+                    canvas.shapes.push((*rect, 10, pal().field_bg, alpha));
                 } else {
                     let ready = facts.password_fits;
                     let w = paint.width(&tr!("control-join"), FONT);
-                    canvas.texts.push((tr!("control-join"), FONT, Point::from((rect.loc.x + (rect.size.w - w) / 2, mid)), if ready { WHITE } else { MUTED }, alpha));
-                    canvas.shapes.push((*rect, rect.size.h / 2, if ready { ACCENT } else { RAISED }, alpha));
+                    canvas.texts.push((tr!("control-join"), FONT, Point::from((rect.loc.x + (rect.size.w - w) / 2, mid)), if ready { pal().white } else { pal().muted }, alpha));
+                    canvas.shapes.push((*rect, rect.size.h / 2, if ready { pal().accent } else { pal().raised }, alpha));
                 }
             }
-            canvas.shapes.push((card, ROW_RADIUS, CARD, 1.0));
+            canvas.shapes.push((card, ROW_RADIUS, role(Role::CcCard), 1.0));
         }
     }
 

@@ -26,7 +26,7 @@ use crate::{
     backend::{Outcome, Rendered},
     gpu::{GpuFrame, GpuStages},
     outputs::Head,
-    render::CLEAR,
+    render::clear,
     rotation::Rotation,
     state::{State, Subline},
     turn::Turn,
@@ -258,7 +258,7 @@ impl Canvas {
         let build = started.elapsed();
         let rendering = Instant::now();
         // The image keeps the last frame: only what changed is drawn again.
-        let (drawn, states) = match self.damage.render_output(&mut self.renderer, &mut framebuffer, 1, &elements, CLEAR) {
+        let (drawn, states) = match self.damage.render_output(&mut self.renderer, &mut framebuffer, 1, &elements, clear()) {
             Ok(result) => (result.damage.is_some(), Some(result.states)),
             Err(_) => (false, None),
         };
@@ -314,7 +314,7 @@ impl Gpu {
         let rendering = Instant::now();
         let age = if canvas.fresh { 0 } else { 1 };
         let result = match renderer.bind(&mut canvas.buffer) {
-            Ok(mut target) => canvas.damage.render_output(renderer, &mut target, age, &elements, CLEAR).map(|r| (r.damage.is_some(), r.states, r.sync)).map_err(|e| format!("{e:?}")),
+            Ok(mut target) => canvas.damage.render_output(renderer, &mut target, age, &elements, clear()).map(|r| (r.damage.is_some(), r.states, r.sync)).map_err(|e| format!("{e:?}")),
             Err(err) => Err(err.to_string()),
         };
         let render = shading + rendering.elapsed();

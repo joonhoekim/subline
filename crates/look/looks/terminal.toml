@@ -1,0 +1,37 @@
+# A green phosphor screen: square, monospaced.
+
+[colors]
+text = "#33ff66"
+dim = "#2ad656"
+muted = "#22b048"
+faint = "#1b8839"
+dim_cool = "#2ad656"
+faint_cool = "#1b8839"
+accent = "#187834"
+amber = "#ffb000"
+red = "#ff483c"
+panel = "#000000"
+osd = "#000000f5"
+card = "#000000"
+raised = "#082812"
+field = "#04160a"
+track = "#0e3e1c"
+hole = "#000000"
+edge = "#22b048"
+lit = "#33ff66"
+unlit = "#104822"
+ground = "#000000"
+icon = "#33ff66"
+scrim = "#000000"
+
+[parts]
+numbers = "shell"
+meter = "dots"
+toggle = "dot"
+card = "outline"
+edge = 1
+corners = "square"
+font = "mono"
+
+[follow]
+system = "dots"

@@ -14,7 +14,7 @@ use crate::{
     render::ShellElement,
     state::Subline,
     surfaces::{Cx, Draw},
-    theme::{FONT_SMALL, OSD_BG, RADIUS_LARGE, RADIUS_SMALL, RAISED, WHITE},
+    theme::{FONT_SMALL, RADIUS_LARGE, RADIUS_SMALL}, look::pal,
 };
 
 const CARD: i32 = 112;
@@ -160,7 +160,7 @@ impl Switcher {
             elements.extend(app_mark(paint, renderer, ready, Some(initial), icon_rect, scale, 1.0));
             let title = info.title.filter(|t| !t.is_empty()).unwrap_or(name);
             let title = paint.fit(&title, FONT_SMALL, CARD - 12);
-            let label = paint.label(&title, FONT_SMALL, WHITE, scale);
+            let label = paint.label(&title, FONT_SMALL, pal().white, scale);
             let at = Point::from((card.loc.x + (CARD - label.size.w) / 2, icon_rect.loc.y + ICON + 12));
             elements.extend(label.shell(renderer, at, scale, 1.0));
             if n == open.at {
@@ -168,9 +168,9 @@ impl Switcher {
             }
         }
         if let Some(card) = picked {
-            elements.extend(paint.rounded(Size::from((CARD, CARD_H)), RADIUS_SMALL, RAISED, scale).shell(renderer, card.loc, scale, 1.0));
+            elements.extend(paint.rounded(Size::from((CARD, CARD_H)), RADIUS_SMALL, pal().raised, scale).shell(renderer, card.loc, scale, 1.0));
         }
-        elements.extend(paint.rounded(panel.size, RADIUS_LARGE, OSD_BG, scale).shell(renderer, panel.loc, scale, 1.0));
+        elements.extend(paint.rounded(panel.size, RADIUS_LARGE, pal().osd_bg, scale).shell(renderer, panel.loc, scale, 1.0));
         elements
     }
 }

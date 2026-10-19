@@ -1,0 +1,118 @@
+# Paper: ink on warm off-white, few greys, thin ink outlines, a highlighter yellow for what is
+# chosen. Light, so apps are told light too.
+
+[colors]
+text = "#1d1c1a"
+dim = "#3a3833"
+muted = "#6b6862"
+faint = "#8d8a83"
+dim_cool = "#3a3833"
+faint_cool = "#8d8a83"
+accent = "#f2d64b"
+amber = "#a8660b"
+red = "#b3261e"
+panel = "#f8f6f0"
+osd = "#f8f6f0f5"
+card = "#fbfaf6"
+raised = "#e9e5dc"
+field = "#ece8df"
+track = "#d6d2c8"
+hole = "#e2ded4"
+edge = "#1d1c1a"
+lit = "#1d1c1a"
+unlit = "#d6d2c8"
+ground = "#f4f1ea"
+icon = "#1d1c1a"
+scrim = "#f4f1ea"
+
+[colors.strip]
+bg = "#e9e5dc"
+shown = "#d6d2c8"
+focus_bar = "#1d1c1a"
+dot = "#6b6862"
+home_ring = "#1d1c1a"
+home_hole = "#e9e5dc"
+box_current = "#1d1c1a"
+box_idle = "#d6d2c8"
+box_text_current = "#f4f1ea"
+cell_used = "#8d8a83"
+grid_bg = "#c9c5bb"
+
+[colors.dock]
+backdrop = "#f8f6f0eb"
+backdrop_light = "#e9e5dceb"
+outline = "#1d1c1a50"
+separator = "#1d1c1a40"
+dot = "#6b6862"
+handle = "#8d8a8399"
+
+[colors.notes]
+card = "#fbfaf6"
+banner = "#fbfaf6"
+action = "#e9e5dc"
+icon = "#d6d2c8"
+peek = "#e2ded4"
+peek_under = "#ece8df"
+
+[colors.control_center]
+detail_on = "#1d1c1a"
+card = "#fbfaf6"
+danger = "#e8b4ae"
+hold_danger = "#b3261e"
+key_cap = "#1d1c1a28"
+
+[colors.overview]
+button = "#f8f6f0dc"
+raised = "#e9e5dcf0"
+closing = "#b3261e"
+current = "#f2d64beb"
+label_over = "#f4f1ea96"
+
+[colors.keyboard]
+panel = "#ddd9cf"
+special = "#d0ccc2"
+edge = "#b8b4aa"
+pressed = "#c9c5bb"
+latched = "#efe0a0"
+locked = "#f2d64b"
+lock_mark = "#1d1c1a"
+preview = "#fbfaf6"
+preview_picked = "#f2d64b"
+preview_text = "#1d1c1a"
+shadow = "#b8b4aa"
+
+[colors.home]
+selection = "#f2d64b"
+map_other = "#c9c5bb"
+
+[colors.moves]
+bg = "#f4f1ea9e"
+used = "#1d1c1a57"
+idle = "#1d1c1a1f"
+
+[colors.windows]
+shadow = "#00000040"
+pip_handle = "#1d1c1ae6"
+launch = "#e9e5dc"
+clear = "#d6d2c8"
+
+[colors.indicator]
+active = "#1d1c1af2"
+idle = "#1d1c1a59"
+backdrop = "#f4f1ea73"
+
+[colors.status]
+charging = "#2e7d32"
+
+[parts]
+numbers = "shell"
+meter = "dots"
+toggle = "dot"
+card = "outline"
+edge = 1
+corners = "square"
+font = "shell"
+
+[follow]
+system = "list"
+apps = "light"

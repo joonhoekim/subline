@@ -1,9 +1,11 @@
+use std::time::Instant;
+
 use smithay::{
     backend::renderer::{ImportAll, ImportMem, Renderer},
     utils::{Logical, Point, Rectangle, Size},
 };
 
-use crate::theme::{ACCENT, FIELD_BG, FONT, FONT_SMALL, MUTED, RAISED, TRACK, WHITE};
+use crate::{theme::{FONT, FONT_SMALL, RADIUS_SMALL}, look::pal};
 use subline_i18n::tr;
 
 use super::items::{BUTTONS, ITEMS, Menu, SLIDERS, Slider};
@@ -17,6 +19,7 @@ use crate::{
     surfaces::{Cx, Draw},
     text::Block,
 };
+use crate::look::{Role, role};
 
 pub(super) const W: i32 = 380;
 pub const MARGIN: i32 = 8;
@@ -40,12 +43,44 @@ pub(super) const CHEVRON: i32 = 44;
 pub(super) const SUB_H: i32 = 60;
 pub(super) const SWITCH: (i32, i32) = (40, 22);
 pub(super) const SWITCH_KNOB: i32 = 18;
+/// A meter's dots, and how far apart.
+pub(super) const DOT: i32 = 8;
+pub(super) const DOT_PITCH: i32 = 13;
+/// A tile's dot at its right end, on or off.
+pub(super) const PIP: i32 = 10;
+pub(super) const NUMERAL_PITCH: f64 = 4.2;
+/// The icons layout: four round buttons to a row, each its name under it.
+pub(super) const ICONS_PER_ROW: usize = 4;
+pub(super) const ICON_D: i32 = 56;
 
-pub(super) const DETAIL_ON: [u8; 4] = [222, 234, 250, 255];
-pub(super) const CARD: [u8; 4] = [46, 49, 56, 255];
-pub(super) const DANGER: [u8; 4] = [120, 40, 34, 255];
-pub(super) const HOLD_DANGER: [u8; 4] = [214, 64, 50, 255];
-pub(super) const KEY_CAP_BG: [u8; 4] = [40, 40, 40, 40];
+/// `control_center.layout`: round icons four to a row, or the two-column tiles.
+pub(super) fn icons_layout(settings: &subline_config::Settings) -> bool {
+    settings.choice("control_center.layout") == "icons"
+}
+
+/// A tile's symbolic icon, by its state where it has two.
+pub(super) fn tile_icon(tile: Tile, on: Option<bool>) -> &'static str {
+    let on = on == Some(true);
+    match tile {
+        Tile::Wifi if on => "network-wireless-signal-excellent-symbolic",
+        Tile::Wifi => "network-wireless-offline-symbolic",
+        Tile::Bluetooth if on => "bluetooth-active-symbolic",
+        Tile::Bluetooth => "bluetooth-disabled-symbolic",
+        Tile::Airplane => "airplane-mode-symbolic",
+        Tile::RotationLock if on => "rotation-locked-symbolic",
+        Tile::RotationLock => "rotation-allowed-symbolic",
+        Tile::Keyboard => "input-keyboard-symbolic",
+        Tile::DoNotDisturb => "notifications-disabled-symbolic",
+        Tile::PowerSaver => "power-profile-power-saver-symbolic",
+        Tile::DarkStyle => "weather-clear-night-symbolic",
+        Tile::NightLight => "night-light-symbolic",
+        Tile::Microphone if on => "audio-input-microphone-symbolic",
+        Tile::Microphone => "microphone-sensitivity-muted-symbolic",
+        Tile::Recording => "media-record-symbolic",
+        Tile::Lock => "system-lock-screen-symbolic",
+        Tile::InputPad => "input-touchpad-symbolic",
+    }
+}
 
 /// A line of text this size takes at the text scale `ts`.
 pub(super) fn line_h(size: f32, ts: f64) -> i32 {
@@ -75,11 +110,18 @@ pub(super) struct Canvas {
     /// Text cut to a block, from its top left.
     pub blocks: Vec<(String, f32, Point<i32, Logical>, [u8; 4], Block)>,
     pub marks: Vec<(&'static str, Rectangle<i32, Logical>, f32)>,
+    /// An icon, or this letter where the icon theme has none.
+    pub icons: Vec<(&'static str, String, Rectangle<i32, Logical>, f32)>,
     pub glyphs: Vec<(Glyph, Point<i32, Logical>)>,
     /// In front of the fills: a key cap is seen through a hold.
     pub caps: Vec<Rectangle<i32, Logical>>,
     pub fills: Vec<(Rectangle<i32, Logical>, [u8; 4], f64)>,
+    /// Dot numerals from their top left, and rows of dots.
+    pub numerals: Vec<(String, f64, Point<i32, Logical>, [u8; 4])>,
+    pub dots: Vec<(Rectangle<i32, Logical>, Vec<[u8; 4]>)>,
     pub shapes: Vec<(Rectangle<i32, Logical>, i32, [u8; 4], f32)>,
+    /// Outlines alone, around fills that let what is under them show.
+    pub rings: Vec<(Rectangle<i32, Logical>, i32, [u8; 4], f32)>,
 }
 
 impl Canvas {
@@ -89,6 +131,63 @@ impl Canvas {
 
     pub fn shape(&mut self, rect: Rectangle<i32, Logical>, radius: i32, color: [u8; 4]) {
         self.shapes.push((rect, radius, color, 1.0));
+    }
+
+    /// A card in `fill`, outlined where the look outlines cards.
+    pub fn card(&mut self, rect: Rectangle<i32, Logical>, radius: i32, fill: [u8; 4], alpha: f32) {
+        let radius = crate::parts::radius(radius).min(rect.size.h / 2);
+        let e = crate::parts::edge();
+        if crate::parts::outlined() && rect.size.w > 2 * e && rect.size.h > 2 * e {
+            let (inner, r) = crate::parts::inside(rect, radius);
+            self.shapes.push((inner, r, fill, alpha));
+            if crate::parts::see_through(fill) {
+                self.rings.push((rect, radius, pal().edge, alpha));
+            } else {
+                self.shapes.push((rect, radius, pal().edge, alpha));
+            }
+        } else {
+            self.shapes.push((rect, radius, fill, alpha));
+        }
+    }
+
+    /// A short arc of dots going round inside `rect` at `radius` from its middle: something is
+    /// on its way. It turns once a second from `since`.
+    pub fn ring(&mut self, rect: Rectangle<i32, Logical>, radius: i32, since: Instant, frame: Instant) {
+        const DOTS: usize = 8;
+        let dot = (radius / 5).clamp(3, 5);
+        let (cx, cy) = (rect.loc.x as f64 + rect.size.w as f64 / 2.0, rect.loc.y as f64 + rect.size.h as f64 / 2.0);
+        let head = frame.saturating_duration_since(since).as_secs_f64() * std::f64::consts::TAU;
+        for i in 0..DOTS {
+            let a = head - i as f64 * 0.24;
+            let (x, y) = (cx + radius as f64 * a.sin(), cy - radius as f64 * a.cos());
+            let at = Rectangle::new(((x - dot as f64 / 2.0).round() as i32, (y - dot as f64 / 2.0).round() as i32).into(), (dot, dot).into());
+            self.shapes.push((at, dot / 2, pal().white, 1.0 - i as f32 / DOTS as f32));
+        }
+    }
+
+    /// A meter across `track`: a bar to `value` with a knob, or a row of dots lit as far.
+    pub fn meter(&mut self, track: Rectangle<i32, Logical>, value: f64, knob: bool) {
+        let p = pal();
+        if crate::parts::meter_dots() {
+            let pitch = DOT_PITCH;
+            let n = crate::parts::count(track.size.w, pitch);
+            let row = Rectangle::new((track.loc.x, track.loc.y + track.size.h / 2 - DOT / 2).into(), (n as i32 * pitch, DOT).into());
+            if knob {
+                let on = (value.clamp(0.0, 1.0) * n as f64).round() as i32;
+                let at = row.loc.x + (on.max(1) - 1) * pitch + pitch / 2;
+                let big = DOT + 6;
+                self.shapes.push((Rectangle::new((at - big / 2, row.loc.y + DOT / 2 - big / 2).into(), (big, big).into()), big / 2, p.lit, 1.0));
+            }
+            self.dots.push((row, crate::parts::lit(n, value)));
+            return;
+        }
+        let fill_w = ((track.size.w as f64 * value).round() as i32).max(track.size.h);
+        if knob {
+            let knob = Rectangle::new((track.loc.x + fill_w - KNOB_D / 2, track.loc.y + TRACK_H / 2 - KNOB_D / 2).into(), (KNOB_D, KNOB_D).into());
+            self.shape(knob, KNOB_D / 2, p.white);
+            self.shape(Rectangle::new(track.loc, (fill_w, track.size.h).into()), TRACK_H / 2, p.accent);
+        }
+        self.shape(track, TRACK_H / 2, p.track);
     }
 
     pub fn elements<R>(self, draw: &mut Draw<R>) -> Vec<ShellElement<R>>
@@ -119,14 +218,33 @@ impl Canvas {
                 elements.extend(icon.shell(renderer, rect, scale, alpha));
             }
         }
+        for (name, initial, rect, alpha) in self.icons {
+            match icons.named(name, px) {
+                crate::icons::Lookup::Ready(icon) => elements.extend(icon.shell(renderer, rect, scale, alpha)),
+                crate::icons::Lookup::Missing => {
+                    let label = paint.label(&initial, FONT, crate::look::pal().white, scale);
+                    elements.extend(label.shell(renderer, label.centered_in(rect), scale, alpha));
+                }
+                _ => {}
+            }
+        }
         for (glyph, at) in self.glyphs {
             elements.extend(paint.glyph(glyph, scale).shell(renderer, at, scale, 1.0));
         }
+        for (text, pitch, at, color) in self.numerals {
+            elements.extend(crate::parts::numeral(paint, renderer, &text, pitch, color, at, scale, 1.0));
+        }
+        for (rect, colors) in self.dots {
+            elements.extend(crate::parts::dots(paint, renderer, rect, &colors, scale, 1.0));
+        }
         for cap in self.caps {
-            elements.extend(paint.rounded(cap.size, 6, KEY_CAP_BG, scale).shell(renderer, cap.loc, scale, 1.0));
+            elements.extend(paint.rounded(cap.size, 6, role(Role::CcKeyCap), scale).shell(renderer, cap.loc, scale, 1.0));
         }
         for (rect, color, p) in self.fills {
-            elements.extend(crate::draw::progress_fill(paint, renderer, rect, rect.size.h / 2, color, p, scale, 1.0));
+            elements.extend(crate::draw::progress_fill(paint, renderer, rect, crate::parts::radius(rect.size.h / 2), color, p, scale, 1.0));
+        }
+        for (rect, radius, color, alpha) in self.rings {
+            elements.extend(paint.ring(rect.size, radius, crate::parts::edge(), color, scale).shell(renderer, rect.loc, scale, alpha));
         }
         for (rect, radius, color, alpha) in self.shapes {
             elements.extend(paint.rounded(rect.size, radius.min(rect.size.h / 2), color, scale).shell(renderer, rect.loc, scale, alpha));
@@ -227,22 +345,23 @@ impl crate::panel::Panel {
         let frame = cx.frame;
         let mut body = Body::default();
         let mut y = top;
-        let pill_w = (inner - GAP) / 2;
-        let pill_h = two_lines_h(ts, PILL_H);
+        let icons = icons_layout(cx.settings);
+        let per_row = if icons { ICONS_PER_ROW } else { 2 };
+        let (pill_w, pill_h) = if icons { ((inner - (per_row as i32 - 1) * GAP) / per_row as i32, ICON_D + 6 + line_h(FONT_SMALL, ts)) } else { ((inner - GAP) / 2, two_lines_h(ts, PILL_H)) };
         let tiles = &self.cc.tiles;
         for (i, tile) in tiles.iter().enumerate() {
             let row = tile.row();
-            let mut rect = Rectangle::new((x + (i as i32 % 2) * (pill_w + GAP), y).into(), (pill_w, pill_h).into());
-            if row.menu.is_some() {
+            let mut rect = Rectangle::new((x + (i % per_row) as i32 * (pill_w + GAP), y).into(), (pill_w, pill_h).into());
+            if row.menu.is_some() && !icons {
                 rect.size.w -= CHEVRON;
                 body.hits.push((Rectangle::new((rect.loc.x + rect.size.w, y).into(), (CHEVRON, pill_h).into()), Hit::Expand(*tile)));
             }
             body.hits.push((rect, Hit::Tile(*tile)));
-            if i % 2 == 0 && i != tiles.len() - 1 {
+            if i % per_row != per_row - 1 && i != tiles.len() - 1 {
                 continue;
             }
             y += pill_h + GAP;
-            let row_tiles = &tiles[i - i % 2..=i];
+            let row_tiles = &tiles[i - i % per_row..=i];
             for menu in row_tiles.iter().filter_map(|t| t.row().menu) {
                 let open = self.cc.expand[menu as usize].value(frame).max(0.0);
                 let sub_h = two_lines_h(ts, SUB_H);
@@ -302,13 +421,25 @@ impl crate::panel::Panel {
         let providers = &*kit.providers;
         let layout = self.cc_layout(cx, providers, panel.loc, panel.size.w);
         let mut header = Canvas::default();
-        header.text(facts.battery.clone(), FONT, layout.header, WHITE);
+        match facts.battery_parts.as_ref().filter(|_| crate::parts::figured()) {
+            Some((percent, rest)) => {
+                let size = crate::parts::numeral_size(percent, NUMERAL_PITCH);
+                header.numerals.push((percent.clone(), NUMERAL_PITCH, layout.header - Point::from((0, size.h / 2)), pal().lit));
+                let room = layout.header_hits.iter().map(|(r, _)| r.loc.x).min().unwrap_or(panel.loc.x + panel.size.w) - layout.header.x - size.w - 2 * GAP;
+                header.text(draw.paint.fit(rest, FONT_SMALL, room), FONT_SMALL, layout.header + Point::from((size.w + GAP, 0)), pal().muted);
+            }
+            None => header.text(facts.battery.clone(), FONT, layout.header, pal().white),
+        }
         let center = |r: &Rectangle<i32, Logical>, side: i32| Rectangle::new((r.loc.x + (r.size.w - side) / 2, r.loc.y + (r.size.h - side) / 2).into(), (side, side).into());
         for (rect, hit) in &layout.header_hits {
             if let Hit::Button(button) = hit {
                 header.marks.push((button.row().icon, center(rect, BUTTON_ICON), 1.0));
                 let on = *button == super::items::Button::Power && self.cc.power_menu;
-                header.shape(*rect, BUTTON / 2, if on { ACCENT } else { RAISED });
+                if crate::parts::outlined() {
+                    header.card(*rect, BUTTON / 2, if on { pal().edge } else { pal().panel_bg }, 1.0);
+                } else {
+                    header.shape(*rect, crate::parts::radius(BUTTON / 2), if on { pal().accent } else { pal().raised });
+                }
             }
         }
         let mut elements = Vec::new();
@@ -347,27 +478,80 @@ impl crate::panel::Panel {
                     let on = state(tile).0 == Some(true);
                     canvas.marks.push((if open { "pan-down-symbolic" } else { "pan-end-symbolic" }, center(rect, BUTTON_ICON), 1.0));
                     let line = Rectangle::new((rect.loc.x, rect.loc.y + 14).into(), (1, rect.size.h - 28).into());
-                    canvas.shape(line, 0, if on { DETAIL_ON } else { MUTED });
+                    canvas.shape(line, 0, if crate::parts::outlined() { pal().edge } else if on { role(Role::CcDetailOn) } else { pal().muted });
                 }
                 Hit::More(_) => canvas.marks.push(("pan-end-symbolic", center(rect, BUTTON_ICON), 1.0)),
+                Hit::Tile(tile) if icons_layout(cx.settings) => {
+                    let row = tile.row();
+                    let (on, _) = state(tile);
+                    let circle = Rectangle::new((rect.loc.x + (rect.size.w - ICON_D) / 2, rect.loc.y).into(), (ICON_D, ICON_D).into());
+                    let glyph = Rectangle::new((circle.loc.x + (ICON_D - BUTTON_ICON) / 2, circle.loc.y + (ICON_D - BUTTON_ICON) / 2).into(), (BUTTON_ICON, BUTTON_ICON).into());
+                    if let Some(turn) = row.radio.and_then(|r| providers.turning(r)) {
+                        canvas.ring(circle, ICON_D / 2 - 5, turn.since, frame);
+                    }
+                    let faded = if on == Some(true) || !crate::parts::toggle_dot() { 1.0 } else { 0.55 };
+                    let name = (row.name)();
+                    let initial = crate::draw::initial_of(&name);
+                    canvas.icons.push((tile_icon(tile, on), initial, glyph, if on.is_some() { faded } else { 0.4 }));
+                    let name = paint.fit(&name, FONT_SMALL, rect.size.w + GAP);
+                    let w = paint.width(&name, FONT_SMALL);
+                    let name_y = circle.loc.y + ICON_D + 6 + line_h(FONT_SMALL, ts) / 2;
+                    canvas.texts.push((name, FONT_SMALL, Point::from((rect.loc.x + (rect.size.w - w) / 2, name_y)), if on.is_some() { pal().white } else { pal().muted }, 1.0));
+                    if let Some((_, p)) = hold.filter(|(h, _)| h == hit) {
+                        canvas.fills.push((circle, if crate::parts::toggle_dot() { pal().raised } else if on == Some(true) { role(Role::CcDetailOn) } else { pal().accent }, p));
+                    }
+                    if crate::parts::toggle_dot() {
+                        if on == Some(true) {
+                            let pip = Rectangle::new((circle.loc.x + ICON_D - PIP + 1, circle.loc.y - 1).into(), (PIP, PIP).into());
+                            canvas.shape(pip, PIP / 2, pal().lit);
+                        }
+                        canvas.card(circle, ICON_D / 2, pal().panel_bg, 1.0);
+                    } else {
+                        let color = match on {
+                            Some(true) => pal().accent,
+                            Some(false) => pal().raised,
+                            None => pal().field_bg,
+                        };
+                        canvas.card(circle, ICON_D / 2, color, 1.0);
+                    }
+                }
                 Hit::Tile(tile) => {
                     let row = tile.row();
                     let (on, detail) = state(tile);
                     let (name_y, detail_y) = two_lines_at(rect.loc.y, rect.size.h, ts);
                     // Cut short of the chevron's divider, or the pill's round end.
                     let room = rect.size.w - PAD - if row.menu.is_some() { 6 } else { PAD / 2 };
-                    canvas.text(paint.fit(&(row.name)(), FONT, room), FONT, Point::from((rect.loc.x + PAD, name_y)), if on.is_some() { WHITE } else { MUTED });
-                    canvas.text(paint.fit(&detail, FONT_SMALL, room), FONT_SMALL, Point::from((rect.loc.x + PAD, detail_y)), if on == Some(true) { DETAIL_ON } else { MUTED });
+                    canvas.text(paint.fit(&(row.name)(), FONT, room), FONT, Point::from((rect.loc.x + PAD, name_y)), if on.is_some() { pal().white } else { pal().muted });
+                    let room = if crate::parts::toggle_dot() { room - PIP - PAD / 2 } else { room };
+                    let lit = if crate::parts::toggle_dot() { pal().dim } else { role(Role::CcDetailOn) };
+                    canvas.text(paint.fit(&detail, FONT_SMALL, room), FONT_SMALL, Point::from((rect.loc.x + PAD, detail_y)), if on == Some(true) { lit } else { pal().muted });
                     let pill = if row.menu.is_some() { Rectangle::new(rect.loc, (rect.size.w + CHEVRON, rect.size.h).into()) } else { *rect };
+                    let turning = row.radio.and_then(|r| providers.turning(r));
+                    if let Some(turn) = turning {
+                        let side = PIP + 12;
+                        let at = Rectangle::new((rect.loc.x + rect.size.w - PAD / 2 - (PIP + side) / 2, rect.loc.y + (rect.size.h - side) / 2).into(), (side, side).into());
+                        canvas.ring(at, side / 2, turn.since, frame);
+                    }
+                    if crate::parts::toggle_dot() {
+                        if let Some(on) = on.filter(|_| turning.is_none()) {
+                            let at = Point::from((rect.loc.x + rect.size.w - PAD / 2 - PIP, rect.loc.y + (rect.size.h - PIP) / 2));
+                            canvas.shape(Rectangle::new(at, (PIP, PIP).into()), PIP / 2, if on { pal().lit } else { pal().unlit });
+                        }
+                        if let Some((_, p)) = hold.filter(|(h, _)| h == hit) {
+                            canvas.fills.push((pill, pal().raised, p));
+                        }
+                        canvas.card(pill, RADIUS_SMALL, pal().panel_bg, 1.0);
+                        continue;
+                    }
                     if let Some((_, p)) = hold.filter(|(h, _)| h == hit) {
-                        canvas.fills.push((pill, if on == Some(true) { DETAIL_ON } else { ACCENT }, p));
+                        canvas.fills.push((pill, if on == Some(true) { role(Role::CcDetailOn) } else { pal().accent }, p));
                     }
                     let color = match on {
-                        Some(true) => ACCENT,
-                        Some(false) => RAISED,
-                        None => FIELD_BG,
+                        Some(true) => pal().accent,
+                        Some(false) => pal().raised,
+                        None => pal().field_bg,
                     };
-                    canvas.shape(pill, rect.size.h / 2, color);
+                    canvas.card(pill, rect.size.h / 2, color, 1.0);
                 }
                 Hit::Media(method) => {
                     let icon = match method {
@@ -385,23 +569,23 @@ impl crate::panel::Panel {
                         canvas.marks.push((icon, Rectangle::new((at.x, at.y - BUTTON_ICON / 2).into(), (BUTTON_ICON, BUTTON_ICON).into()), 1.0));
                         at.x += BUTTON_ICON + 12;
                     }
-                    canvas.text((row.name)(), FONT, at, WHITE);
+                    canvas.text((row.name)(), FONT, at, pal().white);
                     let mut right = rect.loc.x + rect.size.w - PAD;
                     if self.cc.keys {
                         let w = paint.width(row.cap, FONT_SMALL);
                         let cap_w = (w + 14).max(KEY_CAP);
                         let cap = Rectangle::new((right - cap_w, rect.loc.y + (rect.size.h - KEY_CAP) / 2).into(), (cap_w, KEY_CAP).into());
-                        canvas.text(row.cap.to_owned(), FONT_SMALL, Point::from((cap.loc.x + (cap_w - w) / 2, cap.loc.y + KEY_CAP / 2)), WHITE);
+                        canvas.text(row.cap.to_owned(), FONT_SMALL, Point::from((cap.loc.x + (cap_w - w) / 2, cap.loc.y + KEY_CAP / 2)), pal().white);
                         canvas.caps.push(cap);
                         right = cap.loc.x - GAP;
                     }
                     if item.held() {
-                        canvas.rtexts.push((tr!("control-hold"), FONT_SMALL, Point::from((right, rect.loc.y + rect.size.h / 2)), DETAIL_ON));
+                        canvas.rtexts.push((tr!("control-hold"), FONT_SMALL, Point::from((right, rect.loc.y + rect.size.h / 2)), role(Role::CcDetailOn)));
                     }
                     if let Some((_, p)) = hold.filter(|(h, _)| h == hit) {
-                        canvas.fills.push((*rect, if item == super::items::Item::PowerOff { HOLD_DANGER } else { ACCENT }, p));
+                        canvas.fills.push((*rect, if item == super::items::Item::PowerOff { role(Role::CcHoldDanger) } else { pal().accent }, p));
                     }
-                    canvas.shape(*rect, POWER_H / 2, row.color);
+                    canvas.card(*rect, POWER_H / 2, (row.color)(), 1.0);
                 }
                 _ => {}
             }
@@ -411,24 +595,18 @@ impl crate::panel::Panel {
             let row = slider.row();
             let value = (row.value)(providers);
             let shown = held.filter(|h| h.0 == *slider).map(|h| h.1).or(value).unwrap_or(0.0);
-            canvas.text((row.name)(providers), FONT, *at, MUTED);
-            let fill_w = ((track.size.w as f64 * shown).round() as i32).max(track.size.h);
-            if value.is_some() {
-                let knob = Rectangle::new((track.loc.x + fill_w - KNOB_D / 2, track.loc.y + TRACK_H / 2 - KNOB_D / 2).into(), (KNOB_D, KNOB_D).into());
-                canvas.shape(knob, KNOB_D / 2, WHITE);
-                canvas.shape(Rectangle::new(track.loc, (fill_w, track.size.h).into()), TRACK_H / 2, ACCENT);
-            }
-            canvas.shape(*track, TRACK_H / 2, TRACK);
+            canvas.text((row.name)(providers), FONT, *at, pal().muted);
+            canvas.meter(*track, shown, value.is_some());
         }
         if let (Some(card), Some(m)) = (body.media, media) {
             let text_w = card.size.w - 2 * PAD - 3 * (MEDIA_BUTTON + 4);
             let one = Block { width: text_w, lines: 1, bold: false };
             let title = if m.title.is_empty() { m.name() } else { m.title.clone() };
-            canvas.blocks.push((title, FONT, card.loc + Point::from((PAD, card.size.h / 2 - 20)), WHITE, one));
+            canvas.blocks.push((title, FONT, card.loc + Point::from((PAD, card.size.h / 2 - 20)), pal().white, one));
             if !m.artist.is_empty() {
-                canvas.blocks.push((m.artist.clone(), FONT_SMALL, card.loc + Point::from((PAD, card.size.h / 2 + 2)), MUTED, one));
+                canvas.blocks.push((m.artist.clone(), FONT_SMALL, card.loc + Point::from((PAD, card.size.h / 2 + 2)), pal().muted, one));
             }
-            canvas.shape(card, 16, CARD);
+            canvas.card(card, 16, if crate::parts::outlined() { pal().panel_bg } else { role(Role::CcCard) }, 1.0);
         }
     }
 }
@@ -446,22 +624,28 @@ where
         let full = two_lines_h(ts, SUB_H);
         let (a, b) = two_lines_at(card.loc.y, full, ts);
         let x = card.loc.x + PAD;
-        canvas.texts.push(((row.title)(), FONT, Point::from((x, a)), WHITE, alpha));
-        canvas.texts.push(((row.about)(), FONT_SMALL, Point::from((x, b)), MUTED, alpha));
+        canvas.texts.push(((row.title)(), FONT, Point::from((x, a)), pal().white, alpha));
+        canvas.texts.push(((row.about)(), FONT_SMALL, Point::from((x, b)), pal().muted, alpha));
         switch(&mut canvas, Point::from((card.loc.x + card.size.w - PAD - SWITCH.0, card.loc.y + full / 2)), on, alpha);
     }
-    canvas.shapes.push((card, 16, CARD, 1.0));
+    canvas.card(card, 16, if crate::parts::outlined() { pal().panel_bg } else { role(Role::CcCard) }, 1.0);
     canvas.elements(draw)
 }
 
 /// A switch whose track's left middle is at `at`.
 pub(super) fn switch(canvas: &mut Canvas, at: Point<i32, Logical>, on: bool, alpha: f32) {
     let track = Rectangle::new((at.x, at.y - SWITCH.1 / 2).into(), SWITCH.into());
+    if crate::parts::toggle_dot() {
+        let d = SWITCH.1 - 6;
+        let dot = Rectangle::new((track.loc.x + track.size.w - d, at.y - d / 2).into(), (d, d).into());
+        canvas.shapes.push((dot, d / 2, if on { pal().lit } else { pal().unlit }, alpha));
+        return;
+    }
     let inset = (SWITCH.1 - SWITCH_KNOB) / 2;
     let kx = if on { track.loc.x + track.size.w - inset - SWITCH_KNOB } else { track.loc.x + inset };
     let knob = Rectangle::new((kx, at.y - SWITCH_KNOB / 2).into(), (SWITCH_KNOB, SWITCH_KNOB).into());
-    canvas.shapes.push((knob, SWITCH_KNOB / 2, WHITE, alpha));
-    canvas.shapes.push((track, SWITCH.1 / 2, if on { ACCENT } else { TRACK }, alpha));
+    canvas.shapes.push((knob, SWITCH_KNOB / 2, pal().white, alpha));
+    canvas.shapes.push((track, SWITCH.1 / 2, if on { pal().accent } else { pal().track }, alpha));
 }
 
 #[cfg(test)]

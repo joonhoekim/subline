@@ -1,0 +1,37 @@
+# Warm dark grey with one orange for what is on, as Dieter Rams' Braun did.
+
+[colors]
+text = "#f0ece4"
+dim = "#ccc8c0"
+muted = "#aaa69e"
+faint = "#8c8881"
+dim_cool = "#ccc8c0"
+faint_cool = "#8c8881"
+accent = "#ff6a13"
+amber = "#f0ac1e"
+red = "#e23a2a"
+panel = "#2b2a28"
+osd = "#2b2a28f5"
+card = "#2b2a28"
+raised = "#3e3c39"
+field = "#353330"
+track = "#4c4a46"
+hole = "#242321"
+edge = "#4c4a46"
+lit = "#ff6a13"
+unlit = "#4c4a46"
+ground = "#1f1e1c"
+icon = "#f0ece4"
+scrim = "#000000"
+
+[parts]
+numbers = "shell"
+meter = "bar"
+toggle = "fill"
+card = "fill"
+edge = 1
+corners = "round"
+font = "shell"
+
+[follow]
+system = "list"

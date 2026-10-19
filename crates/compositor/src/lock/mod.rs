@@ -255,7 +255,7 @@ impl Subline {
         self.relayout();
         self.keyboard_focus_update();
         self.pointer_reset();
-        self.osk_aim();
+        self.input_pad_settle();
         self.power_event(subline_power::Event::Unlocked);
     }
 

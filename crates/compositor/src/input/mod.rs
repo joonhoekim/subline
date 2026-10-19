@@ -49,7 +49,25 @@ const POINTER_SLOT: u32 = u32::MAX;
 
 impl Subline {
     pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
-        self.request_redraw();
+        // Keys, the pointer and fingers act where they are: those displays draw again, before and
+        // after (the event may move to another), not every one there is.
+        let local = matches!(
+            event,
+            InputEvent::Keyboard { .. }
+                | InputEvent::PointerMotion { .. }
+                | InputEvent::PointerMotionAbsolute { .. }
+                | InputEvent::PointerButton { .. }
+                | InputEvent::PointerAxis { .. }
+                | InputEvent::TouchDown { .. }
+                | InputEvent::TouchMotion { .. }
+                | InputEvent::TouchUp { .. }
+                | InputEvent::TouchFrame { .. }
+        );
+        if local {
+            self.redraw_where_input_is();
+        } else {
+            self.request_redraw();
+        }
         let off = self.power.display_off;
         if wakes(&event) {
             self.power_input();
@@ -85,6 +103,9 @@ impl Subline {
                 self.tablet_tool(event)
             }
             InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. } | InputEvent::Special(_) => {}
+        }
+        if local {
+            self.redraw_where_input_is();
         }
     }
 

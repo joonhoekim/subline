@@ -27,6 +27,9 @@ case "${1:-}" in
     sudo install -m 755 "$here/../../target/release/subline" /usr/local/bin/subline
     sudo install -m 755 "$here/../../target/release/subline-settings" /usr/local/bin/subline-settings
     sudo install -m 644 "$here/io.github.joonhoekim.SublineSettings.desktop" /usr/local/share/applications/io.github.joonhoekim.SublineSettings.desktop
+    sudo install -D -m 644 "$here/../icons/io.github.joonhoekim.SublineSettings.svg" /usr/local/share/icons/hicolor/scalable/apps/io.github.joonhoekim.SublineSettings.svg
+    # A stale icon-theme.cache there hides a new icon from GTK.
+    [ -e /usr/local/share/icons/hicolor/icon-theme.cache ] && sudo gtk-update-icon-cache -q -f -t /usr/local/share/icons/hicolor
     sudo install -m 755 "$here/subline-session" /usr/local/bin/subline-session
     sudo install -m 644 "$here/subline.desktop" /usr/share/wayland-sessions/subline.desktop
     sudo install -D -m 644 "$here/subline-portals.conf" /etc/xdg/xdg-desktop-portal/subline-portals.conf
@@ -40,6 +43,8 @@ case "${1:-}" in
     systemctl --user daemon-reload
     [ -f /etc/greetd/config.toml.dist ] || sudo cp /etc/greetd/config.toml /etc/greetd/config.toml.dist
     sudo install -m 644 "$here/greetd.toml" /etc/greetd/config.toml
+    # Each session leaves its look here for the login screen (sticky: no one takes another's).
+    sudo install -d -m 1777 /var/lib/subline/looks
     # The greeter needs no sound, and a second PipeWire holding the audio DSP next to the user's
     # risks stalling it (Y705 ADSP): mask the audio units for the greeter user only.
     home=$(getent passwd _greetd | cut -d: -f6)

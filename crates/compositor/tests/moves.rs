@@ -175,3 +175,74 @@ fn a_window_carried_into_the_next_cell_stays_where_it_was() {
     compositor.wait_still();
     assert_eq!(compositor.screenshot().pixel((200, 500)), RED.1);
 }
+
+#[test]
+fn the_screen_draws_back_while_it_moves_between_cells() {
+    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[moves]\nmap = false\n");
+    let _a = open(&compositor, "test.a", RED.0);
+    compositor.wait_still();
+    compositor.action(Action::FocusColumnRight);
+    compositor.wait_still();
+    assert_eq!((display(&compositor).dips, compositor.state().view), (1, View::Home), "into the empty cell too");
+    let _b = open(&compositor, "test.b", BLUE.0);
+    compositor.action(Action::FocusColumnLeft);
+    compositor.wait_still();
+    let d = display(&compositor);
+    assert_eq!((d.dips, d.zoom), (2, 1000), "drew back and came in again");
+
+    // Three tenths of a cell pulled: drawn back with the fingers, at once.
+    let held = three_held((0.7, 0.5), (0.4, 0.5));
+    compositor.replay_events(&held);
+    let zoom = wait_for("drawn back", || Some(display(&compositor).zoom).filter(|z| *z < 1000));
+    assert!((900..970).contains(&zoom), "short of the whole tenth: {zoom}");
+    compositor.replay_events(&lift(&held));
+    compositor.wait_still();
+    assert_eq!(display(&compositor).zoom, 1000);
+
+    compositor.configure("version = 1\n[moves]\nmap = false\nzoom = 0\n");
+    let dips = display(&compositor).dips;
+    compositor.action(Action::FocusColumnLeft);
+    compositor.wait_still();
+    assert_eq!(display(&compositor).dips, dips, "flat when off");
+    compositor.configure("version = 1\n[moves]\nmap = false\n[appearance]\nreduce_motion = true\n");
+    compositor.action(Action::FocusColumnRight);
+    compositor.wait_still();
+    assert_eq!(display(&compositor).dips, dips, "nor with motion reduced");
+    compositor.configure("version = 1\n[moves]\nmap = false\n");
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    compositor.send(Request::Workspace(5));
+    compositor.wait_still();
+    assert_eq!(display(&compositor).dips, dips, "the overview is drawn back already");
+}
+
+#[test]
+fn a_move_can_take_a_timed_curve_instead_of_the_spring() {
+    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[moves]\nmap = false\nzoom = 0\n");
+    let _a = open(&compositor, "test.a", RED.0);
+    compositor.wait_still();
+    compositor.action(Action::FocusColumnRight);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert_ne!(compositor.screenshot().pixel((760, 500)), RED.1, "the spring has long arrived");
+    compositor.wait_still();
+
+    compositor.configure("version = 1\n[moves]\nmap = false\nzoom = 0\neasing = \"smooth\"\nduration_ms = 4000\n");
+    compositor.action(Action::FocusColumnLeft);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert_ne!(compositor.screenshot().pixel((760, 500)), RED.1, "smooth: slow to leave, the window still on its way");
+    compositor.wait_still();
+    assert_eq!(compositor.screenshot().pixel((760, 500)), RED.1, "and there in the end");
+}
+
+#[test]
+fn the_window_left_slides_away_into_an_empty_cell() {
+    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[moves]\nmap = false\nzoom = 0\n[gesture]\nspring_omega = 8\n");
+    let _a = open(&compositor, "test.a", RED.0);
+    compositor.wait_still();
+    compositor.action(Action::FocusColumnRight);
+    let shot = compositor.screenshot();
+    assert!((0..760).step_by(40).any(|x| shot.pixel((x, 500)) == RED.1), "still sliding out on the left");
+    compositor.wait_still();
+    assert_eq!(compositor.state().view, View::Home, "the empty cell's home once at rest");
+    assert!((0..1520).step_by(40).all(|x| compositor.screenshot().pixel((x, 500)) != RED.1));
+}

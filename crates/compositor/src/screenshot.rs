@@ -21,7 +21,7 @@ use smithay::{
 
 use subline_i18n::tr;
 
-use crate::{render::CLEAR, state::Subline};
+use crate::{render::clear, state::Subline};
 
 /// An XDG user directory (`PICTURES`, `VIDEOS`), or `fallback` under home.
 pub fn user_dir(name: &str, fallback: &str) -> PathBuf {
@@ -103,7 +103,7 @@ impl Subline {
             let mut framebuffer = renderer.bind(&mut image).map_err(|e| e.to_string())?;
             let elements = self.output_elements(&mut renderer, &output, scale);
             let mut damage = OutputDamageTracker::new(size, scale, Transform::Normal);
-            damage.render_output(&mut renderer, &mut framebuffer, 0, &elements, CLEAR).map_err(|e| format!("{e:?}"))?;
+            damage.render_output(&mut renderer, &mut framebuffer, 0, &elements, clear()).map_err(|e| format!("{e:?}"))?;
         }
         write_png(path, &pixman_rgba(&image), w as u32, h as u32)
     }
@@ -118,7 +118,7 @@ impl Subline {
         let rgba = {
             let mut target = renderer.bind(&mut texture).map_err(|e| e.to_string())?;
             let mut damage = OutputDamageTracker::new(size, scale, Transform::Normal);
-            damage.render_output(renderer, &mut target, 0, &elements, CLEAR).map_err(|e| format!("{e:?}"))?;
+            damage.render_output(renderer, &mut target, 0, &elements, clear()).map_err(|e| format!("{e:?}"))?;
             gles_rgba(renderer, &target, size)?
         };
         if let Some(dir) = path.parent() {

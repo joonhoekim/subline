@@ -31,6 +31,36 @@ pub const DYNAMIC: &str = "version = 1\n[workspaces]\nmode = \"dynamic\"\n";
 pub const CLOCK: &str = "1791884460";
 /// The overview of a grid at `overview.zoom` and the whole grid a stage beyond it.
 pub const TWO_STAGES: &str = "version = 1\n[overview]\nfit = false\n";
+/// What the shell's pictures and places were drawn against before 2026-10-17, when the owner's
+/// own values became the defaults: each holds unless a test's settings name it. The defaults
+/// themselves are subline-config's to check, the dots look `looks.rs`'s. The strip's readings
+/// come a sample or two after the start and widen its right zone: off unless a test reads them.
+const BASE: &[(&str, &str, &str)] = &[
+    ("appearance", "look", "\"default\""),
+    ("overview", "gap", "0.04"),
+    ("overview", "whole_fit", "false"),
+    ("overview", "follow", "\"reveal\""),
+    ("moves", "map_ms", "700"),
+    ("strip", "monitor", "false"),
+    ("overview", "empty_style", "\"hole\""),
+];
+
+/// `config` with whatever of `BASE` it does not set itself.
+fn with_base(config: &str) -> String {
+    let mut lines: Vec<String> = config.lines().map(str::to_owned).collect();
+    for (section, key, value) in BASE {
+        let header = format!("[{section}]");
+        let start = lines.iter().position(|l| l.trim() == header);
+        let end = |from: usize| lines[from..].iter().position(|l| l.trim_start().starts_with('[')).map_or(lines.len(), |i| from + i);
+        match start {
+            Some(at) if lines[at + 1..end(at + 1)].iter().any(|l| l.split('=').next().map(str::trim) == Some(*key)) => {}
+            Some(at) => lines.insert(at + 1, format!("{key} = {value}")),
+            None => lines.extend([header, format!("{key} = {value}")]),
+        }
+    }
+    lines.join("\n") + "\n"
+}
+
 pub const FIXED: &str = "version = 1\n[workspaces]\nmode = \"fixed\"\n";
 
 /// A `subline --headless` process with its own XDG_RUNTIME_DIR. Nothing of the machine comes
@@ -115,7 +145,8 @@ impl Compositor {
         let path = self.dir.join("subline/config.toml");
         let reads = self.state().settings_reads;
         fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let changed = fs::read_to_string(&path).ok().as_deref() != Some(config);
+        let config = with_base(config);
+        let changed = fs::read_to_string(&path).ok().as_deref() != Some(config.as_str());
         fs::write(&path, config).unwrap();
         if changed {
             wait_for("the settings read", || (self.state().settings_reads > reads).then_some(()));
@@ -144,10 +175,8 @@ impl Compositor {
         ));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        if let Some(config) = config {
-            fs::create_dir_all(dir.join("subline")).unwrap();
-            fs::write(dir.join("subline/config.toml"), config).unwrap();
-        }
+        fs::create_dir_all(dir.join("subline")).unwrap();
+        fs::write(dir.join("subline/config.toml"), with_base(config.unwrap_or("version = 1\n"))).unwrap();
         let data = dir.join("data");
         fs::create_dir_all(data.join("applications")).unwrap();
         for i in 0..34 {

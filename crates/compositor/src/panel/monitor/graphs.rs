@@ -5,7 +5,7 @@ use smithay::utils::{Logical, Point, Rectangle};
 use subline_i18n::tr;
 
 use super::{Item, Line, PAD, Readings, Series, of, of_parts, rate, sensor_lines};
-use crate::theme::{AMBER, DIM, FONT_BODY, FONT_LABEL, FONT_SMALL, MUTED, RAISED, WHITE};
+use crate::{theme::{FONT_BODY, FONT_LABEL, FONT_SMALL}, look::pal};
 
 const HEAD_H: i32 = 24;
 const CHART_H: i32 = 44;
@@ -22,12 +22,12 @@ pub(super) fn layout(r: &Readings, accent: [u8; 4], loc: Point<i32, Logical>, wi
     let mut first = true;
     let mut head = |items: &mut Vec<Item>, y: &mut i32, label: String, parts: Vec<(String, f32, [u8; 4])>, gap: i32| {
         if !first {
-            items.push(Item::Fill { rect: Rectangle::new((x, *y).into(), (inner, 1).into()), radius: 0, color: RAISED });
+            items.push(Item::Fill { rect: Rectangle::new((x, *y).into(), (inner, 1).into()), radius: 0, color: pal().raised });
             *y += SECTION_GAP;
         }
         first = false;
         let mid = *y + HEAD_H / 2;
-        items.push(Item::Text { text: label, size: FONT_LABEL, color: MUTED, x, mid, right: false });
+        items.push(Item::Text { text: label, size: FONT_LABEL, color: pal().muted, x, mid, right: false });
         if !parts.is_empty() {
             items.push(Item::Run { parts, gap, x: right, mid });
         }
@@ -37,8 +37,8 @@ pub(super) fn layout(r: &Readings, accent: [u8; 4], loc: Point<i32, Logical>, wi
         items.push(Item::Chart { rect: Rectangle::new((x, *y).into(), (inner, CHART_H).into()), lines, grid: true });
         *y += CHART_H + SECTION_GAP;
     };
-    let big = |text: String| (text, FONT_BODY + 2.0, WHITE);
-    let small = |text: String| (text, FONT_SMALL, MUTED);
+    let big = |text: String| (text, FONT_BODY + 2.0, pal().white);
+    let small = |text: String| (text, FONT_SMALL, pal().muted);
     let legend = |text: String, color| (text, FONT_SMALL, color);
 
     head(&mut items, &mut y, "CPU".into(), vec![big(r.cpu.map_or_else(none, |p| format!("{p:.0}"))), small("%".into())], 1);
@@ -59,17 +59,17 @@ pub(super) fn layout(r: &Readings, accent: [u8; 4], loc: Point<i32, Logical>, wi
     chart(&mut items, &mut y, vec![Line { series: Series::Memory, color: accent, fill: true }]);
 
     let (title, parts) = match &r.network {
-        Some((name, down, up)) => (tr!("monitor-network-named", name = name.as_str()), vec![legend(format!("↓ {}", rate(*down)), accent), legend(format!("↑ {}", rate(*up)), AMBER)]),
-        None => (tr!("monitor-network"), vec![legend(tr!("monitor-no-connection"), MUTED)]),
+        Some((name, down, up)) => (tr!("monitor-network-named", name = name.as_str()), vec![legend(format!("↓ {}", rate(*down)), accent), legend(format!("↑ {}", rate(*up)), pal().amber)]),
+        None => (tr!("monitor-network"), vec![legend(tr!("monitor-no-connection"), pal().muted)]),
     };
     head(&mut items, &mut y, title, parts, LEGEND_GAP);
-    chart(&mut items, &mut y, vec![Line { series: Series::Down, color: accent, fill: true }, Line { series: Series::Up, color: AMBER, fill: false }]);
+    chart(&mut items, &mut y, vec![Line { series: Series::Down, color: accent, fill: true }, Line { series: Series::Up, color: pal().amber, fill: false }]);
 
-    let disk = legend(r.disk_short(), DIM);
+    let disk = legend(r.disk_short(), pal().dim);
     match r.gpu_value() {
         Some((gpu, _)) => {
             head(&mut items, &mut y, tr!("monitor-gpu-disk"), vec![legend(gpu, accent), disk], LEGEND_GAP);
-            chart(&mut items, &mut y, vec![Line { series: Series::Gpu, color: accent, fill: true }, Line { series: Series::Disk, color: DIM, fill: false }]);
+            chart(&mut items, &mut y, vec![Line { series: Series::Gpu, color: accent, fill: true }, Line { series: Series::Disk, color: pal().dim, fill: false }]);
         }
         None => {
             head(&mut items, &mut y, tr!("monitor-disk-io"), vec![disk], LEGEND_GAP);

@@ -4,8 +4,8 @@ mod common;
 
 use std::fs;
 
-use common::{Compositor, wait_for};
-use subline_ipc::{Request, Response, View};
+use common::{Compositor, client::TestWindow, wait_for};
+use subline_ipc::{Action, Request, Response, View};
 
 fn home_ids(compositor: &Compositor) -> Vec<String> {
     match compositor.send(Request::HomeApps) {
@@ -36,4 +36,346 @@ fn another_desktops_apps_show_until_hidden_by_hand() {
     compositor.wait_still();
     assert_eq!(home_ids(&compositor)[0], "test.gnome", "and back");
     let _ = fs::remove_dir_all(&data);
+}
+
+#[test]
+fn esc_ends_the_search_and_then_leaves_home() {
+    const ESC: u32 = 1;
+    let press = |compositor: &Compositor, code: u32| {
+        compositor.send(Request::Key { code, pressed: true });
+        compositor.send(Request::Key { code, pressed: false });
+    };
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let _a = TestWindow::open(&compositor.wayland, "test.a", 0xff808080);
+    wait_for("a", || (compositor.focused_app()? == "test.a").then_some(()));
+    // The first window takes the ribbon once it has drawn.
+    wait_for("the ribbon", || (compositor.state().view == View::Ribbon).then_some(()));
+    compositor.wait_still();
+    compositor.action(Action::Home);
+    wait_for("home", || (compositor.state().view == View::Home).then_some(()));
+    compositor.wait_still();
+    let all = home_ids(&compositor);
+    assert!(!all.is_empty());
+
+    for code in [16, 45, 16] {
+        press(&compositor, code);
+    }
+    wait_for("the search to leave nothing", || home_ids(&compositor).is_empty().then_some(()));
+    press(&compositor, ESC);
+    wait_for("the search to end", || (home_ids(&compositor) == all).then_some(()));
+    assert_eq!(compositor.state().view, View::Home, "the first Esc ends only the search");
+
+    press(&compositor, ESC);
+    wait_for("the ribbon", || (compositor.state().view == View::Ribbon).then_some(()));
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
+    press(&compositor, ESC);
+    compositor.wait_still();
+    assert_eq!(compositor.state().view, View::Ribbon, "Esc on the ribbon is the app's");
+}
+
+#[test]
+fn apps_installed_and_removed_show_without_a_restart() {
+    let compositor = Compositor::start("952x1520");
+    let apps = compositor.data_home().join("applications");
+    fs::create_dir_all(&apps).unwrap();
+    wait_for("home", || (compositor.state().view == View::Home).then_some(()));
+    compositor.wait_still();
+    assert!(!home_ids(&compositor).iter().any(|id| id == "test.new"));
+
+    let entry = apps.join("test.new.desktop");
+    fs::write(apps.join("test.new.tmp"), "[Desktop Entry]\nType=Application\nName=AAA New\nExec=true\n").unwrap();
+    fs::rename(apps.join("test.new.tmp"), &entry).unwrap();
+    wait_for("the new app", || (home_ids(&compositor).first()? == "test.new").then_some(()));
+    fs::remove_file(&entry).unwrap();
+    wait_for("it to go", || (!home_ids(&compositor).iter().any(|id| id == "test.new")).then_some(()));
+}
+
+#[test]
+fn arrow_keys_pick_what_enter_opens() {
+    const RIGHT_ALT: u32 = 100;
+    let (z, q, x, left, right, down, enter) = (44, 16, 45, 105, 106, 108, 28);
+    let press = |compositor: &Compositor, code: u32| {
+        compositor.send(Request::Key { code, pressed: true });
+        compositor.send(Request::Key { code, pressed: false });
+    };
+    let compositor = Compositor::start("952x1520");
+    let (apps, marks) = (compositor.data_home().join("applications"), compositor.dir().join("launched"));
+    fs::create_dir_all(&apps).unwrap();
+    fs::create_dir_all(&marks).unwrap();
+    for n in 1..=3 {
+        fs::write(apps.join(format!("test.zqx{n}.desktop")), format!("[Desktop Entry]\nType=Application\nName=Zqx {n}\nExec=touch {}/{n}\n", marks.display())).unwrap();
+    }
+    wait_for("home", || (compositor.state().view == View::Home).then_some(()));
+    let chosen = || match compositor.send(Request::HomeApps) {
+        Response::HomeApps(apps) => apps.into_iter().find(|a| a.chosen).map(|a| a.id),
+        other => panic!("unexpected {other:?}"),
+    };
+    wait_for("the apps", || home_ids(&compositor).iter().any(|id| id == "test.zqx3").then_some(()));
+    assert_eq!(chosen(), None, "nothing is picked before a key");
+    if compositor.state().osk_hangul {
+        press(&compositor, RIGHT_ALT);
+        wait_for("Latin", || (!compositor.state().osk_hangul).then_some(()));
+    }
+
+    for code in [z, q, x] {
+        press(&compositor, code);
+    }
+    wait_for("the search", || (home_ids(&compositor).len() == 3).then_some(()));
+    assert_eq!(chosen().as_deref(), Some("test.zqx1"), "a search picks its first");
+    for (code, id) in [(right, "test.zqx2"), (right, "test.zqx3"), (right, "test.zqx3"), (left, "test.zqx2"), (down, "test.zqx2")] {
+        press(&compositor, code);
+        assert_eq!(chosen().as_deref(), Some(id));
+    }
+    keep(&compositor, "home-chosen");
+    press(&compositor, enter);
+    wait_for("the second to open", || marks.join("2").exists().then_some(()));
+    assert!(!marks.join("1").exists());
+}
+
+/// A picture for a person to look at, when `SUBLINE_CHECK_SHOTS` names a folder.
+fn keep(c: &Compositor, name: &str) {
+    if let Some(dir) = std::env::var_os("SUBLINE_CHECK_SHOTS") {
+        let dir = std::path::PathBuf::from(dir);
+        fs::create_dir_all(&dir).unwrap();
+        c.wait_still();
+        c.send(Request::Screenshot { path: dir.join(format!("{name}.png")), output: None, shown: false });
+    }
+}
+
+#[test]
+fn a_held_app_opens_its_menu() {
+    let compositor = Compositor::start_rotated("952x1520", 0);
+    let (apps, marks) = (compositor.data_home().join("applications"), compositor.dir().join("launched"));
+    fs::create_dir_all(&apps).unwrap();
+    fs::create_dir_all(&marks).unwrap();
+    let entry = format!("[Desktop Entry]\nType=Application\nName=AAA Menu\nExec=true\nActions=new;\n[Desktop Action new]\nName=New Thing\nExec=touch {}/new\n", marks.display());
+    fs::write(apps.join("test.menu.desktop"), entry).unwrap();
+    fs::write(apps.join("test.hide.desktop"), "[Desktop Entry]\nType=Application\nName=AAB Hide\nExec=true\n").unwrap();
+    wait_for("home", || (compositor.state().view == View::Home).then_some(()));
+    let icon = |id: &str| {
+        let r = wait_for(id, || match compositor.send(Request::HomeApps) {
+            Response::HomeApps(apps) => apps.into_iter().find(|a| a.id == id).map(|a| a.rect),
+            _ => None,
+        });
+        compositor.at_px((r[0] as f64 + r[2] as f64 / 2.0, r[1] as f64 + r[3] as f64 / 2.0))
+    };
+    let menu = || match compositor.send(Request::HomeMenu) {
+        Response::HomeMenu(rows) => rows,
+        other => panic!("unexpected {other:?}"),
+    };
+    let hold = |id: &str| {
+        let at = icon(id);
+        compositor.replay_events(&[(0, 0, "down", at)]);
+        compositor.wait_held();
+        compositor.replay_events(&[(700_000, 0, "up", at)]);
+        wait_for("the menu", || (!menu().is_empty()).then(menu))
+    };
+    let choose = |rows: &[subline_ipc::ControlHit], name: &str| {
+        let r = rows.iter().find(|h| h.name == name).unwrap_or_else(|| panic!("no {name} in {rows:?}")).rect;
+        compositor.tap(compositor.at_px((r[0] as f64 + r[2] as f64 / 2.0, r[1] as f64 + r[3] as f64 / 2.0)));
+    };
+    compositor.wait_still();
+
+    let rows = hold("test.menu");
+    assert_eq!(rows.iter().map(|h| h.name.as_str()).collect::<Vec<_>>(), ["New Thing", "독에 고정", "홈에서 숨기기"]);
+    assert_eq!(compositor.state().view, View::Home, "letting go keeps the menu, opening nothing");
+    keep(&compositor, "home-menu");
+    compositor.tap(compositor.at_px((900.0, 1300.0)));
+    wait_for("the menu to close", || menu().is_empty().then_some(()));
+    assert_eq!(compositor.state().view, View::Home, "a tap away only closes it");
+
+    choose(&hold("test.menu"), "독에 고정");
+    wait_for("pinned", || compositor.config_text().contains("test.menu").then_some(()));
+    choose(&hold("test.hide"), "홈에서 숨기기");
+    wait_for("hidden", || (!home_ids(&compositor).iter().any(|id| id == "test.hide")).then_some(()));
+    assert!(compositor.config_text().contains("hidden"));
+    let rows = hold("test.menu");
+    assert!(rows.iter().any(|h| h.name == "독에서 고정 해제"), "pinned, it unpins");
+    choose(&rows, "New Thing");
+    wait_for("the action", || marks.join("new").exists().then_some(()));
+}
+
+#[test]
+fn an_app_dragged_from_home_onto_the_dock_is_pinned() {
+    let compositor = Compositor::start_rotated("952x1520", 0);
+    let apps = compositor.data_home().join("applications");
+    fs::create_dir_all(&apps).unwrap();
+    for (id, name) in [("test.one", "AAA One"), ("test.two", "AAB Two")] {
+        fs::write(apps.join(format!("{id}.desktop")), format!("[Desktop Entry]\nType=Application\nName={name}\nExec=true\n")).unwrap();
+    }
+    wait_for("home", || (compositor.state().view == View::Home).then_some(()));
+    let icon = |id: &str| {
+        let r = wait_for(id, || match compositor.send(Request::HomeApps) {
+            Response::HomeApps(apps) => apps.into_iter().find(|a| a.id == id).map(|a| a.rect),
+            _ => None,
+        });
+        (r[0] as f64 + r[2] as f64 / 2.0, r[1] as f64 + r[3] as f64 / 2.0)
+    };
+    let drag = |id: &str, to: (f64, f64)| {
+        let from = icon(id);
+        compositor.replay_events(&[(0, 0, "down", compositor.at_px(from))]);
+        compositor.wait_held();
+        let steps: Vec<_> = (1..=12)
+            .map(|i| {
+                let f = i as f64 / 12.0;
+                (700_000 + i * 16_000, 0, "motion", compositor.at_px((from.0 + (to.0 - from.0) * f, from.1 + (to.1 - from.1) * f)))
+            })
+            .collect();
+        compositor.replay_events(&steps);
+        compositor.replay_events(&[(900_000, 0, "up", compositor.at_px(to))]);
+        compositor.wait_still();
+    };
+    compositor.wait_still();
+
+    drag("test.one", (476.0, 900.0));
+    assert!(!compositor.config_text().contains("test.one"), "let go over home, nothing is pinned");
+    assert_eq!(compositor.state().view, View::Home);
+    drag("test.one", (476.0, 1466.0));
+    wait_for("pinned", || compositor.config_text().contains("\"test.one\"").then_some(()));
+    // The dock now holds one, centered: its left half takes the new one before it.
+    drag("test.two", (430.0, 1466.0));
+    wait_for("pinned first", || compositor.config_text().contains(r#"pinned = ["test.two", "test.one"]"#).then_some(()));
+    drag("test.one", (476.0, 900.0));
+    assert!(compositor.config_text().contains(r#"pinned = ["test.two", "test.one"]"#), "a pinned app dragged off home and let go away stays");
+}
+
+fn found(compositor: &Compositor) -> Vec<subline_ipc::HomeRow> {
+    match compositor.send(Request::HomeFound) {
+        Response::HomeFound(rows) => rows,
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+/// Types `codes` on home's search, Latin.
+fn type_keys(compositor: &Compositor, codes: &[u32]) {
+    const RIGHT_ALT: u32 = 100;
+    let press = |code: u32| {
+        compositor.send(Request::Key { code, pressed: true });
+        compositor.send(Request::Key { code, pressed: false });
+    };
+    if compositor.state().osk_hangul {
+        press(RIGHT_ALT);
+        wait_for("Latin", || (!compositor.state().osk_hangul).then_some(()));
+    }
+    for &code in codes {
+        press(code);
+    }
+}
+
+#[test]
+fn the_search_answers_arithmetic_and_runs_commands() {
+    let (seven, minus, two, enter, esc, shift, dot, t, r, u, e) = (8, 12, 3, 28, 1, 42, 52, 20, 19, 22, 18);
+    let compositor = Compositor::start("952x1520");
+    wait_for("home", || (compositor.state().view == View::Home).then_some(()));
+    compositor.wait_still();
+
+    type_keys(&compositor, &[seven, minus, two]);
+    let rows = wait_for("the answer", || found(&compositor).first().filter(|r| r.title == "= 5").cloned());
+    assert!(rows.chosen, "the answer is first, so Enter takes it");
+    assert_eq!(rows.note, "계산기");
+    type_keys(&compositor, &[enter]);
+    wait_for("copied", || (found(&compositor).first()?.note == "복사함").then_some(()));
+    assert_eq!(compositor.state().view, View::Home, "copying stays on home");
+
+    type_keys(&compositor, &[esc]);
+    wait_for("the search to end", || found(&compositor).is_empty().then_some(()));
+    compositor.send(Request::Key { code: shift, pressed: true });
+    type_keys(&compositor, &[dot]);
+    compositor.send(Request::Key { code: shift, pressed: false });
+    type_keys(&compositor, &[t, r, u, e]);
+    let rows = wait_for("the command", || Some(found(&compositor)).filter(|r| r.first().is_some_and(|r| r.title == "true")));
+    assert_eq!(rows[0].note, "명령 실행");
+    assert!(home_ids(&compositor).is_empty(), "a command finds no apps");
+    type_keys(&compositor, &[enter]);
+    wait_for("the search to end", || found(&compositor).is_empty().then_some(()));
+}
+
+#[test]
+fn the_search_finds_open_windows() {
+    let compositor = Compositor::start_rotated("952x1520", 0);
+    let _a = TestWindow::open(&compositor.wayland, "test.findme", 0xff808080);
+    wait_for("a", || (compositor.focused_app()? == "test.findme").then_some(()));
+    let _b = TestWindow::open(&compositor.wayland, "test.other", 0xff606060);
+    wait_for("b", || (compositor.focused_app()? == "test.other").then_some(()));
+    wait_for("the ribbon", || (compositor.state().view == View::Ribbon).then_some(()));
+    compositor.wait_still();
+    compositor.action(Action::Home);
+    wait_for("home", || (compositor.state().view == View::Home).then_some(()));
+    compositor.wait_still();
+    type_keys(&compositor, &[33, 23, 49, 32, 50, 18]);
+    let row = wait_for("the window", || found(&compositor).into_iter().find(|r| r.title == "findme"));
+    assert_eq!(found(&compositor).len(), 1, "only the window with every word");
+    compositor.tap(compositor.at_px((row.rect[0] as f64 + 40.0, row.rect[1] as f64 + row.rect[3] as f64 / 2.0)));
+    wait_for("its window", || (compositor.focused_app()? == "test.findme").then_some(()));
+    wait_for("the ribbon", || (compositor.state().view == View::Ribbon).then_some(()));
+}
+
+#[test]
+fn apps_opened_come_first_in_a_row_of_their_own() {
+    let compositor = Compositor::start_rotated("952x1520", 0);
+    let apps = compositor.data_home().join("applications");
+    fs::create_dir_all(&apps).unwrap();
+    for (id, name) in [("test.zz1", "ZZZ One"), ("test.zz2", "ZZZ Two")] {
+        fs::write(apps.join(format!("{id}.desktop")), format!("[Desktop Entry]\nType=Application\nName={name}\nExec=true\n")).unwrap();
+    }
+    wait_for("home", || (compositor.state().view == View::Home).then_some(()));
+    let targets = || match compositor.send(Request::HomeApps) {
+        Response::HomeApps(apps) => apps,
+        other => panic!("unexpected {other:?}"),
+    };
+    wait_for("the apps", || targets().iter().any(|a| a.id == "test.zz2").then_some(()));
+    compositor.wait_still();
+    assert!(!targets().iter().any(|a| a.frequent), "nothing opened yet");
+    let open = |id: &str| {
+        let r = targets().into_iter().find(|a| a.id == id && !a.frequent).unwrap_or_else(|| panic!("no {id}")).rect;
+        compositor.tap(compositor.at_px((r[0] as f64 + 30.0, r[1] as f64 + 30.0)));
+    };
+    // Scrolled out of sight at the bottom: the search brings them up.
+    type_keys(&compositor, &[44, 44]);
+    wait_for("the search", || (targets().len() == 2).then_some(()));
+    open("test.zz2");
+    let frequent = || targets().into_iter().filter(|a| a.frequent).map(|a| a.id).collect::<Vec<_>>();
+    wait_for("a frequent row", || (frequent() == ["test.zz2"]).then_some(()));
+
+    compositor.configure("[home]\nfrequent = false\n");
+    wait_for("no row", || frequent().is_empty().then_some(()));
+    assert!(fs::read_to_string(compositor.dir().join("subline/launches.json")).unwrap().contains("test.zz2"));
+}
+
+#[test]
+fn a_command_palette_after_the_prompt() {
+    let (shift, dot, enter) = (42, 52, 28);
+    let compositor = Compositor::start_configured("952x1520", 0, "[home]\ncommands = [{ name = \"Zap Notes\", run = \"true\" }]\n");
+    wait_for("home", || (compositor.state().view == View::Home).then_some(()));
+    compositor.wait_still();
+    type_keys(&compositor, &[]);
+    compositor.send(Request::Key { code: shift, pressed: true });
+    type_keys(&compositor, &[dot]);
+    compositor.send(Request::Key { code: shift, pressed: false });
+    let rows = wait_for("the palette", || Some(found(&compositor)).filter(|r| !r.is_empty()));
+    assert_eq!((rows[0].title.as_str(), rows[0].note.as_str()), ("Zap Notes", "true"), "one's own first");
+    assert_eq!(rows[1].title, "독 열고 닫기", "then the shell's actions, those of a window last: {rows:?}");
+    assert!(!rows.iter().any(|r| r.title == "홈"), "but not home");
+    assert!(!rows.iter().any(|r| r.chosen), "the prompt alone picks nothing");
+    assert!(home_ids(&compositor).is_empty(), "nor shows apps");
+
+    type_keys(&compositor, &[24, 47, 18, 19]);
+    let rows = wait_for("the filter", || Some(found(&compositor)).filter(|r| r.first().is_some_and(|r| r.title == "오버뷰")));
+    assert!(rows[0].chosen);
+    assert_eq!(rows.last().unwrap().title, "over", "and what was typed, to run");
+    type_keys(&compositor, &[enter]);
+    wait_for("the overview", || (compositor.state().view == View::Overview).then_some(()));
+}
+
+#[test]
+fn the_terminal_chosen_in_the_settings_opens() {
+    let compositor = Compositor::start("952x1520");
+    let (term, mark) = (compositor.dir().join("my-term"), compositor.dir().join("opened"));
+    fs::write(&term, format!("#!/bin/sh\necho \"opened $*\" > {}\n", mark.display())).unwrap();
+    fs::set_permissions(&term, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    compositor.configure(&format!("[launch]\nterminal = \"{}\"\n", term.display()));
+
+    compositor.action(Action::Terminal);
+    let opened = wait_for("the terminal", || fs::read_to_string(&mark).ok().filter(|t| t.ends_with('\n')));
+    assert_eq!(opened.trim(), "opened");
 }

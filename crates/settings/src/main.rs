@@ -11,6 +11,7 @@ mod apps;
 mod autostart;
 mod bluetooth;
 mod bus;
+mod commands;
 mod datetime;
 mod display_page;
 mod displays;
@@ -23,6 +24,7 @@ mod ipc;
 mod keyboard;
 mod keys;
 mod knobs;
+mod launchers;
 mod locale;
 mod pages;
 mod passwd;
@@ -63,13 +65,14 @@ row.found { background-color: alpha(@accent_bg_color, 0.25); }
 fn usage() -> String {
     let ids: Vec<&str> = pages::PAGES.iter().map(|p| p.id).collect();
     format!(
-        "usage: subline-settings [--help] [--version] [--page NAME]\n\n  --page NAME   open on this page ({})\n\nWithout --page it opens on the page shown last.",
+        "usage: subline-settings [--help] [--version] [--page NAME [--key KEY]] [--search-index [LANG]]\n\n  --page NAME   open on this page ({}), in the window already open if there is one\n  --key KEY     and pick out this setting's row on it\n  --search-index [LANG]\n                print what the search finds, as JSON, in LANG (en, ko) or the session's language\n\nWithout --page it opens on the page shown last.",
         ids.join(", ")
     )
 }
 
 fn main() -> glib::ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let after = |flag: &str| args.iter().position(|a| a == flag).map(|i| args.get(i + 1));
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!("{}", usage());
         return glib::ExitCode::SUCCESS;
@@ -78,7 +81,12 @@ fn main() -> glib::ExitCode {
         println!("subline-settings {}", env!("CARGO_PKG_VERSION"));
         return glib::ExitCode::SUCCESS;
     }
-    let start = match args.iter().position(|a| a == "--page").map(|i| args.get(i + 1)) {
+    if let Some(lang) = after("--search-index") {
+        subline_i18n::choose(lang.and_then(|l| subline_i18n::Lang::parse(l)));
+        println!("{}", serde_json::to_string(&search::entries()).unwrap_or_default());
+        return glib::ExitCode::SUCCESS;
+    }
+    let start = match after("--page") {
         None => None,
         Some(name) => match name.and_then(|n| pages::find(&n.to_lowercase())) {
             Some(i) => Some(i),
@@ -88,6 +96,7 @@ fn main() -> glib::ExitCode {
             }
         },
     };
+    let key: Option<&'static str> = after("--key").flatten().and_then(|k| subline_config::Knob::get(k)).map(|k| k.key);
 
     let context = glib::MainContext::default();
     let bus = context.block_on(zbus::Connection::system()).inspect_err(|err| eprintln!("subline-settings: system bus: {err}")).ok();
@@ -112,8 +121,38 @@ fn main() -> glib::ExitCode {
                 w.present();
                 return;
             }
-            window.replace(Some(window::Window::build(app, bus.clone(), start)));
+            window.replace(Some(window::Window::build(app, bus.clone(), start, key)));
         });
+    }
+    // Asked for a page while a window is open, the open one goes there: "page" or "page\tkey".
+    {
+        let window = window.clone();
+        let show = gio::ActionEntry::builder("show")
+            .parameter_type(Some(glib::VariantTy::STRING))
+            .activate(move |app: &adw::Application, _, param| {
+                let Some(asked) = param.and_then(|p| p.str()) else { return };
+                let (page, key) = asked.split_once('\t').map_or((asked, None), |(p, k)| (p, Some(k)));
+                let Some(page) = pages::find(page) else { return };
+                if let Some(w) = window.borrow().as_ref() {
+                    w.open(page, key);
+                }
+                if let Some(w) = app.active_window() {
+                    w.present();
+                }
+            })
+            .build();
+        app.add_action_entries([show]);
+    }
+    if let Some(page) = start
+        && app.register(None::<&gio::Cancellable>).is_ok()
+        && app.is_remote()
+    {
+        let asked = match key {
+            Some(key) => format!("{}\t{key}", pages::PAGES[page].id),
+            None => pages::PAGES[page].id.to_owned(),
+        };
+        app.activate_action("show", Some(&asked.to_variant()));
+        return glib::ExitCode::SUCCESS;
     }
     let code = app.run_with_args::<&str>(&[]);
     if let Some(w) = window.borrow().as_ref() {

@@ -1,0 +1,39 @@
+# For seeing it well: white on black, a 2 px white edge. The accent is a blue that keeps 4.5:1
+# against both the black ground and the white text the shell sets on it (counts, chosen rows),
+# which a yellow would not.
+
+[colors]
+text = "#ffffff"
+dim = "#ebebeb"
+muted = "#cdcdcd"
+faint = "#aaaaaa"
+dim_cool = "#ebebeb"
+faint_cool = "#aaaaaa"
+accent = "#006cff"
+amber = "#ffc400"
+red = "#ff6969"
+panel = "#000000"
+osd = "#000000"
+card = "#000000"
+raised = "#303030"
+field = "#000000"
+track = "#767676"
+hole = "#000000"
+edge = "#ffffff"
+lit = "#ffffff"
+unlit = "#767676"
+ground = "#000000"
+icon = "#ffffff"
+scrim = "#000000"
+
+[parts]
+numbers = "shell"
+meter = "dots"
+toggle = "dot"
+card = "outline"
+edge = 2
+corners = "round"
+font = "shell"
+
+[follow]
+system = "dots"

@@ -14,7 +14,7 @@ use subline_i18n::tr;
 use super::{PageInput, PageKit};
 use crate::motion::Slide;
 use crate::providers::Agenda;
-use crate::theme::{DIM_COOL, FAINT_COOL, FONT, FONT_BODY, FONT_SMALL, MUTED, PANEL_BG, RAISED, WHITE};
+use crate::{theme::{FONT, FONT_BODY, FONT_SMALL}, look::pal};
 use crate::{
     render::ShellElement,
     surfaces::{Cx, Draw, Fx},
@@ -409,15 +409,15 @@ impl super::Panel {
 
         let near = add_months(y0, m0, pos.round() as i32);
         let bold = Block { width: l.title.size.w, lines: 1, bold: true };
-        let title = paint.block(&time::month_title(near.0, near.1), FONT_BODY, WHITE, scale, bold);
+        let title = paint.block(&time::month_title(near.0, near.1), FONT_BODY, pal().white, scale, bold);
         elements.extend(title.shell(renderer, title.centered_in(l.title), scale, 1.0));
         for (r, mark) in [(l.previous, "‹"), (l.next, "›")] {
-            elements.extend(crate::draw::centered(paint, renderer, mark, 22.0, WHITE, r, scale, 1.0));
-            shapes.push((r, r.size.w / 2, RAISED));
+            elements.extend(crate::draw::centered(paint, renderer, mark, 22.0, pal().white, r, scale, 1.0));
+            shapes.push((r, r.size.w / 2, pal().raised));
         }
         for i in 0..7 {
             let c = Rectangle::new((cell(l.grid, i).loc.x, l.weekdays.loc.y).into(), (cell(l.grid, i).size.w, WEEKDAYS_H).into());
-            elements.extend(crate::draw::centered(paint, renderer, &time::weekday_short(i as u32), FONT_SMALL, MUTED, c, scale, 1.0));
+            elements.extend(crate::draw::centered(paint, renderer, &time::weekday_short(i as u32), FONT_SMALL, pal().muted, c, scale, 1.0));
         }
 
         let mut grid_elements = Vec::new();
@@ -432,7 +432,7 @@ impl super::Panel {
                 let mid = c.loc + Point::from((c.size.w / 2, c.size.h / 2));
                 let circle = Rectangle::new((mid.x - DAY / 2, mid.y - DAY / 2 - 2).into(), (DAY, DAY).into());
                 let inside = day.month() == m;
-                let color = if inside || day == today { WHITE } else { FAINT_COOL };
+                let color = if inside || day == today { pal().white } else { pal().faint_cool };
                 let number = paint.label(&day.day().to_string(), FONT, color, scale);
                 let at = Point::from((mid.x - number.size.w / 2, circle.loc.y + (DAY - number.size.h) / 2));
                 grid_elements.extend(number.shell(renderer, at, scale, 1.0));
@@ -440,7 +440,7 @@ impl super::Panel {
                     grid_shapes.push((circle, DAY / 2, accent));
                 } else if day == chosen && inside {
                     let inner = Rectangle::new(circle.loc + Point::from((2, 2)), (DAY - 4, DAY - 4).into());
-                    grid_shapes.push((inner, DAY / 2 - 2, PANEL_BG));
+                    grid_shapes.push((inner, DAY / 2 - 2, pal().panel_bg));
                     grid_shapes.push((circle, DAY / 2, accent));
                 }
                 let mut colors: Vec<[u8; 4]> = Vec::new();
@@ -472,7 +472,7 @@ impl super::Panel {
             (_, true) => tr!("calendar-today"),
             _ => time::date_of(chosen.year(), chosen.month(), chosen.day()),
         };
-        let h = paint.label(&head, FONT_SMALL, MUTED, scale);
+        let h = paint.label(&head, FONT_SMALL, pal().muted, scale);
         let at = Point::from((l.list_head.loc.x, l.list_head.loc.y + (l.list_head.size.h - h.size.h) / 2));
         elements.extend(h.shell(renderer, at, scale, 1.0));
         let rows: Vec<(Option<&Occurrence>, String, String)> = match &list {
@@ -494,16 +494,16 @@ impl super::Panel {
         };
         if rows.is_empty() {
             let area = Rectangle::new(l.rows[0].loc, (l.rows[0].size.w, ROW_H * ROWS as i32).into());
-            elements.extend(crate::draw::centered(paint, renderer, &tr!("calendar-nothing"), FONT, DIM_COOL, area, scale, 1.0));
+            elements.extend(crate::draw::centered(paint, renderer, &tr!("calendar-nothing"), FONT, pal().dim_cool, area, scale, 1.0));
         }
         for ((o, when, title), r) in rows.into_iter().zip(&l.rows) {
             let mid = r.loc.y + r.size.h / 2;
-            let t = paint.label(&when, FONT_SMALL, MUTED, scale);
+            let t = paint.label(&when, FONT_SMALL, pal().muted, scale);
             elements.extend(t.shell(renderer, Point::from((r.loc.x + BAR_W + 10, mid - t.size.h / 2)), scale, 1.0));
             let title = if title.is_empty() && o.is_some() { tr!("calendar-untitled") } else { title };
             let x = r.loc.x + BAR_W + 10 + TIME_W;
             let one = Block { width: r.loc.x + r.size.w - x, lines: 1, bold: false };
-            let color = if o.is_some() { WHITE } else { DIM_COOL };
+            let color = if o.is_some() { pal().white } else { pal().dim_cool };
             let t = paint.block(&title, FONT, color, scale, one);
             elements.extend(t.shell(renderer, Point::from((x, mid - t.size.h / 2)), scale, 1.0));
             if let Some(o) = o {

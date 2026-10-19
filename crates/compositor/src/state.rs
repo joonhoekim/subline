@@ -19,7 +19,7 @@ use smithay::{
         wayland_protocols::xdg::shell::server::xdg_toplevel,
         wayland_server::{Display, DisplayHandle, protocol::wl_surface::WlSurface},
     },
-    utils::{Logical, Point, Rectangle},
+    utils::{Logical, Point, Rectangle, Size},
     wayland::{shell::wlr_layer::Layer, socket::ListeningSocketSource},
 };
 
@@ -115,6 +115,7 @@ pub struct Subline {
     pub providers: crate::providers::Providers,
     pub paint: crate::text::Paint,
     pub home: crate::home::Home,
+    pub found_sources: crate::found::FoundSources,
     pub perf: crate::perf::Perf,
     pub icons: crate::icons::Icons,
     pub text_inputs: crate::protocols::text_input::TextInputs,
@@ -124,6 +125,7 @@ pub struct Subline {
     pub greeter: Option<crate::greeter::Greeter>,
     /// The session as a lock client holds it.
     pub lock: crate::lock::Lock,
+    pub looks: crate::looks::Looks,
     /// The window of the display at hand's grid the keyboard goes to when nothing above it
     /// (a lock, a layer surface, a shell field) takes it.
     pub window_focus: Option<WlSurface>,
@@ -150,6 +152,7 @@ pub struct Subline {
     pub keyboard_attached: bool,
     pub switches: crate::input::Switches,
     pub touchpad: crate::input::PadGestures,
+    pub input_pad: crate::input_pad::InputPad,
     pub switcher: crate::switcher::Switcher,
     /// The screen sharing picker, while it is up or going down.
     pub chooser: crate::chooser::Chooser,
@@ -231,6 +234,7 @@ impl Subline {
             providers: Default::default(),
             paint: Default::default(),
             home: Default::default(),
+            found_sources: Default::default(),
             perf: Default::default(),
             icons: Default::default(),
             text_inputs: Default::default(),
@@ -239,6 +243,7 @@ impl Subline {
             field: None,
             greeter: None,
             lock: Default::default(),
+            looks: Default::default(),
             window_focus: None,
             layer_focus: None,
             layer_touches: Vec::new(),
@@ -256,6 +261,7 @@ impl Subline {
             keyboard_attached: false,
             switches: Default::default(),
             touchpad: Default::default(),
+            input_pad: Default::default(),
             switcher: Default::default(),
             chooser: Default::default(),
             dnd: None,
@@ -504,6 +510,18 @@ impl Subline {
         self.verify_invariants();
     }
 
+    /// How the cells go home after a move that no finger threw: `moves.easing`, in a grid.
+    fn cell_settle(&self) -> crate::motion::Settle {
+        let spring = crate::motion::Settle::Spring(self.recognizer.config.spring_omega);
+        if self.layout().grid().is_none() {
+            return spring;
+        }
+        match crate::motion::named_curve(self.settings.choice("moves.easing"), self.settings.text("moves.curve")) {
+            Some(curve) => crate::motion::Settle::Ease(crate::motion::Ease { curve, seconds: self.settings.number("moves.duration_ms") / 1000.0 }),
+            None => spring,
+        }
+    }
+
     /// The display at hand's grid laid out around its view: what it mapped, the window that
     /// would have the keyboard, and whether its kept workspace changed or emptied. Only the
     /// display with the keyboard (`here`) shows a window active. Without `commit` only the
@@ -548,12 +566,14 @@ impl Subline {
             && old_mode == mode
         {
             moved = old_ws != ws;
-            let omega = self.recognizer.config.spring_omega;
             // Another ribbon's scroll is not a horizontal move; a grid's rows share theirs.
             let x = if old_row == row || self.layout().grid().is_some() { (along - old_along) as f64 } else { 0.0 };
             let y = (row as f64 - old_row as f64) * view.size.h as f64;
-            self.desk_mut().motion.0.shift(x, now, omega);
-            self.desk_mut().motion.1.shift(y, now, omega);
+            if x != 0.0 || y != 0.0 {
+                let settle = self.cell_settle();
+                self.desk_mut().motion.0.shift_by(x, now, settle);
+                self.desk_mut().motion.1.shift_by(y, now, settle);
+            }
             jump = Some((x, y));
         }
         let follow = match jump {
@@ -569,7 +589,11 @@ impl Subline {
             && let Some((window, p)) = placements.iter().find(|(w, _)| w.toplevel().unwrap().wl_surface() == &focus)
         {
             let origin_y = view.loc.y + offset.y + p.y - window.geometry().loc.y;
-            offset.y -= self.osk_shift(origin_y + cursor.loc.y + cursor.size.h).round() as i32;
+            // A cursor outside the window (a terminal looking back in its history) is lifted no
+            // further than the window's own bottom: more would not bring it into sight.
+            let geometry = window.geometry();
+            let bottom = (cursor.loc.y + cursor.size.h).clamp(geometry.loc.y, geometry.loc.y + geometry.size.h);
+            offset.y -= self.osk_shift(origin_y + bottom).round() as i32;
         }
         if commit {
             tracing::debug!(
@@ -655,6 +679,21 @@ impl Subline {
         for (window, _) in placements.iter().filter(|(w, _)| ribbon && self.fullscreen.contains(w)) {
             self.space.raise_element(window, false);
         }
+        for (dialog, _) in dialogs.iter().filter(|_| commit) {
+            let toplevel = dialog.toplevel().unwrap();
+            let size = dialog.geometry().size;
+            toplevel.with_pending_state(|state| {
+                state.bounds = Some(view.size);
+                // A size of its own that does not fit (a file chooser remembering a bigger
+                // screen's) is told to; bounds alone only shape the first one.
+                if size.w > view.size.w || size.h > view.size.h {
+                    state.size = Some((size.w.min(view.size.w), size.h.min(view.size.h)).into());
+                }
+            });
+            if toplevel.is_initial_configure_sent() {
+                toplevel.send_pending_configure();
+            }
+        }
         for (dialog, loc) in &dialogs {
             self.space.map_element(dialog.clone(), *loc, true);
         }
@@ -691,6 +730,15 @@ fn place(rect: Rect, at: Point<i32, Logical>) -> Rectangle<i32, Logical> {
 /// The ribbon's motion where `p` is: rows other than the current one do not slide sideways.
 fn slid(p: &crate::layout::Placement, offset: Point<i32, Logical>) -> Point<i32, Logical> {
     Point::from((if p.scrolls { offset.x } else { 0 }, offset.y))
+}
+
+struct DialogSize(std::cell::Cell<Size<i32, Logical>>);
+
+/// Whether `dialog` drew at another size than when last asked: it is placed by its size.
+pub fn dialog_resized(dialog: &Window) -> bool {
+    let size = dialog.geometry().size;
+    dialog.user_data().insert_if_missing(|| DialogSize(std::cell::Cell::new(Size::default())));
+    dialog.user_data().get::<DialogSize>().unwrap().0.replace(size) != size
 }
 
 pub fn parent_of(window: &Window) -> Option<WlSurface> {

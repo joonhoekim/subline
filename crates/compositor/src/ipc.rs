@@ -285,7 +285,7 @@ impl Subline {
         // A question changes nothing on screen: a bar polling the state keeps no display drawing.
         let question = matches!(
             request,
-            Request::Version | Request::State | Request::Bindings | Request::Outputs | Request::Inputs | Request::HomeApps | Request::AppShortcuts | Request::EventStream | Request::Perf(PerfCommand::Status | PerfCommand::Dump { .. })
+            Request::Version | Request::State | Request::Bindings | Request::Outputs | Request::Inputs | Request::HomeApps | Request::HomeMenu | Request::HomeFound | Request::AppShortcuts | Request::EventStream | Request::Perf(PerfCommand::Status | PerfCommand::Dump { .. })
         );
         if !question {
             self.request_redraw();
@@ -302,7 +302,11 @@ impl Subline {
             }),
             Request::State => {
                 let mut state = self.shell_state();
-                state.control = self.cc_state();
+                // Out on the input pad, control center is told from there: the keyboard is elsewhere.
+                state.control = match self.input_pad_display() {
+                    Some(pad) if self.displays.list[pad].desk.shell.panel.is_open(crate::panel::PanelKind::ControlCenter) => self.with_display_at(pad, |s| s.cc_state()),
+                    _ => self.cc_state(),
+                };
                 state.tray = self.tray_state();
                 Ok(Response::State(state))
             }
@@ -332,6 +336,10 @@ impl Subline {
             Request::AppShortcutRemove { app_id, id } => self.app_shortcut_remove(&app_id, &id).map(|()| Response::Handled),
             Request::OutputAdd { .. } | Request::OutputRemove { .. } | Request::OutputSet(_) | Request::Screenshot { .. } => unreachable!("the backend's"),
             Request::ChooseShare { .. } => unreachable!("answered later"),
+            Request::InputPad(on) => {
+                self.input_pad_set(on);
+                Ok(Response::Handled)
+            }
             Request::PointerMotion { dx, dy } => {
                 let time = smithay::backend::input::InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
                 self.power_input();
@@ -401,6 +409,8 @@ impl Subline {
             }
             Request::Inputs => Ok(Response::Inputs(self.inputs_state())),
             Request::HomeApps => Ok(Response::HomeApps(self.home_targets())),
+            Request::HomeMenu => Ok(Response::HomeMenu(self.home_menu_targets())),
+            Request::HomeFound => Ok(Response::HomeFound(self.home_found_targets())),
             Request::CloseWindow(id) => {
                 let window = self.grids.windows().chain(self.pip.windows()).find(|w| window_id(w) == id).cloned().ok_or_else(|| format!("no window {id}"))?;
                 window.toplevel().unwrap().send_close();
@@ -487,7 +497,9 @@ impl Subline {
             rotation_lock: self.rotation.lock,
             long_presses_waiting: crate::touch::LONG_PRESSES_WAITING.load(std::sync::atomic::Ordering::Relaxed),
             settings_reads: self.settings_reads,
-            status: crate::status::Status::new(&self.providers, String::new(), self.screencast.since().is_some()).names(),
+            status: crate::status::Status::new(&self.providers, String::new(), self.screencast.since().is_some(), Vec::new()).names(),
+            input_pad: self.input_pad_state(),
+            strip_monitor: self.strip_readings().into_iter().map(|r| r.text).collect(),
             glyph_bakes: self.paint.glyph_bakes,
             figure_bakes: self.paint.figure_bakes,
             switcher: self.switcher.state().map(|(windows, picked)| subline_ipc::Switcher { windows: windows.into_iter().map(window_id).collect(), picked }),

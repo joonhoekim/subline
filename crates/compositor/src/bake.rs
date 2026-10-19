@@ -29,6 +29,10 @@ impl<T: Texture + Clone + Send + 'static, K: PartialEq> Baked<T, K> {
         &self.key == key && &self.context == context
     }
 
+    pub fn made_in(&self, context: &ContextId<T>) -> bool {
+        &self.context == context
+    }
+
     pub fn new(key: K, context: ContextId<T>, texture: T) -> Self {
         Self { key, context, texture, ids: Vec::new() }
     }

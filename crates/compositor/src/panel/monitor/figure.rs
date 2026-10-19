@@ -1,5 +1,5 @@
-//! The system tab's pictures, drawn as SVG and rasterized once for what they show: ring gauges,
-//! area charts, rows of dots and dot-matrix numerals; the lock screen's dots draw with them too.
+//! The system tab's pictures, drawn as SVG and rasterized once for what they show: ring gauges
+//! and area charts. Rows of dots and numerals are shared parts (`parts::figures`).
 
 use std::{
     fmt::Write,
@@ -13,19 +13,7 @@ use crate::text::Label;
 
 use super::Line;
 
-fn rgb(c: [u8; 4]) -> String {
-    format!("rgb({},{},{})", c[0], c[1], c[2])
-}
-
-fn hash(what: impl Hash) -> u64 {
-    let mut h = DefaultHasher::new();
-    what.hash(&mut h);
-    h.finish()
-}
-
-fn svg(size: Size<i32, Logical>, body: &str) -> String {
-    format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">{body}</svg>"#, w = size.w, h = size.h)
-}
+use crate::parts::figures::{hash, rgb, svg};
 
 pub const RING_STROKE: f64 = 6.0;
 
@@ -112,117 +100,4 @@ pub(super) fn chart(trends: &Trends, lines: &[Line], size: Size<i32, Logical>, g
         }
     }
     Label::from_svg(&svg(size, &body), size, scale)
-}
-
-/// A row of round dots, one colour each, spread across the width.
-pub fn dots_key(size: Size<i32, Logical>, colors: &[[u8; 4]]) -> u64 {
-    hash(("dots", size.w, size.h, colors))
-}
-
-pub fn dots(size: Size<i32, Logical>, colors: &[[u8; 4]], scale: f64) -> Label {
-    let n = colors.len().max(1) as f64;
-    let pitch = size.w as f64 / n;
-    let r = (pitch * 0.4).min(size.h as f64 / 2.0);
-    let cy = size.h as f64 / 2.0;
-    let mut body = String::new();
-    for (i, c) in colors.iter().enumerate() {
-        let _ = write!(body, r#"<circle cx="{:.2}" cy="{cy}" r="{r:.2}" fill="{}" fill-opacity="{:.3}"/>"#, pitch * (i as f64 + 0.5), rgb(*c), c[3] as f64 / 255.0);
-    }
-    Label::from_svg(&svg(size, &body), size, scale)
-}
-
-/// A 5×7 dot font: each row of a glyph, `#` lit; glyphs may be narrower than five.
-fn glyph(c: char) -> Option<[&'static str; 7]> {
-    Some(match c {
-        '0' => [".###.", "#...#", "#..##", "#.#.#", "##..#", "#...#", ".###."],
-        '1' => ["..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###."],
-        '2' => [".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####"],
-        '3' => ["#####", "...#.", "..#..", "...#.", "....#", "#...#", ".###."],
-        '4' => ["...#.", "..##.", ".#.#.", "#..#.", "#####", "...#.", "...#."],
-        '5' => ["#####", "#....", "####.", "....#", "....#", "#...#", ".###."],
-        '6' => ["..##.", ".#...", "#....", "####.", "#...#", "#...#", ".###."],
-        '7' => ["#####", "....#", "...#.", "..#..", ".#...", ".#...", ".#..."],
-        '8' => [".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###."],
-        '9' => [".###.", "#...#", "#...#", ".####", "....#", "...#.", ".##.."],
-        '%' => ["##...", "##..#", "...#.", "..#..", ".#...", "#..##", "...##"],
-        '.' => ["..", "..", "..", "..", "..", "##", "##"],
-        '-' => ["....", "....", "....", "####", "....", "....", "...."],
-        '°' => [".##.", "#..#", "#..#", ".##.", "....", "....", "...."],
-        ' ' => ["..", "..", "..", "..", "..", "..", ".."],
-        'B' => ["####.", "#...#", "#...#", "####.", "#...#", "#...#", "####."],
-        'C' => [".###.", "#...#", "#....", "#....", "#....", "#...#", ".###."],
-        'G' => [".###.", "#...#", "#....", "#.###", "#...#", "#...#", ".####"],
-        'K' => ["#...#", "#..#.", "#.#..", "##...", "#.#..", "#..#.", "#...#"],
-        'M' => ["#...#", "##.##", "#.#.#", "#.#.#", "#...#", "#...#", "#...#"],
-        'T' => ["#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."],
-        ':' => [".", ".", "#", ".", "#", ".", "."],
-        'A' => [".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
-        'D' => ["####.", "#...#", "#...#", "#...#", "#...#", "#...#", "####."],
-        'E' => ["#####", "#....", "#....", "####.", "#....", "#....", "#####"],
-        'F' => ["#####", "#....", "#....", "####.", "#....", "#....", "#...."],
-        'H' => ["#...#", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
-        'I' => ["###", ".#.", ".#.", ".#.", ".#.", ".#.", "###"],
-        'J' => ["..###", "...#.", "...#.", "...#.", "...#.", "#..#.", ".##.."],
-        'L' => ["#....", "#....", "#....", "#....", "#....", "#....", "#####"],
-        'N' => ["#...#", "#...#", "##..#", "#.#.#", "#..##", "#...#", "#...#"],
-        'O' => [".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
-        'P' => ["####.", "#...#", "#...#", "####.", "#....", "#....", "#...."],
-        'R' => ["####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#"],
-        'S' => [".####", "#....", "#....", ".###.", "....#", "....#", "####."],
-        'U' => ["#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
-        'V' => ["#...#", "#...#", "#...#", "#...#", "#...#", ".#.#.", "..#.."],
-        'W' => ["#...#", "#...#", "#...#", "#.#.#", "#.#.#", "#.#.#", ".#.#."],
-        'Y' => ["#...#", "#...#", ".#.#.", "..#..", "..#..", "..#..", "..#.."],
-        'Q' => [".###.", "#...#", "#...#", "#...#", "#.#.#", "#..#.", ".##.#"],
-        'X' => ["#...#", "#...#", ".#.#.", "..#..", ".#.#.", "#...#", "#...#"],
-        'Z' => ["#####", "....#", "...#.", "..#..", ".#...", "#....", "#####"],
-        _ => return None,
-    })
-}
-
-/// How many dots wide `text` is, a dot apart between glyphs.
-fn columns(text: &str) -> usize {
-    let widths: Vec<usize> = text.chars().filter_map(glyph).map(|g| g[0].len()).collect();
-    widths.iter().sum::<usize>() + widths.len().saturating_sub(1)
-}
-
-/// The size of `text` in dots `pitch` apart.
-pub fn numeral_size(text: &str, pitch: f64) -> Size<i32, Logical> {
-    Size::from(((columns(text) as f64 * pitch).ceil() as i32, (7.0 * pitch).ceil() as i32))
-}
-
-pub fn numeral_key(text: &str, pitch: f64, color: [u8; 4]) -> u64 {
-    hash(("numeral", text, (pitch * 100.0) as i32, color))
-}
-
-pub fn numeral(text: &str, pitch: f64, color: [u8; 4], scale: f64) -> Label {
-    let size = numeral_size(text, pitch);
-    let r = pitch * 0.45;
-    let mut body = String::new();
-    let mut left = 0usize;
-    for g in text.chars().filter_map(glyph) {
-        for (y, row) in g.iter().enumerate() {
-            for (x, _) in row.char_indices().filter(|(_, c)| *c == '#') {
-                let _ = write!(body, r#"<circle cx="{:.2}" cy="{:.2}" r="{r:.2}" fill="{}"/>"#, (left + x) as f64 * pitch + pitch / 2.0, y as f64 * pitch + pitch / 2.0, rgb(color));
-            }
-        }
-        left += g[0].len() + 1;
-    }
-    Label::from_svg(&svg(size, &body), size, scale)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_dot_font_has_what_the_tab_writes() {
-        for c in "0123456789%.-° :ABCDEFGHIJKLMNOPQRSTUVWXYZ".chars() {
-            let g = glyph(c).unwrap_or_else(|| panic!("{c:?}"));
-            assert!(g.iter().all(|row| row.len() == g[0].len()), "{c:?} rows alike");
-        }
-        assert_eq!(columns("07"), 11);
-        assert_eq!(columns("3.0"), 14);
-        assert_eq!(numeral_size("07", 8.0), Size::from((88, 56)));
-    }
 }

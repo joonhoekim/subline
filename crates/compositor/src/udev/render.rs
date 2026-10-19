@@ -13,7 +13,7 @@ use super::Udev;
 use crate::{
     backend::{Outcome, Rendered},
     gpu::{GpuFrame, GpuStages},
-    render::CLEAR,
+    render::clear,
     rotation::Rotation,
     state::Subline,
 };
@@ -63,7 +63,7 @@ impl Udev {
         let rendering = Instant::now();
         let mut submit = None;
         let mut states = None;
-        let outcome = match surface.compositor.render_frame(renderer, &elements, CLEAR, FrameFlags::DEFAULT) {
+        let outcome = match surface.compositor.render_frame(renderer, &elements, clear(), FrameFlags::DEFAULT) {
             Ok(frame) if !frame.is_empty => {
                 states = Some(offscreen.unwrap_or(frame.states));
                 let queueing = Instant::now();

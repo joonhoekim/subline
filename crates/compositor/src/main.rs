@@ -13,10 +13,12 @@ mod dnd;
 mod dock;
 mod draw;
 mod empty;
+mod empty_art;
 mod gesture;
 mod geom;
 mod field;
 mod focus;
+mod found;
 mod frame;
 mod gpu;
 mod fullscreen;
@@ -30,11 +32,14 @@ mod icons;
 mod headless;
 mod indicator;
 mod input;
+mod input_pad;
 mod keyboard_focus;
 mod invariants;
 mod launch;
+mod launches;
 mod layers;
 mod lock;
+mod looks;
 mod ipc;
 mod moves;
 mod msg;
@@ -44,6 +49,7 @@ mod osk;
 mod outputs;
 mod overview;
 mod panel;
+mod parts;
 mod perf;
 mod pip;
 mod portal;
@@ -80,6 +86,7 @@ mod xwayland;
 
 use smithay::reexports::{calloop::EventLoop, wayland_server::Display};
 use subline_desktop::{self as desktop, picture, terminal, theme, time};
+use subline_look as look;
 use subline_layout::{self as layout, bsp};
 use subline_motion as motion;
 
@@ -193,12 +200,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let handle = event_loop.handle();
     state.settings_watch(&handle);
-    state.outputs_watch(&handle);
     state.providers_start(&handle);
     if !greeter {
         state.accent.tell = true;
         state.accent_tell();
         state.access_apply();
+    }
+    if !greeter && (drm || std::env::var_os("SUBLINE_SHARED_LOOKS").is_some()) {
+        state.looks.share = Some(looks::shared_dir());
+        state.look_share();
     }
 
     let ipc = IpcServer::start(&event_loop.handle(), &state.socket_name.to_string_lossy())?;
@@ -254,7 +264,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     event_loop.run(None, &mut state, |state| {
-        state.foreign_toplevels_refresh();
+        state.foreign_toplevels_tick();
         state.redraw_queued();
         state.loop_turned();
     })?;

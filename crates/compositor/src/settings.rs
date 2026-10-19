@@ -14,6 +14,8 @@ use crate::{
 };
 
 const POLL: Duration = Duration::from_secs(1);
+/// With the screen off nothing shows a change sooner than it comes on.
+const POLL_DARK: Duration = Duration::from_secs(10);
 
 pub fn path() -> PathBuf {
     subline_config::file::config_path()
@@ -51,15 +53,29 @@ impl Subline {
     pub fn settings_watch(&mut self, handle: &LoopHandle<'static, State>) {
         self.settings_load(true);
         let mut watch = Watch::new(path());
+        // Every file the shell follows, looked at in one wakeup.
         let _ = handle.insert_source(Timer::from_duration(POLL), move |_, _, state| {
             if watch.changed() {
                 state.settings_load(false);
             }
             state.shader_poll();
             state.lock_style_poll();
+            state.look_poll();
             state.osk_shape_poll();
-            TimeoutAction::ToDuration(POLL)
+            state.apps_poll();
+            state.outputs_poll();
+            TimeoutAction::ToDuration(if state.power.display_off { POLL_DARK } else { POLL })
         });
+    }
+
+    fn apps_poll(&mut self) {
+        if self.home.apps_changed() {
+            tracing::info!("apps changed");
+            self.home.forget_apps();
+            self.icons.forget_apps();
+            self.layouts_changed();
+            self.request_redraw();
+        }
     }
 
     /// A change that leaves the settings as they are (the shell's own write) is not applied again.
@@ -121,6 +137,7 @@ impl Subline {
         }
         self.power_settings();
         self.lock_style_choose();
+        self.look_choose();
         self.osk_shape_choose();
         let s = &self.settings;
         let config = &mut self.recognizer.config;
@@ -166,6 +183,7 @@ impl Subline {
             self.with_display_at(i, |s| s.shell_changed());
         }
         self.accent_tell();
+        self.look_share();
         self.access_apply();
         if self.home.set_hidden(&self.settings.home_hidden) {
             self.request_redraw();

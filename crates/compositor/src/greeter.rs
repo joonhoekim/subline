@@ -15,7 +15,7 @@ use smithay::{
 use subline_gesture::{TouchEvent, VelocityTracker};
 use subline_i18n::tr;
 
-use crate::theme::{ACCENT, CARD_BG, FAINT, WHITE};
+use crate::look::{Look, Role, pal, role, role_f32};
 use crate::{
     field::{Field, Purpose},
     greetd::{Greetd, Request, Response},
@@ -33,11 +33,8 @@ const RADIUS: i32 = 14;
 const FONT: f32 = 17.0;
 const CLOCK_FONT: f32 = 56.0;
 const DATE_FONT: f32 = 18.0;
-const BACKDROP: [f32; 4] = [0.07, 0.08, 0.09, 1.0];
-const FIELD: [u8; 4] = [52, 55, 62, 255];
-const PICKER: [u8; 4] = [44, 47, 54, 255];
-const BUTTON_BUSY: [u8; 4] = [70, 90, 120, 255];
-const WARN: [u8; 4] = [240, 140, 120, 255];
+/// The clock's figures, where the look draws numbers so: about as tall as its font.
+const CLOCK_PITCH: f64 = 8.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stage {
@@ -59,6 +56,8 @@ pub struct Greeter {
     backdrop: Option<SolidColorBuffer>,
     picker: Option<Picker>,
     pressed: Option<Point<f64, Logical>>,
+    /// The look the user picked last logged in with, which the screen is drawn in.
+    pub look: Option<Look>,
 }
 
 #[derive(Debug, Clone)]
@@ -100,6 +99,7 @@ impl Greeter {
             .or_else(|| sessions.iter().position(|s| s.0 == "subline"))
             .unwrap_or(0);
         let message = greetd.is_none().then(|| tr!("greeter-no-greetd"));
+        let look = crate::looks::shared(&users[user]);
         Self {
             greetd,
             users,
@@ -111,6 +111,7 @@ impl Greeter {
             backdrop: None,
             picker: None,
             pressed: None,
+            look,
         }
     }
 }
@@ -174,7 +175,9 @@ impl Subline {
     pub fn greeter_start(&mut self) {
         self.greeter = Some(Greeter::new(&self.loop_handle));
         self.field = Some(Field::new(Purpose::Password));
+        self.osk_latin(true);
         self.osk_toggle_manual(false);
+        self.look_follow();
     }
 
     pub fn greeter_login(&mut self) {
@@ -183,18 +186,19 @@ impl Subline {
         }
     }
 
-    /// The top of the on-screen keyboard while it is up, which the login card stays above.
-    pub fn greeter_keys(&self) -> Option<i32> {
-        self.osk_rect().map(|(_, r)| r.loc.y)
+    /// The top of the on-screen keyboard while it is up on display `here`, which the login card
+    /// there stays above.
+    pub fn greeter_keys(&self, here: &Here) -> Option<i32> {
+        self.osk_rect().filter(|_| self.osk_shown() == Some(here.display)).map(|(_, r)| r.loc.y)
     }
 
-    /// The login screen as drawn on display `here`, the main one.
+    /// The login screen as drawn on display `here`; every display shows it.
     pub fn greeter_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
-        let keys = self.greeter_keys();
+        let keys = self.greeter_keys(here);
         let password = self.field.as_ref().map(Field::shown).unwrap_or_default();
         self.parts(here, |p| match &mut p.greeter {
             Some(greeter) => greeter.render(&p.cx, &mut crate::surfaces::draw!(p, renderer, scale), keys, password),
@@ -204,12 +208,19 @@ impl Subline {
 
     /// A finger on display `here` while the login screen is up.
     pub fn greeter_touch(&mut self, here: &Here, t_us: u64, event: TouchEvent) {
-        let (Some(view), keys) = (self.main_viewport(), self.greeter_keys()) else { return };
-        self.parts(here, |p| {
-            if let Some(greeter) = &mut p.greeter {
-                greeter.touch(&mut p.cx, view, keys, t_us, event);
-            }
+        let keys = self.greeter_keys(here);
+        let picked = self.parts(here, |p| {
+            let greeter = p.greeter.as_mut()?;
+            let was = greeter.user;
+            greeter.touch(&mut p.cx, keys, t_us, event);
+            Some(greeter.user != was)
         });
+        if picked == Some(true) {
+            if let Some(greeter) = &mut self.greeter {
+                greeter.look = crate::looks::shared(&greeter.users[greeter.user]);
+            }
+            self.look_follow();
+        }
     }
     pub fn greetd_response(&mut self, response: std::io::Result<Response>) {
         tracing::debug!(?response, "greetd");
@@ -298,8 +309,9 @@ impl Greeter {
         Some((panel, count, (count as i32 * ROW_H - h).max(0) as f64))
     }
 
-    /// A finger on the display `cx` is, the login screen being on `view`.
-    pub fn touch(&mut self, cx: &mut Cx, view: Rectangle<i32, Logical>, keys: Option<i32>, t_us: u64, event: TouchEvent) {
+    /// A finger on the display `cx` is.
+    pub fn touch(&mut self, cx: &mut Cx, keys: Option<i32>, t_us: u64, event: TouchEvent) {
+        let view = cx.viewport;
         if self.picker.is_some() {
             self.picker_touch(cx, view, keys, t_us, event);
             return;
@@ -413,20 +425,26 @@ impl Greeter {
         let layout = Self::layout(view, keys);
         let busy = self.stage != Stage::Idle;
 
+        let mut elements = Vec::new();
         // (text, size, color, anchor, centered)
-        let mut texts: Vec<(String, f32, [u8; 4], Point<i32, Logical>, bool)> = vec![
-            (crate::time::clock(), CLOCK_FONT, WHITE, layout.clock, true),
-            (crate::time::date(), DATE_FONT, FAINT, layout.clock + Point::from((0, 76)), true),
-        ];
+        let mut texts: Vec<(String, f32, [u8; 4], Point<i32, Logical>, bool)> = vec![(crate::time::date(), DATE_FONT, pal().faint, layout.clock + Point::from((0, 76)), true)];
+        if crate::parts::figured() {
+            let clock = crate::time::clock();
+            let size = crate::parts::numeral_size(&clock, CLOCK_PITCH);
+            let at = Point::from((layout.clock.x - size.w / 2, layout.clock.y + 4));
+            elements.extend(crate::parts::numeral(paint, renderer, &clock, CLOCK_PITCH, pal().lit, at, scale, 1.0));
+        } else {
+            texts.push((crate::time::clock(), CLOCK_FONT, pal().white, layout.clock, true));
+        }
         let mid = |r: Rectangle<i32, Logical>| Point::from((r.loc.x + r.size.w / 2, r.loc.y + r.size.h / 2));
         let left = |r: Rectangle<i32, Logical>| Point::from((r.loc.x + 16, r.loc.y + r.size.h / 2));
-        texts.push((self.users[self.user].clone(), FONT + 2.0, WHITE, mid(layout.user), true));
-        let (password, color) = if password.is_empty() { (tr!("greeter-password"), FAINT) } else { (password, WHITE) };
+        texts.push((self.users[self.user].clone(), FONT + 2.0, pal().white, mid(layout.user), true));
+        let (password, color) = if password.is_empty() { (tr!("greeter-password"), pal().faint) } else { (password, pal().white) };
         texts.push((password, FONT, color, left(layout.password), false));
-        texts.push((tr!("greeter-session", session = self.sessions[self.session].0.as_str()), FONT, FAINT, mid(layout.session), true));
-        texts.push((if busy { tr!("greeter-checking") } else { tr!("greeter-log-in") }, FONT, WHITE, mid(layout.button), true));
+        texts.push((tr!("greeter-session", session = self.sessions[self.session].0.as_str()), FONT, pal().faint, mid(layout.session), true));
+        texts.push((if busy { tr!("greeter-checking") } else { tr!("greeter-log-in") }, FONT, pal().white, mid(layout.button), true));
         if let Some(message) = &self.message {
-            texts.push((message.clone(), FONT - 2.0, WARN, Point::from((mid(layout.card).x, layout.card.loc.y + layout.card.size.h + 22)), true));
+            texts.push((message.clone(), FONT - 2.0, role(Role::GreeterWarn), Point::from((mid(layout.card).x, layout.card.loc.y + layout.card.size.h + 22)), true));
         }
 
         let card = layout.card;
@@ -435,7 +453,6 @@ impl Greeter {
             let names: Vec<String> = if p.sessions { self.sessions.iter().map(|s| s.0.clone()).collect() } else { self.users.clone() };
             (p.scroll.value(frame), names, if p.sessions { self.session } else { self.user })
         });
-        let mut elements = Vec::new();
         if let (Some((offset, names, chosen)), Some((panel, ..))) = (picker, self.picker_panel(view, keys)) {
             for (i, name) in names.iter().enumerate() {
                 let y = panel.loc.y + i as i32 * ROW_H - offset.round() as i32;
@@ -443,15 +460,15 @@ impl Greeter {
                     continue;
                 }
                 let row = Rectangle::<i32, Logical>::new((panel.loc.x, y).into(), (panel.size.w, ROW_H).into());
-                let label = paint.label(name, FONT, if i == chosen { WHITE } else { FAINT }, scale);
+                let label = paint.label(name, FONT, if i == chosen { pal().white } else { pal().faint }, scale);
                 let loc = Point::from((row.loc.x + (row.size.w - label.size.w) / 2, row.loc.y + (row.size.h - label.size.h) / 2));
                 elements.extend(label.shell(renderer, loc, scale, 1.0));
                 if i == chosen {
                     let mark = Rectangle::<i32, Logical>::new((row.loc.x + 6, row.loc.y + 4).into(), (row.size.w - 12, row.size.h - 8).into());
-                    elements.extend(paint.rounded(mark.size, RADIUS - 4, ACCENT, scale).shell(renderer, mark.loc, scale, 1.0));
+                    elements.extend(paint.rounded(mark.size, RADIUS - 4, pal().accent, scale).shell(renderer, mark.loc, scale, 1.0));
                 }
             }
-            elements.extend(paint.rounded(panel.size, RADIUS, PICKER, scale).shell(renderer, panel.loc, scale, 1.0));
+            elements.extend(crate::parts::card(paint, renderer, panel, RADIUS, role(Role::GreeterPicker), scale, 1.0));
         }
         for (text, size, color, anchor, centered) in texts {
             let label = paint.label(&text, size, color, scale);
@@ -460,18 +477,18 @@ impl Greeter {
             elements.extend(label.shell(renderer, (x, y).into(), scale, 1.0));
         }
         let shapes = [
-            (layout.button, if busy { BUTTON_BUSY } else { ACCENT }),
-            (layout.session, FIELD),
-            (layout.password, FIELD),
-            (layout.user, CARD_BG),
-            (layout.card, CARD_BG),
+            (layout.button, if busy { role(Role::GreeterBusy) } else { pal().accent }),
+            (layout.session, role(Role::GreeterField)),
+            (layout.password, role(Role::GreeterField)),
+            (layout.user, pal().card_bg),
+            (layout.card, pal().card_bg),
         ];
         for (rect, color) in shapes {
-            let shape = paint.rounded(rect.size, if rect == card { RADIUS + 6 } else { RADIUS }, color, scale);
-            elements.extend(shape.shell(renderer, rect.loc, scale, 1.0));
+            elements.extend(crate::parts::card(paint, renderer, rect, if rect == card { RADIUS + 6 } else { RADIUS }, color, scale, 1.0));
         }
-        let backdrop = self.backdrop.get_or_insert_with(|| SolidColorBuffer::new((1, 1), BACKDROP));
-        backdrop.update(view.size, BACKDROP);
+        let bg = role_f32(Role::GreeterBg);
+        let backdrop = self.backdrop.get_or_insert_with(|| SolidColorBuffer::new((1, 1), bg));
+        backdrop.update(view.size, bg);
         elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(
             backdrop,
             view.loc.to_physical_precise_round(scale),

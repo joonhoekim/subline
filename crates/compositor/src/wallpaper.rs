@@ -1,7 +1,7 @@
 //! The background picture behind empty cells, home and the overview: decoded once and fitted to
 //! the screen on a thread of its own, drawn as one texture. Without one the plain colour stays.
 
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 
 use image::{RgbaImage, imageops::FilterType};
 use smithay::{
@@ -22,9 +22,25 @@ pub struct Want {
     path: String,
     fit: &'static str,
     size: (i32, i32),
+    /// The look's ground, shown around a picture that does not fill the screen.
+    ground: [u8; 3],
+    /// `overview.frost_blur`: how far the blurred copy is blurred, in its own pixels.
+    blur: usize,
 }
 
-type Fitted = (Want, Option<Vec<u8>>);
+type Fitted = (Want, Option<Vec<u8>>, Option<Arc<Blurred>>);
+
+/// Screen pixels to one of the blurred picture's.
+const BLUR_STEP: usize = 8;
+
+/// The fitted picture made small and blurred, for glass to show what lies under it.
+pub struct Blurred {
+    /// Tells one from the next.
+    pub id: u64,
+    pub pixmap: resvg::tiny_skia::Pixmap,
+    /// Screen pixels to one of `pixmap`'s.
+    pub step: f64,
+}
 
 #[derive(Default)]
 pub struct Wallpaper {
@@ -39,6 +55,8 @@ pub struct Wallpaper {
     next: Option<Want>,
     next_ready: Option<Fitted>,
     pub bakes: u64,
+    /// The picture shown, blurred.
+    pub blurred: Option<Arc<Blurred>>,
 }
 
 impl Wallpaper {
@@ -52,11 +70,12 @@ impl Wallpaper {
         if path.is_empty() {
             self.asked = None;
             self.ready = None;
+            self.blurred = None;
             *R::kept(&mut self.textures) = None;
             return None;
         }
         let size = view.size.to_f64().to_physical(scale).to_i32_round();
-        let want = Want { path, fit: settings.choice("background.fit"), size: (size.w, size.h) };
+        let want = Want { path, fit: settings.choice("background.fit"), size: (size.w, size.h), ground: ground(), blur: settings.number("overview.frost_blur").round() as usize };
         if self.asked.as_ref() != Some(&want) {
             if self.next.as_ref() == Some(&want) {
                 self.asked = self.next.take();
@@ -69,7 +88,8 @@ impl Wallpaper {
             }
         }
         let context = renderer.context_id();
-        if let Some((want, pixels)) = &self.ready {
+        if let Some((want, pixels, blurred)) = &self.ready {
+            self.blurred = blurred.clone();
             let kept = R::kept(&mut self.textures);
             if !kept.as_ref().is_some_and(|b| b.shows(want, &context)) {
                 self.bakes += 1;
@@ -91,7 +111,7 @@ impl Wallpaper {
     /// Fits the picture ahead for a screen of `size` pixels, which it is about to become.
     pub fn prepare(&mut self, settings: &subline_config::Settings, loop_handle: &LoopHandle<'static, State>, size: (i32, i32)) {
         let path = settings.background_image.clone();
-        let want = Want { path, fit: settings.choice("background.fit"), size };
+        let want = Want { path, fit: settings.choice("background.fit"), size, ground: ground(), blur: settings.number("overview.frost_blur").round() as usize };
         if want.path.is_empty() || self.asked.as_ref() == Some(&want) || self.next.as_ref() == Some(&want) {
             return;
         }
@@ -161,17 +181,77 @@ fn fit_one(decoded: &mut Option<(String, Option<RgbaImage>)>, want: Want, done: 
         }
         *decoded = Some((want.path.clone(), image.ok()));
     }
-    let pixels = decoded.as_ref().and_then(|(_, image)| image.as_ref()).map(|image| fitted(image, want.fit, want.size));
+    let pixels = decoded.as_ref().and_then(|(_, image)| image.as_ref()).map(|image| fitted(image, want.fit, want.size, want.ground));
+    let blurred = pixels.as_ref().and_then(|bgra| blur(bgra, want.size, &want)).map(Arc::new);
     tracing::info!(ms = start.elapsed().as_millis() as u64, ?want.size, "background picture fitted");
-    done.send((want, pixels)).map_err(|_| ())
+    done.send((want, pixels, blurred)).map_err(|_| ())
 }
 
-/// The plain colour shown without a picture, and around one that does not fill the screen.
-const BACKDROP: [u8; 3] = [28, 31, 36];
+/// The fitted picture `BLUR_STEP` times smaller, blurred by three box passes each way.
+fn blur(bgra: &[u8], (w, h): (i32, i32), want: &Want) -> Option<Blurred> {
+    let (rgba, sw, sh) = blurred_small(bgra, w as usize, h as usize, BLUR_STEP, want.blur);
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(sw as u32, sh as u32)?;
+    pixmap.data_mut().copy_from_slice(&rgba);
+    let id = {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (&want.path, want.fit, want.size, want.ground, want.blur).hash(&mut h);
+        h.finish()
+    };
+    Some(Blurred { id, pixmap, step: BLUR_STEP as f64 })
+}
+
+/// Opaque BGRA `w`×`h` averaged in `step`×`step` squares, then blurred `radius` each way three
+/// times: RGBA, and its size.
+fn blurred_small(bgra: &[u8], w: usize, h: usize, step: usize, radius: usize) -> (Vec<u8>, usize, usize) {
+    let (sw, sh) = (w.div_ceil(step).max(1), h.div_ceil(step).max(1));
+    let mut small = vec![[0f32; 3]; sw * sh];
+    for sy in 0..sh {
+        for sx in 0..sw {
+            let (mut sum, mut n) = ([0f32; 3], 0f32);
+            for y in sy * step..((sy + 1) * step).min(h) {
+                for x in sx * step..((sx + 1) * step).min(w) {
+                    let i = (y * w + x) * 4;
+                    sum = [sum[0] + bgra[i + 2] as f32, sum[1] + bgra[i + 1] as f32, sum[2] + bgra[i] as f32];
+                    n += 1.0;
+                }
+            }
+            small[sy * sw + sx] = sum.map(|c| c / n.max(1.0));
+        }
+    }
+    let pass = |src: &[[f32; 3]], horizontal: bool| -> Vec<[f32; 3]> {
+        let mut out = vec![[0f32; 3]; src.len()];
+        for y in 0..sh {
+            for x in 0..sw {
+                let (mut sum, mut n) = ([0f32; 3], 0f32);
+                for d in -(radius as isize)..=radius as isize {
+                    let (xx, yy) = if horizontal { (x as isize + d, y as isize) } else { (x as isize, y as isize + d) };
+                    let (xx, yy) = (xx.clamp(0, sw as isize - 1) as usize, yy.clamp(0, sh as isize - 1) as usize);
+                    let p = src[yy * sw + xx];
+                    sum = [sum[0] + p[0], sum[1] + p[1], sum[2] + p[2]];
+                    n += 1.0;
+                }
+                out[y * sw + x] = sum.map(|c| c / n);
+            }
+        }
+        out
+    };
+    for _ in 0..3 {
+        small = pass(&small, true);
+        small = pass(&small, false);
+    }
+    let rgba = small.iter().flat_map(|p| [p[0].round() as u8, p[1].round() as u8, p[2].round() as u8, 255]).collect();
+    (rgba, sw, sh)
+}
+
+fn ground() -> [u8; 3] {
+    let [r, g, b, _] = crate::look::pal().ground;
+    [r, g, b]
+}
 
 /// `image` fitted to a screen of `size` pixels, as BGRA: `fill` covers it and crops the
-/// overflow, `fit` shows all of it, `center` keeps its size; the plain colour shows around.
-fn fitted(image: &RgbaImage, fit: &str, (w, h): (i32, i32)) -> Vec<u8> {
+/// overflow, `fit` shows all of it, `center` keeps its size; `ground` shows around.
+fn fitted(image: &RgbaImage, fit: &str, (w, h): (i32, i32), ground: [u8; 3]) -> Vec<u8> {
     let (iw, ih) = (image.width() as f64, image.height() as f64);
     let (sx, sy) = (w as f64 / iw, h as f64 / ih);
     let k = match fit {
@@ -188,7 +268,7 @@ fn fitted(image: &RgbaImage, fit: &str, (w, h): (i32, i32)) -> Vec<u8> {
         &scaled
     };
     let (ox, oy) = ((w - sw as i32) / 2, (h - sh as i32) / 2);
-    let backdrop = [BACKDROP[2], BACKDROP[1], BACKDROP[0], 255];
+    let backdrop = [ground[2], ground[1], ground[0], 255];
     let mut out = backdrop.repeat((w * h) as usize);
     let (x0, x1) = (ox.max(0), (ox + sw as i32).min(w));
     let row = (sw * 4) as usize;
@@ -202,7 +282,7 @@ fn fitted(image: &RgbaImage, fit: &str, (w, h): (i32, i32)) -> Vec<u8> {
             if a == 255 {
                 to.copy_from_slice(&[rgba[2], rgba[1], rgba[0], 255]);
             } else {
-                to.copy_from_slice(&[over(rgba[2], BACKDROP[2]), over(rgba[1], BACKDROP[1]), over(rgba[0], BACKDROP[0]), 255]);
+                to.copy_from_slice(&[over(rgba[2], ground[2]), over(rgba[1], ground[1]), over(rgba[0], ground[0]), 255]);
             }
         }
     }
@@ -213,23 +293,36 @@ fn fitted(image: &RgbaImage, fit: &str, (w, h): (i32, i32)) -> Vec<u8> {
 mod tests {
     use super::*;
 
+    const BACKDROP: [u8; 3] = [28, 31, 36];
+
     fn at(pixels: &[u8], w: i32, (x, y): (i32, i32)) -> [u8; 3] {
         let i = ((y * w + x) * 4) as usize;
         [pixels[i + 2], pixels[i + 1], pixels[i]]
     }
 
     #[test]
+    fn blurring_keeps_the_mean_and_smooths_an_edge() {
+        let (w, h) = (64usize, 32usize);
+        let bgra: Vec<u8> = (0..w * h).flat_map(|i| if i % w < w / 2 { [0, 0, 255, 255] } else { [255, 0, 0, 255] }).collect();
+        let (rgba, sw, sh) = blurred_small(&bgra, w, h, 8, 1);
+        assert_eq!((sw, sh), (8, 4));
+        let red = |x: usize| rgba[(sh / 2 * sw + x) * 4];
+        assert!(red(0) > 200 && red(sw - 1) < 55, "the far ends keep their colours");
+        assert!(red(sw / 2 - 1) < 230 && red(sw / 2) > 25, "the edge is soft");
+    }
+
+    #[test]
     fn fits() {
         // A wide picture, red on the left half and blue on the right, on a square screen.
         let image = RgbaImage::from_fn(40, 20, |x, _| if x < 20 { image::Rgba([255, 0, 0, 255]) } else { image::Rgba([0, 0, 255, 255]) });
-        let fill = fitted(&image, "fill", (20, 20));
+        let fill = fitted(&image, "fill", (20, 20), BACKDROP);
         assert_eq!((at(&fill, 20, (0, 0)), at(&fill, 20, (19, 19))), ([255, 0, 0], [0, 0, 255]), "cropped at the sides");
-        let fit = fitted(&image, "fit", (20, 20));
+        let fit = fitted(&image, "fit", (20, 20), BACKDROP);
         assert_eq!(at(&fit, 20, (0, 0)), BACKDROP, "the plain colour above");
         assert_eq!((at(&fit, 20, (0, 10)), at(&fit, 20, (19, 10))), ([255, 0, 0], [0, 0, 255]));
-        let center = fitted(&image, "center", (60, 60));
+        let center = fitted(&image, "center", (60, 60), BACKDROP);
         assert_eq!((at(&center, 60, (5, 30)), at(&center, 60, (15, 30)), at(&center, 60, (45, 30))), (BACKDROP, [255, 0, 0], [0, 0, 255]));
         let clear = RgbaImage::from_pixel(2, 2, image::Rgba([255, 255, 255, 0]));
-        assert_eq!(at(&fitted(&clear, "fill", (2, 2)), 2, (0, 0)), BACKDROP, "see-through shows the colour");
+        assert_eq!(at(&fitted(&clear, "fill", (2, 2), BACKDROP), 2, (0, 0)), BACKDROP, "see-through shows the colour");
     }
 }

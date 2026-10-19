@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use subline_i18n::tr;
 
+pub mod commands;
 pub mod displays;
 pub mod file;
 mod i18n;
@@ -398,25 +399,63 @@ pub static KNOBS: &[Knob] = &[
     },
     flag("overview.fit", || tr!("setting-overview-fit"), false, || tr!("setting-overview-fit-about")),
     number("overview.zoom", || tr!("setting-overview-zoom"), 0.5, 0.2, 0.99, Unit::Times, || tr!("setting-overview-zoom-about")),
-    flag("overview.whole_fit", || tr!("setting-overview-whole-fit"), false, || tr!("setting-overview-whole-fit-about")),
+    flag("overview.whole_fit", || tr!("setting-overview-whole-fit"), true, || tr!("setting-overview-whole-fit-about")),
     number("overview.whole_zoom", || tr!("setting-overview-whole-zoom"), 0.25, 0.1, 0.9, Unit::Times, || tr!("setting-overview-whole-zoom-about")),
     Knob {
         key: "overview.follow",
         title: || tr!("setting-overview-follow"),
         kind: Kind::Choice(&["center", "reveal"]),
-        default: Value::Choice("reveal"),
+        default: Value::Choice("center"),
         unit: Unit::Plain,
         about: || tr!("setting-overview-follow-about"),
     },
     flag("overview.whole_follow", || tr!("setting-overview-whole-follow"), true, || tr!("setting-overview-whole-follow-about")),
-    number("overview.gap", || tr!("setting-overview-gap"), 0.04, 0.0, 0.1, Unit::ShorterSide, || tr!("setting-overview-gap-about")),
+    number("overview.gap", || tr!("setting-overview-gap"), 0.02, 0.0, 0.1, Unit::ShorterSide, || tr!("setting-overview-gap-about")),
     flag("overview.esc", || tr!("setting-overview-esc"), true, || tr!("setting-overview-esc-about")),
-    flag("overview.list", || tr!("setting-overview-list"), true, || tr!("setting-overview-list-about")),
+    flag("overview.list", || tr!("setting-overview-list"), false, || tr!("setting-overview-list-about")),
     flag("overview.labels", || tr!("setting-overview-labels"), true, || tr!("setting-overview-labels-about")),
+    Knob {
+        key: "overview.empty_style",
+        title: || tr!("setting-overview-empty-style"),
+        kind: Kind::Choice(&["hole", "translucent", "frosted", "cover", "pattern"]),
+        default: Value::Choice("translucent"),
+        unit: Unit::Plain,
+        about: || tr!("setting-overview-empty-style-about"),
+    },
+    Knob {
+        key: "overview.lifted_style",
+        title: || tr!("setting-overview-lifted-style"),
+        kind: Kind::Choice(&["follow", "hole", "translucent", "frosted"]),
+        default: Value::Choice("follow"),
+        unit: Unit::Plain,
+        about: || tr!("setting-overview-lifted-style-about"),
+    },
+    number("overview.frost_blur", || tr!("setting-overview-frost-blur"), 3.0, 1.0, 10.0, Unit::Plain, || tr!("setting-overview-frost-blur-about")),
+    number("overview.frost_dark", || tr!("setting-overview-frost-dark"), 0.12, 0.0, 0.8, Unit::Fraction, || tr!("setting-overview-frost-dark-about")),
+    number("overview.frost_light", || tr!("setting-overview-frost-light"), 0.16, 0.0, 0.5, Unit::Fraction, || tr!("setting-overview-frost-light-about")),
+    Knob {
+        key: "overview.labels_at",
+        title: || tr!("setting-overview-labels-at"),
+        kind: Kind::Choice(&["auto", "bottom"]),
+        default: Value::Choice("auto"),
+        unit: Unit::Plain,
+        about: || tr!("setting-overview-labels-at-about"),
+    },
     flag("moves.map", || tr!("setting-moves-map"), true, || tr!("setting-moves-map-about")),
-    number("moves.map_ms", || tr!("setting-moves-map-ms"), 700.0, 200.0, 3000.0, Unit::Ms, || tr!("setting-moves-map-ms-about")),
+    number("moves.map_ms", || tr!("setting-moves-map-ms"), 300.0, 200.0, 3000.0, Unit::Ms, || tr!("setting-moves-map-ms-about")),
     flag("moves.grid_fade", || tr!("setting-moves-grid-fade"), true, || tr!("setting-moves-grid-fade-about")),
     flag("moves.carry", || tr!("setting-moves-carry"), true, || tr!("setting-moves-carry-about")),
+    Knob {
+        key: "moves.easing",
+        title: || tr!("setting-moves-easing"),
+        kind: Kind::Choice(&["spring", "glide", "smooth", "snappy", "overshoot", "expo_out", "quint_out", "back_out", "elastic_out", "bounce_out", "custom"]),
+        default: Value::Choice("spring"),
+        unit: Unit::Plain,
+        about: || tr!("setting-moves-easing-about"),
+    },
+    number("moves.duration_ms", || tr!("setting-moves-duration-ms"), 240.0, 80.0, 10000.0, Unit::Ms, || tr!("setting-moves-duration-ms-about")),
+    text("moves.curve", || tr!("setting-moves-curve"), "0.3, 0, 0.2, 1", || tr!("setting-moves-curve-about")),
+    number("moves.zoom", || tr!("setting-moves-zoom"), 0.1, 0.0, 0.5, Unit::Fraction, || tr!("setting-moves-zoom-about")),
     Knob {
         key: "background.fit",
         title: || tr!("setting-background-fit"),
@@ -435,6 +474,9 @@ pub static KNOBS: &[Knob] = &[
     },
     flag("empty.follow_physical", || tr!("setting-empty-follow-physical"), true, || tr!("setting-empty-follow-physical-about")),
     flag("session.restore", || tr!("setting-session-restore"), true, || tr!("setting-session-restore-about")),
+    flag("launch.raise", || tr!("setting-launch-raise"), true, || tr!("setting-launch-raise-about")),
+    text("launch.terminal", || tr!("setting-launch-terminal"), "", || tr!("setting-launch-terminal-about")),
+    flag("home.frequent", || tr!("setting-home-frequent"), true, || tr!("setting-home-frequent-about")),
     flag("hints.handle", || tr!("setting-hints-handle"), true, || tr!("setting-hints-handle-about")),
     flag("hints.keyboard", || tr!("setting-hints-keyboard"), true, || tr!("setting-hints-keyboard-about")),
     flag("shell.strip", || tr!("setting-shell-strip"), true, || tr!("setting-shell-strip-about")),
@@ -443,7 +485,17 @@ pub static KNOBS: &[Knob] = &[
     flag("shell.edges", || tr!("setting-shell-edges"), true, || tr!("setting-shell-edges-about")),
     flag("dnd.edge_dwell", || tr!("setting-dnd-edge-dwell"), false, || tr!("setting-dnd-edge-dwell-about")),
     flag("notifications.server", || tr!("setting-notifications-server"), true, || tr!("setting-notifications-server-about")),
+    Knob {
+        key: "notifications.time_format",
+        title: || tr!("setting-notifications-time-format"),
+        kind: Kind::Choice(&["absolute", "relative"]),
+        default: Value::Choice("absolute"),
+        unit: Unit::Plain,
+        about: || tr!("setting-notifications-time-format-about"),
+    },
     flag("strip.ribbon_icons", || tr!("setting-strip-ribbon-icons"), true, || tr!("setting-strip-ribbon-icons-about")),
+    flag("strip.monitor", || tr!("setting-strip-monitor"), true, || tr!("setting-strip-monitor-about")),
+    text("strip.monitor_items", || tr!("setting-strip-monitor-items"), "cpu ram disk net gpu", || tr!("setting-strip-monitor-items-about")),
     Knob {
         key: "strip.grid_map",
         title: || tr!("setting-strip-grid-map"),
@@ -457,10 +509,18 @@ pub static KNOBS: &[Knob] = &[
     flag("panel.media_tab", || tr!("setting-panel-media-tab"), true, || tr!("setting-panel-media-tab-about")),
     flag("panel.tray_tab", || tr!("setting-panel-tray-tab"), true, || tr!("setting-panel-tray-tab-about")),
     Knob {
+        key: "control_center.layout",
+        title: || tr!("setting-control-center-layout"),
+        kind: Kind::Choice(&["tiles", "icons"]),
+        default: Value::Choice("icons"),
+        unit: Unit::Plain,
+        about: || tr!("setting-control-center-layout-about"),
+    },
+    Knob {
         key: "panel.system_style",
         title: || tr!("setting-panel-system-style"),
-        kind: Kind::Choice(&["list", "cards", "graphs", "dots"]),
-        default: Value::Choice("list"),
+        kind: Kind::Choice(&["follow", "list", "cards", "graphs", "dots"]),
+        default: Value::Choice("follow"),
         unit: Unit::Plain,
         about: || tr!("setting-panel-system-style-about"),
     },
@@ -472,6 +532,17 @@ pub static KNOBS: &[Knob] = &[
         unit: Unit::Plain,
         about: || tr!("setting-monitor-sensors-about"),
     },
+    flag("input_pad.auto", || tr!("setting-input-pad-auto"), false, || tr!("setting-input-pad-auto-about")),
+    flag("input_pad.ask", || tr!("setting-input-pad-ask"), false, || tr!("setting-input-pad-ask-about")),
+    number("input_pad.keys_share", || tr!("setting-input-pad-keys-share"), 0.5, 0.3, 0.7, Unit::Fraction, || tr!("setting-input-pad-keys-share-about")),
+    number("input_pad.speed", || tr!("setting-input-pad-speed"), 9.0, 2.0, 30.0, Unit::Plain, || tr!("setting-input-pad-speed-about")),
+    number("input_pad.scroll", || tr!("setting-input-pad-scroll"), 6.0, 1.0, 30.0, Unit::Plain, || tr!("setting-input-pad-scroll-about")),
+    number("input_pad.swipe_share", || tr!("setting-input-pad-swipe-share"), 0.75, 0.1, 2.0, Unit::Times, || tr!("setting-input-pad-swipe-share-about")),
+    number("input_pad.gesture_mm", || tr!("setting-input-pad-gesture-mm"), 3.0, 1.0, 10.0, Unit::Mm, || tr!("setting-input-pad-gesture-mm-about")),
+    number("input_pad.scroll_mm", || tr!("setting-input-pad-scroll-mm"), 1.5, 0.5, 6.0, Unit::Mm, || tr!("setting-input-pad-scroll-mm-about")),
+    number("input_pad.tap_ms", || tr!("setting-input-pad-tap-ms"), 220.0, 80.0, 500.0, Unit::Ms, || tr!("setting-input-pad-tap-ms-about")),
+    number("input_pad.tap_mm", || tr!("setting-input-pad-tap-mm"), 2.0, 0.5, 6.0, Unit::Mm, || tr!("setting-input-pad-tap-mm-about")),
+    number("input_pad.drag_ms", || tr!("setting-input-pad-drag-ms"), 180.0, 0.0, 500.0, Unit::Ms, || tr!("setting-input-pad-drag-ms-about")),
     flag("keyboard.follow_physical", || tr!("setting-keyboard-follow-physical"), true, || tr!("setting-keyboard-follow-physical-about")),
     flag("keyboard.auto_show", || tr!("setting-keyboard-auto-show"), true, || tr!("setting-keyboard-auto-show-about")),
     flag("keyboard.preview", || tr!("setting-keyboard-preview"), false, || tr!("setting-keyboard-preview-about")),
@@ -523,6 +594,7 @@ pub static KNOBS: &[Knob] = &[
         about: || tr!("setting-appearance-accent-about"),
     },
     color("appearance.accent_color", || tr!("setting-appearance-accent-color"), [0x35, 0x84, 0xe4], || tr!("setting-appearance-accent-color-about")),
+    text("appearance.look", || tr!("setting-appearance-look"), "dots", || tr!("setting-appearance-look-about")),
     flag("appearance.dark", || tr!("setting-appearance-dark"), true, || tr!("setting-appearance-dark-about")),
     flag("appearance.sync_apps", || tr!("setting-appearance-sync-apps"), true, || tr!("setting-appearance-sync-apps-about")),
     number("appearance.text_scale", || tr!("setting-appearance-text-scale"), 1.0, 0.8, 1.6, Unit::Times, || tr!("setting-appearance-text-scale-about")),
@@ -629,19 +701,29 @@ pub struct Settings {
     /// screen_shader); empty for none.
     pub display_shader: String,
     /// `[control_center] tiles`: the tiles shown, in order (names from `CONTROL_CENTER_TILES`);
-    /// None for all of them.
+    /// None for all of them but `CONTROL_CENTER_TILES_OFF`.
     pub control_center_tiles: Option<Vec<String>>,
     /// `[pip] rules`: windows that are picture in picture besides the browsers' own.
     pub pip_rules: Vec<pip::Rule>,
+    /// `[home] commands`, as written.
+    pub commands: Vec<commands::Command>,
 }
 
 /// Control center's tiles by their names in `[control_center] tiles`, in their order when it is
 /// not given.
-pub const CONTROL_CENTER_TILES: [&str; 12] = ["wifi", "bluetooth", "airplane", "rotation_lock", "keyboard", "do_not_disturb", "power_saver", "dark_style", "night_light", "microphone", "recording", "lock"];
+pub const CONTROL_CENTER_TILES: [&str; 13] = ["wifi", "bluetooth", "airplane", "rotation_lock", "keyboard", "do_not_disturb", "power_saver", "dark_style", "night_light", "microphone", "recording", "lock", "input_pad"];
+
+/// The tiles shown only where `[control_center] tiles` names them.
+pub const CONTROL_CENTER_TILES_OFF: [&str; 2] = ["lock", "input_pad"];
+
+/// The tiles shown when `[control_center] tiles` is not given, in their order.
+pub fn control_center_tiles_default() -> impl Iterator<Item = &'static str> {
+    CONTROL_CENTER_TILES.into_iter().filter(|t| !CONTROL_CENTER_TILES_OFF.contains(t))
+}
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), given: BTreeSet::new(), bindings: Vec::new(), workspace_names: Vec::new(), grid_names: BTreeMap::new(), grid_sizes: BTreeMap::new(), dock_pinned: Vec::new(), home_hidden: Vec::new(), background_image: String::new(), touch_output: String::new(), display_shader: String::new(), control_center_tiles: None, pip_rules: Vec::new() }
+        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), given: BTreeSet::new(), bindings: Vec::new(), workspace_names: Vec::new(), grid_names: BTreeMap::new(), grid_sizes: BTreeMap::new(), dock_pinned: Vec::new(), home_hidden: Vec::new(), background_image: String::new(), touch_output: String::new(), display_shader: String::new(), control_center_tiles: None, pip_rules: Vec::new(), commands: Vec::new() }
     }
 }
 
@@ -766,6 +848,10 @@ impl Settings {
                 }
                 if key == "pip.rules" {
                     settings.pip_rules = pip::read(value, &mut warnings);
+                    continue;
+                }
+                if key == "home.commands" {
+                    settings.commands = commands::read(value, &mut warnings);
                     continue;
                 }
                 if key == "touch.output" {
@@ -1677,14 +1763,14 @@ mod tests {
 
     #[test]
     fn the_system_tab_has_four_styles() {
-        assert_eq!(Settings::default().choice("panel.system_style"), "list");
-        for style in ["list", "cards", "graphs", "dots"] {
+        assert_eq!(Settings::default().choice("panel.system_style"), "follow", "the look says");
+        for style in ["follow", "list", "cards", "graphs", "dots"] {
             let (s, warnings) = Settings::parse(&format!("[panel]\nsystem_style = \"{style}\"\n"));
             assert!(warnings.is_empty(), "{warnings:?}");
             assert_eq!(s.choice("panel.system_style"), style);
         }
         let (s, warnings) = Settings::parse("[panel]\nsystem_style = \"pie\"\n");
-        assert_eq!((s.choice("panel.system_style"), warnings.len()), ("list", 1), "anything else is the list, with a warning");
+        assert_eq!((s.choice("panel.system_style"), warnings.len()), ("follow", 1), "anything else follows the look, with a warning");
     }
 
     #[test]
@@ -1759,15 +1845,16 @@ mod tests {
     fn the_overview_zoom_stays_in_its_range() {
         assert_eq!(Settings::default().number("overview.zoom"), 0.5);
         assert!(Settings::default().flag("overview.esc"), "Esc leaves the overview unless told not to");
-        assert!(Settings::default().flag("overview.list") && Settings::default().flag("overview.labels"), "the list and labels show unless turned off");
+        assert!(!Settings::default().flag("overview.list"), "the list is off unless asked for");
+        assert!(Settings::default().flag("overview.labels"), "the labels show unless turned off");
         assert!(!Settings::default().flag("overview.fit"), "two stages unless asked for one");
         assert_eq!(Settings::default().number("overview.whole_zoom"), 0.25);
-        assert_eq!(Settings::default().number("overview.gap"), 0.04);
+        assert_eq!(Settings::default().number("overview.gap"), 0.02);
         let (s, warnings) = Settings::parse("[overview]\ngap = 0\nfit = false\n");
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!((s.number("overview.gap"), s.flag("overview.fit")), (0.0, false));
         let (s, warnings) = Settings::parse("[overview]\ngap = 0.2\n");
-        assert_eq!((s.number("overview.gap"), warnings.len()), (0.04, 1));
+        assert_eq!((s.number("overview.gap"), warnings.len()), (0.02, 1));
         let (s, warnings) = Settings::parse("[overview]\nzoom = 0.3\n");
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(s.number("overview.zoom"), 0.3);

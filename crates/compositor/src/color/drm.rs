@@ -2,6 +2,9 @@
 //! client's ramp ask. Setting one is a blocking commit of that property alone that waits about a
 //! refresh, so while the colour fades it goes at most `SPACING` apart; the look it comes to
 //! rest at always goes.
+//!
+//! The CTM is never cleared, only set to the identity: msm makes a full modeset (the screen
+//! blinks) when a CRTC's CTM goes between none and some, and none of it between blobs.
 
 use std::{
     os::fd::AsFd,
@@ -31,7 +34,8 @@ pub struct Crtc {
 }
 
 impl Crtc {
-    pub fn new(drm: &impl Device, crtc: crtc::Handle) -> Self {
+    /// Found, with an identity CTM already set so the first modeset turns the screen on with one.
+    pub fn new(drm: &(impl Device + AsFd), crtc: crtc::Handle) -> Self {
         let mut found = Self { crtc, ctm: None, lut: None, sent: None, blobs: [None; 2], at: None };
         let Ok(props) = drm.get_properties(crtc) else { return found };
         let mut lut_size = None;
@@ -47,6 +51,9 @@ impl Crtc {
         }
         found.lut = lut.zip(lut_size);
         tracing::info!(?crtc, ctm = found.ctm.is_some(), lut = ?found.lut.map(|l| l.1), "colour properties");
+        if let Some(prop) = found.ctm {
+            found.blobs[0] = found.set(drm, prop, Some(bytes_of(&Matrix::IDENTITY.ctm())), None, "CTM");
+        }
         found
     }
 
@@ -54,7 +61,8 @@ impl Crtc {
         Hardware { ctm: self.ctm.is_some(), lut: self.lut.map(|l| l.1) }
     }
 
-    /// The session is back: what the CRTC holds is not known.
+    /// The session is back: what the CRTC holds is not known (another DRM master may have cleared
+    /// the CTM), so the next `apply` sends it all again.
     pub fn forget(&mut self) {
         self.sent = None;
     }
@@ -63,7 +71,7 @@ impl Crtc {
     pub fn apply(&mut self, drm: &(impl Device + AsFd), look: &Look, ramp: Option<&[u16]>, moving: bool, now: Instant) -> Path {
         let hardware = self.hardware();
         let path = hardware.path(look);
-        let ctm = (path == Path::Ctm).then_some(look.matrix);
+        let ctm = self.ctm.map(|_| if path == Path::Ctm { look.matrix } else { Matrix::IDENTITY });
         let lut = self.lut.and_then(|(_, size)| {
             let gains = if path == Path::Lut { look.matrix.gains() } else { [1.0; 3] };
             (path == Path::Lut || ramp.is_some()).then(|| subline_color::lut(size as usize, gains, ramp))

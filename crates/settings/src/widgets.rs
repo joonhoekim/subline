@@ -14,6 +14,55 @@ pub fn icon_button(icon: &str, tip: &str) -> gtk::Button {
     button
 }
 
+/// A radio's on-off row (Wi-Fi, Bluetooth). A switch moves its knob at once, but its colour
+/// stays with the radio, and a spinner turns, until the page says the radio is there: GTK's
+/// delayed state, so the wait shows on the switch itself.
+pub struct RadioRow {
+    pub row: adw::ActionRow,
+    switch: gtk::Switch,
+    spinner: gtk::Spinner,
+    showing: std::rc::Rc<std::cell::Cell<bool>>,
+}
+
+impl RadioRow {
+    pub fn new(title: &str) -> Self {
+        let row = adw::ActionRow::new();
+        row.set_title(title);
+        let spinner = gtk::Spinner::new();
+        spinner.set_visible(false);
+        row.add_suffix(&spinner);
+        let switch = gtk::Switch::new();
+        switch.set_valign(gtk::Align::Center);
+        row.add_suffix(&switch);
+        row.set_activatable_widget(Some(&switch));
+        Self { row, switch, spinner, showing: Default::default() }
+    }
+
+    /// `f` gets each switch the user makes; the state stays until `show` moves it.
+    pub fn connect_switched(&self, f: impl Fn(bool) + 'static) {
+        let showing = self.showing.clone();
+        self.switch.connect_state_set(move |_, on| {
+            if !showing.get() {
+                f(on);
+            }
+            gtk::glib::Propagation::Stop
+        });
+    }
+
+    /// The radio `on` or not, on its way to `turning`, or there; `busy` keeps the spinner after
+    /// the radio is there (Wi-Fi looking for a network), and `line` is under the title.
+    pub fn show(&self, on: bool, turning: Option<bool>, busy: bool, line: &str) {
+        self.showing.set(true);
+        self.switch.set_active(turning.unwrap_or(on));
+        self.switch.set_state(on);
+        self.showing.set(false);
+        self.switch.set_sensitive(turning.is_none());
+        self.spinner.set_visible(turning.is_some() || busy);
+        self.spinner.set_spinning(turning.is_some() || busy);
+        self.row.set_subtitle(line);
+    }
+}
+
 /// Ends a row with an arrow and makes it tappable: it opens something.
 pub fn navigable(row: &adw::ActionRow) {
     row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
