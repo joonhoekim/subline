@@ -121,6 +121,29 @@ fn top_edge_zones_follow_the_strip() {
 }
 
 #[test]
+fn a_short_flick_down_opens_control_center_and_a_short_slow_pull_does_not() {
+    let compositor = portrait();
+    compositor.wait_still();
+    // Control center here is about 200 px tall: a third of it is 0.043 of the screen.
+    let to = 0.032;
+    let slow: Vec<_> = (0..=50).map(|i| (i * 16_000, 0.95, 0.002 + (to - 0.002) * (i.min(40) as f64 / 40.0))).collect();
+    compositor.replay_finger(&slow);
+    compositor.wait_still();
+    assert!(!compositor.state().control_center, "a short slow pull goes back in");
+    let flick: Vec<_> = (0..=4).map(|i| (i * 16_000, 0.95, 0.002 + (to - 0.002) * i as f64 / 4.0)).collect();
+    compositor.replay_finger(&flick);
+    compositor.wait_still();
+    assert!(compositor.state().control_center, "the same distance flicked opens it");
+    let push = |ms| common::drag((0.8, 0.11), (0.8, 0.08), ms);
+    compositor.replay_finger(&[push(600), vec![(616_000, 0.8, 0.08), (800_000, 0.8, 0.08)]].concat());
+    compositor.wait_still();
+    assert!(compositor.state().control_center, "a short slow push leaves it out");
+    compositor.replay_finger(&push(48));
+    compositor.wait_still();
+    assert!(!compositor.state().control_center, "a short flick up closes it");
+}
+
+#[test]
 fn with_no_windows_the_overview_still_opens() {
     let compositor = Compositor::start_configured("952x1520", 0, common::TWO_STAGES);
     assert_eq!(compositor.state().view, View::Home, "a session starts at home");

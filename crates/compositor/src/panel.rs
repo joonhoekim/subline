@@ -497,7 +497,7 @@ impl Panel {
                 }
                 if finger.moved {
                     let velocity = pull.map_or(0.0, |p| p.velocity());
-                    self.release(kind, velocity, now, 0.0, omega);
+                    self.release(kind, velocity, now, cx.config.projection_decel_s, omega);
                 }
             }
             TouchEvent::Cancel => {
@@ -744,6 +744,10 @@ mod tests {
         assert!(panel.release(PanelKind::Notifications, 0.0, now, 0.0, 20.0), "closing, a third out opens it again");
         panel.drag(PanelKind::Notifications, 0.6);
         assert!(!panel.release(PanelKind::Notifications, 0.0, now, 0.0, 20.0), "open, a third in closes it");
+        panel.drag(PanelKind::Notifications, 0.2);
+        assert!(panel.release(PanelKind::Notifications, 1.0, now, 0.4, 20.0), "a flick opens it short of a third");
+        panel.drag(PanelKind::Notifications, 0.8);
+        assert!(!panel.release(PanelKind::Notifications, -1.0, now, 0.4, 20.0), "and closes it short of a third in");
     }
 
     #[test]

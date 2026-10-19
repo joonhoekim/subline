@@ -276,7 +276,8 @@ impl Subline {
             _ if !tapped_open && self.desk().shell.panel.shown(kind) => {
                 let height = self.extent(subline_gesture::Axis::Vertical);
                 let reveal_velocity = crate::gesture::carried(|p| self.panel_reveal_at(kind, p * height), progress, velocity);
-                self.desk_mut().shell.panel.release(kind, reveal_velocity, now, 0.0, omega);
+                let decel = self.recognizer.config.projection_decel_s;
+                self.desk_mut().shell.panel.release(kind, reveal_velocity, now, decel, omega);
             }
             _ => self.desk_mut().shell.panel.settle(kind, tapped_open, now, omega),
         }
