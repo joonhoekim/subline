@@ -866,6 +866,12 @@ pub struct AutoBrightness {
 pub struct Switcher {
     pub windows: Vec<u64>,
     pub picked: usize,
+    /// How much of the strip shows, in thousandths.
+    #[serde(default)]
+    pub shown: u32,
+    /// Where the highlight is on its way to the picked card, in thousandths of a card.
+    #[serde(default)]
+    pub pick: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

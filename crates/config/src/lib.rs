@@ -255,6 +255,7 @@ pub static KNOBS: &[Knob] = &[
     number("gesture.projection_decel_s", || tr!("setting-gesture-projection-decel-s"), 0.4, 0.1, 1.0, Unit::Seconds, || tr!("setting-gesture-projection-decel-s-about")),
     number("gesture.commit_fraction", || tr!("setting-gesture-commit-fraction"), 0.5, 0.2, 0.8, Unit::Fraction, || tr!("setting-gesture-commit-fraction-about")),
     number("gesture.menu_grow", || tr!("setting-gesture-menu-grow"), 0.85, 0.5, 1.0, Unit::Fraction, || tr!("setting-gesture-menu-grow-about")),
+    number("gesture.switcher_grow", || tr!("setting-gesture-switcher-grow"), 0.94, 0.5, 1.0, Unit::Fraction, || tr!("setting-gesture-switcher-grow-about")),
     number("gesture.dock_mm", || tr!("setting-gesture-dock-mm"), 25.0, 10.0, 60.0, Unit::Mm, || tr!("setting-gesture-dock-mm-about")),
     number("gesture.home_mm", || tr!("setting-gesture-home-mm"), 50.0, 20.0, 100.0, Unit::Mm, || tr!("setting-gesture-home-mm-about")),
     number("gesture.flick_mm_s", || tr!("setting-gesture-flick-mm-s"), 300.0, 100.0, 1000.0, Unit::MmPerSecond, || tr!("setting-gesture-flick-mm-s-about")),

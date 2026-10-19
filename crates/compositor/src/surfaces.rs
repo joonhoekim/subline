@@ -348,7 +348,7 @@ pub const SURFACES: &[Surface] = &[
     row(Cursor, None, None, None, None),
     row(DragIcon, None, None, None, None),
     row(Osd, Some("cursor+osd"), None, None, None),
-    row(Switcher, Some("switcher"), None, None, None),
+    row(Switcher, Some("switcher"), None, None, Some(7)),
     row(Chooser, None, Some(0), None, Some(5)),
     row(Overlay, Some("overlay"), Some(3), None, None),
     row(Strip, Some("strip"), None, None, None),
@@ -509,6 +509,7 @@ impl Subline {
                 Panel => self.pages_tick(now),
                 Chooser => self.chooser_tick(now),
                 Pip => self.pip_tick(now),
+                Switcher => self.switcher.tick(now),
                 _ => {}
             }
         }
@@ -538,6 +539,7 @@ impl Subline {
             Panel => self.pages_animating(),
             Osd => self.osd.animating(self.frame),
             Chooser => self.chooser.animating(),
+            Switcher => self.switcher.animating(),
             Pip => self.pip.animating(),
             _ => false,
         })
@@ -665,7 +667,7 @@ mod tests {
         let modal: Vec<SurfaceId> = claim_order().iter().copied().filter(|id| id.takes_part(true)).collect();
         assert_eq!(modal, [Osk, Modal], "the keyboard, then the greeter or the lock");
         assert_eq!(display_ticks(), [Panel, Cover, Overview, Dock, Windows, Tiles, MoveMap]);
-        assert_eq!(ticks(), [Osk, Home, Modal, Launch, Panel, Chooser, Pip]);
+        assert_eq!(ticks(), [Osk, Home, Modal, Launch, Panel, Chooser, Pip, Switcher]);
         let drawn_in_modal: Vec<SurfaceId> = stack.into_iter().filter(|id| id.takes_part(true)).collect();
         assert_eq!(drawn_in_modal, [Cursor, Osk, Modal]);
     }

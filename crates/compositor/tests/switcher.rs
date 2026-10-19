@@ -85,3 +85,45 @@ fn alt_tab_goes_back_through_the_windows_by_when_they_were_used() {
     wait_for("test.c again", || (compositor.focused_app()? == "test.c").then_some(()));
     assert_eq!(strip(&compositor), None);
 }
+
+#[test]
+fn the_strip_comes_and_fades_and_its_highlight_slides() {
+    let compositor = Compositor::start_fixed("1520x952", 0);
+    let _a = open(&compositor, "test.a", 0xffcc3333);
+    let _b = open(&compositor, "test.b", 0xff33cc33);
+    let c = open(&compositor, "test.c", 0xff3333cc);
+    compositor.wait_still();
+    assert_eq!(compositor.screenshot().pixel((760, 476)), [0x33, 0x33, 0xcc]);
+
+    key(&compositor, ALT, true);
+    tap(&compositor, TAB);
+    let s = compositor.state().switcher.unwrap();
+    assert_eq!((s.picked, s.pick), (1, 1000), "it comes with the highlight on the one before");
+    compositor.wait_still();
+    let s = compositor.state().switcher.unwrap();
+    assert_eq!((s.shown, s.pick), (1000, 1000), "all the way in");
+
+    tap(&compositor, TAB);
+    tap(&compositor, TAB);
+    let mut path = Vec::new();
+    loop {
+        let state = compositor.state();
+        path.push(state.switcher.as_ref().unwrap().pick);
+        if !state.animating {
+            break;
+        }
+    }
+    assert!(path.iter().all(|p| *p <= 2000), "between the cards: {path:?}");
+    assert_eq!((compositor.state().switcher.unwrap().picked, path.last().copied()), (0, Some(0)), "around to the first");
+
+    // Let go, it is down at once for the keys while it fades.
+    tap(&compositor, ESC);
+    assert_eq!(strip(&compositor), None);
+    key(&compositor, ALT, false);
+    let before = c.text.keys.lock().unwrap().len();
+    tap(&compositor, A);
+    c.caught_up();
+    wait_for("the letter", || c.text.keys.lock().unwrap()[before..].iter().any(|k| k.0 == A).then_some(()));
+    compositor.wait_still();
+    assert_eq!(compositor.screenshot().pixel((760, 476)), [0x33, 0x33, 0xcc], "and gone");
+}
