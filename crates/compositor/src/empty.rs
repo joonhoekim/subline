@@ -176,15 +176,12 @@ impl Empty {
         self.raise.pull_within(base - dy / height as f64, crate::theme::GIVE);
     }
 
-    /// Where a finger let go at `velocity` (down positive, logical px/s) sends home: up or not,
-    /// and the speed it goes on with.
-    pub fn release(&self, velocity: f64, height: i32, config: &subline_gesture::Config, now: Instant) -> (bool, f64) {
-        let (decel, fraction) = (config.projection_decel_s, config.commit_fraction);
-        let v = -velocity / height as f64;
-        let raise = &self.raise;
-        let up = raise.opens(now, v, decel, if raise.target() == 0.0 { fraction } else { 1.0 - fraction });
-        let inside = (0.0..=1.0).contains(&raise.value(now));
-        (up, if inside { v } else { 0.0 })
+    /// A finger let go at `velocity` (down positive, logical px/s) on workspace `active`: home goes
+    /// up or not, as returned.
+    pub fn release(&mut self, velocity: f64, height: i32, config: &subline_gesture::Config, active: usize, now: Instant) -> bool {
+        self.at = active;
+        let (decel, fraction, omega) = (config.projection_decel_s, config.commit_fraction, config.spring_omega);
+        self.raise.release(-velocity / height as f64, now, decel, fraction, omega)
     }
 
     fn cover_key(cx: &Cx, index: usize, scale: f64) -> CoverKey {
@@ -334,6 +331,10 @@ impl Subline {
     pub fn empty_raise(&mut self, up: bool, velocity: f64) {
         let (now, omega, active) = (Instant::now(), self.recognizer.config.spring_omega, self.layout().active_workspace());
         self.desk_mut().empty.raise_to(up, velocity, active, now, omega);
+        self.empty_raised(up);
+    }
+
+    fn empty_raised(&mut self, up: bool) {
         if !up {
             self.home_search_end();
         }
@@ -359,8 +360,9 @@ impl Subline {
     /// `velocity`: the finger's, down positive, logical px/s.
     pub fn empty_drag_end(&mut self, velocity: f64) {
         let Some(view) = self.viewport() else { return };
-        let (up, v) = self.desk().empty.release(velocity, view.size.h, &self.recognizer.config, Instant::now());
-        self.empty_raise(up, v);
+        let (config, active) = (self.recognizer.config.clone(), self.layout().active_workspace());
+        let up = self.desk_mut().empty.release(velocity, view.size.h, &config, active, Instant::now());
+        self.empty_raised(up);
     }
 
     /// The bottom edge pulled `progress` of the screen's height up over the content.

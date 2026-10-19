@@ -33,6 +33,20 @@ pub struct Ease {
     pub seconds: f64,
 }
 
+impl Ease {
+    /// How far along (0..1) and how fast (per second) it is `elapsed` seconds in, sooner when
+    /// motion is reduced; at the end it rests on 1.
+    pub fn at(&self, elapsed: f64) -> (f64, f64) {
+        let seconds = self.seconds / pace();
+        let x = elapsed.max(0.0) / seconds;
+        if x >= 1.0 {
+            return (1.0, 0.0);
+        }
+        let (position, slope) = self.curve.at(x);
+        (position, slope / seconds)
+    }
+}
+
 /// How far along a timed move is at each moment, 0 at the start and 1 at the end.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Curve {
@@ -153,6 +167,11 @@ pub fn pace() -> f64 {
     f64::from_bits(PACE.load(std::sync::atomic::Ordering::Relaxed))
 }
 
+/// Motion is reduced: what moves by itself may move less, not only sooner.
+pub fn reduced() -> bool {
+    pace() > 1.0
+}
+
 pub const SETTLED_PX: f64 = 0.5;
 /// For a 0-to-1 slide.
 pub const SETTLED: f64 = 0.001;
@@ -260,7 +279,8 @@ impl Slide {
         self.motion.release(velocity, now, omega);
     }
 
-    /// To `target` from what is on screen, keeping its speed.
+    /// To `target` from what is on screen, keeping its speed. Held, it stays held where it is;
+    /// let go of it first (as `Reveal::aim` does) to have it move.
     pub fn aim(&mut self, target: f64, now: Instant, omega: f64) {
         self.motion.shift(self.target - target, now, omega);
         self.target = target;
@@ -398,6 +418,15 @@ impl Reveal {
         self.slide.hold(value);
     }
 
+    /// A finger lands on it: held where it is drawn, still heading for its target as far as
+    /// `release` and `aim` know, so a tap that does not move it can send it on. Where it stood and
+    /// that target.
+    pub fn grab(&mut self, now: Instant) -> (f64, f64) {
+        let value = self.value(now);
+        self.slide.hold(value);
+        (value, self.target())
+    }
+
     /// Held at `raw`, giving past all the way out.
     pub fn pull(&mut self, raw: f64, give: f64) {
         self.slide.hold(Self::past_open(raw, give));
@@ -415,6 +444,24 @@ impl Reveal {
 
     pub fn go(&mut self, open: bool, velocity: f64, now: Instant, omega: f64) {
         self.slide.go(if open { 1.0 } else { 0.0 }, velocity, now, omega);
+    }
+
+    /// Let go at `velocity` (reveal/s): open if carried past `fraction` of the way from where it
+    /// was heading, so the way back takes as much as the way there. Past either end it goes on
+    /// still. Returns whether it opens.
+    pub fn release(&mut self, velocity: f64, now: Instant, decel_s: f64, fraction: f64, omega: f64) -> bool {
+        let open = self.opens(now, velocity, decel_s, if self.target() == 0.0 { fraction } else { 1.0 - fraction });
+        let inside = (0.0..=1.0).contains(&self.value(now));
+        self.go(open, if inside { velocity } else { 0.0 }, now, omega);
+        open
+    }
+
+    /// Open or away from what is on screen, keeping its speed; held, it is let go of first.
+    pub fn aim(&mut self, open: bool, now: Instant, omega: f64) {
+        if self.is_held() {
+            self.slide.motion.release(0.0, now, omega);
+        }
+        self.slide.aim(if open { 1.0 } else { 0.0 }, now, omega);
     }
 
     pub fn settled(&mut self, now: Instant, within: f64) -> bool {
@@ -575,6 +622,84 @@ mod tests {
         assert!(r.is_open() && r.is_moving());
         let h = Reveal::held(0.4);
         assert_eq!((h.value(now), h.target()), (0.4, 0.0));
+    }
+
+    fn later(now: Instant, ms: u64) -> Instant {
+        now + std::time::Duration::from_millis(ms)
+    }
+
+    #[test]
+    fn a_grabbed_reveal_holds_where_it_is_drawn() {
+        let now = Instant::now();
+        let mut r = Reveal::at(0.0);
+        r.go(true, 0.0, now, 20.0);
+        let mid = later(now, 60);
+        let drawn = r.value(mid);
+        assert!(drawn > 0.0 && drawn < 1.0, "{drawn}");
+        assert_eq!(r.grab(mid), (drawn, 1.0));
+        assert!(r.is_held() && r.is_open());
+        assert_eq!(r.value(later(now, 500)), drawn, "held, it does not move on");
+        r.aim(true, mid, 20.0);
+        assert!(!r.is_held() && (r.value(mid) - drawn).abs() < 1e-9, "a tap sends it on from there");
+    }
+
+    #[test]
+    fn a_flick_opens_a_reveal_short_of_the_fraction() {
+        let now = Instant::now();
+        let mut r = Reveal::held(0.1);
+        assert!(r.release(5.0, now, 0.1, 1.0 / 3.0, 20.0), "projected past a third");
+        let mut r = Reveal::held(0.1);
+        assert!(!r.release(0.0, now, 0.1, 1.0 / 3.0, 20.0));
+        let mut r = Reveal::at(1.0);
+        r.hold(0.9);
+        assert!(!r.release(-10.0, now, 0.1, 1.0 / 3.0, 20.0), "a flick back closes it");
+    }
+
+    #[test]
+    fn a_reveal_lets_go_relative_to_where_it_was_heading() {
+        let now = Instant::now();
+        let mut closed = Reveal::held(0.5);
+        let mut open = Reveal::at(1.0);
+        open.hold(0.5);
+        assert!(!closed.release(0.0, now, 0.1, 0.6, 20.0), "half way is not 0.6 of the way out");
+        assert!(open.release(0.0, now, 0.1, 0.6, 20.0), "nor 0.6 of the way back");
+    }
+
+    #[test]
+    fn a_reveal_carries_speed_only_from_within_its_ends() {
+        let now = Instant::now();
+        let mut r = Reveal::held(0.5);
+        r.release(3.0, now, 0.1, 0.25, 20.0);
+        assert!((r.slide.motion.velocity(now) - 3.0).abs() < 1e-9);
+        let mut r = Reveal::held(1.05);
+        r.release(3.0, now, 0.1, 0.25, 20.0);
+        assert_eq!(r.slide.motion.velocity(now), 0.0);
+        let mut r = Reveal::held(-0.05);
+        r.release(-3.0, now, 0.1, 0.25, 20.0);
+        assert_eq!(r.slide.motion.velocity(now), 0.0);
+    }
+
+    #[test]
+    fn aiming_a_held_reveal_lets_go_of_it() {
+        let now = Instant::now();
+        let mut r = Reveal::held(0.4);
+        r.aim(true, now, 20.0);
+        assert!(!r.is_held() && r.is_moving() && r.is_open());
+        assert!((r.value(now) - 0.4).abs() < 1e-9);
+        assert!(r.value(later(now, 50)) > 0.4);
+    }
+
+    #[test]
+    fn turning_a_reveal_around_keeps_its_speed() {
+        let now = Instant::now();
+        let mut r = Reveal::at(0.0);
+        r.go(true, 0.0, now, 20.0);
+        let mid = later(now, 40);
+        let (value, velocity) = (r.value(mid), r.slide.motion.velocity(mid));
+        assert!(velocity > 0.0);
+        r.aim(false, mid, 20.0);
+        assert!(!r.is_open());
+        assert!((r.value(mid) - value).abs() < 1e-9 && (r.slide.motion.velocity(mid) - velocity).abs() < 1e-9);
     }
 
     #[test]

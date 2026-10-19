@@ -205,7 +205,7 @@ impl GridFade {
     /// How big the grid come to is drawn: from a little smaller (or larger) to its size; the
     /// same throughout while motion is reduced.
     pub fn lean(&self, now: Instant) -> f64 {
-        if crate::motion::pace() > 1.0 {
+        if crate::motion::reduced() {
             return 1.0;
         }
         let from = if self.forward { LEAN } else { 1.0 / LEAN };
