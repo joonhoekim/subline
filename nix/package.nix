@@ -30,6 +30,8 @@ let
       ../tools/lock-styles
       # And the keyboard-shape examples.
       ../tools/osk-layouts
+      # And the looks subline-look's tests read.
+      ../tools/looks
       # Recorded touches the gesture tests replay.
       ../traces
     ];
