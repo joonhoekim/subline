@@ -349,8 +349,8 @@ impl Dock {
         let hide = &mut self.hide;
         match cells {
             Some((true, share)) => *hide = Reveal::held((share / FADE_SPAN).min(1.0)),
-            Some((false, _)) if hide.target() != 1.0 => hide.go(true, 0.0, now, omega * FADE_OUT),
-            None if hide.target() != 0.0 || hide.is_held() => hide.go(false, 0.0, now, omega * FADE_IN),
+            Some((false, _)) if hide.target() != 1.0 => hide.aim(true, now, omega * FADE_OUT),
+            None if hide.target() != 0.0 || hide.is_held() => hide.aim(false, now, omega * FADE_IN),
             _ => {}
         }
         hide.settled(now, crate::motion::SETTLED);

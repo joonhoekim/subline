@@ -354,7 +354,7 @@ impl crate::panel::Panel {
     pub(super) fn cc_detail_tap(&mut self, cx: &mut Cx, kit: &mut crate::panel::PageKit, detail: Detail, hit: Hit, rows: &[Row]) {
         let (now, omega) = (std::time::Instant::now(), cx.config.spring_omega);
         match hit {
-            Hit::Back => self.cc.back(0.0, now, omega),
+            Hit::Back => self.cc.back(None, now, omega),
             Hit::Switch(_) => {
                 if let Some(tile) = detail.row().switch {
                     self.cc_tile_tap(cx, kit, tile);
@@ -376,9 +376,14 @@ impl crate::panel::Panel {
                     Act::Password(key) => {
                         let open = self.cc.password.as_ref().is_none_or(|(k, r)| *k != key || r.target() < 0.5);
                         if open {
-                            let mut reveal = Reveal::at(0.0);
-                            reveal.go(true, 0.0, now, omega);
-                            self.cc.password = Some((key, reveal));
+                            match &mut self.cc.password {
+                                Some((k, reveal)) if *k == key => reveal.aim(true, now, omega),
+                                _ => {
+                                    let mut reveal = Reveal::at(0.0);
+                                    reveal.aim(true, now, omega);
+                                    self.cc.password = Some((key, reveal));
+                                }
+                            }
                         } else {
                             self.cc_password_close(now, omega);
                         }
@@ -409,7 +414,7 @@ impl crate::panel::Panel {
 
     pub(super) fn cc_password_close(&mut self, now: std::time::Instant, omega: f64) {
         if let Some((_, reveal)) = &mut self.cc.password {
-            reveal.go(false, 0.0, now, omega);
+            reveal.aim(false, now, omega);
         }
     }
 }

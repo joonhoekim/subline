@@ -88,7 +88,7 @@ impl Notes {
             None => Reveal::at(0.0),
         };
         let mut banner = Banner { id, reveal, until: (!critical).then(|| now + BANNER_TIME) };
-        banner.reveal.go(true, 0.0, now, omega);
+        banner.reveal.aim(true, now, omega);
         let until = banner.until;
         self.banner = Some(banner);
         until
@@ -99,7 +99,7 @@ impl Notes {
     pub(super) fn banner_tick(&mut self, held: bool, panel: bool, now: Instant, omega: f64) -> Option<u32> {
         let banner = self.banner.as_mut()?;
         if !held && (panel || banner.until.is_some_and(|u| u <= now)) && banner.reveal.is_open() {
-            banner.reveal.go(false, 0.0, now, omega);
+            banner.reveal.aim(false, now, omega);
         }
         if banner.reveal.settled(now, REVEAL_SETTLED) && banner.reveal.target() == 0.0 {
             let id = banner.id;
@@ -198,7 +198,7 @@ impl NotesView {
 
     /// A group opened (laid out) or folded back into its stack.
     pub(super) fn open_group(&mut self, key: String, open: bool, now: Instant, omega: f64) {
-        self.groups.entry(key).or_insert_with(|| Slide::at(0.0)).go(if open { 1.0 } else { 0.0 }, 0.0, now, omega);
+        self.groups.entry(key).or_insert_with(|| Slide::at(0.0)).aim(if open { 1.0 } else { 0.0 }, now, omega);
     }
 
     /// Groups the panel no longer shows, or that folded back or went down to one card, are
@@ -259,13 +259,10 @@ impl Subline {
         let Some((places, h)) = self.notes_places(now) else { return };
         for note in &mut self.notes.list {
             if let (Some(old), Some(new)) = (was.get(&note.id), places.get(&note.id)) {
-                note.y.hold(note.y.value(now) + old - new);
-                note.y.go(0.0, 0.0, now, omega);
+                note.y.motion.shift(old - new, now, omega);
             }
         }
-        let height = self.desk().shell.panel.notes.height.value(now);
-        self.desk_mut().shell.panel.notes.height.hold(height + was_h - h);
-        self.desk_mut().shell.panel.notes.height.go(0.0, 0.0, now, omega);
+        self.desk_mut().shell.panel.notes.height.motion.shift(was_h - h, now, omega);
         self.layouts_changed();
     }
 

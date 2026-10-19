@@ -149,8 +149,13 @@ impl TrayView {
         self.depth.motion.is_moving() || self.scroll.slide.motion.is_moving()
     }
 
-    fn go(&mut self, level: usize, velocity: f64, now: Instant, omega: f64) {
-        self.depth.go(level as f64, velocity, now, omega);
+    /// To step `level`, thrown at `velocity` by a finger or else keeping the speed it has.
+    fn go(&mut self, level: usize, velocity: Option<f64>, now: Instant, omega: f64) {
+        match velocity {
+            Some(velocity) => self.depth.go(level as f64, velocity, now, omega),
+            None if self.depth.is_held() => self.depth.go(level as f64, 0.0, now, omega),
+            None => self.depth.aim(level as f64, now, omega),
+        }
         self.scroll = Scroller::default();
     }
 
@@ -172,7 +177,7 @@ impl TrayView {
         if let Some((key, path)) = &mut self.menu {
             if tray.item(key).is_none() {
                 self.menu = None;
-                self.go(0, 0.0, now, omega);
+                self.go(0, None, now, omega);
                 return true;
             }
             if let Some(root) = tray.menu_of(key) {
@@ -180,7 +185,7 @@ impl TrayView {
                 if found < path.len() {
                     path.truncate(found);
                     if self.depth.target > (found + 1) as f64 {
-                        self.go(found + 1, 0.0, now, omega);
+                        self.go(found + 1, None, now, omega);
                     }
                 }
             }

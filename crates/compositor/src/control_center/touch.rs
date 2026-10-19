@@ -147,7 +147,7 @@ impl crate::panel::Panel {
                     if stay {
                         self.cc.depth.go(true, velocity, now, omega);
                     } else {
-                        self.cc.back(velocity, now, omega);
+                        self.cc.back(Some(velocity), now, omega);
                     }
                     cx.redraw();
                     return true;
@@ -165,7 +165,7 @@ impl crate::panel::Panel {
                     scroll.settle(now, omega);
                     if self.cc.depth.is_held() {
                         let back = self.cc.depth.value(now) < 0.5;
-                        self.cc.depth.go(!back, 0.0, now, omega);
+                        self.cc.depth.aim(!back, now, omega);
                     }
                 }
             }
@@ -184,7 +184,7 @@ impl crate::panel::Panel {
                 if let Some(menu) = tile.row().menu {
                     let reveal = &mut self.cc.expand[menu as usize];
                     let open = reveal.target() <= 0.5;
-                    reveal.go(open, 0.0, now, omega);
+                    reveal.aim(open, now, omega);
                 }
             }
             Hit::Menu(menu) => (menu.row().tap)(cx),
@@ -230,7 +230,7 @@ impl crate::panel::Panel {
         }
         if self.cc.depth.is_held() {
             let back = self.cc.depth.value(now) < 0.5;
-            self.cc.depth.go(!back, 0.0, now, omega);
+            self.cc.depth.aim(!back, now, omega);
         }
     }
 
@@ -243,7 +243,7 @@ impl crate::panel::Panel {
         }
         let slide = &mut self.cc.scroll[body].slide;
         let target = (slide.target + dy).clamp(0.0, layout.scroll_max[body]);
-        slide.go(target, 0.0, Instant::now(), cx.config.spring_omega);
+        slide.aim(target, Instant::now(), cx.config.spring_omega);
         true
     }
 
@@ -268,7 +268,7 @@ impl crate::panel::Panel {
         }
         let (now, omega) = (Instant::now(), cx.config.spring_omega);
         if sym == Keysym::Escape && self.cc.detail_shown().is_some() {
-            self.cc.back(0.0, now, omega);
+            self.cc.back(None, now, omega);
             cx.redraw();
             return true;
         }

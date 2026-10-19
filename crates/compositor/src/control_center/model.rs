@@ -145,7 +145,7 @@ impl CcView {
             }
         }
         for scroll in &mut self.scroll {
-            scroll.slide.settled(now, crate::motion::SETTLED);
+            scroll.slide.settled(now, crate::motion::SETTLED_PX);
         }
     }
 
@@ -191,14 +191,17 @@ impl CcView {
         }
         self.detail = Some(detail);
         self.power_menu = false;
-        let velocity = if self.depth.is_held() { 0.0 } else { self.depth.slide.motion.velocity(now) };
-        self.depth.go(true, velocity, now, omega);
+        self.depth.aim(true, now, omega);
     }
 
-    pub(super) fn back(&mut self, velocity: f64, now: Instant, omega: f64) {
-        self.depth.go(false, velocity, now, omega);
+    /// Back to the tiles, thrown at `velocity` by a finger or else keeping the speed it has.
+    pub(super) fn back(&mut self, velocity: Option<f64>, now: Instant, omega: f64) {
+        match velocity {
+            Some(velocity) => self.depth.go(false, velocity, now, omega),
+            None => self.depth.aim(false, now, omega),
+        }
         if let Some((_, reveal)) = &mut self.password {
-            reveal.go(false, 0.0, now, omega);
+            reveal.aim(false, now, omega);
         }
     }
 }
@@ -324,7 +327,7 @@ impl Subline {
                     (None, Some(menu)) => {
                         let reveal = &mut cc.expand[menu as usize];
                         let open = reveal.target() <= 0.5;
-                        reveal.go(open, 0.0, now, omega);
+                        reveal.aim(open, now, omega);
                     }
                     (None, None) => {}
                 }
@@ -391,11 +394,26 @@ mod tests {
         cc.open_detail(Detail::Bluetooth, now, 20.0);
         assert_eq!(cc.body(), 1);
         cc.tick(true, Vec::new(), later);
-        cc.back(0.0, later, 20.0);
+        cc.back(None, later, 20.0);
         assert_eq!(cc.body(), 0);
         cc.tick(true, Vec::new(), later);
         assert_eq!(cc.detail, Some(Detail::Bluetooth), "still sliding away");
         cc.tick(true, Vec::new(), later + Duration::from_secs(5));
         assert_eq!(cc.detail, None);
+    }
+
+    #[test]
+    fn going_back_on_the_way_in_keeps_the_speed() {
+        let now = Instant::now();
+        let mut cc = CcView::default();
+        cc.open_detail(Detail::Wifi, now, 20.0);
+        let soon = now + Duration::from_millis(30);
+        let (value, velocity) = (cc.depth.value(soon), cc.depth.slide.motion.velocity(soon));
+        assert!(velocity > 1.0);
+        cc.back(None, soon, 20.0);
+        assert!((cc.depth.value(soon) - value).abs() < 1e-9 && (cc.depth.slide.motion.velocity(soon) - velocity).abs() < 1e-9, "no jump in place or speed");
+        assert_eq!(cc.depth.target(), 0.0);
+        cc.open_detail(Detail::Wifi, soon, 20.0);
+        assert!((cc.depth.slide.motion.velocity(soon) - velocity).abs() < 1e-9, "nor turning in again");
     }
 }

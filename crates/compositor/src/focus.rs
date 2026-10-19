@@ -55,6 +55,8 @@ pub struct Highlight {
     focus: Option<Window>,
     /// The line's offset from its window's rect while it moves over: x, y, w, h (logical px of the layout).
     rect: [Motion; 4],
+    /// Where the focused window was at the last layout, for the line to leave from once it is gone.
+    at: Option<Rectangle<f64, Logical>>,
     edges: [Piece; 4],
     /// How dimmed each window is, 0 to 1 (times the strength).
     dims: Vec<(Window, Slide, Piece)>,
@@ -75,12 +77,12 @@ impl Highlight {
         let focus = layout.active_window().cloned();
         let windows: Vec<Window> = layout.windows().cloned().collect();
         if self.shown.target != shown {
-            self.shown.go(shown, 0.0, now, omega);
+            self.shown.aim(shown, now, omega);
         }
 
         if focus != self.focus {
             let geometry = |w: &Option<Window>| w.as_ref().and_then(|w| space.element_geometry(w)).map(|g| g.to_f64());
-            match (geometry(&self.focus), geometry(&focus)) {
+            match (geometry(&self.focus).or(self.at), geometry(&focus)) {
                 (Some(old), Some(new)) => {
                     let delta = [old.loc.x - new.loc.x, old.loc.y - new.loc.y, old.size.w - new.size.w, old.size.h - new.size.h];
                     for (m, d) in self.rect.iter_mut().zip(delta) {
@@ -91,12 +93,13 @@ impl Highlight {
             }
             self.focus = focus.clone();
         }
+        self.at = focus.as_ref().and_then(|w| space.element_geometry(w)).map(|g| g.to_f64());
 
         self.dims.retain(|(w, ..)| windows.contains(w));
         for window in windows {
             let target = if Some(&window) == focus.as_ref() { 0.0 } else { 1.0 };
             match self.dims.iter_mut().find(|(w, ..)| *w == window) {
-                Some((_, slide, _)) if slide.target != target => slide.go(target, 0.0, now, omega),
+                Some((_, slide, _)) if slide.target != target => slide.aim(target, now, omega),
                 Some(_) => {}
                 None => self.dims.push((window, Slide::at(target), Piece::default())),
             }

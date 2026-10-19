@@ -33,7 +33,7 @@ pub(super) static BUTTONS: [ButtonRow; 3] = [
         icon: "system-shutdown-symbolic",
         tap: |panel, cx| {
             panel.cc.power_menu = !panel.cc.power_menu;
-            panel.cc.back(0.0, std::time::Instant::now(), cx.config.spring_omega);
+            panel.cc.back(None, std::time::Instant::now(), cx.config.spring_omega);
         },
     },
     ButtonRow {

@@ -255,7 +255,7 @@ impl Chooser {
                         } else if !sheet.rect.to_f64().contains(start) {
                             open.answer(None, 0.0, now, omega);
                         } else {
-                            open.reveal.go(true, 0.0, now, omega);
+                            open.reveal.aim(true, now, omega);
                         }
                     }
                     Some(Axis::Vertical) => {
@@ -266,12 +266,12 @@ impl Chooser {
                             open.answer(None, velocity, now, omega);
                         }
                     }
-                    Some(Axis::Horizontal) => open.reveal.go(true, 0.0, now, omega),
+                    Some(Axis::Horizontal) => open.reveal.aim(true, now, omega),
                 }
             }
             TouchEvent::Cancel => {
                 open.touch = None;
-                open.reveal.go(true, 0.0, now, omega);
+                open.reveal.aim(true, now, omega);
                 cx.redraw();
             }
             TouchEvent::Frame => {}
@@ -390,7 +390,7 @@ impl Subline {
         }
         let thumbs: Vec<Output> = cards.iter().filter_map(|c| if let Of::Display(o) = &c.of { Some(o.clone()) } else { None }).collect();
         let mut reveal = Reveal::at(0.0);
-        reveal.go(true, 0.0, Instant::now(), self.recognizer.config.spring_omega);
+        reveal.aim(true, Instant::now(), self.recognizer.config.spring_omega);
         self.switcher_cancel();
         self.chooser.open = Some(Open { output, cards, at: 0, reveal, answer: Some((answer, who)), touch: None, thumbs: thumbs.clone() });
         for o in &thumbs {

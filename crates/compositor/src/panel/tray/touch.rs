@@ -15,11 +15,11 @@ use crate::theme::{GIVE, LONG_PRESS, PANEL_GIVE};
 impl Panel {
     pub(super) fn tray_open_menu(&mut self, providers: &Providers, key: &str, now: Instant, omega: f64) {
         self.tray.menu = Some((key.to_owned(), Vec::new()));
-        self.tray.go(1, 0.0, now, omega);
+        self.tray.go(1, None, now, omega);
         providers.tray_command(TrayCommand::OpenMenu(key.to_owned()));
     }
 
-    fn tray_back(&mut self, velocity: f64, now: Instant, omega: f64) {
+    fn tray_back(&mut self, velocity: Option<f64>, now: Instant, omega: f64) {
         let level = self.tray.level();
         if level > 0 {
             self.tray.go(level - 1, velocity, now, omega);
@@ -43,7 +43,7 @@ impl Panel {
                     self.tray_close(cx);
                 }
             }
-            Hit::Back => self.tray_back(0.0, now, omega),
+            Hit::Back => self.tray_back(None, now, omega),
             Hit::Row(id) => {
                 let level = self.tray.level();
                 let Some(row) = self.tray.node(&tray, level).and_then(|n| n.children.iter().find(|c| c.id == id)) else { return };
@@ -55,7 +55,7 @@ impl Panel {
                 if row.submenu {
                     path.truncate(level - 1);
                     path.push(id);
-                    self.tray.go(level + 1, 0.0, now, omega);
+                    self.tray.go(level + 1, None, now, omega);
                     kit.providers.tray_command(TrayCommand::AboutToShow { key, id });
                 } else {
                     kit.providers.tray_command(TrayCommand::Clicked { key, id });
@@ -183,7 +183,7 @@ impl Panel {
                 if into > BACK_PAST {
                     self.tray.depth.go(top, velocity, now, omega);
                 } else {
-                    self.tray_back(velocity, now, omega);
+                    self.tray_back(Some(velocity), now, omega);
                 }
                 cx.redraw();
                 return true;
@@ -230,7 +230,7 @@ impl Panel {
         }
         let slide = &mut self.tray.scroll.slide;
         let target = (slide.target + delta.y).clamp(0.0, max);
-        slide.go(target, 0.0, now, omega);
+        slide.aim(target, now, omega);
         true
     }
 
@@ -239,7 +239,7 @@ impl Panel {
         if sym != Keysym::Escape || mods.ctrl || mods.alt || mods.logo || self.tray.level() == 0 {
             return false;
         }
-        self.tray_back(0.0, Instant::now(), cx.config.spring_omega);
+        self.tray_back(None, Instant::now(), cx.config.spring_omega);
         cx.redraw();
         true
     }
