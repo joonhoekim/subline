@@ -97,12 +97,17 @@ pub struct PanelFinger {
     pub switching: Option<f64>,
 }
 
+/// Little enough of one kind left out that the other comes in.
+const HANDED_OVER: f64 = 0.05;
+
 /// `reveal` 0 is tucked under the strip, 1 fully out. A display's own, with what its pages show.
 #[derive(Default)]
 pub struct Panel {
     pub kind: Option<PanelKind>,
     pub finger: Option<PanelFinger>,
     reveal: Reveal,
+    /// Called while the other kind is out: it comes once that one has gone in.
+    next: Option<(PanelKind, f64)>,
     /// The notifications panel's tab, kept while it is away.
     pub tab: PageId,
     /// Where the tabs stand, counted in tabs from the first: whole at rest, between while they
@@ -158,6 +163,7 @@ impl Panel {
     }
 
     pub fn drag(&mut self, kind: PanelKind, reveal: f64) {
+        self.next = None;
         if self.kind != Some(kind) {
             self.reveal = Reveal::at(0.0);
         }
@@ -166,9 +172,16 @@ impl Panel {
     }
 
     pub fn settle(&mut self, kind: PanelKind, open: bool, now: Instant, omega: f64) {
-        if self.kind != Some(kind) {
-            self.reveal = Reveal::at(0.0);
+        match self.kind {
+            Some(other) if other != kind && self.reveal(now) > HANDED_OVER => {
+                self.next = open.then_some((kind, omega));
+                self.reveal.aim(false, now, omega);
+                return;
+            }
+            Some(other) if other == kind => {}
+            _ => self.reveal = Reveal::at(0.0),
         }
+        self.next = None;
         self.kind = Some(kind);
         self.reveal.aim(open, now, omega);
     }
@@ -196,6 +209,13 @@ impl Panel {
 
     pub fn tick(&mut self, now: Instant) -> bool {
         let moving = !self.reveal.settled(now, crate::motion::SETTLED);
+        if let Some((next, omega)) = self.next.filter(|_| self.reveal.target() == 0.0 && self.reveal(now) <= HANDED_OVER) {
+            self.next = None;
+            self.kind = Some(next);
+            self.reveal = Reveal::at(0.0);
+            self.reveal.aim(true, now, omega);
+            return true;
+        }
         if !moving && self.reveal.target() == 0.0 {
             self.kind = None;
         }
@@ -764,6 +784,28 @@ mod tests {
         panel.resume(target, much_later, 20.0);
         assert!(panel.is_open(PanelKind::ControlCenter));
         assert!(panel.reveal(much_later + std::time::Duration::from_secs(2)) > 0.999, "tapped, it goes on out");
+    }
+
+    #[test]
+    fn the_other_kind_comes_once_the_first_has_gone_in() {
+        let (mut panel, now) = (Panel::default(), Instant::now());
+        panel.settle(PanelKind::Notifications, true, now, 20.0);
+        let mut t = now + std::time::Duration::from_secs(2);
+        while panel.tick(t) {}
+        panel.settle(PanelKind::ControlCenter, true, t, 20.0);
+        assert!(panel.shown(PanelKind::Notifications) && !panel.reveal.is_open(), "notifications go in first");
+        let mut came = None;
+        while panel.tick(t) {
+            if came.is_none() && panel.shown(PanelKind::ControlCenter) {
+                came = Some(panel.reveal(t));
+            }
+            t += std::time::Duration::from_millis(8);
+        }
+        assert!(came.is_some_and(|r| r < 0.1), "control center starts from tucked away: {came:?}");
+        assert!(panel.is_open(PanelKind::ControlCenter) && panel.reveal(t) > 0.999);
+        panel.settle(PanelKind::Notifications, true, t, 20.0);
+        panel.settle(PanelKind::ControlCenter, true, t, 20.0);
+        assert!(panel.is_open(PanelKind::ControlCenter), "called back before it went, it stays");
     }
 
     #[test]

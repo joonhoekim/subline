@@ -144,6 +144,20 @@ fn a_short_flick_down_opens_control_center_and_a_short_slow_pull_does_not() {
 }
 
 #[test]
+fn notifications_give_way_to_control_center_through_their_reveal() {
+    let compositor = portrait();
+    compositor.action(Action::Notifications);
+    compositor.wait_still();
+    assert!(compositor.state().notifications);
+    compositor.action(Action::ControlCenter);
+    let state = compositor.state();
+    assert!(state.animating && !state.control_center, "not at once: {state:?}");
+    compositor.wait_still();
+    let state = compositor.state();
+    assert!(state.control_center && !state.notifications);
+}
+
+#[test]
 fn with_no_windows_the_overview_still_opens() {
     let compositor = Compositor::start_configured("952x1520", 0, common::TWO_STAGES);
     assert_eq!(compositor.state().view, View::Home, "a session starts at home");
