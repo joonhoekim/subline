@@ -635,11 +635,11 @@ impl Subline {
             }
             StripClick::Monitor => {
                 self.top_zone = Some(TopZone::Right);
-                self.edge_outcome(subline_gesture::EdgeOutcome::Tap);
+                self.edge_outcome(subline_gesture::EdgeOutcome::Tap, 0.0, 0.0);
             }
             StripClick::Edge(zone) => {
                 self.top_zone = Some(zone);
-                self.edge_outcome(subline_gesture::EdgeOutcome::Tap);
+                self.edge_outcome(subline_gesture::EdgeOutcome::Tap, 0.0, 0.0);
             }
         }
         true

@@ -169,17 +169,19 @@ impl Subline {
         self.shell_changed();
     }
 
-    pub fn edge_outcome(&mut self, outcome: EdgeOutcome) {
+    /// `progress` and `velocity` (progress/s): where the finger lifted and how fast it went.
+    pub fn edge_outcome(&mut self, outcome: EdgeOutcome, progress: f64, velocity: f64) {
         let pulled = self.desk().empty.raise.is_held();
+        let raise_velocity = crate::gesture::carried(|p| Some(p.clamp(0.0, 1.0)), progress, velocity);
         if outcome != EdgeOutcome::Home && pulled && self.empty_shown() {
-            self.empty_raise(false, 0.0);
+            self.empty_raise(false, raise_velocity);
         }
         if let Some(zone) = self.top_zone.take() {
-            self.top_edge_outcome(zone, outcome);
+            self.top_edge_outcome(zone, outcome, progress, velocity);
         } else {
             match outcome {
                 EdgeOutcome::Dock => self.desk_mut().shell.dock = true,
-                EdgeOutcome::Home if self.empty_shown() => self.empty_raise(true, 0.0),
+                EdgeOutcome::Home if self.empty_shown() => self.empty_raise(true, raise_velocity),
                 EdgeOutcome::Home => {
                     self.desk_mut().shell.view = View::Home;
                     self.desk_mut().shell.dock = false;
@@ -217,7 +219,7 @@ impl Subline {
 
     /// The camera backs off with the finger from where it rested, never nearer: from the ribbon
     /// to the overview, then on to the whole grid. None where it stays put.
-    fn left_pull_zoom(&self, progress: f64) -> Option<f64> {
+    pub fn left_pull_zoom(&self, progress: f64) -> Option<f64> {
         let shell = &self.desk().shell;
         let rest = match shell.view {
             View::Ribbon if self.has_windows() => 1.0,
@@ -236,14 +238,13 @@ impl Subline {
         Some(zoom.min(rest))
     }
 
-    fn top_edge_outcome(&mut self, zone: TopZone, outcome: EdgeOutcome) {
+    fn top_edge_outcome(&mut self, zone: TopZone, outcome: EdgeOutcome, progress: f64, velocity: f64) {
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
         let kind = match zone {
             TopZone::Center { .. } => PanelKind::Notifications,
             _ => PanelKind::ControlCenter,
         };
-        let open = outcome == EdgeOutcome::Tap && !matches!(zone, TopZone::Center { .. })
-            || self.desk().shell.panel.shown(kind) && self.desk().shell.panel.reveal(now) > 0.33;
+        let tapped_open = outcome == EdgeOutcome::Tap && !matches!(zone, TopZone::Center { .. });
         match (zone, outcome) {
             (TopZone::Left, EdgeOutcome::Tap) if self.empty_shown() => self.empty_raise(true, 0.0),
             (TopZone::Left, EdgeOutcome::Tap) => {
@@ -272,7 +273,12 @@ impl Subline {
                     self.relayout();
                 }
             }
-            _ => self.desk_mut().shell.panel.settle(kind, open, now, omega),
+            _ if !tapped_open && self.desk().shell.panel.shown(kind) => {
+                let height = self.extent(subline_gesture::Axis::Vertical);
+                let reveal_velocity = crate::gesture::carried(|p| self.panel_reveal_at(kind, p * height), progress, velocity);
+                self.desk_mut().shell.panel.release(kind, reveal_velocity, now, 0.0, omega);
+            }
+            _ => self.desk_mut().shell.panel.settle(kind, tapped_open, now, omega),
         }
     }
 }

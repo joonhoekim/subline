@@ -94,7 +94,8 @@ pub enum Output {
     /// Distance from the edge as a fraction of the screen height.
     EdgeUpdate { progress: f64 },
     EdgeChange(EdgeChange),
-    EdgeEnd { outcome: EdgeOutcome },
+    /// `velocity`: progress per second at the lift.
+    EdgeEnd { outcome: EdgeOutcome, velocity: f64 },
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -216,7 +217,7 @@ impl Recognizer {
                 State::Idle
             }
             (State::Edge { .. }, TouchEvent::Cancel) => {
-                out.push(Output::EdgeEnd { outcome: EdgeOutcome::Cancel });
+                out.push(Output::EdgeEnd { outcome: EdgeOutcome::Cancel, velocity: 0.0 });
                 State::Idle
             }
             (_, TouchEvent::Cancel) => State::Idle,
@@ -299,7 +300,8 @@ impl Recognizer {
                 State::Edge { slot, drag }
             }
             (State::Edge { slot, mut drag }, TouchEvent::Up { slot: s }) if s == slot => {
-                out.push(Output::EdgeEnd { outcome: drag.release(&self.config) });
+                let (outcome, velocity) = drag.release(&self.config);
+                out.push(Output::EdgeEnd { outcome, velocity });
                 State::Draining
             }
             (state, _) => state,
@@ -546,7 +548,7 @@ mod tests {
         );
         assert!(!has(&out, |o| matches!(o, Output::Forward(_))), "{out:?}");
         assert!(matches!(out[0], Output::EdgeBegin { edge: Edge::Bottom, .. }));
-        assert!(has(&out, |o| *o == Output::EdgeEnd { outcome: EdgeOutcome::Home }));
+        assert!(has(&out, |o| matches!(*o, Output::EdgeEnd { outcome: EdgeOutcome::Home, velocity } if velocity > 1.0)), "{out:?}");
         let out = feed(&mut r, &[(500_000, Down { slot: 0, x: 0.5, y: 0.5 }), (500_000, Frame)]);
         assert_eq!(out.len(), 2, "the next interior touch goes to the app");
     }
@@ -582,7 +584,7 @@ mod tests {
         assert!(has(&out, |o| *o == Output::CancelApp));
         assert!(has(&out, |o| matches!(o, Output::EdgeBegin { edge: Edge::Right, .. })));
         let out = feed(&mut r, &[(120_000, Up { slot: 0 }), (120_000, Frame)]);
-        assert!(has(&out, |o| *o == Output::EdgeEnd { outcome: EdgeOutcome::Keyboard }));
+        assert!(has(&out, |o| matches!(*o, Output::EdgeEnd { outcome: EdgeOutcome::Keyboard, .. })), "{out:?}");
     }
 
     #[test]

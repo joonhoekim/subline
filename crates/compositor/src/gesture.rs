@@ -250,10 +250,15 @@ impl Subline {
                     }
                 }
                 Output::EdgeChange(_) => self.haptic("tick"),
-                Output::EdgeEnd { outcome } => {
-                    let Some((edge, _)) = self.edge.take() else { continue };
-                    self.displays.desk_mut().camera.release(0.0, Instant::now(), self.recognizer.config.spring_omega);
-                    self.edge_outcome(outcome);
+                Output::EdgeEnd { outcome, velocity } => {
+                    let Some((edge, progress)) = self.edge.take() else { continue };
+                    let zoom_velocity = match (edge, self.top_zone) {
+                        (Edge::Bottom, _) if self.desk().shell.view == View::Ribbon => carried(|p| Some(self.bottom_drag_camera(p).0), progress, velocity),
+                        (Edge::Top, Some(TopZone::Left)) => carried(|p| self.left_pull_zoom(p), progress, velocity),
+                        _ => 0.0,
+                    };
+                    self.displays.desk_mut().camera.release(zoom_velocity, Instant::now(), self.recognizer.config.spring_omega);
+                    self.edge_outcome(outcome, progress, velocity);
                     self.emit(subline_ipc::Event::EdgeEnded {
                         edge: match edge {
                             Edge::Top => subline_ipc::EdgeKind::Top,
@@ -552,5 +557,15 @@ impl Subline {
         if on {
             self.haptics.play(pattern);
         }
+    }
+}
+
+/// How fast what `at` maps from the progress changes while the progress goes at `velocity`,
+/// measured on the side it is heading to, past any kink.
+pub fn carried(mut at: impl FnMut(f64) -> Option<f64>, progress: f64, velocity: f64) -> f64 {
+    let step = 1e-3_f64.copysign(velocity);
+    match (at(progress), at(progress + step)) {
+        (Some(a), Some(b)) => (b - a) / step * velocity,
+        _ => 0.0,
     }
 }

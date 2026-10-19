@@ -87,8 +87,9 @@ pub enum Region {
 pub struct PanelFinger {
     pub slot: u32,
     pub start: Point<f64, Logical>,
-    /// The reveal when it landed.
+    /// The reveal when it landed, and where it was heading then.
     pub from: f64,
+    pub target: f64,
     /// The panel follows it up or down.
     pub moved: bool,
     pub region: Region,
@@ -108,6 +109,8 @@ pub struct Panel {
     /// follow a finger or spring into place.
     pub slide: Slide,
     swipe: Option<VelocityTracker>,
+    /// The reveal following a finger up or down, for its speed when let go.
+    pull: Option<VelocityTracker>,
     /// While pages slide across, what they are cut to.
     pub clip: Option<Rectangle<i32, Logical>>,
     pub notes: crate::notify::NotesView,
@@ -167,7 +170,28 @@ impl Panel {
             self.reveal = Reveal::at(0.0);
         }
         self.kind = Some(kind);
-        self.reveal.go(open, 0.0, now, omega);
+        self.reveal.aim(open, now, omega);
+    }
+
+    /// Let go of at `velocity` (reveal/s): open if carried a third of the way from where it was heading.
+    pub fn release(&mut self, kind: PanelKind, velocity: f64, now: Instant, decel_s: f64, omega: f64) -> bool {
+        if self.kind != Some(kind) {
+            self.reveal = Reveal::at(0.0);
+        }
+        self.kind = Some(kind);
+        self.reveal.release(velocity, now, decel_s, 1.0 / 3.0, omega)
+    }
+
+    /// A finger lands: a panel on its way stops under it. Where it stood and where it was heading.
+    fn grab(&mut self, now: Instant) -> (f64, f64) {
+        if self.reveal.is_moving() { self.reveal.grab(now) } else { (self.reveal(now), self.reveal.target()) }
+    }
+
+    /// The finger lifts without having moved it: on where it was heading.
+    fn resume(&mut self, target: f64, now: Instant, omega: f64) {
+        if self.reveal.is_held() {
+            self.reveal.aim(target == 1.0, now, omega);
+        }
     }
 
     pub fn tick(&mut self, now: Instant) -> bool {
@@ -396,8 +420,11 @@ impl Panel {
                 match self.rect(kind, cx, kit, paint).filter(|r| r.to_f64().contains(pos)) {
                     Some(rect) => {
                         let region = region_at(rect, header_h(count), pos);
-                        let from = self.reveal(now);
-                        self.finger = Some(PanelFinger { slot, start: pos, from, moved: false, region, switching: None });
+                        let (from, target) = self.grab(now);
+                        let mut pull = VelocityTracker::new(cx.config.velocity_window_us);
+                        pull.push(t_us, from);
+                        self.pull = Some(pull);
+                        self.finger = Some(PanelFinger { slot, start: pos, from, target, moved: false, region, switching: None });
                         if region == Region::Content {
                             self.page_input(page, cx, kit, paint, PageInput::Down { slot, pos });
                         }
@@ -435,11 +462,19 @@ impl Panel {
                     self.finger = Some(PanelFinger { moved: true, ..finger });
                     let home = self.home(kind, cx, kit, paint);
                     let bottom = (home.loc.y + home.size.h) as f64;
-                    self.drag(kind, finger.from + d.y / bottom);
+                    let raw = finger.from + d.y / bottom;
+                    if let Some(pull) = &mut self.pull {
+                        pull.push(t_us, raw);
+                    }
+                    self.drag(kind, raw);
                 }
             }
             TouchEvent::Up { .. } => {
                 let Some(finger) = self.finger.take() else { return };
+                let pull = self.pull.take();
+                if !finger.moved {
+                    self.resume(finger.target, now, omega);
+                }
                 if let Some(from) = finger.switching {
                     let velocity = self.swipe.take().map_or(0.0, |s| s.velocity());
                     let pos = self.slide.value(now);
@@ -461,12 +496,17 @@ impl Panel {
                     return;
                 }
                 if finger.moved {
-                    let open = self.reveal(now) > 0.67;
-                    self.settle(kind, open, now, omega);
+                    let velocity = pull.map_or(0.0, |p| p.velocity());
+                    self.release(kind, velocity, now, 0.0, omega);
                 }
             }
             TouchEvent::Cancel => {
-                if let Some(finger) = self.finger.take()
+                self.pull = None;
+                let finger = self.finger.take();
+                if let Some(finger) = finger {
+                    self.resume(finger.target, now, omega);
+                }
+                if let Some(finger) = finger
                     && finger.switching.is_some()
                 {
                     let index = tabs(cx.settings, kit.providers, kind).iter().position(|t| *t == self.tab).unwrap_or(0);
@@ -690,5 +730,45 @@ mod tests {
         panel.settle(PanelKind::ControlCenter, true, Instant::now(), 20.0);
         assert_eq!(panel.page(), Some(PageId::ControlCenter), "control center has no tabs");
         assert_eq!(panel.tab, PageId::Monitor);
+    }
+
+    #[test]
+    fn a_panel_let_go_keeps_the_fingers_speed() {
+        let (mut panel, now) = (Panel::default(), Instant::now());
+        panel.drag(PanelKind::Notifications, 0.5);
+        assert!(panel.release(PanelKind::Notifications, 3.0, now, 0.0, 20.0));
+        let velocity = panel.reveal.slide.motion.velocity(now);
+        assert!((velocity - 3.0).abs() < 1e-6, "{velocity}");
+        assert!(!panel.release(PanelKind::Notifications, -3.0, now, 0.0, 20.0), "a third short of open closes");
+        panel.drag(PanelKind::Notifications, 0.4);
+        assert!(panel.release(PanelKind::Notifications, 0.0, now, 0.0, 20.0), "closing, a third out opens it again");
+        panel.drag(PanelKind::Notifications, 0.6);
+        assert!(!panel.release(PanelKind::Notifications, 0.0, now, 0.0, 20.0), "open, a third in closes it");
+    }
+
+    #[test]
+    fn a_finger_holds_a_moving_panel_and_a_tap_sends_it_on() {
+        let (mut panel, now) = (Panel::default(), Instant::now());
+        panel.settle(PanelKind::ControlCenter, true, now, 20.0);
+        let later = now + std::time::Duration::from_millis(50);
+        let shown = panel.reveal(later);
+        let (from, target) = panel.grab(later);
+        assert_eq!((from, target), (shown, 1.0));
+        assert!(0.0 < from && from < 1.0);
+        let much_later = later + std::time::Duration::from_secs(1);
+        assert_eq!(panel.reveal(much_later), from, "held where it was");
+        panel.resume(target, much_later, 20.0);
+        assert!(panel.is_open(PanelKind::ControlCenter));
+        assert!(panel.reveal(much_later + std::time::Duration::from_secs(2)) > 0.999, "tapped, it goes on out");
+    }
+
+    #[test]
+    fn a_still_panel_is_not_held() {
+        let (mut panel, now) = (Panel::default(), Instant::now());
+        panel.settle(PanelKind::ControlCenter, true, now, 20.0);
+        let later = now + std::time::Duration::from_secs(5);
+        while panel.tick(later) {}
+        assert_eq!(panel.grab(later), (1.0, 1.0));
+        assert!(!panel.reveal.is_held());
     }
 }
