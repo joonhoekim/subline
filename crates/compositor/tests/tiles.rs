@@ -309,7 +309,7 @@ fn id_of(compositor: &Compositor, app: &str) -> Option<u64> {
 
 #[test]
 fn a_second_window_fades_in_while_the_first_takes_its_half() {
-    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[gesture]\nspring_omega = 2\n");
+    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[gesture]\nspring_omega = 8\n");
     let _a = open(&compositor, "test.a");
     compositor.wait_still();
     let full = tile(&compositor, 4, "test.a");
@@ -344,7 +344,7 @@ fn a_window_whose_app_is_gone_at_once_still_fades_where_it_was() {
 
 /// a left of b in a cell; `close` takes a (with its id) away.
 fn closed_and_gone(close: impl FnOnce(&Compositor, TestWindow, u64)) {
-    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[gesture]\nspring_omega = 2\n");
+    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[gesture]\nspring_omega = 8\n");
     let a = TestWindow::open(&compositor.wayland, "test.a", 0xffff0000);
     wait_for("a", || (compositor.focused_app()? == "test.a").then_some(()));
     wait_for("first buffer", || (a.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
