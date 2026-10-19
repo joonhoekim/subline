@@ -67,7 +67,7 @@ impl crate::panel::Panel {
                     Some(Axis::Vertical) => {
                         let reveal = from + d.y / height;
                         touch.track.velocity.push(t_us, reveal);
-                        if let Some(b) = &mut notes.banner {
+                        if let Some(b) = notes.banner.as_mut().filter(|b| Some(b.id) == id) {
                             b.reveal.pull(reveal, crate::theme::BANNER_GIVE);
                         }
                     }
@@ -78,8 +78,9 @@ impl crate::panel::Panel {
                 let Some(touch) = self.notes.touch.take() else { return };
                 let Some(id) = touch.id else { return };
                 let velocity = touch.track.velocity.velocity();
+                let banner = notes.banner.as_mut().filter(|b| b.id == id);
                 if touch.track.axis != Some(Axis::Vertical)
-                    && let Some(b) = &mut notes.banner
+                    && let Some(b) = banner
                 {
                     b.reveal.aim(b.reveal.is_open(), now, omega);
                 }
@@ -93,7 +94,7 @@ impl crate::panel::Panel {
                     }
                     Some(Axis::Horizontal) => swipe_end(cx, notes, id, velocity, now),
                     Some(Axis::Vertical) => {
-                        if let Some(b) = &mut notes.banner {
+                        if let Some(b) = notes.banner.as_mut().filter(|b| b.id == id) {
                             let stays = b.reveal.release(velocity, now, cx.config.projection_decel_s, BANNER_TURNS, omega);
                             if stays && b.until.is_some() {
                                 b.until = Some(now + BANNER_TIME);
@@ -104,8 +105,8 @@ impl crate::panel::Panel {
                 }
             }
             TouchEvent::Cancel => {
-                self.notes.touch = None;
-                if let Some(b) = &mut notes.banner {
+                let id = self.notes.touch.take().and_then(|t| t.id);
+                if let Some(b) = notes.banner.as_mut().filter(|b| Some(b.id) == id) {
                     b.reveal.aim(true, now, omega);
                 }
             }

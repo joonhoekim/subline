@@ -7,7 +7,7 @@ use smithay::{
 use subline_i18n::tr;
 
 use crate::{theme::{FONT, FONT_BODY, FONT_LABEL, RADIUS}, look::pal};
-use super::{Notes, groups};
+use super::{Note, Notes, groups};
 use crate::{
     panel::PageKit,
     render::ShellElement,
@@ -91,8 +91,7 @@ pub(super) fn header_h(paint: &mut Paint) -> i32 {
     paint.measure("Ag", FONT_LABEL, Block { width: 0, lines: 1, bold: false }).h
 }
 
-pub(super) fn card_layout(notes: &Notes, paint: &mut Paint, index: usize, width: i32, lines: usize) -> CardLayout {
-    let note = &notes.list[index];
+pub(super) fn card_layout(note: &Note, paint: &mut Paint, width: i32, lines: usize) -> CardLayout {
     let text_x = PAD + ICON + ICON_GAP;
     let text_w = width - text_x - PAD;
     let mut y = PAD;
@@ -126,16 +125,15 @@ pub(super) fn card_layout(notes: &Notes, paint: &mut Paint, index: usize, width:
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn card_elements<R>(notes: &mut Notes, draw: &mut Draw<R>, now: Instant, index: usize, loc: Point<i32, Logical>, layout: &CardLayout, bg: [u8; 4], alpha: f32) -> Vec<ShellElement<R>>
+pub(super) fn card_elements<R>(note: &mut Note, stamps: bool, draw: &mut Draw<R>, now: Instant, loc: Point<i32, Logical>, layout: &CardLayout, bg: [u8; 4], alpha: f32) -> Vec<ShellElement<R>>
 where
     R: Renderer + ImportAll + ImportMem,
     R::TextureId: Clone + Send + 'static,
 {
     let Draw { renderer, paint, icons, scale } = draw;
     let (renderer, scale) = (&mut **renderer, *scale);
-    let note = &notes.list[index];
     let app = if note.app.is_empty() { tr!("notify-unknown-app") } else { note.app.clone() };
-    let when = if notes.stamps { subline_desktop::time::stamp_at(note.came) } else { ago(note.arrived, now) };
+    let when = if stamps { subline_desktop::time::stamp_at(note.came) } else { ago(note.arrived, now) };
     let header = if crate::parts::outlined() { format!("{} · {when}", app.to_uppercase()) } else { format!("{app} · {when}") };
     let (summary, body, icon_name, desktop) = (note.summary.clone(), note.body.clone(), note.icon.clone(), note.desktop.clone());
     let mut elements = Vec::new();
@@ -162,7 +160,7 @@ where
     }
     let icon_rect = Rectangle::<i32, Logical>::new(loc + Point::from((PAD, PAD)), (ICON, ICON).into());
     let px = (ICON as f64 * scale).round() as u32;
-    let icon = match (notes.list[index].image.as_mut(), icon_name, desktop) {
+    let icon = match (note.image.as_mut(), icon_name, desktop) {
         (Some(image), _, _) => {
             let icon = image.at(px);
             let (w, h) = icon.pixels();
@@ -199,15 +197,20 @@ pub fn notes_width(view: Rectangle<i32, Logical>) -> i32 {
 /// The banner on the display `cx` is made for: the note, where it is, its card.
 pub(super) fn banner_layout(cx: &Cx, notes: &Notes, paint: &mut Paint) -> Option<(usize, Rectangle<i32, Logical>, CardLayout)> {
     let banner = notes.banner.as_ref()?;
-    let (id, reveal) = (banner.id, banner.reveal.value(cx.frame));
-    let index = notes.list.iter().position(|n| n.id == id)?;
+    let index = notes.list.iter().position(|n| n.id == banner.id)?;
+    let (rect, layout) = banner_place(cx, &notes.list[index], banner.reveal.value(cx.frame), paint);
+    Some((index, rect, layout))
+}
+
+/// Where a banner showing `note` stands, `reveal` of the way down.
+fn banner_place(cx: &Cx, note: &Note, reveal: f64, paint: &mut Paint) -> (Rectangle<i32, Logical>, CardLayout) {
     let view = cx.viewport;
     let width = note_w(view);
-    let layout = card_layout(notes, paint, index, width, BANNER_LINES);
+    let layout = card_layout(note, paint, width, BANNER_LINES);
     let home_y = view.loc.y + cx.insets.top + LIST_PAD / 2;
     let y = home_y - ((1.0 - reveal) * (home_y + layout.size.h) as f64).round() as i32;
-    let x = view.loc.x + (view.size.w - width) / 2 + notes.list[index].x.value(cx.frame).round() as i32;
-    Some((index, Rectangle::new((x, y).into(), layout.size), layout))
+    let x = view.loc.x + (view.size.w - width) / 2 + note.x.value(cx.frame).round() as i32;
+    (Rectangle::new((x, y).into(), layout.size), layout)
 }
 
 pub(super) fn clear_rect(panel: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
@@ -253,7 +256,7 @@ impl crate::panel::Panel {
             let (group_top, mut laid) = (y, 0);
             let mut stacked_h = 0;
             for (k, &index) in members.iter().enumerate() {
-                let layout = card_layout(notes, paint, index, width, PANEL_LINES);
+                let layout = card_layout(&notes.list[index], paint, width, PANEL_LINES);
                 let h = layout.size.h;
                 let settling = notes.list[index].y.value(frame).round() as i32;
                 let at = loc + Point::from((LIST_PAD, group_top + (laid as f64 * open).round() as i32 - shift + settling));
@@ -356,7 +359,7 @@ impl crate::panel::Panel {
                 let count = Rectangle::new((at.x + size.w - PAD - w - 14, at.y + PAD + (header_h(draw.paint) - COUNT_H) / 2).into(), (w + 14, COUNT_H).into());
                 parts.extend(crate::draw::pill(draw.paint, &mut *draw.renderer, &text, FONT_LABEL, pal().white, pal().accent, count, scale, stack_alpha));
             }
-            parts.extend(card_elements(kit.notes, draw, cx.frame, index, at, &card.layout, role(Role::NotesCard), alpha * card.alpha));
+            parts.extend(card_elements(&mut kit.notes.list[index], kit.notes.stamps, draw, cx.frame, at, &card.layout, role(Role::NotesCard), alpha * card.alpha));
             if let Some(stack) = stack {
                 let alpha = stack_alpha;
                 for k in 1..=stack.peeks() {
@@ -381,9 +384,20 @@ impl Subline {
         R::TextureId: Clone + Send + 'static,
     {
         self.parts(here, |p| {
-            let Some((index, rect, layout)) = banner_layout(&p.cx, p.notes, p.paint) else { return Vec::new() };
-            let alpha = fade(p.notes.list[index].x.value(p.cx.frame), rect.size.w);
-            card_elements(p.notes, &mut crate::surfaces::draw!(p, renderer, scale), p.cx.frame, index, rect.loc, &layout, role(Role::NotesBanner), alpha)
+            let mut elements = Vec::new();
+            let stamps = p.notes.stamps;
+            if let Some((index, rect, layout)) = banner_layout(&p.cx, p.notes, p.paint) {
+                let alpha = fade(p.notes.list[index].x.value(p.cx.frame), rect.size.w);
+                elements.extend(card_elements(&mut p.notes.list[index], stamps, &mut crate::surfaces::draw!(p, renderer, scale), p.cx.frame, rect.loc, &layout, role(Role::NotesBanner), alpha));
+            }
+            let reveal = p.notes.leaving.as_ref().map(|l| l.reveal.value(p.cx.frame));
+            if let (Some(reveal), Some(note)) = (reveal, p.notes.leaving_note()) {
+                let (rect, layout) = banner_place(&p.cx, note, reveal, p.paint);
+                let alpha = fade(note.x.value(p.cx.frame), rect.size.w);
+                let note = p.notes.leaving_note_mut().expect("just found");
+                elements.extend(card_elements(note, stamps, &mut crate::surfaces::draw!(p, renderer, scale), p.cx.frame, rect.loc, &layout, role(Role::NotesBanner), alpha));
+            }
+            elements
         })
     }
 

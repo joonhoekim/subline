@@ -54,6 +54,8 @@ pub struct Notes {
     /// Newest first.
     pub list: Vec<Note>,
     pub(super) banner: Option<Banner>,
+    /// A banner on its way up and out: one another came after, or whose note went.
+    pub(super) leaving: Option<Leaving>,
     pub quiet: bool,
     /// Cards tell the date and time a note came rather than how long ago.
     pub stamps: bool,
@@ -63,6 +65,13 @@ pub(super) struct Banner {
     pub(super) id: u32,
     pub(super) reveal: Reveal,
     pub(super) until: Option<Instant>,
+}
+
+pub(super) struct Leaving {
+    pub(super) id: u32,
+    /// The note once it is gone from the list; till then the list's.
+    pub(super) note: Option<Note>,
+    pub(super) reveal: Reveal,
 }
 
 impl Notes {
@@ -84,7 +93,11 @@ impl Notes {
     /// after a while unless critical. When it goes, if it does.
     pub(super) fn banner_up(&mut self, id: u32, critical: bool, now: Instant, omega: f64) -> Option<Instant> {
         let reveal = match self.banner.take() {
-            Some(b) => b.reveal,
+            Some(b) if b.id == id => b.reveal,
+            Some(b) => {
+                self.banner_leaves(b, None, now, omega);
+                Reveal::at(0.0)
+            }
             None => Reveal::at(0.0),
         };
         let mut banner = Banner { id, reveal, until: (!critical).then(|| now + BANNER_TIME) };
@@ -97,6 +110,9 @@ impl Notes {
     /// The banner goes away when its time is up or the panel shows, unless a finger holds it.
     /// The note it showed, once it is gone, if that was transient.
     pub(super) fn banner_tick(&mut self, held: bool, panel: bool, now: Instant, omega: f64) -> Option<u32> {
+        if self.leaving.as_mut().is_some_and(|l| l.reveal.settled(now, REVEAL_SETTLED)) {
+            self.leaving = None;
+        }
         let banner = self.banner.as_mut()?;
         if !held && (panel || banner.until.is_some_and(|u| u <= now)) && banner.reveal.is_open() {
             banner.reveal.aim(false, now, omega);
@@ -107,6 +123,35 @@ impl Notes {
             return self.list.iter().any(|n| n.id == id && n.transient).then_some(id);
         }
         None
+    }
+
+    /// `banner` goes up and out from where it is, drawing `note` once that is gone from the list.
+    fn banner_leaves(&mut self, mut banner: Banner, note: Option<Note>, now: Instant, omega: f64) {
+        banner.reveal.aim(false, now, omega);
+        self.leaving = Some(Leaving { id: banner.id, note, reveal: banner.reveal });
+    }
+
+    /// Note `id` is gone from the list: a banner showing it leaves with it.
+    fn banner_gone(&mut self, note: Note, now: Instant, omega: f64) {
+        if let Some(banner) = self.banner.take_if(|b| b.id == note.id) {
+            self.banner_leaves(banner, Some(note), now, omega);
+        } else if let Some(leaving) = self.leaving.as_mut().filter(|l| l.id == note.id && l.note.is_none()) {
+            leaving.note = Some(note);
+        }
+    }
+
+    pub(super) fn leaving_note(&self) -> Option<&Note> {
+        let leaving = self.leaving.as_ref()?;
+        leaving.note.as_ref().or_else(|| self.list.iter().find(|n| n.id == leaving.id))
+    }
+
+    pub(super) fn leaving_note_mut(&mut self) -> Option<&mut Note> {
+        let leaving = self.leaving.as_mut()?;
+        let id = leaving.id;
+        match &mut leaving.note {
+            Some(note) => Some(note),
+            None => self.list.iter_mut().find(|n| n.id == id),
+        }
     }
 
     pub(super) fn expired(&self, now: Instant) -> Vec<u32> {
@@ -140,7 +185,7 @@ impl Notes {
     }
 
     pub(super) fn animating(&self) -> bool {
-        self.banner.as_ref().is_some_and(|b| b.reveal.is_moving()) || self.list.iter().any(|n| n.x.motion.is_moving() || n.y.motion.is_moving())
+        self.banner.as_ref().is_some_and(|b| b.reveal.is_moving()) || self.leaving.is_some() || self.list.iter().any(|n| n.x.motion.is_moving() || n.y.motion.is_moving())
     }
 }
 
@@ -232,19 +277,16 @@ pub struct Bus {
 impl Subline {
     /// `reason` as the spec counts: 1 expired, 2 dismissed, 3 closed by the app.
     pub(super) fn notes_remove(&mut self, id: u32, reason: u32) {
-        let before = self.notes.list.len();
-        let was = self.notes_places(Instant::now());
-        self.notes.list.retain(|n| n.id != id);
+        let now = Instant::now();
+        let was = self.notes_places(now);
+        let Some(at) = self.notes.list.iter().position(|n| n.id == id) else { return };
+        let note = self.notes.list.remove(at);
         self.layouts_changed();
         if let Some(was) = was {
-            self.notes_close_gap(was);
+            self.notes_slide_from(was);
         }
-        if self.notes.banner.as_ref().is_some_and(|b| b.id == id) {
-            self.notes.banner = None;
-        }
-        if self.notes.list.len() != before {
-            self.notes_closed(id, reason);
-        }
+        self.notes.banner_gone(note, now, self.recognizer.config.spring_omega);
+        self.notes_closed(id, reason);
     }
 
     pub(super) fn notes_places(&mut self, now: Instant) -> Option<(HashMap<u32, f64>, f64)> {
@@ -253,13 +295,18 @@ impl Subline {
         Some((places, panel.size.h as f64))
     }
 
-    pub(super) fn notes_close_gap(&mut self, (was, was_h): (HashMap<u32, f64>, f64)) {
+    /// The cards that moved in the list, and the panel's height, slide from where they were; a
+    /// card new to it comes down with those it pushed.
+    pub(super) fn notes_slide_from(&mut self, (was, was_h): (HashMap<u32, f64>, f64)) {
         let now = Instant::now();
         let omega = self.recognizer.config.spring_omega;
         let Some((places, h)) = self.notes_places(now) else { return };
+        let pushed = places.iter().filter_map(|(id, new)| was.get(id).map(|old| new - old)).fold(0.0, f64::max);
         for note in &mut self.notes.list {
-            if let (Some(old), Some(new)) = (was.get(&note.id), places.get(&note.id)) {
-                note.y.motion.shift(old - new, now, omega);
+            match (was.get(&note.id), places.get(&note.id)) {
+                (Some(old), Some(new)) => note.y.motion.shift(old - new, now, omega),
+                (None, Some(_)) if pushed > 0.0 => note.y.motion.shift(-pushed, now, omega),
+                _ => {}
             }
         }
         self.desk_mut().shell.panel.notes.height.motion.shift(was_h - h, now, omega);
@@ -461,6 +508,47 @@ mod tests {
         notes.quiet = true;
         assert!(!notes.shows(false, false));
         assert!(notes.shows(true, false));
+    }
+
+    #[test]
+    fn a_banner_another_comes_after_leaves_up_as_the_new_one_comes_down() {
+        let (mut notes, t0, omega) = (Notes::default(), Instant::now(), 20.0);
+        notes.add(note(1, "a"));
+        notes.banner_up(1, true, t0, omega);
+        let t1 = t0 + Duration::from_secs(2);
+        assert_eq!(notes.banner_tick(false, false, t1, omega), None);
+        notes.banner_up(1, true, t1, omega);
+        assert!(notes.leaving.is_none(), "the same note again stays where it is");
+        notes.add(note(2, "a"));
+        notes.banner_up(2, true, t1, omega);
+        let leaving = notes.leaving.as_ref().expect("the first leaves");
+        assert_eq!((leaving.id, leaving.reveal.target()), (1, 0.0));
+        assert!(leaving.reveal.value(t1) > 0.99, "from where it was");
+        let banner = notes.banner.as_ref().unwrap();
+        assert_eq!(banner.id, 2);
+        assert!(banner.reveal.value(t1) < 0.01, "the new one comes from above");
+        let t2 = t1 + Duration::from_secs(2);
+        notes.banner_tick(false, false, t2, omega);
+        assert!(notes.leaving.is_none());
+        assert_eq!(notes.leaving_note().map(|n| n.id), None);
+        assert!(notes.banner.as_ref().is_some_and(|b| b.reveal.is_open()));
+    }
+
+    #[test]
+    fn a_banner_whose_note_goes_leaves_with_it() {
+        let (mut notes, t0, omega) = (Notes::default(), Instant::now(), 20.0);
+        notes.add(note(1, "a"));
+        notes.banner_up(1, true, t0, omega);
+        let t1 = t0 + Duration::from_secs(2);
+        notes.banner_tick(false, false, t1, omega);
+        let gone = notes.list.remove(0);
+        notes.banner_gone(gone, t1, omega);
+        assert!(notes.banner.is_none());
+        assert_eq!(notes.leaving_note().map(|n| n.id), Some(1), "still drawn on its way out");
+        assert!(notes.leaving.as_ref().unwrap().reveal.value(t1) > 0.99);
+        assert!(notes.animating());
+        notes.banner_tick(false, false, t1 + Duration::from_secs(2), omega);
+        assert!(notes.leaving.is_none() && !notes.animating());
     }
 
     #[test]

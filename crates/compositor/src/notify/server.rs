@@ -149,8 +149,13 @@ impl Subline {
                 let wake = note.expires;
                 let show = self.notes.shows(note.critical, self.desk().shell.panel.showing(PageId::Notifications));
                 let critical = note.critical;
+                let was = self.notes_places(now);
                 for gone in self.notes.add(note) {
                     self.notes_closed(gone.id, 1);
+                }
+                if let Some(was) = was {
+                    self.layouts_changed();
+                    self.notes_slide_from(was);
                 }
                 if show {
                     if let Some(until) = self.notes.banner_up(id, critical, now, self.recognizer.config.spring_omega) {

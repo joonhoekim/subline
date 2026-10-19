@@ -255,3 +255,45 @@ fn an_apps_notifications_stack_and_open_with_a_tap() {
     assert_eq!(state.notification_list.iter().map(|n| n.app.as_str()).collect::<Vec<_>>(), ["Mail"]);
     assert!(state.notifications, "the panel stays out");
 }
+
+#[test]
+fn a_banner_whose_note_goes_or_another_comes_leaves() {
+    let bus = Bus::start();
+    let compositor = start(&bus);
+    let mut monitor = bus.monitor();
+    let id = bus.notify(0, "Copying", "1 of 3", "[]");
+    wait_for("banner", || (compositor.state().banner == Some(id)).then_some(()));
+    compositor.wait_still();
+    bus.gdbus("CloseNotification", &[&id.to_string()]).unwrap();
+    signals(&mut monitor, &[&format!("NotificationClosed (uint32 {id}, uint32 3)")]);
+    let state = compositor.state();
+    assert!(state.notification_list.is_empty() && state.banner.is_none());
+    compositor.wait_still();
+
+    let first = bus.notify(0, "Meeting", "in 5 minutes", "[]");
+    wait_for("banner", || (compositor.state().banner == Some(first)).then_some(()));
+    compositor.wait_still();
+    let second = bus.notify(0, "Call", "from Ann", "[]");
+    wait_for("the new banner", || (compositor.state().banner == Some(second)).then_some(()));
+    compositor.wait_still();
+    let state = compositor.state();
+    assert_eq!(state.banner, Some(second));
+    assert_eq!(state.notification_list.iter().map(|n| n.id).collect::<Vec<_>>(), [second, first], "the old one went up into the list");
+}
+
+#[test]
+fn a_note_coming_while_the_panel_shows_goes_on_top_without_a_banner() {
+    let bus = Bus::start();
+    let compositor = start(&bus);
+    let first = bus.notify(0, "Meeting", "in 5 minutes", "[]");
+    compositor.wait_still();
+    compositor.action(Action::Notifications);
+    compositor.wait_still();
+    let second = bus.notify_as("Mail", 0, "Mail", "from Ann", "[]");
+    wait_for("two", || (compositor.state().notification_list.len() == 2).then_some(()));
+    assert_eq!(compositor.state().banner, None, "no banner over the panel");
+    compositor.wait_still();
+    let state = compositor.state();
+    assert!(state.notifications);
+    assert_eq!(state.notification_list.iter().map(|n| n.id).collect::<Vec<_>>(), [second, first]);
+}
