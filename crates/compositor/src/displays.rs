@@ -1067,6 +1067,7 @@ impl Subline {
                     grid_fade: self.displays.list[i].desk.moves.fade.is_some(),
                     zoom: (self.displays.list[i].desk.camera.zoom(self.frame) * 1000.0).round() as u32,
                     dips: self.displays.list[i].desk.moves.dips,
+                    settling: self.displays.list[i].desk.tiles.settling(self.frame),
                 }
             })
             .collect()

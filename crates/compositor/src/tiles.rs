@@ -62,8 +62,9 @@ pub struct Tiles {
     /// A line let go, springing to the nearest sixth: cell, split, ratio.
     snap: Option<(usize, usize, Slide)>,
     last_tap: Option<(Instant, Point<f64, Logical>)>,
-    /// Windows put by hand, drawn this far (screen px) from their place while they spring there.
-    shifts: Vec<(Window, Motion, Motion)>,
+    /// Windows put by hand, drawn this far (screen px) from their place while they spring there,
+    /// and a dropped one at the size it was held up at while it settles.
+    shifts: Vec<(Window, Motion, Motion, Slide)>,
     /// A window carried into the next cell, drawn over the cells sliding under it.
     carried: Option<Window>,
     /// Where a dock icon held over the overview would open its app.
@@ -104,6 +105,7 @@ struct Lift {
     target: Option<Target>,
     /// Off the screen's edges since the last slide to the next cell.
     armed: bool,
+    velocity: (VelocityTracker, VelocityTracker),
 }
 
 /// Where a drop would land, and the place to show for it on screen.
@@ -126,7 +128,28 @@ impl Tiles {
 
     /// How far from its place `window` is drawn while it springs there.
     pub fn shift(&self, window: &Window, now: Instant) -> Point<f64, Logical> {
-        self.shifts.iter().find(|(w, ..)| w == window).map_or_else(Point::default, |(_, x, y)| (x.value(now), y.value(now)).into())
+        self.shifts.iter().find(|(w, ..)| w == window).map_or_else(Point::default, |(_, x, y, _)| (x.value(now), y.value(now)).into())
+    }
+
+    /// How fast `window` springs to its place, screen px per second.
+    fn shift_velocity(&self, window: &Window, now: Instant) -> Point<f64, Logical> {
+        self.shifts.iter().find(|(w, ..)| w == window).map_or_else(Point::default, |(_, x, y, _)| (x.velocity(now), y.velocity(now)).into())
+    }
+
+    /// How big `window` is drawn while it settles from being held up, 1 at rest.
+    pub fn scale(&self, window: &Window, now: Instant) -> f64 {
+        self.shifts.iter().find(|(w, ..)| w == window).map_or(1.0, |(.., scale)| scale.value(now))
+    }
+
+    pub fn settling(&self, now: Instant) -> Vec<subline_ipc::Settling> {
+        let thrown = |m: &Motion| match m {
+            Motion::Spring { spring, thrown: true, .. } => spring.velocity.round() as i32,
+            _ => 0,
+        };
+        self.shifts
+            .iter()
+            .map(|(w, x, y, scale)| subline_ipc::Settling { id: crate::state::window_id(w), scale: (scale.value(now) * 1000.0).round() as u32, thrown: [thrown(x), thrown(y)] })
+            .collect()
     }
 
     pub fn carried(&self) -> Option<&Window> {
@@ -218,7 +241,9 @@ impl Subline {
                 touch.last = pos;
                 let d = pos - touch.start;
                 match &mut touch.kind {
-                    Held::Lift(_) => {
+                    Held::Lift(lift) => {
+                        lift.velocity.0.push(t_us, pos.x);
+                        lift.velocity.1.push(t_us, pos.y);
                         self.lift_move(pos);
                     }
                     Held::Seam(drag) => {
@@ -249,7 +274,12 @@ impl Subline {
             TouchEvent::Up { .. } => {
                 let Some(touch) = self.desk_mut().tiles.touch.take() else { return };
                 match touch.kind {
-                    Held::Lift(lift) => self.lift_drop(lift, touch.last, true),
+                    Held::Lift(mut lift) => {
+                        lift.velocity.0.push(t_us, touch.last.x);
+                        lift.velocity.1.push(t_us, touch.last.y);
+                        let velocity = (lift.velocity.0.velocity(), lift.velocity.1.velocity()).into();
+                        self.lift_drop(lift, touch.last, velocity, true)
+                    }
                     Held::Seam(drag) if drag.moved => {
                         let d = touch.last - touch.start;
                         let along = if drag.seam.side_by_side { d.x } else { d.y };
@@ -262,7 +292,7 @@ impl Subline {
             TouchEvent::Cancel => {
                 let Some(touch) = self.desk_mut().tiles.touch.take() else { return };
                 match touch.kind {
-                    Held::Lift(lift) => self.lift_drop(lift, touch.last, false),
+                    Held::Lift(lift) => self.lift_drop(lift, touch.last, Point::default(), false),
                     Held::Seam(drag) if drag.moved => {
                         let d = touch.last - touch.start;
                         self.seam_release(&drag, if drag.seam.side_by_side { d.x } else { d.y }, 0.0);
@@ -318,10 +348,13 @@ impl Subline {
     pub fn tiles_lift(&mut self, slot: u32, window: Window, pos: Point<f64, Logical>) {
         let Some(rect) = self.tile_rect(&window) else { return };
         let rect = Rectangle::new(rect.loc + self.tile_shift(&window), rect.size);
+        let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
+        let mut scale = Slide::at(self.desk().tiles.scale(&window, now));
+        scale.go(LIFT, 0.0, now, omega);
         self.desk_mut().tiles.shifts.retain(|(w, ..)| *w != window);
-        let mut scale = Slide::at(1.0);
-        scale.go(LIFT, 0.0, Instant::now(), self.recognizer.config.spring_omega);
-        let lift = Lift { window, grab: rect.loc - pos, size: rect.size, scale, target: None, armed: true };
+        let window_us = self.recognizer.config.velocity_window_us;
+        let velocity = (VelocityTracker::new(window_us), VelocityTracker::new(window_us));
+        let lift = Lift { window, grab: rect.loc - pos, size: rect.size, scale, target: None, armed: true, velocity };
         self.desk_mut().tiles.touch = Some(TileTouch { slot, start: pos, last: pos, kind: Held::Lift(lift) });
         self.haptic("tick");
         self.lift_move(pos);
@@ -374,17 +407,20 @@ impl Subline {
         }
     }
 
-    /// Let go: the tile lands where it was held over, or goes back to its place.
-    fn lift_drop(&mut self, lift: Lift, pos: Point<f64, Logical>, commit: bool) {
+    /// Let go: the tile lands where it was held over, or goes back to its place, at the finger's
+    /// speed and settling to its size.
+    fn lift_drop(&mut self, lift: Lift, pos: Point<f64, Logical>, velocity: Point<f64, Logical>, commit: bool) {
         let target = if commit { self.tile_target(pos, Some(&lift.window)) } else { None };
         if let Some(grid) = target.as_ref().and_then(|t| t.grid) {
             self.move_window_to_grid(&lift.window, grid);
             return;
         }
         let landing = target.map(|t| t.landing);
-        let s = lift.scale.value(Instant::now());
+        let now = Instant::now();
+        let s = lift.scale.value(now);
         let mut before = self.drawn_tiles();
-        before.push((lift.window.clone(), pos + lift.grab.upscale(s)));
+        before.retain(|(w, ..)| *w != lift.window);
+        before.push((lift.window.clone(), pos + lift.grab.upscale(s), velocity));
         let landed = landing.is_some_and(|l| self.layout_mut().drop_window(&lift.window, &l));
         tracing::debug!(landed, "tile dropped");
         if !landed {
@@ -392,6 +428,9 @@ impl Subline {
         }
         self.relayout();
         self.shell_changed();
+        let mut scale = lift.scale;
+        scale.aim(1.0, now, self.recognizer.config.spring_omega);
+        self.desk_mut().tiles.shifts.push((lift.window, Motion::Still, Motion::Still, scale));
         self.tiles_spring_from(before);
     }
 
@@ -416,31 +455,36 @@ impl Subline {
         }
         let Some((window, at)) = was.filter(|(w, _)| self.layout().active_workspace() != cell && self.layout().active_window() == Some(w)) else { return true };
         self.relayout();
-        self.tiles_spring_from(vec![(window.clone(), at)]);
+        self.tiles_spring_from(vec![(window.clone(), at, Point::default())]);
         let tiles = &mut self.desk_mut().tiles;
         tiles.carried = tiles.shifts.iter().any(|(w, ..)| *w == window).then_some(window);
         false
     }
 
-    /// Every window's corner as drawn now.
-    fn drawn_tiles(&self) -> Vec<(Window, Point<f64, Logical>)> {
-        self.layout().windows().filter_map(|w| Some((w.clone(), self.tile_rect(w)?.loc + self.tile_shift(w)))).collect()
+    /// Every window's corner as drawn now, and how fast it moves.
+    fn drawn_tiles(&self) -> Vec<(Window, Point<f64, Logical>, Point<f64, Logical>)> {
+        let now = Instant::now();
+        let tiles = &self.desk().tiles;
+        self.layout().windows().filter_map(|w| Some((w.clone(), self.tile_rect(w)?.loc + self.tile_shift(w), tiles.shift_velocity(w, now)))).collect()
     }
 
-    /// Windows whose place changed are drawn where they were and spring to the new place.
-    fn tiles_spring_from(&mut self, before: Vec<(Window, Point<f64, Logical>)>) {
+    /// Windows whose place changed are drawn where they were and spring to the new place,
+    /// keeping their speed.
+    fn tiles_spring_from(&mut self, before: Vec<(Window, Point<f64, Logical>, Point<f64, Logical>)>) {
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
-        for (window, was) in before {
+        for (window, was, velocity) in before {
             let Some(rect) = self.tile_rect(&window) else { continue };
             let d = was - rect.loc;
-            self.desk_mut().tiles.shifts.retain(|(w, ..)| *w != window);
-            if d.x.abs().max(d.y.abs()) < SETTLED_PX {
+            let tiles = &mut self.desk_mut().tiles;
+            let scale = tiles.shifts.iter().find(|(w, ..)| *w == window).map_or(Slide::at(1.0), |(.., scale)| *scale);
+            tiles.shifts.retain(|(w, ..)| *w != window);
+            if d.x.abs().max(d.y.abs()) < SETTLED_PX && velocity.x.abs().max(velocity.y.abs()) < SETTLED_PX * omega && !scale.motion.is_moving() {
                 continue;
             }
             let (mut x, mut y) = (Motion::Drag { offset: d.x }, Motion::Drag { offset: d.y });
-            x.release(0.0, now, omega);
-            y.release(0.0, now, omega);
-            self.desk_mut().tiles.shifts.push((window, x, y));
+            x.release(velocity.x, now, omega);
+            y.release(velocity.y, now, omega);
+            tiles.shifts.push((window, x, y, scale));
         }
         self.request_redraw();
     }
@@ -467,9 +511,9 @@ impl Tiles {
     /// The shifts spring on and a lifted tile grows; a line let go springs to its sixth. What
     /// the line's split is to become, if anything: cell, split, ratio, and whether it is there.
     pub fn tick(&mut self, now: Instant) -> Option<(usize, usize, f64, bool)> {
-        self.shifts.retain_mut(|(_, x, y)| {
-            let moving = x.tick(now, SETTLED_PX);
-            y.tick(now, SETTLED_PX) || moving
+        self.shifts.retain_mut(|(_, x, y, scale)| {
+            let moving = x.tick(now, SETTLED_PX) | y.tick(now, SETTLED_PX);
+            !scale.settled(now, crate::motion::SETTLED) || moving
         });
         if self.carried.as_ref().is_some_and(|c| !self.shifts.iter().any(|(w, ..)| w == c)) {
             self.carried = None;
@@ -514,7 +558,7 @@ impl Tiles {
         let hole = lifted.as_ref().and_then(|(window, .., s, _)| Some((scene.tile_rect(window)?, ((s - 1.0) / (LIFT - 1.0)).clamp(0.0, 1.0) as f32)));
         if let Some((window, last, grab, size, s, _)) = &lifted {
             let rect = Rectangle::new(*last + grab.upscale(*s), size.upscale(*s));
-            elements.extend(lifted_elements(scene.space, renderer, window, rect, scale));
+            elements.extend(lifted_elements(scene.space, renderer, window, rect, lifted_alpha(*s), scale));
             let spread = SHADOW_SPREAD * ((s - 1.0) / (LIFT - 1.0)).clamp(0.0, 1.0);
             let shadow = Rectangle::new(rect.loc + Point::from((-spread / 2.0, spread / 2.0)), (rect.size.w + spread, rect.size.h + spread).into()).to_i32_round::<i32>();
             let baked = size.to_i32_round::<i32>();
@@ -567,7 +611,12 @@ impl Tiles {
     }
 }
 
-fn lifted_elements<R>(space: &Space<Window>, renderer: &mut R, window: &Window, rect: Rectangle<f64, Logical>, scale: f64) -> Vec<ShellElement<R>>
+/// How opaque a tile held up to `scale` is drawn.
+pub fn lifted_alpha(scale: f64) -> f32 {
+    1.0 - (1.0 - LIFTED_ALPHA) * ((scale - 1.0) / (LIFT - 1.0)).clamp(0.0, 1.0) as f32
+}
+
+fn lifted_elements<R>(space: &Space<Window>, renderer: &mut R, window: &Window, rect: Rectangle<f64, Logical>, alpha: f32, scale: f64) -> Vec<ShellElement<R>>
 where
     R: Renderer + ImportAll + ImportMem,
     R::TextureId: Clone + Send + 'static,
@@ -578,7 +627,7 @@ where
     let target = rect.loc - window.geometry().loc.to_f64().upscale(zoom);
     let origin = target.to_physical_precise_round(scale);
     window
-        .render_elements::<WaylandSurfaceRenderElement<R>>(renderer, origin, scale, LIFTED_ALPHA)
+        .render_elements::<WaylandSurfaceRenderElement<R>>(renderer, origin, scale, alpha)
         .into_iter()
         .map(|e| ShellElement::Window(RescaleRenderElement::from_element(e, origin, zoom)))
         .collect()

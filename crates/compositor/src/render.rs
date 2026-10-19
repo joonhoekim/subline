@@ -117,6 +117,8 @@ impl Subline {
             let spread = scene.spread_offset(scene.cell_center(&window, geometry), now);
             let target: Point<f64, Logical> = center + (loc - center).upscale(zoom) + spread + tiles.shift(&window, now);
             let origin = target.to_physical_precise_round(scale);
+            let lift = tiles.scale(&window, now);
+            let (zoom, alpha) = (zoom * lift, alpha * crate::tiles::lifted_alpha(lift));
             let content = Rectangle::new(target + (geometry.loc - loc).upscale(zoom), geometry.size.upscale(zoom));
             let lit = Instant::now();
             let (focus_line, dim) = highlight.elements(renderer, settings, now, &window, content, zoom, alpha, scale.x);

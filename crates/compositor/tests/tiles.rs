@@ -277,3 +277,28 @@ fn a_dock_icon_dropped_on_an_empty_cell_in_the_overview_opens_the_app_there() {
     assert_eq!(compositor.state().view, View::Overview);
     let _ = fs::remove_dir_all(&data);
 }
+
+fn settling(compositor: &Compositor, app: &str) -> Option<subline_ipc::Settling> {
+    let id = compositor.state().workspaces.iter().flat_map(|w| &w.columns).find(|c| c.window.app_id.as_deref() == Some(app))?.window.id;
+    compositor.state().displays[0].settling.iter().find(|s| s.id == id).cloned()
+}
+
+#[test]
+fn a_dropped_tile_keeps_the_fingers_speed_and_settles_from_its_held_up_size() {
+    let (compositor, _a, _b) = two();
+    compositor.configure(&format!("{}list = true\n[gesture]\nspring_omega = 8\n", common::TWO_STAGES));
+    let t = hold_and_move(&compositor, (0.49, 0.5), &[(0.75, 0.5)]);
+    compositor.replay_events(&[(t + 300_000, 0, "up", (0.75, 0.5))]);
+    let still = settling(&compositor, "test.a").expect("the dropped tile springs to its place");
+    assert!(still.scale > 1000, "it shrinks back from held up, not at once: {still:?}");
+    assert!(still.thrown[0].abs() < 50, "let go still, it is not thrown: {still:?}");
+    compositor.wait_still();
+    assert_eq!(compositor.state().displays[0].settling, [], "all at rest");
+
+    hold_and_drop(&compositor, (0.49, 0.5), &[(0.75, 0.5)]);
+    let thrown = settling(&compositor, "test.b").expect("the dropped tile springs to its place");
+    assert!(thrown.thrown[0] > 1000, "let go moving right, it goes on at the finger's speed: {thrown:?}");
+    assert!(thrown.thrown[1].abs() < 50, "{thrown:?}");
+    compositor.wait_still();
+    assert_eq!(apps(&compositor, 4), ["test.a", "test.b"]);
+}

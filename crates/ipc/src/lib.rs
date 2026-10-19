@@ -905,6 +905,19 @@ pub struct DisplayGrid {
     /// Times its camera began to draw back for a move between cells.
     #[serde(default)]
     pub dips: u64,
+    /// Windows put by hand still springing to their place.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub settling: Vec<Settling>,
+}
+
+/// A window put by hand on its way to its place.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Settling {
+    pub id: u64,
+    /// How big it is drawn, a dropped tile still at the size it was held up at, in thousandths.
+    pub scale: u32,
+    /// How fast it was let go of, screen px per second.
+    pub thrown: [i32; 2],
 }
 
 /// A display's move map as drawn.
