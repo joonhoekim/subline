@@ -769,6 +769,17 @@ impl Subline {
             .collect()
     }
 
+    /// The window `window` sits over, if it is a dialog: where it is drawn follows that one's.
+    pub fn dialog_parent(&self, window: &Window) -> Option<Window> {
+        let parent = parent_of(window).filter(|_| self.dialogs.contains(window))?;
+        self.all_windows().find(|w| w.toplevel().unwrap().wl_surface() == &parent).cloned()
+    }
+
+    /// The grid `window` is drawn with: its own, or its dialog parent's.
+    pub fn drawn_grid(&self, window: &Window) -> Option<usize> {
+        self.grid_of_window(window).or_else(|| self.grid_of_window(&self.dialog_parent(window)?))
+    }
+
     pub fn dialog_parent_changed(&mut self, window: &Window) {
         let is_dialog = parent_of(window).is_some();
         if is_dialog && self.remove_window_anywhere(window) {

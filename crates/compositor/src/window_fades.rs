@@ -221,7 +221,7 @@ impl Subline {
     /// last picture is taken now, while the surface still has it.
     pub fn window_surface_gone(&mut self, surface: &WlSurface) {
         let Some(window) = self.window_for_surface(surface) else { return };
-        if self.grid_of_window(&window).is_none() || self.is_fullscreen(&window) {
+        if self.drawn_grid(&window).is_none() || self.is_fullscreen(&window) {
             return;
         }
         let kept = take(surface, !self.caps.shader);
@@ -229,14 +229,15 @@ impl Subline {
     }
 
     /// What `window`, about to be closed, leaves where it is drawn: on the display showing its
-    /// grid, unless fullscreen. Placed once the windows are laid out without it.
+    /// grid (a dialog's, its parent's), unless fullscreen. Placed once the windows are laid out without it.
     pub fn window_ghost(&mut self, window: &Window) -> Option<(usize, Ghost)> {
         let kept = self.window_fades.kept.iter().position(|(w, _)| w == window).map(|i| self.window_fades.kept.remove(i).1);
         if self.is_fullscreen(window) {
             return None;
         }
-        let display = self.display_of_grid(self.grid_of_window(window)?)?;
-        let (rect, shift, zoom) = self.with_display_at(display, |s| Some((s.tile_rect(window)?, s.tile_shift(window), s.desk().camera.zoom(s.frame))))?;
+        let display = self.display_of_grid(self.drawn_grid(window)?)?;
+        let placed = self.dialog_parent(window).unwrap_or_else(|| window.clone());
+        let (rect, shift, zoom) = self.with_display_at(display, |s| Some((s.tile_rect(window)?, s.tile_shift(&placed), s.desk().camera.zoom(s.frame))))?;
         let surfaces = kept.unwrap_or_else(|| take(window.toplevel().unwrap().wl_surface(), !self.caps.shader));
         let mut reveal = Reveal::at(self.window_fades.shown(window, Instant::now()));
         reveal.aim(false, Instant::now(), self.recognizer.config.spring_omega);

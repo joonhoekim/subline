@@ -81,7 +81,7 @@ impl CompositorHandler for Subline {
             if !w.geometry().is_empty() {
                 self.launch_window_drew(window_id(&w));
                 if self.window_fades.waits(&w) {
-                    let shows = self.grid_of_window(&w).is_some();
+                    let shows = self.drawn_grid(&w).is_some();
                     self.window_fades.drew(&w, shows, std::time::Instant::now(), self.recognizer.config.spring_omega);
                 }
             }

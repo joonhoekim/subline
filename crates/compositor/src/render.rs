@@ -16,7 +16,7 @@ use smithay::{
 };
 use subline_ipc::View;
 
-use crate::{displays::Desk, overview::Scene, perf::Laps, state::Subline, surfaces::Here};
+use crate::{displays::Desk, overview::Scene, perf::Laps, state::{Subline, parent_of}, surfaces::Here};
 use crate::look::{Role, role_f32};
 
 smithay::backend::renderer::element::render_elements! {
@@ -117,7 +117,9 @@ impl Subline {
             let Some(geometry) = space.element_geometry(&window).map(|g| g.to_f64()) else { continue };
             let loc = geometry.loc - window.geometry().loc.to_f64();
             let spread = scene.spread_offset(scene.cell_center(&window, geometry), now);
-            let mut target: Point<f64, Logical> = center + (loc - center).upscale(zoom) + spread + tiles.shift(&window, now);
+            // A dialog goes where its parent is drawn.
+            let parent = parent_of(&window).filter(|_| dialogs.contains(&window)).and_then(|p| space.elements().find(|w| w.toplevel().unwrap().wl_surface() == &p));
+            let mut target: Point<f64, Logical> = center + (loc - center).upscale(zoom) + spread + tiles.shift(parent.unwrap_or(&window), now);
             let shown = window_fades.shown(&window, now);
             let (zoom, alpha) = match shown < 1.0 {
                 true => {

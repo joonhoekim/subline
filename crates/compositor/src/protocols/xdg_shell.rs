@@ -59,8 +59,12 @@ impl XdgShellHandler for Subline {
             return;
         }
         if let Some(i) = self.dialogs.iter().position(|d| d.toplevel().unwrap().wl_surface() == surface.wl_surface()) {
+            let ghost = self.window_ghost(&self.dialogs[i].clone());
             self.dialogs.remove(i);
             self.relayout();
+            if let Some(ghost) = ghost {
+                self.window_ghost_placed(ghost);
+            }
             return;
         }
         if let Some(window) = self.window_for_surface(surface.wl_surface()) {
