@@ -75,6 +75,7 @@ fn dock_tiles_focus_their_app() {
     compositor.wait_still();
 
     compositor.action(Action::ToggleDock);
+    compositor.wait_still();
     let (x, y) = dock_tile(2);
     compositor.replay_finger(&[(0, x, y)]);
     assert_eq!(compositor.focused_app().as_deref(), Some("test.c"), "the dock over the ribbon works too");
@@ -93,6 +94,7 @@ fn swiping_the_dock_down_puts_it_away() {
     let compositor = Compositor::start_rotated("1520x952", 0);
     let _windows = three_columns(&compositor);
     compositor.action(Action::ToggleDock);
+    compositor.wait_still();
     let (x, y) = dock_tile(1);
     let swipe: Vec<_> = (0..6).map(|i| (i * 16_000, x, y + i as f64 * 0.02)).collect();
     compositor.replay_finger(&swipe);

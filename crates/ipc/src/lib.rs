@@ -550,6 +550,10 @@ pub struct ShellState {
     /// How much of the dock shows, in thousandths, out or not: below 1000 while cells move under it.
     #[serde(default)]
     pub dock_fade: u32,
+    /// How far the dock is up over the ribbon, in thousandths: following a pull from the bottom
+    /// edge, or springing out or away.
+    #[serde(default)]
+    pub dock_up: u32,
     pub control_center: bool,
     pub notifications: bool,
     pub osk: bool,

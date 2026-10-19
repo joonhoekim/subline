@@ -259,6 +259,9 @@ impl Subline {
                     };
                     self.displays.desk_mut().camera.release(zoom_velocity, Instant::now(), self.recognizer.config.spring_omega);
                     self.edge_outcome(outcome, progress, velocity);
+                    if edge == Edge::Bottom {
+                        self.dock_release(progress, velocity);
+                    }
                     self.emit(subline_ipc::Event::EdgeEnded {
                         edge: match edge {
                             Edge::Top => subline_ipc::EdgeKind::Top,

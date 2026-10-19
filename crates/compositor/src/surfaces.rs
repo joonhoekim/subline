@@ -521,7 +521,7 @@ impl Subline {
             Panel => desk.shell.panel.is_moving(),
             Cover => desk.empty.animating(),
             Overview => desk.overview.animating(self.overview_held(i).progress),
-            Dock => desk.dock.animating(),
+            Dock => desk.dock.animating(desk.shell.dock),
             Windows => desk.highlight.animating(),
             Tiles => desk.tiles.animating(),
             MoveMap => desk.moves.animating(),

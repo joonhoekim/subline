@@ -70,7 +70,7 @@ fn the_menu_pins_unpins_and_closes() {
     let windows = open(&compositor, &["test.a", "test.b", "test.c"]);
     let mut dock = Dock { w: 1520, h: 952, tiles: 3, pinned: 0 };
     compositor.action(Action::ToggleDock);
-
+    compositor.wait_still();
     long_press(&compositor, dock.tile(2));
     compositor.tap((0.5, 0.3));
     assert!(compositor.state().dock, "a tap outside the menu only closes it");
@@ -89,11 +89,13 @@ fn the_menu_pins_unpins_and_closes() {
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
     compositor.wait_still();
     compositor.action(Action::ToggleDock);
+    compositor.wait_still();
     compositor.tap(dock.tile(0));
     assert_eq!(compositor.focused_app().as_deref(), Some("test.c"));
     compositor.wait_still();
 
     compositor.action(Action::ToggleDock);
+    compositor.wait_still();
     long_press(&compositor, dock.tile(2));
     compositor.tap(dock.menu_row(2, 1));
     wait_for("b to close", || windows[1].closed.load(Ordering::Relaxed).then_some(()));
@@ -117,6 +119,7 @@ fn a_pinned_app_that_is_not_running_launches() {
     let _windows = open(&compositor, &["test.a"]);
 
     compositor.action(Action::ToggleDock);
+    compositor.wait_still();
     let dock = Dock { w: 1520, h: 952, tiles: 2, pinned: 1 };
     compositor.tap(dock.tile(0));
     wait_for("the launch", || marker.exists().then_some(()));
@@ -135,11 +138,13 @@ fn an_overflowing_dock_scrolls_and_still_swipes_away() {
     let right = dock.at(360, 646);
 
     compositor.action(Action::ToggleDock);
+    compositor.wait_still();
     compositor.tap(right);
     assert_eq!(compositor.focused_app().as_deref(), Some("test.5"), "the sixth tile is under x 360 at first");
     compositor.wait_still();
 
     compositor.action(Action::ToggleDock);
+    compositor.wait_still();
     compositor.replay_finger(&drag(dock.at(300, 646), dock.at(60, 646), 300));
     let state = compositor.state();
     assert_eq!((state.view, state.dock), (View::Ribbon, true), "a sideways drag scrolls the dock");
@@ -150,6 +155,7 @@ fn an_overflowing_dock_scrolls_and_still_swipes_away() {
     compositor.wait_still();
 
     compositor.action(Action::ToggleDock);
+    compositor.wait_still();
     compositor.replay_finger(&drag(dock.tile(2), (dock.tile(2).0, 0.99), 100));
     assert!(!compositor.state().dock, "a swipe down puts it away");
     assert_eq!(compositor.focused_app().as_deref(), Some("test.7"));
@@ -176,6 +182,7 @@ fn with_pinned(apps: &[&str], running: &[&str]) -> (Compositor, Vec<TestWindow>)
     let list: Vec<String> = apps.iter().map(|a| format!("\"{a}\"")).collect();
     compositor.configure(&format!("[dock]\npinned = [{}]\n", list.join(", ")));
     compositor.action(Action::ToggleDock);
+    compositor.wait_still();
     (compositor, windows)
 }
 
@@ -242,4 +249,46 @@ fn dragging_back_onto_the_dock_cancels_the_unpin() {
     hold_and_drag(&compositor, dock.tile(1), &[(dock.tile(1).0 + 1.0 / 1520.0, dock.tile(1).1)]);
     compositor.tap(dock.menu_row(1, 0));
     assert!(config(&compositor).contains("pinned = [\"test.a\"]\n"), "{}", config(&compositor));
+}
+
+/// One finger up from the bottom edge of a 952 px tall display (118.4 mm) to `mm` above it, held.
+fn bottom_pull(mm: f64) -> common::Events {
+    let at = |mm: f64| (0.5, 1.0 - mm / 118.4);
+    let mut events: common::Events = vec![(0, 0, "down", at(0.3))];
+    events.extend((1..=20u64).map(|i| (i * 16_000, 0, "motion", at(0.3 + (mm - 0.3) * i as f64 / 20.0))));
+    events.extend((21..=30u64).map(|i| (i * 16_000, 0, "motion", at(mm))));
+    events
+}
+
+#[test]
+fn the_dock_follows_the_bottom_edge_and_springs_out_or_back() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let _windows = open(&compositor, &["test.a"]);
+    let up = || compositor.state().dock_up;
+
+    let pull = bottom_pull(12.5);
+    compositor.replay_events(&pull);
+    let state = compositor.state();
+    assert!(!state.dock && (450..=550).contains(&state.dock_up), "half way to its threshold, half up: {}", state.dock_up);
+    compositor.replay_events(&common::lift(&pull));
+    compositor.wait_still();
+    assert_eq!((compositor.state().dock, up()), (true, 1000), "let go before the threshold, it comes the rest of the way");
+
+    compositor.action(Action::ToggleDock);
+    assert!(!compositor.state().dock);
+    compositor.wait_still();
+    assert_eq!(up(), 0, "put away, it springs down");
+
+    let mut pull = bottom_pull(12.5);
+    let t = pull.last().unwrap().0;
+    pull.extend((1..=3u64).map(|i| (t + i * 8_000, 0, "motion", (0.5, 1.0 - (12.5 - 4.0 * i as f64) / 118.4))));
+    compositor.replay_events(&pull);
+    assert!(up() < 500, "it follows the finger back down");
+    compositor.replay_events(&common::lift(&pull));
+    compositor.wait_still();
+    assert_eq!((compositor.state().dock, up()), (false, 0), "flicked back down, it goes away");
+
+    compositor.action(Action::ToggleDock);
+    compositor.wait_still();
+    assert_eq!(up(), 1000, "called up, it springs out");
 }

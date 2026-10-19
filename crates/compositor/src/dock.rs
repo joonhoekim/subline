@@ -82,6 +82,8 @@ pub struct Dock {
     ghost: Option<(Item, Point<f64, Logical>, Slide)>,
     /// 1 faded out while the cells move, 0 in place.
     hide: Reveal,
+    /// 1 up over the ribbon, 0 away; held by a pull from the bottom edge.
+    shown: Reveal,
     layout: Memo<(), Option<Rc<DockLayout>>>,
 }
 
@@ -227,6 +229,19 @@ fn others_pinned(kit: &mut DockKit, item: &Item) -> (Vec<String>, Option<String>
     (pinned, entry, from)
 }
 
+/// How far a pull from the bottom edge has raised a dock not shown yet, 0..1.
+fn rising(cx: &Cx, scene: &Scene, kit: &DockKit) -> Option<f64> {
+    match kit.edge {
+        Some((subline_gesture::Edge::Bottom, progress)) if !scene.dock => Some(raised(cx.config, progress)),
+        _ => None,
+    }
+}
+
+/// How far a pull from the bottom edge of `progress` raises the dock: all the way at its threshold.
+fn raised(config: &subline_gesture::Config, progress: f64) -> f64 {
+    (progress * config.screen_mm.1 / config.dock_threshold_mm).clamp(0.0, 1.0)
+}
+
 /// A cell move under way, outside the overview: whether a finger has it, and how far it is
 /// from rest as a share of the screen.
 pub fn cell_move(scene: &Scene, now: Instant) -> Option<(bool, f64)> {
@@ -285,23 +300,17 @@ impl Dock {
         if !cx.settings.flag("shell.dock") {
             return None;
         }
-        let rising = match kit.edge {
-            Some((subline_gesture::Edge::Bottom, progress)) if !scene.dock => {
-                let config = cx.config;
-                Some((progress * config.screen_mm.1 / config.dock_threshold_mm).min(1.0))
-            }
-            _ => None,
-        };
+        let rising = rising(cx, scene, kit);
+        let up = rising.unwrap_or_else(|| self.shown.value(cx.frame).clamp(0.0, 1.0));
         // Home always has it, put away behind the keyboard while that is up.
         let keyboard = kit.keyboard.clamp(0.0, 1.0);
         let slots = crate::home::slots_in(scene.layout, scene.viewport, scene.overview_zoom(), scene.camera, scene.motion, cx.frame);
-        let home = slots.into_iter().find(|s| s.active).map(|s| s.alpha * (1.0 - keyboard));
-        let shown = match (scene.dock, rising, home) {
-            (true, _, _) => 1.0,
-            (false, rising, Some(share)) if share > rising.unwrap_or(0.0) && share > 0.01 => share,
-            (false, Some(rising), _) => rising,
-            _ => return None,
-        };
+        let home = slots.into_iter().find(|s| s.active).map_or(0.0, |s| s.alpha * (1.0 - keyboard));
+        let home = if home > 0.01 { home } else { 0.0 };
+        if rising.is_none() && up < crate::motion::SETTLED && home == 0.0 {
+            return None;
+        }
+        let shown = up.max(home);
         let fade = self.fade(scene, cx.frame);
         let view = cx.viewport;
         let items = self.items(scene, kit);
@@ -535,6 +544,13 @@ impl Dock {
     pub fn tick(&mut self, cx: &mut Cx, scene: &Scene, kit: &mut DockKit, now: Instant) {
         let omega = cx.config.spring_omega;
         self.fade_tick(scene, now, omega);
+        match rising(cx, scene, kit) {
+            Some(rising) => self.shown.hold(rising),
+            None if self.shown.is_held() => self.shown.go(scene.dock, 0.0, now, omega),
+            None if self.shown.is_open() != scene.dock => self.shown.aim(scene.dock, now, omega),
+            None => {}
+        }
+        self.shown.settled(now, crate::motion::SETTLED);
         if let Some((_, size)) = &mut self.press
             && size.settled(now, crate::motion::SETTLED)
             && size.target == 1.0
@@ -638,7 +654,8 @@ impl Dock {
         }
     }
 
-    pub fn animating(&self) -> bool {
+    /// `shown`: the shell has the dock up, which it springs to on the next tick.
+    pub fn animating(&self, shown: bool) -> bool {
         let spring = |m: &Motion| matches!(m, Motion::Spring { .. });
         self.press.as_ref().is_some_and(|(_, s)| spring(&s.motion))
             || self.scroll.slide.is_springing()
@@ -647,6 +664,8 @@ impl Dock {
             || self.ghost.is_some()
             || self.hide.target() != 0.0
             || self.hide.is_moving()
+            || self.shown.is_moving()
+            || (self.shown.is_open() != shown && !self.shown.is_held())
             || self.drag().is_some_and(|d| d.scrolled_at.is_some() || spring(&d.unpinning.motion))
     }
 
@@ -1129,6 +1148,26 @@ impl Subline {
 
     pub fn dock_touch(&mut self, here: &Here, t_us: u64, event: TouchEvent) {
         self.with_dock(here, |dock, cx, scene, kit, _, _| dock.touch(cx, scene, kit, t_us, event));
+    }
+
+    /// How far the dock at hand is up over the ribbon.
+    pub fn dock_up(&self, now: Instant) -> f64 {
+        match self.edge {
+            Some((subline_gesture::Edge::Bottom, progress)) if !self.desk().shell.dock => raised(&self.recognizer.config, progress),
+            _ => self.desk().dock.shown.value(now).clamp(0.0, 1.0),
+        }
+    }
+
+    /// The pull from the bottom edge let go at `progress`, going at `velocity` (progress/s): a
+    /// dock it held goes on to where the shell has it at the finger's speed.
+    pub fn dock_release(&mut self, progress: f64, velocity: f64) {
+        let config = &self.recognizer.config;
+        let velocity = crate::gesture::carried(|p| Some(raised(config, p)), progress, velocity);
+        let (now, omega, shown) = (Instant::now(), config.spring_omega, self.desk().shell.dock);
+        let dock = &mut self.desk_mut().dock;
+        if dock.shown.is_held() {
+            dock.shown.go(shown, velocity, now, omega);
+        }
     }
 
     pub fn dock_tick(&mut self, here: &Here, now: Instant) {
