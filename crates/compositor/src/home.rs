@@ -874,7 +874,7 @@ impl Subline {
             return Vec::new();
         }
         let Some(view) = self.viewport() else { return Vec::new() };
-        let Some((sheet, facts)) = self.home_sheet(self.home_offset(Instant::now())) else { return Vec::new() };
+        let Some((sheet, facts)) = self.home_sheet(self.home_offset(self.frame)) else { return Vec::new() };
         let apps = self.home.apps.as_deref().unwrap_or_default();
         let frequent = if facts.query.is_empty() { facts.frequent.len().min(columns(view) as usize) } else { 0 };
         sheet
@@ -900,7 +900,7 @@ impl Subline {
             return Vec::new();
         }
         let Some(view) = self.viewport() else { return Vec::new() };
-        let Some((sheet, facts)) = self.home_sheet(self.home_offset(Instant::now())) else { return Vec::new() };
+        let Some((sheet, facts)) = self.home_sheet(self.home_offset(self.frame)) else { return Vec::new() };
         sheet
             .picks
             .iter()
@@ -1010,7 +1010,7 @@ impl Subline {
 
     /// Does what pick `at` stands for: opens its app (and the search ends), or its row's thing.
     fn home_open_pick(&mut self, at: usize) {
-        let offset = self.home_offset(Instant::now());
+        let offset = self.home_offset(self.frame);
         let Some((sheet, facts)) = self.home_sheet(offset) else { return };
         match sheet.picks.get(at).map(|p| p.0) {
             Some(Pick::Cell(i)) => {
@@ -1091,13 +1091,13 @@ impl Subline {
 
     /// The pick under `pos` on home.
     fn home_pick_at(&mut self, pos: Point<f64, Logical>) -> Option<usize> {
-        let offset = self.home_offset(Instant::now());
+        let offset = self.home_offset(self.frame);
         self.home_sheet(offset)?.0.pick_at(pos)
     }
 
     /// The app under `pos` on home, and its icon.
     pub fn home_app_at(&mut self, pos: Point<f64, Logical>) -> Option<(usize, Rectangle<i32, Logical>)> {
-        let offset = self.home_offset(Instant::now());
+        let offset = self.home_offset(self.frame);
         let (sheet, _) = self.home_sheet(offset)?;
         match sheet.picks.get(sheet.pick_at(pos)?)?.0 {
             Pick::Cell(i) => Some((sheet.cells[i].app, sheet.cells[i].icon)),
