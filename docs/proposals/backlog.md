@@ -9,6 +9,11 @@
 하이프랜드 자리를 맡으려면 무엇이 빠졌고 NixOS 패키징·세션 통합에 무엇이 필요한지를
 [desktop-nixos.md](desktop-nixos.md)에 재 뒀다. layer-shell이 첫 관문이다(그 뒤 6단계에서 했다). 2026-10-15 사람 "전부 미결로 생략한다.": 미뤘다([미결 질문](../design/open-questions.md)).
 
+### Debian 의존 패키지를 메타패키지로 (2026-10-18, 2026-10-19 갱신. \[미결\])
+
+GNOME을 지우면 subline이 쓰는 서비스(NetworkManager, PipeWire, UPower …)도 같이 지워진다. apt가 그것들을 GNOME이 끌고 온 것으로 알기 때문이다.
+파일 없는 `subline-deps` .deb로 붙잡는 안과 목록, 그 뒤 GNOME 지우는 순서를 [debian-deps.md](debian-deps.md)에 재 뒀다.
+
 ### 성능 검토에서 남긴 것 (2026-10-18)
 
 여러 에이전트가 성능을 검토한 결과(2026-10-18) 가운데 고친 것은 커밋에 있고, 아래는 재 보고 미룬 것이다.
