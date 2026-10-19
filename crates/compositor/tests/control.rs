@@ -206,6 +206,9 @@ fn a_radio_shows_its_way_and_takes_no_second_switch_meanwhile() {
     wait_for("turning on", || (tile(&c, "wifi")? == (Some(true), "켜는 중…".into())).then_some(()));
     assert!(c.state().animating, "the ring goes round");
     c.cc_tap("tile:wifi");
+    // The tile turns at the tap; NetworkManager is told after, and that puts the device down.
+    let switched_on = || system.calls().iter().filter(|c| c.as_str() == "WirelessEnabled true").count() == 1;
+    wait_for("NetworkManager told", || switched_on().then_some(()));
     *system.wifi_device.lock().unwrap() = 30;
     wait_for("looking", || (tile(&c, "wifi")?.1 == "찾는 중…").then_some(()));
     assert_eq!(system.calls().iter().filter(|c| c.starts_with("WirelessEnabled")).count(), 2, "one off, one on: {:?}", system.calls());
@@ -289,7 +292,8 @@ fn the_screen_is_recorded_until_its_tile_is_tapped_again() {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let (recorder, args) = (dir.join("recorder"), dir.join("args"));
-    fs::write(&recorder, format!("#!/bin/sh\necho \"$@\" > '{}'\ntrap 'touch \"$4\"; exit 0' INT\nwhile :; do sleep 0.05; done\n", args.display())).unwrap();
+    // Told to stop as soon as its arguments are seen, it must already catch SIGINT by then.
+    fs::write(&recorder, format!("#!/bin/sh\ntrap 'touch \"$4\"; exit 0' INT\necho \"$@\" > '{}'\nwhile :; do sleep 0.05; done\n", args.display())).unwrap();
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&recorder, fs::Permissions::from_mode(0o755)).unwrap();
     let envs: [(&str, &Path); 2] = [("SUBLINE_RECORDER", &recorder), ("HOME", &dir)];
