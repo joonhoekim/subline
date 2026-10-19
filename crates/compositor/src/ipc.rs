@@ -513,6 +513,8 @@ impl Subline {
             figure_bakes: self.paint.figure_bakes,
             switcher: self.switcher.state().map(|(windows, picked)| subline_ipc::Switcher { windows: windows.into_iter().map(window_id).collect(), picked }),
             osd: self.osd.showing(std::time::Instant::now()).map(|k| k.name().to_owned()),
+            osd_shown: (self.osd.shown(std::time::Instant::now()) * 1000.0).round() as u32,
+            osd_level: self.osd.level(std::time::Instant::now()).map(|l| (l * 1000.0).round() as u32),
             brightness: self.providers.brightness().map(|b| (b * 1000.0).round() as u32),
             color: self.color_state(),
             auto_brightness: self.brightness_state(),

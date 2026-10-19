@@ -13,6 +13,7 @@ use subline_i18n::tr;
 use crate::look::pal;
 use crate::{
     input::DeviceKey,
+    motion::{Reveal, SETTLED, Slide},
     providers::{Providers, SystemCommand},
     render::ShellElement,
     state::Subline,
@@ -35,6 +36,8 @@ const TRACK_H: i32 = 6;
 const DOT: i32 = 7;
 const DOT_PITCH: i32 = 11;
 const NUMERAL_PITCH: f64 = 3.0;
+/// How far above its place it comes down from.
+const DROP: f64 = 12.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum OsdKind {
@@ -60,12 +63,56 @@ pub struct Osd {
     /// The last volume key press, which sounds once no other follows it.
     pressed: Option<Instant>,
     kind: OsdKind,
+    /// Its coming in; going, it fades on a timer.
+    reveal: Reveal,
+    /// The bar as drawn, on its way to the level.
+    level: Option<Slide>,
 }
 
 impl Osd {
     /// What it shows, while it does.
     pub fn showing(&self, now: Instant) -> Option<OsdKind> {
         self.until.filter(|u| *u > now).map(|_| self.kind)
+    }
+
+    fn fade(&self, now: Instant) -> f64 {
+        let left = self.until.map_or(0.0, |u| u.saturating_duration_since(now).as_secs_f64());
+        (left * crate::motion::pace() / FADE).min(1.0)
+    }
+
+    /// How much of it shows, 0..1.
+    pub fn shown(&self, now: Instant) -> f64 {
+        self.fade(now).min(self.reveal.value(now).clamp(0.0, 1.0))
+    }
+
+    /// Where its bar is drawn, while it shows one.
+    pub fn level(&self, now: Instant) -> Option<f64> {
+        self.showing(now).and(self.level).map(|l| l.value(now))
+    }
+
+    fn show(&mut self, kind: OsdKind, level: Option<f64>, now: Instant, omega: f64) {
+        let shown = self.showing(now).is_some();
+        if self.fade(now) < 1.0 {
+            self.reveal = Reveal::at(self.shown(now));
+        }
+        self.reveal.aim(true, now, omega);
+        match (&mut self.level, level) {
+            (Some(slide), Some(level)) if shown => slide.aim(level, now, omega),
+            (slide, level) => *slide = level.map(Slide::at),
+        }
+        self.until = Some(now + SHOWN);
+        self.kind = kind;
+    }
+}
+
+/// The level `kind` shows now, if it has one.
+fn level_of(kind: OsdKind, providers: &Providers) -> Option<f64> {
+    let audio = &providers.audio;
+    match kind {
+        OsdKind::Volume if audio.muted => Some(0.0),
+        OsdKind::Volume => Some(audio.volume.unwrap_or(0.0)),
+        OsdKind::Brightness => Some(providers.brightness().unwrap_or(0.0)),
+        OsdKind::Mic => None,
     }
 }
 
@@ -118,10 +165,9 @@ impl Subline {
     }
 
     fn osd_show(&mut self, kind: OsdKind) {
-        let until = Instant::now() + SHOWN;
-        self.osd.until = Some(until);
-        self.osd.kind = kind;
-        self.wake_at(until);
+        let now = Instant::now();
+        self.osd.show(kind, level_of(kind, &self.providers), now, self.recognizer.config.spring_omega);
+        self.wake_at(now + SHOWN);
         self.request_redraw();
     }
 }
@@ -136,39 +182,43 @@ impl Osd {
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
-        let Some(until) = self.until else { return Vec::new() };
-        let left = until.saturating_duration_since(cx.frame).as_secs_f64();
-        if left <= 0.0 {
-            self.until = None;
+        let now = cx.frame;
+        if self.showing(now).is_none() {
+            (self.until, self.level) = (None, None);
             return Vec::new();
         }
         let Draw { renderer, paint, icons, scale } = draw;
         let (renderer, scale) = (&mut **renderer, *scale);
-        let alpha = (left * crate::motion::pace() / FADE).min(1.0) as f32;
+        let alpha = self.shown(now) as f32;
         let audio = &providers.audio;
-        let (level, icon_name) = match self.kind {
-            OsdKind::Volume => {
-                let (volume, muted) = (audio.volume.unwrap_or(0.0), audio.muted);
-                let icon = match (muted, volume) {
-                    (true, _) => "audio-volume-muted-symbolic",
-                    (_, v) if v < 0.34 => "audio-volume-low-symbolic",
-                    (_, v) if v < 0.67 => "audio-volume-medium-symbolic",
-                    _ => "audio-volume-high-symbolic",
-                };
-                (Some(if muted { 0.0 } else { volume }), icon)
-            }
-            OsdKind::Brightness => (Some(providers.brightness().unwrap_or(0.0)), "display-brightness-symbolic"),
-            OsdKind::Mic if audio.mic_muted == Some(true) => (None, "microphone-sensitivity-muted-symbolic"),
-            OsdKind::Mic => (None, "audio-input-microphone-symbolic"),
+        let target = level_of(self.kind, providers);
+        match (&mut self.level, target) {
+            (Some(slide), Some(level)) if slide.target != level => slide.aim(level, now, cx.config.spring_omega),
+            (slide @ None, Some(level)) => *slide = Some(Slide::at(level)),
+            _ => {}
+        }
+        let icon_name = match self.kind {
+            OsdKind::Volume => match (audio.muted, audio.volume.unwrap_or(0.0)) {
+                (true, _) => "audio-volume-muted-symbolic",
+                (_, v) if v < 0.34 => "audio-volume-low-symbolic",
+                (_, v) if v < 0.67 => "audio-volume-medium-symbolic",
+                _ => "audio-volume-high-symbolic",
+            },
+            OsdKind::Brightness => "display-brightness-symbolic",
+            OsdKind::Mic if audio.mic_muted == Some(true) => "microphone-sensitivity-muted-symbolic",
+            OsdKind::Mic => "audio-input-microphone-symbolic",
         };
+        let coming = self.reveal.value(now).clamp(0.0, 1.0);
+        self.reveal.settled(now, SETTLED);
+        let drop = if crate::motion::reduced() { 0 } else { ((1.0 - coming) * DROP).round() as i32 };
         let area = cx.work_area();
-        let rect = Rectangle::<i32, Logical>::new((area.loc.x + (area.size.w - W) / 2, area.loc.y + 12).into(), (W, H).into());
+        let rect = Rectangle::<i32, Logical>::new((area.loc.x + (area.size.w - W) / 2, area.loc.y + 12 - drop).into(), (W, H).into());
         let mut elements = Vec::new();
         let icon = Rectangle::new(rect.loc + Point::from((16, (H - ICON) / 2)), (ICON, ICON).into());
         if let Some(i) = icons.named(icon_name, (ICON as f64 * scale).round() as u32).ready() {
             elements.extend(i.shell(renderer, icon, scale, alpha));
         }
-        let Some(level) = level else {
+        let Some(target) = target else {
             let text = if audio.mic_muted == Some(true) { tr!("osd-mic-off") } else { tr!("osd-mic-on") };
             let label = paint.label(&text, 14.0, pal().white, scale);
             let text_at = Point::from((icon.loc.x + ICON + 14, rect.loc.y + (H - label.size.h) / 2));
@@ -176,7 +226,12 @@ impl Osd {
             elements.extend(crate::parts::card(paint, renderer, rect, H / 2, pal().osd_bg, scale, alpha));
             return elements;
         };
-        let value = format!("{:.0}", level * 100.0);
+        let level = self.level.as_mut().map_or(target, |slide| {
+            let at = slide.value(now).clamp(0.0, 1.0);
+            slide.settled(now, SETTLED);
+            at
+        });
+        let value = format!("{:.0}", target * 100.0);
         if crate::parts::figured() {
             let size = crate::parts::numeral_size(&value, NUMERAL_PITCH);
             let at = Point::from((rect.loc.x + W - 16 - size.w, rect.loc.y + (H - size.h) / 2));
@@ -212,5 +267,37 @@ mod tests {
         assert_eq!(brightness_after(DeviceKey::BrightnessCycle, 0.3), 0.5);
         assert_eq!(brightness_after(DeviceKey::BrightnessCycle, 0.5), 0.75);
         assert_eq!(brightness_after(DeviceKey::BrightnessCycle, 1.0), 0.25);
+    }
+
+    #[test]
+    fn it_comes_in_and_its_bar_springs_to_each_level() {
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        let mut osd = Osd::default();
+        osd.show(OsdKind::Brightness, Some(0.55), t0, 20.0);
+        assert_eq!(osd.shown(t0), 0.0, "it comes in");
+        assert!((0.0..1.0).contains(&osd.shown(at(50))));
+        assert!(osd.shown(at(800)) > 0.999);
+        assert_eq!(osd.level(at(50)), Some(0.55), "shown anew, the bar starts at the level");
+
+        osd.show(OsdKind::Brightness, Some(0.40), at(800), 20.0);
+        assert!(osd.shown(at(800)) > 0.999, "up already, a key does not bring it in again");
+        assert!((osd.level(at(800)).unwrap() - 0.55).abs() < 1e-9, "the bar does not jump");
+        let between = osd.level(at(850)).unwrap();
+        assert!(between > 0.40 && between < 0.55, "{between}");
+        assert!((osd.level(at(1600)).unwrap() - 0.40).abs() < 1e-3);
+
+        let fading = at(800 + 1500 - 150);
+        let half = osd.shown(fading);
+        assert!(half > 0.3 && half < 0.7, "{half}");
+        osd.show(OsdKind::Volume, Some(0.2), fading, 20.0);
+        assert!((osd.shown(fading) - half).abs() < 1e-9, "taken back from where its fade was");
+        assert!(osd.shown(fading + Duration::from_millis(800)) > 0.999);
+        assert!((osd.level(fading).unwrap() - 0.40).abs() < 1e-3, "another kind's bar goes on from where it was");
+
+        let later = fading + Duration::from_secs(3);
+        assert_eq!((osd.showing(later), osd.level(later)), (None, None));
+        osd.show(OsdKind::Volume, Some(0.7), later, 20.0);
+        assert_eq!(osd.level(later), Some(0.7));
     }
 }

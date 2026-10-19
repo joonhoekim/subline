@@ -662,6 +662,12 @@ pub struct ShellState {
     /// What the level shown at the top shows while it is: "volume", "brightness" or "mic".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub osd: Option<String>,
+    /// How much of it shows, in thousandths: coming in, all of it, or fading.
+    #[serde(default)]
+    pub osd_shown: u32,
+    /// Its bar as drawn, in thousandths, on its way to the level after a key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub osd_level: Option<u32>,
     /// The built-in panel's backlight as the shell has it, in thousandths; none without one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub brightness: Option<u32>,

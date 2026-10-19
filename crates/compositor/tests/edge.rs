@@ -373,10 +373,19 @@ fn brightness_and_mic_keys_show_their_level() {
     compositor.send(subline_ipc::Request::DeviceKey { code: 225 });
     let state = compositor.state();
     assert_eq!((state.brightness, state.osd.as_deref()), (Some(550), Some("brightness")));
+    assert_eq!(state.osd_level, Some(550), "shown anew, its bar starts at the level");
     for _ in 0..3 {
         compositor.send(subline_ipc::Request::DeviceKey { code: 224 });
     }
     assert_eq!(compositor.state().brightness, Some(400));
+    let mut bar = Vec::new();
+    while let Some(level) = compositor.state().osd_level {
+        bar.push(level);
+        if level == 400 {
+            break;
+        }
+    }
+    assert!(bar.iter().all(|l| (400..=550).contains(l)), "the bar goes from one level to the other: {bar:?}");
     compositor.send(subline_ipc::Request::DeviceKey { code: 243 });
     assert_eq!(compositor.state().brightness, Some(500), "the cycle goes to the next quarter");
 

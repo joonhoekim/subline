@@ -82,7 +82,7 @@
   - 잠금 화면: 스타일은 글자를 디스플레이 크기로 정하고 그 크기로 배치하므로 글자 크기 설정이 닿지 않는다 \[잠정\]. 잠금의 화상 키보드는 위의 규칙을 따른다.
   - 시험: 홈의 시계·날짜·검색·그리드(실제 글꼴로 잼)와 키보드 글자는 0.8–1.6에서 겹치지 않는지 단위 시험이 본다. 모든 셸 화면의 그림은 `SUBLINE_CHECK_SHOTS=<폴더> cargo test -p subline --test text_size -- --ignored`가 1.0·1.5·1.6, 세로·가로로 찍는다.
 - **커서 크기**: subline이 그리는 커서(이름으로 고른 커서, 테마는 `XCURSOR_THEME` 또는 Adwaita)가 이 크기다. 앱이 그리는 커서 표면은 앱이 정한다.
-- **움직임 줄이기**: 손을 뗀 뒤 저절로 가는 움직임(스프링)을 세 배 빠르게 끝낸다(스프링의 각진동수 ×3). 정해진 시간의 움직임도 세 배 빨리 끝난다: 칸 이동의 곡선(`moves.easing`), 회전, 앱 실행 카드(스프링), OSD가 흐려지기, 화상 키보드의 누름과 미리보기가 사라지기. 손가락을 따라가는 것(1:1 끌기)은 그대로다. 그보다 덜 움직이는 것: 칸을 옮길 때 카메라가 물러나지 않고(`moves.zoom`), 이동 지도는 다른 격자의 지도가 옆에서 들어오지 않고, 격자를 바꿀 때는 배율 없이 겹치기만 한다([rift-grid](rift-grid.md#가져온-것의-설계)). 모두 한 판정(`motion::reduced()`, 빠르기 배수 `motion::pace()`)을 본다. 색의 바뀜(`color.fade`)은 움직임이 아니라 그대로다.
+- **움직임 줄이기**: 손을 뗀 뒤 저절로 가는 움직임(스프링)을 세 배 빠르게 끝낸다(스프링의 각진동수 ×3). 정해진 시간의 움직임도 세 배 빨리 끝난다: 칸 이동의 곡선(`moves.easing`), 회전, 앱 실행 카드(스프링), OSD가 흐려지기, 화상 키보드의 누름과 미리보기가 사라지기. 손가락을 따라가는 것(1:1 끌기)은 그대로다. 그보다 덜 움직이는 것: 칸을 옮길 때 카메라가 물러나지 않고(`moves.zoom`), 이동 지도는 다른 격자의 지도가 옆에서 들어오지 않고, OSD는 내려오지 않고 나타나기만 하고, 격자를 바꿀 때는 배율 없이 겹치기만 한다([rift-grid](rift-grid.md#가져온-것의-설계)). 모두 한 판정(`motion::reduced()`, 빠르기 배수 `motion::pace()`)을 본다. 색의 바뀜(`color.fade`)은 움직임이 아니라 그대로다.
 - **앱에 알리기**(`appearance.sync_apps`, 강조색처럼): gsettings의 `org.gnome.desktop.interface`에 `text-scaling-factor`, `cursor-size`, `enable-animations`를 값이 다를 때만 쓴다. GTK의 portal 백엔드가 이 값을 샌드박스 앱에도 전한다. subline의 portal(Settings)은 `org.freedesktop.appearance`만 내놓는다: 이름공간 `org.gnome.desktop.interface`를 내놓으면 portal이 GTK 백엔드의 같은 이름공간(글꼴, 아이콘 테마 등)을 가린다. subline이 띄우는 앱(독, 홈, 세션 복원)에는 `XCURSOR_SIZE`를 준다.
 
 ## 코드의 자리
