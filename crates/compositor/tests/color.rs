@@ -31,7 +31,8 @@ fn night_light_fades_in_and_out() {
     assert!(s.night && !s.fading, "on from the start, at once: {s:?}");
     assert_eq!(diagonal(s.matrix), night_gains(3000.0));
     assert_eq!(s.displays.len(), 1);
-    assert_eq!(s.displays[0].path, "none", "headless on the CPU only says");
+    let path = if Compositor::on_gpu() { "shader" } else { "none" };
+    assert_eq!(s.displays[0].path, path, "headless has no CTM: the GPU draws it in its shader, the CPU only says");
 
     c.configure("version = 1\n[night]\nenabled = false\n[color]\nfade = 1\n");
     let s = color(&c);
