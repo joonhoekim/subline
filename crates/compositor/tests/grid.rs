@@ -1015,3 +1015,23 @@ fn a_hand_pan_in_the_revealing_overview_lands_on_a_cell() {
     assert_eq!(level(&compositor), (View::Ribbon, false));
     assert_eq!(compositor.focused_app().as_deref(), Some("test.a"));
 }
+
+#[test]
+fn a_swipe_out_of_a_cell_leaves_its_focus_where_it_was() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let _a = open(&compositor, "test.a", RED.0);
+    let _b = open(&compositor, "test.b", BLUE.0);
+    compositor.wait_still();
+    let cell = compositor.active_workspace();
+    assert_eq!(cells(&compositor)[cell][0].1[0], 0, "a on the left");
+
+    // The first finger lands on a's tile.
+    swipe(&compositor, common::three_fingers(1_000_000, (0.45, 0.5), (0.15, 0.5), 250));
+    compositor.wait_still();
+    assert_eq!(compositor.active_workspace(), cell + 1);
+    assert_eq!(compositor.state().workspaces[cell].active_column, 1, "b still focused there");
+    swipe(&compositor, common::three_fingers(2_000_000, (0.45, 0.5), (0.75, 0.5), 250));
+    compositor.wait_still();
+    assert_eq!(compositor.active_workspace(), cell);
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.b"));
+}

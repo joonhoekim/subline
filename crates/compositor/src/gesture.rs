@@ -183,6 +183,7 @@ impl Subline {
                 Output::Forward(event) => self.surfaces_touch(t_us, event),
                 Output::CancelApp => {
                     self.seat.get_touch().unwrap().cancel(self);
+                    self.touch_focus_restore();
                     self.pip_touch(t_us, TouchEvent::Cancel);
                     self.tiles_touch(t_us, TouchEvent::Cancel);
                     self.shell_touch(t_us, TouchEvent::Cancel);

@@ -93,6 +93,8 @@ pub struct Subline {
     pub settings: subline_config::Settings,
     /// Touches lifted in the nested window, whose pointer-leave smithay turns into a cancel.
     pub winit_lifted: Vec<u32>,
+    /// The window focused before the fingers now down landed, for a gesture taking them over.
+    pub touch_focus_was: Option<Option<Window>>,
     pub drag: Option<Drag>,
     pub zoom_swipe: Option<ZoomSwipe>,
     pub action_swipe: Option<ActionSwipe>,
@@ -219,6 +221,7 @@ impl Subline {
             rotation: Default::default(),
             settings: Default::default(),
             winit_lifted: Vec::new(),
+            touch_focus_was: None,
             drag: None,
             zoom_swipe: None,
             action_swipe: None,

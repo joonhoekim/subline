@@ -58,6 +58,9 @@ impl Subline {
                     return;
                 };
                 self.compose_flush();
+                if self.touch_focus_was.is_none() || self.recognizer.fingers().iter().all(|&s| s == slot || s == POINTER_SLOT) {
+                    self.touch_focus_was = Some(self.layout().active_window().cloned());
+                }
                 // Another finger during a drag is the drag's, which takes no more.
                 if self.dnd.is_none() {
                     self.focus_at(pos);
@@ -85,9 +88,26 @@ impl Subline {
             }
             TouchEvent::Up { slot } => {
                 touch.up(self, &UpEvent { slot: Some(slot).into(), serial: SERIAL_COUNTER.next_serial(), time });
+                if !self.touching() {
+                    self.touch_focus_was = None;
+                }
             }
             TouchEvent::Frame => touch.frame(self),
-            TouchEvent::Cancel => touch.cancel(self),
+            TouchEvent::Cancel => {
+                self.touch_focus_was = None;
+                touch.cancel(self);
+            }
+        }
+    }
+
+    /// The shell took the fingers over: what they pressed on was never meant, so the focus their
+    /// landing moved goes back.
+    pub fn touch_focus_restore(&mut self) {
+        if let Some(Some(window)) = self.touch_focus_was.take()
+            && self.layout().active_window() != Some(&window)
+            && self.layout_mut().focus_window(&window)
+        {
+            self.relayout();
         }
     }
 
