@@ -227,7 +227,8 @@ fn left_edge_of(shot: &common::Shot, color: [u8; 3], from_y: usize) -> Option<(u
 
 #[test]
 fn a_scroll_on_the_current_ribbon_leaves_the_one_below_in_place() {
-    let compositor = Compositor::start_fixed("1520x952", 0);
+    // A slow spring, for the frames below to catch the current row's slide under way.
+    let compositor = Compositor::start_configured("1520x952", 0, &format!("{}[gesture]\nspring_omega = 8\n", common::FIXED));
     compositor.send(subline_ipc::Request::Workspace(3));
     let below = TestWindow::open(&compositor.wayland, "test.d", 0xff2060c0);
     wait_for("d", || (compositor.focused_app()? == "test.d").then_some(()));
@@ -237,12 +238,21 @@ fn a_scroll_on_the_current_ribbon_leaves_the_one_below_in_place() {
     enter_overview(&compositor);
 
     let blue = [0x20, 0x60, 0xc0];
-    let (x, y) = left_edge_of(&compositor.screenshot(), blue, 476).expect("the workspace below shows under the current one");
-    // Drawn as laid out by the move itself, before the slide has gone anywhere.
+    let below_x = |shot: &common::Shot| left_edge_of(shot, blue, 476).expect("the workspace below shows under the current one").0;
+    let from = below_x(&compositor.screenshot());
     compositor.action(Action::FocusColumnLeft);
-    let moving = compositor.screenshot();
-    assert_eq!(moving.pixel((x, y)), blue, "the workspace below stays where it was");
-    assert_ne!(moving.pixel((x.saturating_sub(4), y)), blue);
+    // The view's follow takes the row below only from where it was to where it rests; the
+    // current row's own slide would take it past and back. A late frame is still on that way.
+    let mut seen = Vec::new();
+    for _ in 0..40 {
+        if !compositor.state().animating {
+            break;
+        }
+        seen.push(below_x(&compositor.screenshot()));
+    }
+    compositor.wait_still();
+    let to = below_x(&compositor.screenshot());
+    assert!(seen.iter().all(|x| (from.min(to)..=from.max(to)).contains(x)), "the workspace below goes from {from} to {to} only: {seen:?}");
 }
 
 #[test]
