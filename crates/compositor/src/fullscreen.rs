@@ -29,18 +29,22 @@ impl Subline {
         }
         tracing::debug!(on, "fullscreen");
         if !on {
+            if self.fullscreen.contains(window) {
+                self.window_turn(window);
+            }
             self.fullscreen.retain(|w| w != window);
             self.relayout();
             return;
         }
+        let there = output.and_then(|o| self.displays.index(&o));
+        let moves = there.is_some_and(|i| self.grid_of_window(window) == Some(self.grid_at_hand()) && self.output_of(window).and_then(|o| self.displays.index(&o)) != Some(i));
+        if !self.fullscreen.contains(window) && !moves {
+            self.window_turn(window);
+        }
         if !self.fullscreen.contains(window) {
             self.fullscreen.push(window.clone());
         }
-        let there = output.and_then(|o| self.displays.index(&o));
-        if let Some(i) = there
-            && self.grid_of_window(window) == Some(self.grid_at_hand())
-            && self.output_of(window).and_then(|o| self.displays.index(&o)) != Some(i)
-        {
+        if let Some(i) = there.filter(|_| moves) {
             self.move_window_to_grid(window, self.grid_of_display(i));
         }
         if let Some(grid) = self.grid_of_window(window) {
@@ -70,6 +74,9 @@ impl Subline {
     pub fn fullscreen_view_changed(&mut self) {
         let ribbon = self.desk().shell.view == View::Ribbon;
         if self.desk().fullscreen_laid != ribbon && self.layout().windows().any(|w| self.fullscreen.contains(w)) {
+            for window in self.layout().windows().filter(|w| self.fullscreen.contains(w)).cloned().collect::<Vec<_>>() {
+                self.window_turn(&window);
+            }
             self.desk_mut().fullscreen_laid = ribbon;
             self.loop_handle.insert_idle(|state| state.relayout());
         }
@@ -112,6 +119,8 @@ impl Subline {
             && self.fullscreen_in_front(i).iter().any(|w| self.fullscreen.contains(w) && self.space.element_geometry(w).is_some_and(|g| g.contains_rect(strip)))
     }
 
+    /// The fullscreen windows in front, as the ribbon draws its windows: faded with a grid
+    /// change, moved as they spring and turning; behind them what closed ones left.
     pub fn fullscreen_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
@@ -119,18 +128,33 @@ impl Subline {
     {
         let windows = self.fullscreen_in_front(here.display);
         let popup_window = self.input_popup_window();
-        let scale = Scale::from(scale);
+        let now = here.frame;
+        let view = here.viewport;
+        let desk = &self.displays.list[here.display].desk;
+        let (lean, alpha) = desk.moves.fade.as_ref().map_or((1.0, 1.0), |f| (f.lean(now), f.progress(now) as f32));
+        let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
+        let offset = (desk.motion.0.value(now).round(), desk.motion.1.value(now).round()).into();
         let mut elements = Vec::new();
         for window in windows {
-            let Some(at) = self.space.element_location(&window) else { continue };
-            let origin = (at - window.geometry().loc).to_physical_precise_round(scale);
-            if popup_window.as_ref() == Some(&window) {
-                elements.extend(self.input_method.popup_elements(renderer, origin, scale, 1.0, 1.0));
+            let Some(geometry) = self.space.element_geometry(&window).map(|g| g.to_f64()) else { continue };
+            let shift = self.displays.list[here.display].desk.tiles.shift(&window, now);
+            let content = Rectangle::new(center + (geometry.loc - center).upscale(lean) + shift, geometry.size.upscale(lean));
+            if self.window_fades.turns(&window)
+                && let Some(rect) = self.window_fades.turned(&window, Rectangle::new(content.loc, crate::window_fades::laid_size(&window).upscale(lean)), now)
+            {
+                elements.extend(crate::window_fades::turned_elements(renderer, &window, rect, scale, alpha));
+                continue;
             }
-            for element in window.render_elements::<WaylandSurfaceRenderElement<R>>(renderer, origin, scale, 1.0) {
-                elements.push(ShellElement::Window(RescaleRenderElement::from_element(element, origin, 1.0)));
+            let origin = (content.loc - window.geometry().loc.to_f64().upscale(lean)).to_physical_precise_round(scale);
+            if popup_window.as_ref() == Some(&window) {
+                elements.extend(self.input_method.popup_elements(renderer, origin, Scale::from(scale), lean, alpha));
+            }
+            for element in window.render_elements::<WaylandSurfaceRenderElement<R>>(renderer, origin, Scale::from(scale), alpha) {
+                elements.push(ShellElement::Window(RescaleRenderElement::from_element(element, origin, lean)));
             }
         }
+        let grow = self.settings.number("gesture.window_grow");
+        elements.extend(self.window_fades.ghost_elements(renderer, &here.output, true, now, scale, alpha, offset, grow));
         elements
     }
 }

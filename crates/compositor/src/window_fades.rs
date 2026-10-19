@@ -1,12 +1,19 @@
 //! Windows come and go softly. One mapped without a launch card fades in, growing a little, once
 //! it has drawn; one closed leaves its last frame where it was drawn, fading and shrinking, not
-//! to be touched and told nothing. The windows that stay spring to their places (`tiles.rs`).
+//! to be touched and told nothing. The windows that stay spring to their places (`tiles.rs`). One
+//! going fullscreen or back turns: its rectangle springs from where it was drawn to its new
+//! place, the buffer covering it.
 
 use std::time::Instant;
 
 use smithay::{
     backend::renderer::{
-        element::{Id, Kind, texture::TextureRenderElement, utils::RescaleRenderElement},
+        element::{
+            AsRenderElements, Id, Kind,
+            surface::WaylandSurfaceRenderElement,
+            texture::TextureRenderElement,
+            utils::{CropRenderElement, RescaleRenderElement},
+        },
         pixman::PixmanTexture,
         utils::{RendererSurfaceState, RendererSurfaceStateUserData},
     },
@@ -16,7 +23,7 @@ use smithay::{
         pixman::{FormatCode, Image, Operation},
         wayland_server::protocol::{wl_buffer::WlBuffer, wl_surface::WlSurface},
     },
-    utils::{IsAlive, Logical, Point, Rectangle},
+    utils::{IsAlive, Logical, Point, Rectangle, Scale},
     wayland::{
         compositor::{SurfaceData, TraversalAction, with_states, with_surface_tree_downward},
         shm::{shm_format_to_fourcc, with_buffer_contents},
@@ -37,6 +44,15 @@ pub struct WindowFades {
     /// Surfaces taken from a window whose surface went before its toplevel, as when its client
     /// is gone at once; the toplevel follows in the same dispatch.
     kept: Vec<(Window, Vec<Kept>)>,
+    turning: Vec<Turn>,
+}
+
+/// A window going fullscreen or back: from the content's rectangle as it was drawn (screen,
+/// logical) to where it is laid out now.
+struct Turn {
+    window: Window,
+    from: Rectangle<f64, Logical>,
+    reveal: Reveal,
 }
 
 /// A surface's last picture, from the window's top-left surface corner.
@@ -57,6 +73,8 @@ pub struct Ghost {
     base: Point<f64, Logical>,
     surfaces: Vec<Kept>,
     reveal: Reveal,
+    /// Over the strip, with the fullscreen windows.
+    front: bool,
 }
 
 /// How big a window coming or going is drawn at `shown` (0..1), around its middle.
@@ -103,11 +121,33 @@ impl WindowFades {
             None => w.alive(),
         });
         self.closing.retain_mut(|g| !g.reveal.settled(now, SETTLED));
+        self.turning.retain_mut(|t| t.window.alive() && !t.reveal.settled(now, SETTLED));
         self.kept.clear();
     }
 
     pub fn animating(&self) -> bool {
-        !self.closing.is_empty() || self.appearing.iter().any(|(_, r)| r.is_some())
+        !self.closing.is_empty() || !self.turning.is_empty() || self.appearing.iter().any(|(_, r)| r.is_some())
+    }
+
+    pub fn turns(&self, window: &Window) -> bool {
+        self.turning.iter().any(|t| &t.window == window)
+    }
+
+    /// Where `window`, laid out at `content` (screen, logical), is drawn while it turns.
+    pub fn turned(&self, window: &Window, content: Rectangle<f64, Logical>, now: Instant) -> Option<Rectangle<f64, Logical>> {
+        let turn = self.turning.iter().find(|t| &t.window == window)?;
+        let t = turn.reveal.value(now);
+        let mix = |a: f64, b: f64| a + (b - a) * t;
+        let (a, b) = (turn.from, content);
+        Some(Rectangle::new((mix(a.loc.x, b.loc.x), mix(a.loc.y, b.loc.y)).into(), (mix(a.size.w, b.size.w), mix(a.size.h, b.size.h)).into()))
+    }
+
+    /// How far each window of `windows` turning is, in thousandths.
+    pub fn turning_state<'a>(&self, windows: impl Iterator<Item = &'a Window>, now: Instant) -> Vec<subline_ipc::Appearing> {
+        windows
+            .filter_map(|w| self.turning.iter().find(|t| &t.window == w))
+            .map(|t| subline_ipc::Appearing { id: crate::state::window_id(&t.window), shown: (t.reveal.value(now).clamp(0.0, 1.0) * 1000.0).round() as u32 })
+            .collect()
     }
 
     /// How much of each window still fading in on `windows` shows, in thousandths.
@@ -125,12 +165,14 @@ impl WindowFades {
 
     /// The closed windows on `output`, front first, moved by how far the view is now from where
     /// it was then: under the camera's `presence`.
-    pub fn ghost_elements<R: crate::bake::Bake>(&self, renderer: &R, output: &Output, now: Instant, scale: f64, presence: f32, view: Point<f64, Logical>, grow: f64) -> Vec<ShellElement<R>>
+    /// Those `front` go over the strip with the fullscreen windows.
+    #[allow(clippy::too_many_arguments)]
+    pub fn ghost_elements<R: crate::bake::Bake>(&self, renderer: &R, output: &Output, front: bool, now: Instant, scale: f64, presence: f32, view: Point<f64, Logical>, grow: f64) -> Vec<ShellElement<R>>
     where
         R::TextureId: Clone + Send + 'static,
     {
         let mut elements = Vec::new();
-        for ghost in self.closing.iter().filter(|g| &g.output == output) {
+        for ghost in self.closing.iter().filter(|g| &g.output == output && g.front == front) {
             let shown = ghost.reveal.value(now).clamp(0.0, 1.0);
             if shown <= 0.0 {
                 continue;
@@ -160,6 +202,35 @@ impl WindowFades {
         }
         elements
     }
+}
+
+/// The size `window` is laid out at: what it was last asked to be, before it draws it.
+pub fn laid_size(window: &Window) -> smithay::utils::Size<f64, Logical> {
+    let asked = window.toplevel().and_then(|t| t.with_pending_state(|s| s.size)).filter(|s| s.w > 0 && s.h > 0);
+    asked.unwrap_or(window.geometry().size).to_f64()
+}
+
+/// `window` drawn into `rect` (screen, logical) as it turns: its buffer covering the rectangle
+/// around its middle, cut to it.
+pub fn turned_elements<R>(renderer: &mut R, window: &Window, rect: Rectangle<f64, Logical>, scale: f64, alpha: f32) -> Vec<ShellElement<R>>
+where
+    R: crate::bake::Bake,
+    R::TextureId: Clone + Send + 'static,
+{
+    let geometry = window.geometry().to_f64();
+    if geometry.size.w <= 0.0 || geometry.size.h <= 0.0 {
+        return Vec::new();
+    }
+    let k = (rect.size.w / geometry.size.w).max(rect.size.h / geometry.size.h);
+    let content = rect.loc + (rect.size - geometry.size.upscale(k)).downscale(2.0).to_point();
+    let origin = (content - geometry.loc.upscale(k)).to_physical_precise_round(scale);
+    let crop = rect.to_physical_precise_round(scale);
+    window
+        .render_elements::<WaylandSurfaceRenderElement<R>>(renderer, origin, Scale::from(scale), alpha)
+        .into_iter()
+        .filter_map(|e| CropRenderElement::from_element(RescaleRenderElement::from_element(e, origin, k), scale, crop))
+        .map(ShellElement::Turned)
+        .collect()
 }
 
 /// `root` and its subsurfaces as last drawn, taken from them: from here on only the picture
@@ -221,7 +292,7 @@ impl Subline {
     /// last picture is taken now, while the surface still has it.
     pub fn window_surface_gone(&mut self, surface: &WlSurface) {
         let Some(window) = self.window_for_surface(surface) else { return };
-        if self.drawn_grid(&window).is_none() || self.is_fullscreen(&window) {
+        if self.drawn_grid(&window).is_none() {
             return;
         }
         let kept = take(surface, !self.caps.shader);
@@ -229,21 +300,22 @@ impl Subline {
     }
 
     /// What `window`, about to be closed, leaves where it is drawn: on the display showing its
-    /// grid (a dialog's, its parent's), unless fullscreen. Placed once the windows are laid out without it.
+    /// grid (a dialog's, its parent's), over the strip if it was. Placed once the windows are laid
+    /// out without it.
     pub fn window_ghost(&mut self, window: &Window) -> Option<(usize, Ghost)> {
         let kept = self.window_fades.kept.iter().position(|(w, _)| w == window).map(|i| self.window_fades.kept.remove(i).1);
-        if self.is_fullscreen(window) {
-            return None;
-        }
         let display = self.display_of_grid(self.drawn_grid(window)?)?;
         let placed = self.dialog_parent(window).unwrap_or_else(|| window.clone());
+        let front = self.fullscreen_in_front(display).contains(window);
         let (rect, shift, zoom) = self.with_display_at(display, |s| Some((s.tile_rect(window)?, s.tile_shift(&placed), s.desk().camera.zoom(s.frame))))?;
+        let rect = self.window_fades.turned(window, Rectangle::new(rect.loc + shift, rect.size), Instant::now()).unwrap_or(Rectangle::new(rect.loc + shift, rect.size));
         let surfaces = kept.unwrap_or_else(|| take(window.toplevel().unwrap().wl_surface(), !self.caps.shader));
         let mut reveal = Reveal::at(self.window_fades.shown(window, Instant::now()));
         reveal.aim(false, Instant::now(), self.recognizer.config.spring_omega);
         self.window_fades.appearing.retain(|(w, _)| w != window);
         let output = self.displays.list[display].output.clone();
-        Some((display, Ghost { output, rect: Rectangle::new(rect.loc + shift, rect.size), zoom, inset: window.geometry().loc.to_f64(), base: Point::default(), surfaces, reveal }))
+        self.window_fades.turning.retain(|t| &t.window != window);
+        Some((display, Ghost { output, rect, zoom, inset: window.geometry().loc.to_f64(), base: Point::default(), surfaces, reveal, front }))
     }
 
     /// The ghost of a closed window starts to fade, following the view from where it is now.
@@ -252,6 +324,28 @@ impl Subline {
         let now = Instant::now();
         ghost.base = (desk.motion.0.value(now).round(), desk.motion.1.value(now).round()).into();
         self.window_fades.closing.push(ghost);
+        self.request_redraw();
+    }
+
+    /// `window` is about to go fullscreen or back: it turns from where it is drawn now, on the
+    /// display showing its grid. Reduce motion leaves it to jump.
+    pub fn window_turn(&mut self, window: &Window) {
+        if crate::motion::reduced() {
+            return;
+        }
+        let Some(display) = self.drawn_grid(window).and_then(|g| self.display_of_grid(g)) else { return };
+        let front = self.fullscreen_in_front(display).contains(window);
+        let drawn = self.with_display_at(display, |s| match front {
+            true => s.space.element_geometry(window).map(|g| g.to_f64()),
+            false => Some(Rectangle::new(s.tile_rect(window)?.loc + s.tile_shift(window), s.tile_rect(window)?.size)),
+        });
+        let Some(drawn) = drawn else { return };
+        let now = Instant::now();
+        let from = self.window_fades.turned(window, drawn, now).unwrap_or(drawn);
+        let mut reveal = Reveal::at(0.0);
+        reveal.aim(true, now, self.recognizer.config.spring_omega);
+        self.window_fades.turning.retain(|t| &t.window != window);
+        self.window_fades.turning.push(Turn { window: window.clone(), from, reveal });
         self.request_redraw();
     }
 }

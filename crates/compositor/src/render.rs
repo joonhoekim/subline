@@ -27,6 +27,7 @@ smithay::backend::renderer::element::render_elements! {
     Cropped = CropRenderElement<MemoryRenderBufferRenderElement<R>>,
     Baked = TextureRenderElement<<R as smithay::backend::renderer::RendererSuper>::TextureId>,
     Kept = RescaleRenderElement<TextureRenderElement<<R as smithay::backend::renderer::RendererSuper>::TextureId>>,
+    Turned = CropRenderElement<RescaleRenderElement<WaylandSurfaceRenderElement<R>>>,
 }
 
 /// A display's elements, moved from its view in the space to its own origin; a mirror's also
@@ -134,11 +135,17 @@ impl Subline {
             let lift = tiles.scale(&window, now);
             let (zoom, alpha) = (zoom * lift, alpha * crate::tiles::lifted_alpha(lift));
             let content = Rectangle::new(target + (geometry.loc - loc).upscale(zoom), geometry.size.upscale(zoom));
+            let turned = window_fades.turns(&window).then(|| window_fades.turned(&window, Rectangle::new(content.loc, crate::window_fades::laid_size(&window).upscale(zoom)), now)).flatten();
+            let content = turned.unwrap_or(content);
             let lit = Instant::now();
             let (focus_line, dim) = highlight.elements(renderer, settings, now, &window, content, zoom, alpha, scale.x);
             lit_time += lit.elapsed();
             line.extend(focus_line);
             elements.extend(dim);
+            if let Some(rect) = turned {
+                elements.extend(crate::window_fades::turned_elements(renderer, &window, rect, scale.x, alpha));
+                continue;
+            }
             if popup_window.as_ref() == Some(&window) {
                 elements.extend(input_method.popup_elements(renderer, origin, scale, zoom, alpha));
             }
@@ -147,7 +154,7 @@ impl Subline {
             }
         }
         let offset = (motion.0.value(now).round(), motion.1.value(now).round()).into();
-        elements.splice(over_windows..over_windows, window_fades.ghost_elements(renderer, &here.output, now, scale.x, alpha, offset, grow));
+        elements.splice(over_windows..over_windows, window_fades.ghost_elements(renderer, &here.output, false, now, scale.x, alpha, offset, grow));
         elements.splice(over_windows..over_windows, line);
         if let (Some(fade), Some((p, _))) = (&moves.fade, fade) {
             let (zoom, alpha) = (camera.zoom(now), camera.presence(now) as f32 * (1.0 - p) as f32);

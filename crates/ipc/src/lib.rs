@@ -937,6 +937,9 @@ pub struct DisplayGrid {
     /// What closed windows left on it, each as much as still shows, in thousandths.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub closing: Vec<u32>,
+    /// Windows of its grid going fullscreen or back, each as far along as `shown` says.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub turning: Vec<Appearing>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

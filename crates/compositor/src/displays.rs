@@ -1070,6 +1070,7 @@ impl Subline {
                     settling: self.displays.list[i].desk.tiles.settling(self.frame),
                     appearing: self.window_fades.appearing_state(self.grids.get(grid).windows().chain(self.dialogs.iter().filter(|d| self.drawn_grid(d) == Some(grid))), self.frame),
                     closing: self.window_fades.closing_state(&self.displays.list[i].output, self.frame),
+                    turning: self.window_fades.turning_state(self.grids.get(grid).windows(), self.frame),
                 }
             })
             .collect()

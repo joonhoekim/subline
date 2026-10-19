@@ -175,3 +175,52 @@ fn a_panel_pulled_over_a_fullscreen_window_brings_the_strip() {
     compositor.wait_still();
     assert_eq!(compositor.screenshot().pixel((760, 10)), RED.1);
 }
+
+fn id_of(compositor: &Compositor, app: &str) -> u64 {
+    compositor.state().workspaces.iter().flat_map(|w| &w.columns).find(|c| c.window.app_id.as_deref() == Some(app)).unwrap().window.id
+}
+
+#[test]
+fn going_fullscreen_and_back_turns_from_the_tile_and_back_to_it() {
+    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[gesture]\nspring_omega = 8\n");
+    let _a = open(&compositor, "test.a", RED.0);
+    let b = open(&compositor, "test.b", GREEN.0);
+    configured(&b, (760, 920, false));
+    compositor.wait_still();
+    let id = id_of(&compositor, "test.b");
+
+    key(&compositor, F11);
+    let turning = wait_for("b turning to the whole display", || compositor.state().displays[0].turning.iter().find(|t| t.id == id).cloned());
+    assert!(turning.shown < 1000, "{turning:?}");
+    configured(&b, (1520, 952, true));
+    compositor.wait_still();
+    assert_eq!(compositor.state().displays[0].turning, [], "at rest");
+    let shot = compositor.screenshot();
+    assert_eq!(shot.pixel((100, 500)), GREEN.1, "over the other tile");
+    assert_eq!(shot.pixel((760, 10)), GREEN.1, "over the strip");
+
+    key(&compositor, F11);
+    let turning = wait_for("b turning back to its tile", || compositor.state().displays[0].turning.iter().find(|t| t.id == id).cloned());
+    assert!(turning.shown < 1000, "{turning:?}");
+    configured(&b, (760, 920, false));
+    compositor.wait_still();
+    assert_eq!(compositor.state().displays[0].turning, []);
+    assert_eq!(compositor.screenshot().pixel((100, 500)), RED.1, "a's tile shows again");
+}
+
+#[test]
+fn a_closed_fullscreen_window_fades_over_the_strip() {
+    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[gesture]\nspring_omega = 8\n");
+    let _a = open(&compositor, "test.a", RED.0);
+    let b = open(&compositor, "test.b", GREEN.0);
+    b.ask(Ask::Fullscreen(None));
+    configured(&b, (1520, 952, true));
+    compositor.wait_still();
+
+    drop(b);
+    let closing = wait_for("b's ghost", || Some(compositor.state().displays[0].closing.clone()).filter(|c| !c.is_empty()));
+    assert!(closing.iter().all(|&c| c > 0 && c <= 1000), "{closing:?}");
+    compositor.wait_still();
+    assert!(compositor.state().displays[0].closing.is_empty(), "the ghost is gone");
+    assert_ne!(compositor.screenshot().pixel((760, 10)), GREEN.1, "the strip");
+}
