@@ -71,6 +71,7 @@ pub struct Dock {
     /// The pressed (or last pressed) app and its icon's size, 1 at rest.
     press: Option<(String, Slide)>,
     menu: Option<String>,
+    menu_fade: draw::MenuFade<String>,
     handle: Option<SolidColorBuffer>,
     keyboard_hint: Option<SolidColorBuffer>,
     /// Each icon's x last frame, scroll left out, and how far it is drawn from where it belongs now.
@@ -514,19 +515,26 @@ impl Dock {
         Some((panel, item.clone(), rows.into_iter().zip(choices).collect()))
     }
 
-    fn menu_elements<R>(&self, cx: &Cx, home: &mut Home, draw: &mut Draw<R>, layout: &DockLayout) -> Vec<ShellElement<R>>
+    fn menu_elements<R>(&mut self, cx: &Cx, home: &mut Home, draw: &mut Draw<R>, layout: &DockLayout) -> Vec<ShellElement<R>>
     where
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
-        let Some((panel, item, rows)) = self.menu(cx, layout) else { return Vec::new() };
+        let open = self.menu(cx, layout).map(|(panel, item, rows)| self.menu_drawn(home, layout, panel, item, rows));
+        let Some((menu, t)) = self.menu_fade.follow(open, cx.frame, cx.config.spring_omega) else { return Vec::new() };
+        draw::menu(draw.paint, &mut *draw.renderer, menu, t, cx.settings.number("gesture.menu_grow"), draw.scale)
+    }
+
+    /// The open menu as drawn, keyed by its app, growing from the app's icon.
+    fn menu_drawn(&self, home: &mut Home, layout: &DockLayout, panel: Rectangle<i32, Logical>, item: Item, rows: Vec<(Rectangle<i32, Logical>, Choice)>) -> (String, draw::Menu) {
         let pressed = match &self.touch {
             Some(DockTouch { target: Target::Menu(Some(c)), track: TouchTrack { axis: None, .. }, .. }) => Some(*c),
             _ => None,
         };
-        let name = name(home, &item);
-        let Draw { renderer, paint, scale, .. } = draw;
+        let title = name(home, &item);
         let pressed = pressed.and_then(|p| rows.iter().position(|(_, c)| *c == p));
+        let x = layout.tiles.iter().find(|(_, i)| i.key == item.key).map_or(panel.loc.x + panel.size.w / 2, |(r, _)| r.loc.x + r.size.w / 2);
+        let from = Point::from((x, panel.loc.y + panel.size.h));
         let rows: Vec<_> = rows
             .into_iter()
             .map(|(row, choice)| {
@@ -538,7 +546,7 @@ impl Dock {
                 (row, text)
             })
             .collect();
-        draw::menu(paint, &mut **renderer, panel, &name, &rows, pressed, *scale)
+        (item.key, draw::Menu { panel, title, rows, pressed, from })
     }
 
     pub fn tick(&mut self, cx: &mut Cx, scene: &Scene, kit: &mut DockKit, now: Instant) {
@@ -551,6 +559,10 @@ impl Dock {
             None => {}
         }
         self.shown.settled(now, crate::motion::SETTLED);
+        if self.menu.is_none() {
+            self.menu_fade.close(now, omega);
+        }
+        self.menu_fade.tick(now);
         if let Some((_, size)) = &mut self.press
             && size.settled(now, crate::motion::SETTLED)
             && size.target == 1.0
@@ -666,6 +678,7 @@ impl Dock {
             || self.hide.is_moving()
             || self.shown.is_moving()
             || (self.shown.is_open() != shown && !self.shown.is_held())
+            || self.menu_fade.is_moving()
             || self.drag().is_some_and(|d| d.scrolled_at.is_some() || spring(&d.unpinning.motion))
     }
 

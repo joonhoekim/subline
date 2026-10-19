@@ -497,7 +497,7 @@ impl Subline {
                     self.osk.tick(now);
                 }
                 Home => {
-                    self.home.tick(now);
+                    self.home.tick(now, self.recognizer.config.spring_omega);
                 }
                 Modal => {
                     if let Some(greeter) = &mut self.greeter {

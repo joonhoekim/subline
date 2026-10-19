@@ -102,31 +102,112 @@ pub fn menu_place(x: i32, y: i32, rows: usize, up: bool) -> (Rectangle<i32, Logi
     (panel, rows)
 }
 
-/// A menu placed by `menu_place`: its title, its rows' words, the row a finger is on shaded.
-pub fn menu<R>(paint: &mut Paint, renderer: &mut R, panel: Rectangle<i32, Logical>, title: &str, rows: &[(Rectangle<i32, Logical>, String)], pressed: Option<usize>, scale: f64) -> Vec<ShellElement<R>>
+/// A menu placed by `menu_place` as drawn: its panel, title, rows' words, the row a finger is
+/// on, and the point on its edge nearest what it belongs to, which it grows from.
+#[derive(Clone)]
+pub struct Menu {
+    pub panel: Rectangle<i32, Logical>,
+    pub title: String,
+    pub rows: Vec<(Rectangle<i32, Logical>, String)>,
+    pub pressed: Option<usize>,
+    pub from: Point<i32, Logical>,
+}
+
+/// A menu growing and fading in from what it belongs to as it opens, and fading back out once
+/// closed, as it showed last; `K` tells one menu from the next.
+pub struct MenuFade<K> {
+    reveal: crate::motion::Reveal,
+    shown: Option<(K, Menu)>,
+}
+
+impl<K> Default for MenuFade<K> {
+    fn default() -> Self {
+        Self { reveal: crate::motion::Reveal::at(0.0), shown: None }
+    }
+}
+
+impl<K: PartialEq> MenuFade<K> {
+    /// The menu open now under `key`, or none. What to draw this frame and how far it is in.
+    pub fn follow(&mut self, open: Option<(K, Menu)>, now: std::time::Instant, omega: f64) -> Option<(&Menu, f64)> {
+        match open {
+            Some((key, menu)) => {
+                if self.shown.as_ref().is_none_or(|(k, _)| *k != key) {
+                    self.reveal = crate::motion::Reveal::at(0.0);
+                }
+                if !self.reveal.is_open() {
+                    self.reveal.aim(true, now, omega);
+                }
+                self.shown = Some((key, menu));
+            }
+            None => self.close(now, omega),
+        }
+        let (_, menu) = self.shown.as_ref()?;
+        Some((menu, self.reveal.value(now).clamp(0.0, 1.0)))
+    }
+
+    pub fn close(&mut self, now: std::time::Instant, omega: f64) {
+        if self.reveal.is_open() {
+            self.reveal.aim(false, now, omega);
+        }
+    }
+
+    pub fn key(&self) -> Option<&K> {
+        self.shown.as_ref().map(|(k, _)| k)
+    }
+
+    pub fn tick(&mut self, now: std::time::Instant) {
+        if self.reveal.settled(now, crate::motion::SETTLED) && !self.reveal.is_open() {
+            self.shown = None;
+        }
+    }
+
+    /// Moving, or closed and still to be let go of.
+    pub fn is_moving(&self) -> bool {
+        self.reveal.is_moving() || (!self.reveal.is_open() && self.shown.is_some())
+    }
+}
+
+/// A menu as `MenuFade` has it `t` of the way in: from `grow` of its size at its `from`, and
+/// faded as much.
+pub fn menu<R>(paint: &mut Paint, renderer: &mut R, menu: &Menu, t: f64, grow: f64, scale: f64) -> Vec<ShellElement<R>>
 where
     R: Renderer + ImportAll + ImportMem,
     R::TextureId: Clone + Send + 'static,
 {
     use crate::theme::{FONT, RADIUS};
+    let Menu { panel, title, rows, pressed, from } = menu;
+    let (panel, pressed, from) = (*panel, *pressed, *from);
+    let (alpha, k) = (t as f32, grow + (1.0 - grow) * t);
+    let place = |loc: Point<i32, Logical>, size: Size<i32, Logical>| {
+        let at = |v: i32, o: i32| o + ((v - o) as f64 * k).round() as i32;
+        let loc = Point::from((at(loc.x, from.x), at(loc.y, from.y)));
+        (loc, Size::from(((size.w as f64 * k).round() as i32, (size.h as f64 * k).round() as i32)))
+    };
+    let put = |label: &Label, renderer: &mut R, loc: Point<i32, Logical>| match k >= 0.999 {
+        true => label.shell(renderer, loc, scale, alpha),
+        false => {
+            let (loc, size) = place(loc, label.size);
+            label.shell_sized(renderer, loc, size, scale, alpha)
+        }
+    };
     let pal = crate::look::pal();
     let mut elements = Vec::new();
     let title = paint.fit(title, FONT, MENU_W - 4 * MENU_PAD);
     let label = paint.block(&title, FONT, pal.muted, scale, crate::text::Block { width: 0, lines: 1, bold: true });
     let loc = Point::from((panel.loc.x + 3 * MENU_PAD, panel.loc.y + MENU_PAD + (MENU_TITLE - label.size.h) / 2));
-    elements.extend(label.shell(renderer, loc, scale, 1.0));
+    elements.extend(put(label, renderer, loc));
     let mut shades = Vec::new();
     for (i, (row, text)) in rows.iter().enumerate() {
         let text = paint.fit(text, FONT, row.size.w - 4 * MENU_PAD);
         let label = paint.label(&text, FONT, pal.white, scale);
         let loc = Point::from((row.loc.x + 2 * MENU_PAD, row.loc.y + (row.size.h - label.size.h) / 2));
-        elements.extend(label.shell(renderer, loc, scale, 1.0));
+        elements.extend(put(label, renderer, loc));
         if pressed == Some(i) {
-            shades.extend(paint.rounded(row.size, crate::parts::radius(RADIUS - MENU_PAD), pal.raised, scale).shell(renderer, row.loc, scale, 1.0));
+            shades.extend(put(paint.rounded(row.size, crate::parts::radius(RADIUS - MENU_PAD), pal.raised, scale), renderer, row.loc));
         }
     }
     elements.extend(shades);
-    elements.extend(paint.rounded(panel.size, crate::parts::radius(RADIUS), pal.panel_bg, scale).shell(renderer, panel.loc, scale, 1.0));
+    elements.extend(put(paint.rounded(panel.size, crate::parts::radius(RADIUS), pal.panel_bg, scale), renderer, panel.loc));
     elements
 }
 
@@ -282,5 +363,24 @@ mod tests {
         assert_eq!(bars[4].loc.x, 11);
         assert!(bars.iter().all(|b| b.loc.y + b.size.h == 140));
         assert!(spark_bars(std::iter::empty(), 100.0, rect, 4, 3).is_empty());
+    }
+
+    #[test]
+    fn a_menu_grows_in_and_fades_out_even_unseen() {
+        use std::time::{Duration, Instant};
+        let menu = Menu { panel: Rectangle::new((0, 0).into(), (100, 100).into()), title: "a".into(), rows: Vec::new(), pressed: None, from: (50, 100).into() };
+        let (mut fade, t0, omega) = (MenuFade::<u32>::default(), Instant::now(), 20.0);
+        assert_eq!(fade.follow(Some((1, menu.clone())), t0, omega).map(|(_, t)| t), Some(0.0), "from nothing");
+        let t1 = t0 + Duration::from_secs(2);
+        fade.tick(t1);
+        assert!(fade.follow(Some((1, menu.clone())), t1, omega).is_some_and(|(_, t)| t > 0.99));
+        assert!(!fade.is_moving());
+        fade.close(t1, omega);
+        assert!(fade.is_moving(), "closed, it fades out");
+        let t2 = t1 + Duration::from_secs(2);
+        fade.tick(t2);
+        assert!(fade.key().is_none() && !fade.is_moving(), "gone without being drawn");
+        assert!(fade.follow(None, t2, omega).is_none(), "and not drawn again later");
+        assert_eq!(fade.follow(Some((2, menu)), t2, omega).map(|(_, t)| t), Some(0.0), "another menu starts over");
     }
 }

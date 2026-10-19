@@ -292,3 +292,20 @@ fn the_dock_follows_the_bottom_edge_and_springs_out_or_back() {
     compositor.wait_still();
     assert_eq!(up(), 1000, "called up, it springs out");
 }
+
+#[test]
+fn the_menu_comes_and_goes_leaving_nothing() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let _windows = open(&compositor, &["test.a", "test.b"]);
+    let dock = Dock { w: 1520, h: 952, tiles: 2, pinned: 0 };
+    compositor.action(Action::ToggleDock);
+    compositor.wait_still();
+    let before = compositor.screenshot();
+    long_press(&compositor, dock.tile(1));
+    compositor.wait_still();
+    assert!(!compositor.screenshot().same(&before), "the menu shows");
+    compositor.tap((0.5, 0.3));
+    compositor.wait_still();
+    assert!(compositor.state().dock);
+    assert!(compositor.screenshot().same(&before), "faded out all the way, nothing of it is left");
+}

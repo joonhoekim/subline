@@ -194,6 +194,31 @@ fn a_held_app_opens_its_menu() {
 }
 
 #[test]
+fn a_held_apps_menu_comes_and_goes_leaving_nothing() {
+    let compositor = Compositor::start_rotated("952x1520", 0);
+    let apps = compositor.data_home().join("applications");
+    fs::create_dir_all(&apps).unwrap();
+    fs::write(apps.join("test.menu.desktop"), "[Desktop Entry]\nType=Application\nName=AAA Menu\nExec=true\n").unwrap();
+    wait_for("home", || (compositor.state().view == View::Home).then_some(()));
+    let r = wait_for("the app", || match compositor.send(Request::HomeApps) {
+        Response::HomeApps(apps) => apps.into_iter().find(|a| a.id == "test.menu").map(|a| a.rect),
+        _ => None,
+    });
+    let at = compositor.at_px((r[0] as f64 + r[2] as f64 / 2.0, r[1] as f64 + r[3] as f64 / 2.0));
+    compositor.wait_still();
+    let before = compositor.screenshot();
+
+    compositor.replay_events(&[(0, 0, "down", at)]);
+    compositor.wait_held();
+    compositor.replay_events(&[(700_000, 0, "up", at)]);
+    compositor.wait_still();
+    assert!(!compositor.screenshot().same(&before), "the menu shows");
+    compositor.tap(compositor.at_px((900.0, 1300.0)));
+    compositor.wait_still();
+    assert!(compositor.screenshot().same(&before), "faded out all the way, nothing of it is left");
+}
+
+#[test]
 fn an_app_dragged_from_home_onto_the_dock_is_pinned() {
     let compositor = Compositor::start_rotated("952x1520", 0);
     let apps = compositor.data_home().join("applications");

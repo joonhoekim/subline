@@ -83,6 +83,7 @@ pub struct Home {
     /// picked in: typing more picks again. While a search has none picked, its first is.
     chosen: Option<(String, usize)>,
     menu: Option<HomeMenu>,
+    menu_fade: crate::draw::MenuFade<(smithay::output::Output, usize)>,
     /// When each app was opened, read once, and how many times since.
     launches: Option<crate::launches::Launches>,
     opened: u64,
@@ -108,7 +109,7 @@ impl Default for AppDirs {
 
 impl Home {
     pub fn is_moving(&self) -> bool {
-        self.scroll.slide.motion.is_moving()
+        self.scroll.slide.motion.is_moving() || self.menu_fade.is_moving()
     }
 
     /// The grid is at rest at its top.
@@ -116,7 +117,11 @@ impl Home {
         self.scroll.slide.target == 0.0 && !self.is_moving()
     }
 
-    pub fn tick(&mut self, now: Instant) -> bool {
+    pub fn tick(&mut self, now: Instant, omega: f64) -> bool {
+        if self.menu.is_none() {
+            self.menu_fade.close(now, omega);
+        }
+        self.menu_fade.tick(now);
         !self.scroll.slide.settled(now, SETTLED_PX)
     }
 
@@ -1349,8 +1354,19 @@ impl Subline {
         R::TextureId: Clone + Send + 'static,
     {
         let overview = self.overview_zoom();
-        let menu = match self.home.menu.as_ref().is_some_and(|m| m.output == here.output) {
-            true => self.home_menu_on(here.viewport),
+        let open = match self.home.menu.as_ref().filter(|m| m.output == here.output).map(|m| (m.app, m.icon)) {
+            Some((app, icon)) => self.home_menu_on(here.viewport).map(|(panel, title, rows)| {
+                let pressed = self.home_menu_pressed().and_then(|c| rows.iter().position(|(_, r, _)| *r == c));
+                let below = panel.loc.y > icon.loc.y;
+                let from = Point::from((icon.loc.x + icon.size.w / 2, if below { panel.loc.y } else { panel.loc.y + panel.size.h }));
+                let rows = rows.into_iter().map(|(r, _, t)| (r, t)).collect();
+                ((here.output.clone(), app), crate::draw::Menu { panel, title, rows, pressed, from })
+            }),
+            None => None,
+        };
+        let grow = self.settings.number("gesture.menu_grow");
+        let menu = match open.is_some() || self.home.menu_fade.key().is_some_and(|(o, _)| *o == here.output) {
+            true => self.home.menu_fade.follow(open, here.frame, self.recognizer.config.spring_omega).map(|(m, t)| (m.clone(), t)),
             false => None,
         };
         // The search runs again for home's facts: not for a display home is not on.
@@ -1362,13 +1378,10 @@ impl Subline {
         // A plain background is the look's own colour; a picture may be as bright as the text.
         let picture = !self.settings.background_image.is_empty() || self.layer_background(&here.output);
         let dim = if picture { self.settings.number("home.scrim") } else { 0.0 };
-        let pressed = self.home_menu_pressed();
         self.parts(here, |p| {
             let mut elements = Vec::new();
-            if let Some((panel, title, rows)) = menu {
-                let at = pressed.and_then(|c| rows.iter().position(|(_, r, _)| *r == c));
-                let rows: Vec<_> = rows.into_iter().map(|(r, _, t)| (r, t)).collect();
-                elements = crate::draw::menu(p.paint, renderer, panel, &title, &rows, at, scale);
+            if let Some((menu, t)) = menu {
+                elements = crate::draw::menu(p.paint, renderer, &menu, t, grow, scale);
             }
             let now = p.cx.frame;
             let crate::displays::Desk { camera, motion, empty, home_baked, .. } = &mut *p.desk;
