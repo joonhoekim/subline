@@ -388,7 +388,7 @@ impl Subline {
         self.perf_shown(output, shown.time.into());
         self.lock_shown(output);
         let refresh = self.refresh_of(output);
-        let moving = self.is_animating() || self.rotation.turning;
+        let moving = self.is_animating() || self.rotation.turning || self.shader_animated();
         let Some(f) = self.frames.outputs.iter_mut().find(|f| &f.output == output) else { return };
         if let Some(mut feedback) = f.feedback.take() {
             feedback.presented::<_, Monotonic>(shown.time, Refresh::fixed(refresh), shown.seq, shown.flags);

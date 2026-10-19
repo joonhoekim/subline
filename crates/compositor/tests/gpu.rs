@@ -105,6 +105,19 @@ fn a_screen_shader_runs_on_the_gpu() {
 }
 
 /// What `c` (0..255) shows as through the colour the knobs ask for.
+#[test]
+fn a_screen_shader_that_reads_the_time_keeps_drawing() {
+    let dir = std::env::temp_dir().join(format!("subline-test-time-shader-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let shader = dir.join("pulse.frag");
+    std::fs::write(&shader, "precision mediump float;\nvarying vec2 v_texcoord;\nuniform sampler2D tex;\nuniform float time;\nvoid main() {\n    vec4 c = texture2D(tex, v_texcoord);\n    gl_FragColor = vec4(c.rgb * (0.75 + 0.25 * sin(time)), 1.0);\n}\n").unwrap();
+    let config = format!("version = 1\n[display]\nshader = \"{}\"\n", shader.display());
+    let Some(compositor) = Compositor::start_gpu("1280x800", &[], Some(&config)) else { return };
+    perf(&compositor, PerfCommand::On);
+    wait_for("frames with nothing else moving", || (perf(&compositor, PerfCommand::Status).frames >= 30).then_some(()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 fn through(look: &subline_color::Look, c: [u8; 3]) -> [u8; 3] {
     look.apply(c.map(|v| v as f64 / 255.0)).map(|v| (v * 255.0).round() as u8)
 }

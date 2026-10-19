@@ -338,6 +338,11 @@ impl Subline {
     }
 
     /// What `output`'s frame goes through, if a shader is on or the colour needs one.
+    /// A shader that reads the time (or the presses' ages) changes the screen every frame.
+    pub fn shader_animated(&self) -> bool {
+        self.caps.shader && self.shader.current.as_ref().is_some_and(|p| p.animated)
+    }
+
     pub fn shader_pass(&self, output: &Output, scale: f64) -> Option<Pass> {
         let tint = if self.caps.shader { self.shader_tint(output) } else { Tint::default() };
         let (prepared, generation) = match self.shader.current.clone() {
