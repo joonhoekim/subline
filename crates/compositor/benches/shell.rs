@@ -136,8 +136,7 @@ impl Bench {
 
     fn keys(&self, codes: &[u32]) {
         for &code in codes {
-            self.c.send(Request::Key { code, pressed: true });
-            self.c.send(Request::Key { code, pressed: false });
+            self.c.send(Request::KeyTap { code });
             std::thread::sleep(Duration::from_millis(60));
         }
     }

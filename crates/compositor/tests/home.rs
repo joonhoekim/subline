@@ -42,8 +42,7 @@ fn another_desktops_apps_show_until_hidden_by_hand() {
 fn esc_ends_the_search_and_then_leaves_home() {
     const ESC: u32 = 1;
     let press = |compositor: &Compositor, code: u32| {
-        compositor.send(Request::Key { code, pressed: true });
-        compositor.send(Request::Key { code, pressed: false });
+        compositor.send(Request::KeyTap { code });
     };
     let compositor = Compositor::start_rotated("1520x952", 0);
     let _a = TestWindow::open(&compositor.wayland, "test.a", 0xff808080);
@@ -95,8 +94,7 @@ fn arrow_keys_pick_what_enter_opens() {
     const RIGHT_ALT: u32 = 100;
     let (z, q, x, left, right, down, enter) = (44, 16, 45, 105, 106, 108, 28);
     let press = |compositor: &Compositor, code: u32| {
-        compositor.send(Request::Key { code, pressed: true });
-        compositor.send(Request::Key { code, pressed: false });
+        compositor.send(Request::KeyTap { code });
     };
     let compositor = Compositor::start("952x1520");
     let (apps, marks) = (compositor.data_home().join("applications"), compositor.dir().join("launched"));
@@ -250,8 +248,7 @@ fn found(compositor: &Compositor) -> Vec<subline_ipc::HomeRow> {
 fn type_keys(compositor: &Compositor, codes: &[u32]) {
     const RIGHT_ALT: u32 = 100;
     let press = |code: u32| {
-        compositor.send(Request::Key { code, pressed: true });
-        compositor.send(Request::Key { code, pressed: false });
+        compositor.send(Request::KeyTap { code });
     };
     if compositor.state().osk_hangul {
         press(RIGHT_ALT);

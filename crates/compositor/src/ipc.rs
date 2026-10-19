@@ -373,10 +373,17 @@ impl Subline {
                 self.device_key(code, false);
                 Ok(Response::Handled)
             }
-            Request::Key { code, pressed } => {
+            Request::Key { code, .. } | Request::KeyTap { code } => {
+                use smithay::backend::input::KeyState;
                 let time = smithay::backend::input::InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
-                let state = if pressed { smithay::backend::input::KeyState::Pressed } else { smithay::backend::input::KeyState::Released };
-                self.key_input((code + 8).into(), state, time, true);
+                let states: &[KeyState] = match request {
+                    Request::Key { pressed: true, .. } => &[KeyState::Pressed],
+                    Request::Key { .. } => &[KeyState::Released],
+                    _ => &[KeyState::Pressed, KeyState::Released],
+                };
+                for &state in states {
+                    self.key_input((code + 8).into(), state, time, true);
+                }
                 Ok(Response::Handled)
             }
             Request::Sensor(name) => {

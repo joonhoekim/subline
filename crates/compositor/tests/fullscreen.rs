@@ -29,8 +29,7 @@ fn configured(w: &TestWindow, want: (u32, u32, bool)) {
 }
 
 fn key(compositor: &Compositor, code: u32) {
-    compositor.send(Request::Key { code, pressed: true });
-    compositor.send(Request::Key { code, pressed: false });
+    compositor.send(Request::KeyTap { code });
 }
 
 /// Whether the focused display's window of `app` is fullscreen, as IPC tells it.

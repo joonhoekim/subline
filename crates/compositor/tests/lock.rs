@@ -26,8 +26,7 @@ fn unlock(s: &ShellState) -> &str {
 }
 
 fn key(c: &Compositor, code: u32) {
-    c.send(Request::Key { code, pressed: true });
-    c.send(Request::Key { code, pressed: false });
+    c.send(Request::KeyTap { code });
 }
 
 /// Taps letters on the on-screen keyboard, then its Enter.

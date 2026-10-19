@@ -34,8 +34,7 @@ fn work_area(compositor: &Compositor) -> [i32; 4] {
 }
 
 fn key(compositor: &Compositor, code: u32) {
-    compositor.send(Request::Key { code, pressed: true });
-    compositor.send(Request::Key { code, pressed: false });
+    compositor.send(Request::KeyTap { code });
 }
 
 fn pressed(keys: &std::sync::Mutex<Vec<(u32, bool)>>, code: u32) -> bool {

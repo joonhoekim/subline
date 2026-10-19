@@ -440,8 +440,7 @@ fn submenus_go_in_and_back_and_follow_the_layout() {
     item.conn.emit_signal(None::<&str>, "/MenuBar", "com.canonical.dbusmenu", "LayoutUpdated", &(2u32, 0i32)).unwrap();
     let t = wait_tray(&c, "the new layout", |t| t.menu.iter().map(|r| r.label.as_str()).collect::<Vec<_>>() == ["Renamed", "Added"]);
     assert_eq!(t.depth, 1);
-    c.send(Request::Key { code: 1, pressed: true });
-    c.send(Request::Key { code: 1, pressed: false });
+    c.send(Request::KeyTap { code: 1 });
     wait_tray(&c, "Esc goes back to the grid", |t| t.depth == 0);
     assert!(c.state().notifications);
 }

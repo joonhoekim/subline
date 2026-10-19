@@ -121,8 +121,7 @@ fn wifi_details_list_networks_and_join_them() {
     wait_for("the password row", || (c.cc().password? == "").then_some(()));
     wait_for("the keyboard", || c.state().osk.then_some(()));
     for code in [25, 30, 31, 31, 17, 24, 19, 32, 2] {
-        c.send(Request::Key { code, pressed: true });
-        c.send(Request::Key { code, pressed: false });
+        c.send(Request::KeyTap { code });
     }
     wait_for("typed, as dots", || (c.cc().password? == "•".repeat(9)).then_some(()));
     shot(&c, "wifi-password");
@@ -146,8 +145,7 @@ fn wifi_details_list_networks_and_join_them() {
     c.cc_hold("tile:wifi");
     wait_for("the detail", || detail(&c));
     c.wait_still();
-    c.send(Request::Key { code: 1, pressed: true });
-    c.send(Request::Key { code: 1, pressed: false });
+    c.send(Request::KeyTap { code: 1 });
     wait_for("back by Esc", || detail(&c).is_none().then_some(()));
     assert!(c.state().control_center);
     c.wait_still();

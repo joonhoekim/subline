@@ -125,8 +125,7 @@ fn escape_cancels_a_drag() {
     pointer_drag(&compositor, &a, Some(GREEN.0), "esc");
     compositor.pointer_by(760.0, 0.0);
     wait_for("the drag over b", || (n(&b.log.enters) == 1).then_some(()));
-    compositor.send(Request::Key { code: KEY_ESC, pressed: true });
-    compositor.send(Request::Key { code: KEY_ESC, pressed: false });
+    compositor.send(Request::KeyTap { code: KEY_ESC });
     wait_for("the source cancelled", || (n(&a.log.cancelled) == 1).then_some(()));
     wait_for("b left", || (n(&b.log.leaves) >= 1).then_some(()));
     press(&compositor, false);

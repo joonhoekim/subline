@@ -65,6 +65,9 @@ pub enum Request {
     DeviceKey { code: u32 },
     /// A keyboard key (evdev `code`) pressed or let go, as a physical keyboard sends it.
     Key { code: u32, pressed: bool },
+    /// A keyboard key pressed and let go with nothing between: no repeat can come in, however
+    /// long the press takes.
+    KeyTap { code: u32 },
     /// An accelerometer reading in iio-sensor-proxy's names (`normal`, `left-up`, `bottom-up`,
     /// `right-up`), taken as the accelerometer's: the built-in panel turns unless rotation is locked.
     Sensor(String),
