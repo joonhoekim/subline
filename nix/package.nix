@@ -26,6 +26,8 @@ let
       ../Cargo.lock
       ../crates
       ../tools/session
+      # The settings app's icon.
+      ../tools/icons/io.github.joonhoekim.SublineSettings.svg
       # The lock-style examples subline-config's tests read.
       ../tools/lock-styles
       # And the keyboard-shape examples.
