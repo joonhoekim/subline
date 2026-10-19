@@ -454,3 +454,14 @@ fn a_small_display_draws_every_view() {
         }
     }
 }
+
+#[test]
+fn a_new_display_starts_at_the_users_overview_zoom() {
+    let compositor = Compositor::start_configured("1520x952", 0, "[overview]\nzoom = 0.3\n");
+    compositor.wait_still();
+    compositor.send(Request::OutputAdd { size: [1280, 720], scale: None });
+    let zoom = |compositor: &Compositor| compositor.state().displays[1].zoom;
+    assert_eq!(zoom(&compositor), 300, "its home is at the user's zoom from the start");
+    compositor.wait_still();
+    assert_eq!(zoom(&compositor), 300);
+}

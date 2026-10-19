@@ -161,7 +161,8 @@ impl Osk {
     }
 
     pub fn tick(&mut self, now: Instant) -> bool {
-        self.fades.retain(|f| now.saturating_duration_since(f.at) < PRESS_FADE.max(PREVIEW_FADE));
+        let pace = crate::motion::pace();
+        self.fades.retain(|f| now.saturating_duration_since(f.at).as_secs_f64() * pace < PRESS_FADE.max(PREVIEW_FADE).as_secs_f64());
         !self.slide.settled(now, crate::motion::SETTLED) || !self.fades.is_empty()
     }
 
@@ -804,7 +805,7 @@ impl Subline {
             }
         }
         for fade in &self.osk.fades {
-            let t = now.saturating_duration_since(fade.at).as_secs_f64();
+            let t = now.saturating_duration_since(fade.at).as_secs_f64() * crate::motion::pace();
             let press = (1.0 - t / PRESS_FADE.as_secs_f64()).max(0.0);
             pressed.push((fade.key, (press * press) as f32));
             if let Some((label, r, color)) = &fade.preview {

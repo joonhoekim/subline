@@ -19,14 +19,16 @@ use smithay::{
 };
 use subline_i18n::tr;
 use subline_ipc::View;
+use crate::motion::Slide;
 
 use crate::{desktop::on_path, render::ShellElement, state::Subline};
 use crate::look::{Role, role_f32};
 
 /// Past this the card gives up.
 const LAUNCH_WAIT: Duration = Duration::from_secs(10);
-const CARD_OMEGA: f64 = 18.0;
 const CARD_ICON: i32 = 96;
+/// Faded this near out, the card is gone.
+const FADED: f64 = 0.005;
 const INITIAL_FONT: f32 = 28.0;
 
 pub struct Launch {
@@ -44,17 +46,21 @@ pub struct Card {
     /// Where the window will be, as it was when launched.
     to: Option<Rectangle<i32, Logical>>,
     buffer: Option<SolidColorBuffer>,
+    /// Both start on the first frame that shows them.
+    grow: Option<Slide>,
+    fade: Option<Slide>,
 }
 
 impl Card {
     pub fn new(icon: Option<String>, name: String, from: Rectangle<i32, Logical>) -> Self {
-        Self { icon, name, from, to: None, buffer: None }
+        Self { icon, name, from, to: None, buffer: None, grow: None, fade: None }
     }
 }
 
-fn spring(since: Instant, now: Instant) -> f64 {
-    let t = now.saturating_duration_since(since).as_secs_f64();
-    1.0 - (1.0 + CARD_OMEGA * t) * (-CARD_OMEGA * t).exp()
+fn rising(now: Instant, omega: f64) -> Slide {
+    let mut slide = Slide::at(0.0);
+    slide.go(1.0, 0.0, now, omega);
+    slide
 }
 
 /// `command`'s process gets SIGTERM when subline goes, instead of lingering under init.
@@ -162,11 +168,19 @@ impl Subline {
     }
 
     pub fn launch_tick(&mut self, now: Instant) {
+        let omega = self.recognizer.config.spring_omega;
         let Some(launch) = &mut self.launch else { return };
         if launch.end.is_none() && now.duration_since(launch.started) > LAUNCH_WAIT {
             launch.end = Some(now);
         }
-        if launch.end.is_some_and(|end| launch.card.is_none() || spring(end, now) > 0.995) {
+        if launch.end.is_none() {
+            return;
+        }
+        let gone = match &mut launch.card {
+            None => true,
+            Some(card) => card.fade.get_or_insert_with(|| rising(now, omega)).settled(now, FADED),
+        };
+        if gone {
             self.launch = None;
         }
     }
@@ -182,11 +196,11 @@ impl Subline {
         R::TextureId: Clone + Send + 'static,
     {
         let area = here.work_area();
-        let now = here.frame;
+        let (now, omega) = (here.frame, self.recognizer.config.spring_omega);
         let Some(launch) = &mut self.launch else { return Vec::new() };
         let Some(card) = &mut launch.card else { return Vec::new() };
-        let grow = spring(launch.started, now);
-        let alpha = (1.0 - launch.end.map_or(0.0, |end| spring(end, now))) as f32;
+        let grow = card.grow.get_or_insert_with(|| rising(now, omega)).value(now);
+        let alpha = (1.0 - card.fade.map_or(0.0, |fade| fade.value(now))).clamp(0.0, 1.0) as f32;
         let target = card.to.unwrap_or(area);
         let lerp = |a: i32, b: i32| (a as f64 + (b - a) as f64 * grow).round() as i32;
         let rect = Rectangle::<i32, Logical>::new(

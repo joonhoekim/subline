@@ -97,7 +97,7 @@ impl MoveMap {
             }
             self.rest = None;
         }
-        if let Some(l) = last.filter(|l| l.0 != n.grid && crate::motion::pace() <= 1.0) {
+        if let Some(l) = last.filter(|l| l.0 != n.grid && !crate::motion::reduced()) {
             let from = if n.grid > l.0 { SIDE } else { -SIDE };
             self.side = Slide { target: 0.0, motion: Motion::Drag { offset: from + self.side.value(now) } };
             self.side.motion.release(0.0, now, n.omega);

@@ -17,7 +17,12 @@ use smithay::{
     utils::{Logical, Physical, Size, Transform},
 };
 
-use crate::{render::clear, rotation::Rotation, state::Subline};
+use crate::{
+    motion::{self, Curve, Ease},
+    render::clear,
+    rotation::Rotation,
+    state::Subline,
+};
 
 /// Android's 90° rotation length; a half turn takes 100 ms more.
 const QUARTER_TURN: f64 = 0.283;
@@ -75,17 +80,6 @@ pub struct Turn {
 
 const SETTLE_LIMIT: std::time::Duration = std::time::Duration::from_millis(300);
 
-/// A CSS-style cubic Bézier easing through (0, 0), (x1, y1), (x2, y2), (1, 1), at `x` in 0..1.
-fn bezier(x1: f64, y1: f64, x2: f64, y2: f64, x: f64) -> f64 {
-    let curve = |a: f64, b: f64, t: f64| 3.0 * a * t * (1.0 - t).powi(2) + 3.0 * b * t * t * (1.0 - t) + t.powi(3);
-    let (mut lo, mut hi) = (0.0, 1.0);
-    for _ in 0..30 {
-        let mid = (lo + hi) / 2.0;
-        if curve(x1, x2, mid) < x { lo = mid } else { hi = mid }
-    }
-    curve(y1, y2, (lo + hi) / 2.0)
-}
-
 impl Turn {
     /// Captures the screen as it stands, before the output turns from `state.rotation.current` to `to`.
     pub fn capture(
@@ -119,15 +113,17 @@ impl Turn {
         }
     }
 
-    /// 0..1; 0 until it begins.
-    fn time(&self, now: Instant) -> f64 {
-        let Some(start) = self.start else { return 0.0 };
-        let length = QUARTER_TURN + if self.from.abs() > 2.0 { 0.1 } else { 0.0 };
-        (now.duration_since(start).as_secs_f64() / length).min(1.0)
+    /// Seconds since it began; 0 until then.
+    fn elapsed(&self, now: Instant) -> f64 {
+        self.start.map_or(0.0, |start| now.saturating_duration_since(start).as_secs_f64())
+    }
+
+    fn length(&self) -> f64 {
+        QUARTER_TURN + if self.from.abs() > 2.0 { 0.1 } else { 0.0 }
     }
 
     pub fn is_done(&self, now: Instant) -> bool {
-        self.time(now) >= 1.0
+        self.elapsed(now) * motion::pace() >= self.length()
     }
 
     /// Draws the new layout into the live texture and returns the capture over it, as they stand now.
@@ -156,10 +152,11 @@ impl Turn {
         }
         let live = live.clone();
 
-        let t = self.time(now);
+        let (elapsed, length) = (self.elapsed(now), self.length());
         // Fast at first, a long settle (Android's screen_rotation interpolator).
-        let angle = (self.from * (1.0 - bezier(0.2, 0.0, 0.0, 1.0, t))) as f32;
-        let old_alpha = 1.0 - bezier(0.57, 0.0, 0.71, 0.43, (t / FADE_BY).min(1.0));
+        let turned = Ease { curve: Curve::Bezier([0.2, 0.0, 0.0, 1.0]), seconds: length }.at(elapsed).0;
+        let angle = (self.from * (1.0 - turned)) as f32;
+        let old_alpha = 1.0 - Ease { curve: Curve::Bezier([0.57, 0.0, 0.71, 0.43]), seconds: length * FADE_BY }.at(elapsed).0;
         let screen = physical.to_f64();
         let old = self.old_size.to_f64();
         let layer = |texture: &GlesTexture, tex_size: Size<f64, Physical>, alpha: f64| {

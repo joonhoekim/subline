@@ -472,7 +472,7 @@ impl Subline {
     fn move_dip(&mut self, here: &crate::surfaces::Here, now: std::time::Instant) {
         let omega = self.recognizer.config.spring_omega;
         let depth = self.settings.number("moves.zoom");
-        let on = depth > 0.0 && !self.settings.flag("appearance.reduce_motion") && self.grids.get(here.grid).grid().is_some();
+        let on = depth > 0.0 && !crate::motion::reduced() && self.grids.get(here.grid).grid().is_some();
         let desk = &mut *self.displays.list[here.display].desk;
         let (x, y) = &desk.motion;
         let size = here.viewport.size.to_f64();
@@ -627,7 +627,7 @@ impl Subline {
     pub fn add_display(&mut self, output: Output, builtin: bool, global: Option<GlobalId>) {
         let slot = (0..).find(|n| !self.displays.list.iter().any(|s| s.slot == *n)).unwrap();
         self.space.map_output(&output, (slot * VIEW_STRIDE, 0));
-        let (grid, desk) = match self.displays.list.is_empty() {
+        let (grid, mut desk) = match self.displays.list.is_empty() {
             true => {
                 self.displays.keyboard = Some(output.clone());
                 self.displays.at = Some(output.clone());
@@ -635,6 +635,7 @@ impl Subline {
             }
             false => (self.grid_unused(), Box::default()),
         };
+        desk.camera = Camera::new(self.overview_zoom());
         tracing::info!(name = output.name(), builtin, slot, "display added");
         let display = Display { output, builtin, slot, global, place: None, grid, desk };
         let i = if builtin {

@@ -144,7 +144,7 @@ impl Osd {
         }
         let Draw { renderer, paint, icons, scale } = draw;
         let (renderer, scale) = (&mut **renderer, *scale);
-        let alpha = (left / FADE).min(1.0) as f32;
+        let alpha = (left * crate::motion::pace() / FADE).min(1.0) as f32;
         let audio = &providers.audio;
         let (level, icon_name) = match self.kind {
             OsdKind::Volume => {
