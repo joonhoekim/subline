@@ -349,6 +349,8 @@ mod imp {
 
 pub use imp::{Graph, Htp};
 
+pub const AVAILABLE: bool = cfg!(qnn);
+
 /// Points the DSP loader at `dsp_dir` (the HTP skel). Must run before [`Htp::open`] and
 /// while no other thread reads the environment.
 pub unsafe fn set_dsp_path(dsp_dir: &Path) {

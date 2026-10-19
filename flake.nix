@@ -16,6 +16,7 @@
     {
       packages = forAll (pkgs: rec {
         subline = pkgs.callPackage ./nix/package.nix { };
+        subline-tts = pkgs.callPackage ./nix/voice.nix { inherit subline; };
         default = subline;
       });
 

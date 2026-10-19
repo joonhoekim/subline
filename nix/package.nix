@@ -51,7 +51,7 @@ rustPlatform.buildRustPackage {
     outputHashes."smithay-0.7.0" = "sha256-YQ+pTrTzNXNlW7dxDp+Ex7Q2DlPAfVTK+pikB5WR2WU=";
   };
 
-  # Not the voice crate: it wants libclang and a Qualcomm SDK, and only the tablet has the NPU.
+  # Not the voice crate: that is subline-tts (nix/voice.nix).
   cargoBuildFlags = [ "-p" "subline" "-p" "subline-settings" ];
   # The compositor's own tests start compositors and D-Bus daemons; these need nothing.
   cargoTestFlags = [
