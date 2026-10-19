@@ -19,7 +19,7 @@ use smithay::{
         wayland_protocols::xdg::shell::server::xdg_toplevel,
         wayland_server::{Display, DisplayHandle, protocol::wl_surface::WlSurface},
     },
-    utils::{Logical, Point, Rectangle},
+    utils::{Logical, Point, Rectangle, Size},
     wayland::{shell::wlr_layer::Layer, socket::ListeningSocketSource},
 };
 
@@ -679,6 +679,21 @@ impl Subline {
         for (window, _) in placements.iter().filter(|(w, _)| ribbon && self.fullscreen.contains(w)) {
             self.space.raise_element(window, false);
         }
+        for (dialog, _) in dialogs.iter().filter(|_| commit) {
+            let toplevel = dialog.toplevel().unwrap();
+            let size = dialog.geometry().size;
+            toplevel.with_pending_state(|state| {
+                state.bounds = Some(view.size);
+                // A size of its own that does not fit (a file chooser remembering a bigger
+                // screen's) is told to; bounds alone only shape the first one.
+                if size.w > view.size.w || size.h > view.size.h {
+                    state.size = Some((size.w.min(view.size.w), size.h.min(view.size.h)).into());
+                }
+            });
+            if toplevel.is_initial_configure_sent() {
+                toplevel.send_pending_configure();
+            }
+        }
         for (dialog, loc) in &dialogs {
             self.space.map_element(dialog.clone(), *loc, true);
         }
@@ -715,6 +730,15 @@ fn place(rect: Rect, at: Point<i32, Logical>) -> Rectangle<i32, Logical> {
 /// The ribbon's motion where `p` is: rows other than the current one do not slide sideways.
 fn slid(p: &crate::layout::Placement, offset: Point<i32, Logical>) -> Point<i32, Logical> {
     Point::from((if p.scrolls { offset.x } else { 0 }, offset.y))
+}
+
+struct DialogSize(std::cell::Cell<Size<i32, Logical>>);
+
+/// Whether `dialog` drew at another size than when last asked: it is placed by its size.
+pub fn dialog_resized(dialog: &Window) -> bool {
+    let size = dialog.geometry().size;
+    dialog.user_data().insert_if_missing(|| DialogSize(std::cell::Cell::new(Size::default())));
+    dialog.user_data().get::<DialogSize>().unwrap().0.replace(size) != size
 }
 
 pub fn parent_of(window: &Window) -> Option<WlSurface> {

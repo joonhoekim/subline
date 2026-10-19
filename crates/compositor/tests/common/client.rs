@@ -176,35 +176,40 @@ impl TestWindow {
 
     /// A window and, once it is up, a 300x200 dialog of its own (set_parent).
     pub fn open_with_dialog(wayland_socket: &Path, app_id: &str, color: u32) -> Self {
-        Self::spawn_full(wayland_socket, app_id, color, 0, false, true, false, false)
+        Self::spawn_full(wayland_socket, app_id, color, 0, false, Some((300, 200)), false, false)
+    }
+
+    /// The same with a dialog drawn at `size` until told one.
+    pub fn open_with_dialog_of(wayland_socket: &Path, app_id: &str, color: u32, size: (u32, u32)) -> Self {
+        Self::spawn_full(wayland_socket, app_id, color, 0, false, Some(size), false, false)
     }
 
     /// A window that, like a video player, asks for the next frame each time it hears of one and
     /// commits again with nothing new.
     pub fn open_framed(wayland_socket: &Path, app_id: &str, color: u32) -> Self {
-        Self::spawn_full(wayland_socket, app_id, color, 0, false, false, true, false)
+        Self::spawn_full(wayland_socket, app_id, color, 0, false, None, true, false)
     }
 
     /// A window that asks to hear when each of its buffers is shown.
     pub fn open_with_feedback(wayland_socket: &Path, app_id: &str, color: u32) -> Self {
-        Self::spawn_full(wayland_socket, app_id, color, 0, false, false, false, true)
+        Self::spawn_full(wayland_socket, app_id, color, 0, false, None, false, true)
     }
 
     /// A window set up as `pip` says, drawn at the size it chooses until told one.
     pub fn open_pip(wayland_socket: &Path, app_id: &str, color: u32, pip: Pip) -> Self {
-        Self::spawn_with(wayland_socket, app_id, color, 0, false, false, false, false, pip)
+        Self::spawn_with(wayland_socket, app_id, color, 0, false, None, false, false, pip)
     }
 
     fn spawn(wayland_socket: &Path, app_id: &str, color: u32, shadow: i32, typing: bool) -> Self {
-        Self::spawn_full(wayland_socket, app_id, color, shadow, typing, false, false, false)
+        Self::spawn_full(wayland_socket, app_id, color, shadow, typing, None, false, false)
     }
 
-    fn spawn_full(wayland_socket: &Path, app_id: &str, color: u32, shadow: i32, typing: bool, dialog: bool, framed: bool, feedback: bool) -> Self {
+    fn spawn_full(wayland_socket: &Path, app_id: &str, color: u32, shadow: i32, typing: bool, dialog: Option<(u32, u32)>, framed: bool, feedback: bool) -> Self {
         Self::spawn_with(wayland_socket, app_id, color, shadow, typing, dialog, framed, feedback, Pip::default())
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn spawn_with(wayland_socket: &Path, app_id: &str, color: u32, shadow: i32, typing: bool, dialog: bool, framed: bool, feedback: bool, pip: Pip) -> Self {
+    fn spawn_with(wayland_socket: &Path, app_id: &str, color: u32, shadow: i32, typing: bool, dialog: Option<(u32, u32)>, framed: bool, feedback: bool, pip: Pip) -> Self {
         let stream = UnixStream::connect(wayland_socket).expect("connect to subline");
         let drawn_width = Arc::new(AtomicU32::new(0));
         let touch = Arc::new(TouchLog::default());
@@ -255,6 +260,8 @@ struct State {
     pool: SlotPool,
     window: Window,
     dialog: Option<Window>,
+    /// The size the dialog (or second window) draws at while the compositor gives none.
+    dialog_size: (u32, u32),
     color: u32,
     shadow: i32,
     drawn_width: Arc<AtomicU32>,
@@ -278,7 +285,7 @@ fn run(
     color: u32,
     shadow: i32,
     typing: bool,
-    dialog: bool,
+    dialog: Option<(u32, u32)>,
     frames: Option<Arc<AtomicU32>>,
     presented: Option<Arc<AtomicU32>>,
     drawn_width: Arc<AtomicU32>,
@@ -311,7 +318,8 @@ fn run(
         window.set_max_size(Some((max.0 as u32, max.1 as u32)));
     }
     window.commit();
-    let dialog = dialog.then(|| {
+    let dialog_size = dialog.unwrap_or((300, 200));
+    let dialog = dialog.map(|_| {
         let d = xdg.create_window(compositor.create_surface(&qh), WindowDecorations::None, &qh);
         d.set_parent(Some(&window));
         d.set_app_id(app_id);
@@ -335,6 +343,7 @@ fn run(
         shm,
         window,
         dialog,
+        dialog_size,
         color,
         shadow,
         drawn_width,
@@ -435,9 +444,16 @@ impl WindowHandler for State {
 
     fn configure(&mut self, conn: &Connection, qh: &QueueHandle<Self>, window: &Window, configure: WindowConfigure, _: u32) {
         if self.dialog.as_ref() == Some(window) {
-            let (w, h) = (configure.new_size.0.map_or(300, |v| v.get()), configure.new_size.1.map_or(200, |v| v.get()));
+            let (w, h) = (configure.new_size.0.map_or(self.dialog_size.0, |v| v.get()), configure.new_size.1.map_or(self.dialog_size.1, |v| v.get()));
             let (buffer, canvas) = self.pool.create_buffer(w as i32, h as i32, w as i32 * 4, wl_shm::Format::Argb8888).unwrap();
             canvas.fill(0xff);
+            // A red edge two pixels wide, so where the dialog ends can be seen.
+            for (i, px) in canvas.chunks_exact_mut(4).enumerate() {
+                let (x, y) = (i as u32 % w, i as u32 / w);
+                if x < 2 || y < 2 || x >= w - 2 || y >= h - 2 {
+                    px.copy_from_slice(&[0, 0, 0xff, 0xff]);
+                }
+            }
             buffer.attach_to(window.wl_surface()).unwrap();
             window.wl_surface().damage_buffer(0, 0, w as i32, h as i32);
             window.commit();
