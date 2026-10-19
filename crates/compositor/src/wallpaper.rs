@@ -61,7 +61,7 @@ pub struct Wallpaper {
 
 impl Wallpaper {
     /// The picture as big as `view`, behind everything; `None` for the plain colour.
-    pub fn element<R>(&mut self, renderer: &mut R, settings: &subline_config::Settings, loop_handle: &LoopHandle<'static, State>, view: Rectangle<i32, Logical>, scale: f64) -> Option<ShellElement<R>>
+    pub fn element<R>(&mut self, renderer: &mut R, settings: &subline_config::Settings, loop_handle: &LoopHandle<'static, State>, view: Rectangle<i32, Logical>, scale: f64, alpha: f32) -> Option<ShellElement<R>>
     where
         R: Bake,
         R::TextureId: Clone + Send + 'static,
@@ -105,7 +105,7 @@ impl Wallpaper {
         let (w, h) = (want.size.0 as f64, want.size.1 as f64);
         let k = (w / tw).max(h / th);
         let src = Rectangle::new(((tw - w / k) / 2.0, (th - h / k) / 2.0).into(), (w / k, h / k).into());
-        Some(baked.element_src(0, src, view.loc, view.size, scale, 1.0))
+        Some(baked.element_src(0, src, view.loc, view.size, scale, alpha as f64))
     }
 
     /// Fits the picture ahead for a screen of `size` pixels, which it is about to become.

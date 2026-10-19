@@ -135,7 +135,7 @@ impl Subline {
     }
 
     /// The client's lock surface on `output`, if it has made one.
-    pub(super) fn lock_client_elements<R>(&mut self, output: &Output, renderer: &mut R, scale: f64) -> Option<Vec<ShellElement<R>>>
+    pub(super) fn lock_client_elements<R>(&mut self, output: &Output, renderer: &mut R, scale: f64, alpha: f32) -> Option<Vec<ShellElement<R>>>
     where
         R: crate::bake::Bake,
         R::TextureId: Clone + Send + 'static,
@@ -143,7 +143,7 @@ impl Subline {
         let view = self.space.output_geometry(output)?;
         let origin = view.loc.to_physical_precise_round(scale);
         let surface = self.lock_surface_of(output)?;
-        let parts: Vec<WaylandSurfaceRenderElement<R>> = render_elements_from_surface_tree(renderer, &surface, origin, Scale::from(scale), 1.0, Kind::Unspecified);
+        let parts: Vec<WaylandSurfaceRenderElement<R>> = render_elements_from_surface_tree(renderer, &surface, origin, Scale::from(scale), alpha, Kind::Unspecified);
         Some(parts.into_iter().map(|e| ShellElement::Window(RescaleRenderElement::from_element(e, origin, 1.0))).collect())
     }
 

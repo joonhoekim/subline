@@ -355,6 +355,7 @@ impl Subline {
             tries,
             style,
             texts,
+            lock_shown: self.lock_presence(),
             sleep_delay: self.power.delay,
             suspends: self.power.suspends,
             system: self.power.system.map(str::to_owned),

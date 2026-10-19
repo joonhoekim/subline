@@ -93,7 +93,7 @@ impl Subline {
     }
 
     /// The panel's state as the style draws it.
-    fn lock_panel(&self) -> Panel {
+    pub(super) fn lock_panel(&self) -> Panel {
         let (frame, unlock) = (self.frame, &self.lock.unlock);
         Panel {
             reveal: unlock.reveal(frame),
@@ -104,12 +104,13 @@ impl Subline {
         }
     }
 
-    pub(super) fn lock_own_elements<R>(&mut self, output: &Output, view: Rectangle<i32, Logical>, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    /// The own lock with the unlock panel as `panel`, at `alpha`.
+    pub(super) fn lock_own_elements<R>(&mut self, output: &Output, view: Rectangle<i32, Logical>, renderer: &mut R, scale: f64, panel: Panel, alpha: f32) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
         R::TextureId: Clone + Send + 'static,
     {
-        let m = model(&self.lock_facts(), self.lock_panel());
+        let m = model(&self.lock_facts(), panel);
         // The next minute's clock, a count down's next step or a player's next second: one timer
         // at a time.
         let now = Instant::now();
@@ -124,11 +125,12 @@ impl Subline {
         }
         let items = self.lock.style.layout(&m, view);
         self.lock.texts = draw::texts(&items);
+        let items = items.into_iter().map(|(item, a)| (item, a * alpha)).collect();
         let Subline { paint, icons, lock, displays, settings, loop_handle, .. } = self;
         let desk = displays.list.iter_mut().find(|d| d.output == *output).map(|d| &mut d.desk.wallpaper);
-        let mut wallpaper = desk.map(|w| move |renderer: &mut R, rect: Rectangle<i32, Logical>| w.element(renderer, settings, loop_handle, rect, scale));
-        let mut none = |_: &mut R, _: Rectangle<i32, Logical>| None;
-        let wallpaper: &mut dyn FnMut(&mut R, Rectangle<i32, Logical>) -> Option<ShellElement<R>> = match wallpaper.as_mut() {
+        let mut wallpaper = desk.map(|w| move |renderer: &mut R, rect: Rectangle<i32, Logical>, alpha: f32| w.element(renderer, settings, loop_handle, rect, scale, alpha));
+        let mut none = |_: &mut R, _: Rectangle<i32, Logical>, _: f32| None;
+        let wallpaper: &mut dyn FnMut(&mut R, Rectangle<i32, Logical>, f32) -> Option<ShellElement<R>> = match wallpaper.as_mut() {
             Some(w) => w,
             None => &mut none,
         };
@@ -398,10 +400,14 @@ impl Subline {
         if self.lock.locked && self.lock.unlock.tick(now) {
             self.osk_aim();
         }
+        self.lock.shown.settled(now, crate::motion::SETTLED);
+        if self.lock.leaving.as_mut().is_some_and(|l| l.reveal.settled(now, crate::motion::SETTLED)) {
+            self.lock.leaving = None;
+        }
     }
 
     pub fn lock_animating(&self) -> bool {
-        self.lock.locked && self.lock.unlock.animating()
+        (self.lock.locked && (self.lock.unlock.animating() || self.lock.shown.is_moving())) || self.lock.leaving.is_some()
     }
 
     /// The person is at the panel: `lock.panel_idle` counts again, a timer waits to see it out.

@@ -209,7 +209,7 @@ impl Subline {
         if background {
             return;
         }
-        if let Some(picture) = wallpaper.element(renderer, settings, loop_handle, view, scale) {
+        if let Some(picture) = wallpaper.element(renderer, settings, loop_handle, view, scale, 1.0) {
             elements.push(picture);
             laps.lap("wallpaper");
             return;

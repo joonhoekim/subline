@@ -2,6 +2,8 @@
 //! (ext-session-lock). Locked, each display shows only the lock and every input goes to it; the
 //! lock counts as shown once every display has shown a locked frame. Nothing gets past it: a
 //! client that dies leaves the own lock standing in, and an own lock that fails leaves black.
+//! The black is there from the first locked frame; what fills it fades in over it, and fades
+//! away over the session once unlocked.
 
 mod client;
 mod clock;
@@ -111,6 +113,16 @@ pub struct Lock {
     /// Where the password checks answer, tagged with the lock they were for.
     answers: Option<smithay::reexports::calloop::channel::Sender<(Instant, bool)>>,
     black: SolidColorBuffer,
+    /// How much of what fills the lock shows over its black.
+    shown: crate::motion::Reveal,
+    /// Unlocked: the lock as it was, fading away over the session.
+    leaving: Option<Leaving>,
+}
+
+struct Leaving {
+    /// The own lock's panel then, or None for black.
+    panel: Option<model::Panel>,
+    reveal: crate::motion::Reveal,
 }
 
 impl Default for Lock {
@@ -135,6 +147,8 @@ impl Default for Lock {
             panel_timer: false,
             hangul: false,
             black: SolidColorBuffer::default(),
+            shown: crate::motion::Reveal::at(1.0),
+            leaving: None,
         }
     }
 }
@@ -159,6 +173,9 @@ impl Subline {
         let command = self.settings.text("lock.command").to_owned();
         self.lock_take();
         self.lock.unlock.reset();
+        self.lock.leaving = None;
+        self.lock.shown = crate::motion::Reveal::at(0.0);
+        self.lock.shown.aim(true, Instant::now(), self.recognizer.config.spring_omega);
         if command.is_empty() {
             tracing::info!("session locked");
             self.lock.holder = Holder::Own;
@@ -248,7 +265,15 @@ impl Subline {
         let hangul = self.lock.hangul;
         let auth = std::mem::replace(&mut self.lock.auth, Authenticator::Refuse);
         let (style, solids, answers, panel_timer) = (std::mem::take(&mut self.lock.style), std::mem::take(&mut self.lock.solids), self.lock.answers.take(), self.lock.panel_timer);
-        self.lock = Lock { auth, style, solids, answers, panel_timer, ..Lock::default() };
+        // A client's own picture goes with its surfaces.
+        let leaving = (self.lock.holder != Holder::Client).then(|| {
+            let now = Instant::now();
+            let mut reveal = crate::motion::Reveal::at(self.lock.shown.value(now).clamp(0.0, 1.0));
+            reveal.aim(false, now, self.recognizer.config.spring_omega);
+            Leaving { panel: self.lock.holder.own().then(|| self.lock_panel()), reveal }
+        });
+        let since = self.lock.since;
+        self.lock = Lock { auth, style, solids, answers, panel_timer, leaving, since, ..Lock::default() };
         self.osk.manual = false;
         self.osk_latin(!hangul);
         self.request_redraw();
@@ -337,10 +362,12 @@ impl Subline {
     {
         self.lock_check_client();
         let Some(view) = self.space.output_geometry(output) else { return Vec::new() };
+        let shown = self.lock.shown.value(self.frame).clamp(0.0, 1.0) as f32;
         let mut elements = match self.lock.holder {
-            Holder::Client => self.lock_client_elements(output, renderer, scale).unwrap_or_default(),
+            Holder::Client => self.lock_client_elements(output, renderer, scale, shown).unwrap_or_default(),
             Holder::Own | Holder::StandingIn => {
-                let drawn = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.lock_own_elements(output, view, renderer, scale)));
+                let panel = self.lock_panel();
+                let drawn = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.lock_own_elements(output, view, renderer, scale, panel, shown)));
                 match drawn {
                     Ok(elements) => elements,
                     Err(_) => {
@@ -354,6 +381,46 @@ impl Subline {
         self.lock.black.update(view.size, [0.0, 0.0, 0.0, 1.0]);
         elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(&self.lock.black, view.loc.to_physical_precise_round(scale), scale, 1.0, Kind::Unspecified)));
         elements
+    }
+
+    /// Display `output` just unlocked: the lock as it was, fading away over the session.
+    pub fn lock_leaving_elements<R>(&mut self, output: &Output, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    where
+        R: crate::bake::Bake,
+        R::TextureId: Clone + Send + 'static,
+    {
+        let Some(leaving) = &self.lock.leaving else { return Vec::new() };
+        let Some(view) = self.space.output_geometry(output) else { return Vec::new() };
+        let shown = leaving.reveal.value(self.frame).clamp(0.0, 1.0) as f32;
+        let mut elements = match leaving.panel.clone() {
+            Some(panel) => match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.lock_own_elements(output, view, renderer, scale, panel, shown))) {
+                Ok(elements) => elements,
+                Err(_) => {
+                    self.lock.leaving = None;
+                    return Vec::new();
+                }
+            },
+            None => Vec::new(),
+        };
+        self.lock.black.update(view.size, [0.0, 0.0, 0.0, 1.0]);
+        elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(&self.lock.black, view.loc.to_physical_precise_round(scale), scale, shown, Kind::Unspecified)));
+        elements
+    }
+
+    /// Unlocked, the lock still fades away.
+    pub fn lock_leaving(&self) -> bool {
+        self.lock.leaving.is_some()
+    }
+
+    /// How much of the lock shows, in thousandths: over its black while it comes, over the
+    /// session while it goes.
+    pub fn lock_presence(&self) -> u32 {
+        let shown = match (&self.lock.leaving, self.lock.locked) {
+            (_, true) => self.lock.shown.value(self.frame),
+            (Some(leaving), false) => leaving.reveal.value(self.frame),
+            (None, false) => 0.0,
+        };
+        (shown.clamp(0.0, 1.0) * 1000.0).round() as u32
     }
 
     /// The own lock as IPC tells it.

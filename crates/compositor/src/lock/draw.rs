@@ -194,7 +194,7 @@ pub struct Tools<'a, R: smithay::backend::renderer::Renderer> {
     /// Plain colours, one a solid item, kept from frame to frame.
     pub solids: &'a mut Vec<SolidColorBuffer>,
     /// The display's background picture, when it has one.
-    pub wallpaper: &'a mut dyn FnMut(&mut R, Rectangle<i32, Logical>) -> Option<ShellElement<R>>,
+    pub wallpaper: &'a mut dyn FnMut(&mut R, Rectangle<i32, Logical>, f32) -> Option<ShellElement<R>>,
 }
 
 /// What a lock text of `size` is set at, before the text scale `ts`: a style sizes its text by
@@ -257,7 +257,7 @@ where
                     }
                 }
             }
-            Item::Wallpaper { rect, instead } => match (tools.wallpaper)(renderer, rect) {
+            Item::Wallpaper { rect, instead } => match (tools.wallpaper)(renderer, rect, alpha) {
                 Some(picture) => out.push(picture),
                 None => out.extend(elements(instead.into_iter().map(|i| (i, alpha)).collect(), tools, renderer, scale)),
             },

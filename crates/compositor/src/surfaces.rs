@@ -558,7 +558,8 @@ impl Subline {
         let modal = held.is_some();
         let (keyboard, touch) = (here.keyboard, here.touch);
         let mut elements = Vec::new();
-        for surface in SURFACES.iter().filter(|s| s.id.takes_part(modal) && (!here.pad || matches!(s.id, Strip | Panel | Osk | InputPad))) {
+        let leaving = !modal && self.lock_leaving();
+        for surface in SURFACES.iter().filter(|s| (s.id.takes_part(modal) || (leaving && s.id == Modal)) && (!here.pad || matches!(s.id, Strip | Panel | Osk | InputPad))) {
             match surface.id {
                 Cursor => elements.extend(self.cursor_elements(renderer, scale, view)),
                 DragIcon => elements.extend(self.dnd_elements(renderer, scale, view)),
@@ -590,6 +591,7 @@ impl Subline {
                 }
                 InputPad if here.pad => elements.extend(self.input_pad_elements(here, renderer, scale)),
                 Modal if held == Some(ModalKind::Lock) => elements.extend(self.lock_elements(&here.output, renderer, scale)),
+                Modal if !modal => elements.extend(self.lock_leaving_elements(&here.output, renderer, scale)),
                 Modal => elements.extend(self.greeter_elements(here, renderer, scale)),
                 Overlay => self.layer_elements(&here.output, renderer, scale, Layer::Overlay, &mut elements),
                 Top => self.layer_elements(&here.output, renderer, scale, Layer::Top, &mut elements),

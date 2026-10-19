@@ -456,3 +456,34 @@ fn pictures() {
         shot("unlocking");
     }
 }
+
+/// No pixel on `shot`, sampled every 8 px, is `color`.
+fn nowhere(shot: &common::Shot, color: [u8; 3]) -> bool {
+    (0..shot.height).step_by(8).all(|y| (0..shot.width).step_by(8).all(|x| shot.pixel((x, y)) != color))
+}
+
+#[test]
+fn the_lock_covers_at_once_fades_in_over_black_and_fades_away_unlocked() {
+    let c = start(&[], Some("version = 1\n[gesture]\nspring_omega = 8\n"));
+    let w = common::client::TestWindow::open(&c.wayland, "test.a", 0xffff00ff);
+    wait_for("the window drawn", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    c.wait_still();
+    assert!(!nowhere(&c.screenshot(), [255, 0, 255]), "the window shows");
+
+    c.action(Action::Lock);
+    // From the first frame the lock is up, nothing of the session shows, however far the lock
+    // screen has faded in over its black.
+    let s = wait_for("locked", || Some(c.state()).filter(|s| s.locked));
+    assert!(s.power.lock_shown < 1000, "it fades in: {}", s.power.lock_shown);
+    assert!(nowhere(&c.screenshot(), [255, 0, 255]), "the session covered at once");
+    c.wait_still();
+    assert_eq!(c.state().power.lock_shown, 1000);
+
+    c.send(Request::Power(PowerHook::Unlock));
+    let s = c.state();
+    assert!(!s.locked);
+    assert!(s.power.lock_shown > 0, "it fades away over the session");
+    c.wait_still();
+    assert_eq!(c.state().power.lock_shown, 0);
+    assert!(!nowhere(&c.screenshot(), [255, 0, 255]), "the window shows again");
+}

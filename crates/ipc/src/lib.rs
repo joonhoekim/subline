@@ -221,6 +221,10 @@ pub struct PowerState {
     /// What the own lock screen wrote in its last frame, while it is up.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub texts: Vec<String>,
+    /// How much of what fills the lock shows, in thousandths: over its black while it comes,
+    /// over the session while it goes once unlocked.
+    #[serde(default)]
+    pub lock_shown: u32,
     /// logind's delay inhibitor for sleep is held (asked for, headless).
     #[serde(default)]
     pub sleep_delay: bool,
