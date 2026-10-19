@@ -558,7 +558,8 @@ impl Dock {
             None if self.shown.is_open() != scene.dock => self.shown.aim(scene.dock, now, omega),
             None => {}
         }
-        self.shown.settled(now, crate::motion::SETTLED);
+        // It is drawn at whole logical pixels of its height.
+        self.shown.settled(now, crate::motion::SETTLED_PX / DOCK_H as f64);
         if self.menu.is_none() {
             self.menu_fade.close(now, omega);
         }
