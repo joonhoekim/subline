@@ -12,6 +12,9 @@ use crate::{
 };
 use super::*;
 
+/// A banner let go of goes the other way once carried past this share of the way.
+const BANNER_TURNS: f64 = 0.25;
+
 pub(super) struct NoteTouch {
     pub(super) track: TouchTrack,
     /// The card under the finger, if any; None on the banner means the banner.
@@ -41,7 +44,7 @@ impl crate::panel::Panel {
                 let pos = cx.at(x, y);
                 let Some((index, _, _)) = banner_layout(cx, notes, paint) else { return };
                 let id = notes.list[index].id;
-                let from = notes.banner.as_ref().map_or(1.0, |b| b.reveal.value(now));
+                let from = notes.banner.as_mut().map_or(1.0, |b| b.reveal.grab(now).0);
                 let track = TouchTrack::new(slot, pos, cx.config.velocity_window_us);
                 self.notes.touch = Some(NoteTouch { track, id: Some(id), stack: None, banner: true, from });
             }
@@ -75,6 +78,11 @@ impl crate::panel::Panel {
                 let Some(touch) = self.notes.touch.take() else { return };
                 let Some(id) = touch.id else { return };
                 let velocity = touch.track.velocity.velocity();
+                if touch.track.axis != Some(Axis::Vertical)
+                    && let Some(b) = &mut notes.banner
+                {
+                    b.reveal.aim(b.reveal.is_open(), now, omega);
+                }
                 match touch.track.axis {
                     None => {
                         let key = banner_layout(cx, notes, paint).and_then(|(_, rect, layout)| {
@@ -86,9 +94,8 @@ impl crate::panel::Panel {
                     Some(Axis::Horizontal) => swipe_end(cx, notes, id, velocity, now),
                     Some(Axis::Vertical) => {
                         if let Some(b) = &mut notes.banner {
-                            let away = b.reveal.value(now) < 0.75 || velocity < -1.5;
-                            b.reveal.go(!away, velocity, now, omega);
-                            if !away && b.until.is_some() {
+                            let stays = b.reveal.release(velocity, now, cx.config.projection_decel_s, BANNER_TURNS, omega);
+                            if stays && b.until.is_some() {
                                 b.until = Some(now + BANNER_TIME);
                                 cx.fx.push(Fx::WakeAt(now + BANNER_TIME));
                             }
@@ -99,7 +106,7 @@ impl crate::panel::Panel {
             TouchEvent::Cancel => {
                 self.notes.touch = None;
                 if let Some(b) = &mut notes.banner {
-                    b.reveal.go(true, 0.0, now, omega);
+                    b.reveal.aim(true, now, omega);
                 }
             }
             TouchEvent::Frame => {}

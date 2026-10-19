@@ -6,12 +6,14 @@ use std::time::{Duration, Instant};
 
 use subline_gesture::VelocityTracker;
 
-use crate::motion::{SETTLED, Slide};
+use crate::motion::{Reveal, SETTLED, pace};
 
 /// Longer than any password a person types; more is not kept.
 const MAX_BYTES: usize = 256;
-/// How long a wrong password shakes the dots.
+/// How long a wrong password shakes the dots, at full pace.
 pub const SHAKE: Duration = Duration::from_millis(450);
+/// A let-go panel goes the other way once carried past this share of the way.
+const TURNS: f64 = 0.5;
 
 /// The password as typed. Its bytes are overwritten when cleared, when a character is taken back,
 /// and when it is dropped; it never grows past what it reserved, so no copy is left behind.
@@ -122,14 +124,14 @@ pub struct Unlock {
     /// How many characters were typed when it went to be checked, for the dots meanwhile.
     checked: usize,
     /// 0 the lock screen, 1 the panel with the password up.
-    pub pull: Slide,
+    pub pull: Reveal,
     pub tries: u32,
     drag: Option<Drag>,
 }
 
 impl Default for Unlock {
     fn default() -> Self {
-        Self { stage: Stage::Locked, secret: Secret::default(), checked: 0, pull: Slide::at(0.0), tries: 0, drag: None }
+        Self { stage: Stage::Locked, secret: Secret::default(), checked: 0, pull: Reveal::at(0.0), tries: 0, drag: None }
     }
 }
 
@@ -151,32 +153,36 @@ impl Unlock {
         self.secret.clear();
         self.checked = 0;
         self.drag = None;
-        self.pull = Slide::at(0.0);
+        self.pull = Reveal::at(0.0);
         if !matches!(self.stage, Stage::Waiting { .. }) {
             self.stage = Stage::Locked;
         }
     }
 
     pub fn is_open(&self) -> bool {
-        self.pull.target > 0.5
+        self.pull.is_open()
     }
 
     pub fn reveal(&self, now: Instant) -> f64 {
         self.pull.value(now).clamp(0.0, 1.0)
     }
 
-    pub fn open(&mut self, now: Instant, velocity: f64, omega: f64) {
-        self.pull.go(1.0, velocity, now, omega);
-        if self.stage == Stage::Locked {
-            self.stage = Stage::Typing;
-        }
+    /// Up or down from where it is, keeping its speed.
+    pub fn aim(&mut self, open: bool, now: Instant, omega: f64) {
+        self.pull.aim(open, now, omega);
+        self.opened(open);
     }
 
-    pub fn close(&mut self, now: Instant, velocity: f64, omega: f64) {
-        self.pull.go(0.0, velocity, now, omega);
-        self.secret.clear();
-        if self.stage == Stage::Typing {
-            self.stage = Stage::Locked;
+    fn opened(&mut self, open: bool) {
+        if open {
+            if self.stage == Stage::Locked {
+                self.stage = Stage::Typing;
+            }
+        } else {
+            self.secret.clear();
+            if self.stage == Stage::Typing {
+                self.stage = Stage::Locked;
+            }
         }
     }
 
@@ -244,7 +250,7 @@ impl Unlock {
     }
 
     pub fn animating(&self) -> bool {
-        self.pull.motion.is_moving() || matches!(self.stage, Stage::Wrong { .. })
+        self.pull.is_moving() || matches!(self.stage, Stage::Wrong { .. })
     }
 
     /// The dots lit: what is typed, or what was while it is checked and shaken.
@@ -255,10 +261,11 @@ impl Unlock {
         }
     }
 
-    /// Sideways offset of the dots, as a share of their size: a shake that dies down.
+    /// Sideways offset of the dots, as a share of their size: a shake that dies down, sooner by
+    /// the pace (the stage still waits out `SHAKE`).
     pub fn shake(&self, now: Instant) -> f64 {
         let Stage::Wrong { at, .. } = self.stage else { return 0.0 };
-        let t = now.saturating_duration_since(at).as_secs_f64() / SHAKE.as_secs_f64();
+        let t = now.saturating_duration_since(at).as_secs_f64() * pace() / SHAKE.as_secs_f64();
         if t >= 1.0 {
             return 0.0;
         }
@@ -287,9 +294,10 @@ impl Unlock {
         self.drag.is_some()
     }
 
-    /// A finger lands: it may pull the panel by `travel` px for the whole way.
+    /// A finger lands: the panel stops where it is drawn, and the finger may pull it by `travel`
+    /// px for the whole way.
     pub fn grab(&mut self, slot: u32, y: f64, travel: f64, now: Instant, window_us: u64, t_us: u64) {
-        let base = self.reveal(now);
+        let base = self.pull.grab(now).0.clamp(0.0, 1.0);
         let mut velocity = VelocityTracker::new(window_us);
         velocity.push(t_us, base);
         self.drag = Some(Drag { slot, from: y, base, travel: travel.max(1.0), moved: false, velocity });
@@ -308,22 +316,23 @@ impl Unlock {
         Pulled::To(value)
     }
 
-    /// The finger lifts: open if it was pulled past half or flung up.
-    pub fn release(&mut self, slot: u32, now: Instant, omega: f64) -> Pulled {
+    /// The finger lifts: open if its throw carries the panel past half the way; without moving
+    /// it, the panel goes on where it was going.
+    pub fn release(&mut self, slot: u32, now: Instant, decel_s: f64, omega: f64) -> Pulled {
         let Some(drag) = self.drag.take_if(|d| d.slot == slot) else { return Pulled::Nothing };
         if !drag.moved {
+            self.pull.aim(self.pull.is_open(), now, omega);
             return Pulled::Tapped;
         }
         let velocity = drag.velocity.velocity();
-        let value = self.reveal(now);
-        let open = if velocity.abs() > 1.5 { velocity > 0.0 } else { value > 0.5 };
-        if open { self.open(now, velocity, omega) } else { self.close(now, velocity, omega) }
+        let open = self.pull.release(velocity, now, decel_s, TURNS, omega);
+        self.opened(open);
         Pulled::Released { open, velocity }
     }
 
     pub fn cancel(&mut self, now: Instant, omega: f64) {
-        if self.drag.take().is_some_and(|d| d.moved) {
-            if self.is_open() { self.open(now, 0.0, omega) } else { self.close(now, 0.0, omega) }
+        if let Some(drag) = self.drag.take() {
+            if drag.moved { self.aim(self.is_open(), now, omega) } else { self.pull.aim(self.pull.is_open(), now, omega) }
         }
     }
 }
@@ -392,14 +401,46 @@ mod tests {
         assert_eq!(u.drag_to(0, 800.0, 10.0, 20_000), Pulled::To(0.5));
         assert_eq!(u.reveal(now), 0.5, "held where the finger is");
         assert_eq!(u.drag_to(0, 700.0, 10.0, 200_000), Pulled::To(0.75));
-        assert!(matches!(u.release(0, now, 20.0), Pulled::Released { open: true, .. }));
+        assert!(matches!(u.release(0, now, 0.4, 20.0), Pulled::Released { open: true, .. }));
         assert!(u.is_open() && u.stage == Stage::Typing);
         u.grab(1, 700.0, 400.0, now, 100_000, 300_000);
-        assert_eq!(u.release(1, now, 20.0), Pulled::Tapped);
+        assert_eq!(u.release(1, now, 0.4, 20.0), Pulled::Tapped);
         u.type_text("q");
         u.grab(2, 600.0, 400.0, now, 100_000, 400_000);
         u.drag_to(2, 1000.0, 10.0, 1_000_000);
-        assert!(matches!(u.release(2, now, 20.0), Pulled::Released { open: false, .. }));
+        assert!(matches!(u.release(2, now, 0.4, 20.0), Pulled::Released { open: false, .. }));
         assert_eq!((u.stage, u.typed()), (Stage::Locked, 0), "pulled down, the password goes");
+    }
+
+    #[test]
+    fn a_finger_on_the_moving_panel_holds_it_and_a_tap_sends_it_on() {
+        let now = Instant::now();
+        let mut u = Unlock::default();
+        u.aim(true, now, 20.0);
+        let soon = now + Duration::from_millis(40);
+        let drawn = u.reveal(soon);
+        assert!(drawn > 0.05 && drawn < 0.95);
+        u.grab(0, 500.0, 400.0, soon, 100_000, 0);
+        assert_eq!(u.reveal(soon + Duration::from_secs(1)), drawn, "held where it was drawn");
+        assert_eq!(u.release(0, soon, 0.4, 20.0), Pulled::Tapped);
+        assert!(u.is_open());
+        assert!(u.reveal(soon + Duration::from_millis(30)) > drawn, "on its way up again");
+    }
+
+    #[test]
+    fn a_flick_short_of_half_opens_by_where_it_would_carry() {
+        let now = Instant::now();
+        let mut u = Unlock::default();
+        u.grab(0, 1000.0, 400.0, now, 100_000, 0);
+        u.drag_to(0, 920.0, 10.0, 100_000);
+        assert_eq!(u.drag_to(0, 880.0, 10.0, 200_000), Pulled::To(0.3));
+        assert!(matches!(u.release(0, now, 0.4, 20.0), Pulled::Released { open: true, .. }), "0.3 thrown at 1/s carries past half");
+
+        let mut u = Unlock::default();
+        u.grab(0, 1000.0, 400.0, now, 100_000, 0);
+        u.drag_to(0, 880.0, 10.0, 100_000);
+        u.drag_to(0, 880.0, 10.0, 300_000);
+        u.drag_to(0, 880.0, 10.0, 400_000);
+        assert!(matches!(u.release(0, now, 0.4, 20.0), Pulled::Released { open: false, .. }), "held still at 0.3 it falls back");
     }
 }

@@ -197,7 +197,7 @@ impl Subline {
                 self.lock_pulled(pulled);
             }
             TouchEvent::Up { slot } => {
-                let pulled = self.lock.unlock.release(slot, now, omega);
+                let pulled = self.lock.unlock.release(slot, now, self.recognizer.config.projection_decel_s, omega);
                 if pulled == Pulled::Tapped && !self.lock.unlock.is_open() {
                     if !self.lock_media_tap(here.viewport) {
                         self.lock_open();
@@ -271,7 +271,7 @@ impl Subline {
         let config = &self.recognizer.config;
         let (window, omega) = (config.velocity_window_us, config.spring_omega);
         if end {
-            let pulled = self.lock.unlock.release(EDGE_SLOT, now, omega);
+            let pulled = self.lock.unlock.release(EDGE_SLOT, now, config.projection_decel_s, omega);
             if pulled == Pulled::Tapped {
                 self.lock_open();
             } else {
@@ -292,7 +292,7 @@ impl Subline {
     /// Up: the panel, the keyboard if it follows.
     fn lock_open(&mut self) {
         let omega = self.recognizer.config.spring_omega;
-        self.lock.unlock.open(Instant::now(), 0.0, omega);
+        self.lock.unlock.aim(true, Instant::now(), omega);
         self.osk.dismissed = false;
         self.lock_client_keys(true);
         self.osk_aim();
@@ -301,7 +301,7 @@ impl Subline {
 
     fn lock_close(&mut self) {
         let omega = self.recognizer.config.spring_omega;
-        self.lock.unlock.close(Instant::now(), 0.0, omega);
+        self.lock.unlock.aim(false, Instant::now(), omega);
         self.lock_client_keys(false);
         self.osk_aim();
         self.request_redraw();
