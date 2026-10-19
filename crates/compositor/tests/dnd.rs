@@ -83,7 +83,7 @@ fn a_pointer_drag_carries_the_data_to_the_other_window() {
     pointer_drag(&compositor, &a, Some(GREEN.0), "from a");
     compositor.pointer_by(760.0, 0.0);
     wait_for("the drag over b", || (n(&b.log.enters) == 1).then_some(()));
-    assert!(n(&a.log.leaves) >= 1, "it left a");
+    wait_for("it left a", || (n(&a.log.leaves) >= 1).then_some(()));
     assert!(b.log.offered.lock().unwrap().iter().any(|k| k == TEXT), "{:?}", b.log.offered.lock().unwrap());
     compositor.pointer_by(10.0, 10.0);
     wait_for("motion over b", || (n(&b.log.motions) > 0).then_some(()));
