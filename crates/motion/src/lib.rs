@@ -172,6 +172,19 @@ pub fn reduced() -> bool {
     pace() > 1.0
 }
 
+/// The damping ratio of what is let go of: 1 comes to rest without passing it, below swings past
+/// and back. Things moved into place without a hand stay at 1.
+static DAMPING: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0x3ff0_0000_0000_0000);
+
+pub fn set_damping(zeta: f64) {
+    DAMPING.store(zeta.clamp(0.05, 1.0).to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Reduced motion lets nothing swing.
+pub fn damping() -> f64 {
+    if reduced() { 1.0 } else { f64::from_bits(DAMPING.load(std::sync::atomic::Ordering::Relaxed)) }
+}
+
 pub const SETTLED_PX: f64 = 0.5;
 /// For a 0-to-1 slide.
 pub const SETTLED: f64 = 0.001;
@@ -227,7 +240,7 @@ impl Motion {
         *self = match (*self, settle) {
             (Self::Drag { offset }, _) => Self::Drag { offset: offset + delta },
             (Self::Spring { spring, thrown: true, .. }, _) => {
-                Self::Spring { spring: Spring::new(spring.omega, value, velocity), start: now, thrown: true }
+                Self::Spring { spring: Spring { offset: value, velocity, ..spring }, start: now, thrown: true }
             }
             (_, Settle::Ease(ease)) => Self::Ease { from: value, velocity, start: now, ease: Ease { seconds: ease.seconds / pace(), ..ease } },
             (_, Settle::Spring(omega)) => Self::Spring { spring: Spring::new(omega * pace(), value, velocity), start: now, thrown: false },
@@ -236,7 +249,12 @@ impl Motion {
 
     /// Rest is left to the next tick, which knows what counts as rest in this motion's units.
     pub fn release(&mut self, velocity: f64, now: Instant, omega: f64) {
-        *self = Self::Spring { spring: Spring::new(omega * pace(), self.value(now), velocity), start: now, thrown: true };
+        self.release_damped(velocity, now, omega, damping());
+    }
+
+    /// As `release`, with a damping ratio of its own.
+    pub fn release_damped(&mut self, velocity: f64, now: Instant, omega: f64, zeta: f64) {
+        *self = Self::Spring { spring: Spring::damped(omega * pace(), zeta, self.value(now), velocity), start: now, thrown: true };
     }
 
     /// Returns whether it is still moving; `within` is in this motion's units.
@@ -510,7 +528,7 @@ impl Camera {
             return;
         }
         if self.dip.is_held() {
-            self.dip.motion.release(0.0, now, omega);
+            self.dip.motion.release_damped(0.0, now, omega, 1.0);
         }
         self.dip.aim(to, now, omega);
     }
@@ -538,7 +556,7 @@ impl Camera {
     pub fn release(&mut self, zoom_velocity: f64, now: Instant, omega: f64) {
         for (slide, velocity) in [(&mut self.zoom, zoom_velocity), (&mut self.presence, 0.0)] {
             if slide.is_held() {
-                slide.motion.release(velocity, now, omega);
+                slide.motion.release_damped(velocity, now, omega, 1.0);
             }
         }
     }

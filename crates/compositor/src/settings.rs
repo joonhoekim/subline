@@ -146,6 +146,9 @@ impl Subline {
         config.move_threshold_mm = s.number("gesture.move_threshold_mm");
         config.pinch_threshold_mm = s.number("gesture.pinch_mm");
         config.spring_omega = s.number("gesture.spring_omega");
+        config.projection_decel_s = s.number("gesture.projection_decel_s");
+        config.commit_fraction = s.number("gesture.commit_fraction");
+        subline_motion::set_damping(s.number("gesture.spring_damping"));
         config.dock_threshold_mm = s.number("gesture.dock_mm");
         config.home_mm = s.number("gesture.home_mm");
         config.edge_flick_mm_s = s.number("gesture.flick_mm_s");
