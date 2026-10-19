@@ -94,6 +94,8 @@ roles! {
     "keyboard" "shadow" OskShadow: |p| p.scrim;
     "home" "selection" HomeSelection: |p| darken(p.accent, 0.2);
     "home" "map_other" HomeMapOther: |p| p.faint;
+    "home" "scrim" HomeScrim: |p| p.scrim;
+    "home" "label_shadow" HomeLabelShadow: |p| p.scrim;
     "moves" "bg" MovesBg: |p| alpha(darken(p.ground, 0.6), 158);
     "moves" "used" MovesUsed: |p| alpha(p.lit, 87);
     "moves" "idle" MovesIdle: |p| alpha(p.lit, 31);

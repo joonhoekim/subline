@@ -376,3 +376,48 @@ fn the_terminal_chosen_in_the_settings_opens() {
     let opened = wait_for("the terminal", || fs::read_to_string(&mark).ok().filter(|t| t.ends_with('\n')));
     assert_eq!(opened.trim(), "opened");
 }
+
+/// WCAG's relative luminance of an sRGB colour.
+fn luminance([r, g, b]: [u8; 3]) -> f64 {
+    let lin = |c: u8| {
+        let c = c as f64 / 255.0;
+        if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    };
+    0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+}
+
+/// An app's name reads on a white background picture: its letters against what is right
+/// around them, by WCAG's contrast, as much as body text needs (4.5:1).
+#[test]
+fn app_names_read_on_a_white_background() {
+    let white = std::env::temp_dir().join(format!("subline-white-{}.png", std::process::id()));
+    let mut encoder = png::Encoder::new(std::io::BufWriter::new(fs::File::create(&white).unwrap()), 64, 40);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.write_header().unwrap().write_image_data(&[255; 64 * 40 * 3]).unwrap();
+    let config = format!("version = 1\n[background]\nimage = \"{}\"\n[empty]\ncontent = \"home\"\n", white.display());
+    let compositor = Compositor::start_configured("1520x952", 0, &config);
+    let apps = compositor.data_home().join("applications");
+    fs::create_dir_all(&apps).unwrap();
+    fs::write(apps.join("test.tmp"), "[Desktop Entry]\nType=Application\nName=MMMMMMM\nExec=true\n").unwrap();
+    fs::rename(apps.join("test.tmp"), apps.join("test.mmm.desktop")).unwrap();
+    wait_for("home", || (compositor.state().view == View::Home).then_some(()));
+    let app = wait_for("the app", || match compositor.send(Request::HomeApps) {
+        Response::HomeApps(apps) => apps.into_iter().find(|a| a.id == "test.mmm"),
+        _ => None,
+    });
+    compositor.wait_still();
+    let shot = wait_for("the picture", || {
+        let shot = compositor.screenshot();
+        (luminance(shot.pixel((4, 476))) > 0.3).then_some(shot)
+    });
+    let [x, y, w, h] = app.rect;
+    let (cx, top) = ((x + w / 2) as usize, (y + h + 6) as usize);
+    let mut lum: Vec<f64> = (top..top + 16).flat_map(|y| (cx - 28..cx + 28).map(move |x| (x, y))).map(|p| luminance(shot.pixel(p))).collect();
+    lum.sort_by(f64::total_cmp);
+    let (around, letters) = (lum[lum.len() / 4], lum[lum.len() * 98 / 100]);
+    let contrast = (letters + 0.05) / (around + 0.05);
+    assert!(contrast >= 4.5, "the name's letters against what is around them: {contrast:.2}:1");
+    let bare = luminance(shot.pixel((4, 476)));
+    assert!(bare < luminance([235; 3]), "the picture is dimmed while home shows: {bare:.2}");
+    let _ = fs::remove_file(&white);
+}

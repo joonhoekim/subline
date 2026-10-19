@@ -480,6 +480,8 @@ pub static KNOBS: &[Knob] = &[
     flag("launch.raise", || tr!("setting-launch-raise"), true, || tr!("setting-launch-raise-about")),
     text("launch.terminal", || tr!("setting-launch-terminal"), "", || tr!("setting-launch-terminal-about")),
     flag("home.frequent", || tr!("setting-home-frequent"), true, || tr!("setting-home-frequent-about")),
+    number("home.label_shadow", || tr!("setting-home-label-shadow"), 0.7, 0.0, 1.0, Unit::Fraction, || tr!("setting-home-label-shadow-about")),
+    number("home.scrim", || tr!("setting-home-scrim"), 0.2, 0.0, 0.8, Unit::Fraction, || tr!("setting-home-scrim-about")),
     flag("hints.handle", || tr!("setting-hints-handle"), true, || tr!("setting-hints-handle-about")),
     flag("hints.keyboard", || tr!("setting-hints-keyboard"), true, || tr!("setting-hints-keyboard-about")),
     flag("shell.strip", || tr!("setting-shell-strip"), true, || tr!("setting-shell-strip-about")),

@@ -84,6 +84,8 @@ shadow = "#000000"
 [colors.home]
 selection = "#3564aa"
 map_other = "#5a5e68"
+scrim = "#000000"
+label_shadow = "#000000"
 
 [colors.moves]
 bg = "#1212179e"

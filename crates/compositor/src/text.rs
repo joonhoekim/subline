@@ -52,12 +52,14 @@ pub struct Block {
     pub bold: bool,
 }
 
-const LINE: Block = Block { width: 0, lines: 1, bold: false };
+pub const LINE: Block = Block { width: 0, lines: 1, bold: false };
 
 pub struct Label {
     buffer: MemoryRenderBuffer,
     pixels: (i32, i32),
     pub size: Size<i32, Logical>,
+    /// How far (logical) a halo reaches past `size` on every side.
+    pad: i32,
 }
 
 impl Label {
@@ -79,13 +81,14 @@ impl Label {
         R::TextureId: Clone + Send + 'static,
     {
         let src = Rectangle::from_size((self.pixels.0 as f64, self.pixels.1 as f64).into());
+        let (loc, size) = (loc - Point::from((self.pad, self.pad)), self.size + Size::from((2 * self.pad, 2 * self.pad)));
         MemoryRenderBufferRenderElement::from_buffer(
             renderer,
             loc.to_f64().to_physical(scale),
             &self.buffer,
             Some(alpha),
             Some(src),
-            Some(self.size),
+            Some(size),
             Kind::Unspecified,
         )
         .ok()
@@ -177,7 +180,8 @@ impl Text {
     }
 
     /// `size` is the font size in logical pixels; the buffer is drawn at `scale` for sharpness.
-    fn render(&mut self, text: &str, size: f32, color: [u8; 4], scale: f64, block: Block) -> Label {
+    /// A `halo` (premultiplied) with any alpha is a soft shadow of that colour around the glyphs.
+    fn render(&mut self, text: &str, size: f32, color: [u8; 4], scale: f64, block: Block, halo: [u8; 4]) -> Label {
         let px = size * scale as f32;
         let scaled = Block { width: (block.width as f64 * scale).round() as i32, ..block };
         let (mut buffer, w, lines) = self.shape(text, px, scaled);
@@ -207,8 +211,72 @@ impl Text {
         });
 
         let logical = Size::from(((width as f64 / scale).round() as i32, (height as f64 / scale).round() as i32));
+        if halo[3] == 0 {
+            let buffer = MemoryRenderBuffer::from_slice(&pixels, Fourcc::Argb8888, (width, height), 1, Transform::Normal, None);
+            return Label { buffer, pixels: (width, height), size: logical, pad: 0 };
+        }
+        let pad = (size * 0.3).ceil().max(2.0) as i32;
+        let (pixels, (width, height)) = haloed(&pixels, (width, height), (pad as f64 * scale).round() as i32, halo);
         let buffer = MemoryRenderBuffer::from_slice(&pixels, Fourcc::Argb8888, (width, height), 1, Transform::Normal, None);
-        Label { buffer, pixels: (width, height), size: logical }
+        Label { buffer, pixels: (width, height), size: logical, pad }
+    }
+}
+
+/// The glyphs `pixels` (`w` by `h`, Argb8888 premultiplied) over their own shadow: their
+/// coverage, spread a little and blurred over `pad` px, in `halo` (RGBA premultiplied).
+fn haloed(pixels: &[u8], (w, h): (i32, i32), pad: i32, halo: [u8; 4]) -> (Vec<u8>, (i32, i32)) {
+    let (pw, ph) = (w + 2 * pad, h + 2 * pad);
+    let mut mask = vec![0f32; (pw * ph) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            mask[((y + pad) * pw + x + pad) as usize] = pixels[((y * w + x) * 4 + 3) as usize] as f32 / 255.0;
+        }
+    }
+    let r = (pad / 2).max(1);
+    for _ in 0..2 {
+        blur(&mut mask, pw, ph, r, true);
+        blur(&mut mask, pw, ph, r, false);
+    }
+    let mut out = vec![0u8; (pw * ph * 4) as usize];
+    for y in 0..ph {
+        for x in 0..pw {
+            let i = (y * pw + x) as usize;
+            let cover = (mask[i] * 5.0).min(1.0);
+            let mut px = [halo[2], halo[1], halo[0], halo[3]].map(|c| c as f32 * cover);
+            let (gx, gy) = (x - pad, y - pad);
+            if gx >= 0 && gy >= 0 && gx < w && gy < h {
+                let j = ((gy * w + gx) * 4) as usize;
+                let a = pixels[j + 3] as f32 / 255.0;
+                for (k, c) in px.iter_mut().enumerate() {
+                    *c = pixels[j + k] as f32 + *c * (1.0 - a);
+                }
+            }
+            out[i * 4..i * 4 + 4].copy_from_slice(&px.map(|c| c.round().min(255.0) as u8));
+        }
+    }
+    (out, (pw, ph))
+}
+
+/// A box blur `r` px each way along rows (`across`) or columns, in place.
+fn blur(mask: &mut [f32], w: i32, h: i32, r: i32, across: bool) {
+    let (len, lines) = if across { (w, h) } else { (h, w) };
+    let at = |line: i32, i: i32| if across { (line * w + i) as usize } else { (i * w + line) as usize };
+    let mut row = vec![0f32; len as usize];
+    let n = (2 * r + 1) as f32;
+    for line in 0..lines {
+        for i in 0..len {
+            row[i as usize] = mask[at(line, i)];
+        }
+        let mut sum: f32 = (0..=r.min(len - 1)).map(|i| row[i as usize]).sum();
+        for i in 0..len {
+            mask[at(line, i)] = sum / n;
+            if i + r + 1 < len {
+                sum += row[(i + r + 1) as usize];
+            }
+            if i - r >= 0 {
+                sum -= row[(i - r) as usize];
+            }
+        }
     }
 }
 
@@ -232,7 +300,7 @@ impl Label {
     /// Argb8888 pixels (premultiplied) shown `size` big (logical).
     pub fn from_pixels(bgra: &[u8], pixels: (i32, i32), size: Size<i32, Logical>) -> Self {
         let buffer = MemoryRenderBuffer::from_slice(bgra, Fourcc::Argb8888, pixels, 1, Transform::Normal, None);
-        Label { buffer, pixels, size }
+        Label { buffer, pixels, size, pad: 0 }
     }
 
     /// An SVG drawn `size` big (logical, its view box) at `scale`.
@@ -253,7 +321,7 @@ fn rounded(size: Size<i32, Logical>, radius: i32, color: [u8; 4], scale: f64) ->
     let (w, h) = (((size.w as f64 * scale).round() as i32).max(1), ((size.h as f64 * scale).round() as i32).max(1));
     let pixels = rounded_pixels(w, h, radius as f64 * scale, color);
     let buffer = MemoryRenderBuffer::from_slice(&pixels, Fourcc::Argb8888, (w, h), 1, Transform::Normal, None);
-    Label { buffer, pixels: (w, h), size }
+    Label { buffer, pixels: (w, h), size, pad: 0 }
 }
 
 /// The outline of a rounded rectangle, `width` px wide, nothing inside it.
@@ -272,7 +340,7 @@ fn ring(size: Size<i32, Logical>, radius: i32, width: i32, color: [u8; 4], scale
         }
     }
     let buffer = MemoryRenderBuffer::from_slice(&pixels, Fourcc::Argb8888, (w, h), 1, Transform::Normal, None);
-    Label { buffer, pixels: (w, h), size }
+    Label { buffer, pixels: (w, h), size, pad: 0 }
 }
 
 /// How much of the pixel at (`x`, `y`) a rounded rectangle `w` by `h` from the origin covers.
@@ -337,7 +405,7 @@ fn rounded_pixels(w: i32, h: i32, radius: f64, color: [u8; 4]) -> Vec<u8> {
 #[derive(Default)]
 pub struct Paint {
     text: Text,
-    labels: HashMap<(String, u32, [u8; 4], u64, Block), (Label, u64)>,
+    labels: HashMap<(String, u32, [u8; 4], u64, Block, [u8; 4]), (Label, u64)>,
     shapes: HashMap<(i32, i32, i32, [u8; 4], u64), (Label, u64)>,
     rings: HashMap<((i32, i32, i32, [u8; 4], u64), i32), (Label, u64)>,
     sizes: HashMap<(String, u32, Block), (Size<i32, Logical>, u64)>,
@@ -424,11 +492,17 @@ impl Paint {
     }
 
     pub fn block(&mut self, text: &str, size: f32, color: [u8; 4], scale: f64, block: Block) -> &Label {
-        let key = (text.to_owned(), (size * 100.0) as u32, color, (scale * 100.0) as u64, block);
+        self.haloed(text, size, color, scale, block, [0; 4])
+    }
+
+    /// A label over a soft shadow in `halo` (premultiplied; its alpha the shadow's strength), for text on a
+    /// picture of any brightness. It is drawn at its place like any label; the shadow reaches past.
+    pub fn haloed(&mut self, text: &str, size: f32, color: [u8; 4], scale: f64, block: Block, halo: [u8; 4]) -> &Label {
+        let key = (text.to_owned(), (size * 100.0) as u32, color, (scale * 100.0) as u64, block, halo);
         let frame = self.stamp();
         let sized = self.sized(size);
         let Self { text: raster, labels, .. } = self;
-        let entry = labels.entry(key).or_insert_with(|| (raster.render(text, sized, color, scale, block), frame));
+        let entry = labels.entry(key).or_insert_with(|| (raster.render(text, sized, color, scale, block, halo), frame));
         entry.1 = entry.1.max(frame);
         &entry.0
     }
@@ -620,6 +694,18 @@ mod tests {
                 assert!(row(&whole, y).chunks(4).all(|p| p == [41, 36, 33, 247]), "middle row {y} at {h} is solid");
             }
         }
+    }
+
+    #[test]
+    fn a_halo_reaches_past_the_text_and_leaves_its_size() {
+        let mut paint = Paint::default();
+        let plain = paint.label("Mm", 13.0, [255; 4], 1.0);
+        let (size, pixels) = (plain.size, plain.pixels);
+        let haloed = paint.haloed("Mm", 13.0, [255; 4], 1.0, LINE, [0, 0, 0, 180]);
+        assert_eq!(haloed.size, size, "laid out as the text alone");
+        let pad = haloed.pad;
+        assert!(pad > 0 && haloed.pixels == (pixels.0 + 2 * pad, pixels.1 + 2 * pad));
+        assert!(paint.haloed("Mm", 13.0, [255; 4], 1.0, LINE, [0; 4]).pad == 0, "no halo without alpha");
     }
 
     #[test]

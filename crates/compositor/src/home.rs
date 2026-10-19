@@ -3,10 +3,13 @@
 use std::{collections::HashMap, time::Instant};
 
 use smithay::{
-    backend::renderer::{ImportAll, ImportMem, Renderer},
+    backend::renderer::{
+        ImportAll, ImportMem, Renderer,
+        element::{Kind, solid::{SolidColorBuffer, SolidColorRenderElement}},
+    },
     desktop::Window,
     input::keyboard::{Keysym, ModifiersState},
-    utils::{Logical, Point, Rectangle, Size},
+    utils::{Logical, Point, Rectangle, Scale, Size},
 };
 use subline_gesture::Axis;
 use subline_i18n::tr;
@@ -513,6 +516,7 @@ impl Home {
                 icons: icons.generation,
                 text: cx.settings.number("appearance.text_scale").to_bits(),
                 look: crate::look::generation(),
+                shadow: cx.settings.number("home.label_shadow").to_bits(),
             },
             offset: self.scroll.value(cx.frame).round() as i32,
             bottom: bottom(view, facts.keys),
@@ -524,7 +528,8 @@ impl Home {
     /// are drawn once (`Bands`): a slot shown fully is the layers, so that scrolling only moves
     /// the grid's, and the texture a fading slot shows is put together from them.
     /// `slots`: where it is drawn and how much of it shows over what an empty cell shows instead.
-    pub fn render<R>(&mut self, cx: &Cx, draw: &mut Draw<R>, baked: &mut HomeBaked, facts: &HomeFacts, slots: Vec<(HomeSlot, f64)>) -> Vec<ShellElement<R>>
+    /// `dim`: how much the background is dimmed behind it where it shows fully.
+    pub fn render<R>(&mut self, cx: &Cx, draw: &mut Draw<R>, baked: &mut HomeBaked, facts: &HomeFacts, slots: Vec<(HomeSlot, f64)>, dim: f64) -> Vec<ShellElement<R>>
     where
         R: Bake,
         R::TextureId: Clone + Send + 'static,
@@ -633,6 +638,16 @@ impl Home {
                 elements.extend(draw.paint.rounded(plate.size, crate::parts::radius(14), role(Role::HomeSelection), scale).shell(&mut *draw.renderer, at, scale, 0.6 * slot.alpha as f32));
             }
         }
+        // Behind the picture, the background dimmed as much as home shows, where it shows.
+        if dim > 0.0 {
+            let color = role(Role::HomeScrim).map(|c| c as f32 / 255.0);
+            baked.scrims.resize_with(slots.len(), SolidColorBuffer::default);
+            for ((slot, share), buffer) in slots.iter().zip(&mut baked.scrims) {
+                buffer.update(view.size, color);
+                let at = (view.loc + Point::from((slot.dx, slot.dy))).to_physical_precise_round(Scale::from(scale));
+                elements.push(ShellElement::Solid(SolidColorRenderElement::from_buffer(buffer, at, scale, (dim * slot.alpha * share) as f32, Kind::Unspecified)));
+            }
+        }
         tracing::debug!(slots = slots.len(), baked = baked_now, us = start.elapsed().as_micros() as u64, "home frame");
         elements
     }
@@ -656,6 +671,8 @@ impl Home {
 
         let mut texts: Vec<(String, f32, [u8; 4], Point<i32, Logical>)> = Vec::new();
         let mut grid_texts: Vec<(String, f32, [u8; 4], Point<i32, Logical>)> = Vec::new();
+        let mut initials: Vec<(String, f32, [u8; 4], Point<i32, Logical>)> = Vec::new();
+        let halo = role(Role::HomeLabelShadow).map(|c| (c as f64 * cx.settings.number("home.label_shadow")).round() as u8);
         let center_x = view.loc.x + view.size.w / 2 + at_above.x;
         let widget_top = view.loc.y + cx.insets.top + PAD + at_above.y;
         let mut numerals = Vec::new();
@@ -721,7 +738,7 @@ impl Home {
                 elements.extend(i.shell(renderer, icon, scale, alpha));
             } else if let crate::icons::Lookup::Missing = lookup {
                 // Set with home's other text, by its top centre.
-                grid_texts.push((crate::draw::initial_of(name), TILE_FONT, crate::theme::WHITE, tile.loc + Point::from((ICON / 2, (ICON - TILE_FONT as i32 * 5 / 4) / 2))));
+                initials.push((crate::draw::initial_of(name), TILE_FONT, crate::theme::WHITE, tile.loc + Point::from((ICON / 2, (ICON - TILE_FONT as i32 * 5 / 4) / 2))));
                 tiles.push((tile, crate::draw::app_tile_color(Some(name))));
             }
             let label = self.fitted.entry(cell.app).or_insert_with(|| paint.fit(name, FONT_LABEL, CELL.0 - 8)).clone();
@@ -743,7 +760,7 @@ impl Home {
             if let crate::icons::Lookup::Ready(i) = lookup {
                 elements.extend(i.shell(renderer, Rectangle::new(icon.loc - at_grid + at_icons, icon.size), scale, alpha));
             } else if let crate::icons::Lookup::Missing = lookup {
-                grid_texts.push((crate::draw::initial_of(&found.title), FONT_BODY, crate::theme::WHITE, icon.loc + Point::from((ROW_ICON / 2, (ROW_ICON - FONT_BODY as i32 * 5 / 4) / 2))));
+                initials.push((crate::draw::initial_of(&found.title), FONT_BODY, crate::theme::WHITE, icon.loc + Point::from((ROW_ICON / 2, (ROW_ICON - FONT_BODY as i32 * 5 / 4) / 2))));
                 tiles.push((icon, crate::draw::app_tile_color(Some(&found.title))));
             }
             let note_w = paint.width(&found.note, FONT_LABEL).min(rect.size.w / 3);
@@ -768,20 +785,21 @@ impl Home {
             .filter_map(|(rect, color)| paint.rounded(rect.size, rect.size.w / 4, color, scale).element(renderer, rect.loc, scale, alpha))
             .map(ShellElement::Memory)
             .collect();
-        let mut set = |texts: Vec<(String, f32, [u8; 4], Point<i32, Logical>)>| -> Vec<ShellElement<R>> {
+        let mut set = |texts: Vec<(String, f32, [u8; 4], Point<i32, Logical>)>, halo: [u8; 4]| -> Vec<ShellElement<R>> {
             let mut out = Vec::new();
             for (text, font, color, top_center) in texts {
-                let label = paint.label(&text, font, color, scale);
+                let label = paint.haloed(&text, font, color, scale, crate::text::LINE, halo);
                 let loc = top_center - Point::from((label.size.w / 2, 0));
                 out.extend(label.shell(renderer, loc, scale, alpha));
             }
             out
         };
-        let mut above = set(texts);
+        let mut above = set(texts, halo);
         above.extend(numerals);
-        let mut grid = set(grid_texts);
+        let mut grid = set(initials, [0; 4]);
+        grid.extend(set(grid_texts, halo));
         for (text, font, color, at, right) in aligned {
-            let label = paint.label(&text, font, color, scale);
+            let label = paint.haloed(&text, font, color, scale, crate::text::LINE, halo);
             let x = if right { at.x - label.size.w } else { at.x };
             grid.extend(label.shell(renderer, Point::from((x, at.y - label.size.h / 2)), scale, alpha));
         }
@@ -837,6 +855,8 @@ pub struct HomeBaked {
     whole: Textures<BakeKey>,
     bands: Textures<LayerKey>,
     layout: Option<Bands>,
+    /// The dimming behind each slot.
+    scrims: Vec<SolidColorBuffer>,
 }
 
 impl Subline {
@@ -1339,6 +1359,9 @@ impl Subline {
             return Vec::new();
         }
         let (facts, content) = (self.home_facts(), self.empty_content());
+        // A plain background is the look's own colour; a picture may be as bright as the text.
+        let picture = !self.settings.background_image.is_empty() || self.layer_background(&here.output);
+        let dim = if picture { self.settings.number("home.scrim") } else { 0.0 };
         let pressed = self.home_menu_pressed();
         self.parts(here, |p| {
             let mut elements = Vec::new();
@@ -1354,7 +1377,7 @@ impl Subline {
                 .map(|s| (s, empty.share(&s, content, now)))
                 .filter(|(_, h)| *h > 0.001)
                 .collect();
-            elements.extend(p.home.render(&p.cx, &mut crate::surfaces::draw!(p, renderer, scale), home_baked, &facts, slots));
+            elements.extend(p.home.render(&p.cx, &mut crate::surfaces::draw!(p, renderer, scale), home_baked, &facts, slots, dim));
             elements
         })
     }
@@ -1425,6 +1448,7 @@ pub struct LayerKey {
     icons: u64,
     text: u64,
     look: u64,
+    shadow: u64,
 }
 
 fn load_apps() -> Vec<App> {
