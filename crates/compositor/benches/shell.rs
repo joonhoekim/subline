@@ -376,6 +376,27 @@ fn scenarios() -> Vec<Scenario> {
             },
         },
         Scenario {
+            name: "open-close",
+            setup: |s| {
+                let b = s.start(PANEL, None, &[], None);
+                let w = windows(&b.c, 2);
+                (b, w)
+            },
+            body: |b, _| {
+                // Each comes in fading and growing beside the others, which make room, and leaves
+                // a fading ghost while they spring back.
+                for i in 0..3 {
+                    let app = format!("bench.new.{i}");
+                    let window = TestWindow::open(&b.c.wayland, &app, 0xff6040a0);
+                    wait_for(&app, || (b.c.focused_app()? == app).then_some(()));
+                    b.still();
+                    drop(window);
+                    wait_for("closed", || (b.c.focused_app()? != app).then_some(()));
+                    b.still();
+                }
+            },
+        },
+        Scenario {
             name: "fullscreen",
             setup: |s| {
                 let b = s.start(PANEL, None, &[], None);

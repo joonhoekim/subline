@@ -303,6 +303,7 @@ tools/bench.sh --dumps DIR          # 번마다의 perf 덤프를 DIR/<시나리
 | panel-tabs | 패널 열기, 시스템 탭(모니터가 3초 동안 갱신), 미디어, 알림, 닫기 |
 | calendar | 시험의 달력(`tests/common/calendar.rs`)으로 달력 탭, 달을 왼쪽으로 두 번·오른쪽으로 두 번 밀기, 날 하나, ›, 달 이름(오늘로), 닫기 |
 | notifications | 제 세션 버스에 알림 20개, 패널에서 목록 끌기 |
+| open-close | 창 둘 옆에 새 창을 열고(바래며 커지고 둘은 자리를 내준다) 앱을 끊어 닫기(유령이 바래고 둘은 돌아온다) 세 번 |
 | fullscreen | 창 셋, 전체 화면 켜고 끄기 세 번 |
 | two-displays | 패널과 2560x1440, 모니터에 영상 창(dmabuf, 프레임마다), 패널에서 오버뷰 세 번 |
 | screen-shader | `tests/shaders/crt.frag`(시간으로 움직인다) 3초와 오버뷰 한 번 |
