@@ -457,7 +457,7 @@ impl Subline {
             (Chooser, Some(here)) => self.parts(here, |p| p.chooser.touch(&mut p.cx, t_us, event)),
             (Banner, Some(here)) => self.banner_touch(here, t_us, event),
             (Panel, Some(here)) => self.panel_touch(here, t_us, event),
-            (Osk, _) => self.osk_touch(event),
+            (Osk, _) => self.osk_touch(t_us, event),
             (Modal, here) if self.modal() == Some(ModalKind::Lock) => self.lock_touch(here, t_us, event),
             (Modal, Some(here)) => self.greeter_touch(here, t_us, event),
             (Overlay | Top, _) => self.forward_touch(t_us, event),

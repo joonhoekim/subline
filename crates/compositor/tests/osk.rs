@@ -78,6 +78,72 @@ fn right_edge_swipe_calls_the_keyboard_and_taps_stay_with_the_app() {
     assert!(!compositor.state().osk, "and the same swipe puts it away");
 }
 
+/// One finger from `from` through `xs` along x at y 0.8, a frame each, then held there; not lifted.
+fn right_pull(from: f64, xs: &[f64]) -> Vec<(u64, u32, &'static str, (f64, f64))> {
+    let mut events = vec![(0, 0, "down", (from, 0.8))];
+    let held = xs.last().copied().unwrap_or(from);
+    for (i, &x) in xs.iter().chain([held; 10].iter()).enumerate() {
+        events.push((16_000 * (i as u64 + 1), 0, "motion", (x, 0.8)));
+    }
+    events
+}
+
+#[test]
+fn the_right_edge_pulls_the_keyboard_in_with_the_finger_and_a_flick_carries_it() {
+    let compositor = Compositor::start_rotated("952x1520", 0);
+    let w = TestWindow::open(&compositor.wayland, "test.plain", 0xff202020);
+    wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    compositor.wait_still();
+
+    // Pulled slowly 6% of the way in (7.1 mm) and held: in that far, not yet called.
+    let xs: Vec<f64> = (1..=3).map(|i| 0.998 - 0.02 * i as f64).collect();
+    let pull = right_pull(0.998, &xs);
+    compositor.replay_events(&pull);
+    let state = compositor.state();
+    assert!((40..80).contains(&state.osk_reveal), "in with the finger: {}", state.osk_reveal);
+    assert!(!state.osk);
+
+    // Let go of short of gesture.keyboard_mm (10 mm) without speed: back out.
+    compositor.replay_events(&[(pull.last().unwrap().0 + 8_000, 0, "up", (0.0, 0.0))]);
+    compositor.wait_still();
+    assert_eq!((compositor.state().osk, compositor.state().osk_reveal), (false, 0), "a slow pull short of half goes back");
+
+    // As far, quickly, it carries on in.
+    let flick: Vec<_> = (0..4).map(|i| (i * 16_000, 0.998 - i as f64 * 0.02, 0.8)).collect();
+    compositor.replay_finger(&flick);
+    compositor.wait_still();
+    assert_eq!((compositor.state().osk, compositor.state().osk_reveal), (true, 1000), "a flick calls it");
+}
+
+#[test]
+fn a_swipe_down_on_the_keys_moves_the_keyboard_and_back_up_keeps_it() {
+    let (compositor, w) = typing_compositor();
+    let from = letter('g');
+    let ys: Vec<f64> = (1..=8).map(|i| from.1 + 0.01 * i as f64).chain((0..8).rev().map(|i| from.1 + 0.01 * i as f64)).collect();
+    let mut events = vec![(0, 0, "down", from)];
+    let mut t = 0;
+    for (i, &y) in ys.iter().enumerate() {
+        t = 16_000 * (i as u64 + 1);
+        events.push((t, 0, "motion", (from.0, y)));
+        if i == 7 {
+            compositor.replay_events(&events);
+            events.clear();
+            let reveal = compositor.state().osk_reveal;
+            assert!((100..950).contains(&reveal), "down with the finger: {reveal}");
+        }
+    }
+    for _ in 0..10 {
+        t += 16_000;
+        events.push((t, 0, "motion", from));
+    }
+    events.push((t + 8_000, 0, "up", from));
+    compositor.replay_events(&events);
+    compositor.wait_still();
+    assert_eq!((compositor.state().osk, compositor.state().osk_reveal), (true, 1000), "brought back, it stays");
+    assert_eq!(*w.text.preedit.lock().unwrap(), "", "a swipe types nothing");
+    assert_eq!(*w.text.committed.lock().unwrap(), "");
+}
+
 /// Two fingers: `hold` stays down while `taps` are tapped one after another.
 fn chord(compositor: &Compositor, hold: (f64, f64), taps: &[(f64, f64)]) {
     let mut events = vec![(0u64, 0u32, "down", hold)];

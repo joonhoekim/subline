@@ -247,6 +247,9 @@ impl Subline {
                         if edge == Edge::Top {
                             self.top_edge_drag(progress);
                         }
+                        if edge == Edge::Right {
+                            self.osk_edge_drag(progress);
+                        }
                     }
                 }
                 Output::EdgeChange(_) => self.haptic("tick"),
@@ -258,7 +261,13 @@ impl Subline {
                         _ => 0.0,
                     };
                     self.displays.desk_mut().camera.release(zoom_velocity, Instant::now(), self.recognizer.config.spring_omega);
-                    self.edge_outcome(outcome, progress, velocity);
+                    let followed = if edge == Edge::Right { self.osk_edge_let_go(progress, velocity) } else { None };
+                    self.edge_outcome(if followed.is_some() { EdgeOutcome::Cancel } else { outcome }, progress, velocity);
+                    let outcome = match followed {
+                        Some(true) => EdgeOutcome::Keyboard,
+                        Some(false) => EdgeOutcome::Cancel,
+                        None => outcome,
+                    };
                     if edge == Edge::Bottom {
                         self.dock_release(progress, velocity);
                     }

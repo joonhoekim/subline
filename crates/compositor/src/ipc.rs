@@ -478,6 +478,7 @@ impl Subline {
             notifications: self.desk().shell.panel.is_open(crate::panel::PanelKind::Notifications),
             osk: self.osk.is_up(),
             osk_hangul: self.osk_hangul(),
+            osk_reveal: (self.osk.reveal(std::time::Instant::now()) * 1000.0).round() as u32,
             notification_list,
             banner,
             home_bakes: self.home.bakes,

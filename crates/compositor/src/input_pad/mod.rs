@@ -272,7 +272,7 @@ impl Subline {
             }
             TouchEvent::Motion { slot, x, y } => match part_of(self, slot) {
                 Some(Part::Keys) => {
-                    self.with_display_at(pad, |s| s.osk_touch(event));
+                    self.with_display_at(pad, |s| s.osk_touch(t_us, event));
                     Vec::new()
                 }
                 Some(Part::Touchpad) => self.input_pad.trackpad.motion(slot, mm(here.at(x, y)), t_us, &config),
@@ -283,7 +283,7 @@ impl Subline {
                 self.input_pad.fingers.retain(|(s, _)| *s != slot);
                 match part {
                     Some(Part::Keys) => {
-                        self.with_display_at(pad, |s| s.osk_touch(event));
+                        self.with_display_at(pad, |s| s.osk_touch(t_us, event));
                         Vec::new()
                     }
                     Some(Part::Touchpad) => self.input_pad.trackpad.up(slot, t_us, &config),
@@ -311,7 +311,7 @@ impl Subline {
         if self.input_pad.fingers.iter().any(|(_, p)| *p == Part::Keys)
             && let Some(pad) = self.input_pad_display()
         {
-            self.with_display_at(pad, |s| s.osk_touch(TouchEvent::Cancel));
+            self.with_display_at(pad, |s| s.osk_touch(0, TouchEvent::Cancel));
         }
         self.input_pad.fingers.clear();
         let actions = self.input_pad.trackpad.cancel();

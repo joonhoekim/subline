@@ -17,7 +17,7 @@ use smithay::{
     reexports::calloop::timer::{TimeoutAction, Timer},
     utils::{Logical, Point, Rectangle, Size},
 };
-use subline_gesture::TouchEvent;
+use subline_gesture::{TouchEvent, VelocityTracker};
 use subline_hangul::Automaton;
 use subline_config::{file::Watch, osk_shape};
 use subline_osk_layout::{Action, Arrangement, Board, Form, Key, Keymap, Latch, Layer, Shape, alternates, code, hints, hit, layout, us_char};
@@ -80,8 +80,18 @@ struct Touch {
     done: bool,
     /// Swiped: no key is pressed under it any more.
     swiped: bool,
+    /// Pushing the keyboard away, right or down, from where it set out; its speed in reveal.
+    away: Option<Away>,
     /// The alternates of a long-pressed character, and the one under the finger.
     popup: Option<Popup>,
+}
+
+struct Away {
+    right: bool,
+    from: Point<f64, Logical>,
+    /// How far in it was when the finger took it.
+    reveal: f64,
+    speed: VelocityTracker,
 }
 
 struct Popup {
@@ -276,15 +286,54 @@ impl Subline {
 
     /// The keyboard held at `value` (0..1) on the display at hand, by a finger pulling it up.
     pub fn osk_follow(&mut self, value: f64) {
+        self.osk_hold(value, false);
+    }
+
+    /// `from_side`: held coming in from the right edge rather than from below.
+    fn osk_hold(&mut self, value: f64, from_side: bool) {
         if let Some(output) = self.current_output().cloned() {
             if self.displays.osk.as_ref() != Some(&output) && !self.osk.slide.is_held() {
                 self.osk.slide = Slide::at(0.0);
             }
             self.displays.osk = Some(output);
         }
-        self.osk.from_side = false;
+        self.osk.from_side = from_side;
         self.osk.slide.hold(value);
         self.relayout();
+        self.request_redraw();
+    }
+
+    /// The keyboard's reveal per unit of the edge's progress (screen heights) coming in from the side.
+    fn osk_side_per_progress(&self) -> f64 {
+        self.extent(subline_gesture::Axis::Vertical) / self.extent(subline_gesture::Axis::Horizontal)
+    }
+
+    /// The right edge pulled `progress` inward: a keyboard that is down comes in with the finger.
+    pub fn osk_edge_drag(&mut self, progress: f64) {
+        if self.osk.is_up() || !self.settings.flag("shell.osk") || self.input_pad_display().is_some() {
+            return;
+        }
+        let value = (progress * self.osk_side_per_progress()).min(1.0);
+        self.osk_hold(value, true);
+    }
+
+    /// The right edge let go of at `velocity` (progress/s). Whether the keyboard came in, if the
+    /// pull held it: it stays when the finger would have carried it `gesture.keyboard_mm` in.
+    /// Half the screen's width would be too far for a thumb at the edge.
+    pub fn osk_edge_let_go(&mut self, progress: f64, velocity: f64) -> Option<bool> {
+        if !(self.osk.slide.is_held() && self.osk.from_side) {
+            return None;
+        }
+        let config = &self.recognizer.config;
+        let mm = config.screen_mm.1;
+        let open = subline_gesture::projected(progress * mm, velocity * mm, config.projection_decel_s) >= config.keyboard_mm;
+        let velocity = velocity * self.osk_side_per_progress();
+        if open {
+            self.osk.manual = true;
+            self.osk.dismissed = false;
+        }
+        self.osk_let_go(velocity);
+        Some(open)
     }
 
     /// Let go of by the finger: on to where it is wanted, at the finger's speed.
@@ -456,6 +505,7 @@ impl Subline {
                     held: Vec::new(),
                     done: false,
                     swiped: false,
+                    away: None,
                     popup: None,
                 });
                 self.osk_land(slot);
@@ -581,17 +631,28 @@ impl Subline {
         self.request_redraw();
     }
 
-    pub fn osk_touch(&mut self, event: TouchEvent) {
+    pub fn osk_touch(&mut self, t_us: u64, event: TouchEvent) {
         match event {
             TouchEvent::Motion { slot, x, y } => {
                 let Some(pos) = self.denormalized(x, y) else { return };
                 let threshold = self.mm(4.0 * self.recognizer.config.move_threshold_mm);
                 let origin = self.osk_rect().map_or(Point::default(), |(_, r)| r.loc.to_f64());
+                let travel = self.osk_travel();
+                let pad = self.input_pad_display().is_some();
+                let window_us = self.recognizer.config.velocity_window_us;
+                let reveal = self.osk.reveal(Instant::now());
                 let Some(t) = self.osk.touches.iter_mut().find(|t| t.slot == slot) else { return };
                 t.at = pos;
                 if let Some(popup) = &mut t.popup {
                     let local = pos - origin;
                     popup.picked = popup_pick(popup, local.x);
+                    return;
+                }
+                if let Some(away) = &mut t.away {
+                    let (right, gone) = (away.right, if away.right { (pos.x - away.from.x) / travel.0 } else { (pos.y - away.from.y) / travel.1 });
+                    let value = (away.reveal - gone).clamp(0.0, away.reveal);
+                    away.speed.push(t_us, value);
+                    self.osk_hold(value, right);
                     return;
                 }
                 let (dx, dy) = (pos.x - t.start.x, pos.y - t.start.y);
@@ -603,10 +664,19 @@ impl Subline {
                 t.done = true;
                 t.swiped = true;
                 let held = std::mem::take(&mut t.held);
+                if !pad {
+                    let mut speed = VelocityTracker::new(window_us);
+                    speed.push(t_us, reveal);
+                    t.away = Some(Away { right, from: pos, reveal, speed });
+                }
                 for code in held.into_iter().rev() {
                     self.osk_send(code, KeyState::Released);
                 }
-                self.osk_dismiss(right);
+                if pad {
+                    self.osk_dismiss(right);
+                } else {
+                    self.osk_hold(reveal, right);
+                }
             }
             TouchEvent::Up { slot } => {
                 let Some(i) = self.osk.touches.iter().position(|t| t.slot == slot) else { return };
@@ -622,6 +692,16 @@ impl Subline {
                 }
                 for &code in t.held.iter().rev() {
                     self.osk_send(code, KeyState::Released);
+                }
+                if let Some(away) = &t.away {
+                    let velocity = away.speed.velocity();
+                    let config = &self.recognizer.config;
+                    let value = self.osk.reveal(Instant::now());
+                    if subline_gesture::projected(value, velocity, config.projection_decel_s) <= config.commit_fraction {
+                        self.osk_dismiss(away.right);
+                    }
+                    self.osk_let_go(velocity);
+                    return;
                 }
                 let key = (!t.swiped).then(|| self.osk_key_at(t.pressed_at())).flatten();
                 let mut preview = None;
@@ -644,12 +724,23 @@ impl Subline {
             }
             TouchEvent::Cancel => {
                 self.osk_release_held();
+                let away = self.osk.touches.iter().any(|t| t.away.is_some());
                 self.osk.touches.clear();
+                if away {
+                    self.osk_let_go(0.0);
+                }
                 self.osk.board.hold = None;
                 self.osk.board.shift_hold = None;
             }
             _ => {}
         }
+    }
+
+    /// How far the keyboard goes to be away: to the right, and down.
+    fn osk_travel(&self) -> (f64, f64) {
+        let view = self.osk_view().unwrap_or_default();
+        let top = self.osk_form().map_or(view.loc.y, |(_, r)| r.loc.y);
+        (view.size.w.max(1) as f64, (view.loc.y + view.size.h - top).max(1) as f64)
     }
 
     fn osk_width(&self) -> f64 {

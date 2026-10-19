@@ -560,6 +560,10 @@ pub struct ShellState {
     /// The on-screen keyboard, and the physical one's built-in composition, type Hangul.
     #[serde(default)]
     pub osk_hangul: bool,
+    /// How much of the on-screen keyboard is in, in thousandths: following a finger that pulls it
+    /// from the right edge or pushes it away, or springing.
+    #[serde(default)]
+    pub osk_reveal: u32,
     pub notification_list: Vec<Notification>,
     /// The notification on the banner, while it is out.
     pub banner: Option<u32>,
