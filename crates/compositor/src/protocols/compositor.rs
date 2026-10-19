@@ -80,6 +80,10 @@ impl CompositorHandler for Subline {
             // since, which this does not undo.
             if !w.geometry().is_empty() {
                 self.launch_window_drew(window_id(&w));
+                if self.window_fades.waits(&w) {
+                    let shows = self.grid_of_window(&w).is_some();
+                    self.window_fades.drew(&w, shows, std::time::Instant::now(), self.recognizer.config.spring_omega);
+                }
             }
             window = (root == *surface).then_some(w);
         }

@@ -1068,6 +1068,8 @@ impl Subline {
                     zoom: (self.displays.list[i].desk.camera.zoom(self.frame) * 1000.0).round() as u32,
                     dips: self.displays.list[i].desk.moves.dips,
                     settling: self.displays.list[i].desk.tiles.settling(self.frame),
+                    appearing: self.window_fades.appearing_state(self.grids.get(grid).windows(), self.frame),
+                    closing: self.window_fades.closing_state(&self.displays.list[i].output, self.frame),
                 }
             })
             .collect()

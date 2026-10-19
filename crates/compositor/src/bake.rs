@@ -8,6 +8,7 @@ use smithay::{
             element::{Element, Id, Kind, RenderElement, texture::TextureRenderElement},
             gles::{GlesRenderer, GlesTexture},
             pixman::{PixmanRenderer, PixmanTexture},
+            utils::RendererSurfaceState,
         },
     },
     reexports::pixman::Image,
@@ -121,6 +122,9 @@ where
 pub trait Bake: Renderer + ImportAll + ImportMem + Sized {
     fn kept<K>(textures: &mut Textures<K>) -> &mut Option<Baked<Self::TextureId, K>>;
     fn bake(&mut self, reuse: Option<Self::TextureId>, size: Size<i32, Physical>, scale: f64, elements: &[ShellElement<Self>]) -> Result<Self::TextureId, String>;
+    /// The picture a surface taken from a window had, as this renderer can draw it: the one it
+    /// imported, or for the CPU a copy of its pixels made when it was taken.
+    fn kept_texture(&self, state: &RendererSurfaceState, pixels: Option<&PixmanTexture>) -> Option<Self::TextureId>;
 }
 
 impl Bake for GlesRenderer {
@@ -139,6 +143,10 @@ impl Bake for GlesRenderer {
         }
         Ok(texture)
     }
+
+    fn kept_texture(&self, state: &RendererSurfaceState, _pixels: Option<&PixmanTexture>) -> Option<GlesTexture> {
+        state.texture::<GlesTexture>(self.context_id()).cloned()
+    }
 }
 
 impl Bake for PixmanRenderer {
@@ -153,6 +161,10 @@ impl Bake for PixmanRenderer {
             draw_all(self, &mut target, size, scale, elements)?;
         }
         Ok(PixmanTexture::from(image))
+    }
+
+    fn kept_texture(&self, _state: &RendererSurfaceState, pixels: Option<&PixmanTexture>) -> Option<PixmanTexture> {
+        pixels.cloned()
     }
 }
 

@@ -185,6 +185,11 @@ impl Subline {
         }
     }
 
+    /// Whether window `id` comes under a launch card, which shows it coming.
+    pub fn launch_has_card(&self, id: u64) -> bool {
+        self.launch.as_ref().is_some_and(|l| l.window == Some(id) && l.card.is_some())
+    }
+
     pub fn launch_animating(&self) -> bool {
         self.launch.as_ref().is_some_and(|l| l.card.is_some())
     }

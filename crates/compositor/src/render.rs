@@ -26,6 +26,7 @@ smithay::backend::renderer::element::render_elements! {
     Memory = MemoryRenderBufferRenderElement<R>,
     Cropped = CropRenderElement<MemoryRenderBufferRenderElement<R>>,
     Baked = TextureRenderElement<<R as smithay::backend::renderer::RendererSuper>::TextureId>,
+    Kept = RescaleRenderElement<TextureRenderElement<<R as smithay::backend::renderer::RendererSuper>::TextureId>>,
 }
 
 /// A display's elements, moved from its view in the space to its own origin; a mirror's also
@@ -93,7 +94,7 @@ impl Subline {
         let (popup_window, stamp) = (self.input_popup_window(), self.layout_stamp());
         let mut front = self.fullscreen_in_front(here.display);
         front.extend(self.pip.windows().cloned());
-        let Subline { displays, grids, settings, drag, space, dialogs, input_method, .. } = self;
+        let Subline { displays, grids, settings, drag, space, dialogs, input_method, window_fades, .. } = self;
         let Desk { shell, camera, motion, cells, grid_cells, overview, highlight, tiles, moves, .. } = &mut *displays.list[here.display].desk;
         let scene = Scene::new(here, stamp, grids.get(here.grid), settings, *drag, shell, camera, motion, cells, grid_cells, overview, space, dialogs);
         let now = here.frame;
@@ -105,6 +106,7 @@ impl Subline {
         let scale = Scale::from(scale);
         let windows: Vec<_> = space.elements().rev().filter(|w| scene.laid_out_here(w)).cloned().collect();
         let over_windows = elements.len();
+        let grow = settings.number("gesture.window_grow");
         let mut line = Vec::new();
         let mut lit_time = std::time::Duration::ZERO;
         for window in windows {
@@ -115,7 +117,17 @@ impl Subline {
             let Some(geometry) = space.element_geometry(&window).map(|g| g.to_f64()) else { continue };
             let loc = geometry.loc - window.geometry().loc.to_f64();
             let spread = scene.spread_offset(scene.cell_center(&window, geometry), now);
-            let target: Point<f64, Logical> = center + (loc - center).upscale(zoom) + spread + tiles.shift(&window, now);
+            let mut target: Point<f64, Logical> = center + (loc - center).upscale(zoom) + spread + tiles.shift(&window, now);
+            let shown = window_fades.shown(&window, now);
+            let (zoom, alpha) = match shown < 1.0 {
+                true => {
+                    let k = crate::window_fades::grown(grow, shown);
+                    let middle = target + (geometry.loc - loc + geometry.size.downscale(2.0).to_point()).upscale(zoom);
+                    target = middle + (target - middle).upscale(k);
+                    (zoom * k, alpha * shown as f32)
+                }
+                false => (zoom, alpha),
+            };
             let origin = target.to_physical_precise_round(scale);
             let lift = tiles.scale(&window, now);
             let (zoom, alpha) = (zoom * lift, alpha * crate::tiles::lifted_alpha(lift));
@@ -132,6 +144,8 @@ impl Subline {
                 elements.push(ShellElement::Window(RescaleRenderElement::from_element(element, origin, zoom)));
             }
         }
+        let offset = (motion.0.value(now).round(), motion.1.value(now).round()).into();
+        elements.splice(over_windows..over_windows, window_fades.ghost_elements(renderer, &here.output, now, scale.x, alpha, offset, grow));
         elements.splice(over_windows..over_windows, line);
         if let (Some(fade), Some((p, _))) = (&moves.fade, fade) {
             let (zoom, alpha) = (camera.zoom(now), camera.presence(now) as f32 * (1.0 - p) as f32);

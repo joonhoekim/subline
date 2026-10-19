@@ -302,3 +302,71 @@ fn a_dropped_tile_keeps_the_fingers_speed_and_settles_from_its_held_up_size() {
     compositor.wait_still();
     assert_eq!(apps(&compositor, 4), ["test.a", "test.b"]);
 }
+
+fn id_of(compositor: &Compositor, app: &str) -> Option<u64> {
+    Some(compositor.state().workspaces.iter().flat_map(|w| &w.columns).find(|c| c.window.app_id.as_deref() == Some(app))?.window.id)
+}
+
+#[test]
+fn a_second_window_fades_in_while_the_first_takes_its_half() {
+    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[gesture]\nspring_omega = 2\n");
+    let _a = open(&compositor, "test.a");
+    compositor.wait_still();
+    let full = tile(&compositor, 4, "test.a");
+
+    let _b = TestWindow::open(&compositor.wayland, "test.b", 0xffff0000);
+    let b = wait_for("b", || id_of(&compositor, "test.b"));
+    let a = id_of(&compositor, "test.a").unwrap();
+    let coming = wait_for("b fading in", || compositor.state().displays[0].appearing.iter().find(|w| w.id == b && w.shown > 0).cloned());
+    assert!(coming.shown < 1000, "it comes in, not at once: {coming:?}");
+    assert!(compositor.state().displays[0].appearing.iter().all(|w| w.id != a), "a was there");
+
+    compositor.wait_still();
+    let state = compositor.state();
+    assert_eq!(state.displays[0].appearing, [], "b is all there");
+    assert_eq!(state.displays[0].settling, [], "a rests");
+    assert!(tile(&compositor, 4, "test.a")[2] < full[2], "a has its half");
+}
+
+#[test]
+fn a_closed_window_fades_where_it_was_and_the_other_springs_into_its_place() {
+    closed_and_gone(|compositor, a, id| {
+        compositor.send(Request::CloseWindow(id));
+        wait_for("a to close", || a.closed.load(Ordering::Relaxed).then_some(()));
+        drop(a);
+    });
+}
+
+#[test]
+fn a_window_whose_app_is_gone_at_once_still_fades_where_it_was() {
+    closed_and_gone(|_, a, _| drop(a));
+}
+
+/// a left of b in a cell; `close` takes a (with its id) away.
+fn closed_and_gone(close: impl FnOnce(&Compositor, TestWindow, u64)) {
+    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[gesture]\nspring_omega = 2\n");
+    let a = TestWindow::open(&compositor.wayland, "test.a", 0xffff0000);
+    wait_for("a", || (compositor.focused_app()? == "test.a").then_some(()));
+    wait_for("first buffer", || (a.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    let _b = open(&compositor, "test.b");
+    compositor.wait_still();
+    let [x, y, w, h] = tile(&compositor, 4, "test.a");
+    let b = id_of(&compositor, "test.b").unwrap();
+    assert!(tile(&compositor, 4, "test.b")[0] > x, "b on the right");
+
+    close(&compositor, a, id_of(&compositor, "test.a").unwrap());
+    let closing = wait_for("a's ghost", || {
+        let state = compositor.state();
+        (id_of(&compositor, "test.a").is_none() && !state.displays[0].closing.is_empty()).then(|| state.displays[0].closing.clone())
+    });
+    assert!(closing.iter().all(|&c| c > 0 && c <= 1000), "{closing:?}");
+    let [r, g, _] = compositor.screenshot().pixel(((x + w / 2) as usize, (y + h / 2) as usize));
+    assert!(r as i32 > g as i32 + 10, "a's last frame still shows where it was, red over gray: {r} {g}");
+    assert!(compositor.state().displays[0].settling.iter().any(|s| s.id == b), "b springs from the right half to the whole cell");
+
+    compositor.wait_still();
+    let state = compositor.state();
+    assert!(state.displays[0].closing.is_empty(), "the ghost is gone");
+    assert_eq!(state.displays[0].settling, [], "b rests");
+    assert_eq!(cells(&compositor)[4].len(), 1);
+}

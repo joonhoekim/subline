@@ -81,6 +81,7 @@ mod state;
 mod status;
 mod udev;
 mod wallpaper;
+mod window_fades;
 mod winit;
 mod xwayland;
 

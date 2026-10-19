@@ -10,7 +10,10 @@ use smithay::{
         wayland_server::protocol::{wl_output, wl_seat},
     },
     utils::Serial,
-    wayland::shell::xdg::{PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState},
+    wayland::{
+        compositor::add_destruction_hook,
+        shell::xdg::{PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState},
+    },
 };
 
 use subline_ipc::Event;
@@ -29,12 +32,20 @@ impl XdgShellHandler for Subline {
         // An empty kept workspace is home as much as having no windows at all is.
         let first = !self.has_windows() || (self.layout().kept() && self.layout().active_is_empty());
         let window = Window::new_wayland_window(surface);
+        // Before the renderer's own hook, which lets go of the surface's picture.
+        add_destruction_hook::<Self, _>(window.toplevel().unwrap().wl_surface(), |sub, surface| sub.window_surface_gone(surface));
         self.launch_window_added(window_id(&window), first);
-        self.layout_mut().add_window(window.clone(), ColumnWidth::Full);
-        if let Some(landing) = self.tiles_take_pending() {
-            self.layout_mut().drop_window(&window, &landing);
+        if !self.launch_has_card(window_id(&window)) && self.session.awaiting() == 0 {
+            self.window_fades.appear(&window);
         }
-        self.relayout();
+        let grid = self.grid_at_hand();
+        self.tiles_change(grid, |s| {
+            s.layout_mut().add_window(window.clone(), ColumnWidth::Full);
+            if let Some(landing) = s.tiles_take_pending() {
+                s.layout_mut().drop_window(&window, &landing);
+            }
+            s.relayout();
+        });
     }
 
     fn parent_changed(&mut self, surface: ToplevelSurface) {
@@ -55,9 +66,13 @@ impl XdgShellHandler for Subline {
         if let Some(window) = self.window_for_surface(surface.wl_surface()) {
             self.emit(Event::WindowClosed { id: window_id(&window) });
             self.launch_window_gone(window_id(&window));
+            let ghost = self.window_ghost(&window);
             self.remove_window_anywhere(&window);
             self.shell_changed();
             self.relayout();
+            if let Some(ghost) = ghost {
+                self.window_ghost_placed(ghost);
+            }
         }
     }
 

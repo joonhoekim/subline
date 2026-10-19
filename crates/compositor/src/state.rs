@@ -154,6 +154,7 @@ pub struct Subline {
     pub touchpad: crate::input::PadGestures,
     pub input_pad: crate::input_pad::InputPad,
     pub switcher: crate::switcher::Switcher,
+    pub window_fades: crate::window_fades::WindowFades,
     /// The screen sharing picker, while it is up or going down.
     pub chooser: crate::chooser::Chooser,
     /// A client's drag and drop under way.
@@ -263,6 +264,7 @@ impl Subline {
             touchpad: Default::default(),
             input_pad: Default::default(),
             switcher: Default::default(),
+            window_fades: Default::default(),
             chooser: Default::default(),
             dnd: None,
             touch_device: None,
@@ -785,15 +787,18 @@ impl Subline {
         self.relayout();
     }
 
-    /// Takes `window` out of whichever grid it is in; the display showing that grid, if any,
-    /// sees it go.
+    /// Takes `window` out of whichever grid it is in and lays out anew; the display showing that
+    /// grid, if any, sees it go and its other windows spring to their places.
     pub fn remove_window_anywhere(&mut self, window: &Window) -> bool {
         let Some(grid) = self.grid_of_window(window) else { return false };
-        self.grids.get_mut(grid).remove_window(window);
-        if let Some(i) = self.display_of_grid(grid) {
-            self.with_display_at(i, |s| s.shell_changed());
-        }
-        self.grids_prune();
+        self.tiles_change(grid, |s| {
+            s.grids.get_mut(grid).remove_window(window);
+            if let Some(i) = s.display_of_grid(grid) {
+                s.with_display_at(i, |s| s.shell_changed());
+            }
+            s.grids_prune();
+            s.relayout();
+        });
         true
     }
 }

@@ -461,6 +461,29 @@ impl Subline {
         false
     }
 
+    /// `change` adds a window to `grid` or takes one away and lays out anew; the other windows
+    /// of the display showing it spring from where they were drawn to their new places (their
+    /// sizes are the apps' to redraw). Not while a restored session's windows come back one by
+    /// one into their saved places.
+    pub fn tiles_change<T>(&mut self, grid: usize, change: impl FnOnce(&mut Self) -> T) -> T {
+        let display = self.display_of_grid(grid).filter(|_| self.session.awaiting() == 0);
+        let before = display.map(|i| {
+            self.with_display_at(i, |s| {
+                let lifted = s.lifted().cloned();
+                let mut before = s.drawn_tiles();
+                before.retain(|(w, ..)| Some(w) != lifted.as_ref());
+                before
+            })
+        });
+        let out = change(self);
+        if let (Some(i), Some(before)) = (display, before)
+            && i < self.displays.list.len()
+        {
+            self.with_display_at(i, |s| s.tiles_spring_from(before));
+        }
+        out
+    }
+
     /// Every window's corner as drawn now, and how fast it moves.
     fn drawn_tiles(&self) -> Vec<(Window, Point<f64, Logical>, Point<f64, Logical>)> {
         let now = Instant::now();

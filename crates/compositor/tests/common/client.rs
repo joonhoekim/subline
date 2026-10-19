@@ -401,6 +401,11 @@ fn run(
             break;
         }
     }
+    // Asked to close, it takes its window down first, as an app does; stopped, it is gone at once.
+    if state.closed.load(Ordering::Relaxed) {
+        state.window.xdg_toplevel().destroy();
+        let _ = conn.flush();
+    }
     // The client's objects keep the connection alive among themselves; hang up like a client
     // that exits, so the compositor sees the window go.
     // Safety: shutting down a socket we own; it is not used afterwards.

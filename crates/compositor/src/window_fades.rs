@@ -1,0 +1,256 @@
+//! Windows come and go softly. One mapped without a launch card fades in, growing a little, once
+//! it has drawn; one closed leaves its last frame where it was drawn, fading and shrinking, not
+//! to be touched and told nothing. The windows that stay spring to their places (`tiles.rs`).
+
+use std::time::Instant;
+
+use smithay::{
+    backend::renderer::{
+        element::{Id, Kind, texture::TextureRenderElement, utils::RescaleRenderElement},
+        pixman::PixmanTexture,
+        utils::{RendererSurfaceState, RendererSurfaceStateUserData},
+    },
+    desktop::Window,
+    output::Output,
+    reexports::{
+        pixman::{FormatCode, Image, Operation},
+        wayland_server::protocol::{wl_buffer::WlBuffer, wl_surface::WlSurface},
+    },
+    utils::{IsAlive, Logical, Point, Rectangle},
+    wayland::{
+        compositor::{SurfaceData, TraversalAction, with_states, with_surface_tree_downward},
+        shm::{shm_format_to_fourcc, with_buffer_contents},
+    },
+};
+
+use crate::{
+    motion::{Reveal, SETTLED},
+    render::ShellElement,
+    state::Subline,
+};
+
+#[derive(Default)]
+pub struct WindowFades {
+    /// Mapped without a card: waiting for its first frame, then fading in.
+    appearing: Vec<(Window, Option<Reveal>)>,
+    closing: Vec<Ghost>,
+    /// Surfaces taken from a window whose surface went before its toplevel, as when its client
+    /// is gone at once; the toplevel follows in the same dispatch.
+    kept: Vec<(Window, Vec<Kept>)>,
+}
+
+/// A surface's last picture, from the window's top-left surface corner.
+struct Kept {
+    offset: Point<f64, Logical>,
+    state: RendererSurfaceState,
+    pixels: Option<PixmanTexture>,
+    id: Id,
+}
+
+/// What a closed window left on `output`: its content's rectangle as drawn, at the camera's
+/// `zoom`, and the view's offset then, which it follows as the ribbon settles.
+pub struct Ghost {
+    output: Output,
+    rect: Rectangle<f64, Logical>,
+    zoom: f64,
+    inset: Point<f64, Logical>,
+    base: Point<f64, Logical>,
+    surfaces: Vec<Kept>,
+    reveal: Reveal,
+}
+
+/// How big a window coming or going is drawn at `shown` (0..1), around its middle.
+pub fn grown(grow: f64, shown: f64) -> f64 {
+    if crate::motion::reduced() { 1.0 } else { grow + (1.0 - grow) * shown }
+}
+
+impl WindowFades {
+    /// `window` fades in once it draws.
+    pub fn appear(&mut self, window: &Window) {
+        self.appearing.push((window.clone(), None));
+    }
+
+    /// Whether `window` waits for its first frame to fade in.
+    pub fn waits(&self, window: &Window) -> bool {
+        self.appearing.iter().any(|(w, r)| w == window && r.is_none())
+    }
+
+    /// `window` drew its first frame: it fades in, or with `shows` false (it went somewhere
+    /// else than a grid) comes as it is.
+    pub fn drew(&mut self, window: &Window, shows: bool, now: Instant, omega: f64) {
+        let Some(i) = self.appearing.iter().position(|(w, r)| w == window && r.is_none()) else { return };
+        if !shows {
+            self.appearing.remove(i);
+            return;
+        }
+        let mut reveal = Reveal::at(0.0);
+        reveal.aim(true, now, omega);
+        self.appearing[i].1 = Some(reveal);
+    }
+
+    /// How much of `window` shows as it comes, 1 when it is there.
+    pub fn shown(&self, window: &Window, now: Instant) -> f64 {
+        match self.appearing.iter().find(|(w, _)| w == window) {
+            Some((_, Some(r))) => r.value(now).clamp(0.0, 1.0),
+            Some((_, None)) => 0.0,
+            None => 1.0,
+        }
+    }
+
+    pub fn tick(&mut self, now: Instant) {
+        self.appearing.retain_mut(|(w, r)| match r {
+            Some(r) => !r.settled(now, SETTLED),
+            None => w.alive(),
+        });
+        self.closing.retain_mut(|g| !g.reveal.settled(now, SETTLED));
+        self.kept.clear();
+    }
+
+    pub fn animating(&self) -> bool {
+        !self.closing.is_empty() || self.appearing.iter().any(|(_, r)| r.is_some())
+    }
+
+    /// How much of each window still fading in on `windows` shows, in thousandths.
+    pub fn appearing_state<'a>(&self, windows: impl Iterator<Item = &'a Window>, now: Instant) -> Vec<subline_ipc::Appearing> {
+        windows
+            .filter(|w| self.appearing.iter().any(|(a, _)| a == *w))
+            .map(|w| subline_ipc::Appearing { id: crate::state::window_id(w), shown: (self.shown(w, now) * 1000.0).round() as u32 })
+            .collect()
+    }
+
+    /// How much of each closed window still shows on `output`, in thousandths.
+    pub fn closing_state(&self, output: &Output, now: Instant) -> Vec<u32> {
+        self.closing.iter().filter(|g| &g.output == output).map(|g| (g.reveal.value(now).clamp(0.0, 1.0) * 1000.0).round() as u32).collect()
+    }
+
+    /// The closed windows on `output`, front first, moved by how far the view is now from where
+    /// it was then: under the camera's `presence`.
+    pub fn ghost_elements<R: crate::bake::Bake>(&self, renderer: &R, output: &Output, now: Instant, scale: f64, presence: f32, view: Point<f64, Logical>, grow: f64) -> Vec<ShellElement<R>>
+    where
+        R::TextureId: Clone + Send + 'static,
+    {
+        let mut elements = Vec::new();
+        for ghost in self.closing.iter().filter(|g| &g.output == output) {
+            let shown = ghost.reveal.value(now).clamp(0.0, 1.0);
+            if shown <= 0.0 {
+                continue;
+            }
+            let k = grown(grow, shown);
+            let rect = ghost.rect;
+            let middle = rect.loc + rect.size.downscale(2.0).to_point() + (view - ghost.base).upscale(ghost.zoom);
+            let zoom = ghost.zoom * k;
+            let origin = (middle - rect.size.upscale(k).downscale(2.0).to_point() - ghost.inset.upscale(zoom)).to_physical_precise_round(scale);
+            for surface in &ghost.surfaces {
+                let (Some(texture), Some(view)) = (renderer.kept_texture(&surface.state, surface.pixels.as_ref()), surface.state.view()) else { continue };
+                let element = TextureRenderElement::from_static_texture(
+                    surface.id.clone(),
+                    renderer.context_id(),
+                    origin.to_f64() + surface.offset.to_physical(scale),
+                    texture,
+                    surface.state.buffer_scale(),
+                    surface.state.buffer_transform(),
+                    Some(presence * shown as f32),
+                    Some(view.src),
+                    Some(view.dst),
+                    None,
+                    Kind::Unspecified,
+                );
+                elements.push(ShellElement::Kept(RescaleRenderElement::from_element(element, origin, zoom)));
+            }
+        }
+        elements
+    }
+}
+
+/// `root` and its subsurfaces as last drawn, taken from them: from here on only the picture
+/// shows them. With `copy` (drawing on the CPU, whose textures read the client's memory) the
+/// pixels of shared-memory buffers are copied.
+fn take(root: &WlSurface, copy: bool) -> Vec<Kept> {
+    let mut kept = Vec::new();
+    with_surface_tree_downward(
+        root,
+        Point::<f64, Logical>::default(),
+        |_, states, at| match view_offset(states) {
+            Some(offset) => TraversalAction::DoChildren(*at + offset),
+            None => TraversalAction::SkipChildren,
+        },
+        |_, states, at| kept.extend(take_one(states, *at, copy)),
+        |_, _, _| true,
+    );
+    // A surface on its way out has let go of its subsurfaces, itself among them.
+    if kept.is_empty() {
+        kept.extend(with_states(root, |states| take_one(states, Point::default(), copy)));
+    }
+    kept
+}
+
+fn view_offset(states: &SurfaceData) -> Option<Point<f64, Logical>> {
+    let data = states.data_map.get::<RendererSurfaceStateUserData>()?;
+    let view = data.lock().unwrap().view()?;
+    Some(view.offset.to_f64())
+}
+
+fn take_one(states: &SurfaceData, at: Point<f64, Logical>, copy: bool) -> Option<Kept> {
+    let data = states.data_map.get::<RendererSurfaceStateUserData>()?;
+    let mut guard = data.lock().unwrap();
+    let view = guard.view()?;
+    let state = std::mem::take(&mut *guard);
+    let pixels = if copy { state.buffer().and_then(|b| copy_shm(b)) } else { None };
+    Some(Kept { offset: at + view.offset.to_f64(), state, pixels, id: Id::new() })
+}
+
+fn copy_shm(buffer: &WlBuffer) -> Option<PixmanTexture> {
+    with_buffer_contents(buffer, |ptr, len, data| {
+        let format = FormatCode::try_from(shm_format_to_fourcc(data.format)?).ok()?;
+        if len < (data.offset + data.stride * data.height) as usize {
+            return None;
+        }
+        let (w, h) = (data.width as usize, data.height as usize);
+        // Safety: read only here, within the pool's mapping checked above.
+        let from = unsafe { Image::from_raw_mut(format, w, h, ptr.offset(data.offset as isize) as *mut u32, data.stride as usize, false) }.ok()?;
+        let mut to = Image::new(format, w, h, false).ok()?;
+        to.composite32(Operation::Src, &from, None, (0, 0), (0, 0), (0, 0), (w as i32, h as i32));
+        Some(PixmanTexture::from(to))
+    })
+    .ok()
+    .flatten()
+}
+
+impl Subline {
+    /// A window's surface goes: if its toplevel is still there (its client went at once), its
+    /// last picture is taken now, while the surface still has it.
+    pub fn window_surface_gone(&mut self, surface: &WlSurface) {
+        let Some(window) = self.window_for_surface(surface) else { return };
+        if self.grid_of_window(&window).is_none() || self.is_fullscreen(&window) {
+            return;
+        }
+        let kept = take(surface, !self.caps.shader);
+        self.window_fades.kept.push((window, kept));
+    }
+
+    /// What `window`, about to be closed, leaves where it is drawn: on the display showing its
+    /// grid, unless fullscreen. Placed once the windows are laid out without it.
+    pub fn window_ghost(&mut self, window: &Window) -> Option<(usize, Ghost)> {
+        let kept = self.window_fades.kept.iter().position(|(w, _)| w == window).map(|i| self.window_fades.kept.remove(i).1);
+        if self.is_fullscreen(window) {
+            return None;
+        }
+        let display = self.display_of_grid(self.grid_of_window(window)?)?;
+        let (rect, shift, zoom) = self.with_display_at(display, |s| Some((s.tile_rect(window)?, s.tile_shift(window), s.desk().camera.zoom(s.frame))))?;
+        let surfaces = kept.unwrap_or_else(|| take(window.toplevel().unwrap().wl_surface(), !self.caps.shader));
+        let mut reveal = Reveal::at(self.window_fades.shown(window, Instant::now()));
+        reveal.aim(false, Instant::now(), self.recognizer.config.spring_omega);
+        self.window_fades.appearing.retain(|(w, _)| w != window);
+        let output = self.displays.list[display].output.clone();
+        Some((display, Ghost { output, rect: Rectangle::new(rect.loc + shift, rect.size), zoom, inset: window.geometry().loc.to_f64(), base: Point::default(), surfaces, reveal }))
+    }
+
+    /// The ghost of a closed window starts to fade, following the view from where it is now.
+    pub fn window_ghost_placed(&mut self, (display, mut ghost): (usize, Ghost)) {
+        let Some(desk) = self.displays.list.get(display).map(|d| &d.desk) else { return };
+        let now = Instant::now();
+        ghost.base = (desk.motion.0.value(now).round(), desk.motion.1.value(now).round()).into();
+        self.window_fades.closing.push(ghost);
+        self.request_redraw();
+    }
+}

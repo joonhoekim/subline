@@ -931,6 +931,19 @@ pub struct DisplayGrid {
     /// Windows put by hand still springing to their place.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub settling: Vec<Settling>,
+    /// Windows of its grid fading in as they come.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub appearing: Vec<Appearing>,
+    /// What closed windows left on it, each as much as still shows, in thousandths.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub closing: Vec<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Appearing {
+    pub id: u64,
+    /// How much of it shows, in thousandths.
+    pub shown: u32,
 }
 
 /// A window put by hand on its way to its place.
