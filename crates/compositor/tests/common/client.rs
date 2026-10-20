@@ -49,6 +49,8 @@ pub struct TextLog {
     pub entered: AtomicBool,
     /// (evdev code, pressed)
     pub keys: std::sync::Mutex<Vec<(u32, bool)>>,
+    /// The depressed modifiers last told.
+    pub mods: AtomicU32,
 }
 
 #[derive(Default)]
@@ -582,9 +584,13 @@ struct KeyboardData;
 
 impl wayland_client::Dispatch<wl_keyboard::WlKeyboard, KeyboardData> for State {
     fn event(state: &mut Self, _: &wl_keyboard::WlKeyboard, event: wl_keyboard::Event, _: &KeyboardData, _: &Connection, _: &QueueHandle<Self>) {
-        if let wl_keyboard::Event::Key { key, state: key_state, .. } = event {
-            let pressed = key_state == wayland_client::WEnum::Value(wl_keyboard::KeyState::Pressed);
-            state.text.keys.lock().unwrap().push((key, pressed));
+        match event {
+            wl_keyboard::Event::Key { key, state: key_state, .. } => {
+                let pressed = key_state == wayland_client::WEnum::Value(wl_keyboard::KeyState::Pressed);
+                state.text.keys.lock().unwrap().push((key, pressed));
+            }
+            wl_keyboard::Event::Modifiers { mods_depressed, .. } => state.text.mods.store(mods_depressed, Ordering::Relaxed),
+            _ => {}
         }
     }
 }

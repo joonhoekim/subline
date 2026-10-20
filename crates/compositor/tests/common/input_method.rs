@@ -48,6 +48,7 @@ enum Command {
     Text { commit: Option<String>, preedit: Option<String> },
     Forward { code: u32, pressed: bool },
     Popup { width: i32, height: i32, color: u32 },
+    Ungrab,
 }
 
 pub struct InputMethod {
@@ -76,6 +77,11 @@ impl InputMethod {
     /// Gives a key back to the app through the virtual keyboard.
     pub fn forward(&self, code: u32, pressed: bool) {
         self.commands.lock().unwrap().push(Command::Forward { code, pressed });
+    }
+
+    /// Lets the keyboard go, as fcitx5 does when deactivated.
+    pub fn ungrab(&self) {
+        self.commands.lock().unwrap().push(Command::Ungrab);
     }
 
     pub fn popup(&self, width: i32, height: i32, color: u32) {
@@ -109,7 +115,7 @@ fn run(stream: UnixStream, log: Arc<ImLog>, commands: Arc<Mutex<Vec<Command>>>, 
     let shm = Shm::bind(&globals, &qh).unwrap();
     let mut pool = SlotPool::new(64 * 64 * 4, &shm).unwrap();
     let im = manager.get_input_method(&seat, &qh, ());
-    let _grab = im.grab_keyboard(&qh, ());
+    let mut grab = Some(im.grab_keyboard(&qh, ()));
     let vk = vk_manager.create_virtual_keyboard(&seat, &qh, ());
     let mut vk_ready = false;
     let mut popups: Vec<(WlSurface, ZwpInputPopupSurfaceV2)> = Vec::new();
@@ -135,6 +141,11 @@ fn run(stream: UnixStream, log: Arc<ImLog>, commands: Arc<Mutex<Vec<Command>>>, 
                 Command::Forward { code, pressed } => {
                     assert!(vk_ready, "the virtual keyboard has no keymap yet");
                     vk.key(started.elapsed().as_millis() as u32, code, pressed as u32);
+                }
+                Command::Ungrab => {
+                    if let Some(grab) = grab.take() {
+                        grab.release();
+                    }
                 }
                 Command::Popup { width, height, color } => {
                     let surface = compositor.create_surface(&qh, ());

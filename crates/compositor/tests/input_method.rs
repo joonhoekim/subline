@@ -12,6 +12,8 @@ const G: u32 = 34;
 const A: u32 = 30;
 const D: u32 = 32;
 const SUPER: u32 = 125;
+const CTRL: u32 = 29;
+const CTRL_MASK: u32 = 4;
 
 fn key(compositor: &Compositor, code: u32, pressed: bool) {
     compositor.send(Request::Key { code, pressed });
@@ -57,6 +59,25 @@ fn the_input_method_takes_the_keys_and_composes_for_the_app() {
     im.forward(A, true);
     im.forward(A, false);
     wait_for("a in the app", || (*w.text.keys.lock().unwrap() == [(A, true), (A, false)]).then_some(()));
+}
+
+#[test]
+fn a_modifier_held_as_the_grab_goes_is_let_go_in_the_app() {
+    let (compositor, w) = typing("version = 1\n");
+    let im = active(&compositor);
+    key(&compositor, CTRL, true);
+    wait_for("ctrl in the grab", || im.log.keys.lock().unwrap().contains(&(CTRL, true)).then_some(()));
+    im.forward(CTRL, true);
+    wait_for("ctrl in the app", || (w.text.mods.load(Ordering::Relaxed) & CTRL_MASK != 0).then_some(()));
+
+    im.ungrab();
+    wait_for("g past the grab", || {
+        tap(&compositor, G);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        w.text.keys.lock().unwrap().contains(&(G, false)).then_some(())
+    });
+    key(&compositor, CTRL, false);
+    wait_for("ctrl let go in the app", || (w.text.mods.load(Ordering::Relaxed) & CTRL_MASK == 0).then_some(()));
 }
 
 #[test]

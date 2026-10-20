@@ -225,3 +225,13 @@ fn the_lines_width_and_corners_are_settings() {
     assert_eq!(shot.pixel((763, MID_Y)), BLUE.1, "three again");
     assert_eq!(shot.pixel((764, 36)), ACCENT, "the corner round again");
 }
+
+#[test]
+fn the_pointer_over_another_tile_leaves_the_keyboard_where_it_is() {
+    let (compositor, _a, _b) = split("version = 1\n");
+    compositor.pointer_by(-5000.0, -5000.0);
+    compositor.pointer_by(1100.0, 400.0);
+    compositor.pointer_by(-800.0, 100.0);
+    compositor.wait_still();
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.b"), "hovering a does not focus it");
+}

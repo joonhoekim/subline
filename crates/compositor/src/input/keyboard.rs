@@ -34,9 +34,10 @@ impl Default for Keys {
 }
 
 impl Keys {
-    /// The grab went away with keys held in it: their releases reach no one.
+    /// The grab went away with keys held in it: their releases go to the app, which may have
+    /// had the presses given back (fcitx5 gives back no release for a modifier when it lets go).
     pub fn grab_lost(&mut self) {
-        self.suppressed.append(&mut self.grabbed);
+        self.grabbed.clear();
     }
 
     /// The session went to another VT, which may keep the releases of the keys held: one left
