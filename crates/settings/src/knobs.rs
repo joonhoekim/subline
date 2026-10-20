@@ -148,7 +148,12 @@ fn terminals() -> Vec<String> {
 fn terminal_label(program: &str) -> String {
     let named = |program: &str| {
         let file = std::path::Path::new(program).file_name().unwrap_or_default();
-        gtk::gio::AppInfo::all().into_iter().find(|a| a.executable().file_name() == Some(file)).map_or_else(|| program.to_owned(), |a| a.display_name().to_string())
+        // An entry with no Exec (quickshell's, only there for its icon) has a NULL executable,
+        // which gio-rs reads as a string anyway and crashes; such an entry has no commandline.
+        gtk::gio::AppInfo::all()
+            .into_iter()
+            .find(|a| a.commandline().is_some() && a.executable().file_name() == Some(file))
+            .map_or_else(|| program.to_owned(), |a| a.display_name().to_string())
     };
     match program {
         "" => match subline_desktop::terminal::find("") {
