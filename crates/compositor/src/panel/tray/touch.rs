@@ -27,6 +27,7 @@ impl Panel {
     }
 
     fn tray_close(&mut self, cx: &mut Cx) {
+        self.tray.away = true;
         self.settle(PanelKind::Notifications, false, Instant::now(), cx.config.spring_omega);
     }
 
