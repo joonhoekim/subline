@@ -52,6 +52,7 @@
 - 기기 세션이 기대는 것: mate-polkit(인증 에이전트, XDG 자동 시작으로 뜸. subline이 시작하는 `subline-session.target`이 `xdg-desktop-autostart.target`을 끌어온다), `/etc/xdg/xdg-desktop-portal/subline-portals.conf`(install.sh가 설치), `/usr/local/bin/xwayland-satellite`(X11 앱, 소스에서 빌드: `~/build/xwayland-satellite`). 배치 복원 상태는 `~/.local/state/subline/session.json`이다. 시험 중 앱이 마구 다시 열리면 이 파일을 지우거나 `session.restore = false`.
 - 다른 기기 설치는 [docs/install.md](docs/install.md): Debian은 `tools/session/install.sh`, NixOS는 레포의 `flake.nix`(`nix/package.nix`, NixOS 모듈 `nix/module.nix`, `nix develop`).
   둘 다 `-p subline -p subline-settings`만 짓는다(voice 크레이트는 태블릿 전용). `Cargo.lock`의 Smithay 리비전을 올리면 `nix/package.nix`의 `outputHashes`도 바꾼다.
+  NixOS 데스크톱에서 고친 것을 살아 있는 세션에서 써 볼 때는 설치 없이 `tools/dev/swap.sh`(release 빌드를 복사해 그 파일로 제자리 다시 시작, 다시 로그인하면 설치된 것으로 돌아온다, [설치하지 않고 내 세션에 넣기](docs/testing.md#설치하지-않고-내-세션에-넣기)). 사람의 세션을 다시 시작하므로(앱이 닫혔다 다시 열린다) 사람이 하라고 할 때만 한다.
   태블릿에도 nix가 있지만 사용자가 `nix-users`에 없어 `sudo nix build`(패키지), `sudo nix flake check`(패키지와 순수 크레이트 시험, 컴포지터의 headless 시험은 빠진다)로 짓는다. `nix develop`은 같은 라이브러리를 갖춘 셸이다.
   경로(`/usr/...`)나 Debian 전용 명령을 코드에 박지 않는다: XDG 변수, PATH, NSS로 찾는다.
 - 참고 레포는 `external/`에 있다([external/README.md](external/README.md)). 기기·커널 배경 자료는 `~/y705`(y705 레포의 읽기 전용 사본.

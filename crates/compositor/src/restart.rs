@@ -5,8 +5,8 @@
 
 use std::{
     ffi::OsString,
-    os::unix::process::CommandExt,
-    path::PathBuf,
+    os::unix::{fs::MetadataExt, process::CommandExt},
+    path::{Path, PathBuf},
     process::{Child, Command},
     sync::{Mutex, OnceLock},
     time::{Duration, Instant},
@@ -33,6 +33,8 @@ static START: OnceLock<Start> = OnceLock::new();
 /// Processes that belong to this compositor (xwayland-satellite). They die with
 /// it, but an exec is no death.
 static HELPERS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+/// A restart into another binary: exec'd instead of the one this image came from.
+static INTO: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 /// Before anything changes the environment. Safety: while single-threaded.
 pub unsafe fn remember() {
@@ -84,9 +86,39 @@ fn stop_helpers() {
     }
 }
 
+/// A binary the session may restart into: an executable file at an absolute path, this user's or
+/// root's, in a directory of theirs, neither writable by anyone else.
+pub fn fitting(path: &Path) -> Result<PathBuf, String> {
+    if !path.is_absolute() {
+        return Err(format!("{}: not an absolute path", path.display()));
+    }
+    let file = path.canonicalize().map_err(|e| format!("{}: {e}", path.display()))?;
+    let me = unsafe { libc::geteuid() };
+    let owned = |p: &Path, what: &str| -> Result<std::fs::Metadata, String> {
+        let meta = std::fs::metadata(p).map_err(|e| format!("{}: {e}", p.display()))?;
+        if meta.uid() != me && meta.uid() != 0 {
+            return Err(format!("{}: the {what} is another user's", p.display()));
+        }
+        if meta.mode() & 0o022 != 0 {
+            return Err(format!("{}: others may write the {what}", p.display()));
+        }
+        Ok(meta)
+    };
+    let meta = owned(&file, "file")?;
+    if !meta.is_file() || meta.mode() & 0o111 == 0 {
+        return Err(format!("{}: not an executable file", file.display()));
+    }
+    owned(file.parent().unwrap_or(Path::new("/")), "directory")?;
+    Ok(file)
+}
+
 /// The installed binary: the file this process was started from, even when it has since been
 /// replaced (the link then reads "… (deleted)"); the old image itself if nothing is there now.
+/// A restart into another binary takes that one.
 fn binary() -> PathBuf {
+    if let Some(into) = INTO.lock().unwrap().clone() {
+        return into;
+    }
     let exe = PathBuf::from("/proc/self/exe");
     let Ok(link) = std::fs::read_link(&exe) else { return exe };
     let path = PathBuf::from(link.to_string_lossy().strip_suffix(" (deleted)").map(OsString::from).unwrap_or_else(|| link.clone().into_os_string()));
@@ -194,5 +226,14 @@ impl crate::state::Subline {
         self.session_save_now();
         self.restart_requested = true;
         self.loop_signal.stop();
+    }
+
+    /// As `restart`, into `binary` if it fits (see `fitting`); otherwise nothing happens.
+    pub fn restart_into(&mut self, binary: &Path) -> Result<(), String> {
+        let binary = fitting(binary)?;
+        tracing::info!(binary = %binary.display(), "restart into another binary");
+        *INTO.lock().unwrap() = Some(binary);
+        self.restart();
+        Ok(())
     }
 }

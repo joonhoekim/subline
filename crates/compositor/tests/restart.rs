@@ -195,3 +195,41 @@ fn a_locked_session_comes_back_locked() {
     sl.sockets();
     assert!(!sl.state().locked);
 }
+
+/// A binary elsewhere runs instead, for good; one that others could have written, or that is
+/// not there, is refused and nothing happens.
+#[test]
+fn a_restart_goes_into_another_binary_that_fits() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = PathBuf::from(format!("/tmp/sl-restart-into-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("subline")).unwrap();
+    let mut sl = Instance::start(&dir);
+    let pid = sl.child.id();
+    let send = |sl: &Instance, binary: &Path| Socket::connect_to(&sl.ipc).unwrap().send(&Request::RestartInto { binary: binary.to_owned() }).unwrap();
+
+    let loose = dir.join("loose/subline");
+    install(&loose);
+    fs::set_permissions(&loose, fs::Permissions::from_mode(0o777)).unwrap();
+    for refused in [loose.as_path(), Path::new("relative/subline"), &dir.join("missing")] {
+        let answer = send(&sl, refused);
+        assert!(answer.is_err(), "{} was taken", refused.display());
+    }
+    sl.state();
+    assert_eq!(sl.exe(), sl.bin.to_string_lossy(), "nothing happened");
+
+    let other = dir.join("dev/subline");
+    install(&other);
+    assert_eq!(send(&sl, &other), Ok(Response::Handled), "answered before it goes");
+    wait_for("the new image", || {
+        assert!(sl.child.try_wait().unwrap().is_none(), "subline exited on restart:\n{}", sl.log());
+        matches!(sl.try_send(&Request::Version), Some(Response::Version { .. })).then_some(())
+    });
+    assert_eq!(sl.child.id(), pid);
+    assert_eq!(sl.exe(), other.to_string_lossy());
+
+    // A restart without a binary keeps the one it went into.
+    sl.restart();
+    assert_eq!(sl.exe(), other.to_string_lossy());
+}

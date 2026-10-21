@@ -435,6 +435,7 @@ impl Subline {
                 self.restart();
                 Ok(Response::Handled)
             }
+            Request::RestartInto { binary } => self.restart_into(&binary).map(|()| Response::Handled),
             Request::EventStream => unreachable!("handled by the connection"),
         }
     }

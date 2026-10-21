@@ -32,6 +32,7 @@
           packages = with pkgs; [
             clippy
             rust-analyzer
+            patchelf
           ];
           # cargo run opens these at run time (nested in winit, EGL).
           LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath (
@@ -40,6 +41,17 @@
               libGL
               wayland
               libxkbcommon
+            ]
+          );
+          # What nix/package.nix's postFixup adds to the binary's rpath: tools/dev/swap.sh gives a
+          # cargo build the same, to run in the session.
+          SUBLINE_RPATH = pkgs.lib.makeLibraryPath (
+            with pkgs;
+            [
+              libGL
+              wayland
+              libxkbcommon
+              linux-pam
             ]
           );
         };

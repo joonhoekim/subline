@@ -102,6 +102,10 @@ pub enum Request {
     /// replaced: the login session stays, windows' apps are opened again by session restore.
     /// Answered before it goes; refused while locked.
     Restart,
+    /// As `Restart`, into `binary` instead: an executable file at an absolute path, the
+    /// compositor's user's or root's, in a directory of theirs, neither writable by others.
+    /// Refused otherwise, and nothing happens. Later restarts run it again.
+    RestartInto { binary: PathBuf },
     /// Shows the screen sharing picker and answers with what was picked, once it is (no
     /// time limit), or none when it was put away. Only the kinds asked for are offered;
     /// refused while locked or while one is up.

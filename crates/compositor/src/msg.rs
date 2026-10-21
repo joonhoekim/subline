@@ -4,7 +4,7 @@ const USAGE: &str = "usage: subline msg version|state|bindings|events|outputs|sc
        subline msg output-set <name> [on|off] [mode WxH[@Hz]] [scale S] [transform normal|90|180|270|flipped[-90|-180|-270]] [position X,Y] [mirror NAME|none]
        subline msg perf on|off|status|reset|dump [file.jsonl]|overlay on|off
        subline msg inputs|home-apps|home-menu|home-found|close-window <id>|screen on|off|sensor normal|left-up|bottom-up|right-up|light <lux>|input-pad on|off
-       subline msg restart   (waits until the restarted compositor answers)
+       subline msg restart [binary]   (waits until the restarted compositor answers; into another binary if given)
        subline msg choose-share [--dmenu]   (the screen sharing picker; xdg-desktop-portal-wlr's chooser_cmd)
        subline msg app-shortcuts|app-shortcut-remove <app-id> <id>
        subline msg key <key>...   (a key's name or what it types, or a combo: up enter esc a ctrl+v super+shift+s)
@@ -35,7 +35,8 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         [cmd] if cmd == "home-apps" => Request::HomeApps,
         [cmd] if cmd == "home-menu" => Request::HomeMenu,
         [cmd] if cmd == "home-found" => Request::HomeFound,
-        [cmd] if cmd == "restart" => return restart(),
+        [cmd] if cmd == "restart" => return restart(Request::Restart),
+        [cmd, binary] if cmd == "restart" => return restart(Request::RestartInto { binary: std::path::absolute(binary)? }),
         [cmd] if cmd == "choose-share" => return choose_share(false),
         [cmd, flag] if cmd == "choose-share" && flag == "--dmenu" => return choose_share(true),
         [cmd] if cmd == "app-shortcuts" => Request::AppShortcuts,
@@ -221,9 +222,9 @@ pub fn share_line_is(line: &str, target: &subline_ipc::ShareTarget) -> bool {
 }
 
 /// Asks for a restart and waits for the new image to answer on the same socket.
-fn restart() -> Result<(), Box<dyn std::error::Error>> {
+fn restart(request: Request) -> Result<(), Box<dyn std::error::Error>> {
     let path = subline_ipc::socket_path()?;
-    Socket::connect_to(&path)?.send(&Request::Restart)?.map_err(|e| format!("subline: {e}"))?;
+    Socket::connect_to(&path)?.send(&request)?.map_err(|e| format!("subline: {e}"))?;
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     loop {
         std::thread::sleep(std::time::Duration::from_millis(200));
