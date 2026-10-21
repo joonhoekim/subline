@@ -119,6 +119,13 @@ pub enum Request {
     AppShortcuts,
     /// Forgets an app's shortcut; its live sessions hear the change.
     AppShortcutRemove { app_id: String, id: String },
+    /// The clipboard history, newest first.
+    ClipboardList,
+    /// Forgets the clipboard history.
+    ClipboardClear,
+    /// Puts entry `n` (counted from 0, newest first) on the clipboard, as choosing it in the
+    /// panel does.
+    ClipboardPick(usize),
 }
 
 /// What the screen sharing picker picked.
@@ -289,6 +296,7 @@ pub enum Response {
     HomeFound(Vec<HomeRow>),
     Chosen(Option<ShareTarget>),
     AppShortcuts(Vec<AppShortcut>),
+    Clipboard(Vec<ClipboardEntry>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -526,6 +534,8 @@ pub enum Action {
     /// The control center's power menu, for the keyboard: its letters act (lock, sleep at once;
     /// log out, restart, power off held), Esc closes. Again, it closes.
     PowerMenu,
+    /// The clipboard history's panel; again, it closes.
+    Clipboard,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -694,6 +704,9 @@ pub struct ShellState {
     /// The tray's items and, on the focused display, its tab, while there are items.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tray: Option<TrayState>,
+    /// The clipboard history, and its panel on the focused display while it is out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clipboard: Option<ClipboardState>,
     /// Picture in picture windows, the one in front last.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pip: Vec<PipState>,
@@ -727,6 +740,46 @@ pub struct PipState {
     /// Held by a finger or the pointer, or springing.
     #[serde(default)]
     pub moving: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClipboardEntry {
+    pub text: String,
+    /// The app whose window copied it, if one did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_id: Option<String>,
+    /// Since it was copied.
+    pub age_ms: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClipboardState {
+    pub count: usize,
+    /// The newest entry's first 40 characters.
+    #[serde(default)]
+    pub top: String,
+    /// The panel is out on the focused display, at rest.
+    pub open: bool,
+    /// What is typed to filter the list.
+    #[serde(default)]
+    pub filter: String,
+    /// The rows the panel shows, while it is open.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rows: Vec<ClipboardRow>,
+    /// "Clear all", while there is something to clear.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clear: Option<[i32; 4]>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClipboardRow {
+    /// The entry it shows, counted from 0, newest first.
+    pub entry: usize,
+    /// The first lines as shown.
+    pub text: String,
+    pub chosen: bool,
+    /// x, y, width, height in logical pixels from the display's corner.
+    pub rect: [i32; 4],
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

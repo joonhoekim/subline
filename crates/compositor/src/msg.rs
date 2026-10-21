@@ -8,6 +8,7 @@ const USAGE: &str = "usage: subline msg version|state|bindings|events|outputs|sc
        subline msg choose-share [--dmenu]   (the screen sharing picker; xdg-desktop-portal-wlr's chooser_cmd)
        subline msg app-shortcuts|app-shortcut-remove <app-id> <id>
        subline msg key <key>...   (a key's name or what it types, or a combo: up enter esc a ctrl+v super+shift+s)
+       subline msg clipboard list|clear|pick <n>
   actions: focus-column-left focus-column-right focus-workspace-up focus-workspace-down
            move-column-left move-column-right move-column-to-workspace-up move-column-to-workspace-down move-window-to-display-left|right|up|down
            cycle-column-width widen-column narrow-column close-window toggle-dock home overview control-center notifications toggle-keyboard
@@ -42,6 +43,9 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         [cmd] if cmd == "app-shortcuts" => Request::AppShortcuts,
         [cmd, app_id, id] if cmd == "app-shortcut-remove" => Request::AppShortcutRemove { app_id: app_id.clone(), id: id.clone() },
         [cmd, keys @ ..] if cmd == "key" && !keys.is_empty() => return press_keys(keys),
+        [cmd, sub] if cmd == "clipboard" && sub == "list" => Request::ClipboardList,
+        [cmd, sub] if cmd == "clipboard" && sub == "clear" => Request::ClipboardClear,
+        [cmd, sub, n] if cmd == "clipboard" && sub == "pick" => Request::ClipboardPick(n.parse()?),
         [cmd, id] if cmd == "close-window" => Request::CloseWindow(id.parse()?),
         [cmd, name] if cmd == "action" => Request::Action(serde_json::from_value(name.as_str().into())?),
         [cmd, rest @ ..] if cmd == "perf" => Request::Perf(match rest {
@@ -102,6 +106,12 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         Response::AppShortcuts(shortcuts) => {
             for s in shortcuts {
                 println!("{}\t{}\t{}\t{}{}", s.app_id, s.id, s.trigger.as_deref().unwrap_or("-"), s.description, if s.live { "" } else { "  (not running)" });
+            }
+        }
+        Response::Clipboard(entries) => {
+            for (i, e) in entries.iter().enumerate() {
+                let line: String = e.text.lines().next().unwrap_or_default().chars().take(80).collect();
+                println!("{i}\t{}\t{}s\t{line}", e.app_id.as_deref().unwrap_or("-"), e.age_ms / 1000);
             }
         }
         other => println!("{}", serde_json::to_string(&other)?),

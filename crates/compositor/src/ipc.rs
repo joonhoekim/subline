@@ -285,7 +285,7 @@ impl Subline {
         // A question changes nothing on screen: a bar polling the state keeps no display drawing.
         let question = matches!(
             request,
-            Request::Version | Request::State | Request::Bindings | Request::Outputs | Request::Inputs | Request::HomeApps | Request::HomeMenu | Request::HomeFound | Request::AppShortcuts | Request::EventStream | Request::Perf(PerfCommand::Status | PerfCommand::Dump { .. })
+            Request::Version | Request::State | Request::Bindings | Request::Outputs | Request::Inputs | Request::HomeApps | Request::HomeMenu | Request::HomeFound | Request::AppShortcuts | Request::ClipboardList | Request::EventStream | Request::Perf(PerfCommand::Status | PerfCommand::Dump { .. })
         );
         if !question {
             self.request_redraw();
@@ -308,6 +308,7 @@ impl Subline {
                     _ => self.cc_state(),
                 };
                 state.tray = self.tray_state();
+                state.clipboard = self.clipboard_state();
                 Ok(Response::State(state))
             }
             Request::Bindings => Ok(Response::Bindings(
@@ -334,6 +335,12 @@ impl Subline {
             Request::Outputs => Ok(Response::Outputs(self.outputs_state())),
             Request::AppShortcuts => Ok(Response::AppShortcuts(self.app_shortcuts_state())),
             Request::AppShortcutRemove { app_id, id } => self.app_shortcut_remove(&app_id, &id).map(|()| Response::Handled),
+            Request::ClipboardList => Ok(Response::Clipboard(self.clipboard_list())),
+            Request::ClipboardClear => {
+                self.clipboard_clear();
+                Ok(Response::Handled)
+            }
+            Request::ClipboardPick(n) => self.clipboard_pick(n).map(|()| Response::Handled),
             Request::OutputAdd { .. } | Request::OutputRemove { .. } | Request::OutputSet(_) | Request::Screenshot { .. } => unreachable!("the backend's"),
             Request::ChooseShare { .. } => unreachable!("answered later"),
             Request::InputPad(on) => {
@@ -527,6 +534,7 @@ impl Subline {
             control: None,
             chooser: self.chooser_state(),
             tray: None,
+            clipboard: None,
             pip: self.pip_state(),
         }
     }

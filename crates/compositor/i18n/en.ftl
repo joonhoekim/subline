@@ -73,6 +73,15 @@ panel-calendar = Calendar
 panel-system = System
 panel-media = Media
 panel-tray = Tray
+clipboard-title = Clipboard
+clipboard-clear = Clear all
+clipboard-empty = Nothing copied yet
+clipboard-no-match = Nothing matches
+clipboard-now = now
+clipboard-minutes = { $n } min
+clipboard-hours = { $n } h
+clipboard-yesterday = yesterday
+clipboard-days = { $n } d
 
 ## Notifications
 

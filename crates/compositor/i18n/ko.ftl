@@ -73,6 +73,15 @@ panel-calendar = 달력
 panel-system = 시스템
 panel-media = 미디어
 panel-tray = 트레이
+clipboard-title = 클립보드
+clipboard-clear = 모두 지우기
+clipboard-empty = 복사한 글이 없어요
+clipboard-no-match = 맞는 항목이 없어요
+clipboard-now = 방금
+clipboard-minutes = { $n }분
+clipboard-hours = { $n }시간
+clipboard-yesterday = 어제
+clipboard-days = { $n }일
 
 ## 알림
 

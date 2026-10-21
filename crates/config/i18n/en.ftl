@@ -33,6 +33,7 @@ action-cycle-windows-back = Switch windows backwards
 action-lock = Lock
 action-suspend = Sleep
 action-power-menu = Power menu
+action-clipboard = Clipboard history
 
 ## Settings
 
@@ -328,6 +329,14 @@ setting-keyboard-repeat-delay-ms = Repeat Delay
 setting-keyboard-repeat-delay-ms-about = Holding a key repeats it after this long
 setting-keyboard-repeat-rate = Repeat Rate
 setting-keyboard-repeat-rate-about = How fast a held key repeats
+setting-clipboard-history = History Size
+setting-clipboard-history-about = How many copied texts to remember; 0 keeps none. The history lives in memory only and is gone when the session ends
+setting-clipboard-keep = Keep After the App Closes
+setting-clipboard-keep-about = When the app that copied closes and the clipboard empties, it is filled again with the last text
+setting-clipboard-max-kb = Largest Entry (KB)
+setting-clipboard-max-kb-about = Longer text is not recorded
+setting-clipboard-ignore = Apps Not Recorded
+setting-clipboard-ignore-about = What windows of these app_ids (globs, split by commas or spaces) copy is not recorded. For example: org.keepassxc.*
 setting-keys-preset = Shortcut Set
 setting-keys-preset-about = The set of shortcuts: default (subline's own), ijkl (the IJKL keymap from niri and Hyprland). [keys.bind] entries of "combination" = "action" go on top of it
 setting-keys-mod = Mod Key

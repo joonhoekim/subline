@@ -128,7 +128,7 @@ const fn action(name: &'static str, label: fn() -> String, gesture: bool) -> Act
     Action { name, label, gesture }
 }
 
-const ACTION_LIST: [Action; 33] = [
+const ACTION_LIST: [Action; 34] = [
     action("focus-column-left", || tr!("action-focus-column-left"), true),
     action("focus-column-right", || tr!("action-focus-column-right"), true),
     action("focus-workspace-up", || tr!("action-focus-workspace-up"), true),
@@ -162,6 +162,7 @@ const ACTION_LIST: [Action; 33] = [
     action("lock", || tr!("action-lock"), false),
     action("suspend", || tr!("action-suspend"), false),
     action("power-menu", || tr!("action-power-menu"), false),
+    action("clipboard", || tr!("action-clipboard"), false),
 ];
 
 /// Every action, in the order a settings screen lists them.
@@ -569,6 +570,10 @@ pub static KNOBS: &[Knob] = &[
     text("keyboard.xkb_options", || tr!("setting-keyboard-xkb-options"), "korean:ralt_hangul", || tr!("setting-keyboard-xkb-options-about")),
     number("keyboard.repeat_delay_ms", || tr!("setting-keyboard-repeat-delay-ms"), 500.0, 150.0, 2000.0, Unit::Ms, || tr!("setting-keyboard-repeat-delay-ms-about")),
     number("keyboard.repeat_rate", || tr!("setting-keyboard-repeat-rate"), 30.0, 5.0, 60.0, Unit::RepeatsPerSecond, || tr!("setting-keyboard-repeat-rate-about")),
+    number("clipboard.history", || tr!("setting-clipboard-history"), 50.0, 0.0, 500.0, Unit::Count, || tr!("setting-clipboard-history-about")),
+    flag("clipboard.keep", || tr!("setting-clipboard-keep"), true, || tr!("setting-clipboard-keep-about")),
+    number("clipboard.max_kb", || tr!("setting-clipboard-max-kb"), 1024.0, 16.0, 16384.0, Unit::Plain, || tr!("setting-clipboard-max-kb-about")),
+    text("clipboard.ignore", || tr!("setting-clipboard-ignore"), "", || tr!("setting-clipboard-ignore-about")),
     Knob {
         key: "keys.preset",
         title: || tr!("setting-keys-preset"),

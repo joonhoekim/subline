@@ -19,6 +19,8 @@ pub enum Purpose {
     Search,
     /// A Wi-Fi network's, in control center: secret as the greeter's; Enter joins.
     WifiPassword,
+    /// The clipboard panel's: what is typed in it narrows the history.
+    Filter,
 }
 
 #[derive(Debug)]
@@ -138,6 +140,7 @@ impl Subline {
             Purpose::Password => self.greeter_login(),
             Purpose::Search => self.home_submit(),
             Purpose::WifiPassword => self.cc_wifi_join(),
+            Purpose::Filter => {}
         }
     }
 

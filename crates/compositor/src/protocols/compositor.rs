@@ -38,7 +38,9 @@ pub fn unrestricted(client: &Client) -> bool {
 
 impl ClientData for ClientState {
     fn initialized(&self, _client_id: ClientId) {}
-    fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
+    fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {
+        crate::clipboard::CLIENT_GONE.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 impl CompositorHandler for Subline {

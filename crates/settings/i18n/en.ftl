@@ -224,6 +224,7 @@ display-picture-dialog = Choose a Background Picture
 keyboard-osk = On-Screen Keyboard
 keyboard-input-method = Input Method
 keyboard-repeat = Key Repeat
+keyboard-clipboard = Clipboard History
 keyboard-layout = Layout
 keyboard-layout-choose = Choose a Layout
 keyboard-layout-none = No list of layouts was found (xkeyboard-config); write them below

@@ -44,6 +44,7 @@ impl PageId {
 pub(super) fn tabs(settings: &subline_config::Settings, providers: &Providers, kind: PanelKind) -> Vec<PageId> {
     match kind {
         PanelKind::ControlCenter => vec![PageId::ControlCenter],
+        PanelKind::Clipboard => vec![PageId::Clipboard],
         PanelKind::Notifications => TABS.iter().filter(|t| t.flag.is_none_or(|f| settings.flag(f)) && t.present.is_none_or(|p| p(providers))).map(|t| t.page).collect(),
     }
 }

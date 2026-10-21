@@ -94,6 +94,7 @@ const DEFAULT: &[(&str, &str)] = &[
     ("F11", "toggle-fullscreen"),
     ("Mod+Shift+S", "screenshot"),
     ("Mod+Escape", "power-menu"),
+    ("Mod+V", "clipboard"),
     ("Alt+Tab", "cycle-windows"),
     ("Alt+Shift+Tab", "cycle-windows-back"),
 ];
@@ -161,6 +162,7 @@ const IJKL: &[(&str, &str)] = &[
     ("F11", "toggle-fullscreen"),
     ("Mod+Shift+S", "screenshot"),
     ("Mod+Escape", "power-menu"),
+    ("Mod+V", "clipboard"),
     ("Alt+Tab", "cycle-windows"),
     ("Alt+Shift+Tab", "cycle-windows-back"),
 ];
@@ -381,6 +383,10 @@ impl Subline {
             }
             Action::Lock => {
                 self.power_event(subline_power::Event::Lock);
+                false
+            }
+            Action::Clipboard => {
+                self.clipboard_toggle();
                 false
             }
             Action::Suspend => {

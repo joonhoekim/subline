@@ -72,6 +72,7 @@ mod strip;
 mod surfaces;
 mod switcher;
 mod chooser;
+mod clipboard;
 mod text;
 mod tiles;
 mod touch;

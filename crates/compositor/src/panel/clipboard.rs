@@ -1,0 +1,304 @@
+//! The clipboard panel: the history in rows under a head with the filter typed and "Clear all".
+//! The arrows pick, Enter or a tap puts the entry on the clipboard, Esc closes.
+
+use std::time::Duration;
+
+use smithay::{
+    backend::renderer::{ImportAll, ImportMem, Renderer},
+    input::keyboard::{Keysym, ModifiersState},
+    utils::{Logical, Point, Rectangle, Size},
+};
+use subline_i18n::tr;
+
+use super::{PageInput, PageKit, Panel};
+use crate::clipboard::ClipFacts;
+use crate::{theme::{FONT, FONT_SMALL, RADIUS}, look::pal};
+use crate::{
+    render::ShellElement,
+    surfaces::{Cx, Draw, Fx},
+    text::{Block, LINE, Paint},
+};
+
+pub(super) const W: i32 = 380;
+const PAD: i32 = 12;
+const HEAD_H: i32 = 48;
+const ROW_H: i32 = 60;
+const ICON: i32 = 24;
+const MOST_ROWS: i32 = 8;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Hit {
+    Row(usize),
+    Clear,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ClipTouch {
+    start: Point<f64, Logical>,
+    scroll: f64,
+    hit: Option<Hit>,
+    scrolling: bool,
+}
+
+/// A display's clipboard panel as it is shown and touched there.
+#[derive(Debug, Default)]
+pub struct ClipView {
+    /// The row picked, of those the filter shows.
+    chosen: usize,
+    /// Logical px the rows are scrolled by.
+    scroll: f64,
+    /// The filter the rows were last shown for: a new one picks the first again.
+    filter: String,
+    touch: Option<ClipTouch>,
+}
+
+fn facts<'a>(kit: &'a PageKit) -> &'a ClipFacts {
+    static NONE: std::sync::OnceLock<ClipFacts> = std::sync::OnceLock::new();
+    kit.clip.as_ref().unwrap_or_else(|| NONE.get_or_init(ClipFacts::default))
+}
+
+fn rows_in_sight(cx: &Cx, count: usize) -> i32 {
+    let room = (cx.viewport.size.h - cx.insets.top - 2 * crate::control_center::MARGIN - HEAD_H - PAD) / ROW_H;
+    (count.max(1) as i32).min(MOST_ROWS).min(room.max(1))
+}
+
+fn ago(d: Duration) -> String {
+    let minutes = d.as_secs() / 60;
+    match minutes {
+        0 => tr!("clipboard-now"),
+        1..60 => tr!("clipboard-minutes", n = minutes),
+        60..1440 => tr!("clipboard-hours", n = minutes / 60),
+        1440..2880 => tr!("clipboard-yesterday"),
+        _ => tr!("clipboard-days", n = minutes / 1440),
+    }
+}
+
+impl Panel {
+    pub(crate) fn clip_size(&mut self, cx: &Cx, kit: &PageKit) -> Size<i32, Logical> {
+        let width = W.min(cx.viewport.size.w - 2 * crate::control_center::MARGIN);
+        Size::from((width, HEAD_H + rows_in_sight(cx, facts(kit).rows.len()) * ROW_H + PAD / 2))
+    }
+
+    /// A new filter picks the first row; the pick stays among the rows and in sight.
+    fn clip_sync(&mut self, cx: &Cx, kit: &PageKit) {
+        let facts = facts(kit);
+        let view = &mut self.clips;
+        if view.filter != facts.filter {
+            view.filter.clone_from(&facts.filter);
+            view.chosen = 0;
+            view.scroll = 0.0;
+        }
+        view.chosen = view.chosen.min(facts.rows.len().saturating_sub(1));
+        let sight = rows_in_sight(cx, facts.rows.len()) as f64 * ROW_H as f64;
+        let max = (facts.rows.len() as f64 * ROW_H as f64 - sight).max(0.0);
+        let top = view.chosen as f64 * ROW_H as f64;
+        view.scroll = view.scroll.clamp((top + ROW_H as f64 - sight).max(0.0), top).clamp(0.0, max);
+    }
+
+    fn clip_max_scroll(&self, cx: &Cx, kit: &PageKit) -> f64 {
+        let n = facts(kit).rows.len();
+        (n as f64 * ROW_H as f64 - rows_in_sight(cx, n) as f64 * ROW_H as f64).max(0.0)
+    }
+
+    fn clip_clear_rect(&self, paint: &mut Paint, rect: Rectangle<i32, Logical>, scale: f64) -> Rectangle<i32, Logical> {
+        let label = paint.block(&tr!("clipboard-clear"), FONT_SMALL, pal().accent, scale, LINE);
+        let w = label.size.w + 2 * PAD;
+        Rectangle::new((rect.loc.x + rect.size.w - w - PAD / 2, rect.loc.y + (HEAD_H - 32) / 2).into(), (w, 32).into())
+    }
+
+    fn clip_hit(&self, kit: &PageKit, paint: &mut Paint, rect: Rectangle<i32, Logical>, pos: Point<f64, Logical>) -> Option<Hit> {
+        let facts = facts(kit);
+        if pos.y < (rect.loc.y + HEAD_H) as f64 {
+            let clear = facts.total > 0 && self.clip_clear_rect(paint, rect, 1.0).to_f64().contains(pos);
+            return clear.then_some(Hit::Clear);
+        }
+        let y = pos.y - (rect.loc.y + HEAD_H) as f64 + self.clips.scroll;
+        let i = (y / ROW_H as f64).floor();
+        (i >= 0.0 && (i as usize) < facts.rows.len()).then(|| Hit::Row(i as usize))
+    }
+
+    fn clip_act(&mut self, cx: &mut Cx, kit: &PageKit, hit: Hit) {
+        match hit {
+            Hit::Row(i) => {
+                if let Some(row) = facts(kit).rows.get(i) {
+                    cx.fx.push(Fx::ClipPick(row.entry));
+                }
+            }
+            Hit::Clear => cx.fx.push(Fx::ClipClear),
+        }
+        cx.redraw();
+    }
+
+    pub(crate) fn clip_input(&mut self, cx: &mut Cx, kit: &mut PageKit, paint: &mut Paint, input: PageInput) -> bool {
+        let Some(rect) = self.page_rect(super::PageId::Clipboard, cx, kit, paint) else { return false };
+        self.clip_sync(cx, kit);
+        match input {
+            PageInput::Down { pos, .. } => {
+                let hit = self.clip_hit(kit, paint, rect, pos);
+                self.clips.touch = Some(ClipTouch { start: pos, scroll: self.clips.scroll, hit, scrolling: false });
+                true
+            }
+            PageInput::Motion { pos, panel_moved, .. } => {
+                let max = self.clip_max_scroll(cx, kit);
+                let threshold = cx.mm(cx.config.move_threshold_mm);
+                let Some(touch) = &mut self.clips.touch else { return false };
+                let d = pos - touch.start;
+                if !touch.scrolling && !panel_moved && max > 0.0 && d.y.abs() > threshold && d.y.abs() >= d.x.abs() {
+                    touch.scrolling = true;
+                    touch.hit = None;
+                }
+                if !touch.scrolling {
+                    if d.x.hypot(d.y) > threshold {
+                        touch.hit = None;
+                    }
+                    return false;
+                }
+                self.clips.scroll = (touch.scroll - d.y).clamp(0.0, max);
+                cx.redraw();
+                true
+            }
+            PageInput::Up { panel_moved, .. } => {
+                let Some(touch) = self.clips.touch.take() else { return false };
+                if touch.scrolling {
+                    return true;
+                }
+                match touch.hit.filter(|_| !panel_moved) {
+                    Some(hit) => {
+                        self.clip_act(cx, kit, hit);
+                        true
+                    }
+                    None => false,
+                }
+            }
+            PageInput::Cancel => {
+                self.clips.touch = None;
+                true
+            }
+            PageInput::Scroll { delta, .. } => {
+                let max = self.clip_max_scroll(cx, kit);
+                if max <= 0.0 || delta.y == 0.0 {
+                    return false;
+                }
+                self.clips.scroll = (self.clips.scroll + delta.y).clamp(0.0, max);
+                true
+            }
+            PageInput::Key { sym, mods } => self.clip_key(cx, kit, sym, mods),
+            PageInput::KeyUp { .. } => false,
+        }
+    }
+
+    /// The arrows, Enter and Esc; what else is typed goes to the filter.
+    fn clip_key(&mut self, cx: &mut Cx, kit: &PageKit, sym: Keysym, mods: ModifiersState) -> bool {
+        if mods.ctrl || mods.alt || mods.logo {
+            return false;
+        }
+        let count = facts(kit).rows.len();
+        match sym {
+            Keysym::Up => self.clips.chosen = self.clips.chosen.saturating_sub(1),
+            Keysym::Down => self.clips.chosen = (self.clips.chosen + 1).min(count.saturating_sub(1)),
+            Keysym::Return | Keysym::KP_Enter => {
+                if count > 0 {
+                    self.clip_act(cx, kit, Hit::Row(self.clips.chosen));
+                }
+            }
+            Keysym::Escape => cx.fx.push(Fx::ClipClose),
+            _ => return false,
+        }
+        self.clip_sync(cx, kit);
+        cx.redraw();
+        true
+    }
+
+    pub(crate) fn clip_elements<R>(&mut self, cx: &mut Cx, kit: &mut PageKit, draw: &mut Draw<R>, rect: Rectangle<i32, Logical>) -> Vec<ShellElement<R>>
+    where
+        R: Renderer + ImportAll + ImportMem,
+        R::TextureId: Clone + Send + 'static,
+    {
+        self.clip_sync(cx, kit);
+        let facts = facts(kit);
+        let clear = self.clip_clear_rect(draw.paint, rect, draw.scale);
+        let Draw { renderer, paint, icons, scale } = draw;
+        let (renderer, paint, icons, scale) = (&mut **renderer, &mut **paint, &mut **icons, *scale);
+        let mut elements = Vec::new();
+        let mut shapes: Vec<(Rectangle<i32, Logical>, i32, [u8; 4])> = Vec::new();
+
+        let head_w = if facts.total > 0 { clear.loc.x - rect.loc.x - 2 * PAD } else { rect.size.w - 2 * PAD };
+        let typing = !facts.filter.is_empty();
+        let head = if typing { facts.filter.clone() } else { tr!("clipboard-title") };
+        let l = paint.block(&head, FONT, pal().white, scale, Block { width: (head_w - 6).max(1), lines: 1, bold: !typing });
+        let (w, h) = (l.size.w, l.size.h);
+        elements.extend(l.shell(renderer, Point::from((rect.loc.x + PAD, rect.loc.y + (HEAD_H - h) / 2)), scale, 1.0));
+        if typing {
+            shapes.push((Rectangle::new((rect.loc.x + PAD + w + 3, rect.loc.y + (HEAD_H - 20) / 2).into(), (2, 20).into()), 0, pal().accent));
+        }
+        if facts.total > 0 {
+            let l = paint.block(&tr!("clipboard-clear"), FONT_SMALL, pal().accent, scale, LINE);
+            elements.extend(l.shell(renderer, Point::from((clear.loc.x + (clear.size.w - l.size.w) / 2, clear.loc.y + (clear.size.h - l.size.h) / 2)), scale, 1.0));
+            shapes.push((clear, clear.size.h / 2, pal().raised));
+        }
+        shapes.push((Rectangle::new((rect.loc.x + PAD, rect.loc.y + HEAD_H - 1).into(), (rect.size.w - 2 * PAD, 1).into()), 0, pal().track));
+
+        let list = Rectangle::new((rect.loc.x, rect.loc.y + HEAD_H).into(), (rect.size.w, rect.size.h - HEAD_H).into());
+        if facts.rows.is_empty() {
+            let empty = if facts.total == 0 { tr!("clipboard-empty") } else { tr!("clipboard-no-match") };
+            let l = paint.block(&empty, FONT, pal().dim, scale, Block { width: rect.size.w - 2 * PAD, lines: 1, bold: false });
+            elements.extend(l.shell(renderer, Point::from((list.loc.x + (list.size.w - l.size.w) / 2, list.loc.y + (ROW_H - l.size.h) / 2)), scale, 1.0));
+        }
+        let mut rows = Vec::new();
+        let px = (ICON as f64 * scale).round() as u32;
+        let scroll = self.clips.scroll.round() as i32;
+        for (i, row) in facts.rows.iter().enumerate() {
+            let r: Rectangle<i32, Logical> = Rectangle::new((list.loc.x, list.loc.y + i as i32 * ROW_H - scroll).into(), (list.size.w, ROW_H).into());
+            if r.loc.y + r.size.h <= list.loc.y || r.loc.y >= list.loc.y + list.size.h {
+                continue;
+            }
+            let when = paint.block(&ago(row.ago), FONT_SMALL, pal().dim, scale, LINE);
+            let when_w = when.size.w;
+            rows.extend(when.shell(renderer, Point::from((r.loc.x + r.size.w - PAD - when_w, r.loc.y + 10)), scale, 1.0));
+            let text_x = r.loc.x + PAD + ICON + 12;
+            let block = Block { width: (r.loc.x + r.size.w - PAD - when_w - 8 - text_x).max(1), lines: 2, bold: false };
+            let l = paint.block(&row.preview, FONT_SMALL, pal().white, scale, block);
+            rows.extend(l.shell(renderer, Point::from((text_x, r.loc.y + (ROW_H - l.size.h) / 2)), scale, 1.0));
+            let at = Rectangle::new((r.loc.x + PAD, r.loc.y + (ROW_H - ICON) / 2).into(), (ICON, ICON).into());
+            if let Some(app) = &row.app {
+                let icon = icons.get(app, px).ready();
+                rows.extend(crate::draw::app_mark(paint, renderer, icon, None, at, scale, 1.0));
+            } else if let Some(icon) = icons.named("edit-paste-symbolic", px).ready() {
+                rows.extend(icon.shell(renderer, at, scale, 0.7));
+            }
+            if i == self.clips.chosen {
+                let back = Rectangle::new((r.loc.x + 4, r.loc.y + 2).into(), (r.size.w - 8, r.size.h - 4).into());
+                let shape = paint.rounded(back.size, RADIUS / 2, pal().raised, scale);
+                rows.extend(shape.shell(renderer, back.loc, scale, 1.0));
+            }
+        }
+        elements.extend(crate::draw::cropped(rows, list.to_physical_precise_round(scale), scale));
+        for (r, radius, color) in shapes {
+            elements.extend(paint.rounded(r.size, radius, color, scale).shell(renderer, r.loc, scale, 1.0));
+        }
+        elements
+    }
+
+    /// The panel's rows as shown, for IPC.
+    pub(crate) fn clip_rows(&mut self, cx: &Cx, kit: &mut PageKit, paint: &mut Paint) -> (Vec<subline_ipc::ClipboardRow>, Option<[i32; 4]>) {
+        let Some(rect) = self.page_rect(super::PageId::Clipboard, cx, kit, paint) else { return (Vec::new(), None) };
+        self.clip_sync(cx, kit);
+        let facts = facts(kit);
+        let origin = cx.viewport.loc;
+        let at = |r: Rectangle<i32, Logical>| [r.loc.x - origin.x, r.loc.y - origin.y, r.size.w, r.size.h];
+        let scroll = self.clips.scroll.round() as i32;
+        let top = rect.loc.y + HEAD_H;
+        let bottom = rect.loc.y + rect.size.h;
+        let rows = facts
+            .rows
+            .iter()
+            .enumerate()
+            .filter_map(|(i, row)| {
+                let r = Rectangle::new((rect.loc.x, top + i as i32 * ROW_H - scroll).into(), (rect.size.w, ROW_H).into());
+                (r.loc.y >= top && r.loc.y + r.size.h <= bottom).then(|| subline_ipc::ClipboardRow { entry: row.entry, text: row.preview.clone(), chosen: i == self.clips.chosen, rect: at(r) })
+            })
+            .collect();
+        let clear = (facts.total > 0).then(|| at(self.clip_clear_rect(paint, rect, 1.0)));
+        (rows, clear)
+    }
+}

@@ -37,7 +37,8 @@ pub fn picks(rules: &[Rule], app_id: &str, title: &str) -> bool {
     builtin().iter().chain(rules).any(|r| r.matches(app_id, title))
 }
 
-fn glob(pattern: &str, text: &str) -> bool {
+/// `*` and `?` over the whole text, without case.
+pub fn glob(pattern: &str, text: &str) -> bool {
     let p: Vec<char> = pattern.to_lowercase().chars().collect();
     let t: Vec<char> = text.to_lowercase().chars().collect();
     let (mut pi, mut ti) = (0, 0);

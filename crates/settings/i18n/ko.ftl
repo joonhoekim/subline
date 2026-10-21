@@ -224,6 +224,7 @@ display-picture-dialog = 배경 그림 고르기
 keyboard-osk = 화상 키보드
 keyboard-input-method = 입력기
 keyboard-repeat = 키 반복
+keyboard-clipboard = 클립보드 기록
 keyboard-layout = 배열
 keyboard-layout-choose = 배열 고르기
 keyboard-layout-none = 배열 목록(xkeyboard-config)을 찾지 못했다. 아래에 직접 적는다

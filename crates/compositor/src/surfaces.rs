@@ -128,6 +128,10 @@ pub enum Fx {
     WifiJoin,
     /// Told to the power policy: the lock, sleep.
     Power(subline_power::Event),
+    /// A clipboard history entry chosen, by its place in the history.
+    ClipPick(usize),
+    ClipClear,
+    ClipClose,
 }
 
 /// `Draw` from `Parts`, beside the surface's own state.
@@ -260,6 +264,11 @@ impl Subline {
                 Fx::VolumeFeedback => self.volume_feedback(),
                 Fx::WifiJoin => self.cc_wifi_join(),
                 Fx::Power(event) => self.power_event(event),
+                Fx::ClipPick(index) => {
+                    let _ = self.clipboard_pick(index);
+                }
+                Fx::ClipClear => self.clipboard_clear(),
+                Fx::ClipClose => self.clipboard_close(),
             }
         }
     }

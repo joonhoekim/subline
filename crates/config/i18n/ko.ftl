@@ -33,6 +33,7 @@ action-cycle-windows-back = 창 바꾸기 (거꾸로)
 action-lock = 잠그기
 action-suspend = 잠자기
 action-power-menu = 전원 메뉴
+action-clipboard = 클립보드 기록
 
 ## Settings
 
@@ -328,6 +329,14 @@ setting-keyboard-repeat-delay-ms = 반복 지연
 setting-keyboard-repeat-delay-ms-about = 키를 누르고 있으면 이 시간 뒤부터 반복된다
 setting-keyboard-repeat-rate = 반복 속도
 setting-keyboard-repeat-rate-about = 키 반복 속도
+setting-clipboard-history = 기록 개수
+setting-clipboard-history-about = 복사한 글을 몇 개까지 기억할지. 0이면 기록하지 않는다. 기록은 메모리에만 있고 세션이 끝나면 사라진다
+setting-clipboard-keep = 앱이 닫혀도 남기기
+setting-clipboard-keep-about = 복사한 앱이 닫혀 클립보드가 비면 마지막 글로 다시 채운다
+setting-clipboard-max-kb = 한 항목의 최대 크기 (KB)
+setting-clipboard-max-kb-about = 이보다 긴 글은 기록하지 않는다
+setting-clipboard-ignore = 기록하지 않을 앱
+setting-clipboard-ignore-about = 이 app_id(glob, 쉼표나 공백으로 나눔)의 창에서 복사한 것은 기록하지 않는다. 예: org.keepassxc.*
 setting-keys-preset = 단축키 묶음
 setting-keys-preset-about = 단축키 묶음: default(subline 기본), ijkl(niri·Hyprland에서 쓰던 IJKL 키맵). [keys.bind]의 "조합" = "동작"이 그 위에 덧씌워진다
 setting-keys-mod = Mod 키

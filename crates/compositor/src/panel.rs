@@ -1,6 +1,7 @@
 //! The panels that come out from under the strip, and the pages they show.
 
 mod calendar;
+mod clipboard;
 mod media;
 pub(crate) mod monitor;
 mod tabs;
@@ -18,6 +19,7 @@ use subline_gesture::{TouchEvent, VelocityTracker};
 use tabs::{TAB_H, banded, header_h, region_at, snap_tab, stepped, tab_at, tab_header_elements, tab_step, tabs};
 
 pub use calendar::CalendarView;
+pub use clipboard::ClipView;
 pub use media::MediaView;
 pub use tray::TrayView;
 
@@ -31,11 +33,13 @@ use crate::{
     text::Paint,
 };
 
-/// Where a panel comes out: the notifications from the strip's centre, control center from its right.
+/// Where a panel comes out: the notifications from the strip's centre, control center and the
+/// clipboard history from its right.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PanelKind {
     ControlCenter,
     Notifications,
+    Clipboard,
 }
 
 /// What a panel shows. The notifications panel holds its pages as tabs.
@@ -48,6 +52,7 @@ pub enum PageId {
     Media,
     Tray,
     ControlCenter,
+    Clipboard,
 }
 
 impl PageId {
@@ -56,7 +61,11 @@ impl PageId {
     }
 
     pub fn name(self) -> &'static str {
-        self.tab().map_or("control-center", |t| t.name)
+        match self {
+            PageId::ControlCenter => "control-center",
+            PageId::Clipboard => "clipboard",
+            _ => self.tab().map_or("", |t| t.name),
+        }
     }
 }
 
@@ -123,6 +132,7 @@ pub struct Panel {
     pub media: MediaView,
     pub calendar: CalendarView,
     pub tray: TrayView,
+    pub clips: ClipView,
     /// The middle of its background, and of its outline where the look outlines cards.
     bg: smithay::backend::renderer::element::solid::SolidColorBuffer,
     edge: smithay::backend::renderer::element::solid::SolidColorBuffer,
@@ -146,6 +156,11 @@ impl Panel {
 
     pub fn is_open(&self, kind: PanelKind) -> bool {
         self.kind == Some(kind) && self.reveal.is_open()
+    }
+
+    /// Out or on its way out, or called to come once the other kind has gone in.
+    pub fn wants(&self, kind: PanelKind) -> bool {
+        (self.kind == Some(kind) && self.reveal.target() == 1.0) || self.next.is_some_and(|(k, _)| k == kind)
     }
 
     /// Shown at all, open or on its way.
@@ -227,6 +242,7 @@ impl Panel {
         match kind {
             PanelKind::Notifications => self.tab,
             PanelKind::ControlCenter => PageId::ControlCenter,
+            PanelKind::Clipboard => PageId::Clipboard,
         }
     }
 
@@ -248,6 +264,8 @@ pub struct PageKit<'a> {
     pub providers: &'a mut crate::providers::Providers,
     /// Made only for drawing the control center.
     pub cc: Option<crate::control_center::CcFacts>,
+    /// Made only while the clipboard panel shows.
+    pub clip: Option<crate::clipboard::ClipFacts>,
 }
 
 impl Panel {
@@ -259,6 +277,7 @@ impl Panel {
             PageId::Media => media::size(cx, kit),
             PageId::Tray => self.tray_size(cx, kit, paint, max_h),
             PageId::ControlCenter => self.cc_size(cx, kit),
+            PageId::Clipboard => self.clip_size(cx, kit),
         }
     }
 
@@ -280,6 +299,7 @@ impl Panel {
             (PageId::Calendar, input) => self.calendar_input(cx, kit, paint, input),
             (PageId::Tray, input) => self.tray_input(cx, kit, paint, input),
             (PageId::Monitor, _) => false,
+            (PageId::Clipboard, input) => self.clip_input(cx, kit, paint, input),
             (PageId::ControlCenter, PageInput::Down { slot, pos }) => {
                 self.cc_down(cx, kit, paint, slot, pos);
                 true
@@ -309,6 +329,7 @@ impl Panel {
             PageId::Media => self.media_elements(cx, kit, draw, rect),
             PageId::Tray => self.tray_elements(cx, kit, draw, rect),
             PageId::ControlCenter => self.cc_elements(cx, kit, draw, rect),
+            PageId::Clipboard => self.clip_elements(cx, kit, draw, rect),
         }
     }
 
@@ -353,8 +374,8 @@ impl Panel {
                 size.h += header;
                 Rectangle::new((view.loc.x + (view.size.w - size.w) / 2, view.loc.y + top).into(), size)
             }
-            PanelKind::ControlCenter => {
-                let mut size = self.page_size(PageId::ControlCenter, cx, kit, paint, view.size.h);
+            PanelKind::ControlCenter | PanelKind::Clipboard => {
+                let mut size = self.page_size(self.page_of(kind), cx, kit, paint, view.size.h);
                 size.h += header;
                 let margin = crate::control_center::MARGIN;
                 Rectangle::new((view.loc.x + view.size.w - margin - size.w, view.loc.y + cx.insets.top + margin / 2).into(), size)
@@ -625,8 +646,9 @@ impl Subline {
     /// `f` with display `here`'s panel, what its pages read, and the drawing tools.
     pub fn with_panel<T>(&mut self, here: &Here, cc: bool, f: impl FnOnce(&mut Panel, &mut Cx, &mut PageKit, &mut Paint, &mut crate::icons::Icons) -> T) -> T {
         let cc = cc.then(|| self.cc_facts());
+        let clip = self.displays.list.get(here.display).is_some_and(|d| d.desk.shell.panel.shown(PanelKind::Clipboard)).then(|| self.clip_facts());
         self.parts(here, |p| {
-            let mut kit = PageKit { notes: &mut *p.notes, providers: &mut *p.providers, cc };
+            let mut kit = PageKit { notes: &mut *p.notes, providers: &mut *p.providers, cc, clip };
             f(&mut p.desk.shell.panel, &mut p.cx, &mut kit, &mut *p.paint, &mut *p.icons)
         })
     }
@@ -641,6 +663,7 @@ impl Subline {
     pub fn pages_tick(&mut self, now: Instant) {
         self.notes_tick(now);
         self.cc_tick();
+        self.clipboard_follow();
         let tabs = self.panel_tabs(PanelKind::Notifications);
         for panel in self.panels_mut() {
             panel.tabs_tick(&tabs, now);

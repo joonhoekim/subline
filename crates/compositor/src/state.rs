@@ -124,6 +124,7 @@ pub struct Subline {
     pub input_method: crate::protocols::input_method::InputMethod,
     pub osk: crate::osk::Osk,
     pub field: Option<crate::field::Field>,
+    pub clipboard: crate::clipboard::Clipboard,
     pub greeter: Option<crate::greeter::Greeter>,
     /// The session as a lock client holds it.
     pub lock: crate::lock::Lock,
@@ -245,6 +246,7 @@ impl Subline {
             input_method: Default::default(),
             osk: Default::default(),
             field: None,
+            clipboard: Default::default(),
             greeter: None,
             lock: Default::default(),
             looks: Default::default(),
@@ -315,6 +317,7 @@ impl Subline {
                 }
                 state.dnd_check();
                 state.lock_check_client();
+                state.clipboard_check();
                 // Replies (a roundtrip's callback) must go out even when no frame is drawn.
                 let _ = state.display_handle.flush_clients();
                 Ok(PostAction::Continue)
