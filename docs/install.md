@@ -42,7 +42,8 @@ programs.subline = {
 ```
 
 태블릿(aarch64)에서 지어 보고(`sudo nix build`, 사용자가 `nix-users`에 없다) headless로 띄워
-보았고, 모듈은 최소 시스템으로 평가해 보았다(2026-10-13). 실제 NixOS 기기에서 켠 적은 아직 없다.
+보았고, 모듈은 최소 시스템으로 평가해 보았다(2026-10-13). 2026-10-20부터 NixOS 데스크톱(x86_64,
+모니터 둘)에서 날마다 쓰는 세션이다.
 
 - 시스템을 다시 지어 전환해도 도는 greetd는 다시 시작되지 않는다(옛 설정과 옛 로그인 화면을 쥔다). 새 subline으로 들어가려면 세션을 끝내고 `systemctl restart greetd`하거나 재부팅한다. 다시 로그인만 하면 옛 store 경로가 뜬다.
 - 세션 엔트리는 패키지의 `share/wayland-sessions/subline.desktop`이다. tuigreet 같은 다른 로그인
