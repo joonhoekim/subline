@@ -40,6 +40,7 @@
 | 타일 옮기기 (격자) | 경계를 길게 눌러 끌기, 오버뷰에서 타일을 길게 눌러 끌기 | Super+Alt+Shift+방향 |
 | 키보드(OSK) 토글 | 우측 엣지 아래쪽에서 안쪽으로 쓸기 | Super+K |
 | 최근 창으로 바꾸기 (`cycle-windows`·`cycle-windows-back`, 아래 창 바꾸기) | — (오버뷰) | Alt+Tab, Alt+Shift+Tab, Mod 없이 (두 프리셋, 2026-10-14) |
+| 클립보드 기록 (`clipboard`, ↑·↓ 고르기, Enter 넣기, 글자는 필터, Esc 닫기, [클립보드 기록](clipboard.md)) | — | Super+V (두 프리셋, 2026-10-21) |
 | 전원 메뉴 (`power-menu`, 글자 L 잠금·S 잠자기·X 로그아웃·R 다시 시작·P 전원 끄기, 뒤의 셋은 길게, Esc 닫기, [전원 상태](power.md#키보드의-전원-메뉴-잠정)) | control center의 전원 단추 | Super+Esc (두 프리셋, 2026-10-15). 잠그는 단축키는 따로 없다 |
 
 **기능 키** \[잠정\] (2026-10-14)
