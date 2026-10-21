@@ -21,7 +21,7 @@ try *args:
 swap *args:
     tools/dev/swap.sh {{ args }}
 
-# The NixOS desktop: the system rebuilt with this working tree as subline (log in again after).
+# The NixOS desktop: the system rebuilt with this working tree (then end the session and restart greetd).
 install-nixos:
     cd ~/nixos-config && nix run .#build-switch -- --override-input subline path:{{ justfile_directory() }}
 
