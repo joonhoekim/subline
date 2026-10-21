@@ -7,6 +7,7 @@ const USAGE: &str = "usage: subline msg version|state|bindings|events|outputs|sc
        subline msg restart   (waits until the restarted compositor answers)
        subline msg choose-share [--dmenu]   (the screen sharing picker; xdg-desktop-portal-wlr's chooser_cmd)
        subline msg app-shortcuts|app-shortcut-remove <app-id> <id>
+       subline msg key <key>...   (a key's name or what it types, or a combo: up enter esc a ctrl+v super+shift+s)
   actions: focus-column-left focus-column-right focus-workspace-up focus-workspace-down
            move-column-left move-column-right move-column-to-workspace-up move-column-to-workspace-down move-window-to-display-left|right|up|down
            cycle-column-width widen-column narrow-column close-window toggle-dock home overview control-center notifications toggle-keyboard
@@ -39,6 +40,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         [cmd, flag] if cmd == "choose-share" && flag == "--dmenu" => return choose_share(true),
         [cmd] if cmd == "app-shortcuts" => Request::AppShortcuts,
         [cmd, app_id, id] if cmd == "app-shortcut-remove" => Request::AppShortcutRemove { app_id: app_id.clone(), id: id.clone() },
+        [cmd, keys @ ..] if cmd == "key" && !keys.is_empty() => return press_keys(keys),
         [cmd, id] if cmd == "close-window" => Request::CloseWindow(id.parse()?),
         [cmd, name] if cmd == "action" => Request::Action(serde_json::from_value(name.as_str().into())?),
         [cmd, rest @ ..] if cmd == "perf" => Request::Perf(match rest {
@@ -102,6 +104,82 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         other => println!("{}", serde_json::to_string(&other)?),
+    }
+    Ok(())
+}
+
+/// Evdev codes of the keys that type nothing (`linux/input-event-codes.h`), by name.
+const NAMED_KEYS: &[(&str, u32)] = &[
+    ("esc", 1),
+    ("escape", 1),
+    ("backspace", 14),
+    ("tab", 15),
+    ("enter", 28),
+    ("return", 28),
+    ("ctrl", 29),
+    ("shift", 42),
+    ("alt", 56),
+    ("space", 57),
+    ("capslock", 58),
+    ("f1", 59),
+    ("f2", 60),
+    ("f3", 61),
+    ("f4", 62),
+    ("f5", 63),
+    ("f6", 64),
+    ("f7", 65),
+    ("f8", 66),
+    ("f9", 67),
+    ("f10", 68),
+    ("f11", 87),
+    ("f12", 88),
+    ("altgr", 100),
+    ("ralt", 100),
+    ("home", 102),
+    ("up", 103),
+    ("pageup", 104),
+    ("left", 105),
+    ("right", 106),
+    ("end", 107),
+    ("down", 108),
+    ("pagedown", 109),
+    ("insert", 110),
+    ("delete", 111),
+    ("hangul", 122),
+    ("super", 125),
+    ("mod", 125),
+];
+
+/// A key by its name, or by the character it types on a US keyboard.
+fn key_code(name: &str) -> Option<u32> {
+    let lower = name.to_lowercase();
+    if let Some((_, code)) = NAMED_KEYS.iter().find(|(n, _)| *n == lower) {
+        return Some(*code);
+    }
+    let mut chars = lower.chars();
+    let (Some(c), None) = (chars.next(), chars.next()) else { return None };
+    (1..128).find(|&code| subline_osk_layout::us_char(code, false) == Some(c))
+}
+
+/// `a+b+c`: the keys before the last pressed in order, the last tapped, the others let go the
+/// other way round.
+fn combo(text: &str) -> Option<Vec<Request>> {
+    let codes: Vec<u32> = text.split('+').map(key_code).collect::<Option<_>>()?;
+    let (key, mods) = codes.split_last()?;
+    let mut requests: Vec<Request> = mods.iter().map(|&code| Request::Key { code, pressed: true }).collect();
+    requests.push(Request::KeyTap { code: *key });
+    requests.extend(mods.iter().rev().map(|&code| Request::Key { code, pressed: false }));
+    Some(requests)
+}
+
+fn press_keys(keys: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    let mut requests = Vec::new();
+    for key in keys {
+        requests.extend(combo(key).ok_or_else(|| format!("no key {key:?}\n{USAGE}"))?);
+    }
+    let mut socket = Socket::connect()?;
+    for request in requests {
+        socket.send(&request)?.map_err(|e| format!("subline: {e}"))?;
     }
     Ok(())
 }
@@ -224,9 +302,29 @@ fn output_change(name: &str, words: &[String]) -> Option<subline_ipc::OutputChan
 
 #[cfg(test)]
 mod tests {
-    use subline_ipc::ShareTarget;
+    use subline_ipc::{Request, ShareTarget};
 
-    use super::share_line_is;
+    use super::{combo, key_code, share_line_is};
+
+    #[test]
+    fn keys_are_named_or_typed_and_combos_wrap_the_key() {
+        assert_eq!(key_code("Up"), Some(103));
+        assert_eq!(key_code("a"), Some(30));
+        assert_eq!(key_code("1"), Some(2));
+        assert_eq!(key_code("/"), Some(53));
+        assert_eq!(key_code("nokey"), None);
+        assert_eq!(
+            combo("ctrl+shift+v").unwrap(),
+            [
+                Request::Key { code: 29, pressed: true },
+                Request::Key { code: 42, pressed: true },
+                Request::KeyTap { code: 47 },
+                Request::Key { code: 42, pressed: false },
+                Request::Key { code: 29, pressed: false },
+            ]
+        );
+        assert_eq!(combo("ctrl+nokey"), None);
+    }
 
     #[test]
     fn the_line_picked_is_the_one_xdpw_offered() {

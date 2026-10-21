@@ -46,6 +46,10 @@
 
 확인: 2026-10-14, 바쁜 루프(`sh -c 'while :; do :; done'`) 8개를 곁에 두고(다른 에이전트의 빌드도 돌아 부하 평균 15~20) 전체 시험(554개)을 20번 연달아 돌렸다. 한 번도 실패하지 않았다(한 번에 250~550초). 고치기 전에는 같은 부하에서 한 번에 넷이 실패했다. `SUBLINE_TEST_GPU=1`로도 모두 통과한다.
 
+### 손으로 보는 headless: `tools/try.sh`
+
+시험으로 쓰기 전에 모습을 보거나 키를 넣어 볼 때는 즉석 스크립트 대신 `tools/try.sh`를 쓴다(2026-10-21). `start [WxH]`가 제 런타임·설정·상태 디렉터리에서 `SUBLINE_SOCKET`과 `WAYLAND_DISPLAY`를 지우고 headless를 띄우며, 다른 하위 명령은 모두 그 소켓을 이름으로 부른다: `key`(`subline msg key`: 키 이름이나 그 키가 치는 글자, `ctrl+v` 같은 조합), `copy`, `msg`, `shot [파일] [x,y,w,h]`, `run`(앱을 따로 둔 D-Bus로), `env`, `log`, `stop`(적어 둔 PID만). 앱 목록과 아이콘은 이 기계의 것이다. 환경에 살아 있는 세션의 `SUBLINE_SOCKET`이 있으면 맨 `subline msg`는 그 세션에 붙는다(2026-10-21에 그렇게 붙었다): headless에는 `try.sh msg`를 쓴다.
+
 ## 실기기 검사
 
 `tools/device-check.sh`는 `subline-check`(이 레포의 `crates/check`, 패키지에는 들지 않는다)를 짓고 `subline-check live`를 돌린다. 소켓은 `$SUBLINE_SOCKET`, 없으면 `$XDG_RUNTIME_DIR`에서 살아 있는 가장 새 `subline.*.sock`이고, 그 이름(`subline.<WAYLAND_DISPLAY>.<pid>.sock`)에서 클라이언트가 붙을 `WAYLAND_DISPLAY`와 컴포지터의 pid를 얻는다. SSH로 붙은 에이전트도 그대로 쓴다.
