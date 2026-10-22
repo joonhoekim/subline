@@ -514,7 +514,7 @@ impl Subline {
             rotation_lock: self.rotation.lock,
             long_presses_waiting: crate::touch::LONG_PRESSES_WAITING.load(std::sync::atomic::Ordering::Relaxed),
             settings_reads: self.settings_reads,
-            status: crate::status::Status::new(&self.providers, String::new(), self.screencast.since().is_some(), Vec::new()).names(),
+            status: crate::status::Status::new(&self.providers, String::new(), self.screencast.since().is_some(), Vec::new(), self.strip_clipboard()).names(),
             input_pad: self.input_pad_state(),
             strip_monitor: self.strip_readings().into_iter().map(|r| r.text).collect(),
             glyph_bakes: self.paint.glyph_bakes,

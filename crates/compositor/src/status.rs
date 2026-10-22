@@ -115,6 +115,8 @@ pub enum Glyph {
     Recording,
     /// A secured network's, beside its wedge.
     Lock,
+    /// Opens the clipboard history.
+    Clipboard,
 }
 
 /// Bars from a 0..100 signal, by GNOME's steps; full where nothing tells the signal.
@@ -171,6 +173,7 @@ impl Glyph {
             Glyph::Airplane => (16, 16),
             Glyph::Recording => (12, 12),
             Glyph::Lock => (9, 11),
+            Glyph::Clipboard => (13, 16),
         }
         .into()
     }
@@ -199,6 +202,7 @@ impl Glyph {
             Glyph::Airplane => "airplane".into(),
             Glyph::Recording => "recording".into(),
             Glyph::Lock => "lock".into(),
+            Glyph::Clipboard => "clipboard".into(),
         }
     }
 
@@ -251,6 +255,9 @@ impl Glyph {
             Glyph::Airplane => format!(r#"<path d="M8 1c.8 0 1.2.9 1.2 1.8V6l5.8 3.4v1.6L9.2 9.2v3.2l1.8 1.4V15L8 14.1 5 15v-1.2l1.8-1.4V9.2L1 11V9.4L6.8 6V2.8C6.8 1.9 7.2 1 8 1z" fill="{white}"/>"#),
             Glyph::Recording => format!(r#"<circle cx="6" cy="6" r="5" fill="{}"/>"#, rgb3(pal().red)),
             Glyph::Lock => format!(r#"<path d="M2.5 5V3.5a2 2 0 0 1 4 0V5" fill="none" stroke="{white}" stroke-width="1.4"/><rect x="0.5" y="5" width="8" height="6" rx="1.2" fill="{white}"/>"#),
+            Glyph::Clipboard => format!(
+                r#"<path d="M3.8 3H2.5A1.5 1.5 0 0 0 1 4.5v9A1.5 1.5 0 0 0 2.5 15h8a1.5 1.5 0 0 0 1.5-1.5v-9A1.5 1.5 0 0 0 10.5 3H9.2" fill="none" stroke="{white}" stroke-width="1.5" stroke-linejoin="round"/><rect x="4.4" y="1.2" width="4.2" height="3.3" rx="1" fill="none" stroke="{white}" stroke-width="1.3"/><path d="M4 8.5h5M4 11.5h3.5" stroke="{white}" stroke-width="1.4" stroke-linecap="round"/>"#
+            ),
         };
         let size = self.size();
         format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{}" height="{}">{body}</svg>"#, size.w, size.h)
@@ -270,11 +277,12 @@ fn rgb([r, g, b]: [u8; 3]) -> String {
     format!("rgb({r},{g},{b})")
 }
 
-/// The strip's right side: the monitor's readings, Bluetooth, Wi-Fi, the battery and its percent,
-/// the clock.
+/// The strip's right side: the monitor's readings, the marks, the clipboard's button, Bluetooth,
+/// Wi-Fi, the battery and its percent, the clock.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Status {
     pub monitor: Vec<Reading>,
+    pub clipboard: bool,
     /// Before the rest: recording, airplane mode.
     pub marks: Vec<Glyph>,
     pub bluetooth: Option<Glyph>,
@@ -296,10 +304,11 @@ const CLOCK_PITCH: f64 = 2.2;
 const PERCENT_PITCH: f64 = 1.8;
 
 impl Status {
-    pub fn new(providers: &Providers, clock: String, recording: bool, monitor: Vec<Reading>) -> Self {
+    pub fn new(providers: &Providers, clock: String, recording: bool, monitor: Vec<Reading>, clipboard: bool) -> Self {
         let marks = recording.then_some(Glyph::Recording).into_iter().chain(airplane(&providers.network)).collect();
         Self {
             monitor,
+            clipboard,
             marks,
             bluetooth: bluetooth(&providers.bluetooth),
             wifi: wifi(&providers.network),
@@ -310,7 +319,7 @@ impl Status {
 
     /// What each glyph shows, for IPC.
     pub fn names(&self) -> Vec<String> {
-        self.marks.iter().chain(&self.bluetooth).chain(&self.wifi).chain(self.battery.as_ref().map(|(g, _)| g)).map(|g| g.name()).collect()
+        self.marks.iter().chain(&self.clipboard.then_some(Glyph::Clipboard)).chain(&self.bluetooth).chain(&self.wifi).chain(self.battery.as_ref().map(|(g, _)| g)).map(|g| g.name()).collect()
     }
 
     /// Each piece and its box, left to right from 0, centered in a row `h` high from `y`, how wide
@@ -318,7 +327,7 @@ impl Status {
     /// them wider than `room` are left out, the last first.
     pub fn place(&self, paint: &mut Paint, y: i32, h: i32, room: i32) -> (Vec<(Piece<'_>, Rectangle<i32, Logical>)>, i32, i32) {
         let mut pieces: Vec<(Piece, i32)> = Vec::new();
-        for glyph in self.marks.iter().copied().chain([self.bluetooth, self.wifi].into_iter().flatten()) {
+        for glyph in self.marks.iter().copied().chain(self.clipboard.then_some(Glyph::Clipboard)).chain([self.bluetooth, self.wifi].into_iter().flatten()) {
             pieces.push((Piece::Glyph(glyph), GLYPH_GAP));
         }
         if let Some((glyph, percent)) = &self.battery {
@@ -371,11 +380,16 @@ impl Status {
         (placed, width, monitor_w)
     }
 
-    /// How wide the side is, and its readings first.
-    pub fn width(&self, paint: &mut Paint, room: i32) -> (i32, i32) {
-        let (_, width, monitor) = self.place(paint, 0, 0, room);
-        (width, monitor)
+    /// How wide the side is, its readings first, and where the clipboard's button is in it.
+    pub fn width(&self, paint: &mut Paint, room: i32) -> (i32, i32, Option<(i32, i32)>) {
+        let (pieces, width, monitor) = self.place(paint, 0, 0, room);
+        (width, monitor, clipboard_at(&pieces))
     }
+}
+
+/// The clipboard's button among placed pieces: x and width.
+pub fn clipboard_at(pieces: &[(Piece<'_>, Rectangle<i32, Logical>)]) -> Option<(i32, i32)> {
+    pieces.iter().find(|(p, _)| matches!(p, Piece::Glyph(Glyph::Clipboard))).map(|(_, r)| (r.loc.x, r.size.w))
 }
 
 #[cfg(test)]

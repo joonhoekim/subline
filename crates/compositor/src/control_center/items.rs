@@ -18,6 +18,7 @@ pub enum Button {
     Power,
     Settings,
     Screenshot,
+    Clipboard,
 }
 
 pub(super) struct ButtonRow {
@@ -27,7 +28,7 @@ pub(super) struct ButtonRow {
 }
 
 /// Right to left.
-pub(super) static BUTTONS: [ButtonRow; 3] = [
+pub(super) static BUTTONS: [ButtonRow; 4] = [
     ButtonRow {
         button: Button::Power,
         icon: "system-shutdown-symbolic",
@@ -52,11 +53,24 @@ pub(super) static BUTTONS: [ButtonRow; 3] = [
             cx.fx.push(Fx::Screenshot);
         },
     },
+    ButtonRow {
+        button: Button::Clipboard,
+        icon: "edit-paste-symbolic",
+        tap: |panel, cx| {
+            panel.cc_close(cx);
+            cx.fx.push(Fx::ClipOpen);
+        },
+    },
 ];
 
 impl Button {
     pub(super) fn row(self) -> &'static ButtonRow {
         BUTTONS.iter().find(|r| r.button == self).expect("every button has a row")
+    }
+
+    /// The clipboard's only while the history keeps something.
+    pub(super) fn shown(self, settings: &subline_config::Settings) -> bool {
+        self != Button::Clipboard || settings.number("clipboard.history") >= 1.0
     }
 }
 

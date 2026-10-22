@@ -33,6 +33,8 @@ const RULED: &[(&str, fn(&Settings) -> bool, fn() -> String)] = &[
     ("overview.frost_dark", |s| s.choice("overview.empty_style") != "frosted" && s.choice("overview.lifted_style") != "frosted", || tr!("rule-not-frosted")),
     ("overview.frost_light", |s| s.choice("overview.empty_style") != "frosted" && s.choice("overview.lifted_style") != "frosted", || tr!("rule-not-frosted")),
     ("strip.grid_map", |s| !s.flag("shell.strip"), || tr!("rule-no-strip")),
+    ("strip.clipboard", |s| !s.flag("shell.strip"), || tr!("rule-no-strip")),
+    ("strip.clipboard", |s| s.number("clipboard.history") < 1.0, || tr!("rule-no-clipboard")),
     ("strip.monitor", |s| !s.flag("shell.strip"), || tr!("rule-no-strip")),
     ("strip.monitor_items", |s| !s.flag("shell.strip"), || tr!("rule-no-strip")),
     ("strip.monitor_items", |s| !s.flag("strip.monitor"), || tr!("rule-no-monitor")),

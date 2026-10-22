@@ -74,6 +74,8 @@ pub struct StripLayout {
     pub status: Rectangle<i32, Logical>,
     /// The monitor's readings, first on the right.
     pub monitor: Option<Rectangle<i32, Logical>>,
+    /// The clipboard's button, after them.
+    pub clipboard: Option<Rectangle<i32, Logical>>,
     /// Zone boundaries: left of the first is home, right of the second control center.
     pub bounds: (f64, f64),
 }
@@ -159,6 +161,8 @@ pub struct Strip {
     solids: Vec<SolidColorBuffer>,
     /// Where the monitor's readings were last drawn, from the display's left: x and width.
     pub monitor: Option<(i32, i32)>,
+    /// Where the clipboard's button was last drawn, the same way.
+    pub clipboard: Option<(i32, i32)>,
 }
 
 /// The strip's left: home's circle, then the display's grids or the workspaces' boxes.
@@ -273,14 +277,16 @@ pub struct StripFacts {
 }
 
 impl Strip {
-    /// `status_w`: how wide the right side is, and its readings first.
-    pub fn layout(cx: &Cx, facts: &StripFacts, (status_w, monitor_w): (i32, i32)) -> StripLayout {
+    /// `status_w`: how wide the right side is, its readings first, and where in it the clipboard's
+    /// button is.
+    pub fn layout(cx: &Cx, facts: &StripFacts, (status_w, monitor_w, clip): (i32, i32, Option<(i32, i32)>)) -> StripLayout {
         let view = cx.viewport;
         let layout = cx.layout;
         let y = view.loc.y + (STRIP_H - ICON) / 2;
         let boxes_y = view.loc.y + (STRIP_H - BOX) / 2;
         let status = Rectangle::new((view.loc.x + view.size.w - PAD - status_w, view.loc.y).into(), (status_w, STRIP_H).into());
         let monitor = (monitor_w > 0).then(|| Rectangle::new(status.loc, (monitor_w, STRIP_H).into()));
+        let clipboard = clip.map(|(x, w)| Rectangle::new((status.loc.x + x, status.loc.y).into(), (w, STRIP_H).into()));
         let Left { home, workspaces, cells, grid: badge, others, grids_more, end: left_end } = left(cx, layout, cx.settings, facts);
 
         let notes = facts.notes;
@@ -339,7 +345,7 @@ impl Strip {
         };
         let bounds = ((left_end as f64 + from) / 2.0, (to + status.loc.x as f64) / 2.0);
         let more = (first > 0, first + shown_cols.len() < columns.len());
-        StripLayout { home, workspaces, cells, icons, more, count, tray, grid: badge, others, grids_more, status, monitor, bounds }
+        StripLayout { home, workspaces, cells, icons, more, count, tray, grid: badge, others, grids_more, status, monitor, clipboard, bounds }
     }
 
     /// As measured for a hit rather than drawn.
@@ -425,6 +431,9 @@ impl Strip {
         if zone == TopZone::Right && layout.monitor.is_some_and(|r| (r.loc.x as f64..=(r.loc.x + r.size.w) as f64).contains(&pos.x)) {
             return Some(StripClick::Monitor);
         }
+        if zone == TopZone::Right && layout.clipboard.is_some_and(|r| (r.loc.x as f64 - CLICK_PAD..=(r.loc.x + r.size.w) as f64 + CLICK_PAD).contains(&pos.x)) {
+            return Some(StripClick::Clipboard);
+        }
         if let TopZone::Center { x } = zone
             && Self::tray_at(&layout, x)
         {
@@ -448,8 +457,9 @@ impl Strip {
         let (renderer, scale) = (&mut **renderer, *scale);
         let view = cx.viewport;
         let (status, status_w, monitor_w) = facts.status.place(paint, view.loc.y, STRIP_H, crate::status::room(view.size.w));
-        let layout = Self::layout(cx, facts, (status_w, monitor_w));
+        let layout = Self::layout(cx, facts, (status_w, monitor_w, crate::status::clipboard_at(&status)));
         self.monitor = layout.monitor.map(|r| (r.loc.x - view.loc.x, r.size.w));
+        self.clipboard = layout.clipboard.map(|r| (r.loc.x - view.loc.x, r.size.w));
 
         let mut elements = Vec::new();
         let mut solids: Vec<(Rectangle<i32, Logical>, [f32; 4])> = Vec::new();
@@ -554,6 +564,8 @@ pub enum StripClick {
     Tray,
     /// The monitor's readings: a mouse opens the system tab, as a finger cannot.
     Monitor,
+    /// The clipboard's button, for a mouse; a finger there opens the control center.
+    Clipboard,
     Edge(TopZone),
 }
 
@@ -572,12 +584,17 @@ impl Subline {
             })
             .collect();
         StripFacts {
-            status: Status::new(&self.providers, crate::time::clock(), self.screencast.since().is_some(), self.strip_readings()),
+            status: Status::new(&self.providers, crate::time::clock(), self.screencast.since().is_some(), self.strip_readings(), self.strip_clipboard()),
             notes: self.notes.list.len(),
             grids: self.grid_count(),
             maps,
             attention: self.providers.tray.attention(),
         }
+    }
+
+    /// The clipboard's button, while the history keeps something.
+    pub fn strip_clipboard(&self) -> bool {
+        self.settings.flag("strip.clipboard") && self.settings.number("clipboard.history") >= 1.0
     }
 
     /// The monitor's readings while `strip.monitor` is on and a sample has come.
@@ -636,6 +653,10 @@ impl Subline {
             StripClick::Monitor => {
                 self.top_zone = Some(TopZone::Right);
                 self.edge_outcome(subline_gesture::EdgeOutcome::Tap, 0.0, 0.0);
+            }
+            StripClick::Clipboard => {
+                self.clipboard_toggle();
+                self.request_redraw();
             }
             StripClick::Edge(zone) => {
                 self.top_zone = Some(zone);

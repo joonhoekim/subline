@@ -132,6 +132,8 @@ pub enum Fx {
     ClipPick(usize),
     ClipClear,
     ClipClose,
+    /// The clipboard history's panel, once the one it is asked from goes in.
+    ClipOpen,
 }
 
 /// `Draw` from `Parts`, beside the surface's own state.
@@ -269,6 +271,7 @@ impl Subline {
                 }
                 Fx::ClipClear => self.clipboard_clear(),
                 Fx::ClipClose => self.clipboard_close(),
+                Fx::ClipOpen => self.clipboard_open(),
             }
         }
     }

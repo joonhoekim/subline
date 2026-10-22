@@ -269,9 +269,19 @@ impl Subline {
     }
 
     pub fn clipboard_toggle(&mut self) {
+        let open = !self.desk().shell.panel.wants(PanelKind::Clipboard);
+        self.clipboard_settle(open);
+    }
+
+    pub fn clipboard_open(&mut self) {
+        if !self.desk().shell.panel.wants(PanelKind::Clipboard) {
+            self.clipboard_settle(true);
+        }
+    }
+
+    fn clipboard_settle(&mut self, open: bool) {
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
         let panel = &mut self.desk_mut().shell.panel;
-        let open = !panel.wants(PanelKind::Clipboard);
         if open {
             panel.clips = Default::default();
         }

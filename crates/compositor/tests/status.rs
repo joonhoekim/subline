@@ -9,8 +9,9 @@ use std::fs;
 use common::{Compositor, Shot, wait_for};
 use subline_ipc::Action;
 
+/// The machine's glyphs, without the clipboard's button.
 fn status(c: &Compositor, want: &[&str]) {
-    wait_for(&format!("the strip to show {want:?}"), || (c.state().status == want).then_some(()));
+    wait_for(&format!("the strip to show {want:?}"), || (c.state().status.iter().filter(|s| *s != "clipboard").collect::<Vec<_>>() == want).then_some(()));
 }
 
 /// Pixels of the strip's right side (1280 wide at scale 1) that `pred` takes.

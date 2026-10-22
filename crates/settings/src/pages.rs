@@ -285,7 +285,7 @@ pub static PAGES: &[Page] = &[
         icon: "focus-top-bar-symbolic",
         words: || tr!("page-strip-words"),
         groups: &[
-            Group { title: String::new, keys: &["strip.ribbon_icons", "strip.grid_map"] },
+            Group { title: String::new, keys: &["strip.ribbon_icons", "strip.grid_map", "strip.clipboard"] },
             Group { title: || tr!("strip-monitor"), keys: &["strip.monitor", "strip.monitor_items"] },
         ],
         build: knobs::page,

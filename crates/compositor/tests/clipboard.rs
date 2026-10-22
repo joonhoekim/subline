@@ -426,3 +426,39 @@ ignore!(
     ExtDataControlManagerV1,
     ExtDataControlOfferV1
 );
+
+#[test]
+fn a_click_on_the_strips_button_opens_the_history() {
+    let c = Compositor::start_configured("1280x800", 90, "version = 1\n");
+    c.wait_still();
+    let (x, w) = wait_for("the clipboard's button drawn", || c.state().displays[0].strip_clipboard);
+    assert!(x > 640 && x + w < 1280, "on the right: {x} {w}");
+    assert_eq!(c.state().status.first().map(String::as_str), Some("clipboard"));
+    let [px, py] = c.outputs().pointer;
+    c.pointer_by(x as f64 + w as f64 / 2.0 - px, 16.0 - py);
+    c.click();
+    wait_for("the history open", || panel(&c).open.then_some(()));
+    c.click();
+    wait_for("the history closed", || (!panel(&c).open && !c.state().animating).then_some(()));
+
+    c.configure("version = 1\n\n[clipboard]\nhistory = 0\n");
+    wait_for("no button drawn", || c.state().displays[0].strip_clipboard.is_none().then_some(()));
+    assert!(!c.state().status.iter().any(|s| s == "clipboard"));
+}
+
+#[test]
+fn control_centers_button_hands_over_to_the_history() {
+    let c = Compositor::start_rotated("952x1520", 0);
+    c.action(Action::ControlCenter);
+    c.cc();
+    c.wait_still();
+    c.cc_tap("button:clipboard");
+    wait_for("the history in its place", || (panel(&c).open && c.state().control.is_none()).then_some(()));
+    key(&c, 1);
+    wait_for("the history closed", || (!panel(&c).open).then_some(()));
+
+    c.configure("version = 1\n\n[clipboard]\nhistory = 0\n");
+    c.action(Action::ControlCenter);
+    c.wait_still();
+    assert!(!c.cc().hits.iter().any(|h| h.name == "button:clipboard"), "hidden while nothing is kept");
+}

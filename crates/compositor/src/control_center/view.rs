@@ -307,7 +307,7 @@ impl crate::panel::Panel {
         let mut header_hits = Vec::new();
         let y = loc.y + PAD;
         let header = Point::from((x, y + HEADER_H / 2));
-        for (i, row) in BUTTONS.iter().enumerate() {
+        for (i, row) in BUTTONS.iter().filter(|r| r.button.shown(cx.settings)).enumerate() {
             let bx = loc.x + width - PAD - BUTTON - i as i32 * (BUTTON + GAP);
             header_hits.push((Rectangle::new((bx, y).into(), (BUTTON, BUTTON).into()), Hit::Button(row.button)));
         }

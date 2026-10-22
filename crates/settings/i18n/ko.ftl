@@ -181,6 +181,7 @@ rule-no-notifications = 알림 서버를 끄면 쓰이지 않는다. 다른 알�
 rule-no-monitor = 자원 모니터를 끄면 쓰이지 않는다
 rule-input-pad-auto = 자동으로 켜기가 켜져 있으면 묻지 않는다
 rule-not-frosted = 빈 칸이나 들어 올린 타일의 빈자리가 유리(흐림)일 때만 쓰인다
+rule-no-clipboard = 클립보드 기록을 남길 때만 쓰인다
 rule-no-strip = 상단 스트립을 끄면 쓰이지 않는다. '셸 구성' 페이지의 상단 스트립을 켜면 고를 수 있다
 rule-no-border = 테두리를 켜면 고를 수 있다
 rule-no-dim = '다른 창 어둡게'를 켜면 고를 수 있다
