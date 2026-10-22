@@ -67,3 +67,4 @@ subline이 내놓는 Wayland 전역과, 데스크톱 도구가 그것으로 무�
 
 - xdg-system-bell, xdg-toplevel-icon, keyboard-shortcuts-inhibit, tablet: 받을 곳이 아직 없다.
 - dmabuf 캡처, ext-workspace.
+- ext-background-effect-v1: DMS가 판 뒤의 블러에 쓴다(없으면 블러 없이 그린다, [DMS를 띄워 본 것](../proposals/desktop-nixos.md#dms를-띄워-본-것-2026-10-22)).

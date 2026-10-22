@@ -31,7 +31,7 @@ niri 세션과 같은 셸을 공유하므로 subline도 같은 것을 받쳐야 
 
 | 빠진 것 | 깨지는 것 | 메모 |
 | --- | --- | --- |
-| ~~layer-shell~~ | DMS 전부. 바가 안 뜨면 세션 자체가 성립 안 함 | **했다**(2026-10-13): wlr-layer-shell v5, 네 층을 표면 표의 제 자리에, 배타 영역은 네 변 모두 `work_area`에서 뺀다, 키보드 `exclusive`·`on_demand`, 팝업, 디스플레이마다 프레임 콜백. 스트립을 켠 채면 위 변의 바는 스트립 밑에 매달린다 \[잠정\]. DMS와 함께 쓸 때 끌 셸 조각은 셸 구성(`shell.strip`·`dock`·`osk`·`edges`, `notifications.server`). 기기에서 DMS를 띄워 보지는 않았다 |
+| ~~layer-shell~~ | DMS 전부. 바가 안 뜨면 세션 자체가 성립 안 함 | **했다**(2026-10-13): wlr-layer-shell v5, 네 층을 표면 표의 제 자리에, 배타 영역은 네 변 모두 `work_area`에서 뺀다, 키보드 `exclusive`·`on_demand`, 팝업, 디스플레이마다 프레임 콜백. 스트립을 켠 채면 위 변의 바는 스트립 밑에 매달린다 \[잠정\]. DMS와 함께 쓸 때 끌 셸 조각은 셸 구성(`shell.strip`·`dock`·`osk`·`edges`, `notifications.server`). 2026-10-22 mn56의 세션에서 DMS를 띄워 봤다([DMS를 띄워 본 것](#dms를-띄워-본-것-2026-10-22)) |
 | ~~화면 셰이더 훅~~ | 하이프랜드를 두는 이유 | **넣었다, 켜는 사람만 쓰는 선택으로**(2026-10-13, 소유자가 맡긴 결정) \[잠정\]: `display.shader`(기본 끔). 디스플레이마다 프레임을 오프스크린에 그리고 사용자 셰이더로 화면에 다시 그리는 프레임 단계(`shader.rs`). 유니폼은 하이프랜드와 같다(`tex` `v_texcoord` `time` `screen_size` `wl_output` `pointer_position` `pointer_pressed_*`). 3.00 소스는 1.00으로 옮겨 쓴다. `nixos-config`의 셰이더 일곱 장이 기기 GPU에서 컴파일된다. 대가는 직접 스캔아웃과 손상 추적(시간을 읽으면 매 주사 통째로 다시 그리기). 자세한 것은 [디스플레이·성능](../design/display.md) |
 | ~~input-method-v2~~ | fcitx5. 로드맵 "외부 입력기"가 이것 | **했다**(2026-10-13): input-method-v2(키보드 잡기, 팝업), virtual-keyboard, `keyboard.input_method`(auto·builtin·external). Smithay의 것은 쓰지 않고 subline의 text-input 위에 직접 썼다([Smithay 포크](../smithay-fork.md)). 남은 것: 자기 키맵을 가진 가상 키보드(wtype 류), 팝업의 포인터 입력. fcitx5로 기기에서 시험 전 |
 | ~~screencopy~~ / dmabuf export | 스크린샷, 화면 공유, DMS 벽지 블러 | **했다**(2026-10-13): wlr-screencopy v3와 ext-image-copy-capture(디스플레이, 창 하나), shm 버퍼, 손상 추적. 포털 설정이 스크린샷·화면 공유를 xdg-desktop-portal-wlr로 고른다. dmabuf 복사는 아직 없다 |
@@ -120,6 +120,34 @@ polkit 에이전트(mate-polkit 사용자 유닛, `XDG_CURRENT_DESKTOP=subline`�
   그 밖의 세션 매니저면 `--no-session-env`.
 - 설정은 니리·하이프랜드처럼 `$HOME`에 시드하고(`rice_sync`), 레포로 되받는 것은
   `apps/rice/save`에 한 줄 더한다. `config.toml` 핫리로드라 이 모양이 맞다.
+
+## DMS를 띄워 본 것 (2026-10-22)
+
+사람이 "다른 그래픽 셸들로 꾸며볼 수 있을지" 궁금해서 mn56의 살아 있는 subline 세션(6da83ed)에
+DMS 1.6.1(quickshell 0.3.1)을 `dms run`으로 띄우고, `shell.strip = false`(핫리로드)로 스트립을 잠깐 껐다.
+사람의 감상: "dock의 위치 계산이 타일링에 안들어간 것 정도만 빼면 (이건 auto hide를 켜면 되고) 그냥 지금 바로 실사용해도 문제가 없어보여",
+"subline의 graphic shell의 경쟁력이 생각보다 매우 높다.. DMS도 더 꾸밀 수 있는 물건이지만, subline의 디자인이 더 좋은데".
+
+| 무엇 | 본 것 |
+| --- | --- |
+| 바 | 스트립을 켠 채면 스트립 밑에 매달리고, 끄면 맨 위로 올라가며 창이 그만큼 비켜 선다 |
+| 독 | 늘 떠 있고 창 자리에서 빠지지 않는다. DMS 독이 배타 영역을 청하지 않는 것으로 보이나 확인하지 않았다. DMS의 자동 숨기기로 피한다 |
+| 컴포지터 알아보기 | `Unrecognized Wayland socket owner: subline-6da83ed` → `No compositor detected`. Hyprland·i3/sway IPC가 없어 워크스페이스 위젯이 숨는다 |
+| 블러 | DMS의 블러는 screencopy가 아니라 `ext-background-effect-v1`을 찾는다. 없어서 꺼진다 |
+| 알림 | subline이 이름을 갖고 있어 DMS는 등록하지 못하고, 놓이면 다시 시도한다(`notifications.server = false`) |
+| 감마 | gamma-control을 잡는다. mn56의 모니터는 LUT가 있어 subline의 야간 조명과 둘 다 켜면 겹친다 |
+| 디스플레이, 클립보드, 트레이 | output-management, data-control, subline의 SNI watcher로 붙는다 |
+| polkit | mate-polkit이 이미 있어 DMS의 에이전트는 물러난다 |
+| 오버뷰의 배경 | 빈 칸의 `frosted`는 subline의 배경 그림(`background.image`)을 흐린 것인데, 칸 사이로는 DMS의 background 층(다른 그림, 카메라를 따르지 않음)이 보인다. 사람: "타일들 사이로 다른 이미지를 보는 형상이 재밌었어". layer 배경이 있으면 subline의 그림을 쓰지 않는다는 규칙([프로토콜](../design/protocols.md))이 빈 칸의 모양에는 닿지 않는다 |
+
+둘이 같은 것을 맡는 곳은 하나만 켠다: 야간 조명, 유휴와 잠금(DMS의 idle-notify와 subline의 전원 정책, 이을 때는 `lock.command`), 알림.
+워크스페이스를 보이려면 ext-workspace(디스플레이·격자·칸을 group·workspace 두 층에 어떻게 놓을지가 먼저다, \[미결\]의 작은 프로토콜)나,
+셸 설정이 `subline msg events`를 읽는 길이 있다.
+
+셸을 컴포지터 밖으로 빼는 것도 함께 따져 봤다. 창 픽셀을 다루는 것(홈, 오버뷰, 리본, PiP, 회전)과 손가락을 1:1로 따르는 것은
+프로세스 경계를 넘으면 한 프레임 늦고 창 텍스처를 볼 수 없어 컴포지터에 남아야 하고, 설정 앱도 컴포지터·셸과 함께 묶여 있다.
+사람: "DMS 붙여보는 건 좋은데, 이걸 위해 다른 걸 포기할 생각까지는 없어". 그래서 셸은 안에 두고, 바깥 셸은 지금의 layer-shell과 셸 구성으로 열어 둔 문이면 충분하다 \[잠정\].
+바깥 셸에서 가져올 만한 것: 벽지에서 뽑은 색으로 GTK·Qt·터미널을 함께 맞추기(matugen), 플러그인, 날씨.
 
 ## 순서 \[잠정\]
 
