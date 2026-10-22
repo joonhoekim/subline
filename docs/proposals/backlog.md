@@ -14,6 +14,11 @@
 GNOME을 지우면 subline이 쓰는 서비스(NetworkManager, PipeWire, UPower …)도 같이 지워진다. apt가 그것들을 GNOME이 끌고 온 것으로 알기 때문이다.
 파일 없는 `subline-deps` .deb로 붙잡는 안과 목록, 그 뒤 GNOME 지우는 순서를 [debian-deps.md](debian-deps.md)에 재 뒀다.
 
+### 풍경과 창문: 오버뷰의 배경을 따로 (2026-10-22, \[미결\])
+
+DMS를 띄워 봤을 때 오버뷰의 칸 사이로 다른 그림이 보인 것에서 나왔다. 격자 전체에 펼친 풍경, 빈 칸을 열린 창문으로 하는 모드, 시차(parallax)를
+[overview-scenery.md](overview-scenery.md)에 적었다. 넣을지는 연출이 얼마나 재밌을지 본 뒤에 정한다.
+
 ### 성능 검토에서 남긴 것 (2026-10-18)
 
 여러 에이전트가 성능을 검토한 결과(2026-10-18) 가운데 고친 것은 커밋에 있고, 아래는 재 보고 미룬 것이다.
