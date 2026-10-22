@@ -17,7 +17,7 @@ GNOME을 지우면 subline이 쓰는 서비스(NetworkManager, PipeWire, UPower 
 ### 풍경과 창문: 오버뷰의 배경을 따로 (2026-10-22, \[미결\])
 
 DMS를 띄워 봤을 때 오버뷰의 칸 사이로 다른 그림이 보인 것에서 나왔다. 격자 전체에 펼친 풍경, 빈 칸을 열린 창문으로 하는 모드, 시차(parallax)를
-[overview-scenery.md](overview-scenery.md)에 적었다. 넣을지는 연출이 얼마나 재밌을지 본 뒤에 정한다.
+[overview-scenery.md](overview-scenery.md)에 적었다. 2026-10-22 `scenery` 갈래에서 창문과 구멍 모드를 해 보고 멈췄다. 다시 하면 그 갈래에서 시작한다.
 
 ### 성능 검토에서 남긴 것 (2026-10-18)
 
