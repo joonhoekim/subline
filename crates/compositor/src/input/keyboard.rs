@@ -247,6 +247,9 @@ impl Subline {
                         let owner = state.text_owner();
                         let field = owner == TextOwner::Field || (compose && state.home_type_to_search(evdev, mods, sym));
                         if field {
+                            if compose && state.greeter.is_some() && state.osk_shown().is_some() {
+                                state.osk_put_away();
+                            }
                             state.field_key(evdev, mods, sym);
                         } else if owner == TextOwner::External {
                             state.input_method_key(code, true, mods, millis);

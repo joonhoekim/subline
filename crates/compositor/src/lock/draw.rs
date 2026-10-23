@@ -38,6 +38,8 @@ pub enum Align {
 pub enum Item {
     /// Dot-matrix text, its top at `top`, starting (or ending, `Right`) at `x`.
     Numeral { text: String, pitch: f64, color: [u8; 4], x: i32, top: i32, align: Align },
+    /// The same in the look's numerals: dots or seven segments.
+    Figures { text: String, pitch: f64, color: [u8; 4], x: i32, top: i32, align: Align },
     Text { text: String, size: f32, color: [u8; 4], x: i32, mid: i32, align: Align },
     /// A row of round dots across `rect`, one colour each.
     Dots { rect: Rectangle<i32, Logical>, colors: Vec<[u8; 4]> },
@@ -221,6 +223,10 @@ where
                 let x = aligned(x, label.size.w, align);
                 out.extend(label.shell(renderer, Point::from((x, top)), scale, alpha));
             }
+            Item::Figures { text, pitch, color, x, top, align } => {
+                let x = aligned(x, crate::parts::numeral_size(&text, pitch).w, align);
+                out.extend(crate::parts::numeral(paint, renderer, &text, pitch, color, Point::from((x, top)), scale, alpha));
+            }
             Item::Text { text, size, color, x, mid, align } => {
                 let label = paint.label(&text, lock_size(size, paint.text_scale()), color, scale);
                 let x = aligned(x, label.size.w, align);
@@ -280,7 +286,7 @@ pub fn texts(items: &Items) -> Vec<String> {
     let mut out = Vec::new();
     for (item, alpha) in items {
         match item {
-            Item::Text { text, .. } | Item::Numeral { text, .. } if *alpha > 0.0 => out.push(text.clone()),
+            Item::Text { text, .. } | Item::Numeral { text, .. } | Item::Figures { text, .. } if *alpha > 0.0 => out.push(text.clone()),
             Item::Wallpaper { instead, .. } => out.extend(texts(&instead.iter().map(|i| (i.clone(), *alpha)).collect())),
             _ => {}
         }

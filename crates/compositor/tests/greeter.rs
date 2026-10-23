@@ -8,6 +8,7 @@ use std::{
 
 use common::{Compositor, keys::at, wait_for};
 use serde_json::{Value, json};
+use subline_ipc::Request;
 
 fn receive(stream: &mut UnixStream) -> Option<Value> {
     let mut len = [0u8; 4];
@@ -79,10 +80,10 @@ fn logs_in_through_greetd_with_the_osk() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Every display shows the card, drawn in the look and accent the user picked last left; a click
-/// on any display's card logs in.
+/// Every display shows the login screen, drawn in the look and accent the user picked last left; a
+/// click on any display's button logs in.
 #[test]
-fn every_display_shows_the_card_in_the_users_look() {
+fn every_display_shows_the_screen_in_the_users_look() {
     let dir = std::env::temp_dir().join(format!("subline-greeter-look-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let (state, looks) = (dir.join(".local/state/subline"), dir.join("looks"));
@@ -99,26 +100,48 @@ fn every_display_shows_the_card_in_the_users_look() {
     compositor.wait_still();
 
     const GROUND: [u8; 3] = [0xf4, 0xf1, 0xea];
+    const ACCENT: [u8; 3] = [0xe0, 0x1b, 0x24];
     let outputs = compositor.outputs();
     assert_eq!(outputs.outputs.len(), 2);
     for output in &outputs.outputs {
         let shot = compositor.screenshot_of(Some(&output.name));
         assert_eq!(shot.pixel((2, 2)), GROUND, "{}: paper's ground", output.name);
-        // Inside the card, left of its middle: the ink outlines of the card and its four rows.
-        let x = shot.width / 2 - 150;
-        let ink = (1..shot.height).filter(|&y| shot.pixel((x, y))[0] < 120 && shot.pixel((x, y - 1))[0] >= 120).count();
-        assert!(ink >= 10, "{}: {ink} outlines crossed", output.name);
+        let accent = (0..shot.height).any(|y| (0..shot.width).any(|x| shot.pixel((x, y)) == ACCENT));
+        assert!(accent, "{}: the password's next dot in the user's accent", output.name);
     }
 
-    // The second display's log-in button: 1280x720 puts the card at 268, its fourth row 192 below.
+    // The second display's button: the lowest band of ink left of the middle, clear of its words.
     let [x, y, w, _] = outputs.outputs[1].logical;
-    let target = (x as f64 + w as f64 / 2.0, y as f64 + 268.0 + 20.0 + 192.0 + 26.0);
     let shot = compositor.screenshot_of(Some(&outputs.outputs[1].name));
-    assert_eq!(shot.pixel((w as usize / 2 - 150, 500)), [0xe0, 0x1b, 0x24], "the button in the user's accent");
+    let left = shot.width / 2 - 200;
+    let ink: Vec<usize> = (0..shot.height).filter(|&y| shot.pixel((left, y))[0] < 120).collect();
+    let bottom = *ink.last().expect("ink down the middle");
+    let top = ink.iter().rev().zip(0..).take_while(|(y, i)| **y + i == bottom).last().map(|(y, _)| *y).unwrap();
+    assert!(bottom - top > 30, "a button, not a line of text: {top}..{bottom}");
+    let target = (x as f64 + w as f64 / 2.0, y as f64 + (top + bottom) as f64 / 2.0 * w as f64 / shot.width as f64);
     let at = compositor.outputs().pointer;
     compositor.pointer_by(target.0 - at[0], target.1 - at[1]);
     compositor.click();
     wait_for("asked for a session", || log.lock().unwrap().first().map(|r| assert_eq!(r["type"], "create_session")));
     drop(compositor);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Typing on a physical keyboard puts the on-screen one away; the password is typed all the same.
+#[test]
+fn a_physical_key_puts_the_keyboard_away() {
+    let dir = std::env::temp_dir().join(format!("subline-greeter-keys-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let sock = dir.join("greetd.sock");
+    let log = mock_greetd(&sock);
+    let mut compositor = Compositor::start_with("952x1520", 0, &["--greeter"], &[("GREETD_SOCK", &sock), ("HOME", &dir)]);
+    wait_for("keyboard up", || compositor.state().osk.then_some(()));
+    compositor.send(Request::KeyTap { code: 25 });
+    wait_for("keyboard down", || (!compositor.state().osk).then_some(()));
+    compositor.send(Request::KeyTap { code: 17 });
+    compositor.send(Request::KeyTap { code: 28 });
+    assert!(compositor.wait_exit(), "logged in");
+    assert_eq!(log.lock().unwrap()[1]["response"], "pw");
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -193,8 +193,8 @@ screenshot-failed = Couldn't save the screenshot
 
 ## The login screen
 
-greeter-password = Password
-greeter-session = Session: { $session } ▾
+greeter-user = User
+greeter-session-label = Session
 greeter-log-in = Log In
 greeter-checking = Checking…
 greeter-wrong-password = Wrong password

@@ -155,6 +155,11 @@ impl Model {
 const WEEKDAYS: [&str; 7] = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
 const MONTHS: [&str; 12] = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
 
+/// "FRI 23 OCT": the date the dot font can show; `weekday` from Sunday, `month` from 1.
+pub fn short_date(weekday: u32, day: u32, month: u32) -> String {
+    format!("{} {} {}", WEEKDAYS[(weekday % 7) as usize], day, MONTHS[month.clamp(1, 12) as usize - 1])
+}
+
 fn hm(minutes: u32) -> String {
     format!("{:02}:{:02}", minutes / 60 % 24, minutes % 60)
 }
@@ -197,7 +202,7 @@ pub fn model(facts: &Facts, panel: Panel) -> Model {
     let (weekday, month) = (facts.weekday % 7, facts.month.clamp(1, 12));
     Model {
         clock: hm(now),
-        date: format!("{} {} {}", WEEKDAYS[weekday as usize], facts.day, MONTHS[month as usize - 1]),
+        date: short_date(weekday, facts.day, month),
         date_words: subline_desktop::time::date_words(weekday, month, facts.day),
         weekday: subline_desktop::time::weekday_name(weekday),
         weekday_short: subline_desktop::time::weekday_short(weekday),

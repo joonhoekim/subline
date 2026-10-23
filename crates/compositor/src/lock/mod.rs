@@ -8,7 +8,7 @@
 mod client;
 mod clock;
 mod dots;
-mod draw;
+pub(crate) mod draw;
 mod glance;
 mod model;
 mod notes;
@@ -34,7 +34,7 @@ use smithay::{
 };
 
 pub use client::Client;
-pub use model::AppNotes;
+pub use model::{AppNotes, short_date};
 pub use pam::Authenticator;
 pub use unlock::Unlock;
 

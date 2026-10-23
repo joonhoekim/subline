@@ -193,8 +193,8 @@ screenshot-failed = 스크린샷을 저장하지 못했어요
 
 ## 로그인 화면
 
-greeter-password = 비밀번호
-greeter-session = 세션: { $session } ▾
+greeter-user = 사용자
+greeter-session-label = 세션
 greeter-log-in = 로그인
 greeter-checking = 확인 중…
 greeter-wrong-password = 비밀번호가 맞지 않습니다
