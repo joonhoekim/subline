@@ -26,6 +26,7 @@ page-control-center-words = 제어 센터 타일 아이콘 차례 숨기기 잠�
 page-input-pad = 입력판
 page-input-pad-words = 외부 디스플레이 모니터 키보드 터치패드 트랙패드 스와이프 핀치 탭 끌기 포인터
 strip-monitor = 자원 모니터
+panel-attention = 주의 요청과 알림
 panel-tabs = 탭
 panel-system = 시스템 탭
 input-pad-when = 켜기

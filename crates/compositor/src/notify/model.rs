@@ -5,7 +5,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use smithay::utils::{Logical, Point};
+use smithay::{
+    desktop::Window,
+    utils::{Logical, Point},
+};
 
 use crate::{ipc::ipc_window, motion::{Reveal, Scroller, Slide}, panel::{PageId, PanelKind}, state::Subline, surfaces::Memo};
 use super::*;
@@ -21,6 +24,8 @@ pub struct Note {
     pub(super) image: Option<NoteImage>,
     pub(super) icon: Option<String>,
     pub(super) desktop: Option<String>,
+    /// The process that sent it, as the bus tells.
+    pub(super) pid: Option<u32>,
     pub(super) summary: String,
     pub(super) body: String,
     /// (key, label); "default" is what a tap on the card does.
@@ -234,6 +239,8 @@ pub struct NotesView {
     pub(super) layout: Memo<LayoutKey, Rc<PanelLayout>>,
     /// What the arrows chose: an attention row, then the cards, in order.
     pub(super) chosen: Option<usize>,
+    /// An attention row a finger swipes, and how far.
+    pub(super) row_x: Option<(usize, f64)>,
 }
 
 impl NotesView {
@@ -338,6 +345,7 @@ impl Subline {
             image: None,
             icon,
             desktop: None,
+            pid: None,
             summary: summary.to_owned(),
             body: body.to_owned(),
             actions,
@@ -383,9 +391,10 @@ impl Subline {
             }
             (None, None) => {
                 let names: Vec<String> = [note.desktop.as_deref(), Some(note.app.as_str())].into_iter().flatten().map(str::to_lowercase).collect();
-                let window = self.all_windows().find(|w| {
-                    ipc_window(w).app_id.map(|a| a.to_lowercase()).is_some_and(|a| names.iter().any(|n| *n == a || a.rsplit('.').next() == Some(n)))
-                });
+                let named = |w: &&Window| ipc_window(w).app_id.map(|a| a.to_lowercase()).is_some_and(|a| names.iter().any(|n| *n == a || a.rsplit('.').next() == Some(n)));
+                let pid = note.pid.filter(|_| self.settings.flag("notifications.find_by_pid"));
+                let sent = |w: &&Window| pid.is_some() && self.window_pid(w) == pid;
+                let window = self.all_windows().find(sent).or_else(|| self.all_windows().find(named));
                 if let Some(window) = window.cloned() {
                     self.go_to_window(&window);
                 }
@@ -458,6 +467,7 @@ mod tests {
             image: None,
             icon: None,
             desktop: None,
+            pid: None,
             summary: String::new(),
             body: String::new(),
             actions: Vec::new(),

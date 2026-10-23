@@ -23,6 +23,8 @@ pub(super) struct NoteTouch {
     /// The card under the finger, if any; None on the banner means the banner.
     pub(super) id: Option<u32>,
     pub(super) stack: Option<String>,
+    /// The attention row under the finger, while `attention.swipe` lets it be swiped.
+    pub(super) row: Option<usize>,
     pub(super) banner: bool,
     pub(super) from: f64,
 }
@@ -49,7 +51,7 @@ impl crate::panel::Panel {
                 let id = notes.list[index].id;
                 let from = notes.banner.as_mut().map_or(1.0, |b| b.reveal.grab(now).0);
                 let track = TouchTrack::new(slot, pos, cx.config.velocity_window_us);
-                self.notes.touch = Some(NoteTouch { track, id: Some(id), stack: None, banner: true, from });
+                self.notes.touch = Some(NoteTouch { track, id: Some(id), stack: None, row: None, banner: true, from });
             }
             TouchEvent::Motion { x, y, .. } => {
                 let pos = cx.at(x, y);
@@ -125,8 +127,9 @@ impl crate::panel::Panel {
         let under = layout.cards.iter().find(|c| c.hit.is_some_and(|r| r.to_f64().contains(pos))).filter(|_| !gliding && layout.list.to_f64().contains(pos));
         let id = under.map(|c| kit.notes.list[c.index].id);
         let stack = under.and_then(|c| c.stack.as_ref()).filter(|s| s.stacked).map(|s| s.key.clone());
+        let row = layout.rows.iter().position(|r| r.to_f64().contains(pos)).filter(|_| cx.settings.flag("attention.swipe"));
         let track = TouchTrack::new(slot, pos, cx.config.velocity_window_us);
-        self.notes.touch = Some(NoteTouch { track, id, stack, banner: false, from });
+        self.notes.touch = Some(NoteTouch { track, id, stack, row, banner: false, from });
     }
 
     /// True if the finger swipes a card or scrolls the list rather than moving the panel.
@@ -138,7 +141,7 @@ impl crate::panel::Panel {
         let d = touch.track.moved();
         if touch.track.axis.is_none() && !panel_moved {
             let at_end = touch.from >= layout.scroll_max - 0.5;
-            if touch.id.is_some() && d.x.abs() > threshold && d.x.abs() > d.y.abs() {
+            if (touch.id.is_some() || touch.row.is_some()) && d.x.abs() > threshold && d.x.abs() > d.y.abs() {
                 touch.track.axis = Some(Axis::Horizontal);
             } else if d.y.abs() > threshold
                 && d.y.abs() >= d.x.abs()
@@ -152,6 +155,11 @@ impl crate::panel::Panel {
         match touch.track.axis {
             Some(Axis::Horizontal) => {
                 touch.track.velocity.push(t_us, d.x);
+                if let Some(row) = touch.row {
+                    self.notes.row_x = Some((row, d.x));
+                    cx.redraw();
+                    return true;
+                }
                 for id in self.notes.swiped(kit.notes) {
                     if let Some(note) = kit.notes.list.iter_mut().find(|n| n.id == id) {
                         note.x.hold(d.x);
@@ -175,6 +183,20 @@ impl crate::panel::Panel {
         let Some(touch) = self.notes.touch.take() else { return false };
         let Some((panel, layout)) = self.notes_now(cx, kit, paint, now) else { return false };
         if self.notes_scroll_release(cx, &layout, (touch.track.axis == Some(Axis::Vertical)).then(|| touch.track.velocity.velocity()), now) {
+            return true;
+        }
+        if touch.track.axis == Some(Axis::Horizontal)
+            && let Some(row) = touch.row
+        {
+            let velocity = touch.track.velocity.velocity();
+            let x = self.notes.row_x.take().map_or(0.0, |(_, x)| x);
+            let flick = velocity.abs() / cx.mm(1.0) > cx.config.edge_flick_mm_s && velocity.signum() == x.signum();
+            if (x.abs() > note_w(cx.viewport) as f64 / 3.0 || flick)
+                && let Some(r) = kit.attention.get(row)
+            {
+                cx.fx.push(Fx::AttentionDrop(r.window.clone()));
+            }
+            cx.redraw();
             return true;
         }
         if touch.track.axis == Some(Axis::Horizontal) {
@@ -331,6 +353,7 @@ impl crate::panel::Panel {
 
     pub(crate) fn notes_cancel(&mut self, cx: &Cx, kit: &mut PageKit, paint: &mut Paint) {
         let now = Instant::now();
+        self.notes.row_x = None;
         if let Some((_, layout)) = self.notes_now(cx, kit, paint, now) {
             self.notes_scroll_release(cx, &layout, None, now);
         }

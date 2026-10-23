@@ -355,7 +355,9 @@ impl crate::panel::Panel {
             let at = panel.loc + Point::from((LIST_PAD + 4, LIST_PAD + mid(title.size.h)));
             elements.extend(title.shell(&mut *draw.renderer, at, scale, 1.0));
             for (i, (rect, row)) in layout.rows.iter().zip(&kit.attention).enumerate() {
-                elements.extend(attention_row(draw, row, *rect));
+                let x = self.notes.row_x.filter(|(r, _)| *r == i).map_or(0.0, |(_, x)| x);
+                let at = Rectangle::new(rect.loc + Point::from((x.round() as i32, 0)), rect.size);
+                elements.extend(attention_row(draw, row, at, fade(x, rect.size.w)));
                 if chosen == Some(Pick::Row(i)) {
                     elements.extend(ring(draw, *rect));
                 }
@@ -473,7 +475,7 @@ impl Subline {
 }
 
 /// A window waiting for attention: its app's icon, its title, and its grid's number.
-fn attention_row<R>(draw: &mut Draw<R>, row: &crate::attention::Row, rect: Rectangle<i32, Logical>) -> Vec<ShellElement<R>>
+fn attention_row<R>(draw: &mut Draw<R>, row: &crate::attention::Row, rect: Rectangle<i32, Logical>, alpha: f32) -> Vec<ShellElement<R>>
 where
     R: Renderer + ImportAll + ImportMem,
     R::TextureId: Clone + Send + 'static,
@@ -487,21 +489,21 @@ where
     if let Some(grid) = row.grid {
         let l = paint.label(&tr!("attention-grid", n = grid), FONT_LABEL, pal().dim_cool, scale);
         right -= l.size.w;
-        elements.extend(l.shell(renderer, Point::from((right, rect.loc.y + (ROW_H - l.size.h) / 2)), scale, 1.0));
+        elements.extend(l.shell(renderer, Point::from((right, rect.loc.y + (ROW_H - l.size.h) / 2)), scale, alpha));
         right -= ICON_GAP;
     }
     let text_x = icon.loc.x + ROW_ICON + ICON_GAP;
     let title = if row.title.is_empty() { row.app_id.clone().unwrap_or_default() } else { row.title.clone() };
     let l = paint.block(&title, FONT_BODY, pal().white, scale, Block { width: (right - text_x).max(1), lines: 1, bold: false });
-    elements.extend(l.shell(renderer, Point::from((text_x, rect.loc.y + (ROW_H - l.size.h) / 2)), scale, 1.0));
+    elements.extend(l.shell(renderer, Point::from((text_x, rect.loc.y + (ROW_H - l.size.h) / 2)), scale, alpha));
     match row.app_id.as_deref().and_then(|id| icons.get(id, px).ready()) {
-        Some(i) => elements.extend(i.shell(renderer, icon, scale, 1.0)),
+        Some(i) => elements.extend(i.shell(renderer, icon, scale, alpha)),
         None => {
             let color = crate::icons::app_color(row.app_id.as_deref()).map(|c| (c * 255.0).round() as u8);
-            elements.extend(paint.rounded(icon.size, 6, color, scale).shell(renderer, icon.loc, scale, 1.0));
+            elements.extend(paint.rounded(icon.size, 6, color, scale).shell(renderer, icon.loc, scale, alpha));
         }
     }
-    elements.extend(paint.rounded(rect.size, crate::parts::radius(RADIUS), role(Role::NotesCard), scale).shell(renderer, rect.loc, scale, 1.0));
+    elements.extend(paint.rounded(rect.size, crate::parts::radius(RADIUS), role(Role::NotesCard), scale).shell(renderer, rect.loc, scale, alpha));
     elements
 }
 

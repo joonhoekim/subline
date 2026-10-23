@@ -166,7 +166,7 @@ impl Compositor {
         wait_for("the long press", || (self.state().long_presses_waiting == 0).then_some(()));
     }
 
-    fn launch(size: &str, rotation: u32, args: &[&str], envs: &[(&str, &Path)], config: Option<&str>) -> Self {
+    pub fn launch(size: &str, rotation: u32, args: &[&str], envs: &[(&str, &Path)], config: Option<&str>) -> Self {
         static N: AtomicU32 = AtomicU32::new(0);
         let dir = std::env::temp_dir().join(format!(
             "subline-test-{}-{}",

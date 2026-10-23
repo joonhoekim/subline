@@ -2,7 +2,7 @@
 //! flashing taskbar button). They wait at the top of the notifications tab until the person goes
 //! to them, or they close.
 
-use smithay::desktop::Window;
+use smithay::{desktop::Window, reexports::wayland_server::Resource};
 
 use crate::{ipc::ipc_window, state::Subline};
 
@@ -45,6 +45,12 @@ impl Subline {
         if let Some(window) = self.attention.iter().find(|w| w.toplevel().is_some_and(|t| *t.wl_surface() == surface)).cloned() {
             self.attention_drop(&window);
         }
+    }
+
+    /// The process `window`'s client runs in.
+    pub fn window_pid(&self, window: &Window) -> Option<u32> {
+        let client = window.toplevel()?.wl_surface().client()?;
+        client.get_credentials(&self.display_handle).ok().map(|c| c.pid as u32)
     }
 
     pub fn attention_rows(&self) -> Vec<Row> {

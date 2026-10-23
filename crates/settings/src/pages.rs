@@ -299,6 +299,7 @@ pub static PAGES: &[Page] = &[
         groups: &[
             Group { title: || tr!("panel-tabs"), keys: &["panel.calendar_tab", "panel.system_tab", "panel.media_tab", "panel.tray_tab"] },
             Group { title: || tr!("panel-system"), keys: &["panel.system_style", "monitor.sensors"] },
+            Group { title: || tr!("panel-attention"), keys: &["attention.raise", "attention.swipe", "notifications.find_by_pid"] },
         ],
         build: knobs::page,
     },

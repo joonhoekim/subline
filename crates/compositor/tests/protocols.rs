@@ -518,6 +518,76 @@ fn the_notifications_tab_goes_to_a_window_waiting_for_attention() {
     assert!(state.attention.is_empty());
 }
 
+/// With `attention.raise` a window called without the right comes forward all the same.
+#[test]
+fn with_attention_raise_a_window_comes_forward_anyway() {
+    let compositor = Compositor::start_configured("1280x800", 0, "version = 1\n[attention]\nraise = true\n");
+    let (mut chat, room, chat_seat) = keyed_window(&compositor, "test.chat");
+    wait_for("the chat focused", || (compositor.focused_app()? == "test.chat").then_some(()));
+    let (_browser, _page, _) = keyed_window(&compositor, "test.browser");
+    wait_for("the browser focused", || (compositor.focused_app()? == "test.browser").then_some(()));
+    let none = token(&mut chat, &room, &chat_seat, None);
+    activate(&mut chat, none, &room);
+    wait_for("the chat forward", || (compositor.focused_app()? == "test.chat").then_some(()));
+    assert!(compositor.state().attention.is_empty());
+}
+
+/// With `attention.swipe` a row swiped sideways leaves the list; the window stays where it is.
+#[test]
+fn with_attention_swipe_a_row_swiped_away_leaves() {
+    let compositor = Compositor::start_configured("1280x800", 0, "version = 1\n[attention]\nswipe = true\n");
+    let (mut chat, room, chat_seat) = keyed_window(&compositor, "test.chat");
+    wait_for("the chat focused", || (compositor.focused_app()? == "test.chat").then_some(()));
+    let (_browser, _page, _) = keyed_window(&compositor, "test.browser");
+    wait_for("the browser focused", || (compositor.focused_app()? == "test.browser").then_some(()));
+    let none = token(&mut chat, &room, &chat_seat, None);
+    activate(&mut chat, none, &room);
+    wait_for("the chat waits", || (compositor.state().attention.len() == 1).then_some(()));
+    compositor.action(subline_ipc::Action::Notifications);
+    compositor.wait_still();
+    // The row lies under the tab header and "Attention", at y 130 to 174 of 800.
+    let swipe: Vec<_> = (0..12).map(|i| (i * 8000, 0.4 + i as f64 * 0.03, 152.0 / 800.0)).collect();
+    compositor.replay_finger(&swipe);
+    wait_for("swiped away", || compositor.state().attention.is_empty().then_some(()));
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.browser"));
+}
+
+/// With `notifications.find_by_pid` a notification with nothing to do goes to a window of the
+/// process that sent it, whatever its app is called.
+#[test]
+fn with_find_by_pid_a_notification_goes_to_its_senders_window() {
+    let bus = common::Bus::start();
+    let compositor = Compositor::launch(
+        "1280x800",
+        0,
+        &["--notifications"],
+        &[("DBUS_SESSION_BUS_ADDRESS", std::path::Path::new(&bus.address))],
+        Some("version = 1\n[notifications]\nfind_by_pid = true\n"),
+    );
+    let (_sender, _surface, _) = keyed_window(&compositor, "test.sender");
+    wait_for("the sender focused", || (compositor.focused_app()? == "test.sender").then_some(()));
+    compositor.action(subline_ipc::Action::Home);
+    wait_for("home", || (compositor.state().view == subline_ipc::View::Home).then_some(()));
+
+    let conn = zbus::blocking::connection::Builder::address(bus.address.as_str()).unwrap().build().unwrap();
+    let notify = || {
+        conn.call_method(
+            Some("org.freedesktop.Notifications"),
+            "/org/freedesktop/Notifications",
+            Some("org.freedesktop.Notifications"),
+            "Notify",
+            &("Somebody", 0u32, "", "Hello", "", Vec::<String>::new(), std::collections::HashMap::<String, zbus::zvariant::Value>::new(), -1i32),
+        )
+        .ok()
+    };
+    wait_for("notified", notify);
+    wait_for("listed", || (compositor.state().notification_list.len() == 1).then_some(()));
+    compositor.action(subline_ipc::Action::Notifications);
+    compositor.wait_still();
+    compositor.send(Request::KeyTap { code: 28 });
+    wait_for("its window", || (compositor.state().view == subline_ipc::View::Ribbon && compositor.focused_app()? == "test.sender").then_some(()));
+}
+
 /// Home's icon for `id`, tapped.
 fn tap_home_app(compositor: &Compositor, id: &str) {
     if compositor.state().view != subline_ipc::View::Home {

@@ -35,7 +35,7 @@ impl Server {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn notify(
+    async fn notify(
         &self,
         app_name: String,
         replaces_id: u32,
@@ -45,7 +45,14 @@ impl Server {
         actions: Vec<String>,
         hints: HashMap<String, OwnedValue>,
         expire_timeout: i32,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+        #[zbus(connection)] conn: &zbus::Connection,
     ) -> u32 {
+        // Asked now, while the sender (notify-send, say) is still there.
+        let pid = match (header.sender(), zbus::fdo::DBusProxy::new(conn).await) {
+            (Some(sender), Ok(bus)) => bus.get_connection_unix_process_id(sender.clone().into()).await.ok(),
+            _ => None,
+        };
         let id = if replaces_id != 0 { replaces_id } else { self.next.fetch_add(1, Ordering::Relaxed) };
         let text = |key: &str| hints.get(key).and_then(|v| v.downcast_ref::<&str>().ok()).filter(|s| !s.is_empty()).map(str::to_owned);
         let flag = |key: &str| hints.get(key).and_then(|v| v.downcast_ref::<bool>().ok()).unwrap_or(false);
@@ -58,6 +65,7 @@ impl Server {
             image,
             icon: icon.map(|s| s.strip_prefix("file://").map(str::to_owned).unwrap_or(s)),
             desktop: text("desktop-entry"),
+            pid,
             summary: plain(&summary),
             body: plain(&body),
             actions: actions.chunks_exact(2).map(|p| (p[0].clone(), p[1].clone())).collect(),

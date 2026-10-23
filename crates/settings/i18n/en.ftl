@@ -26,6 +26,7 @@ page-control-center-words = control center tiles icons order hide lock input pad
 page-input-pad = Input Pad
 page-input-pad-words = external display monitor keyboard touchpad trackpad swipe pinch tap drag pointer
 strip-monitor = Resource Monitor
+panel-attention = Attention and Notifications
 panel-tabs = Tabs
 panel-system = System Tab
 input-pad-when = Turning On

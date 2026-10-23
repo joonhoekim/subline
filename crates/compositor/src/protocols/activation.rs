@@ -29,7 +29,7 @@ impl XdgActivationHandler for Subline {
 
     /// An app asks for one of its windows to come forward (a link opened elsewhere, a
     /// notification's action): it does, from a token that counts at most ten seconds old.
-    /// Otherwise the window asks for attention.
+    /// Otherwise the window asks for attention, unless `attention.raise` lets it come anyway.
     fn request_activation(&mut self, token: XdgActivationToken, data: XdgActivationTokenData, surface: WlSurface) {
         self.protocols.activation.remove_token(&token);
         let Some(window) = self.window_for_surface(&surface) else { return };
@@ -37,7 +37,8 @@ impl XdgActivationHandler for Subline {
             Some(parent) => parent,
             None => window,
         };
-        if data.user_data.get::<Unearned>().is_some() || data.timestamp.elapsed() > std::time::Duration::from_secs(10) {
+        let earned = data.user_data.get::<Unearned>().is_none() && data.timestamp.elapsed() <= std::time::Duration::from_secs(10);
+        if !earned && !self.settings.flag("attention.raise") {
             self.attention_ask(target);
             return;
         }

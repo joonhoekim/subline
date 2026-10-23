@@ -10,7 +10,7 @@ subline이 내놓는 Wayland 전역과, 데스크톱 도구가 그것으로 무�
 | --- | --- | --- |
 | `wl_compositor`, `wl_subcompositor`, `wl_shm`, `wl_seat`, `wl_output`, `zxdg_output_manager_v1`, `wl_data_device_manager` | 모든 앱 | 끌어 놓기는 포인터와 손가락으로 앱 사이·한 앱 안에서 받는다. 셸 화면 위에는 놓을 곳이 없다. X11 앱과는 되지 않는다([끌어 놓기](dnd.md)) |
 | `xdg_wm_base` | 모든 앱 | 창은 격자에, 부모가 있는 창은 부모 위의 대화상자로. 전체 화면 요청을 받는다(청한 디스플레이는 그 창이 손에 든 디스플레이의 격자에 있을 때만 따른다, [전체 화면](fullscreen.md)). 최대화·최소화 요청은 받지 않는다 |
-| `xdg_activation_v1` | 링크 열기, 알림 동작 | 10초 안의 토큰만 창을 앞으로 부른다. 앱이 청한 토큰은 키보드를 가진 앱이 그 뒤의 입력 이벤트 serial을 붙여 청했을 때만 쓸 수 있다(뒤에 있는 앱이 스스로 앞으로 나오지 못한다). subline이 만든 토큰(알림 동작, 앱 실행 때 넘긴 것([홈 화면](home.md)의 이미 떠 있는 앱))은 늘 쓴다. 샌드박스 앱도 같은 규칙이다. 쓸 수 없거나 10초가 지난 토큰으로 창을 부르면 그 창으로 가지 않고 **주의 요청**(Attention) 표시를 단다(작업 표시줄의 깜빡임, 2026-10-23 사람 결정, [상단 엣지](top-edge.md)). 그 창에 이미 키보드가 있으면 달지 않는다 |
+| `xdg_activation_v1` | 링크 열기, 알림 동작 | 10초 안의 토큰만 창을 앞으로 부른다. 앱이 청한 토큰은 키보드를 가진 앱이 그 뒤의 입력 이벤트 serial을 붙여 청했을 때만 쓸 수 있다(뒤에 있는 앱이 스스로 앞으로 나오지 못한다). subline이 만든 토큰(알림 동작, 앱 실행 때 넘긴 것([홈 화면](home.md)의 이미 떠 있는 앱))은 늘 쓴다. 샌드박스 앱도 같은 규칙이다. 쓸 수 없거나 10초가 지난 토큰으로 창을 부르면 그 창으로 가지 않고 **주의 요청**(Attention) 표시를 단다(작업 표시줄의 깜빡임, 2026-10-23 사람 결정, [상단 엣지](top-edge.md)). 그 창에 이미 키보드가 있으면 달지 않는다. `attention.raise`를 켜면 그런 토큰으로도 앞으로 나온다(기본 끔) |
 | `zwp_text_input_manager_v3` | GTK·Qt 입력란 | 화상 키보드와 한글 조합, 외부 입력기가 쓴다([OSK](osk.md)) |
 | `wp_viewporter`, `wp_fractional_scale_manager_v1`, `wp_single_pixel_buffer_manager_v1`, `wp_content_type_manager_v1` | 동영상, HiDPI 앱 | content-type은 받기만 하고 아직 쓰지 않는다 |
 | `wp_presentation` | 동영상, 게임 | 기기에서는 vblank의 하드웨어 시각([디스플레이·성능](display.md)) |
