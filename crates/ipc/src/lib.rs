@@ -707,6 +707,9 @@ pub struct ShellState {
     /// The clipboard history, and its panel on the focused display while it is out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clipboard: Option<ClipboardState>,
+    /// Windows that asked for attention, by id, newest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attention: Vec<u64>,
     /// Picture in picture windows, the one in front last.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pip: Vec<PipState>,

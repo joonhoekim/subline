@@ -70,6 +70,7 @@ impl XdgShellHandler for Subline {
         if let Some(window) = self.window_for_surface(surface.wl_surface()) {
             self.emit(Event::WindowClosed { id: window_id(&window) });
             self.launch_window_gone(window_id(&window));
+            self.attention_drop(&window);
             let ghost = self.window_ghost(&window);
             self.remove_window_anywhere(&window);
             self.shell_changed();

@@ -535,6 +535,7 @@ impl Subline {
             chooser: self.chooser_state(),
             tray: None,
             clipboard: None,
+            attention: self.attention.iter().map(window_id).collect(),
             pip: self.pip_state(),
         }
     }

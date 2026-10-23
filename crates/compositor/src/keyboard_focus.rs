@@ -65,6 +65,7 @@ impl Subline {
         let keyboard = self.keyboard();
         if keyboard.current_focus() != focus {
             keyboard.set_focus(self, focus, SERIAL_COUNTER.next_serial());
+            self.attention_seen();
             self.pointer_refocus();
         }
     }

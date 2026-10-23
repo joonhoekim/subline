@@ -463,6 +463,28 @@ fn only_the_app_with_the_keyboard_hands_out_tokens_that_activate() {
     assert_eq!(compositor.focused_app().as_deref(), Some("test.browser"), "the chat in the background stays there");
 }
 
+/// An app in the background that calls its window without the right to waits for attention, until
+/// the keyboard goes to it.
+#[test]
+fn a_window_called_without_the_right_asks_for_attention() {
+    let compositor = Compositor::start_rotated("1280x800", 0);
+    let (mut chat, room, chat_seat) = keyed_window(&compositor, "test.chat");
+    wait_for("the chat focused", || (compositor.focused_app()? == "test.chat").then_some(()));
+    let chat_id = compositor.state().focused_window.unwrap();
+    let (_browser, _page, _) = keyed_window(&compositor, "test.browser");
+    wait_for("the browser focused", || (compositor.focused_app()? == "test.browser").then_some(()));
+    assert!(compositor.state().attention.is_empty());
+
+    let none = token(&mut chat, &room, &chat_seat, None);
+    activate(&mut chat, none, &room);
+    wait_for("the chat waits", || (compositor.state().attention == [chat_id]).then_some(()));
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.browser"), "it does not come forward");
+
+    compositor.action(subline_ipc::Action::FocusColumnLeft);
+    wait_for("the chat focused", || (compositor.focused_app()? == "test.chat").then_some(()));
+    wait_for("seen", || compositor.state().attention.is_empty().then_some(()));
+}
+
 /// Home's icon for `id`, tapped.
 fn tap_home_app(compositor: &Compositor, id: &str) {
     if compositor.state().view != subline_ipc::View::Home {
