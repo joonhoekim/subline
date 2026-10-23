@@ -297,3 +297,33 @@ fn a_note_coming_while_the_panel_shows_goes_on_top_without_a_banner() {
     assert!(state.notifications);
     assert_eq!(state.notification_list.iter().map(|n| n.id).collect::<Vec<_>>(), [second, first]);
 }
+
+/// With the panel out, the arrows choose a card, Enter does its default action and Delete lets
+/// one go; a stack opens on Enter.
+#[test]
+fn the_arrows_and_enter_work_the_list() {
+    let bus = Bus::start();
+    let compositor = start(&bus);
+    let mut monitor = bus.monitor();
+    let chat: Vec<u32> = (1..=2).map(|i| bus.notify_as("Chat", 0, &format!("Message {i}"), "hi", "['default', 'Open']")).collect();
+    let mail = bus.notify_as("Mail", 0, "Inbox", "one new", "['default', 'Open']");
+    wait_for("listed", || (compositor.state().notification_list.len() == 3).then_some(()));
+    compositor.action(Action::Notifications);
+    compositor.wait_still();
+    let key = |code: u32| {
+        compositor.send(Request::KeyTap { code });
+    };
+
+    // Down, Delete: Mail's, the newest, goes.
+    key(108);
+    key(111);
+    signals(&mut monitor, &[&format!("NotificationClosed (uint32 {mail}, uint32 2)")]);
+    compositor.wait_still();
+    // Chat's stack is the first now: Enter opens it, Down and Enter act on its second card.
+    key(28);
+    compositor.wait_still();
+    assert!(compositor.state().notifications, "opening a stack keeps the panel out");
+    key(108);
+    key(28);
+    signals(&mut monitor, &[&format!("ActionInvoked (uint32 {}, 'default')", chat[0])]);
+}

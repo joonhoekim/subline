@@ -86,6 +86,8 @@ clipboard-days = { $n }일
 ## 알림
 
 notify-title = 알림
+attention-title = 주의 요청
+attention-grid = 격자 { $n }
 notify-none = 알림 없음
 notify-clear-all = 모두 지우기
 notify-fold = 접기

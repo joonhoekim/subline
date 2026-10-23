@@ -485,6 +485,39 @@ fn a_window_called_without_the_right_asks_for_attention() {
     wait_for("seen", || compositor.state().attention.is_empty().then_some(()));
 }
 
+/// The notifications tab lists the windows waiting for attention above the notifications; the
+/// arrows and Enter go to one on another grid and focus it.
+#[test]
+fn the_notifications_tab_goes_to_a_window_waiting_for_attention() {
+    let compositor = Compositor::start_rotated("1280x800", 0);
+    let (mut chat, room, chat_seat) = keyed_window(&compositor, "test.chat");
+    wait_for("the chat focused", || (compositor.focused_app()? == "test.chat").then_some(()));
+    compositor.send(Request::SendToGrid(2));
+    compositor.send(Request::Grid(1));
+    let (_browser, _page, _) = keyed_window(&compositor, "test.browser");
+    wait_for("the browser focused", || (compositor.focused_app()? == "test.browser").then_some(()));
+    let none = token(&mut chat, &room, &chat_seat, None);
+    activate(&mut chat, none, &room);
+    wait_for("the chat waits", || (compositor.state().attention.len() == 1).then_some(()));
+
+    let shot = |name: &str| {
+        if let Some(dir) = std::env::var_os("SUBLINE_TEST_SHOTS") {
+            compositor.send(Request::Screenshot { path: std::path::Path::new(&dir).join(name), output: None, shown: false });
+        }
+    };
+    compositor.wait_still();
+    shot("attention-strip.png");
+    compositor.action(subline_ipc::Action::Notifications);
+    compositor.send(Request::KeyTap { code: 108 });
+    compositor.wait_still();
+    shot("attention.png");
+    compositor.send(Request::KeyTap { code: 28 });
+    wait_for("the chat focused", || (compositor.focused_app()? == "test.chat").then_some(()));
+    let state = compositor.state();
+    assert_eq!(state.displays[0].grid, 1, "on its grid");
+    assert!(state.attention.is_empty());
+}
+
 /// Home's icon for `id`, tapped.
 fn tap_home_app(compositor: &Compositor, id: &str) {
     if compositor.state().view != subline_ipc::View::Home {

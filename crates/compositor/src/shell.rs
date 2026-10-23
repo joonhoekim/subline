@@ -261,7 +261,7 @@ impl Subline {
                     return;
                 }
                 if !self.desk().shell.panel.is_open(kind) && self.strip_tray_at(x) {
-                    self.panel_open_tab(crate::panel::PageId::Tray);
+                    self.panel_open_dot();
                     return;
                 }
                 if self.desk().shell.panel.shown(kind) {

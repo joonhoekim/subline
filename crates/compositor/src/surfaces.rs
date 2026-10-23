@@ -115,6 +115,8 @@ pub enum Fx {
     /// A notification's action, or the notification itself, by its key.
     NoteActivate(u32, Option<String>),
     NotesClear,
+    /// A window waits for attention no longer.
+    AttentionDrop(smithay::desktop::Window),
     /// A screenshot once the panels are out of the picture.
     Screenshot,
     /// The settings app, on the page named.
@@ -259,6 +261,7 @@ impl Subline {
                 Fx::WakeAt(at) => self.wake_at(at),
                 Fx::NoteActivate(id, key) => self.notes_activate(id, key),
                 Fx::NotesClear => self.notes_clear(),
+                Fx::AttentionDrop(window) => self.attention_drop(&window),
                 Fx::Screenshot => self.screenshot_soon(),
                 Fx::OpenSettings(page) => self.open_settings(page),
                 Fx::Settings(changes) => self.settings_set(&changes),

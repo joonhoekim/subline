@@ -266,6 +266,8 @@ pub struct PageKit<'a> {
     pub cc: Option<crate::control_center::CcFacts>,
     /// Made only while the clipboard panel shows.
     pub clip: Option<crate::clipboard::ClipFacts>,
+    /// Windows waiting for attention, at the top of the notifications.
+    pub attention: Vec<crate::attention::Row>,
 }
 
 impl Panel {
@@ -295,6 +297,7 @@ impl Panel {
                 true
             }
             (PageId::Notifications, PageInput::Scroll { pos, delta }) => self.notes_scroll(cx, kit, paint, pos, delta.y),
+            (PageId::Notifications, PageInput::Key { sym, mods }) => self.notes_key(cx, kit, paint, sym, mods),
             (PageId::Media, input) => self.media_input(cx, kit, paint, input),
             (PageId::Calendar, input) => self.calendar_input(cx, kit, paint, input),
             (PageId::Tray, input) => self.tray_input(cx, kit, paint, input),
@@ -313,7 +316,7 @@ impl Panel {
             (PageId::ControlCenter, PageInput::Scroll { delta, .. }) => self.cc_scroll(cx, kit, paint, delta.y),
             (PageId::ControlCenter, PageInput::Key { sym, mods }) => self.cc_key(cx, sym, mods),
             (PageId::ControlCenter, PageInput::KeyUp { sym }) => self.cc_key_up(cx, sym),
-            (_, PageInput::Key { .. } | PageInput::KeyUp { .. }) => false,
+            (PageId::Notifications, PageInput::KeyUp { .. }) => false,
         }
     }
 
@@ -647,8 +650,9 @@ impl Subline {
     pub fn with_panel<T>(&mut self, here: &Here, cc: bool, f: impl FnOnce(&mut Panel, &mut Cx, &mut PageKit, &mut Paint, &mut crate::icons::Icons) -> T) -> T {
         let cc = cc.then(|| self.cc_facts());
         let clip = self.displays.list.get(here.display).is_some_and(|d| d.desk.shell.panel.shown(PanelKind::Clipboard)).then(|| self.clip_facts());
+        let attention = self.attention_rows();
         self.parts(here, |p| {
-            let mut kit = PageKit { notes: &mut *p.notes, providers: &mut *p.providers, cc, clip };
+            let mut kit = PageKit { notes: &mut *p.notes, providers: &mut *p.providers, cc, clip, attention };
             f(&mut p.desk.shell.panel, &mut p.cx, &mut kit, &mut *p.paint, &mut *p.icons)
         })
     }

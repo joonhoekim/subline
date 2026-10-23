@@ -154,6 +154,8 @@ pub struct StripIcon {
     pub window: Window,
     pub shown: bool,
     pub focused: bool,
+    /// It asks for attention.
+    pub waiting: bool,
 }
 
 #[derive(Default)]
@@ -274,6 +276,8 @@ pub struct StripFacts {
     pub maps: Vec<GridFacts>,
     /// A tray item asks for attention.
     pub attention: bool,
+    /// Windows that ask for attention.
+    pub waiting: Vec<Window>,
 }
 
 impl Strip {
@@ -292,10 +296,11 @@ impl Strip {
         let notes = facts.notes;
         let count_w = if notes > 0 { BOX.max(8 + 7 * notes.to_string().len() as i32) } else { 0 };
         let count_gap = if count_w > 0 { 2 * ICON_GAP } else { 0 };
-        let dot_w = if facts.attention { TRAY_DOT + 2 * ICON_GAP } else { 0 };
-
         let ws = &layout.workspaces()[layout.active_workspace()];
         let columns = if cx.settings.flag("strip.ribbon_icons") { ws.columns() } else { &[] };
+        let away = facts.waiting.iter().any(|w| !columns.iter().any(|c| c.window == *w));
+        let dot = facts.attention || away;
+        let dot_w = if dot { TRAY_DOT + 2 * ICON_GAP } else { 0 };
         let room = (status.loc.x - left_end - 4 * PAD - count_w - count_gap - dot_w).max(0);
         let fit = ((room + ICON_GAP) / (ICON + ICON_GAP)).max(1) as usize;
         let active = ws.active_column();
@@ -314,7 +319,7 @@ impl Strip {
         let left = view.loc.x + (view.size.w - width - gap - count_w - dot_w) / 2;
         let count = (count_w > 0).then(|| (Rectangle::new((left + width + gap, boxes_y).into(), (count_w, BOX).into()), notes));
         let after = left + width + gap + count_w;
-        let tray = facts.attention.then(|| Rectangle::new((after + if n > 0 || count_w > 0 { 2 * ICON_GAP } else { 0 }, view.loc.y + (STRIP_H - TRAY_DOT) / 2).into(), (TRAY_DOT, TRAY_DOT).into()));
+        let tray = dot.then(|| Rectangle::new((after + if n > 0 || count_w > 0 { 2 * ICON_GAP } else { 0 }, view.loc.y + (STRIP_H - TRAY_DOT) / 2).into(), (TRAY_DOT, TRAY_DOT).into()));
         let icons: Vec<StripIcon> = shown_cols
             .iter()
             .zip(0..)
@@ -327,6 +332,7 @@ impl Strip {
                     window: c.window.clone(),
                     shown,
                     focused: first + i as usize == active,
+                    waiting: facts.waiting.contains(&c.window),
                 }
             })
             .collect();
@@ -470,6 +476,10 @@ impl Strip {
                 Some(i) => elements.extend(i.shell(renderer, icon.rect, scale, 1.0)),
                 None => solids.push((icon.rect, crate::icons::app_color(app_id.as_deref()))),
             }
+            if icon.waiting {
+                let mark = Rectangle::<i32, Logical>::new((icon.rect.loc.x + ICON - TRAY_DOT / 2 - 1, icon.rect.loc.y - TRAY_DOT / 2 + 1).into(), (TRAY_DOT, TRAY_DOT).into());
+                elements.extend(paint.rounded(mark.size, TRAY_DOT / 2, crate::look::pal().amber, scale).shell(renderer, mark.loc, scale, 1.0));
+            }
             if icon.focused {
                 let bar = Rectangle::new((icon.rect.loc.x, view.loc.y + STRIP_H - 4).into(), (ICON, 2).into());
                 solids.push((bar, role_f32(Role::StripFocusBar)));
@@ -589,6 +599,7 @@ impl Subline {
             grids: self.grid_count(),
             maps,
             attention: self.providers.tray.attention(),
+            waiting: self.attention.clone(),
         }
     }
 
@@ -643,7 +654,7 @@ impl Subline {
                 self.request_redraw();
             }
             StripClick::Tray => {
-                self.panel_open_tab(crate::panel::PageId::Tray);
+                self.panel_open_dot();
                 self.request_redraw();
             }
             StripClick::Monitor if self.panel_tabs(PanelKind::Notifications).contains(&crate::panel::PageId::Monitor) => {
@@ -696,6 +707,15 @@ impl Subline {
 
     pub fn strip_count_at(&mut self, x: f64) -> bool {
         self.strip_layout_now().is_some_and(|l| Strip::count_at(&l, x))
+    }
+
+    /// The dot after the count: the windows asking for attention first, then the tray.
+    pub fn panel_open_dot(&mut self) {
+        if self.attention.is_empty() {
+            self.panel_open_tab(crate::panel::PageId::Tray);
+        } else {
+            self.panel_open_notifications();
+        }
     }
 
     pub fn strip_tray_at(&mut self, x: f64) -> bool {

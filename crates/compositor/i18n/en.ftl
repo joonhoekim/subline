@@ -86,6 +86,8 @@ clipboard-days = { $n } d
 ## Notifications
 
 notify-title = Notifications
+attention-title = Attention
+attention-grid = Grid { $n }
 notify-none = No notifications
 notify-clear-all = Clear all
 notify-fold = Show less

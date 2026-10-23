@@ -1,10 +1,13 @@
 use std::time::Instant;
 
-use smithay::utils::{Logical, Point};
+use smithay::{
+    input::keyboard::{Keysym, ModifiersState},
+    utils::{Logical, Point, Rectangle},
+};
 use subline_gesture::{Axis, TouchEvent};
 
 use crate::{
-    panel::PageKit,
+    panel::{PageKit, PanelKind},
     state::Subline,
     surfaces::{Cx, Fx, Here},
     text::Paint,
@@ -187,7 +190,12 @@ impl crate::panel::Panel {
             return false;
         }
         let start = touch.track.start;
-        if !kit.notes.list.is_empty() && clear_rect(panel).to_f64().contains(start) {
+        if let Some(i) = layout.rows.iter().position(|r| r.to_f64().contains(start)) {
+            self.notes_pick(cx, kit, &layout, Pick::Row(i));
+            return true;
+        }
+        let below = Rectangle::new(panel.loc + Point::from((0, layout.top)), panel.size);
+        if !kit.notes.list.is_empty() && clear_rect(below).to_f64().contains(start) {
             cx.fx.push(Fx::NotesClear);
             return true;
         }
@@ -209,6 +217,84 @@ impl crate::panel::Panel {
         }
         cx.fx.push(Fx::NoteActivate(id, key));
         true
+    }
+
+    /// The arrows choose among the attention rows and the cards, Enter does what a tap would,
+    /// Delete lets the one chosen go, Esc puts the panel in.
+    pub(crate) fn notes_key(&mut self, cx: &mut Cx, kit: &mut PageKit, paint: &mut Paint, sym: Keysym, mods: ModifiersState) -> bool {
+        if mods.ctrl || mods.alt || mods.logo {
+            return false;
+        }
+        let now = Instant::now();
+        let omega = cx.config.spring_omega;
+        let Some((_, layout)) = self.notes_now(cx, kit, paint, now) else { return false };
+        let picks = layout.picks();
+        let last = picks.len().saturating_sub(1);
+        let chosen = self.notes.chosen.map(|c| c.min(last));
+        match sym {
+            Keysym::Up | Keysym::Down if picks.is_empty() => {}
+            Keysym::Up => self.notes.chosen = Some(chosen.map_or(0, |c| c.saturating_sub(1))),
+            Keysym::Down => self.notes.chosen = Some(chosen.map_or(0, |c| (c + 1).min(last))),
+            Keysym::Return | Keysym::KP_Enter => {
+                if let Some(&pick) = picks.get(chosen.unwrap_or(0)) {
+                    self.notes_pick(cx, kit, &layout, pick);
+                }
+            }
+            Keysym::Delete => match chosen.and_then(|c| picks.get(c)) {
+                Some(&Pick::Row(i)) => cx.fx.push(Fx::AttentionDrop(kit.attention[i].window.clone())),
+                Some(&Pick::Card(i)) => {
+                    let w = note_w(cx.viewport) as f64 + 2.0 * LIST_PAD as f64;
+                    let group = layout.cards[i].stack.as_ref().filter(|s| s.stacked).map(|s| s.key.clone());
+                    let id = kit.notes.list[layout.cards[i].index].id;
+                    for note in kit.notes.list.iter_mut().filter(|n| n.id == id || group.as_ref().is_some_and(|g| n.group() == *g)) {
+                        note.x.go(w, 0.0, now, omega);
+                    }
+                }
+                None => {}
+            },
+            Keysym::Escape => {
+                self.notes.chosen = None;
+                self.settle(PanelKind::Notifications, false, now, omega);
+            }
+            _ => return false,
+        }
+        if let Some(Pick::Card(i)) = self.notes.chosen.and_then(|c| picks.get(c)).copied() {
+            let (rect, list) = (layout.pick_rect(Pick::Card(i)), layout.list);
+            let scroll = self.notes.scroll.value(now);
+            let past = if rect.loc.y < list.loc.y {
+                (rect.loc.y - list.loc.y) as f64
+            } else {
+                ((rect.loc.y + rect.size.h) - (list.loc.y + list.size.h)).max(0) as f64
+            };
+            if past != 0.0 {
+                self.notes.scroll.fit(0.0, layout.scroll_max, 0.0).slide.go((scroll + past).clamp(0.0, layout.scroll_max), 0.0, now, omega);
+            }
+        }
+        cx.redraw();
+        true
+    }
+
+    /// What a tap on `pick` does: an attention row goes to its window, a card does its default
+    /// action, a stacked group opens.
+    fn notes_pick(&mut self, cx: &mut Cx, kit: &mut PageKit, layout: &PanelLayout, pick: Pick) {
+        match pick {
+            Pick::Row(i) => {
+                cx.fx.push(Fx::GoToWindow(kit.attention[i].window.clone()));
+                self.notes.chosen = None;
+                self.settle(PanelKind::Notifications, false, Instant::now(), cx.config.spring_omega);
+            }
+            Pick::Card(i) => {
+                let card = &layout.cards[i];
+                match card.stack.as_ref().filter(|s| s.stacked) {
+                    Some(stack) => self.notes.open_group(stack.key.clone(), true, Instant::now(), cx.config.spring_omega),
+                    None => {
+                        self.notes.chosen = None;
+                        cx.fx.push(Fx::NoteActivate(kit.notes.list[card.index].id, None));
+                    }
+                }
+            }
+        }
+        cx.redraw();
     }
 
     /// True if the list was scrolling and glides on; otherwise it springs back within its ends.

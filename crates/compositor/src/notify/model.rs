@@ -218,6 +218,9 @@ pub(super) fn plain(text: &str) -> String {
 }
 
 /// A display's notification panel as it is shown and touched there.
+/// Where the page is, how tall it may be, how far scrolled, and the attention rows above it.
+pub(super) type LayoutKey = (Point<i32, Logical>, i32, u64, usize);
+
 #[derive(Default)]
 pub struct NotesView {
     /// On the panel, or on the banner where the banner is.
@@ -228,7 +231,9 @@ pub struct NotesView {
     pub(super) groups: HashMap<String, Slide>,
     /// Taller than its cards need, after one went: the panel's bottom follows the cards up.
     pub(super) height: Slide,
-    pub(super) layout: Memo<(Point<i32, Logical>, i32, u64), Rc<PanelLayout>>,
+    pub(super) layout: Memo<LayoutKey, Rc<PanelLayout>>,
+    /// What the arrows chose: an attention row, then the cards, in order.
+    pub(super) chosen: Option<usize>,
 }
 
 impl NotesView {
