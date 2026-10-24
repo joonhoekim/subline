@@ -95,6 +95,10 @@ pub enum Ask {
     CloseSecond,
     /// The text input's cursor rectangle: x, y, width, height, surface-local.
     Cursor(i32, i32, i32, i32),
+    /// Configures are heard but not drawn until `Draw`, as a slow app's.
+    Hold,
+    /// The last configure held is drawn, and those after it as they come.
+    Draw,
 }
 
 /// A window like a browser's picture in picture: a title from the start, the app's size limits,
@@ -278,6 +282,8 @@ struct State {
     moves: bool,
     /// The size to draw at while the compositor gives none.
     natural: (u32, u32),
+    /// Configures are not drawn; the last one heard waits here.
+    held: Option<Option<(u32, u32)>>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -358,6 +364,7 @@ fn run(
         configured,
         moves: pip.moves,
         natural: if pip.min.is_some() { (480, 270) } else { (256, 256) },
+        held: None,
     };
     if let Some(presented) = presented {
         state.presentation = Some((globals.bind(&qh, 1..=2, ()).expect("wp_presentation"), presented));
@@ -389,6 +396,12 @@ fn run(
                 state.dialog = Some(second);
             }
             Some(Ask::CloseSecond) => state.dialog = None,
+            Some(Ask::Hold) => state.held = Some(None),
+            Some(Ask::Draw) => {
+                if let Some(Some((w, h))) = state.held.take() {
+                    state.draw(&conn, &qh, w, h);
+                }
+            }
             None => {}
         }
         queue.flush().unwrap();
@@ -473,6 +486,10 @@ impl WindowHandler for State {
         if self.frames.is_some() && !std::mem::replace(&mut self.framing, true) {
             let surface = self.window.wl_surface();
             surface.frame(qh, smithay_client_toolkit::compositor::FrameCallbackData(surface.clone()));
+        }
+        if let Some(held) = &mut self.held {
+            *held = Some((width, height));
+            return;
         }
         if let Some((presentation, presented)) = &self.presentation {
             presentation.feedback(self.window.wl_surface(), qh, presented.clone());

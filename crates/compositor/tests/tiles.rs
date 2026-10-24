@@ -2,7 +2,7 @@ mod common;
 
 use std::{fs, sync::atomic::Ordering, time::Duration};
 
-use common::{Compositor, Events, client::TestWindow, drag, wait_for};
+use common::{Compositor, Events, client::{Ask, TestWindow}, drag, wait_for};
 use subline_ipc::{Action, Request, View};
 
 fn open(compositor: &Compositor, app: &str) -> TestWindow {
@@ -369,4 +369,73 @@ fn closed_and_gone(close: impl FnOnce(&Compositor, TestWindow, u64)) {
     assert!(state.displays[0].closing.is_empty(), "the ghost is gone");
     assert_eq!(state.displays[0].settling, [], "b rests");
     assert_eq!(cells(&compositor)[4].len(), 1);
+}
+
+const RED: (u32, [u8; 3]) = (0xffc02020, [0xc0, 0x20, 0x20]);
+const GREEN: (u32, [u8; 3]) = (0xff20a040, [0x20, 0xa0, 0x40]);
+
+fn open_colored(compositor: &Compositor, app: &str, color: u32) -> TestWindow {
+    let w = TestWindow::open(&compositor.wayland, app, color);
+    wait_for(app, || (compositor.focused_app()? == app).then_some(()));
+    wait_for("first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+    w
+}
+
+fn tile_of(compositor: &Compositor, app: &str) -> [i32; 4] {
+    cells(compositor).into_iter().flatten().find(|(a, _)| a == app).unwrap_or_else(|| panic!("{app}")).1
+}
+
+fn late(compositor: &Compositor, id: u64) -> Option<u32> {
+    compositor.state().displays[0].late.iter().find(|l| l.id == id).map(|l| l.shown)
+}
+
+#[test]
+fn a_window_late_to_draw_its_new_size_covers_it_with_its_old_look_until_it_does() {
+    let compositor = Compositor::start("1520x952");
+    let _a = open_colored(&compositor, "test.a", RED.0);
+    let b = open_colored(&compositor, "test.b", GREEN.0);
+    compositor.wait_still();
+    let id = id_of(&compositor, "test.b").unwrap();
+    let was = tile_of(&compositor, "test.b");
+
+    b.ask_now(Ask::Hold);
+    compositor.action(Action::CycleColumnWidth);
+    let now = wait_for("b's new tile", || Some(tile_of(&compositor, "test.b")).filter(|t| t != &was));
+    wait_for("b late, its old look over the new tile", || (late(&compositor, id)? == 0).then_some(()));
+    compositor.wait_still();
+    assert_eq!(late(&compositor, id), Some(0), "still waiting for b");
+    let area = compositor.state().work_area;
+    let (left, right, y) = ((area[0] + now[0]) as usize, (area[0] + now[0] + now[2]) as usize, (area[1] + now[1] + now[3] / 2) as usize);
+    let shot = compositor.screenshot();
+    assert_eq!(shot.pixel((left + 16, y)), GREEN.1, "the old look reaches the new tile's left edge");
+    assert_eq!(shot.pixel((right - 16, y)), GREEN.1, "and its right edge");
+    if left > 3 {
+        assert_eq!(shot.pixel((left - 3, y)), RED.1, "and no further");
+    }
+
+    b.ask(Ask::Draw);
+    wait_for("b drawn at the new size", || (b.drawn().0 == now[2] as u32).then_some(()));
+    compositor.wait_still();
+    assert_eq!(late(&compositor, id), None, "at rest");
+    let shot = compositor.screenshot();
+    assert_eq!(shot.pixel((left + 16, y)), GREEN.1);
+    assert_eq!(shot.pixel((right - 16, y)), GREEN.1);
+}
+
+#[test]
+fn with_motion_reduced_a_late_window_is_left_as_it_draws() {
+    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[appearance]\nreduce_motion = true\n");
+    let _a = open_colored(&compositor, "test.a", RED.0);
+    let b = open_colored(&compositor, "test.b", GREEN.0);
+    compositor.wait_still();
+    let id = id_of(&compositor, "test.b").unwrap();
+    let was = tile_of(&compositor, "test.b");
+
+    b.ask_now(Ask::Hold);
+    compositor.action(Action::CycleColumnWidth);
+    wait_for("b's new tile", || Some(tile_of(&compositor, "test.b")).filter(|t| t != &was));
+    std::thread::sleep(Duration::from_millis(200));
+    compositor.wait_still();
+    assert_eq!(late(&compositor, id), None);
+    b.ask(Ask::Draw);
 }

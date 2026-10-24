@@ -135,8 +135,10 @@ impl Subline {
             let lift = tiles.scale(&window, now);
             let (zoom, alpha) = (zoom * lift, alpha * crate::tiles::lifted_alpha(lift));
             let content = Rectangle::new(target + (geometry.loc - loc).upscale(zoom), geometry.size.upscale(zoom));
-            let turned = window_fades.turns(&window).then(|| window_fades.turned(&window, Rectangle::new(content.loc, crate::window_fades::laid_size(&window).upscale(zoom)), now)).flatten();
-            let content = turned.unwrap_or(content);
+            let laid = Rectangle::new(content.loc, crate::window_fades::laid_size(&window).upscale(zoom));
+            let turned = window_fades.turns(&window).then(|| window_fades.turned(&window, laid, now)).flatten();
+            let late = turned.is_none().then(|| window_fades.late_elements(renderer, &window, content, laid, scale.x, alpha, now)).flatten();
+            let content = turned.or(late.as_ref().map(|(rect, _)| *rect)).unwrap_or(content);
             let lit = Instant::now();
             let (focus_line, dim) = highlight.elements(renderer, settings, now, &window, content, zoom, alpha, scale.x);
             lit_time += lit.elapsed();
@@ -144,6 +146,10 @@ impl Subline {
             elements.extend(dim);
             if let Some(rect) = turned {
                 elements.extend(crate::window_fades::turned_elements(renderer, &window, rect, scale.x, alpha));
+                continue;
+            }
+            if let Some((_, late)) = late {
+                elements.extend(late);
                 continue;
             }
             if popup_window.as_ref() == Some(&window) {
@@ -169,19 +175,26 @@ impl Subline {
     }
 
     /// The window carried into the next cell on display `here`, over the cells sliding under it.
-    pub fn carried_elements<R>(&self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
+    pub fn carried_elements<R>(&mut self, here: &Here, renderer: &mut R, scale: f64) -> Vec<ShellElement<R>>
     where
         R: crate::bake::Bake,
         R::TextureId: Clone + Send + 'static,
     {
-        let Desk { camera, tiles, .. } = &*self.displays.list[here.display].desk;
+        let Subline { displays, space, window_fades, .. } = self;
+        let Desk { camera, tiles, .. } = &*displays.list[here.display].desk;
         let Some(window) = tiles.carried() else { return Vec::new() };
-        let Some(geometry) = self.space.element_geometry(window).map(|g| g.to_f64()) else { return Vec::new() };
+        let Some(geometry) = space.element_geometry(window).map(|g| g.to_f64()) else { return Vec::new() };
         let (now, view) = (here.frame, here.viewport);
         let (zoom, alpha) = (camera.zoom(now), camera.presence(now) as f32);
         let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
         let loc = geometry.loc - window.geometry().loc.to_f64();
-        let origin = (center + (loc - center).upscale(zoom) + tiles.shift(window, now)).to_physical_precise_round(Scale::from(scale));
+        let target = center + (loc - center).upscale(zoom) + tiles.shift(window, now);
+        let content = Rectangle::new(target + (geometry.loc - loc).upscale(zoom), geometry.size.upscale(zoom));
+        let laid = Rectangle::new(content.loc, crate::window_fades::laid_size(window).upscale(zoom));
+        if let Some((_, late)) = window_fades.late_elements(renderer, window, content, laid, scale, alpha, now) {
+            return late;
+        }
+        let origin = target.to_physical_precise_round(Scale::from(scale));
         window
             .render_elements::<WaylandSurfaceRenderElement<R>>(renderer, origin, Scale::from(scale), alpha)
             .into_iter()

@@ -1007,6 +1007,10 @@ pub struct DisplayGrid {
     /// Windows of its grid going fullscreen or back, each as far along as `shown` says.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub turning: Vec<Appearing>,
+    /// Windows of its grid late to draw a new size, turned to it with what they drew; `shown` is
+    /// how far the new look has come in over the old.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub late: Vec<Appearing>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -647,8 +647,10 @@ impl Subline {
             let toplevel = window.toplevel().unwrap();
             let is_active = here && Some(window) == active.as_ref();
             let full = ribbon && self.fullscreen.contains(window);
+            let size = Some((p.width, p.height).into());
+            let resized = toplevel.is_initial_configure_sent() && toplevel.with_pending_state(|s| s.size) != size;
             toplevel.with_pending_state(|state| {
-                state.size = Some((p.width, p.height).into());
+                state.size = size;
                 for s in [
                     xdg_toplevel::State::TiledLeft,
                     xdg_toplevel::State::TiledRight,
@@ -674,6 +676,9 @@ impl Subline {
             });
             if toplevel.is_initial_configure_sent() {
                 toplevel.send_pending_configure();
+            }
+            if resized && !full {
+                self.window_resized(window);
             }
             if rescale && let Some(output) = self.current_output().cloned() {
                 let scale = output.current_scale().fractional_scale();

@@ -103,6 +103,8 @@ fn a_dialog_goes_where_its_springing_parent_is_drawn() {
     let row = (y + height / 2) as usize;
     // Its right edge, past the closed window's ghost, at its new width once it has drawn it.
     p.caught_up();
+    // One slow to draw its new size (a loaded machine) turns to it, drawn otherwise till then.
+    wait_for("the parent not late", || compositor.state().displays[0].late.iter().all(|l| l.id != parent).then_some(()));
     let shot = compositor.screenshot();
     let springing = compositor.state().displays[0].settling.iter().any(|s| s.id == parent);
     let right = (0..shot.width).rev().find(|&x| shot.pixel((x, row)) == [0x30, 0x30, 0x30]).expect("the parent") as i32 + 1;
