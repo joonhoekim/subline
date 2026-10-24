@@ -312,12 +312,33 @@ impl BtDevice {
     }
 }
 
+/// power-profiles-daemon's profile, which the test may change as another client would.
+pub struct Profiles {
+    calls: Calls,
+    pub active: String,
+}
+
+#[interface(name = "net.hadess.PowerProfiles")]
+impl Profiles {
+    #[zbus(property)]
+    fn active_profile(&self) -> String {
+        self.active.clone()
+    }
+
+    #[zbus(property)]
+    fn set_active_profile(&mut self, profile: String) {
+        self.calls.lock().unwrap().push(format!("ActiveProfile {profile}"));
+        self.active = profile;
+    }
+}
+
 /// The fake system, its bus kept up as long as it lives.
 pub struct System {
     pub calls: Calls,
     pub wifi_device: DeviceState,
     pub power: PowerGate,
     pub bluez: Connection,
+    pub profiles: Connection,
     _nm: Connection,
     pub bus: Bus,
     pub dir: PathBuf,
@@ -362,9 +383,17 @@ impl System {
             .unwrap()
             .build()
             .unwrap();
+        let profiles = connection::Builder::address(bus.address.as_str())
+            .unwrap()
+            .name("net.hadess.PowerProfiles")
+            .unwrap()
+            .serve_at("/net/hadess/PowerProfiles", Profiles { calls: calls.clone(), active: "balanced".into() })
+            .unwrap()
+            .build()
+            .unwrap();
         let dir = dir.to_owned();
         fs::create_dir_all(&dir).unwrap();
-        Self { calls, wifi_device, power, bluez, _nm: nm, bus, dir }
+        Self { calls, wifi_device, power, bluez, profiles, _nm: nm, bus, dir }
     }
 
     pub fn calls(&self) -> Vec<String> {
@@ -373,6 +402,12 @@ impl System {
 
     pub fn called(&self, what: &str) -> bool {
         self.calls().iter().any(|c| c.starts_with(what))
+    }
+
+    /// Another client of power-profiles-daemon picks a profile.
+    pub fn profile_set(&self, profile: &str) {
+        let iface = self.profiles.object_server().interface::<_, Profiles>("/net/hadess/PowerProfiles").unwrap();
+        iface.get_mut().active = profile.into();
     }
 
     /// A device comes into range.

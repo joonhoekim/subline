@@ -48,6 +48,8 @@ pub enum Consumer {
     /// The panel's calendar tab.
     Calendar,
     BatteryWarning,
+    /// The power saver, which follows power-profiles-daemon's profile whoever sets it.
+    Saver,
     /// The own lock screen.
     Lock,
     /// Control center's Wi-Fi networks.
@@ -59,7 +61,7 @@ pub enum Consumer {
 }
 
 impl Consumer {
-    const ALL: [Consumer; 11] = [
+    const ALL: [Consumer; 12] = [
         Consumer::Strip,
         Consumer::StripMonitor,
         Consumer::ControlCenter,
@@ -67,6 +69,7 @@ impl Consumer {
         Consumer::Media,
         Consumer::Calendar,
         Consumer::BatteryWarning,
+        Consumer::Saver,
         Consumer::Lock,
         Consumer::WifiDetail,
         Consumer::BluetoothDetail,
@@ -84,6 +87,7 @@ impl Consumer {
             Consumer::Media => (&[Media], Duration::from_secs(1)),
             Consumer::Calendar => (&[Calendar], Duration::from_secs(60)),
             Consumer::BatteryWarning => (&[Battery], Duration::from_secs(10)),
+            Consumer::Saver => (&[Power], Duration::from_secs(10)),
             Consumer::Lock => (&[Battery, Network], Duration::from_secs(30)),
             Consumer::WifiDetail => (&[Network, WifiList], Duration::from_secs(3)),
             Consumer::BluetoothDetail => (&[Bluetooth], Duration::from_secs(2)),
@@ -656,6 +660,7 @@ impl Subline {
         let tx = updates(&self.loop_handle);
         bluez::start(tx.clone());
         self.providers.control = Some(control::start(tx));
+        self.providers.watch(Consumer::Saver, 1);
         self.providers.retime();
     }
 
@@ -685,8 +690,14 @@ impl Subline {
         // Read for the strip alone, a sample shows only as its readings: the same ones draw nothing.
         let strip_only = domain == Domain::Monitor && self.providers.watching(Consumer::Monitor) == 0;
         let before = strip_only.then(|| self.strip_readings());
-        if self.providers.apply(update) && (told || self.providers.interest.watched(domain)) && before.is_none_or(|b| b != self.strip_readings()) {
+        let changed = self.providers.apply(update);
+        if changed && (told || self.providers.interest.watched(domain)) && before.is_none_or(|b| b != self.strip_readings()) {
             self.request_redraw();
+        }
+        match domain {
+            Domain::Power if changed => self.saver_follow(),
+            Domain::Battery if changed => self.saver_battery(),
+            _ => {}
         }
         for failure in std::mem::take(&mut self.providers.failures) {
             let (app, name) = match failure {

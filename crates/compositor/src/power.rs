@@ -21,7 +21,7 @@ use subline_power::{Effect, Event, KeyAction, KeyLogind, Knobs, LidAction, Lock,
 use subline_sysinfo::Charge;
 
 use crate::{
-    providers::{Consumer, logind},
+    providers::{Consumer, SystemCommand, logind},
     state::Subline,
 };
 
@@ -69,6 +69,12 @@ pub struct Power {
     /// The logind session heard from.
     session: Option<String>,
     warned: Option<u8>,
+    /// The power saver where no power-profiles-daemon keeps it.
+    saving: bool,
+    /// The saver was turned on by the low battery, and goes off with the charger.
+    saver_auto: bool,
+    /// The battery is below `power.saver_auto` on this discharge, turned on or not.
+    saver_low: bool,
 }
 
 impl Default for Power {
@@ -108,6 +114,9 @@ impl Default for Power {
             system: None,
             session: None,
             warned: None,
+            saving: false,
+            saver_auto: false,
+            saver_low: false,
         }
     }
 }
@@ -377,6 +386,61 @@ impl Subline {
             let summary = tr!("power-battery-left", level = level);
             let body = if w <= 5 { tr!("power-charge-now") } else { tr!("power-charge") };
             self.notes_post(&tr!("power-battery"), &summary, &body, Some("battery-caution-symbolic".into()));
+        }
+    }
+
+    /// The power saver: power-profiles-daemon's power-saver profile where it runs, so its other
+    /// clients agree, else the shell's own.
+    pub fn saving(&self) -> bool {
+        self.providers.power.saver.unwrap_or(self.power.saving)
+    }
+
+    /// From the tile: the low battery no longer owns it.
+    pub fn saver_toggle(&mut self) {
+        self.power.saver_auto = false;
+        self.saver_set(!self.saving());
+    }
+
+    fn saver_set(&mut self, on: bool) {
+        self.power.saving = on;
+        if self.providers.power.saver.is_some() {
+            self.providers.power.saver = Some(on);
+            self.providers.send(SystemCommand::PowerSaver(on));
+        }
+        self.saver_follow();
+    }
+
+    /// The knobs the saver covers read as it is now.
+    pub fn saver_follow(&mut self) {
+        let on = self.saving();
+        if self.settings.saving() != on {
+            tracing::info!(on, "power saver");
+            self.settings.set_saving(on);
+            self.settings_apply();
+        }
+    }
+
+    /// Below `power.saver_auto` while discharging the saver goes on, once a discharge; the
+    /// charger takes back only what that turned on.
+    pub fn saver_battery(&mut self) {
+        let Some(battery) = self.providers.battery.filter(|_| self.power.on) else { return };
+        if battery.charge != Charge::Discharging {
+            self.power.saver_low = false;
+            if std::mem::take(&mut self.power.saver_auto) && self.saving() {
+                self.saver_set(false);
+            }
+            return;
+        }
+        let limit = self.settings.number("power.saver_auto") * 100.0;
+        if limit <= 0.0 || battery.percent > limit || self.power.saver_low {
+            return;
+        }
+        self.power.saver_low = true;
+        if !self.saving() {
+            self.power.saver_auto = true;
+            self.saver_set(true);
+            let level = battery.percent.round() as u8;
+            self.notes_post(&tr!("power-battery"), &tr!("power-saver-on"), &tr!("power-battery-left", level = level), Some("power-profile-power-saver-symbolic".into()));
         }
     }
 

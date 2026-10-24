@@ -667,6 +667,9 @@ pub struct ShellState {
     /// out for room.
     #[serde(default)]
     pub strip_monitor: Vec<String>,
+    /// The power saver is on.
+    #[serde(default)]
+    pub saving: bool,
     /// How many times a status glyph has been drawn anew.
     #[serde(default)]
     pub glyph_bakes: u64,

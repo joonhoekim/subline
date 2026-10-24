@@ -175,6 +175,7 @@ overview-settings = Settings
 ## Power
 
 power-battery = Battery
+power-saver-on = Power saver is on
 power-battery-left = { $level }% battery left
 power-charge = Connect a charger
 power-charge-now = Shutting down soon. Connect a charger now

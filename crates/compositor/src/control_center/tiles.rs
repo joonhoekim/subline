@@ -160,14 +160,8 @@ pub(super) static TILES: [TileRow; COUNT] = [
         tile: Tile::PowerSaver,
         id: "power_saver",
         name: || tr!("control-power-saver"),
-        state: |s| (s.providers.power.saver, word(s.providers.power.saver)),
-        tap: Tap::Page(|kit| {
-            let s = &mut *kit.providers;
-            if let Some(on) = s.power.saver {
-                s.power.saver = Some(!on);
-                s.send(SystemCommand::PowerSaver(!on));
-            }
-        }),
+        state: |s| (Some(s.saving()), word(Some(s.saving()))),
+        tap: Tap::Shell(|s| s.saver_toggle()),
         closes: false,
         menu: None,
         radio: None,

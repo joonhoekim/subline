@@ -214,3 +214,51 @@ fn x_held_in_the_power_menu_logs_out() {
     press(&c, 45, true);
     assert!(c.wait_exit(), "held, it does");
 }
+
+fn saving(c: &Compositor, on: bool) {
+    wait_for(&format!("the power saver {}", if on { "on" } else { "off" }), || (c.state().saving == on).then_some(()));
+}
+
+#[test]
+fn the_power_saver_tile_quiets_the_strip_monitor_and_brings_it_back() {
+    let c = Compositor::start_configured("1280x800", 0, "version = 1\n[strip]\nmonitor = true\n");
+    wait_for("the strip's readings", || (!c.state().strip_monitor.is_empty()).then_some(()));
+    c.action(subline_ipc::Action::ControlCenter);
+    c.wait_still();
+    c.cc_tap("tile:power_saver");
+    saving(&c, true);
+    let tile = c.cc().tiles.into_iter().find(|t| t.name == "power_saver").unwrap();
+    assert_eq!(tile.on, Some(true), "with no power-profiles-daemon the shell keeps it");
+    wait_for("the readings gone", || c.state().strip_monitor.is_empty().then_some(()));
+    c.cc_tap("tile:power_saver");
+    saving(&c, false);
+    wait_for("the readings back", || (!c.state().strip_monitor.is_empty()).then_some(()));
+}
+
+#[test]
+fn a_low_battery_turns_the_power_saver_on_once_and_the_charger_off() {
+    let c = Compositor::start_configured("1280x800", 0, "version = 1\n");
+    let battery = |file: &str, text: &str| fs::write(c.machine(&format!("/sys/class/power_supply/BAT0/{file}")), text).unwrap();
+    battery("capacity", "21\n");
+    wait_for("21 % read", || c.state().status.iter().any(|s| s.starts_with("battery-21")).then_some(()));
+    assert!(!c.state().saving, "above power.saver_auto (20 %)");
+    battery("capacity", "20\n");
+    saving(&c, true);
+    let note = wait_for("the notice", || c.state().notification_list.into_iter().find(|n| n.summary == "절전 모드를 켰어요"));
+    assert_eq!(note.body, "배터리 20% 남음");
+
+    battery("status", "Charging\n");
+    saving(&c, false);
+
+    battery("status", "Discharging\n");
+    battery("capacity", "18\n");
+    saving(&c, true);
+    wait_for("the banner gone", || c.state().banner.is_none().then_some(()));
+    c.action(subline_ipc::Action::ControlCenter);
+    c.wait_still();
+    c.cc_tap("tile:power_saver");
+    saving(&c, false);
+    battery("capacity", "17\n");
+    wait_for("17 % read", || c.state().status.iter().any(|s| s.starts_with("battery-17")).then_some(()));
+    assert!(!c.state().saving, "turned off by hand, it stays off for this discharge");
+}

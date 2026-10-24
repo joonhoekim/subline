@@ -517,6 +517,7 @@ impl Subline {
             status: crate::status::Status::new(&self.providers, String::new(), self.screencast.since().is_some(), Vec::new(), self.strip_clipboard()).names(),
             input_pad: self.input_pad_state(),
             strip_monitor: self.strip_readings().into_iter().map(|r| r.text).collect(),
+            saving: self.saving(),
             glyph_bakes: self.paint.glyph_bakes,
             figure_bakes: self.paint.figure_bakes,
             switcher: self.switcher.state(std::time::Instant::now()).map(|(windows, picked, shown, pick)| subline_ipc::Switcher {

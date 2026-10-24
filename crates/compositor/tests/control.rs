@@ -287,6 +287,20 @@ fn airplane_mode_and_the_microphone() {
 }
 
 #[test]
+fn the_power_saver_is_power_profiles_daemons_whoever_picks_it() {
+    let (c, system) = with_system("saver", "952x1520", &[]);
+    open(&c);
+    wait_for("the profile read", || (tile(&c, "power_saver")?.0 == Some(false)).then_some(()));
+    c.cc_tap("tile:power_saver");
+    wait_for("asked of the daemon", || system.called("ActiveProfile power-saver").then_some(()));
+    assert!(c.state().saving);
+    system.profile_set("balanced");
+    wait_for("another client's pick followed", || (!c.state().saving && tile(&c, "power_saver")?.0 == Some(false)).then_some(()));
+    system.profile_set("power-saver");
+    wait_for("and back", || c.state().saving.then_some(()));
+}
+
+#[test]
 fn the_screen_is_recorded_until_its_tile_is_tapped_again() {
     let dir = std::env::temp_dir().join(format!("subline-cc-record-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);

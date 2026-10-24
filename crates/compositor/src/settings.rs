@@ -80,10 +80,11 @@ impl Subline {
 
     /// A change that leaves the settings as they are (the shell's own write) is not applied again.
     fn settings_load(&mut self, first: bool) {
-        let (settings, warnings) = match std::fs::read_to_string(path()) {
+        let (mut settings, warnings) = match std::fs::read_to_string(path()) {
             Ok(text) => Settings::parse(&text),
             Err(_) => (Settings::default(), Vec::new()),
         };
+        settings.set_saving(self.settings.saving());
         if !first && settings == self.settings {
             return;
         }

@@ -361,6 +361,10 @@ pub static KNOBS: &[Knob] = &[
     number("lock.retry_wait", || tr!("setting-lock-retry-wait"), 30.0, 0.0, 300.0, Unit::Seconds, || tr!("setting-lock-retry-wait-about")),
     number("power.suspend_idle_min_battery", || tr!("setting-power-suspend-idle-min-battery"), 15.0, 0.0, 240.0, Unit::Minutes, || tr!("setting-power-suspend-idle-min-battery-about")),
     number("power.suspend_idle_min_ac", || tr!("setting-power-suspend-idle-min-ac"), 0.0, 0.0, 240.0, Unit::Minutes, || tr!("setting-power-suspend-idle-min-ac-about")),
+    number("power.saver_auto", || tr!("setting-power-saver-auto"), 0.2, 0.0, 0.5, Unit::Fraction, || tr!("setting-power-saver-auto-about")),
+    flag("power.saver_monitor", || tr!("setting-power-saver-monitor"), true, || tr!("setting-power-saver-monitor-about")),
+    flag("power.saver_motion", || tr!("setting-power-saver-motion"), true, || tr!("setting-power-saver-motion-about")),
+    flag("power.saver_haptics", || tr!("setting-power-saver-haptics"), true, || tr!("setting-power-saver-haptics-about")),
     Knob {
         key: "power.lid",
         title: || tr!("setting-power-lid"),
@@ -724,7 +728,12 @@ pub struct Settings {
     pub pip_rules: Vec<pip::Rule>,
     /// `[home] commands`, as written.
     pub commands: Vec<commands::Command>,
+    /// The power saver is on: the knobs it covers read as it has them. Not in the file.
+    saving: bool,
 }
+
+/// What the power saver does to a knob while its own knob says so.
+const SAVER: [(&str, &str, Value); 3] = [("strip.monitor", "power.saver_monitor", Value::Bool(false)), ("appearance.reduce_motion", "power.saver_motion", Value::Bool(true)), ("haptics.enabled", "power.saver_haptics", Value::Bool(false))];
 
 /// Control center's tiles by their names in `[control_center] tiles`, in their order when it is
 /// not given.
@@ -740,7 +749,7 @@ pub fn control_center_tiles_default() -> impl Iterator<Item = &'static str> {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), given: BTreeSet::new(), bindings: Vec::new(), workspace_names: Vec::new(), grid_names: BTreeMap::new(), grid_sizes: BTreeMap::new(), dock_pinned: Vec::new(), home_hidden: Vec::new(), background_image: String::new(), touch_output: String::new(), display_shader: String::new(), control_center_tiles: None, pip_rules: Vec::new(), commands: Vec::new() }
+        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), given: BTreeSet::new(), bindings: Vec::new(), workspace_names: Vec::new(), grid_names: BTreeMap::new(), grid_sizes: BTreeMap::new(), dock_pinned: Vec::new(), home_hidden: Vec::new(), background_image: String::new(), touch_output: String::new(), display_shader: String::new(), control_center_tiles: None, pip_rules: Vec::new(), commands: Vec::new(), saving: false }
     }
 }
 
@@ -973,10 +982,27 @@ impl Settings {
     }
 
     pub fn flag(&self, key: &str) -> bool {
-        match self.values.get(key) {
+        match self.saved(key).or_else(|| self.values.get(key)) {
             Some(Value::Bool(v)) => *v,
             _ => panic!("no flag setting {key}"),
         }
+    }
+
+    pub fn saving(&self) -> bool {
+        self.saving
+    }
+
+    pub fn set_saving(&mut self, on: bool) {
+        self.saving = on;
+    }
+
+    /// The power saver's value for `key`, while it is on and covers it.
+    fn saved(&self, key: &str) -> Option<&Value> {
+        if !self.saving {
+            return None;
+        }
+        let (_, own, value) = SAVER.iter().find(|(k, ..)| *k == key)?;
+        matches!(self.values.get(own), Some(Value::Bool(true))).then_some(value)
     }
 
     pub fn choice(&self, key: &str) -> &'static str {

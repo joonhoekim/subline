@@ -271,6 +271,7 @@ sound-no-pipewire-about = pw-dump and wpctl (WirePlumber) are needed
 
 ## Power
 
+power-saver-mode = Power saver
 power-sleep = Sleep
 power-lock = Lock
 choice-power-suspend = Sleep

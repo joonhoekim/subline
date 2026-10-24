@@ -175,6 +175,7 @@ overview-settings = 설정
 ## 전원
 
 power-battery = 배터리
+power-saver-on = 절전 모드를 켰어요
 power-battery-left = 배터리 { $level }% 남음
 power-charge = 충전기를 연결해 주세요
 power-charge-now = 곧 꺼집니다. 지금 충전기를 연결해 주세요

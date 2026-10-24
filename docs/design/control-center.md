@@ -29,7 +29,7 @@
 | `rotation_lock` | 회전 잠금 | 켜고 끄기 | — |
 | `keyboard` | 화상 키보드 | 자동 표시 뒤집기, › 는 메뉴 | — |
 | `do_not_disturb` | 방해 금지 | 켜고 끄기 | — |
-| `power_saver` | 절전 | 켜고 끄기 | — |
+| `power_saver` | 절전 | 절전 모드 켜고 끄기([전원](power.md#절전-모드-잠정): power-profiles-daemon의 프로필과 셸의 절약) | — |
 | `dark_style` | 다크 모드 | 켜고 끄기 | — |
 | `night_light` | 야간 조명 | 켜고 끄기 | — |
 | `microphone` | 마이크 | 음소거 뒤집기 | 소리 자세히 |

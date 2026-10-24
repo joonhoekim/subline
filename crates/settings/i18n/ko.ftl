@@ -271,6 +271,7 @@ sound-no-pipewire-about = pw-dump와 wpctl(WirePlumber)이 있어야 한다
 
 ## 전원
 
+power-saver-mode = 절전 모드
 power-sleep = 잠자기
 power-lock = 잠금
 choice-power-suspend = 잠자기
