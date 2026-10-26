@@ -208,6 +208,7 @@ gesture-reset-done = { $group } 제스처를 기본값으로 되돌렸다
 
 display-size = 크기
 display-rotation = 회전
+display-shader = 화면 셰이더
 display-background = 배경
 display-empty = 빈 칸
 display-hints = 힌트

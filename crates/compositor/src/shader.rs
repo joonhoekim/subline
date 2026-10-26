@@ -329,8 +329,10 @@ impl Subline {
         self.request_redraw();
     }
 
+    /// The shader as it draws now: not set aside, and not on the lock unless the settings say.
     fn shader_current(&self) -> Option<&Arc<Prepared>> {
-        self.shader.current.as_ref().filter(|_| !self.shader.aside)
+        let held = self.shader.aside || (self.lock.locked && !self.settings.flag("display.shader_lock"));
+        self.shader.current.as_ref().filter(|_| !held)
     }
 
     /// A finger or a button went down at `at`.

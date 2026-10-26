@@ -88,6 +88,7 @@ pub static PAGES: &[Page] = &[
             Group { title: || tr!("display-brightness"), keys: &["display.auto_brightness"] },
             Group { title: || tr!("display-night"), keys: &["night.enabled", "night.temperature", "night.schedule", "night.from", "night.to", "color.fade"] },
             Group { title: || tr!("display-rotation"), keys: &["display.rotation_animation"] },
+            Group { title: || tr!("display-shader"), keys: &["display.shader_lock"] },
         ],
         build: knobs::page,
     },

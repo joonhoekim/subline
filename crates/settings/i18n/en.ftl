@@ -208,6 +208,7 @@ gesture-reset-done = { $group } gestures reset to defaults
 
 display-size = Size
 display-rotation = Rotation
+display-shader = Screen Shader
 display-background = Background
 display-empty = Empty Workspaces
 display-hints = Hints

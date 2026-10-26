@@ -105,7 +105,7 @@ fn a_screen_shader_runs_on_the_gpu() {
 }
 
 /// Ctrl+Alt+Shift+Esc sets the user's shader aside and brings it back, locked or not; so does
-/// the action.
+/// the action. The lock is drawn without it unless `display.shader_lock`.
 #[test]
 fn the_emergency_key_toggles_the_screen_shader() {
     const CTRL: u32 = 29;
@@ -146,6 +146,8 @@ fn the_emergency_key_toggles_the_screen_shader() {
     wait_for("locked", || compositor.state().locked.then_some(()));
     compositor.wait_still();
     let through = |c: [u8; 3]| c.map(|v| 255 - v);
+    wait_for("the lock without the shader", || near(compositor.shown().pixel(at), compositor.screenshot().pixel(at), 2).then_some(()));
+    compositor.configure(&format!("{config}shader_lock = true\n"));
     wait_for("the lock through the shader", || near(compositor.shown().pixel(at), through(compositor.screenshot().pixel(at)), 2).then_some(()));
     chord();
     wait_for("set aside on the lock", || near(compositor.shown().pixel(at), compositor.screenshot().pixel(at), 2).then_some(()));
