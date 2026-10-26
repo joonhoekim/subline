@@ -123,6 +123,7 @@ pub fn look_label(name: &str) -> String {
         "contrast" => tr!("choice-look-contrast"),
         "terminal" => tr!("choice-look-terminal"),
         "veil" => tr!("choice-look-veil"),
+        "glass" => tr!("choice-look-glass"),
         "paper" => tr!("choice-look-paper"),
         "braun" => tr!("choice-look-braun"),
         other => tr!("choice-look-user", name = other),

@@ -1,0 +1,45 @@
+# Glass: panels that show what is under them bent at the edge as a lens bends it, lightly
+# blurred and lit along the rim. Drawn only on the GPU; veil where there is none.
+
+[colors]
+text = "#f5f6f8"
+dim = "#d3d6dc"
+muted = "#aeb2b9"
+faint = "#959aa2"
+dim_cool = "#d3d6dc"
+faint_cool = "#959aa2"
+accent = "#3584e4"
+amber = "#e5a50a"
+red = "#ed333b"
+panel = "#14161a73"
+osd = "#14161a80"
+card = "#ffffff14"
+raised = "#ffffff1f"
+field = "#ffffff14"
+track = "#ffffff38"
+hole = "#00000040"
+edge = "#ffffff38"
+lit = "#f5f6f8"
+unlit = "#ffffff38"
+ground = "#1c1f24"
+icon = "#f5f6f8"
+scrim = "#000000"
+
+[parts]
+numbers = "shell"
+meter = "bar"
+toggle = "fill"
+card = "fill"
+edge = 1
+corners = "round"
+font = "shell"
+
+[follow]
+system = "list"
+
+[glass]
+material = "liquid"
+blur = 6
+refraction = 18
+rim = 0.7
+fallback = "veil"

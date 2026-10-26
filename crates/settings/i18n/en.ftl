@@ -147,6 +147,7 @@ choice-look-terminal = Terminal
 choice-look-braun = Braun
 choice-look-paper = Paper
 choice-look-veil = Veil
+choice-look-glass = Glass
 choice-look-user = { $name } (file)
 choice-system-list = List
 choice-system-cards = Gauge cards

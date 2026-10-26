@@ -451,14 +451,14 @@ impl Dock {
             (false, false) => role(Role::DockBackdropLight),
         };
         let radius = crate::parts::radius(RADIUS_LARGE);
-        let panel = paint.rounded(backdrop.size, radius, fill, scale);
-        elements.extend(panel.shell(renderer, backdrop.loc, scale, layout.alpha));
+        let mut plain: Vec<ShellElement<R>> = paint.rounded(backdrop.size, radius, fill, scale).shell(renderer, backdrop.loc, scale, layout.alpha).into_iter().collect();
         if outline {
             let e = if looked { crate::parts::edge() } else { 1 };
             let ring = Rectangle::<i32, Logical>::new((backdrop.loc.x - e, backdrop.loc.y - e).into(), (backdrop.size.w + 2 * e, backdrop.size.h + 2 * e).into());
             let edge = paint.rounded(ring.size, radius + e, if looked { pal().edge } else { role(Role::DockOutline) }, scale);
-            elements.extend(edge.shell(renderer, ring.loc, scale, layout.alpha));
+            plain.extend(edge.shell(renderer, ring.loc, scale, layout.alpha));
         }
+        elements.extend(crate::parts::glassed(backdrop, radius, fill, scale, layout.alpha, plain));
         elements
     }
 

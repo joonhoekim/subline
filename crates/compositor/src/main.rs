@@ -17,6 +17,7 @@ mod empty;
 mod empty_art;
 mod gesture;
 mod geom;
+mod glass;
 mod field;
 mod focus;
 mod found;
@@ -187,6 +188,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         None => winit::init(&mut event_loop, fullscreen)?,
     };
     sub.caps = backend.caps();
+    // A glass look waits to know whether the GPU draws.
+    sub.look_follow();
     if sub.caps.haptics {
         sub.haptics = haptics::Haptics::open(&seat);
     }

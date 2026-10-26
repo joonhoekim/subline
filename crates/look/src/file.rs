@@ -5,12 +5,14 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::{BUILT_IN, Card, Corners, Font, Look, Meter, Numbers, Palette, Parts, Role, System, Toggle, Tone, built_in, roles};
+use crate::{BUILT_IN, Card, Corners, Font, Glass, Look, Material, Meter, Numbers, Palette, Parts, Role, System, Toggle, Tone, built_in, roles};
 
 /// Bigger than this, a look file is not read.
 pub const MAX_BYTES: u64 = 64 * 1024;
 const MAX_NAME: usize = 64;
 const COLORS: [&str; 22] = ["text", "dim", "muted", "faint", "dim_cool", "faint_cool", "accent", "amber", "red", "panel", "osd", "card", "raised", "field", "track", "hole", "edge", "lit", "unlit", "ground", "icon", "scrim"];
+/// The built-in looks that are glass, which cannot stand in for one.
+const GLASS: [&str; 1] = ["glass"];
 const PARTS: [&str; 7] = ["numbers", "meter", "toggle", "card", "edge", "corners", "font"];
 
 /// `$XDG_CONFIG_HOME/subline/look`.
@@ -77,6 +79,7 @@ pub(crate) fn parse_built_in(name: &'static str, text: &str) -> Result<Look, Str
     let blank = Look {
         palette: Palette { white: [0; 4], dim: [0; 4], muted: [0; 4], faint: [0; 4], dim_cool: [0; 4], faint_cool: [0; 4], accent: [0; 4], amber: [0; 4], red: [0; 4], panel_bg: [0; 4], osd_bg: [0; 4], card_bg: [0; 4], raised: [0; 4], field_bg: [0; 4], track: [0; 4], hole: [0; 4], edge: [0; 4], lit: [0; 4], unlit: [0; 4], ground: [0; 4], icon: [0; 4], scrim: [0; 4] },
         parts: Parts { numbers: Numbers::Shell, meter: Meter::Bar, toggle: Toggle::Fill, card: Card::Fill, edge: 1, corners: Corners::Round, font: Font::Shell },
+        glass: None,
         base: name,
         system: System::List,
         apps: Tone::Dark,
@@ -130,7 +133,15 @@ fn apply(table: &toml::Table, mut look: Look) -> Result<(Look, Vec<String>), Str
                     given.push(format!("follow.{name}"));
                 }
             }
-            other => return Err(format!("{other}: not known (base, colors, parts, follow)")),
+            "glass" => {
+                let mut glass = look.glass.unwrap_or(Glass { material: Material::Frosted, blur: 12.0, refraction: 0.0, rim: 0.3, fallback: "veil" });
+                for (name, value) in value.as_table().ok_or("glass: a table")? {
+                    glass_value(&mut glass, name, value)?;
+                    given.push(format!("glass.{name}"));
+                }
+                look.glass = Some(glass);
+            }
+            other => return Err(format!("{other}: not known (base, colors, parts, follow, glass)")),
         }
     }
     Ok((look, given))
@@ -147,6 +158,23 @@ fn part(parts: &mut Parts, name: &str, value: &toml::Value) -> Result<(), String
         "font" => parts.font = word(value, &key, &[("shell", Font::Shell), ("mono", Font::Mono)])?,
         "edge" => parts.edge = value.as_integer().filter(|w| matches!(w, 1 | 2)).ok_or("parts.edge: 1 or 2")? as i32,
         _ => return Err(format!("{key}: not a part ({})", PARTS.join(", "))),
+    }
+    Ok(())
+}
+
+fn glass_value(glass: &mut Glass, name: &str, value: &toml::Value) -> Result<(), String> {
+    let key = format!("glass.{name}");
+    let number = |most: f64| value.as_float().or(value.as_integer().map(|i| i as f64)).filter(|v| (0.0..=most).contains(v)).map(|v| v as f32).ok_or(format!("{key}: a number from 0 to {most}"));
+    match name {
+        "material" => glass.material = word(value, &key, &[("frosted", Material::Frosted), ("liquid", Material::Liquid)])?,
+        "blur" => glass.blur = number(40.0)?,
+        "refraction" => glass.refraction = number(40.0)?,
+        "rim" => glass.rim = number(1.0)?,
+        "fallback" => {
+            let names: Vec<&str> = BUILT_IN.iter().copied().filter(|n| !GLASS.contains(n)).collect();
+            glass.fallback = value.as_str().and_then(|v| names.iter().copied().find(|n| *n == v)).ok_or_else(|| format!("{key}: one of {}", names.join(", ")))?;
+        }
+        _ => return Err(format!("{key}: not known (material, blur, refraction, rim, fallback)")),
     }
     Ok(())
 }

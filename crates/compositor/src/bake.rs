@@ -125,6 +125,9 @@ pub trait Bake: Renderer + ImportAll + ImportMem + Sized {
     /// The picture a surface taken from a window had, as this renderer can draw it: the one it
     /// imported, or for the CPU a copy of its pixels made when it was taken.
     fn kept_texture(&self, state: &RendererSurfaceState, pixels: Option<&PixmanTexture>) -> Option<Self::TextureId>;
+    /// The glass slots among a frame's `elements` filled where this renderer can, from what is
+    /// behind them within `view`; elsewhere their plain fills show.
+    fn glass(&mut self, elements: &mut Vec<ShellElement<Self>>, view: Rectangle<i32, Physical>);
 }
 
 impl Bake for GlesRenderer {
@@ -147,6 +150,10 @@ impl Bake for GlesRenderer {
     fn kept_texture(&self, state: &RendererSurfaceState, _pixels: Option<&PixmanTexture>) -> Option<GlesTexture> {
         state.texture::<GlesTexture>(self.context_id()).cloned()
     }
+
+    fn glass(&mut self, elements: &mut Vec<ShellElement<Self>>, view: Rectangle<i32, Physical>) {
+        crate::glass::gles::fill(self, elements, view);
+    }
 }
 
 impl Bake for PixmanRenderer {
@@ -166,6 +173,8 @@ impl Bake for PixmanRenderer {
     fn kept_texture(&self, _state: &RendererSurfaceState, pixels: Option<&PixmanTexture>) -> Option<PixmanTexture> {
         pixels.cloned()
     }
+
+    fn glass(&mut self, _elements: &mut Vec<ShellElement<Self>>, _view: Rectangle<i32, Physical>) {}
 }
 
 /// `elements` (front to back) drawn whole onto a cleared `target`. A bake draws everything once,

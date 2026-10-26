@@ -28,6 +28,7 @@ smithay::backend::renderer::element::render_elements! {
     Baked = TextureRenderElement<<R as smithay::backend::renderer::RendererSuper>::TextureId>,
     Kept = RescaleRenderElement<TextureRenderElement<<R as smithay::backend::renderer::RendererSuper>::TextureId>>,
     Turned = CropRenderElement<RescaleRenderElement<WaylandSurfaceRenderElement<R>>>,
+    Glass = crate::glass::GlassSlot,
 }
 
 /// A display's elements, moved from its view in the space to its own origin; a mirror's also
@@ -68,6 +69,8 @@ impl Subline {
         let bakes = self.bake_counts(here.display);
         let mut laps = Laps::new(started);
         let mut elements = self.surfaces_elements(here, renderer, scale, &mut laps);
+        renderer.glass(&mut elements, here.viewport.to_physical_precise_round(scale));
+        laps.lap("glass");
         let build = started.elapsed();
         if build > self.refresh_interval() {
             let parts: Vec<String> = laps.spent.iter().filter(|(_, d)| d.as_micros() > 500).map(|(n, d)| format!("{n}={}us", d.as_micros())).collect();

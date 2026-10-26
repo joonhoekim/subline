@@ -111,6 +111,15 @@
 
 bench에 `panel-tabs`, `notifications`, `dock`, `video`(판 밑 동영상)를 유리 묶음으로 하나씩 더한다. 기준선이 호스트마다 있으므로(`perf/baseline/<호스트>.json`) 기기마다 따로 잰다. 태블릿의 GPU p90이 3 ms쯤이니 판이 열려 있는 동안 2 ms 안쪽을 목표로 한다. Liquid Glass는 흐림이 옅어서 흐리기 패스를 줄일 수 있다.
 
+### 한 것
+
+2026-10-26: 2단계와 3단계의 앞부분. 묶음의 `[glass]`(`material` = `frosted` | `liquid`, `blur`, `refraction`, `rim`, `fallback`)와 내장 묶음 `glass`, GPU가 없으면 묶음째 `fallback`. 유리 자리(`parts::glassed`가 판의 보통 칠 앞에 `glass::GlassSlot`을 둔다)를 패널, 독, OSD, 알림 카드가 낸다. `render_elements`가 `Bake::glass`를 부르고 GLES(`glass/gles.rs`)가 뒤에서부터 자리마다 뒤의 요소를 다시 그리고(흐리면 절반 크기) dual Kawase로 흐린 뒤 재질 셰이더로 판을 그린다. 굴절이 읽는 곳은 화면 안, 흐림이 번진 가장자리를 뺀 곳이다. pixman은 자리를 지나친다. 위에서 정한 것과 다르게 한 것:
+
+- 재질 셰이더는 지금 흐린 텍스처 하나만 받는다(선명한 것과 흐린 것 둘이 아니다). `liquid`은 흐림을 옅게 두어 굴절이 보인다. 둘이 필요해지면 다시 본다.
+- 스크롤되는 목록 안의 카드(`draw::cropped`)는 자리를 버리고 칠로 그린다: 자리는 잘리지 않아 목록 밖으로 비칠 것이다.
+- 자리는 프레임마다 새로 그린다(다시 그리는 때, 4단계는 아직). smithay 포크의 framebuffer effect(`capture_framebuffer`, 그려진 프레임에서 뒤를 떠 오고 뒤가 바뀔 때만 다시 뜬다)가 이것을 싸게 할 길인데, 셸 요소가 렌더러에 제네릭이라 GLES 전용 그리기를 넣을 자리를 먼저 찾아야 한다.
+- 설정 앱은 GPU가 없는 기기에서도 `glass`를 보인다(고르면 `fallback`으로 그린다). 흐리게 막는 것은 아직이다.
+
 ### 순서와 크기
 
 1. 비상 키(화면 셰이더에 걸었다, 2026-10-26), `shader.rs`를 `shader/`로 나누어 받기·표시를 같이 쓰게 하기, 멈춤 표시, 태블릿의 음량 단추 조합. 반나절에서 하루.

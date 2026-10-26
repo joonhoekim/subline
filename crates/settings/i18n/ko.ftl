@@ -147,6 +147,7 @@ choice-look-terminal = 단말기
 choice-look-braun = 브라운
 choice-look-paper = 종이
 choice-look-veil = 반투명
+choice-look-glass = 유리
 choice-look-user = { $name } (파일)
 choice-system-list = 목록
 choice-system-cards = 게이지 카드

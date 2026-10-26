@@ -257,6 +257,8 @@ where
         .into_iter()
         .filter_map(|e| match e {
             ShellElement::Memory(m) => CropRenderElement::from_element(m, scale, clip).map(ShellElement::Cropped),
+            // Not cut to the clip, glass would show past it: its plain fill is.
+            ShellElement::Glass(_) => None,
             other => Some(other),
         })
         .collect()

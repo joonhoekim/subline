@@ -152,6 +152,13 @@ impl Subline {
     /// Draws the look of the user the login screen has picked, or else its own.
     pub fn look_follow(&mut self) {
         let look = self.greeter.as_ref().and_then(|g| g.look).or(self.looks.own).unwrap_or_else(look::default);
+        let look = match look.glass {
+            Some(glass) if !self.caps.shader => {
+                tracing::info!(fallback = glass.fallback, "look: glass needs the GPU, drawn in its fallback");
+                look::built_in(glass.fallback).unwrap_or_else(look::default)
+            }
+            _ => look,
+        };
         self.look_set(look);
     }
 

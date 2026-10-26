@@ -184,6 +184,29 @@ fn control_centers_tile_toggles_the_screen_shader() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A glass look's panel shows the window under it through its tint on the GPU; the CPU draws
+/// the look's fallback, which hides it.
+#[test]
+fn a_glass_panel_shows_what_is_under_it_and_falls_back_without_the_gpu() {
+    let config = "version = 1\n[appearance]\nlook = \"glass\"\n";
+    let Some(gpu) = Compositor::start_gpu("1280x800", &[], Some(config)) else { return };
+    let cpu = Compositor::start_configured("1280x800", 0, config);
+    let mut windows = Vec::new();
+    let mut seen = Vec::new();
+    for c in [&gpu, &cpu] {
+        windows.push(TestWindow::open(&c.wayland, "test.a", 0xff3060c0));
+        wait_for("a", || (c.focused_app()? == "test.a").then_some(()));
+        c.send(Request::Action(Action::ControlCenter));
+        c.wait_still();
+        let [x, y, _, h] = wait_for("control center", || c.state().control).rect;
+        let at = ((x + 6) as usize, (y + h / 2) as usize);
+        seen.push(if std::ptr::eq(c, &gpu) { c.shown().pixel(at) } else { c.screenshot().pixel(at) });
+    }
+    let (glass, plain) = (seen[0], seen[1]);
+    assert!(glass[2] > 90 && glass[2] > glass[0] + 40, "the blue window shows through the glass: {glass:?}");
+    assert!(plain[2] < 70, "the fallback (veil) hides it: {plain:?}");
+}
+
 /// What `c` (0..255) shows as through the colour the knobs ask for.
 #[test]
 fn a_screen_shader_that_reads_the_time_keeps_drawing() {

@@ -5,9 +5,9 @@ use std::sync::LazyLock;
 use crate::Look;
 
 /// Their names, in the order the settings app lists them. A new one is a file and a line here.
-pub const BUILT_IN: [&str; 8] = ["default", "dots", "segment", "contrast", "terminal", "braun", "paper", "veil"];
+pub const BUILT_IN: [&str; 9] = ["default", "dots", "segment", "contrast", "terminal", "braun", "paper", "veil", "glass"];
 
-const FILES: [&str; 8] = [
+const FILES: [&str; 9] = [
     include_str!("../looks/default.toml"),
     include_str!("../looks/dots.toml"),
     include_str!("../looks/segment.toml"),
@@ -16,6 +16,7 @@ const FILES: [&str; 8] = [
     include_str!("../looks/braun.toml"),
     include_str!("../looks/paper.toml"),
     include_str!("../looks/veil.toml"),
+    include_str!("../looks/glass.toml"),
 ];
 
 static LOOKS: LazyLock<Vec<Look>> = LazyLock::new(|| {

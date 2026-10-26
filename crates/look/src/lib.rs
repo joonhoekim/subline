@@ -122,10 +122,38 @@ pub enum System {
     Dots,
 }
 
+/// What a glass panel does with what is under it, before its tint and rim.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Material {
+    /// Blurred under the tint.
+    Frosted,
+    /// Bent toward the edge as a lens bends it, lit along the rim.
+    Liquid,
+}
+
+/// Panels that show what is under them blurred or bent: drawn only on the GPU, and as
+/// `fallback` where there is none.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Glass {
+    pub material: Material,
+    /// How far what is under it blurs, in logical pixels.
+    pub blur: f32,
+    /// How far the edge bends what is under it, in logical pixels.
+    pub refraction: f32,
+    /// How bright the rim's light is, 0..1.
+    pub rim: f32,
+    /// The built-in look drawn where there is no GPU.
+    pub fallback: &'static str,
+}
+
+impl Eq for Glass {}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Look {
     pub palette: Palette,
     pub parts: Parts,
+    /// Its panels are glass.
+    pub glass: Option<Glass>,
     /// The built-in look it is, or starts from.
     pub base: &'static str,
     /// What `panel.system_style = "follow"` shows.
@@ -286,9 +314,11 @@ mod tests {
         for name in BUILT_IN {
             assert_eq!(look(name).base, name);
         }
-        assert_eq!(BUILT_IN.map(|n| look(n).system), [System::List, System::Dots, System::Dots, System::Dots, System::Dots, System::List, System::List, System::List]);
-        assert_eq!(BUILT_IN.map(|n| look(n).apps == Tone::Light), [false, false, false, false, false, false, true, false]);
+        assert_eq!(BUILT_IN.map(|n| look(n).system), [System::List, System::Dots, System::Dots, System::Dots, System::Dots, System::List, System::List, System::List, System::List]);
+        assert_eq!(BUILT_IN.map(|n| look(n).apps == Tone::Light), [false, false, false, false, false, false, true, false, false]);
         assert_eq!((look("segment").parts.numbers, look("terminal").parts.font, look("contrast").parts.edge), (Numbers::Segment, Font::Mono, 2));
+        assert_eq!(BUILT_IN.map(|n| look(n).glass.is_some()), [false, false, false, false, false, false, false, false, true]);
+        assert!(BUILT_IN.iter().filter_map(|n| look(n).glass).all(|g| look(g.fallback).glass.is_none()), "a glass look falls back to one that is not");
         let mut p = default().palette;
         *p.slot("lit").unwrap() = [1, 2, 3, 255];
         assert_eq!(p.lit, [1, 2, 3, 255]);
@@ -335,9 +365,18 @@ mod tests {
         assert!(file::parse("[parts]\nnumbers = \"segments\"\n").is_err_and(|e| e.contains("shell, dots, segment")));
         let mono = file::parse("[parts]\ncorners = \"square\"\nfont = \"mono\"\nedge = 2\n[colors]\nicon = \"#33ff66\"\n").unwrap();
         assert_eq!((mono.parts.edge, mono.parts.corners, mono.parts.font, mono.palette.icon), (2, Corners::Square, Font::Mono, [0x33, 0xff, 0x66, 255]));
-        for broken in ["base = \"glass\"", "[colors]\nlitt = \"#fff000\"", "[colors]\nlit = \"red\"", "[parts]\nmeter = \"ring\"", "[parts]\nicons = \"mono\"", "layout = 1", "[[colors]]", "[parts]\nedge = 3", "[parts]\nedge = \"2\"", "[parts]\ncorners = \"bevel\"", "[parts]\nfont = 1", "[follow]\nsystem = \"graphs\"", "[follow]\nlock = \"e\""] {
+        for broken in ["base = \"crystal\"", "[colors]\nlitt = \"#fff000\"", "[colors]\nlit = \"red\"", "[parts]\nmeter = \"ring\"", "[parts]\nicons = \"mono\"", "layout = 1", "[[colors]]", "[parts]\nedge = 3", "[parts]\nedge = \"2\"", "[parts]\ncorners = \"bevel\"", "[parts]\nfont = 1", "[follow]\nsystem = \"graphs\"", "[follow]\nlock = \"e\"", "[glass]\nblur = 41", "[glass]\nmaterial = \"water\"", "[glass]\nfallback = \"glass\"", "[glass]\nshine = 1"] {
             assert!(file::parse(broken).is_err(), "{broken}");
         }
+    }
+
+    #[test]
+    fn a_glass_look_file_sets_what_differs_from_its_base() {
+        let frosted = file::parse("base = \"glass\"\n[glass]\nmaterial = \"frosted\"\nblur = 20\n").unwrap();
+        let glass = look("glass").glass.unwrap();
+        assert_eq!(frosted.glass, Some(Glass { material: Material::Frosted, blur: 20.0, ..glass }));
+        let mine = file::parse("base = \"dots\"\n[glass]\nrim = 0.5\nfallback = \"dots\"\n").unwrap().glass.unwrap();
+        assert_eq!((mine.material, mine.rim, mine.fallback), (Material::Frosted, 0.5, "dots"), "glass over a look that had none");
     }
 
     #[test]

@@ -3,11 +3,13 @@
 
 mod card;
 pub mod figures;
+mod glass;
 mod meter;
 mod numeral;
 mod toggle;
 
 pub use card::{card, edge, edged, inside, outlined, radius, see_through};
+pub use glass::glassed;
 pub use meter::{count, dots, lit, meter_dots};
 pub use numeral::{figured, numeral, numeral_size};
 pub use toggle::toggle_dot;

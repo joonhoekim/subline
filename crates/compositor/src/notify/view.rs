@@ -211,7 +211,8 @@ where
         }
     }
     let bg = if crate::parts::outlined() { pal().card_bg } else { bg };
-    elements.extend(crate::parts::card(paint, renderer, Rectangle::new(loc, layout.size), RADIUS, bg, scale, alpha));
+    let card = crate::parts::card(paint, renderer, Rectangle::new(loc, layout.size), RADIUS, bg, scale, alpha);
+    elements.extend(crate::parts::glassed(Rectangle::new(loc, layout.size), RADIUS, bg, scale, alpha, card));
     elements
 }
 

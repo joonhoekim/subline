@@ -232,7 +232,8 @@ impl Osd {
             let label = paint.label(&text, 14.0, pal().white, scale);
             let text_at = Point::from((icon.loc.x + ICON + 14, rect.loc.y + (H - label.size.h) / 2));
             elements.extend(label.shell(renderer, text_at, scale, alpha));
-            elements.extend(crate::parts::card(paint, renderer, rect, H / 2, pal().osd_bg, scale, alpha));
+            let card = crate::parts::card(paint, renderer, rect, H / 2, pal().osd_bg, scale, alpha);
+        elements.extend(crate::parts::glassed(rect, H / 2, pal().osd_bg, scale, alpha, card));
             return elements;
         };
         let level = self.level.as_mut().map_or(target, |slide| {
@@ -259,7 +260,8 @@ impl Osd {
             elements.extend(crate::draw::progress_fill(paint, renderer, track, TRACK_H / 2, pal().accent, level, scale, alpha));
             elements.extend(paint.rounded(track.size, TRACK_H / 2, pal().track, scale).shell(renderer, track.loc, scale, alpha));
         }
-        elements.extend(crate::parts::card(paint, renderer, rect, H / 2, pal().osd_bg, scale, alpha));
+        let card = crate::parts::card(paint, renderer, rect, H / 2, pal().osd_bg, scale, alpha);
+        elements.extend(crate::parts::glassed(rect, H / 2, pal().osd_bg, scale, alpha, card));
         elements
     }
 }
