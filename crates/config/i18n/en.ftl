@@ -34,6 +34,7 @@ action-lock = Lock
 action-suspend = Sleep
 action-power-menu = Power menu
 action-clipboard = Clipboard history
+action-toggle-shaders = Screen shader on or off
 
 ## Settings
 

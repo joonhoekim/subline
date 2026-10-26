@@ -393,6 +393,10 @@ impl Subline {
                 self.power_event(subline_power::Event::Suspend);
                 false
             }
+            Action::ToggleShaders => {
+                self.shader_toggle();
+                false
+            }
         };
         if changed {
             self.relayout();

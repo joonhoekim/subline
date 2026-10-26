@@ -260,6 +260,8 @@ pub struct ScreenShader {
     generation: u64,
     loaded: Option<Instant>,
     presses: VecDeque<(Point<f64, Logical>, Instant)>,
+    /// Set aside by the emergency key: drawn as if none were set, still loaded.
+    aside: bool,
 }
 
 /// One display's frame through the shader, as common code hands it to the backend.
@@ -319,6 +321,18 @@ impl Subline {
         }
     }
 
+    /// The emergency key: the user's shader set aside, or back. The screen's colour stays.
+    pub fn shader_toggle(&mut self) {
+        self.shader.aside = !self.shader.aside;
+        tracing::info!(aside = self.shader.aside, path = self.shader.path, "screen shader: toggled");
+        self.osd_show(crate::osd::OsdKind::Shaders(!self.shader.aside));
+        self.request_redraw();
+    }
+
+    fn shader_current(&self) -> Option<&Arc<Prepared>> {
+        self.shader.current.as_ref().filter(|_| !self.shader.aside)
+    }
+
     /// A finger or a button went down at `at`.
     pub fn shader_press(&mut self, at: Point<f64, Logical>) {
         if self.shader.current.is_none() {
@@ -340,12 +354,12 @@ impl Subline {
     /// What `output`'s frame goes through, if a shader is on or the colour needs one.
     /// A shader that reads the time (or the presses' ages) changes the screen every frame.
     pub fn shader_animated(&self) -> bool {
-        self.caps.shader && self.shader.current.as_ref().is_some_and(|p| p.animated)
+        self.caps.shader && self.shader_current().is_some_and(|p| p.animated)
     }
 
     pub fn shader_pass(&self, output: &Output, scale: f64) -> Option<Pass> {
         let tint = if self.caps.shader { self.shader_tint(output) } else { Tint::default() };
-        let (prepared, generation) = match self.shader.current.clone() {
+        let (prepared, generation) = match self.shader_current().cloned() {
             Some(prepared) => (prepared, self.shader.generation),
             None if !tint.is_plain() => (plain(), 0),
             None => return None,

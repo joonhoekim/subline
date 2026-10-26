@@ -184,6 +184,8 @@ power-charge-now = Shutting down soon. Connect a charger now
 
 osd-mic-on = Microphone on
 osd-mic-off = Microphone off
+osd-shaders-on = Screen shader on
+osd-shaders-off = Screen shader off
 
 ## Screenshots
 

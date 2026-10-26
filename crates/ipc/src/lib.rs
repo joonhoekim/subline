@@ -536,6 +536,9 @@ pub enum Action {
     PowerMenu,
     /// The clipboard history's panel; again, it closes.
     Clipboard,
+    /// The user's shaders set aside, or back: the screen draws as if none were set. Also the
+    /// fixed Ctrl+Alt+Shift+Esc, which nothing takes.
+    ToggleShaders,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

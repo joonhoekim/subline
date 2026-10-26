@@ -184,6 +184,8 @@ power-charge-now = 곧 꺼집니다. 지금 충전기를 연결해 주세요
 
 osd-mic-on = 마이크 켜짐
 osd-mic-off = 마이크 꺼짐
+osd-shaders-on = 화면 셰이더 켜짐
+osd-shaders-off = 화면 셰이더 꺼짐
 
 ## 스크린샷
 

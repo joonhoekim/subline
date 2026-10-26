@@ -128,7 +128,7 @@ const fn action(name: &'static str, label: fn() -> String, gesture: bool) -> Act
     Action { name, label, gesture }
 }
 
-const ACTION_LIST: [Action; 34] = [
+const ACTION_LIST: [Action; 35] = [
     action("focus-column-left", || tr!("action-focus-column-left"), true),
     action("focus-column-right", || tr!("action-focus-column-right"), true),
     action("focus-workspace-up", || tr!("action-focus-workspace-up"), true),
@@ -163,6 +163,7 @@ const ACTION_LIST: [Action; 34] = [
     action("suspend", || tr!("action-suspend"), false),
     action("power-menu", || tr!("action-power-menu"), false),
     action("clipboard", || tr!("action-clipboard"), false),
+    action("toggle-shaders", || tr!("action-toggle-shaders"), false),
 ];
 
 /// Every action, in the order a settings screen lists them.

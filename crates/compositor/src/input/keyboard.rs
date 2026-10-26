@@ -125,7 +125,7 @@ impl Subline {
     }
 
     /// The one key path. A release goes where its press went. A press: the system's keys (VT
-    /// switch, Ctrl+Alt+Backspace unless locked), Esc during a drag, shortcuts, apps' global
+    /// switch, Ctrl+Alt+Backspace unless locked, Ctrl+Alt+Shift+Esc), Esc during a drag, shortcuts, apps' global
     /// shortcuts, the open panel,
     /// Esc in the overview, the arrows and Enter on home, then who owns text input (`text_owner`): a shell field, a search
     /// typed on home, the input method's grab, the built-in composition; the rest to the app. `compose` is false for the keys the
@@ -172,6 +172,12 @@ impl Subline {
                 // out of one whose client died and left the screen black.
                 if mods.ctrl && mods.alt && sym == smithay::input::keyboard::Keysym::BackSpace && !state.lock_held() {
                     state.loop_signal.stop();
+                    return FilterResult::Intercept(None);
+                }
+                // The way back from a shader that leaves the screen unreadable, locked or not.
+                if mods.ctrl && mods.alt && mods.shift && sym == Keysym::Escape {
+                    state.shader_toggle();
+                    state.keys.suppressed.push(code);
                     return FilterResult::Intercept(None);
                 }
                 if sym == Keysym::Escape && state.dnd.is_some() {

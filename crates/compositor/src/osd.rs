@@ -45,6 +45,8 @@ pub enum OsdKind {
     Volume,
     Brightness,
     Mic,
+    /// The user's shaders set aside (false) or back.
+    Shaders(bool),
 }
 
 impl OsdKind {
@@ -53,6 +55,7 @@ impl OsdKind {
             OsdKind::Volume => "volume",
             OsdKind::Brightness => "brightness",
             OsdKind::Mic => "mic",
+            OsdKind::Shaders(_) => "shaders",
         }
     }
 }
@@ -112,7 +115,7 @@ fn level_of(kind: OsdKind, providers: &Providers) -> Option<f64> {
         OsdKind::Volume if audio.muted => Some(0.0),
         OsdKind::Volume => Some(audio.volume.unwrap_or(0.0)),
         OsdKind::Brightness => Some(providers.brightness().unwrap_or(0.0)),
-        OsdKind::Mic => None,
+        OsdKind::Mic | OsdKind::Shaders(_) => None,
     }
 }
 
@@ -164,7 +167,7 @@ impl Subline {
         self.osd_show(OsdKind::Mic);
     }
 
-    fn osd_show(&mut self, kind: OsdKind) {
+    pub fn osd_show(&mut self, kind: OsdKind) {
         let now = Instant::now();
         self.osd.show(kind, level_of(kind, &self.providers), now, self.recognizer.config.spring_omega);
         self.wake_at(now + SHOWN);
@@ -207,6 +210,7 @@ impl Osd {
             OsdKind::Brightness => "display-brightness-symbolic",
             OsdKind::Mic if audio.mic_muted == Some(true) => "microphone-sensitivity-muted-symbolic",
             OsdKind::Mic => "audio-input-microphone-symbolic",
+            OsdKind::Shaders(_) => "video-display-symbolic",
         };
         let coming = self.reveal.value(now).clamp(0.0, 1.0);
         self.reveal.settled(now, SETTLED);
@@ -219,7 +223,12 @@ impl Osd {
             elements.extend(i.shell(renderer, icon, scale, alpha));
         }
         let Some(target) = target else {
-            let text = if audio.mic_muted == Some(true) { tr!("osd-mic-off") } else { tr!("osd-mic-on") };
+            let text = match self.kind {
+                OsdKind::Shaders(true) => tr!("osd-shaders-on"),
+                OsdKind::Shaders(false) => tr!("osd-shaders-off"),
+                _ if audio.mic_muted == Some(true) => tr!("osd-mic-off"),
+                _ => tr!("osd-mic-on"),
+            };
             let label = paint.label(&text, 14.0, pal().white, scale);
             let text_at = Point::from((icon.loc.x + ICON + 14, rect.loc.y + (H - label.size.h) / 2));
             elements.extend(label.shell(renderer, text_at, scale, alpha));

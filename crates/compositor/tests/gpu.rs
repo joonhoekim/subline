@@ -104,6 +104,54 @@ fn a_screen_shader_runs_on_the_gpu() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Ctrl+Alt+Shift+Esc sets the user's shader aside and brings it back, locked or not; so does
+/// the action.
+#[test]
+fn the_emergency_key_toggles_the_screen_shader() {
+    const CTRL: u32 = 29;
+    const ALT: u32 = 56;
+    const SHIFT: u32 = 42;
+    const ESC: u32 = 1;
+    let dir = std::env::temp_dir().join(format!("subline-test-shader-aside-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let shader = dir.join("invert.frag");
+    std::fs::write(&shader, "precision mediump float;\nvarying vec2 v_texcoord;\nuniform sampler2D tex;\nvoid main() {\n    vec4 c = texture2D(tex, v_texcoord);\n    gl_FragColor = vec4(1.0 - c.rgb, 1.0);\n}\n").unwrap();
+    let config = format!("version = 1\n[display]\nshader = \"{}\"\n", shader.display());
+    let Some(compositor) = Compositor::start_gpu("1280x800", &[], Some(&config)) else { return };
+    let _window = TestWindow::open(&compositor.wayland, "test.a", 0xff3060c0);
+    wait_for("a", || (compositor.focused_app()? == "test.a").then_some(()));
+    compositor.wait_still();
+    let at = (640, 400);
+    let inverted = [0xcf, 0x9f, 0x3f];
+    wait_for("the shader", || near(compositor.shown().pixel(at), inverted, 1).then_some(()));
+    let chord = || {
+        for code in [CTRL, ALT, SHIFT, ESC] {
+            compositor.send(Request::Key { code, pressed: true });
+        }
+        for code in [ESC, SHIFT, ALT, CTRL] {
+            compositor.send(Request::Key { code, pressed: false });
+        }
+    };
+    chord();
+    assert_eq!(compositor.state().osd.as_deref(), Some("shaders"));
+    wait_for("the shader set aside", || near(compositor.shown().pixel(at), [0x30, 0x60, 0xc0], 1).then_some(()));
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.a"), "the key is not the app's");
+    chord();
+    wait_for("the shader back", || near(compositor.shown().pixel(at), inverted, 1).then_some(()));
+    compositor.send(Request::Action(Action::ToggleShaders));
+    wait_for("set aside by the action", || near(compositor.shown().pixel(at), [0x30, 0x60, 0xc0], 1).then_some(()));
+    compositor.send(Request::Action(Action::ToggleShaders));
+    wait_for("back by the action", || near(compositor.shown().pixel(at), inverted, 1).then_some(()));
+    compositor.send(Request::Action(Action::Lock));
+    wait_for("locked", || compositor.state().locked.then_some(()));
+    compositor.wait_still();
+    let through = |c: [u8; 3]| c.map(|v| 255 - v);
+    wait_for("the lock through the shader", || near(compositor.shown().pixel(at), through(compositor.screenshot().pixel(at)), 2).then_some(()));
+    chord();
+    wait_for("set aside on the lock", || near(compositor.shown().pixel(at), compositor.screenshot().pixel(at), 2).then_some(()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// What `c` (0..255) shows as through the colour the knobs ask for.
 #[test]
 fn a_screen_shader_that_reads_the_time_keeps_drawing() {
