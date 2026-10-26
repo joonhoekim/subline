@@ -18,6 +18,7 @@ control-do-not-disturb = 방해 금지
 control-power-saver = 절전
 control-dark-style = 다크 모드
 control-night-light = 야간 조명
+control-screen-shader = 화면 셰이더
 control-night-from = { $time }부터
 control-on = 켜짐
 control-off = 꺼짐

@@ -18,6 +18,7 @@ control-do-not-disturb = Do Not Disturb
 control-power-saver = Power Saver
 control-dark-style = Dark Style
 control-night-light = Night Light
+control-screen-shader = Screen Shader
 control-night-from = From { $time }
 control-on = On
 control-off = Off

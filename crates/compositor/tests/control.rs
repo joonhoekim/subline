@@ -56,8 +56,8 @@ fn the_tiles_follow_the_settings_list_and_grow_with_the_text() {
     let c = Compositor::start("952x1520");
     let all: Vec<String> = open(&c).tiles.into_iter().map(|t| t.name).collect();
     let mut expected: Vec<&str> = subline_config::control_center_tiles_default().collect();
-    expected.retain(|t| *t != "recording");
-    assert_eq!(all, expected, "every tile but recording, which needs a recorder");
+    expected.retain(|t| !matches!(*t, "recording" | "screen_shader"));
+    assert_eq!(all, expected, "every tile but recording, which needs a recorder, and the screen shader's, which needs one set");
     shot(&c, "tiles");
 
     c.configure("version = 1\n[control_center]\nlayout = \"tiles\"\ntiles = [\"lock\", \"wifi\", \"airplane\"]\n[appearance]\ntext_scale = 1.5\n");

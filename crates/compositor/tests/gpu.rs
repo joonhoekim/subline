@@ -154,6 +154,36 @@ fn the_emergency_key_toggles_the_screen_shader() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Control center's tile sets the shader aside and back; it is there only while one is set.
+#[test]
+fn control_centers_tile_toggles_the_screen_shader() {
+    let dir = std::env::temp_dir().join(format!("subline-test-shader-tile-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let shader = dir.join("invert.frag");
+    std::fs::write(&shader, "precision mediump float;\nvarying vec2 v_texcoord;\nuniform sampler2D tex;\nvoid main() {\n    vec4 c = texture2D(tex, v_texcoord);\n    gl_FragColor = vec4(1.0 - c.rgb, 1.0);\n}\n").unwrap();
+    let Some(compositor) = Compositor::start_gpu("1280x800", &[], None) else { return };
+    let tile = || compositor.state().control?.tiles.into_iter().find(|t| t.name == "screen_shader").map(|t| t.on);
+    compositor.send(Request::Action(Action::ControlCenter));
+    compositor.wait_still();
+    assert_eq!(tile(), None, "no shader, no tile");
+    compositor.configure(&format!("version = 1\n[display]\nshader = \"{}\"\n", shader.display()));
+    wait_for("the tile", || (tile() == Some(Some(true))).then_some(()));
+    compositor.wait_still();
+    let at = (40, 760);
+    let through = |c: [u8; 3]| c.map(|v| 255 - v);
+    wait_for("the shader", || near(compositor.shown().pixel(at), through(compositor.screenshot().pixel(at)), 2).then_some(()));
+    compositor.cc_tap("tile:screen_shader");
+    wait_for("the tile off", || (tile() == Some(Some(false))).then_some(()));
+    assert_eq!(compositor.state().osd, None, "the tile says it itself");
+    compositor.wait_still();
+    wait_for("set aside", || near(compositor.shown().pixel(at), compositor.screenshot().pixel(at), 2).then_some(()));
+    compositor.cc_tap("tile:screen_shader");
+    wait_for("the tile on", || (tile() == Some(Some(true))).then_some(()));
+    compositor.wait_still();
+    wait_for("back", || near(compositor.shown().pixel(at), through(compositor.screenshot().pixel(at)), 2).then_some(()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// What `c` (0..255) shows as through the colour the knobs ask for.
 #[test]
 fn a_screen_shader_that_reads_the_time_keeps_drawing() {

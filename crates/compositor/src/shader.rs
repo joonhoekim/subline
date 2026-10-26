@@ -321,12 +321,27 @@ impl Subline {
         }
     }
 
-    /// The emergency key: the user's shader set aside, or back. The screen's colour stays.
+    /// The emergency key: the user's shader set aside, or back, and the OSD says which.
     pub fn shader_toggle(&mut self) {
+        self.shader_flip();
+        self.osd_show(crate::osd::OsdKind::Shaders(!self.shader.aside));
+    }
+
+    /// The user's shader set aside, or back. The screen's colour stays.
+    pub fn shader_flip(&mut self) {
         self.shader.aside = !self.shader.aside;
         tracing::info!(aside = self.shader.aside, path = self.shader.path, "screen shader: toggled");
-        self.osd_show(crate::osd::OsdKind::Shaders(!self.shader.aside));
         self.request_redraw();
+    }
+
+    /// A shader is named where one can run: control center's tile is there.
+    pub fn shader_set(&self) -> bool {
+        self.caps.shader && !self.shader.path.is_empty()
+    }
+
+    /// Drawn (not set aside), or none while the shader named did not load.
+    pub fn shader_on(&self) -> Option<bool> {
+        self.shader.current.as_ref().map(|_| !self.shader.aside)
     }
 
     /// The shader as it draws now: not set aside, and not on the lock unless the settings say.

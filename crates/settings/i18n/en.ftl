@@ -354,6 +354,7 @@ tile-do-not-disturb = Do not disturb
 tile-power-saver = Power saver
 tile-dark-style = Dark style
 tile-night-light = Night light
+tile-screen-shader = Screen shader
 tile-microphone = Microphone
 tile-recording = Screen recording
 tile-lock = Lock

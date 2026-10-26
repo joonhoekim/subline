@@ -74,6 +74,7 @@ pub(super) fn tile_icon(tile: Tile, on: Option<bool>) -> &'static str {
         Tile::PowerSaver => "power-profile-power-saver-symbolic",
         Tile::DarkStyle => "weather-clear-night-symbolic",
         Tile::NightLight => "night-light-symbolic",
+        Tile::ScreenShader => "video-display-symbolic",
         Tile::Microphone if on => "audio-input-microphone-symbolic",
         Tile::Microphone => "microphone-sensitivity-muted-symbolic",
         Tile::Recording => "media-record-symbolic",

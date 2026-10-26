@@ -10,6 +10,7 @@ pub enum Tile {
     PowerSaver,
     DarkStyle,
     NightLight,
+    ScreenShader,
     Microphone,
     Recording,
     Lock,
@@ -53,7 +54,7 @@ pub(super) struct TileRow {
     pub there: fn(&mut Subline) -> bool,
 }
 
-pub(super) const COUNT: usize = 13;
+pub(super) const COUNT: usize = 14;
 
 /// The tiles, two to a row in this order unless `control_center.tiles` says otherwise.
 pub(super) static TILES: [TileRow; COUNT] = [
@@ -209,6 +210,22 @@ pub(super) static TILES: [TileRow; COUNT] = [
         radio: None,
         detail: None,
         there: |_| true,
+    },
+    TileRow {
+        tile: Tile::ScreenShader,
+        id: "screen_shader",
+        name: || tr!("control-screen-shader"),
+        state: |s| (s.shader_on(), word(s.shader_on())),
+        tap: Tap::Shell(|s| {
+            if s.shader_on().is_some() {
+                s.shader_flip();
+            }
+        }),
+        closes: false,
+        menu: None,
+        radio: None,
+        detail: None,
+        there: |s| s.shader_set(),
     },
     TileRow {
         tile: Tile::Microphone,

@@ -354,6 +354,7 @@ tile-do-not-disturb = 방해 금지
 tile-power-saver = 절전
 tile-dark-style = 다크 모드
 tile-night-light = 야간 조명
+tile-screen-shader = 화면 셰이더
 tile-microphone = 마이크
 tile-recording = 화면 녹화
 tile-lock = 잠금
