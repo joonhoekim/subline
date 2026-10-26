@@ -193,6 +193,7 @@ pub enum PowerHook {
     /// The policy's clock moves on this many milliseconds, as if nobody touched anything.
     Advance { ms: u64 },
     PrepareForSleep(bool),
+    PrepareForShutdown(bool),
     /// logind's Lock and Unlock of the session.
     SessionLock,
     SessionUnlock,

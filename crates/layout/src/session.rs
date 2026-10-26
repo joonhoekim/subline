@@ -132,6 +132,9 @@ struct Slot<W> {
 pub struct Session<W> {
     /// Saving and restoring at all: the device session does, tests and nested runs do not.
     pub enabled: bool,
+    /// The session is on its way out (a reboot, a power off): the apps closing would only
+    /// empty the arrangement, so nothing more is saved.
+    pub ending: bool,
     saved: Saved,
     pub save_pending: bool,
     slots: Vec<Slot<W>>,
@@ -149,7 +152,7 @@ pub struct Session<W> {
 
 impl<W> Default for Session<W> {
     fn default() -> Self {
-        Self { enabled: false, saved: Saved::default(), save_pending: false, slots: Vec::new(), until: None, shapes: HashMap::new(), later: Vec::new(), waiting: Vec::new() }
+        Self { enabled: false, ending: false, saved: Saved::default(), save_pending: false, slots: Vec::new(), until: None, shapes: HashMap::new(), later: Vec::new(), waiting: Vec::new() }
     }
 }
 

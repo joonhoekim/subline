@@ -284,6 +284,11 @@ impl Subline {
     fn power_logind(&mut self, signal: logind::Signal) {
         self.power_event(match signal {
             logind::Signal::PrepareForSleep(going) => Event::PrepareForSleep(going),
+            logind::Signal::PrepareForShutdown(going) => {
+                self.session_ending(going);
+                self.power_logind_do(logind::Command::ShutdownDelay(!going));
+                return;
+            }
             logind::Signal::Lock => Event::SessionLock,
             logind::Signal::Unlock => Event::SessionUnlock,
             logind::Signal::Session(id) => {
@@ -321,6 +326,7 @@ impl Subline {
                 self.lock_panel_idle();
             }
             PowerHook::PrepareForSleep(going) => self.power_event(Event::PrepareForSleep(going)),
+            PowerHook::PrepareForShutdown(going) => self.session_ending(going),
             PowerHook::SessionLock => self.power_event(Event::SessionLock),
             PowerHook::SessionUnlock => self.power_event(Event::SessionUnlock),
             PowerHook::Ac(on) => {

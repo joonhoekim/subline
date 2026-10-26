@@ -1,8 +1,9 @@
-//! logind for the power policy: PrepareForSleep and the session's Lock and Unlock heard on
-//! threads of their own, and what the policy asks done (the sleep delay inhibitor, Suspend, the
-//! locked hint) on another; the compositor thread never waits on the bus. The lid is the
-//! policy's (a handle-lid-switch inhibitor); the power key is too where `power.key_logind` says
-//! (a handle-power-key inhibitor), else it stays as logind is set up for it.
+//! logind for the power policy: PrepareForSleep, PrepareForShutdown and the session's Lock and
+//! Unlock heard on threads of their own, and what the policy asks done (the sleep and shutdown
+//! delay inhibitors, Suspend, the locked hint) on another; the compositor thread never waits on
+//! the bus. The lid is the policy's (a handle-lid-switch inhibitor); the power key is too where
+//! `power.key_logind` says (a handle-power-key inhibitor), else it stays as logind is set up for
+//! it.
 
 use std::sync::mpsc;
 
@@ -20,6 +21,7 @@ const SESSION: &str = "org.freedesktop.login1.Session";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Signal {
     PrepareForSleep(bool),
+    PrepareForShutdown(bool),
     Lock,
     Unlock,
     /// The logind session whose Lock and Unlock are heard, by its id.
@@ -30,6 +32,8 @@ pub enum Signal {
 pub enum Command {
     TakeDelay,
     ReleaseDelay,
+    /// The shutdown delay inhibitor held or let go: held until the arrangement is saved.
+    ShutdownDelay(bool),
     Suspend,
     LockedHint(bool),
     PowerKey(subline_power::KeyLogind),
@@ -46,12 +50,14 @@ pub fn start(out: channel::Sender<Signal>) -> mpsc::Sender<Command> {
         let id = session.as_ref().and_then(|path| Proxy::new(&conn, LOGIN, path.as_str(), SESSION).and_then(|s| s.get_property::<String>("Id")).ok());
         let _ = out.send(Signal::Session(id));
         listen(&conn, MANAGER_PATH.to_owned(), MANAGER, "PrepareForSleep", out.clone());
+        listen(&conn, MANAGER_PATH.to_owned(), MANAGER, "PrepareForShutdown", out.clone());
         if let Some(path) = &session {
             listen(&conn, path.as_str().to_owned(), SESSION, "Lock", out.clone());
             listen(&conn, path.as_str().to_owned(), SESSION, "Unlock", out);
         }
         let lid = inhibit(&conn, "handle-lid-switch", "block");
         let mut delay: Option<OwnedFd> = None;
+        let mut shutdown = inhibit(&conn, "shutdown", "delay");
         let mut key: Option<OwnedFd> = None;
         while let Ok(command) = rx.recv() {
             match command {
@@ -68,6 +74,9 @@ pub fn start(out: channel::Sender<Signal>) -> mpsc::Sender<Command> {
                 Command::TakeDelay if delay.is_none() => delay = inhibit(&conn, "sleep", "delay"),
                 Command::TakeDelay => {}
                 Command::ReleaseDelay => delay = None,
+                Command::ShutdownDelay(true) if shutdown.is_none() => shutdown = inhibit(&conn, "shutdown", "delay"),
+                Command::ShutdownDelay(true) => {}
+                Command::ShutdownDelay(false) => shutdown = None,
                 Command::Suspend => {
                     tracing::info!("logind: suspend");
                     let called = Proxy::new(&conn, LOGIN, MANAGER_PATH, MANAGER).and_then(|m| m.call_method("Suspend", &(false,)));
@@ -85,7 +94,7 @@ pub fn start(out: channel::Sender<Signal>) -> mpsc::Sender<Command> {
                 }
             }
         }
-        drop((lid, key));
+        drop((lid, key, shutdown));
     });
     if spawned.is_err() {
         tracing::warn!("logind: no thread");
@@ -96,6 +105,7 @@ pub fn start(out: channel::Sender<Signal>) -> mpsc::Sender<Command> {
 fn inhibit(conn: &Connection, what: &str, mode: &str) -> Option<OwnedFd> {
     let why = match what {
         "sleep" => "The lock screen shows before sleeping",
+        "shutdown" => "The windows' arrangement is saved before the apps close",
         "handle-power-key" => "subline does what the power key's knob says",
         _ => "subline does what the lid's knob says",
     };
@@ -113,8 +123,9 @@ fn listen(conn: &Connection, path: String, interface: &'static str, member: &'st
         let Ok(signals) = proxy.receive_signal(member).inspect_err(|err| tracing::warn!(%err, member, "logind: signal")) else { return };
         for message in signals {
             let signal = match member {
-                "PrepareForSleep" => match message.body().deserialize::<bool>() {
-                    Ok(going) => Signal::PrepareForSleep(going),
+                "PrepareForSleep" | "PrepareForShutdown" => match message.body().deserialize::<bool>() {
+                    Ok(going) if member == "PrepareForSleep" => Signal::PrepareForSleep(going),
+                    Ok(going) => Signal::PrepareForShutdown(going),
                     Err(_) => continue,
                 },
                 "Lock" => Signal::Lock,

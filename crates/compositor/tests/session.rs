@@ -3,7 +3,7 @@ mod common;
 use std::{fs, sync::atomic::Ordering};
 
 use common::{Compositor, client::TestWindow, wait_for};
-use subline_ipc::ColumnWidth;
+use subline_ipc::{ColumnWidth, PowerHook, Request};
 
 fn columns(compositor: &Compositor) -> Vec<Vec<(String, ColumnWidth)>> {
     compositor
@@ -101,5 +101,30 @@ fn grids_their_displays_and_what_those_showed_come_back() {
 
     compositor.send(subline_ipc::Request::OutputAdd { size: [1920, 1080], scale: None });
     assert_eq!(grids(&compositor)[2], (3, "headless-3".to_owned(), true, 0), "the new monitor has a grid of its own, the lowest number free");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_apps_closing_on_a_shutdown_do_not_empty_the_saved_session() {
+    let dir = std::env::temp_dir().join(format!("subline-session-shutdown-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("subline")).unwrap();
+    fs::write(dir.join("subline/config.toml"), common::DYNAMIC).unwrap();
+    let compositor = Compositor::start_with("952x1520", 0, &["--session"], &[("XDG_STATE_HOME", &dir), ("XDG_DATA_HOME", &dir), ("XDG_CONFIG_HOME", &dir)]);
+    let saved = |app: &str| fs::read_to_string(dir.join("subline/session.json")).unwrap_or_default().contains(&format!("\"app_id\": \"{app}\""));
+    let a = TestWindow::open(&compositor.wayland, "test.a", 0xff303030);
+    let b = TestWindow::open(&compositor.wayland, "test.b", 0xff303030);
+    wait_for("saved", || (saved("test.a") && saved("test.b")).then_some(()));
+
+    compositor.send(Request::Power(PowerHook::PrepareForShutdown(true)));
+    drop(a);
+    wait_for("a gone", || (!columns(&compositor).into_iter().flatten().any(|(app, _)| app == "test.a")).then_some(()));
+    compositor.send(Request::Power(PowerHook::PrepareForShutdown(true)));
+    assert!(saved("test.a"), "kept as it was when the shutdown began");
+
+    compositor.send(Request::Power(PowerHook::PrepareForShutdown(false)));
+    let c = TestWindow::open(&compositor.wayland, "test.c", 0xff303030);
+    wait_for("saved again once called off", || (saved("test.c") && !saved("test.a")).then_some(()));
+    drop((b, c));
     let _ = fs::remove_dir_all(&dir);
 }

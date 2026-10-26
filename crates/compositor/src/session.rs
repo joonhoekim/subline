@@ -132,7 +132,7 @@ impl Subline {
     }
 
     pub fn session_changed(&mut self) {
-        if !self.session.enabled {
+        if !self.session.enabled || self.session.ending {
             return;
         }
         let size = self.layout().grid().map(|(rows, columns)| [rows, columns]);
@@ -147,6 +147,16 @@ impl Subline {
             }
             TimeoutAction::Drop
         });
+    }
+
+    /// The system is shutting down (`true`), or that was called off: the arrangement as it is
+    /// is written now and kept while the apps close.
+    pub fn session_ending(&mut self, ending: bool) {
+        tracing::info!(ending, "session");
+        if ending {
+            self.session_save_now();
+        }
+        self.session.ending = ending;
     }
 
     /// Writes a save still waiting out its delay, now: the process is about to go.
