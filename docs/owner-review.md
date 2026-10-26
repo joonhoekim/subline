@@ -742,6 +742,7 @@ control center의 절전 타일이 power-profiles-daemon 프로필에 더해 셸
 | 무엇 | 할 일 | 기대 결과 |
 | --- | --- | --- |
 | VS Code | 빈 창을 닫고 VS Code 창 여럿을 둔 채 다시 시작(`subline msg restart`) 두 번 | 창 수가 그대로다. 터미널처럼 스스로 되살리지 않는 앱의 창 여럿은 3초 간격으로 하나씩 다 돌아온다 |
+| 재부팅 | 창 여럿을 둔 채 control center에서 재부팅 | 로그인하면 창이 모두 돌아온다(앱이 먼저 꺼져도 배치가 비지 않는다, 로그에 `session ending=true`) |
 
 **정할 것**
 
