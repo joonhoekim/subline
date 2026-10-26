@@ -2,7 +2,10 @@
 //! from the state directory at the start and its apps started again, the windows awaited back
 //! are given up on after a while, and a change is written a moment after it settles.
 
-use std::{path::PathBuf, time::Instant};
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
 use smithay::{desktop::Window, reexports::calloop::timer::{TimeoutAction, Timer}};
 use subline_layout::session::{RESTORE_WAIT, Ready, SAVE_DELAY, Saved, SavedDisplay};
@@ -110,8 +113,15 @@ impl Subline {
         let Some(app_id) = ipc_window(window).app_id else { return };
         let kept = self.layout().kept();
         let stay = kept && self.settings.choice("workspaces.start") == "default";
-        if let Some(command) = self.session.next_start(&app_id) {
-            self.launch(&command, None);
+        if self.session.wait_to_start(&app_id) {
+            let wait = Duration::from_secs_f64(self.settings.number("session.reopen_wait"));
+            let app_id = app_id.clone();
+            let _ = self.loop_handle.insert_source(Timer::from_duration(wait), move |_, _, state| {
+                if let Some(command) = state.session.next_start(&app_id) {
+                    state.launch(&command, None);
+                }
+                TimeoutAction::Drop
+            });
         }
         match self.session.window_ready(&mut self.grids, window, &app_id, kept, stay) {
             Ready::Placed(grid) => self.grid_shown_changed(grid),

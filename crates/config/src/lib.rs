@@ -487,6 +487,7 @@ pub static KNOBS: &[Knob] = &[
     },
     flag("empty.follow_physical", || tr!("setting-empty-follow-physical"), true, || tr!("setting-empty-follow-physical-about")),
     flag("session.restore", || tr!("setting-session-restore"), true, || tr!("setting-session-restore-about")),
+    number("session.reopen_wait", || tr!("setting-session-reopen-wait"), 3.0, 0.0, 30.0, Unit::Seconds, || tr!("setting-session-reopen-wait-about")),
     flag("launch.raise", || tr!("setting-launch-raise"), true, || tr!("setting-launch-raise-about")),
     text("launch.terminal", || tr!("setting-launch-terminal"), "", || tr!("setting-launch-terminal-about")),
     flag("home.frequent", || tr!("setting-home-frequent"), true, || tr!("setting-home-frequent-about")),

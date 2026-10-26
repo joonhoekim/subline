@@ -140,14 +140,16 @@ pub struct Session<W> {
     /// Each saved grid cell's shape, its focused tile and its number of windows, by grid and
     /// cell, when the grid is as it was saved.
     shapes: HashMap<(usize, usize), (Shape, usize, usize)>,
-    /// Second and later windows of an app, started once its window before has come: two
-    /// starts at once race for one profile (a browser's), and the loser only shows an error.
+    /// Second and later windows of an app, started a while after its window before has come:
+    /// two starts at once race for one profile (a browser's), and the loser only shows an error.
     later: Vec<(String, String)>,
+    /// Apps whose next start waits out that while.
+    waiting: Vec<String>,
 }
 
 impl<W> Default for Session<W> {
     fn default() -> Self {
-        Self { enabled: false, saved: Saved::default(), save_pending: false, slots: Vec::new(), until: None, shapes: HashMap::new(), later: Vec::new() }
+        Self { enabled: false, saved: Saved::default(), save_pending: false, slots: Vec::new(), until: None, shapes: HashMap::new(), later: Vec::new(), waiting: Vec::new() }
     }
 }
 
@@ -233,11 +235,29 @@ impl<W: PartialEq + Clone> Session<W> {
     pub fn give_up(&mut self) {
         self.slots.clear();
         self.later.clear();
+        self.waiting.clear();
         self.until = None;
     }
 
-    /// The command to start app `app_id`'s next awaited window, once one of its windows came.
+    /// One of app `app_id`'s windows came: true if its next awaited window is to be started a
+    /// while from now (`next_start`), unless that wait is on already.
+    pub fn wait_to_start(&mut self, app_id: &str) -> bool {
+        if self.waiting.iter().any(|a| a == app_id) || !self.later.iter().any(|(id, _)| id == app_id) {
+            return false;
+        }
+        self.waiting.push(app_id.to_owned());
+        true
+    }
+
+    /// The command to start app `app_id`'s next awaited window, once the wait is over; none
+    /// when the app brought its windows back itself meanwhile (an editor, a browser): another
+    /// start would only open an empty window, kept in the next save.
     pub fn next_start(&mut self, app_id: &str) -> Option<String> {
+        self.waiting.retain(|a| a != app_id);
+        if !self.slots.iter().any(|s| s.taken.is_none() && s.app_id == app_id) {
+            self.later.retain(|(id, _)| id != app_id);
+            return None;
+        }
         let i = self.later.iter().position(|(id, _)| id == app_id)?;
         Some(self.later.remove(i).1)
     }
@@ -433,9 +453,34 @@ mod tests {
         let mut restore = Session::<u32>::default();
         let commands = restore.start(&saved, &mut again, Some("main".into()), true, false, true, |id| Some(format!("run {id}")));
         assert_eq!(commands, ["run browser", "run other"], "one start each at first");
-        assert_eq!(restore.next_start("other"), None);
+        assert!(!restore.wait_to_start("other"));
+        assert!(restore.wait_to_start("browser"));
+        assert!(!restore.wait_to_start("browser"), "one wait at a time");
+        restore.window_ready(&mut again, &11, "browser", false, false);
         assert_eq!(restore.next_start("browser").as_deref(), Some("run browser"), "the second once the first came");
+        assert!(!restore.wait_to_start("browser"), "nothing more to start");
         assert_eq!(restore.next_start("browser"), None);
+    }
+
+    #[test]
+    fn an_app_that_brings_its_windows_back_itself_is_not_started_again() {
+        let mut grids = Numbered::default();
+        grids.send_home(0, String::new());
+        for window in [1, 2, 3] {
+            grids.get_mut(0).place(&window, window as usize - 1, 0, ColumnWidth::Half, true);
+        }
+        let saved = Session::<u32>::default().capture(&grids, |_| Some("code".to_owned()), false, None, [("M".to_owned(), 0)].into_iter());
+        let mut again = Numbered::default();
+        let mut restore = Session::<u32>::default();
+        assert_eq!(restore.start(&saved, &mut again, Some("main".into()), true, false, true, |id| Some(format!("run {id}"))), ["run code"]);
+        assert!(restore.wait_to_start("code"));
+        restore.window_ready(&mut again, &11, "code", false, false);
+        assert!(!restore.wait_to_start("code"));
+        restore.window_ready(&mut again, &12, "code", false, false);
+        assert_eq!(restore.next_start("code").as_deref(), Some("run code"), "one window is still awaited");
+        assert!(restore.wait_to_start("code"));
+        restore.window_ready(&mut again, &13, "code", false, false);
+        assert_eq!(restore.next_start("code"), None, "all came back while it waited");
     }
 
     #[test]
