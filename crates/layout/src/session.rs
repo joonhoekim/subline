@@ -122,6 +122,8 @@ struct Slot<W> {
     column: usize,
     at: usize,
     app_id: String,
+    /// What its command runs (`program`).
+    program: String,
     width: ColumnWidth,
     active: bool,
     focused: bool,
@@ -143,10 +145,12 @@ pub struct Session<W> {
     /// Each saved grid cell's shape, its focused tile and its number of windows, by grid and
     /// cell, when the grid is as it was saved.
     shapes: HashMap<(usize, usize), (Shape, usize, usize)>,
-    /// Second and later windows of an app, started a while after its window before has come:
-    /// two starts at once race for one profile (a browser's), and the loser only shows an error.
+    /// Second and later windows of a program (a browser's, and its web apps' under other app
+    /// IDs), each started a while after a window before has come: two starts at once race for
+    /// one profile, and the loser shows an error or keeps a second browser on it. App ID and
+    /// command.
     later: Vec<(String, String)>,
-    /// Apps whose next start waits out that while.
+    /// Programs whose next start waits out that while.
     waiting: Vec<String>,
 }
 
@@ -199,9 +203,10 @@ impl<W: PartialEq + Clone> Session<W> {
                 for (c, col) in ws.columns.iter().enumerate() {
                     let Some(command) = command_for(&col.app_id) else { continue };
                     let (active, focused) = (c == ws.active, c == ws.active && w == grid.active);
-                    let slot = Slot { grid: g, workspace: w, column: c, at: target(g, w), app_id: col.app_id.clone(), width: col.width, active, focused, taken: None };
+                    let slot = Slot { grid: g, workspace: w, column: c, at: target(g, w), app_id: col.app_id.clone(), program: program(&command).to_owned(), width: col.width, active, focused, taken: None };
+                    let started = self.slots.iter().any(|s| s.program == slot.program);
                     self.slots.push(slot);
-                    if self.slots.iter().filter(|s| s.app_id == col.app_id).count() > 1 {
+                    if started {
                         self.later.push((col.app_id.clone(), command));
                     } else {
                         commands.push(command);
@@ -242,26 +247,34 @@ impl<W: PartialEq + Clone> Session<W> {
         self.until = None;
     }
 
-    /// One of app `app_id`'s windows came: true if its next awaited window is to be started a
-    /// while from now (`next_start`), unless that wait is on already.
+    /// The program app `app_id` was started with, if one of its windows is awaited.
+    fn program_of(&self, app_id: &str) -> Option<String> {
+        self.slots.iter().find(|s| s.app_id == app_id).map(|s| s.program.clone())
+    }
+
+    /// Where in `later` the next start of `program` is that still has a window to bring.
+    fn next_of(&self, program: &str) -> Option<usize> {
+        self.later.iter().position(|(id, _)| self.slots.iter().any(|s| s.taken.is_none() && s.app_id == *id && s.program == program))
+    }
+
+    /// One of app `app_id`'s windows came: true if the next awaited window of its program is
+    /// to be started a while from now (`next_start`), unless that wait is on already.
     pub fn wait_to_start(&mut self, app_id: &str) -> bool {
-        if self.waiting.iter().any(|a| a == app_id) || !self.later.iter().any(|(id, _)| id == app_id) {
+        let Some(program) = self.program_of(app_id) else { return false };
+        if self.waiting.contains(&program) || self.next_of(&program).is_none() {
             return false;
         }
-        self.waiting.push(app_id.to_owned());
+        self.waiting.push(program);
         true
     }
 
-    /// The command to start app `app_id`'s next awaited window, once the wait is over; none
-    /// when the app brought its windows back itself meanwhile (an editor, a browser): another
-    /// start would only open an empty window, kept in the next save.
+    /// The command to start the next awaited window of app `app_id`'s program, once the wait is
+    /// over; none for an app that brought its windows back itself meanwhile (an editor, a
+    /// browser): another start would only open an empty window, kept in the next save.
     pub fn next_start(&mut self, app_id: &str) -> Option<String> {
-        self.waiting.retain(|a| a != app_id);
-        if !self.slots.iter().any(|s| s.taken.is_none() && s.app_id == app_id) {
-            self.later.retain(|(id, _)| id != app_id);
-            return None;
-        }
-        let i = self.later.iter().position(|(id, _)| id == app_id)?;
+        let program = self.program_of(app_id)?;
+        self.waiting.retain(|p| *p != program);
+        let i = self.next_of(&program)?;
         Some(self.later.remove(i).1)
     }
 
@@ -378,6 +391,14 @@ impl<W: PartialEq + Clone> Session<W> {
     }
 }
 
+/// The program `command` runs, without its directory: `/nix/store/…/bin/google-chrome-stable`
+/// and `google-chrome-stable --app-id=…` are one.
+fn program(command: &str) -> &str {
+    let word = command.split_whitespace().find(|w| !w.contains('=')).unwrap_or(command);
+    let word = word.trim_matches(['"', '\'']);
+    word.rsplit('/').next().unwrap_or(word)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -428,8 +449,8 @@ mod tests {
 
         let mut again = Numbered::default();
         let mut restore = Session::<u32>::default();
-        let commands = restore.start(&saved, &mut again, Some("main".into()), true, false, true, |id| Some(format!("run {id}")));
-        assert_eq!(commands, ["run app1", "run app2", "run app3"]);
+        let commands = restore.start(&saved, &mut again, Some("main".into()), true, false, true, |id| Some(format!("run-{id}")));
+        assert_eq!(commands, ["run-app1", "run-app2", "run-app3"]);
         assert_eq!(again.home(0), Some("main"));
         restore.keep_shapes(&saved, &again);
         assert!(restore.awaits(0));
@@ -454,13 +475,13 @@ mod tests {
         let saved = Session::<u32>::default().capture(&grids, app, false, None, [("M".to_owned(), 0)].into_iter());
         let mut again = Numbered::default();
         let mut restore = Session::<u32>::default();
-        let commands = restore.start(&saved, &mut again, Some("main".into()), true, false, true, |id| Some(format!("run {id}")));
-        assert_eq!(commands, ["run browser", "run other"], "one start each at first");
+        let commands = restore.start(&saved, &mut again, Some("main".into()), true, false, true, |id| Some(format!("run-{id}")));
+        assert_eq!(commands, ["run-browser", "run-other"], "one start each at first");
         assert!(!restore.wait_to_start("other"));
         assert!(restore.wait_to_start("browser"));
         assert!(!restore.wait_to_start("browser"), "one wait at a time");
         restore.window_ready(&mut again, &11, "browser", false, false);
-        assert_eq!(restore.next_start("browser").as_deref(), Some("run browser"), "the second once the first came");
+        assert_eq!(restore.next_start("browser").as_deref(), Some("run-browser"), "the second once the first came");
         assert!(!restore.wait_to_start("browser"), "nothing more to start");
         assert_eq!(restore.next_start("browser"), None);
     }
@@ -475,15 +496,54 @@ mod tests {
         let saved = Session::<u32>::default().capture(&grids, |_| Some("code".to_owned()), false, None, [("M".to_owned(), 0)].into_iter());
         let mut again = Numbered::default();
         let mut restore = Session::<u32>::default();
-        assert_eq!(restore.start(&saved, &mut again, Some("main".into()), true, false, true, |id| Some(format!("run {id}"))), ["run code"]);
+        assert_eq!(restore.start(&saved, &mut again, Some("main".into()), true, false, true, |id| Some(format!("run-{id}"))), ["run-code"]);
         assert!(restore.wait_to_start("code"));
         restore.window_ready(&mut again, &11, "code", false, false);
         assert!(!restore.wait_to_start("code"));
         restore.window_ready(&mut again, &12, "code", false, false);
-        assert_eq!(restore.next_start("code").as_deref(), Some("run code"), "one window is still awaited");
+        assert_eq!(restore.next_start("code").as_deref(), Some("run-code"), "one window is still awaited");
         assert!(restore.wait_to_start("code"));
         restore.window_ready(&mut again, &13, "code", false, false);
         assert_eq!(restore.next_start("code"), None, "all came back while it waited");
+    }
+
+    #[test]
+    fn web_apps_wait_for_the_browser_they_are_started_with() {
+        let mut grids = Numbered::default();
+        grids.send_home(0, String::new());
+        let apps = ["google-chrome", "chrome-teams-Profile_1", "code", "chrome-mail-Profile_1"];
+        for window in 1..=4 {
+            grids.get_mut(0).place(&window, window as usize - 1, 0, ColumnWidth::Half, true);
+        }
+        let saved = Session::<u32>::default().capture(&grids, |w| Some(apps[*w as usize - 1].to_owned()), false, None, [("M".to_owned(), 0)].into_iter());
+        let command = |id: &str| {
+            Some(match id {
+                "google-chrome" => "/nix/store/x-chrome/bin/google-chrome-stable".to_owned(),
+                "code" => "code".to_owned(),
+                app => format!("google-chrome-stable \"--profile-directory=Profile 1\" --app-id={app}"),
+            })
+        };
+        let mut again = Numbered::default();
+        let mut restore = Session::<u32>::default();
+        let commands = restore.start(&saved, &mut again, Some("main".into()), true, false, true, command);
+        assert_eq!(commands, ["/nix/store/x-chrome/bin/google-chrome-stable", "code"], "one start of the browser at first");
+        assert!(!restore.wait_to_start("code"));
+        assert!(restore.wait_to_start("google-chrome"));
+        assert!(!restore.wait_to_start("chrome-teams-Profile_1"), "one wait for the program at a time");
+        restore.window_ready(&mut again, &11, "google-chrome", false, false);
+        assert_eq!(restore.next_start("google-chrome").as_deref(), command("chrome-teams-Profile_1").as_deref());
+        restore.window_ready(&mut again, &12, "chrome-mail-Profile_1", false, false);
+        assert!(!restore.wait_to_start("chrome-mail-Profile_1"), "the browser brought the other back itself");
+        restore.window_ready(&mut again, &13, "chrome-teams-Profile_1", false, false);
+        assert_eq!(restore.next_start("chrome-teams-Profile_1"), None);
+    }
+
+    #[test]
+    fn a_commands_program_is_its_first_word_without_its_directory() {
+        assert_eq!(program("/nix/store/x/bin/google-chrome-stable"), "google-chrome-stable");
+        assert_eq!(program("google-chrome-stable \"--profile-directory=Profile 1\" --app-id=a"), "google-chrome-stable");
+        assert_eq!(program("env GDK_BACKEND=x11 'my app' --x"), "env");
+        assert_eq!(program("FOO=1 code"), "code");
     }
 
     #[test]
