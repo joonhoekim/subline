@@ -111,6 +111,8 @@ pub struct Pip {
     pub moves: bool,
     /// Asks for the next frame each time it hears of one, as a video does.
     pub framed: bool,
+    /// `min` told with the first buffer, not before the first configure, as GTK 4 does.
+    pub late_min: bool,
 }
 
 /// A solid-color xdg toplevel on its own thread; it redraws at every configured size.
@@ -284,6 +286,8 @@ struct State {
     natural: (u32, u32),
     /// The app's minimum size: it draws no smaller, whatever it is told, as a toolkit does.
     min: (u32, u32),
+    /// The minimum size still to tell, with the first buffer.
+    late_min: Option<(u32, u32)>,
     /// Configures are not drawn; the last one heard waits here.
     held: Option<Option<(u32, u32)>>,
 }
@@ -321,7 +325,7 @@ fn run(
     if let Some(title) = &pip.title {
         window.set_title(title.clone());
     }
-    if let Some(min) = pip.min {
+    if let Some(min) = pip.min.filter(|_| !pip.late_min) {
         window.set_min_size(Some((min.0 as u32, min.1 as u32)));
     }
     if let Some(max) = pip.max {
@@ -367,6 +371,7 @@ fn run(
         moves: pip.moves,
         natural: if pip.min.is_some() { (480, 270) } else { (256, 256) },
         min: pip.min.map_or((0, 0), |(w, h)| (w as u32, h as u32)),
+        late_min: pip.min.filter(|_| pip.late_min).map(|(w, h)| (w as u32, h as u32)),
         held: None,
     };
     if let Some(presented) = presented {
@@ -486,6 +491,9 @@ impl WindowHandler for State {
         let height = configure.new_size.1.map_or(self.natural.1, |v| v.get());
         *self.configured.lock().unwrap() = (width, height, configure.is_fullscreen());
         let (width, height) = (width.max(self.min.0), height.max(self.min.1));
+        if let Some(min) = self.late_min.take() {
+            self.window.set_min_size(Some(min));
+        }
         self.suspended.store(configure.state.contains(smithay_client_toolkit::reexports::csd_frame::WindowState::SUSPENDED), Ordering::Relaxed);
         if self.frames.is_some() && !std::mem::replace(&mut self.framing, true) {
             let surface = self.window.wl_surface();

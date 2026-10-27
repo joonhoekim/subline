@@ -98,6 +98,20 @@ fn a_window_its_cell_cannot_fit_goes_to_the_next_empty_cell_and_the_view_follows
 }
 
 #[test]
+fn a_window_that_tells_its_minimum_size_with_its_first_buffer_goes_on_too() {
+    let c = Compositor::start_rotated("1520x952", 0);
+    let cell = c.state().active_workspace;
+    let _small = TestWindow::open(&c.wayland, "test.small", SMALL);
+    wait_for("small", || (c.focused_app()? == "test.small").then_some(()));
+    let big = TestWindow::open_pip(&c.wayland, "test.big", BIG.0, Pip { min: Some((1400, 300)), late_min: true, ..Default::default() });
+    wait_for("big", || (c.focused_app()? == "test.big").then_some(()));
+    wait_for("the next cell", || (c.state().active_workspace == cell + 1).then_some(()));
+    c.wait_still();
+    assert_eq!(tile(&c, "test.small")[2], 1520);
+    wait_for("asked the whole cell", || (big.configured().0 == 1520).then_some(()));
+}
+
+#[test]
 fn with_no_empty_cell_the_window_goes_to_a_new_grid() {
     let c = Compositor::start_configured("1520x952", 0, "version = 1\n[workspaces]\ncount = 1\ncolumns = 1\n");
     let _small = TestWindow::open(&c.wayland, "test.small", SMALL);

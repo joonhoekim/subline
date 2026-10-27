@@ -83,6 +83,9 @@ impl CompositorHandler for Subline {
             // Focus came with the window when it was added; a later window may have taken it
             // since, which this does not undo.
             if !w.geometry().is_empty() {
+                if crate::state::first_drawn(&w) && !self.pip.has(&w) && !self.dialogs.contains(&w) {
+                    self.tiles_overflow(&w);
+                }
                 self.launch_window_drew(window_id(&w));
                 if self.window_fades.waits(&w) {
                     let shows = self.drawn_grid(&w).is_some();

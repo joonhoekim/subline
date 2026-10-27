@@ -787,6 +787,14 @@ pub fn min_size_changed(window: &Window) -> bool {
     window.user_data().get::<MinSize>().unwrap().0.replace(min) != min
 }
 
+struct Drawn;
+
+/// True the first time `window` is seen drawn: toolkits (GTK 4) tell their minimum size with the
+/// first buffer, not before the first configure.
+pub fn first_drawn(window: &Window) -> bool {
+    window.user_data().insert_if_missing(|| Drawn)
+}
+
 struct DialogSize(std::cell::Cell<Size<i32, Logical>>);
 
 /// Whether `dialog` drew at another size than when last asked: it is placed by its size.
