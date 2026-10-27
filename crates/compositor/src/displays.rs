@@ -455,10 +455,18 @@ impl Subline {
         moving
     }
 
+    /// How the camera lands on a display `size` big: the pixel knobs over half its longer side.
+    fn camera_landing(&self, size: smithay::utils::Size<i32, Logical>) -> crate::motion::Landing {
+        let edge = (size.w.max(size.h) as f64 / 2.0).max(1.0);
+        let s = &self.settings;
+        crate::motion::Landing { within: s.number("gesture.zoom_settle_px") / edge, quicken: s.number("gesture.zoom_quicken_px") / edge, by: s.number("gesture.zoom_quicken") }
+    }
+
     /// Display `here`'s own motion; whether its ribbon was moving.
     fn display_tick(&mut self, here: &crate::surfaces::Here, now: std::time::Instant) -> bool {
         self.move_dip(here, now);
-        self.displays.list[here.display].desk.camera.tick(now);
+        let landing = self.camera_landing(here.viewport.size);
+        self.displays.list[here.display].desk.camera.tick(now, landing);
         self.surfaces_display_tick(here, now);
         let motion = &mut self.displays.list[here.display].desk.motion;
         let moving = motion.0.is_moving() || motion.1.is_moving();

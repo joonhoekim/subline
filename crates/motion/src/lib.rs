@@ -308,6 +308,19 @@ impl Slide {
         !self.motion.tick(now, within)
     }
 
+    /// A spring come `within` of its target goes on `by` times as stiff, from where it is and as
+    /// fast; true if it did.
+    pub fn quicken(&mut self, now: Instant, within: f64, by: f64) -> bool {
+        let Motion::Spring { spring, thrown, .. } = self.motion else { return false };
+        let offset = self.motion.value(now);
+        if offset.abs() >= within {
+            return false;
+        }
+        let velocity = self.motion.velocity(now);
+        self.motion = Motion::Spring { spring: Spring::damped(spring.omega * by, spring.zeta, offset, velocity), start: now, thrown };
+        true
+    }
+
     #[inline]
     pub fn is_held(&self) -> bool {
         matches!(self.motion, Motion::Drag { .. })
@@ -495,12 +508,31 @@ pub struct Camera {
     presence: Slide,
     /// The drawing back during a move between cells, multiplied into the zoom: 1 at rest.
     dip: Slide,
+    /// The zoom's and the dip's springs have quickened for their landing since last aimed.
+    quick: (bool, bool),
+}
+
+/// How a camera's zoom lands, in zoom units (a pixel at the display's edge is one over half its
+/// longer side): it rests within `within` of its target and its spring quickens `by` times
+/// within `quicken`. Drawn between zooms, a window is resampled and soft; the end is where it
+/// shows, nearly still.
+#[derive(Debug, Clone, Copy)]
+pub struct Landing {
+    pub within: f64,
+    pub quicken: f64,
+    pub by: f64,
+}
+
+impl Default for Landing {
+    fn default() -> Self {
+        Self { within: SETTLED, quicken: 0.0, by: 1.0 }
+    }
 }
 
 impl Camera {
     /// Still at `zoom`, the ribbon away.
     pub fn new(zoom: f64) -> Self {
-        Self { zoom: Slide::at(zoom), presence: Slide::at(0.0), dip: Slide::at(1.0) }
+        Self { zoom: Slide::at(zoom), presence: Slide::at(0.0), dip: Slide::at(1.0), quick: (false, false) }
     }
 
     /// How far a move draws it back, 1 at rest.
@@ -523,6 +555,9 @@ impl Camera {
 
     /// Toward a dip of `to`: held there while a finger moves the cells, else springing.
     pub fn dip_to(&mut self, to: f64, held: bool, now: Instant, omega: f64) {
+        if self.dip.target != to || held {
+            self.quick.1 = false;
+        }
         if held {
             self.dip.hold(to);
             return;
@@ -539,15 +574,20 @@ impl Camera {
     }
 
     pub fn aim(&mut self, (zoom, presence): (f64, f64), now: Instant, omega: f64) {
+        if self.zoom.target != zoom {
+            self.quick.0 = false;
+        }
         self.zoom.aim(zoom, now, omega);
         self.presence.aim(presence, now, omega);
     }
 
     pub fn snap(&mut self, (zoom, presence): (f64, f64)) {
         (self.zoom, self.presence) = (Slide::at(zoom), Slide::at(presence));
+        self.quick.0 = false;
     }
 
     pub fn drag(&mut self, zoom: f64, presence: f64) {
+        self.quick.0 = false;
         self.zoom.hold(zoom);
         self.presence.hold(presence);
     }
@@ -561,9 +601,13 @@ impl Camera {
         }
     }
 
-    pub fn tick(&mut self, now: Instant) -> bool {
-        // A thousandth is well under a pixel or a shade at this panel's size.
-        !self.zoom.settled(now, SETTLED) | !self.presence.settled(now, SETTLED) | !self.dip.settled(now, SETTLED)
+    pub fn tick(&mut self, now: Instant, landing: Landing) -> bool {
+        if landing.by > 1.0 {
+            self.quick.0 = self.quick.0 || self.zoom.quicken(now, landing.quicken, landing.by);
+            self.quick.1 = self.quick.1 || self.dip.quicken(now, landing.quicken, landing.by);
+        }
+        // A thousandth is well under a shade.
+        !self.zoom.settled(now, landing.within) | !self.presence.settled(now, SETTLED) | !self.dip.settled(now, landing.within)
     }
 
     #[inline]
@@ -800,6 +844,26 @@ mod tests {
         assert!((c.zoom(now) - 1.0).abs() < 1e-9 && c.is_moving(), "springs there");
         c.dip_to(0.8, true, now, 20.0);
         assert!((c.zoom(now) - 0.8).abs() < 1e-9 && (c.view_zoom(now) - 1.0).abs() < 1e-9, "held at once");
+    }
+
+    #[test]
+    fn a_landing_quickens_once_near_the_end_and_rests_within_its_reach() {
+        let now = Instant::now();
+        let at = |ms: u64| now + std::time::Duration::from_millis(ms);
+        let landing = Landing { within: 0.002, quicken: 0.02, by: 3.0 };
+        // From where it is as near as a landing quickens to its rest: the soft, nearly still end.
+        let tail = |landing: Landing| {
+            let mut c = Camera::new(0.5);
+            c.aim((1.0, 0.0), now, 20.0);
+            let near = (0..2000).find(|&ms| (1.0 - c.view_zoom(at(ms))).abs() < 0.02).unwrap();
+            let rest = (0..2000).find(|&ms| !c.tick(at(ms), landing)).unwrap();
+            assert_eq!(c.view_zoom(at(rest)), 1.0, "at rest exactly");
+            (rest - near, c, rest)
+        };
+        let ((slow, ..), (fast, mut quick, rest)) = (tail(Landing::default()), tail(landing));
+        assert!(fast * 2 < slow, "the end goes by sooner: {fast} ms against {slow} ms");
+        quick.aim((0.5, 0.0), at(rest), 20.0);
+        assert!(quick.tick(at(rest), landing) && !quick.quick.0, "a new aim lands anew");
     }
 
     #[test]

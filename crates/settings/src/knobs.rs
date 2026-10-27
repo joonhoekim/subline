@@ -598,10 +598,20 @@ pub fn group(group: &Group, file: &Shared, rows: &mut HashMap<&'static str, adw:
     if !title.is_empty() {
         g.set_title(&title);
     }
+    let mut folded = None;
     for key in group.keys {
         let knob = Knob::get(key).expect("pages name knobs");
         let r = row(knob, file);
-        g.add(&r);
+        if crate::pages::FOLDED.contains(key) {
+            let more = folded.get_or_insert_with(|| {
+                let more = adw::ExpanderRow::builder().title(tr!("group-folded")).build();
+                g.add(&more);
+                more
+            });
+            more.add_row(&r);
+        } else {
+            g.add(&r);
+        }
         rows.insert(knob.key, r);
     }
     g
