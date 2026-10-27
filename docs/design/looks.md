@@ -39,7 +39,7 @@
 
 - `appearance.look`("모양 묶음", 기본 `dots` \[잠정\], 2026-10-17 사람 "응, 다섯 개 다 기본값으로 올려줘. dots 만 좀 고민이긴 한데, 일단 올려두자.". 전에는 `default`): `default`, `dots`, `segment`, `contrast`, `terminal`, `braun`, 또는 사용자 묶음 파일의 이름. 바꾸면 바로 걸린다.
 - 묶음은 어두운 판만 있어도 된다(사람 결정: "dark only theme"). 종이를 뺀 내장 묶음은 `appearance.dark`와 상관없이 어둡다. `appearance.dark`는 앱에 알리는 값으로 남는다. 밝은 묶음(`[follow] apps = "light"`, 내장은 종이)은 `appearance.dark`를 덮어 앱에 밝게 알린다(2026-10-16 사람 결정, [종이와 유리](../proposals/looks-paper-glass.md)). 제어 센터의 다크 모드 타일은 설정값을 그대로 보인다.
-- 화면마다 고르는 것은 묶음보다 앞선다: `panel.system_style`에 `follow`(기본 \[잠정\])를 더했다. `follow`면 묶음이 정한다(`Base::system_style`): `dots`·`segment`·`contrast`·`terminal`은 점, `default`·`braun`은 목록이다. `lock.style`은 그대로다(기본 E가 이미 점 모양이다).
+- 시스템 탭과 잠금 화면의 모양은 묶음마다 따로 둔다(아래 [묶음마다 두는 설정](#묶음마다-두는-설정)). `panel.system_style`의 `follow`(기본 \[잠정\])는 묶음 파일의 `[follow] system`(`list`·`cards`·`graphs`·`dots`)을 따른다: `dots`·`segment`·`contrast`·`terminal`은 점, 나머지는 목록이다. 잠금 화면의 기본은 모든 묶음에서 E다.
 - 눌리는 자리의 크기와 위치는 묶음과 상관없이 같다. 시험의 좌표가 묶음마다 같은 이유다.
 
 ## 따르는 화면
@@ -93,6 +93,10 @@ font = "mono"            # shell | mono
 **유리** (2026-10-26, [종이와 유리](../proposals/looks-paper-glass.md#유리-비치는-판)): `[glass]` 표가 있는 묶음은 판이 유리다. `material`(`frosted` 흐림과 색조 / `liquid` 가장자리에서 휨과 테두리 빛), `blur`(흐림, 논리 px, 0~40), `refraction`(가장자리에서 휘는 거리, 논리 px, 0~40, `liquid`만), `rim`(테두리 빛, 0~1), `opacity`(색조가 뒤를 가리는 정도, 0~1, 2026-10-27), `fallback`(GPU가 없을 때 그릴 내장 묶음, 유리가 아닌 것). 색조는 그 판의 칠(`panel`, `osd` …)의 색이고, 유리일 때 알파는 판마다의 알파 대신 `opacity`다(GPU가 없을 때의 칠은 제 알파 그대로). 유리 묶음을 `base`로 삼은 사용자 묶음은 `[glass]`의 다른 값만 적는다. GPU가 없으면(pixman) 묶음째 `fallback`으로 그린다. GPU 기기에서도 pixman으로 그리는 IPC 스크린샷에는 판의 보통 칠이 보인다. 판만 유리이고 그 안의 카드·타일, 스크롤되는 목록 안의 카드는 칠이다.
 
 **묶음의 조절값** (2026-10-27 사람): 묶음은 파일 없이 돌려 볼 수 있는 수(`Look::tunes`, 0부터 최대까지, 걸음)를 내놓는다. 지금은 유리 묶음의 `opacity`, `blur`, `refraction`, `rim`이고, 셰이더를 쓰는 다른 묶음도 제 수를 여기에 더한다. 설정 앱의 모양 페이지는 묶음 무리 바로 밑에 고른 묶음의 조절값을 슬라이더로 보이고(없는 묶음은 무리째 숨긴다), 설정 파일은 묶음마다 `[look.<이름>]`에 적는다(`[look.glass] opacity = 0.3`). 묶음이 모르는 이름은 지나치고 범위 밖은 끝으로 당긴다. 묶음을 바꿔도 다른 묶음의 값은 남는다. 로그인 화면에 남기는 묶음 파일에는 조절값을 `[glass]`에 적어 넣는다.
+
+### 묶음마다 두는 설정
+
+(2026-10-27 사람: "System Tab Style로 정의된 부분인데, 이것이 Look마다 정의되면 좋겠어", "잠금화면 스타일도 룩별로 가면 좋겠어", 묶음마다 새로 그리지 않고 고른 스타일을 받는다.) `panel.system_style`과 `lock.style`(`subline_config::PER_LOOK`)은 지금 묶음의 값을 읽는다: `[look.<이름>] system`, `[look.<이름>] lock`. 묶음에 제 값이 없으면 그 설정의 원래 자리(`[panel] system_style`, `[lock] style`)가 모든 묶음의 값이고, 그것도 없으면 기본(`follow`, `e`)이다. 설정 앱(상단 패널, 잠금 페이지, 모양 페이지의 "<묶음> 조절")에서 바꾸면 지금 묶음의 표에 적고, 되돌리면 그 표에서 지운다. 묶음을 바꾸면 그 묶음의 값으로 바로 바뀐다. 묶음의 조절값(유리의 수)도 같은 표에 있다.
 
 **비치는 색**: 색의 알파는 그대로 적고(곱하지 않은 색), 셸이 쓸 때 알파를 곱한다(`pal()`과 역할 모두). 칠이 비치는 카드는 테두리를 칠 밑에 깔지 않고 링으로만 그린다(`parts::see_through`, `Paint::ring`). 그래서 알파만 낮추면 어느 묶음이든 비치는 판이 된다.
 

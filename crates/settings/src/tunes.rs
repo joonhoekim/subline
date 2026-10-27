@@ -1,5 +1,6 @@
-//! The look's own numbers, under the look's group: rows for the look picked now, each a slider
-//! written as `[look.<name>] <tune>` in the file. A look with none shows no group.
+//! What the look picked now has of its own, under the look's group: the knobs every look keeps
+//! a value of (`PER_LOOK`: the system tab's style, the lock screen's), then the look's numbers,
+//! each a slider. All are written as `[look.<name>] <tune>` in the file.
 
 use std::{cell::RefCell, rc::Rc};
 
@@ -7,7 +8,11 @@ use adw::prelude::*;
 use subline_i18n::tr;
 use subline_look::{Look, Tune, file as look_file};
 
-use crate::{file::Shared, knobs::look_label, widgets::icon_button};
+use crate::{
+    file::Shared,
+    knobs::{self, look_label},
+    widgets::icon_button,
+};
 
 /// The look `name` is: a built-in one, or one's own file as it reads now.
 fn look_of(name: &str) -> Option<Look> {
@@ -56,6 +61,9 @@ struct Shown {
 
 pub fn group(file: &Shared) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::new();
+    for (key, _) in subline_config::PER_LOOK {
+        group.add(&knobs::row(subline_config::Knob::get(key).expect("PER_LOOK names knobs"), file));
+    }
     let shown: Rc<RefCell<Shown>> = Rc::default();
     let rows: Rc<RefCell<Vec<adw::ActionRow>>> = Rc::default();
     let (g, weak) = (group.clone(), Rc::downgrade(file));
@@ -79,9 +87,8 @@ pub fn group(file: &Shared) -> adw::PreferencesGroup {
                 })
                 .collect();
         }
-        g.set_visible(!tunes.is_empty());
         for r in &now.rows {
-            let turned = settings.look_tune(name, r.tune.name);
+            let turned = settings.look_number(name, r.tune.name);
             r.reset.set_visible(turned.is_some());
             r.scale.set_value(turned.unwrap_or(r.tune.value as f64).clamp(0.0, r.tune.max as f64));
         }
@@ -113,7 +120,7 @@ fn row(look: &str, tune: Tune, file: &std::rc::Weak<crate::file::File>) -> (adw:
                 return;
             }
             let (look, value) = (look.clone(), scale.value());
-            file.change(move |text| subline_config::edit_look_tune(text, &look, tune.name, Some(value)));
+            file.change(move |text| subline_config::edit_look_tune(text, &look, tune.name, Some(subline_config::Turned::Number(value))));
         });
     }
     {

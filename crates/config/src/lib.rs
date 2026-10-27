@@ -233,6 +233,18 @@ const fn color(key: &'static str, title: fn() -> String, default: [u8; 3], about
     Knob { key, title, kind: Kind::Color, default: Value::Color(default), unit: Unit::Plain, about }
 }
 
+/// Knobs each look keeps a value of its own of, as `[look.<name>] <tune>`: the knob reads the
+/// value of the look `appearance.look` names, and the knob's own key (`[panel] system_style`)
+/// is the value of every look without one.
+pub const PER_LOOK: [(&str, &str); 2] = [("panel.system_style", "system"), ("lock.style", "lock")];
+
+/// A value turned in a look.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Turned {
+    Number(f64),
+    Word(String),
+}
+
 /// The named accent colours, libadwaita's, in its order; `appearance.accent` picks one or `custom`.
 pub static ACCENTS: &[(&str, [u8; 3])] = &[
     ("blue", [0x35, 0x84, 0xe4]),
@@ -724,9 +736,10 @@ pub struct Settings {
     /// `[display] shader`: a fragment shader file every frame goes through (Hyprland's
     /// screen_shader); empty for none.
     pub display_shader: String,
-    /// `[look.<name>]`: the numbers turned in look `<name>`, by tune, as written; the look knows
-    /// which it has and how far each goes.
-    pub look_tunes: BTreeMap<String, Vec<(String, f64)>>,
+    /// `[look.<name>]`: what is turned in look `<name>`, by name, as written: the look's own
+    /// numbers (the look knows which it has and how far each goes) and the knobs each look has a
+    /// value of its own of (`PER_LOOK`).
+    pub look_tunes: BTreeMap<String, Vec<(String, Turned)>>,
     /// `[control_center] tiles`: the tiles shown, in order (names from `CONTROL_CENTER_TILES`);
     /// None for all of them but `CONTROL_CENTER_TILES_OFF`.
     pub control_center_tiles: Option<Vec<String>>,
@@ -789,9 +802,10 @@ impl Settings {
                         Some(tunes) => {
                             let mut turned = Vec::new();
                             for (tune, value) in tunes {
-                                match value.as_float().or(value.as_integer().map(|i| i as f64)) {
-                                    Some(v) => turned.push((tune.clone(), v)),
-                                    None => warnings.push(tr!("warning-bad-value", key = format!("{key}.{tune}"), reason = tr!("value-not-number"))),
+                                match (value.as_float().or(value.as_integer().map(|i| i as f64)), value.as_str()) {
+                                    (Some(v), _) => turned.push((tune.clone(), Turned::Number(v))),
+                                    (_, Some(w)) => turned.push((tune.clone(), Turned::Word(w.trim().to_owned()))),
+                                    _ => warnings.push(tr!("warning-bad-value", key = format!("{key}.{tune}"), reason = tr!("value-not-number"))),
                                 }
                             }
                             settings.look_tunes.insert(name.clone(), turned);
@@ -942,6 +956,22 @@ impl Settings {
                 }
             }
         }
+        let look = settings.text("appearance.look");
+        for (key, tune) in PER_LOOK {
+            let Some(turned) = settings.look_tune(look, tune) else { continue };
+            let value = match turned {
+                Turned::Number(n) => toml::Value::Float(*n),
+                Turned::Word(w) => toml::Value::String(w.clone()),
+            };
+            let knob = Knob::get(key).expect("PER_LOOK names knobs");
+            match read(knob, &value) {
+                Ok(v) => {
+                    settings.values.insert(knob.key, v);
+                    settings.given.insert(knob.key);
+                }
+                Err(why) => warnings.push(tr!("warning-bad-value", key = format!("look.{look}.{tune}"), reason = why)),
+            }
+        }
         if settings.choice("workspaces.mode") == "grid" {
             for key in ["workspaces.count", "workspaces.columns"] {
                 let n = settings.number(key).round();
@@ -1046,14 +1076,33 @@ impl Settings {
         }
     }
 
-    /// The numbers turned in look `look`.
-    pub fn look_tunes(&self, look: &str) -> &[(String, f64)] {
+    /// What is turned in look `look`.
+    pub fn look_tunes(&self, look: &str) -> &[(String, Turned)] {
         self.look_tunes.get(look).map_or(&[], Vec::as_slice)
     }
 
+    /// The numbers turned in look `look`, by name.
+    pub fn look_numbers(&self, look: &str) -> Vec<(String, f64)> {
+        self.look_tunes(look)
+            .iter()
+            .filter_map(|(n, t)| match t {
+                Turned::Number(v) => Some((n.clone(), *v)),
+                Turned::Word(_) => None,
+            })
+            .collect()
+    }
+
     /// Tune `tune` of look `look`, if turned.
-    pub fn look_tune(&self, look: &str, tune: &str) -> Option<f64> {
-        self.look_tunes(look).iter().rev().find(|(n, _)| n == tune).map(|(_, v)| *v)
+    pub fn look_tune(&self, look: &str, tune: &str) -> Option<&Turned> {
+        self.look_tunes(look).iter().rev().find(|(n, _)| n == tune).map(|(_, v)| v)
+    }
+
+    /// Number `tune` of look `look`, if turned.
+    pub fn look_number(&self, look: &str, tune: &str) -> Option<f64> {
+        match self.look_tune(look, tune)? {
+            Turned::Number(v) => Some(*v),
+            Turned::Word(_) => None,
+        }
     }
 
     pub fn text(&self, key: &str) -> &'static str {
@@ -1180,6 +1229,22 @@ impl Settings {
 /// so the file holds only what was changed.
 pub fn edit(text: &str, key: &str, value: Option<Value>) -> Result<String, String> {
     let knob = Knob::get(key).ok_or_else(|| tr!("config-unknown", key = key))?;
+    if let Some((_, tune)) = PER_LOOK.iter().find(|(k, _)| *k == key) {
+        let doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
+        let default = Knob::get("appearance.look").expect("a knob").default;
+        let look = doc.get("appearance").and_then(|t| t.get("look")).and_then(|l| l.as_str()).map(str::trim).map(str::to_owned);
+        let look = look.unwrap_or_else(|| match default {
+            Value::Text(t) => t.to_owned(),
+            _ => unreachable!("appearance.look is text"),
+        });
+        let value = value.map(|v| match v {
+            Value::Number(n) => Turned::Number(n),
+            Value::Bool(b) => Turned::Word(b.to_string()),
+            Value::Choice(c) | Value::Text(c) => Turned::Word(c.to_owned()),
+            Value::Color(c) => Turned::Word(color_text(c)),
+        });
+        return edit_look_tune(text, &look, tune, value);
+    }
     let text = migrate(text)?;
     let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
     if !doc.contains_key("version") {
@@ -1405,7 +1470,7 @@ fn edit_list(text: &str, section: &str, key: &str, items: Option<&[String]>) -> 
 }
 
 /// `text` with look `look`'s tune `tune` set, or taken out (and its tables with it once empty).
-pub fn edit_look_tune(text: &str, look: &str, tune: &str, value: Option<f64>) -> Result<String, String> {
+pub fn edit_look_tune(text: &str, look: &str, tune: &str, value: Option<Turned>) -> Result<String, String> {
     let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
     if !doc.contains_key("version") {
         doc["version"] = toml_edit::value(VERSION);
@@ -1429,8 +1494,13 @@ pub fn edit_look_tune(text: &str, look: &str, tune: &str, value: Option<f64>) ->
         looks.insert(look, toml_edit::table());
     }
     let table = looks.get_mut(look).and_then(|t| t.as_table_like_mut()).ok_or_else(|| tr!("config-key-not-table", key = format!("look.{look}")))?;
-    let value = (value * 1000.0).round() / 1000.0;
-    let new: toml_edit::Value = if value.fract() == 0.0 { (value as i64).into() } else { value.into() };
+    let new: toml_edit::Value = match value {
+        Turned::Number(v) => {
+            let v = (v * 1000.0).round() / 1000.0;
+            if v.fract() == 0.0 { (v as i64).into() } else { v.into() }
+        }
+        Turned::Word(w) => w.into(),
+    };
     match table.get_mut(tune).and_then(|item| item.as_value_mut()) {
         Some(old) => {
             let decor = old.decor().clone();
@@ -1803,16 +1873,36 @@ mod tests {
     #[test]
     fn look_tunes() {
         let (s, warnings) = Settings::parse("[look.glass]\nopacity = 0.3\nblur = 10\nrim = \"bright\"\n[look]\nmine = 1\n");
-        assert_eq!(s.look_tunes("glass"), [("opacity".to_owned(), 0.3), ("blur".to_owned(), 10.0)]);
-        assert_eq!((s.look_tune("glass", "blur"), s.look_tune("glass", "rim"), s.look_tunes("dots")), (Some(10.0), None, &[][..]));
-        assert_eq!(warnings.len(), 2, "{warnings:?}");
-        let out = edit_look_tune("version = 1\n", "glass", "opacity", Some(0.30000001)).unwrap();
+        assert_eq!(s.look_numbers("glass"), [("opacity".to_owned(), 0.3), ("blur".to_owned(), 10.0)]);
+        assert_eq!((s.look_number("glass", "blur"), s.look_tune("glass", "rim"), s.look_tunes("dots")), (Some(10.0), Some(&Turned::Word("bright".into())), &[][..]));
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        let out = edit_look_tune("version = 1\n", "glass", "opacity", Some(Turned::Number(0.30000001))).unwrap();
         assert_eq!(out, "version = 1\n\n[look.glass]\nopacity = 0.3\n");
-        let out = edit_look_tune(&out, "glass", "blur", Some(12.0)).unwrap();
-        assert_eq!(Settings::parse(&out).0.look_tunes("glass"), [("opacity".to_owned(), 0.3), ("blur".to_owned(), 12.0)]);
+        let out = edit_look_tune(&out, "glass", "blur", Some(Turned::Number(12.0))).unwrap();
+        assert_eq!(Settings::parse(&out).0.look_numbers("glass"), [("opacity".to_owned(), 0.3), ("blur".to_owned(), 12.0)]);
         assert!(out.contains("blur = 12\n"));
         let out = edit_look_tune(&edit_look_tune(&out, "glass", "blur", None).unwrap(), "glass", "opacity", None).unwrap();
         assert_eq!(out, "version = 1\n", "the tables go with their last number");
+    }
+
+    #[test]
+    fn the_system_tab_and_the_lock_screen_are_each_looks_own() {
+        let text = "[appearance]\nlook = \"glass\"\n[panel]\nsystem_style = \"dots\"\n[look.glass]\nsystem = \"cards\"\n[look.paper]\nlock = \"b\"\n";
+        let (s, warnings) = Settings::parse(text);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!((s.choice("panel.system_style"), s.text("lock.style")), ("cards", "e"), "the look's own, and the default where it has none");
+        let other = text.replace("look = \"glass\"", "look = \"paper\"");
+        let (s, _) = Settings::parse(&other);
+        assert_eq!((s.choice("panel.system_style"), s.text("lock.style")), ("dots", "b"), "[panel] system_style is every look's without its own");
+        let out = edit(text, "panel.system_style", Some(Value::Choice("follow"))).unwrap();
+        assert!(out.contains("[look.glass]\nsystem = \"follow\"\n") && out.contains("system_style = \"dots\""), "written for the look in use, the default too: {out}");
+        let out = edit(&out, "lock.style", Some(Value::Text("c"))).unwrap();
+        assert_eq!(Settings::parse(&out).0.look_tune("glass", "lock"), Some(&Turned::Word("c".into())));
+        let out = edit(&out, "panel.system_style", None).unwrap();
+        assert_eq!(Settings::parse(&out).0.choice("panel.system_style"), "dots", "taken back, the look follows the file's");
+        assert_eq!(edit("", "lock.style", Some(Value::Text("a"))).map(|t| Settings::parse(&t).0.look_tune("dots", "lock").cloned()), Ok(Some(Turned::Word("a".into()))), "the default look's when none is named");
+        let (s, warnings) = Settings::parse("[appearance]\nlook = \"glass\"\n[look.glass]\nsystem = \"pie\"\n");
+        assert_eq!((s.choice("panel.system_style"), warnings.len()), ("follow", 1));
     }
 
     #[test]

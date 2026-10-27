@@ -134,7 +134,7 @@ impl Looks {
 impl Subline {
     pub fn look_choose(&mut self) {
         let name = self.settings.text("appearance.look").to_owned();
-        let tunes = self.settings.look_tunes(&name).to_vec();
+        let tunes = self.settings.look_numbers(&name);
         if self.looks.name.as_deref() == Some(name.as_str()) && self.looks.tunes == tunes {
             return;
         }

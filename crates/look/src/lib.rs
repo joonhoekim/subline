@@ -119,6 +119,8 @@ pub enum Tone {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum System {
     List,
+    Cards,
+    Graphs,
     Dots,
 }
 
@@ -406,12 +408,13 @@ mod tests {
         assert_eq!(file::parse(""), Ok(default()));
         let mine = file::parse("base = \"dots\"\n[colors]\nlit = \"#ffb000\"\n[parts]\nmeter = \"bar\"\n").unwrap();
         assert_eq!((mine.base, mine.palette.lit, mine.palette.unlit, mine.parts.meter, mine.parts.toggle, mine.system), ("dots", [255, 176, 0, 255], look("dots").palette.unlit, Meter::Bar, Toggle::Dot, System::Dots));
+        assert_eq!(file::parse("[follow]\nsystem = \"graphs\"\n").map(|l| l.system), Ok(System::Graphs));
         assert_eq!(file::parse("[parts]\nnumbers = \"segment\"\n[follow]\nsystem = \"dots\"\n").map(|l| (l.base, l.parts.numbers, l.system)), Ok(("default", Numbers::Segment, System::Dots)));
         assert_eq!(file::parse("base = \"segment\"\n"), Ok(look("segment")));
         assert!(file::parse("[parts]\nnumbers = \"segments\"\n").is_err_and(|e| e.contains("shell, dots, segment")));
         let mono = file::parse("[parts]\ncorners = \"square\"\nfont = \"mono\"\nedge = 2\n[colors]\nicon = \"#33ff66\"\n").unwrap();
         assert_eq!((mono.parts.edge, mono.parts.corners, mono.parts.font, mono.palette.icon), (2, Corners::Square, Font::Mono, [0x33, 0xff, 0x66, 255]));
-        for broken in ["base = \"crystal\"", "[colors]\nlitt = \"#fff000\"", "[colors]\nlit = \"red\"", "[parts]\nmeter = \"ring\"", "[parts]\nicons = \"mono\"", "layout = 1", "[[colors]]", "[parts]\nedge = 3", "[parts]\nedge = \"2\"", "[parts]\ncorners = \"bevel\"", "[parts]\nfont = 1", "[follow]\nsystem = \"graphs\"", "[follow]\nlock = \"e\"", "[glass]\nblur = 41", "[glass]\nmaterial = \"water\"", "[glass]\nfallback = \"glass\"", "[glass]\nshine = 1"] {
+        for broken in ["base = \"crystal\"", "[colors]\nlitt = \"#fff000\"", "[colors]\nlit = \"red\"", "[parts]\nmeter = \"ring\"", "[parts]\nicons = \"mono\"", "layout = 1", "[[colors]]", "[parts]\nedge = 3", "[parts]\nedge = \"2\"", "[parts]\ncorners = \"bevel\"", "[parts]\nfont = 1", "[follow]\nsystem = \"pie\"", "[follow]\nlock = \"e\"", "[glass]\nblur = 41", "[glass]\nmaterial = \"water\"", "[glass]\nfallback = \"glass\"", "[glass]\nshine = 1"] {
             assert!(file::parse(broken).is_err(), "{broken}");
         }
     }

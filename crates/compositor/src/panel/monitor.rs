@@ -227,7 +227,8 @@ impl Line {
     }
 }
 
-/// How the tab is drawn: `panel.system_style`.
+/// How the tab is drawn: `panel.system_style`, the look's own (`[look.<name>] system`) or, with
+/// `follow`, what the look file says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Style {
     List,
@@ -243,8 +244,12 @@ impl Style {
             "graphs" => Self::Graphs,
             "dots" => Self::Dots,
             "list" => Self::List,
-            _ if crate::look::current().system == crate::look::System::Dots => Self::Dots,
-            _ => Self::List,
+            _ => match crate::look::current().system {
+                crate::look::System::List => Self::List,
+                crate::look::System::Cards => Self::Cards,
+                crate::look::System::Graphs => Self::Graphs,
+                crate::look::System::Dots => Self::Dots,
+            },
         }
     }
 }

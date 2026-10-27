@@ -126,7 +126,7 @@ fn apply(table: &toml::Table, mut look: Look) -> Result<(Look, Vec<String>), Str
             "follow" => {
                 for (name, value) in value.as_table().ok_or("follow: a table")? {
                     match name.as_str() {
-                        "system" => look.system = word(value, "follow.system", &[("list", System::List), ("dots", System::Dots)])?,
+                        "system" => look.system = word(value, "follow.system", &[("list", System::List), ("cards", System::Cards), ("graphs", System::Graphs), ("dots", System::Dots)])?,
                         "apps" => look.apps = word(value, "follow.apps", &[("dark", Tone::Dark), ("light", Tone::Light)])?,
                         _ => return Err(format!("follow.{name}: not known (system, apps)")),
                     }

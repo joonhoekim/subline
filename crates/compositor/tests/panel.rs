@@ -206,6 +206,16 @@ fn the_list_style_draws_no_figures() {
 }
 
 #[test]
+fn each_look_keeps_its_own_system_tab_style() {
+    let c = system_tab("list");
+    let config = |look: &str| format!("version = 1\n[appearance]\nlook = \"{look}\"\n[panel]\nsystem_style = \"list\"\n[look.default]\nsystem = \"dots\"\n");
+    c.configure(&config("default"));
+    wait_color(&c, "the black card of the look's own style", (640, 92), (660, 98), [17, 18, 20]);
+    c.configure(&config("braun"));
+    wait_for("the list the file gives the looks without their own", || (!near(c.screenshot().pixel((650, 95)), [17, 18, 20])).then_some(()));
+}
+
+#[test]
 fn the_cards_style_rings_the_battery() {
     let c = system_tab("cards");
     // The battery's card is the fourth, right of the temperature's; its ring is filled past
