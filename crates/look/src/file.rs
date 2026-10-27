@@ -134,7 +134,7 @@ fn apply(table: &toml::Table, mut look: Look) -> Result<(Look, Vec<String>), Str
                 }
             }
             "glass" => {
-                let mut glass = look.glass.unwrap_or(Glass { material: Material::Frosted, blur: 12.0, refraction: 0.0, rim: 0.3, fallback: "veil" });
+                let mut glass = look.glass.unwrap_or(Glass { material: Material::Frosted, blur: 12.0, refraction: 0.0, rim: 0.3, opacity: 0.45, fallback: "veil" });
                 for (name, value) in value.as_table().ok_or("glass: a table")? {
                     glass_value(&mut glass, name, value)?;
                     given.push(format!("glass.{name}"));
@@ -145,6 +145,21 @@ fn apply(table: &toml::Table, mut look: Look) -> Result<(Look, Vec<String>), Str
         }
     }
     Ok((look, given))
+}
+
+/// `text`, a look file, with `look`'s tunes written into it as they are there: the look `look` is
+/// once `text` is `look`'s untuned file.
+pub fn with_tunes(text: &str, look: &Look) -> Result<String, String> {
+    let tunes = look.tunes();
+    if tunes.is_empty() {
+        return Ok(text.to_owned());
+    }
+    let mut table: toml::Table = text.parse().map_err(|e: toml::de::Error| e.message().to_owned())?;
+    let glass = table.entry("glass").or_insert_with(|| toml::Table::new().into()).as_table_mut().ok_or("glass: a table")?;
+    for tune in tunes {
+        glass.insert(tune.name.to_owned(), toml::Value::Float((tune.value as f64 * 1000.0).round() / 1000.0));
+    }
+    Ok(table.to_string())
 }
 
 fn part(parts: &mut Parts, name: &str, value: &toml::Value) -> Result<(), String> {
@@ -167,14 +182,14 @@ fn glass_value(glass: &mut Glass, name: &str, value: &toml::Value) -> Result<(),
     let number = |most: f64| value.as_float().or(value.as_integer().map(|i| i as f64)).filter(|v| (0.0..=most).contains(v)).map(|v| v as f32).ok_or(format!("{key}: a number from 0 to {most}"));
     match name {
         "material" => glass.material = word(value, &key, &[("frosted", Material::Frosted), ("liquid", Material::Liquid)])?,
-        "blur" => glass.blur = number(40.0)?,
-        "refraction" => glass.refraction = number(40.0)?,
-        "rim" => glass.rim = number(1.0)?,
         "fallback" => {
             let names: Vec<&str> = BUILT_IN.iter().copied().filter(|n| !GLASS.contains(n)).collect();
             glass.fallback = value.as_str().and_then(|v| names.iter().copied().find(|n| *n == v)).ok_or_else(|| format!("{key}: one of {}", names.join(", ")))?;
         }
-        _ => return Err(format!("{key}: not known (material, blur, refraction, rim, fallback)")),
+        _ => match Glass::NUMBERS.iter().find(|(n, ..)| *n == name) {
+            Some(&(_, max, _)) => *glass.number(name).expect("glass has its numbers") = number(max as f64)?,
+            None => return Err(format!("{key}: not known (material, blur, refraction, rim, opacity, fallback)")),
+        },
     }
     Ok(())
 }

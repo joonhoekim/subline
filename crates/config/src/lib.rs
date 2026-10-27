@@ -724,6 +724,9 @@ pub struct Settings {
     /// `[display] shader`: a fragment shader file every frame goes through (Hyprland's
     /// screen_shader); empty for none.
     pub display_shader: String,
+    /// `[look.<name>]`: the numbers turned in look `<name>`, by tune, as written; the look knows
+    /// which it has and how far each goes.
+    pub look_tunes: BTreeMap<String, Vec<(String, f64)>>,
     /// `[control_center] tiles`: the tiles shown, in order (names from `CONTROL_CENTER_TILES`);
     /// None for all of them but `CONTROL_CENTER_TILES_OFF`.
     pub control_center_tiles: Option<Vec<String>>,
@@ -752,7 +755,7 @@ pub fn control_center_tiles_default() -> impl Iterator<Item = &'static str> {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), given: BTreeSet::new(), bindings: Vec::new(), workspace_names: Vec::new(), grid_names: BTreeMap::new(), grid_sizes: BTreeMap::new(), dock_pinned: Vec::new(), home_hidden: Vec::new(), background_image: String::new(), touch_output: String::new(), display_shader: String::new(), control_center_tiles: None, pip_rules: Vec::new(), commands: Vec::new(), saving: false }
+        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), given: BTreeSet::new(), bindings: Vec::new(), workspace_names: Vec::new(), grid_names: BTreeMap::new(), grid_sizes: BTreeMap::new(), dock_pinned: Vec::new(), home_hidden: Vec::new(), background_image: String::new(), touch_output: String::new(), display_shader: String::new(), look_tunes: BTreeMap::new(), control_center_tiles: None, pip_rules: Vec::new(), commands: Vec::new(), saving: false }
     }
 }
 
@@ -781,6 +784,22 @@ impl Settings {
             };
             for (name, value) in entries {
                 let key = format!("{section}.{name}");
+                if section == "look" {
+                    match value.as_table() {
+                        Some(tunes) => {
+                            let mut turned = Vec::new();
+                            for (tune, value) in tunes {
+                                match value.as_float().or(value.as_integer().map(|i| i as f64)) {
+                                    Some(v) => turned.push((tune.clone(), v)),
+                                    None => warnings.push(tr!("warning-bad-value", key = format!("{key}.{tune}"), reason = tr!("value-not-number"))),
+                                }
+                            }
+                            settings.look_tunes.insert(name.clone(), turned);
+                        }
+                        None => warnings.push(tr!("config-section-not-table", section = key.as_str())),
+                    }
+                    continue;
+                }
                 if key == "keys.bind" {
                     match value.as_table() {
                         Some(binds) => {
@@ -1025,6 +1044,16 @@ impl Settings {
             Some(Value::Color(v)) => *v,
             _ => panic!("no color setting {key}"),
         }
+    }
+
+    /// The numbers turned in look `look`.
+    pub fn look_tunes(&self, look: &str) -> &[(String, f64)] {
+        self.look_tunes.get(look).map_or(&[], Vec::as_slice)
+    }
+
+    /// Tune `tune` of look `look`, if turned.
+    pub fn look_tune(&self, look: &str, tune: &str) -> Option<f64> {
+        self.look_tunes(look).iter().rev().find(|(n, _)| n == tune).map(|(_, v)| *v)
     }
 
     pub fn text(&self, key: &str) -> &'static str {
@@ -1370,6 +1399,46 @@ fn edit_list(text: &str, section: &str, key: &str, items: Option<&[String]>) -> 
         }
         None => {
             table.insert(key, toml_edit::value(array));
+        }
+    }
+    Ok(doc.to_string())
+}
+
+/// `text` with look `look`'s tune `tune` set, or taken out (and its tables with it once empty).
+pub fn edit_look_tune(text: &str, look: &str, tune: &str, value: Option<f64>) -> Result<String, String> {
+    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
+    if !doc.contains_key("version") {
+        doc["version"] = toml_edit::value(VERSION);
+    }
+    let Some(value) = value else {
+        if let Some(looks) = doc.get_mut("look").and_then(|t| t.as_table_like_mut()) {
+            remove_path(looks, &[look, tune]);
+            if looks.is_empty() {
+                doc.remove("look");
+            }
+        }
+        return Ok(doc.to_string());
+    };
+    if !doc.contains_key("look") {
+        let mut looks = toml_edit::Table::new();
+        looks.set_implicit(true);
+        doc["look"] = toml_edit::Item::Table(looks);
+    }
+    let looks = doc["look"].as_table_like_mut().ok_or_else(|| tr!("config-section-not-table", section = "look"))?;
+    if looks.get(look).is_none() {
+        looks.insert(look, toml_edit::table());
+    }
+    let table = looks.get_mut(look).and_then(|t| t.as_table_like_mut()).ok_or_else(|| tr!("config-key-not-table", key = format!("look.{look}")))?;
+    let value = (value * 1000.0).round() / 1000.0;
+    let new: toml_edit::Value = if value.fract() == 0.0 { (value as i64).into() } else { value.into() };
+    match table.get_mut(tune).and_then(|item| item.as_value_mut()) {
+        Some(old) => {
+            let decor = old.decor().clone();
+            *old = new;
+            *old.decor_mut() = decor;
+        }
+        None => {
+            table.insert(tune, toml_edit::value(new));
         }
     }
     Ok(doc.to_string())
@@ -1729,6 +1798,21 @@ mod tests {
         assert!(s.cell_names(1).is_empty());
         assert_eq!(edit_cell_names(&out, 2, &[]).unwrap(), text);
         assert!(edit_cell_names(text, 9, &["x".into()]).is_err());
+    }
+
+    #[test]
+    fn look_tunes() {
+        let (s, warnings) = Settings::parse("[look.glass]\nopacity = 0.3\nblur = 10\nrim = \"bright\"\n[look]\nmine = 1\n");
+        assert_eq!(s.look_tunes("glass"), [("opacity".to_owned(), 0.3), ("blur".to_owned(), 10.0)]);
+        assert_eq!((s.look_tune("glass", "blur"), s.look_tune("glass", "rim"), s.look_tunes("dots")), (Some(10.0), None, &[][..]));
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        let out = edit_look_tune("version = 1\n", "glass", "opacity", Some(0.30000001)).unwrap();
+        assert_eq!(out, "version = 1\n\n[look.glass]\nopacity = 0.3\n");
+        let out = edit_look_tune(&out, "glass", "blur", Some(12.0)).unwrap();
+        assert_eq!(Settings::parse(&out).0.look_tunes("glass"), [("opacity".to_owned(), 0.3), ("blur".to_owned(), 12.0)]);
+        assert!(out.contains("blur = 12\n"));
+        let out = edit_look_tune(&edit_look_tune(&out, "glass", "blur", None).unwrap(), "glass", "opacity", None).unwrap();
+        assert_eq!(out, "version = 1\n", "the tables go with their last number");
     }
 
     #[test]

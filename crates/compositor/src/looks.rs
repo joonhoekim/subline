@@ -18,8 +18,10 @@ pub struct Looks {
     name: Option<String>,
     watch: Option<Watch>,
     warned: Option<String>,
-    /// What `appearance.look` draws.
+    /// What `appearance.look` draws, untuned.
     own: Option<Look>,
+    /// Its tunes as `[look.<name>]` turns them.
+    tunes: Vec<(String, f64)>,
     /// Where the session leaves its look for the login screen; none but in a session.
     pub share: Option<PathBuf>,
 }
@@ -98,6 +100,10 @@ fn own_name() -> Option<String> {
 }
 
 impl Looks {
+    fn tuned(&self) -> Option<Look> {
+        Some(self.own?.tuned(self.tunes.iter().map(|(n, v)| (n.as_str(), *v))))
+    }
+
     /// The look `name` says, read now.
     fn load(&mut self, name: &str) -> Look {
         if let Some(look) = look::built_in(name) {
@@ -128,12 +134,16 @@ impl Looks {
 impl Subline {
     pub fn look_choose(&mut self) {
         let name = self.settings.text("appearance.look").to_owned();
-        if self.looks.name.as_deref() == Some(name.as_str()) {
+        let tunes = self.settings.look_tunes(&name).to_vec();
+        if self.looks.name.as_deref() == Some(name.as_str()) && self.looks.tunes == tunes {
             return;
         }
-        self.looks.watch = look_file::path(&name).map(Watch::new);
-        self.looks.own = Some(self.looks.load(&name));
-        self.looks.name = Some(name);
+        if self.looks.name.as_deref() != Some(name.as_str()) {
+            self.looks.watch = look_file::path(&name).map(Watch::new);
+            self.looks.own = Some(self.looks.load(&name));
+            self.looks.name = Some(name);
+        }
+        self.looks.tunes = tunes;
         self.look_follow();
         self.look_share();
     }
@@ -151,7 +161,7 @@ impl Subline {
 
     /// Draws the look of the user the login screen has picked, or else its own.
     pub fn look_follow(&mut self) {
-        let look = self.greeter.as_ref().and_then(|g| g.look).or(self.looks.own).unwrap_or_else(look::default);
+        let look = self.greeter.as_ref().and_then(|g| g.look).or_else(|| self.looks.tuned()).unwrap_or_else(look::default);
         let look = match look.glass {
             Some(glass) if !self.caps.shader => {
                 tracing::info!(fallback = glass.fallback, "look: glass needs the GPU, drawn in its fallback");
@@ -163,12 +173,17 @@ impl Subline {
     }
 
     /// Leaves the look `appearance.look` names for the login screen, a built-in one by its name
-    /// and one's own file as it is (a broken one leaves the last whole one there), and the accent.
+    /// and one's own file as it is (a broken one leaves the last whole one there), with its tunes
+    /// written in, and the accent.
     pub fn look_share(&mut self) {
         let (Some(dir), Some(name)) = (&self.looks.share, &self.looks.name) else { return };
         let look = match look::built_in(name) {
             Some(_) => Some(format!("base = \"{name}\"\n")),
             None => self.looks.watch.as_ref().and_then(|w| std::fs::read_to_string(&w.path).ok()).filter(|text| look_file::parse(text).is_ok()),
+        };
+        let look = match (look, self.looks.tuned()) {
+            (Some(text), Some(tuned)) => look_file::with_tunes(&text, &tuned).ok(),
+            (look, _) => look,
         };
         let [r, g, b] = self.settings.accent();
         let accent = Some(format!("#{r:02x}{g:02x}{b:02x}\n"));

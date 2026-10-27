@@ -23,7 +23,7 @@ pub struct GlassSlot {
     geometry: Rectangle<i32, Physical>,
     /// The corners' radius, in physical pixels.
     pub radius: f32,
-    /// The fill's colour, premultiplied: what tints the glass.
+    /// The fill's colour, premultiplied, at the glass's opacity: what tints it.
     pub tint: [f32; 4],
     pub alpha: f32,
     /// How many elements behind it are its fill.
@@ -36,7 +36,9 @@ impl GlassSlot {
     #[allow(clippy::too_many_arguments)]
     pub fn new(rect: Rectangle<i32, Logical>, radius: i32, tint: [u8; 4], alpha: f32, covers: usize, glass: Glass, scale: f64) -> Self {
         let geometry = rect.to_physical_precise_round(scale);
-        Self { id: Id::new(), rect, geometry, radius: (radius as f64 * scale) as f32, tint: tint.map(|c| c as f32 / 255.0), alpha, covers, glass, scale }
+        let [r, g, b, a] = tint.map(|c| c as f32 / 255.0);
+        let k = if a > 0.0 { glass.opacity / a } else { 0.0 };
+        Self { id: Id::new(), rect, geometry, radius: (radius as f64 * scale) as f32, tint: [r * k, g * k, b * k, glass.opacity], alpha, covers, glass, scale }
     }
 }
 

@@ -1,6 +1,6 @@
-//! Pages of knob groups with two more things where their groups are: the background picture
-//! chosen from a file at the head of the background group, and control center's tiles after its
-//! layout.
+//! Pages of knob groups with more where their groups are: the look's own numbers after the look's
+//! group, the background picture chosen from a file at the head of the background group, and
+//! control center's tiles after its layout.
 
 use adw::prelude::*;
 use gtk::{gio, glib};
@@ -19,6 +19,9 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
             g.add(fit);
         }
         page.add(&g);
+        if group.keys.contains(&"appearance.look") {
+            page.add(&crate::tunes::group(ctx.file));
+        }
         if group.keys.contains(&"control_center.layout") {
             page.add(&crate::tiles::group(ctx.file));
         }

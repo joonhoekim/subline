@@ -42,4 +42,5 @@ material = "liquid"
 blur = 6
 refraction = 18
 rim = 0.7
+opacity = 0.45
 fallback = "veil"

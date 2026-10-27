@@ -142,11 +142,40 @@ pub struct Glass {
     pub refraction: f32,
     /// How bright the rim's light is, 0..1.
     pub rim: f32,
+    /// How much its panels' colours cover what is under them, 0..1: their alpha as glass.
+    pub opacity: f32,
     /// The built-in look drawn where there is no GPU.
     pub fallback: &'static str,
 }
 
 impl Eq for Glass {}
+
+impl Glass {
+    /// Its numbers by name, as a look file and the tunes name them: the most each may be, and
+    /// the step the settings app turns it by.
+    pub(crate) const NUMBERS: [(&'static str, f32, f32); 4] = [("opacity", 1.0, 0.05), ("blur", 40.0, 1.0), ("refraction", 40.0, 1.0), ("rim", 1.0, 0.05)];
+
+    pub(crate) fn number(&mut self, name: &str) -> Option<&mut f32> {
+        Some(match name {
+            "opacity" => &mut self.opacity,
+            "blur" => &mut self.blur,
+            "refraction" => &mut self.refraction,
+            "rim" => &mut self.rim,
+            _ => return None,
+        })
+    }
+}
+
+/// A number a look lets one turn without a look file of one's own: the settings app shows it under
+/// the look, and the config keeps it as `[look.<name>] <tune> = …`. From 0 to `max`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Tune {
+    pub name: &'static str,
+    pub max: f32,
+    pub step: f32,
+    /// What the look gives.
+    pub value: f32,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Look {
@@ -173,7 +202,24 @@ impl Look {
         self.roles[role as usize]
     }
 
-    /// Every role its file did not give, derived from its shared colours again.
+    /// The numbers it lets one turn.
+    pub fn tunes(&self) -> Vec<Tune> {
+        let Some(mut glass) = self.glass else { return Vec::new() };
+        Glass::NUMBERS.iter().map(|&(name, max, step)| Tune { name, max, step, value: *glass.number(name).expect("glass has its numbers") }).collect()
+    }
+
+    /// The look with the tunes `values` names turned, held in range; a name it has no tune of
+    /// is left.
+    pub fn tuned<'a>(mut self, values: impl IntoIterator<Item = (&'a str, f64)>) -> Look {
+        for (name, value) in values {
+            let Some(&(_, max, _)) = Glass::NUMBERS.iter().find(|(n, ..)| *n == name) else { continue };
+            if let Some(number) = self.glass.as_mut().and_then(|g| g.number(name)) {
+                *number = (value as f32).clamp(0.0, max);
+            }
+        }
+        self
+    }
+
     /// The look with `accent` for its accent, and what follows the accent with it.
     pub fn with_accent(mut self, [r, g, b]: [u8; 3]) -> Look {
         self.palette.accent = [r, g, b, 255];
@@ -377,6 +423,21 @@ mod tests {
         assert_eq!(frosted.glass, Some(Glass { material: Material::Frosted, blur: 20.0, ..glass }));
         let mine = file::parse("base = \"dots\"\n[glass]\nrim = 0.5\nfallback = \"dots\"\n").unwrap().glass.unwrap();
         assert_eq!((mine.material, mine.rim, mine.fallback), (Material::Frosted, 0.5, "dots"), "glass over a look that had none");
+    }
+
+    #[test]
+    fn a_glass_look_turns_its_numbers_and_writes_them_down() {
+        let glass = look("glass");
+        assert_eq!(glass.tunes().iter().map(|t| (t.name, t.value)).collect::<Vec<_>>(), [("opacity", 0.45), ("blur", 6.0), ("refraction", 18.0), ("rim", 0.7)]);
+        assert!(look("dots").tunes().is_empty());
+        let tuned = glass.tuned([("opacity", 0.2), ("blur", 90.0), ("shine", 1.0)]);
+        assert_eq!(tuned.glass.map(|g| (g.opacity, g.blur, g.refraction)), Some((0.2, 40.0, 18.0)), "held in range, an unknown one left");
+        assert_eq!(look("dots").tuned([("opacity", 0.2)]), look("dots"));
+        assert_eq!(file::with_tunes("base = \"glass\"\n", &tuned).and_then(|t| file::parse(&t)), Ok(tuned));
+        let mine = "base = \"dots\"\n[glass]\nrim = 0.5\n";
+        let turned = file::parse(mine).unwrap().tuned([("rim", 0.25)]);
+        assert_eq!(file::with_tunes(mine, &turned).and_then(|t| file::parse(&t)), Ok(turned), "over the file's own glass");
+        assert_eq!(file::with_tunes("base = \"dots\"\n", &look("dots")).as_deref(), Ok("base = \"dots\"\n"));
     }
 
     #[test]

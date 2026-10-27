@@ -205,6 +205,11 @@ fn a_glass_panel_shows_what_is_under_it_and_falls_back_without_the_gpu() {
     let (glass, plain) = (seen[0], seen[1]);
     assert!(glass[2] > 90 && glass[2] > glass[0] + 40, "the blue window shows through the glass: {glass:?}");
     assert!(plain[2] < 70, "the fallback (veil) hides it: {plain:?}");
+    let [x, y, _, h] = gpu.state().control.unwrap().rect;
+    gpu.configure(&format!("{config}[look.glass]\nopacity = 0.95\n"));
+    gpu.wait_still();
+    let dark = gpu.shown().pixel(((x + 6) as usize, (y + h / 2) as usize));
+    assert!(dark[2] + 40 < glass[2], "turned up, its colour covers the window: {dark:?} from {glass:?}");
 }
 
 /// What `c` (0..255) shows as through the colour the knobs ask for.
