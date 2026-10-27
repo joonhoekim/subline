@@ -1131,8 +1131,11 @@ impl Overview {
                 continue;
             }
             let (Some(row), Some((circle, _))) = (scene.tile_label(tile), scene.tile_close(tile)) else { continue };
-            // All on the row shrinks with it.
-            let k = row.size.h / LABEL_H;
+            // All on the row shrinks with it, sized for the tile at rest so that nothing is drawn
+            // anew at every step of a zoom.
+            let settle = fit_zoom / zoom;
+            let rest = (tile.size.w * settle, ((tile.size.w.min(tile.size.h) * settle) / 3.0).clamp(LABEL_LEAST, LABEL_H));
+            let k = rest.1 / LABEL_H;
             let (h, pad, icon_d) = (row.size.h.round() as i32, (LABEL_PAD * k).round() as i32, (LABEL_ICON * k).round() as i32);
             let font = FONT_LABEL * k as f32;
             let row = row.to_i32_round::<i32>();
@@ -1160,8 +1163,8 @@ impl Overview {
                     elements.extend(tile.shell(renderer, icon.loc, scale, alpha));
                 }
             }
-            let bar = paint.rounded(row.size, RADIUS_SMALL, role(Role::OverviewLabelOver), scale);
-            elements.extend(bar.shell(renderer, row.loc, scale, alpha));
+            let bar = paint.rounded((rest.0.round() as i32, rest.1.round() as i32).into(), RADIUS_SMALL, role(Role::OverviewLabelOver), scale);
+            elements.extend(bar.element_sized(renderer, row.loc, row.size, scale, alpha).map(ShellElement::Memory));
         }
         elements
     }
