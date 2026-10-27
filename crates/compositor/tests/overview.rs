@@ -112,14 +112,14 @@ fn tapping_a_tiles_close_button_closes_it() {
     let compositor = Compositor::start_fixed("1520x952", 0);
     let windows = three_columns(&compositor);
     enter_overview(&compositor);
-    // c's tile is 760x460 at the center, from y 254; its label row is the 36 px above it, the
-    // button's middle 18 px in from the row's right end. The window's own corner is the tile.
-    compositor.replay_finger(&[(0, 1122.0 / 1520.0, 270.0 / 952.0)]);
-    assert_eq!(compositor.state().view, View::Ribbon, "the window's corner is not the button");
+    // c's tile is 760x460 at the center, from y 254; its label row is its top 36 px, the
+    // button's middle 18 px in from the row's right end. Below the row is the window.
+    compositor.replay_finger(&[(0, 1122.0 / 1520.0, 330.0 / 952.0)]);
+    assert_eq!(compositor.state().view, View::Ribbon, "the window below the row is not the button");
     assert!(!windows[2].closed.load(Ordering::Relaxed));
     compositor.wait_still();
     enter_overview(&compositor);
-    compositor.replay_finger(&[(0, 1122.0 / 1520.0, 236.0 / 952.0)]);
+    compositor.replay_finger(&[(0, 1122.0 / 1520.0, 272.0 / 952.0)]);
     wait_for("c to close", || (!apps(&compositor).contains(&"test.c".to_owned())).then_some(()));
     assert!(windows[2].closed.load(Ordering::Relaxed));
     assert!(!windows[1].closed.load(Ordering::Relaxed));
@@ -168,20 +168,20 @@ fn the_list_and_the_tiles_labels_can_be_turned_off() {
     let windows = three_columns(&compositor);
     let start = compositor.active_workspace();
     enter_overview(&compositor);
-    // The list's first row lies over b's tile; c's label row, its X at 1122, over the backdrop.
-    let (row, cross, backdrop) = ((150, 442), (1122, 236), (1300, 150));
+    // The list's first row lies over b's tile; c's label row over its top, its X at 1122.
+    let (row, cross) = ((150, 442), (1122, 272));
     let shot = compositor.screenshot();
     assert_ne!(shot.pixel(row), [0x80; 3], "the list over b");
-    assert_ne!(shot.pixel(cross), shot.pixel(backdrop), "c's close button");
+    assert_ne!(shot.pixel(cross), [0x80; 3], "c's close button");
 
     compositor.configure(&format!("{}[overview]\nlist = false\nlabels = false\n", common::FIXED));
     wait_for("the list to go", || (compositor.screenshot().pixel(row) == [0x80; 3]).then_some(()));
     let shot = compositor.screenshot();
-    assert_eq!(shot.pixel(cross), shot.pixel(backdrop), "no label row");
+    assert_eq!(shot.pixel(cross), [0x80; 3], "no label row: the window");
     assert_eq!(compositor.state().view, View::Overview);
 
     compositor.replay_finger(&[(0, cross.0 as f64 / 1520.0, cross.1 as f64 / 952.0)]);
-    assert_eq!(compositor.state().view, View::Ribbon, "where the X was is empty space");
+    assert_eq!(compositor.state().view, View::Ribbon, "where the X was is the window");
     assert!(!windows[2].closed.load(Ordering::Relaxed));
     compositor.wait_still();
     enter_overview(&compositor);

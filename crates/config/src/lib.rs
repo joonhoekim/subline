@@ -464,8 +464,8 @@ pub static KNOBS: &[Knob] = &[
     Knob {
         key: "overview.labels_at",
         title: || tr!("setting-overview-labels-at"),
-        kind: Kind::Choice(&["auto", "bottom"]),
-        default: Value::Choice("auto"),
+        kind: Kind::Choice(&["top", "bottom"]),
+        default: Value::Choice("top"),
         unit: Unit::Plain,
         about: || tr!("setting-overview-labels-at-about"),
     },
