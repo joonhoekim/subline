@@ -350,7 +350,16 @@ impl Window {
     pub fn open(&self, page: usize, key: Option<&str>) {
         self.select(page, true);
         let Some(row) = key.and_then(|k| self.knob_rows.get(k)).cloned() else { return };
-        glib::timeout_add_local_once(Duration::from_millis(150), move || {
+        // A row folded away is opened to first, and taken once it has slid open.
+        let (mut up, mut wait) = (row.parent(), 150);
+        while let Some(widget) = up {
+            if let Some(folded) = widget.downcast_ref::<adw::ExpanderRow>().filter(|f| !f.is_expanded()) {
+                folded.set_expanded(true);
+                wait = 500;
+            }
+            up = widget.parent();
+        }
+        glib::timeout_add_local_once(Duration::from_millis(wait), move || {
             row.grab_focus();
             row.add_css_class("found");
             glib::timeout_add_local_once(Duration::from_millis(1600), move || row.remove_css_class("found"));

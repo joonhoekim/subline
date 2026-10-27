@@ -200,6 +200,7 @@ gesture-bottom-edge = 하단 엣지
 gesture-keyboard-edge = 키보드 엣지
 gesture-touchpad = 터치패드
 gesture-motion = 움직임
+group-folded = 세부 설정
 gesture-drag = 끌어 놓기
 gesture-about = 창·워크스페이스 이동과 오버뷰는 손가락을 따라 움직이고, 그 밖의 동작은 손을 뗄 때 한 번 한다. 오버뷰에 묶인 제스처의 반대 방향은 오버뷰 안에서 오버뷰를 나간다. 네 손가락은 지금 할 수 없는 동작(오버뷰 안에서 다시 오버뷰 등)이면 세 손가락과 같다.
 gesture-reset = 기본값으로

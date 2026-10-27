@@ -200,6 +200,7 @@ gesture-bottom-edge = Bottom Edge
 gesture-keyboard-edge = Keyboard Edge
 gesture-touchpad = Touchpad
 gesture-motion = Motion
+group-folded = Fine Tuning
 gesture-drag = Drag and Drop
 gesture-about = Moving windows and workspaces and the overview follow the fingers; other actions happen once when the fingers lift. The opposite direction of a gesture bound to the overview leaves the overview. Four fingers act as three when their action can't be done now (such as the overview inside the overview).
 gesture-reset = Reset
