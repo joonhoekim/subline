@@ -203,6 +203,16 @@ pub enum Landing<W> {
     Column { workspace: usize, column: usize },
 }
 
+/// What `fit_min` did to a tile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fit {
+    /// Nothing to do: it already was that large, or the window has no tile.
+    Already,
+    Grew,
+    /// Still smaller on some axis, grown or not: no split could give enough.
+    Short,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     /// Workspaces stack downward with an empty one kept at the bottom; emptied ones are dropped
@@ -227,6 +237,27 @@ pub struct Layout<W> {
 impl<W> Default for Layout<W> {
     fn default() -> Self {
         Self { workspaces: vec![Workspace::default()], active: 0, mode: Mode::Dynamic, cell: (1600, 1000) }
+    }
+}
+
+/// Leaf `index` of `tiles` in `area` grown to at least `min`, split by split, as far as `least`
+/// lets the others go.
+fn fit_leaf<W>(tiles: &mut Node<W>, index: usize, area: Rect, min: (i32, i32), least: &impl Fn(&W) -> (i32, i32)) -> Fit {
+    let short = |r: Rect, by: i32| r.w + by < min.0 || r.h + by < min.1;
+    let mut grew = false;
+    for _ in 0..2 * tiles.len() {
+        let Some(leaf) = tiles.rects(area).get(index).copied() else { return Fit::Already };
+        if !short(leaf, 0) || !tiles.grow_to(index, area, leaf, min, least) {
+            break;
+        }
+        grew = true;
+    }
+    if short(tiles.rects(area)[index], 1) {
+        Fit::Short
+    } else if grew {
+        Fit::Grew
+    } else {
+        Fit::Already
     }
 }
 
@@ -677,6 +708,55 @@ impl<W: PartialEq + Clone> Layout<W> {
         true
     }
 
+    /// In grid mode, `window`'s tile grown to at least `min` (px of the cell as last laid out),
+    /// each axis by the nearest split that way that can still move, no other tile made smaller
+    /// than `least` says.
+    pub fn fit_min(&mut self, window: &W, min: (i32, i32), least: impl Fn(&W) -> (i32, i32)) -> Fit {
+        let area = self.cell_area();
+        let Some((cell, index)) = self.locate(window) else { return Fit::Already };
+        let ws = &mut self.workspaces[cell];
+        let Some(tiles) = &mut ws.tiles else { return Fit::Already };
+        fit_leaf(tiles, index, area, min, &least)
+    }
+
+    /// In grid mode, every tiled window's tile grown to what `min` says it needs, in a cell of
+    /// `cell` px, none taken below that of another; true if a tile grew.
+    pub fn fit_mins(&mut self, cell: (i32, i32), min: impl Fn(&W) -> (i32, i32)) -> bool {
+        if self.grid().is_none() {
+            return false;
+        }
+        self.cell = cell;
+        let windows: Vec<W> = self.workspaces.iter().filter(|ws| ws.columns.len() > 1).flat_map(|ws| ws.columns.iter().map(|c| c.window.clone())).collect();
+        let mut grew = false;
+        for window in windows {
+            let need = min(&window);
+            if need != (0, 0) {
+                grew |= self.fit_min(&window, need, &min) == Fit::Grew;
+            }
+        }
+        grew
+    }
+
+    /// In grid mode, whether cell `index` (at the size last laid out) cannot give each of its
+    /// windows what `min` says it needs, however its splits move.
+    pub fn cramped(&self, index: usize, min: impl Fn(&W) -> (i32, i32)) -> bool {
+        let Some(ws) = self.workspaces.get(index).filter(|ws| ws.columns.len() > 1) else { return false };
+        let Some(mut tiles) = ws.tiles.clone() else { return false };
+        let area = self.cell_area();
+        let needs: Vec<(i32, i32)> = ws.columns.iter().map(|c| min(&c.window)).collect();
+        for (i, &need) in needs.iter().enumerate() {
+            fit_leaf(&mut tiles, i, area, need, &min);
+        }
+        tiles.rects(area).iter().zip(&needs).any(|(r, need)| r.w + 1 < need.0 || r.h + 1 < need.1)
+    }
+
+    /// In grid mode, the first empty cell after `from`, going on from the first after the last.
+    pub fn empty_cell_after(&self, from: usize) -> Option<usize> {
+        self.grid()?;
+        let n = self.workspaces.len();
+        (1..n).map(|k| (from + k) % n).find(|&i| self.workspaces[i].columns.is_empty())
+    }
+
     /// The lines between cell `index`'s tiles, in the cell; none while one is maximized.
     pub fn seams(&self, index: usize) -> Vec<bsp::Seam> {
         match self.workspaces.get(index) {
@@ -970,6 +1050,121 @@ impl<W: PartialEq + Clone> Layout<W> {
         if !self.workspaces.last().unwrap().columns.is_empty() {
             self.workspaces.push(Workspace::default());
         }
+    }
+}
+
+#[cfg(test)]
+mod fit_tests {
+    use super::*;
+
+    #[test]
+    fn a_tile_too_small_for_its_window_grows_along_its_split() {
+        let mut l: Layout<u32> = Layout::default();
+        l.set_mode(Mode::Grid { rows: 1, columns: 1 });
+        l.arrange(1200, 800, Rect::new(0, 0, 1200, 800));
+        l.add_window(1, ColumnWidth::Full);
+        l.add_window(2, ColumnWidth::Full);
+        assert_eq!(l.fit_min(&2, (800, 100), |_| (0, 0)), Fit::Grew, "side by side: wider");
+        let rects = l.tile_rects(&l.workspaces()[0]);
+        assert!(rects[1].w >= 800 - 1, "{rects:?}");
+        assert_eq!(l.fit_min(&2, (800, 100), |_| (0, 0)), Fit::Already);
+        assert_eq!(l.fit_min(&2, (100, 900), |_| (0, 0)), Fit::Short, "taller than the cell: nothing gives");
+        assert_eq!(l.fit_min(&2, (1150, 100), |_| (0, 0)), Fit::Short, "grown as far as the split allows, still short");
+    }
+
+    #[test]
+    fn each_axis_grows_at_the_nearest_split_that_way() {
+        let mut l: Layout<u32> = Layout::default();
+        l.set_mode(Mode::Grid { rows: 1, columns: 1 });
+        l.arrange(1200, 800, Rect::new(0, 0, 1200, 800));
+        l.add_window(1, ColumnWidth::Full);
+        l.add_window(2, ColumnWidth::Full);
+        l.add_window(3, ColumnWidth::Full);
+        // 1 | (2 over 3); 3 needs more width (the outer split) and height (the inner one). Kept
+        // taller than wide, the right part still splits over and under.
+        let before = l.tile_rects(&l.workspaces()[0]);
+        assert_eq!(l.fit_min(&3, (700, 500), |_| (0, 0)), Fit::Grew, "{before:?}");
+        let after = l.tile_rects(&l.workspaces()[0]);
+        assert!(after[2].w >= 699 && after[2].h >= 499, "{after:?}");
+    }
+
+    #[test]
+    fn every_cell_fits_its_windows_minimum_sizes_at_once() {
+        let mut l: Layout<u32> = Layout::default();
+        l.set_mode(Mode::Grid { rows: 1, columns: 3 });
+        l.arrange(1200, 800, Rect::new(0, 0, 1200, 800));
+        l.add_window(1, ColumnWidth::Full);
+        l.add_window(2, ColumnWidth::Full);
+        l.focus_workspace_at(1);
+        l.add_window(3, ColumnWidth::Full);
+        l.add_window(4, ColumnWidth::Full);
+        let min = |w: &u32| match w {
+            2 => (800, 0),
+            3 => (500, 0),
+            _ => (0, 0),
+        };
+        assert!(l.fit_mins((1200, 800), min));
+        let widths = |l: &Layout<u32>, cell: usize| l.tile_rects(&l.workspaces()[cell]).iter().map(|r| r.w).collect::<Vec<_>>();
+        assert!(widths(&l, 0)[1] >= 799, "{:?}", widths(&l, 0));
+        assert_eq!(widths(&l, 1), [600, 600], "already fits");
+        assert!(!l.fit_mins((1200, 800), min), "nothing more to give");
+    }
+
+    #[test]
+    fn a_cell_is_cramped_when_no_split_can_give_each_its_minimum() {
+        let mut l: Layout<u32> = Layout::default();
+        l.set_mode(Mode::Grid { rows: 3, columns: 3 });
+        l.arrange(1200, 800, Rect::new(0, 0, 1200, 800));
+        l.focus_workspace_at(4);
+        l.add_window(1, ColumnWidth::Full);
+        l.add_window(2, ColumnWidth::Full);
+        let min = |w: &u32| if *w == 2 { (800, 0) } else { (300, 0) };
+        assert!(!l.cramped(4, min), "800 and 300 fit in 1200");
+        assert_eq!(l.tile_rects(&l.workspaces()[4])[1].w, 600, "only looked: nothing moved");
+        assert!(l.cramped(4, |_| (700, 0)));
+        assert!(!l.cramped(3, |_| (700, 0)), "an empty cell is never cramped");
+    }
+
+    #[test]
+    fn the_empty_cell_after_one_goes_round_the_grid() {
+        let mut l: Layout<u32> = Layout::default();
+        l.set_mode(Mode::Grid { rows: 3, columns: 3 });
+        for (cell, window) in [(4, 1), (5, 2), (6, 3), (0, 4)] {
+            l.focus_workspace_at(cell);
+            l.add_window(window, ColumnWidth::Full);
+        }
+        assert_eq!(l.empty_cell_after(4), Some(7), "from the middle: the two after it are taken");
+        l.focus_workspace_at(7);
+        l.add_window(5, ColumnWidth::Full);
+        l.focus_workspace_at(8);
+        l.add_window(6, ColumnWidth::Full);
+        assert_eq!(l.empty_cell_after(4), Some(1), "past the last, from the first");
+        for (cell, window) in [(1, 7), (2, 8), (3, 9)] {
+            l.focus_workspace_at(cell);
+            l.add_window(window, ColumnWidth::Full);
+        }
+        assert_eq!(l.empty_cell_after(4), None);
+    }
+
+    #[test]
+    fn a_tile_grows_no_further_than_its_neighbour_needs_to_stay() {
+        let mut l: Layout<u32> = Layout::default();
+        l.set_mode(Mode::Grid { rows: 1, columns: 1 });
+        l.arrange(1200, 800, Rect::new(0, 0, 1200, 800));
+        l.add_window(1, ColumnWidth::Full);
+        l.add_window(2, ColumnWidth::Full);
+        let least = |w: &u32| if *w == 1 { (400, 0) } else { (0, 0) };
+        assert_eq!(l.fit_min(&2, (900, 100), least), Fit::Short, "1 keeps its 400");
+        assert_eq!(l.tile_rects(&l.workspaces()[0]).iter().map(|r| r.w).collect::<Vec<_>>(), [400, 800]);
+        // Both too wide for the cell: neither takes from the other, back and forth.
+        let least = |w: &u32| if *w == 1 { (500, 0) } else { (800, 0) };
+        assert_eq!(l.fit_min(&1, (500, 0), least), Fit::Short, "2 keeps its 800");
+        let before = l.tile_rects(&l.workspaces()[0]);
+        for _ in 0..3 {
+            l.fit_min(&2, (800, 0), least);
+            l.fit_min(&1, (700, 0), least);
+        }
+        assert_eq!(l.tile_rects(&l.workspaces()[0]), before);
     }
 }
 

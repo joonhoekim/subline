@@ -258,6 +258,81 @@ impl<W> Node<W> {
         }
     }
 
+    /// Grows leaf `index` (lying at `leaf` in `area`) towards at least `min` px: along each axis
+    /// the nearest split that way that can still move gives the part holding it what it lacks,
+    /// within MIN_SHARE of the ends and leaving the other part what its leaves need (`least`).
+    /// True if a split changed; a split moved may turn the ones inside it, so the caller asks
+    /// again until the leaf fits or nothing moves.
+    pub fn grow_to(&mut self, index: usize, area: Rect, leaf: Rect, min: (i32, i32), least: &impl Fn(&W) -> (i32, i32)) -> bool {
+        let mut at = index;
+        let mut wants = (min.0 > leaf.w, min.1 > leaf.h);
+        self.grow_at(area, &mut at, leaf, min, least, &mut wants).unwrap_or(false)
+    }
+
+    /// The least size this part can have in `area`, its leaves being at least `least`.
+    fn least_in(&self, area: Rect, least: &impl Fn(&W) -> (i32, i32)) -> (i32, i32) {
+        match self {
+            Self::Leaf(w) => least(w),
+            Self::Split { ratio, flip, first, second } => {
+                let (a, b) = split(&area, *ratio, *flip);
+                let (fa, fb) = (first.least_in(a, least), second.least_in(b, least));
+                if side_by_side(&area, *flip) { (fa.0 + fb.0, fa.1.max(fb.1)) } else { (fa.0.max(fb.0), fa.1 + fb.1) }
+            }
+        }
+    }
+
+    /// `Some(changed)` once the leaf is found; `wants` says which axes are still short.
+    fn grow_at(&mut self, area: Rect, at: &mut usize, leaf: Rect, min: (i32, i32), least: &impl Fn(&W) -> (i32, i32), wants: &mut (bool, bool)) -> Option<bool> {
+        let Self::Split { ratio, flip, first, second } = self else {
+            return if *at == 0 { Some(false) } else { None };
+        };
+        let (a, b) = split(&area, *ratio, *flip);
+        let side = side_by_side(&area, *flip);
+        for (is_first, rect) in [(true, a), (false, b)] {
+            let part = if is_first { first.as_mut() } else { second.as_mut() };
+            let found = match part {
+                Self::Leaf(_) if *at == 0 => Some(false),
+                Self::Leaf(_) => {
+                    *at -= 1;
+                    None
+                }
+                split => {
+                    let n = split.len();
+                    if *at < n {
+                        split.grow_at(rect, at, leaf, min, least, wants)
+                    } else {
+                        *at -= n;
+                        None
+                    }
+                }
+            };
+            let Some(changed) = found else { continue };
+            let short = if side { wants.0 } else { wants.1 };
+            if !short {
+                return Some(changed);
+            }
+            if side { wants.0 = false } else { wants.1 = false }
+            let (part_len, whole, lack) = if side { (rect.w, area.w, min.0 - leaf.w) } else { (rect.h, area.h, min.1 - leaf.h) };
+            // Short of half a px, so that `split` rounds the part to all it lacks and no less.
+            let share = ((part_len + lack) as f64 + 0.49) / whole.max(1) as f64;
+            let share = share.clamp(MIN_SHARE, 1.0 - MIN_SHARE);
+            let (other, other_rect) = if is_first { (second.as_ref(), b) } else { (first.as_ref(), a) };
+            let other_least = other.least_in(other_rect, least);
+            let share = share.min((whole - if side { other_least.0 } else { other_least.1 }) as f64 / whole.max(1) as f64);
+            let new = if is_first { share } else { 1.0 - share };
+            let moved = (new - *ratio).abs() > 1e-6 && (if is_first { new > *ratio } else { new < *ratio });
+            if moved {
+                *ratio = new;
+            } else if side {
+                wants.0 = true;
+            } else {
+                wants.1 = true;
+            }
+            return Some(changed || moved);
+        }
+        None
+    }
+
     pub fn swap(&mut self, a: usize, b: usize) {
         let mut leaves = Vec::new();
         self.leaves_mut(&mut leaves);
