@@ -81,7 +81,7 @@ impl Highlight {
         }
 
         if focus != self.focus {
-            let geometry = |w: &Option<Window>| w.as_ref().and_then(|w| space.element_geometry(w)).map(|g| g.to_f64());
+            let geometry = |w: &Option<Window>| w.as_ref().and_then(|w| crate::state::tile_geometry(space, w)).map(|g| g.to_f64());
             match (geometry(&self.focus).or(self.at), geometry(&focus)) {
                 (Some(old), Some(new)) => {
                     let delta = [old.loc.x - new.loc.x, old.loc.y - new.loc.y, old.size.w - new.size.w, old.size.h - new.size.h];
@@ -93,7 +93,7 @@ impl Highlight {
             }
             self.focus = focus.clone();
         }
-        self.at = focus.as_ref().and_then(|w| space.element_geometry(w)).map(|g| g.to_f64());
+        self.at = focus.as_ref().and_then(|w| crate::state::tile_geometry(space, w)).map(|g| g.to_f64());
 
         self.dims.retain(|(w, ..)| windows.contains(w));
         for window in windows {

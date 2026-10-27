@@ -58,6 +58,9 @@ const RULED: &[(&str, fn(&Settings) -> bool, fn() -> String)] = &[
     ("moves.duration_ms", |s| !grid(s), grid_only),
     ("moves.duration_ms", |s| s.choice("moves.easing") == "spring", || tr!("rule-spring")),
     ("moves.zoom", |s| !grid(s), grid_only),
+    ("tiles.overflow", |s| !grid(s), grid_only),
+    ("tiles.min_width", |s| !grid(s), grid_only),
+    ("tiles.min_height", |s| !grid(s), grid_only),
     ("overview.labels_at", |s| !s.flag("overview.labels"), || tr!("rule-no-labels")),
 ];
 

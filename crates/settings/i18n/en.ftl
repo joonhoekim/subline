@@ -240,6 +240,7 @@ keyboard-touchpad = Touchpad
 
 workspaces-login = At Login
 workspaces-moves = Showing Moves
+workspaces-tiles = Tiles
 workspaces-names = Workspace Names
 workspaces-names-about-grid = Shown in the overview's list of workspaces. They go row by row from the top-left cell (the order of Mod+number); empty ones read “Workspace N”.
 workspaces-names-about = Shown in the overview's list of workspaces, from the top down; empty ones read “Workspace N”.

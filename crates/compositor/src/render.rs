@@ -7,12 +7,13 @@ use smithay::{
             AsRenderElements, Kind,
             memory::MemoryRenderBufferRenderElement,
             solid::{SolidColorBuffer, SolidColorRenderElement},
-            surface::WaylandSurfaceRenderElement,
+            surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
             texture::TextureRenderElement,
             utils::{CropRenderElement, RescaleRenderElement},
         },
     },
-    utils::{Logical, Point, Rectangle, Scale},
+    desktop::{PopupManager, Window},
+    utils::{Logical, Physical, Point, Rectangle, Scale},
 };
 use subline_ipc::View;
 
@@ -118,7 +119,7 @@ impl Subline {
                 continue;
             }
             // The space places a window's content; its surfaces start before that by any shadow.
-            let Some(geometry) = space.element_geometry(&window).map(|g| g.to_f64()) else { continue };
+            let Some(geometry) = crate::state::tile_geometry(space, &window).map(|g| g.to_f64()) else { continue };
             let loc = geometry.loc - window.geometry().loc.to_f64();
             let spread = scene.spread_offset(scene.cell_center(&window, geometry), now);
             // A dialog goes where its parent is drawn.
@@ -158,9 +159,7 @@ impl Subline {
             if popup_window.as_ref() == Some(&window) {
                 elements.extend(input_method.popup_elements(renderer, origin, scale, zoom, alpha));
             }
-            for element in window.render_elements::<WaylandSurfaceRenderElement<R>>(renderer, origin, scale, alpha) {
-                elements.push(ShellElement::Window(RescaleRenderElement::from_element(element, origin, zoom)));
-            }
+            elements.extend(window_elements(renderer, &window, origin, scale, alpha, zoom, content));
         }
         let offset = (motion.0.value(now).round(), motion.1.value(now).round()).into();
         elements.splice(over_windows..over_windows, window_fades.ghost_elements(renderer, &here.output, false, now, scale.x, alpha, offset, grow));
@@ -186,7 +185,7 @@ impl Subline {
         let Subline { displays, space, window_fades, .. } = self;
         let Desk { camera, tiles, .. } = &*displays.list[here.display].desk;
         let Some(window) = tiles.carried() else { return Vec::new() };
-        let Some(geometry) = space.element_geometry(window).map(|g| g.to_f64()) else { return Vec::new() };
+        let Some(geometry) = crate::state::tile_geometry(space, window).map(|g| g.to_f64()) else { return Vec::new() };
         let (now, view) = (here.frame, here.viewport);
         let (zoom, alpha) = (camera.zoom(now), camera.presence(now) as f32);
         let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
@@ -198,11 +197,7 @@ impl Subline {
             return late;
         }
         let origin = target.to_physical_precise_round(Scale::from(scale));
-        window
-            .render_elements::<WaylandSurfaceRenderElement<R>>(renderer, origin, Scale::from(scale), alpha)
-            .into_iter()
-            .map(|e| ShellElement::Window(RescaleRenderElement::from_element(e, origin, zoom)))
-            .collect()
+        window_elements(renderer, window, origin, Scale::from(scale), alpha, zoom, content)
     }
 
     /// Behind all on display `here`, wherever the ribbon does not cover it.
@@ -242,4 +237,32 @@ impl Subline {
         )));
         laps.lap("wallpaper");
     }
+}
+
+/// `window` drawn from `origin` at `zoom`; one laid out larger than its tile is cut to
+/// `content`, the tile as drawn, while its popups go past it.
+fn window_elements<R>(renderer: &mut R, window: &Window, origin: Point<i32, Physical>, scale: Scale<f64>, alpha: f32, zoom: f64, content: Rectangle<f64, Logical>) -> Vec<ShellElement<R>>
+where
+    R: ImportAll + ImportMem,
+    R::TextureId: Clone + Send + 'static,
+{
+    let rescale = |e| RescaleRenderElement::from_element(e, origin, zoom);
+    let Some(toplevel) = window.toplevel().filter(|_| crate::state::tile_cut(window).is_some()) else {
+        return window.render_elements::<WaylandSurfaceRenderElement<R>>(renderer, origin, scale, alpha).into_iter().map(|e| ShellElement::Window(rescale(e))).collect();
+    };
+    let surface = toplevel.wl_surface();
+    let mut elements: Vec<ShellElement<R>> = PopupManager::popups_for_surface(surface)
+        .flat_map(|(popup, offset)| {
+            let at = origin + (window.geometry().loc + offset - popup.geometry().loc).to_physical_precise_round(scale);
+            render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<R>>(renderer, popup.wl_surface(), at, scale, alpha, Kind::Unspecified)
+        })
+        .map(|e| ShellElement::Window(rescale(e)))
+        .collect();
+    let crop = content.to_physical_precise_round(scale);
+    elements.extend(
+        render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<R>>(renderer, surface, origin, scale, alpha, Kind::Unspecified)
+            .into_iter()
+            .filter_map(|e| CropRenderElement::from_element(rescale(e), scale, crop).map(ShellElement::Turned)),
+    );
+    elements
 }

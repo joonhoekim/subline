@@ -282,6 +282,8 @@ struct State {
     moves: bool,
     /// The size to draw at while the compositor gives none.
     natural: (u32, u32),
+    /// The app's minimum size: it draws no smaller, whatever it is told, as a toolkit does.
+    min: (u32, u32),
     /// Configures are not drawn; the last one heard waits here.
     held: Option<Option<(u32, u32)>>,
 }
@@ -364,6 +366,7 @@ fn run(
         configured,
         moves: pip.moves,
         natural: if pip.min.is_some() { (480, 270) } else { (256, 256) },
+        min: pip.min.map_or((0, 0), |(w, h)| (w as u32, h as u32)),
         held: None,
     };
     if let Some(presented) = presented {
@@ -482,6 +485,7 @@ impl WindowHandler for State {
         let width = configure.new_size.0.map_or(self.natural.0, |v| v.get());
         let height = configure.new_size.1.map_or(self.natural.1, |v| v.get());
         *self.configured.lock().unwrap() = (width, height, configure.is_fullscreen());
+        let (width, height) = (width.max(self.min.0), height.max(self.min.1));
         self.suspended.store(configure.state.contains(smithay_client_toolkit::reexports::csd_frame::WindowState::SUSPENDED), Ordering::Relaxed);
         if self.frames.is_some() && !std::mem::replace(&mut self.framing, true) {
             let surface = self.window.wl_surface();

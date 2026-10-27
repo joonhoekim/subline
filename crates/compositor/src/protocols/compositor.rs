@@ -77,6 +77,8 @@ impl CompositorHandler for Subline {
             self.pip_commit(&w);
             if self.dialogs.contains(&w) && crate::state::dialog_resized(&w) {
                 self.relayout();
+            } else if crate::state::min_size_changed(&w) && !self.pip.has(&w) && w.toplevel().is_some_and(|t| t.is_initial_configure_sent()) {
+                self.relayout_soon();
             }
             // Focus came with the window when it was added; a later window may have taken it
             // since, which this does not undo.
@@ -98,6 +100,7 @@ impl CompositorHandler for Subline {
                 }
                 if !self.pip_rules_check(&window) {
                     self.session_window_ready(&window);
+                    self.tiles_overflow(&window);
                 }
                 toplevel.send_configure();
                 self.emit(Event::WindowOpened { window: ipc_window(&window) });

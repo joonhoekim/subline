@@ -240,6 +240,7 @@ keyboard-touchpad = 터치패드
 
 workspaces-login = 로그인할 때
 workspaces-moves = 이동 보이기
+workspaces-tiles = 타일
 workspaces-names = 워크스페이스 이름
 workspaces-names-about-grid = 오버뷰의 워크스페이스 목록에 보인다. 왼쪽 위 칸부터 줄마다 차례로 붙고(Mod+숫자와 같은 차례), 비워 두면 "워크스페이스 N"이다.
 workspaces-names-about = 오버뷰의 워크스페이스 목록에 보인다. 위에서부터 자리마다 붙고, 비워 두면 "워크스페이스 N"이다.

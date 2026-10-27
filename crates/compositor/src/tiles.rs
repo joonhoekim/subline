@@ -158,6 +158,47 @@ impl Tiles {
 }
 
 impl Subline {
+    /// What a tile must give each window: its app's minimum size, or the user's floor if larger.
+    pub fn tile_needs(&self) -> impl Fn(&Window) -> (i32, i32) + 'static {
+        let floor = (self.settings.number("tiles.min_width") as i32, self.settings.number("tiles.min_height") as i32);
+        move |w| {
+            let (app, _) = crate::pip::limits(w);
+            (app.0.max(floor.0), app.1.max(floor.1))
+        }
+    }
+
+    /// A new window, its minimum size just told, that its cell cannot fit goes to the next empty
+    /// cell round the grid, or else into a new grid; the view follows it.
+    pub fn tiles_overflow(&mut self, window: &Window) {
+        if !self.settings.flag("tiles.overflow") || self.session.awaiting() > 0 {
+            return;
+        }
+        let Some((cell, _)) = self.layout().locate(window) else { return };
+        if !self.layout().cramped(cell, self.tile_needs()) {
+            return;
+        }
+        match self.layout().empty_cell_after(cell) {
+            Some(to) => {
+                tracing::debug!(from = cell, to, "window overflows to a cell");
+                let width = crate::layout::ColumnWidth::Full;
+                self.layout_mut().place(window, to, 0, width, false);
+                self.layout_mut().focus_window(window);
+                self.home_gives_way();
+                self.relayout();
+            }
+            None => {
+                let Some(grid) = self.next_grid() else { return };
+                tracing::debug!(grid, "window overflows to a new grid");
+                self.move_window_to_grid(window, grid);
+                if self.grid_of_window(window) == Some(grid) {
+                    self.show_grid(grid);
+                    self.layout_mut().focus_window(window);
+                    self.relayout();
+                }
+            }
+        }
+    }
+
     pub fn lifting(&self) -> bool {
         self.lifted().is_some()
     }
