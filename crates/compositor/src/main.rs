@@ -105,6 +105,25 @@ const USAGE: &str = "usage: subline [--headless[=WxH[,WxH[@scale]...]] [--gpu[=/
        subline record ...
        subline config schema [--json] | check [file]";
 
+/// A session runs the settings app found beside its own binary, and `subline` itself from there:
+/// those of the build it is (a development build's, `tools/dev/swap.sh`) before whatever PATH has.
+///
+/// # Safety
+/// As `std::env::set_var`: while nothing else runs.
+unsafe fn beside_on_path() {
+    let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(std::path::Path::to_path_buf)) else { return };
+    if !dir.join("subline-settings").is_file() {
+        return;
+    }
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    if std::env::split_paths(&path).next().is_some_and(|first| first == dir) {
+        return;
+    }
+    if let Ok(joined) = std::env::join_paths(std::iter::once(dir).chain(std::env::split_paths(&path))) {
+        unsafe { std::env::set_var("PATH", joined) };
+    }
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -223,6 +242,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     unsafe {
         std::env::set_var("WAYLAND_DISPLAY", &state.socket_name);
         std::env::set_var(subline_ipc::SOCKET_ENV, &ipc.path);
+        if drm && !greeter {
+            beside_on_path();
+        }
     }
     state.ipc = Some(ipc);
     if (drm || notifications) && !greeter {
