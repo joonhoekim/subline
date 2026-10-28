@@ -206,10 +206,12 @@ DRM 검사로 찾은 것(2026-10-13): 작은 디스플레이(1024x768이나 800x
 
 에이전트가 기기에서 바이너리를 바꾼 뒤의 차례다. 사람이 할 일은 없다(제자리 다시 시작이 안 될 때만 로그인).
 
-1. release 빌드를 고치고 `tools/session/install.sh --restart`로 바이너리를 바꾼다. 살아 있는 세션이 있으면 바로 그 세션을 [제자리에서 다시 시작](#제자리-다시-시작)한다(`subline msg restart`가 새 이미지가 답할 때까지 기다린다). 잠긴 세션은 잠긴 채로 다시 뜬다.
+1. 고친 뒤 `tools/session/install.sh`가 release로 짓고 바이너리를 바꾼다. 살아 있는 세션이 바뀐 바이너리를 돌리고 있으면 바로 그 세션을 [제자리에서 다시 시작](#제자리-다시-시작)한다(`subline msg restart`가 새 이미지가 답할 때까지 기다린다). 잠긴 세션은 잠긴 채로 다시 뜬다. 끝 줄이 "runs the installed binary"인지 본다. 새 빌드가 잘못됐으면 `install.sh rollback`으로 직전 빌드로 돌아간다.
 2. 다시 시작이 안 되면(이 기능 전의 세션, 다시 시작이 실패해 로그인 화면) 사람에게 Ctrl+Alt+Backspace 뒤 다시 로그인해 달라고 한다(`nautice say -c visual`, 배너만).
 3. 새 이미지가 뜨면(`subline msg version`이 답하면) `tools/device-check.sh`를 돌린다. 운전 단계(`--intrusive`)도 바로 돌려도 된다. 잠겨 있으면 풀고 돌린 뒤 다시 잠근다.
 4. `report.md`의 실패를 고친다. 보이는 모습은 스크린샷으로 본다.
+
+`install.sh` 자체를 고쳤으면 `tools/session/install-selftest.sh`를 돌린다. mount·PID namespace에서 `/usr`, `/etc`, `/var`를 overlay로 덮고 `systemctl`을 기록만 하는 것으로 바꿔, 새 기기(greetd의 원래 설정, GDM)에서 설치, `enable`, `[initial_session]`을 넣은 뒤의 업데이트, `greeter`, `rollback`, `uninstall`까지 돌려 본다. 기기의 파일과 세션에는 닿지 않는다. 세션 다시 시작은 그 안에서 보지 못하므로 기기에서 한 번 `install.sh`로 본다.
 
 ### 제자리 다시 시작
 
@@ -232,7 +234,7 @@ DRM 검사로 찾은 것(2026-10-13): 작은 디스플레이(1024x768이나 800x
 - 세션의 fifo(pam_systemd가 CLOEXEC로 dup한 것)는 greetd의 PAM 프로세스가 쥐고 subline에는 없어서, 디스크립터를 닫아도 세션이 끝나지 않는다.
 - 위험: VT가 텍스트 모드로 돌았다 오는 사이 콘솔이 잠깐 보인다. 세션이 다른 VT에 있을 때 다시 시작하면 새 이미지는 비활성 세션으로 뜨고 화면은 돌아왔을 때 켜진다(첫 프레임 감시는 활성일 때만 센다). 새 이미지가 시트나 카드를 못 얻으면 오류로 끝나 greetd의 로그인 화면이 뜬다. 처음 몇 번은 아래로 확인한다.
 
-**처음 실기기에서 돌릴 때 확인할 것.** 이 기능이 들어가기 전의 세션은 `restart`를 모르므로 처음 한 번은 다시 로그인해야 한다. 그 뒤 주인이 손을 뗐을 때 `tools/session/install.sh --restart`(또는 `subline msg restart`)를 하고 에이전트가 스스로 맞춰 본다:
+**처음 실기기에서 돌릴 때 확인할 것.** 이 기능이 들어가기 전의 세션은 `restart`를 모르므로 처음 한 번은 다시 로그인해야 한다. 그 뒤 주인이 손을 뗐을 때 `tools/session/install.sh`(또는 `subline msg restart`)를 하고 에이전트가 스스로 맞춰 본다:
 
 | 확인 | 어떻게 |
 | --- | --- |
@@ -497,6 +499,6 @@ bench는 가짜 기계(온도 하나)와 짧은 시나리오라 둘 다 거의 �
 - 느린 프레임 5% 넘으면 실패.
 - 홈에서 여는 앱: GNOME 계산기, 시계, 문자표, 글꼴 가운데 처음 깔린 것.
 - 주입한 장치의 이름은 `subline-check touchscreen`·`keyboard`, 격리하면 `subline-check isolated …`, USB로 보이게 하면 `subline-check isolated usb …`.
-- 제자리 다시 시작: `install.sh --restart`는 바로 한다(2026-10-15, 잠긴 세션은 잠긴 채 다시 뜬다). 도우미를 1초, 버리기를 5초 기다리고, 새 이미지는 시트를 10초 다시 해 보며 첫 pageflip을 15초 기다린다.
+- 제자리 다시 시작: `install.sh`는 바로 한다(2026-10-15, 잠긴 세션은 잠긴 채 다시 뜬다). 도우미를 1초, 버리기를 5초 기다리고, 새 이미지는 시트를 10초 다시 해 보며 첫 pageflip을 15초 기다린다.
 - headless 시험의 세계: 시계 2026-10-13 09:41 UTC, 가짜 기계(배터리 80% 방전 중, Wi-Fi), 아이콘 없는 앱 34개. 변수 이름 `SUBLINE_CLOCK`, `SUBLINE_SYSINFO_ROOT`. 상태의 시험용 수 `long_presses_waiting`, `settings_reads`.
 - DRM 검사: 검사 시트의 이름 `seat-subline-check`, vkms 장치 `subline-check`(커넥터 셋, Virtual-1이 내장). 60 Hz에서 2초에 flip 110개 이상, 새것 없는 창의 프레임 콜백 90~130개. 거울과 원본의 차 평균 4, GLES 읽기·pixman·grim 사이 8.

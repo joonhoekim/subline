@@ -10,18 +10,33 @@ subline은 Y705 태블릿에서 만들지만 사람의 다른 리눅스 기기�
 ## Debian·Ubuntu — `tools/session/install.sh`
 
 ```sh
-cargo build --release -p subline -p subline-settings
-tools/session/install.sh            # 바이너리, 세션 파일, 포털 설정, greetd 설정
-tools/session/install.sh --restart  # 위에 더해, 살아 있는 세션을 새 바이너리로 제자리에서 다시 시작(잠긴 세션은 잠긴 채)
-tools/session/install.sh enable     # 다음 부팅부터 GDM 대신 greetd (disable로 되돌림)
+tools/session/install.sh            # 짓고 깔거나 바꾸고, 살아 있는 세션을 제자리에서 다시 시작(잠긴 세션은 잠긴 채)
+tools/session/install.sh enable     # 다음 부팅부터 지금의 로그인 관리자 대신 greetd (disable로 되돌림)
 ```
 
+처음 설치와 업데이트가 같은 명령이다. 자기 사용자로 돌리면 `cargo build --release -p subline -p subline-settings`를
+하고 필요한 것만 sudo로 깐다(root로 돌리면 거절한다). `--no-build`는 마지막 release 빌드를 그대로, `--no-restart`는
+다음 로그인부터. 바뀐 파일만 바꾸고, 세션은 그것이 도는 바이너리가 바뀌었을 때만 다시 시작한다. 끝에 지은 커밋과 빌드 시각을 찍는다.
+
 `/usr/local/bin`에 바이너리와 `subline-session`, `/usr/share/wayland-sessions/subline.desktop`,
-`/etc/xdg/xdg-desktop-portal/subline-portals.conf`, `/etc/greetd/config.toml`(subline이 로그인
-화면)을 둔다. 따로 설치할 것: greetd, mate-polkit(XDG 자동 시작으로 뜬다. subline이 시작하는 `subline-session.target`이 그것을 끌어온다),
+`/etc/xdg/xdg-desktop-portal/subline-portals.conf`, `/etc/pam.d/subline` 등을 둔다. `/etc/greetd/config.toml`은
+처음 설치할 때만 쓴다(subline이 로그인 화면, greetd의 원래 것은 `config.toml.dist`). 그 뒤로는 손으로 고쳐도(`[initial_session]` 등)
+업데이트가 건드리지 않는다. 레포의 `greetd.toml`이 바뀌었으면 `install.sh greeter subline`으로 받는다.
+
+| 할 일 | 명령 |
+| --- | --- |
+| 방금 업데이트 전으로 | `install.sh rollback`(업데이트가 바뀐 빌드를 `*.prev`로 남긴다. 세션도 다시 시작한다. 앞으로 가려면 `install.sh --no-build`) |
+| 로그인 화면 바꾸기 | `install.sh greeter tuigreet`, `install.sh greeter subline`(손으로 고친 설정은 `config.toml.bak.<시각>`) |
+| 지우기 | `install.sh uninstall`: 깐 파일, greeter의 PipeWire mask, `/var/lib/subline`을 지우고, greetd 설정을 되돌리고(고친 것은 `.bak.<시각>`), `enable` 전의 로그인 관리자(기록이 없으면 GDM)로 부팅하게 한다. greetd 패키지와 `~/.config/subline`, `~/.local/state/subline`은 남긴다 |
+| 스크립트 시험 | `tools/session/install-selftest.sh`: mount·PID namespace의 overlay 위에서 새 기기부터 위 흐름을 모두 돌린다. 기기의 파일과 세션은 그대로다 |
+
+짓는 데 필요한 것: Rust 1.95 이상(rustup)과 `sudo apt install pkg-config libinput-dev libgbm-dev libegl-dev libdrm-dev libxkbcommon-dev libpixman-1-dev libseat-dev libudev-dev libwayland-dev libgtk-4-dev libadwaita-1-dev`(`nix/package.nix`의 `buildInputs`와 같은 목록).
+
+따로 설치할 것: greetd, mate-polkit(XDG 자동 시작으로 뜬다. subline이 시작하는 `subline-session.target`이 그것을 끌어온다),
 xdg-desktop-portal-gtk, 있으면 xwayland-satellite(X11 앱), iio-sensor-proxy(자동 회전),
 xdg-desktop-portal-wlr 0.8 이상(스크린샷·화면 공유 포털, [포털](design/portal.md)): Debian 13의 것은 0.7.1이라
 `tools/session/xdpw.sh`가 소스에서 지어 `/usr/local`에 둔다. 고르기 설정(`/etc/xdg/xdg-desktop-portal-wlr/subline`)은 `install.sh`가 둔다.
+greetd나 cargo가 없으면 설치는 시작하지 않고, 나머지는 빠진 것을 한 줄로 알린다.
 
 ## NixOS — flake
 

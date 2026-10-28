@@ -48,7 +48,7 @@ tools/dev/swap.sh            # release 빌드 → 복사·rpath → subline msg 
 3. 복사본에 `patchelf --add-rpath "$LD_LIBRARY_PATH"`(개발 셸이 주는 것). `patchelf`를 개발 셸의 `packages`에 더한다. Debian(태블릿)에서는 이 단계를 건너뛴다(시스템 라이브러리).
 4. `subline msg restart <복사본>`. 새 이미지가 답하면 `subline msg version`과 `/proc/<pid>/exe`를 보여 준다.
 
-태블릿은 지금처럼 `tools/session/install.sh --restart`가 맞다(설치된 파일을 바꾼다). `swap.sh`는 설치 없이 잠깐 넣어 보는 길로 두 기기 모두에서 쓸 수 있다.
+태블릿은 지금처럼 `tools/session/install.sh`가 맞다(설치된 파일을 바꾼다). `swap.sh`는 설치 없이 잠깐 넣어 보는 길로 두 기기 모두에서 쓸 수 있다.
 
 ### 시험
 

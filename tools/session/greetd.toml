@@ -1,5 +1,5 @@
 # /etc/greetd/config.toml for subline (docs/design/display.md): subline itself is the login screen, run as the
-# greeter user on VT 7. If it cannot start, `install.sh tuigreet` puts tuigreet back.
+# greeter user on VT 7. If it cannot start, `install.sh greeter tuigreet` puts tuigreet back.
 [terminal]
 vt = 7
 

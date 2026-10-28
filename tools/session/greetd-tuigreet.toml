@@ -1,4 +1,4 @@
-# Fallback /etc/greetd/config.toml (install.sh tuigreet): tuigreet on VT 7 lists the Wayland
+# Fallback /etc/greetd/config.toml (install.sh greeter tuigreet): tuigreet on VT 7 lists the Wayland
 # sessions (subline, GNOME) and remembers the last one; subline when none is remembered.
 [terminal]
 vt = 7

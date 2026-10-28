@@ -81,7 +81,7 @@ Description: runtime dependencies of the subline session
 `install.sh`에서 `dpkg-deb --build`로 묶고 `sudo apt install ./subline-deps.deb`로 깐다
 (`equivs`를 쓰면 control 한 장으로 같은 것이 된다). 버전은 목록을 바꿀 때만 올린다.
 `tuigreet`는 Recommends다: 로그인 화면은 `greetd.toml`대로 `subline --greeter`이고, tuigreet는 그것이 뜨지 않을 때
-`install.sh tuigreet`로 되돌리는 자리다.
+`install.sh greeter tuigreet`로 되돌리는 자리다.
 
 ### 목록에 넣지 않는 것
 
