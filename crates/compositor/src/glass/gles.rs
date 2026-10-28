@@ -204,7 +204,10 @@ pub fn fill(renderer: &mut GlesRenderer, elements: &mut Vec<ShellElement<GlesRen
         };
         match drawn {
             Some(texture) => {
-                let element = TextureRenderElement::from_static_texture(Id::new(), renderer.context_id(), slot.geometry.loc.to_f64(), texture, 1, Transform::Normal, Some(slot.alpha), None, Some(slot.rect.size), None, Kind::Unspecified);
+                // Without `src` the element takes the logical size for the whole of a texture
+                // that is in physical pixels, and at a scale over 1 shows only its top left.
+                let src = Rectangle::from_size((slot.geometry.size.w as f64, slot.geometry.size.h as f64).into());
+                let element = TextureRenderElement::from_static_texture(Id::new(), renderer.context_id(), slot.geometry.loc.to_f64(), texture, 1, Transform::Normal, Some(slot.alpha), Some(src), Some(slot.rect.size), None, Kind::Unspecified);
                 elements.splice(i..fill, [ShellElement::Baked(element)]);
             }
             None => {

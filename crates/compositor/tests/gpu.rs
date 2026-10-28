@@ -204,12 +204,34 @@ fn a_glass_panel_shows_what_is_under_it_and_falls_back_without_the_gpu() {
     }
     let (glass, plain) = (seen[0], seen[1]);
     assert!(glass[2] > 90 && glass[2] > glass[0] + 40, "the blue window shows through the glass: {glass:?}");
-    assert!(plain[2] < 70, "the fallback (veil) hides it: {plain:?}");
+    // Under SUBLINE_TEST_GPU the "CPU" one draws on the GPU too, with its glass.
+    if !Compositor::on_gpu() {
+        assert!(plain[2] < 70, "the fallback (veil) hides it: {plain:?}");
+    }
     let [x, y, _, h] = gpu.state().control.unwrap().rect;
     gpu.configure(&format!("{config}[look.glass]\nopacity = 0.95\n"));
     gpu.wait_still();
     let dark = gpu.shown().pixel(((x + 6) as usize, (y + h / 2) as usize));
     assert!(dark[2] + 40 < glass[2], "turned up, its colour covers the window: {dark:?} from {glass:?}");
+}
+
+/// At scale 2 the glass is the panel's shape: its far corner is cut round like the near one,
+/// and the window shows there untouched.
+#[test]
+fn a_glass_panel_keeps_its_shape_at_scale_2() {
+    let config = "version = 1\n[appearance]\nlook = \"glass\"\n";
+    let Some(c) = Compositor::start_gpu("1280x800@2", &[], Some(config)) else { return };
+    let _window = TestWindow::open(&c.wayland, "test.a", 0xff3060c0);
+    wait_for("a", || (c.focused_app()? == "test.a").then_some(()));
+    c.send(Request::Action(Action::ControlCenter));
+    c.wait_still();
+    let [x, y, w, h] = wait_for("control center", || c.state().control).rect;
+    let shot = c.shown();
+    let at = |px: i32, py: i32| shot.pixel(((px * 2) as usize, (py * 2) as usize));
+    let window = [0x30, 0x60, 0xc0];
+    assert_eq!(at(x + 1, y + 1), window, "the near corner is cut");
+    assert_eq!(at(x + w - 2, y + h - 2), window, "so is the far one");
+    assert_ne!(at(x + w - 12, y + h / 2), window, "inside the far edge is glass");
 }
 
 /// What `c` (0..255) shows as through the colour the knobs ask for.
