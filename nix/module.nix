@@ -98,9 +98,20 @@ in
       (lib.mkIf cfg.greeter {
         services.greetd = {
           enable = true;
-          # The greeter's environment has no XDG_DATA_DIRS of the system's; it lists the
-          # sessions from there.
-          settings.default_session.command = "env XDG_DATA_DIRS=${config.services.displayManager.sessionData.desktops}/share ${lib.getExe cfg.package} --greeter";
+          # A switch does not restart greetd, which keeps the command it started with. Paths of
+          # the current system rather than of this build let the next greeter be the new one.
+          # The greeter's environment has no XDG_DATA_DIRS of the system's; it lists the sessions
+          # from there.
+          settings.default_session.command = "env XDG_DATA_DIRS=/etc/subline/greeter /run/current-system/sw/bin/${cfg.package.meta.mainProgram} --greeter";
+          # A DRM compositor owns the VT itself; the text greeter's TTYReset and VHangup are not for it.
+          useTextGreeter = false;
+        };
+        environment.etc."subline/greeter".source = "${config.services.displayManager.sessionData.desktops}/share";
+        # The greeter keeps the last user and session, and the display arrangement, in its home;
+        # nixpkgs gives it /var/empty, where those writes fail silently.
+        users.users.${config.services.greetd.settings.default_session.user} = {
+          home = lib.mkDefault "/var/lib/greeter";
+          createHome = lib.mkDefault true;
         };
         # Each session leaves its look here for the login screen (sticky: no one takes another's).
         systemd.tmpfiles.rules = [ "d /var/lib/subline/looks 1777 root root -" ];
