@@ -119,6 +119,10 @@ fn install(bin: &Path) {
     fs::create_dir_all(bin.parent().unwrap()).unwrap();
     let _ = fs::remove_file(bin);
     fs::copy(env!("CARGO_BIN_EXE_subline"), bin).unwrap();
+    // Whatever the umask: the restart refuses a binary or directory others may write.
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(bin, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(bin.parent().unwrap(), fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 #[test]
