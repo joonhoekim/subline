@@ -35,7 +35,7 @@
   - GPU 그리기(GLES, dmabuf, 화면 셰이더, 회전 애니메이션)는 `subline --headless --gpu`가 렌더 노드에서 세션 옆에 띄워 본다. `cargo test -p subline --test gpu`, 그리기를 고쳤으면 `SUBLINE_TEST_GPU=1 cargo test -p subline`으로 모든 headless 시험을 GPU로도 돌린다.
 - 성능에 닿는 것(그리기, 프레임, 셸 화면, 데이터 제공, IPC)을 바꾸면 `tools/bench.sh`(release, GPU headless, 시나리오마다 1번, 약 3분, `--only a,b`로 좁힌다. 활발히 고치는 동안은 1번으로 충분하고, 안정된 뒤 기준선을 다시 쓸 때만 `--runs 5`)를 돌려 `perf/baseline/<호스트>.json`과 비교한다. 끝 상태 1이면 나빠진 것이니 `perf/runs/`의 JSON에서 부분을 보고 고친다.
   일부러 비용이 바뀌었으면 `tools/bench.sh --update`로 기준선을 다시 쓰고 커밋 메시지에 무엇이 왜 움직였는지 적는다. 다른 빌드가 도는 동안에는 재지 않는다. 자세한 것은 [시험과 검증](docs/testing.md#gpu-headless와-성능-기준선).
-- 기기에서는 greetd 로그인 화면(subline 자신, VT 7)에서 subline 세션으로 들어간다(`tools/session/install.sh`로 설치와 업데이트, `rollback`으로 이전 빌드, `uninstall`로 제거, `disable`로 `enable` 전의 로그인 관리자로 복귀. 스크립트를 고쳤으면 `tools/session/install-selftest.sh`).
+- 기기에서는 greetd 로그인 화면(subline 자신, VT 7)에서 subline 세션으로 들어간다(`tools/session/install.sh`로 설치와 업데이트, `rollback`으로 이전 빌드, `uninstall`로 제거, `disable`로 `enable` 전의 로그인 관리자로 복귀. 스크립트를 고쳤으면 `tools/session/install-selftest.sh`, NixOS 쪽은 [설치한 뒤](docs/testing.md#설치한-뒤)).
   고친 뒤 `tools/session/install.sh`가 release로 짓고 바이너리를 바꾸고 살아 있는 세션을 바로 제자리에서 다시 시작한다(`subline msg restart`: 같은 PID로 exec, 로그인 세션은 남고 앱은 배치 복원이 다시 띄운다, 잠긴 세션은 잠긴 채 뜬다, [제자리 다시 시작](docs/testing.md#제자리-다시-시작)).
   그것이 안 될 때(이 기능 전의 세션, 다시 시작이 실패해 로그인 화면) 사람에게 다시 로그인(Ctrl+Alt+Backspace 후)을 부탁한다(`nautice say -c visual`).
   새 이미지가 뜨면 확인은 사람에게 묻지 않고 `tools/device-check.sh`로 한다([시험과 검증](docs/testing.md#설치한-뒤)): 조용한 단계와 운전 단계(`--intrusive`: uinput 터치·키, 회전 훅, 화면 끄기, VT 바꾸기, 잠금) 모두 바로 돌린다. 잠긴 세션은 logind로 풀고 끝에 다시 잠근다.
@@ -50,7 +50,7 @@
   로그인 없이 빨리 돌려 볼 때는 `tools/drm.sh start|restart|stop`을 쓴다(디스플레이 매니저를 내리고 seatd로 실행. 이때는 로그인 세션이 아니라 센서를 쓰려면 `tools/polkit` 규칙이 필요하다).
   디스플레이 매니저를 내리기 전에 nautice 소리가 끝났는지 확인한다(재생 중 세션이 바뀌면 오디오가 멈출 수 있다).
 - 기기 세션이 기대는 것: mate-polkit(인증 에이전트, XDG 자동 시작으로 뜸. subline이 시작하는 `subline-session.target`이 `xdg-desktop-autostart.target`을 끌어온다), `/etc/xdg/xdg-desktop-portal/subline-portals.conf`(install.sh가 설치), `/usr/local/bin/xwayland-satellite`(X11 앱, 소스에서 빌드: `~/build/xwayland-satellite`). 배치 복원 상태는 `~/.local/state/subline/session.json`이다. 시험 중 앱이 마구 다시 열리면 이 파일을 지우거나 `session.restore = false`.
-- 다른 기기 설치는 [docs/install.md](docs/install.md): Debian은 `tools/session/install.sh`, NixOS는 레포의 `flake.nix`(`nix/package.nix`, NixOS 모듈 `nix/module.nix`, `nix develop`).
+- 다른 기기 설치는 [docs/install.md](docs/install.md): 어디서나 `tools/session/install.sh`가 배포판을 알아보고 `install-debian.sh`(짓고 깐다) 또는 `install-nixos.sh`(시스템 flake로 `nixos-rebuild switch`)를 따른다. NixOS의 패키지와 모듈은 레포의 `flake.nix`(`nix/package.nix`, `nix/module.nix`, `nix develop`).
   둘 다 `-p subline -p subline-settings`만 짓는다(voice 크레이트는 태블릿 전용). `Cargo.lock`의 Smithay 리비전을 올리면 `nix/package.nix`의 `outputHashes`도 바꾼다.
   NixOS 데스크톱에서 고친 것을 살아 있는 세션에서 써 볼 때는 설치 없이 `tools/dev/swap.sh`(release 빌드를 복사해 그 파일로 제자리 다시 시작, 다시 로그인하면 설치된 것으로 돌아온다, [설치하지 않고 내 세션에 넣기](docs/testing.md#설치하지-않고-내-세션에-넣기)). 사람의 세션을 다시 시작하지만(앱이 닫혔다 다시 열린다) 언제 돌려도 된다(2026-10-21 사람).
   태블릿에도 nix가 있지만 사용자가 `nix-users`에 없어 `sudo nix build`(패키지), `sudo nix flake check`(패키지와 순수 크레이트 시험, 컴포지터의 headless 시험은 빠진다)로 짓는다. `nix develop`은 같은 라이브러리를 갖춘 셸이다.

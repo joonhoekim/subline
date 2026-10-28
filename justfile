@@ -21,9 +21,9 @@ try *args:
 swap *args:
     tools/dev/swap.sh {{ args }}
 
-# The NixOS desktop: the system rebuilt with this working tree (then end the session and restart greetd).
+# The NixOS desktop: switched to this working tree, the live session restarted in place.
 install-nixos:
-    cd ~/nixos-config && nix run .#build-switch -- --override-input subline path:{{ justfile_directory() }}
+    tools/session/install.sh --flake ~/nixos-config -- --override-input subline git+file://{{ justfile_directory() }}
 
 drm-check *args:
     tools/drm-check.sh {{ args }}

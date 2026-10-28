@@ -1,4 +1,4 @@
-# The NixOS side of what tools/session/install.sh does on Debian: the session entry, the portal
+# The NixOS side of what tools/session/install-debian.sh installs: the session entry, the portal
 # choice, a polkit agent, and optionally subline as greetd's login screen or a uwsm session.
 self:
 {

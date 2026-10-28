@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs install.sh on a fresh machine and through update, greeter, enable, rollback and uninstall
+# Runs install.sh (its Debian side) on a fresh machine and through update, greeter, enable, rollback and uninstall
 # without changing this one: /usr, /etc and /var are overlays in a mount and PID namespace of their
 # own (so no session is found to restart), and systemctl there only logs. Needs sudo and a release
 # build.
@@ -29,6 +29,8 @@ install=$here/install.sh
 greetd=/etc/greetd/config.toml
 dm=/etc/systemd/system/display-manager.service
 export XDG_RUNTIME_DIR="$work/run"
+# The Debian side, whatever this machine is.
+export SUBLINE_INSTALL_DISTRO=debian
 mkdir -p "$XDG_RUNTIME_DIR"
 failed=0
 check() { # what command...

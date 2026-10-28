@@ -7,7 +7,18 @@ subline은 Y705 태블릿에서 만들지만 사람의 다른 리눅스 기기�
 설정 앱(`subline-settings`)뿐이다. `crates/voice`는 libclang과 Qualcomm SDK를 끌고 오고
 태블릿의 NPU에서만 쓰므로 워크스페이스 전체를 짓지 않는다.
 
-## Debian·Ubuntu — `tools/session/install.sh`
+설치와 업데이트는 어디서나 `tools/session/install.sh`다. 스크립트가 `/etc/os-release`의 `ID`·`ID_LIKE`로
+배포판을 알아보고 그 배포판의 파일(`install-debian.sh`, `install-nixos.sh`)을 따른다. 둘 다 끝에 살아 있는
+세션을 새 바이너리로 [제자리에서 다시 시작](testing.md#제자리-다시-시작)한다. 다른 배포판이면 아무것도 하지 않고 멈춘다.
+`install.sh --help`가 그 기기의 명령을 보여 준다. 끝 상태 3은 깔았지만 다 들지 않았다는 뜻이다(세션이 아직 옛 빌드,
+NixOS면 일부 유닛이 뜨지 않았다).
+
+| | 소스를 가져오기 | 설치·업데이트 | 되돌리기 |
+| --- | --- | --- | --- |
+| Debian | 클론에서 `git pull` | 클론의 `install.sh`(짓고 깐다) | `install.sh rollback`(바꾸기 전의 빌드) |
+| NixOS | 시스템 flake에서 `nix flake update subline` | 그 lock이 고정한 소스의 `install.sh --flake <dir>`(`nixos-rebuild switch`) | `install.sh rollback`(지난 시스템 세대 전체. lock은 그대로라 다음 전환이 다시 올린다) |
+
+## Debian·Ubuntu — `install-debian.sh`
 
 ```sh
 tools/session/install.sh            # 짓고 깔거나 바꾸고, 살아 있는 세션을 제자리에서 다시 시작(잠긴 세션은 잠긴 채)
@@ -44,8 +55,8 @@ greetd나 cargo가 없으면 설치는 시작하지 않고, 나머지는 빠진 
 x86_64-linux와 aarch64-linux. nixos-unstable을 따른다(rust 1.95, edition 2024).
 
 ```nix
-# flake.nix의 inputs
-subline.url = "github:joonhoekim/subline";   # 비공개 레포: git+ssh://git@github.com/joonhoekim/subline
+# flake.nix의 inputs (비공개 레포라 git이 받는다: gh auth git-credential, 또는 git+ssh://git@github.com/…)
+subline = { url = "git+https://github.com/joonhoekim/subline"; inputs.nixpkgs.follows = "nixpkgs"; };
 
 # 시스템 설정
 imports = [ inputs.subline.nixosModules.default ];
@@ -60,7 +71,26 @@ programs.subline = {
 보았고, 모듈은 최소 시스템으로 평가해 보았다(2026-10-13). 2026-10-20부터 NixOS 데스크톱(x86_64,
 모니터 둘)에서 날마다 쓰는 세션이다.
 
-- 시스템을 다시 지어 전환해도 도는 greetd는 다시 시작되지 않는다(옛 설정과 옛 로그인 화면을 쥔다). 새 subline으로 들어가려면 세션을 끝내고 `systemctl restart greetd`하거나 재부팅한다. 다시 로그인만 하면 옛 store 경로가 뜬다.
+- 처음: 위의 입력과 모듈을 시스템 flake에 넣고 `nix flake lock`한 뒤, 아래 업데이트와 같은 명령으로 깐다.
+- 업데이트: 시스템 flake에서 `nix flake update subline`을 하고, 그 lock이 고정한 소스의 스크립트를 부른다.
+  스크립트와 깔리는 빌드가 같은 커밋이 된다.
+  ```sh
+  src=$(nix eval --impure --raw --expr '(builtins.getFlake "/path/to/flake").inputs.subline.outPath')
+  sh "$src/tools/session/install.sh" --flake /path/to/flake   # nixos-rebuild switch --sudo, 세션을 제자리에서 다시 시작
+  ```
+  빌드는 사용자로, 활성화만 sudo로 한다(비공개 입력을 사용자의 자격 증명으로 받는다). `--` 뒤는 `nixos-rebuild`로 간다.
+- 작업 트리로 짓기: lock은 두고 그 트리의 스크립트를 부른다(스크립트와 빌드가 같은 트리).
+  `sh ~/git/subline/tools/session/install.sh --flake DIR -- --override-input subline git+file://$HOME/git/subline`.
+  `git+file`은 git이 추적하는 파일만(고친 것은 커밋하지 않아도) 가져간다. 새 파일은 `git add -N`해야 들어간다.
+  `path:`는 `target/`까지 store로 복사하므로 쓰지 않는다. 클론에서 `--override-input` 없이 부르면 lock의 커밋을 깐다고 알린다.
+- `rollback`은 `nixos-rebuild switch --rollback`이라 subline만이 아니라 시스템 세대 전체가 돌아간다. lock은 그대로라
+  다음 전환이 새 subline을 다시 깐다. 머무르려면 시스템 flake에서 lock 변경을 되돌린다. 로그인 화면, 로그인 관리자,
+  지우기는 모듈의 옵션이다(`greeter`, `enable`, `uninstall`은 바꿀 옵션을 알려 주고 멈춘다).
+- 전환은 greetd를 다시 시작하지 않아 greetd는 시작할 때의 명령을 쥔다. 그래서 `greeter`의 명령은 이 빌드가 아니라 지금
+  시스템의 경로(`/run/current-system/sw/bin/subline`, 세션 목록은 `/etc/subline/greeter`)를 쓴다. 로그아웃하면 다음
+  로그인 화면과 세션이 새 빌드다. 이 경로로 바뀌기 전의 greetd는 한 번은 세션을 끝내고 `systemctl restart greetd`하거나 재부팅해야 한다.
+- `greeter`는 greetd의 텍스트 greeter 설정(`useTextGreeter`)을 끄고, greeter 사용자의 홈을 `/var/lib/greeter`로
+  둔다(마지막 사용자와 세션, 디스플레이 배치를 거기 남긴다. nixpkgs의 기본 `/var/empty`에서는 조용히 실패한다).
 - 세션 엔트리는 패키지의 `share/wayland-sessions/subline.desktop`이다. tuigreet 같은 다른 로그인
   화면도 그것을 읽는다.
 - uwsm으로 띄우면 subline이 알아보고 환경 넘기기를 `uwsm finalize`에 맡긴다. 다른 세션

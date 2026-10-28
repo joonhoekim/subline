@@ -133,3 +133,4 @@
 - 시스템 탭과 잠금 화면의 모양을 모양 묶음마다 따로 둔다(2026-10-27 사람, [모양 묶음](looks.md#묶음마다-두는-설정)): `[look.<이름>] system`, `lock`. 원래 자리의 값은 제 값이 없는 묶음의 값이다. 묶음 파일의 `[follow] system`이 `cards`, `graphs`도 받는다.
 - 복원이 같은 프로그램으로 뜨는 창을 앱 ID가 달라도 한꺼번에 띄우지 않는다(2026-10-27, [리본](ribbon.md)): 브라우저와 그 웹 앱을 같은 순간에 띄우면 브라우저가 가끔 둘로 떠(14번에 1번 재현) 한쪽이 닫힐 때 프로필 잠금이 사라진다.
 - Debian 설치를 명령 하나로 했다(2026-10-28, [설치](../install.md)): `install.sh`가 짓고, 바뀐 파일만 바꾸고, 세션은 바뀐 바이너리를 돌릴 때만 제자리에서 다시 시작한다. `/etc/greetd/config.toml`은 처음과 `greeter`에서만 써서 손으로 넣은 `[initial_session]`이 남는다. `rollback`(직전 빌드), `uninstall`(greetd 설정과 `enable` 전의 로그인 관리자를 되돌린다)이 생기고, `tools/session/install-selftest.sh`가 overlay에서 이 흐름을 시험한다.
+- NixOS도 `install.sh`로 깐다(2026-10-28 사람 "subline측에서, distro 별로 스크립트가 대응하게", [설치](../install.md)): 스크립트가 배포판을 알아보고, NixOS면 시스템 flake로 전환한 뒤 세션을 제자리에서 다시 시작한다. 스크립트는 lock이 고정한 소스에서 불러 깔리는 빌드와 같은 커밋이다. greetd의 명령이 `/run/current-system`을 가리켜 전환 뒤 greetd를 다시 시작하지 않아도 다음 로그인 화면이 새 빌드다.
