@@ -25,6 +25,12 @@ ground = "#1c1f24"
 icon = "#f5f6f8"
 scrim = "#000000"
 
+[colors.notes]
+card = "#14161a73"
+banner = "#14161a80"
+peek = "#14161a59"
+peek_under = "#14161a40"
+
 [parts]
 numbers = "shell"
 meter = "bar"

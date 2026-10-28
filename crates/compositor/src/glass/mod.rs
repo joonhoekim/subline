@@ -28,6 +28,8 @@ pub struct GlassSlot {
     pub alpha: f32,
     /// How many elements behind it are its fill.
     pub covers: usize,
+    /// Where it is cut off, as a list it scrolls in.
+    pub clip: Option<Rectangle<i32, Physical>>,
     pub glass: Glass,
     pub scale: f64,
 }
@@ -38,7 +40,7 @@ impl GlassSlot {
         let geometry = rect.to_physical_precise_round(scale);
         let [r, g, b, a] = tint.map(|c| c as f32 / 255.0);
         let k = if a > 0.0 { glass.opacity / a } else { 0.0 };
-        Self { id: Id::new(), rect, geometry, radius: (radius as f64 * scale) as f32, tint: [r * k, g * k, b * k, glass.opacity], alpha, covers, glass, scale }
+        Self { id: Id::new(), rect, geometry, radius: (radius as f64 * scale) as f32, tint: [r * k, g * k, b * k, glass.opacity], alpha, covers, clip: None, glass, scale }
     }
 }
 

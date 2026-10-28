@@ -253,15 +253,28 @@ where
     R: Renderer + ImportAll + ImportMem,
     R::TextureId: Clone + Send + 'static,
 {
-    elements
-        .into_iter()
-        .filter_map(|e| match e {
-            ShellElement::Memory(m) => CropRenderElement::from_element(m, scale, clip).map(ShellElement::Cropped),
-            // Not cut to the clip, glass would show past it: its plain fill is.
-            ShellElement::Glass(_) => None,
-            other => Some(other),
-        })
-        .collect()
+    let crop = |e| match e {
+        ShellElement::Memory(m) => CropRenderElement::from_element(m, scale, clip).map(ShellElement::Cropped),
+        other => Some(other),
+    };
+    let mut out = Vec::with_capacity(elements.len());
+    let mut elements = elements.into_iter();
+    while let Some(e) = elements.next() {
+        let ShellElement::Glass(mut slot) = e else {
+            out.extend(crop(e));
+            continue;
+        };
+        let fill: Vec<_> = elements.by_ref().take(slot.covers).filter_map(crop).collect();
+        let Some(clip) = slot.clip.map_or(Some(clip), |c| c.intersection(clip)).filter(|_| !fill.is_empty()) else {
+            out.extend(fill);
+            continue;
+        };
+        slot.covers = fill.len();
+        slot.clip = Some(clip);
+        out.push(ShellElement::Glass(slot));
+        out.extend(fill);
+    }
+    out
 }
 
 /// `rect`'s rounded shape filled from the left to `fraction` of its width: the whole shape cut

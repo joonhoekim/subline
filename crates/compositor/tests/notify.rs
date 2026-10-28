@@ -6,7 +6,7 @@ use std::{
     process::{Child, Command, Stdio},
 };
 
-use common::{Bus, Compositor, wait_for};
+use common::{Bus, Compositor, client::TestWindow, wait_for};
 use subline_ipc::{Action, Request};
 
 impl Bus {
@@ -326,4 +326,31 @@ fn the_arrows_and_enter_work_the_list() {
     key(108);
     key(28);
     signals(&mut monitor, &[&format!("ActionInvoked (uint32 {}, 'default')", chat[0])]);
+}
+
+/// On a glass look a banner is glass darkened as the panels are, not a light veil the white
+/// text sits on: the window under it shows through, dimmer than around it.
+#[test]
+fn a_glass_banner_is_dark_glass() {
+    if common::dmabuf::render_node().is_none() {
+        return;
+    }
+    let bus = Bus::start();
+    let config = "version = 1\n[appearance]\nlook = \"glass\"\n";
+    let compositor = Compositor::launch("952x1520", 0, &["--gpu", "--notifications"], &[("DBUS_SESSION_BUS_ADDRESS", Path::new(&bus.address))], Some(config));
+    wait_for("notification server", || bus.gdbus("GetServerInformation", &[]));
+    let _window = TestWindow::open(&compositor.wayland, "test.a", 0xff3060c0);
+    wait_for("a", || (compositor.focused_app()? == "test.a").then_some(()));
+    bus.notify(0, "Download finished", "report.pdf", "[]");
+    wait_for("banner", || compositor.state().banner);
+    compositor.wait_still();
+    let shot = compositor.shown();
+    let window = [0x30, 0x60, 0xc0];
+    let x = shot.width / 2 + 200;
+    let glass: Vec<_> = (40..400).map(|y| shot.pixel((x, y))).filter(|p| *p != window).collect();
+    assert!(glass.len() > 40, "the banner is there: {} pixels", glass.len());
+    let sum = |p: &[u8; 3]| p.iter().map(|&c| c as u32).sum::<u32>();
+    let mid = glass[glass.len() / 2];
+    assert!(mid[2] > mid[0] + 30, "the blue window shows through: {mid:?}");
+    assert!(sum(&mid) + 60 < sum(&window), "darker than the window around it: {mid:?}");
 }

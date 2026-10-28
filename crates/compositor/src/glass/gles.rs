@@ -91,6 +91,7 @@ uniform vec2 behind;
 uniform float margin;
 uniform vec4 seen;
 uniform float radius;
+uniform vec4 clip;
 uniform vec4 tint;
 uniform float refraction;
 uniform float rim;
@@ -120,7 +121,8 @@ void main() {
     float edge = 1.0 - smoothstep(0.0, 1.5, -d);
     float glow = rim * (edge * (0.3 + 0.7 * facing) + liquid * 0.22 * t * t * facing);
     col += glow * (1.0 - col * 0.6);
-    float cover = clamp(0.5 - d, 0.0, 1.0);
+    vec2 inside = clamp(min(p - clip.xy, clip.zw - p) + 0.5, 0.0, 1.0);
+    float cover = clamp(0.5 - d, 0.0, 1.0) * inside.x * inside.y;
     gl_FragColor = vec4(col * cover, cover) * alpha;
 }
 "#;
@@ -141,6 +143,7 @@ impl Programs {
             UniformName::new("margin", UniformType::_1f),
             UniformName::new("seen", UniformType::_4f),
             UniformName::new("radius", UniformType::_1f),
+            UniformName::new("clip", UniformType::_4f),
             UniformName::new("tint", UniformType::_4f),
             UniformName::new("refraction", UniformType::_1f),
             UniformName::new("rim", UniformType::_1f),
@@ -300,12 +303,17 @@ fn draw(renderer: &mut GlesRenderer, gl: &mut Gl, programs: &Programs, slot: &Gl
             inward(x0, x1, seen.loc.x > outer.loc.x, seen.loc.x + seen.size.w < outer.loc.x + outer.size.w),
             inward(y0, y1, seen.loc.y > outer.loc.y, seen.loc.y + seen.size.h < outer.loc.y + outer.size.h),
         );
+        let clip = slot.clip.map_or((-1e6, -1e6, 1e6, 1e6), |c| {
+            let (x, y) = ((c.loc.x - g.loc.x) as f32, (c.loc.y - g.loc.y) as f32);
+            (x, y, x + c.size.w as f32, y + c.size.h as f32)
+        });
         let uniforms = [
             Uniform::new("size", (g.size.w as f32, g.size.h as f32)),
             Uniform::new("behind", ((size.w * down) as f32, (size.h * down) as f32)),
             Uniform::new("margin", margin as f32),
             Uniform::new("seen", (x0, y0, x1, y1)),
             Uniform::new("radius", slot.radius),
+            Uniform::new("clip", clip),
             Uniform::new("tint", (slot.tint[0], slot.tint[1], slot.tint[2], slot.tint[3])),
             Uniform::new("refraction", refraction),
             Uniform::new("rim", slot.glass.rim),
