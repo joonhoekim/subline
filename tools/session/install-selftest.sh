@@ -45,7 +45,7 @@ logged() { grep -q "$1" "$work/systemctl.log"; }
 sudo rm -rf /var/lib/subline /usr/local/bin/subline /usr/local/bin/subline-settings /usr/local/bin/subline*.prev
 sudo ln -sf /usr/lib/systemd/system/gdm.service "$dm"
 distro=$(sha256sum <"$greetd")
-command -v tuigreet >/dev/null || printf '#!/bin/sh\n' | sudo tee /usr/bin/tuigreet >/dev/null
+command -v tuigreet >/dev/null || { printf '#!/bin/sh\n' | sudo tee /usr/bin/tuigreet >/dev/null; sudo chmod 755 /usr/bin/tuigreet; }
 
 check "install on a fresh machine" quiet "$install" --no-build
 check "  greetd shows subline" grep -q 'subline --greeter' "$greetd"
