@@ -223,7 +223,12 @@ shaders-folder-count = { $count ->
     [one] { $count } shader
    *[other] { $count } shaders
 }
-shaders-available-none = No more shaders to add
+shaders-folder-count-applied = { $count ->
+    [one] { $count } shader
+   *[other] { $count } shaders
+} · { $applied } applied
+shaders-applied-at = Number { $place } in the applied list
+shaders-available-none = No shaders
 shaders-available-none-about = Put .frag files in the shaders folder and they show here
 shaders-add = Apply
 shaders-up = Move up

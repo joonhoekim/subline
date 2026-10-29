@@ -82,13 +82,18 @@ impl<'a> Folder<'a> {
     fn count(&self) -> usize {
         self.shaders.len() + self.folders.values().map(Folder::count).sum::<usize>()
     }
+
+    /// How many of its shaders, in all its folders, are in `chain`.
+    fn applied(&self, chain: &[String]) -> usize {
+        self.shaders.iter().filter(|s| chain.contains(&s.name)).count() + self.folders.values().map(|f| f.applied(chain)).sum::<usize>()
+    }
 }
 
 impl Model {
     fn read(settings: &Settings) -> Self {
         let chain = settings.screen_shaders();
         Model {
-            available: shaders::available().iter().filter(|n| !chain.contains(n)).map(|n| Shader::read(n)).collect(),
+            available: shaders::available().iter().map(|n| Shader::read(n)).collect(),
             chain: chain.iter().map(|n| Shader::read(n)).collect(),
             presets: settings.shader_presets.iter().map(|(n, p)| (n.clone(), p.chain.clone())).collect(),
         }
@@ -313,7 +318,10 @@ impl Page {
             let path = if path.is_empty() { (*name).to_owned() } else { format!("{path}/{name}") };
             let row = adw::ExpanderRow::new();
             row.set_title(&glib::markup_escape_text(name));
-            row.set_subtitle(&tr!("shaders-folder-count", count = inner.count()));
+            row.set_subtitle(&match inner.applied(names) {
+                0 => tr!("shaders-folder-count", count = inner.count()),
+                applied => tr!("shaders-folder-count-applied", count = inner.count(), applied = applied),
+            });
             row.add_prefix(&indent(depth));
             row.add_prefix(&gtk::Image::from_icon_name("folder-symbolic"));
             for child in self.folder_rows(inner, &path, depth + 1, names) {
@@ -341,11 +349,25 @@ impl Page {
         row.set_title(&glib::markup_escape_text(shader.name.rsplit('/').next().unwrap_or(&shader.name)));
         row.set_subtitle(&glib::markup_escape_text(&shader.about));
         row.set_subtitle_lines(0);
-        let add = icon_button("list-add-symbolic", &tr!("shaders-add"));
+        let at = names.iter().position(|n| *n == shader.name);
+        let chain = match at {
+            Some(i) => {
+                let place = gtk::Label::new(Some(&(i + 1).to_string()));
+                place.add_css_class("tag");
+                place.set_valign(gtk::Align::Center);
+                place.set_tooltip_text(Some(&tr!("shaders-applied-at", place = i + 1)));
+                row.add_suffix(&place);
+                moved(names, i, None)
+            }
+            None => [names, std::slice::from_ref(&shader.name)].concat(),
+        };
+        let add = match at {
+            Some(_) => icon_button("list-remove-symbolic", &tr!("shaders-remove")),
+            None => icon_button("list-add-symbolic", &tr!("shaders-add")),
+        };
         row.add_suffix(&add);
         row.set_activatable_widget(Some(&add));
-        let (file, mut chain) = (self.file.clone(), names.to_vec());
-        chain.push(shader.name.clone());
+        let file = self.file.clone();
         add.connect_clicked(move |_| {
             let Some(file) = file.upgrade() else { return };
             let chain = chain.clone();
@@ -530,6 +552,8 @@ mod tests {
         assert_eq!((ricing.count(), ricing.shaders.len()), (2, 1));
         assert_eq!(ricing.folders["retro"].shaders[0].name, "ricing/retro/crt");
         assert_eq!(root.count(), 4);
+        let chain = ["ricing/glow".to_owned(), "top".to_owned()];
+        assert_eq!((root.applied(&chain), ricing.applied(&chain), root.folders["eyes"].applied(&chain)), (2, 1, 0));
     }
 
     fn knob(min: f64, max: f64, step: f64, whole: bool) -> Knob {
