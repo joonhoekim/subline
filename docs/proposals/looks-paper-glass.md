@@ -74,7 +74,7 @@
 | `shader/`(`shader.rs`에서 나눔) | 사용자 GLSL 받기(3.00을 1.00으로, `time`을 읽으면 계속 그림), 실패와 멈춤의 표시, 비상 끄기. 화면 셰이더와 재질이 같이 쓴다 | 무엇을 그리는지 |
 
 - **채우는 곳은 `output_elements` 한 곳**이다. 부르는 곳이 여덟(winit, gpu, headless, 회전, 스크린샷, screencopy, chooser)이라, 한 곳에서 채워야 모든 길이 같은 그림을 얻는다. 순서도 저절로 회전과 화면 셰이더보다 앞이다. 요소 목록은 앞의 것이 먼저이므로 자리 뒤의 것이 판 밑이다.
-- **렌더러마다**: GLES는 위대로 채운다. pixman은 자리를 색조로 칠하기만 한다. 유리 묶음은 GPU에서만 고르지만, GPU 기기에서도 pixman으로 그리는 길(IPC 스크린샷 `screenshot.rs`, 기본 headless 시험)이 있다. 그 그림에는 유리가 없다.
+- **렌더러마다**: GLES는 위대로 채운다. pixman은 자리를 색조로 칠하기만 한다. 유리 묶음은 GPU에서만 고른다. GPU 기기의 IPC 스크린샷도 그 렌더러의 GLES로 그리므로(`screenshot.rs`의 `screenshot_gles`) 유리가 있고, pixman으로 그리는 것은 `--gpu` 없는 headless(기본 headless 시험)뿐이다. 그 그림에는 유리가 없다.
 
 ### GPU가 없으면
 

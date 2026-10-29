@@ -854,7 +854,7 @@ fn screenshots_and_screencopy_read_what_was_drawn() {
             None => (512, 400),
         };
         let blue = |px: [u8; 3]| px.iter().zip([0x33, 0x66, 0xcc]).all(|(a, b)| a.abs_diff(b) <= 2);
-        assert!(blue(shot.pixel(center)), "the window's color in the IPC screenshot (pixman) at {center:?}: {:?}", shot.pixel(center));
+        assert!(blue(shot.pixel(center)), "the window's color in the IPC screenshot at {center:?}: {:?}", shot.pixel(center));
         // grim first: the shell's screenshot posts a banner.
         if Command::new("grim").arg("-h").output().is_ok() {
             let path = drm.dir.join("grim.png");
@@ -873,7 +873,7 @@ fn screenshots_and_screencopy_read_what_was_drawn() {
         assert_eq!((gles.width, gles.height), (1024, 768));
         assert!(blue(gles.pixel(center)), "the window's color read back from the GPU at {center:?}: {:?}", gles.pixel(center));
         let diff = gles.diff(&shot);
-        note(setup, &format!("the shell's screenshot (GLES readback) against the IPC one (pixman): mean difference {diff:.2}"));
+        note(setup, &format!("the shell's screenshot against the IPC one (both GLES readbacks): mean difference {diff:.2}"));
         assert!(diff <= 8.0, "{diff}");
     });
 }
@@ -891,7 +891,7 @@ fn the_sensor_turns_the_panel_through_kms() {
         let gles = drm.gles_shot();
         assert_eq!((gles.width, gles.height), (768, 1024), "read back upright from the GPU");
         let diff = gles.diff(&shot);
-        note(setup, &format!("turned panel: GLES readback against pixman, mean difference {diff:.2}"));
+        note(setup, &format!("turned panel: the shell's screenshot against the IPC one, mean difference {diff:.2}"));
         assert!(diff <= 8.0, "{diff}");
         kms_shows(setup, "Virtual-1", Some("1024x768"));
         assert!(drm.log().lines().all(|l| !l.contains("rotation capture") && !l.contains("rotation layers")), "the turn's capture and layers ran clean");

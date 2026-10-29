@@ -135,7 +135,7 @@
 
 ### 이미 GPU인 것
 
-창(클라이언트 텍스처, dmabuf 가져오기), 셸 요소 그리기(텍스처), 홈·화상 키보드·빈 칸 덮개의 굽기(`bake.rs`, GLES로 텍스처에), 유리, 회전, 화면 셰이더와 색(CTM/LUT가 없을 때), 창이 닫힐 때의 잔상, 늦은 크기 바뀜의 그림. pixman은 GPU 없는 headless에서만 쓴다(GPU 기기의 IPC 스크린샷도 GLES다. `looks-paper-glass.md`와 `testing.md`의 "pixman으로 그리는 스크린샷"은 옛 글이다).
+창(클라이언트 텍스처, dmabuf 가져오기), 셸 요소 그리기(텍스처), 홈·화상 키보드·빈 칸 덮개의 굽기(`bake.rs`, GLES로 텍스처에), 유리, 회전, 화면 셰이더와 색(CTM/LUT가 없을 때), 창이 닫힐 때의 잔상, 늦은 크기 바뀜의 그림. pixman은 GPU 없는 headless에서만 쓴다(GPU 기기의 IPC 스크린샷도 GLES다).
 
 ### CPU로 하는 것
 

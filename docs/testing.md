@@ -178,7 +178,7 @@ tools/drm-check.sh setup            # 카드와 규칙만 (손으로 띄워 볼 
 | mirror | Virtual-2를 Virtual-1의 거울로, 다시 따로, Virtual-1 끄기 | 거울은 자리가 없고 KMS에서 켜져 있으며 그림이 같다(평균 차 4 아래), 모니터만 남으면 셸을 그린다 |
 | modes | Virtual-2를 1920x1080, Virtual-1을 800x600, 빼고 꽂기, 컴포지터 다시 띄우기 | KMS의 모드, 스크린샷 크기, `displays.toml`로 다시 꽂아도 새 세션에서도 같은 모드 |
 | dpms | `screen-power off`, `on` | KMS에서 CRTC가 꺼지고 프레임 0~1개, 켜면 다시 켜지고 그린다 |
-| readback | 단색 창 | IPC 스크린샷(pixman)과 셸의 스크린샷(GLES로 읽어 옴)에서 창의 색, 둘의 차, grim(wlr-screencopy)과 IPC의 차가 평균 8 이하 |
+| readback | 단색 창 | IPC 스크린샷과 셸의 스크린샷(둘 다 GLES로 읽어 옴, pixman은 `--gpu` 없는 headless뿐)에서 창의 색, 둘의 차, grim(wlr-screencopy)과 IPC의 차가 평균 8 이하 |
 | sensor | IPC `sensor`가 `left-up`, `normal`을 넣음 | 패널 출력이 90으로 돌고 회전 애니메이션(캡처와 층)이 오류 없이 끝나며, 두 스크린샷이 세워진 768x1024로 같다. KMS 모드는 그대로 |
 | uinput | `inject --isolated serve` | 검사 시트의 터치스크린과 키보드를 libinput이 보고 패널에 놓으며, 위 엣지 끌기가 패널을 열고, 홈 검색에 친 글자가 아이콘을 줄인다 |
 | usb touch | `[touch] output = "Virtual-3"`, `inject --isolated --usb serve` | 터치스크린이 Virtual-3에 놓이고 거기서 끈 엣지가 그 디스플레이에서 패널을 연다 |
@@ -494,7 +494,7 @@ bench는 가짜 기계(온도 하나)와 짧은 시나리오라 둘 다 거의 �
 | 트레이 | | tray 시험(제 버스의 항목) | | | | 실제 트레이 앱 |
 | 화면 속 화면 | config의 규칙 맞추기 | pip 시험(시험 클라이언트 `client::Pip`) | | | | Firefox |
 | 진동, 효과음 | | `feedback` 이벤트 | 다른 시트의 모터를 열지 않음 | | `feedback` 이벤트 | 모터와 스피커의 실제 출력 |
-| 화면 캡처(screencopy), 스크린샷 | | capture 시험, 회전한 출력 | pixman 대 GLES 읽기 대 grim, 돌린 패널 | grim 대 IPC | 단계마다 | |
+| 화면 캡처(screencopy), 스크린샷 | | capture 시험, 회전한 출력 | IPC 대 셸의 GLES 읽기 대 grim, 돌린 패널 | grim 대 IPC | 단계마다 | |
 | foreign-toplevel, data-control, idle-notify | | protocols 시험 | live | 실제 클라이언트 | | |
 | 디스플레이 핫플러그, 모드 설정 | 배치 계산 | `output-add`·`output-remove` | configfs로 꽂고 빼기, 거울, 모니터만, KMS 모드, `displays.toml` | 모드 | | |
 | 프레임 박자, 성능 | | perf 시험 | 출력마다 vblank의 flip 수와 간격(es2gears) | 쉴 때 CPU·프레임 | 단계 동안 분포 | GPU headless 절 |
@@ -531,4 +531,4 @@ bench는 가짜 기계(온도 하나)와 짧은 시나리오라 둘 다 거의 �
 - 주입한 장치의 이름은 `subline-check touchscreen`·`keyboard`, 격리하면 `subline-check isolated …`, USB로 보이게 하면 `subline-check isolated usb …`.
 - 제자리 다시 시작: `install.sh`는 바로 한다(2026-10-15, 잠긴 세션은 잠긴 채 다시 뜬다). 도우미를 1초, 버리기를 5초 기다리고, 새 이미지는 시트를 10초 다시 해 보며 첫 pageflip을 15초 기다린다.
 - headless 시험의 세계: 시계 2026-10-13 09:41 UTC, 가짜 기계(배터리 80% 방전 중, Wi-Fi), 아이콘 없는 앱 34개. 변수 이름 `SUBLINE_CLOCK`, `SUBLINE_SYSINFO_ROOT`. 상태의 시험용 수 `long_presses_waiting`, `settings_reads`.
-- DRM 검사: 검사 시트의 이름 `seat-subline-check`, vkms 장치 `subline-check`(커넥터 셋, Virtual-1이 내장). 60 Hz에서 2초에 flip 110개 이상, 새것 없는 창의 프레임 콜백 90~130개. 거울과 원본의 차 평균 4, GLES 읽기·pixman·grim 사이 8.
+- DRM 검사: 검사 시트의 이름 `seat-subline-check`, vkms 장치 `subline-check`(커넥터 셋, Virtual-1이 내장). 60 Hz에서 2초에 flip 110개 이상, 새것 없는 창의 프레임 콜백 90~130개. 거울과 원본의 차 평균 4, IPC 스크린샷·셸의 스크린샷·grim 사이 8.
