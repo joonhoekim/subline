@@ -248,7 +248,7 @@ where
 {
     let rescale = |e| RescaleRenderElement::from_element(e, origin, zoom);
     let Some(toplevel) = window.toplevel().filter(|_| crate::state::tile_cut(window).is_some()) else {
-        return window.render_elements::<WaylandSurfaceRenderElement<R>>(renderer, origin, scale, alpha).into_iter().map(|e| ShellElement::Window(rescale(e))).collect();
+        return surface_elements(renderer, window, origin, scale, alpha).into_iter().map(|e| ShellElement::Window(rescale(e))).collect();
     };
     let surface = toplevel.wl_surface();
     let mut elements: Vec<ShellElement<R>> = PopupManager::popups_for_surface(surface)
@@ -264,5 +264,24 @@ where
             .into_iter()
             .filter_map(|e| CropRenderElement::from_element(rescale(e), scale, crop).map(ShellElement::Turned)),
     );
+    elements
+}
+
+/// `window`'s popups and surfaces from `origin`, front first, as the space would give them; its
+/// own surfaces may go on a plane of the display as they are (direct scanout).
+pub fn surface_elements<R>(renderer: &mut R, window: &Window, origin: Point<i32, Physical>, scale: Scale<f64>, alpha: f32) -> Vec<WaylandSurfaceRenderElement<R>>
+where
+    R: ImportAll + ImportMem,
+    R::TextureId: Clone + Send + 'static,
+{
+    let Some(toplevel) = window.toplevel() else { return window.render_elements(renderer, origin, scale, alpha) };
+    let surface = toplevel.wl_surface();
+    let mut elements: Vec<WaylandSurfaceRenderElement<R>> = PopupManager::popups_for_surface(surface)
+        .flat_map(|(popup, offset)| {
+            let at = origin + (window.geometry().loc + offset - popup.geometry().loc).to_physical_precise_round(scale);
+            render_elements_from_surface_tree(renderer, popup.wl_surface(), at, scale, alpha, Kind::Unspecified)
+        })
+        .collect();
+    elements.extend(render_elements_from_surface_tree(renderer, surface, origin, scale, alpha, Kind::ScanoutCandidate));
     elements
 }

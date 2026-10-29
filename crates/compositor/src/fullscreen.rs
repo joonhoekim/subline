@@ -3,7 +3,7 @@
 //! layout is not told; the window's tile stays where it was, and it goes back there.
 
 use smithay::{
-    backend::renderer::element::{AsRenderElements, surface::WaylandSurfaceRenderElement, utils::RescaleRenderElement},
+    backend::renderer::element::utils::RescaleRenderElement,
     desktop::Window,
     output::Output,
     utils::{Logical, Point, Rectangle, Scale},
@@ -149,7 +149,7 @@ impl Subline {
             if popup_window.as_ref() == Some(&window) {
                 elements.extend(self.input_method.popup_elements(renderer, origin, Scale::from(scale), lean, alpha));
             }
-            for element in window.render_elements::<WaylandSurfaceRenderElement<R>>(renderer, origin, Scale::from(scale), alpha) {
+            for element in crate::render::surface_elements(renderer, &window, origin, Scale::from(scale), alpha) {
                 elements.push(ShellElement::Window(RescaleRenderElement::from_element(element, origin, lean)));
             }
         }
