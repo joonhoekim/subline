@@ -8,6 +8,9 @@ use subline_config::displays::{
 use subline_i18n::tr;
 use subline_ipc::{ModeInfo, OutputChange, OutputInfo};
 
+/// Below 1 a screen holds more; offered for every display, the built-in panel too.
+pub const SCALES: [f64; 11] = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 2.75, 3.0];
+
 /// One display as the compositor reports it, or as it is being edited.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Display {
@@ -115,6 +118,16 @@ pub fn rates(modes: &[ModeInfo], size: [i32; 2]) -> Vec<i32> {
     rates.sort_unstable_by(|a, b| b.cmp(a));
     rates.dedup();
     rates
+}
+
+/// The scales to offer, with the display's own when it is not among them.
+pub fn scales(current: f64) -> Vec<f64> {
+    let mut scales = SCALES.to_vec();
+    if !scales.iter().any(|x| (x - current).abs() < 1e-6) {
+        scales.push(current);
+        scales.sort_by(f64::total_cmp);
+    }
+    scales
 }
 
 fn mode_text(size: [i32; 2], refresh: i32) -> String {
@@ -334,6 +347,17 @@ mod tests {
         assert_eq!(sizes(&modes), [[3840, 2160], [1920, 1080], [1280, 720]]);
         assert_eq!(rates(&modes, [1920, 1080]), [144000, 60000]);
         assert_eq!(rates(&modes, [800, 600]), Vec::<i32>::new());
+    }
+
+    #[test]
+    fn scales_go_below_one_and_keep_an_odd_one() {
+        assert_eq!(scales(1.0)[..3], [0.5, 0.75, 1.0]);
+        assert_eq!(scales(1.0).len(), SCALES.len());
+        let odd = scales(1.1);
+        assert_eq!(odd.len(), SCALES.len() + 1);
+        assert_eq!(odd[3], 1.1);
+        let s = screen("eDP-1", [1920, 1080], 0.75, [0, 0]);
+        assert_eq!(s.size(), (2560, 1440));
     }
 
     #[test]

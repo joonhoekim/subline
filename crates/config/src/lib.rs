@@ -304,7 +304,7 @@ pub static KNOBS: &[Knob] = &[
         about: || tr!("setting-display-rotation-animation-about"),
     },
     flag("display.shader_lock", || tr!("setting-display-shader-lock"), false, || tr!("setting-display-shader-lock-about")),
-    number("display.scale", || tr!("setting-display-scale"), 2.0, 1.0, 3.0, Unit::Times, || tr!("setting-display-scale-about")),
+    number("display.scale", || tr!("setting-display-scale"), 2.0, 0.5, 3.0, Unit::Times, || tr!("setting-display-scale-about")),
     Knob {
         key: "mouse.accel_profile",
         title: || tr!("setting-mouse-accel-profile"),
@@ -2222,6 +2222,10 @@ mod tests {
         let (s, _) = Settings::parse("[display]\nscale = 2.0\n");
         assert!(s.is_set("display.scale"), "even at the default");
         let (s, _) = Settings::parse("[display]\nscale = 9.0\n");
+        assert!(!s.is_set("display.scale"));
+        let (s, _) = Settings::parse("[display]\nscale = 0.5\n");
+        assert_eq!((s.is_set("display.scale"), s.number("display.scale")), (true, 0.5), "below 1 holds more");
+        let (s, _) = Settings::parse("[display]\nscale = 0.4\n");
         assert!(!s.is_set("display.scale"));
         assert_ne!(Settings::parse("[display]\nscale = 2.0\n").0, Settings::default(), "a removed value is a change");
         assert!(!Settings::default().is_set("display.scale"));

@@ -25,7 +25,6 @@ use model::*;
 
 const KEEP_SECONDS: u32 = 15;
 const REFRESH_EVERY: Duration = Duration::from_secs(2);
-const SCALES: [f64; 9] = [1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 2.75, 3.0];
 const TURNS: [&str; 4] = ["normal", "90", "180", "270"];
 /// How near, on screen, an edge lines up with its neighbour's when let go.
 const ALIGN_PX: f64 = 24.0;
@@ -357,11 +356,7 @@ impl Page {
         }
         g.add(&refresh);
 
-        let mut scales = SCALES.to_vec();
-        if !scales.iter().any(|x| (x - s.scale).abs() < 1e-6) {
-            scales.push(s.scale);
-            scales.sort_by(f64::total_cmp);
-        }
+        let scales = scales(s.scale);
         let labels: Vec<String> = scales.iter().map(|x| format!("{}%", (x * 100.0).round())).collect();
         let scale = combo_row(&tr!("displays-scale"), &labels, scales.iter().position(|x| (x - s.scale).abs() < 1e-6));
         scale.set_subtitle(&tr!("displays-scale-about"));

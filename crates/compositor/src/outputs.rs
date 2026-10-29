@@ -478,7 +478,7 @@ impl State {
                 t.mode = head.mode_of(&spec).ok_or_else(|| format!("{} has no mode {text}", head.name))?;
             }
             if let Some(scale) = change.scale {
-                let range = if head.builtin { 1.0..=3.0 } else { 0.5..=4.0 };
+                let range = if head.builtin { 0.5..=3.0 } else { 0.5..=4.0 };
                 if !range.contains(&scale) {
                     return Err(format!("{}: scale {scale} is not within {}–{}", head.name, range.start(), range.end()));
                 }

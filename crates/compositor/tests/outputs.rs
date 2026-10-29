@@ -157,3 +157,16 @@ fn the_panels_scale_is_the_display_scale_knob() {
     assert!(config.contains("scale = 1.5"), "{config}");
     assert!(!remembered(&compositor).contains("scale"), "not in the arrangement");
 }
+
+#[test]
+fn the_panel_goes_below_one_to_hold_more() {
+    let compositor = Compositor::start_configured("1920x1080", 0, "version = 1\n");
+    let w = open(&compositor, "test.wide");
+    let outputs = set(&compositor, vec![OutputChange { scale: Some(0.75), ..change("headless") }]).unwrap();
+    assert_eq!(info(&outputs, "headless").logical, [0, 0, 2560, 1440]);
+    let config = fs::read_to_string(compositor.dir().join("subline/config.toml")).unwrap();
+    assert!(config.contains("scale = 0.75"), "{config}");
+    wait_for("the window over the wider screen", || (w.drawn_width.load(Ordering::Relaxed) > 1920).then_some(()));
+    assert!(set(&compositor, vec![OutputChange { scale: Some(0.5), ..change("headless") }]).is_ok());
+    assert!(set(&compositor, vec![OutputChange { scale: Some(0.4), ..change("headless") }]).is_err());
+}
