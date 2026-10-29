@@ -1,7 +1,7 @@
 //! Screen shader files: where they are, what they say of themselves, and their knobs.
 //!
-//! A shader is named by its path under `$XDG_CONFIG_HOME/subline/shaders` without `.frag`
-//! (`crt/crt`), or by a path (`~/x.frag`, `/x.frag`). Its first line `// name.frag — what it does`
+//! A shader is named by its path under `$XDG_CONFIG_HOME/subline/shaders` without `.frag` or
+//! `.glsl` (hyprshade's) (`crt/crt`), or by a path (`~/x.frag`, `/x.frag`). Its first line `// name.frag — what it does`
 //! describes it. A knob is a `#define` with a range in its comment, as rice-studio writes them:
 //! `#define CURVE 0.2 // @0..0.3[:step] [!motion] what it does`. A knob's value is put into the
 //! source as it is compiled, so a knob may stand where GLSL wants a constant.
@@ -28,8 +28,12 @@ pub fn path(name: &str) -> PathBuf {
     if name.starts_with('/') {
         return PathBuf::from(name);
     }
-    dir().join(format!("{name}.frag"))
+    let files = EXTENSIONS.map(|e| dir().join(format!("{name}.{e}")));
+    files.iter().find(|f| f.is_file()).unwrap_or(&files[0]).clone()
 }
+
+/// What a shader file in the shaders folder ends in, the first winning.
+const EXTENSIONS: [&str; 2] = ["frag", "glsl"];
 
 /// The shaders in the shaders folder, by name, in order.
 pub fn available() -> Vec<String> {
@@ -37,6 +41,7 @@ pub fn available() -> Vec<String> {
     let mut names = Vec::new();
     collect(&root, &root, &mut names);
     names.sort();
+    names.dedup();
     names
 }
 
@@ -48,7 +53,7 @@ fn collect(root: &Path, at: &Path, names: &mut Vec<String>) {
             if !entry.file_name().to_string_lossy().starts_with('.') {
                 collect(root, &p, names);
             }
-        } else if p.extension().is_some_and(|e| e == "frag")
+        } else if p.extension().is_some_and(|e| EXTENSIONS.iter().any(|x| e == *x))
             && let Ok(rel) = p.with_extension("").strip_prefix(root)
         {
             names.push(rel.to_string_lossy().into_owned());
@@ -377,7 +382,7 @@ mod tests {
     #[test]
     fn shaders_are_named_by_their_folders_and_hidden_folders_are_passed_over() {
         let root = std::env::temp_dir().join(format!("subline-shaders-{}", std::process::id()));
-        for f in ["top.frag", "ricing/retro/crt.frag", "eyes/paper.frag", ".git/x.frag", "eyes/notes.txt"] {
+        for f in ["top.frag", "ricing/retro/crt.frag", "eyes/paper.frag", "eyes/paper.glsl", "hypr/vibrance.glsl", ".git/x.frag", "eyes/notes.txt"] {
             let p = root.join(f);
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, "").unwrap();
@@ -386,7 +391,8 @@ mod tests {
         collect(&root, &root, &mut names);
         names.sort();
         std::fs::remove_dir_all(&root).unwrap();
-        assert_eq!(names, ["eyes/paper", "ricing/retro/crt", "top"]);
+        names.dedup();
+        assert_eq!(names, ["eyes/paper", "hypr/vibrance", "ricing/retro/crt", "top"]);
     }
 
     const CRT: &str = "// crt.frag — an old screen: curve, scanlines
