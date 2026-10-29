@@ -50,7 +50,7 @@ fn collect(root: &Path, at: &Path, names: &mut Vec<String>) {
     for entry in entries.flatten() {
         let p = entry.path();
         if p.is_dir() {
-            if !entry.file_name().to_string_lossy().starts_with('.') {
+            if entry.file_name() != ".git" {
                 collect(root, &p, names);
             }
         } else if p.extension().is_some_and(|e| EXTENSIONS.iter().any(|x| e == *x))
@@ -380,9 +380,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn shaders_are_named_by_their_folders_and_hidden_folders_are_passed_over() {
+    fn shaders_are_named_by_their_folders_and_git_is_passed_over() {
         let root = std::env::temp_dir().join(format!("subline-shaders-{}", std::process::id()));
-        for f in ["top.frag", "ricing/retro/crt.frag", "eyes/paper.frag", "eyes/paper.glsl", "hypr/vibrance.glsl", ".git/x.frag", "eyes/notes.txt"] {
+        for f in ["top.frag", "ricing/retro/crt.frag", "eyes/paper.frag", "eyes/paper.glsl", "hypr/vibrance.glsl", "dots/.config/hypr/crt.frag", ".git/x.frag", "eyes/notes.txt"] {
             let p = root.join(f);
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, "").unwrap();
@@ -392,7 +392,7 @@ mod tests {
         names.sort();
         std::fs::remove_dir_all(&root).unwrap();
         names.dedup();
-        assert_eq!(names, ["eyes/paper", "hypr/vibrance", "ricing/retro/crt", "top"]);
+        assert_eq!(names, ["dots/.config/hypr/crt", "eyes/paper", "hypr/vibrance", "ricing/retro/crt", "top"]);
     }
 
     const CRT: &str = "// crt.frag — an old screen: curve, scanlines
