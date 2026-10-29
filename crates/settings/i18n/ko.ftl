@@ -219,6 +219,7 @@ shaders-chain = 적용 중
 shaders-chain-about = 위에서부터 차례로 건다. 펼치면 손잡이가 있다
 shaders-chain-none = 셰이더 없음
 shaders-available = 쓸 수 있는 셰이더
+shaders-folder-count = 셰이더 { $count }개
 shaders-available-none = 더 넣을 셰이더가 없음
 shaders-available-none-about = 셰이더 폴더에 .frag 파일을 두면 여기에 나온다
 shaders-add = 적용

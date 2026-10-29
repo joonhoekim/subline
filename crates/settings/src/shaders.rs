@@ -5,7 +5,7 @@
 
 use std::{
     cell::RefCell,
-    collections::HashMap,
+    collections::{BTreeMap, BTreeSet, HashMap},
     rc::{Rc, Weak},
     time::Duration,
 };
@@ -53,6 +53,33 @@ struct Model {
     chain: Vec<Shader>,
     available: Vec<Shader>,
     presets: Vec<(String, Vec<String>)>,
+}
+
+/// The shaders to add as their folders hold them: a folder's own shaders, then its folders.
+#[derive(Default)]
+struct Folder<'a> {
+    shaders: Vec<&'a Shader>,
+    folders: BTreeMap<&'a str, Folder<'a>>,
+}
+
+impl<'a> Folder<'a> {
+    fn of(shaders: &'a [Shader]) -> Self {
+        let mut root = Folder::default();
+        for shader in shaders {
+            let mut at = &mut root;
+            let mut parts: Vec<&str> = shader.name.split('/').collect();
+            parts.pop();
+            for part in parts {
+                at = at.folders.entry(part).or_default();
+            }
+            at.shaders.push(shader);
+        }
+        root
+    }
+
+    fn count(&self) -> usize {
+        self.shaders.len() + self.folders.values().map(Folder::count).sum::<usize>()
+    }
 }
 
 impl Model {
@@ -133,6 +160,8 @@ struct Page {
     presets: adw::PreferencesGroup,
     save: adw::EntryRow,
     shown: RefCell<Shown>,
+    /// The folders opened, by path, kept while the rows are made again.
+    open: RefCell<BTreeSet<String>>,
 }
 
 pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
@@ -158,7 +187,7 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     page.add(&chain);
     page.add(&available);
     page.add(&presets);
-    let this = Rc::new(Page { ui: ctx.ui.clone(), file: Rc::downgrade(ctx.file), chain, available, presets, save: save.clone(), shown: RefCell::default() });
+    let this = Rc::new(Page { ui: ctx.ui.clone(), file: Rc::downgrade(ctx.file), chain, available, presets, save: save.clone(), shown: RefCell::default(), open: RefCell::default() });
     {
         let file = Rc::downgrade(ctx.file);
         save.connect_apply(move |entry| {
@@ -247,23 +276,9 @@ impl Page {
             self.available.add(&row);
             shown.rows.push((self.available.clone(), row.upcast()));
         }
-        for shader in &model.available {
-            let row = adw::ActionRow::new();
-            row.set_title(&glib::markup_escape_text(&shader.name));
-            row.set_subtitle(&glib::markup_escape_text(&shader.about));
-            row.set_subtitle_lines(0);
-            let add = icon_button("list-add-symbolic", &tr!("shaders-add"));
-            row.add_suffix(&add);
-            row.set_activatable_widget(Some(&add));
-            let (file, mut chain) = (self.file.clone(), names.clone());
-            chain.push(shader.name.clone());
-            add.connect_clicked(move |_| {
-                let Some(file) = file.upgrade() else { return };
-                let chain = chain.clone();
-                file.change(move |text| shaders::edit_chain(text, &chain));
-            });
+        for row in self.folder_rows(&Folder::of(&model.available), "", &names) {
             self.available.add(&row);
-            shown.rows.push((self.available.clone(), row.upcast()));
+            shown.rows.push((self.available.clone(), row));
         }
         for (name, chain) in &model.presets {
             let (row, on) = self.preset_row(name, chain);
@@ -278,6 +293,52 @@ impl Page {
         for head in &shown.heads {
             (head.set_subtitle)(&subtitle(&head.shader, errors.get(&head.shader.name).map(String::as_str)));
         }
+    }
+
+    /// `folder`'s shaders, then a row for each of its folders that opens on theirs.
+    fn folder_rows(self: &Rc<Self>, folder: &Folder, path: &str, names: &[String]) -> Vec<gtk::Widget> {
+        let mut rows: Vec<gtk::Widget> = folder.shaders.iter().map(|s| self.available_row(s, names).upcast()).collect();
+        for (name, inner) in &folder.folders {
+            let path = if path.is_empty() { (*name).to_owned() } else { format!("{path}/{name}") };
+            let row = adw::ExpanderRow::new();
+            row.set_title(&glib::markup_escape_text(name));
+            row.set_subtitle(&tr!("shaders-folder-count", count = inner.count()));
+            row.add_prefix(&gtk::Image::from_icon_name("folder-symbolic"));
+            for child in self.folder_rows(inner, &path, names) {
+                row.add_row(&child);
+            }
+            row.set_expanded(self.open.borrow().contains(&path));
+            let this = Rc::downgrade(self);
+            row.connect_expanded_notify(move |row| {
+                let Some(this) = this.upgrade() else { return };
+                let mut open = this.open.borrow_mut();
+                if row.is_expanded() {
+                    open.insert(path.clone());
+                } else {
+                    open.remove(&path);
+                }
+            });
+            rows.push(row.upcast());
+        }
+        rows
+    }
+
+    fn available_row(&self, shader: &Shader, names: &[String]) -> adw::ActionRow {
+        let row = adw::ActionRow::new();
+        row.set_title(&glib::markup_escape_text(shader.name.rsplit('/').next().unwrap_or(&shader.name)));
+        row.set_subtitle(&glib::markup_escape_text(&shader.about));
+        row.set_subtitle_lines(0);
+        let add = icon_button("list-add-symbolic", &tr!("shaders-add"));
+        row.add_suffix(&add);
+        row.set_activatable_widget(Some(&add));
+        let (file, mut chain) = (self.file.clone(), names.to_vec());
+        chain.push(shader.name.clone());
+        add.connect_clicked(move |_| {
+            let Some(file) = file.upgrade() else { return };
+            let chain = chain.clone();
+            file.change(move |text| shaders::edit_chain(text, &chain));
+        });
+        row
     }
 
     fn chain_row(self: &Rc<Self>, names: &[String], i: usize, shader: &Shader) -> (gtk::Widget, Head, Vec<KnobRow>) {
@@ -444,6 +505,19 @@ fn subtitle(shader: &Shader, error: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_shaders_to_add_sit_in_their_folders() {
+        let shader = |n: &str| Shader { name: n.into(), about: String::new(), knobs: Vec::new(), missing: false };
+        let all = [shader("top"), shader("eyes/paper"), shader("ricing/retro/crt"), shader("ricing/glow")];
+        let root = Folder::of(&all);
+        assert_eq!(root.shaders.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["top"]);
+        assert_eq!(root.folders.keys().copied().collect::<Vec<_>>(), ["eyes", "ricing"]);
+        let ricing = &root.folders["ricing"];
+        assert_eq!((ricing.count(), ricing.shaders.len()), (2, 1));
+        assert_eq!(ricing.folders["retro"].shaders[0].name, "ricing/retro/crt");
+        assert_eq!(root.count(), 4);
+    }
 
     fn knob(min: f64, max: f64, step: f64, whole: bool) -> Knob {
         Knob { name: "K".into(), default: min, min, max, step, whole, motion: false, about: String::new() }

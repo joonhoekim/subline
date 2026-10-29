@@ -219,6 +219,10 @@ shaders-chain = Applied
 shaders-chain-about = Applied from the top down. Expand one for its knobs
 shaders-chain-none = No shaders
 shaders-available = Available Shaders
+shaders-folder-count = { $count ->
+    [one] { $count } shader
+   *[other] { $count } shaders
+}
 shaders-available-none = No more shaders to add
 shaders-available-none-about = Put .frag files in the shaders folder and they show here
 shaders-add = Apply

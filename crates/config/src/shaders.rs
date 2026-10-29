@@ -45,7 +45,9 @@ fn collect(root: &Path, at: &Path, names: &mut Vec<String>) {
     for entry in entries.flatten() {
         let p = entry.path();
         if p.is_dir() {
-            collect(root, &p, names);
+            if !entry.file_name().to_string_lossy().starts_with('.') {
+                collect(root, &p, names);
+            }
         } else if p.extension().is_some_and(|e| e == "frag")
             && let Ok(rel) = p.with_extension("").strip_prefix(root)
         {
@@ -371,6 +373,21 @@ pub fn current_preset(settings: &Settings) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shaders_are_named_by_their_folders_and_hidden_folders_are_passed_over() {
+        let root = std::env::temp_dir().join(format!("subline-shaders-{}", std::process::id()));
+        for f in ["top.frag", "ricing/retro/crt.frag", "eyes/paper.frag", ".git/x.frag", "eyes/notes.txt"] {
+            let p = root.join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, "").unwrap();
+        }
+        let mut names = Vec::new();
+        collect(&root, &root, &mut names);
+        names.sort();
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(names, ["eyes/paper", "ricing/retro/crt", "top"]);
+    }
 
     const CRT: &str = "// crt.frag — an old screen: curve, scanlines
 #define CURVE 0.207 // @0..0.3 how far the glass bulges
