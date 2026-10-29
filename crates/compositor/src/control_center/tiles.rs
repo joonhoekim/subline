@@ -224,8 +224,8 @@ pub(super) static TILES: [TileRow; COUNT] = [
         closes: false,
         menu: None,
         radio: None,
-        detail: None,
-        there: |s| s.shader_set(),
+        detail: Some(Detail::Shaders),
+        there: |s| s.shader_offered(),
     },
     TileRow {
         tile: Tile::Microphone,

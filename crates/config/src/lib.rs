@@ -748,8 +748,8 @@ pub struct Settings {
     pub shader_marks: Vec<String>,
     /// `[shaders.values."<name>"]`: knobs turned, by shader.
     pub shader_values: BTreeMap<String, Vec<(String, f64)>>,
-    /// `[shaders.presets.<name>]`: lists with their values the settings app writes in at once;
-    /// the compositor does not read them.
+    /// `[shaders.presets.<name>]`: lists with their values written in at once, by the settings
+    /// app or control center's shader tile.
     pub shader_presets: BTreeMap<String, shaders::Preset>,
     /// `[look.<name>]`: what is turned in look `<name>`, by name, as written: the look's own
     /// numbers (the look knows which it has and how far each goes) and the knobs each look has a

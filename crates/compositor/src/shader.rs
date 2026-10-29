@@ -466,6 +466,20 @@ impl Subline {
         self.caps.shader && !self.shader.stages.is_empty()
     }
 
+    /// Control center's tile is there: a shader is named, or a preset waits to be picked.
+    pub fn shader_offered(&self) -> bool {
+        self.shader_set() || (self.caps.shader && !self.settings.shader_presets.is_empty())
+    }
+
+    /// Preset `name` on the screen, and the shaders on with it.
+    pub fn shader_preset(&mut self, name: &str) {
+        tracing::info!(name, "screen shader: preset");
+        self.settings_edit(|text| {
+            let text = subline_config::shaders::apply_preset(text, name)?;
+            subline_config::edit(&text, "shaders.on", Some(subline_config::Value::Bool(true)))
+        });
+    }
+
     /// Drawn (not set aside), or none while no shader named loaded.
     pub fn shader_on(&self) -> Option<bool> {
         self.shader.stages.iter().any(|s| s.prepared.is_some()).then_some(self.settings.flag("shaders.on"))

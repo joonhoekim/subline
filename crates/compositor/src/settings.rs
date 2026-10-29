@@ -129,6 +129,14 @@ impl Subline {
         self.settings_apply();
     }
 
+    /// Edits the file as `change` does, and takes it in at once.
+    pub fn settings_edit(&mut self, edit: impl FnOnce(&str) -> Result<String, String>) {
+        if let Err(err) = change(edit) {
+            tracing::warn!(%err, "settings: not saved");
+        }
+        self.settings_load(false);
+    }
+
     pub fn settings_apply(&mut self) {
         let lang = subline_i18n::lang();
         subline_i18n::choose(self.settings.language());

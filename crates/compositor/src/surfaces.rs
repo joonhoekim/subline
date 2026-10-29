@@ -124,6 +124,8 @@ pub enum Fx {
     Settings(Vec<(&'static str, subline_config::Value)>),
     /// A control center tile tapped, for what its tap does to the shell.
     Tile(crate::control_center::Tile),
+    /// A screen shader preset, by name, put on the screen.
+    ShaderPreset(String),
     /// The volume's sound, at the volume just set.
     VolumeFeedback,
     /// The Wi-Fi password typed joins its network.
@@ -266,6 +268,7 @@ impl Subline {
                 Fx::OpenSettings(page) => self.open_settings(page),
                 Fx::Settings(changes) => self.settings_set(&changes),
                 Fx::Tile(tile) => self.cc_tile_tapped(tile),
+                Fx::ShaderPreset(name) => self.shader_preset(&name),
                 Fx::VolumeFeedback => self.volume_feedback(),
                 Fx::WifiJoin => self.cc_wifi_join(),
                 Fx::Power(event) => self.power_event(event),

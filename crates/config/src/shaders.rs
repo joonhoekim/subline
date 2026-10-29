@@ -428,7 +428,7 @@ void main() {}
     }
 
     #[test]
-    fn presets_are_read_without_warnings_and_the_compositor_has_no_part_in_them() {
+    fn presets_are_read_without_warnings_and_are_not_the_chain() {
         let text = "[shaders]\nchain = [\"crt/crt\"]\n[shaders.presets.cozy]\nchain = [\"warm\", \"crt/crt\"]\n[shaders.presets.cozy.values.\"crt/crt\"]\nCURVE = 0.1\n";
         let (s, warnings) = Settings::parse(text);
         assert!(warnings.is_empty(), "{warnings:?}");

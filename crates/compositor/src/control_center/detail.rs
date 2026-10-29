@@ -1,8 +1,9 @@
 //! A tile's detail, opened by its long press inside the panel: the Wi-Fi networks, the Bluetooth
-//! devices, the sound devices. Each is a table row: its title, its switch, and the rows made
+//! devices, the sound devices, the screen shader's presets. Each is a table row: its title, its switch, and the rows made
 //! from the providers' snapshot.
 
 use smithay::utils::{Logical, Point, Rectangle};
+use subline_config::Settings;
 use subline_i18n::tr;
 use subline_services::wifi::Security;
 
@@ -24,6 +25,7 @@ pub enum Detail {
     Wifi,
     Bluetooth,
     Sound,
+    Shaders,
 }
 
 pub(super) struct DetailRow {
@@ -32,13 +34,14 @@ pub(super) struct DetailRow {
     pub title: fn() -> String,
     /// The tile whose state its switch shows and whose tap it is.
     pub switch: Option<Tile>,
-    pub rows: fn(&Providers) -> Vec<Row>,
+    pub rows: fn(&Providers, &Settings) -> Vec<Row>,
 }
 
-pub(super) static DETAILS: [DetailRow; 3] = [
+pub(super) static DETAILS: [DetailRow; 4] = [
     DetailRow { detail: Detail::Wifi, id: "wifi", title: || tr!("control-wifi"), switch: Some(Tile::Wifi), rows: wifi_rows },
     DetailRow { detail: Detail::Bluetooth, id: "bluetooth", title: || tr!("control-bluetooth"), switch: Some(Tile::Bluetooth), rows: bluetooth_rows },
     DetailRow { detail: Detail::Sound, id: "sound", title: || tr!("control-sound"), switch: None, rows: sound_rows },
+    DetailRow { detail: Detail::Shaders, id: "shaders", title: || tr!("control-screen-shader"), switch: Some(Tile::ScreenShader), rows: shader_rows },
 ];
 
 impl Detail {
@@ -79,6 +82,8 @@ pub(super) enum Act {
     Password(String),
     Bluetooth { path: String, name: String, op: BluetoothOp },
     Node(u32),
+    /// A shader preset, by name.
+    Preset(String),
     Settings(&'static str),
 }
 
@@ -108,7 +113,7 @@ impl Row {
     }
 }
 
-fn wifi_rows(p: &Providers) -> Vec<Row> {
+fn wifi_rows(p: &Providers, _: &Settings) -> Vec<Row> {
     let list = &p.wifi_list;
     let mut rows = Vec::new();
     match p.network.wifi {
@@ -153,7 +158,7 @@ fn wifi_rows(p: &Providers) -> Vec<Row> {
     rows
 }
 
-fn bluetooth_rows(p: &Providers) -> Vec<Row> {
+fn bluetooth_rows(p: &Providers, _: &Settings) -> Vec<Row> {
     let mut rows = Vec::new();
     match p.bluetooth.on {
         Some(false) => rows.push(Row::line(Kind::Note, tr!("control-bluetooth-off"))),
@@ -197,7 +202,7 @@ fn icon(name: &str) -> &'static str {
     subline_services::bluetooth::icon(name.trim_end_matches("-symbolic"))
 }
 
-fn sound_rows(p: &Providers) -> Vec<Row> {
+fn sound_rows(p: &Providers, _: &Settings) -> Vec<Row> {
     let s = &p.sound;
     let mut rows = Vec::new();
     if s.sinks.is_empty() && s.sources.is_empty() {
@@ -215,6 +220,22 @@ fn sound_rows(p: &Providers) -> Vec<Row> {
         }
     }
     rows.push(Row::more("sound"));
+    rows
+}
+
+fn shader_rows(_: &Providers, settings: &Settings) -> Vec<Row> {
+    let current = subline_config::shaders::current_preset(settings);
+    let mut rows = Vec::new();
+    if settings.shader_presets.is_empty() {
+        rows.push(Row::line(Kind::Note, tr!("control-shader-presets-none")));
+    }
+    for (name, preset) in &settings.shader_presets {
+        let on = current == Some(name.as_str());
+        let sub = if preset.chain.is_empty() { tr!("control-shader-none") } else { preset.chain.join(" → ") };
+        let mark = if on { Mark::Check } else { Mark::None };
+        rows.push(Row::item(format!("preset:{name}"), name.clone(), sub, mark, (!on).then(|| Act::Preset(name.clone())), on));
+    }
+    rows.push(Row::more("shaders"));
     rows
 }
 
@@ -239,7 +260,7 @@ impl crate::panel::Panel {
         let mut y = top + head_h + GAP;
         let item_h = two_lines_h(ts, ROW_H);
         let password = self.cc.password.as_ref().map(|(key, reveal)| (key.as_str(), reveal.value(cx.frame).max(0.0)));
-        for (i, r) in (row.rows)(providers).into_iter().enumerate() {
+        for (i, r) in (row.rows)(providers, cx.settings).into_iter().enumerate() {
             let h = match r.kind {
                 Kind::Section => line_h(FONT_SMALL, ts) + 14,
                 Kind::Item => item_h,
@@ -402,6 +423,7 @@ impl crate::panel::Panel {
                         }
                         kit.providers.send(SystemCommand::DefaultNode(id));
                     }
+                    Act::Preset(name) => cx.fx.push(Fx::ShaderPreset(name)),
                     Act::Settings(page) => {
                         self.cc_close(cx);
                         cx.fx.push(Fx::OpenSettings(Some(page)));

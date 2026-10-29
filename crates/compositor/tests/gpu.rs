@@ -267,6 +267,35 @@ fn control_centers_tile_toggles_the_screen_shader() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The tile's long press lists the presets; one tapped is put on, and the tile stays while a
+/// preset waits, with no shader named.
+#[test]
+fn control_centers_tile_holds_the_shader_presets() {
+    let dir = std::env::temp_dir().join(format!("subline-test-shader-presets-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let shader = dir.join("invert.frag");
+    std::fs::write(&shader, "precision mediump float;\nvarying vec2 v_texcoord;\nuniform sampler2D tex;\nvoid main() {\n    vec4 c = texture2D(tex, v_texcoord);\n    gl_FragColor = vec4(1.0 - c.rgb, 1.0);\n}\n").unwrap();
+    let path = shader.display();
+    let config = format!("version = 1\n[shaders]\non = false\nchain = [\"{path}\"]\n[shaders.presets.inverted]\nchain = [\"{path}\"]\n[shaders.presets.plain]\nchain = []\n");
+    let Some(compositor) = Compositor::start_gpu("1280x800", &[], Some(&config)) else { return };
+    let tile = || compositor.state().control?.tiles.into_iter().find(|t| t.name == "screen_shader").map(|t| t.on);
+    let on = |name: &str| compositor.state().control?.rows.into_iter().find(|r| r.name == name).map(|r| r.on);
+    compositor.send(Request::Action(Action::ControlCenter));
+    wait_for("the tile", || (tile() == Some(Some(false))).then_some(()));
+    compositor.wait_still();
+    compositor.cc_hold("tile:screen_shader");
+    wait_for("the presets", || (compositor.state().control?.detail? == "shaders").then_some(()));
+    compositor.wait_still();
+    assert_eq!((on("inverted"), on("plain")), (Some(true), Some(false)), "the shaders now are preset inverted's");
+    compositor.cc_tap("row:plain");
+    wait_for("plain put on", || (on("plain") == Some(true)).then_some(()));
+    assert!(!compositor.config_text().contains("on = false"), "a preset picked turns the shaders on");
+    assert_eq!(tile(), Some(None), "no shader named, a preset to pick: the tile stays");
+    compositor.cc_tap("row:inverted");
+    wait_for("inverted put on", || (tile() == Some(Some(true))).then_some(()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A glass look's panel shows the window under it through its tint on the GPU; the CPU draws
 /// the look's fallback, which hides it.
 #[test]
