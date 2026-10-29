@@ -52,7 +52,7 @@ pub fn choice_label(key: &str, value: &str) -> String {
         ("moves.easing", "elastic_out") => tr!("choice-easing-elastic-out"),
         ("moves.easing", "bounce_out") => tr!("choice-easing-bounce-out"),
         ("moves.easing", "custom") => tr!("choice-custom"),
-        ("overview.labels_at", "auto") => tr!("choice-labels-auto"),
+        ("overview.labels_at", "top") => tr!("choice-labels-top"),
         ("overview.labels_at", "bottom") => tr!("choice-labels-bottom"),
         ("empty.content", "home") => tr!("choice-empty-home"),
         ("empty.content", "none") => tr!("choice-none"),

@@ -579,12 +579,6 @@ impl Scene<'_> {
         self.settings.number("overview.gap") * view.w.min(view.h) as f64
     }
 
-    /// Tiles' label rows sit in the gap above them where it has room for them, else over their
-    /// top; `overview.labels_at = "bottom"` puts them over their bottom always.
-    pub fn labels_above(&self) -> bool {
-        !self.labels_below() && self.overview_gap() >= LABEL_H as f64
-    }
-
     fn labels_below(&self) -> bool {
         self.settings.choice("overview.labels_at") == "bottom"
     }
@@ -780,9 +774,8 @@ impl Scene<'_> {
     fn whole_area(&self) -> Rectangle<f64, Logical> {
         let area = inside(self.insets, self.viewport).to_f64();
         let list = self.workspace_rows().iter().map(|r| r.row.loc.x + r.row.size.w).max().map_or(area.loc.x, f64::from);
-        let labels = if self.settings.flag("overview.labels") && self.labels_above() { LABEL_H } else { 0 };
         let margin = WS_MARGIN as f64;
-        let (left, top) = (list + margin, area.loc.y + labels as f64 + margin);
+        let (left, top) = (list + margin, area.loc.y + margin);
         let (right, bottom) = (area.loc.x + area.size.w - margin, area.loc.y + area.size.h - crate::dock::DOCK_H as f64 - margin);
         // A small display (1024x768 at scale 2) leaves no room beside the list.
         Rectangle::new((left, top).into(), ((right - left).max(0.0), (bottom - top).max(0.0)).into())
@@ -946,32 +939,25 @@ impl Scene<'_> {
             .collect()
     }
 
-    /// A tile's label row: above it in the gap, over its top, or over its bottom. None where there are no labels
-    /// or the tile is too small to bear one over it.
+    /// A tile's label row: over its top, or its bottom. None where there are no labels or the
+    /// tile is too small to bear one.
     pub(crate) fn tile_label(&self, tile: Rectangle<f64, Logical>) -> Option<Rectangle<f64, Logical>> {
         let h = LABEL_H as f64;
-        match (self.settings.flag("overview.labels"), self.labels_above()) {
-            (false, _) => None,
-            (true, true) => Some(Rectangle::new(tile.loc - Point::from((0.0, h)), (tile.size.w, h).into())),
-            (true, false) if tile.size.h < 3.0 * h || tile.size.w < 3.0 * h => None,
-            (true, false) if self.labels_below() => Some(Rectangle::new(tile.loc + Point::from((0.0, tile.size.h - h)), (tile.size.w, h).into())),
-            (true, false) => Some(Rectangle::new(tile.loc, (tile.size.w, h).into())),
+        if !self.settings.flag("overview.labels") || tile.size.h < 3.0 * h || tile.size.w < 3.0 * h {
+            return None;
         }
+        let y = if self.labels_below() { tile.size.h - h } else { 0.0 };
+        Some(Rectangle::new(tile.loc + Point::from((0.0, y)), (tile.size.w, h).into()))
     }
 
-    /// A tile's close button and where a finger takes it, from its label row: never onto the
-    /// window below a row above it, never off the tile it is over.
+    /// A tile's close button and where a finger takes it, from its label row: never off the tile.
     pub(crate) fn tile_close(&self, tile: Rectangle<f64, Logical>) -> Option<(Rectangle<f64, Logical>, Rectangle<f64, Logical>)> {
         let row = self.tile_label(tile)?;
         let d = CLOSE_D as f64;
         let circle = Rectangle::new((row.loc.x + row.size.w - CLOSE_INSET as f64 - d, row.loc.y + CLOSE_INSET as f64).into(), (d, d).into());
         let mut hit = around(circle, self.mm(TARGET_MM));
-        if row.loc.y < tile.loc.y {
-            hit.loc.y = hit.loc.y.min(tile.loc.y - hit.size.h);
-        } else {
-            hit.loc.y = hit.loc.y.max(tile.loc.y).min(tile.loc.y + tile.size.h - hit.size.h);
-            hit.loc.x = hit.loc.x.min(tile.loc.x + tile.size.w - hit.size.w);
-        }
+        hit.loc.y = hit.loc.y.max(tile.loc.y).min(tile.loc.y + tile.size.h - hit.size.h);
+        hit.loc.x = hit.loc.x.min(tile.loc.x + tile.size.w - hit.size.w);
         Some((circle, hit))
     }
 
@@ -1136,7 +1122,6 @@ impl Overview {
         if !scene.settings.flag("overview.labels") {
             return elements;
         }
-        let over = !scene.labels_above();
         for (window, tile) in scene.overview_tiles() {
             if !tile.overlaps(screen) {
                 continue;
@@ -1167,10 +1152,8 @@ impl Overview {
                     elements.extend(tile.shell(renderer, icon.loc, scale, alpha));
                 }
             }
-            if over {
-                let bar = paint.rounded(row.size, RADIUS_SMALL, role(Role::OverviewLabelOver), scale);
-                elements.extend(bar.shell(renderer, row.loc, scale, alpha));
-            }
+            let bar = paint.rounded(row.size, RADIUS_SMALL, role(Role::OverviewLabelOver), scale);
+            elements.extend(bar.shell(renderer, row.loc, scale, alpha));
         }
         elements
     }

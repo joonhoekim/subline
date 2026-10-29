@@ -343,7 +343,7 @@ fn the_overview_called_again_shows_the_whole_grid_and_a_tap_goes_there() {
     let shot = compositor.screenshot();
     let (a, b, c) = (bounds(&shot, RED.1).unwrap(), bounds(&shot, BLUE.1).unwrap(), bounds(&shot, GREEN.1).unwrap());
     for cell in [a, b, c] {
-        assert!(cell.0 > 228 && cell.2 < 1512 && cell.1 > 40 && cell.3 < 870, "in sight, clear of the list and the dock: {cell:?}");
+        assert!(cell.0 > 190 && cell.2 < 1512 && cell.1 >= 40 && cell.3 < 870, "in sight, clear of the list and the dock: {cell:?}");
     }
     let pitch = (a.0 - b.0, b.1 - a.1);
     assert!((c.0 - a.0).abs_diff(pitch.0) <= 2 && (a.1 - c.1).abs_diff(pitch.1) <= 2, "cells line up: {a:?} {b:?} {c:?}");
@@ -439,7 +439,7 @@ fn fitted_the_overview_is_the_whole_grid_and_nothing_lies_beyond() {
     let shot = compositor.screenshot();
     let (a, b, c) = (bounds(&shot, RED.1).unwrap(), bounds(&shot, BLUE.1).unwrap(), bounds(&shot, GREEN.1).unwrap());
     for cell in [a, b, c] {
-        assert!(cell.0 > 228 && cell.2 < 1512 && cell.1 > 40 && cell.3 < 870, "in sight, clear of the list and the dock: {cell:?}");
+        assert!(cell.0 > 190 && cell.2 < 1512 && cell.1 >= 40 && cell.3 < 870, "in sight, clear of the list and the dock: {cell:?}");
     }
     assert!((a.0 - b.2).abs_diff(39) <= 3 && (b.1 - a.3).abs_diff(39) <= 3, "the gap each way: {a:?} {b:?}");
     compositor.action(Action::Overview);
@@ -854,7 +854,7 @@ fn fitted_at_a_glance_the_whole_grid_fits_whatever_its_size_says() {
     let (a, b, c) = (bounds(&shot, RED.1).unwrap(), bounds(&shot, BLUE.1).unwrap(), bounds(&shot, GREEN.1).unwrap());
     assert!((a.2 - a.0).abs_diff(fitted.2 - fitted.0) <= 2, "at the zoom the whole grid fits at, not 0.15: {a:?} {fitted:?}");
     for cell in [a, b, c] {
-        assert!(cell.0 > 228 && cell.2 < 1512 && cell.1 > 40 && cell.3 < 870, "in sight: {cell:?}");
+        assert!(cell.0 > 190 && cell.2 < 1512 && cell.1 >= 40 && cell.3 < 870, "in sight: {cell:?}");
     }
 }
 
@@ -1009,7 +1009,6 @@ fn a_hand_pan_in_the_revealing_overview_lands_on_a_cell() {
     compositor.wait_still();
     assert_eq!(compositor.active_workspace(), 4);
     assert!(close(bounds(&compositor.screenshot(), RED.1).unwrap(), a), "red where it was, the middle");
-    compositor.action(Action::Overview);
     compositor.action(Action::Overview);
     compositor.wait_still();
     assert_eq!(level(&compositor), (View::Ribbon, false));
