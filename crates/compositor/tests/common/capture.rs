@@ -342,7 +342,7 @@ impl Dispatch<ExtImageCopyCaptureSessionV1, ()> for State {
             ext_image_copy_capture_session_v1::Event::ShmFormat { format: WEnum::Value(format) } => state.formats.push(format),
             ext_image_copy_capture_session_v1::Event::DmabufDevice { .. } => state.dma_device = true,
             ext_image_copy_capture_session_v1::Event::DmabufFormat { format, modifiers } => {
-                state.dma_formats.push((format, modifiers.chunks_exact(8).map(|m| u64::from_ne_bytes(m.try_into().unwrap())).collect()));
+                state.dma_formats.push((format, modifiers.as_chunks::<8>().0.iter().map(|m| u64::from_ne_bytes(*m)).collect()));
             }
             ext_image_copy_capture_session_v1::Event::Done => state.constraints_done = true,
             ext_image_copy_capture_session_v1::Event::Stopped => state.failed = true,
