@@ -252,7 +252,7 @@ impl Backend {
         match self {
             Self::Udev(udev) => udev.import_dmabuf(dmabuf),
             Self::Headless(headless) => headless.import_dmabuf(dmabuf),
-            Self::Winit(_) => false,
+            Self::Winit(winit) => winit.import_dmabuf(dmabuf),
         }
     }
 }

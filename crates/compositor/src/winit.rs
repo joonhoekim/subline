@@ -58,7 +58,10 @@ pub fn init(event_loop: &mut EventLoop<'static, State>, fullscreen: bool) -> Res
 
 /// The window comes on as the built-in panel.
 pub fn start(state: &mut State) {
-    let Backend::Winit(winit) = &state.backend else { return };
+    let State { backend: Backend::Winit(winit), sub } = state else { return };
+    if let Err(err) = crate::gpu::dmabuf_global(sub, winit.backend.renderer()) {
+        tracing::info!(%err, "no dmabuf: clients draw in shared memory");
+    }
     let mode = Mode { size: winit.backend.window_size(), refresh: REFRESH_MHZ };
     let head = Head {
         name: NAME.into(),
@@ -80,6 +83,11 @@ pub fn start(state: &mut State) {
 }
 
 impl Winit {
+    pub fn import_dmabuf(&mut self, dmabuf: &smithay::backend::allocator::dmabuf::Dmabuf) -> bool {
+        use smithay::backend::renderer::ImportDma;
+        self.backend.renderer().import_dmabuf(dmabuf, None).is_ok()
+    }
+
     pub fn renderer(&mut self) -> &mut GlesRenderer {
         self.backend.renderer()
     }

@@ -94,8 +94,8 @@ pub struct Protocols {
     pub gamma_control: gamma_control::GammaControls,
 }
 
-/// The globals served, by interface name, for `subline msg version`; linux-dmabuf besides on
-/// the device.
+/// The globals served, by interface name, for `subline msg version`; linux-dmabuf besides where
+/// the backend has a render node.
 pub const GLOBALS: &[&str] = &[
     "wl_compositor",
     "wl_subcompositor",
