@@ -109,7 +109,7 @@ pub static PAGES: &[Page] = &[
         title: || tr!("page-shaders"),
         icon: "applications-graphics-symbolic",
         words: || tr!("page-shaders-words"),
-        groups: &[Group { title: String::new, keys: &["display.shader_lock"] }],
+        groups: &[Group { title: String::new, keys: &["shaders.on", "display.shader_lock"] }],
         build: shaders::page,
     },
     Page {

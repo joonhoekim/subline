@@ -303,6 +303,7 @@ pub static KNOBS: &[Knob] = &[
         unit: Unit::Plain,
         about: || tr!("setting-display-rotation-animation-about"),
     },
+    flag("shaders.on", || tr!("setting-shaders-on"), true, || tr!("setting-shaders-on-about")),
     flag("display.shader_lock", || tr!("setting-display-shader-lock"), false, || tr!("setting-display-shader-lock-about")),
     number("display.scale", || tr!("setting-display-scale"), 2.0, 0.5, 3.0, Unit::Times, || tr!("setting-display-scale-about")),
     Knob {

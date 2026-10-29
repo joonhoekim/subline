@@ -298,8 +298,6 @@ pub struct ScreenShader {
     generation: u64,
     loaded: Option<Instant>,
     presses: VecDeque<(Point<f64, Logical>, Instant)>,
-    /// Set aside by the emergency key: drawn as if none were set, still loaded.
-    aside: bool,
 }
 
 /// One display's frame through the shaders, as common code hands it to the backend.
@@ -373,13 +371,14 @@ impl Subline {
     /// The emergency key: the user's shader set aside, or back, and the OSD says which.
     pub fn shader_toggle(&mut self) {
         self.shader_flip();
-        self.osd_show(crate::osd::OsdKind::Shaders(!self.shader.aside));
+        self.osd_show(crate::osd::OsdKind::Shaders(self.settings.flag("shaders.on")));
     }
 
     /// The user's shader set aside, or back. The screen's colour stays.
     pub fn shader_flip(&mut self) {
-        self.shader.aside = !self.shader.aside;
-        tracing::info!(aside = self.shader.aside, "screen shader: toggled");
+        let on = !self.settings.flag("shaders.on");
+        tracing::info!(on, "screen shader: toggled");
+        self.settings_set(&[("shaders.on", subline_config::Value::Bool(on))]);
         self.request_redraw();
     }
 
@@ -409,13 +408,13 @@ impl Subline {
 
     /// Drawn (not set aside), or none while no shader named loaded.
     pub fn shader_on(&self) -> Option<bool> {
-        self.shader.stages.iter().any(|s| s.prepared.is_some()).then_some(!self.shader.aside)
+        self.shader.stages.iter().any(|s| s.prepared.is_some()).then_some(self.settings.flag("shaders.on"))
     }
 
     /// The shaders as they draw now, in order: not set aside, and not on the lock unless the
     /// settings say.
     fn shader_current(&self) -> Vec<Arc<Prepared>> {
-        let held = self.shader.aside || (self.lock.locked && !self.settings.flag("display.shader_lock"));
+        let held = !self.settings.flag("shaders.on") || (self.lock.locked && !self.settings.flag("display.shader_lock"));
         if held {
             return Vec::new();
         }

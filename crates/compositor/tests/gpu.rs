@@ -217,8 +217,14 @@ fn the_emergency_key_toggles_the_screen_shader() {
     wait_for("the shader back", || near(compositor.shown().pixel(at), inverted, 1).then_some(()));
     compositor.send(Request::Action(Action::ToggleShaders));
     wait_for("set aside by the action", || near(compositor.shown().pixel(at), [0x30, 0x60, 0xc0], 1).then_some(()));
+    assert!(compositor.config_text().contains("on = false"), "kept in the file: {}", compositor.config_text());
     compositor.send(Request::Action(Action::ToggleShaders));
     wait_for("back by the action", || near(compositor.shown().pixel(at), inverted, 1).then_some(()));
+    assert!(!compositor.config_text().contains("on = false"), "back to the default");
+    compositor.configure(&format!("{config}[shaders]\non = false\n"));
+    wait_for("set aside by the file", || near(compositor.shown().pixel(at), [0x30, 0x60, 0xc0], 1).then_some(()));
+    compositor.configure(&config);
+    wait_for("back by the file", || near(compositor.shown().pixel(at), inverted, 1).then_some(()));
     compositor.send(Request::Action(Action::Lock));
     wait_for("locked", || compositor.state().locked.then_some(()));
     compositor.wait_still();
