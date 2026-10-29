@@ -743,6 +743,8 @@ pub struct Settings {
     pub display_shader: String,
     /// `[shaders] chain`: the screen shaders, first applied first.
     pub shader_chain: Vec<String>,
+    /// `[shaders] marks`: app ID globs; a tile's mark is the first one its app matches, from 1.
+    pub shader_marks: Vec<String>,
     /// `[shaders.values."<name>"]`: knobs turned, by shader.
     pub shader_values: BTreeMap<String, Vec<(String, f64)>>,
     /// `[look.<name>]`: what is turned in look `<name>`, by name, as written: the look's own
@@ -777,7 +779,7 @@ pub fn control_center_tiles_default() -> impl Iterator<Item = &'static str> {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), given: BTreeSet::new(), bindings: Vec::new(), workspace_names: Vec::new(), grid_names: BTreeMap::new(), grid_sizes: BTreeMap::new(), dock_pinned: Vec::new(), home_hidden: Vec::new(), background_image: String::new(), touch_output: String::new(), display_shader: String::new(), shader_chain: Vec::new(), shader_values: BTreeMap::new(), look_tunes: BTreeMap::new(), control_center_tiles: None, pip_rules: Vec::new(), commands: Vec::new(), saving: false }
+        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), given: BTreeSet::new(), bindings: Vec::new(), workspace_names: Vec::new(), grid_names: BTreeMap::new(), grid_sizes: BTreeMap::new(), dock_pinned: Vec::new(), home_hidden: Vec::new(), background_image: String::new(), touch_output: String::new(), display_shader: String::new(), shader_chain: Vec::new(), shader_marks: Vec::new(), shader_values: BTreeMap::new(), look_tunes: BTreeMap::new(), control_center_tiles: None, pip_rules: Vec::new(), commands: Vec::new(), saving: false }
     }
 }
 
@@ -806,12 +808,12 @@ impl Settings {
             };
             for (name, value) in entries {
                 let key = format!("{section}.{name}");
-                if key == "shaders.chain" {
+                if key == "shaders.chain" || key == "shaders.marks" {
                     match value.as_array() {
                         Some(list) => {
                             for item in list {
                                 match item.as_str() {
-                                    Some(n) if !n.trim().is_empty() => settings.shader_chain.push(n.trim().to_owned()),
+                                    Some(n) if !n.trim().is_empty() => if key == "shaders.chain" { settings.shader_chain.push(n.trim().to_owned()) } else { settings.shader_marks.push(n.trim().to_owned()) },
                                     _ => warnings.push(tr!("warning-not-string", key = key.as_str())),
                                 }
                             }
@@ -1127,6 +1129,11 @@ impl Settings {
             return self.shader_chain.clone();
         }
         (!self.display_shader.is_empty()).then(|| self.display_shader.clone()).into_iter().collect()
+    }
+
+    /// Which of `[shaders] marks` app `app_id` matches first, from 1; 0 for none.
+    pub fn shader_mark(&self, app_id: &str) -> usize {
+        self.shader_marks.iter().position(|g| crate::pip::glob(g, app_id)).map_or(0, |i| i + 1)
     }
 
     /// The knobs turned in shader `name`.
@@ -2015,6 +2022,8 @@ mod tests {
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(s.screen_shaders(), ["crt/crt", "~/paper.frag"]);
         assert_eq!(s.shader_values("crt/crt"), [("CURVE".to_owned(), 0.1), ("TAPS".to_owned(), 4.0)]);
+        let (s, _) = Settings::parse("[shaders]\nmarks = [\"org.telegram*\", \"*youtube*\"]\n");
+        assert_eq!((s.shader_mark("org.telegram.desktop"), s.shader_mark("Brave-youtube-app"), s.shader_mark("foot")), (1, 2, 0));
         let (s, _) = Settings::parse("[display]\nshader = \"~/crt.frag\"\n");
         assert_eq!(s.screen_shaders(), ["~/crt.frag"], "display.shader alone when there is no chain");
         assert_eq!(Settings::default().display_shader, "");

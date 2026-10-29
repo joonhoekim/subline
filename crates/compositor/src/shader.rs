@@ -29,6 +29,8 @@ use crate::{render::clear, state::Subline};
 
 /// As many presses as Hyprland keeps.
 pub const PRESSES: usize = 32;
+/// As many tiles as a shader is told of.
+pub const TILES: usize = 16;
 
 /// A source ready for the renderer.
 #[derive(Debug, PartialEq)]
@@ -156,6 +158,12 @@ pub fn uniform_names() -> Vec<UniformName<'static>> {
         names.push(UniformName::new(format!("pointer_pressed_positions[{i}]"), UniformType::_2f));
         names.push(UniformName::new(format!("pointer_pressed_times[{i}]"), UniformType::_1f));
     }
+    names.push(UniformName::new("subline_tile_count", UniformType::_1i));
+    names.push(UniformName::new("subline_focus", UniformType::_4f));
+    for i in 0..TILES {
+        names.push(UniformName::new(format!("subline_tiles[{i}]"), UniformType::_4f));
+        names.push(UniformName::new(format!("subline_tile_marks[{i}]"), UniformType::_2f));
+    }
     for row in COLOR_ROWS {
         names.push(UniformName::new(row, UniformType::_3f));
     }
@@ -213,6 +221,9 @@ pub struct Inputs {
     pub presses: Vec<((f32, f32), f32)>,
     /// Seconds since the start, for the presses there have not been.
     pub never: f32,
+    /// The windows shown while the ribbon rests (none otherwise): left, bottom, width, height
+    /// across the display (y up), their app's mark (`[shaders] marks`), and whether focused.
+    pub tiles: Vec<([f32; 4], f32, bool)>,
     pub tint: Tint,
 }
 
@@ -235,6 +246,14 @@ impl Inputs {
             let (at, age) = self.presses.get(i).copied().unwrap_or(((0.0, 0.0), self.never));
             u.push(Uniform::new(format!("pointer_pressed_positions[{i}]"), at));
             u.push(Uniform::new(format!("pointer_pressed_times[{i}]"), age));
+        }
+        let focus = self.tiles.iter().find(|t| t.2).map_or([0.0; 4], |t| t.0);
+        u.push(Uniform::new("subline_tile_count", self.tiles.len().min(TILES) as i32));
+        u.push(Uniform::new("subline_focus", (focus[0], focus[1], focus[2], focus[3])));
+        for i in 0..TILES {
+            let (r, mark, focused) = self.tiles.get(i).copied().unwrap_or(([0.0; 4], 0.0, false));
+            u.push(Uniform::new(format!("subline_tiles[{i}]"), (r[0], r[1], r[2], r[3])));
+            u.push(Uniform::new(format!("subline_tile_marks[{i}]"), (mark, if focused { 1.0f32 } else { 0.0 })));
         }
         for (row, name) in self.tint.rows.iter().zip(COLOR_ROWS) {
             u.push(Uniform::new(name, (row[0], row[1], row[2])));
@@ -427,6 +446,27 @@ impl Subline {
         self.caps.shader && self.shader_current().iter().any(|p| p.animated)
     }
 
+    /// The windows `output` shows while its ribbon rests, as a shader is told of them.
+    fn shader_tiles(&self, output: &Output, view: Rectangle<i32, Logical>, now: Instant) -> Vec<([f32; 4], f32, bool)> {
+        let Some(i) = self.displays.list.iter().position(|d| &d.output == output) else { return Vec::new() };
+        let desk = &self.displays.list[i].desk;
+        if desk.shell.view != subline_ipc::View::Ribbon || (desk.camera.view_zoom(now) - 1.0).abs() > 1e-3 {
+            return Vec::new();
+        }
+        let focus = self.grids.get(self.grid_of_display(i)).active_window();
+        desk.cells
+            .iter()
+            .filter_map(|(w, _)| {
+                let g = crate::state::tile_geometry(&self.space, w)?.intersection(view)?;
+                let (x, top) = across(g.loc.to_f64(), view);
+                let (w_, h) = (g.size.w as f32 / view.size.w.max(1) as f32, g.size.h as f32 / view.size.h.max(1) as f32);
+                let mark = self.settings.shader_mark(crate::ipc::ipc_window(w).app_id.as_deref().unwrap_or_default()) as f32;
+                Some(([x, top - h, w_, h], mark, focus == Some(w)))
+            })
+            .take(TILES)
+            .collect()
+    }
+
     pub fn shader_pass(&self, output: &Output, scale: f64) -> Option<Pass> {
         let tint = if self.caps.shader { self.shader_tint(output) } else { Tint::default() };
         let current = self.shader_current();
@@ -447,6 +487,7 @@ impl Subline {
             pointer: across(pointer, view),
             presses: self.shader.presses.iter().map(|(at, when)| (across(*at, view), now.duration_since(*when).as_secs_f32())).collect(),
             never: now.duration_since(self.start_time).as_secs_f32(),
+            tiles: self.shader_tiles(output, view, now),
             tint,
         };
         Some(Pass { stages, generation, inputs, size })
@@ -752,7 +793,7 @@ void main() {
 
     #[test]
     fn uniforms_name_every_press_and_fill_the_missing_ones() {
-        let inputs = Inputs { time: 1.5, size: (1600.0, 2560.0), output: 1, pointer: (0.25, 0.75), presses: vec![((0.5, 0.5), 0.1)], never: 99.0, tint: Tint::default() };
+        let inputs = Inputs { time: 1.5, size: (1600.0, 2560.0), output: 1, pointer: (0.25, 0.75), presses: vec![((0.5, 0.5), 0.1)], never: 99.0, tiles: Vec::new(), tint: Tint::default() };
         let uniforms = inputs.uniforms();
         let names = uniform_names();
         assert_eq!(uniforms.len(), names.len());
@@ -807,7 +848,7 @@ void main() {
         }
 
         fn pass(source: &str, generation: u64) -> Pass {
-            let inputs = Inputs { time: 0.0, size: (W as f32, H as f32), output: 0, pointer: (0.25, 0.75), presses: Vec::new(), never: 10.0, tint: Tint::default() };
+            let inputs = Inputs { time: 0.0, size: (W as f32, H as f32), output: 0, pointer: (0.25, 0.75), presses: Vec::new(), never: 10.0, tiles: Vec::new(), tint: Tint::default() };
             Pass { stages: vec![Arc::new(prepare(source).unwrap())], generation, inputs, size: (W, H).into() }
         }
 

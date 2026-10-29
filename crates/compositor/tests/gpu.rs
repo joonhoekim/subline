@@ -140,6 +140,47 @@ fn a_chain_of_shaders_runs_in_turn_with_its_knobs() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// While the ribbon rests a shader is told of the tiles: where each is, its app's mark and the
+/// focused one, so one shader can treat tiles apart.
+#[test]
+fn a_shader_is_told_of_the_tiles_their_marks_and_the_focus() {
+    let dir = std::env::temp_dir().join(format!("subline-test-tiles-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let shader = dir.join("tiles.frag");
+    std::fs::write(&shader, "precision mediump float;
+varying vec2 v_texcoord;
+uniform sampler2D tex;
+uniform int subline_tile_count;
+uniform vec4 subline_focus;
+uniform vec4 subline_tiles[16];
+uniform vec2 subline_tile_marks[16];
+bool inside(vec4 r) { return all(greaterThanEqual(v_texcoord, r.xy)) && all(lessThan(v_texcoord, r.xy + r.zw)); }
+void main() {
+    vec4 c = texture2D(tex, v_texcoord);
+    for (int i = 0; i < 16; i++) {
+        if (i < subline_tile_count && inside(subline_tiles[i]) && subline_tile_marks[i].x == 1.0) { c = vec4(0.0, 1.0, 0.0, 1.0); }
+    }
+    if (subline_tile_count > 0 && !inside(subline_focus) && c.g < 0.9) { c = vec4(1.0, 0.0, 0.0, 1.0); }
+    gl_FragColor = c;
+}
+").unwrap();
+    let config = format!("version = 1\n[focus]\nborder = false\n[shaders]\nchain = [\"{}\"]\nmarks = [\"test.marked\"]\n", shader.display());
+    let Some(compositor) = Compositor::start_gpu("1280x800", &[], Some(&config)) else { return };
+    let _a = TestWindow::open(&compositor.wayland, "test.marked", 0xff3060c0);
+    wait_for("a", || (compositor.focused_app()? == "test.marked").then_some(()));
+    let _b = TestWindow::open(&compositor.wayland, "test.b", 0xffc06030);
+    wait_for("b", || (compositor.focused_app()? == "test.b").then_some(()));
+    compositor.wait_still();
+    let at = |x, y| compositor.shown().pixel((x, y));
+    let tiles = [&compositor.state().workspaces[compositor.state().active_workspace]].iter().flat_map(|w| w.columns.iter()).filter_map(|c| c.tile.map(|t| (c.window.app_id.clone().unwrap_or_default(), t))).collect::<Vec<_>>();
+    let centre = |app: &str| tiles.iter().find(|(a, _)| a == app).map(|(_, t)| ((t[0] + t[2] / 2) as usize, (t[1] + t[3] / 2) as usize)).unwrap();
+    let (marked, focused) = (centre("test.marked"), centre("test.b"));
+    wait_for("the marked tile green", || near(at(marked.0, marked.1), [0, 0xff, 0], 1).then_some(()));
+    assert!(near(at(focused.0, focused.1), [0xc0, 0x60, 0x30], 1), "the focused one as it is: {:?}", at(focused.0, focused.1));
+    assert!(near(at(640, 10), [0xff, 0, 0], 1), "outside the focus and the marks, red: {:?}", at(640, 10));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Ctrl+Alt+Shift+Esc sets the user's shader aside and brings it back, locked or not; so does
 /// the action. The lock is drawn without it unless `display.shader_lock`.
 #[test]
