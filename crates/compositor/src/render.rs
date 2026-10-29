@@ -277,7 +277,7 @@ where
         .collect();
     let crop = cut.to_physical_precise_round(scale);
     elements.extend(
-        render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<R>>(renderer, surface, origin, scale, alpha, Kind::Unspecified)
+        render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<R>>(renderer, surface, origin, scale, alpha, Kind::ScanoutCandidate)
             .into_iter()
             .filter_map(|e| CropRenderElement::from_element(rescale(e), scale, crop).map(ShellElement::Turned)),
     );
