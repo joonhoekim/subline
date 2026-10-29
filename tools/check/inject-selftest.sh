@@ -64,5 +64,5 @@ want=$(python3 -c "import json,sys; e=[json.loads(l) for l in open(sys.argv[1])]
 got=$(grep -E "TOUCH_(DOWN|UP)" "$dir/li" | sed -n '3p;4p' | sed -E 's/.*\+([0-9.]+)s.*/\1/' | paste -sd' ' | awk '{print $2-$1}')
 python3 -c "import sys; w,g=float(sys.argv[1]),float(sys.argv[2]); sys.exit(0 if abs(g-w) <= 0.05*w+0.01 else 1)" "$want" "$got" || fail "the trace took $got s, recorded $want s"
 keys=$(grep KEYBOARD_KEY "$dir/li" | grep pressed | sed -E 's/.*(KEY_[A-Z0-9]+).*/\1/' | paste -sd' ')
-[ "$keys" = "KEY_LEFTALT KEY_F11 KEY_LEFTSHIFT KEY_H KEY_I KEY_SPACE KEY_1 KEY_LEFTSHIFT KEY_EQUAL KEY_2" ] || fail "keys: $keys"
+[ "$keys" = "KEY_LEFTALT KEY_F11 KEY_LEFTSHIFT KEY_H KEY_I KEY_SPACE KEY_1 KEY_LEFTSHIFT KEY_EQUAL KEY_2" ] || fail "keys: $keys (a remapper such as kanata or keyd that grabs every keyboard takes them: exclude \"subline-check isolated keyboard\" in its config)"
 echo "ok: tap at 25%/50%, a recorded trace in ${got}s (recorded ${want}s), keys $keys"
