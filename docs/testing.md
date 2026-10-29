@@ -90,10 +90,10 @@ tools/device-check.sh --intrusive --skip vt,lock
 
 | 단계 | 하는 것 | 확인 |
 | --- | --- | --- |
-| prepare | `session.json`을 결과 폴더에 복사, 처음 상태를 적고 패널·독·오버뷰를 닫는다. 화면이 꺼져 있으면 켠다 | |
+| prepare | `session.json`을 결과 폴더에 복사, 처음 상태를 적고 control center·패널·오버뷰·독을 상태가 닫혔다고 할 때까지 닫는다. 내장 조합이 한글이면 한/영 키(없으면 오른쪽 Alt)로 영문으로 바꾼다. 화면이 꺼져 있으면 켠다 | 닫지 못하거나 영문으로 바뀌지 않으면 실패 |
 | inject | uinput 터치스크린과 키보드를 만든다 | libinput이 둘을 보고(`inputs`), 터치스크린이 내장 디스플레이에 닿는다 |
 | home | 아래 엣지에서 70 mm 끌기 | 홈, `edge-ended bottom home` |
-| search | 키보드로 c a l c | 홈 아이콘이 줄고, 아래 빈 곳 탭에 다시 다 보인다(주인의 입력 모드에 따라 한글로 조합되어도 된다) |
+| search | 키보드로 c a l c(영문으로, control center와 패널이 닫힌 채) | 홈 아이콘이 줄고, 아래 빈 곳 탭에 다시 다 보인다 |
 | launch | `home-apps`가 준 자리의 GNOME 계산기(없으면 시계, 문자표, 글꼴)를 탭 | 새 창이 열리고 리본으로 간다 |
 | mpv | `mpv --fs av://lavfi:testsrc`(소리 없음), F11 세 번 | 전체 화면 → 타일 → 전체 화면 → 타일 |
 | media | | 미디어 탭이 mpv(mpv-mpris)를 따른다 |
@@ -110,7 +110,7 @@ tools/device-check.sh --intrusive --skip vt,lock
 | vt | `sudo chvt`로 다른 VT(`--vt`, 기본 1, 지금이 1이면 2) 2초, 돌아오기 | 떠난 동안 프레임 0~1개, 돌아와서 다시 그리고 디스플레이가 켜져 있다 |
 | lock | 자체 잠금: `subline msg action lock`, 스크린샷(`own-lock`), `loginctl unlock-session`. 다음에 `subline-check lock --seconds 4` | 상태가 `power.lock = locked`, `holder = own`이고 logind로 풀린다(logind 세션이 없거나 `lock.command`가 있으면 자체 잠금은 정보로 건너뛴다). 클라이언트로 잠기고, 그동안 IPC 셸 동작이 거절되고, 4초 뒤 풀린다 |
 | perf | | 느린 프레임(주사 간격을 넘긴 일)이 5% 이하 |
-| restore | 연 창을 `close-window`로 닫고 mpv를 끝낸다. 패널·독·오버뷰를 닫고 처음 격자·칸·보기로, 화면이 꺼져 있었으면 다시 끈다. perf를 원래대로 | 창 목록과 보기가 처음과 같고 패널 회전도 같다. `session.json`이 다르면 적는다 |
+| restore | 연 창을 `close-window`로 닫고 mpv를 끝낸다. 패널·독·오버뷰를 닫고 처음 격자·칸·보기(오버뷰도)로, 열려 있던 control center·패널·독을 다시 열고 한글이었으면 한글로, 화면이 꺼져 있었으면 다시 끈다. perf를 원래대로 | 창 목록, 보기, control center, 패널, 한/영이 처음과 같고 패널 회전도 같다. `session.json`이 다르면 적는다 |
 | relock | 처음에 잠겨 있었으면 `loginctl lock-session` | 다시 잠긴다 |
 
 VT·화면 끄기의 프레임 확인과 perf 기준은 기기의 세션(dmabuf를 내놓고 headless 디스플레이가 없는 것)에서만 판정한다. 시험용 컴포지터는 스크린샷을 위해 언제나 그리기 때문이다. VT 바꾸기는 기기의 세션이 아니면 하지 않는다(시험용 컴포지터 밑에서 VT를 바꾸면 주인의 화면을 가져간다). mpv에는 출력 방식을 정해 준다: dmabuf가 있으면 Wayland GPU 문맥, 없으면 공유 메모리. 맡겨 두면 GPU가 안 될 때 mpv가 drm 문맥으로 내려가 패널을 직접 잡으려 한다.

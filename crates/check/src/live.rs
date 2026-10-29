@@ -171,6 +171,8 @@ pub struct Live {
     initial: Option<ShellState>,
     initial_transform: String,
     perf_was_on: bool,
+    /// The key that switched the built-in composition to Latin for the driving, to switch it back.
+    hangul_key: Option<&'static str>,
     /// The logind session found locked and unlocked for the driving, to lock again after.
     relock: Option<String>,
 }
@@ -244,6 +246,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         initial: None,
         initial_transform: "normal".into(),
         perf_was_on: false,
+        hangul_key: None,
         isolated,
         relock: None,
     };
@@ -803,26 +806,52 @@ impl Live {
         if state.screen_off {
             self.send(&Request::ScreenPower(true))?;
         }
-        // A known start: no panel, dock or overview over the view.
-        if state.control_center {
-            self.send(&Request::Action(Action::ControlCenter))?;
-        }
-        if state.notifications {
-            self.send(&Request::Action(Action::Notifications))?;
-        }
-        while self.state()?.view == View::Overview {
-            self.send(&Request::Action(Action::Overview))?;
-            self.settle();
-        }
-        if self.state()?.dock {
-            self.send(&Request::Action(Action::ToggleDock))?;
-        }
+        // A known start: no panel, dock or overview over the view, and Latin keys. What was open
+        // comes back at the end.
+        self.calm()?;
+        let latin = self.latin()?;
         self.perf(PerfCommand::On)?;
         self.perf(PerfCommand::Reset)?;
         self.settle();
         self.shot("start");
+        let found = [(state.view == View::Overview, "the overview"), (state.control_center, "control center"), (state.notifications, "the panel"), (state.dock && state.view == View::Ribbon, "the dock"), (state.osk_hangul && latin, "Hangul keys")];
+        let found: Vec<&str> = found.iter().filter(|(on, _)| *on).map(|(_, what)| *what).collect();
         self.initial = Some(state);
-        Ok(Done::Pass(format!("session saved; panel {} {}", panel.name, panel.transform)))
+        let found = if found.is_empty() { String::new() } else { format!("; put away {}, back at the end", found.join(", ")) };
+        Ok(Done::Pass(format!("session saved; panel {} {}{found}", panel.name, panel.transform)))
+    }
+
+    /// Nothing over the view: control center, the panel, the overview and the dock put away, each
+    /// until the state says so.
+    fn calm(&mut self) -> Result<(), String> {
+        for _ in 0..3 {
+            let state = self.state()?;
+            let open = [(state.control_center, Action::ControlCenter), (state.notifications, Action::Notifications), (state.view == View::Overview, Action::Overview), (state.dock, Action::ToggleDock)];
+            let Some((_, action)) = open.into_iter().find(|(on, _)| *on) else { return Ok(()) };
+            self.send(&Request::Action(action))?;
+            self.settle();
+        }
+        let s = self.state()?;
+        match (s.control_center, s.notifications, s.view, s.dock) {
+            (false, false, View::Home | View::Ribbon, false) => Ok(()),
+            (cc, panel, view, dock) => Err(format!("could not put away what was open: control center {cc}, panel {panel}, view {view:?}, dock {dock}")),
+        }
+    }
+
+    /// The built-in composition switched to Latin, so typed letters stay letters; whether it was
+    /// switched. The Hangul key, or right Alt where it is the Hangul key (korean:ralt_hangul).
+    fn latin(&mut self) -> Result<bool, String> {
+        if !self.state()?.osk_hangul {
+            return Ok(false);
+        }
+        for key in ["hangul", "ralt"] {
+            self.keys(&[key])?;
+            if !self.state()?.osk_hangul {
+                self.hangul_key = Some(key);
+                return Ok(true);
+            }
+        }
+        Err("the built-in composition stays Hangul: neither the Hangul key nor right Alt switches it".into())
     }
 
     fn d_inject(&mut self) -> Step {
@@ -919,6 +948,13 @@ impl Live {
             return Err("not at home".into());
         }
         let all = self.home_apps()?.len();
+        let state = self.state()?;
+        if state.osk_hangul {
+            return Err("the keys would compose Hangul".into());
+        }
+        if state.control_center || state.notifications {
+            return Err(format!("control center {} and the panel {} over home", state.control_center, state.notifications));
+        }
         match (&mut self.server, self.via) {
             (Some(server), Via::Uinput) => server.send(&Inject::Text("calc".into()))?,
             _ => self.keys(&["c", "a", "l", "c"])?,
@@ -926,7 +962,7 @@ impl Live {
         let found = self.until("home to search", Duration::from_secs(3), |s| s.home_apps().ok().filter(|a| a.len() < all))?;
         self.settle();
         self.shot("search");
-        // A tap off the icons ends the search, whatever the keys composed (Hangul or Latin).
+        // A tap off the icons ends the search.
         let screen = self.screen()?;
         self.gesture("tap-end-search", g::tap(screen, (0.5, 0.85)))?;
         let back = self.until("the search to end", Duration::from_secs(3), |s| s.home_apps().ok().filter(|a| a.len() == all));
@@ -1398,17 +1434,8 @@ impl Live {
         if self.state().is_ok_and(|s| s.locked) {
             errors.push("still locked".to_owned());
         }
-        let _ = self.leave_overview();
-        if let Ok(s) = self.state() {
-            if s.dock {
-                let _ = self.send(&Request::Action(Action::ToggleDock));
-            }
-            if s.notifications {
-                let _ = self.send(&Request::Action(Action::Notifications));
-            }
-            if s.control_center {
-                let _ = self.send(&Request::Action(Action::ControlCenter));
-            }
+        if let Err(e) = self.calm() {
+            errors.push(e);
         }
         let _ = self.send(&Request::Grid(initial.grid_index + 1));
         let _ = self.send(&Request::Workspace(initial.active_workspace + 1));
@@ -1416,6 +1443,26 @@ impl Live {
         if self.view()? != initial.view && matches!((initial.view, self.view()?), (View::Home, View::Ribbon) | (View::Ribbon, View::Home)) {
             self.send(&Request::Action(Action::Home))?;
             self.settle();
+        }
+        if initial.view == View::Overview && self.view()? != View::Overview {
+            self.send(&Request::Action(Action::Overview))?;
+            self.until("the overview it was found in", Duration::from_secs(3), |s| s.view().ok().filter(|v| *v == View::Overview)).map_err(|e| errors.push(e)).ok();
+            self.settle();
+        }
+        for (was, action, what) in [(initial.notifications, Action::Notifications, "the panel"), (initial.control_center, Action::ControlCenter, "control center")] {
+            if was {
+                self.send(&Request::Action(action))?;
+                self.settle();
+                notes.push(format!("{what} open again"));
+            }
+        }
+        if initial.dock && initial.view == View::Ribbon && !self.state()?.dock {
+            let _ = self.send(&Request::Action(Action::ToggleDock));
+            self.settle();
+        }
+        if let Some(key) = self.hangul_key.take() {
+            self.keys(&[key])?;
+            notes.push("Hangul keys again".into());
         }
         if self.transform()? != self.initial_transform {
             errors.push(format!("the panel is at {}, was {}", self.transform()?, self.initial_transform));
@@ -1437,6 +1484,11 @@ impl Live {
         }
         if now.view != initial.view {
             errors.push(format!("view {:?}, was {:?}", now.view, initial.view));
+        }
+        for (now, was, what) in [(now.control_center, initial.control_center, "control center"), (now.notifications, initial.notifications, "the panel"), (now.osk_hangul, initial.osk_hangul, "Hangul keys")] {
+            if now != was {
+                errors.push(format!("{what} {now}, was {was}"));
+            }
         }
         let session = state_home().join("subline/session.json");
         if let (Ok(a), Ok(b)) = (fs::read_to_string(self.out.join("session-before.json")), fs::read_to_string(&session)) {

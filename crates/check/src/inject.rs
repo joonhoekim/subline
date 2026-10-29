@@ -172,6 +172,8 @@ pub fn key_code(name: &str) -> Option<u16> {
         "dot" | "period" | "." => 52,
         "slash" | "/" => 53,
         "alt" => 56,
+        "ralt" | "rightalt" | "altgr" => 100,
+        "hangul" => 122,
         "space" => 57,
         "home" => 102,
         "up" => 103,
