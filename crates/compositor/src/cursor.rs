@@ -15,20 +15,21 @@ use smithay::{
         },
     },
     input::pointer::{CursorIcon, CursorImageStatus, CursorImageSurfaceData},
-    utils::{Logical, Point, Rectangle, Transform},
+    utils::{Logical, Physical, Point, Rectangle, Size, Transform},
     wayland::compositor::with_states,
 };
 
 use crate::{render::ShellElement, state::Subline};
 
-/// Nominal size in logical px, until the settings say (`appearance.cursor_size`).
+/// Nominal size in logical px, until the settings say (`appearance.cursor_size`); below scale 1
+/// it stays that many screen pixels so that a scale which holds more does not shrink the pointer.
 const SIZE: u32 = 24;
 
 pub struct Cursor {
     pub status: CursorImageStatus,
     pub visible: bool,
-    /// The theme's image for an icon at a pixel size: buffer and hotspot in logical px.
-    loaded: Option<(CursorIcon, u32, MemoryRenderBuffer, Point<i32, Logical>)>,
+    /// The theme's image for an icon at a pixel size: buffer, hotspot and size in screen px.
+    loaded: Option<(CursorIcon, u32, MemoryRenderBuffer, Point<i32, Physical>, Size<i32, Physical>)>,
 }
 
 impl Default for Cursor {
@@ -37,14 +38,13 @@ impl Default for Cursor {
     }
 }
 
-fn load(icon: CursorIcon, px: u32, scale: f64) -> Option<(MemoryRenderBuffer, Point<i32, Logical>)> {
+fn load(icon: CursorIcon, px: u32) -> Option<(MemoryRenderBuffer, Point<i32, Physical>, Size<i32, Physical>)> {
     let theme = xcursor::CursorTheme::load(&std::env::var("XCURSOR_THEME").unwrap_or_else(|_| "Adwaita".into()));
     let path = [icon.name()].into_iter().chain(icon.alt_names().iter().copied()).chain(["default", "left_ptr"]).find_map(|n| theme.load_icon(n))?;
     let images = xcursor::parser::parse_xcursor(&std::fs::read(path).ok()?)?;
     let image = images.iter().min_by_key(|i| (i.size as i32 - px as i32).abs())?;
     let buffer = MemoryRenderBuffer::from_slice(&image.pixels_rgba, Fourcc::Abgr8888, (image.width as i32, image.height as i32), 1, Transform::Normal, None);
-    let hotspot = Point::from(((image.xhot as f64 / scale).round() as i32, (image.yhot as f64 / scale).round() as i32));
-    Some((buffer, hotspot))
+    Some((buffer, Point::from((image.xhot as i32, image.yhot as i32)), Size::from((image.width as i32, image.height as i32))))
 }
 
 impl Subline {
@@ -76,13 +76,15 @@ impl Subline {
             }
             CursorImageStatus::Named(icon) => {
                 let size = if self.access.cursor_size == 0 { SIZE } else { self.access.cursor_size };
-                let px = (size as f64 * scale).round() as u32;
-                if self.cursor.loaded.as_ref().is_none_or(|(i, p, _, _)| *i != icon || *p != px) {
-                    self.cursor.loaded = load(icon, px, scale).map(|(b, h)| (icon, px, b, h));
+                let px = (size as f64 * scale.max(1.0)).round() as u32;
+                if self.cursor.loaded.as_ref().is_none_or(|(i, p, ..)| *i != icon || *p != px) {
+                    self.cursor.loaded = load(icon, px).map(|(b, h, s)| (icon, px, b, h, s));
                 }
-                let Some((_, _, buffer, hotspot)) = &self.cursor.loaded else { return Vec::new() };
-                let at = (pos - hotspot.to_f64()).to_physical(scale);
-                MemoryRenderBufferRenderElement::from_buffer(renderer, at, buffer, None, None, None, Kind::Cursor)
+                let Some((_, _, buffer, hotspot, image)) = &self.cursor.loaded else { return Vec::new() };
+                let at = pos.to_physical(scale) - hotspot.to_f64();
+                let whole = Rectangle::from_size(Size::<f64, Logical>::from((image.w as f64, image.h as f64)));
+                let size = image.to_f64().to_logical(scale).to_i32_round();
+                MemoryRenderBufferRenderElement::from_buffer(renderer, at, buffer, None, Some(whole), Some(size), Kind::Cursor)
                     .ok()
                     .map(ShellElement::Memory)
                     .into_iter()

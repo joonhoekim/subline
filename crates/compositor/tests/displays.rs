@@ -46,6 +46,25 @@ fn changed_near(a: &common::Shot, b: &common::Shot, (x, y): (usize, usize)) -> u
 }
 
 #[test]
+fn the_cursor_is_its_size_on_screen_and_not_less_below_scale_one() {
+    let cursor_px = |scale: f64| {
+        let compositor = Compositor::start_rotated("1280x720", 0);
+        compositor.send(Request::OutputSet(vec![subline_ipc::OutputChange { name: "headless".into(), scale: Some(scale), ..Default::default() }]));
+        let to = |x: f64| x / scale;
+        compositor.pointer_by(to(900.0), to(500.0));
+        compositor.wait_still();
+        let away = compositor.screenshot();
+        compositor.pointer_by(to(-500.0), to(-300.0));
+        compositor.wait_still();
+        let shot = compositor.screenshot();
+        (0..shot.height).flat_map(|y| (0..shot.width).map(move |x| (x, y))).filter(|&p| away.pixel(p) != shot.pixel(p)).count()
+    };
+    let (one, half, two) = (cursor_px(1.0), cursor_px(0.5), cursor_px(2.0));
+    assert!(one > 50 && half * 10 >= one * 9 && half * 10 <= one * 11, "at 1: {one} px, at 0.5: {half} px");
+    assert!((one * 3..=one * 5).contains(&two), "twice as wide and tall at 2: {one} px at 1, {two} px at 2");
+}
+
+#[test]
 fn a_monitor_lies_right_of_the_panel_and_draws_its_own() {
     let compositor = Compositor::start_rotated("1520x952,1280x720", 0);
     let outputs = compositor.outputs();
