@@ -400,7 +400,7 @@ graph TB
   window --> pages["pages.rs<br/>페이지 표 PAGES: 묶음 Section, build 함수와 PageCtx"]
   pages -->|knobs::page| knobs["knobs.rs<br/>설정 하나 → 줄, Control"]
   knobs --> rules["rules.rs<br/>다른 설정을 따르는 줄"]
-  pages -->|build| custom["페이지 모듈<br/>display_page·displays·workspaces·pip·keys·keyboard·gestures<br/>sound·apps·pinned·hidden·autostart·about·about_device"]
+  pages -->|build| custom["페이지 모듈<br/>display_page·displays·shaders·workspaces·pip·keys·keyboard·gestures<br/>sound·apps·pinned·hidden·autostart·about·about_device"]
   pages -->|build| system["system.rs SystemPage<br/>wifi·bluetooth·power·datetime·locale·users"]
   custom & system --> widgets["widgets.rs·ui.rs<br/>버튼·줄·콤보·앱 아이콘·토스트"]
   custom --> installed["installed.rs<br/>설치된 앱 고르기"]
