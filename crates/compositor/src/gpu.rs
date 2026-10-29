@@ -88,8 +88,8 @@ impl GpuStages {
             Some((shaded, states)) => (vec![GpuElement::Shaded(shaded)], Some(states)),
             None => (elements, None),
         };
-        if let Some((generation, failed)) = self.shader.failed.take() {
-            sub.shader_compiled(generation, &failed);
+        if let Some(compiled) = self.shader.compiled.take() {
+            sub.shader_compiled(&compiled);
         }
         GpuFrame { elements, build, shading: shading.elapsed(), offscreen }
     }

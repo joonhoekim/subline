@@ -33,7 +33,7 @@ pub const PRESSES: usize = 32;
 pub const TILES: usize = 16;
 
 /// A source ready for the renderer.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Prepared {
     pub glsl: String,
     /// It reads the time, so every frame differs and the display draws continuously.
@@ -82,7 +82,11 @@ pub fn prepare(source: &str) -> Result<Prepared, String> {
     }
     let squeezed: String = body.chars().filter(|c| !c.is_whitespace()).collect();
     let local = !identifiers(&code).any(|w| matches!(w, "dFdx" | "dFdy" | "fwidth")) && squeezed.matches("texture2D(").count() == squeezed.matches("texture2D(tex,v_texcoord)").count();
-    let out = out_name.map_or(String::new(), |name| format!("#define {name} gl_FragColor\n"));
+    let mut out = out_name.map_or(String::new(), |name| format!("#define {name} gl_FragColor\n"));
+    // ES 3.00's textureSize is gone in 1.00; the only texture is the screen.
+    if identifiers(&code).any(|w| w == "textureSize") {
+        out.push_str("uniform vec2 subline_texture_size;\n#define textureSize(s, l) ivec2(subline_texture_size)\n");
+    }
     let glsl = format!(
         "#version 100\n//_DEFINES_\n{extensions}#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\nvarying vec2 v_coords;\n#define v_texcoord vec2(v_coords.x, 1.0 - v_coords.y)\n{out}{body}"
     );
@@ -144,6 +148,53 @@ fn texture_calls(line: &str) -> String {
     out
 }
 
+/// Whether `glsl`, linked on its own, still has the time (or the presses' ages) as an active
+/// uniform; None when it does not link here (the renderer says why).
+fn reads_time(renderer: &mut GlesRenderer, glsl: &str) -> Option<bool> {
+    use smithay::backend::renderer::gles::ffi;
+    const VERTEX: &str = "#version 100\nattribute vec2 vert;\nvarying vec2 v_coords;\nvoid main() { v_coords = vert; gl_Position = vec4(vert, 0.0, 1.0); }\n\0";
+    let fragment = std::ffi::CString::new(glsl.replace("//_DEFINES_", "")).ok()?;
+    renderer
+        .with_context(|gl| unsafe {
+            let shader = |kind: u32, source: *const std::ffi::c_char| {
+                let s = gl.CreateShader(kind);
+                gl.ShaderSource(s, 1, &source, std::ptr::null());
+                gl.CompileShader(s);
+                s
+            };
+            let (v, f) = (shader(ffi::VERTEX_SHADER, VERTEX.as_ptr().cast()), shader(ffi::FRAGMENT_SHADER, fragment.as_ptr()));
+            let program = gl.CreateProgram();
+            gl.AttachShader(program, v);
+            gl.AttachShader(program, f);
+            gl.LinkProgram(program);
+            let mut linked = 0;
+            gl.GetProgramiv(program, ffi::LINK_STATUS, &mut linked);
+            let active = |name: &[u8]| gl.GetUniformLocation(program, name.as_ptr().cast()) >= 0;
+            let reads = (linked != 0).then(|| active(b"time\0") || active(b"pointer_pressed_times\0"));
+            gl.DeleteProgram(program);
+            gl.DeleteShader(v);
+            gl.DeleteShader(f);
+            reads
+        })
+        .ok()
+        .flatten()
+}
+
+/// A frame for shaders to read. Sampled past its edge it gives the edge, as Hyprland's screen
+/// does: a shader that reads off-screen (curvature, noise offsets) does not see the other side
+/// tiled in.
+fn screen_texture(renderer: &mut GlesRenderer, size: Size<i32, Physical>) -> Result<GlesTexture, GlesError> {
+    use smithay::backend::renderer::gles::ffi;
+    let texture: GlesTexture = renderer.create_buffer(smithay::backend::allocator::Fourcc::Abgr8888, (size.w, size.h).into())?;
+    renderer.with_context(|gl| unsafe {
+        gl.BindTexture(ffi::TEXTURE_2D, texture.tex_id());
+        gl.TexParameteri(ffi::TEXTURE_2D, ffi::TEXTURE_WRAP_S, ffi::CLAMP_TO_EDGE as i32);
+        gl.TexParameteri(ffi::TEXTURE_2D, ffi::TEXTURE_WRAP_T, ffi::CLAMP_TO_EDGE as i32);
+        gl.BindTexture(ffi::TEXTURE_2D, 0);
+    })?;
+    Ok(texture)
+}
+
 /// The uniforms a screen shader may read, as the program is compiled with them.
 pub fn uniform_names() -> Vec<UniformName<'static>> {
     let mut names = vec![
@@ -151,6 +202,7 @@ pub fn uniform_names() -> Vec<UniformName<'static>> {
         UniformName::new("screen_size", UniformType::_2f),
         UniformName::new("fullSize", UniformType::_2f),
         UniformName::new("screenSize", UniformType::_2f),
+        UniformName::new("subline_texture_size", UniformType::_2f),
         UniformName::new("wl_output", UniformType::_1i),
         UniformName::new("pointer_position", UniformType::_2f),
     ];
@@ -239,6 +291,7 @@ impl Inputs {
             Uniform::new("screen_size", self.size),
             Uniform::new("fullSize", self.size),
             Uniform::new("screenSize", self.size),
+            Uniform::new("subline_texture_size", self.size),
             Uniform::new("wl_output", self.output),
             Uniform::new("pointer_position", self.pointer),
         ];
@@ -384,21 +437,28 @@ impl Subline {
 
     /// The shaders named, in order, each running or why not.
     pub fn shader_states(&self) -> Vec<subline_ipc::ShaderState> {
-        self.shader.stages.iter().map(|s| subline_ipc::ShaderState { name: s.name.clone(), error: s.error.clone() }).collect()
+        self.shader.stages.iter().map(|s| subline_ipc::ShaderState { name: s.name.clone(), error: s.error.clone(), animated: s.error.is_none() && s.prepared.as_ref().is_some_and(|p| p.animated) }).collect()
     }
 
     /// The backend could not compile these of `generation`'s shaders, by place among those that
     /// loaded.
-    pub fn shader_compiled(&mut self, generation: u64, failed: &[(usize, String)]) {
-        if generation != self.shader.generation {
+    pub fn shader_compiled(&mut self, compiled: &Compiled) {
+        if compiled.generation != self.shader.generation {
             return;
         }
         let loaded = self.shader.stages.iter_mut().filter(|s| s.prepared.is_some());
         for (i, stage) in loaded.enumerate() {
-            if let Some((_, err)) = failed.iter().find(|(at, _)| *at == i) {
+            if let Some((_, err)) = compiled.failed.iter().find(|(at, _)| *at == i) {
                 stage.error = Some(err.clone());
             }
+            if compiled.still.contains(&i)
+                && let Some(p) = &stage.prepared
+            {
+                tracing::info!(name = stage.name, "screen shader: does not read the time with these knobs");
+                stage.prepared = Some(Arc::new(Prepared { animated: false, ..(**p).clone() }));
+            }
         }
+        self.request_redraw();
     }
 
     /// A shader is named where one can run: control center's tile is there.
@@ -514,12 +574,23 @@ struct Frame {
 const HISTORY: usize = 4;
 
 /// The backend's side: the compiled program and each display's offscreen frame.
+/// What became of a generation's shaders on the GPU, by their place among those loaded.
+#[derive(Debug, Default)]
+pub struct Compiled {
+    pub generation: u64,
+    /// Those that did not compile, and why.
+    pub failed: Vec<(usize, String)>,
+    /// Those that name the time but do not read it once their knobs are in (a motion knob at
+    /// 0, or the time behind `#if`): the compiler left the uniform out.
+    pub still: Vec<usize>,
+}
+
 #[derive(Default)]
 pub struct Stage {
     /// Each shader's program, in order, compiled for a generation; None where one did not.
     programs: Option<(u64, Vec<Option<GlesTexProgram>>)>,
-    /// Those that did not compile, by place, and why; taken once.
-    pub failed: Option<(u64, Vec<(usize, String)>)>,
+    /// What compiling a generation found; taken once.
+    pub compiled: Option<Compiled>,
     offscreen: Vec<Frame>,
 }
 
@@ -538,7 +609,8 @@ impl Stage {
             return None;
         };
         if self.programs.as_ref().is_none_or(|(g, _)| *g != pass.generation) {
-            let mut failed = Vec::new();
+            let mut compiled = Compiled { generation: pass.generation, ..Default::default() };
+            let failed = &mut compiled.failed;
             let programs = pass
                 .stages
                 .iter()
@@ -553,8 +625,9 @@ impl Stage {
                         .ok()
                 })
                 .collect();
+            compiled.still = pass.stages.iter().enumerate().filter(|(_, p)| p.animated && reads_time(renderer, &with_color(&p.glsl)) == Some(false)).map(|(i, _)| i).collect();
             self.programs = Some((pass.generation, programs));
-            self.failed = Some((pass.generation, failed));
+            self.compiled = Some(compiled);
             for o in &mut self.offscreen {
                 o.last = None;
                 o.drawn = None;
@@ -581,7 +654,7 @@ impl Stage {
             Some(i) => i,
             None => {
                 self.offscreen.retain(|o| &o.output != output);
-                let texture: GlesTexture = renderer.create_buffer(smithay::backend::allocator::Fourcc::Abgr8888, (size.w, size.h).into())?;
+                let texture = screen_texture(renderer, size)?;
                 let damage = OutputDamageTracker::new(size, scale, Transform::Flipped180);
                 self.offscreen.push(Frame { output: output.clone(), texture, size, damage, fresh: true, id: Id::new(), commit: CommitCounter::default(), last: None, history: VecDeque::new(), between: Vec::new(), drawn: None });
                 self.offscreen.len() - 1
@@ -610,7 +683,7 @@ impl Stage {
         }
         o.last = Some(steady);
         if o.between.len() != between.len() {
-            o.between = (0..between.len()).map(|_| renderer.create_buffer(smithay::backend::allocator::Fourcc::Abgr8888, (size.w, size.h).into())).collect::<Result<_, _>>()?;
+            o.between = (0..between.len()).map(|_| screen_texture(renderer, size)).collect::<Result<_, _>>()?;
             o.drawn = None;
         }
         if o.drawn != Some(o.commit) {
@@ -732,6 +805,9 @@ void main() {
         let blur = "varying vec2 v_texcoord;\nuniform sampler2D tex;\nvoid main() { gl_FragColor = texture2D(tex, v_texcoord + vec2(0.01, 0.0)); }\n";
         assert!(!prepare(blur).unwrap().local, "a neighbour read");
         assert!(prepare(HYPRLAND_300).unwrap().local);
+        let sized = prepare("#version 300 es\nprecision highp float;\nin vec2 v_texcoord;\nuniform sampler2D tex;\nout vec4 o;\nvoid main() { vec2 px = 1.0 / vec2(textureSize(tex, 0)); o = texture(tex, v_texcoord + px); }\n").unwrap();
+        assert!(sized.glsl.contains("#define textureSize(s, l) ivec2(subline_texture_size)"), "{}", sized.glsl);
+        assert!(!prepare(HYPRLAND_100).unwrap().glsl.contains("subline_texture_size"));
         assert!(plain().local);
     }
 

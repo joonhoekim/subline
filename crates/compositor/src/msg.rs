@@ -113,7 +113,8 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         }
         Response::Shaders(shaders) => {
             for s in shaders {
-                println!("{}\t{}", s.name, s.error.as_deref().unwrap_or("ok"));
+                let animated = if s.animated { "\tevery frame" } else { "" };
+                println!("{}\t{}{animated}", s.name, s.error.as_deref().unwrap_or("ok"));
             }
         }
         Response::Clipboard(entries) => {

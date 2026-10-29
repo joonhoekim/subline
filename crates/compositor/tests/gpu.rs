@@ -331,6 +331,33 @@ fn a_screen_shader_that_reads_the_time_keeps_drawing() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A shader that names the time behind a knob at 0 does not keep the display drawing; the knob
+/// turned up, it does.
+#[test]
+fn a_shader_whose_motion_knob_is_at_zero_stands_still() {
+    let dir = std::env::temp_dir().join(format!("subline-test-still-shader-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let shader = dir.join("wave.frag");
+    std::fs::write(&shader, "#define SPEED 0.0 // @0..2 !motion\nprecision mediump float;\nvarying vec2 v_texcoord;\nuniform sampler2D tex;\nuniform float time;\nvoid main() {\n    float k = SPEED > 0.0 ? sin(time * SPEED) : 0.0;\n    gl_FragColor = vec4(texture2D(tex, v_texcoord).rgb * (0.75 + 0.25 * k), 1.0);\n}\n").unwrap();
+    let config = |speed: &str| format!("version = 1\n[shaders]\nchain = [\"{}\"]\n[shaders.values.\"{}\"]\nSPEED = {speed}\n", shader.display(), shader.display());
+    let Some(compositor) = Compositor::start_gpu("1280x800", &[], Some(&config("0.0"))) else { return };
+    let compositor = &compositor;
+    let animated = |want: bool| {
+        move || match compositor.send(Request::Shaders) {
+            Response::Shaders(s) if s.len() == 1 && s[0].error.is_none() && s[0].animated == want => Some(()),
+            _ => None,
+        }
+    };
+    wait_for("still with the knob at 0", animated(false));
+    compositor.configure(&config("1.0"));
+    wait_for("drawing on with the knob up", animated(true));
+    perf(&compositor, PerfCommand::On);
+    wait_for("frames with nothing else moving", || (perf(&compositor, PerfCommand::Status).frames >= 30).then_some(()));
+    compositor.configure(&config("0.0"));
+    wait_for("still again", animated(false));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 fn through(look: &subline_color::Look, c: [u8; 3]) -> [u8; 3] {
     look.apply(c.map(|v| v as f64 / 255.0)).map(|v| (v * 255.0).round() as u8)
 }

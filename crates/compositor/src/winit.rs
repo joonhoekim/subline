@@ -118,8 +118,8 @@ impl Winit {
                 Some((shaded, states)) => (vec![WinitElement::Shaded(shaded)], Some(states)),
                 None => (shell.into_iter().map(WinitElement::Shell).collect(), None),
             };
-            if let Some((generation, failed)) = self.shader.failed.take() {
-                sub.shader_compiled(generation, &failed);
+            if let Some(compiled) = self.shader.compiled.take() {
+                sub.shader_compiled(&compiled);
             }
             let build = started.elapsed();
             let Ok((renderer, mut framebuffer)) = self.backend.bind() else { return Rendered::skipped() };

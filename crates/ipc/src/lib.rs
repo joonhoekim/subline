@@ -146,6 +146,9 @@ pub struct ShaderState {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// It reads the time with its knobs as they are, so the display draws every frame.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub animated: bool,
 }
 
 /// A shortcut an app bound, and the keys it has (none: asked for, but not given any).
