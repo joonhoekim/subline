@@ -198,6 +198,18 @@ impl Backend {
         }
     }
 
+    /// `output`'s frame as it is drawn: RGBA rows from the top, and its size.
+    pub fn screenshot_rgba(&mut self, sub: &mut Subline, output: &Output) -> Result<(Vec<u8>, (u32, u32)), String> {
+        match self {
+            Self::Udev(udev) => sub.screenshot_gles_rgba(udev.renderer(), output),
+            Self::Winit(winit) => sub.screenshot_gles_rgba(winit.renderer(), output),
+            Self::Headless(headless) => match headless.renderer() {
+                Some(renderer) => sub.screenshot_gles_rgba(renderer, output),
+                None => sub.screenshot_rgba(Some(&output.name())),
+            },
+        }
+    }
+
     /// What `output`'s buffer holds, written to `path`: headless only.
     pub fn shown(&mut self, output: &Output, path: &Path) -> Result<(), String> {
         match self {

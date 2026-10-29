@@ -85,9 +85,49 @@ impl Subline {
         }
     }
 
+    /// `rgba` (`size`) written to `path` on a thread of its own, so a large PNG does not hold the
+    /// frame up; the notice comes when it is written.
+    pub fn screenshot_save(&mut self, path: PathBuf, rgba: Vec<u8>, size: (u32, u32)) {
+        if self.screenshot_saver.is_none() {
+            let (jobs, pending) = std::sync::mpsc::channel::<(PathBuf, Vec<u8>, (u32, u32))>();
+            let (done, source) = smithay::reexports::calloop::channel::channel::<(PathBuf, Result<(), String>)>();
+            let inserted = self.loop_handle.insert_source(source, |event, _, state| {
+                if let smithay::reexports::calloop::channel::Event::Msg((path, result)) = event {
+                    state.screenshot_done(path, result);
+                }
+            });
+            if inserted.is_err() {
+                let result = write_png(&path, &rgba, size.0, size.1);
+                self.screenshot_done(path, result);
+                return;
+            }
+            std::thread::spawn(move || {
+                for (path, rgba, (w, h)) in pending {
+                    // Written aside and renamed, so no one reads half a picture.
+                    let part = path.with_extension("png.part");
+                    let made = path.parent().map_or(Ok(()), |dir| std::fs::create_dir_all(dir).map_err(|e| e.to_string()));
+                    let written = made.and_then(|()| write_png(&part, &rgba, w, h)).and_then(|()| std::fs::rename(&part, &path).map_err(|e| e.to_string()));
+                    if done.send((path.clone(), written)).is_err() {
+                        return;
+                    }
+                }
+            });
+            self.screenshot_saver = Some(jobs);
+        }
+        if let Some(saver) = &self.screenshot_saver {
+            let _ = saver.send((path, rgba, size));
+        }
+    }
+
     /// Renders on the CPU from the clients' shm buffers, so it works the same under every backend.
     /// The main display, or the one named, upright whatever the rotation.
     pub fn screenshot(&mut self, path: &Path, name: Option<&str>) -> Result<(), String> {
+        let (rgba, (w, h)) = self.screenshot_rgba(name)?;
+        write_png(path, &rgba, w, h)
+    }
+
+    /// As `screenshot`, the pixels.
+    pub fn screenshot_rgba(&mut self, name: Option<&str>) -> Result<(Vec<u8>, (u32, u32)), String> {
         let output = match name {
             Some(name) => self.displays.named(name).ok_or_else(|| format!("no display {name}"))?,
             None => self.main_output().ok_or("no output")?.clone(),
@@ -105,11 +145,20 @@ impl Subline {
             let mut damage = OutputDamageTracker::new(size, scale, Transform::Normal);
             damage.render_output(&mut renderer, &mut framebuffer, 0, &elements, clear()).map_err(|e| format!("{e:?}"))?;
         }
-        write_png(path, &pixman_rgba(&image), w as u32, h as u32)
+        Ok((pixman_rgba(&image), (w as u32, h as u32)))
     }
 
     /// The frame as the GPU draws it, windows' dmabufs included, upright whatever the rotation.
     pub fn screenshot_gles(&mut self, renderer: &mut GlesRenderer, output: &Output, path: &Path) -> Result<(), String> {
+        let (rgba, (w, h)) = self.screenshot_gles_rgba(renderer, output)?;
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        write_png(path, &rgba, w, h)
+    }
+
+    /// As `screenshot_gles`, the pixels.
+    pub fn screenshot_gles_rgba(&mut self, renderer: &mut GlesRenderer, output: &Output) -> Result<(Vec<u8>, (u32, u32)), String> {
         let mode = output.current_mode().ok_or("output has no mode")?.size;
         let size = output.current_transform().transform_size(mode);
         let scale = output.current_scale().fractional_scale();
@@ -121,10 +170,7 @@ impl Subline {
             damage.render_output(renderer, &mut target, 0, &elements, clear()).map_err(|e| format!("{e:?}"))?;
             gles_rgba(renderer, &target, size)?
         };
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        }
-        write_png(path, &rgba, size.w as u32, size.h as u32)
+        Ok((rgba, (size.w as u32, size.h as u32)))
     }
 }
 
