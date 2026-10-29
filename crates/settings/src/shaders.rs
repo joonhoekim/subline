@@ -1,11 +1,12 @@
 //! 화면 셰이더: the shaders the screen goes through, in order (`[shaders] chain`), each with its
 //! knobs as sliders (`[shaders.values."<name>"]`); the shaders in the shaders folder to add;
 //! presets, a list with its values written in at once; and the lock screen's switch. Which
-//! shaders do not run the compositor tells (IPC `Shaders`), when it answers.
+//! shaders do not run, and which draw every frame, the compositor tells (IPC `Shaders`), when it
+//! answers.
 
 use std::{
     cell::RefCell,
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     rc::{Rc, Weak},
     time::Duration,
 };
@@ -141,6 +142,13 @@ struct KnobRow {
 struct Head {
     shader: Shader,
     set_subtitle: Box<dyn Fn(&str)>,
+    frames: gtk::Label,
+}
+
+/// A shader's row among those to add, and its mark for drawing every frame.
+struct Mark {
+    row: adw::ActionRow,
+    frames: gtk::Label,
 }
 
 struct PresetRow {
@@ -152,10 +160,14 @@ struct PresetRow {
 struct Shown {
     model: Model,
     rows: Vec<(adw::PreferencesGroup, gtk::Widget)>,
+    /// The rows of the shaders to add, made again as the search changes.
+    available: Vec<gtk::Widget>,
+    marks: HashMap<String, Mark>,
     heads: Vec<Head>,
     knobs: Vec<KnobRow>,
     presets: Vec<PresetRow>,
     errors: HashMap<String, String>,
+    animated: HashSet<String>,
     ask: Option<glib::SourceId>,
 }
 
@@ -169,6 +181,11 @@ struct Page {
     shown: RefCell<Shown>,
     /// The folders opened, by path, kept while the rows are made again.
     open: RefCell<BTreeSet<String>>,
+    /// What the shaders to add are searched by; while there is any, every folder is open.
+    query: RefCell<String>,
+    /// The shader whose button was pressed last: its row stays where it is in the view while
+    /// the rows are made anew or change height.
+    pressed: RefCell<Option<String>>,
 }
 
 pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
@@ -191,10 +208,24 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     chain.set_description(Some(&tr!("shaders-chain-about")));
     let available = adw::PreferencesGroup::new();
     available.set_title(&tr!("shaders-available"));
+    let search = gtk::SearchEntry::new();
+    search.set_placeholder_text(Some(&tr!("shaders-search")));
+    search.set_valign(gtk::Align::Center);
+    available.set_header_suffix(Some(&search));
+    search.set_key_capture_widget(Some(&page));
     page.add(&chain);
     page.add(&available);
     page.add(&presets);
-    let this = Rc::new(Page { ui: ctx.ui.clone(), file: Rc::downgrade(ctx.file), chain, available, presets, save: save.clone(), shown: RefCell::default(), open: RefCell::default() });
+    let this = Rc::new(Page { ui: ctx.ui.clone(), file: Rc::downgrade(ctx.file), chain, available, presets, save: save.clone(), shown: RefCell::default(), open: RefCell::default(), query: RefCell::default(), pressed: RefCell::default() });
+    {
+        let this = Rc::downgrade(&this);
+        search.connect_search_changed(move |entry| {
+            let Some(this) = this.upgrade() else { return };
+            this.query.replace(entry.text().trim().to_lowercase());
+            let mut shown = this.shown.borrow_mut();
+            this.fill_available(&mut shown);
+        });
+    }
     {
         let file = Rc::downgrade(ctx.file);
         save.connect_apply(move |entry| {
@@ -246,9 +277,9 @@ impl Page {
     fn show(self: &Rc<Self>, settings: &Settings) {
         let model = Model::read(settings);
         if self.shown.borrow().model != model || self.shown.borrow().rows.is_empty() {
-            self.build(model);
-            self.ask_soon(ASK_AFTER);
+            self.hold_still(|| self.build(model));
         }
+        self.ask_soon(ASK_AFTER);
         let shown = self.shown.borrow();
         for r in &shown.knobs {
             let set = settings.shader_values(&r.shader).iter().rev().find(|(n, _)| *n == r.knob.name).map(|(_, v)| *v);
@@ -283,18 +314,6 @@ impl Page {
             shown.heads.push(head);
             shown.knobs.extend(knobs);
         }
-        if model.available.is_empty() {
-            let row = adw::ActionRow::new();
-            row.set_title(&tr!("shaders-available-none"));
-            row.set_subtitle(&tr!("shaders-available-none-about"));
-            row.set_subtitle_lines(0);
-            self.available.add(&row);
-            shown.rows.push((self.available.clone(), row.upcast()));
-        }
-        for row in self.folder_rows(&Folder::of(&model.available), "", 0, &names) {
-            self.available.add(&row);
-            shown.rows.push((self.available.clone(), row));
-        }
         for (name, chain) in &model.presets {
             let (row, on) = self.preset_row(name, chain);
             self.presets.remove(&self.save);
@@ -304,16 +323,79 @@ impl Page {
             shown.presets.push(PresetRow { name: name.clone(), on });
         }
         shown.model = model;
+        self.fill_available(&mut shown);
         let errors = shown.errors.clone();
         for head in &shown.heads {
             (head.set_subtitle)(&subtitle(&head.shader, errors.get(&head.shader.name).map(String::as_str)));
         }
+        shown.mark_frames();
+    }
+
+    /// The shaders to add that the search finds, in their folders.
+    fn fill_available(self: &Rc<Self>, shown: &mut Shown) {
+        for row in shown.available.drain(..) {
+            self.available.remove(&row);
+        }
+        shown.marks.clear();
+        let query = self.query.borrow().clone();
+        let found: Vec<Shader> = shown.model.available.iter().filter(|s| query.is_empty() || s.name.to_lowercase().contains(&query) || s.about.to_lowercase().contains(&query)).cloned().collect();
+        if found.is_empty() {
+            let row = adw::ActionRow::new();
+            if shown.model.available.is_empty() {
+                row.set_title(&tr!("shaders-available-none"));
+                row.set_subtitle(&tr!("shaders-available-none-about"));
+            } else {
+                row.set_title(&tr!("shaders-search-none"));
+            }
+            row.set_subtitle_lines(0);
+            shown.available.push(row.upcast());
+        }
+        let names: Vec<String> = shown.model.chain.iter().map(|s| s.name.clone()).collect();
+        let rows = self.folder_rows(&Folder::of(&found), "", 0, &names, &mut shown.marks);
+        shown.available.extend(rows);
+        for row in &shown.available {
+            self.available.add(row);
+        }
+        shown.mark_frames();
+    }
+
+    /// Runs `change`, then scrolls the row pressed last back to where it was in the view, once
+    /// the rows are laid out again; nothing while it is out of sight.
+    fn hold_still(&self, change: impl FnOnce()) {
+        let row = |s: &Self| Some(s.shown.borrow().marks.get(s.pressed.borrow().as_ref()?)?.row.clone());
+        let before = row(self).and_then(|r| {
+            let scrolled = r.ancestor(gtk::ScrolledWindow::static_type())?;
+            let y = r.compute_point(&scrolled, &gtk::graphene::Point::zero())?.y();
+            (y >= 0.0 && y < scrolled.height() as f32).then_some(y)
+        });
+        change();
+        let (Some(y), Some(row)) = (before, row(self)) else { return };
+        let Some(scrolled) = row.ancestor(gtk::ScrolledWindow::static_type()).and_downcast::<gtk::ScrolledWindow>() else { return };
+        let Some(clock) = scrolled.frame_clock() else { return };
+        let id = Rc::new(RefCell::new(None::<glib::SignalHandlerId>));
+        let once = id.clone();
+        let handler = clock.connect_layout(move |clock| {
+            if let Some(at) = row.compute_point(&scrolled, &gtk::graphene::Point::zero()) {
+                let v = scrolled.vadjustment();
+                v.set_value(v.value() + f64::from(at.y() - y));
+            }
+            if let Some(id) = once.take() {
+                clock.disconnect(id);
+            }
+        });
+        id.replace(Some(handler));
     }
 
     /// `folder`'s shaders, then a row for each of its folders that opens on theirs; `depth`
     /// folders in, each row a step further right.
-    fn folder_rows(self: &Rc<Self>, folder: &Folder, path: &str, depth: i32, names: &[String]) -> Vec<gtk::Widget> {
-        let mut rows: Vec<gtk::Widget> = folder.shaders.iter().map(|s| self.available_row(s, depth, names).upcast()).collect();
+    fn folder_rows(self: &Rc<Self>, folder: &Folder, path: &str, depth: i32, names: &[String], marks: &mut HashMap<String, Mark>) -> Vec<gtk::Widget> {
+        let mut rows: Vec<gtk::Widget> = Vec::new();
+        for shader in &folder.shaders {
+            let mark = self.available_row(shader, depth, names);
+            rows.push(mark.row.clone().upcast());
+            marks.insert(shader.name.clone(), mark);
+        }
+        let searching = !self.query.borrow().is_empty();
         for (name, inner) in &folder.folders {
             let path = if path.is_empty() { (*name).to_owned() } else { format!("{path}/{name}") };
             let row = adw::ExpanderRow::new();
@@ -324,13 +406,16 @@ impl Page {
             });
             row.add_prefix(&indent(depth));
             row.add_prefix(&gtk::Image::from_icon_name("folder-symbolic"));
-            for child in self.folder_rows(inner, &path, depth + 1, names) {
+            for child in self.folder_rows(inner, &path, depth + 1, names, marks) {
                 row.add_row(&child);
             }
-            row.set_expanded(self.open.borrow().contains(&path));
+            row.set_expanded(searching || self.open.borrow().contains(&path));
             let this = Rc::downgrade(self);
             row.connect_expanded_notify(move |row| {
                 let Some(this) = this.upgrade() else { return };
+                if !this.query.borrow().is_empty() {
+                    return;
+                }
                 let mut open = this.open.borrow_mut();
                 if row.is_expanded() {
                     open.insert(path.clone());
@@ -343,12 +428,14 @@ impl Page {
         rows
     }
 
-    fn available_row(&self, shader: &Shader, depth: i32, names: &[String]) -> adw::ActionRow {
+    fn available_row(self: &Rc<Self>, shader: &Shader, depth: i32, names: &[String]) -> Mark {
         let row = adw::ActionRow::new();
         row.add_prefix(&indent(depth));
         row.set_title(&glib::markup_escape_text(shader.name.rsplit('/').next().unwrap_or(&shader.name)));
         row.set_subtitle(&glib::markup_escape_text(&shader.about));
         row.set_subtitle_lines(0);
+        let frames = frames_tag();
+        row.add_suffix(&frames);
         let at = names.iter().position(|n| *n == shader.name);
         let chain = match at {
             Some(i) => {
@@ -367,13 +454,15 @@ impl Page {
         };
         row.add_suffix(&add);
         row.set_activatable_widget(Some(&add));
-        let file = self.file.clone();
+        let (this, name) = (Rc::downgrade(self), shader.name.clone());
         add.connect_clicked(move |_| {
-            let Some(file) = file.upgrade() else { return };
+            let Some(this) = this.upgrade() else { return };
+            let Some(file) = this.file.upgrade() else { return };
+            this.pressed.replace(Some(name.clone()));
             let chain = chain.clone();
             file.change(move |text| shaders::edit_chain(text, &chain));
         });
-        row
+        Mark { row, frames }
     }
 
     fn chain_row(self: &Rc<Self>, names: &[String], i: usize, shader: &Shader) -> (gtk::Widget, Head, Vec<KnobRow>) {
@@ -395,15 +484,17 @@ impl Page {
             b
         });
         let knobs: Vec<KnobRow> = shader.knobs.iter().map(|k| self.knob_row(&shader.name, k)).collect();
+        let frames = frames_tag();
         if knobs.is_empty() {
             let row = adw::ActionRow::new();
             row.set_title(&title);
             row.set_subtitle_lines(0);
+            row.add_suffix(&frames);
             for b in &buttons {
                 row.add_suffix(b);
             }
             let r = row.clone();
-            return (row.upcast(), Head { shader: shader.clone(), set_subtitle: Box::new(move |s| r.set_subtitle(s)) }, knobs);
+            return (row.upcast(), Head { shader: shader.clone(), set_subtitle: Box::new(move |s| r.set_subtitle(s)), frames }, knobs);
         }
         let row = adw::ExpanderRow::new();
         row.set_title(&title);
@@ -412,11 +503,12 @@ impl Page {
         for b in buttons.iter().rev() {
             row.add_suffix(b);
         }
+        row.add_suffix(&frames);
         for k in &knobs {
             row.add_row(&k.row);
         }
         let r = row.clone();
-        (row.upcast(), Head { shader: shader.clone(), set_subtitle: Box::new(move |s| r.set_subtitle(s)) }, knobs)
+        (row.upcast(), Head { shader: shader.clone(), set_subtitle: Box::new(move |s| r.set_subtitle(s)), frames }, knobs)
     }
 
     fn knob_row(&self, shader: &str, knob: &Knob) -> KnobRow {
@@ -505,22 +597,49 @@ impl Page {
             this.shown.borrow_mut().ask = None;
             let weak = Rc::downgrade(&this);
             glib::spawn_future_local(async move {
-                let errors: HashMap<String, String> = match ipc::ask_async(Request::Shaders).await {
-                    Ok(Response::Shaders(list)) => list.into_iter().filter_map(|s| Some((s.name, s.error?))).collect(),
-                    _ => HashMap::new(),
+                let list = match ipc::ask_async(Request::Shaders).await {
+                    Ok(Response::Shaders(list)) => list,
+                    _ => Vec::new(),
                 };
+                let animated: HashSet<String> = list.iter().filter(|s| s.animated).map(|s| s.name.clone()).collect();
+                let errors: HashMap<String, String> = list.into_iter().filter_map(|s| Some((s.name, s.error?))).collect();
                 let Some(this) = weak.upgrade() else { return };
-                let mut shown = this.shown.borrow_mut();
-                for head in &shown.heads {
-                    (head.set_subtitle)(&subtitle(&head.shader, errors.get(&head.shader.name).map(String::as_str)));
-                }
-                shown.errors = errors;
+                this.hold_still(|| {
+                    let mut shown = this.shown.borrow_mut();
+                    for head in &shown.heads {
+                        (head.set_subtitle)(&subtitle(&head.shader, errors.get(&head.shader.name).map(String::as_str)));
+                    }
+                    shown.errors = errors;
+                    shown.animated = animated;
+                    shown.mark_frames();
+                });
             });
         });
         if let Some(old) = self.shown.borrow_mut().ask.replace(id) {
             old.remove();
         }
     }
+}
+
+impl Shown {
+    fn mark_frames(&self) {
+        for head in &self.heads {
+            head.frames.set_visible(self.animated.contains(&head.shader.name));
+        }
+        for (name, mark) in &self.marks {
+            mark.frames.set_visible(self.animated.contains(name));
+        }
+    }
+}
+
+/// The mark of a shader that draws the screen every frame, hidden until the compositor says so.
+fn frames_tag() -> gtk::Label {
+    let tag = gtk::Label::new(Some(&tr!("shaders-every-frame")));
+    tag.add_css_class("tag");
+    tag.set_valign(gtk::Align::Center);
+    tag.set_tooltip_text(Some(&tr!("shaders-every-frame-about")));
+    tag.set_visible(false);
+    tag
 }
 
 /// What a shader in the chain says of itself, and why it does not run.
