@@ -80,7 +80,7 @@ impl Pip {
     }
 }
 
-fn limits(window: &Window) -> ((i32, i32), (i32, i32)) {
+pub(crate) fn limits(window: &Window) -> ((i32, i32), (i32, i32)) {
     with_states(window.toplevel().unwrap().wl_surface(), |states| {
         let mut cached = states.cached_state.get::<SurfaceCachedState>();
         let c = cached.current();

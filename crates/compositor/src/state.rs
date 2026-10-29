@@ -393,7 +393,7 @@ impl Subline {
             .elements()
             .rev()
             .filter(|w| !self.pip.has(w))
-            .find(|w| self.space.element_geometry(w).is_some_and(|g| g.to_f64().contains(pos)))
+            .find(|w| tile_geometry(&self.space, w).is_some_and(|g| g.to_f64().contains(pos)))
             .cloned()
     }
 
@@ -647,7 +647,12 @@ impl Subline {
             let toplevel = window.toplevel().unwrap();
             let is_active = here && Some(window) == active.as_ref();
             let full = ribbon && self.fullscreen.contains(window);
-            let size = Some((p.width, p.height).into());
+            let tile: Size<i32, Logical> = (p.width, p.height).into();
+            // An app drawing no smaller than its minimum is asked for that and cut to its tile.
+            let (min, _) = crate::pip::limits(window);
+            let laid = if full { tile } else { (tile.w.max(min.0), tile.h.max(min.1)).into() };
+            set_tile_cut(window, (laid != tile).then_some(tile));
+            let size = Some(laid);
             let resized = toplevel.is_initial_configure_sent() && toplevel.with_pending_state(|s| s.size) != size;
             toplevel.with_pending_state(|state| {
                 state.size = size;
@@ -746,6 +751,36 @@ fn place(rect: Rect, at: Point<i32, Logical>) -> Rectangle<i32, Logical> {
 /// The ribbon's motion where `p` is: rows other than the current one do not slide sideways.
 fn slid(p: &crate::layout::Placement, offset: Point<i32, Logical>) -> Point<i32, Logical> {
     Point::from((if p.scrolls { offset.x } else { 0 }, offset.y))
+}
+
+struct TileCut(std::cell::Cell<Option<Size<i32, Logical>>>);
+
+fn set_tile_cut(window: &Window, cut: Option<Size<i32, Logical>>) {
+    window.user_data().insert_if_missing(|| TileCut(std::cell::Cell::new(None)));
+    window.user_data().get::<TileCut>().unwrap().0.set(cut);
+}
+
+/// The tile `window` is cut to when it is laid out larger, at its minimum size.
+pub fn tile_cut(window: &Window) -> Option<Size<i32, Logical>> {
+    window.user_data().get::<TileCut>().and_then(|c| c.0.get())
+}
+
+/// Where `window` shows in the space: its geometry there, cut to its tile.
+pub fn tile_geometry(space: &Space<Window>, window: &Window) -> Option<Rectangle<i32, Logical>> {
+    let mut geometry = space.element_geometry(window)?;
+    if let Some(cut) = tile_cut(window) {
+        geometry.size = (geometry.size.w.min(cut.w), geometry.size.h.min(cut.h)).into();
+    }
+    Some(geometry)
+}
+
+struct MinSize(std::cell::Cell<(i32, i32)>);
+
+/// Whether `window`'s app asked for another minimum size since last seen: its tile may have to grow.
+pub fn min_size_changed(window: &Window) -> bool {
+    let (min, _) = crate::pip::limits(window);
+    window.user_data().insert_if_missing(|| MinSize(std::cell::Cell::new((0, 0))));
+    window.user_data().get::<MinSize>().unwrap().0.replace(min) != min
 }
 
 struct DialogSize(std::cell::Cell<Size<i32, Logical>>);

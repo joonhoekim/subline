@@ -724,7 +724,7 @@ impl Scene<'_> {
     }
 
     pub(crate) fn tile_rect(&self, window: &Window) -> Option<Rectangle<f64, Logical>> {
-        let geometry = self.space.element_geometry(window)?.to_f64();
+        let geometry = crate::state::tile_geometry(self.space, window)?.to_f64();
         Some(self.zoomed(geometry, self.cell_center(window, geometry), self.frame))
     }
 
