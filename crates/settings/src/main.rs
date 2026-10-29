@@ -51,6 +51,18 @@ use gtk::{gio, glib};
 
 const APP_ID: &str = "io.github.joonhoekim.SublineSettings";
 
+/// The desktop's font with fontconfig's sans after it. Pango's own fallback from the font alone
+/// draws Hangul at the subtitles' smaller size with its top pixel row cut off (GTK 4.22, Adwaita
+/// Sans falling back to Pretendard); naming the fallback draws it whole.
+fn font_css() -> String {
+    let name = gtk::Settings::default().and_then(|s| s.gtk_font_name()).unwrap_or_default();
+    let family = gtk::pango::FontDescription::from_string(&name).family().map(|f| f.replace(['"', '\\'], "")).filter(|f| !f.is_empty());
+    match family {
+        Some(family) => format!("window {{ font-family: \"{family}\", sans-serif; }}\n"),
+        None => "window { font-family: sans-serif; }\n".into(),
+    }
+}
+
 const CSS: &str = "
 .keycap { font-family: monospace; font-weight: bold; padding: 4px 10px; border-radius: 8px;
           background-color: alpha(currentColor, 0.1); }
@@ -105,7 +117,7 @@ fn main() -> glib::ExitCode {
     let app = adw::Application::builder().application_id(APP_ID).build();
     app.connect_startup(|app| {
         let css = gtk::CssProvider::new();
-        css.load_from_string(CSS);
+        css.load_from_string(&format!("{CSS}{}", font_css()));
         if let Some(display) = gtk::gdk::Display::default() {
             gtk::style_context_add_provider_for_display(&display, &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
         }
