@@ -54,10 +54,12 @@ fn collect(root: &Path, at: &Path, names: &mut Vec<String>) {
     }
 }
 
-/// What a shader's first comment line says after its name.
+/// What a shader's first comment line says after its name; lines before it (`#version`,
+/// `precision`, blank) are passed over.
 pub fn about(source: &str) -> String {
-    let first = source.lines().next().unwrap_or_default().trim();
-    let Some(text) = first.strip_prefix("//") else { return String::new() };
+    let Some(text) = source.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#') && !l.starts_with("precision")).and_then(|l| l.strip_prefix("//")) else {
+        return String::new();
+    };
     match text.split_once('—').or_else(|| text.split_once(" - ")) {
         Some((_, about)) => about.trim().to_owned(),
         None => String::new(),
@@ -382,6 +384,8 @@ void main() {}
     #[test]
     fn a_shader_tells_what_it_is_and_its_knobs() {
         assert_eq!(about(CRT), "an old screen: curve, scanlines");
+        assert_eq!(about("#version 300 es\n\n// crt.frag — an old screen\nvoid main() {}\n"), "an old screen", "past #version");
+        assert_eq!(about("void main() {}\n// x.frag — late\n"), "", "only before the code");
         let k = knobs(CRT);
         assert_eq!(k.iter().map(|k| k.name.as_str()).collect::<Vec<_>>(), ["CURVE", "ROLL", "TAPS"]);
         assert_eq!((k[0].min, k[0].max, k[0].whole, k[0].about.as_str()), (0.0, 0.3, false, "how far the glass bulges"));
