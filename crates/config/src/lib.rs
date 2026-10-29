@@ -442,6 +442,7 @@ pub static KNOBS: &[Knob] = &[
     flag("overview.esc", || tr!("setting-overview-esc"), true, || tr!("setting-overview-esc-about")),
     flag("overview.list", || tr!("setting-overview-list"), false, || tr!("setting-overview-list-about")),
     flag("overview.labels", || tr!("setting-overview-labels"), true, || tr!("setting-overview-labels-about")),
+    number("overview.label_size", || tr!("setting-overview-label-size"), 1.0, 0.75, 1.5, Unit::Times, || tr!("setting-overview-label-size-about")),
     Knob {
         key: "overview.empty_style",
         title: || tr!("setting-overview-empty-style"),
@@ -2070,6 +2071,7 @@ mod tests {
         assert!(Settings::default().flag("overview.esc"), "Esc leaves the overview unless told not to");
         assert!(!Settings::default().flag("overview.list"), "the list is off unless asked for");
         assert!(Settings::default().flag("overview.labels"), "the labels show unless turned off");
+        assert_eq!(Settings::default().number("overview.label_size"), 1.0);
         assert!(!Settings::default().flag("overview.fit"), "two stages unless asked for one");
         assert_eq!(Settings::default().number("overview.whole_zoom"), 0.25);
         assert_eq!(Settings::default().number("overview.gap"), 0.02);

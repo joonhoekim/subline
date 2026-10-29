@@ -59,6 +59,7 @@ const RULED: &[(&str, fn(&Settings) -> bool, fn() -> String)] = &[
     ("moves.duration_ms", |s| s.choice("moves.easing") == "spring", || tr!("rule-spring")),
     ("moves.zoom", |s| !grid(s), grid_only),
     ("overview.labels_at", |s| !s.flag("overview.labels"), || tr!("rule-no-labels")),
+    ("overview.label_size", |s| !s.flag("overview.labels"), || tr!("rule-no-labels")),
 ];
 
 /// Knobs that mean something only while other knobs are set so: (knob, when it is shown).

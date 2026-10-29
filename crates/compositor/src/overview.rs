@@ -34,7 +34,26 @@ const LABEL_H: i32 = 36;
 const LABEL_ICON: i32 = 20;
 const LABEL_PAD: i32 = 8;
 const CLOSE_D: i32 = 24;
-const CLOSE_INSET: i32 = (LABEL_H - CLOSE_D) / 2;
+/// A tile's label row's measures at `overview.label_size`: all of it grows and shrinks together.
+#[derive(Clone, Copy)]
+pub(crate) struct LabelSize {
+    h: i32,
+    icon: i32,
+    pad: i32,
+    close: i32,
+    inset: i32,
+    font: f32,
+    close_font: f32,
+}
+
+impl LabelSize {
+    fn at(k: f64) -> Self {
+        let s = |v: i32| (v as f64 * k).round() as i32;
+        let (h, close) = (s(LABEL_H), s(CLOSE_D));
+        Self { h, icon: s(LABEL_ICON), pad: s(LABEL_PAD), close, inset: (h - close) / 2, font: FONT_LABEL * k as f32, close_font: CLOSE_FONT * k as f32 }
+    }
+}
+
 /// The least a button takes for a finger, whatever is drawn.
 const TARGET_MM: f64 = 9.0;
 const CLOSE_FONT: f32 = 18.0;
@@ -941,8 +960,12 @@ impl Scene<'_> {
 
     /// A tile's label row: over its top, or its bottom. None where there are no labels or the
     /// tile is too small to bear one.
+    pub(crate) fn label_size(&self) -> LabelSize {
+        LabelSize::at(self.settings.number("overview.label_size"))
+    }
+
     pub(crate) fn tile_label(&self, tile: Rectangle<f64, Logical>) -> Option<Rectangle<f64, Logical>> {
-        let h = LABEL_H as f64;
+        let h = self.label_size().h as f64;
         if !self.settings.flag("overview.labels") || tile.size.h < 3.0 * h || tile.size.w < 3.0 * h {
             return None;
         }
@@ -953,8 +976,9 @@ impl Scene<'_> {
     /// A tile's close button and where a finger takes it, from its label row: never off the tile.
     pub(crate) fn tile_close(&self, tile: Rectangle<f64, Logical>) -> Option<(Rectangle<f64, Logical>, Rectangle<f64, Logical>)> {
         let row = self.tile_label(tile)?;
-        let d = CLOSE_D as f64;
-        let circle = Rectangle::new((row.loc.x + row.size.w - CLOSE_INSET as f64 - d, row.loc.y + CLOSE_INSET as f64).into(), (d, d).into());
+        let size = self.label_size();
+        let (d, inset) = (size.close as f64, size.inset as f64);
+        let circle = Rectangle::new((row.loc.x + row.size.w - inset - d, row.loc.y + inset).into(), (d, d).into());
         let mut hit = around(circle, self.mm(TARGET_MM));
         hit.loc.y = hit.loc.y.max(tile.loc.y).min(tile.loc.y + tile.size.h - hit.size.h);
         hit.loc.x = hit.loc.x.min(tile.loc.x + tile.size.w - hit.size.w);
@@ -1122,33 +1146,34 @@ impl Overview {
         if !scene.settings.flag("overview.labels") {
             return elements;
         }
+        let size = scene.label_size();
         for (window, tile) in scene.overview_tiles() {
             if !tile.overlaps(screen) {
                 continue;
             }
             let (Some(row), Some((circle, _))) = (scene.tile_label(tile), scene.tile_close(tile)) else { continue };
             let row = row.to_i32_round::<i32>();
-            elements.extend(crate::draw::close_disc(paint, renderer, circle.to_i32_round(), CLOSE_FONT, role(Role::OverviewRaised), scale, alpha));
+            elements.extend(crate::draw::close_disc(paint, renderer, circle.to_i32_round(), size.close_font, role(Role::OverviewRaised), scale, alpha));
 
             // Fitted to the tile as the overview shows it, so the cut holds still while the
             // camera moves.
             let info = ipc_window(&window);
-            let title_x = LABEL_PAD + LABEL_ICON + LABEL_PAD / 2;
-            let room = (tile.size.w * fit_zoom / zoom) as i32 - title_x - (LABEL_H - CLOSE_INSET);
+            let title_x = size.pad + size.icon + size.pad / 2;
+            let room = (tile.size.w * fit_zoom / zoom) as i32 - title_x - (size.h - size.inset);
             let text = info.title.or(info.app_id.clone()).unwrap_or_default();
-            if room > FONT_LABEL as i32 && !text.is_empty() {
-                let title = paint.fit(&text, FONT_LABEL, room);
-                let label = paint.label(&title, FONT_LABEL, pal().white, scale);
-                let loc = row.loc + Point::from((title_x, (LABEL_H - label.size.h) / 2));
+            if room > size.font as i32 && !text.is_empty() {
+                let title = paint.fit(&text, size.font, room);
+                let label = paint.label(&title, size.font, pal().white, scale);
+                let loc = row.loc + Point::from((title_x, (size.h - label.size.h) / 2));
                 elements.extend(label.shell(renderer, loc, scale, alpha));
             }
-            let icon = Rectangle::new(row.loc + Point::from((LABEL_PAD, (LABEL_H - LABEL_ICON) / 2)), (LABEL_ICON, LABEL_ICON).into());
-            let px = (LABEL_ICON as f64 * scale).round() as u32;
+            let icon = Rectangle::new(row.loc + Point::from((size.pad, (size.h - size.icon) / 2)), (size.icon, size.icon).into());
+            let px = (size.icon as f64 * scale).round() as u32;
             match info.app_id.as_deref().and_then(|id| icons.get(id, px).ready()) {
                 Some(i) => elements.extend(i.shell(renderer, icon, scale, alpha)),
                 None => {
                     let color = crate::draw::app_tile_color(info.app_id.as_deref());
-                    let tile = paint.rounded(icon.size, LABEL_ICON / 4, color, scale);
+                    let tile = paint.rounded(icon.size, size.icon / 4, color, scale);
                     elements.extend(tile.shell(renderer, icon.loc, scale, alpha));
                 }
             }

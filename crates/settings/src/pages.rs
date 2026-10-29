@@ -270,7 +270,7 @@ pub static PAGES: &[Page] = &[
         words: || tr!("page-overview-words"),
         groups: &[Group {
             title: String::new,
-            keys: &["overview.fit", "overview.zoom", "overview.whole_fit", "overview.whole_zoom", "overview.follow", "overview.whole_follow", "overview.gap", "overview.esc", "overview.list", "overview.labels", "overview.labels_at", "overview.empty_style", "overview.lifted_style", "overview.frost_blur", "overview.frost_dark", "overview.frost_light"],
+            keys: &["overview.fit", "overview.zoom", "overview.whole_fit", "overview.whole_zoom", "overview.follow", "overview.whole_follow", "overview.gap", "overview.esc", "overview.list", "overview.labels", "overview.label_size", "overview.labels_at", "overview.empty_style", "overview.lifted_style", "overview.frost_blur", "overview.frost_dark", "overview.frost_light"],
         }],
         build: knobs::page,
     },

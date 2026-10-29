@@ -144,6 +144,21 @@ fn labels_at_the_bottom_lie_over_the_tiles_bottom_and_close_from_there() {
 }
 
 #[test]
+fn the_label_size_scales_the_row_and_its_button() {
+    let compositor = Compositor::start_configured("1520x952", 0, &format!("{}[overview]\nlabel_size = 1.5\n", common::FIXED));
+    let windows = three_columns(&compositor);
+    enter_overview(&compositor);
+    // c's tile is 760x460 at the center, from x 380 and y 254: its row 54 px, the button 36 px
+    // across, 9 px in from the row's top right.
+    let shot = compositor.screenshot();
+    assert_ne!(shot.pixel((760, 254 + 45)), [0x80; 3], "the row reaches 54 px down");
+    assert_eq!(shot.pixel((760, 254 + 60)), [0x80; 3], "the window below it");
+    compositor.replay_finger(&[(0, 1113.0 / 1520.0, 281.0 / 952.0)]);
+    wait_for("c to close", || (!apps(&compositor).contains(&"test.c".to_owned())).then_some(()));
+    assert!(windows[2].closed.load(Ordering::Relaxed));
+}
+
+#[test]
 fn the_list_and_the_tiles_labels_can_be_turned_off() {
     let compositor = Compositor::start_configured("1520x952", 0, &format!("{}[overview]\nlist = true\n", common::FIXED));
     let windows = three_columns(&compositor);
