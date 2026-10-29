@@ -8,7 +8,7 @@ use subline_i18n::tr;
 
 use crate::{
     about, apps, bluetooth, datetime, display_page, displays, file::Shared, gestures, keyboard, keys,
-    knobs, locale, pip, power, sound, ui::Ui, users, wifi, workspaces,
+    knobs, locale, pip, power, shaders, sound, ui::Ui, users, wifi, workspaces,
 };
 
 pub struct Group {
@@ -91,7 +91,6 @@ pub static PAGES: &[Page] = &[
             Group { title: || tr!("display-brightness"), keys: &["display.auto_brightness"] },
             Group { title: || tr!("display-night"), keys: &["night.enabled", "night.temperature", "night.schedule", "night.from", "night.to", "color.fade"] },
             Group { title: || tr!("display-rotation"), keys: &["display.rotation_animation"] },
-            Group { title: || tr!("display-shader"), keys: &["display.shader_lock"] },
         ],
         build: knobs::page,
     },
@@ -103,6 +102,15 @@ pub static PAGES: &[Page] = &[
         words: || tr!("page-displays-words"),
         groups: &[],
         build: displays::page,
+    },
+    Page {
+        id: "shaders",
+        section: Section::Device,
+        title: || tr!("page-shaders"),
+        icon: "applications-graphics-symbolic",
+        words: || tr!("page-shaders-words"),
+        groups: &[Group { title: String::new, keys: &["display.shader_lock"] }],
+        build: shaders::page,
     },
     Page {
         id: "sound",

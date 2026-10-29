@@ -1,0 +1,472 @@
+//! 화면 셰이더: the shaders the screen goes through, in order (`[shaders] chain`), each with its
+//! knobs as sliders (`[shaders.values."<name>"]`); the shaders in the shaders folder to add;
+//! presets, a list with its values written in at once; and the lock screen's switch. Which
+//! shaders do not run the compositor tells (IPC `Shaders`), when it answers.
+
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    rc::{Rc, Weak},
+    time::Duration,
+};
+
+use adw::prelude::*;
+use gtk::{gio, glib};
+use subline_config::{
+    Settings,
+    shaders::{self, Knob},
+};
+use subline_i18n::tr;
+use subline_ipc::{Request, Response};
+
+use crate::{
+    file::File,
+    ipc,
+    pages::PageCtx,
+    ui::Ui,
+    widgets::icon_button,
+};
+
+/// The compositor reads the settings file within a second of its change.
+const ASK_AFTER: Duration = Duration::from_millis(1500);
+
+#[derive(Debug, Clone, PartialEq)]
+struct Shader {
+    name: String,
+    about: String,
+    knobs: Vec<Knob>,
+    /// Its file could not be read.
+    missing: bool,
+}
+
+impl Shader {
+    fn read(name: &str) -> Self {
+        match std::fs::read_to_string(shaders::path(name)) {
+            Ok(source) => Shader { name: name.to_owned(), about: shaders::about(&source), knobs: shaders::knobs(&source), missing: false },
+            Err(_) => Shader { name: name.to_owned(), about: String::new(), knobs: Vec::new(), missing: true },
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+struct Model {
+    chain: Vec<Shader>,
+    available: Vec<Shader>,
+    presets: Vec<(String, Vec<String>)>,
+}
+
+impl Model {
+    fn read(settings: &Settings) -> Self {
+        let chain = settings.screen_shaders();
+        Model {
+            available: shaders::available().iter().filter(|n| !chain.contains(n)).map(|n| Shader::read(n)).collect(),
+            chain: chain.iter().map(|n| Shader::read(n)).collect(),
+            presets: settings.shader_presets.iter().map(|(n, p)| (n.clone(), p.chain.clone())).collect(),
+        }
+    }
+}
+
+/// The chain with shader `i` moved by `by` places, or taken out (`None`).
+fn moved(chain: &[String], i: usize, by: Option<isize>) -> Vec<String> {
+    let mut chain = chain.to_vec();
+    match by {
+        None => {
+            chain.remove(i);
+        }
+        Some(by) => {
+            let to = i.saturating_add_signed(by).min(chain.len() - 1);
+            let name = chain.remove(i);
+            chain.insert(to, name);
+        }
+    }
+    chain
+}
+
+/// A knob's value on its slider's steps.
+fn snapped(knob: &Knob, v: f64) -> f64 {
+    let v = knob.min + ((v - knob.min) / knob.step).round() * knob.step;
+    v.clamp(knob.min, knob.max)
+}
+
+fn digits(knob: &Knob) -> usize {
+    if knob.whole { 0 } else { ((-knob.step.log10()).ceil().max(0.0) as usize).min(6) }
+}
+
+pub fn value_text(knob: &Knob, v: f64) -> String {
+    format!("{v:.*}", digits(knob))
+}
+
+struct KnobRow {
+    row: adw::ActionRow,
+    shader: String,
+    knob: Knob,
+    scale: gtk::Scale,
+    reset: gtk::Button,
+}
+
+struct Head {
+    shader: Shader,
+    set_subtitle: Box<dyn Fn(&str)>,
+}
+
+struct PresetRow {
+    name: String,
+    on: gtk::Image,
+}
+
+#[derive(Default)]
+struct Shown {
+    model: Model,
+    rows: Vec<(adw::PreferencesGroup, gtk::Widget)>,
+    heads: Vec<Head>,
+    knobs: Vec<KnobRow>,
+    presets: Vec<PresetRow>,
+    errors: HashMap<String, String>,
+    ask: Option<glib::SourceId>,
+}
+
+struct Page {
+    ui: Ui,
+    file: Weak<File>,
+    chain: adw::PreferencesGroup,
+    available: adw::PreferencesGroup,
+    presets: adw::PreferencesGroup,
+    save: adw::EntryRow,
+    shown: RefCell<Shown>,
+}
+
+pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
+    let page = adw::PreferencesPage::new();
+    for group in ctx.page.groups {
+        let g = ctx.group(group);
+        g.set_description(Some(&tr!("shaders-about")));
+        g.add(&folder_row(ctx.ui));
+        page.add(&g);
+    }
+    let presets = adw::PreferencesGroup::new();
+    presets.set_title(&tr!("shaders-presets"));
+    presets.set_description(Some(&tr!("shaders-presets-about")));
+    let save = adw::EntryRow::new();
+    save.set_title(&tr!("shaders-preset-save"));
+    save.set_show_apply_button(true);
+    presets.add(&save);
+    let chain = adw::PreferencesGroup::new();
+    chain.set_title(&tr!("shaders-chain"));
+    chain.set_description(Some(&tr!("shaders-chain-about")));
+    let available = adw::PreferencesGroup::new();
+    available.set_title(&tr!("shaders-available"));
+    page.add(&chain);
+    page.add(&available);
+    page.add(&presets);
+    let this = Rc::new(Page { ui: ctx.ui.clone(), file: Rc::downgrade(ctx.file), chain, available, presets, save: save.clone(), shown: RefCell::default() });
+    {
+        let file = Rc::downgrade(ctx.file);
+        save.connect_apply(move |entry| {
+            let name = entry.text().trim().to_owned();
+            let Some(file) = file.upgrade() else { return };
+            if name.is_empty() {
+                return;
+            }
+            entry.set_text("");
+            file.change(move |text| shaders::save_preset(text, &name));
+        });
+    }
+    {
+        let this = this.clone();
+        ctx.file.listen(move |settings| this.show(settings));
+    }
+    this.ask_soon(Duration::ZERO);
+    page
+}
+
+fn folder_row(ui: &Ui) -> adw::ActionRow {
+    let row = adw::ActionRow::new();
+    row.set_title(&tr!("shaders-folder"));
+    row.set_subtitle(&glib::markup_escape_text(&shaders::dir().to_string_lossy()));
+    let open = icon_button("folder-open-symbolic", &tr!("shaders-folder-open"));
+    row.add_suffix(&open);
+    row.set_activatable_widget(Some(&open));
+    let ui = ui.clone();
+    open.connect_clicked(move |_| {
+        let dir = shaders::dir();
+        if let Err(err) = std::fs::create_dir_all(&dir) {
+            ui.report(&tr!("shaders-folder"), err);
+            return;
+        }
+        gtk::FileLauncher::new(Some(&gio::File::for_path(&dir))).launch(Some(&ui.window), None::<&gio::Cancellable>, |_| {});
+    });
+    row
+}
+
+impl Page {
+    fn show(self: &Rc<Self>, settings: &Settings) {
+        let model = Model::read(settings);
+        if self.shown.borrow().model != model || self.shown.borrow().rows.is_empty() {
+            self.build(model);
+            self.ask_soon(ASK_AFTER);
+        }
+        let shown = self.shown.borrow();
+        for r in &shown.knobs {
+            let set = settings.shader_values(&r.shader).iter().rev().find(|(n, _)| *n == r.knob.name).map(|(_, v)| *v);
+            r.reset.set_visible(set.is_some());
+            r.scale.set_value(set.unwrap_or(r.knob.default).clamp(r.knob.min, r.knob.max));
+        }
+        let current = shaders::current_preset(settings);
+        for p in &shown.presets {
+            p.on.set_visible(current == Some(p.name.as_str()));
+        }
+    }
+
+    fn build(self: &Rc<Self>, model: Model) {
+        let mut shown = self.shown.borrow_mut();
+        for (group, row) in shown.rows.drain(..) {
+            group.remove(&row);
+        }
+        shown.heads.clear();
+        shown.knobs.clear();
+        shown.presets.clear();
+        let names: Vec<String> = model.chain.iter().map(|s| s.name.clone()).collect();
+        if model.chain.is_empty() {
+            let row = adw::ActionRow::new();
+            row.set_title(&tr!("shaders-chain-none"));
+            self.chain.add(&row);
+            shown.rows.push((self.chain.clone(), row.upcast()));
+        }
+        for (i, shader) in model.chain.iter().enumerate() {
+            let (row, head, knobs) = self.chain_row(&names, i, shader);
+            self.chain.add(&row);
+            shown.rows.push((self.chain.clone(), row));
+            shown.heads.push(head);
+            shown.knobs.extend(knobs);
+        }
+        if model.available.is_empty() {
+            let row = adw::ActionRow::new();
+            row.set_title(&tr!("shaders-available-none"));
+            row.set_subtitle(&tr!("shaders-available-none-about"));
+            row.set_subtitle_lines(0);
+            self.available.add(&row);
+            shown.rows.push((self.available.clone(), row.upcast()));
+        }
+        for shader in &model.available {
+            let row = adw::ActionRow::new();
+            row.set_title(&glib::markup_escape_text(&shader.name));
+            row.set_subtitle(&glib::markup_escape_text(&shader.about));
+            row.set_subtitle_lines(0);
+            let add = icon_button("list-add-symbolic", &tr!("shaders-add"));
+            row.add_suffix(&add);
+            row.set_activatable_widget(Some(&add));
+            let (file, mut chain) = (self.file.clone(), names.clone());
+            chain.push(shader.name.clone());
+            add.connect_clicked(move |_| {
+                let Some(file) = file.upgrade() else { return };
+                let chain = chain.clone();
+                file.change(move |text| shaders::edit_chain(text, &chain));
+            });
+            self.available.add(&row);
+            shown.rows.push((self.available.clone(), row.upcast()));
+        }
+        for (name, chain) in &model.presets {
+            let (row, on) = self.preset_row(name, chain);
+            self.presets.remove(&self.save);
+            self.presets.add(&row);
+            self.presets.add(&self.save);
+            shown.rows.push((self.presets.clone(), row.upcast()));
+            shown.presets.push(PresetRow { name: name.clone(), on });
+        }
+        shown.model = model;
+        let errors = shown.errors.clone();
+        for head in &shown.heads {
+            (head.set_subtitle)(&subtitle(&head.shader, errors.get(&head.shader.name).map(String::as_str)));
+        }
+    }
+
+    fn chain_row(self: &Rc<Self>, names: &[String], i: usize, shader: &Shader) -> (gtk::Widget, Head, Vec<KnobRow>) {
+        let title = glib::markup_escape_text(&format!("{}. {}", i + 1, shader.name));
+        let buttons = [
+            ("go-up-symbolic", tr!("shaders-up"), Some(-1), i > 0),
+            ("go-down-symbolic", tr!("shaders-down"), Some(1), i + 1 < names.len()),
+            ("list-remove-symbolic", tr!("shaders-remove"), None, true),
+        ]
+        .map(|(icon, tip, by, sensitive)| {
+            let b = icon_button(icon, &tip);
+            b.set_sensitive(sensitive);
+            let (file, chain) = (self.file.clone(), moved(names, i, by));
+            b.connect_clicked(move |_| {
+                let Some(file) = file.upgrade() else { return };
+                let chain = chain.clone();
+                file.change(move |text| shaders::edit_chain(text, &chain));
+            });
+            b
+        });
+        let knobs: Vec<KnobRow> = shader.knobs.iter().map(|k| self.knob_row(&shader.name, k)).collect();
+        if knobs.is_empty() {
+            let row = adw::ActionRow::new();
+            row.set_title(&title);
+            row.set_subtitle_lines(0);
+            for b in &buttons {
+                row.add_suffix(b);
+            }
+            let r = row.clone();
+            return (row.upcast(), Head { shader: shader.clone(), set_subtitle: Box::new(move |s| r.set_subtitle(s)) }, knobs);
+        }
+        let row = adw::ExpanderRow::new();
+        row.set_title(&title);
+        row.set_subtitle_lines(0);
+        // An expander row puts each suffix before the ones added earlier.
+        for b in buttons.iter().rev() {
+            row.add_suffix(b);
+        }
+        for k in &knobs {
+            row.add_row(&k.row);
+        }
+        let r = row.clone();
+        (row.upcast(), Head { shader: shader.clone(), set_subtitle: Box::new(move |s| r.set_subtitle(s)) }, knobs)
+    }
+
+    fn knob_row(&self, shader: &str, knob: &Knob) -> KnobRow {
+        let row = adw::ActionRow::new();
+        row.set_title(&glib::markup_escape_text(&knob.name));
+        let mut about = knob.about.clone();
+        if knob.motion {
+            about = [about, tr!("shaders-knob-motion")].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+        }
+        row.set_subtitle(&glib::markup_escape_text(&about));
+        row.set_subtitle_lines(0);
+        let reset = icon_button("edit-undo-symbolic", &tr!("knob-reset", value = value_text(knob, knob.default)));
+        let scale = gtk::Scale::with_range(gtk::Orientation::Horizontal, knob.min, knob.max, knob.step);
+        scale.set_width_request(200);
+        scale.set_valign(gtk::Align::Center);
+        scale.set_draw_value(true);
+        scale.set_value_pos(gtk::PositionType::Left);
+        {
+            let knob = knob.clone();
+            scale.set_format_value_func(move |_, v| value_text(&knob, v));
+        }
+        row.add_suffix(&reset);
+        row.add_suffix(&scale);
+        {
+            let (file, shader, knob) = (self.file.clone(), shader.to_owned(), knob.clone());
+            scale.connect_value_changed(move |scale| {
+                let Some(file) = file.upgrade() else { return };
+                if file.updating() {
+                    return;
+                }
+                let (shader, name, v) = (shader.clone(), knob.name.clone(), snapped(&knob, scale.value()));
+                file.change(move |text| shaders::edit_value(text, &shader, &name, Some(v)));
+            });
+        }
+        {
+            let (file, shader, name) = (self.file.clone(), shader.to_owned(), knob.name.clone());
+            reset.connect_clicked(move |_| {
+                let Some(file) = file.upgrade() else { return };
+                let (shader, name) = (shader.clone(), name.clone());
+                file.change(move |text| shaders::edit_value(text, &shader, &name, None));
+            });
+        }
+        KnobRow { row, shader: shader.to_owned(), knob: knob.clone(), scale, reset }
+    }
+
+    fn preset_row(self: &Rc<Self>, name: &str, chain: &[String]) -> (adw::ActionRow, gtk::Image) {
+        let row = adw::ActionRow::new();
+        row.set_title(&glib::markup_escape_text(name));
+        row.set_subtitle(&glib::markup_escape_text(&if chain.is_empty() { tr!("shaders-chain-none") } else { chain.join(" → ") }));
+        row.set_subtitle_lines(0);
+        let on = gtk::Image::from_icon_name("object-select-symbolic");
+        on.set_tooltip_text(Some(&tr!("shaders-preset-on")));
+        let delete = icon_button("user-trash-symbolic", &tr!("shaders-preset-delete"));
+        row.add_suffix(&on);
+        row.add_suffix(&delete);
+        row.set_activatable(true);
+        {
+            let (file, name) = (self.file.clone(), name.to_owned());
+            row.connect_activated(move |_| {
+                let Some(file) = file.upgrade() else { return };
+                let name = name.clone();
+                file.change(move |text| shaders::apply_preset(text, &name));
+            });
+        }
+        {
+            let (ui, file, name) = (self.ui.clone(), self.file.clone(), name.to_owned());
+            delete.connect_clicked(move |_| {
+                let (ui, file, name) = (ui.clone(), file.clone(), name.clone());
+                glib::spawn_future_local(async move {
+                    if !ui.confirm(&tr!("shaders-preset-delete-ask", name = name.as_str()), "", &tr!("shaders-preset-delete")).await {
+                        return;
+                    }
+                    let Some(file) = file.upgrade() else { return };
+                    file.change(move |text| shaders::delete_preset(text, &name));
+                });
+            });
+        }
+        (row, on)
+    }
+
+    /// Asks the compositor which shaders do not run, `after` from now; an ask waiting is put off.
+    fn ask_soon(self: &Rc<Self>, after: Duration) {
+        let weak = Rc::downgrade(self);
+        let id = glib::timeout_add_local_once(after, move || {
+            let Some(this) = weak.upgrade() else { return };
+            this.shown.borrow_mut().ask = None;
+            let weak = Rc::downgrade(&this);
+            glib::spawn_future_local(async move {
+                let errors: HashMap<String, String> = match ipc::ask_async(Request::Shaders).await {
+                    Ok(Response::Shaders(list)) => list.into_iter().filter_map(|s| Some((s.name, s.error?))).collect(),
+                    _ => HashMap::new(),
+                };
+                let Some(this) = weak.upgrade() else { return };
+                let mut shown = this.shown.borrow_mut();
+                for head in &shown.heads {
+                    (head.set_subtitle)(&subtitle(&head.shader, errors.get(&head.shader.name).map(String::as_str)));
+                }
+                shown.errors = errors;
+            });
+        });
+        if let Some(old) = self.shown.borrow_mut().ask.replace(id) {
+            old.remove();
+        }
+    }
+}
+
+/// What a shader in the chain says of itself, and why it does not run.
+fn subtitle(shader: &Shader, error: Option<&str>) -> String {
+    let mut lines = Vec::new();
+    if shader.missing {
+        lines.push(tr!("shaders-missing", path = shaders::path(&shader.name).to_string_lossy().into_owned()));
+    } else if !shader.about.is_empty() {
+        lines.push(shader.about.clone());
+    }
+    if let Some(error) = error {
+        lines.push(tr!("shaders-error", error = error));
+    }
+    glib::markup_escape_text(&lines.join("\n")).to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn knob(min: f64, max: f64, step: f64, whole: bool) -> Knob {
+        Knob { name: "K".into(), default: min, min, max, step, whole, motion: false, about: String::new() }
+    }
+
+    #[test]
+    fn moving_and_taking_out_of_the_chain() {
+        let chain: Vec<String> = ["a", "b", "c"].map(String::from).into();
+        assert_eq!(moved(&chain, 1, Some(-1)), ["b", "a", "c"]);
+        assert_eq!(moved(&chain, 1, Some(1)), ["a", "c", "b"]);
+        assert_eq!(moved(&chain, 2, Some(1)), ["a", "b", "c"], "the last stays last");
+        assert_eq!(moved(&chain, 0, Some(-1)), ["a", "b", "c"]);
+        assert_eq!(moved(&chain, 1, None), ["a", "c"]);
+    }
+
+    #[test]
+    fn knob_values_sit_on_their_steps_and_read_as_written() {
+        let k = knob(0.0, 0.3, 0.003, false);
+        assert!((snapped(&k, 0.1004) - 0.099).abs() < 1e-9);
+        assert_eq!(snapped(&k, 9.0), 0.3);
+        assert_eq!(value_text(&k, 0.099), "0.099");
+        let k = knob(1.0, 16.0, 1.0, true);
+        assert_eq!((snapped(&k, 4.4), value_text(&k, 4.0)), (4.0, "4".to_owned()));
+        assert_eq!(value_text(&knob(0.0, 1.0, 0.5, false), 0.5), "0.5");
+    }
+}

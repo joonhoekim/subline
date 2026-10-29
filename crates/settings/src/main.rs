@@ -33,6 +33,7 @@ mod pip;
 mod power;
 mod rules;
 mod search;
+mod shaders;
 mod sound;
 mod state;
 mod system;
