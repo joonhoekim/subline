@@ -14,6 +14,7 @@ mod i18n;
 pub mod lock_style;
 pub mod osk_shape;
 pub mod pip;
+pub mod shaders;
 
 /// The settings format's version; files from later versions are read for the keys known here.
 pub const VERSION: i64 = 1;
@@ -740,6 +741,10 @@ pub struct Settings {
     /// `[display] shader`: a fragment shader file every frame goes through (Hyprland's
     /// screen_shader); empty for none.
     pub display_shader: String,
+    /// `[shaders] chain`: the screen shaders, first applied first.
+    pub shader_chain: Vec<String>,
+    /// `[shaders.values."<name>"]`: knobs turned, by shader.
+    pub shader_values: BTreeMap<String, Vec<(String, f64)>>,
     /// `[look.<name>]`: what is turned in look `<name>`, by name, as written: the look's own
     /// numbers (the look knows which it has and how far each goes) and the knobs each look has a
     /// value of its own of (`PER_LOOK`).
@@ -772,7 +777,7 @@ pub fn control_center_tiles_default() -> impl Iterator<Item = &'static str> {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), given: BTreeSet::new(), bindings: Vec::new(), workspace_names: Vec::new(), grid_names: BTreeMap::new(), grid_sizes: BTreeMap::new(), dock_pinned: Vec::new(), home_hidden: Vec::new(), background_image: String::new(), touch_output: String::new(), display_shader: String::new(), look_tunes: BTreeMap::new(), control_center_tiles: None, pip_rules: Vec::new(), commands: Vec::new(), saving: false }
+        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), given: BTreeSet::new(), bindings: Vec::new(), workspace_names: Vec::new(), grid_names: BTreeMap::new(), grid_sizes: BTreeMap::new(), dock_pinned: Vec::new(), home_hidden: Vec::new(), background_image: String::new(), touch_output: String::new(), display_shader: String::new(), shader_chain: Vec::new(), shader_values: BTreeMap::new(), look_tunes: BTreeMap::new(), control_center_tiles: None, pip_rules: Vec::new(), commands: Vec::new(), saving: false }
     }
 }
 
@@ -801,6 +806,42 @@ impl Settings {
             };
             for (name, value) in entries {
                 let key = format!("{section}.{name}");
+                if key == "shaders.chain" {
+                    match value.as_array() {
+                        Some(list) => {
+                            for item in list {
+                                match item.as_str() {
+                                    Some(n) if !n.trim().is_empty() => settings.shader_chain.push(n.trim().to_owned()),
+                                    _ => warnings.push(tr!("warning-not-string", key = key.as_str())),
+                                }
+                            }
+                        }
+                        None => warnings.push(tr!("warning-not-string", key = key.as_str())),
+                    }
+                    continue;
+                }
+                if key == "shaders.values" {
+                    match value.as_table() {
+                        Some(shaders) => {
+                            for (shader, knobs) in shaders {
+                                let Some(knobs) = knobs.as_table() else {
+                                    warnings.push(tr!("config-section-not-table", section = format!("{key}.{shader}")));
+                                    continue;
+                                };
+                                let mut set = Vec::new();
+                                for (knob, v) in knobs {
+                                    match v.as_float().or(v.as_integer().map(|i| i as f64)) {
+                                        Some(v) => set.push((knob.clone(), v)),
+                                        None => warnings.push(tr!("warning-bad-value", key = format!("{key}.{shader}.{knob}"), reason = tr!("value-not-number"))),
+                                    }
+                                }
+                                settings.shader_values.insert(shader.clone(), set);
+                            }
+                        }
+                        None => warnings.push(tr!("config-section-not-table", section = key.as_str())),
+                    }
+                    continue;
+                }
                 if section == "look" {
                     match value.as_table() {
                         Some(tunes) => {
@@ -1078,6 +1119,19 @@ impl Settings {
             Some(Value::Color(v)) => *v,
             _ => panic!("no color setting {key}"),
         }
+    }
+
+    /// The screen shaders in order: `[shaders] chain`, else `display.shader` alone.
+    pub fn screen_shaders(&self) -> Vec<String> {
+        if !self.shader_chain.is_empty() {
+            return self.shader_chain.clone();
+        }
+        (!self.display_shader.is_empty()).then(|| self.display_shader.clone()).into_iter().collect()
+    }
+
+    /// The knobs turned in shader `name`.
+    pub fn shader_values(&self, name: &str) -> &[(String, f64)] {
+        self.shader_values.get(name).map_or(&[], Vec::as_slice)
     }
 
     /// What is turned in look `look`.
@@ -1957,6 +2011,12 @@ mod tests {
 
     #[test]
     fn a_screen_shader_is_a_path_and_off_by_default() {
+        let (s, warnings) = Settings::parse("[shaders]\nchain = [\"crt/crt\", \"~/paper.frag\"]\n[shaders.values.\"crt/crt\"]\nCURVE = 0.1\nTAPS = 4\n");
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(s.screen_shaders(), ["crt/crt", "~/paper.frag"]);
+        assert_eq!(s.shader_values("crt/crt"), [("CURVE".to_owned(), 0.1), ("TAPS".to_owned(), 4.0)]);
+        let (s, _) = Settings::parse("[display]\nshader = \"~/crt.frag\"\n");
+        assert_eq!(s.screen_shaders(), ["~/crt.frag"], "display.shader alone when there is no chain");
         assert_eq!(Settings::default().display_shader, "");
         let (s, warnings) = Settings::parse("[display]\nshader = \" ~/crt.frag \"\n");
         assert!(warnings.is_empty(), "{warnings:?}");
