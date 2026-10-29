@@ -1,18 +1,27 @@
 //! Frames copied for clients (wlr-screencopy, ext-image-copy-capture): a stage of the display's
 //! frame. A copy waits in `Captures` until the display draws next; one that waits for damage
 //! stays until something changed since that client's last copy. What is copied is drawn once
-//! more into a buffer of the backend's renderer and read back into the client's shm buffer, so
-//! it works the same under every backend.
+//! more: straight into the client's buffer when it is a dmabuf (offered under GLES, for the
+//! render node), else into a buffer of the backend's renderer read back into the client's shm
+//! buffer, which works the same under every backend.
 
 use std::{collections::HashMap, time::Duration};
 
 use smithay::{
     backend::{
-        allocator::Fourcc,
+        allocator::{
+            Buffer as _, Fourcc, Modifier,
+            dmabuf::Dmabuf,
+        },
+        drm::DrmNode,
         renderer::{
             Bind, ExportMem, Offscreen,
             damage::OutputDamageTracker,
-            element::{AsRenderElements, RenderElement, surface::WaylandSurfaceRenderElement},
+            element::{
+                AsRenderElements, RenderElement,
+                surface::WaylandSurfaceRenderElement,
+                utils::{Relocate, RelocateRenderElement},
+            },
             gles::{GlesRenderer, GlesTexture},
             pixman::PixmanRenderer,
         },
@@ -26,7 +35,8 @@ use smithay::{
     },
     utils::{Buffer, IsAlive, Logical, Physical, Point, Rectangle, Size, Transform},
     wayland::{
-        image_copy_capture::{BufferConstraints, CaptureFailureReason, Frame, FrameRef, SessionRef},
+        dmabuf::get_dmabuf,
+        image_copy_capture::{BufferConstraints, CaptureFailureReason, DmabufConstraints, Frame, FrameRef, SessionRef},
         shm,
     },
 };
@@ -66,11 +76,11 @@ impl Reply {
     }
 
     /// The source is no longer the size the buffer was made for.
-    fn resized(self, size: Size<i32, Buffer>) {
+    fn resized(self, constraints: BufferConstraints) {
         match self {
             Self::Wlr(frame) => frame.failed(),
             Self::Ext(frame, session) => {
-                session.update_constraints(constraints(size));
+                session.update_constraints(constraints);
                 frame.fail(CaptureFailureReason::BufferConstraints);
             }
         }
@@ -90,13 +100,10 @@ impl Reply {
     }
 }
 
-/// What ext-image-copy-capture clients are told to allocate for a source this big.
-pub fn constraints(size: Size<i32, Buffer>) -> BufferConstraints {
-    BufferConstraints { size, shm: SHM_FORMATS.to_vec(), dma: None }
-}
-
 #[derive(Default)]
 pub struct Captures {
+    /// The dmabufs a GLES renderer draws copies into; none and copies are shm only.
+    pub dma: Option<DmabufConstraints>,
     pending: Vec<Capture>,
     /// What each client object last saw of each source.
     trackers: HashMap<(u64, Source), OutputDamageTracker>,
@@ -122,13 +129,71 @@ impl Captures {
     pub fn abandon_wlr(&mut self, frame: &ZwlrScreencopyFrameV1) {
         self.pending.retain(|c| !matches!(&c.reply, Reply::Wlr(f) if f == frame));
     }
+
+    /// What ext-image-copy-capture clients are told to allocate for a source this big.
+    pub fn constraints(&self, size: Size<i32, Buffer>) -> BufferConstraints {
+        BufferConstraints { size, shm: SHM_FORMATS.to_vec(), dma: self.dma.clone() }
+    }
+
+    /// The one dmabuf format wlr-screencopy offers.
+    pub fn dma_format(&self) -> Option<Fourcc> {
+        let dma = self.dma.as_ref()?;
+        DMA_FORMATS.into_iter().find(|f| dma.formats.iter().any(|(code, _)| code == f))
+    }
+
+    /// Whether `buffer` is shm or a dmabuf `size` big in a format copies are made in.
+    pub fn fits(&self, buffer: &WlBuffer, size: Size<i32, Buffer>) -> bool {
+        match get_dmabuf(buffer) {
+            Ok(dmabuf) => {
+                let format = dmabuf.format();
+                dmabuf.size() == size && self.dma.as_ref().is_some_and(|d| d.formats.iter().any(|(code, mods)| *code == format.code && mods.contains(&format.modifier)))
+            }
+            Err(_) => shm_fits(buffer, size),
+        }
+    }
 }
 
-/// Draws elements into a buffer of the renderer and reads it back.
-pub trait ReadBack: crate::bake::Bake {
+/// The dmabuf formats copies are drawn in, the first offered to wlr-screencopy.
+const DMA_FORMATS: [Fourcc; 4] = [Fourcc::Xrgb8888, Fourcc::Argb8888, Fourcc::Xbgr8888, Fourcc::Abgr8888];
+
+/// The dmabufs a renderer on `node` can draw copies into.
+pub fn dma_constraints(node: DrmNode, renderer: &GlesRenderer) -> Option<DmabufConstraints> {
+    let renderable = renderer.egl_context().dmabuf_render_formats();
+    let formats: Vec<(Fourcc, Vec<Modifier>)> = DMA_FORMATS
+        .into_iter()
+        .map(|code| (code, renderable.iter().filter(|f| f.code == code).map(|f| f.modifier).collect::<Vec<_>>()))
+        .filter(|(_, mods)| !mods.is_empty())
+        .collect();
+    (!formats.is_empty()).then_some(DmabufConstraints { node, formats })
+}
+
+/// How a source is drawn whole: its buffer's size, scale and turn.
+#[derive(Clone, Copy)]
+pub struct Drawn {
+    pub size: Size<i32, Physical>,
+    pub scale: f64,
+    pub transform: Transform,
+}
+
+/// Draws elements into a buffer of the renderer and reads it back, or into a client's dmabuf.
+pub trait ReadBack: crate::bake::Bake + Bind<Dmabuf> {
     /// `elements` drawn into a `size` buffer turned as `transform` scans out, as RGBA rows
     /// from the top.
     fn read_back<E: RenderElement<Self>>(&mut self, size: Size<i32, Physical>, scale: f64, transform: Transform, elements: &[E]) -> Result<Vec<u8>, String>;
+
+    /// `region` of what `elements` draw as `drawn`, drawn into `dmabuf`, done once this returns.
+    fn draw_into<E: RenderElement<Self>>(&mut self, dmabuf: &mut Dmabuf, drawn: Drawn, region: Rectangle<i32, Buffer>, elements: &[E]) -> Result<(), String> {
+        if dmabuf.size() != region.size {
+            return Err("the dmabuf is not the region's size".into());
+        }
+        let r: Rectangle<i32, Physical> = Rectangle::new((region.loc.x, region.loc.y).into(), (region.size.w, region.size.h).into());
+        let at = drawn.transform.transform_rect_in(r, &drawn.size).loc;
+        let moved: Vec<_> = elements.iter().map(|e| RelocateRenderElement::from_element(e, Point::default() - at, Relocate::Relative)).collect();
+        let mut target = self.bind(dmabuf).map_err(|e| e.to_string())?;
+        let mut damage = OutputDamageTracker::new(r.size, drawn.scale, drawn.transform);
+        let done = damage.render_output(self, &mut target, 0, &moved, clear()).map_err(|e| format!("{e:?}"))?;
+        done.sync.wait().map_err(|e| format!("{e:?}"))
+    }
 }
 
 impl ReadBack for GlesRenderer {
@@ -199,24 +264,35 @@ fn write_shm(buffer: &WlBuffer, rgba: &[u8], width: i32, region: Rectangle<i32, 
     .unwrap_or(false)
 }
 
-/// Writes the copy and tells the client, damage in the region's own pixels.
-fn finish(capture: Capture, rgba: &Result<Vec<u8>, String>, width: i32, transform: Transform, damage: Option<Vec<Rectangle<i32, Buffer>>>, time: Duration) {
-    let written = match rgba {
-        Ok(rgba) => write_shm(&capture.buffer, rgba, width, capture.region),
-        Err(err) => {
-            tracing::warn!(%err, "screen capture");
-            false
-        }
+/// Draws or writes the copy and tells the client, damage in the region's own pixels. `pixels`
+/// is the source read back, made for the first shm copy and kept for the others.
+fn deliver<R: ReadBack, E: RenderElement<R>>(
+    renderer: &mut R,
+    capture: Capture,
+    drawn: Drawn,
+    elements: &[E],
+    pixels: &mut Option<Result<Vec<u8>, String>>,
+    damage: Option<Vec<Rectangle<i32, Buffer>>>,
+    time: Duration,
+) {
+    let region = capture.region;
+    let written = match get_dmabuf(&capture.buffer) {
+        Ok(dmabuf) => renderer.draw_into(&mut dmabuf.clone(), drawn, region, elements),
+        Err(_) => match pixels.get_or_insert_with(|| renderer.read_back(drawn.size, drawn.scale, drawn.transform, elements)) {
+            Ok(rgba) if write_shm(&capture.buffer, rgba, drawn.size.w, region) => Ok(()),
+            Ok(_) => Err("the shm buffer does not fit".into()),
+            Err(err) => Err(err.clone()),
+        },
     };
-    if !written {
+    if let Err(err) = written {
+        tracing::warn!(%err, "screen capture");
         capture.reply.fail();
         return;
     }
-    let region = capture.region;
     let damage = damage.map(|rects| {
         rects.into_iter().filter_map(|r| r.intersection(region)).map(|r| Rectangle::new((r.loc.x - region.loc.x, r.loc.y - region.loc.y).into(), r.size)).collect()
     });
-    capture.reply.ready(transform, damage, time);
+    capture.reply.ready(drawn.transform, damage, time);
 }
 
 impl Subline {
@@ -314,7 +390,7 @@ impl Subline {
         let mut pixels = None;
         for capture in captures {
             if !full.contains_rect(capture.region) || (matches!(capture.reply, Reply::Ext(..)) && capture.region != full) {
-                capture.reply.resized(full.size);
+                capture.reply.resized(self.captures.constraints(full.size));
                 continue;
             }
             let damage = match capture.damage {
@@ -334,8 +410,7 @@ impl Subline {
                     }
                 }
             };
-            let rgba = pixels.get_or_insert_with(|| renderer.read_back(mode.size, scale, transform, &elements));
-            finish(capture, rgba, mode.size.w, transform, damage, time);
+            deliver(renderer, capture, Drawn { size: mode.size, scale, transform }, &elements, &mut pixels, damage, time);
         }
     }
 
@@ -349,7 +424,7 @@ impl Subline {
             return;
         };
         if capture.region != Rectangle::from_size(size) {
-            capture.reply.resized(size);
+            capture.reply.resized(self.captures.constraints(size));
             return;
         }
         let scale = self.output_of(&window).map_or(1.0, |o| o.current_scale().fractional_scale());
@@ -378,7 +453,6 @@ impl Subline {
                 }
             }
         };
-        let rgba = renderer.read_back(physical, scale, Transform::Normal, &elements);
-        finish(capture, &rgba, size.w, Transform::Normal, damage, time);
+        deliver(renderer, capture, Drawn { size: physical, scale, transform: Transform::Normal }, &elements, &mut None, damage, time);
     }
 }

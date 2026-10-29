@@ -1,6 +1,6 @@
 //! wlr-screencopy-unstable-v1: grim, wf-recorder, xdg-desktop-portal-wlr and shells' wallpaper
-//! blur copy a display through it. Copies are shm only and made at the display's next frame
-//! (`capture.rs`). Shaped after niri's.
+//! blur copy a display through it. Copies are shm, or dmabufs under GLES, made at the display's
+//! next frame (`capture.rs`). Shaped after niri's.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -18,7 +18,7 @@ use smithay::{
 };
 
 use crate::{
-    capture::{Capture, Reply, Source, buffer_rect, shm_fits},
+    capture::{Capture, Reply, Source, buffer_rect},
     state::Subline,
 };
 
@@ -62,7 +62,7 @@ fn region(output: &Output, rect: Option<Rectangle<i32, Logical>>) -> Option<Rect
 impl Dispatch2<ZwlrScreencopyManagerV1, Subline> for ManagerData {
     fn request(
         &self,
-        _state: &mut Subline,
+        state: &mut Subline,
         _: &Client,
         _: &ZwlrScreencopyManagerV1,
         request: zwlr_screencopy_manager_v1::Request,
@@ -86,6 +86,9 @@ impl Dispatch2<ZwlrScreencopyManagerV1, Subline> for ManagerData {
         let (w, h) = (region.size.w as u32, region.size.h as u32);
         frame.buffer(wl_shm::Format::Xrgb8888, w, h, w * 4);
         if frame.version() >= 3 {
+            if let Some(format) = state.captures.dma_format() {
+                frame.linux_dmabuf(format as u32, w, h);
+            }
             frame.buffer_done();
         }
     }
@@ -115,8 +118,8 @@ impl Dispatch2<ZwlrScreencopyFrameV1, Subline> for FrameData {
             frame.post_error(zwlr_screencopy_frame_v1::Error::AlreadyUsed, "copy was already requested");
             return;
         }
-        if !shm_fits(&buffer, region.size) {
-            frame.post_error(zwlr_screencopy_frame_v1::Error::InvalidBuffer, "not an shm buffer of the size and format offered");
+        if !state.captures.fits(&buffer, region.size) {
+            frame.post_error(zwlr_screencopy_frame_v1::Error::InvalidBuffer, "not a buffer of the size and format offered");
             return;
         }
         state.capture(Capture {

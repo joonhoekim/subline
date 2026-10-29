@@ -1,6 +1,7 @@
 //! A display's frame as the GPU draws it, the same on the device and on a headless GPU: the
 //! shell's elements, under a rotation's turn when one is on, through the screen shader when one
-//! is on. Clients' dmabufs are offered for the render node that draws them.
+//! is on. Clients' dmabufs, for their windows and for screen copies, are offered for the render
+//! node that draws them.
 
 use std::time::{Duration, Instant};
 
@@ -100,6 +101,7 @@ pub fn dmabuf_global(sub: &mut Subline, renderer: &GlesRenderer) -> Result<(), B
     let render_node = EGLDevice::device_for_display(renderer.egl_context().display())?.try_get_render_node()?.ok_or("no render node")?;
     let feedback = DmabufFeedbackBuilder::new(render_node.dev_id(), renderer.dmabuf_formats()).build()?;
     sub.protocols.dmabuf.create_global_with_filter_and_default_feedback_and_version::<Subline, _>(&sub.display_handle, &feedback, |_| true, 5);
+    sub.captures.dma = crate::capture::dma_constraints(render_node, renderer);
     Ok(())
 }
 

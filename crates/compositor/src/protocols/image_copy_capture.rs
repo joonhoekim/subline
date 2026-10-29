@@ -18,7 +18,7 @@ use smithay::{
 };
 
 use crate::{
-    capture::{Capture, Reply, Source, constraints},
+    capture::{Capture, Reply, Source},
     state::Subline,
 };
 
@@ -92,7 +92,7 @@ impl ImageCopyCaptureHandler for Subline {
 
     fn capture_constraints(&mut self, source: &ImageCaptureSource) -> Option<BufferConstraints> {
         let source = Subline::capture_source(source)?;
-        Some(constraints(self.capture_size(&source)?))
+        Some(self.captures.constraints(self.capture_size(&source)?))
     }
 
     fn new_session(&mut self, session: Session) {

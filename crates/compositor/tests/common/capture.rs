@@ -1,5 +1,6 @@
 //! Minimal screen capture clients, as grim is: wlr-screencopy and ext-image-copy-capture into
-//! shm buffers backed by a file the test reads back.
+//! shm buffers backed by a file the test reads back, or, once `use_dmabuf`, into linear dmabufs
+//! from the render node when they are offered, as wf-recorder and the portal take them.
 
 use std::{
     fs::File,
@@ -8,10 +9,15 @@ use std::{
     time::{Duration, Instant},
 };
 
+use smithay::reexports::gbm::{self, BufferObject, BufferObjectFlags};
 use wayland_client::{
     Connection, Dispatch, EventQueue, QueueHandle, WEnum, event_created_child,
     globals::{GlobalList, GlobalListContents, registry_queue_init},
     protocol::{wl_buffer, wl_output, wl_registry, wl_shm, wl_shm_pool},
+};
+use wayland_protocols::wp::linux_dmabuf::zv1::client::{
+    zwp_linux_buffer_params_v1::{self, ZwpLinuxBufferParamsV1},
+    zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1,
 };
 use wayland_protocols::ext::{
     foreign_toplevel_list::v1::client::{
@@ -42,6 +48,8 @@ pub struct Copy {
     pub bgrx: Vec<u8>,
     /// Damage reported, (x, y, w, h).
     pub damage: Vec<(u32, u32, u32, u32)>,
+    /// Copied into a dmabuf rather than shm.
+    pub dmabuf: bool,
 }
 
 impl Copy {
@@ -61,6 +69,11 @@ struct State {
     size: Option<(u32, u32)>,
     formats: Vec<wl_shm::Format>,
     constraints_done: bool,
+    /// wlr's dmabuf offer: fourcc, width, height.
+    dma_offer: Option<(u32, u32, u32)>,
+    /// ext sessions' dmabuf device was named, and the formats with their modifiers.
+    dma_device: bool,
+    dma_formats: Vec<(u32, Vec<u64>)>,
     damage: Vec<(u32, u32, u32, u32)>,
     ready: bool,
     failed: bool,
@@ -76,6 +89,13 @@ pub struct Capturer {
     wlr: Option<ZwlrScreencopyManagerV1>,
     ext: Option<(ExtImageCopyCaptureManagerV1, ExtOutputImageCaptureSourceManagerV1)>,
     globals: GlobalList,
+    dma: Option<(gbm::Device<File>, ZwpLinuxDmabufV1)>,
+}
+
+/// Where a copy is made.
+enum Target {
+    Shm(File, u32),
+    Dma(BufferObject<()>),
 }
 
 impl Capturer {
@@ -86,7 +106,7 @@ impl Capturer {
         let shm = globals.bind(&qh, 1..=1, ()).unwrap();
         let wlr = globals.bind(&qh, 1..=3, ()).ok();
         let ext = globals.bind::<ExtImageCopyCaptureManagerV1, _, _>(&qh, 1..=1, ()).ok().zip(globals.bind(&qh, 1..=1, ()).ok());
-        let mut capturer = Self { conn, queue, state: State::default(), shm, wlr, ext, globals };
+        let mut capturer = Self { conn, queue, state: State::default(), shm, wlr, ext, globals, dma: None };
         capturer.bind_outputs();
         capturer
     }
@@ -98,6 +118,14 @@ impl Capturer {
         let globals = self.globals.contents().clone_list().into_iter().filter(|g| g.interface == "wl_output");
         self.state.outputs = globals.map(|g| (self.globals.registry().bind(g.name, g.version.min(4), &qh, ()), String::new())).collect();
         self.queue.roundtrip(&mut self.state).unwrap();
+    }
+
+    /// Copies go into dmabufs from the render node when the compositor offers them.
+    pub fn use_dmabuf(&mut self) {
+        let node = super::dmabuf::render_node().expect("a render node");
+        let gbm = gbm::Device::new(File::options().read(true).write(true).open(node).unwrap()).unwrap();
+        let dmabuf = self.globals.bind(&self.queue.handle(), 3..=3, ()).expect("zwp_linux_dmabuf_v1");
+        self.dma = Some((gbm, dmabuf));
     }
 
     /// The last copy was refused, rather than not coming in time.
@@ -134,7 +162,7 @@ impl Capturer {
         true
     }
 
-    fn shm_buffer(&self, format: wl_shm::Format, w: u32, h: u32, stride: u32) -> (File, wl_buffer::WlBuffer) {
+    fn shm_buffer(&self, format: wl_shm::Format, w: u32, h: u32, stride: u32) -> (Target, wl_buffer::WlBuffer) {
         static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let path = std::env::temp_dir().join(format!("subline-capture-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
         let file = File::options().read(true).write(true).create(true).truncate(true).open(&path).unwrap();
@@ -145,13 +173,39 @@ impl Capturer {
         let pool = self.shm.create_pool(file.as_fd(), len as i32, &qh, ());
         let buffer = pool.create_buffer(0, w as i32, h as i32, stride as i32, format, &qh, ());
         pool.destroy();
-        (file, buffer)
+        (Target::Shm(file, stride), buffer)
     }
 
-    fn read(&self, file: &File, w: u32, h: u32, stride: u32) -> Copy {
-        let mut bgrx = vec![0; (stride * h) as usize];
-        file.read_exact_at(&mut bgrx, 0).unwrap();
-        Copy { width: w as usize, height: h as usize, stride: stride as usize, bgrx, damage: self.state.damage.clone() }
+    /// A linear dmabuf in `fourcc`, if `modifiers` (when given) has the one it came with.
+    fn dma_buffer(&self, fourcc: u32, w: u32, h: u32, modifiers: Option<&[u64]>) -> Option<(Target, wl_buffer::WlBuffer)> {
+        let (gbm, dmabuf) = self.dma.as_ref()?;
+        let format = gbm::Format::try_from(fourcc).ok()?;
+        let bo = gbm.create_buffer_object::<()>(w, h, format, BufferObjectFlags::LINEAR | BufferObjectFlags::RENDERING).ok()?;
+        let modifier: u64 = bo.modifier().into();
+        if modifiers.is_some_and(|m| !m.contains(&modifier)) {
+            return None;
+        }
+        let qh = self.queue.handle();
+        let params = dmabuf.create_params(&qh, ());
+        params.add(bo.fd().unwrap().as_fd(), 0, bo.offset(0), bo.stride(), (modifier >> 32) as u32, modifier as u32);
+        let buffer = params.create_immed(w as i32, h as i32, fourcc, zwp_linux_buffer_params_v1::Flags::empty(), &qh, ());
+        params.destroy();
+        Some((Target::Dma(bo), buffer))
+    }
+
+    fn read(&self, target: &Target, w: u32, h: u32) -> Copy {
+        let damage = self.state.damage.clone();
+        match target {
+            Target::Shm(file, stride) => {
+                let mut bgrx = vec![0; (stride * h) as usize];
+                file.read_exact_at(&mut bgrx, 0).unwrap();
+                Copy { width: w as usize, height: h as usize, stride: *stride as usize, bgrx, damage, dmabuf: false }
+            }
+            Target::Dma(bo) => {
+                let (bgrx, stride) = bo.map(0, 0, w, h, |m| (m.buffer().to_vec(), m.stride())).unwrap();
+                Copy { width: w as usize, height: h as usize, stride: stride as usize, bgrx, damage, dmabuf: true }
+            }
+        }
     }
 
     /// The display named through wlr-screencopy, or `region` of it (logical x, y, w, h); with
@@ -166,6 +220,7 @@ impl Capturer {
             Some((x, y, w, h)) => manager.capture_output_region(0, &output, x, y, w, h, &qh, ()),
         };
         self.state.buffer = None;
+        self.state.dma_offer = None;
         self.state.buffer_done = false;
         self.state.ready = false;
         self.state.failed = false;
@@ -175,7 +230,8 @@ impl Capturer {
             return None;
         }
         let (format, w, h, stride) = self.state.buffer.unwrap();
-        let (file, buffer) = self.shm_buffer(format, w, h, stride);
+        let dma = self.state.dma_offer.and_then(|(fourcc, w, h)| self.dma_buffer(fourcc, w, h, None));
+        let (target, buffer) = dma.unwrap_or_else(|| self.shm_buffer(format, w, h, stride));
         if damage {
             frame.copy_with_damage(&buffer);
         } else {
@@ -185,7 +241,7 @@ impl Capturer {
         frame.destroy();
         buffer.destroy();
         let _ = self.conn.flush();
-        (done && self.state.ready).then(|| self.read(&file, w, h, stride))
+        (done && self.state.ready).then(|| self.read(&target, w, h))
     }
 
     /// The display named through ext-image-copy-capture, `frames` copies in one session; each
@@ -218,10 +274,14 @@ impl Capturer {
         let session = manager.create_session(&source, Options::empty(), &qh, ());
         self.state.constraints_done = false;
         self.state.formats.clear();
+        self.state.dma_device = false;
+        self.state.dma_formats.clear();
         assert!(self.until(Duration::from_secs(5), |s| s.constraints_done), "no constraints");
         let (w, h) = self.state.size.unwrap();
         let format = *self.state.formats.iter().find(|f| **f == wl_shm::Format::Xrgb8888).expect("xrgb8888");
-        let (file, buffer) = self.shm_buffer(format, w, h, w * 4);
+        let xrgb = u32::from_le_bytes(*b"XR24");
+        let dma = self.state.dma_device.then(|| self.state.dma_formats.iter().find(|(f, _)| *f == xrgb)).flatten().and_then(|(f, m)| self.dma_buffer(*f, w, h, Some(m)));
+        let (target, buffer) = dma.unwrap_or_else(|| self.shm_buffer(format, w, h, w * 4));
         let mut copies = Vec::new();
         for _ in 0..frames {
             self.state.ready = false;
@@ -234,7 +294,7 @@ impl Capturer {
             // The first copy of a session comes at once; only a later one waits for damage.
             let wait = if copies.is_empty() { timeout.max(Duration::from_secs(5)) } else { timeout };
             let done = self.until(wait, |s| s.ready || s.failed);
-            copies.push((done && self.state.ready).then(|| self.read(&file, w, h, w * 4)));
+            copies.push((done && self.state.ready).then(|| self.read(&target, w, h)));
             frame.destroy();
         }
         session.destroy();
@@ -265,6 +325,7 @@ impl Dispatch<ZwlrScreencopyFrameV1, ()> for State {
             zwlr_screencopy_frame_v1::Event::Buffer { format: WEnum::Value(format), width, height, stride } => {
                 state.buffer.get_or_insert((format, width, height, stride));
             }
+            zwlr_screencopy_frame_v1::Event::LinuxDmabuf { format, width, height } => state.dma_offer = Some((format, width, height)),
             zwlr_screencopy_frame_v1::Event::BufferDone => state.buffer_done = true,
             zwlr_screencopy_frame_v1::Event::Damage { x, y, width, height } => state.damage.push((x, y, width, height)),
             zwlr_screencopy_frame_v1::Event::Ready { .. } => state.ready = true,
@@ -279,6 +340,10 @@ impl Dispatch<ExtImageCopyCaptureSessionV1, ()> for State {
         match event {
             ext_image_copy_capture_session_v1::Event::BufferSize { width, height } => state.size = Some((width, height)),
             ext_image_copy_capture_session_v1::Event::ShmFormat { format: WEnum::Value(format) } => state.formats.push(format),
+            ext_image_copy_capture_session_v1::Event::DmabufDevice { .. } => state.dma_device = true,
+            ext_image_copy_capture_session_v1::Event::DmabufFormat { format, modifiers } => {
+                state.dma_formats.push((format, modifiers.chunks_exact(8).map(|m| u64::from_ne_bytes(m.try_into().unwrap())).collect()));
+            }
             ext_image_copy_capture_session_v1::Event::Done => state.constraints_done = true,
             ext_image_copy_capture_session_v1::Event::Stopped => state.failed = true,
             _ => {}
@@ -333,5 +398,7 @@ ignore!(
     ExtImageCopyCaptureManagerV1,
     ExtOutputImageCaptureSourceManagerV1,
     ExtForeignToplevelImageCaptureSourceManagerV1,
-    ExtImageCaptureSourceV1
+    ExtImageCaptureSourceV1,
+    ZwpLinuxDmabufV1,
+    ZwpLinuxBufferParamsV1
 );
