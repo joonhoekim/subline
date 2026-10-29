@@ -59,12 +59,12 @@ subline이 내놓는 Wayland 전역과, 데스크톱 도구가 그것으로 무�
 | `shell.edges` | 위·아래·오른쪽 끝의 터치를 셸이 가져가지 않고 앱(과 layer 표면)에 보낸다 |
 | `notifications.server` | `org.freedesktop.Notifications` 이름을 곧바로 놓아 다른 알림 데몬이 가질 수 있다. 다시 켜면 다시 잡는다(다른 데몬이 잡고 있으면 못 잡는다) |
 
-**화면 캡처**: 복사는 디스플레이의 프레임 단계 하나다(`capture.rs`, [구조](../architecture.md#프레임)의 프레임). 복사를 청하면 그 디스플레이가 다음에 그릴 때(창이면 어느 디스플레이든 먼저 그릴 때) 백엔드의 렌더러(기기는 GLES, headless는 pixman)로 한 번 더 그려 클라이언트의 shm 버퍼에 읽어 넣는다. 그래서 어느 백엔드와 디스플레이에서나 같게 된다. 버퍼는 shm(`xrgb8888`, `argb8888`)뿐이고 dmabuf 복사는 아직 없다 \[잠정\]: GPU 읽기가 프레임마다 들어서 화면 녹화는 기기에서 무거울 수 있다. 포인터는 화면에 그려진 대로 복사에 들어가고, 커서만 따로 주지는 않는다. 회전한 디스플레이의 복사는 스캔아웃 방향(모드 크기)이고 클라이언트가 `wl_output`의 회전을 적용한다. 화면이 꺼졌거나 세션이 다른 VT에 있는 동안은 복사가 기다린다.
+**화면 캡처**: 복사는 디스플레이의 프레임 단계 하나다(`capture.rs`, [구조](../architecture.md#프레임)의 프레임). 복사를 청하면 그 디스플레이가 다음에 그릴 때(창이면 어느 디스플레이든 먼저 그릴 때) 백엔드의 렌더러(기기는 GLES, headless는 pixman)로 한 번 더 그린다. 클라이언트의 버퍼가 dmabuf면 그 버퍼에 바로 그리고 GPU가 다 그릴 때까지(펜스) 기다린 뒤 다 됐다고 알린다: 읽기와 픽셀 바꾸기가 없다. shm 버퍼(`xrgb8888`, `argb8888`)면 렌더러의 텍스처에 그려 CPU로 읽어 넣는다. shm은 어느 백엔드에서나 되고, dmabuf는 GLES로 그리며 dmabuf 전역이 있는 백엔드(렌더 노드가 있는 udev, headless `--gpu`)만 알린다(2026-10-29): wlr-screencopy는 v3의 `linux_dmabuf`로 형식 하나(렌더러가 그릴 수 있으면 `XR24`), ext-image-copy-capture는 렌더 노드와 렌더러가 그릴 수 있는 형식(`XR24`, `AR24`, `XB24`, `AB24`)과 그 modifier를 알린다. 버퍼는 영역과 같은 크기여야 한다. winit은 dmabuf 전역이 없어 shm뿐이다. 포인터는 화면에 그려진 대로 복사에 들어가고, 커서만 따로 주지는 않는다. 회전한 디스플레이의 복사는 스캔아웃 방향(모드 크기)이고 클라이언트가 `wl_output`의 회전을 적용한다. 화면이 꺼졌거나 세션이 다른 VT에 있는 동안은 복사가 기다린다.
 
 **포털**: 스크린샷과 화면 공유는 xdg-desktop-portal-wlr(0.8 이상, ext-image-copy-capture와 ext-foreign-toplevel-list로 창 하나도)가 하고, 무엇을 공유할지는 subline이 그리는 고르기 판이 정한다. Inhibit과 GlobalShortcuts는 subline의 포털 백엔드가 한다. `tools/session/subline-portals.conf`가 고른다([포털](portal.md)).
 
 ## 없는 것
 
 - xdg-system-bell, xdg-toplevel-icon, keyboard-shortcuts-inhibit, tablet: 받을 곳이 아직 없다.
-- dmabuf 캡처, ext-workspace.
+- ext-workspace.
 - ext-background-effect-v1: DMS가 판 뒤의 블러에 쓴다(없으면 블러 없이 그린다, [DMS를 띄워 본 것](../proposals/desktop-nixos.md#dms를-띄워-본-것-2026-10-22)).

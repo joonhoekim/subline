@@ -316,7 +316,7 @@ sequenceDiagram
 ```
 
 - 언제 그릴지는 `frame.rs`가 출력마다 정하고 백엔드(`Backend::render`)는 그리기만 한다. 출력마다 상태(`Redraw`)는 `Idle`, `Queued`, `WaitingForVblank`(그 사이 요청은 표시만), `WaitingForEstimatedVblank`(내보낼 것이 없던 프레임. 콜백은 주사 한 번 뒤 타이머로)다. 지금 출력을 아는 곳은 창의 커밋뿐이다(그 창이 놓인 디스플레이, `display_showing`). vblank가 오면 바뀐 것이 없어도 한 번 더 그려 본다.
-- 한 프레임은 `frame_begin`(시계 `self.frame`·`tick_motion`은 루프 한 바퀴에 한 번) → 단계(회전 캡처 `turn.rs`는 내장 패널, 스크린샷은 요청한 출력, 클라이언트의 화면 복사 `capture.rs`는 그 출력과 어느 창이든. 백엔드가 제 렌더러로 한다) → `Backend::render`(GLES로 그리는 udev와 headless `--gpu`는 `gpu.rs`의 `GpuStages::frame` 하나로 셸 요소에 회전 애니메이션과 화면 셰이더를 입힌다. winit은 셰이더만) → `frame_rendered`(디버그 로그와 `perf`, 글자 캐시의 프레임 끝, 프레임 콜백, presentation 피드백 모으기) 차례다.
+- 한 프레임은 `frame_begin`(시계 `self.frame`·`tick_motion`은 루프 한 바퀴에 한 번) → 단계(회전 캡처 `turn.rs`는 내장 패널, 스크린샷은 요청한 출력, 클라이언트의 화면 복사 `capture.rs`는 그 출력과 어느 창이든. 백엔드가 제 렌더러로 한다. 복사는 클라이언트의 dmabuf에 바로 그리고 펜스를 기다리거나, shm이면 텍스처에 그려 읽어 넣는다(`ReadBack`). dmabuf를 받는 형식은 `gpu::dmabuf_global`이 렌더러를 만들 때 `Captures.dma`에 둔다) → `Backend::render`(GLES로 그리는 udev와 headless `--gpu`는 `gpu.rs`의 `GpuStages::frame` 하나로 셸 요소에 회전 애니메이션과 화면 셰이더를 입힌다. winit은 셰이더만) → `frame_rendered`(디버그 로그와 `perf`, 글자 캐시의 프레임 끝, 프레임 콜백, presentation 피드백 모으기) 차례다.
 - 프레임 콜백은 그 디스플레이의 보기 자리에 놓인 창과 팝업, 그 디스플레이의 layer 표면과 잠금 표면에만 가고, 어느 디스플레이에도 없는 창은 995 ms마다다. presentation 피드백은 udev가 vblank의 커널 시각과 순번, headless는 주사 한 번 뒤 타이머, winit은 내보낸 바로 뒤의 시각이다. 세션이 다른 VT에 있거나 화면이 꺼진 동안(`Backend::live`)은 셸 시계도 서고 그리지 않는다.
 - udev의 `render`는 그리기 전에 그 디스플레이의 CRTC 색 속성을 맞춘다(`color::drm`, 막는 속성 커밋이라 바뀔 때만). 그다음 셸 요소, 회전, 화면 셰이더(사용자 셰이더들 뒤에 색 단계, 또는 색 단계만) 차례다. 셰이더 목록(`Subline.shader`의 `stages`, 이름과 손잡이 값은 `subline_config::shaders`가 읽고 소스에 넣는다)은 오프스크린 프레임에서 시작해 마지막을 뺀 셰이더마다 디스플레이 크기의 텍스처(`Frame.between`, 오프스크린 프레임처럼 뒤집힌 채)에 차례로 그리고, 마지막 셰이더가 `ShaderElement`로 화면에 그린다. 컴파일하지 못한 셰이더는 백엔드가 `Stage.failed`로 돌려주고 `shader_compiled`가 IPC `Shaders`에 싣는다. 화면 셰이더가 픽셀마다 제 자리만 읽으면(`texture2D(tex, v_texcoord)`뿐, 미분 없음, 시간을 쓰지 않음) 아래 프레임의 damage를 그대로 넘기고(`shader.rs`의 `Prepared.local`, 커밋 4개의 내력), 아니면 프레임 전체를 다시 그린다.
 - udev 백엔드의 자리(`udev::Place`)는 세션의 시트와 그 시트의 첫 GPU(렌더 노드가 있는 카드가 먼저라 vkms는 뽑히지 않는다)이고, `--drm-device`·`--seat`가 바꾼다. Smithay의 udev 감시는 시작한 뒤 생긴 카드를 시트로 거르지 않으므로 핫플러그는 제 카드의 것만 따른다. 진동 모터도 제 시트의 것만 연다.
@@ -496,7 +496,7 @@ graph TB
 | 3 핵심 | 했다: `Grids`, `State { backend, sub }`, `Desk`, 출력으로 찾기, `protocols/` | 창 색인은 만들지 않았다(재 보니 필요 없음) |
 | 4 프레임 파이프라인 | 했다: `Backend` enum, `frame.rs`, 단계, presentation, 화면 셰이더 | "바뀌었거나 움직일 때만" 그리기(기기 perf 뒤) |
 | 5 셸 키트와 화면 | 했다: 키트, 표면 표, 화면을 구조체로, `Here`·`Cx`·`Fx`·`Scene`, 바꿔 끼우기 없애기 | 손에 든 디스플레이에 남은 손가락과 모델, 시계·날짜 머리 |
-| 6 데스크톱 관문 | 했다: 키보드 포커스 중재, 셸 프로필, layer-shell, session-lock, 캡처, 작은 프로토콜, input-method-v2, security-context, 패키징 | dmabuf 캡처, 미러의 layer 표면 |
+| 6 데스크톱 관문 | 했다: 키보드 포커스 중재, 셸 프로필, layer-shell, session-lock, 캡처, 작은 프로토콜, input-method-v2, security-context, 패키징 | 미러의 layer 표면 |
 | 7 설정 앱 | 했다 | |
 | 이름 맞추기 | 했다 | 겹치는 타입 이름(아래) |
 | 입력 장치([다음 할 일](design/roadmap.md#다음-할-일) 1) | 했다(2026-10-14): 기능 키, 덮개·태블릿 모드, 마우스·터치패드 설정, xkb 배열, 터치패드 제스처와 pointer-gestures, Alt+Tab, primary selection, keyboard-shortcuts-inhibit | 화상 키보드가 QWERTY 아닌 배열의 글자를 그리기와 사용자 배열 파일(2026-10-15 사람 결정, [입력](design/input.md)) |
@@ -541,6 +541,6 @@ graph TB
 - **끌어 놓기**: 셸 화면은 놓을 곳이 아니다(독의 앱 아이콘에 파일을 놓아 열기 같은 것은 없다). 놓을 곳을 찾을 때마다(움직임, 끌기 중의 프레임) 독과 배너의 배치를 문맥(`parts`)으로 다시 묻는다. 다른 칸·격자로는 넘기지 않는다(2026-10-15 사람 결정, [끌어 놓기](design/dnd.md#다른-칸으로-넘기기)). 설정으로 켜는 가장자리 머물기만 있고 기본 꺼짐이다. 손가락 끌기 중 다른 손가락은 Smithay의 잡기가 버려서 앱이 보지 못한다.
 - **화면 색**: CTM·GAMMA_LUT는 niri처럼 속성 하나만의 막는 커밋(`set_property`)으로 보낸다. 커밋이 끝날 때까지(약 한 주사, vkms에서 0.02–16 ms) 컴포지터 스레드가 기다리므로 바뀌는 동안은 50 ms 간격으로만 보낸다. 페이지 플립과 같은 원자 커밋에 넣으려면 Smithay의 `DrmSurface`가 CRTC 속성을 함께 실을 길(VRR_ENABLED처럼)이 필요하다: 포크를 고치는 일이다. 거울 디스플레이는 셰이더를 걸지 않으므로 하드웨어가 없으면 색이 보이지 않는다. 스크린샷과 화면 캡처는 색 전의 프레임이다.
 - **입력**: 인식기가 하나라 터치스크린 둘을 동시에 못 쓴다. 셸 위의 포인터는 손가락으로 흉내 내고(`shell_pointer`), 휠과 키를 받는 셸 화면은 패널뿐이다.
-- **프로토콜**: dmabuf 캡처(지금은 shm 버퍼만), 거울 디스플레이의 layer 표면.
+- **프로토콜**: 거울 디스플레이의 layer 표면.
 - **확인할 것**: `window.toplevel().unwrap()`(17곳): X11 창(xwayland-satellite)도 Wayland 창이라 괜찮을 가능성이 크지만 확인이 필요하다.
 - **\[미결\]과 TODO(미결)**: 코드에 남았던 셋과 끌어 놓기의 오버뷰 길은 2026-10-15 사람이 정했다: 숨은 모니터 탭은 읽지 않는다(`providers/mod.rs`), GNOME 전용 항목도 홈에 보이고 숨기기는 설정으로(`home.rs`), 분리형 키보드의 두벌식 배열은 지금 것으로 두고 나중에 다시 본다(`osk-layout`), 끌어 놓기는 다른 칸으로 넘기지 않는다(`dnd.rs`). 나머지는 [미결 질문](design/open-questions.md).
