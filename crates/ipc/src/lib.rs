@@ -449,6 +449,10 @@ pub struct PerfStatus {
     pub culprits: Vec<(String, u64)>,
     /// Frames that drew home, a cell cover or the background picture anew.
     pub bakes: Vec<(String, u64)>,
+    /// Frames (on the device) with an element other than the cursor put on a plane as it is, with
+    /// one drawn because its format suits no plane, and with one whose plane failed.
+    #[serde(default)]
+    pub scanout: [u64; 3],
     /// Each display's frames on their own; the summary above is the main display's.
     #[serde(default)]
     pub outputs: Vec<OutputPerf>,

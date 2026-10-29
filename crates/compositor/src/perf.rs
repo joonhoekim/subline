@@ -59,6 +59,33 @@ impl Laps {
     }
 }
 
+/// What became of a frame's elements, the cursor aside, on the display's planes.
+#[derive(Clone, Copy, Default)]
+pub struct Scanout {
+    /// Put on a plane as they are, not drawn into the frame.
+    pub planes: u16,
+    /// Drawn because their buffer's format suits no plane.
+    pub unsuited: u16,
+    /// Drawn because putting them on a plane failed.
+    pub failed: u16,
+}
+
+impl Scanout {
+    pub fn of<'a>(ids: impl Iterator<Item = &'a smithay::backend::renderer::element::Id>, states: &smithay::backend::renderer::element::RenderElementStates) -> Self {
+        use smithay::backend::renderer::element::{RenderElementPresentationState as P, RenderingReason as R};
+        let mut s = Self::default();
+        for state in ids.filter_map(|id| states.element_render_state(id.clone())) {
+            match state.presentation_state {
+                P::ZeroCopy => s.planes += 1,
+                P::Rendering { reason: Some(R::FormatUnsupported) } => s.unsuited += 1,
+                P::Rendering { reason: Some(R::ScanoutFailed) } => s.failed += 1,
+                _ => {}
+            }
+        }
+        s
+    }
+}
+
 #[derive(Clone)]
 struct Frame {
     at: Duration,
@@ -68,6 +95,7 @@ struct Frame {
     submit: Option<Duration>,
     gap: Option<Duration>,
     elements: usize,
+    scanout: Scanout,
     queued: bool,
     baked: [bool; 4],
 }
@@ -99,6 +127,7 @@ impl Frame {
             "submit_us": self.submit.map(us),
             "gap_us": self.gap.map(us),
             "elements": self.elements,
+            "scanout": { "planes": self.scanout.planes, "unsuited": self.scanout.unsuited, "failed": self.scanout.failed },
             "queued": self.queued,
             "baked": baked,
             "parts": parts,
@@ -111,6 +140,7 @@ pub struct Presented {
     pub render: Option<Duration>,
     pub submit: Option<Duration>,
     pub elements: usize,
+    pub scanout: Scanout,
     pub queued: bool,
 }
 
@@ -190,6 +220,7 @@ impl Perf {
             submit: presented.submit,
             gap: None,
             elements: presented.elements,
+            scanout: presented.scanout,
             queued: presented.queued,
             baked,
         });
@@ -277,6 +308,7 @@ impl Perf {
             parts,
             slow: slow.len() as u64,
             culprits,
+            scanout: [|s: &Scanout| s.planes > 0, |s: &Scanout| s.unsuited > 0, |s: &Scanout| s.failed > 0].map(|f| self.frames.iter().filter(|fr| f(&fr.scanout)).count() as u64),
             bakes: BAKES
                 .iter()
                 .enumerate()

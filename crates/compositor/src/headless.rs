@@ -263,7 +263,7 @@ impl Canvas {
             Err(_) => (false, None),
         };
         let outcome = if drawn { Outcome::Submitted } else { Outcome::Empty };
-        Rendered { outcome, build, render: Some(rendering.elapsed()), submit: None, elements: elements.len(), states, turning: false }
+        Rendered { outcome, build, render: Some(rendering.elapsed()), submit: None, elements: elements.len(), states, turning: false, scanout: Default::default() }
     }
 }
 
@@ -328,12 +328,12 @@ impl Gpu {
                 }
                 let outcome = if drawn { Outcome::Submitted } else { Outcome::Empty };
                 let submit = drawn.then(|| finishing.elapsed());
-                Rendered { outcome, build, render: Some(render), submit, elements: elements.len(), states: Some(offscreen.unwrap_or(states)), turning }
+                Rendered { outcome, build, render: Some(render), submit, elements: elements.len(), states: Some(offscreen.unwrap_or(states)), turning, scanout: Default::default() }
             }
             Err(err) => {
                 tracing::warn!(%err, "headless frame");
                 canvas.fresh = true;
-                Rendered { outcome: Outcome::Empty, build, render: Some(render), submit: None, elements: elements.len(), states: None, turning }
+                Rendered { outcome: Outcome::Empty, build, render: Some(render), submit: None, elements: elements.len(), states: None, turning, scanout: Default::default() }
             }
         }
     }

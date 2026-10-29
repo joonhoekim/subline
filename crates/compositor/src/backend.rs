@@ -70,11 +70,12 @@ pub struct Rendered {
     pub states: Option<RenderElementStates>,
     /// A rotation is being animated on this display.
     pub turning: bool,
+    pub scanout: crate::perf::Scanout,
 }
 
 impl Rendered {
     pub fn skipped() -> Self {
-        Self { outcome: Outcome::Skipped, build: Duration::ZERO, render: None, submit: None, elements: 0, states: None, turning: false }
+        Self { outcome: Outcome::Skipped, build: Duration::ZERO, render: None, submit: None, elements: 0, states: None, turning: false, scanout: Default::default() }
     }
 }
 

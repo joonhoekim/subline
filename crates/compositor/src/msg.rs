@@ -280,6 +280,8 @@ fn print_perf(s: &PerfStatus) {
     println!("slow frames (work > refresh): {}{}", s.slow, if culprits.is_empty() { String::new() } else { format!("; mostly {}", culprits.join(", ")) });
     let bakes: Vec<String> = s.bakes.iter().map(|(n, c)| format!("{n} {c}")).collect();
     println!("re-baked frames: {}", bakes.join(", "));
+    let [planes, unsuited, failed] = s.scanout;
+    println!("direct scanout (frames): on a plane {planes}, format suits no plane {unsuited}, plane failed {failed}");
     if s.outputs.len() > 1 {
         println!("displays:");
         for o in &s.outputs {

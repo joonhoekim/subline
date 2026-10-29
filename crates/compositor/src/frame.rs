@@ -297,7 +297,7 @@ impl Subline {
             queued = shown,
             "frame"
         );
-        self.perf_frame(output, Presented { render: rendered.render, submit: rendered.submit, elements: rendered.elements, queued: shown });
+        self.perf_frame(output, Presented { render: rendered.render, submit: rendered.submit, elements: rendered.elements, scanout: rendered.scanout, queued: shown });
         let displays: Vec<String> = self.displays.list.iter().map(|d| d.output.name()).chain(self.displays.mirrors.iter().map(|m| m.output.name())).collect();
         self.paint.end_frame(&output.name(), &displays);
         // Giving memory back walks every arena: not inside a frame, only once things rest.

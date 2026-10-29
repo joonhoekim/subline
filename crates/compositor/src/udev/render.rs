@@ -4,7 +4,10 @@
 use std::time::Instant;
 
 use smithay::{
-    backend::drm::compositor::FrameFlags,
+    backend::{
+        drm::compositor::FrameFlags,
+        renderer::element::{Element, Kind},
+    },
     output::Output,
     reexports::drm::control::crtc,
 };
@@ -63,8 +66,10 @@ impl Udev {
         let rendering = Instant::now();
         let mut submit = None;
         let mut states = None;
+        let mut scanout = Default::default();
         let outcome = match surface.compositor.render_frame(renderer, &elements, clear(), FrameFlags::DEFAULT) {
             Ok(frame) if !frame.is_empty => {
+                scanout = crate::perf::Scanout::of(elements.iter().filter(|e| e.kind() != Kind::Cursor).map(|e| e.id()), &frame.states);
                 states = Some(offscreen.unwrap_or(frame.states));
                 let queueing = Instant::now();
                 match surface.compositor.queue_frame(()) {
@@ -89,6 +94,6 @@ impl Udev {
             }
         };
         let render = shading + rendering.elapsed() - submit.unwrap_or_default();
-        Rendered { outcome, build, render: Some(render), submit, elements: elements.len(), states, turning: surface.turn.is_some() }
+        Rendered { outcome, build, render: Some(render), submit, elements: elements.len(), states, turning: surface.turn.is_some(), scanout }
     }
 }
