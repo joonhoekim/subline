@@ -747,6 +747,9 @@ pub struct Settings {
     pub shader_marks: Vec<String>,
     /// `[shaders.values."<name>"]`: knobs turned, by shader.
     pub shader_values: BTreeMap<String, Vec<(String, f64)>>,
+    /// `[shaders.presets.<name>]`: lists with their values the settings app writes in at once;
+    /// the compositor does not read them.
+    pub shader_presets: BTreeMap<String, shaders::Preset>,
     /// `[look.<name>]`: what is turned in look `<name>`, by name, as written: the look's own
     /// numbers (the look knows which it has and how far each goes) and the knobs each look has a
     /// value of its own of (`PER_LOOK`).
@@ -779,7 +782,7 @@ pub fn control_center_tiles_default() -> impl Iterator<Item = &'static str> {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), given: BTreeSet::new(), bindings: Vec::new(), workspace_names: Vec::new(), grid_names: BTreeMap::new(), grid_sizes: BTreeMap::new(), dock_pinned: Vec::new(), home_hidden: Vec::new(), background_image: String::new(), touch_output: String::new(), display_shader: String::new(), shader_chain: Vec::new(), shader_marks: Vec::new(), shader_values: BTreeMap::new(), look_tunes: BTreeMap::new(), control_center_tiles: None, pip_rules: Vec::new(), commands: Vec::new(), saving: false }
+        Self { values: KNOBS.iter().map(|k| (k.key, k.default)).collect(), given: BTreeSet::new(), bindings: Vec::new(), workspace_names: Vec::new(), grid_names: BTreeMap::new(), grid_sizes: BTreeMap::new(), dock_pinned: Vec::new(), home_hidden: Vec::new(), background_image: String::new(), touch_output: String::new(), display_shader: String::new(), shader_chain: Vec::new(), shader_marks: Vec::new(), shader_values: BTreeMap::new(), shader_presets: BTreeMap::new(), look_tunes: BTreeMap::new(), control_center_tiles: None, pip_rules: Vec::new(), commands: Vec::new(), saving: false }
     }
 }
 
@@ -808,40 +811,20 @@ impl Settings {
             };
             for (name, value) in entries {
                 let key = format!("{section}.{name}");
-                if key == "shaders.chain" || key == "shaders.marks" {
-                    match value.as_array() {
-                        Some(list) => {
-                            for item in list {
-                                match item.as_str() {
-                                    Some(n) if !n.trim().is_empty() => if key == "shaders.chain" { settings.shader_chain.push(n.trim().to_owned()) } else { settings.shader_marks.push(n.trim().to_owned()) },
-                                    _ => warnings.push(tr!("warning-not-string", key = key.as_str())),
-                                }
-                            }
-                        }
-                        None => warnings.push(tr!("warning-not-string", key = key.as_str())),
-                    }
+                if key == "shaders.chain" {
+                    settings.shader_chain = shaders::read_chain(value, &key, &mut warnings);
+                    continue;
+                }
+                if key == "shaders.marks" {
+                    settings.shader_marks = shaders::read_chain(value, &key, &mut warnings);
                     continue;
                 }
                 if key == "shaders.values" {
-                    match value.as_table() {
-                        Some(shaders) => {
-                            for (shader, knobs) in shaders {
-                                let Some(knobs) = knobs.as_table() else {
-                                    warnings.push(tr!("config-section-not-table", section = format!("{key}.{shader}")));
-                                    continue;
-                                };
-                                let mut set = Vec::new();
-                                for (knob, v) in knobs {
-                                    match v.as_float().or(v.as_integer().map(|i| i as f64)) {
-                                        Some(v) => set.push((knob.clone(), v)),
-                                        None => warnings.push(tr!("warning-bad-value", key = format!("{key}.{shader}.{knob}"), reason = tr!("value-not-number"))),
-                                    }
-                                }
-                                settings.shader_values.insert(shader.clone(), set);
-                            }
-                        }
-                        None => warnings.push(tr!("config-section-not-table", section = key.as_str())),
-                    }
+                    settings.shader_values = shaders::read_values(value, &key, &mut warnings);
+                    continue;
+                }
+                if key == "shaders.presets" {
+                    settings.shader_presets = shaders::read_presets(value, &key, &mut warnings);
                     continue;
                 }
                 if section == "look" {
@@ -1398,7 +1381,7 @@ pub(crate) fn section_mut<'a>(doc: &'a mut toml_edit::DocumentMut, name: &str) -
 }
 
 /// Takes out `path` and the tables it leaves empty on the way.
-fn remove_path(table: &mut dyn toml_edit::TableLike, path: &[&str]) {
+pub(crate) fn remove_path(table: &mut dyn toml_edit::TableLike, path: &[&str]) {
     match path {
         [] => {}
         [name] => {
