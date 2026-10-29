@@ -144,6 +144,26 @@ fn moving_a_window_trades_tiles_then_crosses_into_the_next_cell() {
 }
 
 #[test]
+fn a_shadow_in_the_next_cell_stays_out_of_the_view() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    let _a = open(&compositor, "test.a", RED.0);
+    let b = TestWindow::open_with_shadow(&compositor.wayland, "test.b", BLUE.0, 12);
+    wait_for("b", || (compositor.focused_app()? == "test.b").then_some(()));
+    compositor.action(Action::MoveColumnRight);
+    assert_eq!(apps(&compositor, 5), ["test.b"]);
+    wait_for("b fills its cell", || (b.drawn_width.load(Ordering::Relaxed) == 1520).then_some(()));
+    compositor.action(Action::FocusColumnLeft);
+    compositor.wait_still();
+    assert_eq!(at(&compositor), (4, View::Ribbon));
+
+    // b's buffer reaches 12 px past its tile, into this cell's right edge.
+    let shot = compositor.screenshot();
+    for x in [1508, 1514, 1519] {
+        assert_eq!(shot.pixel((x, 500)), RED.1, "x {x}: a's, not b's shadow");
+    }
+}
+
+#[test]
 fn three_finger_swipes_go_cell_by_cell_and_stop_at_the_edges() {
     // The traces were held with the bottom port up.
     let compositor = Compositor::start("1520x952");

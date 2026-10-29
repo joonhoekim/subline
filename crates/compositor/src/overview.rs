@@ -752,8 +752,13 @@ impl Scene<'_> {
 
     /// The center of the cell (or column) a window is laid out in, in the space.
     pub fn cell_center(&self, window: &Window, geometry: Rectangle<f64, Logical>) -> Point<f64, Logical> {
-        let cell = self.cells.iter().find(|(w, _)| w == window).map_or(geometry, |(_, c)| c.to_f64());
+        let cell = self.cell(window).unwrap_or(geometry);
         cell.loc + cell.size.downscale(2.0).to_point()
+    }
+
+    /// The cell (or column) a window is laid out in, in the space.
+    pub fn cell(&self, window: &Window) -> Option<Rectangle<f64, Logical>> {
+        self.cells.iter().find(|(w, _)| w == window).map(|(_, c)| c.to_f64())
     }
 
     /// How far the spreading moves what is anchored at `anchor`.

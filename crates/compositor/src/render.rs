@@ -109,6 +109,7 @@ impl Subline {
         let (zoom, alpha) = fade.map_or((zoom, alpha), |(p, lean)| (zoom * lean, alpha * p as f32));
         let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
         let scale = Scale::from(scale);
+        let at_rest = zoom > 0.999;
         let windows: Vec<_> = space.elements().rev().filter(|w| scene.laid_out_here(w)).cloned().collect();
         let over_windows = elements.len();
         let grow = settings.number("gesture.window_grow");
@@ -138,7 +139,14 @@ impl Subline {
             let origin = target.to_physical_precise_round(scale);
             let lift = tiles.scale(&window, now);
             let (zoom, alpha) = (zoom * lift, alpha * crate::tiles::lifted_alpha(lift));
-            let content = Rectangle::new(target + (geometry.loc - loc).upscale(zoom), geometry.size.upscale(zoom));
+            let drawn = |r: Rectangle<f64, Logical>| Rectangle::new(target + (r.loc - loc).upscale(zoom), r.size.upscale(zoom));
+            let content = drawn(geometry);
+            // At rest a window shows only in its own cell: a shadow past it would reach into the
+            // cell beside it, maybe the view of the display at hand.
+            let cell = at_rest.then(|| scene.cell(&window)).flatten().map(drawn).filter(|cell| {
+                let bbox = window.bbox().to_f64();
+                !cell.contains_rect(drawn(Rectangle::new(loc + bbox.loc, bbox.size)))
+            });
             let laid = Rectangle::new(content.loc, crate::window_fades::laid_size(&window).upscale(zoom));
             let turned = window_fades.turns(&window).then(|| window_fades.turned(&window, laid, now)).flatten();
             let late = turned.is_none().then(|| window_fades.late_elements(renderer, &window, content, laid, scale.x, alpha, now)).flatten();
@@ -159,7 +167,7 @@ impl Subline {
             if popup_window.as_ref() == Some(&window) {
                 elements.extend(input_method.popup_elements(renderer, origin, scale, zoom, alpha));
             }
-            elements.extend(window_elements(renderer, &window, origin, scale, alpha, zoom, content));
+            elements.extend(window_elements(renderer, &window, origin, scale, alpha, zoom, cut(&window, content, cell)));
         }
         let offset = (motion.0.value(now).round(), motion.1.value(now).round()).into();
         elements.splice(over_windows..over_windows, window_fades.ghost_elements(renderer, &here.output, false, now, scale.x, alpha, offset, grow));
@@ -197,7 +205,7 @@ impl Subline {
             return late;
         }
         let origin = target.to_physical_precise_round(Scale::from(scale));
-        window_elements(renderer, window, origin, Scale::from(scale), alpha, zoom, content)
+        window_elements(renderer, window, origin, Scale::from(scale), alpha, zoom, cut(window, content, None))
     }
 
     /// Behind all on display `here`, wherever the ribbon does not cover it.
@@ -239,15 +247,24 @@ impl Subline {
     }
 }
 
-/// `window` drawn from `origin` at `zoom`; one laid out larger than its tile is cut to
-/// `content`, the tile as drawn, while its popups go past it.
-fn window_elements<R>(renderer: &mut R, window: &Window, origin: Point<i32, Physical>, scale: Scale<f64>, alpha: f32, zoom: f64, content: Rectangle<f64, Logical>) -> Vec<ShellElement<R>>
+/// Where `window`'s surfaces are cut, as drawn: one laid out larger than its tile to `content`,
+/// the tile; and to `cell` when given.
+fn cut(window: &Window, content: Rectangle<f64, Logical>, cell: Option<Rectangle<f64, Logical>>) -> Option<Rectangle<f64, Logical>> {
+    let tile = crate::state::tile_cut(window).map(|_| content);
+    match (tile, cell) {
+        (Some(tile), Some(cell)) => Some(tile.intersection(cell).unwrap_or(Rectangle::new(tile.loc, (0.0, 0.0).into()))),
+        (tile, cell) => tile.or(cell),
+    }
+}
+
+/// `window` drawn from `origin` at `zoom`, its surfaces cut to `cut` while its popups go past it.
+fn window_elements<R>(renderer: &mut R, window: &Window, origin: Point<i32, Physical>, scale: Scale<f64>, alpha: f32, zoom: f64, cut: Option<Rectangle<f64, Logical>>) -> Vec<ShellElement<R>>
 where
     R: ImportAll + ImportMem,
     R::TextureId: Clone + Send + 'static,
 {
     let rescale = |e| RescaleRenderElement::from_element(e, origin, zoom);
-    let Some(toplevel) = window.toplevel().filter(|_| crate::state::tile_cut(window).is_some()) else {
+    let (Some(toplevel), Some(cut)) = (window.toplevel(), cut) else {
         return surface_elements(renderer, window, origin, scale, alpha).into_iter().map(|e| ShellElement::Window(rescale(e))).collect();
     };
     let surface = toplevel.wl_surface();
@@ -258,7 +275,7 @@ where
         })
         .map(|e| ShellElement::Window(rescale(e)))
         .collect();
-    let crop = content.to_physical_precise_round(scale);
+    let crop = cut.to_physical_precise_round(scale);
     elements.extend(
         render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<R>>(renderer, surface, origin, scale, alpha, Kind::Unspecified)
             .into_iter()
