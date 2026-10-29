@@ -472,3 +472,21 @@ impl Subline {
         elements
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use smithay::backend::renderer::element::{Id, RenderElementPresentationState as P, RenderElementState, RenderElementStates, RenderingReason as R};
+
+    use super::Scanout;
+
+    #[test]
+    fn scanout_counts_planes_and_why_elements_were_drawn() {
+        let ids: Vec<Id> = (0..5).map(|_| Id::new()).collect();
+        let states = [P::ZeroCopy, P::ZeroCopy, P::Rendering { reason: Some(R::FormatUnsupported) }, P::Rendering { reason: Some(R::ScanoutFailed) }, P::Rendering { reason: None }];
+        let states = RenderElementStates { states: ids.iter().cloned().zip(states).map(|(id, presentation_state)| (id, RenderElementState { visible_area: 1, presentation_state, needs_capture: false })).collect() };
+        let s = Scanout::of(ids.iter(), &states);
+        assert_eq!((s.planes, s.unsuited, s.failed), (2, 1, 1));
+        let s = Scanout::of(ids[2..].iter(), &states);
+        assert_eq!(s.planes, 0, "only the elements asked about");
+    }
+}
