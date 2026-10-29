@@ -334,6 +334,7 @@ impl Subline {
             }
             Request::Outputs => Ok(Response::Outputs(self.outputs_state())),
             Request::AppShortcuts => Ok(Response::AppShortcuts(self.app_shortcuts_state())),
+            Request::Shaders => Ok(Response::Shaders(self.shader_states())),
             Request::AppShortcutRemove { app_id, id } => self.app_shortcut_remove(&app_id, &id).map(|()| Response::Handled),
             Request::ClipboardList => Ok(Response::Clipboard(self.clipboard_list())),
             Request::ClipboardClear => {

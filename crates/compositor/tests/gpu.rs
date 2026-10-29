@@ -104,6 +104,42 @@ fn a_screen_shader_runs_on_the_gpu() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Shaders in a chain run in turn, each on the one before's picture, the right way up; a knob
+/// turned in the settings is the value the shader runs with.
+#[test]
+fn a_chain_of_shaders_runs_in_turn_with_its_knobs() {
+    let dir = std::env::temp_dir().join(format!("subline-test-chain-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let head = "precision mediump float;\nvarying vec2 v_texcoord;\nuniform sampler2D tex;\n";
+    let invert = dir.join("invert.frag");
+    std::fs::write(&invert, format!("{head}void main() {{ vec4 c = texture2D(tex, v_texcoord); gl_FragColor = vec4(1.0 - c.rgb, 1.0); }}\n")).unwrap();
+    // Red over the top half (v_texcoord is y up), as strong as the knob says.
+    let top = dir.join("top.frag");
+    std::fs::write(&top, format!("// top.frag — the top half red\n#define RED 1.0 // @0..1 how red\n{head}void main() {{ vec4 c = texture2D(tex, v_texcoord); gl_FragColor = v_texcoord.y > 0.5 ? vec4(RED, 0.0, 0.0, 1.0) : c; }}\n")).unwrap();
+    let config = |red: &str| format!("version = 1\n[shaders]\nchain = [\"{}\", \"{}\"]\n[shaders.values.\"{}\"]\nRED = {red}\n", invert.display(), top.display(), top.display());
+    let Some(compositor) = Compositor::start_gpu("1280x800", &[], Some(&config("1.0"))) else { return };
+    let _window = TestWindow::open(&compositor.wayland, "test.a", 0xff3060c0);
+    wait_for("a", || (compositor.focused_app()? == "test.a").then_some(()));
+    compositor.wait_still();
+    wait_for("the top red", || near(compositor.shown().pixel((640, 200)), [0xff, 0, 0], 1).then_some(()));
+    wait_for("the bottom inverted by the first", || near(compositor.shown().pixel((640, 600)), [0xcf, 0x9f, 0x3f], 1).then_some(()));
+    compositor.configure(&config("0.5"));
+    wait_for("the knob", || near(compositor.shown().pixel((640, 200)), [0x80, 0, 0], 2).then_some(()));
+
+    // One that does not compile is left out, and the others still run; the IPC says why.
+    let broken = dir.join("broken.frag");
+    std::fs::write(&broken, format!("{head}void main() {{ gl_FragColor = nothing; }}\n")).unwrap();
+    compositor.configure(&format!("version = 1\n[shaders]\nchain = [\"{}\", \"{}\", \"missing\"]\n", broken.display(), invert.display()));
+    wait_for("the rest", || near(compositor.shown().pixel((640, 600)), [0xcf, 0x9f, 0x3f], 1).then_some(()));
+    let states = wait_for("the states", || match compositor.send(Request::Shaders) {
+        Response::Shaders(s) if s.len() == 3 && s[0].error.is_some() => Some(s),
+        _ => None,
+    });
+    assert_eq!((states[1].error.as_deref(), states[2].name.as_str()), (None, "missing"));
+    assert!(states[2].error.is_some(), "a missing file says so");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Ctrl+Alt+Shift+Esc sets the user's shader aside and brings it back, locked or not; so does
 /// the action. The lock is drawn without it unless `display.shader_lock`.
 #[test]

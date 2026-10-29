@@ -1,5 +1,7 @@
-//! The screen shader (`display.shader`): each display's frame is drawn offscreen, then to the
-//! screen through a fragment shader of the user's, as Hyprland's `decoration:screen_shader`.
+//! The screen shaders (`[shaders] chain`, or `display.shader` alone): each display's frame is drawn
+//! offscreen, then through each fragment shader of the user's in turn (a texture each between),
+//! the last to the screen, as Hyprland's `decoration:screen_shader`. Knobs (`#define`s with a
+//! range, `subline_config::shaders`) are set in the source before it compiles.
 //! Hyprland's shaders run as they are: `v_texcoord` (0..1, y up), `tex`, `time`, `screen_size`
 //! (also `fullSize`, `screenSize`), `wl_output`, `pointer_position`, `pointer_pressed_positions`
 //! and `pointer_pressed_times`; GLSL ES 3.00 sources are brought down to the 1.00 the renderer's
@@ -8,11 +10,11 @@
 //! The screen's colour (`color/`) goes through here too where a display's hardware does not
 //! take it: after the user's shader in the same pass, or alone.
 
-use std::{collections::VecDeque, path::PathBuf, sync::Arc, time::Instant};
+use std::{collections::VecDeque, sync::Arc, time::Instant};
 
 use smithay::{
     backend::renderer::{
-        Bind, Offscreen,
+        Bind, Frame as _, Offscreen, Renderer as _,
         damage::OutputDamageTracker,
         element::{Element, Id, Kind, RenderElement, RenderElementStates},
         gles::{GlesError, GlesFrame, GlesRenderer, GlesTexProgram, GlesTexture, Uniform, UniformName, UniformType},
@@ -249,13 +251,30 @@ fn across(at: Point<f64, Logical>, view: Rectangle<i32, Logical>) -> (f32, f32) 
     (x as f32, (1.0 - y) as f32)
 }
 
-/// The shader the settings name, loaded.
+/// One shader the settings name, loaded.
+struct Loaded {
+    name: String,
+    watch: Watch,
+    prepared: Option<Arc<Prepared>>,
+    /// Why it does not run: it did not load, or (as the backend says) compile.
+    error: Option<String>,
+}
+
+/// The shaders as the settings give them.
+#[derive(Default, PartialEq)]
+struct Wanted {
+    names: Vec<String>,
+    /// Each one's knobs turned.
+    values: Vec<Vec<(String, f64)>>,
+    /// Motion knobs at 0.
+    still: bool,
+}
+
+/// The shaders the settings name, loaded.
 #[derive(Default)]
 pub struct ScreenShader {
-    /// As the settings give it.
-    path: String,
-    watch: Option<Watch>,
-    current: Option<Arc<Prepared>>,
+    wanted: Wanted,
+    stages: Vec<Loaded>,
     /// Counts loads, so a backend compiles each once.
     generation: u64,
     loaded: Option<Instant>,
@@ -264,59 +283,70 @@ pub struct ScreenShader {
     aside: bool,
 }
 
-/// One display's frame through the shader, as common code hands it to the backend.
+/// One display's frame through the shaders, as common code hands it to the backend.
 pub struct Pass {
-    pub prepared: Arc<Prepared>,
+    pub stages: Vec<Arc<Prepared>>,
     pub generation: u64,
     pub inputs: Inputs,
     pub size: Size<i32, Physical>,
 }
 
-fn expand(path: &str) -> PathBuf {
-    match path.strip_prefix("~/") {
-        Some(rest) => std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(rest),
-        None => PathBuf::from(path),
-    }
-}
-
 impl Subline {
-    /// After the settings change: loads the shader they name, or none.
+    /// After the settings change: loads the shaders they name, or none.
     pub fn shader_configure(&mut self) {
-        let path = self.settings.display_shader.clone();
-        if path == self.shader.path {
+        let names = self.settings.screen_shaders();
+        let values = names.iter().map(|n| self.settings.shader_values(n).to_vec()).collect();
+        let wanted = Wanted { names, values, still: self.settings.flag("appearance.reduce_motion") };
+        if wanted == self.shader.wanted {
             return;
         }
-        self.shader.path = path;
-        self.shader.watch = (!self.shader.path.is_empty()).then(|| Watch::new(expand(&self.shader.path)));
+        if wanted.names != self.shader.wanted.names {
+            self.shader.stages = wanted.names.iter().map(|name| Loaded { name: name.clone(), watch: Watch::new(subline_config::shaders::path(name)), prepared: None, error: None }).collect();
+        }
+        self.shader.wanted = wanted;
         self.shader_load();
     }
 
-    /// The file changed: loads it again.
+    /// A file changed: loads them again.
     pub fn shader_poll(&mut self) {
-        if self.shader.watch.as_mut().is_some_and(|w| w.changed()) {
+        let mut changed = false;
+        for stage in &mut self.shader.stages {
+            changed |= stage.watch.changed();
+        }
+        if changed {
             self.shader_load();
         }
     }
 
     fn shader_load(&mut self) {
-        let was = self.shader.current.take();
+        let was = self.shader.stages.iter().any(|s| s.prepared.is_some());
         self.shader.generation += 1;
-        if !self.shader.path.is_empty() {
+        let Wanted { values, still, .. } = &self.shader.wanted;
+        for (stage, values) in self.shader.stages.iter_mut().zip(values) {
+            stage.prepared = None;
+            stage.error = None;
             if !self.caps.shader {
-                tracing::info!(path = self.shader.path, "screen shader: not on this backend (GLES only), ignored");
-                return;
+                tracing::info!(name = stage.name, "screen shader: not on this backend (GLES only), ignored");
+                stage.error = Some("GLES only".into());
+                continue;
             }
-            let path = expand(&self.shader.path);
-            match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|s| prepare(&s)) {
+            let path = subline_config::shaders::path(&stage.name);
+            match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|s| prepare(&subline_config::shaders::apply(&s, values, *still))) {
                 Ok(prepared) => {
                     tracing::info!(path = %path.display(), animated = prepared.animated, "screen shader");
-                    self.shader.current = Some(Arc::new(prepared));
-                    self.shader.loaded = Some(Instant::now());
+                    stage.prepared = Some(Arc::new(prepared));
                 }
-                Err(err) => tracing::warn!(path = %path.display(), %err, "screen shader: off"),
+                Err(err) => {
+                    tracing::warn!(path = %path.display(), %err, "screen shader: left out");
+                    stage.error = Some(err);
+                }
             }
         }
-        if was.is_some() || self.shader.current.is_some() {
+        let now = self.shader.stages.iter().any(|s| s.prepared.is_some());
+        if now && !was {
+            self.shader.loaded = Some(Instant::now());
+        }
+        if was || now {
             self.request_redraw();
         }
     }
@@ -330,29 +360,52 @@ impl Subline {
     /// The user's shader set aside, or back. The screen's colour stays.
     pub fn shader_flip(&mut self) {
         self.shader.aside = !self.shader.aside;
-        tracing::info!(aside = self.shader.aside, path = self.shader.path, "screen shader: toggled");
+        tracing::info!(aside = self.shader.aside, "screen shader: toggled");
         self.request_redraw();
+    }
+
+    /// The shaders named, in order, each running or why not.
+    pub fn shader_states(&self) -> Vec<subline_ipc::ShaderState> {
+        self.shader.stages.iter().map(|s| subline_ipc::ShaderState { name: s.name.clone(), error: s.error.clone() }).collect()
+    }
+
+    /// The backend could not compile these of `generation`'s shaders, by place among those that
+    /// loaded.
+    pub fn shader_compiled(&mut self, generation: u64, failed: &[(usize, String)]) {
+        if generation != self.shader.generation {
+            return;
+        }
+        let loaded = self.shader.stages.iter_mut().filter(|s| s.prepared.is_some());
+        for (i, stage) in loaded.enumerate() {
+            if let Some((_, err)) = failed.iter().find(|(at, _)| *at == i) {
+                stage.error = Some(err.clone());
+            }
+        }
     }
 
     /// A shader is named where one can run: control center's tile is there.
     pub fn shader_set(&self) -> bool {
-        self.caps.shader && !self.shader.path.is_empty()
+        self.caps.shader && !self.shader.stages.is_empty()
     }
 
-    /// Drawn (not set aside), or none while the shader named did not load.
+    /// Drawn (not set aside), or none while no shader named loaded.
     pub fn shader_on(&self) -> Option<bool> {
-        self.shader.current.as_ref().map(|_| !self.shader.aside)
+        self.shader.stages.iter().any(|s| s.prepared.is_some()).then_some(!self.shader.aside)
     }
 
-    /// The shader as it draws now: not set aside, and not on the lock unless the settings say.
-    fn shader_current(&self) -> Option<&Arc<Prepared>> {
+    /// The shaders as they draw now, in order: not set aside, and not on the lock unless the
+    /// settings say.
+    fn shader_current(&self) -> Vec<Arc<Prepared>> {
         let held = self.shader.aside || (self.lock.locked && !self.settings.flag("display.shader_lock"));
-        self.shader.current.as_ref().filter(|_| !held)
+        if held {
+            return Vec::new();
+        }
+        self.shader.stages.iter().filter_map(|s| s.prepared.clone()).collect()
     }
 
     /// A finger or a button went down at `at`.
     pub fn shader_press(&mut self, at: Point<f64, Logical>) {
-        if self.shader.current.is_none() {
+        if self.shader_on().is_none() {
             return;
         }
         self.shader.presses.push_front((at, Instant::now()));
@@ -371,15 +424,16 @@ impl Subline {
     /// What `output`'s frame goes through, if a shader is on or the colour needs one.
     /// A shader that reads the time (or the presses' ages) changes the screen every frame.
     pub fn shader_animated(&self) -> bool {
-        self.caps.shader && self.shader_current().is_some_and(|p| p.animated)
+        self.caps.shader && self.shader_current().iter().any(|p| p.animated)
     }
 
     pub fn shader_pass(&self, output: &Output, scale: f64) -> Option<Pass> {
         let tint = if self.caps.shader { self.shader_tint(output) } else { Tint::default() };
-        let (prepared, generation) = match self.shader_current().cloned() {
-            Some(prepared) => (prepared, self.shader.generation),
-            None if !tint.is_plain() => (plain(), 0),
-            None => return None,
+        let current = self.shader_current();
+        let (stages, generation) = match current.is_empty() {
+            false => (current, self.shader.generation),
+            true if !tint.is_plain() => (vec![plain()], 0),
+            true => return None,
         };
         let view = self.space.output_geometry(output)?;
         let size = view.size.to_f64().to_physical(scale).to_i32_round();
@@ -395,7 +449,7 @@ impl Subline {
             never: now.duration_since(self.start_time).as_secs_f32(),
             tint,
         };
-        Some(Pass { prepared, generation, inputs, size })
+        Some(Pass { stages, generation, inputs, size })
     }
 }
 
@@ -411,6 +465,9 @@ struct Frame {
     last: Option<Inputs>,
     /// What each recent commit changed; None for the whole frame.
     history: VecDeque<(CommitCounter, Option<Vec<Rectangle<i32, Physical>>>)>,
+    /// The frame through each shader but the last, in order, as of `drawn`.
+    between: Vec<GlesTexture>,
+    drawn: Option<CommitCounter>,
 }
 
 /// Commits whose damage is kept, as many as buffers a display goes round.
@@ -419,7 +476,10 @@ const HISTORY: usize = 4;
 /// The backend's side: the compiled program and each display's offscreen frame.
 #[derive(Default)]
 pub struct Stage {
-    program: Option<(u64, Option<GlesTexProgram>)>,
+    /// Each shader's program, in order, compiled for a generation; None where one did not.
+    programs: Option<(u64, Vec<Option<GlesTexProgram>>)>,
+    /// Those that did not compile, by place, and why; taken once.
+    pub failed: Option<(u64, Vec<(usize, String)>)>,
     offscreen: Vec<Frame>,
 }
 
@@ -437,17 +497,36 @@ impl Stage {
             self.forget(output);
             return None;
         };
-        if self.program.as_ref().is_none_or(|(g, _)| *g != pass.generation) {
-            let program = renderer.compile_custom_texture_shader(&with_color(&pass.prepared.glsl), &uniform_names());
-            let program = program.inspect_err(|err| tracing::warn!(?err, "screen shader: does not compile, off")).ok();
-            self.program = Some((pass.generation, program));
+        if self.programs.as_ref().is_none_or(|(g, _)| *g != pass.generation) {
+            let mut failed = Vec::new();
+            let programs = pass
+                .stages
+                .iter()
+                .enumerate()
+                .map(|(i, p)| {
+                    renderer
+                        .compile_custom_texture_shader(&with_color(&p.glsl), &uniform_names())
+                        .inspect_err(|err| {
+                            tracing::warn!(?err, "screen shader: does not compile, left out");
+                            failed.push((i, format!("{err}")));
+                        })
+                        .ok()
+                })
+                .collect();
+            self.programs = Some((pass.generation, programs));
+            self.failed = Some((pass.generation, failed));
             for o in &mut self.offscreen {
                 o.last = None;
+                o.drawn = None;
             }
         }
-        let program = self.program.as_ref()?.1.clone()?;
-        match self.draw(renderer, output, pass.size, scale, elements, &pass) {
-            Ok((o, states)) => Some((ShaderElement { id: o.id.clone(), commit: o.commit, texture: o.texture.clone(), size: pass.size, program, uniforms: pass.inputs.uniforms(), history: o.history.iter().cloned().collect() }, states)),
+        let programs: Vec<GlesTexProgram> = self.programs.as_ref()?.1.iter().flatten().cloned().collect();
+        let (last, between) = programs.split_last()?;
+        match self.draw(renderer, output, pass.size, scale, elements, &pass, between) {
+            Ok((o, states)) => {
+                let texture = o.between.last().unwrap_or(&o.texture).clone();
+                Some((ShaderElement { id: o.id.clone(), commit: o.commit, texture, size: pass.size, program: last.clone(), uniforms: pass.inputs.uniforms(), history: o.history.iter().cloned().collect() }, states))
+            }
             Err(err) => {
                 tracing::warn!(?err, "screen shader: offscreen frame");
                 self.forget(output);
@@ -456,14 +535,15 @@ impl Stage {
         }
     }
 
-    fn draw<E: RenderElement<GlesRenderer>>(&mut self, renderer: &mut GlesRenderer, output: &Output, size: Size<i32, Physical>, scale: f64, elements: &[E], pass: &Pass) -> Result<(&Frame, RenderElementStates), GlesError> {
+    #[allow(clippy::too_many_arguments)]
+    fn draw<E: RenderElement<GlesRenderer>>(&mut self, renderer: &mut GlesRenderer, output: &Output, size: Size<i32, Physical>, scale: f64, elements: &[E], pass: &Pass, between: &[GlesTexProgram]) -> Result<(&Frame, RenderElementStates), GlesError> {
         let i = match self.offscreen.iter().position(|o| &o.output == output && o.size == size) {
             Some(i) => i,
             None => {
                 self.offscreen.retain(|o| &o.output != output);
                 let texture: GlesTexture = renderer.create_buffer(smithay::backend::allocator::Fourcc::Abgr8888, (size.w, size.h).into())?;
                 let damage = OutputDamageTracker::new(size, scale, Transform::Flipped180);
-                self.offscreen.push(Frame { output: output.clone(), texture, size, damage, fresh: true, id: Id::new(), commit: CommitCounter::default(), last: None, history: VecDeque::new() });
+                self.offscreen.push(Frame { output: output.clone(), texture, size, damage, fresh: true, id: Id::new(), commit: CommitCounter::default(), last: None, history: VecDeque::new(), between: Vec::new(), drawn: None });
                 self.offscreen.len() - 1
             }
         };
@@ -478,16 +558,37 @@ impl Stage {
         o.fresh = false;
         let steady = pass.inputs.steady();
         let uniforms = o.last.as_ref() != Some(&steady);
-        if damage.is_some() || pass.prepared.animated || uniforms {
+        let animated = pass.stages.iter().any(|p| p.animated);
+        if damage.is_some() || animated || uniforms {
             o.commit.increment();
-            // Through a shader that reads only each pixel's own, the frame's damage is the screen's.
-            let whole = fresh || uniforms || pass.prepared.animated || !pass.prepared.local;
+            // Through shaders that read only each pixel's own, the frame's damage is the screen's.
+            let whole = fresh || uniforms || animated || pass.stages.iter().any(|p| !p.local);
             o.history.push_back((o.commit, if whole { None } else { damage }));
             if o.history.len() > HISTORY {
                 o.history.pop_front();
             }
         }
         o.last = Some(steady);
+        if o.between.len() != between.len() {
+            o.between = (0..between.len()).map(|_| renderer.create_buffer(smithay::backend::allocator::Fourcc::Abgr8888, (size.w, size.h).into())).collect::<Result<_, _>>()?;
+            o.drawn = None;
+        }
+        if o.drawn != Some(o.commit) {
+            // Colour is the last shader's: those before it pass the frame's as it is.
+            let uniforms = Inputs { tint: Tint::default(), ..pass.inputs.clone() }.uniforms();
+            let whole = Rectangle::from_size(size);
+            let src = Rectangle::from_size((size.w as f64, size.h as f64).into());
+            for (i, program) in between.iter().enumerate() {
+                let (done, rest) = o.between.split_at_mut(i);
+                let from = done.last().unwrap_or(&o.texture).clone();
+                let mut target = renderer.bind(&mut rest[0])?;
+                // Kept upside down as the offscreen frame is, so each shader sees it alike.
+                let mut frame = renderer.render(&mut target, size, Transform::Flipped180)?;
+                frame.render_texture_from_to(&from, src, whole, &[whole], &[], Transform::Normal, 1.0, Some(program), &uniforms)?;
+                let _ = frame.finish()?;
+            }
+            o.drawn = Some(o.commit);
+        }
         Ok((o, states))
     }
 }
@@ -707,7 +808,7 @@ void main() {
 
         fn pass(source: &str, generation: u64) -> Pass {
             let inputs = Inputs { time: 0.0, size: (W as f32, H as f32), output: 0, pointer: (0.25, 0.75), presses: Vec::new(), never: 10.0, tint: Tint::default() };
-            Pass { prepared: Arc::new(prepare(source).unwrap()), generation, inputs, size: (W, H).into() }
+            Pass { stages: vec![Arc::new(prepare(source).unwrap())], generation, inputs, size: (W, H).into() }
         }
 
         /// Red over blue: the top half red.

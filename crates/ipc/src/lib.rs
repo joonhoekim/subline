@@ -117,6 +117,8 @@ pub enum Request {
     },
     /// The shortcuts apps bound through the portal, by app.
     AppShortcuts,
+    /// The screen shaders the settings name, in order, and whether each runs.
+    Shaders,
     /// Forgets an app's shortcut; its live sessions hear the change.
     AppShortcutRemove { app_id: String, id: String },
     /// The clipboard history, newest first.
@@ -136,6 +138,14 @@ pub enum ShareTarget {
     Display(String),
     /// A window, by its ext-foreign-toplevel-list identifier.
     Window(String),
+}
+
+/// A screen shader the settings name: running, or why not.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShaderState {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 /// A shortcut an app bound, and the keys it has (none: asked for, but not given any).
@@ -297,6 +307,7 @@ pub enum Response {
     HomeFound(Vec<HomeRow>),
     Chosen(Option<ShareTarget>),
     AppShortcuts(Vec<AppShortcut>),
+    Shaders(Vec<ShaderState>),
     Clipboard(Vec<ClipboardEntry>),
 }
 

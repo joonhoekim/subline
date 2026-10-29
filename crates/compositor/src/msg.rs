@@ -7,6 +7,7 @@ const USAGE: &str = "usage: subline msg version|state|bindings|events|outputs|sc
        subline msg restart [binary]   (waits until the restarted compositor answers; into another binary if given)
        subline msg choose-share [--dmenu]   (the screen sharing picker; xdg-desktop-portal-wlr's chooser_cmd)
        subline msg app-shortcuts|app-shortcut-remove <app-id> <id>
+       subline msg shaders   (the screen shaders in order, and why one does not run)
        subline msg key <key>...   (a key's name or what it types, or a combo: up enter esc a ctrl+v super+shift+s)
        subline msg clipboard list|clear|pick <n>
   actions: focus-column-left focus-column-right focus-workspace-up focus-workspace-down
@@ -41,6 +42,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         [cmd] if cmd == "choose-share" => return choose_share(false),
         [cmd, flag] if cmd == "choose-share" && flag == "--dmenu" => return choose_share(true),
         [cmd] if cmd == "app-shortcuts" => Request::AppShortcuts,
+        [cmd] if cmd == "shaders" => Request::Shaders,
         [cmd, app_id, id] if cmd == "app-shortcut-remove" => Request::AppShortcutRemove { app_id: app_id.clone(), id: id.clone() },
         [cmd, keys @ ..] if cmd == "key" && !keys.is_empty() => return press_keys(keys),
         [cmd, sub] if cmd == "clipboard" && sub == "list" => Request::ClipboardList,
@@ -106,6 +108,11 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         Response::AppShortcuts(shortcuts) => {
             for s in shortcuts {
                 println!("{}\t{}\t{}\t{}{}", s.app_id, s.id, s.trigger.as_deref().unwrap_or("-"), s.description, if s.live { "" } else { "  (not running)" });
+            }
+        }
+        Response::Shaders(shaders) => {
+            for s in shaders {
+                println!("{}\t{}", s.name, s.error.as_deref().unwrap_or("ok"));
             }
         }
         Response::Clipboard(entries) => {
