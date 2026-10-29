@@ -265,6 +265,20 @@ DRM 검사로 찾은 것(2026-10-13): 작은 디스플레이(1024x768이나 800x
 - Smithay는 `Kind::ScanoutCandidate`인 요소만 오버레이 평면에 올리고, 기본 평면에는 화면과 같은 형식의 버퍼만 올린다. 창 자신의 표면은 `ScanoutCandidate`이고 팝업은 아니다(`render::surface_elements`).
 - `mpv --vo=dmabuf-wayland`는 소프트웨어 디코딩 프레임을 dmabuf로 올리지 못해 이 시험에 쓰지 않는다.
 
+같은 날 mn56(AMD Phoenix, DP-1 1920×1080, 회전 없음)에서 같은 시험:
+
+| 무엇이 있었나 | 평면에 올라간 프레임 | 평면에 올리다 실패 | GPU 그리기 p50 |
+| --- | --- | --- | --- |
+| 화면 셰이더(`display.shader`) 켬 | 0 | 0 | 0.32 ms |
+| 셰이더를 비켜 둠, 창 표면이 후보 | 0 | 443 / 537 | 0.28 ms |
+| 더해 dmabuf 피드백(스캔아웃 tranche) | 0 | 502 / 566 | 0.47 ms |
+| 더해 기본 평면에 다른 형식 허용(지금) | 270 / 459 | 33 | 0.04 ms |
+
+- 화면 셰이더가 켜져 있으면 프레임을 오프스크린에 그리므로 평면을 쓰지 않는다(예상대로).
+- mpv는 AMD에서 10비트(`AB30`)에 렌더링용 압축(DCC) modifier로 그린다. 그 버퍼는 평면에 올리면 실패한다. 표면이 평면에 올라갔거나 올리다 실패하면 그 표면에 스캔아웃 tranche(디스플레이 평면이 받는 형식과 modifier를 앞세운 dmabuf 피드백)를 보낸다. 받은 mpv는 다른 modifier로 다시 할당한다. 처음 33 프레임의 실패가 그 전이다.
+- 화면의 swapchain은 `AR24`라 `FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT`만으로는 `AB30` 버퍼가 기본 평면에 가지 못하고, AMD의 오버레이 평면은 이 경우 커널의 원자적 검사를 지나지 못했다. `ALLOW_PRIMARY_PLANE_SCANOUT_ANY`로 기본 평면에 그 형식 그대로 올린다(Smithay가 먼저 시험 커밋을 하므로 안 되면 합성으로 돌아간다).
+- 커널이 거절하는 까닭은 `echo 0x14 | sudo tee /sys/module/drm/parameters/debug`(atomic·KMS)를 1~2초만 켜고 `dmesg`로 본다(끝나면 0). 옆 칸 창의 그림자 10 px가 화면 끝에 걸쳐 오버레이 후보가 되면 AMD가 "Viewport width 10 smaller than 24"로 거절한다: 그 요소만 합성으로 돌아간다.
+
 ### 로그인 없이
 
 바이너리를 바꾼 뒤의 길은 위의 제자리 다시 시작이 먼저다. 그것이 안 될 때(실패해 로그인 화면으로 떨어졌을 때, 이 기능 전의 세션) 로그인을 사람 없이 하는 다른 길은 greetd의 `[initial_session]`이다. greetd는 시작할 때 한 번 이 명령을 그 사용자로 비밀번호 없이 띄우고, 그 세션이 끝나면 평소의 로그인 화면(`[default_session]`)을 보인다.

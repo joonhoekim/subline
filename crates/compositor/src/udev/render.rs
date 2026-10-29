@@ -67,7 +67,8 @@ impl Udev {
         let mut submit = None;
         let mut states = None;
         let mut scanout = Default::default();
-        let outcome = match surface.compositor.render_frame(renderer, &elements, clear(), FrameFlags::DEFAULT) {
+        // A client's buffer may scan out on the primary plane in its own format (10-bit video on AMD).
+        let outcome = match surface.compositor.render_frame(renderer, &elements, clear(), FrameFlags::DEFAULT | FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT_ANY) {
             Ok(frame) if !frame.is_empty => {
                 scanout = crate::perf::Scanout::of(elements.iter().filter(|e| e.kind() != Kind::Cursor).map(|e| e.id()), &frame.states);
                 states = Some(offscreen.unwrap_or(frame.states));
@@ -94,6 +95,6 @@ impl Udev {
             }
         };
         let render = shading + rendering.elapsed() - submit.unwrap_or_default();
-        Rendered { outcome, build, render: Some(render), submit, elements: elements.len(), states, turning: surface.turn.is_some(), scanout }
+        Rendered { outcome, build, render: Some(render), submit, elements: elements.len(), states, turning: surface.turn.is_some(), scanout, feedback: surface.feedback.clone() }
     }
 }

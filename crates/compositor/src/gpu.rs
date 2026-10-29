@@ -14,7 +14,7 @@ use smithay::{
         },
     },
     output::Output,
-    wayland::dmabuf::DmabufFeedbackBuilder,
+    wayland::dmabuf::{DmabufFeedback, DmabufFeedbackBuilder},
 };
 
 use crate::{rotation::Rotation, state::Subline, turn::Turn};
@@ -98,4 +98,27 @@ pub fn dmabuf_global(sub: &mut Subline, renderer: &GlesRenderer) -> Result<(), B
     let feedback = DmabufFeedbackBuilder::new(render_node.dev_id(), renderer.dmabuf_formats()).build()?;
     sub.protocols.dmabuf.create_global_with_filter_and_default_feedback_and_version::<Subline, _>(&sub.display_handle, &feedback, |_| true, 5);
     Ok(())
+}
+
+/// What a client drawing a surface on one display is told of buffers: the render node's formats,
+/// and, while the surface is on a plane or could be, first the formats the display's planes scan.
+#[derive(Clone)]
+pub struct Feedback {
+    pub render: DmabufFeedback,
+    pub scanout: DmabufFeedback,
+}
+
+impl Feedback {
+    /// For the CRTC of `surface` on the DRM device `device`.
+    pub fn for_surface(renderer: &GlesRenderer, device: libc::dev_t, surface: &smithay::backend::drm::DrmSurface) -> Option<Self> {
+        use smithay::{backend::allocator::format::FormatSet, reexports::wayland_protocols::wp::linux_dmabuf::zv1::server::zwp_linux_dmabuf_feedback_v1::TrancheFlags};
+        let node = EGLDevice::device_for_display(renderer.egl_context().display()).ok()?.try_get_render_node().ok()??;
+        let formats = renderer.dmabuf_formats();
+        let planes = surface.planes();
+        let scanned: FormatSet = surface.plane_info().formats.iter().chain(planes.overlay.iter().flat_map(|p| p.formats.iter())).filter(|f| formats.contains(f)).copied().collect();
+        let builder = DmabufFeedbackBuilder::new(node.dev_id(), formats);
+        let render = builder.clone().build().ok()?;
+        let scanout = builder.add_preference_tranche(device, TrancheFlags::Scanout, scanned, 3..=6).build().ok()?;
+        Some(Self { render, scanout })
+    }
 }

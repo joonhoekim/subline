@@ -315,6 +315,9 @@ impl Subline {
         if shown {
             self.lock_queued(output);
             let feedback = rendered.states.as_ref().map(|states| self.take_feedback(output, states));
+            if let (Some(states), Some(dmabuf)) = (&rendered.states, &rendered.feedback) {
+                self.send_dmabuf_feedback(output, states, dmabuf);
+            }
             let f = self.frames.of(output);
             if let Redraw::WaitingForEstimatedVblank { token, .. } = f.redraw {
                 self.loop_handle.remove(token);
@@ -432,6 +435,22 @@ impl Subline {
             );
         }
         feedback
+    }
+
+    /// The windows laid out around `output`'s view are told the buffers that would put them on
+    /// a plane while they are on one or could be, else the render node's.
+    fn send_dmabuf_feedback(&self, output: &Output, states: &RenderElementStates, feedback: &crate::gpu::Feedback) {
+        let view = self.space.output_geometry(output);
+        for window in self.space.elements() {
+            let here = view.zip(self.space.element_location(window)).is_some_and(|(v, at)| (at.x - v.loc.x).abs() < VIEW_STRIDE / 2);
+            if here {
+                window.send_dmabuf_feedback(
+                    output,
+                    |surface, _| states.element_render_state(Id::from(surface)).map(|_| output.clone()),
+                    |surface, _| smithay::backend::renderer::element::utils::select_dmabuf_feedback(surface, states, &feedback.render, &feedback.scanout),
+                );
+            }
+        }
     }
 
     /// Frame callbacks for the windows (with their popups) laid out around `output`'s view, and

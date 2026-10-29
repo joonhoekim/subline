@@ -141,6 +141,6 @@ impl Winit {
             }
             false => Outcome::Empty,
         };
-        Rendered { outcome, build, render: Some(render), submit, elements: count, states, turning: false, scanout: Default::default() }
+        Rendered { outcome, build, render: Some(render), submit, elements: count, states, turning: false, scanout: Default::default(), feedback: None }
     }
 }

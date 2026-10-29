@@ -53,6 +53,7 @@ pub struct Surface {
     pub blanked: bool,
     pub turn: Option<Turn>,
     pub color: crate::color::drm::Crtc,
+    pub feedback: Option<crate::gpu::Feedback>,
 }
 
 impl Surface {
@@ -206,6 +207,7 @@ fn connect(backend: &mut Udev, connector: &Connector, mode: control::Mode, head:
     let allocator = GbmAllocator::new(backend.gbm.clone(), GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
     let exporter = GbmFramebufferExporter::new(backend.gbm.clone(), NodeFilter::All);
     let render_formats = backend.renderer.egl_context().dmabuf_render_formats().clone();
+    let feedback = crate::gpu::Feedback::for_surface(&backend.renderer, backend.drm.device_id(), &drm_surface);
     let compositor = DrmCompositor::new(
         &output,
         drm_surface,
@@ -218,7 +220,7 @@ fn connect(backend: &mut Udev, connector: &Connector, mode: control::Mode, head:
         Some(backend.gbm.clone()),
     )?;
     let color = crate::color::drm::Crtc::new(&backend.drm, crtc);
-    Ok(Surface { connector: connector.handle, crtc, output, compositor, blanked: false, turn: None, color })
+    Ok(Surface { connector: connector.handle, crtc, output, compositor, blanked: false, turn: None, color, feedback })
 }
 
 /// Turning displays on and off and changing modes, one connector at a time: the others,

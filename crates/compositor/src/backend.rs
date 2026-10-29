@@ -71,11 +71,13 @@ pub struct Rendered {
     /// A rotation is being animated on this display.
     pub turning: bool,
     pub scanout: crate::perf::Scanout,
+    /// The buffers a surface on the display is told of (on the device).
+    pub feedback: Option<crate::gpu::Feedback>,
 }
 
 impl Rendered {
     pub fn skipped() -> Self {
-        Self { outcome: Outcome::Skipped, build: Duration::ZERO, render: None, submit: None, elements: 0, states: None, turning: false, scanout: Default::default() }
+        Self { outcome: Outcome::Skipped, build: Duration::ZERO, render: None, submit: None, elements: 0, states: None, turning: false, scanout: Default::default(), feedback: None }
     }
 }
 
