@@ -74,6 +74,9 @@ button.touch { min-width: 40px; min-height: 40px; }
 spinbutton > button { min-width: 40px; min-height: 40px; }
 .navigation-sidebar > row { min-height: 44px; }
 row.found { background-color: alpha(@accent_bg_color, 0.25); }
+row.expander:checked row.expander:not(:checked) image.expander-row-arrow { color: inherit; opacity: var(--dim-opacity); }
+row.expander:checked row.expander:not(:checked) image.expander-row-arrow:dir(ltr) { -gtk-icon-transform: rotate(0.5turn); }
+row.expander:checked row.expander:not(:checked) image.expander-row-arrow:dir(rtl) { -gtk-icon-transform: rotate(-0.5turn); }
 ";
 
 fn usage() -> String {

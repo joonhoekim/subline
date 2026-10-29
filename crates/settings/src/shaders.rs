@@ -29,6 +29,8 @@ use crate::{
 
 /// The compositor reads the settings file within a second of its change.
 const ASK_AFTER: Duration = Duration::from_millis(1500);
+/// How far in a folder's rows sit, per folder.
+const INDENT: i32 = 24;
 
 #[derive(Debug, Clone, PartialEq)]
 struct Shader {
@@ -208,6 +210,14 @@ pub fn page(ctx: &mut PageCtx) -> adw::PreferencesPage {
     page
 }
 
+/// The space before a row `depth` folders in.
+fn indent(depth: i32) -> gtk::Box {
+    let space = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    space.set_width_request(INDENT * depth);
+    space.set_visible(depth > 0);
+    space
+}
+
 fn folder_row(ui: &Ui) -> adw::ActionRow {
     let row = adw::ActionRow::new();
     row.set_title(&tr!("shaders-folder"));
@@ -276,7 +286,7 @@ impl Page {
             self.available.add(&row);
             shown.rows.push((self.available.clone(), row.upcast()));
         }
-        for row in self.folder_rows(&Folder::of(&model.available), "", &names) {
+        for row in self.folder_rows(&Folder::of(&model.available), "", 0, &names) {
             self.available.add(&row);
             shown.rows.push((self.available.clone(), row));
         }
@@ -295,16 +305,18 @@ impl Page {
         }
     }
 
-    /// `folder`'s shaders, then a row for each of its folders that opens on theirs.
-    fn folder_rows(self: &Rc<Self>, folder: &Folder, path: &str, names: &[String]) -> Vec<gtk::Widget> {
-        let mut rows: Vec<gtk::Widget> = folder.shaders.iter().map(|s| self.available_row(s, names).upcast()).collect();
+    /// `folder`'s shaders, then a row for each of its folders that opens on theirs; `depth`
+    /// folders in, each row a step further right.
+    fn folder_rows(self: &Rc<Self>, folder: &Folder, path: &str, depth: i32, names: &[String]) -> Vec<gtk::Widget> {
+        let mut rows: Vec<gtk::Widget> = folder.shaders.iter().map(|s| self.available_row(s, depth, names).upcast()).collect();
         for (name, inner) in &folder.folders {
             let path = if path.is_empty() { (*name).to_owned() } else { format!("{path}/{name}") };
             let row = adw::ExpanderRow::new();
             row.set_title(&glib::markup_escape_text(name));
             row.set_subtitle(&tr!("shaders-folder-count", count = inner.count()));
+            row.add_prefix(&indent(depth));
             row.add_prefix(&gtk::Image::from_icon_name("folder-symbolic"));
-            for child in self.folder_rows(inner, &path, names) {
+            for child in self.folder_rows(inner, &path, depth + 1, names) {
                 row.add_row(&child);
             }
             row.set_expanded(self.open.borrow().contains(&path));
@@ -323,8 +335,9 @@ impl Page {
         rows
     }
 
-    fn available_row(&self, shader: &Shader, names: &[String]) -> adw::ActionRow {
+    fn available_row(&self, shader: &Shader, depth: i32, names: &[String]) -> adw::ActionRow {
         let row = adw::ActionRow::new();
+        row.add_prefix(&indent(depth));
         row.set_title(&glib::markup_escape_text(shader.name.rsplit('/').next().unwrap_or(&shader.name)));
         row.set_subtitle(&glib::markup_escape_text(&shader.about));
         row.set_subtitle_lines(0);
