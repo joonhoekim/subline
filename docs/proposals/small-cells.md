@@ -2,6 +2,19 @@
 
 2026-10-27 사람이 subline-windows에서 남긴 구상이다. 같은 문제가 subline과 rift-grid에도 있어 세 저장소에 같은 제안을 적는다(subline-windows `docs/small-cells.md`, rift-grid `docs/small-cells.md`). 구현하지 않았다.
 
+## 이 브랜치의 끝 (2026-10-29 사람)
+
+이 브랜치(`overview-settle`)는 main에 합치지 않고 닫는다. 나중에 지운다.
+
+main으로 가져간 것:
+- 줌이 내려앉는 법(`5a432a3`, owner review 40): main의 `893408d`, owner review 39로.
+- 아래 결정 2의 자르기만(`b59ebc6`의 일부): main의 `3dff04a`, owner review 40. 최소 크기로 configure하고 셸이 타일만큼 자른다(그리기, 누름, 오버뷰 타일, 포커스 선, 팝업은 그대로). 앱이 최소 크기를 나중에 알리면 다시 배치한다.
+
+가져가지 않은 것과 이유:
+- 최소 크기 존중(1단계, `Layout::fit_mins`·`grow_to`·`cramped`, 바닥값 `tiles.min_width`·`min_height`), 넘기기(아이디어 1, `tiles.overflow`, 첫 버퍼에서 다시 판단하는 GTK 4 대응): 복잡도를 높인다. 사람: "1번은 복잡도를 높이는 거 같아서 고민중이야. 단순하고 견고하게 만드는게 더 나을 거 같아서." 코드만 750줄쯤이고, 넘기기는 창이 연 칸이 아닌 곳에 열리게 해 "창은 어디에 열리는가"를 조건부로 만든다. 자르기만으로 창이 이웃을 덮거나 누름을 가로채는 문제는 없어지고, 나눔은 균등하게, 창은 연 칸에 남는다.
+- 작아지는 이름 줄(`ed65ecc`, `f07a7c6`): 사람 "고정된 크기가 더 나은 선택인 거 같아."
+- owner review 39(좁은 칸)의 정할 것은 위와 함께 없어졌다.
+
 ## 결정 (2026-10-27 사람)
 
 설계에 옮겼다: [창 관리](../design/ribbon.md)의 "최소 크기와 넘기기", [오버뷰](../design/overview.md)의 이름 줄, [원칙 7](../design.md#핵심-원칙).
