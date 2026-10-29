@@ -1,6 +1,6 @@
 use subline_ipc::{PerfCommand, PerfStatus, Request, Response, Socket};
 
-const USAGE: &str = "usage: subline msg version|state|bindings|events|outputs|screenshot <file.png> [display]|replay <trace.jsonl>|action <name>|workspace <n>|grid <n>|send-to-grid <n>
+const USAGE: &str = "usage: subline msg version|state|bindings|events|outputs|screenshot [--shown] <file.png> [display]|replay <trace.jsonl>|action <name>|workspace <n>|grid <n>|send-to-grid <n>
        subline msg output-set <name> [on|off] [mode WxH[@Hz]] [scale S] [transform normal|90|180|270|flipped[-90|-180|-270]] [position X,Y] [mirror NAME|none]
        subline msg perf on|off|status|reset|dump [file.jsonl]|overlay on|off
        subline msg inputs|home-apps|home-menu|home-found|close-window <id>|screen on|off|sensor normal|left-up|bottom-up|right-up|light <lux>|input-pad on|off
@@ -21,6 +21,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         [cmd] if cmd == "state" => Request::State,
         [cmd] if cmd == "bindings" => Request::Bindings,
         [cmd] if cmd == "events" => Request::EventStream,
+        [cmd, flag, path] if cmd == "screenshot" && flag == "--shown" => Request::Screenshot { path: std::path::absolute(path)?, output: None, shown: true },
         [cmd, path] if cmd == "screenshot" => Request::Screenshot { path: std::path::absolute(path)?, output: None, shown: false },
         [cmd, path, output] if cmd == "screenshot" => Request::Screenshot { path: std::path::absolute(path)?, output: Some(output.clone()), shown: false },
         [cmd] if cmd == "outputs" => Request::Outputs,
