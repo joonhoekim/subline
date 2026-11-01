@@ -51,7 +51,8 @@ pub struct Greeter {
     greetd: Option<Greetd>,
     users: Vec<String>,
     user: usize,
-    sessions: Vec<(String, String)>,
+    /// Name, Exec and the environment greetd starts it with.
+    sessions: Vec<(String, String, Vec<String>)>,
     session: usize,
     stage: Stage,
     message: Option<String>,
@@ -162,18 +163,18 @@ fn is_login(uid: u32, shell: &str) -> bool {
 }
 
 /// The wayland session entries of every data directory.
-fn sessions() -> Vec<(String, String)> {
-    let mut sessions: Vec<(String, String)> = crate::desktop::files_in(&crate::desktop::system_data_dirs(), "wayland-sessions", "desktop")
+fn sessions() -> Vec<(String, String, Vec<String>)> {
+    let mut sessions: Vec<(String, String, Vec<String>)> = crate::desktop::files_in(&crate::desktop::system_data_dirs(), "wayland-sessions", "desktop")
         .into_iter()
         .filter_map(|path| {
             let entry = crate::desktop::Entry::read(&path)?;
-            Some((entry.get("Name")?.to_owned(), entry.get("Exec")?.to_owned()))
+            Some((entry.get("Name")?.to_owned(), entry.get("Exec")?.to_owned(), crate::desktop::session_env(&path, &entry)))
         })
         .collect();
     sessions.sort();
     sessions.dedup_by(|a, b| a.0 == b.0);
     if sessions.is_empty() {
-        sessions.push(("subline".to_owned(), "subline-session".to_owned()));
+        sessions.push(("subline".to_owned(), "subline-session".to_owned(), Vec::new()));
     }
     sessions
 }
@@ -276,8 +277,8 @@ impl Subline {
             (Stage::Authenticating { answered: true }, Ok(Response::AuthMessage { message, .. })) => fail(greeter, message),
             (Stage::Authenticating { .. }, Ok(Response::Success)) => {
                 greeter.stage = Stage::Starting;
-                let (_, exec) = &greeter.sessions[greeter.session];
-                greetd.request(Request::StartSession { cmd: vec!["/bin/sh".into(), "-c".into(), exec.clone()], env: vec![] });
+                let (_, exec, env) = &greeter.sessions[greeter.session];
+                greetd.request(Request::StartSession { cmd: vec!["/bin/sh".into(), "-c".into(), exec.clone()], env: env.clone() });
             }
             (Stage::Starting, Ok(Response::Success)) => {
                 let file = state_file();

@@ -138,6 +138,20 @@ pub fn files_in(dirs: &[PathBuf], sub: &str, ext: &str) -> Vec<PathBuf> {
     found
 }
 
+/// The environment a display manager gives a session of `wayland-sessions` (as GDM does): its
+/// type, the file's name as the session desktop, `DesktopNames` as the current desktop.
+pub fn session_env(path: &Path, entry: &Entry) -> Vec<String> {
+    let mut env = vec!["XDG_SESSION_TYPE=wayland".to_owned()];
+    if let Some(stem) = path.file_stem() {
+        env.push(format!("XDG_SESSION_DESKTOP={}", stem.to_string_lossy()));
+    }
+    let names: Vec<&str> = entry.get("DesktopNames").unwrap_or("").split(';').filter(|n| !n.is_empty()).collect();
+    if !names.is_empty() {
+        env.push(format!("XDG_CURRENT_DESKTOP={}", names.join(":")));
+    }
+    env
+}
+
 /// By desktop file id; the user's own copy shadows the system's.
 pub fn applications() -> Vec<(String, Entry)> {
     let mut seen = HashSet::new();
@@ -205,6 +219,15 @@ mod tests {
         let actions: Vec<_> = entry.actions().into_iter().map(|(id, a)| (id, a.localized("Name", "ko_KR"), a.get("Exec"))).collect();
         assert_eq!(actions, [("private", Some("Private"), Some("web --private")), ("new", Some("새 창"), Some("web --new"))]);
         assert_eq!(entry.get("Exec"), None, "an action's keys are not the entry's");
+    }
+
+    #[test]
+    fn a_session_gets_its_type_and_desktop_names() {
+        let gnome = Entry::parse("[Desktop Entry]\nName=GNOME\nExec=/usr/bin/gnome-session\nDesktopNames=GNOME;\n");
+        assert_eq!(session_env(Path::new("/usr/share/wayland-sessions/gnome-wayland.desktop"), &gnome), ["XDG_SESSION_TYPE=wayland", "XDG_SESSION_DESKTOP=gnome-wayland", "XDG_CURRENT_DESKTOP=GNOME"]);
+        let two = Entry::parse("[Desktop Entry]\nDesktopNames=ubuntu;GNOME\n");
+        assert_eq!(session_env(Path::new("ubuntu.desktop"), &two)[2], "XDG_CURRENT_DESKTOP=ubuntu:GNOME");
+        assert_eq!(session_env(Path::new("weston.desktop"), &Entry::parse("[Desktop Entry]\nName=Weston\n")), ["XDG_SESSION_TYPE=wayland", "XDG_SESSION_DESKTOP=weston"]);
     }
 
     #[test]

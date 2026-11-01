@@ -54,7 +54,10 @@ fn logs_in_through_greetd_with_the_osk() {
     std::fs::create_dir_all(&dir).unwrap();
     let sock = dir.join("greetd.sock");
     let log = mock_greetd(&sock);
-    let mut compositor = Compositor::start_with("952x1520", 0, &["--greeter"], &[("GREETD_SOCK", &sock), ("HOME", &dir)]);
+    let share = dir.join("share");
+    std::fs::create_dir_all(share.join("wayland-sessions")).unwrap();
+    std::fs::write(share.join("wayland-sessions/subline.desktop"), "[Desktop Entry]\nName=subline\nExec=subline-session\nDesktopNames=subline\n").unwrap();
+    let mut compositor = Compositor::start_with("952x1520", 0, &["--greeter"], &[("GREETD_SOCK", &sock), ("HOME", &dir), ("XDG_DATA_DIRS", &share)]);
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
     compositor.wait_still();
     assert!(!compositor.state().osk_hangul, "a password is Latin, and the keys show it");
@@ -77,6 +80,7 @@ fn logs_in_through_greetd_with_the_osk() {
     assert_eq!(log[4]["response"], "pw", "the field was cleared after the failure");
     assert_eq!(log[5]["type"], "start_session");
     assert_eq!(log[5]["cmd"][0], "/bin/sh");
+    assert_eq!(log[5]["env"], json!(["XDG_SESSION_TYPE=wayland", "XDG_SESSION_DESKTOP=subline", "XDG_CURRENT_DESKTOP=subline"]), "the session entry's environment, as GDM gives it");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
