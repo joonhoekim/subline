@@ -12,7 +12,7 @@ use super::POINTER_SLOT;
 use crate::state::Subline;
 
 pub(super) const BTN_LEFT: u32 = 0x110;
-const BTN_RIGHT: u32 = 0x111;
+pub(super) const BTN_RIGHT: u32 = 0x111;
 
 impl Subline {
     pub(super) fn pointer_motion_absolute<I: InputBackend>(&mut self, event: I::PointerMotionAbsoluteEvent) {

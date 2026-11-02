@@ -21,6 +21,9 @@ pub fn choice_label(key: &str, value: &str) -> String {
         ("workspaces.mode", "grid") => tr!("choice-mode-grid"),
         ("workspaces.mode", "fixed") => tr!("choice-mode-fixed"),
         ("workspaces.mode", "dynamic") => tr!("choice-mode-dynamic"),
+        ("pen.button" | "pen.button2", "right") => tr!("choice-pen-right"),
+        ("pen.button" | "pen.button2", "middle") => tr!("choice-pen-middle"),
+        ("pen.button" | "pen.button2", "none") => tr!("choice-pen-none"),
         ("workspaces.start", "default") => tr!("choice-start-default"),
         ("workspaces.start", "last") => tr!("choice-start-last"),
         ("notifications.time_format", "absolute") => tr!("choice-time-absolute"),
@@ -649,7 +652,7 @@ mod tests {
         assert_eq!(value_text(k("panel.system_style"), Value::Choice("graphs")), "그래프");
         assert_eq!(lock_style_label("e"), "E · 점");
         assert_eq!(lock_style_label("mine"), "mine (사용자 스타일)");
-        for key in ["workspaces.mode", "workspaces.start", "background.fit", "empty.content", "appearance.accent", "appearance.language", "focus.border_color", "panel.system_style"] {
+        for key in ["workspaces.mode", "workspaces.start", "background.fit", "empty.content", "appearance.accent", "appearance.language", "focus.border_color", "panel.system_style", "pen.button"] {
             let Kind::Choice(choices) = k(key).kind else { panic!() };
             for c in choices {
                 assert_ne!(choice_label(key, c), *c, "{key} {c} has words");

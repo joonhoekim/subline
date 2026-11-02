@@ -190,6 +190,15 @@ pub static PAGES: &[Page] = &[
         build: knobs::page,
     },
     Page {
+        id: "pen",
+        section: Section::Device,
+        title: || tr!("page-pen"),
+        icon: "document-edit-symbolic",
+        words: || tr!("page-pen-words"),
+        groups: &[Group { title: String::new, keys: &["pen.pressure", "pen.button", "pen.button2", "pen.hide_cursor"] }],
+        build: knobs::page,
+    },
+    Page {
         id: "haptics",
         section: Section::Device,
         title: || tr!("page-haptics"),

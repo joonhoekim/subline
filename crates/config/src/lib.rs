@@ -209,6 +209,9 @@ const GESTURE_LIST: [&str; GESTURE_COUNT] = {
 /// gesture.
 pub static GESTURE_ACTIONS: &[&str] = &GESTURE_LIST;
 
+/// What a pen button does where the pen is the pointer: that mouse button, or nothing.
+pub static PEN_BUTTONS: &[&str] = &["right", "middle", "none"];
+
 const fn gesture(key: &'static str, title: fn() -> String, default: &'static str, about: fn() -> String) -> Knob {
     Knob { key, title, kind: Kind::Choice(GESTURE_ACTIONS), default: Value::Choice(default), unit: Unit::Plain, about }
 }
@@ -350,6 +353,24 @@ pub static KNOBS: &[Knob] = &[
         unit: Unit::Plain,
         about: || tr!("setting-touchpad-scroll-method-about"),
     },
+    number("pen.pressure", || tr!("setting-pen-pressure"), 0.0, -1.0, 1.0, Unit::Plain, || tr!("setting-pen-pressure-about")),
+    Knob {
+        key: "pen.button",
+        title: || tr!("setting-pen-button"),
+        kind: Kind::Choice(PEN_BUTTONS),
+        default: Value::Choice("right"),
+        unit: Unit::Plain,
+        about: || tr!("setting-pen-button-about"),
+    },
+    Knob {
+        key: "pen.button2",
+        title: || tr!("setting-pen-button2"),
+        kind: Kind::Choice(PEN_BUTTONS),
+        default: Value::Choice("middle"),
+        unit: Unit::Plain,
+        about: || tr!("setting-pen-button-about"),
+    },
+    flag("pen.hide_cursor", || tr!("setting-pen-hide-cursor"), true, || tr!("setting-pen-hide-cursor-about")),
     number("display.idle_off_min", || tr!("setting-display-idle-off-min"), 5.0, 0.0, 60.0, Unit::Minutes, || tr!("setting-display-idle-off-min-about")),
     number("display.dim_after", || tr!("setting-display-dim-after"), 30.0, 0.0, 120.0, Unit::Seconds, || tr!("setting-display-dim-after-about")),
     flag("display.auto_brightness", || tr!("setting-display-auto-brightness"), false, || tr!("setting-display-auto-brightness-about")),
