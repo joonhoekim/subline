@@ -11,7 +11,7 @@ use subline_ipc::View;
 use super::POINTER_SLOT;
 use crate::state::Subline;
 
-const BTN_LEFT: u32 = 0x110;
+pub(super) const BTN_LEFT: u32 = 0x110;
 const BTN_RIGHT: u32 = 0x111;
 
 impl Subline {
@@ -91,7 +91,7 @@ impl Subline {
         pointer.frame(self);
     }
 
-    fn pointer_moved(&mut self, pos: Point<f64, Logical>, time: InputTime) {
+    pub(super) fn pointer_moved(&mut self, pos: Point<f64, Logical>, time: InputTime) {
         self.cursor.visible = true;
         if self.shell_pointer {
             self.pointer_as_touch(time.micros(), ButtonState::Pressed, pos);
@@ -152,9 +152,7 @@ impl Subline {
         if pressed && free && !self.shell_pointer && self.pip_tab_click(at) {
             return;
         }
-        let here = self.viewport().is_some_and(|v| v.to_f64().contains(at));
-        let on_layer = self.layer_surface_under(at, self.layers_over(at)).is_some() || self.pip_at(at).is_some();
-        let on_shell = here && !on_layer && (self.desk().shell.view != View::Ribbon || self.desk().shell.panel.kind.is_some() || self.seam_at(at).is_some());
+        let on_shell = self.press_on_shell(at);
         let greeter = self.modal() == Some(crate::surfaces::ModalKind::Greeter);
         let shell = pressed && ((on_shell && free) || greeter);
         if shell && button == BTN_RIGHT && !self.shell_pointer && self.home_secondary(at) {
@@ -172,6 +170,14 @@ impl Subline {
         }
         pointer.button(self, &ButtonEvent { button, state, serial: SERIAL_COUNTER.next_serial(), time });
         pointer.frame(self);
+    }
+
+    /// A press here is the shell's: a view other than the ribbon, an open panel or a seam, not
+    /// a layer surface or picture in picture over them.
+    pub(super) fn press_on_shell(&self, at: Point<f64, Logical>) -> bool {
+        let here = self.viewport().is_some_and(|v| v.to_f64().contains(at));
+        let on_layer = self.layer_surface_under(at, self.layers_over(at)).is_some() || self.pip_at(at).is_some();
+        here && !on_layer && (self.desk().shell.view != View::Ribbon || self.desk().shell.panel.kind.is_some() || self.seam_at(at).is_some())
     }
 
     pub(super) fn pointer_axis_event<I: InputBackend>(&mut self, event: I::PointerAxisEvent) {

@@ -44,6 +44,7 @@ use smithay::{
         output::OutputManagerState,
         pointer_constraints::PointerConstraintsState,
         pointer_gestures::PointerGesturesState,
+        tablet_manager::TabletManagerState,
         presentation::PresentationState,
         relative_pointer::RelativePointerManagerState,
         selection::{data_device::DataDeviceState, ext_data_control, primary_selection::PrimarySelectionState, wlr_data_control},
@@ -122,6 +123,7 @@ pub const GLOBALS: &[&str] = &[
     "zwp_pointer_constraints_v1",
     "zwp_relative_pointer_manager_v1",
     "zwp_pointer_gestures_v1",
+    "zwp_tablet_manager_v2",
     "zwp_keyboard_shortcuts_inhibit_manager_v1",
     "zwp_text_input_manager_v3",
     "zwp_input_method_manager_v2",
@@ -165,6 +167,7 @@ impl Protocols {
         PointerConstraintsState::new::<Subline>(dh);
         RelativePointerManagerState::new::<Subline>(dh);
         PointerGesturesState::new::<Subline>(dh);
+        TabletManagerState::new::<Subline>(dh);
         screencopy::init(dh);
         gamma_control::init(dh);
         idle_notify::init(dh);

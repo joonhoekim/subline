@@ -107,6 +107,8 @@ pub struct Subline {
     /// Where on the strip a pull from the top began.
     pub top_zone: Option<crate::shell::TopZone>,
     pub shell_pointer: bool,
+    /// The pen's tip is down as the pointer's left button, not on an app that takes the pen.
+    pub pen_mouse: bool,
     pub accent: crate::accent::Accent,
     /// Night light and the colour filters, and where each display shows them.
     pub color: crate::color::Color,
@@ -236,6 +238,7 @@ impl Subline {
             shell_touch: None,
             top_zone: None,
             shell_pointer: false,
+            pen_mouse: false,
             accent: Default::default(),
             color: Default::default(),
             brightness: Default::default(),

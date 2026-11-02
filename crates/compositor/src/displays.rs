@@ -281,7 +281,7 @@ impl Subline {
         self.touch_display_on(usb)
     }
 
-    fn touch_display_on(&self, usb: bool) -> Option<usize> {
+    pub fn touch_display_on(&self, usb: bool) -> Option<usize> {
         if self.displays.list.is_empty() {
             return None;
         }

@@ -220,7 +220,7 @@ fn a_sandboxed_client_sees_no_privileged_globals() {
     let conn = Connection::from_socket(UnixStream::connect(&path).unwrap()).unwrap();
     let (globals, _queue) = registry_queue_init::<State>(&conn).unwrap();
     let seen: Vec<String> = globals.contents().clone_list().into_iter().map(|g| g.interface).collect();
-    for p in ["wl_compositor", "xdg_wm_base", "wl_seat", "wl_output", "zwp_text_input_manager_v3", "wl_data_device_manager"] {
+    for p in ["wl_compositor", "xdg_wm_base", "wl_seat", "wl_output", "zwp_text_input_manager_v3", "wl_data_device_manager", "zwp_tablet_manager_v2"] {
         assert!(seen.iter().any(|g| g == p), "{p} is for every app");
     }
     for p in [

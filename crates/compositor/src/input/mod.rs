@@ -75,8 +75,9 @@ impl Subline {
             self.power_touched();
         }
         // What wakes the screen does nothing else: no touch reaches an app unseen. Keys still go
-        // on, for the system's (the power key).
-        if off && !matches!(event, InputEvent::Keyboard { .. }) {
+        // on, for the system's (the power key); a pen's nearness too, or it would wake the screen
+        // out of reach until lifted away and back.
+        if off && !matches!(event, InputEvent::Keyboard { .. } | InputEvent::TabletToolProximity { .. }) {
             return;
         }
         match event {

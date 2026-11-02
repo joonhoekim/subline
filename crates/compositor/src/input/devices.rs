@@ -16,11 +16,13 @@ impl Subline {
             let usb = unsafe { device.udev_device() }.is_some_and(|d| d.property_value("ID_BUS").is_some_and(|b| b == "usb"));
             self.touchscreens.push((device.clone(), usb));
         }
+        self.tablet_added(&device);
         self.input_device_configure(device);
         self.keyboards_changed();
     }
 
     pub fn input_device_removed(&mut self, device: &Device) {
+        self.tablet_removed(device);
         self.input_devices.retain(|d| d != device);
         self.touchscreens.retain(|(d, _)| d != device);
         self.keyboards_changed();
