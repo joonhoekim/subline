@@ -470,6 +470,7 @@ graph TB
 | 덮개·태블릿 모드 스위치의 상태 | **Switches** (`input/switch.rs`), 덮개가 내장 패널을 끈 것은 `panel_held` | |
 | 터치패드 제스처를 누가 갖는지와 그 인식 | **PadGestures** (`input/touchpad.rs`), 인식은 `subline-gesture`의 **Touchpad** | |
 | 터치 디스플레이를 다른 디스플레이의 키보드와 터치패드로 쓰는 것 | **input pad**, 한국어로 입력판 (`input_pad/`, `Subline.input_pad`, `input_pad_*`), 그 터치패드의 손가락 해석은 **Trackpad**(`input_pad/trackpad.rs`) | 기존의 `pad`(`PadGestures`, `pad_gesture`)는 물리 터치패드의 것이다 |
+| 화상 키보드의 내장 배열, 그 키 묶음, 지금 보이는 것 | **style**(`subline_osk_layout::Style`: mobile, full, 세로·가로마다 `Arrangement.style`·`split_style`), **shape**(배열 파일의 형식 `Shape`, 내장 배열도 사용자 파일도), **page**(`subline_osk_layout::Page`: hangul, latin, symbols, symbols2, function. 한글·영문 페이지는 Shift 쪽과 함께 레이어 둘), **layer**(`Layer`: 지금 보이는 키, `Board.shown_layer`) | 패널의 page(`PageId`)와는 다른 크레이트의 것. 페이지를 고정하는 것은 `Board.locked`(옛 `symbols_locked`) |
 | Alt+Tab의 최근 창과 줄 | **Switcher** (`switcher.rs`) | 셸 단축키를 막는 앱의 것은 inhibitor(Smithay) |
 | 닫힌 창이 그려진 자리에 남긴 마지막 모습 | **ghost** (`window_fades.rs`의 `Ghost`, 표면에서 가져온 그림 `Kept`), 나타나는 창은 **appearing** | 격자를 바꿀 때 떠난 창은 `GridFade`(`moves.rs`) |
 | 앱이 시작한 끌어 놓기(wl_data_device) | **dnd** (`dnd.rs`의 `Drag`, `Subline.dnd`, `dnd_*`) | 셸 제스처가 손가락을 끄는 것은 `gesture::Drag`(`Subline.drag`) |
