@@ -109,13 +109,12 @@ pub fn lock_style_label(name: &str) -> String {
 /// The lock styles there are: the built-in five, then the files in the lock folder.
 fn lock_styles() -> Vec<String> {
     use subline_config::lock_style;
-    lock_style::BUILT_IN.iter().map(|s| s.to_string()).chain(lock_style::found(&lock_style::dir())).collect()
+    lock_style::BUILT_IN.iter().map(|s| s.to_string()).chain(lock_style::FOLDER.found()).collect()
 }
 
 /// The looks there are: the built-in ones, then the files in the look folder.
 fn looks() -> Vec<String> {
-    use subline_look::file;
-    subline_look::BUILT_IN.iter().map(|s| s.to_string()).chain(file::found(&file::dir())).collect()
+    subline_look::BUILT_IN.iter().map(|s| s.to_string()).chain(subline_config::look_file::FOLDER.found()).collect()
 }
 
 pub fn look_label(name: &str) -> String {
@@ -135,8 +134,7 @@ pub fn look_label(name: &str) -> String {
 
 /// The keyboard shapes there are: the built-in one (empty), then the files in the osk folder.
 fn osk_layouts() -> Vec<String> {
-    use subline_config::osk_shape;
-    std::iter::once(String::new()).chain(osk_shape::found(&osk_shape::dir())).collect()
+    std::iter::once(String::new()).chain(subline_config::osk_shape::FOLDER.found()).collect()
 }
 
 pub fn osk_layout_label(name: &str) -> String {
@@ -168,26 +166,23 @@ fn terminal_label(program: &str) -> String {
     }
 }
 
-/// Text knobs picked from names that may grow, as files are put in their folder or programs
-/// are installed.
-const NAMED: [&str; 4] = ["lock.style", "keyboard.osk_layout", "appearance.look", "launch.terminal"];
-
-fn names_of(key: &str) -> Vec<String> {
-    match key {
-        "lock.style" => lock_styles(),
-        "appearance.look" => looks(),
-        "launch.terminal" => terminals(),
-        _ => osk_layouts(),
-    }
+/// A text knob picked from names that may grow, as files are put in their folder or programs
+/// are installed: the names there are now, and what each is called.
+struct Named {
+    key: &'static str,
+    names: fn() -> Vec<String>,
+    label: fn(&str) -> String,
 }
 
-fn name_label(key: &str, name: &str) -> String {
-    match key {
-        "lock.style" => lock_style_label(name),
-        "appearance.look" => look_label(name),
-        "launch.terminal" => terminal_label(name),
-        _ => osk_layout_label(name),
-    }
+const NAMED: [Named; 4] = [
+    Named { key: "lock.style", names: lock_styles, label: lock_style_label },
+    Named { key: "keyboard.osk_layout", names: osk_layouts, label: osk_layout_label },
+    Named { key: "appearance.look", names: looks, label: look_label },
+    Named { key: "launch.terminal", names: terminals, label: terminal_label },
+];
+
+fn named(key: &str) -> Option<&'static Named> {
+    NAMED.iter().find(|n| n.key == key)
 }
 
 fn value_label(value: &str) -> String {
@@ -269,7 +264,7 @@ pub fn value_text(knob: &Knob, value: Value) -> String {
         Value::Bool(false) => tr!("value-off"),
         Value::Choice(c) => choice_label(knob.key, c),
         Value::Color(c) => subline_config::color_text(c),
-        Value::Text(t) if NAMED.contains(&knob.key) => name_label(knob.key, t),
+        Value::Text(t) if let Some(named) = named(knob.key) => (named.label)(t),
         Value::Text("") => tr!("value-empty"),
         Value::Text(t) => t.to_owned(),
     }
@@ -345,7 +340,7 @@ enum Control {
     /// Written to the file when Enter is pressed or the focus leaves it.
     Text(gtk::Entry),
     /// Text picked from names that may grow: lock styles and keyboard shapes, built in and found.
-    Named { key: &'static str, drop: gtk::DropDown, names: std::cell::RefCell<Vec<String>>, list: gtk::StringList },
+    Named { named: &'static Named, drop: gtk::DropDown, names: std::cell::RefCell<Vec<String>>, list: gtk::StringList },
 }
 
 fn rgba([r, g, b]: [u8; 3]) -> gtk::gdk::RGBA {
@@ -388,12 +383,12 @@ impl Control {
                 Control::Choice { drop: gtk::DropDown::from_strings(&labels), choices }
             }
             Kind::Color => Control::Color(gtk::ColorDialogButton::new(Some(gtk::ColorDialog::builder().with_alpha(false).title(knob.title()).build()))),
-            Kind::Text if NAMED.contains(&knob.key) => {
-                let names = names_of(knob.key);
-                let labels: Vec<String> = names.iter().map(|n| name_label(knob.key, n)).collect();
+            Kind::Text if let Some(named) = named(knob.key) => {
+                let names = (named.names)();
+                let labels: Vec<String> = names.iter().map(|n| (named.label)(n)).collect();
                 let list = gtk::StringList::new(&labels.iter().map(String::as_str).collect::<Vec<_>>());
                 let drop = gtk::DropDown::new(Some(list.clone()), None::<gtk::Expression>);
-                Control::Named { key: knob.key, drop, names: names.into(), list }
+                Control::Named { named, drop, names: names.into(), list }
             }
             Kind::Text => {
                 let entry = gtk::Entry::new();
@@ -456,11 +451,11 @@ impl Control {
                     entry.set_text(t);
                 }
             }
-            (Control::Named { key, drop, names, list }, Value::Text(t)) => {
+            (Control::Named { named, drop, names, list }, Value::Text(t)) => {
                 // Files put in the folder since, and a name the file gives that is not there.
-                for name in names_of(key).into_iter().chain(std::iter::once(t.to_owned())) {
+                for name in (named.names)().into_iter().chain(std::iter::once(t.to_owned())) {
                     if !names.borrow().contains(&name) {
-                        list.append(&name_label(key, &name));
+                        list.append(&(named.label)(&name));
                         names.borrow_mut().push(name);
                     }
                 }

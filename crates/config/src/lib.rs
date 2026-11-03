@@ -12,6 +12,7 @@ pub mod displays;
 pub mod file;
 mod i18n;
 pub mod lock_style;
+pub mod look_file;
 pub mod osk_shape;
 pub mod pip;
 pub mod shaders;

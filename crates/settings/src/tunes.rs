@@ -6,7 +6,8 @@ use std::{cell::RefCell, rc::Rc};
 
 use adw::prelude::*;
 use subline_i18n::tr;
-use subline_look::{Look, Tune, file as look_file};
+use subline_config::look_file;
+use subline_look::{Look, Tune};
 
 use crate::{
     file::Shared,
@@ -16,7 +17,7 @@ use crate::{
 
 /// The look `name` is: a built-in one, or one's own file as it reads now.
 fn look_of(name: &str) -> Option<Look> {
-    subline_look::built_in(name).or_else(|| look_file::load(&look_file::path(name)?).ok())
+    subline_look::built_in(name).or_else(|| look_file::load(&look_file::FOLDER.path(name)?).ok())
 }
 
 fn title(tune: &str) -> String {

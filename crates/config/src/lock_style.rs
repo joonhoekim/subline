@@ -3,15 +3,14 @@
 //! more than the built-in styles can (never what a notification says). Anything it does not
 //! know makes it broken as a whole, so a typo is told, not guessed at.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-/// The styles drawn by the shell itself; any other name is a file in `dir()`.
+use crate::file::Folder;
+
+/// The styles drawn by the shell itself; any other name is a file in `FOLDER`.
 pub const BUILT_IN: [&str; 5] = ["a", "b", "c", "d", "e"];
-/// Bigger than this, a style file is not read.
-pub const MAX_BYTES: u64 = 64 * 1024;
 pub const MAX_ITEMS: usize = 64;
 pub const MAX_TEXT: usize = 200;
-const MAX_NAME: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Background {
@@ -79,47 +78,12 @@ pub struct Style {
     pub items: Vec<Item>,
 }
 
-/// Whether `name` can be a style file's name: no way out of the directory.
-pub fn valid_name(name: &str) -> bool {
-    !name.is_empty() && name.len() <= MAX_NAME && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-}
+/// `$XDG_CONFIG_HOME/subline/lock/<name>.toml`.
+pub const FOLDER: Folder = Folder::new("lock", &BUILT_IN);
 
-/// `$XDG_CONFIG_HOME/subline/lock`.
-pub fn dir() -> PathBuf {
-    crate::file::config_dir().join("lock")
-}
-
-/// The file `name` reads, if it can be one.
-pub fn path(name: &str) -> Option<PathBuf> {
-    (valid_name(name) && !BUILT_IN.contains(&name)).then(|| dir().join(format!("{name}.toml")))
-}
-
-/// The style files in `dir`, by name.
-pub fn found(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .filter_map(|e| {
-            let path = e.ok()?.path();
-            (path.extension()? == "toml").then_some(())?;
-            let name = path.file_stem()?.to_str()?.to_owned();
-            (valid_name(&name) && !BUILT_IN.contains(&name.as_str())).then_some(name)
-        })
-        .collect();
-    names.sort();
-    names
-}
-
-/// Reads the style at `path`: its size checked before it is read.
+/// Reads the style at `path`.
 pub fn load(path: &Path) -> Result<Style, String> {
-    let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
-    if !meta.is_file() {
-        return Err("not a file".into());
-    }
-    if meta.len() > MAX_BYTES {
-        return Err(format!("bigger than {MAX_BYTES} bytes"));
-    }
-    parse(&std::fs::read_to_string(path).map_err(|e| e.to_string())?)
+    parse(&FOLDER.read(path)?)
 }
 
 pub(crate) fn color(value: &toml::Value, key: &str) -> Result<[u8; 4], String> {
@@ -285,16 +249,16 @@ mod tests {
     #[test]
     fn a_name_never_leaves_the_directory() {
         for name in ["../x", "a/b", "", ".hidden", "x.toml", "~"] {
-            assert!(path(name).is_none(), "{name}");
+            assert!(FOLDER.path(name).is_none(), "{name}");
         }
-        assert!(path("e").is_none(), "built in");
-        assert!(path("my-style_2").unwrap().ends_with("lock/my-style_2.toml"));
+        assert!(FOLDER.path("e").is_none(), "built in");
+        assert!(FOLDER.path("my-style_2").unwrap().ends_with("lock/my-style_2.toml"));
     }
 
     #[test]
     fn the_shipped_examples_read() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/lock-styles");
-        let names = found(&dir);
+        let names = FOLDER.found_in(&dir);
         assert_eq!(names, ["minimal", "thumb-dots"]);
         for name in names {
             load(&dir.join(format!("{name}.toml"))).unwrap_or_else(|e| panic!("{name}: {e}"));

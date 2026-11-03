@@ -474,10 +474,4 @@ mod tests {
             assert!(file::parse(text).is_ok(), "{text}");
         }
     }
-
-    #[test]
-    fn built_in_names_are_no_files() {
-        assert!(BUILT_IN.iter().all(|n| file::path(n).is_none()) && file::path("../x").is_none());
-        assert!(file::path("night").is_some_and(|p| p.ends_with("look/night.toml")));
-    }
 }

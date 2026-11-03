@@ -141,6 +141,136 @@ impl Watch {
     }
 }
 
+/// Files of one's own of one kind: `<config>/<sub>/<name>.toml`, named with letters, digits, -
+/// and _ (so no name leads out of the folder) and not as a built-in one is, read whole up to a
+/// size.
+#[derive(Debug, Clone, Copy)]
+pub struct Folder {
+    pub sub: &'static str,
+    pub built_in: &'static [&'static str],
+    pub max_bytes: u64,
+}
+
+const MAX_NAME: usize = 64;
+
+impl Folder {
+    pub const fn new(sub: &'static str, built_in: &'static [&'static str]) -> Self {
+        Self { sub, built_in, max_bytes: 64 * 1024 }
+    }
+
+    pub fn valid_name(name: &str) -> bool {
+        !name.is_empty() && name.len() <= MAX_NAME && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    }
+
+    /// `$XDG_CONFIG_HOME/subline/<sub>`.
+    pub fn dir(&self) -> PathBuf {
+        config_dir().join(self.sub)
+    }
+
+    /// Whether `name` can be a file of one's own here.
+    pub fn takes(&self, name: &str) -> bool {
+        Self::valid_name(name) && !self.built_in.contains(&name)
+    }
+
+    /// The file `name` reads, if it can be one.
+    pub fn path(&self, name: &str) -> Option<PathBuf> {
+        self.takes(name).then(|| self.dir().join(format!("{name}.toml")))
+    }
+
+    /// The files in the folder, by name.
+    pub fn found(&self) -> Vec<String> {
+        self.found_in(&self.dir())
+    }
+
+    /// The files in `dir` as if it were the folder, by name.
+    pub fn found_in(&self, dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .filter_map(|e| {
+                let path = e.ok()?.path();
+                (path.extension()? == "toml").then_some(())?;
+                let name = path.file_stem()?.to_str()?.to_owned();
+                self.takes(&name).then_some(name)
+            })
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// The text of the file at `path`: its size checked before it is read.
+    pub fn read(&self, path: &Path) -> Result<String, String> {
+        let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
+        if !meta.is_file() {
+            return Err("not a file".into());
+        }
+        if meta.len() > self.max_bytes {
+            return Err(format!("bigger than {} bytes", self.max_bytes));
+        }
+        std::fs::read_to_string(path).map_err(|e| e.to_string())
+    }
+}
+
+/// A name picked from a folder, the file it names watched, and the last warning about it: a file
+/// is read when the name changes and again when the file does, and a warning is told once until
+/// another one, another name or a good read.
+#[derive(Debug, Default)]
+pub struct Chosen {
+    name: Option<String>,
+    watch: Option<Watch>,
+    warned: Option<String>,
+}
+
+impl Chosen {
+    /// `name` is picked: whether it is not the one already.
+    pub fn choose(&mut self, name: &str, folder: &Folder) -> bool {
+        if self.name.as_deref() == Some(name) {
+            return false;
+        }
+        self.name = Some(name.to_owned());
+        self.watch = folder.path(name).map(Watch::new);
+        self.warned = None;
+        true
+    }
+
+    pub fn name(&self) -> &str {
+        self.name.as_deref().unwrap_or_default()
+    }
+
+    /// The file the name is, if it can be one.
+    pub fn path(&self) -> Option<&Path> {
+        self.watch.as_ref().map(|w| w.path.as_path())
+    }
+
+    /// Whether the file changed on disk since it was last looked at.
+    pub fn changed(&mut self) -> bool {
+        self.watch.as_mut().is_some_and(Watch::changed)
+    }
+
+    /// The picked file read through `load`; a name no file can have is `not_a_name`.
+    pub fn read<T>(&self, load: impl FnOnce(&Path) -> Result<T, String>, not_a_name: &str) -> Result<T, String> {
+        match &self.watch {
+            None => Err(not_a_name.to_owned()),
+            Some(watch) => load(&watch.path).map_err(|e| format!("{}: {e}", watch.path.display())),
+        }
+    }
+
+    /// What came of a read: a failure not told yet is given back to be told.
+    pub fn settle<T>(&mut self, read: Result<T, String>) -> Result<T, Option<String>> {
+        match read {
+            Ok(t) => {
+                self.warned = None;
+                Ok(t)
+            }
+            Err(why) => {
+                let new = self.warned.as_ref() != Some(&why);
+                self.warned = Some(why.clone());
+                Err(new.then_some(why))
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -244,5 +374,32 @@ mod tests {
         assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "new\n");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn a_folder_finds_its_files_but_not_the_built_in_ones() {
+        let d = dir("folder");
+        for name in ["mine.toml", "a.toml", "bad name.toml", "notes.txt"] {
+            std::fs::write(d.join(name), "x").unwrap();
+        }
+        let folder = Folder { sub: "lock", built_in: &["a"], max_bytes: 4 };
+        assert_eq!(folder.found_in(&d), ["mine"]);
+        assert!(folder.path("a").is_none() && folder.path("../x").is_none());
+        assert!(folder.path("mine").is_some_and(|p| p.ends_with("lock/mine.toml")));
+        assert_eq!(folder.read(&d.join("mine.toml")).unwrap(), "x");
+        std::fs::write(d.join("big.toml"), "12345").unwrap();
+        assert!(folder.read(&d.join("big.toml")).unwrap_err().contains("bigger"));
+        assert!(folder.read(&d).unwrap_err().contains("not a file"));
+    }
+
+    #[test]
+    fn a_choice_warns_once_until_it_reads() {
+        let folder = Folder::new("osk", &[]);
+        let mut chosen = Chosen::default();
+        assert!(chosen.choose("x y", &folder));
+        assert!(!chosen.choose("x y", &folder), "the same name again");
+        assert_eq!(chosen.settle(chosen.read(|_| Ok(1), "no such name")), Err(Some("no such name".into())));
+        assert_eq!(chosen.settle(chosen.read(|_| Ok(1), "no such name")), Err(None), "told once");
+        assert_eq!(chosen.settle(Ok::<_, String>(2)), Ok(2));
+        assert_eq!(chosen.settle(chosen.read(|_| Ok(1), "no such name")), Err(Some("no such name".into())), "told again after a good read");
     }
 }

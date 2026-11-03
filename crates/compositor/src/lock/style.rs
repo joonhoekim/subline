@@ -3,8 +3,8 @@
 
 use smithay::utils::{Logical, Rectangle};
 use subline_config::{
-    file::Watch,
-    lock_style::{self, Style},
+    file::Chosen,
+    lock_style::{self, FOLDER, Style},
 };
 
 use super::{clock, dots, draw::Items, glance, model::Model, notes, thumb, user};
@@ -27,57 +27,37 @@ impl Default for Drawn {
 
 #[derive(Default)]
 pub struct Styles {
-    /// `lock.style` as last chosen.
-    name: Option<String>,
+    /// `lock.style` as last chosen, and its file.
+    chosen: Chosen,
     pub drawn: Drawn,
-    /// The file of the style of one's own asked for, there or not.
-    watch: Option<Watch>,
-    /// The last warning given, not given again.
-    warned: Option<String>,
 }
 
 impl Styles {
     /// `lock.style` says `name`: whether what is drawn changed.
     pub fn choose(&mut self, name: &str) -> bool {
-        if self.name.as_deref() == Some(name) {
-            return false;
-        }
-        self.name = Some(name.to_owned());
-        self.watch = lock_style::path(name).map(Watch::new);
-        self.load()
+        self.chosen.choose(name, &FOLDER) && self.load()
     }
 
     /// The style file changed on disk: read again. Whether what is drawn changed.
     pub fn poll(&mut self) -> bool {
-        if !self.watch.as_mut().is_some_and(Watch::changed) {
-            return false;
-        }
-        self.load()
+        self.chosen.changed() && self.load()
     }
 
     fn load(&mut self) -> bool {
-        let name = self.name.clone().unwrap_or_default();
+        let name = self.chosen.name().to_owned();
         let drawn = match name.as_str() {
             "a" => Ok(Drawn::Clock),
             "b" => Ok(Drawn::Notes),
             "c" => Ok(Drawn::Thumb),
             "d" => Ok(Drawn::Glance),
             "e" => Ok(Drawn::Dots),
-            _ => match &self.watch {
-                None => Err("not a style: a, b, c, d, e or a file's name of letters, digits, - and _".to_owned()),
-                Some(watch) => lock_style::load(&watch.path).map(|s| Drawn::User(name.clone(), Box::new(s))).map_err(|e| format!("{}: {e}", watch.path.display())),
-            },
+            _ => self.chosen.read(lock_style::load, "not a style: a, b, c, d, e or a file's name of letters, digits, - and _").map(|s| Drawn::User(name.clone(), Box::new(s))),
         };
-        let drawn = match drawn {
-            Ok(drawn) => {
-                self.warned = None;
-                drawn
-            }
+        let drawn = match self.chosen.settle(drawn) {
+            Ok(drawn) => drawn,
             Err(why) => {
-                let warning = format!("{name}: {why}");
-                if self.warned.as_ref() != Some(&warning) {
+                if let Some(why) = why {
                     tracing::warn!(style = name, why, "lock.style: the lock screen shows e");
-                    self.warned = Some(warning);
                 }
                 Drawn::Dots
             }
@@ -162,9 +142,9 @@ mod tests {
         assert!(s.choose("a"));
         assert_eq!(s.name(), "a");
         s.choose("../../etc/passwd");
-        assert_eq!((s.name().as_str(), s.watch.is_none()), ("e", true), "never a path");
+        assert_eq!((s.name().as_str(), s.chosen.path().is_none()), ("e", true), "never a path");
         s.choose("no-such-style-here");
         assert_eq!(s.name(), "e");
-        assert!(s.warned.as_deref().is_some_and(|w| w.contains("no-such-style-here")));
+        assert!(s.chosen.path().is_some_and(|p| p.ends_with("lock/no-such-style-here.toml")));
     }
 }

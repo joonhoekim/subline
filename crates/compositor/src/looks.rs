@@ -8,16 +8,17 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use subline_config::file::Watch;
-use subline_look::{self as look, Look, file as look_file};
+use subline_config::{file::Chosen, look_file::{self, FOLDER}};
+use subline_look::{
+    self as look, Look,
+    file::{parse, with_tunes},
+};
 
 use crate::state::Subline;
 
 #[derive(Default)]
 pub struct Looks {
-    name: Option<String>,
-    watch: Option<Watch>,
-    warned: Option<String>,
+    chosen: Chosen,
     /// What `appearance.look` draws, untuned.
     own: Option<Look>,
     /// Its tunes as `[look.<name>]` turns them.
@@ -39,7 +40,7 @@ fn shared_file(dir: &Path, user: &str, kind: &str) -> Option<PathBuf> {
 /// The look user `user`'s session left, in their accent, if it is theirs and whole.
 pub fn shared(user: &str) -> Option<Look> {
     let (dir, uid) = (shared_dir(), uid_of(user)?);
-    let look = look_file::parse(&shared_in(&dir, user, uid, "toml")?).map_err(|why| tracing::warn!(user, why, "a shared look")).ok()?;
+    let look = parse(&shared_in(&dir, user, uid, "toml")?).map_err(|why| tracing::warn!(user, why, "a shared look")).ok()?;
     Some(match shared_in(&dir, user, uid, "accent").as_deref().and_then(hex) {
         Some(accent) => look.with_accent(accent),
         None => look,
@@ -57,7 +58,7 @@ fn shared_in(dir: &Path, user: &str, uid: u32, kind: &str) -> Option<String> {
     let path = shared_file(dir, user, kind)?;
     let mut file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(&path).ok()?;
     let meta = file.metadata().ok()?;
-    if !meta.is_file() || meta.uid() != uid || meta.len() > look_file::MAX_BYTES {
+    if !meta.is_file() || meta.uid() != uid || meta.len() > FOLDER.max_bytes {
         tracing::warn!(path = %path.display(), "a shared look not its user's own: not drawn");
         return None;
     }
@@ -104,26 +105,18 @@ impl Looks {
         Some(self.own?.tuned(self.tunes.iter().map(|(n, v)| (n.as_str(), *v))))
     }
 
-    /// The look `name` says, read now.
-    fn load(&mut self, name: &str) -> Look {
-        if let Some(look) = look::built_in(name) {
-            self.warned = None;
-            return look;
-        }
-        let result = match &self.watch {
-            None => Err(format!("not a look: {} or a file's name of letters, digits, - and _", look::BUILT_IN.join(", "))),
-            Some(watch) => look_file::load(&watch.path).map_err(|e| format!("{}: {e}", watch.path.display())),
+    /// The look picked, read now.
+    fn load(&mut self) -> Look {
+        let name = self.chosen.name().to_owned();
+        let read = match look::built_in(&name) {
+            Some(look) => Ok(look),
+            None => self.chosen.read(look_file::load, &format!("not a look: {} or a file's name of letters, digits, - and _", look::BUILT_IN.join(", "))),
         };
-        match result {
-            Ok(look) => {
-                self.warned = None;
-                look
-            }
+        match self.chosen.settle(read) {
+            Ok(look) => look,
             Err(why) => {
-                let warning = format!("{name}: {why}");
-                if self.warned.as_ref() != Some(&warning) {
+                if let Some(why) = why {
                     tracing::warn!(look = name, why, "appearance.look: drawn in the default look");
-                    self.warned = Some(warning);
                 }
                 look::default()
             }
@@ -135,13 +128,12 @@ impl Subline {
     pub fn look_choose(&mut self) {
         let name = self.settings.text("appearance.look").to_owned();
         let tunes = self.settings.look_numbers(&name);
-        if self.looks.name.as_deref() == Some(name.as_str()) && self.looks.tunes == tunes {
+        let picked = self.looks.chosen.choose(&name, &FOLDER);
+        if !picked && self.looks.tunes == tunes {
             return;
         }
-        if self.looks.name.as_deref() != Some(name.as_str()) {
-            self.looks.watch = look_file::path(&name).map(Watch::new);
-            self.looks.own = Some(self.looks.load(&name));
-            self.looks.name = Some(name);
+        if picked {
+            self.looks.own = Some(self.looks.load());
         }
         self.looks.tunes = tunes;
         self.look_follow();
@@ -150,11 +142,10 @@ impl Subline {
 
     /// A look file of one's own changed: drawn anew.
     pub fn look_poll(&mut self) {
-        if !self.looks.watch.as_mut().is_some_and(Watch::changed) {
+        if !self.looks.chosen.changed() {
             return;
         }
-        let name = self.looks.name.clone().unwrap_or_default();
-        self.looks.own = Some(self.looks.load(&name));
+        self.looks.own = Some(self.looks.load());
         self.look_follow();
         self.look_share();
     }
@@ -176,13 +167,14 @@ impl Subline {
     /// and one's own file as it is (a broken one leaves the last whole one there), with its tunes
     /// written in, and the accent.
     pub fn look_share(&mut self) {
-        let (Some(dir), Some(name)) = (&self.looks.share, &self.looks.name) else { return };
+        let Some(dir) = &self.looks.share else { return };
+        let name = self.looks.chosen.name();
         let look = match look::built_in(name) {
             Some(_) => Some(format!("base = \"{name}\"\n")),
-            None => self.looks.watch.as_ref().and_then(|w| std::fs::read_to_string(&w.path).ok()).filter(|text| look_file::parse(text).is_ok()),
+            None => self.looks.chosen.path().and_then(|p| std::fs::read_to_string(p).ok()).filter(|text| parse(text).is_ok()),
         };
         let look = match (look, self.looks.tuned()) {
-            (Some(text), Some(tuned)) => look_file::with_tunes(&text, &tuned).ok(),
+            (Some(text), Some(tuned)) => with_tunes(&text, &tuned).ok(),
             (look, _) => look,
         };
         let [r, g, b] = self.settings.accent();

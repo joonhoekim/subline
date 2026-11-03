@@ -19,8 +19,8 @@ use smithay::{
 };
 use subline_gesture::{TouchEvent, VelocityTracker};
 use subline_hangul::Automaton;
-use subline_config::{file::Watch, osk_shape};
-use subline_osk_layout::{Action, Arrangement, Board, Form, Key, Keymap, Latch, Layer, Shape, alternates, code, hints, hit, layout, us_char};
+use subline_config::{file::Chosen, osk_shape};
+use subline_osk_layout::{Action, Arrangement, Board, Form, Key, Keymap, Latch, Layer, alternates, code, hints, hit, layout, us_char};
 
 use crate::{theme::{FONT_SMALL, OSK_LONG_PRESS}, look::pal};
 use crate::{
@@ -128,15 +128,8 @@ pub struct Osk {
     arrangement: Arrangement,
     /// Counts changes of `arrangement`.
     rearranged: u64,
-    shape: ShapeFile,
-}
-
-/// `keyboard.osk_layout` as last chosen, its file there or not, and the last warning given.
-#[derive(Default)]
-struct ShapeFile {
-    name: Option<String>,
-    watch: Option<Watch>,
-    warned: Option<String>,
+    /// `keyboard.osk_layout` as last chosen, and its file.
+    shape: Chosen,
 }
 
 impl Default for Osk {
@@ -155,7 +148,7 @@ impl Default for Osk {
             baked: OskBaked::default(),
             arrangement: Arrangement::default(),
             rearranged: 0,
-            shape: ShapeFile::default(),
+            shape: Chosen::default(),
         }
     }
 }
@@ -1316,41 +1309,35 @@ impl Subline {
     /// `keyboard.osk_layout` names the shape: the built-in one when empty.
     pub fn osk_shape_choose(&mut self) {
         let name = self.settings.text("keyboard.osk_layout").to_owned();
-        if self.osk.shape.name.as_deref() == Some(name.as_str()) {
-            return;
+        if self.osk.shape.choose(&name, &osk_shape::FOLDER) {
+            self.osk_shape_load();
         }
-        self.osk.shape.watch = if name.is_empty() { None } else { osk_shape::path(&name).map(Watch::new) };
-        self.osk.shape.name = Some(name);
-        self.osk_shape_load();
     }
 
     /// The shape's file changed on disk: read again.
     pub fn osk_shape_poll(&mut self) {
-        if self.osk.shape.watch.as_mut().is_some_and(Watch::changed) {
+        if self.osk.shape.changed() {
             self.osk_shape_load();
         }
     }
 
     /// A broken or missing file leaves the built-in shape, with one warning for it.
     fn osk_shape_load(&mut self) {
-        let name = self.osk.shape.name.clone().unwrap_or_default();
-        let read: Result<Option<Shape>, String> = match (&self.osk.shape.watch, name.is_empty()) {
-            (_, true) => Ok(None),
-            (None, false) => Err("not a shape's name: letters, digits, - and _".into()),
-            (Some(watch), false) => osk_shape::load(&watch.path).map(Some).map_err(|e| format!("{}: {e}", watch.path.display())),
+        let name = self.osk.shape.name().to_owned();
+        let read = match name.is_empty() {
+            true => Ok(None),
+            false => self.osk.shape.read(osk_shape::load, "not a shape's name: letters, digits, - and _").map(Some),
         };
-        let shape = match read {
+        let shape = match self.osk.shape.settle(read) {
             Ok(shape) => {
-                self.osk.shape.warned = None;
                 if shape.is_some() {
                     tracing::info!(shape = name, "keyboard shape read");
                 }
                 shape
             }
             Err(why) => {
-                if self.osk.shape.warned.as_ref() != Some(&why) {
+                if let Some(why) = why {
                     tracing::warn!(shape = name, why, "keyboard.osk_layout: the built-in keyboard stays");
-                    self.osk.shape.warned = Some(why);
                 }
                 None
             }

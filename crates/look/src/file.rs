@@ -3,60 +3,12 @@
 //! names another file, and anything it does not know makes it broken as a whole, so a typo is
 //! told, not guessed at.
 
-use std::path::{Path, PathBuf};
-
 use crate::{BUILT_IN, Card, Corners, Font, Glass, Look, Material, Meter, Numbers, Palette, Parts, Role, System, Toggle, Tone, built_in, roles};
 
-/// Bigger than this, a look file is not read.
-pub const MAX_BYTES: u64 = 64 * 1024;
-const MAX_NAME: usize = 64;
 const COLORS: [&str; 22] = ["text", "dim", "muted", "faint", "dim_cool", "faint_cool", "accent", "amber", "red", "panel", "osd", "card", "raised", "field", "track", "hole", "edge", "lit", "unlit", "ground", "icon", "scrim"];
 /// The built-in looks that are glass, which cannot stand in for one.
 const GLASS: [&str; 1] = ["glass"];
 const PARTS: [&str; 7] = ["numbers", "meter", "toggle", "card", "edge", "corners", "font"];
-
-/// `$XDG_CONFIG_HOME/subline/look`.
-pub fn dir() -> PathBuf {
-    let config = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()).map(PathBuf::from);
-    config.or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config"))).unwrap_or_else(|| PathBuf::from(".config")).join("subline/look")
-}
-
-/// Whether `name` can be a look file's name: no way out of the directory.
-fn valid_name(name: &str) -> bool {
-    !name.is_empty() && name.len() <= MAX_NAME && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-}
-
-/// The file `name` reads, if it can be one.
-pub fn path(name: &str) -> Option<PathBuf> {
-    (valid_name(name) && built_in(name).is_none()).then(|| dir().join(format!("{name}.toml")))
-}
-
-/// The look files in `dir`, by name.
-pub fn found(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .filter_map(|e| {
-            let path = e.ok()?.path();
-            (path.extension()? == "toml").then_some(())?;
-            let name = path.file_stem()?.to_str()?.to_owned();
-            (valid_name(&name) && built_in(&name).is_none()).then_some(name)
-        })
-        .collect();
-    names.sort();
-    names
-}
-
-pub fn load(path: &Path) -> Result<Look, String> {
-    let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
-    if !meta.is_file() {
-        return Err("not a file".into());
-    }
-    if meta.len() > MAX_BYTES {
-        return Err(format!("bigger than {MAX_BYTES} bytes"));
-    }
-    parse(&std::fs::read_to_string(path).map_err(|e| e.to_string())?)
-}
 
 /// One's own look file.
 pub fn parse(text: &str) -> Result<Look, String> {
