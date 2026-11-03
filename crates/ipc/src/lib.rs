@@ -520,6 +520,8 @@ pub enum Action {
     ToggleDock,
     Home,
     Overview,
+    /// To the whole grid from anywhere, and back to the ribbon.
+    OverviewWhole,
     ControlCenter,
     ToggleKeyboard,
     MoveColumnLeft,

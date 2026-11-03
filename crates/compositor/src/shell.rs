@@ -42,7 +42,9 @@ pub enum TopZone {
 
 impl Subline {
     pub fn shell_action(&mut self, action: Action) {
-        if action == Action::Overview && self.desk().shell.view == View::Overview && !self.desk().shell.whole && self.whole_stage() {
+        let shell = &self.desk().shell;
+        let further = action == Action::OverviewWhole || (action == Action::Overview && shell.view == View::Overview);
+        if further && !shell.whole && self.whole_stage() {
             self.set_whole();
             return;
         }
@@ -65,7 +67,7 @@ impl Subline {
                 shell.view = View::Ribbon;
                 shell.dock = false;
             }
-            Action::Overview => {
+            Action::Overview | Action::OverviewWhole => {
                 shell.view = if shell.view == View::Overview { View::Ribbon } else { View::Overview };
                 shell.dock = shell.view == View::Overview;
             }

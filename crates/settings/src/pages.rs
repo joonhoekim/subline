@@ -262,7 +262,7 @@ pub static PAGES: &[Page] = &[
         title: || tr!("page-keys"),
         icon: "preferences-desktop-keyboard-shortcuts-symbolic",
         words: || tr!("page-keys-words"),
-        groups: &[Group { title: String::new, keys: &["keys.preset", "keys.mod"] }],
+        groups: &[Group { title: String::new, keys: &["keys.mod"] }],
         build: keys::page,
     },
     Page {

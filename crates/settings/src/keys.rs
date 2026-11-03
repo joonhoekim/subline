@@ -23,7 +23,7 @@ pub enum BindAction {
     Workspace(u32),
     Grid(u32),
     SendToGrid(u32),
-    /// "none": the preset's binding for the keys is turned off.
+    /// "none": the built-in binding for the keys is turned off.
     Unbind,
 }
 
@@ -171,8 +171,8 @@ enum Origin {
     New,
     /// An entry of the user's: changing its keys moves the entry.
     Mine(String),
-    /// A preset binding: changing its keys turns the old ones off.
-    Preset(String),
+    /// A built-in binding: changing its keys turns the old ones off.
+    BuiltIn(String),
 }
 
 struct Keys {
@@ -340,7 +340,7 @@ impl Keys {
             }
             row.add_suffix(&keycap(combo));
             widgets::navigable(&row);
-            let origin = if own { Origin::Mine(combo.clone()) } else { Origin::Preset(combo.clone()) };
+            let origin = if own { Origin::Mine(combo.clone()) } else { Origin::BuiltIn(combo.clone()) };
             let (this, action) = (self.clone(), action.clone());
             row.connect_activated(move |_| this.edit(origin.clone(), Some(action.clone())));
             self.effect.add(&row);
@@ -400,7 +400,7 @@ impl Keys {
                     file.change(move |text| edit_binding(text, &combo, Some(&action)));
                 });
             }
-            Origin::Preset(combo) => {
+            Origin::BuiltIn(combo) => {
                 let c = combo.clone();
                 self.file.change(move |text| edit_binding(text, &c, Some("none")));
                 let file = self.file.clone();
@@ -417,7 +417,7 @@ impl Keys {
         let old = match origin {
             Origin::New => None,
             Origin::Mine(old) => Some((old.clone(), None)),
-            Origin::Preset(old) => Some((old.clone(), Some("none"))),
+            Origin::BuiltIn(old) => Some((old.clone(), Some("none"))),
         };
         self.file.change(move |text| {
             let text = match &old {
@@ -480,7 +480,7 @@ impl BindingDialog {
         let (heading, remove) = match &origin {
             Origin::New => (tr!("keys-add"), None),
             Origin::Mine(_) => (tr!("keys-change"), Some(tr!("keys-remove"))),
-            Origin::Preset(_) => (tr!("keys-change"), Some(tr!("keys-turn-off"))),
+            Origin::BuiltIn(_) => (tr!("keys-change"), Some(tr!("keys-turn-off"))),
         };
         let dialog = adw::AlertDialog::new(Some(&heading), Some(&tr!("keys-dialog-about", key = Keys::mod_name(&settings))));
         let body = gtk::Box::new(gtk::Orientation::Vertical, 12);
@@ -496,7 +496,7 @@ impl BindingDialog {
         list.set_selection_mode(gtk::SelectionMode::None);
         let combo_row = adw::EntryRow::new();
         combo_row.set_title(&tr!("keys-combo"));
-        if let Origin::Mine(c) | Origin::Preset(c) = &origin {
+        if let Origin::Mine(c) | Origin::BuiltIn(c) = &origin {
             combo_row.set_text(c);
         }
         list.append(&combo_row);
@@ -638,7 +638,7 @@ impl BindingDialog {
             Ok(_) if !picked.valid() => (tr!("keys-command-needed"), false),
             Ok(combo) => {
                 let editing = match &self.origin {
-                    Origin::Mine(c) | Origin::Preset(c) => Some(c.as_str()),
+                    Origin::Mine(c) | Origin::BuiltIn(c) => Some(c.as_str()),
                     Origin::New => None,
                 };
                 let in_effect = self.keys.effect_list.borrow();
@@ -704,7 +704,7 @@ mod tests {
 
     /// Every action the compositor takes. A new one fails to compile in `listed` until it is
     /// added there and here.
-    const EVERY: [subline_ipc::Action; 35] = {
+    const EVERY: [subline_ipc::Action; 36] = {
         use subline_ipc::Action::*;
         [
             FocusColumnLeft,
@@ -719,6 +719,7 @@ mod tests {
             ToggleDock,
             Home,
             Overview,
+            OverviewWhole,
             ControlCenter,
             ToggleKeyboard,
             MoveColumnLeft,
@@ -749,7 +750,7 @@ mod tests {
         use subline_ipc::Action::*;
         match action {
             FocusColumnLeft | FocusColumnRight | FocusWorkspaceUp | FocusWorkspaceDown | FocusDefaultWorkspace | CycleColumnWidth | WidenColumn | NarrowColumn
-            | CloseWindow | ToggleDock | Home | Overview | ControlCenter | ToggleKeyboard | MoveColumnLeft | MoveColumnRight | MoveColumnToWorkspaceUp
+            | CloseWindow | ToggleDock | Home | Overview | OverviewWhole | ControlCenter | ToggleKeyboard | MoveColumnLeft | MoveColumnRight | MoveColumnToWorkspaceUp
             | MoveColumnToWorkspaceDown | Notifications | Screenshot | MaximizeTile | MoveWindowToDisplayLeft | MoveWindowToDisplayRight
             | MoveWindowToDisplayUp | MoveWindowToDisplayDown | Terminal | ToggleFullscreen | Restart | CycleWindows | CycleWindowsBack | Lock | Suspend | PowerMenu | Clipboard | ToggleShaders => EVERY.contains(&action),
         }

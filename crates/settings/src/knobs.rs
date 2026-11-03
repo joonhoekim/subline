@@ -194,8 +194,6 @@ fn value_label(value: &str) -> String {
     match value {
         "none" => tr!("choice-none"),
         "turn" => tr!("choice-turn"),
-        "default" => tr!("choice-preset-default"),
-        "ijkl" => "IJKL (niri·Hyprland)".to_owned(),
         "super" => "Super".to_owned(),
         "alt" => "Alt".to_owned(),
         other => subline_config::Action::get(other).map_or_else(|| other.to_owned(), |a| a.label()),
@@ -645,7 +643,6 @@ mod tests {
         assert_eq!(value_text(k("gestures.four.pinch_in"), Value::Choice("overview")), "오버뷰");
         assert_eq!(value_text(k("workspaces.count"), Value::Number(3.0)), "3개");
         assert_eq!(value_text(k("workspaces.start"), Value::Choice("default")), "기본 워크스페이스");
-        assert_eq!(value_text(k("keys.preset"), Value::Choice("default")), "subline 기본");
         assert_eq!(value_text(k("workspaces.mode"), Value::Choice("grid")), "격자");
         assert_eq!(value_text(k("focus.dim_strength"), Value::Number(0.15)), "15%");
         assert_eq!(value_text(k("focus.border_custom"), Value::Color([0x35, 0x84, 0xe4])), "#3584e4");

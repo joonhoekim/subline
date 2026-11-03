@@ -29,7 +29,7 @@ pub struct Keys {
 
 impl Default for Keys {
     fn default() -> Self {
-        Self { suppressed: Vec::new(), grabbed: Vec::new(), repeat: None, mod_key: ModKey::Super, bindings: crate::action::bindings("default", &[]).0, xkb: XKB_START }
+        Self { suppressed: Vec::new(), grabbed: Vec::new(), repeat: None, mod_key: ModKey::Super, bindings: crate::action::bindings(&[]).0, xkb: XKB_START }
     }
 }
 

@@ -22,6 +22,7 @@ action-close-window = Close window
 action-toggle-dock = Show or hide dock
 action-home = Home
 action-overview = Overview
+action-overview-whole = At a Glance
 action-control-center = Control center
 action-notifications = Notifications
 action-toggle-keyboard = Show or hide on-screen keyboard
@@ -375,8 +376,6 @@ setting-clipboard-max-kb = Largest Entry (KB)
 setting-clipboard-max-kb-about = Longer text is not recorded
 setting-clipboard-ignore = Apps Not Recorded
 setting-clipboard-ignore-about = What windows of these app_ids (globs, split by commas or spaces) copy is not recorded. For example: org.keepassxc.*
-setting-keys-preset = Shortcut Set
-setting-keys-preset-about = The set of shortcuts: default (subline's own), ijkl (the IJKL keymap from niri and Hyprland). [keys.bind] entries of "combination" = "action" go on top of it
 setting-keys-mod = Mod Key
 setting-keys-mod-about = The Mod key of shortcuts. Nested inside another desktop, that desktop takes Super, so use Alt
 setting-appearance-language = Language

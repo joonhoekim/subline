@@ -1,4 +1,4 @@
-//! Shell actions and key bindings: a preset (`keys.preset`) with `[keys.bind]` laid over it.
+//! Shell actions and key bindings: the built-in keymap with `[keys.bind]` laid over it.
 //! `Mod` is Super, or Alt when nested in a desktop that keeps Super.
 
 use smithay::input::keyboard::{Keysym, ModifiersState, xkb};
@@ -46,61 +46,8 @@ pub struct Binding {
     key: Keysym,
 }
 
-const DEFAULT: &[(&str, &str)] = &[
-    ("Mod+Alt+Left", "focus-column-left"),
-    ("Mod+Alt+Right", "focus-column-right"),
-    ("Mod+Alt+Up", "focus-workspace-up"),
-    ("Mod+Alt+Down", "focus-workspace-down"),
-    ("Mod+Alt+Shift+Left", "move-column-left"),
-    ("Mod+Alt+Shift+Right", "move-column-right"),
-    ("Mod+Alt+Shift+Up", "move-column-to-workspace-up"),
-    ("Mod+Alt+Shift+Down", "move-column-to-workspace-down"),
-    ("Mod+Ctrl+Left", "move-window-to-display-left"),
-    ("Mod+Ctrl+Right", "move-window-to-display-right"),
-    ("Mod+Ctrl+Up", "move-window-to-display-up"),
-    ("Mod+Ctrl+Down", "move-window-to-display-down"),
-    ("Mod+1", "grid:1"),
-    ("Mod+2", "grid:2"),
-    ("Mod+3", "grid:3"),
-    ("Mod+4", "grid:4"),
-    ("Mod+5", "grid:5"),
-    ("Mod+6", "grid:6"),
-    ("Mod+7", "grid:7"),
-    ("Mod+8", "grid:8"),
-    ("Mod+9", "grid:9"),
-    ("Mod+Ctrl+1", "send-to-grid:1"),
-    ("Mod+Ctrl+2", "send-to-grid:2"),
-    ("Mod+Ctrl+3", "send-to-grid:3"),
-    ("Mod+Ctrl+4", "send-to-grid:4"),
-    ("Mod+Ctrl+5", "send-to-grid:5"),
-    ("Mod+Ctrl+6", "send-to-grid:6"),
-    ("Mod+Ctrl+7", "send-to-grid:7"),
-    ("Mod+Ctrl+8", "send-to-grid:8"),
-    ("Mod+Ctrl+9", "send-to-grid:9"),
-    ("Mod+D", "toggle-dock"),
-    ("Mod+H", "home"),
-    ("Mod+Tab", "overview"),
-    ("Mod+C", "control-center"),
-    ("Mod+Q", "close-window"),
-    ("Mod+R", "cycle-column-width"),
-    ("Mod+Minus", "narrow-column"),
-    ("Mod+Equal", "widen-column"),
-    ("Mod+Shift+Equal", "widen-column"),
-    ("Mod+KP_Subtract", "narrow-column"),
-    ("Mod+KP_Add", "widen-column"),
-    ("Mod+K", "toggle-keyboard"),
-    ("Mod+Comma", "spawn:subline-settings"),
-    ("Mod+F", "maximize-tile"),
-    ("F11", "toggle-fullscreen"),
-    ("Mod+Shift+S", "screenshot"),
-    ("Mod+Escape", "power-menu"),
-    ("Mod+V", "clipboard"),
-    ("Alt+Tab", "cycle-windows"),
-    ("Alt+Shift+Tab", "cycle-windows-back"),
-];
-
 /// The keymap the user's niri and Hyprland share: IJKL beside the arrows, Shift carries the window.
-const IJKL: &[(&str, &str)] = &[
+const BUILT_IN: &[(&str, &str)] = &[
     ("Mod+J", "focus-column-left"),
     ("Mod+L", "focus-column-right"),
     ("Mod+I", "focus-workspace-up"),
@@ -152,8 +99,10 @@ const IJKL: &[(&str, &str)] = &[
     ("Mod+E", "spawn:xdg-open ~"),
     ("Mod+H", "focus-default-workspace"),
     ("Mod+Space", "home"),
-    ("Mod+D", "home"),
+    ("Mod+D", "toggle-dock"),
     ("Mod+O", "overview"),
+    ("Mod+Tab", "overview-whole"),
+    ("Mod+R", "cycle-column-width"),
     ("Mod+Q", "close-window"),
     ("Mod+N", "notifications"),
     ("Mod+C", "control-center"),
@@ -209,11 +158,10 @@ fn lower(sym: Keysym) -> Keysym {
 }
 
 /// "none" unbinds a key; what cannot be read is reported.
-pub fn bindings(preset: &str, user: &[(String, String)]) -> (Vec<Binding>, Vec<String>) {
-    let base = if preset == "ijkl" { IJKL } else { DEFAULT };
+pub fn bindings(user: &[(String, String)]) -> (Vec<Binding>, Vec<String>) {
     let mut out: Vec<Binding> = Vec::new();
     let mut warnings = Vec::new();
-    let pairs = base.iter().map(|(c, a)| (c.to_string(), a.to_string())).chain(user.iter().cloned());
+    let pairs = BUILT_IN.iter().map(|(c, a)| (c.to_string(), a.to_string())).chain(user.iter().cloned());
     for (combo, action) in pairs {
         let Some((mods, key)) = parse_combo(&combo) else {
             warnings.push(format!("키 조합 {combo}을 읽지 못했습니다"));
@@ -353,7 +301,7 @@ impl Subline {
                 self.osk_toggle_manual(false);
                 false
             }
-            Action::ToggleDock | Action::Home | Action::Overview | Action::ControlCenter | Action::Notifications | Action::PowerMenu => {
+            Action::ToggleDock | Action::Home | Action::Overview | Action::OverviewWhole | Action::ControlCenter | Action::Notifications | Action::PowerMenu => {
                 self.shell_action(action);
                 false
             }
@@ -421,7 +369,7 @@ mod tests {
         assert_eq!(app_trigger("HYPER+a"), None);
         assert_eq!(app_trigger("CTRL+nokey"), None);
         assert!(same_combo("Ctrl+Shift+A", "shift+ctrl+a"));
-        let (bindings, _) = bindings("default", &[]);
+        let (bindings, _) = bindings(&[]);
         assert!(combo_bound(&bindings, "Mod+Q"));
         assert!(!combo_bound(&bindings, "Ctrl+Alt+P"));
         let mods = ModifiersState { ctrl: true, shift: true, ..Default::default() };
@@ -438,17 +386,21 @@ mod tests {
     }
 
     #[test]
-    fn default_preset_and_nested_alt() {
-        let (b, warnings) = bindings("default", &[]);
+    fn built_in_keys_and_nested_alt() {
+        let (b, warnings) = bindings(&[]);
         assert!(warnings.is_empty(), "{warnings:?}");
         let s = ModKey::Super;
-        assert_eq!(find(&b, s, mods(true, true, false), Keysym::Left), Some(Bound::Action(Action::FocusColumnLeft)));
-        assert_eq!(find(&b, s, mods(true, false, false), Keysym::Left), None);
+        assert_eq!(find(&b, s, mods(true, false, false), Keysym::Left), Some(Bound::Action(Action::FocusColumnLeft)));
+        assert_eq!(find(&b, s, mods(true, true, false), Keysym::Left), None);
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::r), Some(Bound::Action(Action::CycleColumnWidth)));
         assert_eq!(find(&b, s, mods(false, true, false), Keysym::r), None);
+        assert_eq!(find(&b, s, mods(true, false, false), Keysym::d), Some(Bound::Action(Action::ToggleDock)));
+        assert_eq!(find(&b, s, mods(true, false, false), Keysym::Tab), Some(Bound::Action(Action::OverviewWhole)));
+        assert_eq!(find(&b, s, mods(true, false, false), Keysym::o), Some(Bound::Action(Action::Overview)));
+        assert_eq!(find(&b, s, mods(true, false, false), Keysym::space), Some(Bound::Action(Action::Home)));
         let a = ModKey::Alt;
         assert_eq!(find(&b, a, mods(false, true, false), Keysym::Down), Some(Bound::Action(Action::FocusWorkspaceDown)));
-        assert_eq!(find(&b, s, mods(true, true, true), Keysym::Right), Some(Bound::Action(Action::MoveColumnRight)), "Shift carries the window");
+        assert_eq!(find(&b, s, mods(true, false, true), Keysym::Right), Some(Bound::Action(Action::MoveColumnRight)), "Shift carries the window");
         assert_eq!(find(&b, a, mods(false, true, true), Keysym::Up), Some(Bound::Action(Action::MoveColumnToWorkspaceUp)));
         assert_eq!(find(&b, a, mods(false, true, false), Keysym::q), Some(Bound::Action(Action::CloseWindow)));
         assert_eq!(find(&b, a, mods(false, false, false), Keysym::q), None);
@@ -464,14 +416,14 @@ mod tests {
     }
 
     #[test]
-    fn ijkl_preset_with_user_bindings_over_it() {
+    fn user_bindings_over_the_built_in_keys() {
         let user = vec![
             ("Mod+Return".to_owned(), "spawn:foot".to_owned()),
             ("Mod+O".to_owned(), "none".to_owned()),
             ("Mod+Nope".to_owned(), "home".to_owned()),
             ("Mod+X".to_owned(), "fly".to_owned()),
         ];
-        let (b, warnings) = bindings("ijkl", &user);
+        let (b, warnings) = bindings(&user);
         assert_eq!(warnings.len(), 2, "{warnings:?}");
         let s = ModKey::Super;
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::j), Some(Bound::Action(Action::FocusColumnLeft)));
@@ -487,7 +439,5 @@ mod tests {
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::f), Some(Bound::Action(Action::MaximizeTile)));
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::h), Some(Bound::Action(Action::FocusDefaultWorkspace)));
         assert_eq!(find(&b, s, mods(true, false, false), Keysym::Escape), Some(Bound::Action(Action::PowerMenu)));
-        let (b, _) = bindings("default", &[]);
-        assert_eq!(find(&b, s, mods(true, false, false), Keysym::h), Some(Bound::Action(Action::Home)));
     }
 }

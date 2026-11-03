@@ -129,7 +129,7 @@ const fn action(name: &'static str, label: fn() -> String, gesture: bool) -> Act
     Action { name, label, gesture }
 }
 
-const ACTION_LIST: [Action; 35] = [
+const ACTION_LIST: [Action; 36] = [
     action("focus-column-left", || tr!("action-focus-column-left"), true),
     action("focus-column-right", || tr!("action-focus-column-right"), true),
     action("focus-workspace-up", || tr!("action-focus-workspace-up"), true),
@@ -152,6 +152,7 @@ const ACTION_LIST: [Action; 35] = [
     action("toggle-dock", || tr!("action-toggle-dock"), false),
     action("home", || tr!("action-home"), true),
     action("overview", || tr!("action-overview"), true),
+    action("overview-whole", || tr!("action-overview-whole"), false),
     action("control-center", || tr!("action-control-center"), true),
     action("notifications", || tr!("action-notifications"), true),
     action("toggle-keyboard", || tr!("action-toggle-keyboard"), true),
@@ -625,14 +626,6 @@ pub static KNOBS: &[Knob] = &[
     number("clipboard.max_kb", || tr!("setting-clipboard-max-kb"), 1024.0, 16.0, 16384.0, Unit::Plain, || tr!("setting-clipboard-max-kb-about")),
     text("clipboard.ignore", || tr!("setting-clipboard-ignore"), "", || tr!("setting-clipboard-ignore-about")),
     Knob {
-        key: "keys.preset",
-        title: || tr!("setting-keys-preset"),
-        kind: Kind::Choice(&["default", "ijkl"]),
-        default: Value::Choice("ijkl"),
-        unit: Unit::Plain,
-        about: || tr!("setting-keys-preset-about"),
-    },
-    Knob {
         key: "keys.mod",
         title: || tr!("setting-keys-mod"),
         kind: Kind::Choice(&["super", "alt"]),
@@ -698,6 +691,9 @@ pub static RENAMED: &[(&str, &[&str])] = &[
     ("pointer.speed", &["mouse.speed", "touchpad.speed"]),
     ("pointer.natural_scroll", &["mouse.natural_scroll", "touchpad.natural_scroll"]),
 ];
+
+/// Knobs that are gone with nothing in their place: a file that still sets one is not at fault.
+const REMOVED: &[&str] = &["keys.preset"];
 
 impl Settings {
     /// The accent colour: the named one picked, or the custom one.
@@ -994,7 +990,9 @@ impl Settings {
                     renamed.push((*new, value.clone()));
                     continue;
                 }
-                settings.read_knob(key, value, &mut warnings);
+                if !REMOVED.contains(&key.as_str()) {
+                    settings.read_knob(key, value, &mut warnings);
+                }
             }
         }
         for (keys, value) in renamed {
@@ -1801,13 +1799,12 @@ mod tests {
 
     #[test]
     fn binding_edits_keep_the_file() {
-        let text = "version = 1\n\n[keys]\npreset = \"ijkl\"\n\n[keys.bind]\n# my terminal\n\"Mod+Return\" = \"spawn:foot\" # foot\n\"Mod+E\" = \"none\"\n";
+        let text = "version = 1\n\n[keys]\nmod = \"alt\"\n\n[keys.bind]\n# my terminal\n\"Mod+Return\" = \"spawn:foot\" # foot\n\"Mod+E\" = \"none\"\n";
         let out = edit_binding(text, "mod+return", Some("spawn:kitty")).unwrap();
         assert!(out.contains("# my terminal\n\"Mod+Return\" = \"spawn:kitty\" # foot\n"), "{out}");
         let out = edit_binding(&out, "Mod+Shift+J", Some("move-column-left")).unwrap();
         let (s, warnings) = Settings::parse(&out);
         assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!(s.choice("keys.preset"), "ijkl");
         assert_eq!(
             s.bindings,
             [("Mod+Return".to_owned(), "spawn:kitty".to_owned()), ("Mod+E".to_owned(), "none".to_owned()), ("Mod+Shift+J".to_owned(), "move-column-left".to_owned())]
@@ -1815,7 +1812,7 @@ mod tests {
         let out = edit_binding(&out, "Mod+E", None).unwrap();
         let out = edit_binding(&out, "Mod+Return", None).unwrap();
         let out = edit_binding(&out, "Mod+Shift+J", None).unwrap();
-        assert_eq!(out, "version = 1\n\n[keys]\npreset = \"ijkl\"\n");
+        assert_eq!(out, "version = 1\n\n[keys]\nmod = \"alt\"\n");
     }
 
     #[test]
@@ -1878,10 +1875,15 @@ mod tests {
     }
 
     #[test]
-    fn key_bindings() {
-        let (s, warnings) = Settings::parse("[keys]\npreset = \"ijkl\"\n[keys.bind]\n\"Mod+Return\" = \"spawn:foot\"\n\"Mod+E\" = \"none\"\n");
+    fn the_old_preset_key_is_passed_over_quietly() {
+        let (_, warnings) = Settings::parse("[keys]\npreset = \"default\"\n");
         assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!(s.choice("keys.preset"), "ijkl");
+    }
+
+    #[test]
+    fn key_bindings() {
+        let (s, warnings) = Settings::parse("[keys.bind]\n\"Mod+Return\" = \"spawn:foot\"\n\"Mod+E\" = \"none\"\n");
+        assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(s.bindings, [("Mod+Return".to_owned(), "spawn:foot".to_owned()), ("Mod+E".to_owned(), "none".to_owned())]);
     }
 

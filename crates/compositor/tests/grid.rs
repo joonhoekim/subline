@@ -348,6 +348,40 @@ fn level(compositor: &Compositor) -> (View, bool) {
 }
 
 #[test]
+fn the_glance_action_goes_straight_to_the_whole_grid_and_back_to_the_ribbon() {
+    let compositor = Compositor::start_configured("1520x952", 0, common::TWO_STAGES);
+    let _windows = three_cells(&compositor);
+    assert_eq!(level(&compositor), (View::Ribbon, false));
+    compositor.action(Action::OverviewWhole);
+    compositor.wait_still();
+    assert_eq!(level(&compositor), (View::Overview, true), "from the ribbon, in one go");
+    let red = bounds(&compositor.screenshot(), RED.1).unwrap();
+    assert!(red.2 - red.0 < 400, "at the whole grid's zoom: {red:?}");
+    compositor.action(Action::OverviewWhole);
+    compositor.wait_still();
+    assert_eq!(level(&compositor), (View::Ribbon, false), "again: back to the ribbon");
+
+    compositor.action(Action::Overview);
+    compositor.wait_still();
+    assert_eq!(level(&compositor), (View::Overview, false));
+    compositor.action(Action::OverviewWhole);
+    compositor.wait_still();
+    assert_eq!(level(&compositor), (View::Overview, true), "from the overview, a level on");
+}
+
+#[test]
+fn the_glance_action_is_the_overview_where_no_stage_lies_beyond_it() {
+    let compositor = Compositor::start_configured("1520x952", 0, "version = 1\n[overview]\nfit = true\n");
+    let _windows = three_cells(&compositor);
+    compositor.action(Action::OverviewWhole);
+    compositor.wait_still();
+    assert_eq!(level(&compositor), (View::Overview, true), "fitted, the overview is the whole grid");
+    compositor.action(Action::OverviewWhole);
+    compositor.wait_still();
+    assert_eq!(level(&compositor), (View::Ribbon, false));
+}
+
+#[test]
 fn the_overview_called_again_shows_the_whole_grid_and_a_tap_goes_there() {
     let compositor = Compositor::start_configured("1520x952", 0, &format!("{}list = true\n", common::TWO_STAGES));
     let _windows = three_cells(&compositor);

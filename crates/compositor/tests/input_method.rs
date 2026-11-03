@@ -82,7 +82,7 @@ fn a_modifier_held_as_the_grab_goes_is_let_go_in_the_app() {
 
 #[test]
 fn shortcuts_come_before_the_grab() {
-    let (compositor, _w) = typing("version = 1\n[keys]\npreset = \"default\"\n");
+    let (compositor, _w) = typing("version = 1\n");
     let im = active(&compositor);
     for code in [SUPER, D] {
         key(&compositor, code, true);

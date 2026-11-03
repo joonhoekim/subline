@@ -169,7 +169,7 @@ impl Subline {
         if !self.caps.nested {
             self.keys.mod_key = if s.choice("keys.mod") == "alt" { crate::action::ModKey::Alt } else { crate::action::ModKey::Super };
         }
-        let (bindings, warnings) = crate::action::bindings(s.choice("keys.preset"), &s.bindings);
+        let (bindings, warnings) = crate::action::bindings(&s.bindings);
         for warning in &warnings {
             tracing::warn!("settings: {warning}");
         }
