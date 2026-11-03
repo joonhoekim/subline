@@ -23,7 +23,7 @@
   3. 사람이 준비됐다고 하면 실행한다. 고정 시간을 기다리지 말고, 로그에 기대한 이벤트가 찍히면 끝낸다.
      여러 동작을 시키는 시험은 동작마다 할 일과 기대 결과를 `nautice say`로 읽어 준다(녹화기의 `gesture N` 출력을 보고 다음 단계를 읽는다).
   4. 결과는 로그와 대조한 표로 보여주고, 사람에게는 로그로 알 수 없는 것(보이는 모습)만 묻는다.
-  GNOME이 Super 조합을 가로채므로 winit에서는 단축키의 Super(와 Super+Alt) 자리를 Alt가 대신한다(`Alt+←`, `Alt+R`).
+  GNOME이 Super 조합을 가로채므로 winit에서는 단축키의 Super 자리를 Alt가 대신한다(`Alt+←`, `Alt+R`).
   GNOME 세션이 로그아웃돼 있으면 winit이 `NoCompositor`로 실패한다. 키보드 시험에는 사람이 BT 키보드를 붙인다.
 - Smithay에 의존하지 않는 크레이트(gesture, hangul, osk-layout, config, ipc, sysinfo, i18n, layout, geom, grid, motion, desktop, calendar, power, color, services, look)는 백엔드 없이 `cargo test`로 검증한다.
 - 시험은 `cargo test --workspace --exclude subline-voice`(voice 크레이트는 태블릿 전용이라 뺀다)로 돌린다. `just test`가 같은 것이고, `just test <파일>`은 컴포지터의 시험 파일 하나다(`justfile`은 이 명령과 `tools/`의 이름표일 뿐이다). mn56에서는 `.envrc`(`use flake`)를 `direnv allow`하면 `nix develop -c` 없이 쓴다. 자리는 [코드 구조의 시험](docs/architecture.md#시험)에 있다:
