@@ -67,8 +67,14 @@ impl Udev {
         let mut submit = None;
         let mut states = None;
         let mut scanout = Default::default();
-        // A client's buffer may scan out on the primary plane in its own format (10-bit video on AMD).
-        let outcome = match surface.compositor.render_frame(renderer, &elements, clear(), FrameFlags::DEFAULT | FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT_ANY) {
+        // A client's buffer may scan out on the primary plane in its own format (10-bit video on
+        // AMD). While the view moves its planes would change every frame, which on AMD takes two
+        // vblanks each: everything is drawn until it rests.
+        let flags = match sub.view_moving(output) {
+            true => FrameFlags::ALLOW_CURSOR_PLANE_SCANOUT,
+            false => FrameFlags::DEFAULT | FrameFlags::ALLOW_PRIMARY_PLANE_SCANOUT_ANY,
+        };
+        let outcome = match surface.compositor.render_frame(renderer, &elements, clear(), flags) {
             Ok(frame) if !frame.is_empty => {
                 scanout = crate::perf::Scanout::of(elements.iter().filter(|e| e.kind() != Kind::Cursor).map(|e| e.id()), &frame.states);
                 states = Some(offscreen.unwrap_or(frame.states));

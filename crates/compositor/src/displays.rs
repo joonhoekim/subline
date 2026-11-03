@@ -455,6 +455,15 @@ impl Subline {
         moving
     }
 
+    /// Whether what `output` shows is on its way: the camera or the cells moving by themselves or
+    /// under a finger.
+    pub fn view_moving(&self, output: &Output) -> bool {
+        self.displays.get(output).is_some_and(|d| {
+            let (x, y) = &d.desk.motion;
+            d.desk.camera.is_moving() || d.desk.camera.is_held() || x.is_moving() || y.is_moving()
+        })
+    }
+
     /// How the camera lands on a display `size` big: the pixel knobs over half its longer side.
     fn camera_landing(&self, size: smithay::utils::Size<i32, Logical>) -> crate::motion::Landing {
         let edge = (size.w.max(size.h) as f64 / 2.0).max(1.0);

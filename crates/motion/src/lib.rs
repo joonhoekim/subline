@@ -617,6 +617,12 @@ impl Camera {
     pub fn is_moving(&self) -> bool {
         self.zoom.is_springing() || self.presence.is_springing() || self.dip.is_springing()
     }
+
+    /// A finger has its zoom or dip.
+    #[inline]
+    pub fn is_held(&self) -> bool {
+        self.zoom.is_held() || self.dip.is_held()
+    }
 }
 
 #[cfg(test)]
