@@ -1,0 +1,75 @@
+mod common;
+
+use std::sync::atomic::Ordering;
+
+use common::{
+    Compositor,
+    client::TestWindow,
+    keys::{mobile, mobile_char},
+    wait_for,
+};
+use subline_osk_layout::Layer;
+
+const MOBILE: &str = "version = 1\n[keyboard]\nstyle_portrait = \"mobile\"\n";
+
+fn typing() -> (Compositor, TestWindow) {
+    let compositor = Compositor::start_configured("952x1520", 0, MOBILE);
+    let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
+    wait_for("text input entered", || w.text.entered.load(Ordering::Relaxed).then_some(()));
+    wait_for("keyboard up", || compositor.state().osk.then_some(()));
+    compositor.wait_still();
+    (compositor, w)
+}
+
+#[test]
+fn hangul_and_latin_on_the_mobile_board() {
+    let (compositor, w) = typing();
+    let text = || format!("{}|{}", w.text.committed.lock().unwrap(), w.text.preedit.lock().unwrap());
+    for c in "gksrmf".chars() {
+        compositor.tap(mobile_char(Layer::Hangul, c));
+    }
+    wait_for("한 then 글", || (text() == "한|글").then_some(()));
+    compositor.tap(mobile(Layer::Hangul, "한/영"));
+    for c in "hi".chars() {
+        compositor.tap(mobile_char(Layer::Latin, c));
+    }
+    compositor.tap(mobile(Layer::Latin, "⇧"));
+    compositor.tap(mobile_char(Layer::Latin, 'a'));
+    wait_for("한글hiA", || (text() == "한글hiA|").then_some(()));
+}
+
+#[test]
+fn the_symbol_pages_and_back() {
+    let (compositor, w) = typing();
+    let text = || format!("{}|{}", w.text.committed.lock().unwrap(), w.text.preedit.lock().unwrap());
+    // 123 tapped on its own keeps the symbols up, #+= turns to the second page, 123 back.
+    compositor.tap(mobile(Layer::Hangul, "123"));
+    compositor.tap(mobile_char(Layer::Symbols, '1'));
+    compositor.tap(mobile(Layer::Symbols, "#+="));
+    compositor.tap(mobile_char(Layer::Symbols2, '['));
+    compositor.tap(mobile_char(Layer::Symbols2, ']'));
+    compositor.tap(mobile(Layer::Symbols2, "123"));
+    compositor.tap(mobile_char(Layer::Symbols, '?'));
+    compositor.tap(mobile(Layer::Symbols, "ABC"));
+    compositor.tap(mobile_char(Layer::Hangul, 'q'));
+    wait_for("1[]? then ㅂ", || (text() == "1[]?|ㅂ").then_some(()));
+}
+
+#[test]
+fn ctrl_c_through_the_function_page() {
+    const CTRL: u32 = 29;
+    const C: u32 = 46;
+    const F5: u32 = 63;
+    let (compositor, w) = typing();
+    let keys = || w.text.keys.lock().unwrap().clone();
+    compositor.tap(mobile(Layer::Hangul, "123"));
+    compositor.tap(mobile(Layer::Symbols, "Fn"));
+    compositor.tap(mobile(Layer::Function, "F5"));
+    wait_for("F5", || (keys() == [(F5, true), (F5, false)]).then_some(()));
+    // Ctrl latched on the function page brings the letters back for the letter it goes with.
+    compositor.tap(mobile(Layer::Function, "Ctrl"));
+    compositor.tap(mobile_char(Layer::Hangul, 'c'));
+    wait_for("Ctrl+C", || (keys().len() == 6).then_some(()));
+    assert_eq!(keys()[2..], [(CTRL, true), (C, true), (C, false), (CTRL, false)]);
+    assert_eq!(*w.text.committed.lock().unwrap(), "");
+}

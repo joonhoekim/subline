@@ -18,6 +18,8 @@ use crate::{
 /// Words for a knob's choice values, where the value itself says little.
 pub fn choice_label(key: &str, value: &str) -> String {
     match (key, value) {
+        ("keyboard.style_portrait" | "keyboard.style_landscape", "mobile") => tr!("choice-osk-mobile"),
+        ("keyboard.style_portrait" | "keyboard.style_landscape", "full") => tr!("choice-osk-full"),
         ("workspaces.mode", "grid") => tr!("choice-mode-grid"),
         ("workspaces.mode", "fixed") => tr!("choice-mode-fixed"),
         ("workspaces.mode", "dynamic") => tr!("choice-mode-dynamic"),

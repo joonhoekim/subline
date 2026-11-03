@@ -2,7 +2,7 @@
 //! files; a file of one's own replaces the pages it writes. Anything it does not know makes it
 //! broken as a whole, so a typo is told, not guessed at.
 
-use crate::{Action, Modifier, named_keys};
+use crate::{Action, Layer, Modifier, named_keys};
 
 pub const MAX_ROWS: usize = 8;
 pub const MAX_KEYS: usize = 30;
@@ -17,17 +17,19 @@ pub enum Page {
     Hangul,
     Latin,
     Symbols,
+    Symbols2,
     Function,
 }
 
 impl Page {
-    pub const ALL: [Self; 4] = [Self::Hangul, Self::Latin, Self::Symbols, Self::Function];
+    pub const ALL: [Self; 5] = [Self::Hangul, Self::Latin, Self::Symbols, Self::Symbols2, Self::Function];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Hangul => "hangul",
             Self::Latin => "latin",
             Self::Symbols => "symbols",
+            Self::Symbols2 => "symbols2",
             Self::Function => "function",
         }
     }
@@ -53,11 +55,14 @@ pub struct KeyDef {
     pub width: f64,
     /// Offered on a long press after what the page's `long` finds.
     pub long: Vec<char>,
+    /// A key position there only when the keymap types a letter on it, so a keymap's letters
+    /// are not lost where a board leaves out a US layout's punctuation.
+    pub if_letter: bool,
 }
 
 impl KeyDef {
     pub fn new(key: ShapeKey, width: f64) -> Self {
-        Self { key, label: None, shift_label: None, width, long: Vec::new() }
+        Self { key, label: None, shift_label: None, width, long: Vec::new(), if_letter: false }
     }
 }
 
@@ -67,6 +72,8 @@ pub struct RowDef {
     /// On the split keyboard the keys before this go left. Without it a row is cut at its space
     /// bar, or in half.
     pub split: Option<usize>,
+    /// Key units left empty before the first key.
+    pub indent: f64,
 }
 
 /// Where a long press looks for what else a key types.
@@ -111,12 +118,16 @@ fn action(word: &str) -> Option<Action> {
         "ctrl" => Action::Mod(Modifier::Ctrl),
         "alt" => Action::Mod(Modifier::Alt),
         "super" => Action::Mod(Modifier::Super),
+        "letters" => Action::Page(None),
+        "symbols_page" => Action::Page(Some(Layer::Symbols)),
+        "symbols2_page" => Action::Page(Some(Layer::Symbols2)),
+        "function_page" => Action::Page(Some(Layer::Function)),
         _ => return named_keys().iter().find(|(name, _, _)| *name == word).map(|(_, code, _)| Action::Key(*code)),
     })
 }
 
 fn actions() -> String {
-    let mut words = vec!["shift", "backspace", "space", "enter", "language", "symbols", "function", "ctrl", "alt", "super"];
+    let mut words = vec!["shift", "backspace", "space", "enter", "language", "symbols", "function", "ctrl", "alt", "super", "letters", "symbols_page", "symbols2_page", "function_page"];
     words.extend(named_keys().iter().map(|(name, _, _)| *name));
     words.join(", ")
 }
@@ -171,7 +182,8 @@ fn key(value: &toml::Value, at: &str, v2: bool) -> Result<KeyDef, String> {
                 def.long = list.iter().enumerate().map(|(i, c)| one_char(c, &format!("{at} {}", i + 1))).collect::<Result<_, _>>()?;
             }
             "width" => def.width = number(value, &at, WIDTH, "key units")?,
-            other if v2 => return Err(format!("{at}: {other} is not a key's; char, shift, code, action, label, shift_label, long or width")),
+            "if_letter" if v2 => def.if_letter = value.as_bool().ok_or_else(|| format!("{at}: true or false"))?,
+            other if v2 => return Err(format!("{at}: {other} is not a key's; char, shift, code, action, label, shift_label, long, if_letter or width")),
             other => return Err(format!("{at}: {other} is not a key's; char, shift, code, action, label or width")),
         }
     }
@@ -183,6 +195,9 @@ fn key(value: &toml::Value, at: &str, v2: bool) -> Result<KeyDef, String> {
     };
     if def.shift_label.is_some() && !matches!(def.key, ShapeKey::Char { .. }) {
         return Err(format!("{at}: shift_label goes with char"));
+    }
+    if def.if_letter && !matches!(def.key, ShapeKey::Code(_)) {
+        return Err(format!("{at}: if_letter goes with code"));
     }
     Ok(def)
 }
@@ -205,7 +220,8 @@ fn rows(value: &toml::Value, at: &str, v2: bool) -> Result<Vec<RowDef>, String> 
                     let split = value.as_integer().filter(|&s| s > 0).ok_or_else(|| format!("{at}: split, the number of keys on the left"))?;
                     def.split = Some(split as usize);
                 }
-                other if v2 => return Err(format!("{at}: {other} is not a row's; keys or split")),
+                "indent" if v2 => def.indent = number(value, &format!("{at}.indent"), (0.0, 4.0), "key units")?,
+                other if v2 => return Err(format!("{at}: {other} is not a row's; keys, split or indent")),
                 other => return Err(format!("{at}: {other} is not a row's; keys")),
             }
         }
@@ -269,7 +285,7 @@ pub fn parse(text: &str) -> Result<Shape, String> {
                 let p = Page::ALL.into_iter().find(|p| p.name() == name).unwrap();
                 shape.pages.push((p, page(value, name)?));
             }
-            other if v2 => return Err(format!("{other}: not a key of a keyboard shape; version, name, units, [hangul], [latin], [symbols] or [function]")),
+            other if v2 => return Err(format!("{other}: not a key of a keyboard shape; version, name, units, [hangul], [latin], [symbols], [symbols2] or [function]")),
             other => return Err(format!("{other}: not a key of a keyboard shape; version, name or [[row]]")),
         }
     }

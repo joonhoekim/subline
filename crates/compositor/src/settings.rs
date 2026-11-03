@@ -148,6 +148,7 @@ impl Subline {
         self.lock_style_choose();
         self.look_choose();
         self.osk_shape_choose();
+        self.osk_style_choose();
         let s = &self.settings;
         let config = &mut self.recognizer.config;
         config.edge_mm = s.number("gesture.edge_mm");

@@ -20,7 +20,7 @@ use smithay::{
 use subline_gesture::{TouchEvent, VelocityTracker};
 use subline_hangul::Automaton;
 use subline_config::{file::Chosen, osk_shape};
-use subline_osk_layout::{Action, Arrangement, Board, Form, Key, Keymap, Latch, Layer, alternates, code, hints, hit, layout, us_char};
+use subline_osk_layout::{Action, Arrangement, Board, Form, Key, Keymap, Latch, Layer, Style, alternates, code, hints, hit, layout, us_char};
 
 use crate::{theme::{FONT_SMALL, OSK_LONG_PRESS}, look::pal};
 use crate::{
@@ -533,9 +533,20 @@ impl Subline {
             self.osk.touch(slot).done = true;
             return;
         }
+        if let Some(Action::Page(page)) = action {
+            self.osk.board.locked = page;
+            self.osk.touch(slot).done = true;
+            return;
+        }
         if let Some(Action::Mod(_) | Action::Symbols | Action::Function) = action {
             match action {
-                Some(Action::Mod(m)) => self.osk.board.mods.tap(m),
+                Some(Action::Mod(m)) => {
+                    self.osk.board.mods.tap(m);
+                    // Latched on the function page, it is for a letter: the letters come back.
+                    if self.osk.board.locked == Some(Layer::Function) && self.osk.board.mods.get(m) == Latch::Latched {
+                        self.osk.board.locked = None;
+                    }
+                }
                 Some(Action::Symbols) => self.osk.board.hold = Some((Layer::Symbols, slot)),
                 _ => self.osk.board.hold = Some((Layer::Function, slot)),
             }
@@ -680,7 +691,7 @@ impl Subline {
                 {
                     self.osk.board.hold = None;
                     if layer == Layer::Symbols && !self.osk.board.hold_used {
-                        self.osk.board.symbols_locked = !self.osk.board.symbols_locked;
+                        self.osk.board.toggle_symbols();
                     }
                 }
                 for &code in t.held.iter().rev() {
@@ -779,7 +790,7 @@ impl Subline {
                 preedit = Some(String::new());
                 key = osk.arrangement.keymap.key(c);
             }
-            Action::Char(c) if composing && osk.board.hold.is_none() && !osk.board.symbols_locked && matches!(osk.board.layer, Layer::Hangul | Layer::HangulShift) => {
+            Action::Char(c) if composing && osk.board.hold.is_none() && osk.board.locked.is_none() && matches!(osk.board.layer, Layer::Hangul | Layer::HangulShift) => {
                 let step = osk.automaton.key(c);
                 commit = step.commit;
                 if !step.consumed {
@@ -801,7 +812,7 @@ impl Subline {
                 commit = osk.automaton.flush() + " ";
                 preedit = Some(String::new());
             }
-            Action::Backspace | Action::Key(_) | Action::Mod(_) | Action::Symbols | Action::Function | Action::Shift => {}
+            Action::Backspace | Action::Key(_) | Action::Mod(_) | Action::Symbols | Action::Function | Action::Page(_) | Action::Shift => {}
             Action::Enter => {
                 commit = osk.automaton.flush();
                 preedit = Some(String::new());
@@ -1134,9 +1145,11 @@ impl Subline {
             board.shift_locked = true;
             boards.push(board.clone());
             board.set_shift(false);
-            board.symbols_locked = true;
-            boards.push(board.clone());
-            board.symbols_locked = false;
+            for page in [Layer::Symbols, Layer::Symbols2, Layer::Function] {
+                board.locked = Some(page);
+                boards.push(board.clone());
+            }
+            board.locked = None;
             board.hold = Some((Layer::Function, 0));
             boards.push(board);
         }
@@ -1306,6 +1319,20 @@ impl Subline {
         }
     }
 
+    /// `keyboard.style_portrait` and `_landscape`: the board of the full-width keyboard and of
+    /// the split one.
+    pub fn osk_style_choose(&mut self) {
+        let style = |key| Style::named(self.settings.choice(key)).unwrap_or(Style::Mobile);
+        let (full, split) = (style("keyboard.style_portrait"), style("keyboard.style_landscape"));
+        let arrangement = &mut self.osk.arrangement;
+        if (arrangement.style, arrangement.split_style) != (full, split) {
+            (arrangement.style, arrangement.split_style) = (full, split);
+            self.osk.board.locked = None;
+            self.osk.rearranged += 1;
+            self.osk_rearranged();
+        }
+    }
+
     /// `keyboard.osk_layout` names the shape: the built-in one when empty.
     pub fn osk_shape_choose(&mut self) {
         let name = self.settings.text("keyboard.osk_layout").to_owned();
@@ -1358,7 +1385,7 @@ impl Subline {
 fn latch(board: &Board, action: Action) -> Latch {
     match action {
         Action::Mod(m) => board.mods.get(m),
-        Action::Symbols if board.symbols_locked => Latch::Locked,
+        Action::Symbols if board.locked == Some(Layer::Symbols) => Latch::Locked,
         Action::Symbols | Action::Function if board.hold.map(|h| h.0) == Some(layer_of(action)) => Latch::Latched,
         Action::Shift => board.shift_latch(),
         _ => Latch::Off,

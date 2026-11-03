@@ -1,0 +1,186 @@
+# A phone's board: ten keys across, letters on four rows, digits and symbols on pages of their
+# own (123 and #+=), the keys of a 60% board's Fn layer on a page of their own (Fn). A long
+# press on a letter offers its shifted letter and the digit or symbol on its place on the 123
+# page. Split, the consonants go left and the vowels right.
+version = 2
+name = "Mobile"
+units = 10
+
+[hangul]
+long = ["shift"]
+
+[[hangul.row]]
+split = 5
+keys = [
+    { char = "q", shift = "Q", label = "ㅂ", shift_label = "ㅃ", long = ["1"] },
+    { char = "w", shift = "W", label = "ㅈ", shift_label = "ㅉ", long = ["2"] },
+    { char = "e", shift = "E", label = "ㄷ", shift_label = "ㄸ", long = ["3"] },
+    { char = "r", shift = "R", label = "ㄱ", shift_label = "ㄲ", long = ["4"] },
+    { char = "t", shift = "T", label = "ㅅ", shift_label = "ㅆ", long = ["5"] },
+    { char = "y", shift = "y", label = "ㅛ", long = ["6"] },
+    { char = "u", shift = "u", label = "ㅕ", long = ["7"] },
+    { char = "i", shift = "i", label = "ㅑ", long = ["8"] },
+    { char = "o", shift = "O", label = "ㅐ", shift_label = "ㅒ", long = ["9"] },
+    { char = "p", shift = "P", label = "ㅔ", shift_label = "ㅖ", long = ["0"] },
+]
+
+[[hangul.row]]
+split = 5
+indent = 0.5
+keys = [
+    { char = "a", shift = "a", label = "ㅁ", long = ["@"] },
+    { char = "s", shift = "s", label = "ㄴ", long = ["#"] },
+    { char = "d", shift = "d", label = "ㅇ", long = ["$"] },
+    { char = "f", shift = "f", label = "ㄹ", long = ["_"] },
+    { char = "g", shift = "g", label = "ㅎ", long = ["&"] },
+    { char = "h", shift = "h", label = "ㅗ", long = ["-"] },
+    { char = "j", shift = "j", label = "ㅓ", long = ["+"] },
+    { char = "k", shift = "k", label = "ㅏ", long = ["("] },
+    { char = "l", shift = "l", label = "ㅣ", long = [")"] },
+]
+
+[[hangul.row]]
+split = 5
+keys = [
+    { action = "shift", width = 1.5 },
+    { char = "z", shift = "z", label = "ㅋ", long = ["*"] },
+    { char = "x", shift = "x", label = "ㅌ", long = ["\""] },
+    { char = "c", shift = "c", label = "ㅊ", long = ["'"] },
+    { char = "v", shift = "v", label = "ㅍ", long = [":"] },
+    { char = "b", shift = "b", label = "ㅠ", long = [";"] },
+    { char = "n", shift = "n", label = "ㅜ", long = ["!"] },
+    { char = "m", shift = "m", label = "ㅡ", long = ["?"] },
+    { action = "backspace", width = 1.5 },
+]
+
+[[hangul.row]]
+keys = [
+    { action = "symbols", width = 1.5 }, { action = "language" }, { char = ",", long = [";", ":"] },
+    { action = "space", width = 4 }, { char = ".", long = ["…", "!", "?"] }, { action = "enter", width = 1.5 },
+]
+
+# Key positions: each shows and types what the keymap says there. Those marked if_letter are
+# there only when the keymap types a letter on them (ü, ö, ä, ß on de; m on fr).
+[latin]
+long = ["shift"]
+
+[[latin.row]]
+split = 5
+keys = [
+    { code = 16, long = ["1"] },
+    { code = 17, long = ["2"] },
+    { code = 18, long = ["3"] },
+    { code = 19, long = ["4"] },
+    { code = 20, long = ["5"] },
+    { code = 21, long = ["6"] },
+    { code = 22, long = ["7"] },
+    { code = 23, long = ["8"] },
+    { code = 24, long = ["9"] },
+    { code = 25, long = ["0"] },
+    { code = 26, if_letter = true }, { code = 27, if_letter = true }, { code = 12, if_letter = true }, { code = 13, if_letter = true },
+]
+
+[[latin.row]]
+split = 5
+indent = 0.5
+keys = [
+    { code = 30, long = ["@"] },
+    { code = 31, long = ["#"] },
+    { code = 32, long = ["$"] },
+    { code = 33, long = ["_"] },
+    { code = 34, long = ["&"] },
+    { code = 35, long = ["-"] },
+    { code = 36, long = ["+"] },
+    { code = 37, long = ["("] },
+    { code = 38, long = [")"] },
+    { code = 39, if_letter = true }, { code = 40, if_letter = true }, { code = 41, if_letter = true }, { code = 43, if_letter = true },
+]
+
+[[latin.row]]
+split = 5
+keys = [
+    { action = "shift", width = 1.5 },
+    { code = 86, if_letter = true },
+    { code = 44, long = ["*"] },
+    { code = 45, long = ["\""] },
+    { code = 46, long = ["'"] },
+    { code = 47, long = [":"] },
+    { code = 48, long = [";"] },
+    { code = 49, long = ["!"] },
+    { code = 50, long = ["?"] },
+    { code = 51, if_letter = true }, { code = 52, if_letter = true }, { code = 53, if_letter = true },
+    { action = "backspace", width = 1.5 },
+]
+
+[[latin.row]]
+keys = [
+    { action = "symbols", width = 1.5 }, { action = "language" }, { char = ",", long = [";", ":"] },
+    { action = "space", width = 4 }, { char = ".", long = ["…", "!", "?"] }, { action = "enter", width = 1.5 },
+]
+
+[symbols]
+
+[[symbols.row]]
+split = 5
+keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]
+
+[[symbols.row]]
+split = 5
+keys = ["@", "#", "$", "_", "&", "-", "+", "(", ")", "/"]
+
+[[symbols.row]]
+split = 5
+keys = [{ action = "symbols2_page", width = 1.5 }, "*", "\"", "'", ":", ";", "!", "?", { action = "backspace", width = 1.5 }]
+
+[[symbols.row]]
+keys = [
+    { action = "letters", width = 1.5 }, { action = "function_page" }, ",",
+    { action = "space", width = 4 }, ".", { action = "enter", width = 1.5 },
+]
+
+[symbols2]
+
+[[symbols2.row]]
+split = 5
+keys = ["~", "`", "|", "\\", "^", "{", "}", "[", "]", "%"]
+
+[[symbols2.row]]
+split = 5
+keys = ["<", ">", "=", "₩", "€", "£", "¥", "°", "·", "…"]
+
+[[symbols2.row]]
+split = 5
+keys = [{ action = "symbols_page", width = 1.5 }, "×", "÷", "±", "→", "←", "※", "§", { action = "backspace", width = 1.5 }]
+
+[[symbols2.row]]
+keys = [
+    { action = "letters", width = 1.5 }, { action = "function_page" }, ",",
+    { action = "space", width = 4 }, ".", { action = "enter", width = 1.5 },
+]
+
+[function]
+
+[[function.row]]
+split = 5
+keys = [
+    { action = "f1" }, { action = "f2" }, { action = "f3" }, { action = "f4" }, { action = "f5" },
+    { action = "f6" }, { action = "f7" }, { action = "f8" }, { action = "f9" }, { action = "f10" },
+]
+
+[[function.row]]
+split = 5
+indent = 0.5
+keys = [
+    { action = "esc" }, { action = "tab" }, { action = "home" }, { action = "end" }, { action = "pageup" },
+    { action = "pagedown" }, { action = "delete" }, { action = "f11" }, { action = "f12" },
+]
+
+[[function.row]]
+split = 3
+keys = [
+    { action = "ctrl", width = 1.5 }, { action = "alt", width = 1.25 }, { action = "super", width = 1.25 },
+    { action = "left" }, { action = "up" }, { action = "down" }, { action = "right" }, { action = "backspace", width = 2 },
+]
+
+[[function.row]]
+keys = [{ action = "letters", width = 1.5 }, { action = "symbols_page", width = 1.5 }, { action = "space", width = 5.5 }, { action = "enter", width = 1.5 }]

@@ -2,7 +2,7 @@
 //! bottom-edge zone (3.5 mm = 28.07 px, rounded up, plus 6 px). Keys are found where
 //! `subline_osk_layout` puts them, so a test names a key, not a place.
 
-use subline_osk_layout::{Action, Arrangement, Form, Layer, layout};
+use subline_osk_layout::{Action, Arrangement, Form, Layer, Style, layout};
 
 pub const TOP: f64 = 1520.0 - 35.0 - 250.0;
 const SIZE: (f64, f64) = (952.0, 250.0);
@@ -13,7 +13,12 @@ fn centre(rect: (f64, f64, f64, f64)) -> (f64, f64) {
 
 /// The first key on `layer` that `pick` takes, as a point on the output (0..1).
 pub fn key_where(layer: Layer, pick: impl Fn(&str, Action) -> bool) -> (f64, f64) {
-    let keys = layout(&Arrangement::US, Form::Full, layer, SIZE);
+    key_on(Style::Full, layer, pick)
+}
+
+/// The first key of `style`'s `layer` that `pick` takes.
+pub fn key_on(style: Style, layer: Layer, pick: impl Fn(&str, Action) -> bool) -> (f64, f64) {
+    let keys = layout(&Arrangement { style, ..Arrangement::US }, Form::Full, layer, SIZE);
     let key = keys.iter().find(|k| pick(&k.label, k.action)).unwrap_or_else(|| panic!("no such key on {layer:?}"));
     centre(key.rect)
 }
@@ -21,6 +26,16 @@ pub fn key_where(layer: Layer, pick: impl Fn(&str, Action) -> bool) -> (f64, f64
 /// The key showing `label` on `layer`.
 pub fn key(layer: Layer, label: &str) -> (f64, f64) {
     key_where(layer, |l, _| l == label)
+}
+
+/// The key showing `label` on the mobile board's `layer`.
+pub fn mobile(layer: Layer, label: &str) -> (f64, f64) {
+    key_on(Style::Mobile, layer, |l, _| l == label)
+}
+
+/// The mobile board's key typing `c` on `layer`.
+pub fn mobile_char(layer: Layer, c: char) -> (f64, f64) {
+    key_on(Style::Mobile, layer, |_, a| a == Action::Char(c))
 }
 
 /// The Latin key typing `c`.
