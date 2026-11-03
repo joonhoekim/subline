@@ -101,7 +101,7 @@ graph TB
     render["render.rs<br/>장면 조립·창"]
     frame["frame.rs<br/>출력마다 다시 그리기·단계·콜백·presentation"]
     paint["text.rs·icons.rs·bake.rs·draw.rs"]
-    stages["gpu.rs GPU 프레임 만들기: 셸·회전·셰이더<br/>turn.rs 회전 캡처<br/>shader.rs 화면 셰이더와 색 단계<br/>capture.rs 클라이언트 캡처<br/>screenshot.rs"]
+    stages["gpu.rs GPU 프레임 만들기: 셸·회전·셰이더<br/>turn.rs 회전 캡처<br/>shader.rs 화면 셰이더와 색 단계<br/>user_shader.rs 사용자 셰이더 하나: 변환, 시간<br/>osk_shader.rs 키보드 셰이더 요소<br/>capture.rs 클라이언트 캡처<br/>screenshot.rs"]
     color["color/<br/>mod: 모양 Look·바뀌는 동안·디스플레이마다 길 Path<br/>drm: CRTC의 CTM·GAMMA_LUT"]
     perf["perf.rs<br/>프레임 계측"]
   end
@@ -391,6 +391,8 @@ sequenceDiagram
 홈(`home.rs`)은 디스플레이마다 텍스처 둘을 갖는다(`Desk.home_baked`, `HomeBaked`). 띠 텍스처(`Bands`)에는 홈의 층이 가리는 차례대로 위에서 아래로 한 번씩 구워진다: 격자의 아이콘, 격자 위의 글자(시계, 날짜, 검색 글자), 격자의 나머지(이름, 머리글자, 판), 검색 칸. 격자의 띠는 스크롤되는 부분(`Sheet`: 찾은 줄, 자주 쓰는 앱 줄과 구분선, 모든 앱, 머리글)이고 검색하지 않을 때의 높이보다 줄지 않아 검색해도 텍스처 크기가 그대로다. 다 보이는 자리(불투명)는 띠를 그 차례로 그리되 격자는 지금 스크롤에서 보이는 것의 위아래 끝(`Sheet::showing`)만 잘라 옮긴다. 방향키로 고른 것의 판과 앱 메뉴는 굽지 않고 그 위에 요소로 얹는다. 찾은 줄(`found.rs`)과 자주 쓰는 앱(`launches.rs`, 바뀔 때만 다시 센다)은 `HomeFacts`로 들어와 굽기 열쇠에 든다. 흐려지는 자리는 띠로 맞춘 화면 크기의 텍스처 하나를 흐리게 그린다(층을 따로 흐리면 겹친 곳이 달라진다). 띠가 8192 px보다 길면 예전처럼 홈 전체를 스크롤마다 굽는다.
 
 화상 키보드(`osk.rs`)는 판 크기의 텍스처 둘을 갖는다(`Osk.baked`, `OskBaked`): 판과 키의 몸통(`keys`), 그 위의 글자와 잠금 표시(`labels`). 눌린 키는 몸통과 글자 사이에 그려져서 하나로 구울 수 없다. 프레임은 앞에서부터 팝업·미리보기, 글자 텍스처, 눌린 키, 몸통 텍스처, 판 위의 그림자(단색 8줄)다. 그림자는 투명 위에 구우면 반올림이 달라져 요소로 남긴다. 텍스처의 열쇠는 그 안에 그릴 표시(`Mark`) 목록 자체와 크기·배율이라, 층·래치·한/영·크기가 바뀔 때만 다시 굽는다. 키보드가 내려가 있는 동안(또는 제 디스플레이에 떠 있는 동안) `osk_prepare`가 그 디스플레이의 모든 층(한글·영문, Shift, Shift 잠금, 기호, Fn)의 글자와 키 모양을 꼽아 두고, 타이머가 1 ms쯤 걸리는 여덟 개씩 래스터해 붙든다(`Hold::Osk`). 다 되면 `osk_bake_ahead`가 그 디스플레이의 다음 프레임에 지금 상태의 텍스처를 미리 굽는다. 크기나 배율이 바뀌면 붙든 것을 놓고 다시 한다 \[잠정\].
+
+스킨에 셰이더가 있으면(`Osk.shaders`, `Shading`) `osk_elements`가 두 텍스처를 `osk_shader::Shaded`로 감싸 키 셰이더를 지나 그리고, 몸통 텍스처 뒤에 `ShadedFill`(판을 칠하는 픽셀 셰이더)을 둔다. 그때 판은 굽지 않는다(굽기 열쇠에 든다). 셰이더 요소는 제 커밋 수를 갖고 시간이 흐르는 동안만 올린다(`Shading.awake`가 `is_moving`에 든다). 그리기는 `Bake`의 `through`·`shade`라 GLES만 셰이더를 쓰고 pixman은 그냥 그린다. 프로그램은 EGL 문맥의 user_data에 열쇠(소스의 해시)로 둔다. 셰이더 소스의 변환(`prepare`)과 시간 판단은 화면 셰이더와 같은 `user_shader.rs`다.
 
 ## 설정 앱
 
