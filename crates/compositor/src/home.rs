@@ -1222,7 +1222,7 @@ impl Subline {
         let Some(output) = self.current_output().cloned() else { return };
         let query = self.home_query();
         self.home.menu = Some(HomeMenu { app, output, query, icon });
-        self.haptic("tick");
+        self.cue(crate::feedback::Cue::Tick);
         self.request_redraw();
     }
 

@@ -526,7 +526,7 @@ impl Subline {
         let since = t.since;
         let action = self.osk_action_at(t.at);
         if action.is_some() {
-            self.haptic("key");
+            self.cue(crate::feedback::Cue::Key);
         }
         if action == Some(Action::Shift) {
             self.osk.board.shift_tap(slot);
@@ -620,7 +620,7 @@ impl Subline {
         let popup = popup_rect(landed.rect, cells.len(), size.0);
         let t = self.osk.touches.iter_mut().find(|t| t.slot == slot).unwrap();
         t.popup = Some(Popup { cells, rect: popup, picked: Some(0) });
-        self.haptic("key");
+        self.cue(crate::feedback::Cue::Key);
         self.request_redraw();
     }
 

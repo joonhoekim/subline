@@ -215,18 +215,6 @@ impl Subline {
         self.providers.send(command);
     }
 
-    /// The theme's volume sound at the volume just set, once that is set.
-    pub fn volume_feedback(&mut self) {
-        let on = self.settings.flag("sound.volume_feedback");
-        self.emit(subline_ipc::Event::Feedback { kind: subline_ipc::FeedbackKind::Sound, name: crate::sound::VOLUME_CHANGE.into(), on });
-        if !on {
-            return;
-        }
-        if !self.providers.send(SystemCommand::Sound(crate::sound::VOLUME_CHANGE)) {
-            crate::sound::play(crate::sound::VOLUME_CHANGE);
-        }
-    }
-
     /// Each display's control center moves on, and what it shows is watched: the details' lists
     /// only while a detail is in sight.
     pub fn cc_tick(&mut self) {
@@ -312,7 +300,7 @@ impl Subline {
     pub(super) fn cc_held(&mut self, output: &Output, press: LongPress) {
         let Some(i) = self.displays.index(output) else { return };
         let Some(hit) = self.displays.list[i].desk.shell.panel.cc.held(press) else { return };
-        self.haptic("tick");
+        self.cue(crate::feedback::Cue::Tick);
         match hit {
             Hit::Item(item) => {
                 if let Act::Held(act) = item.row().act {

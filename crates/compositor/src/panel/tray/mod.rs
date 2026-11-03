@@ -256,7 +256,7 @@ impl Subline {
         hold.fired = true;
         let (key, pos) = (hold.key.clone(), hold.pos);
         let Some(item) = self.providers.tray.item(&key).cloned() else { return };
-        self.haptic("tick");
+        self.cue(crate::feedback::Cue::Tick);
         let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
         let panel = &mut self.displays.list[i].desk.shell.panel;
         if item.menu.is_some() {

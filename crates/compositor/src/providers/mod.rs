@@ -14,6 +14,7 @@ pub mod light;
 pub mod logind;
 pub mod media;
 mod sampler;
+pub mod sound;
 mod trends;
 pub mod tray;
 

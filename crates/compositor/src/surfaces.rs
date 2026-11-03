@@ -100,7 +100,7 @@ pub enum Fx {
     Redraw,
     /// The on-screen keyboard up, for the shell's own field.
     OskShow,
-    Haptic(&'static str),
+    Cue(crate::feedback::Cue),
     /// The dock called up or put away.
     DockShown(bool),
     /// An installed app launched, its card grown from where it was tapped.
@@ -126,8 +126,6 @@ pub enum Fx {
     Tile(crate::control_center::Tile),
     /// A screen shader preset, by name, put on the screen.
     ShaderPreset(String),
-    /// The volume's sound, at the volume just set.
-    VolumeFeedback,
     /// The Wi-Fi password typed joins its network.
     WifiJoin,
     /// Told to the power policy: the lock, sleep.
@@ -254,7 +252,7 @@ impl Subline {
             match fx {
                 Fx::Redraw => self.request_redraw(),
                 Fx::OskShow => self.osk_show(),
-                Fx::Haptic(pattern) => self.haptic(pattern),
+                Fx::Cue(cue) => self.cue(cue),
                 Fx::DockShown(shown) => self.desk_mut().shell.dock = shown,
                 Fx::Launch(app, from) => self.app_launch(app, from),
                 Fx::OpenAt(app, landing) => self.tiles_open(app, landing),
@@ -269,7 +267,6 @@ impl Subline {
                 Fx::Settings(changes) => self.settings_set(&changes),
                 Fx::Tile(tile) => self.cc_tile_tapped(tile),
                 Fx::ShaderPreset(name) => self.shader_preset(&name),
-                Fx::VolumeFeedback => self.volume_feedback(),
                 Fx::WifiJoin => self.cc_wifi_join(),
                 Fx::Power(event) => self.power_event(event),
                 Fx::ClipPick(index) => {

@@ -144,7 +144,7 @@ impl Subline {
                 self.osd.pressed = Some(at);
                 let _ = self.loop_handle.insert_source(Timer::from_duration(FEEDBACK_QUIET), move |_, _, state| {
                     if state.osd.pressed == Some(at) {
-                        state.volume_feedback();
+                        state.cue(crate::feedback::Cue::VolumeChange);
                     }
                     TimeoutAction::Drop
                 });

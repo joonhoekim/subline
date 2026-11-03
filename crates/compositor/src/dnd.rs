@@ -307,7 +307,7 @@ impl Subline {
             tracing::debug!(?side, "drag held at the edge");
             if state.layout_mut().go(along, delta) {
                 state.relayout();
-                state.haptic("tick");
+                state.cue(crate::feedback::Cue::Tick);
             }
             TimeoutAction::ToDuration(DWELL)
         });

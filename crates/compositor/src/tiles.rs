@@ -263,7 +263,7 @@ impl Subline {
                         drag.clamped = clamped;
                         let (cell, split) = (drag.cell, drag.seam.split);
                         if tick {
-                            self.haptic("tick");
+                            self.cue(crate::feedback::Cue::Tick);
                         }
                         if self.layout_mut().set_seam_ratio(cell, split, ratio) {
                             self.relayout_soon();
@@ -356,7 +356,7 @@ impl Subline {
         let velocity = (VelocityTracker::new(window_us), VelocityTracker::new(window_us));
         let lift = Lift { window, grab: rect.loc - pos, size: rect.size, scale, target: None, armed: true, velocity };
         self.desk_mut().tiles.touch = Some(TileTouch { slot, start: pos, last: pos, kind: Held::Lift(lift) });
-        self.haptic("tick");
+        self.cue(crate::feedback::Cue::Tick);
         self.lift_move(pos);
     }
 
@@ -370,7 +370,7 @@ impl Subline {
         let changed = lift.target.as_ref().map(|t| (&t.landing, t.grid)) != target.as_ref().map(|t| (&t.landing, t.grid));
         lift.target = target;
         if changed {
-            self.haptic("tick");
+            self.cue(crate::feedback::Cue::Tick);
         }
         self.request_redraw();
     }
@@ -402,7 +402,7 @@ impl Subline {
         }
         lift.armed = false;
         if self.layout_mut().go(horizontal, delta) {
-            self.haptic("tick");
+            self.cue(crate::feedback::Cue::Tick);
             self.relayout();
         }
     }

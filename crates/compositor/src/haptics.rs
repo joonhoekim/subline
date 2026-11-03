@@ -1,4 +1,4 @@
-//! Named haptic patterns on the device's force-feedback motors; nothing without them.
+//! Haptic patterns on the device's force-feedback motors; nothing without them.
 
 use std::{
     fs::{self, File, OpenOptions},
@@ -17,6 +17,13 @@ struct Motor {
     file: File,
     tick: i16,
     key: i16,
+}
+
+/// A pulse the motors know.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pattern {
+    Tick,
+    Key,
 }
 
 #[derive(Default)]
@@ -58,12 +65,11 @@ impl Haptics {
         Self { motors }
     }
 
-    pub fn play(&mut self, pattern: &str) {
+    pub fn play(&mut self, pattern: Pattern) {
         for motor in &mut self.motors {
             let id = match pattern {
-                "tick" => motor.tick,
-                "key" => motor.key,
-                _ => continue,
+                Pattern::Tick => motor.tick,
+                Pattern::Key => motor.key,
             };
             // struct input_event: timeval (16 bytes), type, code, value.
             let mut event = [0u8; 24];

@@ -250,7 +250,7 @@ impl Chooser {
                         let sheet = open.sheet(cx, now);
                         let start = touch.track.start;
                         if let Some(card) = touch.card.filter(|&c| sheet.cards[c].to_f64().contains(start)) {
-                            cx.fx.push(Fx::Haptic("tap"));
+                            cx.fx.push(Fx::Cue(crate::feedback::Cue::Tap));
                             open.pick(card, now, omega);
                         } else if !sheet.rect.to_f64().contains(start) {
                             open.answer(None, 0.0, now, omega);

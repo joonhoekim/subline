@@ -128,7 +128,7 @@ impl crate::panel::Panel {
         let (now, omega) = (Instant::now(), cx.config.spring_omega);
         if let Some((slider, _)) = self.cc.slider.take() {
             if slider.row().feedback {
-                cx.fx.push(Fx::VolumeFeedback);
+                cx.fx.push(Fx::Cue(crate::feedback::Cue::VolumeChange));
             }
             return true;
         }

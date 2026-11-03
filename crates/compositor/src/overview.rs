@@ -465,7 +465,7 @@ impl Subline {
             window.toplevel().unwrap().send_close();
         }
         self.desk_mut().overview.hint = None;
-        self.haptic("tick");
+        self.cue(crate::feedback::Cue::Tick);
         self.request_redraw();
     }
 }

@@ -274,7 +274,7 @@ impl Services {
             SystemCommand::ToggleMicMute => run(&wpctl(), &["set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"]),
             SystemCommand::Volume(v) => run(&wpctl(), &["set-volume", "@DEFAULT_AUDIO_SINK@", &format!("{:.2}", v.clamp(0.0, 1.0))]),
             SystemCommand::Sound(name) => {
-                crate::sound::play(name);
+                super::sound::play(name);
                 Ok(())
             }
             SystemCommand::Reboot => self.call(LOGIN, "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "Reboot", false),

@@ -914,7 +914,7 @@ impl Dock {
         let was_open = kit.target.as_ref().map(|t| t.landing.clone());
         let opening = open.is_some();
         if was_open != open.as_ref().map(|t| t.landing.clone()) && (opening || was_open.is_some()) {
-            cx.fx.push(Fx::Haptic("tick"));
+            cx.fx.push(Fx::Cue(crate::feedback::Cue::Tick));
         }
         *kit.target = open;
         let Some(Target::Drag(drag)) = self.touch.as_mut().map(|t| &mut t.target) else { return };
@@ -926,7 +926,7 @@ impl Dock {
             drag.unpinning.go(if unpinning { 1.0 } else { 0.0 }, 0.0, now, omega);
             let key = drag.item.key.clone();
             self.press(cx, Some(key), if unpinning { UNPINNING } else { LIFT });
-            cx.fx.push(Fx::Haptic("tick"));
+            cx.fx.push(Fx::Cue(crate::feedback::Cue::Tick));
         }
         cx.redraw();
     }
@@ -993,7 +993,7 @@ impl Dock {
         }
         *held = true;
         self.menu = Some(key.clone());
-        cx.fx.push(Fx::Haptic("tick"));
+        cx.fx.push(Fx::Cue(crate::feedback::Cue::Tick));
         cx.redraw();
     }
 
@@ -1207,7 +1207,7 @@ impl Subline {
         let grab = (icon.loc.to_f64() - track.start).upscale(k);
         let taken = self.with_dock(&here, |dock, cx, scene, kit, _, _| dock.adopt(cx, scene, kit, track, app, grab));
         if taken {
-            self.haptic("tick");
+            self.cue(crate::feedback::Cue::Tick);
         }
         taken
     }

@@ -6,8 +6,6 @@ use std::{
     process::{Command, Stdio},
 };
 
-pub const VOLUME_CHANGE: &str = "audio-volume-change";
-
 /// `name`'s file in the freedesktop theme, wherever the data directories have it.
 fn theme_file(name: &str) -> Option<PathBuf> {
     crate::desktop::data_dirs().into_iter().map(|dir| dir.join("sounds/freedesktop/stereo").join(format!("{name}.oga"))).find(|p| p.is_file())

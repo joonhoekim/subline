@@ -253,7 +253,7 @@ impl Subline {
                         }
                     }
                 }
-                Output::EdgeChange(_) => self.haptic("tick"),
+                Output::EdgeChange(_) => self.cue(crate::feedback::Cue::Tick),
                 Output::EdgeEnd { outcome, velocity } => {
                     let Some((edge, progress)) = self.edge.take() else { continue };
                     let zoom_velocity = match (edge, self.top_zone) {
@@ -390,7 +390,7 @@ impl Subline {
         let past = delta * swipe.mm > limit;
         if past != swipe.past {
             swipe.past = past;
-            self.haptic("tick");
+            self.cue(crate::feedback::Cue::Tick);
         }
     }
 
@@ -401,7 +401,7 @@ impl Subline {
         tracing::debug!(?swipe.action, delta, velocity, committed, "action swipe end");
         if committed {
             if !swipe.past {
-                self.haptic("tick");
+                self.cue(crate::feedback::Cue::Tick);
             }
             self.perform(swipe.action);
         }
@@ -421,7 +421,7 @@ impl Subline {
         drag.landing = if past { if px < 0.0 { 1 } else { -1 } } else { 0 };
         if past != drag.past_commit {
             drag.past_commit = past;
-            self.haptic("tick");
+            self.cue(crate::feedback::Cue::Tick);
         }
         // The drag is a motion that moves: the frame's tick lays the windows out at it. The dock
         // fades with it from the first step, however fast the steps come.
@@ -558,18 +558,6 @@ impl Subline {
         }
         // The ticks moved what is laid out; drawing lays it out anew.
         self.layouts_changed();
-    }
-
-    pub fn haptic(&mut self, pattern: &str) {
-        let on = match pattern {
-            "key" => self.settings.flag("haptics.keys"),
-            _ => self.settings.flag("haptics.enabled"),
-        };
-        tracing::debug!(pattern, on, "haptic");
-        self.emit(subline_ipc::Event::Feedback { kind: subline_ipc::FeedbackKind::Haptic, name: pattern.to_owned(), on });
-        if on {
-            self.haptics.play(pattern);
-        }
     }
 }
 

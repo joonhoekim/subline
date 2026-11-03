@@ -184,7 +184,7 @@ impl Subline {
             p.clamped = clamped;
         }
         if tick && clamped {
-            self.haptic("tick");
+            self.cue(crate::feedback::Cue::Tick);
         }
         self.pip_hold(&window, (center.0 - w / 2.0, center.1 - h / 2.0), Some((w, h)));
     }

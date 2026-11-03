@@ -392,7 +392,7 @@ impl Subline {
         }
         let (retry, wait) = (self.settings.number("lock.retry") as u32, Duration::from_secs_f64(self.settings.number("lock.retry_wait")));
         self.lock.unlock.wrong(Instant::now(), retry, wait);
-        self.haptic("tick");
+        self.cue(crate::feedback::Cue::Tick);
         self.request_redraw();
     }
 

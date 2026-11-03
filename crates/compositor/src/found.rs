@@ -229,7 +229,7 @@ impl Subline {
             FoundKind::Answer(answer) => {
                 self.clipboard_set(answer.clone());
                 self.home.copy(query);
-                self.haptic("tick");
+                self.cue(crate::feedback::Cue::Tick);
                 self.request_redraw();
             }
             FoundKind::Run { command, terminal, .. } => {
