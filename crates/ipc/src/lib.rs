@@ -98,6 +98,8 @@ pub enum Request {
     HomeFound,
     /// Asks window `id` to close, as close-window asks the focused one.
     CloseWindow(u64),
+    /// Window `id` comes forward, its grid onto the display at hand as a task bar's click does.
+    FocusWindow(u64),
     /// The compositor runs its binary again in the same process, the installed file if it was
     /// replaced: the login session stays, windows' apps are opened again by session restore.
     /// Answered before it goes; refused while locked.

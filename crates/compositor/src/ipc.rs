@@ -431,6 +431,11 @@ impl Subline {
                 window.toplevel().unwrap().send_close();
                 Ok(Response::Handled)
             }
+            Request::FocusWindow(id) => {
+                let window = self.grids.windows().find(|w| window_id(w) == id).cloned().ok_or_else(|| format!("no window {id}"))?;
+                self.go_to_window(&window);
+                Ok(Response::Handled)
+            }
             Request::Replay { path } => {
                 let trace = subline_gesture::Trace::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
                 for timed in trace.events {
