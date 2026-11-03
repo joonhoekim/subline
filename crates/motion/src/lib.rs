@@ -508,8 +508,8 @@ pub struct Camera {
     presence: Slide,
     /// The drawing back during a move between cells, multiplied into the zoom: 1 at rest.
     dip: Slide,
-    /// The zoom's and the dip's springs have quickened for their landing since last aimed.
-    quick: (bool, bool),
+    /// The zoom's spring has quickened for its landing since last aimed.
+    quick: bool,
 }
 
 /// How a camera's zoom lands, in zoom units (a pixel at the display's edge is one over half its
@@ -532,7 +532,7 @@ impl Default for Landing {
 impl Camera {
     /// Still at `zoom`, the ribbon away.
     pub fn new(zoom: f64) -> Self {
-        Self { zoom: Slide::at(zoom), presence: Slide::at(0.0), dip: Slide::at(1.0), quick: (false, false) }
+        Self { zoom: Slide::at(zoom), presence: Slide::at(0.0), dip: Slide::at(1.0), quick: false }
     }
 
     /// How far a move draws it back, 1 at rest.
@@ -555,9 +555,6 @@ impl Camera {
 
     /// Toward a dip of `to`: held there while a finger moves the cells, else springing.
     pub fn dip_to(&mut self, to: f64, held: bool, now: Instant, omega: f64) {
-        if self.dip.target != to || held {
-            self.quick.1 = false;
-        }
         if held {
             self.dip.hold(to);
             return;
@@ -575,7 +572,7 @@ impl Camera {
 
     pub fn aim(&mut self, (zoom, presence): (f64, f64), now: Instant, omega: f64) {
         if self.zoom.target != zoom {
-            self.quick.0 = false;
+            self.quick = false;
         }
         self.zoom.aim(zoom, now, omega);
         self.presence.aim(presence, now, omega);
@@ -583,11 +580,11 @@ impl Camera {
 
     pub fn snap(&mut self, (zoom, presence): (f64, f64)) {
         (self.zoom, self.presence) = (Slide::at(zoom), Slide::at(presence));
-        self.quick.0 = false;
+        self.quick = false;
     }
 
     pub fn drag(&mut self, zoom: f64, presence: f64) {
-        self.quick.0 = false;
+        self.quick = false;
         self.zoom.hold(zoom);
         self.presence.hold(presence);
     }
@@ -603,14 +600,11 @@ impl Camera {
 
     pub fn tick(&mut self, now: Instant, landing: Landing) -> bool {
         if landing.by > 1.0 {
-            self.quick.0 = self.quick.0 || self.zoom.quicken(now, landing.quicken, landing.by);
-            // A dip's target moves with the cells: quickened on the way, it would kink where its
-            // lag crosses that target, far from where it comes to rest.
-            let landing_dip = (1.0 - self.dip.target).abs() < landing.within;
-            self.quick.1 = self.quick.1 || (landing_dip && self.dip.quicken(now, landing.quicken, landing.by));
+            self.quick = self.quick || self.zoom.quicken(now, landing.quicken, landing.by);
         }
-        // A thousandth is well under a shade.
-        !self.zoom.settled(now, landing.within) | !self.presence.settled(now, SETTLED) | !self.dip.settled(now, landing.within)
+        // A dip lands while the cells still slide, its windows moving anyway, and it moves their
+        // far edges sideways: it does not hurry, and stops where the stop cannot be seen.
+        !self.zoom.settled(now, landing.within) | !self.presence.settled(now, SETTLED) | !self.dip.settled(now, landing.within / 3.0)
     }
 
     #[inline]
@@ -872,11 +866,11 @@ mod tests {
         let ((slow, ..), (fast, mut quick, rest)) = (tail(Landing::default()), tail(landing));
         assert!(fast * 2 < slow, "the end goes by sooner: {fast} ms against {slow} ms");
         quick.aim((0.5, 0.0), at(rest), 20.0);
-        assert!(quick.tick(at(rest), landing) && !quick.quick.0, "a new aim lands anew");
+        assert!(quick.tick(at(rest), landing) && !quick.quick, "a new aim lands anew");
     }
 
-    /// The cells' move as `Displays::move_dip` drives the dip, on a 2560 wide display: the zoom
-    /// at each 60 Hz frame and whether the dip's target had come to rest by then.
+    /// The cells' move as `move_dip` drives the dip, on a 2560 wide display: the zoom at each 60 Hz
+    /// frame and whether the dip's target had come to rest by then.
     fn dip_over_a_move(landing: Landing) -> Vec<(f64, bool)> {
         let start = Instant::now();
         let (width, omega) = (2560.0, 20.0);
@@ -896,18 +890,19 @@ mod tests {
     }
 
     #[test]
-    fn a_dip_quickens_only_for_its_landing_not_on_the_way() {
+    fn a_dip_never_hurries() {
         let edge = 1280.0;
         let landing = Landing { within: 1.5 / edge, quicken: 24.0 / edge, by: 3.0 };
         let plain = dip_over_a_move(Landing { within: landing.within, ..Landing::default() });
         let quick = dip_over_a_move(landing);
-        let on_the_way = quick.iter().position(|(_, resting)| *resting).unwrap();
-        assert!(on_the_way > 10, "the target rests late in the move: frame {on_the_way}");
-        for frame in 0..on_the_way {
+        for frame in 0..quick.len() {
             assert!((quick[frame].0 - plain[frame].0).abs() < 1e-9, "frame {frame}: {} against {}", quick[frame].0, plain[frame].0);
         }
-        let rest = |frames: &[(f64, bool)]| frames.iter().rposition(|(zoom, _)| 1.0 - zoom >= 1e-4).unwrap();
-        assert!(rest(&quick) < rest(&plain), "and the end still goes by sooner");
+        let px = |frame: usize| (quick[frame].0 - quick[frame - 1].0) * edge;
+        let landing_frames = quick.iter().position(|(_, resting)| *resting).unwrap();
+        for frame in landing_frames..quick.len() {
+            assert!(px(frame) <= px(frame - 1) + 0.5, "frame {frame} speeds up: {} after {}", px(frame), px(frame - 1));
+        }
     }
 
     #[test]
