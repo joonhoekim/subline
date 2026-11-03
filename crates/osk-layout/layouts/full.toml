@@ -1,0 +1,137 @@
+# The 60% board with arrows: five rows of fifteen key units on every page.
+version = 2
+name = "60%"
+units = 15
+
+[hangul]
+long = ["shift", "symbols"]
+
+[[hangul.row]]
+keys = [
+    { action = "esc" },
+    { char = "1", shift = "!" }, { char = "2", shift = "@" }, { char = "3", shift = "#" }, { char = "4", shift = "$" }, { char = "5", shift = "%" },
+    { char = "6", shift = "^" }, { char = "7", shift = "&" }, { char = "8", shift = "*" }, { char = "9", shift = "(" }, { char = "0", shift = ")" },
+    { char = "-", shift = "_" }, { char = "=", shift = "+" },
+    { action = "backspace", width = 2 },
+]
+
+[[hangul.row]]
+keys = [
+    { action = "tab", width = 1.5 },
+    { char = "q", shift = "Q", label = "ㅂ", shift_label = "ㅃ" }, { char = "w", shift = "W", label = "ㅈ", shift_label = "ㅉ" },
+    { char = "e", shift = "E", label = "ㄷ", shift_label = "ㄸ" }, { char = "r", shift = "R", label = "ㄱ", shift_label = "ㄲ" },
+    { char = "t", shift = "T", label = "ㅅ", shift_label = "ㅆ" }, { char = "y", shift = "y", label = "ㅛ" },
+    { char = "u", shift = "u", label = "ㅕ" }, { char = "i", shift = "i", label = "ㅑ" },
+    { char = "o", shift = "O", label = "ㅐ", shift_label = "ㅒ" }, { char = "p", shift = "P", label = "ㅔ", shift_label = "ㅖ" },
+    { char = "[", shift = "{" }, { char = "]", shift = "}" }, { char = "\\", shift = "|", width = 1.5 },
+]
+
+[[hangul.row]]
+keys = [
+    { action = "symbols", width = 1.75 },
+    { char = "a", shift = "a", label = "ㅁ" }, { char = "s", shift = "s", label = "ㄴ" }, { char = "d", shift = "d", label = "ㅇ" },
+    { char = "f", shift = "f", label = "ㄹ" }, { char = "g", shift = "g", label = "ㅎ" }, { char = "h", shift = "h", label = "ㅗ" },
+    { char = "j", shift = "j", label = "ㅓ" }, { char = "k", shift = "k", label = "ㅏ" }, { char = "l", shift = "l", label = "ㅣ" },
+    { char = ";", shift = ":" }, { char = "'", shift = "\"" },
+    { action = "enter", width = 2.25 },
+]
+
+[[hangul.row]]
+keys = [
+    { action = "shift", width = 2 },
+    { char = "z", shift = "z", label = "ㅋ" }, { char = "x", shift = "x", label = "ㅌ" }, { char = "c", shift = "c", label = "ㅊ" },
+    { char = "v", shift = "v", label = "ㅍ" }, { char = "b", shift = "b", label = "ㅠ" }, { char = "n", shift = "n", label = "ㅜ" },
+    { char = "m", shift = "m", label = "ㅡ" },
+    { char = ",", shift = "<" }, { char = ".", shift = ">" }, { char = "/", shift = "?" },
+    { action = "shift" }, { action = "up" }, { char = "`", shift = "~" },
+]
+
+[[hangul.row]]
+keys = [
+    { action = "ctrl", width = 1.25 }, { action = "super" }, { action = "alt" }, { action = "language", width = 1.25 },
+    { action = "space", width = 6.5 }, { action = "function" }, { action = "left" }, { action = "down" }, { action = "right" },
+]
+
+# Key positions: each shows and types what the keymap says there.
+[latin]
+long = ["shift", "symbols"]
+
+[[latin.row]]
+keys = [
+    { action = "esc" },
+    { code = 2 }, { code = 3 }, { code = 4 }, { code = 5 }, { code = 6 }, { code = 7 }, { code = 8 }, { code = 9 }, { code = 10 }, { code = 11 }, { code = 12 }, { code = 13 },
+    { action = "backspace", width = 2 },
+]
+
+[[latin.row]]
+keys = [
+    { action = "tab", width = 1.5 },
+    { code = 16 }, { code = 17 }, { code = 18 }, { code = 19 }, { code = 20 }, { code = 21 }, { code = 22 }, { code = 23 }, { code = 24 }, { code = 25 }, { code = 26 }, { code = 27 },
+    { code = 43, width = 1.5 },
+]
+
+[[latin.row]]
+keys = [
+    { action = "symbols", width = 1.75 },
+    { code = 30 }, { code = 31 }, { code = 32 }, { code = 33 }, { code = 34 }, { code = 35 }, { code = 36 }, { code = 37 }, { code = 38 }, { code = 39 }, { code = 40 },
+    { action = "enter", width = 2.25 },
+]
+
+[[latin.row]]
+keys = [
+    { action = "shift", width = 2 },
+    { code = 44 }, { code = 45 }, { code = 46 }, { code = 47 }, { code = 48 }, { code = 49 }, { code = 50 }, { code = 51 }, { code = 52 }, { code = 53 },
+    { action = "shift" }, { action = "up" }, { code = 41 },
+]
+
+[[latin.row]]
+keys = [
+    { action = "ctrl", width = 1.25 }, { action = "super" }, { action = "alt" }, { action = "language", width = 1.25 },
+    { action = "space", width = 6.5 }, { action = "function" }, { action = "left" }, { action = "down" }, { action = "right" },
+]
+
+[symbols]
+
+[[symbols.row]]
+keys = [{ action = "esc" }, "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "=", { action = "backspace", width = 2 }]
+
+[[symbols.row]]
+keys = [{ action = "tab", width = 1.5 }, "·", "…", "※", "₩", "€", "°", "×", "÷", "→", "←", "[", "]", { char = "\\", width = 1.5 }]
+
+[[symbols.row]]
+keys = [{ action = "symbols", width = 1.75 }, "@", "#", "$", "%", "&", "-", "+", "(", ")", ";", "'", { action = "enter", width = 2.25 }]
+
+[[symbols.row]]
+keys = [{ action = "shift", width = 2 }, "*", "\"", "'", ":", ";", "!", "?", ",", ".", "/", { action = "shift" }, { action = "up" }, "`"]
+
+[[symbols.row]]
+keys = [
+    { action = "ctrl", width = 1.25 }, { action = "super" }, { action = "alt" }, { action = "language", width = 1.25 },
+    { action = "space", width = 6.5 }, { action = "function" }, { action = "left" }, { action = "down" }, { action = "right" },
+]
+
+[function]
+long = ["symbols"]
+
+[[function.row]]
+keys = [
+    { action = "esc" },
+    { action = "f1" }, { action = "f2" }, { action = "f3" }, { action = "f4" }, { action = "f5" }, { action = "f6" },
+    { action = "f7" }, { action = "f8" }, { action = "f9" }, { action = "f10" }, { action = "f11" }, { action = "f12" },
+    { action = "delete", width = 2 },
+]
+
+[[function.row]]
+keys = [{ action = "tab", width = 1.5 }, "q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "[", "]", { char = "\\", width = 1.5 }]
+
+[[function.row]]
+keys = [{ action = "symbols", width = 1.75 }, "a", "s", "d", "f", "g", "h", "j", "k", "l", ";", "'", { action = "enter", width = 2.25 }]
+
+[[function.row]]
+keys = [{ action = "shift", width = 2 }, "z", "x", "c", "v", "b", "n", "m", ",", ".", "/", { action = "shift" }, { action = "pageup" }, "`"]
+
+[[function.row]]
+keys = [
+    { action = "ctrl", width = 1.25 }, { action = "super" }, { action = "alt" }, { action = "language", width = 1.25 },
+    { action = "space", width = 6.5 }, { action = "function" }, { action = "home" }, { action = "pagedown" }, { action = "end" },
+]
