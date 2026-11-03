@@ -7,8 +7,8 @@ use subline_osk_layout::{Action, Arrangement, Form, Layer, Style, layout};
 pub const TOP: f64 = 1520.0 - 35.0 - 250.0;
 const SIZE: (f64, f64) = (952.0, 250.0);
 
-fn centre(rect: (f64, f64, f64, f64)) -> (f64, f64) {
-    ((rect.0 + rect.2 / 2.0) / SIZE.0, (TOP + rect.1 + rect.3 / 2.0) / 1520.0)
+fn centre(rect: (f64, f64, f64, f64), height: f64) -> (f64, f64) {
+    ((rect.0 + rect.2 / 2.0) / SIZE.0, (1520.0 - 35.0 - height + rect.1 + rect.3 / 2.0) / 1520.0)
 }
 
 /// The first key on `layer` that `pick` takes, as a point on the output (0..1).
@@ -18,9 +18,14 @@ pub fn key_where(layer: Layer, pick: impl Fn(&str, Action) -> bool) -> (f64, f64
 
 /// The first key of `style`'s `layer` that `pick` takes.
 pub fn key_on(style: Style, layer: Layer, pick: impl Fn(&str, Action) -> bool) -> (f64, f64) {
-    let keys = layout(&Arrangement { style, ..Arrangement::US }, Form::Full, layer, SIZE);
+    key_sized(style, layer, SIZE.1, pick)
+}
+
+/// The same on a keyboard `height` px tall (`keyboard.height_portrait` times 250).
+pub fn key_sized(style: Style, layer: Layer, height: f64, pick: impl Fn(&str, Action) -> bool) -> (f64, f64) {
+    let keys = layout(&Arrangement { style, ..Arrangement::US }, Form::Full, layer, (SIZE.0, height));
     let key = keys.iter().find(|k| pick(&k.label, k.action)).unwrap_or_else(|| panic!("no such key on {layer:?}"));
-    centre(key.rect)
+    centre(key.rect, height)
 }
 
 /// The key showing `label` on `layer`.

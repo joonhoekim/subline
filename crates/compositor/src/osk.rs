@@ -189,15 +189,22 @@ impl Subline {
     pub fn osk_form_in(&self, view: Rectangle<i32, Logical>) -> (Form, Rectangle<i32, Logical>) {
         let pad = self.input_pad_display().and_then(|i| self.space.output_geometry(&self.displays.list[i].output));
         if pad == Some(view) {
-            let h = if view.size.w > view.size.h { (view.size.h as f64 * self.settings.number("input_pad.keys_share")) as i32 } else { (ROW_H * ROWS).min(view.size.h as f64 * 0.45) as i32 };
+            let h = if view.size.w > view.size.h { (view.size.h as f64 * self.settings.number("input_pad.keys_share")) as i32 } else { self.osk_height(Form::Full, view) };
             return (Form::Full, Rectangle::new((view.loc.x, view.loc.y + view.size.h - h).into(), (view.size.w, h).into()));
         }
         let form = if view.size.w > view.size.h { Form::Split } else { Form::Full };
         let config = &self.recognizer.config;
         let edge = (config.edge_mm * view.size.h as f64 / config.screen_mm.1).ceil() as i32 + EDGE_GAP;
-        let h = (ROW_H * ROWS).min(view.size.h as f64 * 0.45) as i32;
+        let h = self.osk_height(form, view);
         let y = view.loc.y + view.size.h - edge - h;
         (form, Rectangle::new((view.loc.x, y).into(), (view.size.w, h).into()))
+    }
+
+    /// Five rows of the 60% board, times `keyboard.height_portrait` or `_landscape`, and never
+    /// more than 45% of the view.
+    fn osk_height(&self, form: Form, view: Rectangle<i32, Logical>) -> i32 {
+        let times = self.settings.number(if form == Form::Full { "keyboard.height_portrait" } else { "keyboard.height_landscape" });
+        (ROW_H * ROWS * times).min(view.size.h as f64 * 0.45) as i32
     }
 
     fn osk_panel(&self, keys: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
@@ -1320,13 +1327,14 @@ impl Subline {
     }
 
     /// `keyboard.style_portrait` and `_landscape`: the board of the full-width keyboard and of
-    /// the split one.
+    /// the split one; `keyboard.split_width`, how wide the split one's halves are.
     pub fn osk_style_choose(&mut self) {
         let style = |key| Style::named(self.settings.choice(key)).unwrap_or(Style::Mobile);
         let (full, split) = (style("keyboard.style_portrait"), style("keyboard.style_landscape"));
+        let split_width = self.settings.number("keyboard.split_width");
         let arrangement = &mut self.osk.arrangement;
-        if (arrangement.style, arrangement.split_style) != (full, split) {
-            (arrangement.style, arrangement.split_style) = (full, split);
+        if (arrangement.style, arrangement.split_style, arrangement.split_width) != (full, split, split_width) {
+            (arrangement.style, arrangement.split_style, arrangement.split_width) = (full, split, split_width);
             self.osk.board.locked = None;
             self.osk.rearranged += 1;
             self.osk_rearranged();

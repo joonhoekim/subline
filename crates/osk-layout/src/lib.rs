@@ -354,18 +354,27 @@ impl Style {
 }
 
 /// What the keyboard is made of besides its layer: the keymap the Latin keys follow, the
-/// built-in board of each form, and a shape of one's own over it.
-#[derive(Debug, Clone, Default, PartialEq)]
+/// built-in board of each form, a shape of one's own over it, and how wide the split keyboard's
+/// halves are.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Arrangement {
     pub keymap: Keymap,
     /// The board of the full-width keyboard, and of the split one.
     pub style: Style,
     pub split_style: Style,
     pub shape: Option<Shape>,
+    /// Each half of the split keyboard takes this share of the width.
+    pub split_width: f64,
+}
+
+impl Default for Arrangement {
+    fn default() -> Self {
+        Self::US
+    }
 }
 
 impl Arrangement {
-    pub const US: Self = Self { keymap: Keymap::US, style: Style::Full, split_style: Style::Full, shape: None };
+    pub const US: Self = Self { keymap: Keymap::US, style: Style::Full, split_style: Style::Full, shape: None, split_width: SPLIT_FRACTION };
 
     pub fn style(&self, form: Form) -> Style {
         match form {
@@ -562,7 +571,7 @@ fn placed(arrangement: &Arrangement, form: Form, layer: Layer, size: (f64, f64))
             }
         }
         Form::Split => {
-            let half = size.0 * SPLIT_FRACTION;
+            let half = size.0 * arrangement.split_width;
             let unit = half / (units / 2.0 + 0.75);
             for (i, row) in rows.iter().enumerate() {
                 let y = i as f64 * row_h;
@@ -651,7 +660,7 @@ pub fn hints(arrangement: &Arrangement, form: Form, layer: Layer, size: (f64, f6
         .collect()
 }
 
-/// Each half of the split keyboard takes this share of the width.
+/// Each half of the split keyboard takes this share of the width unless set.
 pub const SPLIT_FRACTION: f64 = 0.36;
 
 /// Index where the cumulative width first reaches `target`, so both halves get about half a row.
@@ -836,6 +845,16 @@ mod tests {
     }
 
     #[test]
+    fn the_split_halves_are_as_wide_as_set() {
+        let narrow = Arrangement { split_width: 0.3, ..Arrangement::US };
+        let keys = layout(&narrow, Form::Split, Layer::Hangul, (1600.0, 300.0));
+        let half = 1600.0 * 0.3;
+        assert!(keys.iter().all(|k| k.rect.0 + k.rect.2 <= half + 1e-9 || k.rect.0 >= 1600.0 - half - 1e-9));
+        let left_end = |a: &Arrangement| layout(a, Form::Split, Layer::Hangul, (1600.0, 300.0)).iter().map(|k| k.rect.0 + k.rect.2).filter(|&x| x < 800.0).fold(0.0, f64::max);
+        assert!(left_end(&narrow) < left_end(&Arrangement::US) * 0.85, "narrower than the default");
+    }
+
+    #[test]
     fn modifiers_latch_lock_and_release() {
         let mut m = Modifiers::default();
         m.tap(Modifier::Ctrl);
@@ -881,7 +900,7 @@ const ALL_LAYERS: [Layer; 7] = [Layer::Hangul, Layer::HangulShift, Layer::Latin,
 mod mobile_tests {
     use super::*;
 
-    const MOBILE: Arrangement = Arrangement { keymap: Keymap::US, style: Style::Mobile, split_style: Style::Mobile, shape: None };
+    const MOBILE: Arrangement = Arrangement { keymap: Keymap::US, style: Style::Mobile, split_style: Style::Mobile, shape: None, split_width: SPLIT_FRACTION };
     const SIZE: (f64, f64) = (1000.0, 400.0);
 
     fn find(keys: &[Key], label: &str) -> Key {
