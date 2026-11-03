@@ -145,6 +145,10 @@ media-paused = Paused
 
 ## The dock
 
+osk-menu = On-screen keyboard
+osk-menu-mobile = Mobile board
+osk-menu-key-haptics = Key vibration
+osk-menu-settings = Keyboard settings…
 dock-pin = Pin to dock
 dock-unpin = Unpin
 dock-close-all = Close all windows

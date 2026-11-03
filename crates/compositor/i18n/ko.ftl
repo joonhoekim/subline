@@ -145,6 +145,10 @@ media-paused = 일시 정지
 
 ## 독
 
+osk-menu = 화상 키보드
+osk-menu-mobile = 모바일 자판
+osk-menu-key-haptics = 키 진동
+osk-menu-settings = 키보드 설정…
 dock-pin = 독에 고정
 dock-unpin = 고정 해제
 dock-close-all = 모든 창 닫기

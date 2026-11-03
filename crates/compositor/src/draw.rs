@@ -102,16 +102,21 @@ pub fn menu_place(x: i32, y: i32, rows: usize, up: bool) -> (Rectangle<i32, Logi
     (panel, rows)
 }
 
-/// A menu placed by `menu_place` as drawn: its panel, title, rows' words, the row a finger is
-/// on, and the point on its edge nearest what it belongs to, which it grows from.
+/// A menu placed by `menu_place` as drawn: its panel, title, rows' words and whether a row is a
+/// setting on or off, the row a finger is on, and the point on its edge nearest what it belongs
+/// to, which it grows from.
 #[derive(Clone)]
 pub struct Menu {
     pub panel: Rectangle<i32, Logical>,
     pub title: String,
     pub rows: Vec<(Rectangle<i32, Logical>, String)>,
+    pub marks: Vec<Option<bool>>,
     pub pressed: Option<usize>,
     pub from: Point<i32, Logical>,
 }
+
+/// The mark of a row that is a setting: a dot, lit when on.
+const MARK: i32 = 14;
 
 /// A menu growing and fading in from what it belongs to as it opens, and fading back out once
 /// closed, as it showed last; `K` tells one menu from the next.
@@ -175,7 +180,7 @@ where
     R::TextureId: Clone + Send + 'static,
 {
     use crate::theme::{FONT, RADIUS};
-    let Menu { panel, title, rows, pressed, from } = menu;
+    let Menu { panel, title, rows, marks, pressed, from } = menu;
     let (panel, pressed, from) = (*panel, *pressed, *from);
     let (alpha, k) = (t as f32, grow + (1.0 - grow) * t);
     let place = |loc: Point<i32, Logical>, size: Size<i32, Logical>| {
@@ -198,10 +203,16 @@ where
     elements.extend(put(label, renderer, loc));
     let mut shades = Vec::new();
     for (i, (row, text)) in rows.iter().enumerate() {
-        let text = paint.fit(text, FONT, row.size.w - 4 * MENU_PAD);
+        let mark = marks.get(i).copied().flatten();
+        let room = if mark.is_some() { MARK + 2 * MENU_PAD } else { 0 };
+        let text = paint.fit(text, FONT, row.size.w - 4 * MENU_PAD - room);
         let label = paint.label(&text, FONT, pal.white, scale);
         let loc = Point::from((row.loc.x + 2 * MENU_PAD, row.loc.y + (row.size.h - label.size.h) / 2));
         elements.extend(put(label, renderer, loc));
+        if let Some(on) = mark {
+            let loc = Point::from((row.loc.x + row.size.w - 2 * MENU_PAD - MARK, row.loc.y + (row.size.h - MARK) / 2));
+            elements.extend(put(paint.rounded((MARK, MARK).into(), MARK / 2, if on { pal.accent } else { pal.track }, scale), renderer, loc));
+        }
         if pressed == Some(i) {
             shades.extend(put(paint.rounded(row.size, crate::parts::radius(RADIUS - MENU_PAD), pal.raised, scale), renderer, row.loc));
         }
@@ -383,7 +394,7 @@ mod tests {
     #[test]
     fn a_menu_grows_in_and_fades_out_even_unseen() {
         use std::time::{Duration, Instant};
-        let menu = Menu { panel: Rectangle::new((0, 0).into(), (100, 100).into()), title: "a".into(), rows: Vec::new(), pressed: None, from: (50, 100).into() };
+        let menu = Menu { panel: Rectangle::new((0, 0).into(), (100, 100).into()), title: "a".into(), rows: Vec::new(), marks: Vec::new(), pressed: None, from: (50, 100).into() };
         let (mut fade, t0, omega) = (MenuFade::<u32>::default(), Instant::now(), 20.0);
         assert_eq!(fade.follow(Some((1, menu.clone())), t0, omega).map(|(_, t)| t), Some(0.0), "from nothing");
         let t1 = t0 + Duration::from_secs(2);

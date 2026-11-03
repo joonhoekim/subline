@@ -84,6 +84,8 @@ struct Touch {
     away: Option<Away>,
     /// The alternates of a long-pressed character, and the one under the finger.
     popup: Option<Popup>,
+    /// On the keyboard's menu: whether this finger opened it.
+    menu: Option<bool>,
 }
 
 struct Away {
@@ -130,6 +132,7 @@ pub struct Osk {
     rearranged: u64,
     /// `keyboard.osk_layout` as last chosen, and its file.
     shape: Chosen,
+    pub menu: crate::osk_menu::Menu,
 }
 
 impl Default for Osk {
@@ -149,6 +152,7 @@ impl Default for Osk {
             arrangement: Arrangement::default(),
             rearranged: 0,
             shape: Chosen::default(),
+            menu: Default::default(),
         }
     }
 }
@@ -160,13 +164,14 @@ impl Osk {
     }
 
     pub fn is_moving(&self) -> bool {
-        self.slide.motion.is_moving() || !self.fades.is_empty()
+        self.slide.motion.is_moving() || !self.fades.is_empty() || self.menu.is_moving()
     }
 
     pub fn tick(&mut self, now: Instant) -> bool {
         let pace = crate::motion::pace();
         self.fades.retain(|f| now.saturating_duration_since(f.at).as_secs_f64() * pace < PRESS_FADE.max(PREVIEW_FADE).as_secs_f64());
-        !self.slide.settled(now, crate::motion::SETTLED) || !self.fades.is_empty()
+        self.menu.tick(now);
+        !self.slide.settled(now, crate::motion::SETTLED) || !self.fades.is_empty() || self.menu.is_moving()
     }
 
     pub fn is_up(&self) -> bool {
@@ -280,6 +285,7 @@ impl Subline {
             self.osk.slide.aim(target, Instant::now(), self.recognizer.config.spring_omega);
             if !wanted {
                 self.osk_release_held();
+                self.osk_menu_close();
             }
         }
     }
@@ -494,6 +500,13 @@ impl Subline {
         match event {
             TouchEvent::Down { slot, x, y } => {
                 let Some(pos) = self.denormalized(x, y) else { return false };
+                // An open menu takes every touch: its rows, or a tap anywhere to close it.
+                if self.osk.menu.is_open() {
+                    let now = Instant::now();
+                    self.osk.touches.push(Touch { slot, start: pos, at: pos, since: now, held: Vec::new(), done: true, swiped: false, away: None, popup: None, menu: Some(false) });
+                    self.osk_menu_touch(pos);
+                    return true;
+                }
                 if self.osk_rect().filter(|_| self.osk.is_up()).is_none_or(|(_, rect)| !rect.to_f64().contains(pos)) {
                     return false;
                 }
@@ -507,6 +520,7 @@ impl Subline {
                     swiped: false,
                     away: None,
                     popup: None,
+                    menu: None,
                 });
                 self.osk_land(slot);
                 true
@@ -540,11 +554,6 @@ impl Subline {
             self.osk.touch(slot).done = true;
             return;
         }
-        if let Some(Action::Page(page)) = action {
-            self.osk.board.locked = page;
-            self.osk.touch(slot).done = true;
-            return;
-        }
         if let Some(Action::Mod(_) | Action::Symbols | Action::Function) = action {
             match action {
                 Some(Action::Mod(m)) => {
@@ -563,9 +572,7 @@ impl Subline {
             self.osk.touch(slot).done = true;
             return;
         }
-        if let Some(Action::Char(_)) = action
-            && self.settings.flag("keyboard.long_press")
-        {
+        if matches!(action, Some(Action::Language | Action::Page(None))) || matches!(action, Some(Action::Char(_))) && self.settings.flag("keyboard.long_press") {
             crate::touch::LongPress::arm(&self.loop_handle, OSK_LONG_PRESS, (slot, since), |state, _, (slot, since)| state.osk_long_press(slot, since));
         }
         self.osk.board.hold_used = true;
@@ -630,6 +637,12 @@ impl Subline {
         if landed.rect != now.rect {
             return;
         }
+        if matches!(landed.action, Action::Language | Action::Page(None)) {
+            self.osk.touch(slot).done = true;
+            self.osk.touch(slot).menu = Some(true);
+            self.osk_menu_open(landed.rect);
+            return;
+        }
         let size = (rect.size.w as f64, rect.size.h as f64);
         let cells = alternates(&self.osk.arrangement, form, self.osk.board.shown_layer(), size, &landed);
         if cells.is_empty() {
@@ -654,6 +667,10 @@ impl Subline {
                 let reveal = self.osk.reveal(Instant::now());
                 let Some(t) = self.osk.touches.iter_mut().find(|t| t.slot == slot) else { return };
                 t.at = pos;
+                if t.menu.is_some() {
+                    self.osk_menu_touch(pos);
+                    return;
+                }
                 if let Some(popup) = &mut t.popup {
                     let local = pos - origin;
                     popup.picked = popup_pick(popup, local.x);
@@ -692,6 +709,10 @@ impl Subline {
             TouchEvent::Up { slot } => {
                 let Some(i) = self.osk.touches.iter().position(|t| t.slot == slot) else { return };
                 let t = self.osk.touches.remove(i);
+                if let Some(opener) = t.menu {
+                    self.osk_menu_lift(t.at, opener);
+                    return;
+                }
                 self.osk.board.shift_lift(slot);
                 if let Some((layer, s)) = self.osk.board.hold
                     && s == slot
@@ -819,7 +840,8 @@ impl Subline {
                 commit = osk.automaton.flush() + " ";
                 preedit = Some(String::new());
             }
-            Action::Backspace | Action::Key(_) | Action::Mod(_) | Action::Symbols | Action::Function | Action::Page(_) | Action::Shift => {}
+            Action::Page(page) => osk.board.locked = page,
+            Action::Backspace | Action::Key(_) | Action::Mod(_) | Action::Symbols | Action::Function | Action::Shift => {}
             Action::Enter => {
                 commit = osk.automaton.flush();
                 preedit = Some(String::new());
@@ -894,7 +916,7 @@ impl Subline {
         let mut previews: Vec<(String, Rectangle<f64, Logical>, [u8; 4], f32)> = Vec::new();
         let mut popups: Vec<(Vec<String>, Rectangle<f64, Logical>, Option<usize>)> = Vec::new();
         for t in &self.osk.touches {
-            if t.swiped {
+            if t.swiped || t.menu.is_some() {
                 continue;
             }
             let local = t.pressed_at() - origin;
@@ -958,7 +980,7 @@ impl Subline {
         }
 
         let panel = self.osk_panel(rect);
-        let mut elements = Vec::new();
+        let mut elements = self.osk_menu_elements(renderer, scale);
         let mut solids = 0;
         draw_marks(&mut self.paint, &mut self.osk.solids, renderer, scale, &front, &mut elements, &mut solids);
         self.osk_bake(renderer, form, rect.size, panel.size, scale);

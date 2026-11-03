@@ -1360,7 +1360,7 @@ impl Subline {
                 let below = panel.loc.y > icon.loc.y;
                 let from = Point::from((icon.loc.x + icon.size.w / 2, if below { panel.loc.y } else { panel.loc.y + panel.size.h }));
                 let rows = rows.into_iter().map(|(r, _, t)| (r, t)).collect();
-                ((here.output.clone(), app), crate::draw::Menu { panel, title, rows, pressed, from })
+                ((here.output.clone(), app), crate::draw::Menu { panel, title, rows, marks: Vec::new(), pressed, from })
             }),
             None => None,
         };

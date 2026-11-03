@@ -49,6 +49,7 @@ mod msg;
 mod notify;
 mod osd;
 mod osk;
+mod osk_menu;
 mod outputs;
 mod overview;
 mod panel;

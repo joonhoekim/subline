@@ -232,3 +232,12 @@ impl Dispatch2<ZwpTextInputV3, Subline> for TextInputData {
         }
     }
 }
+
+impl Subline {
+    /// The app's field typed into now is a password, as its content type says.
+    pub fn text_input_secret(&self) -> bool {
+        self.text_inputs.active().is_some_and(|(ti, _)| {
+            self.text_inputs.state_of(ti).content.is_some_and(|(hint, purpose)| purpose == ContentPurpose::Password || hint.contains(ContentHint::SensitiveData))
+        })
+    }
+}

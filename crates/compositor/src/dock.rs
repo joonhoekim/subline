@@ -546,7 +546,7 @@ impl Dock {
                 (row, text)
             })
             .collect();
-        (item.key, draw::Menu { panel, title, rows, pressed, from })
+        (item.key, draw::Menu { panel, title, rows, marks: Vec::new(), pressed, from })
     }
 
     pub fn tick(&mut self, cx: &mut Cx, scene: &Scene, kit: &mut DockKit, now: Instant) {

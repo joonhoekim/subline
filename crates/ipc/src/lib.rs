@@ -608,6 +608,9 @@ pub struct ShellState {
     /// from the right edge or pushes it away, or springing.
     #[serde(default)]
     pub osk_reveal: u32,
+    /// The on-screen keyboard's menu, while it is open: its rows by name, where they are.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub osk_menu: Vec<ControlHit>,
     pub notification_list: Vec<Notification>,
     /// The notification on the banner, while it is out.
     pub banner: Option<u32>,
