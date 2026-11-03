@@ -207,12 +207,22 @@ fn sound_pack_label(name: &str) -> String {
     }
 }
 
-const NAMED: [Named; 5] = [
+/// The keyboard skins there are: the look's own keyboard (empty), then the files in osk-skin.
+fn skins() -> Vec<String> {
+    std::iter::once(String::new()).chain(subline_config::osk_skin::FOLDER.found()).collect()
+}
+
+fn skin_label(name: &str) -> String {
+    if name.is_empty() { tr!("choice-skin-look") } else { tr!("choice-skin-user", name = name) }
+}
+
+const NAMED: [Named; 6] = [
     Named { key: "lock.style", names: lock_styles, label: lock_style_label },
     Named { key: "keyboard.osk_layout", names: osk_layouts, label: osk_layout_label },
     Named { key: "appearance.look", names: looks, label: look_label },
     Named { key: "launch.terminal", names: terminals, label: terminal_label },
     Named { key: "keyboard.sound_pack", names: sound_packs, label: sound_pack_label },
+    Named { key: "keyboard.skin", names: skins, label: skin_label },
 ];
 
 fn named(key: &str) -> Option<&'static Named> {

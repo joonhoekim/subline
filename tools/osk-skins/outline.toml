@@ -1,0 +1,10 @@
+# Outlined keys on the look's panel, flat and roomy; the look's colours otherwise.
+version = 1
+name = "Outline"
+
+[keyboard]
+style = "outline"
+outline = 1
+gap = 0.16
+radius = 0.3
+space_label = false

@@ -14,6 +14,7 @@ mod i18n;
 pub mod lock_style;
 pub mod look_file;
 pub mod osk_shape;
+pub mod osk_skin;
 pub mod pip;
 pub mod shaders;
 pub mod sound_pack;
@@ -243,7 +244,7 @@ const fn color(key: &'static str, title: fn() -> String, default: [u8; 3], about
 /// Knobs each look keeps a value of its own of, as `[look.<name>] <tune>`: the knob reads the
 /// value of the look `appearance.look` names, and the knob's own key (`[panel] system_style`)
 /// is the value of every look without one.
-pub const PER_LOOK: [(&str, &str); 2] = [("panel.system_style", "system"), ("lock.style", "lock")];
+pub const PER_LOOK: [(&str, &str); 3] = [("panel.system_style", "system"), ("lock.style", "lock"), ("keyboard.skin", "keyboard")];
 
 /// A value turned in a look.
 #[derive(Debug, Clone, PartialEq)]
@@ -707,6 +708,7 @@ pub static KNOBS: &[Knob] = &[
     number("keyboard.height_portrait", || tr!("setting-keyboard-height-portrait"), 1.0, 0.7, 1.4, Unit::Times, || tr!("setting-keyboard-height-portrait-about")),
     number("keyboard.height_landscape", || tr!("setting-keyboard-height-landscape"), 1.0, 0.7, 1.4, Unit::Times, || tr!("setting-keyboard-height-landscape-about")),
     number("keyboard.split_width", || tr!("setting-keyboard-split-width"), 0.36, 0.28, 0.45, Unit::Fraction, || tr!("setting-keyboard-split-width-about")),
+    text("keyboard.skin", || tr!("setting-keyboard-skin"), "", || tr!("setting-keyboard-skin-about")),
     text("keyboard.osk_layout", || tr!("setting-keyboard-osk-layout"), "", || tr!("setting-keyboard-osk-layout-about")),
     text("keyboard.xkb_layout", || tr!("setting-keyboard-xkb-layout"), "", || tr!("setting-keyboard-xkb-layout-about")),
     text("keyboard.xkb_variant", || tr!("setting-keyboard-xkb-variant"), "", || tr!("setting-keyboard-xkb-variant-about")),

@@ -1,0 +1,25 @@
+# Mint: dark green keys, a green Enter and presses, the rest as the look has it.
+# Copy to ~/.config/subline/osk-skin/mint.toml and choose "mint" as the keyboard skin in the settings
+# app (keyboard.skin, chosen for each look apart).
+#
+# [colors.keyboard] gives any of the keyboard's colours, as a look file does: panel, key, key_text,
+# special, special_text, enter, enter_text, edge, pressed, latched, locked, lock_mark, preview,
+# preview_picked, preview_text, shadow, hint, language_dim. "#rrggbbaa" sees through.
+# [keyboard] draws the keys: style (fill, outline, flat), radius and gap (shares of a row's height,
+# 0-0.5 and 0-0.25), outline (1-4 px), text_scale (0.8-1.3), space_label (true or false).
+# Keys are touched where they are whatever the skin draws.
+version = 1
+name = "Mint"
+
+[colors.keyboard]
+panel = "#101816"
+key = "#2a3b36"
+key_text = "#e8fff6"
+special = "#1d2a26"
+enter = "#3ddc97"
+enter_text = "#0b2a1d"
+pressed = "#3ddc97"
+hint = "#7fb8a4"
+
+[keyboard]
+radius = 0.22

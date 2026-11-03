@@ -34,6 +34,7 @@ let
       # And the keyboard-shape examples, and the sound pack's.
       ../tools/osk-layouts
       ../tools/osk-sounds
+      ../tools/osk-skins
       # And the looks subline-look's tests read.
       ../tools/looks
       # Recorded touches the gesture tests replay.

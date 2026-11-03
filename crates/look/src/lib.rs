@@ -10,6 +10,7 @@ use std::sync::{
 
 mod builtin;
 pub mod file;
+pub mod skin;
 mod roles;
 
 pub use builtin::{BUILT_IN, built_in};

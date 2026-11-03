@@ -146,13 +146,13 @@ fn glass_value(glass: &mut Glass, name: &str, value: &toml::Value) -> Result<(),
     Ok(())
 }
 
-fn word<T: Copy>(value: &toml::Value, key: &str, choices: &[(&str, T)]) -> Result<T, String> {
+pub(crate) fn word<T: Copy>(value: &toml::Value, key: &str, choices: &[(&str, T)]) -> Result<T, String> {
     let names = || choices.iter().map(|(w, _)| *w).collect::<Vec<_>>().join(", ");
     let text = value.as_str().ok_or_else(|| format!("{key}: one of {}", names()))?;
     choices.iter().find(|(w, _)| *w == text).map(|(_, v)| *v).ok_or_else(|| format!("{key}: {text:?} is not one of {}", names()))
 }
 
-fn color(value: &toml::Value, key: &str) -> Result<[u8; 4], String> {
+pub(crate) fn color(value: &toml::Value, key: &str) -> Result<[u8; 4], String> {
     let text = value.as_str().ok_or_else(|| format!("{key}: a colour is \"#rrggbb\" or \"#rrggbbaa\""))?;
     let hex = text.trim().strip_prefix('#').unwrap_or(text.trim());
     let byte = |i: usize| hex.get(i..i + 2).and_then(|h| u8::from_str_radix(h, 16).ok());
