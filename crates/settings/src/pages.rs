@@ -8,7 +8,7 @@ use subline_i18n::tr;
 
 use crate::{
     about, apps, bluetooth, datetime, display_page, displays, file::Shared, gestures, keyboard, keys,
-    knobs, locale, pip, power, shaders, sound, ui::Ui, users, wifi, workspaces,
+    knobs, locale, osk, pip, power, shaders, sound, ui::Ui, users, wifi, workspaces,
 };
 
 pub struct Group {
@@ -141,13 +141,25 @@ pub static PAGES: &[Page] = &[
         icon: "input-keyboard-symbolic",
         words: || tr!("page-keyboard-words"),
         groups: &[
-            Group { title: || tr!("keyboard-osk"), keys: &["keyboard.follow_physical", "keyboard.auto_show", "keyboard.preview", "keyboard.long_press", "keyboard.style_portrait", "keyboard.style_landscape", "keyboard.height_portrait", "keyboard.height_landscape", "keyboard.split_width", "keyboard.osk_layout"] },
             Group { title: || tr!("keyboard-input-method"), keys: &["keyboard.input_method"] },
             Group { title: || tr!("keyboard-layout"), keys: &["keyboard.xkb_layout", "keyboard.xkb_variant", "keyboard.xkb_options"] },
             Group { title: || tr!("keyboard-repeat"), keys: &["keyboard.repeat_delay_ms", "keyboard.repeat_rate"] },
             Group { title: || tr!("keyboard-clipboard"), keys: &["clipboard.history", "clipboard.keep", "clipboard.max_kb", "clipboard.ignore"] },
         ],
         build: keyboard::page,
+    },
+    Page {
+        id: "osk",
+        section: Section::Device,
+        title: || tr!("page-osk"),
+        icon: "input-keyboard-symbolic",
+        words: || tr!("page-osk-words"),
+        groups: &[
+            Group { title: || tr!("osk-when"), keys: &["keyboard.follow_physical", "keyboard.auto_show", "keyboard.preview", "keyboard.long_press"] },
+            Group { title: || tr!("osk-board"), keys: &["keyboard.style_portrait", "keyboard.style_landscape", "keyboard.osk_layout", "keyboard.height_portrait", "keyboard.height_landscape", "keyboard.split_width"] },
+            Group { title: || tr!("osk-haptics"), keys: &["haptics.keys", "haptics.key_strength"] },
+        ],
+        build: osk::page,
     },
     Page {
         id: "input_pad",
@@ -204,7 +216,7 @@ pub static PAGES: &[Page] = &[
         title: || tr!("page-haptics"),
         icon: "phone-symbolic",
         words: || tr!("page-haptics-words"),
-        groups: &[Group { title: String::new, keys: &["haptics.enabled", "haptics.keys"] }],
+        groups: &[Group { title: String::new, keys: &["haptics.enabled"] }],
         build: knobs::page,
     },
     Page {
@@ -445,7 +457,7 @@ mod tests {
 
     #[test]
     fn the_old_ids_still_open_a_page() {
-        for id in ["gesture", "display", "displays", "access", "haptics", "keyboard", "keys", "workspaces", "wifi", "bluetooth", "sound", "power", "datetime", "users", "language", "apps", "about"] {
+        for id in ["gesture", "display", "displays", "access", "haptics", "keyboard", "osk", "keys", "workspaces", "wifi", "bluetooth", "sound", "power", "datetime", "users", "language", "apps", "about"] {
             assert!(find(id).is_some(), "{id}");
         }
     }

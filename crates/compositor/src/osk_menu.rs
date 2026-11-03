@@ -176,7 +176,7 @@ impl Subline {
                 let on = self.settings.flag("haptics.keys");
                 self.settings_set(&[("haptics.keys", Value::Bool(!on))]);
             }
-            Item::Settings => self.open_settings(Some("keyboard")),
+            Item::Settings => self.open_settings(Some("osk")),
         }
     }
 

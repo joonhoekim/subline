@@ -29,16 +29,24 @@ pub enum Pattern {
 #[derive(Default)]
 pub struct Haptics {
     motors: Vec<Motor>,
+    /// The key pulse's strong magnitude, as last uploaded.
+    key_magnitude: u16,
 }
 
 /// One short pulse at full strength: a stage boundary passing under the finger.
 const TICK: (u16, u16) = (18, 0xffff);
-/// Lighter and shorter: a finger landing on an OSK key.
-const KEY: (u16, u16) = (10, 0x9000);
+/// Lighter and shorter: a finger landing on an OSK key, as strong as `haptics.key_strength`.
+const KEY_MS: u16 = 10;
+
+/// `haptics.key_strength` (0..1) as a rumble's strong magnitude.
+pub fn key_magnitude(strength: f64) -> u16 {
+    (strength.clamp(0.0, 1.0) * f64::from(u16::MAX)).round() as u16
+}
 
 impl Haptics {
     /// Opens the force-feedback devices named like haptics motors (Y705: two aw86927) on `seat`.
-    pub fn open(seat: &str) -> Self {
+    pub fn open(seat: &str, key_strength: f64) -> Self {
+        let key_magnitude = key_magnitude(key_strength);
         let mut motors = Vec::new();
         for entry in fs::read_dir("/sys/class/input").into_iter().flatten().flatten() {
             let name = entry.file_name();
@@ -52,8 +60,8 @@ impl Haptics {
             }
             let path = format!("/dev/input/{name}");
             let motor = OpenOptions::new().read(true).write(true).open(&path).and_then(|file| {
-                let tick = upload(&file, TICK)?;
-                let key = upload(&file, KEY)?;
+                let tick = upload(&file, TICK, None)?;
+                let key = upload(&file, (KEY_MS, key_magnitude), None)?;
                 Ok(Motor { file, tick, key })
             });
             match motor {
@@ -62,7 +70,22 @@ impl Haptics {
             }
         }
         tracing::info!(motors = motors.len(), "haptics");
-        Self { motors }
+        Self { motors, key_magnitude }
+    }
+
+    /// `haptics.key_strength` changed: the key pulse is uploaded again under its id.
+    pub fn set_key_strength(&mut self, strength: f64) {
+        let magnitude = key_magnitude(strength);
+        if magnitude == self.key_magnitude {
+            return;
+        }
+        self.key_magnitude = magnitude;
+        for motor in &mut self.motors {
+            match upload(&motor.file, (KEY_MS, magnitude), Some(motor.key)) {
+                Ok(id) => motor.key = id,
+                Err(err) => tracing::warn!(%err, "haptics: the key pulse not changed"),
+            }
+        }
     }
 
     pub fn play(&mut self, pattern: Pattern) {
@@ -91,11 +114,12 @@ fn seat_of(event_node: &str) -> String {
         .unwrap_or_else(|| "seat0".into())
 }
 
-/// Uploads a rumble of (length in ms, strong magnitude) and returns its effect id.
-fn upload(file: &File, (length_ms, strength): (u16, u16)) -> std::io::Result<i16> {
+/// Uploads a rumble of (length in ms, strong magnitude), anew or in place of the effect `id`, and
+/// returns its effect id.
+fn upload(file: &File, (length_ms, strength): (u16, u16), id: Option<i16>) -> std::io::Result<i16> {
     let mut effect = [0u8; FF_EFFECT_SIZE];
     effect[0..2].copy_from_slice(&FF_RUMBLE.to_ne_bytes());
-    effect[2..4].copy_from_slice(&(-1i16).to_ne_bytes());
+    effect[2..4].copy_from_slice(&id.unwrap_or(-1).to_ne_bytes());
     effect[10..12].copy_from_slice(&length_ms.to_ne_bytes());
     // rumble.strong_magnitude, rumble.weak_magnitude
     effect[16..18].copy_from_slice(&strength.to_ne_bytes());
@@ -105,4 +129,15 @@ fn upload(file: &File, (length_ms, strength): (u16, u16)) -> std::io::Result<i16
         return Err(std::io::Error::last_os_error());
     }
     Ok(i16::from_ne_bytes([effect[2], effect[3]]))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn strength_to_magnitude() {
+        assert_eq!(super::key_magnitude(0.0), 0);
+        assert_eq!(super::key_magnitude(1.0), u16::MAX);
+        assert_eq!(super::key_magnitude(0.5625), 0x9000 - 1, "the old key pulse");
+        assert_eq!(super::key_magnitude(2.0), u16::MAX);
+    }
 }

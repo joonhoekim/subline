@@ -44,7 +44,9 @@ page-shell-words = shell parts strip dock on-screen keyboard edges gestures noti
 page-haptics = Vibration
 page-haptics-words = haptics vibration feedback
 page-keyboard = Keyboard
-page-keyboard-words = keys repeat input method fcitx5 hangul korean on-screen keyboard layout xkb
+page-keyboard-words = keys repeat input method fcitx5 hangul korean layout xkb
+page-osk = On-Screen Keyboard
+page-osk-words = on-screen keyboard osk mobile board height split vibration sound skin layout
 page-keys = Shortcuts
 page-keys-words = bindings keys keyboard shortcuts combinations Super Alt
 page-workspaces = Workspaces
@@ -268,7 +270,11 @@ display-picture-dialog = Choose a Background Picture
 
 ## Keyboard
 
-keyboard-osk = On-Screen Keyboard
+osk-try = Try It
+osk-try-here = Tap here and the on-screen keyboard comes up
+osk-when = When It Comes Up
+osk-board = Board
+osk-haptics = Vibration
 keyboard-input-method = Input Method
 keyboard-repeat = Key Repeat
 keyboard-clipboard = Clipboard History

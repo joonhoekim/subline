@@ -22,6 +22,7 @@ mod i18n;
 mod installed;
 mod ipc;
 mod keyboard;
+mod osk;
 mod keys;
 mod knobs;
 mod launchers;

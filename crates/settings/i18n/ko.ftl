@@ -44,7 +44,9 @@ page-shell-words = 셸 구성 스트립 독 화상 키보드 엣지 제스처 �
 page-haptics = 진동
 page-haptics-words = 햅틱 진동
 page-keyboard = 키보드
-page-keyboard-words = 키 반복 입력기 fcitx5 한글 화상 키보드 배열 xkb
+page-keyboard-words = 키 반복 입력기 fcitx5 한글 배열 xkb
+page-osk = 화상 키보드
+page-osk-words = 화상 키보드 osk 모바일 자판 높이 분리형 진동 소리 스킨 배열
 page-keys = 단축키
 page-keys-words = 바인딩 키 조합 Super Alt
 page-workspaces = 워크스페이스
@@ -262,7 +264,11 @@ display-picture-dialog = 배경 그림 고르기
 
 ## 키보드
 
-keyboard-osk = 화상 키보드
+osk-try = 써 보기
+osk-try-here = 여기를 누르면 화상 키보드가 올라온다
+osk-when = 언제 뜨는지
+osk-board = 자판
+osk-haptics = 진동
 keyboard-input-method = 입력기
 keyboard-repeat = 키 반복
 keyboard-clipboard = 클립보드 기록
