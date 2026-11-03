@@ -80,6 +80,13 @@ preview = "#646975"
 preview_picked = "#3468b8"
 preview_text = "#fafafa"
 shadow = "#000000"
+key = "#383b42"
+key_text = "#ebebeb"
+special_text = "#ebebeb"
+enter = "#26292e"
+enter_text = "#ebebeb"
+hint = "#80838a"
+language_dim = "#80838a"
 
 [colors.home]
 selection = "#3564aa"

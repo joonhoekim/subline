@@ -235,6 +235,11 @@ impl Look {
                 self.roles[i] = premultiply(roles::derive(*role, &self.palette));
             }
         }
+        for &(role, of) in roles::FOLLOWS {
+            if self.given & (1 << role as usize) == 0 {
+                self.roles[role as usize] = self.roles[of as usize];
+            }
+        }
     }
 }
 

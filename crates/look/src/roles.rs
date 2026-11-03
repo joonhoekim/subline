@@ -92,6 +92,13 @@ roles! {
     "keyboard" "preview_picked" OskPreviewPicked: |p| p.accent;
     "keyboard" "preview_text" OskPreviewText: |p| p.white;
     "keyboard" "shadow" OskShadow: |p| p.scrim;
+    "keyboard" "key" OskKey: |p| p.raised;
+    "keyboard" "key_text" OskKeyText: |p| p.white;
+    "keyboard" "special_text" OskSpecialText: |p| p.white;
+    "keyboard" "enter" OskEnter: |p| p.field_bg;
+    "keyboard" "enter_text" OskEnterText: |p| p.white;
+    "keyboard" "hint" OskHint: |p| p.faint_cool;
+    "keyboard" "language_dim" OskLanguageDim: |p| p.faint_cool;
     "home" "selection" HomeSelection: |p| darken(p.accent, 0.2);
     "home" "map_other" HomeMapOther: |p| p.faint;
     "home" "scrim" HomeScrim: |p| p.scrim;
@@ -115,6 +122,15 @@ roles! {
 }
 
 pub const COUNT: usize = ROLES.len();
+
+/// Roles that, not given, are another role as it came out rather than a shared colour: a look
+/// that sets the keyboard's special keys has its Enter key so too. Each comes after what it is.
+pub(crate) const FOLLOWS: &[(Role, Role)] = &[
+    (Role::OskSpecialText, Role::OskKeyText),
+    (Role::OskEnter, Role::OskSpecial),
+    (Role::OskEnterText, Role::OskSpecialText),
+    (Role::OskLanguageDim, Role::OskHint),
+];
 
 impl Role {
     pub fn by_name(section: &str, name: &str) -> Option<Role> {
