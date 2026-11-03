@@ -5,7 +5,7 @@ mod common;
 use std::{sync::atomic::Ordering, time::Duration};
 
 use common::{Compositor, Shot, client::TestWindow, dmabuf::DmabufWindow, wait_for};
-use subline_ipc::{Action, PerfCommand, PerfStatus, Request, Response};
+use subline_ipc::{Action, PerfCommand, PerfStatus, Request, Response, View};
 
 fn perf(compositor: &Compositor, command: PerfCommand) -> PerfStatus {
     match compositor.send(Request::Perf(command)) {
@@ -518,4 +518,35 @@ fn the_gpu_animates_a_turn() {
     let Some(compositor) = Compositor::start_gpu("1280x800", &[], None) else { return };
     let status = a_turned_display(&compositor);
     assert!(status.frames >= 10, "the turn is drawn frame by frame: {} frames", status.frames);
+}
+
+/// How steeply neighbouring pixels differ, on average: what blur takes away. Squared, as a soft
+/// edge differs as much in all as a hard one, only over more pixels.
+fn edges(shot: &Shot) -> f64 {
+    let mut sum = 0u64;
+    for y in 0..shot.height {
+        for x in 1..shot.width {
+            sum += u64::from(shot.pixel((x, y))[1].abs_diff(shot.pixel((x - 1, y))[1])).pow(2);
+        }
+    }
+    sum as f64 / (shot.width * shot.height) as f64
+}
+
+/// In the overview a window is drawn smaller than it is; `display.sharp_scaling` draws it through
+/// the Catmull-Rom filter, which keeps more of its stripes than the linear one.
+#[test]
+fn a_window_drawn_smaller_keeps_its_edges() {
+    let Some(compositor) = Compositor::start_gpu("1280x800", &[], None) else { return };
+    let _window = TestWindow::open_pip(&compositor.wayland, "test.a", 0xff40ff40, common::client::Pip { striped: true, ..Default::default() });
+    wait_for("a", || (compositor.focused_app()? == "test.a").then_some(()));
+    wait_for("the ribbon", || (compositor.state().view == View::Ribbon).then_some(()));
+    compositor.action(Action::Overview);
+    let shot = |sharp: bool| {
+        compositor.configure(&format!("[display]\nsharp_scaling = {sharp}\n[overview]\nzoom = 0.85\n"));
+        compositor.wait_still();
+        assert_eq!(compositor.state().view, View::Overview);
+        edges(&compositor.shown())
+    };
+    let (linear, sharp) = (shot(false), shot(true));
+    assert!(sharp > linear * 1.03, "sharp {sharp:.2} against linear {linear:.2}");
 }

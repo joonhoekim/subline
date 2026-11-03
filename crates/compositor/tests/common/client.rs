@@ -111,6 +111,8 @@ pub struct Pip {
     pub moves: bool,
     /// Asks for the next frame each time it hears of one, as a video does.
     pub framed: bool,
+    /// Columns three pixels wide, its colour and black by turns: what a filter softens first.
+    pub striped: bool,
 }
 
 /// A solid-color xdg toplevel on its own thread; it redraws at every configured size.
@@ -280,6 +282,7 @@ struct State {
     configured: Arc<std::sync::Mutex<(u32, u32, bool)>>,
     /// A press asks to move the window.
     moves: bool,
+    striped: bool,
     /// The size to draw at while the compositor gives none.
     natural: (u32, u32),
     /// The app's minimum size: it draws no smaller, whatever it is told, as a toolkit does.
@@ -365,6 +368,7 @@ fn run(
         presentation: None,
         configured,
         moves: pip.moves,
+        striped: pip.striped,
         natural: if pip.min.is_some() { (480, 270) } else { (256, 256) },
         min: pip.min.map_or((0, 0), |(w, h)| (w as u32, h as u32)),
         held: None,
@@ -442,8 +446,9 @@ impl State {
         let m = self.shadow;
         let (bw, bh) = (width as i32 + 2 * m, height as i32 + 2 * m);
         let (buffer, canvas) = self.pool.create_buffer(bw, bh, bw * 4, wl_shm::Format::Argb8888).unwrap();
-        for px in canvas.chunks_exact_mut(4) {
-            px.copy_from_slice(&self.color.to_le_bytes());
+        for (i, px) in canvas.chunks_exact_mut(4).enumerate() {
+            let black = self.striped && (i as i32 % bw) / 3 % 2 == 1;
+            px.copy_from_slice(&if black { 0xff000000 } else { self.color }.to_le_bytes());
         }
         let surface = self.window.wl_surface();
         buffer.attach_to(surface).unwrap();

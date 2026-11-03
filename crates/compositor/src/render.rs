@@ -2,7 +2,6 @@ use std::time::Instant;
 
 use smithay::{
     backend::renderer::{
-        ImportAll, ImportMem,
         element::{
             AsRenderElements, Kind,
             memory::MemoryRenderBufferRenderElement,
@@ -17,11 +16,11 @@ use smithay::{
 };
 use subline_ipc::View;
 
-use crate::{displays::Desk, overview::Scene, perf::Laps, state::{Subline, parent_of}, surfaces::Here};
+use crate::{bake::Bake, displays::Desk, overview::Scene, perf::Laps, state::{Subline, parent_of}, surfaces::Here};
 use crate::look::{Role, role_f32};
 
 smithay::backend::renderer::element::render_elements! {
-    pub ShellElement<R> where R: ImportAll + ImportMem;
+    pub ShellElement<R> where R: Bake;
     Window = RescaleRenderElement<WaylandSurfaceRenderElement<R>>,
     Solid = SolidColorRenderElement,
     Memory = MemoryRenderBufferRenderElement<R>,
@@ -29,6 +28,8 @@ smithay::backend::renderer::element::render_elements! {
     Baked = TextureRenderElement<<R as smithay::backend::renderer::RendererSuper>::TextureId>,
     Kept = RescaleRenderElement<TextureRenderElement<<R as smithay::backend::renderer::RendererSuper>::TextureId>>,
     Turned = CropRenderElement<RescaleRenderElement<WaylandSurfaceRenderElement<R>>>,
+    Sharp = crate::sharp::Sharp<RescaleRenderElement<WaylandSurfaceRenderElement<R>>>,
+    SharpTurned = CropRenderElement<crate::sharp::Sharp<RescaleRenderElement<WaylandSurfaceRenderElement<R>>>>,
     Glass = crate::glass::GlassSlot,
 }
 
@@ -110,6 +111,7 @@ impl Subline {
         let center = view.loc.to_f64() + view.size.to_f64().to_point().downscale(2.0);
         let scale = Scale::from(scale);
         let at_rest = zoom > 0.999;
+        let sharp = settings.flag("display.sharp_scaling") && renderer.sharpens();
         let windows: Vec<_> = space.elements().rev().filter(|w| scene.laid_out_here(w)).cloned().collect();
         let over_windows = elements.len();
         let grow = settings.number("gesture.window_grow");
@@ -167,7 +169,7 @@ impl Subline {
             if popup_window.as_ref() == Some(&window) {
                 elements.extend(input_method.popup_elements(renderer, origin, scale, zoom, alpha));
             }
-            elements.extend(window_elements(renderer, &window, origin, scale, alpha, zoom, cut(&window, content, cell)));
+            elements.extend(window_elements(renderer, &window, origin, scale, alpha, zoom, sharp, cut(&window, content, cell)));
         }
         let offset = (motion.0.value(now).round(), motion.1.value(now).round()).into();
         elements.splice(over_windows..over_windows, window_fades.ghost_elements(renderer, &here.output, false, now, scale.x, alpha, offset, grow));
@@ -190,6 +192,7 @@ impl Subline {
         R: crate::bake::Bake,
         R::TextureId: Clone + Send + 'static,
     {
+        let sharp = self.settings.flag("display.sharp_scaling") && renderer.sharpens();
         let Subline { displays, space, window_fades, .. } = self;
         let Desk { camera, tiles, .. } = &*displays.list[here.display].desk;
         let Some(window) = tiles.carried() else { return Vec::new() };
@@ -205,7 +208,7 @@ impl Subline {
             return late;
         }
         let origin = target.to_physical_precise_round(Scale::from(scale));
-        window_elements(renderer, window, origin, Scale::from(scale), alpha, zoom, cut(window, content, None))
+        window_elements(renderer, window, origin, Scale::from(scale), alpha, zoom, sharp, cut(window, content, None))
     }
 
     /// Behind all on display `here`, wherever the ribbon does not cover it.
@@ -257,15 +260,23 @@ fn cut(window: &Window, content: Rectangle<f64, Logical>, cell: Option<Rectangle
     }
 }
 
-/// `window` drawn from `origin` at `zoom`, its surfaces cut to `cut` while its popups go past it.
-fn window_elements<R>(renderer: &mut R, window: &Window, origin: Point<i32, Physical>, scale: Scale<f64>, alpha: f32, zoom: f64, cut: Option<Rectangle<f64, Logical>>) -> Vec<ShellElement<R>>
+/// `window` drawn from `origin` at `zoom`, its surfaces cut to `cut` while its popups go past it;
+/// off 1:1 through the sharp filter if `sharp`.
+#[allow(clippy::too_many_arguments)]
+fn window_elements<R>(renderer: &mut R, window: &Window, origin: Point<i32, Physical>, scale: Scale<f64>, alpha: f32, zoom: f64, sharp: bool, cut: Option<Rectangle<f64, Logical>>) -> Vec<ShellElement<R>>
 where
-    R: ImportAll + ImportMem,
+    R: crate::bake::Bake,
     R::TextureId: Clone + Send + 'static,
 {
     let rescale = |e| RescaleRenderElement::from_element(e, origin, zoom);
+    let sharp = sharp && (zoom - 1.0).abs() > 1e-4;
+    let texel = |e: &WaylandSurfaceRenderElement<R>| crate::sharp::texel(e).filter(|_| sharp);
+    let drawn = |e: WaylandSurfaceRenderElement<R>| match texel(&e) {
+        Some(texel) => ShellElement::Sharp(crate::sharp::Sharp::new(rescale(e), texel)),
+        None => ShellElement::Window(rescale(e)),
+    };
     let (Some(toplevel), Some(cut)) = (window.toplevel(), cut) else {
-        return surface_elements(renderer, window, origin, scale, alpha).into_iter().map(|e| ShellElement::Window(rescale(e))).collect();
+        return surface_elements(renderer, window, origin, scale, alpha).into_iter().map(drawn).collect();
     };
     let surface = toplevel.wl_surface();
     let mut elements: Vec<ShellElement<R>> = PopupManager::popups_for_surface(surface)
@@ -273,13 +284,14 @@ where
             let at = origin + (window.geometry().loc + offset - popup.geometry().loc).to_physical_precise_round(scale);
             render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<R>>(renderer, popup.wl_surface(), at, scale, alpha, Kind::Unspecified)
         })
-        .map(|e| ShellElement::Window(rescale(e)))
+        .map(drawn)
         .collect();
     let crop = cut.to_physical_precise_round(scale);
     elements.extend(
-        render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<R>>(renderer, surface, origin, scale, alpha, Kind::ScanoutCandidate)
-            .into_iter()
-            .filter_map(|e| CropRenderElement::from_element(rescale(e), scale, crop).map(ShellElement::Turned)),
+        render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<R>>(renderer, surface, origin, scale, alpha, Kind::ScanoutCandidate).into_iter().filter_map(|e| match texel(&e) {
+            Some(texel) => CropRenderElement::from_element(crate::sharp::Sharp::new(rescale(e), texel), scale, crop).map(ShellElement::SharpTurned),
+            None => CropRenderElement::from_element(rescale(e), scale, crop).map(ShellElement::Turned),
+        }),
     );
     elements
 }
@@ -288,7 +300,7 @@ where
 /// own surfaces may go on a plane of the display as they are (direct scanout).
 pub fn surface_elements<R>(renderer: &mut R, window: &Window, origin: Point<i32, Physical>, scale: Scale<f64>, alpha: f32) -> Vec<WaylandSurfaceRenderElement<R>>
 where
-    R: ImportAll + ImportMem,
+    R: crate::bake::Bake,
     R::TextureId: Clone + Send + 'static,
 {
     let Some(toplevel) = window.toplevel() else { return window.render_elements(renderer, origin, scale, alpha) };

@@ -18,7 +18,7 @@ const GREEN: (u32, [u8; 3]) = (0xff20a040, [0x20, 0xa0, 0x40]);
 
 /// Chromium's video window as it shows on this tablet.
 fn chromium(moves: bool) -> Pip {
-    Pip { title: Some("Picture in picture".into()), min: Some((284, 160)), max: Some((1216, 761)), moves, framed: false }
+    Pip { title: Some("Picture in picture".into()), min: Some((284, 160)), max: Some((1216, 761)), moves, framed: false, striped: false }
 }
 
 fn open(c: &Compositor, app: &str, color: u32) -> TestWindow {

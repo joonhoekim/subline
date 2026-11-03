@@ -128,6 +128,10 @@ pub trait Bake: Renderer + ImportAll + ImportMem + Sized {
     /// The glass slots among a frame's `elements` filled where this renderer can, from what is
     /// behind them within `view`; elsewhere their plain fills show.
     fn glass(&mut self, elements: &mut Vec<ShellElement<Self>>, view: Rectangle<i32, Physical>);
+    /// Whether windows drawn at another size can go through [`crate::sharp`]'s filter.
+    fn sharpens(&mut self) -> bool;
+    /// `draw` through that filter, or as it is where there is none.
+    fn sharply<'a, 'b>(frame: &mut Self::Frame<'a, 'b>, texel: [f32; 2], draw: impl FnOnce(&mut Self::Frame<'a, 'b>) -> Result<(), Self::Error>) -> Result<(), Self::Error>;
 }
 
 impl Bake for GlesRenderer {
@@ -154,6 +158,14 @@ impl Bake for GlesRenderer {
     fn glass(&mut self, elements: &mut Vec<ShellElement<Self>>, view: Rectangle<i32, Physical>) {
         crate::glass::gles::fill(self, elements, view);
     }
+
+    fn sharpens(&mut self) -> bool {
+        crate::sharp::ready(self)
+    }
+
+    fn sharply<'a, 'b>(frame: &mut Self::Frame<'a, 'b>, texel: [f32; 2], draw: impl FnOnce(&mut Self::Frame<'a, 'b>) -> Result<(), Self::Error>) -> Result<(), Self::Error> {
+        crate::sharp::draw(frame, texel, draw)
+    }
 }
 
 impl Bake for PixmanRenderer {
@@ -175,14 +187,22 @@ impl Bake for PixmanRenderer {
     }
 
     fn glass(&mut self, _elements: &mut Vec<ShellElement<Self>>, _view: Rectangle<i32, Physical>) {}
+
+    fn sharpens(&mut self) -> bool {
+        false
+    }
+
+    fn sharply<'a, 'b>(frame: &mut Self::Frame<'a, 'b>, _texel: [f32; 2], draw: impl FnOnce(&mut Self::Frame<'a, 'b>) -> Result<(), Self::Error>) -> Result<(), Self::Error> {
+        draw(frame)
+    }
 }
 
 /// `elements` (front to back) drawn whole onto a cleared `target`. A bake draws everything once,
 /// so the damage tracker's work (each element's visible region under all those in front of it)
 /// is not needed; it cost more than the drawing for home's couple of hundred elements.
-fn draw_all<R: Renderer>(renderer: &mut R, target: &mut R::Framebuffer<'_>, size: Size<i32, Physical>, scale: f64, elements: &[ShellElement<R>]) -> Result<(), String>
+fn draw_all<R>(renderer: &mut R, target: &mut R::Framebuffer<'_>, size: Size<i32, Physical>, scale: f64, elements: &[ShellElement<R>]) -> Result<(), String>
 where
-    R: ImportAll + ImportMem,
+    R: crate::bake::Bake,
     R::TextureId: Clone + Send + 'static,
 {
     let output = Rectangle::from_size(size);

@@ -67,6 +67,7 @@ mod screenshot;
 mod session;
 mod session_env;
 mod shader;
+mod sharp;
 mod settings;
 mod shell;
 mod sound;

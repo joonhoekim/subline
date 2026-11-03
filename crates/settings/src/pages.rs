@@ -87,7 +87,7 @@ pub static PAGES: &[Page] = &[
         icon: "video-display-symbolic",
         words: || tr!("page-display-words"),
         groups: &[
-            Group { title: || tr!("display-size"), keys: &["display.scale"] },
+            Group { title: || tr!("display-size"), keys: &["display.scale", "display.sharp_scaling"] },
             Group { title: || tr!("display-brightness"), keys: &["display.auto_brightness"] },
             Group { title: || tr!("display-night"), keys: &["night.enabled", "night.temperature", "night.schedule", "night.from", "night.to", "color.fade"] },
             Group { title: || tr!("display-rotation"), keys: &["display.rotation_animation"] },
