@@ -146,6 +146,13 @@ fn at(x: f64, y: f64) -> (f64, f64) {
     (x / W, y / H)
 }
 
+fn windows_named(c: &Compositor, i: usize) -> Vec<Box<dyn std::any::Any>> {
+    let app = format!("bench.cell{i}");
+    let window: Box<dyn std::any::Any> = Box::new(TestWindow::open(&c.wayland, &app, 0xff3060c0u32 + 0x101010 * i as u32));
+    wait_for(&app, || (c.focused_app()? == app).then_some(()));
+    vec![window]
+}
+
 fn windows(c: &Compositor, n: usize) -> Vec<Box<dyn std::any::Any>> {
     let colors = [0xff3060c0u32, 0xffc06030, 0xff30a060, 0xffa03080, 0xff808020, 0xff2090a0];
     let mut open: Vec<Box<dyn std::any::Any>> = Vec::new();
@@ -195,6 +202,25 @@ fn scenarios() -> Vec<Scenario> {
             body: |b, _| {
                 for trace in ["three-finger-right.jsonl", "three-finger-right.jsonl", "three-finger-left.jsonl", "three-finger-left.jsonl"] {
                     b.play(&trace_events(trace));
+                    b.still();
+                }
+            },
+        },
+        Scenario {
+            name: "grid-cells",
+            setup: |s| {
+                let b = s.start(PANEL, None, &[], None);
+                let mut open = Vec::new();
+                for (i, cell) in [4, 7, 3, 5].into_iter().enumerate() {
+                    b.c.send(Request::Workspace(cell));
+                    open.extend(windows_named(&b.c, i));
+                }
+                b.still();
+                (b, open)
+            },
+            body: |b, _| {
+                for cell in [7, 3, 5, 4, 3, 7, 5, 4] {
+                    b.c.send(Request::Workspace(cell));
                     b.still();
                 }
             },

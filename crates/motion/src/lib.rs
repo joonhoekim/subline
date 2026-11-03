@@ -604,7 +604,10 @@ impl Camera {
     pub fn tick(&mut self, now: Instant, landing: Landing) -> bool {
         if landing.by > 1.0 {
             self.quick.0 = self.quick.0 || self.zoom.quicken(now, landing.quicken, landing.by);
-            self.quick.1 = self.quick.1 || self.dip.quicken(now, landing.quicken, landing.by);
+            // A dip's target moves with the cells: quickened on the way, it would kink where its
+            // lag crosses that target, far from where it comes to rest.
+            let landing_dip = (1.0 - self.dip.target).abs() < landing.within;
+            self.quick.1 = self.quick.1 || (landing_dip && self.dip.quicken(now, landing.quicken, landing.by));
         }
         // A thousandth is well under a shade.
         !self.zoom.settled(now, landing.within) | !self.presence.settled(now, SETTLED) | !self.dip.settled(now, landing.within)
@@ -864,6 +867,41 @@ mod tests {
         assert!(fast * 2 < slow, "the end goes by sooner: {fast} ms against {slow} ms");
         quick.aim((0.5, 0.0), at(rest), 20.0);
         assert!(quick.tick(at(rest), landing) && !quick.quick.0, "a new aim lands anew");
+    }
+
+    /// The cells' move as `Displays::move_dip` drives the dip, on a 2560 wide display: the zoom
+    /// at each 60 Hz frame and whether the dip's target had come to rest by then.
+    fn dip_over_a_move(landing: Landing) -> Vec<(f64, bool)> {
+        let start = Instant::now();
+        let (width, omega) = (2560.0, 20.0);
+        let mut cells = Motion::Still;
+        cells.shift_by(-width, start, Settle::Spring(omega));
+        let mut c = Camera::new(1.0);
+        (1..40u32)
+            .map(|frame| {
+                let now = start + std::time::Duration::from_nanos(16_683_000) * frame;
+                let to = dip(0.1, cells.value(now).abs() / width);
+                c.dip_to(to, false, now, omega);
+                c.tick(now, landing);
+                cells.tick(now, SETTLED_PX);
+                (c.zoom(now), (1.0 - to).abs() < landing.within)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_dip_quickens_only_for_its_landing_not_on_the_way() {
+        let edge = 1280.0;
+        let landing = Landing { within: 1.5 / edge, quicken: 24.0 / edge, by: 3.0 };
+        let plain = dip_over_a_move(Landing { within: landing.within, ..Landing::default() });
+        let quick = dip_over_a_move(landing);
+        let on_the_way = quick.iter().position(|(_, resting)| *resting).unwrap();
+        assert!(on_the_way > 10, "the target rests late in the move: frame {on_the_way}");
+        for frame in 0..on_the_way {
+            assert!((quick[frame].0 - plain[frame].0).abs() < 1e-9, "frame {frame}: {} against {}", quick[frame].0, plain[frame].0);
+        }
+        let rest = |frames: &[(f64, bool)]| frames.iter().rposition(|(zoom, _)| 1.0 - zoom >= 1e-4).unwrap();
+        assert!(rest(&quick) < rest(&plain), "and the end still goes by sooner");
     }
 
     #[test]
