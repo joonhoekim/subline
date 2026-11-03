@@ -158,6 +158,7 @@ pub static PAGES: &[Page] = &[
             Group { title: || tr!("osk-when"), keys: &["keyboard.follow_physical", "keyboard.auto_show", "keyboard.preview", "keyboard.long_press"] },
             Group { title: || tr!("osk-board"), keys: &["keyboard.style_portrait", "keyboard.style_landscape", "keyboard.osk_layout", "keyboard.height_portrait", "keyboard.height_landscape", "keyboard.split_width"] },
             Group { title: || tr!("osk-haptics"), keys: &["haptics.keys", "haptics.key_strength"] },
+            Group { title: || tr!("osk-sound"), keys: &["keyboard.sound", "keyboard.sound_volume"] },
         ],
         build: osk::page,
     },

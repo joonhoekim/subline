@@ -13,6 +13,7 @@ pub mod control;
 pub mod light;
 pub mod logind;
 pub mod media;
+pub mod keysound;
 mod sampler;
 pub mod sound;
 mod trends;
@@ -400,6 +401,7 @@ pub struct Providers {
     control: Option<mpsc::Sender<control::Message>>,
     media_calls: Option<mpsc::Sender<media::Call>>,
     sampler: Option<mpsc::Sender<Periods>>,
+    key_sounds: Option<mpsc::Sender<keysound::Message>>,
 }
 
 impl Default for Providers {
@@ -430,11 +432,26 @@ impl Default for Providers {
             control: None,
             media_calls: None,
             sampler: None,
+            key_sounds: None,
         }
     }
 }
 
 impl Providers {
+    /// A key's sound, mixed in now.
+    pub fn key_sound(&self, samples: keysound::Samples, gain: f32) {
+        if let Some(tx) = &self.key_sounds {
+            let _ = tx.send(keysound::Message::Play { samples, gain });
+        }
+    }
+
+    /// Keeps the key sounds' stream open (the keyboard is up and sounds), or lets it close.
+    pub fn key_sounds_hold(&self, on: bool) {
+        if let Some(tx) = &self.key_sounds {
+            let _ = tx.send(keysound::Message::Hold(on));
+        }
+    }
+
     /// Whether there is a control thread to take it.
     pub fn send(&self, command: SystemCommand) -> bool {
         self.control.as_ref().is_some_and(|tx| tx.send(control::Message::Command(command)).is_ok())
@@ -652,6 +669,7 @@ impl Subline {
             self.providers.apply(update);
         }
         self.providers.sampler = Some(sampler::start(root, tx));
+        self.providers.key_sounds = Some(keysound::start());
         self.providers.watch(Consumer::Strip, 1);
         self.providers.retime();
     }

@@ -269,6 +269,7 @@ osk-try-here = 여기를 누르면 화상 키보드가 올라온다
 osk-when = 언제 뜨는지
 osk-board = 자판
 osk-haptics = 진동
+osk-sound = 소리
 keyboard-input-method = 입력기
 keyboard-repeat = 키 반복
 keyboard-clipboard = 클립보드 기록

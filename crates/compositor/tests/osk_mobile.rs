@@ -93,3 +93,29 @@ fn the_keyboard_as_tall_as_set() {
     compositor.tap(short('q'));
     wait_for("qzq", || (*w.text.committed.lock().unwrap() == "qzq").then_some(()));
 }
+
+#[test]
+fn each_key_class_is_told_as_its_sound() {
+    use subline_ipc::{Event, FeedbackKind, Request, Response, Socket};
+    let compositor = Compositor::start_configured("952x1520", 0, "version = 1\n[keyboard]\nstyle_portrait = \"mobile\"\nsound = true\n");
+    let _w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
+    wait_for("keyboard up", || compositor.state().osk.then_some(()));
+    compositor.wait_still();
+    let mut events = Socket::connect_to(&compositor.ipc).unwrap();
+    assert_eq!(events.send(&Request::EventStream).unwrap(), Ok(Response::Handled));
+    for label in ["ㅂ", "⇧", "123"] {
+        compositor.tap(mobile(Layer::Hangul, label));
+    }
+    compositor.tap(mobile(Layer::Symbols, "ABC"));
+    compositor.tap(common::keys::key_on(Style::Mobile, Layer::Hangul, |_, a| a == Action::Space));
+    compositor.tap(mobile(Layer::Hangul, "⏎"));
+    compositor.tap(mobile(Layer::Hangul, "⌫"));
+    let mut heard = Vec::new();
+    while heard.len() < 7 {
+        if let Event::Feedback { kind: FeedbackKind::Sound, name, on } = events.read_event().unwrap() {
+            assert!(on, "{name} on");
+            heard.push(name);
+        }
+    }
+    assert_eq!(heard, ["key-letter", "key-modifier", "key-layer", "key-layer", "key-space", "key-enter", "key-backspace"]);
+}

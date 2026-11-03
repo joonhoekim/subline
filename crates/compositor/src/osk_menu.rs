@@ -18,12 +18,13 @@ use crate::{
 pub enum Item {
     /// The mobile board, on or off, for the way the display is held.
     Mobile,
+    KeySound,
     KeyHaptics,
     /// The settings app's keyboard page.
     Settings,
 }
 
-const ITEMS: [Item; 3] = [Item::Mobile, Item::KeyHaptics, Item::Settings];
+const ITEMS: [Item; 4] = [Item::Mobile, Item::KeySound, Item::KeyHaptics, Item::Settings];
 
 /// Between the menu and the screen's sides.
 const SIDE: i32 = 8;
@@ -67,6 +68,7 @@ impl Item {
     fn label(self) -> String {
         match self {
             Self::Mobile => tr!("osk-menu-mobile"),
+            Self::KeySound => tr!("osk-menu-key-sound"),
             Self::KeyHaptics => tr!("osk-menu-key-haptics"),
             Self::Settings => tr!("osk-menu-settings"),
         }
@@ -76,6 +78,7 @@ impl Item {
     fn name(self) -> &'static str {
         match self {
             Self::Mobile => "mobile",
+            Self::KeySound => "key-sound",
             Self::KeyHaptics => "key-haptics",
             Self::Settings => "settings",
         }
@@ -84,6 +87,7 @@ impl Item {
     fn mark(self, s: &Subline) -> Option<bool> {
         match self {
             Self::Mobile => s.osk_form_now().map(|form| s.settings.choice(style_key(form)) == Style::Mobile.name()),
+            Self::KeySound => Some(s.settings.flag("keyboard.sound")),
             Self::KeyHaptics => Some(s.settings.flag("haptics.keys")),
             Self::Settings => None,
         }
@@ -126,7 +130,7 @@ impl Subline {
     pub fn osk_menu_open(&mut self, key: (f64, f64, f64, f64)) {
         self.osk.menu.opened += 1;
         self.osk.menu.open = Some(Open { key, pressed: None });
-        self.cue(crate::feedback::Cue::Key);
+        self.cue(crate::feedback::Cue::Key(subline_config::sound_pack::Class::Layer));
         self.request_redraw();
     }
 
@@ -171,6 +175,10 @@ impl Subline {
                 let key = style_key(form);
                 let next = if self.settings.choice(key) == Style::Mobile.name() { Style::Full } else { Style::Mobile };
                 self.settings_set(&[(key, Value::Choice(next.name()))]);
+            }
+            Item::KeySound => {
+                let on = self.settings.flag("keyboard.sound");
+                self.settings_set(&[("keyboard.sound", Value::Bool(!on))]);
             }
             Item::KeyHaptics => {
                 let on = self.settings.flag("haptics.keys");

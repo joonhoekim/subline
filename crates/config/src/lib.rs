@@ -16,6 +16,7 @@ pub mod look_file;
 pub mod osk_shape;
 pub mod pip;
 pub mod shaders;
+pub mod sound_pack;
 
 /// The settings format's version; files from later versions are read for the keys known here.
 pub const VERSION: i64 = 1;
@@ -299,6 +300,8 @@ pub static KNOBS: &[Knob] = &[
     gesture("gestures.four.pinch_out", || tr!("setting-gestures-four-pinch-out"), "none", || tr!("setting-gestures-four-pinch-out-about")),
     flag("haptics.enabled", || tr!("setting-haptics-enabled"), true, || tr!("setting-haptics-enabled-about")),
     flag("haptics.keys", || tr!("setting-haptics-keys"), true, || tr!("setting-haptics-keys-about")),
+    flag("keyboard.sound", || tr!("setting-keyboard-sound"), false, || tr!("setting-keyboard-sound-about")),
+    number("keyboard.sound_volume", || tr!("setting-keyboard-sound-volume"), 0.6, 0.0, 1.0, Unit::Fraction, || tr!("setting-keyboard-sound-volume-about")),
     number("haptics.key_strength", || tr!("setting-haptics-key-strength"), 0.56, 0.0, 1.0, Unit::Fraction, || tr!("setting-haptics-key-strength-about")),
     flag("sound.volume_feedback", || tr!("setting-sound-volume-feedback"), true, || tr!("setting-sound-volume-feedback-about")),
     Knob {

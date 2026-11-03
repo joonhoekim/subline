@@ -275,6 +275,7 @@ osk-try-here = Tap here and the on-screen keyboard comes up
 osk-when = When It Comes Up
 osk-board = Board
 osk-haptics = Vibration
+osk-sound = Sound
 keyboard-input-method = Input Method
 keyboard-repeat = Key Repeat
 keyboard-clipboard = Clipboard History

@@ -150,6 +150,7 @@ impl Subline {
         self.osk_shape_choose();
         self.osk_style_choose();
         self.haptics.set_key_strength(self.settings.number("haptics.key_strength"));
+        self.providers.key_sounds_hold(self.osk.is_up() && self.settings.flag("keyboard.sound"));
         let s = &self.settings;
         let config = &mut self.recognizer.config;
         config.edge_mm = s.number("gesture.edge_mm");

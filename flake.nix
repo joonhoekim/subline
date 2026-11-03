@@ -52,6 +52,7 @@
               wayland
               libxkbcommon
               linux-pam
+              libpulseaudio
             ]
           );
         };

@@ -147,6 +147,7 @@ media-paused = Paused
 
 osk-menu = On-screen keyboard
 osk-menu-mobile = Mobile board
+osk-menu-key-sound = Key sound
 osk-menu-key-haptics = Key vibration
 osk-menu-settings = Keyboard settings…
 dock-pin = Pin to dock

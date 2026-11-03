@@ -19,7 +19,7 @@ use smithay::{
 };
 use subline_gesture::{TouchEvent, VelocityTracker};
 use subline_hangul::Automaton;
-use subline_config::{file::Chosen, osk_shape};
+use subline_config::{file::Chosen, osk_shape, sound_pack::Class};
 use subline_osk_layout::{Action, Arrangement, Board, Form, Key, Keymap, Latch, Layer, Style, alternates, code, hints, hit, layout, us_char};
 
 use crate::{theme::{FONT_SMALL, OSK_LONG_PRESS}, look::pal};
@@ -31,6 +31,19 @@ use crate::{
     text::Hold,
 };
 use crate::look::{Role, role, role_f32};
+
+/// What a key's sound is for.
+fn class_of(action: Action) -> Class {
+    match action {
+        Action::Char(_) => Class::Letter,
+        Action::Space => Class::Space,
+        Action::Enter => Class::Enter,
+        Action::Backspace => Class::Backspace,
+        Action::Shift | Action::Mod(_) => Class::Modifier,
+        Action::Language | Action::Symbols | Action::Function | Action::Page(_) => Class::Layer,
+        Action::Key(_) => Class::Other,
+    }
+}
 
 fn layer_of(action: Action) -> Layer {
     if action == Action::Function { Layer::Function } else { Layer::Symbols }
@@ -282,6 +295,7 @@ impl Subline {
         }
         let target = if wanted { 1.0 } else { 0.0 };
         if target != self.osk.slide.target {
+            self.providers.key_sounds_hold(wanted && self.settings.flag("keyboard.sound"));
             self.osk.slide.aim(target, Instant::now(), self.recognizer.config.spring_omega);
             if !wanted {
                 self.osk_release_held();
@@ -546,8 +560,8 @@ impl Subline {
         let Some(t) = self.osk.touches.iter().find(|t| t.slot == slot) else { return };
         let since = t.since;
         let action = self.osk_action_at(t.at);
-        if action.is_some() {
-            self.cue(crate::feedback::Cue::Key);
+        if let Some(action) = action {
+            self.cue(crate::feedback::Cue::Key(class_of(action)));
         }
         if action == Some(Action::Shift) {
             self.osk.board.shift_tap(slot);
@@ -651,7 +665,7 @@ impl Subline {
         let popup = popup_rect(landed.rect, cells.len(), size.0);
         let t = self.osk.touches.iter_mut().find(|t| t.slot == slot).unwrap();
         t.popup = Some(Popup { cells, rect: popup, picked: Some(0) });
-        self.cue(crate::feedback::Cue::Key);
+        self.cue(crate::feedback::Cue::Key(Class::Letter));
         self.request_redraw();
     }
 

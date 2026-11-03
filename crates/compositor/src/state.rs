@@ -101,6 +101,7 @@ pub struct Subline {
     pub indicator: Indicator,
     /// Opened where the backend may have motors, so headless tests stay still.
     pub haptics: crate::haptics::Haptics,
+    pub key_sounds: crate::feedback::KeySounds,
     /// Settings files read with a change, for a test to wait on instead of a clock.
     pub settings_reads: u64,
     pub shell_touch: Option<crate::overview::ShellTouch>,
@@ -234,6 +235,7 @@ impl Subline {
             action_swipe: None,
             indicator: Indicator::default(),
             haptics: Default::default(),
+            key_sounds: Default::default(),
             settings_reads: 0,
             shell_touch: None,
             top_zone: None,
