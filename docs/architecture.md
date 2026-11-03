@@ -13,7 +13,7 @@ graph LR
   config["subline-config<br/>설정 표·동작 표 ACTIONS·옛 키 RENAMED<br/>displays.toml·배치 계산<br/>file: 경로·원자적 쓰기·감시<br/>pip: 화면 속 화면 규칙<br/>lock_style·osk_shape: 잠금 모양·키보드 모양 파일"]
   ipc["subline-ipc<br/>요청·응답·이벤트, 클라이언트"]
   gesture["subline-gesture<br/>터치 인식기·엣지·속도·스프링<br/>터치패드 Touchpad"]
-  osk["subline-osk-layout<br/>OSK 배열·히트<br/>Arrangement: xkb keymap 따르기·모양 Shape"]
+  osk["subline-osk-layout<br/>OSK 배열·히트<br/>Arrangement: xkb keymap 따르기·모양 Shape<br/>shape: 모양 파일 읽기, layouts/: 내장 배열 TOML"]
   hangul["subline-hangul<br/>두벌식 오토마타"]
   sysinfo["subline-sysinfo<br/>/proc·sysfs 읽기: CPU·메모리·디스크·네트워크<br/>블루투스·rfkill·온도·배터리·밝기·GPU"]
   voice["subline-voice<br/>TTS, 따로 진행 중"]
