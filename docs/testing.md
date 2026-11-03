@@ -155,7 +155,7 @@ uinput 키보드가 있는 동안 subline은 물리 키보드가 붙었다고 �
 
 ## DRM 검사
 
-`tools/drm-check.sh`는 주인의 세션(seat0, 패널의 카드)을 건드리지 않고 진짜 `--drm` 백엔드를 시험한다. 언제든 돌려도 된다: 주인의 화면·입력·센서에 닿지 않고, 소리(`SUBLINE_SOUND_CMD=true`)와 진동(다른 시트의 모터는 열지 않는다)도 없다.
+`tools/drm-check.sh`는 주인의 세션(seat0, 패널의 카드)을 건드리지 않고 진짜 `--drm` 백엔드를 시험한다. 언제든 돌려도 된다: 주인의 화면·입력·센서에 닿지 않고, 소리(`SUBLINE_SOUND_CMD=true`, 화상 키보드의 키 소리도 이것으로 끈다)와 진동(다른 시트의 모터는 열지 않는다)도 없다.
 
 ```sh
 tools/drm-check.sh                  # 준비, 시험, 정리, ~/subline-checks/<시각>-drm/report.md
