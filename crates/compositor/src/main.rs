@@ -70,6 +70,7 @@ mod session;
 mod session_env;
 mod shader;
 mod sharp;
+mod user_shader;
 mod settings;
 mod shell;
 mod strip;
