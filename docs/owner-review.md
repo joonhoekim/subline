@@ -947,3 +947,19 @@ mn56에는 `4926b9f`로 설치했지만 아직 확인하지 않았다. 그때 �
 | 기본 | 키 소리를 기본으로 켤지 | 꺼짐 |
 | 방식 | 소리 서버에 붙는 길: libpulse-simple을 실행할 때 연다(짓기에 더할 것 없음). `pipewire` 크레이트(짓기에 libpipewire, clang)는 쓰지 않았다 | libpulse-simple |
 
+## 53 키 소리의 분류와 사운드팩 (2026-11-03)
+
+분류마다 소리를 바꾸거나 끄고(`keyboard.sound_<분류>`, `_volume`), 팩을 고르며(`keyboard.sound_pack`: soft, click, typewriter, 폴더의 팩), 비밀번호를 칠 때는 모든 글자가 같은 소리다([화상 키보드](design/osk.md)). 분류 설정과 비밀번호 규칙은 headless 시험, 팩 읽기는 단위 시험으로 확인했다.
+
+| 무엇 | 해 볼 것 | 볼 것 |
+| --- | --- | --- |
+| 들리는 것 | 설정 앱에서 팩을 soft, click, typewriter로 바꿔 가며 친다. `cp -r tools/osk-sounds/bubble ~/.config/subline/osk-sounds/`로 예제 팩도 | 셋이 서로 다르게 들리는지, 쓸 만한지 |
+| 손맛 | 설정 앱의 소리 묶음 | 분류 줄 일곱 개와 접힌 크기 줄이 너무 많지 않은지 |
+
+**정할 것**
+
+| 무엇 | 질문 | 지금(\[잠정\]) |
+| --- | --- | --- |
+| 내장 팩 | 몇 개, 어떤 소리 | soft, click, typewriter(코드로 합성) |
+| 분류 설정 | "팩 안의 소리 이름" 대신 "다른 분류의 소리"로 고른다(설정의 새 종류 없이) | 그대로 |
+

@@ -101,6 +101,12 @@ OSK는 컴포지터 내장형이다. 컴포지터가 키보드를 직접 그리�
 - 재생: 키마다 프로세스를 띄우지 않는다. 제공 층의 스레드 하나가 소리 서버에 스트림 하나(48 kHz 모노)를 열어 두고 소리를 섞어 5 ms씩 쓴다. 서버가 20 ms를 앞서 갖고 있어, 쓴 소리는 약 20 ms 뒤에 들린다(mn56에서 서버가 말한 지연 17\~21 ms. 전처럼 `pw-play`를 띄우면 스트림이 도는 데만 약 25 ms에 그 버퍼가 더해진다). 스트림은 키보드가 올라와 있는 동안과 내려간 뒤 3초 열려 있고, 그 밖에는 닫혀 소리 서버를 깨우지 않는다.
 - 소리 서버에는 libpulse의 간단한 API로 붙는다(PipeWire면 pipewire-pulse). 짓는 데 필요한 것이 늘지 않도록 `libpulse-simple.so.0`을 실행할 때 연다(libpam처럼). 계획에서 쓰려던 `pipewire` 크레이트는 libpipewire와 clang(bindgen)이 짓는 데 필요해 쓰지 않았다. 소켓(`PULSE_SERVER` 또는 `$XDG_RUNTIME_DIR/pulse/native`)이 없으면 붙지 않고 서버를 띄우지도 않는다. `SUBLINE_SOUND_CMD`가 정해져 있으면(시험·검사) 키 소리도 내지 않는다.
 - 이벤트: 키마다 `feedback {kind: sound, name: "key-<분류>", on}`(분류: letter, space, enter, backspace, modifier, layer, other). headless 시험은 이것으로 본다. 키보드 메뉴에 "키 소리" 줄이 있다.
+- 분류마다(설정 앱의 소리 묶음): `keyboard.sound_<분류>`가 `pack`(팩이 정한 대로, 기본), `none`(소리 없음), 또는 다른 분류 이름(그 분류의 소리로)이고, `keyboard.sound_<분류>_volume`(0\~1, 기본 1)은 키 소리 크기에 곱한다(설정 앱에서는 접혀 있다). 꺼진 분류의 이벤트는 `on: false`다.
+- **비밀번호**: 잠금 화면, 셸의 비밀 칸, 앱의 비밀번호 칸(text-input의 `password` 목적이나 `sensitive_data` 힌트)에서는 글자와 스페이스가 모두 `letter` 소리이고 키마다의 소리를 쓰지 않는다. 소리로 무엇을 쳤는지 알 수 없게 한다. 분류 안에서 소리를 번갈아 고르는 것은 키와 상관없으므로 그대로다.
+- **사운드팩** \[잠정\]: `keyboard.sound_pack`(기본 `soft`)은 내장 팩(`soft`, `click`, `typewriter`) 또는 `~/.config/subline/osk-sounds/<이름>/pack.toml`과 그 폴더의 WAV다. 폴더째 주고받는다. 예: `tools/osk-sounds/bubble`.
+  - `version = 1`, `name`, `[class]`에 분류마다 파일 하나 또는 목록(여럿이면 번갈아), `[key]`에 키 하나하나: 키가 보이는 글자(`"ㅂ"`, `"a"`, `"@"`) 또는 동작의 낱말(모양 파일과 같은 `enter`, `shift`, `space`, `language` …). 정하지 않은 분류는 `letter`의 소리이고 `letter`는 있어야 한다.
+  - WAV: PCM 8·16·24·32비트나 32비트 float, 모노나 스테레오(모노로 섞는다), 아무 비율(48 kHz로 고친다). 파일 이름은 그 폴더의 `.wav`만(밖으로 나가는 길은 없다).
+  - 읽기는 엄격하다: 모르는 키, 없는 파일, 읽을 수 없는 WAV가 하나라도 있으면 팩 전체를 버리고 `soft`를 쓰며 로그에 경고 한 줄을 남긴다. `pack.toml`을 고치면 1초 안에 다시 읽는다(소리 파일만 바꿨으면 `pack.toml`을 건드린다). 한도: 소리 하나 1 MB·2초, 팩 하나에 소리 64개, `pack.toml` 64 KB.
 
 *60%*: 물리 60% 키보드에 방향키를 더한 모양이다(2026-10-08 실사용 피드백). 키가 넉넉한 8.8인치에서 숫자·modifier·방향키를 숨기지 않는다.
 
