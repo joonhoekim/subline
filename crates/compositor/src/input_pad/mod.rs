@@ -265,7 +265,7 @@ impl Subline {
                     Part::Nothing
                 };
                 if matches!(part, Part::Toggle | Part::Grid(_)) {
-                    self.cue(crate::feedback::Cue::Key(subline_config::sound_pack::Class::Layer));
+                    self.cue(crate::feedback::Cue::Key(subline_config::sound_pack::Class::Layer, None));
                 }
                 self.input_pad.fingers.push((slot, part));
                 if part == Part::Touchpad { self.input_pad.trackpad.down(slot, mm(at), t_us) } else { Vec::new() }

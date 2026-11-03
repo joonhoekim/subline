@@ -16,8 +16,24 @@ use crate::{
 };
 
 /// Words for a knob's choice values, where the value itself says little.
+/// A class of keys by name, as a key sound's choice calls it.
+fn class_label(class: &str) -> String {
+    match class {
+        "letter" => tr!("sound-class-letter"),
+        "space" => tr!("sound-class-space"),
+        "enter" => tr!("sound-class-enter"),
+        "backspace" => tr!("sound-class-backspace"),
+        "modifier" => tr!("sound-class-modifier"),
+        "layer" => tr!("sound-class-layer"),
+        _ => tr!("sound-class-other"),
+    }
+}
+
 pub fn choice_label(key: &str, value: &str) -> String {
     match (key, value) {
+        (k, "pack") if k.starts_with("keyboard.sound_") => tr!("choice-sound-pack"),
+        (k, "none") if k.starts_with("keyboard.sound_") => tr!("choice-sound-none"),
+        (k, class) if k.starts_with("keyboard.sound_") => tr!("choice-sound-as", class = class_label(class)),
         ("keyboard.style_portrait" | "keyboard.style_landscape", "mobile") => tr!("choice-osk-mobile"),
         ("keyboard.style_portrait" | "keyboard.style_landscape", "full") => tr!("choice-osk-full"),
         ("workspaces.mode", "grid") => tr!("choice-mode-grid"),
@@ -176,11 +192,27 @@ struct Named {
     label: fn(&str) -> String,
 }
 
-const NAMED: [Named; 4] = [
+/// The key sound packs there are: the built-in ones, then the folders in osk-sounds.
+fn sound_packs() -> Vec<String> {
+    use subline_config::sound_pack::{BUILT_IN, FOLDER};
+    BUILT_IN.iter().map(|s| s.to_string()).chain(FOLDER.found()).collect()
+}
+
+fn sound_pack_label(name: &str) -> String {
+    match name {
+        "soft" => tr!("choice-sounds-soft"),
+        "click" => tr!("choice-sounds-click"),
+        "typewriter" => tr!("choice-sounds-typewriter"),
+        other => tr!("choice-sounds-user", name = other),
+    }
+}
+
+const NAMED: [Named; 5] = [
     Named { key: "lock.style", names: lock_styles, label: lock_style_label },
     Named { key: "keyboard.osk_layout", names: osk_layouts, label: osk_layout_label },
     Named { key: "appearance.look", names: looks, label: look_label },
     Named { key: "launch.terminal", names: terminals, label: terminal_label },
+    Named { key: "keyboard.sound_pack", names: sound_packs, label: sound_pack_label },
 ];
 
 fn named(key: &str) -> Option<&'static Named> {

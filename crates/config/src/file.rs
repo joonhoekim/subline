@@ -141,21 +141,29 @@ impl Watch {
     }
 }
 
-/// Files of one's own of one kind: `<config>/<sub>/<name>.toml`, named with letters, digits, -
-/// and _ (so no name leads out of the folder) and not as a built-in one is, read whole up to a
-/// size.
+/// Files of one's own of one kind: `<config>/<sub>/<name>.toml`, or `<config>/<sub>/<name>/<file>`
+/// for a kind that comes with files of its own (a sound pack's sounds), named with letters,
+/// digits, - and _ (so no name leads out of the folder) and not as a built-in one is, read whole
+/// up to a size.
 #[derive(Debug, Clone, Copy)]
 pub struct Folder {
     pub sub: &'static str,
     pub built_in: &'static [&'static str],
     pub max_bytes: u64,
+    /// Each one a folder with this file in it, rather than a file.
+    pub inner: Option<&'static str>,
 }
 
 const MAX_NAME: usize = 64;
 
 impl Folder {
     pub const fn new(sub: &'static str, built_in: &'static [&'static str]) -> Self {
-        Self { sub, built_in, max_bytes: 64 * 1024 }
+        Self { sub, built_in, max_bytes: 64 * 1024, inner: None }
+    }
+
+    /// Each one a folder named for it, read through its `file`.
+    pub const fn of_folders(sub: &'static str, built_in: &'static [&'static str], file: &'static str) -> Self {
+        Self { sub, built_in, max_bytes: 64 * 1024, inner: Some(file) }
     }
 
     pub fn valid_name(name: &str) -> bool {
@@ -174,7 +182,10 @@ impl Folder {
 
     /// The file `name` reads, if it can be one.
     pub fn path(&self, name: &str) -> Option<PathBuf> {
-        self.takes(name).then(|| self.dir().join(format!("{name}.toml")))
+        self.takes(name).then(|| match self.inner {
+            None => self.dir().join(format!("{name}.toml")),
+            Some(file) => self.dir().join(name).join(file),
+        })
     }
 
     /// The files in the folder, by name.
@@ -189,8 +200,16 @@ impl Folder {
             .flatten()
             .filter_map(|e| {
                 let path = e.ok()?.path();
-                (path.extension()? == "toml").then_some(())?;
-                let name = path.file_stem()?.to_str()?.to_owned();
+                let name = match self.inner {
+                    None => {
+                        (path.extension()? == "toml").then_some(())?;
+                        path.file_stem()?.to_str()?.to_owned()
+                    }
+                    Some(file) => {
+                        path.join(file).is_file().then_some(())?;
+                        path.file_name()?.to_str()?.to_owned()
+                    }
+                };
                 self.takes(&name).then_some(name)
             })
             .collect();
@@ -381,7 +400,7 @@ mod tests {
         for name in ["mine.toml", "a.toml", "bad name.toml", "notes.txt"] {
             std::fs::write(d.join(name), "x").unwrap();
         }
-        let folder = Folder { sub: "lock", built_in: &["a"], max_bytes: 4 };
+        let folder = Folder { sub: "lock", built_in: &["a"], max_bytes: 4, inner: None };
         assert_eq!(folder.found_in(&d), ["mine"]);
         assert!(folder.path("a").is_none() && folder.path("../x").is_none());
         assert!(folder.path("mine").is_some_and(|p| p.ends_with("lock/mine.toml")));
@@ -389,6 +408,21 @@ mod tests {
         std::fs::write(d.join("big.toml"), "12345").unwrap();
         assert!(folder.read(&d.join("big.toml")).unwrap_err().contains("bigger"));
         assert!(folder.read(&d).unwrap_err().contains("not a file"));
+    }
+
+    #[test]
+    fn a_folder_of_folders_finds_those_with_their_file() {
+        let d = dir("folders");
+        for (name, file) in [("mine", Some("pack.toml")), ("empty", None), ("soft", Some("pack.toml"))] {
+            std::fs::create_dir_all(d.join(name)).unwrap();
+            if let Some(file) = file {
+                std::fs::write(d.join(name).join(file), "x").unwrap();
+            }
+        }
+        std::fs::write(d.join("loose.toml"), "x").unwrap();
+        let folder = Folder::of_folders("osk-sounds", &["soft"], "pack.toml");
+        assert_eq!(folder.found_in(&d), ["mine"]);
+        assert!(folder.path("mine").is_some_and(|p| p.ends_with("osk-sounds/mine/pack.toml")));
     }
 
     #[test]

@@ -1,0 +1,23 @@
+# Bubbles: a pop for each letter, lower for space, higher for keys that change the board, and a
+# ding for Enter. Copy the folder to ~/.config/subline/osk-sounds/bubble and choose "bubble" for
+# the key sounds in the settings app (keyboard.sound_pack = "bubble").
+#
+# [class] gives each class of key its sounds: letter (needed), space, enter, backspace, modifier
+# (⇧ Ctrl Alt Super), layer (123 ABC #+= Fn 한/영) and other (arrows, Esc, Tab, F keys). A class
+# not given sounds like a letter. A list is picked from at random. [key] gives a key a sound of
+# its own: a character as the key shows it ("ㅂ", "a", "@") or an action's word (enter, shift,
+# backspace, space, language, symbols, …, as in the shape files). Files are WAV (PCM or float,
+# mono or stereo, up to 2 s and 1 MB each) beside this file; 64 at most.
+version = 1
+name = "Bubble"
+
+[class]
+letter = ["pop1.wav", "pop2.wav", "pop3.wav"]
+space = "low.wav"
+enter = "ding.wav"
+backspace = "low.wav"
+modifier = "high.wav"
+layer = "high.wav"
+
+[key]
+"." = "high.wav"

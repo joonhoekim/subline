@@ -62,6 +62,7 @@ impl Subline {
             state.lock_style_poll();
             state.look_poll();
             state.osk_shape_poll();
+            state.key_sounds_poll();
             state.apps_poll();
             state.outputs_poll();
             TimeoutAction::ToDuration(if state.power.display_off { POLL_DARK } else { POLL })
@@ -149,6 +150,7 @@ impl Subline {
         self.look_choose();
         self.osk_shape_choose();
         self.osk_style_choose();
+        self.key_sounds_choose();
         self.haptics.set_key_strength(self.settings.number("haptics.key_strength"));
         self.providers.key_sounds_hold(self.osk.is_up() && self.settings.flag("keyboard.sound"));
         let s = &self.settings;

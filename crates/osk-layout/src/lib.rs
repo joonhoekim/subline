@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 
 mod shape;
 
-pub use shape::{KeyDef, LongFrom, Page, PageDef, RowDef, Shape, ShapeKey, parse};
+pub use shape::{KeyDef, LongFrom, Page, PageDef, RowDef, Shape, ShapeKey, action_word, action_words, parse};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Layer {

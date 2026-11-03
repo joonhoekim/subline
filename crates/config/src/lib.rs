@@ -266,6 +266,9 @@ pub static ACCENTS: &[(&str, [u8; 3])] = &[
 ];
 
 /// Every knob subline reads.
+/// What a class of keys sounds like: as the pack says, silent, or as another class.
+const CLASS_SOUNDS: [&str; 9] = ["pack", "none", "letter", "space", "enter", "backspace", "modifier", "layer", "other"];
+
 pub static KNOBS: &[Knob] = &[
     number("gesture.edge_mm", || tr!("setting-gesture-edge-mm"), 3.5, 2.0, 8.0, Unit::Mm, || tr!("setting-gesture-edge-mm-about")),
     number("gesture.decision_window_ms", || tr!("setting-gesture-decision-window-ms"), 60.0, 20.0, 200.0, Unit::Ms, || tr!("setting-gesture-decision-window-ms-about")),
@@ -302,6 +305,70 @@ pub static KNOBS: &[Knob] = &[
     flag("haptics.keys", || tr!("setting-haptics-keys"), true, || tr!("setting-haptics-keys-about")),
     flag("keyboard.sound", || tr!("setting-keyboard-sound"), false, || tr!("setting-keyboard-sound-about")),
     number("keyboard.sound_volume", || tr!("setting-keyboard-sound-volume"), 0.6, 0.0, 1.0, Unit::Fraction, || tr!("setting-keyboard-sound-volume-about")),
+    text("keyboard.sound_pack", || tr!("setting-keyboard-sound-pack"), "soft", || tr!("setting-keyboard-sound-pack-about")),
+    Knob {
+        key: "keyboard.sound_letter",
+        title: || tr!("setting-keyboard-sound-letter"),
+        kind: Kind::Choice(&CLASS_SOUNDS),
+        default: Value::Choice("pack"),
+        unit: Unit::Plain,
+        about: || tr!("setting-keyboard-sound-class-about"),
+    },
+    number("keyboard.sound_letter_volume", || tr!("setting-keyboard-sound-letter-volume"), 1.0, 0.0, 1.0, Unit::Fraction, || tr!("setting-keyboard-sound-class-volume-about")),
+    Knob {
+        key: "keyboard.sound_space",
+        title: || tr!("setting-keyboard-sound-space"),
+        kind: Kind::Choice(&CLASS_SOUNDS),
+        default: Value::Choice("pack"),
+        unit: Unit::Plain,
+        about: || tr!("setting-keyboard-sound-class-about"),
+    },
+    number("keyboard.sound_space_volume", || tr!("setting-keyboard-sound-space-volume"), 1.0, 0.0, 1.0, Unit::Fraction, || tr!("setting-keyboard-sound-class-volume-about")),
+    Knob {
+        key: "keyboard.sound_enter",
+        title: || tr!("setting-keyboard-sound-enter"),
+        kind: Kind::Choice(&CLASS_SOUNDS),
+        default: Value::Choice("pack"),
+        unit: Unit::Plain,
+        about: || tr!("setting-keyboard-sound-class-about"),
+    },
+    number("keyboard.sound_enter_volume", || tr!("setting-keyboard-sound-enter-volume"), 1.0, 0.0, 1.0, Unit::Fraction, || tr!("setting-keyboard-sound-class-volume-about")),
+    Knob {
+        key: "keyboard.sound_backspace",
+        title: || tr!("setting-keyboard-sound-backspace"),
+        kind: Kind::Choice(&CLASS_SOUNDS),
+        default: Value::Choice("pack"),
+        unit: Unit::Plain,
+        about: || tr!("setting-keyboard-sound-class-about"),
+    },
+    number("keyboard.sound_backspace_volume", || tr!("setting-keyboard-sound-backspace-volume"), 1.0, 0.0, 1.0, Unit::Fraction, || tr!("setting-keyboard-sound-class-volume-about")),
+    Knob {
+        key: "keyboard.sound_modifier",
+        title: || tr!("setting-keyboard-sound-modifier"),
+        kind: Kind::Choice(&CLASS_SOUNDS),
+        default: Value::Choice("pack"),
+        unit: Unit::Plain,
+        about: || tr!("setting-keyboard-sound-class-about"),
+    },
+    number("keyboard.sound_modifier_volume", || tr!("setting-keyboard-sound-modifier-volume"), 1.0, 0.0, 1.0, Unit::Fraction, || tr!("setting-keyboard-sound-class-volume-about")),
+    Knob {
+        key: "keyboard.sound_layer",
+        title: || tr!("setting-keyboard-sound-layer"),
+        kind: Kind::Choice(&CLASS_SOUNDS),
+        default: Value::Choice("pack"),
+        unit: Unit::Plain,
+        about: || tr!("setting-keyboard-sound-class-about"),
+    },
+    number("keyboard.sound_layer_volume", || tr!("setting-keyboard-sound-layer-volume"), 1.0, 0.0, 1.0, Unit::Fraction, || tr!("setting-keyboard-sound-class-volume-about")),
+    Knob {
+        key: "keyboard.sound_other",
+        title: || tr!("setting-keyboard-sound-other"),
+        kind: Kind::Choice(&CLASS_SOUNDS),
+        default: Value::Choice("pack"),
+        unit: Unit::Plain,
+        about: || tr!("setting-keyboard-sound-class-about"),
+    },
+    number("keyboard.sound_other_volume", || tr!("setting-keyboard-sound-other-volume"), 1.0, 0.0, 1.0, Unit::Fraction, || tr!("setting-keyboard-sound-class-volume-about")),
     number("haptics.key_strength", || tr!("setting-haptics-key-strength"), 0.56, 0.0, 1.0, Unit::Fraction, || tr!("setting-haptics-key-strength-about")),
     flag("sound.volume_feedback", || tr!("setting-sound-volume-feedback"), true, || tr!("setting-sound-volume-feedback-about")),
     Knob {

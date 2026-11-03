@@ -95,7 +95,7 @@ impl Item {
 
     /// The settings app is not opened from behind the lock, nor over a password.
     fn shown(self, s: &Subline) -> bool {
-        self != Self::Settings || !(s.lock.locked || s.field.as_ref().is_some_and(|f| f.secret()) || s.text_input_secret())
+        self != Self::Settings || !s.osk_secret()
     }
 }
 
@@ -130,7 +130,7 @@ impl Subline {
     pub fn osk_menu_open(&mut self, key: (f64, f64, f64, f64)) {
         self.osk.menu.opened += 1;
         self.osk.menu.open = Some(Open { key, pressed: None });
-        self.cue(crate::feedback::Cue::Key(subline_config::sound_pack::Class::Layer));
+        self.cue(crate::feedback::Cue::Key(subline_config::sound_pack::Class::Layer, None));
         self.request_redraw();
     }
 

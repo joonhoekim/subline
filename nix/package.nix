@@ -31,8 +31,9 @@ let
       ../tools/icons/io.github.joonhoekim.SublineSettings.svg
       # The lock-style examples subline-config's tests read.
       ../tools/lock-styles
-      # And the keyboard-shape examples.
+      # And the keyboard-shape examples, and the sound pack's.
       ../tools/osk-layouts
+      ../tools/osk-sounds
       # And the looks subline-look's tests read.
       ../tools/looks
       # Recorded touches the gesture tests replay.

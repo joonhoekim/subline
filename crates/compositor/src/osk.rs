@@ -19,7 +19,11 @@ use smithay::{
 };
 use subline_gesture::{TouchEvent, VelocityTracker};
 use subline_hangul::Automaton;
-use subline_config::{file::Chosen, osk_shape, sound_pack::Class};
+use subline_config::{
+    file::Chosen,
+    osk_shape,
+    sound_pack::{Class, KeyId},
+};
 use subline_osk_layout::{Action, Arrangement, Board, Form, Key, Keymap, Latch, Layer, Style, alternates, code, hints, hit, layout, us_char};
 
 use crate::{theme::{FONT_SMALL, OSK_LONG_PRESS}, look::pal};
@@ -42,6 +46,16 @@ fn class_of(action: Action) -> Class {
         Action::Shift | Action::Mod(_) => Class::Modifier,
         Action::Language | Action::Symbols | Action::Function | Action::Page(_) => Class::Layer,
         Action::Key(_) => Class::Other,
+    }
+}
+
+/// A key as a sound pack names it: the character it shows, or its action's word.
+fn key_id(key: &Key) -> Option<KeyId> {
+    let mut label = key.label.chars();
+    match (key.action, label.next(), label.next()) {
+        (Action::Char(_), Some(c), None) => Some(KeyId::Char(c)),
+        (Action::Char(c), ..) => Some(KeyId::Char(c)),
+        (action, ..) => subline_osk_layout::action_word(action).map(KeyId::Word),
     }
 }
 
@@ -550,18 +564,21 @@ impl Subline {
         hit(&self.osk_keys(form, rect), local.x, local.y).cloned()
     }
 
-    fn osk_action_at(&self, pos: Point<f64, Logical>) -> Option<Action> {
-        self.osk_key_at(pos).map(|k| k.action)
-    }
-
     /// Repeating keys, modifiers and layer keys act when the finger lands; everything else waits
     /// for the lift.
     fn osk_land(&mut self, slot: u32) {
         let Some(t) = self.osk.touches.iter().find(|t| t.slot == slot) else { return };
         let since = t.since;
-        let action = self.osk_action_at(t.at);
-        if let Some(action) = action {
-            self.cue(crate::feedback::Cue::Key(class_of(action)));
+        let key = self.osk_key_at(t.at);
+        let action = key.as_ref().map(|k| k.action);
+        if let Some(key) = &key {
+            let cue = match self.osk_secret() {
+                // A password's keys are not told apart by their sound.
+                true if matches!(key.action, Action::Char(_) | Action::Space) => crate::feedback::Cue::Key(Class::Letter, None),
+                true => crate::feedback::Cue::Key(class_of(key.action), None),
+                false => crate::feedback::Cue::Key(class_of(key.action), key_id(key)),
+            };
+            self.cue(cue);
         }
         if action == Some(Action::Shift) {
             self.osk.board.shift_tap(slot);
@@ -665,7 +682,7 @@ impl Subline {
         let popup = popup_rect(landed.rect, cells.len(), size.0);
         let t = self.osk.touches.iter_mut().find(|t| t.slot == slot).unwrap();
         t.popup = Some(Popup { cells, rect: popup, picked: Some(0) });
-        self.cue(crate::feedback::Cue::Key(Class::Letter));
+        self.cue(crate::feedback::Cue::Key(Class::Letter, None));
         self.request_redraw();
     }
 
@@ -1360,6 +1377,12 @@ impl Subline {
             self.osk.rearranged += 1;
             self.osk_rearranged();
         }
+    }
+
+    /// Typing a password: behind the lock, in the shell's secret field, or in an app's field whose
+    /// content type says so.
+    pub fn osk_secret(&self) -> bool {
+        self.lock.locked || self.field.as_ref().is_some_and(|f| f.secret()) || self.text_input_secret()
     }
 
     /// `keyboard.style_portrait` and `_landscape`: the board of the full-width keyboard and of

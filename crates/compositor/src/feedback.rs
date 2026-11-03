@@ -4,7 +4,8 @@
 
 use subline_config::{
     Settings,
-    sound_pack::{Class, Pack},
+    file::Chosen,
+    sound_pack::{self, Class, KeyId, Pack},
 };
 use subline_ipc::FeedbackKind;
 
@@ -17,8 +18,9 @@ pub enum Cue {
     Tick,
     /// A choice tapped.
     Tap,
-    /// A finger landed on an on-screen keyboard key of a class.
-    Key(Class),
+    /// A finger landed on an on-screen keyboard key of a class; which key, unless it is not to be
+    /// told apart (a password's).
+    Key(Class, Option<KeyId>),
     /// The volume was set.
     VolumeChange,
 }
@@ -31,23 +33,57 @@ pub const VOLUME_CHANGE: &str = "audio-volume-change";
 pub enum Out {
     Haptic { name: &'static str, pattern: Option<Pattern>, on: bool },
     Sound { name: &'static str, on: bool },
-    KeySound { class: Class, gain: f32, on: bool },
+    /// The key's class as heard (`sound` is the class whose sounds it makes) and how loud.
+    KeySound { class: Class, sound: Class, key: Option<KeyId>, gain: f32, on: bool },
 }
 
-/// The key sounds' pack, made when first heard, and a little randomness to pick among a class's
-/// sounds so a run of one key does not sound like a machine.
+/// `keyboard.sound_pack` and the pack it names, read when chosen and again when its file
+/// changes, and a little randomness to pick among a class's sounds so a run of one key does not
+/// sound like a machine.
 #[derive(Default)]
 pub struct KeySounds {
+    chosen: Chosen,
     pack: Option<Pack>,
     seed: u32,
 }
 
 impl KeySounds {
-    fn pick(&mut self, class: Class) -> Option<subline_config::sound_pack::Samples> {
+    fn pick(&mut self, class: Class, key: Option<KeyId>) -> Option<sound_pack::Samples> {
         let pack = self.pack.get_or_insert_with(|| Pack::built_in("soft").expect("the soft pack is built in"));
-        let sounds = pack.sounds(class);
+        let sounds = pack.sounds_for(class, key);
         self.seed = self.seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
         sounds.get((self.seed >> 16) as usize % sounds.len().max(1)).cloned()
+    }
+
+    /// The pack chosen read; a broken or missing one leaves `soft`, with one warning for it.
+    fn load(&mut self) {
+        let name = self.chosen.name().to_owned();
+        let read = match Pack::built_in(&name) {
+            Some(pack) => Ok(pack),
+            None => self.chosen.read(sound_pack::load, "not a pack: soft, click, typewriter or a folder's name of letters, digits, - and _"),
+        };
+        self.pack = match self.chosen.settle(read) {
+            Ok(pack) => {
+                tracing::info!(pack = name, "key sound pack read");
+                Some(pack)
+            }
+            Err(why) => {
+                if let Some(why) = why {
+                    tracing::warn!(pack = name, why, "keyboard.sound_pack: the soft pack sounds");
+                }
+                None
+            }
+        };
+    }
+}
+
+/// The class whose sounds `class` makes, as `keyboard.sound_<class>` says: `None` for silence.
+fn sounds_as(settings: &Settings, class: Class) -> Option<Class> {
+    let key = format!("keyboard.sound_{}", class.name());
+    match settings.choice(&key) {
+        "none" => None,
+        "pack" => Some(class),
+        other => Some(Class::ALL.into_iter().find(|c| c.name() == other).unwrap_or(class)),
     }
 }
 
@@ -71,10 +107,14 @@ impl Cue {
         match self {
             Self::Tick => vec![Out::Haptic { name: "tick", pattern: Some(Pattern::Tick), on: gestures }],
             Self::Tap => vec![Out::Haptic { name: "tap", pattern: None, on: gestures }],
-            Self::Key(class) => vec![
-                Out::Haptic { name: "key", pattern: Some(Pattern::Key), on: settings.flag("haptics.keys") },
-                Out::KeySound { class, gain: settings.number("keyboard.sound_volume") as f32, on: settings.flag("keyboard.sound") },
-            ],
+            Self::Key(class, key) => {
+                let sound = sounds_as(settings, class);
+                let gain = settings.number("keyboard.sound_volume") * settings.number(&format!("keyboard.sound_{}_volume", class.name()));
+                vec![
+                    Out::Haptic { name: "key", pattern: Some(Pattern::Key), on: settings.flag("haptics.keys") },
+                    Out::KeySound { class, sound: sound.unwrap_or(class), key, gain: gain as f32, on: settings.flag("keyboard.sound") && sound.is_some() && gain > 0.0 },
+                ]
+            }
             Self::VolumeChange => vec![Out::Sound { name: VOLUME_CHANGE, on: settings.flag("sound.volume_feedback") }],
         }
     }
@@ -91,9 +131,9 @@ impl Subline {
                         self.haptics.play(pattern);
                     }
                 }
-                Out::KeySound { class, gain, on } => {
+                Out::KeySound { class, sound, key, gain, on } => {
                     self.emit(subline_ipc::Event::Feedback { kind: FeedbackKind::Sound, name: key_name(class).to_owned(), on });
-                    if on && let Some(samples) = self.key_sounds.pick(class) {
+                    if on && let Some(samples) = self.key_sounds.pick(sound, key) {
                         self.providers.key_sound(samples, gain);
                     }
                 }
@@ -108,6 +148,23 @@ impl Subline {
     }
 }
 
+impl Subline {
+    /// `keyboard.sound_pack` names the key sounds' pack.
+    pub fn key_sounds_choose(&mut self) {
+        let name = self.settings.text("keyboard.sound_pack").to_owned();
+        if self.key_sounds.chosen.choose(&name, &sound_pack::FOLDER) {
+            self.key_sounds.load();
+        }
+    }
+
+    /// The pack's file changed on disk: read again.
+    pub fn key_sounds_poll(&mut self) {
+        if self.key_sounds.chosen.changed() {
+            self.key_sounds.load();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,9 +173,23 @@ mod tests {
     fn keys_and_gestures_are_turned_apart() {
         let (settings, _) = Settings::parse("[haptics]\nenabled = false\nkeys = true\n");
         assert_eq!(Cue::Tick.outs(&settings), [Out::Haptic { name: "tick", pattern: Some(Pattern::Tick), on: false }]);
-        assert_eq!(Cue::Key(Class::Space).outs(&settings)[0], Out::Haptic { name: "key", pattern: Some(Pattern::Key), on: true });
-        assert_eq!(Cue::Key(Class::Space).outs(&settings)[1], Out::KeySound { class: Class::Space, gain: 0.6, on: false }, "key sounds are off unless asked for");
+        assert_eq!(Cue::Key(Class::Space, None).outs(&settings)[0], Out::Haptic { name: "key", pattern: Some(Pattern::Key), on: true });
+        let space = Out::KeySound { class: Class::Space, sound: Class::Space, key: None, gain: 0.6, on: false };
+        assert_eq!(Cue::Key(Class::Space, None).outs(&settings)[1], space, "key sounds are off unless asked for");
         let (settings, _) = Settings::parse("[sound]\nvolume_feedback = false\n");
         assert_eq!(Cue::VolumeChange.outs(&settings), [Out::Sound { name: VOLUME_CHANGE, on: false }]);
+    }
+
+    #[test]
+    fn a_class_sounds_as_set() {
+        let (settings, _) = Settings::parse("[keyboard]\nsound = true\nsound_volume = 0.5\nsound_space = \"enter\"\nsound_modifier = \"none\"\nsound_enter_volume = 0.5\n");
+        let sound = |class| match Cue::Key(class, None).outs(&settings)[1] {
+            Out::KeySound { sound, gain, on, .. } => (sound, gain, on),
+            _ => unreachable!(),
+        };
+        assert_eq!(sound(Class::Letter), (Class::Letter, 0.5, true));
+        assert_eq!(sound(Class::Space), (Class::Enter, 0.5, true), "space sounds as Enter");
+        assert_eq!(sound(Class::Enter), (Class::Enter, 0.25, true));
+        assert!(!sound(Class::Modifier).2, "modifiers are silent");
     }
 }

@@ -126,10 +126,20 @@ fn action(word: &str) -> Option<Action> {
     })
 }
 
-fn actions() -> String {
+/// The word a shape file (and a sound pack) names `action` by.
+pub fn action_word(action: Action) -> Option<&'static str> {
+    action_words().into_iter().find(|w| self::action(w) == Some(action))
+}
+
+/// Every word an action can be named by.
+pub fn action_words() -> Vec<&'static str> {
     let mut words = vec!["shift", "backspace", "space", "enter", "language", "symbols", "function", "ctrl", "alt", "super", "letters", "symbols_page", "symbols2_page", "function_page"];
     words.extend(named_keys().iter().map(|(name, _, _)| *name));
-    words.join(", ")
+    words
+}
+
+fn actions() -> String {
+    action_words().join(", ")
 }
 
 fn one_char(value: &toml::Value, at: &str) -> Result<char, String> {
