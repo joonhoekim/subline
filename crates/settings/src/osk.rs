@@ -84,7 +84,7 @@ fn change(name: &str, f: impl FnOnce(&mut Skin)) {
 fn make(file: &Shared) {
     let look = look_now(file);
     let name = osk_skin::fresh_name(&osk_skin::FOLDER.found());
-    let skin = Skin { name: tr!("skin-new-name"), colors: skin::roles().map(|(role, _)| (role, straight(look.role(role)))).collect(), keys: Default::default() };
+    let skin = Skin { name: tr!("skin-new-name"), colors: skin::roles().map(|(role, _)| (role, straight(look.role(role)))).collect(), ..Default::default() };
     if let Err(err) = osk_skin::save(&name, &skin) {
         eprintln!("subline-settings: a new skin: {err}");
         return;

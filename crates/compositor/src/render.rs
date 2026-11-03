@@ -31,6 +31,8 @@ smithay::backend::renderer::element::render_elements! {
     Sharp = crate::sharp::Sharp<RescaleRenderElement<WaylandSurfaceRenderElement<R>>>,
     SharpTurned = CropRenderElement<crate::sharp::Sharp<RescaleRenderElement<WaylandSurfaceRenderElement<R>>>>,
     Glass = crate::glass::GlassSlot,
+    Shaded = crate::osk_shader::Shaded<TextureRenderElement<<R as smithay::backend::renderer::RendererSuper>::TextureId>>,
+    ShadedFill = crate::osk_shader::ShadedFill,
 }
 
 /// A display's elements, moved from its view in the space to its own origin; a mirror's also

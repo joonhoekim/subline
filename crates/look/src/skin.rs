@@ -36,12 +36,35 @@ pub struct Keys {
     pub space_label: Option<bool>,
 }
 
+/// When a keyboard shader's time runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Animate {
+    /// While the keyboard moves and for a moment after a touch: a still keyboard draws nothing.
+    #[default]
+    Touch,
+    /// All the while the keyboard is up, at the cost of a frame every refresh.
+    Always,
+}
+
+/// A skin's shaders, by the names of their files beside it.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Shaders {
+    /// Paints the panel behind the keys: a pixel shader, no texture.
+    pub background: Option<String>,
+    /// Draws the keys' and labels' pictures (`tex`).
+    pub keys: Option<String>,
+    pub animate: Animate,
+    /// `#define` knobs set, by file: as the screen shaders' `[shaders.values]`.
+    pub values: Vec<(String, Vec<(String, f64)>)>,
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Skin {
     pub name: String,
     /// The keyboard's colours it gives, straight (not premultiplied).
     pub colors: Vec<(Role, [u8; 4])>,
     pub keys: Keys,
+    pub shaders: Shaders,
 }
 
 impl Skin {
@@ -100,7 +123,56 @@ pub fn to_text(skin: &Skin) -> String {
             out.push('\n');
         }
     }
+    let s = &skin.shaders;
+    if s.background.is_some() || s.keys.is_some() {
+        out.push_str("\n[keyboard.shader]\n");
+        for (name, file) in [("background", &s.background), ("keys", &s.keys)] {
+            if let Some(file) = file {
+                out.push_str(&format!("{name} = {file:?}\n"));
+            }
+        }
+        if s.animate == Animate::Always {
+            out.push_str("animate = \"always\"\n");
+        }
+        for (file, knobs) in &s.values {
+            out.push_str(&format!("\n[keyboard.shader.values.{file:?}]\n"));
+            for (k, v) in knobs {
+                out.push_str(&format!("{k} = {v:?}\n"));
+            }
+        }
+    }
     out
+}
+
+/// A shader's file name: beside the skin, no way out of its folder.
+fn shader_file(value: &toml::Value, key: &str) -> Result<String, String> {
+    let name = value.as_str().ok_or_else(|| format!("{key}: a file name in quotes"))?;
+    let ok = name.len() <= 64 && (name.ends_with(".glsl") || name.ends_with(".frag")) && !name.starts_with('.') && name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
+    ok.then(|| name.to_owned()).ok_or_else(|| format!("{key}: {name:?} is not a .glsl or .frag file's name beside the skin"))
+}
+
+fn shaders(table: &toml::Table) -> Result<Shaders, String> {
+    let mut out = Shaders::default();
+    for (name, value) in table {
+        let key = format!("keyboard.shader.{name}");
+        match name.as_str() {
+            "background" => out.background = Some(shader_file(value, &key)?),
+            "keys" => out.keys = Some(shader_file(value, &key)?),
+            "animate" => out.animate = word(value, &key, &[("touch", Animate::Touch), ("always", Animate::Always)])?,
+            "values" => {
+                for (file, knobs) in value.as_table().ok_or_else(|| format!("{key}: [{key}.\"<file>\"]"))? {
+                    let knobs = knobs.as_table().ok_or_else(|| format!("{key}.{file}: a table of #define names and numbers"))?;
+                    let knobs = knobs
+                        .iter()
+                        .map(|(k, v)| Ok((k.clone(), v.as_float().or_else(|| v.as_integer().map(|i| i as f64)).ok_or_else(|| format!("{key}.{file}.{k}: a number"))?)))
+                        .collect::<Result<_, String>>()?;
+                    out.values.push((file.clone(), knobs));
+                }
+            }
+            other => return Err(format!("keyboard.shader.{other}: not one of background, keys, animate, values")),
+        }
+    }
+    Ok(out)
 }
 
 fn number(value: &toml::Value, key: &str, range: (f64, f64)) -> Result<f64, String> {
@@ -132,9 +204,9 @@ pub fn parse(text: &str) -> Result<Skin, String> {
                 }
             }
             "keyboard" => {
-                let keys = &mut skin.keys;
                 for (name, value) in value.as_table().ok_or("keyboard: a table")? {
                     let key = format!("keyboard.{name}");
+                    let keys = &mut skin.keys;
                     match name.as_str() {
                         "style" => keys.style = Some(word(value, &key, &[("fill", KeyStyle::Fill), ("outline", KeyStyle::Outline), ("flat", KeyStyle::Flat)])?),
                         "radius" => keys.radius = Some(number(value, &key, (0.0, 0.5))?),
@@ -142,7 +214,8 @@ pub fn parse(text: &str) -> Result<Skin, String> {
                         "outline" => keys.outline = Some(number(value, &key, (1.0, 4.0))?.round() as u8),
                         "text_scale" => keys.text_scale = Some(number(value, &key, (0.8, 1.3))?),
                         "space_label" => keys.space_label = Some(value.as_bool().ok_or_else(|| format!("{key}: true or false"))?),
-                        other => return Err(format!("keyboard.{other}: not one of style, radius, gap, outline, text_scale, space_label")),
+                        "shader" => skin.shaders = shaders(value.as_table().ok_or("keyboard.shader: a table")?)?,
+                        other => return Err(format!("keyboard.{other}: not one of style, radius, gap, outline, text_scale, space_label, [keyboard.shader]")),
                     }
                 }
             }
@@ -184,6 +257,7 @@ space_label = false
             name: "Mine \"2\"".into(),
             colors: vec![(Role::OskEnter, [1, 2, 3, 255]), (Role::OskPanel, [16, 24, 22, 230])],
             keys: Keys { style: Some(KeyStyle::Flat), radius: Some(0.25), gap: None, outline: Some(2), text_scale: Some(1.1), space_label: Some(false) },
+            shaders: Shaders::default(),
         };
         let back = parse(&to_text(&skin)).unwrap();
         assert_eq!((back.name.as_str(), back.keys), (skin.name.as_str(), skin.keys));
@@ -191,6 +265,26 @@ space_label = false
         assert_eq!(back.colors.iter().find(|(r, _)| *r == Role::OskPanel).map(|(_, c)| *c), Some([16, 24, 22, 230]));
         assert_eq!(roles().count(), crate::ROLES.iter().filter(|(s, _)| *s == "keyboard").count(), "every keyboard role once");
         assert_eq!(parse(&to_text(&Skin::default())), Ok(Skin::default()));
+    }
+
+    #[test]
+    fn a_skin_names_its_shaders_beside_it() {
+        let skin = parse(
+            r#"[keyboard.shader]
+background = "aurora.glsl"
+keys = "ripple.frag"
+animate = "always"
+[keyboard.shader.values."ripple.frag"]
+SPEED = 1.4
+"#,
+        )
+        .unwrap();
+        let s = &skin.shaders;
+        assert_eq!((s.background.as_deref(), s.keys.as_deref(), s.animate), (Some("aurora.glsl"), Some("ripple.frag"), Animate::Always));
+        assert_eq!(s.values, [("ripple.frag".to_owned(), vec![("SPEED".to_owned(), 1.4)])]);
+        assert_eq!(parse(&to_text(&skin)), Ok(skin), "and writes them back");
+        assert!(parse("[keyboard.shader]\nkeys = \"../x.glsl\"\n").unwrap_err().contains("beside the skin"));
+        assert!(parse("[keyboard.shader]\nsparkle = 1\n").unwrap_err().contains("sparkle"));
     }
 
     #[test]

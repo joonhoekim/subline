@@ -1,0 +1,29 @@
+# Ripples: each touch on the keyboard sends a ring through the keys, over a slowly drifting
+# aurora. A skin with shaders is a folder: copy it to ~/.config/subline/osk-skin/ripple/ and choose
+# "ripple" as the keyboard skin. Its shaders are drawn on the GPU only; elsewhere the colours and
+# keys below are all there is.
+#
+# [keyboard.shader] background is a pixel shader for the panel behind the keys; keys draws the
+# keys' and labels' pictures (tex). Both take what a screen shader takes (v_texcoord, time,
+# pointer_pressed_positions and _times, here across the keyboard), and subline_osk_size,
+# subline_osk_reveal, subline_osk_pressed[8] (the keys under a finger: left, bottom, width,
+# height) and subline_osk_layer (0 the keys, 1 their labels). Time runs while the keyboard moves
+# and for a second after a touch; animate = "always" keeps it running. [keyboard.shader.values]
+# sets a shader's #define knobs as [shaders.values] does the screen's.
+version = 1
+name = "Ripple"
+
+[colors.keyboard]
+key = "#2c3340d0"
+special = "#20262fd0"
+enter = "#3a6fd8"
+
+[keyboard]
+radius = 0.24
+
+[keyboard.shader]
+background = "aurora.glsl"
+keys = "ripple.glsl"
+
+[keyboard.shader.values."ripple.glsl"]
+STRENGTH = 0.01

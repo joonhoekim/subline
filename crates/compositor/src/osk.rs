@@ -171,6 +171,70 @@ pub struct Osk {
     /// `keyboard.skin` as last chosen, and the skin it read, if any.
     skin_file: Chosen,
     skin: Option<Skin>,
+    /// The skin's shaders, prepared, and what they are told.
+    shaders: Shading,
+}
+
+/// The skin's shaders and their clock: time runs while the keyboard moves and a moment after a
+/// touch (or all the while, as the skin says), and stands still otherwise, so a still keyboard
+/// with a shader draws no frames.
+#[derive(Default)]
+struct Shading {
+    background: Option<crate::osk_shader::Shader>,
+    keys: Option<crate::osk_shader::Shader>,
+    always: bool,
+    /// Seconds run while awake before now, and since when it has been awake.
+    run: f32,
+    since: Option<Instant>,
+    last_touch: Option<Instant>,
+    /// Touches on the panel, latest first: 0..1 across it, y up.
+    presses: std::collections::VecDeque<((f32, f32), Instant)>,
+    commit: smithay::backend::renderer::utils::CommitCounter,
+    time: f32,
+    fill: Option<smithay::backend::renderer::element::Id>,
+}
+
+/// The shaders a frame of the keyboard is drawn with, by their programs' keys, and their inputs.
+struct Shades {
+    background: Option<u64>,
+    keys: Option<u64>,
+    inputs: crate::osk_shader::Inputs,
+}
+
+/// After a touch, a keyboard shader's time runs this long.
+const SHADER_AWAKE: Duration = Duration::from_secs(1);
+
+impl Shading {
+    fn any(&self) -> bool {
+        self.background.is_some() || self.keys.is_some()
+    }
+
+    fn animated(&self) -> bool {
+        [&self.background, &self.keys].into_iter().flatten().any(|s| s.prepared.animated)
+    }
+
+    /// Whether time runs now, for a keyboard up and `moving` or not.
+    fn awake(&self, now: Instant, up: bool, moving: bool) -> bool {
+        self.animated() && up && (self.always || moving || self.last_touch.is_some_and(|t| now.saturating_duration_since(t) < SHADER_AWAKE))
+    }
+
+    /// The time the shaders see now; the elements are drawn again whenever it moves.
+    fn tick(&mut self, now: Instant, awake: bool) -> f32 {
+        match (awake, self.since) {
+            (true, None) => self.since = Some(now),
+            (false, Some(since)) => {
+                self.run += now.saturating_duration_since(since).as_secs_f32();
+                self.since = None;
+            }
+            _ => {}
+        }
+        let time = self.run + self.since.map_or(0.0, |s| now.saturating_duration_since(s).as_secs_f32());
+        if time != self.time {
+            self.time = time;
+            self.commit.increment();
+        }
+        time
+    }
 }
 
 impl Default for Osk {
@@ -193,6 +257,7 @@ impl Default for Osk {
             menu: Default::default(),
             skin_file: Chosen::default(),
             skin: None,
+            shaders: Shading::default(),
         }
     }
 }
@@ -204,7 +269,8 @@ impl Osk {
     }
 
     pub fn is_moving(&self) -> bool {
-        self.slide.motion.is_moving() || !self.fades.is_empty() || self.menu.is_moving()
+        let moving = self.slide.motion.is_moving() || !self.fades.is_empty();
+        moving || self.menu.is_moving() || self.shaders.awake(Instant::now(), self.is_up(), moving)
     }
 
     pub fn tick(&mut self, now: Instant) -> bool {
@@ -581,8 +647,9 @@ impl Subline {
     /// for the lift.
     fn osk_land(&mut self, slot: u32) {
         let Some(t) = self.osk.touches.iter().find(|t| t.slot == slot) else { return };
-        let since = t.since;
-        let key = self.osk_key_at(t.at);
+        let (since, at) = (t.since, t.at);
+        self.osk_shader_press(at);
+        let key = self.osk_key_at(at);
         let action = key.as_ref().map(|k| k.action);
         if let Some(key) = &key {
             let cue = match self.osk_secret() {
@@ -1029,11 +1096,23 @@ impl Subline {
         let mut elements = self.osk_menu_elements(renderer, scale);
         let mut solids = 0;
         draw_marks(&mut self.paint, &mut self.osk.solids, renderer, scale, &front, &mut elements, &mut solids);
-        self.osk_bake(renderer, form, rect.size, panel.size, scale);
+        let shading = self.osk_shading(renderer, &keys, origin, panel);
+        let fill = shading.as_ref().and_then(|s| s.background);
+        self.osk_bake(renderer, form, rect.size, panel.size, scale, fill.is_none());
         let mut shown = [&mut self.osk.baked.labels, &mut self.osk.baked.keys].map(|textures| R::kept(textures).as_mut().map(|b| b.element(0, panel.loc, panel.size, scale, 1.0))).into_iter();
-        elements.extend(shown.next().flatten());
+        let commit = self.osk.shaders.commit;
+        let through = |element: Option<ShellElement<R>>, layer: f32| match (element, &shading) {
+            (Some(ShellElement::Baked(e)), Some(Shades { keys: Some(key), inputs, .. })) => Some(ShellElement::Shaded(crate::osk_shader::Shaded::new(e, *key, std::sync::Arc::new(inputs.uniforms(layer)), commit))),
+            (element, _) => element,
+        };
+        elements.extend(through(shown.next().flatten(), 1.0));
         draw_marks(&mut self.paint, &mut self.osk.solids, renderer, scale, &presses, &mut elements, &mut solids);
-        elements.extend(shown.next().flatten());
+        elements.extend(through(shown.next().flatten(), 0.0));
+        if let (Some(key), Some(s)) = (fill, &shading) {
+            let geometry = panel.to_physical_precise_round(scale);
+            let id = self.osk.shaders.fill.get_or_insert_with(smithay::backend::renderer::element::Id::new).clone();
+            elements.push(ShellElement::ShadedFill(crate::osk_shader::ShadedFill::new(id, geometry, key, std::sync::Arc::new(s.inputs.uniforms(0.0)), commit)));
+        }
 
         // A soft shadow over what is behind: the keyboard is a sheet laid on it.
         let mut back = Vec::new();
@@ -1046,8 +1125,44 @@ impl Subline {
         elements
     }
 
+    /// The skin's shaders this renderer draws with now, and what they are told; none where it has
+    /// no shaders, behind the lock, or where none compiles.
+    fn osk_shading<R: Bake>(&mut self, renderer: &mut R, keys: &[Key], origin: Point<f64, Logical>, panel: Rectangle<i32, Logical>) -> Option<Shades> {
+        if self.osk_skin().is_none() || !self.osk.shaders.any() {
+            return None;
+        }
+        let usable = |shader: &Option<crate::osk_shader::Shader>, texture: bool, renderer: &mut R| {
+            let shader = shader.as_ref()?;
+            matches!(renderer.user_shader(shader, texture), Some(Ok(()))).then_some(shader.key)
+        };
+        let (background, keys_shader) = (usable(&self.osk.shaders.background, false, renderer), usable(&self.osk.shaders.keys, true, renderer));
+        if background.is_none() && keys_shader.is_none() {
+            return None;
+        }
+        let now = self.frame;
+        let moving = self.osk.slide.motion.is_moving();
+        let awake = self.osk.shaders.awake(now, self.osk.is_up(), moving);
+        let time = self.osk.shaders.tick(now, awake);
+        let (w, h) = (panel.size.w.max(1) as f64, panel.size.h.max(1) as f64);
+        let across = |r: (f64, f64, f64, f64)| {
+            let (x, y) = (origin.x + r.0 - panel.loc.x as f64, origin.y + r.1 - panel.loc.y as f64);
+            [(x / w) as f32, (1.0 - (y + r.3) / h) as f32, (r.2 / w) as f32, (r.3 / h) as f32]
+        };
+        let pressed = self.osk.touches.iter().filter(|t| !t.swiped && t.menu.is_none()).filter_map(|t| hit(keys, t.pressed_at().x - origin.x, t.pressed_at().y - origin.y)).map(|k| across(k.rect)).collect();
+        // The ages of the presses stand still with the time.
+        let ages = |at: Instant| if awake { now.saturating_duration_since(at).as_secs_f32() } else { 1000.0 };
+        let inputs = crate::osk_shader::Inputs {
+            time,
+            size: (panel.size.w as f32, panel.size.h as f32),
+            reveal: self.osk.reveal(now) as f32,
+            presses: self.osk.shaders.presses.iter().map(|(at, when)| (*at, ages(*when))).collect(),
+            pressed,
+        };
+        Some(Shades { background, keys: keys_shader, inputs })
+    }
+
     /// Draws the keyboard's textures anew if they do not show what it shows now.
-    fn osk_bake<R>(&mut self, renderer: &mut R, form: Form, size: Size<i32, Logical>, panel: Size<i32, Logical>, scale: f64)
+    fn osk_bake<R>(&mut self, renderer: &mut R, form: Form, size: Size<i32, Logical>, panel: Size<i32, Logical>, scale: f64, panel_fill: bool)
     where
         R: Bake,
         R::TextureId: Clone + Send + 'static,
@@ -1060,7 +1175,7 @@ impl Subline {
         let quick = {
             use std::hash::{Hash, Hasher};
             let mut h = std::collections::hash_map::DefaultHasher::new();
-            (format!("{:?} {form:?}", self.osk.board), self.osk.rearranged, size.w, size.h, panel.w, panel.h, hints, dark).hash(&mut h);
+            (format!("{:?} {form:?}", self.osk.board), self.osk.rearranged, size.w, size.h, panel.w, panel.h, hints, dark, panel_fill).hash(&mut h);
             ((scale * 1000.0) as u64, crate::look::generation(), self.paint.text_scale().to_bits()).hash(&mut h);
             h.finish()
         };
@@ -1070,7 +1185,7 @@ impl Subline {
         }
         self.osk.baked.quick = Some(quick);
         let skin = self.osk.skin.as_ref().filter(|_| !dark);
-        let picture = Self::osk_picture(&mut self.paint, &self.osk.arrangement, &self.osk.board, form, size, panel, hints, dark, skin, scale);
+        let picture = Self::osk_picture(&mut self.paint, &self.osk.arrangement, &self.osk.board, form, size, panel, hints, dark, skin, panel_fill, scale);
         let Osk { baked, solids_baked, .. } = &mut self.osk;
         if baked.held != Some((panel, scale)) {
             self.paint.release(Hold::Osk);
@@ -1109,14 +1224,15 @@ impl Subline {
         let Some(view) = self.space.output_geometry(output) else { return };
         let (form, rect) = self.osk_form_in(view);
         let panel = Size::from((rect.size.w, view.loc.y + view.size.h - rect.loc.y));
-        self.osk_bake(renderer, form, rect.size, panel, scale);
+        self.osk_bake(renderer, form, rect.size, panel, scale, true);
     }
 
     /// What the keyboard's textures show, in the panel's own coordinates: the panel and the
     /// keys, and over them the labels.
     /// `dark`: the lock's keyboard, black keys and a white Enter.
     #[allow(clippy::too_many_arguments)]
-    fn osk_picture(paint: &mut crate::text::Paint, arrangement: &Arrangement, board: &Board, form: Form, size: Size<i32, Logical>, panel: Size<i32, Logical>, hints_on: bool, dark: bool, skin: Option<&Skin>, scale: f64) -> Picture {
+    #[allow(clippy::too_many_arguments)]
+    fn osk_picture(paint: &mut crate::text::Paint, arrangement: &Arrangement, board: &Board, form: Form, size: Size<i32, Logical>, panel: Size<i32, Logical>, hints_on: bool, dark: bool, skin: Option<&Skin>, panel_fill: bool, scale: f64) -> Picture {
         let role = |r: Role| skinned(skin, r);
         let keys_drawn = skin.map(|s| s.keys).unwrap_or_default();
         let area = (size.w as f64, size.h as f64);
@@ -1215,7 +1331,9 @@ impl Subline {
             }
         }
         bodies.push(Mark::Solid { rect: Rectangle::from_size((panel.w, 1).into()), color: [1.0; 4], alpha: 0.07 });
-        bodies.push(Mark::Solid { rect: Rectangle::from_size(panel), color: if dark { DARK_PANEL } else { role(Role::OskPanel).map(|c| c as f32 / 255.0) }, alpha: 1.0 });
+        if panel_fill {
+            bodies.push(Mark::Solid { rect: Rectangle::from_size(panel), color: if dark { DARK_PANEL } else { role(Role::OskPanel).map(|c| c as f32 / 255.0) }, alpha: 1.0 });
+        }
         Picture { labels, keys: bodies }
     }
 
@@ -1256,7 +1374,7 @@ impl Subline {
         }
         let mut waiting = Vec::new();
         for board in &boards {
-            let picture = Self::osk_picture(&mut self.paint, &self.osk.arrangement, board, form, rect.size, panel, hints, false, self.osk.skin.as_ref(), scale);
+            let picture = Self::osk_picture(&mut self.paint, &self.osk.arrangement, board, form, rect.size, panel, hints, false, self.osk.skin.as_ref(), true, scale);
             for mark in picture.labels.into_iter().chain(picture.keys) {
                 let raster = match mark {
                     Mark::Text { text, font, color, .. } => Mark::Text { text, font, color, center: Point::default(), alpha: 1.0 },
@@ -1422,6 +1540,22 @@ impl Subline {
         }
     }
 
+    /// A touch at `at`, for the skin's shaders: where on the panel, and now.
+    fn osk_shader_press(&mut self, at: Point<f64, Logical>) {
+        if !self.osk.shaders.any() {
+            return;
+        }
+        let Some((_, rect)) = self.osk_rect() else { return };
+        let panel = self.osk_panel(rect);
+        let x = (at.x - panel.loc.x as f64) / panel.size.w.max(1) as f64;
+        let y = 1.0 - (at.y - panel.loc.y as f64) / panel.size.h.max(1) as f64;
+        let now = Instant::now();
+        let shading = &mut self.osk.shaders;
+        shading.presses.push_front(((x as f32, y as f32), now));
+        shading.presses.truncate(crate::osk_shader::PRESSES);
+        shading.last_touch = Some(now);
+    }
+
     /// Typing a password: behind the lock, in the shell's secret field, or in an app's field whose
     /// content type says so.
     pub fn osk_secret(&self) -> bool {
@@ -1487,11 +1621,34 @@ impl Subline {
                 None
             }
         };
-        if skin != self.osk.skin {
+        let shaders = skin.as_ref().map(|s| self.osk_shaders_load(s)).unwrap_or_default();
+        let same_shaders = [&shaders.0, &shaders.1].map(|s| s.as_ref().map(|s| s.key)) == [&self.osk.shaders.background, &self.osk.shaders.keys].map(|s| s.as_ref().map(|s| s.key));
+        if skin != self.osk.skin || !same_shaders {
+            self.osk.shaders.always = skin.as_ref().is_some_and(|s| s.shaders.animate == crate::look::skin::Animate::Always);
+            (self.osk.shaders.background, self.osk.shaders.keys) = shaders;
             self.osk.skin = skin;
             self.osk.rearranged += 1;
             self.osk_rearranged();
         }
+    }
+
+    /// The shaders `skin` names, read from beside its file and prepared; one that cannot be is
+    /// left out with a warning, and the skin drawn without it.
+    fn osk_shaders_load(&self, skin: &Skin) -> (Option<crate::osk_shader::Shader>, Option<crate::osk_shader::Shader>) {
+        let Some(path) = self.osk.skin_file.path() else { return (None, None) };
+        let load = |file: &Option<String>, texture: bool| {
+            let file = file.as_ref()?;
+            let values = skin.shaders.values.iter().find(|(f, _)| f == file).map(|(_, v)| v.as_slice()).unwrap_or_default();
+            let prepared = subline_config::osk_skin::shader_source(path, file, values).and_then(|source| crate::user_shader::prepare(&source));
+            match prepared {
+                Ok(prepared) => Some(crate::osk_shader::Shader::new(prepared, texture)),
+                Err(why) => {
+                    tracing::warn!(file, why, "keyboard skin: a shader left out");
+                    None
+                }
+            }
+        };
+        (load(&skin.shaders.background, false), load(&skin.shaders.keys, true))
     }
 
     /// `keyboard.osk_layout` names the shape: the built-in one when empty.

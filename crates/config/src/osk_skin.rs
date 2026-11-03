@@ -7,8 +7,15 @@ use subline_look::skin::{Skin, parse};
 
 use crate::file::Folder;
 
-/// `$XDG_CONFIG_HOME/subline/osk-skin/<name>.toml`.
-pub const FOLDER: Folder = Folder::new("osk-skin", &[]);
+/// `$XDG_CONFIG_HOME/subline/osk-skin/<name>.toml`, or `<name>/skin.toml` beside its shaders.
+pub const FOLDER: Folder = Folder::of_either("osk-skin", &[], "skin.toml");
+
+/// A shader the skin at `skin_path` names, read from beside it with its knobs set.
+pub fn shader_source(skin_path: &Path, file: &str, values: &[(String, f64)]) -> Result<String, String> {
+    let at = skin_path.parent().ok_or("no folder")?.join(file);
+    let source = FOLDER.read(&at).map_err(|e| format!("{file}: {e}"))?;
+    Ok(crate::shaders::apply(&source, values, false))
+}
 
 /// Reads the skin at `path`.
 pub fn load(path: &Path) -> Result<Skin, String> {
@@ -42,7 +49,12 @@ mod tests {
         let names = FOLDER.found_in(&dir);
         assert!(!names.is_empty());
         for name in names {
-            load(&dir.join(format!("{name}.toml"))).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let folder = dir.join(&name).join("skin.toml");
+            let path = if folder.is_file() { folder } else { dir.join(format!("{name}.toml")) };
+            let skin = load(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+            for file in [&skin.shaders.background, &skin.shaders.keys].into_iter().flatten() {
+                shader_source(&path, file, &[]).unwrap_or_else(|e| panic!("{name}: {e}"));
+            }
         }
     }
 }

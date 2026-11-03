@@ -6,7 +6,7 @@ use smithay::{
         renderer::{
             Bind, Color32F, ContextId, Frame, ImportAll, ImportMem, Offscreen, Renderer, Texture,
             element::{Element, Id, Kind, RenderElement, texture::TextureRenderElement},
-            gles::{GlesRenderer, GlesTexture},
+            gles::{GlesRenderer, GlesTexture, Uniform},
             pixman::{PixmanRenderer, PixmanTexture},
             utils::RendererSurfaceState,
         },
@@ -132,6 +132,13 @@ pub trait Bake: Renderer + ImportAll + ImportMem + Sized {
     fn sharpens(&mut self) -> bool;
     /// `draw` through that filter, or as it is where there is none.
     fn sharply<'a, 'b>(frame: &mut Self::Frame<'a, 'b>, texel: [f32; 2], draw: impl FnOnce(&mut Self::Frame<'a, 'b>) -> Result<(), Self::Error>) -> Result<(), Self::Error>;
+    /// A keyboard skin's shader compiled for this renderer the first time (a texture program, or
+    /// a pixel one): whether it can be drawn with, or why not. None where there are no shaders.
+    fn user_shader(&mut self, shader: &crate::osk_shader::Shader, texture: bool) -> Option<Result<(), String>>;
+    /// `draw` through the texture program `key`, or as it is.
+    fn through<'a, 'b>(frame: &mut Self::Frame<'a, 'b>, key: u64, uniforms: &[Uniform<'static>], draw: impl FnOnce(&mut Self::Frame<'a, 'b>) -> Result<(), Self::Error>) -> Result<(), Self::Error>;
+    /// The pixel program `key` over `dst`, or nothing.
+    fn shade(frame: &mut Self::Frame<'_, '_>, key: u64, uniforms: &[Uniform<'static>], dst: Rectangle<i32, Physical>, damage: &[Rectangle<i32, Physical>]) -> Result<(), Self::Error>;
 }
 
 impl Bake for GlesRenderer {
@@ -166,6 +173,18 @@ impl Bake for GlesRenderer {
     fn sharply<'a, 'b>(frame: &mut Self::Frame<'a, 'b>, texel: [f32; 2], draw: impl FnOnce(&mut Self::Frame<'a, 'b>) -> Result<(), Self::Error>) -> Result<(), Self::Error> {
         crate::sharp::draw(frame, texel, draw)
     }
+
+    fn user_shader(&mut self, shader: &crate::osk_shader::Shader, texture: bool) -> Option<Result<(), String>> {
+        Some(crate::osk_shader::compile(self, shader, texture))
+    }
+
+    fn through<'a, 'b>(frame: &mut Self::Frame<'a, 'b>, key: u64, uniforms: &[Uniform<'static>], draw: impl FnOnce(&mut Self::Frame<'a, 'b>) -> Result<(), Self::Error>) -> Result<(), Self::Error> {
+        crate::osk_shader::through(frame, key, uniforms, draw)
+    }
+
+    fn shade(frame: &mut Self::Frame<'_, '_>, key: u64, uniforms: &[Uniform<'static>], dst: Rectangle<i32, Physical>, damage: &[Rectangle<i32, Physical>]) -> Result<(), Self::Error> {
+        crate::osk_shader::shade(frame, key, uniforms, dst, damage)
+    }
 }
 
 impl Bake for PixmanRenderer {
@@ -194,6 +213,18 @@ impl Bake for PixmanRenderer {
 
     fn sharply<'a, 'b>(frame: &mut Self::Frame<'a, 'b>, _texel: [f32; 2], draw: impl FnOnce(&mut Self::Frame<'a, 'b>) -> Result<(), Self::Error>) -> Result<(), Self::Error> {
         draw(frame)
+    }
+
+    fn user_shader(&mut self, _: &crate::osk_shader::Shader, _: bool) -> Option<Result<(), String>> {
+        None
+    }
+
+    fn through<'a, 'b>(frame: &mut Self::Frame<'a, 'b>, _: u64, _: &[Uniform<'static>], draw: impl FnOnce(&mut Self::Frame<'a, 'b>) -> Result<(), Self::Error>) -> Result<(), Self::Error> {
+        draw(frame)
+    }
+
+    fn shade(_: &mut Self::Frame<'_, '_>, _: u64, _: &[Uniform<'static>], _: Rectangle<i32, Physical>, _: &[Rectangle<i32, Physical>]) -> Result<(), Self::Error> {
+        Ok(())
     }
 }
 

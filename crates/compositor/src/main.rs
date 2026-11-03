@@ -50,6 +50,7 @@ mod notify;
 mod osd;
 mod osk;
 mod osk_menu;
+mod osk_shader;
 mod outputs;
 mod overview;
 mod panel;

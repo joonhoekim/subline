@@ -152,18 +152,26 @@ pub struct Folder {
     pub max_bytes: u64,
     /// Each one a folder with this file in it, rather than a file.
     pub inner: Option<&'static str>,
+    /// With `inner`, a lone `<name>.toml` is one too (a folder of that name first).
+    pub loose: bool,
 }
 
 const MAX_NAME: usize = 64;
 
 impl Folder {
     pub const fn new(sub: &'static str, built_in: &'static [&'static str]) -> Self {
-        Self { sub, built_in, max_bytes: 64 * 1024, inner: None }
+        Self { sub, built_in, max_bytes: 64 * 1024, inner: None, loose: false }
     }
 
     /// Each one a folder named for it, read through its `file`.
     pub const fn of_folders(sub: &'static str, built_in: &'static [&'static str], file: &'static str) -> Self {
-        Self { sub, built_in, max_bytes: 64 * 1024, inner: Some(file) }
+        Self { sub, built_in, max_bytes: 64 * 1024, inner: Some(file), loose: false }
+    }
+
+    /// Each one a `<name>.toml`, or a folder named for it with `file` in it (and what else that
+    /// file names beside it).
+    pub const fn of_either(sub: &'static str, built_in: &'static [&'static str], file: &'static str) -> Self {
+        Self { sub, built_in, max_bytes: 64 * 1024, inner: Some(file), loose: true }
     }
 
     pub fn valid_name(name: &str) -> bool {
@@ -183,6 +191,7 @@ impl Folder {
     /// The file `name` reads, if it can be one.
     pub fn path(&self, name: &str) -> Option<PathBuf> {
         self.takes(name).then(|| match self.inner {
+            Some(file) if self.loose && !self.dir().join(name).join(file).is_file() => self.dir().join(format!("{name}.toml")),
             None => self.dir().join(format!("{name}.toml")),
             Some(file) => self.dir().join(name).join(file),
         })
@@ -201,19 +210,18 @@ impl Folder {
             .filter_map(|e| {
                 let path = e.ok()?.path();
                 let name = match self.inner {
-                    None => {
-                        (path.extension()? == "toml").then_some(())?;
+                    Some(file) if path.join(file).is_file() => path.file_name()?.to_str()?.to_owned(),
+                    Some(_) if !self.loose => return None,
+                    _ => {
+                        (path.extension()? == "toml" && path.is_file()).then_some(())?;
                         path.file_stem()?.to_str()?.to_owned()
-                    }
-                    Some(file) => {
-                        path.join(file).is_file().then_some(())?;
-                        path.file_name()?.to_str()?.to_owned()
                     }
                 };
                 self.takes(&name).then_some(name)
             })
             .collect();
         names.sort();
+        names.dedup();
         names
     }
 
@@ -400,7 +408,7 @@ mod tests {
         for name in ["mine.toml", "a.toml", "bad name.toml", "notes.txt"] {
             std::fs::write(d.join(name), "x").unwrap();
         }
-        let folder = Folder { sub: "lock", built_in: &["a"], max_bytes: 4, inner: None };
+        let folder = Folder { sub: "lock", built_in: &["a"], max_bytes: 4, inner: None, loose: false };
         assert_eq!(folder.found_in(&d), ["mine"]);
         assert!(folder.path("a").is_none() && folder.path("../x").is_none());
         assert!(folder.path("mine").is_some_and(|p| p.ends_with("lock/mine.toml")));
@@ -423,6 +431,8 @@ mod tests {
         let folder = Folder::of_folders("osk-sounds", &["soft"], "pack.toml");
         assert_eq!(folder.found_in(&d), ["mine"]);
         assert!(folder.path("mine").is_some_and(|p| p.ends_with("osk-sounds/mine/pack.toml")));
+        let either = Folder { sub: "x", built_in: &[], max_bytes: 4, inner: Some("pack.toml"), loose: true };
+        assert_eq!(either.found_in(&d), ["loose", "mine", "soft"], "folders with their file and lone files");
     }
 
     #[test]
