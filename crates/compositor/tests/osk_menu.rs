@@ -39,7 +39,7 @@ fn hangul_held_opens_the_menu_and_its_rows_turn_the_settings() {
     let hangul = compositor.state().osk_hangul;
     hold(&compositor, keys::mobile(Layer::Hangul, "한/영"));
     let s = wait_for("the menu open", || Some(compositor.state()).filter(|s| !s.osk_menu.is_empty()));
-    assert_eq!(names(&s), ["mobile", "key-sound", "key-haptics", "settings"]);
+    assert_eq!(names(&s), ["mobile", "key-sound", "key-haptics", "skin", "settings"]);
     assert_eq!(s.osk_hangul, hangul, "held, 한/영 does not switch");
     let rows: Vec<i32> = s.osk_menu.iter().map(|r| r.rect[1] + r.rect[3]).collect();
     assert!(rows.iter().all(|&bottom| bottom <= 1520 - 35 - 250), "over the keys: {rows:?}");
@@ -50,6 +50,15 @@ fn hangul_held_opens_the_menu_and_its_rows_turn_the_settings() {
     let s = wait_for("open again", || Some(compositor.state()).filter(|s| !s.osk_menu.is_empty()));
     compositor.tap(row(&s, "key-sound"));
     wait_for("key sound on", || compositor.config_text().contains("sound = true").then_some(()));
+
+    // The skin row goes on to the next skin, for this look.
+    let skins = compositor.dir().join("subline/osk-skin");
+    std::fs::create_dir_all(&skins).unwrap();
+    std::fs::write(skins.join("mint.toml"), "version = 1\n[colors.keyboard]\nkey = \"#2a3b36\"\n").unwrap();
+    hold(&compositor, keys::mobile(Layer::Hangul, "한/영"));
+    let s = wait_for("open again", || Some(compositor.state()).filter(|s| !s.osk_menu.is_empty()));
+    compositor.tap(row(&s, "skin"));
+    wait_for("mint for the default look", || compositor.config_text().contains("[look.default]\nkeyboard = \"mint\"").then_some(()));
     assert!(compositor.state().osk_menu.is_empty(), "a row closes it");
 
     // A tap elsewhere closes it and types nothing.
@@ -88,5 +97,5 @@ fn behind_the_lock_the_menu_does_not_open_the_settings_app() {
     up(&compositor);
     hold(&compositor, keys::key(Layer::Latin, "한/영"));
     let s = wait_for("the menu open", || Some(compositor.state()).filter(|s| !s.osk_menu.is_empty()));
-    assert_eq!(names(&s), ["mobile", "key-sound", "key-haptics"]);
+    assert_eq!(names(&s), ["mobile", "key-sound", "key-haptics", "skin"]);
 }

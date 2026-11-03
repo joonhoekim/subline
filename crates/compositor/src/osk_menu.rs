@@ -20,11 +20,13 @@ pub enum Item {
     Mobile,
     KeySound,
     KeyHaptics,
+    /// The next skin for the look in use, the look's own keyboard among them.
+    Skin,
     /// The settings app's keyboard page.
     Settings,
 }
 
-const ITEMS: [Item; 4] = [Item::Mobile, Item::KeySound, Item::KeyHaptics, Item::Settings];
+const ITEMS: [Item; 5] = [Item::Mobile, Item::KeySound, Item::KeyHaptics, Item::Skin, Item::Settings];
 
 /// Between the menu and the screen's sides.
 const SIDE: i32 = 8;
@@ -65,8 +67,12 @@ fn style_key(form: Form) -> &'static str {
 }
 
 impl Item {
-    fn label(self) -> String {
+    fn label(self, s: &Subline) -> String {
         match self {
+            Self::Skin => match s.settings.text("keyboard.skin") {
+                "" => tr!("osk-menu-skin-look"),
+                name => tr!("osk-menu-skin", name = name),
+            },
             Self::Mobile => tr!("osk-menu-mobile"),
             Self::KeySound => tr!("osk-menu-key-sound"),
             Self::KeyHaptics => tr!("osk-menu-key-haptics"),
@@ -80,6 +86,7 @@ impl Item {
             Self::Mobile => "mobile",
             Self::KeySound => "key-sound",
             Self::KeyHaptics => "key-haptics",
+            Self::Skin => "skin",
             Self::Settings => "settings",
         }
     }
@@ -89,6 +96,7 @@ impl Item {
             Self::Mobile => s.osk_form_now().map(|form| s.settings.choice(style_key(form)) == Style::Mobile.name()),
             Self::KeySound => Some(s.settings.flag("keyboard.sound")),
             Self::KeyHaptics => Some(s.settings.flag("haptics.keys")),
+            Self::Skin => None,
             Self::Settings => None,
         }
     }
@@ -184,6 +192,12 @@ impl Subline {
                 let on = self.settings.flag("haptics.keys");
                 self.settings_set(&[("haptics.keys", Value::Bool(!on))]);
             }
+            Item::Skin => {
+                let skins: Vec<String> = std::iter::once(String::new()).chain(subline_config::osk_skin::FOLDER.found()).collect();
+                let now = skins.iter().position(|s| s == self.settings.text("keyboard.skin")).unwrap_or(0);
+                let next = subline_config::intern(&skins[(now + 1) % skins.len()]);
+                self.settings_set(&[("keyboard.skin", Value::Text(next))]);
+            }
             Item::Settings => self.open_settings(Some("osk")),
         }
     }
@@ -201,7 +215,7 @@ impl Subline {
     {
         let open = self.osk_menu_place().map(|(panel, rows, from)| {
             let marks = rows.iter().map(|(_, item)| item.mark(self)).collect();
-            let rows = rows.into_iter().map(|(r, item)| (r, item.label())).collect();
+            let rows = rows.into_iter().map(|(r, item)| (r, item.label(self))).collect();
             let pressed = self.osk.menu.open.as_ref().and_then(|o| o.pressed);
             (self.osk.menu.opened, draw::Menu { panel, title: tr!("osk-menu"), rows, marks, pressed, from })
         });
