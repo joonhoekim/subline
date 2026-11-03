@@ -170,3 +170,42 @@ fn a_window_asking_to_be_maximized_comes_back_to_its_cell_on_the_other_display()
     drop(windows);
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// An editor brings back its windows itself, all under its own name at first and each under its
+/// folder's a moment later, in whatever order: each goes back to the cell its folder was in.
+#[test]
+fn an_editors_windows_go_back_to_their_folders_cells() {
+    let dir = std::env::temp_dir().join(format!("subline-session-titles-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("subline")).unwrap();
+    fs::create_dir_all(dir.join("applications")).unwrap();
+    let folders = ["subline", "nixos-config", "evcp"];
+    let mut cells = vec![r#"{"active":0,"columns":[]}"#.to_owned(); 9];
+    for (i, folder) in folders.iter().enumerate() {
+        cells[3 + i] = format!(r#"{{"active":0,"columns":[{{"app_id":"test.code","width":"full","title":"main.rs - {folder} - Code"}}],"tiles":"leaf"}}"#);
+    }
+    let text = format!(r#"{{"grids":[{{"active":4,"workspaces":[{}],"display":"subline|headless|0","size":[3,3]}}],"widths":{{}},"grid":[3,3]}}"#, cells.join(","));
+    fs::write(dir.join("subline/session.json"), text).unwrap();
+    fs::write(dir.join("applications/test.code.desktop"), "[Desktop Entry]\nType=Application\nName=T\nExec=true\n").unwrap();
+    let compositor = Compositor::start_with("1920x1080", 0, &["--session"], &[("XDG_STATE_HOME", &dir), ("XDG_DATA_HOME", &dir), ("XDG_CONFIG_HOME", &dir)]);
+
+    let mut windows = Vec::new();
+    for _ in folders {
+        let pip = common::client::Pip { title: Some("Code".into()), ..Default::default() };
+        let w = TestWindow::open_pip(&compositor.wayland, "test.code", 0xff303030, pip);
+        wait_for("drawn", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+        windows.push(w);
+    }
+    for (w, folder) in windows.iter().zip(["evcp", "subline", "nixos-config"]) {
+        w.ask_now(common::client::Ask::Title(format!("Welcome - {folder} - Code")));
+    }
+    let cells = |c: &Compositor| c.state().workspaces.iter().map(|w| w.columns.iter().map(|c| c.window.title.clone().unwrap_or_default()).collect::<Vec<_>>().join(",")).collect::<Vec<_>>();
+    let expected: Vec<String> = ["", "", "", "Welcome - subline - Code", "Welcome - nixos-config - Code", "Welcome - evcp - Code", "", "", ""].map(str::to_owned).to_vec();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while cells(&compositor) != expected && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(cells(&compositor), expected, "each window in its folder's cell");
+    drop(windows);
+    let _ = fs::remove_dir_all(&dir);
+}

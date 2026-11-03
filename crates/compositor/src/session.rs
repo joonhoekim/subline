@@ -126,12 +126,22 @@ impl Subline {
         match self.session.window_ready(&mut self.grids, window, &app_id, kept, stay) {
             Ready::Placed(grid) => {
                 tracing::info!(app_id, grid, "restore: back");
-                self.grid_shown_changed(grid)
+                self.grid_shown_changed(grid);
+                self.session.retitled(&mut self.grids, window, |w| ipc_window(w).title);
             }
             Ready::Width(width) => self.layout_mut().set_width(window, width),
             Ready::None => {}
         }
         self.relayout();
+    }
+
+    /// A window back from the last session has its own title now and may trade places.
+    pub fn session_retitled(&mut self, window: &Window) {
+        if self.session.retitled(&mut self.grids, window, |w| ipc_window(w).title) {
+            tracing::info!(app_id = ipc_window(window).app_id, "restore: by its title");
+            self.relayout();
+            self.session_changed();
+        }
     }
 
     pub fn session_changed(&mut self) {
@@ -140,7 +150,7 @@ impl Subline {
         }
         let size = self.layout().grid().map(|(rows, columns)| [rows, columns]);
         let shown = (0..self.displays.list.len()).map(|i| (crate::displays::display_key(&self.displays.list[i].output), self.grid_of_display(i)));
-        let saved = self.session.capture(&self.grids, |w| ipc_window(w).app_id, self.layout().kept(), size, shown);
+        let saved = self.session.capture(&self.grids, |w| ipc_window(w).app_id, |w| ipc_window(w).title, self.layout().kept(), size, shown);
         if !self.session.changed(saved) {
             return;
         }

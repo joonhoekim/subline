@@ -476,6 +476,34 @@ impl<W: PartialEq + Clone> Layout<W> {
         false
     }
 
+    /// `new` stands where `old` stood: its cell, column, width and tile.
+    pub fn replace_window(&mut self, old: &W, new: W) -> bool {
+        let Some(at) = self.place_of(old) else { return false };
+        self.set_window_at(at, new);
+        true
+    }
+
+    /// `a` and `b` trade places, each taking the other's cell, column, width and tile.
+    pub fn swap_windows(&mut self, a: &W, b: &W) -> bool {
+        let Some(at_a) = self.place_of(a) else { return false };
+        let Some(at_b) = self.place_of(b) else { return false };
+        self.set_window_at(at_a, b.clone());
+        self.set_window_at(at_b, a.clone());
+        true
+    }
+
+    fn place_of(&self, window: &W) -> Option<(usize, usize)> {
+        self.workspaces.iter().enumerate().find_map(|(w, ws)| ws.columns.iter().position(|c| &c.window == window).map(|c| (w, c)))
+    }
+
+    fn set_window_at(&mut self, (w, c): (usize, usize), window: W) {
+        let ws = &mut self.workspaces[w];
+        if let Some(leaf) = ws.tiles.as_mut().and_then(|t| t.leaf_mut(c)) {
+            *leaf = window.clone();
+        }
+        ws.columns[c].window = window;
+    }
+
     pub fn focus_window(&mut self, window: &W) -> bool {
         for (wi, ws) in self.workspaces.iter_mut().enumerate() {
             if let Some(index) = ws.columns.iter().position(|c| &c.window == window) {

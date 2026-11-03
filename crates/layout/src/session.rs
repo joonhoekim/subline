@@ -110,6 +110,9 @@ pub struct SavedWorkspace {
 pub struct SavedColumn {
     pub app_id: String,
     pub width: ColumnWidth,
+    /// Its title then, which tells apart the windows of one app.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
 }
 
 /// `grid`, `workspace` and `column` are where it was saved; `at` the workspace it goes to, which
@@ -125,6 +128,7 @@ struct Slot<W> {
     /// What its command runs (`program`).
     program: String,
     width: ColumnWidth,
+    title: Option<String>,
     active: bool,
     focused: bool,
     taken: Option<W>,
@@ -203,7 +207,7 @@ impl<W: PartialEq + Clone> Session<W> {
                 for (c, col) in ws.columns.iter().enumerate() {
                     let Some(command) = command_for(&col.app_id) else { continue };
                     let (active, focused) = (c == ws.active, c == ws.active && w == grid.active);
-                    let slot = Slot { grid: g, workspace: w, column: c, at: target(g, w), app_id: col.app_id.clone(), program: program(&command).to_owned(), width: col.width, active, focused, taken: None };
+                    let slot = Slot { grid: g, workspace: w, column: c, at: target(g, w), app_id: col.app_id.clone(), program: program(&command).to_owned(), width: col.width, title: col.title.clone(), active, focused, taken: None };
                     let started = self.slots.iter().any(|s| s.program == slot.program);
                     self.slots.push(slot);
                     if started {
@@ -230,8 +234,9 @@ impl<W: PartialEq + Clone> Session<W> {
             .collect();
     }
 
+    /// Windows from the last session not back yet.
     pub fn awaiting(&self) -> usize {
-        self.slots.len()
+        self.slots.iter().filter(|s| s.taken.is_none()).count()
     }
 
     /// Whether windows are still awaited back in grid `grid`.
@@ -324,15 +329,56 @@ impl<W: PartialEq + Clone> Session<W> {
                     grids.get_mut(g).focus_workspace_at(at);
                 }
             }
-            self.give_up();
+            // All are back; the slots stay until the wait is over for `retitled`.
+            self.later.clear();
+            self.waiting.clear();
+            self.until = None;
         }
         Ready::Placed(grid)
+    }
+
+    /// Window `window` came back, or has its title (`title_of`) now: it trades places with
+    /// another window of its app whose saved title is more like its own, if the two fit better
+    /// so. Apps that bring back several windows of their own (an editor) give them all one
+    /// title at first and their own a moment later, in whatever order they came.
+    pub fn retitled(&mut self, grids: &mut impl Grids<W>, window: &W, title_of: impl Fn(&W) -> Option<String>) -> bool {
+        let Some(s) = self.slots.iter().position(|s| s.taken.as_ref() == Some(window)) else { return false };
+        let fit = |title: &Option<String>, saved: &Option<String>| title.as_deref().zip(saved.as_deref()).map_or(0, |(t, v)| likeness(t, v));
+        let own = title_of(window);
+        let mut best = None;
+        let mut most = 0;
+        for (t, slot) in self.slots.iter().enumerate() {
+            let Some(other) = slot.taken.as_ref().filter(|_| t != s && slot.app_id == self.slots[s].app_id) else { continue };
+            if grids.grid_of_window(other).is_none() {
+                continue;
+            }
+            let theirs = title_of(other);
+            let gain = fit(&own, &slot.title) + fit(&theirs, &self.slots[s].title) - fit(&own, &self.slots[s].title) - fit(&theirs, &slot.title);
+            if gain > most {
+                (best, most) = (Some(t), gain);
+            }
+        }
+        let Some(t) = best else { return false };
+        let other = self.slots[t].taken.clone().expect("taken");
+        match (grids.grid_of_window(window), grids.grid_of_window(&other)) {
+            (Some(a), Some(b)) if a == b => {
+                grids.get_mut(a).swap_windows(window, &other);
+            }
+            (Some(a), Some(b)) => {
+                grids.get_mut(a).replace_window(window, other.clone());
+                grids.get_mut(b).replace_window(&other, window.clone());
+            }
+            _ => return false,
+        }
+        self.slots[s].taken = Some(other);
+        self.slots[t].taken = Some(window.clone());
+        true
     }
 
     /// The arrangement of `grids` as it would be saved, with the grid each display plugged in
     /// shows (`shown`, by EDID, the main display's first). Workspaces are `kept` in fixed and
     /// grid modes; `size` is the rows and columns of the grid at hand.
-    pub fn capture(&self, grids: &impl Grids<W>, app_id: impl Fn(&W) -> Option<String>, kept: bool, size: Option<[usize; 2]>, shown: impl Iterator<Item = (String, usize)>) -> Saved {
+    pub fn capture(&self, grids: &impl Grids<W>, app_id: impl Fn(&W) -> Option<String>, title: impl Fn(&W) -> Option<String>, kept: bool, size: Option<[usize; 2]>, shown: impl Iterator<Item = (String, usize)>) -> Saved {
         let mut saved = Saved { grid: size, widths: self.saved.widths.clone(), ..Saved::default() };
         for g in 0..grids.len() {
             let Some(home) = grids.home(g).map(str::to_owned) else {
@@ -349,7 +395,7 @@ impl<W: PartialEq + Clone> Session<W> {
                     .filter_map(|c| {
                         let app_id = app_id(&c.window)?;
                         saved.widths.insert(app_id.clone(), c.width);
-                        Some(SavedColumn { app_id, width: c.width })
+                        Some(SavedColumn { app_id, width: c.width, title: title(&c.window) })
                     })
                     .collect();
                 // A shape only fits when every window in it is saved.
@@ -389,6 +435,17 @@ impl<W: PartialEq + Clone> Session<W> {
     pub fn saved(&self) -> &Saved {
         &self.saved
     }
+}
+
+/// How alike two titles are: the same, or by the parts they share (an editor's "file - folder -
+/// app", a browser's "page - app").
+fn likeness(a: &str, b: &str) -> i32 {
+    if a == b {
+        return 100;
+    }
+    let split = |t: &str| t.replace(" — ", " - ").replace(" – ", " - ").replace(" | ", " - ").split(" - ").map(str::trim).filter(|p| !p.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+    let theirs = split(b);
+    split(a).iter().filter(|p| theirs.contains(p)).count() as i32
 }
 
 /// The program `command` runs, without its directory: `/nix/store/…/bin/google-chrome-stable`
@@ -442,7 +499,7 @@ mod tests {
         }
         let app = |w: &u32| Some(format!("app{w}"));
         let mut session = Session::<u32>::default();
-        let saved = session.capture(&grids, app, false, None, [("M".to_owned(), 0)].into_iter());
+        let saved = session.capture(&grids, app, |_| None, false, None, [("M".to_owned(), 0)].into_iter());
         assert!(session.changed(saved.clone()));
         assert!(!session.changed(saved.clone()), "a save is waiting already");
         let saved = Saved::read(&serde_json::to_string(&saved).unwrap()).unwrap();
@@ -472,7 +529,7 @@ mod tests {
             grids.get_mut(0).place(&window, window as usize - 1, 0, ColumnWidth::Half, true);
         }
         let app = |w: &u32| Some(if *w == 3 { "other".to_owned() } else { "browser".to_owned() });
-        let saved = Session::<u32>::default().capture(&grids, app, false, None, [("M".to_owned(), 0)].into_iter());
+        let saved = Session::<u32>::default().capture(&grids, app, |_| None, false, None, [("M".to_owned(), 0)].into_iter());
         let mut again = Numbered::default();
         let mut restore = Session::<u32>::default();
         let commands = restore.start(&saved, &mut again, Some("main".into()), true, false, true, |id| Some(format!("run-{id}")));
@@ -493,7 +550,7 @@ mod tests {
         for window in [1, 2, 3] {
             grids.get_mut(0).place(&window, window as usize - 1, 0, ColumnWidth::Half, true);
         }
-        let saved = Session::<u32>::default().capture(&grids, |_| Some("code".to_owned()), false, None, [("M".to_owned(), 0)].into_iter());
+        let saved = Session::<u32>::default().capture(&grids, |_| Some("code".to_owned()), |_| None, false, None, [("M".to_owned(), 0)].into_iter());
         let mut again = Numbered::default();
         let mut restore = Session::<u32>::default();
         assert_eq!(restore.start(&saved, &mut again, Some("main".into()), true, false, true, |id| Some(format!("run-{id}"))), ["run-code"]);
@@ -508,6 +565,37 @@ mod tests {
     }
 
     #[test]
+    fn an_editors_windows_go_back_to_their_folders_once_they_have_their_titles() {
+        let mut grids = Numbered::default();
+        grids.send_home(0, String::new());
+        for window in [1, 2, 3] {
+            grids.get_mut(0).place(&window, window as usize - 1, 0, ColumnWidth::Full, true);
+        }
+        let folders = ["main.rs - subline - Code", "flake.nix - nixos-config - Code", "service.ts - evcp - Code"];
+        let saved = Session::<u32>::default().capture(&grids, |_| Some("code".to_owned()), |w| Some(folders[*w as usize - 1].to_owned()), false, None, [("M".to_owned(), 0)].into_iter());
+        let saved = Saved::read(&serde_json::to_string(&saved).unwrap()).unwrap();
+        let mut again = Numbered::default();
+        let mut restore = Session::<u32>::default();
+        restore.start(&saved, &mut again, Some("main".into()), true, false, true, |id| Some(format!("run-{id}")));
+        let mut titles: std::collections::HashMap<u32, String> = [11, 12, 13].into_iter().map(|w| (w, "Code".to_owned())).collect();
+        for window in [11, 12, 13] {
+            restore.window_ready(&mut again, &window, "code", false, false);
+            assert!(!restore.retitled(&mut again, &window, |w| titles.get(w).cloned()), "one title for all tells none apart");
+        }
+        let order = |g: &Numbered| g.get(0).workspaces().iter().flat_map(|w| w.columns().iter().map(|c| c.window)).collect::<Vec<u32>>();
+        assert_eq!(order(&again), [11, 12, 13]);
+        // Each its own a moment later: 11 is evcp's, 12 subline's, 13 nixos-config's.
+        for (window, title) in [(11, "Welcome - evcp - Code"), (12, "lib.rs - subline - Code"), (13, "flake.nix - nixos-config - Code")] {
+            titles.insert(window, title.to_owned());
+            restore.retitled(&mut again, &window, |w| titles.get(w).cloned());
+        }
+        assert_eq!(order(&again), [12, 13, 11]);
+        restore.give_up();
+        titles.insert(12, "x - evcp - Code".to_owned());
+        assert!(!restore.retitled(&mut again, &12, |w| titles.get(w).cloned()), "not once the wait is over");
+    }
+
+    #[test]
     fn web_apps_wait_for_the_browser_they_are_started_with() {
         let mut grids = Numbered::default();
         grids.send_home(0, String::new());
@@ -515,7 +603,7 @@ mod tests {
         for window in 1..=4 {
             grids.get_mut(0).place(&window, window as usize - 1, 0, ColumnWidth::Half, true);
         }
-        let saved = Session::<u32>::default().capture(&grids, |w| Some(apps[*w as usize - 1].to_owned()), false, None, [("M".to_owned(), 0)].into_iter());
+        let saved = Session::<u32>::default().capture(&grids, |w| Some(apps[*w as usize - 1].to_owned()), |_| None, false, None, [("M".to_owned(), 0)].into_iter());
         let command = |id: &str| {
             Some(match id {
                 "google-chrome" => "/nix/store/x-chrome/bin/google-chrome-stable".to_owned(),
@@ -551,7 +639,7 @@ mod tests {
         let saved = Saved {
             grids: vec![SavedGrid {
                 active: 0,
-                workspaces: vec![SavedWorkspace { active: 0, columns: vec![SavedColumn { app_id: "org.gnome.Console".into(), width: ColumnWidth::Third }], tiles: None }],
+                workspaces: vec![SavedWorkspace { active: 0, columns: vec![SavedColumn { app_id: "org.gnome.Console".into(), width: ColumnWidth::Third, title: None }], tiles: None }],
                 display: Some("Dell|U2720Q|123".into()),
                 size: None,
             }],
