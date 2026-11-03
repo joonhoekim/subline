@@ -128,3 +128,45 @@ fn the_apps_closing_on_a_shutdown_do_not_empty_the_saved_session() {
     drop((b, c));
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// GTK asks for a window maximized before its first commit when it last saw it so (Nautilus
+/// does). That asks for no configure of its own: the window comes back to its cell on the other
+/// display all the same, not to the display at hand.
+#[test]
+fn a_window_asking_to_be_maximized_comes_back_to_its_cell_on_the_other_display() {
+    let dir = std::env::temp_dir().join(format!("subline-session-maximized-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("subline")).unwrap();
+    fs::create_dir_all(dir.join("applications")).unwrap();
+    let grid = |apps: &[&str], display: &str| {
+        let mut cells = vec![r#"{"active":0,"columns":[]}"#.to_owned(); 9];
+        let columns: Vec<String> = apps.iter().map(|a| format!(r#"{{"app_id":"{a}","width":"full"}}"#)).collect();
+        let tiles = if apps.len() == 2 { r#"{"split":{"ratio":0.5,"first":"leaf","second":"leaf"}}"# } else { r#""leaf""# };
+        cells[4] = format!(r#"{{"active":0,"columns":[{}],"tiles":{tiles}}}"#, columns.join(","));
+        format!(r#"{{"active":4,"workspaces":[{}],"display":"{display}","size":[3,3]}}"#, cells.join(","))
+    };
+    let grids = [grid(&["test.code"], "subline|headless|0"), grid(&["test.web", "test.files"], "subline|headless|1")];
+    let displays = r#"[{"edid":"subline|headless|0","grid":0},{"edid":"subline|headless|1","grid":1}]"#;
+    let text = format!(r#"{{"grids":[{}],"widths":{{}},"grid":[3,3],"displays":{displays}}}"#, grids.join(","));
+    fs::write(dir.join("subline/session.json"), text).unwrap();
+    for app in ["code", "web", "files"] {
+        fs::write(dir.join(format!("applications/test.{app}.desktop")), "[Desktop Entry]\nType=Application\nName=T\nExec=true\n").unwrap();
+    }
+    let compositor = Compositor::start_with("1920x1080,1920x1080", 0, &["--session"], &[("XDG_STATE_HOME", &dir), ("XDG_DATA_HOME", &dir), ("XDG_CONFIG_HOME", &dir)]);
+
+    let mut windows = Vec::new();
+    for app in ["code", "files", "web"] {
+        let pip = common::client::Pip { maximized: app == "files", ..Default::default() };
+        let w = TestWindow::open_pip(&compositor.wayland, &format!("test.{app}"), 0xff303030, pip);
+        wait_for("drawn", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+        windows.push(w);
+    }
+    let counts = |c: &Compositor| c.state().grids.iter().map(|g| g.windows.len()).collect::<Vec<_>>();
+    wait_for("both back", || (counts(&compositor).iter().sum::<usize>() == 3).then_some(()));
+    assert_eq!(counts(&compositor), vec![1, 2], "the file manager in the other display's grid");
+    compositor.send(Request::Grid(2));
+    let cell: Vec<(String, i32)> = compositor.state().workspaces[4].columns.iter().map(|c| (c.window.app_id.clone().unwrap_or_default(), c.tile.map_or(-1, |t| t[0]))).collect();
+    assert_eq!(cell, vec![("test.web".to_owned(), 0), ("test.files".to_owned(), 960)], "side by side as they were");
+    drop(windows);
+    let _ = fs::remove_dir_all(&dir);
+}

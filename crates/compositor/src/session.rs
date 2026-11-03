@@ -124,7 +124,10 @@ impl Subline {
             });
         }
         match self.session.window_ready(&mut self.grids, window, &app_id, kept, stay) {
-            Ready::Placed(grid) => self.grid_shown_changed(grid),
+            Ready::Placed(grid) => {
+                tracing::info!(app_id, grid, "restore: back");
+                self.grid_shown_changed(grid)
+            }
             Ready::Width(width) => self.layout_mut().set_width(window, width),
             Ready::None => {}
         }

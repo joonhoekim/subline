@@ -98,9 +98,19 @@ impl XdgShellHandler for Subline {
     fn fullscreen_request(&mut self, surface: ToplevelSurface, output: Option<wl_output::WlOutput>) {
         match self.window_for_surface(surface.wl_surface()) {
             Some(window) => self.set_fullscreen(&window, true, output.as_ref().and_then(Output::from_resource)),
-            None => {
+            None if surface.is_initial_configure_sent() => {
                 surface.send_configure();
             }
+            None => {}
+        }
+    }
+
+    /// Tiles are never maximized; the app hears its size again. Not before its first commit,
+    /// where GTK asks for a window it last saw maximized: that one is answered by the first
+    /// configure, after the session has put the window back where it was.
+    fn maximize_request(&mut self, surface: ToplevelSurface) {
+        if surface.is_initial_configure_sent() {
+            surface.send_configure();
         }
     }
 

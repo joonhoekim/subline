@@ -113,6 +113,8 @@ pub struct Pip {
     pub framed: bool,
     /// Columns three pixels wide, its colour and black by turns: what a filter softens first.
     pub striped: bool,
+    /// Asks to be maximized before its first commit, as GTK does for a window it last saw so.
+    pub maximized: bool,
 }
 
 /// A solid-color xdg toplevel on its own thread; it redraws at every configured size.
@@ -329,6 +331,9 @@ fn run(
     }
     if let Some(max) = pip.max {
         window.set_max_size(Some((max.0 as u32, max.1 as u32)));
+    }
+    if pip.maximized {
+        window.set_maximized();
     }
     window.commit();
     let dialog_size = dialog.unwrap_or((300, 200));
