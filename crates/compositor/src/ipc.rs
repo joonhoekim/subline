@@ -552,6 +552,7 @@ impl Subline {
             control: None,
             chooser: self.chooser_state(),
             capture: self.capture_state(),
+            region: self.region_state(),
             tray: None,
             clipboard: None,
             attention: self.attention.iter().map(window_id).collect(),

@@ -93,7 +93,7 @@ graph TB
     panel["panel.rs + panel/<br/>그릇·tabs 탭 표 TABS·머리<br/>탭: calendar·monitor(네 모양)·media<br/>tray/: 격자·메뉴·touch·view·ipc<br/>clipboard: 클립보드 기록 패널"]
     notify["notify/<br/>server·model·view·touch·image<br/>attention.rs 주의 요청"]
     cc["control_center/<br/>tiles 타일 표 TILES·items 머리 단추·슬라이더·전원 항목·메뉴의 표<br/>detail 자세히 표 DETAILS·join Wi-Fi 비밀번호<br/>model·view·touch·ipc"]
-    screens2["osk.rs·osd.rs·switcher.rs·indicator.rs·launch.rs·cursor.rs<br/>chooser.rs 화면 공유 고르기<br/>clipboard.rs 클립보드 기록"]
+    screens2["osk.rs·osd.rs·switcher.rs·indicator.rs·launch.rs·cursor.rs<br/>chooser.rs 화면 공유 고르기와 캡처 판<br/>region.rs 캡처의 영역 고르기<br/>clipboard.rs 클립보드 기록"]
     modal["greeter.rs·greetd.rs<br/>lock/: mod 자리·client·own·unlock·model·style·draw·clock·notes·thumb·glance·dots·user·pam<br/>모달"]
     layers["layers.rs<br/>layer 표면"]
   end
@@ -343,7 +343,7 @@ sequenceDiagram
 | `DragIcon` | `dnd.rs` | 전역 `dnd` | |
 | `Osd` | `osd.rs` | 전역 `osd` | |
 | `Switcher` | `switcher.rs` | 전역 `switcher` | |
-| `Chooser` | `chooser.rs` | 전역 `chooser`(제 디스플레이를 든다) | 1 (떠 있는 디스플레이의 모든 손가락) |
+| `Chooser` | `chooser.rs`, `region.rs` | 전역 `chooser`(제 디스플레이를 든다, 영역 고르기 `chooser.region`도) | 1 (떠 있는 디스플레이의 모든 손가락) |
 | `Overlay` | `layers.rs` | 출력의 layer 지도 | 4 |
 | `Strip` | `strip.rs` | `Desk.strip` | (클릭은 `StripClick`. 왼쪽 묶음(홈 동그라미, 디스플레이의 격자들, 번호 상자)은 `left()`가 `StripFacts.maps`에서 계산하고, 그리기·누르기·IPC의 `strip_grids`가 같은 것을 쓴다) |
 | `Panel` | `panel.rs`, `panel/`, `notify/`, `control_center/` | `Desk.shell.panel`, 전역 `notes`·`cc` | 3 |
@@ -486,7 +486,8 @@ graph TB
 | 격자 밖에서 디스플레이의 구석에 떠 있는 창 | **pip** (`pip/`, `Subline.pip`, `pip_*`, 규칙 `subline_config::pip`) | 사람에게 보이는 이름은 "화면 속 화면" |
 | 앱의 상태 아이콘(StatusNotifierItem)과 그 메뉴 | **tray** (제공 층의 `providers::tray`: `Tray`·`Item`·`Menu`·`TrayCommand`, 패널 탭의 `panel/tray/`: `TrayView`) | 항목의 상태는 `providers::tray::Status`(스트립의 `status.rs`와 다르다) |
 | 셸이 찍는 사진의 대상(디스플레이, 모든 디스플레이, 창, 영역) | **shot** (`screenshot.rs`의 `Shot`, `Subline.shots`, IPC `shot`) | 클라이언트가 청하는 복사는 capture(`capture.rs`) |
-| 화면 공유로 무엇을 보낼지 고르는 판 | **chooser** (`chooser.rs`의 `Chooser`, `Subline.chooser`, IPC `choose-share`) | 포털의 것이 아니라 xdpw가 `subline msg`로 부른다 |
+| 화면 공유로 무엇을 보낼지, 캡처로 무엇을 찍을지 고르는 판 | **chooser** (`chooser.rs`의 `Chooser`, `Subline.chooser`, IPC `choose-share`, 동작 `capture`) | 공유는 포털의 것이 아니라 xdpw가 `subline msg`로 부른다. 묻는 쪽이 `Asker::Share`·`Asker::Capture` |
+| 캡처할 사각형을 끌어 고르는 덮개 | **region picker** (`region.rs`의 `RegionPicker`, `chooser.region`, 상태 `region`) | 판이 든다 |
 | 창 하나가 제 디스플레이 전체를 덮음 | **fullscreen** (`Subline.fullscreen`, `fullscreen_in_front`, `strip_covered`) | 칸을 채우는 타일은 **maximize**(`maximize-tile`, `Workspace.maximized`) |
 
 ## 진행

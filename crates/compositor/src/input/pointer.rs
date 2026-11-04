@@ -184,7 +184,8 @@ impl Subline {
             return true;
         }
         let on_layer = self.layer_surface_under(at, self.layers_over(at)).is_some() || self.pip_at(at).is_some();
-        here && !on_layer && (self.desk().shell.view != View::Ribbon || self.desk().shell.panel.kind.is_some() || self.seam_at(at).is_some())
+        let sheet = self.output_at(at).is_some_and(|o| self.chooser.over(&o, std::time::Instant::now()));
+        here && (sheet || (!on_layer && (self.desk().shell.view != View::Ribbon || self.desk().shell.panel.kind.is_some() || self.seam_at(at).is_some())))
     }
 
     pub(super) fn pointer_axis_event<I: InputBackend>(&mut self, event: I::PointerAxisEvent) {

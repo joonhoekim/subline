@@ -29,6 +29,7 @@ action-toggle-keyboard = Show or hide on-screen keyboard
 action-screenshot = Take a screenshot
 action-screenshot-window = Take a screenshot of the window
 action-capture = Screen capture
+action-screenshot-region = Take a screenshot of a region
 action-terminal = Open terminal
 action-restart = Restart compositor
 action-cycle-windows = Switch windows

@@ -208,6 +208,19 @@ pub enum CaptureKind {
     Video,
 }
 
+/// Picking a region for the capture.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RegionState {
+    pub output: String,
+    pub kind: CaptureKind,
+    /// The rectangle drawn so far, x, y, width, height in logical pixels from the display's corner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rect: Option<[i32; 4]>,
+    /// The cancel and take buttons, once there is a rectangle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub buttons: Option<[[i32; 4]; 2]>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CaptureCard {
     pub target: CaptureTarget,
@@ -600,6 +613,8 @@ pub enum Action {
     ScreenshotWindow,
     /// The capture sheet: what to take, a photo or a video.
     Capture,
+    /// Picking a region of the display at hand for a photo.
+    ScreenshotRegion,
     /// In grid mode the focused tile fills its cell, or goes back into the split.
     MaximizeTile,
     /// The focused window to the grid on the display that way, into its current cell.
@@ -831,6 +846,8 @@ pub struct ShellState {
     pub chooser: Option<ChooserState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capture: Option<CaptureState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<RegionState>,
     /// The tray's items and, on the focused display, its tab, while there are items.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tray: Option<TrayState>,

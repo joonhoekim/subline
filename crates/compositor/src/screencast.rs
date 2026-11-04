@@ -5,7 +5,11 @@
 
 use std::{ffi::OsString, path::PathBuf, time::Instant};
 
-use smithay::{output::Output, reexports::calloop::channel};
+use smithay::{
+    output::Output,
+    reexports::calloop::channel,
+    utils::{Logical, Rectangle},
+};
 use subline_i18n::tr;
 
 use crate::state::Subline;
@@ -14,8 +18,8 @@ use crate::state::Subline;
 pub struct Screencast {
     /// The recorder, looked for once.
     program: Option<Option<OsString>>,
-    /// To start on this display once its panel is in.
-    soon: Option<Output>,
+    /// To start on this display, or this part of it, once nothing of the shell's is over it.
+    soon: Option<(Output, Option<Rectangle<i32, Logical>>)>,
     running: Option<Running>,
 }
 
@@ -68,12 +72,13 @@ impl Subline {
         self.request_redraw();
     }
 
-    /// Recording starts on `output` once nothing of the shell's is over it.
-    pub fn screencast_start(&mut self, output: Output) {
+    /// Recording starts on `output`, or the part of it from its corner, once nothing of the
+    /// shell's is over it.
+    pub fn screencast_start_region(&mut self, output: Output, rect: Option<Rectangle<i32, Logical>>) {
         if self.screencast.since().is_some() || !self.screencast.available() {
             return;
         }
-        self.screencast.soon = Some(output);
+        self.screencast.soon = Some((output, rect));
         self.request_redraw();
     }
 
@@ -86,7 +91,7 @@ impl Subline {
             running.wake = Some(next);
             self.wake_at(next);
         }
-        let Some(output) = self.screencast.soon.clone() else { return };
+        let Some((output, rect)) = self.screencast.soon.clone() else { return };
         if self.displays.index(&output).is_some_and(|i| self.panel_of_display(i).kind.is_some()) || self.chooser.over(&output, Instant::now()) {
             return;
         }
@@ -96,7 +101,13 @@ impl Subline {
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let child = std::process::Command::new(&program).arg("-o").arg(output.name()).arg("-f").arg(&path).stdin(std::process::Stdio::null()).spawn();
+        let mut command = std::process::Command::new(&program);
+        match rect {
+            // wf-recorder's geometry is in the layout's logical pixels, as slurp gives it.
+            Some(r) => command.arg("-g").arg(format!("{},{} {}x{}", output.current_location().x + r.loc.x, output.current_location().y + r.loc.y, r.size.w, r.size.h)),
+            None => command.arg("-o").arg(output.name()),
+        };
+        let child = command.arg("-f").arg(&path).stdin(std::process::Stdio::null()).spawn();
         let mut child = match child {
             Ok(child) => child,
             Err(err) => {

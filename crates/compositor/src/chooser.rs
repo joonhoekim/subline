@@ -117,6 +117,8 @@ struct Open {
 #[derive(Default)]
 pub struct Chooser {
     open: Option<Open>,
+    /// Picking a region, after the capture sheet.
+    pub region: crate::region::RegionPicker,
     backdrop: Option<SolidColorBuffer>,
     /// While a display's picture is taken for it.
     hidden: bool,
@@ -238,19 +240,24 @@ impl Open {
 }
 
 impl Chooser {
-    /// Up and not yet answered.
+    /// Up and not yet answered, or picking a region.
     pub fn is_open(&self) -> bool {
-        self.open.as_ref().is_some_and(|o| o.asker.is_some())
+        self.open.as_ref().is_some_and(|o| o.asker.is_some()) || self.region.is_open()
     }
 
-    /// Up, or not yet out of sight on its way down, on `output`.
+    /// Up, or not yet out of sight on its way down, on `output`; or picking a region there.
     pub fn over(&self, output: &Output, now: Instant) -> bool {
-        self.open.as_ref().is_some_and(|o| &o.output == output && (o.asker.is_some() || o.reveal.value(now) > OUT_OF_SIGHT))
+        self.open.as_ref().is_some_and(|o| &o.output == output && (o.asker.is_some() || o.reveal.value(now) > OUT_OF_SIGHT)) || self.region.over(output)
+    }
+
+    pub fn region_output(&self) -> Option<Output> {
+        self.region.at().map(|(o, _)| o)
     }
 
     /// Left out of what is drawn, for a picture of what is under it.
     pub fn hide(&mut self, hidden: bool) {
         self.hidden = hidden;
+        self.region.hide(hidden);
     }
 
     pub fn animating(&self) -> bool {
@@ -268,6 +275,9 @@ impl Chooser {
     }
 
     pub fn claims(&self, output: &Output, event: TouchEvent) -> bool {
+        if self.region.is_open() {
+            return self.region.claims(output, event);
+        }
         let Some(open) = self.open.as_ref().filter(|o| o.asker.is_some()) else { return false };
         match event {
             TouchEvent::Down { .. } => open.touch.is_none() && &open.output == output,
@@ -280,6 +290,9 @@ impl Chooser {
     pub fn touch(&mut self, cx: &mut Cx, t_us: u64, event: TouchEvent) {
         let now = Instant::now();
         let omega = cx.config.spring_omega;
+        if self.region.is_open() {
+            return self.region.touch(cx, event);
+        }
         let Some(open) = &mut self.open else { return };
         tracing::trace!(?event, "screen share picker touch");
         match event {
@@ -356,13 +369,14 @@ impl Chooser {
         R: Renderer + ImportAll + ImportMem,
         R::TextureId: Clone + Send + 'static,
     {
-        let Some(open) = self.open.as_ref().filter(|o| o.output == cx.output && !self.hidden) else { return Vec::new() };
+        let region = self.region.render(cx, draw);
+        let Some(open) = self.open.as_ref().filter(|o| o.output == cx.output && !self.hidden) else { return region };
         let Draw { renderer, paint, icons, scale } = draw;
         let (renderer, scale) = (&mut **renderer, *scale);
         let now = cx.frame;
         let shown = open.reveal.value(now).clamp(0.0, 1.0) as f32;
         let sheet = open.sheet(cx, now);
-        let mut elements = Vec::new();
+        let mut elements = region;
         let title = paint.label(&if open.capture.is_some() { tr!("capture-title") } else { tr!("share-title") }, FONT, pal().white, scale);
         elements.extend(title.shell(renderer, sheet.title, scale, 1.0));
         let mut pills = Vec::new();
@@ -537,6 +551,7 @@ impl Subline {
         if displays.len() > 1 {
             cards.insert(1, Card { share: None, of: Of::All, label: tr!("capture-all"), thumb: None });
         }
+        cards.push(Card { share: None, of: Of::Region(hand.clone()), label: tr!("capture-region"), thumb: None });
         if self.screencast.since().is_some() {
             cards.push(Card { share: None, of: Of::Stop, label: tr!("capture-stop"), thumb: None });
         }
@@ -582,6 +597,12 @@ impl Subline {
 
     /// A key while the sheet is up; whether it is taken.
     pub fn chooser_key(&mut self, sym: Keysym) -> bool {
+        if self.chooser.region.is_open() {
+            let view = self.chooser.region_output().and_then(|o| self.space.output_geometry(&o)).unwrap_or_default();
+            let taken = self.chooser.region.key(sym, view);
+            self.request_redraw();
+            return taken;
+        }
         let omega = self.recognizer.config.spring_omega;
         let Some(key) = key_while_open(sym) else { return false };
         let Some(open) = self.chooser.open.as_mut() else { return false };
@@ -619,6 +640,12 @@ impl Subline {
         if self.lock.locked {
             self.chooser_cancel();
         }
+        if let Some((output, turn)) = self.chooser.region.at()
+            && (self.lock.locked || self.displays.index(&output).is_none() || output.current_transform() != turn)
+        {
+            self.chooser.region.cancel();
+            self.request_redraw();
+        }
         self.chooser.tick(now);
     }
 
@@ -635,6 +662,23 @@ impl Subline {
         let open = self.chooser.open.as_ref()?;
         let here = self.displays.index(&open.output).and_then(|i| self.here(i))?;
         self.chooser.state(&here, Instant::now())
+    }
+
+    /// Picking a region of `output` for `kind`.
+    pub fn region_open(&mut self, output: Output, kind: CaptureKind) {
+        if self.lock.locked || self.chooser.is_open() {
+            return;
+        }
+        let Some(view) = self.space.output_geometry(&output) else { return };
+        self.switcher_cancel();
+        self.chooser.region.open(output.clone(), view, kind);
+        self.queue_redraw(&output);
+    }
+
+    pub fn region_state(&self) -> Option<subline_ipc::RegionState> {
+        let output = self.chooser.region_output()?;
+        let here = self.displays.index(&output).and_then(|i| self.here(i))?;
+        self.chooser.region.state(&here)
     }
 
     pub fn capture_state(&self) -> Option<CaptureState> {

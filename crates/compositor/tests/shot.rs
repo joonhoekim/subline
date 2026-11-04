@@ -164,7 +164,7 @@ fn the_capture_sheet_offers_what_each_kind_can_take() {
     let targets: Vec<CaptureTarget> = sheet.cards.iter().map(|c| c.target.clone()).collect();
     assert_eq!(
         targets,
-        [CaptureTarget::Display("headless".into()), CaptureTarget::All, CaptureTarget::Display("headless-2".into()), CaptureTarget::Window(id)],
+        [CaptureTarget::Display("headless".into()), CaptureTarget::All, CaptureTarget::Display("headless-2".into()), CaptureTarget::Region, CaptureTarget::Window(id)],
         "the display at hand first"
     );
     assert!(c.state().chooser.is_none(), "not the screen share picker");
@@ -172,13 +172,13 @@ fn the_capture_sheet_offers_what_each_kind_can_take() {
     key(&c, V);
     let video = wait_for("video", || c.state().capture.filter(|s| s.kind == CaptureKind::Video));
     let targets: Vec<CaptureTarget> = video.cards.iter().map(|c| c.target.clone()).collect();
-    assert_eq!(targets, [CaptureTarget::Display("headless".into()), CaptureTarget::Display("headless-2".into())], "no window, not every display");
+    assert_eq!(targets, [CaptureTarget::Display("headless".into()), CaptureTarget::Display("headless-2".into()), CaptureTarget::Region], "no window, not every display");
     let [x, y, w_, h] = video.kinds[0];
     c.tap(c.at_px(((x + w_ / 2) as f64, (y + h / 2) as f64)));
-    wait_for("a photo again", || c.state().capture.filter(|s| s.kind == CaptureKind::Photo && s.cards.len() == 4));
+    wait_for("a photo again", || c.state().capture.filter(|s| s.kind == CaptureKind::Photo && s.cards.len() == 5));
 
     // The window's card: the window alone.
-    let [x, y, w_, h] = sheet.cards[3].rect;
+    let [x, y, w_, h] = sheet.cards[4].rect;
     c.tap(c.at_px(((x + w_ / 2) as f64, (y + h / 2) as f64)));
     let window = saved(&home);
     let (width, height, _) = *w.drawn.lock().unwrap();
@@ -235,4 +235,87 @@ fn the_sheet_waits_its_turn_and_goes_away() {
     key(&c, 1);
     wait_for("put away", || c.state().capture.is_none().then_some(()));
     assert!(!c.state().animating || c.state().capture.is_none());
+}
+
+fn region_up(c: &Compositor) -> subline_ipc::RegionState {
+    wait_for("the region picker", || c.state().region)
+}
+
+fn drag_px(c: &Compositor, from: (f64, f64), to: (f64, f64)) {
+    c.replay_finger(&common::drag(c.at_px(from), c.at_px(to), 300));
+}
+
+#[test]
+fn a_region_drawn_moved_and_sized_is_taken() {
+    let home = home("region");
+    let c = Compositor::start_with("952x1520", 0, &[], &[("HOME", &home)]);
+    let _w = open(&c, "test.shot", 0xff3366cc);
+    c.action(Action::ScreenshotRegion);
+    let region = region_up(&c);
+    assert_eq!((region.kind, region.rect, region.buttons), (CaptureKind::Photo, None, None), "nothing drawn yet");
+
+    let rect_is = |what: &str, rect: Option<[i32; 4]>| wait_for(what, || c.state().region.filter(|r| r.rect == rect));
+    drag_px(&c, (100.0, 200.0), (400.0, 500.0));
+    rect_is("drawn", Some([100, 200, 300, 300]));
+    drag_px(&c, (250.0, 350.0), (300.0, 400.0));
+    rect_is("moved by its inside", Some([150, 250, 300, 300]));
+    drag_px(&c, (450.0, 550.0), (500.0, 650.0));
+    rect_is("sized by its corner", Some([150, 250, 350, 400]));
+    drag_px(&c, (10.0, 1300.0), (12.0, 1302.0));
+    rect_is("a slip draws nothing", None);
+    drag_px(&c, (500.0, 650.0), (150.0, 250.0));
+    let region = rect_is("drawn from any corner", Some([150, 250, 350, 400]));
+
+    let [x, y, w, h] = region.buttons.unwrap()[1];
+    c.tap(c.at_px(((x + w / 2) as f64, (y + h / 2) as f64)));
+    let shot = saved(&home);
+    assert_eq!((shot.width, shot.height), (350, 400));
+    wait_for("the picker gone", || c.state().region.is_none().then_some(()));
+    c.wait_still();
+    let now = c.screenshot();
+    assert!(same_part(&shot, &now, (150, 250)), "the screen there, without the shade");
+
+    c.action(Action::ScreenshotRegion);
+    assert_eq!(region_up(&c).rect, Some([150, 250, 350, 400]), "the last one again");
+    key(&c, 1);
+    wait_for("cancelled", || c.state().region.is_none().then_some(()));
+    c.action(Action::ScreenshotRegion);
+    region_up(&c);
+    key(&c, ENTER);
+    let again = saved(&home);
+    assert_eq!((again.width, again.height), (350, 400), "Enter takes it");
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn the_sheets_region_card_records_a_region() {
+    let home = home("region-video");
+    let (recorder, args) = (home.join("recorder"), home.join("args"));
+    std::fs::write(&recorder, format!("#!/bin/sh\nfor a; do last=$a; done\ntrap 'touch \"$last\"; exit 0' INT\necho \"$@\" > '{}'\nwhile :; do sleep 0.05; done\n", args.display())).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&recorder, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let envs: [(&str, &std::path::Path); 2] = [("SUBLINE_RECORDER", &recorder), ("HOME", &home)];
+    let c = Compositor::start_with("952x1520", 0, &[], &envs);
+    c.action(Action::Capture);
+    sheet_up(&c);
+    key(&c, V);
+    let sheet = wait_for("video", || c.state().capture.filter(|s| s.kind == CaptureKind::Video));
+    let card = sheet.cards.iter().find(|c| c.target == CaptureTarget::Region).expect("a region card").rect;
+    c.tap(c.at_px(((card[0] + card[2] / 2) as f64, (card[1] + card[3] / 2) as f64)));
+    let region = region_up(&c);
+    assert_eq!(region.kind, CaptureKind::Video);
+    drag_px(&c, (100.0, 100.0), (500.0, 400.0));
+    wait_for("drawn", || c.state().region.filter(|r| r.rect == Some([100, 100, 400, 300])));
+    key(&c, ENTER);
+    let started = wait_for("the recorder", || std::fs::read_to_string(&args).ok().filter(|a| !a.is_empty()));
+    assert!(started.starts_with("-g 100,100 400x300 -f "), "{started}");
+    wait_for("the red dot", || c.state().status.iter().any(|s| s == "recording").then_some(()));
+    c.action(Action::Capture);
+    sheet_up(&c);
+    key(&c, V);
+    let cards = wait_for("stop only", || c.state().capture.filter(|s| s.kind == CaptureKind::Video)).cards;
+    assert_eq!(cards.iter().map(|c| c.target.clone()).collect::<Vec<_>>(), [CaptureTarget::Stop]);
+    key(&c, ENTER);
+    wait_for("saved and told", || c.state().notification_list.iter().any(|n| n.summary == "화면 녹화를 저장했어요").then_some(()));
+    let _ = std::fs::remove_dir_all(&home);
 }

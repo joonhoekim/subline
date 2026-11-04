@@ -132,6 +132,12 @@ impl Subline {
         if let Some((of, kind)) = self.capture_picked() {
             self.capture_take(of, kind);
         }
+        if let Some((output, rect, kind)) = self.chooser.region.picked() {
+            match kind {
+                CaptureKind::Photo => self.shot_soon(Shot::Region(output, rect)),
+                CaptureKind::Video => self.screencast_start_region(output, Some(rect)),
+            }
+        }
         let Some(shot) = self.shots.soon.clone() else { return };
         let in_picture: Vec<Output> = match &shot {
             Shot::All => self.displays.list.iter().map(|d| d.output.clone()).collect(),
@@ -150,12 +156,11 @@ impl Subline {
     fn capture_take(&mut self, of: Of, kind: CaptureKind) {
         match (of, kind) {
             (Of::Stop, _) => self.screencast_stop(),
-            (Of::Display(output), CaptureKind::Video) => self.screencast_start(output),
+            (Of::Display(output), CaptureKind::Video) => self.screencast_start_region(output, None),
             (Of::Display(output), CaptureKind::Photo) => self.shot_soon(Shot::Display(output)),
             (Of::All, _) => self.shot_soon(Shot::All),
             (Of::Window(window), _) => self.shot_soon(Shot::Window(window)),
-            // TODO: picking the region comes with its overlay.
-            (Of::Region(output), _) => self.shot_soon(Shot::Display(output)),
+            (Of::Region(output), kind) => self.region_open(output, kind),
         }
     }
 

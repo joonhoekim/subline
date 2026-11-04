@@ -113,6 +113,8 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("Mod+Shift+W", "screenshot-window"),
     ("Alt+Print", "screenshot-window"),
     ("Print", "capture"),
+    ("Shift+Print", "screenshot-region"),
+    ("Mod+Shift+A", "screenshot-region"),
     ("Mod+Shift+P", "capture"),
     ("Mod+Escape", "power-menu"),
     ("Mod+V", "clipboard"),
@@ -315,6 +317,12 @@ impl Subline {
             }
             Action::ScreenshotWindow => {
                 self.screenshot_window_soon();
+                false
+            }
+            Action::ScreenshotRegion => {
+                if let Some(output) = self.current_output().or(self.main_output()).cloned() {
+                    self.region_open(output, subline_ipc::CaptureKind::Photo);
+                }
                 false
             }
             Action::Capture => {
