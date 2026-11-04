@@ -117,3 +117,12 @@ AGENTS.md에 한 줄을 더한다: "동작이나 제스처를 더하거나 바�
 - 처음 로그인에 알림으로 권할지, 아무것도 하지 않을지(지금: 알림 한 번).
 - 창이 필요한 단계에서 사람이 홈에서 아무 앱이나 열게 할지, 둘러보기가 연습용 창(셸이 그리는 가짜 창)을 띄울지(지금: 사람이 연다. 1장이 그것을 가르치고, 가짜 창은 그 자체로 낡는 것이 하나 더 생긴다).
 - 장의 구성과 차례(위 표).
+
+## 이어 갈 사람에게 (2026-11-04)
+
+이 갈래(`tutorial`)에는 설계만 있다. 구현은 위 [단계(구현)](#단계구현)의 1부터다.
+
+- 처음 이야기(같은 날, 화면 캡처 작업 전): 튜토리얼은 설정 앱에서 열어도 되고 다른 길도 좋다. 정적 페이지는 쉽게 낡는다는 걱정에, 단계를 데이터로 두고 IPC 상태로 판정하며 headless 시험이 지나가 보는 연습형으로 정했다. 화면 캡처를 먼저 했다: 캡처가 둘러보기의 7장이 되고, 기능이 자리 잡은 뒤에 써야 덜 낡는다.
+- 판정에 쓸 값은 이미 IPC `state`에 있다(2026-11-04 확인): `view`, `whole`, `control_center`, `notifications`, `osk`, `osk_hangul`, `capture`, `control.detail`, 워크스페이스의 `maximized`, 칸의 `width`, `active_workspace`, `grid`, `focused_window`. 이벤트 흐름(`subline msg events`)에 `window-opened`, `focus-changed`, `swipe-ended`, `edge-ended`가 있다. 모양 묶음이 바뀐 것은 상태에 없다(그래서 8장의 그 단계는 읽기).
+- 위 [정할 것](#정할-것)은 사람이 아직 답하지 않았다([주인이 모아 볼 것](../owner-review.md) 60).
+- 손댈 곳: 새 크레이트 `crates/tutorial`(작업 공간 `Cargo.toml`에 더한다), 컴포지터의 표면 표(`surfaces.rs`의 `SURFACES`와 그 순서 시험, [화면 캡처](capture.md)의 `Capture`를 더한 방식 참고), 동작 표(`subline_config::ACTIONS`와 설정 앱 `keys.rs`의 `EVERY`), IPC(`subline-ipc`의 `Request`), 설정 앱 페이지(`crates/settings/src/pages.rs`).
