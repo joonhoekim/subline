@@ -126,6 +126,9 @@ pub struct Subline {
     pub text_inputs: crate::protocols::text_input::TextInputs,
     pub input_method: crate::protocols::input_method::InputMethod,
     pub osk: crate::osk::Osk,
+    /// How far the view was last lifted for the focused text input's cursor, while there was a
+    /// window and a cursor to lift for (IPC tells it).
+    pub text_lift: Option<i32>,
     pub field: Option<crate::field::Field>,
     pub clipboard: crate::clipboard::Clipboard,
     pub greeter: Option<crate::greeter::Greeter>,
@@ -252,6 +255,7 @@ impl Subline {
             perf: Default::default(),
             icons: Default::default(),
             text_inputs: Default::default(),
+            text_lift: None,
             input_method: Default::default(),
             osk: Default::default(),
             field: None,
@@ -603,6 +607,10 @@ impl Subline {
         };
         self.dock_fade_tick(now);
         let mut offset = Point::from((self.desk().motion.0.value(now).round() as i32, self.desk().motion.1.value(now).round() as i32));
+        // Laid out display by display: only the keyboard's (or any, while it shows on none) says.
+        if self.on_osk_display() || self.osk_shown().is_none() {
+            self.text_lift = None;
+        }
         if self.on_osk_display()
             && let (Some(focus), Some((_, Some(cursor)))) = (self.text_inputs.focus().cloned(), self.text_inputs.active())
             && let Some((window, p)) = placements.iter().find(|(w, _)| w.toplevel().unwrap().wl_surface() == &focus)
@@ -612,7 +620,9 @@ impl Subline {
             // further than the window's own bottom: more would not bring it into sight.
             let geometry = window.geometry();
             let bottom = (cursor.loc.y + cursor.size.h).clamp(geometry.loc.y, geometry.loc.y + geometry.size.h);
-            offset.y -= self.osk_shift(origin_y + bottom).round() as i32;
+            let lift = self.osk_shift(origin_y + bottom).round() as i32;
+            offset.y -= lift;
+            self.text_lift = Some(lift);
         }
         if commit {
             tracing::debug!(

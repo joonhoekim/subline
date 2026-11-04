@@ -578,6 +578,31 @@ pub enum ColumnWidth {
     Full,
 }
 
+/// The focused surface's text input, as the shell has it: to tell why the keyboard does or does
+/// not come up for an app, and why the view is or is not lifted over it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TextInputState {
+    /// The window whose surface has the keyboard focus, if it is a window's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_id: Option<String>,
+    /// How many text inputs the focused client made.
+    pub inputs: u32,
+    /// One of them is enabled: the app has a field to type into.
+    pub enabled: bool,
+    /// The enabled one's cursor, surface-local: x, y, width, height.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<[i32; 4]>,
+    /// Its content purpose and hints, as the protocol names them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hints: Vec<String>,
+    /// How far the view is lifted for its cursor, logical pixels; None while the focused window
+    /// is not one laid out on the keyboard's display with a cursor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lift: Option<i32>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShellState {
     /// In grid mode the cells, row by row.
@@ -615,6 +640,9 @@ pub struct ShellState {
     /// The on-screen keyboard's menu, while it is open: its rows by name, where they are.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub osk_menu: Vec<ControlHit>,
+    /// What the app with the keyboard focus says through text-input, while a surface has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_input: Option<TextInputState>,
     pub notification_list: Vec<Notification>,
     /// The notification on the banner, while it is out.
     pub banner: Option<u32>,

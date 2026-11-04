@@ -604,6 +604,12 @@ fn a_cursor_out_of_its_window_lifts_it_no_more_than_one_at_its_bottom() {
     // A terminal looking back in its history has its cursor far below the rows it shows.
     let far = place((0, height as i32 * 3, 10, 20));
     assert_eq!(far, at_bottom);
+
+    let text = compositor.state().text_input.expect("a surface has the focus");
+    assert_eq!(text.app_id.as_deref(), Some("test.typing"));
+    assert!(text.enabled && text.inputs == 1, "{text:?}");
+    assert_eq!(text.cursor, Some([0, height as i32 * 3, 10, 20]));
+    assert!(text.lift.is_some_and(|l| l > 0), "lifted: {text:?}");
 }
 
 #[test]
