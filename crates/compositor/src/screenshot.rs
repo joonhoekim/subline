@@ -64,7 +64,8 @@ pub enum Shot {
     Region(Output, Rectangle<i32, Logical>),
 }
 
-type Saved = (PathBuf, Result<(u32, u32), String>);
+/// A picture written, and its PNG for the clipboard.
+type Saved = (PathBuf, Result<std::sync::Arc<Vec<u8>>, String>);
 type Job = (PathBuf, Vec<u8>, (u32, u32));
 
 #[derive(Default)]
@@ -190,7 +191,8 @@ impl Subline {
             let (done, source) = smithay::reexports::calloop::channel::channel::<Saved>();
             let inserted = self.loop_handle.insert_source(source, |event, _, state| {
                 if let smithay::reexports::calloop::channel::Event::Msg((path, result)) = event {
-                    state.screenshot_done(path, result.map(|_| ()));
+                    let result = result.map(|png| state.clipboard_set_png(png));
+                    state.screenshot_done(path, result);
                 }
             });
             if inserted.is_err() {
@@ -200,7 +202,7 @@ impl Subline {
             }
             std::thread::spawn(move || {
                 for (path, rgba, size) in pending {
-                    let written = save_png(&path, &rgba, size).map(|()| size);
+                    let written = encode_png(&rgba, size).and_then(|png| write_aside(&path, &png).map(|()| std::sync::Arc::new(png)));
                     if done.send((path, written)).is_err() {
                         return;
                     }
@@ -327,14 +329,30 @@ fn blit(canvas: &mut [u8], into: Size<i32, Physical>, rgba: &[u8], size: Size<i3
     }
 }
 
+pub fn save_png(path: &Path, rgba: &[u8], size: (u32, u32)) -> Result<(), String> {
+    write_aside(path, &encode_png(rgba, size)?)
+}
+
 /// Written aside and renamed, so no one reads half a picture; its folder made if need be.
-pub fn save_png(path: &Path, rgba: &[u8], (w, h): (u32, u32)) -> Result<(), String> {
+fn write_aside(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
     let part = path.with_extension("png.part");
-    write_png(&part, rgba, w, h)?;
+    std::fs::write(&part, bytes).map_err(|e| format!("{}: {e}", part.display()))?;
     std::fs::rename(&part, path).map_err(|e| e.to_string())
+}
+
+fn encode_png(rgba: &[u8], (w, h): (u32, u32)) -> Result<Vec<u8>, String> {
+    let mut png = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut png, w, h);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
+        writer.write_image_data(rgba).map_err(|e| e.to_string())?;
+    }
+    Ok(png)
 }
 
 /// A pixman image's pixels as RGBA rows from the top.

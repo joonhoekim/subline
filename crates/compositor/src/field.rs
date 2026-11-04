@@ -162,14 +162,20 @@ impl Subline {
 
     /// The shell owns the clipboard, holding `text`.
     pub fn clipboard_set(&mut self, text: String) {
-        set_data_device_selection(&self.display_handle, &self.seat, TEXT_TYPES.iter().map(|t| t.to_string()).collect(), text);
+        set_data_device_selection(&self.display_handle, &self.seat, TEXT_TYPES.iter().map(|t| t.to_string()).collect(), Held::Text(text));
+    }
+
+    /// The shell owns the clipboard, holding a picture.
+    pub fn clipboard_set_png(&mut self, png: std::sync::Arc<Vec<u8>>) {
+        set_data_device_selection(&self.display_handle, &self.seat, vec!["image/png".to_owned()], Held::Png(png));
     }
 
     /// On one line: ours at once, an app's once it has written it through a pipe.
     fn field_paste(&mut self) {
-        if let Some(text) = current_data_device_selection_userdata(&self.seat).map(|t| t.clone()) {
-            self.field_insert(&text);
-            return;
+        match current_data_device_selection_userdata(&self.seat).map(|t| t.clone()) {
+            Some(Held::Text(text)) => return self.field_insert(&text),
+            Some(Held::Png(_)) => return,
+            None => {}
         }
         let Ok((read, write)) = std::io::pipe() else { return };
         let requested = TEXT_TYPES.iter().any(|t| request_data_device_client_selection(&self.seat, t.to_string(), write.try_clone().unwrap().into()).is_ok());
@@ -207,8 +213,19 @@ impl Subline {
 
 const TEXT_TYPES: [&str; 5] = ["text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "TEXT", "STRING"];
 
-pub fn send_selection(text: String, fd: std::os::fd::OwnedFd) {
+/// What the shell holds on the clipboard.
+#[derive(Debug, Clone)]
+pub enum Held {
+    Text(String),
+    Png(std::sync::Arc<Vec<u8>>),
+}
+
+pub fn send_selection(held: Held, fd: std::os::fd::OwnedFd) {
     std::thread::spawn(move || {
-        let _ = std::fs::File::from(fd).write_all(text.as_bytes());
+        let bytes: &[u8] = match &held {
+            Held::Text(text) => text.as_bytes(),
+            Held::Png(png) => png,
+        };
+        let _ = std::fs::File::from(fd).write_all(bytes);
     });
 }

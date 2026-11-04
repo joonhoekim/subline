@@ -177,6 +177,10 @@ fn key(c: &Compositor, code: u32) {
 
 /// What the clipboard holds, as a clipboard manager reads it.
 fn clipboard_text(c: &Compositor) -> String {
+    String::from_utf8(clipboard_read(c, TEXT)).unwrap()
+}
+
+fn clipboard_read(c: &Compositor, mime: &str) -> Vec<u8> {
     let mut reader = Client::connect(c);
     let qh = reader.queue.handle();
     let manager: ExtDataControlManagerV1 = reader.bind(1);
@@ -185,12 +189,12 @@ fn clipboard_text(c: &Compositor) -> String {
     reader.until("the selection", |s| s.selection.is_some());
     let offer = reader.state.selection.clone().unwrap();
     let (mut rx, tx) = std::io::pipe().unwrap();
-    offer.receive(TEXT.into(), tx.as_fd());
+    offer.receive(mime.into(), tx.as_fd());
     drop(tx);
     reader.roundtrip();
-    let mut text = String::new();
-    std::io::Read::read_to_string(&mut rx, &mut text).unwrap();
-    text
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(&mut rx, &mut bytes).unwrap();
+    bytes
 }
 
 #[test]
@@ -461,4 +465,19 @@ fn control_centers_button_hands_over_to_the_history() {
     c.action(Action::ControlCenter);
     c.wait_still();
     assert!(!c.cc().hits.iter().any(|h| h.name == "button:clipboard"), "hidden while nothing is kept");
+}
+
+#[test]
+fn a_screenshot_goes_on_the_clipboard_too() {
+    let home = std::env::temp_dir().join(format!("subline-clip-shot-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::create_dir_all(&home).unwrap();
+    let c = Compositor::start_with("952x1520", 0, &[], &[("HOME", &home)]);
+    c.send(Request::Action(subline_ipc::Action::Screenshot));
+    wait_for("saved and told", || c.state().notification_list.iter().any(|n| n.summary == "스크린샷을 저장했어요").then_some(()));
+    let png = clipboard_read(&c, "image/png");
+    let info = png::Decoder::new(std::io::Cursor::new(png)).read_info().unwrap().info().clone();
+    assert_eq!((info.width, info.height), (952, 1520));
+    assert!(texts(&c).is_empty(), "a picture is not kept in the history");
+    let _ = std::fs::remove_dir_all(&home);
 }

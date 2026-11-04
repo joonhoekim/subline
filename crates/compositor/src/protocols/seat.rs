@@ -51,14 +51,14 @@ impl PointerConstraintsHandler for Subline {
 }
 
 impl SelectionHandler for Subline {
-    type SelectionUserData = String;
+    type SelectionUserData = crate::field::Held;
 
     fn new_selection(&mut self, ty: smithay::wayland::selection::SelectionTarget, source: Option<smithay::wayland::selection::SelectionSource>, _seat: Seat<Self>) {
         self.clipboard_new_selection(ty, source);
     }
 
-    fn send_selection(&mut self, _ty: smithay::wayland::selection::SelectionTarget, _mime_type: String, fd: std::os::fd::OwnedFd, _seat: Seat<Self>, text: &String) {
-        crate::field::send_selection(text.clone(), fd);
+    fn send_selection(&mut self, _ty: smithay::wayland::selection::SelectionTarget, _mime_type: String, fd: std::os::fd::OwnedFd, _seat: Seat<Self>, held: &crate::field::Held) {
+        crate::field::send_selection(held.clone(), fd);
     }
 }
 
