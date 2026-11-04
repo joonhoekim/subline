@@ -110,6 +110,8 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("Mod+F", "maximize-tile"),
     ("F11", "toggle-fullscreen"),
     ("Mod+Shift+S", "screenshot"),
+    ("Mod+Shift+W", "screenshot-window"),
+    ("Alt+Print", "screenshot-window"),
     ("Mod+Escape", "power-menu"),
     ("Mod+V", "clipboard"),
     ("Alt+Tab", "cycle-windows"),
@@ -307,6 +309,10 @@ impl Subline {
             }
             Action::Screenshot => {
                 self.screenshot_soon();
+                false
+            }
+            Action::ScreenshotWindow => {
+                self.screenshot_window_soon();
                 false
             }
             Action::Terminal => {

@@ -8,20 +8,30 @@ use smithay::{
     backend::{
         allocator::Fourcc,
         renderer::{
-            Bind, ExportMem, Offscreen, TextureMapping,
-            damage::OutputDamageTracker,
-            gles::{GlesRenderer, GlesTarget, GlesTexture},
-            pixman::PixmanRenderer,
+        ExportMem, TextureMapping,
+        element::{
+            AsRenderElements,
+            surface::WaylandSurfaceRenderElement,
+            utils::{Relocate, RelocateRenderElement},
         },
+        gles::{GlesMapping, GlesRenderer, GlesTarget},
+        pixman::PixmanRenderer,
     },
+    },
+    desktop::Window,
     output::Output,
-    reexports::pixman::{FormatCode, Image},
-    utils::{Physical, Rectangle, Size, Transform},
+    reexports::pixman::Image,
+    utils::{Logical, Physical, Point, Rectangle, Size, Transform},
 };
 
 use subline_i18n::tr;
+use subline_ipc::ShotTarget;
 
-use crate::{render::clear, state::Subline};
+use crate::{
+    capture::ReadBack,
+    state::{Subline, window_id},
+};
+
 
 /// An XDG user directory (`PICTURES`, `VIDEOS`), or `fallback` under home.
 pub fn user_dir(name: &str, fallback: &str) -> PathBuf {
@@ -35,41 +45,91 @@ pub fn user_dir(name: &str, fallback: &str) -> PathBuf {
         .unwrap_or_else(|| home.join(fallback))
 }
 
-fn screenshot_path() -> PathBuf {
+pub fn screenshot_path() -> PathBuf {
     let pictures = user_dir("PICTURES", "Pictures");
     let stamp = crate::time::stamp();
     pictures.join("Screenshots").join(format!("Screenshot from {stamp}.png"))
 }
 
+/// What a picture is of.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Shot {
+    Display(Output),
+    /// Every display as they lie, at the largest scale among them.
+    All,
+    /// The window alone, upright at its display's scale.
+    Window(Window),
+    /// Part of a display, in logical pixels from its corner.
+    Region(Output, Rectangle<i32, Logical>),
+}
+
+type Saved = (PathBuf, Result<(u32, u32), String>);
+type Job = (PathBuf, Vec<u8>, (u32, u32));
+
+#[derive(Default)]
+pub struct Shots {
+    /// Asked for from the shell: taken once no panel is in its picture.
+    soon: Option<Shot>,
+    /// For this display's next frame to take.
+    due: Option<(Output, Shot, PathBuf)>,
+    /// Hands pictures to the thread that writes them, whose answer comes back here.
+    saver: Option<std::sync::mpsc::Sender<Job>>,
+}
+
 impl Subline {
+    /// The display at hand, once its panel is in.
     pub fn screenshot_soon(&mut self) {
-        self.cc.screenshot = self.current_output().or(self.main_output()).cloned();
+        if let Some(output) = self.current_output().or(self.main_output()).cloned() {
+            self.shot_soon(Shot::Display(output));
+        }
+    }
+
+    /// The window with the keyboard, or the display at hand without one.
+    pub fn screenshot_window_soon(&mut self) {
+        match self.layout().active_window().cloned() {
+            Some(window) => self.shot_soon(Shot::Window(window)),
+            None => self.screenshot_soon(),
+        }
+    }
+
+    pub fn shot_soon(&mut self, shot: Shot) {
+        self.shots.soon = Some(shot);
         self.request_redraw();
     }
 
-    /// A screenshot asked for from the control center is taken once the panel is closed, by the
+    /// The display whose frame takes `shot`.
+    fn shot_display(&self, shot: &Shot) -> Option<Output> {
+        match shot {
+            Shot::Display(output) | Shot::Region(output, _) => Some(output.clone()),
+            Shot::Window(window) => self.display_showing(window).or_else(|| self.output_of(window)),
+            Shot::All => None,
+        }
+        .or_else(|| self.current_output().or(self.main_output()).cloned())
+    }
+
+    /// A shot asked for from the shell is taken once the panels in its picture are in, by the
     /// display's next frame: the backend draws it as it draws the screen (on the device windows
     /// are GPU buffers).
     pub fn screenshot_tick(&mut self) {
-        let clear = |s: &Self, output: &Output| s.displays.index(output).is_none_or(|i| s.panel_of_display(i).kind.is_none());
-        if let Some(output) = self.cc.screenshot.clone().filter(|o| clear(self, o)) {
-            self.cc.screenshot = None;
-            self.screenshot_request = Some((output.clone(), screenshot_path()));
+        let Some(shot) = self.shots.soon.clone() else { return };
+        let panel = |s: &Self, output: &Output| s.displays.index(output).is_some_and(|i| s.panel_of_display(i).kind.is_some());
+        let in_picture: Vec<Output> = match &shot {
+            Shot::All => self.displays.list.iter().map(|d| d.output.clone()).collect(),
+            shot => self.shot_display(shot).into_iter().collect(),
+        };
+        if in_picture.iter().any(|o| panel(self, o)) {
+            return;
+        }
+        self.shots.soon = None;
+        if let Some(output) = self.shot_display(&shot) {
+            self.shots.due = Some((output.clone(), shot, screenshot_path()));
             self.queue_redraw(&output);
         }
     }
 
-    /// The screenshot `output`'s frame is to take.
-    pub fn screenshot_due(&mut self, output: &Output) -> Option<PathBuf> {
-        self.screenshot_request.take_if(|(o, _)| o == output).map(|(_, path)| path)
-    }
-
-    /// `screenshot` of the display named, its folder made if need be.
-    pub fn screenshot_to(&mut self, path: &Path, name: &str) -> Result<(), String> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        }
-        self.screenshot(path, Some(name))
+    /// The shot `output`'s frame is to take.
+    pub fn screenshot_due(&mut self, output: &Output) -> Option<(Shot, PathBuf)> {
+        self.shots.due.take_if(|(o, _, _)| o == output).map(|(_, shot, path)| (shot, path))
     }
 
     pub fn screenshot_done(&mut self, path: PathBuf, result: Result<(), String>) {
@@ -88,90 +148,145 @@ impl Subline {
     /// `rgba` (`size`) written to `path` on a thread of its own, so a large PNG does not hold the
     /// frame up; the notice comes when it is written.
     pub fn screenshot_save(&mut self, path: PathBuf, rgba: Vec<u8>, size: (u32, u32)) {
-        if self.screenshot_saver.is_none() {
-            let (jobs, pending) = std::sync::mpsc::channel::<(PathBuf, Vec<u8>, (u32, u32))>();
-            let (done, source) = smithay::reexports::calloop::channel::channel::<(PathBuf, Result<(), String>)>();
+        if self.shots.saver.is_none() {
+            let (jobs, pending) = std::sync::mpsc::channel::<Job>();
+            let (done, source) = smithay::reexports::calloop::channel::channel::<Saved>();
             let inserted = self.loop_handle.insert_source(source, |event, _, state| {
                 if let smithay::reexports::calloop::channel::Event::Msg((path, result)) = event {
-                    state.screenshot_done(path, result);
+                    state.screenshot_done(path, result.map(|_| ()));
                 }
             });
             if inserted.is_err() {
-                let result = write_png(&path, &rgba, size.0, size.1);
+                let result = save_png(&path, &rgba, size);
                 self.screenshot_done(path, result);
                 return;
             }
             std::thread::spawn(move || {
-                for (path, rgba, (w, h)) in pending {
-                    // Written aside and renamed, so no one reads half a picture.
-                    let part = path.with_extension("png.part");
-                    let made = path.parent().map_or(Ok(()), |dir| std::fs::create_dir_all(dir).map_err(|e| e.to_string()));
-                    let written = made.and_then(|()| write_png(&part, &rgba, w, h)).and_then(|()| std::fs::rename(&part, &path).map_err(|e| e.to_string()));
-                    if done.send((path.clone(), written)).is_err() {
+                for (path, rgba, size) in pending {
+                    let written = save_png(&path, &rgba, size).map(|()| size);
+                    if done.send((path, written)).is_err() {
                         return;
                     }
                 }
             });
-            self.screenshot_saver = Some(jobs);
+            self.shots.saver = Some(jobs);
         }
-        if let Some(saver) = &self.screenshot_saver {
+        if let Some(saver) = &self.shots.saver {
             let _ = saver.send((path, rgba, size));
         }
     }
 
-    /// Renders on the CPU from the clients' shm buffers, so it works the same under every backend.
-    /// The main display, or the one named, upright whatever the rotation.
-    pub fn screenshot(&mut self, path: &Path, name: Option<&str>) -> Result<(), String> {
-        let (rgba, (w, h)) = self.screenshot_rgba(name)?;
-        write_png(path, &rgba, w, h)
+    /// `shot` drawn by `renderer` as the screen is drawn now: RGBA rows from the top, and the size.
+    pub fn shot_with<R: ReadBack>(&mut self, renderer: &mut R, shot: &Shot) -> Result<(Vec<u8>, (u32, u32)), String>
+    where
+        R::TextureId: Clone + Send + 'static,
+    {
+        let pixels = |rgba: Vec<u8>, size: Size<i32, Physical>| (rgba, (size.w as u32, size.h as u32));
+        match shot {
+            // Upright: a turned display's picture is its mode turned.
+            Shot::Display(output) => {
+                let mode = output.current_mode().ok_or("the display has no mode")?.size;
+                let size = output.current_transform().transform_size(mode);
+                let scale = output.current_scale().fractional_scale();
+                let elements = self.output_elements(renderer, output, scale);
+                Ok(pixels(renderer.read_back(size, scale, Transform::Normal, &elements)?, size))
+            }
+            Shot::Region(output, rect) => {
+                let view = self.space.output_geometry(output).ok_or("no such display")?;
+                let rect = rect.intersection(Rectangle::from_size(view.size)).filter(|r| !r.is_empty()).ok_or("the region is not on the display")?;
+                let scale = output.current_scale().fractional_scale();
+                let px = rect.to_physical_precise_round(scale);
+                let elements: Vec<_> =
+                    self.output_elements(renderer, output, scale).into_iter().map(|e| RelocateRenderElement::from_element(e, Point::default() - px.loc, Relocate::Relative)).collect();
+                Ok(pixels(renderer.read_back(px.size, scale, Transform::Normal, &elements)?, px.size))
+            }
+            Shot::Window(window) => {
+                if self.lock.locked {
+                    return Err("the session is locked".into());
+                }
+                let scale = self.output_of(window).map_or(1.0, |o| o.current_scale().fractional_scale());
+                let geometry = window.geometry();
+                let size = geometry.size.to_f64().to_physical(scale).to_i32_round::<i32>();
+                if size.w <= 0 || size.h <= 0 {
+                    return Err("the window has no size".into());
+                }
+                let at = Point::<i32, Logical>::default() - geometry.loc;
+                let elements: Vec<WaylandSurfaceRenderElement<R>> = window.render_elements(renderer, at.to_physical_precise_round(scale), scale.into(), 1.0);
+                Ok(pixels(renderer.read_back(size, scale, Transform::Normal, &elements)?, size))
+            }
+            Shot::All => {
+                // Where each lies in the layout: in the space the displays' views lie apart.
+                let views: Vec<(Output, Rectangle<i32, Logical>)> = self
+                    .displays
+                    .list
+                    .iter()
+                    .filter_map(|d| Some((d.output.clone(), Rectangle::new(d.output.current_location(), self.space.output_geometry(&d.output)?.size))))
+                    .collect();
+                let bounds = views.iter().map(|(_, v)| *v).reduce(|a, b| a.merge(b)).ok_or("no display")?;
+                let scale = views.iter().map(|(o, _)| o.current_scale().fractional_scale()).fold(1.0, f64::max);
+                let size = bounds.size.to_f64().to_physical(scale).to_i32_round::<i32>();
+                let mut canvas = vec![0u8; size.w as usize * size.h as usize * 4];
+                for (output, view) in views {
+                    let at = (view.loc - bounds.loc).to_f64().to_physical(scale).to_i32_round::<i32>();
+                    let px = view.size.to_f64().to_physical(scale).to_i32_round::<i32>();
+                    let elements = self.output_elements(renderer, &output, scale);
+                    let rgba = renderer.read_back(px, scale, Transform::Normal, &elements)?;
+                    blit(&mut canvas, size, &rgba, px, at);
+                }
+                Ok(pixels(canvas, size))
+            }
+        }
     }
 
-    /// As `screenshot`, the pixels.
-    pub fn screenshot_rgba(&mut self, name: Option<&str>) -> Result<(Vec<u8>, (u32, u32)), String> {
-        let output = match name {
-            Some(name) => self.displays.named(name).ok_or_else(|| format!("no display {name}"))?,
-            None => self.main_output().ok_or("no output")?.clone(),
-        };
-        // Upright, as screenshot_gles: a turned display's picture is the mode turned.
-        let size = output.current_transform().transform_size(output.current_mode().ok_or("output has no mode")?.size);
-        let scale = output.current_scale().fractional_scale();
-        let (w, h) = (size.w as usize, size.h as usize);
-
+    /// `shot` with a renderer of its own, drawn on the CPU from the clients' shm buffers, so it
+    /// works the same under every backend.
+    pub fn shot_cpu(&mut self, shot: &Shot) -> Result<(Vec<u8>, (u32, u32)), String> {
         let mut renderer = PixmanRenderer::new().map_err(|e| e.to_string())?;
-        let mut image = Image::new(FormatCode::A8R8G8B8, w, h, true).map_err(|_| "pixman image")?;
-        {
-            let mut framebuffer = renderer.bind(&mut image).map_err(|e| e.to_string())?;
-            let elements = self.output_elements(&mut renderer, &output, scale);
-            let mut damage = OutputDamageTracker::new(size, scale, Transform::Normal);
-            damage.render_output(&mut renderer, &mut framebuffer, 0, &elements, clear()).map_err(|e| format!("{e:?}"))?;
-        }
-        Ok((pixman_rgba(&image), (w as u32, h as u32)))
+        self.shot_with(&mut renderer, shot)
     }
 
-    /// The frame as the GPU draws it, windows' dmabufs included, upright whatever the rotation.
-    pub fn screenshot_gles(&mut self, renderer: &mut GlesRenderer, output: &Output, path: &Path) -> Result<(), String> {
-        let (rgba, (w, h)) = self.screenshot_gles_rgba(renderer, output)?;
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        }
-        write_png(path, &rgba, w, h)
+    /// The `subline msg shot` target as things are now.
+    pub fn shot_target(&self, target: &ShotTarget) -> Result<Shot, String> {
+        let named = |name: &str| self.displays.named(name).ok_or_else(|| format!("no display {name}"));
+        Ok(match target {
+            ShotTarget::Display(Some(name)) => Shot::Display(named(name)?),
+            ShotTarget::Display(None) => Shot::Display(self.current_output().or(self.main_output()).cloned().ok_or("no display")?),
+            ShotTarget::All => Shot::All,
+            ShotTarget::Window(Some(id)) => Shot::Window(self.grids.windows().chain(self.pip.windows()).find(|w| window_id(w) == *id).cloned().ok_or_else(|| format!("no window {id}"))?),
+            ShotTarget::Window(None) => Shot::Window(self.layout().active_window().cloned().ok_or("no window has the keyboard")?),
+            ShotTarget::Region { output, rect: [x, y, w, h] } => {
+                if *w <= 0 || *h <= 0 {
+                    return Err("the region is empty".into());
+                }
+                Shot::Region(named(output)?, Rectangle::new((*x, *y).into(), (*w, *h).into()))
+            }
+        })
     }
+}
 
-    /// As `screenshot_gles`, the pixels.
-    pub fn screenshot_gles_rgba(&mut self, renderer: &mut GlesRenderer, output: &Output) -> Result<(Vec<u8>, (u32, u32)), String> {
-        let mode = output.current_mode().ok_or("output has no mode")?.size;
-        let size = output.current_transform().transform_size(mode);
-        let scale = output.current_scale().fractional_scale();
-        let elements = self.output_elements(renderer, output, scale);
-        let mut texture: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, (size.w, size.h).into()).map_err(|e| e.to_string())?;
-        let rgba = {
-            let mut target = renderer.bind(&mut texture).map_err(|e| e.to_string())?;
-            let mut damage = OutputDamageTracker::new(size, scale, Transform::Normal);
-            damage.render_output(renderer, &mut target, 0, &elements, clear()).map_err(|e| format!("{e:?}"))?;
-            gles_rgba(renderer, &target, size)?
-        };
-        Ok((rgba, (size.w as u32, size.h as u32)))
+/// `rgba` (`size`) put into `canvas` (`into`) at `at`, what falls outside left out.
+fn blit(canvas: &mut [u8], into: Size<i32, Physical>, rgba: &[u8], size: Size<i32, Physical>, at: Point<i32, Physical>) {
+    let x0 = at.x.max(0);
+    let x1 = (at.x + size.w).min(into.w);
+    if x1 <= x0 {
+        return;
     }
+    for y in at.y.max(0)..(at.y + size.h).min(into.h) {
+        let from = (((y - at.y) * size.w + (x0 - at.x)) * 4) as usize;
+        let to = ((y * into.w + x0) * 4) as usize;
+        let n = ((x1 - x0) * 4) as usize;
+        canvas[to..to + n].copy_from_slice(&rgba[from..from + n]);
+    }
+}
+
+/// Written aside and renamed, so no one reads half a picture; its folder made if need be.
+pub fn save_png(path: &Path, rgba: &[u8], (w, h): (u32, u32)) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    let part = path.with_extension("png.part");
+    write_png(&part, rgba, w, h)?;
+    std::fs::rename(&part, path).map_err(|e| e.to_string())
 }
 
 /// A pixman image's pixels as RGBA rows from the top.
@@ -192,9 +307,14 @@ pub fn pixman_rgba(image: &Image<'static, 'static>) -> Vec<u8> {
 /// What the bound `target` holds, `size` from its corner, as RGBA rows from the top.
 pub fn gles_rgba(renderer: &mut GlesRenderer, target: &GlesTarget<'_>, size: Size<i32, Physical>) -> Result<Vec<u8>, String> {
     let mapping = renderer.copy_framebuffer(target, Rectangle::from_size((size.w, size.h).into()), Fourcc::Abgr8888).map_err(|e| e.to_string())?;
+    rows_from_top(renderer, &mapping, size)
+}
+
+/// A read back `mapping` (`size`) as RGBA rows from the top.
+pub fn rows_from_top(renderer: &mut GlesRenderer, mapping: &GlesMapping, size: Size<i32, Physical>) -> Result<Vec<u8>, String> {
     // GL reads rows bottom up; a mapping already flipped is the other way round.
     let flipped = mapping.flipped();
-    let bytes = renderer.map_texture(&mapping).map_err(|e| e.to_string())?;
+    let bytes = renderer.map_texture(mapping).map_err(|e| e.to_string())?;
     let row = size.w as usize * 4;
     let mut rgba = Vec::with_capacity(bytes.len());
     let rows: Box<dyn Iterator<Item = &[u8]>> = if !flipped { Box::new(bytes.chunks(row).rev()) } else { Box::new(bytes.chunks(row)) };

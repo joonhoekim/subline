@@ -205,7 +205,7 @@ impl ReadBack for GlesRenderer {
             damage.render_output(self, &mut target, 0, elements, clear()).map_err(|e| format!("{e:?}"))?;
             self.copy_framebuffer(&target, Rectangle::from_size((size.w, size.h).into()), Fourcc::Abgr8888).map_err(|e| e.to_string())?
         };
-        Ok(self.map_texture(&mapping).map_err(|e| e.to_string())?.to_vec())
+        crate::screenshot::rows_from_top(self, &mapping, size)
     }
 }
 

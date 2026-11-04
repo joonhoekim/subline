@@ -38,8 +38,6 @@ pub(super) enum Hit {
 
 #[derive(Default)]
 pub struct ControlCenter {
-    /// A screenshot waits for the panels of the display it was asked on to be out of the picture.
-    pub screenshot: Option<Output>,
     /// While a Wi-Fi password is asked the keys are Latin; whether they were Hangul before.
     pub(super) hangul: Option<bool>,
 }

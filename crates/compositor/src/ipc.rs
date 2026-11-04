@@ -271,9 +271,18 @@ impl State {
                 let State { backend, sub } = self;
                 match shown {
                     true => backend.shown(&output, &path),
-                    false => backend.screenshot(sub, &output, &path),
+                    false => backend.shot(sub, &crate::screenshot::Shot::Display(output)).and_then(|(rgba, size)| crate::screenshot::save_png(&path, &rgba, size)),
                 }
                 .map(|()| Response::Handled)
+            }
+            Request::Shot { target, path } => {
+                self.request_redraw();
+                let shot = self.sub.shot_target(&target)?;
+                let path = path.unwrap_or_else(crate::screenshot::screenshot_path);
+                let State { backend, sub } = self;
+                let (rgba, size) = backend.shot(sub, &shot)?;
+                crate::screenshot::save_png(&path, &rgba, size)?;
+                Ok(Response::Shot { path, size: [size.0, size.1] })
             }
             request => self.sub.handle_request(request),
         }
@@ -342,7 +351,7 @@ impl Subline {
                 Ok(Response::Handled)
             }
             Request::ClipboardPick(n) => self.clipboard_pick(n).map(|()| Response::Handled),
-            Request::OutputAdd { .. } | Request::OutputRemove { .. } | Request::OutputSet(_) | Request::Screenshot { .. } => unreachable!("the backend's"),
+            Request::OutputAdd { .. } | Request::OutputRemove { .. } | Request::OutputSet(_) | Request::Screenshot { .. } | Request::Shot { .. } => unreachable!("the backend's"),
             Request::ChooseShare { .. } => unreachable!("answered later"),
             Request::InputPad(on) => {
                 self.input_pad_set(on);

@@ -35,6 +35,12 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         shown: bool,
     },
+    /// A picture of `target` written to `path`, or to the pictures folder's Screenshots.
+    Shot {
+        target: ShotTarget,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<PathBuf>,
+    },
     Replay { path: PathBuf },
     EventStream,
     Perf(PerfCommand),
@@ -318,6 +324,22 @@ pub enum Response {
     AppShortcuts(Vec<AppShortcut>),
     Shaders(Vec<ShaderState>),
     Clipboard(Vec<ClipboardEntry>),
+    /// A picture written, and its size in pixels.
+    Shot { path: PathBuf, size: [u32; 2] },
+}
+
+/// What a picture is of.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ShotTarget {
+    /// The display named, or the one at hand.
+    Display(Option<String>),
+    /// Every display (mirrors aside) as they lie, at the largest scale among them.
+    All,
+    /// The window by its id, or the one with the keyboard.
+    Window(Option<u64>),
+    /// Part of the display named: x, y, width, height in logical pixels from its corner.
+    Region { output: String, rect: [i32; 4] },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -536,6 +558,8 @@ pub enum Action {
     MoveColumnToWorkspaceDown,
     Notifications,
     Screenshot,
+    /// The window with the keyboard alone, or the display at hand without one.
+    ScreenshotWindow,
     /// In grid mode the focused tile fills its cell, or goes back into the split.
     MaximizeTile,
     /// The focused window to the grid on the display that way, into its current cell.

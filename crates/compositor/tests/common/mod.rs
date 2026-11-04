@@ -365,13 +365,29 @@ impl Compositor {
     }
 
     fn take(&self, output: Option<&str>, shown: bool) -> Shot {
-        static N: AtomicU32 = AtomicU32::new(0);
-        let path = self.dir.join(format!("shot-{}.png", N.fetch_add(1, Ordering::Relaxed)));
+        let path = self.shot_path();
         self.send(Request::Screenshot { path: path.clone(), output: output.map(str::to_owned), shown });
-        let mut reader = png::Decoder::new(std::io::BufReader::new(fs::File::open(&path).unwrap())).read_info().unwrap();
-        let mut rgba = vec![0; reader.output_buffer_size().unwrap()];
-        let info = reader.next_frame(&mut rgba).unwrap();
-        Shot { width: info.width as usize, height: info.height as usize, rgba }
+        Shot::read(&path)
+    }
+
+    fn shot_path(&self) -> std::path::PathBuf {
+        static N: AtomicU32 = AtomicU32::new(0);
+        self.dir.join(format!("shot-{}.png", N.fetch_add(1, Ordering::Relaxed)))
+    }
+
+    /// `subline msg shot`: a picture of `target`, its size as answered.
+    pub fn shot(&self, target: subline_ipc::ShotTarget) -> Result<Shot, String> {
+        let path = self.shot_path();
+        match Socket::connect_to(&self.ipc).unwrap().send(&Request::Shot { target, path: Some(path.clone()) }).unwrap() {
+            Ok(Response::Shot { path: written, size }) => {
+                assert_eq!(written, path);
+                let shot = Shot::read(&path);
+                assert_eq!([shot.width as u32, shot.height as u32], size, "the size answered");
+                Ok(shot)
+            }
+            Ok(other) => panic!("unexpected {other:?}"),
+            Err(err) => Err(err),
+        }
     }
 
     pub fn outputs(&self) -> subline_ipc::Outputs {
@@ -463,6 +479,18 @@ pub struct Shot {
 }
 
 impl Shot {
+    fn read(path: &Path) -> Self {
+        let mut reader = png::Decoder::new(std::io::BufReader::new(fs::File::open(path).unwrap())).read_info().unwrap();
+        let mut rgba = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut rgba).unwrap();
+        Shot { width: info.width as usize, height: info.height as usize, rgba }
+    }
+
+    /// The opacity of one pixel.
+    pub fn alpha(&self, (x, y): (usize, usize)) -> u8 {
+        self.rgba[(y * self.width + x) * 4 + 3]
+    }
+
     /// The color of one logical pixel of a 1:1 output.
     pub fn pixel(&self, (x, y): (usize, usize)) -> [u8; 3] {
         let at = (y * self.width + x) * 4;

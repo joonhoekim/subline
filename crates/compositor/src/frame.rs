@@ -133,8 +133,8 @@ impl State {
             backend.capture_turn(sub, output, rotation);
             sub.apply_rotation(rotation);
         }
-        if let Some(path) = sub.screenshot_due(output) {
-            match backend.screenshot_rgba(sub, output) {
+        if let Some((shot, path)) = sub.screenshot_due(output) {
+            match backend.shot(sub, &shot) {
                 Ok((rgba, size)) => sub.screenshot_save(path, rgba, size),
                 Err(err) => sub.screenshot_done(path, Err(err)),
             }

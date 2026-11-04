@@ -179,10 +179,7 @@ pub struct Subline {
     pub touch_dropped: Vec<(smithay::reexports::input::Device, smithay::backend::input::TouchSlot)>,
     pub cc: crate::control_center::ControlCenter,
     pub screencast: crate::screencast::Screencast,
-    /// A screenshot for the frame of a display to take.
-    pub screenshot_request: Option<(smithay::output::Output, std::path::PathBuf)>,
-    /// Hands a screenshot's pixels to the thread that writes them, whose answer comes back here.
-    pub screenshot_saver: Option<std::sync::mpsc::Sender<(std::path::PathBuf, Vec<u8>, (u32, u32))>>,
+    pub shots: crate::screenshot::Shots,
     /// Copies of displays and windows clients asked for, made at a display's frame.
     pub captures: crate::capture::Captures,
     pub shader: crate::shader::ScreenShader,
@@ -294,8 +291,7 @@ impl Subline {
             touch_dropped: Vec::new(),
             cc: Default::default(),
             screencast: Default::default(),
-            screenshot_request: None,
-            screenshot_saver: None,
+            shots: Default::default(),
             captures: Default::default(),
             shader: Default::default(),
             edge: None,

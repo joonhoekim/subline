@@ -101,7 +101,7 @@ graph TB
     render["render.rs<br/>장면 조립·창"]
     frame["frame.rs<br/>출력마다 다시 그리기·단계·콜백·presentation"]
     paint["text.rs·icons.rs·bake.rs·draw.rs"]
-    stages["gpu.rs GPU 프레임 만들기: 셸·회전·셰이더<br/>turn.rs 회전 캡처<br/>shader.rs 화면 셰이더와 색 단계<br/>user_shader.rs 사용자 셰이더 하나: 변환, 시간<br/>osk_shader.rs 키보드 셰이더 요소<br/>capture.rs 클라이언트 캡처<br/>screenshot.rs"]
+    stages["gpu.rs GPU 프레임 만들기: 셸·회전·셰이더<br/>turn.rs 회전 캡처<br/>shader.rs 화면 셰이더와 색 단계<br/>user_shader.rs 사용자 셰이더 하나: 변환, 시간<br/>osk_shader.rs 키보드 셰이더 요소<br/>capture.rs 클라이언트 캡처<br/>screenshot.rs 셸의 사진: 디스플레이·모두·창·영역"]
     color["color/<br/>mod: 모양 Look·바뀌는 동안·디스플레이마다 길 Path<br/>drm: CRTC의 CTM·GAMMA_LUT"]
     perf["perf.rs<br/>프레임 계측"]
   end
@@ -317,7 +317,7 @@ sequenceDiagram
 ```
 
 - 언제 그릴지는 `frame.rs`가 출력마다 정하고 백엔드(`Backend::render`)는 그리기만 한다. 출력마다 상태(`Redraw`)는 `Idle`, `Queued`, `WaitingForVblank`(그 사이 요청은 표시만), `WaitingForEstimatedVblank`(내보낼 것이 없던 프레임. 콜백은 주사 한 번 뒤 타이머로)다. 지금 출력을 아는 곳은 창의 커밋뿐이다(그 창이 놓인 디스플레이, `display_showing`). vblank가 오면 바뀐 것이 없어도 한 번 더 그려 본다.
-- 한 프레임은 `frame_begin`(시계 `self.frame`·`tick_motion`은 루프 한 바퀴에 한 번) → 단계(회전 캡처 `turn.rs`는 내장 패널, 스크린샷은 요청한 출력, 클라이언트의 화면 복사 `capture.rs`는 그 출력과 어느 창이든. 백엔드가 제 렌더러로 한다. 복사는 클라이언트의 dmabuf에 바로 그리고 펜스를 기다리거나, shm이면 텍스처에 그려 읽어 넣는다(`ReadBack`). dmabuf를 받는 형식은 `gpu::dmabuf_global`이 렌더러를 만들 때 `Captures.dma`에 둔다) → `Backend::render`(GLES로 그리는 udev와 headless `--gpu`는 `gpu.rs`의 `GpuStages::frame` 하나로 셸 요소에 회전 애니메이션과 화면 셰이더를 입힌다. winit은 셰이더만) → `frame_rendered`(디버그 로그와 `perf`, 글자 캐시의 프레임 끝, 프레임 콜백, presentation 피드백 모으기) 차례다.
+- 한 프레임은 `frame_begin`(시계 `self.frame`·`tick_motion`은 루프 한 바퀴에 한 번) → 단계(회전 캡처 `turn.rs`는 내장 패널, 셸의 사진(`screenshot.rs`의 `Shot`: 디스플레이, 모든 디스플레이, 창, 영역)은 그것이 보이는 출력, 같은 `ReadBack`으로 그려 위 줄부터의 RGBA로 읽는다, 클라이언트의 화면 복사 `capture.rs`는 그 출력과 어느 창이든. 백엔드가 제 렌더러로 한다. 복사는 클라이언트의 dmabuf에 바로 그리고 펜스를 기다리거나, shm이면 텍스처에 그려 읽어 넣는다(`ReadBack`). dmabuf를 받는 형식은 `gpu::dmabuf_global`이 렌더러를 만들 때 `Captures.dma`에 둔다) → `Backend::render`(GLES로 그리는 udev와 headless `--gpu`는 `gpu.rs`의 `GpuStages::frame` 하나로 셸 요소에 회전 애니메이션과 화면 셰이더를 입힌다. winit은 셰이더만) → `frame_rendered`(디버그 로그와 `perf`, 글자 캐시의 프레임 끝, 프레임 콜백, presentation 피드백 모으기) 차례다.
 - 프레임 콜백은 그 디스플레이의 보기 자리에 놓인 창과 팝업, 그 디스플레이의 layer 표면과 잠금 표면에만 가고, 어느 디스플레이에도 없는 창은 995 ms마다다. presentation 피드백은 udev가 vblank의 커널 시각과 순번, headless는 주사 한 번 뒤 타이머, winit은 내보낸 바로 뒤의 시각이다. 세션이 다른 VT에 있거나 화면이 꺼진 동안(`Backend::live`)은 셸 시계도 서고 그리지 않는다.
 - udev의 `render`는 그리기 전에 그 디스플레이의 CRTC 색 속성을 맞춘다(`color::drm`, 막는 속성 커밋이라 바뀔 때만). 그다음 셸 요소, 회전, 화면 셰이더(사용자 셰이더들 뒤에 색 단계, 또는 색 단계만) 차례다. 셰이더 목록(`Subline.shader`의 `stages`, 이름과 손잡이 값은 `subline_config::shaders`가 읽고 소스에 넣는다)은 오프스크린 프레임에서 시작해 마지막을 뺀 셰이더마다 디스플레이 크기의 텍스처(`Frame.between`, 오프스크린 프레임처럼 뒤집힌 채)에 차례로 그리고, 마지막 셰이더가 `ShaderElement`로 화면에 그린다. 컴파일하지 못한 셰이더는 백엔드가 `Stage.failed`로 돌려주고 `shader_compiled`가 IPC `Shaders`에 싣는다. 화면 셰이더가 픽셀마다 제 자리만 읽으면(`texture2D(tex, v_texcoord)`뿐, 미분 없음, 시간을 쓰지 않음) 아래 프레임의 damage를 그대로 넘기고(`shader.rs`의 `Prepared.local`, 커밋 4개의 내력), 아니면 프레임 전체를 다시 그린다.
 - udev 백엔드의 자리(`udev::Place`)는 세션의 시트와 그 시트의 첫 GPU(렌더 노드가 있는 카드가 먼저라 vkms는 뽑히지 않는다)이고, `--drm-device`·`--seat`가 바꾼다. Smithay의 udev 감시는 시작한 뒤 생긴 카드를 시트로 거르지 않으므로 핫플러그는 제 카드의 것만 따른다. 진동 모터도 제 시트의 것만 연다.
@@ -485,6 +485,7 @@ graph TB
 | 화면에 보이는 색 | **look** (`subline_color::Look`: 행렬과 반전), 그것이 가는 것은 **fade**(`Fade`), 디스플레이마다 어디서 하는지는 **path**(`color::Path`: ctm·lut·shader·none), 셰이더가 받는 것은 **tint**(`shader::Tint`) | 셸의 강조색은 accent, 포커스 선의 색은 border |
 | 격자 밖에서 디스플레이의 구석에 떠 있는 창 | **pip** (`pip/`, `Subline.pip`, `pip_*`, 규칙 `subline_config::pip`) | 사람에게 보이는 이름은 "화면 속 화면" |
 | 앱의 상태 아이콘(StatusNotifierItem)과 그 메뉴 | **tray** (제공 층의 `providers::tray`: `Tray`·`Item`·`Menu`·`TrayCommand`, 패널 탭의 `panel/tray/`: `TrayView`) | 항목의 상태는 `providers::tray::Status`(스트립의 `status.rs`와 다르다) |
+| 셸이 찍는 사진의 대상(디스플레이, 모든 디스플레이, 창, 영역) | **shot** (`screenshot.rs`의 `Shot`, `Subline.shots`, IPC `shot`) | 클라이언트가 청하는 복사는 capture(`capture.rs`) |
 | 화면 공유로 무엇을 보낼지 고르는 판 | **chooser** (`chooser.rs`의 `Chooser`, `Subline.chooser`, IPC `choose-share`) | 포털의 것이 아니라 xdpw가 `subline msg`로 부른다 |
 | 창 하나가 제 디스플레이 전체를 덮음 | **fullscreen** (`Subline.fullscreen`, `fullscreen_in_front`, `strip_covered`) | 칸을 채우는 타일은 **maximize**(`maximize-tile`, `Workspace.maximized`) |
 

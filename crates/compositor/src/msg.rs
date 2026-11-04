@@ -1,4 +1,4 @@
-use subline_ipc::{PerfCommand, PerfStatus, Request, Response, Socket};
+use subline_ipc::{PerfCommand, PerfStatus, Request, Response, ShotTarget, Socket};
 
 const USAGE: &str = "usage: subline msg version|state|bindings|events|outputs|screenshot [--shown] <file.png> [display]|replay <trace.jsonl>|action <name>|workspace <n>|grid <n>|send-to-grid <n>
        subline msg output-set <name> [on|off] [mode WxH[@Hz]] [scale S] [transform normal|90|180|270|flipped[-90|-180|-270]] [position X,Y] [mirror NAME|none]
@@ -10,6 +10,7 @@ const USAGE: &str = "usage: subline msg version|state|bindings|events|outputs|sc
        subline msg shaders   (the screen shaders in order, and why one does not run)
        subline msg key <key>...   (a key's name or what it types, or a combo: up enter esc a ctrl+v super+shift+s)
        subline msg clipboard list|clear|pick <n>
+       subline msg shot display [name]|all|window [id]|region <display> X,Y,W,H [file.png]   (to the pictures folder without a file)
   actions: focus-column-left focus-column-right focus-workspace-up focus-workspace-down
            move-column-left move-column-right move-column-to-workspace-up move-column-to-workspace-down move-window-to-display-left|right|up|down
            cycle-column-width widen-column narrow-column close-window toggle-dock home overview control-center notifications toggle-keyboard
@@ -24,6 +25,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         [cmd, flag, path] if cmd == "screenshot" && flag == "--shown" => Request::Screenshot { path: std::path::absolute(path)?, output: None, shown: true },
         [cmd, path] if cmd == "screenshot" => Request::Screenshot { path: std::path::absolute(path)?, output: None, shown: false },
         [cmd, path, output] if cmd == "screenshot" => Request::Screenshot { path: std::path::absolute(path)?, output: Some(output.clone()), shown: false },
+        [cmd, rest @ ..] if cmd == "shot" => shot(rest).ok_or(USAGE)?,
         [cmd] if cmd == "outputs" => Request::Outputs,
         [cmd, name, rest @ ..] if cmd == "output-set" => Request::OutputSet(vec![output_change(name, rest).ok_or(USAGE)?]),
         [cmd, path] if cmd == "replay" => Request::Replay { path: std::path::absolute(path)? },
@@ -118,6 +120,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
                 println!("{}\t{}{animated}", s.name, s.error.as_deref().unwrap_or("ok"));
             }
         }
+        Response::Shot { path, size: [w, h] } => println!("{}\t{w}x{h}", path.display()),
         Response::Clipboard(entries) => {
             for (i, e) in entries.iter().enumerate() {
                 let line: String = e.text.lines().next().unwrap_or_default().chars().take(80).collect();
@@ -127,6 +130,28 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         other => println!("{}", serde_json::to_string(&other)?),
     }
     Ok(())
+}
+
+/// `shot <target> [file]`: a trailing `.png` is the file.
+fn shot(args: &[String]) -> Option<Request> {
+    let (args, path) = match args.split_last() {
+        Some((last, rest)) if last.ends_with(".png") => (rest, Some(std::path::absolute(last).ok()?)),
+        _ => (args, None),
+    };
+    let target = match args {
+        [t] if t == "display" => ShotTarget::Display(None),
+        [t, name] if t == "display" => ShotTarget::Display(Some(name.clone())),
+        [t] if t == "all" => ShotTarget::All,
+        [t] if t == "window" => ShotTarget::Window(None),
+        [t, id] if t == "window" => ShotTarget::Window(Some(id.parse().ok()?)),
+        [t, output, rect] if t == "region" => {
+            let n: Vec<i32> = rect.split(',').map(|n| n.trim().parse()).collect::<Result<_, _>>().ok()?;
+            let [x, y, w, h] = n[..] else { return None };
+            ShotTarget::Region { output: output.clone(), rect: [x, y, w, h] }
+        }
+        _ => return None,
+    };
+    Some(Request::Shot { target, path })
 }
 
 /// Evdev codes of the keys that type nothing (`linux/input-event-codes.h`), by name.

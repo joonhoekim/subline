@@ -186,26 +186,15 @@ impl Backend {
         }
     }
 
-    /// `output`'s frame as it is drawn, written to `path`.
-    pub fn screenshot(&mut self, sub: &mut Subline, output: &Output, path: &Path) -> Result<(), String> {
+    /// `shot` as the screen is drawn now, with the renderer that draws it: RGBA rows from the
+    /// top, and its size.
+    pub fn shot(&mut self, sub: &mut Subline, shot: &crate::screenshot::Shot) -> Result<(Vec<u8>, (u32, u32)), String> {
         match self {
-            Self::Udev(udev) => sub.screenshot_gles(udev.renderer(), output, path),
-            Self::Winit(winit) => sub.screenshot_gles(winit.renderer(), output, path),
+            Self::Udev(udev) => sub.shot_with(udev.renderer(), shot),
+            Self::Winit(winit) => sub.shot_with(winit.renderer(), shot),
             Self::Headless(headless) => match headless.renderer() {
-                Some(renderer) => sub.screenshot_gles(renderer, output, path),
-                None => sub.screenshot_to(path, &output.name()),
-            },
-        }
-    }
-
-    /// `output`'s frame as it is drawn: RGBA rows from the top, and its size.
-    pub fn screenshot_rgba(&mut self, sub: &mut Subline, output: &Output) -> Result<(Vec<u8>, (u32, u32)), String> {
-        match self {
-            Self::Udev(udev) => sub.screenshot_gles_rgba(udev.renderer(), output),
-            Self::Winit(winit) => sub.screenshot_gles_rgba(winit.renderer(), output),
-            Self::Headless(headless) => match headless.renderer() {
-                Some(renderer) => sub.screenshot_gles_rgba(renderer, output),
-                None => sub.screenshot_rgba(Some(&output.name())),
+                Some(renderer) => sub.shot_with(renderer, shot),
+                None => sub.shot_cpu(shot),
             },
         }
     }
