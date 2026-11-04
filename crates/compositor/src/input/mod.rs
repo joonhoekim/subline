@@ -131,6 +131,10 @@ impl Subline {
             self.keyboard_focus_update();
             return;
         }
+        self.pressed_in = self.window_at(pos).and_then(|w| {
+            let at = self.space.element_location(&w)?;
+            Some((w.clone(), (pos.y - (at.y - w.geometry().loc.y) as f64).round() as i32))
+        });
         if let Some(window) = self.window_at(pos)
             && self.layout_mut().focus_window(&window)
         {

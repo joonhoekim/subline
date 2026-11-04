@@ -596,6 +596,21 @@ impl Subline {
         }
     }
 
+    /// What the keyboard keeps of display `output`'s bottom, from its top down, while windows make
+    /// room by resizing (`keyboard.adjust`): only while it is up there for an app, not for a
+    /// shell field nor behind the lock.
+    pub fn osk_room_of(&self, output: &smithay::output::Output) -> i32 {
+        if self.settings.choice("keyboard.adjust") != "resize" || !self.osk.is_up() || self.lock.locked || self.field.is_some() {
+            return 0;
+        }
+        let Some(i) = self.osk_shown() else { return 0 };
+        if &self.displays.list[i].output != output {
+            return 0;
+        }
+        let (Some(view), Some(top)) = (self.space.output_geometry(output), self.osk_top()) else { return 0 };
+        (view.loc.y + view.size.h - top).max(0)
+    }
+
     /// Whether `pos` is on the keyboard, up.
     pub fn osk_under(&self, pos: Point<f64, Logical>) -> bool {
         self.osk.is_up() && self.osk_rect().is_some_and(|(_, rect)| rect.to_f64().contains(pos))

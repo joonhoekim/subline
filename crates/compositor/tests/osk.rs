@@ -580,7 +580,10 @@ fn a_shape_of_ones_own_takes_the_latin_keys_and_a_broken_one_leaves_the_built_in
 
 #[test]
 fn a_cursor_out_of_its_window_lifts_it_no_more_than_one_at_its_bottom() {
-    let (compositor, w) = typing_compositor();
+    let compositor = Compositor::start_configured("952x1520", 0, "version = 1\n[keyboard]\nadjust = \"pan\"\n");
+    let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
+    wait_for("keyboard up", || compositor.state().osk.then_some(()));
+    compositor.wait_still();
     let (_, height, _) = w.configured();
     // How far the window is lifted, by where a pointer at the same place lands on it.
     let place = |rect: (i32, i32, i32, i32)| {
@@ -648,4 +651,44 @@ fn a_mouse_types_on_the_keyboard_heard_but_not_felt() {
     compositor.pointer_to(((latin[0] + latin[2] / 2) as f64 / 952.0, (latin[1] + latin[3] / 2) as f64 / 1520.0));
     compositor.click();
     wait_for("Latin", || (!compositor.state().osk_hangul).then_some(()));
+}
+
+#[test]
+fn windows_make_room_for_the_keyboard_by_resizing() {
+    let (compositor, w) = typing_compositor();
+    w.caught_up();
+    let (_, up, _) = w.configured();
+    assert!(compositor.state().text_input.is_some_and(|t| t.lift.is_none()), "nothing lifted");
+    compositor.action(Action::ToggleKeyboard);
+    wait_for("keyboard down", || (!compositor.state().osk).then_some(()));
+    let down = wait_for("its whole height back", || {
+        let (_, h, _) = w.configured();
+        (h > up + 200).then_some(h)
+    });
+    assert!(down > up, "{up} {down}");
+}
+
+#[test]
+fn panning_for_an_app_that_tells_no_cursor_brings_up_where_it_was_pressed() {
+    let compositor = Compositor::start_configured("952x1520", 0, "version = 1\n[keyboard]\nadjust = \"pan\"\nshow = \"manual\"\n");
+    let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
+    wait_for("text input entered", || w.text.entered.load(Ordering::Relaxed).then_some(()));
+    compositor.wait_still();
+    let lift = |c: &Compositor| c.state().text_input.and_then(|t| t.lift);
+
+    compositor.tap((0.5, 0.3));
+    compositor.action(Action::ToggleKeyboard);
+    wait_for("keyboard up", || compositor.state().osk.then_some(()));
+    compositor.wait_still();
+    assert_eq!(lift(&compositor), Some(0), "pressed above the keyboard: nothing to lift");
+
+    compositor.action(Action::ToggleKeyboard);
+    wait_for("keyboard down", || (!compositor.state().osk).then_some(()));
+    compositor.wait_still();
+    compositor.tap((0.5, 0.92));
+    compositor.action(Action::ToggleKeyboard);
+    wait_for("keyboard up", || compositor.state().osk.then_some(()));
+    compositor.wait_still();
+    let l = lift(&compositor).expect("a window to lift");
+    assert!(l > 100, "pressed behind the keyboard: lifted {l}");
 }

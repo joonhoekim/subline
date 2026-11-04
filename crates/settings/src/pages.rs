@@ -160,7 +160,7 @@ pub static PAGES: &[Page] = &[
         icon: "input-keyboard-symbolic",
         words: || tr!("page-osk-words"),
         groups: &[
-            Group { title: || tr!("osk-when"), keys: &["keyboard.show", "keyboard.preview", "keyboard.long_press"] },
+            Group { title: || tr!("osk-when"), keys: &["keyboard.show", "keyboard.adjust", "keyboard.preview", "keyboard.long_press"] },
             Group { title: || tr!("osk-board"), keys: &["keyboard.style_portrait", "keyboard.style_landscape", "keyboard.osk_layout", "keyboard.height_portrait", "keyboard.height_landscape", "keyboard.split_width"] },
             Group { title: || tr!("osk-haptics"), keys: &["haptics.keys", "haptics.key_strength"] },
             Group { title: || tr!("osk-sound"), keys: &["keyboard.sound", "keyboard.sound_volume", "keyboard.sound_pack", "keyboard.sound_letter", "keyboard.sound_space", "keyboard.sound_enter", "keyboard.sound_backspace", "keyboard.sound_modifier", "keyboard.sound_layer", "keyboard.sound_other", "keyboard.sound_letter_volume", "keyboard.sound_space_volume", "keyboard.sound_enter_volume", "keyboard.sound_backspace_volume", "keyboard.sound_modifier_volume", "keyboard.sound_layer_volume", "keyboard.sound_other_volume"] },

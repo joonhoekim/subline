@@ -445,7 +445,8 @@ fn the_margin_is_a_setting_and_the_edges_come_first() {
     c.wait_still();
     p.caught_up();
     assert_eq!(p.touch.cancels.load(Ordering::Relaxed), 1, "it heard that finger cancelled");
-    assert_eq!(c.state().pip[0].rect, s.rect, "and stayed");
+    let now = c.state().pip[0].rect;
+    assert!(now[0] == s.rect[0] && now[1] < s.rect[1], "and made room for the keyboard: {:?} {:?}", s.rect, now);
 }
 
 #[test]

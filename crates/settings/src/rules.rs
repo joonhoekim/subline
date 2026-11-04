@@ -39,6 +39,7 @@ const RULED: &[(&str, fn(&Settings) -> bool, fn() -> String)] = &[
     ("strip.monitor_items", |s| !s.flag("strip.monitor"), || tr!("rule-no-monitor")),
     ("strip.grid_map", |s| !grid(s), || tr!("rule-not-grid")),
     ("keyboard.show", |s| !s.flag("shell.osk"), no_osk),
+    ("keyboard.adjust", |s| !s.flag("shell.osk"), no_osk),
     ("keyboard.preview", |s| !s.flag("shell.osk"), no_osk),
     ("keyboard.long_press", |s| !s.flag("shell.osk"), no_osk),
     ("focus.border", |s| !s.flag("focus.highlight"), no_highlight),

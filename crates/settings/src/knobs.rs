@@ -34,6 +34,8 @@ pub fn choice_label(key: &str, value: &str) -> String {
         (k, "pack") if k.starts_with("keyboard.sound_") => tr!("choice-sound-pack"),
         (k, "none") if k.starts_with("keyboard.sound_") => tr!("choice-sound-none"),
         (k, class) if k.starts_with("keyboard.sound_") => tr!("choice-sound-as", class = class_label(class)),
+        ("keyboard.adjust", "resize") => tr!("choice-osk-adjust-resize"),
+        ("keyboard.adjust", "pan") => tr!("choice-osk-adjust-pan"),
         ("keyboard.show", "auto") => tr!("choice-osk-show-auto"),
         ("keyboard.show", "typing") => tr!("choice-osk-show-typing"),
         ("keyboard.show", "manual") => tr!("choice-osk-show-manual"),

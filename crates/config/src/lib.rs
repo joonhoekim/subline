@@ -685,6 +685,14 @@ pub static KNOBS: &[Knob] = &[
         unit: Unit::Plain,
         about: || tr!("setting-keyboard-show-about"),
     },
+    Knob {
+        key: "keyboard.adjust",
+        title: || tr!("setting-keyboard-adjust"),
+        kind: Kind::Choice(&["resize", "pan"]),
+        default: Value::Choice("resize"),
+        unit: Unit::Plain,
+        about: || tr!("setting-keyboard-adjust-about"),
+    },
     flag("keyboard.preview", || tr!("setting-keyboard-preview"), false, || tr!("setting-keyboard-preview-about")),
     flag("keyboard.long_press", || tr!("setting-keyboard-long-press"), true, || tr!("setting-keyboard-long-press-about")),
     Knob {

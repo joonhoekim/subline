@@ -129,6 +129,9 @@ pub struct Subline {
     /// How far the view was last lifted for the focused text input's cursor, while there was a
     /// window and a cursor to lift for (IPC tells it).
     pub text_lift: Option<i32>,
+    /// The window last tapped or clicked, and how far down its surface: where an app that tells
+    /// no cursor is taken to be typing, to lift the view for.
+    pub pressed_in: Option<(Window, i32)>,
     pub field: Option<crate::field::Field>,
     pub clipboard: crate::clipboard::Clipboard,
     pub greeter: Option<crate::greeter::Greeter>,
@@ -256,6 +259,7 @@ impl Subline {
             icons: Default::default(),
             text_inputs: Default::default(),
             text_lift: None,
+            pressed_in: None,
             input_method: Default::default(),
             osk: Default::default(),
             field: None,
@@ -356,7 +360,7 @@ impl Subline {
     /// What the shell keeps of each side of display `output`.
     pub fn insets_of(&self, output: &smithay::output::Output) -> Insets {
         let layers = self.layer_insets_of(output);
-        Insets { top: self.strip_reserve() + layers.top, ..layers }
+        Insets { top: self.strip_reserve() + layers.top, bottom: layers.bottom.max(self.osk_room_of(output)), ..layers }
     }
 
     /// The display at hand's view less its insets: where windows go.
@@ -400,6 +404,13 @@ impl Subline {
 
     /// Client-drawn shadows reach into neighboring columns and some clients take input there,
     /// so only the content geometry counts.
+    /// Where `window` was last pressed, as a cursor there: for an app that tells none.
+    fn pressed_cursor(&self, window: &Window) -> Option<Rectangle<i32, Logical>> {
+        let (pressed, y) = self.pressed_in.as_ref().filter(|(w, _)| w == window)?;
+        let line = PRESSED_LINE.min(pressed.geometry().size.h);
+        Some(Rectangle::new((0, y - line / 2).into(), (1, line).into()))
+    }
+
     pub fn window_at(&self, pos: Point<f64, Logical>) -> Option<Window> {
         self.space
             .elements()
@@ -612,8 +623,10 @@ impl Subline {
             self.text_lift = None;
         }
         if self.on_osk_display()
-            && let (Some(focus), Some((_, Some(cursor)))) = (self.text_inputs.focus().cloned(), self.text_inputs.active())
+            && self.settings.choice("keyboard.adjust") == "pan"
+            && let (Some(focus), Some((_, told))) = (self.text_inputs.focus().cloned(), self.text_inputs.active())
             && let Some((window, p)) = placements.iter().find(|(w, _)| w.toplevel().unwrap().wl_surface() == &focus)
+            && let Some(cursor) = told.or_else(|| self.pressed_cursor(window))
         {
             let origin_y = view.loc.y + offset.y + p.y - window.geometry().loc.y;
             // A cursor outside the window (a terminal looking back in its history) is lifted no
@@ -784,6 +797,9 @@ pub fn tile_cut(window: &Window) -> Option<Size<i32, Logical>> {
 }
 
 /// Where `window` shows in the space: its geometry there, cut to its tile.
+/// A line's height around where an app that tells no cursor was pressed.
+const PRESSED_LINE: i32 = 24;
+
 pub fn tile_geometry(space: &Space<Window>, window: &Window) -> Option<Rectangle<i32, Logical>> {
     let mut geometry = space.element_geometry(window)?;
     if let Some(cut) = tile_cut(window) {
