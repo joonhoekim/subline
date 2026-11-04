@@ -262,7 +262,7 @@ impl Subline {
                 Fx::NoteActivate(id, key) => self.notes_activate(id, key),
                 Fx::NotesClear => self.notes_clear(),
                 Fx::AttentionDrop(window) => self.attention_drop(&window),
-                Fx::Screenshot => self.screenshot_soon(),
+                Fx::Screenshot => self.capture_soon(subline_ipc::CaptureKind::Photo),
                 Fx::OpenSettings(page) => self.open_settings(page),
                 Fx::Settings(changes) => self.settings_set(&changes),
                 Fx::Tile(tile) => self.cc_tile_tapped(tile),

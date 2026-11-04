@@ -5,7 +5,7 @@ mod common;
 
 use std::sync::atomic::Ordering;
 
-use subline_ipc::{Action, Request, ShotTarget};
+use subline_ipc::{Action, CaptureKind, CaptureState, CaptureTarget, Request, ShotTarget};
 
 use common::{Compositor, Shot, client::TestWindow, wait_for};
 
@@ -122,4 +122,117 @@ fn the_window_key_saves_the_focused_window() {
     let (width, height, _) = *w.drawn.lock().unwrap();
     assert_eq!((reader.info().width, reader.info().height), (width, height), "the window, not the display");
     let _ = std::fs::remove_dir_all(&home);
+}
+
+fn key(c: &Compositor, code: u32) {
+    c.send(Request::Key { code, pressed: true });
+    c.send(Request::Key { code, pressed: false });
+}
+
+const ENTER: u32 = 28;
+const P: u32 = 25;
+const V: u32 = 47;
+
+fn sheet_up(c: &Compositor) -> CaptureState {
+    wait_for("the capture sheet up", || c.state().capture.filter(|s| s.shown == 1000 && !c.state().animating))
+}
+
+fn saved(home: &std::path::Path) -> Shot {
+    let dir = home.join("Pictures/Screenshots");
+    let path = wait_for("the picture", || std::fs::read_dir(&dir).ok()?.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|e| e == "png")));
+    let shot = Shot::read(&path);
+    std::fs::remove_file(&path).unwrap();
+    shot
+}
+
+fn home(name: &str) -> std::path::PathBuf {
+    let home = std::env::temp_dir().join(format!("subline-shot-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::create_dir_all(&home).unwrap();
+    home
+}
+
+#[test]
+fn the_capture_sheet_offers_what_each_kind_can_take() {
+    let home = home("sheet");
+    let c = Compositor::start_with("952x1520,1280x720", 0, &[], &[("HOME", &home)]);
+    let w = open(&c, "test.shot", 0xff3366cc);
+    let id = c.state().focused_window.unwrap();
+    c.action(Action::Capture);
+    let sheet = sheet_up(&c);
+    assert_eq!(sheet.kind, CaptureKind::Photo);
+    let targets: Vec<CaptureTarget> = sheet.cards.iter().map(|c| c.target.clone()).collect();
+    assert_eq!(
+        targets,
+        [CaptureTarget::Display("headless".into()), CaptureTarget::All, CaptureTarget::Display("headless-2".into()), CaptureTarget::Window(id)],
+        "the display at hand first"
+    );
+    assert!(c.state().chooser.is_none(), "not the screen share picker");
+
+    key(&c, V);
+    let video = wait_for("video", || c.state().capture.filter(|s| s.kind == CaptureKind::Video));
+    let targets: Vec<CaptureTarget> = video.cards.iter().map(|c| c.target.clone()).collect();
+    assert_eq!(targets, [CaptureTarget::Display("headless".into()), CaptureTarget::Display("headless-2".into())], "no window, not every display");
+    let [x, y, w_, h] = video.kinds[0];
+    c.tap(c.at_px(((x + w_ / 2) as f64, (y + h / 2) as f64)));
+    wait_for("a photo again", || c.state().capture.filter(|s| s.kind == CaptureKind::Photo && s.cards.len() == 4));
+
+    // The window's card: the window alone.
+    let [x, y, w_, h] = sheet.cards[3].rect;
+    c.tap(c.at_px(((x + w_ / 2) as f64, (y + h / 2) as f64)));
+    let window = saved(&home);
+    let (width, height, _) = *w.drawn.lock().unwrap();
+    assert_eq!((window.width as u32, window.height as u32), (width, height));
+    wait_for("the sheet gone", || c.state().capture.is_none().then_some(()));
+
+    // Enter takes the display at hand, without the sheet in it.
+    c.action(Action::Capture);
+    let sheet = sheet_up(&c);
+    key(&c, ENTER);
+    let display = saved(&home);
+    assert_eq!((display.width, display.height), (952, 1520));
+    c.wait_still();
+    let now = c.screenshot();
+    let [x, y, w_, h] = sheet.cards[0].rect;
+    let (x, y) = (x as usize, y as usize);
+    assert!((y..y + h as usize).step_by(5).all(|y| (x..x + w_ as usize).step_by(5).all(|x| display.pixel((x, y)) == now.pixel((x, y)))), "where the sheet was, the screen");
+
+    // Every display.
+    c.action(Action::Capture);
+    let sheet = sheet_up(&c);
+    key(&c, P);
+    let [x, y, w_, h] = sheet.cards[1].rect;
+    c.tap(c.at_px(((x + w_ / 2) as f64, (y + h / 2) as f64)));
+    let all = saved(&home);
+    assert_eq!((all.width, all.height), (952 + 1280, 1520));
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn the_control_centers_button_opens_the_sheet() {
+    let home = home("cc");
+    let c = Compositor::start_with("952x1520", 0, &[], &[("HOME", &home)]);
+    c.action(Action::ControlCenter);
+    c.wait_still();
+    c.cc_tap("button:screenshot");
+    wait_for("the panel goes in", || (!c.state().control_center).then_some(()));
+    let sheet = sheet_up(&c);
+    assert_eq!(sheet.cards[0].target, CaptureTarget::Display("headless".into()));
+    assert!(!sheet.cards.iter().any(|c| c.target == CaptureTarget::All), "one display");
+    key(&c, ENTER);
+    let shot = saved(&home);
+    assert_eq!((shot.width, shot.height), (952, 1520));
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn the_sheet_waits_its_turn_and_goes_away() {
+    let c = Compositor::start_rotated("952x1520", 0);
+    c.action(Action::Capture);
+    sheet_up(&c);
+    c.action(Action::Capture);
+    assert!(c.state().capture.is_some(), "one sheet at a time");
+    key(&c, 1);
+    wait_for("put away", || c.state().capture.is_none().then_some(()));
+    assert!(!c.state().animating || c.state().capture.is_none());
 }

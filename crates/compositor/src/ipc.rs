@@ -551,6 +551,7 @@ impl Subline {
             auto_brightness: self.brightness_state(),
             control: None,
             chooser: self.chooser_state(),
+            capture: self.capture_state(),
             tray: None,
             clipboard: None,
             attention: self.attention.iter().map(window_id).collect(),

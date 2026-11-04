@@ -28,6 +28,7 @@ action-notifications = Notifications
 action-toggle-keyboard = Show or hide on-screen keyboard
 action-screenshot = Take a screenshot
 action-screenshot-window = Take a screenshot of the window
+action-capture = Screen capture
 action-terminal = Open terminal
 action-restart = Restart compositor
 action-cycle-windows = Switch windows

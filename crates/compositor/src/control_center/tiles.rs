@@ -249,7 +249,7 @@ pub(super) static TILES: [TileRow; COUNT] = [
             Some(None) => (Some(true), tr!("control-recording-soon")),
             None => (Some(false), tr!("control-recording-start")),
         },
-        tap: Tap::Shell(|s| s.screencast_toggle()),
+        tap: Tap::Shell(|s| s.screencast_tile()),
         closes: true,
         radio: None,
         detail: None,

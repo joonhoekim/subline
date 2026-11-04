@@ -132,7 +132,7 @@ const fn action(name: &'static str, label: fn() -> String, gesture: bool) -> Act
     Action { name, label, gesture }
 }
 
-const ACTION_LIST: [Action; 37] = [
+const ACTION_LIST: [Action; 38] = [
     action("focus-column-left", || tr!("action-focus-column-left"), true),
     action("focus-column-right", || tr!("action-focus-column-right"), true),
     action("focus-workspace-up", || tr!("action-focus-workspace-up"), true),
@@ -161,6 +161,7 @@ const ACTION_LIST: [Action; 37] = [
     action("toggle-keyboard", || tr!("action-toggle-keyboard"), true),
     action("screenshot", || tr!("action-screenshot"), false),
     action("screenshot-window", || tr!("action-screenshot-window"), false),
+    action("capture", || tr!("action-capture"), false),
     action("terminal", || tr!("action-terminal"), false),
     action("restart", || tr!("action-restart"), false),
     action("cycle-windows", || tr!("action-cycle-windows"), false),

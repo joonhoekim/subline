@@ -315,6 +315,10 @@ fn the_screen_is_recorded_until_its_tile_is_tapped_again() {
     assert!(open(&c).tiles.iter().any(|t| t.name == "recording"));
     c.cc_tap("tile:recording");
     wait_for("the panel goes in", || (!c.state().control_center).then_some(()));
+    let sheet = wait_for("the capture sheet, for a video", || c.state().capture.filter(|s| s.shown == 1000 && !c.state().animating));
+    assert_eq!(sheet.kind, subline_ipc::CaptureKind::Video);
+    c.send(Request::Key { code: 28, pressed: true });
+    c.send(Request::Key { code: 28, pressed: false });
     let started = wait_for("the recorder", || fs::read_to_string(&args).ok().filter(|a| !a.is_empty()));
     let file = started.trim().strip_prefix("-o headless -f ").unwrap_or_else(|| panic!("{started}")).to_owned();
     assert!(file.starts_with(&dir.join("Videos/Screencasts/Screencast from ").to_string_lossy().into_owned()) && file.ends_with(".mp4"), "{file}");

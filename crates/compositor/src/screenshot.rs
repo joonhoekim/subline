@@ -25,10 +25,11 @@ use smithay::{
 };
 
 use subline_i18n::tr;
-use subline_ipc::ShotTarget;
+use subline_ipc::{CaptureKind, ShotTarget};
 
 use crate::{
     capture::ReadBack,
+    chooser::Of,
     state::{Subline, window_id},
 };
 
@@ -70,6 +71,8 @@ type Job = (PathBuf, Vec<u8>, (u32, u32));
 pub struct Shots {
     /// Asked for from the shell: taken once no panel is in its picture.
     soon: Option<Shot>,
+    /// The capture sheet, once the panel it was asked from is in.
+    sheet: Option<CaptureKind>,
     /// For this display's next frame to take.
     due: Option<(Output, Shot, PathBuf)>,
     /// Hands pictures to the thread that writes them, whose answer comes back here.
@@ -92,6 +95,12 @@ impl Subline {
         }
     }
 
+    /// The capture sheet, once the panel at hand is in.
+    pub fn capture_soon(&mut self, kind: CaptureKind) {
+        self.shots.sheet = Some(kind);
+        self.request_redraw();
+    }
+
     pub fn shot_soon(&mut self, shot: Shot) {
         self.shots.soon = Some(shot);
         self.request_redraw();
@@ -111,8 +120,19 @@ impl Subline {
     /// display's next frame: the backend draws it as it draws the screen (on the device windows
     /// are GPU buffers).
     pub fn screenshot_tick(&mut self) {
-        let Some(shot) = self.shots.soon.clone() else { return };
         let panel = |s: &Self, output: &Output| s.displays.index(output).is_some_and(|i| s.panel_of_display(i).kind.is_some());
+        if let Some(kind) = self.shots.sheet
+            && self.current_output().or(self.main_output()).is_none_or(|o| !panel(self, o))
+        {
+            self.shots.sheet = None;
+            if let Err(err) = self.capture_open(kind) {
+                tracing::info!(%err, "no capture sheet");
+            }
+        }
+        if let Some((of, kind)) = self.capture_picked() {
+            self.capture_take(of, kind);
+        }
+        let Some(shot) = self.shots.soon.clone() else { return };
         let in_picture: Vec<Output> = match &shot {
             Shot::All => self.displays.list.iter().map(|d| d.output.clone()).collect(),
             shot => self.shot_display(shot).into_iter().collect(),
@@ -124,6 +144,18 @@ impl Subline {
         if let Some(output) = self.shot_display(&shot) {
             self.shots.due = Some((output.clone(), shot, screenshot_path()));
             self.queue_redraw(&output);
+        }
+    }
+
+    fn capture_take(&mut self, of: Of, kind: CaptureKind) {
+        match (of, kind) {
+            (Of::Stop, _) => self.screencast_stop(),
+            (Of::Display(output), CaptureKind::Video) => self.screencast_start(output),
+            (Of::Display(output), CaptureKind::Photo) => self.shot_soon(Shot::Display(output)),
+            (Of::All, _) => self.shot_soon(Shot::All),
+            (Of::Window(window), _) => self.shot_soon(Shot::Window(window)),
+            // TODO: picking the region comes with its overlay.
+            (Of::Region(output), _) => self.shot_soon(Shot::Display(output)),
         }
     }
 
@@ -178,6 +210,17 @@ impl Subline {
 
     /// `shot` drawn by `renderer` as the screen is drawn now: RGBA rows from the top, and the size.
     pub fn shot_with<R: ReadBack>(&mut self, renderer: &mut R, shot: &Shot) -> Result<(Vec<u8>, (u32, u32)), String>
+    where
+        R::TextureId: Clone + Send + 'static,
+    {
+        // The capture sheet on its way down is not in the picture it was asked for.
+        self.chooser.hide(true);
+        let taken = self.shot_drawn(renderer, shot);
+        self.chooser.hide(false);
+        taken
+    }
+
+    fn shot_drawn<R: ReadBack>(&mut self, renderer: &mut R, shot: &Shot) -> Result<(Vec<u8>, (u32, u32)), String>
     where
         R::TextureId: Clone + Send + 'static,
     {

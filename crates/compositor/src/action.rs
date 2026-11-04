@@ -112,6 +112,8 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("Mod+Shift+S", "screenshot"),
     ("Mod+Shift+W", "screenshot-window"),
     ("Alt+Print", "screenshot-window"),
+    ("Print", "capture"),
+    ("Mod+Shift+P", "capture"),
     ("Mod+Escape", "power-menu"),
     ("Mod+V", "clipboard"),
     ("Alt+Tab", "cycle-windows"),
@@ -313,6 +315,12 @@ impl Subline {
             }
             Action::ScreenshotWindow => {
                 self.screenshot_window_soon();
+                false
+            }
+            Action::Capture => {
+                if let Err(err) = self.capture_open(subline_ipc::CaptureKind::Photo) {
+                    tracing::info!(%err, "no capture sheet");
+                }
                 false
             }
             Action::Terminal => {

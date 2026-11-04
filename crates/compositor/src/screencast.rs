@@ -50,18 +50,30 @@ impl Screencast {
 }
 
 impl Subline {
-    /// Recording starts on the display at hand once its panel is in, or stops.
-    pub fn screencast_toggle(&mut self) {
+    /// The recording tile: stops what records, or asks what to record on the capture sheet.
+    pub fn screencast_tile(&mut self) {
+        if self.screencast.since().is_some() {
+            self.screencast_stop();
+        } else if self.screencast.available() {
+            self.capture_soon(subline_ipc::CaptureKind::Video);
+        }
+    }
+
+    pub fn screencast_stop(&mut self) {
         if let Some(running) = self.screencast.running.take() {
             // Safety: a plain signal to the child we started.
             unsafe { libc::kill(running.pid as i32, libc::SIGINT) };
-            self.request_redraw();
+        }
+        self.screencast.soon = None;
+        self.request_redraw();
+    }
+
+    /// Recording starts on `output` once nothing of the shell's is over it.
+    pub fn screencast_start(&mut self, output: Output) {
+        if self.screencast.since().is_some() || !self.screencast.available() {
             return;
         }
-        if self.screencast.soon.take().is_some() || !self.screencast.available() {
-            return;
-        }
-        self.screencast.soon = self.current_output().or(self.main_output()).cloned();
+        self.screencast.soon = Some(output);
         self.request_redraw();
     }
 
@@ -75,7 +87,7 @@ impl Subline {
             self.wake_at(next);
         }
         let Some(output) = self.screencast.soon.clone() else { return };
-        if self.displays.index(&output).is_some_and(|i| self.panel_of_display(i).kind.is_some()) {
+        if self.displays.index(&output).is_some_and(|i| self.panel_of_display(i).kind.is_some()) || self.chooser.over(&output, Instant::now()) {
             return;
         }
         self.screencast.soon = None;

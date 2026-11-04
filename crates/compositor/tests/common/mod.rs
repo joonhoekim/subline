@@ -479,7 +479,7 @@ pub struct Shot {
 }
 
 impl Shot {
-    fn read(path: &Path) -> Self {
+    pub fn read(path: &Path) -> Self {
         let mut reader = png::Decoder::new(std::io::BufReader::new(fs::File::open(path).unwrap())).read_info().unwrap();
         let mut rgba = vec![0; reader.output_buffer_size().unwrap()];
         let info = reader.next_frame(&mut rgba).unwrap();
