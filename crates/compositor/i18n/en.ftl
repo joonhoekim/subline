@@ -149,11 +149,8 @@ media-paused = Paused
 ## The dock
 
 osk-menu = On-screen keyboard
-osk-menu-mobile = Mobile board
-osk-menu-key-sound = Key sound
-osk-menu-key-haptics = Key vibration
-osk-menu-skin-look = Skin: follow the look
-osk-menu-skin = Skin: { $name }
+osk-menu-hangul = Korean (Dubeolsik)
+osk-menu-latin = English
 osk-menu-settings = Keyboard settings…
 dock-pin = Pin to dock
 dock-unpin = Unpin

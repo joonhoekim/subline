@@ -388,8 +388,23 @@ impl Compositor {
 
     /// Clicks the left button where the pointer is.
     pub fn click(&self) {
-        self.send(Request::PointerButton { pressed: true });
-        self.send(Request::PointerButton { pressed: false });
+        self.send(Request::PointerButton { pressed: true, secondary: false });
+        self.send(Request::PointerButton { pressed: false, secondary: false });
+    }
+
+    /// Clicks the right button where the pointer is.
+    pub fn click_secondary(&self) {
+        self.send(Request::PointerButton { pressed: true, secondary: true });
+        self.send(Request::PointerButton { pressed: false, secondary: true });
+    }
+
+    /// Puts the pointer at `at`, a fraction of the display as `tap` takes it, as a mouse moves.
+    pub fn pointer_to(&self, at: (f64, f64)) {
+        let outputs = self.outputs();
+        let [x, y] = outputs.pointer;
+        let o = &outputs.outputs[0];
+        let (w, h) = (o.mode[0] as f64 / o.scale, o.mode[1] as f64 / o.scale);
+        self.pointer_by(at.0 * w - x, at.1 * h - y);
     }
 
     /// Waits for the compositor to exit by itself (the greeter does once a session starts).

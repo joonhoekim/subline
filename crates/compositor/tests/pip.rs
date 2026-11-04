@@ -191,7 +191,7 @@ fn the_pointer_moves_it_too_and_a_fling_puts_it_away() {
     let pointer = c.outputs().pointer;
     let from = middle(s.rect);
     c.pointer_by(from.0 - pointer[0], from.1 - pointer[1]);
-    c.send(Request::PointerButton { pressed: true });
+    c.send(Request::PointerButton { pressed: true, secondary: false });
     wait_for("held by the pointer", || c.state().pip[0].moving.then_some(()));
     // A mouse's pace: the window follows each step, still at the end.
     for _ in 0..10 {
@@ -204,7 +204,7 @@ fn the_pointer_moves_it_too_and_a_fling_puts_it_away() {
     }
     let held = c.state().pip[0].clone();
     assert_eq!(held.rect[0], s.rect[0] - 600, "1:1 with the pointer");
-    c.send(Request::PointerButton { pressed: false });
+    c.send(Request::PointerButton { pressed: false, secondary: false });
     c.wait_still();
     assert_eq!(c.state().pip[0].corner, "bottom-left");
 
@@ -212,12 +212,12 @@ fn the_pointer_moves_it_too_and_a_fling_puts_it_away() {
     let from = middle(s.rect);
     let pointer = c.outputs().pointer;
     c.pointer_by(from.0 - pointer[0], from.1 - pointer[1]);
-    c.send(Request::PointerButton { pressed: true });
+    c.send(Request::PointerButton { pressed: true, secondary: false });
     wait_for("held", || c.state().pip[0].moving.then_some(()));
     for _ in 0..4 {
         c.pointer_by(-100.0, 0.0);
     }
-    c.send(Request::PointerButton { pressed: false });
+    c.send(Request::PointerButton { pressed: false, secondary: false });
     c.wait_still();
     let s = c.state().pip[0].clone();
     assert_eq!(s.stashed.as_deref(), Some("left"), "flung past the edge");
@@ -374,7 +374,7 @@ fn the_pointer_takes_it_to_another_display_and_it_comes_back_when_that_goes() {
     let pointer = c.outputs().pointer;
     let from = middle(s.rect);
     c.pointer_by(from.0 - pointer[0], from.1 - pointer[1]);
-    c.send(Request::PointerButton { pressed: true });
+    c.send(Request::PointerButton { pressed: true, secondary: false });
     wait_for("held by the pointer", || c.state().pip[0].moving.then_some(()));
     for _ in 0..10 {
         c.pointer_by(60.0, -45.0);
@@ -384,7 +384,7 @@ fn the_pointer_takes_it_to_another_display_and_it_comes_back_when_that_goes() {
         c.pointer_by(0.0, 0.0);
         std::thread::sleep(Duration::from_millis(20));
     }
-    c.send(Request::PointerButton { pressed: false });
+    c.send(Request::PointerButton { pressed: false, secondary: false });
     c.wait_still();
     let s = c.state().pip[0].clone();
     assert_ne!(s.display, main, "on the display the pointer took it to");

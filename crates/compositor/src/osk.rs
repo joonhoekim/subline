@@ -26,7 +26,7 @@ use subline_config::{
 };
 use subline_osk_layout::{Action, Arrangement, Board, Form, Key, Keymap, Latch, Layer, Style, alternates, code, hints, hit, layout, us_char};
 
-use crate::{theme::{FONT_SMALL, OSK_LONG_PRESS}, look::pal};
+use crate::{theme::{FONT_SMALL, OSK_LONG_PRESS}, look::pal, input::POINTER_SLOT, status::Glyph};
 use crate::{
     bake::{Bake, Textures, bake_into},
     motion::Slide,
@@ -596,6 +596,11 @@ impl Subline {
         }
     }
 
+    /// Whether `pos` is on the keyboard, up.
+    pub fn osk_under(&self, pos: Point<f64, Logical>) -> bool {
+        self.osk.is_up() && self.osk_rect().is_some_and(|(_, rect)| rect.to_f64().contains(pos))
+    }
+
     /// `from_side`: called by the right-edge swipe, so it slides in and out sideways.
     pub fn osk_toggle_manual(&mut self, from_side: bool) {
         self.osk.from_side = from_side;
@@ -618,7 +623,7 @@ impl Subline {
                     self.osk_menu_touch(pos);
                     return true;
                 }
-                if self.osk_rect().filter(|_| self.osk.is_up()).is_none_or(|(_, rect)| !rect.to_f64().contains(pos)) {
+                if !self.osk_under(pos) {
                     return false;
                 }
                 self.osk.touches.push(Touch {
@@ -662,7 +667,7 @@ impl Subline {
                 true => crate::feedback::Cue::Key(class_of(key.action), None),
                 false => crate::feedback::Cue::Key(class_of(key.action), key_id(key)),
             };
-            self.cue(cue);
+            self.cue_felt(cue, slot != POINTER_SLOT);
         }
         if action == Some(Action::Shift) {
             self.osk.board.shift_tap(slot);
@@ -753,9 +758,10 @@ impl Subline {
             return;
         }
         if matches!(landed.action, Action::Language | Action::Page(None)) {
-            self.osk.touch(slot).done = true;
-            self.osk.touch(slot).menu = Some(true);
-            self.osk_menu_open(landed.rect);
+            if self.osk_menu_open(landed.rect, slot != POINTER_SLOT) {
+                self.osk.touch(slot).done = true;
+                self.osk.touch(slot).menu = Some(true);
+            }
             return;
         }
         let size = (rect.size.w as f64, rect.size.h as f64);
@@ -766,7 +772,7 @@ impl Subline {
         let popup = popup_rect(landed.rect, cells.len(), size.0);
         let t = self.osk.touches.iter_mut().find(|t| t.slot == slot).unwrap();
         t.popup = Some(Popup { cells, rect: popup, picked: Some(0) });
-        self.cue(crate::feedback::Cue::Key(Class::Letter, None));
+        self.cue_felt(crate::feedback::Cue::Key(Class::Letter, None), slot != POINTER_SLOT);
         self.request_redraw();
     }
 
@@ -911,7 +917,7 @@ impl Subline {
         self.relayout();
     }
 
-    fn osk_press(&mut self, action: Action) {
+    pub(crate) fn osk_press(&mut self, action: Action) {
         // A password is typed in Latin letters: no Hangul behind the lock, nor for a secret field.
         if action == Action::Language && (self.lock.locked || self.field.as_ref().is_some_and(|f| f.secret())) {
             return;
@@ -1189,7 +1195,7 @@ impl Subline {
         }
         self.osk.baked.quick = Some(quick);
         let skin = self.osk.skin.as_ref().filter(|_| !dark);
-        let picture = Self::osk_picture(&mut self.paint, &self.osk.arrangement, &self.osk.board, form, size, panel, hints, dark, skin, panel_fill, scale);
+        let picture = Self::osk_picture(&mut self.paint, &self.osk.arrangement, &self.osk.board, form, size, panel, hints, dark, skin, panel_fill);
         let Osk { baked, solids_baked, .. } = &mut self.osk;
         if baked.held != Some((panel, scale)) {
             self.paint.release(Hold::Osk);
@@ -1236,7 +1242,7 @@ impl Subline {
     /// `dark`: the lock's keyboard, black keys and a white Enter.
     #[allow(clippy::too_many_arguments)]
     #[allow(clippy::too_many_arguments)]
-    fn osk_picture(paint: &mut crate::text::Paint, arrangement: &Arrangement, board: &Board, form: Form, size: Size<i32, Logical>, panel: Size<i32, Logical>, hints_on: bool, dark: bool, skin: Option<&Skin>, panel_fill: bool, scale: f64) -> Picture {
+    fn osk_picture(paint: &mut crate::text::Paint, arrangement: &Arrangement, board: &Board, form: Form, size: Size<i32, Logical>, panel: Size<i32, Logical>, hints_on: bool, dark: bool, skin: Option<&Skin>, panel_fill: bool) -> Picture {
         let role = |r: Role| skinned(skin, r);
         let keys_drawn = skin.map(|s| s.keys).unwrap_or_default();
         let area = (size.w as f64, size.h as f64);
@@ -1290,15 +1296,8 @@ impl Subline {
             let c = center(r);
             match key.action {
                 Action::Language => {
-                    // The language being typed stands out of 한/영.
-                    let dim = if dark { pal().faint_cool } else { role(Role::OskLanguageDim) };
-                    let (left, right) = if board.hangul { (ink, dim) } else { (dim, ink) };
-                    let w = |paint: &mut crate::text::Paint, text: &str| paint.label(text, WORD_FONT, pal().white, scale).size.w as f64;
-                    let (a, s, b) = (w(paint, "한"), w(paint, "/"), w(paint, "영"));
-                    let x = c.x - (a + s + b) / 2.0;
-                    labels.push(Mark::Text { text: "한".into(), font: WORD_FONT, color: left, center: (x + a / 2.0, c.y).into(), alpha: 1.0 });
-                    labels.push(Mark::Text { text: "/".into(), font: WORD_FONT, color: dim, center: (x + a + s / 2.0, c.y).into(), alpha: 1.0 });
-                    labels.push(Mark::Text { text: "영".into(), font: WORD_FONT, color: right, center: (x + a + s + b / 2.0, c.y).into(), alpha: 1.0 });
+                    let side = (row_h * 0.36 * keys_drawn.text_scale.unwrap_or(1.0)).round().clamp(12.0, 40.0) as u8;
+                    labels.push(Mark::Glyph { glyph: Glyph::Globe { color: ink, size: side }, center: c, alpha: 1.0 });
                 }
                 Action::Space if keys_drawn.space_label == Some(false) => {}
                 Action::Space => {
@@ -1378,11 +1377,12 @@ impl Subline {
         }
         let mut waiting = Vec::new();
         for board in &boards {
-            let picture = Self::osk_picture(&mut self.paint, &self.osk.arrangement, board, form, rect.size, panel, hints, false, self.osk.skin.as_ref(), true, scale);
+            let picture = Self::osk_picture(&mut self.paint, &self.osk.arrangement, board, form, rect.size, panel, hints, false, self.osk.skin.as_ref(), true);
             for mark in picture.labels.into_iter().chain(picture.keys) {
                 let raster = match mark {
                     Mark::Text { text, font, color, .. } => Mark::Text { text, font, color, center: Point::default(), alpha: 1.0 },
                     Mark::Shape { rect, radius, color, .. } => Mark::Shape { rect: Rectangle::from_size(rect.size), radius, color, alpha: 1.0 },
+                    Mark::Glyph { glyph, .. } => Mark::Glyph { glyph, center: Point::default(), alpha: 1.0 },
                     Mark::Solid { .. } => continue,
                 };
                 if !waiting.contains(&raster) {
@@ -1410,6 +1410,7 @@ impl Subline {
             match mark {
                 Mark::Text { text, font, color, .. } => _ = self.paint.label(&text, font, color, scale),
                 Mark::Shape { rect, radius, color, .. } => _ = self.paint.rounded(rect.size, radius, color, scale),
+                Mark::Glyph { glyph, .. } => _ = self.paint.glyph(glyph, scale),
                 Mark::Solid { .. } => {}
             }
         }
@@ -1760,6 +1761,11 @@ where
                 let shape = paint.rounded(rect.size, *radius, *color, scale);
                 elements.extend(shape.shell(renderer, rect.loc, scale, *alpha));
             }
+            Mark::Glyph { glyph, center, alpha } => {
+                let label = paint.glyph(*glyph, scale);
+                let loc = Point::from(((center.x - label.size.w as f64 / 2.0).round() as i32, (center.y - label.size.h as f64 / 2.0).round() as i32));
+                elements.extend(label.shell(renderer, loc, scale, *alpha));
+            }
             Mark::Solid { rect, color, alpha } => {
                 if buffers.len() <= *solids {
                     buffers.push(SolidColorBuffer::new((1, 1), [0.0; 4]));
@@ -1785,6 +1791,7 @@ const GLYPHS: &str = "⌫⏎⇧⬆⇪←→↑↓";
 enum Mark {
     Text { text: String, font: f32, color: [u8; 4], center: Point<f64, Logical>, alpha: f32 },
     Shape { rect: Rectangle<i32, Logical>, radius: i32, color: [u8; 4], alpha: f32 },
+    Glyph { glyph: Glyph, center: Point<f64, Logical>, alpha: f32 },
     Solid { rect: Rectangle<i32, Logical>, color: [f32; 4], alpha: f32 },
 }
 

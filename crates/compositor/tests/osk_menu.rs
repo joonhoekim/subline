@@ -1,5 +1,5 @@
-//! The on-screen keyboard's menu: 한/영 held opens it over the keys, its rows turn the
-//! keyboard's settings, and anything else closes it.
+//! The on-screen keyboard's menu: the language key held opens it over the keys, its rows choose
+//! the input method or open the settings, and anything else closes it.
 
 mod common;
 
@@ -31,51 +31,43 @@ fn names(s: &ShellState) -> Vec<&str> {
 }
 
 #[test]
-fn hangul_held_opens_the_menu_and_its_rows_turn_the_settings() {
+fn the_language_key_held_opens_the_input_methods_and_the_settings() {
     let compositor = Compositor::start_configured("952x1520", 0, "version = 1\n[keyboard]\nstyle_portrait = \"mobile\"\n");
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("text input entered", || w.text.entered.load(Ordering::Relaxed).then_some(()));
     up(&compositor);
-    let hangul = compositor.state().osk_hangul;
+    assert!(compositor.state().osk_hangul);
     hold(&compositor, keys::mobile(Layer::Hangul, "한/영"));
     let s = wait_for("the menu open", || Some(compositor.state()).filter(|s| !s.osk_menu.is_empty()));
-    assert_eq!(names(&s), ["mobile", "key-sound", "key-haptics", "skin", "settings"]);
-    assert_eq!(s.osk_hangul, hangul, "held, 한/영 does not switch");
+    assert_eq!(names(&s), ["hangul", "latin", "settings"]);
+    assert!(s.osk_hangul, "held, the language key does not switch");
     let rows: Vec<i32> = s.osk_menu.iter().map(|r| r.rect[1] + r.rect[3]).collect();
     assert!(rows.iter().all(|&bottom| bottom <= 1520 - 35 - 250), "over the keys: {rows:?}");
 
-    compositor.tap(row(&s, "key-haptics"));
-    wait_for("key vibration off", || compositor.config_text().contains("keys = false").then_some(()));
-    hold(&compositor, keys::mobile(Layer::Hangul, "한/영"));
-    let s = wait_for("open again", || Some(compositor.state()).filter(|s| !s.osk_menu.is_empty()));
-    compositor.tap(row(&s, "key-sound"));
-    wait_for("key sound on", || compositor.config_text().contains("sound = true").then_some(()));
-
-    // The skin row goes on to the next skin, for this look.
-    let skins = compositor.dir().join("subline/osk-skin");
-    std::fs::create_dir_all(&skins).unwrap();
-    std::fs::write(skins.join("mint.toml"), "version = 1\n[colors.keyboard]\nkey = \"#2a3b36\"\n").unwrap();
-    hold(&compositor, keys::mobile(Layer::Hangul, "한/영"));
-    let s = wait_for("open again", || Some(compositor.state()).filter(|s| !s.osk_menu.is_empty()));
-    compositor.tap(row(&s, "skin"));
-    wait_for("mint for the default look", || compositor.config_text().contains("[look.default]\nkeyboard = \"mint\"").then_some(()));
+    compositor.tap(row(&s, "latin"));
+    wait_for("Latin", || (!compositor.state().osk_hangul).then_some(()));
     assert!(compositor.state().osk_menu.is_empty(), "a row closes it");
-
-    // A tap elsewhere closes it and types nothing.
-    hold(&compositor, keys::mobile(Layer::Hangul, "한/영"));
-    wait_for("open again", || (!compositor.state().osk_menu.is_empty()).then_some(()));
-    compositor.tap(keys::mobile_char(Layer::Hangul, 'q'));
-    wait_for("closed", || compositor.state().osk_menu.is_empty().then_some(()));
-    assert_eq!(*w.text.preedit.lock().unwrap(), "", "the tap that closes it types nothing");
-
-    // The board for the way the display is held.
-    hold(&compositor, keys::mobile(Layer::Hangul, "한/영"));
-    let s = wait_for("open again", || Some(compositor.state()).filter(|s| !s.osk_menu.is_empty()));
-    compositor.tap(row(&s, "mobile"));
-    wait_for("the full board in portrait", || compositor.config_text().contains("style_portrait = \"full\"").then_some(()));
     compositor.wait_still();
-    compositor.tap(keys::letter('q'));
-    wait_for("ㅂ on the full board", || (*w.text.preedit.lock().unwrap() == "ㅂ").then_some(()));
+    compositor.tap(keys::mobile_char(Layer::Latin, 'q'));
+    wait_for("q", || w.text.committed.lock().unwrap().ends_with('q').then_some(()));
+
+    // The one in use does nothing; a tap elsewhere closes it and types nothing.
+    hold(&compositor, keys::mobile(Layer::Latin, "한/영"));
+    let s = wait_for("open again", || Some(compositor.state()).filter(|s| !s.osk_menu.is_empty()));
+    compositor.tap(row(&s, "latin"));
+    wait_for("closed", || compositor.state().osk_menu.is_empty().then_some(()));
+    assert!(!compositor.state().osk_hangul);
+    hold(&compositor, keys::mobile(Layer::Latin, "한/영"));
+    wait_for("open again", || (!compositor.state().osk_menu.is_empty()).then_some(()));
+    let typed = w.text.committed.lock().unwrap().clone();
+    compositor.tap(keys::mobile_char(Layer::Latin, 'w'));
+    wait_for("closed", || compositor.state().osk_menu.is_empty().then_some(()));
+    compositor.wait_still();
+    assert_eq!(*w.text.committed.lock().unwrap(), typed, "the tap that closes it types nothing");
+
+    // A tap still switches.
+    compositor.tap(keys::mobile(Layer::Latin, "한/영"));
+    wait_for("Hangul", || compositor.state().osk_hangul.then_some(()));
 }
 
 #[test]
@@ -89,13 +81,15 @@ fn abc_held_on_a_symbol_page_opens_it_too() {
 }
 
 #[test]
-fn behind_the_lock_the_menu_does_not_open_the_settings_app() {
+fn behind_the_lock_there_is_no_menu() {
     let compositor = Compositor::start_custom("952x1520", 0, &[], &[("SUBLINE_TEST_PASSWORD", Path::new("qwe"))], None);
     compositor.action(Action::Lock);
     wait_for("locked", || compositor.state().locked.then_some(()));
     compositor.tap((0.5, 0.45));
     up(&compositor);
     hold(&compositor, keys::key(Layer::Latin, "한/영"));
-    let s = wait_for("the menu open", || Some(compositor.state()).filter(|s| !s.osk_menu.is_empty()));
-    assert_eq!(names(&s), ["mobile", "key-sound", "key-haptics", "skin"]);
+    compositor.wait_still();
+    let s = compositor.state();
+    assert!(s.osk_menu.is_empty(), "no input method to choose, nor the settings app");
+    assert!(!s.osk_hangul);
 }

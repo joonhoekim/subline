@@ -354,10 +354,10 @@ impl Subline {
                 self.pointer_by((dx, dy).into(), (dx, dy).into(), time);
                 Ok(Response::Handled)
             }
-            Request::PointerButton { pressed } => {
+            Request::PointerButton { pressed, secondary } => {
                 let time = smithay::backend::input::InputTime::from_micros(self.start_time.elapsed().as_micros() as u64);
                 let state = if pressed { smithay::backend::input::ButtonState::Pressed } else { smithay::backend::input::ButtonState::Released };
-                self.pointer_button(0x110, state, time);
+                self.pointer_button(if secondary { 0x111 } else { 0x110 }, state, time);
                 Ok(Response::Handled)
             }
             Request::PointerAxis { dx, dy } => {

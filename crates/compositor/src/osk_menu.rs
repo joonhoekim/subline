@@ -1,11 +1,11 @@
-//! The on-screen keyboard's menu: 한/영 held (ABC where there is none) opens it over the keys,
-//! for the keyboard's own settings. It stays when the finger lifts, unless the finger slid onto
-//! a row; a row tapped does its thing, a tap anywhere else closes it. Its rows are a table.
+//! The on-screen keyboard's menu: the language key held (ABC where there is none) opens it over
+//! the keys, to choose the input method and to reach the keyboard's settings. It stays when the
+//! finger lifts, unless the finger slid onto a row; a row tapped does its thing, a tap anywhere
+//! else closes it.
 
 use smithay::utils::{Logical, Point, Rectangle};
-use subline_config::Value;
 use subline_i18n::tr;
-use subline_osk_layout::{Form, Style};
+use subline_osk_layout::Action;
 
 use crate::{
     draw::{self, MENU_W},
@@ -16,17 +16,13 @@ use crate::{
 /// What the menu offers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Item {
-    /// The mobile board, on or off, for the way the display is held.
-    Mobile,
-    KeySound,
-    KeyHaptics,
-    /// The next skin for the look in use, the look's own keyboard among them.
-    Skin,
+    /// An input method: Hangul, or Latin letters.
+    Language { hangul: bool },
     /// The settings app's keyboard page.
     Settings,
 }
 
-const ITEMS: [Item; 5] = [Item::Mobile, Item::KeySound, Item::KeyHaptics, Item::Skin, Item::Settings];
+const ITEMS: [Item; 3] = [Item::Language { hangul: true }, Item::Language { hangul: false }, Item::Settings];
 
 /// Between the menu and the screen's sides.
 const SIDE: i32 = 8;
@@ -58,24 +54,11 @@ impl Menu {
     }
 }
 
-/// The setting `Item::Mobile` turns: the board of the full-width keyboard or of the split one.
-fn style_key(form: Form) -> &'static str {
-    match form {
-        Form::Full => "keyboard.style_portrait",
-        Form::Split => "keyboard.style_landscape",
-    }
-}
-
 impl Item {
-    fn label(self, s: &Subline) -> String {
+    fn label(self) -> String {
         match self {
-            Self::Skin => match s.settings.text("keyboard.skin") {
-                "" => tr!("osk-menu-skin-look"),
-                name => tr!("osk-menu-skin", name = name),
-            },
-            Self::Mobile => tr!("osk-menu-mobile"),
-            Self::KeySound => tr!("osk-menu-key-sound"),
-            Self::KeyHaptics => tr!("osk-menu-key-haptics"),
+            Self::Language { hangul: true } => tr!("osk-menu-hangul"),
+            Self::Language { hangul: false } => tr!("osk-menu-latin"),
             Self::Settings => tr!("osk-menu-settings"),
         }
     }
@@ -83,35 +66,28 @@ impl Item {
     /// The name tests and IPC know a row by.
     fn name(self) -> &'static str {
         match self {
-            Self::Mobile => "mobile",
-            Self::KeySound => "key-sound",
-            Self::KeyHaptics => "key-haptics",
-            Self::Skin => "skin",
+            Self::Language { hangul: true } => "hangul",
+            Self::Language { hangul: false } => "latin",
             Self::Settings => "settings",
         }
     }
 
+    /// The input method in use is marked.
     fn mark(self, s: &Subline) -> Option<bool> {
         match self {
-            Self::Mobile => s.osk_form_now().map(|form| s.settings.choice(style_key(form)) == Style::Mobile.name()),
-            Self::KeySound => Some(s.settings.flag("keyboard.sound")),
-            Self::KeyHaptics => Some(s.settings.flag("haptics.keys")),
-            Self::Skin => None,
+            Self::Language { hangul } => (s.osk_hangul() == hangul).then_some(true),
             Self::Settings => None,
         }
     }
 
-    /// The settings app is not opened from behind the lock, nor over a password.
+    /// Behind the lock and over a password there is no choice of input method (it is Latin), nor
+    /// the settings app.
     fn shown(self, s: &Subline) -> bool {
-        self != Self::Settings || !s.osk_secret()
+        !s.osk_secret()
     }
 }
 
 impl Subline {
-    fn osk_form_now(&self) -> Option<Form> {
-        self.osk_rect().map(|(form, _)| form)
-    }
-
     fn osk_menu_items(&self) -> Vec<Item> {
         ITEMS.into_iter().filter(|i| i.shown(self)).collect()
     }
@@ -134,12 +110,17 @@ impl Subline {
         rows.iter().position(|(r, _)| r.to_f64().contains(pos))
     }
 
-    /// Opens the menu from the key at `key` (keyboard-local).
-    pub fn osk_menu_open(&mut self, key: (f64, f64, f64, f64)) {
+    /// Opens the menu from the key at `key` (keyboard-local), if it has rows here; whether it
+    /// opened. `felt`: by a finger, not a mouse.
+    pub fn osk_menu_open(&mut self, key: (f64, f64, f64, f64), felt: bool) -> bool {
+        if self.osk_menu_items().is_empty() {
+            return false;
+        }
         self.osk.menu.opened += 1;
         self.osk.menu.open = Some(Open { key, pressed: None });
-        self.cue(crate::feedback::Cue::Key(subline_config::sound_pack::Class::Layer, None));
+        self.cue_felt(crate::feedback::Cue::Key(subline_config::sound_pack::Class::Layer, None), felt);
         self.request_redraw();
+        true
     }
 
     pub fn osk_menu_close(&mut self) {
@@ -178,26 +159,8 @@ impl Subline {
 
     fn osk_menu_act(&mut self, item: Item) {
         match item {
-            Item::Mobile => {
-                let Some(form) = self.osk_form_now() else { return };
-                let key = style_key(form);
-                let next = if self.settings.choice(key) == Style::Mobile.name() { Style::Full } else { Style::Mobile };
-                self.settings_set(&[(key, Value::Choice(next.name()))]);
-            }
-            Item::KeySound => {
-                let on = self.settings.flag("keyboard.sound");
-                self.settings_set(&[("keyboard.sound", Value::Bool(!on))]);
-            }
-            Item::KeyHaptics => {
-                let on = self.settings.flag("haptics.keys");
-                self.settings_set(&[("haptics.keys", Value::Bool(!on))]);
-            }
-            Item::Skin => {
-                let skins: Vec<String> = std::iter::once(String::new()).chain(subline_config::osk_skin::FOLDER.found()).collect();
-                let now = skins.iter().position(|s| s == self.settings.text("keyboard.skin")).unwrap_or(0);
-                let next = subline_config::intern(&skins[(now + 1) % skins.len()]);
-                self.settings_set(&[("keyboard.skin", Value::Text(next))]);
-            }
+            Item::Language { hangul } if hangul != self.osk_hangul() => self.osk_press(Action::Language),
+            Item::Language { .. } => {}
             Item::Settings => self.open_settings(Some("osk")),
         }
     }
@@ -215,7 +178,7 @@ impl Subline {
     {
         let open = self.osk_menu_place().map(|(panel, rows, from)| {
             let marks = rows.iter().map(|(_, item)| item.mark(self)).collect();
-            let rows = rows.into_iter().map(|(r, item)| (r, item.label(self))).collect();
+            let rows = rows.into_iter().map(|(r, item)| (r, item.label())).collect();
             let pressed = self.osk.menu.open.as_ref().and_then(|o| o.pressed);
             (self.osk.menu.opened, draw::Menu { panel, title: tr!("osk-menu"), rows, marks, pressed, from })
         });

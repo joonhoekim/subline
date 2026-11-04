@@ -152,6 +152,10 @@ impl Subline {
         if pressed && free && !self.shell_pointer && self.pip_tab_click(at) {
             return;
         }
+        // On the keyboard only the left button does anything; none goes to the app beneath.
+        if button != BTN_LEFT && !self.shell_pointer && (self.osk_under(at) || self.osk.menu.is_open()) {
+            return;
+        }
         let on_shell = self.press_on_shell(at);
         let greeter = self.modal() == Some(crate::surfaces::ModalKind::Greeter);
         let shell = pressed && ((on_shell && free) || greeter);
@@ -173,9 +177,12 @@ impl Subline {
     }
 
     /// A press here is the shell's: a view other than the ribbon, an open panel or a seam, not
-    /// a layer surface or picture in picture over them.
+    /// a layer surface or picture in picture over them; or the on-screen keyboard and its menu.
     pub(super) fn press_on_shell(&self, at: Point<f64, Logical>) -> bool {
         let here = self.viewport().is_some_and(|v| v.to_f64().contains(at));
+        if here && (self.osk_under(at) || self.osk.menu.is_open()) {
+            return true;
+        }
         let on_layer = self.layer_surface_under(at, self.layers_over(at)).is_some() || self.pip_at(at).is_some();
         here && !on_layer && (self.desk().shell.view != View::Ribbon || self.desk().shell.panel.kind.is_some() || self.seam_at(at).is_some())
     }

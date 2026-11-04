@@ -55,8 +55,12 @@ pub enum Request {
     InputPad(bool),
     /// The pointer moved by this much, as a mouse moves it.
     PointerMotion { dx: f64, dy: f64 },
-    /// The left button pressed or let go, as a mouse does.
-    PointerButton { pressed: bool },
+    /// The left button (or the right, `secondary`) pressed or let go, as a mouse does.
+    PointerButton {
+        pressed: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        secondary: bool,
+    },
     /// The wheel turned by this much where the pointer is, logical pixels (down and right positive).
     PointerAxis { dx: f64, dy: f64 },
     /// One of the system's keys (evdev `code`: the device's power 116 and volume 115, 114, 113,

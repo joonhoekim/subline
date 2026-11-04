@@ -54,7 +54,7 @@ fn two(config: Option<&str>) -> (Compositor, DndWindow, DndWindow) {
 }
 
 fn press(compositor: &Compositor, pressed: bool) {
-    compositor.send(Request::PointerButton { pressed });
+    compositor.send(Request::PointerButton { pressed, secondary: false });
 }
 
 /// The pointer pressed on `from`, which starts a drag; moved until the drag is over it.

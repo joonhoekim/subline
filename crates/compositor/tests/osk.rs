@@ -5,10 +5,11 @@ use std::sync::atomic::Ordering;
 use common::{
     Compositor,
     client::TestWindow,
-    keys::{at, cell, letter},
+    keys::{self, at, cell, letter},
     wait_for,
 };
-use subline_ipc::{Action, View};
+use subline_ipc::{Action, Event, FeedbackKind, Request, Response, Socket, View};
+use subline_osk_layout::Layer;
 
 const BACKSPACE: (usize, f64) = (0, 14.0);
 const SPACE: (usize, f64) = (4, 7.75);
@@ -603,4 +604,42 @@ fn a_cursor_out_of_its_window_lifts_it_no_more_than_one_at_its_bottom() {
     // A terminal looking back in its history has its cursor far below the rows it shows.
     let far = place((0, height as i32 * 3, 10, 20));
     assert_eq!(far, at_bottom);
+}
+
+#[test]
+fn a_mouse_types_on_the_keyboard_heard_but_not_felt() {
+    let compositor = Compositor::start_rotated("952x1520", 0);
+    let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
+    wait_for("text input entered", || w.text.entered.load(Ordering::Relaxed).then_some(()));
+    wait_for("keyboard up", || compositor.state().osk.then_some(()));
+    compositor.wait_still();
+    let mut events = Socket::connect_to(&compositor.ipc).unwrap();
+    assert_eq!(events.send(&Request::EventStream).unwrap(), Ok(Response::Handled));
+
+    compositor.pointer_to(keys::letter('q'));
+    compositor.click();
+    wait_for("ㅂ", || (*w.text.preedit.lock().unwrap() == "ㅂ").then_some(()));
+    let haptic = wait_for("the key's haptic event", || match events.read_event().ok()? {
+        Event::Feedback { kind: FeedbackKind::Haptic, name, on } if name == "key" => Some(on),
+        _ => None,
+    });
+    assert!(!haptic, "a mouse is not felt");
+    assert_eq!(w.pointer.buttons.load(Ordering::Relaxed), 0, "the window beneath has no click");
+
+    compositor.pointer_to(keys::letter('w'));
+    compositor.click_secondary();
+    compositor.wait_still();
+    assert_eq!(*w.text.preedit.lock().unwrap(), "ㅂ", "the right button types nothing");
+    assert_eq!(w.pointer.buttons.load(Ordering::Relaxed), 0, "nor goes to the window");
+
+    // Held, the language key opens the menu; a row is clicked.
+    compositor.pointer_to(keys::key(Layer::Hangul, "한/영"));
+    compositor.send(Request::PointerButton { pressed: true, secondary: false });
+    compositor.wait_held();
+    compositor.send(Request::PointerButton { pressed: false, secondary: false });
+    let s = wait_for("the menu open", || Some(compositor.state()).filter(|s| !s.osk_menu.is_empty()));
+    let latin = s.osk_menu.iter().find(|r| r.name == "latin").unwrap().rect;
+    compositor.pointer_to(((latin[0] + latin[2] / 2) as f64 / 952.0, (latin[1] + latin[3] / 2) as f64 / 1520.0));
+    compositor.click();
+    wait_for("Latin", || (!compositor.state().osk_hangul).then_some(()));
 }

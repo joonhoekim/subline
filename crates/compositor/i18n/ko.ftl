@@ -149,11 +149,8 @@ media-paused = 일시 정지
 ## 독
 
 osk-menu = 화상 키보드
-osk-menu-mobile = 모바일 자판
-osk-menu-key-sound = 키 소리
-osk-menu-key-haptics = 키 진동
-osk-menu-skin-look = 스킨: 모양 묶음 따르기
-osk-menu-skin = 스킨: { $name }
+osk-menu-hangul = 한국어 (두벌식)
+osk-menu-latin = English
 osk-menu-settings = 키보드 설정…
 dock-pin = 독에 고정
 dock-unpin = 고정 해제

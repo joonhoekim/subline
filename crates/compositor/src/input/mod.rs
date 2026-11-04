@@ -45,7 +45,7 @@ fn wakes<I: InputBackend>(event: &InputEvent<I>) -> bool {
 }
 
 /// The pointer acting as a finger, apart from the touchscreen's slots.
-const POINTER_SLOT: u32 = u32::MAX;
+pub(crate) const POINTER_SLOT: u32 = u32::MAX;
 
 impl Subline {
     pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {

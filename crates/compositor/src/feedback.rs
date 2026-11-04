@@ -122,9 +122,15 @@ impl Cue {
 
 impl Subline {
     pub fn cue(&mut self, cue: Cue) {
+        self.cue_felt(cue, true);
+    }
+
+    /// `felt`: given to a finger; a mouse's press is heard and seen, not felt.
+    pub fn cue_felt(&mut self, cue: Cue, felt: bool) {
         for out in cue.outs(&self.settings) {
             match out {
                 Out::Haptic { name, pattern, on } => {
+                    let on = on && felt;
                     tracing::debug!(name, on, "haptic");
                     self.emit(subline_ipc::Event::Feedback { kind: FeedbackKind::Haptic, name: name.to_owned(), on });
                     if let Some(pattern) = pattern.filter(|_| on) {

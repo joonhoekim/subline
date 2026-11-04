@@ -117,6 +117,8 @@ pub enum Glyph {
     Lock,
     /// Opens the clipboard history.
     Clipboard,
+    /// The on-screen keyboard's language key, in its ink (premultiplied), `size` logical px.
+    Globe { color: [u8; 4], size: u8 },
 }
 
 /// Bars from a 0..100 signal, by GNOME's steps; full where nothing tells the signal.
@@ -174,6 +176,7 @@ impl Glyph {
             Glyph::Recording => (12, 12),
             Glyph::Lock => (9, 11),
             Glyph::Clipboard => (13, 16),
+            Glyph::Globe { size, .. } => (size as i32, size as i32),
         }
         .into()
     }
@@ -203,6 +206,7 @@ impl Glyph {
             Glyph::Recording => "recording".into(),
             Glyph::Lock => "lock".into(),
             Glyph::Clipboard => "clipboard".into(),
+            Glyph::Globe { .. } => "globe".into(),
         }
     }
 
@@ -258,6 +262,16 @@ impl Glyph {
             Glyph::Clipboard => format!(
                 r#"<path d="M3.8 3H2.5A1.5 1.5 0 0 0 1 4.5v9A1.5 1.5 0 0 0 2.5 15h8a1.5 1.5 0 0 0 1.5-1.5v-9A1.5 1.5 0 0 0 10.5 3H9.2" fill="none" stroke="{white}" stroke-width="1.5" stroke-linejoin="round"/><rect x="4.4" y="1.2" width="4.2" height="3.3" rx="1" fill="none" stroke="{white}" stroke-width="1.3"/><path d="M4 8.5h5M4 11.5h3.5" stroke="{white}" stroke-width="1.4" stroke-linecap="round"/>"#
             ),
+            Glyph::Globe { color, size } => {
+                let a = color[3];
+                let straight = |v: u8| if a == 0 { 0 } else { (u32::from(v) * 255 / u32::from(a)).min(255) as u8 };
+                let ink = rgb([straight(color[0]), straight(color[1]), straight(color[2])]);
+                let opacity = f64::from(a) / 255.0;
+                format!(
+                    r#"<g transform="scale({k:.4})" fill="none" stroke="{ink}" stroke-opacity="{opacity:.3}" stroke-width="1.5"><circle cx="10" cy="10" r="8.25"/><ellipse cx="10" cy="10" rx="3.6" ry="8.25"/><path d="M1.75 10h16.5M3.2 5.6h13.6M3.2 14.4h13.6"/></g>"#,
+                    k = f64::from(size) / 20.0
+                )
+            }
         };
         let size = self.size();
         format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{}" height="{}">{body}</svg>"#, size.w, size.h)
