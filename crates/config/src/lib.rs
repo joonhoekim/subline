@@ -132,7 +132,7 @@ const fn action(name: &'static str, label: fn() -> String, gesture: bool) -> Act
     Action { name, label, gesture }
 }
 
-const ACTION_LIST: [Action; 39] = [
+const ACTION_LIST: [Action; 37] = [
     action("focus-column-left", || tr!("action-focus-column-left"), true),
     action("focus-column-right", || tr!("action-focus-column-right"), true),
     action("focus-workspace-up", || tr!("action-focus-workspace-up"), true),
@@ -161,8 +161,6 @@ const ACTION_LIST: [Action; 39] = [
     action("toggle-keyboard", || tr!("action-toggle-keyboard"), true),
     action("screenshot", || tr!("action-screenshot"), false),
     action("screenshot-window", || tr!("action-screenshot-window"), false),
-    action("capture", || tr!("action-capture"), false),
-    action("screenshot-region", || tr!("action-screenshot-region"), false),
     action("terminal", || tr!("action-terminal"), false),
     action("restart", || tr!("action-restart"), false),
     action("cycle-windows", || tr!("action-cycle-windows"), false),
@@ -734,6 +732,8 @@ pub static KNOBS: &[Knob] = &[
     number("keyboard.repeat_rate", || tr!("setting-keyboard-repeat-rate"), 30.0, 5.0, 60.0, Unit::RepeatsPerSecond, || tr!("setting-keyboard-repeat-rate-about")),
     number("clipboard.history", || tr!("setting-clipboard-history"), 50.0, 0.0, 500.0, Unit::Count, || tr!("setting-clipboard-history-about")),
     flag("clipboard.keep", || tr!("setting-clipboard-keep"), true, || tr!("setting-clipboard-keep-about")),
+    flag("capture.save", || tr!("setting-capture-save"), false, || tr!("setting-capture-save-about")),
+    flag("capture.shader", || tr!("setting-capture-shader"), false, || tr!("setting-capture-shader-about")),
     number("clipboard.max_kb", || tr!("setting-clipboard-max-kb"), 1024.0, 16.0, 16384.0, Unit::Plain, || tr!("setting-clipboard-max-kb-about")),
     text("clipboard.ignore", || tr!("setting-clipboard-ignore"), "", || tr!("setting-clipboard-ignore-about")),
     Knob {
@@ -2228,13 +2228,13 @@ mod tests {
         let edge = Knob::get("gesture.edge_mm").unwrap();
         let out_of_range = || Settings::parse("[gesture]\nedge_mm = 9.5\n").1;
         with_lang(Lang::Ko, || {
-            assert_eq!(screenshot.label(), "스크린샷 찍기");
+            assert_eq!(screenshot.label(), "화면 캡처");
             assert_eq!((edge.title(), edge.unit.text()), ("엣지 폭".to_owned(), "mm".to_owned()));
             assert_eq!(out_of_range(), ["gesture.edge_mm: 9.5는 2~8 밖입니다, 기본값을 씁니다"]);
             assert_eq!(Unit::Count.text(), "개");
         });
         with_lang(Lang::En, || {
-            assert_eq!(screenshot.label(), "Take a screenshot");
+            assert_eq!(screenshot.label(), "Screen capture");
             assert_eq!(edge.title(), "Edge Width");
             assert_eq!(out_of_range(), ["gesture.edge_mm: 9.5 is outside 2–8, using the default"]);
             assert_eq!(Unit::Count.text(), "");

@@ -188,17 +188,20 @@ pub struct ChooserState {
     pub shown: u32,
 }
 
-/// The capture sheet while it is up.
+/// Capture mode while it is up.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CaptureState {
     pub output: String,
     pub kind: CaptureKind,
-    /// The photo and video buttons, x, y, width, height in logical pixels from the display's corner.
-    pub kinds: [[i32; 4]; 2],
-    pub cards: Vec<CaptureCard>,
-    pub at: usize,
-    /// How far up it is, in thousandths.
-    pub shown: u32,
+    /// A photo is saved to a file too, not only put on the clipboard.
+    pub save: bool,
+    /// The rectangle being drawn, x, y, width, height in logical pixels from the display's corner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rect: Option<[i32; 4]>,
+    /// The window a tap would take, lit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub under: Option<[i32; 4]>,
+    pub buttons: Vec<CaptureButton>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -208,35 +211,11 @@ pub enum CaptureKind {
     Video,
 }
 
-/// Picking a region for the capture.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RegionState {
-    pub output: String,
-    pub kind: CaptureKind,
-    /// The rectangle drawn so far, x, y, width, height in logical pixels from the display's corner.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rect: Option<[i32; 4]>,
-    /// The cancel and take buttons, once there is a rectangle.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub buttons: Option<[[i32; 4]; 2]>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CaptureCard {
-    pub target: CaptureTarget,
-    pub label: String,
+pub struct CaptureButton {
+    /// display, all, photo, video, save, stop, close.
+    pub name: String,
     pub rect: [i32; 4],
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum CaptureTarget {
-    Display(String),
-    All,
-    Window(u64),
-    Region,
-    /// While it records: stops.
-    Stop,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -608,13 +587,11 @@ pub enum Action {
     MoveColumnToWorkspaceUp,
     MoveColumnToWorkspaceDown,
     Notifications,
+    /// Capture mode on the display at hand: a region, a window, the display or every display,
+    /// a photo or a video.
     Screenshot,
     /// The window with the keyboard alone, or the display at hand without one.
     ScreenshotWindow,
-    /// The capture sheet: what to take, a photo or a video.
-    Capture,
-    /// Picking a region of the display at hand for a photo.
-    ScreenshotRegion,
     /// In grid mode the focused tile fills its cell, or goes back into the split.
     MaximizeTile,
     /// The focused window to the grid on the display that way, into its current cell.
@@ -846,8 +823,6 @@ pub struct ShellState {
     pub chooser: Option<ChooserState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capture: Option<CaptureState>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub region: Option<RegionState>,
     /// The tray's items and, on the focused display, its tab, while there are items.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tray: Option<TrayState>,

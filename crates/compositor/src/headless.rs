@@ -132,6 +132,14 @@ impl Headless {
         }
     }
 
+    /// The renderer and the stages a frame goes through on it, on the GPU.
+    pub fn staged(&mut self) -> Option<(&mut GlesRenderer, &mut GpuStages)> {
+        match self {
+            Self::Cpu(_) => None,
+            Self::Gpu(gpu) => Some((&mut gpu.renderer, &mut gpu.stages)),
+        }
+    }
+
     pub fn capture_turn(&mut self, sub: &mut Subline, output: &Output, to: Rotation) {
         let Self::Gpu(gpu) = self else { return };
         if let Some(turn) = GpuStages::capture_turn(&mut gpu.renderer, sub, output, to)

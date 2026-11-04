@@ -307,7 +307,7 @@ fn the_screen_is_recorded_until_its_tile_is_tapped_again() {
     fs::create_dir_all(&dir).unwrap();
     let (recorder, args) = (dir.join("recorder"), dir.join("args"));
     // Told to stop as soon as its arguments are seen, it must already catch SIGINT by then.
-    fs::write(&recorder, format!("#!/bin/sh\ntrap 'touch \"$4\"; exit 0' INT\necho \"$@\" > '{}'\nwhile :; do sleep 0.05; done\n", args.display())).unwrap();
+    fs::write(&recorder, format!("#!/bin/sh\ntrap 'touch \"$4\"; exit 0' INT\necho \"$@\" > '{}'\nwhile kill -0 $PPID 2>/dev/null; do sleep 0.05; done\n", args.display())).unwrap();
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&recorder, fs::Permissions::from_mode(0o755)).unwrap();
     let envs: [(&str, &Path); 2] = [("SUBLINE_RECORDER", &recorder), ("HOME", &dir)];
@@ -315,8 +315,8 @@ fn the_screen_is_recorded_until_its_tile_is_tapped_again() {
     assert!(open(&c).tiles.iter().any(|t| t.name == "recording"));
     c.cc_tap("tile:recording");
     wait_for("the panel goes in", || (!c.state().control_center).then_some(()));
-    let sheet = wait_for("the capture sheet, for a video", || c.state().capture.filter(|s| s.shown == 1000 && !c.state().animating));
-    assert_eq!(sheet.kind, subline_ipc::CaptureKind::Video);
+    let mode = wait_for("capture mode, for a video", || c.state().capture);
+    assert_eq!(mode.kind, subline_ipc::CaptureKind::Video);
     c.send(Request::Key { code: 28, pressed: true });
     c.send(Request::Key { code: 28, pressed: false });
     let started = wait_for("the recorder", || fs::read_to_string(&args).ok().filter(|a| !a.is_empty()));

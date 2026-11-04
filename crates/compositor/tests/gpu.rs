@@ -550,3 +550,32 @@ fn a_window_drawn_smaller_keeps_its_edges() {
     let (linear, sharp) = (shot(false), shot(true));
     assert!(sharp > linear * 1.03, "sharp {sharp:.2} against linear {linear:.2}");
 }
+
+/// A photo from capture mode leaves the screen shader out, or takes it as the screen shows it
+/// when the settings say so; the IPC screenshot never does.
+#[test]
+fn a_screenshot_takes_the_screen_shader_when_asked() {
+    let dir = std::env::temp_dir().join(format!("subline-test-shot-shader-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let shader = dir.join("invert.frag");
+    std::fs::write(&shader, "precision mediump float;\nvarying vec2 v_texcoord;\nuniform sampler2D tex;\nvoid main() {\n    vec4 c = texture2D(tex, v_texcoord);\n    gl_FragColor = vec4(1.0 - c.rgb, 1.0);\n}\n").unwrap();
+    let config = |with: bool| format!("version = 1\n[display]\nshader = \"{}\"\n[capture]\nshader = {with}\n", shader.display());
+    let Some(compositor) = Compositor::start_gpu("1280x800", &[], Some(&config(false))) else { return };
+    let _window = TestWindow::open(&compositor.wayland, "test.a", 0xff3060c0);
+    wait_for("a", || (compositor.focused_app()? == "test.a").then_some(()));
+    compositor.wait_still();
+    wait_for("the shader", || near(compositor.shown().pixel((640, 400)), [0xcf, 0x9f, 0x3f], 1).then_some(()));
+    let photo = |c: &Compositor| {
+        let told = c.state().notification_list.len();
+        c.send(Request::Action(subline_ipc::Action::Screenshot));
+        wait_for("capture mode", || c.state().capture);
+        c.send(Request::KeyTap { code: 28 });
+        wait_for("told", || (c.state().notification_list.len() > told).then_some(()));
+        common::Shot::decode(&common::clip::read(&c.wayland, "image/png").unwrap())
+    };
+    assert_eq!(photo(&compositor).pixel((640, 400)), [0x30, 0x60, 0xc0], "without the shader");
+    compositor.configure(&config(true));
+    assert!(near(photo(&compositor).pixel((640, 400)), [0xcf, 0x9f, 0x3f], 1), "as the screen shows it");
+    assert_eq!(compositor.screenshot().pixel((640, 400)), [0x30, 0x60, 0xc0], "the IPC's never");
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -25,11 +25,10 @@ use smithay::{
 };
 
 use subline_i18n::tr;
-use subline_ipc::{CaptureKind, ShotTarget};
+use subline_ipc::ShotTarget;
 
 use crate::{
     capture::ReadBack,
-    chooser::Of,
     state::{Subline, window_id},
 };
 
@@ -64,46 +63,37 @@ pub enum Shot {
     Region(Output, Rectangle<i32, Logical>),
 }
 
-/// A picture written, and its PNG for the clipboard.
-type Saved = (PathBuf, Result<std::sync::Arc<Vec<u8>>, String>);
-type Job = (PathBuf, Vec<u8>, (u32, u32));
+/// A picture made: where it was written if it was, and its PNG for the clipboard.
+type Saved = (Option<PathBuf>, Result<(std::sync::Arc<Vec<u8>>, (u32, u32)), String>);
+type Job = (Option<PathBuf>, Vec<u8>, (u32, u32));
 
 #[derive(Default)]
 pub struct Shots {
-    /// Asked for from the shell: taken once no panel is in its picture.
-    soon: Option<Shot>,
-    /// The capture sheet, once the panel it was asked from is in.
-    sheet: Option<CaptureKind>,
+    /// Asked for from the shell: taken once no panel is in its picture; saved to a file too or
+    /// only put on the clipboard.
+    soon: Option<(Shot, bool)>,
     /// For this display's next frame to take.
-    due: Option<(Output, Shot, PathBuf)>,
-    /// Hands pictures to the thread that writes them, whose answer comes back here.
+    due: Option<(Output, Shot, Option<PathBuf>)>,
+    /// Hands pictures to the thread that encodes and writes them, whose answer comes back here.
     saver: Option<std::sync::mpsc::Sender<Job>>,
 }
 
 impl Subline {
-    /// The display at hand, once its panel is in.
-    pub fn screenshot_soon(&mut self) {
-        if let Some(output) = self.current_output().or(self.main_output()).cloned() {
-            self.shot_soon(Shot::Display(output));
-        }
-    }
-
     /// The window with the keyboard, or the display at hand without one.
     pub fn screenshot_window_soon(&mut self) {
+        let save = self.settings.flag("capture.save");
         match self.layout().active_window().cloned() {
-            Some(window) => self.shot_soon(Shot::Window(window)),
-            None => self.screenshot_soon(),
+            Some(window) => self.shot_soon(Shot::Window(window), save),
+            None => {
+                if let Some(output) = self.current_output().or(self.main_output()).cloned() {
+                    self.shot_soon(Shot::Display(output), save);
+                }
+            }
         }
     }
 
-    /// The capture sheet, once the panel at hand is in.
-    pub fn capture_soon(&mut self, kind: CaptureKind) {
-        self.shots.sheet = Some(kind);
-        self.request_redraw();
-    }
-
-    pub fn shot_soon(&mut self, shot: Shot) {
-        self.shots.soon = Some(shot);
+    pub fn shot_soon(&mut self, shot: Shot, save: bool) {
+        self.shots.soon = Some((shot, save));
         self.request_redraw();
     }
 
@@ -117,93 +107,70 @@ impl Subline {
         .or_else(|| self.current_output().or(self.main_output()).cloned())
     }
 
-    /// A shot asked for from the shell is taken once the panels in its picture are in, by the
-    /// display's next frame: the backend draws it as it draws the screen (on the device windows
-    /// are GPU buffers).
+    /// A shot asked for from the shell is taken once the panels and capture mode are out of its
+    /// picture, by the display's next frame: the backend draws it as it draws the screen (on the
+    /// device windows are GPU buffers).
     pub fn screenshot_tick(&mut self) {
-        let panel = |s: &Self, output: &Output| s.displays.index(output).is_some_and(|i| s.panel_of_display(i).kind.is_some());
-        if let Some(kind) = self.shots.sheet
-            && self.current_output().or(self.main_output()).is_none_or(|o| !panel(self, o))
-        {
-            self.shots.sheet = None;
-            if let Err(err) = self.capture_open(kind) {
-                tracing::info!(%err, "no capture sheet");
-            }
-        }
-        if let Some((of, kind)) = self.capture_picked() {
-            self.capture_take(of, kind);
-        }
-        if let Some((output, rect, kind)) = self.chooser.region.picked() {
-            match kind {
-                CaptureKind::Photo => self.shot_soon(Shot::Region(output, rect)),
-                CaptureKind::Video => self.screencast_start_region(output, Some(rect)),
-            }
-        }
-        let Some(shot) = self.shots.soon.clone() else { return };
+        let Some((shot, save)) = self.shots.soon.clone() else { return };
+        let busy = |s: &Self, output: &Output| s.displays.index(output).is_some_and(|i| s.panel_of_display(i).kind.is_some()) || s.capture_mode.over(output);
         let in_picture: Vec<Output> = match &shot {
             Shot::All => self.displays.list.iter().map(|d| d.output.clone()).collect(),
             shot => self.shot_display(shot).into_iter().collect(),
         };
-        if in_picture.iter().any(|o| panel(self, o)) {
+        if in_picture.iter().any(|o| busy(self, o)) {
             return;
         }
         self.shots.soon = None;
         if let Some(output) = self.shot_display(&shot) {
-            self.shots.due = Some((output.clone(), shot, screenshot_path()));
+            self.shots.due = Some((output.clone(), shot, save.then(screenshot_path)));
             self.queue_redraw(&output);
         }
     }
 
-    fn capture_take(&mut self, of: Of, kind: CaptureKind) {
-        match (of, kind) {
-            (Of::Stop, _) => self.screencast_stop(),
-            (Of::Display(output), CaptureKind::Video) => self.screencast_start_region(output, None),
-            (Of::Display(output), CaptureKind::Photo) => self.shot_soon(Shot::Display(output)),
-            (Of::All, _) => self.shot_soon(Shot::All),
-            (Of::Window(window), _) => self.shot_soon(Shot::Window(window)),
-            (Of::Region(output), kind) => self.region_open(output, kind),
-        }
-    }
-
     /// The shot `output`'s frame is to take.
-    pub fn screenshot_due(&mut self, output: &Output) -> Option<(Shot, PathBuf)> {
+    pub fn screenshot_due(&mut self, output: &Output) -> Option<(Shot, Option<PathBuf>)> {
         self.shots.due.take_if(|(o, _, _)| o == output).map(|(_, shot, path)| (shot, path))
     }
 
-    pub fn screenshot_done(&mut self, path: PathBuf, result: Result<(), String>) {
-        match result {
-            Ok(()) => {
+    /// Told once the picture is on the clipboard, and in its file if it was saved.
+    pub fn screenshot_done(&mut self, path: Option<PathBuf>, result: Result<(u32, u32), String>) {
+        match (result, path) {
+            (Ok(_), Some(path)) => {
                 let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 self.notes_post(&tr!("screenshot-app"), &tr!("screenshot-saved"), &name, Some(path.to_string_lossy().into_owned()));
             }
-            Err(err) => {
+            (Ok((w, h)), None) => self.notes_post(&tr!("screenshot-app"), &tr!("screenshot-copied"), &format!("{w} × {h}"), None),
+            (Err(err), _) => {
                 tracing::warn!(%err, "screenshot");
                 self.notes_post(&tr!("screenshot-app"), &tr!("screenshot-failed"), &err, None);
             }
         }
     }
 
-    /// `rgba` (`size`) written to `path` on a thread of its own, so a large PNG does not hold the
-    /// frame up; the notice comes when it is written.
-    pub fn screenshot_save(&mut self, path: PathBuf, rgba: Vec<u8>, size: (u32, u32)) {
+    /// `rgba` (`size`) made a PNG on a thread of its own, so a large one does not hold the frame
+    /// up, and written to `path` if there is one; on the clipboard, and told, once done.
+    pub fn screenshot_save(&mut self, path: Option<PathBuf>, rgba: Vec<u8>, size: (u32, u32)) {
         if self.shots.saver.is_none() {
             let (jobs, pending) = std::sync::mpsc::channel::<Job>();
             let (done, source) = smithay::reexports::calloop::channel::channel::<Saved>();
             let inserted = self.loop_handle.insert_source(source, |event, _, state| {
                 if let smithay::reexports::calloop::channel::Event::Msg((path, result)) = event {
-                    let result = result.map(|png| state.clipboard_set_png(png));
+                    let result = result.map(|(png, size)| {
+                        state.clipboard_set_png(png);
+                        size
+                    });
                     state.screenshot_done(path, result);
                 }
             });
             if inserted.is_err() {
-                let result = save_png(&path, &rgba, size);
-                self.screenshot_done(path, result);
+                let result = encode_png(&rgba, size).and_then(|png| path.as_deref().map_or(Ok(()), |p| write_aside(p, &png)));
+                self.screenshot_done(path, result.map(|()| size));
                 return;
             }
             std::thread::spawn(move || {
                 for (path, rgba, size) in pending {
-                    let written = encode_png(&rgba, size).and_then(|png| write_aside(&path, &png).map(|()| std::sync::Arc::new(png)));
-                    if done.send((path, written)).is_err() {
+                    let made = encode_png(&rgba, size).and_then(|png| path.as_deref().map_or(Ok(()), |p| write_aside(p, &png)).map(|()| (std::sync::Arc::new(png), size)));
+                    if done.send((path, made)).is_err() {
                         return;
                     }
                 }
@@ -217,17 +184,6 @@ impl Subline {
 
     /// `shot` drawn by `renderer` as the screen is drawn now: RGBA rows from the top, and the size.
     pub fn shot_with<R: ReadBack>(&mut self, renderer: &mut R, shot: &Shot) -> Result<(Vec<u8>, (u32, u32)), String>
-    where
-        R::TextureId: Clone + Send + 'static,
-    {
-        // The capture sheet on its way down is not in the picture it was asked for.
-        self.chooser.hide(true);
-        let taken = self.shot_drawn(renderer, shot);
-        self.chooser.hide(false);
-        taken
-    }
-
-    fn shot_drawn<R: ReadBack>(&mut self, renderer: &mut R, shot: &Shot) -> Result<(Vec<u8>, (u32, u32)), String>
     where
         R::TextureId: Clone + Send + 'static,
     {
@@ -288,6 +244,49 @@ impl Subline {
         }
     }
 
+    /// `shot` as the screen shows it, through `stages` (the screen shader); a window alone has
+    /// no screen to shade, nor a display without a shader.
+    pub fn shot_staged(&mut self, renderer: &mut GlesRenderer, stages: &mut crate::gpu::GpuStages, shot: &Shot) -> Result<(Vec<u8>, (u32, u32)), String> {
+        let shaded = |s: &Self, o: &Output| s.shader_pass(o, o.current_scale().fractional_scale()).is_some();
+        let (outputs, crop): (Vec<Output>, Option<Rectangle<i32, Logical>>) = match shot {
+            Shot::Display(o) => (vec![o.clone()], None),
+            Shot::Region(o, r) => (vec![o.clone()], Some(*r)),
+            Shot::All => (self.displays.list.iter().map(|d| d.output.clone()).collect(), None),
+            Shot::Window(_) => (Vec::new(), None),
+        };
+        if !outputs.iter().any(|o| shaded(self, o)) {
+            return self.shot_with(renderer, shot);
+        }
+        let mut drawn = Vec::new();
+        for output in &outputs {
+            let view = self.space.output_geometry(output).ok_or("no such display")?;
+            let scale = output.current_scale().fractional_scale();
+            let size = view.size.to_f64().to_physical(scale).to_i32_round::<i32>();
+            let frame = stages.frame(renderer, self, output, &mut None);
+            let rgba = renderer.read_back(size, scale, Transform::Normal, &frame.elements)?;
+            drawn.push((output.current_location(), view.size, scale, size, rgba));
+        }
+        if let (Some(r), [(_, view, scale, size, rgba)]) = (crop, drawn.as_slice()) {
+            let r = r.intersection(Rectangle::from_size(*view)).filter(|r| !r.is_empty()).ok_or("the region is not on the display")?;
+            let px = r.to_physical_precise_round(*scale);
+            let mut part = vec![0u8; px.size.w as usize * px.size.h as usize * 4];
+            blit(&mut part, px.size, rgba, *size, Point::default() - px.loc);
+            return Ok((part, (px.size.w as u32, px.size.h as u32)));
+        }
+        let bounds = drawn.iter().map(|(at, view, ..)| Rectangle::new(*at, *view)).reduce(|a, b| a.merge(b)).ok_or("no display")?;
+        let top = drawn.iter().map(|(_, _, s, ..)| *s).fold(1.0, f64::max);
+        let canvas_size = bounds.size.to_f64().to_physical(top).to_i32_round::<i32>();
+        let mut canvas = vec![0u8; canvas_size.w as usize * canvas_size.h as usize * 4];
+        for (at, view, _, size, rgba) in &drawn {
+            let place = (*at - bounds.loc).to_f64().to_physical(top).to_i32_round::<i32>();
+            let px = view.to_f64().to_physical(top).to_i32_round::<i32>();
+            // A display drawn at a smaller scale than the largest is stretched, nearest pixel.
+            let stretched = if px == *size { rgba.clone() } else { stretch(rgba, *size, px) };
+            blit(&mut canvas, canvas_size, &stretched, px, place);
+        }
+        Ok((canvas, (canvas_size.w as u32, canvas_size.h as u32)))
+    }
+
     /// `shot` with a renderer of its own, drawn on the CPU from the clients' shm buffers, so it
     /// works the same under every backend.
     pub fn shot_cpu(&mut self, shot: &Shot) -> Result<(Vec<u8>, (u32, u32)), String> {
@@ -312,6 +311,20 @@ impl Subline {
             }
         })
     }
+}
+
+/// `rgba` (`from`) drawn `to` big, each pixel from the nearest.
+fn stretch(rgba: &[u8], from: Size<i32, Physical>, to: Size<i32, Physical>) -> Vec<u8> {
+    let mut out = Vec::with_capacity(to.w as usize * to.h as usize * 4);
+    for y in 0..to.h {
+        let sy = (y as i64 * from.h as i64 / to.h as i64) as usize;
+        for x in 0..to.w {
+            let sx = (x as i64 * from.w as i64 / to.w as i64) as usize;
+            let at = (sy * from.w as usize + sx) * 4;
+            out.extend_from_slice(&rgba[at..at + 4]);
+        }
+    }
+    out
 }
 
 /// `rgba` (`size`) put into `canvas` (`into`) at `at`, what falls outside left out.

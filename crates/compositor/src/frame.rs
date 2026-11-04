@@ -134,7 +134,8 @@ impl State {
             sub.apply_rotation(rotation);
         }
         if let Some((shot, path)) = sub.screenshot_due(output) {
-            match backend.shot(sub, &shot) {
+            let taken = if sub.settings.flag("capture.shader") { backend.shot_shaded(sub, &shot) } else { backend.shot(sub, &shot) };
+            match taken {
                 Ok((rgba, size)) => sub.screenshot_save(path, rgba, size),
                 Err(err) => sub.screenshot_done(path, Err(err)),
             }

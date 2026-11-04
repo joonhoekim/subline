@@ -310,6 +310,11 @@ impl Udev {
         &mut self.renderer
     }
 
+    /// The renderer and the stages a frame goes through on it.
+    pub fn staged(&mut self) -> (&mut GlesRenderer, &mut crate::gpu::GpuStages) {
+        (&mut self.renderer, &mut self.stages)
+    }
+
     pub fn import_dmabuf(&mut self, dmabuf: &smithay::backend::allocator::dmabuf::Dmabuf) -> bool {
         self.renderer.import_dmabuf(dmabuf, None).is_ok()
     }

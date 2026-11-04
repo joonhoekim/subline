@@ -59,7 +59,7 @@ impl Subline {
         if self.screencast.since().is_some() {
             self.screencast_stop();
         } else if self.screencast.available() {
-            self.capture_soon(subline_ipc::CaptureKind::Video);
+            self.capture_mode_toggle(subline_ipc::CaptureKind::Video);
         }
     }
 
@@ -92,7 +92,7 @@ impl Subline {
             self.wake_at(next);
         }
         let Some((output, rect)) = self.screencast.soon.clone() else { return };
-        if self.displays.index(&output).is_some_and(|i| self.panel_of_display(i).kind.is_some()) || self.chooser.over(&output, Instant::now()) {
+        if self.displays.index(&output).is_some_and(|i| self.panel_of_display(i).kind.is_some()) || self.capture_mode.over(&output) {
             return;
         }
         self.screencast.soon = None;
@@ -117,11 +117,13 @@ impl Subline {
             }
         };
         tracing::info!(path = %path.display(), "screencast");
-        self.screencast.running = Some(Running { pid: child.id(), since: Instant::now(), wake: None });
+        let pid = child.id();
+        self.screencast.running = Some(Running { pid, since: Instant::now(), wake: None });
         let (tx, rx) = channel::channel::<(PathBuf, bool)>();
-        let _ = self.loop_handle.insert_source(rx, |event, _, state| {
+        let _ = self.loop_handle.insert_source(rx, move |event, _, state| {
             if let channel::Event::Msg((path, ok)) = event {
-                state.screencast.running = None;
+                // Stopped and started again before it ended: the new one runs on.
+                state.screencast.running.take_if(|r| r.pid == pid);
                 state.screencast_done(path, ok);
             }
         });

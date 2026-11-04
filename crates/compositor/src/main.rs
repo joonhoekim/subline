@@ -78,7 +78,7 @@ mod strip;
 mod surfaces;
 mod switcher;
 mod chooser;
-mod region;
+mod capture_mode;
 mod clipboard;
 mod text;
 mod tiles;

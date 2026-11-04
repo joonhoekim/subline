@@ -474,7 +474,9 @@ fn a_screenshot_goes_on_the_clipboard_too() {
     std::fs::create_dir_all(&home).unwrap();
     let c = Compositor::start_with("952x1520", 0, &[], &[("HOME", &home)]);
     c.send(Request::Action(subline_ipc::Action::Screenshot));
-    wait_for("saved and told", || c.state().notification_list.iter().any(|n| n.summary == "스크린샷을 저장했어요").then_some(()));
+    wait_for("capture mode", || c.state().capture);
+    key(&c, 28);
+    wait_for("copied and told", || c.state().notification_list.iter().any(|n| n.summary == "스크린샷을 클립보드에 복사했어요").then_some(()));
     let png = clipboard_read(&c, "image/png");
     let info = png::Decoder::new(std::io::Cursor::new(png)).read_info().unwrap().info().clone();
     assert_eq!((info.width, info.height), (952, 1520));

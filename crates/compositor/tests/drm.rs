@@ -219,12 +219,17 @@ impl Drm {
         Shot::read(&path)
     }
 
-    /// The shell's own screenshot (the control center's button): the frame as the GPU draws it,
-    /// read back, in $HOME/Pictures/Screenshots.
+    /// The shell's own screenshot (capture mode, the display, saved): the frame as the GPU draws
+    /// it, read back, in $HOME/Pictures/Screenshots.
     fn gles_shot(&self) -> Shot {
         let dir = self.dir.join("Pictures/Screenshots");
         let _ = fs::remove_dir_all(&dir);
         self.send(Request::Action(subline_ipc::Action::Screenshot));
+        let mode = wait_long("capture mode", Duration::from_secs(10), || self.state().capture);
+        if !mode.save {
+            self.send(Request::KeyTap { code: 31 });
+        }
+        self.send(Request::KeyTap { code: 28 });
         let path = wait_long("the shell's screenshot", Duration::from_secs(10), || {
             let path = fs::read_dir(&dir).ok()?.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|e| e == "png"))?;
             // Written whole once the notification about it is posted.

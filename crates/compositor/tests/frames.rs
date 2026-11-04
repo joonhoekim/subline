@@ -56,13 +56,12 @@ fn a_screenshot_is_taken_of_the_display_with_the_keyboard() {
     assert!(compositor.state().displays[1].focused, "grid 2 is the monitor's: the keyboard goes there");
     compositor.wait_still();
     compositor.action(Action::Screenshot);
-    let dir = home.join("Pictures/Screenshots");
-    let path = wait_for("the screenshot", || std::fs::read_dir(&dir).ok()?.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|e| e == "png")));
-    let size = wait_for("the whole file", || {
-        let file = std::fs::File::open(&path).ok()?;
-        let reader = png::Decoder::new(std::io::BufReader::new(file)).read_info().ok()?;
-        Some((reader.info().width, reader.info().height))
-    });
+    let mode = wait_for("capture mode", || compositor.state().capture);
+    assert_eq!(mode.output, "headless-2", "on the display with the keyboard");
+    compositor.send(Request::KeyTap { code: 28 });
+    let png = wait_for("the picture", || common::clip::read(&compositor.wayland, "image/png"));
+    let shot = common::Shot::decode(&png);
+    let size = (shot.width as u32, shot.height as u32);
     assert_eq!(size, (1280, 720), "the monitor's frame, not the panel's");
     let _ = std::fs::remove_dir_all(&home);
 }

@@ -704,7 +704,7 @@ mod tests {
 
     /// Every action the compositor takes. A new one fails to compile in `listed` until it is
     /// added there and here.
-    const EVERY: [subline_ipc::Action; 39] = {
+    const EVERY: [subline_ipc::Action; 37] = {
         use subline_ipc::Action::*;
         [
             FocusColumnLeft,
@@ -729,8 +729,6 @@ mod tests {
             Notifications,
             Screenshot,
             ScreenshotWindow,
-            Capture,
-            ScreenshotRegion,
             MaximizeTile,
             MoveWindowToDisplayLeft,
             MoveWindowToDisplayRight,
@@ -755,7 +753,7 @@ mod tests {
             FocusColumnLeft | FocusColumnRight | FocusWorkspaceUp | FocusWorkspaceDown | FocusDefaultWorkspace | CycleColumnWidth | WidenColumn | NarrowColumn
             | CloseWindow | ToggleDock | Home | Overview | OverviewWhole | ControlCenter | ToggleKeyboard | MoveColumnLeft | MoveColumnRight | MoveColumnToWorkspaceUp
             | MoveColumnToWorkspaceDown | Notifications | Screenshot | MaximizeTile | MoveWindowToDisplayLeft | MoveWindowToDisplayRight
-            | MoveWindowToDisplayUp | MoveWindowToDisplayDown | Terminal | ToggleFullscreen | Restart | CycleWindows | CycleWindowsBack | Lock | Suspend | PowerMenu | Clipboard | ToggleShaders | ScreenshotWindow | Capture | ScreenshotRegion => EVERY.contains(&action),
+            | MoveWindowToDisplayUp | MoveWindowToDisplayDown | Terminal | ToggleFullscreen | Restart | CycleWindows | CycleWindowsBack | Lock | Suspend | PowerMenu | Clipboard | ToggleShaders | ScreenshotWindow => EVERY.contains(&action),
         }
     }
 
@@ -769,7 +767,7 @@ mod tests {
             let name = serde_json::to_value(action).unwrap();
             assert!(ACTIONS.iter().any(|a| name == a.name), "{name} has no row in the action table");
         }
-        subline_i18n::with_lang(subline_i18n::Lang::Ko, || assert_eq!(action_label("screenshot"), "스크린샷 찍기"));
+        subline_i18n::with_lang(subline_i18n::Lang::Ko, || assert_eq!(action_label("screenshot"), "화면 캡처"));
     }
 
     #[test]

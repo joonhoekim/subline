@@ -199,6 +199,20 @@ impl Backend {
         }
     }
 
+    /// As `shot`, through the frame's last stage: the screen shader shows as on the screen.
+    /// Without a shader on the GPU, as `shot`.
+    pub fn shot_shaded(&mut self, sub: &mut Subline, shot: &crate::screenshot::Shot) -> Result<(Vec<u8>, (u32, u32)), String> {
+        let staged = match self {
+            Self::Udev(udev) => Some(udev.staged()),
+            Self::Headless(headless) => headless.staged(),
+            Self::Winit(_) => None,
+        };
+        match staged {
+            Some((renderer, stages)) => sub.shot_staged(renderer, stages, shot),
+            None => self.shot(sub, shot),
+        }
+    }
+
     /// What `output`'s buffer holds, written to `path`: headless only.
     pub fn shown(&mut self, output: &Output, path: &Path) -> Result<(), String> {
         match self {

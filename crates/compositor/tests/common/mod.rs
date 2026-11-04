@@ -4,6 +4,7 @@ pub mod bus;
 pub mod calendar;
 pub mod capture;
 pub mod client;
+pub mod clip;
 pub mod dmabuf;
 pub mod dnd;
 pub mod gamma;
@@ -480,7 +481,11 @@ pub struct Shot {
 
 impl Shot {
     pub fn read(path: &Path) -> Self {
-        let mut reader = png::Decoder::new(std::io::BufReader::new(fs::File::open(path).unwrap())).read_info().unwrap();
+        Self::decode(&fs::read(path).unwrap())
+    }
+
+    pub fn decode(png: &[u8]) -> Self {
+        let mut reader = png::Decoder::new(std::io::Cursor::new(png)).read_info().unwrap();
         let mut rgba = vec![0; reader.output_buffer_size().unwrap()];
         let info = reader.next_frame(&mut rgba).unwrap();
         Shot { width: info.width as usize, height: info.height as usize, rgba }

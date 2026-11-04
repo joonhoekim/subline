@@ -112,10 +112,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("Mod+Shift+S", "screenshot"),
     ("Mod+Shift+W", "screenshot-window"),
     ("Alt+Print", "screenshot-window"),
-    ("Print", "capture"),
-    ("Shift+Print", "screenshot-region"),
-    ("Mod+Shift+A", "screenshot-region"),
-    ("Mod+Shift+P", "capture"),
+    ("Print", "screenshot"),
     ("Mod+Escape", "power-menu"),
     ("Mod+V", "clipboard"),
     ("Alt+Tab", "cycle-windows"),
@@ -312,23 +309,11 @@ impl Subline {
                 false
             }
             Action::Screenshot => {
-                self.screenshot_soon();
+                self.capture_mode_toggle(subline_ipc::CaptureKind::Photo);
                 false
             }
             Action::ScreenshotWindow => {
                 self.screenshot_window_soon();
-                false
-            }
-            Action::ScreenshotRegion => {
-                if let Some(output) = self.current_output().or(self.main_output()).cloned() {
-                    self.region_open(output, subline_ipc::CaptureKind::Photo);
-                }
-                false
-            }
-            Action::Capture => {
-                if let Err(err) = self.capture_open(subline_ipc::CaptureKind::Photo) {
-                    tracing::info!(%err, "no capture sheet");
-                }
                 false
             }
             Action::Terminal => {

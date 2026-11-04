@@ -331,6 +331,7 @@ skin-language-dim = Dim Language
 keyboard-input-method = Input Method
 keyboard-repeat = Key Repeat
 keyboard-clipboard = Clipboard History
+keyboard-screenshot = Screenshots
 keyboard-layout = Layout
 keyboard-layout-choose = Choose a Layout
 keyboard-layout-none = No list of layouts was found (xkeyboard-config); write them below
