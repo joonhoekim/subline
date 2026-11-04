@@ -21,8 +21,6 @@ impl Subline {
             let name = |hit: Hit| match hit {
                 Hit::Button(b) => format!("button:{}", format!("{b:?}").to_lowercase()),
                 Hit::Tile(t) => format!("tile:{}", t.id()),
-                Hit::Expand(t) => format!("expand:{}", t.id()),
-                Hit::Menu(m) => format!("menu:{}", format!("{m:?}").to_lowercase()),
                 Hit::Slider(s) => format!("slider:{}", format!("{s:?}").to_lowercase()),
                 Hit::More(d) => format!("more:{}", d.id()),
                 Hit::Media(m) => format!("media:{m}"),

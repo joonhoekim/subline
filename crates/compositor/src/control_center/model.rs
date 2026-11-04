@@ -1,11 +1,10 @@
 use std::time::Instant;
 
 use smithay::output::Output;
-use subline_config::Value;
 use subline_i18n::tr;
 use subline_sysinfo::Charge;
 
-use super::items::{Act, Button, Item, MENUS, Menu, Slider};
+use super::items::{Act, Button, Item, Slider};
 use super::tiles::{COUNT, TILES, Tile};
 use super::Detail;
 use crate::{
@@ -21,9 +20,6 @@ use crate::{
 pub(super) enum Hit {
     Button(Button),
     Tile(Tile),
-    /// A tile's menu, opened and closed.
-    Expand(Tile),
-    Menu(Menu),
     Slider(Slider),
     /// The › at a slider's end.
     More(Detail),
@@ -56,8 +52,6 @@ pub struct CcFacts {
     pub battery_parts: Option<(String, String)>,
     /// Each tile's state, by its place in `TILES`.
     pub tiles: Vec<(Option<bool>, String)>,
-    /// Each menu's switch.
-    pub menus: [bool; MENUS],
     /// The password typed so far, as it shows, and whether the network takes it.
     pub password: Option<String>,
     pub password_fits: bool,
@@ -104,8 +98,6 @@ pub struct CcView {
     pub(super) keys: bool,
     pub(super) slider: Option<(Slider, f64)>,
     pub(super) hold: Option<Hold>,
-    /// Each tile menu, by its place in `MENU_ROWS`.
-    pub(super) expand: [Reveal; MENUS],
     /// The sliders' names' column, as wide as the language's names want, and that language.
     pub(super) label_w: Option<(subline_i18n::Lang, i32)>,
     /// The tiles shown, in order.
@@ -122,16 +114,13 @@ pub struct CcView {
 }
 
 impl CcView {
-    /// Away, it forgets the power menu, the slider held, the menus and the detail.
+    /// Away, it forgets the power menu, the slider held and the detail.
     fn tick(&mut self, shown: bool, tiles: Vec<Tile>, now: Instant) {
         if !shown {
             *self = CcView { label_w: self.label_w, ..CcView::default() };
             return;
         }
         self.tiles = tiles;
-        for menu in &mut self.expand {
-            menu.settled(now, crate::motion::SETTLED);
-        }
         self.depth.settled(now, crate::motion::SETTLED);
         if self.depth.target() == 0.0 && !self.depth.is_moving() && !self.depth.is_held() {
             self.detail = None;
@@ -159,7 +148,6 @@ impl CcView {
 
     fn animating(&self) -> bool {
         self.hold.is_some_and(|h| !h.fired)
-            || self.expand.iter().any(Reveal::is_moving)
             || self.depth.is_moving()
             || self.password.as_ref().is_some_and(|(_, r)| r.is_moving())
             || self.scroll.iter().any(|s| s.slide.motion.is_moving())
@@ -269,30 +257,21 @@ impl Subline {
         }
     }
 
-    /// What the keyboard tile shows: whether the keyboard comes up by itself, and who decides.
+    /// What the keyboard tile shows: whether the keyboard is up, and when it comes by itself.
     pub(super) fn cc_keyboard_state(&self) -> (Option<bool>, String) {
-        let auto = self.osk_auto();
-        let detail = match (self.settings.flag("keyboard.follow_physical"), self.keyboard_attached, auto) {
-            (true, true, _) => tr!("control-keyboard-auto-attached"),
-            (true, false, _) => tr!("control-keyboard-auto-detached"),
-            (false, _, true) => tr!("control-keyboard-on-input"),
-            (false, _, false) => tr!("control-keyboard-on-request"),
+        let when = match (self.settings.choice("keyboard.show"), self.keyboard_attached) {
+            ("auto", true) => tr!("control-keyboard-auto-attached"),
+            ("auto", false) => tr!("control-keyboard-auto-detached"),
+            ("typing", _) => tr!("control-keyboard-on-input"),
+            _ => tr!("control-keyboard-on-request"),
         };
-        (Some(auto), detail)
-    }
-
-    /// The tile flips what it shows, and with that the choice is the person's: following the
-    /// physical keyboard stops.
-    pub(super) fn cc_keyboard_tap(&mut self) {
-        let auto = !self.osk_auto();
-        self.settings_set(&[("keyboard.follow_physical", Value::Bool(false)), ("keyboard.auto_show", Value::Bool(auto))]);
+        (Some(self.osk.is_up()), when)
     }
 
     pub fn cc_facts(&self) -> CcFacts {
-        let menus = super::items::MENU_ROWS.each_ref().map(|row| (row.on)(&self.settings));
         let field = self.field.as_ref().filter(|f| f.purpose == crate::field::Purpose::WifiPassword);
         let password_fits = field.is_some_and(|f| self.cc_asked().is_some_and(|n| subline_services::wifi::password_fits(n.security, &f.text)));
-        CcFacts { battery: self.cc_battery_text(), battery_parts: self.cc_battery_parts(), tiles: TILES.iter().map(|row| (row.state)(self)).collect::<Vec<_>>(), menus, password: field.map(crate::field::Field::shown), password_fits }
+        CcFacts { battery: self.cc_battery_text(), battery_parts: self.cc_battery_parts(), tiles: TILES.iter().map(|row| (row.state)(self)).collect::<Vec<_>>(), password: field.map(crate::field::Field::shown), password_fits }
     }
 
     /// A long press on display `output`'s control center held long enough: a power item does
@@ -310,14 +289,8 @@ impl Subline {
             Hit::Tile(tile) => {
                 let (now, omega) = (Instant::now(), self.recognizer.config.spring_omega);
                 let cc = &mut self.displays.list[i].desk.shell.panel.cc;
-                match (tile.row().detail, tile.row().menu) {
-                    (Some(detail), _) => cc.open_detail(detail, now, omega),
-                    (None, Some(menu)) => {
-                        let reveal = &mut cc.expand[menu as usize];
-                        let open = reveal.target() <= 0.5;
-                        reveal.aim(open, now, omega);
-                    }
-                    (None, None) => {}
+                if let Some(detail) = tile.row().detail {
+                    cc.open_detail(detail, now, omega);
                 }
             }
             _ => {}

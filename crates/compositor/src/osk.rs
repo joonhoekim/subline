@@ -465,13 +465,17 @@ impl Subline {
 
     /// Whether the keyboard comes up by itself for something to type into.
     pub fn osk_auto(&self) -> bool {
-        if self.settings.flag("keyboard.follow_physical") { !self.keyboard_attached } else { self.settings.flag("keyboard.auto_show") }
+        match self.settings.choice("keyboard.show") {
+            "auto" => !self.keyboard_attached,
+            "typing" => true,
+            _ => false,
+        }
     }
 
     /// A physical keyboard came or went. Pulled out while typing, the on-screen one comes back
     /// even if it was put away.
     pub fn osk_keyboard_changed(&mut self) {
-        if !self.keyboard_attached && self.settings.flag("keyboard.follow_physical") {
+        if !self.keyboard_attached && self.settings.choice("keyboard.show") == "auto" {
             self.osk_wake();
         } else {
             self.osk_aim();

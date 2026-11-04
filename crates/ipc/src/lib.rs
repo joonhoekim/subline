@@ -872,11 +872,11 @@ pub struct TrayRow {
 pub struct ControlState {
     /// The tiles shown, in order.
     pub tiles: Vec<ControlTile>,
-    /// The detail open: "wifi", "bluetooth" or "sound".
+    /// The detail open: "wifi", "bluetooth", "sound", "shaders" or "keyboard".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
     /// What can be pressed in sight, and where (x, y, width, height from the display's corner):
-    /// "button:power", "tile:wifi", "expand:keyboard", "menu:follow", "slider:volume",
+    /// "button:power", "tile:wifi", "slider:volume",
     /// "more:sound", "media:Next", "item:lock", "back", "switch", "row:<name>", "field", "join".
     pub hits: Vec<ControlHit>,
     /// The detail's rows, top to bottom.

@@ -22,7 +22,6 @@ fn no_highlight() -> String {
 
 /// Knobs other settings decide for or leave unused: (knob, when, what the row says then).
 const RULED: &[(&str, fn(&Settings) -> bool, fn() -> String)] = &[
-    ("keyboard.auto_show", |s| s.flag("keyboard.follow_physical"), || tr!("rule-osk-follows")),
     ("empty.content", |s| s.flag("empty.follow_physical"), || tr!("rule-empty-follows")),
     ("workspaces.count", stacked, not_stacked),
     ("workspaces.start", stacked, not_stacked),
@@ -39,7 +38,7 @@ const RULED: &[(&str, fn(&Settings) -> bool, fn() -> String)] = &[
     ("strip.monitor_items", |s| !s.flag("shell.strip"), || tr!("rule-no-strip")),
     ("strip.monitor_items", |s| !s.flag("strip.monitor"), || tr!("rule-no-monitor")),
     ("strip.grid_map", |s| !grid(s), || tr!("rule-not-grid")),
-    ("keyboard.auto_show", |s| !s.flag("shell.osk"), no_osk),
+    ("keyboard.show", |s| !s.flag("shell.osk"), no_osk),
     ("keyboard.preview", |s| !s.flag("shell.osk"), no_osk),
     ("keyboard.long_press", |s| !s.flag("shell.osk"), no_osk),
     ("focus.border", |s| !s.flag("focus.highlight"), no_highlight),

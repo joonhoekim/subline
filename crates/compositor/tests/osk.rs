@@ -334,7 +334,7 @@ fn config(compositor: &Compositor) -> String {
 const SEARCH: (f64, f64) = (476.0 / 952.0, 176.0 / 1520.0);
 
 #[test]
-fn with_auto_show_off_the_keyboard_comes_only_when_called() {
+fn shown_manually_the_keyboard_comes_only_when_called() {
     let compositor = Compositor::start_rotated("952x1520", 0);
     compositor.tap(SEARCH);
     assert!(compositor.state().osk, "home's search brings the keyboard up by default");
@@ -342,7 +342,7 @@ fn with_auto_show_off_the_keyboard_comes_only_when_called() {
     compositor.wait_still();
     assert!(!compositor.state().osk);
 
-    write_config(&compositor, "[keyboard]\nfollow_physical = false\nauto_show = false\n");
+    write_config(&compositor, "[keyboard]\nshow = \"manual\"\n");
     compositor.tap(SEARCH);
     compositor.wait_still();
     assert!(!compositor.state().osk, "the shell's own field follows the setting too");
@@ -358,9 +358,6 @@ fn with_auto_show_off_the_keyboard_comes_only_when_called() {
     assert!(compositor.state().osk, "the right edge still calls it");
 }
 
-/// The control center of a 952x1520 output hangs at (564, 36), 380 wide; the keyboard tile is
-/// the second row's right one, its last 44 px the chevron, and its menu opens below that row.
-
 fn control_center(compositor: &Compositor) {
     compositor.action(subline_ipc::Action::ControlCenter);
     compositor.wait_still();
@@ -368,56 +365,54 @@ fn control_center(compositor: &Compositor) {
 }
 
 #[test]
-fn following_a_physical_keyboard_and_taking_over_from_the_tile() {
+fn the_keyboard_tile_brings_the_keyboard_up_and_down() {
     let compositor = Compositor::start_with("952x1520", 0, &["--physical-keyboard"], &[]);
     let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
     wait_for("text input entered", || w.text.entered.load(Ordering::Relaxed).then_some(()));
     compositor.wait_still();
     assert!(!compositor.state().osk, "a physical keyboard is there: no keyboard by itself");
 
-    // The tile showed off (automatically); a tap turns it on and the choice becomes the person's.
     control_center(&compositor);
+    let tile = |c: &Compositor| c.cc().tiles.into_iter().find(|t| t.name == "keyboard").map(|t| t.on).unwrap();
+    assert_eq!(tile(&compositor), Some(false));
     compositor.cc_tap("tile:keyboard");
     wait_for("keyboard up", || compositor.state().osk.then_some(()));
-    assert!(compositor.state().control_center, "the tile is a setting: the panel stays");
-    let text = config(&compositor);
-    assert!(text.contains("follow_physical = false") && !text.contains("auto_show"), "{text}");
+    assert!(compositor.state().control_center, "a tile like the others: the panel stays");
+    wait_for("lit", || (tile(&compositor) == Some(true)).then_some(()));
+    assert!(!config(&compositor).contains("show"), "nothing is chosen for later");
 
     compositor.cc_tap("tile:keyboard");
     wait_for("keyboard down", || (!compositor.state().osk).then_some(()));
-    assert!(config(&compositor).contains("auto_show = false"));
+    wait_for("unlit", || (tile(&compositor) == Some(false)).then_some(()));
+
+    compositor.cc_tap("tile:keyboard");
+    wait_for("keyboard up", || compositor.state().osk.then_some(()));
+    compositor.action(subline_ipc::Action::ControlCenter);
+    compositor.wait_still();
+    assert!(!compositor.state().control_center);
+    assert!(compositor.state().osk, "it stays up once the panel goes");
 }
 
 #[test]
-fn the_keyboard_tile_opens_a_menu_to_follow_the_physical_keyboard() {
-    const CARD: [u8; 3] = [46, 49, 56];
-    const TRACK: [u8; 3] = [70, 72, 78];
-    let compositor = Compositor::start_configured("952x1520", 0, "version = 1\n[control_center]\nlayout = \"tiles\"\n");
+fn the_keyboard_tiles_detail_chooses_when_it_comes_by_itself() {
+    let compositor = Compositor::start_with("952x1520", 0, &["--physical-keyboard"], &[]);
     control_center(&compositor);
-    let menu = |c: &Compositor| c.cc().hits.into_iter().find(|h| h.name == "menu:follow").map(|h| h.rect);
-    assert_eq!(menu(&compositor), None, "shut");
-
-    compositor.cc_tap("expand:keyboard");
+    compositor.cc_hold("tile:keyboard");
+    wait_for("its detail", || (compositor.cc().detail.as_deref() == Some("keyboard")).then_some(()));
     compositor.wait_still();
-    let card = menu(&compositor).expect("open");
-    // Above the menu's words; and the switch's knob when it is on, its track when off.
-    let probe = ((card[0] + card[2] / 3) as usize, (card[1] + 4) as usize);
-    let switch = ((card[0] + card[2] - 27) as usize, (card[1] + card[3] / 2) as usize);
-    let shot = compositor.screenshot();
-    assert!(near(shot.pixel(probe), CARD), "{:?}", shot.pixel(probe));
-    assert!(near(shot.pixel(switch), [235, 235, 235]), "following is on by default");
+    let choices = |c: &Compositor| c.cc().rows.into_iter().filter(|r| r.kind == "item").collect::<Vec<_>>();
+    let rows = choices(&compositor);
+    assert_eq!(rows.len(), 3, "{rows:?}");
+    assert!(rows[0].on && !rows[1].on && !rows[2].on, "auto by default");
 
-    compositor.cc_tap("menu:follow");
-    wait_for("written", || config(&compositor).contains("follow_physical = false").then_some(()));
-    let shot = compositor.screenshot();
-    assert!(near(shot.pixel(switch), TRACK), "{:?}", shot.pixel(switch));
-    compositor.cc_tap("menu:follow");
-    wait_for("written", || (!config(&compositor).contains("follow_physical")).then_some(()));
-
-    compositor.cc_tap("expand:keyboard");
+    compositor.cc_tap(&format!("row:{}", rows[1].name));
+    wait_for("written", || config(&compositor).contains("show = \"typing\"").then_some(()));
+    wait_for("checked", || choices(&compositor)[1].on.then_some(()));
+    compositor.action(subline_ipc::Action::ControlCenter);
     compositor.wait_still();
-    assert_eq!(menu(&compositor), None, "shut again");
-    assert!(!near(compositor.screenshot().pixel(probe), CARD));
+    let w = TestWindow::open_typing(&compositor.wayland, "test.typing", 0xff202020);
+    wait_for("text input entered", || w.text.entered.load(Ordering::Relaxed).then_some(()));
+    wait_for("up with a physical keyboard there too", || compositor.state().osk.then_some(()));
 }
 
 const ESC: u32 = 1;

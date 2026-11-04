@@ -22,10 +22,6 @@ fn rect(c: &Compositor, name: &str) -> [i32; 4] {
     wait_for(name, || c.state().control?.hits.into_iter().find(|h| h.name == name).map(|h| h.rect))
 }
 
-fn hit(c: &Compositor, name: &str) -> bool {
-    c.state().control.is_some_and(|s| s.hits.iter().any(|h| h.name == name))
-}
-
 #[test]
 fn the_dots_look_takes_the_shell_at_once() {
     let c = Compositor::start_configured(SIZE, 0, "version = 1\n");
@@ -75,7 +71,7 @@ fn a_look_file_of_ones_own_is_read_again_when_it_changes() {
 }
 
 #[test]
-fn control_center_icons_go_four_to_a_row_and_a_menu_opens_on_a_long_press() {
+fn control_center_icons_go_four_to_a_row_and_a_detail_opens_on_a_long_press() {
     let c = Compositor::start_configured(SIZE, 0, "version = 1\n");
     c.action(Action::ControlCenter);
     c.wait_still();
@@ -84,13 +80,9 @@ fn control_center_icons_go_four_to_a_row_and_a_menu_opens_on_a_long_press() {
     assert!(first.windows(2).all(|w| w[1][0] > w[0][0] + w[0][2]), "left to right: {first:?}");
     let keyboard = rect(&c, "tile:keyboard");
     assert!(keyboard[1] > first[0][1] && keyboard[0] == first[0][0], "the fifth starts the next row");
-    assert!(!hit(&c, "expand:keyboard"), "no chevron");
 
     c.cc_hold("tile:keyboard");
-    wait_for("its menu", || hit(&c, "menu:follow").then_some(()));
-    c.cc_hold("tile:keyboard");
-    c.wait_still();
-    assert!(!hit(&c, "menu:follow"), "and shut again");
+    wait_for("its detail", || (c.cc().detail.as_deref() == Some("keyboard")).then_some(()));
 }
 
 /// The control center in `look` with tiles, after the backdrop turned `want`.

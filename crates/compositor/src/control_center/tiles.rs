@@ -20,7 +20,7 @@ pub enum Tile {
 use subline_config::Value;
 use subline_i18n::tr;
 
-use super::{Detail, Menu};
+use super::Detail;
 use crate::{
     panel::PageKit,
     providers::{Radio, SystemCommand, Turn},
@@ -45,7 +45,6 @@ pub(super) struct TileRow {
     pub tap: Tap,
     /// The panel goes in after a tap.
     pub closes: bool,
-    pub menu: Option<Menu>,
     /// The radio it switches: while that is on its way, a ring goes round the tile.
     pub radio: Option<Radio>,
     /// What a long press opens.
@@ -79,7 +78,6 @@ pub(super) static TILES: [TileRow; COUNT] = [
             }
         }),
         closes: false,
-        menu: None,
         radio: Some(Radio::Wifi),
         detail: Some(Detail::Wifi),
         there: |_| true,
@@ -98,7 +96,6 @@ pub(super) static TILES: [TileRow; COUNT] = [
             }
         }),
         closes: false,
-        menu: None,
         radio: Some(Radio::Bluetooth),
         detail: Some(Detail::Bluetooth),
         there: |_| true,
@@ -116,7 +113,6 @@ pub(super) static TILES: [TileRow; COUNT] = [
             }
         }),
         closes: false,
-        menu: None,
         radio: None,
         detail: None,
         there: |_| true,
@@ -128,7 +124,6 @@ pub(super) static TILES: [TileRow; COUNT] = [
         state: |s| (Some(s.rotation.lock), word(Some(s.rotation.lock))),
         tap: Tap::Shell(|s| s.toggle_rotation_lock()),
         closes: false,
-        menu: None,
         radio: None,
         detail: None,
         there: |_| true,
@@ -138,11 +133,10 @@ pub(super) static TILES: [TileRow; COUNT] = [
         id: "keyboard",
         name: || tr!("control-keyboard"),
         state: |s| s.cc_keyboard_state(),
-        tap: Tap::Shell(|s| s.cc_keyboard_tap()),
+        tap: Tap::Shell(|s| s.osk_toggle_manual(false)),
         closes: false,
-        menu: Some(Menu::Follow),
         radio: None,
-        detail: None,
+        detail: Some(Detail::Keyboard),
         there: |_| true,
     },
     TileRow {
@@ -152,7 +146,6 @@ pub(super) static TILES: [TileRow; COUNT] = [
         state: |s| (Some(s.notes.quiet), word(Some(s.notes.quiet))),
         tap: Tap::Page(|kit| kit.notes.quiet = !kit.notes.quiet),
         closes: false,
-        menu: None,
         radio: None,
         detail: None,
         there: |_| true,
@@ -164,7 +157,6 @@ pub(super) static TILES: [TileRow; COUNT] = [
         state: |s| (Some(s.saving()), word(Some(s.saving()))),
         tap: Tap::Shell(|s| s.saver_toggle()),
         closes: false,
-        menu: None,
         radio: None,
         detail: None,
         there: |_| true,
@@ -182,7 +174,6 @@ pub(super) static TILES: [TileRow; COUNT] = [
             s.settings_set(&[("appearance.dark", Value::Bool(dark))]);
         }),
         closes: false,
-        menu: None,
         radio: None,
         detail: None,
         there: |_| true,
@@ -206,7 +197,6 @@ pub(super) static TILES: [TileRow; COUNT] = [
             s.settings_set(&[("night.enabled", Value::Bool(on))]);
         }),
         closes: false,
-        menu: None,
         radio: None,
         detail: None,
         there: |_| true,
@@ -222,7 +212,6 @@ pub(super) static TILES: [TileRow; COUNT] = [
             }
         }),
         closes: false,
-        menu: None,
         radio: None,
         detail: Some(Detail::Shaders),
         there: |s| s.shader_offered(),
@@ -243,7 +232,6 @@ pub(super) static TILES: [TileRow; COUNT] = [
             }
         }),
         closes: false,
-        menu: None,
         radio: None,
         detail: Some(Detail::Sound),
         there: |_| true,
@@ -263,7 +251,6 @@ pub(super) static TILES: [TileRow; COUNT] = [
         },
         tap: Tap::Shell(|s| s.screencast_toggle()),
         closes: true,
-        menu: None,
         radio: None,
         detail: None,
         there: |s| s.screencast.available(),
@@ -275,7 +262,6 @@ pub(super) static TILES: [TileRow; COUNT] = [
         state: |_| (Some(false), tr!("control-lock-now")),
         tap: Tap::Shell(|s| s.power_event(subline_power::Event::Lock)),
         closes: false,
-        menu: None,
         radio: None,
         detail: None,
         there: |_| true,
@@ -296,7 +282,6 @@ pub(super) static TILES: [TileRow; COUNT] = [
             }
         }),
         closes: true,
-        menu: None,
         radio: None,
         detail: None,
         there: |s| !s.touch_displays().is_empty(),

@@ -69,7 +69,7 @@ impl crate::panel::Panel {
                 }
             }
             Some(hit @ Hit::Item(item)) if item.held() => self.cc_hold(cx, hit),
-            Some(hit @ Hit::Tile(tile)) if tile.row().detail.is_some() || tile.row().menu.is_some() && super::view::icons_layout(cx.settings) => self.cc_hold(cx, hit),
+            Some(hit @ Hit::Tile(tile)) if tile.row().detail.is_some() => self.cc_hold(cx, hit),
             _ => {}
         }
     }
@@ -180,14 +180,6 @@ impl crate::panel::Panel {
         match hit {
             Hit::Button(button) => (button.row().tap)(self, cx),
             Hit::Tile(tile) => self.cc_tile_tap(cx, kit, tile),
-            Hit::Expand(tile) => {
-                if let Some(menu) = tile.row().menu {
-                    let reveal = &mut self.cc.expand[menu as usize];
-                    let open = reveal.target() <= 0.5;
-                    reveal.aim(open, now, omega);
-                }
-            }
-            Hit::Menu(menu) => (menu.row().tap)(cx),
             Hit::Item(item) => match item.row().act {
                 Act::Now(event) => {
                     self.cc.power_menu = false;

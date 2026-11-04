@@ -677,8 +677,14 @@ pub static KNOBS: &[Knob] = &[
     number("input_pad.tap_ms", || tr!("setting-input-pad-tap-ms"), 220.0, 80.0, 500.0, Unit::Ms, || tr!("setting-input-pad-tap-ms-about")),
     number("input_pad.tap_mm", || tr!("setting-input-pad-tap-mm"), 2.0, 0.5, 6.0, Unit::Mm, || tr!("setting-input-pad-tap-mm-about")),
     number("input_pad.drag_ms", || tr!("setting-input-pad-drag-ms"), 180.0, 0.0, 500.0, Unit::Ms, || tr!("setting-input-pad-drag-ms-about")),
-    flag("keyboard.follow_physical", || tr!("setting-keyboard-follow-physical"), true, || tr!("setting-keyboard-follow-physical-about")),
-    flag("keyboard.auto_show", || tr!("setting-keyboard-auto-show"), true, || tr!("setting-keyboard-auto-show-about")),
+    Knob {
+        key: "keyboard.show",
+        title: || tr!("setting-keyboard-show"),
+        kind: Kind::Choice(&["auto", "typing", "manual"]),
+        default: Value::Choice("auto"),
+        unit: Unit::Plain,
+        about: || tr!("setting-keyboard-show-about"),
+    },
     flag("keyboard.preview", || tr!("setting-keyboard-preview"), false, || tr!("setting-keyboard-preview-about")),
     flag("keyboard.long_press", || tr!("setting-keyboard-long-press"), true, || tr!("setting-keyboard-long-press-about")),
     Knob {
@@ -2319,12 +2325,12 @@ mod tests {
     #[test]
     fn set_takes_only_values_of_the_knobs_kind() {
         let mut s = Settings::default();
-        s.set("keyboard.auto_show", Value::Bool(false));
-        s.set("keyboard.follow_physical", Value::Number(1.0));
+        s.set("keyboard.preview", Value::Bool(true));
+        s.set("keyboard.long_press", Value::Number(1.0));
         s.set("no.such", Value::Bool(true));
-        assert!(!s.flag("keyboard.auto_show"));
-        assert!(s.flag("keyboard.follow_physical"));
-        assert!(s.is_set("keyboard.auto_show") && !s.is_set("keyboard.follow_physical"));
+        assert!(s.flag("keyboard.preview"));
+        assert!(s.flag("keyboard.long_press"));
+        assert!(s.is_set("keyboard.preview") && !s.is_set("keyboard.long_press"));
     }
 
     #[test]

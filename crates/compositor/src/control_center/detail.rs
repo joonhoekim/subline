@@ -1,5 +1,5 @@
 //! A tile's detail, opened by its long press inside the panel: the Wi-Fi networks, the Bluetooth
-//! devices, the sound devices, the screen shader's presets. Each is a table row: its title, its switch, and the rows made
+//! devices, the sound devices, the screen shader's presets, when the keyboard comes up. Each is a table row: its title, its switch, and the rows made
 //! from the providers' snapshot.
 
 use smithay::utils::{Logical, Point, Rectangle};
@@ -26,6 +26,7 @@ pub enum Detail {
     Bluetooth,
     Sound,
     Shaders,
+    Keyboard,
 }
 
 pub(super) struct DetailRow {
@@ -37,11 +38,12 @@ pub(super) struct DetailRow {
     pub rows: fn(&Providers, &Settings) -> Vec<Row>,
 }
 
-pub(super) static DETAILS: [DetailRow; 4] = [
+pub(super) static DETAILS: [DetailRow; 5] = [
     DetailRow { detail: Detail::Wifi, id: "wifi", title: || tr!("control-wifi"), switch: Some(Tile::Wifi), rows: wifi_rows },
     DetailRow { detail: Detail::Bluetooth, id: "bluetooth", title: || tr!("control-bluetooth"), switch: Some(Tile::Bluetooth), rows: bluetooth_rows },
     DetailRow { detail: Detail::Sound, id: "sound", title: || tr!("control-sound"), switch: None, rows: sound_rows },
     DetailRow { detail: Detail::Shaders, id: "shaders", title: || tr!("control-screen-shader"), switch: Some(Tile::ScreenShader), rows: shader_rows },
+    DetailRow { detail: Detail::Keyboard, id: "keyboard", title: || tr!("control-keyboard"), switch: Some(Tile::Keyboard), rows: keyboard_rows },
 ];
 
 impl Detail {
@@ -84,6 +86,8 @@ pub(super) enum Act {
     Node(u32),
     /// A shader preset, by name.
     Preset(String),
+    /// A choice of the settings: its knob and value.
+    Choice(&'static str, &'static str),
     Settings(&'static str),
 }
 
@@ -236,6 +240,24 @@ fn shader_rows(_: &Providers, settings: &Settings) -> Vec<Row> {
         rows.push(Row::item(format!("preset:{name}"), name.clone(), sub, mark, (!on).then(|| Act::Preset(name.clone())), on));
     }
     rows.push(Row::more("shaders"));
+    rows
+}
+
+/// When the keyboard comes up by itself: `keyboard.show`'s choices.
+fn keyboard_rows(_: &Providers, settings: &Settings) -> Vec<Row> {
+    let now = settings.choice("keyboard.show");
+    let mut rows = vec![Row::line(Kind::Section, tr!("control-keyboard-when"))];
+    let choices: [(&'static str, fn() -> String, fn() -> String); 3] = [
+        ("auto", || tr!("control-keyboard-auto"), || tr!("control-keyboard-auto-about")),
+        ("typing", || tr!("control-keyboard-on-input"), || tr!("control-keyboard-on-input-about")),
+        ("manual", || tr!("control-keyboard-on-request"), || tr!("control-keyboard-on-request-about")),
+    ];
+    for (value, name, about) in choices {
+        let on = now == value;
+        let mark = if on { Mark::Check } else { Mark::None };
+        rows.push(Row::item(format!("show:{value}"), name(), about(), mark, (!on).then_some(Act::Choice("keyboard.show", value)), on));
+    }
+    rows.push(Row::more("osk"));
     rows
 }
 
@@ -424,6 +446,7 @@ impl crate::panel::Panel {
                         kit.providers.send(SystemCommand::DefaultNode(id));
                     }
                     Act::Preset(name) => cx.fx.push(Fx::ShaderPreset(name)),
+                    Act::Choice(key, value) => cx.fx.push(Fx::Settings(vec![(key, subline_config::Value::Choice(value))])),
                     Act::Settings(page) => {
                         self.cc_close(cx);
                         cx.fx.push(Fx::OpenSettings(Some(page)));

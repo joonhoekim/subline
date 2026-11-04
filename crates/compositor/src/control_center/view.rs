@@ -8,7 +8,7 @@ use smithay::{
 use crate::{theme::{FONT, FONT_SMALL, RADIUS_SMALL}, look::pal};
 use subline_i18n::tr;
 
-use super::items::{BUTTONS, ITEMS, Menu, SLIDERS, Slider};
+use super::items::{BUTTONS, ITEMS, SLIDERS, Slider};
 use super::model::Hit;
 use super::*;
 use crate::{
@@ -38,9 +38,8 @@ pub(super) const MEDIA_BUTTON: i32 = 40;
 pub(super) const POWER_H: i32 = 52;
 /// The key a power item answers to, as a key cap at its right end.
 pub(super) const KEY_CAP: i32 = 26;
-/// A tile's right end, which opens its menu; a slider's, which opens its detail.
+/// A slider's right end, which opens its detail.
 pub(super) const CHEVRON: i32 = 44;
-pub(super) const SUB_H: i32 = 60;
 pub(super) const SWITCH: (i32, i32) = (40, 22);
 pub(super) const SWITCH_KNOB: i32 = 18;
 /// A meter's dots, and how far apart.
@@ -262,8 +261,6 @@ pub(super) struct Body {
     pub hits: Vec<(Rectangle<i32, Logical>, Hit)>,
     pub sliders: Vec<(Slider, Point<i32, Logical>, Rectangle<i32, Logical>)>,
     pub media: Option<Rectangle<i32, Logical>>,
-    /// Each tile menu as far as it is open, and how open.
-    pub subs: Vec<(Menu, Rectangle<i32, Logical>, f64)>,
     /// A detail's rows where they are.
     pub rows: Vec<(Rectangle<i32, Logical>, super::detail::Row)>,
     /// The password row, and how far it is out.
@@ -343,7 +340,6 @@ impl crate::panel::Panel {
     }
 
     fn cc_tiles_body(&self, cx: &Cx, providers: &Providers, x: i32, top: i32, inner: i32, ts: f64) -> Body {
-        let frame = cx.frame;
         let mut body = Body::default();
         let mut y = top;
         let icons = icons_layout(cx.settings);
@@ -351,28 +347,12 @@ impl crate::panel::Panel {
         let (pill_w, pill_h) = if icons { ((inner - (per_row as i32 - 1) * GAP) / per_row as i32, ICON_D + 6 + line_h(FONT_SMALL, ts)) } else { ((inner - GAP) / 2, two_lines_h(ts, PILL_H)) };
         let tiles = &self.cc.tiles;
         for (i, tile) in tiles.iter().enumerate() {
-            let row = tile.row();
-            let mut rect = Rectangle::new((x + (i % per_row) as i32 * (pill_w + GAP), y).into(), (pill_w, pill_h).into());
-            if row.menu.is_some() && !icons {
-                rect.size.w -= CHEVRON;
-                body.hits.push((Rectangle::new((rect.loc.x + rect.size.w, y).into(), (CHEVRON, pill_h).into()), Hit::Expand(*tile)));
-            }
+            let rect = Rectangle::new((x + (i % per_row) as i32 * (pill_w + GAP), y).into(), (pill_w, pill_h).into());
             body.hits.push((rect, Hit::Tile(*tile)));
             if i % per_row != per_row - 1 && i != tiles.len() - 1 {
                 continue;
             }
             y += pill_h + GAP;
-            let row_tiles = &tiles[i - i % per_row..=i];
-            for menu in row_tiles.iter().filter_map(|t| t.row().menu) {
-                let open = self.cc.expand[menu as usize].value(frame).max(0.0);
-                let sub_h = two_lines_h(ts, SUB_H);
-                let card = Rectangle::new((x, y).into(), (inner, (open * sub_h as f64).round() as i32).into());
-                if card.size.h > 0 {
-                    body.hits.push((card, Hit::Menu(menu)));
-                    body.subs.push((menu, card, open));
-                }
-                y += (open * (sub_h + GAP) as f64).round() as i32;
-            }
         }
         let slider_h = SLIDER_H.max(line_h(FONT, ts) + 18);
         for row in &SLIDERS {
@@ -455,9 +435,6 @@ impl crate::panel::Panel {
                 }
             } else {
                 self.cc_tiles_draw(cx, providers, &facts, body, &mut canvas, draw.paint, ts);
-                for (menu, card, open) in &body.subs {
-                    front.extend(menu_elements(draw, facts.menus[*menu as usize], *menu, *card, *open, ts));
-                }
             }
             front.extend(canvas.elements(draw));
             elements.extend(crate::draw::cropped(front, clip, draw.scale));
@@ -474,13 +451,6 @@ impl crate::panel::Panel {
         let state = |tile: Tile| facts.tiles.get(tile as usize).cloned().unwrap_or((None, String::new()));
         for (rect, hit) in &body.hits {
             match *hit {
-                Hit::Expand(tile) => {
-                    let open = tile.row().menu.is_some_and(|m| self.cc.expand[m as usize].value(frame) > 0.5);
-                    let on = state(tile).0 == Some(true);
-                    canvas.marks.push((if open { "pan-down-symbolic" } else { "pan-end-symbolic" }, center(rect, BUTTON_ICON), 1.0));
-                    let line = Rectangle::new((rect.loc.x, rect.loc.y + 14).into(), (1, rect.size.h - 28).into());
-                    canvas.shape(line, 0, if crate::parts::outlined() { pal().edge } else if on { role(Role::CcDetailOn) } else { pal().muted });
-                }
                 Hit::More(_) => canvas.marks.push(("pan-end-symbolic", center(rect, BUTTON_ICON), 1.0)),
                 Hit::Tile(tile) if icons_layout(cx.settings) => {
                     let row = tile.row();
@@ -520,13 +490,12 @@ impl crate::panel::Panel {
                     let row = tile.row();
                     let (on, detail) = state(tile);
                     let (name_y, detail_y) = two_lines_at(rect.loc.y, rect.size.h, ts);
-                    // Cut short of the chevron's divider, or the pill's round end.
-                    let room = rect.size.w - PAD - if row.menu.is_some() { 6 } else { PAD / 2 };
+                    let room = rect.size.w - PAD - PAD / 2;
                     canvas.text(paint.fit(&(row.name)(), FONT, room), FONT, Point::from((rect.loc.x + PAD, name_y)), if on.is_some() { pal().white } else { pal().muted });
                     let room = if crate::parts::toggle_dot() { room - PIP - PAD / 2 } else { room };
                     let lit = if crate::parts::toggle_dot() { pal().dim } else { role(Role::CcDetailOn) };
                     canvas.text(paint.fit(&detail, FONT_SMALL, room), FONT_SMALL, Point::from((rect.loc.x + PAD, detail_y)), if on == Some(true) { lit } else { pal().muted });
-                    let pill = if row.menu.is_some() { Rectangle::new(rect.loc, (rect.size.w + CHEVRON, rect.size.h).into()) } else { *rect };
+                    let pill = *rect;
                     let turning = row.radio.and_then(|r| providers.turning(r));
                     if let Some(turn) = turning {
                         let side = PIP + 12;
@@ -610,27 +579,6 @@ impl crate::panel::Panel {
             canvas.card(card, 16, if crate::parts::outlined() { pal().panel_bg } else { role(Role::CcCard) }, 1.0);
         }
     }
-}
-
-/// A tile's menu: one row with a switch. Its words fade in as it opens.
-fn menu_elements<R>(draw: &mut Draw<R>, on: bool, menu: Menu, card: Rectangle<i32, Logical>, open: f64, ts: f64) -> Vec<ShellElement<R>>
-where
-    R: Renderer + ImportAll + ImportMem,
-    R::TextureId: Clone + Send + 'static,
-{
-    let row = menu.row();
-    let alpha = ((open - 0.4) / 0.6).clamp(0.0, 1.0) as f32;
-    let mut canvas = Canvas::default();
-    if alpha > 0.0 {
-        let full = two_lines_h(ts, SUB_H);
-        let (a, b) = two_lines_at(card.loc.y, full, ts);
-        let x = card.loc.x + PAD;
-        canvas.texts.push(((row.title)(), FONT, Point::from((x, a)), pal().white, alpha));
-        canvas.texts.push(((row.about)(), FONT_SMALL, Point::from((x, b)), pal().muted, alpha));
-        switch(&mut canvas, Point::from((card.loc.x + card.size.w - PAD - SWITCH.0, card.loc.y + full / 2)), on, alpha);
-    }
-    canvas.card(card, 16, if crate::parts::outlined() { pal().panel_bg } else { role(Role::CcCard) }, 1.0);
-    canvas.elements(draw)
 }
 
 /// A switch whose track's left middle is at `at`.

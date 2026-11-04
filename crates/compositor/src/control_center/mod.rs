@@ -1,5 +1,5 @@
 //! Control center: GNOME-style quick settings dropping from the top right. Its tiles, header
-//! buttons, sliders, power menu items, tile menus and details are tables; the power button turns
+//! buttons, sliders, power menu items and details are tables; the power button turns
 //! it into the power menu, a tile's long press opens its detail inside it.
 
 mod detail;
@@ -16,4 +16,3 @@ pub use model::{CcFacts, CcView, ControlCenter};
 pub use tiles::Tile;
 pub use view::MARGIN;
 
-use self::items::Menu;

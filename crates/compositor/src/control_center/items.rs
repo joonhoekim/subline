@@ -1,5 +1,5 @@
 //! The control center's rows besides the tiles: the header's buttons, the sliders, the power
-//! menu's items and the tiles' menus, each a table.
+//! menu's items, each a table.
 
 use subline_i18n::tr;
 
@@ -181,43 +181,6 @@ impl Item {
     }
 }
 
-/// A menu a tile's right end opens under its row.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Menu {
-    /// The keyboard's: follow the physical keyboard.
-    Follow,
-}
-
-pub(super) struct MenuRow {
-    pub menu: Menu,
-    pub title: fn() -> String,
-    pub about: fn() -> String,
-    /// Its switch's state.
-    pub on: fn(&subline_config::Settings) -> bool,
-    pub tap: fn(&mut Cx),
-}
-
-pub(super) const MENUS: usize = 1;
-
-pub(super) static MENU_ROWS: [MenuRow; MENUS] = [MenuRow {
-    menu: Menu::Follow,
-    title: || tr!("control-follow-keyboard"),
-    about: || tr!("control-follow-keyboard-detail"),
-    on: |s| s.flag("keyboard.follow_physical"),
-    tap: |cx| {
-        let follow = !cx.settings.flag("keyboard.follow_physical");
-        cx.fx.push(Fx::Settings(vec![("keyboard.follow_physical", subline_config::Value::Bool(follow))]));
-    },
-}];
-
-impl Menu {
-    pub(super) fn row(self) -> &'static MenuRow {
-        let row = &MENU_ROWS[self as usize];
-        debug_assert_eq!(row.menu, self);
-        row
-    }
-}
-
 impl crate::panel::Panel {
     /// The panel goes in, as after a button that leads elsewhere.
     pub(super) fn cc_close(&mut self, cx: &mut Cx) {
@@ -236,9 +199,6 @@ mod tests {
         }
         for (i, row) in ITEMS.iter().enumerate() {
             assert_eq!(row.item as usize, i);
-        }
-        for (i, row) in MENU_ROWS.iter().enumerate() {
-            assert_eq!(row.menu as usize, i);
         }
     }
 
