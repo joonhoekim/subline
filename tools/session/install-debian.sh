@@ -39,6 +39,7 @@ preflight() {
     [ -e /usr/share/xdg-desktop-portal/portals/gtk.portal ] || missing="$missing xdg-desktop-portal-gtk"
     [ -e /usr/local/share/xdg-desktop-portal/portals/wlr.portal ] || missing="$missing xdg-desktop-portal-wlr(tools/session/xdpw.sh)"
     command -v xwayland-satellite >/dev/null || missing="$missing xwayland-satellite"
+    command -v wf-recorder >/dev/null || missing="$missing wf-recorder"
     [ -z "$missing" ] || echo "not found, the session runs without them:$missing (docs/install.md)"
 }
 

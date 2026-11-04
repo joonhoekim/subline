@@ -307,7 +307,7 @@ fn the_screen_is_recorded_until_its_tile_is_tapped_again() {
     fs::create_dir_all(&dir).unwrap();
     let (recorder, args) = (dir.join("recorder"), dir.join("args"));
     // Told to stop as soon as its arguments are seen, it must already catch SIGINT by then.
-    fs::write(&recorder, format!("#!/bin/sh\ntrap 'touch \"$4\"; exit 0' INT\necho \"$@\" > '{}'\nwhile kill -0 $PPID 2>/dev/null; do sleep 0.05; done\n", args.display())).unwrap();
+    fs::write(&recorder, format!("#!/bin/sh\nfor a; do last=$a; done\ntrap 'touch \"$last\"; exit 0' INT\necho \"$@\" > '{}'\nwhile kill -0 $PPID 2>/dev/null; do sleep 0.05; done\n", args.display())).unwrap();
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&recorder, fs::Permissions::from_mode(0o755)).unwrap();
     let envs: [(&str, &Path); 2] = [("SUBLINE_RECORDER", &recorder), ("HOME", &dir)];
@@ -320,7 +320,8 @@ fn the_screen_is_recorded_until_its_tile_is_tapped_again() {
     c.send(Request::Key { code: 28, pressed: true });
     c.send(Request::Key { code: 28, pressed: false });
     let started = wait_for("the recorder", || fs::read_to_string(&args).ok().filter(|a| !a.is_empty()));
-    let file = started.trim().strip_prefix("-o headless -f ").unwrap_or_else(|| panic!("{started}")).to_owned();
+    assert!(started.starts_with("-o headless "), "{started}");
+    let file = started.trim().split_once(" -f ").unwrap_or_else(|| panic!("{started}")).1.to_owned();
     assert!(file.starts_with(&dir.join("Videos/Screencasts/Screencast from ").to_string_lossy().into_owned()) && file.ends_with(".mp4"), "{file}");
     wait_for("the red dot", || c.state().status.first().is_some_and(|s| s == "recording").then_some(()));
     open(&c);

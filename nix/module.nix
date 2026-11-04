@@ -30,6 +30,8 @@ in
           cfg.package
           # X11 apps; subline finds it on PATH and runs without it.
           pkgs.xwayland-satellite
+          # Video in capture mode; without it, photos only.
+          pkgs.wf-recorder
         ];
         services.displayManager.sessionPackages = [ cfg.package ];
         # subline-session.target, which subline starts and stops.

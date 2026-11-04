@@ -287,9 +287,30 @@ fn a_video_records_the_region_the_window_or_the_display() {
         tap_rect(&c, button(&mode, "stop"));
         wait_for("stopped", || (!c.state().status.iter().any(|s| s == "recording")).then_some(()));
     };
-    record(&|| drag_px(&c, (100.0, 100.0), (500.0, 400.0)), &|a| a.starts_with("-g 100,100 400x300 -f "));
+    record(&|| drag_px(&c, (100.0, 100.0), (500.0, 400.0)), &|a| a.starts_with("-g 100,100 400x300 "));
     let (width, height, _) = *w.drawn.lock().unwrap();
-    record(&|| c.tap(c.at_px((476.0, 760.0))), &|a| a.contains(&format!(" {width}x{height} -f ")) && a.starts_with("-g "));
-    record(&|| key(&c, ENTER), &|a| a.starts_with("-o headless -f "));
+    record(&|| c.tap(c.at_px((476.0, 760.0))), &|a| a.starts_with("-g ") && a.contains(&format!(" {width}x{height} ")));
+    record(&|| key(&c, ENTER), &|a| a.starts_with("-o headless "));
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn the_settings_choose_the_videos_format_quality_and_rate() {
+    let home = home("video-settings");
+    let (recorder, args) = (home.join("recorder"), home.join("args"));
+    std::fs::write(&recorder, format!("#!/bin/sh\nfor a; do last=$a; done\ntrap 'touch \"$last\"; exit 0' INT\necho \"$@\" > '{}'\nwhile kill -0 $PPID 2>/dev/null; do sleep 0.05; done\n", args.display())).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&recorder, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let envs: [(&str, &std::path::Path); 2] = [("SUBLINE_RECORDER", &recorder), ("HOME", &home)];
+    let config = "version = 1\n[capture]\nvideo_format = \"webm\"\nvideo_quality = \"high\"\nvideo_fps = 30\n";
+    let c = Compositor::start_custom("952x1520", 0, &[], &envs, Some(config));
+    c.action(Action::Screenshot);
+    mode_up(&c);
+    key(&c, V);
+    wait_for("video", || c.state().capture.filter(|m| m.kind == CaptureKind::Video));
+    key(&c, ENTER);
+    let started = wait_for("the recorder", || std::fs::read_to_string(&args).ok().filter(|a| !a.is_empty()));
+    assert!(started.starts_with("-o headless -c libvpx-vp9 "), "{started}");
+    assert!(started.contains(" -p crf=24 -r 30 -f ") && started.trim_end().ends_with(".webm"), "{started}");
     let _ = std::fs::remove_dir_all(&home);
 }

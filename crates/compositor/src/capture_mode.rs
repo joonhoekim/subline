@@ -28,7 +28,6 @@ use crate::{
     theme::{FONT_SMALL, RADIUS_LARGE},
 };
 
-const SHADE: f32 = 0.5;
 const EDGE: i32 = 2;
 const BUTTON: (i32, i32) = (88, 44);
 const GAP: i32 = 8;
@@ -89,6 +88,8 @@ struct Open {
     turn: Transform,
     kind: CaptureKind,
     save: bool,
+    /// How dark what is not picked is.
+    shade: f32,
     recording: bool,
     /// A recorder is there to make a video with.
     video: bool,
@@ -344,7 +345,7 @@ impl CaptureMode {
         elements.extend(paint.rounded(bar.size, RADIUS_LARGE, pal().osd_bg, scale).shell(renderer, bar.loc, scale, 1.0));
 
         let lit = open.rect.map(rounded).or(open.under.and_then(|u| u.intersection(view)));
-        let shade = [0.0, 0.0, 0.0, SHADE];
+        let shade = [0.0, 0.0, 0.0, open.shade];
         let white = [1.0, 1.0, 1.0, 0.9];
         let mut solids = [None; 8];
         match lit {
@@ -410,6 +411,7 @@ impl Subline {
             output: output.clone(),
             kind,
             save: self.settings.flag("capture.save"),
+            shade: self.settings.number("capture.shade") as f32,
             recording,
             video,
             displays: self.displays.list.len(),

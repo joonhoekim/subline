@@ -150,7 +150,6 @@ pub static PAGES: &[Page] = &[
             Group { title: || tr!("keyboard-layout"), keys: &["keyboard.xkb_layout", "keyboard.xkb_variant", "keyboard.xkb_options"] },
             Group { title: || tr!("keyboard-repeat"), keys: &["keyboard.repeat_delay_ms", "keyboard.repeat_rate"] },
             Group { title: || tr!("keyboard-clipboard"), keys: &["clipboard.history", "clipboard.keep", "clipboard.max_kb", "clipboard.ignore"] },
-            Group { title: || tr!("keyboard-screenshot"), keys: &["capture.save", "capture.shader"] },
         ],
         build: keyboard::page,
     },
@@ -377,6 +376,19 @@ pub static PAGES: &[Page] = &[
             title: String::new,
             keys: &["lock.enabled", "lock.after_off", "lock.on_sleep", "lock.idle_off", "lock.panel_idle", "lock.retry", "lock.retry_wait", "lock.style", "lock.notification_summary", "lock.command"],
         }],
+        build: knobs::page,
+    },
+    Page {
+        id: "capture",
+        section: Section::Shell,
+        title: || tr!("page-capture"),
+        icon: "camera-photo-symbolic",
+        words: || tr!("page-capture-words"),
+        groups: &[
+            Group { title: || tr!("capture-photo"), keys: &["capture.save", "capture.shader"] },
+            Group { title: || tr!("capture-video"), keys: &["capture.video_format", "capture.video_quality", "capture.video_fps", "capture.video_audio"] },
+            Group { title: || tr!("capture-mode"), keys: &["capture.shade"] },
+        ],
         build: knobs::page,
     },
     Page {

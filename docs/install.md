@@ -44,7 +44,7 @@ tools/session/install.sh enable     # 다음 부팅부터 지금의 로그인 �
 짓는 데 필요한 것: Rust 1.95 이상(rustup)과 `sudo apt install pkg-config libinput-dev libgbm-dev libegl-dev libdrm-dev libxkbcommon-dev libpixman-1-dev libseat-dev libudev-dev libwayland-dev libgtk-4-dev libadwaita-1-dev`(`nix/package.nix`의 `buildInputs`와 같은 목록).
 
 따로 설치할 것: greetd, mate-polkit(XDG 자동 시작으로 뜬다. subline이 시작하는 `subline-session.target`이 그것을 끌어온다),
-xdg-desktop-portal-gtk, 있으면 xwayland-satellite(X11 앱), iio-sensor-proxy(자동 회전),
+xdg-desktop-portal-gtk, 있으면 xwayland-satellite(X11 앱), wf-recorder(화면 녹화, `sudo apt install wf-recorder`), iio-sensor-proxy(자동 회전),
 xdg-desktop-portal-wlr 0.8 이상(스크린샷·화면 공유 포털, [포털](design/portal.md)): Debian 13의 것은 0.7.1이라
 `tools/session/xdpw.sh`가 소스에서 지어 `/usr/local`에 둔다. 고르기 설정(`/etc/xdg/xdg-desktop-portal-wlr/subline`)은 `install.sh`가 둔다.
 greetd나 cargo가 없으면 설치는 시작하지 않고, 나머지는 빠진 것을 한 줄로 알린다.
@@ -61,7 +61,7 @@ subline = { url = "git+https://github.com/joonhoekim/subline"; inputs.nixpkgs.fo
 # 시스템 설정
 imports = [ inputs.subline.nixosModules.default ];
 programs.subline = {
-  enable = true;     # 세션 엔트리, 포털(gtk + gnome-keyring + wlr과 subline의 고르기), polkit 에이전트 유닛, xwayland-satellite
+  enable = true;     # 세션 엔트리, 포털(gtk + gnome-keyring + wlr과 subline의 고르기), polkit 에이전트 유닛, xwayland-satellite, wf-recorder
   greeter = true;    # greetd의 로그인 화면을 subline으로 (tuigreet 등을 쓰면 끈다)
   uwsm = false;      # uwsm으로 띄우는 둘째 세션 엔트리(subline-uwsm)
 };
@@ -111,6 +111,6 @@ programs.subline = {
   NSS, 시간대는 `$TZDIR`.
 - 터미널은 `$TERMINAL` → `xdg-terminal-exec` → 설치된 알려진 터미널([키](design/keys.md)).
 - 달력 탭의 일정은 `$XDG_DATA_HOME/calendars`(없으면 `~/.local/share/calendars`)의 vdir에서 읽기만 한다: 디렉터리 하나가 달력 하나, `*.ics`가 일정이다. Google·CalDAV 달력은 [vdirsyncer](https://github.com/pimutils/vdirsyncer)로 그리로 동기화한다(`[storage]`의 `type = "filesystem"`, `path = "~/.local/share/calendars/"`, `fileext = ".ics"`, 이름과 색은 `metasync = ["color", "displayname"]`). khal도 같은 배치를 쓴다. subline은 vdirsyncer에 기대지 않고, 디렉터리가 없으면 일정 없는 달력이다.
-- 바깥 도구는 PATH에서 찾고 없으면 그 기능만 빠진다: xwayland-satellite(X11 앱),
+- 바깥 도구는 PATH에서 찾고 없으면 그 기능만 빠진다: xwayland-satellite(X11 앱), wf-recorder(화면 녹화, 없으면 캡처 모드에 사진만),
   iio-sensor-proxy(자동 회전, D-Bus로 화면이 켜져 있고 잠금이 아닐 때만 가속도계를 잡는다), pw-play(소리), wpctl(음량), gsettings(앱 강조색).
 - 화상 키보드의 키 소리는 실행할 때 `libpulse-simple.so.0`(Debian `libpulse0`)을 열어 소리 서버(PipeWire면 pipewire-pulse)의 소켓에 붙는다. 없으면 키 소리만 빠진다.

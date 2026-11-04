@@ -14,10 +14,13 @@ use subline_i18n::tr;
 
 use crate::state::Subline;
 
+const LOOK_AGAIN: std::time::Duration = std::time::Duration::from_secs(10);
+
 #[derive(Default)]
 pub struct Screencast {
-    /// The recorder, looked for once.
+    /// The recorder, once found.
     program: Option<Option<OsString>>,
+    looked: Option<Instant>,
     /// To start on this display, or this part of it, once nothing of the shell's is over it.
     soon: Option<(Output, Option<Rectangle<i32, Logical>>)>,
     running: Option<Running>,
@@ -39,8 +42,15 @@ fn program() -> Option<OsString> {
 }
 
 impl Screencast {
+    /// Looked for again every little while until found: one installed while the session runs
+    /// is taken up. Control center asks every frame.
     pub fn available(&mut self) -> bool {
-        self.program.get_or_insert_with(program).is_some()
+        let stale = self.looked.is_none_or(|at| at.elapsed() > LOOK_AGAIN);
+        if !matches!(self.program, Some(Some(_))) && stale {
+            self.program = Some(program());
+            self.looked = Some(Instant::now());
+        }
+        matches!(self.program, Some(Some(_)))
     }
 
     /// Since when it records, if it does (or is about to).
@@ -97,7 +107,8 @@ impl Subline {
         }
         self.screencast.soon = None;
         let Some(Some(program)) = self.screencast.program.clone() else { return };
-        let path = crate::screenshot::user_dir("VIDEOS", "Videos").join("Screencasts").join(format!("Screencast from {}.mp4", crate::time::stamp()));
+        let video = Video::from_settings(&self.settings);
+        let path = crate::screenshot::user_dir("VIDEOS", "Videos").join("Screencasts").join(format!("Screencast from {}.{}", crate::time::stamp(), video.format));
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
@@ -107,7 +118,18 @@ impl Subline {
             Some(r) => command.arg("-g").arg(format!("{},{} {}x{}", output.current_location().x + r.loc.x, output.current_location().y + r.loc.y, r.size.w, r.size.h)),
             None => command.arg("-o").arg(output.name()),
         };
-        let child = command.arg("-f").arg(&path).stdin(std::process::Stdio::null()).spawn();
+        let audio = match video.audio {
+            "system" => match default_sink() {
+                Some(sink) => Some(Some(format!("{sink}.monitor"))),
+                None => {
+                    tracing::warn!("screencast: no default output to record the sound of");
+                    None
+                }
+            },
+            "microphone" => Some(None),
+            _ => None,
+        };
+        let child = command.args(video.args(audio)).arg("-f").arg(&path).stdin(std::process::Stdio::null()).spawn();
         let mut child = match child {
             Ok(child) => child,
             Err(err) => {
@@ -139,5 +161,84 @@ impl Subline {
         let summary = if ok && path.exists() { tr!("screencast-saved") } else { tr!("screencast-failed") };
         self.notes_post(&tr!("screencast-app"), &summary, &name, None);
         self.request_redraw();
+    }
+}
+
+/// How a recording is encoded, as the settings say.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Video {
+    /// mp4, mkv or webm: the file's extension, which picks the muxer.
+    pub format: &'static str,
+    pub quality: &'static str,
+    /// Frames per second held; 0 for a frame whenever the screen changes.
+    pub fps: u32,
+    pub audio: &'static str,
+}
+
+impl Video {
+    pub fn from_settings(settings: &subline_config::Settings) -> Self {
+        Self {
+            format: settings.choice("capture.video_format"),
+            quality: settings.choice("capture.video_quality"),
+            fps: settings.number("capture.video_fps").round() as u32,
+            audio: settings.choice("capture.video_audio"),
+        }
+    }
+
+    /// wf-recorder's arguments for it: the codec and its constant quality, the frame rate, and
+    /// the sound, `Some(None)` the default input's, `Some(Some(device))` that device's.
+    pub fn args(&self, audio: Option<Option<String>>) -> Vec<String> {
+        let webm = self.format == "webm";
+        // CRF: lower is sharper. VP9's scale runs higher than H.264's for the same look.
+        let crf = match (webm, self.quality) {
+            (false, "high") => 18,
+            (false, "small") => 28,
+            (false, _) => 23,
+            (true, "high") => 24,
+            (true, "small") => 40,
+            (true, _) => 32,
+        };
+        let mut args: Vec<String> = if webm {
+            // Real time: VP9 at its default speed cannot keep up with a screen.
+            ["-c", "libvpx-vp9", "-p", "deadline=realtime", "-p", "cpu-used=8", "-p", "b=0"].map(String::from).to_vec()
+        } else {
+            ["-c", "libx264", "-p", "preset=veryfast"].map(String::from).to_vec()
+        };
+        args.extend(["-x".into(), "yuv420p".into(), "-p".into(), format!("crf={crf}")]);
+        if self.fps > 0 {
+            args.extend(["-r".into(), self.fps.to_string()]);
+        }
+        if let Some(device) = audio {
+            args.push(match device {
+                Some(device) => format!("--audio={device}"),
+                None => "--audio".into(),
+            });
+            args.extend(["-C".into(), if webm { "libopus" } else { "aac" }.into()]);
+        }
+        args
+    }
+}
+
+/// The default output's node name, as PipeWire (`wpctl`) tells it.
+fn default_sink() -> Option<String> {
+    let out = std::process::Command::new(std::env::var_os("SUBLINE_WPCTL").unwrap_or_else(|| "wpctl".into())).args(["inspect", "@DEFAULT_AUDIO_SINK@"]).output().ok()?;
+    String::from_utf8_lossy(&out.stdout).lines().find_map(|l| l.trim().trim_start_matches("* ").strip_prefix("node.name = ").map(|v| v.trim_matches('"').to_owned()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_settings_make_wf_recorders_arguments() {
+        let video = Video { format: "mp4", quality: "normal", fps: 0, audio: "none" };
+        assert_eq!(video.args(None).join(" "), "-c libx264 -p preset=veryfast -x yuv420p -p crf=23");
+        let video = Video { format: "webm", quality: "high", fps: 30, audio: "system" };
+        assert_eq!(
+            video.args(Some(Some("alsa_output.pci.monitor".into()))).join(" "),
+            "-c libvpx-vp9 -p deadline=realtime -p cpu-used=8 -p b=0 -x yuv420p -p crf=24 -r 30 --audio=alsa_output.pci.monitor -C libopus"
+        );
+        let video = Video { format: "mkv", quality: "small", fps: 0, audio: "microphone" };
+        assert!(video.args(Some(None)).join(" ").ends_with("-p crf=28 --audio -C aac"));
     }
 }
