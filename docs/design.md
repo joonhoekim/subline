@@ -68,6 +68,7 @@ subline은 8.8인치 태블릿(Y705)용 Wayland 컴포지터로, 손가락에 �
 - [화면 색과 보기 쉽게](design/color.md): 야간 조명, 색 필터, 자동 밝기, 글자·커서 크기, 움직임 줄이기
 - [여러 디스플레이](design/multi-display.md)
 - [셸 인터페이스 (IPC)](design/ipc.md): 설정 앱과 시스템 설정 포함
+- [둘러보기(튜토리얼)](design/tutorial.md): 셸 위에서 해 보며 배우는 장들, 단계는 데이터이고 시험이 지나가 본다 (설계, 2026-11-04)
 - [화면 캡처](design/capture.md): 디스플레이, 모든 디스플레이, 창, 영역을 사진과 영상으로, 캡처 모드, 클립보드 (2026-11-04)
 - [Wayland 프로토콜](design/protocols.md): 내놓는 전역과 화면 캡처
 - [포털](design/portal.md): 화면 공유 고르기, 잠 막기, 앱의 전역 단축키
