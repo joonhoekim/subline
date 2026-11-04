@@ -996,3 +996,14 @@ mn56에는 `4926b9f`로 설치했지만 아직 확인하지 않았다. 그때 �
 | 키보드의 uniform 이름 | 화면 셰이더와 나눠 쓸 이름 | `subline_osk_size`, `subline_osk_reveal`, `subline_osk_pressed[8]`, `subline_osk_layer` |
 | 성능 | 키보드 셰이더가 올라온 시나리오를 bench에 더할지 | 더하지 않았다(mn56 기준선이 없어 재지 않았다) |
 
+## 56 control center의 화상 키보드 타일 (2026-11-04)
+
+타일이 키보드를 올리고 내리고, 길게 누르면 자세히에서 저절로 뜨는 때(`keyboard.show`: 자동, 입력할 때마다, 부를 때만)를 고른다([control center](design/control-center.md#화상-키보드)). 설정 앱의 두 스위치(물리 키보드 따라가기, 입력할 때 띄우기)는 "저절로 띄우기" 하나가 됐다. 올리고 내리기, 켜짐, 고르기는 headless 시험으로 확인했다.
+
+| 무엇 | 해 볼 것 | 볼 것 |
+| --- | --- | --- |
+| 손맛 | 키보드가 없는 자리에서 control center의 화상 키보드 타일을 누르고 판을 닫는다 | 판이 남는 것이 괜찮은지(누르면 판을 닫고 키보드만 남기는 것이 나은지) |
+| 보이는 모습 | 타일을 길게 눌러 자세히를 연다 | 세 줄과 설명이 한눈에 읽히는지 |
+
+설정 파일에 `[keyboard] follow_physical`이나 `auto_show`가 남아 있으면 모르는 키라는 경고 한 줄이 나고 기본(`auto`)이 된다. 지금 mn56의 파일에 `follow_physical = false`가 있다: 그대로 두려면 `show = "typing"`으로 바꾼다.
+
