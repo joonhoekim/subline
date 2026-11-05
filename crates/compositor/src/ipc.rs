@@ -369,7 +369,10 @@ impl Subline {
             Request::Tutorial(command) => {
                 match command {
                     subline_ipc::TutorialCommand::Start(None) => self.tour_start(None),
-                    subline_ipc::TutorialCommand::Start(Some(id)) => self.tour_start(Some(subline_tutorial::chapter(&id).ok_or_else(|| format!("no chapter {id}"))?)),
+                    subline_ipc::TutorialCommand::Start(Some(id)) => {
+                        let (chapter, step) = subline_tutorial::place(&id).ok_or_else(|| format!("no chapter or step {id}"))?;
+                        self.tour_start_at(chapter, step);
+                    }
                     subline_ipc::TutorialCommand::Next => self.tour_next(),
                     subline_ipc::TutorialCommand::Stop => self.tour_stop(),
                 }

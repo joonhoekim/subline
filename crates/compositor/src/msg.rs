@@ -7,7 +7,7 @@ const USAGE: &str = "usage: subline msg version|state|bindings|events|outputs|sc
        subline msg restart [binary]   (waits until the restarted compositor answers; into another binary if given)
        subline msg choose-share [--dmenu]   (the screen sharing picker; xdg-desktop-portal-wlr's chooser_cmd)
        subline msg pick-color [hex|rgb|hsl|hsv]   (the colour picker; prints the colour picked, exit 1 if put away)
-       subline msg tutorial start [chapter]|next|stop   (the tour)
+       subline msg tutorial start [chapter[.step]]|next|stop   (the tour)
        subline msg app-shortcuts|app-shortcut-remove <app-id> <id>
        subline msg shaders   (the screen shaders in order, and why one does not run)
        subline msg key <key>...   (a key's name or what it types, or a combo: up enter esc a ctrl+v super+shift+s)

@@ -1,5 +1,5 @@
 //! The tour's card (docs/design/tutorial.md): one card over the windows of the display it was
-//! started on, under the strip, telling the step at hand and how its action is done as the
+//! started on, at the bottom of its work area, telling the step at hand and how its action is done as the
 //! person's settings bind it. The steps and their judging are `subline-tutorial`'s; this reads
 //! the shell into its facts once a frame while a tour is under way.
 
@@ -18,7 +18,7 @@ use crate::{
     render::ShellElement,
     state::{Subline, window_id},
     surfaces::{Cx, Draw, Here},
-    text::Block,
+    text::{Block, Label},
     theme::{FONT, FONT_SMALL, RADIUS_LARGE},
 };
 
@@ -27,7 +27,9 @@ const PAD: i32 = 16;
 const GAP: i32 = 6;
 const BUTTON: (i32, i32) = (96, 36);
 const MARGIN: i32 = 12;
-const PASSED: [u8; 4] = [38, 120, 62, 255];
+/// A step done: a green circled check where the buttons' row begins.
+const CHECK: i32 = 28;
+const CHECK_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28"><circle cx="14" cy="14" r="13" fill="rgb(46,160,67)"/><path d="M8 14.5l4 4 8-9" fill="none" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>"#;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Button {
@@ -58,8 +60,6 @@ struct Content {
     how: String,
     buttons: Vec<(Button, String)>,
     passed: bool,
-    /// A panel is out: the card stands at the bottom.
-    low: bool,
 }
 
 #[derive(Default)]
@@ -96,7 +96,7 @@ fn card(content: &Content, here: &Here, paint: &mut crate::text::Paint) -> Card 
     let how = if content.how.is_empty() { (0, 0).into() } else { paint.measure(&content.how, FONT_SMALL, block(inner, 2)) };
     let h = PAD + title_h + GAP + text.h + if how.h > 0 { GAP + how.h } else { 0 } + PAD + BUTTON.1 + PAD;
     let x = area.loc.x + (area.size.w - w) / 2;
-    let y = if content.low { area.loc.y + area.size.h - MARGIN - h } else { area.loc.y + MARGIN };
+    let y = area.loc.y + area.size.h - MARGIN - h;
     let rect = Rectangle::new((x, y).into(), (w, h).into());
     let text_at = Point::from((x + PAD, y + PAD + title_h + GAP));
     let how_at = Point::from((x + PAD, text_at.y + text.h + GAP));
@@ -190,8 +190,15 @@ impl Tour {
         let title = format!("{}  {dots}", content.title);
         let title = paint.label(&title, FONT_SMALL, pal().faint, scale);
         elements.extend(title.shell(renderer, card.rect.loc + Point::from((PAD, PAD)), scale, 1.0));
-        let back = if content.passed { PASSED } else { pal().card_bg };
-        elements.extend(paint.rounded(card.rect.size, RADIUS_LARGE, back, scale).shell(renderer, card.rect.loc, scale, 1.0));
+        if content.passed
+            && let Some((_, first)) = card.buttons.first()
+        {
+            let at = Point::from((card.rect.loc.x + PAD, first.loc.y + (first.size.h - CHECK) / 2));
+            let check = paint.figure(0x7075_7273_6564, scale, || Label::from_svg(CHECK_SVG, (CHECK, CHECK).into(), scale));
+            elements.extend(check.shell(renderer, at, scale, 1.0));
+        }
+        let [r, g, b, _] = pal().card_bg;
+        elements.extend(paint.rounded(card.rect.size, RADIUS_LARGE, [r, g, b, 255], scale).shell(renderer, card.rect.loc, scale, 1.0));
         elements
     }
 }
@@ -242,12 +249,17 @@ impl Subline {
     /// The tour from `chapter`, or from the first chapter not done, on the display at hand.
     pub fn tour_start(&mut self, chapter: Option<usize>) {
         let chapter = chapter.unwrap_or_else(|| Progress::load(&Progress::path()).unwrap_or_default().next_chapter());
+        self.tour_start_at(chapter, 0);
+    }
+
+    /// The tour at step `step` of `chapter`, to look at one step alone or go on from it.
+    pub fn tour_start_at(&mut self, chapter: usize, step: usize) {
         let Some(output) = self.current_output().or(self.main_output()).cloned() else { return };
         tracing::info!(chapter = chapters()[chapter].id, "tour");
         // Taken now, the first login's offer has nothing more to offer.
         self.notes_withdraw_asking(&subline_tutorial::words().offer);
         let facts = self.tour_facts();
-        self.tour.walk = Some(Walk::start(chapter, &facts));
+        self.tour.walk = Some(Walk::start_at(chapter, step, &facts, std::time::Instant::now()));
         self.tour.output = Some(output);
         self.tour.hold = None;
         self.tour_tick(std::time::Instant::now());
@@ -268,7 +280,7 @@ impl Subline {
     pub fn tour_next(&mut self) {
         let facts = self.tour_facts();
         if let Some(walk) = &mut self.tour.walk {
-            walk.next(&facts);
+            walk.next(&facts, std::time::Instant::now());
         }
         self.tour_tick(std::time::Instant::now());
         self.request_redraw();
@@ -298,7 +310,7 @@ impl Subline {
                 Button::Next | Button::Skip => {
                     let facts = self.tour_facts();
                     if let Some(walk) = &mut self.tour.walk {
-                        walk.next(&facts);
+                        walk.next(&facts, now);
                     }
                 }
                 Button::NextChapter => {
@@ -338,7 +350,6 @@ impl Subline {
             tracing::debug!(stage = ?walk.stage, "tour");
         }
         let words = subline_tutorial::words();
-        let low = self.desk().shell.panel.kind.is_some();
         let last = walk.chapter + 1 >= chapters().len();
         let content = match walk.step() {
             Some((_, step)) => {
@@ -355,14 +366,14 @@ impl Subline {
                     None => String::new(),
                 };
                 let buttons = if step.read { vec![(Button::Close, words.close.clone()), (Button::Next, words.next.clone())] } else { vec![(Button::Close, words.close.clone()), (Button::Skip, words.skip.clone())] };
-                Content { title: walk.chapter().title().to_owned(), dots: walk.dots(&facts), text: step.text().to_owned(), how, buttons, passed: matches!(walk.stage, Stage::Passed(..)), low }
+                Content { title: walk.chapter().title().to_owned(), dots: walk.dots(&facts), text: step.text().to_owned(), how, buttons, passed: matches!(walk.stage, Stage::Passed(..)) }
             }
             None => {
                 let (text, buttons) = match last {
                     false => (words.chapter_done.clone(), vec![(Button::Close, words.close.clone()), (Button::NextChapter, words.next_chapter.clone())]),
                     true => (words.all_done.clone(), vec![(Button::Close, words.close.clone())]),
                 };
-                Content { title: walk.chapter().title().to_owned(), dots: walk.dots(&facts), text, how: String::new(), buttons, passed: false, low }
+                Content { title: walk.chapter().title().to_owned(), dots: walk.dots(&facts), text, how: String::new(), buttons, passed: false }
             }
         };
         if self.tour.content.as_ref() != Some(&content) {
@@ -373,9 +384,14 @@ impl Subline {
         }
     }
 
-    /// A step done shows so a moment: frames go on until the next.
+    /// A step done shows so a moment, and a new one cannot be done for a moment: frames go on
+    /// until the next, and until a step already done when it came is judged.
     pub fn tour_animating(&self) -> bool {
-        self.tour.walk.as_ref().is_some_and(|w| matches!(w.stage, Stage::Passed(..)))
+        self.tour.walk.as_ref().is_some_and(|w| match &w.stage {
+            Stage::Passed(..) => true,
+            Stage::Step(_, _, since) => since.elapsed() < subline_tutorial::SHOWN + std::time::Duration::from_millis(50),
+            Stage::End => false,
+        })
     }
 
     pub fn tour_state(&mut self) -> Option<TutorialState> {

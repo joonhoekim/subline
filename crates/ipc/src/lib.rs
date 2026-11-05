@@ -131,8 +131,8 @@ pub enum Request {
     /// it is, or none when it was put away. Nothing goes on the clipboard. Refused while locked
     /// or while a picker, capture mode or the screen sharing picker is up.
     PickColor,
-    /// The tour: started (from the chapter named, or the first not done), past its step, or
-    /// stopped.
+    /// The tour: started (at the chapter or the "chapter.step" named, or the first chapter not
+    /// done), past its step, or stopped.
     Tutorial(TutorialCommand),
     /// The shortcuts apps bound through the portal, by app.
     AppShortcuts,

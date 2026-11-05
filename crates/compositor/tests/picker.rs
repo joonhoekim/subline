@@ -68,6 +68,10 @@ fn a_click_copies_the_colour_under_the_magnifier_as_hex() {
     c.click();
     gone(&c);
     assert_eq!(text(&c), "#3366cc");
+    wait_for("in the clipboard history", || match c.send(Request::ClipboardList) {
+        Response::Clipboard(list) => list.first().is_some_and(|e| e.text == "#3366cc").then_some(()),
+        _ => None,
+    });
     wait_for("told", || (c.state().notification_list.len() > told).then_some(()));
     assert!(c.state().notification_list.iter().any(|n| n.summary == "색을 복사했어요" && n.body == "#3366cc"));
 

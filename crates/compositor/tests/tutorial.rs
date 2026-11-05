@@ -196,6 +196,9 @@ fn the_action_starts_it_where_it_was_left_and_closes_it() {
     let tools = card(&c);
     assert_eq!((tools.chapter.as_str(), tools.step.as_deref()), ("tools", Some("capture")));
     assert!(tools.how.contains("Super+Shift+S"), "{}", tools.how);
-    let [_, y, _, _] = tools.rect;
-    assert!(y >= c.state().work_area[1], "under the strip");
+    let [_, y, _, h] = tools.rect;
+    let [_, top, _, height] = c.state().work_area;
+    c.send(Request::Tutorial(TutorialCommand::Start(Some("windows.focus".into()))));
+    wait_for("one step alone", || c.state().tutorial.filter(|t| t.chapter == "windows" && t.step.as_deref() == Some("focus")));
+    assert!(y > top + height / 2 && y + h <= top + height, "at the bottom of the work area: {:?}", tools.rect);
 }

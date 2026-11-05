@@ -15,7 +15,10 @@ use serde::{Deserialize, Serialize};
 use subline_i18n::tr;
 
 /// How long a step done shows it before the next.
-pub const PASSED: Duration = Duration::from_millis(600);
+pub const PASSED: Duration = Duration::from_millis(800);
+/// How long a step is shown before it can be done: one already done when it comes is read
+/// first, not flashed past.
+pub const SHOWN: Duration = Duration::from_millis(900);
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Chapter {
@@ -272,6 +275,17 @@ pub fn chapter(id: &str) -> Option<usize> {
     chapters().iter().position(|c| c.id == id)
 }
 
+/// "chapter" or "chapter.step": the chapter and the step to begin at.
+pub fn place(id: &str) -> Option<(usize, usize)> {
+    let (c, s) = id.split_once('.').map_or((id, None), |(c, s)| (c, Some(s)));
+    let chapter = chapter(c)?;
+    let step = match s {
+        Some(s) => chapters()[chapter].steps.iter().position(|st| st.id == s)?,
+        None => 0,
+    };
+    Some((chapter, step))
+}
+
 fn local<'a>(ko: &'a str, en: &'a str) -> &'a str {
     match subline_i18n::lang() {
         subline_i18n::Lang::Ko => ko,
@@ -302,8 +316,8 @@ impl Step {
 /// Where the tour is.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Stage {
-    /// At a step; the facts when it began.
-    Step(usize, Facts),
+    /// At a step; the facts and the time when it began.
+    Step(usize, Facts, Instant),
     /// The step just done, shown so until then.
     Passed(usize, Instant),
     /// Every step of the chapter done.
@@ -319,9 +333,14 @@ pub struct Walk {
 
 impl Walk {
     /// At the first step of `chapter` that applies.
-    pub fn start(chapter: usize, facts: &Facts) -> Walk {
+    pub fn start(chapter: usize, facts: &Facts, now: Instant) -> Walk {
+        Walk::start_at(chapter, 0, facts, now)
+    }
+
+    /// At step `step` of `chapter`, or the first after it that applies.
+    pub fn start_at(chapter: usize, step: usize, facts: &Facts, now: Instant) -> Walk {
         let mut walk = Walk { chapter, stage: Stage::End };
-        walk.to(0, facts);
+        walk.to(step, facts, now);
         walk
     }
 
@@ -332,16 +351,16 @@ impl Walk {
     /// The step shown, done or not.
     pub fn step(&self) -> Option<(usize, &'static Step)> {
         let i = match self.stage {
-            Stage::Step(i, _) | Stage::Passed(i, _) => i,
+            Stage::Step(i, _, _) | Stage::Passed(i, _) => i,
             Stage::End => return None,
         };
         Some((i, &self.chapter().steps[i]))
     }
 
-    fn to(&mut self, from: usize, facts: &Facts) {
+    fn to(&mut self, from: usize, facts: &Facts, now: Instant) {
         let steps = &self.chapter().steps;
         self.stage = match (from..steps.len()).find(|&i| steps[i].applies(facts)) {
-            Some(i) => Stage::Step(i, facts.clone()),
+            Some(i) => Stage::Step(i, facts.clone(), now),
             None => Stage::End,
         };
     }
@@ -350,13 +369,13 @@ impl Walk {
     /// moved on.
     pub fn tick(&mut self, facts: &Facts, now: Instant) -> bool {
         match &self.stage {
-            Stage::Step(i, then) if self.chapter().steps[*i].done(then, facts) => {
+            Stage::Step(i, then, since) if now.duration_since(*since) >= SHOWN && self.chapter().steps[*i].done(then, facts) => {
                 self.stage = Stage::Passed(*i, now);
                 true
             }
             Stage::Passed(i, at) if now.duration_since(*at) >= PASSED => {
                 let next = i + 1;
-                self.to(next, facts);
+                self.to(next, facts, now);
                 true
             }
             _ => false,
@@ -364,9 +383,9 @@ impl Walk {
     }
 
     /// "Next" on a read step, or past a step skipped.
-    pub fn next(&mut self, facts: &Facts) {
+    pub fn next(&mut self, facts: &Facts, now: Instant) {
         if let Some((i, _)) = self.step() {
-            self.to(i + 1, facts);
+            self.to(i + 1, facts, now);
         }
     }
 
@@ -546,6 +565,17 @@ mod tests {
     }
 
     #[test]
+    fn a_place_names_a_chapter_or_a_step_of_it() {
+        assert_eq!(place("screen"), Some((0, 0)));
+        let (c, s) = place("windows.focus").unwrap();
+        assert_eq!(chapters()[c].steps[s].id, "focus");
+        assert_eq!(place("windows.nothing"), None);
+        assert_eq!(place("nothing"), None);
+        let walk = Walk::start_at(c, s, &facts(), Instant::now());
+        assert_eq!(walk.step().unwrap().1.id, "focus");
+    }
+
+    #[test]
     fn bad_data_is_told() {
         let bad = "[[chapter]]\nid = \"a\"\nko = \"가\"\nen = \"A\"\n[[chapter.step]]\nid = \"s\"\nko = \"가\"\nen = \"\"\naction = \"spin\"\ndone = [\"view:moon\"]\n[skip]\n";
         let problems = parse(bad).unwrap_err();
@@ -575,14 +605,16 @@ mod tests {
     fn a_walk_passes_each_step_and_ends() {
         let home = chapter("screen").unwrap();
         let mut f = facts();
-        let mut walk = Walk::start(home, &f);
-        assert_eq!(walk.step().unwrap().1.id, "strip");
         let t = Instant::now();
-        assert!(!walk.tick(&f, t), "a read step waits for Next");
-        walk.next(&f);
+        let mut walk = Walk::start(home, &f, t);
+        assert_eq!(walk.step().unwrap().1.id, "strip");
+        assert!(!walk.tick(&f, t + SHOWN), "a read step waits for Next");
+        walk.next(&f, t);
         assert_eq!(walk.step().unwrap().1.id, "home");
         assert_eq!(walk.dots(&f), (1, 2));
         f.view = "home".into();
+        assert!(!walk.tick(&f, t), "read before it is done");
+        let t = t + SHOWN;
         assert!(walk.tick(&f, t));
         assert!(matches!(walk.stage, Stage::Passed(..)));
         assert!(!walk.tick(&f, t + Duration::from_millis(100)), "shown done a moment");

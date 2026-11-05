@@ -847,3 +847,5 @@ tour-go-on = 이어서 하기
 tour-start = 시작
 tour-chapters = 장
 tour-failed = 둘러보기를 시작하지 못했어요: { $err }
+tour-from-here = 여기부터
+tour-read = 읽기

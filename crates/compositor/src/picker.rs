@@ -570,7 +570,8 @@ impl Subline {
         if tell {
             self.notes_post(&tr!("picker-app"), &tr!("picker-copied"), &text, None);
         }
-        self.clipboard_set(text);
+        self.clipboard_set(text.clone());
+        self.clipboard_remember(text);
     }
 }
 

@@ -1,4 +1,5 @@
-//! 둘러보기: the tour's chapters, those done checked, each started from here; the tour itself
+//! 둘러보기: the tour's chapters, those done checked, each started from here or opened to its
+//! steps, each of those started alone; the tour itself
 //! runs on the shell (`subline-tutorial`, the compositor's card).
 
 use adw::{PreferencesPage, prelude::*};
@@ -43,7 +44,7 @@ pub fn page(ctx: &mut PageCtx) -> PreferencesPage {
     let list = adw::PreferencesGroup::new();
     list.set_title(&tr!("tour-chapters"));
     for (i, chapter) in chapters().iter().enumerate() {
-        let row = adw::ActionRow::new();
+        let row = adw::ExpanderRow::new();
         row.set_title(&format!("{}. {}", i + 1, chapter.title()));
         if progress.done.contains(&chapter.id) {
             row.add_prefix(&gtk::Image::from_icon_name("object-select-symbolic"));
@@ -51,9 +52,23 @@ pub fn page(ctx: &mut PageCtx) -> PreferencesPage {
         let button = gtk::Button::with_label(&tr!("tour-start"));
         button.set_valign(gtk::Align::Center);
         row.add_suffix(&button);
-        row.set_activatable_widget(Some(&button));
         let (ui, id) = (ctx.ui.clone(), chapter.id.clone());
         button.connect_clicked(move |_| start(&ui, Some(id.clone())));
+        // Each step alone, to look at or go on from.
+        for (n, step) in chapter.steps.iter().enumerate() {
+            let line = adw::ActionRow::new();
+            line.set_title(&format!("{}.{} {}", i + 1, n + 1, step.text()));
+            if step.read {
+                line.set_subtitle(&tr!("tour-read"));
+            }
+            let button = gtk::Button::with_label(&tr!("tour-from-here"));
+            button.set_valign(gtk::Align::Center);
+            line.add_suffix(&button);
+            line.set_activatable_widget(Some(&button));
+            let (ui, id) = (ctx.ui.clone(), format!("{}.{}", chapter.id, step.id));
+            button.connect_clicked(move |_| start(&ui, Some(id.clone())));
+            row.add_row(&line);
+        }
         list.add(&row);
     }
     page.add(&list);

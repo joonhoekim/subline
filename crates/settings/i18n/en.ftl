@@ -873,3 +873,5 @@ tour-go-on = Go On
 tour-start = Start
 tour-chapters = Chapters
 tour-failed = The tour did not start: { $err }
+tour-from-here = From Here
+tour-read = To read
