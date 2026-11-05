@@ -27,6 +27,22 @@ const PAD: i32 = 16;
 const GAP: i32 = 6;
 const BUTTON: (i32, i32) = (96, 36);
 const MARGIN: i32 = 12;
+const ARROW: i32 = 12;
+
+/// An arrow pointing `dir`, in `ink`.
+fn arrow_svg(dir: subline_tutorial::Dir, ink: [u8; 4]) -> String {
+    let turn = match dir {
+        subline_tutorial::Dir::Up => 0,
+        subline_tutorial::Dir::Right => 90,
+        subline_tutorial::Dir::Down => 180,
+        subline_tutorial::Dir::Left => 270,
+    };
+    let [r, g, b, _] = ink;
+    format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><g transform="rotate({turn} 6 6)" fill="none" stroke="rgb({r},{g},{b})" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 10.5V1.8M2.6 5.2 6 1.8l3.4 3.4"/></g></svg>"#
+    )
+}
+
 /// A step done: a green circled check where the buttons' row begins.
 const CHECK: i32 = 28;
 const CHECK_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28"><circle cx="14" cy="14" r="13" fill="rgb(46,160,67)"/><path d="M8 14.5l4 4 8-9" fill="none" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>"#;
@@ -60,6 +76,8 @@ struct Content {
     how: String,
     buttons: Vec<(Button, String)>,
     passed: bool,
+    /// The direction keys beside the words, and their size.
+    keys: Option<(Vec<subline_tutorial::Cap>, (i32, i32))>,
 }
 
 #[derive(Default)]
@@ -80,6 +98,9 @@ struct Card {
     rect: Rectangle<i32, Logical>,
     text_at: Point<i32, Logical>,
     how_at: Point<i32, Logical>,
+    /// The words' width, less the keys'.
+    inner: i32,
+    keys_at: Point<i32, Logical>,
     buttons: Vec<(Button, Rectangle<i32, Logical>)>,
 }
 
@@ -90,11 +111,13 @@ fn block(width: i32, lines: usize) -> Block {
 fn card(content: &Content, here: &Here, paint: &mut crate::text::Paint) -> Card {
     let area = here.work_area();
     let w = WIDTH.min(area.size.w - 2 * MARGIN);
-    let inner = w - 2 * PAD;
+    let figure = content.keys.as_ref().map_or((0, 0), |(_, size)| *size);
+    let inner = w - 2 * PAD - if figure.0 > 0 { figure.0 + PAD } else { 0 };
     let title_h = (FONT_SMALL * 1.25).ceil() as i32;
-    let text = paint.measure(&content.text, FONT, block(inner, 5));
+    let text = paint.measure(&content.text, FONT, block(inner, 6));
     let how = if content.how.is_empty() { (0, 0).into() } else { paint.measure(&content.how, FONT_SMALL, block(inner, 2)) };
-    let h = PAD + title_h + GAP + text.h + if how.h > 0 { GAP + how.h } else { 0 } + PAD + BUTTON.1 + PAD;
+    let words = text.h + if how.h > 0 { GAP + how.h } else { 0 };
+    let h = PAD + title_h + GAP + words.max(figure.1) + PAD + BUTTON.1 + PAD;
     let x = area.loc.x + (area.size.w - w) / 2;
     let y = area.loc.y + area.size.h - MARGIN - h;
     let rect = Rectangle::new((x, y).into(), (w, h).into());
@@ -108,7 +131,8 @@ fn card(content: &Content, here: &Here, paint: &mut crate::text::Paint) -> Card 
         .enumerate()
         .map(|(i, (b, _))| (*b, Rectangle::new((x + w - PAD - (n - i as i32) * BUTTON.0 - (n - 1 - i as i32) * GAP, row).into(), BUTTON.into())))
         .collect();
-    Card { rect, text_at, how_at, buttons }
+    let keys_at = Point::from((x + w - PAD - figure.0, text_at.y));
+    Card { rect, text_at, how_at, inner, keys_at, buttons }
 }
 
 impl Tour {
@@ -172,8 +196,21 @@ impl Tour {
         let (renderer, scale) = (&mut **renderer, *scale);
         let card = card(content, cx, paint);
         self.drawn = Some(card.rect);
-        let inner = card.rect.size.w - 2 * PAD;
+        let inner = card.inner;
         let mut elements = Vec::new();
+        if let Some((caps, _)) = &content.keys {
+            for cap in caps {
+                let rect = Rectangle::new(card.keys_at + Point::from(cap.at), cap.size.into());
+                let ink = if cap.lit { pal().white } else { pal().dim };
+                let label = paint.label(&cap.label, FONT_SMALL, ink, scale);
+                elements.extend(label.shell(renderer, rect.loc + Point::from((6, 4)), scale, 1.0));
+                if let Some(dir) = cap.arrow {
+                    let arrow = paint.figure(0x6172_726f_7700 + dir as u64 * 2 + cap.lit as u64, scale, || Label::from_svg(&arrow_svg(dir, ink), (ARROW, ARROW).into(), scale));
+                    elements.extend(arrow.shell(renderer, rect.loc + Point::from((rect.size.w - ARROW - 5, rect.size.h - ARROW - 5)), scale, 1.0));
+                }
+                elements.extend(paint.rounded(rect.size, 6, if cap.lit { pal().accent } else { pal().raised }, scale).shell(renderer, rect.loc, scale, 1.0));
+            }
+        }
         for ((_, label), (_, rect)) in content.buttons.iter().zip(&card.buttons) {
             let text = paint.label(label, FONT_SMALL, pal().white, scale);
             elements.extend(text.shell(renderer, text.centered_in(*rect), scale, 1.0));
@@ -353,9 +390,9 @@ impl Subline {
         let last = walk.chapter + 1 >= chapters().len();
         let content = match walk.step() {
             Some((_, step)) => {
+                let bindings: Vec<(String, String)> = self.keys.bindings.iter().map(|b| (b.combo.clone(), b.action.clone())).collect();
                 let how = match &step.action {
                     Some(action) => {
-                        let bindings: Vec<(String, String)> = self.keys.bindings.iter().map(|b| (b.combo.clone(), b.action.clone())).collect();
                         let main = match self.keys.mod_key {
                             crate::action::ModKey::Super => "Super",
                             crate::action::ModKey::Alt => "Alt",
@@ -366,14 +403,15 @@ impl Subline {
                     None => String::new(),
                 };
                 let buttons = if step.read { vec![(Button::Close, words.close.clone()), (Button::Next, words.next.clone())] } else { vec![(Button::Close, words.close.clone()), (Button::Skip, words.skip.clone())] };
-                Content { title: walk.chapter().title().to_owned(), dots: walk.dots(&facts), text: step.text().to_owned(), how, buttons, passed: matches!(walk.stage, Stage::Passed(..)) }
+                let keys = step.keys.then(|| subline_tutorial::keys(&bindings, step.action.as_deref())).flatten();
+                Content { title: walk.chapter().title().to_owned(), dots: walk.dots(&facts), text: step.text().to_owned(), how, buttons, passed: matches!(walk.stage, Stage::Passed(..)), keys }
             }
             None => {
                 let (text, buttons) = match last {
                     false => (words.chapter_done.clone(), vec![(Button::Close, words.close.clone()), (Button::NextChapter, words.next_chapter.clone())]),
                     true => (words.all_done.clone(), vec![(Button::Close, words.close.clone())]),
                 };
-                Content { title: walk.chapter().title().to_owned(), dots: walk.dots(&facts), text, how: String::new(), buttons, passed: false }
+                Content { title: walk.chapter().title().to_owned(), dots: walk.dots(&facts), text, how: String::new(), buttons, passed: false, keys: None }
             }
         };
         if self.tour.content.as_ref() != Some(&content) {

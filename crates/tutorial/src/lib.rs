@@ -39,6 +39,8 @@ pub struct Step {
     /// Read and "Next": nothing to do.
     pub read: bool,
     pub needs: Vec<Need>,
+    /// Draws the direction keys beside its words.
+    pub keys: bool,
 }
 
 /// What a step waits for.
@@ -211,6 +213,7 @@ struct StepData {
     read: bool,
     #[serde(default)]
     needs: Vec<String>,
+    figure: Option<String>,
 }
 
 struct Tour {
@@ -251,7 +254,15 @@ fn parse(text: &str) -> Result<(Vec<Chapter>, BTreeMap<String, String>), Vec<Str
             if s.ko.trim().is_empty() || s.en.trim().is_empty() {
                 problems.push(format!("{}.{}: a text in each language", c.id, s.id));
             }
-            steps.push(Step { id: s.id, ko: s.ko, en: s.en, action: s.action, done, read: s.read, needs });
+            let keys = match s.figure.as_deref() {
+                None => false,
+                Some("keys") => true,
+                Some(f) => {
+                    problems.push(format!("{}.{}: no figure {f}", c.id, s.id));
+                    false
+                }
+            };
+            steps.push(Step { id: s.id, ko: s.ko, en: s.en, action: s.action, done, read: s.read, needs, keys });
         }
         chapters.push(Chapter { id: c.id, ko: c.ko, en: c.en, steps });
     }
@@ -466,6 +477,61 @@ pub fn how(action: &str, bindings: &[(String, String)], main: &str, settings: &s
     ways
 }
 
+/// A key of the direction keys' figure, in logical pixels from its corner.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cap {
+    pub label: String,
+    pub at: (i32, i32),
+    pub size: (i32, i32),
+    /// The way it moves: up, left, down, right.
+    pub arrow: Option<Dir>,
+    /// The key the step presses.
+    pub lit: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dir {
+    Up,
+    Left,
+    Down,
+    Right,
+}
+
+pub const CAP: i32 = 34;
+pub const CAP_GAP: i32 = 4;
+const SHIFT_W: i32 = 52;
+
+/// The four ways and the actions that go them, as the figure lays them out.
+const WAYS: [(Dir, &str, &str); 4] = [
+    (Dir::Up, "focus-workspace-up", "move-column-to-workspace-up"),
+    (Dir::Left, "focus-column-left", "move-column-left"),
+    (Dir::Down, "focus-workspace-down", "move-column-to-workspace-down"),
+    (Dir::Right, "focus-column-right", "move-column-right"),
+];
+
+/// The direction keys as `bindings` bind them (the first "Mod+<one key>" of each way), an
+/// inverted T, with the key `action` presses lit and Shift before them when it carries the
+/// window. None when a way has no such key.
+pub fn keys(bindings: &[(String, String)], action: Option<&str>) -> Option<(Vec<Cap>, (i32, i32))> {
+    let key_of = |name: &str| {
+        bindings.iter().find(|(c, a)| a == name && c.split('+').count() == 2 && c.split('+').next().is_some_and(|m| m.eq_ignore_ascii_case("mod")) && c.split('+').nth(1).is_some_and(|k| k.chars().count() == 1)).map(|(c, _)| c.split('+').nth(1).unwrap_or_default().to_uppercase())
+    };
+    let labels: Vec<String> = WAYS.iter().map(|(_, go, _)| key_of(go)).collect::<Option<_>>()?;
+    let carry = WAYS.iter().any(|(_, _, carry)| Some(*carry) == action);
+    let lit = |i: usize| Some(WAYS[i].1) == action || Some(WAYS[i].2) == action;
+    let x0 = if carry { SHIFT_W + CAP_GAP } else { 0 };
+    let row = CAP + CAP_GAP;
+    let mut caps = Vec::new();
+    if carry {
+        caps.push(Cap { label: "Shift".into(), at: (0, row), size: (SHIFT_W, CAP), arrow: None, lit: true });
+    }
+    let places = [(x0 + row, 0), (x0, row), (x0 + row, row), (x0 + 2 * row, row)];
+    for (i, (dir, _, _)) in WAYS.iter().enumerate() {
+        caps.push(Cap { label: labels[i].clone(), at: places[i], size: (CAP, CAP), arrow: Some(*dir), lit: lit(i) });
+    }
+    Some((caps, (x0 + 3 * CAP + 2 * CAP_GAP, 2 * CAP + CAP_GAP)))
+}
+
 /// The shell's own edge for `action`.
 fn edge(action: &str) -> Option<String> {
     Some(match action {
@@ -577,6 +643,23 @@ mod tests {
         assert_eq!(place("nothing"), None);
         let walk = Walk::start_at(c, s, &facts(), Instant::now());
         assert_eq!(walk.step().unwrap().1.id, "left");
+    }
+
+    #[test]
+    fn the_direction_keys_are_the_bindings() {
+        let ijkl: Vec<(String, String)> = [("Mod+I", "focus-workspace-up"), ("Mod+J", "focus-column-left"), ("Mod+Left", "focus-column-left"), ("Mod+K", "focus-workspace-down"), ("Mod+L", "focus-column-right"), ("Mod+Shift+K", "move-column-to-workspace-down")]
+            .map(|(c, a)| (c.to_owned(), a.to_owned()))
+            .into();
+        let (caps, size) = keys(&ijkl, Some("focus-column-left")).unwrap();
+        assert_eq!(caps.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(), ["I", "J", "K", "L"]);
+        assert_eq!(caps.iter().filter(|c| c.lit).map(|c| c.label.as_str()).collect::<Vec<_>>(), ["J"]);
+        assert_eq!(caps[0].at, (CAP + CAP_GAP, 0), "I above K");
+        assert_eq!(size, (3 * CAP + 2 * CAP_GAP, 2 * CAP + CAP_GAP));
+        let (carry, _) = keys(&ijkl, Some("move-column-to-workspace-down")).unwrap();
+        assert_eq!(carry.iter().filter(|c| c.lit).map(|c| c.label.as_str()).collect::<Vec<_>>(), ["Shift", "K"]);
+        let wasd: Vec<(String, String)> = [("Mod+W", "focus-workspace-up"), ("Mod+A", "focus-column-left"), ("Mod+S", "focus-workspace-down"), ("Mod+D", "focus-column-right")].map(|(c, a)| (c.to_owned(), a.to_owned())).into();
+        assert_eq!(keys(&wasd, None).unwrap().0.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(), ["W", "A", "S", "D"], "rebound, the figure follows");
+        assert!(keys(&ijkl[..2], None).is_none(), "a way without a key: no figure");
     }
 
     #[test]

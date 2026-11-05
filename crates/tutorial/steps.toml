@@ -6,6 +6,7 @@
 #   done: "view:home|overview|ribbon" (or "view:!overview", away from it), "whole", "panel:control-center|notifications",
 #         "detail", "osk", "capture", "picker", "more:windows",
 #         "changed:focused|workspace|width|maximized|hangul|place"
+#   figure: "keys" draws the direction keys as bound, the step's own lit
 #   needs: "touch", "keyboard", "grid", "ribbon" (not grid), "displays", "recorder"
 #
 # Adding or changing an action or a gesture: change the steps here too. The tests check every
@@ -18,6 +19,7 @@ en = "Space"
 
 [[chapter.step]]
 id = "why"
+figure = "keys"
 read = true
 needs = ["grid"]
 ko = "subline의 창은 겹치지 않고 공간에 놓여요. 디스플레이마다 격자가 있고, 격자는 칸으로, 칸은 다시 타일로 나뉘어요. 창은 자리로 기억하고 방향으로 찾아가요. 그래서 키도 방향이에요: I·J·K·L이 위·왼쪽·아래·오른쪽."
@@ -25,6 +27,7 @@ en = "In subline windows never pile up: they lie in space. Each display has a gr
 
 [[chapter.step]]
 id = "why-ribbon"
+figure = "keys"
 read = true
 needs = ["ribbon"]
 ko = "subline의 창은 겹치지 않고 공간에 놓여요. 창은 옆으로 늘어선 리본이고, 리본은 위아래로 쌓인 워크스페이스예요. 창은 자리로 기억하고 방향으로 찾아가요. 그래서 키도 방향이에요: I·J·K·L이 위·왼쪽·아래·오른쪽."
@@ -90,6 +93,7 @@ en = "Open one more."
 
 [[chapter.step]]
 id = "left"
+figure = "keys"
 action = "focus-column-left"
 done = ["changed:focused"]
 ko = "왼쪽 창으로 가 보세요. 오른쪽은 L이에요."
@@ -113,6 +117,7 @@ en = "Again, and the tiles come back."
 
 [[chapter.step]]
 id = "down"
+figure = "keys"
 action = "focus-workspace-down"
 done = ["changed:workspace"]
 needs = ["grid"]
@@ -121,6 +126,7 @@ en = "Go down. Through the tiles of the cell, and past its edge into the cell be
 
 [[chapter.step]]
 id = "down-ribbon"
+figure = "keys"
 action = "focus-workspace-down"
 done = ["changed:workspace"]
 needs = ["ribbon"]
@@ -129,6 +135,7 @@ en = "Go down to the next workspace."
 
 [[chapter.step]]
 id = "up"
+figure = "keys"
 action = "focus-workspace-up"
 done = ["changed:workspace"]
 ko = "위로 돌아와 보세요."
@@ -136,6 +143,7 @@ en = "Come back up."
 
 [[chapter.step]]
 id = "carry"
+figure = "keys"
 action = "move-column-to-workspace-down"
 done = ["changed:place"]
 ko = "Shift를 더하면 창을 데리고 가요. 창을 아래로 데려가 보세요."
