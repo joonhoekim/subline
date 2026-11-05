@@ -53,6 +53,8 @@ pub type Build = fn(&mut PageCtx) -> adw::PreferencesPage;
 /// The sidebar's sections, each under its heading.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Section {
+    /// The tour, first and under no heading: where a new person begins.
+    Start,
     Connect,
     Device,
     Shell,
@@ -62,6 +64,7 @@ pub enum Section {
 impl Section {
     pub fn title(self) -> String {
         match self {
+            Section::Start => String::new(),
             Section::Connect => tr!("section-connect"),
             Section::Device => tr!("section-device"),
             Section::Shell => tr!("section-shell"),
@@ -83,6 +86,15 @@ pub struct Page {
 }
 
 pub static PAGES: &[Page] = &[
+    Page {
+        id: "tour",
+        section: Section::Start,
+        title: || tr!("page-tour"),
+        icon: "help-browser-symbolic",
+        words: || tr!("page-tour-words"),
+        groups: &[Group { title: String::new, keys: &["tutorial.offer"] }],
+        build: tour::page,
+    },
     Page { id: "wifi", section: Section::Connect, title: || tr!("page-wifi"), icon: "network-wireless-symbolic", words: || tr!("page-wifi-words"), groups: &[], build: wifi::page },
     Page { id: "bluetooth", section: Section::Connect, title: || tr!("page-bluetooth"), icon: "bluetooth-symbolic", words: || tr!("page-bluetooth-words"), groups: &[], build: bluetooth::page },
     Page {
@@ -441,15 +453,6 @@ pub static PAGES: &[Page] = &[
         words: || tr!("page-language-words"),
         groups: &[Group { title: || tr!("language-subline"), keys: &["appearance.language"] }],
         build: locale::page,
-    },
-    Page {
-        id: "tour",
-        section: Section::System,
-        title: || tr!("page-tour"),
-        icon: "help-browser-symbolic",
-        words: || tr!("page-tour-words"),
-        groups: &[Group { title: String::new, keys: &["tutorial.offer"] }],
-        build: tour::page,
     },
     Page { id: "about", section: Section::System, title: || tr!("page-about"), icon: "help-about-symbolic", words: || tr!("page-about-words"), groups: &[], build: about::page },
 ];

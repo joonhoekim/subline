@@ -417,7 +417,7 @@ graph TB
   window --> appstate["state.rs<br/>앱이 기억하는 것"]
 ```
 
-- **페이지**: `PAGES`는 사이드바 차례이고 항목마다 묶음(`Section`: 연결·기기·셸·시스템)이 있다. 한 묶음의 페이지는 이어져 있고(시험), 사이드바는 GTK 목록의 머리글 함수(`section_header`)로 묶음의 첫 줄 위에 머리글을 단다. 머리글은 줄이 아니라 줄의 차례가 곧 `PAGES`의 차례다. 페이지를 나눌 때는 옛 id를 첫 부분에 남긴다(`--page`와 기억한 페이지). 항목마다 `build: fn(&mut PageCtx) -> PreferencesPage`가 있다. `PageCtx { ui, file, page, rows }`의 `page`가 그 항목이라 페이지가 자기를 다시 찾지 않고, `ctx.group()`·`add_groups()`가 설정 줄 묶음을 만든다. 설정 줄만 있는 페이지는 `knobs::page`다. `display_page::page`는 배경 묶음 앞에 배경 그림 줄을, 패널 묶음 뒤에 control center 타일 목록을 끼우므로 모양 페이지와 스트립과 패널 페이지가 함께 쓴다.
+- **페이지**: `PAGES`는 사이드바 차례이고 항목마다 묶음(`Section`: 머리글 없는 맨 위의 둘러보기, 연결·기기·셸·시스템)이 있다. 한 묶음의 페이지는 이어져 있고(시험), 사이드바는 GTK 목록의 머리글 함수(`section_header`)로 묶음의 첫 줄 위에 머리글을 단다. 머리글은 줄이 아니라 줄의 차례가 곧 `PAGES`의 차례다. 페이지를 나눌 때는 옛 id를 첫 부분에 남긴다(`--page`와 기억한 페이지). 항목마다 `build: fn(&mut PageCtx) -> PreferencesPage`가 있다. `PageCtx { ui, file, page, rows }`의 `page`가 그 항목이라 페이지가 자기를 다시 찾지 않고, `ctx.group()`·`add_groups()`가 설정 줄 묶음을 만든다. 설정 줄만 있는 페이지는 `knobs::page`다. `display_page::page`는 배경 묶음 앞에 배경 그림 줄을, 패널 묶음 뒤에 control center 타일 목록을 끼우므로 모양 페이지와 스트립과 패널 페이지가 함께 쓴다.
 - **설정 줄**: `knobs::row`가 종류(수·켜고 끄기·고르기·색·글)마다 `Control` 하나를 만들고 쓰기·기본값으로·파일 따르기는 한 번만 한다. 다른 설정에 따라 줄이 흐려지거나 숨거나 제목이 바뀌는 규칙은 모두 `rules.rs`의 `look()`·`steps()`에 있다.
 - **시스템 페이지**: 시스템 버스를 읽는 여섯 페이지는 `system::page(ui, build)`로 만든다. `System`(ui, bus, page, kick, `fill()` 보호)과 `SystemPage`(보낼 서비스들, 늦춤, 보이는 동안의 주기, `refresh()`)가 "버스 없음" 자리, 한 번에 하나만 도는 watch, Weak로 멈추는 주기 타이머를 맡는다. 사람이 바꾸는 위젯을 채울 때는 읽기를 다 한 뒤 `fill()` 안에서 한 번에 `render`한다.
 - **모델과 뷰**: GTK 없이 계산하는 부분은 페이지 옆 하위 모듈에 시험과 함께 있다: `displays/model.rs`, `sound/graph.rs`, `wifi/nm.rs`, `power/battery.rs`, `autostart/entries.rs`.

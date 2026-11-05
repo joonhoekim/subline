@@ -60,7 +60,7 @@ fn section_header(row: &gtk::ListBoxRow, before: Option<&gtk::ListBoxRow>) {
         row.set_header(None::<&gtk::Widget>);
         return;
     }
-    if row.header().is_some() {
+    if row.header().is_some() || this.title().is_empty() {
         return;
     }
     let label = gtk::Label::new(Some(&this.title()));
