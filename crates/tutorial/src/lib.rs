@@ -41,8 +41,21 @@ pub struct Step {
     /// Read and "Next": nothing to do.
     pub read: bool,
     pub needs: Vec<Need>,
-    /// Draws the direction keys beside its words.
-    pub keys: bool,
+    /// What is drawn beside its words.
+    pub figure: Option<Figure>,
+}
+
+/// A step's picture, drawn by the shell from the person's settings and windows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Figure {
+    /// The direction keys as bound, the step's own lit.
+    Keys,
+    /// The grid's cells (or the ribbon's workspaces), the one at hand lit with its tiles.
+    Space,
+    /// That, framed as the overview sees it.
+    Overview,
+    /// That, framed whole.
+    Whole,
 }
 
 /// What a step waits for.
@@ -267,15 +280,18 @@ fn parse(text: &str) -> Result<(Vec<Chapter>, BTreeMap<String, String>), Vec<Str
             if s.ko.trim().is_empty() || s.en.trim().is_empty() {
                 problems.push(format!("{}.{}: a text in each language", c.id, s.id));
             }
-            let keys = match s.figure.as_deref() {
-                None => false,
-                Some("keys") => true,
+            let figure = match s.figure.as_deref() {
+                None => None,
+                Some("keys") => Some(Figure::Keys),
+                Some("space") => Some(Figure::Space),
+                Some("overview") => Some(Figure::Overview),
+                Some("whole") => Some(Figure::Whole),
                 Some(f) => {
                     problems.push(format!("{}.{}: no figure {f}", c.id, s.id));
-                    false
+                    None
                 }
             };
-            steps.push(Step { id: s.id, ko: s.ko, en: s.en, action: s.action, with: s.with, done, read: s.read, needs, keys });
+            steps.push(Step { id: s.id, ko: s.ko, en: s.en, action: s.action, with: s.with, done, read: s.read, needs, figure });
         }
         chapters.push(Chapter { id: c.id, ko: c.ko, en: c.en, steps });
     }
@@ -653,6 +669,126 @@ pub fn keys(bindings: &[(String, String)], action: Option<&str>, main: &str) -> 
     Some((caps, (x0 + 3 * CAP + 2 * CAP_GAP, 2 * CAP + CAP_GAP)))
 }
 
+/// The space as the figure draws it: the compositor's grid at hand, in the person's mode.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Space {
+    /// Rows and columns in grid mode; none on a ribbon.
+    pub grid: Option<(usize, usize)>,
+    /// The cell or workspace at hand.
+    pub at: usize,
+    /// In grid mode the tiles of the cell at hand, x, y, w, h as fractions of it.
+    pub tiles: Vec<[f64; 4]>,
+    /// On a ribbon each workspace's windows.
+    pub rows: Vec<usize>,
+    /// The overview's zoom; none when it shows the whole grid.
+    pub zoom: Option<f64>,
+}
+
+/// A shape of the space's figure, in logical pixels from its corner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Shape {
+    pub at: (i32, i32),
+    pub size: (i32, i32),
+    pub kind: ShapeKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShapeKind {
+    Cell,
+    /// The cell or workspace at hand.
+    Here,
+    /// A tile, or on a ribbon a window.
+    Tile,
+    /// An outline: the display on a ribbon, what the overview shows.
+    Frame,
+}
+
+const FIGURE_W: i32 = 200;
+const FIGURE_MIN_W: i32 = 180;
+const CELL_GAP: i32 = 4;
+
+/// The space's figure: shapes from the back, its size, and its caption.
+pub fn space(space: &Space, figure: Figure) -> (Vec<Shape>, (i32, i32), String) {
+    let mut shapes = Vec::new();
+    let shape = |at: (i32, i32), size: (i32, i32), kind| Shape { at, size, kind };
+    let caption;
+    match space.grid {
+        Some((rows, cols)) => {
+            let (rows, cols) = (rows.max(1), cols.max(1));
+            let cw = ((FIGURE_W - CELL_GAP * (cols as i32 - 1)) / cols as i32).min(60);
+            let ch = cw * 5 / 8;
+            for i in 0..rows * cols {
+                let at = ((i % cols) as i32 * (cw + CELL_GAP), (i / cols) as i32 * (ch + CELL_GAP));
+                let here = i == space.at;
+                shapes.push(shape(at, (cw, ch), if here { ShapeKind::Here } else { ShapeKind::Cell }));
+                if here {
+                    // An empty cell shows how it splits.
+                    let example = [[0.0, 0.0, 0.5, 1.0], [0.5, 0.0, 0.5, 1.0]];
+                    let tiles = if space.tiles.is_empty() { &example[..] } else { &space.tiles[..] };
+                    let (iw, ih) = ((cw - 4) as f64, (ch - 4) as f64);
+                    for [x, y, w, h] in tiles {
+                        let (x0, y0) = (at.0 + 2 + (x * iw).round() as i32, at.1 + 2 + (y * ih).round() as i32);
+                        let (x1, y1) = (at.0 + 2 + ((x + w) * iw).round() as i32, at.1 + 2 + ((y + h) * ih).round() as i32);
+                        shapes.push(shape((x0 + 1, y0 + 1), ((x1 - x0 - 2).max(1), (y1 - y0 - 2).max(1)), ShapeKind::Tile));
+                    }
+                }
+            }
+            let all = (cols as i32 * (cw + CELL_GAP) - CELL_GAP, rows as i32 * (ch + CELL_GAP) - CELL_GAP);
+            let here = (((space.at % cols) as i32) * (cw + CELL_GAP), ((space.at / cols) as i32) * (ch + CELL_GAP));
+            let frame = match (figure, space.zoom) {
+                (Figure::Whole, _) | (Figure::Overview, None) => Some(((-3, -3), (all.0 + 6, all.1 + 6))),
+                (Figure::Overview, Some(zoom)) => {
+                    let (w, h) = ((cw as f64 / zoom).round() as i32, (ch as f64 / zoom).round() as i32);
+                    Some(((here.0 + cw / 2 - w / 2, here.1 + ch / 2 - h / 2), (w, h)))
+                }
+                _ => None,
+            };
+            shapes.extend(frame.map(|(at, size)| shape(at, size, ShapeKind::Frame)));
+            caption = match figure {
+                Figure::Overview | Figure::Whole => tr!("tutorial-space-seen"),
+                _ => tr!("tutorial-space-grid", rows = rows, columns = cols),
+            };
+        }
+        None => {
+            // A row is a workspace, its windows side by side; the display frames two of them.
+            let (cw, ch) = (34, 22);
+            let pitch = ch + 6 + CELL_GAP;
+            let rows = space.rows.len().clamp(1, 5);
+            let here = space.at.min(rows - 1);
+            for r in 0..rows {
+                let y = r as i32 * pitch;
+                let windows = space.rows.get(r).copied().unwrap_or(0).min(5);
+                shapes.push(shape((0, y), (5 * (cw + 3) + 3, ch + 6), if r == here { ShapeKind::Here } else { ShapeKind::Cell }));
+                for c in 0..windows {
+                    shapes.push(shape((3 + c as i32 * (cw + 3), y + 3), (cw, ch), ShapeKind::Tile));
+                }
+            }
+            let widest = shapes.iter().map(|s| s.at.0 + s.size.0).max().unwrap_or(0);
+            let frame = match figure {
+                Figure::Overview | Figure::Whole => ((-3, -3), (widest + 6, rows as i32 * pitch - CELL_GAP + 6)),
+                _ => ((-3, here as i32 * pitch - 3), (2 * (cw + 3) + 9, ch + 12)),
+            };
+            shapes.push(shape(frame.0, frame.1, ShapeKind::Frame));
+            caption = match figure {
+                Figure::Overview | Figure::Whole => tr!("tutorial-space-seen"),
+                _ => tr!("tutorial-space-ribbon"),
+            };
+        }
+    }
+    // From the corner: a frame may reach out past the cells.
+    let (x0, y0) = shapes.iter().fold((0, 0), |(x, y), s| (x.min(s.at.0), y.min(s.at.1)));
+    for s in &mut shapes {
+        s.at = (s.at.0 - x0, s.at.1 - y0);
+    }
+    let size = shapes.iter().fold((0, 0), |(w, h), s| (w.max(s.at.0 + s.size.0), h.max(s.at.1 + s.size.1)));
+    // Narrow ones in the middle of room enough for the caption.
+    let room = size.0.max(FIGURE_MIN_W);
+    for s in &mut shapes {
+        s.at.0 += (room - size.0) / 2;
+    }
+    (shapes, (room, size.1), caption)
+}
+
 /// The shell's own edge for `action`.
 fn edge(action: &str) -> Option<String> {
     Some(match action {
@@ -767,6 +903,31 @@ mod tests {
         let wasd: Vec<(String, String)> = [("Mod+W", "focus-workspace-up"), ("Mod+A", "focus-column-left"), ("Mod+S", "focus-workspace-down"), ("Mod+D", "focus-column-right")].map(|(c, a)| (c.to_owned(), a.to_owned())).into();
         assert_eq!(labels(&keys(&wasd, None, "Super").unwrap().0), ["Super", "W", "A", "S", "D"], "rebound, the figure follows");
         assert!(keys(&ijkl[..2], None, "Super").is_none(), "a way without a key: no figure");
+    }
+
+    #[test]
+    fn the_space_is_the_persons_grid_with_the_tiles_at_hand() {
+        let kinds = |shapes: &[Shape], kind| shapes.iter().filter(|s| s.kind == kind).count();
+        let grid = Space { grid: Some((3, 3)), at: 4, tiles: vec![[0.0, 0.0, 0.5, 1.0], [0.5, 0.0, 0.5, 0.5], [0.5, 0.5, 0.5, 0.5]], rows: Vec::new(), zoom: Some(0.5) };
+        let (shapes, size, _) = space(&grid, Figure::Space);
+        assert_eq!((kinds(&shapes, ShapeKind::Cell), kinds(&shapes, ShapeKind::Here), kinds(&shapes, ShapeKind::Tile), kinds(&shapes, ShapeKind::Frame)), (8, 1, 3, 0));
+        assert!(size.0 <= FIGURE_W && shapes.iter().all(|s| s.at.0 >= 0 && s.at.1 >= 0 && s.at.0 + s.size.0 <= size.0 && s.at.1 + s.size.1 <= size.1));
+        let here = shapes.iter().find(|s| s.kind == ShapeKind::Here).unwrap();
+        for tile in shapes.iter().filter(|s| s.kind == ShapeKind::Tile) {
+            assert!(tile.at.0 >= here.at.0 && tile.at.0 + tile.size.0 <= here.at.0 + here.size.0, "the tiles in the cell at hand");
+        }
+        let empty = Space { tiles: Vec::new(), ..grid.clone() };
+        assert_eq!(kinds(&space(&empty, Figure::Space).0, ShapeKind::Tile), 2, "an empty cell shows how it splits");
+        let (seen, seen_size, _) = space(&grid, Figure::Overview);
+        let frame = seen.iter().find(|s| s.kind == ShapeKind::Frame).unwrap();
+        assert!(frame.size.0 < seen_size.0 && frame.size.0 > here.size.0, "the overview sees the cell and around it: {frame:?}");
+        let (whole, whole_size, _) = space(&grid, Figure::Whole);
+        assert_eq!(whole.iter().find(|s| s.kind == ShapeKind::Frame).unwrap().size, whole_size, "the whole grid framed");
+        let wide = Space { grid: Some((1, 9)), ..empty };
+        assert!(space(&wide, Figure::Space).1.0 <= FIGURE_W, "nine across fit");
+        let ribbon = Space { grid: None, at: 1, tiles: Vec::new(), rows: vec![2, 3, 0], zoom: Some(0.5) };
+        let (shapes, _, _) = space(&ribbon, Figure::Space);
+        assert_eq!((kinds(&shapes, ShapeKind::Cell) + kinds(&shapes, ShapeKind::Here), kinds(&shapes, ShapeKind::Tile), kinds(&shapes, ShapeKind::Frame)), (3, 5, 1), "a row each, a window each, the display");
     }
 
     #[test]
@@ -894,7 +1055,7 @@ mod tests {
         assert_eq!(done, 1);
         assert_eq!(all, places().filter(|&(c, s)| chapters()[c].steps[s].applies(true)).count(), "of the steps that apply");
         assert_eq!(back.count(false).0, 0, "the grid's why is not the ribbon's");
-        std::fs::write(&path, r#"{"done":["space.why","space.overview","space.whole","space.back"],"offered":true}"#).unwrap();
+        std::fs::write(&path, r#"{"done":["space.why","space.directions","space.overview","space.whole","space.back"],"offered":true}"#).unwrap();
         let grid = Progress::load(&path).unwrap();
         assert!(grid.chapter_done(space, true), "every step there is in grid mode");
         assert!(!grid.chapter_done(space, false));

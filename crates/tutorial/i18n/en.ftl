@@ -14,3 +14,6 @@ tutorial-offer = The subline tour
 tutorial-offer-body = Find out what subline does by doing it on the shell
 tutorial-offer-start = Start
 tutorial-unbound = Nothing is bound to this action. The settings app's Shortcuts page can bind it
+tutorial-space-grid = A { $rows }×{ $columns } grid · the bright cell is the one at hand, its tiles inside
+tutorial-space-ribbon = Each row a workspace, its windows inside · the white frame is the display
+tutorial-space-seen = What is seen lies inside the white frame

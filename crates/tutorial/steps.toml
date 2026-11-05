@@ -8,7 +8,8 @@
 #   done: "view:home|overview|ribbon" (or "view:!overview", away from it), "whole", "panel:control-center|notifications",
 #         "detail", "osk", "!osk", "default", "capture", "picker", "more:windows",
 #         "changed:focused|workspace|grid|width|maximized|hangul|place|arrangement"
-#   figure: "keys" draws the direction keys as bound, the step's own lit
+#   figure: "keys" draws the direction keys as bound, the step's own lit; "space" the grid's
+#           cells (or the workspaces) with the tiles at hand; "overview", "whole" that framed as seen
 #   needs: "grid", "ribbon" (not grid)
 #
 # Adding or changing an action or a gesture: change the steps here too. The tests check every
@@ -21,34 +22,43 @@ en = "Space"
 
 [[chapter.step]]
 id = "why"
-figure = "keys"
+figure = "space"
 read = true
 needs = ["grid"]
-ko = "subline의 창은 겹치지 않고 공간에 놓여요. 디스플레이마다 격자가 있고, 격자는 칸으로, 칸은 다시 타일로 나뉘어요. 창은 자리로 기억하고 방향으로 찾아가요. 그래서 키도 방향이에요: 그림의 네 키가 위·왼쪽·아래·오른쪽이에요."
-en = "In subline windows never pile up: they lie in space. Each display has a grid, the grid is divided into cells and each cell into tiles. You remember a window by where it is and reach it by direction, so the keys are directions too: the four keys in the picture go up, left, down and right."
+ko = "subline의 창은 겹치지 않고 공간에 놓여요. 디스플레이마다 격자가 있고, 격자는 칸으로, 칸은 다시 타일로 나뉘어요. 그림이 이 디스플레이의 격자예요. 칸의 수는 설정 앱의 워크스페이스 페이지에서 바꿀 수 있어요."
+en = "In subline windows never pile up: they lie in space. Each display has a grid, the grid is divided into cells and each cell into tiles. The picture is this display's grid. How many cells it has is set on the settings app's Workspaces page."
 
 [[chapter.step]]
 id = "why-ribbon"
-figure = "keys"
+figure = "space"
 read = true
 needs = ["ribbon"]
-ko = "subline의 창은 겹치지 않고 공간에 놓여요. 창은 옆으로 나란히 서서 리본을 이루고, 리본 하나가 워크스페이스 하나예요. 워크스페이스는 위아래로 쌓여요. 창은 자리로 기억하고 방향으로 찾아가요. 그래서 키도 방향이에요: 그림의 네 키가 위·왼쪽·아래·오른쪽이에요."
-en = "In subline windows never pile up: they lie in space. Windows stand side by side in a ribbon, each ribbon is a workspace, and the workspaces are stacked up and down. You remember a window by where it is and reach it by direction, so the keys are directions too: the four keys in the picture go up, left, down and right."
+ko = "subline의 창은 겹치지 않고 공간에 놓여요. 창은 옆으로 나란히 서서 리본을 이루고, 리본 하나가 워크스페이스 하나예요. 워크스페이스는 위아래로 쌓여요. 그림이 지금의 워크스페이스들이에요. 워크스페이스의 방식과 수는 설정 앱의 워크스페이스 페이지에서 바꿀 수 있어요."
+en = "In subline windows never pile up: they lie in space. Windows stand side by side in a ribbon, each ribbon is a workspace, and the workspaces are stacked up and down. The picture is your workspaces now. How they work and how many there are is set on the settings app's Workspaces page."
+
+[[chapter.step]]
+id = "directions"
+figure = "keys"
+read = true
+ko = "창은 자리로 기억하고 방향으로 찾아가요. 그래서 키도 방향이에요: 그림의 네 키가 위·왼쪽·아래·오른쪽이에요."
+en = "You remember a window by where it is and reach it by direction, so the keys are directions too: the four keys in the picture go up, left, down and right."
 
 [[chapter.step]]
 id = "overview"
+figure = "overview"
 action = "overview"
 done = ["view:overview"]
-ko = "오버뷰로 그 공간을 내려다보세요."
-en = "Look down on that space from the overview."
+ko = "오버뷰로 그 공간을 내려다보세요. 그림의 테두리가 오버뷰가 보여 주는 곳이에요."
+en = "Look down on that space from the overview. The frame in the picture is what it shows."
 
 [[chapter.step]]
 id = "whole"
+figure = "whole"
 action = "overview-whole"
 needs = ["grid"]
 done = ["whole"]
-ko = "격자 전체를 한눈에 보세요. 칸마다 그 안의 타일이 보여요."
-en = "Now see the whole grid at once, each cell with its tiles."
+ko = "한 단계 더 나가 격자 전체를 한눈에 보세요. 칸마다 그 안의 타일이 보여요."
+en = "One level further out, see the whole grid at once, each cell with its tiles."
 
 [[chapter.step]]
 id = "back"

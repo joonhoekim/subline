@@ -14,3 +14,6 @@ tutorial-offer = subline 둘러보기
 tutorial-offer-body = 셸 위에서 직접 해 보며 subline이 무엇을 하는지 알아봐요
 tutorial-offer-start = 시작
 tutorial-unbound = 이 동작에 묶인 키나 제스처가 없어요. 설정 앱 단축키에서 묶을 수 있어요
+tutorial-space-grid = 격자 { $rows }×{ $columns } · 밝은 칸이 지금 칸, 그 안이 타일
+tutorial-space-ribbon = 줄 하나가 워크스페이스, 그 안이 창 · 흰 테두리가 디스플레이
+tutorial-space-seen = 흰 테두리 안이 보이는 곳

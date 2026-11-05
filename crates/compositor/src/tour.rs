@@ -98,10 +98,17 @@ struct Content {
     how: String,
     buttons: Vec<(Button, String)>,
     passed: bool,
-    /// The direction keys beside the words, and their size.
-    keys: Option<(Vec<subline_tutorial::Cap>, (i32, i32))>,
+    /// The picture beside the words, and its size.
+    figure: Option<(Picture, (i32, i32))>,
     /// Alt+Enter presses the right-hand button (not when Alt is the Mod key).
     main_key: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Picture {
+    Keys(Vec<subline_tutorial::Cap>),
+    /// The space's shapes and the caption under them.
+    Space(Vec<subline_tutorial::Shape>, String),
 }
 
 #[derive(Default)]
@@ -127,11 +134,12 @@ struct Card {
     rect: Rectangle<i32, Logical>,
     text_at: Point<i32, Logical>,
     how_at: Point<i32, Logical>,
-    /// The words' width, less the keys'.
+    /// The words' width, less the figure's.
     inner: i32,
-    /// The keys' figure fits beside the words.
+    /// The figure fits beside the words.
     keys: bool,
     keys_at: Point<i32, Logical>,
+    caption_at: Point<i32, Logical>,
     check_at: Point<i32, Logical>,
     buttons: Vec<(Button, Rectangle<i32, Logical>)>,
 }
@@ -143,9 +151,13 @@ fn block(width: i32, lines: usize) -> Block {
 fn card(content: &Content, here: &Here, paint: &mut crate::text::Paint) -> Card {
     let area = here.work_area();
     let w = WIDTH.min(area.size.w - 2 * MARGIN).max(2 * PAD + BUTTON.0 * 2 + MAIN_W);
-    let figure = content.keys.as_ref().map_or((0, 0), |(_, size)| *size);
-    let keys = figure.0 > 0 && w - 2 * PAD - figure.0 - PAD >= MIN_WORDS;
-    let figure = if keys { figure } else { (0, 0) };
+    let picture = content.figure.as_ref().map_or((0, 0), |(_, size)| *size);
+    let keys = picture.0 > 0 && w - 2 * PAD - picture.0 - PAD >= MIN_WORDS;
+    let caption = match &content.figure {
+        Some((Picture::Space(_, caption), (cw, _))) if keys => paint.measure(caption, FONT_SMALL, block(*cw, CAPTION_LINES)).h,
+        _ => 0,
+    };
+    let figure = if keys { (picture.0, picture.1 + if caption > 0 { GAP + caption } else { 0 }) } else { (0, 0) };
     let inner = w - 2 * PAD - if keys { figure.0 + PAD } else { 0 };
     let title_h = CLOSE;
     let text = paint.measure(&content.text, FONT, block(inner, 8));
@@ -175,9 +187,13 @@ fn card(content: &Content, here: &Here, paint: &mut crate::text::Paint) -> Card 
         buttons.push((*b, r));
     }
     let keys_at = Point::from((x + w - PAD - figure.0, text_at.y));
+    let caption_at = Point::from((keys_at.x, keys_at.y + picture.1 + GAP));
     let check_at = Point::from((x + PAD + BUTTON.0 + GAP + 4, row + (BUTTON.1 - CHECK) / 2));
-    Card { rect, text_at, how_at, inner, keys, keys_at, check_at, buttons }
+    Card { rect, text_at, how_at, inner, keys, keys_at, caption_at, check_at, buttons }
 }
+
+/// The space's caption's lines at most.
+const CAPTION_LINES: usize = 3;
 
 /// The "how" line's lines at most: a step teaching several actions names each.
 const HOW_LINES: usize = 3;
@@ -255,7 +271,31 @@ impl Tour {
         self.drawn = Some(card.rect);
         let inner = card.inner;
         let mut elements = Vec::new();
-        if let Some((caps, _)) = content.keys.as_ref().filter(|_| card.keys) {
+        if let Some((Picture::Space(shapes, caption), (w, _))) = content.figure.as_ref().filter(|_| card.keys) {
+            let words = paint.block(caption, FONT_SMALL, pal().dim, scale, block(*w, CAPTION_LINES));
+            elements.extend(words.shell(renderer, card.caption_at, scale, 1.0));
+            // From the front: the frame over the tiles over the cells.
+            for shape in shapes.iter().rev() {
+                let at = card.keys_at + Point::from(shape.at);
+                let (w, h) = shape.size;
+                match shape.kind {
+                    subline_tutorial::ShapeKind::Frame => {
+                        for (loc, size) in [((0, 0), (w, 2)), ((0, h - 2), (w, 2)), ((0, 0), (2, h)), ((w - 2, 0), (2, h))] {
+                            elements.extend(paint.rounded(size.into(), 0, pal().white, scale).shell(renderer, at + Point::from(loc), scale, 1.0));
+                        }
+                    }
+                    kind => {
+                        let (fill, radius) = match kind {
+                            subline_tutorial::ShapeKind::Tile => (pal().accent, 3),
+                            subline_tutorial::ShapeKind::Here => (pal().dim, 5),
+                            _ => (pal().raised, 5),
+                        };
+                        elements.extend(paint.rounded((w, h).into(), radius, fill, scale).shell(renderer, at, scale, 1.0));
+                    }
+                }
+            }
+        }
+        if let Some((Picture::Keys(caps), _)) = content.figure.as_ref().filter(|_| card.keys) {
             for cap in caps {
                 let rect = Rectangle::new(card.keys_at + Point::from(cap.at), cap.size.into());
                 let ink = if cap.lit { pal().white } else { pal().dim };
@@ -369,6 +409,23 @@ impl Subline {
             }),
             maximized: ws.is_some_and(|ws| ws.maximized()),
             grid: self.settings.choice("workspaces.mode") == "grid",
+        }
+    }
+
+    /// The grid at hand as the space's figure draws it.
+    fn tour_space(&self) -> subline_tutorial::Space {
+        let layout = self.layout();
+        let at = layout.active_workspace();
+        let tiles = layout.workspaces().get(at).and_then(|ws| ws.tiles()).map_or_else(Vec::new, |tiles| {
+            let (w, h) = (1600.0, 1000.0);
+            tiles.rects(subline_layout::bsp::Rect::new(0, 0, w as i32, h as i32)).into_iter().map(|r| [r.x as f64 / w, r.y as f64 / h, r.w as f64 / w, r.h as f64 / h]).collect()
+        });
+        subline_tutorial::Space {
+            grid: layout.grid(),
+            at,
+            tiles,
+            rows: layout.workspaces().iter().map(|ws| ws.columns().len()).collect(),
+            zoom: (!self.settings.flag("overview.fit")).then(|| self.settings.number("overview.zoom")),
         }
     }
 
@@ -504,6 +561,7 @@ impl Subline {
                 self.tour_mark();
             }
         }
+        let space = self.tour_space();
         let Some(walk) = &self.tour.walk else { return };
         let made_from = (walk.clone(), facts.clone(), self.tour.output.clone(), self.tour.progress.done.len(), self.settings_reads);
         if self.tour.made_from.as_ref() == Some(&made_from) {
@@ -528,13 +586,20 @@ impl Subline {
                 let main_key = self.keys.mod_key != crate::action::ModKey::Alt;
                 let go = if step.read { (Button::Next, words.next.clone()) } else { (Button::Skip, words.skip.clone()) };
                 let buttons = [Some((Button::Close, "✕".to_owned())), Some((Button::Contents, words.contents.clone())), back, Some(go)].into_iter().flatten().collect();
-                let keys = step.keys.then(|| subline_tutorial::keys(&bindings, step.action.as_deref(), main)).flatten();
-                Content { title: walk.chapter().title().to_owned(), dots, text: step.text().to_owned(), how, buttons, passed: matches!(walk.stage, Stage::Passed(..)), keys, main_key }
+                let figure = match step.figure {
+                    Some(subline_tutorial::Figure::Keys) => subline_tutorial::keys(&bindings, step.action.as_deref(), main).map(|(caps, size)| (Picture::Keys(caps), size)),
+                    Some(figure) => {
+                        let (shapes, size, caption) = subline_tutorial::space(&space, figure);
+                        Some((Picture::Space(shapes, caption), size))
+                    }
+                    None => None,
+                };
+                Content { title: walk.chapter().title().to_owned(), dots, text: step.text().to_owned(), how, buttons, passed: matches!(walk.stage, Stage::Passed(..)), figure, main_key }
             }
             None => {
                 let main_key = self.keys.mod_key != crate::action::ModKey::Alt;
                 let buttons = [Some((Button::Close, "✕".to_owned())), Some((Button::Contents, words.contents.clone())), back, Some((Button::Done, words.done.clone()))].into_iter().flatten().collect();
-                Content { title: walk.chapter().title().to_owned(), dots, text: words.all_done.clone(), how: String::new(), buttons, passed: false, keys: None, main_key }
+                Content { title: walk.chapter().title().to_owned(), dots, text: words.all_done.clone(), how: String::new(), buttons, passed: false, figure: None, main_key }
             }
         };
         self.tour.made_from = Some(made_from);
