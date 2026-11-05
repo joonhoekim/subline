@@ -127,6 +127,10 @@ pub enum Request {
         #[serde(default)]
         windows: bool,
     },
+    /// Shows the colour picker on the display at hand and answers with the colour picked, once
+    /// it is, or none when it was put away. Nothing goes on the clipboard. Refused while locked
+    /// or while a picker, capture mode or the screen sharing picker is up.
+    PickColor,
     /// The shortcuts apps bound through the portal, by app.
     AppShortcuts,
     /// The screen shaders the settings name, in order, and whether each runs.
@@ -209,6 +213,32 @@ pub struct CaptureState {
 pub enum CaptureKind {
     Photo,
     Video,
+}
+
+/// The colour picker while it is up.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PickerState {
+    pub output: String,
+    /// Its picture of the display is taken: picking has begun.
+    pub ready: bool,
+    /// The pixel under the magnifier, x, y in the display's own pixels (upright) from its
+    /// corner, and its colour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub px: Option<[i32; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<[u8; 3]>,
+    /// The result shown: each format's value and its copy button, `copied` once pressed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rows: Vec<PickerRow>,
+    /// close, and while the result is shown its copy buttons by format.
+    pub buttons: Vec<CaptureButton>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PickerRow {
+    pub format: String,
+    pub value: String,
+    pub copied: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -351,6 +381,8 @@ pub enum Response {
     HomeMenu(Vec<ControlHit>),
     HomeFound(Vec<HomeRow>),
     Chosen(Option<ShareTarget>),
+    /// The colour picked, red, green, blue.
+    Color(Option<[u8; 3]>),
     AppShortcuts(Vec<AppShortcut>),
     Shaders(Vec<ShaderState>),
     Clipboard(Vec<ClipboardEntry>),
@@ -592,6 +624,8 @@ pub enum Action {
     Screenshot,
     /// The window with the keyboard alone, or the display at hand without one.
     ScreenshotWindow,
+    /// The colour picker on the display at hand; again, it closes.
+    PickColor,
     /// In grid mode the focused tile fills its cell, or goes back into the split.
     MaximizeTile,
     /// The focused window to the grid on the display that way, into its current cell.
@@ -823,6 +857,8 @@ pub struct ShellState {
     pub chooser: Option<ChooserState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capture: Option<CaptureState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picker: Option<PickerState>,
     /// The tray's items and, on the focused display, its tab, while there are items.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tray: Option<TrayState>,

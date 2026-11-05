@@ -69,6 +69,8 @@ subline은 8.8인치 태블릿(Y705)용 Wayland 컴포지터로, 손가락에 �
 - [여러 디스플레이](design/multi-display.md)
 - [셸 인터페이스 (IPC)](design/ipc.md): 설정 앱과 시스템 설정 포함
 - [화면 캡처](design/capture.md): 디스플레이, 모든 디스플레이, 창, 영역을 사진과 영상으로, 캡처 모드, 클립보드 (2026-11-04)
+- [컬러 피커](design/color-picker.md): 화면의 픽셀 하나의 색을 돋보기로 골라 클립보드로, 형식은 설정 (2026-11-05)
+- [원격 접속](design/remote.md): wayvnc를 위한 가상 포인터, 원격 키보드의 단축키 (계획, 2026-11-05)
 - [Wayland 프로토콜](design/protocols.md): 내놓는 전역과 화면 캡처
 - [포털](design/portal.md): 화면 공유 고르기, 잠 막기, 앱의 전역 단축키
 

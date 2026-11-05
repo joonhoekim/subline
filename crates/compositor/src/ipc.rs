@@ -229,6 +229,18 @@ fn accept(handle: &LoopHandle<'static, State>, stream: UnixStream) {
                         Err(e) => Err(e),
                     }
                 }
+                Ok(Request::PickColor) => {
+                    let (writer, conn) = (writer.clone(), conn.clone());
+                    let answer = Box::new(move |color| {
+                        let mut out = serde_json::to_vec(&Reply::Ok(Response::Color(color))).unwrap();
+                        out.push(b'\n');
+                        send(&writer, &conn, out);
+                    });
+                    match state.picker_open(Some(answer)) {
+                        Ok(()) => continue,
+                        Err(e) => Err(e),
+                    }
+                }
                 Ok(request) => state.handle_request(request),
                 Err(e) => Err(format!("bad request: {e}")),
             };
@@ -352,7 +364,7 @@ impl Subline {
             }
             Request::ClipboardPick(n) => self.clipboard_pick(n).map(|()| Response::Handled),
             Request::OutputAdd { .. } | Request::OutputRemove { .. } | Request::OutputSet(_) | Request::Screenshot { .. } | Request::Shot { .. } => unreachable!("the backend's"),
-            Request::ChooseShare { .. } => unreachable!("answered later"),
+            Request::ChooseShare { .. } | Request::PickColor => unreachable!("answered later"),
             Request::InputPad(on) => {
                 self.input_pad_set(on);
                 Ok(Response::Handled)
@@ -552,6 +564,7 @@ impl Subline {
             control: None,
             chooser: self.chooser_state(),
             capture: self.capture_mode_state(),
+            picker: self.picker_state(),
             tray: None,
             clipboard: None,
             attention: self.attention.iter().map(window_id).collect(),

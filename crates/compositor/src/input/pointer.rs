@@ -184,7 +184,7 @@ impl Subline {
             return true;
         }
         let on_layer = self.layer_surface_under(at, self.layers_over(at)).is_some() || self.pip_at(at).is_some();
-        let sheet = self.output_at(at).is_some_and(|o| self.chooser.up_on(&o) || self.capture_mode.over(&o));
+        let sheet = self.output_at(at).is_some_and(|o| self.chooser.up_on(&o) || self.capture_mode.over(&o) || self.picker.over(&o));
         here && (sheet || (!on_layer && (self.desk().shell.view != View::Ribbon || self.desk().shell.panel.kind.is_some() || self.seam_at(at).is_some())))
     }
 

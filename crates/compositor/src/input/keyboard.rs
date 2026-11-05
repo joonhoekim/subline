@@ -210,6 +210,13 @@ impl Subline {
                     state.keys.suppressed.push(code);
                     return FilterResult::Intercept(None);
                 }
+                if state.picker.is_open() && found.is_none() {
+                    if !state.picker_key(sym, mods.shift) {
+                        return FilterResult::Forward;
+                    }
+                    state.keys.suppressed.push(code);
+                    return FilterResult::Intercept(None);
+                }
                 if state.capture_mode.is_open() && found.is_none() {
                     if !state.capture_mode_key(sym) {
                         return FilterResult::Forward;

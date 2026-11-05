@@ -132,7 +132,7 @@ const fn action(name: &'static str, label: fn() -> String, gesture: bool) -> Act
     Action { name, label, gesture }
 }
 
-const ACTION_LIST: [Action; 37] = [
+const ACTION_LIST: [Action; 38] = [
     action("focus-column-left", || tr!("action-focus-column-left"), true),
     action("focus-column-right", || tr!("action-focus-column-right"), true),
     action("focus-workspace-up", || tr!("action-focus-workspace-up"), true),
@@ -161,6 +161,7 @@ const ACTION_LIST: [Action; 37] = [
     action("toggle-keyboard", || tr!("action-toggle-keyboard"), true),
     action("screenshot", || tr!("action-screenshot"), false),
     action("screenshot-window", || tr!("action-screenshot-window"), false),
+    action("pick-color", || tr!("action-pick-color"), false),
     action("terminal", || tr!("action-terminal"), false),
     action("restart", || tr!("action-restart"), false),
     action("cycle-windows", || tr!("action-cycle-windows"), false),
@@ -759,6 +760,22 @@ pub static KNOBS: &[Knob] = &[
         default: Value::Choice("none"),
         unit: Unit::Plain,
         about: || tr!("setting-capture-video-audio-about"),
+    },
+    Knob {
+        key: "picker.result",
+        title: || tr!("setting-picker-result"),
+        kind: Kind::Choice(&["copy", "copy-all", "show"]),
+        default: Value::Choice("copy"),
+        unit: Unit::Plain,
+        about: || tr!("setting-picker-result-about"),
+    },
+    Knob {
+        key: "picker.format",
+        title: || tr!("setting-picker-format"),
+        kind: Kind::Choice(&["hex", "rgb", "hsl", "hsv"]),
+        default: Value::Choice("hex"),
+        unit: Unit::Plain,
+        about: || tr!("setting-picker-format-about"),
     },
     number("clipboard.max_kb", || tr!("setting-clipboard-max-kb"), 1024.0, 16.0, 16384.0, Unit::Plain, || tr!("setting-clipboard-max-kb-about")),
     text("clipboard.ignore", || tr!("setting-clipboard-ignore"), "", || tr!("setting-clipboard-ignore-about")),

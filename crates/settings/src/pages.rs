@@ -388,6 +388,7 @@ pub static PAGES: &[Page] = &[
             Group { title: || tr!("capture-photo"), keys: &["capture.save", "capture.shader"] },
             Group { title: || tr!("capture-video"), keys: &["capture.video_format", "capture.video_quality", "capture.video_fps", "capture.video_audio"] },
             Group { title: || tr!("capture-mode"), keys: &["capture.shade"] },
+            Group { title: || tr!("capture-picker"), keys: &["picker.result", "picker.format"] },
         ],
         build: knobs::page,
     },

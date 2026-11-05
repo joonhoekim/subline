@@ -136,6 +136,10 @@ pub enum Fx {
     ClipClose,
     /// The clipboard history's panel, once the one it is asked from goes in.
     ClipOpen,
+    /// The colour picker, once the panel it is asked from goes in.
+    PickColor,
+    /// Text on the clipboard, told in a notification when true.
+    Copy(String, bool),
 }
 
 /// `Draw` from `Parts`, beside the surface's own state.
@@ -167,6 +171,7 @@ pub struct Parts<'a> {
     pub switcher: &'a mut crate::switcher::Switcher,
     pub chooser: &'a mut crate::chooser::Chooser,
     pub capture_mode: &'a mut crate::capture_mode::CaptureMode,
+    pub picker: &'a mut crate::picker::Picker,
     pub indicator: &'a mut crate::indicator::Indicator,
     pub greeter: Option<&'a mut crate::greeter::Greeter>,
     pub home: &'a mut crate::home::Home,
@@ -205,7 +210,7 @@ impl Subline {
     /// `f` with Subline taken apart for `here`'s surfaces; what they asked for is done after.
     pub fn parts<T>(&mut self, here: &Here, f: impl FnOnce(&mut Parts) -> T) -> T {
         let stamp = self.layout_stamp();
-        let Subline { displays, grids, settings, recognizer, loop_handle, paint, icons, providers, drag, osd, switcher, chooser, capture_mode, indicator, greeter, home, notes, space, dialogs, .. } = self;
+        let Subline { displays, grids, settings, recognizer, loop_handle, paint, icons, providers, drag, osd, switcher, chooser, capture_mode, picker, indicator, greeter, home, notes, space, dialogs, .. } = self;
         let mut parts = Parts {
             cx: Cx { here, layout: grids.get(here.grid), settings, config: &recognizer.config, loop_handle, stamp, fx: Vec::new() },
             desk: &mut displays.list[here.display].desk,
@@ -217,6 +222,7 @@ impl Subline {
             switcher,
             chooser,
             capture_mode,
+            picker,
             indicator,
             greeter: greeter.as_mut(),
             home,
@@ -277,6 +283,8 @@ impl Subline {
                 Fx::ClipClear => self.clipboard_clear(),
                 Fx::ClipClose => self.clipboard_close(),
                 Fx::ClipOpen => self.clipboard_open(),
+                Fx::PickColor => self.picker_toggle(),
+                Fx::Copy(text, tell) => self.picker_copy(text, tell),
             }
         }
     }
@@ -304,6 +312,8 @@ pub enum SurfaceId {
     Chooser,
     /// Capture mode: over all of the shell but the OSD and the cursor, alone on its display.
     Capture,
+    /// The colour picker: as capture mode.
+    Picker,
     /// layer-shell's overlay layer: over the shell, under the cursor and the OSD.
     Overlay,
     Strip,
@@ -370,26 +380,27 @@ pub const SURFACES: &[Surface] = &[
     row(Switcher, Some("switcher"), None, None, Some(7)),
     row(Chooser, None, Some(0), None, Some(5)),
     row(Capture, None, Some(1), None, Some(9)),
-    row(Overlay, Some("overlay"), Some(4), None, None),
+    row(Picker, None, Some(2), None, Some(10)),
+    row(Overlay, Some("overlay"), Some(5), None, None),
     row(Strip, Some("strip"), None, None, None),
-    row(Panel, Some("panel"), Some(3), Some(0), Some(4)),
-    row(Banner, None, Some(2), None, None),
+    row(Panel, Some("panel"), Some(4), Some(0), Some(4)),
+    row(Banner, None, Some(3), None, None),
     row(Launch, None, None, None, Some(3)),
     row(Indicator, Some("banner+launch+indicator"), None, None, None),
     row(MoveMap, Some("moves"), None, Some(6), None),
-    row(Osk, Some("osk"), Some(5), None, Some(0)),
+    row(Osk, Some("osk"), Some(6), None, Some(0)),
     row(InputPad, Some("input pad"), None, None, None),
-    row(Modal, Some("modal"), Some(6), None, Some(2)),
-    row(Dock, Some("dock"), Some(7), Some(3), None),
-    row(Pip, Some("pip"), Some(8), None, Some(6)),
+    row(Modal, Some("modal"), Some(7), None, Some(2)),
+    row(Dock, Some("dock"), Some(8), Some(3), None),
+    row(Pip, Some("pip"), Some(9), None, Some(6)),
     row(Fullscreen, Some("fullscreen"), None, None, None),
     row(Hints, None, None, None, None),
-    row(Top, Some("top"), Some(9), None, None),
+    row(Top, Some("top"), Some(10), None, None),
     row(Home, Some("home"), None, None, Some(1)),
     row(Cover, Some("cover"), None, Some(1), None),
-    row(Tiles, None, Some(10), Some(5), None),
-    row(Overview, Some("overview"), Some(11), Some(2), None),
-    row(Windows, None, Some(12), Some(4), Some(8)),
+    row(Tiles, None, Some(11), Some(5), None),
+    row(Overview, Some("overview"), Some(12), Some(2), None),
+    row(Windows, None, Some(13), Some(4), Some(8)),
     row(Bottom, None, None, None, None),
     row(Background, Some("bottom+background"), None, None, None),
     row(Wallpaper, None, None, None, None),
@@ -459,6 +470,7 @@ impl Subline {
         match id {
             Chooser => here.is_some_and(|here| self.chooser.claims(&here.output, event)),
             Capture => here.is_some_and(|here| self.capture_mode.claims(&here.output, event)),
+            Picker => here.is_some_and(|here| self.picker.claims(&here.output, event)),
             Banner => here.is_some_and(|here| self.banner_claims(here, event)),
             Panel => here.is_some_and(|here| self.displays.list[here.display].desk.shell.panel.claims(event)),
             Osk => self.osk_claims(event),
@@ -477,6 +489,7 @@ impl Subline {
         match (id, here) {
             (Chooser, Some(here)) => self.parts(here, |p| p.chooser.touch(&mut p.cx, t_us, event)),
             (Capture, Some(here)) => self.parts(here, |p| p.capture_mode.touch(&mut p.cx, event)),
+            (Picker, Some(here)) => self.parts(here, |p| p.picker.touch(&mut p.cx, event)),
             (Banner, Some(here)) => self.banner_touch(here, t_us, event),
             (Panel, Some(here)) => self.panel_touch(here, t_us, event),
             (Osk, _) => self.osk_touch(t_us, event),
@@ -531,6 +544,7 @@ impl Subline {
                 Panel => self.pages_tick(now),
                 Chooser => self.chooser_tick(now),
                 Capture => self.capture_mode_tick(),
+                Picker => self.picker_tick(),
                 Pip => self.pip_tick(now),
                 Switcher => self.switcher.tick(now),
                 Windows => self.window_fades.tick(now),
@@ -584,12 +598,13 @@ impl Subline {
         let leaving = !modal && self.lock_leaving();
         for surface in SURFACES.iter().filter(|s| (s.id.takes_part(modal) || (leaving && s.id == Modal)) && (!here.pad || matches!(s.id, Strip | Panel | Osk | InputPad))) {
             match surface.id {
-                Cursor => elements.extend(self.cursor_elements(renderer, scale, view)),
+                Cursor if !self.picker.snapping => elements.extend(self.cursor_elements(renderer, scale, view)),
                 DragIcon => elements.extend(self.dnd_elements(renderer, scale, view)),
                 Osd if keyboard => elements.extend(self.parts(here, |p| p.osd.render(&p.cx, &mut draw!(p, renderer, scale), p.providers))),
                 Switcher if keyboard => elements.extend(self.parts(here, |p| p.switcher.render(&p.cx, &mut draw!(p, renderer, scale), p.home))),
                 Chooser => elements.extend(self.parts(here, |p| p.chooser.render(&p.cx, &mut draw!(p, renderer, scale), p.home))),
                 Capture => elements.extend(self.parts(here, |p| p.capture_mode.render(&p.cx, &mut draw!(p, renderer, scale)))),
+                Picker => elements.extend(self.parts(here, |p| p.picker.render(&p.cx, &mut draw!(p, renderer, scale)))),
                 Strip => elements.extend(self.strip_elements(here, renderer, scale)),
                 Panel => elements.extend(self.panel_elements(here, renderer, scale)),
                 Banner if keyboard => elements.extend(self.banner_elements(here, renderer, scale)),
@@ -687,15 +702,15 @@ mod tests {
         assert_eq!(
             stack,
             [
-                Cursor, DragIcon, Osd, Switcher, Chooser, Capture, Overlay, Strip, Panel, Banner, Launch, Indicator, MoveMap, Osk, InputPad, Modal, Dock, Pip, Fullscreen, Hints, Top, Home, Cover, Tiles,
+                Cursor, DragIcon, Osd, Switcher, Chooser, Capture, Picker, Overlay, Strip, Panel, Banner, Launch, Indicator, MoveMap, Osk, InputPad, Modal, Dock, Pip, Fullscreen, Hints, Top, Home, Cover, Tiles,
                 Overview, Windows, Bottom, Background, Wallpaper
             ]
         );
-        assert_eq!(claim_order(), [Chooser, Capture, Banner, Panel, Overlay, Osk, Modal, Dock, Pip, Top, Tiles, Overview, Windows]);
+        assert_eq!(claim_order(), [Chooser, Capture, Picker, Banner, Panel, Overlay, Osk, Modal, Dock, Pip, Top, Tiles, Overview, Windows]);
         let modal: Vec<SurfaceId> = claim_order().iter().copied().filter(|id| id.takes_part(true)).collect();
         assert_eq!(modal, [Osk, Modal], "the keyboard, then the greeter or the lock");
         assert_eq!(display_ticks(), [Panel, Cover, Overview, Dock, Windows, Tiles, MoveMap]);
-        assert_eq!(ticks(), [Osk, Home, Modal, Launch, Panel, Chooser, Pip, Switcher, Windows, Capture]);
+        assert_eq!(ticks(), [Osk, Home, Modal, Launch, Panel, Chooser, Pip, Switcher, Windows, Capture, Picker]);
         let drawn_in_modal: Vec<SurfaceId> = stack.into_iter().filter(|id| id.takes_part(true)).collect();
         assert_eq!(drawn_in_modal, [Cursor, Osk, Modal]);
     }

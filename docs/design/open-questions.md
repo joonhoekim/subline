@@ -20,4 +20,4 @@
 - [ ] 포털의 남은 것: 앱 단축키를 묶을 때 묻는 판과 키 바꾸기, 화면 공유 중 표시, `logout`·`user-switch` 막기의 쓰임. 미뤘다(2026-10-15, [포털](portal.md#남은-것-미결))
 - [ ] 트레이의 남은 것: XEmbed 트레이, 툴팁 본문, 겹친 아이콘, 메뉴의 그림, 메뉴 여럿을 한 번에. 미뤘다(2026-10-15, [트레이](tray.md#남은-것-미결))
 - [x] 펜: 닫음(2026-11-02 사람 "2번으로 진행하자", tablet-v2로 필압·기울기를 앱에 주고 그 밖에는 포인터로, [입력](input.md))
-- [ ] 나중의 것(2026-10-15 사람 "전부 미결로 생략한다."): 화면 낭독기, HDR·색 관리, 외부 모니터의 그 밖의 동작([여러 디스플레이](multi-display.md)에 없는 것), 작은 프로토콜(ext-workspace, virtual-pointer, VRR 등), 데스크톱(NixOS)으로 가져오기([제안](../proposals/desktop-nixos.md)) ([로드맵](roadmap.md#다음-할-일) 8)
+- [ ] 나중의 것(2026-10-15 사람 "전부 미결로 생략한다."): 화면 낭독기, HDR·색 관리, 외부 모니터의 그 밖의 동작([여러 디스플레이](multi-display.md)에 없는 것), 작은 프로토콜(ext-workspace, VRR 등. virtual-pointer는 [원격 접속](remote.md)으로 옮겼다, 2026-11-05), 데스크톱(NixOS)으로 가져오기([제안](../proposals/desktop-nixos.md)) ([로드맵](roadmap.md#다음-할-일) 8)
