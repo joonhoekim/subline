@@ -3,7 +3,7 @@
 # or gesture is written here. `done` is what the shell's state must come to (or change by)
 # since the step began; `read` steps have none and wait for "Next".
 #
-#   done: "view:home|overview|ribbon", "whole", "panel:control-center|notifications",
+#   done: "view:home|overview|ribbon" (or "view:!overview", away from it), "whole", "panel:control-center|notifications",
 #         "detail", "osk", "capture", "picker", "more:windows",
 #         "changed:focused|workspace|width|maximized|hangul|place"
 #   needs: "touch", "keyboard", "grid", "ribbon" (not grid), "displays", "recorder"
@@ -12,46 +12,134 @@
 # action is taught or skipped below with a reason, and walk every step.
 
 [[chapter]]
-id = "screen"
-ko = "화면"
-en = "The screen"
+id = "space"
+ko = "공간"
+en = "Space"
 
 [[chapter.step]]
-id = "strip"
+id = "why"
 read = true
-ko = "맨 위 줄은 스트립이에요. 왼쪽은 홈과 격자, 오른쪽은 상태와 시계예요. 터치 화면 아래의 핸들은 홈과 독으로 가는 손잡이예요."
-en = "The top line is the strip: home and the grids on the left, status and the clock on the right. On a touchscreen the handle at the bottom leads to home and the dock."
+needs = ["grid"]
+ko = "subline의 창은 겹치지 않고 공간에 놓여요. 디스플레이마다 격자가 있고, 격자는 칸으로, 칸은 다시 타일로 나뉘어요. 창은 자리로 기억하고 방향으로 찾아가요. 그래서 키도 방향이에요: I·J·K·L이 위·왼쪽·아래·오른쪽."
+en = "In subline windows never pile up: they lie in space. Each display has a grid, the grid has cells, a cell is split into tiles. A window is remembered by its place and reached by direction, so the keys are directions too: I, J, K, L for up, left, down, right."
 
 [[chapter.step]]
-id = "home"
-action = "home"
-done = ["view:home"]
-ko = "홈을 열어 보세요. 앱을 찾고 여는 곳이에요."
-en = "Open home, where apps are found and opened."
+id = "why-ribbon"
+read = true
+needs = ["ribbon"]
+ko = "subline의 창은 겹치지 않고 공간에 놓여요. 창은 옆으로 늘어선 리본이고, 리본은 위아래로 쌓인 워크스페이스예요. 창은 자리로 기억하고 방향으로 찾아가요. 그래서 키도 방향이에요: I·J·K·L이 위·왼쪽·아래·오른쪽."
+en = "In subline windows never pile up: they lie in space. Windows stand side by side in a ribbon, ribbons are workspaces stacked up and down. A window is remembered by its place and reached by direction, so the keys are directions too: I, J, K, L for up, left, down, right."
+
+[[chapter.step]]
+id = "overview"
+action = "overview"
+done = ["view:overview"]
+ko = "오버뷰로 그 공간을 내려다보세요."
+en = "Look down on that space from the overview."
+
+[[chapter.step]]
+id = "whole"
+action = "overview-whole"
+needs = ["grid"]
+done = ["whole"]
+ko = "격자 전체를 한눈에 보세요. 칸마다 그 안의 타일이 보여요."
+en = "See the whole grid at once, each cell with its tiles."
+
+[[chapter.step]]
+id = "back"
+done = ["view:!overview"]
+ko = "칸이나 창 하나를 눌러 그리로 들어가 보세요. Esc로도 돌아와요."
+en = "Tap a cell or a window to go into it. Esc comes back too."
 
 [[chapter]]
-id = "windows"
-ko = "창 놓기"
-en = "Placing windows"
+id = "tiles"
+ko = "타일과 방향"
+en = "Tiles and directions"
+
+[[chapter.step]]
+id = "split"
+action = "terminal"
+done = ["more:windows"]
+needs = ["grid"]
+ko = "터미널을 열어 보세요. 칸이 나뉘어 새 창이 그 자리를 반 가져가요."
+en = "Open a terminal. The cell splits and the new window takes half of it."
+
+[[chapter.step]]
+id = "split-again"
+action = "terminal"
+done = ["more:windows"]
+needs = ["grid"]
+ko = "하나 더 열어 보세요. 타일이 또 나뉘어요."
+en = "Open one more. A tile splits again."
 
 [[chapter.step]]
 id = "open"
+action = "terminal"
 done = ["more:windows"]
-ko = "홈에서 앱 하나를 열어 보세요."
-en = "Open an app from home."
+needs = ["ribbon"]
+ko = "터미널을 열어 보세요. 새 창은 리본에서 지금 창 옆에 놓여요."
+en = "Open a terminal. The new window stands next to this one on the ribbon."
 
 [[chapter.step]]
-id = "second"
+id = "open-again"
+action = "terminal"
 done = ["more:windows"]
-ko = "앱을 하나 더 열어 보세요. 창들은 겹치지 않고 나란히 놓여요."
-en = "Open one more. Windows lie side by side, never over each other."
+needs = ["ribbon"]
+ko = "하나 더 열어 보세요."
+en = "Open one more."
 
 [[chapter.step]]
-id = "focus"
+id = "left"
 action = "focus-column-left"
 done = ["changed:focused"]
-ko = "옆 창으로 옮겨 가 보세요."
-en = "Move to the window beside it."
+ko = "왼쪽 창으로 가 보세요. 오른쪽은 L이에요."
+en = "Go to the window on the left. Right is L."
+
+[[chapter.step]]
+id = "maximize"
+action = "maximize-tile"
+needs = ["grid"]
+done = ["changed:maximized"]
+ko = "지금 타일로 칸을 가득 채워 보세요."
+en = "Let this tile fill its cell."
+
+[[chapter.step]]
+id = "restore"
+action = "maximize-tile"
+needs = ["grid"]
+done = ["changed:maximized"]
+ko = "다시 하면 타일들이 돌아와요."
+en = "Again, and the tiles come back."
+
+[[chapter.step]]
+id = "down"
+action = "focus-workspace-down"
+done = ["changed:workspace"]
+needs = ["grid"]
+ko = "아래로 가 보세요. 칸 안의 타일을 지나 칸 끝에 이르면 아래 칸으로 넘어가요. 칸이 바뀔 때까지요."
+en = "Go down. Through the tiles of the cell, and past its edge into the cell below. Until the cell changes."
+
+[[chapter.step]]
+id = "down-ribbon"
+action = "focus-workspace-down"
+done = ["changed:workspace"]
+needs = ["ribbon"]
+ko = "아래 워크스페이스로 가 보세요."
+en = "Go down to the next workspace."
+
+[[chapter.step]]
+id = "up"
+action = "focus-workspace-up"
+done = ["changed:workspace"]
+ko = "위로 돌아와 보세요."
+en = "Come back up."
+
+[[chapter.step]]
+id = "carry"
+action = "move-column-to-workspace-down"
+done = ["changed:place"]
+ko = "Shift를 더하면 창을 데리고 가요. 창을 아래로 데려가 보세요."
+en = "With Shift the window comes along. Take the window down."
 
 [[chapter.step]]
 id = "width"
@@ -61,65 +149,23 @@ done = ["changed:width"]
 ko = "창 폭을 바꿔 보세요."
 en = "Change the window's width."
 
-[[chapter.step]]
-id = "maximize"
-action = "maximize-tile"
-needs = ["grid"]
-done = ["changed:maximized"]
-ko = "창 하나로 칸을 가득 채워 보세요. 다시 하면 돌아와요."
-en = "Let one window fill its cell. Again, and it goes back."
-
 [[chapter]]
-id = "workspaces"
-ko = "워크스페이스와 격자"
-en = "Workspaces and the grid"
+id = "screen"
+ko = "화면"
+en = "The screen"
 
 [[chapter.step]]
-id = "next"
-action = "focus-workspace-down"
-done = ["changed:workspace"]
-ko = "다음 워크스페이스로 가 보세요. 격자에서는 아래 칸이에요."
-en = "Go to the next workspace; in the grid, the cell below."
+id = "strip"
+read = true
+ko = "맨 위 줄은 스트립이에요. 왼쪽은 홈과 격자들, 오른쪽은 상태와 시계예요. 터치 화면 아래의 핸들은 홈과 독으로 가는 손잡이예요."
+en = "The top line is the strip: home and the grids on the left, status and the clock on the right. On a touchscreen the handle at the bottom leads to home and the dock."
 
 [[chapter.step]]
-id = "back"
-action = "focus-workspace-up"
-done = ["changed:workspace"]
-ko = "돌아와 보세요."
-en = "Come back."
-
-[[chapter.step]]
-id = "send"
-action = "move-column-to-workspace-down"
-done = ["changed:place"]
-ko = "창을 다음 워크스페이스로 보내 보세요."
-en = "Send the window to the next workspace."
-
-[[chapter]]
-id = "overview"
-ko = "오버뷰"
-en = "The overview"
-
-[[chapter.step]]
-id = "open"
-action = "overview"
-done = ["view:overview"]
-ko = "오버뷰를 열어 보세요. 모든 창이 한눈에 보여요."
-en = "Open the overview: every window at a glance."
-
-[[chapter.step]]
-id = "whole"
-action = "overview-whole"
-needs = ["grid"]
-done = ["whole"]
-ko = "격자 전체를 보세요."
-en = "See the whole grid."
-
-[[chapter.step]]
-id = "back"
-done = ["view:ribbon"]
-ko = "창 하나를 눌러 그리로 돌아가 보세요."
-en = "Tap a window to go back to it."
+id = "home"
+action = "home"
+done = ["view:home"]
+ko = "홈을 열어 보세요. 앱을 찾고 여는 곳이에요. 여기서 연 앱도 지금 칸을 나눠 들어가요."
+en = "Open home, where apps are found and opened. An app opened here splits its way into the cell too."
 
 [[chapter]]
 id = "top"
@@ -236,7 +282,6 @@ focus-default-workspace = "a shortcut for coming back, nothing new to see"
 toggle-fullscreen = "the apps' own fullscreen is the same"
 close-window = "as in every desktop"
 toggle-dock = "home and the handle show the dock"
-terminal = "an app like any other"
 restart = "for the shell's own updates"
 cycle-windows = "Alt+Tab, as in every desktop"
 cycle-windows-back = "Alt+Tab, as in every desktop"

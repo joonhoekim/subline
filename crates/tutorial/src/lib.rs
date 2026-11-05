@@ -45,6 +45,8 @@ pub struct Step {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Cond {
     View(String),
+    /// Away from that view.
+    NotView(String),
     Whole,
     Panel(String),
     Detail,
@@ -82,6 +84,7 @@ impl Cond {
     pub fn parse(text: &str) -> Option<Cond> {
         Some(match text.split_once(':') {
             Some(("view", v @ ("home" | "overview" | "ribbon"))) => Cond::View(v.into()),
+            Some(("view", v @ ("!home" | "!overview" | "!ribbon"))) => Cond::NotView(v[1..].into()),
             Some(("panel", p @ ("control-center" | "notifications"))) => Cond::Panel(p.into()),
             Some(("more", "windows")) => Cond::MoreWindows,
             Some(("changed", fact)) => Cond::Changed(match fact {
@@ -109,6 +112,7 @@ impl Cond {
     pub fn met(&self, then: &Facts, now: &Facts) -> bool {
         match self {
             Cond::View(v) => now.view == *v,
+            Cond::NotView(v) => now.view != *v,
             Cond::Whole => now.whole,
             Cond::Panel(p) => now.panel.as_deref() == Some(p),
             Cond::Detail => now.detail,
@@ -566,13 +570,13 @@ mod tests {
 
     #[test]
     fn a_place_names_a_chapter_or_a_step_of_it() {
-        assert_eq!(place("screen"), Some((0, 0)));
-        let (c, s) = place("windows.focus").unwrap();
-        assert_eq!(chapters()[c].steps[s].id, "focus");
-        assert_eq!(place("windows.nothing"), None);
+        assert_eq!(place("space"), Some((0, 0)));
+        let (c, s) = place("tiles.left").unwrap();
+        assert_eq!(chapters()[c].steps[s].id, "left");
+        assert_eq!(place("tiles.nothing"), None);
         assert_eq!(place("nothing"), None);
         let walk = Walk::start_at(c, s, &facts(), Instant::now());
-        assert_eq!(walk.step().unwrap().1.id, "focus");
+        assert_eq!(walk.step().unwrap().1.id, "left");
     }
 
     #[test]
@@ -624,10 +628,10 @@ mod tests {
 
     #[test]
     fn steps_that_need_what_is_not_there_are_passed_over() {
-        let windows = chapter("windows").unwrap();
+        let windows = chapter("tiles").unwrap();
         let ribbon = facts();
         let ids = |f: &Facts| chapters()[windows].steps.iter().filter(|s| s.applies(f)).map(|s| s.id.clone()).collect::<Vec<_>>();
-        assert!(ids(&ribbon).contains(&"width".to_owned()) && !ids(&ribbon).contains(&"maximize".to_owned()));
+        assert!(ids(&ribbon).contains(&"width".to_owned()) && !ids(&ribbon).contains(&"maximize".to_owned()) && !ids(&ribbon).contains(&"split".to_owned()));
         let grid = Facts { grid: true, ..facts() };
         assert!(!ids(&grid).contains(&"width".to_owned()) && ids(&grid).contains(&"maximize".to_owned()));
     }
@@ -645,7 +649,7 @@ mod tests {
         let back = Progress::load(&path).unwrap();
         assert_eq!(back.done, ["screen"]);
         assert!(back.offered);
-        assert_eq!(back.next_chapter(), 1);
+        assert_eq!(back.next_chapter(), 0, "screen is not the first chapter");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

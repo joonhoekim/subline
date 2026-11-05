@@ -81,9 +81,29 @@ fn act(c: &Compositor, chapter: &str, step: &str, card: &TutorialState, windows:
     }
     if let Some(action) = &action {
         match key_of(c, action) {
+            Some(combo) if action == "terminal" => {
+                // The machine's terminal is not for a test: a window comes as one would.
+                assert!(card.how.contains(&combo.replace("Mod", "Super")), "the card shows {combo}: {}", card.how);
+                let app = format!("test.tour{}", windows.len());
+                let w = TestWindow::open(&c.wayland, &app, 0xff3366cc);
+                wait_for("its first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+                windows.push(w);
+                return;
+            }
             Some(combo) => {
                 assert!(card.how.contains(&combo.replace("Mod", "Super")), "the card shows {combo}: {}", card.how);
-                return press(c, &combo);
+                // As a person does: again while it has not come (through a cell's tiles to its edge).
+                for _ in 0..4 {
+                    press(c, &combo);
+                    let moved = (0..30).any(|_| {
+                        std::thread::sleep(std::time::Duration::from_millis(100));
+                        c.state().tutorial.is_none_or(|t| t.passed || t.step != card.step || t.chapter != chapter)
+                    });
+                    if moved {
+                        return;
+                    }
+                }
+                return;
             }
             None => {
                 assert!(!card.how.is_empty(), "{chapter}.{step}: some way of doing {action} is shown");
@@ -92,15 +112,9 @@ fn act(c: &Compositor, chapter: &str, step: &str, card: &TutorialState, windows:
         }
     }
     match (chapter, step) {
-        ("windows", "open" | "second") => {
-            let app = format!("test.tour{}", windows.len());
-            let w = TestWindow::open(&c.wayland, &app, 0xff3366cc);
-            wait_for("its first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
-            windows.push(w);
-        }
-        ("overview", "back") => {
+        ("space", "back") => {
             for _ in 0..3 {
-                if c.state().view == subline_ipc::View::Ribbon {
+                if c.state().view != subline_ipc::View::Overview {
                     break;
                 }
                 press(c, "Escape");
@@ -189,7 +203,7 @@ fn the_first_login_is_offered_it_once() {
 fn the_action_starts_it_where_it_was_left_and_closes_it() {
     let c = Compositor::start_with("1280x800", 0, &[], &[]);
     c.action(subline_ipc::Action::Tutorial);
-    assert_eq!(card(&c).chapter, "screen");
+    assert_eq!(card(&c).chapter, "space");
     c.action(subline_ipc::Action::Tutorial);
     wait_for("away", || c.state().tutorial.is_none().then_some(()));
     c.send(Request::Tutorial(TutorialCommand::Start(Some("tools".into()))));
@@ -198,7 +212,7 @@ fn the_action_starts_it_where_it_was_left_and_closes_it() {
     assert!(tools.how.contains("Super+Shift+S"), "{}", tools.how);
     let [_, y, _, h] = tools.rect;
     let [_, top, _, height] = c.state().work_area;
-    c.send(Request::Tutorial(TutorialCommand::Start(Some("windows.focus".into()))));
-    wait_for("one step alone", || c.state().tutorial.filter(|t| t.chapter == "windows" && t.step.as_deref() == Some("focus")));
+    c.send(Request::Tutorial(TutorialCommand::Start(Some("tiles.left".into()))));
+    wait_for("one step alone", || c.state().tutorial.filter(|t| t.chapter == "tiles" && t.step.as_deref() == Some("left")));
     assert!(y > top + height / 2 && y + h <= top + height, "at the bottom of the work area: {:?}", tools.rect);
 }
