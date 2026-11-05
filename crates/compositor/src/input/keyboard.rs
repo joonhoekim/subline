@@ -210,6 +210,15 @@ impl Subline {
                     state.keys.suppressed.push(code);
                     return FilterResult::Intercept(None);
                 }
+                if found.is_none()
+                    && mods.alt
+                    && !(mods.ctrl || mods.shift || mods.logo)
+                    && matches!(sym, Keysym::Return | Keysym::KP_Enter)
+                    && state.tour_key()
+                {
+                    state.keys.suppressed.push(code);
+                    return FilterResult::Intercept(None);
+                }
                 if state.picker.is_open() && found.is_none() {
                     if !state.picker_key(sym, mods.shift) {
                         return FilterResult::Forward;

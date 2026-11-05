@@ -226,6 +226,10 @@ fn the_action_starts_it_where_it_was_left_and_closes_it() {
     assert_eq!(before.chapter, "keyboard");
     tap_button(&c, "next");
     wait_for("and on again", || c.state().tutorial.filter(|t| t.chapter == "tools" && t.step.as_deref() == Some("capture")));
+    let next = card(&c);
+    assert!(next.buttons.iter().any(|b| b.name == "next") && c.state().tutorial.is_some());
+    press(&c, "Alt+Return");
+    wait_for("Alt+Enter, the step after", || c.state().tutorial.filter(|t| t.step.as_deref() == Some("window")));
     let [_, y, _, h] = tools.rect;
     let [_, top, _, height] = c.state().work_area;
     c.send(Request::Tutorial(TutorialCommand::Start(Some("tiles.left".into()))));

@@ -27,6 +27,10 @@ const WIDTH: i32 = 640;
 const PAD: i32 = 18;
 const GAP: i32 = 8;
 const BUTTON: (i32, i32) = (96, 36);
+/// The lit button with its key beside its word.
+const MAIN_W: i32 = 156;
+/// What presses the right-hand button from the keyboard while the card is up.
+pub const MAIN_KEY: &str = "Alt+Enter";
 const CLOSE: i32 = 30;
 const MARGIN: i32 = 12;
 const ARROW: i32 = 14;
@@ -91,6 +95,8 @@ struct Content {
     passed: bool,
     /// The direction keys beside the words, and their size.
     keys: Option<(Vec<subline_tutorial::Cap>, (i32, i32))>,
+    /// Alt+Enter presses the right-hand button (not when Alt is the Mod key).
+    main_key: bool,
 }
 
 #[derive(Default)]
@@ -149,8 +155,10 @@ fn card(content: &Content, here: &Here, paint: &mut crate::text::Paint) -> Card 
             Button::Close => Rectangle::new((x + w - PAD - CLOSE + 6, y + PAD - 6).into(), (CLOSE, CLOSE).into()),
             Button::Contents => Rectangle::new((x + PAD, row).into(), BUTTON.into()),
             _ => {
+                let main = if content.main_key { MAIN_W } else { BUTTON.0 };
                 let i = right.iter().position(|r| r == b).unwrap_or(0) as i32;
-                Rectangle::new((x + w - PAD - (n - i) * BUTTON.0 - (n - 1 - i) * GAP, row).into(), BUTTON.into())
+                let (bx, bw) = if i == n - 1 { (x + w - PAD - main, main) } else { (x + w - PAD - main - (n - 1 - i) * (BUTTON.0 + GAP), BUTTON.0) };
+                Rectangle::new((bx, row).into(), (bw, BUTTON.1).into())
             }
         };
         buttons.push((*b, r));
@@ -163,6 +171,16 @@ fn card(content: &Content, here: &Here, paint: &mut crate::text::Paint) -> Card 
 impl Tour {
     pub fn is_on(&self) -> bool {
         self.walk.is_some()
+    }
+
+    /// The right-hand button (next, skip or done), for Alt+Enter, while the card is up.
+    pub fn main_button(&self) -> Option<Button> {
+        let content = self.content.as_ref().filter(|c| !self.hidden && c.main_key)?;
+        content.buttons.iter().map(|(b, _)| *b).rfind(|b| matches!(b, Button::Next | Button::Skip | Button::Done))
+    }
+
+    pub fn press(&mut self, button: Button) {
+        self.pressed = Some(button);
     }
 
     fn here_is_mine(&self, output: &Output) -> bool {
@@ -339,6 +357,15 @@ impl Subline {
         self.request_redraw();
     }
 
+    /// Alt+Enter: the right-hand button, while the card is up and Alt is not the Mod key.
+    pub fn tour_key(&mut self) -> bool {
+        let Some(button) = self.tour.main_button() else { return false };
+        self.tour.press(button);
+        self.cue(crate::feedback::Cue::Tap);
+        self.request_redraw();
+        true
+    }
+
     pub fn tour_stop(&mut self) {
         self.tour = Tour::default();
         self.request_redraw();
@@ -442,14 +469,18 @@ impl Subline {
                     }
                     None => String::new(),
                 };
-                let go = if step.read { (Button::Next, words.next.clone()) } else { (Button::Skip, words.skip.clone()) };
+                let main_key = self.keys.mod_key != crate::action::ModKey::Alt;
+                let label = |word: &str| if main_key { format!("{word}  {MAIN_KEY}") } else { word.to_owned() };
+                let go = if step.read { (Button::Next, label(&words.next)) } else { (Button::Skip, label(&words.skip)) };
                 let buttons = [Some((Button::Close, "✕".to_owned())), Some((Button::Contents, words.contents.clone())), back, Some(go)].into_iter().flatten().collect();
                 let keys = step.keys.then(|| subline_tutorial::keys(&bindings, step.action.as_deref(), main)).flatten();
-                Content { title: walk.chapter().title().to_owned(), dots, text: step.text().to_owned(), how, buttons, passed: matches!(walk.stage, Stage::Passed(..)), keys }
+                Content { title: walk.chapter().title().to_owned(), dots, text: step.text().to_owned(), how, buttons, passed: matches!(walk.stage, Stage::Passed(..)), keys, main_key }
             }
             None => {
-                let buttons = [Some((Button::Close, "✕".to_owned())), Some((Button::Contents, words.contents.clone())), back, Some((Button::Done, words.done.clone()))].into_iter().flatten().collect();
-                Content { title: walk.chapter().title().to_owned(), dots, text: words.all_done.clone(), how: String::new(), buttons, passed: false, keys: None }
+                let main_key = self.keys.mod_key != crate::action::ModKey::Alt;
+                let done = if main_key { format!("{}  {MAIN_KEY}", words.done) } else { words.done.clone() };
+                let buttons = [Some((Button::Close, "✕".to_owned())), Some((Button::Contents, words.contents.clone())), back, Some((Button::Done, done))].into_iter().flatten().collect();
+                Content { title: walk.chapter().title().to_owned(), dots, text: words.all_done.clone(), how: String::new(), buttons, passed: false, keys: None, main_key }
             }
         };
         if self.tour.content.as_ref() != Some(&content) {
