@@ -23,6 +23,7 @@ mod session_lock;
 mod shortcuts_inhibit;
 pub mod text_input;
 mod virtual_keyboard;
+mod virtual_pointer;
 mod xdg_decoration;
 mod xdg_foreign;
 mod xdg_shell;
@@ -58,6 +59,7 @@ use smithay::{
         single_pixel_buffer::SinglePixelBufferState,
         viewporter::ViewporterState,
         virtual_keyboard::VirtualKeyboardManagerState,
+        virtual_pointer::VirtualPointerManagerState,
         xdg_activation::XdgActivationState,
         xdg_foreign::XdgForeignState,
     },
@@ -128,6 +130,7 @@ pub const GLOBALS: &[&str] = &[
     "zwp_text_input_manager_v3",
     "zwp_input_method_manager_v2",
     "zwp_virtual_keyboard_manager_v1",
+    "zwlr_virtual_pointer_manager_v1",
     "zwlr_output_manager_v1",
     "zwlr_screencopy_manager_v1",
     "zwlr_gamma_control_manager_v1",
@@ -159,6 +162,7 @@ impl Protocols {
         dh.create_global::<Subline, ZwpTextInputManagerV3, _>(1, text_input::TextInputGlobal);
         dh.create_global::<Subline, ZwpInputMethodManagerV2, _>(1, input_method::InputMethodGlobal);
         VirtualKeyboardManagerState::new::<Subline, _>(dh, unrestricted);
+        VirtualPointerManagerState::new::<Subline, _>(dh, unrestricted);
         XdgDecorationState::new::<Subline>(dh);
         XdgDialogState::new::<Subline>(dh);
         SinglePixelBufferState::new::<Subline>(dh);

@@ -11,6 +11,7 @@ pub mod gamma;
 pub mod input_method;
 pub mod keys;
 pub mod media;
+pub mod remote;
 pub mod shell;
 
 #[allow(unused_imports)]

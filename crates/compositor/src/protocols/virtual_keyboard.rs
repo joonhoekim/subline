@@ -1,9 +1,11 @@
-//! zwp_virtual_keyboard_v1: keys a client makes up, above all those an input method gives back
-//! to the app. They go straight to the focused app, past shortcuts and the input method's grab,
-//! read with the seat's keymap.
+//! zwp_virtual_keyboard_v1: keys a client makes up. The input method's (the keys it gives back
+//! to the app) go straight to the focused app, past shortcuts and its own grab; any other
+//! client's (a remote desktop server, wtype) go the way a keyboard's do, shortcuts and the input
+//! method too. Both are read with the seat's keymap.
 
 use smithay::{
     backend::input::{Event, InputEvent, KeyboardKeyEvent},
+    reexports::wayland_server::Resource,
     utils::SERIAL_COUNTER,
     wayland::virtual_keyboard::{VirtualKeyboardBackend, VirtualKeyboardDevice, VirtualKeyboardHandler, VirtualKeyboardSpecialEvent},
 };
@@ -13,6 +15,7 @@ use crate::state::Subline;
 impl VirtualKeyboardHandler for Subline {
     fn process_virtual_keyboard_event(&mut self, event: InputEvent<VirtualKeyboardBackend>) {
         match event {
+            InputEvent::Keyboard { event } if !self.virtual_keyboard_is_input_methods(&event.device()) => self.process_input_event(InputEvent::<VirtualKeyboardBackend>::Keyboard { event }),
             InputEvent::Keyboard { event } => {
                 let keyboard = self.keyboard();
                 // The modifiers go with every key: the seat's may have changed without the app
@@ -28,6 +31,11 @@ impl VirtualKeyboardHandler for Subline {
 }
 
 impl Subline {
+    fn virtual_keyboard_is_input_methods(&self, device: &VirtualKeyboardDevice) -> bool {
+        let made_by = device.wl_seat().client().map(|c| c.id());
+        made_by.is_some() && made_by == self.input_method.client()
+    }
+
     /// A keyboard's own keymap is not sent on to the app: its keys are read with the seat's.
     fn virtual_keymap_check(&mut self, device: &VirtualKeyboardDevice) {
         let Some(theirs) = device.keymap() else { return };

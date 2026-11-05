@@ -155,7 +155,7 @@ graph TB
   device --> input
 ```
 
-`protocols/`의 파일: `compositor`, `xdg_shell`, `seat`(끌어 놓기의 Smithay 쪽, 나머지는 `dnd.rs`), `primary_selection`, `shortcuts_inhibit`, `dmabuf`, `activation`, `fractional_scale`, `idle_inhibit`, `idle_notify`, `text_input`, `input_method`, `virtual_keyboard`, `xdg_decoration`, `xdg_foreign`, `cursor_shape`, `data_control`, `foreign_toplevel`, `screencopy`, `gamma_control`, `image_copy_capture`, `layer_shell`, `session_lock`, `security_context`, `output_management`. 전역 목록과 메모는 [프로토콜](design/protocols.md)에 있다.
+`protocols/`의 파일: `compositor`, `xdg_shell`, `seat`(끌어 놓기의 Smithay 쪽, 나머지는 `dnd.rs`), `primary_selection`, `shortcuts_inhibit`, `dmabuf`, `activation`, `fractional_scale`, `idle_inhibit`, `idle_notify`, `text_input`, `input_method`, `virtual_keyboard`, `virtual_pointer`, `xdg_decoration`, `xdg_foreign`, `cursor_shape`, `data_control`, `foreign_toplevel`, `screencopy`, `gamma_control`, `image_copy_capture`, `layer_shell`, `session_lock`, `security_context`, `output_management`. 전역 목록과 메모는 [프로토콜](design/protocols.md)에 있다.
 
 ## 상태 모델
 
