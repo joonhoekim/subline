@@ -62,6 +62,8 @@ pub enum Button {
     Next,
     /// Past a step to do.
     Skip,
+    /// Past the last step: the tour ends. Lit, where Next was.
+    Done,
 }
 
 impl Button {
@@ -72,6 +74,7 @@ impl Button {
             Button::Back => "back",
             Button::Next => "next",
             Button::Skip => "skip",
+            Button::Done => "done",
         }
     }
 }
@@ -102,6 +105,8 @@ pub struct Tour {
     pressed: Option<Button>,
     /// Where the card was last drawn, in the space.
     drawn: Option<Rectangle<i32, Logical>>,
+    /// Out of the way while capture mode or the colour picker holds the screen.
+    hidden: bool,
 }
 
 /// Where the card and its buttons lie.
@@ -136,7 +141,7 @@ fn card(content: &Content, here: &Here, paint: &mut crate::text::Paint) -> Card 
     let text_at = Point::from((x + PAD, y + PAD + title_h + GAP));
     let how_at = Point::from((x + PAD, text_at.y + text.h + GAP));
     let row = y + h - PAD - BUTTON.1;
-    let right: Vec<Button> = content.buttons.iter().map(|(b, _)| *b).filter(|b| matches!(b, Button::Back | Button::Next | Button::Skip)).collect();
+    let right: Vec<Button> = content.buttons.iter().map(|(b, _)| *b).filter(|b| matches!(b, Button::Back | Button::Next | Button::Skip | Button::Done)).collect();
     let n = right.len() as i32;
     let mut buttons = Vec::new();
     for (b, _) in &content.buttons {
@@ -161,7 +166,7 @@ impl Tour {
     }
 
     fn here_is_mine(&self, output: &Output) -> bool {
-        self.output.as_ref() == Some(output) && self.content.is_some()
+        !self.hidden && self.output.as_ref() == Some(output) && self.content.is_some()
     }
 
     pub fn claims(&self, here: &Here, event: TouchEvent) -> bool {
@@ -200,7 +205,7 @@ impl Tour {
 
     /// Whether `at` (in the space) is on the card.
     pub fn at(&self, at: Point<f64, Logical>) -> bool {
-        self.content.is_some() && self.drawn.is_some_and(|r| r.to_f64().contains(at))
+        !self.hidden && self.content.is_some() && self.drawn.is_some_and(|r| r.to_f64().contains(at))
     }
 
     pub fn render<R>(&mut self, cx: &Cx, draw: &mut Draw<R>) -> Vec<ShellElement<R>>
@@ -234,7 +239,7 @@ impl Tour {
         for ((button, label), (_, rect)) in content.buttons.iter().zip(&card.buttons) {
             let (font, back) = match button {
                 Button::Close => (FONT, pal().raised),
-                Button::Next => (FONT_SMALL, pal().accent),
+                Button::Next | Button::Done => (FONT_SMALL, pal().accent),
                 _ => (FONT_SMALL, pal().raised),
             };
             let text = paint.label(label, font, pal().white, scale);
@@ -402,8 +407,13 @@ impl Subline {
                     self.tour_stop();
                     return self.open_settings(Some("tour"));
                 }
-                Button::Close => return self.tour_stop(),
+                Button::Close | Button::Done => return self.tour_stop(),
             }
+        }
+        let hidden = self.capture_mode.is_open() || self.picker.is_open();
+        if hidden != self.tour.hidden {
+            self.tour.hidden = hidden;
+            self.request_redraw();
         }
         if self.tour.output.as_ref().is_none_or(|o| self.displays.index(o).is_none()) {
             self.tour.output = self.current_output().or(self.main_output()).cloned();
@@ -438,7 +448,7 @@ impl Subline {
                 Content { title: walk.chapter().title().to_owned(), dots, text: step.text().to_owned(), how, buttons, passed: matches!(walk.stage, Stage::Passed(..)), keys }
             }
             None => {
-                let buttons = [Some((Button::Close, "✕".to_owned())), Some((Button::Contents, words.contents.clone())), back].into_iter().flatten().collect();
+                let buttons = [Some((Button::Close, "✕".to_owned())), Some((Button::Contents, words.contents.clone())), back, Some((Button::Done, words.done.clone()))].into_iter().flatten().collect();
                 Content { title: walk.chapter().title().to_owned(), dots, text: words.all_done.clone(), how: String::new(), buttons, passed: false, keys: None }
             }
         };
@@ -476,6 +486,7 @@ impl Subline {
             chapter: walk.chapter().id.clone(),
             step: walk.step().map(|s| s.id.clone()),
             passed: content.passed,
+            hidden: self.tour.hidden,
             dots: [content.dots.iter().filter(|(done, _)| *done).count(), content.dots.len()],
             text: content.text,
             how: content.how,

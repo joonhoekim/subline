@@ -209,8 +209,8 @@ en = "The keyboard"
 id = "osk"
 action = "toggle-keyboard"
 done = ["osk"]
-ko = "화상 키보드를 불러 보세요. 입력란을 누르면 저절로도 올라와요."
-en = "Call up the on-screen keyboard. It also comes up by itself on a text field."
+ko = "화상 키보드를 불러 보세요. 입력란을 누르면 저절로도 올라와요. 터치 화면이 아니면 control center의 키보드 타일로 켜요."
+en = "Call up the on-screen keyboard. It also comes up by itself on a text field. Without a touchscreen, control center's Keyboard tile turns it on."
 
 [[chapter.step]]
 id = "hangul"

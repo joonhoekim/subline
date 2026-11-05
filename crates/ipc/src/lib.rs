@@ -234,6 +234,9 @@ pub struct TutorialState {
     pub step: Option<String>,
     /// The step is done and shown so a moment.
     pub passed: bool,
+    /// Out of the way while capture mode or the colour picker is up.
+    #[serde(default)]
+    pub hidden: bool,
     /// Steps behind, steps in the chapter.
     pub dots: [usize; 2],
     pub text: String,

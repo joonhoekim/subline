@@ -20,6 +20,7 @@ tutorial-skip = Skip
 tutorial-all-done = The tour is done. Take it again any time from the settings app's Tour page.
 tutorial-contents = Contents
 tutorial-back = Back
+tutorial-done = Done
 tutorial-offer-app = Tour
 tutorial-offer = The subline tour
 tutorial-offer-body = Find out what subline does by doing it on the shell

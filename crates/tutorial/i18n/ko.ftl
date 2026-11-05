@@ -20,6 +20,7 @@ tutorial-skip = 건너뛰기
 tutorial-all-done = 둘러보기를 마쳤어요. 설정 앱의 둘러보기 페이지에서 언제든 다시 할 수 있어요.
 tutorial-contents = 목차
 tutorial-back = 이전
+tutorial-done = 완료
 tutorial-offer-app = 둘러보기
 tutorial-offer = subline 둘러보기
 tutorial-offer-body = 셸 위에서 직접 해 보며 subline이 무엇을 하는지 알아봐요

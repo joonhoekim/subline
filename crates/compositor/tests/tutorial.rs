@@ -147,6 +147,8 @@ fn walk(c: &Compositor) {
         let Some(step) = now.step.clone() else {
             seen.push(format!("{}.end", now.chapter));
             assert!(!now.buttons.iter().any(|b| b.name == "next"), "the last chapter ends on its card");
+            tap_button(c, "done");
+            wait_for("done, the card away", || c.state().tutorial.is_none().then_some(()));
             break;
         };
         seen.push(format!("{}.{step}", now.chapter));
@@ -157,8 +159,6 @@ fn walk(c: &Compositor) {
             (t.chapter != now.chapter || t.step.as_deref() != Some(step.as_str())).then_some(())
         });
     }
-    tap_button(c, "close");
-    wait_for("the card away", || c.state().tutorial.is_none().then_some(()));
     let all: Vec<&str> = subline_tutorial::chapters().iter().map(|ch| ch.id.as_str()).collect();
     for ch in all {
         assert!(seen.contains(&format!("{ch}.end")), "{ch} was walked to its end: {seen:?}");
@@ -213,6 +213,13 @@ fn the_action_starts_it_where_it_was_left_and_closes_it() {
     let tools = card(&c);
     assert_eq!((tools.chapter.as_str(), tools.step.as_deref()), ("tools", Some("capture")));
     assert!(tools.how.contains("Super+Shift+S"), "{}", tools.how);
+    c.action(subline_ipc::Action::Screenshot);
+    wait_for("capture mode", || c.state().capture);
+    wait_for("the card out of capture mode's way", || c.state().tutorial.filter(|t| t.hidden && t.chapter == "tools"));
+    c.send(Request::Key { code: 1, pressed: true });
+    c.send(Request::Key { code: 1, pressed: false });
+    wait_for("capture mode gone", || c.state().capture.is_none().then_some(()));
+    wait_for("the card back", || c.state().tutorial.filter(|t| !t.hidden));
     assert_eq!(tools.buttons.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["close", "contents", "back", "next"]);
     tap_button(&c, "back");
     let before = wait_for("back a step, into the chapter before", || c.state().tutorial.filter(|t| t.chapter != "tools"));
