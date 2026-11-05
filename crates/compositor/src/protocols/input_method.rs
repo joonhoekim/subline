@@ -87,6 +87,11 @@ impl InputMethod {
         self.bound.as_ref().is_some_and(|b| b.active.is_some() && b.grab.is_some())
     }
 
+    /// The client that holds it.
+    pub fn client(&self) -> Option<smithay::reexports::wayland_server::backend::ClientId> {
+        self.bound.as_ref().and_then(|b| b.object.client()).map(|c| c.id())
+    }
+
     fn active(&self) -> bool {
         self.bound.as_ref().is_some_and(|b| b.active.is_some())
     }

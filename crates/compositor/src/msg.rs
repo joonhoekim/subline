@@ -6,6 +6,7 @@ const USAGE: &str = "usage: subline msg version|state|bindings|events|outputs|sc
        subline msg inputs|home-apps|home-menu|home-found|close-window <id>|focus-window <id>|screen on|off|sensor normal|left-up|bottom-up|right-up|light <lux>|input-pad on|off
        subline msg restart [binary]   (waits until the restarted compositor answers; into another binary if given)
        subline msg choose-share [--dmenu]   (the screen sharing picker; xdg-desktop-portal-wlr's chooser_cmd)
+       subline msg pick-color [hex|rgb|hsl|hsv]   (the colour picker; prints the colour picked, exit 1 if put away)
        subline msg app-shortcuts|app-shortcut-remove <app-id> <id>
        subline msg shaders   (the screen shaders in order, and why one does not run)
        subline msg key <key>...   (a key's name or what it types, or a combo: up enter esc a ctrl+v super+shift+s)
@@ -42,6 +43,8 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         [cmd] if cmd == "home-found" => Request::HomeFound,
         [cmd] if cmd == "restart" => return restart(Request::Restart),
         [cmd, binary] if cmd == "restart" => return restart(Request::RestartInto { binary: std::path::absolute(binary)? }),
+        [cmd] if cmd == "pick-color" => return pick_color("hex"),
+        [cmd, format] if cmd == "pick-color" && subline_color::picked::FORMATS.contains(&format.as_str()) => return pick_color(format),
         [cmd] if cmd == "choose-share" => return choose_share(false),
         [cmd, flag] if cmd == "choose-share" && flag == "--dmenu" => return choose_share(true),
         [cmd] if cmd == "app-shortcuts" => Request::AppShortcuts,
@@ -255,6 +258,15 @@ fn choose_share(dmenu: bool) -> Result<(), Box<dyn std::error::Error>> {
         Some(line) => println!("{line}"),
         None => std::process::exit(1),
     }
+    Ok(())
+}
+
+/// The colour picker, as hyprpicker: the colour picked printed in `format`, nothing and exit 1
+/// once put away.
+fn pick_color(format: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let reply = Socket::connect()?.send_within(&Request::PickColor, None)?.map_err(|e| format!("subline: {e}"))?;
+    let Response::Color(Some(color)) = reply else { std::process::exit(1) };
+    println!("{}", subline_color::picked::write(color, format));
     Ok(())
 }
 

@@ -113,6 +113,8 @@ pub enum Glyph {
     Airplane,
     /// The screen being recorded.
     Recording,
+    /// A remote desktop server drives the session (a virtual pointer is there).
+    Remote,
     /// A secured network's, beside its wedge.
     Lock,
     /// Opens the clipboard history.
@@ -174,6 +176,7 @@ impl Glyph {
             Glyph::Bluetooth { .. } => (14, 16),
             Glyph::Airplane => (16, 16),
             Glyph::Recording => (12, 12),
+            Glyph::Remote => (16, 14),
             Glyph::Lock => (9, 11),
             Glyph::Clipboard => (13, 16),
             Glyph::Globe { size, .. } => (size as i32, size as i32),
@@ -204,6 +207,7 @@ impl Glyph {
             Glyph::Bluetooth { connected: false } => "bluetooth".into(),
             Glyph::Airplane => "airplane".into(),
             Glyph::Recording => "recording".into(),
+            Glyph::Remote => "remote".into(),
             Glyph::Lock => "lock".into(),
             Glyph::Clipboard => "clipboard".into(),
             Glyph::Globe { .. } => "globe".into(),
@@ -258,6 +262,10 @@ impl Glyph {
             }
             Glyph::Airplane => format!(r#"<path d="M8 1c.8 0 1.2.9 1.2 1.8V6l5.8 3.4v1.6L9.2 9.2v3.2l1.8 1.4V15L8 14.1 5 15v-1.2l1.8-1.4V9.2L1 11V9.4L6.8 6V2.8C6.8 1.9 7.2 1 8 1z" fill="{white}"/>"#),
             Glyph::Recording => format!(r#"<circle cx="6" cy="6" r="5" fill="{}"/>"#, rgb3(pal().red)),
+            Glyph::Remote => {
+                let amber = rgb3(pal().amber);
+                format!(r#"<rect x="1" y="1" width="14" height="9" rx="1.5" fill="none" stroke="{amber}" stroke-width="1.5"/><path d="M5 13h6M8 10v3" stroke="{amber}" stroke-width="1.5" stroke-linecap="round"/><path d="M6 3.5 10 5.5 8 6l-.5 2z" fill="{amber}"/>"#)
+            }
             Glyph::Lock => format!(r#"<path d="M2.5 5V3.5a2 2 0 0 1 4 0V5" fill="none" stroke="{white}" stroke-width="1.4"/><rect x="0.5" y="5" width="8" height="6" rx="1.2" fill="{white}"/>"#),
             Glyph::Clipboard => format!(
                 r#"<path d="M3.8 3H2.5A1.5 1.5 0 0 0 1 4.5v9A1.5 1.5 0 0 0 2.5 15h8a1.5 1.5 0 0 0 1.5-1.5v-9A1.5 1.5 0 0 0 10.5 3H9.2" fill="none" stroke="{white}" stroke-width="1.5" stroke-linejoin="round"/><rect x="4.4" y="1.2" width="4.2" height="3.3" rx="1" fill="none" stroke="{white}" stroke-width="1.3"/><path d="M4 8.5h5M4 11.5h3.5" stroke="{white}" stroke-width="1.4" stroke-linecap="round"/>"#
@@ -297,7 +305,7 @@ fn rgb([r, g, b]: [u8; 3]) -> String {
 pub struct Status {
     pub monitor: Vec<Reading>,
     pub clipboard: bool,
-    /// Before the rest: recording, airplane mode.
+    /// Before the rest: recording, a remote, airplane mode.
     pub marks: Vec<Glyph>,
     pub bluetooth: Option<Glyph>,
     pub wifi: Option<Glyph>,
@@ -318,8 +326,8 @@ const CLOCK_PITCH: f64 = 2.2;
 const PERCENT_PITCH: f64 = 1.8;
 
 impl Status {
-    pub fn new(providers: &Providers, clock: String, recording: bool, monitor: Vec<Reading>, clipboard: bool) -> Self {
-        let marks = recording.then_some(Glyph::Recording).into_iter().chain(airplane(&providers.network)).collect();
+    pub fn new(providers: &Providers, clock: String, (recording, remote): (bool, bool), monitor: Vec<Reading>, clipboard: bool) -> Self {
+        let marks = recording.then_some(Glyph::Recording).into_iter().chain(remote.then_some(Glyph::Remote)).chain(airplane(&providers.network)).collect();
         Self {
             monitor,
             clipboard,

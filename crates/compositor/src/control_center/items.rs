@@ -19,6 +19,7 @@ pub enum Button {
     Settings,
     Screenshot,
     Clipboard,
+    ColorPicker,
 }
 
 pub(super) struct ButtonRow {
@@ -28,7 +29,7 @@ pub(super) struct ButtonRow {
 }
 
 /// Right to left.
-pub(super) static BUTTONS: [ButtonRow; 4] = [
+pub(super) static BUTTONS: [ButtonRow; 5] = [
     ButtonRow {
         button: Button::Power,
         icon: "system-shutdown-symbolic",
@@ -59,6 +60,14 @@ pub(super) static BUTTONS: [ButtonRow; 4] = [
         tap: |panel, cx| {
             panel.cc_close(cx);
             cx.fx.push(Fx::ClipOpen);
+        },
+    },
+    ButtonRow {
+        button: Button::ColorPicker,
+        icon: "color-select-symbolic",
+        tap: |panel, cx| {
+            panel.cc_close(cx);
+            cx.fx.push(Fx::PickColor);
         },
     },
 ];

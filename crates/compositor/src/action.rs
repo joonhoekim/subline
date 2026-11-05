@@ -112,6 +112,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("Mod+Shift+S", "screenshot"),
     ("Mod+Shift+W", "screenshot-window"),
     ("Alt+Print", "screenshot-window"),
+    ("Mod+Shift+C", "pick-color"),
     ("Print", "screenshot"),
     ("Mod+Escape", "power-menu"),
     ("Mod+V", "clipboard"),
@@ -314,6 +315,10 @@ impl Subline {
             }
             Action::ScreenshotWindow => {
                 self.screenshot_window_soon();
+                false
+            }
+            Action::PickColor => {
+                self.picker_toggle();
                 false
             }
             Action::Terminal => {

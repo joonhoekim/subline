@@ -48,7 +48,10 @@ fn wakes<I: InputBackend>(event: &InputEvent<I>) -> bool {
 pub(crate) const POINTER_SLOT: u32 = u32::MAX;
 
 impl Subline {
-    pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
+    pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>)
+    where
+        I::Device: 'static,
+    {
         // Keys, the pointer and fingers act where they are: those displays draw again, before and
         // after (the event may move to another), not every one there is.
         let local = matches!(

@@ -3,6 +3,8 @@
 //! from one to the next. What the hardware takes is made here too: a CTM in S31.32 and a gamma
 //! LUT.
 
+pub mod picked;
+
 use std::time::{Duration, Instant};
 
 /// A colour matrix, rows by output channel: `out[r] = m[r][0]·r + m[r][1]·g + m[r][2]·b`.

@@ -111,6 +111,7 @@ programs.subline = {
   NSS, 시간대는 `$TZDIR`.
 - 터미널은 `$TERMINAL` → `xdg-terminal-exec` → 설치된 알려진 터미널([키](design/keys.md)).
 - 달력 탭의 일정은 `$XDG_DATA_HOME/calendars`(없으면 `~/.local/share/calendars`)의 vdir에서 읽기만 한다: 디렉터리 하나가 달력 하나, `*.ics`가 일정이다. Google·CalDAV 달력은 [vdirsyncer](https://github.com/pimutils/vdirsyncer)로 그리로 동기화한다(`[storage]`의 `type = "filesystem"`, `path = "~/.local/share/calendars/"`, `fileext = ".ics"`, 이름과 색은 `metasync = ["color", "displayname"]`). khal도 같은 배치를 쓴다. subline은 vdirsyncer에 기대지 않고, 디렉터리가 없으면 일정 없는 달력이다.
+- 원격 접속은 [wayvnc](https://github.com/any1/wayvnc)(VNC)를 세션 안에서 띄운다: subline이 그에 필요한 화면 복사, 가상 포인터, 가상 키보드, 클립보드를 내놓는다. subline은 wayvnc를 깔지도 띄우지도 않는다. 인증과 암호화는 wayvnc의 설정이다([원격 접속](design/remote.md)).
 - 바깥 도구는 PATH에서 찾고 없으면 그 기능만 빠진다: xwayland-satellite(X11 앱), wf-recorder(화면 녹화, 없으면 캡처 모드에 사진만),
   iio-sensor-proxy(자동 회전, D-Bus로 화면이 켜져 있고 잠금이 아닐 때만 가속도계를 잡는다), pw-play(소리), wpctl(음량), gsettings(앱 강조색).
 - 화상 키보드의 키 소리는 실행할 때 `libpulse-simple.so.0`(Debian `libpulse0`)을 열어 소리 서버(PipeWire면 pipewire-pulse)의 소켓에 붙는다. 없으면 키 소리만 빠진다.

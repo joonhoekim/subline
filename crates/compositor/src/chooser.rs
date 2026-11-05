@@ -375,6 +375,9 @@ impl Subline {
         if self.chooser.is_open() {
             return Err("the screen sharing picker is up already".into());
         }
+        if self.picker.is_open() {
+            return Err("the colour picker is up".into());
+        }
         if !displays && !windows {
             return Err("nothing to pick from".into());
         }

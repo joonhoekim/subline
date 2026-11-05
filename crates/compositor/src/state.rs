@@ -172,6 +172,10 @@ pub struct Subline {
     /// The screen sharing picker, while it is up or going down.
     pub chooser: crate::chooser::Chooser,
     pub capture_mode: crate::capture_mode::CaptureMode,
+    /// The colour picker, while it is up.
+    pub picker: crate::picker::Picker,
+    /// Remote desktop servers' pointers, while they are there.
+    pub remote_pointers: Vec<smithay::wayland::virtual_pointer::VirtualPointerDevice>,
     /// A client's drag and drop under way.
     pub dnd: Option<crate::dnd::Drag>,
     /// The touchscreen of the touch going down now.
@@ -288,6 +292,8 @@ impl Subline {
             window_fades: Default::default(),
             chooser: Default::default(),
             capture_mode: Default::default(),
+            picker: Default::default(),
+            remote_pointers: Vec::new(),
             dnd: None,
             touch_device: None,
             touch_dropped: Vec::new(),

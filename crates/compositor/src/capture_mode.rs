@@ -398,7 +398,7 @@ impl Subline {
             self.request_redraw();
             return;
         }
-        if self.lock.locked || self.chooser.is_open() {
+        if self.lock.locked || self.chooser.is_open() || self.picker.is_open() {
             return;
         }
         let Some(output) = self.current_output().or(self.main_output()).cloned() else { return };

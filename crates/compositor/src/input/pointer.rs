@@ -2,7 +2,10 @@ use smithay::{
     backend::input::{AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputTime, PointerAxisEvent},
     input::pointer::{AxisFrame, ButtonEvent, MotionEvent, RelativeMotionEvent},
     utils::{Logical, Point, SERIAL_COUNTER},
-    wayland::pointer_constraints::{PointerConstraint, with_pointer_constraint},
+    wayland::{
+        pointer_constraints::{PointerConstraint, with_pointer_constraint},
+        virtual_pointer::VirtualPointerDevice,
+    },
 };
 
 use subline_gesture::{Output, TouchEvent};
@@ -15,7 +18,10 @@ pub(super) const BTN_LEFT: u32 = 0x110;
 pub(super) const BTN_RIGHT: u32 = 0x111;
 
 impl Subline {
-    pub(super) fn pointer_motion_absolute<I: InputBackend>(&mut self, event: I::PointerMotionAbsoluteEvent) {
+    pub(super) fn pointer_motion_absolute<I: InputBackend>(&mut self, event: I::PointerMotionAbsoluteEvent)
+    where
+        I::Device: 'static,
+    {
         let Some(pos) = self.output_position(&event) else {
             return;
         };
@@ -113,10 +119,28 @@ impl Subline {
         pointer.frame(self);
     }
 
-    fn output_position<E: AbsolutePositionEvent<I>, I: InputBackend>(&self, event: &E) -> Option<Point<f64, Logical>> {
-        let output = self.main_output()?;
-        let geo = self.space.output_geometry(output)?;
-        Some(event.position_transformed(geo.size) + geo.loc.to_f64())
+    /// A virtual pointer's motion lands on the display it was made for, or across the displays
+    /// as arranged; any other device's on the main display (winit's window).
+    fn output_position<E: AbsolutePositionEvent<I>, I: InputBackend>(&self, event: &E) -> Option<Point<f64, Logical>>
+    where
+        I::Device: 'static,
+    {
+        let device = event.device();
+        let made_for = (&device as &dyn std::any::Any).downcast_ref::<VirtualPointerDevice>().map(|d| d.output());
+        match made_for {
+            Some(None) => {
+                let bounds = self.display_rects().into_iter().map(|(at, _)| at).reduce(|a, b| a.merge(b))?;
+                self.scene_of(event.position_transformed(bounds.size) + bounds.loc.to_f64())
+            }
+            Some(Some(output)) => {
+                let geo = self.space.output_geometry(&output)?;
+                Some(event.position_transformed(geo.size) + geo.loc.to_f64())
+            }
+            None => {
+                let geo = self.space.output_geometry(self.main_output()?)?;
+                Some(event.position_transformed(geo.size) + geo.loc.to_f64())
+            }
+        }
     }
 
     fn pointer_as_touch(&mut self, t_us: u64, state: ButtonState, pos: Point<f64, Logical>) {
@@ -184,7 +208,7 @@ impl Subline {
             return true;
         }
         let on_layer = self.layer_surface_under(at, self.layers_over(at)).is_some() || self.pip_at(at).is_some();
-        let sheet = self.output_at(at).is_some_and(|o| self.chooser.up_on(&o) || self.capture_mode.over(&o));
+        let sheet = self.output_at(at).is_some_and(|o| self.chooser.up_on(&o) || self.capture_mode.over(&o) || self.picker.over(&o));
         here && (sheet || (!on_layer && (self.desk().shell.view != View::Ribbon || self.desk().shell.panel.kind.is_some() || self.seam_at(at).is_some())))
     }
 

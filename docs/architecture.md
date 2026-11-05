@@ -93,7 +93,7 @@ graph TB
     panel["panel.rs + panel/<br/>그릇·tabs 탭 표 TABS·머리<br/>탭: calendar·monitor(네 모양)·media<br/>tray/: 격자·메뉴·touch·view·ipc<br/>clipboard: 클립보드 기록 패널"]
     notify["notify/<br/>server·model·view·touch·image<br/>attention.rs 주의 요청"]
     cc["control_center/<br/>tiles 타일 표 TILES·items 머리 단추·슬라이더·전원 항목·메뉴의 표<br/>detail 자세히 표 DETAILS·join Wi-Fi 비밀번호<br/>model·view·touch·ipc"]
-    screens2["osk.rs·osd.rs·switcher.rs·indicator.rs·launch.rs·cursor.rs<br/>chooser.rs 화면 공유 고르기<br/>capture_mode.rs 캡처 모드<br/>clipboard.rs 클립보드 기록"]
+    screens2["osk.rs·osd.rs·switcher.rs·indicator.rs·launch.rs·cursor.rs<br/>chooser.rs 화면 공유 고르기<br/>capture_mode.rs 캡처 모드<br/>picker.rs 컬러 피커<br/>clipboard.rs 클립보드 기록"]
     modal["greeter.rs·greetd.rs<br/>lock/: mod 자리·client·own·unlock·model·style·draw·clock·notes·thumb·glance·dots·user·pam<br/>모달"]
     layers["layers.rs<br/>layer 표면"]
   end
@@ -155,7 +155,7 @@ graph TB
   device --> input
 ```
 
-`protocols/`의 파일: `compositor`, `xdg_shell`, `seat`(끌어 놓기의 Smithay 쪽, 나머지는 `dnd.rs`), `primary_selection`, `shortcuts_inhibit`, `dmabuf`, `activation`, `fractional_scale`, `idle_inhibit`, `idle_notify`, `text_input`, `input_method`, `virtual_keyboard`, `xdg_decoration`, `xdg_foreign`, `cursor_shape`, `data_control`, `foreign_toplevel`, `screencopy`, `gamma_control`, `image_copy_capture`, `layer_shell`, `session_lock`, `security_context`, `output_management`. 전역 목록과 메모는 [프로토콜](design/protocols.md)에 있다.
+`protocols/`의 파일: `compositor`, `xdg_shell`, `seat`(끌어 놓기의 Smithay 쪽, 나머지는 `dnd.rs`), `primary_selection`, `shortcuts_inhibit`, `dmabuf`, `activation`, `fractional_scale`, `idle_inhibit`, `idle_notify`, `text_input`, `input_method`, `virtual_keyboard`, `virtual_pointer`, `xdg_decoration`, `xdg_foreign`, `cursor_shape`, `data_control`, `foreign_toplevel`, `screencopy`, `gamma_control`, `image_copy_capture`, `layer_shell`, `session_lock`, `security_context`, `output_management`. 전역 목록과 메모는 [프로토콜](design/protocols.md)에 있다.
 
 ## 상태 모델
 
@@ -344,27 +344,28 @@ sequenceDiagram
 | `Osd` | `osd.rs` | 전역 `osd` | |
 | `Switcher` | `switcher.rs` | 전역 `switcher` | |
 | `Chooser` | `chooser.rs` | 전역 `chooser`(제 디스플레이를 든다) | 1 (떠 있는 디스플레이의 모든 손가락) |
-| `Capture` | `capture_mode.rs` | 전역 `capture_mode`(제 디스플레이를 든다) | 1 (그 디스플레이의 모든 손가락) |
-| `Overlay` | `layers.rs` | 출력의 layer 지도 | 4 |
+| `Capture` | `capture_mode.rs` | 전역 `capture_mode`(제 디스플레이를 든다) | 2 (그 디스플레이의 모든 손가락) |
+| `Picker` | `picker.rs` | 전역 `picker`(제 디스플레이를 든다, 찍어 둔 그림) | 3 (그 디스플레이의 모든 손가락) |
+| `Overlay` | `layers.rs` | 출력의 layer 지도 | 6 |
 | `Strip` | `strip.rs` | `Desk.strip` | (클릭은 `StripClick`. 왼쪽 묶음(홈 동그라미, 디스플레이의 격자들, 번호 상자)은 `left()`가 `StripFacts.maps`에서 계산하고, 그리기·누르기·IPC의 `strip_grids`가 같은 것을 쓴다) |
-| `Panel` | `panel.rs`, `panel/`, `notify/`, `control_center/` | `Desk.shell.panel`, 전역 `notes`·`cc` | 3 |
-| `Banner` | `notify/view.rs` | 전역 `notes` | 2 |
+| `Panel` | `panel.rs`, `panel/`, `notify/`, `control_center/` | `Desk.shell.panel`, 전역 `notes`·`cc` | 5 |
+| `Banner` | `notify/view.rs` | 전역 `notes` | 4 |
 | `Launch` | `launch.rs` | 전역 `launch` | |
 | `Indicator` | `indicator.rs` | 전역 `indicator` | |
 | `MoveMap` | `moves.rs`, `render.rs`의 `carried_elements` | `Desk.moves`(이동 지도 `MoveMap`, 격자 바꾸기 `GridFade`), `Desk.tiles`의 데려가는 창 | |
-| `Osk` | `osk.rs` | 전역 `osk`, 제 디스플레이 `Displays.osk` | 5 |
+| `Osk` | `osk.rs` | 전역 `osk`, 제 디스플레이 `Displays.osk` | 7 |
 | `InputPad` | `input_pad/` | 전역 `input_pad` | (표 밖: `on_touch`가 인식기 앞에서 입력판 디스플레이의 손가락을 모두 받는다) |
-| `Modal` | `greeter.rs`, `lock/` | 전역 `greeter`·`lock` | 6 |
-| `Dock` | `dock.rs` | `Desk.dock` | 7 |
-| `Pip` | `pip/` | 전역 `pip` | 8 |
+| `Modal` | `greeter.rs`, `lock/` | 전역 `greeter`·`lock` | 8 |
+| `Dock` | `dock.rs` | `Desk.dock` | 9 |
+| `Pip` | `pip/` | 전역 `pip` | 10 |
 | `Fullscreen` | `fullscreen.rs` | 전역 `fullscreen`(창 목록) | (창의 차지로) |
 | `Hints` | `dock.rs` | (터치 디스플레이의 핸들·힌트) | |
-| `Top` | `layers.rs` | 출력의 layer 지도 | 9 |
+| `Top` | `layers.rs` | 출력의 layer 지도 | 11 |
 | `Home` | `home.rs` | 전역 `home`, `Desk.home_baked` | (오버뷰의 손가락) |
 | `Cover` | `empty.rs` | `Desk.empty` | |
-| `Tiles` | `tiles.rs`, `subline-layout`의 `bsp.rs` | `Desk.tiles` | 10 |
-| `Overview` | `overview.rs` | `Desk.overview` | 11 |
-| `Windows` | `render.rs`, `focus.rs`, `window_fades.rs` | 공간, `Desk.highlight`, 전역 `window_fades` | 12 |
+| `Tiles` | `tiles.rs`, `subline-layout`의 `bsp.rs` | `Desk.tiles` | 12 |
+| `Overview` | `overview.rs` | `Desk.overview` | 13 |
+| `Windows` | `render.rs`, `focus.rs`, `window_fades.rs` | 공간, `Desk.highlight`, 전역 `window_fades` | 14 |
 | `Bottom`, `Background` | `layers.rs` | 출력의 layer 지도 | |
 | `Wallpaper` | `wallpaper.rs` | `Desk.wallpaper` | |
 
@@ -488,6 +489,7 @@ graph TB
 | 앱의 상태 아이콘(StatusNotifierItem)과 그 메뉴 | **tray** (제공 층의 `providers::tray`: `Tray`·`Item`·`Menu`·`TrayCommand`, 패널 탭의 `panel/tray/`: `TrayView`) | 항목의 상태는 `providers::tray::Status`(스트립의 `status.rs`와 다르다) |
 | 셸이 찍는 사진의 대상(디스플레이, 모든 디스플레이, 창, 영역) | **shot** (`screenshot.rs`의 `Shot`, `Subline.shots`, IPC `shot`) | 클라이언트가 청하는 복사는 capture(`capture.rs`) |
 | 화면 공유로 무엇을 보낼지 고르는 판 | **chooser** (`chooser.rs`의 `Chooser`, `Subline.chooser`, IPC `choose-share`) | 포털의 것이 아니라 xdpw가 `subline msg`로 부른다 |
+| 화면의 픽셀 하나의 색을 고르는 판 | **picker** (`picker.rs`의 `Picker`, `Subline.picker`, 동작 `pick-color`, 상태 `picker`, IPC `pick-color`) | 화면 공유의 고르기는 chooser |
 | 무엇을 찍을지 화면 위에서 고르는 덮개 | **capture mode** (`capture_mode.rs`의 `CaptureMode`, `Subline.capture_mode`, 동작 `screenshot`, 상태 `capture`) | 끌면 영역, 누르면 창, 아래 막대 |
 | 창 하나가 제 디스플레이 전체를 덮음 | **fullscreen** (`Subline.fullscreen`, `fullscreen_in_front`, `strip_covered`) | 칸을 채우는 타일은 **maximize**(`maximize-tile`, `Workspace.maximized`) |
 

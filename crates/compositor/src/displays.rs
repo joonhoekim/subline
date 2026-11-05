@@ -980,7 +980,7 @@ impl Subline {
     }
 
     /// Each display's place in the arrangement and its view in the space.
-    fn display_rects(&self) -> Vec<(Rectangle<i32, Logical>, Rectangle<i32, Logical>)> {
+    pub(crate) fn display_rects(&self) -> Vec<(Rectangle<i32, Logical>, Rectangle<i32, Logical>)> {
         self.displays
             .list
             .iter()

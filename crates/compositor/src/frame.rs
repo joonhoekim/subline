@@ -140,6 +140,12 @@ impl State {
                 Err(err) => sub.screenshot_done(path, Err(err)),
             }
         }
+        if sub.picker_snap_due(output) {
+            sub.picker.snapping = true;
+            let taken = backend.shot(sub, &crate::screenshot::Shot::Display(output.clone()));
+            sub.picker.snapping = false;
+            sub.picker_snapped(taken);
+        }
         if sub.chooser_thumb_due(output) {
             backend.chooser_thumb(sub, output);
         }

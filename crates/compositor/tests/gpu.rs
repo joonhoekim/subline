@@ -579,3 +579,23 @@ fn a_screenshot_takes_the_screen_shader_when_asked() {
     assert_eq!(compositor.screenshot().pixel((640, 400)), [0x30, 0x60, 0xc0], "the IPC's never");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_colour_picker_takes_the_apps_colour_under_the_screen_shader() {
+    let dir = std::env::temp_dir().join(format!("subline-test-picker-shader-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let shader = dir.join("invert.frag");
+    std::fs::write(&shader, "precision mediump float;\nvarying vec2 v_texcoord;\nuniform sampler2D tex;\nvoid main() {\n    vec4 c = texture2D(tex, v_texcoord);\n    gl_FragColor = vec4(1.0 - c.rgb, 1.0);\n}\n").unwrap();
+    let config = format!("version = 1\n[display]\nshader = \"{}\"\n[capture]\nshader = true\n", shader.display());
+    let Some(compositor) = Compositor::start_gpu("1280x800", &[], Some(&config)) else { return };
+    let _window = TestWindow::open(&compositor.wayland, "test.a", 0xff3060c0);
+    wait_for("a", || (compositor.focused_app()? == "test.a").then_some(()));
+    compositor.wait_still();
+    wait_for("the shader", || near(compositor.shown().pixel((640, 400)), [0xcf, 0x9f, 0x3f], 1).then_some(()));
+    compositor.pointer_to((0.5, 0.5));
+    compositor.send(Request::Action(subline_ipc::Action::PickColor));
+    let picker = wait_for("the picker's picture", || compositor.state().picker.filter(|p| p.ready));
+    assert_eq!(picker.color, Some([0x30, 0x60, 0xc0]), "the app's colour, whatever capture.shader says");
+    wait_for("still shaded on screen", || near(compositor.shown().pixel((300, 600)), [0xcf, 0x9f, 0x3f], 1).then_some(()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
