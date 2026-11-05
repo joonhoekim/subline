@@ -1,0 +1,247 @@
+# The tour, chapter by chapter (docs/design/tutorial.md). A step names the action it teaches;
+# the card shows that action's keys and gestures as the person's settings bind them, so no key
+# or gesture is written here. `done` is what the shell's state must come to (or change by)
+# since the step began; `read` steps have none and wait for "Next".
+#
+#   done: "view:home|overview|ribbon", "whole", "panel:control-center|notifications",
+#         "detail", "osk", "capture", "picker", "more:windows",
+#         "changed:focused|workspace|width|maximized|hangul|place"
+#   needs: "touch", "keyboard", "grid", "ribbon" (not grid), "displays", "recorder"
+#
+# Adding or changing an action or a gesture: change the steps here too. The tests check every
+# action is taught or skipped below with a reason, and walk every step.
+
+[[chapter]]
+id = "screen"
+ko = "화면"
+en = "The screen"
+
+[[chapter.step]]
+id = "strip"
+read = true
+ko = "맨 위 줄은 스트립이에요. 왼쪽은 홈과 격자, 오른쪽은 상태와 시계예요. 터치 화면 아래의 핸들은 홈과 독으로 가는 손잡이예요."
+en = "The top line is the strip: home and the grids on the left, status and the clock on the right. On a touchscreen the handle at the bottom leads to home and the dock."
+
+[[chapter.step]]
+id = "home"
+action = "home"
+done = ["view:home"]
+ko = "홈을 열어 보세요. 앱을 찾고 여는 곳이에요."
+en = "Open home, where apps are found and opened."
+
+[[chapter]]
+id = "windows"
+ko = "창 놓기"
+en = "Placing windows"
+
+[[chapter.step]]
+id = "open"
+done = ["more:windows"]
+ko = "홈에서 앱 하나를 열어 보세요."
+en = "Open an app from home."
+
+[[chapter.step]]
+id = "second"
+done = ["more:windows"]
+ko = "앱을 하나 더 열어 보세요. 창들은 겹치지 않고 나란히 놓여요."
+en = "Open one more. Windows lie side by side, never over each other."
+
+[[chapter.step]]
+id = "focus"
+action = "focus-column-left"
+done = ["changed:focused"]
+ko = "옆 창으로 옮겨 가 보세요."
+en = "Move to the window beside it."
+
+[[chapter.step]]
+id = "width"
+action = "cycle-column-width"
+needs = ["ribbon"]
+done = ["changed:width"]
+ko = "창 폭을 바꿔 보세요."
+en = "Change the window's width."
+
+[[chapter.step]]
+id = "maximize"
+action = "maximize-tile"
+needs = ["grid"]
+done = ["changed:maximized"]
+ko = "창 하나로 칸을 가득 채워 보세요. 다시 하면 돌아와요."
+en = "Let one window fill its cell. Again, and it goes back."
+
+[[chapter]]
+id = "workspaces"
+ko = "워크스페이스와 격자"
+en = "Workspaces and the grid"
+
+[[chapter.step]]
+id = "next"
+action = "focus-workspace-down"
+done = ["changed:workspace"]
+ko = "다음 워크스페이스로 가 보세요. 격자에서는 아래 칸이에요."
+en = "Go to the next workspace; in the grid, the cell below."
+
+[[chapter.step]]
+id = "back"
+action = "focus-workspace-up"
+done = ["changed:workspace"]
+ko = "돌아와 보세요."
+en = "Come back."
+
+[[chapter.step]]
+id = "send"
+action = "move-column-to-workspace-down"
+done = ["changed:place"]
+ko = "창을 다음 워크스페이스로 보내 보세요."
+en = "Send the window to the next workspace."
+
+[[chapter]]
+id = "overview"
+ko = "오버뷰"
+en = "The overview"
+
+[[chapter.step]]
+id = "open"
+action = "overview"
+done = ["view:overview"]
+ko = "오버뷰를 열어 보세요. 모든 창이 한눈에 보여요."
+en = "Open the overview: every window at a glance."
+
+[[chapter.step]]
+id = "whole"
+action = "overview-whole"
+needs = ["grid"]
+done = ["whole"]
+ko = "격자 전체를 보세요."
+en = "See the whole grid."
+
+[[chapter.step]]
+id = "back"
+done = ["view:ribbon"]
+ko = "창 하나를 눌러 그리로 돌아가 보세요."
+en = "Tap a window to go back to it."
+
+[[chapter]]
+id = "top"
+ko = "위 가장자리"
+en = "The top edge"
+
+[[chapter.step]]
+id = "notifications"
+action = "notifications"
+done = ["panel:notifications"]
+ko = "알림을 열어 보세요. 달력과 미디어도 여기 있어요."
+en = "Open the notifications; the calendar and media are there too."
+
+[[chapter.step]]
+id = "control"
+action = "control-center"
+done = ["panel:control-center"]
+ko = "control center를 열어 보세요."
+en = "Open control center."
+
+[[chapter.step]]
+id = "detail"
+done = ["detail"]
+ko = "타일 하나를 길게 누르면 자세히가 열려요. 해 보세요."
+en = "Hold a tile to open its details. Try it."
+
+[[chapter]]
+id = "keyboard"
+ko = "키보드"
+en = "The keyboard"
+
+[[chapter.step]]
+id = "osk"
+action = "toggle-keyboard"
+done = ["osk"]
+ko = "화상 키보드를 불러 보세요. 입력란을 누르면 저절로도 올라와요."
+en = "Call up the on-screen keyboard. It also comes up by itself on a text field."
+
+[[chapter.step]]
+id = "hangul"
+done = ["changed:hangul"]
+ko = "한글과 영문을 바꿔 보세요: 한/영 키, 또는 화상 키보드의 언어 키."
+en = "Switch between Hangul and Latin: the Hangul key, or the keyboard's language key."
+
+[[chapter.step]]
+id = "keys"
+read = true
+ko = "물리 키보드로는 거의 모든 동작을 할 수 있어요. 단축키는 설정 앱의 단축키 페이지에서 보고 바꿔요."
+en = "Nearly everything can be done from a keyboard. The settings app's Shortcuts page lists and changes the keys."
+
+[[chapter]]
+id = "tools"
+ko = "도구"
+en = "Tools"
+
+[[chapter.step]]
+id = "capture"
+action = "screenshot"
+read = true
+ko = "화면 캡처: 끌어서 영역, 창을 눌러 그 창, 아래 막대로 화면 전체나 영상. 찍은 것은 클립보드에 들어가요. control center 위쪽의 카메라 단추로도 열어요."
+en = "Screen capture: drag for a region, tap a window for it, the bar below for the whole screen or a video. What is taken goes on the clipboard. The camera button at the top of control center opens it too."
+
+[[chapter.step]]
+id = "window"
+action = "screenshot-window"
+read = true
+ko = "지금 창만 바로 찍어 클립보드에 넣을 수도 있어요."
+en = "The window at hand alone can be taken straight to the clipboard."
+
+[[chapter.step]]
+id = "picker"
+action = "pick-color"
+read = true
+ko = "컬러 피커: 화면의 한 픽셀의 색을 돋보기로 골라 복사해요. control center 위쪽의 스포이트 단추로도 열어요."
+en = "Colour picker: pick one pixel's colour with a magnifier and copy it. The eyedropper button at the top of control center opens it too."
+
+[[chapter.step]]
+id = "clipboard"
+action = "clipboard"
+read = true
+ko = "클립보드 기록: 복사했던 글을 다시 골라 붙여 넣어요. 스트립의 클립보드 아이콘으로도 열어요."
+en = "Clipboard history: pick something copied earlier to paste it again. The clipboard icon on the strip opens it too."
+
+[[chapter.step]]
+id = "remote"
+read = true
+ko = "원격 접속: 세션 안에서 wayvnc를 띄우면 다른 기계에서 보고 움직일 수 있어요. 붙어 있는 동안 스트립에 노란 표시가 서요."
+en = "Remote access: run wayvnc in the session to see and drive it from another machine. While one is connected the strip shows an amber mark."
+
+[[chapter]]
+id = "settings"
+ko = "설정과 꾸미기"
+en = "Settings and looks"
+
+[[chapter.step]]
+id = "where"
+read = true
+ko = "모양 묶음, 손맛, 단축키와 제스처는 설정 앱에서 바꿔요. 이 둘러보기도 설정 앱의 둘러보기 페이지에서 언제든 다시 할 수 있어요."
+en = "Looks, feel, shortcuts and gestures are changed in the settings app. This tour can be taken again any time from its Tour page."
+
+# Actions the tour does not teach, and why.
+[skip]
+focus-column-right = "the other way of focus-column-left"
+move-column-left = "a step further than moving focus; the shortcuts page has it"
+move-column-right = "as move-column-left"
+move-column-to-workspace-up = "the other way of move-column-to-workspace-down"
+move-window-to-display-left = "needs a second display"
+move-window-to-display-right = "needs a second display"
+move-window-to-display-up = "needs a second display"
+move-window-to-display-down = "needs a second display"
+widen-column = "cycle-column-width teaches the width"
+narrow-column = "cycle-column-width teaches the width"
+focus-default-workspace = "a shortcut for coming back, nothing new to see"
+toggle-fullscreen = "the apps' own fullscreen is the same"
+close-window = "as in every desktop"
+toggle-dock = "home and the handle show the dock"
+terminal = "an app like any other"
+restart = "for the shell's own updates"
+cycle-windows = "Alt+Tab, as in every desktop"
+cycle-windows-back = "Alt+Tab, as in every desktop"
+lock = "seen at a glance (the owner: no tour for login and lock)"
+suspend = "seen at a glance"
+power-menu = "control center's power button shows it"
+toggle-shaders = "a way out of a broken shader, not a feature to try"
+tutorial = "this tour"

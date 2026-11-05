@@ -131,6 +131,9 @@ pub enum Request {
     /// it is, or none when it was put away. Nothing goes on the clipboard. Refused while locked
     /// or while a picker, capture mode or the screen sharing picker is up.
     PickColor,
+    /// The tour: started (from the chapter named, or the first not done), past its step, or
+    /// stopped.
+    Tutorial(TutorialCommand),
     /// The shortcuts apps bound through the portal, by app.
     AppShortcuts,
     /// The screen shaders the settings name, in order, and whether each runs.
@@ -213,6 +216,32 @@ pub struct CaptureState {
 pub enum CaptureKind {
     Photo,
     Video,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TutorialCommand {
+    Start(Option<String>),
+    Next,
+    Stop,
+}
+
+/// The tour's card while a tour is under way.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TutorialState {
+    pub chapter: String,
+    /// None once the chapter is done.
+    pub step: Option<String>,
+    /// The step is done and shown so a moment.
+    pub passed: bool,
+    /// Steps behind, steps in the chapter.
+    pub dots: [usize; 2],
+    pub text: String,
+    /// How the step's action is done: keys and gestures, as bound.
+    pub how: String,
+    pub rect: [i32; 4],
+    /// close, next, skip, next-chapter.
+    pub buttons: Vec<CaptureButton>,
 }
 
 /// The colour picker while it is up.
@@ -626,6 +655,8 @@ pub enum Action {
     ScreenshotWindow,
     /// The colour picker on the display at hand; again, it closes.
     PickColor,
+    /// The tour, from the first chapter not done; up already, it goes away.
+    Tutorial,
     /// In grid mode the focused tile fills its cell, or goes back into the split.
     MaximizeTile,
     /// The focused window to the grid on the display that way, into its current cell.
@@ -859,6 +890,8 @@ pub struct ShellState {
     pub capture: Option<CaptureState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub picker: Option<PickerState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tutorial: Option<TutorialState>,
     /// The tray's items and, on the focused display, its tab, while there are items.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tray: Option<TrayState>,

@@ -40,6 +40,7 @@ mod state;
 mod system;
 mod tunes;
 mod tiles;
+mod tour;
 mod ui;
 mod users;
 mod widgets;

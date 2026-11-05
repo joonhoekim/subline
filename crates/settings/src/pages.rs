@@ -8,7 +8,7 @@ use subline_i18n::tr;
 
 use crate::{
     about, apps, bluetooth, datetime, display_page, displays, file::Shared, gestures, keyboard, keys,
-    knobs, locale, osk, pip, power, shaders, sound, ui::Ui, users, wifi, workspaces,
+    knobs, locale, osk, pip, power, shaders, sound, tour, ui::Ui, users, wifi, workspaces,
 };
 
 pub struct Group {
@@ -441,6 +441,15 @@ pub static PAGES: &[Page] = &[
         words: || tr!("page-language-words"),
         groups: &[Group { title: || tr!("language-subline"), keys: &["appearance.language"] }],
         build: locale::page,
+    },
+    Page {
+        id: "tour",
+        section: Section::System,
+        title: || tr!("page-tour"),
+        icon: "help-browser-symbolic",
+        words: || tr!("page-tour-words"),
+        groups: &[Group { title: String::new, keys: &["tutorial.offer"] }],
+        build: tour::page,
     },
     Page { id: "about", section: Section::System, title: || tr!("page-about"), icon: "help-about-symbolic", words: || tr!("page-about-words"), groups: &[], build: about::page },
 ];

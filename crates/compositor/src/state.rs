@@ -176,6 +176,8 @@ pub struct Subline {
     pub picker: crate::picker::Picker,
     /// Remote desktop servers' pointers, while they are there.
     pub remote_pointers: Vec<smithay::wayland::virtual_pointer::VirtualPointerDevice>,
+    /// The tour's card, while a tour is under way.
+    pub tour: crate::tour::Tour,
     /// A client's drag and drop under way.
     pub dnd: Option<crate::dnd::Drag>,
     /// The touchscreen of the touch going down now.
@@ -294,6 +296,7 @@ impl Subline {
             capture_mode: Default::default(),
             picker: Default::default(),
             remote_pointers: Vec::new(),
+            tour: Default::default(),
             dnd: None,
             touch_device: None,
             touch_dropped: Vec::new(),

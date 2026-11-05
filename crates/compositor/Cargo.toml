@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 subline-calendar = { path = "../calendar" }
 subline-color = { path = "../color" }
+subline-tutorial = { path = "../tutorial" }
 subline-power = { path = "../power" }
 subline-geom = { path = "../geom" }
 subline-desktop = { path = "../desktop" }

@@ -16,6 +16,7 @@ subline-i18n = { path = "../i18n" }
 subline-ipc = { path = "../ipc" }
 subline-services = { path = "../services" }
 subline-sysinfo = { path = "../sysinfo" }
+subline-tutorial = { path = "../tutorial" }
 zbus = "5"
 async-channel = "2"
 futures-util = "0.3"

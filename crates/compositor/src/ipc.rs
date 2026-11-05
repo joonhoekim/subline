@@ -328,6 +328,7 @@ impl Subline {
                     Some(pad) if self.displays.list[pad].desk.shell.panel.is_open(crate::panel::PanelKind::ControlCenter) => self.with_display_at(pad, |s| s.cc_state()),
                     _ => self.cc_state(),
                 };
+                state.tutorial = self.tour_state();
                 state.tray = self.tray_state();
                 state.clipboard = self.clipboard_state();
                 Ok(Response::State(state))
@@ -365,6 +366,15 @@ impl Subline {
             Request::ClipboardPick(n) => self.clipboard_pick(n).map(|()| Response::Handled),
             Request::OutputAdd { .. } | Request::OutputRemove { .. } | Request::OutputSet(_) | Request::Screenshot { .. } | Request::Shot { .. } => unreachable!("the backend's"),
             Request::ChooseShare { .. } | Request::PickColor => unreachable!("answered later"),
+            Request::Tutorial(command) => {
+                match command {
+                    subline_ipc::TutorialCommand::Start(None) => self.tour_start(None),
+                    subline_ipc::TutorialCommand::Start(Some(id)) => self.tour_start(Some(subline_tutorial::chapter(&id).ok_or_else(|| format!("no chapter {id}"))?)),
+                    subline_ipc::TutorialCommand::Next => self.tour_next(),
+                    subline_ipc::TutorialCommand::Stop => self.tour_stop(),
+                }
+                Ok(Response::Handled)
+            }
             Request::InputPad(on) => {
                 self.input_pad_set(on);
                 Ok(Response::Handled)
@@ -565,6 +575,7 @@ impl Subline {
             chooser: self.chooser_state(),
             capture: self.capture_mode_state(),
             picker: self.picker_state(),
+            tutorial: None,
             tray: None,
             clipboard: None,
             attention: self.attention.iter().map(window_id).collect(),

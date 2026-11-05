@@ -331,6 +331,13 @@ impl Subline {
         self.notes_post_with(app, summary, body, None, actions, Some(answer));
     }
 
+    /// The shell's own question `summary` put away, answered elsewhere.
+    pub fn notes_withdraw_asking(&mut self, summary: &str) {
+        for id in self.notes.list.iter().filter(|n| n.summary == summary && n.answer.is_some()).map(|n| n.id).collect::<Vec<_>>() {
+            self.notes_remove(id, 3);
+        }
+    }
+
     /// Numbered apart from the bus's notifications.
     pub fn notes_post(&mut self, app: &str, summary: &str, body: &str, icon: Option<String>) {
         self.notes_post_with(app, summary, body, icon, Vec::new(), None);

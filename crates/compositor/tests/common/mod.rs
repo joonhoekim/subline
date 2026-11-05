@@ -48,6 +48,7 @@ const BASE: &[(&str, &str, &str)] = &[
     ("overview", "empty_style", "\"hole\""),
     ("keyboard", "style_portrait", "\"full\""),
     ("keyboard", "style_landscape", "\"full\""),
+    ("tutorial", "offer", "false"),
 ];
 
 /// `config` with whatever of `BASE` it does not set itself.

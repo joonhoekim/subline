@@ -321,6 +321,10 @@ impl Subline {
                 self.picker_toggle();
                 false
             }
+            Action::Tutorial => {
+                self.tour_toggle();
+                false
+            }
             Action::Terminal => {
                 if let Some(terminal) = crate::terminal::find(self.settings.text("launch.terminal")) {
                     self.launch(&terminal.command(None), None);

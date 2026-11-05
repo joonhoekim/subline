@@ -132,7 +132,7 @@ const fn action(name: &'static str, label: fn() -> String, gesture: bool) -> Act
     Action { name, label, gesture }
 }
 
-const ACTION_LIST: [Action; 38] = [
+const ACTION_LIST: [Action; 39] = [
     action("focus-column-left", || tr!("action-focus-column-left"), true),
     action("focus-column-right", || tr!("action-focus-column-right"), true),
     action("focus-workspace-up", || tr!("action-focus-workspace-up"), true),
@@ -162,6 +162,7 @@ const ACTION_LIST: [Action; 38] = [
     action("screenshot", || tr!("action-screenshot"), false),
     action("screenshot-window", || tr!("action-screenshot-window"), false),
     action("pick-color", || tr!("action-pick-color"), false),
+    action("tutorial", || tr!("action-tutorial"), false),
     action("terminal", || tr!("action-terminal"), false),
     action("restart", || tr!("action-restart"), false),
     action("cycle-windows", || tr!("action-cycle-windows"), false),
@@ -615,6 +616,7 @@ pub static KNOBS: &[Knob] = &[
     flag("shell.dock", || tr!("setting-shell-dock"), true, || tr!("setting-shell-dock-about")),
     flag("shell.osk", || tr!("setting-shell-osk"), true, || tr!("setting-shell-osk-about")),
     flag("shell.edges", || tr!("setting-shell-edges"), true, || tr!("setting-shell-edges-about")),
+    flag("tutorial.offer", || tr!("setting-tutorial-offer"), true, || tr!("setting-tutorial-offer-about")),
     flag("dnd.edge_dwell", || tr!("setting-dnd-edge-dwell"), false, || tr!("setting-dnd-edge-dwell-about")),
     flag("notifications.server", || tr!("setting-notifications-server"), true, || tr!("setting-notifications-server-about")),
     Knob {

@@ -80,6 +80,7 @@ mod switcher;
 mod chooser;
 mod capture_mode;
 mod picker;
+mod tour;
 mod clipboard;
 mod text;
 mod tiles;
@@ -289,6 +290,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if (drm || session) && !greeter {
         let restore = state.settings.flag("session.restore");
         state.session_start(restore);
+    }
+    if !greeter {
+        state.tour_offer();
     }
 
     for command in args {

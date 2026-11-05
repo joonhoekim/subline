@@ -3386,6 +3386,7 @@ dependencies = [
  "subline-power",
  "subline-services",
  "subline-sysinfo",
+ "subline-tutorial",
  "tracing",
  "tracing-subscriber",
  "wayland-client",
@@ -3555,6 +3556,7 @@ dependencies = [
  "subline-look",
  "subline-services",
  "subline-sysinfo",
+ "subline-tutorial",
  "zbus",
 ]
 
@@ -3563,6 +3565,17 @@ name = "subline-sysinfo"
 version = "0.1.0"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "subline-tutorial"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "subline-config",
+ "subline-i18n",
+ "toml",
 ]
 
 [[package]]

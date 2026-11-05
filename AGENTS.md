@@ -25,7 +25,7 @@
   4. 결과는 로그와 대조한 표로 보여주고, 사람에게는 로그로 알 수 없는 것(보이는 모습)만 묻는다.
   GNOME이 Super 조합을 가로채므로 winit에서는 단축키의 Super 자리를 Alt가 대신한다(`Alt+←`, `Alt+R`).
   GNOME 세션이 로그아웃돼 있으면 winit이 `NoCompositor`로 실패한다. 키보드 시험에는 사람이 BT 키보드를 붙인다.
-- Smithay에 의존하지 않는 크레이트(gesture, hangul, osk-layout, config, ipc, sysinfo, i18n, layout, geom, grid, motion, desktop, calendar, power, color, services, look)는 백엔드 없이 `cargo test`로 검증한다.
+- Smithay에 의존하지 않는 크레이트(gesture, hangul, osk-layout, config, ipc, sysinfo, i18n, layout, geom, grid, motion, desktop, calendar, power, color, services, look, tutorial)는 백엔드 없이 `cargo test`로 검증한다.
 - 시험은 `cargo test --workspace --exclude subline-voice`(voice 크레이트는 태블릿 전용이라 뺀다)로 돌린다. `just test`가 같은 것이고, `just test <파일>`은 컴포지터의 시험 파일 하나다(`justfile`은 이 명령과 `tools/`의 이름표일 뿐이다). mn56에서는 `.envrc`(`use flake`)를 `direnv allow`하면 `nix develop -c` 없이 쓴다. 자리는 [코드 구조의 시험](docs/architecture.md#시험)에 있다:
   - `crates/compositor/tests/*.rs`는 진짜 `subline --headless`를 제 `XDG_RUNTIME_DIR`로 띄워 IPC와 Wayland 클라이언트로 모는 통합 시험이다(도우미는 `tests/common/`). headless도 그리므로 그리기 경로까지 시험된다.
   - 디버그 빌드에서는 `verify_invariants()`(`invariants.rs`)가 격자·디스플레이를 바꿀 때마다 규칙을 확인하고 깨지면 패닉한다. `tests/random.rs`가 창·격자·디스플레이를 씨앗 있는 무작위로 바꾸고, `crates/layout`(배치 모델)에도 무작위 연산 시험이 있다. 규칙을 바꾸면 `invariants.rs`와 문서의 규칙 표를 함께 고친다.
@@ -67,4 +67,5 @@
 - 새 헬퍼보다 기존 흐름을 먼저 고친다.
 - 설계와 다르게 구현해야 하면 코드에서 우회하지 말고 설계 문서(docs/design.md와 docs/design/)를 고치는 것부터 제안한다.
 - 사람이 손으로 해 봐야 하는 것(손맛, 보이는 모습)과 사람이 정할 것(\[잠정\]으로 둔 선택, \[미결\])은 단계가 끝날 때 [주인이 모아 볼 것](docs/owner-review.md)에 더한다. 사람은 그것을 한꺼번에 본다.
+- 동작이나 제스처를 더하거나 바꾸면 `crates/tutorial/steps.toml`의 둘러보기 단계도 고친다(빠짐 시험과 흐름 시험 `tests/tutorial.rs`가 확인한다).
 - 커밋 작성자는 `Joonhoe Kim <26rote@gmail.com>`.
