@@ -107,8 +107,8 @@ struct Content {
 #[derive(Debug, Clone, PartialEq)]
 enum Picture {
     Keys(Vec<subline_tutorial::Cap>),
-    /// The space's shapes and the caption under them.
-    Space(Vec<subline_tutorial::Shape>, String),
+    /// The space's or the grids' shapes, their labels, and the caption under them.
+    Space(Vec<subline_tutorial::Shape>, subline_tutorial::Labels, String),
 }
 
 #[derive(Default)]
@@ -154,7 +154,7 @@ fn card(content: &Content, here: &Here, paint: &mut crate::text::Paint) -> Card 
     let picture = content.figure.as_ref().map_or((0, 0), |(_, size)| *size);
     let keys = picture.0 > 0 && w - 2 * PAD - picture.0 - PAD >= MIN_WORDS;
     let caption = match &content.figure {
-        Some((Picture::Space(_, caption), (cw, _))) if keys => paint.measure(caption, FONT_SMALL, block(*cw, CAPTION_LINES)).h,
+        Some((Picture::Space(_, _, caption), (cw, _))) if keys => paint.measure(caption, FONT_SMALL, block(*cw, CAPTION_LINES)).h,
         _ => 0,
     };
     let figure = if keys { (picture.0, picture.1 + if caption > 0 { GAP + caption } else { 0 }) } else { (0, 0) };
@@ -271,9 +271,13 @@ impl Tour {
         self.drawn = Some(card.rect);
         let inner = card.inner;
         let mut elements = Vec::new();
-        if let Some((Picture::Space(shapes, caption), (w, _))) = content.figure.as_ref().filter(|_| card.keys) {
+        if let Some((Picture::Space(shapes, labels, caption), (w, _))) = content.figure.as_ref().filter(|_| card.keys) {
             let words = paint.block(caption, FONT_SMALL, pal().dim, scale, block(*w, CAPTION_LINES));
             elements.extend(words.shell(renderer, card.caption_at, scale, 1.0));
+            for (at, text) in labels {
+                let label = paint.label(text, KEY_FONT, pal().dim, scale);
+                elements.extend(label.shell(renderer, card.keys_at + Point::from(*at), scale, 1.0));
+            }
             // From the front: the frame over the tiles over the cells.
             for shape in shapes.iter().rev() {
                 let at = card.keys_at + Point::from(shape.at);
@@ -283,11 +287,13 @@ impl Tour {
                         elements.extend(paint.ring((w, h).into(), 4, 2, pal().white, scale).shell(renderer, at, scale, 1.0));
                     }
                     kind => {
-                        let (fill, radius) = match kind {
+                        let (fill, most) = match kind {
                             subline_tutorial::ShapeKind::Tile => (pal().accent, 3),
                             subline_tutorial::ShapeKind::Here => (pal().dim, 5),
                             _ => (pal().raised, 5),
                         };
+                        // Small ones (the grids' cells) stay squares, not ovals.
+                        let radius = (w.min(h) / 4).clamp(1, most);
                         elements.extend(paint.rounded((w, h).into(), radius, fill, scale).shell(renderer, at, scale, 1.0));
                     }
                 }
@@ -399,6 +405,7 @@ impl Subline {
             display: self.current_index(),
             workspace: (self.grid_at_hand(), at),
             default: at == self.default_workspace(),
+            homes: self.grids.numbers().flat_map(|g| self.grids.get(g).windows().map(move |w| (window_id(w), g))).collect(),
             arrangement: workspaces.iter().enumerate().flat_map(|(i, ws)| ws.columns().iter().enumerate().map(move |(n, c)| (window_id(&c.window), (i, n)))).collect(),
             place: active.and_then(|w| workspaces.iter().position(|ws| ws.columns().iter().any(|c| &c.window == w))).map(|i| (self.grid_at_hand(), i)),
             width: ws.and_then(|ws| match ws.tiles() {
@@ -425,6 +432,30 @@ impl Subline {
             rows: layout.workspaces().iter().map(|ws| ws.columns().len()).collect(),
             zoom: (!self.settings.flag("overview.fit")).then(|| self.settings.number("overview.zoom")),
         }
+    }
+
+    /// Each display's grids as the grids' figure draws them, the main display first.
+    fn tour_shelves(&self) -> Vec<subline_tutorial::Shelf> {
+        (0..self.displays.list.len())
+            .map(|i| subline_tutorial::Shelf {
+                name: self.displays.list[i].output.name(),
+                grids: self
+                    .grids
+                    .numbers()
+                    .filter(|&g| self.owner_of_grid(g) == Some(i))
+                    .map(|g| {
+                        let layout = self.grids.get(g);
+                        subline_tutorial::GridBox {
+                            number: g + 1,
+                            // On a ribbon its workspaces, stacked.
+                            shape: layout.grid().unwrap_or((layout.workspaces().len().clamp(1, 5), 1)),
+                            used: layout.workspaces().iter().map(|ws| !ws.columns().is_empty()).collect(),
+                            shown: self.display_of_grid(g) == Some(i),
+                        }
+                    })
+                    .collect(),
+            })
+            .collect()
     }
 
     /// The tour from the first step not done, on the display at hand.
@@ -586,9 +617,13 @@ impl Subline {
                 let buttons = [Some((Button::Close, "✕".to_owned())), Some((Button::Contents, words.contents.clone())), back, Some(go)].into_iter().flatten().collect();
                 let figure = match step.figure {
                     Some(subline_tutorial::Figure::Keys) => subline_tutorial::keys(&bindings, step.action.as_deref(), main).map(|(caps, size)| (Picture::Keys(caps), size)),
+                    Some(figure @ (subline_tutorial::Figure::Grids | subline_tutorial::Figure::Displays)) => {
+                        let (shapes, labels, size, caption) = subline_tutorial::grids(&self.tour_shelves(), figure);
+                        Some((Picture::Space(shapes, labels, caption), size))
+                    }
                     Some(figure) => {
                         let (shapes, size, caption) = subline_tutorial::space(&space, figure);
-                        Some((Picture::Space(shapes, caption), size))
+                        Some((Picture::Space(shapes, Vec::new(), caption), size))
                     }
                     None => None,
                 };

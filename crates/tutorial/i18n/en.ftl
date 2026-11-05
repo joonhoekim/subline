@@ -17,3 +17,6 @@ tutorial-unbound = Nothing is bound to this action. The settings app's Shortcuts
 tutorial-space-grid = A { $rows }×{ $columns } grid · the bright cell is the one at hand, its tiles inside
 tutorial-space-ribbon = Each row a workspace, its windows inside · the white frame is the display
 tutorial-space-seen = What is seen lies inside the white frame
+tutorial-grids = A row per display · the bright grid is the one it shows, filled cells hold windows
+tutorial-grids-displays = A row per display · windows and grids can move to another row
+tutorial-grids-other = Another display

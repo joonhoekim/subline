@@ -3,13 +3,14 @@
 # or gesture is written here, in the words either. `done` is what the shell's state must come to
 # (or change by) since the step began; `read` steps have none and wait for "Next".
 #
-#   action: a name of the action table, or a key's "grid:<n>"
+#   action: a name of the action table, or a key's "grid:<n>" or "send-to-grid:<n>"
 #   with: more actions taught with it, each shown with its name and key
 #   done: "view:home|overview|ribbon" (or "view:!overview", away from it), "whole", "panel:control-center|notifications",
 #         "detail", "osk", "!osk", "default", "capture", "picker", "more:windows",
-#         "changed:focused|workspace|grid|width|maximized|hangul|place|arrangement"
+#         "changed:focused|workspace|grid|width|maximized|hangul|place|arrangement|sent"
 #   figure: "keys" draws the direction keys as bound, the step's own lit; "space" the grid's
-#           cells (or the workspaces) with the tiles at hand; "overview", "whole" that framed as seen
+#           cells (or the workspaces) with the tiles at hand; "overview", "whole" that framed as seen;
+#           "grids" each display's grids; "displays" that with another display where there is one
 #   needs: "grid", "ribbon" (not grid)
 #
 # Adding or changing an action or a gesture: change the steps here too. The tests check every
@@ -186,25 +187,63 @@ ko = "어디 있는지 모르겠으면 기본 워크스페이스로 돌아와요
 en = "Lost? Come back to the default workspace. Try it."
 
 [[chapter.step]]
+id = "arrange"
+action = "overview"
+done = ["changed:arrangement"]
+ko = "오버뷰에서는 창을 길게 누른 채 끌어 다른 자리로 옮겨요. 오버뷰를 열고 창 하나를 옮겨 보세요."
+en = "In the overview, hold a window and drag it somewhere else. Open the overview and move one."
+
+[[chapter]]
+id = "grids"
+ko = "격자와 디스플레이"
+en = "Grids and displays"
+
+[[chapter.step]]
+id = "grids"
+figure = "grids"
+read = true
+ko = "격자는 여러 개 둘 수 있어요. 번호는 1부터 9까지이고, 디스플레이마다 제 격자들을 갖고 그중 하나를 보여요. 그림이 지금의 격자들이에요. 오버뷰 아래의 격자 단추로도 고르고 새로 만들어요."
+en = "There can be several grids, numbered 1 to 9. Each display has grids of its own and shows one of them. The picture is your grids now. The grid buttons at the bottom of the overview pick them and make new ones too."
+
+[[chapter.step]]
+id = "send"
+figure = "grids"
+action = "send-to-grid:2"
+done = ["changed:sent"]
+ko = "창을 두 번째 격자로 보내 보세요. 오버뷰에서 타일을 길게 눌러 격자 단추에 놓아도 보내져요."
+en = "Send a window to the second grid. In the overview, holding a tile and dropping it on a grid button sends it too."
+
+[[chapter.step]]
 id = "other-grid"
+figure = "grids"
 action = "grid:2"
 done = ["changed:grid"]
-ko = "격자는 여러 개예요. 두 번째 격자로 가 보세요. 스트립 왼쪽의 격자 번호를 눌러도 돼요."
-en = "There are several grids. Go to the second one; the grid numbers on the left of the strip take you there too."
+ko = "두 번째 격자로 가서 보낸 창을 보세요. 스트립 왼쪽의 격자 번호를 눌러도 돼요."
+en = "Go to the second grid and find the window you sent. The grid numbers on the left of the strip take you there too."
 
 [[chapter.step]]
 id = "first-grid"
+figure = "grids"
 action = "grid:1"
 done = ["changed:grid"]
 ko = "첫 격자로 돌아와 보세요. 격자마다 번호 키가 하나씩 있어요."
 en = "Come back to the first grid. Each grid has a number key of its own."
 
 [[chapter.step]]
-id = "arrange"
-action = "overview"
-done = ["changed:arrangement"]
-ko = "오버뷰에서는 창을 길게 누른 채 끌어 다른 자리로 옮겨요. 오버뷰를 열고 창 하나를 옮겨 보세요."
-en = "In the overview, hold a window and drag it somewhere else. Open the overview and move one."
+id = "window-display"
+figure = "displays"
+action = "move-window-to-display-right"
+with = ["move-window-to-display-left"]
+read = true
+ko = "디스플레이가 둘 이상이면 창을 옆 디스플레이로 보낼 수 있어요. 위아래로 놓인 디스플레이도 같은 식이에요. 창은 그 디스플레이가 보이는 격자의 지금 칸으로 가요."
+en = "With more than one display, a window can go to the display beside; displays above and below work the same. It lands in the cell at hand of the grid that display shows."
+
+[[chapter.step]]
+id = "hand-grid"
+figure = "displays"
+read = true
+ko = "격자는 통째로 다른 디스플레이에 넘길 수도 있어요: 오버뷰에서 격자 단추를 다른 디스플레이의 줄로 끌어 놓아요. 디스플레이를 뽑으면 그 격자들은 남은 디스플레이가 맡았다가, 다시 꽂으면 돌아가요."
+en = "A whole grid can be handed to another display: in the overview, drag its grid button onto the other display's row. Unplug a display and its grids wait on the one left, then go back when it returns."
 
 [[chapter]]
 id = "screen"
@@ -332,10 +371,8 @@ focus-column-right = "the other way of focus-column-left"
 move-column-left = "a step further than moving focus; the overview's drag and the shortcuts page have it"
 move-column-right = "as move-column-left"
 move-column-to-workspace-up = "the other way of move-column-to-workspace-down"
-move-window-to-display-left = "needs a second display"
-move-window-to-display-right = "needs a second display"
-move-window-to-display-up = "needs a second display"
-move-window-to-display-down = "needs a second display"
+move-window-to-display-up = "as left and right, which the grids chapter names; its words tell up and down"
+move-window-to-display-down = "as move-window-to-display-up"
 toggle-fullscreen = "the apps' own fullscreen is the same"
 toggle-dock = "home and the handle show the dock"
 restart = "for the shell's own updates"

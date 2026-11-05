@@ -56,6 +56,10 @@ pub enum Figure {
     Overview,
     /// That, framed whole.
     Whole,
+    /// Each display's grids, the one it shows lit.
+    Grids,
+    /// That, with another display beside where there is one display.
+    Displays,
 }
 
 /// What a step waits for.
@@ -91,6 +95,8 @@ pub enum Fact {
     Grid,
     /// A window is somewhere else among the windows: another cell, workspace or order.
     Arrangement,
+    /// A window is in another grid.
+    Sent,
 }
 
 /// What a step needs to mean anything; without it, it is passed over.
@@ -116,6 +122,7 @@ impl Cond {
                 "place" => Fact::Place,
                 "grid" => Fact::Grid,
                 "arrangement" => Fact::Arrangement,
+                "sent" => Fact::Sent,
                 _ => return None,
             }),
             None => match text {
@@ -149,6 +156,7 @@ impl Cond {
             Cond::Changed(Fact::Focused) => now.focused.is_some() && now.focused != then.focused,
             Cond::Changed(Fact::Workspace) => now.display == then.display && now.workspace.0 == then.workspace.0 && now.workspace.1 != then.workspace.1,
             Cond::Changed(Fact::Grid) => now.display == then.display && now.workspace.0 != then.workspace.0,
+            Cond::Changed(Fact::Sent) => now.homes.iter().any(|(id, grid)| then.homes.iter().any(|(was, before)| was == id && before != grid)),
             Cond::Changed(Fact::Arrangement) => now.arrangement.iter().any(|(id, at)| then.arrangement.iter().any(|(was, before)| was == id && before != at)),
             Cond::Changed(Fact::Width) => now.focused == then.focused && now.width != then.width,
             Cond::Changed(Fact::Maximized) => now.maximized != then.maximized,
@@ -198,6 +206,8 @@ pub struct Facts {
     pub default: bool,
     /// Every window of the grid at hand, by id: its workspace and its place in it.
     pub arrangement: Vec<(u64, (usize, usize))>,
+    /// Every window of every grid, by id: its grid.
+    pub homes: Vec<(u64, usize)>,
     /// Where the focused window lies: its grid and workspace.
     pub place: Option<(usize, usize)>,
     /// The focused column's width, or in grid mode the focused tile's share of its split.
@@ -286,6 +296,8 @@ fn parse(text: &str) -> Result<(Vec<Chapter>, BTreeMap<String, String>), Vec<Str
                 Some("space") => Some(Figure::Space),
                 Some("overview") => Some(Figure::Overview),
                 Some("whole") => Some(Figure::Whole),
+                Some("grids") => Some(Figure::Grids),
+                Some("displays") => Some(Figure::Displays),
                 Some(f) => {
                     problems.push(format!("{}.{}: no figure {f}", c.id, s.id));
                     None
@@ -298,9 +310,11 @@ fn parse(text: &str) -> Result<(Vec<Chapter>, BTreeMap<String, String>), Vec<Str
     if problems.is_empty() { Ok((chapters, data.skip)) } else { Err(problems) }
 }
 
-/// An action's name, or a key's `grid:<n>` (the grids have no action of their own).
+/// An action's name, or a key's `grid:<n>` or `send-to-grid:<n>` (the grids have no action of
+/// their own).
 fn is_action(name: &str) -> bool {
-    subline_config::Action::get(name).is_some() || name.strip_prefix("grid:").is_some_and(|n| n.parse::<usize>().is_ok_and(|n| n >= 1))
+    let numbered = |prefix| name.strip_prefix(prefix).is_some_and(|n| n.parse::<usize>().is_ok_and(|n| n >= 1));
+    subline_config::Action::get(name).is_some() || numbered("grid:") || numbered("send-to-grid:")
 }
 
 fn tour() -> &'static Tour {
@@ -789,6 +803,83 @@ pub fn space(space: &Space, figure: Figure) -> (Vec<Shape>, (i32, i32), String) 
     (shapes, (room, size.1), caption)
 }
 
+/// A display's grids, as the grids' figure draws them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shelf {
+    /// The display's name (its connector).
+    pub name: String,
+    pub grids: Vec<GridBox>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct GridBox {
+    /// Counted from 1.
+    pub number: usize,
+    /// Rows and columns.
+    pub shape: (usize, usize),
+    /// Each cell has windows.
+    pub used: Vec<bool>,
+    /// Its display shows it.
+    pub shown: bool,
+}
+
+/// A figure's labels and where each begins.
+pub type Labels = Vec<((i32, i32), String)>;
+
+const MINI_CELL: (i32, i32) = (11, 7);
+const MINI_GAP: i32 = 2;
+const LINE: i32 = 15;
+
+/// The grids' figure: a row per display (as the overview's grid buttons), each grid a small
+/// grid after its number, the one shown lit, the cells with windows filled. Shapes from the
+/// back, its words, its size and its caption.
+pub fn grids(shelves: &[Shelf], figure: Figure) -> (Vec<Shape>, Labels, (i32, i32), String) {
+    let mut shapes = Vec::new();
+    let mut words = Vec::new();
+    let mut rows: Vec<(String, &[GridBox])> = shelves.iter().map(|s| (s.name.clone(), &s.grids[..])).collect();
+    let other = figure == Figure::Displays && rows.len() < 2;
+    if other {
+        rows.push((tr!("tutorial-grids-other"), &[]));
+    }
+    let named = rows.len() > 1;
+    let mut y = 0;
+    let mut widest = 0;
+    for (name, boxes) in &rows {
+        if named {
+            words.push(((2, y), name.clone()));
+            y += LINE + 2;
+        }
+        let tallest = boxes.iter().map(|b| b.shape.0 as i32 * (MINI_CELL.1 + MINI_GAP) - MINI_GAP).max().unwrap_or(3 * (MINI_CELL.1 + MINI_GAP) - MINI_GAP);
+        let mut x = 6;
+        for b in boxes.iter() {
+            let (rows, cols) = (b.shape.0.max(1), b.shape.1.max(1));
+            words.push(((x, y + 4 + (tallest - LINE) / 2), b.number.to_string()));
+            x += 12;
+            let (w, h) = (cols as i32 * (MINI_CELL.0 + MINI_GAP) - MINI_GAP, rows as i32 * (MINI_CELL.1 + MINI_GAP) - MINI_GAP);
+            let top = y + 5 + (tallest - h) / 2;
+            if b.shown {
+                shapes.push(Shape { at: (x - 2, top - 2), size: (w + 4, h + 4), kind: ShapeKind::Here });
+            }
+            for i in 0..rows * cols {
+                let at = (x + (i % cols) as i32 * (MINI_CELL.0 + MINI_GAP), top + (i / cols) as i32 * (MINI_CELL.1 + MINI_GAP));
+                let kind = if b.used.get(i).copied().unwrap_or(false) { ShapeKind::Tile } else { ShapeKind::Cell };
+                shapes.push(Shape { at, size: MINI_CELL, kind });
+            }
+            x += w + 10;
+        }
+        let row_w = x.max(120);
+        shapes.push(Shape { at: (0, y), size: (row_w, tallest + 10), kind: ShapeKind::Frame });
+        widest = widest.max(row_w);
+        y += tallest + 10 + 6;
+    }
+    let size = (widest.max(FIGURE_MIN_W), y - 6);
+    let caption = match figure {
+        Figure::Displays => tr!("tutorial-grids-displays"),
+        _ => tr!("tutorial-grids"),
+    };
+    (shapes, words, size, caption)
+}
+
 /// The shell's own edge for `action`.
 fn edge(action: &str) -> Option<String> {
     Some(match action {
@@ -928,6 +1019,22 @@ mod tests {
         let ribbon = Space { grid: None, at: 1, tiles: Vec::new(), rows: vec![2, 3, 0], zoom: Some(0.5) };
         let (shapes, _, _) = space(&ribbon, Figure::Space);
         assert_eq!((kinds(&shapes, ShapeKind::Cell) + kinds(&shapes, ShapeKind::Here), kinds(&shapes, ShapeKind::Tile), kinds(&shapes, ShapeKind::Frame)), (3, 5, 1), "a row each, a window each, the display");
+    }
+
+    #[test]
+    fn the_grids_are_a_row_a_display_the_one_shown_lit() {
+        let grid = |number, shown, used: &[usize]| GridBox { number, shape: (3, 3), used: (0..9).map(|i| used.contains(&i)).collect(), shown };
+        let one = [Shelf { name: "eDP-1".into(), grids: vec![grid(1, true, &[4]), grid(2, false, &[0, 4])] }];
+        let kinds = |shapes: &[Shape], kind| shapes.iter().filter(|s| s.kind == kind).count();
+        let (shapes, words, size, _) = grids(&one, Figure::Grids);
+        assert_eq!((kinds(&shapes, ShapeKind::Cell), kinds(&shapes, ShapeKind::Tile), kinds(&shapes, ShapeKind::Here), kinds(&shapes, ShapeKind::Frame)), (15, 3, 1, 1));
+        assert_eq!(words.iter().map(|(_, w)| w.as_str()).collect::<Vec<_>>(), ["1", "2"], "one display, no names");
+        assert!(shapes.iter().all(|s| s.at.0 >= 0 && s.at.1 >= 0 && s.at.0 + s.size.0 <= size.0 && s.at.1 + s.size.1 <= size.1), "{size:?} {shapes:?}");
+        let (shapes, words, _, _) = grids(&one, Figure::Displays);
+        assert_eq!(kinds(&shapes, ShapeKind::Frame), 2, "another display beside");
+        assert_eq!(words.len(), 4, "named rows: {words:?}");
+        let two = [one[0].clone(), Shelf { name: "DP-1".into(), grids: vec![grid(3, true, &[])] }];
+        assert_eq!(kinds(&grids(&two, Figure::Displays).0, ShapeKind::Frame), 2, "two displays, none made up");
     }
 
     #[test]
