@@ -29,8 +29,11 @@ const GAP: i32 = 8;
 const BUTTON: (i32, i32) = (96, 36);
 /// The lit button with its key beside its word.
 const MAIN_W: i32 = 156;
-/// What presses the right-hand button from the keyboard while the card is up.
-pub const MAIN_KEY: &str = "Alt+Enter";
+/// What presses the right-hand button from the keyboard while the card is up, drawn on it as
+/// small keycaps after its word.
+const MAIN_KEYS: [&str; 2] = ["Alt", "Enter"];
+const KEY_FONT: f32 = 10.5;
+const KEY_H: i32 = 18;
 const CLOSE: i32 = 30;
 const MARGIN: i32 = 12;
 const ARROW: i32 = 14;
@@ -260,8 +263,32 @@ impl Tour {
                 Button::Next | Button::Done => (FONT_SMALL, pal().accent),
                 _ => (FONT_SMALL, pal().raised),
             };
-            let text = paint.label(label, font, pal().white, scale);
-            elements.extend(text.shell(renderer, text.centered_in(*rect), scale, 1.0));
+            let main = content.main_key && matches!(button, Button::Next | Button::Skip | Button::Done);
+            if main {
+                // The word, then its keys as small caps a shade under the button.
+                let lit = *button != Button::Skip;
+                let (cap_back, cap_ink) = if lit { ([0, 0, 0, 70], [225, 236, 255, 255]) } else { ([22, 22, 22, 22], pal().dim) };
+                let caps: Vec<_> = MAIN_KEYS.iter().map(|k| paint.label(k, KEY_FONT, cap_ink, scale).size).collect();
+                let caps_w: i32 = caps.iter().map(|s| s.w + 10).sum::<i32>() + 3 * (caps.len() as i32 - 1);
+                let text = paint.label(label, font, pal().white, scale);
+                let word_w = text.size.w;
+                let total = word_w + 10 + caps_w;
+                let mut cx = rect.loc.x + (rect.size.w - total) / 2;
+                let ty = rect.loc.y + (rect.size.h - text.size.h) / 2;
+                elements.extend(text.shell(renderer, Point::from((cx, ty)), scale, 1.0));
+                cx += word_w + 10;
+                let cy = rect.loc.y + (rect.size.h - KEY_H) / 2;
+                for (k, size) in MAIN_KEYS.iter().zip(&caps) {
+                    let cap = Rectangle::new((cx, cy).into(), (size.w + 10, KEY_H).into());
+                    let key = paint.label(k, KEY_FONT, cap_ink, scale);
+                    elements.extend(key.shell(renderer, key.centered_in(cap), scale, 1.0));
+                    elements.extend(paint.rounded(cap.size, 4, cap_back, scale).shell(renderer, cap.loc, scale, 1.0));
+                    cx += cap.size.w + 3;
+                }
+            } else {
+                let text = paint.label(label, font, pal().white, scale);
+                elements.extend(text.shell(renderer, text.centered_in(*rect), scale, 1.0));
+            }
             elements.extend(paint.rounded(rect.size, rect.size.h / 2, back, scale).shell(renderer, rect.loc, scale, 1.0));
         }
         if content.passed {
@@ -470,16 +497,14 @@ impl Subline {
                     None => String::new(),
                 };
                 let main_key = self.keys.mod_key != crate::action::ModKey::Alt;
-                let label = |word: &str| if main_key { format!("{word}  {MAIN_KEY}") } else { word.to_owned() };
-                let go = if step.read { (Button::Next, label(&words.next)) } else { (Button::Skip, label(&words.skip)) };
+                let go = if step.read { (Button::Next, words.next.clone()) } else { (Button::Skip, words.skip.clone()) };
                 let buttons = [Some((Button::Close, "✕".to_owned())), Some((Button::Contents, words.contents.clone())), back, Some(go)].into_iter().flatten().collect();
                 let keys = step.keys.then(|| subline_tutorial::keys(&bindings, step.action.as_deref(), main)).flatten();
                 Content { title: walk.chapter().title().to_owned(), dots, text: step.text().to_owned(), how, buttons, passed: matches!(walk.stage, Stage::Passed(..)), keys, main_key }
             }
             None => {
                 let main_key = self.keys.mod_key != crate::action::ModKey::Alt;
-                let done = if main_key { format!("{}  {MAIN_KEY}", words.done) } else { words.done.clone() };
-                let buttons = [Some((Button::Close, "✕".to_owned())), Some((Button::Contents, words.contents.clone())), back, Some((Button::Done, done))].into_iter().flatten().collect();
+                let buttons = [Some((Button::Close, "✕".to_owned())), Some((Button::Contents, words.contents.clone())), back, Some((Button::Done, words.done.clone()))].into_iter().flatten().collect();
                 Content { title: walk.chapter().title().to_owned(), dots, text: words.all_done.clone(), how: String::new(), buttons, passed: false, keys: None, main_key }
             }
         };
