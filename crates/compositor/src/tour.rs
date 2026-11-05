@@ -10,7 +10,7 @@ use smithay::{
     utils::{Logical, Point, Rectangle},
 };
 use subline_gesture::TouchEvent;
-use subline_ipc::{CaptureButton, TutorialState, View};
+use subline_ipc::{ButtonRect, TutorialState, View};
 use subline_tutorial::{Facts, Progress, Stage, Walk, chapters};
 
 use crate::{
@@ -38,6 +38,8 @@ const CLOSE: i32 = 30;
 const MARGIN: i32 = 12;
 const ARROW: i32 = 14;
 const DOT: i32 = 8;
+/// The words' narrowest; on a display too narrow for them beside it, the figure is left out.
+const MIN_WORDS: i32 = 240;
 
 /// An arrow pointing `dir`, in `ink`.
 fn arrow_svg(dir: subline_tutorial::Dir, ink: [u8; 4]) -> String {
@@ -116,6 +118,8 @@ pub struct Tour {
     drawn: Option<Rectangle<i32, Logical>>,
     /// Out of the way while capture mode or the colour picker holds the screen.
     hidden: bool,
+    /// What the content was last worked out from: the same again needs no new words.
+    made_from: Option<(Walk, Facts, Option<Output>, usize, u64)>,
 }
 
 /// Where the card and its buttons lie.
@@ -125,6 +129,8 @@ struct Card {
     how_at: Point<i32, Logical>,
     /// The words' width, less the keys'.
     inner: i32,
+    /// The keys' figure fits beside the words.
+    keys: bool,
     keys_at: Point<i32, Logical>,
     check_at: Point<i32, Logical>,
     buttons: Vec<(Button, Rectangle<i32, Logical>)>,
@@ -136,12 +142,14 @@ fn block(width: i32, lines: usize) -> Block {
 
 fn card(content: &Content, here: &Here, paint: &mut crate::text::Paint) -> Card {
     let area = here.work_area();
-    let w = WIDTH.min(area.size.w - 2 * MARGIN);
+    let w = WIDTH.min(area.size.w - 2 * MARGIN).max(2 * PAD + BUTTON.0 * 2 + MAIN_W);
     let figure = content.keys.as_ref().map_or((0, 0), |(_, size)| *size);
-    let inner = w - 2 * PAD - if figure.0 > 0 { figure.0 + PAD } else { 0 };
+    let keys = figure.0 > 0 && w - 2 * PAD - figure.0 - PAD >= MIN_WORDS;
+    let figure = if keys { figure } else { (0, 0) };
+    let inner = w - 2 * PAD - if keys { figure.0 + PAD } else { 0 };
     let title_h = CLOSE;
     let text = paint.measure(&content.text, FONT, block(inner, 8));
-    let how = if content.how.is_empty() { (0, 0).into() } else { paint.measure(&content.how, FONT_SMALL, block(inner, 2)) };
+    let how = if content.how.is_empty() { (0, 0).into() } else { paint.measure(&content.how, FONT_SMALL, block(inner, HOW_LINES)) };
     let words = text.h + if how.h > 0 { GAP + how.h } else { 0 };
     let h = PAD + title_h + GAP + words.max(figure.1) + PAD + BUTTON.1 + PAD;
     let x = area.loc.x + (area.size.w - w) / 2;
@@ -168,8 +176,11 @@ fn card(content: &Content, here: &Here, paint: &mut crate::text::Paint) -> Card 
     }
     let keys_at = Point::from((x + w - PAD - figure.0, text_at.y));
     let check_at = Point::from((x + PAD + BUTTON.0 + GAP + 4, row + (BUTTON.1 - CHECK) / 2));
-    Card { rect, text_at, how_at, inner, keys_at, check_at, buttons }
+    Card { rect, text_at, how_at, inner, keys, keys_at, check_at, buttons }
 }
+
+/// The "how" line's lines at most: a step teaching several actions names each.
+const HOW_LINES: usize = 3;
 
 impl Tour {
     pub fn is_on(&self) -> bool {
@@ -244,7 +255,7 @@ impl Tour {
         self.drawn = Some(card.rect);
         let inner = card.inner;
         let mut elements = Vec::new();
-        if let Some((caps, _)) = &content.keys {
+        if let Some((caps, _)) = content.keys.as_ref().filter(|_| card.keys) {
             for cap in caps {
                 let rect = Rectangle::new(card.keys_at + Point::from(cap.at), cap.size.into());
                 let ink = if cap.lit { pal().white } else { pal().dim };
@@ -296,18 +307,18 @@ impl Tour {
             elements.extend(check.shell(renderer, card.check_at, scale, 1.0));
         }
         if !content.how.is_empty() {
-            let how = paint.block(&content.how, FONT_SMALL, pal().accent, scale, block(inner, 2));
+            let how = paint.block(&content.how, FONT_SMALL, pal().accent, scale, block(inner, HOW_LINES));
             elements.extend(how.shell(renderer, card.how_at, scale, 1.0));
         }
         let text = paint.block(&content.text, FONT, pal().white, scale, block(inner, 8));
         elements.extend(text.shell(renderer, card.text_at, scale, 1.0));
-        let title = paint.label(&content.title, FONT_SMALL, pal().faint, scale);
+        let title = paint.label(&content.title, FONT_SMALL, pal().dim, scale);
         let title_y = card.rect.loc.y + PAD + (CLOSE - title.size.h) / 2;
         let mut x = card.rect.loc.x + PAD + title.size.w + GAP * 2;
         elements.extend(title.shell(renderer, Point::from((card.rect.loc.x + PAD, title_y)), scale, 1.0));
         let dot_y = card.rect.loc.y + PAD + (CLOSE - DOT) / 2;
         for &(done, here) in &content.dots {
-            let color = if here { pal().accent } else if done { pal().white } else { pal().raised };
+            let color = if here { pal().accent } else if done { pal().white } else { pal().faint };
             elements.extend(paint.rounded((DOT, DOT).into(), DOT / 2, color, scale).shell(renderer, Point::from((x, dot_y)), scale, 1.0));
             x += DOT + 5;
         }
@@ -319,8 +330,7 @@ impl Tour {
 
 impl Subline {
     /// The shell as the tour reads it.
-    pub fn tour_facts(&mut self) -> Facts {
-        let recorder = self.screencast.available();
+    pub fn tour_facts(&self) -> Facts {
         let layout = self.layout();
         let active = layout.active_window();
         let workspaces = layout.workspaces();
@@ -348,24 +358,24 @@ impl Subline {
             picker: self.picker.is_open(),
             windows: self.space.elements().count(),
             focused: active.map(window_id),
+            display: self.current_index(),
             workspace: (self.grid_at_hand(), at),
+            default: at == self.default_workspace(),
+            arrangement: workspaces.iter().enumerate().flat_map(|(i, ws)| ws.columns().iter().enumerate().map(move |(n, c)| (window_id(&c.window), (i, n)))).collect(),
             place: active.and_then(|w| workspaces.iter().position(|ws| ws.columns().iter().any(|c| &c.window == w))).map(|i| (self.grid_at_hand(), i)),
-            width: ws.and_then(|ws| ws.columns().get(ws.active_column())).map(|c| format!("{:?}", c.width)),
+            width: ws.and_then(|ws| match ws.tiles() {
+                Some(tiles) => tiles.share(ws.active_column()).map(|share| format!("{share:.3}")),
+                None => ws.columns().get(ws.active_column()).map(|c| format!("{:?}", c.width)),
+            }),
             maximized: ws.is_some_and(|ws| ws.maximized()),
             grid: self.settings.choice("workspaces.mode") == "grid",
-            touch: !self.touch_displays().is_empty(),
-            keyboard: true,
-            displays: self.displays.list.len(),
-            recorder,
         }
     }
 
-    /// The tour from the first step not done, on the display at hand; from `chapter` if named.
-    pub fn tour_start(&mut self, chapter: Option<usize>) {
-        let (chapter, step) = match chapter {
-            Some(c) => (c, 0),
-            None => Progress::load(&Progress::path()).unwrap_or_default().next_place(),
-        };
+    /// The tour from the first step not done, on the display at hand.
+    pub fn tour_start(&mut self) {
+        let grid = self.tour_facts().grid;
+        let (chapter, step) = Progress::load(&Progress::path()).unwrap_or_default().next_place(grid);
         self.tour_start_at(chapter, step);
     }
 
@@ -380,13 +390,23 @@ impl Subline {
         self.tour.progress = Progress::load(&Progress::path()).unwrap_or_default();
         self.tour.output = Some(output);
         self.tour.hold = None;
+        self.tour.made_from = None;
         self.tour_tick(std::time::Instant::now());
         self.request_redraw();
     }
 
-    /// Alt+Enter: the right-hand button, while the card is up and Alt is not the Mod key.
+    /// Alt+Enter: the right-hand button, while the card is up on the display at hand, Alt is not
+    /// the Mod key, and the keys are a window's that has not asked to keep the shell's shortcuts.
     pub fn tour_key(&mut self) -> bool {
         let Some(button) = self.tour.main_button() else { return false };
+        if self.modal().is_some() || self.tour.output.as_ref() != self.current_output() {
+            return false;
+        }
+        match self.keyboard_owner() {
+            crate::keyboard_focus::KeyboardOwner::Window(None) => {}
+            crate::keyboard_focus::KeyboardOwner::Window(Some(s)) if !self.shortcuts_inhibited(&s) => {}
+            _ => return false,
+        }
         self.tour.press(button);
         self.cue(crate::feedback::Cue::Tap);
         self.request_redraw();
@@ -400,12 +420,13 @@ impl Subline {
 
     /// The action: up, or away again.
     pub fn tour_toggle(&mut self) {
-        if self.tour.is_on() { self.tour_stop() } else { self.tour_start(None) }
+        if self.tour.is_on() { self.tour_stop() } else { self.tour_start() }
     }
 
-    /// Past the step at hand, as "Next" or "Skip".
+    /// Past the step at hand, as its right-hand button: "Next" on a read step, else "Skip".
     pub fn tour_next(&mut self) {
-        self.tour.pressed = Some(Button::Skip);
+        let read = self.tour.walk.as_ref().and_then(|w| w.step()).is_some_and(|s| s.read);
+        self.tour.pressed = Some(if read { Button::Next } else { Button::Skip });
         self.tour_tick(std::time::Instant::now());
         self.request_redraw();
     }
@@ -420,7 +441,7 @@ impl Subline {
             tracing::warn!(%err, "tour progress");
         }
         let words = subline_tutorial::words();
-        self.notes_post_asking(&words.offer_app, &words.offer, &words.offer_body, vec![("start".into(), words.offer_start)], |s, _| s.tour_start(None));
+        self.notes_post_asking(&words.offer_app, &words.offer, &words.offer_body, vec![("start".into(), words.offer_start)], |s, _| s.tour_start());
     }
 
     /// The step at hand kept as done.
@@ -467,6 +488,7 @@ impl Subline {
         let hidden = self.capture_mode.is_open() || self.picker.is_open();
         if hidden != self.tour.hidden {
             self.tour.hidden = hidden;
+            self.tour.hold = None;
             self.request_redraw();
         }
         if self.tour.output.as_ref().is_none_or(|o| self.displays.index(o).is_none()) {
@@ -474,11 +496,19 @@ impl Subline {
         }
         let facts = self.tour_facts();
         let Some(walk) = &mut self.tour.walk else { return };
-        if walk.tick(&facts, now) && matches!(walk.stage, Stage::Passed(..)) {
+        if walk.tick(&facts, now)
+            && let Stage::Passed(_, earned) = walk.stage
+        {
             self.cue(crate::feedback::Cue::Tap);
-            self.tour_mark();
+            if earned {
+                self.tour_mark();
+            }
         }
         let Some(walk) = &self.tour.walk else { return };
+        let made_from = (walk.clone(), facts.clone(), self.tour.output.clone(), self.tour.progress.done.len(), self.settings_reads);
+        if self.tour.made_from.as_ref() == Some(&made_from) {
+            return;
+        }
         let words = subline_tutorial::words();
         let back = walk.can_go_back(&facts).then(|| (Button::Back, words.back.clone()));
         let dots = walk.dots(&facts, &self.tour.progress);
@@ -489,11 +519,10 @@ impl Subline {
                     crate::action::ModKey::Super => "Super",
                     crate::action::ModKey::Alt => "Alt",
                 };
+                let ways = subline_tutorial::ways(step, &bindings, main, &self.settings, facts.grid);
                 let how = match &step.action {
-                    Some(action) => {
-                        let ways = subline_tutorial::how(action, &bindings, main, &self.settings);
-                        if ways.is_empty() { words.unbound.clone() } else { ways.join(" · ") }
-                    }
+                    Some(_) if ways.is_empty() => words.unbound.clone(),
+                    Some(_) => ways.join(" · "),
                     None => String::new(),
                 };
                 let main_key = self.keys.mod_key != crate::action::ModKey::Alt;
@@ -508,15 +537,12 @@ impl Subline {
                 Content { title: walk.chapter().title().to_owned(), dots, text: words.all_done.clone(), how: String::new(), buttons, passed: false, keys: None, main_key }
             }
         };
+        self.tour.made_from = Some(made_from);
+        // Where it lies is known before it is drawn: a press may come first.
+        self.tour.drawn = self.tour.output.clone().and_then(|o| self.displays.index(&o)).and_then(|i| self.here(i)).map(|here| card(&content, &here, &mut self.paint).rect);
         if self.tour.content.as_ref() != Some(&content) {
-            // Where it lies is known before it is drawn: a press may come first.
-            if let Some(here) = self.tour.output.clone().and_then(|o| self.displays.index(&o)).and_then(|i| self.here(i)) {
-                self.tour.drawn = Some(card(&content, &here, &mut self.paint).rect);
-            }
             self.tour.content = Some(content);
-            if let Some(output) = self.tour.output.clone() {
-                self.queue_redraw(&output);
-            }
+            self.request_redraw();
         }
     }
 
@@ -531,8 +557,11 @@ impl Subline {
     }
 
     pub fn tour_state(&mut self) -> Option<TutorialState> {
+        let facts = self.tour_facts();
         let walk = self.tour.walk.as_ref()?;
+        let met = walk.met(&facts);
         let content = self.tour.content.clone()?;
+        let bound = !content.how.is_empty() && content.how != subline_tutorial::words().unbound;
         let output = self.tour.output.clone()?;
         let here = self.displays.index(&output).and_then(|i| self.here(i))?;
         let card = card(&content, &here, &mut self.paint);
@@ -543,11 +572,13 @@ impl Subline {
             step: walk.step().map(|s| s.id.clone()),
             passed: content.passed,
             hidden: self.tour.hidden,
+            met,
             dots: [content.dots.iter().filter(|(done, _)| *done).count(), content.dots.len()],
             text: content.text,
             how: content.how,
+            bound,
             rect: local(card.rect),
-            buttons: card.buttons.into_iter().map(|(b, r)| CaptureButton { name: b.name().into(), rect: local(r) }).collect(),
+            buttons: card.buttons.into_iter().map(|(b, r)| ButtonRect { name: b.name().into(), rect: local(r) }).collect(),
         })
     }
 }

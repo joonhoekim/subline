@@ -1,13 +1,15 @@
 # The tour, chapter by chapter (docs/design/tutorial.md). A step names the action it teaches;
 # the card shows that action's keys and gestures as the person's settings bind them, so no key
-# or gesture is written here. `done` is what the shell's state must come to (or change by)
-# since the step began; `read` steps have none and wait for "Next".
+# or gesture is written here, in the words either. `done` is what the shell's state must come to
+# (or change by) since the step began; `read` steps have none and wait for "Next".
 #
+#   action: a name of the action table, or a key's "grid:<n>"
+#   with: more actions taught with it, each shown with its name and key
 #   done: "view:home|overview|ribbon" (or "view:!overview", away from it), "whole", "panel:control-center|notifications",
-#         "detail", "osk", "capture", "picker", "more:windows",
-#         "changed:focused|workspace|width|maximized|hangul|place"
+#         "detail", "osk", "!osk", "default", "capture", "picker", "more:windows",
+#         "changed:focused|workspace|grid|width|maximized|hangul|place|arrangement"
 #   figure: "keys" draws the direction keys as bound, the step's own lit
-#   needs: "touch", "keyboard", "grid", "ribbon" (not grid), "displays", "recorder"
+#   needs: "grid", "ribbon" (not grid)
 #
 # Adding or changing an action or a gesture: change the steps here too. The tests check every
 # action is taught or skipped below with a reason, and walk every step.
@@ -22,16 +24,16 @@ id = "why"
 figure = "keys"
 read = true
 needs = ["grid"]
-ko = "subline의 창은 겹치지 않고 공간에 놓여요. 디스플레이마다 격자가 있고, 격자는 칸으로, 칸은 다시 타일로 나뉘어요. 창은 자리로 기억하고 방향으로 찾아가요. 그래서 키도 방향이에요: I·J·K·L이 위·왼쪽·아래·오른쪽."
-en = "In subline windows never pile up: they lie in space. Each display has a grid, the grid has cells, a cell is split into tiles. A window is remembered by its place and reached by direction, so the keys are directions too: I, J, K, L for up, left, down, right."
+ko = "subline의 창은 겹치지 않고 공간에 놓여요. 디스플레이마다 격자가 있고, 격자는 칸으로, 칸은 다시 타일로 나뉘어요. 창은 자리로 기억하고 방향으로 찾아가요. 그래서 키도 방향이에요: 그림의 네 키가 위·왼쪽·아래·오른쪽이에요."
+en = "In subline windows never pile up: they lie in space. Each display has a grid, the grid is divided into cells and each cell into tiles. You remember a window by where it is and reach it by direction, so the keys are directions too: the four keys in the picture go up, left, down and right."
 
 [[chapter.step]]
 id = "why-ribbon"
 figure = "keys"
 read = true
 needs = ["ribbon"]
-ko = "subline의 창은 겹치지 않고 공간에 놓여요. 창은 옆으로 늘어선 리본이고, 리본은 위아래로 쌓인 워크스페이스예요. 창은 자리로 기억하고 방향으로 찾아가요. 그래서 키도 방향이에요: I·J·K·L이 위·왼쪽·아래·오른쪽."
-en = "In subline windows never pile up: they lie in space. Windows stand side by side in a ribbon, ribbons are workspaces stacked up and down. A window is remembered by its place and reached by direction, so the keys are directions too: I, J, K, L for up, left, down, right."
+ko = "subline의 창은 겹치지 않고 공간에 놓여요. 창은 옆으로 나란히 서서 리본을 이루고, 리본 하나가 워크스페이스 하나예요. 워크스페이스는 위아래로 쌓여요. 창은 자리로 기억하고 방향으로 찾아가요. 그래서 키도 방향이에요: 그림의 네 키가 위·왼쪽·아래·오른쪽이에요."
+en = "In subline windows never pile up: they lie in space. Windows stand side by side in a ribbon, each ribbon is a workspace, and the workspaces are stacked up and down. You remember a window by where it is and reach it by direction, so the keys are directions too: the four keys in the picture go up, left, down and right."
 
 [[chapter.step]]
 id = "overview"
@@ -46,42 +48,42 @@ action = "overview-whole"
 needs = ["grid"]
 done = ["whole"]
 ko = "격자 전체를 한눈에 보세요. 칸마다 그 안의 타일이 보여요."
-en = "See the whole grid at once, each cell with its tiles."
+en = "Now see the whole grid at once, each cell with its tiles."
 
 [[chapter.step]]
 id = "back"
 done = ["view:!overview"]
-ko = "칸이나 창 하나를 눌러 그리로 들어가 보세요. Esc를 누를 때마다 줌아웃에서 한 단계씩 빠져나와요: 격자 전체에서 오버뷰로, 오버뷰에서 제자리로."
-en = "Tap a cell or a window to go into it. Each Esc steps back out of one zoom: from the whole grid to the overview, from the overview to where you were."
+ko = "칸이나 창 하나를 눌러 그리로 들어가 보세요. Esc는 한 번에 한 단계씩 나와요: 격자 전체에서 오버뷰로, 오버뷰에서 원래 자리로."
+en = "Tap a cell or a window to go into it. Esc backs out one level at a time: from the whole grid to the overview, from the overview to where you were."
 
 [[chapter]]
 id = "tiles"
-ko = "타일과 방향"
-en = "Tiles and directions"
+ko = "창과 방향"
+en = "Windows and directions"
 
 [[chapter.step]]
 id = "split"
 action = "terminal"
 done = ["more:windows"]
 needs = ["grid"]
-ko = "터미널을 열어 보세요. 칸이 나뉘어 새 창이 그 자리를 반 가져가요."
-en = "Open a terminal. The cell splits and the new window takes half of it."
+ko = "터미널을 열어 보세요. 빈 칸이면 새 창이 칸을 채우고, 창이 있으면 칸이 나뉘어 새 창이 반을 가져가요."
+en = "Open a terminal. In an empty cell the new window fills it; otherwise the cell splits and the new window takes half."
 
 [[chapter.step]]
 id = "split-again"
 action = "terminal"
 done = ["more:windows"]
 needs = ["grid"]
-ko = "하나 더 열어 보세요. 타일이 또 나뉘어요."
-en = "Open one more. A tile splits again."
+ko = "하나 더 열어 보세요. 지금 타일이 다시 반으로 나뉘어요."
+en = "Open one more. The tile at hand splits in half again."
 
 [[chapter.step]]
 id = "open"
 action = "terminal"
 done = ["more:windows"]
 needs = ["ribbon"]
-ko = "터미널을 열어 보세요. 새 창은 리본에서 지금 창 옆에 놓여요."
-en = "Open a terminal. The new window stands next to this one on the ribbon."
+ko = "터미널을 열어 보세요. 새 창은 리본에서 지금 창 옆에 서요."
+en = "Open a terminal. The new window stands next to the current one on the ribbon."
 
 [[chapter.step]]
 id = "open-again"
@@ -96,24 +98,32 @@ id = "left"
 figure = "keys"
 action = "focus-column-left"
 done = ["changed:focused"]
-ko = "왼쪽 창으로 가 보세요. 오른쪽은 L이에요."
-en = "Go to the window on the left. Right is L."
+ko = "왼쪽 창으로 가 보세요."
+en = "Go to the window on the left."
+
+[[chapter.step]]
+id = "size"
+action = "cycle-column-width"
+with = ["widen-column", "narrow-column"]
+done = ["changed:width"]
+ko = "창 크기를 바꿔 보세요. 한 키는 정해 둔 크기들을 돌아가며 고르고, 다른 둘은 한 단계씩 넓히고 좁혀요."
+en = "Change the window's size. One key goes round a set of sizes, the other two widen and narrow it a step at a time."
 
 [[chapter.step]]
 id = "maximize"
 action = "maximize-tile"
 needs = ["grid"]
 done = ["changed:maximized"]
-ko = "지금 타일로 칸을 가득 채워 보세요."
-en = "Let this tile fill its cell."
+ko = "지금 타일이 칸을 가득 채우게 해 보세요."
+en = "Let the tile at hand fill its cell."
 
 [[chapter.step]]
 id = "restore"
 action = "maximize-tile"
 needs = ["grid"]
 done = ["changed:maximized"]
-ko = "다시 하면 타일들이 돌아와요."
-en = "Again, and the tiles come back."
+ko = "한 번 더 하면 타일들이 제자리로 돌아와요."
+en = "Once more, and the tiles go back to their places."
 
 [[chapter.step]]
 id = "down"
@@ -121,8 +131,8 @@ figure = "keys"
 action = "focus-workspace-down"
 done = ["changed:workspace"]
 needs = ["grid"]
-ko = "아래로 가 보세요. 칸 안의 타일을 지나 칸 끝에 이르면 아래 칸으로 넘어가요. 칸이 바뀔 때까지요."
-en = "Go down. Through the tiles of the cell, and past its edge into the cell below. Until the cell changes."
+ko = "아래로 가 보세요. 칸 안에 위아래로 놓인 타일이 있으면 그것을 지나고, 칸 끝에 이르면 아래 칸으로 넘어가요. 칸이 바뀔 때까지 가 보세요."
+en = "Go down: through any tiles stacked in the cell, then past its edge into the cell below. Keep going until the cell changes."
 
 [[chapter.step]]
 id = "down-ribbon"
@@ -147,15 +157,44 @@ figure = "keys"
 action = "move-column-to-workspace-down"
 done = ["changed:place"]
 ko = "Shift를 더하면 창을 데리고 가요. 창을 아래로 데려가 보세요."
-en = "With Shift the window comes along. Take the window down."
+en = "Add Shift and the window comes with you. Take the window down."
 
 [[chapter.step]]
-id = "width"
-action = "cycle-column-width"
+id = "default"
+action = "focus-default-workspace"
+done = ["default"]
+needs = ["grid"]
+ko = "어디 있는지 모르겠으면 기본 칸(격자의 가운데)으로 돌아와요. 돌아와 보세요."
+en = "Lost? Come back to the default cell, the middle of the grid. Try it."
+
+[[chapter.step]]
+id = "default-ribbon"
+action = "focus-default-workspace"
+done = ["default"]
 needs = ["ribbon"]
-done = ["changed:width"]
-ko = "창 폭을 바꿔 보세요."
-en = "Change the window's width."
+ko = "어디 있는지 모르겠으면 기본 워크스페이스로 돌아와요. 돌아와 보세요."
+en = "Lost? Come back to the default workspace. Try it."
+
+[[chapter.step]]
+id = "other-grid"
+action = "grid:2"
+done = ["changed:grid"]
+ko = "격자는 여러 개예요. 두 번째 격자로 가 보세요. 스트립 왼쪽의 격자 번호를 눌러도 돼요."
+en = "There are several grids. Go to the second one; the grid numbers on the left of the strip take you there too."
+
+[[chapter.step]]
+id = "first-grid"
+action = "grid:1"
+done = ["changed:grid"]
+ko = "첫 격자로 돌아와 보세요. 격자마다 번호 키가 하나씩 있어요."
+en = "Come back to the first grid. Each grid has a number key of its own."
+
+[[chapter.step]]
+id = "arrange"
+action = "overview"
+done = ["changed:arrangement"]
+ko = "오버뷰에서는 창을 길게 누른 채 끌어 다른 자리로 옮겨요. 오버뷰를 열고 창 하나를 옮겨 보세요."
+en = "In the overview, hold a window and drag it somewhere else. Open the overview and move one."
 
 [[chapter]]
 id = "screen"
@@ -165,15 +204,15 @@ en = "The screen"
 [[chapter.step]]
 id = "strip"
 read = true
-ko = "맨 위 줄은 스트립이에요. 왼쪽은 홈과 격자들, 오른쪽은 상태와 시계예요. 터치 화면 아래의 핸들은 홈과 독으로 가는 손잡이예요."
-en = "The top line is the strip: home and the grids on the left, status and the clock on the right. On a touchscreen the handle at the bottom leads to home and the dock."
+ko = "맨 위 줄은 스트립이에요. 왼쪽에 홈과 격자들, 오른쪽에 상태와 시계가 있어요. 터치 화면에서는 아래쪽 핸들로 홈과 독을 불러요."
+en = "The top line is the strip: home and the grids on the left, status and the clock on the right. On a touchscreen the handle at the bottom brings up home and the dock."
 
 [[chapter.step]]
 id = "home"
 action = "home"
 done = ["view:home"]
-ko = "홈을 열어 보세요. 앱을 찾고 여는 곳이에요. 여기서 연 앱도 지금 칸을 나눠 들어가요."
-en = "Open home, where apps are found and opened. An app opened here splits its way into the cell too."
+ko = "홈을 열어 보세요. 앱을 찾고 여는 곳이에요. 여기서 연 앱도 터미널처럼 지금 자리에 놓여요."
+en = "Open home, where you find and open apps. An app opened here takes its place just as the terminal did."
 
 [[chapter]]
 id = "top"
@@ -185,7 +224,7 @@ id = "notifications"
 action = "notifications"
 done = ["panel:notifications"]
 ko = "알림을 열어 보세요. 달력과 미디어도 여기 있어요."
-en = "Open the notifications; the calendar and media are there too."
+en = "Open the notifications. The calendar and media are there too."
 
 [[chapter.step]]
 id = "control"
@@ -197,8 +236,8 @@ en = "Open control center."
 [[chapter.step]]
 id = "detail"
 done = ["detail"]
-ko = "타일 하나를 길게 누르면 자세히가 열려요. 해 보세요."
-en = "Hold a tile to open its details. Try it."
+ko = "control center의 타일 하나를 길게 누르면 자세한 설정이 열려요. 해 보세요."
+en = "Hold a tile in control center to open its details. Try it."
 
 [[chapter]]
 id = "keyboard"
@@ -209,20 +248,29 @@ en = "The keyboard"
 id = "osk"
 action = "toggle-keyboard"
 done = ["osk"]
-ko = "화상 키보드를 불러 보세요. 입력란을 누르면 저절로도 올라와요. 터치 화면이 아니면 control center의 키보드 타일로 켜요."
-en = "Call up the on-screen keyboard. It also comes up by itself on a text field. Without a touchscreen, control center's Keyboard tile turns it on."
+ko = "화상 키보드를 꺼내 보세요. 입력란을 누르면 저절로도 올라와요. 터치 화면이 아니면 키보드를 꺼내고 넣는 단계는 건너뛰어도 돼요."
+en = "Bring out the on-screen keyboard. It also comes up by itself on a text field. Without a touchscreen you can skip bringing it out and putting it away."
 
 [[chapter.step]]
 id = "hangul"
 done = ["changed:hangul"]
-ko = "한글과 영문을 바꿔 보세요: 한/영 키, 또는 화상 키보드의 언어 키."
-en = "Switch between Hangul and Latin: the Hangul key, or the keyboard's language key."
+ko = "한글과 영문을 바꿔 보세요: 한/영 키(기본으로 오른쪽 Alt), 또는 화상 키보드의 언어 키."
+en = "Switch between Hangul and Latin: the Hangul key (right Alt by default), or the on-screen keyboard's language key."
+
+[[chapter.step]]
+id = "osk-away"
+action = "toggle-keyboard"
+done = ["!osk"]
+ko = "화상 키보드를 다시 넣어 보세요."
+en = "Put the on-screen keyboard away."
 
 [[chapter.step]]
 id = "keys"
+action = "close-window"
+with = ["power-menu"]
 read = true
-ko = "물리 키보드로는 거의 모든 동작을 할 수 있어요. 단축키는 설정 앱의 단축키 페이지에서 보고 바꿔요."
-en = "Nearly everything can be done from a keyboard. The settings app's Shortcuts page lists and changes the keys."
+ko = "물리 키보드로는 거의 모든 동작을 할 수 있어요. 창 닫기와 전원 메뉴도 키 하나예요. 모든 단축키는 설정 앱의 단축키 페이지에서 보고 바꿔요."
+en = "Nearly everything can be done from a keyboard, closing a window and the power menu too. The settings app's Shortcuts page lists every key and changes them."
 
 [[chapter]]
 id = "tools"
@@ -233,29 +281,29 @@ en = "Tools"
 id = "capture"
 action = "screenshot"
 read = true
-ko = "화면 캡처: 끌어서 영역, 창을 눌러 그 창, 아래 막대로 화면 전체나 영상. 찍은 것은 클립보드에 들어가요. control center 위쪽의 카메라 단추로도 열어요."
-en = "Screen capture: drag for a region, tap a window for it, the bar below for the whole screen or a video. What is taken goes on the clipboard. The camera button at the top of control center opens it too."
+ko = "화면 캡처: 끌어서 영역, 창을 눌러 그 창, 아래 막대로 화면 전체나 영상을 찍어요. 사진은 클립보드에 들어가고 영상은 파일로 남아요. control center 위쪽의 카메라 단추로도 열어요."
+en = "Screen capture: drag for a region, tap a window for that window, or use the bar below for the whole screen or a video. Pictures go on the clipboard, videos are saved as files. The camera button at the top of control center opens it too."
 
 [[chapter.step]]
 id = "window"
 action = "screenshot-window"
 read = true
 ko = "지금 창만 바로 찍어 클립보드에 넣을 수도 있어요."
-en = "The window at hand alone can be taken straight to the clipboard."
+en = "Or take just the window at hand straight to the clipboard."
 
 [[chapter.step]]
 id = "picker"
 action = "pick-color"
 read = true
-ko = "컬러 피커: 화면의 한 픽셀의 색을 돋보기로 골라 복사해요. control center 위쪽의 스포이트 단추로도 열어요."
-en = "Colour picker: pick one pixel's colour with a magnifier and copy it. The eyedropper button at the top of control center opens it too."
+ko = "컬러 피커: 돋보기로 화면의 픽셀 하나를 골라 그 색을 복사해요. control center 위쪽의 스포이트 단추로도 열어요."
+en = "Colour picker: choose one pixel on the screen with a magnifier and copy its colour. The eyedropper button at the top of control center opens it too."
 
 [[chapter.step]]
 id = "clipboard"
 action = "clipboard"
 read = true
-ko = "클립보드 기록: 복사했던 글을 다시 골라 붙여 넣어요. 스트립의 클립보드 아이콘으로도 열어요."
-en = "Clipboard history: pick something copied earlier to paste it again. The clipboard icon on the strip opens it too."
+ko = "클립보드 기록: 전에 복사한 글을 다시 골라 붙여 넣어요. 스트립의 클립보드 아이콘으로도 열어요."
+en = "Clipboard history: pick something you copied earlier and paste it again. The clipboard icon on the strip opens it too."
 
 [[chapter]]
 id = "settings"
@@ -265,30 +313,25 @@ en = "Settings and looks"
 [[chapter.step]]
 id = "where"
 read = true
-ko = "모양 묶음, 손맛, 단축키와 제스처는 설정 앱에서 바꿔요. 이 둘러보기도 설정 앱의 둘러보기 페이지에서 언제든 다시 할 수 있어요."
-en = "Looks, feel, shortcuts and gestures are changed in the settings app. This tour can be taken again any time from its Tour page."
+ko = "모양 묶음과 손맛 같은 것은 설정 앱에서 바꿔요. 이 둘러보기도 설정 앱의 둘러보기 페이지에서 언제든 다시 할 수 있어요."
+en = "Looks, feel and the rest are changed in the settings app. You can take this tour again any time from its Tour page there."
 
 # Actions the tour does not teach, and why.
 [skip]
 focus-column-right = "the other way of focus-column-left"
-move-column-left = "a step further than moving focus; the shortcuts page has it"
+move-column-left = "a step further than moving focus; the overview's drag and the shortcuts page have it"
 move-column-right = "as move-column-left"
 move-column-to-workspace-up = "the other way of move-column-to-workspace-down"
 move-window-to-display-left = "needs a second display"
 move-window-to-display-right = "needs a second display"
 move-window-to-display-up = "needs a second display"
 move-window-to-display-down = "needs a second display"
-widen-column = "cycle-column-width teaches the width"
-narrow-column = "cycle-column-width teaches the width"
-focus-default-workspace = "a shortcut for coming back, nothing new to see"
 toggle-fullscreen = "the apps' own fullscreen is the same"
-close-window = "as in every desktop"
 toggle-dock = "home and the handle show the dock"
 restart = "for the shell's own updates"
 cycle-windows = "Alt+Tab, as in every desktop"
 cycle-windows-back = "Alt+Tab, as in every desktop"
 lock = "seen at a glance (the owner: no tour for login and lock)"
 suspend = "seen at a glance"
-power-menu = "control center's power button shows it"
 toggle-shaders = "a way out of a broken shader, not a feature to try"
 tutorial = "this tour"

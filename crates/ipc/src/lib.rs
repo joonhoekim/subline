@@ -208,7 +208,7 @@ pub struct CaptureState {
     /// The window a tap would take, lit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub under: Option<[i32; 4]>,
-    pub buttons: Vec<CaptureButton>,
+    pub buttons: Vec<ButtonRect>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -237,14 +237,20 @@ pub struct TutorialState {
     /// Out of the way while capture mode or the colour picker is up.
     #[serde(default)]
     pub hidden: bool,
-    /// Steps behind, steps in the chapter.
+    /// The step's state is what it waits for, whether or not it has been shown long enough.
+    #[serde(default)]
+    pub met: bool,
+    /// Steps of the chapter done, steps in the chapter (those that apply).
     pub dots: [usize; 2],
     pub text: String,
-    /// How the step's action is done: keys and gestures, as bound.
+    /// How the step's action is done: keys and gestures, as bound; words saying none is bound
+    /// when `bound` is false.
     pub how: String,
+    #[serde(default)]
+    pub bound: bool,
     pub rect: [i32; 4],
-    /// close, next, skip, next-chapter.
-    pub buttons: Vec<CaptureButton>,
+    /// close, contents, back, next, skip, done.
+    pub buttons: Vec<ButtonRect>,
 }
 
 /// The colour picker while it is up.
@@ -263,7 +269,7 @@ pub struct PickerState {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rows: Vec<PickerRow>,
     /// close, and while the result is shown its copy buttons by format.
-    pub buttons: Vec<CaptureButton>,
+    pub buttons: Vec<ButtonRect>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -273,9 +279,11 @@ pub struct PickerRow {
     pub copied: bool,
 }
 
+/// A button of the shell's own (capture mode's bar, the colour picker's, the tour's card),
+/// where it is on its display.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CaptureButton {
-    /// display, all, photo, video, save, stop, close.
+pub struct ButtonRect {
+    /// What the surface calls it: capture mode's display, all, photo, video, save, stop, close.
     pub name: String,
     pub rect: [i32; 4],
 }

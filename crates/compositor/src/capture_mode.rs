@@ -17,7 +17,7 @@ use smithay::{
 };
 use subline_gesture::TouchEvent;
 use subline_i18n::tr;
-use subline_ipc::{CaptureButton, CaptureKind, CaptureState};
+use subline_ipc::{ButtonRect, CaptureKind, CaptureState};
 
 use crate::{
     look::pal,
@@ -385,7 +385,7 @@ impl CaptureMode {
             save: open.save,
             rect: open.rect.map(|r| local(rounded(r))),
             under: open.under.map(local),
-            buttons: open.bar(here).1.into_iter().map(|(b, r)| CaptureButton { name: b.name().into(), rect: local(r) }).collect(),
+            buttons: open.bar(here).1.into_iter().map(|(b, r)| ButtonRect { name: b.name().into(), rect: local(r) }).collect(),
         })
     }
 }

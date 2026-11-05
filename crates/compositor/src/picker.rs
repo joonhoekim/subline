@@ -18,7 +18,7 @@ use smithay::{
 use subline_color::picked::{FORMATS, write, write_all};
 use subline_gesture::TouchEvent;
 use subline_i18n::tr;
-use subline_ipc::{CaptureButton, PickerRow, PickerState};
+use subline_ipc::{ButtonRect, PickerRow, PickerState};
 
 use crate::{
     look::pal,
@@ -464,7 +464,7 @@ impl Picker {
                 Stage::Picking => open.color(),
             },
             rows,
-            buttons: open.buttons(here).into_iter().map(|(b, r)| CaptureButton { name: b.name(), rect: local(r) }).collect(),
+            buttons: open.buttons(here).into_iter().map(|(b, r)| ButtonRect { name: b.name(), rect: local(r) }).collect(),
         })
     }
 }

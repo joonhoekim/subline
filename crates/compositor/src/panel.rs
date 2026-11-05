@@ -659,6 +659,12 @@ impl Subline {
         })
     }
 
+    /// Whether the panel out on `here`'s display lies over `at`: what is drawn under it there
+    /// (the tour's card) does not take that finger.
+    pub fn panel_covers(&mut self, here: &Here, at: Point<f64, Logical>) -> bool {
+        self.with_panel(here, false, |panel, cx, kit, paint, _| panel.kind.is_some_and(|kind| panel.rect(kind, cx, kit, paint).is_some_and(|r| r.to_f64().contains(at))))
+    }
+
     /// `f` with the panel of the display at hand.
     pub(crate) fn with_panel_here<T>(&mut self, f: impl FnOnce(&mut Panel, &mut Cx, &mut PageKit, &mut Paint) -> T) -> Option<T> {
         let here = self.here_at_hand()?;

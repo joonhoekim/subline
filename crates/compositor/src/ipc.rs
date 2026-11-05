@@ -368,7 +368,7 @@ impl Subline {
             Request::ChooseShare { .. } | Request::PickColor => unreachable!("answered later"),
             Request::Tutorial(command) => {
                 match command {
-                    subline_ipc::TutorialCommand::Start(None) => self.tour_start(None),
+                    subline_ipc::TutorialCommand::Start(None) => self.tour_start(),
                     subline_ipc::TutorialCommand::Start(Some(id)) => {
                         let (chapter, step) = subline_tutorial::place(&id).ok_or_else(|| format!("no chapter or step {id}"))?;
                         self.tour_start_at(chapter, step);

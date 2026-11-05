@@ -33,8 +33,10 @@ pub struct Step {
     pub id: String,
     ko: String,
     en: String,
-    /// The action it teaches, by its name in the action table.
+    /// The action it teaches, by its name in the action table (or a key's `grid:<n>`).
     pub action: Option<String>,
+    /// Actions taught with it, each shown with its name.
+    pub with: Vec<String>,
     pub done: Vec<Cond>,
     /// Read and "Next": nothing to do.
     pub read: bool,
@@ -53,8 +55,11 @@ pub enum Cond {
     Panel(String),
     Detail,
     Osk,
+    NotOsk,
     Capture,
     Picker,
+    /// At the default workspace (in grid mode the default cell).
+    Default,
     /// More windows than when the step began.
     MoreWindows,
     Changed(Fact),
@@ -69,17 +74,17 @@ pub enum Fact {
     Hangul,
     /// The window that had the focus is in another workspace or cell.
     Place,
+    /// Another grid on the same display.
+    Grid,
+    /// A window is somewhere else among the windows: another cell, workspace or order.
+    Arrangement,
 }
 
 /// What a step needs to mean anything; without it, it is passed over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Need {
-    Touch,
-    Keyboard,
     Grid,
     Ribbon,
-    Displays,
-    Recorder,
 }
 
 impl Cond {
@@ -96,12 +101,16 @@ impl Cond {
                 "maximized" => Fact::Maximized,
                 "hangul" => Fact::Hangul,
                 "place" => Fact::Place,
+                "grid" => Fact::Grid,
+                "arrangement" => Fact::Arrangement,
                 _ => return None,
             }),
             None => match text {
                 "whole" => Cond::Whole,
                 "detail" => Cond::Detail,
                 "osk" => Cond::Osk,
+                "!osk" => Cond::NotOsk,
+                "default" => Cond::Default,
                 "capture" => Cond::Capture,
                 "picker" => Cond::Picker,
                 _ => return None,
@@ -119,11 +128,15 @@ impl Cond {
             Cond::Panel(p) => now.panel.as_deref() == Some(p),
             Cond::Detail => now.detail,
             Cond::Osk => now.osk,
+            Cond::NotOsk => !now.osk,
+            Cond::Default => now.default,
             Cond::Capture => now.capture,
             Cond::Picker => now.picker,
             Cond::MoreWindows => now.windows > then.windows,
             Cond::Changed(Fact::Focused) => now.focused.is_some() && now.focused != then.focused,
-            Cond::Changed(Fact::Workspace) => now.workspace != then.workspace,
+            Cond::Changed(Fact::Workspace) => now.display == then.display && now.workspace.0 == then.workspace.0 && now.workspace.1 != then.workspace.1,
+            Cond::Changed(Fact::Grid) => now.display == then.display && now.workspace.0 != then.workspace.0,
+            Cond::Changed(Fact::Arrangement) => now.arrangement.iter().any(|(id, at)| then.arrangement.iter().any(|(was, before)| was == id && before != at)),
             Cond::Changed(Fact::Width) => now.focused == then.focused && now.width != then.width,
             Cond::Changed(Fact::Maximized) => now.maximized != then.maximized,
             Cond::Changed(Fact::Hangul) => now.hangul != then.hangul,
@@ -135,24 +148,16 @@ impl Cond {
 impl Need {
     fn parse(text: &str) -> Option<Need> {
         Some(match text {
-            "touch" => Need::Touch,
-            "keyboard" => Need::Keyboard,
             "grid" => Need::Grid,
             "ribbon" => Need::Ribbon,
-            "displays" => Need::Displays,
-            "recorder" => Need::Recorder,
             _ => return None,
         })
     }
 
-    fn met(self, facts: &Facts) -> bool {
+    fn met(self, grid: bool) -> bool {
         match self {
-            Need::Touch => facts.touch,
-            Need::Keyboard => facts.keyboard,
-            Need::Grid => facts.grid,
-            Need::Ribbon => !facts.grid,
-            Need::Displays => facts.displays > 1,
-            Need::Recorder => facts.recorder,
+            Need::Grid => grid,
+            Need::Ribbon => !grid,
         }
     }
 }
@@ -172,18 +177,21 @@ pub struct Facts {
     pub picker: bool,
     pub windows: usize,
     pub focused: Option<u64>,
+    /// The display at hand.
+    pub display: Option<usize>,
     /// The grid at hand and its active workspace (in grid mode its cell).
     pub workspace: (usize, usize),
+    /// The active workspace is the default one.
+    pub default: bool,
+    /// Every window of the grid at hand, by id: its workspace and its place in it.
+    pub arrangement: Vec<(u64, (usize, usize))>,
     /// Where the focused window lies: its grid and workspace.
     pub place: Option<(usize, usize)>,
-    /// The focused column's width, as IPC names it.
+    /// The focused column's width, or in grid mode the focused tile's share of its split.
     pub width: Option<String>,
     pub maximized: bool,
+    /// Workspaces in grid mode: steps for the other modes are passed over, and the other way.
     pub grid: bool,
-    pub touch: bool,
-    pub keyboard: bool,
-    pub displays: usize,
-    pub recorder: bool,
 }
 
 #[derive(Deserialize)]
@@ -207,6 +215,8 @@ struct StepData {
     ko: String,
     en: String,
     action: Option<String>,
+    #[serde(default)]
+    with: Vec<String>,
     #[serde(default)]
     done: Vec<String>,
     #[serde(default)]
@@ -246,10 +256,13 @@ fn parse(text: &str) -> Result<(Vec<Chapter>, BTreeMap<String, String>), Vec<Str
             if s.done.is_empty() != s.read {
                 problems.push(format!("{}.{}: a step is read or has something to do, one of the two", c.id, s.id));
             }
-            if let Some(action) = &s.action
-                && subline_config::Action::get(action).is_none()
-            {
-                problems.push(format!("{}.{}: no action {action}", c.id, s.id));
+            for action in s.action.iter().chain(&s.with) {
+                if !is_action(action) {
+                    problems.push(format!("{}.{}: no action {action}", c.id, s.id));
+                }
+            }
+            if !s.with.is_empty() && s.action.is_none() {
+                problems.push(format!("{}.{}: with goes with an action", c.id, s.id));
             }
             if s.ko.trim().is_empty() || s.en.trim().is_empty() {
                 problems.push(format!("{}.{}: a text in each language", c.id, s.id));
@@ -262,11 +275,16 @@ fn parse(text: &str) -> Result<(Vec<Chapter>, BTreeMap<String, String>), Vec<Str
                     false
                 }
             };
-            steps.push(Step { id: s.id, ko: s.ko, en: s.en, action: s.action, done, read: s.read, needs, keys });
+            steps.push(Step { id: s.id, ko: s.ko, en: s.en, action: s.action, with: s.with, done, read: s.read, needs, keys });
         }
         chapters.push(Chapter { id: c.id, ko: c.ko, en: c.en, steps });
     }
     if problems.is_empty() { Ok((chapters, data.skip)) } else { Err(problems) }
+}
+
+/// An action's name, or a key's `grid:<n>` (the grids have no action of their own).
+fn is_action(name: &str) -> bool {
+    subline_config::Action::get(name).is_some() || name.strip_prefix("grid:").is_some_and(|n| n.parse::<usize>().is_ok_and(|n| n >= 1))
 }
 
 fn tour() -> &'static Tour {
@@ -319,8 +337,9 @@ impl Step {
         local(&self.ko, &self.en)
     }
 
-    pub fn applies(&self, facts: &Facts) -> bool {
-        self.needs.iter().all(|n| n.met(facts))
+    /// Whether it means anything in this workspace mode.
+    pub fn applies(&self, grid: bool) -> bool {
+        self.needs.iter().all(|n| n.met(grid))
     }
 
     pub fn done(&self, then: &Facts, now: &Facts) -> bool {
@@ -333,8 +352,8 @@ impl Step {
 pub enum Stage {
     /// At it; the facts and the time when it began.
     Step(Facts, Instant),
-    /// Just done, shown so until then.
-    Passed(Instant),
+    /// Just done, shown so until then; whether it was done here and not found done.
+    Passed(Instant, bool),
     /// Past the last step of the last chapter.
     End,
 }
@@ -350,6 +369,10 @@ pub struct Walk {
     pub chapter: usize,
     pub step: usize,
     pub stage: Stage,
+    /// The step was found done when it came: it goes on unmarked.
+    already: bool,
+    /// Come back to with "Back": one found done waits until it is undone and done again.
+    returned: bool,
 }
 
 impl Walk {
@@ -360,7 +383,7 @@ impl Walk {
 
     /// At step `step` of `chapter`, or the first after it that applies.
     pub fn start_at(chapter: usize, step: usize, facts: &Facts, now: Instant) -> Walk {
-        let mut walk = Walk { chapter, step, stage: Stage::End };
+        let mut walk = Walk { chapter, step, stage: Stage::End, already: false, returned: false };
         walk.forward((chapter, step), true, facts, now);
         walk
     }
@@ -377,11 +400,22 @@ impl Walk {
     fn at(&mut self, (chapter, step): (usize, usize), facts: &Facts, now: Instant) {
         (self.chapter, self.step) = (chapter, step);
         self.stage = Stage::Step(facts.clone(), now);
+        self.already = chapters()[chapter].steps[step].done(facts, facts);
+        self.returned = false;
+    }
+
+    /// Whether the step at hand is done by the shell as it is now, shown long enough or not.
+    pub fn met(&self, facts: &Facts) -> bool {
+        match &self.stage {
+            Stage::Step(then, _) => self.chapter().steps[self.step].done(then, facts),
+            Stage::Passed(..) => true,
+            Stage::End => false,
+        }
     }
 
     /// To the first step that applies from `from` on (`from` itself if `with`), or the end.
     fn forward(&mut self, from: (usize, usize), with: bool, facts: &Facts, now: Instant) {
-        let found = places().filter(|&p| if with { p >= from } else { p > from }).find(|&(c, s)| chapters()[c].steps[s].applies(facts));
+        let found = places().filter(|&p| if with { p >= from } else { p > from }).find(|&(c, s)| chapters()[c].steps[s].applies(facts.grid));
         match found {
             Some(place) => self.at(place, facts, now),
             None => self.stage = Stage::End,
@@ -392,11 +426,15 @@ impl Walk {
     /// moved on; `Passed` comes once for each step done.
     pub fn tick(&mut self, facts: &Facts, now: Instant) -> bool {
         match &self.stage {
-            Stage::Step(then, since) if now.duration_since(*since) >= SHOWN && self.chapter().steps[self.step].done(then, facts) => {
-                self.stage = Stage::Passed(now);
+            Stage::Step(..) if !self.met(facts) => {
+                (self.already, self.returned) = (false, false);
+                false
+            }
+            Stage::Step(_, since) if now.duration_since(*since) >= SHOWN && !(self.returned && self.already) => {
+                self.stage = Stage::Passed(now, !self.already);
                 true
             }
-            Stage::Passed(at) if now.duration_since(*at) >= PASSED => {
+            Stage::Passed(at, _) if now.duration_since(*at) >= PASSED => {
                 self.forward((self.chapter, self.step), false, facts, now);
                 true
             }
@@ -415,22 +453,23 @@ impl Walk {
     pub fn back(&mut self, facts: &Facts, now: Instant) {
         let here = (self.chapter, self.step);
         let end = self.stage == Stage::End;
-        if let Some(place) = places().rev().filter(|&p| end || p < here).find(|&(c, s)| chapters()[c].steps[s].applies(facts)) {
+        if let Some(place) = places().rev().filter(|&p| end || p < here).find(|&(c, s)| chapters()[c].steps[s].applies(facts.grid)) {
             self.at(place, facts, now);
+            self.returned = true;
         }
     }
 
     /// Whether there is a step to go back to.
     pub fn can_go_back(&self, facts: &Facts) -> bool {
         let here = (self.chapter, self.step);
-        self.stage == Stage::End || places().filter(|&p| p < here).any(|(c, s)| chapters()[c].steps[s].applies(facts))
+        self.stage == Stage::End || places().filter(|&p| p < here).any(|(c, s)| chapters()[c].steps[s].applies(facts.grid))
     }
 
     /// The chapter's steps that apply: done (in `progress`), and which is shown.
     pub fn dots(&self, facts: &Facts, progress: &Progress) -> Vec<(bool, bool)> {
         let chapter = self.chapter();
         (0..chapter.steps.len())
-            .filter(|&i| chapter.steps[i].applies(facts))
+            .filter(|&i| chapter.steps[i].applies(facts.grid))
             .map(|i| (progress.has(&chapter.id, &chapter.steps[i].id), self.stage != Stage::End && i == self.step))
             .collect()
     }
@@ -468,11 +507,14 @@ impl Progress {
         Some(progress)
     }
 
+    /// Written whole beside it and moved over it: cut off halfway, the old one stays.
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        std::fs::write(path, serde_json::to_string_pretty(self).unwrap_or_default())
+        let new = path.with_extension("json.new");
+        std::fs::write(&new, serde_json::to_string_pretty(self).unwrap_or_default())?;
+        std::fs::rename(&new, path)
     }
 
     pub fn mark(&mut self, chapter: &str, step: &str) {
@@ -486,41 +528,68 @@ impl Progress {
         self.done.iter().any(|d| d.split_once('.') == Some((chapter, step)))
     }
 
-    /// Every step of the chapter done.
-    pub fn chapter_done(&self, chapter: &Chapter) -> bool {
-        chapter.steps.iter().all(|s| self.has(&chapter.id, &s.id))
+    /// Every step of the chapter that applies (in grid mode or not) done.
+    pub fn chapter_done(&self, chapter: &Chapter, grid: bool) -> bool {
+        chapter.steps.iter().filter(|s| s.applies(grid)).all(|s| self.has(&chapter.id, &s.id))
     }
 
-    /// Steps done, of all.
-    pub fn count(&self) -> (usize, usize) {
-        let all = places().count();
-        (places().filter(|&(c, s)| self.has(&chapters()[c].id, &chapters()[c].steps[s].id)).count(), all)
+    /// Steps done, of all that apply.
+    pub fn count(&self, grid: bool) -> (usize, usize) {
+        let mine: Vec<(usize, usize)> = places().filter(|&(c, s)| chapters()[c].steps[s].applies(grid)).collect();
+        (mine.iter().filter(|&&(c, s)| self.has(&chapters()[c].id, &chapters()[c].steps[s].id)).count(), mine.len())
     }
 
-    /// The first step not done, or the first.
-    pub fn next_place(&self) -> (usize, usize) {
-        places().find(|&(c, s)| !self.has(&chapters()[c].id, &chapters()[c].steps[s].id)).unwrap_or((0, 0))
+    /// The first step that applies not done, or the first.
+    pub fn next_place(&self, grid: bool) -> (usize, usize) {
+        places().filter(|&(c, s)| chapters()[c].steps[s].applies(grid)).find(|&(c, s)| !self.has(&chapters()[c].id, &chapters()[c].steps[s].id)).unwrap_or((0, 0))
     }
 }
 
 /// The ways `action` is done, as the person's settings bind them: its keys (`bindings` as
-/// combo and action, `main` the Mod key's name) and its gestures.
-pub fn how(action: &str, bindings: &[(String, String)], main: &str, settings: &subline_config::Settings) -> Vec<String> {
+/// combo and action, `main` the Mod key's name) and its gestures. In grid mode a gesture to the
+/// column beside moves to the cell beside, not to the tile: not told there.
+pub fn how(action: &str, bindings: &[(String, String)], main: &str, settings: &subline_config::Settings, grid: bool) -> Vec<String> {
     let mut ways: Vec<String> = Vec::new();
-    if let Some((combo, _)) = bindings.iter().find(|(_, a)| a == action) {
-        ways.push(combo.split('+').map(|p| if p.eq_ignore_ascii_case("mod") { main } else { p }).collect::<Vec<_>>().join("+"));
+    if let Some(combo) = key(action, bindings, main) {
+        ways.push(combo);
     }
     if settings.flag("shell.edges")
         && let Some(edge) = edge(action)
     {
         ways.push(edge);
     }
-    for (key, text) in gestures() {
-        if settings.choice(key) == action {
-            ways.push(text);
+    let beside = grid && matches!(action, "focus-column-left" | "focus-column-right");
+    for knob in subline_config::KNOBS.iter().filter(|k| k.key.starts_with("gestures.")) {
+        if !beside && settings.choice(knob.key) == action {
+            ways.push(knob.title());
         }
     }
     ways
+}
+
+/// The first key bound to `action`, its Mod named `main`.
+fn key(action: &str, bindings: &[(String, String)], main: &str) -> Option<String> {
+    let (combo, _) = bindings.iter().find(|(_, a)| a == action)?;
+    Some(combo.split('+').map(|p| if p.eq_ignore_ascii_case("mod") { main } else { p }).collect::<Vec<_>>().join("+"))
+}
+
+/// The ways `step` is done, as the card tells them. A step teaching several actions names each
+/// with its key.
+pub fn ways(step: &Step, bindings: &[(String, String)], main: &str, settings: &subline_config::Settings, grid: bool) -> Vec<String> {
+    let Some(action) = &step.action else { return Vec::new() };
+    if step.with.is_empty() {
+        return how(action, bindings, main, settings, grid);
+    }
+    std::iter::once(action)
+        .chain(&step.with)
+        .filter_map(|a| {
+            let key = key(a, bindings, main)?;
+            Some(match subline_config::Action::get(a) {
+                Some(named) => format!("{} {key}", named.label()),
+                None => key,
+            })
+        })
+        .collect()
 }
 
 /// A key of the direction keys' figure, in logical pixels from its corner.
@@ -596,23 +665,6 @@ fn edge(action: &str) -> Option<String> {
     })
 }
 
-fn gestures() -> [(&'static str, String); 12] {
-    [
-        ("gestures.three.left", tr!("tutorial-gesture-three-left")),
-        ("gestures.three.right", tr!("tutorial-gesture-three-right")),
-        ("gestures.three.up", tr!("tutorial-gesture-three-up")),
-        ("gestures.three.down", tr!("tutorial-gesture-three-down")),
-        ("gestures.three.pinch_in", tr!("tutorial-gesture-three-pinch-in")),
-        ("gestures.three.pinch_out", tr!("tutorial-gesture-three-pinch-out")),
-        ("gestures.four.left", tr!("tutorial-gesture-four-left")),
-        ("gestures.four.right", tr!("tutorial-gesture-four-right")),
-        ("gestures.four.up", tr!("tutorial-gesture-four-up")),
-        ("gestures.four.down", tr!("tutorial-gesture-four-down")),
-        ("gestures.four.pinch_in", tr!("tutorial-gesture-four-pinch-in")),
-        ("gestures.four.pinch_out", tr!("tutorial-gesture-four-pinch-out")),
-    ]
-}
-
 /// The card's own words.
 pub fn words() -> Words {
     Words {
@@ -649,7 +701,7 @@ mod tests {
     use super::*;
 
     fn facts() -> Facts {
-        Facts { view: "ribbon".into(), windows: 1, focused: Some(1), place: Some((0, 0)), displays: 1, ..Facts::default() }
+        Facts { view: "ribbon".into(), windows: 1, focused: Some(1), place: Some((0, 0)), display: Some(0), ..Facts::default() }
     }
 
     #[test]
@@ -673,7 +725,7 @@ mod tests {
     /// its step fails here.
     #[test]
     fn every_action_is_taught_or_skipped() {
-        let taught: Vec<&str> = chapters().iter().flat_map(|c| &c.steps).filter_map(|s| s.action.as_deref()).collect();
+        let taught: Vec<&str> = chapters().iter().flat_map(|c| &c.steps).flat_map(|s| s.action.iter().chain(&s.with)).map(String::as_str).collect();
         for action in subline_config::ACTIONS {
             let skipped = tour().skip.get(action.name).is_some_and(|why| !why.trim().is_empty());
             assert!(taught.contains(&action.name) || skipped, "{} is neither in a step of steps.toml nor in its [skip] with a reason", action.name);
@@ -741,6 +793,44 @@ mod tests {
         moved.place = Some((0, 1));
         assert!(Cond::Changed(Fact::Place).met(&then, &moved));
         assert!(Cond::View("ribbon".into()).met(&then, &then));
+        let below = Facts { workspace: (0, 1), ..then.clone() };
+        assert!(Cond::Changed(Fact::Workspace).met(&then, &below));
+        let elsewhere = Facts { display: Some(1), workspace: (1, 1), ..then.clone() };
+        assert!(!Cond::Changed(Fact::Workspace).met(&then, &elsewhere), "the hand on another display is no move down");
+        assert!(!Cond::Changed(Fact::Grid).met(&then, &elsewhere));
+        assert!(Cond::Changed(Fact::Grid).met(&then, &Facts { workspace: (1, 0), ..then.clone() }));
+        let two = Facts { arrangement: vec![(1, (0, 0)), (2, (0, 1))], ..then.clone() };
+        let traded = Facts { arrangement: vec![(2, (0, 0)), (1, (0, 1))], ..then.clone() };
+        let more = Facts { arrangement: vec![(1, (0, 0)), (2, (0, 1)), (3, (0, 2))], ..then.clone() };
+        assert!(Cond::Changed(Fact::Arrangement).met(&two, &traded));
+        assert!(!Cond::Changed(Fact::Arrangement).met(&two, &more), "a window added moves none");
+    }
+
+    #[test]
+    fn a_step_found_done_goes_on_unmarked_and_one_gone_back_to_waits() {
+        let keyboard = chapter("keyboard").unwrap();
+        let mut f = facts();
+        let t = Instant::now();
+        let mut walk = Walk::start(keyboard, &f, t);
+        assert_eq!(walk.step().unwrap().id, "osk");
+        f.osk = true;
+        assert!(walk.tick(&f, t + SHOWN));
+        assert_eq!(walk.stage, Stage::Passed(t + SHOWN, true), "done here: kept as done");
+        assert!(walk.tick(&f, t + SHOWN + PASSED));
+        assert_eq!(walk.step().unwrap().id, "hangul");
+        walk.back(&f, t);
+        assert_eq!(walk.step().unwrap().id, "osk");
+        assert!(!walk.tick(&f, t + SHOWN * 3), "back at a step already done, it stays to be seen");
+        f.osk = false;
+        assert!(!walk.tick(&f, t + SHOWN * 3));
+        f.osk = true;
+        assert!(walk.tick(&f, t + SHOWN * 3), "undone and done again");
+        let space = chapter("space").unwrap();
+        let (c, s) = place("space.back").unwrap();
+        let mut skipped = Walk::start_at(c, s, &facts(), t);
+        assert_eq!(skipped.chapter, space);
+        assert!(skipped.tick(&facts(), t + SHOWN));
+        assert_eq!(skipped.stage, Stage::Passed(t + SHOWN, false), "away from the overview already: on, not done");
     }
 
     #[test]
@@ -778,10 +868,10 @@ mod tests {
     fn steps_that_need_what_is_not_there_are_passed_over() {
         let windows = chapter("tiles").unwrap();
         let ribbon = facts();
-        let ids = |f: &Facts| chapters()[windows].steps.iter().filter(|s| s.applies(f)).map(|s| s.id.clone()).collect::<Vec<_>>();
-        assert!(ids(&ribbon).contains(&"width".to_owned()) && !ids(&ribbon).contains(&"maximize".to_owned()) && !ids(&ribbon).contains(&"split".to_owned()));
+        let ids = |f: &Facts| chapters()[windows].steps.iter().filter(|s| s.applies(f.grid)).map(|s| s.id.clone()).collect::<Vec<_>>();
+        assert!(ids(&ribbon).contains(&"open".to_owned()) && !ids(&ribbon).contains(&"maximize".to_owned()) && !ids(&ribbon).contains(&"split".to_owned()));
         let grid = Facts { grid: true, ..facts() };
-        assert!(!ids(&grid).contains(&"width".to_owned()) && ids(&grid).contains(&"maximize".to_owned()));
+        assert!(!ids(&grid).contains(&"open".to_owned()) && ids(&grid).contains(&"maximize".to_owned()));
     }
 
     #[test]
@@ -798,12 +888,21 @@ mod tests {
         let back = Progress::load(&path).unwrap();
         assert_eq!(back.done.len(), 1);
         assert!(back.offered);
-        assert_eq!(back.next_place(), (0, 1));
-        assert!(!back.chapter_done(space));
+        assert_eq!(back.next_place(true), (0, 2), "the ribbon's step passed over in grid mode");
+        assert!(!back.chapter_done(space, true));
+        let (done, all) = back.count(true);
+        assert_eq!(done, 1);
+        assert_eq!(all, places().filter(|&(c, s)| chapters()[c].steps[s].applies(true)).count(), "of the steps that apply");
+        assert_eq!(back.count(false).0, 0, "the grid's why is not the ribbon's");
+        std::fs::write(&path, r#"{"done":["space.why","space.overview","space.whole","space.back"],"offered":true}"#).unwrap();
+        let grid = Progress::load(&path).unwrap();
+        assert!(grid.chapter_done(space, true), "every step there is in grid mode");
+        assert!(!grid.chapter_done(space, false));
         std::fs::write(&path, r#"{"done":["space"],"offered":true}"#).unwrap();
         let old = Progress::load(&path).unwrap();
-        assert!(old.chapter_done(space), "a chapter id of before is all its steps");
-        assert_eq!(old.next_place(), (1, 0));
+        assert!(old.chapter_done(space, false), "a chapter id of before is all its steps");
+        assert_eq!(old.next_place(true), (1, 0));
+        assert!(!path.with_extension("json.new").exists(), "written beside and moved over");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -811,11 +910,19 @@ mod tests {
     fn how_reads_the_persons_keys_and_gestures() {
         let settings = subline_config::Settings::default();
         let bindings = vec![("Mod+O".to_owned(), "overview".to_owned())];
-        let ways = how("overview", &bindings, "Super", &settings);
+        let ways = how("overview", &bindings, "Super", &settings, false);
         assert_eq!(ways[0], "Super+O");
         assert!(ways.len() >= 2, "the edge and the four fingers too: {ways:?}");
         let off = subline_config::Settings::parse("version = 1\n[shell]\nedges = false\n[gestures.four]\nup = \"none\"\npinch_in = \"none\"\n").0;
-        assert_eq!(how("overview", &bindings, "Alt", &off), ["Alt+O"]);
-        assert!(how("pick-color", &[], "Super", &settings).is_empty());
+        assert_eq!(how("overview", &bindings, "Alt", &off, false), ["Alt+O"]);
+        assert!(how("pick-color", &[], "Super", &settings, false).is_empty());
+        let left = vec![("Mod+J".to_owned(), "focus-column-left".to_owned())];
+        assert!(how("focus-column-left", &left, "Super", &settings, false).len() > 1, "the fingers' way to the column beside");
+        assert_eq!(how("focus-column-left", &left, "Super", &settings, true), ["Super+J"], "in grid mode the fingers go to the cell beside");
+        let size = chapters().iter().flat_map(|c| &c.steps).find(|s| s.id == "size").unwrap();
+        let keys: Vec<(String, String)> = [("Mod+R", "cycle-column-width"), ("Mod+Equal", "widen-column"), ("Mod+Minus", "narrow-column")].map(|(c, a)| (c.to_owned(), a.to_owned())).into();
+        let told = super::ways(size, &keys, "Super", &settings, true);
+        assert_eq!(told.len(), 3);
+        assert!(told[0].ends_with(" Super+R") && told[1].ends_with(" Super+Equal"), "each with its name: {told:?}");
     }
 }

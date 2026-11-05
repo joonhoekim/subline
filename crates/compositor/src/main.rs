@@ -291,7 +291,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let restore = state.settings.flag("session.restore");
         state.session_start(restore);
     }
-    if !greeter {
+    // A nested run shares the person's state: the offer is the session's to make.
+    if !greeter && !state.caps.nested {
         state.tour_offer();
     }
 

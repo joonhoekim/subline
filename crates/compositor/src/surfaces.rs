@@ -477,7 +477,9 @@ impl Subline {
             Chooser => here.is_some_and(|here| self.chooser.claims(&here.output, event)),
             Capture => here.is_some_and(|here| self.capture_mode.claims(&here.output, event)),
             Picker => here.is_some_and(|here| self.picker.claims(&here.output, event)),
-            Tour => here.is_some_and(|here| self.tour.claims(here, event)),
+            Tour => here.is_some_and(|here| {
+                self.tour.claims(here, event) && !matches!(event, TouchEvent::Down { x, y, .. } if self.panel_covers(here, here.at(x, y)))
+            }),
             Banner => here.is_some_and(|here| self.banner_claims(here, event)),
             Panel => here.is_some_and(|here| self.displays.list[here.display].desk.shell.panel.claims(event)),
             Osk => self.osk_claims(event),

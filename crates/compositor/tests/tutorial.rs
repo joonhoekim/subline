@@ -34,6 +34,12 @@ fn code(name: &str) -> u32 {
         "right" => 106,
         "escape" => 1,
         "return" => 28,
+        "minus" => 12,
+        "equal" => 13,
+        k if k.len() == 1 && k.as_bytes()[0].is_ascii_digit() => match k.as_bytes()[0] - b'0' {
+            0 => 11,
+            n => 1 + n as u32,
+        },
         k if k.len() == 1 => {
             let row = "qwertyuiop";
             let mid = "asdfghjkl";
@@ -72,6 +78,25 @@ fn key_of(c: &Compositor, action: &str) -> Option<String> {
     }
 }
 
+/// Presses `combo` until the step at hand is done (a cell's tiles before its edge), each press
+/// let settle first: the card is judged and shown long enough when the shell is still.
+fn press_until_done(c: &Compositor, chapter: &str, step: &str, combo: &str) {
+    for n in 1..=6 {
+        press(c, combo);
+        c.wait_still();
+        let now = c.state().tutorial;
+        if now.as_ref().is_none_or(|t| t.met || t.passed || t.chapter != chapter || t.step.as_deref() != Some(step)) {
+            return;
+        }
+        assert!(n < 6, "{chapter}.{step}: {combo} pressed {n} times and the step is not done: {now:?}");
+    }
+}
+
+fn cell_size(c: &Compositor) -> usize {
+    let state = c.state();
+    state.workspaces.get(state.active_workspace).map_or(0, |w| w.columns.len())
+}
+
 /// Does what the step at hand asks, the way a person would.
 fn act(c: &Compositor, chapter: &str, step: &str, card: &TutorialState, windows: &mut Vec<TestWindow>) {
     let action = subline_tutorial::chapters().iter().find(|ch| ch.id == chapter).and_then(|ch| ch.steps.iter().find(|s| s.id == step)).and_then(|s| s.action.clone());
@@ -79,39 +104,22 @@ fn act(c: &Compositor, chapter: &str, step: &str, card: &TutorialState, windows:
     if read {
         return tap_button(c, "next");
     }
-    if let Some(action) = &action {
-        match key_of(c, action) {
-            Some(combo) if action == "terminal" => {
-                // The machine's terminal is not for a test: a window comes as one would.
-                assert!(card.how.contains(&combo.replace("Mod", "Super")), "the card shows {combo}: {}", card.how);
-                let app = format!("test.tour{}", windows.len());
-                let w = TestWindow::open(&c.wayland, &app, 0xff3366cc);
-                wait_for("its first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
-                windows.push(w);
-                return;
-            }
-            Some(combo) => {
-                assert!(card.how.contains(&combo.replace("Mod", "Super")), "the card shows {combo}: {}", card.how);
-                // As a person does: again while it has not come (through a cell's tiles to its edge).
-                for _ in 0..4 {
-                    press(c, &combo);
-                    let moved = (0..30).any(|_| {
-                        std::thread::sleep(std::time::Duration::from_millis(100));
-                        c.state().tutorial.is_none_or(|t| t.passed || t.step != card.step || t.chapter != chapter)
-                    });
-                    if moved {
-                        return;
-                    }
-                }
-                return;
-            }
-            None => {
-                assert!(!card.how.is_empty(), "{chapter}.{step}: some way of doing {action} is shown");
-                return c.action(serde_json::from_value(serde_json::Value::String(action.clone())).unwrap());
-            }
-        }
-    }
     match (chapter, step) {
+        ("tiles", "arrange") => {
+            // The overview's way in is told; the drag itself is the overview's tests'.
+            let combo = key_of(c, "overview").expect("a key for the overview");
+            assert!(card.how.contains(&combo.replace("Mod", "Super")), "the card shows {combo}: {}", card.how);
+            press(c, &combo);
+            c.wait_still();
+            for way in [subline_ipc::Action::MoveColumnLeft, subline_ipc::Action::MoveColumnRight, subline_ipc::Action::MoveColumnToWorkspaceDown] {
+                c.action(way);
+                c.wait_still();
+                if c.state().tutorial.is_none_or(|t| t.met || t.passed || t.step.as_deref() != Some(step)) {
+                    return;
+                }
+            }
+            panic!("{chapter}.{step}: a window moved neither way: {:?}", c.state().tutorial);
+        }
         ("space", "back") => {
             for _ in 0..3 {
                 if c.state().view != subline_ipc::View::Overview {
@@ -120,16 +128,41 @@ fn act(c: &Compositor, chapter: &str, step: &str, card: &TutorialState, windows:
                 press(c, "Escape");
                 c.wait_still();
             }
+            return;
         }
         ("top", "detail") => {
             let tile = c.cc().tiles.first().map(|t| format!("tile:{}", t.name)).expect("a tile");
             c.wait_still();
-            c.cc_hold(&tile);
+            return c.cc_hold(&tile);
         }
         ("keyboard", "hangul") => {
             c.send(Request::KeyTap { code: 122 });
+            return;
         }
-        _ => panic!("the test does not know how to do {chapter}.{step}"),
+        _ => {}
+    }
+    let Some(action) = &action else { panic!("the test does not know how to do {chapter}.{step}") };
+    match key_of(c, action) {
+        Some(combo) if action == "terminal" => {
+            // The machine's terminal is not for a test: a window comes as one would.
+            assert!(card.how.contains(&combo.replace("Mod", "Super")), "the card shows {combo}: {}", card.how);
+            let (grid, before) = (c.state().grid.is_some(), cell_size(c));
+            let app = format!("test.tour{}", windows.len());
+            let w = TestWindow::open(&c.wayland, &app, 0xff3366cc);
+            wait_for("its first buffer", || (w.drawn_width.load(Ordering::Relaxed) > 0).then_some(()));
+            if grid {
+                wait_for("the cell split for it", || (cell_size(c) == before + 1).then_some(()));
+            }
+            windows.push(w);
+        }
+        Some(combo) => {
+            assert!(card.how.contains(&combo.replace("Mod", "Super")), "the card shows {combo}: {}", card.how);
+            press_until_done(c, chapter, step, &combo);
+        }
+        None => {
+            assert!(card.bound, "{chapter}.{step}: some way of doing {action} is shown: {}", card.how);
+            c.action(serde_json::from_value(serde_json::Value::String(action.clone())).unwrap());
+        }
     }
 }
 
@@ -165,11 +198,25 @@ fn walk(c: &Compositor) {
     }
 }
 
+/// Every step that applies was done, none only passed: the progress file has them all.
+fn all_kept(c: &Compositor, grid: bool) {
+    let progress = subline_tutorial::Progress::load(&c.dir().join("subline/tutorial.json")).expect("the progress file");
+    let (done, all) = progress.count(grid);
+    let missing: Vec<String> = subline_tutorial::chapters()
+        .iter()
+        .flat_map(|ch| ch.steps.iter().filter(|s| s.applies(grid)).map(move |s| (ch, s)))
+        .filter(|(ch, s)| !progress.has(&ch.id, &s.id))
+        .map(|(ch, s)| format!("{}.{}", ch.id, s.id))
+        .collect();
+    assert_eq!(done, all, "not kept as done: {missing:?}");
+}
+
 #[test]
 fn every_chapter_walks_in_the_grid() {
     let c = Compositor::start_with("1280x800", 0, &[], &[]);
     c.wait_still();
     walk(&c);
+    all_kept(&c, true);
 }
 
 #[test]
@@ -177,6 +224,7 @@ fn every_chapter_walks_on_a_ribbon() {
     let c = Compositor::start_configured("1280x800", 0, FIXED);
     c.wait_still();
     walk(&c);
+    all_kept(&c, false);
 }
 
 #[test]
@@ -220,6 +268,11 @@ fn the_action_starts_it_where_it_was_left_and_closes_it() {
     c.send(Request::Key { code: 1, pressed: false });
     wait_for("capture mode gone", || c.state().capture.is_none().then_some(()));
     wait_for("the card back", || c.state().tutorial.filter(|t| !t.hidden));
+    c.action(subline_ipc::Action::PickColor);
+    wait_for("the card out of the colour picker's way", || c.state().tutorial.filter(|t| t.hidden));
+    c.send(Request::Key { code: 1, pressed: true });
+    c.send(Request::Key { code: 1, pressed: false });
+    wait_for("the card back after the picker", || c.state().tutorial.filter(|t| !t.hidden));
     assert_eq!(tools.buttons.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["close", "contents", "back", "next"]);
     tap_button(&c, "back");
     let before = wait_for("back a step, into the chapter before", || c.state().tutorial.filter(|t| t.chapter != "tools"));
@@ -235,4 +288,24 @@ fn the_action_starts_it_where_it_was_left_and_closes_it() {
     c.send(Request::Tutorial(TutorialCommand::Start(Some("tiles.left".into()))));
     wait_for("one step alone", || c.state().tutorial.filter(|t| t.chapter == "tiles" && t.step.as_deref() == Some("left")));
     assert!(y > top + height / 2 && y + h <= top + height, "at the bottom of the work area: {:?}", tools.rect);
+}
+
+#[test]
+fn alt_enter_is_left_to_a_field_of_the_shells() {
+    let c = Compositor::start_with("1280x800", 0, &[], &[]);
+    c.send(Request::Tutorial(TutorialCommand::Start(Some("tools.capture".into()))));
+    card(&c);
+    c.action(subline_ipc::Action::Home);
+    wait_for("home", || (c.state().view == subline_ipc::View::Home).then_some(()));
+    c.wait_still();
+    press(&c, "a");
+    c.wait_still();
+    press(&c, "Alt+Return");
+    c.wait_still();
+    assert_eq!(card(&c).step.as_deref(), Some("capture"), "home's search had the keys");
+    // The search let go, home (the empty cell's) has no field.
+    press(&c, "Escape");
+    c.wait_still();
+    press(&c, "Alt+Return");
+    wait_for("Alt+Enter, the card's again", || c.state().tutorial.filter(|t| t.step.as_deref() == Some("window")));
 }
