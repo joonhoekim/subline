@@ -64,8 +64,14 @@ fn a_move_shows_the_grids_map_with_the_cell_come_to_lit() {
         compositor.wait_still();
         keep(&compositor, name);
         let shot = compositor.screenshot();
-        assert_eq!(shot.pixel(cell_middle(&map, cell, (2, 1))), ACCENT, "{size}: the cell come to");
-        assert_ne!(shot.pixel(cell_middle(&map, cell, (1, 1))), ACCENT, "{size}: the cell left");
+        // The screen is a frame round its cell, over the tiles: its top edge a pixel above the cell.
+        let frame_top = |at| {
+            let (x, y) = cell_middle(&map, cell, at);
+            (x, y - cell.1 as usize / 2 - 1)
+        };
+        assert_eq!(shot.pixel(frame_top((2, 1))), ACCENT, "{size}: the cell come to");
+        assert_ne!(shot.pixel(cell_middle(&map, cell, (2, 1))), ACCENT, "{size}: framed, not filled");
+        assert_ne!(shot.pixel(frame_top((1, 1))), ACCENT, "{size}: the cell left");
         assert_eq!(display(&compositor).move_maps, 1, "{size}");
     }
 }

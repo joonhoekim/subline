@@ -280,9 +280,7 @@ impl Tour {
                 let (w, h) = shape.size;
                 match shape.kind {
                     subline_tutorial::ShapeKind::Frame => {
-                        for (loc, size) in [((0, 0), (w, 2)), ((0, h - 2), (w, 2)), ((0, 0), (2, h)), ((w - 2, 0), (2, h))] {
-                            elements.extend(paint.rounded(size.into(), 0, pal().white, scale).shell(renderer, at + Point::from(loc), scale, 1.0));
-                        }
+                        elements.extend(paint.ring((w, h).into(), 4, 2, pal().white, scale).shell(renderer, at, scale, 1.0));
                     }
                     kind => {
                         let (fill, radius) = match kind {

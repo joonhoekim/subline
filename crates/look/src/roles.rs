@@ -104,7 +104,7 @@ roles! {
     "home" "scrim" HomeScrim: |p| p.scrim;
     "home" "label_shadow" HomeLabelShadow: |p| p.scrim;
     "moves" "bg" MovesBg: |p| alpha(darken(p.ground, 0.6), 158);
-    "moves" "used" MovesUsed: |p| alpha(p.lit, 87);
+    "moves" "used" MovesUsed: |p| alpha(p.lit, 150);
     "moves" "idle" MovesIdle: |p| alpha(p.lit, 31);
     "windows" "shadow" WindowsShadow: |p| alpha(p.scrim, 90);
     "windows" "pip_handle" WindowsPipHandle: |p| alpha(p.dim, 230);

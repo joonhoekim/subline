@@ -170,14 +170,39 @@ impl MoveMap {
         let first = view.cells[0].loc;
         let step = (view.cell.w + CELL_GAP, view.cell.h + CELL_GAP);
         let lit = Point::from((first.x + (view.lit.0 * step.0 as f64).round() as i32, first.y + (view.lit.1 * step.1 as f64).round() as i32));
-        elements.extend(paint.rounded(view.cell, CELL_RADIUS, [r, g, b, 255], scale).shell(renderer, lit, scale, alpha));
-        let used = |i: usize| cx.layout.workspaces().get(i).is_some_and(|w| !w.columns().is_empty());
+        // The screen: a frame round the cell it is on, over the tiles.
+        let ring = Size::from((view.cell.w + 2 * FRAME, view.cell.h + 2 * FRAME));
+        elements.extend(paint.ring(ring, CELL_RADIUS + FRAME, FRAME, [r, g, b, 255], scale).shell(renderer, lit - Point::from((FRAME, FRAME)), scale, alpha));
         for (i, rect) in view.cells.iter().enumerate() {
-            elements.extend(paint.rounded(rect.size, CELL_RADIUS, if used(i) { role(Role::MovesUsed) } else { role(Role::MovesIdle) }, scale).shell(renderer, rect.loc, scale, alpha));
+            for tile in tiles_in(cx.layout, i, *rect) {
+                elements.extend(paint.rounded(tile.size, CELL_RADIUS.min(2), role(Role::MovesUsed), scale).shell(renderer, tile.loc, scale, alpha));
+            }
+            elements.extend(paint.rounded(rect.size, CELL_RADIUS, role(Role::MovesIdle), scale).shell(renderer, rect.loc, scale, alpha));
         }
         elements.extend(paint.rounded(view.rect.size, RADIUS, role(Role::MovesBg), scale).shell(renderer, view.rect.loc, scale, alpha));
         elements
     }
+}
+
+/// The frame of the cell the screen is on.
+const FRAME: i32 = 2;
+
+/// Cell `i`'s tiles as they lie, drawn within `rect` (a pixel in from its edge, a pixel apart).
+pub fn tiles_in<W: PartialEq + Clone>(layout: &Layout<W>, i: usize, rect: Rectangle<i32, Logical>) -> Vec<Rectangle<i32, Logical>> {
+    let Some(cell) = layout.workspaces().get(i) else { return Vec::new() };
+    let tiles = layout.tile_rects(cell);
+    // The tiles fill their cell: their extent is its size.
+    let (cw, ch) = tiles.iter().fold((1, 1), |(w, h), t| (w.max(t.x + t.w), h.max(t.y + t.h)));
+    let inner = Rectangle::<i32, Logical>::new((rect.loc.x + 2, rect.loc.y + 2).into(), (rect.size.w - 4, rect.size.h - 4).into());
+    let x = |v: i32| inner.loc.x + (v as f64 * inner.size.w as f64 / cw as f64).round() as i32;
+    let y = |v: i32| inner.loc.y + (v as f64 * inner.size.h as f64 / ch as f64).round() as i32;
+    tiles
+        .iter()
+        .map(|t| {
+            let (x0, y0, x1, y1) = (x(t.x), y(t.y), x(t.x + t.w), y(t.y + t.h));
+            Rectangle::new((x0 + 1, y0 + 1).into(), ((x1 - x0 - 2).max(1), (y1 - y0 - 2).max(1)).into())
+        })
+        .collect()
 }
 
 /// The grid a display left, still drawn where it was while the grid come to comes in over it.
@@ -313,6 +338,24 @@ mod tests {
         let mut layout = Layout::default();
         layout.set_mode(crate::layout::Mode::Grid { rows: 3, columns: 3 });
         layout
+    }
+
+    #[test]
+    fn a_cells_tiles_are_drawn_as_they_lie_within_it() {
+        let mut layout: Layout<u32> = Layout::default();
+        layout.set_mode(crate::layout::Mode::Grid { rows: 3, columns: 3 });
+        let at = layout.active_workspace();
+        layout.add_window(1, subline_layout::ColumnWidth::Half);
+        layout.add_window(2, subline_layout::ColumnWidth::Half);
+        layout.arrange(1600, 1000, crate::layout::bsp::Rect::new(0, 0, 1600, 1000));
+        let cell = Rectangle::new((100, 50).into(), (34, 21).into());
+        let tiles = tiles_in(&layout, at, cell);
+        assert_eq!(tiles.len(), 2);
+        let inside = |t: &Rectangle<i32, Logical>| t.loc.x >= 102 && t.loc.y >= 52 && t.loc.x + t.size.w <= 132 && t.loc.y + t.size.h <= 69;
+        assert!(tiles.iter().all(inside), "{tiles:?}");
+        assert!(tiles[0].loc.x + tiles[0].size.w < tiles[1].loc.x, "side by side, apart: {tiles:?}");
+        assert!(tiles.iter().all(|t| t.size.h >= 13), "each the cell's height: {tiles:?}");
+        assert!(tiles_in(&layout, at + 1, cell).is_empty());
     }
 
     fn now<'a>(layout: &'a Layout<Window>, motion: &'a (Motion, Motion), grid: usize) -> Now<'a> {
