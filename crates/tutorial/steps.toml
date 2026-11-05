@@ -257,12 +257,6 @@ read = true
 ko = "클립보드 기록: 복사했던 글을 다시 골라 붙여 넣어요. 스트립의 클립보드 아이콘으로도 열어요."
 en = "Clipboard history: pick something copied earlier to paste it again. The clipboard icon on the strip opens it too."
 
-[[chapter.step]]
-id = "remote"
-read = true
-ko = "원격 접속: 세션 안에서 wayvnc를 띄우면 다른 기계에서 보고 움직일 수 있어요. 붙어 있는 동안 스트립에 노란 표시가 서요."
-en = "Remote access: run wayvnc in the session to see and drive it from another machine. While one is connected the strip shows an amber mark."
-
 [[chapter]]
 id = "settings"
 ko = "설정과 꾸미기"
