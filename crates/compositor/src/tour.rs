@@ -51,7 +51,8 @@ const CHECK_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="28" he
 pub enum Button {
     Next,
     Skip,
-    NextChapter,
+    /// The settings app's Tour page: the chapters and their steps.
+    Contents,
     Close,
 }
 
@@ -60,7 +61,7 @@ impl Button {
         match self {
             Button::Next => "next",
             Button::Skip => "skip",
-            Button::NextChapter => "next-chapter",
+            Button::Contents => "contents",
             Button::Close => "close",
         }
     }
@@ -91,6 +92,8 @@ pub struct Tour {
     pressed: Option<Button>,
     /// Where the card was last drawn, in the space.
     drawn: Option<Rectangle<i32, Logical>>,
+    /// The chapter whose end was kept and gone on from.
+    ended: Option<usize>,
 }
 
 /// Where the card and its buttons lie.
@@ -299,6 +302,7 @@ impl Subline {
         self.tour.walk = Some(Walk::start_at(chapter, step, &facts, std::time::Instant::now()));
         self.tour.output = Some(output);
         self.tour.hold = None;
+        self.tour.ended = None;
         self.tour_tick(std::time::Instant::now());
         self.request_redraw();
     }
@@ -350,13 +354,9 @@ impl Subline {
                         walk.next(&facts, now);
                     }
                 }
-                Button::NextChapter => {
-                    let next = self.tour.walk.as_ref().map_or(0, |w| w.chapter + 1);
-                    if next < chapters().len() {
-                        self.tour_start(Some(next));
-                        return;
-                    }
-                    return self.tour_stop();
+                Button::Contents => {
+                    self.tour_stop();
+                    return self.open_settings(Some("tour"));
                 }
                 Button::Close => return self.tour_stop(),
             }
@@ -367,19 +367,23 @@ impl Subline {
         let facts = self.tour_facts();
         let Some(walk) = &mut self.tour.walk else { return };
         let before = walk.stage.clone();
-        if walk.tick(&facts, now) {
-            match &walk.stage {
-                Stage::Passed(..) => self.cue(crate::feedback::Cue::Tap),
-                Stage::End => {
-                    let path = Progress::path();
-                    let mut progress = Progress::load(&path).unwrap_or_default();
-                    progress.offered = true;
-                    progress.mark(&walk.chapter().id);
-                    if let Err(err) = progress.save(&path) {
-                        tracing::warn!(%err, "tour progress");
-                    }
-                }
-                Stage::Step(..) => {}
+        if walk.tick(&facts, now) && matches!(walk.stage, Stage::Passed(..)) {
+            self.cue(crate::feedback::Cue::Tap);
+        }
+        let Some(walk) = &self.tour.walk else { return };
+        if walk.stage == Stage::End && self.tour.ended != Some(walk.chapter) {
+            self.tour.ended = Some(walk.chapter);
+            let path = Progress::path();
+            let mut progress = Progress::load(&path).unwrap_or_default();
+            progress.offered = true;
+            progress.mark(&walk.chapter().id);
+            if let Err(err) = progress.save(&path) {
+                tracing::warn!(%err, "tour progress");
+            }
+            // On to the next chapter without asking; the last one ends on its card.
+            let next = walk.chapter + 1;
+            if next < chapters().len() {
+                return self.tour_start_at(next, 0);
             }
         }
         let Some(walk) = &self.tour.walk else { return };
@@ -402,15 +406,14 @@ impl Subline {
                     }
                     None => String::new(),
                 };
-                let buttons = if step.read { vec![(Button::Close, words.close.clone()), (Button::Next, words.next.clone())] } else { vec![(Button::Close, words.close.clone()), (Button::Skip, words.skip.clone())] };
+                let go = if step.read { (Button::Next, words.next.clone()) } else { (Button::Skip, words.skip.clone()) };
+                let buttons = vec![(Button::Contents, words.contents.clone()), (Button::Close, words.close.clone()), go];
                 let keys = step.keys.then(|| subline_tutorial::keys(&bindings, step.action.as_deref())).flatten();
                 Content { title: walk.chapter().title().to_owned(), dots: walk.dots(&facts), text: step.text().to_owned(), how, buttons, passed: matches!(walk.stage, Stage::Passed(..)), keys }
             }
             None => {
-                let (text, buttons) = match last {
-                    false => (words.chapter_done.clone(), vec![(Button::Close, words.close.clone()), (Button::NextChapter, words.next_chapter.clone())]),
-                    true => (words.all_done.clone(), vec![(Button::Close, words.close.clone())]),
-                };
+                let text = if last { words.all_done.clone() } else { words.chapter_done.clone() };
+                let buttons = vec![(Button::Contents, words.contents.clone()), (Button::Close, words.close.clone())];
                 Content { title: walk.chapter().title().to_owned(), dots: walk.dots(&facts), text, how: String::new(), buttons, passed: false, keys: None }
             }
         };

@@ -139,13 +139,14 @@ fn walk(c: &Compositor) {
     let mut seen = Vec::new();
     loop {
         let now = card(c);
+        if seen.last().is_some_and(|l: &String| !l.starts_with(&format!("{}.", now.chapter))) {
+            // A chapter done goes on to the next by itself.
+            let before = seen.last().unwrap().split('.').next().unwrap().to_owned();
+            seen.push(format!("{before}.end"));
+        }
         let Some(step) = now.step.clone() else {
             seen.push(format!("{}.end", now.chapter));
-            if now.buttons.iter().any(|b| b.name == "next-chapter") {
-                tap_button(c, "next-chapter");
-                wait_for(&format!("the chapter after {} ({seen:?})", now.chapter), || c.state().tutorial.filter(|t| t.chapter != now.chapter));
-                continue;
-            }
+            assert!(!now.buttons.iter().any(|b| b.name == "next"), "the last chapter ends on its card");
             break;
         };
         seen.push(format!("{}.{step}", now.chapter));
@@ -210,6 +211,7 @@ fn the_action_starts_it_where_it_was_left_and_closes_it() {
     let tools = card(&c);
     assert_eq!((tools.chapter.as_str(), tools.step.as_deref()), ("tools", Some("capture")));
     assert!(tools.how.contains("Super+Shift+S"), "{}", tools.how);
+    assert_eq!(tools.buttons.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["contents", "close", "next"]);
     let [_, y, _, h] = tools.rect;
     let [_, top, _, height] = c.state().work_area;
     c.send(Request::Tutorial(TutorialCommand::Start(Some("tiles.left".into()))));
