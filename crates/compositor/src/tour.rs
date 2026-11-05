@@ -1,7 +1,8 @@
 //! The tour's card (docs/design/tutorial.md): one card over the windows of the display it was
-//! started on, at the bottom of its work area, telling the step at hand and how its action is done as the
-//! person's settings bind it. The steps and their judging are `subline-tutorial`'s; this reads
-//! the shell into its facts once a frame while a tour is under way.
+//! started on, at the bottom of its work area, telling the step at hand, how its action is done
+//! as the person's settings bind it, and the direction keys where the step moves. The steps,
+//! their judging and the progress are `subline-tutorial`'s; this reads the shell into its facts
+//! once a frame while a tour is under way.
 
 use smithay::{
     backend::renderer::{ImportAll, ImportMem, Renderer},
@@ -22,12 +23,14 @@ use crate::{
     theme::{FONT, FONT_SMALL, RADIUS_LARGE},
 };
 
-const WIDTH: i32 = 520;
-const PAD: i32 = 16;
-const GAP: i32 = 6;
+const WIDTH: i32 = 640;
+const PAD: i32 = 18;
+const GAP: i32 = 8;
 const BUTTON: (i32, i32) = (96, 36);
+const CLOSE: i32 = 30;
 const MARGIN: i32 = 12;
-const ARROW: i32 = 12;
+const ARROW: i32 = 14;
+const DOT: i32 = 8;
 
 /// An arrow pointing `dir`, in `ink`.
 fn arrow_svg(dir: subline_tutorial::Dir, ink: [u8; 4]) -> String {
@@ -39,30 +42,36 @@ fn arrow_svg(dir: subline_tutorial::Dir, ink: [u8; 4]) -> String {
     };
     let [r, g, b, _] = ink;
     format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><g transform="rotate({turn} 6 6)" fill="none" stroke="rgb({r},{g},{b})" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 10.5V1.8M2.6 5.2 6 1.8l3.4 3.4"/></g></svg>"#
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14"><g transform="rotate({turn} 7 7)" fill="none" stroke="rgb({r},{g},{b})" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 12.4V2M3 6 7 2l4 4"/></g></svg>"#
     )
 }
 
-/// A step done: a green circled check where the buttons' row begins.
+/// A step done: a green circled check after the contents button.
 const CHECK: i32 = 28;
 const CHECK_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28"><circle cx="14" cy="14" r="13" fill="rgb(46,160,67)"/><path d="M8 14.5l4 4 8-9" fill="none" stroke="white" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>"#;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Button {
-    Next,
-    Skip,
-    /// The settings app's Tour page: the chapters and their steps.
-    Contents,
+    /// The ✕ at the top right.
     Close,
+    /// The settings app's Tour page: the chapters and their steps. Bottom left.
+    Contents,
+    /// The step before, across chapters. Bottom right, with the next.
+    Back,
+    /// On from a read step: it waits for this, so it is lit.
+    Next,
+    /// Past a step to do.
+    Skip,
 }
 
 impl Button {
     fn name(self) -> &'static str {
         match self {
+            Button::Close => "close",
+            Button::Contents => "contents",
+            Button::Back => "back",
             Button::Next => "next",
             Button::Skip => "skip",
-            Button::Contents => "contents",
-            Button::Close => "close",
         }
     }
 }
@@ -71,8 +80,8 @@ impl Button {
 #[derive(Debug, Clone, PartialEq)]
 struct Content {
     title: String,
-    /// Steps behind and steps in the chapter.
-    dots: (usize, usize),
+    /// The chapter's steps: done, and the one shown.
+    dots: Vec<(bool, bool)>,
     text: String,
     how: String,
     buttons: Vec<(Button, String)>,
@@ -84,6 +93,7 @@ struct Content {
 #[derive(Default)]
 pub struct Tour {
     walk: Option<Walk>,
+    progress: Progress,
     output: Option<Output>,
     content: Option<Content>,
     /// A finger on a button.
@@ -92,8 +102,6 @@ pub struct Tour {
     pressed: Option<Button>,
     /// Where the card was last drawn, in the space.
     drawn: Option<Rectangle<i32, Logical>>,
-    /// The chapter whose end was kept and gone on from.
-    ended: Option<usize>,
 }
 
 /// Where the card and its buttons lie.
@@ -104,6 +112,7 @@ struct Card {
     /// The words' width, less the keys'.
     inner: i32,
     keys_at: Point<i32, Logical>,
+    check_at: Point<i32, Logical>,
     buttons: Vec<(Button, Rectangle<i32, Logical>)>,
 }
 
@@ -116,8 +125,8 @@ fn card(content: &Content, here: &Here, paint: &mut crate::text::Paint) -> Card 
     let w = WIDTH.min(area.size.w - 2 * MARGIN);
     let figure = content.keys.as_ref().map_or((0, 0), |(_, size)| *size);
     let inner = w - 2 * PAD - if figure.0 > 0 { figure.0 + PAD } else { 0 };
-    let title_h = (FONT_SMALL * 1.25).ceil() as i32;
-    let text = paint.measure(&content.text, FONT, block(inner, 6));
+    let title_h = CLOSE;
+    let text = paint.measure(&content.text, FONT, block(inner, 8));
     let how = if content.how.is_empty() { (0, 0).into() } else { paint.measure(&content.how, FONT_SMALL, block(inner, 2)) };
     let words = text.h + if how.h > 0 { GAP + how.h } else { 0 };
     let h = PAD + title_h + GAP + words.max(figure.1) + PAD + BUTTON.1 + PAD;
@@ -126,16 +135,24 @@ fn card(content: &Content, here: &Here, paint: &mut crate::text::Paint) -> Card 
     let rect = Rectangle::new((x, y).into(), (w, h).into());
     let text_at = Point::from((x + PAD, y + PAD + title_h + GAP));
     let how_at = Point::from((x + PAD, text_at.y + text.h + GAP));
-    let n = content.buttons.len() as i32;
     let row = y + h - PAD - BUTTON.1;
-    let buttons = content
-        .buttons
-        .iter()
-        .enumerate()
-        .map(|(i, (b, _))| (*b, Rectangle::new((x + w - PAD - (n - i as i32) * BUTTON.0 - (n - 1 - i as i32) * GAP, row).into(), BUTTON.into())))
-        .collect();
+    let right: Vec<Button> = content.buttons.iter().map(|(b, _)| *b).filter(|b| matches!(b, Button::Back | Button::Next | Button::Skip)).collect();
+    let n = right.len() as i32;
+    let mut buttons = Vec::new();
+    for (b, _) in &content.buttons {
+        let r = match b {
+            Button::Close => Rectangle::new((x + w - PAD - CLOSE + 6, y + PAD - 6).into(), (CLOSE, CLOSE).into()),
+            Button::Contents => Rectangle::new((x + PAD, row).into(), BUTTON.into()),
+            _ => {
+                let i = right.iter().position(|r| r == b).unwrap_or(0) as i32;
+                Rectangle::new((x + w - PAD - (n - i) * BUTTON.0 - (n - 1 - i) * GAP, row).into(), BUTTON.into())
+            }
+        };
+        buttons.push((*b, r));
+    }
     let keys_at = Point::from((x + w - PAD - figure.0, text_at.y));
-    Card { rect, text_at, how_at, inner, keys_at, buttons }
+    let check_at = Point::from((x + PAD + BUTTON.0 + GAP + 4, row + (BUTTON.1 - CHECK) / 2));
+    Card { rect, text_at, how_at, inner, keys_at, check_at, buttons }
 }
 
 impl Tour {
@@ -205,37 +222,44 @@ impl Tour {
             for cap in caps {
                 let rect = Rectangle::new(card.keys_at + Point::from(cap.at), cap.size.into());
                 let ink = if cap.lit { pal().white } else { pal().dim };
-                let label = paint.label(&cap.label, FONT_SMALL, ink, scale);
-                elements.extend(label.shell(renderer, rect.loc + Point::from((6, 4)), scale, 1.0));
+                let label = paint.label(&cap.label, FONT, ink, scale);
+                elements.extend(label.shell(renderer, rect.loc + Point::from((7, 5)), scale, 1.0));
                 if let Some(dir) = cap.arrow {
-                    let arrow = paint.figure(0x6172_726f_7700 + dir as u64 * 2 + cap.lit as u64, scale, || Label::from_svg(&arrow_svg(dir, ink), (ARROW, ARROW).into(), scale));
-                    elements.extend(arrow.shell(renderer, rect.loc + Point::from((rect.size.w - ARROW - 5, rect.size.h - ARROW - 5)), scale, 1.0));
+                    let arrow = paint.figure(0x6172_726f_7710 + dir as u64 * 2 + cap.lit as u64, scale, || Label::from_svg(&arrow_svg(dir, ink), (ARROW, ARROW).into(), scale));
+                    elements.extend(arrow.shell(renderer, rect.loc + Point::from((rect.size.w - ARROW - 6, rect.size.h - ARROW - 6)), scale, 1.0));
                 }
-                elements.extend(paint.rounded(rect.size, 6, if cap.lit { pal().accent } else { pal().raised }, scale).shell(renderer, rect.loc, scale, 1.0));
+                elements.extend(paint.rounded(rect.size, 7, if cap.lit { pal().accent } else { pal().raised }, scale).shell(renderer, rect.loc, scale, 1.0));
             }
         }
-        for ((_, label), (_, rect)) in content.buttons.iter().zip(&card.buttons) {
-            let text = paint.label(label, FONT_SMALL, pal().white, scale);
+        for ((button, label), (_, rect)) in content.buttons.iter().zip(&card.buttons) {
+            let (font, back) = match button {
+                Button::Close => (FONT, pal().raised),
+                Button::Next => (FONT_SMALL, pal().accent),
+                _ => (FONT_SMALL, pal().raised),
+            };
+            let text = paint.label(label, font, pal().white, scale);
             elements.extend(text.shell(renderer, text.centered_in(*rect), scale, 1.0));
-            elements.extend(paint.rounded(rect.size, rect.size.h / 2, pal().raised, scale).shell(renderer, rect.loc, scale, 1.0));
+            elements.extend(paint.rounded(rect.size, rect.size.h / 2, back, scale).shell(renderer, rect.loc, scale, 1.0));
+        }
+        if content.passed {
+            let check = paint.figure(0x7075_7273_6564, scale, || Label::from_svg(CHECK_SVG, (CHECK, CHECK).into(), scale));
+            elements.extend(check.shell(renderer, card.check_at, scale, 1.0));
         }
         if !content.how.is_empty() {
             let how = paint.block(&content.how, FONT_SMALL, pal().accent, scale, block(inner, 2));
             elements.extend(how.shell(renderer, card.how_at, scale, 1.0));
         }
-        let text = paint.block(&content.text, FONT, pal().white, scale, block(inner, 5));
+        let text = paint.block(&content.text, FONT, pal().white, scale, block(inner, 8));
         elements.extend(text.shell(renderer, card.text_at, scale, 1.0));
-        let (at, of) = content.dots;
-        let dots: String = (0..of).map(|i| if i < at || (content.passed && i == at) { '●' } else { '○' }).collect();
-        let title = format!("{}  {dots}", content.title);
-        let title = paint.label(&title, FONT_SMALL, pal().faint, scale);
-        elements.extend(title.shell(renderer, card.rect.loc + Point::from((PAD, PAD)), scale, 1.0));
-        if content.passed
-            && let Some((_, first)) = card.buttons.first()
-        {
-            let at = Point::from((card.rect.loc.x + PAD, first.loc.y + (first.size.h - CHECK) / 2));
-            let check = paint.figure(0x7075_7273_6564, scale, || Label::from_svg(CHECK_SVG, (CHECK, CHECK).into(), scale));
-            elements.extend(check.shell(renderer, at, scale, 1.0));
+        let title = paint.label(&content.title, FONT_SMALL, pal().faint, scale);
+        let title_y = card.rect.loc.y + PAD + (CLOSE - title.size.h) / 2;
+        let mut x = card.rect.loc.x + PAD + title.size.w + GAP * 2;
+        elements.extend(title.shell(renderer, Point::from((card.rect.loc.x + PAD, title_y)), scale, 1.0));
+        let dot_y = card.rect.loc.y + PAD + (CLOSE - DOT) / 2;
+        for &(done, here) in &content.dots {
+            let color = if here { pal().accent } else if done { pal().white } else { pal().raised };
+            elements.extend(paint.rounded((DOT, DOT).into(), DOT / 2, color, scale).shell(renderer, Point::from((x, dot_y)), scale, 1.0));
+            x += DOT + 5;
         }
         let [r, g, b, _] = pal().card_bg;
         elements.extend(paint.rounded(card.rect.size, RADIUS_LARGE, [r, g, b, 255], scale).shell(renderer, card.rect.loc, scale, 1.0));
@@ -286,23 +310,26 @@ impl Subline {
         }
     }
 
-    /// The tour from `chapter`, or from the first chapter not done, on the display at hand.
+    /// The tour from the first step not done, on the display at hand; from `chapter` if named.
     pub fn tour_start(&mut self, chapter: Option<usize>) {
-        let chapter = chapter.unwrap_or_else(|| Progress::load(&Progress::path()).unwrap_or_default().next_chapter());
-        self.tour_start_at(chapter, 0);
+        let (chapter, step) = match chapter {
+            Some(c) => (c, 0),
+            None => Progress::load(&Progress::path()).unwrap_or_default().next_place(),
+        };
+        self.tour_start_at(chapter, step);
     }
 
     /// The tour at step `step` of `chapter`, to look at one step alone or go on from it.
     pub fn tour_start_at(&mut self, chapter: usize, step: usize) {
         let Some(output) = self.current_output().or(self.main_output()).cloned() else { return };
-        tracing::info!(chapter = chapters()[chapter].id, "tour");
+        tracing::info!(chapter = chapters()[chapter].id, step, "tour");
         // Taken now, the first login's offer has nothing more to offer.
         self.notes_withdraw_asking(&subline_tutorial::words().offer);
         let facts = self.tour_facts();
         self.tour.walk = Some(Walk::start_at(chapter, step, &facts, std::time::Instant::now()));
+        self.tour.progress = Progress::load(&Progress::path()).unwrap_or_default();
         self.tour.output = Some(output);
         self.tour.hold = None;
-        self.tour.ended = None;
         self.tour_tick(std::time::Instant::now());
         self.request_redraw();
     }
@@ -319,10 +346,7 @@ impl Subline {
 
     /// Past the step at hand, as "Next" or "Skip".
     pub fn tour_next(&mut self) {
-        let facts = self.tour_facts();
-        if let Some(walk) = &mut self.tour.walk {
-            walk.next(&facts, std::time::Instant::now());
-        }
+        self.tour.pressed = Some(Button::Skip);
         self.tour_tick(std::time::Instant::now());
         self.request_redraw();
     }
@@ -340,6 +364,18 @@ impl Subline {
         self.notes_post_asking(&words.offer_app, &words.offer, &words.offer_body, vec![("start".into(), words.offer_start)], |s, _| s.tour_start(None));
     }
 
+    /// The step at hand kept as done.
+    fn tour_mark(&mut self) {
+        let Some(walk) = &self.tour.walk else { return };
+        let Some(step) = walk.step() else { return };
+        let progress = &mut self.tour.progress;
+        progress.offered = true;
+        progress.mark(&walk.chapter().id, &step.id);
+        if let Err(err) = progress.save(&Progress::path()) {
+            tracing::warn!(%err, "tour progress");
+        }
+    }
+
     /// Once a frame while a tour is under way: the step is judged, a press done, the card's
     /// words worked out again.
     pub fn tour_tick(&mut self, now: std::time::Instant) {
@@ -347,11 +383,19 @@ impl Subline {
             return;
         }
         if let Some(button) = self.tour.pressed.take() {
+            let facts = self.tour_facts();
             match button {
                 Button::Next | Button::Skip => {
-                    let facts = self.tour_facts();
+                    if button == Button::Next {
+                        self.tour_mark();
+                    }
                     if let Some(walk) = &mut self.tour.walk {
                         walk.next(&facts, now);
+                    }
+                }
+                Button::Back => {
+                    if let Some(walk) = &mut self.tour.walk {
+                        walk.back(&facts, now);
                     }
                 }
                 Button::Contents => {
@@ -366,58 +410,43 @@ impl Subline {
         }
         let facts = self.tour_facts();
         let Some(walk) = &mut self.tour.walk else { return };
-        let before = walk.stage.clone();
         if walk.tick(&facts, now) && matches!(walk.stage, Stage::Passed(..)) {
             self.cue(crate::feedback::Cue::Tap);
+            self.tour_mark();
         }
         let Some(walk) = &self.tour.walk else { return };
-        if walk.stage == Stage::End && self.tour.ended != Some(walk.chapter) {
-            self.tour.ended = Some(walk.chapter);
-            let path = Progress::path();
-            let mut progress = Progress::load(&path).unwrap_or_default();
-            progress.offered = true;
-            progress.mark(&walk.chapter().id);
-            if let Err(err) = progress.save(&path) {
-                tracing::warn!(%err, "tour progress");
-            }
-            // On to the next chapter without asking; the last one ends on its card.
-            let next = walk.chapter + 1;
-            if next < chapters().len() {
-                return self.tour_start_at(next, 0);
-            }
-        }
-        let Some(walk) = &self.tour.walk else { return };
-        if before != walk.stage {
-            tracing::debug!(stage = ?walk.stage, "tour");
-        }
         let words = subline_tutorial::words();
-        let last = walk.chapter + 1 >= chapters().len();
+        let back = walk.can_go_back(&facts).then(|| (Button::Back, words.back.clone()));
+        let dots = walk.dots(&facts, &self.tour.progress);
         let content = match walk.step() {
-            Some((_, step)) => {
+            Some(step) => {
                 let bindings: Vec<(String, String)> = self.keys.bindings.iter().map(|b| (b.combo.clone(), b.action.clone())).collect();
+                let main = match self.keys.mod_key {
+                    crate::action::ModKey::Super => "Super",
+                    crate::action::ModKey::Alt => "Alt",
+                };
                 let how = match &step.action {
                     Some(action) => {
-                        let main = match self.keys.mod_key {
-                            crate::action::ModKey::Super => "Super",
-                            crate::action::ModKey::Alt => "Alt",
-                        };
                         let ways = subline_tutorial::how(action, &bindings, main, &self.settings);
                         if ways.is_empty() { words.unbound.clone() } else { ways.join(" · ") }
                     }
                     None => String::new(),
                 };
                 let go = if step.read { (Button::Next, words.next.clone()) } else { (Button::Skip, words.skip.clone()) };
-                let buttons = vec![(Button::Contents, words.contents.clone()), (Button::Close, words.close.clone()), go];
-                let keys = step.keys.then(|| subline_tutorial::keys(&bindings, step.action.as_deref())).flatten();
-                Content { title: walk.chapter().title().to_owned(), dots: walk.dots(&facts), text: step.text().to_owned(), how, buttons, passed: matches!(walk.stage, Stage::Passed(..)), keys }
+                let buttons = [Some((Button::Close, "✕".to_owned())), Some((Button::Contents, words.contents.clone())), back, Some(go)].into_iter().flatten().collect();
+                let keys = step.keys.then(|| subline_tutorial::keys(&bindings, step.action.as_deref(), main)).flatten();
+                Content { title: walk.chapter().title().to_owned(), dots, text: step.text().to_owned(), how, buttons, passed: matches!(walk.stage, Stage::Passed(..)), keys }
             }
             None => {
-                let text = if last { words.all_done.clone() } else { words.chapter_done.clone() };
-                let buttons = vec![(Button::Contents, words.contents.clone()), (Button::Close, words.close.clone())];
-                Content { title: walk.chapter().title().to_owned(), dots: walk.dots(&facts), text, how: String::new(), buttons, passed: false, keys: None }
+                let buttons = [Some((Button::Close, "✕".to_owned())), Some((Button::Contents, words.contents.clone())), back].into_iter().flatten().collect();
+                Content { title: walk.chapter().title().to_owned(), dots, text: words.all_done.clone(), how: String::new(), buttons, passed: false, keys: None }
             }
         };
         if self.tour.content.as_ref() != Some(&content) {
+            // Where it lies is known before it is drawn: a press may come first.
+            if let Some(here) = self.tour.output.clone().and_then(|o| self.displays.index(&o)).and_then(|i| self.here(i)) {
+                self.tour.drawn = Some(card(&content, &here, &mut self.paint).rect);
+            }
             self.tour.content = Some(content);
             if let Some(output) = self.tour.output.clone() {
                 self.queue_redraw(&output);
@@ -430,7 +459,7 @@ impl Subline {
     pub fn tour_animating(&self) -> bool {
         self.tour.walk.as_ref().is_some_and(|w| match &w.stage {
             Stage::Passed(..) => true,
-            Stage::Step(_, _, since) => since.elapsed() < subline_tutorial::SHOWN + std::time::Duration::from_millis(50),
+            Stage::Step(_, since) => since.elapsed() < subline_tutorial::SHOWN + std::time::Duration::from_millis(50),
             Stage::End => false,
         })
     }
@@ -445,9 +474,9 @@ impl Subline {
         let local = |r: Rectangle<i32, Logical>| [r.loc.x - corner.x, r.loc.y - corner.y, r.size.w, r.size.h];
         Some(TutorialState {
             chapter: walk.chapter().id.clone(),
-            step: walk.step().map(|(_, s)| s.id.clone()),
+            step: walk.step().map(|s| s.id.clone()),
             passed: content.passed,
-            dots: [content.dots.0, content.dots.1],
+            dots: [content.dots.iter().filter(|(done, _)| *done).count(), content.dots.len()],
             text: content.text,
             how: content.how,
             rect: local(card.rect),

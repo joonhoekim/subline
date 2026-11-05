@@ -27,8 +27,9 @@ pub fn page(ctx: &mut PageCtx) -> PreferencesPage {
     top.set_description(Some(&tr!("tour-about")));
     let row = adw::ActionRow::new();
     row.set_title(&tr!("tour-go-on"));
-    let next = &chapters()[progress.next_chapter()];
-    row.set_subtitle(next.title());
+    let (c, st) = progress.next_place();
+    let (done, all) = progress.count();
+    row.set_subtitle(&format!("{} · {} ({done}/{all})", chapters()[c].title(), chapters()[c].steps[st].text().chars().take(40).collect::<String>()));
     let button = gtk::Button::with_label(&tr!("tour-start"));
     button.add_css_class("suggested-action");
     button.set_valign(gtk::Align::Center);
@@ -46,7 +47,7 @@ pub fn page(ctx: &mut PageCtx) -> PreferencesPage {
     for (i, chapter) in chapters().iter().enumerate() {
         let row = adw::ExpanderRow::new();
         row.set_title(&format!("{}. {}", i + 1, chapter.title()));
-        if progress.done.contains(&chapter.id) {
+        if progress.chapter_done(chapter) {
             row.add_prefix(&gtk::Image::from_icon_name("object-select-symbolic"));
         }
         let button = gtk::Button::with_label(&tr!("tour-start"));
@@ -60,6 +61,9 @@ pub fn page(ctx: &mut PageCtx) -> PreferencesPage {
             line.set_title(&format!("{}.{} {}", i + 1, n + 1, step.text()));
             if step.read {
                 line.set_subtitle(&tr!("tour-read"));
+            }
+            if progress.has(&chapter.id, &step.id) {
+                line.add_prefix(&gtk::Image::from_icon_name("object-select-symbolic"));
             }
             let button = gtk::Button::with_label(&tr!("tour-from-here"));
             button.set_valign(gtk::Align::Center);

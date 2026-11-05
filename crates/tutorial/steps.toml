@@ -51,8 +51,8 @@ en = "See the whole grid at once, each cell with its tiles."
 [[chapter.step]]
 id = "back"
 done = ["view:!overview"]
-ko = "칸이나 창 하나를 눌러 그리로 들어가 보세요. Esc로도 돌아와요."
-en = "Tap a cell or a window to go into it. Esc comes back too."
+ko = "칸이나 창 하나를 눌러 그리로 들어가 보세요. Esc를 누를 때마다 줌아웃에서 한 단계씩 빠져나와요: 격자 전체에서 오버뷰로, 오버뷰에서 제자리로."
+en = "Tap a cell or a window to go into it. Each Esc steps back out of one zoom: from the whole grid to the overview, from the overview to where you were."
 
 [[chapter]]
 id = "tiles"

@@ -208,10 +208,17 @@ fn the_action_starts_it_where_it_was_left_and_closes_it() {
     c.action(subline_ipc::Action::Tutorial);
     wait_for("away", || c.state().tutorial.is_none().then_some(()));
     c.send(Request::Tutorial(TutorialCommand::Start(Some("tools".into()))));
+    let first = card(&c);
+    assert!(first.buttons.iter().any(|b| b.name == "back"));
     let tools = card(&c);
     assert_eq!((tools.chapter.as_str(), tools.step.as_deref()), ("tools", Some("capture")));
     assert!(tools.how.contains("Super+Shift+S"), "{}", tools.how);
-    assert_eq!(tools.buttons.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["contents", "close", "next"]);
+    assert_eq!(tools.buttons.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["close", "contents", "back", "next"]);
+    tap_button(&c, "back");
+    let before = wait_for("back a step, into the chapter before", || c.state().tutorial.filter(|t| t.chapter != "tools"));
+    assert_eq!(before.chapter, "keyboard");
+    tap_button(&c, "next");
+    wait_for("and on again", || c.state().tutorial.filter(|t| t.chapter == "tools" && t.step.as_deref() == Some("capture")));
     let [_, y, _, h] = tools.rect;
     let [_, top, _, height] = c.state().work_area;
     c.send(Request::Tutorial(TutorialCommand::Start(Some("tiles.left".into()))));

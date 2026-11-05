@@ -328,21 +328,27 @@ impl Step {
     }
 }
 
-/// Where the tour is.
+/// Where the tour is at its step.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Stage {
-    /// At a step; the facts and the time when it began.
-    Step(usize, Facts, Instant),
-    /// The step just done, shown so until then.
-    Passed(usize, Instant),
-    /// Every step of the chapter done.
+    /// At it; the facts and the time when it began.
+    Step(Facts, Instant),
+    /// Just done, shown so until then.
+    Passed(Instant),
+    /// Past the last step of the last chapter.
     End,
 }
 
-/// A tour under way through one chapter.
+/// Every step of every chapter in order, as (chapter, step).
+fn places() -> impl DoubleEndedIterator<Item = (usize, usize)> {
+    chapters().iter().enumerate().flat_map(|(c, ch)| (0..ch.steps.len()).map(move |s| (c, s)))
+}
+
+/// A tour under way: one step of the steps of every chapter laid end to end.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Walk {
     pub chapter: usize,
+    pub step: usize,
     pub stage: Stage,
 }
 
@@ -354,8 +360,8 @@ impl Walk {
 
     /// At step `step` of `chapter`, or the first after it that applies.
     pub fn start_at(chapter: usize, step: usize, facts: &Facts, now: Instant) -> Walk {
-        let mut walk = Walk { chapter, stage: Stage::End };
-        walk.to(step, facts, now);
+        let mut walk = Walk { chapter, step, stage: Stage::End };
+        walk.forward((chapter, step), true, facts, now);
         walk
     }
 
@@ -363,63 +369,77 @@ impl Walk {
         &chapters()[self.chapter]
     }
 
-    /// The step shown, done or not.
-    pub fn step(&self) -> Option<(usize, &'static Step)> {
-        let i = match self.stage {
-            Stage::Step(i, _, _) | Stage::Passed(i, _) => i,
-            Stage::End => return None,
-        };
-        Some((i, &self.chapter().steps[i]))
+    /// The step shown, done or not; none past the end.
+    pub fn step(&self) -> Option<&'static Step> {
+        (self.stage != Stage::End).then(|| &self.chapter().steps[self.step])
     }
 
-    fn to(&mut self, from: usize, facts: &Facts, now: Instant) {
-        let steps = &self.chapter().steps;
-        self.stage = match (from..steps.len()).find(|&i| steps[i].applies(facts)) {
-            Some(i) => Stage::Step(i, facts.clone(), now),
-            None => Stage::End,
-        };
+    fn at(&mut self, (chapter, step): (usize, usize), facts: &Facts, now: Instant) {
+        (self.chapter, self.step) = (chapter, step);
+        self.stage = Stage::Step(facts.clone(), now);
+    }
+
+    /// To the first step that applies from `from` on (`from` itself if `with`), or the end.
+    fn forward(&mut self, from: (usize, usize), with: bool, facts: &Facts, now: Instant) {
+        let found = places().filter(|&p| if with { p >= from } else { p > from }).find(|&(c, s)| chapters()[c].steps[s].applies(facts));
+        match found {
+            Some(place) => self.at(place, facts, now),
+            None => self.stage = Stage::End,
+        }
     }
 
     /// The shell as it is now: a step done shows so, then gives way to the next. Whether it
-    /// moved on.
+    /// moved on; `Passed` comes once for each step done.
     pub fn tick(&mut self, facts: &Facts, now: Instant) -> bool {
         match &self.stage {
-            Stage::Step(i, then, since) if now.duration_since(*since) >= SHOWN && self.chapter().steps[*i].done(then, facts) => {
-                self.stage = Stage::Passed(*i, now);
+            Stage::Step(then, since) if now.duration_since(*since) >= SHOWN && self.chapter().steps[self.step].done(then, facts) => {
+                self.stage = Stage::Passed(now);
                 true
             }
-            Stage::Passed(i, at) if now.duration_since(*at) >= PASSED => {
-                let next = i + 1;
-                self.to(next, facts, now);
+            Stage::Passed(at) if now.duration_since(*at) >= PASSED => {
+                self.forward((self.chapter, self.step), false, facts, now);
                 true
             }
             _ => false,
         }
     }
 
-    /// "Next" on a read step, or past a step skipped.
+    /// "Next" on a read step, or "Skip".
     pub fn next(&mut self, facts: &Facts, now: Instant) {
-        if let Some((i, _)) = self.step() {
-            self.to(i + 1, facts, now);
+        if self.stage != Stage::End {
+            self.forward((self.chapter, self.step), false, facts, now);
         }
     }
 
-    /// The steps that apply and which of them are behind.
-    pub fn dots(&self, facts: &Facts) -> (usize, usize) {
-        let steps = &self.chapter().steps;
-        let shown: Vec<usize> = (0..steps.len()).filter(|&i| steps[i].applies(facts)).collect();
-        let at = match self.step() {
-            Some((i, _)) => shown.iter().filter(|&&s| s < i).count(),
-            None => shown.len(),
-        };
-        (at, shown.len())
+    /// "Back": the step before that applies, across chapters; from the end, the last one.
+    pub fn back(&mut self, facts: &Facts, now: Instant) {
+        let here = (self.chapter, self.step);
+        let end = self.stage == Stage::End;
+        if let Some(place) = places().rev().filter(|&p| end || p < here).find(|&(c, s)| chapters()[c].steps[s].applies(facts)) {
+            self.at(place, facts, now);
+        }
+    }
+
+    /// Whether there is a step to go back to.
+    pub fn can_go_back(&self, facts: &Facts) -> bool {
+        let here = (self.chapter, self.step);
+        self.stage == Stage::End || places().filter(|&p| p < here).any(|(c, s)| chapters()[c].steps[s].applies(facts))
+    }
+
+    /// The chapter's steps that apply: done (in `progress`), and which is shown.
+    pub fn dots(&self, facts: &Facts, progress: &Progress) -> Vec<(bool, bool)> {
+        let chapter = self.chapter();
+        (0..chapter.steps.len())
+            .filter(|&i| chapter.steps[i].applies(facts))
+            .map(|i| (progress.has(&chapter.id, &chapter.steps[i].id), self.stage != Stage::End && i == self.step))
+            .collect()
     }
 }
 
 /// What has been done, kept across sessions: `$XDG_STATE_HOME/subline/tutorial.json`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Progress {
-    /// Chapters done, by id.
+    /// Steps done, as "chapter.step". A chapter id alone, from before, is all its steps.
     #[serde(default)]
     pub done: Vec<String>,
     /// The first login's offer was made.
@@ -435,7 +455,17 @@ impl Progress {
     /// None when there is no file yet: a first login.
     pub fn load(path: &Path) -> Option<Progress> {
         let text = std::fs::read_to_string(path).ok()?;
-        Some(serde_json::from_str(&text).unwrap_or_default())
+        let mut progress: Progress = serde_json::from_str(&text).unwrap_or_default();
+        let old: Vec<String> = progress.done.iter().filter(|d| !d.contains('.')).cloned().collect();
+        progress.done.retain(|d| d.contains('.'));
+        for id in old {
+            if let Some(c) = chapters().iter().find(|c| c.id == id) {
+                for s in &c.steps {
+                    progress.mark(&c.id, &s.id);
+                }
+            }
+        }
+        Some(progress)
     }
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
@@ -445,15 +475,31 @@ impl Progress {
         std::fs::write(path, serde_json::to_string_pretty(self).unwrap_or_default())
     }
 
-    pub fn mark(&mut self, chapter: &str) {
-        if !self.done.iter().any(|c| c == chapter) {
-            self.done.push(chapter.into());
+    pub fn mark(&mut self, chapter: &str, step: &str) {
+        let id = format!("{chapter}.{step}");
+        if !self.done.contains(&id) {
+            self.done.push(id);
         }
     }
 
-    /// The first chapter not done, or the first.
-    pub fn next_chapter(&self) -> usize {
-        chapters().iter().position(|c| !self.done.contains(&c.id)).unwrap_or(0)
+    pub fn has(&self, chapter: &str, step: &str) -> bool {
+        self.done.iter().any(|d| d.split_once('.') == Some((chapter, step)))
+    }
+
+    /// Every step of the chapter done.
+    pub fn chapter_done(&self, chapter: &Chapter) -> bool {
+        chapter.steps.iter().all(|s| self.has(&chapter.id, &s.id))
+    }
+
+    /// Steps done, of all.
+    pub fn count(&self) -> (usize, usize) {
+        let all = places().count();
+        (places().filter(|&(c, s)| self.has(&chapters()[c].id, &chapters()[c].steps[s].id)).count(), all)
+    }
+
+    /// The first step not done, or the first.
+    pub fn next_place(&self) -> (usize, usize) {
+        places().find(|&(c, s)| !self.has(&chapters()[c].id, &chapters()[c].steps[s].id)).unwrap_or((0, 0))
     }
 }
 
@@ -497,9 +543,10 @@ pub enum Dir {
     Right,
 }
 
-pub const CAP: i32 = 34;
-pub const CAP_GAP: i32 = 4;
-const SHIFT_W: i32 = 52;
+pub const CAP: i32 = 44;
+pub const CAP_GAP: i32 = 5;
+/// Mod and Shift, wider, in the column before the arrows.
+const WIDE: i32 = 72;
 
 /// The four ways and the actions that go them, as the figure lays them out.
 const WAYS: [(Dir, &str, &str); 4] = [
@@ -510,21 +557,26 @@ const WAYS: [(Dir, &str, &str); 4] = [
 ];
 
 /// The direction keys as `bindings` bind them (the first "Mod+<one key>" of each way), an
-/// inverted T, with the key `action` presses lit and Shift before them when it carries the
-/// window. None when a way has no such key.
-pub fn keys(bindings: &[(String, String)], action: Option<&str>) -> Option<(Vec<Cap>, (i32, i32))> {
+/// inverted T after the Mod key (`main` its name), Shift over it when the step carries the
+/// window; the keys `action` presses lit. None when a way has no such key.
+pub fn keys(bindings: &[(String, String)], action: Option<&str>, main: &str) -> Option<(Vec<Cap>, (i32, i32))> {
     let key_of = |name: &str| {
-        bindings.iter().find(|(c, a)| a == name && c.split('+').count() == 2 && c.split('+').next().is_some_and(|m| m.eq_ignore_ascii_case("mod")) && c.split('+').nth(1).is_some_and(|k| k.chars().count() == 1)).map(|(c, _)| c.split('+').nth(1).unwrap_or_default().to_uppercase())
+        bindings.iter().find_map(|(c, a)| {
+            let parts: Vec<&str> = c.split('+').collect();
+            (a == name && parts.len() == 2 && parts[0].eq_ignore_ascii_case("mod") && parts[1].chars().count() == 1).then(|| parts[1].to_uppercase())
+        })
     };
     let labels: Vec<String> = WAYS.iter().map(|(_, go, _)| key_of(go)).collect::<Option<_>>()?;
     let carry = WAYS.iter().any(|(_, _, carry)| Some(*carry) == action);
     let lit = |i: usize| Some(WAYS[i].1) == action || Some(WAYS[i].2) == action;
-    let x0 = if carry { SHIFT_W + CAP_GAP } else { 0 };
+    let any = (0..4).any(lit);
+    let x0 = WIDE + CAP_GAP;
     let row = CAP + CAP_GAP;
     let mut caps = Vec::new();
     if carry {
-        caps.push(Cap { label: "Shift".into(), at: (0, row), size: (SHIFT_W, CAP), arrow: None, lit: true });
+        caps.push(Cap { label: "Shift".into(), at: (0, 0), size: (WIDE, CAP), arrow: None, lit: true });
     }
+    caps.push(Cap { label: main.into(), at: (0, row), size: (WIDE, CAP), arrow: None, lit: any });
     let places = [(x0 + row, 0), (x0, row), (x0 + row, row), (x0 + 2 * row, row)];
     for (i, (dir, _, _)) in WAYS.iter().enumerate() {
         caps.push(Cap { label: labels[i].clone(), at: places[i], size: (CAP, CAP), arrow: Some(*dir), lit: lit(i) });
@@ -566,11 +618,9 @@ pub fn words() -> Words {
     Words {
         next: tr!("tutorial-next"),
         skip: tr!("tutorial-skip"),
-        close: tr!("tutorial-close"),
-        again: tr!("tutorial-again"),
-        chapter_done: tr!("tutorial-chapter-done"),
         all_done: tr!("tutorial-all-done"),
         contents: tr!("tutorial-contents"),
+        back: tr!("tutorial-back"),
         offer_app: tr!("tutorial-offer-app"),
         offer: tr!("tutorial-offer"),
         offer_body: tr!("tutorial-offer-body"),
@@ -582,11 +632,9 @@ pub fn words() -> Words {
 pub struct Words {
     pub next: String,
     pub skip: String,
-    pub close: String,
-    pub again: String,
-    pub chapter_done: String,
     pub all_done: String,
     pub contents: String,
+    pub back: String,
     pub offer_app: String,
     pub offer: String,
     pub offer_body: String,
@@ -642,7 +690,7 @@ mod tests {
         assert_eq!(place("tiles.nothing"), None);
         assert_eq!(place("nothing"), None);
         let walk = Walk::start_at(c, s, &facts(), Instant::now());
-        assert_eq!(walk.step().unwrap().1.id, "left");
+        assert_eq!(walk.step().unwrap().id, "left");
     }
 
     #[test]
@@ -650,16 +698,21 @@ mod tests {
         let ijkl: Vec<(String, String)> = [("Mod+I", "focus-workspace-up"), ("Mod+J", "focus-column-left"), ("Mod+Left", "focus-column-left"), ("Mod+K", "focus-workspace-down"), ("Mod+L", "focus-column-right"), ("Mod+Shift+K", "move-column-to-workspace-down")]
             .map(|(c, a)| (c.to_owned(), a.to_owned()))
             .into();
-        let (caps, size) = keys(&ijkl, Some("focus-column-left")).unwrap();
-        assert_eq!(caps.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(), ["I", "J", "K", "L"]);
-        assert_eq!(caps.iter().filter(|c| c.lit).map(|c| c.label.as_str()).collect::<Vec<_>>(), ["J"]);
-        assert_eq!(caps[0].at, (CAP + CAP_GAP, 0), "I above K");
-        assert_eq!(size, (3 * CAP + 2 * CAP_GAP, 2 * CAP + CAP_GAP));
-        let (carry, _) = keys(&ijkl, Some("move-column-to-workspace-down")).unwrap();
-        assert_eq!(carry.iter().filter(|c| c.lit).map(|c| c.label.as_str()).collect::<Vec<_>>(), ["Shift", "K"]);
+        let labels = |caps: &[Cap]| caps.iter().map(|c| c.label.clone()).collect::<Vec<_>>();
+        let lit = |caps: &[Cap]| caps.iter().filter(|c| c.lit).map(|c| c.label.clone()).collect::<Vec<_>>();
+        let (caps, size) = keys(&ijkl, Some("focus-column-left"), "Super").unwrap();
+        assert_eq!(labels(&caps), ["Super", "I", "J", "K", "L"]);
+        assert_eq!(lit(&caps), ["Super", "J"], "Mod goes with the arrow");
+        assert_eq!(caps[1].at, (WIDE + CAP_GAP + CAP + CAP_GAP, 0), "I above K");
+        assert_eq!(size, (WIDE + CAP_GAP + 3 * CAP + 2 * CAP_GAP, 2 * CAP + CAP_GAP));
+        let (carry, _) = keys(&ijkl, Some("move-column-to-workspace-down"), "Alt").unwrap();
+        assert_eq!(lit(&carry), ["Shift", "Alt", "K"]);
+        assert_eq!(carry[0].at, (0, 0), "Shift over Mod");
+        let (none, _) = keys(&ijkl, None, "Super").unwrap();
+        assert!(lit(&none).is_empty());
         let wasd: Vec<(String, String)> = [("Mod+W", "focus-workspace-up"), ("Mod+A", "focus-column-left"), ("Mod+S", "focus-workspace-down"), ("Mod+D", "focus-column-right")].map(|(c, a)| (c.to_owned(), a.to_owned())).into();
-        assert_eq!(keys(&wasd, None).unwrap().0.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(), ["W", "A", "S", "D"], "rebound, the figure follows");
-        assert!(keys(&ijkl[..2], None).is_none(), "a way without a key: no figure");
+        assert_eq!(labels(&keys(&wasd, None, "Super").unwrap().0), ["Super", "W", "A", "S", "D"], "rebound, the figure follows");
+        assert!(keys(&ijkl[..2], None, "Super").is_none(), "a way without a key: no figure");
     }
 
     #[test]
@@ -689,16 +742,15 @@ mod tests {
     }
 
     #[test]
-    fn a_walk_passes_each_step_and_ends() {
-        let home = chapter("screen").unwrap();
+    fn a_walk_goes_on_across_chapters_and_back() {
+        let screen = chapter("screen").unwrap();
         let mut f = facts();
         let t = Instant::now();
-        let mut walk = Walk::start(home, &f, t);
-        assert_eq!(walk.step().unwrap().1.id, "strip");
+        let mut walk = Walk::start(screen, &f, t);
+        assert_eq!(walk.step().unwrap().id, "strip");
         assert!(!walk.tick(&f, t + SHOWN), "a read step waits for Next");
         walk.next(&f, t);
-        assert_eq!(walk.step().unwrap().1.id, "home");
-        assert_eq!(walk.dots(&f), (1, 2));
+        assert_eq!(walk.step().unwrap().id, "home");
         f.view = "home".into();
         assert!(!walk.tick(&f, t), "read before it is done");
         let t = t + SHOWN;
@@ -706,7 +758,18 @@ mod tests {
         assert!(matches!(walk.stage, Stage::Passed(..)));
         assert!(!walk.tick(&f, t + Duration::from_millis(100)), "shown done a moment");
         assert!(walk.tick(&f, t + PASSED));
-        assert_eq!(walk.stage, Stage::End);
+        assert_eq!((walk.chapter, walk.step().unwrap().id.as_str()), (screen + 1, chapters()[screen + 1].steps[0].id.as_str()), "on into the next chapter");
+        walk.back(&f, t);
+        assert_eq!((walk.chapter, walk.step().unwrap().id.as_str()), (screen, "home"), "back across the chapters");
+        let first = Walk::start(0, &f, t);
+        assert!(!first.can_go_back(&f));
+        let mut last = Walk::start(chapters().len() - 1, &f, t);
+        while last.step().is_some() {
+            last.next(&f, t);
+        }
+        assert_eq!(last.stage, Stage::End);
+        last.back(&f, t);
+        assert!(last.step().is_some(), "from the end, the last step");
     }
 
     #[test]
@@ -720,19 +783,25 @@ mod tests {
     }
 
     #[test]
-    fn progress_is_kept_and_none_is_a_first_login() {
+    fn progress_is_kept_by_step_and_none_is_a_first_login() {
         let dir = std::env::temp_dir().join(format!("subline-tutorial-{}", std::process::id()));
         let path = dir.join("subline/tutorial.json");
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(Progress::load(&path), None);
         let mut p = Progress { offered: true, ..Progress::default() };
-        p.mark("screen");
-        p.mark("screen");
+        let space = &chapters()[0];
+        p.mark(&space.id, &space.steps[0].id);
+        p.mark(&space.id, &space.steps[0].id);
         p.save(&path).unwrap();
         let back = Progress::load(&path).unwrap();
-        assert_eq!(back.done, ["screen"]);
+        assert_eq!(back.done.len(), 1);
         assert!(back.offered);
-        assert_eq!(back.next_chapter(), 0, "screen is not the first chapter");
+        assert_eq!(back.next_place(), (0, 1));
+        assert!(!back.chapter_done(space));
+        std::fs::write(&path, r#"{"done":["space"],"offered":true}"#).unwrap();
+        let old = Progress::load(&path).unwrap();
+        assert!(old.chapter_done(space), "a chapter id of before is all its steps");
+        assert_eq!(old.next_place(), (1, 0));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
