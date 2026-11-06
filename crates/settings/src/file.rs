@@ -153,6 +153,19 @@ impl File {
         self.changed();
     }
 
+    /// Written out and let go: nothing watched or called any more, so what listened can be freed.
+    pub fn close(&self) {
+        self.flush();
+        if let Some(id) = self.read.take() {
+            id.remove();
+        }
+        for monitor in self.monitors.take() {
+            monitor.cancel();
+        }
+        self.listeners.take();
+        self.errors.take();
+    }
+
     /// Writes the waiting edits now.
     pub fn flush(&self) {
         if let Some(id) = self.write.take() {

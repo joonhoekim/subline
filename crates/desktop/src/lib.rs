@@ -94,6 +94,26 @@ pub fn unescape(value: &str) -> String {
     out
 }
 
+/// An XDG user directory (`PICTURES`, `VIDEOS`) as `user-dirs.dirs` names it, or `fallback`
+/// under home.
+pub fn user_dir(name: &str, fallback: &str) -> PathBuf {
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
+    let named = fs::read_to_string(config.join("user-dirs.dirs")).ok().and_then(|text| named_user_dir(&text, name, &home));
+    named.unwrap_or_else(|| home.join(fallback))
+}
+
+/// `XDG_<name>_DIR="$HOME/..."` in a `user-dirs.dirs`; home itself means the directory is off.
+fn named_user_dir(text: &str, name: &str, home: &Path) -> Option<PathBuf> {
+    let key = format!("XDG_{name}_DIR=");
+    let value = text.lines().filter_map(|l| l.trim().strip_prefix(key.as_str())).last()?.trim().trim_matches('"');
+    let path = match value.strip_prefix("$HOME") {
+        Some(rest) => home.join(rest.trim_start_matches('/')),
+        None => PathBuf::from(value),
+    };
+    (path.is_absolute() && path != home).then_some(path)
+}
+
 /// Where data lives, the user's own first (XDG base directories, then Flatpak's exports).
 pub fn data_dirs() -> Vec<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
@@ -195,6 +215,16 @@ pub fn lang() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn user_dirs_are_read_from_their_file() {
+        let home = Path::new("/home/a");
+        let text = "# written by xdg-user-dirs-update\nXDG_PICTURES_DIR=\"$HOME/Bilder\"\nXDG_VIDEOS_DIR=\"/media/videos\"\nXDG_MUSIC_DIR=\"$HOME/\"\n";
+        assert_eq!(named_user_dir(text, "PICTURES", home), Some(PathBuf::from("/home/a/Bilder")));
+        assert_eq!(named_user_dir(text, "VIDEOS", home), Some(PathBuf::from("/media/videos")));
+        assert_eq!(named_user_dir(text, "MUSIC", home), None);
+        assert_eq!(named_user_dir(text, "DOCUMENTS", home), None);
+    }
 
     #[test]
     fn values_are_unescaped_as_the_spec_says() {

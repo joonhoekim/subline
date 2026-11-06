@@ -303,7 +303,7 @@ impl Subline {
         // A question changes nothing on screen: a bar polling the state keeps no display drawing.
         let question = matches!(
             request,
-            Request::Version | Request::State | Request::Bindings | Request::Outputs | Request::Inputs | Request::HomeApps | Request::HomeMenu | Request::HomeFound | Request::AppShortcuts | Request::ClipboardList | Request::EventStream | Request::Perf(PerfCommand::Status | PerfCommand::Dump { .. })
+            Request::Version | Request::State | Request::Bindings | Request::Outputs | Request::Inputs | Request::HomeApps | Request::HomeMenu | Request::HomeFound | Request::AppShortcuts | Request::ClipboardList | Request::Shaders | Request::EventStream | Request::Perf(PerfCommand::Status | PerfCommand::Dump { .. })
         );
         if !question {
             self.request_redraw();

@@ -66,7 +66,7 @@
 | `capture.video_format` | `mp4` | `mp4`·`mkv`(H.264, 소리는 AAC), `webm`(VP9, 소리는 Opus) |
 | `capture.video_quality` | `normal` | 인코더의 CRF: H.264 18·23·28, VP9 24·32·40(`high`·`normal`·`small`) |
 | `capture.video_fps` | 0 | 초당 프레임 고정(`-r`). 0은 화면이 바뀔 때만 담는다(wf-recorder의 기본) |
-| `capture.video_audio` | `none` | `system`은 기본 출력 장치의 모니터(`wpctl`로 이름을 찾는다), `microphone`은 기본 입력 장치 |
+| `capture.video_audio` | `none` | `system`은 기본 출력 장치의 모니터(PulseAudio 이름 `@DEFAULT_MONITOR@`, PipeWire의 pulse 서버가 따른다), `microphone`은 기본 입력 장치 |
 | `capture.shade` | 0.5 | 캡처 모드의 어둡기(0~0.9) |
 
 ### 영상의 설정

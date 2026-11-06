@@ -281,7 +281,9 @@ impl Subline {
                 Fx::WifiJoin => self.cc_wifi_join(),
                 Fx::Power(event) => self.power_event(event),
                 Fx::ClipPick(index) => {
-                    let _ = self.clipboard_pick(index);
+                    if let Err(err) = self.clipboard_pick(index) {
+                        tracing::warn!(err, "clipboard pick");
+                    }
                 }
                 Fx::ClipClear => self.clipboard_clear(),
                 Fx::ClipClose => self.clipboard_close(),

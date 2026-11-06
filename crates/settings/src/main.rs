@@ -131,7 +131,7 @@ fn main() -> glib::ExitCode {
         app.set_accels_for_action("app.quit", &["<Ctrl>q"]);
         app.set_accels_for_action("window.close", &["<Ctrl>w"]);
     });
-    let window: std::rc::Rc<std::cell::RefCell<Option<std::rc::Rc<window::Window>>>> = Default::default();
+    let window = window::Slot::default();
     {
         let bus = bus.clone();
         let window = window.clone();
@@ -140,7 +140,7 @@ fn main() -> glib::ExitCode {
                 w.present();
                 return;
             }
-            window.replace(Some(window::Window::build(app, bus.clone(), start, key)));
+            window::Window::build(app, bus.clone(), start, key, &window);
         });
     }
     // Asked for a page while a window is open, the open one goes there: "page" or "page\tkey".

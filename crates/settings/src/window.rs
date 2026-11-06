@@ -3,7 +3,7 @@
 //! is shown; activating a row also brings the page forward when the view is collapsed. The page
 //! shown is remembered.
 
-use std::{collections::HashMap, rc::Rc, time::Duration};
+use std::{cell::RefCell, collections::HashMap, rc::Rc, time::Duration};
 
 use adw::prelude::*;
 use gtk::glib;
@@ -16,6 +16,9 @@ use crate::{
     state::State,
     ui::Ui,
 };
+
+/// The window open now; built again when the language changes.
+pub type Slot = Rc<RefCell<Option<Rc<Window>>>>;
 
 pub struct Window {
     file: Shared,
@@ -142,7 +145,7 @@ fn side(sidebar: &gtk::ListBox) -> Side {
 
 impl Window {
     /// `start`: the page to open on, and on it `key`'s row to pick out.
-    pub fn build(app: &adw::Application, bus: Option<zbus::Connection>, start: Option<usize>, key: Option<&'static str>) -> Rc<Self> {
+    pub fn build(app: &adw::Application, bus: Option<zbus::Connection>, start: Option<usize>, key: Option<&'static str>, slot: &Slot) {
         let window = adw::ApplicationWindow::new(app);
         let ui = Ui { window: window.clone(), toasts: adw::ToastOverlay::new(), bus };
         let file = File::open(default_path());
@@ -189,7 +192,7 @@ impl Window {
         this.follow_sidebar(navs);
         this.follow_warnings(banners);
         this.follow_search(&side);
-        this.follow_language(app, ui.bus.clone(), &window);
+        this.follow_language(app, ui.bus.clone(), &window, slot);
         window.add_controller(this.shortcuts(&side));
 
         let remembered = State::load().page.and_then(|id| crate::pages::find(&id));
@@ -209,7 +212,7 @@ impl Window {
                 }
             });
         }
-        this
+        slot.replace(Some(this));
     }
 
     /// The selected sidebar row decides the page shown, which is remembered.
@@ -252,8 +255,8 @@ impl Window {
     }
 
     /// Another language chosen: the window is built again in it, on the same page.
-    fn follow_language(&self, app: &adw::Application, bus: Option<zbus::Connection>, window: &adw::ApplicationWindow) {
-        let (app, window, file) = (app.clone(), window.clone(), self.file.clone());
+    fn follow_language(&self, app: &adw::Application, bus: Option<zbus::Connection>, window: &adw::ApplicationWindow, slot: &Slot) {
+        let (app, window, file, slot) = (app.clone(), window.clone(), self.file.clone(), slot.clone());
         let built = subline_i18n::lang();
         let gone = std::cell::Cell::new(false);
         self.file.listen(move |settings| {
@@ -262,18 +265,18 @@ impl Window {
                 return;
             }
             gone.set(true);
-            let (app, window, file, bus) = (app.clone(), window.clone(), file.clone(), bus.clone());
+            let (app, window, file, bus, slot) = (app.clone(), window.clone(), file.clone(), bus.clone(), slot.clone());
             glib::idle_add_local_once(move || {
-                file.flush();
+                file.close();
                 let page = State::load().page.and_then(|id| crate::pages::find(&id));
-                Window::build(&app, bus, page, None);
+                Window::build(&app, bus, page, None, &slot);
                 window.destroy();
             });
         });
     }
 
     fn follow_search(self: &Rc<Self>, side: &Side) {
-        let hits: Rc<std::cell::RefCell<Vec<Hit>>> = Rc::default();
+        let hits: Rc<RefCell<Vec<Hit>>> = Rc::default();
         {
             let (results, stack, hits) = (side.results.clone(), side.stack.clone(), hits.clone());
             side.entry.connect_search_changed(move |entry| {

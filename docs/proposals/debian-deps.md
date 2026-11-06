@@ -28,7 +28,7 @@ subline이 기대는 서비스 중 아래 것들이 그 825개에 들어 있고 
 | `accountsservice` | 사용자 이름·사진 (`org.freedesktop.Accounts`) |
 | `xdg-desktop-portal`, `xdg-desktop-portal-gtk` | 앱의 포털. subline 자신의 백엔드는 `install.sh`가 둔다 |
 | `gnome-keyring` | 비밀 저장소 (NixOS 모듈도 켠다) |
-| `xdg-user-dirs` | 스크린샷 저장 위치 (`xdg-user-dir`, `crates/compositor/src/screenshot.rs`) |
+| `xdg-user-dirs` | 스크린샷 저장 위치 (`xdg-user-dirs-update`가 쓰는 `user-dirs.dirs`, `subline_desktop::user_dir`) |
 | `xdg-utils` | 설정 앱의 링크 열기 (`xdg-open`, `crates/settings/src/about.rs`) |
 | `dbus-user-session`, `xwayland`, `libglib2.0-bin`, `gsettings-desktop-schemas` | 세션 버스, X11 앱, `gsettings`·`gdbus`, `org.gnome.desktop.interface`(`crates/compositor/src/accent.rs`). 이것들도 auto다 |
 

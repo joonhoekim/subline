@@ -108,7 +108,7 @@ impl Subline {
         self.screencast.soon = None;
         let Some(Some(program)) = self.screencast.program.clone() else { return };
         let video = Video::from_settings(&self.settings);
-        let path = crate::screenshot::user_dir("VIDEOS", "Videos").join("Screencasts").join(format!("Screencast from {}.{}", crate::time::stamp(), video.format));
+        let path = crate::desktop::user_dir("VIDEOS", "Videos").join("Screencasts").join(format!("Screencast from {}.{}", crate::time::stamp(), video.format));
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
@@ -119,13 +119,8 @@ impl Subline {
             None => command.arg("-o").arg(output.name()),
         };
         let audio = match video.audio {
-            "system" => match default_sink() {
-                Some(sink) => Some(Some(format!("{sink}.monitor"))),
-                None => {
-                    tracing::warn!("screencast: no default output to record the sound of");
-                    None
-                }
-            },
+            // PulseAudio's name for the default output's monitor, which PipeWire's pulse server keeps.
+            "system" => Some(Some("@DEFAULT_MONITOR@".to_owned())),
             "microphone" => Some(None),
             _ => None,
         };
@@ -217,12 +212,6 @@ impl Video {
         }
         args
     }
-}
-
-/// The default output's node name, as PipeWire (`wpctl`) tells it.
-fn default_sink() -> Option<String> {
-    let out = std::process::Command::new(std::env::var_os("SUBLINE_WPCTL").unwrap_or_else(|| "wpctl".into())).args(["inspect", "@DEFAULT_AUDIO_SINK@"]).output().ok()?;
-    String::from_utf8_lossy(&out.stdout).lines().find_map(|l| l.trim().trim_start_matches("* ").strip_prefix("node.name = ").map(|v| v.trim_matches('"').to_owned()))
 }
 
 #[cfg(test)]

@@ -183,10 +183,11 @@ impl<R: Row> Rows<R> {
         let current: Vec<String> = rows.iter().map(|(k, _)| k.clone()).collect();
         let order = if self.ordered { keys.to_vec() } else { order(&current, keys) };
         if order != current {
-            let mut old: HashMap<String, R> = rows.drain(..).collect();
-            for row in old.values() {
+            let shown: Vec<(String, R)> = rows.drain(..).collect();
+            for (_, row) in &shown {
                 self.group.remove(row.row());
             }
+            let mut old: HashMap<String, R> = shown.into_iter().collect();
             for key in order {
                 let row = old.remove(&key).unwrap_or_else(|| make(&key));
                 self.group.add(row.row());

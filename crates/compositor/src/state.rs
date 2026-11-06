@@ -328,10 +328,9 @@ impl Subline {
 
         handle
             .insert_source(listening_socket, |stream, _, state| {
-                state
-                    .display_handle
-                    .insert_client(stream, Arc::new(crate::protocols::ClientState::default()))
-                    .unwrap();
+                if let Err(err) = state.display_handle.insert_client(stream, Arc::new(crate::protocols::ClientState::default())) {
+                    tracing::warn!(%err, "a client not taken");
+                }
             })
             .expect("wayland listening socket");
 

@@ -1,8 +1,4 @@
-use std::{
-    fs::File,
-    io::BufWriter,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 use smithay::{
     backend::{
@@ -33,20 +29,8 @@ use crate::{
 };
 
 
-/// An XDG user directory (`PICTURES`, `VIDEOS`), or `fallback` under home.
-pub fn user_dir(name: &str, fallback: &str) -> PathBuf {
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-    std::process::Command::new("xdg-user-dir")
-        .arg(name)
-        .output()
-        .ok()
-        .map(|o| PathBuf::from(String::from_utf8_lossy(&o.stdout).trim()))
-        .filter(|p| p.is_absolute() && *p != home)
-        .unwrap_or_else(|| home.join(fallback))
-}
-
 pub fn screenshot_path() -> PathBuf {
-    let pictures = user_dir("PICTURES", "Pictures");
+    let pictures = crate::desktop::user_dir("PICTURES", "Pictures");
     let stamp = crate::time::stamp();
     pictures.join("Screenshots").join(format!("Screenshot from {stamp}.png"))
 }
@@ -403,13 +387,3 @@ pub fn rows_from_top(renderer: &mut GlesRenderer, mapping: &GlesMapping, size: S
     Ok(rgba)
 }
 
-pub fn write_png(path: &Path, rgba: &[u8], w: u32, h: u32) -> Result<(), String> {
-    {
-        let file = File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let mut encoder = png::Encoder::new(BufWriter::new(file), w, h);
-        encoder.set_color(png::ColorType::Rgba);
-        encoder.set_depth(png::BitDepth::Eight);
-        let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
-        writer.write_image_data(rgba).map_err(|e| e.to_string())
-    }
-}

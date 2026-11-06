@@ -164,7 +164,7 @@ impl Headless {
                 (crate::screenshot::gles_rgba(renderer, &target, canvas.size)?, canvas.size)
             }
         };
-        crate::screenshot::write_png(path, &rgba, size.w as u32, size.h as u32)
+        crate::screenshot::save_png(path, &rgba, (size.w as u32, size.h as u32))
     }
 
     pub fn import_dmabuf(&mut self, dmabuf: &Dmabuf) -> bool {

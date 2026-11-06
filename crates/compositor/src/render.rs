@@ -76,7 +76,7 @@ impl Subline {
         renderer.glass(&mut elements, here.viewport.to_physical_precise_round(scale));
         laps.lap("glass");
         let build = started.elapsed();
-        if build > self.refresh_interval() {
+        if build > self.refresh_of(&here.output) {
             let parts: Vec<String> = laps.spent.iter().filter(|(_, d)| d.as_micros() > 500).map(|(n, d)| format!("{n}={}us", d.as_micros())).collect();
             tracing::debug!(parts = parts.join(" "), "slow build");
         }
