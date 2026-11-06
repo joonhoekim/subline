@@ -34,6 +34,8 @@ pub struct Here {
     pub viewport: Rectangle<i32, Logical>,
     pub insets: Insets,
     px_per_mm: f64,
+    /// The bottom edge's band, in logical px: what is drawn in it is not touched.
+    pub band: i32,
     /// The time every motion in the frame is read at.
     pub frame: Instant,
     /// The main display, the keyboard's, one a touchscreen lies on, the one the on-screen
@@ -192,6 +194,7 @@ impl Subline {
             viewport,
             insets: self.insets_of(&output),
             px_per_mm: self.px_per_mm(&output),
+            band: self.bottom_band(&output),
             frame: self.frame,
             main: display == 0,
             keyboard: keyboard.is_none_or(|k| k == display),

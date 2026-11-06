@@ -367,6 +367,11 @@ impl Subline {
         self.current_output().or(self.main_output()).map_or(Insets { top: self.strip_reserve(), ..Default::default() }, |o| self.insets_of(o))
     }
 
+    /// The bottom edge's band on the display at hand.
+    pub fn band(&self) -> i32 {
+        self.current_output().or(self.main_output()).map_or(0, |o| self.bottom_band(o))
+    }
+
     /// What the shell keeps of each side of display `output`.
     pub fn insets_of(&self, output: &smithay::output::Output) -> Insets {
         let layers = self.layer_insets_of(output);
@@ -391,6 +396,21 @@ impl Subline {
             let across = if v.size.w >= v.size.h { long.max(short) } else { long.min(short) };
             v.size.w as f64 / across
         })
+    }
+
+    /// How far up from the bottom of display `output` a touch is the bottom edge's, in whole
+    /// logical px, as the recognizer measures it there; none where no touchscreen lies.
+    pub fn bottom_band(&self, output: &smithay::output::Output) -> i32 {
+        let config = &self.recognizer.config;
+        let touch = self.displays.index(output).is_some_and(|i| self.touch_displays().contains(&i));
+        match self.space.output_geometry(output) {
+            Some(v) if config.edges && touch => {
+                let (long, short) = crate::displays::size_mm(output);
+                let tall = if v.size.w >= v.size.h { long.min(short) } else { long.max(short) };
+                (config.edge_mm * v.size.h as f64 / tall).ceil() as i32
+            }
+            _ => 0,
+        }
     }
 
     pub fn wake_at(&self, at: Instant) {

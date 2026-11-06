@@ -6,12 +6,15 @@ use common::{Compositor, client::TestWindow, drag, wait_for};
 use subline_ipc::{Action, View};
 
 /// Dock geometry on a `w`×`h` output, as dock.rs lays it out: 52 px tiles 12 apart, 12 inside
-/// the panel, 16 from the edges, a 2 px separator with 12 more after the pinned ones.
+/// the panel, 16 from the sides, a 2 px separator with 12 more after the pinned ones; 16 from
+/// the bottom or above the bottom edge's band of `edge_mm`, of a display without a size (118.4 mm
+/// short side, 189.5 long).
 struct Dock {
     w: i32,
     h: i32,
     tiles: i32,
     pinned: i32,
+    edge_mm: f64,
 }
 
 impl Dock {
@@ -25,17 +28,27 @@ impl Dock {
         (self.w - width) / 2 + 12
     }
 
+    fn lift(&self) -> i32 {
+        let tall = if self.w >= self.h { 118.4 } else { 189.5 };
+        16.max((self.edge_mm * self.h as f64 / tall).ceil() as i32)
+    }
+
     /// Center of the n-th tile, screen-normalized.
     fn tile(&self, n: i32) -> (f64, f64) {
+        self.tile_up(n, 26)
+    }
+
+    /// The n-th tile, `px` above its bottom.
+    fn tile_up(&self, n: i32, px: i32) -> (f64, f64) {
         let separated = self.pinned > 0 && self.pinned < self.tiles && n >= self.pinned;
         let x = self.left() + n * 64 + if separated { 14 } else { 0 } + 26;
-        self.at(x, self.h - 54)
+        self.at(x, self.h - self.lift() - 12 - px)
     }
 
     /// The menu over the n-th tile: its last row (pin or unpin), and the one above (close all).
     fn menu_row(&self, n: i32, from_bottom: i32) -> (f64, f64) {
         let x = (self.tile(n).0 * self.w as f64) as i32;
-        self.at(x, self.h - 92 - 8 - 6 - 28 - 56 * from_bottom)
+        self.at(x, self.h - self.lift() - 76 - 8 - 6 - 28 - 56 * from_bottom)
     }
 
     fn at(&self, x: i32, y: i32) -> (f64, f64) {
@@ -68,7 +81,7 @@ fn config(compositor: &Compositor) -> String {
 fn the_menu_pins_unpins_and_closes() {
     let compositor = Compositor::start_rotated("1520x952", 0);
     let windows = open(&compositor, &["test.a", "test.b", "test.c"]);
-    let mut dock = Dock { w: 1520, h: 952, tiles: 3, pinned: 0 };
+    let mut dock = Dock { w: 1520, h: 952, tiles: 3, pinned: 0, edge_mm: 3.5 };
     compositor.action(Action::ToggleDock);
     compositor.wait_still();
     long_press(&compositor, dock.tile(2));
@@ -107,6 +120,25 @@ fn the_menu_pins_unpins_and_closes() {
 }
 
 #[test]
+fn the_dock_stands_above_the_bottom_edge() {
+    let compositor = Compositor::start_rotated("1520x952", 0);
+    compositor.configure("[gesture]\nedge_mm = 8.0\n");
+    let _windows = open(&compositor, &["test.a", "test.b"]);
+    let dock = Dock { w: 1520, h: 952, tiles: 2, pinned: 0, edge_mm: 8.0 };
+    assert_eq!(dock.lift(), 65);
+    compositor.action(Action::ToggleDock);
+    compositor.wait_still();
+    compositor.tap(dock.tile_up(0, 3));
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.a"), "low on the icon is the icon's");
+    compositor.wait_still();
+
+    compositor.action(Action::ToggleDock);
+    compositor.wait_still();
+    compositor.tap(dock.tile(1));
+    assert_eq!(compositor.focused_app().as_deref(), Some("test.b"));
+}
+
+#[test]
 fn a_pinned_app_that_is_not_running_launches() {
     let data = std::env::temp_dir().join(format!("subline-dock-{}", std::process::id()));
     let _ = fs::remove_dir_all(&data);
@@ -120,7 +152,7 @@ fn a_pinned_app_that_is_not_running_launches() {
 
     compositor.action(Action::ToggleDock);
     compositor.wait_still();
-    let dock = Dock { w: 1520, h: 952, tiles: 2, pinned: 1 };
+    let dock = Dock { w: 1520, h: 952, tiles: 2, pinned: 1, edge_mm: 3.5 };
     compositor.tap(dock.tile(0));
     wait_for("the launch", || marker.exists().then_some(()));
     let state = compositor.state();
@@ -134,7 +166,7 @@ fn an_overflowing_dock_scrolls_and_still_swipes_away() {
     let compositor = Compositor::start_rotated("400x700", 0);
     let apps: Vec<String> = (0..8).map(|i| format!("test.{i}")).collect();
     let _windows = open(&compositor, &apps.iter().map(String::as_str).collect::<Vec<_>>());
-    let dock = Dock { w: 400, h: 700, tiles: 8, pinned: 0 };
+    let dock = Dock { w: 400, h: 700, tiles: 8, pinned: 0, edge_mm: 3.5 };
     let right = dock.at(360, 646);
 
     compositor.action(Action::ToggleDock);
@@ -193,7 +225,7 @@ fn above(at: (f64, f64), px: f64) -> (f64, f64) {
 #[test]
 fn dragging_a_pinned_app_reorders_the_pinned_ones() {
     let (compositor, _windows) = with_pinned(&["test.a", "test.b", "test.c"], &["test.a", "test.b", "test.c"]);
-    let dock = Dock { w: 1520, h: 952, tiles: 3, pinned: 3 };
+    let dock = Dock { w: 1520, h: 952, tiles: 3, pinned: 3, edge_mm: 3.5 };
     hold_and_drag(&compositor, dock.tile(0), &[dock.tile(2)]);
     assert!(config(&compositor).contains("pinned = [\"test.b\", \"test.c\", \"test.a\"]"), "{}", config(&compositor));
     assert!(compositor.state().dock, "the dock stays");
@@ -210,7 +242,7 @@ fn the_pinned_apps_follow_the_file_while_running() {
     let text = fs::read_to_string(&path).unwrap();
     let list = ["test.c".to_owned(), "test.a".to_owned(), "test.b".to_owned()];
     compositor.configure(&subline_config::edit_dock_pinned(&text, &list).unwrap());
-    let dock = Dock { w: 1520, h: 952, tiles: 3, pinned: 3 };
+    let dock = Dock { w: 1520, h: 952, tiles: 3, pinned: 3, edge_mm: 3.5 };
     compositor.tap(dock.tile(0));
     assert_eq!(compositor.focused_app().as_deref(), Some("test.c"), "c is pinned first now");
 }
@@ -218,7 +250,7 @@ fn the_pinned_apps_follow_the_file_while_running() {
 #[test]
 fn dropping_a_running_app_among_the_pinned_pins_it_there() {
     let (compositor, _windows) = with_pinned(&["test.a"], &["test.a", "test.b", "test.c"]);
-    let dock = Dock { w: 1520, h: 952, tiles: 3, pinned: 1 };
+    let dock = Dock { w: 1520, h: 952, tiles: 3, pinned: 1, edge_mm: 3.5 };
     hold_and_drag(&compositor, dock.tile(2), &[dock.tile(0)]);
     assert!(config(&compositor).contains("pinned = [\"test.c\", \"test.a\"]"), "{}", config(&compositor));
 }
@@ -226,7 +258,7 @@ fn dropping_a_running_app_among_the_pinned_pins_it_there() {
 #[test]
 fn dragging_a_pinned_app_off_the_dock_or_past_the_separator_unpins_it() {
     let (compositor, _windows) = with_pinned(&["test.a", "test.b"], &["test.a", "test.b", "test.c"]);
-    let dock = Dock { w: 1520, h: 952, tiles: 3, pinned: 2 };
+    let dock = Dock { w: 1520, h: 952, tiles: 3, pinned: 2, edge_mm: 3.5 };
     hold_and_drag(&compositor, dock.tile(1), &[above(dock.tile(1), 150.0)]);
     assert!(config(&compositor).contains("pinned = [\"test.a\"]\n"), "{}", config(&compositor));
     compositor.wait_still();
@@ -239,7 +271,7 @@ fn dragging_a_pinned_app_off_the_dock_or_past_the_separator_unpins_it() {
 #[test]
 fn dragging_back_onto_the_dock_cancels_the_unpin() {
     let (compositor, _windows) = with_pinned(&["test.a", "test.b"], &["test.c"]);
-    let dock = Dock { w: 1520, h: 952, tiles: 3, pinned: 2 };
+    let dock = Dock { w: 1520, h: 952, tiles: 3, pinned: 2, edge_mm: 3.5 };
     let before = config(&compositor);
     hold_and_drag(&compositor, dock.tile(1), &[above(dock.tile(1), 150.0), dock.tile(1)]);
     compositor.wait_still();
@@ -297,7 +329,7 @@ fn the_dock_follows_the_bottom_edge_and_springs_out_or_back() {
 fn the_menu_comes_and_goes_leaving_nothing() {
     let compositor = Compositor::start_rotated("1520x952", 0);
     let _windows = open(&compositor, &["test.a", "test.b"]);
-    let dock = Dock { w: 1520, h: 952, tiles: 2, pinned: 0 };
+    let dock = Dock { w: 1520, h: 952, tiles: 2, pinned: 0, edge_mm: 3.5 };
     compositor.action(Action::ToggleDock);
     compositor.wait_still();
     let before = compositor.screenshot();

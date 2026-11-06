@@ -40,8 +40,17 @@ const TILE: i32 = 52;
 const GAP: i32 = 12;
 const PAD: i32 = 12;
 const MARGIN: i32 = 16;
+
+/// From the screen's bottom to the dock's: its margin, or the bottom edge's band where that is
+/// taller, so that what shows as the dock is the dock's to touch.
+fn lift(band: i32) -> i32 {
+    MARGIN.max(band)
+}
+
 /// From the screen's bottom to the dock's top.
-pub const DOCK_H: i32 = MARGIN + TILE + 2 * PAD;
+pub fn height(band: i32) -> i32 {
+    lift(band) + TILE + 2 * PAD
+}
 const SEPARATOR: (i32, i32) = (2, 32);
 /// The separator's place among the icons' places; no app_id has a NUL in it.
 const SEPARATOR_KEY: &str = "\0separator";
@@ -327,8 +336,9 @@ impl Dock {
         let inner = content.min(view.size.w - 2 * MARGIN - 2 * PAD);
         let max_scroll = (content - inner).max(0) as f64;
         let size = (inner + 2 * PAD, TILE + 2 * PAD);
-        let hidden = ((1.0 - shown) * (MARGIN + size.1) as f64 + (1.0 - fade) * RISE) as i32;
-        let origin = (view.loc.x + (view.size.w - size.0) / 2, view.loc.y + view.size.h - MARGIN - size.1 + hidden);
+        let lift = lift(cx.band);
+        let hidden = ((1.0 - shown) * (lift + size.1) as f64 + (1.0 - fade) * RISE) as i32;
+        let origin = (view.loc.x + (view.size.w - size.0) / 2, view.loc.y + view.size.h - lift - size.1 + hidden);
         let backdrop = Rectangle::new(origin.into(), size.into());
         let clip = Rectangle::new((origin.0 + PAD / 2, origin.1).into(), (size.0 - PAD, size.1).into());
         let scroll = self.scroll.value(cx.frame).round() as i32;
@@ -559,7 +569,7 @@ impl Dock {
             None => {}
         }
         // It is drawn at whole logical pixels of its height.
-        self.shown.settled(now, crate::motion::SETTLED_PX / DOCK_H as f64);
+        self.shown.settled(now, crate::motion::SETTLED_PX / height(cx.band) as f64);
         if self.menu.is_none() {
             self.menu_fade.close(now, omega);
         }
@@ -1106,13 +1116,14 @@ impl Subline {
         let omega = self.recognizer.config.spring_omega;
         let Some(output) = self.current_output().or(self.main_output()).cloned() else { return };
         let Some(viewport) = self.space.output_geometry(&output) else { return };
-        let (insets, px_per_mm, stamp, grid) = (self.insets(), self.px_per_mm(&output), self.layout_stamp(), self.grid_at_hand());
+        let (insets, px_per_mm, band, stamp, grid) = (self.insets(), self.px_per_mm(&output), self.bottom_band(&output), self.layout_stamp(), self.grid_at_hand());
         let Subline { displays, grids, settings, drag, space, dialogs, frame, .. } = self;
         let Desk { dock, shell, camera, motion, cells, grid_cells, overview, .. } = displays.desk_mut();
         let scene = Scene {
             viewport,
             insets,
             px_per_mm,
+            band,
             frame: *frame,
             stamp,
             view: shell.view,

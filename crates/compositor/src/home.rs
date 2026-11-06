@@ -39,8 +39,6 @@ const CLOCK_GAP: i32 = 12;
 /// The date's top under the clock's.
 pub const DATE_TOP: i32 = 70;
 const PAD: i32 = 16;
-/// Room under the grid for the dock.
-const BOTTOM: i32 = crate::dock::DOCK_H + 8;
 /// How far home sits below its place while it fades in, rising as it comes.
 const RISE: f64 = 40.0;
 /// A found row, its icon, a title over rows.
@@ -435,8 +433,9 @@ pub fn widget(text: f64) -> Widget {
 }
 
 /// Where home's grid ends on a display showing `view`: above the dock, or the keyboard.
-fn bottom(view: Rectangle<i32, Logical>, keys: Option<i32>) -> i32 {
-    keys.map_or(view.loc.y + view.size.h - BOTTOM, |top| top.min(view.loc.y + view.size.h - BOTTOM))
+fn bottom(view: Rectangle<i32, Logical>, band: i32, keys: Option<i32>) -> i32 {
+    let over = view.loc.y + view.size.h - crate::dock::height(band) - 8;
+    keys.map_or(over, |top| top.min(over))
 }
 
 fn columns(view: Rectangle<i32, Logical>) -> i32 {
@@ -453,13 +452,13 @@ impl Home {
     /// Home's scrolling part on a display showing `view`, scrolled by `offset`: what was found
     /// first (an answer, a command), the frequent apps over a rule, the apps, then the windows and
     /// settings found under their titles.
-    fn sheet(&mut self, view: Rectangle<i32, Logical>, insets: crate::state::Insets, facts: &HomeFacts, offset: f64) -> Sheet {
+    fn sheet(&mut self, view: Rectangle<i32, Logical>, insets: crate::state::Insets, band: i32, facts: &HomeFacts, offset: f64) -> Sheet {
         let shown = self.shown(&facts.query);
         let columns = columns(view);
         let width = columns * CELL.0;
         let left = view.loc.x + (view.size.w - width) / 2;
         let top = view.loc.y + insets.top + PAD + widget(facts.text).grid;
-        let bottom = bottom(view, facts.keys);
+        let bottom = bottom(view, band, facts.keys);
         // A short display (800x600 at scale 2) leaves the apps no room under the clock.
         let area = Rectangle::new((view.loc.x, top).into(), (view.size.w, (bottom - top).max(0)).into());
         let mut sheet = Sheet { cells: Vec::new(), lines: Vec::new(), heads: Vec::new(), rule: None, picks: Vec::new(), area, min: 0.0, height: 0 };
@@ -524,7 +523,7 @@ impl Home {
                 shadow: cx.settings.number("home.label_shadow").to_bits(),
             },
             offset: self.scroll.value(cx.frame).round() as i32,
-            bottom: bottom(view, facts.keys),
+            bottom: bottom(view, cx.band, facts.keys),
         }
     }
 
@@ -547,12 +546,12 @@ impl Home {
         let key = self.key(cx, facts, draw.icons, scale);
         let start = Instant::now();
         let context = draw.renderer.context_id();
-        let sheet = self.sheet(view, cx.insets, facts, 0.0);
+        let sheet = self.sheet(view, cx.insets, cx.band, facts, 0.0);
         let area = sheet.area;
         // As tall as every app shown, so that a search does not make a new texture at each key.
         let all = match facts.query.is_empty() {
             true => sheet.height,
-            false => self.sheet(view, cx.insets, &HomeFacts { query: String::new(), found: Vec::new(), ..facts.clone() }, 0.0).height,
+            false => self.sheet(view, cx.insets, cx.band, &HomeFacts { query: String::new(), found: Vec::new(), ..facts.clone() }, 0.0).height,
         };
         let icons = !facts.found.is_empty() || self.apps.as_deref().unwrap_or_default().iter().any(|a| a.icon.is_some());
         let bands = Bands::new(area.loc.y - view.loc.y, all.max(sheet.height), icons);
@@ -667,7 +666,7 @@ impl Home {
     {
         let alpha = 1.0;
         let view = cx.viewport;
-        let sheet = self.sheet(view, cx.insets, facts, offset);
+        let sheet = self.sheet(view, cx.insets, cx.band, facts, offset);
         let (cells, area) = (&sheet.cells, sheet.area);
         let Draw { renderer, paint, icons, scale } = draw;
         let (renderer, paint, icons, scale) = (&mut **renderer, &mut **paint, &mut **icons, *scale);
@@ -885,7 +884,7 @@ impl Subline {
     fn home_sheet(&mut self, offset: f64) -> Option<(Sheet, HomeFacts)> {
         let view = self.viewport()?;
         let (insets, facts) = (self.insets(), self.home_facts());
-        Some((self.home.sheet(view, insets, &facts, offset), facts))
+        Some((self.home.sheet(view, insets, self.band(), &facts, offset), facts))
     }
 
     pub fn home_at_top(&self) -> bool {
@@ -1262,12 +1261,12 @@ impl Subline {
     /// The open menu on a display showing `view`: under the app's cell, or over it when the
     /// grid ends too soon under it. Its panel, title and rows.
     #[allow(clippy::type_complexity)]
-    fn home_menu_on(&mut self, view: Rectangle<i32, Logical>) -> Option<(Rectangle<i32, Logical>, String, Vec<(Rectangle<i32, Logical>, HomeChoice, String)>)> {
+    fn home_menu_on(&mut self, view: Rectangle<i32, Logical>, band: i32) -> Option<(Rectangle<i32, Logical>, String, Vec<(Rectangle<i32, Logical>, HomeChoice, String)>)> {
         let (title, choices) = self.home_menu_choices()?;
         let icon = self.home.menu.as_ref()?.icon;
         let cell = Rectangle::<i32, Logical>::new(icon.loc - Point::from(((CELL.0 - ICON) / 2, 8)), CELL.into());
         let x = (cell.loc.x + (cell.size.w - crate::draw::MENU_W) / 2).clamp(view.loc.x + PAD, view.loc.x + view.size.w - PAD - crate::draw::MENU_W);
-        let end = bottom(view, self.home_facts().keys);
+        let end = bottom(view, band, self.home_facts().keys);
         let (mut panel, mut rows) = crate::draw::menu_place(x, cell.loc.y + cell.size.h - 8, choices.len(), false);
         if panel.loc.y + panel.size.h > end {
             (panel, rows) = crate::draw::menu_place(x, cell.loc.y, choices.len(), true);
@@ -1278,13 +1277,13 @@ impl Subline {
     /// `Some` on the open menu: the choice under `pos`, if any.
     pub fn home_menu_hit(&mut self, pos: Point<f64, Logical>) -> Option<Option<HomeChoice>> {
         let view = self.viewport()?;
-        let (panel, _, rows) = self.home_menu_on(view)?;
+        let (panel, _, rows) = self.home_menu_on(view, self.band())?;
         panel.to_f64().contains(pos).then(|| rows.into_iter().find(|(r, ..)| r.to_f64().contains(pos)).map(|(_, c, _)| c))
     }
 
     pub fn home_menu_targets(&mut self) -> Vec<subline_ipc::ControlHit> {
         let Some(view) = self.viewport() else { return Vec::new() };
-        let Some((_, _, rows)) = self.home_menu_on(view) else { return Vec::new() };
+        let Some((_, _, rows)) = self.home_menu_on(view, self.band()) else { return Vec::new() };
         rows.into_iter().map(|(r, _, name)| subline_ipc::ControlHit { name, rect: [r.loc.x - view.loc.x, r.loc.y - view.loc.y, r.size.w, r.size.h] }).collect()
     }
 
@@ -1355,7 +1354,7 @@ impl Subline {
     {
         let overview = self.overview_zoom();
         let open = match self.home.menu.as_ref().filter(|m| m.output == here.output).map(|m| (m.app, m.icon)) {
-            Some((app, icon)) => self.home_menu_on(here.viewport).map(|(panel, title, rows)| {
+            Some((app, icon)) => self.home_menu_on(here.viewport, here.band).map(|(panel, title, rows)| {
                 let pressed = self.home_menu_pressed().and_then(|c| rows.iter().position(|(_, r, _)| *r == c));
                 let below = panel.loc.y > icon.loc.y;
                 let from = Point::from((icon.loc.x + icon.size.w / 2, if below { panel.loc.y } else { panel.loc.y + panel.size.h }));

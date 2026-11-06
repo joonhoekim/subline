@@ -74,6 +74,8 @@ struct CoverKey {
     place: Option<(usize, usize, usize, usize)>,
     /// On a touch display, where home is pulled up; elsewhere it is clicked.
     touch: bool,
+    /// The bottom edge's band, which the dock and the hint stand above.
+    band: i32,
 }
 
 /// What an empty place shows, by the settings: with `empty.follow_physical`, home without a
@@ -105,8 +107,8 @@ pub fn cell_name(settings: &subline_config::Settings, grid: usize, index: usize)
 }
 
 /// Where a tap on the cover brings home up.
-pub fn hint(view: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
-    let bottom = view.loc.y + view.size.h - crate::dock::DOCK_H - 8;
+pub fn hint(view: Rectangle<i32, Logical>, band: i32) -> Rectangle<i32, Logical> {
+    let bottom = view.loc.y + view.size.h - crate::dock::height(band) - 8;
     Rectangle::new((view.loc.x, bottom - HINT_H).into(), (view.size.w, HINT_H).into())
 }
 
@@ -200,6 +202,7 @@ impl Empty {
             name: cell_name(cx.settings, cx.grid, index),
             place,
             touch: cx.touch,
+            band: cx.band,
         }
     }
 
@@ -269,7 +272,7 @@ where
     let name_top = h * 2 / 5 - NAME_FONT as i32;
     let name = paint.fit(&key.name, NAME_FONT, w - 2 * PAD);
     texts.push((name, NAME_FONT, pal().white, name_top));
-    let hint_bottom = h - crate::dock::DOCK_H - 8;
+    let hint_bottom = h - crate::dock::height(key.band) - 8;
     let hint = if key.touch { tr!("empty-swipe-for-home") } else { tr!("empty-click-for-home") };
     texts.push((hint, FONT, pal().dim, hint_bottom - HINT_H / 2 - FONT as i32 / 2));
     let mut elements = Vec::new();
@@ -322,7 +325,7 @@ impl Subline {
         if !self.empty_shown() {
             return false;
         }
-        if self.empty_content() == Content::Cover && self.viewport().is_some_and(|v| hint(v).to_f64().contains(pos)) {
+        if self.empty_content() == Content::Cover && self.viewport().is_some_and(|v| hint(v, self.band()).to_f64().contains(pos)) {
             self.empty_raise(true, 0.0);
         }
         true

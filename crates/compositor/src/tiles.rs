@@ -694,7 +694,7 @@ impl Scene<'_> {
         {
             return (chip.grid != self.grid).then(|| Target { landing: Landing::Into(0), preview: chip.rect.to_f64(), grid: Some(chip.grid) });
         }
-        if self.dock && pos.y > view.loc.y + view.size.h - crate::dock::DOCK_H as f64 {
+        if self.dock && pos.y > view.loc.y + view.size.h - crate::dock::height(self.band) as f64 {
             return None;
         }
         let layout = self.layout;

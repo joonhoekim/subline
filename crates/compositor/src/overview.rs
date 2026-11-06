@@ -477,6 +477,8 @@ pub struct Scene<'a> {
     pub viewport: Rectangle<i32, Logical>,
     pub insets: Insets,
     pub px_per_mm: f64,
+    /// The bottom edge's band, as `Here` has it.
+    pub band: i32,
     pub frame: Instant,
     pub stamp: Stamp,
     pub view: View,
@@ -532,6 +534,7 @@ impl<'a> Scene<'a> {
             viewport: here.viewport,
             insets: here.insets,
             px_per_mm: here.mm(1.0),
+            band: here.band,
             frame: here.frame,
             stamp,
             view: shell.view,
@@ -701,7 +704,7 @@ impl Scene<'_> {
         let step = WS_ROW_H + WS_ROW_GAP;
         let (x, y, down) = match self.settings_row() {
             Some(settings) => (settings.loc.x, (settings.loc.y + WS_ROW_H + 3 * WS_ROW_GAP).min(bottom - WS_MARGIN - count * step + WS_ROW_GAP), true),
-            None => (view.loc.x + WS_MARGIN, bottom - (crate::dock::DOCK_H + WS_ROW_H) / 2, false),
+            None => (view.loc.x + WS_MARGIN, bottom - (crate::dock::height(self.band) + WS_ROW_H) / 2, false),
         };
         let named = if count > 1 { DISPLAY_W + WS_ROW_GAP } else { 0 };
         std::iter::once(here)
@@ -800,7 +803,7 @@ impl Scene<'_> {
         let list = self.workspace_rows().iter().map(|r| r.row.loc.x + r.row.size.w).max().map_or(area.loc.x, f64::from);
         let margin = WS_MARGIN as f64;
         let (left, top) = (list + margin, area.loc.y + margin);
-        let (right, bottom) = (area.loc.x + area.size.w - margin, area.loc.y + area.size.h - crate::dock::DOCK_H as f64 - margin);
+        let (right, bottom) = (area.loc.x + area.size.w - margin, area.loc.y + area.size.h - crate::dock::height(self.band) as f64 - margin);
         // A small display (1024x768 at scale 2) leaves no room beside the list.
         Rectangle::new((left, top).into(), ((right - left).max(0.0), (bottom - top).max(0.0)).into())
     }
@@ -1198,6 +1201,7 @@ impl Subline {
             viewport: self.space.output_geometry(output)?,
             insets: self.insets(),
             px_per_mm: self.px_per_mm(output),
+            band: self.bottom_band(output),
             frame: self.frame,
             stamp: self.layout_stamp(),
             view: desk.shell.view,
