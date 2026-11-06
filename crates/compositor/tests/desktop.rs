@@ -117,9 +117,10 @@ fn an_exclusive_layer_takes_the_keys_until_it_goes() {
     assert!(!pressed(&a.text.keys, 31), "not the window");
 
     drop(layer);
-    std::thread::sleep(Duration::from_millis(100));
-    compositor.key(32);
-    wait_for("the window again", || pressed(&a.text.keys, 32).then_some(()));
+    wait_for("the window again", || {
+        compositor.key(32);
+        pressed(&a.text.keys, 32).then_some(())
+    });
 }
 
 #[test]

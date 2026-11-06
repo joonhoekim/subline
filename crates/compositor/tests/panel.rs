@@ -146,7 +146,7 @@ fn tabs_can_be_turned_off() {
     assert_eq!(c.state().panel_tab, "notifications");
     assert_eq!(c.state().monitor_watchers, 0);
 
-    // Two tabs, each half the header; the settings file is read within a second.
+    // Two tabs, each half the header.
     c.configure("version = 1\n[panel]\ncalendar_tab = false\nmedia_tab = false\n");
     wait_for("the system tab", || {
         c.tap(at(600.0, TAB_Y));

@@ -56,23 +56,14 @@ rustPlatform.buildRustPackage {
 
   # Not the voice crate: that is subline-tts (nix/voice.nix).
   cargoBuildFlags = [ "-p" "subline" "-p" "subline-settings" ];
-  # The compositor's own tests start compositors and D-Bus daemons; these need nothing.
+  # Every crate's but the compositor's (its tests start compositors and D-Bus daemons), the
+  # settings app's (GTK), the device checker's and the voice crate's.
   cargoTestFlags = [
-    "-p" "subline-config"
-    "-p" "subline-ipc"
-    "-p" "subline-gesture"
-    "-p" "subline-osk-layout"
-    "-p" "subline-hangul"
-    "-p" "subline-sysinfo"
-    "-p" "subline-i18n"
-    "-p" "subline-layout"
-    "-p" "subline-geom"
-    "-p" "subline-grid"
-    "-p" "subline-motion"
-    "-p" "subline-desktop"
-    "-p" "subline-calendar"
-    "-p" "subline-services"
-    "-p" "subline-look"
+    "--workspace"
+    "--exclude" "subline"
+    "--exclude" "subline-settings"
+    "--exclude" "subline-check"
+    "--exclude" "subline-voice"
   ];
 
   nativeBuildInputs = [

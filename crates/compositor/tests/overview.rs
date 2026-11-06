@@ -470,7 +470,7 @@ fn a_close_button_held_fills_only_on_its_own_display() {
     // The touchscreen is the first display's: its middle cell's close button, as above.
     let button = (30.0 / 1520.0, 504.0 / 952.0);
     compositor.replay_events(&[(0, 0, "down", button)]);
-    std::thread::sleep(std::time::Duration::from_millis(400));
+    compositor.wait_held();
     let held = compositor.screenshot_of(Some("headless-2"));
     compositor.replay_events(&[(400_000, 0, "up", (0.5, 0.05))]);
     let differ = (0..952).step_by(2).flat_map(|y| (0..400).step_by(2).map(move |x| (x, y))).filter(|&p| before.pixel(p) != held.pixel(p)).count();

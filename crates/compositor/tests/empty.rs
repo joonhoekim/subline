@@ -135,9 +135,9 @@ fn the_portal_tells_the_appearance() {
         .stdout(std::process::Stdio::piped())
         .spawn()
         .unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(300));
-    compositor.configure("version = 1\n[appearance]\ndark = false\n");
     let mut lines = std::io::BufRead::lines(std::io::BufReader::new(monitor.stdout.take().unwrap()));
+    lines.next().expect("gdbus says it monitors").unwrap();
+    compositor.configure("version = 1\n[appearance]\ndark = false\n");
     let heard = lines.find(|l| l.as_ref().is_ok_and(|l| l.contains("SettingChanged"))).unwrap().unwrap();
     assert!(heard.contains("'color-scheme', <uint32 2>"), "{heard}");
     let _ = monitor.kill();

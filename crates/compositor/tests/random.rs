@@ -218,8 +218,6 @@ fn run(size: &str, configs: [&str; 2], seeds: std::ops::Range<u64>, steps: usize
             if step == steps / 2 {
                 run.log.push(format!("configure {:?}", configs[1]));
                 run.compositor.configure(configs[1]);
-                // Read within a second.
-                std::thread::sleep(std::time::Duration::from_millis(1500));
             }
             run.step();
             run.check();
